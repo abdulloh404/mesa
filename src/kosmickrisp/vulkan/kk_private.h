@@ -40,6 +40,9 @@
 
 #define KK_SPARSE_ADDR_SPACE_SIZE (1ull << 39)
 
+#define KK_RAY_TRACING_GROUP_HANDLE_SIZE 32
+#define KK_RAY_HIT_ATTRIBS_SIZE          32
+
 /* Max size of a bound cbuf */
 #define KK_MAX_CBUF_SIZE (1u << 16)
 

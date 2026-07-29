@@ -26,12 +26,28 @@ mtl_new_library(mtl_compiler *compiler, const char *src,
 mtl_function_descriptor *
 mtl_new_library_function_descriptor(mtl_library *library,
                                     const char *entry_point);
+mtl_function *mtl_new_function_with_name(mtl_library *library,
+                                         const char *entry_point);
 
 /* Compute pipeline */
-mtl_compute_pipeline_state *
-mtl_new_compute_pipeline_state(mtl_compiler *compiler,
-                               mtl_function_descriptor *function,
-                               uint64_t max_total_threads_per_threadgroup);
+mtl_compute_pipeline_state *mtl_new_compute_pipeline_state(
+   mtl_compiler *compiler, mtl_function_descriptor *function,
+   uint64_t max_total_threads_per_threadgroup, uint64_t max_call_stack_depth);
+mtl_compute_pipeline_state *mtl_new_compute_pipeline_state_with_linked_function(
+   mtl_compiler *compiler, mtl_function_descriptor *function,
+   mtl_function_descriptor *linked_function,
+   uint64_t max_total_threads_per_threadgroup, uint64_t max_call_stack_depth);
+
+mtl_intersection_function_table *
+mtl_new_intersection_function_table(mtl_compute_pipeline_state *pipeline,
+                                    uint32_t function_count);
+mtl_function_handle *mtl_compute_state_function_handle_with_function(
+   mtl_compute_pipeline_state *pipeline, mtl_function *function);
+void mtl_intersection_function_table_set_function(
+   mtl_intersection_function_table *table, mtl_function_handle *function,
+   uint32_t index);
+uint64_t mtl_intersection_function_table_get_gpu_resource_id(
+   mtl_intersection_function_table *table);
 
 /* Render pipeline descriptor */
 mtl_render_pipeline_descriptor *mtl_new_render_pipeline_descriptor(void);

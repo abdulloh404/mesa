@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "kosmickrisp/kk_ray_tracing_common.h"
 #include "util/string_buffer.h"
 #include "nir.h"
 
@@ -18,6 +19,52 @@ struct io_slot_info {
    bool uses_interpolant;
 };
 
+struct shader_binding_table_info {
+   /* Buffer binding where SBT info is stored */
+   uint32_t sbt_buffer_binding;
+
+   /* Offsets within the SBT buffer to find base addresses */
+   uint32_t raygen_addr_offset;
+   uint32_t miss_addr_offset;
+   uint32_t hit_addr_offset;
+   uint32_t callable_addr_offset;
+
+   /* Offsets to find stride values */
+   uint32_t raygen_stride_offset;
+   uint32_t miss_stride_offset;
+   uint32_t hit_stride_offset;
+   uint32_t callable_stride_offset;
+
+   /* Offset to ray_launch_size_addr (pointer to a four word buffer: the three
+    * launch dimensions followed by the worker count the raygen grid-stride
+    * loop strides by) */
+   uint32_t ray_launch_size_addr_offset;
+
+   /* Offsets to the first logical ray and ray count handled by the current
+    * direct-dispatch chunk.  A zero count selects the full-launch grid-stride
+    * path used by indirect dispatches. */
+   uint32_t ray_launch_base_offset;
+   uint32_t ray_launch_count_offset;
+
+   /* Offset to scratch_buffer_addr (pointer to device scratch buffer) */
+   uint32_t scratch_buffer_addr_offset;
+
+   /* Offset to the per-worker scratch stride */
+   uint32_t scratch_buffer_stride_offset;
+};
+
+struct kk_rt_scratch_layout {
+   size_t total_size; // Total scratch size including local vars and payload
+
+   // Per-shader-type scratch sizes (for stack_ptr management)
+   uint32_t raygen_size;
+   uint32_t ahit_size;
+   uint32_t chit_size;
+   uint32_t miss_size;
+   uint32_t isec_size;
+   uint32_t callable_size;
+};
+
 struct nir_to_msl_ctx {
    FILE *output;
    struct hash_table *types;
@@ -28,6 +75,14 @@ struct nir_to_msl_ctx {
    unsigned short indentlevel;
    struct io_slot_info inputs_info[NUM_TOTAL_VARYING_SLOTS];
    struct io_slot_info outputs_info[NUM_TOTAL_VARYING_SLOTS];
+   struct hash_table *ray_query_vars; // Maps nir_variable* -> unique ID
+   unsigned ray_query_counter;
+   struct kk_rt_scratch_layout scratch_layout; // For ray tracing payload offsets
+   struct kk_rt_group *groups;                 // Ray tracing shader groups
+   uint32_t group_count;                       // Number of groups
+   uint64_t rt_pipeline_flags;
+
+   struct shader_binding_table_info sbt;
 };
 
 #define P_IND(ctx, ...)                                                        \

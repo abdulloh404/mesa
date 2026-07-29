@@ -38,6 +38,9 @@ void mtl_copy_from_buffer_to_buffer(mtl_compute_encoder *encoder,
                                     mtl_buffer *dst_buf, size_t dst_offset,
                                     size_t size);
 
+void mtl_fill_buffer(mtl_compute_encoder *encoder, mtl_buffer *buffer,
+                     size_t offset, size_t size, uint8_t value);
+
 void mtl_copy_from_buffer_to_texture(mtl_compute_encoder *encoder,
                                      struct mtl_buffer_image_copy *data);
 
@@ -143,5 +146,32 @@ void mtl_render_set_depth_store_action(mtl_render_encoder *encoder,
 
 void mtl_render_set_stencil_store_action(mtl_render_encoder *encoder,
                                        enum mtl_store_action action);
+
+/* MTLAccelerationStructureEncoder */
+void mtl_build_acceleration_structure(
+   mtl_acceleration_structure_encoder *encoder,
+   mtl_acceleration_structure *dst_as,
+   mtl_acceleration_structure_descriptor *descriptor,
+   mtl_buffer *scratch_buffer, uint64_t scratch_buffer_offset);
+
+void mtl_refit_acceleration_structure(
+   mtl_acceleration_structure_encoder *encoder,
+   mtl_acceleration_structure *src_as, mtl_acceleration_structure *dst_as,
+   mtl_acceleration_structure_descriptor *descriptor,
+   mtl_buffer *scratch_buffer, uint64_t scratch_buffer_offset);
+
+void
+mtl_acceleration_structure_copy(mtl_acceleration_structure_encoder *encoder,
+                                mtl_acceleration_structure *src_as,
+                                mtl_acceleration_structure *dst_as);
+
+void mtl_acceleration_structure_copy_and_compact(
+   mtl_acceleration_structure_encoder *encoder,
+   mtl_acceleration_structure *src_as, mtl_acceleration_structure *dst_as);
+
+void mtl_acceleration_structure_write_compacted_size(
+   mtl_acceleration_structure_encoder *encoder,
+   mtl_acceleration_structure *src_as, mtl_buffer *dst_buffer,
+   size_t dst_offset);
 
 #endif /* MTL_ENCODER_H */

@@ -15,6 +15,7 @@
 
 #include "vk_pipeline_cache.h"
 
+#include "vk_pipeline.h"
 #include "vk_shader.h"
 
 struct kk_cmd_buffer;
@@ -102,6 +103,9 @@ struct kk_shader_info {
       struct {
          struct mtl_size local_size;
       } cs;
+      struct {
+         struct mtl_size local_size;
+      } rt;
    };
 };
 
@@ -116,6 +120,7 @@ struct kk_pipeline_handles {
          uint32_t pre_render_count;
       } gfx;
       mtl_compute_pipeline_state *cs;
+      mtl_compute_pipeline_state *rt;
    };
 };
 
@@ -130,6 +135,13 @@ struct kk_shader {
    struct kk_pipeline_handles pipeline;
    struct kk_shader_info info;
    struct msl_compile_data msl_data[MESA_SHADER_STAGES];
+
+   /* For ray tracing: NIR is stored here until all shaders in the pipeline
+    * are collected and compiled together to MSL */
+   nir_shader *nir;
+
+   const char *entrypoint_name;
+   const char *msl_code;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(kk_shader, vk.base, VkShaderEXT,
@@ -171,5 +183,53 @@ VkResult kk_compile_nir_shader(struct kk_device *dev, nir_shader *nir,
 
 void kk_cmd_bind_compute_shader(struct kk_cmd_buffer *cmd,
                                 struct kk_shader *shader);
+
+/* kk_rt_stage and kk_rt_group are defined in
+ * kosmickrisp/kk_ray_tracing_common.h */
+
+struct kk_rt_pipeline {
+   struct vk_pipeline base;
+
+   /* Shader stages */
+   uint32_t stage_count;
+   struct kk_rt_stage *stages;
+
+   /* Shader groups (for SBT) */
+   uint32_t group_count;
+   struct kk_rt_group *groups;
+
+   /* Metal resources - compiled together */
+   mtl_library *library; /* Single Metal library with all functions */
+   mtl_intersection_function_table
+      *intersection_table; /* Intersection function table for AABB primitives */
+
+   /* Set when the pipeline declared
+    * VK_DYNAMIC_STATE_RAY_TRACING_PIPELINE_STACK_SIZE_KHR.  Only such
+    * pipelines let vkCmdSetRayTracingPipelineStackSizeKHR shrink the
+    * per-worker scratch stride below the compiled layout. */
+   bool dynamic_stack_size;
+   size_t scratch_buffer_size; /* Per-worker scratch frame size the generated
+                                  MSL was compiled against */
+};
+
+VK_DEFINE_NONDISP_HANDLE_CASTS(kk_rt_pipeline, base.base, VkPipeline,
+                               VK_OBJECT_TYPE_PIPELINE)
+
+VkResult kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
+                            struct vk_shader_compile_info *infos,
+                            const struct vk_graphics_pipeline_state *state,
+                            const struct vk_features *enabled_features,
+                            const VkAllocationCallbacks *pAllocator,
+                            struct vk_shader **shaders_out);
+
+VkResult kk_compile_ray_tracing_pipeline(
+   struct kk_device *device, uint32_t shader_count,
+   struct vk_shader_compile_info *infos, struct kk_rt_group *groups,
+   uint32_t group_count, uint32_t max_recursion_depth,
+   struct vk_shader **shaders_out, size_t *scratch_buffer_size_out);
+
+void kk_preprocess_nir(UNUSED struct vk_physical_device *vk_pdev,
+                       nir_shader *nir,
+                       UNUSED const struct vk_pipeline_robustness_state *rs);
 
 #endif /* KK_SHADER_H */

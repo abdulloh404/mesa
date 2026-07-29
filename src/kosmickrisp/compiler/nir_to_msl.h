@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "msl_private.h"
 #include "nir.h"
 
 #define MSL_MAX_SAMPLERS 4096
@@ -121,3 +122,40 @@ static const nir_shader_compiler_options kk_nir_options = {
    .lower_int64_options = nir_lower_ufind_msb64 | nir_lower_subgroup_shuffle64,
    .io_options = nir_io_mediump_is_32bit,
 };
+
+/* Combines all NIR shaders of a ray tracing pipeline into a single MSL
+ * compute shader.
+ *
+ * - shaders: NIR shader per pipeline stage, one of which must be the raygen
+ *   shader
+ * - shader_count: number of entries in shaders
+ * - scratch_layout: per-stage scratch frame sizes and total scratch size
+ * - groups: kk_rt_group array with shader group information
+ * - group_count: number of groups
+ * - rt_pipeline_flags: VkPipelineCreateFlags2 the pipeline was created with
+ * - sbt_options: SBT offset configuration for reading from root descriptor
+ *   table
+ * - mem_ctx: ralloc context the returned MSL string is allocated from
+ */
+char *rt_nir_to_msl(nir_shader **shaders, uint32_t shader_count,
+                    struct kk_rt_scratch_layout *scratch_layout,
+                    struct kk_rt_group *groups, uint32_t group_count,
+                    uint64_t rt_pipeline_flags,
+                    const struct shader_binding_table_info *sbt_options,
+                    void *mem_ctx);
+
+/* Shared with nir_to_msl_rt.c */
+
+const char *output_type(nir_shader *shader);
+void predeclare_ray_queries(struct nir_to_msl_ctx *ctx,
+                            nir_function_impl *impl);
+void predeclare_ssa_values(struct nir_to_msl_ctx *ctx, nir_function_impl *impl);
+void cf_node_to_metal(struct nir_to_msl_ctx *ctx, nir_cf_node *node);
+void emit_output_return(struct nir_to_msl_ctx *ctx, nir_shader *shader);
+void emit_local_vars(struct nir_to_msl_ctx *ctx, nir_shader *shader);
+const char *get_stage_string(mesa_shader_stage stage);
+const char *get_entrypoint_name(nir_shader *shader);
+void emit_inputs(struct nir_to_msl_ctx *ctx, nir_shader *shader);
+void rename_main_entrypoint(struct nir_shader *nir);
+void msl_gather_info(struct nir_to_msl_ctx *ctx,
+                     struct nir_to_msl_options *options);

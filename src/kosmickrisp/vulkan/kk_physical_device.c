@@ -44,8 +44,10 @@ kk_get_device_extensions(const struct kk_instance *instance,
    *ext = (struct vk_device_extension_table){
       /* Vulkan 1.1 */
       .KHR_16bit_storage = true,
+      .KHR_acceleration_structure = true,
       .KHR_bind_memory2 = true,
       .KHR_dedicated_allocation = true,
+      .KHR_deferred_host_operations = true,
       .KHR_descriptor_update_template = true,
       .KHR_device_group = true,
       .KHR_external_fence = true,
@@ -56,6 +58,10 @@ kk_get_device_extensions(const struct kk_instance *instance,
       .KHR_maintenance2 = true,
       .KHR_maintenance3 = true,
       .KHR_multiview = true,
+      .KHR_pipeline_library = true,
+      .KHR_ray_query = true,
+      .KHR_ray_tracing_maintenance1 = true,
+      .KHR_ray_tracing_pipeline = true,
       .KHR_relaxed_block_layout = true,
       .KHR_sampler_ycbcr_conversion = true,
       .KHR_shader_draw_parameters = true,
@@ -467,6 +473,21 @@ kk_get_device_features(
       /* VK_KHR_shader_subgroup_uniform_control_flow */
       .shaderSubgroupUniformControlFlow = true,
 
+      /* VK_KHR_acceleration_structure */
+      .accelerationStructure = true,
+
+      /* VK_KHR_ray_query */
+      .rayQuery = true,
+
+      /* VK_KHR_ray_tracing_pipeline */
+      .rayTracingPipeline = true,
+      .rayTracingPipelineTraceRaysIndirect = true,
+      .rayTraversalPrimitiveCulling = true,
+
+      /* VK_KHR_ray_tracing_maintenance1 */
+      .rayTracingMaintenance1 = true,
+      .rayTracingPipelineTraceRaysIndirect2 = true,
+
       /* VK_EXT_shader_atomic_float */
       .shaderBufferFloat32Atomics = true,
       .shaderBufferFloat32AtomicAdd = true,
@@ -847,6 +868,29 @@ kk_get_device_properties(const struct kk_physical_device *pdev,
 
       /* VK_KHR_fragment_shader_barycentric */
       .triStripVertexOrderIndependentOfProvokingVertex = false,
+
+      /* VK_KHR_ray_tracing_pipeline */
+      .shaderGroupHandleSize = KK_RAY_TRACING_GROUP_HANDLE_SIZE,
+      .maxRayRecursionDepth = 31,
+      .maxShaderGroupStride = 16384,
+      .shaderGroupBaseAlignment = KK_RAY_TRACING_GROUP_HANDLE_SIZE,
+      .shaderGroupHandleCaptureReplaySize = 0, /* Not supported */
+      .maxRayDispatchInvocationCount = 1U << 30,
+      .shaderGroupHandleAlignment = KK_RAY_TRACING_GROUP_HANDLE_SIZE,
+      .maxRayHitAttributeSize = KK_RAY_HIT_ATTRIBS_SIZE,
+
+      /* VK_KHR_acceleration_structure */
+      //.maxTriangleCount = UINT32_MAX, // ??
+      .maxGeometryCount = (1 << 24) - 1,
+      .maxInstanceCount = (1 << 24) - 1,
+      .maxPrimitiveCount = (1 << 29) - 1,
+      .maxPerStageDescriptorAccelerationStructures = KK_MAX_DESCRIPTORS,
+      .maxPerStageDescriptorUpdateAfterBindAccelerationStructures =
+         KK_MAX_DESCRIPTORS,
+      .maxDescriptorSetAccelerationStructures = KK_MAX_DESCRIPTORS,
+      .maxDescriptorSetUpdateAfterBindAccelerationStructures =
+         KK_MAX_DESCRIPTORS,
+      .minAccelerationStructureScratchOffsetAlignment = 256,
    };
 
    char gpu_name[256u];

@@ -366,3 +366,130 @@ TEST(IntervalTreeTest, InsertAndSearch)
                                  0, 2);
     }
 }
+
+struct u64interval_test_node {
+    struct u64interval_node node;
+};
+
+static unsigned
+count_u64interval_matches(struct rb_tree *tree, uint64_t start, uint64_t end)
+{
+    struct u64interval interval = { start, end };
+    uint64_t previous_start = 0;
+    unsigned count = 0;
+
+    u64interval_tree_foreach (struct u64interval_test_node, n, interval,
+                              tree, node) {
+        EXPECT_LE(n->node.interval.start, end);
+        EXPECT_GE(n->node.interval.end, start);
+        EXPECT_GE(n->node.interval.start, previous_start);
+
+        previous_start = n->node.interval.start;
+        count++;
+    }
+
+    return count;
+}
+
+static void
+validate_u64interval_search(struct rb_tree *tree,
+                            struct u64interval_test_node *nodes,
+                            int first_node, int last_node,
+                            uint64_t start, uint64_t end)
+{
+    unsigned expected_count = 0;
+
+    for (int i = first_node; i <= last_node; i++) {
+        if (nodes[i].node.interval.start <= end &&
+            nodes[i].node.interval.end >= start)
+            expected_count++;
+    }
+
+    EXPECT_EQ(expected_count, count_u64interval_matches(tree, start, end));
+}
+
+TEST(U64IntervalTreeTest, InsertAndSearch)
+{
+    const uint64_t offset = 1ull << 32;
+    struct u64interval_test_node nodes[ARRAY_SIZE(test_numbers) / 2];
+    struct rb_tree tree;
+
+    rb_tree_init(&tree);
+
+    for (unsigned i = 0; 2 * i < ARRAY_SIZE(test_numbers); i++) {
+        nodes[i].node.interval.start =
+            offset + MIN2(test_numbers[2 * i], test_numbers[2 * i + 1]);
+        nodes[i].node.interval.end =
+            offset + MAX2(test_numbers[2 * i], test_numbers[2 * i + 1]);
+        u64interval_tree_insert(&tree, &nodes[i].node);
+        rb_tree_validate(&tree);
+        validate_u64interval_search(&tree, nodes, 0, i,
+                                    offset, offset + 100);
+        validate_u64interval_search(&tree, nodes, 0, i,
+                                    offset, offset + 50);
+        validate_u64interval_search(&tree, nodes, 0, i,
+                                    offset + 50, offset + 100);
+        validate_u64interval_search(&tree, nodes, 0, i,
+                                    offset, offset + 2);
+    }
+
+    for (unsigned i = 0; 2 * i < ARRAY_SIZE(test_numbers); i++) {
+        u64interval_tree_remove(&tree, &nodes[i].node);
+        rb_tree_validate(&tree);
+        validate_u64interval_search(&tree, nodes, i + 1,
+                                    ARRAY_SIZE(test_numbers) / 2 - 1,
+                                    offset, offset + 100);
+        validate_u64interval_search(&tree, nodes, i + 1,
+                                    ARRAY_SIZE(test_numbers) / 2 - 1,
+                                    offset, offset + 50);
+        validate_u64interval_search(&tree, nodes, i + 1,
+                                    ARRAY_SIZE(test_numbers) / 2 - 1,
+                                    offset + 50, offset + 100);
+        validate_u64interval_search(&tree, nodes, i + 1,
+                                    ARRAY_SIZE(test_numbers) / 2 - 1,
+                                    offset, offset + 2);
+    }
+}
+
+TEST(U64IntervalTreeTest, AddressSpaceBoundaries)
+{
+    static const struct u64interval intervals[] = {
+        { 0x100000000ull, 0x1000000ffull },
+        { 0x100000080ull, 0x100000180ull },
+        { 0x200000000ull, 0x200000100ull },
+        { UINT64_MAX - 0x100, UINT64_MAX - 1 },
+    };
+    struct u64interval_test_node nodes[ARRAY_SIZE(intervals)];
+    struct rb_tree tree;
+
+    rb_tree_init(&tree);
+
+    for (unsigned i = 0; i < ARRAY_SIZE(intervals); i++) {
+        nodes[i].node.interval = intervals[i];
+        u64interval_tree_insert(&tree, &nodes[i].node);
+        rb_tree_validate(&tree);
+    }
+
+    EXPECT_EQ(0u, count_u64interval_matches(&tree, 0, UINT32_MAX));
+    EXPECT_EQ(2u, count_u64interval_matches(&tree, 0x100000090ull,
+                                            0x100000090ull));
+    EXPECT_EQ(1u, count_u64interval_matches(&tree, 0x100000170ull,
+                                            0x100000170ull));
+    EXPECT_EQ(1u, count_u64interval_matches(&tree, 0x200000080ull,
+                                            0x200000080ull));
+    EXPECT_EQ(1u, count_u64interval_matches(&tree, UINT64_MAX - 0x80,
+                                            UINT64_MAX - 0x80));
+    EXPECT_EQ(4u, count_u64interval_matches(&tree, 0, UINT64_MAX));
+
+    u64interval_tree_remove(&tree, &nodes[0].node);
+    rb_tree_validate(&tree);
+    EXPECT_EQ(1u, count_u64interval_matches(&tree, 0x100000090ull,
+                                            0x100000090ull));
+
+    for (unsigned i = 1; i < ARRAY_SIZE(intervals); i++) {
+        u64interval_tree_remove(&tree, &nodes[i].node);
+        rb_tree_validate(&tree);
+    }
+
+    EXPECT_TRUE(rb_tree_is_empty(&tree));
+}

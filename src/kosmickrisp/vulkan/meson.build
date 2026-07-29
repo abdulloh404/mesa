@@ -50,12 +50,15 @@ idep_kk_device_dispatch_table = declare_dependency(
 )
 
 kk_files = files(
+  'kk_acceleration_structure.h',
+  'kk_acceleration_structure.c',
   'kk_bo.h',
   'kk_bo.c',
   'kk_buffer_view.h',
   'kk_buffer_view.c',
   'kk_buffer.h',
   'kk_buffer.c',
+  'kk_cmd_acceleration_structure.c',
   'kk_cmd_buffer.h',
   'kk_cmd_buffer.c',
   'kk_cmd_clear.c',
@@ -91,6 +94,8 @@ kk_files = files(
   'kk_nir_lower_descriptors.c',
   'kk_nir_lower_multiview.c',
   'kk_nir_lower_null_images.c',
+  'kk_nir_lower_sbt.h',
+  'kk_nir_lower_sbt.c',
   'kk_nir_lower_textures.c',
   'kk_nir_lower_vbo.h',
   'kk_nir_lower_vbo.c',
@@ -102,6 +107,7 @@ kk_files = files(
   'kk_query_table.c',
   'kk_queue.h',
   'kk_queue.c',
+  'kk_ray_tracing_pipeline.c',
   'kk_sampler.h',
   'kk_sampler.c',
   'kk_shader.h',

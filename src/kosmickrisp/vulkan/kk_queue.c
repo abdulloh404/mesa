@@ -17,15 +17,37 @@
 
 #include "vk_cmd_queue.h"
 
+struct kk_commit_feedback {
+   struct kk_queue *queue;
+   struct util_dynarray command_retired_buffers;
+   struct util_dynarray deferred_retired_buffers;
+};
+
 static void
 commit_callback(struct mtl_feedback_data *data)
 {
+   struct kk_commit_feedback *feedback = data->user_data;
+   struct kk_queue *queue = feedback->queue;
+   struct kk_device *dev = kk_queue_device(queue);
+
    if (data->error != MTL_COMMAND_QUEUE_ERROR_NONE) {
-      struct kk_device *dev = (struct kk_device *)data->user_data;
       vk_device_set_lost(
          &dev->vk, "Command queue error: %s, with message \"%s\"",
          mtl_command_queue_error_to_string(data->error), data->error_message);
    }
+
+   kk_device_release_retired_buffers(dev, &feedback->command_retired_buffers);
+   kk_device_release_retired_buffers(dev, &feedback->deferred_retired_buffers);
+   util_dynarray_fini(&feedback->command_retired_buffers);
+   util_dynarray_fini(&feedback->deferred_retired_buffers);
+
+   mtx_lock(&queue->feedback_lock);
+   assert(queue->pending_feedback_count > 0);
+   queue->pending_feedback_count--;
+   cnd_broadcast(&queue->feedback_cond);
+   mtx_unlock(&queue->feedback_lock);
+
+   free(feedback);
 }
 
 static void
@@ -42,6 +64,36 @@ rerecord_cmd_buffer(struct kk_cmd_buffer *cmd)
 
    /* Need to ensure the new buffers allocated at record are resident. */
    kk_device_make_resources_resident(dev);
+}
+
+static VkResult
+kk_queue_commit_cmd_buffer(struct kk_queue *queue, struct kk_device *dev,
+                           struct kk_cmd_buffer *cmd_buffer,
+                           mtl_command_buffer **cmds, uint32_t count)
+{
+   mtl_commit_options *options = mtl_new_commit_options();
+   struct kk_commit_feedback *feedback = calloc(1, sizeof(*feedback));
+   if (!options || !feedback) {
+      mtl_release(options);
+      free(feedback);
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   }
+
+   feedback->queue = queue;
+   feedback->command_retired_buffers = cmd_buffer->retired_buffers;
+   cmd_buffer->retired_buffers = UTIL_DYNARRAY_INIT;
+   kk_device_take_deferred_retired_buffers(dev,
+                                           &feedback->deferred_retired_buffers);
+
+   mtx_lock(&queue->feedback_lock);
+   queue->pending_feedback_count++;
+   mtx_unlock(&queue->feedback_lock);
+
+   mtl_commit_options_add_feedback_handler(options, commit_callback, feedback);
+   mtl_command_queue_commit(queue->mtl_handle, cmds, count, options);
+   mtl_release(options);
+
+   return VK_SUCCESS;
 }
 
 static VkResult
@@ -66,6 +118,8 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
     * Otherwise, users are playing with fire. */
    kk_device_make_resources_resident(dev);
 
+   VkResult result = VK_SUCCESS;
+
    for (uint32_t i = 0; i < submit->command_buffer_count; ++i) {
       struct kk_cmd_buffer *cmd_buffer =
          container_of(submit->command_buffers[i], struct kk_cmd_buffer, vk);
@@ -74,7 +128,6 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
        * support multiple submissions. */
       if (cmd_buffer->submitted)
          rerecord_cmd_buffer(cmd_buffer);
-      cmd_buffer->submitted = true;
 
       mtl_command_buffer **cmds =
          util_dynarray_begin(&cmd_buffer->submit_cmd_bufs);
@@ -86,13 +139,22 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
                                              cmd_buffer->drawable);
       }
 
-      /* Metal complains with empty submissions. */
-      if (count > 0u) {
-         mtl_commit_options_add_feedback_handler(queue->commit_options,
-                                                 commit_callback, dev);
-         mtl_command_queue_commit(queue->mtl_handle, cmds, count,
-                                  queue->commit_options);
+      /* Metal complains with empty submissions. Once a commit has failed we
+       * stop committing, but the loop still has to run to completion so every
+       * drawable gets signalled and every semaphore below is signalled. */
+      if (count > 0u && result == VK_SUCCESS) {
+         result =
+            kk_queue_commit_cmd_buffer(queue, dev, cmd_buffer, cmds, count);
       }
+
+      if (count == 0u || result != VK_SUCCESS) {
+         /* There is no Metal completion callback for a submission we did not
+          * commit. Preserve any retired generation until a later real
+          * submission. */
+         kk_device_defer_retired_buffers(dev, &cmd_buffer->retired_buffers);
+      }
+
+      cmd_buffer->submitted = true;
 
       if (cmd_buffer->drawable) {
          mtl_command_queue_signal_drawable(queue->mtl_handle,
@@ -101,6 +163,9 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
       }
    }
 
+   /* Signal unconditionally: dropping the signals on a failed submission would
+    * leave fences and timeline semaphores waiting forever instead of letting
+    * the application observe the error. */
    for (uint32_t i = 0u; i < submit->signal_count; ++i) {
       struct vk_sync_signal *signal = &submit->signals[i];
       struct kk_sync_timeline *sync =
@@ -108,6 +173,10 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
       mtl_signal_event(queue->mtl_handle, sync->mtl_handle,
                        signal->signal_value);
    }
+
+   if (result != VK_SUCCESS)
+      return vk_device_set_lost(&dev->vk,
+                                "Failed to allocate Metal commit state");
 
    return VK_SUCCESS;
 }
@@ -146,9 +215,30 @@ kk_queue_init(struct kk_device *dev, struct kk_queue *queue,
       return result;
 
    queue->mtl_handle = mtl_new_command_queue(dev->mtl_handle);
+   if (!queue->mtl_handle) {
+      vk_queue_finish(&queue->vk);
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   }
+
    mtl_command_queue_add_residency_set(queue->mtl_handle,
                                        dev->residency_set.handle);
-   queue->commit_options = mtl_new_commit_options();
+
+   if (mtx_init(&queue->feedback_lock, mtx_plain) != thrd_success) {
+      mtl_command_queue_remove_residency_set(queue->mtl_handle,
+                                             dev->residency_set.handle);
+      mtl_release(queue->mtl_handle);
+      vk_queue_finish(&queue->vk);
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   }
+   if (cnd_init(&queue->feedback_cond) != thrd_success) {
+      mtx_destroy(&queue->feedback_lock);
+      mtl_command_queue_remove_residency_set(queue->mtl_handle,
+                                             dev->residency_set.handle);
+      mtl_release(queue->mtl_handle);
+      vk_queue_finish(&queue->vk);
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   }
+   queue->pending_feedback_count = 0;
 
    queue->vk.driver_submit = kk_queue_submit;
 
@@ -158,9 +248,16 @@ kk_queue_init(struct kk_device *dev, struct kk_queue *queue,
 void
 kk_queue_finish(struct kk_device *dev, struct kk_queue *queue)
 {
+   mtx_lock(&queue->feedback_lock);
+   while (queue->pending_feedback_count > 0)
+      cnd_wait(&queue->feedback_cond, &queue->feedback_lock);
+   mtx_unlock(&queue->feedback_lock);
+
+   cnd_destroy(&queue->feedback_cond);
+   mtx_destroy(&queue->feedback_lock);
+
    mtl_command_queue_remove_residency_set(queue->mtl_handle,
                                           dev->residency_set.handle);
-   mtl_release(queue->commit_options);
    mtl_release(queue->mtl_handle);
    vk_queue_finish(&queue->vk);
 }

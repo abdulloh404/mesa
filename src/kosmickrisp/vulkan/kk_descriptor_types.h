@@ -42,4 +42,13 @@ struct kk_buffer_address {
 static_assert(sizeof(struct kk_buffer_address) == 16,
               "kk_buffer_address has no holes");
 
+/* IRDescriptorTableEntry for Acceleration Structure */
+struct kk_acceleration_structure_descriptor {
+   /* Buffer to IRRuntimeAccelerationStructureGPUHeaders */
+   uint64_t acceleration_structure_header_gpu_address;
+   uint64_t textureViewID; /* Always zero */
+   uint64_t metadata;      /* Always zero */
+   uint64_t pad_to_power_2;
+};
+
 #endif /* KK_DESCRIPTOR_TYPES */

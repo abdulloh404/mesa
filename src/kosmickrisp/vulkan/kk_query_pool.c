@@ -35,6 +35,10 @@ kk_reports_per_query(struct kk_query_pool *pool)
    switch (pool->vk.query_type) {
    case VK_QUERY_TYPE_OCCLUSION:
    case VK_QUERY_TYPE_TIMESTAMP:
+   case VK_QUERY_TYPE_ACCELERATION_STRUCTURE_SIZE_KHR:
+   case VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR:
+   case VK_QUERY_TYPE_ACCELERATION_STRUCTURE_SERIALIZATION_SIZE_KHR:
+   case VK_QUERY_TYPE_ACCELERATION_STRUCTURE_SERIALIZATION_BOTTOM_LEVEL_POINTERS_KHR:
       return 1;
    default:
       UNREACHABLE("Unsupported query type");
@@ -67,7 +71,7 @@ kk_pool_is_ts(struct kk_query_pool *pool)
    return pool->vk.query_type == VK_QUERY_TYPE_TIMESTAMP;
 }
 
-static uint64_t
+uint64_t
 kk_query_report_addr(struct kk_device *dev, struct kk_query_pool *pool,
                      uint32_t query)
 {
@@ -78,7 +82,7 @@ kk_query_report_addr(struct kk_device *dev, struct kk_query_pool *pool,
    return bo->gpu + pool->query_start + (remap_index[query] * sizeof(uint64_t));
 }
 
-static uint64_t
+uint64_t
 kk_query_available_addr(struct kk_query_pool *pool, uint32_t query)
 {
    assert(query < pool->vk.query_count);
@@ -177,16 +181,19 @@ kk_CreateQueryPool(VkDevice device, const VkQueryPoolCreateInfo *pCreateInfo,
          /* We increment as we go so we can clean up properly if we run out */
          remap_index[pool->oq.queries++] = index;
       }
-   } else if (kk_pool_is_ts(pool)) {
-      /* Timestamps are sampled into a Metal counter heap (one entry per query)
-       * and resolved into `bo` after the GPU writes them. */
-      pool->ts.heap =
-         mtl_new_timestamp_counter_heap(dev->mtl_handle, pool->vk.query_count);
-      if (pool->ts.heap == NULL) {
-         kk_DestroyQueryPool(device, kk_query_pool_to_handle(pool), pAllocator);
-         return vk_error(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+   } else {
+      if (kk_pool_is_ts(pool)) {
+         /* Timestamps are sampled into a Metal counter heap (one entry per
+          * query) and resolved into `bo` after the GPU writes them. */
+         pool->ts.heap = mtl_new_timestamp_counter_heap(dev->mtl_handle,
+                                                        pool->vk.query_count);
+         if (pool->ts.heap == NULL) {
+            kk_DestroyQueryPool(device, kk_query_pool_to_handle(pool),
+                                pAllocator);
+            return vk_error(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+         }
+         pool->ts.stage_map = UTIL_DYNARRAY_INIT;
       }
-      pool->ts.stage_map = UTIL_DYNARRAY_INIT;
 
       /* set up default mapping for unique queries */
       for (unsigned i = 0; i < pool->vk.query_count; ++i) {

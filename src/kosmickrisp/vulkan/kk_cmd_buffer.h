@@ -43,6 +43,29 @@ struct kk_root_descriptor_table {
       struct {
          uint32_t base_group[3];
       } cs;
+      struct {
+         /* TODO: Can/should these be in the root buffer?
+          */
+         uint64_t sbt_raygen_addr;
+         uint64_t sbt_miss_addr;
+         uint64_t sbt_hit_addr;
+         uint64_t sbt_callable_addr;
+         uint32_t sbt_raygen_rec_stride;
+         uint32_t sbt_miss_rec_stride;
+         uint32_t sbt_hit_rec_stride;
+         uint32_t sbt_callable_rec_stride;
+         /* Direct traces split the launch into bounded Metal dispatches.
+          * Indirect traces leave count at zero and use the raygen grid-stride
+          * loop over the full launch. */
+         uint64_t ray_launch_base;
+         uint64_t ray_launch_count;
+         /* Bytes between the scratch frames of two ray tracing workers */
+         uint64_t scratch_buffer_stride;
+         /* Address of the four word buffer holding the ray launch size and
+          * the worker count */
+         uint64_t ray_launch_size_addr;
+         uint64_t scratch_buffer_addr; // Address of device scratch buffer
+      } rt;
    };
 
    /* Client push constants */
@@ -187,6 +210,36 @@ struct kk_conditional_rendering_state {
    bool enabled;
 };
 
+struct kk_ray_tracing_state {
+   struct kk_descriptor_state descriptors;
+   mtl_compute_pipeline_state *pipeline_state;
+   mtl_intersection_function_table *intersection_table;
+   struct mtl_size local_size;
+   enum kk_dirty dirty;
+   struct kk_rt_pipeline
+      *pipeline; /* Reference to bound RT pipeline for scratch size */
+
+   /* vkCmdSetRayTracingPipelineStackSizeKHR state.  It persists across
+    * pipeline binds and is only consulted by pipelines that declared the
+    * dynamic state, so it must never hold a pipeline's compiled size. */
+   VkDeviceSize stack_size;
+   bool stack_size_set;
+
+   /* Persistent scratch buffer reused across dispatches.
+    * Metal retains it via useResource, so it's safe to reuse even if GPU is
+    * still using it from a previous submit. Freed when the command buffer is
+    * reset or destroyed. */
+   struct kk_bo *scratch_bo;
+   size_t scratch_bo_size;
+
+   /* Set once a recorded dispatch has written the current scratch buffer.
+    * The scratch is indexed by thread id alone, so it aliases between any two
+    * ray tracing dispatches. Metal 4 runs dispatches in one encoder
+    * concurrently, and the aliasing is invisible to the application's
+    * barriers, so the driver must order the reuse itself. */
+   bool scratch_hazard;
+};
+
 struct kk_encoder;
 
 struct kk_uploader {
@@ -237,6 +290,7 @@ struct kk_cmd_buffer {
       uint64_t root_addr;
       /* Only tracks graphics shaders since compute is always bound for now. */
       uint32_t dirty_shaders;
+      struct kk_ray_tracing_state rt;
    } state;
 
    struct kk_uploader uploader;
@@ -245,6 +299,12 @@ struct kk_cmd_buffer {
 
    /* Owned large BOs */
    struct util_dynarray large_bos;
+
+   /* Metal buffers superseded during recording (mtl_buffer *). Submission
+    * transfers them to a Metal completion callback. Resetting an unsubmitted
+    * command buffer moves them to the device's deferred list so earlier
+    * submissions cannot lose residency or their final reference. */
+   struct util_dynarray retired_buffers;
 
    /* Does the command buffer use the geometry heap? */
    bool uses_heap;
@@ -258,6 +318,10 @@ struct kk_cmd_buffer {
 
 VK_DEFINE_HANDLE_CASTS(kk_cmd_buffer, vk.base, VkCommandBuffer,
                        VK_OBJECT_TYPE_COMMAND_BUFFER)
+
+/* Hands ownership of a device-allocated Metal buffer to the command buffer so
+ * that it outlives any work already encoded against it. */
+void kk_cmd_buffer_retire_buffer(struct kk_cmd_buffer *cmd, mtl_buffer *buffer);
 
 extern const struct vk_command_buffer_ops kk_cmd_buffer_ops;
 
@@ -282,6 +346,8 @@ kk_get_descriptors_state(struct kk_cmd_buffer *cmd,
       return &cmd->state.gfx.descriptors;
    case VK_PIPELINE_BIND_POINT_COMPUTE:
       return &cmd->state.cs.descriptors;
+   case VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR:
+      return &cmd->state.rt.descriptors;
    default:
       UNREACHABLE("Unhandled bind point");
    }

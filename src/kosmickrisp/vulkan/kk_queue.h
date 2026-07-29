@@ -17,7 +17,13 @@
 struct kk_queue {
    struct vk_queue vk;
    struct mtl_command_queue *mtl_handle;
-   mtl_commit_options *commit_options;
+
+   /* Metal feedback handlers run asynchronously. Device teardown waits for
+    * every handler so its queue/device pointers and deferred buffers stay
+    * valid until the callback has finished. */
+   mtx_t feedback_lock;
+   cnd_t feedback_cond;
+   uint32_t pending_feedback_count;
 };
 
 static inline struct kk_device *

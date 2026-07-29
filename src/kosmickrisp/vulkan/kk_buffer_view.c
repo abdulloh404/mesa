@@ -17,6 +17,7 @@
 
 #include "kosmickrisp/bridge/mtl_bridge.h"
 #include "kosmickrisp/bridge/mtl_format.h"
+#include "kosmickrisp/bridge/vk_to_mtl_map.h"
 
 #include "vk_format.h"
 
@@ -48,6 +49,10 @@ kk_get_buffer_format_features(struct kk_physical_device *pdev,
 
    if (kk_vbo_supports_format(p_format))
       features |= VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT;
+
+   if (vk_acceleration_structure_vertex_format_supported(vk_format))
+      features |=
+         VK_FORMAT_FEATURE_2_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR;
 
    return features;
 }

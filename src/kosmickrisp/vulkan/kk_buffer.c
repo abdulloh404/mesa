@@ -61,6 +61,20 @@ kk_DestroyBuffer(VkDevice device, VkBuffer _buffer,
    if (!buffer)
       return;
 
+   /* Drop the address mapping before releasing the Metal buffer so a
+    * concurrent device-address lookup cannot hand out a released handle. */
+   if (buffer->vk.device_address) {
+      simple_mtx_lock(&dev->buffer_addr_lock);
+      u64interval_tree_remove(&dev->buffer_addr_tree, &buffer->interval_node);
+      simple_mtx_unlock(&dev->buffer_addr_lock);
+
+      if (buffer->holds_serialized_as) {
+         kk_as_serialization_purge_range(dev,
+                                         buffer->interval_node.interval.start,
+                                         buffer->interval_node.interval.end);
+      }
+   }
+
    if (buffer->mtl_handle)
       mtl_release(buffer->mtl_handle);
 
@@ -148,6 +162,35 @@ unsupported:
       };
 }
 
+void
+kk_buffer_add_to_addr_tree(struct kk_device *dev, struct kk_buffer *buffer)
+{
+   struct u64interval interval = {
+      .start = buffer->vk.device_address,
+      .end = buffer->vk.device_address + buffer->vk.size - 1,
+   };
+   buffer->interval_node.interval = interval;
+   simple_mtx_lock(&dev->buffer_addr_lock);
+   u64interval_tree_insert(&dev->buffer_addr_tree, &buffer->interval_node);
+   simple_mtx_unlock(&dev->buffer_addr_lock);
+}
+
+struct kk_buffer *
+kk_buffer_get_buffer_from_device_address_no_lock(struct kk_device *dev,
+                                                 VkDeviceAddress address)
+{
+   struct u64interval node = {
+      .start = address,
+      .end = address,
+   };
+   struct u64interval_node *found_node =
+      u64interval_tree_first(&dev->buffer_addr_tree, node);
+   if (!found_node) {
+      return NULL;
+   }
+   return rb_node_data(struct kk_buffer, found_node, interval_node);
+}
+
 static VkResult
 kk_bind_buffer_memory(struct kk_device *dev, const VkBindBufferMemoryInfo *info)
 {
@@ -166,6 +209,9 @@ kk_bind_buffer_memory(struct kk_device *dev, const VkBindBufferMemoryInfo *info)
    }
 
    buffer->vk.device_address = mtl_buffer_get_gpu_address(buffer->mtl_handle);
+
+   kk_buffer_add_to_addr_tree(dev, buffer);
+
    /* We need Metal to give us a CPU mapping so it correctly captures the
     * data in the GPU debugger... */
    mtl_get_contents(buffer->mtl_handle);

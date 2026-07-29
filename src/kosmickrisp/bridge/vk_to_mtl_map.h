@@ -6,6 +6,8 @@
 #ifndef KK_MTL_TO_VK_MAP_H
 #define KK_MTL_TO_VK_MAP_H 1
 
+#include <stdbool.h>
+
 struct mtl_origin;
 struct mtl_size;
 enum mtl_primitive_type;
@@ -21,6 +23,7 @@ enum mtl_winding;
 enum mtl_cull_mode;
 enum mtl_index_type;
 enum mtl_command_queue_error;
+enum mtl_attribute_format;
 
 struct VkOffset3D;
 struct VkExtent3D;
@@ -35,6 +38,8 @@ enum VkSamplerMipmapMode;
 enum VkCompareOp;
 enum VkFrontFace;
 enum VkCullModeFlagBits;
+enum VkIndexType;
+enum VkFormat;
 
 /* STRUCTS */
 struct mtl_origin vk_offset_3d_to_mtl_origin(const struct VkOffset3D *offset);
@@ -81,5 +86,14 @@ unsigned mtl_index_type_to_size_B(enum mtl_index_type type);
 
 const char *
 mtl_command_queue_error_to_string(enum mtl_command_queue_error error);
+
+enum mtl_index_type
+vk_index_type_to_mtl_index_type(enum VkIndexType index_type);
+
+enum mtl_attribute_format
+vk_acceleration_structure_vertex_format_to_mtl_attribute_format(
+   enum VkFormat format);
+
+bool vk_acceleration_structure_vertex_format_supported(enum VkFormat format);
 
 #endif /* KK_MTL_TO_VK_MAP_H */
