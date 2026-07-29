@@ -454,6 +454,60 @@ struct uinterval_node *uinterval_node_next(struct uinterval_node *node,
         (iter = rb_node_data(type, (struct uinterval_node *)__node, field), true); \
         __node = (type *)uinterval_node_next((struct uinterval_node *)__node, interval))
 
+/** 64-bit Unsigned interval
+ *
+ * Intervals are closed by convention.
+ */
+struct u64interval {
+   uint64_t start, end;
+};
+
+struct u64interval_node {
+   struct rb_node node;
+
+   /* Must be filled in before inserting */
+   struct u64interval interval;
+
+   /* Managed internally by the tree */
+   uint64_t max_end;
+};
+
+/** Insert a node into a 64-bit unsigned interval tree. */
+void u64interval_tree_insert(struct rb_tree *tree, struct u64interval_node *node);
+
+/** Remove a node from a 64-bit unsigned interval tree. */
+void u64interval_tree_remove(struct rb_tree *tree, struct u64interval_node *node);
+
+/** Get the first node intersecting the given interval. */
+struct u64interval_node *u64interval_tree_first(struct rb_tree *tree,
+                                                struct u64interval interval);
+
+/** Get the next node after \p node intersecting the given interval. */
+struct u64interval_node *u64interval_node_next(struct u64interval_node *node,
+                                               struct u64interval interval);
+
+/** Iterate over the nodes in the tree intersecting the given interval
+ *
+ * The iteration itself should take O(k log n) time, where k is the number of
+ * iterations of the loop and n is the size of the tree.
+ *
+ * \param   type    The type of the containing data structure
+ *
+ * \param   iter    The variable name for current node in the iteration;
+ *                  this will be declared as a pointer to \p type
+ *
+ * \param  interval The interval to be tested against.
+ *
+ * \param   T       The red-black tree
+ *
+ * \param   field   The u64interval_node field in containing data structure
+ */
+#define u64interval_tree_foreach(type, iter, interval, T, field) \
+   for (type *iter, *__node = (type *)u64interval_tree_first(T, interval); \
+        __node != NULL && \
+        (iter = rb_node_data(type, (struct u64interval_node *)__node, field), true); \
+        __node = (type *)u64interval_node_next((struct u64interval_node *)__node, interval))
+
 /** Validate a red-black tree
  *
  * This function walks the tree and validates that this is a valid red-
