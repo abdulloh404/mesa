@@ -307,6 +307,9 @@ process_hwconfig_item(struct intel_device_info *devinfo,
    case INTEL_HWCONFIG_GEOMETRY_PIPES_PER_SLICE:
       DEVINFO_HWCONFIG_KV(200, num_geom_pipes, item->key, item->val[0]);
       break;
+   case INTEL_HWCONFIG_L3_BANK_SIZE_IN_KB:
+      DEVINFO_HWCONFIG(125, l3_bank_size_kb, item);
+      break;
    default:
       break; /* ignore */
    }

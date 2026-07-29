@@ -380,6 +380,7 @@ Struct("intel_device_info",
 
         Member("uint16_t", "eu_subslice_stride"),
         Member("unsigned", "l3_banks"),
+        Member("unsigned", "l3_bank_size_kb"),
 
         Member("unsigned", "max_vs_threads",
                comment="Maximum Vertex Shader threads"),
