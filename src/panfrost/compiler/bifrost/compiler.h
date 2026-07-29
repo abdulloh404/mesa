@@ -972,6 +972,8 @@ typedef struct bi_block {
 
    /* whether this is a loop exit point that needs branch reconvergence */
    bool needs_reconvergence_on_exit;
+   /* whether this is conditionally executed and needs branch reconvergence */
+   bool needs_reconvergence_on_conditional;
 
    /* Per 32-bit word live masks for the block indexed by node */
    uint8_t *live_in;

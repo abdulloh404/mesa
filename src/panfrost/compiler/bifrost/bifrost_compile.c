@@ -3720,6 +3720,16 @@ emit_if(bi_context *ctx, nir_if *nif)
    bi_block *end_else_block = ctx->current_block;
    ctx->after_block = create_empty_block(ctx);
 
+   /* We need reconvergence on conditionally executed blocks unless the
+    * condition is warp-invariant.
+    */
+   if ((ctx->nir->info.subgroup_uniform_control_flow ||
+        ctx->nir->info.maximally_reconverges) &&
+       nir_src_is_divergent(&nif->condition)) {
+      end_then_block->needs_reconvergence_on_conditional = true;
+      end_else_block->needs_reconvergence_on_conditional = true;
+   }
+
    /* Now that we have the subblocks emitted, fix up the branches */
 
    assert(then_block);

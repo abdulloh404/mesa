@@ -328,6 +328,11 @@ typedef struct shader_info {
     */
    bool maximally_reconverges:1;
 
+   /**
+    * VK_KHR_shader_subgroup_uniform_control_flow
+    */
+   bool subgroup_uniform_control_flow:1;
+
    /* Use ACO instead of LLVM on AMD. */
    bool use_aco_amd:1;
 

@@ -2018,7 +2018,8 @@ bi_schedule_block(bi_context *ctx, bi_block *block)
       bi_clause *last_clause =
          list_last_entry(&block->clauses, bi_clause, link);
       if (bi_reconverge_branches(block) ||
-          block->needs_reconvergence_on_exit)
+          block->needs_reconvergence_on_exit ||
+          block->needs_reconvergence_on_conditional)
          last_clause->flow_control = BIFROST_FLOW_NBTB_UNCONDITIONAL;
    }
 
