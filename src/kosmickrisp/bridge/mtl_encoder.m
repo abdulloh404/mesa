@@ -5,6 +5,7 @@
  */
 
 #include "mtl_encoder.h"
+#include "mtl_buffer.h"
 
 #include <Metal/MTL4CommandBuffer.h>
 #include <Metal/MTL4ComputeCommandEncoder.h>
@@ -101,6 +102,18 @@ mtl_copy_from_buffer_to_buffer(mtl_compute_encoder *encoder,
       id<MTLBuffer> mtl_src_buffer = (id<MTLBuffer>)src_buf;
       id<MTLBuffer> mtl_dst_buffer = (id<MTLBuffer>)dst_buf;
       [enc copyFromBuffer:mtl_src_buffer sourceOffset:src_offset toBuffer:mtl_dst_buffer destinationOffset:dst_offset size:size];
+   }
+}
+
+void
+mtl_fill_buffer(mtl_compute_encoder *encoder, mtl_buffer *buffer, size_t offset,
+                size_t size, uint8_t value)
+{
+   @autoreleasepool {
+      id<MTL4ComputeCommandEncoder> enc =
+         (id<MTL4ComputeCommandEncoder>)encoder;
+      id<MTLBuffer> mtl_buf = (id<MTLBuffer>)buffer;
+      [enc fillBuffer:mtl_buf range:NSMakeRange(offset, size) value:value];
    }
 }
 
@@ -499,4 +512,106 @@ void mtl_render_set_stencil_store_action(mtl_render_encoder *encoder,
         id<MTL4RenderCommandEncoder> enc = (id<MTL4RenderCommandEncoder>)encoder;
         [enc setStencilStoreAction:(MTLStoreAction)action];
     }
+}
+
+/* Resolves a buffer plus offset into the range Metal should see.  An offset
+ * past the end of the buffer yields an empty range instead of wrapping the
+ * length subtraction around to a near-2^64 value. */
+static MTL4BufferRange
+mtl4_scratch_range(mtl_buffer *buffer, uint64_t offset)
+{
+   if (!buffer)
+      return MTL4BufferRangeMake(0, 0);
+
+   uint64_t length = mtl_buffer_get_length(buffer);
+   uint64_t remaining = offset < length ? length - offset : 0;
+
+   return MTL4BufferRangeMake(mtl_buffer_get_gpu_address(buffer) + offset,
+                              remaining);
+}
+
+void
+mtl_build_acceleration_structure(
+   mtl_acceleration_structure_encoder *encoder,
+   mtl_acceleration_structure *dst_as,
+   mtl_acceleration_structure_descriptor *descriptor,
+   mtl_buffer *scratch_buffer, uint64_t scratch_buffer_offset)
+{
+   @autoreleasepool {
+      id<MTL4ComputeCommandEncoder> enc =
+         (id<MTL4ComputeCommandEncoder>)encoder;
+      id<MTLAccelerationStructure> dst = (id<MTLAccelerationStructure>)dst_as;
+      MTL4BufferRange scratch =
+         mtl4_scratch_range(scratch_buffer, scratch_buffer_offset);
+      [enc buildAccelerationStructure:dst
+                           descriptor:(MTL4AccelerationStructureDescriptor *)
+                                         descriptor
+                        scratchBuffer:scratch];
+   }
+}
+
+void
+mtl_refit_acceleration_structure(
+   mtl_acceleration_structure_encoder *encoder,
+   mtl_acceleration_structure *src_as, mtl_acceleration_structure *dst_as,
+   mtl_acceleration_structure_descriptor *descriptor,
+   mtl_buffer *scratch_buffer, uint64_t scratch_buffer_offset)
+{
+   @autoreleasepool {
+      id<MTL4ComputeCommandEncoder> enc =
+         (id<MTL4ComputeCommandEncoder>)encoder;
+      id<MTLAccelerationStructure> src = (id<MTLAccelerationStructure>)src_as;
+      id<MTLAccelerationStructure> dst = (id<MTLAccelerationStructure>)dst_as;
+      MTL4BufferRange scratch =
+         mtl4_scratch_range(scratch_buffer, scratch_buffer_offset);
+      [enc refitAccelerationStructure:src
+                           descriptor:(MTL4AccelerationStructureDescriptor *)
+                                         descriptor
+                          destination:dst
+                        scratchBuffer:scratch];
+   }
+}
+
+void
+mtl_acceleration_structure_copy(mtl_acceleration_structure_encoder *encoder,
+                                mtl_acceleration_structure *src_as,
+                                mtl_acceleration_structure *dst_as)
+{
+   @autoreleasepool {
+      id<MTL4ComputeCommandEncoder> enc =
+         (id<MTL4ComputeCommandEncoder>)encoder;
+      id<MTLAccelerationStructure> dst = (id<MTLAccelerationStructure>)dst_as;
+      id<MTLAccelerationStructure> src = (id<MTLAccelerationStructure>)src_as;
+      [enc copyAccelerationStructure:src toAccelerationStructure:dst];
+   }
+}
+
+void
+mtl_acceleration_structure_copy_and_compact(
+   mtl_acceleration_structure_encoder *encoder,
+   mtl_acceleration_structure *src_as, mtl_acceleration_structure *dst_as)
+{
+   @autoreleasepool {
+      id<MTL4ComputeCommandEncoder> enc =
+         (id<MTL4ComputeCommandEncoder>)encoder;
+      id<MTLAccelerationStructure> dst = (id<MTLAccelerationStructure>)dst_as;
+      id<MTLAccelerationStructure> src = (id<MTLAccelerationStructure>)src_as;
+      [enc copyAndCompactAccelerationStructure:src toAccelerationStructure:dst];
+   }
+}
+
+void
+mtl_acceleration_structure_write_compacted_size(
+   mtl_acceleration_structure_encoder *encoder,
+   mtl_acceleration_structure *src_as, mtl_buffer *dst_buffer,
+   size_t dst_offset)
+{
+   @autoreleasepool {
+      id<MTL4ComputeCommandEncoder> enc =
+         (id<MTL4ComputeCommandEncoder>)encoder;
+      id<MTLAccelerationStructure> src = (id<MTLAccelerationStructure>)src_as;
+      MTL4BufferRange dst = MTL4BufferRangeMake(
+         mtl_buffer_get_gpu_address(dst_buffer) + dst_offset, sizeof(uint64_t));
+      [enc writeCompactedAccelerationStructureSize:src toBuffer:dst];
+   }
 }

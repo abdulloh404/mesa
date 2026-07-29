@@ -35,3 +35,9 @@ mtl_new_texture_with_descriptor(mtl_heap *heap,
 {
    return NULL;
 }
+
+mtl_acceleration_structure *
+mtl_new_acceleration_structure(mtl_heap *heap, uint64_t size, uint64_t offset)
+{
+   return NULL;
+}

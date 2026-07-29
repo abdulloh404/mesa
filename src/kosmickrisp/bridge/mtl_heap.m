@@ -81,3 +81,14 @@ mtl_new_texture_with_descriptor(mtl_heap *heap,
       return [hp newTextureWithDescriptor:descriptor offset:offset];
    }
 }
+
+mtl_acceleration_structure *
+mtl_new_acceleration_structure(mtl_heap *heap, uint64_t size, uint64_t offset)
+{
+   @autoreleasepool {
+      id<MTLHeap> hp = (id<MTLHeap>)heap;
+      return (mtl_acceleration_structure *)[hp
+         newAccelerationStructureWithSize:size
+                                   offset:offset];
+   }
+}

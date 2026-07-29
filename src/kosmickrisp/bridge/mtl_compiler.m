@@ -10,8 +10,10 @@
 #include <Metal/MTL4ComputePipeline.h>
 #include <Metal/MTL4LibraryDescriptor.h>
 #include <Metal/MTL4LibraryFunctionDescriptor.h>
+#include <Metal/MTL4LinkingDescriptor.h>
 #include <Metal/MTL4RenderPipeline.h>
 #include <Metal/MTLDevice.h>
+#include <Metal/MTLIntersectionFunctionTable.h>
 
 /* Compiler */
 mtl_compiler *
@@ -22,11 +24,13 @@ mtl_new_compiler(mtl_device *device)
 
       MTL4CompilerDescriptor *desc = [[MTL4CompilerDescriptor new] autorelease];
 
-      NSError *error;
+      NSError *error = nil;
       id<MTL4Compiler> compiler = [dev newCompilerWithDescriptor:desc error:&error];
 
       if (compiler == nil) {
-         fprintf(stderr, "Failed to create MTL4Compiler: %s\n", [error.localizedDescription UTF8String]);
+         const char *message =
+            error ? error.localizedDescription.UTF8String : "unknown error";
+         fprintf(stderr, "Failed to create MTL4Compiler: %s\n", message);
       }
 
       return compiler;
@@ -55,11 +59,26 @@ mtl_new_library(mtl_compiler *compiler, const char *src,
       desc.source = ns_src;
       desc.options = opts;
 
-      NSError *error;
+      NSError *error = nil;
       id<MTLLibrary> lib = [comp newLibraryWithDescriptor:desc error:&error];
 
       if (lib == nil) {
-         fprintf(stderr, "Failed to create MTLLibrary: %s\n", [error.localizedDescription UTF8String]);
+         /* KK_WORKAROUND_18 */
+         if (error != nil && [(id)error isKindOfClass:[NSError class]]) {
+            fprintf(stderr, "MTL4 library compilation failed: %s\n",
+                    error.localizedDescription.UTF8String);
+         }
+
+         NSError *fallback_error = nil;
+         lib = [comp.device newLibraryWithSource:ns_src
+                                         options:opts
+                                           error:&fallback_error];
+         if (lib == nil) {
+            const char *message =
+               fallback_error ? fallback_error.localizedDescription.UTF8String
+                              : "unknown error";
+            fprintf(stderr, "Failed to create MTLLibrary: %s\n", message);
+         }
       }
 
       return lib;
@@ -80,11 +99,23 @@ mtl_new_library_function_descriptor(mtl_library *library, const char *entry_poin
    }
 }
 
+mtl_function *
+mtl_new_function_with_name(mtl_library *library, const char *entry_point)
+{
+   @autoreleasepool {
+      id<MTLLibrary> lib = (id<MTLLibrary>)library;
+      NSString *name = [NSString stringWithCString:entry_point
+                                          encoding:NSASCIIStringEncoding];
+      return (mtl_function *)[lib newFunctionWithName:name];
+   }
+}
+
 /* Compute pipeline */
 mtl_compute_pipeline_state *
 mtl_new_compute_pipeline_state(mtl_compiler *compiler,
                                mtl_function_descriptor *function,
-                               uint64_t max_total_threads_per_threadgroup)
+                               uint64_t max_total_threads_per_threadgroup,
+                               uint64_t max_call_stack_depth)
 {
    @autoreleasepool {
       id<MTL4Compiler> comp = (id<MTL4Compiler>)compiler;
@@ -93,15 +124,122 @@ mtl_new_compute_pipeline_state(mtl_compiler *compiler,
       desc.computeFunctionDescriptor = (MTL4FunctionDescriptor *)function;
       desc.maxTotalThreadsPerThreadgroup = max_total_threads_per_threadgroup;
 
-      NSError *error;
-      id<MTLComputePipelineState> pipeline = [comp newComputePipelineStateWithDescriptor:desc compilerTaskOptions:nil
-                                                                                   error:&error];
+      MTL4PipelineStageDynamicLinkingDescriptor *dynamic_linking = nil;
+      if (max_call_stack_depth > 0) {
+         dynamic_linking =
+            [[MTL4PipelineStageDynamicLinkingDescriptor new] autorelease];
+         dynamic_linking.maxCallStackDepth = max_call_stack_depth;
+      }
+
+      NSError *error = nil;
+      id<MTLComputePipelineState> pipeline =
+         [comp newComputePipelineStateWithDescriptor:desc
+                            dynamicLinkingDescriptor:dynamic_linking
+                                 compilerTaskOptions:nil
+                                               error:&error];
 
       if (pipeline == nil) {
-         fprintf(stderr, "Failed to create MTLComputePipelineState: %s\n", [error.localizedDescription UTF8String]);
+         const char *message =
+            error ? error.localizedDescription.UTF8String : "unknown error";
+         fprintf(stderr, "Failed to create MTLComputePipelineState: %s\n",
+                 message);
       }
 
       return pipeline;
+   }
+}
+
+mtl_compute_pipeline_state *
+mtl_new_compute_pipeline_state_with_linked_function(
+   mtl_compiler *compiler, mtl_function_descriptor *function,
+   mtl_function_descriptor *linked_function,
+   uint64_t max_total_threads_per_threadgroup, uint64_t max_call_stack_depth)
+{
+   @autoreleasepool {
+      id<MTL4Compiler> comp = (id<MTL4Compiler>)compiler;
+      MTL4ComputePipelineDescriptor *desc =
+         [[MTL4ComputePipelineDescriptor new] autorelease];
+      desc.computeFunctionDescriptor = (MTL4FunctionDescriptor *)function;
+      desc.maxTotalThreadsPerThreadgroup = max_total_threads_per_threadgroup;
+
+      MTL4StaticLinkingDescriptor *linking =
+         [[MTL4StaticLinkingDescriptor new] autorelease];
+      linking.functionDescriptors =
+         @[(MTL4FunctionDescriptor *)linked_function];
+      desc.staticLinkingDescriptor = linking;
+
+      MTL4PipelineStageDynamicLinkingDescriptor *dynamic_linking = nil;
+      if (max_call_stack_depth > 0) {
+         dynamic_linking =
+            [[MTL4PipelineStageDynamicLinkingDescriptor new] autorelease];
+         dynamic_linking.maxCallStackDepth = max_call_stack_depth;
+      }
+
+      NSError *error = nil;
+      id<MTLComputePipelineState> pipeline =
+         [comp newComputePipelineStateWithDescriptor:desc
+                            dynamicLinkingDescriptor:dynamic_linking
+                                 compilerTaskOptions:nil
+                                               error:&error];
+      if (pipeline == nil) {
+         const char *message =
+            error ? error.localizedDescription.UTF8String : "unknown error";
+         fprintf(stderr,
+                 "Failed to create linked MTLComputePipelineState: %s\n",
+                 message);
+      }
+
+      return pipeline;
+   }
+}
+
+mtl_intersection_function_table *
+mtl_new_intersection_function_table(mtl_compute_pipeline_state *pipeline,
+                                    uint32_t function_count)
+{
+   @autoreleasepool {
+      id<MTLComputePipelineState> state = (id<MTLComputePipelineState>)pipeline;
+      MTLIntersectionFunctionTableDescriptor *desc =
+         [MTLIntersectionFunctionTableDescriptor
+            intersectionFunctionTableDescriptor];
+      desc.functionCount = function_count;
+      return (mtl_intersection_function_table *)[state
+         newIntersectionFunctionTableWithDescriptor:desc];
+   }
+}
+
+mtl_function_handle *
+mtl_compute_state_function_handle_with_function(
+   mtl_compute_pipeline_state *pipeline, mtl_function *function)
+{
+   @autoreleasepool {
+      id<MTLComputePipelineState> state = (id<MTLComputePipelineState>)pipeline;
+      id<MTLFunction> fn = (id<MTLFunction>)function;
+      return (mtl_function_handle *)[[state functionHandleWithFunction:fn]
+         retain];
+   }
+}
+
+void
+mtl_intersection_function_table_set_function(
+   mtl_intersection_function_table *table, mtl_function_handle *function,
+   uint32_t index)
+{
+   @autoreleasepool {
+      id<MTLIntersectionFunctionTable> t =
+         (id<MTLIntersectionFunctionTable>)table;
+      [t setFunction:(id<MTLFunctionHandle>)function atIndex:index];
+   }
+}
+
+uint64_t
+mtl_intersection_function_table_get_gpu_resource_id(
+   mtl_intersection_function_table *table)
+{
+   @autoreleasepool {
+      id<MTLIntersectionFunctionTable> t =
+         (id<MTLIntersectionFunctionTable>)table;
+      return t.gpuResourceID._impl;
    }
 }
 

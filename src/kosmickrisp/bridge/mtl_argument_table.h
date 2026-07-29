@@ -22,5 +22,7 @@ mtl_new_argument_table(mtl_device *dev,
                        mtl_argument_table_descriptor *descriptor);
 void mtl_set_address(mtl_argument_table *table, uint64_t address,
                      uint32_t binding);
+void mtl_set_resource(mtl_argument_table *table, uint64_t resource_id,
+                      uint32_t binding);
 
 #endif /* KK_ARGUMENT_TABLE_H */

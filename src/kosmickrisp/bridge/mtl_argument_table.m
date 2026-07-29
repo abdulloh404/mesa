@@ -47,3 +47,14 @@ mtl_set_address(mtl_argument_table *table, uint64_t address, uint32_t binding)
       [t setAddress:address atIndex:binding];
    }
 }
+
+void
+mtl_set_resource(mtl_argument_table *table, uint64_t resource_id,
+                 uint32_t binding)
+{
+   @autoreleasepool {
+      id<MTL4ArgumentTable> t = (id<MTL4ArgumentTable>)table;
+      MTLResourceID resource = {._impl = resource_id};
+      [t setResource:resource atBufferIndex:binding];
+   }
+}

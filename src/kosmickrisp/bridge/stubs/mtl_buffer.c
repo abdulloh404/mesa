@@ -6,6 +6,13 @@
 
 #include "mtl_buffer.h"
 
+mtl_buffer *
+mtl_new_buffer_with_length_on_device(mtl_device *device, size_t size_B,
+                                     enum mtl_resource_options storage_mode)
+{
+   return NULL;
+}
+
 uint64_t
 mtl_buffer_get_length(mtl_buffer *buffer)
 {

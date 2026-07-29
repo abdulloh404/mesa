@@ -982,7 +982,7 @@ kk_compile_compute_pipeline(struct kk_device *device,
    mtl_function_descriptor *function =
       mtl_new_library_function_descriptor(library, data->entrypoint_name);
    mtl_compute_pipeline_state *pipeline = mtl_new_compute_pipeline_state(
-      device->mtl_compiler_handle, function, local_size_threads);
+      device->mtl_compiler_handle, function, local_size_threads, 0);
    mtl_release(function);
    mtl_release(library);
 

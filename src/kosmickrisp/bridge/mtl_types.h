@@ -24,6 +24,7 @@ typedef void mtl_command_encoder;
 typedef void mtl_blit_encoder;
 typedef void mtl_compute_encoder;
 typedef void mtl_render_encoder;
+typedef void mtl_acceleration_structure_encoder;
 typedef void mtl_event;
 typedef void mtl_shared_event;
 typedef void mtl_sampler_descriptor;
@@ -32,6 +33,8 @@ typedef void mtl_compute_pipeline_state;
 typedef void mtl_library;
 typedef void mtl_render_pipeline_state;
 typedef void mtl_function_descriptor;
+typedef void mtl_function;
+typedef void mtl_function_handle;
 typedef void mtl_resource;
 typedef void mtl_render_pass_descriptor;
 typedef void mtl_render_pipeline_descriptor;
@@ -40,6 +43,15 @@ typedef void mtl_stencil_descriptor;
 typedef void mtl_depth_stencil_descriptor;
 typedef void mtl_depth_stencil_state;
 typedef void mtl_render_pass_attachment_descriptor;
+typedef void mtl_acceleration_structure_triangle_geometry_descriptor;
+typedef void mtl_acceleration_structure_bounding_box_geometry_descriptor;
+typedef void mtl_acceleration_structure_geometry_descriptor;
+typedef void mtl_primitive_acceleration_structure_descriptor;
+typedef void mtl_instance_acceleration_structure_descriptor;
+typedef void mtl_acceleration_structure_descriptor;
+typedef void mtl_acceleration_structure_instance_descriptor;
+typedef void mtl_acceleration_structure;
+typedef void mtl_intersection_function_table;
 typedef void mtl_residency_set;
 typedef void mtl_allocation;
 typedef void mtl_compiler;
@@ -372,6 +384,12 @@ struct mtl_feedback_data {
    double gpu_start;
    double gpu_end;
    enum mtl_command_queue_error error;
+};
+
+struct mtl_acceleration_structure_sizes {
+   size_t acceleration_structure_size;
+   size_t build_scratch_buffer_size;
+   size_t refit_scratch_buffer_size;
 };
 
 #endif /* KK_MTL_TYPES_H */

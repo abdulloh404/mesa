@@ -10,7 +10,20 @@
 #include "kk_image_layout.h"
 
 #include <Metal/MTLBuffer.h>
+#include <Metal/MTLDevice.h>
 #include <Metal/MTLTexture.h>
+
+mtl_buffer *
+mtl_new_buffer_with_length_on_device(mtl_device *device, size_t size_B,
+                                     enum mtl_resource_options storage_mode)
+{
+   @autoreleasepool {
+      id<MTLDevice> dev = (id<MTLDevice>)device;
+      return (mtl_buffer *)[dev
+         newBufferWithLength:size_B
+                     options:(MTLResourceOptions)storage_mode];
+   }
+}
 
 uint64_t
 mtl_buffer_get_length(mtl_buffer *buffer)

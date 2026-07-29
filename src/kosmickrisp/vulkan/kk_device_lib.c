@@ -41,7 +41,7 @@ build_precompiled_shaders(struct kk_device *dev)
                                     info->workgroup_size[1] *
                                     info->workgroup_size[2];
       shader->pipeline = mtl_new_compute_pipeline_state(
-         dev->mtl_compiler_handle, function, local_size_threads);
+         dev->mtl_compiler_handle, function, local_size_threads, 0);
       mtl_release(function);
       mtl_release(library);
 
