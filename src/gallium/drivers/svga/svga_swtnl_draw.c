@@ -157,7 +157,7 @@ svga_init_swtnl(struct svga_context *svga)
 
    draw_set_render(svga->swtnl.draw, svga->swtnl.backend);
 
-   svga->blitter = util_blitter_create(&svga->pipe);
+   svga->blitter = util_blitter_create(&svga->pipe, 0);
    if (!svga->blitter)
       goto fail;
 

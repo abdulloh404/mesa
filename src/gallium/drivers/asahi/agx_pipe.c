@@ -1825,7 +1825,7 @@ agx_create_context(struct pipe_screen *screen, void *priv, unsigned flags)
    agx_bg_eot_init(&ctx->bg_eot, agx_device(screen));
    agx_init_meta_shaders(ctx);
 
-   ctx->blitter = util_blitter_create(pctx);
+   ctx->blitter = util_blitter_create(pctx, 0);
    ctx->compute_blitter.blit_cs = asahi_blit_key_table_create(ctx);
 
    struct agx_device *dev = agx_device(screen);

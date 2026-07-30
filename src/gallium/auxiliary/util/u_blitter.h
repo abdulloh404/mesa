@@ -54,6 +54,9 @@ struct blitter_context;
 
 typedef void *(*blitter_get_vs_func)(struct blitter_context *blitter);
 
+#define UTIL_BLITTER_USE_INDEX_BUFFER    (1u << 0)
+#define UTIL_BLITTER_USE_SINGLE_TRIANGLE (1u << 1)
+
 struct blitter_context
 {
    /**
@@ -94,9 +97,6 @@ struct blitter_context
 
    /* Whether the blitter is running. */
    bool running;
-
-   bool use_index_buffer;
-   bool use_single_triangle;
 
    /* Private members, really. */
    struct pipe_context *pipe; /**< pipe context */
@@ -148,7 +148,8 @@ struct blitter_context
 /**
  * Create a blitter context.
  */
-struct blitter_context *util_blitter_create(struct pipe_context *pipe);
+struct blitter_context *util_blitter_create(struct pipe_context *pipe,
+                                            unsigned flags);
 
 /**
  * Destroy a blitter context.

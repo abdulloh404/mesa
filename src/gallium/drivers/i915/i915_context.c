@@ -231,7 +231,7 @@ i915_create_context(struct pipe_screen *screen, void *priv, unsigned flags)
    i915_init_query_functions(i915);
 
    /* Create blitter. */
-   i915->blitter = util_blitter_create(&i915->base);
+   i915->blitter = util_blitter_create(&i915->base, 0);
    assert(i915->blitter);
 
    /* must be done before installing Draw stages */

@@ -6059,10 +6059,13 @@ zink_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
       util_dynarray_init(&ctx->fb_clears[i].clears, ctx);
 
    if (!is_copy_only) {
-      ctx->blitter = util_blitter_create(&ctx->base);
+      unsigned flags = 0;
+      if (screen->driver_workarounds.inconsistent_interpolation)
+         flags |= UTIL_BLITTER_USE_SINGLE_TRIANGLE;
+
+      ctx->blitter = util_blitter_create(&ctx->base, flags);
       if (!ctx->blitter)
          goto fail;
-      ctx->blitter->use_single_triangle = screen->driver_workarounds.inconsistent_interpolation;
    }
 
    zink_set_last_vertex_key(ctx)->last_vertex_stage = true;

@@ -312,7 +312,7 @@ softpipe_create_context(struct pipe_screen *screen,
    draw_set_rasterize_stage(softpipe->draw, softpipe->vbuf);
    draw_set_render(softpipe->draw, softpipe->vbuf_backend);
 
-   softpipe->blitter = util_blitter_create(&softpipe->pipe);
+   softpipe->blitter = util_blitter_create(&softpipe->pipe, 0);
    if (!softpipe->blitter) {
       goto fail;
    }

@@ -890,11 +890,10 @@ etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
    etna_transfer_init(pctx);
 
    if (!ctx->compute_only) {
-      ctx->blitter = util_blitter_create(pctx);
+      ctx->blitter =
+         util_blitter_create(pctx, UTIL_BLITTER_USE_SINGLE_TRIANGLE);
       if (!ctx->blitter)
          goto fail;
-
-      ctx->blitter->use_single_triangle = true;
    }
 
    slab_create_child(&ctx->transfer_pool, &screen->transfer_pool);

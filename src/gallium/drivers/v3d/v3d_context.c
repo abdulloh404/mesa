@@ -492,10 +492,10 @@ v3d_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
         if (ret)
                 goto fail;
 
-        v3d->blitter = util_blitter_create(pctx);
+        v3d->blitter =
+                util_blitter_create(pctx, UTIL_BLITTER_USE_INDEX_BUFFER);
         if (!v3d->blitter)
                 goto fail;
-        v3d->blitter->use_index_buffer = true;
 
         v3d_mesa_debug |= saved_shaderdb_flag;
 

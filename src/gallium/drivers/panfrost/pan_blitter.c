@@ -130,7 +130,7 @@ panfrost_blitter_create(struct pipe_context *pipe)
 {
    struct blitter_context *blitter;
 
-   blitter = util_blitter_create(pipe);
+   blitter = util_blitter_create(pipe, 0);
    blitter->draw_rectangle = panfrost_blitter_draw_rectangle;
 
    return blitter;

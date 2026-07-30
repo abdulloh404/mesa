@@ -362,7 +362,7 @@ llvmpipe_create_context(struct pipe_screen *screen, void *priv,
 
    llvmpipe->pipe.const_uploader = llvmpipe->pipe.stream_uploader;
 
-   llvmpipe->blitter = util_blitter_create(&llvmpipe->pipe);
+   llvmpipe->blitter = util_blitter_create(&llvmpipe->pipe, 0);
    if (!llvmpipe->blitter) {
       goto fail;
    }

@@ -225,7 +225,7 @@ static struct pipe_context *r600_create_context(struct pipe_screen *screen,
 	if (rscreen->b.debug_flags & DBG_FORCE_DMA)
 		rctx->b.b.resource_copy_region = rctx->b.dma_copy;
 
-	rctx->blitter = util_blitter_create(&rctx->b.b);
+	rctx->blitter = util_blitter_create(&rctx->b.b, 0);
 	if (rctx->blitter == NULL)
 		goto fail;
 

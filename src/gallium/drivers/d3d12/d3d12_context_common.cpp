@@ -687,7 +687,7 @@ d3d12_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
       }
       d3d12_init_null_sampler(ctx);
 
-      ctx->blitter = util_blitter_create(&ctx->base);
+      ctx->blitter = util_blitter_create(&ctx->base, 0);
       if (!ctx->blitter)
          return NULL;
 
