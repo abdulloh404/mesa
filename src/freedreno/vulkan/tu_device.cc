@@ -43,6 +43,7 @@
 #include "tu_query_pool.h"
 #include "tu_queue.h"
 #include "tu_rmv.h"
+#include "tu_sampler.h"
 #include "tu_tracepoints.h"
 #include "tu_wsi.h"
 
@@ -3115,6 +3116,14 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
       goto fail_empty_shaders;
    }
 
+   if (device->vk.enabled_features.descriptorHeap) {
+      result = tu_embedded_sampler_heap_init(device);
+      if (result != VK_SUCCESS) {
+         vk_startup_errorf(device->instance, result, "embedded samplers");
+         goto fail_embedded_samplers;
+      }
+   }
+
    global->predicate = 0;
    global->vtx_stats_query_not_running = 1;
    global->dbg_one = static_cast<uint32_t>(-1);
@@ -3301,6 +3310,9 @@ fail_perfcntrs_pass_entries_alloc:
 fail_pipeline_cache:
    tu_destroy_dynamic_rendering(device);
 fail_dynamic_rendering:
+   if (device->vk.enabled_features.descriptorHeap)
+      tu_embedded_sampler_heap_finish(device);
+fail_embedded_samplers:
    tu_destroy_empty_shaders(device);
 fail_empty_shaders:
    if (device->null_accel_struct_bo)
@@ -3405,6 +3417,9 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
    tu_bo_suballocator_finish(&device->vis_stream_suballocator);
 
    tu_bo_finish(device, device->global_bo);
+
+   if (device->vk.enabled_features.descriptorHeap)
+      tu_embedded_sampler_heap_finish(device);
 
    if (device->vm_bind_fence_fd != -1)
       close(device->vm_bind_fence_fd);

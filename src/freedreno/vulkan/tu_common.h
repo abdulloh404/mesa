@@ -91,6 +91,7 @@
 #define MAX_DYNAMIC_BUFFERS_SIZE                                             \
    (MAX_DYNAMIC_UNIFORM_BUFFERS + 2 * MAX_DYNAMIC_STORAGE_BUFFERS) *         \
    FDL6_TEX_CONST_DWORDS
+#define TU_MAX_EMBEDDED_SAMPLERS 2048
 
 #define TU_MAX_VIS_STREAMS 4
 
