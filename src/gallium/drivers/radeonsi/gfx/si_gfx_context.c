@@ -181,12 +181,12 @@ bool si_init_gfx_context(struct si_screen *sscreen, struct si_context *sctx, uns
       si_init_streamout_functions(sctx);
       si_init_viewport_functions(sctx);
 
-      sctx->blitter = util_blitter_create(&sctx->b);
+      sctx->blitter =
+         util_blitter_create(&sctx->b, UTIL_BLITTER_USE_SINGLE_TRIANGLE);
       if (sctx->blitter == NULL) {
          mesa_loge("can't create blitter");
          return false;
       }
-      sctx->blitter->use_single_triangle = true;
 
       /* Some states are expected to be always non-NULL. */
       sctx->noop_blend = util_blitter_get_noop_blend_state(sctx->blitter);

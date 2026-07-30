@@ -713,7 +713,7 @@ fd_context_init(struct fd_context *ctx, struct pipe_screen *pscreen,
    fd_texture_init(pctx);
    fd_state_init(pctx);
 
-   ctx->blitter = util_blitter_create(pctx);
+   ctx->blitter = util_blitter_create(pctx, 0);
    if (!ctx->blitter)
       goto fail;
 

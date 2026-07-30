@@ -464,7 +464,7 @@ struct pipe_context* r300_create_context(struct pipe_screen* screen,
                                                    PIPE_BIND_CONSTANT_BUFFER,
                                                    PIPE_USAGE_STREAM, 0);
 
-    r300->blitter = util_blitter_create(&r300->context);
+    r300->blitter = util_blitter_create(&r300->context, 0);
     if (r300->blitter == NULL)
         goto fail;
     r300->blitter->draw_rectangle = r300_blitter_draw_rectangle;
