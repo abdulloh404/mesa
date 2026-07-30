@@ -1574,3 +1574,883 @@ const struct pan_kmod_ops panthor_kmod_ops = {
    .query_timestamp = panthor_kmod_query_timestamp,
    .bo_set_label = panthor_kmod_bo_label,
 };
+
+
+#ifdef HAVE_PANFROST_VDRM
+#include "drm-uapi/virtgpu_drm.h"
+#include "panthor_proto.h"
+#include "vdrm.h"
+
+#define panthor_dev_to_vdrm_dev(dev) backend_dev_to_backend_vdrm_dev(panthor, dev)
+#define pan_dev_to_vdrm_dev(dev)     pan_dev_to_backend_vdrm_dev(panthor, dev)
+#define pan_dev_to_vdrm_conn(dev)    pan_dev_to_vdrm_dev(dev)->vdrm_conn
+#define pan_bo_to_vdrm_bo(bo)        pan_bo_to_backend_vdrm_bo(panthor, bo)
+#define PANTHOR_CCMD(cmd, len)       PAN_CCMD(PANTHOR, cmd, len)
+#define PANTHOR_VDRM_SEND_REQ_VAR_RSP(dev, CMD, cmd, rsp, payload_len, ...) \
+         PAN_KMOD_VDRM_SEND_REQ_VAR_RSP(PANTHOR, panthor, dev, CMD, cmd, rsp, payload_len, __VA_ARGS__)
+#define PANTHOR_PTR_TO_VAR(type, var_name, pointer) \
+         CONCAT2(struct drm_panthor_, type ) var_name = \
+         (CONCAT2(struct drm_panthor_, type) *) (pointer)
+#define REPLACE_BO_HANDLE(dev, type, handle, args)                         \
+    do {                                                                   \
+        struct panthor_vdrm_device *vdev = panthor_dev_to_vdrm_dev(dev);   \
+        struct vdrm_device *vdrm_dev = vdev->vdrm_conn->vdrm;              \
+        struct CONCAT2(drm_panthor_, type) *type = args;                   \
+        int res_id = type->handle;                                         \
+        type->handle = vdrm_handle_to_res_id(vdrm_dev, res_id);            \
+    } while(0)
+#define PANTHOR_MAX_RINGS 32
+
+
+struct panthor_vdrm_device {
+   struct panthor_kmod_dev panthor_dev;
+   struct pan_kmod_vdrm_connection *vdrm_conn;
+};
+
+struct panthor_vdrm_bo {
+   struct panthor_kmod_bo panthor_bo;
+   /* Blob id used to create the blob on the host */
+   uint32_t blob_id;
+   /* Resource identification on host */
+   uint32_t res_id;
+};
+
+
+const struct pan_kmod_ops panthor_virtio_gpu_kmod_ops;
+const struct pan_kmod_ops panthor_vpipe_kmod_ops;
+static uint32_t dummy_flush_id = 0; // This will be handled by virglrenderer
+
+PAN_KMOD_VDRM_DEFINE_CONNECTION_LIST(conn_list);
+
+// Panthor Vdrm common functions
+static int
+panthor_vdrm_simple_ioctl(const struct panthor_kmod_dev *dev,
+                          unsigned long cmd, void *args)
+{
+   struct panthor_vdrm_device *vdrm_dev = panthor_dev_to_vdrm_dev(dev);
+   unsigned req_len = sizeof(struct panthor_ccmd_ioctl_simple_req);
+   unsigned rsp_len = sizeof(struct panthor_ccmd_ioctl_simple_rsp);
+   bool sync = !!(cmd & IOC_OUT);
+   int err;
+
+   req_len += _IOC_SIZE(cmd);
+   if (cmd & IOC_OUT)
+      rsp_len += _IOC_SIZE(cmd);
+
+   uint8_t buf[req_len];
+   struct panthor_ccmd_ioctl_simple_req *req = (void *)(uintptr_t)buf;
+   struct panthor_ccmd_ioctl_simple_rsp *rsp;
+
+   req->hdr = PANTHOR_CCMD(IOCTL_SIMPLE, req_len);
+   req->cmd = cmd;
+   memcpy(req->payload, args, _IOC_SIZE(cmd));
+
+   rsp = vdrm_alloc_rsp(vdrm_dev->vdrm_conn->vdrm, &req->hdr, rsp_len);
+
+   err = vdrm_send_req(vdrm_dev->vdrm_conn->vdrm, &req->hdr, sync);
+   if (err)
+      return errno;
+
+   if (cmd & IOC_OUT) {
+      memcpy(args, rsp->payload, _IOC_SIZE(cmd));
+      return rsp->ret;
+   }
+
+   return 0;
+}
+
+static int
+panthor_vdrm_dev_query(const struct pan_kmod_dev *dev,
+                       struct drm_panthor_dev_query *query)
+{
+   assert(query->size || !query->pointer);
+
+   size_t pay_len = query->size ? query->size : sizeof(uint32_t);
+   pay_len = align(pay_len, 8);
+   struct panthor_ccmd_dev_query_rsp *rsp;
+   int ret = PANTHOR_VDRM_SEND_REQ_VAR_RSP(dev, DEV_QUERY, dev_query, rsp, pay_len,
+                                           .type = query->type,
+                                           // In the virglrenderer side, .size == 0
+                                           // means we want retrieve the type size
+                                           .size = query->pointer ? query->size : 0
+                                          );
+
+   if (ret)
+      return ret;
+   if (rsp->ret)
+      return rsp->ret;
+
+   if (query->pointer)
+      memcpy((void *)query->pointer, &rsp->payload, MIN2(query->size, rsp->payload_size));
+   else
+      memcpy(&query->size, &rsp->payload, sizeof(uint32_t));
+
+
+   return 0;
+}
+
+static int
+panthor_vdrm_vm_bind(const struct pan_kmod_dev *dev,
+                     struct drm_panthor_vm_bind *vm_bind)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(dev);
+   struct vdrm_device *vdrm = vdrm_conn->vdrm;
+   PANTHOR_PTR_TO_VAR(vm_bind_op, *op_src, vm_bind->ops.array);
+   for (uint32_t i = 0; i < vm_bind->ops.count; i++) {
+      if (op_src[i].syncs.count)
+         return -EINVAL;
+   }
+
+   size_t payload_size = vm_bind->ops.count * vm_bind->ops.stride;
+
+   /* Allocate combined buffer (fixed request + variable payload) */
+   unsigned req_len = sizeof(struct panthor_ccmd_vm_bind_req) + payload_size;
+   req_len = align(req_len, 8);
+   struct panthor_ccmd_vm_bind_req *req = calloc(1, req_len);
+   if (!req)
+      return -ENOMEM;
+
+   /* Initialize fixed request header */
+   req->hdr = PANTHOR_CCMD(VM_BIND, req_len);
+   req->vm_id = vm_bind->vm_id;
+   req->flags = vm_bind->flags;
+   req->ops_stride = vm_bind->ops.stride;
+   req->ops_count = vm_bind->ops.count;
+
+   /* Serialize all vm_bind_op entries into payload */
+   PANTHOR_PTR_TO_VAR(vm_bind_op, *ops_dst, req->payload);
+   for (uint32_t i = 0; i < vm_bind->ops.count; i++) {
+      ops_dst[i] = op_src[i]; // Copy everything
+      if (op_src[i].bo_handle)
+         ops_dst[i].bo_handle = vdrm_handle_to_res_id(vdrm, op_src[i].bo_handle);
+   }
+
+   /* Send request via vdrm and receive response */
+   struct panthor_ccmd_vm_bind_rsp *rsp;
+   rsp = vdrm_alloc_rsp(vdrm, &req->hdr, sizeof(*rsp));
+   int ret = vdrm_send_req(vdrm, &req->hdr, true);
+   free(req);
+
+   return ret ? ret : rsp->ret;
+}
+
+static int
+panthor_vdrm_vm_bind_async(const struct pan_kmod_dev *dev,
+                           struct drm_panthor_vm_bind *vm_bind)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(dev);
+   struct drm_virtgpu_execbuffer_syncobj *syncobj_out = NULL;
+   struct drm_virtgpu_execbuffer_syncobj *syncobj_in = NULL;
+   size_t in_syncobjs_count = 0, out_syncobjs_count = 0;
+   struct vdrm_device *vdrm = vdrm_conn->vdrm;
+   int ret = -ENOMEM;
+
+   PANTHOR_PTR_TO_VAR(vm_bind_op, *op_src, vm_bind->ops.array);
+
+   if (!(vm_bind->flags & DRM_PANTHOR_VM_BIND_ASYNC))
+      return -EINVAL;
+
+   /* Measure the syncobj_{out,in} size across all ops */
+   for (uint32_t i = 0; i < vm_bind->ops.count; i++) {
+      PANTHOR_PTR_TO_VAR(sync_op, *sync, op_src[i].syncs.array);
+      size_t cur_in_count = 0, cur_out_count = 0;
+
+      for (uint32_t j = 0; j < op_src[i].syncs.count; j++) {
+         if (sync[j].flags & DRM_PANTHOR_SYNC_OP_SIGNAL)
+            cur_out_count++;
+         else
+            cur_in_count++;
+      }
+      in_syncobjs_count = MAX2(in_syncobjs_count, cur_in_count);
+      out_syncobjs_count = MAX2(out_syncobjs_count, cur_out_count);
+   }
+
+   /* Allocate syncobj arrays */
+   syncobj_out = malloc(out_syncobjs_count * sizeof(*syncobj_out));
+   if (!syncobj_out)
+      goto syncobj_out_fail;
+   syncobj_in = malloc(in_syncobjs_count * sizeof(*syncobj_in));
+   if (!syncobj_in)
+      goto syncobj_in_fail;
+
+   /* Process each vm_bind_op individually via vdrm_execbuf */
+   size_t payload_size = vm_bind->ops.stride;
+   unsigned req_len = sizeof(struct panthor_ccmd_vm_bind_req) + payload_size;
+   req_len = align(req_len, 8);
+   struct panthor_ccmd_vm_bind_req *req = calloc(1, req_len);
+   if (!req)
+      goto req_alloc_fail;
+
+   /* Initialize fixed request header */
+   req->hdr = PANTHOR_CCMD(VM_BIND_ASYNC, req_len);
+   req->vm_id = vm_bind->vm_id;
+   req->flags = vm_bind->flags;
+   req->ops_stride = vm_bind->ops.stride;
+   req->ops_count = 1;
+
+   /* Copy and process each op */
+   PANTHOR_PTR_TO_VAR(vm_bind_op, *ops_dst, req->payload);
+   for (uint32_t i = 0; i < vm_bind->ops.count; i++) {
+      size_t cur_in = 0, cur_out = 0;
+
+      /* Copy op to payload */
+      ops_dst[0].flags = op_src[i].flags;
+      if (op_src[i].bo_handle)
+         ops_dst[0].bo_handle = vdrm_handle_to_res_id(vdrm, op_src[i].bo_handle);
+      else
+         ops_dst[0].bo_handle = 0;
+      ops_dst[0].bo_offset = op_src[i].bo_offset;
+      ops_dst[0].va = op_src[i].va;
+      ops_dst[0].size = op_src[i].size;
+      // Rest equal to 0
+
+      /* Collect syncobjs from this op's sync array */
+      PANTHOR_PTR_TO_VAR(sync_op, *sync, op_src[i].syncs.array);
+      for (uint32_t j = 0; j < op_src[i].syncs.count; j++) {
+         if (sync[j].flags & DRM_PANTHOR_SYNC_OP_SIGNAL) {
+            syncobj_out[cur_out].point = sync[j].timeline_value;
+            syncobj_out[cur_out].handle = sync[j].handle;
+            syncobj_out[cur_out].flags = 0;
+            cur_out++;
+         } else {
+            syncobj_in[cur_in].point = sync[j].timeline_value;
+            syncobj_in[cur_in].handle = sync[j].handle;
+            syncobj_in[cur_in].flags = 0;
+            cur_in++;
+         }
+      }
+
+      /* Fill the execbuf_param */
+      struct vdrm_execbuf_params execbuf_param = {
+         .req = &req->hdr,
+         .handles = op_src[i].bo_handle ? &op_src[i].bo_handle : NULL,
+         .num_handles = op_src[i].bo_handle ? 1 : 0,
+         .in_syncobjs = syncobj_in,
+         .num_in_syncobjs = cur_in,
+         .out_syncobjs = syncobj_out,
+         .num_out_syncobjs = cur_out,
+         /* VM_BIND_ASYNC does not carry a queue index. */
+         .ring_idx = 0,
+      };
+
+      /* Send exec */
+      ret = vdrm_execbuf(vdrm, &execbuf_param);
+      if (ret)
+         break;
+   }
+
+   free(req);
+req_alloc_fail:
+   free(syncobj_in);
+syncobj_in_fail:
+   free(syncobj_out);
+syncobj_out_fail:
+   return ret;
+}
+
+static int
+panthor_vdrm_vm_bind_router(const struct pan_kmod_dev *dev,
+                            struct drm_panthor_vm_bind *vm_bind)
+{
+   if (vm_bind->flags & DRM_PANTHOR_VM_BIND_ASYNC)
+      return panthor_vdrm_vm_bind_async(dev, vm_bind);
+
+   return panthor_vdrm_vm_bind(dev, vm_bind);
+}
+
+static int
+panthor_vdrm_bo_label(const struct pan_kmod_dev *dev,
+                      struct drm_panthor_bo_set_label *set_label)
+{
+   unsigned label_size = strnlen((void *)set_label->label, 4096) + 1;
+   unsigned req_len = sizeof(struct panthor_ccmd_bo_set_label_req) + label_size;
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(dev);
+   struct vdrm_device *vdrm = vdrm_conn->vdrm;
+
+   req_len = align(req_len, 8);
+   struct panthor_ccmd_bo_set_label_req *req = malloc(req_len);
+   if (!req)
+      return -ENOMEM;
+
+   req->hdr = PANTHOR_CCMD(BO_SET_LABEL, req_len);
+   req->res_id = vdrm_handle_to_res_id(vdrm, set_label->handle);
+   memcpy(req->label, (void *)set_label->label, label_size);
+
+   int ret = vdrm_send_req(vdrm, &req->hdr, false);
+   free(req);
+
+   return ret;
+}
+
+static int
+panthor_vdrm_group_create(const struct pan_kmod_dev *dev,
+                          struct drm_panthor_group_create *group_create)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(dev);
+   struct panthor_ccmd_group_create_rsp *rsp;
+   struct vdrm_device *vdrm = vdrm_conn->vdrm;
+
+   unsigned payload_size = group_create->queues.count * group_create->queues.stride;
+   unsigned req_len = sizeof(struct panthor_ccmd_group_create_req) + payload_size;
+   req_len = align(req_len, 8);
+   struct panthor_ccmd_group_create_req *req = calloc(1, req_len);
+   if (!req)
+      return -ENOMEM;
+
+   req->hdr = PANTHOR_CCMD(GROUP_CREATE, req_len);
+   req->max_compute_cores = group_create->max_compute_cores;
+	req->max_fragment_cores = group_create->max_fragment_cores;
+	req->max_tiler_cores = group_create->max_tiler_cores;
+	req->priority = group_create->priority;
+	req->compute_core_mask = group_create->compute_core_mask;
+	req->fragment_core_mask = group_create->fragment_core_mask;
+	req->tiler_core_mask = group_create->tiler_core_mask;
+	req->vm_id = group_create->vm_id;
+   req->queue_stride = group_create->queues.stride;
+   req->queue_count = group_create->queues.count;
+
+   PANTHOR_PTR_TO_VAR(queue_create, *src_queue, group_create->queues.array);
+   for (size_t i = 0; i < group_create->queues.count; i++)
+      req->queues[i] = src_queue[i];
+
+   rsp = vdrm_alloc_rsp(vdrm, &req->hdr, sizeof(*rsp));
+   int ret = vdrm_send_req(vdrm, &req->hdr, true);
+   free(req);
+
+   if (ret)
+      return ret;
+   if (rsp->ret)
+      return rsp->ret;
+
+   group_create->group_handle = rsp->group_handle;
+
+   return 0;
+}
+
+static int
+panthor_vdrm_group_submit(const struct pan_kmod_dev *dev,
+                          struct drm_panthor_group_submit *group_submit)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(dev);
+   struct drm_virtgpu_execbuffer_syncobj *syncobj_out = NULL;
+   struct drm_virtgpu_execbuffer_syncobj *syncobj_in = NULL;
+   struct vdrm_device *vdrm = vdrm_conn->vdrm;
+   const size_t queue_count = group_submit->queue_submits.count;
+   const size_t queue_stride = group_submit->queue_submits.stride;
+   size_t in_syncobjs_count = 0, out_syncobjs_count = 0;
+   int ret = -ENOMEM;
+
+   if (queue_stride < sizeof(struct drm_panthor_queue_submit))
+      return -EINVAL;
+
+   for (uint32_t i = 0; i < queue_count; i++) {
+      PANTHOR_PTR_TO_VAR(queue_submit, *queue_src,
+                         (uint8_t *)group_submit->queue_submits.array +
+                            i * queue_stride);
+      PANTHOR_PTR_TO_VAR(sync_op, *sync, queue_src->syncs.array);
+
+      for (uint32_t j = 0; j < queue_src->syncs.count; j++) {
+         if (sync[j].flags & DRM_PANTHOR_SYNC_OP_SIGNAL)
+            out_syncobjs_count++;
+         else
+            in_syncobjs_count++;
+      }
+   }
+
+   size_t payload_size = queue_count * queue_stride;
+   unsigned req_len = sizeof(struct panthor_ccmd_group_submit_req) + payload_size;
+   req_len = align(req_len, 8);
+
+   if (out_syncobjs_count) {
+      syncobj_out = malloc(out_syncobjs_count * sizeof(*syncobj_out));
+   }
+   if (out_syncobjs_count && !syncobj_out)
+      goto syncobj_out_fail;
+   if (in_syncobjs_count)
+      syncobj_in = malloc(in_syncobjs_count * sizeof(*syncobj_in));
+   if (in_syncobjs_count && !syncobj_in)
+      goto syncobj_in_fail;
+   struct panthor_ccmd_group_submit_req *req = calloc(1, req_len);
+   if (!req)
+      goto req_alloc_fail;
+
+   /* Initialize fixed request header */
+   req->hdr = PANTHOR_CCMD(GROUP_SUBMIT, req_len);
+   req->group_handle = group_submit->group_handle;
+   req->queues_stride = queue_stride;
+
+   for (uint32_t i = 0; i < queue_count; i++) {
+      PANTHOR_PTR_TO_VAR(queue_submit, *queue_src,
+                         (uint8_t *)group_submit->queue_submits.array +
+                            i *queue_stride);
+      bool queue_seen = false;
+
+      for (uint32_t j = 0; j < i; j++) {
+         PANTHOR_PTR_TO_VAR(queue_submit, *previous_queue,
+                            (uint8_t *)group_submit->queue_submits.array +
+                               j * queue_stride);
+         if (previous_queue->queue_index == queue_src->queue_index) {
+            queue_seen = true;
+            break;
+         }
+      }
+
+      if (queue_seen)
+         continue;
+
+      size_t cur_in = 0, cur_out = 0;
+      uint32_t batch_count = 0;
+
+      for (uint32_t j = i; j < queue_count; j++) {
+         PANTHOR_PTR_TO_VAR(queue_submit, *source_queue,
+                            (uint8_t *)group_submit->queue_submits.array +
+                               j * queue_stride);
+         if (source_queue->queue_index != queue_src->queue_index)
+            continue;
+
+         PANTHOR_PTR_TO_VAR(queue_submit, *queue_dst,
+                            req->payload + batch_count * queue_stride);
+         memcpy(queue_dst, source_queue, queue_stride);
+         queue_dst->syncs.array = 0;
+         batch_count++;
+
+         PANTHOR_PTR_TO_VAR(sync_op, *sync, source_queue->syncs.array);
+         for (uint32_t k = 0; k < source_queue->syncs.count; k++) {
+            if (sync[k].flags & DRM_PANTHOR_SYNC_OP_SIGNAL) {
+               syncobj_out[cur_out++] = (struct drm_virtgpu_execbuffer_syncobj) {
+                  .point = sync[k].timeline_value,
+                  .handle = sync[k].handle,
+               };
+            } else {
+               syncobj_in[cur_in++] = (struct drm_virtgpu_execbuffer_syncobj) {
+                  .point = sync[k].timeline_value,
+                  .handle = sync[k].handle,
+               };
+            }
+         }
+      }
+
+      int payload_size = batch_count * queue_stride;
+      req->queues_count = batch_count;
+      req->hdr.len = align(sizeof(*req) + payload_size, 8);
+
+      /* The ring 0 is reserved to CPU synchronization. */
+      uint32_t ring_idx = queue_src->queue_index;
+      ring_idx = ring_idx == PANTHOR_MAX_RINGS ? 1 : ring_idx + 1;
+
+      struct vdrm_execbuf_params execbuf_param = {
+         .req = &req->hdr,
+         .in_syncobjs = syncobj_in,
+         .num_in_syncobjs = cur_in,
+         .out_syncobjs = syncobj_out,
+         .num_out_syncobjs = cur_out,
+         .ring_idx = ring_idx,
+      };
+
+      ret = vdrm_execbuf(vdrm, &execbuf_param);
+      if (ret)
+         break;
+   }
+
+   free(req);
+req_alloc_fail:
+   free(syncobj_in);
+syncobj_in_fail:
+   free(syncobj_out);
+syncobj_out_fail:
+   return ret;
+}
+
+static struct pan_kmod_bo *
+panthor_vdrm_bo_alloc(struct pan_kmod_dev *dev,
+                      struct pan_kmod_vm *exclusive_vm, uint64_t size,
+                      uint32_t flags)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(dev);
+   struct vdrm_device *vdrm = vdrm_conn->vdrm;
+   uint32_t blob_flags = 0;
+
+   /* We don't support allocating on-fault. */
+   if (flags & PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT) {
+      mesa_loge("panthor_kmod doesn't support PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT");
+      return NULL;
+   }
+
+   if (!(flags & PAN_KMOD_BO_FLAG_NO_MMAP))
+      blob_flags |= VIRTGPU_BLOB_FLAG_USE_MAPPABLE;
+
+   /* If non-NULL, the buffer object can only by mapped on this VM. Typical
+    * the case for all internal/non-shareable buffers
+    */
+   blob_flags |= VIRTGPU_BLOB_FLAG_USE_SHAREABLE;
+   if (vdrm->supports_cross_device)
+      blob_flags |= VIRTGPU_BLOB_FLAG_USE_CROSS_DEVICE;
+
+   struct panthor_vdrm_bo *vdrm_bo = pan_kmod_dev_alloc(dev, sizeof(*vdrm_bo));
+   if (!vdrm_bo)
+      return NULL;
+
+   struct panthor_kmod_bo *pan_bo = &vdrm_bo->panthor_bo;
+   uint32_t blob_id = p_atomic_inc_return(&vdrm_conn->next_blob_id);
+   struct panthor_ccmd_bo_create_req req = {
+      .hdr = PANTHOR_CCMD(BO_CREATE, sizeof(struct panthor_ccmd_bo_create_req)),
+      .blob_id = blob_id,
+      .size = ALIGN_POT(size, getpagesize()),
+      .flags = to_panthor_bo_flags(flags),
+      // Ignore exclusive-vm to not trigger error in the bo export
+      .exclusive_vm_id = 0,
+   };
+
+   uint32_t handle = vdrm_bo_create(vdrm, size, blob_flags, blob_id, 0, &req.hdr);
+   if (!handle)
+      goto err_free_bo;
+
+   /* For buffers we know will be shared, create our own syncobj. */
+   int ret = pan_kmod_sync_create(dev, DRM_SYNCOBJ_CREATE_SIGNALED,
+                              &pan_bo->sync.handle);
+   if (ret) {
+      mesa_loge("drmSyncobjCreate() failed (err=%d)", errno);
+      goto err_close_bo;
+   }
+
+   pan_kmod_bo_init(&pan_bo->base, dev, NULL, req.size, flags, handle);
+   pan_bo->sync.read_point = pan_bo->sync.write_point = 0;
+
+   return &pan_bo->base;
+
+err_close_bo:
+   vdrm_bo_close(vdrm_conn->vdrm, handle);
+err_free_bo:
+   pan_kmod_dev_free(dev, pan_bo);
+   return NULL;
+}
+
+static void
+panthor_vdrm_bo_free(struct pan_kmod_bo *bo)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(bo->dev);
+   struct panthor_vdrm_bo *vdrm_bo = pan_bo_to_vdrm_bo(bo);
+
+   if (!bo->exclusive_vm)
+      pan_kmod_sync_destroy(bo->dev, vdrm_bo->panthor_bo.sync.handle);
+
+   pan_kmod_bo_cleanup(bo);
+   vdrm_bo_close(vdrm_conn->vdrm, bo->handle);
+   pan_kmod_dev_free(bo->dev, vdrm_bo);
+}
+
+static struct pan_kmod_bo *
+panthor_vdrm_bo_import(struct pan_kmod_dev *dev, uint32_t handle, uint64_t size)
+{
+   struct panthor_vdrm_bo *vdrm_bo = pan_kmod_dev_alloc(dev,sizeof(*vdrm_bo));
+   if (!vdrm_bo)
+      return NULL;
+
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(dev);
+   vdrm_bo->res_id = vdrm_handle_to_res_id(vdrm_conn->vdrm, handle);
+
+   if (panthor_kmod_init_imported_bo(dev, &vdrm_bo->panthor_bo, handle, size))
+      goto err_free_bo;
+
+   return &vdrm_bo->panthor_bo.base;
+
+err_free_bo:
+   pan_kmod_dev_free(dev, vdrm_bo);
+   return NULL;
+}
+
+static int
+panthor_vdrm_bo_export(struct pan_kmod_bo *bo)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(bo->dev);
+   int fd = vdrm_bo_export_dmabuf(vdrm_conn->vdrm, bo->handle);
+   if (fd < 0) {
+      errno = EINVAL;
+      return -errno;
+   }
+
+   if (panthor_kmod_bo_post_export(bo, fd)) {
+      close(fd);
+      return -1;
+   }
+
+   bo->flags |= PAN_KMOD_BO_FLAG_EXPORTED;
+   return fd;
+}
+
+static void *
+panthor_vdrm_bo_mmap(struct pan_kmod_bo *bo, int prot, int flags,
+                     void *host_addr)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(bo->dev);
+
+   return vdrm_bo_map(vdrm_conn->vdrm, bo->handle, bo->size, host_addr);
+}
+
+static int
+panthor_vdrm_bo_sync(const struct pan_kmod_dev *dev,
+                     const struct drm_panthor_bo_sync *bo_sync)
+{
+   uint32_t payload_size = bo_sync->ops.stride * bo_sync->ops.count;
+   struct vdrm_device *vdrm = pan_dev_to_vdrm_conn(dev)->vdrm;
+   struct panthor_ccmd_group_create_rsp *rsp;
+   struct panthor_ccmd_bo_sync_req *req;
+
+   req = malloc(align(sizeof(*req) + payload_size, 8));
+   if (!req)
+      return -ENOMEM;
+
+   req->hdr = PANTHOR_CCMD(BO_SYNC, sizeof(*req) + payload_size);
+   req->ops_stride = bo_sync->ops.stride;
+   req->ops_count = bo_sync->ops.count;
+   memcpy(req->ops, (void *)bo_sync->ops.array, payload_size);
+
+   for (size_t i = 0; i < bo_sync->ops.count; i++)
+       req->ops[i].handle = vdrm_handle_to_res_id(vdrm, req->ops[i].handle);
+
+   rsp = vdrm_alloc_rsp(vdrm, &req->hdr, sizeof(*rsp));
+   int ret = vdrm_send_req(vdrm, &req->hdr, true);
+   free(req);
+
+   return ret ? ret : rsp->ret;
+}
+
+static inline int
+panthor_vdrm_prime_fd_to_handle(struct pan_kmod_dev *dev, int fd,
+                                uint32_t *handle)
+{
+   *handle = vdrm_dmabuf_to_handle(pan_dev_to_vdrm_conn(dev)->vdrm, fd);
+   if (!*handle) {
+      errno = EINVAL;
+      return errno;
+   }
+
+   return 0;
+}
+
+static int
+panthor_vdrm_ioctl(const struct panthor_kmod_dev *dev,
+                   unsigned long cmd, void *args)
+{
+    switch (cmd) {
+    case DRM_IOCTL_PANTHOR_VM_GET_STATE:
+    case DRM_IOCTL_PANTHOR_VM_CREATE:
+    case DRM_IOCTL_PANTHOR_VM_DESTROY:
+    case DRM_IOCTL_PANTHOR_GROUP_DESTROY:
+    case DRM_IOCTL_PANTHOR_GROUP_GET_STATE:
+    case DRM_IOCTL_PANTHOR_TILER_HEAP_DESTROY:
+    case DRM_IOCTL_PANTHOR_TILER_HEAP_CREATE:
+    case DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET:
+        return panthor_vdrm_simple_ioctl(dev, cmd, args);
+    case DRM_IOCTL_PANTHOR_BO_QUERY_INFO:
+        REPLACE_BO_HANDLE(dev, bo_query_info, handle, args);
+        return panthor_vdrm_simple_ioctl(dev, cmd, args);
+    case DRM_IOCTL_PANTHOR_BO_MMAP_OFFSET:
+        REPLACE_BO_HANDLE(dev, bo_mmap_offset, handle, args);
+        return panthor_vdrm_simple_ioctl(dev, cmd, args);
+    case DRM_IOCTL_PANTHOR_BO_SET_LABEL:
+       return panthor_vdrm_bo_label(&dev->base, args);
+    case DRM_IOCTL_PANTHOR_BO_SYNC:
+       return panthor_vdrm_bo_sync(&dev->base, args);
+    case DRM_IOCTL_PANTHOR_DEV_QUERY:
+       return panthor_vdrm_dev_query(&dev->base, args);
+    case DRM_IOCTL_PANTHOR_VM_BIND:
+       return panthor_vdrm_vm_bind_router(&dev->base, args);
+    case DRM_IOCTL_PANTHOR_GROUP_CREATE:
+       return panthor_vdrm_group_create(&dev->base, args);
+    case DRM_IOCTL_PANTHOR_GROUP_SUBMIT:
+       return panthor_vdrm_group_submit(&dev->base, args);
+    default:
+       mesa_loge("%lX ioctl not valid/supported\n", cmd);
+       return -1;
+    }
+    return 0;
+}
+
+static int
+kmod_dev_init(struct panthor_vdrm_device *pan_vdrm_dev,
+              struct pan_kmod_driver *drv_info)
+{
+   struct panthor_kmod_dev *panthor_dev = &pan_vdrm_dev->panthor_dev;
+
+   panthor_dev->flush_id = &dummy_flush_id;
+   panthor_dev->ops = (struct panthor_kmod_ops) {
+      .ioctl = panthor_vdrm_ioctl,
+   };
+
+   *drv_info = (struct pan_kmod_driver) {
+      .version = {
+         .major = pan_vdrm_dev->vdrm_conn->vdrm->caps.version_major,
+         .minor = pan_vdrm_dev->vdrm_conn->vdrm->caps.version_minor,
+      },
+   };
+
+   if (panthor_kmod_dev_info_query(panthor_dev, drv_info))
+      return -1;
+
+   if (panthor_kmod_dev_set_user_mmio_offset(panthor_dev, drv_info))
+      return -1;
+
+   panthor_dev_query_props(panthor_dev);
+
+   return 0;
+}
+
+
+// Virtio-gpu specific functions
+static struct pan_kmod_dev *
+panthor_virtio_gpu_kmod_dev_create(int fd, uint32_t flags,
+                                   const struct pan_kmod_allocator *allocator)
+{
+   struct panthor_vdrm_device *pan_vdrm_dev =
+      pan_kmod_alloc(allocator, sizeof(*pan_vdrm_dev));
+   if (!pan_vdrm_dev) {
+      mesa_loge("failed to allocate a panthor_vdrm_device object");
+      goto err_return_null;
+   }
+
+   pan_vdrm_dev->vdrm_conn = pan_kmod_vdrm_virtio_gpu_connect(fd,
+         VIRTGPU_DRM_CONTEXT_PANTHOR, &conn_list, allocator);
+   if (!pan_vdrm_dev->vdrm_conn)
+      goto err_kmod_free;
+
+   struct pan_kmod_driver drv_info;
+   if (kmod_dev_init(pan_vdrm_dev, &drv_info))
+      goto err_unref_vdrm_conn;
+
+   struct panthor_kmod_dev *dev = &pan_vdrm_dev->panthor_dev;
+   dev->ops.get_dmabuf_fd = panthor_kmod_native_get_dmabuf_fd;
+
+   int ret = pan_kmod_dev_init(&dev->base, fd, flags, &drv_info,
+                               allocator, &panthor_virtio_gpu_kmod_ops,
+                               util_sync_provider_drm(fd));
+   if (ret)
+      goto err_unref_vdrm_conn;
+
+   return &dev->base;
+
+err_unref_vdrm_conn:
+   pan_kmod_unref_vdrm_conn(allocator, pan_vdrm_dev->vdrm_conn, &conn_list);
+err_kmod_free:
+   pan_kmod_free(allocator, pan_vdrm_dev);
+err_return_null:
+   return NULL;
+}
+
+static void
+panthor_virtio_gpu_dev_destroy(struct pan_kmod_dev *dev)
+{
+   struct panthor_vdrm_device *pan_vdrm_dev = pan_dev_to_vdrm_dev(dev);
+
+   pan_kmod_unref_vdrm_conn(dev->allocator, pan_vdrm_dev->vdrm_conn,
+                            &conn_list);
+   pan_kmod_dev_cleanup(dev);
+   pan_kmod_free(dev->allocator, pan_vdrm_dev);
+}
+
+const struct pan_kmod_ops panthor_virtio_gpu_kmod_ops = {
+   .dev_create = panthor_virtio_gpu_kmod_dev_create,
+   .dev_destroy = panthor_virtio_gpu_dev_destroy,
+   .dev_query_user_va_range = panthor_kmod_dev_query_user_va_range,
+   .bo_alloc = panthor_vdrm_bo_alloc,
+   .bo_free = panthor_vdrm_bo_free,
+   .bo_import = panthor_kmod_bo_import,
+   .bo_export = panthor_vdrm_bo_export,
+   .bo_mmap = panthor_vdrm_bo_mmap,
+   .bo_wait = panthor_kmod_bo_wait,
+   .flush_bo_map_syncs = panthor_kmod_flush_bo_map_syncs,
+   .vm_create = panthor_kmod_vm_create,
+   .vm_destroy = panthor_kmod_vm_destroy,
+   .vm_bind = panthor_kmod_vm_bind,
+   .vm_query_state = panthor_kmod_vm_query_state,
+   .query_timestamp = panthor_kmod_query_timestamp,
+   .bo_set_label = panthor_kmod_bo_label,
+};
+
+
+// Vpipe specific functions
+static int
+vpipe_get_dmabuf_fd(struct pan_kmod_bo *bo)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn = pan_dev_to_vdrm_conn(bo->dev);
+   return vdrm_bo_export_dmabuf(vdrm_conn->vdrm, bo->handle);
+}
+
+static struct pan_kmod_dev *
+panthor_vpipe_kmod_dev_create(int fd, uint32_t flags,
+                              const struct pan_kmod_allocator *allocator)
+{
+   struct panthor_vdrm_device *pan_vdrm_dev =
+      pan_kmod_alloc(allocator, sizeof(*pan_vdrm_dev));
+   if (!pan_vdrm_dev) {
+      mesa_loge("failed to allocate a panthor_vdrm_device object");
+      return NULL;
+   }
+
+   pan_vdrm_dev->vdrm_conn =
+      pan_kmod_alloc(allocator, sizeof(struct pan_kmod_vdrm_connection));
+   if (!pan_vdrm_dev->vdrm_conn) {
+      mesa_loge("failed to allocate a panthor_vdrm_device object");
+      goto err_free_pan_vdrm_dev;
+   }
+
+   pan_vdrm_dev->vdrm_conn->vdrm =
+      vdrm_device_connect(-1, VIRTGPU_DRM_CONTEXT_PANTHOR);
+   if (!pan_vdrm_dev->vdrm_conn->vdrm)
+      goto err_free_vdrm_conn;
+
+   pan_vdrm_dev->vdrm_conn->next_blob_id = 0;
+   struct pan_kmod_driver drv_info;
+   if (kmod_dev_init(pan_vdrm_dev, &drv_info))
+      goto kmod_init_fail;
+
+   struct panthor_kmod_dev *dev = &pan_vdrm_dev->panthor_dev;
+   dev->ops.get_dmabuf_fd = vpipe_get_dmabuf_fd;
+
+   int ret = pan_kmod_dev_init(&dev->base, fd, flags, &drv_info,
+                               allocator, &panthor_vpipe_kmod_ops,
+                               vdrm_vpipe_get_sync(pan_vdrm_dev->vdrm_conn->vdrm));
+   if (ret)
+      goto kmod_init_fail;
+
+   return &dev->base;
+
+kmod_init_fail:
+   vdrm_device_close(pan_vdrm_dev->vdrm_conn->vdrm);
+err_free_vdrm_conn:
+   pan_kmod_free(allocator, pan_vdrm_dev->vdrm_conn);
+err_free_pan_vdrm_dev:
+   pan_kmod_free(allocator, pan_vdrm_dev);
+   return NULL;
+}
+
+static void
+panthor_vpipe_dev_destroy(struct pan_kmod_dev *dev)
+{
+   struct panthor_vdrm_device *pan_vdrm_dev = pan_dev_to_vdrm_dev(dev);
+
+   vdrm_device_close(pan_vdrm_dev->vdrm_conn->vdrm);
+   pan_kmod_dev_cleanup(dev);
+   pan_kmod_free(dev->allocator, pan_vdrm_dev->vdrm_conn);
+   pan_kmod_free(dev->allocator, pan_vdrm_dev);
+}
+
+const struct pan_kmod_ops panthor_vpipe_kmod_ops = {
+   .dev_create = panthor_vpipe_kmod_dev_create,
+   .dev_destroy = panthor_vpipe_dev_destroy,
+   .dev_query_user_va_range = panthor_kmod_dev_query_user_va_range,
+   .bo_alloc = panthor_vdrm_bo_alloc,
+   .bo_free = panthor_vdrm_bo_free,
+   .bo_import = panthor_kmod_bo_import,
+   .bo_export = panthor_vdrm_bo_export,
+   .bo_mmap = panthor_vdrm_bo_mmap,
+   .bo_wait = panthor_kmod_bo_wait,
+   .flush_bo_map_syncs = panthor_kmod_flush_bo_map_syncs,
+   .vm_create = panthor_kmod_vm_create,
+   .vm_destroy = panthor_kmod_vm_destroy,
+   .vm_bind = panthor_kmod_vm_bind,
+   .vm_query_state = panthor_kmod_vm_query_state,
+   .query_timestamp = panthor_kmod_query_timestamp,
+   .bo_set_label = panthor_kmod_bo_label,
+};
+#endif /* HAVE_PANFROST_VDRM */
