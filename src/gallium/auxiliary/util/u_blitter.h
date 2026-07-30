@@ -54,8 +54,9 @@ struct blitter_context;
 
 typedef void *(*blitter_get_vs_func)(struct blitter_context *blitter);
 
-#define UTIL_BLITTER_USE_INDEX_BUFFER    (1u << 0)
-#define UTIL_BLITTER_USE_SINGLE_TRIANGLE (1u << 1)
+#define UTIL_BLITTER_USE_INDEX_BUFFER     (1u << 0)
+#define UTIL_BLITTER_USE_SINGLE_TRIANGLE  (1u << 1)
+#define UTIL_BLITTER_FORCE_POLYGON_OFFSET (1u << 2)
 
 struct blitter_context
 {

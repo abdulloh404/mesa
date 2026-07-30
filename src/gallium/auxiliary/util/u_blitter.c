@@ -302,6 +302,7 @@ struct blitter_context *util_blitter_create(struct pipe_context *pipe,
    rs_state.flatshade = 1;
    rs_state.depth_clip_near = 1;
    rs_state.depth_clip_far = 1;
+   rs_state.offset_tri = (flags & UTIL_BLITTER_FORCE_POLYGON_OFFSET) != 0;
 
    unsigned scissor, msaa;
    for (scissor = 0; scissor < 2; scissor++) {
