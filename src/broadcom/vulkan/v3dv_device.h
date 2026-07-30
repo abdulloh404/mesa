@@ -79,8 +79,6 @@ struct v3dv_physical_device {
    struct vk_sync_timeline_type sync_timeline_type;
    const struct vk_sync_type *sync_types[3];
 
-   struct disk_cache *disk_cache;
-
    mtx_t mutex;
 
    struct wsi_device wsi_device;
@@ -155,8 +153,6 @@ struct v3dv_instance {
    bool pipeline_cache_enabled;
    bool default_pipeline_cache_enabled;
    bool meta_cache_enabled;
-   /* A value of 0 means unlimited caching. */
-   uint32_t pipeline_cache_max_entries;
 };
 
 enum v3dv_queue_type {
@@ -356,7 +352,11 @@ struct v3dv_device {
       VkPipeline copy_pipeline[8];
    } queries;
 
-   struct v3dv_pipeline_cache default_pipeline_cache;
+   /* Device-global pipeline cache, used when the application doesn't provide
+    * one. Runs in weak reference mode, so it only tracks live pipelines and
+    * doesn't keep them alive on its own. NULL if disabled.
+    */
+   struct vk_pipeline_cache *default_pipeline_cache;
 
    /* GL_SHADER_STATE_RECORD needs to specify default attribute values. The
     * following covers the most common case, that is all attributes format

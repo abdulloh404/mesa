@@ -28,6 +28,7 @@
 #include "v3dv_bo.h"
 #include "v3dv_descriptor_set.h"
 #include "vk_pipeline.h"
+#include "vk_pipeline_cache.h"
 #include "vk_graphics_state.h"
 #include "compiler/shader_enums.h"
 #include "compiler/v3d_compiler.h"
@@ -69,13 +70,6 @@ struct v3dv_pipeline_key {
    uint32_t va_swap_rb_mask;
    bool has_multiview;
    bool line_smooth;
-};
-
-struct v3dv_pipeline_cache_stats {
-   uint32_t miss;
-   uint32_t hit;
-   uint32_t count;
-   uint32_t on_disk_hit;
 };
 
 /* Equivalent to mesa_shader_stage, but including the coordinate shaders
@@ -179,22 +173,6 @@ broadcom_shader_stage_name(enum broadcom_shader_stage stage)
       return mesa_shader_stage_name(broadcom_shader_stage_to_gl(stage));
    }
 }
-
-struct v3dv_pipeline_cache {
-   struct vk_object_base base;
-
-   struct v3dv_device *device;
-   mtx_t mutex;
-
-   struct hash_table *nir_cache;
-   struct v3dv_pipeline_cache_stats nir_stats;
-
-   struct hash_table *cache;
-   struct v3dv_pipeline_cache_stats stats;
-
-   /* For VK_EXT_pipeline_creation_cache_control. */
-   bool externally_synchronized;
-};
 
 enum v3dv_ez_state {
    V3D_EZ_UNDECIDED = 0,
@@ -303,11 +281,11 @@ struct v3dv_descriptor_maps {
 };
 
 /* The structure represents data shared between different objects, like the
- * pipeline and the pipeline cache, so we ref count it to know when it should
- * be freed.
+ * pipeline and the pipeline cache, so it is a ref-counted pipeline cache
+ * object.
  */
 struct v3dv_pipeline_shared_data {
-   uint32_t ref_cnt;
+   struct vk_pipeline_cache_object base;
 
    unsigned char blake3_key[BLAKE3_KEY_LEN];
 
@@ -516,14 +494,6 @@ struct v3dv_cl_reloc v3dv_write_uniforms_wg_offsets(struct v3dv_cmd_buffer *cmd_
                                                     uint32_t **wg_count_offsets);
 
 struct v3dv_shader_variant *
-v3dv_get_shader_variant(struct v3dv_pipeline_stage *p_stage,
-                        struct v3dv_pipeline_cache *cache,
-                        struct v3d_key *key,
-                        size_t key_size,
-                        const VkAllocationCallbacks *pAllocator,
-                        VkResult *out_vk_result);
-
-struct v3dv_shader_variant *
 v3dv_shader_variant_create(struct v3dv_device *device,
                            enum broadcom_shader_stage stage,
                            struct v3d_prog_data *prog_data,
@@ -537,51 +507,31 @@ void
 v3dv_shader_variant_destroy(struct v3dv_device *device,
                             struct v3dv_shader_variant *variant);
 
-static inline void
-v3dv_pipeline_shared_data_ref(struct v3dv_pipeline_shared_data *shared_data)
-{
-   assert(shared_data && shared_data->ref_cnt >= 1);
-   p_atomic_inc(&shared_data->ref_cnt);
-}
+extern const struct vk_pipeline_cache_object_ops v3dv_pipeline_shared_data_ops;
 
 void
-v3dv_pipeline_shared_data_destroy(struct v3dv_device *device,
-                                  struct v3dv_pipeline_shared_data *shared_data);
-
-static inline void
 v3dv_pipeline_shared_data_unref(struct v3dv_device *device,
-                                struct v3dv_pipeline_shared_data *shared_data)
-{
-   assert(shared_data && shared_data->ref_cnt >= 1);
-   if (p_atomic_dec_zero(&shared_data->ref_cnt))
-      v3dv_pipeline_shared_data_destroy(device, shared_data);
-}
+                                struct v3dv_pipeline_shared_data *shared_data);
 
-void v3dv_pipeline_cache_init(struct v3dv_pipeline_cache *cache,
-                              struct v3dv_device *device,
-                              VkPipelineCacheCreateFlags,
-                              bool cache_enabled);
+void v3dv_pipeline_cache_upload_nir(struct v3dv_device *device,
+                                    struct vk_pipeline_cache *cache,
+                                    const nir_shader *nir,
+                                    const unsigned char blake3_key[BLAKE3_KEY_LEN]);
 
-void v3dv_pipeline_cache_finish(struct v3dv_pipeline_cache *cache);
-
-void v3dv_pipeline_cache_upload_nir(struct v3dv_pipeline *pipeline,
-                                    struct v3dv_pipeline_cache *cache,
-                                    nir_shader *nir,
-                                    unsigned char blake3_key[BLAKE3_KEY_LEN]);
-
-nir_shader* v3dv_pipeline_cache_search_for_nir(struct v3dv_pipeline *pipeline,
-                                               struct v3dv_pipeline_cache *cache,
+nir_shader* v3dv_pipeline_cache_search_for_nir(struct v3dv_device *device,
+                                               struct vk_pipeline_cache *cache,
                                                const nir_shader_compiler_options *nir_options,
-                                               unsigned char blake3_key[BLAKE3_KEY_LEN]);
+                                               const unsigned char blake3_key[BLAKE3_KEY_LEN]);
 
 struct v3dv_pipeline_shared_data *
-v3dv_pipeline_cache_search_for_pipeline(struct v3dv_pipeline_cache *cache,
-                                        unsigned char blake3_key[BLAKE3_KEY_LEN],
+v3dv_pipeline_cache_search_for_pipeline(struct v3dv_device *device,
+                                        struct vk_pipeline_cache *cache,
+                                        const unsigned char blake3_key[BLAKE3_KEY_LEN],
                                         bool *cache_hit);
 
 void
 v3dv_pipeline_cache_upload_pipeline(struct v3dv_pipeline *pipeline,
-                                    struct v3dv_pipeline_cache *cache);
+                                    struct vk_pipeline_cache *cache);
 
 VkResult
 v3dv_create_compute_pipeline_from_nir(struct v3dv_device *device,
@@ -604,8 +554,6 @@ uint32_t v3dv_pipeline_primitive(VkPrimitiveTopology vk_prim);
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(v3dv_pipeline, base, VkPipeline,
                                VK_OBJECT_TYPE_PIPELINE)
-VK_DEFINE_NONDISP_HANDLE_CASTS(v3dv_pipeline_cache, base, VkPipelineCache,
-                               VK_OBJECT_TYPE_PIPELINE_CACHE)
 VK_DEFINE_NONDISP_HANDLE_CASTS(v3dv_pipeline_layout, base, VkPipelineLayout,
                                VK_OBJECT_TYPE_PIPELINE_LAYOUT)
 

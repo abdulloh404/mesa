@@ -701,15 +701,6 @@ v3dv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
    instance->pipeline_cache_enabled = true;
    instance->default_pipeline_cache_enabled = true;
    instance->meta_cache_enabled = true;
-   int64_t pipeline_cache_max_entries =
-      debug_get_num_option("V3DV_MAX_PIPELINE_CACHE_ENTRIES", 0);
-   if (pipeline_cache_max_entries < 0 ||
-       pipeline_cache_max_entries > UINT32_MAX) {
-      mesa_loge("V3DV_MAX_PIPELINE_CACHE_ENTRIES must be between 0 and %u\n",
-                UINT32_MAX);
-      pipeline_cache_max_entries = 0;
-   }
-   instance->pipeline_cache_max_entries = (uint32_t) pipeline_cache_max_entries;
 
    const char *pipeline_cache_str = os_get_option("V3DV_ENABLE_PIPELINE_CACHE");
    uint64_t pipeline_cache_flags =
@@ -756,10 +747,10 @@ static void
 v3dv_physical_device_free_disk_cache(struct v3dv_physical_device *device)
 {
 #ifdef ENABLE_SHADER_CACHE
-   if (device->disk_cache)
-      disk_cache_destroy(device->disk_cache);
+   if (device->vk.disk_cache)
+      disk_cache_destroy(device->vk.disk_cache);
 #else
-   assert(device->disk_cache == NULL);
+   assert(device->vk.disk_cache == NULL);
 #endif
 }
 
@@ -935,9 +926,10 @@ v3dv_physical_device_init_disk_cache(struct v3dv_physical_device *device)
    _mesa_blake3_format(timestamp, device->driver_build_sha1);
 
    assert(device->name);
-   device->disk_cache = disk_cache_create(device->name, timestamp, v3d_mesa_debug);
+   device->vk.disk_cache = disk_cache_create(device->name, timestamp,
+                                             v3d_mesa_debug);
 #else
-   device->disk_cache = NULL;
+   device->vk.disk_cache = NULL;
 #endif
 }
 
@@ -2072,8 +2064,19 @@ v3dv_CreateDevice(VkPhysicalDevice physicalDevice,
 #endif
    init_device_meta(device);
    v3dv_bo_cache_init(device);
-   v3dv_pipeline_cache_init(&device->default_pipeline_cache, device, 0,
-                            device->instance->default_pipeline_cache_enabled);
+
+   if (device->instance->default_pipeline_cache_enabled) {
+      struct vk_pipeline_cache_create_info cache_info = {
+         .weak_ref = true,
+      };
+      device->default_pipeline_cache =
+         vk_pipeline_cache_create(&device->vk, &cache_info, NULL);
+      if (device->default_pipeline_cache == NULL) {
+         result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+         goto fail;
+      }
+   }
+
    device->default_attribute_float =
       v3d_X((&device->devinfo), create_default_attribute_values)(device, NULL);
 
@@ -2112,10 +2115,14 @@ v3dv_CreateDevice(VkPhysicalDevice physicalDevice,
    return VK_SUCCESS;
 
 fail:
-   destroy_device_meta(device);
-   v3dv_pipeline_cache_finish(&device->default_pipeline_cache);
+   /* The default cache is in weak reference mode, so it must outlive every
+    * pipeline that was inserted into it.
+    */
    v3dv_event_free_resources(device);
    v3dv_query_free_resources(device);
+   destroy_device_meta(device);
+   if (device->default_pipeline_cache)
+      vk_pipeline_cache_destroy(device->default_pipeline_cache, NULL);
    v3dv_bo_free(device, device->null_bo);
 fail_queues_init:
    for (uint32_t i = 0; i < device->queue_count; i++)
@@ -2148,7 +2155,8 @@ v3dv_DestroyDevice(VkDevice _device,
    v3dv_query_free_resources(device);
 
    destroy_device_meta(device);
-   v3dv_pipeline_cache_finish(&device->default_pipeline_cache);
+   if (device->default_pipeline_cache)
+      vk_pipeline_cache_destroy(device->default_pipeline_cache, NULL);
 
    if (device->default_attribute_float) {
       v3dv_bo_free(device, device->default_attribute_float);
