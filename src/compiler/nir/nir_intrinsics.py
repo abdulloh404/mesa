@@ -257,7 +257,7 @@ index("nir_alu_type", "src_type")
 # The nir_alu_type of the data output from a load or conversion
 index("nir_alu_type", "dest_type")
 
-# Source and destination data types for dpas_intel.  Needed here to
+# Source and destination data types for Intel DPAS intrinsics.  Needed here to
 # represent types that won't have a nir_alu_type.
 index("enum glsl_base_type", "src_base_type")
 index("enum glsl_base_type", "src_base_type2")
@@ -3152,13 +3152,23 @@ system_value("ray_query_global_intel", 1, bit_sizes=[64])
 # Source 1: B matrix (type specified by SRC_BASE_TYPE)
 # Source 2: A matrix (type specified by SRC_BASE_TYPE)
 #
-# The matrix parameters are the slices owned by the invocation.
+# The number of components in the A/B sources may not match the destination
+# due to different packing factors.
 #
-# The number of components in the A/B sources may not match the
-# destination due to different packing factors.
-intrinsic("dpas_intel", dest_comp=0, src_comp=[0, -1, -1],
-          indices=[DEST_BASE_TYPE, SRC_BASE_TYPE, SATURATE, SYSTOLIC_DEPTH, REPEAT_COUNT],
-          flags=[CAN_ELIMINATE])
+# Native DPAS: operands are already laid out for one native hardware DPAS
+# execution group.
+#
+# Subgroup DPAS: accumulator, B source, and result columns are laid out over
+# the shader subgroup.  The backend lowers a subgroup wider than native DPAS
+# into one native DPAS per native group.  The A source is one positional
+# native tile shared by all groups.  The B source is the packed DPAS source-1
+# payload: its NIR components are 32-bit payload dwords even when
+# SRC_BASE_TYPE is 8- or 16-bit.
+for dpas_intrinsic in ["dpas_native_intel", "dpas_subgroup_intel"]:
+   intrinsic(dpas_intrinsic, dest_comp=0, src_comp=[0, -1, -1],
+             indices=[DEST_BASE_TYPE, SRC_BASE_TYPE, SATURATE,
+                      SYSTOLIC_DEPTH, REPEAT_COUNT],
+             flags=[CAN_ELIMINATE])
 
 intrinsic("convert_cmat_intel", dest_comp=0, src_comp=[-1],
           indices=[DST_CMAT_DESC, SRC_CMAT_DESC],

@@ -585,15 +585,15 @@ emit_dpas(const struct intel_device_info *devinfo,
    /* Emit the DPAS instruction that multiplies matrices A and B and
     * adds them to D.
     */
-   nir_def *result = nir_dpas_intel(&b, XEHP_SYSTOLIC_CHANNEL_BITS,
-                                    nir_load_deref(&b, deref_d),
-                                    nir_load_deref(&b, deref_b),
-                                    nir_load_deref(&b, deref_a),
-                                    .dest_base_type = GLSL_TYPE_INT,
-                                    .src_base_type = GLSL_TYPE_INT8,
-                                    .saturate = false,
-                                    .systolic_depth = m,
-                                    .repeat_count = n);
+   nir_def *result = nir_dpas_native_intel(&b, XEHP_SYSTOLIC_CHANNEL_BITS,
+                                          nir_load_deref(&b, deref_d),
+                                          nir_load_deref(&b, deref_b),
+                                          nir_load_deref(&b, deref_a),
+                                          .dest_base_type = GLSL_TYPE_INT,
+                                          .src_base_type = GLSL_TYPE_INT8,
+                                          .saturate = false,
+                                          .systolic_depth = m,
+                                          .repeat_count = n);
 
    /* Store the result matrix. */
    nir_deref_instr *deref_e = build_matrix(&b, result, n, "mat_e");

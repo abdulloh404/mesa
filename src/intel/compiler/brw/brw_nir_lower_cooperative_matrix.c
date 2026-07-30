@@ -857,7 +857,7 @@ lower_cmat_instr(nir_builder *b, nir_instr *instr, void *_state)
 
       /* For integer types, the signedness is determined by flags on the
        * muladd instruction. The types of the sources play no role. Adjust the
-       * types passed to the dpas_intel intrinsic to match.
+       * types passed to the dpas_native_intel intrinsic to match.
        */
       if (glsl_base_type_is_integer(src_type)) {
          if ((cmat_signed_mask & NIR_CMAT_A_SIGNED) == 0) {
@@ -870,16 +870,16 @@ lower_cmat_instr(nir_builder *b, nir_instr *instr, void *_state)
       }
 
       nir_def *result =
-         nir_dpas_intel(b,
-                        dst_info->packing_factor * glsl_base_type_get_bit_size(dst_info->desc.element_type),
-                        nir_load_deref(b, accum_slice),
-                        nir_load_deref(b, B_slice),
-                        nir_load_deref(b, A_slice),
-                        .dest_base_type = dst_type,
-                        .src_base_type = src_type,
-                        .saturate = nir_intrinsic_saturate(intrin),
-                        .systolic_depth = 8,
-                        .repeat_count = 8);
+         nir_dpas_native_intel(b,
+                              dst_info->packing_factor * glsl_base_type_get_bit_size(dst_info->desc.element_type),
+                              nir_load_deref(b, accum_slice),
+                              nir_load_deref(b, B_slice),
+                              nir_load_deref(b, A_slice),
+                              .dest_base_type = dst_type,
+                              .src_base_type = src_type,
+                              .saturate = nir_intrinsic_saturate(intrin),
+                              .systolic_depth = 8,
+                              .repeat_count = 8);
 
       nir_store_deref(b, dst_slice, result,
                       nir_component_mask(num_components));
