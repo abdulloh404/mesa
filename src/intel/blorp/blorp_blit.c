@@ -166,6 +166,12 @@ struct blorp_blit_prog_key
     * destination.  In this case, we need to add the offset to gl_FragCoord.
     */
    bool need_dst_offset;
+
+   /* Use streaming access for the image stores in compute shaders. This
+    * should avoid cache thrashing, improving performance when the copy sizes
+    * are huge.
+    */
+   bool use_streaming_access;
 };
 #pragma pack(pop)
 
@@ -1716,6 +1722,10 @@ blorp_build_nir_shader(struct blorp_context *blorp,
 
          store_pos = nir_vector_insert_imm(&b, store_pos, z_pos, 2);
       }
+      enum gl_access_qualifier access = ACCESS_NON_READABLE |
+                                        (key->use_streaming_access ?
+                                          ACCESS_NON_TEMPORAL : 0);
+
       if (key->base.efficient_64bit) {
          nir_bindless_image_store(&b, bb.surface_states,
                                   nir_pad_vector_imm_int(&b, store_pos, 0, 4),
@@ -1726,7 +1736,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
                                                GLSL_SAMPLER_DIM_MS:
                                   GLSL_SAMPLER_DIM_2D,
                                   .image_array = true,
-                                  .access = ACCESS_NON_READABLE);
+                                  .access = access);
       } else {
          nir_image_store(&b, nir_imm_int(&b, 0),
                          nir_pad_vector_imm_int(&b, store_pos, 0, 4),
@@ -1737,7 +1747,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
                                       GLSL_SAMPLER_DIM_MS:
                                       GLSL_SAMPLER_DIM_2D,
                          .image_array = true,
-                         .access = ACCESS_NON_READABLE);
+                         .access = access);
       }
    } else if (key->dst_usage == ISL_SURF_USAGE_RENDER_TARGET_BIT) {
       nir_variable *color_out =
@@ -2286,6 +2296,17 @@ enum blit_shrink_status {
    BLIT_DST_HEIGHT_SHRINK  = (1 << 3),
 };
 
+static uint64_t
+get_blit_size(struct blorp_params *params)
+{
+   const struct isl_format_layout *fmtl =
+      isl_format_get_layout(params->dst.view.format);
+   uint64_t width_blocks = DIV_ROUND_UP(params->x1 - params->x0, fmtl->bw);
+   uint64_t height_blocks = DIV_ROUND_UP(params->y1 - params->y0, fmtl->bh);
+
+   return width_blocks * height_blocks * (fmtl->bpb / 8);
+}
+
 /* Try to blit. If the surface parameters exceed the size allowed by hardware,
  * then enum blit_shrink_status will be returned. If BLIT_NO_SHRINK is
  * returned, then the blit was successful.
@@ -2639,6 +2660,19 @@ try_blorp_blit(struct blorp_batch *batch,
       params->wm_inputs.blit.src_buffer_row_pitch =
          params->src.surf.row_pitch_B /
          (isl_format_get_layout(params->src.view.format)->bpb / 8);
+   }
+
+   /* Avoid thrashing the cache, but only if we know the L3 size, the copy is
+    * big enough and the destination doesn't have AUX.
+    */
+   if (compute && devinfo->l3_bank_size_kb != 0 &&
+       params->dst.aux_usage == ISL_AUX_USAGE_NONE) {
+      unsigned threshold = devinfo->l3_banks * devinfo->l3_bank_size_kb *
+                           1024;
+      uint64_t blit_size = get_blit_size(params);
+
+      if (blit_size >= threshold)
+         key->use_streaming_access = true;
    }
 
    if (compute) {
