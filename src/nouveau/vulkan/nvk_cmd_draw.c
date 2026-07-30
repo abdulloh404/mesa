@@ -6129,7 +6129,9 @@ nvk_CmdBeginConditionalRendering2EXT(VkCommandBuffer commandBuffer,
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
 
-   if (pdev->info.cls_eng3d >= TURING_A) {
+   if (pdev->info.cls_eng3d >= AMPERE_B ||
+       (pdev->info.cls_eng3d >= TURING_A &&
+        nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV9097)) {
       nvk_cmd_begin_cond_render_mme(cmd, pConditionalRenderingBegin);
    } else {
       nvk_cmd_begin_cond_render_copy(cmd, pConditionalRenderingBegin);
