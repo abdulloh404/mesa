@@ -1040,3 +1040,64 @@ BEGIN_TEST(optimizer_postRA.branching_sequence.tied_defs)
 
    finish_optimizer_postRA_test();
 END_TEST
+
+BEGIN_TEST(optimizer_postRA.literal64_vopc)
+   PhysReg reg_v0(256);
+   PhysReg reg_s0(0);
+   PhysReg reg_s4(4);
+
+   //>> v2: %a:v[0-1] = p_startpgm
+   ASSERTED bool setup_ok = setup_cs("v2", GFX13, CHIP_UNKNOWN, "", 32);
+   assert(setup_ok);
+
+   Temp v_in = inputs[0];
+
+   {
+      /* A 64-bit literal materialized for the sole use of a VOPC (vcc def) is
+       * folded back into the compare and the copy is removed.
+       */
+      //! s1: %c:vcc_lo = v_cmp_lt_u64 0xffff0000ffff, %a:v[0-1]
+      //! p_unit_test 0, %c:vcc_lo
+      auto c = bld.copy(bld.def(s2, reg_s0), Operand::get_const(GFX13, 0x0000ffff0000ffffull, 8));
+      auto vcmp = bld.vopc(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm, vcc), Operand(c, reg_s0),
+                           Operand(v_in, reg_v0));
+      writeout(0, Operand(vcmp, vcc));
+   }
+
+   //; del c
+
+   {
+      /* When RA promoted the compare to VOP3 (lane-mask def isn't vcc), the copy
+       * stays and the literal is not folded.
+       */
+      //! s2: %c:s[0-1] = p_parallelcopy 0xffff0000ffff
+      //! s1: %d:s[4] = v_cmp_lt_u64 %c:s[0-1], %a:v[0-1]
+      //! p_unit_test 1, %d:s[4]
+      auto c = bld.copy(bld.def(s2, reg_s0), Operand::get_const(GFX13, 0x0000ffff0000ffffull, 8));
+      auto vcmp = bld.vopc_e64(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm, reg_s4),
+                               Operand(c, reg_s0), Operand(v_in, reg_v0));
+      writeout(1, Operand(vcmp, reg_s4));
+   }
+
+   //; del c, d
+
+   {
+      /* When the materialized constant has more than one user, folding into one
+       * compare would leave the copy live, so it is not folded.
+       */
+      //! s2: %c:s[0-1] = p_parallelcopy 0xffff0000ffff
+      //! s1: %d:vcc_lo = v_cmp_lt_u64 %c:s[0-1], %a:v[0-1]
+      //! s1: %e:vcc_lo = v_cmp_lt_u64 %c:s[0-1], %a:v[0-1]
+      //! p_unit_test 2, %d:vcc_lo, %e:vcc_lo
+      auto c = bld.copy(bld.def(s2, reg_s0), Operand::get_const(GFX13, 0x0000ffff0000ffffull, 8));
+      auto vcmp0 = bld.vopc(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm, vcc), Operand(c, reg_s0),
+                            Operand(v_in, reg_v0));
+      auto vcmp1 = bld.vopc(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm, vcc), Operand(c, reg_s0),
+                            Operand(v_in, reg_v0));
+      writeout(2, Operand(vcmp0, vcc), Operand(vcmp1, vcc));
+   }
+
+   //; del c, d, e
+
+   finish_optimizer_postRA_test();
+END_TEST
