@@ -180,6 +180,42 @@ TEST_F(scoreboard_test, parse_swsb)
       EXPECT_EQ(SWSB(t.input), t.output);
 }
 
+TEST_F(scoreboard_test, last_grf_by_generation)
+{
+   struct {
+      unsigned verx10;
+      unsigned grf;
+      const char *swsb;
+   } tests[] = {
+      { 120, BRW_MAX_GRF - 1, "F@1" },
+      /* SIMD16 spans two 32-byte register units on Xe2+. */
+      { 200, XE2_MAX_GRF - 2, "I@1" },
+      { 300, XE3_MAX_GRF - 2, "I@1" },
+   };
+
+   for (const auto &t : tests) {
+      SCOPED_TRACE(t.verx10);
+      set_gfx_verx10(t.verx10);
+
+      brw_builder bld = make_shader();
+      brw_builder exp = make_shader();
+
+      brw_reg a = brw_ud8_grf(1, 0);
+      brw_reg b = brw_ud8_grf(2, 0);
+      brw_reg last = brw_ud8_grf(t.grf, 0);
+
+      bld.ADD(last, a, b);
+      bld.MOV(a, last);
+
+      EXPECT_PROGRESS(brw_lower_scoreboard, bld);
+
+      exp.ADD(last, a, b);
+      exp.MOV(a, last)->sched = SWSB(t.swsb);
+
+      EXPECT_SHADERS_MATCH(bld, exp);
+   }
+}
+
 TEST_F(scoreboard_test, RAW_inorder_inorder)
 {
    brw_builder bld = make_shader();

@@ -652,6 +652,7 @@ namespace {
     * Scoreboard representation.  This keeps track of the data dependencies of
     * registers with GRF granularity.
     */
+   template <unsigned NumGRFs>
    class scoreboard {
    public:
       /**
@@ -778,7 +779,7 @@ namespace {
       }
 
    private:
-      dependency grf_deps[XE3_MAX_GRF];
+      dependency grf_deps[NumGRFs];
       dependency addr_dep;
       dependency accum_dep;
       dependency flag_deps[4];
@@ -789,6 +790,8 @@ namespace {
       {
          const unsigned reg = (r.file == VGRF ? r.nr + r.offset / REG_SIZE :
                                reg_offset(r) / REG_SIZE);
+
+         assert((r.file != VGRF && r.file != FIXED_GRF) || reg < NumGRFs);
 
          return (r.file == VGRF || r.file == FIXED_GRF ? &grf_deps[reg] :
                  brw_reg_is_arf(r, BRW_ARF_ADDRESS) ? &addr_dep :
@@ -1036,10 +1039,12 @@ namespace {
     * Update scoreboard object \p sb to account for the execution of
     * instruction \p inst.
     */
+   template <unsigned NumGRFs>
    void
    update_inst_scoreboard(const brw_shader *shader,
                           const std::vector<ordered_address> &jps,
-                          const brw_inst *inst, unsigned ip, scoreboard &sb)
+                          const brw_inst *inst, unsigned ip,
+                          scoreboard<NumGRFs> &sb)
    {
       const bool exec_all = inst->force_writemask_all;
       const struct intel_device_info *devinfo = shader->devinfo;
@@ -1130,11 +1135,12 @@ namespace {
     * unconditionally resolved) dependencies at the end of each block of the
     * program.
     */
-   std::vector<scoreboard>
+   template <unsigned NumGRFs>
+   std::vector<scoreboard<NumGRFs>>
    gather_block_scoreboards(const brw_shader *shader,
                             const std::vector<ordered_address> &jps)
    {
-      std::vector<scoreboard> sbs(shader->cfg->num_blocks);
+      std::vector<scoreboard<NumGRFs>> sbs(shader->cfg->num_blocks);
       unsigned ip = 0;
 
       foreach_block_and_inst(block, brw_inst, inst, shader->cfg)
@@ -1150,27 +1156,30 @@ namespace {
     * Calculates the set of dependencies potentially pending at the beginning
     * of each block, and returns it as an array of scoreboard objects.
     */
-   std::vector<scoreboard>
+   template <unsigned NumGRFs>
+   std::vector<scoreboard<NumGRFs>>
    propagate_block_scoreboards(const brw_shader *shader,
                                const std::vector<ordered_address> &jps,
                                equivalence_relation &eq)
    {
-      const std::vector<scoreboard> delta_sbs = gather_block_scoreboards(shader, jps);
-      std::vector<scoreboard> in_sbs(shader->cfg->num_blocks);
-      std::vector<scoreboard> out_sbs(shader->cfg->num_blocks);
+      const std::vector<scoreboard<NumGRFs>> delta_sbs =
+         gather_block_scoreboards<NumGRFs>(shader, jps);
+      std::vector<scoreboard<NumGRFs>> in_sbs(shader->cfg->num_blocks);
+      std::vector<scoreboard<NumGRFs>> out_sbs(shader->cfg->num_blocks);
       const brw_ip_ranges &ips = shader->ip_ranges_analysis.require();
 
       for (bool progress = true; progress;) {
          progress = false;
 
          foreach_block(block, shader->cfg) {
-            const scoreboard sb = shadow(in_sbs[block->num],
-                                         delta_sbs[block->num]);
+            const scoreboard<NumGRFs> sb = shadow(in_sbs[block->num],
+                                                  delta_sbs[block->num]);
 
             if (sb != out_sbs[block->num]) {
                brw_foreach_list_typed(bblock_link, child_link, link,
                                   &block->children) {
-                  scoreboard &in_sb = in_sbs[child_link->block->num];
+                  scoreboard<NumGRFs> &in_sb =
+                     in_sbs[child_link->block->num];
                   int delta[IDX(GEN_PIPE_ALL)];
 
                   for (unsigned p = 0; p < IDX(GEN_PIPE_ALL); p++)
@@ -1195,13 +1204,15 @@ namespace {
     * Return the list of potential dependencies of each instruction in the
     * shader based on the result of global dependency analysis.
     */
+   template <unsigned NumGRFs>
    std::vector<std::vector<dependency>>
-   gather_inst_dependencies(const brw_shader *shader,
-                            const std::vector<ordered_address> &jps)
+   gather_inst_dependencies_impl(const brw_shader *shader,
+                                 const std::vector<ordered_address> &jps)
    {
       const struct intel_device_info *devinfo = shader->devinfo;
       equivalence_relation eq(num_instructions(shader));
-      std::vector<scoreboard> sbs = propagate_block_scoreboards(shader, jps, eq);
+      std::vector<scoreboard<NumGRFs>> sbs =
+         propagate_block_scoreboards<NumGRFs>(shader, jps, eq);
       const std::vector<unsigned> ids = eq.flatten();
 
       std::vector<std::vector<dependency>> deps;
@@ -1212,7 +1223,7 @@ namespace {
          const bool exec_all = inst->force_writemask_all ||
                                !needs_nomask_workaround(devinfo);
          const gen_pipe p = inferred_exec_pipe(devinfo, inst);
-         scoreboard &sb = sbs[block->num];
+         scoreboard<NumGRFs> &sb = sbs[block->num];
          std::vector<dependency> inst_deps;
 
          for (unsigned i = 0; i < inst->sources; i++) {
@@ -1306,6 +1317,18 @@ namespace {
       }
 
       return deps;
+   }
+
+   std::vector<std::vector<dependency>>
+   gather_inst_dependencies(const brw_shader *shader,
+                            const std::vector<ordered_address> &jps)
+   {
+      if (shader->devinfo->ver >= 30)
+         return gather_inst_dependencies_impl<XE3_MAX_GRF>(shader, jps);
+      else if (shader->devinfo->ver >= 20)
+         return gather_inst_dependencies_impl<XE2_MAX_GRF>(shader, jps);
+      else
+         return gather_inst_dependencies_impl<BRW_MAX_GRF>(shader, jps);
    }
 
    std::vector<std::vector<dependency>>
