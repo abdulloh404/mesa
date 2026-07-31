@@ -25,6 +25,14 @@ struct panvk_prims_generated_query_state {
    uint64_t syncobj;
    uint64_t ptr;
 };
+
+struct panvk_xfb_query_state {
+   uint64_t syncobj;
+   uint64_t ptr;    /* points to 2 x panvk_query_report (written, needed) */
+   /* CPU-side accumulators: updated in panvk_cmd_launch_xfb */
+   uint64_t prims_written;
+   uint64_t prims_needed;
+};
 #endif
 
 #endif

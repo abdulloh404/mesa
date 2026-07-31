@@ -28,6 +28,7 @@
 #include "pan_props.h"
 
 #define MAX_VBS 16
+#define MAX_XFB_BUFFERS 4
 
 #if PAN_ARCH < 10
 #define MAX_FRAMEBUFFER_DIMENSION (1 << 14)
@@ -158,6 +159,7 @@ struct panvk_cmd_graphics_state {
    struct panvk_occlusion_query_state occlusion_query;
 #if PAN_ARCH >= 10
    struct panvk_prims_generated_query_state prims_generated_query;
+   struct panvk_xfb_query_state xfb_query;
 #endif
    struct panvk_graphics_sysvals sysvals;
 
@@ -218,7 +220,29 @@ struct panvk_cmd_graphics_state {
       uint64_t dev_addr;
       uint64_t size;
       uint8_t index_size;
+      void *host_ptr; /* CPU mapping of index buffer, NULL if not available */
    } ib;
+
+#if PAN_ARCH >= 10
+   /* Transform feedback state */
+   struct {
+      struct {
+         uint64_t address;  /* base address of the bound buffer */
+         uint64_t size;     /* total size of the bound buffer */
+      } buffers[MAX_XFB_BUFFERS];
+      struct {
+         uint64_t address;
+      } counters[MAX_XFB_BUFFERS];
+      /* Current write offset in bytes per buffer, accumulated across draws.
+       * When XFB begins, this is initialized to 0 (or read from counter
+       * buffers). Each draw advances it by vertex_count * instance_count *
+       * stride. This allows multiple draws within a begin/end pair to
+       * append to the XFB buffers correctly.
+       */
+      uint64_t offsets[MAX_XFB_BUFFERS];
+      bool active;
+   } xfb;
+#endif
 
    struct {
       struct panvk_blend_info info;
