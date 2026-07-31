@@ -469,7 +469,22 @@ genX(blorp_emit_state_compute_mode)(
 {
 #if GFX_VERx10 >= 125
    struct anv_cmd_buffer *cmd_buffer = batch->driver_batch;
-   UNUSED const struct intel_device_info *devinfo = cmd_buffer->device->info;
+   const struct intel_device_info *devinfo = cmd_buffer->device->info;
+
+   if (cmd_buffer->state.compute.pixel_async_compute_thread_limit ==
+       pixel_async_compute_thread_limit &&
+       cmd_buffer->state.compute.z_pass_async_compute_thread_limit ==
+       z_pass_async_compute_thread_limit &&
+       cmd_buffer->state.compute.np_z_async_throttle_settings ==
+       np_z_async_throttle_settings)
+      return;
+
+   cmd_buffer->state.compute.pixel_async_compute_thread_limit =
+      pixel_async_compute_thread_limit;
+   cmd_buffer->state.compute.z_pass_async_compute_thread_limit =
+      z_pass_async_compute_thread_limit;
+   cmd_buffer->state.compute.np_z_async_throttle_settings =
+      np_z_async_throttle_settings;
 
    blorp_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
 #if GFX_VER >= 20
@@ -489,6 +504,10 @@ genX(blorp_emit_state_compute_mode)(
          cm.ZAsyncThrottlesettingsMask = 0x3;
       }
 #endif
+      if (intel_needs_workaround(devinfo, 14014949591)) {
+         /* Wa_14014949591: emit the complete DW1 instead of a partial update. */
+         cm.Mask1 = 0xffff;
+      }
    }
 #endif
 }

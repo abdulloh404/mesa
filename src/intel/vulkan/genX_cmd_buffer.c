@@ -4585,6 +4585,10 @@ genX(CmdExecuteCommands)(
       container->state.rt.trace_rays_active |=
          secondary->state.rt.trace_rays_active;
 
+      container->state.compute.pixel_async_compute_thread_limit = UINT8_MAX;
+      container->state.compute.z_pass_async_compute_thread_limit = UINT8_MAX;
+      container->state.compute.np_z_async_throttle_settings = UINT8_MAX;
+
       /* For each GFX instruction emitted in the secondary, mark it dirty in
        * the container, so it's reemited. Even though Vulkan spec says that
        * after a secondary command buffer is executed the state in the primary

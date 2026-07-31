@@ -663,6 +663,16 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
                                                      &pixel_async_compute_thread_limit,
                                                      &z_pass_async_compute_thread_limit,
                                                      &np_z_async_throttle_settings);
+
+            if (state->cmd_buffer != NULL) {
+               state->cmd_buffer->state.compute.pixel_async_compute_thread_limit =
+                  pixel_async_compute_thread_limit;
+               state->cmd_buffer->state.compute.z_pass_async_compute_thread_limit =
+                  z_pass_async_compute_thread_limit;
+               state->cmd_buffer->state.compute.np_z_async_throttle_settings =
+                  np_z_async_throttle_settings;
+            }
+
             anv_batch_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
 #if GFX_VER >= 20
                cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
@@ -681,6 +691,10 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
                   cm.ZAsyncThrottlesettingsMask = 0x3;
                }
 #endif
+               if (intel_needs_workaround(devinfo, 14014949591)) {
+                  /* Wa_14014949591: emit the complete DW1 instead of a partial update. */
+                  cm.Mask1 = 0xffff;
+               }
             }
          }
 

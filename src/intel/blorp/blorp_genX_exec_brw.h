@@ -2429,6 +2429,10 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
                   cm.ZAsyncThrottlesettingsMask = 0x3;
                }
 #endif
+               if (intel_needs_workaround(devinfo, 14014949591)) {
+                  /* Wa_14014949591: emit the complete DW1 instead of a partial update. */
+                  cm.Mask1 = 0xffff;
+               }
             }
          }
       }

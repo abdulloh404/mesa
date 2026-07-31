@@ -881,6 +881,16 @@ void genX(CmdPreprocessGeneratedCommandsEXT)(
    cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_DGC;
 }
 
+static void
+invalidate_dgc_compute_mode(struct anv_cmd_buffer *cmd_buffer)
+{
+   /* The zero-sequence branch can skip the compute-mode writes. */
+   struct anv_cmd_compute_state *compute = &cmd_buffer->state.compute;
+   compute->pixel_async_compute_thread_limit = UINT8_MAX;
+   compute->z_pass_async_compute_thread_limit = UINT8_MAX;
+   compute->np_z_async_throttle_settings = UINT8_MAX;
+}
+
 void genX(CmdExecuteGeneratedCommandsEXT)(
    VkCommandBuffer                             commandBuffer,
    VkBool32                                    isPreprocessed,
@@ -1199,8 +1209,10 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
          *return_addr_loc = anv_address_physical(return_addr);
       }
 
-      if (pGeneratedCommandsInfo->sequenceCountAddress != 0)
+      if (pGeneratedCommandsInfo->sequenceCountAddress != 0) {
          mi_goto_target(&b, &t);
+         invalidate_dgc_compute_mode(cmd_buffer);
+      }
 
       /* Dirty the bits affected by the executed commands */
       if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES))
@@ -1314,8 +1326,10 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
          *return_addr_loc = anv_address_physical(return_addr);
       }
 
-      if (pGeneratedCommandsInfo->sequenceCountAddress != 0)
+      if (pGeneratedCommandsInfo->sequenceCountAddress != 0) {
          mi_goto_target(&b, &t);
+         invalidate_dgc_compute_mode(cmd_buffer);
+      }
 
       cmd_buffer->state.rt.trace_rays_active = true;
 
