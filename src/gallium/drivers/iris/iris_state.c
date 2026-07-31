@@ -1614,6 +1614,13 @@ iris_emit_engine_async_threads_limits(struct iris_batch *batch)
    UNUSED const struct intel_device_info *devinfo = screen->devinfo;
    struct iris_context *ice = batch->ice;
 
+   if (intel_needs_workaround(devinfo, 14015782607)) {
+      iris_emit_pipe_control_flush(batch, "Wa_14015782607 before STATE_COMPUTE_MODE",
+                                   PIPE_CONTROL_CS_STALL |
+                                   PIPE_CONTROL_UNTYPED_DATAPORT_CACHE_FLUSH |
+                                   PIPE_CONTROL_FLUSH_HDC);
+   }
+
    iris_emit_cmd(batch, GENX(STATE_COMPUTE_MODE), cm) {
 #if GFX_VER >= 30
       cm.EnableVariableRegisterSizeAllocationMask = 1;
@@ -1683,16 +1690,6 @@ iris_init_compute_context(struct iris_batch *batch)
 #endif
 
 #if GFX_VERx10 >= 125
-   /* Wa_14015782607 - Issue pipe control with HDC_flush and
-    * untyped cache flush set to 1 when CCS has NP state update with
-    * STATE_COMPUTE_MODE.
-    */
-   if (intel_needs_workaround(devinfo, 14015782607))
-      iris_emit_pipe_control_flush(batch, "Wa_14015782607",
-                                   PIPE_CONTROL_CS_STALL |
-                                   PIPE_CONTROL_UNTYPED_DATAPORT_CACHE_FLUSH |
-                                   PIPE_CONTROL_FLUSH_HDC);
-
    /* Wa_14014427904/22013045878 - We need additional invalidate/flush when
     * emitting NP state commands with ATS-M in compute mode.
     */

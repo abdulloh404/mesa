@@ -2411,6 +2411,14 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
                                                   z_pass_async_compute_thread_limit,
                                                   np_z_async_throttle_settings);
          } else {
+            if (intel_needs_workaround(devinfo, 14015782607)) {
+               blorp_emit(batch, GENX(PIPE_CONTROL), pc) {
+                  pc.CommandStreamerStallEnable = true;
+                  pc.UntypedDataPortCacheFlushEnable = true;
+                  pc.HDCPipelineFlushEnable = true;
+               }
+            }
+
             blorp_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
 #if GFX_VER >= 20
                cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;

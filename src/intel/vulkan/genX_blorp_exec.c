@@ -479,6 +479,8 @@ genX(blorp_emit_state_compute_mode)(
        np_z_async_throttle_settings)
       return;
 
+   genX(cmd_buffer_apply_wa_14015782607_before_state_compute_mode)(cmd_buffer);
+
    cmd_buffer->state.compute.pixel_async_compute_thread_limit =
       pixel_async_compute_thread_limit;
    cmd_buffer->state.compute.z_pass_async_compute_thread_limit =

@@ -571,6 +571,8 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
       genX(batch_emit_post_3dprimitive_was)(batch, device, _3DPRIM_RECTLIST, 3);
       genX(emit_breakpoint)(batch, device, false);
    } else {
+      assert(!state->cmd_buffer || batch == &state->cmd_buffer->batch);
+
       const intel_shader_bin *bin = state->kernel->bin;
       UNUSED const uint64_t push_addr64 = anv_address_physical(push_addr);
       const struct intel_cs_dispatch_info dispatch =
@@ -664,36 +666,55 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
                                                      &z_pass_async_compute_thread_limit,
                                                      &np_z_async_throttle_settings);
 
+            bool state_compute_mode_changed = true;
             if (state->cmd_buffer != NULL) {
-               state->cmd_buffer->state.compute.pixel_async_compute_thread_limit =
-                  pixel_async_compute_thread_limit;
-               state->cmd_buffer->state.compute.z_pass_async_compute_thread_limit =
-                  z_pass_async_compute_thread_limit;
-               state->cmd_buffer->state.compute.np_z_async_throttle_settings =
-                  np_z_async_throttle_settings;
+               struct anv_cmd_compute_state *compute = &state->cmd_buffer->state.compute;
+               state_compute_mode_changed =
+                  compute->pixel_async_compute_thread_limit != pixel_async_compute_thread_limit ||
+                  compute->z_pass_async_compute_thread_limit != z_pass_async_compute_thread_limit ||
+                  compute->np_z_async_throttle_settings != np_z_async_throttle_settings;
+
+               if (state_compute_mode_changed) {
+                  compute->pixel_async_compute_thread_limit = pixel_async_compute_thread_limit;
+                  compute->z_pass_async_compute_thread_limit = z_pass_async_compute_thread_limit;
+                  compute->np_z_async_throttle_settings = np_z_async_throttle_settings;
+               }
             }
 
-            anv_batch_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
-#if GFX_VER >= 20
-               cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
-               cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
-               cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
-               cm.AsyncComputeThreadLimitMask = 0x7;
-               cm.ZPassAsyncComputeThreadLimitMask = 0x7;
-               cm.ZAsyncThrottlesettingsMask = 0x3;
-#else
-               cm.PixelAsyncComputeThreadLimit = pixel_async_compute_thread_limit;
-               cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
-               cm.PixelAsyncComputeThreadLimitMask = 0x7;
-               cm.ZPassAsyncComputeThreadLimitMask = 0x7;
-               if (intel_device_info_is_mtl_or_arl(devinfo)) {
-                  cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
-                  cm.ZAsyncThrottlesettingsMask = 0x3;
+            if (state_compute_mode_changed) {
+               if (state->cmd_buffer != NULL) {
+                  genX(cmd_buffer_apply_wa_14015782607_before_state_compute_mode)(state->cmd_buffer);
+               } else if (intel_needs_workaround(devinfo, 14015782607) &&
+                          batch->engine_class == INTEL_ENGINE_CLASS_COMPUTE) {
+                  genX(batch_emit_pipe_control)(batch, devinfo, GPGPU,
+                                                ANV_PIPE_CS_STALL_BIT |
+                                                ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
+                                                ANV_PIPE_HDC_PIPELINE_FLUSH_BIT,
+                                                "Wa_14015782607 before STATE_COMPUTE_MODE");
                }
+
+               anv_batch_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
+#if GFX_VER >= 20
+                  cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
+                  cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
+                  cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
+                  cm.AsyncComputeThreadLimitMask = 0x7;
+                  cm.ZPassAsyncComputeThreadLimitMask = 0x7;
+                  cm.ZAsyncThrottlesettingsMask = 0x3;
+#else
+                  cm.PixelAsyncComputeThreadLimit = pixel_async_compute_thread_limit;
+                  cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
+                  cm.PixelAsyncComputeThreadLimitMask = 0x7;
+                  cm.ZPassAsyncComputeThreadLimitMask = 0x7;
+                  if (intel_device_info_is_mtl_or_arl(devinfo)) {
+                     cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
+                     cm.ZAsyncThrottlesettingsMask = 0x3;
+                  }
 #endif
-               if (intel_needs_workaround(devinfo, 14014949591)) {
-                  /* Wa_14014949591: emit the complete DW1 instead of a partial update. */
-                  cm.Mask1 = 0xffff;
+                  if (intel_needs_workaround(devinfo, 14014949591)) {
+                     /* Wa_14014949591: emit the complete DW1 instead of a partial update. */
+                     cm.Mask1 = 0xffff;
+                  }
                }
             }
          }

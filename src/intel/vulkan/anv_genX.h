@@ -579,6 +579,26 @@ void genX(blorp_emit_state_compute_mode)(
    uint8_t np_z_async_throttle_settings);
 
 static inline void
+genX(cmd_buffer_apply_wa_14015782607_before_state_compute_mode)(
+   struct anv_cmd_buffer *cmd_buffer)
+{
+#if GFX_VERx10 >= 125
+   if (!intel_needs_workaround(cmd_buffer->device->info, 14015782607) ||
+       cmd_buffer->queue_family->engine_class != INTEL_ENGINE_CLASS_COMPUTE)
+      return;
+
+   anv_add_pending_pipe_bits(cmd_buffer,
+                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                             ANV_PIPE_CS_STALL_BIT |
+                             ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
+                             ANV_PIPE_HDC_PIPELINE_FLUSH_BIT,
+                             "Wa_14015782607 before STATE_COMPUTE_MODE");
+   genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
+#endif
+}
+
+static inline void
 genX(cmd_buffer_post_dispatch_wa)(struct anv_cmd_buffer *cmd_buffer)
 {
 #if INTEL_NEEDS_WA_14025112257

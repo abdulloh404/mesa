@@ -500,6 +500,8 @@ compute_update_async_threads_limit(struct anv_cmd_buffer *cmd_buffer,
          needs_programming = false;
 
       if (needs_programming) {
+         genX(cmd_buffer_apply_wa_14015782607_before_state_compute_mode)(cmd_buffer);
+
          anv_batch_emit(&cmd_buffer->batch, GENX(STATE_COMPUTE_MODE), cm) {
 #if GFX_VER >= 20
             cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
