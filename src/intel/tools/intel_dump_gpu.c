@@ -174,6 +174,27 @@ ensure_device_info(int fd)
    }
 }
 
+static int32_t
+auto_detect_cmd_dump_platform(int fd)
+{
+   ensure_device_info(fd);
+   switch(devinfo.verx10) {
+      case 300:
+         return 1300; /* PTL */
+      case 200:
+         if (devinfo.has_local_mem)
+            return 1274; /* BMG */
+         else
+            return 1275; /* LNL */
+      case 125:
+         if (devinfo.has_local_mem)
+            return 1270; /* DG2 */
+         else
+            return 1272; /* MTL */
+   }
+   return -1;
+}
+
 static void *
 relocate_bo(int fd, struct bo *bo, const struct drm_i915_gem_execbuffer2 *execbuffer2,
             const struct drm_i915_gem_exec_object2 *obj)
@@ -251,6 +272,162 @@ engine_class_from_ring_flag(uint32_t ring_flag)
       return INTEL_ENGINE_CLASS_VIDEO_ENHANCE;
    default:
       return INTEL_ENGINE_CLASS_INVALID;
+   }
+}
+
+/*
+ * CmdParser-compatible batch-buffer dumping.
+ *
+ * When the cmd_dump_dir config key is set (via the wrapper's --cmd-dump-dir
+ * option), we emit per-EXEC dumps in the raw-binary + sidecar-metadata
+ * format consumed by Intel's internal command-buffer disassembler.
+ *
+ * For each EXEC submission we write:
+ *   - One metadata file "<q>_<c>.dump" listing every BO and the platform.
+ *   - One raw binary file per BO, named
+ *       "<q>_<c>_<chained>_<secondary>_<engineType>_<resource>".
+ *     where engineType is "rcs"/"ccs"/"bcs". The batch BO uses resource=0;
+ *     other BOs needed for MI_BATCH_BUFFER_START chasing get resource>=1.
+ *
+ * Metadata grammar (single line, terminator-delimited tokens):
+ *     <file>,0x<addr16hex>; ... ; [0x<sshAddr>@] <platformInt># <drv>!
+ * where <drv> is V (Vulkan) or O (OpenGL).
+ *
+ * The platform integer is an IGFX_* PRODUCT_FAMILY value as used by the
+ * Intel Windows graphics driver stack.
+ */
+#define CMD_DUMP_MAX_QUEUES 32
+
+static const char *cmd_dump_dir = NULL;
+static int cmd_dump_platform = 0; /* IGFX_* */
+static char cmd_dump_driver_letter = 'V';
+static uint32_t cmd_dump_cmd_index[MAX_FD_COUNT][CMD_DUMP_MAX_QUEUES];
+
+/* Trailing-zero trimming: BOs are typically a full 2 MB but hold only a few
+ * KB of live data. We drop the trailing run of zero bytes, keeping a small
+ * zero-pad margin so that references landing just past the live data still
+ * read zero from the file rather than off the end. A value of 0 disables
+ * trimming entirely. */
+#define CMD_DUMP_TRIM_PAD_DEFAULT 0
+static uint32_t cmd_dump_trim_pad = CMD_DUMP_TRIM_PAD_DEFAULT;
+
+/* Return the number of bytes to write for a BO of the given size after
+ * dropping the trailing zeros (rounded up to a 4-byte/DWord boundary and
+ * padded by cmd_dump_trim_pad). Never returns 0 for a non-empty BO. */
+static uint32_t
+cmd_dump_trimmed_size(const void *data, uint32_t size)
+{
+   if (cmd_dump_trim_pad == 0 || size == 0 || cmd_dump_trim_pad > size)
+      return size;
+
+   const uint8_t *p = data;
+   uint32_t last = size;
+   while (last > 0 && p[last - 1] == 0)
+      last--;
+
+   if (last == 0)
+      last = 1; /* keep at least one byte for an all-zero BO */
+
+   /* DWord-align, add margin, and clamp to the real size. */
+   last = (last + 3) & ~3u;
+   if (last > size - cmd_dump_trim_pad)
+      return size;
+   last += cmd_dump_trim_pad;
+   return last > size ? size : last;
+}
+
+static const char *
+cmd_dump_engine_string(enum intel_engine_class e)
+{
+   switch (e) {
+   case INTEL_ENGINE_CLASS_RENDER:  return "rcs";
+   case INTEL_ENGINE_CLASS_COMPUTE: return "ccs";
+   case INTEL_ENGINE_CLASS_COPY:    return "bcs";
+   default:                         return "rcs";
+   }
+}
+
+static void
+cmd_dump_write_binary(const char *dir, const char *name,
+                       const void *data, size_t size)
+{
+   size = cmd_dump_trimmed_size(data, (uint32_t)size);
+
+   char path[4096];
+   snprintf(path, sizeof(path), "%s/%s", dir, name);
+   FILE *f = fopen(path, "wb");
+   if (!f) {
+      fprintf(stderr, "[intel_dump_gpu] failed to open %s: %s\n",
+              path, strerror(errno));
+      return;
+   }
+   if (fwrite(data, 1, size, f) != size) {
+      fprintf(stderr, "[intel_dump_gpu] short write to %s\n", path);
+   }
+   fclose(f);
+}
+
+struct cmd_dump_bo_entry {
+   uint64_t addr;
+   const void *data;
+   uint32_t size;
+};
+
+static void
+cmd_dump_submission(int fd, uint32_t queue_index,
+                          enum intel_engine_class engine_class,
+                          uint64_t batch_addr,
+                          const void *batch_data, uint32_t batch_size,
+                          const struct cmd_dump_bo_entry *extra_bos,
+                          uint32_t extra_count)
+{
+   if (!cmd_dump_dir)
+      return;
+   if (fd < 0 || fd >= MAX_FD_COUNT)
+      return;
+   if (queue_index >= CMD_DUMP_MAX_QUEUES)
+      queue_index = 0;
+
+   uint32_t cmd_index = cmd_dump_cmd_index[fd][queue_index]++;
+   const char *etype = cmd_dump_engine_string(engine_class);
+
+   char meta_path[4096];
+   snprintf(meta_path, sizeof(meta_path), "%s/%u_%u.dump",
+            cmd_dump_dir, queue_index, cmd_index);
+   FILE *meta = fopen(meta_path, "w");
+   if (!meta) {
+      fprintf(stderr, "[intel_dump_gpu] failed to open %s: %s\n",
+              meta_path, strerror(errno));
+      return;
+   }
+
+   /* Batch entry point (resource=0). */
+   char name[256];
+   snprintf(name, sizeof(name), "%u_%u_0_0_%s_0",
+            queue_index, cmd_index, etype);
+   fprintf(meta, "%s,0x%016" PRIx64 ";", name, batch_addr);
+   cmd_dump_write_binary(cmd_dump_dir, name, batch_data, batch_size);
+
+   /* Auxiliary BOs (potential MI_BATCH_BUFFER_START targets, etc.). */
+   for (uint32_t i = 0; i < extra_count; i++) {
+      snprintf(name, sizeof(name), "%u_%u_0_0_%s_%u",
+               queue_index, cmd_index, etype, i + 1);
+      fprintf(meta, "%s,0x%016" PRIx64 ";",
+              name, extra_bos[i].addr);
+      cmd_dump_write_binary(cmd_dump_dir, name,
+                             extra_bos[i].data, extra_bos[i].size);
+   }
+
+   /* No SSH heap reported (no '@' token). Platform and driver letter. */
+   fprintf(meta, "%d#%c!", cmd_dump_platform, cmd_dump_driver_letter);
+   fclose(meta);
+
+   if (verbose) {
+      fprintf(stderr,
+              "[cmd_dump: %s (batch 0x%" PRIx64
+              ", %u bytes) +%u BOs, platform=%d]\n",
+              meta_path, batch_addr, batch_size, extra_count,
+              cmd_dump_platform);
    }
 }
 
@@ -406,6 +583,36 @@ dump_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *execbuffer2)
    aub_write_exec(&aub_file, ctx_id,
                   batch_bo->offset + execbuffer2->batch_start_offset,
                   offset, engine_class_from_ring_flag(ring_flag));
+
+   /* Optional CmdParser-format side-channel dump. */
+   if (cmd_dump_dir && batch_bo->map) {
+      struct cmd_dump_bo_entry extras[256];
+      uint32_t extra_count = 0;
+      for (uint32_t i = 0; i < execbuffer2->buffer_count &&
+                           extra_count < ARRAY_SIZE(extras); i++) {
+         struct bo *bo = get_bo(fd, exec_objects[i].handle);
+         if (bo == batch_bo || bo->size == 0 || bo->map == NULL)
+            continue;
+         extras[extra_count++] = (struct cmd_dump_bo_entry){
+            .addr = bo->offset,
+            .data = GET_PTR(bo->map),
+            .size = bo->size,
+         };
+      }
+      /* CmdParser decodes the entry-point file sequentially from offset 0,
+       * treating file offset 0 as the GPU address we report. The batch may
+       * not begin at the very start of the BO (anv embeds the debug
+       * identifier blob there), so slice the BO down to [batch_start..end]. */
+      uint64_t batch_gpu_addr =
+         batch_bo->offset + execbuffer2->batch_start_offset;
+      uint64_t bo_off = batch_gpu_addr - batch_bo->offset;
+      const uint8_t *batch_ptr = (const uint8_t *)GET_PTR(batch_bo->map) + bo_off;
+      uint32_t batch_bytes = batch_bo->size - (uint32_t)bo_off;
+      cmd_dump_submission(
+         fd, ring_flag, engine_class_from_ring_flag(ring_flag),
+         batch_gpu_addr, batch_ptr, batch_bytes,
+         extras, extra_count);
+   }
 
    if (device_override &&
        (execbuffer2->flags & I915_EXEC_FENCE_ARRAY) != 0) {
@@ -603,6 +810,32 @@ dump_xe_exec(int fd, struct drm_xe_exec *exec)
    uint32_t ctx_id = q->valid ? q->aub_ctx_id : 0;
    aub_write_exec(&aub_file, ctx_id, batch_addr,
                   aub_gtt_size(&aub_file), engine);
+
+   /* Optional CmdParser-format side-channel dump. */
+   if (cmd_dump_dir && batch_bo->map) {
+      struct cmd_dump_bo_entry extras[256];
+      uint32_t extra_count = 0;
+      for (uint32_t i = 0; i < MAX_BO_COUNT &&
+                           extra_count < ARRAY_SIZE(extras); i++) {
+         struct bo *bo = &base[i];
+         if (bo == batch_bo || bo->size == 0 || bo->offset == 0 ||
+             bo->map == NULL)
+            continue;
+         extras[extra_count++] = (struct cmd_dump_bo_entry){
+            .addr = bo->offset,
+            .data = GET_PTR(bo->map),
+            .size = bo->size,
+         };
+      }
+      /* See dump_execbuffer2 for the rationale: slice the batch BO so that
+       * file offset 0 corresponds to the GPU address we report. */
+      uint64_t bo_off = batch_addr - batch_bo->offset;
+      const uint8_t *batch_ptr = (const uint8_t *)GET_PTR(batch_bo->map) + bo_off;
+      uint32_t batch_bytes = batch_bo->size - (uint32_t)bo_off;
+      cmd_dump_submission(fd, exec->exec_queue_id, engine,
+                                batch_addr, batch_ptr, batch_bytes,
+                                extras, extra_count);
+   }
 }
 
 static void
@@ -740,6 +973,16 @@ maybe_init(int fd)
          capture_only = atoi(value);
       } else if (!strcmp(key, "frame")) {
          frame_id = atol(value);
+      } else if (!strcmp(key, "cmd_dump_dir")) {
+         free((void *)(uintptr_t)cmd_dump_dir);
+         cmd_dump_dir = strdup(value);
+      } else if (!strcmp(key, "cmd_dump_platform")) {
+         cmd_dump_platform = atoi(value);
+      } else if (!strcmp(key, "cmd_dump_driver")) {
+         if (value[0])
+            cmd_dump_driver_letter = value[0];
+      } else if (!strcmp(key, "cmd_dump_trim_pad")) {
+         cmd_dump_trim_pad = (uint32_t)atoi(value);
       } else {
          fprintf(stderr, "unknown option '%s'\n", key);
       }
@@ -767,6 +1010,47 @@ maybe_init(int fd)
                  verbose == 2 ? stdout : NULL,
                  device, program_invocation_short_name);
    aub_write_default_setup(&aub_file);
+
+   /* CmdParser-format dumping is configured via the wrapper's --cmd-dump-*
+    * options (config keys cmd_dump_dir/cmd_dump_platform/cmd_dump_driver/
+    * cmd_dump_trim_pad). It is disabled unless cmd_dump_dir names a directory;
+    * cmd_dump_platform (an IGFX_* PRODUCT_FAMILY integer) is then required.
+    * cmd_dump_driver is the driver letter ('V', 'O', default V) and
+    * cmd_dump_trim_pad the trailing-zero-trim margin in bytes (default 0,
+    * i.e. trimming disabled). */
+   if (cmd_dump_dir && cmd_dump_dir[0]) {
+      if (mkdir(cmd_dump_dir, 0755) != 0 && errno != EEXIST) {
+         fprintf(stderr,
+                 "[intel_dump_gpu] cmd_dump: failed to create dir "
+                 "%s: %s; disabling cmd dump\n",
+                 cmd_dump_dir, strerror(errno));
+         free((void *)(uintptr_t)cmd_dump_dir);
+         cmd_dump_dir = NULL;
+      }
+   } else {
+      free((void *)(uintptr_t)cmd_dump_dir);
+      cmd_dump_dir = NULL;
+   }
+
+   if (cmd_dump_dir && cmd_dump_platform <= 0) {
+      cmd_dump_platform = auto_detect_cmd_dump_platform(fd);
+      if (cmd_dump_platform <= 0) {
+         fprintf(stderr,
+                 "[intel_dump_gpu] cmd_dump: unable to autodetect platform. "
+                 "(IGFX_* PRODUCT_FAMILY integer); disabling cmd dump. "
+                 "Use --cmd-dump-platform to provide a valid PRODUCT_FAMILY integer\n");
+         free((void *)(uintptr_t)cmd_dump_dir);
+         cmd_dump_dir = NULL;
+      }
+   }
+
+   if (cmd_dump_dir && verbose) {
+      fprintf(stderr,
+              "[intel_dump_gpu] cmd_dump enabled: dir=%s "
+              "platform=%d driver=%c trim_pad=%u\n",
+              cmd_dump_dir, cmd_dump_platform,
+              cmd_dump_driver_letter, cmd_dump_trim_pad);
+   }
 
    if (verbose)
       printf("[running, output file %s, chipset id 0x%04x, gen %d]\n",
