@@ -28,6 +28,7 @@
 #include "nir_builder.h"
 #include "nir_conversion_builder.h"
 #include "nir_deref.h"
+#include "nir_xfb_info.h"
 
 #include "shader_enums.h"
 #include "vk_graphics_state.h"
@@ -183,6 +184,25 @@ panvk_lower_sysvals(nir_builder *b, nir_instr *instr, void *data)
    case nir_intrinsic_load_ro_sink_address_poly:
       val = nir_imm_int64(b, PAN_SHADER_OOB_ADDRESS);
       break;
+
+#if PAN_ARCH >= 10
+   case nir_intrinsic_load_xfb_address: {
+      uint32_t buf = nir_intrinsic_base(intr);
+      assert(buf < 4);
+      val = load_sysval(b, graphics, 64, xfb.buffers[buf]);
+      break;
+   }
+   case nir_intrinsic_load_num_vertices:
+      val = load_sysval(b, graphics, bit_size, xfb.num_vertices);
+      break;
+   case nir_intrinsic_load_raw_vertex_offset_pan:
+      /* pan_nir_lower_xfb emits: vertex_id = raw_vertex_id + raw_vertex_offset
+       * On v10+, the VS is dispatched as compute where vertex_id is already
+       * zero-based, so raw_vertex_offset is always 0.
+       */
+      val = nir_imm_int(b, 0);
+      break;
+#endif
 
    default:
       return false;
@@ -439,6 +459,17 @@ panvk_preprocess_nir(struct vk_physical_device *vk_pdev,
    /* Ensure to regroup output variables at the same location */
    if (nir->info.stage == MESA_SHADER_FRAGMENT)
       NIR_PASS(_, nir, nir_opt_vectorize_io_vars, nir_var_shader_out);
+
+   /* Gather XFB info before nir_lower_io_vars_to_temporaries converts
+    * output vars to temporaries, losing the explicit_xfb_buffer
+    * decoration that nir_shader_gather_xfb_info relies on.
+    */
+   if ((nir->info.stage == MESA_SHADER_VERTEX ||
+        nir->info.stage == MESA_SHADER_TESS_EVAL ||
+        nir->info.stage == MESA_SHADER_GEOMETRY) &&
+       nir->info.has_transform_feedback_varyings) {
+      nir_shader_gather_xfb_info(nir);
+   }
 
    NIR_PASS(_, nir, nir_lower_io_vars_to_temporaries,
             nir_shader_get_entrypoint(nir), nir_var_shader_out);
@@ -1209,7 +1240,7 @@ panvk_shader_upload(struct panvk_device *dev,
       }
    } else {
 #if PAN_ARCH >= 12
-      shader->spds.all_points =
+       shader->spds.all_points =
          panvk_pool_alloc_desc(&dev->mempools.rw, SHADER_PROGRAM);
       if (!panvk_priv_mem_check_alloc(shader->spds.all_points))
          return panvk_error(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY);
@@ -1294,6 +1325,11 @@ panvk_shader_upload(struct panvk_device *dev,
 #endif
    }
 #endif
+
+   /* XFB variant: stage is MESA_SHADER_COMPUTE, so panvk_shader_upload
+    * already allocated shader->spd with COMPUTE stage above.
+    * No separate xfb_spd needed.
+    */
 
    return VK_SUCCESS;
 }
@@ -1386,7 +1422,14 @@ panvk_compile_shader(struct panvk_device *dev,
 
    switch (info->stage) {
    case MESA_SHADER_VERTEX: {
-      const enum panvk_vs_variant last_variant = PANVK_VS_VARIANT_HW;
+      const enum panvk_vs_variant last_variant =
+#if PAN_ARCH >= 10
+         info->nir->info.has_transform_feedback_varyings
+            ? PANVK_VS_VARIANT_XFB
+            : PANVK_VS_VARIANT_HW;
+#else
+         PANVK_VS_VARIANT_HW;
+#endif
       for (enum panvk_vs_variant v = 0; v <= last_variant; v++) {
          struct panvk_shader_variant *variant = &shader->variants[v];
 
@@ -1436,20 +1479,136 @@ panvk_compile_shader(struct panvk_device *dev,
                var->data.location - VERT_ATTRIB_GENERIC0;
          }
          nir_assign_io_var_locations(nir, nir_var_shader_out);
-         panvk_lower_nir_io(nir);
+
+#if PAN_ARCH >= 10
+          /* XFB variant: lower outputs to intrinsics, add XFB annotations,
+           * then convert XFB store_outputs to global memory stores.
+           */
+          if (v == PANVK_VS_VARIANT_XFB) {
+             /* Split array outputs and lower deref IO to intrinsics
+              * before pan_nir_lower_xfb (which requires store_output).
+              */
+            NIR_PASS(_, nir, nir_lower_var_copies);
+            NIR_PASS(_, nir,
+                     nir_lower_io_array_vars_to_elements_no_indirects,
+                     nir_var_shader_out);
+            NIR_PASS(_, nir, nir_lower_io, nir_var_shader_out,
+                     glsl_type_size,
+                     nir_lower_io_use_interpolated_input_intrinsics);
+            NIR_PASS(_, nir, nir_opt_constant_folding);
+
+             /* Skip XFB variant if xfb_info is unavailable (e.g. shaders
+              * with XFB only on built-in outputs).
+              */
+            if (!nir->xfb_info) {
+               if (clone_nir)
+                  ralloc_free(nir);
+               continue;
+            }
+
+            NIR_PASS(_, nir, nir_io_add_intrinsic_xfb_info);
+
+            /* Save XFB strides before lowering removes the info */
+            for (unsigned si = 0; si < MAX_XFB_BUFFERS; si++)
+               variant->xfb_strides[si] = nir->info.xfb_stride[si] * 4;
+
+            NIR_PASS(_, nir, pan_nir_lower_xfb);
+
+             /* Replace vertex intrinsics with compute equivalents:
+              * vertex_id → global_invocation_id.x (r60)
+              * instance_id → global_invocation_id.y (r61)
+              */
+            nir_builder xfb_b = nir_builder_create(
+               nir_shader_get_entrypoint(nir));
+            nir_foreach_function_impl(impl, nir) {
+               nir_foreach_block(block, impl) {
+                  nir_foreach_instr_safe(instr, block) {
+                     if (instr->type != nir_instr_type_intrinsic)
+                        continue;
+                     nir_intrinsic_instr *intrin =
+                        nir_instr_as_intrinsic(instr);
+
+                     if (intrin->intrinsic ==
+                         nir_intrinsic_load_raw_vertex_id_pan) {
+                        xfb_b.cursor = nir_before_instr(instr);
+                        nir_def *gid =
+                           nir_load_global_invocation_id(&xfb_b, 32);
+                        nir_def *x = nir_channel(&xfb_b, gid, 0);
+                        nir_def_replace(&intrin->def, x);
+                     } else if (intrin->intrinsic ==
+                                nir_intrinsic_load_instance_id) {
+                        xfb_b.cursor = nir_before_instr(instr);
+                        nir_def *gid =
+                           nir_load_global_invocation_id(&xfb_b, 32);
+                        nir_def *y = nir_channel(&xfb_b, gid, 1);
+                        nir_def_replace(&intrin->def, y);
+                     } else if (intrin->intrinsic ==
+                                nir_intrinsic_load_raw_vertex_offset_pan) {
+                        xfb_b.cursor = nir_before_instr(instr);
+                        nir_def *zero = nir_imm_int(&xfb_b, 0);
+                        nir_def_replace(&intrin->def, zero);
+                     }
+                  }
+               }
+            }
+
+             /* Remove remaining store_output (gl_Position etc.). */
+            nir_foreach_function_impl(impl, nir) {
+               nir_foreach_block(block, impl) {
+                  nir_foreach_instr_safe(instr, block) {
+                     if (instr->type != nir_instr_type_intrinsic)
+                        continue;
+                     nir_intrinsic_instr *intrin =
+                        nir_instr_as_intrinsic(instr);
+                     if (intrin->intrinsic == nir_intrinsic_store_output)
+                        nir_instr_remove(instr);
+                  }
+               }
+            }
+
+             /* Switch to compute stage. */
+            nir->info.stage = MESA_SHADER_COMPUTE;
+            nir->info.workgroup_size[0] = 1;
+            nir->info.workgroup_size[1] = 1;
+            nir->info.workgroup_size[2] = 1;
+            nir->info.has_transform_feedback_varyings = false;
+         }
+#endif
+
+#if PAN_ARCH >= 10
+         /* XFB variant already lowered outputs above and changed
+          * stage to COMPUTE; only lower inputs here */
+         if (v == PANVK_VS_VARIANT_XFB) {
+            NIR_PASS(_, nir, nir_lower_io, nir_var_shader_in,
+                     glsl_type_size,
+                     nir_lower_io_use_interpolated_input_intrinsics);
+         } else
+#endif
+         {
+            panvk_lower_nir_io(nir);
+         }
          /* This somehow folds the location for multi-slot nir_load/nir_store */
          NIR_PASS(_, nir, nir_opt_constant_folding);
 
          inputs.trust_varying_flat_highp_types = true;
          struct pan_varying_layout varying_layout;
+         memset(&varying_layout, 0, sizeof(varying_layout));
          if (v == PANVK_VS_VARIANT_HW) {
             pan_varying_collect_formats(&varying_layout, nir, inputs.gpu_id,
                                         inputs.trust_varying_flat_highp_types,
                                         true);
             pan_build_varying_layout_compact(&varying_layout, nir,
                                              inputs.gpu_id);
-            inputs.varying_layout = &varying_layout;
          }
+         inputs.varying_layout = &varying_layout;
+
+#if PAN_ARCH >= 10
+         /* XFB variant: compiled as compute, no IDVS */
+         if (v == PANVK_VS_VARIANT_XFB) {
+            inputs.no_idvs = true;
+            /* varying_layout is already zeroed above; that's fine for compute */
+         }
+#endif
 
          variant->own_bin = true;
 
@@ -1809,6 +1968,7 @@ panvk_deserialize_shader_variant(struct vk_device *vk_dev,
 
    shader->info = info;
    blob_copy_bytes(blob, &shader->fau, sizeof(shader->fau));
+   blob_copy_bytes(blob, &shader->xfb_strides, sizeof(shader->xfb_strides));
 
    switch (shader->info.stage) {
    case MESA_SHADER_COMPUTE:
@@ -1958,6 +2118,7 @@ panvk_shader_serialize_variant(struct vk_device *vk_dev,
 {
    blob_write_bytes(blob, &shader->info, sizeof(shader->info));
    blob_write_bytes(blob, &shader->fau, sizeof(shader->fau));
+   blob_write_bytes(blob, &shader->xfb_strides, sizeof(shader->xfb_strides));
 
    switch (shader->info.stage) {
    case MESA_SHADER_COMPUTE:
