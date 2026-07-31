@@ -37,7 +37,9 @@
 #include <errno.h>
 #include <sys/mman.h>
 #include <dlfcn.h>
+#include "drm-uapi/drm.h"
 #include "drm-uapi/i915_drm.h"
+#include "drm-uapi/xe_drm.h"
 #include <inttypes.h>
 
 #include "intel_aub.h"
@@ -46,6 +48,7 @@
 #include "c11/threads.h"
 #include "dev/intel_debug.h"
 #include "dev/intel_device_info.h"
+#include "dev/intel_kmd.h"
 #include "common/intel_debug_identifier.h"
 #include "common/intel_gem.h"
 #include "util/macros.h"
@@ -60,6 +63,7 @@ static int (*libc_ioctl)(int fd, unsigned long request, ...) = ioctl_init_helper
 static int (*libc_munmap)(void *addr, size_t length) = munmap_init_helper;
 
 static int drm_fd = -1;
+static enum intel_kmd_type drm_kmd = INTEL_KMD_TYPE_INVALID;
 static char *output_filename = NULL;
 static FILE *output_file = NULL;
 static int verbose = 0;
@@ -87,6 +91,17 @@ struct bo {
 
 static struct bo *bos;
 
+/* Per-fd Xe exec_queue table. The exec_queue_id returned by
+ * DRM_IOCTL_XE_EXEC_QUEUE_CREATE is small and dense, so a flat array works
+ * fine. */
+#define MAX_XE_QUEUE_COUNT 1024
+struct xe_exec_queue {
+   bool valid;
+   enum intel_engine_class engine_class;
+   uint32_t aub_ctx_id;
+};
+static struct xe_exec_queue *xe_queues;
+
 #define DRM_MAJOR 226
 
 /* We set bit 0 in the map pointer for userptr BOs so we know not to
@@ -98,9 +113,39 @@ static struct bo *bos;
 
 #define fail_if(cond, ...) _fail_if(cond, "intel_dump_gpu", __VA_ARGS__)
 
+/* Function enter/exit call tracing for debugging the shim itself.
+ * Set INTEL_DUMP_GPU_DEBUG_CALL_TRACE to 0 to disable the tracing. */
+#ifndef INTEL_DUMP_GPU_DEBUG_CALL_TRACE
+#define INTEL_DUMP_GPU_DEBUG_CALL_TRACE 1
+#endif
+
+#if INTEL_DUMP_GPU_DEBUG_CALL_TRACE
+static inline void
+intel_dump_gpu_trace_exit(const char *const *name)
+{
+   if (verbose)
+      fprintf(stderr, "[intel_dump_gpu] exit  %s\n", *name);
+}
+/* Usage: TRACE_FUNC("fmt", args...). Pass "" when there are no arguments.
+ * Output is gated on the runtime `verbose` flag (set via the
+ * INTEL_DUMP_GPU_CONFIG file), so tracing only fires once config has been
+ * parsed and verbose is non-zero. */
+#define TRACE_FUNC(fmt, ...)                                                  \
+   const char *const __trace_func                                             \
+      __attribute__((cleanup(intel_dump_gpu_trace_exit))) = __func__;         \
+   do {                                                                       \
+      if (verbose)                                                            \
+         fprintf(stderr, "[intel_dump_gpu] enter %s(" fmt ")\n",               \
+                 __trace_func, ##__VA_ARGS__);                                \
+   } while (0)
+#else
+#define TRACE_FUNC(fmt, ...) do {} while (0)
+#endif
+
 static struct bo *
 get_bo(unsigned fd, uint32_t handle)
 {
+   TRACE_FUNC("fd=%u, handle=%u", fd, handle);
    struct bo *bo;
 
    fail_if(handle >= MAX_BO_COUNT, "bo handle too large\n");
@@ -117,6 +162,7 @@ static struct aub_file aub_file;
 static void
 ensure_device_info(int fd)
 {
+   TRACE_FUNC("fd=%d", fd);
    /* We can't do this at open time as we're not yet authenticated. */
    if (device == 0) {
       fail_if(!intel_get_device_info_from_fd(fd, &devinfo, -1, -1),
@@ -132,6 +178,8 @@ static void *
 relocate_bo(int fd, struct bo *bo, const struct drm_i915_gem_execbuffer2 *execbuffer2,
             const struct drm_i915_gem_exec_object2 *obj)
 {
+   TRACE_FUNC("fd=%d, bo=%p, execbuffer2=%p, obj=%p",
+              fd, (void *)bo, (const void *)execbuffer2, (const void *)obj);
    const struct drm_i915_gem_exec_object2 *exec_objects =
       (struct drm_i915_gem_exec_object2 *) (uintptr_t) execbuffer2->buffers_ptr;
    const struct drm_i915_gem_relocation_entry *relocs =
@@ -160,6 +208,7 @@ relocate_bo(int fd, struct bo *bo, const struct drm_i915_gem_execbuffer2 *execbu
 static int
 gem_ioctl(int fd, unsigned long request, void *argp)
 {
+   TRACE_FUNC("fd=%d, request=0x%lx, argp=%p", fd, request, argp);
    int ret;
 
    do {
@@ -172,6 +221,8 @@ gem_ioctl(int fd, unsigned long request, void *argp)
 static void *
 gem_mmap(int fd, uint32_t handle, uint64_t offset, uint64_t size)
 {
+   TRACE_FUNC("fd=%d, handle=%u, offset=%" PRIu64 ", size=%" PRIu64,
+              fd, handle, offset, size);
    struct drm_i915_gem_mmap mmap = {
       .handle = handle,
       .offset = offset,
@@ -187,6 +238,7 @@ gem_mmap(int fd, uint32_t handle, uint64_t offset, uint64_t size)
 static enum intel_engine_class
 engine_class_from_ring_flag(uint32_t ring_flag)
 {
+   TRACE_FUNC("ring_flag=0x%x", ring_flag);
    switch (ring_flag) {
    case I915_EXEC_DEFAULT:
    case I915_EXEC_RENDER:
@@ -205,6 +257,7 @@ engine_class_from_ring_flag(uint32_t ring_flag)
 static void
 dump_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *execbuffer2)
 {
+   TRACE_FUNC("fd=%d, execbuffer2=%p", fd, (void *)execbuffer2);
    struct drm_i915_gem_exec_object2 *exec_objects =
       (struct drm_i915_gem_exec_object2 *) (uintptr_t) execbuffer2->buffers_ptr;
    uint32_t ring_flag = execbuffer2->flags & I915_EXEC_RING_MASK;
@@ -374,6 +427,8 @@ dump_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *execbuffer2)
 static void
 add_new_bo(unsigned fd, int handle, uint64_t size, void *map)
 {
+   TRACE_FUNC("fd=%u, handle=%d, size=%" PRIu64 ", map=%p",
+              fd, handle, size, map);
    struct bo *bo = &bos[handle + fd * MAX_BO_COUNT];
 
    fail_if(handle >= MAX_BO_COUNT, "bo handle out of range\n");
@@ -386,9 +441,174 @@ add_new_bo(unsigned fd, int handle, uint64_t size, void *map)
    bo->gtt_mapped = false;
 }
 
+static enum intel_engine_class
+engine_class_from_xe(uint16_t xe_class)
+{
+   switch (xe_class) {
+   case DRM_XE_ENGINE_CLASS_RENDER:        return INTEL_ENGINE_CLASS_RENDER;
+   case DRM_XE_ENGINE_CLASS_COPY:          return INTEL_ENGINE_CLASS_COPY;
+   case DRM_XE_ENGINE_CLASS_VIDEO_DECODE:  return INTEL_ENGINE_CLASS_VIDEO;
+   case DRM_XE_ENGINE_CLASS_VIDEO_ENHANCE: return INTEL_ENGINE_CLASS_VIDEO_ENHANCE;
+   case DRM_XE_ENGINE_CLASS_COMPUTE:       return INTEL_ENGINE_CLASS_COMPUTE;
+   default:                                return INTEL_ENGINE_CLASS_INVALID;
+   }
+}
+
+static struct xe_exec_queue *
+get_xe_queue(unsigned fd, uint32_t queue_id)
+{
+   fail_if(fd >= MAX_FD_COUNT, "xe queue fd out of range\n");
+   fail_if(queue_id >= MAX_XE_QUEUE_COUNT, "xe queue id out of range\n");
+   return &xe_queues[queue_id + fd * MAX_XE_QUEUE_COUNT];
+}
+
+/* mmap the contents of an Xe BO read-only, so we can snapshot it into the
+ * AUB. Uses libc_ioctl/mmap directly so we don't recurse through our own
+ * interposers. */
+static void *
+xe_gem_mmap(int fd, uint32_t handle, uint64_t size)
+{
+   struct drm_xe_gem_mmap_offset mmo = { .handle = handle };
+   if (libc_ioctl(fd, DRM_IOCTL_XE_GEM_MMAP_OFFSET, &mmo) != 0)
+      return MAP_FAILED;
+   return mmap(NULL, size, PROT_READ, MAP_SHARED, fd, mmo.offset);
+}
+
+/* Capture an Xe submission into the AUB. The model is much simpler than i915:
+ *  - GPU virtual addresses are assigned by VM_BIND, not per-submit relocations.
+ *  - Engine class comes from the exec_queue (recorded at queue create time).
+ *  - The submission only carries a batch address (or array of addresses).
+ */
+static void
+dump_xe_exec(int fd, struct drm_xe_exec *exec)
+{
+   TRACE_FUNC("fd=%d, exec=%p", fd, (void *)exec);
+
+   if (verbose)
+      fprintf(stderr,
+              "[xe exec: queue=%u address=0x%" PRIx64
+              " num_batch_buffer=%u]\n",
+              exec->exec_queue_id, (uint64_t)exec->address,
+              exec->num_batch_buffer);
+
+   if (capture_finished)
+      return;
+
+   /* Make sure the AUB header has been written. maybe_init() opens the
+    * file, but only writes the header lazily on first submission, mirroring
+    * dump_execbuffer2. */
+   if (!aub_file.file) {
+      aub_file_init(&aub_file, output_file,
+                    verbose == 2 ? stdout : NULL,
+                    device, program_invocation_short_name);
+      aub_write_default_setup(&aub_file);
+
+      if (verbose)
+         printf("[running, output file %s, chipset id 0x%04x, gen %d]\n",
+                output_filename, device, devinfo.ver);
+   }
+
+   /* We only handle the common single-batch case for now. */
+   if (exec->num_batch_buffer != 1) {
+      if (verbose)
+         fprintf(stderr, "[dump_xe_exec: skip num_batch_buffer=%u]\n",
+                 exec->num_batch_buffer);
+      return;
+   }
+
+   /* We only handle render/copy/video engines for now.
+    * TODO: Handle compute queue as well.
+    */
+   struct xe_exec_queue *q = get_xe_queue(fd, exec->exec_queue_id);
+   enum intel_engine_class engine =
+      q->valid ? q->engine_class : INTEL_ENGINE_CLASS_RENDER;
+   if (engine != INTEL_ENGINE_CLASS_RENDER &&
+       engine != INTEL_ENGINE_CLASS_COPY &&
+       engine != INTEL_ENGINE_CLASS_VIDEO) {
+      fprintf(stderr, "[dump_xe_exec: skip due to unsupported engine %u]\n",
+              engine);
+      return;
+   }
+
+   /* Mesa passes the batch address in canonical 48-bit form (sign-extended
+    * through bits 63:48 when bit 47 is set), but VM_BIND records GPU VAs
+    * with the high bits zero. Strip the sign-extension so the lookup
+    * matches.
+    */
+   uint64_t batch_addr = exec->address & ((1ULL << 48) - 1);
+
+   /* Locate the batch BO and PPGTT-map every bound BO. We have to walk the
+    * full per-fd table because Xe BOs don't accompany the EXEC ioctl. */
+   struct bo *base = &bos[fd * MAX_BO_COUNT];
+   struct bo *batch_bo = NULL;
+   for (uint32_t i = 0; i < MAX_BO_COUNT; i++) {
+      struct bo *bo = &base[i];
+      if (bo->size == 0 || bo->offset == 0)
+         continue;
+
+      if (batch_addr >= bo->offset && batch_addr < bo->offset + bo->size)
+         batch_bo = bo;
+
+      if (!bo->gtt_mapped) {
+         aub_map_ppgtt(&aub_file, bo->offset, bo->size);
+         bo->gtt_mapped = true;
+      }
+   }
+
+   if (batch_bo == NULL) {
+      if (verbose) {
+         fprintf(stderr, "[dump_xe_exec: no BO covers batch addr 0x%" PRIx64
+                         " queue=%u; bound BOs:]\n",
+                 batch_addr, exec->exec_queue_id);
+         for (uint32_t i = 0; i < MAX_BO_COUNT; i++) {
+            struct bo *bo = &base[i];
+            if (bo->size == 0)
+               continue;
+            fprintf(stderr,
+                    "[  handle=%u size=%u offset=0x%" PRIx64
+                    " dirty=%d user_mapped=%d gtt=%d]\n",
+                    i, bo->size, bo->offset, bo->dirty,
+                    bo->user_mapped, bo->gtt_mapped);
+         }
+      }
+      return;
+   }
+
+   /* Upload current BO contents for everything dirty. We treat all BOs as
+    * potentially-needed since we don't know which the batch references.
+    * TODO: Find way to reduce iterations over this loop as there are a lot of them.
+    */
+   for (uint32_t i = 0; i < MAX_BO_COUNT; i++) {
+      struct bo *bo = &base[i];
+      if (bo->size == 0 || bo->offset == 0 || !bo->dirty)
+         continue;
+
+      if (bo->map == NULL) {
+         bo->map = xe_gem_mmap(fd, i, bo->size);
+         if (bo->map == MAP_FAILED) {
+            bo->map = NULL;
+            continue;
+         }
+      }
+
+      uint32_t type = (bo == batch_bo) ? AUB_TRACE_TYPE_BATCH
+                                       : AUB_TRACE_TYPE_NOTYPE;
+      aub_write_trace_block(&aub_file, type, GET_PTR(bo->map),
+                            bo->size, bo->offset);
+
+      if (!bo->user_mapped)
+         bo->dirty = false;
+   }
+
+   uint32_t ctx_id = q->valid ? q->aub_ctx_id : 0;
+   aub_write_exec(&aub_file, ctx_id, batch_addr,
+                  aub_gtt_size(&aub_file), engine);
+}
+
 static void
 remove_bo(int fd, int handle)
 {
+   TRACE_FUNC("fd=%d, handle=%d", fd, handle);
    struct bo *bo = get_bo(fd, handle);
 
    if (bo->map && !IS_USERPTR(bo->map))
@@ -399,8 +619,11 @@ remove_bo(int fd, int handle)
 __attribute__ ((visibility ("default"))) int
 close(int fd)
 {
-   if (fd == drm_fd)
+   TRACE_FUNC("fd=%d", fd);
+   if (fd == drm_fd) {
       drm_fd = -1;
+      drm_kmd = INTEL_KMD_TYPE_INVALID;
+   }
 
    return libc_close(fd);
 }
@@ -408,17 +631,69 @@ close(int fd)
 static int
 get_pci_id(int fd, int *pci_id)
 {
+   TRACE_FUNC("fd=%d, pci_id=%p", fd, (void *)pci_id);
    if (device_override) {
       *pci_id = device;
       return 0;
    }
 
-   return intel_gem_get_param(fd, I915_PARAM_CHIPSET_ID, pci_id) ? 0 : -1;
+   switch (drm_kmd) {
+   case INTEL_KMD_TYPE_I915:
+      return intel_gem_get_param(fd, I915_PARAM_CHIPSET_ID, pci_id) ? 0 : -1;
+   case INTEL_KMD_TYPE_XE: {
+      /* Query device id via DRM_IOCTL_XE_DEVICE_QUERY(CONFIG). Two-step:
+       * first call returns required size, second call fills the buffer. */
+      struct drm_xe_device_query query = {
+         .query = DRM_XE_DEVICE_QUERY_CONFIG,
+      };
+      if (libc_ioctl(fd, DRM_IOCTL_XE_DEVICE_QUERY, &query) != 0)
+         return -1;
+
+      struct drm_xe_query_config *config = calloc(1, query.size);
+      if (config == NULL)
+         return -1;
+      query.data = (uintptr_t)config;
+      if (libc_ioctl(fd, DRM_IOCTL_XE_DEVICE_QUERY, &query) != 0) {
+         free(config);
+         return -1;
+      }
+
+      *pci_id = config->info[DRM_XE_QUERY_CONFIG_REV_AND_DEVICE_ID] & 0xffff;
+      free(config);
+      return 0;
+   }
+   default:
+      return -1;
+   }
+}
+
+/* Detect the KMD type for a freshly-latched drm_fd. Uses libc_ioctl directly
+ * (rather than going through libdrm's drmGetVersion) because we are already
+ * inside the LD_PRELOAD ioctl interposer with the reentrancy guard set, and
+ * to avoid pulling more libdrm code paths into this shim. */
+static enum intel_kmd_type
+detect_drm_kmd(int fd)
+{
+   char name[16] = {0};
+   struct drm_version version = {
+      .name_len = sizeof(name) - 1,
+      .name = name,
+   };
+
+   if (libc_ioctl(fd, DRM_IOCTL_VERSION, &version) != 0)
+      return INTEL_KMD_TYPE_INVALID;
+
+   if (strcmp(name, "i915") == 0)
+      return INTEL_KMD_TYPE_I915;
+   if (strcmp(name, "xe") == 0)
+      return INTEL_KMD_TYPE_XE;
+   return INTEL_KMD_TYPE_INVALID;
 }
 
 static void
 maybe_init(int fd)
 {
+   TRACE_FUNC("fd=%d", fd);
    static bool initialized = false;
    FILE *config;
    char *key, *value;
@@ -477,8 +752,16 @@ maybe_init(int fd)
    bos = calloc(MAX_FD_COUNT * MAX_BO_COUNT, sizeof(bos[0]));
    fail_if(bos == NULL, "out of memory\n");
 
-   ASSERTED int ret = get_pci_id(fd, &device);
-   assert(ret == 0);
+   xe_queues = calloc(MAX_FD_COUNT * MAX_XE_QUEUE_COUNT, sizeof(xe_queues[0]));
+   fail_if(xe_queues == NULL, "out of memory\n");
+
+   fail_if(get_pci_id(fd, &device) != 0, "failed to get pci id\n");
+
+   /* Populate the global devinfo from the pci id. Without this the verbose
+    * banner prints "gen 0", and Xe-only paths (which never go through
+    * ensure_device_info()) would not have a valid devinfo to consult. */
+   fail_if(!intel_get_device_info_from_pci_id(device, &devinfo),
+           "failed to identify chipset 0x%04x.\n", device);
 
    aub_file_init(&aub_file, output_file,
                  verbose == 2 ? stdout : NULL,
@@ -493,6 +776,7 @@ maybe_init(int fd)
 static int
 intercept_ioctl(int fd, unsigned long request, ...)
 {
+   TRACE_FUNC("fd=%d, request=0x%lx", fd, request);
    va_list args;
    void *argp;
    int ret;
@@ -506,8 +790,11 @@ intercept_ioctl(int fd, unsigned long request, ...)
        drm_fd != fd && fstat(fd, &buf) == 0 &&
        (buf.st_mode & S_IFMT) == S_IFCHR && major(buf.st_rdev) == DRM_MAJOR) {
       drm_fd = fd;
+      drm_kmd = detect_drm_kmd(fd);
       if (verbose)
-         printf("[intercept drm ioctl on fd %d]\n", fd);
+         printf("[intercept drm ioctl on fd %d, kmd=%s]\n", fd,
+                drm_kmd == INTEL_KMD_TYPE_I915 ? "i915" :
+                drm_kmd == INTEL_KMD_TYPE_XE   ? "xe"   : "unknown");
    }
 
    if (fd == drm_fd) {
@@ -728,6 +1015,133 @@ intercept_ioctl(int fd, unsigned long request, ...)
          return ret;
       }
 
+      /* ------------------------------------------------------------------
+       * Xe KMD ioctls. These request numbers are distinct from i915's so
+       * keeping them in the same switch is fine.
+       * ------------------------------------------------------------------ */
+
+      case DRM_IOCTL_XE_GEM_CREATE: {
+         ret = libc_ioctl(fd, request, argp);
+         if (ret == 0) {
+            struct drm_xe_gem_create *create = argp;
+            add_new_bo(fd, create->handle, create->size, NULL);
+            /* Contents are unknown until userspace writes via the mmap
+             * returned by GEM_MMAP_OFFSET, so flag dirty pre-emptively. */
+            struct bo *bo = get_bo(fd, create->handle);
+            bo->dirty = true;
+         }
+         return ret;
+      }
+
+      case DRM_IOCTL_XE_GEM_MMAP_OFFSET: {
+         ret = libc_ioctl(fd, request, argp);
+         if (ret == 0) {
+            struct drm_xe_gem_mmap_offset *mmo = argp;
+            /* The PCI_BARRIER flavour uses handle==0 and isn't a real BO. */
+            if (mmo->handle != 0) {
+               struct bo *bo = get_bo(fd, mmo->handle);
+               bo->user_mapped = true;
+               bo->dirty = true;
+            }
+         }
+         return ret;
+      }
+
+      case DRM_IOCTL_XE_VM_BIND: {
+         ret = libc_ioctl(fd, request, argp);
+         if (ret == 0) {
+            struct drm_xe_vm_bind *bind = argp;
+            const struct drm_xe_vm_bind_op *ops;
+
+            if (bind->num_binds == 1) {
+               ops = &(bind->bind);
+            } else {
+               ops = (const struct drm_xe_vm_bind_op *)(uintptr_t)
+                     bind->vector_of_binds;
+            }
+
+            if (verbose)
+               fprintf(stderr, "[xe vm_bind: vm_id=%u num_binds=%u]\n",
+                       bind->vm_id, bind->num_binds);
+
+            for (uint32_t i = 0; i < bind->num_binds; i++) {
+               const struct drm_xe_vm_bind_op *op = &ops[i];
+               if (verbose) {
+                  fprintf(stderr,
+                          "[xe vm_bind op[%u]: op=%u obj=%u addr=0x%" PRIx64
+                          " range=0x%" PRIx64 " flags=0x%x]\n",
+                          i, op->op, op->obj, (uint64_t)op->addr,
+                          (uint64_t)op->range, op->flags);
+               }
+               if (op->op != DRM_XE_VM_BIND_OP_MAP)
+                  continue; /* MAP_USERPTR / UNMAP / PREFETCH: skip for now */
+               if (op->obj == 0)
+                  continue;
+               struct bo *bo = get_bo(fd, op->obj);
+               if (bo->size == 0)
+                  continue;
+               if (bo->offset != op->addr) {
+                  bo->offset = op->addr;
+                  bo->gtt_mapped = false;
+                  bo->dirty = true;
+               }
+            }
+         }
+         return ret;
+      }
+
+      case DRM_IOCTL_XE_EXEC_QUEUE_CREATE: {
+         ret = libc_ioctl(fd, request, argp);
+         if (ret == 0) {
+            struct drm_xe_exec_queue_create *create = argp;
+            const struct drm_xe_engine_class_instance *insts =
+               (const struct drm_xe_engine_class_instance *)(uintptr_t)
+               create->instances;
+            uint16_t xe_class = (create->width && create->num_placements && insts)
+                                ? insts[0].engine_class
+                                : DRM_XE_ENGINE_CLASS_RENDER;
+
+            struct xe_exec_queue *q = get_xe_queue(fd, create->exec_queue_id);
+            q->valid = true;
+            q->engine_class = engine_class_from_xe(xe_class);
+
+            /* Create a matching AUB context. The aub_file may not be open
+             * yet on the first queue create; allocate it lazily. */
+            if (!aub_file.file) {
+               aub_file_init(&aub_file, output_file,
+                             verbose == 2 ? stdout : NULL,
+                             device, program_invocation_short_name);
+               aub_write_default_setup(&aub_file);
+               if (verbose)
+                  printf("[running, output file %s, chipset id 0x%04x, gen %d]\n",
+                         output_filename, device, devinfo.ver);
+            }
+            uint32_t aub_ctx_id = aub_write_context_create(&aub_file, NULL);
+            q->aub_ctx_id = aub_ctx_id;
+
+            if (verbose)
+               fprintf(stderr,
+                       "[xe exec_queue_create: queue=%u xe_class=%u"
+                       " engine=%d aub_ctx=%u]\n",
+                       create->exec_queue_id, xe_class,
+                       (int)q->engine_class, aub_ctx_id);
+         }
+         return ret;
+      }
+
+      case DRM_IOCTL_XE_EXEC: {
+         dump_xe_exec(fd, argp);
+         if (device_override)
+            return 0;
+         return libc_ioctl(fd, request, argp);
+      }
+
+      case DRM_IOCTL_XE_WAIT_USER_FENCE: {
+         if (device_override)
+            return 0;
+         return libc_ioctl(fd, request, argp);
+      }
+
       default:
          return libc_ioctl(fd, request, argp);
       }
@@ -739,6 +1153,7 @@ intercept_ioctl(int fd, unsigned long request, ...)
 __attribute__ ((visibility ("default"))) int
 ioctl(int fd, unsigned long request, ...)
 {
+   TRACE_FUNC("fd=%d, request=0x%lx", fd, request);
    static thread_local bool entered = false;
    va_list args;
    void *argp;
@@ -764,6 +1179,7 @@ ioctl(int fd, unsigned long request, ...)
 static void
 init(void)
 {
+   TRACE_FUNC("");
    libc_close = dlsym(RTLD_NEXT, "close");
    libc_ioctl = dlsym(RTLD_NEXT, "ioctl");
    libc_munmap = dlsym(RTLD_NEXT, "munmap");
@@ -774,6 +1190,7 @@ init(void)
 static int
 close_init_helper(int fd)
 {
+   TRACE_FUNC("fd=%d", fd);
    init();
    return libc_close(fd);
 }
@@ -781,6 +1198,7 @@ close_init_helper(int fd)
 static int
 ioctl_init_helper(int fd, unsigned long request, ...)
 {
+   TRACE_FUNC("fd=%d, request=0x%lx", fd, request);
    va_list args;
    void *argp;
 
@@ -795,6 +1213,7 @@ ioctl_init_helper(int fd, unsigned long request, ...)
 static int
 munmap_init_helper(void *addr, size_t length)
 {
+   TRACE_FUNC("addr=%p, length=%zu", addr, length);
    init();
    for (uint32_t i = 0; i < MAX_FD_COUNT * MAX_BO_COUNT; i++) {
       struct bo *bo = &bos[i];
@@ -809,6 +1228,7 @@ munmap_init_helper(void *addr, size_t length)
 static void __attribute__ ((destructor))
 fini(void)
 {
+   TRACE_FUNC("");
    if (devinfo.ver != 0) {
       free(output_filename);
       if (!capture_finished)
