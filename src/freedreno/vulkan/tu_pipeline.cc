@@ -20,6 +20,7 @@
 #include "vk_pipeline.h"
 #include "vk_render_pass.h"
 #include "vk_util.h"
+#include "vk_nir_lower_descriptor_heaps.h"
 
 #include "common/freedreno_guardband.h"
 #include "ir3/ir3_nir.h"
@@ -1804,6 +1805,8 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
          tu_shader_key_robustness(&keys[stage], &rs);
          if (builder->create_flags & VK_PIPELINE_CREATE_2_VIEW_INDEX_FROM_DEVICE_INDEX_BIT_KHR)
             keys[stage].lower_view_index_to_device_index = true;
+         if (builder->create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT)
+            keys[stage].descriptor_heap = true;
       }
    }
 
@@ -5002,6 +5005,7 @@ tu_compute_pipeline_create(VkDevice device,
    tu_shader_key_subgroup_size(&key, allow_varying_subgroup_size,
                                require_full_subgroups, subgroup_info,
                                dev);
+   key.descriptor_heap = flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
 
    struct vk_pipeline_robustness_state rs;
    vk_pipeline_robustness_state_fill(&dev->vk.robustness_state, &rs, pCreateInfo->pNext, stage_info->pNext);
@@ -5040,18 +5044,21 @@ tu_compute_pipeline_create(VkDevice device,
       }
 
       struct ir3_shader_key ir3_key = {};
+      struct vk_sampler_state_array embedded_samplers = {};
 
       nir_shader *nir = tu_spirv_to_nir(dev, pipeline_mem_ctx, flags,
-                                        stage_info, &key, MESA_SHADER_COMPUTE);
+                                        stage_info, &key, &embedded_samplers,
+                                        MESA_SHADER_COMPUTE);
 
       nir_initial_disasm = executable_info ?
          nir_shader_as_str(nir, pipeline->base.executables_mem_ctx) : NULL;
 
       struct tu_shader_info info = {};
       tu_lower_nir(dev, nir, &key, &ir3_key, &info);
-      result = tu_shader_create(dev, &shader, nir, &key, &info, &ir3_key,
+      result = tu_shader_create(dev, &shader, nir, &embedded_samplers, &key, &info, &ir3_key,
                                 pipeline_blake3, sizeof(pipeline_blake3), layout,
                                 executable_info);
+      vk_sampler_state_array_finish(&embedded_samplers);
       if (!shader) {
          goto fail;
       }

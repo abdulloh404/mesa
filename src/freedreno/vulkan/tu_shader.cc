@@ -14,6 +14,7 @@
 #include "util/mesa-blake3.h"
 #include "vk_nir.h"
 #include "vk_nir_convert_ycbcr.h"
+#include "vk_nir_lower_descriptor_heaps.h"
 #include "vk_pipeline.h"
 #include "vk_util.h"
 
@@ -200,6 +201,7 @@ tu_spirv_to_nir(struct tu_device *dev,
                 VkPipelineCreateFlags2KHR pipeline_flags,
                 const VkPipelineShaderStageCreateInfo *stage_info,
                 const struct tu_shader_key *key,
+                struct vk_sampler_state_array *embedded_samplers_out,
                 mesa_shader_stage stage)
 {
    const nir_shader_compiler_options *nir_options =
@@ -253,6 +255,17 @@ tu_spirv_to_nir(struct tu_device *dev,
    }
 
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
+
+   if (key->descriptor_heap) {
+      struct vk_nir_lower_descriptor_heaps_options options = {};
+
+      const VkShaderDescriptorSetAndBindingMappingInfoEXT *mapping =
+         vk_find_struct_const(stage_info->pNext,
+                              SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT);
+
+      NIR_PASS(_, nir, vk_nir_lower_descriptor_heaps, mapping, &options,
+               embedded_samplers_out);
+   }
 
    if (nir->info.ray_queries > 0) {
       NIR_PASS(_, nir, nir_opt_ray_queries);
@@ -3657,6 +3670,7 @@ VkResult
 tu_shader_create(struct tu_device *dev,
                  struct tu_shader **shader_out,
                  nir_shader *nir,
+                 const vk_sampler_state_array *embedded_samplers,
                  const struct tu_shader_key *key,
                  const struct tu_shader_info *info,
                  const struct ir3_shader_key *ir3_key,
@@ -3900,6 +3914,7 @@ tu_compile_shaders(struct tu_device *device,
 {
    struct ir3_shader_key ir3_key = {};
    struct tu_shader_info info[MESA_SHADER_STAGES] = {};
+   struct vk_sampler_state_array embedded_samplers[MESA_SHADER_STAGES] = {};
    VkResult result = VK_SUCCESS;
    void *mem_ctx = ralloc_context(NULL);
 
@@ -3912,7 +3927,8 @@ tu_compile_shaders(struct tu_device *device,
       int64_t stage_start = os_time_get_nano();
 
       nir[stage] = tu_spirv_to_nir(device, mem_ctx, pipeline_flags,
-                                   stage_info, &keys[stage], stage);
+                                   stage_info, &keys[stage],
+                                   &embedded_samplers[stage], stage);
       if (!nir[stage]) {
          result = VK_ERROR_OUT_OF_HOST_MEMORY;
          goto fail;
@@ -4039,14 +4055,17 @@ tu_compile_shaders(struct tu_device *device,
       shader_blake3[BLAKE3_KEY_LEN] = static_cast<unsigned char>(stage);
 
       result = tu_shader_create(device,
-                                &shaders[stage], nir[stage], &keys[stage],
-                                &info[stage],
+                                &shaders[stage], nir[stage],
+                                &embedded_samplers[stage],
+                                &keys[stage], &info[stage],
                                 &ir3_key, shader_blake3, sizeof(shader_blake3),
                                 layout, !!nir_initial_disasm);
       if (result != VK_SUCCESS) {
          goto fail;
       }
 
+      vk_sampler_state_array_finish(&embedded_samplers[stage]);
+      embedded_samplers[stage] = {};
       stage_feedbacks[stage].duration += os_time_get_nano() - stage_start;
    }
 
@@ -4065,6 +4084,7 @@ fail:
       if (nir_out && nir_out[stage]) {
          ralloc_free(nir_out[stage]);
       }
+      vk_sampler_state_array_finish(&embedded_samplers[stage]);
    }
 
    return result;

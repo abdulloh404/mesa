@@ -141,7 +141,8 @@ struct tu_shader_key {
    bool lower_view_index_to_device_index : 1;
    bool custom_resolve : 1;
    bool emulate_alpha_to_coverage : 1;
-   uint32_t padding : 23;
+   bool descriptor_heap : 1;
+   uint32_t padding : 22;
 
    enum ir3_wavesize_option api_wavesize, real_wavesize;
 
@@ -183,6 +184,7 @@ tu_spirv_to_nir(struct tu_device *dev,
                 VkPipelineCreateFlags2KHR pipeline_flags,
                 const VkPipelineShaderStageCreateInfo *stage_info,
                 const struct tu_shader_key *key,
+                struct vk_sampler_state_array *embedded_samplers_out,
                 mesa_shader_stage stage);
 
 template <chip CHIP>
@@ -232,6 +234,7 @@ VkResult
 tu_shader_create(struct tu_device *dev,
                  struct tu_shader **shader_out,
                  nir_shader *nir,
+                 const vk_sampler_state_array *embedded_samplers,
                  const struct tu_shader_key *key,
                  const struct tu_shader_info *shader_info,
                  const struct ir3_shader_key *ir3_key,
