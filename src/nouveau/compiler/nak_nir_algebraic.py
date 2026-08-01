@@ -58,9 +58,12 @@ algebraic_lowering = [
 ]
 
 for f in [8.0, 4.0, 2.0, 0.5, 0.25, 0.125]:
+    pre = 8.0 if f > 1.0 else 0.125
     algebraic_lowering += [
         (('fmul(contract)', ('fmul(is_only_used_by_fmul)', 'a@32', f), 'c@32'), ('fmul3_nv', a, c, f), 'nak->sm >= 50'),
         (('fmul(contract)', ('fmul(is_used_once)', 'a@32', 'b@32'), f), ('fmul3_nv', a, b, f), 'nak->sm >= 50'),
+        (('~fmul', ('fmul(is_used_once)', ('fmul(is_only_used_by_fmul)', 'a@32', pre * f), 'b@32'), 'c@32'),
+            ('fmul3_nv', ('fmul3_nv', a, b, f), c, pre), 'nak->sm >= 50'),
     ]
 
 for f2f16 in ['f2f16', 'f2f16_rtz', 'f2f16_rtne']:
