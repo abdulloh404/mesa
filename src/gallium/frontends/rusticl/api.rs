@@ -11,5 +11,6 @@ mod platform;
 mod program;
 mod queue;
 mod semaphore;
+mod trace;
 pub(super) mod types;
 pub(super) mod util;

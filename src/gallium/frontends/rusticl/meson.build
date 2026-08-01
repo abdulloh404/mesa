@@ -48,6 +48,7 @@ rusticl_files = files(
   'api/program.rs',
   'api/queue.rs',
   'api/semaphore.rs',
+  'api/trace.rs',
   'api/types.rs',
   'api/util.rs',
   'core.rs',
@@ -103,6 +104,12 @@ endforeach
 if with_platform_x11
   rusticl_args += [
     '--cfg', 'glx',
+  ]
+endif
+
+if with_perfetto
+  rusticl_args += [
+    '--cfg', 'rusticl_perfetto',
   ]
 endif
 

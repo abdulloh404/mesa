@@ -108,6 +108,7 @@ pub fn cl_entrypoint(attr: TokenStream, item: TokenStream) -> TokenStream {
             "pub unsafe extern \"C\" fn {attr}(
                 {args}
             ) -> cl_int {{
+                let _trace = crate::api::trace::PerfettoTrace::new(c\"{attr}\");
                 match {name}({arg_names_str}) {{
                     Ok(_) => CL_SUCCESS as cl_int,
                     Err(e) => e,
@@ -123,6 +124,7 @@ pub fn cl_entrypoint(attr: TokenStream, item: TokenStream) -> TokenStream {
                 {args}
                 errcode_ret: *mut cl_int,
             ) -> {ret_type} {{
+                let _trace = crate::api::trace::PerfettoTrace::new(c\"{attr}\");
                 let (ptr, err) = match {name}({arg_names_str}) {{
                     Ok(o) => (o, CL_SUCCESS as cl_int),
                     Err(e) => (std::ptr::null_mut(), e),
@@ -201,6 +203,7 @@ pub fn cl_info_entrypoint(attr: TokenStream, item: TokenStream) -> TokenStream {
             param_value: *mut ::std::ffi::c_void,
             param_value_size_ret: *mut usize,
         ) -> cl_int {{
+            let _trace = crate::api::trace::PerfettoTrace::new(c\"{attr}\");
             match input.{method}(
                 {args_values}
                 param_name,
