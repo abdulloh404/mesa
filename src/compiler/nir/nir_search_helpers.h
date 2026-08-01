@@ -619,6 +619,28 @@ is_not_only_used_by_fadd(const nir_alu_instr *instr)
 }
 
 static inline bool
+is_only_used_by_fmul(const nir_alu_instr *instr)
+{
+   nir_foreach_use(src, &instr->def) {
+      const nir_instr *const user_instr = nir_src_use_instr(src);
+      if (user_instr->type != nir_instr_type_alu)
+         return false;
+
+      const nir_alu_instr *const user_alu = nir_instr_as_alu(user_instr);
+      assert(instr != user_alu);
+
+      if (user_alu->op == nir_op_fneg || user_alu->op == nir_op_fabs) {
+         if (!is_only_used_by_fmul(user_alu))
+            return false;
+      } else if (user_alu->op != nir_op_fmul) {
+         return false;
+      }
+   }
+
+   return true;
+}
+
+static inline bool
 is_only_used_by_alu_op(const nir_alu_instr *instr, nir_op op)
 {
    nir_foreach_use(src, &instr->def) {
