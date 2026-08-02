@@ -50,6 +50,8 @@ struct ir2_reg {
 
    uint8_t loop_depth;
    bool initialized;
+   /* comp[].c has been chosen, and must not move if we allocate again */
+   bool placed;
    /* block_idx to free on (-1 = free on ref_count==0) */
    int block_idx_free;
    struct ir2_reg_component comp[4];
@@ -150,7 +152,8 @@ struct ir2_context {
    int prev_export;
 
    /* RA state */
-   struct ir2_reg *live_regs[64];
+   /* which reg owns each component of each register */
+   struct ir2_reg *live_regs[64][4];
    uint32_t reg_state[256 / 32]; /* 64*4 bits */
 
    /* inputs */
@@ -222,14 +225,6 @@ struct ir2_src ir2_zero(struct ir2_context *ctx);
                   it->type == IR2_NONE)                                        \
               it++;                                                            \
            it != &(ctx)->instr[(ctx)->instr_count];                            \
-        });                                                                    \
-        it++)
-
-#define ir2_foreach_live_reg(it, ctx)                                          \
-   for (struct ir2_reg **__ptr = (ctx)->live_regs, *it; ({                     \
-           while (__ptr != &(ctx)->live_regs[64] && *__ptr == NULL)            \
-              __ptr++;                                                         \
-           __ptr != &(ctx)->live_regs[64] ? (it = *__ptr) : NULL;              \
         });                                                                    \
         it++)
 

@@ -131,21 +131,50 @@ ra_reg(struct ir2_context *ctx, struct ir2_reg *reg, int force_idx, bool export,
 
    unsigned idx = force_idx;
 
-   /* TODO: allocate into the same register if theres room
-    * note: the blob doesn't do it, so verify that it is indeed better
-    * also, doing it would conflict with scalar mov insertion
-    */
-
    /* check if already allocated */
    for (int i = 0; i < reg->ncomp; i++) {
       if (reg->comp[i].alloc)
          return;
    }
 
+   /* how many components of the register we actually have to place */
+   unsigned need = 0;
+   for (int i = 0; i < reg->ncomp; i++)
+      need += reg->comp[i].ref_count != 0;
+
+   /* a register can be written from more than one place, and is allocated
+    * again each time.  the assembler builds swizzles from comp[].c once, at
+    * the end, so once chosen the components must not move: look for a
+    * register offering those exact ones rather than any that are free.
+    */
+   unsigned want = 0;
+   if (reg->placed) {
+      for (int i = 0; i < reg->ncomp; i++)
+         if (reg->comp[i].ref_count)
+            want |= 1 << reg->comp[i].c;
+   }
+
+   bool packed = false;
+
    if (force_idx < 0) {
+      /* a register to itself, as before */
       for (idx = 0; idx < 64; idx++) {
          if (reg_mask(ctx, idx) == 0)
             break;
+      }
+
+      /* only start sharing when there is nothing left to hand out, so that a
+       * shader which fits today is still compiled exactly as it was
+       */
+      if (idx == 64) {
+         for (idx = 0; idx < 64; idx++) {
+            unsigned free = reg_mask(ctx, idx) ^ 0xf;
+            if (reg->placed ? (free & want) == want
+                            : util_bitcount(free) >= need) {
+               packed = true;
+               break;
+            }
+         }
       }
    }
    assert(idx != 64); /* TODO ran out of register space.. */
@@ -162,16 +191,22 @@ ra_reg(struct ir2_context *ctx, struct ir2_reg *reg, int force_idx, bool export,
          continue;
       }
 
-      /* TODO */
-      unsigned c = 1 ? i : (ffs(~mask) - 1);
+      /* the swizzles and write masks the assembler emits are built from
+       * comp[].c, so a value can go wherever there is room -- but only the
+       * first time round.  an input is laid out by the hardware, not by us.
+       */
+      unsigned c = reg->placed ? reg->comp[i].c
+                   : packed      ? (ffs(~mask) - 1)
+                                 : (unsigned)i;
       mask |= 1 << c;
       reg->comp[i].c = c;
       reg_setmask(ctx, idx, c);
       reg->comp[i].alloc = true;
+      ctx->live_regs[idx][c] = reg;
    }
 
    reg->idx = idx;
-   ctx->live_regs[reg->idx] = reg;
+   reg->placed = true;
 }
 
 /* reduce srcs ref_count and free if needed */
@@ -192,6 +227,7 @@ ra_src_free(struct ir2_context *ctx, struct ir2_instr *instr)
          comp = &reg->comp[swiz_get(src->swizzle, i)];
          if (!--comp->ref_count && reg->block_idx_free < 0) {
             reg_freemask(ctx, reg->idx, comp->c);
+            ctx->live_regs[reg->idx][comp->c] = NULL;
             comp->alloc = false;
          }
       }
@@ -202,17 +238,21 @@ ra_src_free(struct ir2_context *ctx, struct ir2_instr *instr)
 void
 ra_block_free(struct ir2_context *ctx, unsigned block)
 {
-   ir2_foreach_live_reg (reg, ctx) {
-      if (reg->block_idx_free != block)
-         continue;
+   for (unsigned idx = 0; idx < 64; idx++) {
+      for (unsigned c = 0; c < 4; c++) {
+         struct ir2_reg *reg = ctx->live_regs[idx][c];
 
-      for (int i = 0; i < reg->ncomp; i++) {
-         if (!reg->comp[i].alloc) /* XXX should never be true? */
+         if (!reg || reg->block_idx_free != block)
             continue;
 
-         reg_freemask(ctx, reg->idx, reg->comp[i].c);
-         reg->comp[i].alloc = false;
+         for (int i = 0; i < reg->ncomp; i++) {
+            if (reg->comp[i].alloc && reg->comp[i].c == c) {
+               reg->comp[i].alloc = false;
+               break;
+            }
+         }
+         reg_freemask(ctx, idx, c);
+         ctx->live_regs[idx][c] = NULL;
       }
-      ctx->live_regs[reg->idx] = NULL;
    }
 }
