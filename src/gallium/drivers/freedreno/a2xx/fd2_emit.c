@@ -26,8 +26,6 @@
  * driver doesn't seem to change these dynamically, and I can't really
  * think of a good reason to so..
  */
-#define VS_CONST_BASE 0x20
-#define PS_CONST_BASE 0x120
 
 static void
 emit_constants(struct fd_ringbuffer *ring, uint32_t base,
@@ -436,12 +434,12 @@ fd2_emit_restore(struct fd_context *ctx, struct fd_ringbuffer *ring)
    OUT_PKT3(ring, CP_SET_CONSTANT, 2);
    OUT_RING(ring, CP_REG(REG_A2XX_SQ_VS_CONST));
    OUT_RING(ring, A2XX_SQ_VS_CONST_BASE(VS_CONST_BASE) |
-                     A2XX_SQ_VS_CONST_SIZE(0x100));
+                     A2XX_SQ_VS_CONST_SIZE(FD2_VS_CONST_SIZE));
 
    OUT_PKT3(ring, CP_SET_CONSTANT, 2);
    OUT_RING(ring, CP_REG(REG_A2XX_SQ_PS_CONST));
    OUT_RING(ring,
-            A2XX_SQ_PS_CONST_BASE(PS_CONST_BASE) | A2XX_SQ_PS_CONST_SIZE(0xe0));
+            A2XX_SQ_PS_CONST_BASE(PS_CONST_BASE) | A2XX_SQ_PS_CONST_SIZE(FD2_PS_CONST_SIZE));
 
    OUT_PKT3(ring, CP_SET_CONSTANT, 3);
    OUT_RING(ring, CP_REG(REG_A2XX_VGT_MAX_VTX_INDX));

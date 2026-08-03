@@ -529,8 +529,8 @@ load_input(struct ir2_context *ctx, nir_def *def, unsigned idx)
          ctx, ctx->so->is_a20x ? nir_op_fadd : nir_op_mov, 3, NULL);
       instr->src[0] = ir2_src(ctx->f->inputs_count, 0, IR2_SRC_INPUT);
       instr->src[0].abs = true;
-      /* on a20x, C64 contains the tile offset */
-      instr->src[1] = ir2_src(64, 0, IR2_SRC_CONST);
+      /* on a20x, the reserved constant holds the tile offset */
+      instr->src[1] = ir2_src(FD2_RESERVED_CONST, 0, IR2_SRC_CONST);
 
       instr = instr_create_alu_reg(ctx, nir_op_mov, 4, instr);
       instr->src[0] = ir2_src(ctx->f->fragcoord, 0, IR2_SRC_INPUT);
@@ -893,7 +893,7 @@ extra_position_exports(struct ir2_context *ctx, bool binning)
       return;
 
    off = instr_create_alu(ctx, nir_op_fadd, 1);
-   off->src[0] = ir2_src(64, 0, IR2_SRC_CONST);
+   off->src[0] = ir2_src(FD2_RESERVED_CONST, 0, IR2_SRC_CONST);
    off->src[1] = ir2_src(2, 0, IR2_SRC_INPUT);
 
    /* 8 max set in freedreno_screen.. unneeded instrs patched out */

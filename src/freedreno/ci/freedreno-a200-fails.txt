@@ -374,7 +374,6 @@ dEQP-GLES2.functional.clipping.point.wide_point_clip,Fail
 dEQP-GLES2.functional.clipping.point.wide_point_clip_viewport_center,Fail
 dEQP-GLES2.functional.clipping.point.wide_point_clip_viewport_corner,Fail
 dEQP-GLES2.functional.fbo.completeness.renderable.texture.color0.rgb_half_float_oes,Fail
-dEQP-GLES2.functional.implementation_limits.max_vertex_uniform_vectors,Fail
 dEQP-GLES2.functional.rasterization.limits.points,Fail
 dEQP-GLES2.functional.shaders.discard.basic_always,Fail
 dEQP-GLES2.functional.shaders.discard.function_always,Fail
@@ -460,7 +459,6 @@ dEQP-GLES2.functional.shaders.texture_functions.fragment.texturecube,Fail
 dEQP-GLES2.functional.shaders.texture_functions.fragment.texturecube_bias,Fail
 dEQP-GLES2.functional.shaders.texture_functions.vertex.texturecube,Fail
 dEQP-GLES2.functional.shaders.texture_functions.vertex.texturecubelod,Fail
-dEQP-GLES2.functional.state_query.integers.max_vertex_uniform_vectors_getfloat,Fail
 dEQP-GLES2.functional.texture.filtering.cube.linear_linear_clamp_etc1,Fail
 dEQP-GLES2.functional.texture.filtering.cube.linear_linear_clamp_l8_npot,Fail
 dEQP-GLES2.functional.texture.filtering.cube.linear_linear_clamp_l8_pot,Fail

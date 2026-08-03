@@ -13,8 +13,20 @@
 
 #include "freedreno_context.h"
 
+
 #include "disasm.h"
 #include "ir2.h"
+
+/* The constant file is split between the two stages by SQ_VS/PS_CONST_BASE,
+ * and the driver keeps one constant of its own in each half for the tile
+ * offset gl_FragCoord and the binning shader need.  Put it at the top of the
+ * smaller half so everything below it is the application's.
+ */
+#define VS_CONST_BASE 0x20
+#define PS_CONST_BASE 0x120
+#define FD2_VS_CONST_SIZE 0x100
+#define FD2_PS_CONST_SIZE 0xe0
+#define FD2_RESERVED_CONST (FD2_PS_CONST_SIZE - 1)
 
 struct fd2_shader_stateobj {
    nir_shader *nir;

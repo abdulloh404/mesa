@@ -706,10 +706,10 @@ fd2_emit_tile_renderprep(struct fd_batch *batch,
    OUT_RING(ring, A2XX_RB_COPY_DEST_OFFSET_X(tile->xoff) |
                      A2XX_RB_COPY_DEST_OFFSET_Y(tile->yoff));
 
-   /* tile offset for gl_FragCoord on a20x (C64 in fragment shader) */
+   /* tile offset for gl_FragCoord on a20x */
    if (is_a20x(ctx->screen)) {
       OUT_PKT3(ring, CP_SET_CONSTANT, 5);
-      OUT_RING(ring, 0x00000580);
+      OUT_RING(ring, (PS_CONST_BASE + FD2_RESERVED_CONST) * 4);
       OUT_RING(ring, fui(tile->xoff));
       OUT_RING(ring, fui(tile->yoff));
       OUT_RING(ring, fui(0.0f));

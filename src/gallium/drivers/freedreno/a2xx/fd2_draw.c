@@ -112,10 +112,10 @@ draw_impl(struct fd_context *ctx, const struct pipe_draw_info *info,
                                               : 0); /* VGT_MIN_VTX_INDX */
    }
 
-   /* binning shader will take offset from C64 */
+   /* binning shader takes the offset from the reserved constant */
    if (binning && is_a20x(ctx->screen)) {
       OUT_PKT3(ring, CP_SET_CONSTANT, 5);
-      OUT_RING(ring, 0x00000180);
+      OUT_RING(ring, (VS_CONST_BASE + FD2_RESERVED_CONST) * 4);
       OUT_RING(ring, fui(ctx->batch->num_vertices));
       OUT_RING(ring, fui(0.0f));
       OUT_RING(ring, fui(0.0f));
