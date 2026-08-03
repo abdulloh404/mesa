@@ -284,6 +284,7 @@ ir2_instr_create(struct ir2_context *ctx, int type)
 {
    struct ir2_instr *instr;
 
+   assert(ctx->instr_count < ARRAY_SIZE(ctx->instr));
    instr = &ctx->instr[ctx->instr_count++];
    instr->idx = ctx->instr_count - 1;
    instr->type = type;

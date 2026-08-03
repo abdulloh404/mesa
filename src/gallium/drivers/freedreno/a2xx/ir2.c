@@ -173,6 +173,7 @@ scalarize_case1(struct ir2_context *ctx, struct ir2_instr *instr, bool order)
    if (!sched)
       return false;
 
+   assert(ctx->instr_count < ARRAY_SIZE(ctx->instr));
    ins = &ctx->instr[idx = ctx->instr_count++];
    ins->idx = idx;
    ins->type = IR2_ALU;
@@ -383,6 +384,7 @@ schedule_instrs(struct ir2_context *ctx)
          ra_reg(ctx, &ctx->input[idx], idx, false, 0);
 
    for (;;) {
+      assert(ctx->instr_sched_count < ARRAY_SIZE(ctx->instr_sched));
       sched = &ctx->instr_sched[ctx->instr_sched_count++];
       block_idx = sched_next(ctx, sched);
       if (block_idx < 0)
@@ -397,6 +399,7 @@ schedule_instrs(struct ir2_context *ctx)
       if (instr && instr->type == IR2_FETCH && instr->fetch.opc == TEX_FETCH &&
           instr->src_count == 2) {
          /* generate the SET_LOD instruction */
+         assert(ctx->instr_count < ARRAY_SIZE(ctx->instr));
          tex_lod = &ctx->instr[ctx->instr_count++];
          tex_lod->type = IR2_FETCH;
          tex_lod->block_idx = instr->block_idx;

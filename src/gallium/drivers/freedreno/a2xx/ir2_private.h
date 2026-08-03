@@ -168,6 +168,9 @@ struct ir2_context {
    unsigned reg_alloc;
    unsigned reg_count;
 
+   /* The hardware holds at most 384 instructions (see assemble()), so these
+    * stay fixed; overflowing them means the shader cannot run at all.
+    */
    struct ir2_instr instr[0x300];
    unsigned instr_count;
 
