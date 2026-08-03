@@ -5,7 +5,6 @@ KHR-GLES2.core.internalformat.texture2d.rgb_float_rgb32f,Fail
 KHR-GLES2.core.internalformat.texture2d.rgba_float_rgba32f,Fail
 KHR-GLES2.shaders.aggressive_optimizations.sin_vec3_frag,Fail
 KHR-GLES2.texture_3d.filtering.sizes.63x63x63_linear_mipmap_linear,Timeout
-dEQP-GLES2.functional.buffer.write.basic_subdata.element_array_static_draw,Fail
 dEQP-GLES2.functional.clipping.line.wide_line_clip_viewport_center,Fail
 dEQP-GLES2.functional.clipping.line.wide_line_clip_viewport_corner,Fail
 dEQP-GLES2.functional.clipping.point.wide_point_clip,Fail
