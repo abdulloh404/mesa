@@ -558,6 +558,7 @@ is_reorderable(const Instruction* instr)
    return instr->opcode != aco_opcode::s_memtime && instr->opcode != aco_opcode::s_memrealtime &&
           instr->opcode != aco_opcode::s_setprio && instr->opcode != aco_opcode::s_getreg_b32 &&
           instr->opcode != aco_opcode::p_shader_cycles_hi_lo_hi &&
+          instr->opcode != aco_opcode::s_get_shader_cycles_u64 &&
           instr->opcode != aco_opcode::p_init_scratch &&
           instr->opcode != aco_opcode::p_jump_to_epilog &&
           instr->opcode != aco_opcode::s_sendmsg_rtn_b32 &&

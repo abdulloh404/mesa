@@ -617,6 +617,7 @@ SOP1 = {
    ("s_bcnt0_i32_b64",          dst(U32, SCC),          src(U64), op(0x0e, gfx8=0x0b, gfx10=0x0e, gfx11=0x17, gfx13=0x0e)),
    ("s_bcnt1_i32_b32",          dst(U32, SCC),          src(U32), op(0x0f, gfx8=0x0c, gfx10=0x0f, gfx11=0x18, gfx13=0x0f)),
    ("s_bcnt1_i32_b64",          dst(U32, SCC),          src(U64), op(0x10, gfx8=0x0d, gfx10=0x10, gfx11=0x19, gfx13=0x10)),
+   ("s_get_shader_cycles_u64",  dst(U64),               src(), op(gfx13=0x11)),
    ("s_ff0_i32_b32",            dst(U32),               src(U32), op(0x11, gfx8=0x0e, gfx10=0x11, gfx11=-1)),
    ("s_ff0_i32_b64",            dst(U32),               src(U64), op(0x12, gfx8=0x0f, gfx10=0x12, gfx11=-1)),
    ("s_ff1_i32_b32",            dst(U32),               src(U32), op(0x13, gfx8=0x10, gfx10=0x13, gfx11=0x08, gfx13=0x13)), #s_ctz_i32_b32 in GFX11

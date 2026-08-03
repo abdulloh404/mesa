@@ -4824,7 +4824,9 @@ visit_intrinsic(isel_context* ctx, nir_intrinsic_instr* instr)
    }
    case nir_intrinsic_shader_clock: {
       Temp dst = get_ssa_temp(ctx, &instr->def);
-      if (nir_intrinsic_memory_scope(instr) == SCOPE_SUBGROUP && ctx->options->gfx_level >= GFX12) {
+      if (nir_intrinsic_memory_scope(instr) == SCOPE_SUBGROUP && ctx->options->gfx_level >= GFX13) {
+         bld.sop1(aco_opcode::s_get_shader_cycles_u64, Definition(dst));
+      } else if (nir_intrinsic_memory_scope(instr) == SCOPE_SUBGROUP && ctx->options->gfx_level >= GFX12) {
          Temp hi0 = bld.tmp(s1);
          Temp hi1 = bld.tmp(s1);
          Temp lo = bld.tmp(s1);

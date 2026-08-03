@@ -125,6 +125,7 @@ can_reorder(const Instruction* const instr)
    case aco_opcode::s_barrier_init:
    case aco_opcode::s_barrier_join:
    case aco_opcode::s_wakeup_barrier:
+   case aco_opcode::s_get_shader_cycles_u64:
    /* SOPK */
    case aco_opcode::s_cbranch_i_fork:
    case aco_opcode::s_getreg_b32:

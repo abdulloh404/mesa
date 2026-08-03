@@ -1752,3 +1752,15 @@ BEGIN_TEST(assembler.gfx11_7)
 
    finish_assembler_test();
 END_TEST
+
+BEGIN_TEST(assembler.s_get_shader_cycles)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      //~gfx13>> s_get_shader_cycles_u64 s[0:1] ; be801100
+      bld.sop1(aco_opcode::s_get_shader_cycles_u64, Definition(PhysReg{0}, s2));
+
+      finish_assembler_test();
+   }
+END_TEST
