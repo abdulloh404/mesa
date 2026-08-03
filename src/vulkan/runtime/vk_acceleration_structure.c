@@ -465,7 +465,8 @@ vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *m
 
    VkPipelineCreateFlags2CreateInfo pipeline_flags_info = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
-      .flags = unaligned_dispatch ? VK_PIPELINE_CREATE_2_UNALIGNED_DISPATCH_BIT_MESA : 0,
+      .flags = VK_PIPELINE_CREATE_2_DIVERGENT_ATOMICS_BIT_MESA |
+               (unaligned_dispatch ? VK_PIPELINE_CREATE_2_UNALIGNED_DISPATCH_BIT_MESA : 0),
    };
 
    VkComputePipelineCreateInfo pipeline_info = {
