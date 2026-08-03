@@ -159,8 +159,13 @@ struct ir2_context {
    /* inputs */
    struct ir2_reg input[16 + 1]; /* 16 + param */
 
-   /* non-ssa regs */
-   struct ir2_reg reg[1024];
+   /* non-ssa regs.  Indexed both by the ssa index of the nir register
+    * declaration and, above those, by reg_count as instructions allocate
+    * their own, so it has to hold the shader's whole ssa range rather than
+    * some fixed number of registers.
+    */
+   struct ir2_reg *reg;
+   unsigned reg_alloc;
    unsigned reg_count;
 
    struct ir2_instr instr[0x300];

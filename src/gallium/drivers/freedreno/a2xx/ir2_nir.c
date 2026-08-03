@@ -358,6 +358,7 @@ instr_create_alu_reg(struct ir2_context *ctx, nir_op opcode, uint8_t write_mask,
    struct ir2_instr *instr;
    struct ir2_reg *reg;
 
+   assert(share_reg || ctx->reg_count < ctx->reg_alloc);
    reg = share_reg ? share_reg->reg : &ctx->reg[ctx->reg_count++];
    reg->ncomp = MAX2(reg->ncomp, util_logbase2(write_mask) + 1);
 
@@ -1192,8 +1193,15 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
    /* And emit the body: */
    nir_function_impl *fxn = nir_shader_get_entrypoint(ctx->nir);
 
+   /* the declarations are indexed by their ssa index, and every register an
+    * instruction allocates for itself comes after them, one per instruction
+    * at worst
+    */
+   ctx->reg_alloc = fxn->ssa_alloc + ARRAY_SIZE(ctx->instr);
+   ctx->reg = rzalloc_array(NULL, struct ir2_reg, ctx->reg_alloc);
+
    nir_foreach_reg_decl (decl, fxn) {
-      assert(decl->def.index < ARRAY_SIZE(ctx->reg));
+      assert(decl->def.index < ctx->reg_alloc);
       ctx->reg[decl->def.index].ncomp = nir_intrinsic_num_components(decl);
       ctx->reg_count = MAX2(ctx->reg_count, decl->def.index + 1);
    }
