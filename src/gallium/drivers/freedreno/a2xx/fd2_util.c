@@ -204,6 +204,25 @@ fd2_tex_swiz(enum pipe_format format, unsigned swizzle_r, unsigned swizzle_g,
 
    util_format_compose_swizzles(desc->swizzle, swiz, rswiz);
 
+   /* A FMT_24_8 fetch returns the 24 bit component in x and the 8 bit one
+    * in y -- measured: with the 24 bit value in the high bits of the dword,
+    * x reads it back and y reads the low byte.  The gallium channel order
+    * for these formats is low bits first, so the composed swizzle comes out
+    * crossed: depth in an X8Z24 layout is channel y.  Swap x and y so the
+    * fetch reads the channel the hardware actually returns there; without
+    * this a depth texture samples the pad/stencil byte, which for X8Z24 is
+    * always zero.
+    */
+   if (util_format_has_depth(desc) && desc->block.bits == 32 &&
+       desc->channel[0].size == 8) {
+      for (unsigned i = 0; i < 4; i++) {
+         if (rswiz[i] == PIPE_SWIZZLE_X)
+            rswiz[i] = PIPE_SWIZZLE_Y;
+         else if (rswiz[i] == PIPE_SWIZZLE_Y)
+            rswiz[i] = PIPE_SWIZZLE_X;
+      }
+   }
+
    return A2XX_SQ_TEX_3_SWIZ_X(tex_swiz(rswiz[0])) |
           A2XX_SQ_TEX_3_SWIZ_Y(tex_swiz(rswiz[1])) |
           A2XX_SQ_TEX_3_SWIZ_Z(tex_swiz(rswiz[2])) |
