@@ -240,6 +240,7 @@ make_legacy_src(struct ir2_context *ctx, nir_legacy_src src)
       res.type = IR2_SRC_REG;
       reg = &ctx->reg[res.num];
    } else {
+      assert(src.ssa->index < ctx->ssa_map_alloc);
       assert(ctx->ssa_map[src.ssa->index] >= 0);
       res.num = ctx->ssa_map[src.ssa->index];
       res.type = IR2_SRC_SSA;
@@ -263,6 +264,7 @@ set_legacy_index(struct ir2_context *ctx, nir_legacy_dest dst,
    struct ir2_reg *reg = &instr->ssa;
 
    if (dst.is_ssa) {
+      assert(dst.ssa->index < ctx->ssa_map_alloc);
       ctx->ssa_map[dst.ssa->index] = instr->idx;
    } else {
       reg = &ctx->reg[dst.reg.handle->index];
@@ -1124,8 +1126,6 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
 {
    struct fd2_shader_stateobj *so = ctx->so;
 
-   memset(ctx->ssa_map, 0xff, sizeof(ctx->ssa_map));
-
    ctx->nir = nir_shader_clone(NULL, so->nir);
 
    if (binning)
@@ -1200,6 +1200,10 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
     */
    ctx->reg_alloc = fxn->ssa_alloc + ARRAY_SIZE(ctx->instr);
    ctx->reg = rzalloc_array(NULL, struct ir2_reg, ctx->reg_alloc);
+
+   ctx->ssa_map_alloc = fxn->ssa_alloc;
+   ctx->ssa_map = ralloc_array(NULL, int16_t, ctx->ssa_map_alloc);
+   memset(ctx->ssa_map, 0xff, ctx->ssa_map_alloc * sizeof(*ctx->ssa_map));
 
    nir_foreach_reg_decl (decl, fxn) {
       assert(decl->def.index < ctx->reg_alloc);

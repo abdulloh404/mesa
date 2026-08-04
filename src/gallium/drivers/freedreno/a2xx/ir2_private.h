@@ -144,7 +144,9 @@ struct ir2_context {
    struct ir2_src position;
 
    /* to translate SSA ids to instruction ids */
-   int16_t ssa_map[1024];
+   /* indexed by nir ssa index, so sized from the shader like reg[] below */
+   int16_t *ssa_map;
+   unsigned ssa_map_alloc;
 
    struct ir2_shader_info *info;
    struct ir2_frag_linkage *f;
@@ -173,6 +175,7 @@ struct ir2_context {
     */
    struct ir2_instr instr[0x300];
    unsigned instr_count;
+
 
    struct ir2_sched_instr instr_sched[0x180];
    unsigned instr_sched_count;

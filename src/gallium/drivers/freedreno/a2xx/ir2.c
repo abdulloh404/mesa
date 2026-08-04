@@ -455,5 +455,6 @@ ir2_compile(struct fd2_shader_stateobj *so, unsigned variant,
    /* finally, assemble to bitcode */
    assemble(&ctx, binning);
 
+   ralloc_free(ctx.ssa_map);
    ralloc_free(ctx.reg);
 }
