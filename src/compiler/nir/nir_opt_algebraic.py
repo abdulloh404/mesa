@@ -2937,6 +2937,91 @@ optimizations += [
     (('flrp', a, b, '#c(is_nan)'), NAN),
 ]
 
+# Float rounding / range optimization patterns
+optimizations += [
+    # fceil
+    (('fceil', a), ('fneg', ('ffloor', ('fneg', a))), 'options->lower_fceil'),
+    (('fceil', 'a(is_integral)'), a),
+
+    # ffloor
+    (('ffloor@16', a), ('fsub', a, ('!ffract', a)), 'options->lower_ffloor'),
+    (('ffloor@32', a), ('fsub', a, ('!ffract', a)), 'options->lower_ffloor'),
+    (('ffloor@64', a), ('fsub', a, ('!ffract', a)), '(options->lower_ffloor || (options->lower_doubles_options & nir_lower_dfloor)) && !(options->lower_doubles_options & nir_lower_dfract)'),
+
+    (('ffloor', 'a(is_integral)'), a),
+    (('ffloor(nsz,contract)', ('fadd', 'a(is_a_number_gt_0_and_lt_1)', 'b(is_integral)')), b),
+
+    # ffract
+    (('ffract@16', a), ('fsub', a, ('ffloor', a)), 'options->lower_ffract'),
+    (('ffract@32', a), ('fsub', a, ('ffloor', a)), 'options->lower_ffract'),
+    (('ffract@64', a), ('fsub', a, ('ffloor', a)),
+     '(options->lower_ffract || (options->lower_doubles_options & nir_lower_dfract)) && !(options->lower_doubles_options & nir_lower_dfloor)'),
+
+    (('ffract(nnan,contract)', ('fadd', a, 'b(is_integral)')), ('ffract', a)),
+    # fract(x) = x - floor(x), so fract(NaN/Inf) = NaN
+    (('ffract(nnan)', 'a(is_integral)'), 0.0),
+    (('ffract', 'a(is_a_number_gt_0_and_lt_1)'), a),
+    (('ffract', ('ffract', a)), ('ffract', a)),
+
+    # fquantize2f16
+    # if (fabs(val) < SMALLEST_NORMALIZED_FLOAT16)
+    #     return (val & SIGN_BIT) /* +0.0 or -0.0 as appropriate */;
+    # else
+    #     return f2f32(f2f16(val));
+    (('fquantize2f16', 'a@32'),
+     ('bcsel', ('flt(preserve_nan_inf)', ('fabs(preserve_nan_inf)', a), math.ldexp(1.0, -14)),
+               ('iand', a, 1 << 31),
+               ('!f2f32', ('!f2f16_rtne', a))),
+     'options->lower_fquantize2f16'),
+
+    # fround_even
+    (('fround_even', 'a(is_integral)'), a),
+
+    # fsat
+    # fsat(fsign(NaN)) = fsat(0) = 0, and b2f(0 < NaN) = b2f(False) = 0. Mark
+    # the new comparison precise to prevent it being changed to 'a != 0'.
+    (('fsat', ('fsign', a)), ('b2f', ('flt(preserve_nan_inf)', 0.0, a))),
+    (('fsat', ('b2f', a)), ('b2f', a)),
+    (('fsat', a), ('fmin', ('fmax', a, 0.0), 1.0), 'options->lower_fsat'),
+    (('fsat', ('fsat', a)), ('fsat', a)),
+    (('fsat', ('fneg(is_used_once)', ('fadd(is_used_once)', a, b))), ('fsat', ('fadd', ('fneg', a), ('fneg', b))), '!options->lower_fsat'),
+    (('fsat', ('fneg(is_used_once)', ('fmul(is_used_once)', a, b))), ('fsat', ('fmul', ('fneg', a), b)), '!options->lower_fsat'),
+    (('fsat', ('fneg(is_used_once)', ('fmul_rtz(is_used_once)', a, b))), ('fsat', ('fmul_rtz', ('fneg', a), b)), '!options->lower_fsat'),
+    (('fsat(nsz)', ('fneg(is_used_once)', ('fmulz(is_used_once)', a, b))), ('fsat', ('fmulz', ('fneg', a), b)), '!options->lower_fsat'),
+    (('fsat', ('fabs(is_used_once)', ('fmul(is_used_once)', a, b))), ('fsat', ('fmul', ('fabs', a), ('fabs', b))), '!options->lower_fsat'),
+    (('fsat', ('fabs(is_used_once)', ('fmul_rtz(is_used_once)', a, b))), ('fsat', ('fmul_rtz', ('fabs', a), ('fabs', b))), '!options->lower_fsat'),
+
+    (('fsat', 'a(is_a_number_ge_pos_one)'), 1.0),
+    (('fsat', 'a(is_not_positive)'), 0.0),
+    (('fsat(nsz)', 'a(is_a_number_zero_to_one)'), ('fcanonicalize', a)),
+
+    (('fsat', ('fmax', a, 'b(is_not_positive)')), ('fsat', a)),
+    (('fsat', ('fmin', 'a(is_a_number)', 'b(is_ge_pos_one)')), ('fsat', a)),
+
+    (('fsat', ('bcsel(is_used_once)', a, b, '#c')), ('bcsel', a, ('fsat', b), ('fsat', c))),
+    (('fsat', ('bcsel(is_used_once)', a, '#b', c)), ('bcsel', a, ('fsat', b), ('fsat', c))),
+
+    (('fsat', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1'))), ('b2f', ('ior', a, b))),
+    (('fsat', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1')))), ('b2f', ('iand', a, ('inot', b)))),
+
+    # fsign
+    # float(0 < NaN) - float(NaN < 0) = float(False) - float(False) = 0 - 0 = 0
+    # Mark the new comparisons precise to prevent them being changed to 'a !=
+    # 0' or 'a == 0'.
+    (('fsign', a), ('fsub', ('b2f', ('flt(preserve_nan_inf)', 0.0, a)), ('b2f', ('flt(preserve_nan_inf)', a, 0.0))), 'options->lower_fsign'),
+    (('fsign', 'a@64'), ('fsub', ('b2f', ('flt(preserve_nan_inf)', 0.0, a)), ('b2f', ('flt(preserve_nan_inf)', a, 0.0))), 'options->lower_doubles_options & nir_lower_dsign'),
+
+    # ftrunc
+    (('ftrunc@16', a), ('bcsel', ('flt', a, 0.0), ('fneg', ('ffloor', ('fabs', a))), ('ffloor', ('fabs', a))), 'options->lower_ftrunc'),
+    (('ftrunc@32', a), ('bcsel', ('flt', a, 0.0), ('fneg', ('ffloor', ('fabs', a))), ('ffloor', ('fabs', a))), 'options->lower_ftrunc'),
+    (('ftrunc@64', a), ('bcsel', ('flt', a, 0.0), ('fneg', ('ffloor', ('fabs', a))), ('ffloor', ('fabs', a))),
+     '(options->lower_ftrunc || (options->lower_doubles_options & nir_lower_dtrunc)) && (!(options->lower_doubles_options & nir_lower_dfloor) || !(options->lower_doubles_options & nir_lower_dfract))'),
+
+    (('ftrunc', 'a(is_integral)'), a),
+    (('ftrunc(nsz,contract)', ('fadd', 'a(is_a_number_gt_0_and_lt_1)', 'b(is_integral_not_negative)')), b),
+]
+
+
 
 optimizations += [
    (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
@@ -3020,20 +3105,6 @@ optimizations.extend([
 ])
 
 optimizations.extend([
-   (('ftrunc@16', a), ('bcsel', ('flt', a, 0.0), ('fneg', ('ffloor', ('fabs', a))), ('ffloor', ('fabs', a))), 'options->lower_ftrunc'),
-   (('ftrunc@32', a), ('bcsel', ('flt', a, 0.0), ('fneg', ('ffloor', ('fabs', a))), ('ffloor', ('fabs', a))), 'options->lower_ftrunc'),
-   (('ftrunc@64', a), ('bcsel', ('flt', a, 0.0), ('fneg', ('ffloor', ('fabs', a))), ('ffloor', ('fabs', a))),
-    '(options->lower_ftrunc || (options->lower_doubles_options & nir_lower_dtrunc)) && (!(options->lower_doubles_options & nir_lower_dfloor) || !(options->lower_doubles_options & nir_lower_dfract))'),
-
-   (('ffloor@16', a), ('fsub', a, ('!ffract', a)), 'options->lower_ffloor'),
-   (('ffloor@32', a), ('fsub', a, ('!ffract', a)), 'options->lower_ffloor'),
-   (('ffloor@64', a), ('fsub', a, ('!ffract', a)), '(options->lower_ffloor || (options->lower_doubles_options & nir_lower_dfloor)) && !(options->lower_doubles_options & nir_lower_dfract)'),
-   (('ffract@16', a), ('fsub', a, ('ffloor', a)), 'options->lower_ffract'),
-   (('ffract@32', a), ('fsub', a, ('ffloor', a)), 'options->lower_ffract'),
-   (('ffract@64', a), ('fsub', a, ('ffloor', a)),
-    '(options->lower_ffract || (options->lower_doubles_options & nir_lower_dfract)) && !(options->lower_doubles_options & nir_lower_dfloor)'),
-   (('fceil', a), ('fneg', ('ffloor', ('fneg', a))), 'options->lower_fceil'),
-
    (('fdph', a, b), ('fdot4', ('vec4', 'a.x', 'a.y', 'a.z', 1.0), b), 'options->lower_fdph'),
 
    (('fdot4', a, 0.0), 0.0, 'true', TestStatus.XFAIL), # XFAIL is that fdot(NaN, 0.0...) produces 0.0 instead of NaN.
@@ -3064,30 +3135,6 @@ optimizations.extend([
 optimizations.extend(optimize_fcanonicalize)
 
 optimizations.extend([
-   # fsat(fsign(NaN)) = fsat(0) = 0, and b2f(0 < NaN) = b2f(False) = 0. Mark
-   # the new comparison precise to prevent it being changed to 'a != 0'.
-   (('fsat', ('fsign', a)), ('b2f', ('flt(preserve_nan_inf)', 0.0, a))),
-   (('fsat', ('b2f', a)), ('b2f', a)),
-   (('fsat', a), ('fmin', ('fmax', a, 0.0), 1.0), 'options->lower_fsat'),
-   (('fsat', ('fsat', a)), ('fsat', a)),
-   (('fsat', ('fneg(is_used_once)', ('fadd(is_used_once)', a, b))), ('fsat', ('fadd', ('fneg', a), ('fneg', b))), '!options->lower_fsat'),
-   (('fsat', ('fneg(is_used_once)', ('fmul(is_used_once)', a, b))), ('fsat', ('fmul', ('fneg', a), b)), '!options->lower_fsat'),
-   (('fsat', ('fneg(is_used_once)', ('fmul_rtz(is_used_once)', a, b))), ('fsat', ('fmul_rtz', ('fneg', a), b)), '!options->lower_fsat'),
-   (('fsat(nsz)', ('fneg(is_used_once)', ('fmulz(is_used_once)', a, b))), ('fsat', ('fmulz', ('fneg', a), b)), '!options->lower_fsat'),
-   (('fsat', ('fabs(is_used_once)', ('fmul(is_used_once)', a, b))), ('fsat', ('fmul', ('fabs', a), ('fabs', b))), '!options->lower_fsat'),
-   (('fsat', ('fabs(is_used_once)', ('fmul_rtz(is_used_once)', a, b))), ('fsat', ('fmul_rtz', ('fabs', a), ('fabs', b))), '!options->lower_fsat'),
-
-   (('fsat', 'a(is_a_number_ge_pos_one)'), 1.0),
-   (('fsat', 'a(is_not_positive)'), 0.0),
-
-   (('fsat(nsz)', 'a(is_a_number_zero_to_one)'), ('fcanonicalize', a)),
-
-   (('fsat', ('fmax', a, 'b(is_not_positive)')), ('fsat', a)),
-   (('fsat', ('fmin', 'a(is_a_number)', 'b(is_ge_pos_one)')), ('fsat', a)),
-
-   (('fsat', ('bcsel(is_used_once)', a, b, '#c')), ('bcsel', a, ('fsat', b), ('fsat', c))),
-   (('fsat', ('bcsel(is_used_once)', a, '#b', c)), ('bcsel', a, ('fsat', b), ('fsat', c))),
-
    (('extract_u8', ('imin', ('imax', a, 0), 0xff), 0), ('imin', ('imax', a, 0), 0xff)),
 ])
 
@@ -3211,9 +3258,6 @@ optimizations.extend([
 ])
 
 optimizations.extend([
-   (('fsat', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1'))), ('b2f', ('ior', a, b))),
-   (('fsat', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1')))), ('b2f', ('iand', a, ('inot', b)))),
-
    # Because 'a' is a positive power of two, the result of the bfi is either 0
    # or 'a' depending on whether or not 'b' is odd.  Use 'b&1' for the zero
    # value to help platforms that can't have two constants in a bcsel.
@@ -3317,20 +3361,6 @@ optimizations.extend([
    (('f2i32', ('f2fmp', 'a@32')), ('f2i32', a), 'true', TestStatus.UNSUPPORTED),
    (('f2u32', ('f2fmp', 'a@32')), ('f2u32', a), 'true', TestStatus.UNSUPPORTED),
    (('i2f32', ('i2imp', 'a@32')), ('i2f32', a), 'true', TestStatus.UNSUPPORTED),
-
-   (('ffloor', 'a(is_integral)'), a),
-   (('fceil', 'a(is_integral)'), a),
-   (('ftrunc', 'a(is_integral)'), a),
-   (('fround_even', 'a(is_integral)'), a),
-
-   (('ffract(nnan,contract)', ('fadd', a, 'b(is_integral)')), ('ffract', a)),
-   (('ffloor(nsz,contract)', ('fadd', 'a(is_a_number_gt_0_and_lt_1)', 'b(is_integral)')), b),
-   (('ftrunc(nsz,contract)', ('fadd', 'a(is_a_number_gt_0_and_lt_1)', 'b(is_integral_not_negative)')), b),
-
-   # fract(x) = x - floor(x), so fract(NaN/Inf) = NaN
-   (('ffract(nnan)', 'a(is_integral)'), 0.0),
-   (('ffract', 'a(is_a_number_gt_0_and_lt_1)'), a),
-   (('ffract', ('ffract', a)), ('ffract', a)),
 ])
 
 # Doing a 32-bit fadd/fmul on 16-bit operands is equivalent to a 16-bit
@@ -3623,12 +3653,6 @@ optimizations.extend([
     ('ior', ('ishl', ('u2u32', ('f2f16', b)), 16), ('u2u32', ('f2f16', a))),
     'options->lower_pack_split'),
 
-   # float(0 < NaN) - float(NaN < 0) = float(False) - float(False) = 0 - 0 = 0
-   # Mark the new comparisons precise to prevent them being changed to 'a !=
-   # 0' or 'a == 0'.
-   (('fsign', a), ('fsub', ('b2f', ('flt(preserve_nan_inf)', 0.0, a)), ('b2f', ('flt(preserve_nan_inf)', a, 0.0))), 'options->lower_fsign'),
-   (('fsign', 'a@64'), ('fsub', ('b2f', ('flt(preserve_nan_inf)', 0.0, a)), ('b2f', ('flt(preserve_nan_inf)', a, 0.0))), 'options->lower_doubles_options & nir_lower_dsign'),
-
    # Optimize vec2 unsigned comparison predicates to usub_sat with clamp.
    (('b2i16', ('vec2', ('ult', 'a@16', b), ('ult', 'c@16', d))),
     ('umin', 1, ('usub_sat', ('vec2', b, d), ('vec2', a, c))),
@@ -3887,20 +3911,6 @@ for op in ['fcanonicalize']:
     optimizations += [
         ((op, ('bcsel', c, '#a', '#b')), ('bcsel', c, (op, a), (op, b))),
     ]
-
-"""
-  if (fabs(val) < SMALLEST_NORMALIZED_FLOAT16)
-     return (val & SIGN_BIT) /* +0.0 or -0.0 as appropriate */;
-  else
-     return f2f32(f2f16(val));
-"""
-optimizations.extend([
-    (('fquantize2f16', 'a@32'),
-     ('bcsel', ('flt(preserve_nan_inf)', ('fabs(preserve_nan_inf)', a), math.ldexp(1.0, -14)),
-               ('iand', a, 1 << 31),
-               ('!f2f32', ('!f2f16_rtne', a))),
-     'options->lower_fquantize2f16'),
-    ])
 
 # NaN propagation: Binary opcodes. If any operand is NaN, replace it with NaN.
 # (unary opcodes with NaN are evaluated by nir_opt_constant_folding, not here)
