@@ -179,7 +179,8 @@ fd2_sampler_view_create(struct pipe_context *pctx, struct pipe_resource *prsc,
                  A2XX_SQ_TEX_2_3D_DEPTH(prsc->depth0 - 1);
    } else {
       so->tex2 = A2XX_SQ_TEX_2_HEIGHT(prsc->height0 - 1) |
-                 A2XX_SQ_TEX_2_WIDTH(prsc->width0 - 1);
+                 A2XX_SQ_TEX_2_WIDTH(prsc->width0 - 1) |
+                 COND(prsc->target == PIPE_TEXTURE_CUBE, A2XX_SQ_TEX_2_DEPTH(6));
    }
    so->tex3 = A2XX_SQ_TEX_3_NUM_FORMAT(fmt.num_format) |
               fd2_tex_swiz(cso->format, cso->swizzle_r, cso->swizzle_g,
