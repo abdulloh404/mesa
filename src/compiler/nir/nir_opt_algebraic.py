@@ -3021,6 +3021,166 @@ optimizations += [
     (('ftrunc(nsz,contract)', ('fadd', 'a(is_a_number_gt_0_and_lt_1)', 'b(is_integral_not_negative)')), b),
 ]
 
+def fexp2i(exp, bits):
+   # Generate an expression which constructs value 2.0^exp or 0.0.
+   #
+   # We assume that exp is already in a valid range:
+   #
+   #   * [-15, 15] for 16-bit float
+   #   * [-127, 127] for 32-bit float
+   #   * [-1023, 1023] for 16-bit float
+   #
+   # If exp is the lowest value in the valid range, a value of 0.0 is
+   # constructed.  Otherwise, the value 2.0^exp is constructed.
+   if bits == 16:
+      return ('i2i16', ('ishl', ('iadd', exp, 15), 10))
+   elif bits == 32:
+      return ('ishl', ('iadd', exp, 127), 23)
+   elif bits == 64:
+      return ('pack_64_2x32_split', 0, ('ishl', ('iadd', exp, 1023), 20))
+   else:
+      assert False
+
+def ldexp(f, exp, bits):
+   # The maximum possible range for a normal exponent is [-126, 127] and,
+   # throwing in denormals, you get a maximum range of [-149, 127].  This
+   # means that we can potentially have a swing of +-276.  If you start with
+   # FLT_MAX, you actually have to do ldexp(FLT_MAX, -278) to get it to flush
+   # all the way to zero.  The GLSL spec only requires that we handle a subset
+   # of this range.  From version 4.60 of the spec:
+   #
+   #    "If exp is greater than +128 (single-precision) or +1024
+   #    (double-precision), the value returned is undefined. If exp is less
+   #    than -126 (single-precision) or -1022 (double-precision), the value
+   #    returned may be flushed to zero. Additionally, splitting the value
+   #    into a significand and exponent using frexp() and then reconstructing
+   #    a floating-point value using ldexp() should yield the original input
+   #    for zero and all finite non-denormalized values."
+   #
+   # The SPIR-V spec has similar language.
+   #
+   # In order to handle the maximum value +128 using the fexp2i() helper
+   # above, we have to split the exponent in half and do two multiply
+   # operations.
+   #
+   # First, we clamp exp to a reasonable range.  Specifically, we clamp to
+   # twice the full range that is valid for the fexp2i() function above.  If
+   # exp/2 is the bottom value of that range, the fexp2i() expression will
+   # yield 0.0f which, when multiplied by f, will flush it to zero which is
+   # allowed by the GLSL and SPIR-V specs for low exponent values.  If the
+   # value is clamped from above, then it must have been above the supported
+   # range of the GLSL built-in and therefore any return value is acceptable.
+   if bits == 16:
+      exp = ('imin', ('imax', exp, -30), 30)
+   elif bits == 32:
+      exp = ('imin', ('imax', exp, -254), 254)
+   elif bits == 64:
+      exp = ('imin', ('imax', exp, -2046), 2046)
+   else:
+      assert False
+
+   # Now we compute two powers of 2, one for exp/2 and one for exp-exp/2.
+   # (We use ishr which isn't the same for -1, but the -1 case still works
+   # since we use exp-exp/2 as the second exponent.)  While the spec
+   # technically defines ldexp as f * 2.0^exp, simply multiplying once doesn't
+   # work with denormals and doesn't allow for the full swing in exponents
+   # that you can get with normalized values.  Instead, we create two powers
+   # of two and multiply by them each in turn.  That way the effective range
+   # of our exponent is doubled.
+   pow2_1 = fexp2i(('ishr', exp, 1), bits)
+   pow2_2 = fexp2i(('isub', exp, ('ishr', exp, 1)), bits)
+   return ('!fmul', ('!fmul', f, pow2_1), pow2_2)
+
+# Exp / log / trig / divide optimization patterns
+optimizations += [
+    # fcos
+    (('fcos', a), lowered_sincos(0.75), 'options->lower_sincos'),
+
+    # fdiv
+    (('fdiv(contract)', 1.0, a), ('frcp', a)),
+    (('fdiv', a, b), ('fmul', a, ('frcp', b)), 'options->lower_fdiv'),
+    # NaN propagation: If any operand is NaN, replace it with NaN.
+    (('fdiv', '#a(is_nan)', b), NAN),
+    (('fdiv', a, '#b(is_nan)'), NAN),
+
+    # fexp2
+    # Exponential identity
+    (('fexp2(contract)', ('flog2', a)), ('fcanonicalize', a)), # 2^lg2(a) = a
+    (('fexp2(contract)', ('fmul', ('flog2', a), b)), ('fpow', a, b), '!options->lower_fpow'), # 2^(lg2(a)*b) = a^b
+    (('~fexp2', ('fadd', ('fmul', ('flog2', a), b), ('fmul', ('flog2', c), d))),
+     ('~fmul', ('fpow', a, b), ('fpow', c, d)), '!options->lower_fpow'), # 2^(lg2(a) * b + lg2(c) + d) = a^b * c^d
+    (('fexp2(contract)', ('fmul', ('flog2', a), 0.5)), ('fsqrt', a)),
+    (('fexp2(contract)', ('fmul', ('flog2', a), 2.0)), ('fmul', a, a)),
+    (('fexp2(contract)', ('fmul', ('flog2', a), 3.0)), ('fmul', ('fmul', a, a), a)),
+    (('fexp2(contract)', ('fmul', ('flog2', a), 4.0)), ('fmul', ('fmul', a, a), ('fmul', a, a))),
+    (('fexp2(contract)', ('fmul', ('flog2', a), 5.0)), ('fmul', ('fmul', ('fmul', a, a), ('fmul', a, a)), a)),
+    (('fexp2(contract)', ('fmul', ('flog2', a), 6.0)), ('fmul', ('fmul', ('fmul', a, a), ('fmul', a, a)), ('fmul', a, a))),
+    (('fexp2(contract)', ('fmul', ('flog2', a), 8.0)), ('fmul', ('fmul', ('fmul', a, a), ('fmul', a, a)), ('fmul', ('fmul', a, a), ('fmul', a, a)))),
+
+    (('fexp2(contract)', ('i2f', 'a@8')), ('ldexp', 1.0, ('i2i32', a)), 'options->has_ldexp'),
+    (('fexp2(contract)', ('i2f', 'a@16')), ('ldexp', 1.0, ('i2i32', a)), 'options->has_ldexp'),
+    (('fexp2(contract)', ('i2f', 'a@32')), ('ldexp', 1.0, a), 'options->has_ldexp'),
+    (('fexp2(contract,ninf)', ('u2f', a)), ('ldexp', 1.0, ('u2u32', a)), 'options->has_ldexp'),
+
+    # flog2
+    # Logaritmic identity
+    (('flog2(contract)', ('fexp2', a)), ('fcanonicalize', a)), # lg2(2^a) = a
+    (('flog2(contract)', ('fsqrt', a)), ('fmul', 0.5, ('flog2', a))),
+    (('flog2(contract)', ('frcp', a)), ('fneg', ('flog2', a))),
+    (('flog2(contract)', ('frsq', a)), ('fmul', -0.5, ('flog2', a))),
+    (('flog2(contract)', ('fpow', a, b)), ('fmul', b, ('flog2', a))),
+
+    # fmod
+    (('fmod', a, b), ('fsub', a, ('fmul', b, ('ffloor', ('fdiv', a, b)))), 'options->lower_fmod'),
+    # NaN propagation: If any operand is NaN, replace it with NaN.
+    (('fmod', '#a(is_nan)', b), NAN),
+    (('fmod', a, '#b(is_nan)'), NAN),
+
+    # fpow
+    # 32-bit fpow should use fmulz to fix https://gitlab.freedesktop.org/mesa/mesa/-/issues/11464 (includes apitrace)
+    (('fpow@32', a, b), ('fexp2', ('fmulz(preserve_nan_inf)', ('flog2', a), b)), 'options->lower_fpow && ' + has_fmulz), # a^b = 2^(lg2(a)*b)
+    (('fpow', a, b), ('fexp2', ('fmul', ('flog2', a), b)), 'options->lower_fpow'), # a^b = 2^(lg2(a)*b)
+    (('fpow(contract)', a, 1.0), ('fcanonicalize', a)),
+    (('fpow(contract)', a, 2.0), ('fmul', a, a)),
+    (('~fpow', a, 3.0), ('fmul', ('fmul', a, a), a)),
+    (('~fpow', a, 4.0), ('fmul', ('fmul', a, a), ('fmul', a, a))),
+    (('fpow(contract)', 2.0, a), ('fexp2', a)),
+    (('~fpow', ('fpow', a, 2.2), 0.454545), ('fcanonicalize', a)),
+    (('~fpow', ('fabs', ('fpow', a, 2.2)), 0.454545), ('fabs', a)),
+    # NaN propagation: If any operand is NaN, replace it with NaN.
+    (('fpow', '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL),
+    (('fpow', a, '#b(is_nan)'), NAN, 'true', TestStatus.XFAIL),
+
+    # frcp
+    (('frcp(contract)', ('fexp2', a)), ('fexp2', ('fneg', a))),
+    (('frcp(contract)', ('frcp', a)), ('fcanonicalize', a)),
+    (('frcp(contract)', ('fsqrt', a)), ('frsq', a)),
+    (('frcp(contract)', ('frsq', a)), ('fsqrt', a), '!options->lower_fsqrt'),
+
+    # frem
+    (('frem', a, b), ('fsub', a, ('fmul', b, ('ftrunc', ('fdiv', a, b)))), 'options->lower_fmod'),
+    # NaN propagation: If any operand is NaN, replace it with NaN.
+    (('frem', '#a(is_nan)', b), NAN),
+    (('frem', a, '#b(is_nan)'), NAN),
+
+    # frsq
+    (('frsq(contract)', ('fexp2', a)), ('fexp2', ('fmul', -0.5, a))),
+
+    # fsin
+    (('fsin', a), lowered_sincos(0.5), 'options->lower_sincos'),
+
+    # fsqrt
+    (('fsqrt(contract)', ('fexp2', a)), ('fexp2', ('fmul', 0.5, a))),
+    (('fsqrt', a), ('frcp', ('frsq', a)), 'options->lower_fsqrt'),
+
+    # ldexp
+    (('ldexp@16', 'x', 'exp'), ldexp('x', 'exp', 16), '!options->has_ldexp'),
+    (('ldexp@32', 'x', 'exp'), ldexp('x', 'exp', 32), '!options->has_ldexp'),
+    (('ldexp@64', 'x', 'exp'), ldexp('x', 'exp', 64), '!options->has_ldexp'),
+    # NaN propagation: ldexp is NaN if the first operand is NaN.
+    (('ldexp', '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL), # XFAIL is ldexp(NaN, 0.0) producing NaN instead of 0.0.
+]
+
 
 
 optimizations += [
@@ -3266,47 +3426,6 @@ optimizations.extend([
    (('u2f', ('bfi', '#a(is_pos_power_of_two)', b, 0)),
     ('bcsel', ('ieq', ('iand', b, 1), 0), 0, ('u2f', a))),
 
-   # Exponential/logarithmic identities
-   (('fexp2(contract)', ('flog2', a)), ('fcanonicalize', a)), # 2^lg2(a) = a
-   (('flog2(contract)', ('fexp2', a)), ('fcanonicalize', a)), # lg2(2^a) = a
-   # 32-bit fpow should use fmulz to fix https://gitlab.freedesktop.org/mesa/mesa/-/issues/11464 (includes apitrace)
-   (('fpow@32', a, b), ('fexp2', ('fmulz(preserve_nan_inf)', ('flog2', a), b)), 'options->lower_fpow && ' + has_fmulz), # a^b = 2^(lg2(a)*b)
-   (('fpow', a, b), ('fexp2', ('fmul', ('flog2', a), b)), 'options->lower_fpow'), # a^b = 2^(lg2(a)*b)
-   (('fexp2(contract)', ('fmul', ('flog2', a), b)), ('fpow', a, b), '!options->lower_fpow'), # 2^(lg2(a)*b) = a^b
-   (('~fexp2', ('fadd', ('fmul', ('flog2', a), b), ('fmul', ('flog2', c), d))),
-    ('~fmul', ('fpow', a, b), ('fpow', c, d)), '!options->lower_fpow'), # 2^(lg2(a) * b + lg2(c) + d) = a^b * c^d
-   (('fexp2(contract)', ('fmul', ('flog2', a), 0.5)), ('fsqrt', a)),
-   (('fexp2(contract)', ('fmul', ('flog2', a), 2.0)), ('fmul', a, a)),
-   (('fexp2(contract)', ('fmul', ('flog2', a), 3.0)), ('fmul', ('fmul', a, a), a)),
-   (('fexp2(contract)', ('fmul', ('flog2', a), 4.0)), ('fmul', ('fmul', a, a), ('fmul', a, a))),
-   (('fexp2(contract)', ('fmul', ('flog2', a), 5.0)), ('fmul', ('fmul', ('fmul', a, a), ('fmul', a, a)), a)),
-   (('fexp2(contract)', ('fmul', ('flog2', a), 6.0)), ('fmul', ('fmul', ('fmul', a, a), ('fmul', a, a)), ('fmul', a, a))),
-   (('fexp2(contract)', ('fmul', ('flog2', a), 8.0)), ('fmul', ('fmul', ('fmul', a, a), ('fmul', a, a)), ('fmul', ('fmul', a, a), ('fmul', a, a)))),
-   (('fpow(contract)', a, 1.0), ('fcanonicalize', a)),
-   (('fpow(contract)', a, 2.0), ('fmul', a, a)),
-   (('~fpow', a, 3.0), ('fmul', ('fmul', a, a), a)),
-   (('~fpow', a, 4.0), ('fmul', ('fmul', a, a), ('fmul', a, a))),
-   (('fpow(contract)', 2.0, a), ('fexp2', a)),
-   (('~fpow', ('fpow', a, 2.2), 0.454545), ('fcanonicalize', a)),
-   (('~fpow', ('fabs', ('fpow', a, 2.2)), 0.454545), ('fabs', a)),
-   (('fsqrt(contract)', ('fexp2', a)), ('fexp2', ('fmul', 0.5, a))),
-   (('frcp(contract)', ('fexp2', a)), ('fexp2', ('fneg', a))),
-   (('frsq(contract)', ('fexp2', a)), ('fexp2', ('fmul', -0.5, a))),
-   (('flog2(contract)', ('fsqrt', a)), ('fmul', 0.5, ('flog2', a))),
-   (('flog2(contract)', ('frcp', a)), ('fneg', ('flog2', a))),
-   (('flog2(contract)', ('frsq', a)), ('fmul', -0.5, ('flog2', a))),
-   (('flog2(contract)', ('fpow', a, b)), ('fmul', b, ('flog2', a))),
-   # Division and reciprocal
-   (('fdiv(contract)', 1.0, a), ('frcp', a)),
-   (('fdiv', a, b), ('fmul', a, ('frcp', b)), 'options->lower_fdiv'),
-   (('frcp(contract)', ('frcp', a)), ('fcanonicalize', a)),
-   (('frcp(contract)', ('fsqrt', a)), ('frsq', a)),
-   (('fsqrt', a), ('frcp', ('frsq', a)), 'options->lower_fsqrt'),
-   (('frcp(contract)', ('frsq', a)), ('fsqrt', a), '!options->lower_fsqrt'),
-   # Trig
-   (('fsin', a), lowered_sincos(0.5), 'options->lower_sincos'),
-   (('fcos', a), lowered_sincos(0.75), 'options->lower_sincos'),
-
    # Conversions
    (('f2i', ('ftrunc', a)), ('f2i', a)),
    (('f2u', ('ftrunc', 'a(is_not_negative)')), ('f2u', a)),
@@ -3547,10 +3666,6 @@ for op in ('extract_u8', 'extract_i8'):
    optimizations.extend([((op, ('ishl', 'a@64', 56 - 8 * i), 7), (op, a, i)) for i in range(6, -1, -1)])
 
 optimizations.extend([
-   # Misc. lowering
-   (('fmod', a, b), ('fsub', a, ('fmul', b, ('ffloor', ('fdiv', a, b)))), 'options->lower_fmod'),
-   (('frem', a, b), ('fsub', a, ('fmul', b, ('ftrunc', ('fdiv', a, b)))), 'options->lower_fmod'),
-
    # hand-rolled iadd64
    (('vec2', ('iadd@32', a, c), ('iadd', ('iadd', b, d), ('uadd_carry', a, c))),
      ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
@@ -3802,86 +3917,6 @@ for M in [8, 16]:
             ((extract_xM_M_bits, a, 0), a),
         ]
 
-def fexp2i(exp, bits):
-   # Generate an expression which constructs value 2.0^exp or 0.0.
-   #
-   # We assume that exp is already in a valid range:
-   #
-   #   * [-15, 15] for 16-bit float
-   #   * [-127, 127] for 32-bit float
-   #   * [-1023, 1023] for 16-bit float
-   #
-   # If exp is the lowest value in the valid range, a value of 0.0 is
-   # constructed.  Otherwise, the value 2.0^exp is constructed.
-   if bits == 16:
-      return ('i2i16', ('ishl', ('iadd', exp, 15), 10))
-   elif bits == 32:
-      return ('ishl', ('iadd', exp, 127), 23)
-   elif bits == 64:
-      return ('pack_64_2x32_split', 0, ('ishl', ('iadd', exp, 1023), 20))
-   else:
-      assert False
-
-def ldexp(f, exp, bits):
-   # The maximum possible range for a normal exponent is [-126, 127] and,
-   # throwing in denormals, you get a maximum range of [-149, 127].  This
-   # means that we can potentially have a swing of +-276.  If you start with
-   # FLT_MAX, you actually have to do ldexp(FLT_MAX, -278) to get it to flush
-   # all the way to zero.  The GLSL spec only requires that we handle a subset
-   # of this range.  From version 4.60 of the spec:
-   #
-   #    "If exp is greater than +128 (single-precision) or +1024
-   #    (double-precision), the value returned is undefined. If exp is less
-   #    than -126 (single-precision) or -1022 (double-precision), the value
-   #    returned may be flushed to zero. Additionally, splitting the value
-   #    into a significand and exponent using frexp() and then reconstructing
-   #    a floating-point value using ldexp() should yield the original input
-   #    for zero and all finite non-denormalized values."
-   #
-   # The SPIR-V spec has similar language.
-   #
-   # In order to handle the maximum value +128 using the fexp2i() helper
-   # above, we have to split the exponent in half and do two multiply
-   # operations.
-   #
-   # First, we clamp exp to a reasonable range.  Specifically, we clamp to
-   # twice the full range that is valid for the fexp2i() function above.  If
-   # exp/2 is the bottom value of that range, the fexp2i() expression will
-   # yield 0.0f which, when multiplied by f, will flush it to zero which is
-   # allowed by the GLSL and SPIR-V specs for low exponent values.  If the
-   # value is clamped from above, then it must have been above the supported
-   # range of the GLSL built-in and therefore any return value is acceptable.
-   if bits == 16:
-      exp = ('imin', ('imax', exp, -30), 30)
-   elif bits == 32:
-      exp = ('imin', ('imax', exp, -254), 254)
-   elif bits == 64:
-      exp = ('imin', ('imax', exp, -2046), 2046)
-   else:
-      assert False
-
-   # Now we compute two powers of 2, one for exp/2 and one for exp-exp/2.
-   # (We use ishr which isn't the same for -1, but the -1 case still works
-   # since we use exp-exp/2 as the second exponent.)  While the spec
-   # technically defines ldexp as f * 2.0^exp, simply multiplying once doesn't
-   # work with denormals and doesn't allow for the full swing in exponents
-   # that you can get with normalized values.  Instead, we create two powers
-   # of two and multiply by them each in turn.  That way the effective range
-   # of our exponent is doubled.
-   pow2_1 = fexp2i(('ishr', exp, 1), bits)
-   pow2_2 = fexp2i(('isub', exp, ('ishr', exp, 1)), bits)
-   return ('!fmul', ('!fmul', f, pow2_1), pow2_2)
-
-optimizations += [
-   (('ldexp@16', 'x', 'exp'), ldexp('x', 'exp', 16), '!options->has_ldexp'),
-   (('ldexp@32', 'x', 'exp'), ldexp('x', 'exp', 32), '!options->has_ldexp'),
-   (('ldexp@64', 'x', 'exp'), ldexp('x', 'exp', 64), '!options->has_ldexp'),
-   (('fexp2(contract)', ('i2f', 'a@8')), ('ldexp', 1.0, ('i2i32', a)), 'options->has_ldexp'),
-   (('fexp2(contract)', ('i2f', 'a@16')), ('ldexp', 1.0, ('i2i32', a)), 'options->has_ldexp'),
-   (('fexp2(contract)', ('i2f', 'a@32')), ('ldexp', 1.0, a), 'options->has_ldexp'),
-   (('fexp2(contract,ninf)', ('u2f', a)), ('ldexp', 1.0, ('u2u32', a)), 'options->has_ldexp'),
-]
-
 # VKD3D-Proton patterns for FP16_OVFL=1 conversion to e4m3fn
 def vkd3d_proton_f2e4m3_ovfl(variant, x, nan):
    if variant == 0:
@@ -3911,15 +3946,6 @@ for op in ['fcanonicalize']:
     optimizations += [
         ((op, ('bcsel', c, '#a', '#b')), ('bcsel', c, (op, a), (op, b))),
     ]
-
-# NaN propagation: Binary opcodes. If any operand is NaN, replace it with NaN.
-# (unary opcodes with NaN are evaluated by nir_opt_constant_folding, not here)
-for op in ['fdiv', 'fmod', 'fpow', 'frem']:
-    optimizations += [((op, '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL if op == 'fpow' else TestStatus.PASS)] # XFAIL is fpow(NaN, 0.0) producing NaN instead of 1.0.
-    optimizations += [((op, a, '#b(is_nan)'), NAN, 'true', TestStatus.XFAIL if op == 'fpow' else TestStatus.PASS)] # some opcodes are not commutative.  XFAIL is fpow(1.0, NaN) producing NaN instead of 1.0.
-
-# NaN propagation: ldexp is NaN if the first operand is NaN.
-optimizations += [(('ldexp', '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL)] # XFAIL is ldexp(NaN, 0.0) producing NaN instead of 0.0.
 
 # NaN propagation: Dot opcodes. If any component is NaN, replace it with NaN.
 for op in ['fdot2', 'fdot3', 'fdot4', 'fdot5', 'fdot8', 'fdot16']:
