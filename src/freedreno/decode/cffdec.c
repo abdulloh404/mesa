@@ -2196,12 +2196,17 @@ dump_a2xx_tex_const(const uint32_t *dwords, uint32_t sizedwords, uint32_t val,
    stacked = (dwords[1] >> 10) & 0x1;
 
    /* The dimension picks how dword 2 is cut up, so read it before the size.
-    * A 1D texture is one 24 bit width; a 3D one is 11/11/10 and its depth is
-    * a real depth, stored with one subtracted like the other two; everything
+    * The layouts are described as sq_tex_dimension variants of SQ_TEX[2];
+    * select the variant so every rnndec-driven decode of this constant cuts
+    * the dword up the right way.  A 1D texture is one 24 bit width, not
+    * described in the database; a 3D one is 11/11/10 and its depth is a
+    * real depth, stored with one subtracted like the other two; everything
     * else is 13/13 with a stack depth beside it, which unlike the sizes is
     * not stored with one subtracted.
     */
    dimension = (dwords[5] >> 9) & 0x3;
+   rnn_varadd(rnn, "sq_tex_dimension",
+              rnn_enumname(rnn, "sq_tex_dimension", dimension));
 
    switch (dimension) {
    case 0: /* 1D */
@@ -2261,6 +2266,10 @@ dump_a2xx_tex_const(const uint32_t *dwords, uint32_t sizedwords, uint32_t val,
           packed_mips ? ", packed" : "", filter[vol_min], filter[vol_mag]);
    printf("%smipaddr=%08x (flags=%03x)\n", levels[level + 1], mip_gpuaddr,
           mip_flags);
+
+   /* the raw decode, cut up per the variant selected above */
+   dump_domain(dwords, 6, level + 1, "A2XX_SQ_TEX");
+   rnn_varadd(rnn, "sq_tex_dimension", "SQ_TEX_DIMENSION_2D");
 }
 
 static void

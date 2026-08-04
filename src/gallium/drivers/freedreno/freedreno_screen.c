@@ -666,7 +666,12 @@ fd_init_screen_caps(struct fd_screen *screen)
    caps->max_texture_cube_levels =
       is_a6xx(screen) || is_a5xx(screen) || is_a4xx(screen) ? 15 : 14;
 
-   caps->max_texture_3d_levels = is_a3xx(screen) ? 11 : 12;
+   /* a2xx encodes a 3d size as 11/11/10 bits, but the untiled layout we use
+    * for it has not been validated beyond the sizes deqp covers, so keep the
+    * limit well under what the register could hold.
+    */
+   caps->max_texture_3d_levels =
+      is_a2xx(screen) ? 8 : (is_a3xx(screen) ? 11 : 12);
 
    caps->max_texture_array_layers = is_a6xx(screen) ? 2048 :
       (is_a3xx(screen) || is_a4xx(screen) || is_a5xx(screen) ? 256 : 0);
