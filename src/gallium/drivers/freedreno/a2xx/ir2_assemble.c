@@ -282,6 +282,18 @@ fill_instr(struct ir2_context *ctx, struct ir2_sched_instr *sched, instr_t *bc,
          bc->alu.src3_sel = src3->type != IR2_SRC_CONST;
       }
 
+      /* relative const source: a0 is added to the const index, with the
+       * MOVA_FLOORs sitting earlier in the same exec clause.  scheduling
+       * (is_alu_compatible) guarantees every const operand of the bundled
+       * instruction is this source, so both rel bits can be set - which is
+       * also what the duplicated source of a mov needs.
+       */
+      if (uses_rel_const(instr_v)) {
+         bc->alu.relative_addr = 1;
+         bc->alu.const_0_rel_abs = 1;
+         bc->alu.const_1_rel_abs = 1;
+      }
+
       bc->alu.pred_select = instr_v->pred;
    }
 
@@ -439,8 +451,16 @@ assemble(struct ir2_context *ctx, bool binning)
          }
       }
 
+      /* a MOVA and the relative-const instruction after it must share an
+       * exec clause (a0 does not survive a clause boundary), so a MOVA
+       * never goes into the last slot of a clause
+       */
+      bool is_mova = !is_fetch && !ctx->instr_sched[j].instr &&
+                     ctx->instr_sched[j].instr_s &&
+                     ctx->instr_sched[j].instr_s->alu.scalar_opc == MOVA_FLOORs;
+
       /* exec cf after 6 instr or when switching between fetch / alu */
-      if (exec.count == 6 ||
+      if (exec.count == 6 || (exec.count == 5 && is_mova) ||
           (exec.count && (need_sync || block != block_idx))) {
          num_cf =
             write_cfs(ctx, cfs, num_cf, need_alloc ? &alloc : NULL, &exec);

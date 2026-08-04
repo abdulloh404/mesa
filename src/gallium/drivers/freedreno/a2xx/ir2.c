@@ -32,6 +32,18 @@ is_alu_compatible(struct ir2_instr *a, struct ir2_instr *b)
        b->alu.scalar_opc <= PRED_SET_RESTOREs)
       return false;
 
+   /* a relative-const instruction owns the const_?_rel_abs bits of the
+    * bundled instruction, so its partner must not read consts at all
+    */
+   if (uses_rel_const(b))
+      return false;
+   if (uses_rel_const(a)) {
+      ir2_foreach_src (src, b) {
+         if (src->type == IR2_SRC_CONST)
+            return false;
+      }
+   }
+
    /* must write to same export (issues otherwise?) */
    return a->alu.export == b->alu.export;
 }
@@ -113,7 +125,8 @@ insert(struct ir2_context *ctx, unsigned block_idx, unsigned reg_idx,
       if (s->instr_s || s->instr->src_count == 3)
          continue;
 
-      if (s->instr->type != IR2_ALU || s->instr->alu.export >= 0)
+      if (s->instr->type != IR2_ALU || s->instr->alu.export >= 0 ||
+          uses_rel_const(s->instr))
          continue;
 
       sched = s;
@@ -144,6 +157,10 @@ scalarize_case1(struct ir2_context *ctx, struct ir2_instr *instr, bool order)
    struct ir2_instr *ins;
    struct ir2_reg *reg;
    unsigned idx, comp;
+
+   /* the second source is the a0 offset, not an operand */
+   if (uses_rel_const(instr))
+      return false;
 
    switch (src0.type) {
    case IR2_SRC_CONST:
@@ -420,6 +437,44 @@ schedule_instrs(struct ir2_context *ctx)
 
          sched[1] = sched[0];
          sched->instr = tex_lod;
+         ctx->instr_sched_count++;
+      }
+
+      /* an instruction reading the const file through a0 needs the address
+       * loaded in the same exec clause: put the MOVA_FLOORs right before it,
+       * the same way as SET_TEX_LOD above.  the offset was carried as the
+       * instruction's second source for dependency tracking and moves over
+       * to the MOVA here.
+       */
+      struct ir2_instr *rel_user = NULL;
+      if (sched->instr && uses_rel_const(sched->instr))
+         rel_user = sched->instr;
+      else if (sched->instr_s && uses_rel_const(sched->instr_s))
+         rel_user = sched->instr_s;
+      if (rel_user) {
+         assert(rel_user->src_count == 2);
+         if (ctx->instr_count == ARRAY_SIZE(ctx->instr) ||
+             ctx->instr_sched_count == ARRAY_SIZE(ctx->instr_sched)) {
+            ctx->error = true;
+            return;
+         }
+         struct ir2_instr *mova = &ctx->instr[ctx->instr_count++];
+         mova->idx = ctx->instr_count - 1;
+         mova->type = IR2_ALU;
+         mova->block_idx = rel_user->block_idx;
+         mova->pred = rel_user->pred;
+         mova->is_ssa = true;
+         mova->alu.vector_opc = VECTOR_NONE;
+         mova->alu.scalar_opc = MOVA_FLOORs;
+         mova->alu.export = -1;
+         mova->alu.write_mask = 0;
+         mova->src[0] = rel_user->src[1];
+         mova->src_count = 1;
+         rel_user->src_count = 1;
+
+         sched[1] = sched[0];
+         sched->instr = NULL;
+         sched->instr_s = mova;
          ctx->instr_sched_count++;
       }
 

@@ -117,7 +117,10 @@ cp_export(struct ir2_context *ctx)
       if (src->type == IR2_SRC_SSA) {
          struct ir2_instr *instr = &ctx->instr[src->num];
 
-         if (instr->type != IR2_ALU)
+         /* a relative-const instruction cannot become the export: the
+          * redirect would reswizzle its a0 offset source
+          */
+         if (instr->type != IR2_ALU || uses_rel_const(instr))
             continue;
 
          for (int i = 0; i < ncomp; i++)
@@ -133,8 +136,10 @@ cp_export(struct ir2_context *ctx)
             if (instr->is_ssa || instr->reg != reg)
                continue;
 
-            /* set by non-ALU */
-            if (instr->type != IR2_ALU) {
+            /* set by non-ALU, or by a relative-const instruction whose a0
+             * offset source must not be reswizzled by the redirect
+             */
+            if (instr->type != IR2_ALU || uses_rel_const(instr)) {
                ok = false;
                break;
             }

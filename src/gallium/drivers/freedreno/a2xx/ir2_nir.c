@@ -10,6 +10,7 @@
 
 #include "fd2_program.h"
 #include "freedreno_util.h"
+#include "nir_builder.h"
 #include "nir_legacy.h"
 
 static const nir_shader_compiler_options options = {
@@ -32,7 +33,11 @@ static const nir_shader_compiler_options options = {
    .no_integers = true,
    .lower_insert_byte = true,
    .lower_insert_word = true,
-   .force_indirect_unrolling = nir_var_all,
+   /* function_temp stays indirect: a temp array written only with constants
+    * becomes const-file data addressed through a0 (ir2_optimize_nir), and
+    * what that cannot extract is lowered to if-else trees there.
+    */
+   .force_indirect_unrolling = nir_var_all & ~nir_var_function_temp,
    .force_indirect_unrolling_sampler = true,
    .max_unroll_iterations = 32,
 };
@@ -94,6 +99,44 @@ ir2_optimize_loop(nir_shader *s)
 /* trig workarounds is the same as ir3.. but we don't want to include ir3 */
 bool ir3_nir_apply_trig_workarounds(nir_shader *shader);
 
+/* Constant data extracted by nir_opt_large_constants is laid out in vec4
+ * slots (glsl_get_vec4_size_align_bytes) and placed in the const file
+ * right after the uniforms (fd2_shader_state_create), so a load converts
+ * exactly into a load_uniform: slot = num_uniforms + byte offset / 16.
+ * A non-constant offset becomes a relative const-file read through a0.
+ */
+static bool
+lower_load_constant_instr(nir_builder *b, nir_intrinsic_instr *intr,
+                          void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_load_constant)
+      return false;
+
+   unsigned base = nir_intrinsic_base(intr);
+   assert(base % 16 == 0);
+
+   b->cursor = nir_before_instr(&intr->instr);
+
+   /* the byte offset is integer typed here; nir_lower_int_to_float turns
+    * this fmul into a float scale of a float offset before emission
+    */
+   nir_def *slot = nir_fmul_imm(b, intr->src[0].ssa, 1.0 / 16);
+   nir_def *load =
+      nir_load_uniform(b, intr->def.num_components, intr->def.bit_size, slot,
+                       .base = b->shader->num_uniforms + base / 16,
+                       .range = DIV_ROUND_UP(nir_intrinsic_range(intr), 16),
+                       .dest_type = nir_type_float32);
+   nir_def_replace(&intr->def, load);
+   return true;
+}
+
+static bool
+ir2_nir_lower_load_constant(nir_shader *s)
+{
+   return nir_shader_intrinsics_pass(s, lower_load_constant_instr,
+                                     nir_metadata_control_flow, NULL);
+}
+
 int
 ir2_optimize_nir(nir_shader *s, bool lower)
 {
@@ -112,6 +155,16 @@ ir2_optimize_nir(nir_shader *s, bool lower)
    OPT_V(s, nir_lower_vars_to_ssa);
    OPT_V(s, nir_lower_indirect_derefs_to_if_else_trees,
          nir_var_shader_in | nir_var_shader_out, UINT32_MAX);
+
+   /* a temp array written only with constants and read at a dynamic index
+    * becomes const-file data addressed through a0: the select ladder the
+    * if-else trees produce for a 40 element array is larger than the
+    * instruction store.  arrays this cannot extract get the trees below.
+    */
+   if (OPT(s, nir_opt_large_constants, glsl_get_vec4_size_align_bytes, 32))
+      OPT_V(s, ir2_nir_lower_load_constant);
+   OPT_V(s, nir_lower_indirect_derefs_to_if_else_trees, nir_var_function_temp,
+         UINT32_MAX);
 
    if (lower) {
       OPT_V(s, ir3_nir_apply_trig_workarounds);
@@ -626,7 +679,7 @@ static void
 emit_intrinsic(struct ir2_context *ctx, nir_intrinsic_instr *intr)
 {
    struct ir2_instr *instr;
-   ASSERTED nir_const_value *const_offset;
+   nir_const_value *const_offset;
    unsigned idx;
 
    switch (intr->intrinsic) {
@@ -645,11 +698,23 @@ emit_intrinsic(struct ir2_context *ctx, nir_intrinsic_instr *intr)
       break;
    case nir_intrinsic_load_uniform:
       const_offset = nir_src_as_const_value(intr->src[0]);
-      assert(const_offset); /* TODO can be false in ES2? */
       idx = nir_intrinsic_base(intr);
-      idx += (uint32_t)const_offset[0].f32;
       instr = instr_create_alu_dest(ctx, nir_op_mov, &intr->def);
-      instr->src[0] = ir2_src(idx, 0, IR2_SRC_CONST);
+      if (const_offset) {
+         idx += (uint32_t)const_offset[0].f32;
+         instr->src[0] = ir2_src(idx, 0, IR2_SRC_CONST);
+      } else {
+         /* indirect access: C[a0 + idx], a0 loaded from the offset by a
+          * MOVA_FLOORs the scheduler places right before this instruction
+          * in the same exec clause.  the offset rides along as a second
+          * source so scheduling sees the dependency; it moves over to the
+          * MOVA when that is made (schedule_instrs).
+          */
+         instr->src[0] = ir2_src(idx, 0, IR2_SRC_CONST);
+         instr->src[0].rel = 1;
+         instr->src[1] = make_src(ctx, intr->src[0]);
+         instr->src_count = 2;
+      }
       break;
    case nir_intrinsic_terminate:
    case nir_intrinsic_terminate_if:

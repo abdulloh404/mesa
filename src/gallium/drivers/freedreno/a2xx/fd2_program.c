@@ -83,6 +83,28 @@ fd2_shader_state_create(struct pipe_context *pctx,
 
    so->first_immediate = so->nir->num_uniforms;
 
+   /* constant data extracted by nir_opt_large_constants sits in the first
+    * immediate slots, where ir2_nir_lower_load_constant addressed it; the
+    * regular immediates fill in after it
+    */
+   if (so->nir->constant_data_size) {
+      unsigned n = DIV_ROUND_UP(so->nir->constant_data_size, 16);
+      unsigned window = so->type == MESA_SHADER_FRAGMENT
+                           ? FD2_PS_CONST_SIZE - 1 : FD2_VS_CONST_SIZE;
+
+      if (n > ARRAY_SIZE(so->immediates) ||
+          so->first_immediate + n > window)
+         goto fail;
+
+      const uint8_t *data = so->nir->constant_data;
+      for (unsigned i = 0; i < n; i++) {
+         memcpy(so->immediates[i].val, &data[i * 16],
+                MIN2(16, so->nir->constant_data_size - i * 16));
+         so->immediates[i].ncomp = 4;
+      }
+      so->num_immediates = n;
+   }
+
    if (!ir2_compile(so, 0, NULL))
       goto fail;
 

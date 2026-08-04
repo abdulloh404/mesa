@@ -35,7 +35,9 @@ struct ir2_src {
    enum ir2_src_type type : 2;
    uint8_t abs : 1;
    uint8_t negate : 1;
-   uint8_t : 4;
+   /* const src only: the address register a0 is added to num */
+   uint8_t rel : 1;
+   uint8_t : 3;
 };
 
 struct ir2_reg_component {
@@ -290,6 +292,19 @@ static inline bool
 is_export(struct ir2_instr *instr)
 {
    return instr->type == IR2_ALU && instr->alu.export >= 0;
+}
+
+/* reads the const file through the address register a0 */
+static inline bool
+uses_rel_const(struct ir2_instr *instr)
+{
+   if (instr->type != IR2_ALU)
+      return false;
+   ir2_foreach_src (src, instr) {
+      if (src->rel)
+         return true;
+   }
+   return false;
 }
 
 static inline instr_alloc_type_t

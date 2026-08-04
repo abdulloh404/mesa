@@ -275,9 +275,24 @@ fd_init_shader_caps(struct fd_screen *screen)
 
       caps->cont_supported = true;
 
-      /* a2xx compiler doesn't handle indirect: */
+      /* a2xx has no indexed register file access, but reporting indirect
+       * support keeps the frontend from unrolling temp arrays into select
+       * ladders bigger than the instruction store: ir2 turns constant
+       * arrays into const-file data read through a0, and lowers what
+       * remains itself (ir2_optimize_nir).  Indirect const access is real
+       * hardware: MOVA_FLOORs plus a relative const source.
+       *
+       * Vertex only: measured on a200, the relative read returns the
+       * right data in the vertex shader and wrong data in the pixel
+       * shader.  A pixel shader's const window sits at slot 288, past
+       * what the 8 bit const index can name, so a relative index that
+       * resolves physically rather than window relative can never reach
+       * it -- consistent with what the results look like, but not
+       * proven.  Until that is understood, fragment shaders keep the
+       * frontend unrolling.
+       */
       caps->indirect_temp_addr =
-      caps->indirect_const_addr = is_ir3(screen);
+      caps->indirect_const_addr = is_ir3(screen) || i == MESA_SHADER_VERTEX;
 
       caps->tgsi_sqrt_supported = true;
 
