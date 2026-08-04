@@ -3181,44 +3181,6 @@ optimizations += [
     (('ldexp', '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL), # XFAIL is ldexp(NaN, 0.0) producing NaN instead of 0.0.
 ]
 
-
-
-optimizations += [
-   (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
-   (('unpack_64_2x32_split_x', ('umul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
-]
-
-optimizations += [
-   (('sdot_4x8_iadd', a, 0, b), b),
-   (('udot_4x8_uadd', a, 0, b), b),
-   (('sdot_4x8_iadd_sat', a, 0, b), b),
-   (('udot_4x8_uadd_sat', a, 0, b), b),
-   (('sdot_2x16_iadd', a, 0, b), b),
-   (('udot_2x16_uadd', a, 0, b), b),
-   (('sdot_2x16_iadd_sat', a, 0, b), b),
-   (('udot_2x16_uadd_sat', a, 0, b), b),
-
-   # sudot_4x8_iadd is not commutative at all, so the patterns must be
-   # duplicated with zeros on each of the first positions.
-   (('sudot_4x8_iadd', a, 0, b), b),
-   (('sudot_4x8_iadd', 0, a, b), b),
-   (('sudot_4x8_iadd_sat', a, 0, b), b),
-   (('sudot_4x8_iadd_sat', 0, a, b), b),
-
-   # Try to let constant folding eliminate the dot-product part.  These are
-   # safe because the dot product cannot overflow 32 bits.
-   (('sdot_4x8_iadd', '#a', '#b', c), ('iadd', ('sdot_4x8_iadd', a, b, 0), c)),
-   (('udot_4x8_uadd', '#a', '#b', c), ('iadd', ('udot_4x8_uadd', a, b, 0), c)),
-   (('sudot_4x8_iadd', '#a', '#b', c), ('iadd', ('sudot_4x8_iadd', a, b, 0), c)),
-   (('sdot_2x16_iadd', '#a', '#b', c), ('iadd', ('sdot_2x16_iadd', a, b, 0), c)),
-   (('udot_2x16_uadd', '#a', '#b', c), ('iadd', ('udot_2x16_uadd', a, b, 0), c)),
-   (('sdot_4x8_iadd_sat', '#a', '#b', c), ('iadd_sat', ('sdot_4x8_iadd', a, b, 0), c), '!options->lower_iadd_sat'),
-   (('udot_4x8_uadd_sat', '#a', '#b', c), ('uadd_sat', ('udot_4x8_uadd', a, b, 0), c), '!options->lower_uadd_sat'),
-   (('sudot_4x8_iadd_sat', '#a', '#b', c), ('iadd_sat', ('sudot_4x8_iadd', a, b, 0), c), '!options->lower_iadd_sat'),
-   (('sdot_2x16_iadd_sat', '#a', '#b', c), ('iadd_sat', ('sdot_2x16_iadd', a, b, 0), c), '!options->lower_iadd_sat'),
-   (('udot_2x16_uadd_sat', '#a', '#b', c), ('uadd_sat', ('udot_2x16_uadd', a, b, 0), c), '!options->lower_uadd_sat'),
-]
-
 # Shorthand for the expansion of just the dot product part of the [iu]dp4a
 # instructions.
 sdot_4x8_a_b = ('iadd', ('iadd', ('imul24_relaxed', ('extract_i8', a, 0), ('extract_i8', b, 0)),
@@ -3238,59 +3200,119 @@ sdot_2x16_a_b = ('iadd', ('imul24_relaxed', ('extract_i16', a, 0), ('extract_i16
 udot_2x16_a_b = ('iadd', ('umul24_relaxed', ('extract_u16', a, 0), ('extract_u16', b, 0)),
                          ('umul24_relaxed', ('extract_u16', a, 1), ('extract_u16', b, 1)))
 
-optimizations.extend([
-   (('sdot_4x8_iadd', a, b, c), ('iadd', sdot_4x8_a_b, c), '!options->has_sdot_4x8'),
-   (('udot_4x8_uadd', a, b, c), ('iadd', udot_4x8_a_b, c), '!options->has_udot_4x8'),
-   (('sudot_4x8_iadd', a, b, c), ('iadd', sudot_4x8_a_b, c), '!options->has_sudot_4x8'),
-   (('sdot_2x16_iadd', a, b, c), ('iadd', sdot_2x16_a_b, c), '!options->has_dot_2x16'),
-   (('udot_2x16_uadd', a, b, c), ('iadd', udot_2x16_a_b, c), '!options->has_dot_2x16'),
+# Dot products optimization patterns
+optimizations += [
+    # fdph
+    (('fdph', a, b), ('fdot4', ('vec4', 'a.x', 'a.y', 'a.z', 1.0), b), 'options->lower_fdph'),
 
-   # For the unsigned dot-product, the largest possible value 4*(255*255) =
-   # 0x3f804, so we don't have to worry about that intermediate result
-   # overflowing.  0x100000000 - 0x3f804 = 0xfffc07fc.  If c is a constant
-   # that is less than 0xfffc07fc, then the result cannot overflow ever.
-   (('udot_4x8_uadd_sat', a, b, '#c(is_ult_0xfffc07fc)'), ('udot_4x8_uadd', a, b, c)),
-   (('udot_4x8_uadd_sat', a, b, c), ('uadd_sat', ('udot_4x8_uadd', a, b, 0), c), '!options->has_udot_4x8_sat'),
+    # fdot2
+    (('fdot2', a, 0.0), 0.0, 'true', TestStatus.XFAIL),
+    (('fdot2', ('vec2', a, 0.0), b), ('fmul', a, 'b.x'), 'true', TestStatus.XFAIL),
+    (('fdot2', 'a(x_is_zero)', b), ('fmul', 'a.y', 'b.y'), 'true', TestStatus.XFAIL),
+    (('fdot2', 'a(y_is_zero)', b), ('fmul', 'a.x', 'b.x'), 'true', TestStatus.XFAIL),
+    (('fdot2', a, 1.0), ('fadd', 'a.x', 'a.y')),
+    # (('fdot2', '#a(is_any_comp_nan)', b), NAN),
 
-   # For the signed dot-product, the largest positive value is 4*(-128*-128) =
-   # 0x10000, and the largest negative value is 4*(-128*127) = -0xfe00.  We
-   # don't have to worry about that intermediate result overflowing or
-   # underflowing.
-   (('sdot_4x8_iadd_sat', a, b, c), ('iadd_sat', ('sdot_4x8_iadd', a, b, 0), c), '!options->has_sdot_4x8_sat'),
+    # fdot3
+    (('fdot3', a, 0.0), 0.0, 'true', TestStatus.XFAIL),
+    (('fdot3', ('vec3', a, 0.0, 0.0), b), ('fmul', a, 'b.x'), 'true', TestStatus.XFAIL),
+    (('fdot3', ('vec3', a, b,   0.0), c), ('fdot2', ('vec2', a, b), c), 'true', TestStatus.XFAIL),
+    (('fdot3', 'a(x_is_zero)', b), ('fdot2', 'a.yz', 'b.yz'), 'true', TestStatus.XFAIL),
+    (('fdot3', 'a(y_is_zero)', b), ('fdot2', 'a.xz', 'b.xz'), 'true', TestStatus.XFAIL),
+    (('fdot3', 'a(z_is_zero)', b), ('fdot2', 'a.xy', 'b.xy'), 'true', TestStatus.XFAIL),
+    # (('fdot3', '#a(is_any_comp_nan)', b), NAN),
 
-   (('sudot_4x8_iadd_sat', a, b, c), ('iadd_sat', ('sudot_4x8_iadd', a, b, 0), c), '!options->has_sudot_4x8_sat'),
+    # fdot4
+    (('fdot4', a, 0.0), 0.0, 'true', TestStatus.XFAIL), # XFAIL is that fdot(NaN, 0.0...) produces 0.0 instead of NaN.
+    (('fdot4', ('vec4', a, b,   c,   1.0), d), ('fdph',  ('vec3', a, b, c), d), '!options->lower_fdph'),
+    (('fdot4', ('vec4', a, 0.0, 0.0, 0.0), b), ('fmul', a, 'b.x'), 'true', TestStatus.XFAIL), # XFAIL is that fdot(vec(-1.0, 0.0...), 0.0) produces -0.0 instead of 0.0.
+    (('fdot4', ('vec4', a, b,   0.0, 0.0), c), ('fdot2', ('vec2', a, b), c), 'true', TestStatus.XFAIL),
+    (('fdot4', ('vec4', a, b,   c,   0.0), d), ('fdot3', ('vec3', a, b, c), d), 'true', TestStatus.XFAIL),
+    (('fdot4', 'a(w_is_zero)', b), ('fdot3', 'a.xyz', 'b.xyz'), 'true', TestStatus.XFAIL), # XFAIL is that fdot((1,-1,0,0), (0,.12345,1,inf) produces -.12345 instead of -nan)
+    (('fdot4', 'a(z_is_zero)', b), ('fdot3', 'a.xyw', 'b.xyw'), 'true', TestStatus.XFAIL),
+    (('fdot4', 'a(y_is_zero)', b), ('fdot3', 'a.xzw', 'b.xzw'), 'true', TestStatus.XFAIL),
+    (('fdot4', 'a(x_is_zero)', b), ('fdot3', 'a.yzw', 'b.yzw'), 'true', TestStatus.XFAIL),
+    # (('fdot4', '#a(is_any_comp_nan)', b), NAN),
 
-   (('udot_2x16_uadd_sat', a, b, c), ('uadd_sat', udot_2x16_a_b, c), '!options->has_dot_2x16'),
-   (('sdot_2x16_iadd_sat', a, b, c), ('iadd_sat', sdot_2x16_a_b, c), '!options->has_dot_2x16'),
-])
+    # fdot5
+    # fdot8
+    # fdot16
+    # NaN propagation: Dot opcodes. If any component is NaN, replace it with NaN.
+    *[t for op in ['fdot2', 'fdot3', 'fdot4', 'fdot5', 'fdot8', 'fdot16'] for t in (
+        ((op, '#a(is_any_comp_nan)', b), NAN),
+    )],
 
-optimizations.extend([
-   (('fdph', a, b), ('fdot4', ('vec4', 'a.x', 'a.y', 'a.z', 1.0), b), 'options->lower_fdph'),
+    # sdot_2x16_iadd
+    (('sdot_2x16_iadd', a, 0, b), b),
+    (('sdot_2x16_iadd', '#a', '#b', c), ('iadd', ('sdot_2x16_iadd', a, b, 0), c)),
+    (('sdot_2x16_iadd', a, b, c), ('iadd', sdot_2x16_a_b, c), '!options->has_dot_2x16'),
 
-   (('fdot4', a, 0.0), 0.0, 'true', TestStatus.XFAIL), # XFAIL is that fdot(NaN, 0.0...) produces 0.0 instead of NaN.
-   (('fdot3', a, 0.0), 0.0, 'true', TestStatus.XFAIL),
-   (('fdot2', a, 0.0), 0.0, 'true', TestStatus.XFAIL),
+    # sdot_2x16_iadd_sat
+    (('sdot_2x16_iadd_sat', a, 0, b), b),
+    (('sdot_2x16_iadd_sat', '#a', '#b', c), ('iadd_sat', ('sdot_2x16_iadd', a, b, 0), c), '!options->lower_iadd_sat'),
+    (('sdot_2x16_iadd_sat', a, b, c), ('iadd_sat', sdot_2x16_a_b, c), '!options->has_dot_2x16'),
 
-   (('fdot4', ('vec4', a, b,   c,   1.0), d), ('fdph',  ('vec3', a, b, c), d), '!options->lower_fdph'),
-   (('fdot4', ('vec4', a, 0.0, 0.0, 0.0), b), ('fmul', a, 'b.x'), 'true', TestStatus.XFAIL), # XFAIL is that fdot(vec(-1.0, 0.0...), 0.0) produces -0.0 instead of 0.0.
-   (('fdot4', ('vec4', a, b,   0.0, 0.0), c), ('fdot2', ('vec2', a, b), c), 'true', TestStatus.XFAIL),
-   (('fdot4', ('vec4', a, b,   c,   0.0), d), ('fdot3', ('vec3', a, b, c), d), 'true', TestStatus.XFAIL),
-   (('fdot4', 'a(w_is_zero)', b), ('fdot3', 'a.xyz', 'b.xyz'), 'true', TestStatus.XFAIL), # XFAIL is that fdot((1,-1,0,0), (0,.12345,1,inf) produces -.12345 instead of -nan)
-   (('fdot4', 'a(z_is_zero)', b), ('fdot3', 'a.xyw', 'b.xyw'), 'true', TestStatus.XFAIL),
-   (('fdot4', 'a(y_is_zero)', b), ('fdot3', 'a.xzw', 'b.xzw'), 'true', TestStatus.XFAIL),
-   (('fdot4', 'a(x_is_zero)', b), ('fdot3', 'a.yzw', 'b.yzw'), 'true', TestStatus.XFAIL),
+    # sdot_4x8_iadd
+    (('sdot_4x8_iadd', a, 0, b), b),
+    # Try to let constant folding eliminate the dot-product part.  These are
+    # safe because the dot product cannot overflow 32 bits.
+    (('sdot_4x8_iadd', '#a', '#b', c), ('iadd', ('sdot_4x8_iadd', a, b, 0), c)),
+    (('sdot_4x8_iadd', a, b, c), ('iadd', sdot_4x8_a_b, c), '!options->has_sdot_4x8'),
 
-   (('fdot3', ('vec3', a, 0.0, 0.0), b), ('fmul', a, 'b.x'), 'true', TestStatus.XFAIL),
-   (('fdot3', ('vec3', a, b,   0.0), c), ('fdot2', ('vec2', a, b), c), 'true', TestStatus.XFAIL),
-   (('fdot3', 'a(x_is_zero)', b), ('fdot2', 'a.yz', 'b.yz'), 'true', TestStatus.XFAIL),
-   (('fdot3', 'a(y_is_zero)', b), ('fdot2', 'a.xz', 'b.xz'), 'true', TestStatus.XFAIL),
-   (('fdot3', 'a(z_is_zero)', b), ('fdot2', 'a.xy', 'b.xy'), 'true', TestStatus.XFAIL),
+    # sdot_4x8_iadd_sat
+    (('sdot_4x8_iadd_sat', a, 0, b), b),
+    (('sdot_4x8_iadd_sat', '#a', '#b', c), ('iadd_sat', ('sdot_4x8_iadd', a, b, 0), c), '!options->lower_iadd_sat'),
+    # For the signed dot-product, the largest positive value is 4*(-128*-128) =
+    # 0x10000, and the largest negative value is 4*(-128*127) = -0xfe00.  We
+    # don't have to worry about that intermediate result overflowing or
+    # underflowing.
+    (('sdot_4x8_iadd_sat', a, b, c), ('iadd_sat', ('sdot_4x8_iadd', a, b, 0), c), '!options->has_sdot_4x8_sat'),
 
-   (('fdot2', ('vec2', a, 0.0), b), ('fmul', a, 'b.x'), 'true', TestStatus.XFAIL),
-   (('fdot2', 'a(x_is_zero)', b), ('fmul', 'a.y', 'b.y'), 'true', TestStatus.XFAIL),
-   (('fdot2', 'a(y_is_zero)', b), ('fmul', 'a.x', 'b.x'), 'true', TestStatus.XFAIL),
-   (('fdot2', a, 1.0), ('fadd', 'a.x', 'a.y')),
-])
+    # sudot_4x8_iadd
+    # sudot_4x8_iadd is not commutative at all, so the patterns must be
+    # duplicated with zeros on each of the first positions.
+    (('sudot_4x8_iadd', a, 0, b), b),
+    (('sudot_4x8_iadd', 0, a, b), b),
+    (('sudot_4x8_iadd', '#a', '#b', c), ('iadd', ('sudot_4x8_iadd', a, b, 0), c)),
+    (('sudot_4x8_iadd', a, b, c), ('iadd', sudot_4x8_a_b, c), '!options->has_sudot_4x8'),
+
+    # sudot_4x8_iadd_sat
+    (('sudot_4x8_iadd_sat', a, 0, b), b),
+    (('sudot_4x8_iadd_sat', 0, a, b), b),
+    (('sudot_4x8_iadd_sat', '#a', '#b', c), ('iadd_sat', ('sudot_4x8_iadd', a, b, 0), c), '!options->lower_iadd_sat'),
+    (('sudot_4x8_iadd_sat', a, b, c), ('iadd_sat', ('sudot_4x8_iadd', a, b, 0), c), '!options->has_sudot_4x8_sat'),
+
+    # udot_2x16_uadd
+    (('udot_2x16_uadd', a, 0, b), b),
+    (('udot_2x16_uadd', '#a', '#b', c), ('iadd', ('udot_2x16_uadd', a, b, 0), c)),
+    (('udot_2x16_uadd', a, b, c), ('iadd', udot_2x16_a_b, c), '!options->has_dot_2x16'),
+
+    # udot_2x16_uadd_sat
+    (('udot_2x16_uadd_sat', a, 0, b), b),
+    (('udot_2x16_uadd_sat', '#a', '#b', c), ('uadd_sat', ('udot_2x16_uadd', a, b, 0), c), '!options->lower_uadd_sat'),
+    (('udot_2x16_uadd_sat', a, b, c), ('uadd_sat', udot_2x16_a_b, c), '!options->has_dot_2x16'),
+
+    # udot_4x8_uadd
+    (('udot_4x8_uadd', a, 0, b), b),
+    (('udot_4x8_uadd', '#a', '#b', c), ('iadd', ('udot_4x8_uadd', a, b, 0), c)),
+    (('udot_4x8_uadd', a, b, c), ('iadd', udot_4x8_a_b, c), '!options->has_udot_4x8'),
+
+    # udot_4x8_uadd_sat
+    (('udot_4x8_uadd_sat', a, 0, b), b),
+    (('udot_4x8_uadd_sat', '#a', '#b', c), ('uadd_sat', ('udot_4x8_uadd', a, b, 0), c), '!options->lower_uadd_sat'),
+    # For the unsigned dot-product, the largest possible value 4*(255*255) =
+    # 0x3f804, so we don't have to worry about that intermediate result
+    # overflowing.  0x100000000 - 0x3f804 = 0xfffc07fc.  If c is a constant
+    # that is less than 0xfffc07fc, then the result cannot overflow ever.
+    (('udot_4x8_uadd_sat', a, b, '#c(is_ult_0xfffc07fc)'), ('udot_4x8_uadd', a, b, c)),
+    (('udot_4x8_uadd_sat', a, b, c), ('uadd_sat', ('udot_4x8_uadd', a, b, 0), c), '!options->has_udot_4x8_sat'),
+]
+
+
+optimizations += [
+   (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
+   (('unpack_64_2x32_split_x', ('umul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
+]
 
 optimizations.extend(optimize_fcanonicalize)
 
@@ -3946,10 +3968,6 @@ for op in ['fcanonicalize']:
     optimizations += [
         ((op, ('bcsel', c, '#a', '#b')), ('bcsel', c, (op, a), (op, b))),
     ]
-
-# NaN propagation: Dot opcodes. If any component is NaN, replace it with NaN.
-for op in ['fdot2', 'fdot3', 'fdot4', 'fdot5', 'fdot8', 'fdot16']:
-    optimizations += [((op, '#a(is_any_comp_nan)', b), NAN)] # commutative
 
 # This section contains optimizations to propagate downsizing conversions of
 # constructed vectors into vectors of downsized components. Whether this is
