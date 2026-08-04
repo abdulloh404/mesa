@@ -1639,9 +1639,7 @@ dEQP-GLES2.functional.texture.wrap.mirror_clamp_linear_pot_rgba8888,Fail
 dEQP-GLES2.functional.texture.wrap.mirror_mirror_linear_pot_rgba8888,Fail
 dEQP-GLES2.functional.uniform_api.random.21,Fail
 dEQP-GLES2.functional.uniform_api.random.23,Fail
-dEQP-GLES2.functional.uniform_api.random.3,Fail
 dEQP-GLES2.functional.uniform_api.random.33,Fail
-dEQP-GLES2.functional.uniform_api.random.79,Fail
 dEQP-GLES2.functional.uniform_api.random.81,Fail
 dEQP-GLES2.functional.uniform_api.value.assigned.by_pointer.render.array_in_struct.int_ivec4_both,Fail
 dEQP-GLES2.functional.uniform_api.value.assigned.by_pointer.render.array_in_struct.mat4_mat2_both,Fail

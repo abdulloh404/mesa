@@ -283,8 +283,16 @@ fd_init_shader_caps(struct fd_screen *screen)
       caps->fp16_no_denorms = caps->fp16 && screen->gen < 8;
       caps->glsl_16bit_load_dst = true;
 
+      /* The a2xx fetch constant file is flat and shared: vertex buffer
+       * fetch constants live in slots 20 and up (fd2_emit_vertex_bufs),
+       * and vertex samplers are placed right after the fragment ones, so
+       * there are only 20 usable sampler slots in total.  A binding that
+       * reaches slot 20 overwrites the vertex buffer constants of every
+       * draw that follows.
+       */
       caps->max_texture_samplers =
-      caps->max_sampler_views = 16;
+      caps->max_sampler_views =
+         (is_a2xx(screen) && i == MESA_SHADER_VERTEX) ? 4 : 16;
 
       caps->supported_irs =
          (1 << PIPE_SHADER_IR_NIR) |
