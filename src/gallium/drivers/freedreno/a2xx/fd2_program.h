@@ -44,6 +44,7 @@ struct fd2_shader_stateobj {
    struct ir2_shader_variant variant[8];
 };
 
+bool fd2_program_variant_ok(struct fd_program_stateobj *prog);
 void fd2_program_emit(struct fd_context *ctx, struct fd_ringbuffer *ring,
                       struct fd_program_stateobj *prog) assert_dt;
 

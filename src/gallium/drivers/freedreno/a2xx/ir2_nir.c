@@ -286,7 +286,12 @@ ir2_instr_create(struct ir2_context *ctx, int type)
 {
    struct ir2_instr *instr;
 
-   assert(ctx->instr_count < ARRAY_SIZE(ctx->instr));
+   if (ctx->instr_count == ARRAY_SIZE(ctx->instr)) {
+      ctx->error = true;
+      memset(&ctx->instr_oom, 0, sizeof(ctx->instr_oom));
+      return &ctx->instr_oom;
+   }
+
    instr = &ctx->instr[ctx->instr_count++];
    instr->idx = ctx->instr_count - 1;
    instr->type = type;
@@ -917,8 +922,11 @@ emit_block(struct ir2_context *ctx, nir_block *block)
 
    ctx->block_idx = block->index;
 
-   nir_foreach_instr (instr, block)
+   nir_foreach_instr (instr, block) {
+      if (ctx->error)
+         return false;
       emit_instr(ctx, instr);
+   }
 
    if (!succs || !succs->index)
       return false;
@@ -1044,6 +1052,8 @@ emit_cf_list(struct ir2_context *ctx, struct exec_list *list)
 {
    bool ret = false;
    foreach_list_typed (nir_cf_node, node, node, list) {
+      if (ctx->error)
+         return false;
       ret = false;
       switch (node->type) {
       case nir_cf_node_block:
@@ -1214,6 +1224,9 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
    nir_metadata_require(fxn, nir_metadata_block_index);
    emit_cf_list(ctx, &fxn->body);
    /* TODO emit_block(ctx, fxn->end_block); */
+
+   if (ctx->error)
+      return;
 
    if (so->type == MESA_SHADER_VERTEX)
       extra_position_exports(ctx, binning);

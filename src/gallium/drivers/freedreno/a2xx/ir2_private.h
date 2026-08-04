@@ -176,6 +176,13 @@ struct ir2_context {
    struct ir2_instr instr[0x300];
    unsigned instr_count;
 
+   /* set when the shader needs more than the arrays above hold.  emission
+    * stops at the next block and the compile fails; instr_oom absorbs the
+    * writes the caller of ir2_instr_create() is already committed to making.
+    */
+   bool error;
+   struct ir2_instr instr_oom;
+
 
    struct ir2_sched_instr instr_sched[0x180];
    unsigned instr_sched_count;

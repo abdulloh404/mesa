@@ -177,7 +177,13 @@ ra_reg(struct ir2_context *ctx, struct ir2_reg *reg, int force_idx, bool export,
          }
       }
    }
-   assert(idx != 64); /* TODO ran out of register space.. */
+   if (idx == 64) {
+      /* out of register space.  leave the value unplaced and let the compile
+       * fail once this pass is done, rather than write past the file.
+       */
+      ctx->error = true;
+      return;
+   }
 
    /* update max_reg value */
    ctx->info->max_reg = MAX2(ctx->info->max_reg, (int)idx);

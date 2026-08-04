@@ -173,7 +173,11 @@ scalarize_case1(struct ir2_context *ctx, struct ir2_instr *instr, bool order)
    if (!sched)
       return false;
 
-   assert(ctx->instr_count < ARRAY_SIZE(ctx->instr));
+   if (ctx->instr_count == ARRAY_SIZE(ctx->instr)) {
+      ctx->error = true;
+      return false;
+   }
+
    ins = &ctx->instr[idx = ctx->instr_count++];
    ins->idx = idx;
    ins->type = IR2_ALU;
@@ -384,7 +388,10 @@ schedule_instrs(struct ir2_context *ctx)
          ra_reg(ctx, &ctx->input[idx], idx, false, 0);
 
    for (;;) {
-      assert(ctx->instr_sched_count < ARRAY_SIZE(ctx->instr_sched));
+      if (ctx->instr_sched_count == ARRAY_SIZE(ctx->instr_sched)) {
+         ctx->error = true;
+         return;
+      }
       sched = &ctx->instr_sched[ctx->instr_sched_count++];
       block_idx = sched_next(ctx, sched);
       if (block_idx < 0)
@@ -399,7 +406,10 @@ schedule_instrs(struct ir2_context *ctx)
       if (instr && instr->type == IR2_FETCH && instr->fetch.opc == TEX_FETCH &&
           instr->src_count == 2) {
          /* generate the SET_LOD instruction */
-         assert(ctx->instr_count < ARRAY_SIZE(ctx->instr));
+         if (ctx->instr_count == ARRAY_SIZE(ctx->instr)) {
+            ctx->error = true;
+            return;
+         }
          tex_lod = &ctx->instr[ctx->instr_count++];
          tex_lod->type = IR2_FETCH;
          tex_lod->block_idx = instr->block_idx;
@@ -422,7 +432,7 @@ schedule_instrs(struct ir2_context *ctx)
    ctx->instr_sched_count--;
 }
 
-void
+bool
 ir2_compile(struct fd2_shader_stateobj *so, unsigned variant,
             struct fd2_shader_stateobj *fp)
 {
@@ -440,6 +450,12 @@ ir2_compile(struct fd2_shader_stateobj *so, unsigned variant,
    /* convert nir to internal representation */
    ir2_nir_compile(&ctx, binning);
 
+   if (ctx.error) {
+      ralloc_free(ctx.ssa_map);
+      ralloc_free(ctx.reg);
+      return false;
+   }
+
    /* copy propagate srcs */
    cp_src(&ctx);
 
@@ -452,9 +468,19 @@ ir2_compile(struct fd2_shader_stateobj *so, unsigned variant,
    /* instruction order.. and vector->scalar conversions */
    schedule_instrs(&ctx);
 
+   /* register allocation runs out of the file the same way emission runs out
+    * of instructions, and has just as little to fall back on
+    */
+   if (ctx.error) {
+      ralloc_free(ctx.ssa_map);
+      ralloc_free(ctx.reg);
+      return false;
+   }
+
    /* finally, assemble to bitcode */
    assemble(&ctx, binning);
 
    ralloc_free(ctx.ssa_map);
    ralloc_free(ctx.reg);
+   return true;
 }

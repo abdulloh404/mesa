@@ -151,6 +151,12 @@ fd2_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *pinfo,
    if (!ctx->prog.fs || !ctx->prog.vs)
       return false;
 
+   /* a shader too big for the hardware has nowhere to be reported from here,
+    * and drawing with one that did not compile hangs the GPU
+    */
+   if (!fd2_program_variant_ok(&ctx->prog))
+      return false;
+
    if (pinfo->mode != MESA_PRIM_COUNT && !indirect && !pinfo->primitive_restart &&
        !u_trim_pipe_prim(pinfo->mode, (unsigned *)&pdraw->count))
       return false;

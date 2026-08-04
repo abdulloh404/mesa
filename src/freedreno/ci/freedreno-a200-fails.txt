@@ -383,8 +383,8 @@ dEQP-GLES2.functional.shaders.discard.static_loop_always,Fail
 dEQP-GLES2.functional.shaders.indexing.tmp_array.float_const_write_dynamic_read_fragment,Fail
 dEQP-GLES2.functional.shaders.indexing.tmp_array.vec2_const_write_dynamic_read_fragment,Fail
 dEQP-GLES2.functional.shaders.indexing.tmp_array.vec3_const_write_dynamic_read_fragment,Fail
-dEQP-GLES2.functional.shaders.indexing.tmp_array.vec4_const_write_dynamic_loop_read_fragment,Crash
-dEQP-GLES2.functional.shaders.indexing.tmp_array.vec4_const_write_dynamic_loop_read_vertex,Crash
+dEQP-GLES2.functional.shaders.indexing.tmp_array.vec4_const_write_dynamic_loop_read_fragment,Fail
+dEQP-GLES2.functional.shaders.indexing.tmp_array.vec4_const_write_dynamic_loop_read_vertex,Fail
 dEQP-GLES2.functional.shaders.indexing.tmp_array.vec4_const_write_dynamic_read_fragment,Fail
 dEQP-GLES2.functional.shaders.operator.selection.highp_float_fragment,Fail
 dEQP-GLES2.functional.shaders.operator.selection.highp_int_fragment,Fail
@@ -806,7 +806,6 @@ dEQP-GLES2.functional.texture.vertex.cube.wrap.repeat_clamp,Fail
 dEQP-GLES2.functional.texture.vertex.cube.wrap.repeat_mirror,Fail
 dEQP-GLES2.functional.texture.vertex.cube.wrap.repeat_repeat,Fail
 dEQP-GLES2.functional.uniform_api.random.21,Fail
-dEQP-GLES2.functional.uniform_api.random.23,Fail
 dEQP-GLES2.functional.uniform_api.random.81,Fail
 dEQP-GLES2.functional.uniform_api.value.assigned.by_pointer.render.array_in_struct.mat4_mat2_both,Fail
 dEQP-GLES2.functional.uniform_api.value.assigned.by_pointer.render.array_in_struct.mat4_mat2_fragment,Fail

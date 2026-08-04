@@ -83,7 +83,8 @@ fd2_shader_state_create(struct pipe_context *pctx,
 
    so->first_immediate = so->nir->num_uniforms;
 
-   ir2_compile(so, 0, NULL);
+   if (!ir2_compile(so, 0, NULL))
+      goto fail;
 
    /* Free FS NIR now.  VS NIR will need to stick around for the draw variant
     * later.
@@ -135,6 +136,29 @@ patch_fetches(struct fd_context *ctx, struct ir2_shader_info *info,
       instr->tex.const_idx = fd2_get_const_idx(ctx, tex, fi->tex.samp_id);
       instr->tex.src_swiz = fi->tex.src_swiz;
    }
+}
+
+/* the vertex shader is compiled per fragment shader it is linked with, and
+ * that only happens once it is drawn.  Do it here so a shader that cannot be
+ * compiled skips the draw, rather than being found out half way through
+ * emitting one.
+ */
+bool
+fd2_program_variant_ok(struct fd_program_stateobj *prog)
+{
+   struct fd2_shader_stateobj *vp = prog->vs, *fp = prog->fs;
+   unsigned variant;
+
+   for (variant = 1; variant < ARRAY_SIZE(vp->variant); variant++) {
+      if (!vp->variant[variant].info.sizedwords)
+         return ir2_compile(vp, variant, fp);
+
+      if (!memcmp(&vp->variant[variant].f, &fp->variant[0].f,
+                  sizeof(struct ir2_frag_linkage)))
+         return true;
+   }
+
+   return true;
 }
 
 void
