@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "compiler/glsl_types.h"
 #include "draw/draw_context.h"
 #include "pipe/p_defines.h"
 #include "pipe/p_screen.h"
@@ -839,7 +840,14 @@ panfrost_init_screen_caps(struct panfrost_screen *screen)
 
    caps->max_vertex_element_src_offset = 0xffff;
 
-   caps->texture_transfer_modes = 0;
+   /* Blit-based transfers need the bit-exact gl_FragCoord TXF path in
+    * u_blitter (see panfrost_create_context): the varying interpolator's
+    * ~2^-10 relative error shifts wide unscaled blits by whole texels.
+    * gl_FragCoord is only known exact on Bifrost+, so keep blit transfers
+    * off on Midgard.
+    */
+   caps->texture_transfer_modes =
+      dev->arch >= 6 ? PIPE_TEXTURE_TRANSFER_BLIT : 0;
 
    caps->device_type = PIPE_DEVICE_TYPE_INTEGRATED_GPU;
    caps->endianness = PIPE_ENDIAN_NATIVE;
@@ -960,6 +968,7 @@ panfrost_destroy_screen(struct pipe_screen *pscreen)
    panfrost_close_device(dev);
 
    disk_cache_destroy(screen->disk_cache);
+   glsl_type_singleton_decref();
    ralloc_free(pscreen);
 }
 
@@ -1047,6 +1056,12 @@ panfrost_create_screen(int fd, const struct pipe_screen_config *config,
       ralloc_free(screen);
       return NULL;
    }
+
+   /* Take a reference on the glsl types for shader compilation; every
+    * failure path below goes through panfrost_destroy_screen, which drops
+    * it.
+    */
+   glsl_type_singleton_init_or_ref();
 
    if (dev->debug & PAN_DBG_NO_AFBC)
       dev->has_afbc = false;
