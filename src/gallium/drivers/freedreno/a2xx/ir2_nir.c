@@ -573,7 +573,7 @@ output_slot(struct ir2_context *ctx, nir_intrinsic_instr *intr)
 
 static void
 store_output(struct ir2_context *ctx, nir_src src, unsigned slot,
-             unsigned ncomp)
+             unsigned ncomp, unsigned wrmask)
 {
    struct ir2_instr *instr;
    unsigned idx = 0;
@@ -601,9 +601,25 @@ store_output(struct ir2_context *ctx, nir_src src, unsigned slot,
       return;
    }
 
-   instr = instr_create_alu(ctx, nir_op_mov, ncomp);
-   instr->src[0] = make_src(ctx, src);
-   instr->alu.export = idx;
+   if (wrmask == BITFIELD_MASK(ncomp)) {
+      instr = instr_create_alu(ctx, nir_op_mov, ncomp);
+      instr->src[0] = make_src(ctx, src);
+      instr->alu.export = idx;
+      return;
+   }
+
+   /* nir can store an output in several partial writes, each with a full
+    * width source and a write mask.  Emit one masked export component per
+    * written lane, so the undefined lanes of one store don't overwrite
+    * the components another store provides.
+    */
+   u_foreach_bit (k, wrmask) {
+      instr = instr_create_alu(ctx, nir_op_mov, 1);
+      instr->src[0] = make_src(ctx, src);
+      swiz_merge_p(&instr->src[0].swizzle, swiz_set(k, 0));
+      instr->alu.write_mask = 1 << k;
+      instr->alu.export = idx;
+   }
 }
 
 static void
@@ -625,7 +641,7 @@ emit_intrinsic(struct ir2_context *ctx, nir_intrinsic_instr *intr)
       break;
    case nir_intrinsic_store_output:
       store_output(ctx, intr->src[0], output_slot(ctx, intr),
-                   intr->num_components);
+                   intr->num_components, nir_intrinsic_write_mask(intr));
       break;
    case nir_intrinsic_load_uniform:
       const_offset = nir_src_as_const_value(intr->src[0]);
