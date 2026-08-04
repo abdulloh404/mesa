@@ -45,6 +45,9 @@ enum nvk_debug {
 
    /* Disable image compression */
    NVK_DEBUG_NO_COMPRESSION = 1ull << 9,
+   
+   /* Print bound-tex maxwell/pascal info*/
+   NVK_DEBUG_TEX_HANDLES = 1ull << 10,
 };
 
 enum nvk_experimental {
