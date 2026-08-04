@@ -156,6 +156,7 @@ fd2_pipe2color(enum pipe_format format)
    case PIPE_FORMAT_R16G16_FLOAT:
       return COLORX_16_16_FLOAT;
    case PIPE_FORMAT_R16G16B16A16_FLOAT:
+   case PIPE_FORMAT_R16G16B16X16_FLOAT:
       return COLORX_16_16_16_16_FLOAT;
    case PIPE_FORMAT_R32_FLOAT:
       return COLORX_32_FLOAT;
