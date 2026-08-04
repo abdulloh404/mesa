@@ -636,8 +636,11 @@ emit_intrinsic(struct ir2_context *ctx, nir_intrinsic_instr *intr)
          instr->alu.scalar_opc = KILLNEs;
          instr->src[0] = make_src(ctx, intr->src[0]);
       } else {
-         instr->alu.scalar_opc = KILLEs;
-         instr->src[0] = ir2_zero(ctx);
+         /* KILLEs against a zero does not take effect, so use the form
+          * the conditional case already uses
+          */
+         instr->alu.scalar_opc = KILLNEs;
+         instr->src[0] = load_const(ctx, (float[]){1.0f}, 1);
       }
       instr->alu.export = -1;
       instr->src_count = 1;
