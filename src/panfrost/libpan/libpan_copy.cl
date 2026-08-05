@@ -62,4 +62,20 @@ panlib_copy_mem_indirect(global const uint32_t *cmd)
    }
 }
 #endif
+
+KERNEL(1)
+panlib_xfb_scatter_copy(global uint32_t *dst,
+                        global const uint32_t *src,
+                        global const uint32_t *index_map,
+                        uint32_t stride_words)
+{
+   uint32_t out_idx = cl_global_id.x;
+   uint32_t src_idx = index_map[out_idx];
+
+   uint32_t dst_off = out_idx * stride_words;
+   uint32_t src_off = src_idx * stride_words;
+
+   for (uint32_t w = 0; w < stride_words; w++)
+      dst[dst_off + w] = src[src_off + w];
+}
 #endif

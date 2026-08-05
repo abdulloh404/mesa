@@ -162,6 +162,26 @@ struct panvk_graphics_sysvals {
 
    struct panvk_input_attachment_info iam[INPUT_ATTACHMENT_MAP_SIZE];
 
+#if PAN_ARCH >= 10
+   /* Transform feedback output buffer addresses and state */
+   struct {
+      aligned_u64 buffers[4];
+      uint32_t num_vertices;
+      uint32_t _pad;
+      /* Per-buffer byte offsets: where in each buffer the current draw
+       * should start writing. Accumulated across draws in a begin/end pair.
+       */
+      aligned_u64 offsets[4];
+      /* Per-buffer sizes: maximum bytes available per buffer (for overflow
+       * clamping).
+       */
+      aligned_u64 buf_sizes[4];
+      /* Per-buffer strides in bytes. */
+      uint32_t strides[4];
+      uint32_t _pad2[4];
+   } xfb;
+#endif
+
 #if PAN_ARCH < 9
    /* gl_Layer on Bifrost is a bit of hack. We have to issue one draw per
     * layer, and filter primitives at the VS level.
@@ -384,6 +404,10 @@ struct panvk_shader_desc_info {
 struct panvk_shader_variant {
    struct pan_shader_info info;
 
+   /* XFB buffer strides in bytes (only valid for PANVK_VS_VARIANT_XFB) */
+   uint32_t xfb_strides[MAX_XFB_BUFFERS];
+
+
    union {
       struct {
          struct pan_compute_dim local_size;
@@ -432,6 +456,11 @@ enum panvk_vs_variant {
    /* Hardware vertex shader, when next stage is fragment */
    PANVK_VS_VARIANT_HW,
 
+#if PAN_ARCH >= 10
+   /* Transform feedback compute shader variant */
+   PANVK_VS_VARIANT_XFB,
+#endif
+
    PANVK_VS_VARIANTS,
 };
 
@@ -454,6 +483,9 @@ panvk_shader_num_variants(mesa_shader_stage stage)
 
 static const char *panvk_vs_shader_variant_name[] = {
    [PANVK_VS_VARIANT_HW] = NULL,
+#if PAN_ARCH >= 10
+   [PANVK_VS_VARIANT_XFB] = "xfb",
+#endif
 };
 
 static const char *
