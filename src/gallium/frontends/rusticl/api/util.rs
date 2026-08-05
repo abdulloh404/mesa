@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 use crate::api::icd::{ArcedCLObject, CLResult};
-use crate::api::types::*;
 use crate::core::event::*;
 use crate::core::queue::*;
 
@@ -513,11 +512,11 @@ pub fn bit_check<A: BitAnd<Output = A> + PartialEq + Default, B: Into<A>>(a: A, 
 // Taken from "Appendix D: Checking for Memory Copy Overlap"
 // src_offset and dst_offset are additions to support sub-buffers
 pub fn check_copy_overlap(
-    src_origin: &CLVec<usize>,
+    src_origin: &[usize; 3],
     src_offset: usize,
-    dst_origin: &CLVec<usize>,
+    dst_origin: &[usize; 3],
     dst_offset: usize,
-    region: &CLVec<usize>,
+    region: &[usize; 3],
     row_pitch: usize,
     slice_pitch: usize,
 ) -> bool {
@@ -565,6 +564,121 @@ pub fn check_copy_overlap(
 
     /* Otherwise src and dst overlap. */
     true
+}
+
+#[test]
+pub fn test_check_copy_overlap() {
+    fn brute_force(
+        src_origin: &[usize; 3],
+        src_offset: usize,
+        dst_origin: &[usize; 3],
+        dst_offset: usize,
+        region: &[usize; 3],
+        row_pitch: usize,
+        slice_pitch: usize,
+    ) -> bool {
+        let mut memory: Vec<bool> = Vec::new();
+
+        for z in 0..region[2] {
+            let z_offset = (z + src_origin[2]) * slice_pitch;
+            for y in 0..region[1] {
+                let y_offset = (y + src_origin[1]) * row_pitch;
+                for x in 0..region[0] {
+                    let x_offset = x + src_origin[0];
+                    let offset = z_offset + y_offset + x_offset + src_offset;
+                    assert!(memory.len() < offset + 1);
+                    memory.resize(offset + 1, false);
+                    memory[offset] = true;
+                }
+            }
+        }
+
+        for z in 0..region[2] {
+            let z_offset = (z + dst_origin[2]) * slice_pitch;
+            for y in 0..region[1] {
+                let y_offset = (y + dst_origin[1]) * row_pitch;
+                for x in 0..region[0] {
+                    let x_offset = x + dst_origin[0];
+                    let offset = z_offset + y_offset + x_offset + dst_offset;
+                    if matches!(memory.get(offset), Some(true)) {
+                        for src_z in 0..region[2] {
+                            let z_offset = (src_z + src_origin[2]) * slice_pitch;
+                            for src_y in 0..region[1] {
+                                let y_offset = (src_y + src_origin[1]) * row_pitch;
+                                for src_x in 0..region[0] {
+                                    let x_offset = src_x + src_origin[0];
+                                    let src_offset = z_offset + y_offset + x_offset + src_offset;
+                                    if offset == src_offset {
+                                        println!("overlap at {offset} in dst at {x}x{y}x{z} and src at {src_x}x{src_y}x{src_z}");
+                                    }
+                                }
+                            }
+                        }
+
+                        return true;
+                    }
+                }
+            }
+        }
+
+        false
+    }
+
+    fn test(
+        expected: bool,
+        src_origin: &[usize; 3],
+        src_offset: usize,
+        dst_origin: &[usize; 3],
+        dst_offset: usize,
+        region: &[usize; 3],
+        row_pitch: usize,
+        slice_pitch: usize,
+    ) -> bool {
+        let code = check_copy_overlap(
+            src_origin,
+            src_offset,
+            dst_origin,
+            dst_offset,
+            region,
+            row_pitch,
+            slice_pitch,
+        );
+
+        let brute_force = brute_force(
+            src_origin,
+            src_offset,
+            dst_origin,
+            dst_offset,
+            region,
+            row_pitch,
+            slice_pitch,
+        );
+
+        assert_eq!(brute_force, code);
+        expected == code
+    }
+
+    assert!(test(
+        false,
+        &[14, 0, 0],
+        0,
+        &[140, 5, 5],
+        0,
+        &[5, 5, 1],
+        438,
+        2190,
+    ));
+
+    assert!(test(
+        true,
+        &[14, 69, 100],
+        0,
+        &[176, 181, 171],
+        0,
+        &[224, 5, 226],
+        438,
+        2190,
+    ));
 }
 
 pub mod cl_slice {
