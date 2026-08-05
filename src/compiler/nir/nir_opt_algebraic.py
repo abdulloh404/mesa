@@ -3253,58 +3253,104 @@ for op in ['ieq', 'ine', 'uge', 'ult']:
 for op in ['feq', 'fneu', 'fge', 'flt']:
     optimizations.extend(skip_comp_upcast(op, 'float', op in ('feq', 'fneu')))
 
-# The next bit doesn't work on floats because the range checks would
-# get way too complicated.
-for t in ['int', 'uint']:
-    xeq = 'ieq'
-    xne = 'ine'
-    xge = '{0}ge'.format(t[0])
-    xlt = '{0}lt'.format(t[0])
+# Generic substitution helper (mirrors add_fabs_fneg()'s machinery): deep
+# replace the placeholder tokens in a nested-tuple rule with the values in
+# `replacements`.
+def replace(pattern, replacements):
+    if isinstance(pattern, tuple):
+        return tuple(replace(x, replacements) for x in pattern)
+    return replacements.get(pattern, pattern) if isinstance(pattern, str) else pattern
 
-    for N, M in itertools.product(type_sizes(t), repeat=2):
+def foreach_int_size(pattern):
+    """Instantiate `pattern`, a single (lhs, rhs, cond) template, for the
+    domain implied by its op over every (N, M) up-cast pair, ad-hoc replacing
+    the placeholder tokens with the size/bound values."""
+    op = pattern[0][0]
+    signed = op[0] == 'i'
+    results = []
+
+    for N, M in itertools.product(type_sizes('int'), repeat=2):
         if N == 1 or N >= M:
             continue
 
-        cond = 'true'
-        if N == 8:
-            cond = 'options->support_8bit_alu'
-        elif N == 16:
-            cond = 'options->support_16bit_alu'
-        x2xM = '{0}2{0}{1}'.format(t[0], M)
-        x2xN = '{0}2{0}{1}'.format(t[0], N)
-        aN = 'a@' + str(N)
-        bN = 'b@' + str(N)
+        cond = 'options->support_8bit_alu' if N == 8 else \
+               'options->support_16bit_alu' if N == 16 else 'true'
+        aN, bN = 'a@{0}'.format(N), 'b@{0}'.format(N)
 
-        if t == 'int':
-            xN_min = -(1 << (N - 1))
-            xN_max = (1 << (N - 1)) - 1
-        elif t == 'uint':
-            xN_min = 0
-            xN_max = (1 << N) - 1
+        if signed:
+            lo, hi = -(1 << (N - 1)), (1 << (N - 1)) - 1
         else:
-            assert False
+            lo, hi = 0, (1 << N) - 1
 
-        # If we're up-casting and comparing to a constant, we can unfold
-        # the comparison into a comparison with the shrunk down constant
-        # and a check that the constant fits in the smaller bit size.
-        optimizations += [
-            ((xeq, (x2xM, aN), '#b'),
-             ('iand', (xeq, a, (x2xN, b)), (xeq, (x2xM, (x2xN, b)), b)), cond),
-            ((xne, (x2xM, aN), '#b'),
-             ('ior', (xne, a, (x2xN, b)), (xne, (x2xM, (x2xN, b)), b)), cond),
-            ((xlt, (x2xM, aN), '#b'),
-             ('iand', (xlt, xN_min, b),
-                      ('ior', (xlt, xN_max, b), (xlt, a, (x2xN, b)))), cond),
-            ((xlt, '#a', (x2xM, bN)),
-             ('iand', (xlt, a, xN_max),
-                      ('ior', (xlt, a, xN_min), (xlt, (x2xN, a), b))), cond),
-            ((xge, (x2xM, aN), '#b'),
-             ('iand', (xge, xN_max, b),
-                      ('ior', (xge, xN_min, b), (xge, a, (x2xN, b)))), cond),
-            ((xge, '#a', (x2xM, bN)),
-             ('iand', (xge, a, xN_min),
-                      ('ior', (xge, a, xN_max), (xge, (x2xN, a), b))), cond),
-        ]
+        replacements = {
+            'i2iM': 'i2i{0}'.format(M), 'i2iN': 'i2i{0}'.format(N),
+            'u2uM': 'u2u{0}'.format(M), 'u2uN': 'u2u{0}'.format(N),
+            'aN': aN, 'bN': bN, 'lo': lo, 'hi': hi, 'cond': cond,
+        }
+        results.append(tuple(replace(elem, replacements) for elem in pattern))
+
+    return results
+
+# The next bit doesn't work on floats because the range checks would
+# get way too complicated.  These are only emitted for int/uint.  If we're
+# up-casting and comparing to a constant, we can unfold the comparison into a
+# comparison with the shrunk down constant and a check that the constant fits
+# in the smaller bit size.  Each rule is written with the op and the concrete
+# conversion family ('i2iM'/'i2iN' for int, 'u2uM'/'u2uN' for uint) inlined,
+# plus placeholder tokens ('aN', 'bN', 'lo', 'hi', 'cond') that are
+# substituted per (N, M).  eq/ne have one rule; the ordered ops have two.  lo/hi
+# are the smaller/larger bound of the small type; the *ge variants use the
+# swapped lo/hi order since they compare in the opposite direction.
+optimizations += [
+    *foreach_int_size(
+        (('ieq', ('i2iM', 'aN'), '#b'),
+         ('iand', ('ieq', a, ('i2iN', b)), ('ieq', ('i2iM', ('i2iN', b)), b)),
+         'cond')),
+    *foreach_int_size(
+        (('ieq', ('u2uM', 'aN'), '#b'),
+         ('iand', ('ieq', a, ('u2uN', b)), ('ieq', ('u2uM', ('u2uN', b)), b)),
+         'cond')),
+    *foreach_int_size(
+        (('ine', ('i2iM', 'aN'), '#b'),
+         ('ior', ('ine', a, ('i2iN', b)), ('ine', ('i2iM', ('i2iN', b)), b)),
+         'cond')),
+    *foreach_int_size(
+        (('ine', ('u2uM', 'aN'), '#b'),
+         ('ior', ('ine', a, ('u2uN', b)), ('ine', ('u2uM', ('u2uN', b)), b)),
+         'cond')),
+    *foreach_int_size(
+        (('ilt', ('i2iM', 'aN'), '#b'),
+         ('iand', ('ilt', 'lo', b), ('ior', ('ilt', 'hi', b), ('ilt', a, ('i2iN', b)))),
+         'cond')),
+    *foreach_int_size(
+        (('ilt', '#a', ('i2iM', 'bN')),
+         ('iand', ('ilt', a, 'hi'), ('ior', ('ilt', a, 'lo'), ('ilt', ('i2iN', a), b))),
+         'cond')),
+    *foreach_int_size(
+        (('ige', ('i2iM', 'aN'), '#b'),
+         ('iand', ('ige', 'hi', b), ('ior', ('ige', 'lo', b), ('ige', a, ('i2iN', b)))),
+         'cond')),
+    *foreach_int_size(
+        (('ige', '#a', ('i2iM', 'bN')),
+         ('iand', ('ige', a, 'lo'), ('ior', ('ige', a, 'hi'), ('ige', ('i2iN', a), b))),
+         'cond')),
+    *foreach_int_size(
+        (('ult', ('u2uM', 'aN'), '#b'),
+         ('iand', ('ult', 'lo', b), ('ior', ('ult', 'hi', b), ('ult', a, ('u2uN', b)))),
+         'cond')),
+    *foreach_int_size(
+        (('ult', '#a', ('u2uM', 'bN')),
+         ('iand', ('ult', a, 'hi'), ('ior', ('ult', a, 'lo'), ('ult', ('u2uN', a), b))),
+         'cond')),
+    *foreach_int_size(
+        (('uge', ('u2uM', 'aN'), '#b'),
+         ('iand', ('uge', 'hi', b), ('ior', ('uge', 'lo', b), ('uge', a, ('u2uN', b)))),
+         'cond')),
+    *foreach_int_size(
+        (('uge', '#a', ('u2uM', 'bN')),
+         ('iand', ('uge', a, 'lo'), ('ior', ('uge', a, 'hi'), ('uge', ('u2uN', a), b))),
+         'cond')),
+]
 
 # Convert masking followed by signed downcast to just unsigned downcast
 optimizations += [
