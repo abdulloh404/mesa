@@ -3397,9 +3397,212 @@ optimizations += [
     (('extract_u8(only_lower_8_bits_used)', a, 0), a),
 ]
 
+# Pack / unpack optimization patterns
 optimizations += [
-   (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
-   (('unpack_64_2x32_split_x', ('umul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
+    # pack_32_2x16
+    (('pack_32_2x16', ('vec2', ('unpack_32_2x16_split_x', a), ('unpack_32_2x16_split_y', a))), a),
+    (('pack_32_2x16', ('unpack_32_2x16', a)), a),
+
+    # pack_32_2x16_split
+    (('pack_32_2x16_split', ('unpack_32_2x16_split_x', a), ('unpack_32_2x16_split_y', a)), a),
+    (('pack_32_2x16_split', ('unpack_32_2x16', a), ('unpack_32_2x16.y', a)), a),
+    (('pack_32_2x16_split', a, b), ('ior', ('u2u32', a), ('ishl', ('u2u32', b), 16)), 'options->lower_pack_32_2x16_split || options->lower_pack_split'),
+    (('pack_32_2x16_split', 'a(is_undef)', ('bcsel', b, '#c', d)),
+     ('bcsel', b, ('pack_32_2x16_split', 0, c), ('pack_32_2x16_split', a, d)),
+     'true', TestStatus.UNSUPPORTED),
+    (('pack_32_2x16_split', 'a(is_undef)', ('bcsel', b, c, '#d')),
+     ('bcsel', b, ('pack_32_2x16_split', a, c), ('pack_32_2x16_split', 0, d)),
+     'true', TestStatus.UNSUPPORTED),
+
+    # pack_32_4x8
+    (('pack_32_4x8', ('unpack_32_4x8', a)), a),
+
+    # pack_64_2x32
+    (('pack_64_2x32', ('vec2', ('unpack_64_2x32_split_x', a), ('unpack_64_2x32_split_y', a))), a),
+    (('pack_64_2x32', ('unpack_64_2x32', a)), a),
+    (('pack_64_2x32', ('vec2', ('pack_32_2x16_split', a, b), ('pack_32_2x16_split', c, d))),
+     ('pack_64_4x16', ('vec4', a, b, c, d)), '!options->lower_pack_64_4x16'),
+    (('pack_64_2x32', ('vec2', ('pack_32_2x16', ('vec2', a, b)), ('pack_32_2x16', ('vec2', c, d)))),
+     ('pack_64_4x16', ('vec4', a, b, c, d)), '!options->lower_pack_64_4x16'),
+
+    # pack_64_2x32_split
+    (('pack_64_2x32_split', ('unpack_64_2x32_split_x', a), ('unpack_64_2x32_split_y', a)), a),
+    (('pack_64_2x32_split', ('unpack_64_2x32', a), ('unpack_64_2x32.y', a)), a),
+    (('pack_64_2x32_split', ('pack_32_2x16_split', a, b), ('pack_32_2x16_split', c, d)),
+     ('pack_64_4x16', ('vec4', a, b, c, d)), '!options->lower_pack_64_4x16'),
+    (('pack_64_2x32_split', a, b), ('ior', ('u2u64', a), ('ishl', ('u2u64', b), 32)), 'options->lower_pack_64_2x32_split'),
+
+    # pack_64_4x16
+    (('pack_64_4x16', ('unpack_64_4x16', a)), a),
+
+    # pack_double_2x32_dxil
+    (('pack_double_2x32_dxil', ('unpack_double_2x32_dxil', a)), a),
+
+    # pack_half_2x16_rtz_split
+    (('pack_half_2x16_rtz_split', ('fmax(is_used_once)', a, '#b'), ('fmax(is_used_once)', c, '#d')),
+     ('pack_32_2x16', ('fmax', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', a, c)), ('unpack_32_2x16', ('pack_half_2x16_rtz_split', b, d)))),
+     'options->vectorize_vec2_16bit'),
+    (('pack_half_2x16_rtz_split', ('fmin(is_used_once)', a, '#b'), ('fmin(is_used_once)', c, '#d')),
+     ('pack_32_2x16', ('fmin', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', a, c)), ('unpack_32_2x16', ('pack_half_2x16_rtz_split', b, d)))),
+     'options->vectorize_vec2_16bit'),
+    (('pack_half_2x16_rtz_split', ('fneg(is_used_once)', ('fmax(is_used_once)', a, '#b')), ('fneg(is_used_once)', ('fmax(is_used_once)', c, '#d'))),
+     ('pack_32_2x16', ('fmin', ('fneg', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', a, c))), ('fneg', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', b, d))))),
+     'options->vectorize_vec2_16bit'),
+    (('pack_half_2x16_rtz_split', ('fneg(is_used_once)', ('fmin(is_used_once)', a, '#b')), ('fneg(is_used_once)', ('fmin(is_used_once)', c, '#d'))),
+     ('pack_32_2x16', ('fmax', ('fneg', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', a, c))), ('fneg', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', b, d))))),
+     'options->vectorize_vec2_16bit'),
+    (('pack_half_2x16_rtz_split', ('bcsel(is_used_once)', a, b, '#c'), ('bcsel(is_used_once)', a, d, '#e')),
+     ('bcsel', a, ('pack_half_2x16_rtz_split', b, d), ('pack_half_2x16_rtz_split', c, e))),
+    (('pack_half_2x16_rtz_split', ('bcsel(is_used_once)', a, '#b', c), ('bcsel(is_used_once)', a, '#d', e)),
+     ('bcsel', a, ('pack_half_2x16_rtz_split', b, d), ('pack_half_2x16_rtz_split', c, e))),
+    (('pack_half_2x16_rtz_split', ('b2f', 'a@1'), ('b2f', a)), ('bcsel', a, 0x3c003c00, 0)),
+    (('pack_half_2x16_rtz_split', ('f2f32', 'a@16'), b), ('pack_32_2x16', ('vec2', ('fcanonicalize', a), ('f2f16_rtz', b)))),
+    (('pack_half_2x16_rtz_split', a, ('f2f32', 'b@16')), ('pack_32_2x16', ('vec2', ('f2f16_rtz', a), ('fcanonicalize', b)))),
+
+    # pack_half_2x16_split
+    (('pack_half_2x16_split', a, b), ('pack_half_2x16_rtz_split', a, b), 'options->has_pack_half_2x16_rtz'),
+    (('pack_half_2x16_split', 'a@32', 'b@32'),
+     ('ior', ('ishl', ('u2u32', ('f2f16', b)), 16), ('u2u32', ('f2f16', a))),
+     'options->lower_pack_split'),
+
+    # pack_snorm_2x16
+     (('pack_snorm_2x16', 'v'),
+      ('pack_uvec2_to_uint',
+         ('f2i32', ('fround_even', ('fmul', ('fmin', 1.0, ('fmax', -1.0, 'v')), 32767.0)))),
+      'options->lower_pack_snorm_2x16'),
+
+    # pack_snorm_4x8
+     (('pack_snorm_4x8', 'v'),
+      ('pack_uvec4_to_uint',
+         ('f2i32', ('fround_even', ('fmul', ('fmin', 1.0, ('fmax', -1.0, 'v')), 127.0)))),
+      'options->lower_pack_snorm_4x8 && !options->has_pack_32_4x8'),
+     (('pack_snorm_4x8', 'v'),
+      ('pack_32_4x8',
+         ('f2i8', ('fround_even', ('fmul', ('fmin', 1.0, ('fmax', -1.0, 'v')), 127.0)))),
+      'options->lower_pack_snorm_4x8 && options->has_pack_32_4x8'),
+
+    # pack_uint_2x16
+    (('pack_uint_2x16', ('vec2', ('pack_half_2x16_rtz_split', a, 0), ('pack_half_2x16_rtz_split', b, 0))), ('pack_half_2x16_rtz_split', a, b)),
+
+    # pack_unorm_2x16
+    (('pack_unorm_2x16', 'v'),
+     ('pack_uvec2_to_uint',
+        ('f2u32', ('fround_even', ('fmul', ('fsat', 'v'), 65535.0)))),
+     'options->lower_pack_unorm_2x16'),
+
+    # pack_unorm_4x8
+    (('pack_unorm_4x8', 'v'),
+     ('pack_uvec4_to_uint',
+        ('f2u32', ('fround_even', ('fmul', ('fsat', 'v'), 255.0)))),
+     'options->lower_pack_unorm_4x8 && !options->has_pack_32_4x8'),
+    (('pack_unorm_4x8', 'v'),
+     ('pack_32_4x8',
+        ('f2u8', ('fround_even', ('fmul', ('fsat', 'v'), 255.0)))),
+     'options->lower_pack_unorm_4x8 && options->has_pack_32_4x8'),
+
+    # unpack_32_2x16
+    (('unpack_32_2x16', ('pack_32_2x16_split', a, b)), ('vec2', a, b)),
+    (('unpack_32_2x16', ('pack_32_2x16', a)), a),
+    (('unpack_32_2x16', ('extract_u16', a, 0)), ('vec2', ('unpack_32_2x16.x', a), 0)),
+    (('unpack_32_2x16', ('extract_u16', a, 1)), ('vec2', ('unpack_32_2x16.y', a), 0)),
+
+    # unpack_32_2x16_split_x
+    (('unpack_32_2x16_split_x', ('pack_32_2x16_split', a, b)), a),
+    (('unpack_32_2x16_split_x', ('pack_32_2x16', a)), 'a.x'),
+    (('unpack_32_2x16_split_x', ('u2u32', 'a@16')), a),
+    (('unpack_32_2x16_split_x', ('i2i32', 'a@16')), a),
+    (('unpack_32_2x16_split_x', a), ('u2u16', a), 'options->lower_unpack_32_2x16_split || options->lower_pack_split'),
+    # Useless masking before unpacking
+    (('unpack_32_2x16_split_x', ('iand', a, 0xffff)), ('unpack_32_2x16_split_x', a)),
+    (('unpack_32_2x16_split_x', ('extract_u16', a, 0)), ('unpack_32_2x16_split_x', a)),
+    (('unpack_32_2x16_split_x', ('extract_u16', a, 1)), ('unpack_32_2x16_split_y', a)),
+
+    # unpack_32_2x16_split_y
+    (('unpack_32_2x16_split_y', ('pack_32_2x16_split', a, b)), b),
+    (('unpack_32_2x16_split_y', ('pack_32_2x16', a)), 'a.y'),
+    (('unpack_32_2x16_split_y', ('i2i32(is_used_once)', 'a@16')), ('ishr', a, 15)),
+    (('unpack_32_2x16_split_y', a), ('u2u16', ('ushr', a, 16)), 'options->lower_unpack_32_2x16_split || options->lower_pack_split'),
+    (('unpack_32_2x16_split_y', ('iand', a, 0xffff0000)), ('unpack_32_2x16_split_y', a)),
+
+    # unpack_32_4x8
+    (('unpack_32_4x8', ('pack_32_4x8', a)), a),
+
+    # unpack_64_2x32
+    (('unpack_64_2x32', ('pack_64_2x32_split', a, b)), ('vec2', a, b)),
+    (('unpack_64_2x32', ('pack_64_2x32', a)), a),
+
+    # unpack_64_2x32_split_x
+    (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
+    (('unpack_64_2x32_split_x', ('umul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
+
+    (('unpack_64_2x32_split_x', ('pack_64_2x32_split', a, b)), a),
+    (('unpack_64_2x32_split_x', ('pack_64_2x32', a)), 'a.x'),
+    (('unpack_64_2x32_split_x', ('u2u64', 'a@32')), a),
+    (('unpack_64_2x32_split_x', ('i2i64', 'a@32')), a),
+    (('unpack_64_2x32_split_x', a), ('u2u32', a), 'options->lower_unpack_64_2x32_split'),
+    (('unpack_64_2x32_split_x', ('ushr', a, 32)), ('unpack_64_2x32_split_y', a), '!options->lower_unpack_64_2x32_split'),
+    # Useless masking before unpacking
+    (('unpack_64_2x32_split_x', ('iand', a, 0xffffffff)), ('unpack_64_2x32_split_x', a)),
+    (('unpack_64_2x32_split_x', ('iadd(is_used_once)', 'a@64', b)),
+     ('iadd', ('u2u32', a), ('u2u32', b))),
+    (('unpack_64_2x32_split_x', ('imul(is_used_once)', 'a@64', b)),
+     ('imul', ('u2u32', a), ('u2u32', b))),
+
+    # unpack_64_2x32_split_y
+    (('unpack_64_2x32_split_y', ('pack_64_2x32_split', a, b)), b),
+    (('unpack_64_2x32_split_y', ('pack_64_2x32', a)), 'a.y'),
+    (('unpack_64_2x32_split_y', ('i2i64(is_used_once)', 'a@32')), ('ishr', a, 31)),
+    (('unpack_64_2x32_split_y', ('u2u64', 'a@1')), 0),
+    (('unpack_64_2x32_split_y', ('u2u64', 'a@8')), 0),
+    (('unpack_64_2x32_split_y', ('u2u64', 'a@16')), 0),
+    (('unpack_64_2x32_split_y', ('u2u64', 'a@32')), 0), # Don't do that for u64 -> u64
+    (('unpack_64_2x32_split_y', a), ('u2u32', ('ushr', a, 32)), 'options->lower_unpack_64_2x32_split'),
+    (('unpack_64_2x32_split_y', ('iand', a, 0xffffffff00000000)), ('unpack_64_2x32_split_y', a)),
+
+    # unpack_64_4x16
+    (('unpack_64_4x16', ('pack_64_4x16', a)), a),
+    (('unpack_64_4x16', ('pack_64_2x32', ('vec2', ('pack_32_2x16_split', a, b), ('pack_32_2x16_split', c, d)))), ('vec4', a, b, c, d)),
+    (('unpack_64_4x16', ('pack_64_2x32_split', ('pack_32_2x16_split', a, b), ('pack_32_2x16_split', c, d))), ('vec4', a, b, c, d)),
+
+    # unpack_double_2x32_dxil
+    (('unpack_double_2x32_dxil', ('pack_double_2x32_dxil', a)), a),
+
+    # unpack_snorm_2x16
+    (('unpack_snorm_2x16', 'v'),
+     ('fmin', 1.0, ('fmax', -1.0, ('fdiv', ('i2f', ('vec2', ('extract_i16', 'v', 0),
+                                                            ('extract_i16', 'v', 1))),
+                                           32767.0))),
+     'options->lower_unpack_snorm_2x16'),
+
+    # unpack_snorm_4x8
+    (('unpack_snorm_4x8', 'v'),
+     ('fmin', 1.0, ('fmax', -1.0, ('fdiv', ('i2f', ('vec4', ('extract_i8', 'v', 0),
+                                                            ('extract_i8', 'v', 1),
+                                                            ('extract_i8', 'v', 2),
+                                                            ('extract_i8', 'v', 3))),
+                                           127.0))),
+     'options->lower_unpack_snorm_4x8'),
+
+    # unpack_unorm_2x16
+    (('unpack_unorm_2x16', 'v'),
+     ('fdiv', ('u2f32', ('vec2', ('extract_u16', 'v', 0),
+                                  ('extract_u16', 'v', 1))),
+              65535.0),
+     'options->lower_unpack_unorm_2x16'),
+
+    # unpack_unorm_4x8
+    (('unpack_unorm_4x8', 'v'),
+     ('fdiv', ('u2f32', ('vec4', ('extract_u8', 'v', 0),
+                                  ('extract_u8', 'v', 1),
+                                  ('extract_u8', 'v', 2),
+                                  ('extract_u8', 'v', 3))),
+              255.0),
+     'options->lower_unpack_unorm_4x8'),
+
+    # vec2
+    # hand-rolled iadd64
+    (('vec2', ('iadd@32', a, c), ('iadd', ('iadd', b, d), ('uadd_carry', a, c))),
+      ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
 ]
 
 optimizations.extend(optimize_fcanonicalize)
@@ -3596,48 +3799,7 @@ for op in ['fadd', 'fmul']:
         (('f2fmp', (f'{op}(is_used_once,contract)', ('f2f32', 'a@16'), ('f2f32', 'b@16'))), (op, a, b), 'true', TestStatus.UNSUPPORTED),
     ]
 
-# Packing and then unpacking does nothing
-for pack, bits, compbits in [('pack_64_2x32', 64, 32), ('pack_32_2x16', 32, 16)]:
-    unpack = 'un' + pack
-    optimizations += [
-        ((unpack + '_split_x', (pack + '_split', a, b)), a),
-        ((unpack + '_split_y', (pack + '_split', a, b)), b),
-        ((unpack + '_split_x', (pack, a)), 'a.x'),
-        ((unpack + '_split_y', (pack, a)), 'a.y'),
-        ((unpack + '_split_x', ('u2u' + str(bits), 'a@' + str(compbits))), a),
-        ((unpack + '_split_x', ('i2i' + str(bits), 'a@' + str(compbits))), a),
-        ((unpack + '_split_y', ('i2i' + str(bits) + '(is_used_once)', 'a@' + str(compbits))), ('ishr', a, compbits - 1)),
-        ((unpack, (pack + '_split', a, b)), ('vec2', a, b)),
-        ((unpack, (pack, a)), a),
-        ((pack + '_split', (unpack + '_split_x', a), (unpack + '_split_y', a)), a),
-        ((pack + '_split', (unpack, a), (unpack + '.y', a)), a),
-        ((pack, ('vec2', (unpack + '_split_x', a), (unpack + '_split_y', a))), a),
-        ((pack, (unpack, a)), a),
-    ]
-
 optimizations.extend([
-   (('unpack_64_2x32_split_y', ('u2u64', 'a@1')), 0),
-   (('unpack_64_2x32_split_y', ('u2u64', 'a@8')), 0),
-   (('unpack_64_2x32_split_y', ('u2u64', 'a@16')), 0),
-   (('unpack_64_2x32_split_y', ('u2u64', 'a@32')), 0), # Don't do that for u64 -> u64
-   (('unpack_double_2x32_dxil', ('pack_double_2x32_dxil', a)), a),
-   (('pack_double_2x32_dxil', ('unpack_double_2x32_dxil', a)), a),
-
-   (('unpack_64_4x16', ('pack_64_4x16', a)), a),
-   (('pack_64_4x16', ('unpack_64_4x16', a)), a),
-   (('unpack_32_4x8', ('pack_32_4x8', a)), a),
-   (('pack_32_4x8', ('unpack_32_4x8', a)), a),
-
-   (('unpack_64_4x16', ('pack_64_2x32', ('vec2', ('pack_32_2x16_split', a, b), ('pack_32_2x16_split', c, d)))), ('vec4', a, b, c, d)),
-   (('unpack_64_4x16', ('pack_64_2x32_split', ('pack_32_2x16_split', a, b), ('pack_32_2x16_split', c, d))), ('vec4', a, b, c, d)),
-
-   (('pack_64_2x32_split', ('pack_32_2x16_split', a, b), ('pack_32_2x16_split', c, d)),
-    ('pack_64_4x16', ('vec4', a, b, c, d)), '!options->lower_pack_64_4x16'),
-   (('pack_64_2x32', ('vec2', ('pack_32_2x16_split', a, b), ('pack_32_2x16_split', c, d))),
-    ('pack_64_4x16', ('vec4', a, b, c, d)), '!options->lower_pack_64_4x16'),
-   (('pack_64_2x32', ('vec2', ('pack_32_2x16', ('vec2', a, b)), ('pack_32_2x16', ('vec2', c, d)))),
-    ('pack_64_4x16', ('vec4', a, b, c, d)), '!options->lower_pack_64_4x16'),
-
    # Common pattern in many Vulkan CTS tests that read 8-bit integers from a
    # storage buffer.
    (('u2u8', ('extract_u16', a, 1)), ('u2u8', ('extract_u8', a, 2)), '!options->lower_extract_byte'),
@@ -3664,41 +3826,13 @@ optimizations.extend([
    (('i2i32', ('i2i16', 'a@32')), ('extract_i16', a, 0), '!options->lower_extract_word'),
    (('i2i32', ('u2u16', 'a@32')), ('extract_i16', a, 0), '!options->lower_extract_word'),
 
-   # Lower pack/unpack
-   (('pack_64_2x32_split', a, b), ('ior', ('u2u64', a), ('ishl', ('u2u64', b), 32)), 'options->lower_pack_64_2x32_split'),
-   (('pack_32_2x16_split', a, b), ('ior', ('u2u32', a), ('ishl', ('u2u32', b), 16)), 'options->lower_pack_32_2x16_split || options->lower_pack_split'),
-   (('pack_half_2x16_split', a, b), ('pack_half_2x16_rtz_split', a, b), 'options->has_pack_half_2x16_rtz'),
-   (('unpack_64_2x32_split_x', a), ('u2u32', a), 'options->lower_unpack_64_2x32_split'),
-   (('unpack_64_2x32_split_y', a), ('u2u32', ('ushr', a, 32)), 'options->lower_unpack_64_2x32_split'),
-   (('unpack_32_2x16_split_x', a), ('u2u16', a), 'options->lower_unpack_32_2x16_split || options->lower_pack_split'),
-   (('unpack_32_2x16_split_y', a), ('u2u16', ('ushr', a, 16)), 'options->lower_unpack_32_2x16_split || options->lower_pack_split'),
-
-   (('unpack_64_2x32_split_x', ('ushr', a, 32)), ('unpack_64_2x32_split_y', a), '!options->lower_unpack_64_2x32_split'),
    (('u2u32', ('ushr', 'a@64', 32)), ('unpack_64_2x32_split_y', a), '!options->lower_unpack_64_2x32_split'),
-
-   # Useless masking before unpacking
-   (('unpack_32_2x16_split_x', ('iand', a, 0xffff)), ('unpack_32_2x16_split_x', a)),
-   (('unpack_64_2x32_split_x', ('iand', a, 0xffffffff)), ('unpack_64_2x32_split_x', a)),
-   (('unpack_32_2x16_split_y', ('iand', a, 0xffff0000)), ('unpack_32_2x16_split_y', a)),
-   (('unpack_64_2x32_split_y', ('iand', a, 0xffffffff00000000)), ('unpack_64_2x32_split_y', a)),
-
-   (('unpack_32_2x16_split_x', ('extract_u16', a, 0)), ('unpack_32_2x16_split_x', a)),
-   (('unpack_32_2x16_split_x', ('extract_u16', a, 1)), ('unpack_32_2x16_split_y', a)),
-
-   (('pack_uint_2x16', ('vec2', ('pack_half_2x16_rtz_split', a, 0), ('pack_half_2x16_rtz_split', b, 0))), ('pack_half_2x16_rtz_split', a, b)),
-
-   (('unpack_32_2x16', ('extract_u16', a, 0)), ('vec2', ('unpack_32_2x16.x', a), 0)),
-   (('unpack_32_2x16', ('extract_u16', a, 1)), ('vec2', ('unpack_32_2x16.y', a), 0)),
 
    # Reduce intermediate precision with int64.
    (('u2u32', ('iadd(is_used_once)', 'a@64', b)),
     ('iadd', ('u2u32', a), ('u2u32', b))),
-   (('unpack_64_2x32_split_x', ('iadd(is_used_once)', 'a@64', b)),
-    ('iadd', ('u2u32', a), ('u2u32', b))),
 
    (('u2u32', ('imul(is_used_once)', 'a@64', b)),
-    ('imul', ('u2u32', a), ('u2u32', b))),
-   (('unpack_64_2x32_split_x', ('imul(is_used_once)', 'a@64', b)),
     ('imul', ('u2u32', a), ('u2u32', b))),
 
    # Redundant trip through 8-bit
@@ -3714,70 +3848,8 @@ optimizations.extend([
 ])
 
 optimizations.extend([
-   # hand-rolled iadd64
-   (('vec2', ('iadd@32', a, c), ('iadd', ('iadd', b, d), ('uadd_carry', a, c))),
-     ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
-
    (('b2i32', ('ine', ('ubfe', a, b, 1), 0)), ('ubfe', a, b, 1)),
    (('b2i32', ('ine', ('ibfe', a, b, 1), 0)), ('ubfe', a, b, 1)), # ubfe in the replacement is correct
-
-    (('pack_unorm_2x16', 'v'),
-     ('pack_uvec2_to_uint',
-        ('f2u32', ('fround_even', ('fmul', ('fsat', 'v'), 65535.0)))),
-     'options->lower_pack_unorm_2x16'),
-
-    (('pack_unorm_4x8', 'v'),
-     ('pack_uvec4_to_uint',
-        ('f2u32', ('fround_even', ('fmul', ('fsat', 'v'), 255.0)))),
-     'options->lower_pack_unorm_4x8 && !options->has_pack_32_4x8'),
-
-    (('pack_unorm_4x8', 'v'),
-     ('pack_32_4x8',
-        ('f2u8', ('fround_even', ('fmul', ('fsat', 'v'), 255.0)))),
-     'options->lower_pack_unorm_4x8 && options->has_pack_32_4x8'),
-
-    (('pack_snorm_2x16', 'v'),
-     ('pack_uvec2_to_uint',
-        ('f2i32', ('fround_even', ('fmul', ('fmin', 1.0, ('fmax', -1.0, 'v')), 32767.0)))),
-     'options->lower_pack_snorm_2x16'),
-
-    (('pack_snorm_4x8', 'v'),
-     ('pack_uvec4_to_uint',
-        ('f2i32', ('fround_even', ('fmul', ('fmin', 1.0, ('fmax', -1.0, 'v')), 127.0)))),
-     'options->lower_pack_snorm_4x8 && !options->has_pack_32_4x8'),
-
-    (('pack_snorm_4x8', 'v'),
-     ('pack_32_4x8',
-        ('f2i8', ('fround_even', ('fmul', ('fmin', 1.0, ('fmax', -1.0, 'v')), 127.0)))),
-     'options->lower_pack_snorm_4x8 && options->has_pack_32_4x8'),
-
-    (('unpack_unorm_2x16', 'v'),
-     ('fdiv', ('u2f32', ('vec2', ('extract_u16', 'v', 0),
-                                  ('extract_u16', 'v', 1))),
-              65535.0),
-     'options->lower_unpack_unorm_2x16'),
-
-    (('unpack_unorm_4x8', 'v'),
-     ('fdiv', ('u2f32', ('vec4', ('extract_u8', 'v', 0),
-                                  ('extract_u8', 'v', 1),
-                                  ('extract_u8', 'v', 2),
-                                  ('extract_u8', 'v', 3))),
-              255.0),
-     'options->lower_unpack_unorm_4x8'),
-
-    (('unpack_snorm_2x16', 'v'),
-     ('fmin', 1.0, ('fmax', -1.0, ('fdiv', ('i2f', ('vec2', ('extract_i16', 'v', 0),
-                                                            ('extract_i16', 'v', 1))),
-                                           32767.0))),
-     'options->lower_unpack_snorm_2x16'),
-
-    (('unpack_snorm_4x8', 'v'),
-     ('fmin', 1.0, ('fmax', -1.0, ('fdiv', ('i2f', ('vec4', ('extract_i8', 'v', 0),
-                                                            ('extract_i8', 'v', 1),
-                                                            ('extract_i8', 'v', 2),
-                                                            ('extract_i8', 'v', 3))),
-                                           127.0))),
-     'options->lower_unpack_snorm_4x8'),
 
     # f2u32(fmul(unpack_*norm_*)). These are exact replacements.
     # 0x37800080 = 1.0 / 65535.0
@@ -3795,10 +3867,6 @@ optimizations.extend([
     (('f2u32', ('fmul', ('fmin', 1.0, ('fmax', -1.0, ('fmul', ('i2f32', ('extract_i8', 'a@32', b)), 0x3c010204))), 127.0)),
      ('imax', ('extract_i8', a, b), -127),
      '!nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
-
-   (('pack_half_2x16_split', 'a@32', 'b@32'),
-    ('ior', ('ishl', ('u2u32', ('f2f16', b)), 16), ('u2u32', ('f2f16', a))),
-    'options->lower_pack_split'),
 
    # Optimize vec2 unsigned comparison predicates to usub_sat with clamp.
    (('b2i16', ('vec2', ('ult', 'a@16', b), ('ult', 'c@16', d))),
@@ -3904,38 +3972,6 @@ for f2f16 in ['f2f16', 'f2f16_rtz', 'f2f16_rtne']:
 optimizations += [
    (('f2f16_rtz', ('f2f32', 'a@16')), ('fcanonicalize', a)),
    (('f2f16_rtne', ('f2f32', 'a@16')), ('fcanonicalize', a)),
-]
-
-optimizations += [
-   (('pack_half_2x16_rtz_split', ('fmax(is_used_once)', a, '#b'), ('fmax(is_used_once)', c, '#d')),
-    ('pack_32_2x16', ('fmax', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', a, c)), ('unpack_32_2x16', ('pack_half_2x16_rtz_split', b, d)))),
-    'options->vectorize_vec2_16bit'),
-   (('pack_half_2x16_rtz_split', ('fmin(is_used_once)', a, '#b'), ('fmin(is_used_once)', c, '#d')),
-    ('pack_32_2x16', ('fmin', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', a, c)), ('unpack_32_2x16', ('pack_half_2x16_rtz_split', b, d)))),
-    'options->vectorize_vec2_16bit'),
-   (('pack_half_2x16_rtz_split', ('fneg(is_used_once)', ('fmax(is_used_once)', a, '#b')), ('fneg(is_used_once)', ('fmax(is_used_once)', c, '#d'))),
-    ('pack_32_2x16', ('fmin', ('fneg', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', a, c))), ('fneg', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', b, d))))),
-    'options->vectorize_vec2_16bit'),
-   (('pack_half_2x16_rtz_split', ('fneg(is_used_once)', ('fmin(is_used_once)', a, '#b')), ('fneg(is_used_once)', ('fmin(is_used_once)', c, '#d'))),
-    ('pack_32_2x16', ('fmax', ('fneg', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', a, c))), ('fneg', ('unpack_32_2x16', ('pack_half_2x16_rtz_split', b, d))))),
-    'options->vectorize_vec2_16bit'),
-
-   (('pack_half_2x16_rtz_split', ('bcsel(is_used_once)', a, b, '#c'), ('bcsel(is_used_once)', a, d, '#e')),
-    ('bcsel', a, ('pack_half_2x16_rtz_split', b, d), ('pack_half_2x16_rtz_split', c, e))),
-   (('pack_half_2x16_rtz_split', ('bcsel(is_used_once)', a, '#b', c), ('bcsel(is_used_once)', a, '#d', e)),
-    ('bcsel', a, ('pack_half_2x16_rtz_split', b, d), ('pack_half_2x16_rtz_split', c, e))),
-
-   (('pack_half_2x16_rtz_split', ('b2f', 'a@1'), ('b2f', a)), ('bcsel', a, 0x3c003c00, 0)),
-
-   (('pack_half_2x16_rtz_split', ('f2f32', 'a@16'), b), ('pack_32_2x16', ('vec2', ('fcanonicalize', a), ('f2f16_rtz', b)))),
-   (('pack_half_2x16_rtz_split', a, ('f2f32', 'b@16')), ('pack_32_2x16', ('vec2', ('f2f16_rtz', a), ('fcanonicalize', b)))),
-
-   (('pack_32_2x16_split', 'a(is_undef)', ('bcsel', b, '#c', d)),
-    ('bcsel', b, ('pack_32_2x16_split', 0, c), ('pack_32_2x16_split', a, d)),
-    'true', TestStatus.UNSUPPORTED),
-   (('pack_32_2x16_split', 'a(is_undef)', ('bcsel', b, c, '#d')),
-    ('bcsel', b, ('pack_32_2x16_split', a, c), ('pack_32_2x16_split', 0, d)),
-    'true', TestStatus.UNSUPPORTED),
 ]
 
 # VKD3D-Proton patterns for FP16_OVFL=1 conversion to e4m3fn
