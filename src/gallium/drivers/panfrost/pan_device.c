@@ -33,7 +33,8 @@ panfrost_open_device(void *memctx, int fd, struct panfrost_device *dev)
 {
    dev->memctx = memctx;
 
-   dev->kmod.dev = pan_kmod_dev_create(fd, PAN_KMOD_DEV_FLAG_OWNS_FD, NULL);
+   dev->kmod.dev =
+      pan_kmod_dev_create(fd, PAN_KMOD_DEV_FLAG_OWNS_FD, NULL, NULL);
    if (!dev->kmod.dev) {
       close(fd);
       return -1;

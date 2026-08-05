@@ -36,6 +36,7 @@
 #include "util/simple_mtx.h"
 #include "util/sparse_array.h"
 #include "util/u_atomic.h"
+#include "util/u_debug.h"
 #include "util/u_dynarray.h"
 
 #include "kmod/panthor_kmod.h"
@@ -271,6 +272,14 @@ struct pan_kmod_dev_props {
    uint64_t pgsize_bitmap;
 };
 
+#define pan_kmod_loge(_logger, fmt, ...)                                       \
+   util_debug_message(_logger, ERROR, fmt, ##__VA_ARGS__)
+#define pan_kmod_logw(_logger, fmt, ...)                                       \
+   util_debug_message(_logger, INFO, fmt, ##__VA_ARGS__)
+
+#define pan_kmod_dev_loge(_dev, ...) pan_kmod_loge((_dev)->logger, __VA_ARGS__)
+#define pan_kmod_dev_logw(_dev, ...) pan_kmod_logw((_dev)->logger, __VA_ARGS__)
+
 /* Memory allocator for kmod internal allocations. */
 struct pan_kmod_allocator {
    /* Allocate and set to zero. */
@@ -455,7 +464,8 @@ struct pan_kmod_ops {
     */
    struct pan_kmod_dev *(*dev_create)(
       int fd, uint32_t flags, const struct pan_kmod_driver *drv_info,
-      const struct pan_kmod_allocator *allocator);
+      const struct pan_kmod_allocator *allocator,
+      const struct util_debug_callback *logger);
 
    /* Destroy a pan_kmod_dev object. */
    void (*dev_destroy)(struct pan_kmod_dev *dev);
@@ -617,6 +627,9 @@ struct pan_kmod_dev {
    /* Allocator attached to the device. */
    const struct pan_kmod_allocator *allocator;
 
+   /* Logger attached to the device. */
+   const struct util_debug_callback *logger;
+
    /* User private data. Use pan_kmod_dev_{set,get}_user_priv() to access it. */
    void *user_priv;
 };
@@ -629,7 +642,8 @@ struct pan_kmod_dev {
 
 struct pan_kmod_dev *
 pan_kmod_dev_create(int fd, uint32_t flags,
-                    const struct pan_kmod_allocator *allocator);
+                    const struct pan_kmod_allocator *allocator,
+                    const struct util_debug_callback *logger);
 
 void pan_kmod_dev_destroy(struct pan_kmod_dev *dev);
 
@@ -708,7 +722,7 @@ pan_kmod_bo_export(struct pan_kmod_bo *bo)
 
    if (drmPrimeHandleToFD(bo->dev->fd, bo->handle, DRM_CLOEXEC | DRM_RDWR,
                           &fd)) {
-      mesa_loge("drmPrimeHandleToFD() failed (err=%d)", errno);
+      pan_kmod_dev_loge(bo->dev, "drmPrimeHandleToFD() failed (err=%d)", errno);
       return -1;
    }
 
@@ -763,9 +777,11 @@ pan_kmod_bo_mmap(struct pan_kmod_bo *bo, int prot, int flags, void *host_addr)
 
    host_addr =
       os_mmap(host_addr, bo->size, prot, flags, bo->dev->fd, mmap_offset);
-   if (host_addr == MAP_FAILED)
-      mesa_loge("mmap(..., size=%" PRIu64 ", prot=%d, flags=0x%x) failed: %s",
-                bo->size, prot, flags, strerror(errno));
+   if (host_addr == MAP_FAILED) {
+      pan_kmod_dev_loge(
+         bo->dev, "mmap(..., size=%" PRIu64 ", prot=%d, flags=0x%x) failed: %s",
+         bo->size, prot, flags, strerror(errno));
+   }
 
    return host_addr;
 }

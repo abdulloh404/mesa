@@ -256,23 +256,26 @@ panfrost_dev_query_props(struct panfrost_kmod_dev *panfrost_dev)
 static struct pan_kmod_dev *
 panfrost_kmod_dev_create(int fd, uint32_t flags,
                          const struct pan_kmod_driver *drv_info,
-                         const struct pan_kmod_allocator *allocator)
+                         const struct pan_kmod_allocator *allocator,
+                         const struct util_debug_callback *logger)
 {
    if (!pan_kmod_driver_version_at_least(drv_info, 1, 1)) {
-      mesa_loge("kernel driver is too old (requires at least 1.1, found %d.%d)",
-                drv_info->version.major, drv_info->version.minor);
+      pan_kmod_loge(
+         logger,
+         "kernel driver is too old (requires at least 1.1, found %d.%d)",
+         drv_info->version.major, drv_info->version.minor);
       return NULL;
    }
 
    struct panfrost_kmod_dev *panfrost_dev =
       pan_kmod_alloc(allocator, sizeof(*panfrost_dev));
    if (!panfrost_dev) {
-      mesa_loge("failed to allocate a panfrost_kmod_dev object");
+      pan_kmod_loge(logger, "failed to allocate a panfrost_kmod_dev object");
       return NULL;
    }
 
    pan_kmod_dev_init(&panfrost_dev->base, fd, flags, drv_info,
-                     &panfrost_kmod_ops, allocator);
+                     &panfrost_kmod_ops, allocator, logger);
    panfrost_dev_query_props(panfrost_dev);
 
    return &panfrost_dev->base;
@@ -336,7 +339,8 @@ panfrost_kmod_bo_alloc(struct pan_kmod_dev *dev,
 
    int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_CREATE_BO, &req);
    if (ret) {
-      mesa_loge("DRM_IOCTL_PANFROST_CREATE_BO failed (err=%d)", errno);
+      pan_kmod_dev_loge(dev, "DRM_IOCTL_PANFROST_CREATE_BO failed (err=%d)",
+                        errno);
       goto err_free_bo;
    }
 
@@ -364,7 +368,7 @@ panfrost_kmod_bo_import(struct pan_kmod_dev *dev, uint32_t handle,
    struct panfrost_kmod_bo *panfrost_bo =
       pan_kmod_dev_alloc(dev, sizeof(*panfrost_bo));
    if (!panfrost_bo) {
-      mesa_loge("failed to allocate a panfrost_kmod_bo object");
+      pan_kmod_dev_loge(dev, "failed to allocate a panfrost_kmod_bo object");
       return NULL;
    }
 
@@ -373,7 +377,8 @@ panfrost_kmod_bo_import(struct pan_kmod_dev *dev, uint32_t handle,
       pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_GET_BO_OFFSET,
                      &get_bo_offset);
    if (ret) {
-      mesa_loge("DRM_IOCTL_PANFROST_GET_BO_OFFSET failed (err=%d)", errno);
+      pan_kmod_dev_loge(dev, "DRM_IOCTL_PANFROST_GET_BO_OFFSET failed (err=%d)",
+                        errno);
       goto err_free_bo;
    }
 
@@ -387,7 +392,8 @@ panfrost_kmod_bo_import(struct pan_kmod_dev *dev, uint32_t handle,
 
       ret = drmIoctl(dev->fd, DRM_IOCTL_PANFROST_QUERY_BO_INFO, &args);
       if (ret) {
-         mesa_loge("PANFROST_BO_QUERY_INFO failed (err=%d)", errno);
+         pan_kmod_dev_loge(dev, "PANFROST_BO_QUERY_INFO failed (err=%d)",
+                           errno);
          goto err_free_bo;
       }
 
@@ -469,8 +475,10 @@ panfrost_kmod_flush_bo_map_syncs(struct pan_kmod_dev *dev)
       .op_count = panfrost_count,
    };
    int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_SYNC_BO, &req);
-   if (ret)
-      mesa_loge("DRM_IOCTL_PANFROST_BO_SYNC failed (err=%d)", errno);
+   if (ret) {
+      pan_kmod_dev_loge(dev, "DRM_IOCTL_PANFROST_BO_SYNC failed (err=%d)",
+                        errno);
+   }
 
    STACK_ARRAY_FINISH(panfrost_ops);
 
@@ -527,20 +535,21 @@ panfrost_kmod_vm_create(struct pan_kmod_dev *dev, uint32_t flags,
 
    /* Only one VM per device. */
    if (panfrost_dev->vm) {
-      mesa_loge("panfrost_kmod only supports one VM per device");
+      pan_kmod_dev_loge(dev, "panfrost_kmod only supports one VM per device");
       return NULL;
    }
 
    /* Panfrost kernel driver doesn't support userspace VA management. */
    if (!(flags & PAN_KMOD_VM_FLAG_AUTO_VA)) {
-      mesa_loge("panfrost_kmod only supports PAN_KMOD_VM_FLAG_AUTO_VA");
+      pan_kmod_dev_loge(dev,
+                        "panfrost_kmod only supports PAN_KMOD_VM_FLAG_AUTO_VA");
       assert(0);
       return NULL;
    }
 
    struct panfrost_kmod_vm *vm = pan_kmod_dev_alloc(dev, sizeof(*vm));
    if (!vm) {
-      mesa_loge("failed to allocate a panfrost_kmod_vm object");
+      pan_kmod_dev_loge(dev, "failed to allocate a panfrost_kmod_vm object");
       return NULL;
    }
 
@@ -572,7 +581,7 @@ panfrost_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
     */
    if (mode != PAN_KMOD_VM_OP_MODE_IMMEDIATE &&
        mode != PAN_KMOD_VM_OP_MODE_DEFER_TO_NEXT_IDLE_POINT) {
-      mesa_loge("panfrost_kmod doesn't support mode=%d", mode);
+      pan_kmod_dev_loge(vm->dev, "panfrost_kmod doesn't support mode=%d", mode);
       assert(0);
       return -1;
    }
@@ -585,7 +594,8 @@ panfrost_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
 
          /* Panfrost kernel driver doesn't support userspace VA management. */
          if (ops[i].va.start != PAN_KMOD_VM_MAP_AUTO_VA) {
-            mesa_loge("panfrost_kmod can only do auto-VA allocation");
+            pan_kmod_dev_loge(vm->dev,
+                              "panfrost_kmod can only do auto-VA allocation");
             assert(0);
             return -1;
          }
@@ -593,13 +603,15 @@ panfrost_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
          /* Panfrost kernel driver only support full BO mapping. */
          if (ops[i].map.bo_offset != 0 ||
              ops[i].va.size != ops[i].map.bo->size) {
-            mesa_loge("panfrost_kmod doesn't support partial BO mapping");
+            pan_kmod_dev_loge(
+               vm->dev, "panfrost_kmod doesn't support partial BO mapping");
             assert(0);
             return -1;
          }
 
          if (ops[i].flags & PAN_KMOD_VM_OP_OP_MAP_SPARSE) {
-            mesa_loge("panfrost_kmod doesn't support sparse mappings");
+            pan_kmod_dev_loge(vm->dev,
+                              "panfrost_kmod doesn't support sparse mappings");
             assert(0);
             return -1;
          }
@@ -611,7 +623,8 @@ panfrost_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
          /* We reject PAN_KMOD_VM_OP_TYPE_SYNC_ONLY as this implies
           * supporting PAN_KMOD_VM_OP_MODE_ASYNC, which we don't support.
           */
-         mesa_loge("panfrost_kmod doesn't support op=%d", ops[i].type);
+         pan_kmod_dev_loge(vm->dev, "panfrost_kmod doesn't support op=%d",
+                           ops[i].type);
          assert(0);
          return -1;
       }
@@ -650,8 +663,10 @@ panfrost_kmod_bo_label(struct pan_kmod_dev *dev, struct pan_kmod_bo *bo, const c
    int ret =
       pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_SET_LABEL_BO,
                      &set_label);
-   if (ret)
-      mesa_loge("DRM_IOCTL_PANFROST_SET_LABEL_BO failed (err=%d)", errno);
+   if (ret) {
+      pan_kmod_dev_loge(dev, "DRM_IOCTL_PANFROST_SET_LABEL_BO failed (err=%d)",
+                        errno);
+   }
 }
 
 static uint32_t
@@ -766,8 +781,10 @@ panfrost_kmod_perf_thread(void *data)
     * have CAP_SYS_NICE, we keep going.
     */
    int ret = sched_setscheduler(0, SCHED_FIFO, &rt_params);
-   if (ret)
-      mesa_logw("Can't make the perfcnt thread RT (err=%d)", errno);
+   if (ret) {
+      pan_kmod_dev_logw(session->base.dev,
+                        "Can't make the perfcnt thread RT (err=%d)", errno);
+   }
 
    p_atomic_set(&session->state, PANFROST_KMOD_PERF_SESSION_STARTED);
 
@@ -861,19 +878,20 @@ panfrost_kmod_perf_create(struct pan_kmod_dev *dev)
    ret |= pan_kmod_perf_dumped_sample_init(dev, &session->sample_layout,
                                            &session->dumped_sample);
    if (!session->hw_sample || ret) {
-      mesa_loge("failed to allocate the consolidated sample buffer");
+      pan_kmod_dev_loge(dev,
+                        "failed to allocate the consolidated sample buffer");
       goto err_cleanup_session;
    }
 
    session->timerfd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
    if (session->timerfd < 0) {
-      mesa_loge("timerfd_create() failed (err=%d)", errno);
+      pan_kmod_dev_loge(dev, "timerfd_create() failed (err=%d)", errno);
       goto err_cleanup_session;
    }
 
    session->eventfd = eventfd(0, 0);
    if (session->eventfd < 0) {
-      mesa_loge("eventfd() failed (err=%d)", errno);
+      pan_kmod_dev_loge(dev, "eventfd() failed (err=%d)", errno);
       goto err_cleanup_session;
    }
 
@@ -905,9 +923,15 @@ panfrost_kmod_perf_enable(struct pan_kmod_perf_session *session,
    ret =
       pan_kmod_ioctl(session->dev->fd, DRM_IOCTL_PANFROST_PERFCNT_ENABLE, &req);
    if (ret) {
-      mesa_loge("DRM_IOCTL_PANFROST_PERFCNT_ENABLE failed (err=%d)", errno);
-      if (errno == ENOSYS)
-         mesa_loge("try `# echo Y > /sys/module/panfrost/parameters/unstable_ioctls\n`");
+      pan_kmod_dev_loge(session->dev,
+                        "DRM_IOCTL_PANFROST_PERFCNT_ENABLE failed (err=%d)",
+                        errno);
+      if (errno == ENOSYS) {
+         pan_kmod_dev_loge(
+            session->dev,
+            "try `# echo Y > /sys/module/panfrost/parameters/unstable_ioctls\n`");
+      }
+
       return ret;
    }
 

@@ -70,7 +70,7 @@ main(void)
    }
 
    struct pan_kmod_dev *dev =
-      pan_kmod_dev_create(fd, PAN_KMOD_DEV_FLAG_OWNS_FD, NULL);
+      pan_kmod_dev_create(fd, PAN_KMOD_DEV_FLAG_OWNS_FD, NULL, NULL);
    struct pan_kmod_dev_props props = dev->props;
    uint32_t supported = pan_query_compressed_formats(&props);
    bool all_ok = true;

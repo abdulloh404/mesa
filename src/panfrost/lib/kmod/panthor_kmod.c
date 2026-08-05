@@ -213,12 +213,13 @@ panthor_dev_query_props(struct panthor_kmod_dev *panthor_dev)
 static struct pan_kmod_dev *
 panthor_kmod_dev_create(int fd, uint32_t flags,
                         const struct pan_kmod_driver *drv_info,
-                        const struct pan_kmod_allocator *allocator)
+                        const struct pan_kmod_allocator *allocator,
+                        const struct util_debug_callback *logger)
 {
    struct panthor_kmod_dev *panthor_dev =
       pan_kmod_alloc(allocator, sizeof(*panthor_dev));
    if (!panthor_dev) {
-      mesa_loge("failed to allocate a panthor_kmod_dev object");
+      pan_kmod_loge(logger, "failed to allocate a panthor_kmod_dev object");
       return NULL;
    }
 
@@ -231,7 +232,8 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
 
    int ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
    if (ret) {
-      mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+      pan_kmod_loge(logger, "DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)",
+                    errno);
       goto err_free_dev;
    }
 
@@ -243,7 +245,8 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
 
    ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
    if (ret) {
-      mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+      pan_kmod_loge(logger, "DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)",
+                    errno);
       goto err_free_dev;
    }
 
@@ -256,7 +259,8 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
 
       ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
       if (ret) {
-         mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+         pan_kmod_loge(logger, "DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)",
+                       errno);
          goto err_free_dev;
       }
    } else {
@@ -272,7 +276,8 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
 
       ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
       if (ret) {
-         mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+         pan_kmod_loge(logger, "DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)",
+                       errno);
          goto err_free_dev;
       }
    }
@@ -285,7 +290,9 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
 
       ret = drmIoctl(fd, DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET, &user_mmio_offset);
       if (ret) {
-         mesa_loge("DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET, failed (err=%d)", errno);
+         pan_kmod_loge(
+            logger, "DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET, failed (err=%d)",
+            errno);
          goto err_free_dev;
       }
    }
@@ -293,7 +300,8 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
    panthor_dev->flush_id = os_mmap(0, getpagesize(), PROT_READ, MAP_SHARED, fd,
                                    DRM_PANTHOR_USER_FLUSH_ID_MMIO_OFFSET);
    if (panthor_dev->flush_id == MAP_FAILED) {
-      mesa_loge("failed to mmap the LATEST_FLUSH_ID register (err=%d)", errno);
+      pan_kmod_loge(
+         logger, "failed to mmap the LATEST_FLUSH_ID register (err=%d)", errno);
       goto err_free_dev;
    }
 
@@ -306,7 +314,8 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
 
       ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
       if (ret) {
-         mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+         pan_kmod_loge(logger, "DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)",
+                       errno);
          goto err_free_dev;
       }
    } else {
@@ -321,7 +330,7 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
    assert(!ret);
 
    pan_kmod_dev_init(&panthor_dev->base, fd, flags, drv_info, &panthor_kmod_ops,
-                     allocator);
+                     allocator, logger);
    panthor_dev_query_props(panthor_dev);
 
    return &panthor_dev->base;
@@ -388,7 +397,8 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
 {
    /* We don't support allocating on-fault. */
    if (flags & PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT) {
-      mesa_loge("panthor_kmod doesn't support PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT");
+      pan_kmod_dev_loge(
+         dev, "panthor_kmod doesn't support PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT");
       return NULL;
    }
 
@@ -397,7 +407,7 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
                    : NULL;
    struct panthor_kmod_bo *bo = pan_kmod_dev_alloc(dev, sizeof(*bo));
    if (!bo) {
-      mesa_loge("failed to allocate a panthor_kmod_bo object");
+      pan_kmod_dev_loge(dev, "failed to allocate a panthor_kmod_bo object");
       return NULL;
    }
 
@@ -409,7 +419,8 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
 
    int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_BO_CREATE, &req);
    if (ret) {
-      mesa_loge("DRM_IOCTL_PANTHOR_BO_CREATE failed (err=%d)", errno);
+      pan_kmod_dev_loge(dev, "DRM_IOCTL_PANTHOR_BO_CREATE failed (err=%d)",
+                        errno);
       goto err_free_bo;
    }
 
@@ -418,7 +429,7 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
       int ret = drmSyncobjCreate(dev->fd, DRM_SYNCOBJ_CREATE_SIGNALED,
                                  &bo->sync.handle);
       if (ret) {
-         mesa_loge("drmSyncobjCreate() failed (err=%d)", errno);
+         pan_kmod_dev_loge(dev, "drmSyncobjCreate() failed (err=%d)", errno);
          goto err_destroy_bo;
       }
    } else {
@@ -460,7 +471,7 @@ panthor_kmod_bo_import(struct pan_kmod_dev *dev, uint32_t handle, uint64_t size)
    struct panthor_kmod_bo *panthor_bo =
       pan_kmod_dev_alloc(dev, sizeof(*panthor_bo));
    if (!panthor_bo) {
-      mesa_loge("failed to allocate a panthor_kmod_bo object");
+      pan_kmod_dev_loge(dev, "failed to allocate a panthor_kmod_bo object");
       return NULL;
    }
 
@@ -472,7 +483,7 @@ panthor_kmod_bo_import(struct pan_kmod_dev *dev, uint32_t handle, uint64_t size)
 
       ret = drmIoctl(dev->fd, DRM_IOCTL_PANTHOR_BO_QUERY_INFO, &args);
       if (ret) {
-         mesa_loge("PANTHOR_BO_QUERY_INFO failed (err=%d)", errno);
+         pan_kmod_dev_loge(dev, "PANTHOR_BO_QUERY_INFO failed (err=%d)", errno);
          goto err_free_bo;
       }
 
@@ -493,7 +504,7 @@ panthor_kmod_bo_import(struct pan_kmod_dev *dev, uint32_t handle, uint64_t size)
     */
    ret = drmSyncobjCreate(dev->fd, 0, &panthor_bo->sync.handle);
    if (ret) {
-      mesa_loge("drmSyncobjCreate() failed (err=%d)", errno);
+      pan_kmod_dev_loge(dev, "drmSyncobjCreate() failed (err=%d)", errno);
       goto err_free_bo;
    }
 
@@ -525,7 +536,8 @@ panthor_kmod_bo_export(struct pan_kmod_bo *bo, int dmabuf_fd)
          int ret = drmSyncobjExportSyncFile(bo->dev->fd,
                                             panthor_bo->sync.handle, &isync.fd);
          if (ret) {
-            mesa_loge("drmSyncobjExportSyncFile() failed (err=%d)", errno);
+            pan_kmod_dev_loge(
+               bo->dev, "drmSyncobjExportSyncFile() failed (err=%d)", errno);
             return -1;
          }
 
@@ -533,7 +545,9 @@ panthor_kmod_bo_export(struct pan_kmod_bo *bo, int dmabuf_fd)
                               &isync);
          close(isync.fd);
          if (ret) {
-            mesa_loge("DMA_BUF_IOCTL_IMPORT_SYNC_FILE failed (err=%d)", errno);
+            pan_kmod_dev_loge(bo->dev,
+                              "DMA_BUF_IOCTL_IMPORT_SYNC_FILE failed (err=%d)",
+                              errno);
             return -1;
          }
       }
@@ -543,7 +557,7 @@ panthor_kmod_bo_export(struct pan_kmod_bo *bo, int dmabuf_fd)
        */
       int ret = drmSyncobjReset(bo->dev->fd, &panthor_bo->sync.handle, 1);
       if (ret) {
-         mesa_loge("drmSyncobjReset() failed (err=%d)", errno);
+         pan_kmod_dev_loge(bo->dev, "drmSyncobjReset() failed (err=%d)", errno);
          return -1;
       }
 
@@ -563,7 +577,8 @@ panthor_kmod_bo_get_mmap_offset(struct pan_kmod_bo *bo)
                             &req);
 
    if (ret) {
-      mesa_loge("DRM_IOCTL_PANTHOR_BO_MMAP_OFFSET failed (err=%d)", errno);
+      pan_kmod_dev_loge(
+         bo->dev, "DRM_IOCTL_PANTHOR_BO_MMAP_OFFSET failed (err=%d)", errno);
       return -1;
    }
 
@@ -590,7 +605,8 @@ panthor_kmod_bo_wait(struct pan_kmod_bo *bo, int64_t timeout_ns,
          drmPrimeHandleToFD(bo->dev->fd, bo->handle, DRM_CLOEXEC | DRM_RDWR, &dmabuf_fd);
 
       if (ret) {
-         mesa_loge("drmPrimeHandleToFD() failed (err=%d)", errno);
+         pan_kmod_dev_loge(bo->dev, "drmPrimeHandleToFD() failed (err=%d)",
+                           errno);
          return false;
       }
 
@@ -602,7 +618,8 @@ panthor_kmod_bo_wait(struct pan_kmod_bo *bo, int64_t timeout_ns,
       close(dmabuf_fd);
 
       if (ret) {
-         mesa_loge("DMA_BUF_IOCTL_EXPORT_SYNC_FILE failed (err=%d)", errno);
+         pan_kmod_dev_loge(
+            bo->dev, "DMA_BUF_IOCTL_EXPORT_SYNC_FILE failed (err=%d)", errno);
          return false;
       }
 
@@ -631,8 +648,10 @@ panthor_kmod_bo_wait(struct pan_kmod_bo *bo, int64_t timeout_ns,
       if (ret >= 0)
          return true;
 
-      if (ret != -ETIME)
-         mesa_loge("DMA_BUF_IOCTL_EXPORT_SYNC_FILE failed (err=%d)", ret);
+      if (ret != -ETIME) {
+         pan_kmod_dev_loge(
+            bo->dev, "DMA_BUF_IOCTL_EXPORT_SYNC_FILE failed (err=%d)", ret);
+      }
 
       return false;
    }
@@ -662,8 +681,10 @@ panthor_kmod_flush_bo_map_syncs(struct pan_kmod_dev *dev)
       .ops = DRM_PANTHOR_OBJ_ARRAY(panthor_count, panthor_ops),
    };
    int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_BO_SYNC, &req);
-   if (ret)
-      mesa_loge("DRM_IOCTL_PANTHOR_BO_SYNC failed (err=%d)", errno);
+   if (ret) {
+      pan_kmod_dev_loge(dev, "DRM_IOCTL_PANTHOR_BO_SYNC failed (err=%d)",
+                        errno);
+   }
 
    STACK_ARRAY_FINISH(panthor_ops);
 
@@ -695,14 +716,16 @@ panthor_kmod_bo_attach_sync_point(struct pan_kmod_bo *bo, uint32_t sync_handle,
       int dmabuf_fd;
       int ret = drmSyncobjExportSyncFile(bo->dev->fd, sync_handle, &isync.fd);
       if (ret) {
-         mesa_loge("drmSyncobjExportSyncFile() failed (err=%d)", errno);
+         pan_kmod_dev_loge(bo->dev,
+                           "drmSyncobjExportSyncFile() failed (err=%d)", errno);
          return -1;
       }
 
       ret =
          drmPrimeHandleToFD(bo->dev->fd, bo->handle, DRM_CLOEXEC | DRM_RDWR, &dmabuf_fd);
       if (ret) {
-         mesa_loge("drmPrimeHandleToFD() failed (err=%d)", errno);
+         pan_kmod_dev_loge(bo->dev, "drmPrimeHandleToFD() failed (err=%d)",
+                           errno);
          close(isync.fd);
          return -1;
       }
@@ -711,7 +734,8 @@ panthor_kmod_bo_attach_sync_point(struct pan_kmod_bo *bo, uint32_t sync_handle,
       close(dmabuf_fd);
       close(isync.fd);
       if (ret) {
-         mesa_loge("DMA_BUF_IOCTL_IMPORT_SYNC_FILE failed (err=%d)", errno);
+         pan_kmod_dev_loge(
+            bo->dev, "DMA_BUF_IOCTL_IMPORT_SYNC_FILE failed (err=%d)", errno);
          return -1;
       }
    } else if (panthor_vm) {
@@ -734,7 +758,8 @@ panthor_kmod_bo_attach_sync_point(struct pan_kmod_bo *bo, uint32_t sync_handle,
       int ret = drmSyncobjTransfer(bo->dev->fd, panthor_bo->sync.handle,
                                    new_sync_point, sync_handle, sync_point, 0);
       if (ret) {
-         mesa_loge("drmSyncobjTransfer() failed (err=%d)", errno);
+         pan_kmod_dev_loge(bo->dev, "drmSyncobjTransfer() failed (err=%d)",
+                           errno);
          return -1;
       }
 
@@ -764,7 +789,8 @@ panthor_kmod_bo_get_sync_point(struct pan_kmod_bo *bo, uint32_t *sync_handle,
       int ret =
          drmPrimeHandleToFD(bo->dev->fd, bo->handle, DRM_CLOEXEC | DRM_RDWR, &dmabuf_fd);
       if (ret) {
-         mesa_loge("drmPrimeHandleToFD() failed (err=%d)\n", errno);
+         pan_kmod_dev_loge(bo->dev, "drmPrimeHandleToFD() failed (err=%d)\n",
+                           errno);
          return -1;
       }
 
@@ -775,7 +801,8 @@ panthor_kmod_bo_get_sync_point(struct pan_kmod_bo *bo, uint32_t *sync_handle,
       ret = pan_kmod_ioctl(dmabuf_fd, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &esync);
       close(dmabuf_fd);
       if (ret) {
-         mesa_loge("DMA_BUF_IOCTL_EXPORT_SYNC_FILE failed (err=%d)", errno);
+         pan_kmod_dev_loge(
+            bo->dev, "DMA_BUF_IOCTL_EXPORT_SYNC_FILE failed (err=%d)", errno);
          return -1;
       }
 
@@ -786,7 +813,8 @@ panthor_kmod_bo_get_sync_point(struct pan_kmod_bo *bo, uint32_t *sync_handle,
                                      esync.fd);
       close(esync.fd);
       if (ret) {
-         mesa_loge("drmSyncobjImportSyncFile() failed (err=%d)", errno);
+         pan_kmod_dev_loge(bo->dev,
+                           "drmSyncobjImportSyncFile() failed (err=%d)", errno);
          return -1;
       }
 
@@ -813,7 +841,7 @@ panthor_kmod_vm_create(struct pan_kmod_dev *dev, uint32_t flags,
    struct panthor_kmod_vm *panthor_vm =
       pan_kmod_dev_alloc(dev, sizeof(*panthor_vm));
    if (!panthor_vm) {
-      mesa_loge("failed to allocate a panthor_kmod_vm object");
+      pan_kmod_dev_loge(dev, "failed to allocate a panthor_kmod_vm object");
       return NULL;
    }
 
@@ -829,7 +857,7 @@ panthor_kmod_vm_create(struct pan_kmod_dev *dev, uint32_t flags,
       panthor_vm->sync.point = 0;
       if (drmSyncobjCreate(dev->fd, DRM_SYNCOBJ_CREATE_SIGNALED,
                            &panthor_vm->sync.handle)) {
-         mesa_loge("drmSyncobjCreate() failed (err=%d)", errno);
+         pan_kmod_dev_loge(dev, "drmSyncobjCreate() failed (err=%d)", errno);
          goto err_free_vm;
       }
    }
@@ -839,7 +867,8 @@ panthor_kmod_vm_create(struct pan_kmod_dev *dev, uint32_t flags,
    };
 
    if (pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_VM_CREATE, &req)) {
-      mesa_loge("DRM_IOCTL_PANTHOR_VM_CREATE failed (err=%d)", errno);
+      pan_kmod_dev_loge(dev, "DRM_IOCTL_PANTHOR_VM_CREATE failed (err=%d)",
+                        errno);
       goto err_destroy_sync;
    }
 
@@ -898,8 +927,10 @@ panthor_kmod_vm_destroy(struct pan_kmod_vm *vm)
       container_of(vm, struct panthor_kmod_vm, base);
    struct drm_panthor_vm_destroy req = {.id = vm->handle};
    int ret = pan_kmod_ioctl(vm->dev->fd, DRM_IOCTL_PANTHOR_VM_DESTROY, &req);
-   if (ret)
-      mesa_loge("DRM_IOCTL_PANTHOR_VM_DESTROY failed (err=%d)", errno);
+   if (ret) {
+      pan_kmod_dev_loge(vm->dev, "DRM_IOCTL_PANTHOR_VM_DESTROY failed (err=%d)",
+                        errno);
+   }
 
    assert(!ret);
 
@@ -976,14 +1007,16 @@ panthor_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
     * address space, so we don't have to collect VMAs in that case.
     */
    if (mode == PAN_KMOD_VM_OP_MODE_ASYNC && auto_va) {
-      mesa_loge(
+      pan_kmod_dev_loge(
+         vm->dev,
          "auto-VA allocation is incompatible with PAN_KMOD_VM_OP_MODE_ASYNC");
       return -1;
    }
 
    if (mode == PAN_KMOD_VM_OP_MODE_DEFER_TO_NEXT_IDLE_POINT &&
        !track_activity) {
-      mesa_loge(
+      pan_kmod_dev_loge(
+         vm->dev,
          "PAN_KMOD_VM_OP_MODE_DEFER_TO_NEXT_IDLE_POINT requires PAN_KMOD_VM_FLAG_TRACK_ACTIVITY");
       return -1;
    }
@@ -1025,7 +1058,8 @@ panthor_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
       struct panthor_kmod_va_collect *va_collect =
          pan_kmod_dev_alloc(vm->dev, sizeof(*va_collect));
       if (!va_collect) {
-         mesa_loge("panthor_kmod_va_collect allocation failed");
+         pan_kmod_dev_loge(vm->dev,
+                           "panthor_kmod_va_collect allocation failed");
          goto out_free_va_collect;
       }
 
@@ -1039,8 +1073,9 @@ panthor_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
       sync_ops =
          pan_kmod_dev_alloc_transient(vm->dev, sizeof(*sync_ops) * syncop_cnt);
       if (!sync_ops) {
-         mesa_loge("drm_panthor_sync_op[%d] array allocation failed",
-                   syncop_cnt);
+         pan_kmod_dev_loge(vm->dev,
+                           "drm_panthor_sync_op[%d] array allocation failed",
+                           syncop_cnt);
          goto out_free_va_collect;
       }
    } else if (syncop_cnt) {
@@ -1052,8 +1087,9 @@ panthor_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
       bind_ops =
          pan_kmod_dev_alloc_transient(vm->dev, sizeof(*bind_ops) * op_count);
       if (!bind_ops) {
-         mesa_loge("drm_panthor_vm_bind_op[%d] array allocation failed",
-                   op_count);
+         pan_kmod_dev_loge(vm->dev,
+                           "drm_panthor_vm_bind_op[%d] array allocation failed",
+                           op_count);
          goto out_free_sync_ops;
       }
    } else {
@@ -1151,7 +1187,7 @@ panthor_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
             bind_ops[i].va =
                panthor_kmod_vm_alloc_va(panthor_vm, bind_ops[i].size);
             if (!bind_ops[i].va) {
-               mesa_loge("VA allocation failed");
+               pan_kmod_dev_loge(vm->dev, "VA allocation failed");
                ret = -1;
                goto out_update_vas;
             }
@@ -1187,8 +1223,10 @@ panthor_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
     * rejects the VM_BIND ioctl.
     */
    ret = pan_kmod_ioctl(vm->dev->fd, DRM_IOCTL_PANTHOR_VM_BIND, &req);
-   if (ret)
-      mesa_loge("DRM_IOCTL_PANTHOR_VM_BIND failed (err=%d)", errno);
+   if (ret) {
+      pan_kmod_dev_loge(vm->dev, "DRM_IOCTL_PANTHOR_VM_BIND failed (err=%d)",
+                        errno);
+   }
 
    if (!ret && va_collect_cnt) {
       assert(&cur_va_collect->node == &va_collect_list);
@@ -1326,7 +1364,8 @@ panthor_kmod_query_timestamp(const struct pan_kmod_dev *dev)
 
    int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
    if (ret) {
-      mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+      pan_kmod_dev_loge(dev, "DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)",
+                        errno);
       return 0;
    }
 
@@ -1353,8 +1392,10 @@ panthor_kmod_bo_label(struct pan_kmod_dev *dev, struct pan_kmod_bo *bo, const ch
    };
 
    int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_BO_SET_LABEL, &set_label);
-   if (ret)
-      mesa_loge("DRM_IOCTL_PANTHOR_BO_SET_LABEL failed (err=%d)", errno);
+   if (ret) {
+      pan_kmod_dev_loge(dev, "DRM_IOCTL_PANTHOR_BO_SET_LABEL failed (err=%d)",
+                        errno);
+   }
 }
 
 const struct pan_kmod_ops panthor_kmod_ops = {

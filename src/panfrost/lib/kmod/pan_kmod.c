@@ -47,9 +47,33 @@ static const struct pan_kmod_allocator default_allocator = {
    .free = default_free,
 };
 
+static enum mesa_log_level
+to_mesa_log_level(enum util_debug_type type)
+{
+   switch (type) {
+   case UTIL_DEBUG_TYPE_ERROR:
+      return MESA_LOG_ERROR;
+   case UTIL_DEBUG_TYPE_INFO:
+   default:
+      return MESA_LOG_INFO;
+   }
+}
+
+static void
+default_log_msg(void *data, unsigned *id, enum util_debug_type type,
+                const char *file, int line, const char *fmt, va_list args)
+{
+   mesa_log_v(to_mesa_log_level(type), MESA_LOG_TAG, fmt, args);
+}
+
+static const struct util_debug_callback default_logger = {
+   .debug_message = default_log_msg,
+};
+
 struct pan_kmod_dev *
 pan_kmod_dev_create(int fd, uint32_t flags,
-                    const struct pan_kmod_allocator *allocator)
+                    const struct pan_kmod_allocator *allocator,
+                    const struct util_debug_callback *logger)
 {
    drmVersionPtr version = drmGetVersion(fd);
    struct pan_kmod_dev *dev = NULL;
@@ -59,6 +83,9 @@ pan_kmod_dev_create(int fd, uint32_t flags,
 
    if (!allocator)
       allocator = &default_allocator;
+
+   if (!logger)
+      logger = &default_logger;
 
    const char *drv_name = version->name;
    const struct pan_kmod_driver drv_info = {
@@ -72,7 +99,7 @@ pan_kmod_dev_create(int fd, uint32_t flags,
       if (!strcmp(drivers[i].name, drv_name)) {
          const struct pan_kmod_ops *ops = drivers[i].ops;
 
-         dev = ops->dev_create(fd, flags, &drv_info, allocator);
+         dev = ops->dev_create(fd, flags, &drv_info, allocator, logger);
          break;
       }
    }
@@ -105,7 +132,8 @@ pan_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
       util_sparse_array_get(&dev->handle_to_bo.array, bo->handle);
 
    if (!slot) {
-      mesa_loge("failed to allocate slot in the handle_to_bo array");
+      pan_kmod_dev_loge(dev,
+                        "failed to allocate slot in the handle_to_bo array");
       bo->dev->ops->bo_free(bo);
       return NULL;
    }
@@ -171,7 +199,7 @@ pan_kmod_bo_import(struct pan_kmod_dev *dev, int fd)
    } else {
       size_t size = lseek(fd, 0, SEEK_END);
       if (size == 0 || size == (size_t)-1) {
-         mesa_loge("invalid dmabuf size");
+         pan_kmod_dev_loge(dev, "invalid dmabuf size");
          goto err_close_handle;
       }
 
