@@ -3032,6 +3032,10 @@ vop3_can_use_vop2acc(ra_ctx& ctx, Instruction* instr)
       if (ctx.program->gfx_level < GFX10)
          return false;
       break;
+   case aco_opcode::v_fma_f64:
+      if (ctx.program->gfx_level < GFX13)
+         return false;
+      break;
    case aco_opcode::v_mad_legacy_f32:
       if (!ctx.program->dev.has_mac_legacy32)
          return false;
@@ -3514,6 +3518,7 @@ optimize_encoding_vop2(ra_ctx& ctx, RegisterFile& register_file, aco_ptr<Instruc
    switch (instr->opcode) {
    case aco_opcode::v_mad_f32: instr->opcode = aco_opcode::v_mac_f32; break;
    case aco_opcode::v_fma_f32: instr->opcode = aco_opcode::v_fmac_f32; break;
+   case aco_opcode::v_fma_f64: instr->opcode = aco_opcode::v_fmac_f64; break;
    case aco_opcode::v_mad_f16:
    case aco_opcode::v_mad_legacy_f16: instr->opcode = aco_opcode::v_mac_f16; break;
    case aco_opcode::v_fma_f16: instr->opcode = aco_opcode::v_fmac_f16; break;

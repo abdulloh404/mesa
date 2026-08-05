@@ -826,6 +826,25 @@ BEGIN_TEST(regalloc.tied_defs.fmac.killed.from_fma)
    finish_ra_test(ra_test_policy());
 END_TEST
 
+BEGIN_TEST(regalloc.tied_defs.fmac_f64.killed.from_fma)
+   if (!setup_cs("", GFX13))
+      return;
+
+   //>> v2: %src0:v[0-1] = p_unit_test
+   //! v2: %src1:v[2-3] = p_unit_test
+   //! v2: %src2:v[4-5] = p_unit_test
+   //! v2: %res:v[4-5] = v_fmac_f64 %src0:v[0-1], %src1:v[2-3], %src2:v[4-5]
+   //! v4: %_:v[0-3] = p_create_vector %res:v[4-5], %src1:v[2-3]
+   Temp src0 = bld.pseudo(aco_opcode::p_unit_test, bld.def(v2, PhysReg(256 + 0)));
+   Temp src1 = bld.pseudo(aco_opcode::p_unit_test, bld.def(v2, PhysReg(256 + 2)));
+   Temp src2 = bld.pseudo(aco_opcode::p_unit_test, bld.def(v2, PhysReg(256 + 4)));
+   Temp res = bld.vop3(aco_opcode::v_fma_f64, bld.def(v2), src0, src1, src2);
+   /* Encourage the RA to use v[0-1] for "res" */
+   bld.pseudo(aco_opcode::p_create_vector, bld.def(v4), res, src1);
+
+   finish_ra_test(ra_test_policy());
+END_TEST
+
 BEGIN_TEST(regalloc.tied_defs.fmac.killed.duplicate_ops)
    if (!setup_cs("", GFX11))
       return;

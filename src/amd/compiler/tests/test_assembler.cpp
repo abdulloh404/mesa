@@ -1535,6 +1535,20 @@ BEGIN_TEST(assembler.pseudo_scalar_trans)
    }
 END_TEST
 
+BEGIN_TEST(assembler.fma_64bits)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      //~gfx13>> v_fmac_f64_e32 v[4:5], v[0:1], v[2:3] ; 3e080500
+      bld.vop2(aco_opcode::v_fmac_f64, Definition(PhysReg(256 + 4), v2),
+               Operand(PhysReg(256 + 0), v2), Operand(PhysReg(256 + 2), v2),
+               Operand(PhysReg(256 + 4), v2));
+
+      finish_assembler_test();
+   }
+END_TEST
+
 BEGIN_TEST(assembler.vintrp_high_16bits)
    for (unsigned i = GFX8; i <= GFX10; i++) {
       if (!setup_cs(NULL, (amd_gfx_level)i))

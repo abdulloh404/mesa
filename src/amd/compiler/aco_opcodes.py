@@ -1013,6 +1013,7 @@ VOP2 = {
    ("v_lshlrev_b64",       dst(U64),      src(U32, U64), op(gfx12=0x1f, gfx13=0x22), InstrClass.Valu64),
    ("v_min_f64",           dst(F64),      src(F64, F64), op(gfx12=0x0d), InstrClass.ValuDoubleAdd), #v_min_num_f64 in GFX12
    ("v_max_f64",           dst(F64),      src(F64, F64), op(gfx12=0x0e), InstrClass.ValuDoubleAdd), #v_max_num_f64 in GFX12
+   ("v_fmac_f64",          dst(F64),      src(F64, F64, F64), op(gfx13=0x1f), InstrClass.ValuDouble),
 }
 for (name, defs, ops, num, cls) in default_class(VOP2, InstrClass.Valu32):
    insn(name, num, Format.VOP2, cls, definitions = defs, operands = ops)

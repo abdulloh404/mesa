@@ -1269,6 +1269,7 @@ alu_opt_gather_info(opt_ctx& ctx, Instruction* instr, alu_opt_info& info)
    case aco_opcode::s_cmovk_i32:
    case aco_opcode::s_mulk_i32:
    case aco_opcode::v_fmac_f32:
+   case aco_opcode::v_fmac_f64:
    case aco_opcode::v_fmac_f16:
    case aco_opcode::v_fmac_legacy_f32:
    case aco_opcode::v_mac_f32:
