@@ -283,7 +283,7 @@
     </mod>
   </ins>
 
-  <ins name="ATOM_PRE.i64" mask="0x7fe000" exact="0x6ec000" unit="fma">
+  <ins name="ATOM_PRE.i64" mask="0x7fe000" exact="0x6ec000" dests="0" unit="fma">
     <src start="0" mask="0xfb"/>
     <src start="3" mask="0xfb"/>
     <src start="6"/>
