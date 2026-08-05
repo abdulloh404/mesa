@@ -3211,7 +3211,56 @@ for t in ['i', 'u']:
         ]
 
 # Optimize comparisons with up-casts
-for t in ['int', 'uint', 'float']:
+def skip_comp_upcast(op, type, commutative):
+    prefix = type[0]
+    result = []
+
+    for N, M in itertools.product(type_sizes(type), repeat=2):
+        if N == 1 or N >= M:
+            continue
+
+        cond = 'true'
+        if N == 8:
+            cond = 'options->support_8bit_alu'
+        elif N == 16:
+            cond = 'options->support_16bit_alu'
+        x2xM = '{0}2{0}{1}'.format(prefix, M)
+        x2xN = '{0}2{0}{1}'.format(prefix, N)
+        aN = 'a@' + str(N)
+
+        # Up-casts are lossless so for correctly signed comparisons of
+        # up-casted values we can do the comparison at the largest of the two
+        # original sizes and drop one or both of the casts.  (We have
+        # optimizations to drop the no-op casts which this may generate.)
+        for P in type_sizes(type):
+            if P == 1 or P > N:
+                continue
+
+            bP = 'b@' + str(P)
+            result.append(((op, (x2xM, aN), (x2xM, bP)), (op, a, (x2xN, b)), cond))
+
+            if not commutative:
+                result.append(((op, (x2xM, bP), (x2xM, aN)), (op, (x2xN, b), a), cond))
+
+    return result
+
+for op in ['ieq', 'ine', 'ige', 'ilt']:
+    optimizations.extend(skip_comp_upcast(op, 'int', op in ('ieq', 'ine')))
+
+for op in ['ieq', 'ine', 'uge', 'ult']:
+    optimizations.extend(skip_comp_upcast(op, 'uint', op in ('ieq', 'ine')))
+
+for op in ['feq', 'fneu', 'fge', 'flt']:
+    optimizations.extend(skip_comp_upcast(op, 'float', op in ('feq', 'fneu')))
+
+# The next bit doesn't work on floats because the range checks would
+# get way too complicated.
+for t in ['int', 'uint']:
+    xeq = 'ieq'
+    xne = 'ine'
+    xge = '{0}ge'.format(t[0])
+    xlt = '{0}lt'.format(t[0])
+
     for N, M in itertools.product(type_sizes(t), repeat=2):
         if N == 1 or N >= M:
             continue
@@ -3225,62 +3274,37 @@ for t in ['int', 'uint', 'float']:
         x2xN = '{0}2{0}{1}'.format(t[0], N)
         aN = 'a@' + str(N)
         bN = 'b@' + str(N)
-        xeq = 'feq' if t == 'float' else 'ieq'
-        xne = 'fneu' if t == 'float' else 'ine'
-        xge = '{0}ge'.format(t[0])
-        xlt = '{0}lt'.format(t[0])
 
-        # Up-casts are lossless so for correctly signed comparisons of
-        # up-casted values we can do the comparison at the largest of the two
-        # original sizes and drop one or both of the casts.  (We have
-        # optimizations to drop the no-op casts which this may generate.)
-        for P in type_sizes(t):
-            if P == 1 or P > N:
-                continue
+        if t == 'int':
+            xN_min = -(1 << (N - 1))
+            xN_max = (1 << (N - 1)) - 1
+        elif t == 'uint':
+            xN_min = 0
+            xN_max = (1 << N) - 1
+        else:
+            assert False
 
-            bP = 'b@' + str(P)
-            optimizations += [
-                ((xeq, (x2xM, aN), (x2xM, bP)), (xeq, a, (x2xN, b)), cond),
-                ((xne, (x2xM, aN), (x2xM, bP)), (xne, a, (x2xN, b)), cond),
-                ((xge, (x2xM, aN), (x2xM, bP)), (xge, a, (x2xN, b)), cond),
-                ((xlt, (x2xM, aN), (x2xM, bP)), (xlt, a, (x2xN, b)), cond),
-                ((xge, (x2xM, bP), (x2xM, aN)), (xge, (x2xN, b), a), cond),
-                ((xlt, (x2xM, bP), (x2xM, aN)), (xlt, (x2xN, b), a), cond),
-            ]
-
-        # The next bit doesn't work on floats because the range checks would
-        # get way too complicated.
-        if t in ['int', 'uint']:
-            if t == 'int':
-                xN_min = -(1 << (N - 1))
-                xN_max = (1 << (N - 1)) - 1
-            elif t == 'uint':
-                xN_min = 0
-                xN_max = (1 << N) - 1
-            else:
-                assert False
-
-            # If we're up-casting and comparing to a constant, we can unfold
-            # the comparison into a comparison with the shrunk down constant
-            # and a check that the constant fits in the smaller bit size.
-            optimizations += [
-                ((xeq, (x2xM, aN), '#b'),
-                 ('iand', (xeq, a, (x2xN, b)), (xeq, (x2xM, (x2xN, b)), b)), cond),
-                ((xne, (x2xM, aN), '#b'),
-                 ('ior', (xne, a, (x2xN, b)), (xne, (x2xM, (x2xN, b)), b)), cond),
-                ((xlt, (x2xM, aN), '#b'),
-                 ('iand', (xlt, xN_min, b),
-                          ('ior', (xlt, xN_max, b), (xlt, a, (x2xN, b)))), cond),
-                ((xlt, '#a', (x2xM, bN)),
-                 ('iand', (xlt, a, xN_max),
-                          ('ior', (xlt, a, xN_min), (xlt, (x2xN, a), b))), cond),
-                ((xge, (x2xM, aN), '#b'),
-                 ('iand', (xge, xN_max, b),
-                          ('ior', (xge, xN_min, b), (xge, a, (x2xN, b)))), cond),
-                ((xge, '#a', (x2xM, bN)),
-                 ('iand', (xge, a, xN_min),
-                          ('ior', (xge, a, xN_max), (xge, (x2xN, a), b))), cond),
-            ]
+        # If we're up-casting and comparing to a constant, we can unfold
+        # the comparison into a comparison with the shrunk down constant
+        # and a check that the constant fits in the smaller bit size.
+        optimizations += [
+            ((xeq, (x2xM, aN), '#b'),
+             ('iand', (xeq, a, (x2xN, b)), (xeq, (x2xM, (x2xN, b)), b)), cond),
+            ((xne, (x2xM, aN), '#b'),
+             ('ior', (xne, a, (x2xN, b)), (xne, (x2xM, (x2xN, b)), b)), cond),
+            ((xlt, (x2xM, aN), '#b'),
+             ('iand', (xlt, xN_min, b),
+                      ('ior', (xlt, xN_max, b), (xlt, a, (x2xN, b)))), cond),
+            ((xlt, '#a', (x2xM, bN)),
+             ('iand', (xlt, a, xN_max),
+                      ('ior', (xlt, a, xN_min), (xlt, (x2xN, a), b))), cond),
+            ((xge, (x2xM, aN), '#b'),
+             ('iand', (xge, xN_max, b),
+                      ('ior', (xge, xN_min, b), (xge, a, (x2xN, b)))), cond),
+            ((xge, '#a', (x2xM, bN)),
+             ('iand', (xge, a, xN_min),
+                      ('ior', (xge, a, xN_max), (xge, (x2xN, a), b))), cond),
+        ]
 
 # Convert masking followed by signed downcast to just unsigned downcast
 optimizations += [
