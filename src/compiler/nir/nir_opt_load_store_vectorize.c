@@ -1281,7 +1281,7 @@ may_alias_internal(struct entry *a, struct entry *b, uint32_t a_offset, uint32_t
       return true;
    }
 
-   uint64_t size = get_bit_size(first) / 8u * first->num_components;
+   uint64_t size = (uint64_t)get_bit_size(first) / 8u * first->num_components;
    return llabs(diff) < size;
 }
 
