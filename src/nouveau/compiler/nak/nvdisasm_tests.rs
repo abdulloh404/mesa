@@ -14,9 +14,8 @@ use std::sync::OnceLock;
 
 static FILE_NUM: AtomicUsize = AtomicUsize::new(0);
 
-fn run_nvdisasm(s: &Shader) -> String {
+fn run_nvdisasm(s: &Shader) -> (String, Vec<u32>) {
     let code = s.sm.encode_shader(s);
-    // println!("{code:x?}");
 
     let slice_u8: &[u8] = unsafe {
         slice::from_raw_parts(
@@ -44,10 +43,10 @@ fn run_nvdisasm(s: &Shader) -> String {
     assert!(out.status.success());
     let stdout = std::str::from_utf8(&out.stdout).unwrap();
     std::fs::remove_file(tmp_file).unwrap();
-    stdout.into()
+    (stdout.into(), code)
 }
 
-fn disassemble_instrs(instrs: Vec<Instr>, sm: u8) -> Vec<String> {
+fn disassemble_instrs(instrs: Vec<Instr>, sm: u8) -> (Vec<String>, Vec<u32>) {
     let mut label_alloc = LabelAllocator::new();
     let block = BasicBlock {
         label: label_alloc.alloc(),
@@ -93,7 +92,7 @@ fn disassemble_instrs(instrs: Vec<Instr>, sm: u8) -> Vec<String> {
         info: info,
         functions: vec![f],
     };
-    let out = run_nvdisasm(&s);
+    let (out, code) = run_nvdisasm(&s);
     let out: Vec<String> = out
         .lines()
         .map(|line| {
@@ -112,7 +111,7 @@ fn disassemble_instrs(instrs: Vec<Instr>, sm: u8) -> Vec<String> {
         })
         .collect();
 
-    out
+    (out, code)
 }
 
 struct DisasmCheck {
@@ -135,13 +134,15 @@ impl DisasmCheck {
 
     fn check(mut self, sm: u8) {
         assert!(self.expected.len() > 0);
-        let actual = disassemble_instrs(std::mem::take(&mut self.instrs), sm);
+        let (actual, code) =
+            disassemble_instrs(std::mem::take(&mut self.instrs), sm);
         assert_eq!(actual.len(), self.expected.len());
 
         let mut any_different = false;
-        for (a, e) in actual
+        for (i, (a, e)) in actual
             .into_iter()
             .zip(std::mem::take(&mut self.expected).into_iter())
+            .enumerate()
         {
             if a != e {
                 if !any_different {
@@ -149,7 +150,13 @@ impl DisasmCheck {
                     any_different = true;
                 }
                 eprintln!("actual: {a}");
-                eprintln!("expect: {e}\n");
+                eprintln!("expect: {e}");
+
+                eprint!("hex: ");
+                for j in i * 4..i * 4 + 4 {
+                    eprint!("{:08x} ", code[j]);
+                }
+                eprint!("\n\n");
             }
         }
         if any_different {
@@ -291,6 +298,8 @@ pub fn test_ld_st_atom() {
     let r4_64 = RegRef::new(RegFile::GPR, 4, 2);
     let r2 = RegRef::new(RegFile::GPR, 2, 1);
     let r3 = RegRef::new(RegFile::GPR, 3, 1);
+    let r8_128 = RegRef::new(RegFile::GPR, 8, 4);
+    let r12_128 = RegRef::new(RegFile::GPR, 12, 4);
     let p4 = RegRef::new(RegFile::Pred, 4, 1);
     let ur2_64 = RegRef::new(RegFile::UGPR, 2, 2);
 
@@ -327,8 +336,12 @@ pub fn test_ld_st_atom() {
     for &sm in sm_list() {
         let mut c = DisasmCheck::new();
         for space in spaces {
-            for (addr_offset, addr_offset_str) in [(0x12, "0x12"), (-1, "-0x1")]
-            {
+            for addr_offset in [0x12, 0x40, -1, -0x80] {
+                let addr_offset_str = if addr_offset >= 0 {
+                    format!("{:#x}", addr_offset)
+                } else {
+                    format!("-{:#x}", -addr_offset)
+                };
                 for addr_stride in [OffsetStride::X1, OffsetStride::X8] {
                     let cta = if sm >= 80 { "sm" } else { "cta" };
                     let r4_64_str =
@@ -400,6 +413,25 @@ pub fn test_ld_st_atom() {
                     };
                     c.push(instr, expected);
 
+                    if (sm == 89 || sm >= 100)
+                        && matches!(space, MemSpace::Global(_))
+                        && addr_offset % 0x20 == 0
+                    {
+                        let instr = OpLdg256 {
+                            dsts: [Dst::Reg(r8_128), Dst::Reg(r12_128)],
+                            addr: SrcRef::Reg(r4_64).into(),
+                            uniform_addr: urz.clone(),
+                            pred: SrcRef::Reg(p4).into(),
+                            offset: addr_offset,
+                            order: order,
+                            eviction_priority: pri,
+                        };
+                        let expected = format!(
+                            "ldg.e.ef.enl2.256.strong.{cta} r12, r8, [{r4_64_str}{uniform_addr}+{addr_offset_str}], p4;"
+                        );
+                        c.push(instr, expected);
+                    }
+
                     let instr = OpSt {
                         addr: SrcRef::Reg(r4_64).into(),
                         uniform_addr: urz.clone(),
@@ -426,6 +458,27 @@ pub fn test_ld_st_atom() {
                         }
                     };
                     c.push(instr, expected);
+
+                    if (sm == 89 || sm >= 100)
+                        && matches!(space, MemSpace::Global(_))
+                        && addr_offset % 0x20 == 0
+                    {
+                        let instr = OpStg256 {
+                            addr: SrcRef::Reg(r4_64).into(),
+                            uniform_addr: urz.clone(),
+                            data: [
+                                SrcRef::Reg(r8_128).into(),
+                                SrcRef::Reg(r12_128).into(),
+                            ],
+                            offset: addr_offset,
+                            order: order,
+                            eviction_priority: pri,
+                        };
+                        let expected = format!(
+                            "stg.e.ef.enl2.256.strong.{cta} [{r4_64_str}{uniform_addr}+{addr_offset_str}], r8, r12;"
+                        );
+                        c.push(instr, expected);
+                    }
 
                     for (atom_type, atom_type_str) in atom_types {
                         let active_atom_ops = if atom_type.is_float() {
