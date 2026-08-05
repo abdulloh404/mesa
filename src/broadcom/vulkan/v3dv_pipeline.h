@@ -43,6 +43,20 @@ struct vk_shader_module;
 struct nir_shader;
 struct nir_shader_compiler_options;
 
+/* Maximum number of subpass input attachment slots we track for
+ * VK_EXT_rasterization_order_attachment_access. Input attachment indices
+ * beyond this are left on the regular (memory) input attachment path.
+ * Note this is larger than MAX_INPUT_ATTACHMENTS (our per-stage descriptor
+ * limit) because input attachment *indices* refer to slots in the subpass
+ * description, which may contain more entries than a shader can access.
+ */
+#define V3DV_MAX_ROAA_INPUT_ATTACHMENTS V3D_MAX_DRAW_BUFFERS
+
+/* Value in roaa_map[] meaning "input attachment does not alias any color
+ * attachment of the subpass (or rasterization order access is disabled)".
+ */
+#define V3DV_ROAA_UNUSED 0xff
+
 struct v3dv_pipeline_key {
    uint8_t topology;
    uint8_t logicop_func;
@@ -69,6 +83,13 @@ struct v3dv_pipeline_key {
    uint32_t va_swap_rb_mask;
    bool has_multiview;
    bool line_smooth;
+   /* VK_EXT_rasterization_order_attachment_access: per input attachment
+    * index, the color RT it aliases in the pipeline's subpass
+    * (V3DV_ROAA_UNUSED if none). This changes how we lower input
+    * attachment loads in the fragment shader, so it must be part of the
+    * pipeline hash.
+    */
+   uint8_t roaa_map[V3DV_MAX_ROAA_INPUT_ATTACHMENTS];
 };
 
 struct v3dv_pipeline_cache_stats {
@@ -440,6 +461,18 @@ struct v3dv_pipeline {
       /* Mask with enabled color channels for each RT (4 bits per RT) */
       uint32_t color_write_masks;
    } blend;
+
+   /* VK_EXT_rasterization_order_attachment_access (color aspect only).
+    *
+    * For each input attachment index used by the fragment shader, the
+    * color RT of the pipeline's subpass it aliases, or V3DV_ROAA_UNUSED.
+    * Only populated when the pipeline was created with
+    * VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT
+    * against a render pass object. Aliased input attachment loads are
+    * lowered to TLB color reads (raster-order safe) instead of memory
+    * reads.
+    */
+   uint8_t roaa_map[V3DV_MAX_ROAA_INPUT_ATTACHMENTS];
 
    struct {
       void *mem_ctx;

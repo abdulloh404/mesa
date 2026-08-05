@@ -35,9 +35,11 @@
 #include "qpu/qpu_disasm.h"
 
 #include "compiler/nir/nir_builder.h"
+#include "compiler/nir/nir_format_convert.h"
 #include "compiler/nir/nir_lower_blend.h"
 #include "nir/nir_serialize.h"
 
+#include "util/bitscan.h"
 #include "util/format/u_format.h"
 #include "util/shader_stats.h"
 #include "util/os_time.h"
@@ -966,6 +968,394 @@ lower_fs_io(nir_shader *nir)
 
    NIR_PASS(_, nir, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
             type_size_vec4, 0);
+}
+
+/* VK_EXT_rasterization_order_attachment_access (color)
+ *
+ * When a subpass color attachment is aliased by an input attachment and the
+ * pipeline was created with
+ * VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT,
+ * loads from that input attachment must observe, in rasterization order, the
+ * color writes of all overlapping fragments rasterized earlier, without any
+ * pipeline barrier between them.
+ *
+ * On V3D we get this guarantee for free from the TLB: TLB color reads are
+ * always executed after the per-pixel scoreboard lock has been acquired (see
+ * vir_emit_tlb_color_read() in nir_to_vir.c), which serializes overlapping
+ * fragments in rasterization order. This is the same mechanism the GL driver
+ * uses for coherent framebuffer fetch and that we already use for software
+ * blending (dual-source blend).
+ *
+ * So, instead of lowering these input attachment loads to texel fetches from
+ * memory (which within the render pass would return stale data since the
+ * current color values live in the tile buffer), we lower them to
+ * nir_load_tlb_color_brcm intrinsics on the aliased render target.
+ *
+ * This pass must run *before* pipeline_lower_nir(), while the texel fetches
+ * produced by nir_lower_input_attachments() still carry a texture deref to
+ * the original input attachment variable (whose data.index holds the input
+ * attachment index).
+ */
+/* State threaded through the input-attachment lowering callback so we can
+ * record which render targets the fragment shader actually reads (as opposed
+ * to the ones that are merely aliased in roaa_map).
+ */
+struct roaa_lower_state {
+   struct v3dv_pipeline *pipeline;
+   uint32_t read_rts;
+};
+
+static nir_def *
+roaa_load_tlb_color(nir_builder *b, struct v3dv_pipeline *pipeline,
+                    unsigned rt, unsigned sample)
+{
+   VkFormat format = pipeline->rendering_info.color_attachment_formats[rt];
+   assert(format != VK_FORMAT_UNDEFINED);
+   const struct util_format_description *desc = vk_format_description(format);
+   assert(desc->nr_channels > 0 && desc->nr_channels <= 4);
+
+   nir_def *comps[4];
+   for (unsigned i = 0; i < desc->nr_channels; i++) {
+      comps[i] = nir_load_tlb_color_brcm(b, 1, 32, nir_imm_int(b, rt),
+                                         .base = sample, .component = i);
+   }
+   return nir_vec(b, comps, desc->nr_channels);
+}
+
+/* Input attachment loads return four components even when the attachment
+ * format has fewer channels.  The TLB must only be asked for channels that
+ * are actually present (the backend cannot manufacture a QPU register for a
+ * missing channel), so append the Vulkan default values after the read.
+ */
+static nir_def *
+roaa_expand_color(nir_builder *b, VkFormat format, nir_def *color,
+                  unsigned num_components)
+{
+   assert(num_components <= 4);
+
+   if (color->num_components == num_components)
+      return color;
+   if (color->num_components > num_components)
+      return nir_trim_vector(b, color, num_components);
+
+   const bool is_integer = vk_format_is_int(format);
+   nir_def *comps[4];
+   for (unsigned i = 0; i < num_components; i++) {
+      if (i < color->num_components) {
+         comps[i] = nir_channel(b, color, i);
+      } else if (i == 3) {
+         comps[i] = is_integer ? nir_imm_int(b, 1) : nir_imm_float(b, 1.0f);
+      } else {
+         comps[i] = nir_imm_int(b, 0);
+      }
+   }
+
+   return nir_vec(b, comps, num_components);
+}
+
+static bool
+lower_roaa_input_attachment_cb(nir_builder *b, nir_instr *instr, void *data)
+{
+   struct roaa_lower_state *state = data;
+   struct v3dv_pipeline *pipeline = state->pipeline;
+
+   if (instr->type != nir_instr_type_tex)
+      return false;
+
+   nir_tex_instr *tex = nir_instr_as_tex(instr);
+   if (tex->op != nir_texop_txf && tex->op != nir_texop_txf_ms)
+      return false;
+
+   /* Input attachment loads keep their subpass sampler dim after
+    * nir_lower_input_attachments().
+    */
+   if (tex->sampler_dim != GLSL_SAMPLER_DIM_SUBPASS &&
+       tex->sampler_dim != GLSL_SAMPLER_DIM_SUBPASS_MS)
+      return false;
+
+   /* Sparse loads and non 32-bit destinations keep the memory path */
+   if (tex->is_sparse || tex->def.bit_size != 32)
+      return false;
+
+   int deref_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
+   if (deref_idx < 0)
+      return false;
+
+   nir_deref_instr *deref = nir_src_as_deref(tex->src[deref_idx].src);
+   nir_variable *var = nir_deref_instr_get_variable(deref);
+   if (!var)
+      return false;
+
+   /* var->data.index is the InputAttachmentIndex decoration. For arrays of
+    * subpass inputs we can only handle constant indexing; dynamic indexing
+    * keeps the memory path.
+    */
+   uint32_t ia_index = var->data.index;
+   if (deref->deref_type == nir_deref_type_array) {
+      if (!nir_src_is_const(deref->arr.index))
+         return false;
+      ia_index += nir_src_as_uint(deref->arr.index);
+   }
+
+   if (ia_index >= ARRAY_SIZE(pipeline->roaa_map))
+      return false;
+
+   const uint8_t rt = pipeline->roaa_map[ia_index];
+   if (rt == V3DV_ROAA_UNUSED)
+      return false;
+
+   assert(rt < V3D_MAX_DRAW_BUFFERS);
+
+   /* Record that the shader really reads this RT through the TLB, so we can
+    * make sure a matching TLB color *write* is emitted for it (which is what
+    * releases the per-pixel scoreboard lock the read acquired).
+    */
+   state->read_rts |= 1u << rt;
+
+   b->cursor = nir_before_instr(instr);
+
+   /* Input attachment reads are only defined at the current fragment
+    * location (x, y, layer), which is exactly what the TLB read returns,
+    * so we can ignore the texel coordinates here.
+    *
+    * For multisampled targets the TLB holds all the samples of the
+    * current pixel and nir_load_tlb_color_brcm selects one with its base
+    * index, so we honor the sample index requested by the shader with a
+    * select chain (the backend reads all the samples from the TLB on the
+    * first read and caches them, so the extra loads are just MOVs).
+    */
+   nir_def *out;
+   if (!pipeline->msaa) {
+      out = roaa_load_tlb_color(b, pipeline, rt, 0);
+   } else {
+      int ms_idx = nir_tex_instr_src_index(tex, nir_tex_src_ms_index);
+      if (ms_idx >= 0 && ms_idx < tex->num_srcs) {
+         nir_src ms_idx_src = tex->src[ms_idx].src;
+         if (nir_src_is_const(ms_idx_src)) {
+            unsigned sample_idx = nir_src_as_uint(ms_idx_src);
+            out = roaa_load_tlb_color(b, pipeline, rt,
+                                      sample_idx < V3D_MAX_SAMPLES ?
+                                      sample_idx : 0);
+         } else {
+            nir_def *sample = ms_idx_src.ssa;
+            out = roaa_load_tlb_color(b, pipeline, rt, 0);
+            for (unsigned i = 1; i < V3D_MAX_SAMPLES; i++) {
+               out = nir_bcsel(b, nir_ieq_imm(b, sample, i),
+                               roaa_load_tlb_color(b, pipeline, rt, i), out);
+            }
+         }
+      } else {
+         out = roaa_load_tlb_color(b, pipeline, rt, 0);
+      }
+   }
+
+   out = roaa_expand_color(b,
+                          pipeline->rendering_info.color_attachment_formats[rt],
+                          out, tex->def.num_components);
+
+   b->shader->info.fs.uses_fbfetch_output = true;
+
+   nir_def_replace(&tex->def, out);
+   return true;
+}
+
+/* Returns the mask of color render targets the fragment shader already writes
+ * (has a real store to), so we don't add a redundant pseudo-write that would
+ * clobber the application's output. At this point in the pipeline (before
+ * lower_fs_io()) fragment outputs are still variable stores (store_deref);
+ * we also handle store_output defensively.
+ */
+static uint32_t
+roaa_written_rts(nir_shader *nir)
+{
+   uint32_t written = 0;
+
+   nir_foreach_function_impl(impl, nir) {
+      nir_foreach_block(block, impl) {
+         nir_foreach_instr(instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            int location = -1;
+
+            if (intr->intrinsic == nir_intrinsic_store_deref) {
+               nir_variable *var =
+                  nir_deref_instr_get_variable(nir_src_as_deref(intr->src[0]));
+               if (var && var->data.mode == nir_var_shader_out &&
+                   (var->data.index == 0 ||
+                    var->data.index == NIR_VARIABLE_NO_INDEX)) {
+                  location = var->data.location;
+               }
+            } else if (intr->intrinsic == nir_intrinsic_store_output) {
+               nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+               if (sem.dual_source_blend_index == 0)
+                  location = sem.location;
+            }
+
+            if (location >= FRAG_RESULT_DATA0 &&
+                location <= FRAG_RESULT_DATA7) {
+               written |= 1u << (location - FRAG_RESULT_DATA0);
+            }
+         }
+      }
+   }
+
+   return written;
+}
+
+/* Finds the existing nir_var_shader_out for a given color RT, or creates one
+ * with the render-target format's base type and channel count if none exists.
+ */
+static nir_variable *
+roaa_get_or_create_output(nir_shader *nir, struct v3dv_pipeline *pipeline,
+                          unsigned rt)
+{
+   nir_foreach_shader_out_variable(var, nir) {
+      if (var->data.index == 0 &&
+          var->data.location == (int)(FRAG_RESULT_DATA0 + rt))
+         return var;
+   }
+
+   char name[16];
+   snprintf(name, sizeof(name), "roaa_out%u", rt);
+   VkFormat format = pipeline->rendering_info.color_attachment_formats[rt];
+   assert(format != VK_FORMAT_UNDEFINED);
+   const struct util_format_description *desc = vk_format_description(format);
+   enum glsl_base_type base_type =
+      vk_format_is_sint(format) ? GLSL_TYPE_INT :
+      vk_format_is_uint(format) ? GLSL_TYPE_UINT : GLSL_TYPE_FLOAT;
+   nir_variable *var =
+      nir_variable_create(nir, nir_var_shader_out,
+                          glsl_vector_type(base_type, desc->nr_channels), name);
+   var->data.location = FRAG_RESULT_DATA0 + rt;
+   var->data.index = 0;
+   return var;
+}
+
+static void
+lower_roaa_input_attachments(nir_shader *nir, struct v3dv_pipeline *pipeline)
+{
+   assert(nir->info.stage == MESA_SHADER_FRAGMENT);
+
+   if (!pipeline->device->vk.enabled_extensions.
+       EXT_rasterization_order_attachment_access) {
+      return;
+   }
+
+   bool any_aliased = false;
+   for (unsigned i = 0; i < ARRAY_SIZE(pipeline->roaa_map); i++)
+      any_aliased |= pipeline->roaa_map[i] != V3DV_ROAA_UNUSED;
+
+   if (!any_aliased)
+      return;
+
+   struct roaa_lower_state state = {
+      .pipeline = pipeline,
+      .read_rts = 0,
+   };
+
+   bool progress = false;
+   NIR_PASS(progress, nir, nir_shader_instructions_pass,
+            lower_roaa_input_attachment_cb, nir_metadata_control_flow,
+            &state);
+
+   if (!progress)
+      return;
+
+   /* Clean up the dead derefs so descriptor lowering doesn't see them */
+   NIR_PASS(_, nir, nir_opt_dce);
+
+   /* On V3D a fragment shader that does a TLB color *read* acquires the
+    * per-pixel scoreboard lock, and that lock is only released by a TLB color
+    * *write* (vir_emit_tlb_color_write(), driven by a store_output). Every
+    * proven TLB-read consumer (GL framebuffer fetch, v3dv software blending)
+    * also writes the render target, so the lock is always released.
+    *
+    * VK_EXT_rasterization_order_attachment_access lets a shader read a color
+    * attachment (through an aliased input attachment) that it never writes.
+    * Without a matching color write the scoreboard lock is acquired but never
+    * released and the GPU hangs (V3D_ERR_STAT bit 12).
+    *
+    * So for every RT we turned into a TLB read but the shader does not
+    * already write, synthesize a color output that writes the value we just
+    * read back to the TLB. This is a content-preserving (identity) write --
+    * exactly what software blending does with an identity blend function --
+    * so it cannot corrupt the attachment, while still emitting the TLB write
+    * that releases the scoreboard lock and setting up the per-RT TLB config
+    * and threading identically to the proven software_blend path.
+    */
+   uint32_t written = roaa_written_rts(nir);
+   uint32_t pending = state.read_rts & ~written;
+   nir_function_impl *impl = nir_shader_get_entrypoint(nir);
+
+   if (pending) {
+      nir_builder b = nir_builder_at(nir_after_impl(impl));
+
+      u_foreach_bit(rt, pending) {
+         nir_variable *var = roaa_get_or_create_output(nir, pipeline, rt);
+         nir_def *val = roaa_load_tlb_color(&b, pipeline, rt, 0);
+         if (pipeline->msaa) {
+            nir_def *sample = nir_load_sample_id(&b);
+            for (unsigned i = 1; i < V3D_MAX_SAMPLES; i++) {
+               val = nir_bcsel(&b, nir_ieq_imm(&b, sample, i),
+                               roaa_load_tlb_color(&b, pipeline, rt, i), val);
+            }
+         }
+         nir_store_var(&b, var, val, BITFIELD_MASK(val->num_components));
+      }
+   }
+
+   nir->info.fs.uses_fbfetch_output = true;
+   nir_progress(true, impl, nir_metadata_control_flow);
+}
+
+/* Fills pipeline->roaa_map. Only pipelines created against a render pass
+ * object can use rasterization order attachment access on this driver:
+ * with dynamic rendering, input attachments would require
+ * VK_KHR_dynamic_rendering_local_read, which we don't support.
+ */
+static void
+pipeline_setup_roaa_map(struct v3dv_pipeline *pipeline,
+                        const VkGraphicsPipelineCreateInfo *pCreateInfo)
+{
+   memset(pipeline->roaa_map, V3DV_ROAA_UNUSED, sizeof(pipeline->roaa_map));
+
+   if (!pipeline->device->vk.enabled_extensions.
+       EXT_rasterization_order_attachment_access) {
+      return;
+   }
+
+   if (!pipeline->pass || !pipeline->subpass)
+      return;
+
+   /* pColorBlendState must be ignored when rasterization is disabled */
+   if (!pipeline->rasterization_enabled)
+      return;
+
+   const VkPipelineColorBlendStateCreateInfo *cb = pCreateInfo->pColorBlendState;
+   if (!cb ||
+       !(cb->flags &
+         VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT)) {
+      return;
+   }
+
+   const struct v3dv_subpass *subpass = pipeline->subpass;
+   for (uint32_t i = 0; i < subpass->input_count; i++) {
+      if (i >= ARRAY_SIZE(pipeline->roaa_map))
+         break;
+
+      const uint32_t att = subpass->input_attachments[i].attachment;
+      if (att == VK_ATTACHMENT_UNUSED)
+         continue;
+
+      for (uint32_t j = 0; j < subpass->color_count; j++) {
+         if (subpass->color_attachments[j].attachment == att) {
+            pipeline->roaa_map[i] = j;
+            break;
+         }
+      }
+   }
 }
 
 static void
@@ -2046,6 +2436,12 @@ pipeline_populate_graphics_key(struct v3dv_pipeline *pipeline,
 
    key->software_blend = pipeline->blend.use_software;
 
+   /* VK_EXT_rasterization_order_attachment_access changes how we lower
+    * input attachment loads in the fragment shader.
+    */
+   STATIC_ASSERT(sizeof(key->roaa_map) == sizeof(pipeline->roaa_map));
+   memcpy(key->roaa_map, pipeline->roaa_map, sizeof(key->roaa_map));
+
    struct vk_render_pass_state *ri = &pipeline->rendering_info;
    for (uint32_t i = 0; i < ri->color_attachment_count; i++) {
       if (ri->color_attachment_formats[i] == VK_FORMAT_UNDEFINED)
@@ -2465,6 +2861,13 @@ pipeline_compile_graphics(struct v3dv_pipeline *pipeline,
    struct v3dv_device *device = pipeline->device;
    struct v3dv_physical_device *physical_device = device->pdevice;
 
+   /* VK_EXT_rasterization_order_attachment_access: compute the input
+    * attachment -> aliased color RT map. This must happen before we
+    * compute the pipeline hash since it affects how we lower the
+    * fragment shader.
+    */
+   pipeline_setup_roaa_map(pipeline, pCreateInfo);
+
    /* First pass to get some common info from the shader, and create the
     * individual pipeline_stage objects
     */
@@ -2652,6 +3055,13 @@ pipeline_compile_graphics(struct v3dv_pipeline *pipeline,
    } else {
       link_shaders(p_stage_vs->nir, p_stage_fs->nir);
    }
+
+   /* VK_EXT_rasterization_order_attachment_access: turn input attachment
+    * loads that alias color attachments of the subpass into TLB color
+    * reads. Must run before pipeline_lower_nir() so we still see the
+    * input attachment derefs.
+    */
+   lower_roaa_input_attachments(p_stage_fs->nir, pipeline);
 
    pipeline_lower_nir(pipeline, p_stage_fs, pipeline->layout);
    lower_fs_io(p_stage_fs->nir);
