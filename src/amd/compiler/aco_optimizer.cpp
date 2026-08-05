@@ -1107,6 +1107,12 @@ alu_opt_info_is_valid(opt_ctx& ctx, alu_opt_info& info)
             addk = aco_opcode::v_fmaak_f32;
          }
          break;
+      case aco_opcode::v_fma_f64:
+         if (ctx.program->gfx_level >= GFX13) {
+            mulk = aco_opcode::v_fmamk_f64;
+            addk = aco_opcode::v_fmaak_f64;
+         }
+         break;
       case aco_opcode::v_fma_f16:
       case aco_opcode::v_fma_legacy_f16:
          if (ctx.program->gfx_level >= GFX10) {
@@ -1466,6 +1472,12 @@ alu_opt_gather_info(opt_ctx& ctx, Instruction* instr, alu_opt_info& info)
       if (info.opcode == aco_opcode::v_fmamk_f32)
          std::swap(info.operands[1], info.operands[2]);
       info.opcode = aco_opcode::v_fma_f32;
+      break;
+   case aco_opcode::v_fmaak_f64:
+   case aco_opcode::v_fmamk_f64:
+      if (info.opcode == aco_opcode::v_fmamk_f64)
+         std::swap(info.operands[1], info.operands[2]);
+      info.opcode = aco_opcode::v_fma_f64;
       break;
    case aco_opcode::v_fmaak_f16:
    case aco_opcode::v_fmamk_f16:

@@ -1545,6 +1545,16 @@ BEGIN_TEST(assembler.fma_64bits)
                Operand(PhysReg(256 + 0), v2), Operand(PhysReg(256 + 2), v2),
                Operand(PhysReg(256 + 4), v2));
 
+      //~gfx13! v_fmamk_f64 v[4:5], v[0:1], 0x3fb999999999999a, v[2:3] ; 40080500 9999999a 3fb99999
+      bld.vop2(aco_opcode::v_fmamk_f64, Definition(PhysReg(256 + 4), v2),
+               Operand(PhysReg(256 + 0), v2), Operand(PhysReg(256 + 2), v2),
+               Operand::literal64(0x3fb999999999999aull));
+
+      //~gfx13! v_fmaak_f64 v[4:5], v[0:1], v[2:3], 0x3fb999999999999a ; 42080500 9999999a 3fb99999
+      bld.vop2(aco_opcode::v_fmaak_f64, Definition(PhysReg(256 + 4), v2),
+               Operand(PhysReg(256 + 0), v2), Operand(PhysReg(256 + 2), v2),
+               Operand::literal64(0x3fb999999999999aull));
+
       finish_assembler_test();
    }
 END_TEST

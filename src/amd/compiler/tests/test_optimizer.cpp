@@ -2224,6 +2224,26 @@ BEGIN_TEST(optimizer.fp64_clamp)
    finish_opt_test();
 END_TEST
 
+BEGIN_TEST(optimizer.fmak_f64)
+   //>> v2: %a:v[0-1], v2: %b:v[2-3] = p_startpgm
+   if (!setup_cs("v2 v2", GFX13))
+      return;
+
+   /* v_fma_f64 with literal64 multiplicand folds into v_fmamk_f64. */
+   //! v2: %res0 = v_fmamk_f64 %a, %b, 0x3fb999999999999a
+   //! p_unit_test 0, %res0
+   Temp d0 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x3fb999999999999aull, 8));
+   writeout(0, bld.vop3(aco_opcode::v_fma_f64, bld.def(v2), d0, inputs[0], inputs[1]));
+
+   /* v_fma_f64 with literal64 addend folds into v_fmaak_f64. */
+   //! v2: %res1 = v_fmaak_f64 %a, %b, 0x3fb999999999999a
+   //! p_unit_test 1, %res1
+   Temp d1 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x3fb999999999999aull, 8));
+   writeout(1, bld.vop3(aco_opcode::v_fma_f64, bld.def(v2), inputs[0], inputs[1], d1));
+
+   finish_opt_test();
+END_TEST
+
 BEGIN_TEST(optimizer.mul_b2f)
    //>> v1: %a:v[0], s2: %b:s[0-1] = p_startpgm
    if (!setup_cs("v1 s2", GFX11))
