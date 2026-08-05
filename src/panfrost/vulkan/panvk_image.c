@@ -2,6 +2,7 @@
  * Copyright © 2025 Arm Ltd.
  * Copyright © 2021 Collabora Ltd.
  * Copyright © 2026 Google LLC
+ * Copyright © 2026 NXP
  *
  * Derived from tu_image.c which is:
  * Copyright © 2016 Red Hat.
@@ -668,10 +669,10 @@ panvk_image_plane_bind_addr(struct panvk_device *dev,
    plane->plane.base = addr;
 }
 
-static void
-create_ms_images(struct panvk_device *dev, struct panvk_image *img,
-                 const VkImageCreateInfo *pCreateInfo,
-                 const VkAllocationCallbacks *pAllocator)
+void
+panvk_create_ms_images(struct panvk_device *dev, struct panvk_image *img,
+                       const VkImageCreateInfo *pCreateInfo,
+                       const VkAllocationCallbacks *pAllocator)
 {
    struct panvk_physical_device *pdev =
       to_panvk_physical_device(dev->vk.physical);
@@ -814,7 +815,7 @@ panvk_CreateImage(VkDevice device, const VkImageCreateInfo *pCreateInfo,
 
    if (pCreateInfo->flags &
        VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT)
-      create_ms_images(dev, image, pCreateInfo, pAllocator);
+      panvk_create_ms_images(dev, image, pCreateInfo, pAllocator);
 
    *pImage = panvk_image_to_handle(image);
    return VK_SUCCESS;

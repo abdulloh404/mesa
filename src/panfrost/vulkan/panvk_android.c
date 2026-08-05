@@ -1,5 +1,6 @@
 /*
  * Copyright 2025 Google LLC
+ * Copyright 2026 NXP
  * SPDX-License-Identifier: MIT
  */
 
@@ -109,6 +110,22 @@ panvk_android_get_buffer_mem_reqs(VkDevice dev_handle, VkBuffer buf_handle,
    return VK_SUCCESS;
 }
 
+/*
+ * The Android AHB/ANB images are created with
+ * VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT and an external-memory/DRM-modifier
+ * pNext chain. These properties should not be propagated to the shadow images.
+ * The shadow images require VK_IMAGE_TILING_OPTIMAL, and do not need any
+ * external-memory related pNext structures.
+ */
+static VkImageCreateInfo
+panvk_android_ms_shadow_create_info(const VkImageCreateInfo *src)
+{
+   VkImageCreateInfo ms_create_info = *src;
+   ms_create_info.pNext = NULL;
+   ms_create_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+   return ms_create_info;
+}
+
 static VkResult
 panvk_android_anb_init(struct panvk_device *dev, VkImageCreateInfo *create_info,
                        struct panvk_image *img)
@@ -132,7 +149,18 @@ panvk_android_anb_init(struct panvk_device *dev, VkImageCreateInfo *create_info,
 
    /* create_info is a already local copy from the caller */
    create_info->pNext = &external_info;
-   return panvk_image_init(img, create_info);
+   result = panvk_image_init(img, create_info);
+   if (result != VK_SUCCESS)
+      return result;
+
+   if (create_info->flags &
+       VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT) {
+      VkImageCreateInfo ms_info =
+         panvk_android_ms_shadow_create_info(create_info);
+      panvk_create_ms_images(dev, img, &ms_info, NULL);
+   }
+
+   return VK_SUCCESS;
 }
 
 VkResult
@@ -219,7 +247,8 @@ panvk_android_get_wsi_memory(struct panvk_device *dev,
 }
 
 static VkResult
-panvk_android_ahb_image_init(struct AHardwareBuffer *ahb,
+panvk_android_ahb_image_init(struct panvk_device *dev,
+                             struct AHardwareBuffer *ahb,
                              struct panvk_image *img)
 {
    VkResult result;
@@ -243,6 +272,13 @@ panvk_android_ahb_image_init(struct AHardwareBuffer *ahb,
    result = panvk_image_init(img, img->vk.android_deferred_create_info);
    if (result != VK_SUCCESS)
       return result;
+
+   if (img->vk.create_flags &
+       VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT) {
+      VkImageCreateInfo ms_info = panvk_android_ms_shadow_create_info(
+         img->vk.android_deferred_create_info);
+      panvk_create_ms_images(dev, img, &ms_info, NULL);
+   }
 
    return VK_SUCCESS;
 }
@@ -270,7 +306,8 @@ panvk_android_import_ahb_memory(VkDevice device,
    if (dedicated_info && dedicated_info->image != VK_NULL_HANDLE) {
       img_handle = dedicated_info->image;
       VK_FROM_HANDLE(panvk_image, img, img_handle);
-      result = panvk_android_ahb_image_init(ahb, img);
+      VK_FROM_HANDLE(panvk_device, panvk_dev, device);
+      result = panvk_android_ahb_image_init(panvk_dev, ahb, img);
       if (result == VK_SUCCESS) {
          result = panvk_android_get_image_mem_reqs(device, img_handle,
                                                    dma_buf_fd, &mem_reqs);

@@ -1,6 +1,7 @@
 /*
  * Copyright © 2021 Collabora Ltd.
  * Copyright © 2026 Google LLC
+ * Copyright © 2026 NXP
  * SPDX-License-Identifier: MIT
  */
 
@@ -16,6 +17,7 @@
 
 #define PANVK_MAX_PLANES 3
 
+struct panvk_device;
 struct panvk_device_memory;
 struct panvk_physical_device;
 
@@ -160,5 +162,9 @@ static inline bool
 panvk_sparse_block_is_valid(struct panvk_sparse_block_desc desc) { return desc.size_B > 0; }
 
 VkSparseImageFormatProperties panvk_get_sparse_image_fmt_props(VkImageType type, VkFormat format);
+
+void panvk_create_ms_images(struct panvk_device *dev, struct panvk_image *img,
+                            const VkImageCreateInfo *pCreateInfo,
+                            const VkAllocationCallbacks *pAllocator);
 
 #endif
