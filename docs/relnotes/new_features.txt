@@ -91,3 +91,6 @@ EGL_NV_context_priority_realtime on radeonsi
 VK_KHR_maintenance11 on panvk
 VK_EXT_transform_feedback on pvr
 GL_NV_shader_atomic_int64 on Panfrost/v6-7
+VK_KHR_shader_atomic_int64 on panvk/v6-7
+shaderBufferInt64Atomics on panvk/v6-7
+shaderSharedInt64Atomics on panvk/v6-7
