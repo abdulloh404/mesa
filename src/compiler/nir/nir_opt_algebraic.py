@@ -2967,22 +2967,31 @@ optimizations.extend([
    (('bf2f', a), ('pack_32_2x16', ('vec2', 0, a)), 'options->lower_bfloat16_conversions'),
 ])
 
-for compare in [('fneu', a, 0.0), ('inot', ('feq', a, 0.0))]:
+# Takes a (search, replace) pattern for b2f(bool-compare) * a (or the
+# matching ffma with accumulator b) and returns a list of fneg/fabs
+# permutations of the pattern.
+def add_fabs_fneg_b2f_cmp(pattern, replacement):
+    op = pattern[0]
+    b2f = pattern[1]
+    tail = pattern[2:]
     mod = [a, ('fneg', a), ('fabs', a), ('fneg', ('fabs', a))]
+    opt = []
 
     for i in range(len(mod)):
         for neg_b2f in [False, True]:
-
             search_mod = mod[i]
-            replace_mod = mod[i ^ int(neg_b2f)];
-            search_b2f = ('fneg', ('b2f', compare)) if neg_b2f else ('b2f', compare)
+            search_b2f = ('fneg', b2f) if neg_b2f else b2f
+            search = (op, search_b2f) + tuple(replace(p, {'a': search_mod}) for p in tail)
 
-            replace_mod_mul = ('fcanonicalize', a) if replace_mod == a else replace_mod
+            repl = replace(replacement, {'a': mod[i ^ neg_b2f]})
+            repl = ('fcanonicalize', a) if repl == a else repl
+            opt.append((search, repl))
 
-            optimizations.extend([
-                (('fmul', search_b2f, search_mod), replace_mod_mul),
-                (('ffma', search_b2f, search_mod, b), ('fadd', replace_mod, b)),
-            ])
+    return opt
+
+for cmp in (('fneu', a, 0.0), ('inot', ('feq', a, 0.0))):
+    optimizations.extend(add_fabs_fneg_b2f_cmp(('fmul', ('b2f', cmp), a), a))
+    optimizations.extend(add_fabs_fneg_b2f_cmp(('ffma', ('b2f', cmp), a, b), ('fadd', a, b)))
 
 optimizations.extend([
    (('feq', ('seq', a, b), 1.0), ('feq', a, b)),
