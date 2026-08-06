@@ -214,7 +214,6 @@ panfrost-g610-vk:arm64:
     DEQP_FRACTION: 3
     HWCI_START_WESTON: 1
     # We get "weston: ../xwayland/window-manager.c:1291: weston_wm_handle_map_request: Assertion `!window->shsurf' failed" (resulting in x11 tests all UnexpectedSkipping) if we go too wide since VKCTS 1.4.5.3
-    # We see a lot of "dEQP error: MESA: error: failed to allocate a panthor_kmod_bo object" both before and after the uprev.
     FDO_CI_CONCURRENT: 4
 
     LAVA_TAGS: at-least-8gb

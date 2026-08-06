@@ -56,6 +56,7 @@ struct panvk_instance {
 
    struct {
       struct pan_kmod_allocator allocator;
+      struct util_debug_callback logger;
    } kmod;
 };
 
