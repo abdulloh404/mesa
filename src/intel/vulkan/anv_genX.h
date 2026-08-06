@@ -572,6 +572,12 @@ uint32_t genX(shader_cmd_size)(struct anv_device *device,
 
 void genX(batch_emit_post_dispatch_wa)(struct anv_batch *batch);
 
+void genX(blorp_emit_state_compute_mode)(
+   struct blorp_batch *batch,
+   uint8_t pixel_async_compute_thread_limit,
+   uint8_t z_pass_async_compute_thread_limit,
+   uint8_t np_z_async_throttle_settings);
+
 static inline void
 genX(cmd_buffer_post_dispatch_wa)(struct anv_cmd_buffer *cmd_buffer)
 {

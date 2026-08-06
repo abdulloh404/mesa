@@ -460,6 +460,39 @@ blorp_exec_on_render(struct blorp_batch *batch,
    cmd_buffer->state.push_constants_dirty |= VK_SHADER_STAGE_ALL_GRAPHICS;
 }
 
+void
+genX(blorp_emit_state_compute_mode)(
+   struct blorp_batch *batch,
+   uint8_t pixel_async_compute_thread_limit,
+   uint8_t z_pass_async_compute_thread_limit,
+   uint8_t np_z_async_throttle_settings)
+{
+#if GFX_VERx10 >= 125
+   struct anv_cmd_buffer *cmd_buffer = batch->driver_batch;
+   UNUSED const struct intel_device_info *devinfo = cmd_buffer->device->info;
+
+   blorp_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
+#if GFX_VER >= 20
+      cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
+      cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
+      cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
+      cm.AsyncComputeThreadLimitMask = 0x7;
+      cm.ZPassAsyncComputeThreadLimitMask = 0x7;
+      cm.ZAsyncThrottlesettingsMask = 0x3;
+#else
+      cm.PixelAsyncComputeThreadLimit = pixel_async_compute_thread_limit;
+      cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
+      cm.PixelAsyncComputeThreadLimitMask = 0x7;
+      cm.ZPassAsyncComputeThreadLimitMask = 0x7;
+      if (intel_device_info_is_mtl_or_arl(devinfo)) {
+         cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
+         cm.ZAsyncThrottlesettingsMask = 0x3;
+      }
+#endif
+   }
+#endif
+}
+
 static void
 blorp_exec_on_compute(struct blorp_batch *batch,
                       const struct blorp_params *params)

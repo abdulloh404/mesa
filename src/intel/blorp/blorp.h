@@ -130,6 +130,10 @@ struct blorp_context {
                          const struct intel_shader_info **info_out);
    uint64_t (*get_surface_address)(struct blorp_batch *batch,
                                    struct blorp_address addr);
+   void (*emit_state_compute_mode)(struct blorp_batch *batch,
+                                   uint8_t pixel_async_compute_thread_limit,
+                                   uint8_t z_pass_async_compute_thread_limit,
+                                   uint8_t np_z_async_throttle_settings);
    void (*exec)(struct blorp_batch *batch, const struct blorp_params *params);
 
    struct blorp_config config;

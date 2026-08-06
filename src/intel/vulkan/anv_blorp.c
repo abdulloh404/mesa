@@ -143,6 +143,8 @@ anv_device_init_blorp(struct anv_device *device)
    device->blorp.context.lookup_shader = lookup_blorp_shader;
    device->blorp.context.upload_shader = upload_blorp_shader;
    device->blorp.context.get_surface_address = blorp_get_surface_address;
+   device->blorp.context.emit_state_compute_mode =
+      anv_genX(device->info, blorp_emit_state_compute_mode);
    device->blorp.context.exec = anv_genX(device->info, blorp_exec);
    device->blorp.context.upload_dynamic_state = upload_dynamic_state;
 

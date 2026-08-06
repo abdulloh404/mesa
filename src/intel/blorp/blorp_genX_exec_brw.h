@@ -2405,24 +2405,31 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
                                                   &pixel_async_compute_thread_limit,
                                                   &z_pass_async_compute_thread_limit,
                                                   &np_z_async_throttle_settings);
-         blorp_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
+         if (batch->blorp->emit_state_compute_mode) {
+            batch->blorp->emit_state_compute_mode(batch,
+                                                  pixel_async_compute_thread_limit,
+                                                  z_pass_async_compute_thread_limit,
+                                                  np_z_async_throttle_settings);
+         } else {
+            blorp_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
 #if GFX_VER >= 20
-            cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
-            cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
-            cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
-            cm.AsyncComputeThreadLimitMask = 0x7;
-            cm.ZPassAsyncComputeThreadLimitMask = 0x7;
-            cm.ZAsyncThrottlesettingsMask = 0x3;
-#else
-            cm.PixelAsyncComputeThreadLimit = pixel_async_compute_thread_limit;
-            cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
-            cm.PixelAsyncComputeThreadLimitMask = 0x7;
-            cm.ZPassAsyncComputeThreadLimitMask = 0x7;
-            if (intel_device_info_is_mtl_or_arl(devinfo)) {
+               cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
+               cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
                cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
+               cm.AsyncComputeThreadLimitMask = 0x7;
+               cm.ZPassAsyncComputeThreadLimitMask = 0x7;
                cm.ZAsyncThrottlesettingsMask = 0x3;
-            }
+#else
+               cm.PixelAsyncComputeThreadLimit = pixel_async_compute_thread_limit;
+               cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
+               cm.PixelAsyncComputeThreadLimitMask = 0x7;
+               cm.ZPassAsyncComputeThreadLimitMask = 0x7;
+               if (intel_device_info_is_mtl_or_arl(devinfo)) {
+                  cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
+                  cm.ZAsyncThrottlesettingsMask = 0x3;
+               }
 #endif
+            }
          }
       }
 
