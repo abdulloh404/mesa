@@ -5,11 +5,9 @@ KHR-GLES2.core.internalformat.texture2d.rgb_float_rgb32f,Fail
 KHR-GLES2.core.internalformat.texture2d.rgba_float_rgba32f,Fail
 KHR-GLES2.shaders.aggressive_optimizations.sin_vec3_frag,Fail
 KHR-GLES2.texture_3d.filtering.sizes.63x63x63_linear_mipmap_linear,Timeout
-dEQP-GLES2.functional.clipping.line.wide_line_clip_viewport_center,Fail
-dEQP-GLES2.functional.clipping.line.wide_line_clip_viewport_corner,Fail
-dEQP-GLES2.functional.clipping.point.wide_point_clip,Fail
-dEQP-GLES2.functional.clipping.point.wide_point_clip_viewport_center,Fail
-dEQP-GLES2.functional.clipping.point.wide_point_clip_viewport_corner,Fail
+# dEQP's ES2 completeness rules hold RGB half float to be color-renderable
+# only on a GLES3 compatible context, so the test wants INCOMPLETE; mesa
+# answers COMPLETE (and since the RGBX16F mapping, truthfully so).
 dEQP-GLES2.functional.fbo.completeness.renderable.texture.color0.rgb_half_float_oes,Fail
 dEQP-GLES2.functional.shaders.indexing.tmp_array.float_const_write_dynamic_read_fragment,Fail
 dEQP-GLES2.functional.shaders.indexing.tmp_array.vec2_const_write_dynamic_read_fragment,Fail
