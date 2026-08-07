@@ -3609,7 +3609,6 @@ optimizations += [
       ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
 ]
 
-# Float sizes
 # Float sizes - f2f conversion patterns
 # Fold float? -> float? -> floatS chains for a given outer f2f{s} opcode.
 def f2f_convert_opts(op):
@@ -3634,9 +3633,6 @@ def f2f_convert_opts(op):
         )
     ]
 
-for op in ['f2f16', 'f2f32', 'f2f64']:
-    optimizations.extend(f2f_convert_opts(op))
-
 # Float sizes - f2i and f2u conversion patterns
 # Fold float? -> (int|float)? -> int{S} chains for a given outer f2i{s} / f2u{s}.
 def f2iu_convert_opts(op):
@@ -3656,20 +3652,6 @@ def f2iu_convert_opts(op):
         if B < s
     ]
 
-for op in ['f2i16', 'f2i32', 'f2i64', 'f2u16', 'f2u32', 'f2u64']:
-    optimizations.extend(f2iu_convert_opts(op))
-
-# Float sizes - i2f conversion patterns
-for s in [16, 32, 64]:
-    optimizations += [
-       # The C spec says, "If the value of the integral part cannot be represented
-       # by the integer type, the behavior is undefined."  "Undefined" can mean
-       # "the conversion doesn't happen at all."
-       (('~i2f{}'.format(s), ('f2i', 'a@{}'.format(s))), ('ftrunc', a)),
-       # HLSL's sign function returns an integer
-       (('i2f{}'.format(s), ('f2i', ('fsign', 'a@{}'.format(s)))), ('fsign', a)),
-    ]
-
 # castS(castB(a@S)) -> a for any lossless int/uint widening castB.
 # `op` is the narrow conversion opcode, e.g. i2i8 or u2u16.
 def widen_identity_opts(op):
@@ -3680,9 +3662,6 @@ def widen_identity_opts(op):
         for B in [8, 16, 32, 64]
         if B > S
     ]
-
-for op in ['i2i1', 'i2i8', 'i2i16', 'i2i32', 'u2u1', 'u2u8', 'u2u16', 'u2u32']:
-    optimizations.extend(widen_identity_opts(op))
 
 # floatB(intC(a@S)) -> floatB(a), folding the lossless int upcast intC.
 # `op` is the float conversion opcode, e.g. u2f32 or i2f64; the inner int-fix
@@ -3696,232 +3675,6 @@ def fold_float_of_int_opts(op):
         for C in [8, 16, 32, 64]
         if C > S
     ]
-
-for op in ['u2f16', 'u2f32', 'u2f64', 'i2f16', 'i2f32', 'i2f64']:
-    optimizations.extend(fold_float_of_int_opts(op))
-
-# mediump variants of the above
-optimizations.extend([
-    # int32 -> float32 -> float16 ==> int32 -> float16
-    (('f2fmp', ('u2f32', 'a@32')), ('u2fmp', a), 'true', TestStatus.UNSUPPORTED),
-    (('f2fmp', ('i2f32', 'a@32')), ('i2fmp', a), 'true', TestStatus.UNSUPPORTED),
-
-    # float32 -> float16 -> int16 ==> float32 -> int16
-    (('f2u16', ('f2fmp', 'a@32')), ('f2u16', a), 'true', TestStatus.UNSUPPORTED),
-    (('f2i16', ('f2fmp', 'a@32')), ('f2i16', a), 'true', TestStatus.UNSUPPORTED),
-
-    # float32 -> int32 -> int16 ==> float32 -> int16
-    (('i2imp', ('f2u32', 'a@32')), ('f2ump', a), 'true', TestStatus.UNSUPPORTED),
-    (('i2imp', ('f2i32', 'a@32')), ('f2imp', a), 'true', TestStatus.UNSUPPORTED),
-
-    # int32 -> int16 -> float16 ==> int32 -> float16
-    (('u2f16', ('i2imp', 'a@32')), ('u2f16', a), 'true', TestStatus.UNSUPPORTED),
-    (('i2f16', ('i2imp', 'a@32')), ('i2f16', a), 'true', TestStatus.UNSUPPORTED),
-])
-
-# Clean up junk left from 8-bit integer to 16-bit integer lowering.
-optimizations.extend([
-    # The u2u16(u2u8(X)) just masks off the upper 8-bits of X.  This can be
-    # accomplished by mask the upper 8-bit of the immediate operand to the
-    # iand instruction.  Often times, both patterns will end up being applied
-    # to the same original expression tree.
-    (('u2u16', ('u2u8(is_used_once)', ('iand', 'a@16', '#b'))), ('iand', a, ('iand', b, 0xff))),
-])
-
-for op in ['iand', 'ior', 'ixor']:
-    optimizations.extend([
-        (('u2u8', (op, ('u2u16', ('u2u8', 'a@16')), ('u2u16', ('u2u8', 'b@16')))), ('u2u8', (op, a, b))),
-        (('u2u8', (op, ('u2u16', ('u2u8', 'a@32')), ('u2u16', ('u2u8', 'b@32')))), ('u2u8', (op, a, b))),
-    ])
-
-
-optimizations.extend([
-   (('b2i', ('ine', 'a@1', 'b@1')), ('b2i', ('ixor', a, b))),
-
-   (('b2i32', ('ine', ('iand', 'a@32', '#b(is_pos_power_of_two)'), 0)),
-    ('ushr', ('iand', a, b), ('find_lsb', b)), '!options->lower_bitops'),
-
-   # Vulkan allows us to use any rounding mode, so choose rtz because it's simple.
-   # Avoid some NaNs being converted to Inf if the lsb are cut off.
-   (('f2bf', a), ('bcsel', ('fneu(preserve_nan_inf)', a, a), -1, ('unpack_32_2x16_split_y', a)), 'options->lower_bfloat16_conversions'),
-   (('bf2f', a), ('pack_32_2x16', ('vec2', 0, a)), 'options->lower_bfloat16_conversions'),
-])
-
-optimizations.extend([
-   # Because 'a' is a positive power of two, the result of the bfi is either 0
-   # or 'a' depending on whether or not 'b' is odd.  Use 'b&1' for the zero
-   # value to help platforms that can't have two constants in a bcsel.
-   (('u2f32', ('bfi', '#a(is_pos_power_of_two)', b, 0)),
-    ('bcsel', ('ieq', ('iand', b, 1), 0), ('iand', b, 1), ('u2f', a))),
-   (('u2f', ('bfi', '#a(is_pos_power_of_two)', b, 0)),
-    ('bcsel', ('ieq', ('iand', b, 1), 0), 0, ('u2f', a))),
-
-   # Conversions
-   (('f2i', ('ftrunc', a)), ('f2i', a)),
-   (('f2u', ('ftrunc', 'a(is_not_negative)')), ('f2u', a)),
-   (('f2i', ('ffloor', 'a(is_not_negative)')), ('f2i', a)),
-   (('f2u', ('ffloor', a)), ('f2u', a)),
-   (('f2u(contract)', ('fadd', 'a(is_integral_not_negative)', 'b(is_a_number_gt_0_and_lt_1)')), ('f2u', a)),
-   (('f2i(contract)', ('fadd', 'a(is_integral_not_negative)', 'b(is_a_number_gt_0_and_lt_1)')), ('f2i', a)),
-   (('f2u32', ('u2f32', 'a@16')), ('u2u32', a)),
-   (('f2i32', ('u2f32', 'a@16')), ('u2u32', a)),
-
-   # Section 3.3.11 (Conversion Instructions) of the SPIR-V 1.6 spec says:
-   #
-   #    "Behavior is undefined if Result Type is not wide enough to hold the
-   #    converted value."
-   #
-   # Unsigned integers cannot hold negative values, so squash them to
-   # zero. This is what the conversion instruction on many GPUs would do
-   # anyway.
-   (('f2u', 'a(is_not_positive)'), 0),
-
-   # Conversions from 16 bits to 32 bits and back can always be removed
-   (('f2fmp', ('f2f32', 'a@16')), a, 'true', TestStatus.UNSUPPORTED),
-   (('i2imp', ('i2i32', 'a@16')), a, 'true', TestStatus.UNSUPPORTED),
-   (('i2imp', ('u2u32', 'a@16')), a, 'true', TestStatus.UNSUPPORTED),
-
-   (('f2imp', ('f2f32', 'a@16')), ('f2i16', a), 'true', TestStatus.UNSUPPORTED),
-   (('f2ump', ('f2f32', 'a@16')), ('f2u16', a), 'true', TestStatus.UNSUPPORTED),
-   (('i2fmp', ('i2i32', 'a@16')), ('i2f16', a), 'true', TestStatus.UNSUPPORTED),
-   (('u2fmp', ('u2u32', 'a@16')), ('u2f16', a), 'true', TestStatus.UNSUPPORTED),
-
-   (('f2fmp', ('b2f32', 'a@1')), ('b2f16', a), 'true', TestStatus.UNSUPPORTED),
-   (('i2imp', ('b2i32', 'a@1')), ('b2i16', a), 'true', TestStatus.UNSUPPORTED),
-
-   (('f2imp', ('b2f32', 'a@1')), ('b2i16', a), 'true', TestStatus.UNSUPPORTED),
-   (('f2ump', ('b2f32', 'a@1')), ('b2i16', a), 'true', TestStatus.UNSUPPORTED),
-   (('i2fmp', ('b2i32', 'a@1')), ('b2f16', a), 'true', TestStatus.UNSUPPORTED),
-   (('u2fmp', ('b2i32', 'a@1')), ('b2f16', a), 'true', TestStatus.UNSUPPORTED),
-
-   # Conversions to 16 bits would be lossy so they should only be removed if
-   # the instruction was generated by the precision lowering pass.
-   (('f2f32', ('f2fmp', 'a@32')), a, 'true', TestStatus.UNSUPPORTED),
-   (('i2i32', ('i2imp', 'a@32')), a, 'true', TestStatus.UNSUPPORTED),
-   (('u2u32', ('i2imp', 'a@32')), a, 'true', TestStatus.UNSUPPORTED),
-
-   # typeA@32 -> typeB@16 -> typeB@32 ==> typeA@32 -> typeB@32
-   (('i2i32', ('f2imp', 'a@32')), ('f2i32', a), 'true', TestStatus.UNSUPPORTED),
-   (('u2u32', ('f2ump', 'a@32')), ('f2u32', a), 'true', TestStatus.UNSUPPORTED),
-   (('f2f32', ('i2fmp', 'a@32')), ('i2f32', a), 'true', TestStatus.UNSUPPORTED),
-   (('f2f32', ('u2fmp', 'a@32')), ('u2f32', a), 'true', TestStatus.UNSUPPORTED),
-
-   # typeA@32 -> typeA@16 -> typeB@32 ==> typeA@32 -> typeB@32
-   (('f2i32', ('f2fmp', 'a@32')), ('f2i32', a), 'true', TestStatus.UNSUPPORTED),
-   (('f2u32', ('f2fmp', 'a@32')), ('f2u32', a), 'true', TestStatus.UNSUPPORTED),
-   (('i2f32', ('i2imp', 'a@32')), ('i2f32', a), 'true', TestStatus.UNSUPPORTED),
-])
-
-# Doing a 32-bit fadd/fmul on 16-bit operands is equivalent to a 16-bit
-# fadd/fmul, contract is required for the double rounding.
-for op in ['fadd', 'fmul']:
-    optimizations += [
-        (('f2fmp', (f'{op}(is_used_once,contract)', ('f2f32', 'a@16'), '#b(is_representable_as_f16)')), (op, a, ('f2fmp', b)), 'true', TestStatus.UNSUPPORTED),
-        (('f2fmp', (f'{op}(is_used_once,contract)', ('f2f32', 'a@16'), ('f2f32', 'b@16'))), (op, a, b), 'true', TestStatus.UNSUPPORTED),
-    ]
-
-optimizations.extend([
-   # Common pattern in many Vulkan CTS tests that read 8-bit integers from a
-   # storage buffer.
-   (('u2u8', ('extract_u16', a, 1)), ('u2u8', ('extract_u8', a, 2)), '!options->lower_extract_byte'),
-   (('u2u8', ('ushr', a, 8)), ('u2u8', ('extract_u8', a, 1)), '!options->lower_extract_byte'),
-
-   # Common pattern after lowering 8-bit integers to 16-bit.
-   (('i2i16', ('u2u8', ('extract_u8', a, b))), ('i2i16', ('extract_i8', a, b))),
-   (('u2u16', ('u2u8', ('extract_u8', a, b))), ('u2u16', ('extract_u8', a, b))),
-
-   (('u2u32', ('unpack_32_2x16_split_x', a)), ('extract_u16', a, 0), '!options->lower_extract_word'),
-   (('u2u32', ('unpack_32_2x16_split_y', a)), ('extract_u16', a, 1), '!options->lower_extract_word'),
-
-   # Prefer 16bit unpack/extract because it's easier to vectorize
-   (('i2i16', ('unpack_32_4x8(xz_components_unused).y', a)), ('extract_i8', ('unpack_32_2x16.x', a), 1), '!options->lower_extract_byte'),
-   (('i2i16', ('unpack_32_4x8(xz_components_unused).w', a)), ('extract_i8', ('unpack_32_2x16.y', a), 1), '!options->lower_extract_byte'),
-
-   # Downcast followed by upcast
-   (('u2u32', ('u2u8', 'a@32')), ('extract_u8', a, 0), '!options->lower_extract_byte'),
-   (('u2u32', ('i2i8', 'a@32')), ('extract_u8', a, 0), '!options->lower_extract_byte'),
-   (('i2i32', ('i2i8', 'a@32')), ('extract_i8', a, 0), '!options->lower_extract_byte'),
-   (('i2i32', ('u2u8', 'a@32')), ('extract_i8', a, 0), '!options->lower_extract_byte'),
-   (('u2u32', ('u2u16', 'a@32')), ('extract_u16', a, 0), '!options->lower_extract_word'),
-   (('u2u32', ('i2i16', 'a@32')), ('extract_u16', a, 0), '!options->lower_extract_word'),
-   (('i2i32', ('i2i16', 'a@32')), ('extract_i16', a, 0), '!options->lower_extract_word'),
-   (('i2i32', ('u2u16', 'a@32')), ('extract_i16', a, 0), '!options->lower_extract_word'),
-
-   (('u2u32', ('ushr', 'a@64', 32)), ('unpack_64_2x32_split_y', a), '!options->lower_unpack_64_2x32_split'),
-
-   # Reduce intermediate precision with int64.
-   (('u2u32', ('iadd(is_used_once)', 'a@64', b)),
-    ('iadd', ('u2u32', a), ('u2u32', b))),
-
-   (('u2u32', ('imul(is_used_once)', 'a@64', b)),
-    ('imul', ('u2u32', a), ('u2u32', b))),
-
-   # Redundant trip through 8-bit
-   (('i2i16', ('u2u8', ('iand', 'a@16', 1))), ('iand', 'a@16', 1)),
-   (('u2u16', ('u2u8', ('iand', 'a@16', 1))), ('iand', 'a@16', 1)),
-
-   # Lowered pack followed by lowered unpack, for the high bits
-   (('u2u32', ('ushr', ('ior', ('ishl', a, 32), ('u2u64', 'b@8')), 32)), ('u2u32', a)),
-   (('u2u32', ('ushr', ('ior', ('ishl', a, 32), ('u2u64', 'b@16')), 32)), ('u2u32', a)),
-   (('u2u32', ('ushr', ('ior', ('ishl', a, 32), ('u2u64', 'b@32')), 32)), ('u2u32', a)),
-   (('u2u16', ('ushr', ('ior', ('ishl', a, 16), ('u2u32', 'b@8')), 16)), ('u2u16', a)),
-   (('u2u16', ('ushr', ('ior', ('ishl', a, 16), ('u2u32', 'b@16')), 16)), ('u2u16', a)),
-])
-
-optimizations.extend([
-   (('b2i32', ('ine', ('ubfe', a, b, 1), 0)), ('ubfe', a, b, 1)),
-   (('b2i32', ('ine', ('ibfe', a, b, 1), 0)), ('ubfe', a, b, 1)), # ubfe in the replacement is correct
-
-    # f2u32(fmul(unpack_*norm_*)). These are exact replacements.
-    # 0x37800080 = 1.0 / 65535.0
-    # 0x3b808081 = 1.0 / 255.0
-    # 0x38000100 = 1.0 / 32767.0
-    # 0x3c010204 = 1.0 / 127.0
-    (('f2u32', ('fmul', ('fmul', ('u2f32', ('extract_u16', 'a@32', b)), 0x37800080), 65535.0)),
-     ('extract_u8', a, b),
-     '!nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
-    (('f2u32', ('fmul', ('fmul', ('u2f32', ('extract_u8', 'a@32', b)), 0x3b808081), 255.0)),
-     ('extract_u8', a, b)),
-    (('f2u32', ('fmul', ('fmin', 1.0, ('fmax', -1.0, ('fmul', ('i2f32', ('extract_i16', 'a@32', b)), 0x38000100))), 32767.0)),
-     ('imax', ('extract_i16', a, b), -32767),
-     '!nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
-    (('f2u32', ('fmul', ('fmin', 1.0, ('fmax', -1.0, ('fmul', ('i2f32', ('extract_i8', 'a@32', b)), 0x3c010204))), 127.0)),
-     ('imax', ('extract_i8', a, b), -127),
-     '!nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
-
-   # Optimize vec2 unsigned comparison predicates to usub_sat with clamp.
-   (('b2i16', ('vec2', ('ult', 'a@16', b), ('ult', 'c@16', d))),
-    ('umin', 1, ('usub_sat', ('vec2', b, d), ('vec2', a, c))),
-    'options->vectorize_vec2_16bit && !options->lower_usub_sat'),
-   (('b2i16', ('vec2', ('uge', 'a@16', '#b(is_not_uint_zero)'), ('uge', 'c@16', '#d(is_not_uint_zero)'))),
-    ('umin', 1, ('usub_sat', ('vec2', a, c), ('iadd', ('vec2', b, d), -1))),
-    'options->vectorize_vec2_16bit && !options->lower_usub_sat'),
-   (('b2i16', ('vec2', ('uge', '#a(is_not_uint_max)', 'b@16'), ('uge', '#c(is_not_uint_max)', 'd@16'))),
-    ('umin', 1, ('usub_sat', ('iadd', ('vec2', a, c), 1), ('vec2', b, d))),
-    'options->vectorize_vec2_16bit && !options->lower_usub_sat'),
-])
-
-# Optimize x2yN(b2x(x)) -> b2y
-for x, y in itertools.product(['f', 'u', 'i'], ['f', 'u', 'i']):
-   if x != 'f' and y != 'f' and x != y:
-      continue
-
-   b2x = 'b2f' if x == 'f' else 'b2i'
-   b2y = 'b2f' if y == 'f' else 'b2i'
-   x2yN = '{}2{}'.format(x, y)
-   optimizations.append(((x2yN, (b2x, a)), (b2y, a)))
-
-optimizations += [
-   (('f2f16_rtz', ('b2f', a)), ('b2f16', a)),
-   (('f2f16_rtne', ('b2f', a)), ('b2f16', a)),
-]
-
-# Optimize away x2xN(a@N)
-for t in ['int', 'uint', 'float', 'bool']:
-   for N in type_sizes(t):
-      x2xN = '{0}2{0}{1}'.format(t[0], N)
-      aN = 'a@{0}'.format(N)
-      optimizations.append(((x2xN, aN), a))
 
 # Optimize x2xN(y2yM(a@P)) -> y2yN(a) for integers
 # In particular, we can optimize away everything except upcast of downcast and
@@ -3960,28 +3713,6 @@ def fold_conv_pair_opts(op):
 
    return result
 
-for op in ['i2i1', 'i2i8', 'i2i16', 'i2i32', 'i2i64',
-           'u2u1', 'u2u8', 'u2u16', 'u2u32', 'u2u64']:
-    optimizations.extend(fold_conv_pair_opts(op))
-
-# Downcast operations should be able to see through pack
-for t in ['i', 'u']:
-    for N in [8, 16, 32]:
-        x2xN = '{0}2{0}{1}'.format(t, N)
-        optimizations += [
-            ((x2xN, ('pack_64_2x32_split', a, b)), (x2xN, a)),
-        ]
-
-# Convert masking followed by signed downcast to just unsigned downcast
-optimizations += [
-    (('i2i32', ('iand', 'a@64', 0xffffffff)), ('u2u32', a)),
-    (('i2i16', ('iand', 'a@32', 0xffff)), ('u2u16', a)),
-    (('i2i16', ('iand', 'a@64', 0xffff)), ('u2u16', a)),
-    (('i2i8', ('iand', 'a@16', 0xff)), ('u2u8', a)),
-    (('i2i8', ('iand', 'a@32', 0xff)), ('u2u8', a)),
-    (('i2i8', ('iand', 'a@64', 0xff)), ('u2u8', a)),
-]
-
 # Optimize fmin/fmax with constant followed by conversion to 16bit
 # Assume 16bit fmin/fmax is faster.
 def f2f16_fmin_fmax_opts(op):
@@ -3995,38 +3726,6 @@ def f2f16_fmin_fmax_opts(op):
 
       ((op, ('bcsel', a, '#b', c)), ('bcsel', a, (op, b), (op, c)), 'options->support_16bit_alu'),
       ((op, ('bcsel', a, b, '#c')), ('bcsel', a, (op, b), (op, c)), 'options->support_16bit_alu'),
-   ]
-
-for op in ['f2f16', 'f2f16_rtz', 'f2f16_rtne']:
-   optimizations += f2f16_fmin_fmax_opts(op)
-optimizations += [
-   (('f2f16_rtz', ('f2f32', 'a@16')), ('fcanonicalize', a)),
-   (('f2f16_rtne', ('f2f32', 'a@16')), ('fcanonicalize', a)),
-]
-
-# VKD3D-Proton patterns for FP16_OVFL=1 conversion to e4m3fn
-def vkd3d_proton_f2e4m3_ovfl(variant, x, nan):
-   if variant == 0:
-      cond = ('feq', ('fabs', x), float('inf'))
-   elif variant == 1:
-      cond = ('feq', f'{x}(is_not_negative)', float('inf'))
-   elif variant == 2:
-      cond = ('feq', f'{x}(is_not_positive)', -float('inf'))
-
-   return ('bcsel', cond, f'#{nan}(is_nan)', x)
-
-
-for var in range(3):
-   optimizations += [
-      (('f2e4m3fn_sat', vkd3d_proton_f2e4m3_ovfl(var, a, b)),
-       ('f2e4m3fn_satfn', a), 'options->has_f2e4m3fn_satfn', TestStatus.UNSUPPORTED), # All inputs skipped
-   ]
-
-for var0, var1 in itertools.product(range(3), repeat=2):
-   optimizations += [
-      (('f2e4m3fn_sat', ('vec2', vkd3d_proton_f2e4m3_ovfl(var0, a, b),
-                                 vkd3d_proton_f2e4m3_ovfl(var1, c, d))),
-       ('f2e4m3fn_satfn', ('vec2', a, c)), 'options->has_f2e4m3fn_satfn', TestStatus.UNSUPPORTED), # All inputs skipped
    ]
 
 # This section contains optimizations to propagate downsizing conversions of
@@ -4062,13 +3761,381 @@ def conversion_of_vec_opts(op):
 
     return result
 
-for op in ['f2f16', 'f2fmp', 'u2u16', 'i2i16', 'i2imp']:
-    optimizations.extend(conversion_of_vec_opts(op))
+# VKD3D-Proton patterns for FP16_OVFL=1 conversion to e4m3fn
+def vkd3d_proton_f2e4m3_ovfl(variant, x, nan):
+    if variant == 0:
+        cond = ('feq', ('fabs', x), float('inf'))
+    elif variant == 1:
+        cond = ('feq', f'{x}(is_not_negative)', float('inf'))
+    elif variant == 2:
+        cond = ('feq', f'{x}(is_not_positive)', -float('inf'))
 
-# This section contains "late" optimizations that should be run before
-# creating ffma and calling regular optimizations for the final time.
-# Optimizations should go here if they help code generation and conflict
-# with the regular optimizations.
+    return ('bcsel', cond, f'#{nan}(is_nan)', x)
+
+# Conversion optimization patterns
+optimizations += [
+    # b2b1
+    (('b2b1', 'a@1'), a), # Optimize away x2xN(a@N)
+
+    # b2b32
+    (('b2b32', 'a@32'), a), # Optimize away x2xN(a@N)
+
+    # b2i
+    (('b2i', ('ine', 'a@1', 'b@1')), ('b2i', ('ixor', a, b))),
+
+    #b2i16
+    # Optimize vec2 unsigned comparison predicates to usub_sat with clamp.
+    (('b2i16', ('vec2', ('ult', 'a@16', b), ('ult', 'c@16', d))),
+     ('umin', 1, ('usub_sat', ('vec2', b, d), ('vec2', a, c))),
+     'options->vectorize_vec2_16bit && !options->lower_usub_sat'),
+    (('b2i16', ('vec2', ('uge', 'a@16', '#b(is_not_uint_zero)'), ('uge', 'c@16', '#d(is_not_uint_zero)'))),
+     ('umin', 1, ('usub_sat', ('vec2', a, c), ('iadd', ('vec2', b, d), -1))),
+     'options->vectorize_vec2_16bit && !options->lower_usub_sat'),
+    (('b2i16', ('vec2', ('uge', '#a(is_not_uint_max)', 'b@16'), ('uge', '#c(is_not_uint_max)', 'd@16'))),
+     ('umin', 1, ('usub_sat', ('iadd', ('vec2', a, c), 1), ('vec2', b, d))),
+     'options->vectorize_vec2_16bit && !options->lower_usub_sat'),
+
+    # b2i32
+    (('b2i32', ('ine', ('iand', 'a@32', '#b(is_pos_power_of_two)'), 0)),
+     ('ushr', ('iand', a, b), ('find_lsb', b)), '!options->lower_bitops'),
+    (('b2i32', ('ine', ('ubfe', a, b, 1), 0)), ('ubfe', a, b, 1)),
+    (('b2i32', ('ine', ('ibfe', a, b, 1), 0)), ('ubfe', a, b, 1)), # ubfe in the replacement is correct
+
+    # bf2f
+    (('bf2f', a), ('pack_32_2x16', ('vec2', 0, a)), 'options->lower_bfloat16_conversions'),
+
+    # f2bf
+    # Vulkan allows us to use any rounding mode, so choose rtz because it's simple.
+    # Avoid some NaNs being converted to Inf if the lsb are cut off.
+    (('f2bf', a), ('bcsel', ('fneu(preserve_nan_inf)', a, a), -1, ('unpack_32_2x16_split_y', a)), 'options->lower_bfloat16_conversions'),
+
+    # f2e4m3fn_sat
+    *((('f2e4m3fn_sat', vkd3d_proton_f2e4m3_ovfl(var, a, b)),
+       ('f2e4m3fn_satfn', a), 'options->has_f2e4m3fn_satfn', TestStatus.UNSUPPORTED) for var in range(3)), # All inputs skipped
+
+    *[t for var0, var1 in itertools.product(range(3), repeat=2) for t in (
+        (('f2e4m3fn_sat', ('vec2', vkd3d_proton_f2e4m3_ovfl(var0, a, b),
+                                   vkd3d_proton_f2e4m3_ovfl(var1, c, d))),
+         ('f2e4m3fn_satfn', ('vec2', a, c)), 'options->has_f2e4m3fn_satfn', TestStatus.UNSUPPORTED), # All inputs skipped
+    )],
+
+    # f2f
+    (('f2f', ('b2f', a)), ('b2f', a)), # Optimize x2yN(b2x(x)) -> b2y
+
+    # f2f16
+    *f2f_convert_opts('f2f16'),
+    (('f2f16', 'a@16'), a), # Optimize away x2xN(a@N)
+    *f2f16_fmin_fmax_opts('f2f16'),
+    *conversion_of_vec_opts('f2f16'),
+
+    # f2f16_rtne
+    (('f2f16_rtne', ('b2f', a)), ('b2f16', a)), # Optimize x2yN(b2x(x)) -> b2y
+    *f2f16_fmin_fmax_opts('f2f16_rtne'),
+    (('f2f16_rtne', ('f2f32', 'a@16')), ('fcanonicalize', a)),
+
+    # f2f16_rtz
+    (('f2f16_rtz', ('b2f', a)), ('b2f16', a)), # Optimize x2yN(b2x(x)) -> b2y
+    *f2f16_fmin_fmax_opts('f2f16_rtz'),
+    (('f2f16_rtz', ('f2f32', 'a@16')), ('fcanonicalize', a)),
+
+    # f2f32
+    *f2f_convert_opts('f2f32'),
+    # Conversions to 16 bits would be lossy so they should only be removed if
+    # the instruction was generated by the precision lowering pass.
+    (('f2f32', ('f2fmp', 'a@32')), a, 'true', TestStatus.UNSUPPORTED),
+    # typeA@32 -> typeB@16 -> typeB@32 ==> typeA@32 -> typeB@32
+    (('f2f32', ('i2fmp', 'a@32')), ('i2f32', a), 'true', TestStatus.UNSUPPORTED),
+    (('f2f32', ('u2fmp', 'a@32')), ('u2f32', a), 'true', TestStatus.UNSUPPORTED),
+    (('f2f32', 'a@32'), a), # Optimize away x2xN(a@N)
+
+    # f2f64
+    *f2f_convert_opts('f2f64'),
+    (('f2f64', 'a@64'), a), # Optimize away x2xN(a@N)
+
+    # f2fmp
+    # int32 -> float32 -> float16 ==> int32 -> float16
+    (('f2fmp', ('u2f32', 'a@32')), ('u2fmp', a), 'true', TestStatus.UNSUPPORTED),
+    (('f2fmp', ('i2f32', 'a@32')), ('i2fmp', a), 'true', TestStatus.UNSUPPORTED),
+
+    # Conversions from 16 bits to 32 bits and back can always be removed
+    (('f2fmp', ('f2f32', 'a@16')), a, 'true', TestStatus.UNSUPPORTED),
+    (('f2fmp', ('b2f32', 'a@1')), ('b2f16', a), 'true', TestStatus.UNSUPPORTED),
+    # Doing a 32-bit fadd/fmul on 16-bit operands is equivalent to a 16-bit
+    # fadd/fmul, contract is required for the double rounding.
+    *[t for op in ['fadd', 'fmul'] for t in (
+        (('f2fmp', (f'{op}(is_used_once,contract)', ('f2f32', 'a@16'), '#b(is_representable_as_f16)')), (op, a, ('f2fmp', b)), 'true', TestStatus.UNSUPPORTED),
+        (('f2fmp', (f'{op}(is_used_once,contract)', ('f2f32', 'a@16'), ('f2f32', 'b@16'))), (op, a, b), 'true', TestStatus.UNSUPPORTED),
+    )],
+    *conversion_of_vec_opts('f2fmp'),
+
+    # f2i
+    (('f2i', ('ftrunc', a)), ('f2i', a)),
+    (('f2i', ('ffloor', 'a(is_not_negative)')), ('f2i', a)),
+    (('f2i(contract)', ('fadd', 'a(is_integral_not_negative)', 'b(is_a_number_gt_0_and_lt_1)')), ('f2i', a)),
+    (('f2i', ('b2f', a)), ('b2i', a)), # Optimize x2yN(b2x(x)) -> b2y
+
+    # f2i16
+    *f2iu_convert_opts('f2i16'),
+    # float32 -> float16 -> int16 ==> float32 -> int16
+    (('f2i16', ('f2fmp', 'a@32')), ('f2i16', a), 'true', TestStatus.UNSUPPORTED),
+
+    # f2i32
+    *f2iu_convert_opts('f2i32'),
+    (('f2i32', ('u2f32', 'a@16')), ('u2u32', a)),
+    # typeA@32 -> typeA@16 -> typeB@32 ==> typeA@32 -> typeB@32
+    (('f2i32', ('f2fmp', 'a@32')), ('f2i32', a), 'true', TestStatus.UNSUPPORTED),
+
+    # f2i64
+    *f2iu_convert_opts('f2i64'),
+
+    # f2imp
+    (('f2imp', ('f2f32', 'a@16')), ('f2i16', a), 'true', TestStatus.UNSUPPORTED),
+    (('f2imp', ('b2f32', 'a@1')), ('b2i16', a), 'true', TestStatus.UNSUPPORTED),
+
+    # f2u
+    (('f2u', ('ftrunc', 'a(is_not_negative)')), ('f2u', a)),
+    (('f2u', ('ffloor', a)), ('f2u', a)),
+    (('f2u(contract)', ('fadd', 'a(is_integral_not_negative)', 'b(is_a_number_gt_0_and_lt_1)')), ('f2u', a)),
+
+    # Section 3.3.11 (Conversion Instructions) of the SPIR-V 1.6 spec says:
+    #
+    #    "Behavior is undefined if Result Type is not wide enough to hold the
+    #    converted value."
+    #
+    # Unsigned integers cannot hold negative values, so squash them to
+    # zero. This is what the conversion instruction on many GPUs would do
+    # anyway.
+    (('f2u', 'a(is_not_positive)'), 0),
+    (('f2u', ('b2f', a)), ('b2i', a)), # Optimize x2yN(b2x(x)) -> b2y
+
+    # f2u16
+    *f2iu_convert_opts('f2u16'),
+    # float32 -> float16 -> int16 ==> float32 -> int16
+    (('f2u16', ('f2fmp', 'a@32')), ('f2u16', a), 'true', TestStatus.UNSUPPORTED),
+
+    # f2u32
+    *f2iu_convert_opts('f2u32'),
+    (('f2u32', ('u2f32', 'a@16')), ('u2u32', a)),
+    # typeA@32 -> typeA@16 -> typeB@32 ==> typeA@32 -> typeB@32
+    (('f2u32', ('f2fmp', 'a@32')), ('f2u32', a), 'true', TestStatus.UNSUPPORTED),
+    # f2u32(fmul(unpack_*norm_*)). These are exact replacements.
+    # 0x37800080 = 1.0 / 65535.0
+    # 0x3b808081 = 1.0 / 255.0
+    # 0x38000100 = 1.0 / 32767.0
+    # 0x3c010204 = 1.0 / 127.0
+    (('f2u32', ('fmul', ('fmul', ('u2f32', ('extract_u16', 'a@32', b)), 0x37800080), 65535.0)),
+     ('extract_u8', a, b),
+     '!nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
+    (('f2u32', ('fmul', ('fmul', ('u2f32', ('extract_u8', 'a@32', b)), 0x3b808081), 255.0)),
+     ('extract_u8', a, b)),
+    (('f2u32', ('fmul', ('fmin', 1.0, ('fmax', -1.0, ('fmul', ('i2f32', ('extract_i16', 'a@32', b)), 0x38000100))), 32767.0)),
+     ('imax', ('extract_i16', a, b), -32767),
+     '!nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
+    (('f2u32', ('fmul', ('fmin', 1.0, ('fmax', -1.0, ('fmul', ('i2f32', ('extract_i8', 'a@32', b)), 0x3c010204))), 127.0)),
+     ('imax', ('extract_i8', a, b), -127),
+     '!nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
+
+    # f2u64
+    *f2iu_convert_opts('f2u64'),
+
+    # f2ump
+    (('f2ump', ('f2f32', 'a@16')), ('f2u16', a), 'true', TestStatus.UNSUPPORTED),
+    (('f2ump', ('b2f32', 'a@1')), ('b2i16', a), 'true', TestStatus.UNSUPPORTED),
+
+    # i2f
+    *[t for s in [16, 32, 64] for t in (
+        # The C spec says, "If the value of the integral part cannot be represented
+        # by the integer type, the behavior is undefined."  "Undefined" can mean
+        # "the conversion doesn't happen at all."
+        (('~i2f{}'.format(s), ('f2i', 'a@{}'.format(s))), ('ftrunc', a)),
+        # HLSL's sign function returns an integer
+        (('i2f{}'.format(s), ('f2i', ('fsign', 'a@{}'.format(s)))), ('fsign', a)),
+    )],
+    (('i2f', ('b2i', a)), ('b2f', a)), # Optimize x2yN(b2x(x)) -> b2y
+
+    # i2f16
+    *fold_float_of_int_opts('i2f16'),
+    # int32 -> int16 -> float16 ==> int32 -> float16
+    (('i2f16', ('i2imp', 'a@32')), ('i2f16', a), 'true', TestStatus.UNSUPPORTED),
+
+    # i2f32
+    *fold_float_of_int_opts('i2f32'),
+    # typeA@32 -> typeA@16 -> typeB@32 ==> typeA@32 -> typeB@32
+    (('i2f32', ('i2imp', 'a@32')), ('i2f32', a), 'true', TestStatus.UNSUPPORTED),
+
+    # i2f64
+    *fold_float_of_int_opts('i2f64'),
+
+    # i2fmp
+    (('i2fmp', ('i2i32', 'a@16')), ('i2f16', a), 'true', TestStatus.UNSUPPORTED),
+    (('i2fmp', ('b2i32', 'a@1')), ('b2f16', a), 'true', TestStatus.UNSUPPORTED),
+
+    # i2i
+    (('i2i', ('b2i', a)), ('b2i', a)), # Optimize x2yN(b2x(x)) -> b2y
+
+    # i2i1
+    *widen_identity_opts('i2i1'),
+    (('i2i1', 'a@1'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('i2i1'),
+
+    # i2i16
+    *widen_identity_opts('i2i16'),
+    # Common pattern after lowering 8-bit integers to 16-bit.
+    (('i2i16', ('u2u8', ('extract_u8', a, b))), ('i2i16', ('extract_i8', a, b))),
+    # Prefer 16bit unpack/extract because it's easier to vectorize
+    (('i2i16', ('unpack_32_4x8(xz_components_unused).y', a)), ('extract_i8', ('unpack_32_2x16.x', a), 1), '!options->lower_extract_byte'),
+    (('i2i16', ('unpack_32_4x8(xz_components_unused).w', a)), ('extract_i8', ('unpack_32_2x16.y', a), 1), '!options->lower_extract_byte'),
+    # Redundant trip through 8-bit
+    (('i2i16', ('u2u8', ('iand', 'a@16', 1))), ('iand', 'a@16', 1)),
+    (('i2i16', 'a@16'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('i2i16'),
+    (('i2i16', ('pack_64_2x32_split', a, b)), ('i2i16', a)),
+    (('i2i16', ('iand', 'a@32', 0xffff)), ('u2u16', a)),
+    (('i2i16', ('iand', 'a@64', 0xffff)), ('u2u16', a)),
+    *conversion_of_vec_opts('i2i16'),
+
+    # i2i32
+    *widen_identity_opts('i2i32'),
+    # Conversions to 16 bits would be lossy so they should only be removed if
+    # the instruction was generated by the precision lowering pass.
+    (('i2i32', ('i2imp', 'a@32')), a, 'true', TestStatus.UNSUPPORTED),
+    # typeA@32 -> typeB@16 -> typeB@32 ==> typeA@32 -> typeB@32
+    (('i2i32', ('f2imp', 'a@32')), ('f2i32', a), 'true', TestStatus.UNSUPPORTED),
+    # Downcast followed by upcast
+    (('i2i32', ('i2i8', 'a@32')), ('extract_i8', a, 0), '!options->lower_extract_byte'),
+    (('i2i32', ('u2u8', 'a@32')), ('extract_i8', a, 0), '!options->lower_extract_byte'),
+    (('i2i32', ('i2i16', 'a@32')), ('extract_i16', a, 0), '!options->lower_extract_word'),
+    (('i2i32', ('u2u16', 'a@32')), ('extract_i16', a, 0), '!options->lower_extract_word'),
+    (('i2i32', 'a@32'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('i2i32'),
+    (('i2i32', ('pack_64_2x32_split', a, b)), ('i2i32', a)),
+    (('i2i32', ('iand', 'a@64', 0xffffffff)), ('u2u32', a)),
+
+    # i2i64
+    (('i2i64', 'a@64'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('i2i64'),
+
+    # i2i8
+    *widen_identity_opts('i2i8'),
+    (('i2i8', 'a@8'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('i2i8'),
+    (('i2i8', ('pack_64_2x32_split', a, b)), ('i2i8', a)),
+    # Convert masking followed by signed downcast to just unsigned downcast
+    (('i2i8', ('iand', 'a@16', 0xff)), ('u2u8', a)),
+    (('i2i8', ('iand', 'a@32', 0xff)), ('u2u8', a)),
+    (('i2i8', ('iand', 'a@64', 0xff)), ('u2u8', a)),
+
+    # i2imp
+    # float32 -> int32 -> int16 ==> float32 -> int16
+    (('i2imp', ('f2u32', 'a@32')), ('f2ump', a), 'true', TestStatus.UNSUPPORTED),
+    (('i2imp', ('f2i32', 'a@32')), ('f2imp', a), 'true', TestStatus.UNSUPPORTED),
+    # Conversions from 16 bits to 32 bits and back can always be removed
+    (('i2imp', ('i2i32', 'a@16')), a, 'true', TestStatus.UNSUPPORTED),
+    (('i2imp', ('u2u32', 'a@16')), a, 'true', TestStatus.UNSUPPORTED),
+    (('i2imp', ('b2i32', 'a@1')), ('b2i16', a), 'true', TestStatus.UNSUPPORTED),
+    *conversion_of_vec_opts('i2imp'),
+
+    # u2f
+    # Because 'a' is a positive power of two, the result of the bfi is either 0
+    # or 'a' depending on whether or not 'b' is odd.  Use 'b&1' for the zero
+    # value to help platforms that can't have two constants in a bcsel.
+    (('u2f', ('bfi', '#a(is_pos_power_of_two)', b, 0)),
+     ('bcsel', ('ieq', ('iand', b, 1), 0), 0, ('u2f', a))),
+    (('u2f', ('b2i', a)), ('b2f', a)), # Optimize x2yN(b2x(x)) -> b2y
+
+    # u2f16
+    *fold_float_of_int_opts('u2f16'),
+    # int32 -> int16 -> float16 ==> int32 -> float16
+    (('u2f16', ('i2imp', 'a@32')), ('u2f16', a), 'true', TestStatus.UNSUPPORTED),
+
+    # u2f32
+    *fold_float_of_int_opts('u2f32'),
+    (('u2f32', ('bfi', '#a(is_pos_power_of_two)', b, 0)),
+     ('bcsel', ('ieq', ('iand', b, 1), 0), ('iand', b, 1), ('u2f', a))),
+
+    # u2f64
+    *fold_float_of_int_opts('u2f64'),
+
+    # u2fmp
+    (('u2fmp', ('u2u32', 'a@16')), ('u2f16', a), 'true', TestStatus.UNSUPPORTED),
+    (('u2fmp', ('b2i32', 'a@1')), ('b2f16', a), 'true', TestStatus.UNSUPPORTED),
+
+    # u2u
+    (('u2u', ('b2i', a)), ('b2i', a)), # Optimize x2yN(b2x(x)) -> b2y
+
+    # u2u1
+    *widen_identity_opts('u2u1'),
+    (('u2u1', 'a@1'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('u2u1'),
+
+    # u2u16
+    *widen_identity_opts('u2u16'),
+    # Clean up junk left from 8-bit integer to 16-bit integer lowering.
+    # The u2u16(u2u8(X)) just masks off the upper 8-bits of X.  This can be
+    # accomplished by mask the upper 8-bit of the immediate operand to the
+    # iand instruction.  Often times, both patterns will end up being applied
+    # to the same original expression tree.
+    (('u2u16', ('u2u8(is_used_once)', ('iand', 'a@16', '#b'))), ('iand', a, ('iand', b, 0xff))),
+    # Common pattern after lowering 8-bit integers to 16-bit.
+    (('u2u16', ('u2u8', ('extract_u8', a, b))), ('u2u16', ('extract_u8', a, b))),
+    # Redundant trip through 8-bit
+    (('u2u16', ('u2u8', ('iand', 'a@16', 1))), ('iand', 'a@16', 1)),
+    # Lowered pack followed by lowered unpack, for the high bits
+    (('u2u16', ('ushr', ('ior', ('ishl', a, 16), ('u2u32', 'b@8')), 16)), ('u2u16', a)),
+    (('u2u16', ('ushr', ('ior', ('ishl', a, 16), ('u2u32', 'b@16')), 16)), ('u2u16', a)),
+    (('u2u16', 'a@16'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('u2u16'),
+    (('u2u16', ('pack_64_2x32_split', a, b)), ('u2u16', a)),
+    *conversion_of_vec_opts('u2u16'),
+
+    # u2u32
+    *widen_identity_opts('u2u32'),
+    # Conversions to 16 bits would be lossy so they should only be removed if
+    # the instruction was generated by the precision lowering pass.
+    (('u2u32', ('i2imp', 'a@32')), a, 'true', TestStatus.UNSUPPORTED),
+    # typeA@32 -> typeB@16 -> typeB@32 ==> typeA@32 -> typeB@32
+    (('u2u32', ('f2ump', 'a@32')), ('f2u32', a), 'true', TestStatus.UNSUPPORTED),
+    (('u2u32', ('unpack_32_2x16_split_x', a)), ('extract_u16', a, 0), '!options->lower_extract_word'),
+    (('u2u32', ('unpack_32_2x16_split_y', a)), ('extract_u16', a, 1), '!options->lower_extract_word'),
+    # Downcast followed by upcast
+    (('u2u32', ('u2u8', 'a@32')), ('extract_u8', a, 0), '!options->lower_extract_byte'),
+    (('u2u32', ('i2i8', 'a@32')), ('extract_u8', a, 0), '!options->lower_extract_byte'),
+    (('u2u32', ('u2u16', 'a@32')), ('extract_u16', a, 0), '!options->lower_extract_word'),
+    (('u2u32', ('i2i16', 'a@32')), ('extract_u16', a, 0), '!options->lower_extract_word'),
+    (('u2u32', ('ushr', 'a@64', 32)), ('unpack_64_2x32_split_y', a), '!options->lower_unpack_64_2x32_split'),
+    # Reduce intermediate precision with int64.
+    (('u2u32', ('iadd(is_used_once)', 'a@64', b)),
+     ('iadd', ('u2u32', a), ('u2u32', b))),
+    (('u2u32', ('imul(is_used_once)', 'a@64', b)),
+     ('imul', ('u2u32', a), ('u2u32', b))),
+    # Lowered pack followed by lowered unpack, for the high bits
+    (('u2u32', ('ushr', ('ior', ('ishl', a, 32), ('u2u64', 'b@8')), 32)), ('u2u32', a)),
+    (('u2u32', ('ushr', ('ior', ('ishl', a, 32), ('u2u64', 'b@16')), 32)), ('u2u32', a)),
+    (('u2u32', ('ushr', ('ior', ('ishl', a, 32), ('u2u64', 'b@32')), 32)), ('u2u32', a)),
+
+    (('u2u32', 'a@32'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('u2u32'),
+    (('u2u32', ('pack_64_2x32_split', a, b)), ('u2u32', a)),
+
+    # u2u64
+    (('u2u64', 'a@64'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('u2u64'),
+
+    # u2u8
+    *widen_identity_opts('u2u8'),
+    *[t for op in ['iand', 'ior', 'ixor'] for t in (
+        (('u2u8', (op, ('u2u16', ('u2u8', 'a@16')), ('u2u16', ('u2u8', 'b@16')))), ('u2u8', (op, a, b))),
+        (('u2u8', (op, ('u2u16', ('u2u8', 'a@32')), ('u2u16', ('u2u8', 'b@32')))), ('u2u8', (op, a, b))),
+    )],
+    # Common pattern in many Vulkan CTS tests that read 8-bit integers from a
+    # storage buffer.
+    (('u2u8', ('extract_u16', a, 1)), ('u2u8', ('extract_u8', a, 2)), '!options->lower_extract_byte'),
+    (('u2u8', ('ushr', a, 8)), ('u2u8', ('extract_u8', a, 1)), '!options->lower_extract_byte'),
+    (('u2u8', 'a@8'), a), # Optimize away x2xN(a@N)
+    *fold_conv_pair_opts('u2u8'),
+    (('u2u8', ('pack_64_2x32_split', a, b)), ('u2u8', a)),
+]
+
 before_ffma_optimizations = [
    # Propagate constants down multiplication chains
    (('~fmul', ('fmul(is_used_once)', 'a(is_not_const)', '#b'), 'c(is_not_const)'), ('fmul', ('fmul', a, c), b)),
