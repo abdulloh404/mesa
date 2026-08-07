@@ -2856,3 +2856,21 @@ vn_CmdSetPrimitiveRestartIndexEXT(VkCommandBuffer commandBuffer,
    VN_CMD_ENQUEUE(vkCmdSetPrimitiveRestartIndexEXT, commandBuffer,
                   primitiveRestartIndex);
 }
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdCopyMemoryIndirectKHR(
+   VkCommandBuffer commandBuffer,
+   const VkCopyMemoryIndirectInfoKHR *pCopyMemoryIndirectInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdCopyMemoryIndirectKHR, commandBuffer,
+                  pCopyMemoryIndirectInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdCopyMemoryToImageIndirectKHR(
+   VkCommandBuffer commandBuffer,
+   const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdCopyMemoryToImageIndirectKHR, commandBuffer,
+                  pCopyMemoryToImageIndirectInfo);
+}
