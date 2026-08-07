@@ -3610,55 +3610,65 @@ optimizations += [
 ]
 
 # Float sizes
+# Float sizes - f2f conversion patterns
+# Fold float? -> float? -> floatS chains for a given outer f2f{s} opcode.
+def f2f_convert_opts(op):
+    s = int(op[3:])
+    return [
+        # float? -> float? -> floatS ==> float? -> floatS
+        (('~' + op, ('f2f', a)), (op, a)),
+        # int? -> float? -> floatS ==> int? -> floatS
+        (('~' + op, ('u2f', a)), ('u2f{}'.format(s), a)),
+        (('~' + op, ('i2f', a)), ('i2f{}'.format(s), a)),
+    ] + [
+        # S = smaller, B = bigger
+        pattern
+        for B in [32, 64]
+        if s < B
+        for pattern in (
+            # floatS -> floatB -> floatS ==> identity
+            ((op, ('f2f{}'.format(B), 'a@{}'.format(s))), ('fcanonicalize', a)),
+            # int? -> floatB -> floatS ==> int? -> floatS
+            ((op, ('u2f{}'.format(B), a)), ('u2f{}'.format(s), a)),
+            ((op, ('i2f{}'.format(B), a)), ('i2f{}'.format(s), a)),
+        )
+    ]
+
+for op in ['f2f16', 'f2f32', 'f2f64']:
+    optimizations.extend(f2f_convert_opts(op))
+
+# Float sizes - f2i and f2u conversion patterns
+# Fold float? -> (int|float)? -> int{S} chains for a given outer f2i{s} / f2u{s}.
+def f2iu_convert_opts(op):
+    s = int(op[3:])
+    return [
+        # Ironically, mark these as imprecise because removing the conversions may
+        # preserve more precision than doing the conversions (e.g.,
+        # uint(float(0x81818181u)) == 0x81818200).
+        (('~' + op, ('i2f', 'a@{}'.format(s))), a),
+        (('~' + op, ('u2f', 'a@{}'.format(s))), a),
+        # float? -> float? -> intS ==> float? -> intS
+        (('~' + op, ('f2f', a)), (op, a)),
+    ] + [
+        # floatS -> floatB -> intB ==> floatS -> intB
+        ((op, ('f2f{}'.format(s), 'a@{}'.format(B))), (op, a))
+        for B in [16, 32, 64]
+        if B < s
+    ]
+
+for op in ['f2i16', 'f2i32', 'f2i64', 'f2u16', 'f2u32', 'f2u64']:
+    optimizations.extend(f2iu_convert_opts(op))
+
+# Float sizes - i2f conversion patterns
 for s in [16, 32, 64]:
-    if s == 64:
-        match_fsign_cond = "!options->lower_fsign & !(options->lower_doubles_options & nir_lower_dsign)"
-    else:
-        match_fsign_cond = "!options->lower_fsign"
-    optimizations.extend([
+    optimizations += [
        # The C spec says, "If the value of the integral part cannot be represented
        # by the integer type, the behavior is undefined."  "Undefined" can mean
        # "the conversion doesn't happen at all."
        (('~i2f{}'.format(s), ('f2i', 'a@{}'.format(s))), ('ftrunc', a)),
-
-       # Ironically, mark these as imprecise because removing the conversions may
-       # preserve more precision than doing the conversions (e.g.,
-       # uint(float(0x81818181u)) == 0x81818200).
-       (('~f2i{}'.format(s), ('i2f', 'a@{}'.format(s))), a),
-       (('~f2i{}'.format(s), ('u2f', 'a@{}'.format(s))), a),
-       (('~f2u{}'.format(s), ('i2f', 'a@{}'.format(s))), a),
-       (('~f2u{}'.format(s), ('u2f', 'a@{}'.format(s))), a),
-
-       # float? -> float? -> floatS ==> float? -> floatS
-       (('~f2f{}'.format(s), ('f2f', a)), ('f2f{}'.format(s), a)),
-
-       # int? -> float? -> floatS ==> int? -> floatS
-       (('~f2f{}'.format(s), ('u2f', a)), ('u2f{}'.format(s), a)),
-       (('~f2f{}'.format(s), ('i2f', a)), ('i2f{}'.format(s), a)),
-
-       # float? -> float? -> intS ==> float? -> intS
-       (('~f2u{}'.format(s), ('f2f', a)), ('f2u{}'.format(s), a)),
-       (('~f2i{}'.format(s), ('f2f', a)), ('f2i{}'.format(s), a)),
-
        # HLSL's sign function returns an integer
        (('i2f{}'.format(s), ('f2i', ('fsign', 'a@{}'.format(s)))), ('fsign', a)),
-    ])
-
-    for B in [32, 64]:
-        if s < B:
-            optimizations.extend([
-               # S = smaller, B = bigger
-               # floatS -> floatB -> floatS ==> identity
-               (('f2f{}'.format(s), ('f2f{}'.format(B), 'a@{}'.format(s))), ('fcanonicalize', a)),
-
-               # floatS -> floatB -> intB ==> floatS -> intB
-               (('f2u{}'.format(B), ('f2f{}'.format(B), 'a@{}'.format(s))), ('f2u{}'.format(B), a)),
-               (('f2i{}'.format(B), ('f2f{}'.format(B), 'a@{}'.format(s))), ('f2i{}'.format(B), a)),
-
-               # int? -> floatB -> floatS ==> int? -> floatS
-               (('f2f{}'.format(s), ('u2f{}'.format(B), a)), ('u2f{}'.format(s), a)),
-               (('f2f{}'.format(s), ('i2f{}'.format(B), a)), ('i2f{}'.format(s), a)),
-            ])
+    ]
 
 # castS(castB(a@S)) -> a for any lossless int/uint widening castB.
 # `op` is the narrow conversion opcode, e.g. i2i8 or u2u16.
