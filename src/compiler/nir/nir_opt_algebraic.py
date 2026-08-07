@@ -4018,29 +4018,24 @@ for var0, var1 in itertools.product(range(3), repeat=2):
 # Finally for scalar architectures, there should be no difference in generated
 # code since it all ends up scalarized at the end, but it might minimally help
 # compile-times.
+def conversion_of_vec_opts(op):
+    result = []
 
-for i in range(2, 4 + 1):
-   for T in ('f', 'u', 'i'):
-      vec_inst = ('vec' + str(i),)
+    for i in range(2, 4 + 1):
+        indices = ['a', 'b', 'c', 'd'][:i]
+        vec = ('vec' + str(i),)
+        suffix_in = tuple(n + '@32' for n in indices)
+        out = tuple((op, n) for n in indices)
 
-      indices = ['a', 'b', 'c', 'd']
-      suffix_in = tuple((indices[j] + '@32') for j in range(i))
+        pattern = ((op, vec + suffix_in), vec + out, '!options->vectorize_vec2_16bit')
+        if op.endswith('mp'):
+            pattern += (TestStatus.UNSUPPORTED,)
+        result.append(pattern)
 
-      to_16 = '{}2{}16'.format(T, T)
-      to_mp = '{}2{}mp'.format(T, T)
+    return result
 
-      out_16 = tuple((to_16, indices[j]) for j in range(i))
-      out_mp = tuple((to_mp, indices[j]) for j in range(i))
-
-      optimizations  += [
-         ((to_16, vec_inst + suffix_in), vec_inst + out_16, '!options->vectorize_vec2_16bit'),
-      ]
-      # u2ump doesn't exist, because it's equal to i2imp
-      if T in ['f', 'i']:
-          optimizations  += [
-              ((to_mp, vec_inst + suffix_in), vec_inst + out_mp,
-               '!options->vectorize_vec2_16bit', TestStatus.UNSUPPORTED)
-          ]
+for op in ['f2f16', 'f2fmp', 'u2u16', 'i2i16', 'i2imp']:
+    optimizations.extend(conversion_of_vec_opts(op))
 
 # This section contains "late" optimizations that should be run before
 # creating ffma and calling regular optimizations for the final time.
