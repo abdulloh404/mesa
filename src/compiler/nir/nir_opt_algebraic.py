@@ -3984,18 +3984,21 @@ optimizations += [
 
 # Optimize fmin/fmax with constant followed by conversion to 16bit
 # Assume 16bit fmin/fmax is faster.
-for f2f16 in ['f2f16', 'f2f16_rtz', 'f2f16_rtne']:
-   optimizations += [
-      ((f2f16, ('fmax(is_used_once)', a, '#b')), ('fmax', (f2f16, a), (f2f16, b)), 'options->support_16bit_alu'),
-      ((f2f16, ('fmin(is_used_once)', a, '#b')), ('fmin', (f2f16, a), (f2f16, b)), 'options->support_16bit_alu'),
-      ((f2f16, ('vec2(is_used_once)', ('fmax(is_used_once)', a, '#b'), ('fmax(is_used_once)', c, '#d'))),
-      ('fmax', (f2f16, ('vec2', a, c)), (f2f16, ('vec2', b, d))), 'options->support_16bit_alu'),
-      ((f2f16, ('vec2(is_used_once)', ('fmin(is_used_once)', a, '#b'), ('fmin(is_used_once)', c, '#d'))),
-      ('fmin', (f2f16, ('vec2', a, c)), (f2f16, ('vec2', b, d))), 'options->support_16bit_alu'),
+def f2f16_fmin_fmax_opts(op):
+   return [
+      ((op, ('fmax(is_used_once)', a, '#b')), ('fmax', (op, a), (op, b)), 'options->support_16bit_alu'),
+      ((op, ('fmin(is_used_once)', a, '#b')), ('fmin', (op, a), (op, b)), 'options->support_16bit_alu'),
+      ((op, ('vec2(is_used_once)', ('fmax(is_used_once)', a, '#b'), ('fmax(is_used_once)', c, '#d'))),
+       ('fmax', (op, ('vec2', a, c)), (op, ('vec2', b, d))), 'options->support_16bit_alu'),
+      ((op, ('vec2(is_used_once)', ('fmin(is_used_once)', a, '#b'), ('fmin(is_used_once)', c, '#d'))),
+       ('fmin', (op, ('vec2', a, c)), (op, ('vec2', b, d))), 'options->support_16bit_alu'),
 
-      ((f2f16, ('bcsel', a, '#b', c)), ('bcsel', a, (f2f16, b), (f2f16, c)), 'options->support_16bit_alu'),
-      ((f2f16, ('bcsel', a, b, '#c')), ('bcsel', a, (f2f16, b), (f2f16, c)), 'options->support_16bit_alu'),
+      ((op, ('bcsel', a, '#b', c)), ('bcsel', a, (op, b), (op, c)), 'options->support_16bit_alu'),
+      ((op, ('bcsel', a, b, '#c')), ('bcsel', a, (op, b), (op, c)), 'options->support_16bit_alu'),
    ]
+
+for op in ['f2f16', 'f2f16_rtz', 'f2f16_rtne']:
+   optimizations += f2f16_fmin_fmax_opts(op)
 optimizations += [
    (('f2f16_rtz', ('f2f32', 'a@16')), ('fcanonicalize', a)),
    (('f2f16_rtne', ('f2f32', 'a@16')), ('fcanonicalize', a)),
