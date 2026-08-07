@@ -3915,38 +3915,44 @@ for t in ['int', 'uint', 'float', 'bool']:
 
 # Optimize x2xN(y2yM(a@P)) -> y2yN(a) for integers
 # In particular, we can optimize away everything except upcast of downcast and
-# upcasts where the type differs from the other cast
-for N, M in itertools.product(type_sizes('uint'), type_sizes('uint')):
-   if N < M:
-      # The outer cast is a down-cast.  It doesn't matter what the size of the
-      # argument of the inner cast is because we'll never been in the upcast
-      # of downcast case.  Regardless of types, we'll always end up with y2yN
-      # in the end.
-      for x, y in itertools.product(['i', 'u'], ['i', 'u']):
-         x2xN = '{0}2{0}{1}'.format(x, N)
-         y2yM = '{0}2{0}{1}'.format(y, M)
-         y2yN = '{0}2{0}{1}'.format(y, N)
-         optimizations.append(((x2xN, (y2yM, a)), (y2yN, a)))
-   elif N > M:
-      # If the outer cast is an up-cast, we have to be more careful about the
-      # size of the argument of the inner cast and with types.  In this case,
-      # the type is always the type of type up-cast which is given by the
-      # outer cast.
-      for P in type_sizes('uint'):
-         # We can't optimize away up-cast of down-cast.
-         if M < P:
-            continue
+# upcasts where the type differs from the other cast.
+def fold_conv_pair_opts(op):
+   x = op[0]
+   N = int(op[3:])
+   result = []
 
-         # Because we're doing down-cast of down-cast, the types always have
-         # to match between the two casts
-         for x in ['i', 'u']:
-            x2xN = '{0}2{0}{1}'.format(x, N)
-            x2xM = '{0}2{0}{1}'.format(x, M)
-            aP = 'a@{0}'.format(P)
-            optimizations.append(((x2xN, (x2xM, aP)), (x2xN, a)))
-   else:
-      # The N == M case is handled by other optimizations
-      pass
+   for M in type_sizes('uint'):
+      if M == N:
+         continue
+
+      if N < M:
+         # The outer cast is a down-cast.  It doesn't matter what the size of
+         # the argument of the inner cast is because we'll never be in the
+         # upcast of downcast case.  Regardless of types, we'll always end up
+         # with y2yN in the end.
+         for y in ['i', 'u']:
+            y2yM = y + '2' + y + str(M)
+            y2yN = y + '2' + y + str(N)
+            result.append(((op, (y2yM, a)), (y2yN, a)))
+      else:
+         # If the outer cast is an up-cast, we have to be more careful about
+         # the size of the argument of the inner cast and with types.  In this
+         # case, the type is always the type of the up-cast which is given by
+         # the outer cast.  We can't optimize away up-cast of down-cast.
+         x2xM = x + '2' + x + str(M)
+         for P in type_sizes('uint'):
+            if M < P:
+               continue
+
+            # Because we're doing down-cast of down-cast, the types always have
+            # to match between the two casts.
+            result.append(((op, (x2xM, 'a@{0}'.format(P))), (op, a)))
+
+   return result
+
+for op in ['i2i1', 'i2i8', 'i2i16', 'i2i32', 'i2i64',
+           'u2u1', 'u2u8', 'u2u16', 'u2u32', 'u2u64']:
+    optimizations.extend(fold_conv_pair_opts(op))
 
 # Downcast operations should be able to see through pack
 for t in ['i', 'u']:
@@ -4543,8 +4549,6 @@ late_optimizations += [
 # A few more extract cases we'd rather leave late
 for N in [16, 32]:
     aN = 'a@{0}'.format(N)
-    u2uM = 'u2u{0}'.format(M)
-    i2iM = 'i2i{0}'.format(M)
 
     for x in ['u', 'i']:
         x2xN = '{0}2{0}{1}'.format(x, N)
