@@ -3660,26 +3660,35 @@ for s in [16, 32, 64]:
                (('f2f{}'.format(s), ('i2f{}'.format(B), a)), ('i2f{}'.format(s), a)),
             ])
 
-for S in [1, 8, 16, 32]:
-    for B in [8, 16, 32, 64]:
-        if B <= S:
-            continue
-        optimizations.extend([
-            # intS -> intB -> intS ==> identity
-            (('i2i{}'.format(S), ('i2i{}'.format(B), 'a@{}'.format(S))), a),
-            (('u2u{}'.format(S), ('u2u{}'.format(B), 'a@{}'.format(S))), a),
-        ])
+# castS(castB(a@S)) -> a for any lossless int/uint widening castB.
+# `op` is the narrow conversion opcode, e.g. i2i8 or u2u16.
+def widen_identity_opts(op):
+    S = int(op[3:])
+    base = op[:3]
+    return [
+        ((op, (base + str(B), 'a@' + str(S))), a)
+        for B in [8, 16, 32, 64]
+        if B > S
+    ]
 
-for S in [1, 8, 16, 32]:
-    for B in [16, 32, 64]:
-        for C in [8, 16, 32, 64]:
-            if C <= S:
-                continue
-            optimizations.extend([
-                # intS -> intC -> floatB ==> intS -> floatB
-                (('u2f{}'.format(B), ('u2u{}'.format(C), 'a@{}'.format(S))), ('u2f{}'.format(B), a)),
-                (('i2f{}'.format(B), ('i2i{}'.format(C), 'a@{}'.format(S))), ('i2f{}'.format(B), a)),
-            ])
+for op in ['i2i1', 'i2i8', 'i2i16', 'i2i32', 'u2u1', 'u2u8', 'u2u16', 'u2u32']:
+    optimizations.extend(widen_identity_opts(op))
+
+# floatB(intC(a@S)) -> floatB(a), folding the lossless int upcast intC.
+# `op` is the float conversion opcode, e.g. u2f32 or i2f64; the inner int-fix
+# family is derived from op[0] (u2f -> u2u, i2f -> i2i).
+def fold_float_of_int_opts(op):
+    B = int(op[3:])
+    ibase = op[0] + '2' + op[0]
+    return [
+        ((op, (ibase + str(C), 'a@' + str(S))), (op, a))
+        for S in [1, 8, 16, 32]
+        for C in [8, 16, 32, 64]
+        if C > S
+    ]
+
+for op in ['u2f16', 'u2f32', 'u2f64', 'i2f16', 'i2f32', 'i2f64']:
+    optimizations.extend(fold_float_of_int_opts(op))
 
 # mediump variants of the above
 optimizations.extend([
