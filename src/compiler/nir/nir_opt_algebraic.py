@@ -209,24 +209,28 @@ def ubfe_ubfe(a, b, c, d, e):
     # whose offset and bits operands will also be constant folded.
     return ('bcsel', offset_out_of_range, 0, collapsed)
 
-optimize_fcanonicalize = [
-   # Eliminate all fcanonicalize if we are not required to flush denormals.
-   # Technically this is inexact for the case where we don't know the denorms
-   # are preserved - but so is any pattern where one float opcode is replaced by
-   # another, because we don't know if they flush the same way.
-   # Constant folding would also not flush, so there is already a lot of handwaving
-   # involved, and this mode is supposed to be fast, not 100% reproducible.
-   (('fcanonicalize', 'a@16'), a, '!'+denorm_ftz_16),
-   (('fcanonicalize', 'a@32'), a, '!'+denorm_ftz_32),
-   (('fcanonicalize', 'a@64'), a, '!'+denorm_ftz_64),
 
-   # If denormals are required to be flushed we can still
-   # eliminate it if any denormals are already flushed or will be flushed.
-   (('fcanonicalize(is_only_used_as_float)', a), a),
-   (('fcanonicalize', 'a(is_created_as_float)'), a, 'true', TestStatus.UNSUPPORTED),
+optimizations = [
+    # fcanonicalize
+    # Eliminate all fcanonicalize if we are not required to flush denormals.
+    # Technically this is inexact for the case where we don't know the denorms
+    # are preserved - but so is any pattern where one float opcode is replaced by
+    # another, because we don't know if they flush the same way.
+    # Constant folding would also not flush, so there is already a lot of handwaving
+    # involved, and this mode is supposed to be fast, not 100% reproducible.
+    (('fcanonicalize', 'a@16'), a, '!'+denorm_ftz_16),
+    (('fcanonicalize', 'a@32'), a, '!'+denorm_ftz_32),
+    (('fcanonicalize', 'a@64'), a, '!'+denorm_ftz_64),
 
-   # Integral numbers are not denormal.
-   (('fcanonicalize', 'a(is_integral)'), a),
+    # If denormals are required to be flushed we can still
+    # eliminate it if any denormals are already flushed or will be flushed.
+    (('fcanonicalize(is_only_used_as_float)', a), a),
+    (('fcanonicalize', 'a(is_created_as_float)'), a, 'true', TestStatus.UNSUPPORTED),
+
+    # Integral numbers are not denormal.
+    (('fcanonicalize', 'a(is_integral)'), a),
+
+    (('fcanonicalize', ('bcsel', c, '#a', '#b')), ('bcsel', c, ('fcanonicalize', a), ('fcanonicalize', b))),
 ]
 
 # XCOM 2 (OpenGL) open-codes bitfieldReverse()
@@ -266,7 +270,7 @@ def vkd3d_proton_msad():
    return pattern
 
 # Integer addition / subtraction optimization patterns
-optimizations = [
+optimizations += [
     # iadd
     (('iadd', a, 0), a),
 
@@ -3605,8 +3609,6 @@ optimizations += [
       ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
 ]
 
-optimizations.extend(optimize_fcanonicalize)
-
 # Float sizes
 for s in [16, 32, 64]:
     if s == 64:
@@ -3998,11 +4000,6 @@ for var0, var1 in itertools.product(range(3), repeat=2):
                                  vkd3d_proton_f2e4m3_ovfl(var1, c, d))),
        ('f2e4m3fn_satfn', ('vec2', a, c)), 'options->has_f2e4m3fn_satfn', TestStatus.UNSUPPORTED), # All inputs skipped
    ]
-
-for op in ['fcanonicalize']:
-    optimizations += [
-        ((op, ('bcsel', c, '#a', '#b')), ('bcsel', c, (op, a), (op, b))),
-    ]
 
 # This section contains optimizations to propagate downsizing conversions of
 # constructed vectors into vectors of downsized components. Whether this is
