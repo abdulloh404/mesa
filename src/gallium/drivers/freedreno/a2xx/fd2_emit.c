@@ -26,8 +26,6 @@
  * driver doesn't seem to change these dynamically, and I can't really
  * think of a good reason to so..
  */
-#define VS_CONST_BASE 0x20
-#define PS_CONST_BASE 0x120
 
 static void
 emit_constants(struct fd_ringbuffer *ring, uint32_t base,
@@ -124,7 +122,16 @@ emit_texture(struct fd_ringbuffer *ring, struct fd_context *ctx,
 
    OUT_RING(ring, view->tex2);
    OUT_RING(ring, sampler->tex3 | view->tex3);
-   OUT_RING(ring, sampler->tex4 | view->tex4);
+
+   /* The filter along r only means anything for a 3D texture, and the
+    * sampler does not know what it will be bound to.  Drop it for
+    * everything else.
+    */
+   uint32_t tex4 = sampler->tex4 | view->tex4;
+   if (!rsc || rsc->b.b.target != PIPE_TEXTURE_3D)
+      tex4 &= ~(A2XX_SQ_TEX_4_VOL_MAG_FILTER__MASK |
+                A2XX_SQ_TEX_4_VOL_MIN_FILTER__MASK);
+   OUT_RING(ring, tex4);
 
    if (rsc && rsc->b.b.last_level)
       OUT_RELOC(ring, rsc->bo, fd_resource_offset(rsc, 1, 0), view->tex5, 0);
@@ -295,25 +302,49 @@ fd2_emit_state(struct fd_context *ctx, const enum fd_dirty_3d_state dirty)
       }
    }
 
-   /* NOTE: scissor enabled bit is part of rasterizer state: */
-   if (dirty & (FD_DIRTY_SCISSOR | FD_DIRTY_RASTERIZER)) {
+   /* NOTE: scissor enabled bit is part of rasterizer state, and the
+    * viewport rectangle bounds the scissor once the guard band leaves
+    * xy clipping to the rasterizer:
+    */
+   if (dirty & (FD_DIRTY_SCISSOR | FD_DIRTY_RASTERIZER | FD_DIRTY_VIEWPORT)) {
       struct pipe_scissor_state *scissor = fd_context_get_scissor(ctx);
+      struct pipe_viewport_state *vp = &ctx->viewport[0];
 
+      /* With the clip guard band open, geometry crossing the viewport
+       * edge reaches the rasterizer unclipped, so the viewport rectangle
+       * itself has to bound the fragments the way the clipper otherwise
+       * would.
+       */
+      float half_w = fabsf(vp->scale[0]);
+      float half_h = fabsf(vp->scale[1]);
+      unsigned vp_minx = CLAMP(vp->translate[0] - half_w, 0.0f, 16384.0f);
+      unsigned vp_miny = CLAMP(vp->translate[1] - half_h, 0.0f, 16384.0f);
+      unsigned vp_maxx = CLAMP(vp->translate[0] + half_w, 0.0f, 16384.0f);
+      unsigned vp_maxy = CLAMP(vp->translate[1] + half_h, 0.0f, 16384.0f);
+
+      unsigned minx = MAX2(scissor->minx, vp_minx);
+      unsigned miny = MAX2(scissor->miny, vp_miny);
+      unsigned maxx = MIN2(scissor->maxx + 1, vp_maxx);
+      unsigned maxy = MIN2(scissor->maxy + 1, vp_maxy);
+
+      /* the scissor we are handed has an inclusive bottom right, which is
+       * what the later generations take, but this one wants it exclusive
+       */
       OUT_PKT3(ring, CP_SET_CONSTANT, 3);
       OUT_RING(ring, CP_REG(REG_A2XX_PA_SC_WINDOW_SCISSOR_TL));
-      OUT_RING(ring, xy2d(scissor->minx, /* PA_SC_WINDOW_SCISSOR_TL */
-                          scissor->miny));
-      OUT_RING(ring, xy2d(scissor->maxx, /* PA_SC_WINDOW_SCISSOR_BR */
-                          scissor->maxy));
+      OUT_RING(ring, xy2d(minx, /* PA_SC_WINDOW_SCISSOR_TL */
+                          miny));
+      OUT_RING(ring, xy2d(maxx, /* PA_SC_WINDOW_SCISSOR_BR */
+                          maxy));
 
       ctx->batch->max_scissor.minx =
-         MIN2(ctx->batch->max_scissor.minx, scissor->minx);
+         MIN2(ctx->batch->max_scissor.minx, minx);
       ctx->batch->max_scissor.miny =
-         MIN2(ctx->batch->max_scissor.miny, scissor->miny);
+         MIN2(ctx->batch->max_scissor.miny, miny);
       ctx->batch->max_scissor.maxx =
-         MAX2(ctx->batch->max_scissor.maxx, scissor->maxx);
+         MAX2(ctx->batch->max_scissor.maxx, maxx ? maxx - 1 : 0);
       ctx->batch->max_scissor.maxy =
-         MAX2(ctx->batch->max_scissor.maxy, scissor->maxy);
+         MAX2(ctx->batch->max_scissor.maxy, maxy ? maxy - 1 : 0);
    }
 
    if (dirty & FD_DIRTY_VIEWPORT) {
@@ -341,6 +372,33 @@ fd2_emit_state(struct fd_context *ctx, const enum fd_dirty_3d_state dirty)
       OUT_RING(ring, fui(vp->scale[1]));
       OUT_RING(ring, fui(vp->scale[2]));
       OUT_RING(ring, fui(0.0f));
+
+      /* With the default guard band the clipper discards any point or
+       * line whose centre leaves the clip volume, cutting off the still
+       * visible part of wide primitives.  Widen the clip and discard
+       * boundaries just enough to cover the largest half size a
+       * primitive can reach (points clamp at 128), so such primitives
+       * survive to the rasterizer and the scissor trims them per pixel.
+       * The band must stay modest: geometry left unclipped far outside
+       * the viewport overflows the rasterizer coordinates.  Depth
+       * clipping is unaffected.
+       */
+      float scale_x = fabsf(vp->scale[0]);
+      float scale_y = fabsf(vp->scale[1]);
+      if (scale_x == 0.0f)
+         scale_x = 0.5f;
+      if (scale_y == 0.0f)
+         scale_y = 0.5f;
+
+      float gb_x = 1.0f + 64.0f / scale_x;
+      float gb_y = 1.0f + 64.0f / scale_y;
+
+      OUT_PKT3(ring, CP_SET_CONSTANT, 5);
+      OUT_RING(ring, CP_REG(REG_A2XX_PA_CL_GB_VERT_CLIP_ADJ));
+      OUT_RING(ring, fui(gb_y)); /* PA_CL_GB_VERT_CLIP_ADJ */
+      OUT_RING(ring, fui(gb_y)); /* PA_CL_GB_VERT_DISC_ADJ */
+      OUT_RING(ring, fui(gb_x)); /* PA_CL_GB_HORZ_CLIP_ADJ */
+      OUT_RING(ring, fui(gb_x)); /* PA_CL_GB_HORZ_DISC_ADJ */
    }
 
    if (dirty & (FD_DIRTY_PROG | FD_DIRTY_VTXSTATE | FD_DIRTY_TEXSTATE))
@@ -433,12 +491,12 @@ fd2_emit_restore(struct fd_context *ctx, struct fd_ringbuffer *ring)
    OUT_PKT3(ring, CP_SET_CONSTANT, 2);
    OUT_RING(ring, CP_REG(REG_A2XX_SQ_VS_CONST));
    OUT_RING(ring, A2XX_SQ_VS_CONST_BASE(VS_CONST_BASE) |
-                     A2XX_SQ_VS_CONST_SIZE(0x100));
+                     A2XX_SQ_VS_CONST_SIZE(FD2_VS_CONST_SIZE));
 
    OUT_PKT3(ring, CP_SET_CONSTANT, 2);
    OUT_RING(ring, CP_REG(REG_A2XX_SQ_PS_CONST));
    OUT_RING(ring,
-            A2XX_SQ_PS_CONST_BASE(PS_CONST_BASE) | A2XX_SQ_PS_CONST_SIZE(0xe0));
+            A2XX_SQ_PS_CONST_BASE(PS_CONST_BASE) | A2XX_SQ_PS_CONST_SIZE(FD2_PS_CONST_SIZE));
 
    OUT_PKT3(ring, CP_SET_CONSTANT, 3);
    OUT_RING(ring, CP_REG(REG_A2XX_VGT_MAX_VTX_INDX));

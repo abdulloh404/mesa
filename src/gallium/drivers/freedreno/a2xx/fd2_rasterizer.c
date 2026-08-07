@@ -27,7 +27,11 @@ fd2_rasterizer_state_create(struct pipe_context *pctx,
 
    if (cso->point_size_per_vertex) {
       psize_min = util_get_min_point_size(cso);
-      psize_max = 8192.0f - 0.0625f;
+      /* the ES spec clamps gl_PointSize to the advertised ALIASED_POINT_SIZE
+       * range before rasterization; the hardware clamp is the only place
+       * that happens, so it must not exceed the 128 the screen reports
+       */
+      psize_max = 128.0f;
    } else {
       /* Force the point size to be as if the vertex output was disabled. */
       psize_min = cso->point_size;

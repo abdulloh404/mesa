@@ -1796,10 +1796,10 @@ xsi:schemaLocation="https://gitlab.freedesktop.org/freedreno/ rules-fd.xsd">
 		<value name="SQ_TEX_NUM_FORMAT_INT" value="1"/>
 	</enum>
 	<enum name="sq_tex_type">
-		<value name="SQ_TEX_TYPE_0" value="0"/>
-		<value name="SQ_TEX_TYPE_1" value="1"/>
-		<value name="SQ_TEX_TYPE_2" value="2"/>
-		<value name="SQ_TEX_TYPE_3" value="3"/>
+		<value name="SQ_TEX_TYPE_INVALID_TEXTURE" value="0"/>
+		<value name="SQ_TEX_TYPE_INVALID_VERTEX" value="1"/>
+		<value name="SQ_TEX_TYPE_TEXTURE" value="2"/>
+		<value name="SQ_TEX_TYPE_VERTEX" value="3"/>
 	</enum>
 	<reg32 offset="0" name="0">
 		<bitfield name="TYPE" low="0" high="1" type="sq_tex_type"/>
@@ -1821,11 +1821,23 @@ xsi:schemaLocation="https://gitlab.freedesktop.org/freedreno/ rules-fd.xsd">
 		<bitfield name="CLAMP_POLICY" pos="11" type="sq_tex_clamp_policy"/>
 		<bitfield name="BASE_ADDRESS" low="12" high="31" type="uint" shr="12"/>
 	</reg32>
-	<reg32 offset="2" name="2">
-		<bitfield name="WIDTH" low="0" high="12" type="uint"/>
-		<bitfield name="HEIGHT" low="13" high="25" type="uint"/>
-		<bitfield name="DEPTH" low="26" high="31" type="uint"/>
-		<!-- 1d/3d have different bit configurations -->
+	<!-- size, stored with 1 subtracted from each component.  The dimension
+	     picks how dword 2 splits, expressed as sq_tex_dimension variants;
+	     the layouts match the Xenos texture fetch constant, which is the
+	     same hardware block:
+	       1d: width 24                            (not described here)
+	       2d: width 13, height 13, stack depth 6
+	       3d: width 11, height 11, depth 10
+	     2d is also used for stacked textures, i.e. 2d arrays and 3d
+	     textures stored as a stack of 2d slices (SQ_TEX_1_STACKED).
+	  -->
+	<reg32 offset="2" name="2" varset="sq_tex_dimension">
+		<bitfield name="WIDTH" low="0" high="12" type="uint" variants="SQ_TEX_DIMENSION_2D SQ_TEX_DIMENSION_CUBE"/>
+		<bitfield name="HEIGHT" low="13" high="25" type="uint" variants="SQ_TEX_DIMENSION_2D SQ_TEX_DIMENSION_CUBE"/>
+		<bitfield name="DEPTH" low="26" high="31" type="uint" variants="SQ_TEX_DIMENSION_2D SQ_TEX_DIMENSION_CUBE"/>
+		<bitfield name="3D_WIDTH" low="0" high="10" type="uint" variants="SQ_TEX_DIMENSION_3D"/>
+		<bitfield name="3D_HEIGHT" low="11" high="21" type="uint" variants="SQ_TEX_DIMENSION_3D"/>
+		<bitfield name="3D_DEPTH" low="22" high="31" type="uint" variants="SQ_TEX_DIMENSION_3D"/>
 	</reg32>
 	<reg32 offset="3" name="3">
 		<bitfield name="NUM_FORMAT" pos="0" type="sq_tex_num_format"/>

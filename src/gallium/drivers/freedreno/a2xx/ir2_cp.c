@@ -82,7 +82,7 @@ cp_src(struct ir2_context *ctx)
 void
 cp_export(struct ir2_context *ctx)
 {
-   struct ir2_instr *c[4], *ins[4];
+   struct ir2_instr *ins[4];
    struct ir2_src *src;
    struct ir2_reg *reg;
    unsigned ncomp;
@@ -105,6 +105,11 @@ cp_export(struct ir2_context *ctx)
       reg = get_reg_src(ctx, src);
       ncomp = dst_ncomp(instr);
 
+      /* c[i] is the instruction writing component i, and stays null for a
+       * component nothing writes -- a register only partially written before
+       * the export, which a conditional assignment leaves behind
+       */
+      struct ir2_instr *c[4] = {};
       unsigned reswiz[4] = {};
       unsigned num_instr = 0;
 
@@ -112,7 +117,10 @@ cp_export(struct ir2_context *ctx)
       if (src->type == IR2_SRC_SSA) {
          struct ir2_instr *instr = &ctx->instr[src->num];
 
-         if (instr->type != IR2_ALU)
+         /* a relative-const instruction cannot become the export: the
+          * redirect would reswizzle its a0 offset source
+          */
+         if (instr->type != IR2_ALU || uses_rel_const(instr))
             continue;
 
          for (int i = 0; i < ncomp; i++)
@@ -128,8 +136,10 @@ cp_export(struct ir2_context *ctx)
             if (instr->is_ssa || instr->reg != reg)
                continue;
 
-            /* set by non-ALU */
-            if (instr->type != IR2_ALU) {
+            /* set by non-ALU, or by a relative-const instruction whose a0
+             * offset source must not be reswizzled by the redirect
+             */
+            if (instr->type != IR2_ALU || uses_rel_const(instr)) {
                ok = false;
                break;
             }
@@ -165,9 +175,9 @@ cp_export(struct ir2_context *ctx)
 
       bool redirect = true;
 
-      /* must all be in same block */
+      /* every component must be written, and all in the same block */
       for (int i = 0; i < ncomp; i++)
-         redirect &= (c[i]->block_idx == instr->block_idx);
+         redirect &= c[i] && (c[i]->block_idx == instr->block_idx);
 
       /* no other instr using the value */
       ir2_foreach_instr (p, ctx) {

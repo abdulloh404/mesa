@@ -95,9 +95,14 @@ fd2_sampler_state_create(struct pipe_context *pctx,
               A2XX_SQ_TEX_3_XY_MIN_FILTER(tex_filter(cso->min_img_filter)) |
               A2XX_SQ_TEX_3_MIP_FILTER(mip_filter(cso->min_mip_filter));
 
-   so->tex4 = 0;
+   /* filtering along r, for 3d textures.  the field is a single bit, which
+    * is enough for the point/bilinear values tex_filter() can return here.
+    */
+   so->tex4 = A2XX_SQ_TEX_4_VOL_MAG_FILTER(tex_filter(cso->mag_img_filter)) |
+              A2XX_SQ_TEX_4_VOL_MIN_FILTER(tex_filter(cso->min_img_filter));
+
    if (cso->min_mip_filter != PIPE_TEX_MIPFILTER_NONE)
-      so->tex4 = A2XX_SQ_TEX_4_LOD_BIAS(cso->lod_bias);
+      so->tex4 |= A2XX_SQ_TEX_4_LOD_BIAS(cso->lod_bias);
 
    return so;
 }
@@ -136,7 +141,6 @@ tex_dimension(unsigned target)
    case PIPE_TEXTURE_2D:
       return SQ_TEX_DIMENSION_2D;
    case PIPE_TEXTURE_3D:
-      assert(0); /* TODO */
       return SQ_TEX_DIMENSION_3D;
    case PIPE_TEXTURE_CUBE:
       return SQ_TEX_DIMENSION_CUBE;
@@ -160,15 +164,24 @@ fd2_sampler_view_create(struct pipe_context *pctx, struct pipe_resource *prsc,
    so->base.reference.count = 1;
    so->base.context = pctx;
 
-   so->tex0 = A2XX_SQ_TEX_0_SIGN_X(fmt.sign) | A2XX_SQ_TEX_0_SIGN_Y(fmt.sign) |
+   so->tex0 = A2XX_SQ_TEX_0_TYPE(SQ_TEX_TYPE_TEXTURE) |
+              A2XX_SQ_TEX_0_SIGN_X(fmt.sign) | A2XX_SQ_TEX_0_SIGN_Y(fmt.sign) |
               A2XX_SQ_TEX_0_SIGN_Z(fmt.sign) | A2XX_SQ_TEX_0_SIGN_W(fmt.sign) |
               A2XX_SQ_TEX_0_PITCH(fdl2_pitch_pixels(&rsc->layout, 0) *
                                   util_format_get_blockwidth(prsc->format)) |
               COND(rsc->layout.tile_mode, A2XX_SQ_TEX_0_TILED);
    so->tex1 = A2XX_SQ_TEX_1_FORMAT(fmt.format) |
               A2XX_SQ_TEX_1_CLAMP_POLICY(SQ_TEX_CLAMP_POLICY_OGL);
-   so->tex2 = A2XX_SQ_TEX_2_HEIGHT(prsc->height0 - 1) |
-              A2XX_SQ_TEX_2_WIDTH(prsc->width0 - 1);
+   /* a 3d texture splits this dword differently, to make room for a depth */
+   if (prsc->target == PIPE_TEXTURE_3D) {
+      so->tex2 = A2XX_SQ_TEX_2_3D_WIDTH(prsc->width0 - 1) |
+                 A2XX_SQ_TEX_2_3D_HEIGHT(prsc->height0 - 1) |
+                 A2XX_SQ_TEX_2_3D_DEPTH(prsc->depth0 - 1);
+   } else {
+      so->tex2 = A2XX_SQ_TEX_2_HEIGHT(prsc->height0 - 1) |
+                 A2XX_SQ_TEX_2_WIDTH(prsc->width0 - 1) |
+                 COND(prsc->target == PIPE_TEXTURE_CUBE, A2XX_SQ_TEX_2_DEPTH(6));
+   }
    so->tex3 = A2XX_SQ_TEX_3_NUM_FORMAT(fmt.num_format) |
               fd2_tex_swiz(cso->format, cso->swizzle_r, cso->swizzle_g,
                            cso->swizzle_b, cso->swizzle_a) |

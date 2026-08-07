@@ -34,6 +34,7 @@
 #include "freedreno_screen.h"
 #include "freedreno_util.h"
 
+#include "a2xx/fd2_program.h"
 #include "a2xx/fd2_screen.h"
 #include "a3xx/fd3_screen.h"
 #include "a4xx/fd4_screen.h"
@@ -251,8 +252,9 @@ fd_init_shader_caps(struct fd_screen *screen)
       caps->max_inputs = is_a6xx(screen) && i != MESA_SHADER_GEOMETRY ?
          screen->info->props.vs_max_inputs_count : 16;
 
-      caps->max_outputs =
-         (is_a6xx(screen) && !screen->info->props.is_a702) ? 32 : 16;
+      caps->max_outputs = (is_a6xx(screen) && !screen->info->props.is_a702) ? 32
+                          : is_a2xx(screen) ? 8
+                                            : 16;
 
       caps->max_temps = 64; /* Max native temporaries. */
 
@@ -260,16 +262,37 @@ fd_init_shader_caps(struct fd_screen *screen)
        * split between VS and FS.  Use lower limit of 256 to
        * avoid getting into impossible situations:
        */
+      /* a2xx splits the constant file between the stages and keeps one
+       * constant of its own at the top of each half; everything below that is
+       * the application's.
+       */
       caps->max_const_buffer0_size =
-         (is_a3xx(screen) || is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen) ? 4096 : 64) * sizeof(float[4]);
+         (is_a3xx(screen) || is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen) ? 4096
+          : is_a2xx(screen) ? FD2_RESERVED_CONST
+                            : 64) * sizeof(float[4]);
 
       caps->max_const_buffers = is_ir3(screen) ? 16 : 1;
 
       caps->cont_supported = true;
 
-      /* a2xx compiler doesn't handle indirect: */
+      /* a2xx has no indexed register file access, but reporting indirect
+       * support keeps the frontend from unrolling temp arrays into select
+       * ladders bigger than the instruction store: ir2 turns constant
+       * arrays into const-file data read through a0, and lowers what
+       * remains itself (ir2_optimize_nir).  Indirect const access is real
+       * hardware: MOVA_FLOORs plus a relative const source.
+       *
+       * Vertex only: measured on a200, the relative read returns the
+       * right data in the vertex shader and wrong data in the pixel
+       * shader.  A pixel shader's const window sits at slot 288, past
+       * what the 8 bit const index can name, so a relative index that
+       * resolves physically rather than window relative can never reach
+       * it -- consistent with what the results look like, but not
+       * proven.  Until that is understood, fragment shaders keep the
+       * frontend unrolling.
+       */
       caps->indirect_temp_addr =
-      caps->indirect_const_addr = is_ir3(screen);
+      caps->indirect_const_addr = is_ir3(screen) || i == MESA_SHADER_VERTEX;
 
       caps->tgsi_sqrt_supported = true;
 
@@ -283,8 +306,16 @@ fd_init_shader_caps(struct fd_screen *screen)
       caps->fp16_no_denorms = caps->fp16 && screen->gen < 8;
       caps->glsl_16bit_load_dst = true;
 
+      /* The a2xx fetch constant file is flat and shared: vertex buffer
+       * fetch constants live in slots 20 and up (fd2_emit_vertex_bufs),
+       * and vertex samplers are placed right after the fragment ones, so
+       * there are only 20 usable sampler slots in total.  A binding that
+       * reaches slot 20 overwrites the vertex buffer constants of every
+       * draw that follows.
+       */
       caps->max_texture_samplers =
-      caps->max_sampler_views = 16;
+      caps->max_sampler_views =
+         (is_a2xx(screen) && i == MESA_SHADER_VERTEX) ? 4 : 16;
 
       caps->supported_irs =
          (1 << PIPE_SHADER_IR_NIR) |
@@ -575,7 +606,10 @@ fd_init_screen_caps(struct fd_screen *screen)
 
    caps->max_viewports = is_a6xx(screen) ? 16 : 1;
 
-   caps->max_varyings = (is_a6xx(screen) && !screen->info->props.is_a702) ? 31 : 16;
+   /* a2xx has eight interpolators */
+   caps->max_varyings = (is_a6xx(screen) && !screen->info->props.is_a702) ? 31
+                        : is_a2xx(screen) ? 8
+                                          : 16;
 
    /* We don't really have a limit on this, it all goes into the main
     * memory buffer. Needs to be at least 120 / 4 (minimum requirement
@@ -647,7 +681,12 @@ fd_init_screen_caps(struct fd_screen *screen)
    caps->max_texture_cube_levels =
       is_a6xx(screen) || is_a5xx(screen) || is_a4xx(screen) ? 15 : 14;
 
-   caps->max_texture_3d_levels = is_a3xx(screen) ? 11 : 12;
+   /* a2xx stores a 3d size as 11/11/10 bits, so the depth runs out at 1024
+    * before the width and height do at 2048.  GL applies the limit to every
+    * dimension, which makes 1024 the size and eleven the level count.
+    */
+   caps->max_texture_3d_levels =
+      is_a2xx(screen) ? 11 : (is_a3xx(screen) ? 11 : 12);
 
    caps->max_texture_array_layers = is_a6xx(screen) ? 2048 :
       (is_a3xx(screen) || is_a4xx(screen) || is_a5xx(screen) ? 256 : 0);
@@ -697,8 +736,11 @@ fd_init_screen_caps(struct fd_screen *screen)
    caps->max_line_width =
    caps->max_line_width_aa = 127.0f;
 
+   /* a2xx rasterises points up to 128 wide; the larger value is what the
+    * later generations do
+    */
    caps->max_point_size =
-   caps->max_point_size_aa = 4092.0f;
+   caps->max_point_size_aa = is_a2xx(screen) ? 128.0f : 4092.0f;
 
    caps->max_texture_anisotropy = 16.0f;
    caps->max_texture_lod_bias = 15.0f;

@@ -35,7 +35,9 @@ struct ir2_src {
    enum ir2_src_type type : 2;
    uint8_t abs : 1;
    uint8_t negate : 1;
-   uint8_t : 4;
+   /* const src only: the address register a0 is added to num */
+   uint8_t rel : 1;
+   uint8_t : 3;
 };
 
 struct ir2_reg_component {
@@ -50,6 +52,8 @@ struct ir2_reg {
 
    uint8_t loop_depth;
    bool initialized;
+   /* comp[].c has been chosen, and must not move if we allocate again */
+   bool placed;
    /* block_idx to free on (-1 = free on ref_count==0) */
    int block_idx_free;
    struct ir2_reg_component comp[4];
@@ -96,6 +100,7 @@ struct ir2_instr {
             struct {
                bool is_cube : 1;
                bool is_rect : 1;
+               bool is_3d : 1;
                uint8_t samp_id;
             } tex;
          };
@@ -142,7 +147,9 @@ struct ir2_context {
    struct ir2_src position;
 
    /* to translate SSA ids to instruction ids */
-   int16_t ssa_map[1024];
+   /* indexed by nir ssa index, so sized from the shader like reg[] below */
+   int16_t *ssa_map;
+   unsigned ssa_map_alloc;
 
    struct ir2_shader_info *info;
    struct ir2_frag_linkage *f;
@@ -150,18 +157,35 @@ struct ir2_context {
    int prev_export;
 
    /* RA state */
-   struct ir2_reg *live_regs[64];
+   /* which reg owns each component of each register */
+   struct ir2_reg *live_regs[64][4];
    uint32_t reg_state[256 / 32]; /* 64*4 bits */
 
    /* inputs */
    struct ir2_reg input[16 + 1]; /* 16 + param */
 
-   /* non-ssa regs */
-   struct ir2_reg reg[1024];
+   /* non-ssa regs.  Indexed both by the ssa index of the nir register
+    * declaration and, above those, by reg_count as instructions allocate
+    * their own, so it has to hold the shader's whole ssa range rather than
+    * some fixed number of registers.
+    */
+   struct ir2_reg *reg;
+   unsigned reg_alloc;
    unsigned reg_count;
 
+   /* The hardware holds at most 384 instructions (see assemble()), so these
+    * stay fixed; overflowing them means the shader cannot run at all.
+    */
    struct ir2_instr instr[0x300];
    unsigned instr_count;
+
+   /* set when the shader needs more than the arrays above hold.  emission
+    * stops at the next block and the compile fails; instr_oom absorbs the
+    * writes the caller of ir2_instr_create() is already committed to making.
+    */
+   bool error;
+   struct ir2_instr instr_oom;
+
 
    struct ir2_sched_instr instr_sched[0x180];
    unsigned instr_sched_count;
@@ -225,14 +249,6 @@ struct ir2_src ir2_zero(struct ir2_context *ctx);
         });                                                                    \
         it++)
 
-#define ir2_foreach_live_reg(it, ctx)                                          \
-   for (struct ir2_reg **__ptr = (ctx)->live_regs, *it; ({                     \
-           while (__ptr != &(ctx)->live_regs[64] && *__ptr == NULL)            \
-              __ptr++;                                                         \
-           __ptr != &(ctx)->live_regs[64] ? (it = *__ptr) : NULL;              \
-        });                                                                    \
-        it++)
-
 #define ir2_foreach_avail(it)                                                  \
    for (struct ir2_instr **__instrp = avail, *it;                              \
         it = *__instrp, __instrp != &avail[avail_count]; __instrp++)
@@ -276,6 +292,19 @@ static inline bool
 is_export(struct ir2_instr *instr)
 {
    return instr->type == IR2_ALU && instr->alu.export >= 0;
+}
+
+/* reads the const file through the address register a0 */
+static inline bool
+uses_rel_const(struct ir2_instr *instr)
+{
+   if (instr->type != IR2_ALU)
+      return false;
+   ir2_foreach_src (src, instr) {
+      if (src->rel)
+         return true;
+   }
+   return false;
 }
 
 static inline instr_alloc_type_t
@@ -364,7 +393,7 @@ src_ncomp(struct ir2_instr *instr)
       case VTX_FETCH:
          return 1;
       case TEX_FETCH:
-         return instr->fetch.tex.is_cube ? 3 : 2;
+         return instr->fetch.tex.is_cube || instr->fetch.tex.is_3d ? 3 : 2;
       case TEX_SET_TEX_LOD:
          return 1;
       default:

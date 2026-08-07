@@ -1,6 +1,5 @@
-# It was Timeout'ing when run in with concurency set to 2, let's call it a
-# flake for now
-dEQP-GLES2.functional.texture.mipmap.cube.basic.linear_linear
-
 # likely in 6ea4fe98..c69f7904
 dEQP-GLES2.functional.color_clear.single_rgba
+# flaked in the 2026-08-05 full run (failed, passed on rerun)
+KHR-GLES2.texture_3d.filtering.combinations.linear_mipmap_linear_nearest_repeat_clamp_clamp
+dEQP-GLES2.functional.buffer.write.use.index_array.array

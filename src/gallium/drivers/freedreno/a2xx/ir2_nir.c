@@ -10,6 +10,7 @@
 
 #include "fd2_program.h"
 #include "freedreno_util.h"
+#include "nir_builder.h"
 #include "nir_legacy.h"
 
 static const nir_shader_compiler_options options = {
@@ -19,6 +20,7 @@ static const nir_shader_compiler_options options = {
    .lower_fmod = true,
    .lower_fdiv = true,
    .lower_fceil = true,
+   .lower_fsign = true,
    .float_mul_add16 = nir_float_muladd_support_has_fmad | nir_float_muladd_support_fuse,
    .float_mul_add32 = nir_float_muladd_support_has_fmad | nir_float_muladd_support_fuse,
    .float_mul_add64 = nir_float_muladd_support_has_fmad | nir_float_muladd_support_fuse,
@@ -31,7 +33,11 @@ static const nir_shader_compiler_options options = {
    .no_integers = true,
    .lower_insert_byte = true,
    .lower_insert_word = true,
-   .force_indirect_unrolling = nir_var_all,
+   /* function_temp stays indirect: a temp array written only with constants
+    * becomes const-file data addressed through a0 (ir2_optimize_nir), and
+    * what that cannot extract is lowered to if-else trees there.
+    */
+   .force_indirect_unrolling = nir_var_all & ~nir_var_function_temp,
    .force_indirect_unrolling_sampler = true,
    .max_unroll_iterations = 32,
 };
@@ -93,6 +99,44 @@ ir2_optimize_loop(nir_shader *s)
 /* trig workarounds is the same as ir3.. but we don't want to include ir3 */
 bool ir3_nir_apply_trig_workarounds(nir_shader *shader);
 
+/* Constant data extracted by nir_opt_large_constants is laid out in vec4
+ * slots (glsl_get_vec4_size_align_bytes) and placed in the const file
+ * right after the uniforms (fd2_shader_state_create), so a load converts
+ * exactly into a load_uniform: slot = num_uniforms + byte offset / 16.
+ * A non-constant offset becomes a relative const-file read through a0.
+ */
+static bool
+lower_load_constant_instr(nir_builder *b, nir_intrinsic_instr *intr,
+                          void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_load_constant)
+      return false;
+
+   unsigned base = nir_intrinsic_base(intr);
+   assert(base % 16 == 0);
+
+   b->cursor = nir_before_instr(&intr->instr);
+
+   /* the byte offset is integer typed here; nir_lower_int_to_float turns
+    * this fmul into a float scale of a float offset before emission
+    */
+   nir_def *slot = nir_fmul_imm(b, intr->src[0].ssa, 1.0 / 16);
+   nir_def *load =
+      nir_load_uniform(b, intr->def.num_components, intr->def.bit_size, slot,
+                       .base = b->shader->num_uniforms + base / 16,
+                       .range = DIV_ROUND_UP(nir_intrinsic_range(intr), 16),
+                       .dest_type = nir_type_float32);
+   nir_def_replace(&intr->def, load);
+   return true;
+}
+
+static bool
+ir2_nir_lower_load_constant(nir_shader *s)
+{
+   return nir_shader_intrinsics_pass(s, lower_load_constant_instr,
+                                     nir_metadata_control_flow, NULL);
+}
+
 int
 ir2_optimize_nir(nir_shader *s, bool lower)
 {
@@ -111,6 +155,16 @@ ir2_optimize_nir(nir_shader *s, bool lower)
    OPT_V(s, nir_lower_vars_to_ssa);
    OPT_V(s, nir_lower_indirect_derefs_to_if_else_trees,
          nir_var_shader_in | nir_var_shader_out, UINT32_MAX);
+
+   /* a temp array written only with constants and read at a dynamic index
+    * becomes const-file data addressed through a0: the select ladder the
+    * if-else trees produce for a 40 element array is larger than the
+    * instruction store.  arrays this cannot extract get the trees below.
+    */
+   if (OPT(s, nir_opt_large_constants, glsl_get_vec4_size_align_bytes, 32))
+      OPT_V(s, ir2_nir_lower_load_constant);
+   OPT_V(s, nir_lower_indirect_derefs_to_if_else_trees, nir_var_function_temp,
+         UINT32_MAX);
 
    if (lower) {
       OPT_V(s, ir3_nir_apply_trig_workarounds);
@@ -140,7 +194,14 @@ load_const(struct ir2_context *ctx, float *value_f, unsigned ncomp)
    unsigned idx, i, j;
    unsigned imm_ncomp = 0;
    unsigned swiz = 0;
-   uint32_t *value = (uint32_t *)value_f;
+   uint32_t value[4];
+
+   /* type-punned through memcpy: reading the caller's float array through
+    * a uint32_t pointer is undefined and gcc on arm reorders the read
+    * ahead of the store, turning the immediate into stack garbage
+    */
+   assert(ncomp <= ARRAY_SIZE(value));
+   memcpy(value, value_f, ncomp * sizeof(*value));
 
    /* try to merge with existing immediate (TODO: try with neg) */
    for (idx = 0; idx < so->num_immediates; idx++) {
@@ -239,6 +300,7 @@ make_legacy_src(struct ir2_context *ctx, nir_legacy_src src)
       res.type = IR2_SRC_REG;
       reg = &ctx->reg[res.num];
    } else {
+      assert(src.ssa->index < ctx->ssa_map_alloc);
       assert(ctx->ssa_map[src.ssa->index] >= 0);
       res.num = ctx->ssa_map[src.ssa->index];
       res.type = IR2_SRC_SSA;
@@ -262,6 +324,7 @@ set_legacy_index(struct ir2_context *ctx, nir_legacy_dest dst,
    struct ir2_reg *reg = &instr->ssa;
 
    if (dst.is_ssa) {
+      assert(dst.ssa->index < ctx->ssa_map_alloc);
       ctx->ssa_map[dst.ssa->index] = instr->idx;
    } else {
       reg = &ctx->reg[dst.reg.handle->index];
@@ -282,6 +345,12 @@ static struct ir2_instr *
 ir2_instr_create(struct ir2_context *ctx, int type)
 {
    struct ir2_instr *instr;
+
+   if (ctx->instr_count == ARRAY_SIZE(ctx->instr)) {
+      ctx->error = true;
+      memset(&ctx->instr_oom, 0, sizeof(ctx->instr_oom));
+      return &ctx->instr_oom;
+   }
 
    instr = &ctx->instr[ctx->instr_count++];
    instr->idx = ctx->instr_count - 1;
@@ -305,7 +374,6 @@ instr_create_alu(struct ir2_context *ctx, nir_op opcode, unsigned ncomp)
       [nir_op_fneg] = {MAXs, MAXv},
       [nir_op_fabs] = {MAXs, MAXv},
       [nir_op_fsat] = {MAXs, MAXv},
-      [nir_op_fsign] = {-1, CNDGTEv},
       [nir_op_fadd] = {ADDs, ADDv},
       [nir_op_fsub] = {ADDs, ADDv},
       [nir_op_fmul] = {MULs, MULv},
@@ -358,6 +426,7 @@ instr_create_alu_reg(struct ir2_context *ctx, nir_op opcode, uint8_t write_mask,
    struct ir2_instr *instr;
    struct ir2_reg *reg;
 
+   assert(share_reg || ctx->reg_count < ctx->reg_alloc);
    reg = share_reg ? share_reg->reg : &ctx->reg[ctx->reg_count++];
    reg->ncomp = MAX2(reg->ncomp, util_logbase2(write_mask) + 1);
 
@@ -434,16 +503,19 @@ emit_alu(struct ir2_context *ctx, nir_alu_instr *alu)
    for (int i = 0; i < info->num_inputs; i++) {
       nir_alu_src *src = &alu->src[i];
 
-      /* compress swizzle with writemask when applicable */
+      nir_legacy_alu_src legacy_src =
+         nir_legacy_chase_alu_src(src, true /* fuse_abs */);
+
+      /* compress swizzle with writemask when applicable.  Take it from the
+       * chased source: folding a neg or an abs skips over an instruction that
+       * carried a swizzle of its own, and only the chase composes the two.
+       */
       unsigned swiz = 0, j = 0;
       for (int i = 0; i < 4; i++) {
          if (!(legacy_dest.write_mask & 1 << i) && !info->output_size)
             continue;
-         swiz |= swiz_set(src->swizzle[i], j++);
+         swiz |= swiz_set(legacy_src.swizzle[i], j++);
       }
-
-      nir_legacy_alu_src legacy_src =
-         nir_legacy_chase_alu_src(src, true /* fuse_abs */);
 
       instr->src[i] = make_legacy_src(ctx, legacy_src.src);
       instr->src[i].swizzle = swiz_merge(instr->src[i].swizzle, swiz);
@@ -479,22 +551,6 @@ emit_alu(struct ir2_context *ctx, nir_alu_instr *alu)
       instr->src_count = 3;
       instr->src[2] = ir2_zero(ctx);
       break;
-   case nir_op_fsign: {
-      /* we need an extra instruction to deal with the zero case */
-      struct ir2_instr *tmp;
-
-      /* tmp = x == 0 ? 0 : 1 */
-      tmp = instr_create_alu(ctx, nir_op_fcsel, ncomp);
-      tmp->src[0] = instr->src[0];
-      tmp->src[1] = ir2_zero(ctx);
-      tmp->src[2] = load_const(ctx, (float[]){1.0f}, 1);
-
-      /* result = x >= 0 ? tmp : -tmp */
-      instr->src[1] = ir2_src(tmp->idx, 0, IR2_SRC_SSA);
-      instr->src[2] = instr->src[1];
-      instr->src[2].negate = true;
-      instr->src_count = 3;
-   } break;
    default:
       break;
    }
@@ -533,8 +589,8 @@ load_input(struct ir2_context *ctx, nir_def *def, unsigned idx)
          ctx, ctx->so->is_a20x ? nir_op_fadd : nir_op_mov, 3, NULL);
       instr->src[0] = ir2_src(ctx->f->inputs_count, 0, IR2_SRC_INPUT);
       instr->src[0].abs = true;
-      /* on a20x, C64 contains the tile offset */
-      instr->src[1] = ir2_src(64, 0, IR2_SRC_CONST);
+      /* on a20x, the reserved constant holds the tile offset */
+      instr->src[1] = ir2_src(FD2_RESERVED_CONST, 0, IR2_SRC_CONST);
 
       instr = instr_create_alu_reg(ctx, nir_op_mov, 4, instr);
       instr->src[0] = ir2_src(ctx->f->fragcoord, 0, IR2_SRC_INPUT);
@@ -570,7 +626,7 @@ output_slot(struct ir2_context *ctx, nir_intrinsic_instr *intr)
 
 static void
 store_output(struct ir2_context *ctx, nir_src src, unsigned slot,
-             unsigned ncomp)
+             unsigned ncomp, unsigned wrmask)
 {
    struct ir2_instr *instr;
    unsigned idx = 0;
@@ -598,16 +654,32 @@ store_output(struct ir2_context *ctx, nir_src src, unsigned slot,
       return;
    }
 
-   instr = instr_create_alu(ctx, nir_op_mov, ncomp);
-   instr->src[0] = make_src(ctx, src);
-   instr->alu.export = idx;
+   if (wrmask == BITFIELD_MASK(ncomp)) {
+      instr = instr_create_alu(ctx, nir_op_mov, ncomp);
+      instr->src[0] = make_src(ctx, src);
+      instr->alu.export = idx;
+      return;
+   }
+
+   /* nir can store an output in several partial writes, each with a full
+    * width source and a write mask.  Emit one masked export component per
+    * written lane, so the undefined lanes of one store don't overwrite
+    * the components another store provides.
+    */
+   u_foreach_bit (k, wrmask) {
+      instr = instr_create_alu(ctx, nir_op_mov, 1);
+      instr->src[0] = make_src(ctx, src);
+      swiz_merge_p(&instr->src[0].swizzle, swiz_set(k, 0));
+      instr->alu.write_mask = 1 << k;
+      instr->alu.export = idx;
+   }
 }
 
 static void
 emit_intrinsic(struct ir2_context *ctx, nir_intrinsic_instr *intr)
 {
    struct ir2_instr *instr;
-   ASSERTED nir_const_value *const_offset;
+   nir_const_value *const_offset;
    unsigned idx;
 
    switch (intr->intrinsic) {
@@ -622,15 +694,27 @@ emit_intrinsic(struct ir2_context *ctx, nir_intrinsic_instr *intr)
       break;
    case nir_intrinsic_store_output:
       store_output(ctx, intr->src[0], output_slot(ctx, intr),
-                   intr->num_components);
+                   intr->num_components, nir_intrinsic_write_mask(intr));
       break;
    case nir_intrinsic_load_uniform:
       const_offset = nir_src_as_const_value(intr->src[0]);
-      assert(const_offset); /* TODO can be false in ES2? */
       idx = nir_intrinsic_base(intr);
-      idx += (uint32_t)const_offset[0].f32;
       instr = instr_create_alu_dest(ctx, nir_op_mov, &intr->def);
-      instr->src[0] = ir2_src(idx, 0, IR2_SRC_CONST);
+      if (const_offset) {
+         idx += (uint32_t)const_offset[0].f32;
+         instr->src[0] = ir2_src(idx, 0, IR2_SRC_CONST);
+      } else {
+         /* indirect access: C[a0 + idx], a0 loaded from the offset by a
+          * MOVA_FLOORs the scheduler places right before this instruction
+          * in the same exec clause.  the offset rides along as a second
+          * source so scheduling sees the dependency; it moves over to the
+          * MOVA when that is made (schedule_instrs).
+          */
+         instr->src[0] = ir2_src(idx, 0, IR2_SRC_CONST);
+         instr->src[0].rel = 1;
+         instr->src[1] = make_src(ctx, intr->src[0]);
+         instr->src_count = 2;
+      }
       break;
    case nir_intrinsic_terminate:
    case nir_intrinsic_terminate_if:
@@ -640,8 +724,11 @@ emit_intrinsic(struct ir2_context *ctx, nir_intrinsic_instr *intr)
          instr->alu.scalar_opc = KILLNEs;
          instr->src[0] = make_src(ctx, intr->src[0]);
       } else {
-         instr->alu.scalar_opc = KILLEs;
-         instr->src[0] = ir2_zero(ctx);
+         /* KILLEs against a zero does not take effect, so use the form
+          * the conditional case already uses
+          */
+         instr->alu.scalar_opc = KILLNEs;
+         instr->src[0] = load_const(ctx, (float[]){1.0f}, 1);
       }
       instr->alu.export = -1;
       instr->src_count = 1;
@@ -677,7 +764,7 @@ emit_intrinsic(struct ir2_context *ctx, nir_intrinsic_instr *intr)
 static void
 emit_tex(struct ir2_context *ctx, nir_tex_instr *tex)
 {
-   bool is_rect = false, is_cube = false;
+   bool is_rect = false, is_cube = false, is_3d = false;
    struct ir2_instr *instr;
    nir_src *coord, *lod_bias;
 
@@ -719,6 +806,9 @@ emit_tex(struct ir2_context *ctx, nir_tex_instr *tex)
       break;
    case GLSL_SAMPLER_DIM_CUBE:
       is_cube = true;
+      break;
+   case GLSL_SAMPLER_DIM_3D:
+      is_3d = true;
       break;
    default:
       compile_error(ctx, "unimplemented sampler %d\n", tex->sampler_dim);
@@ -762,6 +852,7 @@ emit_tex(struct ir2_context *ctx, nir_tex_instr *tex)
    instr->src[0].swizzle = is_cube ? IR2_SWIZZLE_YXW : 0;
    instr->fetch.tex.is_cube = is_cube;
    instr->fetch.tex.is_rect = is_rect;
+   instr->fetch.tex.is_3d = is_3d;
    instr->fetch.tex.samp_id = tex->sampler_index;
 
    /* for lod/bias, we insert an extra src for the backend to deal with */
@@ -897,7 +988,7 @@ extra_position_exports(struct ir2_context *ctx, bool binning)
       return;
 
    off = instr_create_alu(ctx, nir_op_fadd, 1);
-   off->src[0] = ir2_src(64, 0, IR2_SRC_CONST);
+   off->src[0] = ir2_src(FD2_RESERVED_CONST, 0, IR2_SRC_CONST);
    off->src[1] = ir2_src(2, 0, IR2_SRC_INPUT);
 
    /* 8 max set in freedreno_screen.. unneeded instrs patched out */
@@ -926,8 +1017,11 @@ emit_block(struct ir2_context *ctx, nir_block *block)
 
    ctx->block_idx = block->index;
 
-   nir_foreach_instr (instr, block)
+   nir_foreach_instr (instr, block) {
+      if (ctx->error)
+         return false;
       emit_instr(ctx, instr);
+   }
 
    if (!succs || !succs->index)
       return false;
@@ -1053,6 +1147,8 @@ emit_cf_list(struct ir2_context *ctx, struct exec_list *list)
 {
    bool ret = false;
    foreach_list_typed (nir_cf_node, node, node, list) {
+      if (ctx->error)
+         return false;
       ret = false;
       switch (node->type) {
       case nir_cf_node_block:
@@ -1135,8 +1231,6 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
 {
    struct fd2_shader_stateobj *so = ctx->so;
 
-   memset(ctx->ssa_map, 0xff, sizeof(ctx->ssa_map));
-
    ctx->nir = nir_shader_clone(NULL, so->nir);
 
    if (binning)
@@ -1205,8 +1299,19 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
    /* And emit the body: */
    nir_function_impl *fxn = nir_shader_get_entrypoint(ctx->nir);
 
+   /* the declarations are indexed by their ssa index, and every register an
+    * instruction allocates for itself comes after them, one per instruction
+    * at worst
+    */
+   ctx->reg_alloc = fxn->ssa_alloc + ARRAY_SIZE(ctx->instr);
+   ctx->reg = rzalloc_array(NULL, struct ir2_reg, ctx->reg_alloc);
+
+   ctx->ssa_map_alloc = fxn->ssa_alloc;
+   ctx->ssa_map = ralloc_array(NULL, int16_t, ctx->ssa_map_alloc);
+   memset(ctx->ssa_map, 0xff, ctx->ssa_map_alloc * sizeof(*ctx->ssa_map));
+
    nir_foreach_reg_decl (decl, fxn) {
-      assert(decl->def.index < ARRAY_SIZE(ctx->reg));
+      assert(decl->def.index < ctx->reg_alloc);
       ctx->reg[decl->def.index].ncomp = nir_intrinsic_num_components(decl);
       ctx->reg_count = MAX2(ctx->reg_count, decl->def.index + 1);
    }
@@ -1214,6 +1319,9 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
    nir_metadata_require(fxn, nir_metadata_block_index);
    emit_cf_list(ctx, &fxn->body);
    /* TODO emit_block(ctx, fxn->end_block); */
+
+   if (ctx->error)
+      return;
 
    if (so->type == MESA_SHADER_VERTEX)
       extra_position_exports(ctx, binning);
