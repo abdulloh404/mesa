@@ -122,6 +122,10 @@ impl Format {
         }
         self.info().support() & NIL_FORMAT_SUPPORTS_DEPTH_STENCIL_BIT != 0
     }
+
+    pub fn supports_2d_engine(&self, _dev: &nv_device_info) -> bool {
+        self.info().support() & NIL_FORMAT_SUPPORTS_2D_ENGINE_BIT != 0
+    }
 }
 
 #[no_mangle]
@@ -178,6 +182,14 @@ pub extern "C" fn nil_format_supports_depth_stencil(
     p_format: pipe_format,
 ) -> bool {
     Format::try_from(p_format).is_ok_and(|f| f.supports_depth_stencil(dev))
+}
+
+#[no_mangle]
+pub extern "C" fn nil_format_supports_2d_engine(
+    dev: &nv_device_info,
+    p_format: pipe_format,
+) -> bool {
+    Format::try_from(p_format).is_ok_and(|f| f.supports_2d_engine(dev))
 }
 
 #[no_mangle]

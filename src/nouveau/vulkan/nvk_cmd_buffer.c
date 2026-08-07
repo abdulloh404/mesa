@@ -23,6 +23,7 @@
 #include "clb097.h"
 #include "clb197.h"
 #include "clcb97.h"
+#include "nv_push_cl902d.h"
 #include "nv_push_cl906f.h"
 #include "nv_push_cla16f.h"
 #include "nv_push_cl9097.h"
@@ -612,7 +613,8 @@ nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
       struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
 
       /* This is also implicitly a WFI */
-      if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
+      /*if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV902D) {
+      } else if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
          P_IMMD(p, NVA097, INVALIDATE_SHADER_CACHES, {
             .data = DATA_TRUE,
             .flush_data = FLUSH_DATA_TRUE,
@@ -622,7 +624,8 @@ nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
             .data = DATA_TRUE,
             .flush_data = FLUSH_DATA_TRUE,
          });
-      }
+      }*/
+      P_IMMD(p, NV902D, WAIT_FOR_IDLE, 0);
    } else if ((barriers & NVK_BARRIER_WFI) && wait) {
       /* If this comes from a vkCmdSetEvent, we don't need to wait
        *
@@ -630,6 +633,11 @@ nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
        * a WFI from the channel switch.
        */
       switch (nvk_cmd_buffer_last_subchannel(cmd)) {
+      case SUBC_NV902D: {
+         struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
+         P_IMMD(p, NV902D, WAIT_FOR_IDLE, 0);
+         break;
+      }
       case SUBC_NV9097: {
          struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
          P_IMMD(p, NV9097, WAIT_FOR_IDLE, 0);
@@ -748,7 +756,8 @@ nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
 
    if (barriers & NVK_BARRIER_INVALIDATE_TEX_DATA) {
       if (pdev->info.cls_eng3d >= MAXWELL_A) {
-         if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
+         /*if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV902D) {
+         } else if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
             P_IMMD(p, NVA097, INVALIDATE_TEXTURE_DATA_CACHE_NO_WFI, {
                .lines = LINES_ALL,
             });
@@ -756,7 +765,8 @@ nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
             P_IMMD(p, NVA0C0, INVALIDATE_TEXTURE_DATA_CACHE_NO_WFI, {
                .lines = LINES_ALL,
             });
-         }
+         }*/
+         P_IMMD(p, NV902D, WAIT_FOR_IDLE, 0);
       } else {
          /* On Kepler, the _NO_WFI form doesn't appear to actually work
           * properly.  It exists in the headers but it doesn't fully
@@ -781,7 +791,8 @@ nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
 
    if (barriers & (NVK_BARRIER_INVALIDATE_SHADER_DATA |
                    NVK_BARRIER_INVALIDATE_CONSTANT)) {
-      if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
+      /*if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV902D) {
+      } else if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
          P_IMMD(p, NVA097, INVALIDATE_SHADER_CACHES_NO_WFI, {
             .global_data = (barriers & NVK_BARRIER_INVALIDATE_SHADER_DATA) != 0,
             .constant = (barriers & NVK_BARRIER_INVALIDATE_CONSTANT) != 0,
@@ -791,7 +802,8 @@ nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
             .global_data = (barriers & NVK_BARRIER_INVALIDATE_SHADER_DATA) != 0,
             .constant = (barriers & NVK_BARRIER_INVALIDATE_CONSTANT) != 0,
          });
-      }
+      }*/
+      P_IMMD(p, NV902D, WAIT_FOR_IDLE, 0);
    }
 
    if (barriers & NVK_BARRIER_HOST_WFI_FLUSH_SYSMEM) {

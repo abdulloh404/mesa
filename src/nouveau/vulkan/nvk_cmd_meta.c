@@ -7,6 +7,7 @@
 #include "nvk_descriptor_set.h"
 #include "nvk_device.h"
 #include "nvk_entrypoints.h"
+#include "nvk_format.h"
 #include "nvk_image.h"
 #include "nvk_physical_device.h"
 
@@ -261,11 +262,10 @@ nvk_meta_end_generic(struct nvk_cmd_buffer *cmd,
    }
 }
 
-VKAPI_ATTR void VKAPI_CALL
-nvk_CmdBlitImage2(VkCommandBuffer commandBuffer,
-                  const VkBlitImageInfo2 *pBlitImageInfo)
+void
+nvk_meta_blit(struct nvk_cmd_buffer *cmd,
+              const VkBlitImageInfo2 *pBlitImageInfo)
 {
-   VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
 
    struct nvk_meta_save_gfx save;

@@ -354,6 +354,12 @@ nvk_queue_init_context_state(struct nvk_queue *queue)
          return result;
    }
 
+   if (queue->engines & NVKMD_ENGINE_2D) {
+      result = nvk_push_2d_state_init(queue, p);
+      if (result != VK_SUCCESS)
+         return result;
+   }
+
    if (queue->engines & NVKMD_ENGINE_COMPUTE) {
       result = nvk_push_dispatch_state_init(queue, p);
       if (result != VK_SUCCESS)

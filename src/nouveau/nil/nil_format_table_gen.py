@@ -27,6 +27,7 @@ enum nil_format_support_flags {
    NIL_FORMAT_SUPPORTS_ALPHA_BLEND_BIT    = BITFIELD_BIT(4),
    NIL_FORMAT_SUPPORTS_DEPTH_STENCIL_BIT  = BITFIELD_BIT(5),
    NIL_FORMAT_SUPPORTS_SCANOUT_BIT        = BITFIELD_BIT(6),
+   NIL_FORMAT_SUPPORTS_2D_ENGINE_BIT      = BITFIELD_BIT(7),
 };
 
 struct nil_tic_format {
@@ -62,6 +63,9 @@ TEMPLATE_C = template.Template(text="""\
 
 #include "nil_format_table.h"
 
+#include "nvtypes.h"
+
+#include "cl902d.h"
 #include "cl9097.h"
 #include "cl9097tex.h"
 #include "clb097.h"
@@ -75,7 +79,13 @@ const struct nil_format_info nil_format_table[PIPE_FORMAT_COUNT] = {
 % for f in formats:
     [PIPE_FORMAT_${f.pipe}] = {
         .czt = ${f.czt()},
-        .support = ${f.support()},
+        .support = ${f.support()} |
+            #if defined(${f.twod()}) && ${f.twod()} == ${f.czt()}
+                NIL_FORMAT_SUPPORTS_2D_ENGINE_BIT
+            #else
+                0
+            #endif
+        ,
         .tic_v2_data_type = ${f.v2_data_type()},
         .tic = {
             .comp_sizes = ${f.tcs()},
@@ -105,6 +115,8 @@ ZT_FORMAT_PREFIX = {
     'maxwellb'  : 'NVB197_SET_ZT_FORMAT_V_',
     'tk1'       : 'NVB097_SET_ZT_FORMAT_V_',
 }
+
+TWOD_FORMAT_PREFIX = "NV902D_SET_DST_FORMAT_V_"
 
 TCS_PREFIX = {
     None        : 'NV9097_TEXHEADV2_0_COMPONENT_SIZES_',
@@ -187,6 +199,9 @@ class Format(object):
             return DATA_TYPES[self._types[comp]]
         else:
             return DATA_TYPES[self._types[0]]
+
+    def twod(self):
+        return TWOD_FORMAT_PREFIX + self._czt
 
     def v2_data_type(self):
         return V2_DATA_TYPES[self._data_type]

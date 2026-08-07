@@ -468,6 +468,8 @@ void nvk_cmd_copy_image_to_buffer_ce(struct nvk_cmd_buffer *cmd,
 void nvk_cmd_copy_image_ce(struct nvk_cmd_buffer *cmd,
                            const VkCopyImageInfo2 *pCopyImageInfo);
 
+void nvk_meta_blit(struct nvk_cmd_buffer *cmd,
+                   const VkBlitImageInfo2 *pBlitImageInfo);
 void nvk_meta_resolve_rendering(struct nvk_cmd_buffer *cmd,
                                 const VkRenderingInfo *pRenderingInfo);
 
