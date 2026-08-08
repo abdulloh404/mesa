@@ -247,8 +247,10 @@ loader_update_screen_resources(struct loader_screen_resources *res)
       xcb_randr_get_crtc_info_reply_t *crtc_info =
          xcb_randr_get_crtc_info_reply(res->conn, crtc_cookies[c], NULL);
 
-      if (!crtc_info || crtc_info->mode == XCB_NONE)
+      if (!crtc_info || crtc_info->mode == XCB_NONE) {
+         free(crtc_info);
          continue;
+      }
 
       res->crtcs[i].id = new_crtcs[c];
       res->crtcs[i].timestamp = crtc_info->timestamp;
