@@ -88,6 +88,9 @@ VkResult pvr_drm_winsys_vma_map(struct pvr_winsys_vma *vma,
                                 pvr_dev_addr_t *dev_addr_out);
 void pvr_drm_winsys_vma_unmap(struct pvr_winsys_vma *vma);
 
+VkResult pvr_drm_winsys_vm_bind(struct pvr_winsys *ws,
+                                const struct pvr_winsys_vm_bind *bind);
+
 /*******************************************
    helper macros
  *******************************************/
