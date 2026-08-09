@@ -750,6 +750,9 @@ VkResult pvr_drm_winsys_create(const int render_fd,
    drm_ws->base.sync_types[0] = &drm_ws->base.syncobj_type;
    drm_ws->base.sync_types[1] = NULL;
 
+   drm_ws->base.features.supports_vm_bind =
+      drm_ws->drm_version >= PVR_DRM_VERSION_PACK(1, 2, 0);
+
    err = u_rwlock_init(&drm_ws->dmabuf_bo_lock);
    if (err) {
       result = vk_error(NULL, VK_ERROR_OUT_OF_HOST_MEMORY);

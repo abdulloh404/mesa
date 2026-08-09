@@ -519,6 +519,10 @@ struct pvr_winsys {
 
    struct {
       bool supports_threaded_submit : 1;
+      /* DRM_IOCTL_PVR_VM_BIND and its sparse mapping flag. Sparse binding
+       * and residency need it.
+       */
+      bool supports_vm_bind : 1;
    } features;
 
    const struct pvr_winsys_ops *ops;
