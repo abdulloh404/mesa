@@ -388,6 +388,8 @@ assemble(struct ir2_context *ctx, bool binning)
    ctx->info->num_vec_ops = 0;
    ctx->info->num_scalar_ops = 0;
    ctx->info->num_transcendental = 0;
+   ctx->info->num_tex = 0;
+   ctx->info->num_vtx = 0;
 
    /* vertex shader always needs to allocate at least one parameter
     * if it will never happen,
@@ -451,10 +453,17 @@ assemble(struct ir2_context *ctx, bool binning)
 
          if (bc.fetch.opc == VTX_FETCH) {
             info->vtx.dst_swiz = bc.fetch.vtx.dst_swiz;
+            ctx->info->num_vtx++;
          } else if (bc.fetch.opc == TEX_FETCH) {
             info->tex.samp_id = instr->fetch.tex.samp_id;
             info->tex.src_swiz = bc.fetch.tex.src_swiz;
+            ctx->info->num_tex++;
          } else {
+            /* An exotic fetch opcode (neither vertex nor texture) is not
+             * tracked for patching, so it counts toward num_instrs but not
+             * num_fetch_instrs -- i.e. it breaks alu + fetch == inst.  None
+             * are emitted today; tex + vtx == num_fetch_instrs still holds.
+             */
             ctx->info->num_fetch_instrs--;
          }
       }

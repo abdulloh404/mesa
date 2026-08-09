@@ -56,6 +56,10 @@ struct ir2_shader_info {
    uint16_t num_vec_ops;
    uint16_t num_scalar_ops;
    uint16_t num_transcendental;
+
+   /* fetch breakdown; num_tex + num_vtx == num_fetch_instrs */
+   uint16_t num_tex;
+   uint16_t num_vtx;
 };
 
 /* marks an inputs[] entry that no varying was assigned to */

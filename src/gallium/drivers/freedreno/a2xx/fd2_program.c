@@ -83,10 +83,11 @@ dump_shader_info(struct fd2_shader_stateobj *so, unsigned variant,
    util_debug_message(
       debug, SHADER_INFO,
       "%s shader: %u inst, %u dwords, %u full, %u alu, "
-      "%u vec, %u scalar, %u trans, %u fetch, %u cf\n",
+      "%u vec, %u scalar, %u trans, %u fetch, %u tex, %u vtx, %u cf\n",
       stage, info->num_instrs, info->sizedwords, info->max_reg + 1,
       info->num_alu_instrs, info->num_vec_ops, info->num_scalar_ops,
-      info->num_transcendental, info->num_fetch_instrs, info->num_cf_instrs);
+      info->num_transcendental, info->num_fetch_instrs, info->num_tex,
+      info->num_vtx, info->num_cf_instrs);
 }
 
 static void *
