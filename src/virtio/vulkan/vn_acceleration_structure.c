@@ -39,6 +39,36 @@ vn_CreateAccelerationStructureKHR(
    return VK_SUCCESS;
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL
+vn_CreateAccelerationStructure2KHR(
+   VkDevice device,
+   const VkAccelerationStructureCreateInfo2KHR *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkAccelerationStructureKHR *pAccelerationStructure)
+{
+   struct vn_device *dev = vn_device_from_handle(device);
+   const VkAllocationCallbacks *alloc =
+      pAllocator ? pAllocator : &dev->base.vk.alloc;
+
+   struct vn_acceleration_structure *accel =
+      vk_zalloc(alloc, sizeof(*accel), VN_DEFAULT_ALIGN,
+                VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+   if (!accel)
+      return vn_error(dev->instance, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   vn_object_base_init(&accel->base,
+                       VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, &dev->base);
+
+   VkAccelerationStructureKHR accel_handle =
+      vn_acceleration_structure_to_handle(accel);
+   vn_async_vkCreateAccelerationStructure2KHR(
+      dev->primary_ring, device, pCreateInfo, NULL, &accel_handle);
+
+   *pAccelerationStructure = accel_handle;
+
+   return VK_SUCCESS;
+}
+
 VKAPI_ATTR void VKAPI_CALL
 vn_DestroyAccelerationStructureKHR(
    VkDevice device,
