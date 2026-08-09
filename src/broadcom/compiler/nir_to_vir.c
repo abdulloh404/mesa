@@ -724,11 +724,29 @@ ntq_emit_tmu_general(struct v3d_compile *c, nir_intrinsic_instr *instr,
         assert(writemask == 0);
 }
 
+static inline unsigned
+ntq_qregs_per_component(unsigned bit_size)
+{
+        return bit_size == 64 ? 2 : 1;
+}
+
+static inline unsigned
+ntq_num_qregs(unsigned num_components, unsigned bit_size)
+{
+        return num_components * ntq_qregs_per_component(bit_size);
+}
+
+static inline unsigned
+ntq_def_qregs(const nir_def *def)
+{
+        return ntq_num_qregs(def->num_components, def->bit_size);
+}
+
 static struct qreg *
 ntq_init_ssa_def(struct v3d_compile *c, nir_def *def)
 {
         struct qreg *qregs = ralloc_array(c->def_ht, struct qreg,
-                                          def->num_components);
+                                          ntq_def_qregs(def));
         _mesa_hash_table_insert(c->def_ht, def, qregs);
         return qregs;
 }
@@ -785,7 +803,7 @@ ntq_store_def(struct v3d_compile *c, nir_def *def, int chan,
 
         nir_intrinsic_instr *store = nir_store_reg_for_def(def);
         if (store == NULL) {
-                assert(chan < def->num_components);
+                assert(chan < ntq_def_qregs(def));
 
                 struct qreg *qregs;
                 struct hash_entry *entry =
@@ -807,7 +825,7 @@ ntq_store_def(struct v3d_compile *c, nir_def *def, int chan,
                 struct qreg *qregs = entry->data;
 
                 /* If the previous instruction can't be predicated for
-                 * the store into the nir_register, then emit a MOV
+                 * the store into the NIR register, then emit a MOV
                  * that can be.
                  */
                 if (is_reused_uniform ||
@@ -859,7 +877,7 @@ ntq_get_src(struct v3d_compile *c, nir_src src, int i)
 
         nir_intrinsic_instr *load = nir_load_reg_for_def(src.ssa);
         if (load == NULL) {
-                assert(i < src.ssa->num_components);
+                assert(i < ntq_def_qregs(src.ssa));
 
                 entry = _mesa_hash_table_search(c->def_ht, src.ssa);
                 if (!entry) {
@@ -871,7 +889,8 @@ ntq_get_src(struct v3d_compile *c, nir_src src, int i)
                 ASSERTED nir_intrinsic_instr *decl = nir_reg_get_decl(reg);
                 assert(nir_intrinsic_base(load) == 0);
                 assert(nir_intrinsic_num_array_elems(decl) == 0);
-                assert(i < nir_intrinsic_num_components(decl));
+                assert(i < ntq_num_qregs(nir_intrinsic_num_components(decl),
+                                         nir_intrinsic_bit_size(decl)));
 
                 if (_mesa_set_search(c->tmu.outstanding_regs, reg))
                         ntq_flush_tmu(c);
@@ -887,6 +906,8 @@ static struct qreg
 ntq_get_alu_src(struct v3d_compile *c, nir_alu_instr *instr,
                 unsigned src)
 {
+        assert(nir_src_bit_size(instr->src[src].src) != 64);
+
         struct qreg r = ntq_get_src(c, instr->src[src].src,
                                     instr->src[src].swizzle[0]);
 
@@ -1371,14 +1392,71 @@ ntq_emit_alu(struct v3d_compile *c, nir_alu_instr *instr)
         if (instr->op == nir_op_vec2 ||
             instr->op == nir_op_vec3 ||
             instr->op == nir_op_vec4) {
-                struct qreg srcs[4];
-                for (int i = 0; i < nir_op_infos[instr->op].num_inputs; i++)
-                        srcs[i] = ntq_get_src(c, instr->src[i].src,
-                                              instr->src[i].swizzle[0]);
-                for (int i = 0; i < nir_op_infos[instr->op].num_inputs; i++)
-                        ntq_store_def(c, &instr->def, i,
-                                      vir_MOV(c, srcs[i]));
+                const unsigned qregs_per_component =
+                        ntq_qregs_per_component(instr->def.bit_size);
+                const unsigned num_qregs =
+                        nir_op_infos[instr->op].num_inputs *
+                        qregs_per_component;
+                struct qreg srcs[4 * 2];
+
+                assert(num_qregs <= ARRAY_SIZE(srcs));
+                for (int i = 0; i < nir_op_infos[instr->op].num_inputs; i++) {
+                        for (unsigned q = 0; q < qregs_per_component; q++) {
+                                srcs[i * qregs_per_component + q] =
+                                        ntq_get_src(c, instr->src[i].src,
+                                                    instr->src[i].swizzle[0] *
+                                                    qregs_per_component + q);
+                        }
+                }
+                for (unsigned i = 0; i < num_qregs; i++)
+                        ntq_store_def(c, &instr->def, i, vir_MOV(c, srcs[i]));
                 return;
+        }
+
+        switch (instr->op) {
+        case nir_op_mov:
+                if (instr->def.bit_size != 64)
+                        break;
+                for (unsigned i = 0; i < instr->def.num_components; i++) {
+                        for (unsigned s = 0; s < 2; s++) {
+                                struct qreg half =
+                                        ntq_get_src(c, instr->src[0].src,
+                                                    instr->src[0].swizzle[i] *
+                                                    2 + s);
+                                ntq_store_def(c, &instr->def, i * 2 + s,
+                                              vir_MOV(c, half));
+                        }
+                }
+                return;
+
+        case nir_op_pack_64_2x32_split:
+                for (unsigned i = 0; i < instr->def.num_components; i++) {
+                        for (unsigned s = 0; s < 2; s++) {
+                                struct qreg half =
+                                        ntq_get_src(c, instr->src[s].src,
+                                                    instr->src[s].swizzle[i]);
+                                ntq_store_def(c, &instr->def, i * 2 + s,
+                                              vir_MOV(c, half));
+                        }
+                }
+                return;
+
+        case nir_op_unpack_64_2x32_split_x:
+        case nir_op_unpack_64_2x32_split_y: {
+                const unsigned half =
+                        instr->op == nir_op_unpack_64_2x32_split_x ? 0 : 1;
+                for (unsigned i = 0; i < instr->def.num_components; i++) {
+                        struct qreg src =
+                                ntq_get_src(c, instr->src[0].src,
+                                            instr->src[0].swizzle[i] * 2 +
+                                            half);
+                        ntq_store_def(c, &instr->def, i, vir_MOV(c, src));
+                }
+                return;
+        }
+
+        default:
+                break;
         }
 
         /* General case: We can just grab the one used channel per src. */
@@ -2599,25 +2677,22 @@ ntq_setup_outputs(struct v3d_compile *c)
         }
 }
 
-/**
- * Sets up the mapping from nir_register to struct qreg *.
- *
- * Each nir_register gets a struct qreg per 32-bit component being stored.
- */
 static void
 ntq_setup_registers(struct v3d_compile *c, nir_function_impl *impl)
 {
         nir_foreach_reg_decl(decl, impl) {
-                unsigned num_components = nir_intrinsic_num_components(decl);
+                unsigned num_qregs =
+                        ntq_num_qregs(nir_intrinsic_num_components(decl),
+                                      nir_intrinsic_bit_size(decl));
                 unsigned array_len = nir_intrinsic_num_array_elems(decl);
                 array_len = MAX2(array_len, 1);
                 struct qreg *qregs = ralloc_array(c->def_ht, struct qreg,
-                                                  array_len * num_components);
+                                                  array_len * num_qregs);
 
                 nir_def *nir_reg = &decl->def;
                 _mesa_hash_table_insert(c->def_ht, nir_reg, qregs);
 
-                for (int i = 0; i < array_len * num_components; i++)
+                for (int i = 0; i < array_len * num_qregs; i++)
                         qregs[i] = vir_get_temp(c);
         }
 }
@@ -2630,8 +2705,17 @@ ntq_emit_load_const(struct v3d_compile *c, nir_load_const_instr *instr)
          * small immediates optimization in the process!
          */
         struct qreg *qregs = ntq_init_ssa_def(c, &instr->def);
-        for (int i = 0; i < instr->def.num_components; i++)
-                qregs[i] = vir_uniform_ui(c, instr->value[i].u32);
+        if (instr->def.bit_size == 64) {
+                for (int i = 0; i < instr->def.num_components; i++) {
+                        uint64_t value = instr->value[i].u64;
+                        qregs[2 * i] = vir_uniform_ui(c, (uint32_t)value);
+                        qregs[2 * i + 1] =
+                                vir_uniform_ui(c, (uint32_t)(value >> 32));
+                }
+        } else {
+                for (int i = 0; i < instr->def.num_components; i++)
+                        qregs[i] = vir_uniform_ui(c, instr->value[i].u32);
+        }
 
         _mesa_hash_table_insert(c->def_ht, &instr->def, qregs);
 }
@@ -2811,6 +2895,7 @@ try_emit_uniform(struct v3d_compile *c,
         /* We need dwords */
         offset = offset / 4;
 
+        assert(def->bit_size <= 32);
         for (int i = 0; i < num_components; i++) {
                 ntq_store_def(c, def, i, vir_uniform(c, contents, offset + i));
         }
@@ -2822,6 +2907,7 @@ static void
 ntq_emit_load_uniform(struct v3d_compile *c, nir_intrinsic_instr *instr)
 {
         /* We scalarize general TMU access for anything that is not 32-bit. */
+        assert(instr->def.bit_size <= 32);
         assert(instr->def.bit_size == 32 ||
                instr->num_components == 1);
 
@@ -2854,6 +2940,7 @@ ntq_emit_inline_ubo_load(struct v3d_compile *c, nir_intrinsic_instr *instr)
                 return false;
 
         /* We scalarize general TMU access for anything that is not 32-bit */
+        assert(instr->def.bit_size <= 32);
         assert(instr->def.bit_size == 32 ||
                instr->num_components == 1);
 
@@ -3315,6 +3402,7 @@ ntq_emit_load_unifa(struct v3d_compile *c, nir_intrinsic_instr *instr)
                 }
         }
 
+        assert(bit_size <= 32);
         assert((bit_size == 32 && value_skips == 0) ||
                (bit_size == 16 && value_skips <= 1) ||
                (bit_size == 8  && value_skips <= 3));
