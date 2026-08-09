@@ -49,6 +49,13 @@ struct ir2_shader_info {
    uint16_t num_instrs;     /* total ALU + fetch instruction slots */
    uint16_t num_alu_instrs; /* ALU instructions */
    uint16_t num_cf_instrs;  /* control-flow (CF) instructions */
+
+   /* ALU co-issue breakdown (an ALU instruction co-issues a vector and a
+    * scalar op); num_transcendental is the scalar-unit SFU subset.
+    */
+   uint16_t num_vec_ops;
+   uint16_t num_scalar_ops;
+   uint16_t num_transcendental;
 };
 
 /* marks an inputs[] entry that no varying was assigned to */

@@ -334,6 +334,31 @@ write_cfs(struct ir2_context *ctx, instr_cf_t *cfs, unsigned cf_idx,
    return cf_idx;
 }
 
+/* scalar-unit transcendental (SFU) opcodes -- the a2xx analog of ir3's
+ * "cat4" complex ops, tracked separately for shader-db.
+ */
+static bool
+scalar_opc_is_transcendental(instr_scalar_opc_t opc)
+{
+   switch (opc) {
+   case EXP_IEEE:
+   case LOG_CLAMP:
+   case LOG_IEEE:
+   case RECIP_CLAMP:
+   case RECIP_FF:
+   case RECIP_IEEE:
+   case RECIPSQ_CLAMP:
+   case RECIPSQ_FF:
+   case RECIPSQ_IEEE:
+   case SQRT_IEEE:
+   case SIN:
+   case COS:
+      return true;
+   default:
+      return false;
+   }
+}
+
 /* assemble the final shader */
 void
 assemble(struct ir2_context *ctx, bool binning)
@@ -360,6 +385,9 @@ assemble(struct ir2_context *ctx, bool binning)
    ctx->info->num_fetch_instrs = 0;
    ctx->info->num_instrs = 0;
    ctx->info->num_alu_instrs = 0;
+   ctx->info->num_vec_ops = 0;
+   ctx->info->num_scalar_ops = 0;
+   ctx->info->num_transcendental = 0;
 
    /* vertex shader always needs to allocate at least one parameter
     * if it will never happen,
@@ -487,8 +515,21 @@ assemble(struct ir2_context *ctx, bool binning)
       need_sync = false;
       exec.count += 1;
       ctx->info->num_instrs++;
-      if (!is_fetch)
+      if (!is_fetch) {
          ctx->info->num_alu_instrs++;
+         /* An ALU word co-issues a vector op and a scalar op.  Count the
+          * lanes the scheduler actually filled -- write masks would miss ops
+          * like kill and predicate-set that occupy a lane without writing a
+          * GPR.
+          */
+         if (ctx->instr_sched[j].instr)
+            ctx->info->num_vec_ops++;
+         if (ctx->instr_sched[j].instr_s) {
+            ctx->info->num_scalar_ops++;
+            if (scalar_opc_is_transcendental(bc.alu.scalar_opc))
+               ctx->info->num_transcendental++;
+         }
+      }
       bytecode[i++] = bc;
    }
 
