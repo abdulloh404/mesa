@@ -2280,24 +2280,78 @@ wsi_wl_surface_destroy(VkIcdSurfaceBase *icd_surface, VkInstance _instance,
    vk_free2(&instance->alloc, pAllocator, wsi_wl_surface);
 }
 
-static struct wsi_wl_format *
-pick_format_from_surface_dmabuf_feedback(struct wsi_wl_surface *wsi_wl_surface,
-                                         VkFormat vk_format)
+static bool
+wsi_wl_format_has_usable_modifier(struct wsi_wl_format *format,
+                                  const struct wsi_image_info *image_info)
 {
-   struct wsi_wl_format *f = NULL;
+   uint64_t *modifier;
 
-   /* If the main_device was not advertised, we don't have valid feedback */
+   u_vector_foreach(modifier, &format->modifiers) {
+      for (uint32_t i = 0; i < image_info->modifier_prop_count; i++) {
+         if (*modifier == image_info->modifier_props[i].drmFormatModifier)
+            return true;
+      }
+   }
+
+   return false;
+}
+
+static bool
+wsi_wl_format_usable_modifiers_equal(struct wsi_wl_format *format,
+                                     const struct wsi_image_info *image_info,
+                                     uint32_t modifier_count,
+                                     const uint64_t *modifiers)
+{
+   uint32_t usable_count = 0;
+   uint64_t *modifier;
+
+   u_vector_foreach(modifier, &format->modifiers) {
+      bool usable = false;
+
+      for (uint32_t i = 0; i < image_info->modifier_prop_count; i++) {
+         if (*modifier == image_info->modifier_props[i].drmFormatModifier) {
+            usable = true;
+            break;
+         }
+      }
+
+      if (!usable)
+         continue;
+
+      usable_count++;
+
+      bool found = false;
+      for (uint32_t i = 0; i < modifier_count; i++) {
+         if (*modifier == modifiers[i]) {
+            found = true;
+            break;
+         }
+      }
+
+      if (!found)
+         return false;
+   }
+
+   return usable_count == modifier_count;
+}
+
+static struct wsi_wl_format *
+pick_usable_format_from_surface_dmabuf_feedback(
+   struct wsi_wl_surface *wsi_wl_surface,
+   VkFormat vk_format,
+   const struct wsi_image_info *image_info)
+{
    if (wsi_wl_surface->dmabuf_feedback.main_device == 0)
       return NULL;
 
    util_dynarray_foreach(&wsi_wl_surface->dmabuf_feedback.tranches,
                          struct dmabuf_feedback_tranche, tranche) {
-      f = find_format(&tranche->formats, vk_format);
-      if (f)
-         break;
+      struct wsi_wl_format *f = find_format(&tranche->formats, vk_format);
+      if (f && wsi_wl_format_has_usable_modifier(f, image_info))
+         return f;
    }
 
-   return f;
+   return NULL;
 }
 
 static void
@@ -2393,31 +2447,6 @@ surface_dmabuf_feedback_tranche_done(void *data,
    dmabuf_feedback_tranche_init(&feedback->pending_tranche);
 }
 
-static bool
-sets_of_modifiers_are_the_same(uint32_t num_drm_modifiers_A, const uint64_t *modifiers_A,
-                               uint32_t num_drm_modifiers_B, const uint64_t *modifiers_B)
-{
-   uint32_t i, j;
-   bool mod_found;
-
-   if (num_drm_modifiers_A != num_drm_modifiers_B)
-      return false;
-
-   for (i = 0; i < num_drm_modifiers_A; i++) {
-      mod_found = false;
-      for (j = 0; j < num_drm_modifiers_B; j++) {
-         if (modifiers_A[i] == modifiers_B[j]) {
-            mod_found = true;
-            break;
-         }
-      }
-      if (!mod_found)
-         return false;
-   }
-
-   return true;
-}
-
 static void
 surface_dmabuf_feedback_done(void *data,
                              struct zwp_linux_dmabuf_feedback_v1 *dmabuf_feedback)
@@ -2430,27 +2459,22 @@ surface_dmabuf_feedback_done(void *data,
    wsi_wl_surface->dmabuf_feedback = wsi_wl_surface->pending_dmabuf_feedback;
    dmabuf_feedback_init(&wsi_wl_surface->pending_dmabuf_feedback);
 
-   /* It's not just because we received dma-buf feedback that re-allocation is a
-    * good idea. In order to know if we should re-allocate or not, we must
-    * compare the most recent parameters that we used to allocate with the ones
-    * from the feedback we just received.
-    *
-    * The allocation parameters are: the format, its set of modifiers and the
-    * tranche flags. On WSI we are not using the tranche flags for anything, so
-    * we disconsider this. As we can't switch to another format (it is selected
-    * by the client), we just need to compare the set of modifiers.
-    *
-    * So we just look for the vk_format in the tranches (respecting their
-    * preferences), and compare its set of modifiers with the set of modifiers
-    * we've used to allocate previously. If they differ, we are using suboptimal
-    * parameters and should re-allocate.
+   /* Only re-allocate when the preferred usable modifier set changes.
+    * Surface feedback may contain higher-preference tranches whose modifiers
+    * aren't supported by the Vulkan driver for this image. Skip those, as
+    * swapchain creation does, and fall back to the display-wide modifier list
+    * if no surface tranche is usable.
     */
-   f = pick_format_from_surface_dmabuf_feedback(wsi_wl_surface, chain->vk_format);
-   if (f && !sets_of_modifiers_are_the_same(u_vector_length(&f->modifiers),
-                                            u_vector_tail(&f->modifiers),
-                                            chain->num_drm_modifiers,
-                                            chain->drm_modifiers))
-      wsi_wl_surface->chain->suboptimal = true;
+   f = pick_usable_format_from_surface_dmabuf_feedback(
+      wsi_wl_surface, chain->vk_format, &chain->base.image_info);
+   if (f == NULL)
+      f = find_format(&wsi_wl_surface->display->formats, chain->vk_format);
+
+   if (f && !wsi_wl_format_usable_modifiers_equal(f,
+                                                  &chain->base.image_info,
+                                                  chain->num_drm_modifiers,
+                                                  chain->drm_modifiers))
+      chain->suboptimal = true;
 }
 
 static const struct zwp_linux_dmabuf_feedback_v1_listener
@@ -3822,6 +3846,8 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
    struct wsi_drm_image_params drm_image_params;
    uint32_t num_drm_modifiers = 0;
    const uint64_t *drm_modifiers = NULL;
+   uint32_t *candidate_modifier_counts = NULL;
+   const uint64_t **candidate_modifier_lists = NULL;
    if (wsi_device->sw) {
       cpu_image_params = (struct wsi_cpu_image_params) {
          .base.image_type = WSI_IMAGE_TYPE_CPU,
@@ -3840,30 +3866,72 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
          .same_gpu = wsi_wl_surface->display->same_gpu,
          .explicit_sync = wsi_wl_use_explicit_sync(wsi_wl_surface->display, wsi_device),
       };
-      /* Use explicit DRM format modifiers when both the server and the driver
-       * support them.
+      /* Preserve surface-feedback tranche preference order and append the
+       * display-wide modifier set as a final fallback. The common DRM WSI code
+       * accepts multiple modifier lists and picks the first one containing a
+       * modifier supported by the Vulkan driver for this image.
        */
       if (wsi_wl_surface->display->wl_dmabuf && wsi_device->supports_modifiers) {
-         struct wsi_wl_format *f = NULL;
-         /* Try to select modifiers for our vk_format from surface dma-buf
-          * feedback. If that doesn't work, fallback to the list of supported
-          * formats/modifiers by the display. */
-         if (wsi_wl_surface->wl_dmabuf_feedback)
-            f = pick_format_from_surface_dmabuf_feedback(wsi_wl_surface,
-                                                         pCreateInfo->imageFormat);
-         if (f == NULL)
-            f = find_format(&chain->wsi_wl_surface->display->formats,
-                            pCreateInfo->imageFormat);
-         if (f != NULL) {
-            num_drm_modifiers = u_vector_length(&f->modifiers);
-            drm_modifiers = u_vector_tail(&f->modifiers);
-            if (num_drm_modifiers > 0)
-               drm_image_params.num_modifier_lists = 1;
-            else
-               drm_image_params.num_modifier_lists = 0;
-            drm_image_params.num_modifiers = &num_drm_modifiers;
-            drm_image_params.modifiers = &drm_modifiers;
+         uint32_t max_modifier_lists = 1;
+
+         if (wsi_wl_surface->wl_dmabuf_feedback &&
+             wsi_wl_surface->dmabuf_feedback.main_device != 0) {
+            util_dynarray_foreach(&wsi_wl_surface->dmabuf_feedback.tranches,
+                                  struct dmabuf_feedback_tranche, tranche)
+               max_modifier_lists++;
          }
+
+         candidate_modifier_counts =
+            vk_alloc(pAllocator,
+                     sizeof(*candidate_modifier_counts) * max_modifier_lists,
+                     8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+         candidate_modifier_lists =
+            vk_alloc(pAllocator,
+                     sizeof(*candidate_modifier_lists) * max_modifier_lists,
+                     8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+         if (!candidate_modifier_counts || !candidate_modifier_lists) {
+            result = VK_ERROR_OUT_OF_HOST_MEMORY;
+            goto fail;
+         }
+
+         uint32_t modifier_list_count = 0;
+
+         if (wsi_wl_surface->wl_dmabuf_feedback &&
+             wsi_wl_surface->dmabuf_feedback.main_device != 0) {
+            util_dynarray_foreach(&wsi_wl_surface->dmabuf_feedback.tranches,
+                                  struct dmabuf_feedback_tranche, tranche) {
+               struct wsi_wl_format *f =
+                  find_format(&tranche->formats, pCreateInfo->imageFormat);
+               if (!f)
+                  continue;
+
+               uint32_t count = u_vector_length(&f->modifiers);
+               if (!count)
+                  continue;
+
+               candidate_modifier_counts[modifier_list_count] = count;
+               candidate_modifier_lists[modifier_list_count] =
+                  u_vector_tail(&f->modifiers);
+               modifier_list_count++;
+            }
+         }
+
+         struct wsi_wl_format *f =
+            find_format(&wsi_wl_surface->display->formats,
+                        pCreateInfo->imageFormat);
+         if (f) {
+            uint32_t count = u_vector_length(&f->modifiers);
+            if (count) {
+               candidate_modifier_counts[modifier_list_count] = count;
+               candidate_modifier_lists[modifier_list_count] =
+                  u_vector_tail(&f->modifiers);
+               modifier_list_count++;
+            }
+         }
+
+         drm_image_params.num_modifier_lists = modifier_list_count;
+         drm_image_params.num_modifiers = candidate_modifier_counts;
+         drm_image_params.modifiers = candidate_modifier_lists;
       }
       buffer_type = WSI_WL_BUFFER_NATIVE;
       image_params = &drm_image_params.base;
@@ -3871,8 +3939,19 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
 
    result = wsi_swapchain_init(wsi_device, &chain->base, device,
                                pCreateInfo, image_params, pAllocator);
+
+   vk_free(pAllocator, candidate_modifier_lists);
+   candidate_modifier_lists = NULL;
+   vk_free(pAllocator, candidate_modifier_counts);
+   candidate_modifier_counts = NULL;
+
    if (result != VK_SUCCESS)
       goto fail;
+
+   num_drm_modifiers =
+      chain->base.image_info.drm_mod_list.drmFormatModifierCount;
+   drm_modifiers =
+      chain->base.image_info.drm_mod_list.pDrmFormatModifiers;
 
    bool alpha = pCreateInfo->compositeAlpha ==
                       VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
@@ -4026,6 +4105,8 @@ fail_free_wl_images:
 fail_free_wl_chain:
    wsi_wl_swapchain_chain_free(chain, pAllocator);
 fail:
+   vk_free(pAllocator, candidate_modifier_lists);
+   vk_free(pAllocator, candidate_modifier_counts);
    vk_free(pAllocator, chain);
    wsi_wl_surface->chain = NULL;
 
