@@ -414,6 +414,8 @@ nvk_cmd_copy_image_to_memory_meta(struct nvk_cmd_buffer *cmd,
    vk_meta_copy_image_to_memory(&cmd->vk, &dev->meta, pCopyMemoryInfo,
                                 &src_img_props);
    nvk_meta_end_compute(cmd, &save);
+
+   nvk_cmd_buffer_mark_transfer_shader_write(cmd);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -448,6 +450,9 @@ nvk_cmd_copy_memory_to_image_meta(struct nvk_cmd_buffer *cmd,
    vk_meta_copy_memory_to_image(&cmd->vk, &dev->meta, pCopyMemoryInfo,
                                 &dst_img_props, engine);
    nvk_meta_end_generic(cmd, &save, engine);
+
+   if (engine == VK_PIPELINE_BIND_POINT_COMPUTE)
+      nvk_cmd_buffer_mark_transfer_shader_write(cmd);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -487,6 +492,9 @@ nvk_cmd_copy_image_meta(struct nvk_cmd_buffer *cmd,
    vk_meta_copy_image(&cmd->vk, &dev->meta, pCopyImageInfo,
                       &src_img_props, &dst_img_props, engine);
    nvk_meta_end_generic(cmd, &save, engine);
+
+   if (engine == VK_PIPELINE_BIND_POINT_COMPUTE)
+      nvk_cmd_buffer_mark_transfer_shader_write(cmd);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -523,6 +531,8 @@ nvk_cmd_copy_memory_meta(struct nvk_cmd_buffer *cmd,
    nvk_meta_begin_compute(cmd, &save);
    vk_meta_copy_memory(&cmd->vk, &dev->meta, pCopyMemoryInfo);
    nvk_meta_end_compute(cmd, &save);
+
+   nvk_cmd_buffer_mark_transfer_shader_write(cmd);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -551,6 +561,8 @@ nvk_cmd_fill_memory_meta(struct nvk_cmd_buffer *cmd,
    nvk_meta_begin_compute(cmd, &save);
    vk_meta_fill_memory(&cmd->vk, &dev->meta, pDstRange, dstFlags, data);
    nvk_meta_end_compute(cmd, &save);
+
+   nvk_cmd_buffer_mark_transfer_shader_write(cmd);
 }
 
 VKAPI_ATTR void VKAPI_CALL

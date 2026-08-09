@@ -237,6 +237,23 @@ struct nvk_cmd_push {
    bool no_prefetch;
 };
 
+enum nvk_transfer_shader_data_state {
+   /*
+    * Command buffers may execute after shader-backed transfer writes from
+    * earlier command buffers.  Until this command buffer emits a shader-data
+    * flush, we therefore cannot prove that the cache is clean.
+    */
+   NVK_TRANSFER_SHADER_DATA_UNKNOWN = 0,
+
+   /* A shader-data flush has made all preceding shader-backed transfer writes
+    * available and no such transfer writes have been emitted since.
+    */
+   NVK_TRANSFER_SHADER_DATA_CLEAN,
+
+   /* Shader-backed transfer work has written data since the last flush. */
+   NVK_TRANSFER_SHADER_DATA_DIRTY,
+};
+
 struct nvk_cmd_buffer {
    struct vk_command_buffer vk;
 
@@ -276,8 +293,16 @@ struct nvk_cmd_buffer {
     */
    struct util_dynarray pushes;
 
+   enum nvk_transfer_shader_data_state transfer_shader_data_state;
+
    uint8_t prev_subc;
 };
+
+static inline void
+nvk_cmd_buffer_mark_transfer_shader_write(struct nvk_cmd_buffer *cmd)
+{
+   cmd->transfer_shader_data_state = NVK_TRANSFER_SHADER_DATA_DIRTY;
+}
 
 VK_DEFINE_HANDLE_CASTS(nvk_cmd_buffer, vk.base, VkCommandBuffer,
                        VK_OBJECT_TYPE_COMMAND_BUFFER)

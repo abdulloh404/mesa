@@ -1144,6 +1144,8 @@ nvk_CmdCopyQueryPoolResultsToMemoryKHR(VkCommandBuffer commandBuffer,
    nvk_meta_copy_query_pool_results(cmd, pool, firstQuery, queryCount,
                                     pDstRange->address, pDstRange->stride,
                                     flags);
+
+   nvk_cmd_buffer_mark_transfer_shader_write(cmd);
 }
 
 void

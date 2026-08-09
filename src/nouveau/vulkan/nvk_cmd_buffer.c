@@ -134,6 +134,7 @@ nvk_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer,
    util_dynarray_clear(&cmd->copy_memory_indirect_temps);
 
    memset(&cmd->state, 0, sizeof(cmd->state));
+   cmd->transfer_shader_data_state = NVK_TRANSFER_SHADER_DATA_UNKNOWN;
 }
 
 VkQueueFlags
@@ -439,6 +440,20 @@ nvk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
        */
       util_dynarray_append_dynarray(&cmd->pushes, &other->pushes);
 
+      switch (other->transfer_shader_data_state) {
+      case NVK_TRANSFER_SHADER_DATA_UNKNOWN:
+         /* No state-changing operation in the secondary. */
+         break;
+      case NVK_TRANSFER_SHADER_DATA_CLEAN:
+         cmd->transfer_shader_data_state = NVK_TRANSFER_SHADER_DATA_CLEAN;
+         break;
+      case NVK_TRANSFER_SHADER_DATA_DIRTY:
+         cmd->transfer_shader_data_state = NVK_TRANSFER_SHADER_DATA_DIRTY;
+         break;
+      default:
+         UNREACHABLE("Invalid transfer shader-data state");
+      }
+
       cmd->prev_subc = nvk_cmd_buffer_last_subchannel(other);
    }
 
@@ -478,7 +493,8 @@ enum nvk_barrier {
 };
 
 static enum nvk_barrier
-nvk_barrier_flushes_waits(VkPipelineStageFlags2 stages,
+nvk_barrier_flushes_waits(const struct nvk_cmd_buffer *cmd,
+                          VkPipelineStageFlags2 stages,
                           VkAccessFlags2 access)
 {
    stages = vk_expand_src_stage_flags2(stages);
@@ -494,7 +510,8 @@ nvk_barrier_flushes_waits(VkPipelineStageFlags2 stages,
       barriers |= NVK_BARRIER_FLUSH_SHADER_DATA;
 
    if ((access & VK_ACCESS_2_TRANSFER_WRITE_BIT) &&
-       (stages & VK_PIPELINE_STAGE_2_COPY_BIT))
+       (stages & VK_PIPELINE_STAGE_2_COPY_BIT) &&
+       cmd->transfer_shader_data_state != NVK_TRANSFER_SHADER_DATA_CLEAN)
       barriers |= NVK_BARRIER_FLUSH_SHADER_DATA;
 
    if (access & VK_ACCESS_2_COMMAND_PREPROCESS_WRITE_BIT_EXT)
@@ -579,20 +596,20 @@ nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
              dep->imageMemoryBarrierCount == 0);
 
       const VkMemoryBarrier2 *bar = &dep->pMemoryBarriers[0];
-      barriers |= nvk_barrier_flushes_waits(bar->srcStageMask,
+      barriers |= nvk_barrier_flushes_waits(cmd, bar->srcStageMask,
                                             VK_ACCESS_2_MEMORY_READ_BIT |
                                             VK_ACCESS_2_MEMORY_WRITE_BIT);
    }
 
    for (uint32_t i = 0; i < dep->memoryBarrierCount; i++) {
       const VkMemoryBarrier2 *bar = &dep->pMemoryBarriers[i];
-      barriers |= nvk_barrier_flushes_waits(bar->srcStageMask,
+      barriers |= nvk_barrier_flushes_waits(cmd, bar->srcStageMask,
                                             bar->srcAccessMask);
    }
 
    for (uint32_t i = 0; i < dep->bufferMemoryBarrierCount; i++) {
       const VkBufferMemoryBarrier2 *bar = &dep->pBufferMemoryBarriers[i];
-      barriers |= nvk_barrier_flushes_waits(bar->srcStageMask,
+      barriers |= nvk_barrier_flushes_waits(cmd, bar->srcStageMask,
                                             bar->srcAccessMask);
 
       if (bar->srcQueueFamilyIndex == VK_QUEUE_FAMILY_FOREIGN_EXT)
@@ -601,7 +618,7 @@ nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
 
    for (uint32_t i = 0; i < dep->imageMemoryBarrierCount; i++) {
       const VkImageMemoryBarrier2 *bar = &dep->pImageMemoryBarriers[i];
-      barriers |= nvk_barrier_flushes_waits(bar->srcStageMask,
+      barriers |= nvk_barrier_flushes_waits(cmd, bar->srcStageMask,
                                             bar->srcAccessMask);
 
       if (bar->srcQueueFamilyIndex == VK_QUEUE_FAMILY_FOREIGN_EXT)
@@ -642,6 +659,8 @@ nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
             .flush_data = FLUSH_DATA_TRUE,
          });
       }
+
+      cmd->transfer_shader_data_state = NVK_TRANSFER_SHADER_DATA_CLEAN;
    } else if ((barriers & NVK_BARRIER_WFI) && wait) {
       /* If this comes from a vkCmdSetEvent, we don't need to wait
        *
