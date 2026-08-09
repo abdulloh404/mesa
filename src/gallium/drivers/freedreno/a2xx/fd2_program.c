@@ -16,6 +16,7 @@
 #include "util/u_string.h"
 
 #include "freedreno_program.h"
+#include "freedreno_util.h"
 
 #include "ir2/instr-a2xx.h"
 #include "fd2_program.h"
@@ -61,6 +62,29 @@ ir2_glsl_type_size(const struct glsl_type *type, bool bindless)
    return glsl_count_attribute_slots(type, false);
 }
 
+/* shader-db output, mirroring ir3's dump_shader_info() in ir3_gallium.c.
+ * The a2xx ISA has no per-instruction-category encoding like ir3's cat0..7,
+ * so report what the backend tracks: compiled size, GPRs used, and fetches.
+ * A vertex shader's variant 0 is the position-only binning variant (labelled
+ * BVERT); the draw variants are reported from fd2_program_emit().
+ */
+static void
+dump_shader_info(struct fd2_shader_stateobj *so, unsigned variant,
+                 struct util_debug_callback *debug)
+{
+   if (!FD_DBG(SHADERDB))
+      return;
+
+   const struct ir2_shader_info *info = &so->variant[variant].info;
+   const char *stage = so->type == MESA_SHADER_VERTEX
+                          ? (variant == 0 ? "BVERT" : "VERT")
+                          : "FRAG";
+
+   util_debug_message(
+      debug, SHADER_INFO, "%s shader: %u dwords, %u full, %u fetch\n", stage,
+      info->sizedwords, info->max_reg + 1, info->num_fetch_instrs);
+}
+
 static void *
 fd2_shader_state_create(struct pipe_context *pctx,
                         const struct pipe_shader_state *cso)
@@ -97,6 +121,8 @@ fd2_shader_state_create(struct pipe_context *pctx,
    so->first_immediate = so->nir->num_uniforms;
 
    ir2_compile(so, 0, NULL);
+
+   dump_shader_info(so, 0, &fd_context(pctx)->debug);
 
    /* Free FS NIR now.  VS NIR will need to stick around for the draw variant
     * later.
@@ -171,6 +197,7 @@ fd2_program_emit(struct fd_context *ctx, struct fd_ringbuffer *ring,
          /* if checked all variants, compile a new variant */
          if (!vp->variant[variant].info.sizedwords) {
             ir2_compile(vp, variant, fp);
+            dump_shader_info(vp, variant, &ctx->debug);
             break;
          }
 
