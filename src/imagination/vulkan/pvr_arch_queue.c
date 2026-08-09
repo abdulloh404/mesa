@@ -49,6 +49,7 @@
 #include "pvr_macros.h"
 #include "pvr_physical_device.h"
 #include "pvr_pipeline.h"
+#include "pvr_sparse.h"
 
 #include "util/macros.h"
 #include "util/u_atomic.h"
@@ -1058,6 +1059,9 @@ static VkResult pvr_driver_queue_submit(struct vk_queue *queue,
    struct pvr_device *device = driver_queue->device;
    VkResult result;
 
+   if (vk_queue_submit_has_bind(submit))
+      return pvr_sparse_queue_bind(queue, submit);
+
    result = pvr_clear_last_submits_syncs(driver_queue);
    if (result != VK_SUCCESS)
       return result;
@@ -1093,10 +1097,3 @@ static VkResult pvr_driver_queue_submit(struct vk_queue *queue,
    return VK_SUCCESS;
 }
 
-VkResult PVR_PER_ARCH(QueueBindSparse)(VkQueue _queue,
-                                       uint32_t bindInfoCount,
-                                       const VkBindSparseInfo *pBindInfo,
-                                       VkFence fence)
-{
-   return VK_SUCCESS;
-}
