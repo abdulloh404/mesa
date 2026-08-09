@@ -54,6 +54,7 @@
 #include "pvr_pass.h"
 #include "pvr_physical_device.h"
 #include "pvr_rt_dataset.h"
+#include "pvr_sparse.h"
 #include "pvr_types.h"
 #include "pvr_usc.h"
 #include "pvr_util.h"
@@ -713,6 +714,27 @@ VkResult pvr_ResetEvent(VkDevice _device, VkEvent _event)
 
 /* Buffer functions. */
 
+/* The memory size reported for a buffer. A sparse buffer reserves exactly this
+ * much address space, since the application binds up to it.
+ */
+static uint64_t pvr_buffer_memory_size(const struct pvr_device *device,
+                                       uint64_t size,
+                                       uint64_t alignment)
+{
+   if (size % device->ws->page_size == 0 ||
+       size % device->ws->page_size >
+          device->ws->page_size - PVR_BUFFER_MEMORY_PADDING_SIZE) {
+      /* TODO: We can save memory by having one extra virtual page mapped
+       * in and having the first and last virtual page mapped to the first
+       * physical address.
+       */
+      size += PVR_BUFFER_MEMORY_PADDING_SIZE;
+   }
+
+   /* Use align64 to prevent overflow for large buffers (> 4GB). */
+   return align64(size, alignment);
+}
+
 VkResult pvr_CreateBuffer(VkDevice _device,
                           const VkBufferCreateInfo *pCreateInfo,
                           const VkAllocationCallbacks *pAllocator,
@@ -735,6 +757,21 @@ VkResult pvr_CreateBuffer(VkDevice _device,
 
    assert(buffer->vk.usage != 0);
    buffer->alignment = alignment;
+
+   if (pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_BINDING_BIT) {
+      VkResult result =
+         pvr_sparse_vma_reserve(device,
+                                pvr_buffer_memory_size(device,
+                                                       pCreateInfo->size,
+                                                       alignment),
+                                alignment,
+                                &buffer->vma,
+                                &buffer->dev_addr);
+      if (result != VK_SUCCESS) {
+         vk_buffer_destroy(&device->vk, pAllocator, &buffer->vk);
+         return result;
+      }
+   }
 
    *pBuffer = pvr_buffer_to_handle(buffer);
 
@@ -776,8 +813,13 @@ void pvr_DestroyBuffer(VkDevice _device,
    if (!buffer)
       return;
 
-   if (buffer->vma)
-      pvr_unbind_memory(device, buffer->vma);
+   if (buffer->vma) {
+      if (buffer->vk.create_flags & VK_BUFFER_CREATE_SPARSE_BINDING_BIT) {
+         pvr_sparse_vma_free(device, buffer->vma);
+      } else {
+         pvr_unbind_memory(device, buffer->vma);
+      }
+   }
 
    vk_buffer_destroy(&device->vk, pAllocator, &buffer->vk);
 }
@@ -976,7 +1018,6 @@ void pvr_GetBufferMemoryRequirements2(
 {
    VK_FROM_HANDLE(pvr_buffer, buffer, pInfo->buffer);
    VK_FROM_HANDLE(pvr_device, device, _device);
-   uint64_t size;
 
    /* The Vulkan 1.0.166 spec says:
     *
@@ -992,21 +1033,8 @@ void pvr_GetBufferMemoryRequirements2(
 
    pMemoryRequirements->memoryRequirements.alignment = buffer->alignment;
 
-   size = buffer->vk.size;
-
-   if (size % device->ws->page_size == 0 ||
-       size % device->ws->page_size >
-          device->ws->page_size - PVR_BUFFER_MEMORY_PADDING_SIZE) {
-      /* TODO: We can save memory by having one extra virtual page mapped
-       * in and having the first and last virtual page mapped to the first
-       * physical address.
-       */
-      size += PVR_BUFFER_MEMORY_PADDING_SIZE;
-   }
-
-   /* Use align64 to prevent overflow for large buffers (> 4GB). */
    pMemoryRequirements->memoryRequirements.size =
-      align64(size, buffer->alignment);
+      pvr_buffer_memory_size(device, buffer->vk.size, buffer->alignment);
 
    vk_foreach_struct (sType, ext, pMemoryRequirements->pNext) {
       switch (sType) {

@@ -10,12 +10,102 @@
 #include "pvr_buffer.h"
 #include "pvr_device.h"
 #include "pvr_sparse.h"
+#include "util/log.h"
 #include "util/u_math.h"
 #include "vk_alloc.h"
+#include "vk_enum_to_str.h"
 #include "vk_log.h"
 #include "vk_queue.h"
 #include "vk_sync.h"
 #include "vk_util.h"
+
+/* A synchronous VM_BIND is not ordered against queued ones, so queue this one
+ * too and wait for it. A failed queued request makes the VM context unusable:
+ * the failure is reported by later calls on it, not necessarily by this wait.
+ */
+static VkResult
+pvr_sparse_bind_and_wait(struct pvr_device *device,
+                         const struct pvr_winsys_vm_bind_op *ops,
+                         uint32_t op_count)
+{
+   struct vk_sync *sync;
+   VkResult result;
+
+   result =
+      vk_sync_create(&device->vk, &device->ws->syncobj_type, 0U, 0UL, &sync);
+   if (result != VK_SUCCESS)
+      return result;
+
+   const struct vk_sync_signal signal = { .sync = sync };
+   const struct pvr_winsys_vm_bind bind = {
+      .ops = ops,
+      .op_count = op_count,
+      .signals = &signal,
+      .signal_count = 1,
+   };
+
+   result = device->ws->ops->vm_bind(device->ws, &bind);
+   if (result == VK_SUCCESS)
+      result =
+         vk_sync_wait(&device->vk, sync, 0U, VK_SYNC_WAIT_COMPLETE, UINT64_MAX);
+
+   vk_sync_destroy(&device->vk, sync);
+
+   return result;
+}
+
+static VkResult pvr_sparse_unmap_range(struct pvr_device *device,
+                                       pvr_dev_addr_t dev_addr,
+                                       uint64_t size)
+{
+   const struct pvr_winsys_vm_bind_op op = {
+      .type = PVR_WINSYS_VM_BIND_OP_UNMAP,
+      .dev_addr = dev_addr,
+      .size = size,
+   };
+
+   return pvr_sparse_bind_and_wait(device, &op, 1);
+}
+
+VkResult pvr_sparse_vma_reserve(struct pvr_device *device,
+                                VkDeviceSize size,
+                                VkDeviceSize alignment,
+                                struct pvr_winsys_vma **const vma_out,
+                                pvr_dev_addr_t *const dev_addr_out)
+{
+   struct pvr_winsys_vma *vma;
+   VkResult result;
+
+   result = device->ws->ops->heap_alloc(device->heaps.general_heap,
+                                        size,
+                                        alignment,
+                                        &vma);
+   if (result != VK_SUCCESS)
+      return result;
+
+   *vma_out = vma;
+   *dev_addr_out = vma->dev_addr;
+
+   return VK_SUCCESS;
+}
+
+void pvr_sparse_vma_free(struct pvr_device *device, struct pvr_winsys_vma *vma)
+{
+   VkResult result;
+
+   if (!vma)
+      return;
+
+   result = pvr_sparse_unmap_range(device, vma->dev_addr, vma->size);
+   if (result != VK_SUCCESS) {
+      mesa_loge("Failed to unmap a sparse buffer's address range (%s); "
+                "leaking the range.",
+                vk_Result_to_str(result));
+      return;
+   }
+
+   device->ws->ops->heap_free(vma);
+}
 
 typedef vk_outarray(struct pvr_winsys_vm_bind_op) pvr_vm_bind_op_array;
 
