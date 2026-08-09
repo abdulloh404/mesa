@@ -94,4 +94,9 @@ const nir_shader_compiler_options *ir2_get_compiler_options(void);
 
 int ir2_optimize_nir(nir_shader *s, bool lower);
 
+/* build a linkage consuming every varying a vertex shader writes; used only
+ * for shader-db, to compile a representative "all varyings live" draw variant
+ */
+void ir2_vs_full_linkage(struct nir_shader *nir, struct ir2_frag_linkage *f);
+
 #endif /* IR2_H_ */

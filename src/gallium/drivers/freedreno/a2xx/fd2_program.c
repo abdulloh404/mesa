@@ -129,6 +129,25 @@ fd2_shader_state_create(struct pipe_context *pctx,
 
    dump_shader_info(so, 0, &fd_context(pctx)->debug);
 
+   /* shader-db: variant 0 of a vertex shader is the position-only binning
+    * variant, and the real draw variants are compiled lazily at draw time
+    * (which a shader-db run never reaches).  So under FD_MESA_DEBUG=shaderdb
+    * also compile and report a synthetic "all varyings live" draw variant --
+    * into a scratch slot that is immediately discarded -- so the real VS
+    * codegen is visible.  Mirrors ir3's create_initial_variants().
+    */
+   if (FD_DBG(SHADERDB) && so->type == MESA_SHADER_VERTEX) {
+      unsigned sv = ARRAY_SIZE(so->variant) - 1;
+      struct fd2_shader_stateobj fake_fp = {0};
+
+      ir2_vs_full_linkage(so->nir, &fake_fp.variant[0].f);
+      ir2_compile(so, sv, &fake_fp);
+      dump_shader_info(so, sv, &fd_context(pctx)->debug);
+
+      free(so->variant[sv].info.dwords);
+      memset(&so->variant[sv], 0, sizeof so->variant[sv]);
+   }
+
    /* Free FS NIR now.  VS NIR will need to stick around for the draw variant
     * later.
     */
