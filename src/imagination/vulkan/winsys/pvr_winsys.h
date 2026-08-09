@@ -139,6 +139,54 @@ struct pvr_winsys_vma {
    uint64_t mapped_size;
 };
 
+enum pvr_winsys_vm_bind_op_type {
+   PVR_WINSYS_VM_BIND_OP_MAP,
+   PVR_WINSYS_VM_BIND_OP_UNMAP,
+
+   /* Resident without real memory behind it; reads return undefined values. */
+   PVR_WINSYS_VM_BIND_OP_MAP_SPARSE,
+};
+
+/**
+ * \brief A single map or unmap operation, to be submitted as part of a batch
+ * via #pvr_winsys_ops.vm_bind.
+ */
+struct pvr_winsys_vm_bind_op {
+   enum pvr_winsys_vm_bind_op_type type;
+
+   /* Buffer to map. Must be NULL for unmap and sparse map operations. */
+   struct pvr_winsys_bo *bo;
+
+   /* Offset into \p bo to map from. Must be zero for unmap and sparse map
+    * operations.
+    */
+   uint64_t bo_offset;
+
+   /* Device-virtual address to map at, or unmap from. Must be non-zero. */
+   pvr_dev_addr_t dev_addr;
+
+   /* Size of the mapping, in bytes. Must be non-zero. */
+   uint64_t size;
+};
+
+/**
+ * \brief A batch submitted to the VM context in one go.
+ *
+ * Batches are queued, so they are only ordered against other batches on the
+ * same VM context. Ordering against any other work, such as queue
+ * submissions, has to go through \p waits and \p signals.
+ */
+struct pvr_winsys_vm_bind {
+   const struct pvr_winsys_vm_bind_op *ops;
+   uint32_t op_count;
+
+   const struct vk_sync_wait *waits;
+   uint32_t wait_count;
+
+   const struct vk_sync_signal *signals;
+   uint32_t signal_count;
+};
+
 struct pvr_winsys_free_list {
    struct pvr_winsys *ws;
 };
@@ -391,6 +439,9 @@ struct pvr_winsys_ops {
                        uint64_t size,
                        pvr_dev_addr_t *dev_addr_out);
    void (*vma_unmap)(struct pvr_winsys_vma *vma);
+
+   VkResult (*vm_bind)(struct pvr_winsys *ws,
+                       const struct pvr_winsys_vm_bind *bind);
 
    VkResult (*free_list_create)(
       struct pvr_winsys *ws,

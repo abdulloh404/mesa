@@ -40,6 +40,7 @@
 #include "util/bitscan.h"
 #include "util/macros.h"
 #include "vk_alloc.h"
+#include "vk_drm_syncobj.h"
 #include "vk_log.h"
 
 static VkResult pvr_drm_create_gem_bo(struct pvr_drm_winsys *drm_ws,
@@ -529,4 +530,96 @@ void pvr_drm_winsys_vma_unmap(struct pvr_winsys_vma *vma)
    pvr_drm_buffer_release(drm_bo);
 
    vma->bo = NULL;
+}
+
+static struct drm_pvr_sync_op pvr_drm_sync_op(struct vk_sync *sync,
+                                              uint64_t value,
+                                              bool signal)
+{
+   const bool timeline = sync->flags & VK_SYNC_IS_TIMELINE;
+
+   return (struct drm_pvr_sync_op){
+      .handle = vk_sync_as_drm_syncobj(sync)->syncobj,
+      .flags = (timeline ? DRM_PVR_SYNC_OP_FLAG_HANDLE_TYPE_TIMELINE_SYNCOBJ
+                         : DRM_PVR_SYNC_OP_FLAG_HANDLE_TYPE_SYNCOBJ) |
+               (signal ? DRM_PVR_SYNC_OP_FLAG_SIGNAL
+                       : DRM_PVR_SYNC_OP_FLAG_WAIT),
+      .value = value,
+   };
+}
+
+VkResult pvr_drm_winsys_vm_bind(struct pvr_winsys *ws,
+                                const struct pvr_winsys_vm_bind *bind)
+{
+   struct pvr_drm_winsys *const drm_ws = to_pvr_drm_winsys(ws);
+   const uint32_t op_count = bind->op_count;
+   const uint32_t sync_op_count = bind->wait_count + bind->signal_count;
+   struct drm_pvr_sync_op *drm_sync_ops;
+   struct drm_pvr_vm_bind_op *drm_ops;
+   VkResult result;
+
+   if (!op_count && !sync_op_count)
+      return VK_SUCCESS;
+
+   drm_ops = vk_alloc(drm_ws->base.alloc,
+                      sizeof(*drm_ops) * op_count +
+                         sizeof(*drm_sync_ops) * sync_op_count,
+                      8, VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
+   if (!drm_ops)
+      return vk_error(NULL, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   drm_sync_ops = (struct drm_pvr_sync_op *)&drm_ops[op_count];
+
+   for (uint32_t i = 0; i < bind->wait_count; i++) {
+      drm_sync_ops[i] = pvr_drm_sync_op(bind->waits[i].sync,
+                                        bind->waits[i].wait_value, false);
+   }
+
+   for (uint32_t i = 0; i < bind->signal_count; i++) {
+      drm_sync_ops[bind->wait_count + i] =
+         pvr_drm_sync_op(bind->signals[i].sync, bind->signals[i].signal_value,
+                         true);
+   }
+
+   for (uint32_t i = 0; i < op_count; i++) {
+      const struct pvr_winsys_vm_bind_op *op = &bind->ops[i];
+
+      drm_ops[i] = (struct drm_pvr_vm_bind_op){
+         .device_addr = op->dev_addr.addr,
+         .size = op->size,
+      };
+
+      switch (op->type) {
+      case PVR_WINSYS_VM_BIND_OP_MAP:
+         drm_ops[i].flags = DRM_PVR_VM_BIND_OP_TYPE_MAP;
+         drm_ops[i].handle = to_pvr_drm_winsys_bo(op->bo)->handle;
+         drm_ops[i].offset = op->bo_offset;
+         break;
+
+      case PVR_WINSYS_VM_BIND_OP_MAP_SPARSE:
+         drm_ops[i].flags = DRM_PVR_VM_BIND_OP_TYPE_MAP |
+                            DRM_PVR_VM_BIND_OP_MAP_SPARSE;
+         break;
+
+      case PVR_WINSYS_VM_BIND_OP_UNMAP:
+         drm_ops[i].flags = DRM_PVR_VM_BIND_OP_TYPE_UNMAP;
+         break;
+      }
+   }
+
+   struct drm_pvr_ioctl_vm_bind_args args = {
+      .vm_context_handle = drm_ws->vm_context,
+      .flags = DRM_PVR_VM_BIND_ASYNC,
+      .ops = DRM_PVR_OBJ_ARRAY(op_count, drm_ops),
+      .sync_ops = DRM_PVR_OBJ_ARRAY(sync_op_count, drm_sync_ops),
+   };
+
+   result = pvr_ioctl(drm_ws->base.render_fd,
+                      DRM_IOCTL_PVR_VM_BIND,
+                      &args,
+                      VK_ERROR_MEMORY_MAP_FAILED);
+
+   vk_free(drm_ws->base.alloc, drm_ops);
+
+   return result;
 }
