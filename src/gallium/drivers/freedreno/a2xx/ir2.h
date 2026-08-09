@@ -44,6 +44,11 @@ struct ir2_shader_info {
    /* fetch instruction info for patching */
    uint16_t num_fetch_instrs;
    struct ir2_fetch_info fetch_info[64];
+
+   /* instruction counts, for shader-db output */
+   uint16_t num_instrs;     /* total ALU + fetch instruction slots */
+   uint16_t num_alu_instrs; /* ALU instructions */
+   uint16_t num_cf_instrs;  /* control-flow (CF) instructions */
 };
 
 /* marks an inputs[] entry that no varying was assigned to */

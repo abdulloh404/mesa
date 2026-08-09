@@ -358,6 +358,8 @@ assemble(struct ir2_context *ctx, bool binning)
 
    ctx->info->mem_export_ptr = -1;
    ctx->info->num_fetch_instrs = 0;
+   ctx->info->num_instrs = 0;
+   ctx->info->num_alu_instrs = 0;
 
    /* vertex shader always needs to allocate at least one parameter
     * if it will never happen,
@@ -484,6 +486,9 @@ assemble(struct ir2_context *ctx, bool binning)
 
       need_sync = false;
       exec.count += 1;
+      ctx->info->num_instrs++;
+      if (!is_fetch)
+         ctx->info->num_alu_instrs++;
       bytecode[i++] = bc;
    }
 
@@ -525,6 +530,7 @@ assemble(struct ir2_context *ctx, bool binning)
    /* finalize ir2_shader_info */
    ctx->info->dwords = dwords;
    ctx->info->sizedwords = sizedwords;
+   ctx->info->num_cf_instrs = num_cf;
    for (int i = 0; i < ctx->info->num_fetch_instrs; i++)
       ctx->info->fetch_info[i].offset += cfdwords;
 

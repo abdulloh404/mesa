@@ -80,9 +80,12 @@ dump_shader_info(struct fd2_shader_stateobj *so, unsigned variant,
                           ? (variant == 0 ? "BVERT" : "VERT")
                           : "FRAG";
 
-   util_debug_message(
-      debug, SHADER_INFO, "%s shader: %u dwords, %u full, %u fetch\n", stage,
-      info->sizedwords, info->max_reg + 1, info->num_fetch_instrs);
+   util_debug_message(debug, SHADER_INFO,
+                      "%s shader: %u inst, %u dwords, %u full, %u alu, "
+                      "%u fetch, %u cf\n",
+                      stage, info->num_instrs, info->sizedwords,
+                      info->max_reg + 1, info->num_alu_instrs,
+                      info->num_fetch_instrs, info->num_cf_instrs);
 }
 
 static void *
