@@ -1261,6 +1261,12 @@ bi_emit_atomic_i64_to(bi_builder *b, bi_index dst, bi_index addr, bi_index arg,
    if (bi_promote_atom_c1(opc, arg, &opc)) {
       bi_atom1_return_i64_to(b, tmp_dest, bi_extract(b, addr, 0),
                              bi_extract(b, addr, 1), opc, sr_count);
+   } else if (bifrost) {
+      unsigned arg_idx = (opc == BI_ATOM_OPC_AADD) ? 1 : 0;
+
+      bi_atom_return_cx_i64_to(b, tmp_dest, bi_extract(b, arg, 0),
+                               bi_extract(b, addr, 0), bi_extract(b, addr, 1),
+                               bi_extract(b, arg, arg_idx), opc, sr_count);
    } else {
       bi_atom_return_i64_to(b, tmp_dest, arg, bi_extract(b, addr, 0),
                             bi_extract(b, addr, 1), opc, sr_count);
