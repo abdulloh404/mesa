@@ -90,3 +90,4 @@ occlusionQueryPrecise on pvr
 EGL_NV_context_priority_realtime on radeonsi
 VK_KHR_maintenance11 on panvk
 VK_EXT_transform_feedback on pvr
+GL_NV_shader_atomic_int64 on Panfrost/v6-7
