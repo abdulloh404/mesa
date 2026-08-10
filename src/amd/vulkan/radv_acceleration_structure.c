@@ -902,12 +902,30 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
 
       uint64_t intermediate_header_addr = state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
 
-      size_t base = offsetof(struct radv_accel_struct_header, compacted_size);
+      /* The size/dispatch-size fields before geometry_type are written by
+       * header.comp; the CPU only uploads the fields after them. */
+      const size_t base = offsetof(struct radv_accel_struct_header, geometry_type);
 
       struct acceleration_structure_layout layout;
       radv_get_acceleration_structure_layout(device, state, &layout);
 
-      base = offsetof(struct radv_accel_struct_header, geometry_type);
+      VkGeometryTypeKHR geometry_type = vk_get_as_geometry_type(state->build_info);
+
+      /* Only used for the triangle-split leaf slack, which is zero on GFX12
+       * (splitting is gated to the BVH4 encoder), so the GFX10.3 node sizes
+       * are fine here regardless of the BVH level. */
+      uint32_t leaf_node_size;
+      switch (geometry_type) {
+      case VK_GEOMETRY_TYPE_TRIANGLES_KHR:
+         leaf_node_size = sizeof(struct radv_bvh_triangle_node);
+         break;
+      case VK_GEOMETRY_TYPE_AABBS_KHR:
+         leaf_node_size = sizeof(struct radv_bvh_aabb_node);
+         break;
+      default:
+         leaf_node_size = sizeof(struct radv_bvh_instance_node);
+         break;
+      }
 
       struct header_args args = {
          .src = intermediate_header_addr,
@@ -916,6 +934,8 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
          .internal_nodes_offset = layout.internal_nodes_offset - layout.bvh_offset,
          .primitive_count = state->leaf_node_count,
          .type = state->build_info->type,
+         .max_leaf_node_count = state->max_leaf_node_count,
+         .leaf_node_size = leaf_node_size,
       };
       radv_bvh_build_set_args(commandBuffer, &args, sizeof(args));
 
@@ -928,24 +948,9 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
       header.instance_count =
          (state->build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR ? state->leaf_node_count : 0);
       header.leaf_node_offsets_offset = layout.leaf_node_offsets_offset;
-      header.compacted_size = layout.size;
-
-      header.copy_dispatch_size[0] = DIV_ROUND_UP(header.compacted_size, 16 * 64);
-      header.copy_dispatch_size[1] = 1;
-      header.copy_dispatch_size[2] = 1;
-
-      uint32_t blas_addrs_size = 0;
-      if (state->build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
-         blas_addrs_size = state->leaf_node_count * sizeof(uint64_t);
-
-      header.serialization_size =
-         header.compacted_size + align(sizeof(struct radv_accel_struct_serialization_header) + blas_addrs_size, 128);
-
-      header.size = header.serialization_size - sizeof(struct radv_accel_struct_serialization_header) - blas_addrs_size;
-
       header.build_flags = state->build_info->flags;
       header.leaf_node_count = state->leaf_node_count;
-      header.geometry_type = vk_get_as_geometry_type(state->build_info);
+      header.geometry_type = geometry_type;
       header.geometry_count = state->build_info->geometryCount;
       header.type = state->build_info->type;
 

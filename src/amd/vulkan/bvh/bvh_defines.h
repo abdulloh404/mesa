@@ -305,6 +305,10 @@ struct header_args {
    uint32_t internal_nodes_offset;
    uint32_t primitive_count;
    uint32_t type;
+   /* For computing the unused output leaf slots (triangle-split budget slack)
+    * that the encoder excluded from the allocated node offsets. */
+   uint32_t max_leaf_node_count;
+   uint32_t leaf_node_size;
 };
 
 #define RADV_UPDATE_BUILD_FLAGS (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | RADV_BUILD_FLAG_UPDATE_IN_PLACE)

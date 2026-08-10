@@ -25,7 +25,14 @@ main(void)
    DEREF(args.dst).update_dispatch_size[1] = 1;
    DEREF(args.dst).update_dispatch_size[2] = 1;
 
-   uint32_t compacted_size = args.bvh_offset + DEREF(args.src).dst_node_offset;
+   /* The encoder shifts allocated node offsets down by the unused output leaf
+    * slots (triangle-split budget slack), but the dst_node_offset allocator
+    * itself still starts at the worst-case leaf region end — subtract the
+    * same slack from its final value. */
+   uint32_t total_leaf_count = args.primitive_count + DEREF(args.src).td_split_leaf_alloc;
+   uint32_t output_leaf_slack = (args.max_leaf_node_count - total_leaf_count) * args.leaf_node_size;
+
+   uint32_t compacted_size = args.bvh_offset + DEREF(args.src).dst_node_offset - output_leaf_slack;
 
    uint32_t blas_addrs_size = 0;
    if (args.type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)

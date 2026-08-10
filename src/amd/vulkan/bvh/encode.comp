@@ -57,7 +57,21 @@ main()
       id_to_offset(RADV_BVH_ROOT_NODE) + SIZEOF(radv_bvh_box32_node);
 
    uint32_t ir_leaf_node_size = vk_ir_node_size(args.geometry_type);
+
    uint32_t output_leaf_node_size;
+   switch (args.geometry_type) {
+   case VK_GEOMETRY_TYPE_TRIANGLES_KHR:
+      output_leaf_node_size = SIZEOF(radv_bvh_triangle_node);
+      break;
+   case VK_GEOMETRY_TYPE_AABBS_KHR:
+      output_leaf_node_size = SIZEOF(radv_bvh_aabb_node);
+      break;
+   default:
+      /* instances */
+      output_leaf_node_size = SIZEOF(radv_bvh_instance_node);
+      break;
+   }
+
    /* Triangle splitting appends duplicated leaves after the original
     * leaf_node_count slots; td_split_leaf_alloc is how many. */
    uint32_t total_leaf_count =
@@ -65,8 +79,6 @@ main()
    if (gl_GlobalInvocationID.x < total_leaf_count) {
       switch (args.geometry_type) {
       case VK_GEOMETRY_TYPE_TRIANGLES_KHR: {
-         output_leaf_node_size = SIZEOF(radv_bvh_triangle_node);
-
          vk_ir_triangle_node src_node =
             DEREF(REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, gl_GlobalInvocationID.x * ir_leaf_node_size)));
          VOID_REF dst_node = OFFSET(args.output_bvh, dst_leaf_offset + gl_GlobalInvocationID.x * output_leaf_node_size);
@@ -76,8 +88,6 @@ main()
          break;
       }
       case VK_GEOMETRY_TYPE_AABBS_KHR: {
-         output_leaf_node_size = SIZEOF(radv_bvh_aabb_node);
-
          vk_ir_aabb_node src_node =
             DEREF(REF(vk_ir_aabb_node)(OFFSET(args.intermediate_bvh, gl_GlobalInvocationID.x * ir_leaf_node_size)));
          VOID_REF dst_node = OFFSET(args.output_bvh, dst_leaf_offset + gl_GlobalInvocationID.x * output_leaf_node_size);
@@ -87,8 +97,6 @@ main()
          break;
       }
       default:
-         /* instances */
-         output_leaf_node_size = SIZEOF(radv_bvh_instance_node);
          /* Instance nodes have to be emitted inside the loop since encoding them
           * loads an address from the IR node which is uninitialized for inactive nodes.
           */
@@ -112,7 +120,14 @@ main()
    /* Both leaf regions are sized for max_leaf_node_count slots (originals
     * plus the split budget); the internal-node regions start after them. */
    uint32_t intermediate_leaf_nodes_size = args.max_leaf_node_count * ir_leaf_node_size;
-   uint32_t dst_internal_offset = dst_leaf_offset + args.max_leaf_node_count * output_leaf_node_size;
+
+   /* The dst_node_offset allocator starts at the worst-case leaf region end,
+    * but only total_leaf_count output slots are actually used.  Shift every
+    * allocated node down by the unused tail so that the used part of the
+    * output BVH stays a contiguous prefix and the unused leaf slots do not
+    * inflate compacted_size (header.comp subtracts the same amount from the
+    * final allocator value). */
+   uint32_t output_leaf_slack = (args.max_leaf_node_count - total_leaf_count) * output_leaf_node_size;
 
    REF(vk_ir_box_node) intermediate_internal_nodes =
       REF(vk_ir_box_node)OFFSET(args.intermediate_bvh, intermediate_leaf_nodes_size);
@@ -212,7 +227,8 @@ main()
             bool child_use_f16 = RADV_TEST_BUILD_FLAG_USE_BOX16 && surface_area_f16 < surface_area_f32 * 1.5;
 
             uint32_t dst_offset = atomicAdd(DEREF(args.header).dst_node_offset,
-                                            child_use_f16 ? SIZEOF(radv_bvh_box16_node) : SIZEOF(radv_bvh_box32_node));
+                                            child_use_f16 ? SIZEOF(radv_bvh_box16_node) : SIZEOF(radv_bvh_box32_node)) -
+                                  output_leaf_slack;
             child_node_id = pack_node_id(dst_offset, child_use_f16 ? radv_bvh_node_box16 : radv_bvh_node_box32);
 
             REF(vk_ir_box_node) child_node = REF(vk_ir_box_node) OFFSET(args.intermediate_bvh, offset);
