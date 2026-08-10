@@ -330,6 +330,41 @@ bi_lower_cubeface(bi_context *ctx, struct bi_clause_state *clause,
    return cubeface1;
 }
 
+static bi_instr *
+bi_lower_atom_pre_64(bi_context *ctx, struct bi_clause_state *clause,
+                     struct bi_tuple_state *tuple)
+{
+   bi_instr *pinstr = tuple->add;
+   bi_builder b = bi_init_builder(ctx, bi_before_instr(pinstr));
+   bi_instr *atom_pre = bi_atom_pre_i64(&b, pinstr->src[0], pinstr->src[1],
+                                        pinstr->src[2], pinstr->atom_opc);
+   bi_instr *atom_cx =
+      bi_atom_cx_to(&b, pinstr->dest[0], bi_null(), pinstr->src[0],
+                    pinstr->src[1], pinstr->src[2], 0);
+   tuple->add = atom_cx;
+   bi_remove_instruction(pinstr);
+
+   return atom_pre;
+}
+
+static bi_instr *
+bi_lower_atom_post_64(bi_context *ctx, struct bi_clause_state *clause,
+                      struct bi_tuple_state *tuple)
+{
+   bi_instr *pinstr = tuple->add;
+   bi_builder b = bi_init_builder(ctx, bi_before_instr(pinstr));
+   bi_instr *atom_post = bi_atom_post_i64_to(&b, pinstr->dest[0],
+                                             pinstr->src[0], pinstr->src[1],
+                                             pinstr->atom_opc);
+   bi_instr *atom_cx =
+      bi_atom_cx_to(&b, pinstr->dest[1], bi_null(), pinstr->src[2],
+                    pinstr->src[3], bi_null(), 0);
+   tuple->add = atom_cx;
+   bi_remove_instruction(pinstr);
+
+   return atom_post;
+}
+
 /* Psuedo arguments are (rbase, address lo, address hi). We need *ATOM_C.i32 to
  * have the arguments (address lo, address hi, rbase), and +ATOM_CX to have the
  * arguments (rbase, address lo, address hi, rbase) */
@@ -631,6 +666,43 @@ bi_must_message(bi_instr *ins)
 {
    return (bi_get_opcode_props(ins)->message != BIFROST_MESSAGE_NONE) ||
           (ins->op == BI_OPCODE_DISCARD_F32);
+}
+
+/* For ATOM_CX, we must look at the fma instruction it is paired with to
+ * determine whether it passes a message. ATOM_CX only passes a message if it
+ * is paired with one of the other ATOM_C* instructions. It doesn't issue a
+ * message if paired with other instructions such as ATOM_POST* or
+ * ATOM_PRE.i64.
+ *
+ * We must treat ATOM_CX as a message-passing instruction only if it will
+ * actually issue a message to satisfy instruction placement requirements.
+ * Specifically, ATOM_PRE.i64 must be in the same clause as the
+ * ATOM_C/ATOM_C_RETURN instruction it is for, but there can only be one
+ * message-passing instruction per clause.
+ */
+static bool
+bi_tuple_must_message(bi_tuple *tuple)
+{
+   if (!tuple->add)
+      return false;
+
+   if (tuple->add->op == BI_OPCODE_ATOM_CX && tuple->fma) {
+      switch (tuple->fma->op) {
+      case BI_OPCODE_ATOM_C_I32:
+      case BI_OPCODE_ATOM_C_I64:
+      case BI_OPCODE_ATOM_C1_I32:
+      case BI_OPCODE_ATOM_C1_I64:
+      case BI_OPCODE_ATOM_C1_RETURN_I32:
+      case BI_OPCODE_ATOM_C1_RETURN_I64:
+      case BI_OPCODE_ATOM_C_RETURN_I32:
+      case BI_OPCODE_ATOM_C_RETURN_I64:
+         return bi_must_message(tuple->add);
+      default:
+         return false;
+      }
+   }
+
+   return bi_must_message(tuple->add);
 }
 
 static bool
@@ -1103,6 +1175,27 @@ bi_instr_schedulable(bi_context *ctx, bi_instr *instr,
    if ((fma && !bi_can_fma(instr)) || (!fma && !bi_can_add(instr)))
       return false;
 
+   /* ATOM_PRE.i64 is only valid in the penultimate tuple of a clause. */
+   if ((instr->op == BI_OPCODE_ATOM_PRE_CX_I64 ||
+        instr->op == BI_OPCODE_ATOM_PRE_I64) && clause->tuple_count != 1)
+      return false;
+
+   /* The ATOM_PRE.i64/ATOM_CX fused instruction must be immediately followed
+    * by ATOM_C.i64 or ATOM_C_RETURN.i64.
+    */
+   if (tuple->prev && tuple->prev->fma &&
+       (tuple->prev->fma->op == BI_OPCODE_ATOM_C_I64 ||
+        tuple->prev->fma->op == BI_OPCODE_ATOM_C_RETURN_I64)) {
+      switch (instr->op) {
+      case BI_OPCODE_ATOM_PRE_CX_I64:
+      case BI_OPCODE_ATOM_PRE_I64:
+      case BI_OPCODE_ATOM_CX:
+         break;
+      default:
+         return false;
+      }
+   }
+
    /* There can only be one message-passing instruction per clause */
    if (bi_must_message(instr) && clause->message)
       return false;
@@ -1315,6 +1408,10 @@ bi_take_instr(bi_context *ctx, struct bi_worklist st,
       return bi_lower_atom_c_64(ctx, clause, tuple);
    else if (tuple->add && tuple->add->op == BI_OPCODE_ATOM1_RETURN_I64)
       return bi_lower_atom_c1_64(ctx, clause, tuple);
+   else if (tuple->add && tuple->add->op == BI_OPCODE_ATOM_PRE_CX_I64)
+      return bi_lower_atom_pre_64(ctx, clause, tuple);
+   else if (tuple->add && tuple->add->op == BI_OPCODE_ATOM_POST_CX_I64)
+      return bi_lower_atom_post_64(ctx, clause, tuple);
    else if (tuple->add && tuple->add->op == BI_OPCODE_SEG_ADD_I64)
       return bi_lower_seg_add(ctx, clause, tuple);
    else if (tuple->add && tuple->add->table)
@@ -1818,7 +1915,7 @@ bi_schedule_clause(bi_context *ctx, bi_block *block, struct bi_worklist st,
       live_next_tuple = *live;
 
       /* We may have a message, but only one per clause */
-      if (tuple->add && bi_must_message(tuple->add)) {
+      if (tuple->add && bi_tuple_must_message(tuple)) {
          assert(!clause_state.message);
          clause_state.message = true;
 

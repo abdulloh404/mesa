@@ -1262,11 +1262,16 @@ bi_emit_atomic_i64_to(bi_builder *b, bi_index dst, bi_index addr, bi_index arg,
       bi_atom1_return_i64_to(b, tmp_dest, bi_extract(b, addr, 0),
                              bi_extract(b, addr, 1), opc, sr_count);
    } else if (bifrost) {
+      unsigned pre_arg_idx = (opc == BI_ATOM_OPC_AADD) ? 0 : 1;
       unsigned arg_idx = (opc == BI_ATOM_OPC_AADD) ? 1 : 0;
+      bi_index addrs[2] = {bi_extract(b, addr, 0), bi_extract(b, addr, 1)};
+      bi_index args[2] = {bi_extract(b, arg, 0), bi_extract(b, arg, 1)};
 
-      bi_atom_return_cx_i64_to(b, tmp_dest, bi_extract(b, arg, 0),
-                               bi_extract(b, addr, 0), bi_extract(b, addr, 1),
-                               bi_extract(b, arg, arg_idx), opc, sr_count);
+      bi_atom_pre_cx_i64_to(b, bi_temp(b->shader), addrs[0], addrs[1],
+                            args[pre_arg_idx], opc);
+
+      bi_atom_return_cx_i64_to(b, tmp_dest, args[0], addrs[0], addrs[1],
+                               args[arg_idx], opc, sr_count);
    } else {
       bi_atom_return_i64_to(b, tmp_dest, arg, bi_extract(b, addr, 0),
                             bi_extract(b, addr, 1), opc, sr_count);
@@ -1275,9 +1280,22 @@ bi_emit_atomic_i64_to(bi_builder *b, bi_index dst, bi_index addr, bi_index arg,
    if (bifrost) {
       /* Post-process it */
       bi_emit_cached_split(b, tmp_dest, 64 * 2);
-      bi_atom_post_i64_to(b, dst, bi_extract(b, tmp_dest, 0),
-                          bi_extract(b, tmp_dest, 2), post_opc);
-      bi_emit_cached_split(b, dst, 64);
+      bi_index dsts[2] = {bi_temp(b->shader), bi_temp(b->shader)};
+      unsigned dst_idx[2];
+      dst_idx[0] = (post_opc == BI_ATOM_OPC_AADD) ? 0 : 1;
+      dst_idx[1] = (post_opc == BI_ATOM_OPC_AADD) ? 1 : 0;
+      unsigned src_idx[4];
+      src_idx[0] = (post_opc == BI_ATOM_OPC_AADD) ? 0 : 1;
+      src_idx[1] = (post_opc == BI_ATOM_OPC_AADD) ? 2 : 3;
+      src_idx[2] = (post_opc == BI_ATOM_OPC_AADD) ? 1 : 0;
+      src_idx[3] = (post_opc == BI_ATOM_OPC_AADD) ? 3 : 2;
+
+      bi_atom_post_cx_i64_to(b, dsts[dst_idx[0]], dsts[dst_idx[1]],
+                             bi_extract(b, tmp_dest, src_idx[0]),
+                             bi_extract(b, tmp_dest, src_idx[1]),
+                             bi_extract(b, tmp_dest, src_idx[2]),
+                             bi_extract(b, tmp_dest, src_idx[3]), post_opc);
+      bi_emit_collect_to(b, dst, dsts, 2);
    }
 }
 static void
