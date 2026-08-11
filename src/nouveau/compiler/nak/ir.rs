@@ -1241,6 +1241,10 @@ impl Src {
             SrcType::Bar => self.is_unmodified() && self.src_ref.is_barrier(),
         }
     }
+
+    pub fn is_immediate(&self) -> bool {
+        matches!(self.src_ref, SrcRef::Imm32(_))
+    }
 }
 
 impl<T: Into<SrcRef>> From<T> for Src {
