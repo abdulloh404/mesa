@@ -511,6 +511,71 @@ is_used_by_non_ldc_nv(const nir_alu_instr *instr)
 }
 
 static inline bool
+is_not_ldc_ldcx_nv(UNUSED const nir_search_state *state, const nir_alu_instr *instr,
+                   unsigned src, UNUSED unsigned num_components,
+                   UNUSED const uint8_t *swizzle)
+{
+   const nir_instr *def = nir_def_instr_const(instr->src[src].src.ssa);
+   switch (def->type) {
+   case nir_instr_type_intrinsic: {
+      nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(def);
+      if (!intrin)
+         return true;
+
+      switch (intrin->intrinsic) {
+      case nir_intrinsic_ldc_nv:
+      case nir_intrinsic_ldcx_nv:
+         return false;
+      default:
+         return true;
+      }
+   }
+   case nir_instr_type_alu: {
+      nir_alu_instr *alu = nir_instr_as_alu(def);
+      switch (alu->op) {
+      case nir_op_mov:
+      case nir_op_pack_64_2x32:
+         return is_not_ldc_ldcx_nv(NULL, alu, 0, 0, NULL);
+      case nir_op_vec2:
+         return is_not_ldc_ldcx_nv(NULL, alu, 0, 0, NULL)
+            && is_not_ldc_ldcx_nv(NULL, alu, 1, 0, NULL);
+      default:
+         return true;
+      }
+   }
+   default:
+      return true;
+   }
+}
+
+static inline bool
+is_divergent(UNUSED const nir_search_state *state, const nir_alu_instr *instr,
+                   unsigned src, UNUSED unsigned num_components,
+                   UNUSED const uint8_t *swizzle)
+{
+   nir_metadata_require(instr->instr.block->impl, nir_metadata_divergence);
+   const nir_src *instr_src = &instr->src[src].src;
+   return nir_src_is_divergent(instr_src) || nir_src_get_block(instr_src)->divergent;
+}
+
+static inline bool
+is_convergent(const nir_search_state *state, const nir_alu_instr *instr,
+              unsigned src, unsigned num_components,
+              const uint8_t *swizzle)
+{
+   return !is_divergent(state, instr, src, num_components, swizzle);
+}
+
+static inline bool
+is_divergent_non_ldc_ldx(const nir_search_state *state, const nir_alu_instr *instr,
+                         unsigned src, unsigned num_components,
+                         const uint8_t *swizzle)
+{
+   return is_divergent(state, instr, src, num_components, swizzle)
+      && is_not_ldc_ldcx_nv(state, instr, src, num_components, swizzle);
+}
+
+static inline bool
 is_only_used_as_float_impl(const nir_alu_instr *instr, bool nsz, unsigned depth)
 {
    nir_foreach_use(src, &instr->def) {
