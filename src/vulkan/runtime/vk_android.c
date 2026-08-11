@@ -50,6 +50,7 @@
 #include <vndk/hardware_buffer.h>
 #endif
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 static struct u_gralloc *_gralloc;
@@ -138,6 +139,7 @@ vk_android_hal_open(const struct hw_module_t *mod, const char *id,
 static VkResult
 vk_gralloc_to_drm_explicit_layout(
    struct u_gralloc_buffer_handle *in_hnd,
+   uint32_t height,
    VkImageDrmFormatModifierExplicitCreateInfoEXT *out,
    VkSubresourceLayout *out_layouts, int max_planes)
 {
@@ -150,6 +152,22 @@ vk_gralloc_to_drm_explicit_layout(
 
    if (info.num_planes > max_planes)
       return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+
+   if (u_gralloc_get_type(u_gralloc) == U_GRALLOC_TYPE_FALLBACK &&
+       info.modifier == DRM_FORMAT_MOD_INVALID && info.num_planes == 1 &&
+       info.offsets[0] == 0 && info.strides[0] > 0 && height > 0 &&
+       info.fds[0] >= 0) {
+      struct stat fd_stat;
+      const uint64_t linear_size = (uint64_t)info.strides[0] * height;
+
+      /* Fallback gralloc has no metadata API.  Only infer a linear layout
+       * when the dma-buf contains exactly the rows it describes.
+       */
+      if (fstat(info.fds[0], &fd_stat) == 0 && fd_stat.st_size >= 0 &&
+          (uint64_t)fd_stat.st_size == linear_size) {
+         info.modifier = DRM_FORMAT_MOD_LINEAR;
+      }
+   }
 
    bool is_disjoint = false;
    for (size_t i = 1; i < info.num_planes; i++) {
@@ -292,7 +310,8 @@ vk_android_get_anb_layout(
       .pixel_stride = native_buffer->stride,
    };
 
-   return vk_gralloc_to_drm_explicit_layout(&gr_handle, out,
+   return vk_gralloc_to_drm_explicit_layout(&gr_handle,
+                                            pCreateInfo->extent.height, out,
                                             out_layouts, max_planes);
 }
 
@@ -634,7 +653,8 @@ vk_android_get_ahb_layout(
       .hal_format = description.format,
    };
 
-   return vk_gralloc_to_drm_explicit_layout(&gr_handle, out,
+   return vk_gralloc_to_drm_explicit_layout(&gr_handle, description.height,
+                                            out,
                                             out_layouts, max_planes);
 }
 
