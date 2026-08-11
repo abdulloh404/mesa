@@ -91,6 +91,9 @@ struct tu_shader
     */
    bool per_layer_viewport;
 
+   unsigned embedded_sampler_count;
+   struct tu_embedded_sampler **embedded_samplers;
+
    union {
       struct {
          unsigned patch_type;
