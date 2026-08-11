@@ -3396,10 +3396,13 @@ const struct vk_pipeline_cache_object_ops tu_shader_ops = {
 };
 
 static struct tu_shader *
-tu_shader_init(struct tu_device *dev, const void *key_data, size_t key_size)
+tu_shader_init(struct tu_device *dev, unsigned embedded_sampler_count,
+               const void *key_data, size_t key_size)
 {
    VK_MULTIALLOC(ma);
    VK_MULTIALLOC_DECL(&ma, struct tu_shader, shader, 1);
+   VK_MULTIALLOC_DECL(&ma, struct tu_embedded_sampler *, embedded_samplers,
+                      embedded_sampler_count);
    VK_MULTIALLOC_DECL_SIZE(&ma, char, obj_key_data, key_size);
 
    if (!vk_multialloc_zalloc(&ma, &dev->vk.alloc,
@@ -3416,6 +3419,9 @@ tu_shader_init(struct tu_device *dev, const void *key_data, size_t key_size)
    shader->const_state.dynamic_offsets_ubo.idx = -1;
    shader->const_state.inline_uniforms_ubo.idx = -1;
    shader->const_state.bindless_base_addrs_ubo.idx = -1;
+
+   shader->embedded_sampler_count = embedded_sampler_count;
+   shader->embedded_samplers = embedded_samplers;
 
    return shader;
 }
@@ -3456,6 +3462,13 @@ tu_shader_serialize(struct vk_pipeline_cache_object *object, struct blob *blob)
 {
    struct tu_shader *shader = container_of(object, struct tu_shader, base);
 
+   blob_write_uint32(blob, shader->embedded_sampler_count);
+
+   for (unsigned i = 0; i < shader->embedded_sampler_count; i++) {
+      blob_write_bytes(blob, &shader->embedded_samplers[i]->descriptor,
+                       sizeof(shader->embedded_samplers[i]->descriptor));
+   }
+
    ir3_blob_write writer { blob };
    tu_shader_cache_process_blob(writer, shader);
 
@@ -3470,17 +3483,34 @@ tu_shader_deserialize(struct vk_pipeline_cache *cache,
 {
    struct tu_device *dev =
       container_of(cache->base.device, struct tu_device, vk);
+   unsigned embedded_sampler_count = blob_read_uint32(blob);
+
    struct tu_shader *shader =
-      tu_shader_init(dev, key_data, key_size);
+      tu_shader_init(dev, embedded_sampler_count, key_data, key_size);
 
    if (!shader)
       return NULL;
+
+   for (unsigned i = 0; i < shader->embedded_sampler_count; i++) {
+      uint32_t descriptor[A6XX_TEX_SAMP_DWORDS];
+      blob_copy_bytes(blob, &descriptor, sizeof(descriptor));
+      VkResult result = tu_embedded_sampler_heap_get(dev, descriptor,
+                                                     &shader->embedded_samplers[i]);
+      if (result != VK_SUCCESS) {
+         for (unsigned j = 0; j < i; j++)
+            tu_embedded_sampler_heap_put(dev, shader->embedded_samplers[j]);
+         vk_free(&dev->vk.alloc, shader);
+         return NULL;
+      }
+   }
 
    ir3_blob_read reader { blob, dev->compiler };
    tu_shader_cache_process_blob(reader, shader);
 
    VkResult result = tu_upload_shader(dev, shader);
    if (result != VK_SUCCESS) {
+      for (unsigned i = 0; i < shader->embedded_sampler_count; i++)
+         tu_embedded_sampler_heap_put(dev, shader->embedded_samplers[i]);
       vk_free(&dev->vk.alloc, shader);
       return NULL;
    }
@@ -3679,10 +3709,29 @@ tu_shader_create(struct tu_device *dev,
                  struct tu_pipeline_layout *layout,
                  bool executable_info)
 {
-   struct tu_shader *shader = tu_shader_init(dev, key_data, key_size);
+   struct tu_shader *shader =
+      tu_shader_init(dev, embedded_samplers->sampler_count, key_data, key_size);
 
    if (!shader)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
+
+   for (unsigned i = 0; i < embedded_samplers->sampler_count; i++) {
+      uint32_t descriptor[A6XX_TEX_SAMP_DWORDS];
+      /* Note: custom border color is not allowed with embedded samplers. */
+      TU_CALLX(dev, tu_get_sampler_descriptor)(dev,
+         &embedded_samplers->samplers[i], 0, descriptor);
+
+      VkResult result =
+         tu_embedded_sampler_heap_get(dev, descriptor,
+                                      &shader->embedded_samplers[i]);
+      if (result != VK_SUCCESS) {
+         for (unsigned j = 0; j < i; j++) {
+            tu_embedded_sampler_heap_put(dev, shader->embedded_samplers[j]);
+         }
+         tu_shader_destroy(dev, shader);
+         return result;
+      }
+   }
 
    shader->per_layer_viewport = info->per_layer_viewport;
 
@@ -4145,7 +4194,7 @@ tu_empty_shader_create(struct tu_device *dev,
                        struct tu_shader **shader_out,
                        mesa_shader_stage stage)
 {
-   struct tu_shader *shader = tu_shader_init(dev, NULL, 0);
+   struct tu_shader *shader = tu_shader_init(dev, 0, NULL, 0);
 
    if (!shader)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -4187,7 +4236,7 @@ tu_empty_fs_create(struct tu_device *dev, struct tu_shader **shader,
    fs_b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT, nir_options,
                                          "noop_fs");
 
-   *shader = tu_shader_init(dev, NULL, 0);
+   *shader = tu_shader_init(dev, 0, NULL, 0);
    if (!*shader)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
