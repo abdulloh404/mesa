@@ -303,28 +303,22 @@ impl Foldable for OpBitRev {
 }
 
 #[derive(Clone, Copy, Default, Eq, Hash, PartialEq)]
-pub enum BranchCombineOp {
+pub enum BranchCmpOp {
     /// Branch if != 0
     #[default]
-    None,
-    /// Branch if .h0 is != 0
-    H0,
-    /// Branch if .h1 is != 0
-    H1,
+    NonZero,
     /// Branch if == 0xFFFFFFFF
-    And,
+    AllOnes,
     /// Branch if 3..20 are not either all 0s or all 1s
     LowBits,
 }
 
-impl fmt::Display for BranchCombineOp {
+impl fmt::Display for BranchCmpOp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BranchCombineOp::None => Ok(()),
-            BranchCombineOp::H0 => write!(f, ".h0"),
-            BranchCombineOp::H1 => write!(f, ".h1"),
-            BranchCombineOp::And => write!(f, ".and"),
-            BranchCombineOp::LowBits => write!(f, ".lowbits"),
+            BranchCmpOp::NonZero => Ok(()),
+            BranchCmpOp::AllOnes => write!(f, ".ones"),
+            BranchCmpOp::LowBits => write!(f, ".lowbits"),
         }
     }
 }
@@ -333,9 +327,9 @@ impl fmt::Display for BranchCombineOp {
 #[derive(Clone, Opcode)]
 pub struct OpBranch {
     pub not: bool,
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub cond: Src,
-    pub combine_op: BranchCombineOp,
+    pub cmp_op: BranchCmpOp,
     pub label: Label,
 }
 
@@ -356,7 +350,7 @@ impl DisplayOp for OpBranch {
             "{} {}{} {}",
             bool_as_mod_str!(self.not),
             self.fmt_src(&self.cond),
-            self.combine_op,
+            self.cmp_op,
             self.label,
         )
     }

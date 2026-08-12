@@ -2169,7 +2169,7 @@ impl<'a> ShaderFromNir<'a> {
             b.push_op(OpBranch {
                 not: true,
                 cond: self.get_src(&nif.condition),
-                combine_op: BranchCombineOp::None,
+                cmp_op: BranchCmpOp::NonZero,
                 label: else_label,
             });
         } else {
@@ -2190,7 +2190,7 @@ impl<'a> ShaderFromNir<'a> {
                 b.push_op(OpBranch {
                     not: true,
                     cond: 0_u32.into(),
-                    combine_op: BranchCombineOp::None,
+                    cmp_op: BranchCmpOp::NonZero,
                     label: succ_label,
                 });
             }
