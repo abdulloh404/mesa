@@ -101,15 +101,13 @@ for bits in [8, 16, 32]:
 
 # On v11+, ICMP_OR.v4u8 was removed
 for cond in ['ilt', 'ige', 'ieq', 'ine', 'ult', 'uge']:
-    convert_8bit = 'u2u8'
-    convert_16bit = 'u2u16'
-
     if cond[0] == 'i':
-        convert_8bit = 'i2i8'
         convert_16bit = 'i2i16'
+    else:
+        convert_16bit = 'u2u16'
 
     algebraic_late += [
-        ((f'{cond}_pan@8', a, b), (convert_8bit, (f'{cond}_pan', (convert_16bit, a), (convert_16bit, b))), 'gpu_arch >= 11'),
+        ((f'{cond}_pan@8', a, b), ('u2u8', (f'{cond}_pan', (convert_16bit, a), (convert_16bit, b))), 'gpu_arch >= 11'),
     ]
 
 # Handling all combinations of boolean and float sizes for b2f is nontrivial.
