@@ -285,6 +285,8 @@ VkResult pvr_CreateImage(VkDevice _device,
          pvr_sparse_vma_reserve(device,
                                 align64(image->total_size, image->alignment),
                                 image->alignment,
+                                image->vk.create_flags &
+                                   VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT,
                                 &image->vma,
                                 &image->dev_addr);
       if (result != VK_SUCCESS) {

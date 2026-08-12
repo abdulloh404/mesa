@@ -57,6 +57,19 @@ pvr_sparse_bind_and_wait(struct pvr_device *device,
    return result;
 }
 
+static VkResult pvr_sparse_map_range(struct pvr_device *device,
+                                     pvr_dev_addr_t dev_addr,
+                                     uint64_t size)
+{
+   const struct pvr_winsys_vm_bind_op op = {
+      .type = PVR_WINSYS_VM_BIND_OP_MAP_SPARSE,
+      .dev_addr = dev_addr,
+      .size = size,
+   };
+
+   return pvr_sparse_bind_and_wait(device, &op, 1);
+}
+
 static VkResult pvr_sparse_unmap_range(struct pvr_device *device,
                                        pvr_dev_addr_t dev_addr,
                                        uint64_t size)
@@ -73,6 +86,7 @@ static VkResult pvr_sparse_unmap_range(struct pvr_device *device,
 VkResult pvr_sparse_vma_reserve(struct pvr_device *device,
                                 VkDeviceSize size,
                                 VkDeviceSize alignment,
+                                bool residency,
                                 struct pvr_winsys_vma **const vma_out,
                                 pvr_dev_addr_t *const dev_addr_out)
 {
@@ -85,6 +99,14 @@ VkResult pvr_sparse_vma_reserve(struct pvr_device *device,
                                         &vma);
    if (result != VK_SUCCESS)
       return result;
+
+   if (residency) {
+      result = pvr_sparse_map_range(device, vma->dev_addr, vma->size);
+      if (result != VK_SUCCESS) {
+         pvr_sparse_vma_free(device, vma);
+         return result;
+      }
+   }
 
    *vma_out = vma;
    *dev_addr_out = vma->dev_addr;
@@ -150,6 +172,7 @@ typedef vk_outarray(struct pvr_winsys_vm_bind_op) pvr_vm_bind_op_array;
 static void pvr_sparse_fill_op(struct pvr_device *device,
                                struct pvr_winsys_vm_bind_op *op,
                                pvr_dev_addr_t resource_addr,
+                               bool residency,
                                const VkSparseMemoryBind *bind)
 {
    *op = (struct pvr_winsys_vm_bind_op){
@@ -158,7 +181,8 @@ static void pvr_sparse_fill_op(struct pvr_device *device,
    };
 
    if (bind->memory == VK_NULL_HANDLE) {
-      op->type = PVR_WINSYS_VM_BIND_OP_UNMAP;
+      op->type = residency ? PVR_WINSYS_VM_BIND_OP_MAP_SPARSE
+                           : PVR_WINSYS_VM_BIND_OP_UNMAP;
       return;
    }
 
@@ -174,8 +198,11 @@ static void pvr_sparse_fill_buffer_ops(struct pvr_device *device,
                                        const struct pvr_buffer *buffer,
                                        const VkSparseMemoryBind *bind)
 {
+   const bool residency =
+      buffer->vk.create_flags & VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT;
+
    vk_outarray_append_typed (struct pvr_winsys_vm_bind_op, out, op)
-      pvr_sparse_fill_op(device, op, buffer->dev_addr, bind);
+      pvr_sparse_fill_op(device, op, buffer->dev_addr, residency, bind);
 }
 
 static void pvr_sparse_fill_image_opaque_ops(struct pvr_device *device,
@@ -184,7 +211,7 @@ static void pvr_sparse_fill_image_opaque_ops(struct pvr_device *device,
                                              const VkSparseMemoryBind *bind)
 {
    vk_outarray_append_typed (struct pvr_winsys_vm_bind_op, out, op)
-      pvr_sparse_fill_op(device, op, image->dev_addr, bind);
+      pvr_sparse_fill_op(device, op, image->dev_addr, false, bind);
 }
 
 static void pvr_sparse_fill_vm_bind_ops(struct pvr_device *device,
