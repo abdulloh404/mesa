@@ -1,5 +1,6 @@
 /*
  * Copyright © 2024 Collabora Ltd.
+ * Copyright (C) 2026 NXP
  * SPDX-License-Identifier: MIT
  */
 
@@ -1124,15 +1125,25 @@ panvk_queue_submit_init_cmdbufs(struct panvk_queue_submit *submit,
             };
 
             submit->utrace.data[j]->clone_cs_root = cs_root_buf;
+            struct panvk_utrace_clone_cookie clone_cookie = {
+               .dev = dev,
+               .extra_bufs = NULL,
+            };
             struct cs_builder clone_builder;
             panvk_per_arch(utrace_clone_init_builder)(&clone_builder, dev,
-                                                      &cs_root);
+                                                      &cs_root, &clone_cookie);
 
             u_trace_clone_append(
                u_trace_begin_iterator(ut), u_trace_end_iterator(ut), &clone_ut,
                &clone_builder, panvk_per_arch(utrace_copy_buffer));
 
             panvk_per_arch(utrace_clone_finish_builder)(&clone_builder);
+
+            /* Hand over any extra CS chunks so they get freed with the flush
+             * data. */
+            submit->utrace.data[j]->extra_clone_cs_bufs =
+               clone_cookie.extra_bufs;
+
 
             submit->qsubmits[submit->qsubmit_count++] =
                (struct drm_panthor_queue_submit){

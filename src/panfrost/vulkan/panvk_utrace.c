@@ -1,6 +1,7 @@
 /*
  * Copyright 2024 Google LLC
  * Copyright 2025 Arm Ltd.
+ * Copyright (C) 2026 NXP
  * SPDX-License-Identifier: MIT
  */
 
@@ -117,6 +118,15 @@ panvk_utrace_delete_flush_data(struct u_trace_context *utctx, void *flush_data)
       panvk_utrace_delete_buffer(utctx, data->clone_cs_root);
       data->clone_cs_root = NULL;
    }
+
+   /* Free any extra CS chunks allocated when the clone root buffer overflowed. */
+   while (data->extra_clone_cs_bufs) {
+      struct panvk_utrace_cs_buf_node *node = data->extra_clone_cs_bufs;
+      data->extra_clone_cs_bufs = node->next;
+      panvk_utrace_delete_buffer(utctx, node->buf);
+      free(node);
+   }
+
 
    if (data->free_self)
       free(data);

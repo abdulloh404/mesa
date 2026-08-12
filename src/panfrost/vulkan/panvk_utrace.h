@@ -1,5 +1,6 @@
 /*
  * Copyright 2024 Google LLC
+ * Copyright (C) 2026 NXP
  * SPDX-License-Identifier: MIT
  */
 
@@ -14,6 +15,11 @@
 struct panvk_device;
 struct vk_sync;
 
+struct panvk_utrace_cs_buf_node {
+   struct panvk_utrace_buf *buf;
+   struct panvk_utrace_cs_buf_node *next;
+};
+
 struct panvk_utrace_flush_data {
    uint32_t subqueue;
 
@@ -21,6 +27,8 @@ struct panvk_utrace_flush_data {
    uint64_t wait_value;
 
    struct panvk_utrace_buf *clone_cs_root;
+   /* Extra CS chunks allocated when the clone root buffer overflows. */
+   struct panvk_utrace_cs_buf_node *extra_clone_cs_bufs;
    bool free_self;
 };
 
@@ -73,10 +81,18 @@ void panvk_per_arch(utrace_copy_buffer)(struct u_trace_context *utctx,
 struct cs_builder;
 struct cs_buffer;
 
-void panvk_per_arch(utrace_clone_init_builder)(struct cs_builder *b,
-                                               struct panvk_device *dev,
-                                               const struct cs_buffer *cs_root);
+/* Cookie used by the clone CS builder to sub-allocate extra chunks from the
+ * utrace copy heap when the root buffer overflows. */
+struct panvk_utrace_clone_cookie {
+   struct panvk_device *dev;
+   struct panvk_utrace_cs_buf_node *extra_bufs;
+};
+
+void panvk_per_arch(utrace_clone_init_builder)(
+   struct cs_builder *b, struct panvk_device *dev,
+   const struct cs_buffer *cs_root, struct panvk_utrace_clone_cookie *cookie);
 void panvk_per_arch(utrace_clone_finish_builder)(struct cs_builder *b);
+
 
 #else /* PAN_ARCH >= 10 */
 
