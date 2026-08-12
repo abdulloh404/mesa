@@ -402,6 +402,24 @@ impl<'a> ShaderFromNir<'a> {
         };
 
         match alu.op {
+            nir_op_b2b32 => {
+                let src_bits = alu.get_src(0).bit_size();
+                let swz = match src_bits {
+                    8 => Swizzle::B0000,
+                    16 => Swizzle::H00,
+                    32 | 64 => Swizzle::NONE,
+                    _ => panic!("Unsupported bit size"),
+                };
+                b.push_op(OpSwz {
+                    dst: dst.into(),
+                    src_type: dst_type(NumericType::Integer),
+                    src: if src_bits == 64 {
+                        srcs(0).word(0).swizzle(swz)
+                    } else {
+                        srcs(0).swizzle(swz)
+                    },
+                });
+            }
             nir_op_bcsel_pan => {
                 b.push_op(OpMux {
                     dst: dst.into(),
