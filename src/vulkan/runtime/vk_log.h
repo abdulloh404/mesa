@@ -64,12 +64,7 @@ extern "C" {
             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,            \
             objects_macro, __FILE__, __LINE__, format, ## __VA_ARGS__)
 
-#define __vk_log(severity, type, object_count,                          \
-                 objects_or_instance, file, line, format, ...)          \
-   __vk_log_impl(severity, type, object_count, objects_or_instance,     \
-                 file, line, format, ## __VA_ARGS__)
-
-void PRINTFLIKE(7, 8)
+void
 __vk_log_impl(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
               VkDebugUtilsMessageTypeFlagsEXT types,
               int object_count,
@@ -77,7 +72,24 @@ __vk_log_impl(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
               const char *file,
               int line,
               const char *format,
-              ...);
+              va_list va);
+
+static inline void PRINTFLIKE(7, 8)
+__vk_log(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+         VkDebugUtilsMessageTypeFlagsEXT type,
+         int object_count,
+         const void **objects_or_instance,
+         const char *file,
+         int line,
+         const char *format, ...)
+{
+   va_list va;
+
+   va_start(va, format);
+   __vk_log_impl(severity, type, object_count, objects_or_instance,
+                 file, line, format, va);
+   va_end(va);
+}
 
 #define vk_error(obj, error) \
    __vk_errorf(obj, error, __FILE__, __LINE__, NULL)

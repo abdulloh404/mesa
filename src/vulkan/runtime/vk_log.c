@@ -81,7 +81,7 @@ __vk_log_impl(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
               const char *file,
               int line,
               const char *format,
-              ...)
+              va_list va)
 {
    struct vk_instance *instance = NULL;
    struct vk_object_base **objects = NULL;
@@ -119,12 +119,9 @@ __vk_log_impl(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
       return;
 #endif
 
-   va_list va;
    char *message = NULL;
 
-   va_start(va, format);
    message = ralloc_vasprintf(NULL, format, va);
-   va_end(va);
 
    char *message_idname = ralloc_asprintf(NULL, "%s:%d", file, line);
 
