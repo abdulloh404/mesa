@@ -1453,6 +1453,14 @@ brw_reg_alloc::assign_regs(bool allow_spilling, bool spill_all)
          spill_reg(reg);
          spilled++;
       }
+
+      /* Once the scratch demand passes what the hardware can address, no
+       * amount of further spilling can produce a usable shader.
+       */
+      if (fs->last_scratch > devinfo->max_scratch_size_per_thread) {
+         fs->fail("Scratch space required is larger than supported");
+         return false;
+      }
    }
 
    if (spilled)
@@ -1499,7 +1507,7 @@ brw_assign_regs(brw_shader &s, bool allow_spilling, bool spill_all)
 
    brw_reg_alloc alloc(&s);
    bool success = alloc.assign_regs(allow_spilling, spill_all);
-   if (!success && allow_spilling) {
+   if (!success && allow_spilling && !s.failed) {
       s.fail("no register to spill:\n");
       brw_print_instructions(s);
    }
