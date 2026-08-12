@@ -128,6 +128,13 @@ __vk_errorf(const void *_obj, VkResult error,
                 vk_StructureType_to_str(_type), _type);                        \
    } while (0)
 
+struct util_debug_callback;
+struct vk_object_base;
+
+void
+vk_log_init_u_debug_callback(struct vk_object_base *object,
+                             struct util_debug_callback *u_dbg_cb);
+
 #ifdef __cplusplus
 }
 #endif
