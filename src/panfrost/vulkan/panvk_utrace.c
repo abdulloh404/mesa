@@ -63,6 +63,14 @@ panvk_utrace_delete_buffer(struct u_trace_context *utctx, void *buffer)
    struct panvk_device *dev = to_dev(utctx);
    struct panvk_utrace_buf *buf = buffer;
 
+   /* The buffer may be NULL if its allocation failed at clone time (utrace
+    * copy heap exhausted); u_trace stores the NULL container and still frees
+    * it via u_trace_fini(). Nothing to release in that case. */
+   if (!buf) {
+      mesa_loge("utrace: no buffer to free (clone alloc had failed)");
+      return;
+   }
+
    simple_mtx_lock(&dev->utrace.copy_buf_heap_lock);
    util_vma_heap_free(&dev->utrace.copy_buf_heap, buf->dev, buf->size);
    simple_mtx_unlock(&dev->utrace.copy_buf_heap_lock);
