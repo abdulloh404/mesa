@@ -1468,7 +1468,7 @@ si_nir_generate_gs_copy_shader(struct si_screen *sscreen,
 
 static void
 debug_message_stderr(void *data, unsigned *id, enum util_debug_type ptype,
-                      const char *fmt, va_list args)
+                     const char *file, int line, const char *fmt, va_list args)
 {
    vfprintf(stderr, fmt, args);
    fprintf(stderr, "\n");

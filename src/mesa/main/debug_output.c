@@ -689,6 +689,8 @@ static void
 _debug_message(void *data,
                unsigned *id,
                enum util_debug_type ptype,
+               const char *file,
+               int line,
                const char *fmt,
                va_list args)
 {

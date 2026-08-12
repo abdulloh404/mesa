@@ -91,12 +91,15 @@ struct util_debug_callback
     * \param id         message type identifier, if pointed value is 0, then a
     *                   new id is assigned
     * \param type       UTIL_DEBUG_TYPE_*
+    * \param file       name of the file
+    * \param line       line in the file
     * \param format     printf-style format string
     * \param args       args for format string
     */
    void (*debug_message)(void *data,
                          unsigned *id,
                          enum util_debug_type type,
+                         const char *file, int line,
                          const char *fmt,
                          va_list args);
    void *data;
@@ -264,8 +267,9 @@ debug_get_version_option(const char *name, unsigned *major, unsigned *minor);
 #define util_debug_message(cb, type, fmt, ...) do { \
    static unsigned id = 0; \
    _util_debug_message(cb, &id, \
-                        UTIL_DEBUG_TYPE_ ## type, \
-                        fmt, ##__VA_ARGS__); \
+                       UTIL_DEBUG_TYPE_ ## type, \
+                       __FILE__, __LINE__, \
+                       fmt, ##__VA_ARGS__); \
 } while (0)
 
 void
@@ -273,7 +277,8 @@ _util_debug_message(
    struct util_debug_callback *cb,
    unsigned *id,
    enum util_debug_type type,
-   const char *fmt, ...) _util_printf_format(4, 5);
+   const char *file, int line,
+   const char *fmt, ...) _util_printf_format(6, 7);
 
 
 /**
