@@ -421,11 +421,19 @@ impl<'a> ShaderFromNir<'a> {
                 });
             }
             nir_op_bcsel_pan => {
+                // MUX is dumb and only has swizzles for 16-bit.  So use 16-bit
+                // whenever we can, regardless of what we get from NIR.
+                let bits = alu.def.bit_size * alu.def.num_components;
                 b.push_op(OpMux {
                     dst: dst.into(),
-                    dst_type: dst_type(NumericType::Integer),
+                    dst_type: DataType::get(
+                        bits.div_ceil(16),
+                        NumericType::Integer,
+                        bits.min(16)
+                    ),
                     // We know a priori that all Kraid boolean values are 0/~0
-                    // so we can use Bit mode here.
+                    // so we can use Bit mode here.  This is required for our
+                    // type smashing above to work.
                     mux_op: MuxOp::Bit,
                     src0: srcs(1),
                     src1: srcs(2),
