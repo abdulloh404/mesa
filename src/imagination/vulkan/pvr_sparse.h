@@ -19,6 +19,7 @@ struct vk_queue_submit;
 VkResult pvr_sparse_vma_reserve(struct pvr_device *device,
                                 VkDeviceSize size,
                                 VkDeviceSize alignment,
+                                bool residency,
                                 struct pvr_winsys_vma **const vma_out,
                                 pvr_dev_addr_t *const dev_addr_out);
 void pvr_sparse_vma_free(struct pvr_device *device,

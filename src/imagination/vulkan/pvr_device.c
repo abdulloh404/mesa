@@ -765,6 +765,8 @@ VkResult pvr_CreateBuffer(VkDevice _device,
                                                        pCreateInfo->size,
                                                        alignment),
                                 alignment,
+                                pCreateInfo->flags &
+                                   VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT,
                                 &buffer->vma,
                                 &buffer->dev_addr);
       if (result != VK_SUCCESS) {
