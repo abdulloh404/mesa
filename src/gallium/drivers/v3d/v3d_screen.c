@@ -268,6 +268,7 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         caps->texture_barrier = true;
         caps->polygon_offset_clamp = true;
         caps->texture_query_lod = true;
+        caps->int64 = true;
 
         caps->query_timestamp =
         caps->query_time_elapsed = screen->has_cpu_queue && screen->has_multisync;
@@ -592,21 +593,7 @@ v3d_screen_get_compiler_options(struct pipe_screen *pscreen,
                 .lower_wpos_pntc = true,
                 .lower_to_scalar = true,
                 .lower_interpolate_at = true,
-                .lower_int64_options =
-                        nir_lower_bcsel64 |
-                        nir_lower_bit_count64 |
-                        nir_lower_conv64 |
-                        nir_lower_divmod64 |
-                        nir_lower_iabs64 |
-                        nir_lower_iadd64 |
-                        nir_lower_icmp64 |
-                        nir_lower_imul_2x32_64 |
-                        nir_lower_imul64 |
-                        nir_lower_ineg64 |
-                        nir_lower_logic64 |
-                        nir_lower_minmax64 |
-                        nir_lower_shift64 |
-                        nir_lower_ufind_msb64,
+                .lower_int64_options = ~0,
                 .lower_fquantize2f16 = true,
                 .lower_ufind_msb = true,
                 .has_fsub = true,
