@@ -1508,7 +1508,9 @@ brw_assign_regs(brw_shader &s, bool allow_spilling, bool spill_all)
    brw_reg_alloc alloc(&s);
    bool success = alloc.assign_regs(allow_spilling, spill_all);
    if (!success && allow_spilling && !s.failed) {
-      s.fail("no register to spill:\n");
+   if (!success && allow_spilling) {
+      if (!s.failed)
+         s.fail("no register to spill:\n");
       brw_print_instructions(s);
    }
    return success;
