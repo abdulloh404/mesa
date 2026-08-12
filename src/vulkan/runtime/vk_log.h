@@ -20,6 +20,8 @@
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
+#ifndef VK_LOG_H
+#define VK_LOG_H
 
 #include "vk_instance.h"
 #include "vk_enum_to_str.h"
@@ -117,3 +119,5 @@ __vk_errorf(const void *_obj, VkResult error,
 #ifdef __cplusplus
 }
 #endif
+
+#endif /* VK_LOG_H */
