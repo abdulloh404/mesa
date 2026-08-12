@@ -110,6 +110,16 @@ for cond in ['ilt', 'ige', 'ieq', 'ine', 'ult', 'uge']:
         ((f'{cond}_pan@8', a, b), ('u2u8', (f'{cond}_pan', (convert_16bit, a), (convert_16bit, b))), 'gpu_arch >= 11'),
     ]
 
+def b2bN(bits):
+    if bits == 8:
+        return 'u2u8'
+    elif bits == 16:
+        return 'i2i16'
+    elif bits == 32:
+        return 'b2b32'
+    else:
+        assert(False, "Invalid bit size")
+
 # Handling all combinations of boolean and float sizes for b2f is nontrivial.
 # bcsel has the same problem in more generality; lower b2f to bcsel in NIR to
 # reuse the efficient implementations of bcsel. This includes special handling
@@ -118,7 +128,7 @@ for cond in ['ilt', 'ige', 'ieq', 'ine', 'ult', 'uge']:
 # Because this lowering must happen late, NIR won't squash inot in
 # automatically. Do so explicitly. (The more specific pattern must be first.)
 for fsz in [16, 32]:
-    a_fsz = (f'i2i{fsz}', a)
+    a_fsz = (b2bN(fsz), a)
 
     algebraic_late += [
         ((f'b2f{fsz}', ('inot', f'a@{fsz}')), ('bcsel_pan', a, 0.0, 1.0)),
@@ -128,7 +138,7 @@ for fsz in [16, 32]:
     ]
 
 for isz in [8, 16, 32]:
-    a_isz = (f'i2i{isz}', a)
+    a_isz = (b2bN(isz), a)
 
     algebraic_late += [
         ((f'b2i{isz}', ('inot', f'a@{isz}')), ('bcsel_pan', a, 0, 1), 'is_kraid'),
