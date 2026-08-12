@@ -745,8 +745,8 @@ ntq_def_qregs(const nir_def *def)
 static struct qreg *
 ntq_init_ssa_def(struct v3d_compile *c, nir_def *def)
 {
-        struct qreg *qregs = ralloc_array(c->def_ht, struct qreg,
-                                          ntq_def_qregs(def));
+        struct qreg *qregs = rzalloc_array(c->def_ht, struct qreg,
+                                           ntq_def_qregs(def));
         _mesa_hash_table_insert(c->def_ht, def, qregs);
         return qregs;
 }
@@ -2362,7 +2362,8 @@ v3d_optimize_nir(struct v3d_compile *c, struct nir_shader *s)
                 NIR_PASS(progress, s, nir_opt_peephole_select, &peephole_select_options);
 
                 NIR_PASS(progress, s, nir_opt_remove_phis);
-                NIR_PASS(progress, s, nir_opt_if, false);
+                NIR_PASS(progress, s, nir_opt_if,
+                         nir_opt_if_avoid_64bit_phis);
                 if (c && !c->disable_gcm) {
                         bool local_progress = false;
                         NIR_PASS(local_progress, s, nir_opt_gcm, false, true);
@@ -2437,6 +2438,37 @@ driver_location_compare(const nir_variable *a, const nir_variable *b)
         return a->data.driver_location == b->data.driver_location ?
                a->data.location_frac - b->data.location_frac :
                a->data.driver_location - b->data.driver_location;
+}
+
+/* ARB_gpu_shader_int64 allows 64-bit integer VS inputs even without the API
+ * support to populate them provided by NV_vertex_attrib_integer_64bit.
+ */
+static bool
+ntq_vs_input_is_dual_slot(struct v3d_compile *c, unsigned base)
+{
+        nir_foreach_shader_in_variable(var, c->s) {
+                if (var->data.driver_location == base &&
+                    glsl_type_is_dual_slot(glsl_without_array(var->type)))
+                        return true;
+        }
+
+        return false;
+}
+
+static unsigned
+ntq_input_driver_location(struct v3d_compile *c,
+                          nir_intrinsic_instr *intr)
+{
+        unsigned base = nir_intrinsic_base(intr);
+        unsigned offset = nir_src_as_uint(*nir_get_io_offset_src(intr));
+
+        if (c->s->info.stage == MESA_SHADER_VERTEX &&
+            ntq_vs_input_is_dual_slot(c, base)) {
+                return base + 2 * offset +
+                       nir_intrinsic_io_semantics(intr).high_dvec2;
+        }
+
+        return base + offset;
 }
 
 static struct qreg
@@ -2965,8 +2997,7 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
          * Indirect indexing is lowered by the GLSL compiler based on
          * support_indirect_inputs.
          */
-        unsigned offset =
-                nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
+        unsigned offset = ntq_input_driver_location(c, instr);
 
         if (c->s->info.stage != MESA_SHADER_FRAGMENT) {
                /* Emit the LDVPM directly now, rather than at the top
