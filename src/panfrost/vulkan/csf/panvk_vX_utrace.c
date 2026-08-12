@@ -229,6 +229,18 @@ panvk_per_arch(utrace_copy_buffer)(struct u_trace_context *utctx,
    struct cs_builder *b = cmdstream;
    const struct panvk_utrace_buf *src_buf = ts_from;
    const struct panvk_utrace_buf *dst_buf = ts_to;
+
+   /* The destination timestamp buffer is sub-allocated from a fixed-size heap
+    * that can be exhausted; u_trace_clone_append() stores a NULL buffer when
+    * create_buffer() fails and still calls us. Skip the copy in that case
+    * instead of dereferencing a NULL buffer. The affected trace points will
+    * read back U_TRACE_NO_TIMESTAMP. */
+   if (!src_buf || !dst_buf) {
+      mesa_loge("utrace: timestamp clone buffer allocation failed; "
+                "skipping copy, affected trace points have no timestamp");
+      return;
+   }
+
    const uint64_t src_addr = src_buf->dev + from_offset;
    const uint64_t dst_addr = dst_buf->dev + to_offset;
 
