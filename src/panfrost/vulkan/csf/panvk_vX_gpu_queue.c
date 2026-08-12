@@ -19,6 +19,7 @@
 #include "pan_trace.h"
 
 #include "util/bitscan.h"
+#include "util/log.h"
 #include "vk_drm_syncobj.h"
 #include "vk_log.h"
 
@@ -1109,12 +1110,23 @@ panvk_queue_submit_init_cmdbufs(struct panvk_queue_submit *submit,
 
          struct u_trace clone_ut;
          if (!(cmdbuf->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)) {
-            u_trace_init(&clone_ut, &dev->utrace.utctx);
-
             const uint64_t root_buf_size = sizeof(uint64_t) * 1024;
             struct panvk_utrace_buf *cs_root_buf =
                panvk_utrace_create_buffer(&dev->utrace.utctx, root_buf_size);
-            assert(cs_root_buf);
+
+            /* The clone CS is sub-allocated from a fixed-size device heap that
+             * can be exhausted. If allocation fails, skip the clone for this
+             * subqueue and flush the original u_trace instead of dereferencing
+             * a NULL buffer. */
+            if (!cs_root_buf) {
+               mesa_loge("utrace: failed to allocate clone CS root buffer; "
+                         "dropping trace for this submit");
+               u_trace_flush(ut, submit->utrace.data[j], dev->vk.current_frame,
+                             free_data);
+               continue;
+            }
+
+            u_trace_init(&clone_ut, &dev->utrace.utctx);
             /* For every sq, the cs buffer needs to be freed. */
             free_data = true;
 
@@ -1144,16 +1156,24 @@ panvk_queue_submit_init_cmdbufs(struct panvk_queue_submit *submit,
             submit->utrace.data[j]->extra_clone_cs_bufs =
                clone_cookie.extra_bufs;
 
+            /* If an overflow chunk allocation failed mid-build the builder is
+             * invalid; don't submit a broken CS, flush the original instead.
+             * The allocated clone buffers are freed via the flush data. */
+            if (!cs_is_valid(&clone_builder)) {
+               mesa_loge("utrace: clone CS builder invalid (allocation failed "
+                         "mid-build); dropping trace for this submit");
+               u_trace_fini(&clone_ut);
+            } else {
+               submit->qsubmits[submit->qsubmit_count++] =
+                  (struct drm_panthor_queue_submit){
+                     .queue_index = j,
+                     .stream_size = cs_root_chunk_size(&clone_builder),
+                     .stream_addr = cs_root_chunk_gpu_addr(&clone_builder),
+                     .latest_flush = flush_id,
+                  };
 
-            submit->qsubmits[submit->qsubmit_count++] =
-               (struct drm_panthor_queue_submit){
-                  .queue_index = j,
-                  .stream_size = cs_root_chunk_size(&clone_builder),
-                  .stream_addr = cs_root_chunk_gpu_addr(&clone_builder),
-                  .latest_flush = flush_id,
-               };
-
-            ut = &clone_ut;
+               ut = &clone_ut;
+            }
          }
 
          u_trace_flush(ut, submit->utrace.data[j], dev->vk.current_frame,
@@ -1162,6 +1182,7 @@ panvk_queue_submit_init_cmdbufs(struct panvk_queue_submit *submit,
    }
 
    /* we've transferred the data ownership to utrace, if any */
+
    submit->utrace.data_storage = NULL;
 }
 
