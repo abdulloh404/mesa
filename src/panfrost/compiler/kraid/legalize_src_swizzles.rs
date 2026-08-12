@@ -33,12 +33,23 @@ fn legalize_op_swizzles(b: &mut impl SSABuilder, op: &mut Op) {
             continue;
         }
 
+        let swiz_type = if swizzle_bits[i] < src_type.bits() {
+            // This should bsically never happen but handle it anyway
+            DataType::i(swizzle_bits[i])
+        } else if swizzle_bits[i] < src_type.total_bits() {
+            let comps = swizzle_bits[i] / src_type.bits();
+            DataType::v(comps, src_type.scalar_type())
+        } else {
+            src_type
+        };
+
         let tmp = b.alloc_ssa(swizzle_bits[i]);
-        let src_ref = std::mem::replace(&mut src.src_ref, tmp.into());
-        let swizzle = std::mem::replace(&mut src.swizzle, Swizzle::NONE);
+        let tmp_src = Src::from(tmp);
+        let src_ref = std::mem::replace(&mut src.src_ref, tmp_src.src_ref);
+        let swizzle = std::mem::replace(&mut src.swizzle, tmp_src.swizzle);
         b.push_op(OpSwz {
             dst: tmp.into(),
-            src_type,
+            src_type: swiz_type,
             src: Src::from(src_ref).swizzle(swizzle),
         });
     }
