@@ -424,9 +424,11 @@ impl<'a> ShaderFromNir<'a> {
                 b.push_op(OpMux {
                     dst: dst.into(),
                     dst_type: dst_type(NumericType::Integer),
-                    mux_op: MuxOp::IntZero,
-                    src0: srcs(2),
-                    src1: srcs(1),
+                    // We know a priori that all Kraid boolean values are 0/~0
+                    // so we can use Bit mode here.
+                    mux_op: MuxOp::Bit,
+                    src0: srcs(1),
+                    src1: srcs(2),
                     sel: srcs(0),
                 });
             }
