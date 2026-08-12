@@ -27,3 +27,4 @@ VK_EXT_depth_clip_control on dzn
 sparseBinding on pvr
 sparseResidencyBuffer on pvr
 sparseResidencyImage2D on pvr
+sparseResidencyAliased on pvr

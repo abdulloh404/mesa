@@ -1283,6 +1283,8 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
       pdevice->ws->features.supports_vm_bind;
    supported_features.sparseResidencyImage2D =
       pvr_sparse_image_residency_supported(pdevice);
+   supported_features.sparseResidencyAliased =
+      pdevice->ws->features.supports_vm_bind;
 
    if (!pvr_physical_device_get_properties(pdevice, &supported_properties)) {
       result = vk_errorf(instance,
