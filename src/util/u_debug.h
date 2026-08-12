@@ -274,7 +274,7 @@ debug_get_version_option(const char *name, unsigned *major, unsigned *minor);
 
 void
 _util_debug_message(
-   struct util_debug_callback *cb,
+   const struct util_debug_callback *cb,
    unsigned *id,
    enum util_debug_type type,
    const char *file, int line,
