@@ -794,10 +794,12 @@ def find_dependencies(
 def print_monitor_summary(
     execution_collection: Dict[str, Dict[int, Tuple[float, str, str]]],
     t_start: float,
+    pipeline: gitlab.v4.objects.ProjectPipeline,
 ) -> None:
     """Summary of the test execution"""
     t_end = time.perf_counter()
     spend_minutes = (t_end - t_start) / 60
+    print(f"===\nRun'n'monitor pipeline {pipeline.web_url} summary:")
     print(f"⏲ Duration of script execution: {spend_minutes:0.1f} minutes")  # U+23F2 Timer clock
     if len(execution_collection) == 0:
         return
@@ -980,7 +982,11 @@ def main() -> None:
         if target_job_id:
             print_log(cur_project, target_job_id)
 
-        print_monitor_summary(exec_t, t_start)
+        print_monitor_summary(
+            exec_t,
+            t_start,
+            pipe,
+        )
 
         sys.exit(ret)
     except gitlab.exceptions.GitlabAuthenticationError as exception:
