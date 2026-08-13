@@ -41,6 +41,7 @@ from gitlab_common import (
 )
 from gitlab_gql import GitlabGQL, create_job_needs_dag, filter_dag, print_dag, print_formatted_list
 from rich.console import Console
+from utils import TrackJobStatus
 
 if TYPE_CHECKING:
     from gitlab_gql import Dag
@@ -204,7 +205,7 @@ def pretty_wait(sec: int) -> None:
         time.sleep(sec)
         return
     for val in range(sec, 0, -1):
-        print(f"⏲  {val:2d} seconds", end="\r")  # U+23F2 Timer clock
+        print(f"\033[2K\r⏲  {val:2d} seconds", end="\r")  # [2K to clean line it it were longer U+23F2 Timer clock
         time.sleep(1)
 
 
@@ -276,12 +277,15 @@ def monitor_pipeline(
         enable_attempts=enable_attempts,
         jobs_waiting=jobs_waiting,
     )
+    jobs_stata = TrackJobStatus()
     while True:
+        print(f"\033[2K\r{jobs_stata.report()}")  # clean the line and print a separator
         deps_failed = []
         to_cancel = []
         jobs_waiting.clear()
         for job in sorted(pipeline.jobs.list(all=True), key=lambda j: j.name):
             job = cast(gitlab.v4.objects.ProjectPipelineJob, job)
+            jobs_stata[job.name] = job.status
             if job_filter(
                 job_name=job.name,
                 job_stage=job.stage,
