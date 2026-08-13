@@ -14,6 +14,7 @@ and show the job(s) logs.
 
 import argparse
 import re
+import statistics
 import sys
 import time
 from collections import defaultdict, Counter
@@ -811,7 +812,8 @@ def print_monitor_summary(
         job_executions = execution_collection[name]
         job_times = ', '.join([__job_duration_record(job_execution)
                                for job_execution in sorted(job_executions.items())])
-        print(f"* {name:{name_field_pad}}: ({len(job_executions)}) {job_times}")
+        job_stats = __job_duration_stats(list(job_executions.values()))
+        print(f"* {name:{name_field_pad}}: ({len(job_executions)}) {job_times}[default] {job_stats}")
 
 
 def __job_duration_record(dict_item: tuple) -> str:
@@ -825,6 +827,15 @@ def __job_duration_record(dict_item: tuple) -> str:
         f"{STATUS_COLORS[job_status]}"
         f"{link2print(job_url, job_id)}: {pretty_duration(job_duration):>8}"
     )
+
+
+def __job_duration_stats(data: list) -> str:
+    durations = [job_duration for job_duration, job_status, _ in data if job_status in COMPLETED_STATUSES]
+    if len(durations) > 1:
+        avg = pretty_duration(statistics.mean(durations))
+        std = pretty_duration(statistics.stdev(durations))
+        return f"Completed ({len(durations)}) on average in {avg} (std:{std})"
+    return ""
 
 
 def link2print(url: str, text: str, text_pad: int = 0) -> str:
