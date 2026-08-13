@@ -78,7 +78,15 @@ yaml-toml-shell-py-test:
     - .gitlab-ci/run-yamllint.sh
     - uncollapsed_section_switch shellcheck "shellcheck"
     - .gitlab-ci/run-shellcheck.sh
-    - section_end shellcheck
+    - uncollapsed_section_switch ir-builder-arg-order "ir-builder-arg-order"
+    - python3 bin/ir-builder-arg-order.py
+    - |
+      if ! git diff --color=always --exit-code; then
+        echo "IR builder argument evaluation order is not enforced."
+        echo "Run bin/ir-builder-arg-order.py locally."
+        exit 1
+      fi
+    - section_end ir-builder-arg-order
     - .gitlab-ci/run-pytest.sh
   rules:
     - !reference [.never-post-merge-rules, rules]
@@ -94,6 +102,11 @@ yaml-toml-shell-py-test:
         - src/**/ci/*.toml
         - .gitlab-ci/lava/tests/**/*
         - bin/ci/**/*
+        - bin/ir-builder-arg-order.py
+        - src/compiler/nir/**/*
+        - src/compiler/spirv/**/*
+        - src/freedreno/ir3/**/*
+        - src/freedreno/vulkan/**/*
       when: on_success
     # direct pushes that bypassed the CI
     - if: $CI_PROJECT_NAMESPACE == "mesa" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH
