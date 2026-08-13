@@ -318,6 +318,12 @@ typedef enum {
    NIR_TENSOR_VIEW_CLIP_COL_SPAN,
 } nir_tensor_view_fields;
 
+typedef struct nir_cmat_muladd_convert_args {
+   unsigned cmat_signed:4; /* nir_cmat_signed */
+   unsigned saturate:1;
+   unsigned transpose:1;
+} nir_cmat_muladd_convert_args;
+
 #define NIR_TENSOR_VIEW_MAX_PERMUTATIONS 5
 
 /**

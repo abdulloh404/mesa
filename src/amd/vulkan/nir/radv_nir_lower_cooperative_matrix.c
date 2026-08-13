@@ -569,15 +569,15 @@ lower_cmat_muladd(nir_builder *b, nir_intrinsic_instr *intr, const lower_cmat_pa
    nir_deref_instr *b_deref = nir_src_as_deref(intr->src[2]);
    struct glsl_cmat_description a_desc = *glsl_get_cmat_description(a_deref->type);
    struct glsl_cmat_description b_desc = *glsl_get_cmat_description(b_deref->type);
-
-   const nir_cmat_signed cmat_signed_mask = nir_intrinsic_cmat_signed_mask(intr);
+   struct nir_cmat_muladd_convert_args args = nir_intrinsic_cmat_muladd_convert_args(intr);
+   const nir_cmat_signed cmat_signed_mask = args.cmat_signed;
 
    enum glsl_base_type a_element_type =
       glsl_apply_signedness_to_base_type(a_desc.element_type, cmat_signed_mask & NIR_CMAT_A_SIGNED);
    enum glsl_base_type b_element_type =
       glsl_apply_signedness_to_base_type(b_desc.element_type, cmat_signed_mask & NIR_CMAT_B_SIGNED);
 
-   nir_def *ret = nir_cmat_muladd_amd(b, A, B, C, .saturate = nir_intrinsic_saturate(intr),
+   nir_def *ret = nir_cmat_muladd_amd(b, A, B, C, .saturate = args.saturate,
                                       .src_base_type = a_element_type, .src_base_type2 = b_element_type);
 
    nir_deref_instr *dst_deref = nir_src_as_deref(intr->src[0]);
@@ -793,6 +793,7 @@ convert_use(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use, enum glsl_
 static bool
 lower_cmat_convert_transpose(nir_builder *b, nir_intrinsic_instr *intr, const lower_cmat_params *params)
 {
+   struct nir_cmat_muladd_convert_args args = nir_intrinsic_cmat_muladd_convert_args(intr);
    b->fp_math_ctrl = nir_intrinsic_fp_math_ctrl(intr);
    nir_deref_instr *dst_deref = nir_src_as_deref(intr->src[0]);
    nir_deref_instr *src_deref = nir_src_as_deref(intr->src[1]);
@@ -800,8 +801,9 @@ lower_cmat_convert_transpose(nir_builder *b, nir_intrinsic_instr *intr, const lo
    struct glsl_cmat_description src_desc = *glsl_get_cmat_description(src_deref->type);
    nir_def *src = radv_nir_load_cmat(b, params, intr->src[1].ssa);
 
-   bool sat = false;
-   const bool transpose = intr->intrinsic == nir_intrinsic_cmat_transpose;
+   bool sat = args.saturate;
+   nir_cmat_signed cmat_signed_mask = args.cmat_signed;
+   const bool transpose = args.transpose;
 
    enum glsl_cmat_use dst_use = dst_desc.use;
    enum glsl_cmat_use src_use = src_desc.use;
@@ -823,14 +825,12 @@ lower_cmat_convert_transpose(nir_builder *b, nir_intrinsic_instr *intr, const lo
          else
             UNREACHABLE("unsupported transpose");
       }
-   } else {
-      sat = nir_intrinsic_saturate(intr);
-      nir_cmat_signed cmat_signed_mask = nir_intrinsic_cmat_signed_mask(intr);
-
-      dst_element_type =
-         glsl_apply_signedness_to_base_type(dst_element_type, cmat_signed_mask & NIR_CMAT_RESULT_SIGNED);
-      src_element_type = glsl_apply_signedness_to_base_type(src_element_type, cmat_signed_mask & NIR_CMAT_A_SIGNED);
    }
+
+
+   dst_element_type =
+      glsl_apply_signedness_to_base_type(dst_element_type, cmat_signed_mask & NIR_CMAT_RESULT_SIGNED);
+   src_element_type = glsl_apply_signedness_to_base_type(src_element_type, cmat_signed_mask & NIR_CMAT_A_SIGNED);
 
    unsigned dst_mul = radv_nir_cmat_length_mul(dst_desc, params);
    unsigned src_mul = radv_nir_cmat_length_mul(src_desc, params);
@@ -1310,7 +1310,6 @@ radv_nir_lower_cooperative_matrix(nir_shader *shader, enum amd_gfx_level gfx_lev
             case nir_intrinsic_cmat_muladd:
                progress |= lower_cmat_muladd(&b, intr, &params);
                break;
-            case nir_intrinsic_cmat_transpose:
             case nir_intrinsic_cmat_convert:
                progress |= lower_cmat_convert_transpose(&b, intr, &params);
                break;
