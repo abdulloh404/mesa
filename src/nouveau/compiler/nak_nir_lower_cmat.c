@@ -940,6 +940,39 @@ lower_cmat_per_element_op(nir_builder *b, nir_cmat_call_instr *call)
 }
 
 static bool
+lower_cmat_get_coordinate(nir_builder *b, nir_intrinsic_instr *intr)
+{
+   struct glsl_cmat_description desc = nir_intrinsic_cmat_desc(intr);
+   nir_def *comps[2];
+   nir_def *lane_id = nir_load_subgroup_invocation(b);
+
+   enum nak_matrix_type_layout cmat_type = determine_matrix_type(desc);
+   bool alternate_tiling_order = desc.use == GLSL_CMAT_USE_B;
+
+   nir_def *row_val, *col_val;
+   switch (cmat_type) {
+   case NAK_MAT_16x32_INT8:
+      compute_mat_16x32_int8(b, lane_id, intr->src[0].ssa, &col_val, &row_val, alternate_tiling_order);
+      break;
+
+   case NAK_MAT_16x16:
+      compute_mat_16x16(b, lane_id, intr->src[0].ssa, &col_val, &row_val, alternate_tiling_order);
+      break;
+   }
+
+   if (alternate_tiling_order) {
+      SWAP(col_val, row_val);
+   }
+
+   comps[0] = row_val;
+   comps[1] = col_val;
+
+   nir_def *val = nir_vec(b, comps, 2);
+   nir_def_replace(&intr->def, val);
+   return true;
+}
+
+static bool
 lower_cmat_instr(nir_builder *b,
                  nir_instr *instr,
                  struct hash_table *type_mapping,
@@ -1134,6 +1167,10 @@ lower_cmat_instr(nir_builder *b,
       nir_instr_remove(instr);
       b->fp_math_ctrl = nir_fp_fast_math;
       return true;
+   }
+
+   case nir_intrinsic_cmat_get_coordinate: {
+      return lower_cmat_get_coordinate(b, intr);
    }
 
    default:

@@ -517,6 +517,7 @@ nvk_get_device_features(const struct nv_device_info *info,
       /* VK_EXT_cooperative_matrix_maintenance1 */
       .cooperativeMatrixProperties2 = true,
       .cooperativeMatrixPerElementOperations = true,
+      .cooperativeMatrixGetCoordinate = true,
 
       /* VK_KHR_compute_shader_derivatives */
       .computeDerivativeGroupQuads = info->cls_eng3d >= TURING_A,
