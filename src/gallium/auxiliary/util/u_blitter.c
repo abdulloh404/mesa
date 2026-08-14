@@ -70,6 +70,8 @@ struct blitter_context_priv
 
    float vertices[4][2][4];   /**< {pos, color} or {pos, texcoord} */
 
+   bool use_index_buffer;
+   bool use_single_triangle;
    bool single_triangle_active;
 
    /* Templates for various state objects. */
@@ -167,7 +169,8 @@ struct blitter_context_priv
    void   (*delete_fs_state)(struct pipe_context *, void *);
 };
 
-struct blitter_context *util_blitter_create(struct pipe_context *pipe)
+struct blitter_context *util_blitter_create(struct pipe_context *pipe,
+                                            unsigned flags)
 {
    struct blitter_context_priv *ctx;
    struct pipe_blend_state blend;
@@ -183,6 +186,8 @@ struct blitter_context *util_blitter_create(struct pipe_context *pipe)
 
    ctx->base.pipe = pipe;
    ctx->base.draw_rectangle = util_blitter_draw_rectangle;
+   ctx->use_index_buffer = (flags & UTIL_BLITTER_USE_INDEX_BUFFER) != 0;
+   ctx->use_single_triangle = (flags & UTIL_BLITTER_USE_SINGLE_TRIANGLE) != 0;
 
    ctx->bind_fs_state = pipe->bind_fs_state;
    ctx->delete_fs_state = pipe->delete_fs_state;
@@ -297,6 +302,7 @@ struct blitter_context *util_blitter_create(struct pipe_context *pipe)
    rs_state.flatshade = 1;
    rs_state.depth_clip_near = 1;
    rs_state.depth_clip_far = 1;
+   rs_state.offset_tri = (flags & UTIL_BLITTER_FORCE_POLYGON_OFFSET) != 0;
 
    unsigned scissor, msaa;
    for (scissor = 0; scissor < 2; scissor++) {
@@ -1436,7 +1442,7 @@ static void blitter_draw(struct blitter_context_priv *ctx,
    if (ctx->single_triangle_active) {
       util_draw_arrays_instanced(pipe, MESA_PRIM_TRIANGLES, 0, 3,
                                  0, num_instances);
-   } else if (ctx->base.use_index_buffer) {
+   } else if (ctx->use_index_buffer) {
       /* Note that for V3D,
        * dEQP-GLES3.functional.fbo.blit.rect.nearest_consistency_* require
        * that the last vert of the two tris be the same.
@@ -2247,7 +2253,7 @@ void util_blitter_blit_generic(struct blitter_context *blitter,
     * oversized triangle to the destination rect.
     */
    struct pipe_scissor_state synth_scissor;
-   if (ctx->base.use_single_triangle && !scissor) {
+   if (ctx->use_single_triangle && !scissor) {
       synth_scissor.minx = MAX2(dstbox->x, 0);
       synth_scissor.miny = MAX2(dstbox->y, 0);
       synth_scissor.maxx = dstbox->x + dstbox->width;
@@ -2261,7 +2267,7 @@ void util_blitter_blit_generic(struct blitter_context *blitter,
 
    blitter_set_common_draw_rect_state(ctx, scissor != NULL, dst_samples > 1);
 
-   ctx->single_triangle_active = ctx->base.use_single_triangle;
+   ctx->single_triangle_active = ctx->use_single_triangle;
    do_blits(ctx, dst, dstbox, src, src_width0, src_height0,
             srcbox, dst_has_depth || dst_has_stencil, use_txf, sample0_only,
             dst_sample, 1);
