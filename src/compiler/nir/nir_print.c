@@ -1807,9 +1807,10 @@ print_intrinsic_instr(nir_intrinsic_instr *instr, print_state *state)
          print_cmat_description(nir_intrinsic_src_cmat_desc(instr), state);
          break;
 
-      case NIR_INTRINSIC_CMAT_SIGNED_MASK: {
+      case NIR_INTRINSIC_CMAT_MULADD_CONVERT_ARGS: {
          fprintf(fp, "cmat_signed=");
-         unsigned int mask = nir_intrinsic_cmat_signed_mask(instr);
+         struct nir_cmat_muladd_convert_args args = nir_intrinsic_cmat_muladd_convert_args(instr);
+         unsigned int mask = args.cmat_signed;
          if (mask == 0)
             fputc('0', fp);
          while (mask) {

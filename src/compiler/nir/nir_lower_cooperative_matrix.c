@@ -328,43 +328,20 @@ split_cmat_convert(nir_builder *b,
    assert(dst_split && src_split);
 
    unsigned splits = get_num_splits(src_split);
+   struct nir_cmat_muladd_convert_args args = nir_intrinsic_cmat_muladd_convert_args(intr);
+
    for (unsigned i = 0; i < splits; i++) {
-      nir_deref_instr *dst_deref = recreate_derefs(b, &intr->src[0], dst_split->split_vars[i]);
-      nir_deref_instr *src_deref = recreate_derefs(b, &intr->src[1], src_split->split_vars[i]);
-      b->cursor = nir_before_instr(instr);
-      nir_cmat_convert(b, &dst_deref->def, &src_deref->def, .saturate = nir_intrinsic_saturate(intr),
-                       .cmat_signed_mask = nir_intrinsic_cmat_signed_mask(intr),
-                       .fp_math_ctrl = nir_intrinsic_fp_math_ctrl(intr));
-   }
-   nir_instr_remove(instr);
-   return true;
-}
-
-
-static bool
-split_cmat_transpose(nir_builder *b,
-                     nir_intrinsic_instr *intr,
-                     struct split_info *info)
-{
-   nir_instr *instr = &intr->instr;
-   struct split_mat *dst_split = find_split(info->split_mats, intr, 0);
-   struct split_mat *src_split = find_split(info->split_mats, intr, 1);
-
-   if (!dst_split && !src_split)
-      return false;
-
-   assert(dst_split && src_split);
-
-   unsigned dst_splits = get_num_splits(dst_split);
-
-   for (unsigned i = 0; i < dst_splits; i++) {
       int r = i / dst_split->box.outer_rows;
       int c = i % dst_split->box.outer_rows;
-      int out_idx = c * dst_split->box.outer_cols + r;
+      int out_idx = args.transpose ? c * dst_split->box.outer_cols + r : i;
+
       nir_deref_instr *dst_deref = recreate_derefs(b, &intr->src[0], dst_split->split_vars[out_idx]);
       nir_deref_instr *src_deref = recreate_derefs(b, &intr->src[1], src_split->split_vars[i]);
       b->cursor = nir_before_instr(instr);
-      nir_cmat_transpose(b, &dst_deref->def, &src_deref->def, .fp_math_ctrl = nir_intrinsic_fp_math_ctrl(intr));
+
+      nir_cmat_convert(b, &dst_deref->def, &src_deref->def,
+                       .cmat_muladd_convert_args = args,
+                       .fp_math_ctrl = nir_intrinsic_fp_math_ctrl(intr));
    }
    nir_instr_remove(instr);
    return true;
@@ -501,7 +478,7 @@ split_cmat_muladd(nir_builder *b,
    struct split_mat *a_split = find_split(info->split_mats, intr, 1);
    struct split_mat *b_split = find_split(info->split_mats, intr, 2);
    struct split_mat *c_split = find_split(info->split_mats, intr, 3);
-
+   struct nir_cmat_muladd_convert_args args = nir_intrinsic_cmat_muladd_convert_args(intr);
    unsigned m_splits = 1;
    unsigned n_splits = 1;
    unsigned k_splits = 1;
@@ -544,8 +521,7 @@ split_cmat_muladd(nir_builder *b,
             b->cursor = nir_before_instr(instr);
 
             nir_cmat_muladd(b, &k_dst_deref->def, &a_deref->def, &b_deref->def, &c_deref->def,
-                            .saturate = nir_intrinsic_saturate(intr),
-                            .cmat_signed_mask = nir_intrinsic_cmat_signed_mask(intr));
+                            .cmat_muladd_convert_args = args);
          }
       }
    }
@@ -904,9 +880,6 @@ split_matrix_impl(nir_function_impl *impl, struct split_info *info)
                break;
             case nir_intrinsic_cmat_convert:
                progress |= split_cmat_convert(&b, intr, info);
-               break;
-            case nir_intrinsic_cmat_transpose:
-               progress |= split_cmat_transpose(&b, intr, info);
                break;
             case nir_intrinsic_cmat_bitcast:
                progress |= split_cmat_bitcast(&b, intr, info);

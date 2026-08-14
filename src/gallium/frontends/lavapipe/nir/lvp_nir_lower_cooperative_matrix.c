@@ -151,7 +151,7 @@ static bool
 lower_cmat_convert(nir_builder *b,
                    nir_intrinsic_instr *intr)
 {
-   const bool transpose = intr->intrinsic == nir_intrinsic_cmat_transpose;
+   struct nir_cmat_muladd_convert_args args = nir_intrinsic_cmat_muladd_convert_args(intr);
    struct glsl_cmat_description dst_desc = cmat_src_desc(intr->src[0]);
    struct glsl_cmat_description src_desc = cmat_src_desc(intr->src[1]);
    b->fp_math_ctrl = nir_intrinsic_fp_math_ctrl(intr);
@@ -169,7 +169,7 @@ lower_cmat_convert(nir_builder *b,
    if (src_use == GLSL_CMAT_USE_ACCUMULATOR)
       src_use = GLSL_CMAT_USE_A;
 
-   if (transpose) {
+   if (args.transpose) {
       if (src_use == GLSL_CMAT_USE_A && dst_use == GLSL_CMAT_USE_B)
          src_use = dst_use;
       if (src_use == GLSL_CMAT_USE_B && dst_use == GLSL_CMAT_USE_A)
@@ -373,7 +373,8 @@ lower_cmat_muladd(nir_builder *b,
    nir_def *b_comps[NIR_MAX_VEC_COMPONENTS];
    nir_def *c_comps[NIR_MAX_VEC_COMPONENTS];
    nir_def *d_comps[NIR_MAX_VEC_COMPONENTS];
-   const nir_cmat_signed cmat_signed_mask = nir_intrinsic_cmat_signed_mask(intr);
+   struct nir_cmat_muladd_convert_args args = nir_intrinsic_cmat_muladd_convert_args(intr);
+   const nir_cmat_signed cmat_signed_mask = args.cmat_signed;
 
    enum glsl_base_type c_element_type =
       glsl_apply_signedness_to_base_type(c_desc.element_type, cmat_signed_mask & NIR_CMAT_C_SIGNED);
@@ -806,7 +807,6 @@ lower_impl(nir_function_impl *impl,
                progress |= lower_cmat_copy(&b, intr);
                break;
             case nir_intrinsic_cmat_convert:
-            case nir_intrinsic_cmat_transpose:
                progress |= lower_cmat_convert(&b, intr);
                break;
             case nir_intrinsic_cmat_bitcast:
