@@ -869,6 +869,73 @@ lower_cmat_load(nir_builder *b, nir_intrinsic_instr *intr)
 }
 
 static bool
+lower_cmat_per_element_op(nir_builder *b, nir_cmat_call_instr *call)
+{
+   nir_def *src = load_cmat_src(b, call->params[3]);
+   nir_deref_instr *dst_deref = nir_src_as_deref(call->params[0]);
+   nir_function *fnptr = call->callee;
+   nir_def *lane_id = nir_load_subgroup_invocation(b);
+
+   const struct glsl_cmat_description desc = cmat_src_desc(call->params[0]);
+
+   nir_variable *elem_tmp = nir_local_variable_create(b->impl, glsl_get_cmat_element(dst_deref->type), "elemtmp");
+   nir_deref_instr *elem_deref = nir_build_deref_var(b, elem_tmp);
+
+   const unsigned length = get_cmat_length(desc);
+
+   nir_def *vars[NIR_MAX_VEC_COMPONENTS];
+
+   for (unsigned i = 0; i < length; i++)
+   {
+      nir_def *src_elem = nir_channel(b, src, i);
+      nir_call_instr *new_call = nir_call_instr_create(b->shader, fnptr);
+      nir_def *row_val, *col_val;
+      enum nak_matrix_type_layout cmat_type = determine_matrix_type(desc);
+      bool alternate_tiling_order = desc.use == GLSL_CMAT_USE_B;
+
+      switch (cmat_type) {
+      case NAK_MAT_16x32_INT8:
+         compute_mat_16x32_int8(b, lane_id, i, &col_val, &row_val, alternate_tiling_order);
+         break;
+
+      case NAK_MAT_16x16:
+         compute_mat_16x16(b, lane_id, i, &col_val, &row_val, alternate_tiling_order);
+         break;
+      }
+
+      if (alternate_tiling_order) {
+         SWAP(col_val, row_val);
+      }
+
+      row_val = nir_iadd(b, call->params[1].ssa, row_val);
+      col_val = nir_iadd(b, call->params[2].ssa, col_val);
+      new_call->params[0] = nir_src_for_ssa(&elem_deref->def);
+      new_call->params[1] = nir_src_for_ssa(row_val);
+      new_call->params[2] = nir_src_for_ssa(col_val);
+      new_call->params[3] = nir_src_for_ssa(src_elem);
+      for (unsigned p = 4; p < call->num_params; p++) {
+         nir_deref_instr *deref = nir_src_as_deref(call->params[p]);
+         nir_def *def = call->params[p].ssa;
+         if (deref) {
+            if (glsl_type_is_cmat(deref->type)) {
+               def = nir_build_load_deref(b, get_cmat_length(desc),
+                                          glsl_base_type_bit_size(desc.element_type), def);
+               def = nir_channel(b, def, i);
+            }
+         }
+         new_call->params[p] = nir_src_for_ssa(def);
+      }
+      nir_builder_instr_insert(b, &new_call->instr);
+      vars[i] = nir_build_load_deref(b, 1, glsl_base_type_bit_size(desc.element_type), &elem_deref->def, 0);
+   }
+
+   nir_def *mat = nir_vec(b, vars, length);
+   store_cmat_src(b, call->params[0], mat);
+   nir_instr_remove(&call->instr);
+   return true;
+}
+
+static bool
 lower_cmat_instr(nir_builder *b,
                  nir_instr *instr,
                  struct hash_table *type_mapping,
@@ -885,6 +952,18 @@ lower_cmat_instr(nir_builder *b,
          return true;
       } else {
          return false;
+      }
+   }
+
+   if (instr->type == nir_instr_type_cmat_call) {
+      nir_cmat_call_instr *call = nir_instr_as_cmat_call(instr);
+      b->cursor = nir_before_instr(instr);
+      switch (call->op) {
+      case nir_cmat_call_op_per_element_op:
+         return lower_cmat_per_element_op(b, call);
+         break;
+      default:
+         break;
       }
    }
 
