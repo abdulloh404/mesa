@@ -532,7 +532,7 @@ pub fn model_for_arch(
     arch: u8,
     pan_model: *const PanModel,
 ) -> Result<Box<dyn Model + Sync + Send>, &'static str> {
-    if arch >= 15 {
+    if arch >= 16 {
         Err("Kraid does not yet support this GPU")
     } else if arch >= 9 {
         Ok(Box::new(ValhallModel::new(arch, pan_model)))
