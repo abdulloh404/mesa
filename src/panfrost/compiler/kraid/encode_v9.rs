@@ -413,7 +413,7 @@ impl V9Encoder<'_> {
         }
 
         v9::EncodedSrc {
-            encoded,
+            encoded: encoded.into(),
             swizzle: swizzle_widen.into(),
             abs: matches!(src.src_mod, SrcMod::FAbs | SrcMod::FNegAbs),
             neg: matches!(src.src_mod, SrcMod::FNeg | SrcMod::FNegAbs),

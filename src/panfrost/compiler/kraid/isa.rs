@@ -72,7 +72,7 @@ pub trait Instruction<S: EnumAsU8 + 'static, L: EnumAsU8 + 'static> {
 
 #[derive(Clone, Copy)]
 pub struct EncodedSrc<S: Copy> {
-    pub encoded: u8,
+    pub encoded: u16,
     pub swizzle: S,
     pub abs: bool,
     pub neg: bool,
