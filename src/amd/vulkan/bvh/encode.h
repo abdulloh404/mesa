@@ -12,6 +12,36 @@
 
 #include "bvh_helpers.h"
 
+radv_micromap_addr
+radv_encode_micromap_addr(vk_ir_triangle_node_micromap src)
+{
+   bool use_special_index = src.opacity_index < 0;
+
+   uint64_t opacity_addr = packUint2x32(uvec2(src.opacity_addr_lo, src.opacity_addr_hi));
+
+   radv_micromap_triangle_header micromap_header;
+   micromap_header.offset = 0;
+   micromap_header.level = 0;
+   if (!use_special_index) {
+      micromap_header = DEREF(
+         INDEX(radv_micromap_triangle_header, opacity_addr + SIZEOF(radv_accel_struct_header), src.opacity_index));
+   }
+
+   uint64_t micromap_addr = OFFSET(opacity_addr, micromap_header.offset) & RADV_MICROMAP_ADDR_ADDR_MASK;
+   if (use_special_index) {
+      micromap_addr = (uint64_t((-src.opacity_index) - 1) << RADV_MICROMAP_ADDR_SPECIAL_INDEX_SHIFT) |
+                      RADV_MICROMAP_ADDR_SPECIAL_INDEX_ENABLE;
+   } else {
+      micromap_addr |= uint64_t(micromap_header.level) << RADV_MICROMAP_ADDR_SUBDIVISION_LEVEL_SHIFT;
+   }
+
+   radv_micromap_addr result;
+   result.offset = micromap_header.offset;
+   result.addr_lo = uint32_t(micromap_addr & 0xffffffff);
+   result.addr_hi = uint32_t(micromap_addr >> 32);
+   return result;
+}
+
 void
 radv_encode_aabb_gfx10_3(VOID_REF dst_addr, vk_ir_aabb_node src)
 {
@@ -46,8 +76,9 @@ radv_encode_instance_gfx10_3(VOID_REF dst_addr, vk_ir_instance_node src)
    DEREF(dst).instance_id = src.instance_id;
 }
 
+#if ((VK_USED_BUILD_FLAGS & VK_BUILD_FLAG_HAS_MICROMAPS) != 0)
 void
-radv_encode_triangle_gfx10_3(VOID_REF dst_addr, vk_ir_triangle_node src)
+radv_encode_triangle_gfx10_3(VOID_REF dst_addr, vk_ir_triangle_node src, vk_ir_triangle_node_micromap micromap)
 {
    REF(radv_bvh_triangle_node) dst = REF(radv_bvh_triangle_node)(dst_addr);
 
@@ -57,11 +88,15 @@ radv_encode_triangle_gfx10_3(VOID_REF dst_addr, vk_ir_triangle_node src)
       barycentrics_control |= (opaque ? 128 : 0);
    }
 
+   if (VK_TEST_BUILD_FLAG_HAS_MICROMAPS)
+      DEREF(dst).micromap_addr = radv_encode_micromap_addr(micromap);
+
    DEREF(dst).coords = src.coords;
    DEREF(dst).triangle_id = src.triangle_id;
    DEREF(dst).geometry_id_and_flags = src.geometry_id_and_flags;
    DEREF(dst).id = barycentrics_control;
 }
+#endif
 #endif
 
 struct bit_writer {
@@ -140,8 +175,9 @@ bit_writer_finish(inout bit_writer writer)
 #define RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_OFFSET                                                             \
    (align(RADV_GFX12_PRIMITIVE_NODE_HEADER_SIZE, 32) / 8 + 9 * 4)
 
+#if ((VK_USED_BUILD_FLAGS & VK_BUILD_FLAG_HAS_MICROMAPS) != 0)
 void
-radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src)
+radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src, vk_ir_triangle_node_micromap micromap)
 {
    bit_writer child_writer;
    bit_writer_init(child_writer, dst);
@@ -173,6 +209,16 @@ radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src)
    bit_writer_write(child_writer, src.geometry_id_and_flags & 0xfffffff, 28);
    bit_writer_write(child_writer, src.triangle_id, 28);
 
+   if (VK_TEST_BUILD_FLAG_HAS_MICROMAPS) {
+      radv_micromap_addr micromap_addr = radv_encode_micromap_addr(micromap);
+
+      bit_writer_skip_to(child_writer, RADV_GFX12_PRIMITIVE_NODE_MICROMAP_OFFSET * 8);
+
+      bit_writer_write(child_writer, micromap_addr.offset, 32);
+      bit_writer_write(child_writer, micromap_addr.addr_lo, 32);
+      bit_writer_write(child_writer, micromap_addr.addr_hi, 32);
+   }
+
    bit_writer_skip_to(child_writer, 32 * 32 - RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE);
 
    uint32_t opaque = (src.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0 ? 1 : 0;
@@ -193,7 +239,8 @@ radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src)
 }
 
 void
-radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src0, vk_ir_triangle_node src1)
+radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src0, vk_ir_triangle_node src1,
+                           vk_ir_triangle_node_micromap micromap0, vk_ir_triangle_node_micromap micromap1)
 {
    bit_writer child_writer;
    bit_writer_init(child_writer, dst);
@@ -236,6 +283,21 @@ radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src0, vk_ir_triangl
    bit_writer_write(child_writer, src0.triangle_id, 28);
    bit_writer_write(child_writer, src1.triangle_id, 28);
 
+   if (VK_TEST_BUILD_FLAG_HAS_MICROMAPS) {
+      radv_micromap_addr micromap_addr0 = radv_encode_micromap_addr(micromap0);
+      radv_micromap_addr micromap_addr1 = radv_encode_micromap_addr(micromap1);
+
+      bit_writer_skip_to(child_writer, RADV_GFX12_PRIMITIVE_NODE_MICROMAP_OFFSET * 8);
+
+      bit_writer_write(child_writer, micromap_addr0.offset, 32);
+      bit_writer_write(child_writer, micromap_addr0.addr_lo, 32);
+      bit_writer_write(child_writer, micromap_addr0.addr_hi, 32);
+
+      bit_writer_write(child_writer, micromap_addr1.offset, 32);
+      bit_writer_write(child_writer, micromap_addr1.addr_lo, 32);
+      bit_writer_write(child_writer, micromap_addr1.addr_hi, 32);
+   }
+
    bit_writer_skip_to(child_writer, 32 * 32 - RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE);
 
    uint32_t opaque0 = (src0.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0 ? 1 : 0;
@@ -255,6 +317,7 @@ radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src0, vk_ir_triangl
 
    bit_writer_finish(child_writer);
 }
+#endif
 
 void
 radv_encode_aabb_gfx12(VOID_REF dst, vk_ir_aabb_node src)
@@ -335,6 +398,12 @@ radv_encode_instance_gfx12(VOID_REF dst, vk_ir_instance_node src, uint32_t paren
 
    uint64_t bvh_addr = addr_to_node(src.base_ptr + blas_header.bvh_offset);
    bvh_addr |= radv_encode_blas_pointer_flags(flags, blas_header.geometry_type);
+
+   if ((flags & VK_GEOMETRY_INSTANCE_FORCE_OPACITY_MICROMAP_2_STATE_BIT_KHR) != 0)
+      bvh_addr |= RADV_GFX12_INSTANCE_FORCE_2_STATE_MICROMAPS;
+   if ((flags & VK_GEOMETRY_INSTANCE_DISABLE_OPACITY_MICROMAPS_BIT_KHR) != 0)
+      bvh_addr |= RADV_GFX12_INSTANCE_DISABLE_MICROMAPS;
+
    bit_writer_write(child_writer, uint32_t(bvh_addr & 0xffffffff), 32);
    bit_writer_write(child_writer, uint32_t(bvh_addr >> 32), 32);
    bit_writer_write(child_writer, parent_id, 32);

@@ -889,6 +889,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_mutable_descriptor_type = true, /* Trivial promotion from VALVE. */
       .EXT_nested_command_buffer = true,
       .EXT_non_seamless_cube_map = true,
+      .KHR_opacity_micromap = radv_enable_rt(pdev),
       .EXT_pci_bus_info = true,
 #ifndef _WIN32
       .EXT_physical_device_drm = true,
@@ -1673,6 +1674,9 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
 
       /* VK_KHR_extended_flags */
       .extendedFlags = true,
+
+      /* VK_KHR_opacity_micromap */
+      .micromap = true,
    };
 }
 
@@ -2393,6 +2397,11 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
 
       /* VK_EXT_shader_split_barrier */
       .splitBarrierReservedSharedMemory = 0,
+
+      /* VK_KHR_opacity_micromap */
+      .maxOpacity2StateSubdivisionLevel = 12,
+      .maxOpacity4StateSubdivisionLevel = 12,
+      .maxOpacityLossy4StateSubdivisionLevel = 12,
    };
 
    struct vk_properties *p = &pdev->vk.properties;

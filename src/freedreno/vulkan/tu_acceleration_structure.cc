@@ -411,6 +411,7 @@ tu_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t inf
       .subgroup_size = device->physical_device->info->threadsize_base *
                        (device->physical_device->info->props.supports_double_threadsize ? 2 : 1),
       .bvh_bounds_offset = offsetof(tu_accel_struct_header, aabb),
+      .has_micromaps_offset = UINT32_MAX,
       .emit_markers = false,
       .radix_sort_64 = device->radix_sort,
    };
