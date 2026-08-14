@@ -683,8 +683,9 @@ impl V9Instr for OpATest {
 
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert!(e.get_msg_slot_idx() == Some(MessageSlotIndex::Slot0));
-        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, 60);
-        assert_eq!(self.dst.dst_ref.as_reg().unwrap().idx, 60);
+        let coverage = if e.arch >= 15 { 0 } else { 60 };
+        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, coverage);
+        assert_eq!(self.dst.dst_ref.as_reg().unwrap().idx, coverage);
         e.encode(Atest {
             sr_dst: e.encode_op_sr_write(self, &self.dst),
             src0: e.encode_op_src(self, &self.coverage),
@@ -843,7 +844,8 @@ impl V9Instr for OpBlend {
     }
 
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
-        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, 60);
+        let coverage = if e.arch >= 15 { 0 } else { 60 };
+        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, coverage);
         e.encode(Blend {
             message_slot_index: e.get_msg_slot_idx().unwrap(),
             sr_src: e.encode_op_sr_read(self, &self.color),
@@ -4096,8 +4098,9 @@ impl V9Instr for OpZSEmit {
 
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert!(self.use_depth || self.use_stencil);
-        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, 60);
-        assert_eq!(self.dst.dst_ref.as_reg().unwrap().idx, 60);
+        let coverage = if e.arch >= 15 { 0 } else { 60 };
+        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, coverage);
+        assert_eq!(self.dst.dst_ref.as_reg().unwrap().idx, coverage);
         e.encode(ZsEmit {
             sr_dst: e.encode_op_sr_write(self, &self.dst),
             src0: e.encode_op_src(self, &self.depth),
