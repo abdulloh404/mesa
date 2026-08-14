@@ -1,6 +1,8 @@
 from functools import reduce
 import operator
 
+INDEX_PRESENT_WORDS = 3
+
 template = """\
 /* Copyright (C) 2018 Red Hat
  *
@@ -25,6 +27,9 @@ template = """\
  */
 
 #include "nir.h"
+
+#define INDEX_PRESENT_WORD(w, e) (BITSET_BITWORD(e) == w ? BITSET_BIT(e) : 0)
+static_assert(BITSET_WORDS(NIR_INTRINSIC_NUM_INDEX_FLAGS) == ${INDEX_PRESENT_WORDS});
 
 const nir_intrinsic_info nir_intrinsic_infos[nir_num_intrinsics] = {
 % for name, opcode in sorted(INTR_OPCODES.items()):
@@ -54,6 +59,14 @@ const nir_intrinsic_info nir_intrinsic_infos[nir_num_intrinsics] = {
 % endfor
     },
 % endif
+   .index_present = {
+% for i in range(INDEX_PRESENT_WORDS):
+% for j in range(len(opcode.indices)):
+      INDEX_PRESENT_WORD(${i}, NIR_INTRINSIC_${opcode.indices[j].name.upper()}) |
+% endfor
+      0,
+% endfor
+   },
    .flags = ${"0" if len(opcode.flags) == 0 else " | ".join(opcode.flags)},
 },
 % endfor
@@ -81,8 +94,8 @@ def main():
     with open(args.out, 'w', encoding='utf-8') as f:
         f.write(Template(template).render(
             INTR_OPCODES=INTR_OPCODES, INTR_INDICES=INTR_INDICES,
+            INDEX_PRESENT_WORDS=INDEX_PRESENT_WORDS,
             reduce=reduce, operator=operator))
 
 if __name__ == '__main__':
     main()
-

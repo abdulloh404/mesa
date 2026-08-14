@@ -2330,6 +2330,9 @@ typedef struct nir_intrinsic_info {
    /** indicates the usage of intr->const_index[n] */
    uint8_t index_map[NIR_INTRINSIC_NUM_INDEX_FLAGS];
 
+   /** Indicates whether a given index is present on the instruction */
+   BITSET_DECLARE(index_present, NIR_INTRINSIC_NUM_INDEX_FLAGS);
+
    /** semantic flags for calls to this intrinsic */
    nir_intrinsic_semantic_flag flags;
 } nir_intrinsic_info;
