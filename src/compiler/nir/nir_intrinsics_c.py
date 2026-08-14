@@ -53,11 +53,6 @@ const nir_intrinsic_info nir_intrinsic_infos[nir_num_intrinsics] = {
       NIR_INTRINSIC_${opcode.indices[i].name.upper()},
 % endfor
    },
-   .index_map = {
-% for i in range(len(opcode.indices)):
-      [NIR_INTRINSIC_${opcode.indices[i].name.upper()}] = ${opcode.index_map[i]},
-% endfor
-    },
 % endif
    .index_present = {
 % for i in range(INDEX_PRESENT_WORDS):

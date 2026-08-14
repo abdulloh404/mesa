@@ -2327,9 +2327,6 @@ typedef struct nir_intrinsic_info {
    /** list of indices */
    uint8_t indices[NIR_INTRINSIC_MAX_CONST_INDEX];
 
-   /** indicates the usage of intr->const_index[n] */
-   uint8_t index_map[NIR_INTRINSIC_NUM_INDEX_FLAGS];
-
    /** Indicates whether a given index is present on the instruction */
    BITSET_DECLARE(index_present, NIR_INTRINSIC_NUM_INDEX_FLAGS);
 
@@ -2349,7 +2346,7 @@ static inline uint8_t
 nir_intrinsic_info_index_offset(nir_intrinsic_op op, nir_intrinsic_index_flag index)
 {
    assert(nir_intrinsic_info_has_index(op, index));
-   return nir_intrinsic_infos[op].index_map[index] - 1;
+   return BITSET_PREFIX_SUM(nir_intrinsic_infos[op].index_present, index);
 }
 
 unsigned
