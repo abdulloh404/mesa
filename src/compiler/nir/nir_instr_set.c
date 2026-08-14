@@ -253,10 +253,10 @@ normalized_intrinsic_const_indices(const nir_intrinsic_instr *instr,
     * merged into the rewritten instruction instead of preventing equality.
     */
    if (nir_intrinsic_has_fp_math_ctrl(instr)) {
-      unsigned offset = info->index_map[NIR_INTRINSIC_FP_MATH_CTRL] - 1;
+      unsigned offset = nir_intrinsic_info_index_offset(instr->intrinsic, NIR_INTRINSIC_FP_MATH_CTRL);
       const_index[offset] = 0;
    } else if (nir_intrinsic_has_io_semantics(instr)) {
-      unsigned offset = info->index_map[NIR_INTRINSIC_IO_SEMANTICS] - 1;
+      unsigned offset = nir_intrinsic_info_index_offset(instr->intrinsic, NIR_INTRINSIC_IO_SEMANTICS);
       nir_io_semantics sem = nir_intrinsic_io_semantics(instr);
       sem.no_signed_zero = false;
       memcpy(&const_index[offset], &sem, sizeof(sem));

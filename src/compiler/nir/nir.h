@@ -2336,6 +2336,19 @@ typedef struct nir_intrinsic_info {
 
 extern const nir_intrinsic_info nir_intrinsic_infos[nir_num_intrinsics];
 
+static inline bool
+nir_intrinsic_info_has_index(nir_intrinsic_op op, nir_intrinsic_index_flag index)
+{
+   return nir_intrinsic_infos[op].index_map[index] > 0;
+}
+
+static inline uint8_t
+nir_intrinsic_info_index_offset(nir_intrinsic_op op, nir_intrinsic_index_flag index)
+{
+   assert(nir_intrinsic_info_has_index(op, index));
+   return nir_intrinsic_infos[op].index_map[index] - 1;
+}
+
 unsigned
 nir_intrinsic_src_components(const nir_intrinsic_instr *intr, unsigned srcn);
 

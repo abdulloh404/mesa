@@ -36,40 +36,35 @@ enum = "NIR_INTRINSIC_" + name.upper()
 static inline ${data_type}
 nir_intrinsic_${name}(const nir_intrinsic_instr *instr)
 {
-   const nir_intrinsic_info *info = &nir_intrinsic_infos[instr->intrinsic];
-   assert(info->index_map[${enum}] > 0);
 % if "struct" in data_type or index.size > 1:
    ${data_type} res;
    STATIC_ASSERT(sizeof(instr->const_index[0]) * ${index.size} == sizeof(res));
-   memcpy(&res, &instr->const_index[info->index_map[${enum}] - 1], sizeof(res));
+   memcpy(&res, &instr->const_index[nir_intrinsic_info_index_offset(instr->intrinsic, ${enum})], sizeof(res));
    return res;
 % else:
-   return (${data_type})instr->const_index[info->index_map[${enum}] - 1];
+   return (${data_type})instr->const_index[nir_intrinsic_info_index_offset(instr->intrinsic, ${enum})];
 % endif
 }
 
 static inline void
 nir_intrinsic_set_${name}(nir_intrinsic_instr *instr, ${data_type} val)
 {
-   const nir_intrinsic_info *info = &nir_intrinsic_infos[instr->intrinsic];
-   assert(info->index_map[${enum}] > 0);
 % if "struct" in data_type or index.size > 1:
    STATIC_ASSERT(sizeof(instr->const_index[0]) * ${index.size} == sizeof(val));
    /* NOTE: gcc has a a false positive here, silenced with the pragmas */
    PRAGMA_DIAGNOSTIC_PUSH
    PRAGMA_DIAGNOSTIC_IGNORED_GCC(-Wstringop-overflow)
-   memcpy(&instr->const_index[info->index_map[${enum}] - 1], &val, sizeof(val));
+   memcpy(&instr->const_index[nir_intrinsic_info_index_offset(instr->intrinsic, ${enum})], &val, sizeof(val));
    PRAGMA_DIAGNOSTIC_POP
 % else:
-   instr->const_index[info->index_map[${enum}] - 1] = val;
+   instr->const_index[nir_intrinsic_info_index_offset(instr->intrinsic, ${enum})] = val;
 % endif
 }
 
 static inline bool
 nir_intrinsic_has_${name}(const nir_intrinsic_instr *instr)
 {
-   const nir_intrinsic_info *info = &nir_intrinsic_infos[instr->intrinsic];
-   return info->index_map[${enum}] > 0;
+   return nir_intrinsic_info_has_index(instr->intrinsic, ${enum});
 }
 % endfor
 
@@ -107,4 +102,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-

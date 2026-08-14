@@ -3423,20 +3423,17 @@ nir_intrinsic_copy_const_indices(nir_intrinsic_instr *dst, nir_intrinsic_instr *
       return;
    }
 
-   const nir_intrinsic_info *src_info = &nir_intrinsic_infos[src->intrinsic];
-   const nir_intrinsic_info *dst_info = &nir_intrinsic_infos[dst->intrinsic];
-
    for (unsigned i = 0; i < NIR_INTRINSIC_NUM_INDEX_FLAGS; i++) {
-      if (src_info->index_map[i] == 0)
+      if (!nir_intrinsic_info_has_index(src->intrinsic, i))
          continue;
 
       /* require that dst instruction also uses the same const_index[]: */
-      assert(dst_info->index_map[i] > 0);
+      assert(nir_intrinsic_info_has_index(dst->intrinsic, i));
 
       unsigned size = nir_intrinsic_index_size(i);
 
-      memcpy(&dst->const_index[dst_info->index_map[i] - 1],
-             &src->const_index[src_info->index_map[i] - 1],
+      memcpy(&dst->const_index[nir_intrinsic_info_index_offset(dst->intrinsic, i)],
+             &src->const_index[nir_intrinsic_info_index_offset(src->intrinsic, i)],
              sizeof(dst->const_index[0]) * size);
    }
 }

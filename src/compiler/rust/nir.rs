@@ -289,9 +289,13 @@ impl nir_intrinsic_instr {
 
     pub fn get_const_index(&self, name: u32) -> u32 {
         let name: usize = name.try_into().unwrap();
-        let idx = self.info().index_map[name];
-        assert!(idx > 0);
-        self.const_index[usize::from(idx - 1)] as u32
+        let idx = unsafe {
+            nir_intrinsic_info_index_offset(
+                self.intrinsic,
+                name.try_into().unwrap(),
+            )
+        };
+        self.const_index[usize::from(idx)] as u32
     }
 
     pub fn base(&self) -> i32 {

@@ -1870,7 +1870,7 @@ print_intrinsic_instr(nir_intrinsic_instr *instr, print_state *state)
       }
 
       default: {
-         unsigned off = info->index_map[idx] - 1;
+         unsigned off = nir_intrinsic_info_index_offset(instr->intrinsic, idx);
          fprintf(fp, "%s=%d", nir_intrinsic_index_names[idx], instr->const_index[off]);
          break;
       }

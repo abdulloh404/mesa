@@ -59,7 +59,7 @@ lower_builtin_intr(nir_builder *b, nir_call_instr *call, nir_intrinsic_op op)
    /* The remaining parameters are the intrinsic indices */
    for (unsigned s = 0; s < info.num_indices; ++s) {
       uint64_t val = nir_src_as_uint(call->params[src++]);
-      intr->const_index[info.index_map[info.indices[s]] - 1] = val;
+      intr->const_index[nir_intrinsic_info_index_offset(op, info.indices[s])] = val;
    }
 
    /* Some intrinsics must infer num_components from a particular source. */
