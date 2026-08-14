@@ -1,7 +1,7 @@
 from functools import reduce
 import operator
 
-INDEX_PRESENT_WORDS = 3
+INDEX_PRESENT_WORDS = 4
 
 template = """\
 /* Copyright (C) 2018 Red Hat
@@ -61,8 +61,11 @@ const nir_intrinsic_info nir_intrinsic_infos[nir_num_intrinsics] = {
 % endif
    .index_present = {
 % for i in range(INDEX_PRESENT_WORDS):
-% for j in range(len(opcode.indices)):
-      INDEX_PRESENT_WORD(${i}, NIR_INTRINSIC_${opcode.indices[j].name.upper()}) |
+% for index in opcode.indices:
+      INDEX_PRESENT_WORD(${i}, NIR_INTRINSIC_${index.name.upper()}) |
+% for k in range(1, index.size):
+      INDEX_PRESENT_WORD(${i}, NIR_INTRINSIC_${index.name.upper()}__WORD${k}) |
+% endfor
 % endfor
       0,
 % endfor

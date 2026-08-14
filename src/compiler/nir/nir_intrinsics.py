@@ -115,6 +115,8 @@ INTR_OPCODES = {}
 def index(c_data_type, name, size = 1):
     idx = Index(c_data_type, name, size)
     INTR_INDICES.append(idx)
+    for i in range(1, size):
+        INTR_INDICES.append(Index("int", f"{name}__word{i}", 1))
     globals()[name.upper()] = idx
 
 # Defines a new NIR intrinsic.  By default, the intrinsic will have no sources
