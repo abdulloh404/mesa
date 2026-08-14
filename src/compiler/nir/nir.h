@@ -2342,7 +2342,7 @@ extern const nir_intrinsic_info nir_intrinsic_infos[nir_num_intrinsics];
 static inline bool
 nir_intrinsic_info_has_index(nir_intrinsic_op op, nir_intrinsic_index_flag index)
 {
-   return nir_intrinsic_infos[op].index_map[index] > 0;
+   return BITSET_TEST(nir_intrinsic_infos[op].index_present, index);
 }
 
 static inline uint8_t
