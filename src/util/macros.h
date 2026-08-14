@@ -405,6 +405,24 @@ do {                       \
 #define IS_POT_NONZERO(v) ((v) != 0 && IS_POT(v))
 
 /** Set a single bit */
+#define BITFIELD8_BIT(b)      (UINT8_C(1) << (b))
+/** Set all bits up to excluding bit b */
+#define BITFIELD8_MASK(b)      \
+((b) == 8 ? (~UINT8_C(0)) : BITFIELD8_BIT((b) & 7) - 1)
+/** Set count bits starting from bit b  */
+#define BITFIELD8_RANGE(b, count) \
+    (BITFIELD8_MASK((b) + (count)) & ~BITFIELD8_MASK(b))
+
+/** Set a single bit */
+#define BITFIELD16_BIT(b)      (UINT16_C(1) << (b))
+/** Set all bits up to excluding bit b */
+#define BITFIELD16_MASK(b)      \
+    ((b) == 16 ? (~UINT16_C(0)) : BITFIELD16_BIT((b) & 15) - 1)
+/** Set count bits starting from bit b  */
+#define BITFIELD16_RANGE(b, count) \
+    (BITFIELD16_MASK((b) + (count)) & ~BITFIELD16_MASK(b))
+
+/** Set a single bit */
 #define BITFIELD_BIT(b)      (1u << (b))
 /** Set all bits up to excluding bit b */
 #define BITFIELD_MASK(b)      \
