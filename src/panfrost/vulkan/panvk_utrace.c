@@ -1,6 +1,7 @@
 /*
  * Copyright 2024 Google LLC
  * Copyright 2025 Arm Ltd.
+ * Copyright (C) 2026 NXP
  * SPDX-License-Identifier: MIT
  */
 
@@ -62,6 +63,14 @@ panvk_utrace_delete_buffer(struct u_trace_context *utctx, void *buffer)
    struct panvk_device *dev = to_dev(utctx);
    struct panvk_utrace_buf *buf = buffer;
 
+   /* The buffer may be NULL if its allocation failed at clone time (utrace
+    * copy heap exhausted); u_trace stores the NULL container and still frees
+    * it via u_trace_fini(). Nothing to release in that case. */
+   if (!buf) {
+      mesa_loge("utrace: no buffer to free (clone alloc had failed)");
+      return;
+   }
+
    simple_mtx_lock(&dev->utrace.copy_buf_heap_lock);
    util_vma_heap_free(&dev->utrace.copy_buf_heap, buf->dev, buf->size);
    simple_mtx_unlock(&dev->utrace.copy_buf_heap_lock);
@@ -81,6 +90,14 @@ panvk_utrace_read_ts(struct u_trace_context *utctx, void *timestamps,
    struct panvk_utrace_flush_data *data = flush_data;
 
    assert(props->timestamp_frequency);
+
+   /* The timestamp buffer may be NULL if its allocation failed at clone time
+    * (utrace copy heap exhausted). Such trace points have no valid timestamp. */
+   if (!buf) {
+      mesa_loge("utrace: missing timestamp buffer (clone alloc failed); "
+                "reporting no timestamp for this trace point");
+      return U_TRACE_NO_TIMESTAMP;
+   }
 
    /* wait for the submit */
    if (data->sync) {
@@ -105,6 +122,15 @@ panvk_utrace_get_data(struct u_trace_context *utctx, void *buffer,
                       uint64_t offset_B, uint32_t size_B)
 {
    const struct panvk_utrace_buf *buf = buffer;
+
+   /* The buffer may be NULL if its clone-time allocation failed (utrace copy
+    * heap exhausted). Report no data rather than dereferencing a NULL buffer. */
+   if (!buf) {
+      mesa_loge("utrace: missing indirect data buffer (clone alloc failed); "
+                "reporting no data for this trace point");
+      return NULL;
+   }
+
    return buf->host + offset_B;
 }
 
@@ -117,6 +143,15 @@ panvk_utrace_delete_flush_data(struct u_trace_context *utctx, void *flush_data)
       panvk_utrace_delete_buffer(utctx, data->clone_cs_root);
       data->clone_cs_root = NULL;
    }
+
+   /* Free any extra CS chunks allocated when the clone root buffer overflowed. */
+   while (data->extra_clone_cs_bufs) {
+      struct panvk_utrace_cs_buf_node *node = data->extra_clone_cs_bufs;
+      data->extra_clone_cs_bufs = node->next;
+      panvk_utrace_delete_buffer(utctx, node->buf);
+      free(node);
+   }
+
 
    if (data->free_self)
       free(data);
