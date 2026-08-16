@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2024 Tomeu Vizoso <tomeu@tomeuvizoso.net>
+ * Copyright (c) 2026 Jiaxing Hu <gahing@gahingwoo.com>
  * SPDX-License-Identifier: MIT
  */
 
@@ -179,7 +180,13 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
                   const struct pipe_ml_operation *poperation,
                   struct rkt_operation *operation)
 {
+   struct rkt_screen *screen = rkt_screen(subgraph->context->screen);
+
    operation->tasks = UTIL_DYNARRAY_INIT;
+
+   operation->soc = screen->soc;
+   operation->cbuf_banks = screen->cbuf_banks;
+   operation->cbuf_entries_per_bank = screen->cbuf_entries_per_bank;
 
    operation->depthwise = rkt_is_depthwise(poperation);
    operation->padding_top = poperation->conv.padding_top;
