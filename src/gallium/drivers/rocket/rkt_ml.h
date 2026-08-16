@@ -179,4 +179,18 @@ bool rkt_is_depthwise(const struct pipe_ml_operation *poperation);
 void rkt_dump_buffer(const uint8_t *ptr, char *name, int operation_nr,
                      int suboperation_nr, int offset, unsigned size);
 
+/*
+ * The lift, in the requant domain, that keeps a two sided result off the output
+ * stage's floor. rkt_fill_biases adds it to A and rkt_fill_regcmd takes the
+ * same amount back out of the output offset; the reasoning is at the former.
+ *
+ * It is the output zero point rather than a constant. A valid uint8 output
+ * means the requantised value lies in [-out_zp, 255 - out_zp], so out_zp is the
+ * smallest lift that clears the floor, and it is zero exactly where the floor
+ * could not have moved a pixel anyway. That matters because the lift costs a
+ * rounding: it enters A as an integer while out_zp/mult is not one, which is
+ * invisible on a single operation and accumulates along a chain.
+ */
+#define RKT_OUT_LIFT(out_zp) ((out_zp) > 0 ? (int32_t)(out_zp) : 0)
+
 #endif /* RKT_ML_H */
