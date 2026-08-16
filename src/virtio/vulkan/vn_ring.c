@@ -201,6 +201,8 @@ vn_ring_wait_seqno(struct vn_ring *ring, uint32_t seqno)
          vn_relax_fini(&relax_state);
          return;
       }
+      if (vn_relax_expired(&relax_state))
+         return;
       vn_relax(&relax_state);
    } while (true);
 }
@@ -464,8 +466,13 @@ vn_ring_submit_internal(struct vn_ring *ring,
    vn_ring_store_tail(ring);
    const VkRingStatusFlagsMESA status = vn_ring_load_status(ring);
    if (status & VK_RING_STATUS_FATAL_BIT_MESA) {
-      vn_log(NULL, "vn_ring_submit abort on fatal");
-      abort();
+      if (VN_DEBUG(ABORT)) {
+         vn_log(NULL, "vn_ring_submit abort on fatal");
+         abort();
+      } else {
+         vn_log(NULL, "vn_ring_submit fatal");
+         return false;
+      }
    }
 
    vn_ring_retire_submits(ring, cur_seqno);
@@ -656,6 +663,10 @@ vn_ring_submit_locked(struct vn_ring *ring,
                                 vn_cs_encoder_get_len(&local_enc));
    }
 
+   const VkRingStatusFlagsMESA status = vn_ring_load_status(ring);
+   if (status & VK_RING_STATUS_FATAL_BIT_MESA)
+      return VK_ERROR_DEVICE_LOST;
+
    vn_ring_submission_cleanup(&submit);
 
    if (ring_seqno)
@@ -733,6 +744,13 @@ vn_ring_submit_command(struct vn_ring *ring,
          submit->reply =
             VN_CS_DECODER_INITIALIZER(reply_ptr, submit->reply_size);
          vn_ring_wait_seqno(ring, submit->ring_seqno);
+
+         /* ring expired VK_ERROR_OUT_OF_HOST_MEMORY will be returned by venus-protocol */
+         if (!vn_ring_get_seqno_status(ring, submit->ring_seqno)) {
+            vn_renderer_shmem_unref(ring->instance->renderer,
+                                 submit->reply_shmem);
+            submit->reply_shmem = NULL;
+         }
       } else {
          vn_renderer_shmem_unref(ring->instance->renderer,
                                  submit->reply_shmem);

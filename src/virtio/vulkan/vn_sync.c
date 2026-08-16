@@ -517,8 +517,12 @@ vn_get_semaphore_counter_value(VkDevice dev_handle,
          VkResult result = vn_call_vkGetSemaphoreCounterValue(
             dev->primary_ring, dev_handle, sem_handle, out_value);
          if (result == VK_ERROR_DEVICE_LOST) {
-            vn_log(dev->instance, "aborting on sfb device lost");
-            abort();
+            if (VN_DEBUG(ABORT)) {
+               vn_log(dev->instance, "aborting on sfb device lost");
+               abort();
+            } else {
+               vn_log(dev->instance, "sfb device lost");
+            }
          }
          if (result != VK_SUCCESS)
             return result;
