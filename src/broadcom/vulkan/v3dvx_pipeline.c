@@ -372,15 +372,20 @@ pack_shader_state_record(struct v3dv_pipeline *pipeline)
    struct v3d_vs_prog_data *prog_data_vs_bin =
       pipeline->shared_data->variants[BROADCOM_SHADER_VERTEX_BIN]->prog_data.vs;
 
+
    bool point_size_in_shaded_vertex_data;
-   if (!pipeline->has_gs) {
-      struct v3d_vs_prog_data *prog_data_vs =
-         pipeline->shared_data->variants[BROADCOM_SHADER_VERTEX]->prog_data.vs;
-         point_size_in_shaded_vertex_data = prog_data_vs->writes_psiz;
-   } else {
+   if (pipeline->has_gs) {
       struct v3d_gs_prog_data *prog_data_gs =
          pipeline->shared_data->variants[BROADCOM_SHADER_GEOMETRY]->prog_data.gs;
-         point_size_in_shaded_vertex_data = prog_data_gs->writes_psiz;
+      point_size_in_shaded_vertex_data = prog_data_gs->writes_psiz;
+   } else if (pipeline->has_tess) {
+      struct v3d_tes_prog_data *prog_data_tes =
+         pipeline->shared_data->variants[BROADCOM_SHADER_TESS_EVAL]->prog_data.tes;
+      point_size_in_shaded_vertex_data = prog_data_tes->writes_psiz;
+   } else {
+      struct v3d_vs_prog_data *prog_data_vs =
+         pipeline->shared_data->variants[BROADCOM_SHADER_VERTEX]->prog_data.vs;
+      point_size_in_shaded_vertex_data = prog_data_vs->writes_psiz;
    }
 
    /* Note: we are not packing addresses, as we need the job (see

@@ -763,8 +763,10 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
         v3d_compute_vpm_config(&v3d->screen->devinfo,
                                v3d->prog.cs->prog_data.vs,
                                v3d->prog.vs->prog_data.vs,
+                               NULL, NULL, NULL, NULL,
                                v3d->prog.gs ? v3d->prog.gs_bin->prog_data.gs : NULL,
                                v3d->prog.gs ? v3d->prog.gs->prog_data.gs : NULL,
+                               0,
                                &vpm_cfg_bin,
                                &vpm_cfg);
 
