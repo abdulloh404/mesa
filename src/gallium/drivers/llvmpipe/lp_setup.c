@@ -856,7 +856,7 @@ lp_setup_set_vertex_info(struct lp_setup_context *setup,
 }
 
 
-void
+bool
 lp_setup_set_linear_mode(struct lp_setup_context *setup,
                          bool mode)
 {
@@ -871,6 +871,7 @@ lp_setup_set_linear_mode(struct lp_setup_context *setup,
 #else
    setup->permit_linear_rasterizer = false;
 #endif
+   return setup->permit_linear_rasterizer;
 }
 
 
