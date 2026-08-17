@@ -256,6 +256,11 @@ struct draw_context
     */
    uint32_t rast_limits[4];
 
+   /* Guardband factors derived from rast_limits and the current viewport.
+    * Same order as rast_limits[4].
+    */
+   float gb_factors[4];
+
    unsigned fpstate;      /**< saved FP state */
 
    bool quads_always_flatshade_last;

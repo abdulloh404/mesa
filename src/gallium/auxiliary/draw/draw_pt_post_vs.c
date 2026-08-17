@@ -175,6 +175,8 @@ draw_pt_post_vs_prepare(struct pt_post_vs *pvs,
          pvs->gb_factors[2] = pvs->gb_factors[3] = 0.5;
       }
 
+      memcpy(pvs->draw->gb_factors, pvs->gb_factors, sizeof(pvs->gb_factors));
+
       ASSIGN_4V(pvs->draw->plane[0], -pvs->gb_factors[0], 0, 0, 1);
       ASSIGN_4V(pvs->draw->plane[1],  pvs->gb_factors[1], 0, 0, 1);
       ASSIGN_4V(pvs->draw->plane[2], 0, -pvs->gb_factors[2], 0, 1);
