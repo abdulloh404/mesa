@@ -1109,49 +1109,43 @@ generate_viewport(struct draw_llvm *llvm,
                   LLVMValueRef context_ptr)
 {
    struct gallivm_state *gallivm = variant->gallivm;
-   struct lp_type f32_type = vs_type;
    const unsigned pos = llvm->draw->vs.position_output;
-   LLVMTypeRef vs_type_llvm = lp_build_vec_type(gallivm, vs_type);
+   struct lp_build_context vs_bld;
+   lp_build_context_init(&vs_bld, gallivm, vs_type);
+   LLVMTypeRef vs_type_llvm = vs_bld.vec_type;
    LLVMValueRef out3 = LLVMBuildLoad2(builder, vs_type_llvm, outputs[pos][3], ""); /*w0 w1 .. wn*/
-   LLVMValueRef const1 = lp_build_const_vec(gallivm, f32_type, 1.0);       /*1.0 1.0 1.0 1.0*/
    LLVMValueRef vp_ptr = draw_vs_jit_context_viewports(variant, context_ptr);
 
    /* We treat pipe_viewport_state as a float array */
    const int scale_index_offset = offsetof(struct pipe_viewport_state, scale) / sizeof(float);
    const int trans_index_offset = offsetof(struct pipe_viewport_state, translate) / sizeof(float);
 
-   /* for 1/w convention*/
-   out3 = LLVMBuildFDiv(builder, const1, out3, "");
+   /* for 1/w convention */
+   out3 = LLVMBuildFDiv(builder, vs_bld.one, out3, "");
    LLVMBuildStore(builder, out3, outputs[pos][3]);
 
-   LLVMTypeRef elem_type = lp_build_elem_type(gallivm, vs_type);
+   LLVMTypeRef elem_type = vs_bld.elem_type;
 
    /* Viewport Mapping */
    for (unsigned i = 0; i < 3; i++) {
       LLVMValueRef out = LLVMBuildLoad2(builder, vs_type_llvm, outputs[pos][i], ""); /*x0 x1 .. xn*/
-      LLVMValueRef scale;
-      LLVMValueRef trans;
-      LLVMValueRef scale_i;
-      LLVMValueRef trans_i;
-      LLVMValueRef index;
 
-      index = lp_build_const_int32(gallivm, i + scale_index_offset);
-      scale_i = LLVMBuildGEP2(builder, elem_type, vp_ptr, &index, 1, "");
+      LLVMValueRef index = lp_build_const_int32(gallivm, i + scale_index_offset);
+      LLVMValueRef scale_i = LLVMBuildGEP2(builder, elem_type, vp_ptr, &index, 1, "");
 
       index = lp_build_const_int32(gallivm, i + trans_index_offset);
-      trans_i = LLVMBuildGEP2(builder, elem_type, vp_ptr, &index, 1, "");
+      LLVMValueRef trans_i = LLVMBuildGEP2(builder, elem_type, vp_ptr, &index, 1, "");
 
-      scale = lp_build_broadcast(gallivm, vs_type_llvm,
-                                 LLVMBuildLoad2(builder, elem_type, scale_i, "scale"));
-      trans = lp_build_broadcast(gallivm, vs_type_llvm,
-                                 LLVMBuildLoad2(builder, elem_type, trans_i, "trans"));
+      LLVMValueRef scale = lp_build_broadcast(gallivm, vs_type_llvm,
+                                              LLVMBuildLoad2(builder, elem_type, scale_i, "scale"));
+      LLVMValueRef trans = lp_build_broadcast(gallivm, vs_type_llvm,
+                                              LLVMBuildLoad2(builder, elem_type, trans_i, "trans"));
 
-      /* divide by w */
-      out = LLVMBuildFMul(builder, out, out3, "");
-      /* mult by scale, add translation */
-      out = lp_build_fmuladd(builder, out, scale, trans);
+      /* divide by w, mult by scale, add translation */
+      out = lp_build_fmuladd(builder,
+                             LLVMBuildFMul(builder, out, out3, ""),
+                             scale, trans);
 
-      /* store transformed outputs */
       LLVMBuildStore(builder, out, outputs[pos][i]);
    }
 
@@ -1172,12 +1166,6 @@ generate_clipmask(struct draw_llvm *llvm,
                   bool *have_clipdist)
 {
    LLVMBuilderRef builder = gallivm->builder;
-   LLVMValueRef mask; /* stores the <nxi32> clipmasks */
-   LLVMValueRef test, temp;
-   LLVMValueRef zero, shift;
-   LLVMValueRef pos_x, pos_y, pos_z, pos_w;
-   LLVMValueRef cv_x, cv_y, cv_z, cv_w;
-   LLVMValueRef plane1, planes, plane_ptr;
    struct lp_type f32_type = vs_type;
    struct lp_type i32_type = lp_int_type(vs_type);
    const unsigned pos = llvm->draw->vs.position_output;
@@ -1201,10 +1189,10 @@ generate_clipmask(struct draw_llvm *llvm,
       ucp_enable = (1 << num_written_clipdistance) - 1;
    }
 
-   mask = lp_build_const_int_vec(gallivm, i32_type, 0);
-   temp = lp_build_const_int_vec(gallivm, i32_type, 0);
-   zero = lp_build_const_vec(gallivm, f32_type, 0);         /* 0.0f 0.0f 0.0f 0.0f */
-   shift = lp_build_const_int_vec(gallivm, i32_type, 1);    /* 1 1 1 1 */
+   LLVMValueRef mask = lp_build_const_int_vec(gallivm, i32_type, 0);  /* stores the <nxi32> clipmasks */
+   LLVMValueRef temp = lp_build_const_int_vec(gallivm, i32_type, 0);
+   LLVMValueRef zero = lp_build_const_vec(gallivm, f32_type, 0);      /* 0.0f 0.0f 0.0f 0.0f */
+   LLVMValueRef shift = lp_build_const_int_vec(gallivm, i32_type, 1); /* 1 1 1 1 */
 
    LLVMTypeRef vec_type = LLVMTypeOf(zero);
 
@@ -1212,11 +1200,12 @@ generate_clipmask(struct draw_llvm *llvm,
     * load clipvertex and position from correct locations.
     * if they are the same just load them once.
     */
-   pos_x = LLVMBuildLoad2(builder, vec_type, outputs[pos][0], ""); /*x0 x1 .. xn */
-   pos_y = LLVMBuildLoad2(builder, vec_type, outputs[pos][1], ""); /*y0 y1 .. yn */
-   pos_z = LLVMBuildLoad2(builder, vec_type, outputs[pos][2], ""); /*z0 z1 .. zn */
-   pos_w = LLVMBuildLoad2(builder, vec_type, outputs[pos][3], ""); /*w0 w1 .. wn */
+   LLVMValueRef pos_x = LLVMBuildLoad2(builder, vec_type, outputs[pos][0], ""); /*x0 x1 .. xn */
+   LLVMValueRef pos_y = LLVMBuildLoad2(builder, vec_type, outputs[pos][1], ""); /*y0 y1 .. yn */
+   LLVMValueRef pos_z = LLVMBuildLoad2(builder, vec_type, outputs[pos][2], ""); /*z0 z1 .. zn */
+   LLVMValueRef pos_w = LLVMBuildLoad2(builder, vec_type, outputs[pos][3], ""); /*w0 w1 .. wn */
 
+   LLVMValueRef cv_x, cv_y, cv_z, cv_w;
    if (clip_user && cv != pos) {
       cv_x = LLVMBuildLoad2(builder, vec_type, outputs[cv][0], ""); /*x0 x1 .. xn */
       cv_y = LLVMBuildLoad2(builder, vec_type, outputs[cv][1], ""); /*y0 y1 .. yn */
@@ -1228,6 +1217,8 @@ generate_clipmask(struct draw_llvm *llvm,
       cv_z = pos_z;
       cv_w = pos_w;
    }
+
+   LLVMValueRef test;
 
    /*
     * Cliptest, for hardwired planes.
@@ -1344,10 +1335,10 @@ generate_clipmask(struct draw_llvm *llvm,
 
             for (int i = 0; i < 4; ++i) {
                indices[2] = lp_build_const_int32(gallivm, i);
-               plane_ptr = LLVMBuildGEP2(builder, planes_type, planes_ptr, indices, 3, "");
-               plane1 = LLVMBuildLoad2(builder, vs_elem_type, plane_ptr,
-                                       (const char *[]){"plane_x", "plane_y", "plane_z", "plane_w"}[i]);
-               planes = lp_build_broadcast(gallivm, vs_type_llvm, plane1);
+               LLVMValueRef plane_ptr = LLVMBuildGEP2(builder, planes_type, planes_ptr, indices, 3, "");
+               LLVMValueRef plane1 = LLVMBuildLoad2(builder, vs_elem_type, plane_ptr,
+                                                    (const char *[]){"plane_x", "plane_y", "plane_z", "plane_w"}[i]);
+               LLVMValueRef planes = lp_build_broadcast(gallivm, vs_type_llvm, plane1);
                if (i == 0) {
                   sum = LLVMBuildFMul(builder, planes, cv_x, "");
                } else {
@@ -1363,6 +1354,7 @@ generate_clipmask(struct draw_llvm *llvm,
          }
       }
    }
+
    if (key->need_edgeflags) {
       /*
        * This isn't really part of clipmask but stored the same in vertex
@@ -1377,6 +1369,7 @@ generate_clipmask(struct draw_llvm *llvm,
       test = LLVMBuildAnd(builder, test, temp, "");
       mask = LLVMBuildOr(builder, mask, test, "");
    }
+
    return mask;
 }
 
@@ -2090,7 +2083,6 @@ draw_llvm_make_variant_key(struct draw_llvm *llvm, char *store, bool guard_band)
    key = (struct draw_llvm_variant_key *)store;
 
    memset(key, 0, offsetof(struct draw_llvm_variant_key, vertex_element[0]));
-
 
    /* will have to rig this up properly later */
    key->clip_xy = llvm->draw->clip_xy;

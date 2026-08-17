@@ -157,10 +157,11 @@ llvm_middle_end_prepare(struct draw_pt_middle_end *middle,
    const enum mesa_prim out_prim =
       gs ? gs->output_primitive : tes ? get_tes_output_prim(tes) :
       u_assembled_prim(in_prim);
-   unsigned point_line_clip = draw->rasterizer->fill_front == PIPE_POLYGON_MODE_POINT ||
-                              draw->rasterizer->fill_front == PIPE_POLYGON_MODE_LINE ||
-                              out_prim == MESA_PRIM_POINTS ||
-                              u_reduced_prim(out_prim) == MESA_PRIM_LINES;
+   const unsigned point_line_clip =
+      draw->rasterizer->fill_front == PIPE_POLYGON_MODE_POINT ||
+      draw->rasterizer->fill_front == PIPE_POLYGON_MODE_LINE ||
+      out_prim == MESA_PRIM_POINTS ||
+      u_reduced_prim(out_prim) == MESA_PRIM_LINES;
 
    fpme->input_prim = in_prim;
    fpme->opt = opt;
@@ -175,9 +176,9 @@ llvm_middle_end_prepare(struct draw_pt_middle_end *middle,
                            guard_band,
                            draw->bypass_viewport,
                            draw->rasterizer->clip_halfz,
-                           (draw->vs.edgeflag_output ? true : false));
+                           draw->vs.edgeflag_output);
 
-   draw_pt_so_emit_prepare(fpme->so_emit, (gs == NULL && tes == NULL));
+   draw_pt_so_emit_prepare(fpme->so_emit, !gs && !tes);
 
    if (!(opt & PT_PIPELINE)) {
       draw_pt_emit_prepare(fpme->emit, out_prim, max_vertices);

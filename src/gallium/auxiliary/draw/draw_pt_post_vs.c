@@ -150,10 +150,10 @@ draw_pt_post_vs_prepare(struct pt_post_vs *pvs,
 
    if (clip_xy && !guard_band) {
       pvs->flags |= DO_CLIP_XY;
-      ASSIGN_4V(pvs->draw->plane[0], -1,  0,  0, 1);
-      ASSIGN_4V(pvs->draw->plane[1],  1,  0,  0, 1);
-      ASSIGN_4V(pvs->draw->plane[2],  0, -1,  0, 1);
-      ASSIGN_4V(pvs->draw->plane[3],  0,  1,  0, 1);
+      ASSIGN_4V(pvs->draw->plane[0], -1,  0, 0, 1);
+      ASSIGN_4V(pvs->draw->plane[1],  1,  0, 0, 1);
+      ASSIGN_4V(pvs->draw->plane[2],  0, -1, 0, 1);
+      ASSIGN_4V(pvs->draw->plane[3],  0,  1, 0, 1);
    } else if (clip_xy && guard_band) {
       pvs->flags |= DO_CLIP_XY_GUARD_BAND;
 
