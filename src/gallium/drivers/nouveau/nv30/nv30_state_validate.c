@@ -85,9 +85,10 @@ nv30_validate_fb(struct nv30_context *nv30)
     * we can hack around this limitation by adjusting the viewport origin
     */
    if (nv30->state.rt_enable) {
-      int off = nv30_surface(nv30->fb_cbufs[0])->offset & 63;
+      struct pipe_surface *sf = nv30->fb_cbufs[0];
+      int off = nv30_layer_offset(sf->texture, sf->level, sf->first_layer) & 63;
       if (off) {
-         x += off / (util_format_get_blocksize(nv30->fb_cbufs[0]->format) * 2);
+         x += off / (util_format_get_blocksize(sf->format) * 2);
          w  = 16;
          h  = 2;
       }
@@ -115,60 +116,76 @@ nv30_validate_fb(struct nv30_context *nv30)
    PUSH_DATA (push, ((h - 1) << 16) | 0);
 
    if ((nv30->state.rt_enable & NV30_3D_RT_ENABLE_COLOR0) || fb->zsbuf.texture) {
-      struct nv30_surface *rsf = nv30_surface(nv30->fb_cbufs[0]);
-      struct nv30_surface *zsf = nv30_surface(nv30->fb_zsbuf);
+      struct pipe_surface *rsf = nv30->fb_cbufs[0];
+      struct pipe_surface *zsf = nv30->fb_zsbuf;
       struct nouveau_bo *rbo, *zbo;
 
       if (!rsf)      rsf = zsf;
       else if (!zsf) zsf = rsf;
-      rbo = nv30_miptree(rsf->base.texture)->base.bo;
-      zbo = nv30_miptree(zsf->base.texture)->base.bo;
+      rbo = nv30_miptree(rsf->texture)->base.bo;
+      zbo = nv30_miptree(zsf->texture)->base.bo;
+
+      uint32_t r_pitch = nv30_layer_pitch(rsf->texture, rsf);
+      uint32_t z_pitch = nv30_layer_pitch(zsf->texture, zsf);
+
+      uint32_t r_offset = nv30_layer_offset(rsf->texture, rsf->level, rsf->first_layer);
+      uint32_t z_offset = nv30_layer_offset(zsf->texture, zsf->level, zsf->first_layer);
 
       if (eng3d->oclass >= NV40_3D_CLASS) {
          BEGIN_NV04(push, NV40_3D(ZETA_PITCH), 1);
-         PUSH_DATA (push, zsf->pitch);
+         PUSH_DATA (push, z_pitch);
          BEGIN_NV04(push, NV40_3D(COLOR0_PITCH), 3);
-         PUSH_DATA (push, rsf->pitch);
+         PUSH_DATA (push, r_pitch);
       } else {
          BEGIN_NV04(push, NV30_3D(COLOR0_PITCH), 3);
-         PUSH_DATA (push, (zsf->pitch << 16) | rsf->pitch);
+         PUSH_DATA (push, (z_pitch << 16) | r_pitch);
       }
-      PUSH_MTHDl(push, NV30_3D(COLOR0_OFFSET), BUFCTX_FB, rbo, rsf->offset & ~63,
+
+      PUSH_MTHDl(push, NV30_3D(COLOR0_OFFSET), BUFCTX_FB, rbo, r_offset & ~63,
                        NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
-      PUSH_MTHDl(push, NV30_3D(ZETA_OFFSET), BUFCTX_FB, zbo, zsf->offset & ~63,
+      PUSH_MTHDl(push, NV30_3D(ZETA_OFFSET), BUFCTX_FB, zbo, z_offset & ~63,
                        NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
    }
 
    if (nv30->state.rt_enable & NV30_3D_RT_ENABLE_COLOR1) {
-      struct nv30_surface *sf = nv30_surface(nv30->fb_cbufs[1]);
-      struct nouveau_bo *bo = nv30_miptree(sf->base.texture)->base.bo;
+      struct pipe_surface *sf = nv30->fb_cbufs[1];
+      struct nouveau_bo *bo = nv30_miptree(sf->texture)->base.bo;
+
+      uint32_t pitch = nv30_layer_pitch(sf->texture, sf);
+      uint32_t offset = nv30_layer_offset(sf->texture, sf->level, sf->first_layer);
 
       BEGIN_NV04(push, NV30_3D(COLOR1_OFFSET), 2);
-      PUSH_MTHDl(push, NV30_3D(COLOR1_OFFSET), BUFCTX_FB, bo, sf->offset,
+      PUSH_MTHDl(push, NV30_3D(COLOR1_OFFSET), BUFCTX_FB, bo, offset,
                        NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
-      PUSH_DATA (push, sf->pitch);
+      PUSH_DATA (push, pitch);
    }
 
    if (nv30->state.rt_enable & NV40_3D_RT_ENABLE_COLOR2) {
-      struct nv30_surface *sf = nv30_surface(nv30->fb_cbufs[2]);
-      struct nouveau_bo *bo = nv30_miptree(sf->base.texture)->base.bo;
+      struct pipe_surface *sf = nv30->fb_cbufs[2];
+      struct nouveau_bo *bo = nv30_miptree(sf->texture)->base.bo;
+
+      uint32_t pitch = nv30_layer_pitch(sf->texture, sf);
+      uint32_t offset = nv30_layer_offset(sf->texture, sf->level, sf->first_layer);
 
       BEGIN_NV04(push, NV40_3D(COLOR2_OFFSET), 1);
-      PUSH_MTHDl(push, NV40_3D(COLOR2_OFFSET), BUFCTX_FB, bo, sf->offset,
+      PUSH_MTHDl(push, NV40_3D(COLOR2_OFFSET), BUFCTX_FB, bo, offset,
                        NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
       BEGIN_NV04(push, NV40_3D(COLOR2_PITCH), 1);
-      PUSH_DATA (push, sf->pitch);
+      PUSH_DATA (push, pitch);
    }
 
    if (nv30->state.rt_enable & NV40_3D_RT_ENABLE_COLOR3) {
-      struct nv30_surface *sf = nv30_surface(nv30->fb_cbufs[3]);
-      struct nouveau_bo *bo = nv30_miptree(sf->base.texture)->base.bo;
+      struct pipe_surface *sf = nv30->fb_cbufs[3];
+      struct nouveau_bo *bo = nv30_miptree(sf->texture)->base.bo;
+
+      uint32_t pitch = nv30_layer_pitch(sf->texture, sf);
+      uint32_t offset = nv30_layer_offset(sf->texture, sf->level, sf->first_layer);
 
       BEGIN_NV04(push, NV40_3D(COLOR3_OFFSET), 1);
-      PUSH_MTHDl(push, NV40_3D(COLOR3_OFFSET), BUFCTX_FB, bo, sf->offset,
+      PUSH_MTHDl(push, NV40_3D(COLOR3_OFFSET), BUFCTX_FB, bo, offset,
                        NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
       BEGIN_NV04(push, NV40_3D(COLOR3_PITCH), 1);
-      PUSH_DATA (push, sf->pitch);
+      PUSH_DATA (push, pitch);
    }
 }
 
