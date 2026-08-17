@@ -104,10 +104,10 @@ TAG(do_cliptest)(struct pt_post_vs *pvs,
          /* Do the hardwired planes first:
           */
          if (flags & DO_CLIP_XY_GUARD_BAND) {
-            if (!(-0.50 * position[0] + position[3] >= 0)) mask |= (1<<0);
-            if (!( 0.50 * position[0] + position[3] >= 0)) mask |= (1<<1);
-            if (!(-0.50 * position[1] + position[3] >= 0)) mask |= (1<<2);
-            if (!( 0.50 * position[1] + position[3] >= 0)) mask |= (1<<3);
+            if (!(-pvs->gb_factors[0] * position[0] + position[3] >= 0)) mask |= (1<<0);
+            if (!( pvs->gb_factors[1] * position[0] + position[3] >= 0)) mask |= (1<<1);
+            if (!(-pvs->gb_factors[2] * position[1] + position[3] >= 0)) mask |= (1<<2);
+            if (!( pvs->gb_factors[3] * position[1] + position[3] >= 0)) mask |= (1<<3);
          } else if (flags & DO_CLIP_XY) {
             if (!(-position[0] + position[3] >= 0)) mask |= (1<<0);
             if (!( position[0] + position[3] >= 0)) mask |= (1<<1);
