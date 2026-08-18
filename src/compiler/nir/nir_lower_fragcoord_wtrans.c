@@ -48,19 +48,26 @@ lower_fragcoord_wtrans(nir_builder *b, nir_intrinsic_instr *intr,
    }
    case nir_intrinsic_load_frag_coord:
       break;
+   case nir_intrinsic_load_input:
+   case nir_intrinsic_load_interpolated_input:
+      if (nir_intrinsic_io_semantics(intr).location == VARYING_SLOT_POS)
+         break;
+      FALLTHROUGH;
    default:
       return false;
    }
 
    /* W is not read. */
-   if (intr->def.num_components < 4)
+   int component = nir_intrinsic_has_component(intr) ?
+                      nir_intrinsic_component(intr) : 0;
+   if (component + intr->def.num_components < 4)
       return false;
 
    b->cursor = nir_after_instr(&intr->instr);
 
-   nir_def *invert = nir_frcp(b, nir_channel(b, &intr->def, 3));
+   nir_def *invert = nir_frcp(b, nir_channel(b, &intr->def, 3 - component));
 
-   nir_def *frag_coord = nir_vector_insert_imm(b, &intr->def, invert, 3);
+   nir_def *frag_coord = nir_vector_insert_imm(b, &intr->def, invert, 3 - component);
 
    nir_def_rewrite_uses_after(&intr->def, frag_coord);
 
