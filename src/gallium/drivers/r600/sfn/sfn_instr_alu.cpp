@@ -1577,6 +1577,9 @@ static bool
 emit_alu_f2i32_or_u32_eg(const nir_alu_instr& alu, EAluOp opcode, Shader& shader);
 
 static bool
+emit_u2u(const nir_alu_instr& alu, Shader& shader);
+
+static bool
 emit_alu_cube(const nir_alu_instr& alu, Shader& shader);
 
 static bool
@@ -1776,6 +1779,10 @@ AluInstr::from_nir(nir_alu_instr *alu, Shader& shader)
       return emit_alu_op1(*alu, op1_mov, shader);
    case nir_op_b2b32:
       return emit_alu_op1(*alu, op1_mov, shader);
+   case nir_op_u2u32:
+   case nir_op_u2u16:
+   case nir_op_u2u8:
+      return emit_u2u(*alu, shader);
    case nir_op_b2f32:
       return emit_alu_b2x(*alu, ALU_SRC_1, shader);
    case nir_op_b2i32:
@@ -1970,6 +1977,10 @@ AluInstr::from_nir(nir_alu_instr *alu, Shader& shader)
       return emit_create_vec(*alu, 3, shader);
    case nir_op_vec4:
       return emit_create_vec(*alu, 4, shader);
+   case nir_op_vec8:
+      return emit_create_vec(*alu, 8, shader);
+   case nir_op_vec16:
+      return emit_create_vec(*alu, 16, shader);
 
   case nir_op_cube_amd:
       return emit_alu_cube(*alu, shader);
@@ -2547,6 +2558,24 @@ emit_dot4(const nir_alu_instr& alu, int nelm, Shader& shader)
 }
 
 static bool
+emit_u2u(const nir_alu_instr& alu, Shader& shader)
+{
+   auto& value_factory = shader.value_factory();
+   auto dest = value_factory.dest(alu.def, 0, pin_free);
+   const unsigned bit_size = MIN2(alu.def.bit_size, nir_src_bit_size(alu.src[0].src));
+
+   assert(alu.def.bit_size <= 32 && nir_src_bit_size(alu.src[0].src) <= 32);
+
+   shader.emit_instruction(new AluInstr(op2_and_int,
+                                        dest,
+                                        value_factory.src(alu.src[0], 0),
+                                        value_factory.literal((1U << bit_size) - 1),
+                                        AluInstr::write));
+
+   return true;
+}
+
+static bool
 emit_fdph(const nir_alu_instr& alu, Shader& shader)
 {
    auto& value_factory = shader.value_factory();
@@ -2577,7 +2606,7 @@ emit_create_vec(const nir_alu_instr& instr, unsigned nc, Shader& shader)
 
    for (unsigned i = 0; i < nc; ++i) {
       auto src = value_factory.src(instr.src[i].src, instr.src[i].swizzle[0]);
-      auto dst = value_factory.dest(instr.def, i, pin_none);
+      auto dst = value_factory.dest(instr.def, i & 3, pin_none, 0xf, i & ~3);
       shader.emit_instruction(new AluInstr(op1_mov, dst, src, AluInstr::write));
    }
 

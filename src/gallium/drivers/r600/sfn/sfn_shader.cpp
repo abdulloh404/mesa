@@ -631,6 +631,8 @@ Shader::scan_instruction(nir_instr *instr)
    case nir_intrinsic_image_load:
    case nir_intrinsic_image_atomic:
    case nir_intrinsic_image_atomic_swap:
+   case nir_intrinsic_global_atomic:
+   case nir_intrinsic_global_atomic_swap:
       m_flags.set(sh_needs_sbo_ret_address);
       FALLTHROUGH;
    case nir_intrinsic_image_store:
@@ -1305,20 +1307,69 @@ Shader::emit_load_scratch(nir_intrinsic_instr *intr)
 
 bool Shader::emit_load_global(nir_intrinsic_instr *intr)
 {
-   auto dest = value_factory().dest_vec4(intr->def, pin_group);
+   static const RegisterVec4::Swizzle dest_load_swz[4] = {
+      {0, 7, 7, 7},
+      {0, 1, 7, 7},
+      {0, 1, 2, 7},
+      {0, 1, 2, 3}
+   };
+   static const EVTXDataFormat formats[3][4] = {
+      {fmt_8,  fmt_8_8,   fmt_8_8_8_8,     fmt_8_8_8_8    },
+      {fmt_16, fmt_16_16, fmt_16_16_16_16, fmt_16_16_16_16},
+      {fmt_32, fmt_32_32, fmt_32_32_32,    fmt_32_32_32_32}
+   };
+   const EVTXDataFormat *fmt;
+   unsigned num_components = intr->def.num_components;
+   unsigned num_vec4_parts = 4 * ((num_components + 3) / 4);
 
    auto src_value = value_factory().src(intr->src[0], 0);
-   auto src = src_value->as_register();
-   if (!src) {
-      src = value_factory().temp_register();
-      emit_instruction(new AluInstr(op1_mov, src, src_value, AluInstr::write));
-   }
-   auto load = new LoadFromBuffer(dest, {0,7,7,7}, src, 0, 1, NULL, fmt_32);
-   load->set_mfc(4);
-   load->set_num_format(vtx_nf_int);
-   load->reset_fetch_flag(FetchInstr::format_comp_signed);
+   auto src = value_factory().temp_register();
+   unsigned shift;
 
-   emit_instruction(load);
+   switch (intr->def.bit_size) {
+   case 8:
+      shift = 0;
+      break;
+   case 16:
+      shift = 1;
+      break;
+   case 64:
+      num_components *= 2;
+      num_vec4_parts = 4 * ((num_components + 3) / 4);
+      FALLTHROUGH;
+   default:
+      shift = 2;
+   }
+   fmt = formats[shift];
+
+   if (likely(shift))
+      emit_instruction(new AluInstr(op2_lshr_int,
+                                    src,
+                                    src_value,
+                                    value_factory().literal(shift),
+                                    AluInstr::write));
+   else
+      emit_instruction(new AluInstr(op1_mov, src, src_value, AluInstr::write));
+
+   for (unsigned k = 0; k < num_vec4_parts; k += 4) {
+      const unsigned comp_idx = MIN2(3, num_components - 1 - k);
+      auto dest = value_factory().dest_vec4_array(intr->def, pin_group, k);
+
+      auto load = new LoadFromBuffer(dest,
+                                     dest_load_swz[comp_idx],
+                                     src,
+                                     k * 4,
+                                     R600_OPENCL_GLOBAL_BUFFER_VFETCH,
+                                     NULL,
+                                     fmt[comp_idx]);
+
+      load->set_fetch_flag(FetchInstr::use_tc);
+      load->set_mfc(4);
+      load->set_num_format(vtx_nf_int);
+      load->reset_fetch_flag(FetchInstr::format_comp_signed);
+
+      emit_instruction(load);
+   }
    return true;
 }
 

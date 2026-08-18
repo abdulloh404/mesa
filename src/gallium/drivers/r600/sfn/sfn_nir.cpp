@@ -473,6 +473,42 @@ r600_get_scratch_size_align(const struct glsl_type *type,
 }
 
 static bool
+nir_lower_kernel_ubo_vec4_pass(nir_builder *b,
+                               nir_intrinsic_instr *intrin,
+                               UNUSED void *cb_data)
+{
+   if (intrin->intrinsic != nir_intrinsic_load_ubo_vec4 ||
+       nir_src_as_const_value(intrin->src[0]) == nullptr ||
+       nir_src_as_const_value(intrin->src[0])->u32 != 0)
+      return false;
+
+   b->cursor = nir_before_instr(&intrin->instr);
+
+   nir_def_rewrite_uses(
+      &intrin->def,
+      nir_load_r600_kernel_ubo_vec4(b,
+                                    intrin->num_components,
+                                    intrin->def.bit_size,
+                                    intrin->src[0].ssa,
+                                    intrin->src[1].ssa,
+                                    .base = nir_intrinsic_base(intrin),
+                                    .component = nir_intrinsic_component(intrin)));
+
+   nir_instr_remove(&intrin->instr);
+
+   return true;
+}
+
+static bool
+nir_lower_kernel_ubo_vec4(nir_shader *shader)
+{
+   return nir_shader_intrinsics_pass(shader,
+                                     nir_lower_kernel_ubo_vec4_pass,
+                                     nir_metadata_control_flow,
+                                     nullptr);
+}
+
+static bool
 r600_lower_shared_io_impl(nir_function_impl *impl)
 {
    nir_builder b = nir_builder_create(impl);
@@ -899,6 +935,10 @@ r600_lower_and_optimize_nir(nir_shader *sh,
    }
 
    NIR_PASS(_, sh, nir_lower_ubo_vec4);
+
+   if (sh->info.stage == MESA_SHADER_KERNEL)
+      NIR_PASS(_, sh, nir_lower_kernel_ubo_vec4);
+
    NIR_PASS(_, sh, r600_opt_indirect_fbo_loads);
 
    if (lower_64bit_io_to_vec2) {

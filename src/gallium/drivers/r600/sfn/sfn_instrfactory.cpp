@@ -122,18 +122,20 @@ InstrFactory::load_const(nir_load_const_instr *literal, Shader& shader)
 
    if (literal->def.bit_size == 64) {
       for (int i = 0; i < literal->def.num_components; ++i) {
-         auto dest0 = m_value_factory.dest(literal->def, 2 * i, pin_none);
+         const unsigned u = 2 * i;
+         auto dest0 = m_value_factory.dest(literal->def, u & 3, pin_none, 0xf, u & ~3);
          auto src0 = m_value_factory.literal(literal->value[i].u64 & 0xffffffff);
          shader.emit_instruction(new AluInstr(op1_mov, dest0, src0, AluInstr::write));
 
-         auto dest1 = m_value_factory.dest(literal->def, 2 * i + 1, pin_none);
+         const unsigned v = u + 1;
+         auto dest1 = m_value_factory.dest(literal->def, v & 3, pin_none, 0xf, v & ~3);
          auto src1 = m_value_factory.literal((literal->value[i].u64 >> 32) & 0xffffffff);
          shader.emit_instruction(new AluInstr(op1_mov, dest1, src1, AluInstr::write));
       }
    } else {
       Pin pin = literal->def.num_components == 1 ? pin_free : pin_none;
       for (int i = 0; i < literal->def.num_components; ++i) {
-         auto dest = m_value_factory.dest(literal->def, i, pin);
+         auto dest = m_value_factory.dest(literal->def, i & 3, pin, 0xf, i & ~3);
          uint32_t v = literal->value[i].i32;
          PVirtualValue src = nullptr;
          switch (v) {

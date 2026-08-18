@@ -134,20 +134,6 @@ static void evergreen_cs_set_vertex_buffer(struct r600_context *rctx,
 	r600_mark_atom_dirty(rctx, &state->atom);
 }
 
-static void evergreen_cs_set_constant_buffer(struct r600_context *rctx,
-					     unsigned cb_index,
-					     unsigned offset,
-					     unsigned size,
-					     struct pipe_resource *buffer)
-{
-	struct pipe_constant_buffer cb;
-	cb.buffer_size = size;
-	cb.buffer_offset = offset;
-	cb.buffer = buffer;
-	cb.user_buffer = NULL;
-
-	rctx->b.b.set_constant_buffer(&rctx->b.b, MESA_SHADER_COMPUTE, cb_index, &cb);
-}
 
 /* We need to define these R600 registers here, because we can't include
  * evergreend.h and r600d.h.
@@ -490,6 +476,7 @@ static void evergreen_set_global_binding(struct pipe_context *ctx,
 
 	if (!resources) {
 		/* XXX: Unset */
+		rctx->b.b.set_shader_buffers(ctx, MESA_SHADER_COMPUTE, R600_OPENCL_GLOBAL_BUFFER_RAT, 1, NULL, 0);
 		return;
 	}
 
@@ -520,11 +507,12 @@ static void evergreen_set_global_binding(struct pipe_context *ctx,
 		*(handles[i]) = util_cpu_to_le32(handle);
 	}
 
-	/* globals for writing */
-	evergreen_set_rat(rctx->cs_shader_state.shader, 0, pool->bo, 0, pool->size_in_dw * 4);
-	/* globals for reading */
-	evergreen_cs_set_vertex_buffer(rctx, 1, 0,
-				(struct pipe_resource*)pool->bo);
+	const struct pipe_shader_buffer rat = {
+		.buffer = &pool->bo->b.b,
+		.buffer_offset = 0,
+		.buffer_size = pool->size_in_dw * 4,
+	};
+	rctx->b.b.set_shader_buffers(ctx, MESA_SHADER_COMPUTE, R600_OPENCL_GLOBAL_BUFFER_RAT, 1, &rat, 0);
 }
 
 /**
