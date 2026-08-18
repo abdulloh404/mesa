@@ -77,7 +77,7 @@ struct wait_entry {
    uint32_t logical_events; /* use wait_event notion */
    uint8_t counters;        /* use counter_type notion */
    bool wait_on_read : 1;
-   uint8_t vmem_types : 4; /* use vmem_type notion. for counter_vm. */
+   uint8_t vmem_types : 5; /* use vmem_type notion. for counter_vm. */
    uint8_t vm_mask : 2;    /* which halves of the VGPR event_vmem uses */
 
    wait_entry(wait_event event_, wait_imm imm_, uint8_t counters_, bool wait_on_read_)
@@ -313,7 +313,7 @@ get_vmem_event(wait_ctx& ctx, Instruction* instr, uint8_t type)
    if (instr->definitions.empty() && ctx.gfx_level >= GFX10)
       return event_vmem_store;
    wait_event ev = event_vmem;
-   if (ctx.gfx_level >= GFX12 && type != vmem_plain)
+   if (ctx.gfx_level >= GFX12 && (type & (vmem_sampler | vmem_bvh)))
       ev = type == vmem_bvh ? event_vmem_bvh : event_vmem_sample;
    return ev;
 }
@@ -421,7 +421,8 @@ check_instr(wait_ctx& ctx, wait_imm& wait, Instruction* instr)
           * We can do this for GFX12 and different types for GFX11 if we know that the two
           * VMEM loads do not write the same register half or the same lanes.
           */
-         uint8_t vmem_type = get_vmem_type(instr, ctx.program->dev.has_point_sample_accel);
+         uint8_t vmem_type =
+            get_vmem_type(instr, ctx.program->dev.has_point_sample_accel, ctx.gfx_level);
          if (vmem_type) {
             wait_event event = get_vmem_event(ctx, instr, vmem_type);
             wait_type type = (wait_type)(ffs(ctx.info->get_counters_for_event(event)) - 1);
@@ -892,7 +893,7 @@ gen(Instruction* instr, wait_ctx& ctx)
    case Format::MIMG:
    case Format::GLOBAL:
    case Format::SCRATCH: {
-      uint8_t type = get_vmem_type(instr, ctx.program->dev.has_point_sample_accel);
+      uint8_t type = get_vmem_type(instr, ctx.program->dev.has_point_sample_accel, ctx.gfx_level);
       wait_event ev = get_vmem_event(ctx, instr, type);
       uint32_t mask = ev == event_vmem ? get_vmem_mask(ctx, instr) : 0;
 
