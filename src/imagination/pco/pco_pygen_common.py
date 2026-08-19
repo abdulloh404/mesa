@@ -411,7 +411,7 @@ def bit_struct(name, bit_set, field_mappings, data=None):
 
 # Op definitions.
 class Op(object):
-   def __init__(self, name, cname, bname, op_type, op_mods, cop_mods, op_mod_map, num_dests, num_srcs, dest_mods, cdest_mods, src_mods, csrc_mods, has_target_cf_node, builder_params):
+   def __init__(self, name, cname, bname, op_type, op_mods, cop_mods, op_mod_map, num_dests, num_srcs, src_mods, csrc_mods, has_target_cf_node, builder_params):
       self.name = name
       self.cname = cname
       self.bname = bname
@@ -421,8 +421,6 @@ class Op(object):
       self.op_mod_map = op_mod_map
       self.num_dests = num_dests
       self.num_srcs = num_srcs
-      self.dest_mods = dest_mods
-      self.cdest_mods = cdest_mods
       self.src_mods = src_mods
       self.csrc_mods = csrc_mods
       self.has_target_cf_node = has_target_cf_node
@@ -430,7 +428,7 @@ class Op(object):
 
 ops = {}
 
-def op(name, op_type, op_mods, num_dests, num_srcs, dest_mods, src_mods, has_target_cf_node):
+def op(name, op_type, op_mods, num_dests, num_srcs, src_mods, has_target_cf_node):
    assert name not in ops.keys(), f'Duplicate op "{name}".'
 
    _name = name.replace('.', '_')
@@ -438,7 +436,6 @@ def op(name, op_type, op_mods, num_dests, num_srcs, dest_mods, src_mods, has_tar
    bname = f'{prefix}_{_name}'
    cop_mods = 0 if not op_mods else ' | '.join([f'(1ULL << {op_mod.cname})' for op_mod in op_mods])
    op_mod_map = {op_mod.cname: index + 1 for index, op_mod in enumerate(op_mods)}
-   cdest_mods = {i: 0 if not destn_mods else ' | '.join([f'(1ULL << {ref_mod.cname})' for ref_mod in destn_mods]) for i, destn_mods in enumerate(dest_mods)}
    csrc_mods = {i: 0 if not srcn_mods else ' | '.join([f'(1ULL << {ref_mod.cname})' for ref_mod in srcn_mods]) for i, srcn_mods in enumerate(src_mods)}
 
    builder_params = ['', '', '', '', '', '', '']
@@ -486,15 +483,15 @@ def op(name, op_type, op_mods, num_dests, num_srcs, dest_mods, src_mods, has_tar
       builder_params[6] = ', mods'
 
 
-   op = Op(name, cname, bname, op_type, op_mods, cop_mods, op_mod_map, num_dests, num_srcs, dest_mods, cdest_mods, src_mods, csrc_mods, has_target_cf_node, builder_params)
+   op = Op(name, cname, bname, op_type, op_mods, cop_mods, op_mod_map, num_dests, num_srcs, src_mods, csrc_mods, has_target_cf_node, builder_params)
    ops[name] = op
    return op
 
-def pseudo_op(name, op_mods=[], num_dests=0, num_srcs=0, dest_mods=[], src_mods=[], has_target_cf_node=False):
-   return op(name, 'pseudo', op_mods, num_dests, num_srcs, dest_mods, src_mods, has_target_cf_node)
+def pseudo_op(name, op_mods=[], num_dests=0, num_srcs=0, src_mods=[], has_target_cf_node=False):
+   return op(name, 'pseudo', op_mods, num_dests, num_srcs, src_mods, has_target_cf_node)
 
-def hw_op(name, op_mods=[], num_dests=0, num_srcs=0, dest_mods=[], src_mods=[], has_target_cf_node=False):
-   return op(name, 'hw', op_mods, num_dests, num_srcs, dest_mods, src_mods, has_target_cf_node)
+def hw_op(name, op_mods=[], num_dests=0, num_srcs=0, src_mods=[], has_target_cf_node=False):
+   return op(name, 'hw', op_mods, num_dests, num_srcs, src_mods, has_target_cf_node)
 
-def hw_direct_op(name, op_mods=[], num_dests=0, num_srcs=0, dest_mods=[], src_mods=[], has_target_cf_node=False):
-   return op(name, 'hw_direct', op_mods, num_dests, num_srcs, dest_mods, src_mods, has_target_cf_node)
+def hw_direct_op(name, op_mods=[], num_dests=0, num_srcs=0, src_mods=[], has_target_cf_node=False):
+   return op(name, 'hw_direct', op_mods, num_dests, num_srcs, src_mods, has_target_cf_node)

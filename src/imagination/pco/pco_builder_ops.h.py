@@ -29,18 +29,6 @@ template = """/*
 
 /** Ref mod info. */
 static inline
-bool pco_instr_dest_has_mods(const pco_instr *instr, unsigned dest, uint64_t mod_bitset)
-{
-   const struct pco_op_info *info = &pco_op_info[instr->op];
-   if (info->num_dests == ~0)
-      return false;
-
-   assert(dest < info->num_dests);
-   assert(mod_bitset && util_last_bit64(mod_bitset) <= _PCO_REF_MOD_COUNT);
-   return (info->dest_mods[dest] & mod_bitset) == mod_bitset;
-}
-
-static inline
 bool pco_instr_src_has_mods(const pco_instr *instr, unsigned src, uint64_t mod_bitset)
 {
    if (!mod_bitset)
@@ -56,24 +44,12 @@ bool pco_instr_src_has_mods(const pco_instr *instr, unsigned src, uint64_t mod_b
 }
 
 static inline
-bool pco_instr_dest_has_mod(const pco_instr *instr, unsigned dest, enum pco_ref_mod mod)
-{
-   return pco_instr_dest_has_mods(instr, dest, BITFIELD64_BIT(mod));
-}
-
-static inline
 bool pco_instr_src_has_mod(const pco_instr *instr, unsigned src, enum pco_ref_mod mod)
 {
    return pco_instr_src_has_mods(instr, src, BITFIELD64_BIT(mod));
 }
 
 % for ref_mod in ref_mods.values():
-static inline
-bool pco_instr_dest_has_${ref_mod.t.tname}(const pco_instr *instr, unsigned dest)
-{
-   return pco_instr_dest_has_mod(instr, dest, ${ref_mod.cname});
-}
-
 static inline
 bool pco_instr_src_has_${ref_mod.t.tname}(const pco_instr *instr, unsigned src)
 {

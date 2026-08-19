@@ -129,7 +129,7 @@ typedef struct PACKED _pco_ref {
       } idx_reg;
    };
 
-   /** Source/destination modifiers. */
+   /** Source modifiers. */
    bool foneminus : 1;
    bool fclamp : 1;
    bool fflr : 1;
@@ -137,14 +137,15 @@ typedef struct PACKED _pco_ref {
    bool fneg : 1;
    bool iabs : 1;
    bool ineg : 1;
-   enum pco_elem elem : 4; /** .e0.e1.e2.e3 */
+   unsigned _pad : 1; /** Reserved. */
 
    unsigned chans : 10; /** Number of channels (1-1024). */
    enum pco_bits bits : 2; /** Bit width. */
    enum pco_ref_type type : 3; /** Reference type. */
-   enum pco_reg_class reg_class : 4; /** Register class. */
+   unsigned __pad : 1; /** Reserved. */
 
-   unsigned _pad : 2; /** Reserved. */
+   enum pco_reg_class reg_class : 4; /** Register class. */
+   unsigned ___pad : 4; /** Reserved. */
 } pco_ref;
 static_assert(sizeof(pco_ref) == 8, "sizeof(pco_ref) != 8");
 
@@ -401,7 +402,6 @@ struct pco_op_info {
    unsigned num_srcs; /** Number of sources. */
    uint64_t mods; /** Supported mods. */
    uint8_t mod_map[_PCO_OP_MOD_COUNT]; /** Index into pco_instr::mod. */
-   uint64_t dest_mods[_PCO_OP_MAX_DESTS]; /** Supported dest mods. */
    uint64_t src_mods[_PCO_OP_MAX_SRCS]; /** Supported source mods. */
    enum pco_op_type type; /** Op type. */
    bool has_target_cf_node; /** Set if op has a cf-node as a target. */
@@ -2251,7 +2251,7 @@ static inline enum pco_drc pco_ref_get_drc(pco_ref ref)
 static inline bool pco_ref_has_mods_set(pco_ref ref)
 {
    return ref.foneminus || ref.fclamp || ref.fabs || ref.fneg || ref.fflr ||
-          ref.iabs || ref.ineg ||(ref.elem != 0);
+          ref.iabs || ref.ineg;
 }
 
 /**
@@ -2747,7 +2747,6 @@ static inline pco_ref pco_ref_reset_mods(pco_ref ref)
    ref.fneg = false;
    ref.iabs = false;
    ref.ineg = false;
-   ref.elem = 0;
 
    return ref;
 }
@@ -2768,7 +2767,6 @@ static inline void pco_ref_xfer_mods(pco_ref *dest, pco_ref *source, bool reset)
    dest->fneg = source->fneg;
    dest->iabs = source->iabs;
    dest->ineg = source->ineg;
-   dest->elem = source->elem;
 
    if (reset)
       *source = pco_ref_reset_mods(*source);
@@ -2790,7 +2788,6 @@ static inline pco_ref pco_ref_copy_mods(pco_ref dest, pco_ref src)
    dest.fneg = src.fneg;
    dest.iabs = src.iabs;
    dest.ineg = src.ineg;
-   dest.elem = src.elem;
 
    return dest;
 }
@@ -2884,19 +2881,6 @@ static inline pco_ref pco_ref_ineg(pco_ref ref)
 }
 
 /**
- * \brief Updates a reference to set the element modifier.
- *
- * \param[in] ref Base reference.
- * \param[in] elem New element modifier.
- * \return Updated reference.
- */
-static inline pco_ref pco_ref_elem(pco_ref ref, enum pco_elem elem)
-{
-   ref.elem = elem;
-   return ref;
-}
-
-/**
  * \brief Updates a reference to set the number of channels.
  *
  * \param[in] ref Base reference.
@@ -2957,7 +2941,7 @@ static inline bool pco_ref_mods_are_equal(pco_ref ref0, pco_ref ref1)
    return (ref0.foneminus == ref1.foneminus) && (ref0.fclamp == ref1.fclamp) &&
           (ref0.fflr == ref1.fflr) && (ref0.fabs == ref1.fabs) &&
           (ref0.fneg == ref1.fneg) && (ref0.fabs == ref1.iabs) &&
-          (ref0.fneg == ref1.ineg) && (ref0.elem == ref1.elem);
+          (ref0.fneg == ref1.ineg);
 }
 
 /**

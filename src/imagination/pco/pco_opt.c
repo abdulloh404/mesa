@@ -376,8 +376,6 @@ static inline bool can_fwd_prop_src(const pco_instr *to_instr,
          return false;
       if (from->fneg && !pco_instr_src_has_fneg(to_instr, to_src_index))
          return false;
-      if (from->elem && !pco_instr_src_has_elem(to_instr, to_src_index))
-         return false;
    }
 
    /* TODO: Also need to consider whether the source can be represented in the

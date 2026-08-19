@@ -133,13 +133,6 @@ RM_FFLR = ref_mod('fflr', BaseType.bool)
 RM_IABS = ref_mod('iabs', BaseType.bool)
 RM_INEG = ref_mod('ineg', BaseType.bool)
 
-RM_ELEM = ref_mod_enum('elem', [
-   'e0',
-   'e1',
-   'e2',
-   'e3',
-], is_bitset=True)
-
 # Op mods.
 OM_EXEC_CND = op_mod_enum('exec_cnd', [
    ('e1_zx', ''),
@@ -153,6 +146,20 @@ OM_LP = op_mod('lp', BaseType.bool)
 OM_SCALE = op_mod('scale', BaseType.bool)
 OM_ROUNDZERO = op_mod('roundzero', BaseType.bool)
 OM_S = op_mod('s', BaseType.bool)
+OM_ELEM_MASK = op_mod_enum('elem_mask', [
+   'e0',
+   'e1',
+   'e2',
+   'e3',
+], is_bitset=True)
+
+OM_ELEM = op_mod_enum('elem', [
+   'e0',
+   'e1',
+   'e2',
+   'e3',
+])
+
 OM_TST_TYPE_MAIN = op_mod_enum('tst_type_main', [
    'f32',
    'u16',
@@ -359,32 +366,32 @@ OM_ALU_RPT1 = [OM_OLCHK, OM_EXEC_CND, OM_END, OM_ATOM]
 OM_ALU_ATOMEXT = [OM_OLCHK, OM_EXEC_CND, OM_END, OM_RPT]
 
 ## Main.
-O_FADD = hw_op('fadd', OM_ALU + [OM_FSAT], 1, 2, [], [[RM_FABS, RM_FNEG, RM_FFLR], [RM_FABS]])
-O_FMUL = hw_op('fmul', OM_ALU + [OM_FSAT], 1, 2, [], [[RM_FABS, RM_FNEG, RM_FFLR], [RM_FABS]])
-O_FMAD = hw_op('fmad', OM_ALU + [OM_FSAT, OM_LP], 1, 3, [], [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG, RM_FFLR]])
-O_FRCP = hw_op('frcp', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
-O_FRSQ = hw_op('frsq', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
-O_FLOG = hw_op('flog', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
-O_FLOGCN = hw_op('flogcn', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
-O_FEXP = hw_op('fexp', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
-O_FRED = hw_op('fred', OM_ALU + [OM_FRED_TYPE, OM_FRED_PART], 3, 3, [], [[RM_FABS, RM_FNEG]])
+O_FADD = hw_op('fadd', OM_ALU + [OM_FSAT], 1, 2, [[RM_FABS, RM_FNEG, RM_FFLR], [RM_FABS]])
+O_FMUL = hw_op('fmul', OM_ALU + [OM_FSAT], 1, 2, [[RM_FABS, RM_FNEG, RM_FFLR], [RM_FABS]])
+O_FMAD = hw_op('fmad', OM_ALU + [OM_FSAT, OM_LP], 1, 3, [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG, RM_FFLR]])
+O_FRCP = hw_op('frcp', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FRSQ = hw_op('frsq', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FLOG = hw_op('flog', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FLOGCN = hw_op('flogcn', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FEXP = hw_op('fexp', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FRED = hw_op('fred', OM_ALU + [OM_FRED_TYPE, OM_FRED_PART], 3, 3, [[RM_FABS, RM_FNEG]])
 O_FSINC = hw_op('fsinc', OM_ALU, 2, 1)
-O_MBYP = hw_op('mbyp', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
-O_FDSX = hw_op('fdsx', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
-O_FDSXF = hw_op('fdsxf', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
-O_FDSY = hw_op('fdsy', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
-O_FDSYF = hw_op('fdsyf', OM_ALU, 1, 1, [], [[RM_FABS, RM_FNEG]])
+O_MBYP = hw_op('mbyp', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FDSX = hw_op('fdsx', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FDSXF = hw_op('fdsxf', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FDSY = hw_op('fdsy', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FDSYF = hw_op('fdsyf', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
 O_PCK = hw_op('pck', OM_ALU + [OM_PCK_FMT, OM_ROUNDZERO, OM_SCALE], 1, 1)
 O_PCK_PROG = hw_op('pck.prog', OM_ALU + [OM_ROUNDZERO, OM_SCALE], 1, 2)
-O_ADD64_32 = hw_op('add64_32', OM_ALU + [OM_S], 2, 4, [], [[RM_IABS, RM_INEG], [], [RM_IABS, RM_INEG]])
-O_IMADD64 = hw_op('imadd64', OM_ALU + [OM_S], 2, 5, [], [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
-O_IMADD32 = hw_op('imadd32', OM_ALU + [OM_S], 1, 4, [], [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
-O_UNPCK = hw_op('unpck', OM_ALU + [OM_PCK_FMT, OM_ROUNDZERO, OM_SCALE], 1, 1, [], [[RM_ELEM]])
+O_ADD64_32 = hw_op('add64_32', OM_ALU + [OM_S], 2, 4, [[RM_IABS, RM_INEG], [], [RM_IABS, RM_INEG]])
+O_IMADD64 = hw_op('imadd64', OM_ALU + [OM_S], 2, 5, [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
+O_IMADD32 = hw_op('imadd32', OM_ALU + [OM_S], 1, 4, [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
+O_UNPCK = hw_op('unpck', OM_ALU + [OM_PCK_FMT, OM_ROUNDZERO, OM_SCALE, OM_ELEM], 1, 1)
 
-O_TST = hw_direct_op('tst', [OM_TST_OP_MAIN, OM_PHASE2END, OM_TST_TYPE_MAIN], 2, 2, [], [[RM_ELEM], [RM_ELEM]])
-O_MOVC = hw_direct_op('movc', [OM_PHASE2END], 2, 5, [[RM_ELEM]])
+O_TST = hw_direct_op('tst', [OM_TST_OP_MAIN, OM_PHASE2END, OM_TST_TYPE_MAIN, OM_ELEM], 2, 2)
+O_MOVC = hw_direct_op('movc', [OM_PHASE2END, OM_ELEM_MASK], 2, 5)
 
-O_MOVWM = hw_op('movwm', OM_ALU + [OM_PHASE2END], 1, 2, [[RM_ELEM]])
+O_MOVWM = hw_op('movwm', OM_ALU + [OM_PHASE2END, OM_ELEM_MASK], 1, 2)
 O_MOVS1 = hw_op('movs1', OM_ALU, 1, 1)
 
 # TODO
@@ -484,10 +491,10 @@ O_MUTEX = hw_op('mutex', [OM_MUTEX_OP], 0, 1)
 O_SAVL = hw_op('savl', [OM_EXEC_CND], 1, 0)
 
 # Combination (> 1 instructions per group).
-O_SCMP = hw_op('scmp', OM_ALU + [OM_TST_OP_MAIN], 1, 2, [], [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
-O_BCMP = hw_op('bcmp', OM_ALU + [OM_TST_OP_MAIN, OM_TST_TYPE_MAIN], 1, 2, [], [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
-O_BCSEL = hw_op('bcsel', OM_ALU, 1, 3, [], [[], [RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
-O_CSEL = hw_op('csel', OM_ALU + [OM_TST_OP_MAIN, OM_TST_TYPE_MAIN], 1, 3, [], [[], [RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
+O_SCMP = hw_op('scmp', OM_ALU + [OM_TST_OP_MAIN], 1, 2, [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
+O_BCMP = hw_op('bcmp', OM_ALU + [OM_TST_OP_MAIN, OM_TST_TYPE_MAIN], 1, 2, [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
+O_BCSEL = hw_op('bcsel', OM_ALU, 1, 3, [[], [RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
+O_CSEL = hw_op('csel', OM_ALU + [OM_TST_OP_MAIN, OM_TST_TYPE_MAIN], 1, 3, [[], [RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
 O_PSEL = hw_op('psel', OM_ALU, 1, 3)
 O_PSEL_TRIG = hw_op('psel_trig', OM_ALU, 1, 3)
 O_FSIGN = hw_op('fsign', OM_ALU, 1, 1)
@@ -495,13 +502,13 @@ O_ISIGN = hw_op('isign', OM_ALU, 1, 1)
 O_FCEIL = hw_op('fceil', OM_ALU, 1, 1)
 O_MIN = hw_op('min', OM_ALU + [OM_TST_TYPE_MAIN], 1, 2)
 O_MAX = hw_op('max', OM_ALU + [OM_TST_TYPE_MAIN], 1, 2)
-O_IADD32 = hw_op('iadd32', OM_ALU + [OM_S], 1, 3, [], [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
-O_IMUL32 = hw_op('imul32', OM_ALU + [OM_S], 1, 3, [], [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
+O_IADD32 = hw_op('iadd32', OM_ALU + [OM_S], 1, 3, [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
+O_IMUL32 = hw_op('imul32', OM_ALU + [OM_S], 1, 3, [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
 
 O_UADD_CARRY = hw_op('uadd_carry', OM_ALU, 2, 2)
 O_UADD_SAT = hw_op('uadd_sat', OM_ALU, 1, 3)
 
-O_TSTZ = hw_op('tstz', OM_ALU + [OM_TST_TYPE_MAIN], 2, 1, [], [[RM_ELEM]])
+O_TSTZ = hw_op('tstz', OM_ALU + [OM_TST_TYPE_MAIN, OM_ELEM], 2, 1)
 O_ST32 = hw_op('st32', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
 O_ST32_REGBL = hw_op('st32.regbl', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
 
@@ -520,7 +527,7 @@ O_LOGICAL_ATOMIC = hw_op('logical.atomic', OM_ALU_ATOMEXT + [OM_LOGIOP], 2, 2)
 
 O_FLUSH_P0 = hw_op('flush.p0', [OM_EXEC_CND, OM_END])
 
-O_MBYP2 = hw_op('mbyp2', OM_ALU, 2, 2, [], [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
+O_MBYP2 = hw_op('mbyp2', OM_ALU, 2, 2, [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
 
 # Pseudo-ops (unmapped).
 O_FNEG = pseudo_op('fneg', OM_ALU, 1, 1)

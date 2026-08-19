@@ -272,14 +272,14 @@ enum_map(OM_SHIFTOP.t, F_SHIFT2_OP, [
    ('asr_ftb', 'asr_ftb'),
 ])
 
-enum_map(RM_ELEM.t, F_UPCK_ELEM, [
+enum_map(OM_ELEM.t, F_UPCK_ELEM, [
    ('e0', 'e0'),
    ('e1', 'e1'),
    ('e2', 'e2'),
    ('e3', 'e3'),
-], pass_zero=0)
+])
 
-enum_map(RM_ELEM.t, F_MASKW0, [
+enum_map(OM_ELEM_MASK.t, F_MASKW0, [
    ('e0', 'e0'),
    ('e1', 'e1'),
    ('e2', 'e2'),
@@ -371,8 +371,8 @@ class OpRef(object):
 def SRC(index, mods=[]):
    return OpRef('src', index, mods)
 
-def DEST(index, mods=[]):
-   return OpRef('dest', index, mods)
+def DEST(index):
+   return OpRef('dest', index, [])
 
 encode_maps = {}
 group_maps = {}
@@ -445,7 +445,7 @@ def encode_map(op, encodings, op_ref_maps):
 
             if isinstance(mod, RefMod):
                # This is different from op mods, in that enum maps are *optional*.
-               assert (_origin.type == 'src' and mod in op.src_mods[_origin.index]) or (_origin.type == 'dest' and mod in op.dest_mods[_origin.index])
+               assert (_origin.type == 'src' and mod in op.src_mods[_origin.index]) or _origin.type == 'dest'
 
                enum_map_key = (mod.t, struct_field.type)
                if struct_field.type.base_type == BaseType.enum and enum_map_key in enum_maps.keys():
@@ -500,7 +500,7 @@ def encode_map(op, encodings, op_ref_maps):
                origin = f'{_origin.type}[{_origin.index}]'
 
                assert isinstance(mod, RefMod)
-               assert (_origin.type == 'src' and mod in op.src_mods[_origin.index]) or (_origin.type == 'dest' and mod in op.dest_mods[_origin.index])
+               assert (_origin.type == 'src' and mod in op.src_mods[_origin.index]) or _origin.type == 'dest'
                conds_variant += f'{{1}}->{origin}.{mod.t.tname} {cond}'
             elif isinstance(isa_op_cond, tuple) and len(isa_op_cond) == 2:
                if isinstance(isa_op_cond[0], OpMod):
@@ -683,7 +683,7 @@ def group_map(op, hdr, enc_ops, srcs=[], iss=[], dests=[]):
                if _ref.type == 'src':
                   assert all(mod in enc_op.src_mods[_ref.index] for mod in _ref.mods)
                else:
-                  assert all(mod in enc_op.dest_mods[_ref.index] for mod in _ref.mods)
+                  assert not _ref.mods
 
                for mod in _ref.mods:
                   origin = f'pco_ref_{mod.t.tname}({origin})'
@@ -794,7 +794,6 @@ def group_map(op, hdr, enc_ops, srcs=[], iss=[], dests=[]):
 
       dest_mappings.append(f'{{0}}->dests.{dest} = {{0}}->instrs[{phase}]->{origin};')
       dest_mappings.append(f'{{0}}->instrs[{phase}]->{origin} = pco_ref_io({io});')
-      dest_mappings.append(f'pco_ref_xfer_mods(&{{0}}->instrs[{phase}]->{origin}, &{{0}}->dests.{dest}, true);')
 
    if bool(dest_mappings):
       mapping_sets.append(dest_mappings);
@@ -1142,7 +1141,7 @@ encode_map(O_PCK_PROG,
 encode_map(O_UNPCK,
    encodings=[
       (I_UPCK, [
-         ('elem', (RM_ELEM, SRC(0))),
+         ('elem', OM_ELEM),
          ('scale_rtz', {'or': [OM_SCALE, OM_ROUNDZERO]}),
          ('pck_format', OM_PCK_FMT)
       ])
@@ -1157,7 +1156,7 @@ encode_map(O_TST,
          ('pwen', ('!pco_ref_is_null', DEST(1))),
          ('type', OM_TST_TYPE_MAIN),
          ('p2end', OM_PHASE2END),
-         ('elem', (RM_ELEM, SRC(0)))
+         ('elem', OM_ELEM)
       ]),
       (I_TST, [
          ('tst_op', OM_TST_OP_MAIN),
@@ -1167,8 +1166,7 @@ encode_map(O_TST,
          (OM_TST_TYPE_MAIN, '== PCO_TST_TYPE_MAIN_F32'),
          (OM_PHASE2END, '== false'),
          (OM_TST_TYPE_MAIN, '== PCO_TST_TYPE_MAIN_F32'),
-         (RM_ELEM, SRC(0), '== 0'),
-         (RM_ELEM, SRC(1), '== 0'),
+         (OM_ELEM, '== 0'),
       ])
    ],
    op_ref_maps=[('2_tst', ['ftt', ['p0', '_']], [['is1', '_'], ['is2', '_']])]
@@ -1179,7 +1177,7 @@ encode_map(O_MOVC,
       (I_MOVC_EXT, [
          ('movw0', ('pco_ref_get_movw01', SRC(1))),
          ('movw1', ('pco_ref_get_movw01', SRC(3))),
-         ('maskw0', (RM_ELEM, DEST(0))),
+         ('maskw0', OM_ELEM_MASK),
          ('aw', False),
          ('p2end', OM_PHASE2END)
       ]),
@@ -1187,7 +1185,7 @@ encode_map(O_MOVC,
          ('movw0', ('pco_ref_get_movw01', SRC(1))),
          ('movw1', ('pco_ref_get_movw01', SRC(3))),
       ], [
-         (RM_ELEM, DEST(0), '== 0b1111'),
+         (OM_ELEM_MASK, '== 0b1111'),
          (OM_PHASE2END, '== false'),
       ])
    ],
@@ -1203,7 +1201,7 @@ encode_map(O_MOVWM,
       (I_MOVC_EXT, [
          ('movw0', ('pco_ref_get_movw01', SRC(0))),
          ('movw1', 0),
-         ('maskw0', (RM_ELEM, DEST(0))),
+         ('maskw0', OM_ELEM_MASK),
          ('aw', True),
          ('p2end', OM_PHASE2END)
       ])

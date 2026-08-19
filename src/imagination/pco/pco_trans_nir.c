@@ -3079,7 +3079,7 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
       bool scale = util_format_is_unorm(fmt) || util_format_is_snorm(fmt);
       instr = pco_unpck(&tctx->b,
                         dest,
-                        pco_ref_elem(src[0], 0),
+                        src[0],
                         .rpt = chans,
                         .pck_fmt = pck_fmt,
                         .scale = scale);
@@ -3723,7 +3723,7 @@ trans_conv(trans_ctx *tctx, nir_op op, pco_ref dest, pco_ref src)
 
    return unpck ? pco_unpck(&tctx->b,
                             dest,
-                            pco_ref_elem(src, 0),
+                            src,
                             .pck_fmt = pck_fmt,
                             .roundzero = roundzero)
                 : pco_pck(&tctx->b,
@@ -4094,7 +4094,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
    case nir_op_unpack_half_2x16:
       instr = pco_unpck(&tctx->b,
                         dest,
-                        pco_ref_elem(src[0], 0),
+                        src[0],
                         .rpt = 2,
                         .pck_fmt = PCO_PCK_FMT_F16F16);
       break;
@@ -4111,7 +4111,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
    case nir_op_unpack_snorm_4x8:
       instr = pco_unpck(&tctx->b,
                         dest,
-                        pco_ref_elem(src[0], 0),
+                        src[0],
                         .rpt = 4,
                         .pck_fmt = PCO_PCK_FMT_S8888,
                         .scale = true);
@@ -4129,7 +4129,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
    case nir_op_unpack_unorm_4x8:
       instr = pco_unpck(&tctx->b,
                         dest,
-                        pco_ref_elem(src[0], 0),
+                        src[0],
                         .rpt = 4,
                         .pck_fmt = PCO_PCK_FMT_U8888,
                         .scale = true);
@@ -4147,7 +4147,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
    case nir_op_unpack_snorm_2x16:
       instr = pco_unpck(&tctx->b,
                         dest,
-                        pco_ref_elem(src[0], 0),
+                        src[0],
                         .rpt = 2,
                         .pck_fmt = PCO_PCK_FMT_S1616,
                         .scale = true);
@@ -4165,7 +4165,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
    case nir_op_unpack_unorm_2x16:
       instr = pco_unpck(&tctx->b,
                         dest,
-                        pco_ref_elem(src[0], 0),
+                        src[0],
                         .rpt = 2,
                         .pck_fmt = PCO_PCK_FMT_U1616,
                         .scale = true);

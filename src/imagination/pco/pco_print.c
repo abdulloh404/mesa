@@ -211,10 +211,6 @@ static void pco_print_ref_mods(pco_print_state *state, pco_ref ref)
       pco_printf(state, ".iabs");
    if (pco_ref_get_ineg(ref))
       pco_printf(state, ".ineg");
-
-   u_foreach_bit (e, ref.elem) {
-      pco_printf(state, ".e%u", e);
-   }
 }
 
 /**

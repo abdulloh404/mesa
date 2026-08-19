@@ -34,11 +34,6 @@ const struct pco_op_info pco_op_info[_PCO_OP_COUNT] = {
          [${mod}] = ${index},
 % endfor
       },
-      .dest_mods = {
-% for index, cdest_mods in op.cdest_mods.items():
-         [${index}] = ${cdest_mods},
-% endfor
-      },
       .src_mods = {
 % for index, csrc_mods in op.csrc_mods.items():
          [${index}] = ${csrc_mods},
