@@ -1691,37 +1691,32 @@ static inline pco_instr *pco_igrp_prev_instr(pco_instr *instr)
 }
 
 /* Debug printing helpers. */
-static inline bool pco_should_print_nir(nir_shader *nir)
+static inline bool pco_should_print_common(bool internal, mesa_shader_stage stage)
 {
-   if (!PCO_DEBUG_PRINT(NIR))
+   if (internal && !PCO_DEBUG_PRINT(INTERNAL))
       return false;
 
-   if (nir->info.internal && !PCO_DEBUG_PRINT(INTERNAL))
+   if (stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
       return false;
-
-   if (nir->info.stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
+   else if (stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
       return false;
-   else if (nir->info.stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (nir->info.stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
+   else if (stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
       return false;
 
    return true;
 }
 
+static inline bool pco_should_print_nir(nir_shader *nir)
+{
+   if (!PCO_DEBUG_PRINT(NIR))
+      return false;
+
+   return pco_should_print_common(nir->info.internal, nir->info.stage);
+}
+
 static inline bool pco_should_print_shader(pco_shader *shader)
 {
-   if (shader->is_internal && !PCO_DEBUG_PRINT(INTERNAL))
-      return false;
-
-   if (shader->stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
-      return false;
-   else if (shader->stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (shader->stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
-      return false;
-
-   return true;
+   return pco_should_print_common(shader->is_internal, shader->stage);
 }
 
 static inline bool pco_should_print_shader_pass(pco_shader *shader)
@@ -1729,17 +1724,7 @@ static inline bool pco_should_print_shader_pass(pco_shader *shader)
    if (!PCO_DEBUG_PRINT(PASSES))
       return false;
 
-   if (shader->is_internal && !PCO_DEBUG_PRINT(INTERNAL))
-      return false;
-
-   if (shader->stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
-      return false;
-   else if (shader->stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (shader->stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
-      return false;
-
-   return true;
+   return pco_should_print_common(shader->is_internal, shader->stage);
 }
 
 static inline bool pco_should_print_binary(pco_shader *shader)
@@ -1747,17 +1732,7 @@ static inline bool pco_should_print_binary(pco_shader *shader)
    if (!PCO_DEBUG_PRINT(BINARY))
       return false;
 
-   if (shader->is_internal && !PCO_DEBUG_PRINT(INTERNAL))
-      return false;
-
-   if (shader->stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
-      return false;
-   else if (shader->stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (shader->stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
-      return false;
-
-   return true;
+   return pco_should_print_common(shader->is_internal, shader->stage);
 }
 
 static inline bool pco_should_print_stats(pco_shader *shader)
@@ -1765,17 +1740,7 @@ static inline bool pco_should_print_stats(pco_shader *shader)
    if (!PCO_DEBUG_PRINT(STATS))
       return false;
 
-   if (shader->is_internal && !PCO_DEBUG_PRINT(INTERNAL))
-      return false;
-
-   if (shader->stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
-      return false;
-   else if (shader->stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (shader->stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
-      return false;
-
-   return true;
+   return pco_should_print_common(shader->is_internal, shader->stage);
 }
 
 /* Interface with NIR. */
