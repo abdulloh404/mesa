@@ -19,8 +19,10 @@
 
 #include "pvr_common.h"
 #include "pvr_csb.h"
-#include "pvr_pds.h"
 #include "util/shader_stats.h"
+
+#include "pdsc/pdsc.h"
+#include "pdsc/pdsc_isa_pack.h"
 
 struct pvr_suballoc_bo;
 
@@ -37,23 +39,8 @@ struct pvr_compute_shader_state {
    uint32_t coeff_update_shader_temps;
 };
 
-struct pvr_pds_attrib_program {
-   struct pvr_pds_info info;
-   /* The uploaded PDS program stored here only contains the code segment,
-    * meaning the data size will be 0, unlike the data size stored in the
-    * 'info' member above.
-    */
-   struct pvr_pds_upload program;
-};
-
 struct pvr_stage_allocation_descriptor_state {
    struct pvr_pds_upload pds_code;
-   /* Since we upload the code segment separately from the data segment
-    * pds_code->data_size might be 0 whilst
-    * pds_info->data_size_in_dwords might be >0 in the case of this struct
-    * referring to the code upload.
-    */
-   struct pvr_pds_info pds_info;
 
    /* Already setup compile time static consts. */
    struct pvr_suballoc_bo *static_consts;
@@ -63,12 +50,23 @@ struct pvr_vertex_shader_state {
    /* Pointer to a buffer object that contains the shader binary. */
    struct pvr_suballoc_bo *shader_bo;
 
-   struct pvr_pds_attrib_program
-      pds_attrib_programs[PVR_PDS_VERTEX_ATTRIB_PROGRAM_COUNT];
-
    struct pvr_pipeline_stage_state stage_state;
    /* FIXME: Move this into stage_state? */
    struct pvr_stage_allocation_descriptor_state descriptor_state;
+};
+
+typedef struct _pdsc_program pdsc_program;
+
+/* The maxium number of doutis allowed. */
+#define PVR_MAXIMUM_ITERATIONS 128
+
+struct pvr_varying_state {
+   pdsc_program *p;
+   unsigned num_iterations;
+   struct pdsc_douti_src0 douti[PVR_MAXIMUM_ITERATIONS];
+   bool has_z;
+   bool has_w;
+   bool has_pntc;
 };
 
 struct pvr_fragment_shader_state {
@@ -80,11 +78,7 @@ struct pvr_fragment_shader_state {
    struct pvr_stage_allocation_descriptor_state descriptor_state;
    enum ROGUE_TA_PASSTYPE pass_type;
 
-   struct pvr_pds_coeff_loading_program pds_coeff_program;
-   uint32_t *pds_coeff_program_buffer;
-
-   struct pvr_pds_kickusc_program pds_fragment_program;
-   uint32_t *pds_fragment_program_buffer;
+   struct pvr_varying_state varyings;
 
    bool is_passthrough;
 };
@@ -104,15 +98,6 @@ struct pvr_compute_pipeline {
    struct pvr_compute_shader_state shader_state;
    struct pvr_stage_allocation_descriptor_state descriptor_state;
 
-   struct pvr_pds_upload pds_cs_program;
-   struct pvr_pds_info pds_cs_program_info;
-
-   uint32_t *pds_cs_data_section;
-   uint32_t base_workgroup_data_patching_offset;
-   uint32_t num_workgroups_data_patching_offset;
-   uint32_t num_workgroups_indirect_src_patching_offset;
-   uint32_t num_workgroups_indirect_src_dma_patching_offset;
-
    /* Debug Info */
    struct pvr_stats *cs_stats;
    const char *cs_nir_str;
@@ -122,6 +107,7 @@ struct pvr_graphics_pipeline {
    struct pvr_pipeline base;
 
    struct vk_dynamic_graphics_state dynamic_state;
+   struct vk_vertex_input_state _dynamic_vi;
 
    /* Derived and other state */
    size_t stage_indices[MESA_SHADER_STAGES];

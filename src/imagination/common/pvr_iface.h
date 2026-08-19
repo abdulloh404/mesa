@@ -9,7 +9,7 @@
 /**
  * \file pvr_iface.h
  *
- * \brief USC program interface.
+ * \brief USC/PDS program interface.
  */
 
 /** Query availability shader data; shared registers. */
@@ -152,5 +152,19 @@ enum pvr_idfwdf_sr_data {
 #define PVR_FS_META_COLOR_WRITE_ENABLE_LENGTH 8U
 #define PVR_FS_META_SAMPLE_MASK_LENGTH 16U
 #define PVR_FS_META_ALPHA_TO_COVERAGE_LENGTH 1U
+/**/
+
+/** VDM ptemps. */
+enum pvr_vdm_ptemp {
+   PVR_VDM_PTEMP_BASE_VERTEX = 0,
+   PVR_VDM_PTEMP_BASE_INSTANCE = 1,
+   PVR_VDM_PTEMP_DRAW_INDEX = 3,
+   PVR_VDM_PTEMP_VIEW_INDEX_OUT = 4,
+};
+
+/** CDM ptemps. */
+enum pvr_cdm_ptemp {
+   PVR_CDM_PTEMP_FENCE = 0,
+};
 
 #endif /* PVR_IFACE_H */

@@ -63,7 +63,7 @@
 
 /* The limit is somewhat arbitrary, it just translates into more pds code
  * and larger arrays, 32 appears to be the popular (and highest choice) across
- * other implementations.
+ * other implementations. This is limited by the number of PDS constants.
  */
 #define PVR_MAX_VERTEX_INPUT_BINDINGS 16U
 

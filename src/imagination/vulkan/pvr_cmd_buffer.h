@@ -485,11 +485,6 @@ struct pvr_cmd_buffer_state {
 
    struct pvr_cmd_buffer_draw_state draw_state;
 
-   struct {
-      uint32_t code_offset;
-      const struct pvr_pds_info *info;
-   } pds_shader;
-
    const struct pvr_query_pool *query_pool;
    bool vis_test_enabled;
    uint32_t vis_reg;
@@ -497,6 +492,9 @@ struct pvr_cmd_buffer_state {
    struct util_dynarray query_indices;
 
    uint32_t max_shared_regs;
+
+   uint64_t cond_render_buffer_addr;
+   bool cond_render_invert;
 
    /* Address of data segment for vertex attrib upload program. */
    uint32_t pds_vertex_attrib_offset;
@@ -555,6 +553,8 @@ struct pvr_cmd_buffer {
    struct list_head bo_list;
 
    struct list_head sub_cmds;
+
+   struct vk_vertex_input_state _dynamic_vi;
 };
 
 VK_DEFINE_HANDLE_CASTS(pvr_cmd_buffer,
