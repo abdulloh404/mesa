@@ -193,7 +193,7 @@ cs_program_emit_regs(fd_cs &cs, struct kernel *kernel)
       v->constlen > 256 ? CONSTLEN_512 :
       (v->constlen > 192 ? CONSTLEN_256 :
       (v->constlen > 128 ? CONSTLEN_192 : CONSTLEN_128));
-   crb.add(A6XX_SP_CS_CNTL_1(.shared_size = shared_size, .constantrammode = mode));
+   crb.add(SP_CS_CNTL_1(CHIP, .shared_size = shared_size, .constantrammode = mode));
 
    if (CHIP == A6XX && a6xx_backend->info->props.has_lpac) {
       crb.add(HLSQ_CS_CTRL_REG1(CHIP, .shared_size = 1, .constantrammode = mode));

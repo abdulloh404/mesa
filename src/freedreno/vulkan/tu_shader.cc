@@ -2364,7 +2364,7 @@ tu6_emit_cs_config(struct tu_cs *cs,
       (v->constlen > 192 ? CONSTLEN_256 :
       (v->constlen > 128 ? CONSTLEN_192 : CONSTLEN_128));
    crb.add(
-      A6XX_SP_CS_CNTL_1(.shared_size = shared_size, .constantrammode = mode));
+      SP_CS_CNTL_1(CHIP, .shared_size = shared_size, .constantrammode = mode));
 
    if (CHIP == A6XX && cs->device->physical_device->info->props.has_lpac) {
       crb.add(HLSQ_CS_CTRL_REG1(CHIP, .shared_size = shared_size,
