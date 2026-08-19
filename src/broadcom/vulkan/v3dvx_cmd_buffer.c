@@ -2503,7 +2503,7 @@ emit_gs_shader_params(struct v3dv_job *job,
                       uint32_t gs_max_vpm_input_size_per_batch)
 {
    cl_emit(&job->indirect, TESSELLATION_GEOMETRY_SHADER_PARAMS, shader) {
-      shader.tcs_batch_flush_mode = V3D_TCS_FLUSH_MODE_FULLY_PACKED;
+      shader.tcs_batch_flush_mode = V3D_TCS_FLUSH_MODE_SINGLE_PATCH;
       shader.per_patch_data_column_depth = 1;
       shader.tcs_output_segment_size_in_sectors = 1;
       shader.tcs_output_segment_pack_mode = V3D_PACK_MODE_16_WAY;
@@ -2553,7 +2553,7 @@ emit_tes_gs_shader_params(struct v3dv_job *job,
       shader.gs_output_segment_pack_mode =
          simd_width_to_gs_pack_mode(MAX2(gs_simd, 1));
 
-      shader.tbg_max_patches_per_tcs_batch = 16;
+      shader.tbg_max_patches_per_tcs_batch = 1;
       shader.tbg_max_extra_vertex_segs_for_patches_after_first = 3;
       shader.tbg_min_tcs_output_segments_required_in_play =
          vpm_cfg->Tbg_min_tcs_segs;

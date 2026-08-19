@@ -3270,8 +3270,13 @@ compute_vpm_config_tess(struct v3d_device_info *devinfo,
 
    memset(vpm_cfg, 0, sizeof(vpm_cfg));
    vpm_cfg[phase].As = 1;
-
-
+   /* While there is a requirement that Vc >= [Vn / 16], this is
+    * always the case when tessellation is not present because in that
+    * case Vn can only be 6 at most (when input primitive is triangles
+    * with adjacency).
+    *
+    * We always choose Vc=2. We can't go lower than this due to GFXH-1744,
+    */
    assert(patch_control_points >= 1 && patch_control_points <= 32);
    vpm_cfg[phase].Vc = MAX2(2, DIV_ROUND_UP(patch_control_points, 16));
 
@@ -3281,8 +3286,8 @@ compute_vpm_config_tess(struct v3d_device_info *devinfo,
    vpm_cfg[phase].Ve = 3;
 
 
-   vpm_cfg[phase].Tbg_min_tcs_segs = 1;
-   vpm_cfg[phase].Tbg_min_patch_segs = 1;
+   vpm_cfg[phase].Tbg_min_tcs_segs = 2;
+   vpm_cfg[phase].Tbg_min_patch_segs = 2;
 
    /* Tessellation factors are produced at draw time, so pipeline creation
     * cannot know how much TES work each patch will generate.  Keep tess TPG
@@ -3292,12 +3297,12 @@ compute_vpm_config_tess(struct v3d_device_info *devinfo,
     * This is a scheduling cap, not storage for the complete tessellated
     * patch: TPG streams its output through the configured TES segments.
     */
-   vpm_cfg[phase].Tpg_max_patches = 1;
-   vpm_cfg[phase].Tpg_max_tcs_segs = 8;
-   vpm_cfg[phase].Tpg_min_tes_segs = 8;
+   vpm_cfg[phase].Tpg_max_patches = 2;
+   vpm_cfg[phase].Tpg_max_tcs_segs = 2;
+   vpm_cfg[phase].Tpg_min_tes_segs = 2;
 
    if (gs) {
-      vpm_cfg[phase].Gs = 1;
+      vpm_cfg[phase].Gs = 2;
       vpm_cfg[phase].Gd = gs->vpm_output_size;
       vpm_cfg[phase].gs_width = gs->simd_width;
       vpm_cfg[phase].Gv = 3;
@@ -3411,11 +3416,11 @@ compute_vpm_config_tess(struct v3d_device_info *devinfo,
 static void
 set_default_tess_config(struct vpm_config *cfg)
 {
-   cfg->Tbg_min_tcs_segs = 1;
-   cfg->Tbg_min_patch_segs = 1;
-   cfg->Tpg_max_patches = 16;
-   cfg->Tpg_max_tcs_segs = 8;
-   cfg->Tpg_min_tes_segs = 8;
+   cfg->Tbg_min_tcs_segs = 2;
+   cfg->Tbg_min_patch_segs = 2;
+   cfg->Tpg_max_patches = 2;
+   cfg->Tpg_max_tcs_segs = 2;
+   cfg->Tpg_min_tes_segs = 2;
 }
 
 bool
