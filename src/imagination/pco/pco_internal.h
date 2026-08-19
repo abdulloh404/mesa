@@ -69,6 +69,7 @@ enum pco_debug {
    PCO_DEBUG_GLOBAL_SHMEM = BITFIELD64_BIT(5),
    PCO_DEBUG_RA_FORCE_SPILL = BITFIELD64_BIT(6),
    PCO_DEBUG_RA_SKIP_OPT = BITFIELD64_BIT(7),
+   PCO_DEBUG_RA_SSA = BITFIELD_BIT(8), 
    PCO_DEBUG_NO_DMA_CACHE = BITFIELD64_BIT(8),
 };
 
@@ -262,6 +263,10 @@ typedef struct _pco_instr {
    union {
       struct list_head phi_srcs;
       pco_cf_node *target_cf_node;
+      /* Special case to allow for deferred phi src initialisation after all
+       * control flow nodes are translated.
+       */
+      nir_phi_instr *nir_phi;
    };
 
    /** Instruction flags/modifiers. */
@@ -1852,6 +1857,9 @@ bool pco_ra(pco_shader *shader);
 bool pco_schedule(pco_shader *shader);
 bool pco_shrink_vecs(pco_shader *shader);
 
+bool pco_ssa_ra(pco_shader *shader);
+bool pco_ssa_spill(pco_shader *shader);
+
 typedef enum {
    pco_nir_lower_null_descriptor_ubo = (1 << 0),
    pco_nir_lower_null_descriptor_ssbo = (1 << 1),
@@ -2456,6 +2464,7 @@ static inline pco_ref pco_ref_vreg(unsigned index)
  */
 static inline pco_ref pco_ref_new_vreg(pco_func *func)
 {
+   assert(!PCO_DEBUG(RA_SSA));
    return pco_ref_vreg(func->next_vreg++);
 }
 

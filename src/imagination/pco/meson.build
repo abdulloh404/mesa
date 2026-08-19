@@ -28,6 +28,7 @@ libpowervr_compiler_files = files(
   'pco_opt.c',
   'pco_print.c',
   'pco_ra.c',
+  'pco_ssa_ra.c',
   'pco_schedule.c',
   'pco_trans_nir.c',
   'pco_validate.c',
