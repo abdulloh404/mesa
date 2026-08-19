@@ -199,8 +199,8 @@ bool pco_const_imms(pco_shader *shader)
             pco_fflr(&b, dest, const_reg);
          } else {
             /* TODO: use floor and neg mods when support for > 1 is added. */
-            const_reg = pco_ref_flr(const_reg);
-            const_reg = pco_ref_neg(const_reg);
+            const_reg = pco_ref_fflr(const_reg);
+            const_reg = pco_ref_fneg(const_reg);
 
             pco_fadd(&b, dest, const_reg, pco_zero);
          }

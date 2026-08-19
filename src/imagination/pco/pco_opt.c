@@ -37,8 +37,8 @@ struct pco_opt_ctx {
  * \brief Prepares modifiers and their users for propagation.
  *
  * Instructions with commutative sources may use a modifier in the source which
- * can't have said modifier applied to it, e.g. fadd can have {abs,neg,flr} set
- * in src0, but src1 only supports abs.
+ * can't have said modifier applied to it, e.g. fadd can have {fabs,fneg,fflr}
+ * set in src0, but src1 only supports fabs.
  *
  * \param[in,out] shader PCO shader.
  * \param[in,out] ctx Shared optimization context.
@@ -52,7 +52,7 @@ static inline bool pco_opt_prep_mods(pco_shader *shader,
    util_dynarray_init(&ctx->mods, ctx->mem_ctx);
 
    /* TODO: support for more modifiers/ops. */
-   /* TODO: support cases where > 1 modifier can be applied (e.g. .abs.neg),
+   /* TODO: support cases where > 1 modifier can be applied (e.g. .fabs.fneg),
     * and where modifiers might need to be applied on more than one source.
     */
    pco_foreach_func_in_shader (func, shader) {
@@ -90,18 +90,18 @@ static inline bool pco_opt_prep_mods(pco_shader *shader,
 
             switch (mod->op) {
             case PCO_OP_FNEG:
-               match_has_mod = pco_instr_src_has_neg(instr, match_src_index);
-               other_has_mod = pco_instr_src_has_neg(instr, other_src_index);
+               match_has_mod = pco_instr_src_has_fneg(instr, match_src_index);
+               other_has_mod = pco_instr_src_has_fneg(instr, other_src_index);
                break;
 
             case PCO_OP_FABS:
-               match_has_mod = pco_instr_src_has_abs(instr, match_src_index);
-               other_has_mod = pco_instr_src_has_abs(instr, other_src_index);
+               match_has_mod = pco_instr_src_has_fabs(instr, match_src_index);
+               other_has_mod = pco_instr_src_has_fabs(instr, other_src_index);
                break;
 
             case PCO_OP_FFLR:
-               match_has_mod = pco_instr_src_has_flr(instr, match_src_index);
-               other_has_mod = pco_instr_src_has_flr(instr, other_src_index);
+               match_has_mod = pco_instr_src_has_fflr(instr, match_src_index);
+               other_has_mod = pco_instr_src_has_fflr(instr, other_src_index);
                break;
 
             default:
@@ -128,15 +128,15 @@ static inline bool pco_opt_prep_mods(pco_shader *shader,
          pco_ref src = mod->src[0];
          switch (mod->op) {
          case PCO_OP_FNEG:
-            src = pco_ref_neg(src);
+            src = pco_ref_fneg(src);
             break;
 
          case PCO_OP_FABS:
-            src = pco_ref_abs(src);
+            src = pco_ref_fabs(src);
             break;
 
          case PCO_OP_FFLR:
-            src = pco_ref_flr(src);
+            src = pco_ref_fflr(src);
             break;
 
          default:
@@ -173,7 +173,7 @@ static inline bool pco_opt_lower_mods(pco_shader *shader,
       pco_builder b =
          pco_builder_create(mod->parent_func, pco_cursor_before_instr(mod));
 
-      if (mod->src[0].flr)
+      if (mod->src[0].fflr)
          pco_fadd(&b, mod->dest[0], mod->src[0], pco_nzero);
       else
          pco_mbyp(&b, mod->dest[0], mod->src[0]);
@@ -366,15 +366,15 @@ static inline bool can_fwd_prop_src(const pco_instr *to_instr,
    /* See if the modifiers can be propagated. */
    unsigned to_src_index = to - to_instr->src;
    if (pco_ref_has_mods_set(*from)) {
-      if (from->oneminus && !pco_instr_src_has_oneminus(to_instr, to_src_index))
+      if (from->foneminus && !pco_instr_src_has_foneminus(to_instr, to_src_index))
          return false;
-      if (from->clamp && !pco_instr_src_has_clamp(to_instr, to_src_index))
+      if (from->fclamp && !pco_instr_src_has_fclamp(to_instr, to_src_index))
          return false;
-      if (from->flr && !pco_instr_src_has_flr(to_instr, to_src_index))
+      if (from->fflr && !pco_instr_src_has_fflr(to_instr, to_src_index))
          return false;
-      if (from->abs && !pco_instr_src_has_abs(to_instr, to_src_index))
+      if (from->fabs && !pco_instr_src_has_fabs(to_instr, to_src_index))
          return false;
-      if (from->neg && !pco_instr_src_has_neg(to_instr, to_src_index))
+      if (from->fneg && !pco_instr_src_has_fneg(to_instr, to_src_index))
          return false;
       if (from->elem && !pco_instr_src_has_elem(to_instr, to_src_index))
          return false;
@@ -416,12 +416,12 @@ static inline bool try_fwd_prop_instr(pco_instr **writes, pco_instr *instr)
 
       /* Propagate the source. */
       pco_ref repl = parent_instr->src[0];
-      if (psrc->flr)
-         repl = pco_ref_flr(repl);
-      else if (psrc->abs)
-         repl = pco_ref_abs(repl);
+      if (psrc->fflr)
+         repl = pco_ref_fflr(repl);
+      else if (psrc->fabs)
+         repl = pco_ref_fabs(repl);
 
-      repl.neg ^= psrc->neg;
+      repl.fneg ^= psrc->fneg;
 
       /* TODO: types? */
       *psrc = repl;
@@ -485,12 +485,12 @@ static inline bool try_prop_hw_comp(pco_ref src, pco_ref repl, pco_instr *from)
 
          /* Propagate the source. */
          pco_ref _repl = repl;
-         if (psrc->flr)
-            _repl = pco_ref_flr(_repl);
-         else if (psrc->abs)
-            _repl = pco_ref_abs(_repl);
+         if (psrc->fflr)
+            _repl = pco_ref_fflr(_repl);
+         else if (psrc->fabs)
+            _repl = pco_ref_fabs(_repl);
 
-         _repl.neg ^= psrc->neg;
+         _repl.fneg ^= psrc->fneg;
 
          /* TODO: types? */
          *psrc = _repl;

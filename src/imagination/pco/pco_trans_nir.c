@@ -34,9 +34,6 @@ typedef struct _trans_ctx {
    enum pco_cf_node_flag flag; /** Implementation-defined control-flow flag. */
    bool ftz32b;
    bool olchk;
-
-   BITSET_WORD *float_types; /** NIR SSA float vars. */
-   BITSET_WORD *int_types; /** NIR SSA int vars. */
 } trans_ctx;
 
 /* Forward declarations. */
@@ -66,7 +63,7 @@ static void split_dest_comps(trans_ctx *tctx, pco_instr *instr, pco_ref dest)
 
    for (unsigned u = 0; u < chans; ++u) {
       pco_ref comp = pco_ref_new_ssa(func, pco_ref_get_bits(dest), 1);
-      vec_info->comps[u] = pco_comp(&tctx->b, comp, dest, pco_ref_val16(u));
+      vec_info->comps[u] = pco_comp(&tctx->b, comp, dest, pco_ref_imm16(u));
    }
 
    _mesa_hash_table_u64_insert(func->vec_infos, dest.val, vec_info);
@@ -95,7 +92,7 @@ static inline pco_ref pco_ref_nir_src(const nir_src *src)
 }
 
 /**
- * \brief Translates a NIR def into a PCO reference with type information.
+ * \brief Translates a NIR def into a PCO reference.
  *
  * \param[in] def The nir def.
  * \param[in] tctx Translation context.
@@ -103,21 +100,11 @@ static inline pco_ref pco_ref_nir_src(const nir_src *src)
  */
 static inline pco_ref pco_ref_nir_def_t(const nir_def *def, trans_ctx *tctx)
 {
-   pco_ref ref = pco_ref_nir_def(def);
-
-   bool is_float = BITSET_TEST(tctx->float_types, def->index);
-   bool is_int = BITSET_TEST(tctx->int_types, def->index);
-
-   if (is_float)
-      ref.dtype = PCO_DTYPE_FLOAT;
-   else if (is_int)
-      ref.dtype = PCO_DTYPE_UNSIGNED;
-
-   return ref;
+   return pco_ref_nir_def(def);
 }
 
 /**
- * \brief Translates a NIR src into a PCO reference with type information.
+ * \brief Translates a NIR src into a PCO reference.
  *
  * \param[in] src The nir src.
  * \param[in] tctx Translation context.
@@ -129,7 +116,7 @@ static inline pco_ref pco_ref_nir_src_t(const nir_src *src, trans_ctx *tctx)
 }
 
 /**
- * \brief Translates a NIR alu src into a PCO reference with type information,
+ * \brief Translates a NIR alu src into a PCO reference,
  *        extracting from and/or building new vectors as needed.
  *
  * \param[in] src The nir src.
@@ -289,7 +276,7 @@ trans_store_output_vs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref src)
    const pco_range *range = &tctx->shader->data.vs.varyings[location];
    assert(component + chans <= range->count);
 
-   pco_ref vtxout_addr = pco_ref_val8(range->start + component);
+   pco_ref vtxout_addr = pco_ref_imm8(range->start + component);
    return pco_uvsw_write(&tctx->b, src, vtxout_addr, .rpt = chans);
 }
 
@@ -303,7 +290,7 @@ static pco_instr *trans_uvsw_write(trans_ctx *tctx,
    nir_src *noffset_src = &intr->src[0];
    /* TODO: support non-immediate uvsw variant. */
    assert(nir_src_is_const(*noffset_src));
-   pco_ref vtxout_addr = pco_ref_val8(nir_src_as_uint(*noffset_src));
+   pco_ref vtxout_addr = pco_ref_imm8(nir_src_as_uint(*noffset_src));
 
    return pco_uvsw_write(&tctx->b, data_src, vtxout_addr, .rpt = chans);
 }
@@ -354,7 +341,7 @@ static inline pco_instr *build_itr(pco_builder *b,
                                    bool d)
 {
    pco_func *func = pco_cursor_func(b->cursor);
-   pco_ref itr_count = pco_ref_val16(_itr_count);
+   pco_ref itr_count = pco_ref_imm16(_itr_count);
    bool p = !pco_ref_is_null(wcoeffs);
    pco_instr *instr = pco_instr_create(func, 1, 3 + p);
 
@@ -742,7 +729,7 @@ trans_store_output_fs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref src)
 
    pco_ref data_comp =
       pco_ref_new_ssa(tctx->func, pco_ref_get_bits(src), chans);
-   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_val16(2));
+   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
 
    pco_ref cov_mask_ss = pco_ref_new_ssa32(tctx->func);
    pco_savmsk(&tctx->b,
@@ -1278,7 +1265,7 @@ static pco_instr *trans_load_buffer(trans_ctx *tctx,
 
       /* Extract the dynamically indexed element. */
       dynidx_elem = pco_ref_new_ssa32(tctx->func);
-      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_val16(1));
+      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_imm16(1));
 
       /* Use element zero, then dynamically offset it later on. */
       elem = 0u;
@@ -1413,14 +1400,14 @@ static pco_instr *trans_store_global(trans_ctx *tctx,
    };
 
    pco_ref_new_ssa_addr_comps(tctx->func, addr_data_comps);
-   pco_comp(&tctx->b, addr_data_comps[0], addr_src, pco_ref_val16(0));
-   pco_comp(&tctx->b, addr_data_comps[1], addr_src, pco_ref_val16(1));
+   pco_comp(&tctx->b, addr_data_comps[0], addr_src, pco_ref_imm16(0));
+   pco_comp(&tctx->b, addr_data_comps[1], addr_src, pco_ref_imm16(1));
 
    pco_ref addr_data = pco_ref_new_ssa_addr_data(tctx->func, chans);
    pco_vec(&tctx->b, addr_data, ARRAY_SIZE(addr_data_comps), addr_data_comps);
 
    pco_ref data_comp = pco_ref_new_ssa(tctx->func, bits, chans);
-   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_val16(2));
+   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
 
    switch (bits) {
    case 32:
@@ -1464,7 +1451,7 @@ static pco_instr *trans_get_buffer_size(trans_ctx *tctx,
 
       /* Extract the dynamically indexed element. */
       dynidx_elem = pco_ref_new_ssa32(tctx->func);
-      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_val16(1));
+      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_imm16(1));
 
       /* Use element zero, then dynamically offset it later on. */
       elem = 0u;
@@ -1524,7 +1511,7 @@ static pco_instr *trans_store_buffer(trans_ctx *tctx,
 
       /* Extract the dynamically indexed element. */
       dynidx_elem = pco_ref_new_ssa32(tctx->func);
-      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_val16(1));
+      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_imm16(1));
 
       /* Use element zero, then dynamically offset it later on. */
       elem = 0u;
@@ -1610,7 +1597,7 @@ static pco_instr *trans_store_buffer(trans_ctx *tctx,
    pco_ref data_comp = pco_ref_new_ssa(tctx->func,
                                        pco_ref_get_bits(data_src),
                                        pco_ref_get_chans(data_src));
-   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_val16(2));
+   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
 
    switch (bits) {
    case 32:
@@ -1658,7 +1645,7 @@ static pco_instr *trans_atomic_buffer(trans_ctx *tctx,
 
       /* Extract the dynamically indexed element. */
       dynidx_elem = pco_ref_new_ssa32(tctx->func);
-      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_val16(1));
+      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_imm16(1));
 
       /* Use element zero, then dynamically offset it later on. */
       elem = 0u;
@@ -1856,7 +1843,7 @@ static pco_instr *trans_scratch(trans_ctx *tctx,
    pco_ref data_comp = pco_ref_new_ssa(tctx->func,
                                        pco_ref_get_bits(data_src),
                                        pco_ref_get_chans(data_src));
-   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_val16(2));
+   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
 
    return pco_st32(&tctx->b,
                    data_comp,
@@ -2453,7 +2440,7 @@ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
 
       /* Extract the dynamically indexed element. */
       dynidx_elem = pco_ref_new_ssa32(tctx->func);
-      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_val16(1));
+      pco_comp(&tctx->b, dynidx_elem, desc_elem_src, pco_ref_imm16(1));
 
       /* Use element zero, then dynamically offset it later on. */
       elem = 0u;
@@ -2801,7 +2788,7 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
 
       pco_ref data_comp =
          pco_ref_new_ssa(tctx->func, pco_ref_get_bits(src[0]), chans);
-      pco_comp(&tctx->b, data_comp, src[0], pco_ref_val16(2));
+      pco_comp(&tctx->b, data_comp, src[0], pco_ref_imm16(2));
 
       instr = pco_st32(&tctx->b,
                        data_comp,
@@ -2872,7 +2859,7 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
 
       pco_ref data_comp =
          pco_ref_new_ssa(tctx->func, pco_ref_get_bits(src[0]), chans);
-      pco_comp(&tctx->b, data_comp, src[0], pco_ref_val16(2));
+      pco_comp(&tctx->b, data_comp, src[0], pco_ref_imm16(2));
 
       instr = pco_st_tiled(&tctx->b,
                            data_comp,
@@ -3166,8 +3153,7 @@ try_collate_vec(pco_ref *src, pco_instr *from, pco_ref vec, unsigned vec_chans)
       unsigned comp_idx = pco_ref_get_imm(parent_instr->src[1]);
       ASSERTED unsigned chans = pco_ref_get_chans(comp_src);
 
-      /* TODO: can this be true? */
-      if (!pco_refs_are_equal(comp_src, vec, false))
+      if (!pco_refs_are_equal(comp_src, vec))
          return pco_ref_null();
 
       assert(chans == vec_chans);
@@ -3793,7 +3779,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       break;
 
    case nir_op_fsub:
-      instr = pco_fadd(&tctx->b, dest, pco_ref_neg(src[1]), src[0]);
+      instr = pco_fadd(&tctx->b, dest, pco_ref_fneg(src[1]), src[0]);
       break;
 
    case nir_op_fmul:
@@ -3825,7 +3811,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       break;
 
    case nir_op_fsat:
-      instr = pco_fadd(&tctx->b, dest, src[0], pco_zero, .sat = true);
+      instr = pco_fadd(&tctx->b, dest, src[0], pco_zero, .fsat = true);
       break;
 
    case nir_op_fsin:
@@ -3844,7 +3830,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
    case nir_op_ineg:
       instr = pco_iadd32(&tctx->b,
                          dest,
-                         pco_ref_neg(src[0]),
+                         pco_ref_ineg(src[0]),
                          pco_zero,
                          pco_ref_null(),
                          .s = true);
@@ -3853,7 +3839,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
    case nir_op_iabs:
       instr = pco_iadd32(&tctx->b,
                          dest,
-                         pco_ref_abs(src[0]),
+                         pco_ref_iabs(src[0]),
                          pco_zero,
                          pco_ref_null(),
                          .s = true);
@@ -3876,7 +3862,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
          pco_uadd_carry(&tctx->b,
                         dest_comps[0],
                         dest_comps[1],
-                        pco_ref_neg(src[1]),
+                        pco_ref_ineg(src[1]),
                         src[0]);
       }
 
@@ -3890,7 +3876,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
 
    case nir_op_usub_sat:
       instr =
-         pco_uadd_sat(&tctx->b, dest, pco_ref_neg(src[1]), src[0], pco_zero);
+         pco_uadd_sat(&tctx->b, dest, pco_ref_ineg(src[1]), src[0], pco_zero);
       break;
 
    case nir_op_uadd64_32: {
@@ -4101,6 +4087,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       instr = trans_min_max(tctx, alu->op, dest, src[0], src[1]);
       break;
 
+   /* TODO: construct all of these */
    case nir_op_pack_half_2x16:
       instr = pco_pck(&tctx->b,
                       dest,
@@ -4246,7 +4233,7 @@ static pco_instr *trans_const(trans_ctx *tctx, nir_load_const_instr *nconst)
 
       uint64_t val = nir_const_value_as_uint(nconst->value[0], num_bits);
       pco_ref imm =
-         pco_ref_imm(val, pco_bits(num_bits), pco_ref_get_dtype(dest));
+         pco_ref_imm(val, pco_bits(num_bits));
 
       /* Override to 32-bit. */
       dest = pco_ref_bits(dest, 32);
@@ -4261,7 +4248,7 @@ static pco_instr *trans_const(trans_ctx *tctx, nir_load_const_instr *nconst)
 
       uint64_t val = nir_const_value_as_uint(nconst->value[c], num_bits);
       pco_ref imm =
-         pco_ref_imm(val, pco_bits(num_bits), pco_ref_get_dtype(dest));
+         pco_ref_imm(val, pco_bits(num_bits));
 
       pco_movi32(&tctx->b, comps[c], imm);
    }
@@ -4290,7 +4277,7 @@ static pco_instr *trans_undef(trans_ctx *tctx, nir_undef_instr *undef)
    if (pco_ref_is_scalar(dest)) {
       assert(chans == 1);
 
-      pco_ref imm = pco_ref_imm(0, pco_bits(num_bits), pco_ref_get_dtype(dest));
+      pco_ref imm = pco_ref_imm(0, pco_bits(num_bits));
 
       return pco_movi32(&tctx->b, dest, imm);
    }
@@ -4486,16 +4473,8 @@ static pco_func *trans_func(trans_ctx *tctx, nir_function_impl *impl)
    /* TODO: Function parameter support. */
    assert(func->num_params == 0 && func->params == NULL);
 
-   /* Gather types. */
-   tctx->float_types = BITSET_RZALLOC(NULL, impl->ssa_alloc);
-   tctx->int_types = BITSET_RZALLOC(NULL, impl->ssa_alloc);
-   nir_gather_types(impl, tctx->float_types, tctx->int_types);
-
    tctx->flag = PCO_CF_NODE_FLAG_BODY;
    trans_cf_nodes(tctx, &func->cf_node, &func->body, &impl->body);
-
-   ralloc_free(tctx->float_types);
-   ralloc_free(tctx->int_types);
 
    return func;
 }

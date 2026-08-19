@@ -312,7 +312,7 @@ static void emit_copies(pco_builder *b,
          if (copy->done)
             continue;
 
-         if (pco_refs_are_equal(copy->src, copy->dest, true)) {
+         if (pco_refs_are_equal(copy->src, copy->dest)) {
             copy->done = true;
             continue;
          }
@@ -497,9 +497,6 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
       ctx->state = PCO_RA_CTX_STATE_DONE;
       return false;
    }
-
-   /* 64-bit vars should've been lowered by now. */
-   assert(!(used_bits & (1 << PCO_BITS_64)));
 
    /* TODO: support multiple bit sizes. */
    bool only_32bit = used_bits == (1 << PCO_BITS_32);
@@ -982,7 +979,7 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
 
                   pco_ref_xfer_mods(&src, psrc, false);
 
-                  /* if (!pco_refs_are_equal(src, dest, true)) */ {
+                  /* if (!pco_refs_are_equal(src, dest)) */ {
                      highest_temp =
                         MAX3(highest_temp,
                              pco_ref_is_temp(src) ? pco_ref_get_temp(src)
@@ -1117,7 +1114,7 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
       /* Drop no-ops. */
       if (instr->op == PCO_OP_MBYP &&
           (pco_ref_is_ssa(instr->src[0]) || pco_ref_is_vreg(instr->src[0])) &&
-          pco_refs_are_equal(instr->src[0], instr->dest[0], true)) {
+          pco_refs_are_equal(instr->src[0], instr->dest[0])) {
          pco_instr_delete(instr);
       }
    }

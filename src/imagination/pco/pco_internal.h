@@ -130,20 +130,21 @@ typedef struct PACKED _pco_ref {
    };
 
    /** Source/destination modifiers. */
-   bool oneminus : 1;
-   bool clamp : 1;
-   bool flr : 1;
-   bool abs : 1;
-   bool neg : 1;
+   bool foneminus : 1;
+   bool fclamp : 1;
+   bool fflr : 1;
+   bool fabs : 1;
+   bool fneg : 1;
+   bool iabs : 1;
+   bool ineg : 1;
    enum pco_elem elem : 4; /** .e0.e1.e2.e3 */
 
-   enum pco_dtype dtype : 2; /** Reference data-type. */
    unsigned chans : 10; /** Number of channels (1-1024). */
-   enum pco_bits bits : 3; /** Bit width. */
+   enum pco_bits bits : 2; /** Bit width. */
    enum pco_ref_type type : 3; /** Reference type. */
    enum pco_reg_class reg_class : 4; /** Register class. */
 
-   unsigned _pad : 1;
+   unsigned _pad : 2; /** Reserved. */
 } pco_ref;
 static_assert(sizeof(pco_ref) == 8, "sizeof(pco_ref) != 8");
 
@@ -1846,9 +1847,6 @@ static inline enum pco_bits pco_bits(unsigned bits)
    case 32:
       return PCO_BITS_32;
 
-   case 64:
-      return PCO_BITS_64;
-
    default:
       break;
    }
@@ -2019,17 +2017,6 @@ static inline pco_ref pco_ref_get_idx_pointee(pco_ref ref)
 }
 
 /**
- * \brief Returns the data type of a reference.
- *
- * \param[in] ref Reference.
- * \return Datatype.
- */
-static inline enum pco_dtype pco_ref_get_dtype(pco_ref ref)
-{
-   return ref.dtype;
-}
-
-/**
  * \brief Returns the number of channels for a reference type.
  *
  * \param[in] ref Reference.
@@ -2061,9 +2048,6 @@ static inline unsigned pco_ref_get_bits(pco_ref ref)
    case PCO_BITS_32:
       return 32;
 
-   case PCO_BITS_64:
-      return 64;
-
    default:
       break;
    }
@@ -2072,34 +2056,16 @@ static inline unsigned pco_ref_get_bits(pco_ref ref)
 }
 
 /**
- * \brief Returns the bit-sized value in an immediate reference.
+ * \brief Returns the value in an immediate reference.
  *
  * \param[in] ref Reference.
  * \return Immediate value.
  */
-static inline uint64_t pco_ref_get_imm(pco_ref ref)
+static inline uint32_t pco_ref_get_imm(pco_ref ref)
 {
    assert(pco_ref_is_imm(ref));
 
-   unsigned num_bits = pco_ref_get_bits(ref);
-
-   switch (ref.dtype) {
-   case PCO_DTYPE_FLOAT:
-      assert(num_bits == 32);
-      FALLTHROUGH;
-   case PCO_DTYPE_ANY:
-      FALLTHROUGH;
-   case PCO_DTYPE_UNSIGNED:
-      return ref.val & BITFIELD_MASK(num_bits);
-
-   case PCO_DTYPE_SIGNED:
-      return util_sign_extend(ref.val, num_bits);
-
-   default:
-      break;
-   }
-
-   UNREACHABLE("");
+   return ref.val;
 }
 
 /**
@@ -2206,6 +2172,19 @@ static inline enum pco_io pco_ref_get_io(pco_ref ref)
 }
 
 /**
+ * \brief Returns the SSA index of a reference type.
+ *
+ * \param[in] ref Reference.
+ * \return SSA index.
+ */
+static inline unsigned pco_ref_get_ssa_index(pco_ref ref)
+{
+   assert(pco_ref_is_ssa(ref));
+
+   return ref.val;
+}
+
+/**
  * \brief Returns the movw01 value of an I/O reference type.
  *
  * \param[in] ref Reference.
@@ -2271,8 +2250,85 @@ static inline enum pco_drc pco_ref_get_drc(pco_ref ref)
  */
 static inline bool pco_ref_has_mods_set(pco_ref ref)
 {
-   return ref.oneminus || ref.clamp || ref.abs || ref.neg || ref.flr ||
-          (ref.elem != 0);
+   return ref.foneminus || ref.fclamp || ref.fabs || ref.fneg || ref.fflr ||
+          ref.iabs || ref.ineg ||(ref.elem != 0);
+}
+
+/**
+ * \brief Returns the foneminus modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_foneminus(pco_ref ref)
+{
+   return ref.foneminus;
+}
+
+/**
+ * \brief Returns the fclamp modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_fclamp(pco_ref ref)
+{
+   return ref.fclamp;
+}
+
+/**
+ * \brief Returns the fabs modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_fabs(pco_ref ref)
+{
+   return ref.fabs;
+}
+
+/**
+ * \brief Returns the fneg modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_fneg(pco_ref ref)
+{
+   return ref.fneg;
+}
+
+/**
+ * \brief Returns the fflr modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_fflr(pco_ref ref)
+{
+   return ref.fflr;
+}
+
+/**
+ * \brief Returns the iabs modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_iabs(pco_ref ref)
+{
+   return ref.iabs;
+}
+
+/**
+ * \brief Returns the ineg modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_ineg(pco_ref ref)
+{
+   return ref.ineg;
 }
 
 /**
@@ -2587,15 +2643,13 @@ static inline pco_ref pco_ref_hwreg_idx_from(unsigned num, pco_ref ref)
  *
  * \param[in] val Immediate value.
  * \param[in] bits Immediate bit size.
- * \param[in] dtype Immediate datatype.
  * \return Immediate reference.
  */
 static inline pco_ref
-pco_ref_imm(uint32_t val, enum pco_bits bits, enum pco_dtype dtype)
+pco_ref_imm(uint32_t val, enum pco_bits bits)
 {
    return (pco_ref){
       .val = val,
-      .dtype = dtype,
       .bits = bits,
       .type = PCO_REF_TYPE_IMM,
    };
@@ -2609,7 +2663,7 @@ pco_ref_imm(uint32_t val, enum pco_bits bits, enum pco_dtype dtype)
  */
 static inline pco_ref pco_ref_imm8(uint8_t val)
 {
-   return pco_ref_imm(val, PCO_BITS_8, PCO_DTYPE_UNSIGNED);
+   return pco_ref_imm(val, PCO_BITS_8);
 }
 
 /**
@@ -2620,7 +2674,7 @@ static inline pco_ref pco_ref_imm8(uint8_t val)
  */
 static inline pco_ref pco_ref_imm16(uint16_t val)
 {
-   return pco_ref_imm(val, PCO_BITS_16, PCO_DTYPE_UNSIGNED);
+   return pco_ref_imm(val, PCO_BITS_16);
 }
 
 /**
@@ -2631,40 +2685,7 @@ static inline pco_ref pco_ref_imm16(uint16_t val)
  */
 static inline pco_ref pco_ref_imm32(uint32_t val)
 {
-   return pco_ref_imm(val, PCO_BITS_32, PCO_DTYPE_UNSIGNED);
-}
-
-/**
- * \brief Builds and returns an untyped 8-bit immediate reference.
- *
- * \param[in] val 8-bit immediate.
- * \return Immediate reference.
- */
-static inline pco_ref pco_ref_val8(uint8_t val)
-{
-   return pco_ref_imm(val, PCO_BITS_8, PCO_DTYPE_ANY);
-}
-
-/**
- * \brief Builds and returns an untyped 16-bit immediate reference.
- *
- * \param[in] val 16-bit immediate.
- * \return Immediate reference.
- */
-static inline pco_ref pco_ref_val16(uint16_t val)
-{
-   return pco_ref_imm(val, PCO_BITS_16, PCO_DTYPE_ANY);
-}
-
-/**
- * \brief Builds and returns an untyped 32-bit immediate reference.
- *
- * \param[in] val 32-bit immediate.
- * \return Immediate reference.
- */
-static inline pco_ref pco_ref_val32(uint32_t val)
-{
-   return pco_ref_imm(val, PCO_BITS_32, PCO_DTYPE_UNSIGNED);
+   return pco_ref_imm(val, PCO_BITS_32);
 }
 
 /**
@@ -2719,11 +2740,13 @@ static inline pco_ref pco_ref_drc(enum pco_drc drc)
  */
 static inline pco_ref pco_ref_reset_mods(pco_ref ref)
 {
-   ref.oneminus = false;
-   ref.clamp = false;
-   ref.flr = false;
-   ref.abs = false;
-   ref.neg = false;
+   ref.foneminus = false;
+   ref.fclamp = false;
+   ref.fflr = false;
+   ref.fabs = false;
+   ref.fneg = false;
+   ref.iabs = false;
+   ref.ineg = false;
    ref.elem = 0;
 
    return ref;
@@ -2738,11 +2761,13 @@ static inline pco_ref pco_ref_reset_mods(pco_ref ref)
  */
 static inline void pco_ref_xfer_mods(pco_ref *dest, pco_ref *source, bool reset)
 {
-   dest->oneminus = source->oneminus;
-   dest->clamp = source->clamp;
-   dest->flr = source->flr;
-   dest->abs = source->abs;
-   dest->neg = source->neg;
+   dest->foneminus = source->foneminus;
+   dest->fclamp = source->fclamp;
+   dest->fflr = source->fflr;
+   dest->fabs = source->fabs;
+   dest->fneg = source->fneg;
+   dest->iabs = source->iabs;
+   dest->ineg = source->ineg;
    dest->elem = source->elem;
 
    if (reset)
@@ -2750,65 +2775,111 @@ static inline void pco_ref_xfer_mods(pco_ref *dest, pco_ref *source, bool reset)
 }
 
 /**
- * \brief Updates a reference to set the oneminus modifier.
+ * \brief Copies reference mods, returning the updated reference.
+ *
+ * \param[in,out] dest Reference to transfer mods to.
+ * \param[in,out] src Reference to transfer mods from.
+ * \return Updated reference.
+ */
+static inline pco_ref pco_ref_copy_mods(pco_ref dest, pco_ref src)
+{
+   dest.foneminus = src.foneminus;
+   dest.fclamp = src.fclamp;
+   dest.fflr = src.fflr;
+   dest.fabs = src.fabs;
+   dest.fneg = src.fneg;
+   dest.iabs = src.iabs;
+   dest.ineg = src.ineg;
+   dest.elem = src.elem;
+
+   return dest;
+}
+
+/**
+ * \brief Updates a reference to set the foneminus modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_oneminus(pco_ref ref)
+static inline pco_ref pco_ref_foneminus(pco_ref ref)
 {
-   ref.oneminus = true;
+   ref.foneminus = true;
    return ref;
 }
 
 /**
- * \brief Updates a reference to set the clamp modifier.
+ * \brief Updates a reference to set the fclamp modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_clamp(pco_ref ref)
+static inline pco_ref pco_ref_fclamp(pco_ref ref)
 {
-   ref.clamp = true;
+   ref.fclamp = true;
    return ref;
 }
 
 /**
- * \brief Updates a reference to set the floor modifier.
+ * \brief Updates a reference to set the ffloor modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_flr(pco_ref ref)
+static inline pco_ref pco_ref_fflr(pco_ref ref)
 {
-   ref.flr = true;
-   ref.abs = false;
-   ref.neg = false;
+   ref.fflr = true;
+   ref.fabs = false;
+   ref.fneg = false;
    return ref;
 }
 
 /**
- * \brief Updates a reference to set the abs modifier.
+ * \brief Updates a reference to set the fabs modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_abs(pco_ref ref)
+static inline pco_ref pco_ref_fabs(pco_ref ref)
 {
-   ref.abs = true;
-   ref.neg = false;
+   ref.fabs = true;
+   ref.fneg = false;
    return ref;
 }
 
 /**
- * \brief Updates a reference to set the negate modifier.
+ * \brief Updates a reference to set the fnegate modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_neg(pco_ref ref)
+static inline pco_ref pco_ref_fneg(pco_ref ref)
 {
-   ref.neg = !ref.neg;
+   ref.fneg = !ref.fneg;
+   return ref;
+}
+
+/**
+ * \brief Updates a reference to set the iabs modifier.
+ *
+ * \param[in] ref Base reference.
+ * \return Updated reference.
+ */
+static inline pco_ref pco_ref_iabs(pco_ref ref)
+{
+   ref.iabs = true;
+   ref.ineg = false;
+   return ref;
+}
+
+/**
+ * \brief Updates a reference to set the inegate modifier.
+ *
+ * \param[in] ref Base reference.
+ * \return Updated reference.
+ */
+static inline pco_ref pco_ref_ineg(pco_ref ref)
+{
+   ref.ineg = !ref.ineg;
    return ref;
 }
 
@@ -2883,9 +2954,10 @@ static inline pco_ref pco_ref_offset(pco_ref ref, signed offset)
  */
 static inline bool pco_ref_mods_are_equal(pco_ref ref0, pco_ref ref1)
 {
-   return (ref0.oneminus == ref1.oneminus) && (ref0.clamp == ref1.clamp) &&
-          (ref0.flr == ref1.flr) && (ref0.abs == ref1.abs) &&
-          (ref0.neg == ref1.neg) && (ref0.elem == ref1.elem);
+   return (ref0.foneminus == ref1.foneminus) && (ref0.fclamp == ref1.fclamp) &&
+          (ref0.fflr == ref1.fflr) && (ref0.fabs == ref1.fabs) &&
+          (ref0.fneg == ref1.fneg) && (ref0.fabs == ref1.iabs) &&
+          (ref0.fneg == ref1.ineg) && (ref0.elem == ref1.elem);
 }
 
 /**
@@ -2893,12 +2965,11 @@ static inline bool pco_ref_mods_are_equal(pco_ref ref0, pco_ref ref1)
  *
  * \param[in] ref0 First reference.
  * \param[in] ref1 Second reference.
- * \param[in] ignore_dtype Whether to ignore the datatype.
  * \return True if both references are the same.
  */
 /* TODO: can this be simplified? */
 static inline bool
-pco_refs_are_equal(pco_ref ref0, pco_ref ref1, bool ignore_dtype)
+pco_refs_are_equal(pco_ref ref0, pco_ref ref1)
 {
    if (ref0.type != ref1.type)
       return false;
@@ -2920,9 +2991,6 @@ pco_refs_are_equal(pco_ref ref0, pco_ref ref1, bool ignore_dtype)
       return false;
 
    if (ref0.chans != ref1.chans)
-      return false;
-
-   if (!ignore_dtype && pco_ref_get_dtype(ref0) != pco_ref_get_dtype(ref1))
       return false;
 
    if (pco_ref_get_bits(ref0) != pco_ref_get_bits(ref1))
@@ -3120,13 +3188,13 @@ static inline bool pco_igrp_dests_unset(pco_igrp *igrp)
 static inline pco_instr *find_parent_instr_from(pco_ref src, pco_instr *from)
 {
    pco_foreach_instr_dest_ssa (pdest, from) {
-      if (pco_refs_are_equal(*pdest, src, false))
+      if (pco_refs_are_equal(*pdest, src))
          return from;
    }
 
    pco_foreach_instr_in_func_from_rev (instr, from) {
       pco_foreach_instr_dest_ssa (pdest, instr) {
-         if (pco_refs_are_equal(*pdest, src, false))
+         if (pco_refs_are_equal(*pdest, src))
             return instr;
       }
    }
@@ -3230,7 +3298,7 @@ static inline bool pco_should_skip_pass(const char *pass)
 #define pco_fone pco_ref_hwreg(64, PCO_REG_CLASS_CONST)
 
 /** Float -1. */
-#define pco_fnegone pco_ref_neg(pco_ref_hwreg(64, PCO_REG_CLASS_CONST))
+#define pco_fnegone pco_ref_fneg(pco_ref_hwreg(64, PCO_REG_CLASS_CONST))
 
 /** Float infinity. */
 #define pco_finf pco_ref_hwreg(142, PCO_REG_CLASS_CONST)

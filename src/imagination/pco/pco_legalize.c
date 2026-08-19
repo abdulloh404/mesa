@@ -470,7 +470,7 @@ static bool legalize_atomic_offset(pco_instr *instr)
    pco_ref value_swap = instr->src[2];
    pco_ref offset = instr->src[3];
 
-   assert(pco_refs_are_equal(shmem_dest, shmem_src, true));
+   assert(pco_refs_are_equal(shmem_dest, shmem_src));
 
    unsigned base = pco_ref_get_reg_index(shmem_src);
    bool is_large = !(base <= ROGUE_MAX_REG_OFFSET);
