@@ -42,7 +42,7 @@ pub mod v9 {
     use super::InvalidInstrError;
     use crate::isa_common::{EncodeError, TryDecode, TryEncode};
 
-    gen_isa_types!(9..=14);
+    gen_isa_types!(9..=15);
 
     trait FauSpecialPageResolver {
         type P0: TryDecode<u8> + std::fmt::Display;
@@ -389,7 +389,7 @@ pub mod v9 {
         Ok(())
     }
 
-    gen_isa_decode!(9..=14);
+    gen_isa_decode!(9..=15);
 }
 
 struct CFileWrapper(*mut FILE);

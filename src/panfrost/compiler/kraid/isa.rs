@@ -119,5 +119,5 @@ pub struct SrWriteLanes<L: Copy> {
 
 pub mod v9 {
     use kraid_proc_macros::*;
-    gen_isa_encode!(9..=14);
+    gen_isa_encode!(9..=15);
 }
