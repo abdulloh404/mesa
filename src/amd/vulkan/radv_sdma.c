@@ -961,6 +961,11 @@ static void
 radv_sdma_init_ds_clear_metadata(const struct radv_device *device, struct radv_cmd_stream *cs, struct radv_image *image,
                                  const VkImageSubresourceRange *range)
 {
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   if (pdev->info.gfx_level >= GFX13)
+      return;
+
    const uint32_t level_count = vk_image_subresource_level_count(&image->vk, range);
 
    if (range->aspectMask == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {

@@ -893,7 +893,7 @@ radv_image_alloc_values(const struct radv_device *device, struct radv_image *ima
    }
 
    if ((radv_image_has_dcc(image) && !image->support_comp_to_single) || radv_image_has_cmask(image) ||
-       radv_image_has_htile(image)) {
+       (pdev->info.gfx_level < GFX13 && radv_image_has_htile(image))) {
       image->clear_value_offset = image->size;
       image->size += 8 * image->vk.mip_levels;
    }
