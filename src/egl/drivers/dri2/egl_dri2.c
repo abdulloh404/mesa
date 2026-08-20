@@ -243,8 +243,11 @@ dri2_get_dri_config(struct dri2_egl_config *conf, EGLint surface_type,
 }
 
 static EGLBoolean
-dri2_match_config(const _EGLConfig *conf, const _EGLConfig *criteria)
+dri2_match_config(void *conf_void_ptr, void *criteria_void_ptr)
 {
+   const _EGLConfig *conf = (const _EGLConfig *)conf_void_ptr;
+   const _EGLConfig *criteria = (const _EGLConfig *)criteria_void_ptr;
+
 #ifdef HAVE_X11_PLATFORM
    if (conf->Display->Platform == _EGL_PLATFORM_X11 &&
        conf->AlphaSize > 0 &&
@@ -255,7 +258,7 @@ dri2_match_config(const _EGLConfig *conf, const _EGLConfig *criteria)
    if (_eglCompareConfigs(conf, criteria, NULL, EGL_FALSE) != 0)
       return EGL_FALSE;
 
-   if (!_eglMatchConfig(conf, criteria))
+   if (!_eglMatchConfig(conf_void_ptr, criteria_void_ptr))
       return EGL_FALSE;
 
    return EGL_TRUE;
