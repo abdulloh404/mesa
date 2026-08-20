@@ -2078,6 +2078,7 @@ static bool si_can_invalidate_texture(struct si_screen *sscreen, struct si_textu
                                       unsigned transfer_usage, const struct pipe_box *box)
 {
    return !tex->buffer.b.is_shared && !(tex->surface.flags & RADEON_SURF_IMPORTED) &&
+          tex->plane_index == 0 &&
           !(transfer_usage & PIPE_MAP_READ) && tex->buffer.b.b.last_level == 0 &&
           util_texrange_covers_whole_level(&tex->buffer.b.b, 0, box->x, box->y, box->z, box->width,
                                            box->height, box->depth);
