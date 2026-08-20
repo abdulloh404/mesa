@@ -460,6 +460,15 @@ ail_can_compress(enum pipe_format format, unsigned w_px, unsigned h_px,
           ail_effective_height_sa(h_px, sample_count_sa) >= 16;
 }
 
+/* Interchange cannot be used for Z/S buffers or array textures */
+static inline bool
+ail_can_interchange(enum pipe_format format, bool is_array)
+{
+   return !util_format_is_depth_or_stencil(format) &&
+          !util_format_is_compressed(format) &&
+          !is_array;
+}
+
 /* AGX compression mode for an uncompessed subtile. Frustratingly, this seems to
  * depend on the format. It is possible that modes are actual 8-bit structures
  * with multiple fields rather than plain enumerations.
