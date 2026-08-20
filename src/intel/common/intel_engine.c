@@ -21,6 +21,7 @@
  * IN THE SOFTWARE.
  */
 
+#include <stdbool.h>
 #include <stdlib.h>
 
 #include "util/macros.h"
@@ -43,18 +44,37 @@ intel_engine_get_info(int fd, enum intel_kmd_type type)
    }
 }
 
+bool
+intel_engine_matches(const struct intel_engine_class_instance *engine,
+                     struct intel_engine_filter filter)
+{
+   return engine->engine_class == filter.engine_class &&
+          (engine->capabilities & filter.caps_mask) == filter.caps_value;
+}
+
 int
-intel_engines_count(const struct intel_query_engine_info *info,
-                    enum intel_engine_class engine_class)
+intel_engines_count_matching(const struct intel_query_engine_info *info,
+                             struct intel_engine_filter filter)
 {
    int count = 0;
 
    for (int i = 0; i < info->num_engines; i++) {
-      if (info->engines[i].engine_class == engine_class)
+      if (intel_engine_matches(&info->engines[i], filter))
          count++;
    }
 
    return count;
+}
+
+int
+intel_engines_count(const struct intel_query_engine_info *info,
+                    enum intel_engine_class engine_class)
+{
+   const struct intel_engine_filter filter = {
+      .engine_class = engine_class,
+   };
+
+   return intel_engines_count_matching(info, filter);
 }
 
 const char *

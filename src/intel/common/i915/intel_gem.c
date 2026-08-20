@@ -54,7 +54,8 @@ bool
 i915_gem_create_context_engines(int fd,
                                 enum intel_gem_create_context_flags flags,
                                 const struct intel_query_engine_info *info,
-                                int num_engines, enum intel_engine_class *engine_classes,
+                                int num_engines,
+                                const struct intel_engine_filter *engines,
                                 uint32_t vm_id,
                                 uint32_t *context_id)
 {
@@ -73,27 +74,17 @@ i915_gem_create_context_engines(int fd,
       [INTEL_ENGINE_CLASS_VIDEO] = -1,
    };
 
-   int engine_counts[] = {
-      [INTEL_ENGINE_CLASS_RENDER] =
-         intel_engines_count(info, INTEL_ENGINE_CLASS_RENDER),
-      [INTEL_ENGINE_CLASS_COPY] =
-         intel_engines_count(info, INTEL_ENGINE_CLASS_COPY),
-      [INTEL_ENGINE_CLASS_COMPUTE] =
-         intel_engines_count(info, INTEL_ENGINE_CLASS_COMPUTE),
-      [INTEL_ENGINE_CLASS_VIDEO] =
-         intel_engines_count(info, INTEL_ENGINE_CLASS_VIDEO),
-   };
-
-   /* For each queue, we look for the next instance that matches the class we
-    * need.
+   /* For each queue, we look for the next instance that matches the class and
+    * the capabilities we need.
     */
    for (int i = 0; i < num_engines; i++) {
-      enum intel_engine_class engine_class = engine_classes[i];
+      const struct intel_engine_filter filter = engines[i];
+      const enum intel_engine_class engine_class = filter.engine_class;
       assert(engine_class == INTEL_ENGINE_CLASS_RENDER ||
              engine_class == INTEL_ENGINE_CLASS_COPY ||
              engine_class == INTEL_ENGINE_CLASS_COMPUTE ||
              engine_class == INTEL_ENGINE_CLASS_VIDEO);
-      if (engine_counts[engine_class] <= 0)
+      if (intel_engines_count_matching(info, filter) <= 0)
          return false;
 
       /* Run through the engines reported by the kernel looking for the next
@@ -105,7 +96,7 @@ i915_gem_create_context_engines(int fd,
          int *idx = &last_engine_idx[engine_class];
          if (++(*idx) >= info->num_engines)
             *idx = 0;
-         if (info->engines[*idx].engine_class == engine_class) {
+         if (intel_engine_matches(&info->engines[*idx], filter)) {
             engine_instance = info->engines[*idx].engine_instance;
             break;
          }

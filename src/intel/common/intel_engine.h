@@ -27,15 +27,32 @@
 
 #include "intel/dev/intel_device_info.h"
 #include "intel/dev/intel_kmd.h"
+#include "util/macros.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/* Per engine capabilities reported by the KMD. */
+enum intel_engine_capability {
+   /* Video engine with an HCP block (HEVC and VP9). */
+   INTEL_ENGINE_CAPABILITY_HEVC = BITFIELD_BIT(0),
+};
+
 struct intel_engine_class_instance {
    enum intel_engine_class engine_class;
    uint16_t engine_instance;
    uint16_t gt_id;
+   uint64_t capabilities;
+};
+
+/* Matches the engines of engine_class with
+ * (capabilities & caps_mask) == caps_value.
+ */
+struct intel_engine_filter {
+   enum intel_engine_class engine_class;
+   uint64_t caps_mask;
+   uint64_t caps_value;
 };
 
 struct intel_query_engine_info {
@@ -47,6 +64,10 @@ struct intel_query_engine_info *
 intel_engine_get_info(int fd, enum intel_kmd_type type);
 int intel_engines_count(const struct intel_query_engine_info *info,
                         enum intel_engine_class engine_class);
+int intel_engines_count_matching(const struct intel_query_engine_info *info,
+                                 struct intel_engine_filter filter);
+bool intel_engine_matches(const struct intel_engine_class_instance *engine,
+                          struct intel_engine_filter filter);
 const char *intel_engines_class_to_string(enum intel_engine_class engine_class);
 
 /* Taking into consideration KMD, platform and debug options check for

@@ -92,6 +92,9 @@ xe_engine_get_info(int fd)
       intel_engine->engine_class = xe_engine_class_to_intel(xe_engine->engine_class);
       intel_engine->engine_instance = xe_engine->engine_instance;
       intel_engine->gt_id = xe_engine->gt_id;
+      /* Xe reports no engine capabilities, all its video engines have HCP. */
+      if (intel_engine->engine_class == INTEL_ENGINE_CLASS_VIDEO)
+         intel_engine->capabilities |= INTEL_ENGINE_CAPABILITY_HEVC;
    }
 
    intel_engines_info->num_engines = xe_engines->num_engines;
