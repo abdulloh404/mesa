@@ -190,13 +190,20 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
       bind_state->push_constants_state = ANV_STATE_NULL;
    }
 
-   anv_cmd_buffer_dirty_descriptors(
-      cmd_buffer,
-      genX(cmd_buffer_flush_push_descriptors)(cmd_buffer, bind_state),
-      "dirty compute descriptor");
+   VkShaderStageFlags push_descriptor_surface_dirty;
+   VkShaderStageFlags push_descriptor_sampler_dirty;
+   genX(cmd_buffer_flush_push_descriptors)(cmd_buffer, bind_state,
+                                           &push_descriptor_surface_dirty,
+                                           &push_descriptor_sampler_dirty);
+   anv_cmd_buffer_dirty_descriptors(cmd_buffer,
+                                    push_descriptor_surface_dirty,
+                                    "dirty compute descriptor");
+   anv_cmd_buffer_dirty_samplers(cmd_buffer,
+                                 push_descriptor_sampler_dirty);
 
    if (!cmd_buffer->device->physical->uses_efficient_64bit &&
-       (cmd_buffer->state.descriptors_dirty & VK_SHADER_STAGE_COMPUTE_BIT)) {
+       ((cmd_buffer->state.descriptors_dirty & VK_SHADER_STAGE_COMPUTE_BIT) ||
+        (cmd_buffer->state.samplers_dirty & VK_SHADER_STAGE_COMPUTE_BIT))) {
       if (indirect_set != NULL) {
          genX(cmd_buffer_flush_indirect_cs_descriptor_sets)(
             cmd_buffer, indirect_set->bind_map);
@@ -206,11 +213,13 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
          cmd_buffer->state.descriptors_pointers_dirty |=
             genX(cmd_buffer_flush_descriptor_sets)(
                cmd_buffer, bind_state,
-               VK_SHADER_STAGE_COMPUTE_BIT,
+               cmd_buffer->state.descriptors_dirty & VK_SHADER_STAGE_COMPUTE_BIT,
+               cmd_buffer->state.samplers_dirty & VK_SHADER_STAGE_COMPUTE_BIT,
                (const struct anv_shader **)&comp_state->shader, 1);
       }
    }
    cmd_buffer->state.descriptors_dirty &= ~VK_SHADER_STAGE_COMPUTE_BIT;
+   cmd_buffer->state.samplers_dirty &= ~VK_SHADER_STAGE_COMPUTE_BIT;
 
 #if GFX_VERx10 < 125
    if (indirect_set == NULL &&
@@ -1398,7 +1407,11 @@ cmd_buffer_flush_rt_state(struct anv_cmd_buffer *cmd_buffer,
 
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-   genX(cmd_buffer_flush_push_descriptors)(cmd_buffer, bind_state);
+   UNUSED VkShaderStageFlags rt_push_descriptor_surface_dirty;
+   UNUSED VkShaderStageFlags rt_push_descriptor_sampler_dirty;
+   genX(cmd_buffer_flush_push_descriptors)(cmd_buffer, bind_state,
+                                           &rt_push_descriptor_surface_dirty,
+                                           &rt_push_descriptor_sampler_dirty);
 
    #if GFX_VERx10 == 125
    /* Wa_14014427904 - We need additional invalidate/flush when

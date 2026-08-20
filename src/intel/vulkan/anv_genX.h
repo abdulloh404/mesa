@@ -223,7 +223,8 @@ void genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
 uint32_t
 genX(cmd_buffer_flush_descriptor_sets)(struct anv_cmd_buffer *cmd_buffer,
                                        struct anv_bind_point_state *bind_state,
-                                       const VkShaderStageFlags dirty,
+                                       const VkShaderStageFlags surface_dirty,
+                                       const VkShaderStageFlags sampler_dirty,
                                        const struct anv_shader **shaders,
                                        uint32_t num_shaders);
 
@@ -480,12 +481,17 @@ void
 genX(cmd_buffer_emit_push_descriptor_surfaces)(struct anv_cmd_buffer *cmd_buffer,
                                                struct anv_descriptor_set *set);
 
-static inline VkShaderStageFlags
+static inline void
 genX(cmd_buffer_flush_push_descriptors)(struct anv_cmd_buffer *cmd_buffer,
-                                        struct anv_bind_point_state *bind_state)
+                                        struct anv_bind_point_state *bind_state,
+                                        VkShaderStageFlags *surface_dirty,
+                                        VkShaderStageFlags *sampler_dirty)
 {
+   *surface_dirty = 0;
+   *sampler_dirty = 0;
+
    if (bind_state->push_buffer_stages == 0 && bind_state->push_descriptor_stages == 0)
-      return 0;
+      return;
 
    assert(bind_state->push_descriptor_index != UINT8_MAX);
    struct anv_descriptor_set *set =
@@ -517,8 +523,9 @@ genX(cmd_buffer_flush_push_descriptors)(struct anv_cmd_buffer *cmd_buffer,
    cmd_buffer->state.push_descriptors_dirty &=
       ~(push_descriptor_dirty | push_buffer_dirty);
 
-   /* Return the binding table stages that need to be updated */
-   return push_buffer_dirty | push_descriptor_dirty;
+   /* Return the binding table and sampler stages that need to be updated. */
+   *surface_dirty = push_buffer_dirty | push_descriptor_dirty;
+   *sampler_dirty = push_descriptor_dirty;
 }
 
 void genX(emit_sampler_state)(const struct anv_device *device,

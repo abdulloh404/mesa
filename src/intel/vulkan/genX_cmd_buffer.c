@@ -2825,10 +2825,11 @@ emit_binding_table(struct anv_cmd_buffer *cmd_buffer,
 
          /* For push descriptor, if the binding is fully promoted to push
           * constants, just reference the null surface in the binding table.
-          * It's unused and we didn't allocate/pack a surface state for it .
+          * It's unused and we didn't allocate/pack a surface state for it.
           */
          if (set->is_push) {
-            uint32_t desc_idx = set->layout->binding[binding->binding].descriptor_index;
+            uint32_t desc_idx =
+               set->layout->binding[binding->binding].descriptor_index;
             assert(desc_idx < MAX_PUSH_DESCRIPTORS);
 
             if (push_desc_info.fully_promoted_ubo_descriptors & BITFIELD_BIT(desc_idx)) {
@@ -2914,7 +2915,8 @@ emit_samplers(struct anv_cmd_buffer *cmd_buffer,
 uint32_t
 genX(cmd_buffer_flush_descriptor_sets)(struct anv_cmd_buffer *cmd_buffer,
                                        struct anv_bind_point_state *bind_state,
-                                       const VkShaderStageFlags dirty,
+                                       const VkShaderStageFlags surface_dirty,
+                                       const VkShaderStageFlags sampler_dirty,
                                        const struct anv_shader **shaders,
                                        uint32_t num_shaders)
 {
@@ -2929,22 +2931,28 @@ genX(cmd_buffer_flush_descriptor_sets)(struct anv_cmd_buffer *cmd_buffer,
 
       mesa_shader_stage stage = shaders[i]->vk.stage;
       VkShaderStageFlags vk_stage = mesa_to_vk_shader_stage(stage);
-      if ((vk_stage & dirty) == 0)
+      const bool needs_surface_flush = (vk_stage & surface_dirty) != 0;
+      const bool needs_sampler_flush = (vk_stage & sampler_dirty) != 0;
+      if (!needs_surface_flush && !needs_sampler_flush)
          continue;
 
-      assert(stage < ARRAY_SIZE(cmd_buffer->state.samplers));
-      result = emit_samplers(cmd_buffer, bind_state, &shaders[i]->bind_map,
-                             &cmd_buffer->state.samplers[stage]);
-      if (result != VK_SUCCESS)
-         break;
+      if (needs_sampler_flush) {
+         assert(stage < ARRAY_SIZE(cmd_buffer->state.samplers));
+         result = emit_samplers(cmd_buffer, bind_state, &shaders[i]->bind_map,
+                                &cmd_buffer->state.samplers[stage]);
+         if (result != VK_SUCCESS)
+            break;
+      }
 
-      assert(stage < ARRAY_SIZE(cmd_buffer->state.binding_tables));
-      result = emit_binding_table(cmd_buffer, bind_state,
-                                  &shaders[i]->bind_map,
-                                  shaders[i]->push_desc_info,
-                                  &cmd_buffer->state.binding_tables[stage]);
-      if (result != VK_SUCCESS)
-         break;
+      if (needs_surface_flush) {
+         assert(stage < ARRAY_SIZE(cmd_buffer->state.binding_tables));
+         result = emit_binding_table(cmd_buffer, bind_state,
+                                     &shaders[i]->bind_map,
+                                     shaders[i]->push_desc_info,
+                                     &cmd_buffer->state.binding_tables[stage]);
+         if (result != VK_SUCCESS)
+            break;
+      }
 
       flushed |= vk_stage;
    }
@@ -2961,7 +2969,7 @@ genX(cmd_buffer_flush_descriptor_sets)(struct anv_cmd_buffer *cmd_buffer,
        */
       genX(cmd_buffer_emit_bt_pool_base_address)(cmd_buffer);
 
-      /* Re-emit all active binding tables */
+      /* Re-emit all active sampler and binding tables. */
       flushed = 0;
 
       for (uint32_t i = 0; i < num_shaders; i++) {

@@ -447,9 +447,8 @@ set_dirty_for_bind_map(struct anv_cmd_buffer *cmd_buffer,
    assert(stage < ARRAY_SIZE(cmd_buffer->state.sampler_blake3s));
    if (mem_update(cmd_buffer->state.sampler_blake3s[stage],
                   map->sampler_blake3, sizeof(map->sampler_blake3))) {
-      anv_cmd_buffer_dirty_descriptors(cmd_buffer,
-                                       mesa_to_vk_shader_stage(stage),
-                                       "shader samplers change");
+      anv_cmd_buffer_dirty_samplers(cmd_buffer,
+                                    mesa_to_vk_shader_stage(stage));
    }
 
    assert(stage < ARRAY_SIZE(cmd_buffer->state.push_blake3s));
@@ -670,8 +669,13 @@ anv_cmd_buffer_bind_descriptor_set(struct anv_cmd_buffer *cmd_buffer,
 
    if (set->is_push)
       cmd_buffer->state.push_descriptors_dirty |= dirty_stages;
-   else
-      anv_cmd_buffer_dirty_descriptors(cmd_buffer, dirty_stages, "descriptor bind");
+   else {
+      anv_cmd_buffer_dirty_descriptors(cmd_buffer,
+                                       dirty_stages & set->layout->surface_stages,
+                                       "descriptor bind");
+      anv_cmd_buffer_dirty_samplers(cmd_buffer,
+                                    dirty_stages & set->layout->sampler_stages);
+   }
 
    bind_state->max_bound_descriptors = MAX2(bind_state->max_bound_descriptors, set_index + 1);
 }

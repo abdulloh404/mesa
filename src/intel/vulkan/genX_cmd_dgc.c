@@ -1021,7 +1021,11 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
 
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-      genX(cmd_buffer_flush_push_descriptors)(cmd_buffer, bind_state);
+      UNUSED VkShaderStageFlags rt_push_descriptor_surface_dirty;
+      UNUSED VkShaderStageFlags rt_push_descriptor_sampler_dirty;
+      genX(cmd_buffer_flush_push_descriptors)(cmd_buffer, bind_state,
+                                              &rt_push_descriptor_surface_dirty,
+                                              &rt_push_descriptor_sampler_dirty);
 
       if (pGeneratedCommandsInfo->sequenceCountAddress != 0) {
          struct anv_address seq_count_addr =

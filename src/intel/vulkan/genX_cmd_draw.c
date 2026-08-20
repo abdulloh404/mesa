@@ -330,6 +330,50 @@ get_push_range_bound_size(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
+static bool
+stage_uses_descriptor_push_ranges(const struct anv_shader *shader)
+{
+   const struct anv_pipeline_bind_map *bind_map = &shader->bind_map;
+
+   for (unsigned i = 0; i < ARRAY_SIZE(bind_map->push_ranges); i++) {
+      const struct anv_push_range *range = &bind_map->push_ranges[i];
+
+      if (range->length == 0)
+         break;
+
+      switch (range->set) {
+      case ANV_DESCRIPTOR_SET_NULL:
+      case ANV_DESCRIPTOR_SET_PUSH_CONSTANTS:
+      case ANV_DESCRIPTOR_SET_PER_PRIM_PADDING:
+      case ANV_DESCRIPTOR_SET_COLOR_ATTACHMENTS:
+         break;
+
+      default:
+         return true;
+      }
+   }
+
+   return false;
+}
+
+static VkShaderStageFlags
+gfx_descriptor_push_constants_dirty(const struct anv_cmd_graphics_state *gfx,
+                                    VkShaderStageFlags descriptor_dirty)
+{
+   VkShaderStageFlags push_dirty = 0;
+
+   anv_foreach_stage(stage, descriptor_dirty) {
+      if (!anv_gfx_has_stage(gfx, stage))
+         continue;
+
+      const struct anv_shader *shader = gfx->shaders[stage];
+      if (shader != NULL && stage_uses_descriptor_push_ranges(shader))
+         push_dirty |= mesa_to_vk_shader_stage(stage);
+   }
+
+   return push_dirty;
+}
+
 static void
 cmd_buffer_emit_push_constant(struct anv_cmd_buffer *cmd_buffer,
                               mesa_shader_stage stage,
@@ -997,14 +1041,21 @@ cmd_buffer_flush_gfx_pointers(struct anv_cmd_buffer *cmd_buffer)
 
    assert(gfx->base != NULL);
 
-   cmd_buffer->state.descriptors_dirty |=
-      genX(cmd_buffer_flush_push_descriptors)(cmd_buffer,
-                                              cmd_buffer->state.gfx.base);
+   VkShaderStageFlags push_descriptor_surface_dirty;
+   VkShaderStageFlags push_descriptor_sampler_dirty;
+   genX(cmd_buffer_flush_push_descriptors)(cmd_buffer,
+                                           cmd_buffer->state.gfx.base,
+                                           &push_descriptor_surface_dirty,
+                                           &push_descriptor_sampler_dirty);
+   cmd_buffer->state.descriptors_dirty |= push_descriptor_surface_dirty;
+   cmd_buffer->state.samplers_dirty |= push_descriptor_sampler_dirty;
 
    uint32_t descriptors_dirty =
       cmd_buffer->state.descriptors_dirty & gfx->active_stages;
+   uint32_t samplers_dirty =
+      cmd_buffer->state.samplers_dirty & gfx->active_stages;
    cmd_buffer->state.descriptors_pointers_dirty |=
-      descriptors_dirty & VK_SHADER_STAGE_ALL_GRAPHICS;
+      (descriptors_dirty | samplers_dirty) & VK_SHADER_STAGE_ALL_GRAPHICS;
    uint32_t descriptors_pointers_dirty =
       cmd_buffer->state.descriptors_pointers_dirty & gfx->active_stages;
 
@@ -1013,9 +1064,12 @@ cmd_buffer_flush_gfx_pointers(struct anv_cmd_buffer *cmd_buffer)
     */
    uint32_t push_constants_dirty =
       (cmd_buffer->state.push_constants_dirty |
-       cmd_buffer->state.descriptors_dirty) & gfx->active_stages;
+       gfx_descriptor_push_constants_dirty(gfx,
+                                           cmd_buffer->state.descriptors_dirty)) &
+      gfx->active_stages;
 
    if (descriptors_dirty == 0 &&
+       samplers_dirty == 0 &&
        descriptors_pointers_dirty == 0 &&
        push_constants_dirty == 0)
       return;
@@ -1027,13 +1081,14 @@ cmd_buffer_flush_gfx_pointers(struct anv_cmd_buffer *cmd_buffer)
     * emitting push constants, on SKL+ we have to emit the corresponding
     * 3DSTATE_BINDING_TABLE_POINTER_* for the push constants to take effect.
     */
-   if (descriptors_dirty &&
+   if ((descriptors_dirty || samplers_dirty) &&
        !(GFX_VERx10 >= 350 && device->physical->uses_efficient_64bit)) {
       cmd_buffer->state.descriptors_pointers_dirty |=
          genX(cmd_buffer_flush_descriptor_sets)(
             cmd_buffer,
             cmd_buffer->state.gfx.base,
             descriptors_dirty,
+            samplers_dirty,
             (const struct anv_shader **)gfx->shaders,
             ARRAY_SIZE(gfx->shaders)) & VK_SHADER_STAGE_ALL_GRAPHICS;
    }
@@ -1043,7 +1098,9 @@ cmd_buffer_flush_gfx_pointers(struct anv_cmd_buffer *cmd_buffer)
 
 
    push_constants_dirty = (cmd_buffer->state.push_constants_dirty |
-                           cmd_buffer->state.descriptors_dirty) & gfx->active_stages;
+                           gfx_descriptor_push_constants_dirty(
+                              gfx, cmd_buffer->state.descriptors_dirty)) &
+                          gfx->active_stages;
    if (push_constants_dirty) {
 #if INTEL_NEEDS_WA_1604061319
       /* Testing shows that all the 3DSTATE_CONSTANT_XS need to be emitted if
@@ -1066,6 +1123,7 @@ cmd_buffer_flush_gfx_pointers(struct anv_cmd_buffer *cmd_buffer)
 
 
    cmd_buffer->state.descriptors_dirty &= ~descriptors_dirty;
+   cmd_buffer->state.samplers_dirty &= ~samplers_dirty;
    cmd_buffer->state.descriptors_pointers_dirty &= ~descriptors_pointers_dirty;
 }
 
