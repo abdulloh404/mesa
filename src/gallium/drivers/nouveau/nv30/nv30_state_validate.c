@@ -460,12 +460,55 @@ nv30_state_context_switch(struct nv30_context *nv30)
    nv30->screen->cur_ctx = nv30;
 }
 
+static inline void
+nv30_resource_validate(struct nv30_context* nv30, struct nv04_resource *res, uint32_t flags){
+    if (likely(res->bo)) {
+        if (flags & NOUVEAU_BO_WR)
+            res->status |= NOUVEAU_BUFFER_STATUS_GPU_WRITING | NOUVEAU_BUFFER_STATUS_DIRTY;
+
+        if (flags & NOUVEAU_BO_RD)
+            res->status |= NOUVEAU_BUFFER_STATUS_GPU_READING;
+        if (res->mm) {
+            nouveau_fence_ref(nv30->base.fence, &res->fence, nv30->base.screen);
+            if (flags & NOUVEAU_BO_WR)
+                nouveau_fence_ref(nv30->base.fence, &res->fence_wr, nv30->base.screen);
+        }
+    }
+}
+
+void
+nv30_bufctx_fence(struct nv30_context *nv30, struct nouveau_bufctx *bufctx, bool on_flush)
+{
+    struct list_head *list = on_flush ? &bufctx->current : &bufctx->pending;
+    struct list_head *it;
+
+    for (it = list->next; it != list; it = it->next) {
+        struct nouveau_bufref *ref = (struct nouveau_bufref *)it;
+        struct nv04_resource *res = ref->priv;
+        if (res)
+            nv30_resource_validate(nv30, res, (unsigned)ref->priv_data);
+    }
+}
+
+bool
+nv30_state_validate_3d(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
+{
+    bool ret;
+
+    ret = nv30_state_validate(nv30, mask, hwtnl);
+
+    if (unlikely(nv30->state.flushed)) {
+        nv30->state.flushed = false;
+        nv30_bufctx_fence(nv30, nv30->bufctx, true);
+    }
+    return ret;
+}
+
 bool
 nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_bufctx *bctx = nv30->bufctx;
-   struct nouveau_bufref *bref;
    struct state_validate *validate;
 
    if (nv30->screen->cur_ctx != nv30)
@@ -495,6 +538,7 @@ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
       }
 
       nv30->dirty &= ~mask;
+      nv30_bufctx_fence(nv30, nv30->bufctx, false);
    }
 
    nouveau_pushbuf_bufctx(push, bctx);
@@ -517,21 +561,6 @@ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
       PUSH_DATA (push, 0);
       BEGIN_NV04(push, NV30_3D(R1718), 1);
       PUSH_DATA (push, 0);
-   }
-
-   LIST_FOR_EACH_ENTRY(bref, &bctx->current, thead) {
-      struct nv04_resource *res = bref->priv;
-      if (res && res->mm) {
-         nouveau_fence_ref(nv30->base.fence, &res->fence, nv30->base.screen);
-
-         if (bref->flags & NOUVEAU_BO_RD)
-            res->status |= NOUVEAU_BUFFER_STATUS_GPU_READING;
-
-         if (bref->flags & NOUVEAU_BO_WR) {
-            nouveau_fence_ref(nv30->base.fence, &res->fence_wr, nv30->base.screen);
-            res->status |= NOUVEAU_BUFFER_STATUS_GPU_WRITING;
-         }
-      }
    }
 
    return true;

@@ -55,6 +55,7 @@ struct nv30_context {
       int index_bias;
       bool prim_restart;
       struct nv30_fragprog *fragprog;
+      bool flushed;
    } state;
 
    uint32_t dirty;
@@ -211,10 +212,16 @@ nv30_render_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
                 const struct pipe_draw_start_count_bias *draw);
 
 bool
+nv30_state_validate_3d(struct nv30_context *nv30, uint32_t mask, bool hwtnl);
+
+bool
 nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl);
 
 void
 nv30_state_release(struct nv30_context *nv30);
+
+void
+nv30_bufctx_fence(struct nv30_context *nv30, struct nouveau_bufctx *bufctx, bool on_flush);
 
 #ifdef NV30_3D_VERTEX_BEGIN_END
 #define NV30_PRIM_GL_CASE(n) \
