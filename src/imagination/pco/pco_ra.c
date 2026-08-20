@@ -389,7 +389,7 @@ static void spill(unsigned spill_index, pco_func *func, pco_ra_ctx *ctx)
             continue;
 
          pco_ref imm_off = pco_ref_imm32(spill_offset);
-         pco_movi32(&b, ctx->spill_data, imm_off);
+         pco_movi(&b, ctx->spill_data, imm_off);
          pco_imadd64(&b,
                      ctx->spill_addr_comps[0],
                      ctx->spill_addr_comps[1],
@@ -430,7 +430,7 @@ static void spill(unsigned spill_index, pco_func *func, pco_ra_ctx *ctx)
 
          if (!load_done) {
             pco_ref imm_off = pco_ref_imm32(spill_offset);
-            pco_movi32(&b, ctx->spill_data, imm_off);
+            pco_movi(&b, ctx->spill_data, imm_off);
             pco_imadd64(&b,
                         ctx->spill_addr_comps[0],
                         ctx->spill_addr_comps[1],

@@ -248,7 +248,7 @@ static bool legalize_mov_offset(pco_instr *instr)
    if (!is_large) {
       pco_mbyp(&b, idx_reg, offset, .exec_cnd = exec_cnd);
    } else {
-      pco_movi32(&b, idx_reg, pco_ref_imm32(base), .exec_cnd = exec_cnd);
+      pco_movi(&b, idx_reg, pco_ref_imm32(base), .exec_cnd = exec_cnd);
       pco_iadd32(&b,
                  idx_reg,
                  idx_reg,
@@ -329,10 +329,10 @@ static bool legalize_dynidx(pco_instr *instr)
                  ROGUE_MAX_REG_OFFSET) &&
              "Need to use two index registers!");
 
-      pco_movi32(&b,
-                 idx_reg,
-                 pco_ref_imm32(src_base),
-                 .exec_cnd = pco_instr_get_exec_cnd(instr));
+      pco_movi(&b,
+               idx_reg,
+               pco_ref_imm32(src_base),
+               .exec_cnd = pco_instr_get_exec_cnd(instr));
       pco_imadd32(&b,
                   idx_reg,
                   elem,
@@ -407,10 +407,10 @@ static bool legalize_smp_dynidx(pco_instr *instr)
                     pco_ref_null(),
                     .exec_cnd = exec_cnd);
       } else {
-         pco_movi32(&b,
-                    tex_idx_reg,
-                    pco_ref_imm32(tex_state_base),
-                    .exec_cnd = exec_cnd);
+         pco_movi(&b,
+                  tex_idx_reg,
+                  pco_ref_imm32(tex_state_base),
+                  .exec_cnd = exec_cnd);
          pco_imadd32(&b,
                      tex_idx_reg,
                      *tex_state_elem,
@@ -426,10 +426,10 @@ static bool legalize_smp_dynidx(pco_instr *instr)
       *tex_state_elem = pco_ref_null();
       *tex_state_stride = pco_ref_null();
    } else if (tex_state_base_large) {
-      pco_movi32(&b,
-                 tex_idx_reg,
-                 pco_ref_imm32(tex_state_base),
-                 .exec_cnd = exec_cnd);
+      pco_movi(&b,
+               tex_idx_reg,
+               pco_ref_imm32(tex_state_base),
+               .exec_cnd = exec_cnd);
       *tex_state = pco_ref_set_reg_index(*tex_state, 0u);
       *tex_state = pco_ref_hwreg_idx_from(tex_idx_reg_num, *tex_state);
    }
@@ -460,10 +460,10 @@ static bool legalize_smp_dynidx(pco_instr *instr)
                     pco_ref_null(),
                     .exec_cnd = exec_cnd);
       } else {
-         pco_movi32(&b,
-                    smp_idx_reg,
-                    pco_ref_imm32(smp_state_base),
-                    .exec_cnd = exec_cnd);
+         pco_movi(&b,
+                  smp_idx_reg,
+                  pco_ref_imm32(smp_state_base),
+                  .exec_cnd = exec_cnd);
          pco_imadd32(&b,
                      smp_idx_reg,
                      *smp_state_elem,
@@ -479,10 +479,10 @@ static bool legalize_smp_dynidx(pco_instr *instr)
       *smp_state_elem = pco_ref_null();
       *smp_state_stride = pco_ref_null();
    } else if (smp_state_base_large) {
-      pco_movi32(&b,
-                 smp_idx_reg,
-                 pco_ref_imm32(smp_state_base),
-                 .exec_cnd = exec_cnd);
+      pco_movi(&b,
+               smp_idx_reg,
+               pco_ref_imm32(smp_state_base),
+               .exec_cnd = exec_cnd);
       *smp_state = pco_ref_set_reg_index(*smp_state, 0u);
       *smp_state = pco_ref_hwreg_idx_from(smp_idx_reg_num, *smp_state);
    }
@@ -547,7 +547,7 @@ static bool legalize_atomic_offset(pco_instr *instr)
    if (!is_large) {
       pco_mbyp(&b, idx_reg, offset, .exec_cnd = exec_cnd);
    } else {
-      pco_movi32(&b, idx_reg, pco_ref_imm32(base), .exec_cnd = exec_cnd);
+      pco_movi(&b, idx_reg, pco_ref_imm32(base), .exec_cnd = exec_cnd);
       pco_iadd32(&b,
                  idx_reg,
                  idx_reg,
@@ -904,7 +904,7 @@ static bool try_legalize_large_hwreg_offsets(pco_instr *instr,
       pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
 
    pco_ref imm = pco_ref_imm32(min_large_offset);
-   pco_movi32(&b, idx_reg, imm, .exec_cnd = pco_instr_get_exec_cnd(instr));
+   pco_movi(&b, idx_reg, imm, .exec_cnd = pco_instr_get_exec_cnd(instr));
 
    /* Remap the offset for each large hwreg and replace it with the indexed
     * register.

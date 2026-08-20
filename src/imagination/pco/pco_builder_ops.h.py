@@ -26,6 +26,7 @@ template = """/*
 
 #include <assert.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 /** Ref mod info. */
 static inline
@@ -191,6 +192,11 @@ pco_instr *_${op.bname}(${op.builder_params[1]})
 
    % endif
 % endfor
+
+#define pco_movi(b, dest0, src0, ...)                                        \
+      ((pco_ref_get_imm((src0)) > UINT16_MAX) ?                              \
+         pco_movi32((b), (dest0), pco_ref_bits((src0), 32), ##__VA_ARGS__) : \
+         pco_movi16((b), (dest0), pco_ref_bits((src0), 16), ##__VA_ARGS__))
 #endif /* PCO_BUILDER_OPS_H */"""
 
 def main():

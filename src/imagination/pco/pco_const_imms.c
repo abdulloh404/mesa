@@ -175,7 +175,7 @@ bool pco_const_imms(pco_shader *shader)
 
    pco_foreach_func_in_shader (func, shader) {
       pco_foreach_instr_in_func_safe (instr, func) {
-         if (instr->op != PCO_OP_MOVI32)
+         if (instr->op != PCO_OP_MOVI32 && instr->op != PCO_OP_MOVI16)
             continue;
 
          const struct const_reg_def *const_reg_def =

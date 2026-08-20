@@ -408,14 +408,14 @@ static pco_ref fs_is_single_sampled_meta(trans_ctx *tctx)
                          PCO_REG_CLASS_SHARED));
 
    pco_ref sample_shading_bit = pco_ref_new_ssa32(tctx->func);
-   pco_movi32(&tctx->b,
-              sample_shading_bit,
-              pco_ref_imm32(PVR_FS_META_SAMPLE_SHADING));
+   pco_movi(&tctx->b,
+            sample_shading_bit,
+            pco_ref_imm32(PVR_FS_META_SAMPLE_SHADING));
 
    pco_ref sample_shading_len = pco_ref_new_ssa32(tctx->func);
-   pco_movi32(&tctx->b,
-              sample_shading_len,
-              pco_ref_imm32(PVR_FS_META_SAMPLE_SHADING_LENGTH));
+   pco_movi(&tctx->b,
+            sample_shading_len,
+            pco_ref_imm32(PVR_FS_META_SAMPLE_SHADING_LENGTH));
 
    pco_ref sample_shading = pco_ref_new_ssa32(tctx->func);
    pco_ubfe(&tctx->b,
@@ -792,7 +792,7 @@ static pco_instr *trans_flush_tile_buffer(trans_ctx *tctx,
       pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
 
    unsigned base = nir_intrinsic_base(intr);
-   pco_movi32(&tctx->b, idx_reg, pco_ref_imm32(base));
+   pco_movi(&tctx->b, idx_reg, pco_ref_imm32(base));
 
    pco_ref burst_len = pco_ref_new_ssa32(tctx->func);
    unsigned range = nir_intrinsic_range(intr);
@@ -800,7 +800,7 @@ static pco_instr *trans_flush_tile_buffer(trans_ctx *tctx,
    if (range == 1024)
       range = 0;
 
-   pco_movi32(&tctx->b, burst_len, pco_ref_imm32(range));
+   pco_movi(&tctx->b, burst_len, pco_ref_imm32(range));
 
    pco_ref dest = pco_ref_hwreg(0, PCO_REG_CLASS_PIXOUT);
    dest = pco_ref_hwreg_idx_from(idx_reg_num, dest);
@@ -1304,7 +1304,7 @@ static pco_instr *trans_load_buffer(trans_ctx *tctx,
       pco_ref_new_ssa_addr_comps(tctx->func, dynidx_addr_comps);
 
       dynidx_stride = pco_ref_new_ssa32(tctx->func);
-      pco_movi32(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
+      pco_movi(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
 
       pco_dynidx(&tctx->b,
                  dynidx_addr_comps[0],
@@ -1471,7 +1471,7 @@ static pco_instr *trans_get_buffer_size(trans_ctx *tctx,
 
    if (is_dynidx) {
       dynidx_stride = pco_ref_new_ssa32(tctx->func);
-      pco_movi32(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
+      pco_movi(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
 
       pco_ref dynidx_size_reg = pco_ref_new_ssa32(tctx->func);
       pco_dynidx(&tctx->b,
@@ -1532,7 +1532,7 @@ static pco_instr *trans_store_buffer(trans_ctx *tctx,
       pco_ref_new_ssa_addr_comps(tctx->func, dynidx_addr_comps);
 
       dynidx_stride = pco_ref_new_ssa32(tctx->func);
-      pco_movi32(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
+      pco_movi(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
 
       pco_dynidx(&tctx->b,
                  dynidx_addr_comps[0],
@@ -1664,7 +1664,7 @@ static pco_instr *trans_atomic_buffer(trans_ctx *tctx,
       pco_ref_new_ssa_addr_comps(tctx->func, dynidx_addr_comps);
 
       dynidx_stride = pco_ref_new_ssa32(tctx->func);
-      pco_movi32(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
+      pco_movi(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
 
       pco_dynidx(&tctx->b,
                  dynidx_addr_comps[0],
@@ -1991,7 +1991,7 @@ static pco_ref lookup_load_tex_smp_state(trans_ctx *tctx,
    if (is_dynidx) {
       assert(dynidx_stride);
       *dynidx_stride = pco_ref_new_ssa32(tctx->func);
-      pco_movi32(&tctx->b, *dynidx_stride, pco_ref_imm32(stride));
+      pco_movi(&tctx->b, *dynidx_stride, pco_ref_imm32(stride));
    }
 
    pco_ref state_words =
@@ -2459,7 +2459,7 @@ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
 
    if (is_dynidx) {
       dynidx_stride = pco_ref_new_ssa32(tctx->func);
-      pco_movi32(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
+      pco_movi(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
    }
 
    pco_ref all_dwords_zero;
@@ -4240,7 +4240,7 @@ static pco_instr *trans_const(trans_ctx *tctx, nir_load_const_instr *nconst)
       dest = pco_ref_bits(dest, 32);
       imm = pco_ref_bits(imm, 32);
 
-      return pco_movi32(&tctx->b, dest, imm);
+      return pco_movi(&tctx->b, dest, imm);
    }
 
    pco_ref comps[NIR_MAX_VEC_COMPONENTS] = { 0 };
@@ -4251,7 +4251,7 @@ static pco_instr *trans_const(trans_ctx *tctx, nir_load_const_instr *nconst)
       pco_ref imm =
          pco_ref_imm(val, pco_bits(num_bits));
 
-      pco_movi32(&tctx->b, comps[c], imm);
+      pco_movi(&tctx->b, comps[c], imm);
    }
 
    pco_instr *instr = pco_vec(&tctx->b, dest, chans, comps);
@@ -4280,7 +4280,7 @@ static pco_instr *trans_undef(trans_ctx *tctx, nir_undef_instr *undef)
 
       pco_ref imm = pco_ref_imm(0, pco_bits(num_bits));
 
-      return pco_movi32(&tctx->b, dest, imm);
+      return pco_movi(&tctx->b, dest, imm);
    }
 
    pco_ref comps[NIR_MAX_VEC_COMPONENTS];

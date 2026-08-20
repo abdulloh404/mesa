@@ -1624,6 +1624,18 @@ encode_map(O_BBYP0BM,
    op_ref_maps=[('0', ['ft0', 'ft1'], ['s0', 's1'])]
 )
 
+encode_map(O_BBYP0BM_IMM16,
+   encodings=[
+      (I_PHASE0_IMM16, [
+         ('count_src', 's2'),
+         ('count_op', 'byp'),
+         ('shift1_op', 'byp'),
+         ('imm16', ('pco_ref_get_imm', SRC(1)))
+      ])
+   ],
+   op_ref_maps=[('0', ['ft0', 'ft1'], ['s0', 'imm'])]
+)
+
 encode_map(O_BBYP0BM_IMM32,
    encodings=[
       (I_PHASE0_IMM32, [
@@ -3502,6 +3514,21 @@ group_map(O_SETL,
       ('is[0]', 's2'),
       ('is[4]', 'fte')
    ]
+)
+
+group_map(O_MOVI16,
+   hdr=(I_IGRP_HDR_BITWISE, [
+      ('opcnt', 'p0'),
+      ('olchk', OM_OLCHK),
+      ('w1p', False),
+      ('w0p', True),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', OM_RPT)
+   ]),
+   enc_ops=[('0', O_BBYP0BM_IMM16, ['ft0', DEST(0)], ['s0', SRC(0)])],
+   dests=[('w[0]', ('0', DEST(1)), 'ft1')]
 )
 
 group_map(O_MOVI32,

@@ -442,6 +442,7 @@ O_EMITPIX = hw_op('emitpix', OM_ALU_RPT1 + [OM_FREEP], 0, 2)
 O_SETL = hw_op('setl', [OM_EXEC_CND], 0, 1)
 
 ## Bitwise.
+O_MOVI16 = hw_op('movi16', OM_ALU, 1, 1)
 O_MOVI32 = hw_op('movi32', OM_ALU, 1, 1)
 
 O_CBS = hw_op('cbs', OM_ALU, 1, 1)
@@ -458,6 +459,7 @@ O_UBFE = hw_op('ubfe', OM_ALU, 1, 3)
 O_BFI = hw_op('bfi', OM_ALU, 1, 4)
 
 O_BBYP0BM = hw_direct_op('bbyp0bm', [], 2, 2)
+O_BBYP0BM_IMM16 = hw_direct_op('bbyp0bm_imm16', [], 2, 2)
 O_BBYP0BM_IMM32 = hw_direct_op('bbyp0bm_imm32', [], 2, 2)
 O_BBYP0S1 = hw_direct_op('bbyp0s1', [], 2, 1)
 O_MSK_BBYP0S1 = hw_direct_op('msk_bbyp0s1', [], 3, 3)
