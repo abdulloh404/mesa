@@ -960,6 +960,10 @@ VkResult anv_CreateDescriptorSetLayout(
          set_layout->binding[b].descriptor_sampler_stride * binding->descriptorCount;
 
       set_layout->shader_stages |= binding->stageFlags;
+      if (set_layout->binding[b].data & ANV_DESCRIPTOR_BTI_SURFACE_STATE)
+         set_layout->surface_stages |= binding->stageFlags;
+      if (set_layout->binding[b].data & ANV_DESCRIPTOR_BTI_SAMPLER_STATE)
+         set_layout->sampler_stages |= binding->stageFlags;
    }
 
    /* Sanity checks */

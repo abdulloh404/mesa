@@ -3736,6 +3736,12 @@ struct anv_descriptor_set_layout {
    /* Shader stages affected by this descriptor set */
    uint16_t shader_stages;
 
+   /* Shader stages with descriptors that allocate binding-table entries. */
+   VkShaderStageFlags surface_stages;
+
+   /* Shader stages with descriptors that allocate sampler table entries. */
+   VkShaderStageFlags sampler_stages;
+
    /* Number of buffer views in this descriptor set */
    uint32_t buffer_view_count;
 
@@ -4883,6 +4889,8 @@ struct anv_cmd_state {
     * 3DSTATE_BINDING_TABLE_POINTERS_* emission once flushed)
     */
    VkShaderStageFlags                           descriptors_dirty;
+   /** Tracks sampler table emission. */
+   VkShaderStageFlags                           samplers_dirty;
    /** Tracks push descriptor set emission (leads to
     * 3DSTATE_BINDING_TABLE_POINTERS_* emission once flushed)
     */
@@ -7275,6 +7283,13 @@ anv_cmd_buffer_dirty_descriptors(struct anv_cmd_buffer* cmd_buffer,
    cmd_buffer->state.descriptors_dirty |= stages;
    if (ANV_DEBUG(DESCRIPTOR_DIRTY))
       anv_cmd_buffer_descriptor_buffer_debug(cmd_buffer, stages, reason);
+}
+
+static inline void
+anv_cmd_buffer_dirty_samplers(struct anv_cmd_buffer* cmd_buffer,
+                              VkPipelineStageFlags2 stages)
+{
+   cmd_buffer->state.samplers_dirty |= stages;
 }
 
 static inline void
