@@ -565,20 +565,45 @@ bool pco_opt(pco_shader *shader)
    return progress;
 }
 
+static inline bool instr_has_non_ssa_dests(const pco_instr *instr)
+{
+   pco_foreach_instr_dest (pdest, instr) {
+      if (!pco_ref_is_ssa(*pdest))
+         return true;
+   }
+
+   return false;
+}
+
 /**
  * \brief Checks whether an instruction has side-effects.
  *
  * \param[in] instr Instruction to check.
  * \return True if the instruction has side-effects.
  */
-static inline bool instr_has_side_effects(pco_instr *instr)
+static inline bool instr_has_side_effects(const pco_instr *instr)
 {
-   /* Atomic instructions. */
+   /* Instructions with no destinations can be assumed to have side-effects. */
+   if (!instr->num_dests)
+      return true;
+
+   /* Instructions with non-SSA dests can be assumed to have side-effects. */
+   if (instr_has_non_ssa_dests(instr))
+         return true;
+
+   /* Non-global atomic instructions. */
    if (pco_instr_has_atom(instr) && pco_instr_get_atom(instr))
       return true;
 
    switch (instr->op) {
    case PCO_OP_ATOMIC:
+   /* TODO: If gradient instructions are dead, then surely removing them is fine
+    * since they're going to be dead on all instances? Side-effects in this
+    * context isn't the same as considering whether they can be in control flow,
+    * where if one instance is active but the surrounding ones aren't then we
+    * have a problem because the result of the gradient instruction will be
+    * wrong... Try and remove these?
+    */
    case PCO_OP_FDSX:
    case PCO_OP_FDSY:
 
@@ -604,12 +629,23 @@ static inline bool instr_has_side_effects(pco_instr *instr)
       break;
    }
 
-   /* TODO:
-    * - gradient
-    * - conditional
-    * - sample writes (+ set the destination pointer to point to the write data)
-    * - others
+   /* - Conditional instructions aren't included since they always have non-SSA
+    *   dests, which inherently make them ineligible for DCE.
+    *
+    * - Sample write instructions have no dests, and are automatically marked
+    *   as having side-effects.
     */
+
+   return false;
+}
+
+static bool pco_instr_dests_are_used(const pco_instr *instr, BITSET_WORD *ssa_used)
+{
+   pco_foreach_instr_dest_ssa (pdest, instr) {
+      if (BITSET_TEST(ssa_used, pdest->val))
+         return true;
+   }
+
    return false;
 }
 
@@ -623,56 +659,42 @@ bool pco_opt_dce(pco_shader *shader)
 {
    bool progress = false;
    BITSET_WORD *ssa_used;
-   BITSET_WORD *vreg_used;
 
    pco_foreach_func_in_shader (func, shader) {
-      ssa_used = rzalloc_array_size(NULL,
-                                    sizeof(*ssa_used),
-                                    BITSET_WORDS(func->next_ssa));
+      ssa_used = BITSET_RZALLOC(NULL, func->next_ssa);
 
-      vreg_used = rzalloc_array_size(NULL,
-                                     sizeof(*vreg_used),
-                                     BITSET_WORDS(func->next_vreg));
-
-      /* Collect used SSA/vreg sources. */
-      pco_foreach_instr_in_func (instr, func) {
-         pco_foreach_instr_src_vreg_ssa (psrc, instr) {
-            if (pco_ref_is_ssa(*psrc))
-               BITSET_SET(ssa_used, psrc->val);
-            else
-               BITSET_SET(vreg_used, psrc->val);
-         }
-      }
-
-      pco_foreach_vreg_ssa_if_in_func (pif, func) {
-         if (pco_ref_is_ssa(pif->cond))
-            BITSET_SET(ssa_used, pif->cond.val);
-         else
-            BITSET_SET(vreg_used, pif->cond.val);
-      }
-
-      /* Remove instructions with unused SSA/vreg destinations (if they also
-       * have no side-effects).
+      /* Collect SSA sources used in if conditions to start, since they aren't
+       * going to be encountered any other way.
        */
-      pco_foreach_instr_in_func_safe (instr, func) {
-         bool has_dce_dests = false;
-         bool dests_used = false;
+      pco_foreach_ssa_if_in_func (pif, func) {
+         BITSET_SET(ssa_used, pif->cond.val);
+      }
 
-         pco_foreach_instr_dest_vreg_ssa (pdest, instr) {
-            has_dce_dests = true;
-            if (pco_ref_is_ssa(*pdest))
-               dests_used |= BITSET_TEST(ssa_used, pdest->val);
-            else
-               dests_used |= BITSET_TEST(vreg_used, pdest->val);
-         }
-
-         if (has_dce_dests && !dests_used && !instr_has_side_effects(instr)) {
+      /* Remove instructions with unused SSA destinations (if they also have no
+       * side-effects).
+       *
+       * Work in reverse, and collect used SSA srcs from live instructions so
+       * that chains of dead instructions can be removed in a single pass.
+       */
+      pco_foreach_instr_in_func_safe_rev (instr, func) {
+         /* Note: pco_instr_dests_are_used is only evaluated if the instr
+          * doesn't have side-effects.
+          */
+         if (!instr_has_side_effects(instr) &&
+             !pco_instr_dests_are_used(instr, ssa_used)) {
+            /* Instruction has no side effects, has only SSA dests, but
+             * none of them were used; delete it.
+             */
             pco_instr_delete(instr);
             progress = true;
+         } else {
+            /* Instruction is live; mark any SSA srcs as such. */
+            pco_foreach_instr_src_ssa(psrc, instr) {
+               BITSET_SET(ssa_used, psrc->val);
+            }
          }
       }
 
-      ralloc_free(vreg_used);
       ralloc_free(ssa_used);
    }
 
