@@ -9,6 +9,7 @@
 #include "radv_buffer.h"
 #include "radv_cs.h"
 #include "radv_entrypoints.h"
+#include "radv_perfetto.h"
 #include "radv_query.h"
 #include "radv_tracepoints.h"
 
@@ -130,20 +131,16 @@ radv_utrace_read_timestamp(struct u_trace_context *utctx, void *timestamps, uint
    return timestamp * 1000000.0 / pdev->info.clock_crystal_freq;
 }
 
-struct radv_utrace_flush_data {
-   struct u_trace trace;
-   struct radv_queue *queue;
-   VkCommandBuffer command_buffer;
-};
-
 static void
 radv_utrace_delete_flush_data(struct u_trace_context *utctx, void *flush_data)
 {
    struct radv_utrace_flush_data *data = flush_data;
-   struct radv_device *device = radv_queue_device(data->queue);
-   u_trace_fini(&data->trace);
-   vk_common_FreeCommandBuffers(radv_device_to_handle(device), data->queue->utrace_command_pool, 1,
-                                &data->command_buffer);
+   if (data->command_buffer) {
+      struct radv_device *device = radv_queue_device(data->queue);
+      u_trace_fini(&data->trace);
+      vk_common_FreeCommandBuffers(radv_device_to_handle(device), data->queue->utrace_command_pool, 1,
+                                   &data->command_buffer);
+   }
    free(data);
 }
 
@@ -153,7 +150,13 @@ radv_device_init_utrace(struct radv_device *device)
    struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_instance *instance = radv_physical_device_instance(pdev);
 
-   if (!(instance->vk.trace_mode & RADV_TRACE_MODE_RANGES))
+   bool ranges = instance->vk.trace_mode & RADV_TRACE_MODE_RANGES;
+   bool perfetto = false;
+#ifdef HAVE_PERFETTO
+   perfetto = true;
+#endif
+
+   if (!ranges && !perfetto)
       return VK_SUCCESS;
 
 #ifndef RADV_U_TRACE
@@ -165,14 +168,18 @@ radv_device_init_utrace(struct radv_device *device)
    simple_mtx_init(&device->utrace.lock, mtx_plain);
 
    device->utrace.context = calloc(1, sizeof(struct u_trace_context));
-   if (!device->utrace.context)
+   if (!device->utrace.context) {
+      simple_mtx_destroy(&device->utrace.lock);
       return VK_ERROR_OUT_OF_HOST_MEMORY;
+   }
 
-   u_trace_context_init(device->utrace.context, device, 8, 0, radv_utrace_create_buffer, radv_utrace_destroy_buffer,
-                        radv_utrace_write_timestamp, radv_utrace_read_timestamp, NULL, NULL,
-                        radv_utrace_delete_flush_data);
+   u_trace_context_init(device->utrace.context, device, 8, 0, radv_utrace_create_buffer,
+                        radv_utrace_destroy_buffer, radv_utrace_write_timestamp,
+                        radv_utrace_read_timestamp, NULL, NULL, radv_utrace_delete_flush_data);
+   if (ranges)
+      device->utrace.context->enabled_traces |= U_TRACE_TYPE_RANGES;
 
-   device->utrace.context->enabled_traces |= U_TRACE_TYPE_RANGES;
+   ac_ds_device_init(&device->ds, &pdev->info, AC_DS_API_VULKAN, device->utrace.context);
 
    return VK_SUCCESS;
 }
@@ -185,7 +192,9 @@ radv_device_finish_utrace(struct radv_device *device)
 
    u_trace_context_fini(device->utrace.context);
    free(device->utrace.context);
+   device->utrace.context = NULL;
 
+   ac_ds_device_fini(&device->ds);
    simple_mtx_destroy(&device->utrace.lock);
 }
 
@@ -244,11 +253,10 @@ utrace_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *p
    struct radv_device *device = radv_queue_device(queue);
    struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_instance *instance = radv_physical_device_instance(pdev);
-   if (!device->utrace.context || !(device->vk.capture_key_pressed || instance->vk.trace_per_submit))
+   if (!device->utrace.context ||
+       !(device->vk.capture_key_pressed || instance->vk.trace_per_submit ||
+         u_trace_perfetto_active(device->utrace.context)))
       return device->layer_dispatch.utrace.QueueSubmit2(_queue, submitCount, pSubmits, _fence);
-
-   struct util_dynarray traces;
-   util_dynarray_init(&traces, NULL);
 
    struct util_dynarray flush_data_list;
    util_dynarray_init(&flush_data_list, NULL);
@@ -256,6 +264,7 @@ utrace_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *p
    VkSubmitInfo2 *submits = ralloc_size(NULL, sizeof(VkSubmitInfo2) * submitCount);
    memcpy(submits, pSubmits, sizeof(VkSubmitInfo2) * submitCount);
 
+   uint64_t submission_id = queue->ds_queue.submission_id;
    VkResult result = VK_SUCCESS;
    for (uint32_t i = 0; i < submitCount; i++) {
       VkSubmitInfo2 *submit = &submits[i];
@@ -267,16 +276,26 @@ utrace_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *p
          if (!u_trace_has_points(cmd_buffer->utrace.trace))
             continue;
 
-         if (cmd_buffer->usage_flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
-            util_dynarray_append(&traces, cmd_buffer->utrace.trace);
-         else
+         if (cmd_buffer->usage_flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT) {
+            struct radv_utrace_flush_data *flush_data = calloc(1, sizeof(*flush_data));
+            if (!flush_data) {
+               result = VK_ERROR_OUT_OF_HOST_MEMORY;
+               goto exit;
+            }
+
+            flush_data->queue = queue;
+            flush_data->submission_id = submission_id;
+            flush_data->submit_trace = cmd_buffer->utrace.trace;
+            util_dynarray_append(&flush_data_list, flush_data);
+         } else {
             needs_copy = true;
+         }
       }
 
       if (!needs_copy)
          continue;
 
-      struct radv_utrace_flush_data *flush_data = calloc(1, sizeof(struct radv_utrace_flush_data));
+      struct radv_utrace_flush_data *flush_data = calloc(1, sizeof(*flush_data));
       if (!flush_data) {
          result = VK_ERROR_OUT_OF_HOST_MEMORY;
          goto exit;
@@ -285,7 +304,7 @@ utrace_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *p
       util_dynarray_append(&flush_data_list, flush_data);
 
       flush_data->queue = queue;
-      u_trace_init(&flush_data->trace, device->utrace.context);
+      flush_data->submission_id = submission_id;
 
       VkCommandBufferAllocateInfo cmdbuf_alloc_info = {
          .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -298,6 +317,9 @@ utrace_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *p
                                                 &flush_data->command_buffer);
       if (result != VK_SUCCESS)
          goto exit;
+
+      u_trace_init(&flush_data->trace, device->utrace.context);
+      flush_data->submit_trace = &flush_data->trace;
 
       const VkCommandBufferBeginInfo begin_info = {
          .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -341,32 +363,29 @@ utrace_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *p
 
 exit:
    if (result == VK_SUCCESS) {
+      uint64_t start_ts = radv_ds_begin_submit();
       result = device->layer_dispatch.utrace.QueueSubmit2(_queue, submitCount, submits, _fence);
-
-      simple_mtx_lock(&device->utrace.lock);
-      util_dynarray_foreach (&traces, struct u_trace *, trace) {
-         u_trace_flush(*trace, NULL, device->vk.current_frame, false);
+      if (result == VK_SUCCESS) {
+         radv_ds_end_submit(&queue->ds_queue, start_ts);
+         simple_mtx_lock(&device->utrace.lock);
+         util_dynarray_foreach (&flush_data_list, struct radv_utrace_flush_data *, _flush_data) {
+            struct radv_utrace_flush_data *flush_data = *_flush_data;
+            u_trace_flush(flush_data->submit_trace, flush_data, device->vk.current_frame, true);
+         }
+         simple_mtx_unlock(&device->utrace.lock);
+         goto done;
       }
-      util_dynarray_foreach (&flush_data_list, struct radv_utrace_flush_data *, _flush_data) {
-         struct radv_utrace_flush_data *flush_data = *_flush_data;
-         u_trace_flush(&flush_data->trace, flush_data, device->vk.current_frame, true);
-      }
-      simple_mtx_unlock(&device->utrace.lock);
    } else {
       result = device->layer_dispatch.utrace.QueueSubmit2(_queue, submitCount, pSubmits, _fence);
-
-      util_dynarray_foreach (&flush_data_list, struct radv_utrace_flush_data *, _flush_data) {
-         struct radv_utrace_flush_data *flush_data = *_flush_data;
-         vk_common_FreeCommandBuffers(radv_device_to_handle(device), queue->utrace_command_pool, 1,
-                                      &flush_data->command_buffer);
-         u_trace_fini(&flush_data->trace);
-         free(flush_data);
-      }
    }
 
+   util_dynarray_foreach (&flush_data_list, struct radv_utrace_flush_data *, _flush_data) {
+      radv_utrace_delete_flush_data(device->utrace.context, *_flush_data);
+   }
+
+done:
    ralloc_free(submits);
    util_dynarray_fini(&flush_data_list);
-   util_dynarray_fini(&traces);
 
    if (instance->vk.trace_per_submit) {
       simple_mtx_lock(&device->utrace.lock);
@@ -385,6 +404,9 @@ utrace_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
 
    VkResult result = device->layer_dispatch.utrace.QueuePresentKHR(_queue, pPresentInfo);
    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+      return result;
+
+   if (!u_trace_should_process(device->utrace.context))
       return result;
 
    simple_mtx_lock(&device->utrace.lock);
