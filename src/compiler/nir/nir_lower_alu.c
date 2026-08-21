@@ -94,6 +94,17 @@ lower_alu_instr(nir_builder *b, nir_alu_instr *instr, UNUSED void *cb_data)
 
    case nir_op_bit_count:
       if (b->shader->options->lower_bit_count) {
+         if (instr->src[0].src.ssa->bit_size == 64) {
+            b->cursor = nir_after_instr(&instr->instr);
+
+            nir_def *src = nir_ssa_for_alu_src(b, instr, 0);
+            nir_def *lo = nir_unpack_64_2x32_split_x(b, src);
+            nir_def *hi = nir_unpack_64_2x32_split_y(b, src);
+            lowered = nir_iadd(b,
+                               nir_bit_count(b, lo),
+                               nir_bit_count(b, hi));
+            break;
+         }
          /* For more details, see:
           *
           * http://graphics.stanford.edu/~seander/bithacks.html#CountBitsSetParallel
