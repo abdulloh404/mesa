@@ -472,24 +472,28 @@ ac_nir_export_parameters(nir_builder *b,
    }
 }
 
+/**
+ * Stores per-vertex or per-primitive attributes to the attribute ring on GFX11+.
+ *
+ * For optimal performance, this should be wrapped in an if statement such
+ * that if a lane is active, its full group of 8 lanes is also active.
+ * When the exports are contiguous, this means the number of active
+ * lanes needs to be aligned to 8.
+ *
+ * We should always store full vec4s in groups of 8 lanes, even if some
+ * of them are garbage or have unused components, because that writes
+ * a full cache line in the Infinity Cache without reading from memory.
+ * (If the cache line is written with gaps then the gaps need to be
+ * fetched from VRAM, which is slow.)
+ */
 void
 ac_nir_store_parameters_to_attr_ring(nir_builder *b,
                                      const uint8_t *param_offsets,
                                      const uint64_t outputs_written,
                                      const uint16_t outputs_written_16bit,
-                                     ac_nir_prerast_out *out,
-                                     nir_def *num_export_threads_in_wave)
+                                     ac_nir_prerast_out *out)
 {
    nir_def *attr_rsrc = nir_load_ring_attr_amd(b);
-
-   /* We should always store full vec4s in groups of 8 lanes for the best performance even if
-    * some of them are garbage or have unused components, so align the number of export threads
-    * to 8.
-    */
-   nir_def *num_attr_ring_store_threads = nir_iand_imm(b, nir_iadd_imm(b, num_export_threads_in_wave, 7), ~7);
-
-   nir_if *if_attr_ring_store = nir_push_if(b, nir_is_subgroup_invocation_lt_amd(b, num_attr_ring_store_threads));
-
    nir_def *attr_offset = nir_load_ring_attr_offset_amd(b);
    nir_def *vindex = nir_load_local_invocation_index(b);
    nir_def *voffset = nir_imm_int(b, 0);
@@ -523,8 +527,6 @@ ac_nir_store_parameters_to_attr_ring(nir_builder *b,
 
       exported_params |= BITFIELD_BIT(offset);
    }
-
-   nir_pop_if(b, if_attr_ring_store);
 }
 
 static int

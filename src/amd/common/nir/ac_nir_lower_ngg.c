@@ -290,7 +290,12 @@ emit_ngg_nogs_prim_id_store_per_prim_to_attr_ring(nir_builder *b, lower_ngg_nogs
       .outputs = {{nir_load_primitive_id(b), NULL, NULL, NULL}}
    };
 
-   ac_nir_store_parameters_to_attr_ring(b, &offset, 1, 0, &out, max_num_gs_threads);
+   nir_def *num_attr_ring_store_threads = nir_iand_imm(b, nir_iadd_imm(b, max_num_gs_threads, 7), ~7);
+   nir_if *if_attr_ring_store = nir_push_if(b, nir_is_subgroup_invocation_lt_amd(b, num_attr_ring_store_threads));
+   {
+      ac_nir_store_parameters_to_attr_ring(b, &offset, 1, 0, &out);
+   }
+   nir_pop_if(b, if_attr_ring_store);
 }
 
 static void
@@ -1743,10 +1748,15 @@ ac_nir_lower_ngg_nogs(nir_shader *shader, const ac_nir_lower_ngg_options *option
       if (!num_es_threads)
          num_es_threads = nir_load_merged_wave_info_amd(b);
 
-      ac_nir_store_parameters_to_attr_ring(b, options->vs_output_param_offset,
-                                          b->shader->info.outputs_written,
-                                          b->shader->info.outputs_written_16bit,
-                                          &state.out, num_es_threads);
+      nir_def *num_attr_ring_store_threads = nir_iand_imm(b, nir_iadd_imm(b, num_es_threads, 7), ~7);
+      nir_if *if_attr_ring_store = nir_push_if(b, nir_is_subgroup_invocation_lt_amd(b, num_attr_ring_store_threads));
+      {
+         ac_nir_store_parameters_to_attr_ring(b, options->vs_output_param_offset,
+                                              b->shader->info.outputs_written,
+                                              b->shader->info.outputs_written_16bit,
+                                              &state.out);
+      }
+      nir_pop_if(b, if_attr_ring_store);
 
       if (wait_attr_ring) {
          /* Wait for attribute ring stores to finish. */

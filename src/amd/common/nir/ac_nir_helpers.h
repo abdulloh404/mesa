@@ -145,8 +145,7 @@ ac_nir_store_parameters_to_attr_ring(nir_builder *b,
                                      const uint8_t *param_offsets,
                                      const uint64_t outputs_written,
                                      const uint16_t outputs_written_16bit,
-                                     ac_nir_prerast_out *out,
-                                     nir_def *num_export_threads_in_wave);
+                                     ac_nir_prerast_out *out);
 
 nir_def *
 ac_nir_calc_io_off(nir_builder *b, unsigned component, nir_def *io_offset, nir_def *base_stride,
