@@ -11,6 +11,7 @@
 #include "nir_xfb_info.h"
 #include "util/u_math.h"
 #include "util/u_vector.h"
+#include "amdgfxregs.h"
 
 enum {
    nggc_passflag_used_by_pos = 1,
@@ -914,6 +915,7 @@ static unsigned
 ngg_nogs_get_culling_pervertex_lds_size(mesa_shader_stage stage,
                                         bool uses_instance_id,
                                         bool uses_primitive_id,
+                                        bool compactionless,
                                         unsigned *num_repacked_variables)
 {
    /* Culling shaders must repack some variables because
@@ -922,7 +924,10 @@ ngg_nogs_get_culling_pervertex_lds_size(mesa_shader_stage stage,
     */
 
    unsigned num_repacked;
-   if (stage == MESA_SHADER_VERTEX) {
+
+   if (compactionless) {
+      num_repacked = 0;
+   } else if (stage == MESA_SHADER_VERTEX) {
       /* Vertex shaders repack:
        * - Vertex ID
        * - Instance ID (only if used)
@@ -1025,6 +1030,7 @@ add_deferred_attribute_culling(nir_builder *b, nir_cf_list *original_extracted_c
       ngg_nogs_get_culling_pervertex_lds_size(b->shader->info.stage,
                                               s->deferred.uses_instance_id,
                                               s->deferred.uses_tess_primitive_id,
+                                              s->options->compactionless,
                                               &num_repacked_variables);
 
    nir_function_impl *impl = nir_shader_get_entrypoint(b->shader);
@@ -1214,17 +1220,22 @@ add_deferred_attribute_culling(nir_builder *b, nir_cf_list *original_extracted_c
       const unsigned num_rep = s->options->compact_primitives ? 2 : 1;
       ac_nir_repack_invocations_in_workgroup(b, accepted, rep, num_rep, nir_imm_int(b, 0),
                                       s->max_num_waves, s->options->wave_size);
-      nir_def *num_live_vertices_in_workgroup = rep[0].num_repacked_invocations;
+      nir_def *fully_culled = nir_ieq_imm(b, rep[0].num_repacked_invocations, 0u);
+      nir_def *num_live_vertices_in_workgroup = NULL;
       nir_def *es_exporter_tid = rep[0].repacked_invocation_index;
       nir_def *num_exported_prims = NULL;
       nir_def *gs_exporter_tid = NULL;
+
+      if (s->options->compactionless)
+         num_live_vertices_in_workgroup = nir_bcsel(b, fully_culled, nir_imm_int(b, 0u), nir_load_workgroup_num_input_vertices_amd(b));
+      else
+         num_live_vertices_in_workgroup = rep[0].num_repacked_invocations;
 
       if (s->options->compact_primitives) {
          num_exported_prims = rep[1].num_repacked_invocations;
          gs_exporter_tid = rep[1].repacked_invocation_index;
       } else {
          /* If all vertices are culled, set primitive count to 0 as well. */
-         nir_def *fully_culled = nir_ieq_imm(b, num_live_vertices_in_workgroup, 0u);
          num_exported_prims = nir_bcsel(b, fully_culled, nir_imm_int(b, 0u), nir_load_workgroup_num_input_primitives_amd(b));
          nir_store_var(b, s->gs_exported_var, nir_iand(b, nir_inot(b, fully_culled), has_input_primitive(b)), 0x1u);
       }
@@ -1236,6 +1247,33 @@ add_deferred_attribute_culling(nir_builder *b, nir_cf_list *original_extracted_c
       }
       nir_pop_if(b, if_wave_0);
 
+      if (s->options->compactionless) {
+         nir_def *num_occupied_es_waves = nir_ushr_imm(b, nir_iadd_imm_nuw(b, num_live_vertices_in_workgroup, s->options->wave_size - 1), util_logbase2(s->options->wave_size));
+         nir_def *need_vtx_export = nir_ult(b, nir_load_subgroup_id(b), num_occupied_es_waves);
+         nir_def *wave_fully_culled = nir_ieq_imm(b, nir_ballot(b, 1, s->options->wave_size, es_accepted), 0);
+         nir_if *if_need_dummy_export = nir_push_if(b, nir_iand(b, need_vtx_export, wave_fully_culled));
+         {
+            // TODO: is it faster if we only do it on 1 thread?
+            //nir_if *if_elected = nir_push_if(b, nir_elect(b, 1));
+            {
+               nir_export_amd(b, nir_undef(b, 4, 32),
+                              .target = V_008DFC_SQ_EXP_POS,
+                              .flags = AC_EXP_FLAG_DONE,
+                              .enabled_channels = 0x0);
+            }
+            //nir_pop_if(b, if_elected);
+         }
+         nir_pop_if(b, if_need_dummy_export);
+
+         nir_store_var(b, s->gs_accepted_var, nir_iand(b, nir_inot(b, fully_culled), gs_accepted), 0x1u);
+         nir_store_var(b, s->es_accepted_var, nir_iand(b, nir_inot(b, fully_culled), es_accepted), 0x1u);
+
+         nir_def *prim_exp_arg = emit_ngg_nogs_prim_exp_arg(b, s);
+         nir_def *null_flag = nir_bcsel(b, gs_accepted, nir_imm_int(b, 0), nir_imm_int(b, 1 << 31));
+         prim_exp_arg = nir_ior(b, prim_exp_arg, null_flag);
+
+         nir_store_var(b, s->prim_exp_arg_var, prim_exp_arg, 0x1u);
+      } else {
       /* Vertex compaction. */
       compact_vertices_after_culling(b, s,
                                      repacked_variables, gs_vtxaddr_vars,
@@ -1243,6 +1281,7 @@ add_deferred_attribute_culling(nir_builder *b, nir_cf_list *original_extracted_c
                                      es_exporter_tid, num_live_vertices_in_workgroup,
                                      gs_exporter_tid, num_exported_prims,
                                      pervertex_lds_bytes, num_repacked_variables);
+      }
    }
    nir_push_else(b, if_cull_en);
    {
@@ -1257,6 +1296,9 @@ add_deferred_attribute_culling(nir_builder *b, nir_cf_list *original_extracted_c
       nir_store_var(b, s->prim_exp_arg_var, emit_ngg_nogs_prim_exp_arg(b, s), 0x1u);
    }
    nir_pop_if(b, if_cull_en);
+
+   if (s->options->compactionless)
+      return;
 
    /* Update shader arguments.
     *
@@ -1470,7 +1512,7 @@ ac_ngg_nogs_get_pervertex_lds_size(lower_ngg_nogs_state *s,
    /* for culling time lds layout only */
    unsigned culling_pervertex_lds_bytes = can_cull ?
       ngg_nogs_get_culling_pervertex_lds_size(
-         stage, uses_instance_id, uses_tess_primitive_id, NULL) : 0;
+         stage, uses_instance_id, uses_tess_primitive_id, s->options->compactionless, NULL) : 0;
 
    unsigned pervertex_lds_bytes =
       ngg_nogs_get_pervertex_lds_size(s, stage, streamout_enabled, export_prim_id, has_user_edgeflags);
@@ -1486,6 +1528,7 @@ ac_nir_lower_ngg_nogs(nir_shader *shader, const ac_nir_lower_ngg_options *option
    assert(impl);
    assert(options->max_workgroup_size && options->wave_size);
    assert(!(options->can_cull && options->passthrough));
+   assert(!options->compactionless || options->can_cull);
 
    nir_variable *position_value_var = nir_local_variable_create(impl, glsl_vec4_type(), "position_value");
    nir_variable *prim_exp_arg_var = nir_local_variable_create(impl, glsl_uint_type(), "prim_exp_arg");
@@ -1642,11 +1685,11 @@ ac_nir_lower_ngg_nogs(nir_shader *shader, const ac_nir_lower_ngg_options *option
    /* Calculate the bit count here instead of below for lower SGPR usage and better ALU
     * scheduling.
     */
-   nir_def *num_es_threads = NULL;
-   if (options->compiler_info->has_attr_ring && options->can_cull) {
+   nir_def *num_contiguous_vtx_threads = NULL;
+   if (options->compiler_info->has_attr_ring && options->can_cull && !options->compactionless) {
       nir_def *es_accepted_mask =
          nir_ballot(b, 1, options->wave_size, nir_load_var(b, es_accepted_var));
-      num_es_threads = nir_bit_count(b, es_accepted_mask);
+      num_contiguous_vtx_threads = nir_bit_count(b, es_accepted_mask);
    }
 
    nir_if *if_es_thread = nir_push_if(b, es_thread);
@@ -1745,11 +1788,22 @@ ac_nir_lower_ngg_nogs(nir_shader *shader, const ac_nir_lower_ngg_options *option
       else
          b->cursor = nir_after_cf_node_and_phis(&if_es_thread->cf_node);
 
-      if (!num_es_threads)
-         num_es_threads = nir_load_merged_wave_info_amd(b);
+      nir_def *attr_ring_store_cond = NULL;
 
-      nir_def *num_attr_ring_store_threads = nir_iand_imm(b, nir_iadd_imm(b, num_es_threads, 7), ~7);
-      nir_if *if_attr_ring_store = nir_push_if(b, nir_is_subgroup_invocation_lt_amd(b, num_attr_ring_store_threads));
+      if (!options->compactionless) {
+         if (!num_contiguous_vtx_threads)
+            num_contiguous_vtx_threads = nir_load_merged_wave_info_amd(b);
+
+         nir_def *num_attr_ring_store_threads = nir_iand_imm(b, nir_iadd_imm(b, num_contiguous_vtx_threads, 7), ~7);
+         attr_ring_store_cond = nir_is_subgroup_invocation_lt_amd(b, num_attr_ring_store_threads);
+      } else {
+         nir_def *es_accepted = nir_b2i32(b, nir_load_var(b, es_accepted_var));
+         nir_def *red = nir_reduce(b, es_accepted, .reduction_op = nir_op_iadd, .cluster_size = 8);
+         attr_ring_store_cond = nir_ine_imm(b, red, 0);
+      }
+
+
+      nir_if *if_attr_ring_store = nir_push_if(b, attr_ring_store_cond);
       {
          ac_nir_store_parameters_to_attr_ring(b, options->vs_output_param_offset,
                                               b->shader->info.outputs_written,
