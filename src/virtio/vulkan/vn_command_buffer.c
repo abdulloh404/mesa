@@ -2856,3 +2856,202 @@ vn_CmdSetPrimitiveRestartIndexEXT(VkCommandBuffer commandBuffer,
    VN_CMD_ENQUEUE(vkCmdSetPrimitiveRestartIndexEXT, commandBuffer,
                   primitiveRestartIndex);
 }
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdCopyMemoryIndirectKHR(
+   VkCommandBuffer commandBuffer,
+   const VkCopyMemoryIndirectInfoKHR *pCopyMemoryIndirectInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdCopyMemoryIndirectKHR, commandBuffer,
+                  pCopyMemoryIndirectInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdCopyMemoryToImageIndirectKHR(
+   VkCommandBuffer commandBuffer,
+   const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdCopyMemoryToImageIndirectKHR, commandBuffer,
+                  pCopyMemoryToImageIndirectInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdBindIndexBuffer3KHR(VkCommandBuffer commandBuffer,
+                          const VkBindIndexBuffer3InfoKHR *pInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdBindIndexBuffer3KHR, commandBuffer, pInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdBindVertexBuffers3KHR(VkCommandBuffer commandBuffer,
+                            uint32_t firstBinding,
+                            uint32_t bindingCount,
+                            const VkBindVertexBuffer3InfoKHR *pBindingInfos)
+{
+   VN_CMD_ENQUEUE(vkCmdBindVertexBuffers3KHR, commandBuffer, firstBinding,
+                  bindingCount, pBindingInfos);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdCopyImageToMemoryKHR(
+   VkCommandBuffer commandBuffer,
+   const VkCopyDeviceMemoryImageInfoKHR *pCopyMemoryInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdCopyImageToMemoryKHR, commandBuffer, pCopyMemoryInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdCopyMemoryKHR(VkCommandBuffer commandBuffer,
+                    const VkCopyDeviceMemoryInfoKHR *pCopyMemoryInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdCopyMemoryKHR, commandBuffer, pCopyMemoryInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdCopyMemoryToImageKHR(
+   VkCommandBuffer commandBuffer,
+   const VkCopyDeviceMemoryImageInfoKHR *pCopyMemoryInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdCopyMemoryToImageKHR, commandBuffer, pCopyMemoryInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdCopyQueryPoolResultsToMemoryKHR(
+   VkCommandBuffer commandBuffer,
+   VkQueryPool queryPool,
+   uint32_t firstQuery,
+   uint32_t queryCount,
+   const VkStridedDeviceAddressRangeKHR *pDstRange,
+   VkAddressCommandFlagsKHR dstFlags,
+   VkQueryResultFlags queryResultFlags)
+{
+   VN_CMD_ENQUEUE(vkCmdCopyQueryPoolResultsToMemoryKHR, commandBuffer,
+                  queryPool, firstQuery, queryCount, pDstRange, dstFlags,
+                  queryResultFlags);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdDispatchIndirect2KHR(VkCommandBuffer commandBuffer,
+                           const VkDispatchIndirect2InfoKHR *pInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdDispatchIndirect2KHR, commandBuffer, pInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdDrawIndexedIndirect2KHR(VkCommandBuffer commandBuffer,
+                              const VkDrawIndirect2InfoKHR *pInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdDrawIndexedIndirect2KHR, commandBuffer, pInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdDrawIndirect2KHR(VkCommandBuffer commandBuffer,
+                       const VkDrawIndirect2InfoKHR *pInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdDrawIndirect2KHR, commandBuffer, pInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdFillMemoryKHR(VkCommandBuffer commandBuffer,
+                    const VkDeviceAddressRangeKHR *pDstRange,
+                    VkAddressCommandFlagsKHR dstFlags,
+                    uint32_t data)
+{
+   VN_CMD_ENQUEUE(vkCmdFillMemoryKHR, commandBuffer, pDstRange, dstFlags,
+                  data);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdUpdateMemoryKHR(VkCommandBuffer commandBuffer,
+                      const VkDeviceAddressRangeKHR *pDstRange,
+                      VkAddressCommandFlagsKHR dstFlags,
+                      VkDeviceSize dataSize,
+                      const void *pData)
+{
+   VN_CMD_ENQUEUE(vkCmdUpdateMemoryKHR, commandBuffer, pDstRange, dstFlags,
+                  dataSize, pData);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdDrawMeshTasksIndirectCount2EXT(VkCommandBuffer commandBuffer,
+                                     const VkDrawIndirectCount2InfoKHR *pInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdDrawMeshTasksIndirectCount2EXT, commandBuffer, pInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdBeginConditionalRendering2EXT(
+   VkCommandBuffer commandBuffer,
+   const VkConditionalRenderingBeginInfo2EXT *pConditionalRenderingBegin)
+{
+   VN_CMD_ENQUEUE(vkCmdBeginConditionalRendering2EXT, commandBuffer,
+                  pConditionalRenderingBegin);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdDrawMeshTasksIndirect2EXT(VkCommandBuffer commandBuffer,
+                                const VkDrawIndirect2InfoKHR *pInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdDrawMeshTasksIndirect2EXT, commandBuffer, pInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdBeginTransformFeedback2EXT(
+   VkCommandBuffer commandBuffer,
+   uint32_t firstCounterRange,
+   uint32_t counterRangeCount,
+   const VkBindTransformFeedbackBuffer2InfoEXT *pCounterInfos)
+{
+   VN_CMD_ENQUEUE(vkCmdBeginTransformFeedback2EXT, commandBuffer,
+                  firstCounterRange, counterRangeCount, pCounterInfos);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdBindTransformFeedbackBuffers2EXT(
+   VkCommandBuffer commandBuffer,
+   uint32_t firstBinding,
+   uint32_t bindingCount,
+   const VkBindTransformFeedbackBuffer2InfoEXT *pBindingInfos)
+{
+   VN_CMD_ENQUEUE(vkCmdBindTransformFeedbackBuffers2EXT, commandBuffer,
+                  firstBinding, bindingCount, pBindingInfos);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdDrawIndirectByteCount2EXT(
+   VkCommandBuffer commandBuffer,
+   uint32_t instanceCount,
+   uint32_t firstInstance,
+   const VkBindTransformFeedbackBuffer2InfoEXT *pCounterInfo,
+   uint32_t counterOffset,
+   uint32_t vertexStride)
+{
+   VN_CMD_ENQUEUE(vkCmdDrawIndirectByteCount2EXT, commandBuffer,
+                  instanceCount, firstInstance, pCounterInfo, counterOffset,
+                  vertexStride);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdEndTransformFeedback2EXT(
+   VkCommandBuffer commandBuffer,
+   uint32_t firstCounterRange,
+   uint32_t counterRangeCount,
+   const VkBindTransformFeedbackBuffer2InfoEXT *pCounterInfos)
+{
+   VN_CMD_ENQUEUE(vkCmdEndTransformFeedback2EXT, commandBuffer,
+                  firstCounterRange, counterRangeCount, pCounterInfos);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdDrawIndexedIndirectCount2KHR(VkCommandBuffer commandBuffer,
+                                   const VkDrawIndirectCount2InfoKHR *pInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdDrawIndexedIndirectCount2KHR, commandBuffer, pInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+vn_CmdDrawIndirectCount2KHR(VkCommandBuffer commandBuffer,
+                            const VkDrawIndirectCount2InfoKHR *pInfo)
+{
+   VN_CMD_ENQUEUE(vkCmdDrawIndirectCount2KHR, commandBuffer, pInfo);
+}
