@@ -406,7 +406,25 @@ static inline bool try_fwd_prop_instr(pco_instr **writes, pco_instr *instr)
    pco_foreach_instr_src_ssa (psrc, instr) {
       pco_instr *parent_instr = writes[psrc->val];
 
-      if (!parent_instr || parent_instr->op != PCO_OP_MOV)
+      if (!parent_instr)
+         continue;
+
+      if (parent_instr->op == PCO_OP_MOVI16 ||
+          parent_instr->op == PCO_OP_MOVI32) {
+         pco_ctx *ctx = instr->parent_func->parent_shader->ctx;
+
+         uint32_t imm = pco_ref_get_imm(parent_instr->src[0]);
+         pco_ref constreg = pco_constreg_lookup(ctx, imm, false);
+
+         /* TODO NEXT: mod support when rewriting opt passes */
+         if (!pco_ref_is_null(constreg) && !pco_ref_has_mods_set(constreg)) {
+            *psrc = constreg;
+            progress = true;
+            continue;
+         }
+      }
+
+      if (parent_instr->op != PCO_OP_MOV)
          continue;
 
       if (!can_fwd_prop_src(instr, psrc, &parent_instr->src[0]))

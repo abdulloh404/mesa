@@ -1769,7 +1769,6 @@ static_assert(sizeof(pco_smp_flags) == sizeof(uint16_t),
               "sizeof(pco_smp_flags) != sizeof(uint16_t)");
 
 /* PCO IR passes. */
-bool pco_const_imms(pco_shader *shader);
 bool pco_bool(pco_shader *shader);
 bool pco_cf(pco_shader *shader);
 bool pco_post_ra_legalize(pco_shader *shader);
@@ -2255,6 +2254,28 @@ static inline enum pco_drc pco_ref_get_drc(pco_ref ref)
 }
 
 /**
+ * \brief Returns whether the reference has any float mods set.
+ *
+ * \param[in] ref Reference.
+ * \return True if any float mods are set.
+ */
+static inline bool pco_ref_has_float_mods_set(pco_ref ref)
+{
+   return ref.foneminus || ref.fclamp || ref.fabs || ref.fneg || ref.fflr;
+}
+
+/**
+ * \brief Returns whether the reference has any integer mods set.
+ *
+ * \param[in] ref Reference.
+ * \return True if any integer mods are set.
+ */
+static inline bool pco_ref_has_int_mods_set(pco_ref ref)
+{
+   return ref.iabs || ref.ineg;
+}
+
+/**
  * \brief Returns whether the reference has any mods set.
  *
  * \param[in] ref Reference.
@@ -2262,8 +2283,7 @@ static inline enum pco_drc pco_ref_get_drc(pco_ref ref)
  */
 static inline bool pco_ref_has_mods_set(pco_ref ref)
 {
-   return ref.foneminus || ref.fclamp || ref.fabs || ref.fneg || ref.fflr ||
-          ref.iabs || ref.ineg;
+   return pco_ref_has_float_mods_set(ref) || pco_ref_has_int_mods_set(ref);
 }
 
 /**
@@ -3352,6 +3372,8 @@ pco_unpack_desc(uint32_t packed, unsigned *desc_set, unsigned *binding)
  * \return The execution mask counter reference.
  */
 pco_ref pco_emc_ref(pco_func *func, pco_builder *b);
+
+pco_ref pco_constreg_lookup(pco_ctx *ctx, uint32_t imm, bool variant);
 
 /**
  * \brief Returns PIPE_MASK based upon rgba blend const color intrinsic.
