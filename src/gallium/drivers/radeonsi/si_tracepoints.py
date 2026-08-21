@@ -57,7 +57,7 @@ def generate_code(args):
     from u_trace import utrace_generate_perfetto_utils
 
     utrace_generate(cpath=args.src, hpath=args.hdr,
-                    ctx_param='struct si_ds_device *dev',
+                    ctx_param='struct pipe_context *pctx',
                     trace_toggle_name='si_gpu_tracepoint',
                     trace_toggle_defaults=si_default_tps)
     utrace_generate_perfetto_utils(hpath=args.perfetto_hdr)

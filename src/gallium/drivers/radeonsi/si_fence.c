@@ -461,7 +461,7 @@ static void si_flush_all_queues(struct pipe_context *ctx,
       }
 
       if (unlikely(sctx->perfetto_enabled))
-         u_trace_context_process(&sctx->ds.trace_context, flags & PIPE_FLUSH_END_OF_FRAME);
+         u_trace_context_process(sctx->ds.trace_context, flags & PIPE_FLUSH_END_OF_FRAME);
    } else {
       /* Instead of flushing, create a deferred fence. Constraints:
        * - the gallium frontend must allow a deferred flush.

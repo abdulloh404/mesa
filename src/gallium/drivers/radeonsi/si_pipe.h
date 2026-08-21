@@ -1310,10 +1310,12 @@ struct si_context {
    void *cs_clear_dcc_msaa[32][5][2][3][2]; /* [swizzle_mode][log2(bpe)][fragments == 8][log2(samples)-2][is_array] */
 
    /* u_trace logging*/
-   struct si_ds_device ds;
+   struct u_trace_context trace_context;
+   struct ac_ds_device ds;
    /** Where tracepoints are recorded */
    struct u_trace trace;
-   struct si_ds_queue ds_queue;
+   struct ac_ds_queue ds_queue;
+   struct ac_ds_stage ds_stages[SI_DS_QUEUE_STAGE_N_STAGES];
    uint32_t *last_timestamp_cmd;
    unsigned int last_timestamp_cmd_cdw;
 

@@ -334,9 +334,9 @@ void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
    if (!first_cs)
       u_trace_fini(&ctx->trace);
 
-   ctx->perfetto_enabled = u_trace_perfetto_active(&ctx->ds.trace_context);
+   ctx->perfetto_enabled = u_trace_perfetto_active(ctx->ds.trace_context);
 
-   u_trace_init(&ctx->trace, &ctx->ds.trace_context);
+   u_trace_init(&ctx->trace, ctx->ds.trace_context);
 
    /* Reset timestamp command tracking */
    ctx->last_timestamp_cmd = NULL;
