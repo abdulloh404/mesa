@@ -5746,6 +5746,7 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
 
    if (CHIP >= A7XX) {
       cs->reg_to_scratch(tu_scratch(store_3d_blit.RB_BUFFER_CNTL), RB_BUFFER_CNTL(CHIP), 1);
+      cs->reg_to_scratch(tu_scratch(store_3d_blit.GRAS_LRZ_DEPTH_BUFFER_INFO), GRAS_LRZ_DEPTH_BUFFER_INFO(CHIP), 1);
    }
 
    r3d_setup<CHIP>(cmd, cs, src_format, dst_format, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -5780,6 +5781,7 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
 
    if (CHIP >= A7XX) {
       cs->scratch_to_reg(RB_BUFFER_CNTL(CHIP), tu_scratch(store_3d_blit.RB_BUFFER_CNTL), 1);
+      cs->scratch_to_reg(GRAS_LRZ_DEPTH_BUFFER_INFO(CHIP), tu_scratch(store_3d_blit.GRAS_LRZ_DEPTH_BUFFER_INFO), 1);
    }
 }
 

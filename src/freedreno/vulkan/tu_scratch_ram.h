@@ -20,6 +20,7 @@ union tu_scratch_ram {
       uint32_t RB_CNTL;
       uint32_t GRAS_SC_BIN_CNTL;
       uint32_t RB_BUFFER_CNTL;
+      uint32_t GRAS_LRZ_DEPTH_BUFFER_INFO;
    } store_3d_blit;
 
    /**
