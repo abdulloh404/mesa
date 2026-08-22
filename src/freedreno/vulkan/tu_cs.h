@@ -1094,4 +1094,18 @@ tu_scratch_reg(int idx, uint32_t val = 0)
    }
 }
 
+template <chip CHIP>
+static inline void
+tu_write_sample_counter_cntl(struct tu_cs *cs, struct A6XX_RB_SAMPLE_COUNTER_CNTL reg = {})
+{
+   if (CHIP >= A8XX) {
+      // TODO possibly we can skip this when enabling sample counts (where we don't care
+      // about previous state?)
+      /* flush RBBM delta counters into perf RAM: */
+      tu_cs_emit_pkt7(cs, CP_BARRIER, 1);
+      tu_cs_emit(cs, 1);
+   }
+   tu_cs_emit_regs(cs, pack_A6XX_RB_SAMPLE_COUNTER_CNTL(reg));
+}
+
 #endif /* TU_CS_H */
