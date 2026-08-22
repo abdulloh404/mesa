@@ -1432,7 +1432,9 @@ get_properties(const struct anv_physical_device *pdevice,
       .driverVersion = vk_get_driver_version(),
       .vendorID = pdevice->instance->drirc.debug.force_vk_vendor != 0 ?
                   pdevice->instance->drirc.debug.force_vk_vendor : 0x8086,
-      .deviceID = pdevice->info.pci_device_id,
+      .deviceID = pdevice->instance->drirc.debug.force_vk_deviceid != 0 ?
+                  pdevice->instance->drirc.debug.force_vk_deviceid :
+                  pdevice->info.pci_device_id,
       .deviceType = pdevice->info.has_local_mem ?
                     VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU :
                     VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU,
