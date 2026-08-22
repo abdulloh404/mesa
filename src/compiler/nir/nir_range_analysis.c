@@ -1569,6 +1569,35 @@ scalar_insert(void *table, uint32_t key, uint32_t value)
    _mesa_hash_table_insert(ht, (void *)(uintptr_t)key, (void *)(uintptr_t)value);
 }
 
+static struct hash_table *
+scalar_memo_for_impl(struct hash_table *table, nir_scalar scalar)
+{
+   nir_function_impl *impl = nir_def_block(scalar.def)->impl;
+
+   struct hash_entry *he = _mesa_hash_table_search(table, impl);
+   if (he)
+      return he->data;
+
+   /* Own the memo through mem_ctx since through table may be on the
+    * caller's stack.
+    */
+   assert(table->mem_ctx);
+   struct hash_table *memo = _mesa_pointer_hash_table_create(table->mem_ctx);
+   _mesa_hash_table_insert(table, impl, memo);
+   return memo;
+}
+
+void
+nir_invalidate_range_analysis_cache(struct hash_table *table)
+{
+   hash_table_foreach(table, he) {
+      struct hash_table *memo = he->data;
+
+      if (memo->entries || memo->deleted_entries)
+         _mesa_hash_table_clear(memo, NULL);
+   }
+}
+
 static void
 get_phi_query(struct analysis_state *state, struct scalar_query q, uint32_t *result, const uint32_t *src,
               uint32_t (*combine)(uint32_t, uint32_t), uint32_t safe_value)
@@ -2182,7 +2211,7 @@ nir_unsigned_upper_bound(nir_shader *shader, struct hash_table *range_ht,
 
    struct analysis_state state;
    state.shader = shader;
-   state.range_ht = range_ht;
+   state.range_ht = scalar_memo_for_impl(range_ht, scalar);
    util_dynarray_init_from_stack(&state.query_stack, query_alloc, sizeof(query_alloc));
    util_dynarray_init_from_stack(&state.result_stack, result_alloc, sizeof(result_alloc));
    state.query_size = sizeof(struct scalar_query);
@@ -2655,7 +2684,7 @@ nir_def_num_lsb_zero(struct hash_table *numlsb_ht, nir_scalar def)
 
    struct analysis_state state;
    state.shader = NULL;
-   state.range_ht = numlsb_ht;
+   state.range_ht = scalar_memo_for_impl(numlsb_ht, def);
    util_dynarray_init_from_stack(&state.query_stack, query_alloc, sizeof(query_alloc));
    util_dynarray_init_from_stack(&state.result_stack, result_alloc, sizeof(result_alloc));
    state.query_size = sizeof(struct scalar_query);

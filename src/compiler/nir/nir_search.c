@@ -829,8 +829,7 @@ nir_algebraic_instr(nir_builder *build, nir_instr *instr,
                             &table->values[xform->search].expression,
                             &table->values[xform->replace].value, worklist, dead_instrs)) {
          nir_invalidate_fp_analysis_state(state->range_ht);
-         if (state->numlsb_ht->entries)
-            _mesa_hash_table_clear(state->numlsb_ht, NULL);
+         nir_invalidate_range_analysis_cache(state->numlsb_ht);
          return true;
       }
    }
@@ -859,12 +858,11 @@ nir_algebraic_impl(nir_function_impl *impl,
 
    nir_fp_analysis_state range_ht = nir_create_fp_analysis_state(impl);
 
-   struct hash_table numlsb_ht;
-   _mesa_pointer_hash_table_init(&numlsb_ht, NULL);
+   struct hash_table *numlsb_ht = _mesa_pointer_hash_table_create(NULL);
 
    nir_search_state state;
    state.range_ht = &range_ht;
-   state.numlsb_ht = &numlsb_ht;
+   state.numlsb_ht = numlsb_ht;
 
    nir_instr_worklist worklist;
    nir_instr_worklist_init(&worklist);
@@ -908,7 +906,7 @@ nir_algebraic_impl(nir_function_impl *impl,
    nir_instr_free_list(&dead_instrs);
 
    nir_instr_worklist_fini(&worklist);
-   _mesa_hash_table_fini(&numlsb_ht, NULL);
+   _mesa_hash_table_destroy(numlsb_ht, NULL);
    nir_free_fp_analysis_state(&range_ht);
    util_dynarray_fini(&states);
 
