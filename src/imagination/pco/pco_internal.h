@@ -556,24 +556,20 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
    for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
         pif = pco_next_if(pif))
 
-#define pco_foreach_ssa_if_in_func(pif, func)               \
-   for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
-        pif = pco_next_if(pif))                             \
+#define pco_foreach_ssa_if_in_func(pif, func) \
+   pco_foreach_if_in_func(pif, func)          \
       if (pco_ref_is_ssa(pif->cond))
 
-#define pco_foreach_ssa_bool_if_in_func(pif, func)          \
-   for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
-        pif = pco_next_if(pif))                             \
-      if (pco_ref_is_ssa(pif->cond) && pco_ref_get_bits(pif->cond) == 1)
+#define pco_foreach_ssa_bool_if_in_func(pif, func) \
+   pco_foreach_ssa_if_in_func(pif, func)           \
+      if (pco_ref_get_bits(pif->cond) == 1)
 
-#define pco_foreach_vreg_if_in_func(pif, func)              \
-   for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
-        pif = pco_next_if(pif))                             \
+#define pco_foreach_vreg_if_in_func(pif, func) \
+   pco_foreach_if_in_func(pif, func)           \
       if (pco_ref_is_vreg(pif->cond))
 
-#define pco_foreach_vreg_ssa_if_in_func(pif, func)          \
-   for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
-        pif = pco_next_if(pif))                             \
+#define pco_foreach_vreg_ssa_if_in_func(pif, func) \
+   pco_foreach_if_in_func(pif, func)               \
       if (pco_ref_is_vreg(pif->cond) || pco_ref_is_ssa(pif->cond))
 
 #define pco_foreach_if_in_func_from(pif, from) \
@@ -585,6 +581,10 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
 #define pco_foreach_if_in_func_rev(pif, func)              \
    for (pco_if *pif = pco_func_last_if(func); pif != NULL; \
         pif = pco_prev_if(pif))
+
+#define pco_foreach_ssa_if_in_func_rev(pif, func) \
+   pco_foreach_if_in_func_rev(pif, func)          \
+      if (pco_ref_is_ssa(pif->cond))
 
 #define pco_foreach_loop_in_func(loop, func)                      \
    for (pco_loop *loop = pco_func_first_loop(func); loop != NULL; \
@@ -1806,9 +1806,10 @@ bool pco_nir_point_size(nir_shader *shader);
 bool pco_nir_point_size_xfb(nir_shader *shader);
 bool pco_nir_prop_access(nir_shader *shader);
 bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs);
-bool pco_opt(pco_shader *shader);
+bool pco_opt_back_prop(pco_shader *shader);
 bool pco_opt_comp_only_vecs(pco_shader *shader);
 bool pco_opt_dce(pco_shader *shader);
+bool pco_opt_fwd_prop(pco_shader *shader);
 bool pco_opt_shrink_vecs(pco_shader *shader);
 bool pco_ra(pco_shader *shader);
 bool pco_schedule(pco_shader *shader);
@@ -2820,6 +2821,103 @@ static inline pco_ref pco_ref_copy_mods(pco_ref dest, pco_ref src)
    dest.fneg = src.fneg;
    dest.iabs = src.iabs;
    dest.ineg = src.ineg;
+
+   return dest;
+}
+
+/**
+ * \brief Merges reference mods, returning the updated reference.
+ *
+ * \param[in,out] dest Reference to transfer mods to.
+ * \param[in,out] src Reference to transfer mods from.
+ * \return Updated reference.
+ */
+static inline pco_ref pco_ref_merge_mods(pco_ref dest, pco_ref src)
+{
+   dest.foneminus |= src.foneminus;
+   dest.fclamp |= src.fclamp;
+   dest.fflr |= src.fflr;
+   dest.fabs |= src.fabs;
+   dest.fneg |= src.fneg;
+   dest.iabs |= src.iabs;
+   dest.ineg |= src.ineg;
+
+   return dest;
+}
+
+static inline bool pco_ref_can_prop_mods(pco_ref dest, pco_ref src)
+{
+   /* foneminus/fclamp are currently unimplemented. */
+   assert(!dest.foneminus && !src.foneminus && !dest.fclamp && !src.fclamp);
+
+   /* Either no mods should be set, or just int, or just float. */
+   assert(!(pco_ref_has_float_mods_set(dest) && pco_ref_has_int_mods_set(dest)));
+   assert(!(pco_ref_has_float_mods_set(src) && pco_ref_has_int_mods_set(src)));
+
+   pco_ref merged = pco_ref_merge_mods(dest, src);
+
+   /* If no mods are set then technically they can be "propagated". */
+   if (!pco_ref_has_mods_set(merged))
+      return true;
+
+   /* If propagating could result in both int and float mods, then stop. */
+   if (pco_ref_has_float_mods_set(merged) && pco_ref_has_int_mods_set(merged))
+      return false;
+
+   /* The integer mods can always be propagated. */
+   if (pco_ref_has_int_mods_set(merged))
+      return true;
+
+   /* The one combination that won't work for float mods is if fflr is set on
+    * the src and not the dest.
+    */
+   if (!pco_ref_get_fflr(dest) && pco_ref_get_fflr(src))
+      return false;
+
+   return true;
+}
+
+/**
+ * \brief Propagates reference mods, returning the updated reference.
+ *
+ * \param[in,out] dest Reference to propagate mods to.
+ * \param[in,out] src Reference to propagate mods from.
+ * \return Updated reference.
+ */
+static inline pco_ref pco_ref_prop_mods(pco_ref dest, pco_ref src)
+                                                /* parent */ /* instr */
+{
+   assert(pco_ref_can_prop_mods(dest, src));
+
+   pco_ref merged = pco_ref_merge_mods(dest, src);
+
+   /* If no mods are set on either then just return the dest. */
+   if (!pco_ref_has_mods_set(merged))
+      return dest;
+
+   if (pco_ref_has_int_mods_set(merged)) {
+      /* iabs set in the src overrules both iabs and ineg. */
+      if (pco_ref_get_iabs(src)) {
+         dest.iabs = true;
+         dest.ineg = false;
+      }
+
+      /* Evaluate the inegs by xoring the dest with the src. */
+      dest.ineg ^= src.ineg;
+
+      return dest;
+   }
+
+   /* dest fflr takes precedence so we don't have to do anything with it. */
+
+   /* fabs set in the src overrules both fabs and fneg. */
+   if (pco_ref_get_fabs(src)) {
+      dest.fabs = true;
+      dest.fneg = false;
+   }
+
+   /* Evaluate the fnegs by xoring the dest with the src. */
+   dest.fneg ^= src.fneg;
 
    return dest;
 }

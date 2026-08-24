@@ -21,38 +21,82 @@
 #include <assert.h>
 #include <stdbool.h>
 
-/** Source use. */
-struct pco_use {
-   pco_instr *instr;
-   pco_ref *psrc;
-};
-
-/** Shared optimization context. */
-struct pco_opt_ctx {
-   void *mem_ctx;
-   struct util_dynarray mods;
-};
-
-/**
- * \brief Checks if an instruction can be back-propagated.
- *
- * \param[in] to Instruction being back-propagated to.
- * \param[in] from Instruction being back-propagated from.
- * \return True if from can be back-propagated.
- */
-static inline bool can_back_prop_instr(const pco_instr *to,
-                                       const pco_instr *from)
+static inline bool pco_instr_is_fsat(const pco_instr *instr)
 {
-   const struct pco_op_info *info = &pco_op_info[from->op];
+   pco_ref src0 = instr->src[0];
+   return instr->op == PCO_OP_FMOV &&
+          !pco_ref_has_mods_set(src0) &&
+          pco_instr_get_fsat(instr);
+}
 
-   /* Ensure any op mods set in from can also be set in to. */
-   u_foreach_bit64 (mod, info->mods) {
-      if (pco_instr_has_mod(from, mod) && pco_instr_mod_is_set(from, mod) &&
-          !pco_instr_has_mod(to, mod))
-         return false;
+static inline bool pco_instr_is_fneg(const pco_instr *instr)
+{
+   pco_ref src0 = instr->src[0];
+   pco_ref fneg_src0 = pco_ref_fneg(pco_ref_reset_mods(src0));
+
+   return instr->op == PCO_OP_FMOV &&
+          !pco_instr_get_fsat(instr) &&
+          pco_ref_mods_are_equal(src0, fneg_src0);
+}
+
+static inline bool pco_instr_is_fabs(const pco_instr *instr)
+{
+   pco_ref src0 = instr->src[0];
+   pco_ref fabs_src0 = pco_ref_fabs(pco_ref_reset_mods(src0));
+
+   return instr->op == PCO_OP_FMOV &&
+          !pco_instr_get_fsat(instr) &&
+          pco_ref_mods_are_equal(src0, fabs_src0);
+}
+
+static inline bool pco_instr_is_fflr(const pco_instr *instr)
+{
+   pco_ref src0 = instr->src[0];
+   pco_ref fflr_src0 = pco_ref_fflr(pco_ref_reset_mods(src0));
+
+   return instr->op == PCO_OP_FMOV &&
+          !pco_instr_get_fsat(instr) &&
+          pco_ref_mods_are_equal(src0, fflr_src0);
+}
+
+static inline bool pco_instr_is_ineg(const pco_instr *instr)
+{
+   pco_ref src0 = instr->src[0];
+   pco_ref ineg_src0 = pco_ref_ineg(pco_ref_reset_mods(src0));
+
+   return instr->op == PCO_OP_IMOV &&
+          pco_ref_mods_are_equal(src0, ineg_src0);
+}
+
+static inline bool pco_instr_is_iabs(const pco_instr *instr)
+{
+   pco_ref src0 = instr->src[0];
+   pco_ref iabs_src0 = pco_ref_iabs(pco_ref_reset_mods(src0));
+
+   return instr->op == PCO_OP_IMOV &&
+          pco_ref_mods_are_equal(src0, iabs_src0);
+}
+
+static inline void pco_use_mark(pco_instr **uses, BITSET_WORD *multi_uses, pco_ref *psrc, pco_instr *instr)
+{
+   assert(pco_ref_is_ssa(*psrc));
+
+   unsigned val = psrc->val;
+   pco_instr **use = &uses[val];
+
+   /* Already used multiple times, nothing else to do. */
+   if (BITSET_TEST(multi_uses, val)) {
+      assert(!*use);
+      return;
    }
 
-   return true;
+   if (!*use) {
+      *use = instr;
+   } else {
+      /* This would be the second use; clear and mark as multi-use. */
+      *use = NULL;
+      BITSET_SET(multi_uses, val);
+   }
 }
 
 /**
@@ -74,78 +118,79 @@ static inline void xfer_set_op_mods(pco_instr *to, const pco_instr *from)
    }
 }
 
-/**
- * \brief Tries to back-propagate an instruction.
- *
- * \param[in] uses Global list of uses.
- * \param[in] instr Instruction to try and back-propagate.
- * \return True if back-propagation was successful.
- */
-static inline bool try_back_prop_instr(struct pco_use *uses, pco_instr *instr)
+static bool try_back_prop_fsat(pco_instr *use, pco_instr *instr)
 {
-   pco_ref *pdest_to = &instr->dest[0];
-   if (instr->num_dests != 1 || !pco_ref_is_ssa(*pdest_to))
+   if (!pco_instr_is_fsat(use) || !pco_instr_has_fsat(instr))
       return false;
 
-   struct pco_use *use = &uses[pdest_to->val];
-   if (!use->instr)
-      return false;
-
-   /* TODO: allow propagating instructions which can have their dest/op
-    * modifiers set to perform the same operations as use source modifiers.
-    *
-    * Make sure to check in can_back_prop_instr when implementing this.
-    * We're fine for now since mov has no settable dest mods.
+   /* Just unconditionally set the sat op to true, since pco_instr_is_fsat
+    * filters out the other ref mods, and fsat ops can be repeatedly applied.
     */
-   if (use->instr->op != PCO_OP_MOV || pco_ref_has_mods_set(*use->psrc))
+   pco_instr_set_fsat(instr, true);
+   instr->dest[0] = use->dest[0];
+
+   return true;
+}
+
+static bool try_back_prop_inot(pco_instr *use, pco_instr *instr)
+{
+   if (use->op != PCO_OP_INOT)
       return false;
 
-   if (!can_back_prop_instr(instr, use->instr))
-      return false;
+   switch (instr->op) {
+   case PCO_OP_INOT: {
+      pco_builder b =
+         pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
 
-   pco_ref *pdest_from = &use->instr->dest[0];
+      pco_instr *mov = pco_mov(&b, instr->dest[0], instr->src[0]);
+      xfer_set_op_mods(mov, instr);
 
-   if (pco_ref_is_idx_reg(*pdest_from))
-      return false;
-
-   if (pco_ref_is_reg(*pdest_from) &&
-       pco_ref_get_reg_class(*pdest_from) == PCO_REG_CLASS_PIXOUT) {
-      return false;
-
-      bool has_isp_fb = false;
-
-      pco_foreach_instr_in_func_from_rev (rev_instr, use->instr) {
-         if (rev_instr == instr)
-            break;
-
-         if (rev_instr->op == PCO_OP_ALPHAF || rev_instr->op == PCO_OP_DEPTHF) {
-            has_isp_fb = true;
-            break;
-         }
-      }
-
-      if (has_isp_fb)
-         return false;
-
-      /* Don't move pixout regs into instructions that already use them. */
-      pco_foreach_instr_src (psrc, instr) {
-         if (pco_ref_is_reg(*psrc) &&
-             pco_ref_get_reg_class(*psrc) == PCO_REG_CLASS_PIXOUT) {
-            return false;
-         }
-      }
+      pco_instr_delete(instr);
+      instr = mov;
+      break;
    }
 
-   assert(pco_ref_get_bits(*pdest_from) == pco_ref_get_bits(*pdest_to));
-   assert(pco_ref_get_chans(*pdest_from) == pco_ref_get_chans(*pdest_to));
-   assert(!pco_ref_has_mods_set(*pdest_from) &&
-          !pco_ref_has_mods_set(*pdest_to));
+   case PCO_OP_LOGICAL: {
+      enum pco_logiop logiop = pco_instr_get_logiop(instr);
 
-   /* Propagate the destination and the set op mods. */
-   /* TODO: types? */
-   *pdest_to = *pdest_from;
-   xfer_set_op_mods(instr, use->instr);
-   pco_instr_delete(use->instr);
+      switch (logiop) {
+      case PCO_LOGIOP_OR:
+         logiop = PCO_LOGIOP_NOR;
+         break;
+
+      case PCO_LOGIOP_AND:
+         logiop = PCO_LOGIOP_NAND;
+         break;
+
+      case PCO_LOGIOP_XOR:
+         logiop = PCO_LOGIOP_XNOR;
+         break;
+
+      case PCO_LOGIOP_NOR:
+         logiop = PCO_LOGIOP_OR;
+         break;
+
+      case PCO_LOGIOP_NAND:
+         logiop = PCO_LOGIOP_AND;
+         break;
+
+      case PCO_LOGIOP_XNOR:
+         logiop = PCO_LOGIOP_XOR;
+         break;
+
+      default:
+         UNREACHABLE("Invalid logiop.");
+      }
+
+      pco_instr_set_logiop(instr, logiop);
+      break;
+   }
+
+   default:
+      return false;
+   }
+
+   instr->dest[0] = use->dest[0];
 
    return true;
 }
@@ -153,152 +198,335 @@ static inline bool try_back_prop_instr(struct pco_use *uses, pco_instr *instr)
 /**
  * \brief Instruction back-propagation pass.
  *
+ * Where possible, we try and propagate back any actual or effective destination
+ * modifiers.
+ *
  * \param[in,out] shader PCO shader.
  * \return True if any back-propagations were performed.
  */
-static inline bool pco_opt_back_prop(pco_shader *shader)
+bool pco_opt_back_prop(pco_shader *shader)
 {
    bool progress = false;
-   struct pco_use *uses;
+   pco_instr **uses;
    BITSET_WORD *multi_uses;
 
    pco_foreach_func_in_shader_rev (func, shader) {
       uses = rzalloc_array_size(NULL, sizeof(*uses), func->next_ssa);
-      multi_uses = rzalloc_array_size(uses,
-                                      sizeof(*multi_uses),
-                                      BITSET_WORDS(func->next_ssa));
+      multi_uses = BITSET_RZALLOC(NULL, func->next_ssa);
+
+      /* Mark any SSA sources used in if conditions as multi-use, since they're
+       * not going to be able to be back-propagated.
+       */
+      pco_foreach_ssa_if_in_func_rev (pif, func) {
+         BITSET_SET(multi_uses, pif->cond.val);
+      }
 
       pco_foreach_instr_in_func_safe_rev (instr, func) {
          pco_foreach_instr_src_ssa (psrc, instr) {
-            if (BITSET_TEST(multi_uses, psrc->val) || uses[psrc->val].instr) {
-               BITSET_SET(multi_uses, psrc->val);
-               uses[psrc->val].instr = NULL;
-               continue;
-            }
-
-            uses[psrc->val] = (struct pco_use){
-               .instr = instr,
-               .psrc = psrc,
-            };
+            pco_use_mark(uses, multi_uses, psrc, instr);
          }
 
-         progress |= try_back_prop_instr(uses, instr);
+         pco_ref *pdest_to = &instr->dest[0];
+         if (instr->num_dests != 1 || !pco_ref_is_ssa(*pdest_to))
+            continue;
+
+         unsigned val = pdest_to->val;
+         pco_instr **use = &uses[val];
+         if (!*use)
+            continue;
+
+         /* fsat can be back-propagated if the instruction has the modifier. */
+         if (try_back_prop_fsat(*use, instr))
+            ;
+         /* inot can be back-propagated to logical ops or other inots. */
+         else if (try_back_prop_inot(*use, instr))
+            ;
+         else
+            continue;
+
+         /* Delete the instruction and clear the use if progress was made. */
+         pco_instr_delete(*use);
+         *use = NULL;
+         progress = true;
       }
 
+      ralloc_free(multi_uses);
       ralloc_free(uses);
    }
 
    return progress;
 }
 
-/**
- * \brief Checks if a source can be forward-propagated.
- *
- * \param[in] to_instr Instruction being forward-propagated to.
- * \param[in] to Source being forward-propagated to.
- * \param[in] from Source being forward-propagated from.
- * \return True if from can be forward-propagated.
- */
-static inline bool can_fwd_prop_src(const pco_instr *to_instr,
-                                    const pco_ref *to,
-                                    const pco_ref *from)
+static inline bool pco_instr_is_mov(const pco_instr *instr)
 {
-   /* Check sizes. */
-   if (pco_ref_get_bits(*from) != pco_ref_get_bits(*to))
+   /* Plain mov. */
+   if (instr->op == PCO_OP_MOV)
+      return true;
+
+   /* Float mov, but with no src/op mods set. */
+   if (instr->op == PCO_OP_FMOV)
+      return !pco_ref_has_mods_set(instr->src[0]) && !pco_instr_get_fsat(instr);
+
+   /* Int mov, but with no src mods set. */
+   if (instr->op == PCO_OP_IMOV)
+      return !pco_ref_has_mods_set(instr->src[0]);
+
+   return false;
+}
+
+static inline bool try_fwd_prop_mov(pco_instr *parent_instr, pco_ref *psrc)
+{
+   if (!pco_instr_is_mov(parent_instr))
       return false;
 
-   if (pco_ref_get_chans(*from) != pco_ref_get_chans(*to))
-      return false;
-
-   /* See if the modifiers can be propagated. */
-   unsigned to_src_index = to - to_instr->src;
-   if (pco_ref_has_mods_set(*from)) {
-      if (from->foneminus && !pco_instr_src_has_foneminus(to_instr, to_src_index))
-         return false;
-      if (from->fclamp && !pco_instr_src_has_fclamp(to_instr, to_src_index))
-         return false;
-      if (from->fflr && !pco_instr_src_has_fflr(to_instr, to_src_index))
-         return false;
-      if (from->fabs && !pco_instr_src_has_fabs(to_instr, to_src_index))
-         return false;
-      if (from->fneg && !pco_instr_src_has_fneg(to_instr, to_src_index))
-         return false;
-   }
-
-   /* TODO: Also need to consider whether the source can be represented in the
-    * propagated instruction.
-    *  Or, a legalize pass to insert movs; probably better since
-    * feature/arch-agnostic.
-    */
-
-   if (pco_ref_is_reg(*from) &&
-       pco_ref_get_reg_class(*from) == PCO_REG_CLASS_PIXOUT) {
-      return false;
-   }
+   pco_ref src = parent_instr->src[0];
+   *psrc = pco_ref_copy_mods(src, *psrc);
 
    return true;
 }
 
-/**
- * \brief Tries to forward-propagate an instruction.
- *
- * \param[in] writes Global list of writes.
- * \param[in] instr Instruction to try and forward-propagate.
- * \return True if forward-propagation was successful.
- */
-static inline bool try_fwd_prop_instr(pco_instr **writes, pco_instr *instr)
+static inline bool pco_instr_is_commutative(const pco_instr *instr)
 {
-   bool progress = false;
+   switch (instr->op) {
+   case PCO_OP_FADD:
+   case PCO_OP_FMUL:
+   case PCO_OP_FMAD:
+   case PCO_OP_IMADD32:
+   case PCO_OP_IADD32:
+   case PCO_OP_IMUL32:
+   case PCO_OP_MIN:
+   case PCO_OP_MAX:
+      return true;
 
-   pco_foreach_instr_src_ssa (psrc, instr) {
-      pco_instr *parent_instr = writes[psrc->val];
-
-      if (!parent_instr)
-         continue;
-
-      if (parent_instr->op == PCO_OP_MOVI16 ||
-          parent_instr->op == PCO_OP_MOVI32) {
-         pco_ctx *ctx = instr->parent_func->parent_shader->ctx;
-
-         uint32_t imm = pco_ref_get_imm(parent_instr->src[0]);
-         pco_ref constreg = pco_constreg_lookup(ctx, imm, false);
-
-         /* TODO NEXT: mod support when rewriting opt passes */
-         if (!pco_ref_is_null(constreg) && !pco_ref_has_mods_set(constreg)) {
-            *psrc = constreg;
-            progress = true;
-            continue;
-         }
-      }
-
-      if (parent_instr->op != PCO_OP_MOV)
-         continue;
-
-      if (!can_fwd_prop_src(instr, psrc, &parent_instr->src[0]))
-         continue;
-
-      /* Propagate the source. */
-      pco_ref repl = parent_instr->src[0];
-      if (psrc->fflr)
-         repl = pco_ref_fflr(repl);
-      else if (psrc->fabs)
-         repl = pco_ref_fabs(repl);
-
-      repl.fneg ^= psrc->fneg;
-
-      /* TODO: types? */
-      *psrc = repl;
-
-      if (pco_instr_has_olchk(parent_instr) &&
-          pco_instr_get_olchk(parent_instr)) {
-         assert(pco_instr_has_olchk(instr));
-         pco_instr_set_olchk(instr, true);
-      }
-
-      progress = true;
+   case PCO_OP_SCMP:
+   case PCO_OP_BCMP: {
+      enum pco_tst_op_main tst_op_main = pco_instr_get_tst_op_main(instr);
+      return tst_op_main != PCO_TST_OP_MAIN_ZERO &&
+             tst_op_main != PCO_TST_OP_MAIN_GZERO &&
+             tst_op_main != PCO_TST_OP_MAIN_GEZERO;
    }
 
-   return progress;
+   default:
+      break;
+   }
+
+   return false;
+}
+
+static inline uint64_t pco_ref_mods_to_bitset(pco_ref ref)
+{
+   uint64_t bitset = 0;
+
+   if (pco_ref_get_foneminus(ref))
+      bitset |= BITFIELD64_BIT(PCO_REF_MOD_FONEMINUS);
+
+   if (pco_ref_get_fclamp(ref))
+      bitset |= BITFIELD64_BIT(PCO_REF_MOD_FCLAMP);
+
+   if (pco_ref_get_fabs(ref))
+      bitset |= BITFIELD64_BIT(PCO_REF_MOD_FABS);
+
+   if (pco_ref_get_fneg(ref))
+      bitset |= BITFIELD64_BIT(PCO_REF_MOD_FNEG);
+
+   if (pco_ref_get_fflr(ref))
+      bitset |= BITFIELD64_BIT(PCO_REF_MOD_FFLR);
+
+   if (pco_ref_get_iabs(ref))
+      bitset |= BITFIELD64_BIT(PCO_REF_MOD_IABS);
+
+   if (pco_ref_get_ineg(ref))
+      bitset |= BITFIELD64_BIT(PCO_REF_MOD_INEG);
+
+   return bitset;
+}
+
+static inline bool pco_instr_can_commute_src(const pco_instr *instr, unsigned src_index)
+{
+   /* Only first two sources are commutative. */
+   if (src_index != 0 && src_index != 1)
+      return false;
+
+   if (!pco_instr_is_commutative(instr))
+      return false;
+
+   /* Check if the other src can have its mods represented. */
+   uint64_t mod_bitset = pco_ref_mods_to_bitset(instr->src[!src_index]);
+   return pco_instr_src_has_mods(instr, src_index, mod_bitset);
+}
+
+static inline bool instr_is_signed(const pco_instr *instr)
+{
+   return pco_instr_has_s(instr) && pco_instr_get_s(instr);
+}
+
+static inline bool try_fwd_prop_movi_constreg(pco_instr *parent_instr, pco_ref *psrc, pco_instr *instr)
+{
+   if (parent_instr->op != PCO_OP_MOVI16 && parent_instr->op != PCO_OP_MOVI32)
+      return false;
+
+   pco_ctx *ctx = instr->parent_func->parent_shader->ctx;
+   uint32_t imm = pco_ref_get_imm(parent_instr->src[0]);
+   pco_ref constreg = pco_constreg_lookup(ctx, imm, false);
+
+   if (pco_ref_is_null(constreg))
+      return false;
+
+   /* Don't propagate if the instruction isn't signed. */
+   if (pco_ref_has_int_mods_set(constreg) && !instr_is_signed(instr))
+      return false;
+
+   /* See if there's an alternate variant that could work. */
+   if (!pco_ref_can_prop_mods(constreg, *psrc)) {
+      constreg = pco_constreg_lookup(ctx, imm, true);
+      if (pco_ref_is_null(constreg) || !pco_ref_can_prop_mods(constreg, *psrc))
+         return false;
+   }
+
+   pco_ref repl = pco_ref_prop_mods(constreg, *psrc);
+
+   /* Make sure the instr src support having these mods applied. */
+   unsigned src_index = psrc - instr->src;
+   uint64_t mod_bitset = pco_ref_mods_to_bitset(repl);
+
+   if (!pco_instr_src_has_mods(instr, src_index, mod_bitset)) {
+      /* If the src doesn't support the mods, try commuting it. */
+      if (!pco_instr_can_commute_src(instr, src_index))
+         return false;
+
+      if (!pco_instr_src_has_mods(instr, !src_index, mod_bitset))
+         return false;
+
+      SWAP(instr->src[src_index], instr->src[!src_index]);
+      src_index = !src_index;
+      psrc = &instr->src[src_index];
+   }
+
+   *psrc = repl;
+
+   return true;
+}
+
+static inline bool try_fwd_prop_fimov(pco_instr *parent_instr, pco_ref *psrc, pco_instr *instr)
+{
+   if (parent_instr->op != PCO_OP_FMOV && parent_instr->op != PCO_OP_IMOV)
+      return false;
+
+   /* Can't forward propagate sat. */
+   if (parent_instr->op == PCO_OP_FMOV && pco_instr_get_fsat(parent_instr))
+      return false;
+
+
+   pco_ref src = parent_instr->src[0];
+
+   /* Don't propagate if the instruction isn't signed. */
+   if (pco_ref_has_int_mods_set(src) && !instr_is_signed(instr))
+      return false;
+
+   if (!pco_ref_can_prop_mods(src, *psrc))
+      return false;
+
+   pco_ref repl = pco_ref_prop_mods(src, *psrc);
+
+   /* Make sure the instr src support having these mods applied. */
+   unsigned src_index = psrc - instr->src;
+   uint64_t mod_bitset = pco_ref_mods_to_bitset(repl);
+
+   if (!pco_instr_src_has_mods(instr, src_index, mod_bitset)) {
+      /* If the src doesn't support the mods, try commuting it. */
+      if (!pco_instr_can_commute_src(instr, src_index))
+         return false;
+
+      if (!pco_instr_src_has_mods(instr, !src_index, mod_bitset))
+         return false;
+
+      SWAP(instr->src[src_index], instr->src[!src_index]);
+      src_index = !src_index;
+      psrc = &instr->src[src_index];
+   }
+
+   *psrc = repl;
+
+   return true;
+}
+
+static inline pco_ref pco_vec_get_comp(pco_instr **writes, pco_instr *vec, unsigned index)
+{
+   assert(index < pco_ref_get_chans(vec->dest[0]));
+
+   /* If we've gone into an op that just returns a vec but isn't the vec op
+    * itself, then we can't really get anything.
+    */
+   if (vec->op != PCO_OP_VEC)
+      return pco_ref_null();
+
+   unsigned accum_chans = 0;
+   for (unsigned s = 0; s < vec->num_srcs; ++s) {
+      pco_ref comp = vec->src[s];
+      unsigned comp_chans = pco_ref_get_chans(comp);
+
+      if (index < accum_chans || index >= (accum_chans + comp_chans)) {
+         accum_chans += comp_chans;
+         continue;
+      }
+
+      /* Single element, return. */
+      if (comp_chans == 1)
+         return comp;
+
+      /* Else, we've either got a vec ref of hw regs... */
+      unsigned sub_index = index - accum_chans;
+      if (pco_ref_is_hwreg(comp)) {
+         comp = pco_ref_chans(comp, 1);
+         comp = pco_ref_offset(comp, sub_index);
+         return comp;
+      }
+
+      /* ... or a collated vec (SSA), so we recurse, if we can. */
+      if (!writes)
+         return pco_ref_null();
+
+      pco_instr *collated_vec = writes[pco_ref_get_ssa_index(comp)];
+      if (!collated_vec)
+         return pco_ref_null();
+
+      return pco_vec_get_comp(writes, collated_vec, sub_index);
+   }
+
+   /* The assertion should've caught this... */
+   UNREACHABLE("");
+}
+
+static inline bool try_fwd_prop_vec_comp_hwreg(pco_instr **writes, pco_instr *parent_instr, pco_ref *psrc)
+{
+   if (parent_instr->op != PCO_OP_COMP)
+      return false;
+
+   pco_ref vec_src = parent_instr->src[0];
+   unsigned comp_index = pco_ref_get_imm(parent_instr->src[1]);
+
+   pco_ref repl = *psrc;
+   if (pco_ref_is_hwreg(vec_src)) {
+      /* The vec src itself is a vec ref of hw regs; select the relevant one. */
+      repl = pco_ref_chans(vec_src, 1);
+      repl = pco_ref_offset(repl, comp_index);
+   } else {
+      /* The vec src is a vec instruction, and the comp index might be pointing to
+       * a hw reg.
+       */
+      pco_instr *vec = writes[pco_ref_get_ssa_index(vec_src)];
+      if (!vec)
+         return false;
+
+      /* Get the component ref, if it's a hwreg. */
+      repl = pco_vec_get_comp(writes, vec, comp_index);
+      if (!pco_ref_is_hwreg(repl))
+         return false;
+   }
+
+   *psrc = pco_ref_copy_mods(repl, *psrc);
+
+   return true;
 }
 
 /**
@@ -307,7 +535,7 @@ static inline bool try_fwd_prop_instr(pco_instr **writes, pco_instr *instr)
  * \param[in,out] shader PCO shader.
  * \return True if any forward-propagations were performed.
  */
-static inline bool pco_opt_fwd_prop(pco_shader *shader)
+bool pco_opt_fwd_prop(pco_shader *shader)
 {
    bool progress = false;
    pco_instr **writes;
@@ -320,109 +548,34 @@ static inline bool pco_opt_fwd_prop(pco_shader *shader)
             writes[pdest->val] = instr;
          }
 
-         progress |= try_fwd_prop_instr(writes, instr);
+         pco_foreach_instr_src_ssa (psrc, instr) {
+            pco_instr *parent_instr = writes[psrc->val];
+
+            if (!parent_instr)
+               continue;
+
+            /* Plain copy-prop. */
+            if (try_fwd_prop_mov(parent_instr, psrc))
+               ;
+            /* Immediates -> const regs. */
+            else if (try_fwd_prop_movi_constreg(parent_instr, psrc, instr))
+               ;
+            /* Copy-prop with float/int modifiers. */
+            else if (try_fwd_prop_fimov(parent_instr, psrc, instr))
+               ;
+            /* Copy-prop vector components referencing hardware registers. */
+            else if (try_fwd_prop_vec_comp_hwreg(writes, parent_instr, psrc))
+               ;
+            else
+               continue;
+
+            progress = true;
+         }
       }
 
       ralloc_free(writes);
    }
 
-   return progress;
-}
-
-/**
- * \brief Tries to propagate a comp instruction referencing hw registers.
- *
- * \param[in] src Source to match for replacement.
- * \param[in] repl Replacement hw register reference.
- * \param[in] from Instruction to try and propagate from.
- * \return True if propagation was successful.
- */
-static inline bool try_prop_hw_comp(pco_ref src, pco_ref repl, pco_instr *from)
-{
-   bool progress = false;
-
-   pco_foreach_instr_in_func_from (instr, from) {
-      pco_foreach_instr_src_ssa (psrc, instr) {
-         if (psrc->val != src.val)
-            continue;
-
-         /* Propagate the source. */
-         pco_ref _repl = repl;
-         if (psrc->fflr)
-            _repl = pco_ref_fflr(_repl);
-         else if (psrc->fabs)
-            _repl = pco_ref_fabs(_repl);
-
-         _repl.fneg ^= psrc->fneg;
-
-         /* TODO: types? */
-         *psrc = _repl;
-
-         progress = true;
-      }
-   }
-
-   return progress;
-}
-
-/**
- * \brief Pass to propagate comp instructions referencing hw registers.
- *
- * \param[in,out] shader PCO shader.
- * \return True if any hw reg propagations were performed.
- */
-static inline bool pco_opt_prop_hw_comps(pco_shader *shader)
-{
-   bool progress = false;
-   pco_foreach_func_in_shader (func, shader) {
-      pco_foreach_instr_in_func_safe (instr, func) {
-         if (instr->op != PCO_OP_COMP)
-            continue;
-
-         pco_ref vec_src = instr->src[0];
-         if (pco_ref_is_ssa(vec_src))
-            continue;
-
-         pco_ref dest = instr->dest[0];
-         assert(pco_ref_is_ssa(dest));
-
-         unsigned offset = pco_ref_get_imm(instr->src[1]);
-
-         /* Construct a replacement scalar reference. */
-         pco_ref repl = vec_src;
-         repl = pco_ref_chans(repl, 1);
-         repl = pco_ref_offset(repl, offset);
-
-         progress |= try_prop_hw_comp(dest, repl, instr);
-
-         pco_instr_delete(instr);
-      }
-   }
-
-   return progress;
-}
-
-/**
- * \brief Performs shader optimizations.
- *
- * \param[in,out] shader PCO shader.
- * \return True if the pass made progress.
- */
-bool pco_opt(pco_shader *shader)
-{
-   bool progress = false;
-   struct pco_opt_ctx ctx = { .mem_ctx = ralloc_context(NULL) };
-
-   PCO_PASS(progress, shader, pco_opt_back_prop);
-   PCO_PASS(progress, shader, pco_opt_fwd_prop);
-   /* TODO: Track whether there are any comp instructions referencing hw
-    * registers resulting from the previous passes, and only run
-    * pco_opt_prop_hw_comps if this is the case.
-    */
-
-   PCO_PASS(progress, shader, pco_opt_prop_hw_comps);
-
-   ralloc_free(ctx.mem_ctx);
    return progress;
 }
 

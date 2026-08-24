@@ -26,7 +26,8 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
 {
    pco_validate_shader(shader, "before passes");
 
-   PCO_PASS(_, shader, pco_opt);
+   PCO_PASS(_, shader, pco_opt_back_prop);
+   PCO_PASS(_, shader, pco_opt_fwd_prop);
 
    PCO_PASS(_, shader, pco_opt_dce);
 
@@ -36,7 +37,9 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
    PCO_PASS(_, shader, pco_opt_shrink_vecs);
 
    PCO_PASS(_, shader, pco_opt_comp_only_vecs);
-   PCO_PASS(_, shader, pco_opt);
+
+   PCO_PASS(_, shader, pco_opt_back_prop);
+   PCO_PASS(_, shader, pco_opt_fwd_prop);
 
    PCO_PASS(_, shader, pco_opt_dce);
 
