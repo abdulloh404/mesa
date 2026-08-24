@@ -3478,11 +3478,6 @@ static pco_instr *trans_logical(trans_ctx *tctx,
       logiop = PCO_LOGIOP_XOR;
       break;
 
-   case nir_op_inot:
-      logiop = PCO_LOGIOP_XNOR;
-      src1 = pco_zero;
-      break;
-
    default:
       UNREACHABLE("");
    }
@@ -3998,10 +3993,13 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       instr = trans_csel(tctx, alu->op, dest, src[0], src[1], src[2]);
       break;
 
+   case nir_op_inot:
+      instr = pco_inot(&tctx->b, dest, src[0]);
+      break;
+
    case nir_op_iand:
    case nir_op_ior:
    case nir_op_ixor:
-   case nir_op_inot:
       instr = trans_logical(tctx, alu->op, dest, src[0], src[1]);
       break;
 

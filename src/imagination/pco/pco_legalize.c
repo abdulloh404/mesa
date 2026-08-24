@@ -248,6 +248,36 @@ static bool legalize_imov(pco_instr *instr)
 }
 
 /**
+ * \brief Legalize inot pseudo instruction.
+ *
+ * \param[in,out] instr PCO instr.
+ * \return True if progress was made.
+ */
+static bool legalize_inot(pco_instr *instr)
+{
+   pco_builder b =
+      pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
+
+   pco_ref dest = instr->dest[0];
+   pco_ref src = instr->src[0];
+
+   pco_instr *I =
+      pco_logical(&b,
+                  dest,
+                  pco_ref_null(),
+                  src,
+                  pco_ref_null(),
+                  pco_zero,
+                  .logiop = PCO_LOGIOP_XNOR);
+
+   xfer_op_mods(I, instr);
+
+   pco_instr_delete(instr);
+
+   return true;
+}
+
+/**
  * \brief Legalize mov pseudo instruction.
  *
  * \param[in,out] instr PCO instr.
@@ -762,6 +792,9 @@ static bool legalize_pseudo_post_ra(pco_instr *instr)
 
    case PCO_OP_IMOV:
       return legalize_imov(instr);
+
+   case PCO_OP_INOT:
+      return legalize_inot(instr);
 
    case PCO_OP_MOV:
       return legalize_mov(instr);
