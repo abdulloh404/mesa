@@ -266,6 +266,7 @@ enum zink_debug {
    ZINK_DEBUG_NOGENERAL = (1<<22),
    ZINK_DEBUG_RPSTORES = (1<<23),
    ZINK_DEBUG_PERFINFO = (1<<24),
+   ZINK_DEBUG_DUMMYDES = (1<<25),
 };
 
 enum zink_pv_emulation_primitive {
@@ -2184,7 +2185,10 @@ struct zink_context {
       uint32_t frame_submits;
    } hud;
 
+   struct pipe_resource *dummy_vertex_buffer;
    struct pipe_resource *dummy_xfb_buffer;
+   struct pipe_resource *dummy_fb_buffers[7];
+   struct zink_buffer_view *dummy_bufferview;
 
    unsigned buffer_rebind_counter;
    unsigned image_rebind_counter;
