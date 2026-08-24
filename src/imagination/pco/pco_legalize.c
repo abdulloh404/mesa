@@ -60,9 +60,7 @@ static void insert_mov_ref(pco_instr *instr, pco_ref *ref, bool needs_s124)
    }
 
    assert(pco_ref_is_scalar(*ref));
-   pco_ref new_ref = pco_ref_new_ssa(instr->parent_func,
-                                     pco_ref_get_bits(*ref),
-                                     pco_ref_get_chans(*ref));
+   pco_ref new_ref = pco_ref_new_ssa_clone(instr->parent_func, *ref);
 
    pco_ref_xfer_mods(&new_ref, ref, true);
 
@@ -612,6 +610,30 @@ static bool legalize_atomic_offset(pco_instr *instr)
    return true;
 }
 
+/**
+ * \brief Legalize flush DMA pseudo-instruction.
+ *
+ * \param[in,out] instr PCO instr.
+ * \return True if progress was made.
+ */
+static bool legalize_flush_dma(pco_instr *instr)
+{
+   pco_builder b =
+      pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
+
+   pco_ref dest = instr->dest[0];
+   pco_ref addr = instr->src[0];
+
+   unsigned chans = pco_ref_get_chans(dest);
+   assert(chans == 1);
+
+   pco_ld(&b, dest, pco_ref_drc(PCO_DRC_0), pco_ref_imm8(chans), addr);
+   pco_wdf(&b, pco_ref_drc(PCO_DRC_0));
+
+   pco_instr_delete(instr);
+   return true;
+}
+
 static bool legalize_pseudo_post_ra(pco_instr *instr)
 {
    switch (instr->op) {
@@ -640,22 +662,8 @@ static bool legalize_pseudo_post_ra(pco_instr *instr)
    case PCO_OP_OP_ATOMIC_OFFSET:
       return legalize_atomic_offset(instr);
 
-   case PCO_OP_FLUSH_DMA: {
-      pco_builder b =
-         pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
-
-      pco_ref dest = instr->dest[0];
-      pco_ref addr = instr->src[0];
-
-      unsigned chans = pco_ref_get_chans(dest);
-      assert(chans == 1);
-
-      pco_ld(&b, dest, pco_ref_drc(PCO_DRC_0), pco_ref_imm8(chans), addr);
-      pco_wdf(&b, pco_ref_drc(PCO_DRC_0));
-
-      pco_instr_delete(instr);
-      return true;
-   }
+   case PCO_OP_FLUSH_DMA:
+      return legalize_flush_dma(instr);
 
    case PCO_OP_COMP: {
       pco_builder b =
