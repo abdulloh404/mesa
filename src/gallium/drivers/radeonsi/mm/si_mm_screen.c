@@ -197,16 +197,21 @@ static int si_video_get_param(struct pipe_screen *screen, enum pipe_video_profil
       case PIPE_VIDEO_CAP_ENC_HEVC_FEATURE_FLAGS: {
          union pipe_h265_enc_cap_features pipe_features = {0};
          if (codec == AC_VIDEO_CODEC_HEVC) {
-            pipe_features.bits.amp = PIPE_ENC_FEATURE_SUPPORTED;
             pipe_features.bits.strong_intra_smoothing = PIPE_ENC_FEATURE_SUPPORTED;
             pipe_features.bits.constrained_intra_pred = PIPE_ENC_FEATURE_SUPPORTED;
             pipe_features.bits.deblocking_filter_disable = PIPE_ENC_FEATURE_SUPPORTED;
+            if (caps->hevc.amp)
+               pipe_features.bits.amp = PIPE_ENC_FEATURE_SUPPORTED;
             if (caps->hevc.sao)
                pipe_features.bits.sao = PIPE_ENC_FEATURE_SUPPORTED;
             if (caps->hevc.cu_qp_delta)
                pipe_features.bits.cu_qp_delta = PIPE_ENC_FEATURE_SUPPORTED;
             if (caps->hevc.transform_skip)
                pipe_features.bits.transform_skip = PIPE_ENC_FEATURE_SUPPORTED;
+            if (caps->hevc.temporal_mvp)
+               pipe_features.bits.temporal_mvp = PIPE_ENC_FEATURE_SUPPORTED;
+            if (caps->hevc.pcm)
+               pipe_features.bits.pcm = PIPE_ENC_FEATURE_SUPPORTED;
          }
          return pipe_features.value;
       }
