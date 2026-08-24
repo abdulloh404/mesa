@@ -727,8 +727,7 @@ trans_store_output_fs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref src)
    pco_ref addr_data = pco_ref_new_ssa_addr_data(tctx->func, chans);
    pco_vec(&tctx->b, addr_data, ARRAY_SIZE(addr_data_comps), addr_data_comps);
 
-   pco_ref data_comp =
-      pco_ref_new_ssa(tctx->func, pco_ref_get_bits(src), chans);
+   pco_ref data_comp = pco_ref_new_ssa_clone(tctx->func, src);
    pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
 
    pco_ref cov_mask_ss = pco_ref_new_ssa32(tctx->func);
@@ -1406,7 +1405,7 @@ static pco_instr *trans_store_global(trans_ctx *tctx,
    pco_ref addr_data = pco_ref_new_ssa_addr_data(tctx->func, chans);
    pco_vec(&tctx->b, addr_data, ARRAY_SIZE(addr_data_comps), addr_data_comps);
 
-   pco_ref data_comp = pco_ref_new_ssa(tctx->func, bits, chans);
+   pco_ref data_comp = pco_ref_new_ssa_clone(tctx->func, data_src);
    pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
 
    switch (bits) {
@@ -1594,9 +1593,7 @@ static pco_instr *trans_store_buffer(trans_ctx *tctx,
            ARRAY_SIZE(addr_data_comps_dyn_off),
            addr_data_comps_dyn_off);
 
-   pco_ref data_comp = pco_ref_new_ssa(tctx->func,
-                                       pco_ref_get_bits(data_src),
-                                       pco_ref_get_chans(data_src));
+   pco_ref data_comp = pco_ref_new_ssa_clone(tctx->func, data_src);
    pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
 
    switch (bits) {
@@ -1840,9 +1837,7 @@ static pco_instr *trans_scratch(trans_ctx *tctx,
    addr_data_comps[2] = data_src;
    pco_vec(&tctx->b, addr_data, ARRAY_SIZE(addr_data_comps), addr_data_comps);
 
-   pco_ref data_comp = pco_ref_new_ssa(tctx->func,
-                                       pco_ref_get_bits(data_src),
-                                       pco_ref_get_chans(data_src));
+   pco_ref data_comp = pco_ref_new_ssa_clone(tctx->func, data_src);
    pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
 
    return pco_st32(&tctx->b,
