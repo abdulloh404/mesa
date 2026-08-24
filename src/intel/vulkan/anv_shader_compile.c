@@ -687,7 +687,8 @@ populate_fs_prog_key(struct brw_fs_prog_key *key,
 static void
 populate_cs_prog_key(struct brw_cs_prog_key *key,
                      const struct vk_physical_device *device,
-                     const struct vk_pipeline_robustness_state *rs)
+                     const struct vk_pipeline_robustness_state *rs,
+                     VkShaderCreateFlagsEXT shader_flags)
 {
 
    const struct anv_physical_device *pdevice =
@@ -700,6 +701,9 @@ populate_cs_prog_key(struct brw_cs_prog_key *key,
 
    key->base.divergent_atomics_flags |=
       pdevice->drirc.perf.opt_divergent_atomics_compute_only;
+
+   if (shader_flags & VK_SHADER_CREATE_DIVERGENT_ATOMICS_BIT_MESA)
+      key->base.divergent_atomics_flags |= BRW_OPT_DIVERGENT_ATOMICS_BUFFER;
 }
 
 static void
@@ -771,7 +775,7 @@ anv_shader_hash_state(struct vk_physical_device *device,
          break;
       }
       case VK_SHADER_STAGE_COMPUTE_BIT:
-         populate_cs_prog_key(&key.cs, device, NULL);
+         populate_cs_prog_key(&key.cs, device, NULL, 0);
          _mesa_blake3_update(&blake3_ctx, &key.cs, sizeof(key.cs));
          break;
       default:
@@ -2224,7 +2228,7 @@ anv_shader_compile(struct vk_device *vk_device,
          break;
       case MESA_SHADER_COMPUTE:
          populate_cs_prog_key(&shader_data->key.cs, vk_device->physical,
-                              info->robustness);
+                              info->robustness, info->flags);
          shader_data->prog_data.cs.force_simd32 =
             device->info->ver >= 20 &&
             shader_data->workaround != NULL &&
