@@ -3241,6 +3241,21 @@ static inline enum pco_count_src pco_ref_count_src(pco_ref ref)
    UNREACHABLE("");
 }
 
+static inline pco_ref pco_ref_addrdata_get_data(pco_ref ref)
+{
+   /* Common store only. */
+   assert(pco_ref_is_vtxin(ref) || pco_ref_is_temp(ref));
+
+   /* address + data should be at least 3 elements. */
+   unsigned chans = pco_ref_get_chans(ref);
+   assert(chans >= 3);
+
+   ref = pco_ref_chans(ref, chans - 2);
+   ref = pco_ref_offset(ref, 2);
+
+   return ref;
+}
+
 /**
  * \brief Returns whether none of the lower/upper sources in an instruction
  *        group are set.

@@ -728,9 +728,6 @@ trans_store_output_fs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref src)
    pco_ref addr_data = pco_ref_new_ssa_addr_data(tctx->func, chans);
    pco_vec(&tctx->b, addr_data, ARRAY_SIZE(addr_data_comps), addr_data_comps);
 
-   pco_ref data_comp = pco_ref_new_ssa_clone(tctx->func, src);
-   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
-
    pco_ref cov_mask_ss = pco_ref_new_ssa32(tctx->func);
    pco_savmsk(&tctx->b,
               cov_mask_ss,
@@ -752,15 +749,13 @@ trans_store_output_fs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref src)
             .tst_op_main = PCO_TST_OP_MAIN_GZERO,
             .tst_type_main = PCO_TST_TYPE_MAIN_U32);
 
-   return pco_st_tiled(&tctx->b,
-                       data_comp,
-                       pco_ref_imm8(PCO_DSIZE_32BIT),
-                       pco_ref_drc(PCO_DRC_0),
-                       pco_ref_imm8(chans),
-                       addr_data,
-                       cov_mask,
-                       .olchk = tctx->olchk,
-                       .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
+   return pco_st32_tiled(&tctx->b,
+                         pco_ref_drc(PCO_DRC_0),
+                         pco_ref_imm8(chans),
+                         addr_data,
+                         cov_mask,
+                         .olchk = tctx->olchk,
+                         .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
 }
 
 static pco_instr *trans_flush_tile_buffer(trans_ctx *tctx,
@@ -1406,17 +1401,12 @@ static pco_instr *trans_store_global(trans_ctx *tctx,
    pco_ref addr_data = pco_ref_new_ssa_addr_data(tctx->func, chans);
    pco_vec(&tctx->b, addr_data, ARRAY_SIZE(addr_data_comps), addr_data_comps);
 
-   pco_ref data_comp = pco_ref_new_ssa_clone(tctx->func, data_src);
-   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
-
    switch (bits) {
    case 32:
       return pco_st32(&tctx->b,
-                      data_comp,
                       pco_ref_drc(PCO_DRC_0),
                       pco_ref_imm8(chans),
                       addr_data,
-                      pco_ref_null(),
                       .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
 
    default:
@@ -1594,17 +1584,12 @@ static pco_instr *trans_store_buffer(trans_ctx *tctx,
            ARRAY_SIZE(addr_data_comps_dyn_off),
            addr_data_comps_dyn_off);
 
-   pco_ref data_comp = pco_ref_new_ssa_clone(tctx->func, data_src);
-   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
-
    switch (bits) {
    case 32:
       return pco_st32(&tctx->b,
-                      data_comp,
                       pco_ref_drc(PCO_DRC_0),
                       pco_ref_imm8(chans),
                       addr_data,
-                      pco_ref_null(),
                       .mcu_cache_mode_st = get_st_cache_mode(intr, tctx)
                   );
 
@@ -1838,15 +1823,10 @@ static pco_instr *trans_scratch(trans_ctx *tctx,
    addr_data_comps[2] = data_src;
    pco_vec(&tctx->b, addr_data, ARRAY_SIZE(addr_data_comps), addr_data_comps);
 
-   pco_ref data_comp = pco_ref_new_ssa_clone(tctx->func, data_src);
-   pco_comp(&tctx->b, data_comp, addr_data, pco_ref_imm16(2));
-
    return pco_st32(&tctx->b,
-                   data_comp,
                    pco_ref_drc(PCO_DRC_0),
                    pco_ref_imm8(chans),
                    addr_data,
-                   pco_ref_null(),
                    .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
 }
 
@@ -2787,16 +2767,10 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
       unsigned chans = pco_ref_get_chans(src[0]) - 2;
       unsigned flags = nir_intrinsic_flags(intr);
 
-      pco_ref data_comp =
-         pco_ref_new_ssa(tctx->func, pco_ref_get_bits(src[0]), chans);
-      pco_comp(&tctx->b, data_comp, src[0], pco_ref_imm16(2));
-
       instr = pco_st32(&tctx->b,
-                       data_comp,
                        pco_ref_drc(PCO_DRC_0),
                        pco_ref_imm8(chans),
                        src[0],
-                       pco_ref_null(),
                        .idf = !!flags,
                        .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
 
@@ -2843,14 +2817,13 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
       data = pco_ref_hwreg_idx_from(idx_reg_num, data);
 
       instr =
-         pco_st32_regbl(&tctx->b,
-                        data,
-                        pco_ref_drc(PCO_DRC_0),
-                        burst_len,
-                        addr,
-                        pco_ref_null(),
-                        .idf = !!flags,
-                        .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
+         pco_st32_cs_regbl(&tctx->b,
+                           data,
+                           pco_ref_drc(PCO_DRC_0),
+                           burst_len,
+                           addr,
+                           .idf = !!flags,
+                           .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
 
       break;
    }
@@ -2858,19 +2831,13 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
    case nir_intrinsic_dma_st_tiled_pco: {
       unsigned chans = pco_ref_get_chans(src[0]) - 2;
 
-      pco_ref data_comp =
-         pco_ref_new_ssa(tctx->func, pco_ref_get_bits(src[0]), chans);
-      pco_comp(&tctx->b, data_comp, src[0], pco_ref_imm16(2));
-
-      instr = pco_st_tiled(&tctx->b,
-                           data_comp,
-                           pco_ref_imm8(PCO_DSIZE_32BIT),
-                           pco_ref_drc(PCO_DRC_0),
-                           pco_ref_imm8(chans),
-                           src[0],
-                           src[1],
-                           .olchk = tctx->olchk,
-                           .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
+      instr = pco_st32_tiled(&tctx->b,
+                             pco_ref_drc(PCO_DRC_0),
+                             pco_ref_imm8(chans),
+                             src[0],
+                             src[1],
+                             .olchk = tctx->olchk,
+                             .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
 
       break;
    }

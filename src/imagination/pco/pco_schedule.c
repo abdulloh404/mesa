@@ -41,7 +41,15 @@ static inline pco_ref pco_instr_get_addr_comps(const pco_instr *instr)
    switch (instr->op) {
    case PCO_OP_ST32:
    case PCO_OP_ST32_REGBL:
-      return pco_ref_chans(instr->src[3], 2);
+      /* addr{hi,lo} + data, extract. */
+      assert(pco_ref_get_chans(instr->src[2]) > 2);
+      return pco_ref_chans(instr->src[2], 2);
+
+   case PCO_OP_ST32_CS:
+   case PCO_OP_ST32_CS_REGBL:
+      /* addr{hi,lo}, return as-is. */
+      assert(pco_ref_get_chans(instr->src[3]) == 2);
+      return instr->src[3];
 
    default:
       break;

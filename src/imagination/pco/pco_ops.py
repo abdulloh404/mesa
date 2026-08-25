@@ -222,7 +222,6 @@ OM_SCHEDSWAP = op_mod_enum('schedswap', [
    ('swap', 'schedswap'),
 ])
 OM_F16 = op_mod('f16', BaseType.bool)
-OM_TILED = op_mod('tiled', BaseType.bool)
 OM_FREEP = op_mod('freep', BaseType.bool)
 OM_SM = op_mod('sm', BaseType.bool)
 OM_SAVMSK_MODE = op_mod_enum('savmsk_mode', [
@@ -410,11 +409,11 @@ O_FITRP = hw_op('fitrp', [OM_EXEC_CND, OM_END, OM_ITR_MODE, OM_FSAT], 1, 4)
 O_LD = hw_op('ld', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_LD], 1, 3)
 O_LD_REGBL = hw_op('ld.regbl', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_LD], 1, 3)
 
-O_ST = hw_direct_op('st', [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 6)
-O_ST_REGBL = hw_direct_op('st.regbl', [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 6)
+O_ST = hw_direct_op('st', [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
+O_ST_REGBL = hw_direct_op('st.regbl', [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
 
 # { data, data size, drc, chans, addr, cov_msk}
-O_ST_TILED = hw_op('st.tiled', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST], 0, 6)
+O_ST_TILED = hw_direct_op('st.tiled', [OM_MCU_CACHE_MODE_ST], 0, 6)
 
 O_IDF = hw_op('idf', OM_ALU_RPT1, 0, 2)
 
@@ -511,8 +510,11 @@ O_UADD_CARRY = hw_op('uadd_carry', OM_ALU, 2, 2)
 O_UADD_SAT = hw_op('uadd_sat', OM_ALU, 1, 3)
 
 O_TSTZ = hw_op('tstz', OM_ALU + [OM_TST_TYPE_MAIN, OM_ELEM], 2, 1)
-O_ST32 = hw_op('st32', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
-O_ST32_REGBL = hw_op('st32.regbl', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
+O_ST32 = hw_op('st32', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 3)
+O_ST32_REGBL = hw_op('st32.regbl', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 3)
+O_ST32_TILED = hw_op('st32.tiled', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST], 0, 4)
+O_ST32_CS = hw_op('st32.cs', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 4)
+O_ST32_CS_REGBL = hw_op('st32.cs.regbl', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 4)
 
 # [vec3 for store], [data, offset, base_addr_lo, base_addr_hi]
 O_SPILL = hw_op('spill', OM_ALU_RPT1, 1, 4)

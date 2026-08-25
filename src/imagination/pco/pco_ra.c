@@ -410,11 +410,9 @@ static void spill(unsigned spill_index, pco_func *func, pco_ra_ctx *ctx)
             b.cursor = pco_cursor_after_instr(instr);
 
          pco_st32(&b,
-                  ctx->spill_data,
                   pco_ref_drc(PCO_DRC_0),
                   pco_ref_imm8(1),
                   ctx->spill_addr_data,
-                  pco_ref_null(),
                   .mcu_cache_mode_st = PCO_MCU_CACHE_MODE_ST_WRITE_THROUGH);
 
          pco_wdf(&b, pco_ref_drc(PCO_DRC_0));

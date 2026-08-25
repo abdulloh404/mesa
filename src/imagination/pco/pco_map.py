@@ -681,12 +681,15 @@ def group_map(op, hdr, enc_ops, srcs=[], iss=[], dests=[]):
                origin = f'{{1}}->{_ref.type}[{_ref.index}]'
 
                if _ref.type == 'src':
-                  assert all(mod in enc_op.src_mods[_ref.index] for mod in _ref.mods)
+                  assert isinstance(_ref.mods, str) or all(mod in enc_op.src_mods[_ref.index] for mod in _ref.mods)
                else:
                   assert not _ref.mods
 
-               for mod in _ref.mods:
-                  origin = f'pco_ref_{mod.t.tname}({origin})'
+               if isinstance(_ref.mods, str):
+                     origin = f'{_ref.mods}({origin})'
+               else:
+                  for mod in _ref.mods:
+                     origin = f'pco_ref_{mod.t.tname}({origin})'
 
                enc_mapping += f', {origin}'
             elif isinstance(_ref, str):
@@ -1384,7 +1387,7 @@ encode_map(O_ST,
          ('dsize', ('pco_ref_get_imm', SRC(1)))
       ])
    ],
-   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', 'imm', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5', '_']])]
+   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', 'imm', ['s0', 's1', 's2', 's3', 's4', 's5']])]
 )
 
 encode_map(O_ST_REGBL,
@@ -1398,7 +1401,7 @@ encode_map(O_ST_REGBL,
          ('dsize', ('pco_ref_get_imm', SRC(1)))
       ])
    ],
-   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5', '_']])]
+   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5']])]
 )
 
 encode_map(O_ST_TILED,
@@ -1413,7 +1416,7 @@ encode_map(O_ST_TILED,
          ('srcmask', ('pco_ref_srcsel', SRC(5)))
       ])
    ],
-   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', 'imm', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5', '_']])]
+   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', 'imm', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5']])]
 )
 
 encode_map(O_IDF,
@@ -2891,7 +2894,7 @@ group_map(O_ST32,
       ('atom', OM_ATOM),
       ('rpt', 1)
    ]),
-   enc_ops=[('backend', O_ST, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(1), SRC(2), SRC(3), SRC(4)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
+   enc_ops=[('backend', O_ST, [], [SRC(2, 'pco_ref_addrdata_get_data'), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(0), SRC(1), SRC(2)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
    srcs=[
       ('s[0]', ('backend', SRC(0)), 's0'),
       ('s[3]', ('backend', SRC(4)), 's3')
@@ -2909,7 +2912,7 @@ group_map(O_ST32_REGBL,
       ('atom', OM_ATOM),
       ('rpt', 1)
    ]),
-   enc_ops=[('backend', O_ST_REGBL, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(1), SRC(2), SRC(3), SRC(4)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
+   enc_ops=[('backend', O_ST_REGBL, [], [SRC(2, 'pco_ref_addrdata_get_data'), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(0), SRC(1), SRC(2)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
    srcs=[
       ('s[0]', ('backend', SRC(0)), 's0'),
       ('s[2]', ('backend', SRC(3)), 's2'),
@@ -2917,7 +2920,7 @@ group_map(O_ST32_REGBL,
    ]
 )
 
-group_map(O_ST_TILED,
+group_map(O_ST32_TILED,
    hdr=(I_IGRP_HDR_MAIN, [
       ('oporg', 'be'),
       ('olchk', OM_OLCHK),
@@ -2928,11 +2931,48 @@ group_map(O_ST_TILED,
       ('atom', OM_ATOM),
       ('rpt', 1)
    ]),
-   enc_ops=[('backend', O_ST_TILED)],
+   enc_ops=[('backend', O_ST_TILED, [], [SRC(2, 'pco_ref_addrdata_get_data'), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(0), SRC(1), SRC(2), SRC(3)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST)])],
    srcs=[
       ('s[0]', ('backend', SRC(0)), 's0'),
       ('s[3]', ('backend', SRC(4)), 's3'),
       ('s[4]', ('backend', SRC(5)), 's4')
+   ]
+)
+
+group_map(O_ST32_CS,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'be'),
+      ('olchk', OM_OLCHK),
+      ('w1p', False),
+      ('w0p', False),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', 1)
+   ]),
+   enc_ops=[('backend', O_ST, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(1), SRC(2), SRC(3)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
+   srcs=[
+      ('s[0]', ('backend', SRC(0)), 's0'),
+      ('s[3]', ('backend', SRC(4)), 's3')
+   ]
+)
+
+group_map(O_ST32_CS_REGBL,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'be'),
+      ('olchk', OM_OLCHK),
+      ('w1p', False),
+      ('w0p', False),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', 1)
+   ]),
+   enc_ops=[('backend', O_ST_REGBL, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(1), SRC(2), SRC(3)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
+   srcs=[
+      ('s[0]', ('backend', SRC(0)), 's0'),
+      ('s[2]', ('backend', SRC(3)), 's2'),
+      ('s[3]', ('backend', SRC(4)), 's3')
    ]
 )
 
