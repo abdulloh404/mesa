@@ -23,4 +23,11 @@ struct tu_sampler {
 VK_DEFINE_NONDISP_HANDLE_CASTS(tu_sampler, vk.base, VkSampler,
                                VK_OBJECT_TYPE_SAMPLER)
 
+template <chip CHIP>
+void
+tu_get_sampler_descriptor(struct tu_device *device,
+                          const struct vk_sampler_state *sampler,
+                          uint32_t custom_border_color_index,
+                          uint32_t *descriptor);
+
 #endif /* TU_SAMPLER_H */
