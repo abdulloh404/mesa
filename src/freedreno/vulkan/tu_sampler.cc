@@ -27,7 +27,9 @@ tu_get_sampler_descriptor(struct tu_device *device,
     */
    uint32_t border_color = (unsigned) sampler->border_color;
    if (vk_border_color_is_custom(sampler->border_color)) {
-      border_color = custom_border_color_index + TU_BORDER_COLOR_BUILTIN;
+      border_color = 2 * custom_border_color_index +
+         (unsigned)(sampler->border_color == VK_BORDER_COLOR_INT_CUSTOM_EXT) +
+                    TU_BORDER_COLOR_BUILTIN;
    } else if (sampler->format != VK_FORMAT_UNDEFINED ||
         device->instance->drirc.misc.enable_fast_border_color_for_undefined_formats) {
       fast_border_color_enable = true;
@@ -132,7 +134,6 @@ TU_GENX(tu_get_sampler_descriptor);
 static VkResult
 tu_register_border_color(struct tu_device *device,
                          const VkClearColorValue *border_color,
-                         VkBorderColor border_color_type,
                          VkFormat format,
                          bool replay,
                          uint32_t *border_color_index)
@@ -154,23 +155,25 @@ tu_register_border_color(struct tu_device *device,
    BITSET_CLEAR(device->custom_border_color, *border_color_index);
    mtx_unlock(&device->mutex);
 
-   VkClearColorValue color = *border_color;
+   for (unsigned i = 0; i < 2; i++) {
+      bool is_int = i == 1;
+      VkClearColorValue color = *border_color;
 
-   if (format == VK_FORMAT_D24_UNORM_S8_UINT &&
-       border_color_type == VK_BORDER_COLOR_INT_CUSTOM_EXT &&
-       device->use_z24uint_s8uint) {
-      /* When sampling stencil using the special Z24UINT_S8UINT format, the
-       * border color is in the second component. Note: if
-       * customBorderColorWithoutFormat is enabled, we may miss doing this
-       * here if the format isn't specified, which is why we don't use that
-       * format.
-       */
-      color.uint32[1] = color.uint32[0];
+      if (format == VK_FORMAT_D24_UNORM_S8_UINT &&
+          is_int && device->use_z24uint_s8uint) {
+         /* When sampling stencil using the special Z24UINT_S8UINT format, the
+          * border color is in the second component. Note: if
+          * customBorderColorWithoutFormat is enabled, we may miss doing this
+          * here if the format isn't specified, which is why we don't use that
+          * format.
+          */
+         color.uint32[1] = color.uint32[0];
+      }
+
+      tu6_pack_border_color(
+         &device->global_bo_map->bcolor[*border_color_index * 2 + i], &color,
+         is_int);
    }
-
-   tu6_pack_border_color(
-      &device->global_bo_map->bcolor[*border_color_index], &color,
-      border_color_type == VK_BORDER_COLOR_INT_CUSTOM_EXT);
 
    return VK_SUCCESS;
 }
@@ -215,7 +218,6 @@ tu_CreateSampler(VkDevice _device,
 
       VkResult result =
          tu_register_border_color(device, &sampler->vk.border_color_value,
-                                  sampler->vk.border_color,
                                   sampler->vk.format, replay,
                                   &custom_border_color_index);
       if (result != VK_SUCCESS) {

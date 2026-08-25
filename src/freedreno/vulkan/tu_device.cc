@@ -3055,7 +3055,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    }
 
    if (device->vk.enabled_features.customBorderColors)
-      global_size += TU_BORDER_COLOR_COUNT * sizeof(struct bcolor_entry);
+      global_size += TU_BORDER_COLOR_COUNT * 2 * sizeof(struct bcolor_entry);
 
    tu_bo_suballocator_init(
       &device->pipeline_suballoc, device, 128 * 1024,
