@@ -150,7 +150,9 @@ device_select_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
    info->xserver = !strcmp(applicationName, "Xorg") || !strcmp(applicationName, "Xephyr");
 
 #ifdef VK_USE_PLATFORM_WAYLAND_KHR
-   bool has_wayland = os_get_option("WAYLAND_DISPLAY") || os_get_option("WAYLAND_SOCKET");
+   // The `WAYLAND_SOCKET` FD can only be used in one place, so don't consume
+   // it if it is set.
+   bool has_wayland = os_get_option("WAYLAND_DISPLAY") && !os_get_option("WAYLAND_SOCKET");
 #endif
 #ifdef VK_USE_PLATFORM_XCB_KHR
    bool has_xcb = !!os_get_option("DISPLAY");
