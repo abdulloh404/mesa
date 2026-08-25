@@ -152,12 +152,14 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
       ac_cmdbuf_begin(cs);
 
-      /* We must flush CMASK/FMASK/DCC separately if the main event only flushes CB_DATA. */
-      if (gfx_level < GFX12 && eop_event == V_028A90_FLUSH_AND_INV_CB_DATA_TS)
+      /* We must flush CMASK/FMASK/DCC separately if the main event only flushes CB_DATA.
+       * GFX13: This only flushes FMASK.
+       */
+      if ((gfx_level < GFX12 || gfx_level >= GFX13) && eop_event == V_028A90_FLUSH_AND_INV_CB_DATA_TS)
          ac_cmdbuf_event_write(V_028A90_FLUSH_AND_INV_CB_META);
 
       /* We must flush HTILE separately if the main event only flushes DB_DATA. */
-      if (gfx_level < GFX12 && eop_event == V_028A90_FLUSH_AND_INV_DB_DATA_TS)
+      if ((gfx_level < GFX12 || gfx_level >= GFX13) && eop_event == V_028A90_FLUSH_AND_INV_DB_DATA_TS)
          ac_cmdbuf_event_write(V_028A90_FLUSH_AND_INV_DB_META);
 
       ac_cmdbuf_end();
