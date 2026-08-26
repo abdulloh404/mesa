@@ -12,7 +12,7 @@
 #define DEBUG_PRINT false
 
 enum pipe_format
-pan_varying_format(nir_alu_type t, unsigned ncomps)
+pan_varying_pipe_format(nir_alu_type t, unsigned ncomps)
 {
    assert(ncomps >= 1 && ncomps <= 4);
 
@@ -51,6 +51,7 @@ pan_varying_format(nir_alu_type t, unsigned ncomps)
 
 static void
 pan_print_varying_layout(FILE *f, nir_shader *s,
+                         const struct pan_varying_format *format,
                          const struct pan_varying_layout *layout)
 {
    const char *section_name[] = {
@@ -63,31 +64,32 @@ pan_print_varying_layout(FILE *f, nir_shader *s,
    fprintf(f, "Layout for %s (%s):\n", s->info.name,
            mesa_shader_stage_name(s->info.stage));
    fprintf(f, "Known:");
-   if (layout->known == 0) {
+   if (format == NULL && layout == NULL)
       fprintf(f, " empty");
-   } else {
-      if (layout->known & PAN_VARYING_FORMAT_KNOWN)
-         fprintf(f, " format");
-      if (layout->known & PAN_VARYING_LAYOUT_KNOWN)
-         fprintf(f, " layout");
-   }
+   if (format)
+      fprintf(f, " format");
+   if (layout)
+      fprintf(f, " layout");
    fprintf(f, "\n");
 
-   fprintf(f, "Varying count: %d\n", layout->count);
-   if (layout->known & PAN_VARYING_LAYOUT_KNOWN)
+   const unsigned count = format ? format->count : layout ? layout->count : 0;
+   fprintf(f, "Varying count: %d\n", count);
+   if (layout)
       fprintf(f, "Generic size (bytes): %x\n", layout->generic_size_B);
-   for (unsigned i = 0; i < layout->count; i++) {
-      const struct pan_varying_slot *slot =
-         pan_varying_layout_slot_at(layout, i);
-      if (slot == NULL)
+   for (unsigned i = 0; i < count; i++) {
+      const struct pan_varying_format_slot *format_slot =
+         format ? pan_varying_format_slot_at(format, i) : NULL;
+      const struct pan_varying_layout_slot *layout_slot =
+         layout ? pan_varying_layout_slot_at(layout, i) : NULL;
+      if (format_slot == NULL)
          continue;
       const char *loc_name =
-         gl_varying_slot_name_for_stage(slot->location, s->info.stage);
-      fprintf(f, "%02d: %s alu=%x comps=%d", i, loc_name, slot->alu_type,
-              slot->ncomps);
-      if (layout->known & PAN_VARYING_LAYOUT_KNOWN)
-         fprintf(f, " off=%x section=%s", slot->offset,
-                 section_name[slot->section]);
+         gl_varying_slot_name_for_stage(format_slot->location, s->info.stage);
+      fprintf(f, "%02d: %s alu=%x comps=%d", i, loc_name, format_slot->base_type,
+              format_slot->ncomps);
+      if (layout_slot)
+         fprintf(f, " off=%x section=%s", layout_slot->offset_B,
+                 section_name[layout_slot->section]);
       fprintf(f, "\n");
    }
 }
@@ -243,36 +245,63 @@ pan_nir_collect_noperspective_varyings_fs(nir_shader *s)
    return noperspective_varyings;
 }
 
-static const struct pan_varying_slot hw_varying_slots[] = {{
+static const struct pan_varying_format_slot hw_varying_fmt_slots[] = {{
    .location = VARYING_SLOT_POS,
-   .alu_type = nir_type_float32,
+   .base_type = nir_type_float,
    .ncomps = 4,
    .section = PAN_VARYING_SECTION_POSITION,
-   .offset = 0,
 }, {
    .location = VARYING_SLOT_PSIZ,
-   .alu_type = nir_type_float16,
+   .base_type = nir_type_float,
    .ncomps = 1,
    .section = PAN_VARYING_SECTION_ATTRIBS,
-   .offset = 0,
 }, {
    .location = VARYING_SLOT_LAYER,
-   .alu_type = nir_type_uint8,
+   .base_type = nir_type_uint,
    .ncomps = 1,
    .section = PAN_VARYING_SECTION_ATTRIBS,
-   .offset = 2,
 }, {
    .location = VARYING_SLOT_VIEWPORT,
-   .alu_type = nir_type_uint8,
+   .base_type = nir_type_uint,
    .ncomps = 1,
    .section = PAN_VARYING_SECTION_ATTRIBS,
-   .offset = 2,
 }, {
    .location = VARYING_SLOT_PRIMITIVE_ID,
-   .alu_type = nir_type_uint32,
+   .base_type = nir_type_uint,
    .ncomps = 1,
    .section = PAN_VARYING_SECTION_ATTRIBS,
-   .offset = 12,
+}};
+
+static const struct pan_varying_layout_slot hw_varying_layout_slots[] = {{
+   .location = VARYING_SLOT_POS,
+   .section = PAN_VARYING_SECTION_POSITION,
+   .comp_bit_size = 32,
+   .ncomps = 4,
+   .offset_B = 0,
+}, {
+   .location = VARYING_SLOT_PSIZ,
+   .section = PAN_VARYING_SECTION_ATTRIBS,
+   .comp_bit_size = 16,
+   .ncomps = 1,
+   .offset_B = 0,
+}, {
+   .location = VARYING_SLOT_LAYER,
+   .section = PAN_VARYING_SECTION_ATTRIBS,
+   .ncomps = 1,
+   .comp_bit_size = 8,
+   .offset_B = 2,
+}, {
+   .location = VARYING_SLOT_VIEWPORT,
+   .section = PAN_VARYING_SECTION_ATTRIBS,
+   .ncomps = 1,
+   .comp_bit_size = 8,
+   .offset_B = 2,
+}, {
+   .location = VARYING_SLOT_PRIMITIVE_ID,
+   .section = PAN_VARYING_SECTION_ATTRIBS,
+   .ncomps = 1,
+   .comp_bit_size = 32,
+   .offset_B = 12,
 }};
 
 /* On Midgard some attributes are computed on-the-fly from the drawing state,
@@ -285,28 +314,25 @@ static const struct pan_varying_slot hw_varying_slots[] = {{
  * by the descriptor emitter code.
  * It's not a mistake, just a "happy little accident".
  */
-static const struct pan_varying_slot special_varying_slots[] = {{
+static const struct pan_varying_format_slot special_varying_slots[] = {{
    .location = VARYING_SLOT_POS,
-   .alu_type = nir_type_float32,
+   .base_type = nir_type_float,
    .ncomps = 4,
    .section = PAN_VARYING_SECTION_SPECIAL,
-   .offset = 0,
 }, {
    .location = VARYING_SLOT_PNTC,
-   .alu_type = nir_type_float32,
+   .base_type = nir_type_float,
    .ncomps = 1,
    .section = PAN_VARYING_SECTION_SPECIAL,
-   .offset = 0,
 }, {
    .location = VARYING_SLOT_FACE,
-   .alu_type = nir_type_uint32,
+   .base_type = nir_type_uint,
    .ncomps = 1,
    .section = PAN_VARYING_SECTION_SPECIAL,
-   .offset = 0,
 }};
 
-static struct pan_varying_slot
-hw_varying_slot(unsigned arch, mesa_shader_stage stage, gl_varying_slot slot)
+static struct pan_varying_format_slot
+hw_varying_fmt_slot(unsigned arch, mesa_shader_stage stage, gl_varying_slot slot)
 {
    bool vs_pos = slot == VARYING_SLOT_POS && stage == MESA_SHADER_VERTEX;
    /* pos is only special in fragment shader input, not vertex shader output */
@@ -316,31 +342,35 @@ hw_varying_slot(unsigned arch, mesa_shader_stage stage, gl_varying_slot slot)
             return special_varying_slots[i];
       }
    }
-   for (unsigned i = 0; i < ARRAY_SIZE(hw_varying_slots); i++) {
-      if (hw_varying_slots[i].location == slot)
-         return hw_varying_slots[i];
+   for (unsigned i = 0; i < ARRAY_SIZE(hw_varying_fmt_slots); i++) {
+      if (hw_varying_fmt_slots[i].location == slot)
+         return hw_varying_fmt_slots[i];
    }
    UNREACHABLE("Invalid HW varying slot");
 }
 
-void
-pan_varying_collect_formats(struct pan_varying_layout *layout, nir_shader *nir,
-                            uint64_t gpu_id)
+static struct pan_varying_layout_slot
+hw_varying_layout_slot(gl_varying_slot slot)
 {
-   assert(nir->info.stage == MESA_SHADER_VERTEX ||
-          nir->info.stage == MESA_SHADER_FRAGMENT);
-   memset(layout, 0, sizeof(*layout));
+   for (unsigned i = 0; i < ARRAY_SIZE(hw_varying_layout_slots); i++) {
+      if (hw_varying_layout_slots[i].location == slot)
+         return hw_varying_layout_slots[i];
+   }
+   UNREACHABLE("Invalid HW varying slot");
+}
 
-   struct slot_info slots[64] = {0};
-   struct walk_varyings_data wv_data = {
-      .slots = slots,
-   };
-
-   nir_shader_instructions_pass(nir, walk_varyings, nir_metadata_all, &wv_data);
+static void
+collect_varying_formats(struct pan_varying_format *format,
+                        const struct pan_varying_layout *prev_layout,
+                        nir_shader *nir,
+                        struct slot_info *slots, unsigned slot_count,
+                        uint64_t gpu_id)
+{
+   memset(format, 0, sizeof(*format));
 
    const unsigned gpu_arch = pan_arch(gpu_id);
    unsigned count = 0;
-   for (unsigned i = 0; i < ARRAY_SIZE(slots); i++) {
+   for (unsigned i = 0; i < slot_count; i++) {
       if (!slots[i].type)
          continue;
 
@@ -351,67 +381,125 @@ pan_varying_collect_formats(struct pan_varying_layout *layout, nir_shader *nir,
        */
       unsigned idx = slots[i].index;
       count = MAX2(count, idx + 1);
-      assert(count <= ARRAY_SIZE(layout->slots));
-      assert(layout->slots[idx].alu_type == nir_type_invalid);
+      assert(count <= ARRAY_SIZE(format->slots));
+      assert(format->slots[idx].base_type == nir_type_invalid);
 
       if (BITFIELD64_BIT(i) & PAN_HARDWARE_VARYING_BITS) {
-         layout->slots[idx] = hw_varying_slot(gpu_arch, nir->info.stage, i);
+         format->slots[idx] = hw_varying_fmt_slot(gpu_arch, nir->info.stage, i);
       } else {
          nir_alu_type type = nir_alu_type_get_base_type(slots[i].type);
-         unsigned bit_size = nir_alu_type_get_type_size(slots[i].type);
 
-         layout->slots[idx] = (struct pan_varying_slot){
+         /* Optimization: LD_VAR_FLAT can only load 16-bit floats, ints must
+          * be loaded as 32-bits and truncated back to 16-bits.  If we are
+          * instead sure that the varying layout is 16-bits, we can force the
+          * descriptor to float16 and use LD_VAR_FLAT.f16 to load the
+          * bit-exact value.  We can only do this optimization for linked
+          * shaders, otherwise a shader writing u32 and reading it as f16
+          * would cause a float down-conversion.  Midgard has no LD_VAR_FLAT
+          * and never resizes its FS loads, so the punned descriptor type
+          * would introduce a real conversion there.
+          */
+         if (gpu_arch >= 6 && prev_layout && i >= VARYING_SLOT_VAR0 &&
+             (slots[i].type == nir_type_uint16 ||
+              slots[i].type == nir_type_int16)) {
+            const struct pan_varying_layout_slot *prev_slot =
+               pan_varying_layout_find_slot(prev_layout, i);
+            if (prev_slot && prev_slot->comp_bit_size == 16)
+               type = nir_type_float;
+         }
+
+         format->slots[idx] = (struct pan_varying_format_slot){
             .location = i,
-            .alu_type = type | bit_size,
+            .base_type = type,
             .ncomps = slots[i].count,
             .section = PAN_VARYING_SECTION_GENERIC,
-            /* Don't know the offset yet */
-            .offset = -1,
          };
       }
    }
-   layout->count = count;
-   layout->generic_size_B = 0;
-   layout->known |= PAN_VARYING_FORMAT_KNOWN;
-
-   if (DEBUG_PRINT)
-      pan_print_varying_layout(stderr, nir, layout);
+   format->count = count;
 }
 
 void
-pan_build_varying_layout_compact(struct pan_varying_layout *layout,
+pan_varying_collect_formats(struct pan_varying_format *format,
+                            const struct pan_varying_layout *prev_layout,
+                            nir_shader *nir,
+                            uint64_t gpu_id)
+{
+   assert(nir->info.stage == MESA_SHADER_VERTEX ||
+          nir->info.stage == MESA_SHADER_FRAGMENT);
+   /* Only a linked FS consumes a previous stage's layout */
+   assert(!prev_layout || nir->info.stage == MESA_SHADER_FRAGMENT);
+
+   struct slot_info slots[64] = {0};
+   struct walk_varyings_data wv_data = {
+      .slots = slots,
+   };
+
+   nir_shader_instructions_pass(nir, walk_varyings, nir_metadata_all, &wv_data);
+
+   collect_varying_formats(format, prev_layout, nir, slots, ARRAY_SIZE(slots),
+                           gpu_id);
+
+   if (DEBUG_PRINT)
+      pan_print_varying_layout(stderr, nir, format, NULL);
+}
+
+void
+pan_build_varying_layout_compact(struct pan_varying_format *format,
+                                 struct pan_varying_layout *layout,
                                  nir_shader *nir, uint64_t gpu_id)
 {
-   pan_varying_layout_require_format(layout);
+   struct slot_info slots[64] = {0};
+   struct walk_varyings_data wv_data = {
+      .slots = slots,
+   };
 
-   const unsigned gpu_arch = pan_arch(gpu_id);
+   nir_shader_instructions_pass(nir, walk_varyings, nir_metadata_all, &wv_data);
+   /* Populate the format table */
+   collect_varying_formats(format, NULL, nir, slots, ARRAY_SIZE(slots), gpu_id);
+
+   memset(layout, 0, sizeof(*layout));
+   layout->count = format->count;
+
    unsigned generic_size_B = 0;
    for (unsigned i = 0; i < layout->count; i++) {
-      struct pan_varying_slot *slot = &layout->slots[i];
-      if (pan_varying_slot_is_empty(slot))
+      const struct pan_varying_format_slot *fmt_slot =
+         pan_varying_format_slot_at(format, i);
+      if (!fmt_slot)
          continue;
 
-      if (slot->section != PAN_VARYING_SECTION_GENERIC) {
-         ASSERTED const struct pan_varying_slot hw_slot =
-            hw_varying_slot(gpu_arch, nir->info.stage, slot->location);
+      /* Special slots are virtual, they don't need a layout */
+      if (fmt_slot->section == PAN_VARYING_SECTION_SPECIAL)
+         continue;
 
-         assert(memcmp(slot, &hw_slot, sizeof(*slot)) == 0);
+      struct pan_varying_layout_slot *slot = &layout->slots[i];
+      unsigned loc = fmt_slot->location;
+      if (fmt_slot->section != PAN_VARYING_SECTION_GENERIC) {
+         *slot = hw_varying_layout_slot(fmt_slot->location);
       } else {
-         unsigned bit_size = nir_alu_type_get_type_size(slot->alu_type);
+         unsigned bit_size = nir_alu_type_get_type_size(slots[loc].type);
 
-         unsigned size = slot->ncomps * (bit_size / 8);
+         unsigned size = fmt_slot->ncomps * (bit_size / 8);
          unsigned alignment = util_next_power_of_two(size);
          unsigned offset = align(generic_size_B, alignment);
          generic_size_B = offset + size;
 
-         assert(slot->offset == -1);
          assert(offset < 4096);
-         slot->offset = offset;
+         *slot = (struct pan_varying_layout_slot) {
+            .location = loc,
+            .section = PAN_VARYING_SECTION_GENERIC,
+            .comp_bit_size = bit_size,
+            .ncomps = fmt_slot->ncomps,
+            .offset_B = offset,
+         };
       }
+
+      /* format and layout should agree in the common bits */
+      assert(slot->section == fmt_slot->section);
+      assert(slot->ncomps == fmt_slot->ncomps);
    }
    layout->generic_size_B = generic_size_B;
-   layout->known |= PAN_VARYING_LAYOUT_KNOWN;
 
    if (DEBUG_PRINT)
-      pan_print_varying_layout(stderr, nir, layout);
+      pan_print_varying_layout(stderr, nir, format, layout);
 }
