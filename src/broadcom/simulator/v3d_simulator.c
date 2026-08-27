@@ -206,18 +206,31 @@ set_gmp_flags(struct v3d_simulator_file *file,
         assert((offset & ((1 << GMP_ALIGN2) - 1)) == 0);
         int gmp_offset = offset >> GMP_ALIGN2;
         int gmp_count = align(size, 1 << GMP_ALIGN2) >> GMP_ALIGN2;
-        uint32_t *gmp = malloc((gmp_count + gmp_offset)*sizeof(uint32_t));
-        v3d_hw_read_mem(sim_state.v3d, gmp, file->gmp_addr, (gmp_offset + gmp_count)*sizeof(uint32_t));
 
         assert(flag <= 0x3);
+        assert(gmp_offset + gmp_count <= GMP_ENTRIES);
+
+        /* Entries are packed 16 to a word, so only touch the words those
+         * entries actually span rather than one word per entry.
+         */
+        int first_word = gmp_offset / GMP_ENTRIES_PER_WORD;
+        int last_word = (gmp_offset + gmp_count - 1) / GMP_ENTRIES_PER_WORD;
+        int num_words = last_word - first_word + 1;
+        uint32_t gmp_word_addr = file->gmp_addr + first_word * sizeof(uint32_t);
+
+        uint32_t *gmp = malloc(num_words * sizeof(uint32_t));
+        v3d_hw_read_mem(sim_state.v3d, gmp, gmp_word_addr,
+                        num_words * sizeof(uint32_t));
 
         for (int i = gmp_offset; i < gmp_offset + gmp_count; i++) {
-                int32_t bitshift = (i % 16) * 2;
-                gmp[i / 16] &= ~(0x3 << bitshift);
-                gmp[i / 16] |= flag << bitshift;
+                int32_t bitshift = (i % GMP_ENTRIES_PER_WORD) * 2;
+                int word = i / GMP_ENTRIES_PER_WORD - first_word;
+                gmp[word] &= ~(0x3 << bitshift);
+                gmp[word] |= flag << bitshift;
         }
 
-        v3d_hw_write_mem(sim_state.v3d, file->gmp_addr, gmp, (gmp_offset + gmp_count)*sizeof(uint32_t));
+        v3d_hw_write_mem(sim_state.v3d, gmp_word_addr, gmp,
+                         num_words * sizeof(uint32_t));
         free(gmp);
 }
 
