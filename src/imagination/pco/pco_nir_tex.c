@@ -24,6 +24,7 @@
 
 #include <assert.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 
 struct state {
@@ -1092,6 +1093,34 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
                                                 nir_imm_int(b, pck_format),
                                                 .scale = scale,
                                                 .roundzero = roundzero);
+               }
+            } else {
+               if (data_format == PIPE_FORMAT_R32_UINT) {
+                  switch (format) {
+                  case PIPE_FORMAT_R8_UINT:
+                     write_data = nir_imin_imm(b, write_data, UINT8_MAX);
+                     break;
+
+                  case PIPE_FORMAT_R16_UINT:
+                     write_data = nir_imin_imm(b, write_data, UINT16_MAX);
+                     break;
+
+                  default:
+                     break;
+                  }
+               } else if (data_format == PIPE_FORMAT_R32_SINT) {
+                  switch (format) {
+                  case PIPE_FORMAT_R8_SINT:
+                     write_data = nir_imin_imm(b, nir_imax_imm(b, write_data, INT8_MIN), INT8_MAX);
+                     break;
+
+                  case PIPE_FORMAT_R16_SINT:
+                     write_data = nir_imin_imm(b, nir_imax_imm(b, write_data, INT16_MIN), INT16_MAX);
+                     break;
+
+                  default:
+                     break;
+                  }
                }
             }
          }
