@@ -187,6 +187,14 @@ v3d_get_simulator_file_for_fd(int fd)
 /* 128kb */
 #define GMP_ALIGN2		17
 
+/* The GMP stores 2 permission bits per 128kb page, packed 16 entries to each
+ * 32-bit word, covering the whole 4GB GPU address space.
+ */
+#define GMP_ENTRIES		(1u << (32 - GMP_ALIGN2))
+#define GMP_ENTRIES_PER_WORD	16
+/* 2 bits per entry, so 4 entries per byte: 32768 entries -> 8kb. */
+#define GMP_TABLE_SIZE		(GMP_ENTRIES / 4)
+
 /**
  * Sets the range of GPU virtual address space to have the given GMP
  * permissions (bit 0 = read, bit 1 = write, write-only forbidden).
@@ -1246,9 +1254,9 @@ v3d_simulator_init(int fd)
                                 sim_file);
         simple_mtx_unlock(&sim_state.mutex);
 
-        sim_file->gmp = u_mmAllocMem(sim_state.heap, 8096, GMP_ALIGN2, 0);
+        sim_file->gmp = u_mmAllocMem(sim_state.heap, GMP_TABLE_SIZE, GMP_ALIGN2, 0);
         sim_file->gmp_addr = sim_file->gmp->ofs;
-        v3d_hw_set_mem(sim_state.v3d, sim_file->gmp_addr, 0, 8096);
+        v3d_hw_set_mem(sim_state.v3d, sim_file->gmp_addr, 0, GMP_TABLE_SIZE);
 
         return sim_file;
 }
