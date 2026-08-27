@@ -36,6 +36,11 @@ get_nak_cmat_type_for_muladd(struct glsl_cmat_description a_desc,
       return NAK_CMAT_TYPE_M16N8K16_INT;
 
    if (m == 16 && a_is_int8 &&
+       n == 16 && b_is_int8 &&
+       k == 16 && c_is_int32)
+      return NAK_CMAT_TYPE_M16N16K16_INT_SW;
+
+   if (m == 16 && a_is_int8 &&
        n ==  8 && b_is_int8 &&
        k == 32 && c_is_int32)
       return NAK_CMAT_TYPE_M16N8K32_INT;
@@ -85,6 +90,13 @@ determine_matrix_type(struct glsl_cmat_description desc)
     * part of lowering
     */
    if (desc.rows == 32 && desc.cols == 16 && is_int8_b)
+      return NAK_MAT_16x32_INT8;
+
+   /*
+    * this format doesn't exist in hardware but we need to represent
+    * it for convert/transpose.
+    */
+   if (desc.rows == 16 && desc.cols == 16 && is_int8_b)
       return NAK_MAT_16x32_INT8;
 
    /* Even though this condition might be correct, we assert on all the
@@ -330,12 +342,38 @@ compute_mat(struct nir_builder *b, nir_def *lane_id,
    *col = nir_bcsel(b, c_cmp, *col, nir_iadd_imm(b, *col, group_size * 4));
 }
 
+/*
+ * hw doesn't accept 16x16 B matricies, but in order for transpose/use convert
+ * to work for 16x16 A matricies, we have to be able to fake 16x16 B.
+ * We split the 16x16 into two 16x8 B matrices, where the column halves
+ * are split.
+ */
+static bool
+mat_is_int8_b_16x16(struct glsl_cmat_description desc)
+{
+   bool is_int8 = desc.element_type == GLSL_TYPE_INT8 ||
+                  desc.element_type == GLSL_TYPE_UINT8;
+   return is_int8 && desc.use == GLSL_CMAT_USE_B &&
+          desc.rows == 16 && desc.cols == 16;
+}
+
 static void
 compute_mat_16x32_int8(struct nir_builder *b, nir_def *lane_id,
                        nir_def *idx, nir_def **col, nir_def **row,
-                       bool alternate_tiling_order)
+                       bool alternate_tiling_order,
+                       bool split_16x16_b)
 {
-   compute_mat(b, lane_id, idx, col, row, alternate_tiling_order, 4);
+   /*
+    * handle 16x16 B splits, idx & 3 computes inside the column tile,
+    * then move to the next column for the high bits.
+    * note - it gets added to row because it gets swapped outside this.
+    */
+   nir_def *sub_idx = split_16x16_b ? nir_iand_imm(b, idx, 3) : idx;
+   compute_mat(b, lane_id, sub_idx, col, row, alternate_tiling_order, 4);
+   if (split_16x16_b) {
+      nir_def *hi = nir_ine_imm(b, nir_iand_imm(b, idx, 4), 0);
+      *row = nir_bcsel(b, hi, nir_iadd_imm(b, *row, 8), *row);
+   }
 }
 
 static void
@@ -360,7 +398,8 @@ compute_matrix_offsets(struct nir_builder *b, struct glsl_cmat_description desc,
 
    switch (cmat_type) {
    case NAK_MAT_16x32_INT8:
-      compute_mat_16x32_int8(b, lane_id, idx, col_offset, row_offset, alternate_tiling_order);
+      compute_mat_16x32_int8(b, lane_id, idx, col_offset, row_offset,
+                             alternate_tiling_order, mat_is_int8_b_16x16(desc));
       break;
 
    case NAK_MAT_16x16:
@@ -396,6 +435,9 @@ get_hw_nak_cmat_type(enum nak_cmat_type cmat_type, uint8_t sm)
       /* On Turing we only have 8x8x16 */
       return sm >= 80 ? NAK_CMAT_TYPE_M16N8K32_INT
                       : NAK_CMAT_TYPE_M8N8K16_INT;
+   case NAK_CMAT_TYPE_M16N16K16_INT_SW:
+      return sm >= 80 ? NAK_CMAT_TYPE_M16N8K16_INT
+                      : NAK_CMAT_TYPE_M8N8K16_INT; /* no lowering code yet */
    case NAK_CMAT_TYPE_M16N8K8_FLOAT:
       return NAK_CMAT_TYPE_M16N8K8_FLOAT;
    case NAK_CMAT_TYPE_M16N8K16_FLOAT:
@@ -457,6 +499,7 @@ lower_cmat_muladd(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat_a,
 
    if (hw_cmat_type == NAK_CMAT_TYPE_M8N8K16_INT &&
          (cmat_type == NAK_CMAT_TYPE_M16N8K32_INT ||
+          cmat_type == NAK_CMAT_TYPE_M16N16K16_INT_SW ||
           cmat_type == NAK_CMAT_TYPE_M16N16K32_INT_SW)) {
       const unsigned a_hw_length = 4;
       const unsigned b_hw_length = 4;
@@ -518,6 +561,76 @@ lower_cmat_muladd(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat_a,
    return nir_vec(b, d_comps, dst_length);
 }
 
+/*
+ * inner transposes each individual 8x8 matrix.
+ * outer swaps the bottom left and top right 8x8 in a 16x16
+ */
+static nir_def *
+do_transpose(nir_builder *b, nir_def *cmat,
+             enum nak_matrix_type_layout layout,
+             bool inner_transpose,
+             bool outer_transpose)
+{
+   if (cmat->num_components == 4) {
+      nir_def *xy = nir_channels(b, cmat, 0x3);
+      nir_def *zw = nir_channels(b, cmat, 0xc);
+      if (inner_transpose) {
+         xy = transpose_matrix(b, xy);
+         zw = transpose_matrix(b, zw);
+      }
+      cmat = nir_vec4(b,
+          nir_channel(b, xy, 0),
+          nir_channel(b, xy, 1),
+          nir_channel(b, zw, 0),
+          nir_channel(b, zw, 1));
+   } else if (cmat->num_components == 8 && layout == NAK_MAT_16x16) {
+      nir_def *xy = nir_channels(b, cmat, 0x3);
+      nir_def *zw = nir_channels(b, cmat, 0xc);
+      nir_def *ab = nir_channels(b, cmat, 0x30);
+      nir_def *cd = nir_channels(b, cmat, 0xc0);
+      if (inner_transpose) {
+         xy = transpose_matrix(b, xy);
+         zw = transpose_matrix(b, zw);
+         ab = transpose_matrix(b, ab);
+         cd = transpose_matrix(b, cd);
+      }
+      cmat = nir_vec8(b,
+         nir_channel(b, xy, 0),
+         nir_channel(b, xy, 1),
+         nir_channel(b, outer_transpose ? ab : zw, 0),
+         nir_channel(b, outer_transpose ? ab : zw, 1),
+         nir_channel(b, outer_transpose ? zw : ab, 0),
+         nir_channel(b, outer_transpose ? zw : ab, 1),
+         nir_channel(b, cd, 0),
+         nir_channel(b, cd, 1));
+   } else if (cmat->num_components == 8 && layout == NAK_MAT_16x32_INT8) {
+      nir_def *xy = nir_channels(b, cmat, 0x0f);
+      nir_def *zw = nir_channels(b, cmat, 0xf0);
+
+      if (inner_transpose) {
+         xy = transpose_matrix(b, xy);
+         zw = transpose_matrix(b, zw);
+      }
+      nir_def *c[8] = {
+         nir_channel(b, xy, 0),
+         nir_channel(b, xy, 1),
+         nir_channel(b, xy, 2),
+         nir_channel(b, xy, 3),
+         nir_channel(b, zw, 0),
+         nir_channel(b, zw, 1),
+         nir_channel(b, zw, 2),
+         nir_channel(b, zw, 3),
+      };
+      if (outer_transpose) {
+         /* Swap the off-diagonal 8x8 tiles between the two 16x8 halves */
+         SWAP(c[2], c[4]);
+         SWAP(c[3], c[5]);
+      }
+      cmat = nir_vec(b, c, 8);
+   }
+   return cmat;
+}
+
 static nir_def *
 shuffle_16x8(nir_builder *b, nir_def *cmat,
              nir_def *lane0, nir_def *lane1, nir_def *cond)
@@ -545,6 +658,7 @@ lower_cmat_convert(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat,
                    struct glsl_cmat_description a_desc,
                    struct glsl_cmat_description d_desc)
 {
+   bool transpose = intr->intrinsic == nir_intrinsic_cmat_transpose;
    nir_cmat_signed cmat_signed_mask = nir_intrinsic_cmat_signed_mask(intr);
 
    enum glsl_base_type src_type = glsl_apply_signedness_to_base_type(
@@ -552,6 +666,8 @@ lower_cmat_convert(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat,
    enum glsl_base_type dst_type = glsl_apply_signedness_to_base_type(
       d_desc.element_type, cmat_signed_mask & NIR_CMAT_RESULT_SIGNED);
 
+   enum glsl_cmat_use src_use = a_desc.use;
+   enum glsl_cmat_use dst_use = d_desc.use;
    /* We want to shuffle the smaller values for better packing. */
    bool conv_narrows =
       glsl_base_type_bit_size(src_type) > glsl_base_type_bit_size(dst_type);
@@ -560,12 +676,49 @@ lower_cmat_convert(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat,
                              nir_get_nir_type_for_glsl_base_type(dst_type),
                              nir_rounding_mode_undef);
 
-   /* If the result type is smaller, we convert before shuffling. */
-   if (conv_narrows)
-      cmat = nir_build_alu1(b, op, cmat);
+   bool needs_transpose = false;
+   bool needs_outer_transpose = false;
+
+   if (src_use == GLSL_CMAT_USE_ACCUMULATOR)
+      src_use = GLSL_CMAT_USE_A;
+   if (dst_use == GLSL_CMAT_USE_ACCUMULATOR)
+      dst_use = GLSL_CMAT_USE_A;
+
+   if (src_use != dst_use) {
+      if (!transpose) {
+         needs_transpose = true;
+         needs_outer_transpose = false;
+      } else {
+         needs_transpose = false;
+         needs_outer_transpose = a_desc.cols == 16 && a_desc.rows == 16;
+      }
+   } else if (src_use == dst_use && transpose) {
+      needs_transpose = true;
+      needs_outer_transpose = a_desc.cols == 16 && a_desc.rows == 16;
+   }
 
    enum nak_matrix_type_layout a_layout = determine_matrix_type(a_desc);
    enum nak_matrix_type_layout d_layout = determine_matrix_type(d_desc);
+
+   /*
+    * B int8 is store at 16x8 column tiles - so needs different
+    * layout adjustment.
+    */
+   bool int8_is_b =
+      (a_layout == NAK_MAT_16x32_INT8 ? a_desc.use : d_desc.use) ==
+      GLSL_CMAT_USE_B;
+
+   /*
+    * Do transpose in the wider domain to use movm.
+    */
+   if (conv_narrows && (needs_transpose || needs_outer_transpose)) {
+      cmat = do_transpose(b, cmat, a_layout, needs_transpose,
+                          needs_outer_transpose);
+   }
+
+   /* If the result type is smaller, we convert before shuffling. */
+   if (conv_narrows)
+      cmat = nir_build_alu1(b, op, cmat);
 
    /* Matrix layout conversion code. For some conversions we also need
     * to fix the layout, so we shuffle values around to achieve that.
@@ -592,6 +745,24 @@ lower_cmat_convert(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat,
 
       if (cmat->num_components == 4) {
          cmat = shuffle_16x8(b, cmat, lane0, lane1, cond);
+      } else if (cmat->num_components == 8 && int8_is_b) {
+         /* A 16x16 B is two independent 16x8 col-halves (comps 0-3 and 4-7).
+          * Shuffle each on its own, in either direction.
+          */
+         nir_def *lo = shuffle_16x8(b, nir_channels(b, cmat, 0x0f),
+                                    lane0, lane1, cond);
+         nir_def *hi = shuffle_16x8(b, nir_channels(b, cmat, 0xf0),
+                                    lane0, lane1, cond);
+         cmat = nir_vec8(b,
+            nir_channel(b, lo, 0),
+            nir_channel(b, lo, 1),
+            nir_channel(b, lo, 2),
+            nir_channel(b, lo, 3),
+            nir_channel(b, hi, 0),
+            nir_channel(b, hi, 1),
+            nir_channel(b, hi, 2),
+            nir_channel(b, hi, 3)
+         );
       } else if (cmat->num_components == 8 && a_layout == NAK_MAT_16x16) {
          nir_def *abcd = nir_channels(b, cmat, 0x0f);
          nir_def *efgh = nir_channels(b, cmat, 0xf0);
@@ -644,6 +815,14 @@ lower_cmat_convert(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat,
    /* If the result type is not smaller, we convert after shuffling */
    if (!conv_narrows)
       cmat = nir_build_alu1(b, op, cmat);
+
+   /*
+    * Do transpose in the wider domain to use movm.
+    */
+   if (!conv_narrows && (needs_transpose || needs_outer_transpose)) {
+      cmat = do_transpose(b, cmat, d_layout, needs_transpose,
+                          needs_outer_transpose);
+   }
 
    return cmat;
 }
@@ -907,7 +1086,8 @@ lower_cmat_per_element_op(nir_builder *b, nir_cmat_call_instr *call)
       nir_def *idx = nir_imm_int(b, i);
       switch (cmat_type) {
       case NAK_MAT_16x32_INT8:
-         compute_mat_16x32_int8(b, lane_id, idx, &col_val, &row_val, alternate_tiling_order);
+         compute_mat_16x32_int8(b, lane_id, idx, &col_val, &row_val,
+                                alternate_tiling_order, mat_is_int8_b_16x16(desc));
          break;
 
       case NAK_MAT_16x16:
@@ -960,7 +1140,8 @@ lower_cmat_get_coordinate(nir_builder *b, nir_intrinsic_instr *intr)
    nir_def *row_val, *col_val;
    switch (cmat_type) {
    case NAK_MAT_16x32_INT8:
-      compute_mat_16x32_int8(b, lane_id, intr->src[0].ssa, &col_val, &row_val, alternate_tiling_order);
+      compute_mat_16x32_int8(b, lane_id, intr->src[0].ssa, &col_val, &row_val,
+                             alternate_tiling_order, mat_is_int8_b_16x16(desc));
       break;
 
    case NAK_MAT_16x16:
@@ -1163,7 +1344,8 @@ lower_cmat_instr(nir_builder *b,
       return true;
    }
 
-   case nir_intrinsic_cmat_convert: {
+   case nir_intrinsic_cmat_convert:
+   case nir_intrinsic_cmat_transpose: {
       struct glsl_cmat_description dst_desc = cmat_src_desc(intr->src[0]);
       struct glsl_cmat_description src_desc = cmat_src_desc(intr->src[1]);
       b->fp_math_ctrl = nir_intrinsic_fp_math_ctrl(intr);

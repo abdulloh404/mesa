@@ -399,6 +399,7 @@ enum nak_cmat_type {
     * register layout defined by us.
     */
    NAK_CMAT_TYPE_M16N16K32_INT_SW,
+   NAK_CMAT_TYPE_M16N16K16_INT_SW,
    NAK_CMAT_TYPE_M16N16K16_FLOAT_SW,
 };
 
