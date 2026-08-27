@@ -61,10 +61,16 @@ fd5_screen_is_format_supported(struct pipe_screen *pscreen,
       retval |= PIPE_BIND_VERTEX_BUFFER;
    }
 
-   if ((usage & (PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_SHADER_IMAGE)) &&
+   const unsigned sampled_or_image =
+      PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_SHADER_IMAGE;
+
+   if ((usage & sampled_or_image) &&
        (fd5_pipe2tex(format) != TFMT5_NONE) &&
-       (target == PIPE_BUFFER || util_format_get_blocksize(format) != 12)) {
-      retval |= usage & (PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_SHADER_IMAGE);
+       (target == PIPE_BUFFER || util_format_get_blocksize(format) != 12) &&
+       /* both at once is an image the shader loads from as well as stores to */
+       ((usage & sampled_or_image) != sampled_or_image ||
+        fd5_image_load_format_supported(format))) {
+      retval |= usage & sampled_or_image;
    }
 
    if ((usage &
