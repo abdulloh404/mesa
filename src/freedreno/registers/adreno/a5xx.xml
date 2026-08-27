@@ -1621,7 +1621,14 @@ xsi:schemaLocation="https://gitlab.freedesktop.org/freedreno/ rules-fd.xsd">
 	<reg32 offset="0x0edf" name="SP_POWERCTR_SP_SEL_3"/>
 
 	<reg32 offset="0x0f01" name="TPL1_ADDR_MODE_CNTL" type="a5xx_address_mode"/>
+	<enum name="a5xx_coord_round">
+		<value value="0" name="A5XX_COORD_TRUNCATE"/>
+		<value value="1" name="A5XX_COORD_ROUND_FLOAT_TO_INT"/>
+		<value value="2" name="A5XX_COORD_ROUND_NEAREST_EVEN"/>
+	</enum>
+
 	<reg32 offset="0x0f02" name="TPL1_MODE_CNTL">
+		<bitfield name="ARRAYCOORDROUNDMODE" low="4" high="5" type="a5xx_coord_round"/>
 		<bitfield name="HIGHESTBANKBIT" low="7" high="8" type="uint"/>
 	</reg32>
 	<reg32 offset="0x0f10" name="TPL1_PERFCTR_TP_SEL_0" type="a5xx_tp_perfcounter_select"/>

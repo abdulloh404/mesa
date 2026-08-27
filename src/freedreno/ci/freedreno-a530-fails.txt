@@ -317,21 +317,6 @@ API@get_image1d_array_info,Fail
 Basic,Fail
 Basic@bufferreadwriterect,Fail
 
-# 1D and 2D image kernels partially fail
-Images (Kernel 1D float),Fail
-Images (Kernel 1D float)@1Darray,Fail
-Images (Kernel 1D int),Fail
-Images (Kernel 1D int)@1Darray,Fail
-Images (Kernel 1D uint),Fail
-Images (Kernel 1D uint)@1Darray,Fail
-Images (Kernel 2D float),Fail
-Images (Kernel 2D float)@2Darray,Fail
-Images (Kernel 2D int),Fail
-Images (Kernel 2D int)@2Darray,Fail
-Images (Kernel 2D uint),Fail
-Images (Kernel 2D uint)@2Darray,Fail
-
-
 # float controls?  (same three on a618 and a660)
 SPIRV new,Fail
 SPIRV new@op_neg_half,Fail
