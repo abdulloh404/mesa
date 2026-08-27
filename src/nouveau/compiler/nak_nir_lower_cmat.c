@@ -851,6 +851,8 @@ lower_cmat_load(nir_builder *b, nir_intrinsic_instr *intr)
    nir_def *lane_id = nir_load_subgroup_invocation(b);
 
    int vec_size = load_store_get_vec_size(desc, layout);
+   bool transpose = transpose_on_load_store(desc, layout);
+
    for (unsigned idx = 0; idx < length; idx += vec_size) {
       nir_deref_instr *iter_deref =
          get_cmat_component_deref(b, intr, lane_id, idx);
@@ -861,7 +863,7 @@ lower_cmat_load(nir_builder *b, nir_intrinsic_instr *intr)
          0, vec_size * glsl_base_type_bit_size(desc.element_type) / 8, 0);
 
       nir_def *value = nir_load_deref(b, iter_deref);
-      if (transpose_on_load_store(desc, layout))
+      if (transpose)
          value = transpose_matrix(b, value);
 
       for (int c = 0; c < vec_size; c++)
@@ -1031,7 +1033,7 @@ lower_cmat_instr(nir_builder *b,
       const enum glsl_matrix_layout layout = nir_intrinsic_matrix_layout(intr);
       const unsigned length = get_cmat_length(desc);
       nir_def *src = load_cmat_src(b, intr->src[1]);
-
+      bool transpose  = transpose_on_load_store(desc, layout);
       nir_def *vars[NIR_MAX_VEC_COMPONENTS];
       for (unsigned i = 0; i < length; i++)
          vars[i] = nir_channel(b, src, i);
@@ -1049,7 +1051,7 @@ lower_cmat_instr(nir_builder *b,
             &iter_deref->def, modes, vec_type,
             0, vec_size * glsl_base_type_bit_size(desc.element_type) / 8, 0);
          nir_def *value = nir_vec(b, &vars[idx], vec_size);
-         if (transpose_on_load_store(desc, layout))
+         if (transpose)
             value = transpose_matrix(b, value);
          nir_store_deref(b, iter_deref, value, -1);
       }
