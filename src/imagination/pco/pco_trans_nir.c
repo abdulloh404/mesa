@@ -782,12 +782,10 @@ static pco_instr *trans_flush_tile_buffer(trans_ctx *tctx,
    pco_ref addr = pco_ref_new_ssa_addr(tctx->func);
    pco_vec(&tctx->b, addr, ARRAY_SIZE(addr_comps), addr_comps);
 
-   unsigned idx_reg_num = 0;
-   pco_ref idx_reg =
-      pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
-
-   unsigned base = nir_intrinsic_base(intr);
-   pco_movi(&tctx->b, idx_reg, pco_ref_imm32(base));
+   pco_ref pixout = pco_ref_hwreg(0, PCO_REG_CLASS_PIXOUT);
+   unsigned offset = nir_intrinsic_base(intr);
+   pco_ref pixout_offset = pco_ref_new_ssa32(tctx->func);
+   pco_movi(&tctx->b, pixout_offset, pco_ref_imm32(offset));
 
    pco_ref burst_len = pco_ref_new_ssa32(tctx->func);
    unsigned range = nir_intrinsic_range(intr);
@@ -797,15 +795,13 @@ static pco_instr *trans_flush_tile_buffer(trans_ctx *tctx,
 
    pco_movi(&tctx->b, burst_len, pco_ref_imm32(range));
 
-   pco_ref dest = pco_ref_hwreg(0, PCO_REG_CLASS_PIXOUT);
-   dest = pco_ref_hwreg_idx_from(idx_reg_num, dest);
-
-   return pco_ld_regbl(&tctx->b,
-                       dest,
-                       pco_ref_drc(PCO_DRC_0),
-                       burst_len,
-                       addr,
-                       .mcu_cache_mode_ld = get_ld_cache_mode(intr));
+   return pco_ld_regbl_dyndest(&tctx->b,
+                               pixout,
+                               pixout_offset,
+                               pco_ref_drc(PCO_DRC_0),
+                               burst_len,
+                               addr,
+                               .mcu_cache_mode_ld = get_ld_cache_mode(intr));
 }
 
 static unsigned fetch_resource_base_reg(const pco_common_data *common,
@@ -1307,7 +1303,8 @@ static pco_instr *trans_load_buffer(trans_ctx *tctx,
                  base_addr[0],
                  base_addr[1],
                  dynidx_elem,
-                 dynidx_stride);
+                 dynidx_stride,
+                 .offset_sd = PCO_OFFSET_SD_SRC);
 
       base_addr[0] = dynidx_addr_comps[0];
       base_addr[1] = dynidx_addr_comps[1];
@@ -1339,7 +1336,8 @@ static pco_instr *trans_load_buffer(trans_ctx *tctx,
                  dyn_off_reg,
                  pco_ref_null(),
                  dynidx_elem,
-                 dynidx_stride);
+                 dynidx_stride,
+                 .offset_sd = PCO_OFFSET_SD_SRC);
 
       dyn_off_reg = dynidx_dyn_off_reg;
    }
@@ -1470,7 +1468,8 @@ static pco_instr *trans_get_buffer_size(trans_ctx *tctx,
                  size_reg,
                  pco_ref_null(),
                  dynidx_elem,
-                 dynidx_stride);
+                 dynidx_stride,
+                 .offset_sd = PCO_OFFSET_SD_SRC);
 
       size_reg = dynidx_size_reg;
    }
@@ -1530,7 +1529,8 @@ static pco_instr *trans_store_buffer(trans_ctx *tctx,
                  base_addr[0],
                  base_addr[1],
                  dynidx_elem,
-                 dynidx_stride);
+                 dynidx_stride,
+                 .offset_sd = PCO_OFFSET_SD_SRC);
 
       base_addr[0] = dynidx_addr_comps[0];
       base_addr[1] = dynidx_addr_comps[1];
@@ -1564,7 +1564,8 @@ static pco_instr *trans_store_buffer(trans_ctx *tctx,
                  dyn_off_reg,
                  pco_ref_null(),
                  dynidx_elem,
-                 dynidx_stride);
+                 dynidx_stride,
+                 .offset_sd = PCO_OFFSET_SD_SRC);
 
       dyn_off_reg = dynidx_dyn_off_reg;
    }
@@ -1657,7 +1658,8 @@ static pco_instr *trans_atomic_buffer(trans_ctx *tctx,
                  base_addr[0],
                  base_addr[1],
                  dynidx_elem,
-                 dynidx_stride);
+                 dynidx_stride,
+                 .offset_sd = PCO_OFFSET_SD_SRC);
 
       base_addr[0] = dynidx_addr_comps[0];
       base_addr[1] = dynidx_addr_comps[1];
@@ -1691,7 +1693,8 @@ static pco_instr *trans_atomic_buffer(trans_ctx *tctx,
                  dyn_off_reg,
                  pco_ref_null(),
                  dynidx_elem,
-                 dynidx_stride);
+                 dynidx_stride,
+                 .offset_sd = PCO_OFFSET_SD_SRC);
 
       dyn_off_reg = dynidx_dyn_off_reg;
    }
@@ -1900,22 +1903,35 @@ static pco_instr *trans_load_packed_sample_location(trans_ctx *tctx,
                                                     pco_ref dest,
                                                     pco_ref offset_src)
 {
-   unsigned idx_reg_num = 0;
-   pco_ref idx_reg =
-      pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
 
-   pco_mov(&tctx->b, idx_reg, offset_src);
+   nir_src *noffset_src = &intr->src[0];
+   unsigned chans = pco_ref_get_chans(dest);
 
    const pco_range *range = &tctx->shader->data.fs.sample_locations;
    assert(range->count > 0);
 
-   /* TODO: add the start onto the offset src instead? */
-   assert(range->start <= ROGUE_MAX_REG_OFFSET);
-
    pco_ref src = pco_ref_hwreg(range->start, PCO_REG_CLASS_SHARED);
-   src = pco_ref_hwreg_idx_from(idx_reg_num, src);
 
-   return pco_mov(&tctx->b, dest, src);
+   bool is_dynidx = !nir_src_is_const(*noffset_src);
+   if (is_dynidx) {
+      pco_ref stride = pco_ref_new_ssa32(tctx->func);
+      pco_movi(&tctx->b, stride, pco_ref_imm32(1));
+
+      return pco_dynidx(&tctx->b,
+                        dest,
+                        pco_ref_null(),
+                        src,
+                        pco_ref_null(),
+                        offset_src,
+                        stride,
+                        .rpt = chans,
+                        .offset_sd = PCO_OFFSET_SD_SRC);
+   }
+
+   unsigned offset = nir_src_as_uint(*noffset_src);
+   src = pco_ref_offset(src, offset);
+
+   return pco_mov(&tctx->b, dest, src, .rpt = chans);
 }
 
 static bool desc_set_binding_is_comb_img_smp(unsigned desc_set,
@@ -2038,7 +2054,8 @@ static pco_instr *lower_load_tex_smp_state_meta(trans_ctx *tctx,
                         pco_ref_null(),
                         state_elem,
                         state_stride,
-                        .rpt = chans);
+                        .rpt = chans,
+                        .offset_sd = PCO_OFFSET_SD_SRC);
    }
 
    return pco_mov(&tctx->b, dest, state_words, .rpt = chans);
@@ -2201,26 +2218,6 @@ static pco_instr *lower_smp(trans_ctx *tctx,
    return smp;
 }
 
-static pco_instr *lower_alphatst(trans_ctx *tctx,
-                                 pco_ref dest,
-                                 pco_ref src0,
-                                 pco_ref src1,
-                                 pco_ref src2)
-{
-   pco_alphatst(&tctx->b,
-                pco_ref_pred(PCO_PRED_P0),
-                pco_ref_drc(PCO_DRC_0),
-                src0,
-                src1,
-                src2);
-
-   return pco_psel(&tctx->b,
-                   dest,
-                   pco_ref_pred(PCO_PRED_P0),
-                   pco_fone,
-                   pco_zero);
-}
-
 static pco_instr *lower_isp_feedback(trans_ctx *tctx,
                                      nir_intrinsic_instr *intr,
                                      pco_ref discard_src,
@@ -2234,34 +2231,15 @@ static pco_instr *lower_isp_feedback(trans_ctx *tctx,
    if (!does_discard && !does_depthf)
       return NULL;
 
-   if (does_discard) {
-      pco_tstz(&tctx->b,
-               pco_ref_null(),
-               pco_ref_pred(PCO_PRED_P0),
-               discard_src,
-               .tst_type_main = PCO_TST_TYPE_MAIN_U32);
-   }
+   if (!does_discard)
+      discard_src = pco_ref_null();
 
-   pco_instr *instr;
-   if (does_depthf) {
-      instr = pco_depthf(&tctx->b,
-                         pco_ref_drc(PCO_DRC_0),
-                         depth_src,
-                         .olchk = tctx->olchk);
-   } else {
-      instr = pco_alphaf(&tctx->b,
-                         pco_ref_null(),
-                         pco_ref_drc(PCO_DRC_0),
-                         pco_zero,
-                         pco_zero,
-                         pco_7,
-                         .olchk = tctx->olchk);
-   }
+   if (!does_depthf)
+      depth_src = pco_ref_null();
 
-   if (does_discard)
-      pco_instr_set_exec_cnd(instr, PCO_EXEC_CND_E1_Z1);
+   pco_ref drc = pco_ref_drc(PCO_DRC_0);
 
-   return instr;
+   return pco_isp_fb(&tctx->b, drc, discard_src, depth_src, .olchk = tctx->olchk);
 }
 
 static inline unsigned lookup_reg_bits(nir_intrinsic_instr *intr)
@@ -2456,7 +2434,8 @@ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
                     dword_reg,
                     pco_ref_null(),
                     dynidx_elem,
-                    dynidx_stride);
+                    dynidx_stride,
+                    .offset_sd = PCO_OFFSET_SD_SRC);
 
          dword_reg = dynidx_dword_reg;
       }
@@ -2640,16 +2619,24 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
       break;
 
    case nir_intrinsic_store_preamble_dynamic: {
-      unsigned idx_reg_num = 0;
-      pco_ref idx_reg =
-         pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
-
-      pco_mov(&tctx->b, idx_reg, src[1]);
+      unsigned chans = pco_ref_get_chans(src[0]);
 
       pco_ref dest = pco_ref_hwreg(0, PCO_REG_CLASS_SHARED);
-      dest = pco_ref_hwreg_idx_from(idx_reg_num, dest);
+      pco_ref src_data = src[0];
+      pco_ref src_offset = src[1];
 
-      instr = pco_mov(&tctx->b, dest, src[0], .rpt = pco_ref_get_chans(src[0]));
+      pco_ref stride = pco_ref_new_ssa32(tctx->func);
+      pco_movi(&tctx->b, stride, pco_ref_imm32(1));
+
+      instr = pco_dynidx(&tctx->b,
+                         dest,
+                         pco_ref_null(),
+                         src_data,
+                         pco_ref_null(),
+                         src_offset,
+                         stride,
+                         .rpt = chans,
+                         .offset_sd = PCO_OFFSET_SD_DEST);
       break;
    }
 
@@ -2764,7 +2751,12 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
    }
 
    case nir_intrinsic_dma_st_pco: {
-      unsigned chans = pco_ref_get_chans(src[0]) - 2;
+      unsigned chans = pco_ref_get_chans(src[0]);
+      /* Address + data channels. */
+      assert(chans > 2);
+
+      /* Data channels. */
+      chans -= 2;
       unsigned flags = nir_intrinsic_flags(intr);
 
       instr = pco_st32(&tctx->b,
@@ -2782,21 +2774,15 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
       pco_ref burst_len = src[1];
       pco_ref dynsrc_offset = src[2];
 
-      unsigned idx_reg_num = 0;
-      pco_ref idx_reg =
-         pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
+      pco_ref shreg = pco_ref_hwreg(0, PCO_REG_CLASS_SHARED);
 
-      pco_mov(&tctx->b, idx_reg, dynsrc_offset);
-
-      pco_ref dest = pco_ref_hwreg(0, PCO_REG_CLASS_SHARED);
-      dest = pco_ref_hwreg_idx_from(idx_reg_num, dest);
-
-      instr = pco_ld_regbl(&tctx->b,
-                           dest,
-                           pco_ref_drc(PCO_DRC_0),
-                           burst_len,
-                           addr,
-                           .mcu_cache_mode_ld = get_ld_cache_mode(intr));
+      instr =  pco_ld_regbl_dyndest(&tctx->b,
+                                    shreg,
+                                    dynsrc_offset,
+                                    pco_ref_drc(PCO_DRC_0),
+                                    burst_len,
+                                    addr,
+                                    .mcu_cache_mode_ld = get_ld_cache_mode(intr));
 
       break;
    }
@@ -2807,23 +2793,17 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
       pco_ref dynsrc_offset = src[2];
       unsigned flags = nir_intrinsic_flags(intr);
 
-      unsigned idx_reg_num = 0;
-      pco_ref idx_reg =
-         pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
-
-      pco_mov(&tctx->b, idx_reg, dynsrc_offset);
-
-      pco_ref data = pco_ref_hwreg(0, PCO_REG_CLASS_SHARED);
-      data = pco_ref_hwreg_idx_from(idx_reg_num, data);
+      pco_ref shreg = pco_ref_hwreg(0, PCO_REG_CLASS_SHARED);
 
       instr =
-         pco_st32_cs_regbl(&tctx->b,
-                           data,
-                           pco_ref_drc(PCO_DRC_0),
-                           burst_len,
-                           addr,
-                           .idf = !!flags,
-                           .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
+         pco_st32_cs_regbl_dynsrc(&tctx->b,
+                                  shreg,
+                                  dynsrc_offset,
+                                  pco_ref_drc(PCO_DRC_0),
+                                  burst_len,
+                                  addr,
+                                  .idf = !!flags,
+                                  .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
 
       break;
    }
@@ -2918,7 +2898,12 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
       break;
 
    case nir_intrinsic_alphatst_pco:
-      instr = lower_alphatst(tctx, dest, src[0], src[1], src[2]);
+      instr = pco_alphatst_onezero(&tctx->b,
+                                   dest,
+                                   pco_ref_drc(PCO_DRC_0),
+                                   src[0],
+                                   src[1],
+                                   src[2]);
       break;
 
    case nir_intrinsic_isp_feedback_pco:

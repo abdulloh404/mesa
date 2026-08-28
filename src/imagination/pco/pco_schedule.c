@@ -51,6 +51,11 @@ static inline pco_ref pco_instr_get_addr_comps(const pco_instr *instr)
       assert(pco_ref_get_chans(instr->src[3]) == 2);
       return instr->src[3];
 
+   case PCO_OP_ST32_CS_REGBL_DYNSRC:
+      /* addr{hi,lo}, return as-is. */
+      assert(pco_ref_get_chans(instr->src[4]) == 2);
+      return instr->src[4];
+
    default:
       break;
    }

@@ -546,7 +546,7 @@ O_FLUSH_DMA = pseudo_op('flush.dma', [], 1, 1)
 
 O_OP_ATOMIC_OFFSET = pseudo_op('op.atomic.offset', OM_ALU_ATOMEXT + [OM_ATOM_OP], 2, 4)
 
-O_DYNIDX = pseudo_op('dynidx', [OM_EXEC_CND, OM_RPT], 2, 4)
+O_DYNIDX = pseudo_op('dynidx', [OM_EXEC_CND, OM_RPT, OM_OFFSET_SD], 2, 4)
 
 O_SMP_DYNIDX = pseudo_op('smp.dynidx', OM_ALU_RPT1 + [OM_DIM, OM_PROJ, OM_FCNORM, OM_NNCOORDS,
                                                       OM_LOD_MODE, OM_PPLOD, OM_TAO, OM_SOO,
@@ -557,6 +557,13 @@ O_SMP_WRT_DYNIDX = pseudo_op('smp.wrt.dynidx', OM_ALU_RPT1 + [OM_DIM, OM_PROJ, O
                                                               OM_LOD_MODE, OM_PPLOD, OM_TAO, OM_SOO,
                                                               OM_SNO, OM_SB_MODE, OM_MCU_CACHE_MODE_ST,
                                                               OM_ARRAY, OM_INTEGER, OM_SCHEDSWAP, OM_F16], 0, 10)
+
+O_LD_REGBL_DYNDEST = pseudo_op('ld.regbl.dyndest', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_LD], 1, 4)
+O_ST32_CS_REGBL_DYNSRC = pseudo_op('st32.cs.regbl.dynsrc', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
+
+O_ALPHATST_ONEZERO = pseudo_op('alphatst.onezero', OM_ALU_RPT1, 1, 4)
+
+O_ISP_FB = pseudo_op('isp_fb', OM_ALU_RPT1, 0, 3)
 
 O_BREAK = pseudo_op('break', [OM_EXEC_CND])
 O_CONTINUE = pseudo_op('continue', [OM_EXEC_CND])
