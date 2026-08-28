@@ -1145,7 +1145,7 @@ static struct nvk_zcull_plane*
 nvk_get_zcull_plane(struct nvk_rendering_state *render) {
    if (render->depth_att.iview) {
       struct nvk_image *img = (struct nvk_image*) render->depth_att.iview->vk.image;
-      if (img->zcull.nil.size_B > 0) {
+      if (img->zcull.nil.size_hw_B > 0) {
          return &img->zcull;
       }
    }
@@ -1510,14 +1510,15 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       if (zcull_plane) {
          zcull_info = zcull_plane->nil;
          addr_begin = zcull_plane->addr;
-         addr_end = zcull_plane->addr + zcull_plane->nil.size_B;
+         addr_end = zcull_plane->addr + zcull_plane->nil.size_hw_B;
       } else {
          zcull_info = nil_zcull_new(
             &pdev->info.zcull_info,
             render->area.offset.x,
             render->area.offset.y,
             render->area.extent.width,
-            render->area.extent.height
+            render->area.extent.height,
+            0
          );
          addr_begin = 0;
          addr_end = 0;

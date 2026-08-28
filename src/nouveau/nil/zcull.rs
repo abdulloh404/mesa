@@ -21,6 +21,9 @@ pub struct ZCull {
     pub y: u32,
     pub width: u32,
     pub height: u32,
+    /// The size of the actual ZCULL buffer excluding driver data
+    pub size_hw_B: u32,
+    /// The size of the entire ZCULL buffer including driver data
     pub size_B: u32,
     pub align_B: u32,
     pub region_format: u16, // SetZcullRegionFormatType
@@ -39,8 +42,9 @@ impl ZCull {
         y: u32,
         width: u32,
         height: u32,
+        zcull_driver_size_B: u32,
     ) -> Self {
-        Self::new(dev, x, y, width, height)
+        Self::new(dev, x, y, width, height, zcull_driver_size_B)
     }
 
     pub fn new(
@@ -49,6 +53,7 @@ impl ZCull {
         y: u32,
         width: u32,
         height: u32,
+        zcull_driver_size_B: u32,
     ) -> Self {
         // Align region
         let x_align: u32 = dev_info.subregion_width_align_pixels;
@@ -123,15 +128,17 @@ impl ZCull {
         let aliquot_count = u32::try_from(aliquot_count).unwrap();
         assert!(aliquot_count <= dev_info.aliquot_total);
 
-        let size_B = aliquot_count * dev_info.zcull_region_byte_multiplier
+        let size_hw_B = aliquot_count * dev_info.zcull_region_byte_multiplier
             + dev_info.zcull_region_header_size
             + dev_info.zcull_subregion_header_size;
+        let size_B = size_hw_B + zcull_driver_size_B;
 
         ZCull {
             x,
             y,
             width: width.try_into().unwrap(),
             height: height.try_into().unwrap(),
+            size_hw_B,
             size_B,
             align_B: 0x400, // TODO: Can this be smaller?
             region_format: region_format as u16,
@@ -197,8 +204,14 @@ mod tests {
         let [width, height, aliquot_count, normalized_aliquots, subregion_algorithm, expected_subregion_data @ ..] =
             data;
 
-        let zcull =
-            ZCull::new(&REFERENCE_DEV_INFO, 0, 0, width.into(), height.into());
+        let zcull = ZCull::new(
+            &REFERENCE_DEV_INFO,
+            0,
+            0,
+            width.into(),
+            height.into(),
+            0,
+        );
         assert_eq!(zcull.aliquot_count, aliquot_count);
         assert_eq!(zcull.normalized_aliquots, normalized_aliquots);
         assert_eq!(u32::from(zcull.subregion_algorithm), subregion_algorithm);

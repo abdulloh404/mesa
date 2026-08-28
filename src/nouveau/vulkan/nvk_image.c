@@ -1106,7 +1106,7 @@ nvk_image_init(struct nvk_device *dev,
        pdev->info.has_zcull_info) {
       image->zcull.nil = nil_zcull_new(&pdev->info.zcull_info, 0, 0,
                                        image->vk.extent.width,
-                                       image->vk.extent.height);
+                                       image->vk.extent.height, 0);
    }
 
    const enum pipe_format plane0_format = image->planes[0].nil.format.p_format;
