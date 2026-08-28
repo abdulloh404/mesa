@@ -325,20 +325,13 @@ static bool legalize_mov_offset(pco_instr *instr)
 
    enum pco_exec_cnd exec_cnd = pco_instr_get_exec_cnd(instr);
 
-   unsigned idx_reg_num = 0;
-   pco_ref idx_reg =
-      pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
+   pco_ref idx0 = pco_ref_hwreg_idx_reg(0);
 
    if (!is_large) {
-      pco_mbyp(&b, idx_reg, offset, .exec_cnd = exec_cnd);
+      pco_mbyp(&b, idx0, offset, .exec_cnd = exec_cnd);
    } else {
-      pco_movi(&b, idx_reg, pco_ref_imm32(base), .exec_cnd = exec_cnd);
-      pco_iadd32(&b,
-                 idx_reg,
-                 idx_reg,
-                 offset,
-                 pco_ref_null(),
-                 .exec_cnd = exec_cnd);
+      pco_movi(&b, idx0, pco_ref_imm32(base), .exec_cnd = exec_cnd);
+      pco_iadd32(&b, idx0, idx0, offset, pco_ref_null(), .exec_cnd = exec_cnd);
 
       if (is_src)
          src = pco_ref_set_reg_index(src, 0u);
@@ -347,9 +340,9 @@ static bool legalize_mov_offset(pco_instr *instr)
    }
 
    if (is_src)
-      src = pco_ref_hwreg_idx_from(idx_reg_num, src);
+      src = pco_ref_hwreg_idxed(idx0, src);
    else
-      dest = pco_ref_hwreg_idx_from(idx_reg_num, dest);
+      dest = pco_ref_hwreg_idxed(idx0, dest);
 
    pco_instr *mbyp = pco_ref_is_reg(src) &&
                            pco_ref_get_reg_class(src) == PCO_REG_CLASS_SPEC
@@ -401,14 +394,12 @@ static bool legalize_dynidx(pco_instr *instr)
    pco_ref elem = instr->src[2];
    pco_ref stride = instr->src[3];
 
-   unsigned idx_reg_num = 0;
-   pco_ref idx_reg =
-      pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
+   pco_ref idx0 = pco_ref_hwreg_idx_reg(0);
 
    if (base0 <= ROGUE_MAX_REG_OFFSET && base1 <= ROGUE_MAX_REG_OFFSET) {
       /* Trivial case. */
       pco_imul32(&b,
-                 idx_reg,
+                 idx0,
                  elem,
                  stride,
                  pco_ref_null(),
@@ -422,14 +413,14 @@ static bool legalize_dynidx(pco_instr *instr)
              "Need to use two index registers!");
 
       pco_movi(&b,
-               idx_reg,
+               idx0,
                pco_ref_imm32(base),
                .exec_cnd = pco_instr_get_exec_cnd(instr));
       pco_imadd32(&b,
-                  idx_reg,
+                  idx0,
                   elem,
                   stride,
-                  idx_reg,
+                  idx0,
                   pco_ref_null(),
                   .exec_cnd = pco_instr_get_exec_cnd(instr));
 
@@ -445,15 +436,15 @@ static bool legalize_dynidx(pco_instr *instr)
    }
 
    if (is_src)
-      src0 = pco_ref_hwreg_idx_from(idx_reg_num, src0);
+      src0 = pco_ref_hwreg_idxed(idx0, src0);
    else
-      dest0 = pco_ref_hwreg_idx_from(idx_reg_num, dest0);
+      dest0 = pco_ref_hwreg_idxed(idx0, dest0);
 
    if (dual) {
       if (is_src)
-         src1 = pco_ref_hwreg_idx_from(idx_reg_num, src1);
+         src1 = pco_ref_hwreg_idxed(idx0, src1);
       else
-         dest1 = pco_ref_hwreg_idx_from(idx_reg_num, dest1);
+         dest1 = pco_ref_hwreg_idxed(idx0, dest1);
 
       pco_mbyp2(&b,
                 dest0,
@@ -488,8 +479,6 @@ static bool legalize_smp_dynidx(pco_instr *instr)
    pco_builder b =
       pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
 
-   unsigned tex_idx_reg_num = 0;
-
    pco_ref *tex_state = &instr->src[1];
    assert(pco_ref_is_hwreg(*tex_state));
    unsigned tex_state_base = pco_ref_get_reg_index(*tex_state);
@@ -500,48 +489,42 @@ static bool legalize_smp_dynidx(pco_instr *instr)
    assert(pco_ref_is_null(*tex_state_elem) ==
           pco_ref_is_null(*tex_state_stride));
 
-   pco_ref tex_idx_reg =
-      pco_ref_hwreg_idx(tex_idx_reg_num, tex_idx_reg_num, PCO_REG_CLASS_INDEX);
+   pco_ref idx0 = pco_ref_hwreg_idx_reg(0);
 
    if (!pco_ref_is_null(*tex_state_elem)) {
       if (!tex_state_base_large) {
          pco_imul32(&b,
-                    tex_idx_reg,
+                    idx0,
                     *tex_state_elem,
                     *tex_state_stride,
                     pco_ref_null(),
                     .exec_cnd = exec_cnd);
       } else {
          pco_movi(&b,
-                  tex_idx_reg,
+                  idx0,
                   pco_ref_imm32(tex_state_base),
                   .exec_cnd = exec_cnd);
          pco_imadd32(&b,
-                     tex_idx_reg,
+                     idx0,
                      *tex_state_elem,
                      *tex_state_stride,
-                     tex_idx_reg,
+                     idx0,
                      pco_ref_null(),
                      .exec_cnd = exec_cnd);
          *tex_state = pco_ref_set_reg_index(*tex_state, 0u);
       }
 
-      *tex_state = pco_ref_hwreg_idx_from(tex_idx_reg_num, *tex_state);
+      *tex_state = pco_ref_hwreg_idxed(idx0, *tex_state);
 
       *tex_state_elem = pco_ref_null();
       *tex_state_stride = pco_ref_null();
    } else if (tex_state_base_large) {
-      pco_movi(&b,
-               tex_idx_reg,
-               pco_ref_imm32(tex_state_base),
-               .exec_cnd = exec_cnd);
+      pco_movi(&b, idx0, pco_ref_imm32(tex_state_base), .exec_cnd = exec_cnd);
       *tex_state = pco_ref_set_reg_index(*tex_state, 0u);
-      *tex_state = pco_ref_hwreg_idx_from(tex_idx_reg_num, *tex_state);
+      *tex_state = pco_ref_hwreg_idxed(idx0, *tex_state);
    }
 
    /**/
-
-   unsigned smp_idx_reg_num = 1;
 
    pco_ref *smp_state = &instr->src[3];
    assert(pco_ref_is_hwreg(*smp_state));
@@ -553,43 +536,39 @@ static bool legalize_smp_dynidx(pco_instr *instr)
    assert(pco_ref_is_null(*smp_state_elem) ==
           pco_ref_is_null(*smp_state_stride));
 
-   pco_ref smp_idx_reg =
-      pco_ref_hwreg_idx(smp_idx_reg_num, smp_idx_reg_num, PCO_REG_CLASS_INDEX);
+   pco_ref idx1 = pco_ref_hwreg_idx_reg(1);
 
    if (!pco_ref_is_null(*smp_state_elem)) {
       if (!smp_state_base_large) {
          pco_imul32(&b,
-                    smp_idx_reg,
+                    idx1,
                     *smp_state_elem,
                     *smp_state_stride,
                     pco_ref_null(),
                     .exec_cnd = exec_cnd);
       } else {
          pco_movi(&b,
-                  smp_idx_reg,
+                  idx1,
                   pco_ref_imm32(smp_state_base),
                   .exec_cnd = exec_cnd);
          pco_imadd32(&b,
-                     smp_idx_reg,
+                     idx1,
                      *smp_state_elem,
                      *smp_state_stride,
-                     smp_idx_reg,
+                     idx1,
                      pco_ref_null(),
                      .exec_cnd = exec_cnd);
          *smp_state = pco_ref_set_reg_index(*smp_state, 0u);
       }
 
-      *smp_state = pco_ref_hwreg_idx_from(smp_idx_reg_num, *smp_state);
+      *smp_state = pco_ref_hwreg_idxed(idx1, *smp_state);
 
       *smp_state_elem = pco_ref_null();
       *smp_state_stride = pco_ref_null();
    } else if (smp_state_base_large) {
-      pco_movi(&b,
-               smp_idx_reg,
-               pco_ref_imm32(smp_state_base),
-               .exec_cnd = exec_cnd);
+      pco_movi(&b, idx1, pco_ref_imm32(smp_state_base), .exec_cnd = exec_cnd);
       *smp_state = pco_ref_set_reg_index(*smp_state, 0u);
-      *smp_state = pco_ref_hwreg_idx_from(smp_idx_reg_num, *smp_state);
+      *smp_state = pco_ref_hwreg_idxed(idx1, *smp_state);
    }
 
    pco_instr *I;
@@ -645,27 +624,20 @@ static bool legalize_atomic_offset(pco_instr *instr)
 
    enum pco_exec_cnd exec_cnd = pco_instr_get_exec_cnd(instr);
 
-   unsigned idx_reg_num = 0;
-   pco_ref idx_reg =
-      pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
+   pco_ref idx0 = pco_ref_hwreg_idx_reg(0);
 
    if (!is_large) {
-      pco_mbyp(&b, idx_reg, offset, .exec_cnd = exec_cnd);
+      pco_mbyp(&b, idx0, offset, .exec_cnd = exec_cnd);
    } else {
-      pco_movi(&b, idx_reg, pco_ref_imm32(base), .exec_cnd = exec_cnd);
-      pco_iadd32(&b,
-                 idx_reg,
-                 idx_reg,
-                 offset,
-                 pco_ref_null(),
-                 .exec_cnd = exec_cnd);
+      pco_movi(&b, idx0, pco_ref_imm32(base), .exec_cnd = exec_cnd);
+      pco_iadd32(&b, idx0, idx0, offset, pco_ref_null(), .exec_cnd = exec_cnd);
 
       shmem_src = pco_ref_set_reg_index(shmem_src, 0u);
       shmem_dest = pco_ref_set_reg_index(shmem_dest, 0u);
    }
 
-   shmem_dest = pco_ref_hwreg_idx_from(idx_reg_num, shmem_dest);
-   shmem_src = pco_ref_hwreg_idx_from(idx_reg_num, shmem_src);
+   shmem_dest = pco_ref_hwreg_idxed(idx0, shmem_dest);
+   shmem_src = pco_ref_hwreg_idxed(idx0, shmem_src);
 
    pco_instr *repl;
    enum pco_atom_op atom_op = pco_instr_get_atom_op(instr);
@@ -819,26 +791,19 @@ static bool legalize_ld_regbl_dyndest(pco_instr *instr)
    unsigned base = pco_ref_get_reg_index(dest_base);
    bool is_large = !(base <= ROGUE_MAX_REG_OFFSET);
 
-   unsigned idx_reg_num = 0;
-   pco_ref idx_reg =
-      pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
+   pco_ref idx0 = pco_ref_hwreg_idx_reg(0);
 
    /* TODO NEXT: commonise all this large reg handling... */
    if (!is_large) {
-      pco_mbyp(&b, idx_reg, offset, .exec_cnd = exec_cnd);
+      pco_mbyp(&b, idx0, offset, .exec_cnd = exec_cnd);
    } else {
-      pco_movi(&b, idx_reg, pco_ref_imm32(base), .exec_cnd = exec_cnd);
-      pco_iadd32(&b,
-                 idx_reg,
-                 idx_reg,
-                 offset,
-                 pco_ref_null(),
-                 .exec_cnd = exec_cnd);
+      pco_movi(&b, idx0, pco_ref_imm32(base), .exec_cnd = exec_cnd);
+      pco_iadd32(&b, idx0, idx0, offset, pco_ref_null(), .exec_cnd = exec_cnd);
 
       dest_base = pco_ref_set_reg_index(dest_base, 0u);
    }
 
-   pco_ref dest = pco_ref_hwreg_idx_from(idx_reg_num, dest_base);
+   pco_ref dest = pco_ref_hwreg_idxed(idx0, dest_base);
 
    pco_ld_regbl(&b,
                 dest,
@@ -870,29 +835,22 @@ static bool legalize_st32_cs_regbl_dynsrc(pco_instr *instr)
    unsigned base = pco_ref_get_reg_index(src_base);
    bool is_large = !(base <= ROGUE_MAX_REG_OFFSET);
 
-   unsigned idx_reg_num = 0;
-   pco_ref idx_reg =
-      pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
+   pco_ref idx0 = pco_ref_hwreg_idx_reg(0);
 
    /* TODO NEXT: commonise all this large reg handling... */
    /* TODO NEXT: probably need to add this to the list of ops to skip large reg
     * handling to!
     */
    if (!is_large) {
-      pco_mbyp(&b, idx_reg, offset, .exec_cnd = exec_cnd);
+      pco_mbyp(&b, idx0, offset, .exec_cnd = exec_cnd);
    } else {
-      pco_movi(&b, idx_reg, pco_ref_imm32(base), .exec_cnd = exec_cnd);
-      pco_iadd32(&b,
-                 idx_reg,
-                 idx_reg,
-                 offset,
-                 pco_ref_null(),
-                 .exec_cnd = exec_cnd);
+      pco_movi(&b, idx0, pco_ref_imm32(base), .exec_cnd = exec_cnd);
+      pco_iadd32(&b, idx0, idx0, offset, pco_ref_null(), .exec_cnd = exec_cnd);
 
       src_base = pco_ref_set_reg_index(src_base, 0u);
    }
 
-   pco_ref src = pco_ref_hwreg_idx_from(idx_reg_num, src_base);
+   pco_ref src = pco_ref_hwreg_idxed(idx0, src_base);
 
    pco_st32_cs_regbl(&b,
                      src,
@@ -1202,19 +1160,17 @@ static bool try_legalize_large_hwreg_offsets(pco_instr *instr,
    pco_builder b =
       pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
 
-   unsigned idx_reg_num = 0;
-   pco_ref idx_reg =
-      pco_ref_hwreg_idx(idx_reg_num, idx_reg_num, PCO_REG_CLASS_INDEX);
+   pco_ref idx0 = pco_ref_hwreg_idx_reg(0);
 
    pco_ref imm = pco_ref_imm32(min_large_offset);
-   pco_movi(&b, idx_reg, imm, .exec_cnd = pco_instr_get_exec_cnd(instr));
+   pco_movi(&b, idx0, imm, .exec_cnd = pco_instr_get_exec_cnd(instr));
 
    /* Remap the offset for each large hwreg and replace it with the indexed
     * register.
     */
    for (unsigned u = 0; u < large_hwreg_count; ++u) {
       *large_hwregs[u] = pco_ref_offset(*large_hwregs[u], -min_large_offset);
-      *large_hwregs[u] = pco_ref_hwreg_idx_from(idx_reg_num, *large_hwregs[u]);
+      *large_hwregs[u] = pco_ref_hwreg_idxed(idx0, *large_hwregs[u]);
    }
 
    return true;
@@ -1239,13 +1195,13 @@ static bool ditr_needs_pre_fence(pco_instr *instr)
          break;
 
       pco_foreach_instr_dest (pprev_dest, prev) {
-         if (pco_ref_is_reg(*pprev_dest) || pco_ref_is_idx_reg(*pprev_dest))
+         if (pco_ref_is_reg(*pprev_dest))
             if (pco_refs_are_overlapping_regs(*pprev_dest, ditr_dest))
                return true;
       }
 
       pco_foreach_instr_src (pprev_src, prev) {
-         if (pco_ref_is_reg(*pprev_src) || pco_ref_is_idx_reg(*pprev_src))
+         if (pco_ref_is_reg(*pprev_src))
             if (pco_refs_are_overlapping_regs(*pprev_src, ditr_dest))
                return true;
       }

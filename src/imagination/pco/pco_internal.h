@@ -109,25 +109,10 @@ typedef struct _pco_block pco_block;
 typedef struct _pco_instr pco_instr;
 typedef struct _pco_builder pco_builder;
 
-#define PCO_REF_VAL_BITS (32U)
-
-#define PCO_REF_IDX_NUM_BITS (2U)
-#define PCO_REF_IDX_OFFSET_BITS (8U)
-#define PCO_REF_IDX_PAD_BITS \
-   (PCO_REF_VAL_BITS - (PCO_REF_IDX_NUM_BITS + PCO_REF_IDX_OFFSET_BITS))
-
 /** PCO reference index. */
 typedef struct PACKED _pco_ref {
-   /** Reference value. */
-   union PACKED {
-      unsigned val : PCO_REF_VAL_BITS;
-
-      struct PACKED {
-         unsigned num : PCO_REF_IDX_NUM_BITS; /** Index register number. */
-         unsigned offset : PCO_REF_IDX_OFFSET_BITS; /** Offset. */
-         unsigned _pad : PCO_REF_IDX_PAD_BITS;
-      } idx_reg;
-   };
+   /** Reference value/register index. */
+   unsigned val : 32;
 
    /** Source modifiers. */
    bool foneminus : 1;
@@ -145,7 +130,9 @@ typedef struct PACKED _pco_ref {
    unsigned __pad : 1; /** Reserved. */
 
    enum pco_reg_class reg_class : 4; /** Register class. */
-   unsigned ___pad : 4; /** Reserved. */
+   bool idxed : 1; /** Whether the reference is indexed. */
+   unsigned idx_num : 1; /* Index register number, if indexed. */
+   unsigned ___pad : 2; /** Reserved. */
 } pco_ref;
 static_assert(sizeof(pco_ref) == 8, "sizeof(pco_ref) != 8");
 
@@ -1879,17 +1866,6 @@ static inline bool pco_ref_is_ssa(pco_ref ref)
 }
 
 /**
- * \brief Returns whether a reference is a virtual register.
- *
- * \param[in] ref PCO reference.
- * \return True if the reference is a virtual register.
- */
-static inline bool pco_ref_is_vreg(pco_ref ref)
-{
-   return ref.type == PCO_REF_TYPE_REG && ref.reg_class == PCO_REG_CLASS_VIRT;
-}
-
-/**
  * \brief Returns whether a reference is a register.
  *
  * \param[in] ref PCO reference.
@@ -1901,6 +1877,17 @@ static inline bool pco_ref_is_reg(pco_ref ref)
 }
 
 /**
+ * \brief Returns whether a reference is a virtual register.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is a virtual register.
+ */
+static inline bool pco_ref_is_vreg(pco_ref ref)
+{
+   return pco_ref_is_reg(ref) && ref.reg_class == PCO_REG_CLASS_VIRT;
+}
+
+/**
  * \brief Returns whether a reference is a hardware register.
  *
  * \param[in] ref PCO reference.
@@ -1908,7 +1895,7 @@ static inline bool pco_ref_is_reg(pco_ref ref)
  */
 static inline bool pco_ref_is_hwreg(pco_ref ref)
 {
-   return ref.type == PCO_REF_TYPE_REG && ref.reg_class != PCO_REG_CLASS_VIRT;
+   return pco_ref_is_reg(ref) && ref.reg_class != PCO_REG_CLASS_VIRT;
 }
 
 /**
@@ -1923,25 +1910,47 @@ static inline bool pco_ref_is_sr(pco_ref ref)
 }
 
 /**
- * \brief Returns whether a reference is an index register.
+ * \brief Returns whether a reference is an indexable hardware register.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is an indexable register.
+ */
+static inline bool pco_ref_is_idxable(pco_ref ref)
+{
+   if (!pco_ref_is_reg(ref))
+      return false;
+
+   switch (ref.reg_class) {
+   case PCO_REG_CLASS_TEMP:
+   case PCO_REG_CLASS_VTXIN:
+   case PCO_REG_CLASS_COEFF:
+   case PCO_REG_CLASS_SHARED:
+   case PCO_REG_CLASS_INDEX:
+   case PCO_REG_CLASS_PIXOUT:
+      return true;
+
+   default:
+      break;
+   }
+
+   return false;
+}
+
+/**
+ * \brief Returns whether a reference is an index register being referenced
+ *        directly.
  *
  * \param[in] ref PCO reference.
  * \return True if the reference is an index register.
  */
 static inline bool pco_ref_is_idx_reg(pco_ref ref)
 {
-   return ref.type == PCO_REF_TYPE_IDX_REG;
-}
+   if (!pco_ref_is_reg(ref) || ref.reg_class != PCO_REG_CLASS_INDEX || !ref.idxed)
+      return false;
 
-/**
- * \brief Returns whether a reference is an index register pointing to itself.
- *
- * \param[in] ref PCO reference.
- * \return True if the reference is an index register pointing to itself.
- */
-static inline bool pco_ref_is_self_idx_reg(pco_ref ref)
-{
-   return pco_ref_is_idx_reg(ref) && ref.reg_class == PCO_REG_CLASS_INDEX;
+   assert(ref.val == ref.idx_num);
+
+   return true;
 }
 
 /**
@@ -2019,13 +2028,30 @@ static inline bool pco_ref_is_vtxin(pco_ref ref)
  */
 static inline pco_ref pco_ref_get_idx_pointee(pco_ref ref)
 {
-   assert(pco_ref_is_idx_reg(ref));
+   assert(pco_ref_is_idxable(ref));
+   assert(ref.idxed);
 
-   pco_ref pointee = ref;
-   pointee.val = ref.idx_reg.offset;
-   pointee.type = PCO_REF_TYPE_REG;
+   ref.idxed = false;
 
-   return pointee;
+   return ref;
+}
+
+/**
+ * \brief Returns the index register component of an indexed register reference.
+ *
+ * \param[in] ref Indexed register reference.
+ * \return Index register component of the indexed register reference.
+ */
+static inline pco_ref pco_ref_get_idx_reg(pco_ref ref)
+{
+   assert(pco_ref_is_reg(ref));
+   assert(ref.idxed);
+
+   ref.val = ref.idx_num;
+   ref.chans = 0;
+   ref.reg_class = PCO_REG_CLASS_INDEX;
+
+   return ref;
 }
 
 /**
@@ -2088,7 +2114,7 @@ static inline uint32_t pco_ref_get_imm(pco_ref ref)
  */
 static inline enum pco_reg_class pco_ref_get_reg_class(pco_ref ref)
 {
-   assert(pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref));
+   assert(pco_ref_is_reg(ref));
    return ref.reg_class;
 }
 
@@ -2100,11 +2126,8 @@ static inline enum pco_reg_class pco_ref_get_reg_class(pco_ref ref)
  */
 static inline unsigned pco_ref_get_reg_index(pco_ref ref)
 {
-   assert(pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref));
-
-   unsigned index = pco_ref_is_idx_reg(ref) ? ref.idx_reg.offset : ref.val;
-
-   return index;
+   assert(pco_ref_is_reg(ref));
+   return ref.val;
 }
 
 /**
@@ -2116,13 +2139,8 @@ static inline unsigned pco_ref_get_reg_index(pco_ref ref)
  */
 static inline pco_ref pco_ref_set_reg_index(pco_ref ref, unsigned index)
 {
-   assert(pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref));
-
-   if (pco_ref_is_idx_reg(ref))
-      ref.idx_reg.offset = index;
-   else
-      ref.val = index;
-
+   assert(pco_ref_is_reg(ref));
+   ref.val = index;
    return ref;
 }
 
@@ -2134,12 +2152,12 @@ static inline pco_ref pco_ref_set_reg_index(pco_ref ref, unsigned index)
  */
 static inline enum pco_idx_ctrl pco_ref_get_reg_idx_ctrl(pco_ref ref)
 {
-   assert(pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref));
+   assert(pco_ref_is_reg(ref));
 
-   if (pco_ref_is_reg(ref))
+   if (!ref.idxed)
       return PCO_IDX_CTRL_NONE;
 
-   return PCO_IDX_CTRL_IDX0 + ref.idx_reg.num;
+   return PCO_IDX_CTRL_IDX0 + ref.idx_num;
 }
 
 /**
@@ -2581,94 +2599,42 @@ static inline void pco_ref_hwreg_addr_comps(unsigned index,
    addr_comps[1] = pco_ref_hwreg(index + 1, reg_class);
 }
 
-static inline bool idx_reg_pointee_is_valid(pco_ref ref)
+/**
+ * \brief Builds and returns a hardware index register reference.
+ *
+ * \param[in] num Index register number.
+ * \return Hardware register reference.
+ */
+static inline pco_ref
+pco_ref_hwreg_idx_reg(unsigned num)
 {
-   assert(pco_ref_is_idx_reg(ref));
-
-   switch (pco_ref_get_reg_class(ref)) {
-   case PCO_REG_CLASS_TEMP:
-   case PCO_REG_CLASS_VTXIN:
-   case PCO_REG_CLASS_COEFF:
-   case PCO_REG_CLASS_SHARED:
-   case PCO_REG_CLASS_INDEX:
-   case PCO_REG_CLASS_PIXOUT:
-      return true;
-
-   default:
-      break;
-   }
-
-   return false;
+   return (pco_ref){
+      .val = num,
+      .chans = 0,
+      .bits = PCO_BITS_32,
+      .type = PCO_REF_TYPE_REG,
+      .reg_class = PCO_REG_CLASS_INDEX,
+      .idxed = true,
+      .idx_num = num,
+   };
 }
 
 /**
  * \brief Builds and returns an indexed vector hardware register reference.
  *
- * \param[in] num Index register number.
- * \param[in] offset Pointee offset.
- * \param[in] reg_class Register class.
- * \param[in] chans Number of channels.
+ * \param[in] idx_reg Index register reference.
+ * \param[in] pointee Pointee reference.
  * \return Hardware register reference.
  */
-static inline pco_ref pco_ref_hwreg_idx_vec(unsigned num,
-                                            unsigned offset,
-                                            enum pco_reg_class reg_class,
-                                            unsigned chans)
+static inline pco_ref pco_ref_hwreg_idxed(pco_ref idx_reg, pco_ref pointee)
 {
-   assert(reg_class != PCO_REG_CLASS_VIRT);
+   assert(pco_ref_is_idx_reg(idx_reg));
+   assert(pco_ref_is_idxable(pointee));
 
-   return (pco_ref){
-      .idx_reg = {
-         .num = num,
-         .offset = offset,
-      },
-      .chans = chans - 1,
-      .bits = PCO_BITS_32,
-      .type = PCO_REF_TYPE_IDX_REG,
-      .reg_class = reg_class,
-   };
-}
+   pointee.idxed = true;
+   pointee.idx_num = idx_reg.val;
 
-/**
- * \brief Builds and returns an indexed scalar hardware register reference.
- *
- * \param[in] num Index register number.
- * \param[in] offset Pointee offset.
- * \param[in] reg_class Register class.
- * \return Hardware register reference.
- */
-static inline pco_ref
-pco_ref_hwreg_idx(unsigned num, unsigned offset, enum pco_reg_class reg_class)
-{
-   return pco_ref_hwreg_idx_vec(num, offset, reg_class, 1);
-}
-
-/**
- * \brief Builds and returns an indexed hardware register reference using an
- *        existing hardware register reference.
- *
- * \param[in] ref Base reference
- * \param[in] reg_class Register class.
- * \param[in] chans Number of channels.
- * \return Hardware register reference.
- */
-static inline pco_ref pco_ref_hwreg_idx_from(unsigned num, pco_ref ref)
-{
-   assert(pco_ref_is_reg(ref));
-
-   pco_ref idx_ref = {
-      .idx_reg = {
-         .num = num,
-         .offset = ref.val,
-      },
-      .chans = ref.chans,
-      .bits = ref.bits,
-      .type = PCO_REF_TYPE_IDX_REG,
-      .reg_class = ref.reg_class,
-   };
-
-   assert(idx_reg_pointee_is_valid(idx_ref));
-   return idx_ref;
+   return pointee;
 }
 
 /**
@@ -3045,16 +3011,11 @@ static inline pco_ref pco_ref_bits(pco_ref ref, unsigned bits)
  */
 static inline pco_ref pco_ref_offset(pco_ref ref, signed offset)
 {
-   int64_t val = pco_ref_is_idx_reg(ref) ? ref.idx_reg.offset : ref.val;
+   int64_t val = ref.val;
    val += offset;
 
-   if (pco_ref_is_idx_reg(ref)) {
-      assert(util_last_bit64(val) <= PCO_REF_IDX_OFFSET_BITS);
-      ref.idx_reg.offset = val;
-   } else {
-      assert(util_last_bit64(val) <= PCO_REF_VAL_BITS);
-      ref.val = val;
-   }
+   assert(util_last_bit64(val) <= 32);
+   ref.val = val;
 
    return ref;
 }
@@ -3081,25 +3042,12 @@ static inline bool pco_ref_mods_are_equal(pco_ref ref0, pco_ref ref1)
  * \param[in] ref1 Second reference.
  * \return True if both references are the same.
  */
-/* TODO: can this be simplified? */
 static inline bool
 pco_refs_are_equal(pco_ref ref0, pco_ref ref1)
 {
-   if (ref0.type != ref1.type)
-      return false;
 
-   if (pco_ref_is_idx_reg(ref0)) {
-      if ((ref0.idx_reg.num != ref1.idx_reg.num) ||
-          (ref0.idx_reg.offset != ref1.idx_reg.offset)) {
-         return false;
-      }
-   } else if (ref0.val != ref1.val) {
+   if (ref0.val != ref1.val)
       return false;
-   }
-
-   if (pco_ref_is_idx_reg(ref0) || pco_ref_is_reg(ref0))
-      if (ref0.reg_class != ref1.reg_class)
-         return false;
 
    if (!pco_ref_mods_are_equal(ref0, ref1))
       return false;
@@ -3109,6 +3057,21 @@ pco_refs_are_equal(pco_ref ref0, pco_ref ref1)
 
    if (pco_ref_get_bits(ref0) != pco_ref_get_bits(ref1))
       return false;
+
+   if (ref0.type != ref1.type)
+      return false;
+
+   if (pco_ref_is_reg(ref0)) {
+      if (ref0.reg_class != ref1.reg_class)
+         return false;
+
+      if (ref0.idxed != ref1.idxed)
+         return false;
+
+      if (ref0.idxed)
+         if (ref0.idx_num != ref1.idx_num)
+            return false;
+   }
 
    return true;
 }
@@ -3122,8 +3085,8 @@ pco_refs_are_equal(pco_ref ref0, pco_ref ref1)
  */
 static inline bool pco_refs_are_overlapping_regs(pco_ref ref0, pco_ref ref1)
 {
-   assert(pco_ref_is_reg(ref0) || pco_ref_is_idx_reg(ref0));
-   assert(pco_ref_is_reg(ref1) || pco_ref_is_idx_reg(ref1));
+   assert(pco_ref_is_reg(ref0));
+   assert(pco_ref_is_reg(ref1));
 
    if (pco_ref_get_reg_class(ref0) != pco_ref_get_reg_class(ref1))
       return false;
@@ -3135,13 +3098,13 @@ static inline bool pco_refs_are_overlapping_regs(pco_ref ref0, pco_ref ref1)
     * Index register accesses have a known minimum index but an unbounded
     * maximum possible index.
     */
-   if (pco_ref_is_idx_reg(ref0))
+   if (ref0.idxed)
       ref0_end = ~0;
 
    unsigned ref1_start = pco_ref_get_reg_index(ref1);
    unsigned ref1_end =
       pco_ref_get_reg_index(ref1) + pco_ref_get_chans(ref1) - 1;
-   if (pco_ref_is_idx_reg(ref1))
+   if (ref1.idxed)
       ref1_end = ~0;
 
    return ref0_start <= ref1_end && ref1_start <= ref0_end;
@@ -3163,10 +3126,10 @@ ref_src_map_valid(pco_ref ref, enum pco_io mapped_src, bool *needs_s124)
       *needs_s124 = false;
 
    /* Restrictions only apply to hardware registers. */
-   if (!pco_ref_is_idx_reg(ref) && !pco_ref_is_reg(ref))
+   if (!pco_ref_is_reg(ref))
       return true;
 
-   if (pco_ref_is_idx_reg(ref)) {
+   if (ref.idxed) {
       return (mapped_src == PCO_IO_S0) || (mapped_src == PCO_IO_S2) ||
              (mapped_src == PCO_IO_S3);
    }

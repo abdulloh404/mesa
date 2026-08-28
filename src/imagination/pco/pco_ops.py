@@ -19,7 +19,6 @@ REF_TYPE = enum_type('ref_type', [
    ('null', '_'),
    ('ssa', '%'),
    ('reg', ''),
-   ('idx_reg', ''),
    ('imm', ''),
    ('io', ''),
    ('pred', ''),
