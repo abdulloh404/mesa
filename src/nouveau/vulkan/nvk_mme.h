@@ -8,6 +8,8 @@
 #include "mme_builder.h"
 #include "nvk_private.h"
 
+#include "clc597.h"
+
 #include "nak.h"
 
 struct nv_device_info;
@@ -123,7 +125,25 @@ enum nvk_mme_scratch {
 
 #define NVK_SET_MME_SCRATCH(S) (0x3400 + (NVK_MME_SCRATCH_##S) * 4)
 
-static inline void
+enum nvk_mme_dmem {
+   /* DMEM memory is persistent across invocations, but this area can be used
+    * by invocations for e.g. DMA operations or other ops that operate on DMEM
+    * directly.
+    *
+    * That means, the values can be freely overwritten by other MME
+    * invocations.
+    */
+   NVK_MME_DMEM_PRIVATE_START = 0x0,
+   NVK_MME_DMEM_PRIVATE_END = 0xff,
+};
+
+#define nvk_mme_dread(b, D) \
+   mme_dread(b, mme_imm(NVK_MME_DMEM_##D))
+
+#define nvk_mme_dwrite(b, D, v) \
+   mme_dwrite(b, mme_imm(NVK_MME_DMEM_##D), v)
+
+   static inline void
 _nvk_mme_load_scratch_to(struct mme_builder *b, struct mme_value val,
                          enum nvk_mme_scratch scratch)
 {
