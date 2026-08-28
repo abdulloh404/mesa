@@ -289,35 +289,43 @@ impl DeviceBase {
                     continue;
                 }
 
+                let target = cl_mem_type_to_texture_target(t);
                 let mut flags: cl_uint = 0;
-                if self.screen.is_format_supported(
-                    f.pipe,
-                    cl_mem_type_to_texture_target(t),
-                    PIPE_BIND_SAMPLER_VIEW,
-                ) {
+
+                let sampled = self
+                    .screen
+                    .is_format_supported(f.pipe, target, PIPE_BIND_SAMPLER_VIEW);
+
+                // TODO: cl_khr_srgb_image_writes
+                let stored = !f.is_srgb
+                    && self
+                        .screen
+                        .is_format_supported(f.pipe, target, PIPE_BIND_SHADER_IMAGE);
+
+                if sampled {
                     flags |= CL_MEM_READ_ONLY | CL_MEM_IMMUTABLE_EXT;
                 }
 
-                // TODO: cl_khr_srgb_image_writes
-                if !f.is_srgb
-                    && self.screen.is_format_supported(
-                        f.pipe,
-                        cl_mem_type_to_texture_target(t),
-                        PIPE_BIND_SHADER_IMAGE,
-                    )
-                {
+                if stored {
                     flags |= CL_MEM_WRITE_ONLY;
                 }
 
-                // TODO: cl_khr_srgb_image_writes
-                if !f.is_srgb
+                // A kernel reads such an image through a sampler and writes it as an image, so
+                // the two need not be usable at the same time.
+                if sampled && stored {
+                    flags |= CL_MEM_READ_WRITE;
+                }
+
+                // Reading and writing one image inside a single kernel instance is the image
+                // load path instead, which a driver may offer for fewer formats.
+                if stored
                     && self.screen.is_format_supported(
                         f.pipe,
-                        cl_mem_type_to_texture_target(t),
+                        target,
                         PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_SHADER_IMAGE,
                     )
                 {
-                    flags |= CL_MEM_READ_WRITE | CL_MEM_KERNEL_READ_AND_WRITE;
+                    flags |= CL_MEM_KERNEL_READ_AND_WRITE;
                 }
 
                 fs.insert(t, flags as cl_mem_flags);
