@@ -304,12 +304,10 @@ transpose_matrix(nir_builder *b, nir_def *value)
  */
 static void
 compute_mat(struct nir_builder *b, nir_def *lane_id,
-            unsigned idx, nir_def **col, nir_def **row,
+            nir_def *idx, nir_def **col, nir_def **row,
             bool alternate_tiling_order,
             unsigned group_size)
 {
-   assert(idx < 4 * group_size);
-
    nir_def *quad_id = nir_ushr_imm(b, lane_id, 2);
    nir_def *thread_id_in_quad = nir_iand_imm(b, lane_id, 0x3);
 
@@ -317,18 +315,24 @@ compute_mat(struct nir_builder *b, nir_def *lane_id,
    unsigned col_bound = (alternate_tiling_order ? 1 : 2) * group_size;
 
    *row = quad_id;
-   if (idx & row_bound)
-      *row = nir_iadd_imm(b, *row, 8);
+   nir_def *r_bound = nir_iand_imm(b, idx, row_bound);
 
-   *col = nir_iadd_imm(b, nir_imul_imm(b, thread_id_in_quad, group_size),
-                          idx & (group_size - 1));
-   if (idx & col_bound)
-      *col = nir_iadd_imm(b, *col, group_size * 4);
+   nir_def *r_cmp = nir_ieq_imm(b, r_bound, 0);
+
+   *row = nir_bcsel(b, r_cmp, *row, nir_iadd_imm(b, *row, 8));
+
+   *col = nir_iadd(b, nir_imul_imm(b, thread_id_in_quad, group_size),
+                   nir_iand_imm(b, idx, group_size - 1));
+
+   nir_def *c_bound = nir_iand_imm(b, idx, col_bound);
+   nir_def *c_cmp = nir_ieq_imm(b, c_bound, 0);
+
+   *col = nir_bcsel(b, c_cmp, *col, nir_iadd_imm(b, *col, group_size * 4));
 }
 
 static void
 compute_mat_16x32_int8(struct nir_builder *b, nir_def *lane_id,
-                       unsigned idx, nir_def **col, nir_def **row,
+                       nir_def *idx, nir_def **col, nir_def **row,
                        bool alternate_tiling_order)
 {
    compute_mat(b, lane_id, idx, col, row, alternate_tiling_order, 4);
@@ -336,8 +340,8 @@ compute_mat_16x32_int8(struct nir_builder *b, nir_def *lane_id,
 
 static void
 compute_mat_16x16(struct nir_builder *b, nir_def *lane_id,
-                       unsigned idx, nir_def **col, nir_def **row,
-                       bool alternate_tiling_order)
+                  nir_def *idx, nir_def **col, nir_def **row,
+                  bool alternate_tiling_order)
 {
    compute_mat(b, lane_id, idx, col, row, alternate_tiling_order, 2);
 }
@@ -345,7 +349,7 @@ compute_mat_16x16(struct nir_builder *b, nir_def *lane_id,
 static void
 compute_matrix_offsets(struct nir_builder *b, struct glsl_cmat_description desc,
                        enum glsl_matrix_layout layout, nir_def *lane_id,
-                       unsigned idx, nir_def **col_offset, nir_def **row_offset)
+                       nir_def *idx, nir_def **col_offset, nir_def **row_offset)
 {
    enum nak_matrix_type_layout cmat_type = determine_matrix_type(desc);
    unsigned bit_size = glsl_base_type_bit_size(desc.element_type);
@@ -783,7 +787,7 @@ get_cmat_component_deref(nir_builder *b, nir_intrinsic_instr *intr,
 
    nir_def *col_offset;
    nir_def *row_offset;
-   compute_matrix_offsets(b, desc, layout, lane_id, idx,
+   compute_matrix_offsets(b, desc, layout, lane_id, nir_imm_int(b, idx),
                               &col_offset, &row_offset);
 
    row_offset = nir_imul(b, row_offset, stride);
@@ -892,14 +896,14 @@ lower_cmat_per_element_op(nir_builder *b, nir_cmat_call_instr *call)
       nir_def *row_val, *col_val;
       enum nak_matrix_type_layout cmat_type = determine_matrix_type(desc);
       bool alternate_tiling_order = desc.use == GLSL_CMAT_USE_B;
-
+      nir_def *idx = nir_imm_int(b, i);
       switch (cmat_type) {
       case NAK_MAT_16x32_INT8:
-         compute_mat_16x32_int8(b, lane_id, i, &col_val, &row_val, alternate_tiling_order);
+         compute_mat_16x32_int8(b, lane_id, idx, &col_val, &row_val, alternate_tiling_order);
          break;
 
       case NAK_MAT_16x16:
-         compute_mat_16x16(b, lane_id, i, &col_val, &row_val, alternate_tiling_order);
+         compute_mat_16x16(b, lane_id, idx, &col_val, &row_val, alternate_tiling_order);
          break;
       }
 
