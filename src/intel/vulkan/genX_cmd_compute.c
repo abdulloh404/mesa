@@ -25,6 +25,7 @@
 #include <stdbool.h>
 
 #include "anv_private.h"
+#include "anv_internal_kernels.h"
 #include "anv_measure.h"
 #include "anv_nir.h"
 
@@ -1860,3 +1861,65 @@ genX(CmdTraceRaysIndirect2KHR)(
 }
 
 #endif /* GFX_VERx10 >= 125 */
+
+void
+genX(CmdConvertCooperativeVectorMatrixNV)(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    infoCount,
+    const VkConvertCooperativeVectorMatrixInfoNV* pInfos)
+{
+   ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
+   struct anv_device *device = cmd_buffer->device;
+
+   if (infoCount == 0 || anv_batch_has_error(&cmd_buffer->batch))
+      return;
+
+   struct anv_shader_internal *kernel;
+   VkResult ret = anv_device_get_internal_shader(
+      device, ANV_INTERNAL_KERNEL_CONVERT_COOPERATIVE_VECTOR, &kernel);
+   if (ret != VK_SUCCESS) {
+      anv_batch_set_error(&cmd_buffer->batch, ret);
+      return;
+   }
+
+   genX(flush_pipeline_select_gpgpu)(cmd_buffer, false);
+   genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
+
+   struct anv_simple_shader state = {
+      .device               = device,
+      .cmd_buffer           = cmd_buffer,
+      .dynamic_state_stream = &cmd_buffer->dynamic_state_stream,
+      .batch                = &cmd_buffer->batch,
+      .kernel               = kernel,
+   };
+   genX(emit_simple_shader_init)(&state);
+
+   for (uint32_t i = 0; i < infoCount; i++) {
+      struct anv_cvec_convert_params base_params;
+      uint64_t elem_count;
+      if (!anv_cvec_prepare_convert(&pInfos[i], &base_params, &elem_count)) {
+         anv_batch_set_error(&cmd_buffer->batch, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+         return;
+      }
+
+      for (uint64_t elem_base = 0; elem_base < elem_count;) {
+         /* Keep DIV_ROUND_UP(num_threads, SIMD) in the simple-shader
+          * dispatcher from overflowing its 32-bit argument.
+          */
+         const uint32_t num_threads =
+            MIN2(elem_count - elem_base, (uint64_t)UINT32_MAX - 31);
+         struct anv_state push_state =
+            genX(simple_shader_alloc_push)(
+               &state, sizeof(struct anv_cvec_convert_params));
+         if (push_state.map == NULL)
+            return;
+
+         struct anv_cvec_convert_params *params = push_state.map;
+         *params = base_params;
+         params->elem_base = elem_base;
+
+         genX(emit_simple_shader_dispatch)(&state, num_threads, push_state);
+         elem_base += num_threads;
+      }
+   }
+}

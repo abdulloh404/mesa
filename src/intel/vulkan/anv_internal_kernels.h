@@ -125,6 +125,34 @@ struct PACKED anv_query_copy_params {
    uint64_t destination_addr;
 };
 
+struct PACKED anv_cvec_convert_params {
+   /* Number of matrix rows */
+   uint32_t rows;
+
+   /* Number of matrix columns */
+   uint32_t cols;
+
+   /* ANV_CVEC_CONVERT_* values */
+   uint32_t flags;
+
+   uint32_t pad;
+
+   /* Byte stride between rows/columns of the source */
+   uint64_t src_stride;
+
+   /* Byte stride between rows/columns of the destination */
+   uint64_t dst_stride;
+
+   /* First logical matrix element covered by this dispatch */
+   uint64_t elem_base;
+
+   /* Source address of the matrix data */
+   uint64_t src_addr;
+
+   /* Destination address of the matrix data */
+   uint64_t dst_addr;
+};
+
 struct PACKED anv_memcpy_params {
    /* Number of dwords to copy*/
    uint32_t num_dwords;

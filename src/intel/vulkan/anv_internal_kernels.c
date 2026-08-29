@@ -152,6 +152,21 @@ anv_call_internal_shader(nir_builder *b,
          nir_imul_imm(b, load_compute_index(b), 4));
       return sizeof(struct anv_memcpy_params);
 
+   case ANV_INTERNAL_KERNEL_CONVERT_COOPERATIVE_VECTOR:
+      anv_genX(devinfo, libanv_convert_cooperative_vector)(
+         b,
+         load_param(b, devinfo, 64, struct anv_cvec_convert_params, dst_addr),
+         load_param(b, devinfo, 64, struct anv_cvec_convert_params, src_addr),
+         load_param(b, devinfo, 32, struct anv_cvec_convert_params, rows),
+         load_param(b, devinfo, 32, struct anv_cvec_convert_params, cols),
+         load_param(b, devinfo, 64, struct anv_cvec_convert_params, src_stride),
+         load_param(b, devinfo, 64, struct anv_cvec_convert_params, dst_stride),
+         load_param(b, devinfo, 32, struct anv_cvec_convert_params, flags),
+         nir_iadd(b,
+                  load_param(b, devinfo, 64, struct anv_cvec_convert_params, elem_base),
+                  nir_u2u64(b, load_compute_index(b))));
+      return sizeof(struct anv_cvec_convert_params);
+
    case ANV_INTERNAL_KERNEL_DGC_GFX_COMPUTE:
    case ANV_INTERNAL_KERNEL_DGC_GFX_FRAGMENT:
       anv_genX(devinfo, libanv_preprocess_gfx_generate)(
@@ -570,6 +585,13 @@ anv_device_get_internal_shader(struct anv_device *device,
          .send_count = device->info->verx10 >= 125 ?
                        10 /* 5 loads (1 pull constants) + 4 stores + 1 EOT */ :
                        9 /* 4 loads + 4 stores + 1 EOT */,
+      },
+      [ANV_INTERNAL_KERNEL_CONVERT_COOPERATIVE_VECTOR] = {
+         .key        = {
+            .name    = "anv-convert-cooperative-vector",
+         },
+         .stage      = MESA_SHADER_COMPUTE,
+         .send_count = 0 /* variable amount of loads/stores */,
       },
       [ANV_INTERNAL_KERNEL_DGC_GFX_COMPUTE] = {
          .key        = {

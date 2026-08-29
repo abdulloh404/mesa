@@ -1731,7 +1731,8 @@ resource_barrier_signal_stage(enum intel_engine_class engine_class,
                     VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_COPY_BIT_KHR |
                     VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
                     VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
-                    VK_PIPELINE_STAGE_2_MICROMAP_BUILD_BIT_EXT))
+                    VK_PIPELINE_STAGE_2_MICROMAP_BUILD_BIT_EXT |
+                    VK_PIPELINE_STAGE_2_CONVERT_COOPERATIVE_VECTOR_MATRIX_BIT_NV))
       hw_stages |= RESOURCE_BARRIER_STAGE_GPGPU;
 
    /* Transfer is either done using the color output or a compute shader on
@@ -1815,7 +1816,8 @@ resource_barrier_wait_stage(enum intel_engine_class engine_class,
                     VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT |
                     VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
                     VK_PIPELINE_STAGE_2_MICROMAP_BUILD_BIT_EXT |
-                    VK_PIPELINE_STAGE_2_COPY_INDIRECT_BIT_KHR))
+                    VK_PIPELINE_STAGE_2_COPY_INDIRECT_BIT_KHR |
+                    VK_PIPELINE_STAGE_2_CONVERT_COOPERATIVE_VECTOR_MATRIX_BIT_NV))
       hw_stage = RESOURCE_BARRIER_STAGE_TOP;
    else if (vk_stages & (VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT_KHR |
                          VK_PIPELINE_STAGE_2_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR))
@@ -2113,7 +2115,8 @@ genX(emit_apply_pipe_flushes)(struct anv_cmd_buffer *cmd_buffer,
       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
       VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
       VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_COPY_BIT_KHR |
-      VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR;
+      VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
+      VK_PIPELINE_STAGE_2_CONVERT_COOPERATIVE_VECTOR_MATRIX_BIT_NV;
    if (batch->engine_class == INTEL_ENGINE_CLASS_COMPUTE) {
       /* On a compute queue, the following stages can also use a compute
        * shader.

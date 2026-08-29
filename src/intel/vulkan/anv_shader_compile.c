@@ -399,6 +399,21 @@ anv_shader_preprocess_nir(struct vk_physical_device *device,
    };
    brw_preprocess_nir(compiler, nir, &opts);
 
+   const bool has_cvec = nir->info.stage == MESA_SHADER_COMPUTE &&
+                         nir->info.has_cooperative_vector;
+   if (has_cvec) {
+      /* Select before cvec's divergence analysis so uniform Z does not
+       * introduce an operand waterfall.
+       */
+      brw_nir_select_divergence_options(
+         compiler, nir, intel_use_jay(compiler->devinfo, nir));
+
+      NIR_PASS(_, nir, intel_nir_lower_cvec);
+      NIR_PASS(_, nir, nir_lower_var_copies);
+      NIR_PASS(_, nir, nir_opt_deref);
+      NIR_PASS(_, nir, nir_opt_dce);
+   }
+
    NIR_PASS(_, nir, nir_opt_barrier_modes);
    NIR_PASS(_, nir, nir_opt_acquire_release_barriers, SCOPE_QUEUE_FAMILY);
 
@@ -961,6 +976,33 @@ lookup_ycbcr_conversion(const void *_stage, uint32_t set,
 }
 
 static void
+anv_fixup_cvec_subgroup_size(nir_shader *nir)
+{
+   struct shader_info *info = &nir->info;
+
+   /* Cooperative vectors are per-invocation values and do not require full
+    * subgroups or uniform control flow.  Their DPAS layout cooperates in
+    * native groups of 16 invocations, so prefer SIMD16 when the application
+    * does not request a size.  cs32 can force SIMD32 to exercise the path
+    * which splits subgroup DPAS into native groups later.
+    */
+   if (info->stage == MESA_SHADER_COMPUTE && info->has_cooperative_vector &&
+       info->max_subgroup_size > info->min_subgroup_size) {
+      const bool force_simd32 =
+         (intel_simd_overridden & BITFIELD_BIT(MESA_SHADER_COMPUTE)) &&
+         INTEL_SIMD(CS, 32) && !INTEL_SIMD(CS, 16);
+      const unsigned size = force_simd32 ? 32 : 16;
+
+      assert(size >= info->min_subgroup_size &&
+             size <= info->max_subgroup_size);
+      if (info->api_subgroup_size == 0)
+         info->api_subgroup_size = size;
+      info->min_subgroup_size = size;
+      info->max_subgroup_size = size;
+   }
+}
+
+static void
 anv_fixup_subgroup_size(struct anv_device *device,
                         struct anv_shader_data *shader_data)
 {
@@ -1043,6 +1085,8 @@ anv_fixup_subgroup_size(struct anv_device *device,
       info->max_subgroup_size = BRW_SUBGROUP_SIZE;
       info->min_subgroup_size = BRW_SUBGROUP_SIZE;
    }
+
+   anv_fixup_cvec_subgroup_size(shader);
 }
 
 static void

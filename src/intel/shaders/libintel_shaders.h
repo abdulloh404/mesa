@@ -30,6 +30,24 @@
 #define ANV_GENERATED_MAX_VES (29)
 
 /**
+ * Component types and flags for cooperative_vector.cl, matching the
+ * host-side conversion in anv_cvec.c.
+ */
+enum anv_cvec_convert_type {
+   ANV_CVEC_TYPE_FLOAT16 = 0,
+   ANV_CVEC_TYPE_FLOAT32,
+   ANV_CVEC_TYPE_FLOAT_E4M3,
+   ANV_CVEC_TYPE_FLOAT_E5M2,
+   ANV_CVEC_TYPE_SINT8,
+   ANV_CVEC_TYPE_SINT32,
+};
+
+#define ANV_CVEC_CONVERT_SRC_TYPE_SHIFT (0)
+#define ANV_CVEC_CONVERT_DST_TYPE_SHIFT (4)
+#define ANV_CVEC_CONVERT_SRC_ROW_MAJOR  BITFIELD_BIT(8)
+#define ANV_CVEC_CONVERT_DST_ROW_MAJOR  BITFIELD_BIT(9)
+
+/**
  * Flags for generated_draws.cl
  */
 enum anv_generated_draw_flags {
