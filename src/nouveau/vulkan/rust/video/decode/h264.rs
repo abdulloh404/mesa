@@ -4,17 +4,22 @@
 //! H264 decode implementation. Takes inspiration from the early C version
 //! written by Dave Airlie.
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
+use rustc_hash::FxHashSet;
 
 use nv_push_rs::*;
 use nvidia_headers::classes::clc5b0::mthd as clc5b0;
 
 use crate::ffi;
-use crate::ffi::{
-    _nvdec_h264_pic_s, nvk_cmd_buffer, nvk_image, nvk_image_view,
-    StdVideoDecodeH264PictureInfo, StdVideoH264SequenceParameterSet,
-    VkVideoBeginCodingInfoKHR, VkVideoReferenceSlotInfoKHR, VK_SUCCESS,
-};
+use crate::ffi::StdVideoDecodeH264PictureInfo;
+use crate::ffi::StdVideoH264SequenceParameterSet;
+use crate::ffi::VkVideoBeginCodingInfoKHR;
+use crate::ffi::VkVideoReferenceSlotInfoKHR;
+use crate::ffi::_nvdec_h264_pic_s;
+use crate::ffi::nvk_cmd_buffer;
+use crate::ffi::nvk_image;
+use crate::ffi::nvk_image_view;
+use crate::ffi::VK_SUCCESS;
 use crate::nvk_cmd_buffer_push;
 use crate::util::vk_find_struct_const;
 use crate::video::align_u32;
