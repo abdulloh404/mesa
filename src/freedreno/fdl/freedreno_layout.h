@@ -382,6 +382,8 @@ enum fdl_chroma_location {
 
 struct fdl_view_args {
    uint64_t iova;
+   uint64_t plane_iova[3];
+   bool is_disjoint;
    uint32_t base_miplevel;
    uint32_t level_count;
    uint32_t base_array_layer;
