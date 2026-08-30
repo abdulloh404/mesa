@@ -1096,7 +1096,8 @@ nvk_image_init(struct nvk_device *dev,
     * as anything other than a depth attachment
     */
    const VkImageUsageFlagBits ZCULL_COMPATIBLE_IMAGE_USAGE =
-      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | READ_ONLY_IMAGE_USAGE;
+      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | READ_ONLY_IMAGE_USAGE |
+      VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
    if ((image->vk.aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
        (image->vk.usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) &&
