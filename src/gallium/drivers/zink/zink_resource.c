@@ -2822,6 +2822,7 @@ zink_resource_get_param(struct pipe_screen *pscreen, struct pipe_context *pctx,
                         unsigned handle_usage,
                         uint64_t *value)
 {
+   unsigned orig_plane = plane;
    while (plane && pres->next && !zink_resource_is_aux_plane(pres->next)) {
       --plane;
       pres = pres->next;
@@ -2833,7 +2834,11 @@ zink_resource_get_param(struct pipe_screen *pscreen, struct pipe_context *pctx,
    struct winsys_handle whandle;
    VkImageAspectFlags aspect;
    if (obj->modifier_aspect) {
-      switch (plane) {
+      /* Use the caller's original plane index — the sibling walk above
+       * decremented `plane` to 0, but we need per-plane aspects so that
+       * vkGetImageSubresourceLayout returns per-plane values (offset,
+       * rowPitch) rather than always plane 0's. */
+      switch (orig_plane) {
       case 0:
          aspect = VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT;
          break;
@@ -2850,7 +2855,27 @@ zink_resource_get_param(struct pipe_screen *pscreen, struct pipe_context *pctx,
          UNREACHABLE("how many planes you got in this thing?");
       }
    } else if (util_format_is_yuv(pres->format)) {
-      aspect = VK_IMAGE_ASPECT_PLANE_0_BIT;
+      /* For multi-plane YUV, map the caller's ORIGINAL plane index (not
+       * the walked-down one) to the matching Vulkan aspect so per-plane
+       * STRIDE/OFFSET queries (GBM's gbm_bo_get_offset(bo, 1), Gallium
+       * resource_get_param(PIPE_RESOURCE_PARAM_OFFSET, plane=1))
+       * return the real UV layout instead of always answering with
+       * plane 0.
+       */
+      switch (orig_plane) {
+      case 0:
+         aspect = VK_IMAGE_ASPECT_PLANE_0_BIT;
+         break;
+      case 1:
+         aspect = VK_IMAGE_ASPECT_PLANE_1_BIT;
+         break;
+      case 2:
+         aspect = VK_IMAGE_ASPECT_PLANE_2_BIT;
+         break;
+      default:
+         aspect = VK_IMAGE_ASPECT_PLANE_0_BIT;
+         break;
+      }
    } else {
       aspect = res->aspect;
    }
@@ -2864,7 +2889,11 @@ zink_resource_get_param(struct pipe_screen *pscreen, struct pipe_context *pctx,
 
    case PIPE_RESOURCE_PARAM_STRIDE: {
 #ifdef HAVE_LIBDRM
-      if (res->ro_scanout) {
+      /* The scanout short-circuit only remembers one stride and can't
+       * describe multi-plane layouts.  For YUV, always query Vulkan so
+       * per-plane strides come from the real image subresource layout.
+       */
+      if (res->ro_scanout && !util_format_is_yuv(pres->format)) {
          *value = res->ro_scanout->stride;
          break;
       }
@@ -2882,11 +2911,26 @@ zink_resource_get_param(struct pipe_screen *pscreen, struct pipe_context *pctx,
 
    case PIPE_RESOURCE_PARAM_OFFSET: {
 #ifdef HAVE_LIBDRM
-         if (res->ro_scanout) {
+         /* The scanout short-circuit always returns 0 and can't
+          * describe multi-plane layouts.  For YUV, always query Vulkan
+          * so per-plane offsets come from the real image subresource
+          * layout.
+          */
+         if (res->ro_scanout && !util_format_is_yuv(pres->format)) {
             *value = 0;
             break;
          }
 #endif
+         /* For a disjoint plane the within-VkImage subresource offset is 0;
+          * the caller wants the plane's bind offset within the parent BO,
+          * recorded in obj->plane_offsets[] (plane_count is unreliable here).
+          */
+         if (orig_plane && orig_plane < ARRAY_SIZE(obj->plane_offsets) &&
+             obj->plane_offset_valid[orig_plane]) {
+            uint64_t off = obj->plane_offsets[orig_plane];
+            *value = off;
+            break;
+         }
          VkImageSubresource isr = {
             aspect,
             level,
