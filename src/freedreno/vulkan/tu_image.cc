@@ -223,7 +223,22 @@ tu_image_view_init(struct tu_device *device,
                                         iview->swizzle);
 
    struct fdl_view_args args = {};
-   args.iova = image->iova;
+   if (image->disjoint) {
+      uint32_t plane_idx = tu6_plane_index(image->vk.format, aspect_mask);
+      if (aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT) {
+         for (int i = 0; i < TU_MAX_PLANE_COUNT; i++)
+            args.plane_iova[i] = image->plane_mem[i].iova;
+         args.is_disjoint = true;
+         /* The multi-plane sampling path in fd6_view uses plane_iova[], but the
+          * single-plane/base code path (and base_addr computation) reads
+          * args.iova — point it at plane 0 so it is never a null base. */
+         args.iova = image->plane_mem[0].iova;
+      } else {
+         args.iova = image->plane_mem[plane_idx].iova;
+      }
+   } else {
+      args.iova = image->iova;
+   }
    args.base_array_layer = range->baseArrayLayer;
    args.base_miplevel = range->baseMipLevel;
    args.layer_count = vk_image_subresource_layer_count(&image->vk, range);
@@ -638,9 +653,12 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
 
          /* NV12 uses a special compression scheme for the Y channel which
           * doesn't support reinterpretation. We have to fall back to linear
-          * always.
+          * always -- UNLESS the image was explicitly imported with
+          * DRM_FORMAT_MOD_QCOM_COMPRESSED, in which case the producer already
+          * committed to UBWC and we must honor that (NV12_Q08C dma-buf import).
           */
-         if (pCreateInfo->format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM) {
+         if (pCreateInfo->format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM &&
+             modifier != DRM_FORMAT_MOD_QCOM_COMPRESSED) {
             if (ubwc_enabled) {
                perf_debug(
                   device,
@@ -688,6 +706,16 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
                ubwc_enabled = false;
          }
 
+         /* An ALIAS image must have a byte-identical layout to any compatible
+          * image on the same memory. A multi-plane YCbCr image is forced linear
+          * under MUTABLE and may be aliased by such an image, so force linear
+          * here too to guarantee the layouts agree. */
+         if ((pCreateInfo->flags & VK_IMAGE_CREATE_ALIAS_BIT) &&
+             !force_linear_tile) {
+            ubwc_enabled = false;
+            force_linear_tile = true;
+         }
+
          /* If the threshold of the linear mipmap fallback for compressed
           * format is reached at a different mipmap level than the
           * size-compatible non-compressed formats the image can be viewed as,
@@ -729,6 +757,16 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
 #if DETECT_OS_LINUX || DETECT_OS_BSD
    image->vk.drm_format_mod = modifier;
 #endif
+
+   /* Disjoint multi-plane: LINEAR binds each plane in its own BO directly.
+    * Non-UBWC disjoint has no layout adjustment; force it linear here (UBWC
+    * disjoint is handled by the per-plane MRT/sampling paths). */
+   if ((pCreateInfo->flags & VK_IMAGE_CREATE_DISJOINT_BIT) &&
+       tu6_plane_count(image->vk.format) > 1 &&
+       modifier != DRM_FORMAT_MOD_QCOM_COMPRESSED) {
+      ubwc_enabled = false;
+      force_linear_tile = true;
+   }
 
    if (modifier == DRM_FORMAT_MOD_LINEAR) {
       force_linear_tile = true;
@@ -838,7 +876,8 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
       /* fdl6_layout can't take explicit offset without explicit pitch
        * add offset manually for extra layouts for planes
        */
-      if (!plane_layouts && i > 0) {
+      if (!plane_layouts && i > 0 &&
+          !(image->vk.create_flags & VK_IMAGE_CREATE_DISJOINT_BIT)) {
          uint32_t offset = ALIGN_POT(image->total_size, 4096);
          for (int i = 0; i < image->vk.mip_levels; i++) {
             layout->slices[i].offset += offset;
@@ -1158,13 +1197,39 @@ tu_image_bind(struct tu_device *device,
                                          swapchain_info->imageIndex);
 #endif
       mem = tu_device_memory_from_handle(mem_handle);
-      /* memoryOffset is ignored when VkBindImageMemorySwapchainInfoKHR is
-       * present, so we follow common wsi to set the offset to 0 here.
-       */
       offset = 0;
    }
 
    assert(mem);
+
+   const VkBindImagePlaneMemoryInfo *plane_info =
+      vk_find_struct_const(bind_info->pNext, BIND_IMAGE_PLANE_MEMORY_INFO);
+   if (plane_info) {
+      uint32_t plane = tu6_plane_index(image->vk.format, plane_info->planeAspect);
+      image->plane_mem[plane].mem = mem;
+      image->plane_mem[plane].mem_offset = offset;
+      image->plane_mem[plane].iova = mem->iova + offset;
+      image->disjoint = true;
+      /* Keep the common bindings pointed at plane 0 so readers that assume a
+       * single binding (image->mem/iova, host-copy image->map) don't see NULL.
+       * Per-plane host image copy of a disjoint image is not supported. */
+      if (plane == 0) {
+         image->mem = mem;
+         image->mem_offset = offset;
+         image->iova = mem->iova + offset;
+         if ((image->vk.usage & VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT) &&
+             mem->bo) {
+            if (!mem->bo->map) {
+               result = tu_bo_map(device, mem->bo, NULL);
+               if (result != VK_SUCCESS)
+                  return result;
+            }
+            image->map = (char *) mem->bo->map + offset;
+         }
+      }
+      return VK_SUCCESS;
+   }
+
    image->mem = mem;
    image->mem_offset = offset;
    image->iova = mem->iova + offset;
@@ -1419,6 +1484,20 @@ tu_GetImageMemoryRequirements2(VkDevice _device,
    VK_FROM_HANDLE(tu_device, device, _device);
    VK_FROM_HANDLE(tu_image, image, pInfo->image);
 
+   const VkImagePlaneMemoryRequirementsInfo *plane_info =
+      vk_find_struct_const(pInfo->pNext, IMAGE_PLANE_MEMORY_REQUIREMENTS_INFO);
+   if (plane_info) {
+      uint32_t plane = tu6_plane_index(image->vk.format, plane_info->planeAspect);
+      uint32_t alignment = image->layout[plane].base_align;
+      uint32_t type_count = device->physical_device->memory.non_lazy_type_count;
+      pMemoryRequirements->memoryRequirements = (VkMemoryRequirements) {
+         .size = align64(image->layout[plane].size, alignment),
+         .alignment = alignment,
+         .memoryTypeBits = (1u << type_count) - 1,
+      };
+      return;
+   }
+
    tu_get_image_memory_requirements(device, image, pMemoryRequirements);
 }
 
@@ -1529,7 +1608,19 @@ tu_get_image_subresource_layout(struct tu_image *image,
        * passed as an offset within the FD for the image contents -- the
        * position of the rest of the image data including uncompressed
        * contents is implied from the format modifier. */
-      pLayout->subresourceLayout.offset = 0;
+      /* For plane 0 / COLOR, UBWC starts at offset 0.  For non-primary
+       * planes in a multi-plane image, use fdl_ubwc_offset which includes
+       * the accumulated base from plane stitching. */
+      VkImageAspectFlags a = pSubresource->imageSubresource.aspectMask;
+      if (a == VK_IMAGE_ASPECT_COLOR_BIT ||
+          a == VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT ||
+          a == VK_IMAGE_ASPECT_PLANE_0_BIT) {
+         pLayout->subresourceLayout.offset = 0;
+      } else {
+         pLayout->subresourceLayout.offset =
+            fdl_ubwc_offset(layout, pSubresource->imageSubresource.mipLevel,
+                            pSubresource->imageSubresource.arrayLayer);
+      }
       /* UBWC scanout won't match what the kernel wants if we have levels/layers */
       assert(image->vk.mip_levels == 1 && image->vk.array_layers == 1);
    }
