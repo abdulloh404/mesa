@@ -55,6 +55,7 @@
 
 #if defined(ZINK_USE_DMABUF) && !defined(_WIN32)
 #include "drm-uapi/drm_fourcc.h"
+#include <xf86drm.h>
 #else
 /* these won't actually be used */
 #define DRM_FORMAT_MOD_INVALID 0
@@ -450,8 +451,15 @@ zink_destroy_resource_object(struct zink_screen *screen, struct zink_resource_ob
 
    if (obj->dt) {
       FREE(obj->bo); //this is a dummy struct
-   } else
+   } else {
+      /* Disjoint imports allocate a bo per plane; obj->bo aliases plane_bo[0],
+       * so unref every distinct plane bo too. */
+      for (unsigned i = 0; i < ARRAY_SIZE(obj->plane_bo); i++) {
+         if (obj->plane_bo[i] && obj->plane_bo[i] != obj->bo)
+            zink_bo_unref(screen, obj->plane_bo[i]);
+      }
       zink_bo_unref(screen, obj->bo);
+   }
 
    if (obj->clientptr_heap)
       pipe_clientptr_heap_reference(&screen->base, &obj->clientptr_heap, NULL);
@@ -471,6 +479,11 @@ zink_resource_destroy(struct pipe_screen *pscreen,
    if (res->ro_scanout)
       renderonly_scanout_destroy(res->ro_scanout, screen->ro);
 #endif
+
+   /* Close the dup'd UV-plane fd from an NV12 separate-plane import (see
+    * import_uv_fd decl and zink_resource_from_handle). */
+   if (res->import_uv_fd >= 0)
+      close(res->import_uv_fd);
 
    if (pres->target == PIPE_BUFFER) {
       util_range_destroy(&res->valid_buffer_range);
@@ -1211,9 +1224,11 @@ init_ici(struct zink_screen *screen, VkImageCreateInfo *ici, const struct pipe_r
 
    /* assume we're going to be doing some CompressedTexSubImage */
    if (!need_subsampled_view &&
-       util_format_is_compressed(templ->format) && (ici->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) &&
-       !vk_find_struct_const(ici->pNext, IMAGE_FORMAT_LIST_CREATE_INFO))
+       util_format_is_compressed(templ->format) &&
+       (ici->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) &&
+       !vk_find_struct_const(ici->pNext, IMAGE_FORMAT_LIST_CREATE_INFO)) {
       ici->flags |= VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT;
+   }
 
    if (templ->flags & PIPE_RESOURCE_FLAG_SPARSE)
       ici->flags |= VK_IMAGE_CREATE_SPARSE_BINDING_BIT | VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT;
@@ -1285,7 +1300,7 @@ static const VkImageAspectFlags plane_aspects[] = {
 
 static inline bool
 get_image_memory_requirement(struct zink_screen *screen, struct zink_resource_object *obj,
-                             unsigned num_planes, VkMemoryRequirements *reqs)
+                             unsigned num_planes, VkMemoryRequirements *reqs, bool has_disjoint)
 {
    bool need_dedicated = false;
    if (VKSCR(GetImageMemoryRequirements2)) {
@@ -1302,16 +1317,31 @@ get_image_memory_requirement(struct zink_screen *screen, struct zink_resource_ob
       VkImagePlaneMemoryRequirementsInfo plane;
       plane.sType = VK_STRUCTURE_TYPE_IMAGE_PLANE_MEMORY_REQUIREMENTS_INFO;
       plane.pNext = NULL;
-      if (num_planes > 1)
+
+      /* For a NON-disjoint multi-plane image, the planes share one memory
+       * allocation, so query the whole-image requirement ONCE.  A per-plane
+       * query (with VkImagePlaneMemoryRequirementsInfo) would return the
+       * whole image's size for each plane, summing to a bogus N× overshoot.
+       */
+      unsigned iters = (num_planes > 1 && has_disjoint) ? num_planes : 1;
+      if (num_planes > 1 && has_disjoint)
          info2.pNext = &plane;
+
       unsigned offset = 0;
-      for (unsigned i = 0; i < num_planes; i++) {
+      for (unsigned i = 0; i < iters; i++) {
          assert(i < ARRAY_SIZE(plane_aspects));
          plane.planeAspect = plane_aspects[i];
          VKSCR(GetImageMemoryRequirements2)(screen->dev, &info2, &req2);
          if (!i)
             reqs->alignment = req2.memoryRequirements.alignment;
-         obj->plane_offsets[i] = offset;
+         /* With DISJOINT_BIT each plane has its own memory, so its offset is 0.
+          * For a non-disjoint single-BO image we keep the offsets computed
+          * earlier from the winsys handle.
+          */
+         if (has_disjoint) {
+            obj->plane_offsets[i] = offset;
+            obj->plane_offset_valid[i] = true;
+         }
          offset += req2.memoryRequirements.size;
          reqs->size += req2.memoryRequirements.size;
          reqs->memoryTypeBits |= req2.memoryRequirements.memoryTypeBits;
@@ -1907,17 +1937,20 @@ setup_image_pnext(struct zink_screen *screen, const struct pipe_resource *templ,
       assert(ici->tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT || mod != DRM_FORMAT_MOD_INVALID);
       if (alloc_info->whandle && ici->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
          assert(mod == alloc_info->whandle->modifier || !winsys_modifier);
+
+         bool has_disjoint = (ici->flags & VK_IMAGE_CREATE_DISJOINT_BIT) != 0;
+
          s->idfmeci.sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT;
          s->idfmeci.pNext = ici->pNext;
          s->idfmeci.drmFormatModifier = mod;
          s->idfmeci.drmFormatModifierPlaneCount = obj->plane_count;
 
          s->plane_layouts[0] = plane_layout;
-         struct pipe_resource *pnext = templ->next;
-         for (unsigned i = 1; i < obj->plane_count; i++, pnext = pnext->next) {
-            struct zink_resource *next = zink_resource(pnext);
-            obj->plane_offsets[i] = s->plane_layouts[i].offset = next->obj->plane_offsets[i];
-            obj->plane_strides[i] = s->plane_layouts[i].rowPitch = next->obj->plane_strides[i];
+         if (has_disjoint)
+            s->plane_layouts[0].offset = 0;
+         for (unsigned i = 1; i < obj->plane_count; i++) {
+            s->plane_layouts[i].offset = has_disjoint ? 0 : obj->plane_offsets[i];
+            s->plane_layouts[i].rowPitch = obj->plane_strides[i];
             s->plane_layouts[i].size = 0;
             s->plane_layouts[i].arrayPitch = 0;
             s->plane_layouts[i].depthPitch = 0;
@@ -1960,16 +1993,13 @@ bind_image_memory(struct zink_screen *screen, struct zink_resource_object *obj,
       VkBindImagePlaneMemoryInfo planes[3];
       for (unsigned i = 0; i < num_planes; i++) {
          infos[i].sType = VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO;
+         infos[i].pNext = &planes[i];
          infos[i].image = obj->image;
-         infos[i].memory = zink_bo_get_mem(obj->bo);
+         infos[i].memory = zink_bo_get_mem(obj->plane_bo[i] ? obj->plane_bo[i] : obj->bo);
          infos[i].memoryOffset = obj->plane_offsets[i];
-         assert(!alloc_info->need_dedicated || obj->plane_offsets[i] == 0);
-         if (templ->bind & ZINK_BIND_VIDEO) {
-            infos[i].pNext = &planes[i];
-            planes[i].sType = VK_STRUCTURE_TYPE_BIND_IMAGE_PLANE_MEMORY_INFO;
-            planes[i].pNext = NULL;
-            planes[i].planeAspect = plane_aspects[i];
-         }
+         planes[i].sType = VK_STRUCTURE_TYPE_BIND_IMAGE_PLANE_MEMORY_INFO;
+         planes[i].pNext = NULL;
+         planes[i].planeAspect = plane_aspects[i];
       }
       zink_bo_lock_mem(obj->bo);
       VkResult res = VKSCR(BindImageMemory2)(screen->dev, num_planes, infos);
@@ -2013,7 +2043,13 @@ setup_format_list(struct zink_screen *screen, const struct pipe_resource *templ,
    if (srgb) {
       formats[0] = zink_get_format(screen, templ->format);
       formats[1] = zink_get_format(screen, srgb);
-   } else if ((templ->bind & ZINK_BIND_VIDEO) && (templ->flags & ZINK_RESOURCE_FLAG_VIDEO_OUTPUT)) {
+   } else if ((templ->bind & ZINK_BIND_VIDEO) ||
+              zink_is_multiplane_yuv(templ->format)) {
+      /* Multi-plane YUV (VIDEO, or NV12 / GL_EXT_YUV_target). When allocated
+       * with a modifier (e.g. UBWC) the image is also mutable, so Vulkan
+       * requires a VkImageFormatListCreateInfo. List the multi-plane format
+       * plus each plane's format.
+       */
       formats[0] = zink_get_format(screen, templ->format);
       for (unsigned i = 0; i < num_planes; i++)
          formats[i + 1] = zink_get_format(screen, util_format_get_plane_format(templ->format, i));
@@ -2074,6 +2110,52 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
       ici.format = zink_get_format(screen, zink_format_get_emulated_alpha(templ->format));
       mod = negotiate_image_config(screen, &ici, templ, templ->bind, ici_modifier_count, ici_modifiers, fmtlist, pnext, &success);
    }
+   /* For imported buffers with a single BO (same fd for all planes), strip
+    * DISJOINT_BIT — planes share one memory reached via explicit layouts.
+    * For separate-fd imports (truly disjoint), keep it so each plane gets
+    * its own VkDeviceMemory binding.
+    */
+   if (alloc_info->whandle && (ici.flags & VK_IMAGE_CREATE_DISJOINT_BIT)) {
+      bool has_separate_uv_fd = false;
+      struct zink_resource *placeholder = templ->next ? zink_resource(templ->next) : NULL;
+      if (placeholder && placeholder->import_uv_fd >= 0 &&
+          placeholder->import_uv_fd != alloc_info->whandle->handle &&
+          !placeholder->import_uv_offset)
+         has_separate_uv_fd = true;
+
+#ifdef ZINK_USE_DMABUF
+      /* Two different fds can still refer to the same underlying GEM
+       * object (e.g. gbm_bo_get_fd() called twice on the same NV12 BO
+       * returns two dup'd fds).  Resolve both fds to GEM handles on the
+       * DRM device; if they match, this is one shared BO with an
+       * incorrectly-reported UV offset, not two separate buffers.
+       * Treat as non-disjoint and synthesize the UV offset from
+       * stride * height so the single-BO explicit-layout path runs.
+       */
+      if (has_separate_uv_fd && screen->drm_fd >= 0) {
+         uint32_t h_y = 0, h_uv = 0;
+         bool ok_y  = drmPrimeFDToHandle(screen->drm_fd,
+                                         alloc_info->whandle->handle, &h_y) == 0;
+         bool ok_uv = drmPrimeFDToHandle(screen->drm_fd,
+                                         placeholder->import_uv_fd, &h_uv) == 0;
+         if (ok_y && ok_uv && h_y == h_uv) {
+            has_separate_uv_fd = false;
+            /* Synthesize the UV offset the placeholder failed to
+             * report so the non-disjoint path lays out plane 1
+             * correctly within the single BO.
+             */
+            if (!placeholder->import_uv_offset) {
+               placeholder->import_uv_offset =
+                  (uint64_t)alloc_info->whandle->stride * templ->height0;
+            }
+         }
+      }
+#endif
+
+      if (!has_separate_uv_fd)
+         ici.flags &= ~VK_IMAGE_CREATE_DISJOINT_BIT;
+   }
+
    /* images with modifiers MUST have a format list if they are mutable */
    if (modifiers_count && ici.flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) {
       assert(ici.pNext != NULL);
@@ -2089,6 +2171,56 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
          mesa_loge("zink: refusing to create possibly-srgb dmabuf due to missing driver support: %s not supported!", util_format_name(srgb));
          return roc_fail_and_free_object;
    }
+   /* Compute per-plane offsets/strides before setup_image_pnext for the
+    * explicit plane layouts. Prefer the placeholder's stashed UV offset/stride
+    * (UBWC NV12 UV does not start at stride*height -- a Y flag buffer sits
+    * between); fall back to stride*height for LINEAR.
+    */
+   if (alloc_info->whandle && zink_is_multiplane_yuv(templ->format)) {
+      uint32_t stride = alloc_info->whandle->stride;
+      uint32_t height = templ->height0;
+      obj->plane_offsets[0] = 0;
+      obj->plane_offset_valid[0] = true;
+      obj->plane_strides[0] = stride;
+
+      uint64_t uv_off = (uint64_t)stride * height;
+      uint32_t uv_stride = stride;
+      int uv_fd = -1;
+      bool placeholder_has_uv_offset = false;
+      if (templ->next) {
+         struct zink_resource *placeholder = zink_resource(templ->next);
+         if (placeholder) {
+            if (placeholder->import_uv_offset) {
+               uv_off = placeholder->import_uv_offset;
+               placeholder_has_uv_offset = true;
+            }
+            /* Take the UV plane's real stride from the import whandle
+             * regardless of offset: a separate-fd UV plane legitimately has
+             * offset 0 but its own row pitch, which is NOT the Y stride. */
+            if (placeholder->import_uv_stride)
+               uv_stride = placeholder->import_uv_stride;
+            uv_fd = placeholder->import_uv_fd;
+         }
+      }
+      /* Separate-fd (disjoint) import: the UV plane is a standalone DMA-BUF
+       * whose pixel data begins at offset 0 within its own fd. The
+       * stride*height fallback (and the single-buffer whandle offset) only
+       * describe a contiguous single-buffer layout and must NOT be applied
+       * here — force the UV plane offset to 0 so the explicit plane layout
+       * matches the real per-fd placement.
+       */
+      if (uv_fd >= 0 && uv_fd != alloc_info->whandle->handle &&
+          !placeholder_has_uv_offset)
+         uv_off = 0;
+      obj->plane_offsets[1] = uv_off;
+      obj->plane_offset_valid[1] = true;
+      obj->plane_strides[1] = uv_stride;
+   }
+
+   /* plane_count early for setup_image_pnext's per-plane layout. */
+   if (alloc_info->whandle && zink_is_multiplane_yuv(templ->format))
+      obj->plane_count = num_planes;
+
    struct image_pnext_state pnext_state;
    setup_image_pnext(screen, templ, obj, alloc_info, &ici, mod, winsys_modifier,
                      modifiers, modifiers_count, &pnext_state);
@@ -2104,6 +2236,7 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
       obj->modifier = mod;
       obj->modifier_aspect = VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT << alloc_info->whandle->plane;
       obj->plane_offsets[alloc_info->whandle->plane] = alloc_info->whandle->offset;
+      obj->plane_offset_valid[alloc_info->whandle->plane] = true;
       obj->plane_strides[alloc_info->whandle->plane] = alloc_info->whandle->stride;
       obj->handle = os_dupfd_cloexec(alloc_info->whandle->handle);
       if (obj->handle < 0) {
@@ -2116,8 +2249,9 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
 
    if (!(templ->bind & ZINK_BIND_VIDEO)) {
       obj->vkfeats = get_format_feature_flags(ici, screen, templ);
-      if (obj->vkfeats & VK_FORMAT_FEATURE_DISJOINT_BIT)
-         ici.flags |= VK_IMAGE_CREATE_DISJOINT_BIT;
+      /* Don't auto-add DISJOINT_BIT for internal images: zink only sets up
+       * per-plane binding for separate-fd YUV imports.
+       */
    }
    if (util_format_is_yuv(templ->format)) {
    } else if (alloc_info->whandle) {
@@ -2150,7 +2284,14 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
       assert(num_dmabuf_planes <= 4);
    }
 
-   alloc_info->need_dedicated = get_image_memory_requirement(screen, obj, (ici.flags & VK_IMAGE_CREATE_DISJOINT_BIT) ? num_planes : 1, &reqs);
+   alloc_info->need_dedicated = get_image_memory_requirement(screen, obj, num_planes, &reqs,
+                                                             ici.flags & VK_IMAGE_CREATE_DISJOINT_BIT);
+
+   /* reqs.size is the true whole-image size: get_image_memory_requirement
+    * issues a single whole-image query for non-disjoint multi-plane images
+    * (including UBWC flag buffers for QCOM_COMPRESSED), so no cap is needed.
+    */
+
    if (templ->usage == PIPE_USAGE_STAGING && ici.tiling == VK_IMAGE_TILING_LINEAR)
       alloc_info->flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
    else
@@ -2158,6 +2299,70 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
 
    obj->vkflags = ici.flags;
    obj->vkusage = ici.usage;
+
+   /* For disjoint imports with separate fds, allocate per-plane bos */
+   bool disjoint_separate_fd = (ici.flags & VK_IMAGE_CREATE_DISJOINT_BIT) &&
+                               alloc_info->whandle && num_planes > 1;
+   if (disjoint_separate_fd) {
+      struct zink_resource *placeholder = templ->next ? zink_resource(templ->next) : NULL;
+      int uv_fd = placeholder ? placeholder->import_uv_fd : -1;
+      uint64_t uv_offset = placeholder ? placeholder->import_uv_offset : 0;
+
+      /* Per-plane allocation: query per-plane sizes from the reqs we already got.
+       * get_image_memory_requirement set plane_offsets as cumulative: [0] = 0, [1] = plane0_size.
+       * So plane0_size = plane_offsets[1], plane1_size = total - plane_offsets[1].
+       */
+      VkMemoryRequirements plane_reqs[2];
+      plane_reqs[0].size = obj->plane_offsets[1];
+      plane_reqs[0].alignment = reqs.alignment;
+      plane_reqs[0].memoryTypeBits = reqs.memoryTypeBits;
+      plane_reqs[1].size = reqs.size - obj->plane_offsets[1];
+      plane_reqs[1].alignment = reqs.alignment;
+      plane_reqs[1].memoryTypeBits = reqs.memoryTypeBits;
+
+      /* Plane 0 always starts at offset 0 in its allocation.
+       * Plane 1's memoryOffset depends on tiling:
+       * - DRM_FORMAT_MODIFIER_EXT: the UV whandle offset is baked into the
+       *   VkImage's explicit plane layout, so memoryOffset = 0.
+       * - LINEAR (or other): no explicit layout was given, turnip computes the
+       *   plane starting at offset 0 within bound memory, so we must pass the
+       *   actual UV offset as memoryOffset.
+       */
+      obj->plane_offsets[0] = 0;
+      obj->plane_offset_valid[0] = true;
+      if (ici.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT)
+         obj->plane_offsets[1] = 0;
+      else
+         obj->plane_offsets[1] = uv_offset;
+      obj->plane_offset_valid[1] = true;
+
+      /* Allocate plane 0 (Y) using the Y fd (alloc_info->whandle) */
+      struct mem_alloc_info plane0_alloc = *alloc_info;
+      enum resource_object_create_result retval;
+      retval = allocate_bo_and_update_obj(screen, templ, &plane_reqs[0], obj, &plane0_alloc);
+      if (retval != roc_success)
+         return retval;
+      obj->plane_bo[0] = obj->bo;
+      obj->bo = NULL;
+
+      /* Allocate plane 1 (UV) using the UV fd */
+      struct winsys_handle uv_whandle = *alloc_info->whandle;
+      uv_whandle.handle = uv_fd;
+      struct mem_alloc_info plane1_alloc = *alloc_info;
+      plane1_alloc.whandle = &uv_whandle;
+      retval = allocate_bo_and_update_obj(screen, templ, &plane_reqs[1], obj, &plane1_alloc);
+      if (retval != roc_success) {
+         /* Y plane already allocated; the cleanup path only unrefs obj->bo,
+          * so release plane 0 here to avoid leaking it. */
+         zink_bo_unref(screen, obj->plane_bo[0]);
+         obj->plane_bo[0] = NULL;
+         return retval;
+      }
+      obj->plane_bo[1] = obj->bo;
+      obj->bo = obj->plane_bo[0];
+
+      return bind_image_memory(screen, obj, templ, &ici, num_planes, alloc_info);
+   }
 
    enum resource_object_create_result retval = allocate_bo_and_update_obj(screen, templ, &reqs, obj,  alloc_info);
    assert(retval != roc_success_early_return);
@@ -2209,9 +2414,22 @@ resource_object_create(struct zink_screen *screen, const struct pipe_resource *t
    struct pipe_resource *pnext = templ->next;
    for (obj->plane_count = 1; pnext; obj->plane_count++, pnext = pnext->next) {
       struct zink_resource *next = zink_resource(pnext);
-      if (!next->obj->is_aux)
+      /* Multi-plane YUV import placeholders (see zink_resource_from_handle)
+       * carry no obj -- treat them as "not aux" and break, matching the
+       * behavior for real non-aux siblings.
+       */
+      if (!next->obj || !next->obj->is_aux)
          break;
    }
+
+   /* For imported multi-plane YUV (e.g. NV12), the placeholder chained into
+    * templ->next is not marked is_aux, so the loop above stops at
+    * plane_count==1. Force the real plane count from the format so the
+    * explicit plane-layout setup (setup_image_pnext) fills in every plane.
+    */
+   if (whandle && util_format_get_num_planes(templ->format) > 1 &&
+       util_format_is_yuv(templ->format))
+      obj->plane_count = util_format_get_num_planes(templ->format);
 
    if (!get_export_flags(screen, templ, &alloc_info)) {
       /* can't export anything, fail early */
@@ -2288,6 +2506,9 @@ resource_create(struct pipe_screen *pscreen,
 {
    struct zink_screen *screen = zink_screen(pscreen);
    struct zink_resource *res = struct_pool_alloc(&screen->resource_structs);
+
+   /* -1 = no imported UV-plane fd (see import_uv_fd decl). */
+   res->import_uv_fd = -1;
 
    if (modifiers_count > 0 && screen->info.have_EXT_image_drm_format_modifier) {
       /* for rebinds */
@@ -2513,6 +2734,7 @@ zink_resource_create_with_modifiers(struct pipe_screen *pscreen, const struct pi
       res_plane->layout = res->layout;
       res_plane->linear = res->linear;
       res_plane->dmabuf = res->dmabuf;
+      res_plane->import_uv_fd = -1;
    }
    if (num_planes > 1) {
       res->aspect = plane_aspects[0];
@@ -2852,6 +3074,49 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
    if (templ->format == PIPE_FORMAT_NONE)
       templ2.format = whandle->format;
 
+   /* DRI imports NV12 one plane at a time in descending order. Build the real
+    * resource on the plane-0 call (it carries the luma dimensions) and return
+    * a placeholder for the earlier plane>0 calls, chained into templ->next and
+    * dropped on the plane-0 call.
+    */
+   bool is_multiplane_yuv = zink_is_multiplane_yuv(templ2.format);
+
+   if (is_multiplane_yuv && whandle->plane != 0) {
+      /* Placeholder for the non-luma plane: no VkImage. Stash its whandle
+       * offset/stride/fd so the plane-0 call can program the explicit per-plane
+       * layout (UBWC NV12 UV does not begin at stride*height). */
+      struct zink_resource *stub = struct_pool_alloc(&screen->resource_structs);
+      if (!stub)
+         return NULL;
+      stub->import_uv_fd = -1;
+      stub->base.b = templ2;
+      threaded_resource_init(&stub->base.b, false);
+      pipe_reference_init(&stub->base.b.reference, 1);
+      stub->base.b.screen = pscreen;
+      stub->base.b.next = NULL;
+      stub->import_uv_offset = whandle->offset;
+      stub->import_uv_stride = whandle->stride;
+      stub->import_uv_fd = os_dupfd_cloexec(whandle->handle);
+      return &stub->base.b;
+   }
+
+   struct pipe_resource *placeholder_to_drop = NULL;
+   if (is_multiplane_yuv && whandle->plane == 0 && templ->next) {
+      /* Keep the placeholder chained across resource_create() so create_image()
+       * can read the plane-1 offset/stride it stashed; drop it afterwards (the
+       * DRI loop overwrites its img->texture pointer without unref'ing). */
+      placeholder_to_drop = templ->next;
+   }
+
+   /* whandle for a non-zero plane: retarget to plane 0 (Y starts at offset 0;
+    * the single-VkImage layout derives the UV offset itself). */
+   struct winsys_handle adjusted_whandle = *whandle;
+   if (is_multiplane_yuv && whandle->plane == 1) {
+      adjusted_whandle.offset = 0;
+      adjusted_whandle.plane = 0;
+      whandle = &adjusted_whandle;
+   }
+
    uint64_t modifier = DRM_FORMAT_MOD_LINEAR;
    int modifier_count = 1;
    if (templ->target == PIPE_BUFFER) {
@@ -2879,6 +3144,17 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
       tc_buffer_disable_cpu_storage(pres);
    res->obj->immutable_handle = true;
    res->internal_format = whandle->format;
+
+   /* Drop the plane-1 placeholder chained across resource_create(): if it
+    * built a real UV sibling, res->base.b.next now points at the sibling;
+    * otherwise it still points at the placeholder, so clear that too.
+    */
+   if (placeholder_to_drop) {
+      if (res->base.b.next == placeholder_to_drop) {
+         res->base.b.next = NULL;
+      }
+      pipe_resource_reference(&placeholder_to_drop, NULL);
+   }
 
 #ifdef HAVE_LIBDRM
    if (screen->ro) {
