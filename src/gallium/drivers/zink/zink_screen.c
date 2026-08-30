@@ -1397,6 +1397,29 @@ zink_is_format_supported(struct pipe_screen *pscreen,
       return screen->info.props.limits.framebufferNoAttachmentsSampleCounts &
              vk_sample_count_flags(sample_count);
 
+   /* Per-plane YUV rendering (GL_EXT_YUV_target): multiplanar YUV formats
+    * (NV12, P010) are rendered as separate per-plane color attachments (R8 + R8G8).
+    * Vulkan omits COLOR_ATTACHMENT_BIT for YCbCr formats, so check the
+    * per-plane formats instead.
+    */
+   bool is_per_plane_renderable_yuv = false;
+   if (util_format_is_yuv(format) && util_format_get_num_planes(format) > 1) {
+      is_per_plane_renderable_yuv = true;
+      for (unsigned i = 0; i < util_format_get_num_planes(format); i++) {
+         enum pipe_format plane_fmt = util_format_get_plane_format(format, i);
+         VkFormat vk_plane_fmt = zink_get_format(screen, plane_fmt);
+         VkFormatProperties plane_props;
+         VKSCR(GetPhysicalDeviceFormatProperties)(screen->pdev, vk_plane_fmt, &plane_props);
+         if (!(plane_props.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) {
+            is_per_plane_renderable_yuv = false;
+            break;
+         }
+      }
+   }
+
+   bool is_renderable_yuv = is_per_plane_renderable_yuv ||
+                            util_format_is_subsampled_422(format);
+
    if (bind & PIPE_BIND_INDEX_BUFFER) {
       if (format == PIPE_FORMAT_R8_UINT &&
           !screen->info.have_EXT_index_type_uint8)
@@ -1407,7 +1430,7 @@ zink_is_format_supported(struct pipe_screen *pscreen,
          return false;
    }
 
-   if (format == PIPE_FORMAT_NV12 || format == PIPE_FORMAT_P010)
+   if (is_per_plane_renderable_yuv && !(bind & PIPE_BIND_RENDER_TARGET))
       return false;
 
    /* always use superset to determine feature support */
@@ -1502,7 +1525,8 @@ zink_is_format_supported(struct pipe_screen *pscreen,
       u_foreach_bit(b, bind) {
          switch (1<<b) {
          case PIPE_BIND_RENDER_TARGET:
-            info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            if (!is_renderable_yuv)
+               info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
             break;
          case PIPE_BIND_DEPTH_STENCIL:
             info.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
@@ -1557,7 +1581,8 @@ zink_is_format_supported(struct pipe_screen *pscreen,
    } else {
       /* all other targets are texture-targets */
       if (bind & PIPE_BIND_RENDER_TARGET &&
-          !(props->optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
+          !(props->optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) &&
+          !is_renderable_yuv)
          return false;
 
       if (bind & PIPE_BIND_BLENDABLE &&

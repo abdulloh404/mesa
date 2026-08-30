@@ -961,8 +961,23 @@ find_good_mod(struct zink_screen *screen, VkImageCreateInfo *ici, const struct p
       VkImageUsageFlags usage = get_image_usage_for_feats(screen, feats, templ, bind, &need_extended);
       add_2d_view_flag(screen, templ, usage, &try_flags);
       ici->flags = try_flags;
-      assert(!need_extended);
-      if (try_usage_mutable(screen, ici, usage, modifiers[i])) {
+
+      assert(!need_extended || util_format_is_yuv(templ->format));
+      if (need_extended) {
+         /* MUTABLE_FORMAT_BIT under a modifier is only legal with a
+          * VkImageFormatListCreateInfo. setup_format_list() has already
+          * attached one for formats that need it; if none is present, skip
+          * this modifier and let the LINEAR fallback handle it.
+          */
+         if (!vk_find_struct_const(ici->pNext, IMAGE_FORMAT_LIST_CREATE_INFO))
+            continue;
+         try_flags |= VK_IMAGE_CREATE_EXTENDED_USAGE_BIT |
+                      VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+         ici->flags = try_flags;
+         usage = get_image_usage_for_feats(screen, UINT32_MAX, templ, bind, &need_extended);
+      }
+      bool ok = try_usage_mutable(screen, ici, usage, modifiers[i]);
+      if (ok) {
          found = true;
          *out_mod = modifiers[i];
          *out_usage = usage;
