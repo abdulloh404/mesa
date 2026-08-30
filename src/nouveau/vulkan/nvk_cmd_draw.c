@@ -252,6 +252,50 @@ nvk_push_draw_state_init(struct nvk_queue *queue, struct nv_push *p)
       P_INLINE_DATA(p, reg);
    }
 
+   /* We don't have many details on why this helps, but we were seeing nvidia
+    * emitting this pattern when enough depth clears were submitted to the
+    * driver. A depth_clear of 0.0f with an enabled depth test with GREATER was
+    * used to trigger this.
+    *
+    * It apparently makes ZCULL operate reliably on vertices with a position.z
+    * value below 0.25. Without this, ZCULL will simply not do anything on
+    * those.
+    *
+    * It does seem to cause performance regressions when executed on Ada or
+    * newer and nvidia never emits the sequence there as far as we know.
+    *
+    * Nvidia seems to set it once and never again.
+    *
+    * The registers are touched by nouveau's golden context initialization code
+    * setting the bits that are cleared here on most archs since Fermi.
+    *
+    * TODO: Even though nvidia seems to use heuristics to decider whether to do
+    *       this or not, we do it unconditionally until we find evidence that
+    *       it matters to not do this on affected architectures.
+    */
+   if (pdev->info.has_zcull_info &&
+       pdev->info.cls_eng3d >= MAXWELL_B && pdev->info.cls_eng3d < ADA_A) {
+      P_IMMD(p, NV9097, SET_ZCULL_DIR_FORMAT, {
+         .zdir = ZDIR_GREATER,
+         .zformat = ZFORMAT_ZF32_1,
+      });
+
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_SET_PRIV_REG));
+      P_INLINE_DATA(p, 0);
+      P_INLINE_DATA(p, 0x8);
+      P_INLINE_DATA(p, 0x4188fc);
+
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_SET_PRIV_REG));
+      P_INLINE_DATA(p, 0);
+      P_INLINE_DATA(p, 0x10000000);
+      P_INLINE_DATA(p, 0x418830);
+
+      P_IMMD(p, NV9097, SET_ZCULL_DIR_FORMAT, {
+         .zdir = ZDIR_LESS,
+         .zformat = ZFORMAT_ZF32_1,
+      });
+   }
+
    /* Set CONSERVATIVE_RASTER_STATE to an invalid value, to ensure the
     * hardware reg is always set the first time conservative rasterization
     * is enabled */
