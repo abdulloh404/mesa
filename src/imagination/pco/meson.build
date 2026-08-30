@@ -15,6 +15,7 @@ libpowervr_compiler_files = files(
   'pco_index.c',
   'pco_ir.c',
   'pco_legalize.c',
+  'pco_liveness.c',
   'pco_nir.c',
   'pco_nir_alu.c',
   'pco_nir_compute.c',

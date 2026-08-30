@@ -142,7 +142,8 @@ typedef struct PACKED _pco_ref {
    enum pco_ref_type type : 3; /** Reference type. */
    enum pco_reg_class reg_class : 4; /** Register class. */
 
-   unsigned _pad : 1;
+   /** Indicates this is the last reference to an SSA index */
+   unsigned kill : 1;
 } pco_ref;
 static_assert(sizeof(pco_ref) == 8, "sizeof(pco_ref) != 8");
 
@@ -304,6 +305,9 @@ typedef struct _pco_block {
    pco_func *parent_func; /** Parent function. */
    struct list_head instrs; /** Instruction/group list. */
    unsigned index; /** Block index. */
+
+   struct u_sparse_bitset live_in;
+   struct u_sparse_bitset live_out;
 } pco_block;
 
 /** PCO if cf construct. */
@@ -524,6 +528,9 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
 
 #define pco_foreach_cf_node_in_func(cf_node, func) \
    list_for_each_entry (pco_cf_node, cf_node, &(func)->body, link)
+
+#define pco_foreach_cf_node_in_func_rev(cf_node, func) \
+   list_for_each_entry_rev (pco_cf_node, cf_node, &(func)->body, link)
 
 #define pco_foreach_cf_node_in_func_structured(cf_node,           \
                                                cf_node_completed, \
@@ -1811,6 +1818,7 @@ bool pco_end(pco_shader *shader);
 bool pco_group_instrs(pco_shader *shader);
 bool pco_index(pco_shader *shader, bool skip_ssa);
 bool pco_opt_comp_only_vecs(pco_shader *shader);
+bool pco_liveness(pco_shader *shader);
 bool pco_nir_compute_instance_check(nir_shader *shader);
 bool pco_nir_link_clip_cull_vars(nir_shader *producer, nir_shader *consumer);
 bool pco_nir_link_multiview(nir_shader *producer,
