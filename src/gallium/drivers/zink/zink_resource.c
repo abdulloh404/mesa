@@ -2667,6 +2667,46 @@ resource_create(struct pipe_screen *pscreen,
    }
    if (res->obj->exportable)
       res->base.b.bind |= ZINK_BIND_DMABUF;
+
+   /* NV12: mesa/st reaches the chroma plane through pt->next. Build a
+    * lightweight UV-plane sibling resource sharing this VkImage (refcounted)
+    * with a PLANE_1 aspect, rather than a second VkImage. Needed for both
+    * allocated and imported resources (imports dropped the plane-1 stub).
+    */
+   if (templ->target != PIPE_BUFFER &&
+       zink_is_multiplane_yuv(templ->format) &&
+       !(modifiers_count > 0 && !whandle)) {
+      struct zink_resource *uv_res = struct_pool_alloc(&screen->resource_structs);
+      if (!uv_res) {
+         mesa_loge("ZINK: failed to allocate NV12 UV-plane sibling resource!");
+         return &res->base.b;
+      }
+      uv_res->import_uv_fd = -1;
+
+      struct pipe_resource uv_templ = *templ;
+      uv_templ.format = util_format_get_plane_format(templ->format, 1);
+      uv_templ.width0 = util_format_get_plane_width(templ->format, 1, templ->width0);
+      uv_templ.height0 = util_format_get_plane_height(templ->format, 1, templ->height0);
+      uv_templ.next = NULL;
+
+      uv_res->base.b = uv_templ;
+      threaded_resource_init(&uv_res->base.b, false);
+      pipe_reference_init(&uv_res->base.b.reference, 1);
+      uv_res->base.b.screen = pscreen;
+      uv_res->queue = VK_QUEUE_FAMILY_IGNORED;
+      uv_res->internal_format = uv_templ.format;
+      uv_res->format = zink_get_format(screen, uv_templ.format);
+      uv_res->linear = res->linear;
+      uv_res->aspect = VK_IMAGE_ASPECT_PLANE_1_BIT;
+      uv_res->layout = res->layout;
+      zink_resource_object_reference(screen, &uv_res->obj, res->obj);
+
+      struct pipe_resource **tail = &res->base.b.next;
+      while (*tail)
+         tail = &(*tail)->next;
+      *tail = &uv_res->base.b;
+   }
+
    if (templ->clientptr_heap) {
       assert(res->base.b.clientptr_heap == templ->clientptr_heap);
       res->base.b.clientptr_heap = NULL;
@@ -3195,7 +3235,8 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
     */
    if (placeholder_to_drop) {
       if (res->base.b.next == placeholder_to_drop) {
-         res->base.b.next = NULL;
+         res->base.b.next = placeholder_to_drop->next;
+         placeholder_to_drop->next = NULL;
       }
       pipe_resource_reference(&placeholder_to_drop, NULL);
    }

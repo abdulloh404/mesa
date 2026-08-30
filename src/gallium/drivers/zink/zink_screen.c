@@ -1100,6 +1100,7 @@ zink_init_screen_caps(struct zink_screen *screen)
       screen->info.props.limits.maxVertexInputBindingStride;
 
    caps->sampler_view_target = true;
+   caps->needs_split_planar_samplers = true;
 
    caps->vs_layer_viewport =
    caps->tes_layer_viewport =
