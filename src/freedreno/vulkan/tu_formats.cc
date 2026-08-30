@@ -197,6 +197,13 @@ tu_physical_device_get_format_properties(
          if (ycbcr_info->n_planes > 1) {
             optimal |= VK_FORMAT_FEATURE_2_COSITED_CHROMA_SAMPLES_BIT |
                        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT;
+            /* DISJOINT: only advertise for formats whose disjoint import
+             * path has been validated end-to-end. Currently that's NV12
+             * (covers both linear NV12 and NV12_Q08C UBWC — same format
+             * enum, modifier axis is orthogonal). Extend as other
+             * multi-plane YCbCr formats get validated. */
+            if (vk_format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM)
+               optimal |= VK_FORMAT_FEATURE_2_DISJOINT_BIT;
             if (physical_device->info->props.has_separate_chroma_filter)
                optimal |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT;
          }
@@ -254,6 +261,21 @@ tu_physical_device_get_format_properties(
 
       if (!vk_format_is_int(vk_format))
          optimal |= VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT;
+   }
+
+   /* Per Vulkan spec: "Formats requiring sampler YCbCr conversion must not
+    * provide COLOR_ATTACHMENT_BIT, COLOR_ATTACHMENT_BLEND_BIT,
+    * STORAGE_IMAGE_BIT, or BLIT_DST_BIT."  The HW supports rendering these
+    * (needed for GL_EXT_YUV_target via freedreno GL) but Vulkan must not
+    * advertise it.
+    */
+   if (ycbcr_info) {
+      optimal &= ~(VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT |
+                   VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT |
+                   VK_FORMAT_FEATURE_2_BLIT_DST_BIT |
+                   VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
+                   VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
+                   VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT);
    }
 
    /* All our depth formats support shadow comparisons. */
@@ -438,6 +460,11 @@ tu_GetPhysicalDeviceFormatProperties2(
          vk_outarray_append_typed(VkDrmFormatModifierPropertiesEXT, &out, mod_props) {
             mod_props->drmFormatModifier = DRM_FORMAT_MOD_QCOM_COMPRESSED;
             mod_props->drmFormatModifierPlaneCount = tu6_plane_count(format);
+            /* Advertise DISJOINT under QCOM_COMPRESSED: separate-BO UBWC is
+             * supported for sampling (fd6_view per-plane plane_iova) and
+             * rendering (tu6_emit_mrt's disjoint UBWC branch programs
+             * independent per-plane MRT bases without the ARRAY_PITCH delta
+             * bridge). */
             mod_props->drmFormatModifierTilingFeatures =
                pFormatProperties->formatProperties.optimalTilingFeatures;
          }
@@ -469,6 +496,7 @@ tu_GetPhysicalDeviceFormatProperties2(
          vk_outarray_append_typed(VkDrmFormatModifierProperties2EXT, &out, mod_props) {
             mod_props->drmFormatModifier = DRM_FORMAT_MOD_QCOM_COMPRESSED;
             mod_props->drmFormatModifierPlaneCount = tu6_plane_count(format);
+            /* See DISJOINT rationale above: separate-BO UBWC supported. */
             mod_props->drmFormatModifierTilingFeatures =
                props3->optimalTilingFeatures;
          }
@@ -550,7 +578,14 @@ tu_get_image_format_properties(
             const VkImageFormatListCreateInfo *format_list =
                vk_find_struct_const(info->pNext,
                                     IMAGE_FORMAT_LIST_CREATE_INFO);
-            if (!tu6_mutable_format_list_ubwc_compatible(physical_device->info,
+            /* Multiplane images (NV12, ycbcr) carry a format list of
+             * {full format, per-plane subformats}; that's the plane-view
+             * convention, not a reinterpretation, so skip the mutable-list
+             * UBWC compat check (which would spuriously reject it).
+             */
+            bool is_multiplane = vk_format_get_plane_count(info->format) > 1;
+            if (!is_multiplane &&
+                !tu6_mutable_format_list_ubwc_compatible(physical_device->info,
                                                          format_list))
                return VK_ERROR_FORMAT_NOT_SUPPORTED;
          }

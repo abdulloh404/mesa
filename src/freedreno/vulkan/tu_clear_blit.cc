@@ -2677,8 +2677,11 @@ tu_image_view_copy_blit(struct fdl6_view *iview,
    const struct fdl_layout *layout =
       &image->layout[tu6_plane_index(image->vk.format, aspect_mask)];
 
+   uint64_t base_iova =
+      tu_image_plane_iova(image, tu6_plane_index(image->vk.format, aspect_mask));
+
    const struct fdl_view_args args = {
-      .iova = image->iova,
+      .iova = base_iova,
       .base_miplevel = subres->mipLevel,
       .level_count = 1,
       .base_array_layer = subres->baseArrayLayer + layer,
@@ -5406,6 +5409,12 @@ tu_clear_sysmem_attachment(struct tu_cmd_buffer *cmd,
    if (!attachment->clear_mask)
       return;
 
+   if (tu6_format_is_yuv_render_target(attachment->format)) {
+      /* NV12 RT: no LOAD_OP_CLEAR (no usable 2D dest view; see tu6_emit_mrt).
+       * Apps must fully overwrite the attachment from the fragment shader. */
+      return;
+   }
+
    if (attachment->format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
       if (attachment->clear_mask & VK_IMAGE_ASPECT_DEPTH_BIT) {
          clear_sysmem_attachment<CHIP>(cmd, cs, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -6224,6 +6233,15 @@ tu_choose_gmem_layout(struct tu_cmd_buffer *cmd)
          cmd->state.gmem_layout = TU_GMEM_LAYOUT_AVOID_CCU;
       if (att->will_be_resolved && !blit_can_resolve(att->format))
          cmd->state.gmem_layout = TU_GMEM_LAYOUT_AVOID_CCU;
+      if (tu6_format_is_yuv_render_target(att->format) &&
+          !cmd->state.rp.disable_gmem) {
+         /* GL_EXT_YUV_target NV12 render target: tu6_emit_mrt() and
+          * tu_clear_sysmem_attachment() only support this format via
+          * sysmem rendering (no GMEM tiling, no UBWC).
+          */
+         cmd->state.rp.disable_gmem = true;
+         cmd->state.rp.gmem_disable_reason = "GL_EXT_YUV_target NV12 render target";
+      }
    }
 
    for (unsigned i = 0; i < cmd->state.pass->subpass_count; i++) {
