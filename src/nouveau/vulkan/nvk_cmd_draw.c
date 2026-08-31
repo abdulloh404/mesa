@@ -1168,6 +1168,31 @@ nvk_vk_format_to_zcull_format(VkFormat format) {
    }
 }
 
+void nvk_mme_zcull_clear(struct mme_builder *b)
+{
+   uint32_t clear_zcull_region;
+   struct mme_value depth_clear_value = mme_load(b);
+
+   V_NV9097_CLEAR_ZCULL_REGION(clear_zcull_region, {
+      .z_enable = true,
+      .stencil_enable = false,
+      .use_clear_rect = false,
+      .use_rt_array_index = false,
+      .make_conservative = true,
+   });
+
+   mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
+   mme_emit(b, depth_clear_value);
+   mme_mthd(b, NV9097_CLEAR_ZCULL_REGION);
+   mme_emit(b, mme_imm(clear_zcull_region));
+}
+
+void nvk_mme_zcull_load(struct mme_builder *b)
+{
+   mme_mthd(b, NV9097_LOAD_ZCULL);
+   mme_emit(b, mme_zero());
+}
+
 VKAPI_ATTR void VKAPI_CALL
 nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
                       const VkRenderingInfo *pRenderingInfo)
@@ -1689,22 +1714,16 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
                pRenderingInfo->pDepthAttachment->clearValue.depthStencil.depth;
             FALLTHROUGH;
          case VK_ATTACHMENT_LOAD_OP_DONT_CARE:
-            p = nvk_cmd_buffer_push(cmd, 4);
-            P_IMMD(p, NV9097, SET_Z_CLEAR_VALUE, fui(depth));
-
-            P_IMMD(p, NV9097, CLEAR_ZCULL_REGION, {
-               .z_enable = true,
-               .stencil_enable = false,
-               .use_clear_rect = false,
-               .use_rt_array_index = false,
-               .make_conservative = true,
-            });
+            p = nvk_cmd_buffer_push(cmd, 2);
+            P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_ZCULL_CLEAR));
+            P_INLINE_DATA(p, fui(depth));
             break;
 
          case VK_ATTACHMENT_LOAD_OP_LOAD:
             assert(zcull_plane);
             p = nvk_cmd_buffer_push(cmd, 2);
-            P_IMMD(p, NV9097, LOAD_ZCULL, 0);
+            P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_ZCULL_LOAD));
+            P_INLINE_DATA(p, 0);
             break;
 
          default:
@@ -1786,6 +1805,12 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
    /* TODO: Attachment clears */
 }
 
+void nvk_mme_zcull_store(struct mme_builder *b)
+{
+   mme_mthd(b, NV9097_STORE_ZCULL);
+   mme_emit(b, mme_zero());
+}
+
 VKAPI_ATTR void VKAPI_CALL
 nvk_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
                         const VkRenderingEndInfoKHR *pRenderingEndInfo)
@@ -1797,7 +1822,8 @@ nvk_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
    if (zcull_plane &&
        render->depth_att.store_op == VK_ATTACHMENT_STORE_OP_STORE) {
       struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
-      P_IMMD(p, NV9097, STORE_ZCULL, 0);
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_ZCULL_STORE));
+      P_INLINE_DATA(p, 0);
    }
 
    if (!(render->flags & VK_RENDERING_SUSPENDING_BIT)) {
