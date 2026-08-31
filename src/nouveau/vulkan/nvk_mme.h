@@ -46,6 +46,7 @@ enum nvk_mme {
    NVK_MME_DRAW_MESH,
    NVK_MME_DRAW_MESH_INDIRECT,
    NVK_MME_DRAW_MESH_INDIRECT_COUNT,
+   NVK_MME_Z_UPDATE_CLEAR,
    NVK_MME_ZCULL_CLEAR,
    NVK_MME_ZCULL_LOAD,
    NVK_MME_ZCULL_STORE,
@@ -282,6 +283,7 @@ void nvk_mme_set_statistics_counters(struct mme_builder *b);
 void nvk_mme_draw_mesh(struct mme_builder *b);
 void nvk_mme_draw_mesh_indirect(struct mme_builder *b);
 void nvk_mme_draw_mesh_indirect_count(struct mme_builder *b);
+void nvk_mme_z_update_clear(struct mme_builder *b);
 void nvk_mme_zcull_clear(struct mme_builder *b);
 void nvk_mme_zcull_load(struct mme_builder *b);
 void nvk_mme_zcull_store(struct mme_builder *b);
