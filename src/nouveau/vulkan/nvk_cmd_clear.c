@@ -173,8 +173,8 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
    bool clear_depth = false, clear_stencil = false;
    for (uint32_t i = 0; i < attachmentCount; i++) {
       if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) {
-         P_IMMD(p, NV9097, SET_Z_CLEAR_VALUE,
-                fui(pAttachments[i].clearValue.depthStencil.depth));
+         P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_Z_UPDATE_CLEAR));
+         P_INLINE_DATA(p, fui(pAttachments[i].clearValue.depthStencil.depth));
          clear_depth = true;
       }
 
@@ -218,6 +218,14 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
       P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_UPDATE_WINDOW_CLIP));
       P_INLINE_DATA(p, 1);
    }
+}
+
+void nvk_mme_z_update_clear(struct mme_builder *b)
+{
+   struct mme_value clear_value = mme_load(b);
+
+   mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
+   mme_emit(b, clear_value);
 }
 
 static VkImageViewType
