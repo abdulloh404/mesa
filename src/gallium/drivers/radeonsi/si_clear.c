@@ -113,20 +113,31 @@ static bool si_alloc_separate_cmask(struct si_screen *sscreen, struct si_texture
 }
 
 static bool si_set_clear_color(struct si_texture *tex, enum pipe_format surface_format,
-                               const union pipe_color_union *color)
+                               const union pipe_color_union *color, bool is_gfx13_fast_clear)
 {
    union util_color uc;
 
    memset(&uc, 0, sizeof(uc));
 
    if (tex->surface.bpe == 16) {
-      /* DCC fast clear only:
-       *   CLEAR_WORD0 = R = G = B
-       *   CLEAR_WORD1 = A
-       */
-      assert(color->ui[0] == color->ui[1] && color->ui[0] == color->ui[2]);
-      uc.ui[0] = color->ui[0];
-      uc.ui[1] = color->ui[3];
+      if (is_gfx13_fast_clear) {
+         /* GFX13 CB render fast clear: the clear-word registers store a
+          * repeated 64-bit pattern across the 128-bit pixel, i.e.
+          *   CLEAR_WORD0 = R = B
+          *   CLEAR_WORD1 = G = A
+          */
+         assert(color->ui[0] == color->ui[2] && color->ui[1] == color->ui[3]);
+         uc.ui[0] = color->ui[0];
+         uc.ui[1] = color->ui[1];
+      } else {
+         /* Pre-GFX13 DCC fast clear only:
+          *   CLEAR_WORD0 = R = G = B
+          *   CLEAR_WORD1 = A
+          */
+         assert(color->ui[0] == color->ui[1] && color->ui[0] == color->ui[2]);
+         uc.ui[0] = color->ui[0];
+         uc.ui[1] = color->ui[3];
+      }
    } else {
       util_pack_color_union(surface_format, &uc, color);
    }
@@ -730,7 +741,7 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
       /* There are no clear color registers on GFX11. */
       assert(sctx->gfx_level < GFX11);
 
-      if (si_set_clear_color(tex, fb->cbufs[i].format, color) || need_dirtying_fb) {
+      if (si_set_clear_color(tex, fb->cbufs[i].format, color, false) || need_dirtying_fb) {
          sctx->framebuffer.dirty_cbufs |= 1 << i;
          si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
       }
@@ -1117,8 +1128,17 @@ static void gfx12_clear(struct pipe_context *ctx, unsigned buffers,
          struct si_texture *tex = (struct si_texture *)fb->cbufs[0].texture;
          gfx13_fast_clear = tex && tex->surface.u.gfx9.color.gfx13_render_fast_clear_allowed;
 
+         /* GFX13's CB clear-word registers store a repeated 64-bit pattern across
+          * the 128-bit pixel ({WORD0,WORD1,WORD0,WORD1}), so for R,G,B,A channel
+          * order the hardware can only fast-clear colors where R==B && G==A --
+          * not the older R==G==B model. Fall back to a regular clear otherwise.
+          */
+         if (gfx13_fast_clear && tex->surface.bpe == 16 &&
+             (color->ui[0] != color->ui[2] || color->ui[1] != color->ui[3]))
+            gfx13_fast_clear = false;
+
          if (gfx13_fast_clear &&
-             si_set_clear_color(tex, fb->cbufs[0].format, color)) {
+             si_set_clear_color(tex, fb->cbufs[0].format, color, true)) {
             sctx->framebuffer.dirty_cbufs |= 1;
             si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
          }

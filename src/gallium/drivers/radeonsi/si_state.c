@@ -3251,7 +3251,14 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          gfx12_set_context_reg(R_028C84_CB_COLOR0_FMASK + i * 0x3C, cb_surf.cb_color_fmask);
          gfx12_set_context_reg(R_028E80_CB_COLOR0_FMASK_BASE_EXT + i * 4, cb_surf.cb_color_fmask >> 32);
 
-         /* The render fast clear only applies to MRT0. */
+         /* The render fast clear only applies to MRT0.
+          * - For 8-32bpp, the whole pixel fits in CLEAR_WORD0 alone.
+          * - For 64bpp, the pixel value fits in CLEAR_WORD0 and CLEAR_WORD1.
+          * - For 128bpp, the pixel is 128 bits but there are only two 32-bit
+          *   clear words, so the hardware repeats them across the pixel
+          *   ({WORD0 = R,WORD1 = G, WORD0 = B, WORD1 = A}), which for R,G,B,A channel order means
+          *   R=B=CLEAR_WORD0, G=A=CLEAR_WORD1.
+          */
          if (i == 0 && tex->surface.u.gfx9.color.gfx13_render_fast_clear_allowed) {
             gfx12_set_context_reg(R_028C8C_CB_COLOR0_CLEAR_WORD0, tex->color_clear_value[0]);
             if (tex->surface.bpe >= 8)
