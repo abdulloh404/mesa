@@ -519,6 +519,28 @@ lower_cmat_muladd(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat_a,
 }
 
 static nir_def *
+shuffle_16x8(nir_builder *b, nir_def *cmat,
+             nir_def *lane0, nir_def *lane1, nir_def *cond)
+{
+   nir_def *xy = nir_channels(b, cmat, 0x3);
+   nir_def *zw = nir_channels(b, cmat, 0xc);
+
+   nir_def *xy0 = nir_shuffle(b, xy, lane0);
+   nir_def *zw0 = nir_shuffle(b, xy, lane1);
+   nir_def *xy1 = nir_shuffle(b, zw, lane0);
+   nir_def *zw1 = nir_shuffle(b, zw, lane1);
+
+   xy = nir_bcsel(b, cond, xy0, xy1);
+   zw = nir_bcsel(b, cond, zw0, zw1);
+
+   return nir_vec4(b,
+                   nir_channel(b, xy, 0),
+                   nir_channel(b, xy, 1),
+                   nir_channel(b, zw, 0),
+                   nir_channel(b, zw, 1));
+}
+
+static nir_def *
 lower_cmat_convert(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat,
                    struct glsl_cmat_description a_desc,
                    struct glsl_cmat_description d_desc)
@@ -569,23 +591,7 @@ lower_cmat_convert(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat,
       nir_def *cond = nir_ieq_imm(b, nir_iand_imm(b, lane_id, compare), 0);
 
       if (cmat->num_components == 4) {
-         nir_def *xy = nir_channels(b, cmat, 0x3);
-         nir_def *zw = nir_channels(b, cmat, 0xc);
-
-         nir_def *xy0 = nir_shuffle(b, xy, lane0);
-         nir_def *zw0 = nir_shuffle(b, xy, lane1);
-         nir_def *xy1 = nir_shuffle(b, zw, lane0);
-         nir_def *zw1 = nir_shuffle(b, zw, lane1);
-
-         xy = nir_bcsel(b, cond, xy0, xy1);
-         zw = nir_bcsel(b, cond, zw0, zw1);
-
-         cmat = nir_vec4(b,
-            nir_channel(b, xy, 0),
-            nir_channel(b, xy, 1),
-            nir_channel(b, zw, 0),
-            nir_channel(b, zw, 1)
-         );
+         cmat = shuffle_16x8(b, cmat, lane0, lane1, cond);
       } else if (cmat->num_components == 8 && a_layout == NAK_MAT_16x16) {
          nir_def *abcd = nir_channels(b, cmat, 0x0f);
          nir_def *efgh = nir_channels(b, cmat, 0xf0);
