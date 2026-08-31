@@ -1723,7 +1723,11 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
 
             p = nvk_cmd_buffer_push(cmd, 3);
             V_NV9097_SET_ZCULL_DIR_FORMAT(zcull_dir_format, {
-               .zdir = ZDIR_LESS,
+               /* Nvidia uses GREATER when the clear value is below 0.5 and
+                * LESS otherwise. This also makes sense as Zcull only operates
+                * towards a single direction.
+                */
+               .zdir = depth >= 0.5f ? ZDIR_LESS : ZDIR_GREATER,
                .zformat = nvk_vk_format_to_zcull_format(fmt),
             });
             P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_ZCULL_CLEAR));
