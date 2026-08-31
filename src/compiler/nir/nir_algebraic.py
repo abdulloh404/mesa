@@ -1516,6 +1516,7 @@ class AlgebraicPass(object):
 
         self.tests = []
         xform_name_set = set()
+        seen_patterns = set()
 
         xform_index = 0
 
@@ -1530,6 +1531,15 @@ class AlgebraicPass(object):
                     print('', file=sys.stderr)
                     error = True
                     continue
+
+            # Simplistic check for duplicates:
+            pattern_key = (str(xform.search), xform.condition)
+            if pattern_key in seen_patterns:
+                print("Duplicate pattern found: {} => {} ({})".format(
+                    xform.search, xform.replace, xform.condition), file=sys.stderr)
+                error = True
+                continue
+            seen_patterns.add(pattern_key)
 
             self.xforms.append(xform)
             if xform.search.opcode in conv_opcode_types:
