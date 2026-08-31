@@ -177,9 +177,14 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
          if (fmt == VK_FORMAT_UNDEFINED)
             continue;
 
+         float depth = pAttachments[i].clearValue.depthStencil.depth;
          uint32_t zcull_dir_format;
          V_NV9097_SET_ZCULL_DIR_FORMAT(zcull_dir_format, {
-            .zdir = ZDIR_LESS,
+            /* Nvidia uses GREATER when the clear value is below 0.5 and LESS
+             * otherwise. This also makes sense as Zcull only operates towards a
+             * single direction.
+             */
+            .zdir = depth >= 0.5f ? ZDIR_LESS : ZDIR_GREATER,
             .zformat = nvk_vk_format_to_zcull_format(fmt),
          });
 
