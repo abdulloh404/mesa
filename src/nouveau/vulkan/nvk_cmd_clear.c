@@ -152,7 +152,7 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    const struct vk_dynamic_graphics_state *dyn = &cmd->vk.dynamic_graphics_state;
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 4 + attachmentCount * 4);
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 4 + attachmentCount * 5);
 
    P_IMMD(p, NV9097, SET_CLEAR_SURFACE_CONTROL, {
       .respect_stencil_mask   = RESPECT_STENCIL_MASK_FALSE,
@@ -177,8 +177,15 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
          if (fmt == VK_FORMAT_UNDEFINED)
             continue;
 
+         uint32_t zcull_dir_format;
+         V_NV9097_SET_ZCULL_DIR_FORMAT(zcull_dir_format, {
+            .zdir = ZDIR_LESS,
+            .zformat = nvk_vk_format_to_zcull_format(fmt),
+         });
+
          P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_Z_UPDATE_CLEAR));
          P_INLINE_DATA(p, fui(pAttachments[i].clearValue.depthStencil.depth));
+         P_INLINE_DATA(p, zcull_dir_format);
          clear_depth = true;
       }
 
@@ -231,14 +238,18 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
 void nvk_mme_z_update_clear(struct mme_builder *b)
 {
    struct mme_value clear_value = mme_load(b);
+   struct mme_value zdir_format = mme_load(b);
 
    mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
    mme_emit(b, clear_value);
+   mme_mthd(b, NV9097_SET_ZCULL_DIR_FORMAT);
+   mme_emit(b, zdir_format);
 
    if (b->devinfo->cls_eng3d < TURING_A)
       return;
 
    nvk_mme_dwrite(b, Z_CLEAR_DEPTH_VALUE, clear_value);
+   nvk_mme_dwrite(b, ZCULL_DIR_FORMAT, zdir_format);
 }
 
 static VkImageViewType
