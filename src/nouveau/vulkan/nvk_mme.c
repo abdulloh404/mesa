@@ -40,6 +40,9 @@ static const nvk_mme_builder_func mme_builders[NVK_MME_COUNT] = {
    [NVK_MME_DRAW_MESH]                     = nvk_mme_draw_mesh,
    [NVK_MME_DRAW_MESH_INDIRECT]            = nvk_mme_draw_mesh_indirect,
    [NVK_MME_DRAW_MESH_INDIRECT_COUNT]      = nvk_mme_draw_mesh_indirect_count,
+   [NVK_MME_ZCULL_CLEAR]                   = nvk_mme_zcull_clear,
+   [NVK_MME_ZCULL_LOAD]                    = nvk_mme_zcull_load,
+   [NVK_MME_ZCULL_STORE]                   = nvk_mme_zcull_store,
 };
 
 static const struct nvk_mme_test_case *mme_tests[NVK_MME_COUNT] = {
