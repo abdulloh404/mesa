@@ -1064,7 +1064,9 @@ tu6_emit_mrt(struct tu_cmd_buffer *cmd,
          crb.add(A6XX_RB_MRT_PITCH(uv_remapped, uv_pitch));
          crb.add(A6XX_RB_MRT_ARRAY_PITCH(uv_remapped, uv_array_pitch));
          crb.add(A6XX_RB_MRT_BASE(uv_remapped, .qword = uv_addr));
-         crb.add(A6XX_RB_MRT_BASE_GMEM(uv_remapped, 0));
+         crb.add(A6XX_RB_MRT_BASE_GMEM(
+            uv_remapped, tu_attachment_gmem_offset_uv(
+                            cmd, &cmd->state.pass->attachments[a], 0)));
          crb.add(A6XX_SP_PS_MRT_REG(uv_remapped,
             .color_format = (enum a6xx_format) 0,
          ));
@@ -7215,6 +7217,7 @@ tu7_emit_subpass_clear(struct tu_cmd_buffer *cmd, struct tu_resolve_group *resol
    for (uint32_t i = 0; i < cmd->state.pass->attachment_count; ++i) {
       struct tu_render_pass_attachment *att =
          &cmd->state.pass->attachments[i];
+      /* NV12 render targets have no GMEM clear path; apps must fully overwrite. */
       if (tu6_format_is_yuv_render_target(att->format))
          continue;
       if (att->clear_mask && att->first_subpass_idx == subpass_idx) {
