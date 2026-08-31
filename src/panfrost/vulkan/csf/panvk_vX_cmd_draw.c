@@ -1222,6 +1222,14 @@ get_tiler_desc(struct panvk_cmd_buffer *cmdbuf)
 
    struct cs_builder *b =
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
+
+   {
+      /* The tiler heap is shared across render passes; wait for our own
+       * prior async tiling work to retire before reprogramming it. */
+      struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
+      cs_wait_slots(b, dev->csf.sb.all_iters_mask);
+   }
+
    struct panvk_physical_device *phys_dev =
       to_panvk_physical_device(cmdbuf->vk.base.device->physical);
    const bool tracing_enabled = PANVK_DEBUG(TRACE);
