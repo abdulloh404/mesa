@@ -173,12 +173,20 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
    bool clear_depth = false, clear_stencil = false;
    for (uint32_t i = 0; i < attachmentCount; i++) {
       if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) {
+         VkFormat fmt = cmd->state.gfx.render.depth_att.vk_format;
+         if (fmt == VK_FORMAT_UNDEFINED)
+            continue;
+
          P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_Z_UPDATE_CLEAR));
          P_INLINE_DATA(p, fui(pAttachments[i].clearValue.depthStencil.depth));
          clear_depth = true;
       }
 
       if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) {
+         VkFormat fmt = cmd->state.gfx.render.depth_att.vk_format;
+         if (fmt == VK_FORMAT_UNDEFINED)
+            continue;
+
          P_IMMD(p, NV9097, SET_STENCIL_CLEAR_VALUE,
                 pAttachments[i].clearValue.depthStencil.stencil & 0xff);
          clear_stencil = true;
