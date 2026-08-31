@@ -50,6 +50,7 @@ static const struct debug_control panvk_debug_options[] = {
    {"coherent_before_cached", PANVK_DEBUG_COHERENT_BEFORE_CACHED},
    {"no_extended_va_range", PANVK_DEBUG_NO_EXTENDED_VA_RANGE},
    {"hsr_prepass", PANVK_DEBUG_HSR_PREPASS},
+   {"enable_logging", PANVK_DEBUG_ENABLE_LOGGING},
    {NULL, 0},
 };
 
@@ -253,6 +254,8 @@ panvk_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
       .priv = &instance->vk.alloc,
    };
 
+   instance->vk.enable_debug_logging = PANVK_DEBUG(ENABLE_LOGGING);
+   vk_log_init_u_debug_callback(&instance->vk.base, &instance->kmod.logger);
    instance->vk.physical_devices.try_create_for_drm =
       panvk_physical_device_try_create;
    instance->vk.physical_devices.destroy = panvk_destroy_physical_device;

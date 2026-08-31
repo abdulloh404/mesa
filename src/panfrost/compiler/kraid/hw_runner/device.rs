@@ -86,8 +86,8 @@ impl Device {
                 ));
             }
 
-            let dev =
-                pan_kmod_dev_create(drm_fd, PAN_KMOD_DEV_FLAG_OWNS_FD, null());
+            let dev = pan_kmod_dev_create(drm_fd, PAN_KMOD_DEV_FLAG_OWNS_FD,
+                                          null(), null());
 
             let Some(dev) = NonNull::new(dev) else {
                 drop(OwnedFd::from_raw_fd(drm_fd));

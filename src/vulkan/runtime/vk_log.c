@@ -33,6 +33,7 @@
 
 #include "util/ralloc.h"
 #include "util/log.h"
+#include "util/u_debug.h"
 
 static struct vk_device *
 vk_object_to_device(struct vk_object_base *obj)
@@ -81,7 +82,7 @@ __vk_log_impl(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
               const char *file,
               int line,
               const char *format,
-              ...)
+              va_list va)
 {
    struct vk_instance *instance = NULL;
    struct vk_object_base **objects = NULL;
@@ -119,12 +120,9 @@ __vk_log_impl(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
       return;
 #endif
 
-   va_list va;
    char *message = NULL;
 
-   va_start(va, format);
    message = ralloc_vasprintf(NULL, format, va);
-   va_end(va);
 
    char *message_idname = ralloc_asprintf(NULL, "%s:%d", file, line);
 
@@ -377,4 +375,74 @@ __vk_errorf(const void *_obj, VkResult error,
    va_end(va);
 
    return result;
+}
+
+static VkDebugUtilsMessageSeverityFlagBitsEXT
+to_vk_severity(enum util_debug_type type)
+{
+   switch (type) {
+   case UTIL_DEBUG_TYPE_OUT_OF_MEMORY:
+   case UTIL_DEBUG_TYPE_ERROR:
+      return VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+
+   case UTIL_DEBUG_TYPE_INFO:
+   case UTIL_DEBUG_TYPE_SHADER_INFO:
+   case UTIL_DEBUG_TYPE_PERF_INFO:
+   case UTIL_DEBUG_TYPE_FALLBACK:
+   case UTIL_DEBUG_TYPE_CONFORMANCE:
+   default:
+      return VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT;
+   }
+}
+
+static VkDebugUtilsMessageTypeFlagsEXT
+to_vk_type(enum util_debug_type type)
+{
+   switch (type) {
+   case UTIL_DEBUG_TYPE_PERF_INFO:
+      return VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+
+   case UTIL_DEBUG_TYPE_OUT_OF_MEMORY:
+   case UTIL_DEBUG_TYPE_ERROR:
+   case UTIL_DEBUG_TYPE_INFO:
+   case UTIL_DEBUG_TYPE_SHADER_INFO:
+   case UTIL_DEBUG_TYPE_FALLBACK:
+   case UTIL_DEBUG_TYPE_CONFORMANCE:
+   default:
+      return VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT;
+   }
+}
+
+static void u_dbg_msg(void *data,
+                      unsigned *id,
+                      enum util_debug_type type,
+                      const char *file, int line,
+                      const char *fmt,
+                      va_list args)
+{
+   struct vk_object_base *object = (struct vk_object_base *)data;
+   struct vk_instance *instance = vk_object_to_instance(object);
+
+   if (object && !object->client_visible)
+      object = NULL;
+
+   if (!object) {
+      __vk_log_impl(to_vk_severity(type), to_vk_type(type),
+                    VK_LOG_NO_OBJS(instance),
+                    file, line, fmt, args);
+   } else {
+      __vk_log_impl(to_vk_severity(type), to_vk_type(type),
+                    VK_LOG_OBJS(object),
+                    file, line, fmt, args);
+   }
+}
+
+void
+vk_log_init_u_debug_callback(struct vk_object_base *object,
+                             struct util_debug_callback *u_dbg_cb)
+{
+   *u_dbg_cb = (struct util_debug_callback) {
+      .debug_message = u_dbg_msg,
+      .data = object,
+   };
 }

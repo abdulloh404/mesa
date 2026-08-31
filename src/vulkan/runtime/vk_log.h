@@ -20,6 +20,8 @@
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
+#ifndef VK_LOG_H
+#define VK_LOG_H
 
 #include "vk_instance.h"
 #include "vk_enum_to_str.h"
@@ -62,12 +64,7 @@ extern "C" {
             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,            \
             objects_macro, __FILE__, __LINE__, format, ## __VA_ARGS__)
 
-#define __vk_log(severity, type, object_count,                          \
-                 objects_or_instance, file, line, format, ...)          \
-   __vk_log_impl(severity, type, object_count, objects_or_instance,     \
-                 file, line, format, ## __VA_ARGS__)
-
-void PRINTFLIKE(7, 8)
+void
 __vk_log_impl(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
               VkDebugUtilsMessageTypeFlagsEXT types,
               int object_count,
@@ -75,7 +72,24 @@ __vk_log_impl(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
               const char *file,
               int line,
               const char *format,
-              ...);
+              va_list va);
+
+static inline void PRINTFLIKE(7, 8)
+__vk_log(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+         VkDebugUtilsMessageTypeFlagsEXT type,
+         int object_count,
+         const void **objects_or_instance,
+         const char *file,
+         int line,
+         const char *format, ...)
+{
+   va_list va;
+
+   va_start(va, format);
+   __vk_log_impl(severity, type, object_count, objects_or_instance,
+                 file, line, format, va);
+   va_end(va);
+}
 
 #define vk_error(obj, error) \
    __vk_errorf(obj, error, __FILE__, __LINE__, NULL)
@@ -114,6 +128,15 @@ __vk_errorf(const void *_obj, VkResult error,
                 vk_StructureType_to_str(_type), _type);                        \
    } while (0)
 
+struct util_debug_callback;
+struct vk_object_base;
+
+void
+vk_log_init_u_debug_callback(struct vk_object_base *object,
+                             struct util_debug_callback *u_dbg_cb);
+
 #ifdef __cplusplus
 }
 #endif
+
+#endif /* VK_LOG_H */

@@ -63,16 +63,17 @@ _debug_vprintf(const char *format, va_list ap)
 
 
 void
-_util_debug_message(struct util_debug_callback *cb,
+_util_debug_message(const struct util_debug_callback *cb,
                     unsigned *id,
                     enum util_debug_type type,
+                    const char *file, int line,
                     const char *fmt, ...)
 {
    if (!cb || !cb->debug_message)
       return;
    va_list args;
    va_start(args, fmt);
-   cb->debug_message(cb->data, id, type, fmt, args);
+   cb->debug_message(cb->data, id, type, file, line, fmt, args);
    va_end(args);
 }
 

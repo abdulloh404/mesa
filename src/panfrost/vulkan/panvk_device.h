@@ -64,6 +64,7 @@ struct panvk_device {
       struct pan_kmod_vm *vm;
       struct pan_kmod_dev *dev;
       struct pan_kmod_allocator allocator;
+      struct util_debug_callback logger;
    } kmod;
 
    struct panvk_priv_bo *tiler_heap;

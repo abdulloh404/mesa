@@ -67,7 +67,7 @@ pan_perf_create(int fd)
       return NULL;
    }
 
-   perf->dev = pan_kmod_dev_create(fd, 0, NULL);
+   perf->dev = pan_kmod_dev_create(fd, 0, NULL, NULL);
    if (!perf->dev) {
       mesa_loge("Could not create kmod device");
       goto err_destroy_perf;

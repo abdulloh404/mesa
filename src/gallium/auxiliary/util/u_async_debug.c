@@ -33,6 +33,7 @@
 
 static void
 u_async_debug_message(void *data, unsigned *id, enum util_debug_type type,
+                      const char *file, int line,
                       const char *fmt, va_list args)
 {
    struct util_async_debug_callback *adbg = data;
@@ -103,7 +104,12 @@ _u_async_debug_drain(struct util_async_debug_callback *adbg,
    for (unsigned i = 0; i < adbg->count; ++i) {
       const struct util_debug_message *msg = &adbg->messages[i];
 
-      _util_debug_message(dst, msg->id, msg->type, "%s", msg->msg);
+      /* File/line info are pretty much useless, but saving the file
+       * string in util_debug_message might be problematic if the string
+       * goes away because of a dlclose(), so let's stay on the safe
+       * side until someone needs async and accurate source location. */
+      _util_debug_message(dst, msg->id, msg->type, __FILE__, __LINE__,
+			  "%s", msg->msg);
 
       free(msg->msg);
    }
