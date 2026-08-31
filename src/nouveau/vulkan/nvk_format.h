@@ -11,6 +11,8 @@
 #include "util/format/u_formats.h"
 #include "nv_device_info.h"
 
+#include "cl9097.h"
+
 struct nvk_physical_device;
 
 #define NVK_VA_BIT_WIDTH_NONE 0
@@ -45,6 +47,23 @@ nvk_format_to_pipe_format(VkFormat vkformat)
       return PIPE_FORMAT_R16G16_UNORM;
    default:
       return vk_format_to_pipe_format(vkformat);
+   }
+}
+
+static inline uint32_t
+nvk_vk_format_to_zcull_format(VkFormat format)
+{
+   switch (format) {
+   case VK_FORMAT_D32_SFLOAT:
+   case VK_FORMAT_D32_SFLOAT_S8_UINT:
+      return NV9097_SET_ZCULL_DIR_FORMAT_ZFORMAT_ZF32_1;
+   case VK_FORMAT_D16_UNORM:
+   case VK_FORMAT_D24_UNORM_S8_UINT:
+   case VK_FORMAT_X8_D24_UNORM_PACK32:
+      return NV9097_SET_ZCULL_DIR_FORMAT_ZFORMAT_FP;
+   default:
+      assert(!"Unknown depth format");
+      return NV9097_SET_ZCULL_DIR_FORMAT_ZFORMAT_ZF32_1;
    }
 }
 

@@ -1152,22 +1152,6 @@ nvk_get_zcull_plane(struct nvk_rendering_state *render) {
    return NULL;
 }
 
-static uint32_t
-nvk_vk_format_to_zcull_format(VkFormat format) {
-   switch (format) {
-      case VK_FORMAT_D32_SFLOAT:
-      case VK_FORMAT_D32_SFLOAT_S8_UINT:
-         return NV9097_SET_ZCULL_DIR_FORMAT_ZFORMAT_ZF32_1;
-      case VK_FORMAT_D16_UNORM:
-      case VK_FORMAT_D24_UNORM_S8_UINT:
-      case VK_FORMAT_X8_D24_UNORM_PACK32:
-         return NV9097_SET_ZCULL_DIR_FORMAT_ZFORMAT_FP;
-      default:
-         assert(!"Unknown depth format");
-         return NV9097_SET_ZCULL_DIR_FORMAT_ZFORMAT_ZF32_1;
-   }
-}
-
 void nvk_mme_zcull_clear(struct mme_builder *b)
 {
    uint32_t clear_zcull_region;
