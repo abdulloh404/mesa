@@ -34,6 +34,7 @@ enum etna_job_type {
 enum etna_ml_tp_type {
    ETNA_ML_TP_TRANSPOSE,
    ETNA_ML_TP_DETRANSPOSE,
+   ETNA_ML_TP_MATRIX_TRANSPOSE,
    ETNA_ML_TP_RESHUFFLE,
    ETNA_ML_TP_PAD,
    ETNA_ML_TP_RELU,

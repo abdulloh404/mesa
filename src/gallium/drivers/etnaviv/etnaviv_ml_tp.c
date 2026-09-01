@@ -400,6 +400,26 @@ create_copy_config(struct etna_ml_subgraph *subgraph,
    return bo;
 }
 
+static struct etna_bo *
+create_matrix_transpose_config(struct etna_ml_subgraph *subgraph,
+                               const struct etna_operation *operation)
+{
+   struct etna_operation slice = *operation;
+   slice.input_width = 1;
+   slice.input_height = operation->input_width;
+   slice.input_channels = operation->input_height;
+
+   struct etna_bo *bo = create_transpose_config(subgraph, &slice);
+   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
+   struct etna_tp_params *map = etna_bo_map(bo);
+   map->in_image_base_address += operation->view_offset;
+   map->out_image_base_address += operation->view_offset;
+   map->no_flush = 0;
+   etna_bo_cpu_fini(bo);
+
+   return bo;
+}
+
 static unsigned
 split_reshuffle(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned tp_core, unsigned tp_cores_used, unsigned *in_dims, unsigned *out_dims, unsigned *pad_x_out, unsigned *pad_y_out)
 {
@@ -987,6 +1007,35 @@ etna_ml_lower_detranspose(struct etna_ml_subgraph *subgraph,
 }
 
 void
+etna_ml_lower_matrix_transpose(struct etna_ml_subgraph *subgraph,
+                               const struct pipe_tensor *input_tensor,
+                               const struct pipe_tensor *output_tensor,
+                               struct etna_operation *operation)
+{
+   operation->type = ETNA_JOB_TYPE_TP;
+   operation->tp_type = ETNA_ML_TP_MATRIX_TRANSPOSE;
+   operation->input_count = 1;
+   operation->input_width = input_tensor->dims[2];
+   operation->input_height = input_tensor->dims[3];
+   operation->input_channels = 1;
+   operation->input_zero_point = etna_tensor_zero_point(input_tensor);
+   operation->input_scale = input_tensor->scale;
+   operation->input_tensor_sizes[0] =
+      input_tensor->dims[0] * input_tensor->dims[1] *
+      operation->input_width * operation->input_height;
+
+   operation->output_count = 1;
+   operation->output_width = output_tensor->dims[2];
+   operation->output_height = output_tensor->dims[3];
+   operation->output_channels = 1;
+   operation->output_zero_point = etna_tensor_zero_point(output_tensor);
+   operation->output_scale = output_tensor->scale;
+   operation->output_tensor_sizes[0] =
+      output_tensor->dims[0] * output_tensor->dims[1] *
+      operation->output_width * operation->output_height;
+}
+
+void
 etna_ml_lower_copy(struct etna_ml_subgraph *subgraph,
                    unsigned copy_size, unsigned backing_size,
                    unsigned input_offset, unsigned output_offset,
@@ -1403,6 +1452,10 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
       break;
    case ETNA_ML_TP_DETRANSPOSE:
       instruction->configs[0] = create_detranspose_config(subgraph, operation);
+      break;
+   case ETNA_ML_TP_MATRIX_TRANSPOSE:
+      instruction->configs[0] =
+         create_matrix_transpose_config(subgraph, operation);
       break;
    case ETNA_ML_TP_COPY:
       instruction->configs[0] = create_copy_config(subgraph, operation);

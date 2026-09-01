@@ -597,10 +597,63 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             break;
          }
          case PIPE_ML_OPERATION_TYPE_TRANSPOSE: {
-            add_bypass(poperation, input_tensors[0], operation, etna_operations);
-            struct etna_ml_tensor *tensor = etna_ml_get_tensor(subgraph, operation->output_tensors[0]);
-            tensor->act_layout = ETNA_ML_LAYOUT_NCHW;
-            tensor->exp_layout = ETNA_ML_LAYOUT_NCHW;
+            bool to_channels_first =
+               poperation->transpose.perm[0] == 0 &&
+               poperation->transpose.perm[1] == 3 &&
+               poperation->transpose.perm[2] == 1 &&
+               poperation->transpose.perm[3] == 2;
+            bool matrix_transpose =
+               poperation->transpose.perm[0] == 0 &&
+               poperation->transpose.perm[1] == 1 &&
+               poperation->transpose.perm[2] == 3 &&
+               poperation->transpose.perm[3] == 2;
+            struct etna_ml_tensor *input_tensor =
+               etna_ml_get_tensor(subgraph, input_tensors[0]);
+
+            if (to_channels_first &&
+                input_tensor->act_layout == ETNA_ML_LAYOUT_NCHW) {
+               add_bypass(poperation, input_tensors[0], operation,
+                          etna_operations);
+               struct etna_ml_tensor *output_tensor =
+                  etna_ml_get_tensor(subgraph,
+                                     operation->output_tensors[0]);
+               output_tensor->exp_layout = ETNA_ML_LAYOUT_NCHW;
+               output_tensor->act_layout = ETNA_ML_LAYOUT_NCHW;
+               break;
+            } else if (to_channels_first) {
+               etna_ml_lower_transpose(subgraph,
+                                       poperation->input_tensors[0],
+                                       operation);
+            } else if (matrix_transpose) {
+               unsigned matrices = poperation->input_tensors[0]->dims[0] *
+                                   poperation->input_tensors[0]->dims[1];
+               unsigned matrix_size =
+                  poperation->input_tensors[0]->dims[2] *
+                  poperation->input_tensors[0]->dims[3];
+
+               for (unsigned matrix = 0; matrix < matrices; matrix++) {
+                  struct etna_operation *matrix_operation =
+                     matrix == 0 ? operation :
+                                   calloc(1, sizeof(*matrix_operation));
+                  etna_ml_lower_matrix_transpose(
+                     subgraph, poperation->input_tensors[0],
+                     poperation->output_tensors[0], matrix_operation);
+                  matrix_operation->input_tensors[0] = input_tensors[0];
+                  matrix_operation->output_tensors[0] =
+                     poperation->output_tensors[0]->index;
+                  matrix_operation->view_offset = matrix * matrix_size;
+                  list_addtail(&matrix_operation->link, etna_operations);
+               }
+               break;
+            } else {
+               etna_ml_lower_detranspose(
+                  subgraph, poperation->output_tensors[0], operation);
+            }
+
+            operation->input_tensors[0] = input_tensors[0];
+            operation->output_tensors[0] =
+               poperation->output_tensors[0]->index;
+            list_addtail(&operation->link, etna_operations);
 
             break;
          }
@@ -933,6 +986,22 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
              operation->transpose.perm[2] == 3 &&
              operation->transpose.perm[3] == 1)
             supported = true;  /* Channels-first to channels-last */
+         if (operation->transpose.perm[0] == 0 &&
+             operation->transpose.perm[1] == 1 &&
+             operation->transpose.perm[2] == 3 &&
+             operation->transpose.perm[3] == 2) {
+            const struct pipe_tensor *input = operation->input_tensors[0];
+            const struct pipe_tensor *output = operation->output_tensors[0];
+
+            supported = input->type_size == 1 && output->type_size == 1 &&
+                        input->dims[0] == output->dims[0] &&
+                        input->dims[1] == output->dims[1] &&
+                        input->dims[2] == output->dims[3] &&
+                        input->dims[3] == output->dims[2] &&
+                        input->scale == output->scale &&
+                        input->zero_point == output->zero_point &&
+                        input->is_signed == output->is_signed;
+         }
          break;
       }
       case PIPE_ML_OPERATION_TYPE_RESHAPE:
