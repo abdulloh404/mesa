@@ -1050,11 +1050,18 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          struct pipe_tensor *input_tensor = operation->input_tensors[0];
          struct pipe_tensor *weight_tensor = operation->conv.weight_tensor;
          struct pipe_tensor *output_tensor = operation->output_tensors[0];
+         const unsigned max_image_dimension = (1u << 13) - 1;
+         bool image_dimensions_supported =
+            input_tensor->dims[1] <= max_image_dimension &&
+            input_tensor->dims[2] <= max_image_dimension &&
+            output_tensor->dims[1] <= max_image_dimension &&
+            output_tensor->dims[2] <= max_image_dimension;
          bool channel_dimensions_supported =
             is_depthwise_convolution(operation) ||
             weight_tensor->dims[3] == input_tensor->dims[3];
 
-         if (tensor_quantization_supported(input_tensor) &&
+         if (image_dimensions_supported &&
+             tensor_quantization_supported(input_tensor) &&
              tensor_quantization_supported(output_tensor) &&
              convolution_quantization_supported(operation) &&
              channel_dimensions_supported &&
@@ -1078,7 +1085,8 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          break;
       }
       case PIPE_ML_OPERATION_TYPE_CONCATENATION: {
-         supported = true;
+         supported = operation_tensors_are_byte_sized(operation) &&
+                     operation_tensors_have_rank(operation, 4);
 
          if (operation->conc.axis != 3 &&
              operation->conc.axis != -1)
@@ -1087,7 +1095,14 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          break;
       }
       case PIPE_ML_OPERATION_TYPE_SPLIT: {
-         supported = true;
+         supported = operation_data_tensor_is_byte_sized(operation, 1);
+
+         if (operation->input_tensors[1]->rank != 4)
+            supported = false;
+
+         for (unsigned i = 0; i < operation->output_count; i++)
+            if (operation->output_tensors[i]->rank != 4)
+               supported = false;
 
          if (operation->conc.axis != 3 &&
              operation->conc.axis != -1)
@@ -1101,7 +1116,8 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          break;
       }
       case PIPE_ML_OPERATION_TYPE_PAD: {
-         supported = operation->pad.before_x <= 2 &&
+         supported = operation_data_tensor_is_byte_sized(operation, 0) &&
+                     operation->pad.before_x <= 2 &&
                      operation->pad.after_x <= 2 &&
                      operation->pad.before_y <= 2 &&
                      operation->pad.after_y <= 2 &&
@@ -1114,6 +1130,9 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          break;
       }
       case PIPE_ML_OPERATION_TYPE_TRANSPOSE: {
+         if (!operation_data_tensor_is_byte_sized(operation, 0))
+            break;
+
          if (operation->transpose.perm[0] == 0 &&
              operation->transpose.perm[1] == 3 &&
              operation->transpose.perm[2] == 1 &&
@@ -1143,13 +1162,14 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          break;
       }
       case PIPE_ML_OPERATION_TYPE_RESHAPE:
-         supported = true;
+         supported = operation_data_tensor_is_byte_sized(operation, 0);
          break;
       case PIPE_ML_OPERATION_TYPE_STRIDED_SLICE: {
          const struct pipe_tensor *input = operation->input_tensors[0];
          const struct pipe_tensor *output = operation->output_tensors[0];
 
-         supported = input->type_size == 1 && output->type_size == 1 &&
+         supported = input->rank == 4 && output->rank == 4 &&
+                     input->type_size == 1 && output->type_size == 1 &&
                      input->dims[0] == output->dims[0] &&
                      input->dims[1] == output->dims[1] &&
                      input->dims[2] == output->dims[2] &&
