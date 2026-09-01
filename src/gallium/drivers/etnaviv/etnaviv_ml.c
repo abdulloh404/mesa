@@ -402,6 +402,17 @@ add_bypass(const struct pipe_ml_operation *poperation, unsigned input_tensor,
    list_addtail(&operation->link, etna_operations);
 }
 
+static void
+add_channel_slice(const struct pipe_ml_operation *poperation,
+                  unsigned input_tensor, struct etna_operation *operation,
+                  struct list_head *etna_operations)
+{
+   add_bypass(poperation, input_tensor, operation, etna_operations);
+   operation->view_offset = poperation->slice.begin[3] *
+                            poperation->input_tensors[0]->dims[1] *
+                            poperation->input_tensors[0]->dims[2];
+}
+
 static bool
 is_3d(struct pipe_tensor *tensor)
 {
@@ -439,7 +450,8 @@ lower_operations(struct etna_ml_subgraph *subgraph,
              poperation->type == PIPE_ML_OPERATION_TYPE_FULLY_CONNECTED ||
              poperation->type == PIPE_ML_OPERATION_TYPE_ADD ||
              poperation->type == PIPE_ML_OPERATION_TYPE_SUBTRACT ||
-             poperation->type == PIPE_ML_OPERATION_TYPE_CONCATENATION)
+             poperation->type == PIPE_ML_OPERATION_TYPE_CONCATENATION ||
+             poperation->type == PIPE_ML_OPERATION_TYPE_STRIDED_SLICE)
             operation_layout = ETNA_ML_LAYOUT_NCHW;
 
          if (!etna_ml_find_producer(poperations, count, poperation->input_tensors[i]->index)) {
@@ -565,6 +577,11 @@ lower_operations(struct etna_ml_subgraph *subgraph,
          }
          case PIPE_ML_OPERATION_TYPE_RESHAPE: {
             add_bypass(poperation, input_tensors[0], operation, etna_operations);
+            break;
+         }
+         case PIPE_ML_OPERATION_TYPE_STRIDED_SLICE: {
+            add_channel_slice(poperation, input_tensors[0], operation,
+                              etna_operations);
             break;
          }
          case PIPE_ML_OPERATION_TYPE_RELU: {
@@ -731,10 +748,13 @@ lower_operations(struct etna_ml_subgraph *subgraph,
                                       operation->input_tensor_sizes[1]);
       } else if (operation->type == ETNA_JOB_TYPE_BYPASS) {
          etna_ml_create_tensor(subgraph, operation->input_tensors[0], operation->input_tensor_sizes[0]);
+         unsigned offset =
+            etna_ml_get_offset(subgraph, operation->input_tensors[0]) +
+            operation->view_offset;
          reference_tensor_with_offset(subgraph,
                                       operation->input_tensors[0],
                                       operation->output_tensors[0],
-                                      0,
+                                      offset,
                                       operation->output_tensor_sizes[0]);
       } else {
          for (int i = 0; i < operation->input_count; i++)
@@ -792,6 +812,7 @@ count_tensors(const struct pipe_ml_operation *poperations,
       case PIPE_ML_OPERATION_TYPE_ABSOLUTE:
       case PIPE_ML_OPERATION_TYPE_LOGISTIC:
       case PIPE_ML_OPERATION_TYPE_TRANSPOSE:
+      case PIPE_ML_OPERATION_TYPE_STRIDED_SLICE:
          break;
       default:
          UNREACHABLE("Unsupported ML operation type");
@@ -1005,6 +1026,35 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          break;
       }
       case PIPE_ML_OPERATION_TYPE_RESHAPE:
+         supported = true;
+         break;
+      case PIPE_ML_OPERATION_TYPE_STRIDED_SLICE: {
+         const struct pipe_tensor *input = operation->input_tensors[0];
+         const struct pipe_tensor *output = operation->output_tensors[0];
+
+         supported = input->type_size == 1 && output->type_size == 1 &&
+                     input->dims[0] == output->dims[0] &&
+                     input->dims[1] == output->dims[1] &&
+                     input->dims[2] == output->dims[2] &&
+                     operation->slice.begin[0] == 0 &&
+                     operation->slice.begin[1] == 0 &&
+                     operation->slice.begin[2] == 0 &&
+                     operation->slice.begin[3] >= 0 &&
+                     operation->slice.end[0] == (int)input->dims[0] &&
+                     operation->slice.end[1] == (int)input->dims[1] &&
+                     operation->slice.end[2] == (int)input->dims[2] &&
+                     operation->slice.end[3] ==
+                        operation->slice.begin[3] + (int)output->dims[3] &&
+                     operation->slice.end[3] <= (int)input->dims[3] &&
+                     operation->slice.strides[0] == 1 &&
+                     operation->slice.strides[1] == 1 &&
+                     operation->slice.strides[2] == 1 &&
+                     operation->slice.strides[3] == 1 &&
+                     input->scale == output->scale &&
+                     input->zero_point == output->zero_point &&
+                     input->is_signed == output->is_signed;
+         break;
+      }
       case PIPE_ML_OPERATION_TYPE_RELU:
       case PIPE_ML_OPERATION_TYPE_ABSOLUTE:
       case PIPE_ML_OPERATION_TYPE_LOGISTIC:

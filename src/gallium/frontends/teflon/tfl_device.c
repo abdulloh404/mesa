@@ -338,14 +338,46 @@ fill_operation(struct teflon_delegate *delegate, TfLiteContext *tf_context, TfLi
       break;
    }
    case kTfLiteBuiltinStridedSlice: {
-      int *begin = tf_context->tensors[node->inputs->data[1]].data.data;
-      int *end = tf_context->tensors[node->inputs->data[2]].data.data;
-      int *strides = tf_context->tensors[node->inputs->data[3]].data.data;
+      if (node->inputs->size != 4 || !node->builtin_data)
+         return false;
+
+      const TfLiteTensor *input =
+         &tf_context->tensors[node->inputs->data[0]];
+      const TfLiteTensor *begin =
+         &tf_context->tensors[node->inputs->data[1]];
+      const TfLiteTensor *end =
+         &tf_context->tensors[node->inputs->data[2]];
+      const TfLiteTensor *strides =
+         &tf_context->tensors[node->inputs->data[3]];
+      const TfLiteStridedSliceParams *params = node->builtin_data;
+
+      if (!input->dims || input->dims->size < 1 || input->dims->size > 4 ||
+          !begin->dims || !end->dims || !strides->dims ||
+          begin->type != kTfLiteInt32 || end->type != kTfLiteInt32 ||
+          strides->type != kTfLiteInt32 || begin->dims->size != 1 ||
+          end->dims->size != 1 || strides->dims->size != 1 ||
+          begin->dims->data[0] != input->dims->size ||
+          end->dims->data[0] != input->dims->size ||
+          strides->dims->data[0] != input->dims->size ||
+          !begin->data.i32 || !end->data.i32 || !strides->data.i32 ||
+          params->begin_mask || params->end_mask || params->ellipsis_mask ||
+          params->new_axis_mask || params->shrink_axis_mask)
+         return false;
 
       operation->type = PIPE_ML_OPERATION_TYPE_STRIDED_SLICE;
-      memcpy(operation->slice.begin, begin, sizeof(operation->slice.begin));
-      memcpy(operation->slice.end, end, sizeof(operation->slice.end));
-      memcpy(operation->slice.strides, strides, sizeof(operation->slice.strides));
+      for (unsigned i = 0; i < ARRAY_SIZE(operation->slice.begin); i++) {
+         operation->slice.begin[i] = 0;
+         operation->slice.end[i] = 1;
+         operation->slice.strides[i] = 1;
+      }
+
+      unsigned leading = ARRAY_SIZE(operation->slice.begin) -
+                         input->dims->size;
+      for (unsigned i = 0; i < input->dims->size; i++) {
+         operation->slice.begin[leading + i] = begin->data.i32[i];
+         operation->slice.end[leading + i] = end->data.i32[i];
+         operation->slice.strides[leading + i] = strides->data.i32[i];
+      }
 
       break;
    }
