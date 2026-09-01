@@ -206,9 +206,18 @@ reference_tensor_with_offset(struct etna_ml_subgraph *subgraph,
    struct etna_ml_tensor *src = etna_ml_get_tensor(subgraph, src_tensor);
    struct etna_ml_tensor *dst = etna_ml_get_tensor(subgraph, dst_tensor);
    struct pipe_resource *old_res = dst->resource;
+   unsigned old_dst_offset = dst->offset;
    struct etna_ml_tensor **tensors = util_dynarray_begin(&subgraph->tensors);
    unsigned num_tensors = util_dynarray_num_elements(&subgraph->tensors, struct etna_ml_tensor *);
    ML_DBG("src_tensor %d (%x) dst_tensor %d offset %d size %d\n", src_tensor, etna_bo_gpu_va(etna_buffer_resource(src->resource)->bo), dst_tensor, offset, size);
+
+   assert((uint64_t)offset + size <= pipe_buffer_size(src->resource));
+   if (old_res == src->resource) {
+      dst->offset = offset;
+      dst->size = size;
+      return;
+   }
+
    pipe_resource_reference(&dst->resource, src->resource);
    dst->offset = offset;
    dst->size = size;
@@ -216,9 +225,14 @@ reference_tensor_with_offset(struct etna_ml_subgraph *subgraph,
    if (old_res) {
       for (int i = 0; i < num_tensors; i++) {
          if (etna_ml_get_resource(subgraph, i) == old_res) {
+            int64_t new_offset = (int64_t)tensors[i]->offset + offset -
+                                 old_dst_offset;
+
+            assert(new_offset >= 0);
+            assert((uint64_t)new_offset + tensors[i]->size <=
+                   pipe_buffer_size(src->resource));
             pipe_resource_reference(&tensors[i]->resource, src->resource);
-            tensors[i]->size = size;
-            tensors[i]->offset = offset;
+            tensors[i]->offset = new_offset;
          }
       }
    }
@@ -240,7 +254,6 @@ recreate_tensor(struct etna_ml_subgraph *subgraph, unsigned idx, unsigned size)
       for (int i = 0; i < num_tensors; i++) {
          if (etna_ml_get_resource(subgraph, i) == old_res) {
             pipe_resource_reference(&tensors[i]->resource, new_res);
-            tensors[i]->size = size;
          }
       }
    }
@@ -560,6 +573,11 @@ lower_operations(struct etna_ml_subgraph *subgraph,
       } else if (operation->type == ETNA_JOB_TYPE_NN && operation->input_count > 1) { /* Add or Subtraction */
          recreate_tensor(subgraph, operation->input_tensors[0], operation->input_tensor_sizes[0] +
                                                                         operation->input_tensor_sizes[1]);
+         /* ADD consumes both operands from one contiguous allocation, but the
+          * first tensor remains a view over only the first operand.
+          */
+         etna_ml_get_tensor(subgraph, operation->input_tensors[0])->size =
+            operation->input_tensor_sizes[0];
          reference_tensor_with_offset(subgraph,
                                       operation->input_tensors[0],
                                       operation->input_tensors[1],
@@ -1050,22 +1068,23 @@ etna_ml_subgraph_read_outputs(struct pipe_context *context, struct pipe_ml_subgr
    }
 
    for (int i = 0; i < outputs_count; i++) {
-      struct pipe_resource *res = etna_ml_get_resource(subgraph, output_idxs[i]);
+      struct etna_ml_tensor *tensor =
+         etna_ml_get_tensor(subgraph, output_idxs[i]);
+      struct pipe_resource *res = tensor->resource;
       if (is_signed[i]) {
          struct pipe_transfer *src_transfer;
-         uint8_t *src_map;
-         src_map = (uint8_t *) pipe_buffer_map_range(context,
-                                                     res,
-                                                     0, pipe_buffer_size(res),
-                                                     PIPE_MAP_READ,
-                                                     &src_transfer);
+         uint8_t *src_map = pipe_buffer_map_range(context, res,
+                                                  tensor->offset,
+                                                  tensor->size,
+                                                  PIPE_MAP_READ,
+                                                  &src_transfer);
          assert(src_map);
-         for (unsigned k = 0; k < etna_ml_get_size(subgraph, output_idxs[i]); k++) {
-            ((uint8_t *)(outputs[i]))[k] = src_map[k] - 128;
-         }
+         for (unsigned k = 0; k < tensor->size; k++)
+            ((uint8_t *)outputs[i])[k] = src_map[k] - 128;
          pipe_buffer_unmap(context, src_transfer);
       } else {
-         pipe_buffer_read(context, res, 0, etna_ml_get_size(subgraph, output_idxs[i]), outputs[i]);
+         pipe_buffer_read(context, res, tensor->offset, tensor->size,
+                          outputs[i]);
       }
    }
 }
