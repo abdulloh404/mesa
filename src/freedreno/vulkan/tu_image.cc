@@ -672,8 +672,7 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
          if (!device->physical_device->info->props
                  .supports_linear_mipmap_threshold_in_blocks &&
              vk_format_is_compressed(image->vk.format) &&
-             pCreateInfo->usage &
-                VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT &&
+             pCreateInfo->flags & VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT &&
              format_list_has_uncompressed_format(fmt_list)) {
             force_disable_linear_fallback = true;
          }
@@ -763,15 +762,19 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
       struct fdl_explicit_layout plane_layout;
 
       if (plane_layouts) {
-         /* only expect simple 2D images for now */
-         if (image->vk.mip_levels != 1 ||
-            image->vk.array_layers != 1 ||
-            image->vk.extent.depth != 1)
+         /* Reject mipmap and 3D images; fdl6_layout_image only accepts
+          * explicit pitch for single-mip 2D images.
+          */
+         if (image->vk.mip_levels != 1 || image->vk.extent.depth != 1)
             return vk_error(device, VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT);
 
          plane_layout.offset = plane_layouts[i].offset;
          plane_layout.pitch = plane_layouts[i].rowPitch;
-         /* note: use plane_layouts[0].arrayPitch to support array formats */
+         /* arrayPitch is intentionally not consumed here. fdl6_layout_image
+          * deterministically computes layer_size from the imported pitch,
+          * format, and tiling mode. The per-layer stride is not an independent
+          * parameter, it is fully determined by the single-mip slice layout.
+          */
       }
 
       layout->tile_mode = tile_mode;
@@ -1209,8 +1212,8 @@ tu_get_image_memory_requirements(struct tu_device *dev, struct tu_image *image,
       .memoryTypeBits = (1 << type_count) - 1,
    };
 
-   vk_foreach_struct(ext, pMemoryRequirements->pNext) {
-      switch (ext->sType) {
+   vk_foreach_struct(sType, ext, pMemoryRequirements->pNext) {
+      switch (sType) {
       case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS: {
          VkMemoryDedicatedRequirements *req =
             (VkMemoryDedicatedRequirements *) ext;
@@ -1300,9 +1303,10 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
       vk_format_to_pipe_format(pFormatInfo->format);
 
    if (pFormatInfo->format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
-      u_foreach_bit (aspect, aspects) {
+      u_foreach_bit (b, aspects) {
+         VkImageAspectFlags aspect = BIT(b);
          enum pipe_format aspect_format =
-            tu6_plane_format(pFormatInfo->format, aspect);
+            tu6_plane_format(pFormatInfo->format, tu6_plane_index(pFormatInfo->format, aspect));
          vk_outarray_append_typed(VkSparseImageFormatProperties2, &out, props) {
             props->properties =
                tu_fill_sparse_image_fmt_props(aspect, aspect_format,
@@ -1357,7 +1361,8 @@ tu_get_image_sparse_memory_requirements(
       return;
 
    if (image->vk.format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
-      u_foreach_bit (aspect, image->vk.aspects) {
+      u_foreach_bit (b, image->vk.aspects) {
+         VkImageAspectFlags aspect = BIT(b);
          const struct fdl_layout *layout =
             &image->layout[tu6_plane_index(image->vk.format, aspect)];
          vk_outarray_append_typed(VkSparseImageMemoryRequirements2, &out, reqs) {

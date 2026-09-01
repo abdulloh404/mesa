@@ -2024,7 +2024,10 @@ bi_emit_intrinsic(bi_builder *b, nir_intrinsic_instr *instr)
       break;
 
    case nir_intrinsic_shader_clock:
-      bi_ld_gclk_u64_to(b, dst, BI_SOURCE_CYCLE_COUNTER);
+      bi_ld_gclk_u64_to(b, dst,
+                        nir_intrinsic_memory_scope(instr) == SCOPE_SUBGROUP
+                           ? BI_SOURCE_CYCLE_COUNTER
+                           : BI_SOURCE_SYSTEM_TIMESTAMP);
       bi_split_def(b, &instr->def);
       b->shader->info.has_ld_gclk_instr = true;
       break;
@@ -2076,18 +2079,15 @@ bi_emit_intrinsic(bi_builder *b, nir_intrinsic_instr *instr)
       break;
 
    case nir_intrinsic_load_view_index:
-      if (b->shader->stage == MESA_SHADER_VERTEX) {
-         assert(b->shader->arch >= 14);
-         bi_mov_i32_to(b, dst, bi_preload(b, BI_PRELOAD_VIEW_ID));
-         break;
-      }
-      FALLTHROUGH;
+      assert(b->shader->arch >= 14);
+      assert(b->shader->stage == MESA_SHADER_VERTEX);
+      bi_mov_i32_to(b, dst, bi_preload(b, BI_PRELOAD_VIEW_ID));
+      break;
 
-   case nir_intrinsic_load_layer_id:
+   case nir_intrinsic_load_frame_arg_pan:
       assert(b->shader->arch >= 9);
-      bi_mov_i32_to(
-         b, dst,
-         bi_u8_to_u32(b, bi_byte(bi_preload(b, BI_PRELOAD_FRAME_ARG), 0)));
+      bi_collect_v2i32_to(b, dst, bi_preload(b, BI_PRELOAD_FRAME_ARG_LO),
+                                  bi_preload(b, BI_PRELOAD_FRAME_ARG_HI));
       break;
 
    case nir_intrinsic_load_ssbo_address:
