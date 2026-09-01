@@ -824,12 +824,12 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
 }
 
 static void
-lower_tex_subsampled(const struct tu_sampler *sampler,
-                     struct tu_device *dev,
-                     struct tu_shader *shader,
-                     const struct tu_pipeline_layout *layout,
-                     nir_builder *b,
-                     nir_tex_instr *tex)
+lower_tex_subsampled(nir_builder *b,
+                     nir_tex_instr *tex,
+                     nir_def *subsampled_metadata_desc,
+                     bool descriptor_valid,
+                     VkSamplerAddressMode address_mode_u,
+                     VkSamplerAddressMode address_mode_v)
 {
    /* Only these ops are allowed with subsampled images */
    if (tex->op != nir_texop_tex &&
@@ -837,16 +837,6 @@ lower_tex_subsampled(const struct tu_sampler *sampler,
       return;
 
    b->cursor = nir_before_instr(&tex->instr);
-
-   bool descriptor_valid = true;
-
-   int tex_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
-   assert(tex_src_idx >= 0);
-   nir_deref_instr *deref = nir_src_as_deref(tex->src[tex_src_idx].src);
-   nir_def *bindless = build_bindless(dev, b, deref, 2, shader, layout,
-                                      0, /* read_only_input_attachments (not used) */
-                                      false, /* dynamic_renderpass (not used)*/
-                                      &descriptor_valid);
 
    nir_def *coord = nir_steal_tex_src(tex, nir_tex_src_coord);
    nir_def *coord_xy = nir_channels(b, coord, 0x3);
@@ -873,7 +863,7 @@ lower_tex_subsampled(const struct tu_sampler *sampler,
    }
 
    nir_def *transformed_coord_xy =
-      tu_get_subsampled_coordinates(b, clamped_coord, bindless,
+      tu_get_subsampled_coordinates(b, clamped_coord, subsampled_metadata_desc,
                                     descriptor_valid);
 
    /* Due to VUID-VkSamplerCreateInfo-flags-02577 we only have to handle
@@ -881,7 +871,7 @@ lower_tex_subsampled(const struct tu_sampler *sampler,
     * prevent OOB accesses to the metadata anyway, so we just fixup the
     * coordinates to pass the original coordinates if OOB.
     */
-   if (sampler->vk.address_mode_u == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER) {
+   if (address_mode_u == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER) {
       nir_def *x = nir_channel(b, coord, 0);
       nir_def *oob = nir_fneu(b, nir_fsat(b, x), x);
       transformed_coord_xy =
@@ -890,7 +880,7 @@ lower_tex_subsampled(const struct tu_sampler *sampler,
                   nir_channel(b, transformed_coord_xy, 1));
    }
 
-   if (sampler->vk.address_mode_v == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER) {
+   if (address_mode_v == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER) {
       nir_def *y = nir_channel(b, coord, 1);
       nir_def *oob = nir_fneu(b, nir_fsat(b, y), y);
       transformed_coord_xy =
@@ -980,8 +970,19 @@ lower_tex_immutable(struct tu_device *dev,
       tu_immutable_samplers(set_layout, binding);
    if (samplers) {
       const struct tu_sampler *sampler = samplers + array_index;
-      if (sampler->vk.flags & VK_SAMPLER_CREATE_SUBSAMPLED_BIT_EXT)
-         lower_tex_subsampled(sampler, dev, shader, layout, builder, tex);
+      if ((sampler->vk.flags & VK_SAMPLER_CREATE_SUBSAMPLED_BIT_EXT) &&
+          (tex->op == nir_texop_tex || tex->op == nir_texop_txl)) {
+         bool descriptor_valid;
+         nir_def *subsampled_metadata_desc =
+            build_bindless(dev, builder, deref, 2, shader, layout,
+                           0, /* read_only_input_attachments (not used) */
+                           false, /* dynamic_renderpass (not used)*/
+                           &descriptor_valid);
+         lower_tex_subsampled(builder, tex, subsampled_metadata_desc,
+                              descriptor_valid,
+                              sampler->vk.address_mode_u,
+                              sampler->vk.address_mode_v);
+      }
    }
 }
 
