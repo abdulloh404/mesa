@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -132,6 +133,21 @@ etna_ml_get_core_info(struct etna_screen *screen)
 }
 
 static bool
+is_depthwise_convolution(const struct pipe_ml_operation *operation)
+{
+   if (operation->conv.depthwise)
+      return true;
+
+   const struct pipe_tensor *input = operation->input_tensors[0];
+   const struct pipe_tensor *weights = operation->conv.weight_tensor;
+   const struct pipe_tensor *output = operation->output_tensors[0];
+
+   return weights->dims[3] == 1 &&
+          weights->dims[0] == input->dims[3] &&
+          output->dims[3] == input->dims[3];
+}
+
+static bool
 needs_reshuffle(struct etna_ml_subgraph *subgraph, const struct pipe_ml_operation *poperation)
 {
    unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
@@ -147,11 +163,12 @@ needs_reshuffle(struct etna_ml_subgraph *subgraph, const struct pipe_ml_operatio
       return false;
 
    if (nn_core_version < 8)
-      return !(poperation->conv.depthwise && (input_width > 5 || input_width < 3)) && !pointwise;
+      return !(is_depthwise_convolution(poperation) &&
+               (input_width > 5 || input_width < 3)) && !pointwise;
    else {
       unsigned input_channels = poperation->input_tensors[0]->dims[3];
 
-      if (poperation->conv.depthwise)
+      if (is_depthwise_convolution(poperation))
          return false;
 
       if (poperation->conv.pointwise && input_width >= 3 && input_channels > 1)
@@ -656,13 +673,71 @@ count_tensors(const struct pipe_ml_operation *poperations,
 }
 
 static bool
-tensor_quantization_supported(struct pipe_tensor *tensor)
+tensor_quantization_supported(const struct pipe_tensor *tensor)
 {
    /*
     * Per-axis quantization not supported, for details see:
     * https://ai.google.dev/edge/litert/models/quantization_spec#per-axis_vs_per-tensor
     */
    return tensor->scales == NULL && tensor->zero_points == NULL;
+}
+
+static bool
+per_axis_zero_points_are_zero(const struct pipe_tensor *tensor)
+{
+   if (!tensor->zero_points ||
+       tensor->zero_point_count != tensor->scale_count)
+      return false;
+
+   for (unsigned i = 0; i < tensor->zero_point_count; i++) {
+      if (tensor->zero_points[i] != 0)
+         return false;
+   }
+
+   return true;
+}
+
+static bool
+convolution_quantization_supported(const struct pipe_ml_operation *operation)
+{
+   const struct pipe_tensor *input = operation->input_tensors[0];
+   const struct pipe_tensor *weights = operation->conv.weight_tensor;
+   const struct pipe_tensor *bias = operation->conv.bias_tensor;
+   const struct pipe_tensor *output = operation->output_tensors[0];
+
+   if (!tensor_quantization_supported(input) ||
+       !tensor_quantization_supported(output))
+      return false;
+
+   bool weights_per_tensor = tensor_quantization_supported(weights);
+   bool bias_per_tensor = tensor_quantization_supported(bias);
+   if (weights_per_tensor || bias_per_tensor)
+      return weights_per_tensor && bias_per_tensor;
+
+   unsigned quantized_dimension = operation->conv.depthwise ? 3 : 0;
+   unsigned output_channels = weights->dims[quantized_dimension];
+   if (weights->quantized_dimension != quantized_dimension ||
+       bias->quantized_dimension != 0 ||
+       weights->scale_count != output_channels ||
+       bias->scale_count != output_channels ||
+       !per_axis_zero_points_are_zero(weights) ||
+       !per_axis_zero_points_are_zero(bias))
+      return false;
+
+   for (unsigned channel = 0; channel < output_channels; channel++) {
+      if (!isfinite(weights->scales[channel]) ||
+          weights->scales[channel] <= 0.0f ||
+          !isfinite(bias->scales[channel]) ||
+          bias->scales[channel] <= 0.0f)
+         return false;
+
+      float expected_bias_scale = input->scale * weights->scales[channel];
+      float tolerance = MAX2(fabsf(expected_bias_scale) * 1e-5f, 1e-12f);
+      if (fabsf(bias->scales[channel] - expected_bias_scale) > tolerance)
+         return false;
+   }
+
+   return true;
 }
 
 static bool
@@ -684,14 +759,15 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
       case PIPE_ML_OPERATION_TYPE_CONVOLUTION: {
          struct pipe_tensor *input_tensor = operation->input_tensors[0];
          struct pipe_tensor *weight_tensor = operation->conv.weight_tensor;
-         struct pipe_tensor *bias_tensor = operation->conv.bias_tensor;
          struct pipe_tensor *output_tensor = operation->output_tensors[0];
+         bool channel_dimensions_supported =
+            is_depthwise_convolution(operation) ||
+            weight_tensor->dims[3] == input_tensor->dims[3];
 
-         // Dilation and per-axis quantization not yet implemented
          if (tensor_quantization_supported(input_tensor) &&
-             tensor_quantization_supported(weight_tensor) &&
-             tensor_quantization_supported(bias_tensor) &&
              tensor_quantization_supported(output_tensor) &&
+             convolution_quantization_supported(operation) &&
+             channel_dimensions_supported &&
              operation->conv.dilation_width_factor == 1 &&
              operation->conv.dilation_height_factor == 1 &&
              convolution_activation_supported(operation)) {

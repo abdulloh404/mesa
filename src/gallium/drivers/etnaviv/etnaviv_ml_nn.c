@@ -187,6 +187,12 @@ calc_quant_params(float min, float max, float *out_scale, uint8_t *out_zero_poin
       SWAP(max, min);
 
    float diff = max - MIN2(min, 0.0);
+   if (diff == 0.0f) {
+      *out_scale = 1.0f;
+      *out_zero_point = 0;
+      return;
+   }
+
    *out_scale = diff / 255.0f;
    *out_zero_point = round(-(min / *out_scale));
 }
@@ -196,25 +202,32 @@ calc_quantization(struct etna_ml_subgraph *subgraph, const struct pipe_ml_operat
                   struct etna_operation *operation, float *out_scale, uint8_t *out_zero_point)
 {
    const struct pipe_tensor *weight_tensor = poperation->conv.weight_tensor;
-   void *map = operation->weight_tensor;
+   const uint8_t *weights = operation->weight_tensor;
    unsigned input_channels = operation->input_channels;
 
-   if (poperation->conv.depthwise)
+   if (operation->depthwise)
       input_channels = 1;
-
-   uint8_t (*weights)[operation->weight_width][operation->weight_height][input_channels] = map;
 
    float max = .0, min = FLT_MAX;
    for (unsigned oc = 0; oc < operation->output_channels; oc++) {
       for (unsigned w = 0; w < operation->weight_width; w++) {
          for (unsigned h = 0; h < operation->weight_height; h++) {
             for (unsigned ic = 0; ic < input_channels; ic++) {
+               unsigned offset;
+               if (operation->depthwise)
+                  offset = (w * operation->weight_height + h) *
+                           operation->output_channels + oc;
+               else
+                  offset = ((oc * operation->weight_width + w) *
+                            operation->weight_height + h) *
+                           input_channels + ic;
+
                float dequant;
                if (operation->weight_signed) {
-                  int8_t val = weights[oc][w][h][ic];
+                  int8_t val = weights[offset];
                   dequant = weight_tensor->scales[oc] * (val - weight_tensor->zero_points[oc]);
                } else {
-                  uint8_t val = weights[oc][w][h][ic];
+                  uint8_t val = weights[offset];
                   dequant = weight_tensor->scales[oc] * (val - weight_tensor->zero_points[oc]);
                }
                max = MAX2(max, dequant);
@@ -233,32 +246,43 @@ requantize_weights(struct etna_ml_subgraph *subgraph,
                    struct etna_operation *operation)
 {
    const struct pipe_tensor *weight_tensor = poperation->conv.weight_tensor;
-   void *input = operation->weight_tensor;
+   uint8_t *input = operation->weight_tensor;
    unsigned input_channels = operation->input_channels;
 
-   if (poperation->conv.depthwise)
+   if (operation->depthwise)
       input_channels = 1;
 
    unsigned new_size = operation->output_channels * operation->weight_width * operation->weight_height * input_channels;
    uint8_t *output = malloc(new_size);
-   uint8_t (*map_in)[operation->weight_width][operation->weight_height][input_channels] = input;
-   uint8_t (*map_out)[operation->weight_width][operation->weight_height][input_channels] = (void *)output;
 
    for (unsigned oc = 0; oc < operation->output_channels; oc++) {
       for (unsigned w = 0; w < operation->weight_width; w++) {
          for (unsigned h = 0; h < operation->weight_height; h++) {
             for (unsigned ic = 0; ic < input_channels; ic++) {
+               unsigned offset;
+               if (operation->depthwise)
+                  offset = (w * operation->weight_height + h) *
+                           operation->output_channels + oc;
+               else
+                  offset = ((oc * operation->weight_width + w) *
+                            operation->weight_height + h) *
+                           input_channels + ic;
+
+               double dequantized;
                if (operation->weight_signed) {
-                  int8_t val = map_in[oc][w][h][ic];
-                  double dequantized = weight_tensor->scales[oc] * (val - weight_tensor->zero_points[oc]);
-                  int8_t requantized = round(dequantized / operation->weight_scale);
-                  map_out[oc][w][h][ic] = requantized + operation->weight_zero_point - 0x80;
+                  int8_t val = input[offset];
+                  dequantized = weight_tensor->scales[oc] *
+                                (val - weight_tensor->zero_points[oc]);
                } else {
-                  uint8_t val = map_in[oc][w][h][ic];
-                  double dequantized = weight_tensor->scales[oc] * (val - weight_tensor->zero_points[oc]);
-                  uint8_t requantized = round(dequantized / operation->weight_scale);
-                  map_out[oc][w][h][ic] = requantized + operation->weight_zero_point;
+                  uint8_t val = input[offset];
+                  dequantized = weight_tensor->scales[oc] *
+                                (val - weight_tensor->zero_points[oc]);
                }
+
+               int requantized =
+                  lround(dequantized / operation->weight_scale) +
+                  operation->weight_zero_point;
+               output[offset] = CLAMP(requantized, 0, UINT8_MAX);
             }
          }
       }
@@ -553,9 +577,17 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
    assert(poperation->conv.stride_x == poperation->conv.stride_y);
    assert(poperation->type == PIPE_ML_OPERATION_TYPE_CONVOLUTION);
 
+   bool grouped_depthwise =
+      !poperation->conv.depthwise &&
+      poperation->conv.weight_tensor->dims[3] == 1 &&
+      poperation->conv.weight_tensor->dims[0] ==
+         poperation->input_tensors[0]->dims[3] &&
+      poperation->output_tensors[0]->dims[3] ==
+         poperation->input_tensors[0]->dims[3];
+
    operation->type = ETNA_JOB_TYPE_NN;
    operation->addition = false;
-   operation->depthwise = poperation->conv.depthwise;
+   operation->depthwise = poperation->conv.depthwise || grouped_depthwise;
    operation->pointwise = poperation->conv.pointwise;
    operation->relu = poperation->conv.relu;
    operation->pooling_first_pixel = calc_pooling_first_pixel(subgraph, poperation);
@@ -592,6 +624,29 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
    operation->weight_scale = poperation->conv.weight_tensor->scale;
    operation->weight_signed = poperation->conv.weight_tensor->is_signed;
 
+   /* Grouped Conv2D stores depth-multiplier-one weights as OHWI, while
+    * DEPTHWISE_CONV_2D supplies 1HWO. Normalize the former to HWO before
+    * depthwise requantization and hardware-specific layout transforms.
+    */
+   if (grouped_depthwise) {
+      uint8_t *input = operation->weight_tensor;
+      uint8_t *output = malloc(weight_size);
+
+      for (unsigned oc = 0; oc < operation->output_channels; oc++) {
+         for (unsigned w = 0; w < operation->weight_width; w++) {
+            for (unsigned h = 0; h < operation->weight_height; h++) {
+               output[(w * operation->weight_height + h) *
+                         operation->output_channels + oc] =
+                  input[(oc * operation->weight_width + w) *
+                           operation->weight_height + h];
+            }
+         }
+      }
+
+      free(operation->weight_tensor);
+      operation->weight_tensor = output;
+   }
+
    unsigned bias_size = poperation->conv.bias_tensor->dims[0] *
                         poperation->conv.bias_tensor->dims[1] *
                         poperation->conv.bias_tensor->dims[2] *
@@ -600,6 +655,32 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
    operation->bias_tensor = malloc(bias_size);
    memcpy(operation->bias_tensor, poperation->conv.bias_tensor->data, bias_size);
    operation->bias_tensor_size = bias_size;
+
+   /* Requantize while coefficients are still in their original TFLite
+    * layout. Later lowering steps may expand or transpose that layout.
+    */
+   if (poperation->conv.weight_tensor->scales) {
+      float scale;
+      uint8_t zero_point;
+
+      calc_quantization(subgraph, poperation, operation, &scale, &zero_point);
+      operation->weight_scale = scale;
+      operation->weight_zero_point = zero_point;
+      requantize_weights(subgraph, poperation, operation);
+      requantize_bias(subgraph, poperation, operation);
+      operation->weight_signed = false;
+   }
+
+   /* The hardware consumes coefficients in an unsigned byte domain. Signed
+    * activation tensors are shifted into that domain on upload, so apply the
+    * same shift to per-tensor coefficients before bias correction and layout
+    * transforms consume them.
+    */
+   if (!poperation->conv.weight_tensor->scales && operation->weight_signed) {
+      for (unsigned i = 0; i < operation->weight_tensor_size; i++)
+         operation->weight_tensor[i] += 128;
+      operation->weight_signed = false;
+   }
 
    if (operation->pointwise && operation->input_channels == 1)
       pointwise_to_2x2(subgraph, operation);
@@ -629,26 +710,9 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
                                        operation->output_height *
                                        operation->output_channels;
 
-   if (poperation->conv.weight_tensor->scales) {
-      float scale;
-      uint8_t zero_point;
-
-      assert(poperation->conv.weight_tensor->zero_points);
-
-      ML_DBG("\nWARNING: The weights in this model are quantized using a per-channel scheme.\n"
-             "The hardware doesn't support it natively, so it will be workarounded by requantizing\n"
-             "on the fly, with a loss of accuracy. It is recommended to quantize the model with the\n"
-             "per-tensor scheme. See https://ai.google.dev/edge/litert/models/quantization_spec.\n\n");
-
-      calc_quantization(subgraph, poperation, operation, &scale, &zero_point);
-      operation->weight_scale = scale;
-      operation->weight_zero_point = zero_point;
-      requantize_weights(subgraph, poperation, operation);
-      requantize_bias(subgraph, poperation, operation);
-
-      if (nn_core_version >= 8 && poperation->conv.depthwise)
-         operation->input_channels = 1;
-   }
+   if (poperation->conv.weight_tensor->scales &&
+       nn_core_version >= 8 && operation->depthwise)
+      operation->input_channels = 1;
 }
 
 static float
