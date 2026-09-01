@@ -40,6 +40,7 @@ enum etna_ml_tp_type {
    ETNA_ML_TP_RELU,
    ETNA_ML_TP_ABSOLUTE,
    ETNA_ML_TP_LOGISTIC,
+   ETNA_ML_TP_SILU,
    ETNA_ML_TP_COPY,
 };
 

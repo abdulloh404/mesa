@@ -421,6 +421,30 @@ is_3d(struct pipe_tensor *tensor)
           tensor->dims[3] > 1;
 }
 
+static bool
+is_silu_pair(const struct pipe_ml_operation *operations, unsigned count,
+             unsigned index)
+{
+   if (index + 1 >= count ||
+       operations[index].type != PIPE_ML_OPERATION_TYPE_LOGISTIC ||
+       operations[index + 1].type != PIPE_ML_OPERATION_TYPE_MUL)
+      return false;
+
+   const struct pipe_ml_operation *logistic = &operations[index];
+   const struct pipe_ml_operation *mul = &operations[index + 1];
+   if (logistic->input_count != 1 || logistic->output_count != 1 ||
+       mul->input_count != 2 || mul->output_count != 1)
+      return false;
+
+   unsigned input = logistic->input_tensors[0]->index;
+   unsigned sigmoid = logistic->output_tensors[0]->index;
+
+   return (mul->input_tensors[0]->index == input &&
+           mul->input_tensors[1]->index == sigmoid) ||
+          (mul->input_tensors[1]->index == input &&
+           mul->input_tensors[0]->index == sigmoid);
+}
+
 /** Tensor layout inference:
   * - Graph inputs are in NHWC order.
   * - Graph outputs are expected in NHWC order.
@@ -436,14 +460,28 @@ lower_operations(struct etna_ml_subgraph *subgraph,
                  unsigned count,
                  struct list_head *etna_operations)
 {
+   unsigned tensor_count = util_dynarray_num_elements(
+      &subgraph->tensors, struct etna_ml_tensor *);
+   unsigned *internal_aliases = malloc(tensor_count *
+                                       sizeof(*internal_aliases));
+   for (unsigned i = 0; i < tensor_count; i++)
+      internal_aliases[i] = UINT_MAX;
+
    for (unsigned i = 0; i < count; i++) {
       const struct pipe_ml_operation *poperation = &poperations[i];
+      const struct pipe_ml_operation *output_operation = poperation;
       struct etna_operation *operation = calloc(1, sizeof(*operation));
       assert(poperation->input_count <= MAX_TENSORS);
       unsigned input_tensors[MAX_TENSORS] = {};
 
       for (int i = 0; i < poperation->input_count; i++) {
-         struct etna_ml_tensor *tensor = etna_ml_get_tensor(subgraph, poperation->input_tensors[i]->index);
+         unsigned logical_tensor = poperation->input_tensors[i]->index;
+         unsigned physical_tensor = internal_aliases[logical_tensor] !=
+                                       UINT_MAX ?
+                                    internal_aliases[logical_tensor] :
+                                    logical_tensor;
+         struct etna_ml_tensor *tensor =
+            etna_ml_get_tensor(subgraph, physical_tensor);
          enum etna_ml_tensor_layout operation_layout = ETNA_ML_LAYOUT_ANY;
 
          if (poperation->type == PIPE_ML_OPERATION_TYPE_CONVOLUTION ||
@@ -460,7 +498,7 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             tensor->exp_layout = ETNA_ML_LAYOUT_NHWC;
          }
 
-         input_tensors[i] = poperation->input_tensors[i]->index;
+         input_tensors[i] = physical_tensor;
 
          if (poperation->input_tensors[i]->data != NULL)
             continue;
@@ -599,12 +637,25 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             break;
          }
          case PIPE_ML_OPERATION_TYPE_LOGISTIC: {
-            etna_ml_lower_logistic(subgraph, poperation, operation);
-            operation->input_tensors[0] = input_tensors[0];
-            operation->output_tensors[0] = poperation->output_tensors[0]->index;
+            if (is_silu_pair(poperations, count, i)) {
+               const struct pipe_ml_operation *mul = &poperations[i + 1];
+               etna_ml_lower_silu(subgraph, poperation, mul, operation);
+               operation->input_tensors[0] = input_tensors[0];
+               operation->output_tensors[0] =
+                  mul->output_tensors[0]->index;
+               output_operation = mul;
+               i++;
+            } else {
+               etna_ml_lower_logistic(subgraph, poperation, operation);
+               operation->input_tensors[0] = input_tensors[0];
+               operation->output_tensors[0] =
+                  poperation->output_tensors[0]->index;
+            }
             list_addtail(&operation->link, etna_operations);
             break;
          }
+         case PIPE_ML_OPERATION_TYPE_MUL:
+            UNREACHABLE("MUL must be paired with a preceding Logistic");
          case PIPE_ML_OPERATION_TYPE_SUBTRACT: {
             etna_ml_lower_add(subgraph, poperation, operation);
             stage_binary_inputs(subgraph, poperations, count, poperation,
@@ -678,28 +729,49 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             UNREACHABLE("Unsupported ML operation type");
       }
 
-      for (int i = 0; i < poperation->output_count; i++) {
-         struct etna_ml_tensor *tensor = etna_ml_get_tensor(subgraph, poperation->output_tensors[i]->index);
+      for (int i = 0; i < output_operation->output_count; i++) {
+         unsigned logical_output =
+            output_operation->output_tensors[i]->index;
+         struct etna_ml_tensor *tensor =
+            etna_ml_get_tensor(subgraph, logical_output);
          if (tensor->exp_layout == ETNA_ML_LAYOUT_ANY &&
              tensor->act_layout == ETNA_ML_LAYOUT_ANY) {
-            ML_DBG("Copying layout to output tensor %d.\n", poperation->output_tensors[i]->index);
-            etna_ml_copy_layout(subgraph, poperation->output_tensors[i]->index, operation->input_tensors[0]);
+            ML_DBG("Copying layout to output tensor %d.\n",
+                   logical_output);
+            etna_ml_copy_layout(subgraph, logical_output,
+                                operation->input_tensors[0]);
          }
 
-         ML_DBG("type %d i %d tensor %d layout %d == %d\n", poperation->type, i, poperation->output_tensors[i]->index, tensor->exp_layout, tensor->act_layout);
-         if (!etna_ml_find_consumer(poperations, count, poperation->output_tensors[i]->index) &&
-             is_3d(poperation->output_tensors[i]) &&
+         ML_DBG("type %d i %d tensor %d layout %d == %d\n",
+                output_operation->type, i, logical_output,
+                tensor->exp_layout,
+                tensor->act_layout);
+         bool has_internal_consumer =
+            etna_ml_find_consumer(poperations, count, logical_output) != NULL;
+         if ((!has_internal_consumer ||
+              output_operation->output_tensors[i]->is_external_output) &&
+             is_3d(output_operation->output_tensors[i]) &&
              tensor->exp_layout != tensor->act_layout) {
             ML_DBG("Adding detranspose.\n");
-            struct etna_operation *detranspose = calloc(1, sizeof(*detranspose));
-            etna_ml_lower_detranspose(subgraph, poperation->output_tensors[i], detranspose);
-            operation->output_tensors[i] = etna_ml_allocate_tensor(subgraph);
-            detranspose->input_tensors[0] = operation->output_tensors[i];
-            detranspose->output_tensors[0] = poperation->output_tensors[i]->index;
+            struct etna_operation *detranspose =
+               calloc(1, sizeof(*detranspose));
+            etna_ml_lower_detranspose(
+               subgraph, output_operation->output_tensors[i], detranspose);
+            unsigned internal_output = etna_ml_allocate_tensor(subgraph);
+            etna_ml_copy_layout(subgraph, internal_output, logical_output);
+            operation->output_tensors[i] = internal_output;
+            detranspose->input_tensors[0] = internal_output;
+            detranspose->output_tensors[0] = logical_output;
+            tensor->exp_layout = ETNA_ML_LAYOUT_NHWC;
+            tensor->act_layout = ETNA_ML_LAYOUT_NHWC;
+            if (has_internal_consumer)
+               internal_aliases[logical_output] = internal_output;
             list_addtail(&detranspose->link, etna_operations);
          }
       }
    }
+
+   free(internal_aliases);
 
    list_for_each_entry(struct etna_operation, operation, etna_operations, link) {
       if (operation->type == ETNA_JOB_TYPE_CONCAT) {
@@ -811,6 +883,7 @@ count_tensors(const struct pipe_ml_operation *poperations,
       case PIPE_ML_OPERATION_TYPE_RELU:
       case PIPE_ML_OPERATION_TYPE_ABSOLUTE:
       case PIPE_ML_OPERATION_TYPE_LOGISTIC:
+      case PIPE_ML_OPERATION_TYPE_MUL:
       case PIPE_ML_OPERATION_TYPE_TRANSPOSE:
       case PIPE_ML_OPERATION_TYPE_STRIDED_SLICE:
          break;
@@ -918,6 +991,50 @@ elementwise_operation_supported(const struct pipe_ml_operation *operation)
              operation->output_tensors[0]->dims[d])
          return false;
    }
+
+   return true;
+}
+
+static bool
+operation_tensors_are_byte_sized(const struct pipe_ml_operation *operation)
+{
+   for (unsigned i = 0; i < operation->input_count; i++)
+      if (operation->input_tensors[i]->type_size != 1)
+         return false;
+
+   for (unsigned i = 0; i < operation->output_count; i++)
+      if (operation->output_tensors[i]->type_size != 1)
+         return false;
+
+   return true;
+}
+
+static bool
+operation_data_tensor_is_byte_sized(const struct pipe_ml_operation *operation,
+                                    unsigned input)
+{
+   if (input >= operation->input_count ||
+       operation->input_tensors[input]->type_size != 1)
+      return false;
+
+   for (unsigned i = 0; i < operation->output_count; i++)
+      if (operation->output_tensors[i]->type_size != 1)
+         return false;
+
+   return true;
+}
+
+static bool
+operation_tensors_have_rank(const struct pipe_ml_operation *operation,
+                            unsigned rank)
+{
+   for (unsigned i = 0; i < operation->input_count; i++)
+      if (operation->input_tensors[i]->rank != rank)
+         return false;
+
+   for (unsigned i = 0; i < operation->output_count; i++)
+      if (operation->output_tensors[i]->rank != rank)
+         return false;
 
    return true;
 }
@@ -1058,7 +1175,10 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
       case PIPE_ML_OPERATION_TYPE_RELU:
       case PIPE_ML_OPERATION_TYPE_ABSOLUTE:
       case PIPE_ML_OPERATION_TYPE_LOGISTIC:
-         supported = true;
+         supported = operation_data_tensor_is_byte_sized(operation, 0);
+         break;
+      case PIPE_ML_OPERATION_TYPE_MUL:
+         supported = elementwise_operation_supported(operation);
          break;
       default:
          return false;

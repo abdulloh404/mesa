@@ -28,6 +28,12 @@ etna_ml_lower_copy(struct etna_ml_subgraph *subgraph,
                    struct etna_operation *operation);
 
 void
+etna_ml_lower_silu(struct etna_ml_subgraph *subgraph,
+                   const struct pipe_ml_operation *logistic,
+                   const struct pipe_ml_operation *mul,
+                   struct etna_operation *operation);
+
+void
 etna_ml_lower_reshuffle(struct etna_ml_subgraph *subgraph,
                         const struct pipe_ml_operation *first_operation,
                         struct etna_operation *operation);
