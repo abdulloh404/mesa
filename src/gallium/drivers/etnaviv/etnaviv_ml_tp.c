@@ -344,6 +344,62 @@ create_detranspose_config(struct etna_ml_subgraph *subgraph, const struct etna_o
    return bo;
 }
 
+static struct etna_bo *
+create_copy_config(struct etna_ml_subgraph *subgraph,
+                   const struct etna_operation *operation)
+{
+   struct etna_bo *bo =
+      etna_ml_create_bo(subgraph->screen, sizeof(struct etna_tp_params));
+   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
+   struct etna_tp_params *map = etna_bo_map(bo);
+   unsigned size = operation->input_width;
+
+   assert(size > 0 && size <= UINT16_MAX);
+
+   set_default_tp_config(map);
+   map->in_image_x_size = size;
+   map->in_image_y_size = 1;
+   map->in_image_z_size = 1;
+   map->in_image_stride = size;
+   map->in_image_slice = size;
+   map->in_window_x_end = size - 1;
+   map->in_window_y_end = 0;
+   map->in_tile_x_size = size;
+   map->in_tile_x_inc = size;
+   map->in_tile_y_size = 1;
+   map->in_tile_y_inc = 1;
+
+   struct pipe_resource *input =
+      etna_ml_get_resource(subgraph, operation->input_tensors[0]);
+   unsigned offset =
+      etna_ml_get_offset(subgraph, operation->input_tensors[0]);
+   map->in_image_base_address =
+      etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset +
+      operation->input_view_offset;
+
+   struct pipe_resource *output =
+      etna_ml_get_resource(subgraph, operation->output_tensors[0]);
+   offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
+   map->out_image_base_address =
+      etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset +
+      operation->view_offset;
+
+   map->out_loop_0_inc = 0;
+   map->out_loop_1_inc = 1;
+   map->out_loop_0_count = 1;
+   map->out_loop_1_count = size;
+   map->out_loop_2_inc = size;
+   map->out_loop_2_count = 1;
+   map->out_loop_3_inc = 0;
+   map->out_loop_3_count = 1;
+   map->out_loop_6_inc = size;
+   map->in_zp = 0;
+   map->out_zp = 0;
+
+   etna_bo_cpu_fini(bo);
+   return bo;
+}
+
 static unsigned
 split_reshuffle(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned tp_core, unsigned tp_cores_used, unsigned *in_dims, unsigned *out_dims, unsigned *pad_x_out, unsigned *pad_y_out)
 {
@@ -931,6 +987,28 @@ etna_ml_lower_detranspose(struct etna_ml_subgraph *subgraph,
 }
 
 void
+etna_ml_lower_copy(struct etna_ml_subgraph *subgraph,
+                   unsigned copy_size, unsigned backing_size,
+                   unsigned input_offset, unsigned output_offset,
+                   struct etna_operation *operation)
+{
+   operation->type = ETNA_JOB_TYPE_TP;
+   operation->tp_type = ETNA_ML_TP_COPY;
+   operation->input_count = 1;
+   operation->input_width = copy_size;
+   operation->input_height = 1;
+   operation->input_channels = 1;
+   operation->input_tensor_sizes[0] = copy_size;
+   operation->output_count = 1;
+   operation->output_width = backing_size;
+   operation->output_height = 1;
+   operation->output_channels = 1;
+   operation->output_tensor_sizes[0] = backing_size;
+   operation->input_view_offset = input_offset;
+   operation->view_offset = output_offset;
+}
+
+void
 etna_ml_lower_reshuffle(struct etna_ml_subgraph *subgraph,
                         const struct pipe_ml_operation *convolution,
                         struct etna_operation *operation)
@@ -1325,6 +1403,9 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
       break;
    case ETNA_ML_TP_DETRANSPOSE:
       instruction->configs[0] = create_detranspose_config(subgraph, operation);
+      break;
+   case ETNA_ML_TP_COPY:
+      instruction->configs[0] = create_copy_config(subgraph, operation);
       break;
    case ETNA_ML_TP_RESHUFFLE: {
       unsigned tp_core_count = etna_ml_get_core_info(subgraph->screen)->tp_core_count;

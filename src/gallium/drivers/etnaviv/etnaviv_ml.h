@@ -39,6 +39,7 @@ enum etna_ml_tp_type {
    ETNA_ML_TP_RELU,
    ETNA_ML_TP_ABSOLUTE,
    ETNA_ML_TP_LOGISTIC,
+   ETNA_ML_TP_COPY,
 };
 
 enum etna_ml_tensor_layout {
@@ -94,8 +95,11 @@ struct etna_operation {
    bool pooling_first_pixel;
    bool padding_same;
    bool relu;
+   bool inputs_staged;
 
    unsigned stride;
+   unsigned input_view_offset;
+   unsigned view_offset;
 
    unsigned input_tensors[MAX_TENSORS];
    unsigned input_count;

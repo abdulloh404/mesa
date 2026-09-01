@@ -213,6 +213,74 @@ etna_ml_find_consumer(const struct pipe_ml_operation *poperations,
    return NULL;
 }
 
+static unsigned
+etna_ml_count_consumers(const struct pipe_ml_operation *poperations,
+                        unsigned count, unsigned tensor_idx)
+{
+   unsigned consumers = 0;
+
+   for (unsigned i = 0; i < count; i++) {
+      for (unsigned j = 0; j < poperations[i].input_count; j++) {
+         if (poperations[i].input_tensors[j]->index == tensor_idx)
+            consumers++;
+      }
+   }
+
+   return consumers;
+}
+
+static void
+stage_binary_inputs(struct etna_ml_subgraph *subgraph,
+                    const struct pipe_ml_operation *poperations,
+                    unsigned operation_count,
+                    const struct pipe_ml_operation *poperation,
+                    const unsigned input_tensors[2],
+                    struct etna_operation *operation,
+                    struct list_head *etna_operations)
+{
+   bool shared_input =
+      etna_ml_count_consumers(poperations, operation_count,
+                              poperation->input_tensors[0]->index) > 1 ||
+      etna_ml_count_consumers(poperations, operation_count,
+                              poperation->input_tensors[1]->index) > 1;
+
+   if (!shared_input) {
+      operation->input_tensors[0] = input_tensors[0];
+      operation->input_tensors[1] = input_tensors[1];
+      return;
+   }
+
+   unsigned staging = etna_ml_allocate_tensor(subgraph);
+   unsigned backing_size = operation->input_tensor_sizes[0] +
+                           operation->input_tensor_sizes[1];
+   unsigned output_offset = 0;
+
+   for (unsigned input = 0; input < 2; input++) {
+      unsigned copied = 0;
+      while (copied < operation->input_tensor_sizes[input]) {
+         unsigned copy_size =
+            MIN2(operation->input_tensor_sizes[input] - copied,
+                 (unsigned)UINT16_MAX);
+         struct etna_operation *copy = calloc(1, sizeof(*copy));
+
+         etna_ml_lower_copy(subgraph, copy_size, backing_size, copied,
+                            output_offset + copied, copy);
+         copy->input_tensor_sizes[0] =
+            operation->input_tensor_sizes[input];
+         copy->input_tensors[0] = input_tensors[input];
+         copy->output_tensors[0] = staging;
+         list_addtail(&copy->link, etna_operations);
+         copied += copy_size;
+      }
+      output_offset += operation->input_tensor_sizes[input];
+   }
+
+   etna_ml_copy_layout(subgraph, staging, input_tensors[0]);
+   operation->input_tensors[0] = staging;
+   operation->input_tensors[1] = staging;
+   operation->inputs_staged = true;
+}
+
 static void
 reference_tensor_with_offset(struct etna_ml_subgraph *subgraph,
                              unsigned src_tensor,
@@ -369,6 +437,8 @@ lower_operations(struct etna_ml_subgraph *subgraph,
 
          if (poperation->type == PIPE_ML_OPERATION_TYPE_CONVOLUTION ||
              poperation->type == PIPE_ML_OPERATION_TYPE_FULLY_CONNECTED ||
+             poperation->type == PIPE_ML_OPERATION_TYPE_ADD ||
+             poperation->type == PIPE_ML_OPERATION_TYPE_SUBTRACT ||
              poperation->type == PIPE_ML_OPERATION_TYPE_CONCATENATION)
             operation_layout = ETNA_ML_LAYOUT_NCHW;
 
@@ -427,8 +497,8 @@ lower_operations(struct etna_ml_subgraph *subgraph,
          }
          case PIPE_ML_OPERATION_TYPE_ADD: {
             etna_ml_lower_add(subgraph, poperation, operation);
-            operation->input_tensors[0] = input_tensors[0];
-            operation->input_tensors[1] = input_tensors[1];
+            stage_binary_inputs(subgraph, poperations, count, poperation,
+                                input_tensors, operation, etna_operations);
             operation->output_tensors[0] = poperation->output_tensors[0]->index;
             list_addtail(&operation->link, etna_operations);
 
@@ -519,10 +589,9 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             break;
          }
          case PIPE_ML_OPERATION_TYPE_SUBTRACT: {
-            struct etna_operation *operation = calloc(1, sizeof(*operation));
             etna_ml_lower_add(subgraph, poperation, operation);
-            operation->input_tensors[0] = input_tensors[0];
-            operation->input_tensors[1] = input_tensors[1];
+            stage_binary_inputs(subgraph, poperations, count, poperation,
+                                input_tensors, operation, etna_operations);
             operation->output_tensors[0] = poperation->output_tensors[0]->index;
             list_addtail(&operation->link, etna_operations);
             break;
@@ -588,6 +657,13 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             offset += operation->output_tensor_sizes[i];
          }
       } else if (operation->type == ETNA_JOB_TYPE_NN && operation->input_count > 1) { /* Add or Subtraction */
+         if (operation->inputs_staged) {
+            etna_ml_create_tensor(subgraph, operation->input_tensors[0],
+                                  operation->input_tensor_sizes[0] +
+                                     operation->input_tensor_sizes[1]);
+            continue;
+         }
+
          recreate_tensor(subgraph, operation->input_tensors[0], operation->input_tensor_sizes[0] +
                                                                         operation->input_tensor_sizes[1]);
          /* ADD consumes both operands from one contiguous allocation, but the
@@ -749,6 +825,29 @@ convolution_activation_supported(const struct pipe_ml_operation *operation)
    return operation->conv.activation_max >= max;
 }
 
+static bool
+elementwise_operation_supported(const struct pipe_ml_operation *operation)
+{
+   if (operation->input_count != 2 || operation->output_count != 1 ||
+       operation->input_tensors[0]->type_size != 1 ||
+       operation->input_tensors[1]->type_size != 1 ||
+       operation->output_tensors[0]->type_size != 1 ||
+       operation->input_tensors[0]->data ||
+       operation->input_tensors[1]->data)
+      return false;
+
+   for (unsigned d = 0; d < ARRAY_SIZE(operation->input_tensors[0]->dims);
+        d++) {
+      if (operation->input_tensors[0]->dims[d] !=
+             operation->input_tensors[1]->dims[d] ||
+          operation->input_tensors[0]->dims[d] !=
+             operation->output_tensors[0]->dims[d])
+         return false;
+   }
+
+   return true;
+}
+
 bool
 etna_ml_operation_supported(struct pipe_ml_device *pdevice,
                             const struct pipe_ml_operation *operation)
@@ -775,10 +874,16 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          }
          break;
       }
-      case PIPE_ML_OPERATION_TYPE_SUBTRACT:
       case PIPE_ML_OPERATION_TYPE_ADD: {
-         supported = operation->input_tensors[0]->data == NULL &&
-                     operation->input_tensors[1]->data == NULL;
+         struct etna_screen *screen = etna_ml_device_screen(pdevice);
+         supported = screen->specs.nn_core_version >= 7 &&
+                     elementwise_operation_supported(operation);
+         break;
+      }
+      case PIPE_ML_OPERATION_TYPE_SUBTRACT: {
+         struct etna_screen *screen = etna_ml_device_screen(pdevice);
+         supported = screen->specs.nn_core_version >= 8 &&
+                     elementwise_operation_supported(operation);
          break;
       }
       case PIPE_ML_OPERATION_TYPE_CONCATENATION: {
