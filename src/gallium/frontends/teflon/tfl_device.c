@@ -360,8 +360,8 @@ fill_operation(struct teflon_delegate *delegate, TfLiteContext *tf_context, TfLi
           end->dims->data[0] != input->dims->size ||
           strides->dims->data[0] != input->dims->size ||
           !begin->data.i32 || !end->data.i32 || !strides->data.i32 ||
-          params->begin_mask || params->end_mask || params->ellipsis_mask ||
-          params->new_axis_mask || params->shrink_axis_mask)
+          params->ellipsis_mask || params->new_axis_mask ||
+          params->shrink_axis_mask)
          return false;
 
       operation->type = PIPE_ML_OPERATION_TYPE_STRIDED_SLICE;
@@ -374,8 +374,11 @@ fill_operation(struct teflon_delegate *delegate, TfLiteContext *tf_context, TfLi
       unsigned leading = ARRAY_SIZE(operation->slice.begin) -
                          input->dims->size;
       for (unsigned i = 0; i < input->dims->size; i++) {
-         operation->slice.begin[leading + i] = begin->data.i32[i];
-         operation->slice.end[leading + i] = end->data.i32[i];
+         operation->slice.begin[leading + i] =
+            params->begin_mask & BITFIELD_BIT(i) ? 0 : begin->data.i32[i];
+         operation->slice.end[leading + i] =
+            params->end_mask & BITFIELD_BIT(i) ? input->dims->data[i] :
+                                                end->data.i32[i];
          operation->slice.strides[leading + i] = strides->data.i32[i];
       }
 
@@ -480,6 +483,7 @@ fill_tensor(struct teflon_delegate *delegate, TfLiteContext *tf_context, struct 
 
    tensor->type_size = tf_format_to_size(tf_tensor.type);
    tensor->index = index;
+   tensor->rank = tf_tensor.dims->size;
    for (int out_dim = 0; out_dim < 4; out_dim++) {
       int in_dim = tf_tensor.dims->size - 4 + out_dim;
       if (in_dim >= 0)
@@ -1025,6 +1029,70 @@ check_op_support(TfLiteDelegate *tf_delegate, TfLiteContext *tf_context, TfLiteN
    return supported;
 }
 
+static bool
+is_silu_pair(const TfLiteNode *logistic,
+             const TfLiteRegistration *logistic_registration,
+             const TfLiteNode *mul,
+             const TfLiteRegistration *mul_registration)
+{
+   if (logistic_registration->builtin_code != kTfLiteBuiltinLogistic ||
+       mul_registration->builtin_code != kTfLiteBuiltinMul ||
+       logistic->inputs->size != 1 || logistic->outputs->size != 1 ||
+       mul->inputs->size != 2 || mul->outputs->size != 1)
+      return false;
+
+   int input = logistic->inputs->data[0];
+   int sigmoid = logistic->outputs->data[0];
+
+   return (mul->inputs->data[0] == input &&
+           mul->inputs->data[1] == sigmoid) ||
+          (mul->inputs->data[1] == input &&
+           mul->inputs->data[0] == sigmoid);
+}
+
+static bool
+is_matrix_transpose_node(TfLiteContext *tf_context,
+                         const TfLiteNode *node,
+                         const TfLiteRegistration *registration)
+{
+   if (registration->builtin_code != kTfLiteBuiltinTranspose ||
+       node->inputs->size < 2)
+      return false;
+
+   const TfLiteTensor *permutation =
+      &tf_context->tensors[node->inputs->data[1]];
+   if (!permutation->dims || !permutation->data.i32 ||
+       permutation->dims->size != 1)
+      return false;
+
+   unsigned rank = permutation->dims->data[0];
+   const int32_t *axes = permutation->data.i32;
+
+   return (rank == 4 && axes[0] == 0 && axes[1] == 1 &&
+           axes[2] == 3 && axes[3] == 2) ||
+          (rank == 3 && axes[0] == 0 && axes[1] == 2 && axes[2] == 1);
+}
+
+static bool
+nodes_share_edge(const TfLiteNode *node, const TfLiteNode *other)
+{
+   if (node->inputs->size < 1 || node->outputs->size < 1)
+      return false;
+
+   int input = node->inputs->data[0];
+   int output = node->outputs->data[0];
+
+   for (int i = 0; i < other->outputs->size; i++)
+      if (other->outputs->data[i] == input)
+         return true;
+
+   for (int i = 0; i < other->inputs->size; i++)
+      if (other->inputs->data[i] == output)
+         return true;
+
+   return false;
+}
+
 static TfLiteStatus
 PrepareDelegate(TfLiteContext *tf_context, TfLiteDelegate *tf_delegate)
 {
@@ -1044,6 +1112,7 @@ PrepareDelegate(TfLiteContext *tf_context, TfLiteDelegate *tf_delegate)
 
    // Get a list of supported nodes.
    TfLiteIntArray *supported_nodes = malloc(plan->size * sizeof(int) + sizeof(*supported_nodes));
+   bool *supported_flags = calloc(plan->size, sizeof(*supported_flags));
    supported_nodes->size = plan->size;
    unsigned node_count = 0;
    for (int i = 0; i < plan->size; i++) {
@@ -1054,6 +1123,57 @@ PrepareDelegate(TfLiteContext *tf_context, TfLiteDelegate *tf_delegate)
          tf_context, node_index, &node, &registration));
 
       supported = check_op_support(tf_delegate, tf_context, node, registration);
+
+      /* RESHAPE has no hardware work of its own.  Delegating it between CPU
+       * operations creates a partition and copies the complete tensor.  Keep
+       * it only when it directly feeds a convolution and can remain inside
+       * that hardware partition.
+       */
+      if (registration->builtin_code == kTfLiteBuiltinReshape) {
+         supported = false;
+
+         if (i + 1 < plan->size && node->outputs->size == 1) {
+            TfLiteNode *next;
+            TfLiteRegistration *next_registration;
+            TF_LITE_ENSURE_STATUS(tf_context->GetNodeAndRegistration(
+               tf_context, plan->data[i + 1], &next, &next_registration));
+
+            bool convolution =
+               next_registration->builtin_code == kTfLiteBuiltinConv2d ||
+               next_registration->builtin_code ==
+                  kTfLiteBuiltinDepthwiseConv2d;
+            bool consumes_output = false;
+            for (int j = 0; convolution && j < next->inputs->size; j++)
+               consumes_output |= next->inputs->data[j] ==
+                                  node->outputs->data[0];
+
+            if (consumes_output)
+               supported = check_op_support(tf_delegate, tf_context, node,
+                                            registration);
+         }
+      }
+
+      /* MUL is exposed by etnaviv only as the second half of x * sigmoid(x).
+       * Keep both nodes in one delegated partition so the driver can lower
+       * the pair to a single TP lookup operation.
+       */
+      if (registration->builtin_code == kTfLiteBuiltinMul) {
+         bool silu = false;
+
+         if (i > 0) {
+            TfLiteNode *previous;
+            TfLiteRegistration *previous_registration;
+            TF_LITE_ENSURE_STATUS(tf_context->GetNodeAndRegistration(
+               tf_context, plan->data[i - 1], &previous,
+               &previous_registration));
+            silu = is_silu_pair(previous, previous_registration, node,
+                                registration) &&
+                   check_op_support(tf_delegate, tf_context, previous,
+                                    previous_registration);
+         }
+
+         supported &= silu;
+      }
 
       teflon_debug("%3d %-15s v%-2d %-11s in:", node_index,
                    tflite_builtin_op_name(registration->builtin_code),
@@ -1090,10 +1210,53 @@ PrepareDelegate(TfLiteContext *tf_context, TfLiteDelegate *tf_delegate)
       }
       teflon_debug("\n");
 
-      if (supported)
-         supported_nodes->data[node_count++] = node_index;
+      supported_flags[i] = supported;
+   }
+
+   /* Matrix transposes and lookup-table activations have considerable
+    * submission overhead when they form a delegate partition by themselves.
+    * Retain the capabilities when they share an edge with another supported
+    * operation, where both are compiled into an existing hardware partition.
+    */
+   node_count = 0;
+   for (int i = 0; i < plan->size; i++) {
+      if (!supported_flags[i])
+         continue;
+
+      int node_index = plan->data[i];
+      TfLiteRegistration *registration;
+      TF_LITE_ENSURE_STATUS(tf_context->GetNodeAndRegistration(
+         tf_context, node_index, &node, &registration));
+
+      bool avoid_standalone =
+         is_matrix_transpose_node(tf_context, node, registration) ||
+         registration->builtin_code == kTfLiteBuiltinLogistic;
+      if (avoid_standalone) {
+         bool connected = false;
+
+         for (int j = 0; j < plan->size && !connected; j++) {
+            if (j == i || !supported_flags[j])
+               continue;
+
+            TfLiteNode *other;
+            TfLiteRegistration *other_registration;
+            TF_LITE_ENSURE_STATUS(tf_context->GetNodeAndRegistration(
+               tf_context, plan->data[j], &other, &other_registration));
+            connected = nodes_share_edge(node, other);
+         }
+
+         if (!connected) {
+            teflon_debug("%3d %s cost-gated: standalone operation\n",
+                         node_index,
+                         tflite_builtin_op_name(registration->builtin_code));
+            continue;
+         }
+      }
+
+      supported_nodes->data[node_count++] = node_index;
    }
    supported_nodes->size = node_count;
+   free(supported_flags);
 
    TfLiteRegistration registration = {};
 

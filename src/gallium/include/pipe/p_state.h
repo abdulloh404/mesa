@@ -1037,6 +1037,10 @@ struct pipe_tensor {
     */
    unsigned dims[4];
    /**
+    * Number of dimensions before normalization to ef dims.
+    */
+   uint8_t rank;
+   /**
     * Scale used to quantize this tensor, per-tensor quantization.
     */
    float scale;
