@@ -1045,6 +1045,10 @@ struct pipe_tensor {
     */
    float *scales;
    /**
+    * Number of entries in \ref scales.
+    */
+   unsigned scale_count;
+   /**
     * Zero-point used to quantize this tensor, per-tensor quantization.
     */
    int zero_point;
@@ -1052,6 +1056,14 @@ struct pipe_tensor {
     * Zero-points used to quantize this tensor, per-axis quantization.
     */
    int *zero_points;
+   /**
+    * Number of entries in \ref zero_points.
+    */
+   unsigned zero_point_count;
+   /**
+    * Tensor axis selected by the per-axis quantization parameters.
+    */
+   int quantized_dimension;
    /**
     * Whether the tensor contains data in INT8 or UINT8 format.
     */

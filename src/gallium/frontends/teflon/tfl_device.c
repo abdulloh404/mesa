@@ -301,10 +301,40 @@ fill_operation(struct teflon_delegate *delegate, TfLiteContext *tf_context, TfLi
       operation->type = PIPE_ML_OPERATION_TYPE_SUBTRACT;
       break;
    case kTfLiteBuiltinTranspose: {
-      int32_t *perm = tf_context->tensors[node->inputs->data[1]].data.data;
+      const TfLiteTensor *input =
+         &tf_context->tensors[node->inputs->data[0]];
+      const TfLiteTensor *perm_tensor =
+         &tf_context->tensors[node->inputs->data[1]];
+
+      if (!input->dims || !perm_tensor->dims ||
+          perm_tensor->type != kTfLiteInt32 ||
+          perm_tensor->dims->size != 1 || !perm_tensor->data.i32)
+         return false;
+
+      unsigned rank = perm_tensor->dims->data[0];
+      if (rank < 1 || rank > ARRAY_SIZE(operation->transpose.perm) ||
+          input->dims->size != rank)
+         return false;
 
       operation->type = PIPE_ML_OPERATION_TYPE_TRANSPOSE;
-      memcpy(operation->transpose.perm, perm, 4 * sizeof(*operation->transpose.perm));
+      for (unsigned i = 0; i < ARRAY_SIZE(operation->transpose.perm); i++)
+         operation->transpose.perm[i] = i;
+
+      /* pipe_tensor dimensions are left-padded to four dimensions. Apply the
+       * same normalization to the permutation instead of reading four entries
+       * unconditionally from rank-2 and rank-3 TFLite constants.
+       */
+      unsigned leading = ARRAY_SIZE(operation->transpose.perm) - rank;
+      unsigned seen = 0;
+      for (unsigned i = 0; i < rank; i++) {
+         int axis = perm_tensor->data.i32[i];
+
+         if (axis < 0 || axis >= rank || (seen & BITFIELD_BIT(axis)))
+            return false;
+
+         seen |= BITFIELD_BIT(axis);
+         operation->transpose.perm[leading + i] = leading + axis;
+      }
       break;
    }
    case kTfLiteBuiltinStridedSlice: {
@@ -435,6 +465,8 @@ fill_tensor(struct teflon_delegate *delegate, TfLiteContext *tf_context, struct 
       if (quant->scale->size > 1 && !all_scales_equal(quant)) {
          tensor->scales = calloc(quant->scale->size, sizeof(*tensor->scales));
          memcpy(tensor->scales, quant->scale->data, quant->scale->size * sizeof(*tensor->scales));
+         tensor->scale_count = quant->scale->size;
+         tensor->quantized_dimension = quant->quantized_dimension;
 
          tensor->zero_points = calloc(quant->scale->size, sizeof(*tensor->zero_points));
          if (quant->zero_point->size == quant->scale->size) {
@@ -453,6 +485,7 @@ fill_tensor(struct teflon_delegate *delegate, TfLiteContext *tf_context, struct 
                tensor->zero_points[i] = quant->zero_point->data[0];
             }
          }
+         tensor->zero_point_count = quant->scale->size;
       }
    }
 
