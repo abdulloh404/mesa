@@ -23,10 +23,14 @@ EPHEMERAL=(
     libexpat1-dev
     gnupg2
     libdrm-dev
+    libegl-dev
     libgbm-dev
     libgles2-mesa-dev
     liblz4-dev
     libpciaccess-dev
+    libpcre2-dev
+    libpng-dev
+    libshaderc-dev
     libudev-dev
     libvulkan-dev
     libwaffle-dev
@@ -54,6 +58,9 @@ EPHEMERAL=(
 DEPS=(
     libfontconfig1
     libglu1-mesa
+    libgomp1
+    libpcre2-8-0
+    libshaderc1
 )
 
 if [ "$DEBIAN_ARCH" != "armhf" ]; then
@@ -100,6 +107,12 @@ rm -rf /VK-GL-CTS
 
 if [ "$DEBIAN_ARCH" != "armhf" ]; then
   . .gitlab-ci/container/build-fossilize.sh
+fi
+
+############### Build gpu-ratemeter
+
+if [ "$DEBIAN_ARCH" != "armhf" ]; then
+  . .gitlab-ci/container/build-gpu-ratemeter.sh
 fi
 
 ############### Build gfxreconstruct
