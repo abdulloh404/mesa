@@ -343,7 +343,8 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
          uint64_t affinity =
             bi_make_affinity(preload_live, count, split_file) >> offset;
          /* Valhall needs >= 64-bit staging writes to be pair-aligned */
-         if (aligned_sr && (count >= 2 || offset))
+         if ((aligned_sr || ins->op == BI_OPCODE_ATOM_PRE_CX_I64) &&
+             (count >= 2 || offset))
             affinity &= EVEN_BITS_MASK;
 
          l->affinity[node] &= affinity;
@@ -394,7 +395,7 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
       }
 
       /* Valhall needs >= 64-bit reads to be pair-aligned */
-      if (aligned_sr) {
+      if (aligned_sr || ins->op == BI_OPCODE_ATOM_PRE_CX_I64) {
          bi_foreach_ssa_src(ins, s) {
             if (bi_count_read_registers(ins, s) >= 2)
                l->affinity[ins->src[s].value] &= EVEN_BITS_MASK;
@@ -937,6 +938,8 @@ bi_is_tied(const bi_instr *I)
    return (I->op == BI_OPCODE_TEXC || I->op == BI_OPCODE_TEXC_DUAL ||
            I->op == BI_OPCODE_ATOM_RETURN_I32 ||
            I->op == BI_OPCODE_ATOM_RETURN_CX_I64 ||
+           I->op == BI_OPCODE_ATOM_PRE_CX_I64 ||
+           I->op == BI_OPCODE_ATOM_POST_CX_I64 ||
            I->op == BI_OPCODE_AXCHG_I32 ||
            I->op == BI_OPCODE_ACMPXCHG_I32 || I->op == BI_OPCODE_AXCHG_I64 ||
            I->op == BI_OPCODE_ACMPXCHG_I64) &&
@@ -956,6 +959,9 @@ bi_coalesce_tied(bi_context *ctx)
       ralloc_free(ctx->reg_alignment);
       ctx->reg_alignment = NULL;
    }
+
+   bi_index atom_sr[4] = {bi_null(), bi_null(), bi_null(), bi_null()};
+   bi_index args[2] = {bi_null(), bi_null()};
    bi_foreach_instr_global(ctx, I) {
       if (!bi_is_tied(I))
          continue;
@@ -963,15 +969,93 @@ bi_coalesce_tied(bi_context *ctx)
       bi_builder b = bi_init_builder(ctx, bi_before_instr(I));
       unsigned n = bi_count_read_registers(I, 0);
 
-      bi_index dst = I->dest[0], src = I->src[0];
-      assert(dst.offset == 0);
-      for (unsigned i = 0; i < n; ++i) {
-         bi_mov_i32_to(&b, dst, src);
-         dst.offset++;
-         src.offset++;
-      }
+      switch (I->op) {
+      case BI_OPCODE_ATOM_PRE_CX_I64: {
+         /* Allocate 2 contiguous registers for address. */
+         for (unsigned i = 0; i < 2; ++i) {
+            args[i] = bi_temp(ctx);
+            args[i] = bi_replace_index(args[i], args[0]);
+            args[i].offset = i;
+         }
+         bi_mov_i32_to(&b, args[0], I->src[0]);
+         bi_mov_i32_to(&b, args[1], I->src[1]);
+         bi_replace_src(I, 0, args[0]);
+         bi_replace_src(I, 1, args[1]);
 
-      bi_replace_src(I, 0, I->dest[0]);
+         /* Allocate 4 contiguous registers for staging registers. */
+         for (unsigned i = 0; i < 4; ++i) {
+            atom_sr[i] = bi_temp(ctx);
+            atom_sr[i] = bi_replace_index(atom_sr[i], atom_sr[0]);
+            atom_sr[i].offset = i;
+         }
+
+         /* Update dest and src2 to use the right staging registers. */
+         unsigned src2_idx = (I->atom_opc == BI_ATOM_OPC_AADD) ? 0 : 1;
+         unsigned dst_idx = (I->atom_opc == BI_ATOM_OPC_AADD) ? 2 : 3;
+         bi_mov_i32_to(&b, atom_sr[src2_idx], I->src[2]);
+         bi_replace_src(I, 2, atom_sr[src2_idx]);
+         I->dest[0] = bi_replace_index(I->dest[0], atom_sr[dst_idx]);
+         break;
+      }
+      case BI_OPCODE_ATOM_RETURN_CX_I64: {
+         /* Update srcs and dest to use the registers that were previously
+	  * allocated for ATOM_PRE.
+	  */
+         assert(!bi_is_null(atom_sr[0]) && !bi_is_null(args[0]));
+         unsigned src3_idx = (I->atom_opc == BI_ATOM_OPC_AADD) ? 1 : 0;
+         unsigned dst_idx = (I->atom_opc == BI_ATOM_OPC_AADD) ? 3 : 2;
+         bi_mov_i32_to(&b, atom_sr[src3_idx], I->src[3]);
+         bi_replace_src(I, 0, atom_sr[0]);
+         bi_replace_src(I, 1, args[0]);
+         bi_replace_src(I, 2, args[1]);
+         bi_replace_src(I, 3, atom_sr[src3_idx]);
+         I->dest[0] = bi_replace_index(I->dest[0], atom_sr[dst_idx]);
+         break;
+      }
+      case BI_OPCODE_ATOM_POST_CX_I64: {
+         assert(!bi_is_null(atom_sr[0]));
+         unsigned src_idx[4];
+         src_idx[0] = (I->atom_opc == BI_ATOM_OPC_AADD) ? 0 : 1;
+         src_idx[1] = (I->atom_opc == BI_ATOM_OPC_AADD) ? 2 : 3;
+         src_idx[2] = (I->atom_opc == BI_ATOM_OPC_AADD) ? 1 : 0;
+         src_idx[3] = (I->atom_opc == BI_ATOM_OPC_AADD) ? 3 : 2;
+         for (unsigned i = 0; i < 4; ++i)
+            bi_replace_src(I, i, atom_sr[src_idx[i]]);
+         unsigned dst_idx[2];
+         bi_index dsts[2];
+         dst_idx[0] = (I->atom_opc == BI_ATOM_OPC_AADD) ? 0 : 1;
+         dst_idx[1] = (I->atom_opc == BI_ATOM_OPC_AADD) ? 1 : 0;
+         for (unsigned i = 0; i < 2; ++i) {
+            dsts[i] = bi_temp(ctx);
+            dsts[i] = bi_replace_index(dsts[i], dsts[0]);
+            dsts[i].offset = i;
+         }
+         bi_foreach_instr_global(ctx, ins) {
+            bi_foreach_src(ins, s) {
+               if (bi_is_value_equiv(I->dest[0], ins->src[s]))
+                  bi_replace_src(ins, s, dsts[dst_idx[0]]);
+               if (bi_is_value_equiv(I->dest[1], ins->src[s]))
+                  bi_replace_src(ins, s, dsts[dst_idx[1]]);
+            }
+         }
+         I->dest[0] = bi_replace_index(I->dest[0], dsts[dst_idx[0]]);
+         I->dest[1] = bi_replace_index(I->dest[1], dsts[dst_idx[1]]);
+         for (int i = 0; i < 4; ++i)
+            atom_sr[i] = bi_null();
+         break;
+      }
+      default: {
+         bi_index dst = I->dest[0], src = I->src[0];
+         assert(dst.offset == 0);
+         for (unsigned i = 0; i < n; ++i) {
+            bi_mov_i32_to(&b, dst, src);
+            dst.offset++;
+            src.offset++;
+         }
+         bi_replace_src(I, 0, I->dest[0]);
+         break;
+      }
+      };
    }
 }
 
