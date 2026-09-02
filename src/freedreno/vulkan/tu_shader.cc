@@ -448,6 +448,17 @@ bindless_resource_ir3(nir_builder *b, unsigned base, nir_def *desc_offset,
                                     static_cast<gl_access_qualifier>(0));
 }
 
+static void
+lower_load_heap_descriptor(nir_builder *b, nir_intrinsic_instr *intrin)
+{
+   nir_def *offset = intrin->src[0].ssa;
+
+   nir_def *index = nir_vec3(b, nir_imm_int(b, TU_RESOURCE_HEAP_INDEX),
+                             nir_udiv_imm(b, offset, FDL6_TEX_CONST_DWORDS * 4),
+                             nir_imm_int(b, 0));
+   nir_def_replace(&intrin->def, index);
+}
+
 static bool
 lower_ssbo_ubo_intrinsic(struct tu_device *dev,
                          nir_builder *b, nir_intrinsic_instr *intrin)
@@ -721,6 +732,43 @@ lower_image_deref(struct tu_device *dev, nir_builder *b,
    }
 }
 
+static void
+lower_image_heap(struct tu_device *dev, nir_builder *b,
+                 nir_intrinsic_instr *instr)
+{
+   nir_def *offset = instr->src[0].ssa;
+   offset = nir_udiv_imm(b, offset, FDL6_TEX_CONST_DWORDS * 4);
+   nir_def *bindless =
+      nir_bindless_resource_ir3(b, 32, offset,
+                                .desc_set = TU_RESOURCE_HEAP_INDEX);
+   nir_rewrite_image_intrinsic(instr, bindless,
+                               nir_image_intrinsic_type_bindless);
+
+   if (dev->physical_device->compiler_options.enable_texel_buffer_emulation &&
+       nir_intrinsic_image_dim(instr) == GLSL_SAMPLER_DIM_BUF) {
+      lower_texel_buffers_to_image(b, instr, bindless);
+   }
+}
+
+static void
+lower_load_resource_heap_data(nir_builder *b, nir_intrinsic_instr *instr)
+{
+   nir_def *descriptor =
+      nir_bindless_resource_ir3(b, 32, nir_imm_int(b, 0),
+                                .desc_set = TU_RESOURCE_HEAP_DATA_INDEX);
+   nir_def *load =
+      nir_load_ssbo(b, instr->num_components, instr->def.bit_size,
+                    descriptor, instr->src[0].ssa,
+                    .access = (enum gl_access_qualifier)(
+                     ACCESS_CAN_SPECULATE | ACCESS_NON_WRITEABLE |
+                     ACCESS_CAN_REORDER),
+                    .align_mul = nir_intrinsic_align_mul(instr),
+                    .align_offset = nir_intrinsic_align_offset(instr));
+
+   nir_def_rewrite_uses(&instr->def, load);
+   nir_instr_remove(&instr->instr);
+}
+
 static bool
 lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
                 struct tu_device *dev,
@@ -746,6 +794,13 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
       lower_vulkan_resource_reindex(b, instr);
       return true;
 
+   case nir_intrinsic_load_heap_descriptor:
+      lower_load_heap_descriptor(b, instr);
+      return true;
+   case nir_intrinsic_load_resource_heap_data:
+      lower_load_resource_heap_data(b, instr);
+      return true;
+
    case nir_intrinsic_load_ubo:
    case nir_intrinsic_load_ssbo:
    case nir_intrinsic_load_uav_ir3:
@@ -763,6 +818,16 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
    case nir_intrinsic_image_deref_size:
    case nir_intrinsic_image_deref_samples:
       lower_image_deref(dev, b, instr, shader, layout);
+      return true;
+
+   case nir_intrinsic_image_heap_load:
+   case nir_intrinsic_image_heap_sparse_load:
+   case nir_intrinsic_image_heap_store:
+   case nir_intrinsic_image_heap_atomic:
+   case nir_intrinsic_image_heap_atomic_swap:
+   case nir_intrinsic_image_heap_size:
+   case nir_intrinsic_image_heap_samples:
+      lower_image_heap(dev, b, instr);
       return true;
 
    case nir_intrinsic_load_frag_size_ir3:
@@ -987,6 +1052,64 @@ lower_tex_immutable(struct tu_device *dev,
 }
 
 static void
+lower_samp_embedded(struct tu_shader *shader,
+                    const struct vk_sampler_state_array *embedded_samplers,
+                    nir_builder *builder,
+                    nir_tex_instr *tex)
+{
+   const struct vk_sampler_state *sampler =
+      &embedded_samplers->samplers[tex->sampler_index];
+
+   if (sampler->has_ycbcr_conversion) {
+      lower_tex_ycbcr(&sampler->ycbcr_conversion, builder, tex);
+   }
+
+   if ((sampler->flags & VK_SAMPLER_CREATE_SUBSAMPLED_BIT_EXT) &&
+       (tex->op == nir_texop_tex || tex->op == nir_texop_txl)) {
+      int texture_src =
+         nir_tex_instr_src_index(tex, nir_tex_src_texture_heap_offset);
+      assert(texture_src >= 0);
+      nir_def *heap_offset = tex->src[texture_src].src.ssa;
+      nir_def *metadata_index =
+         nir_iadd_imm(builder, nir_udiv_imm(builder, heap_offset,
+                                            FDL6_TEX_CONST_DWORDS * 4), 2);
+      nir_def *subsampled_metadata_desc =
+         nir_bindless_resource_ir3(builder, 32, metadata_index,
+                                   .desc_set = TU_RESOURCE_HEAP_INDEX);
+      lower_tex_subsampled(builder, tex, subsampled_metadata_desc, false,
+                           sampler->address_mode_u,
+                           sampler->address_mode_v);
+   }
+
+   nir_def *sampler_index =
+      ir3_load_driver_ubo(builder, 1,
+                          &shader->const_state.embedded_sampler_ubo,
+                          tex->sampler_index);
+
+   nir_def *sampler_desc =
+      nir_bindless_resource_ir3(builder, 32, sampler_index,
+                                .desc_set = TU_EMBEDDED_SAMPLER_HEAP_INDEX);
+   nir_tex_instr_add_src(tex, nir_tex_src_sampler_handle, sampler_desc);
+}
+
+static void
+lower_samp_2_embedded(struct tu_shader *shader,
+                      const struct vk_sampler_state_array *embedded_samplers,
+                      nir_builder *builder,
+                      nir_tex_instr *tex)
+{
+   nir_def *sampler_index =
+      ir3_load_driver_ubo(builder, 1,
+                          &shader->const_state.embedded_sampler_ubo,
+                          tex->sampler_2_index);
+
+   nir_def *sampler_desc =
+      nir_bindless_resource_ir3(builder, 32, sampler_index,
+                                .desc_set = TU_EMBEDDED_SAMPLER_HEAP_INDEX);
+   nir_tex_instr_add_src(tex, nir_tex_src_sampler_2_handle, sampler_desc);
+}
+
+static void
 lower_tex_texel_buffer_to_image(nir_builder *b,
                                 nir_tex_instr *tex,
                                 uint32_t tex_bindless_idx)
@@ -1096,26 +1219,32 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
 
    unsigned offset_range = 1;
    int offset_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_offset);
-   int handle_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
+   int deref_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
+   int heap_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_heap_offset);
    nir_def *offset = NULL;
    if (offset_idx >= 0) {
       offset = tex->src[offset_idx].src.ssa;
       offset_range = tex->texture_array_size;
       if (offset_range == 0) {
          /* If the array size is unspecified, it comes from the pipeline
-          * layout.
+          * layout. With descriptor heaps it's unspecified, just assume the
+          * maximum size.
           */
-         nir_deref_instr *deref =
-            nir_src_as_deref(tex->src[handle_idx].src);
-         nir_variable *var = nir_deref_instr_get_variable(deref);
+         if (layout) {
+            nir_deref_instr *deref =
+               nir_src_as_deref(tex->src[deref_idx].src);
+            nir_variable *var = nir_deref_instr_get_variable(deref);
 
-         unsigned set = var->data.descriptor_set;
-         unsigned binding = var->data.binding;
-         const struct tu_descriptor_set_layout *set_layout =
-            layout->set[set].layout;
-         const struct tu_descriptor_set_binding_layout *bind_layout =
-            &set_layout->binding[binding];
-         offset_range = bind_layout->array_size;
+            unsigned set = var->data.descriptor_set;
+            unsigned binding = var->data.binding;
+            const struct tu_descriptor_set_layout *set_layout =
+               layout->set[set].layout;
+            const struct tu_descriptor_set_binding_layout *bind_layout =
+               &set_layout->binding[binding];
+            offset_range = bind_layout->array_size;
+         } else {
+            offset_range = MAX_RTS - tex->texture_index;
+         }
       }
    }
 
@@ -1133,19 +1262,84 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
    else
       nir_tex_instr_add_src(tex, nir_tex_src_texture_offset, handle);
 
-   nir_tex_instr_remove_src(tex, handle_idx);
+   if (deref_idx >= 0)
+      nir_tex_instr_remove_src(tex, deref_idx);
+   if (heap_idx >= 0)
+      nir_tex_instr_remove_src(tex, heap_idx);
    tex->texture_index = 0;
 
    return true;
 }
 
 static bool
+lower_tex_heap(nir_builder *b, nir_tex_instr *tex, 
+               struct tu_device *dev, struct tu_shader *shader,
+               const struct vk_sampler_state_array *embedded_samplers,
+               uint32_t read_only_input_attachments, bool dynamic_renderpass)
+{
+   int tex_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_heap_offset);
+   if (tex_src_idx < 0)
+      return false;
+
+   if (tex->embedded_sampler) {
+      lower_samp_embedded(shader, embedded_samplers, b, tex);
+   } else {
+      int sampler_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_sampler_heap_offset);
+      if (sampler_src_idx >= 0) {
+         nir_def *offset = tex->src[sampler_src_idx].src.ssa;
+         nir_def *desc =
+            nir_bindless_resource_ir3(b, 32, nir_udiv_imm(b, offset,
+                                                          A6XX_TEX_SAMP_DWORDS * 4),
+                                      .desc_set = TU_SAMPLER_HEAP_INDEX);
+         nir_src_rewrite(&tex->src[sampler_src_idx].src, desc);
+         tex->src[sampler_src_idx].src_type = nir_tex_src_sampler_handle;
+      }
+   }
+
+   if (tex->embedded_sampler_2) {
+      lower_samp_2_embedded(shader, embedded_samplers, b, tex);
+   } else {
+      int sampler_2_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_sampler_2_heap_offset);
+      if (sampler_2_src_idx >= 0) {
+         nir_def *offset = tex->src[sampler_2_src_idx].src.ssa;
+         nir_def *desc =
+            nir_bindless_resource_ir3(b, 32, nir_udiv_imm(b, offset,
+                                                          A6XX_TEX_SAMP_DWORDS * 4),
+                                      .desc_set = TU_SAMPLER_HEAP_INDEX);
+         nir_src_rewrite(&tex->src[sampler_2_src_idx].src, desc);
+         tex->src[sampler_2_src_idx].src_type = nir_tex_src_sampler_2_handle;
+      }
+   }
+
+   nir_def *offset = tex->src[tex_src_idx].src.ssa;
+   nir_def *desc =
+      nir_bindless_resource_ir3(b, 32, nir_udiv_imm(b, offset,
+                                                    FDL6_TEX_CONST_DWORDS * 4),
+                                .desc_set = TU_RESOURCE_HEAP_INDEX);
+   nir_src_rewrite(&tex->src[tex_src_idx].src, desc);
+   tex->src[tex_src_idx].src_type = nir_tex_src_texture_handle;
+
+   if (nir_tex_instr_need_texture_2(tex)) {
+      int tex_2_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_2_heap_offset);
+      nir_def *offset = tex->src[tex_2_src_idx].src.ssa;
+      nir_def *desc =
+         nir_bindless_resource_ir3(b, 32, nir_udiv_imm(b, offset,
+                                                       FDL6_TEX_CONST_DWORDS * 4),
+                                   .desc_set = TU_RESOURCE_HEAP_INDEX);
+      nir_src_rewrite(&tex->src[tex_2_src_idx].src, desc);
+      tex->src[tex_2_src_idx].src_type = nir_tex_src_texture_2_handle;
+   }
+
+   return true;
+}
+
+static bool
 lower_tex(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
-          struct tu_shader *shader, const struct tu_pipeline_layout *layout,
+          struct tu_shader *shader, 
+          const struct vk_sampler_state_array *embedded_samplers,
+          const struct tu_pipeline_layout *layout,
           uint32_t read_only_input_attachments, bool dynamic_renderpass)
 {
-   tex->can_speculate = true;
-
    if (tex->sampler_dim == GLSL_SAMPLER_DIM_SUBPASS ||
        tex->sampler_dim == GLSL_SAMPLER_DIM_SUBPASS_MS) {
       if (lower_input_attachment(b, tex, shader, layout,
@@ -1153,6 +1347,12 @@ lower_tex(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
                                  dynamic_renderpass))
          return true;
    }
+
+   if (lower_tex_heap(b, tex, dev, shader, embedded_samplers,
+                      read_only_input_attachments, dynamic_renderpass))
+      return true;
+
+   tex->can_speculate = true;
 
    if (tex->op == nir_texop_block_match_sad_qcom ||
        tex->op == nir_texop_block_match_ssd_qcom ||
@@ -1171,6 +1371,7 @@ struct lower_instr_params {
    struct tu_device *dev;
    struct tu_shader *shader;
    const struct tu_pipeline_layout *layout;
+   const struct vk_sampler_state_array *embedded_samplers;
    uint32_t read_only_input_attachments;
    bool dynamic_renderpass;
    struct ir3_const_allocations *const_allocs;
@@ -1183,7 +1384,8 @@ lower_instr(nir_builder *b, nir_instr *instr, void *cb_data)
    b->cursor = nir_before_instr(instr);
    switch (instr->type) {
    case nir_instr_type_tex:
-      return lower_tex(b, nir_instr_as_tex(instr), params->dev, params->shader, params->layout,
+      return lower_tex(b, nir_instr_as_tex(instr), params->dev, params->shader,
+                       params->embedded_samplers, params->layout,
                        params->read_only_input_attachments,
                        params->dynamic_renderpass);
    case nir_instr_type_intrinsic:
@@ -1477,6 +1679,7 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
             struct tu_shader *tu_shader,
             const struct ir3_shader_key *ir3_key,
             const struct tu_pipeline_layout *layout,
+            const struct vk_sampler_state_array *embedded_samplers,
             uint32_t read_only_input_attachments,
             bool dynamic_renderpass,
             struct ir3_const_allocations *const_allocs)
@@ -1640,6 +1843,7 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
       .dev = dev,
       .shader = tu_shader,
       .layout = layout,
+      .embedded_samplers = embedded_samplers,
       .read_only_input_attachments = read_only_input_attachments,
       .dynamic_renderpass = dynamic_renderpass,
       .const_allocs = const_allocs,
@@ -3821,6 +4025,7 @@ tu_shader_create(struct tu_device *dev,
 
    struct ir3_const_allocations const_allocs = {};
    NIR_PASS(_, nir, tu_lower_io, dev, shader, ir3_key, layout,
+            key->descriptor_heap ? embedded_samplers : NULL,
             key->read_only_input_attachments, key->dynamic_renderpass,
             &const_allocs);
 
