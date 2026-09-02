@@ -115,24 +115,41 @@ typedef struct PACKED _pco_ref {
    unsigned val : 32;
 
    /** Source modifiers. */
-   bool foneminus : 1;
-   bool fclamp : 1;
-   bool fflr : 1;
-   bool fabs : 1;
-   bool fneg : 1;
-   bool iabs : 1;
-   bool ineg : 1;
-   unsigned _pad : 1; /** Reserved. */
+   union PACKED {
+      struct PACKED {
+         bool foneminus : 1;
+         bool fclamp : 1;
+         bool fflr : 1;
+         bool fabs : 1;
+         bool fneg : 1;
+         bool iabs : 1;
+         bool ineg : 1;
+         unsigned _pad : 1; /** Reserved. */
+      };
+      uint8_t _mods; /** For ease of CSE hashing. */
+   };
 
-   unsigned chans : 10; /** Number of channels (1-1024). */
-   enum pco_bits bits : 2; /** Bit width. */
-   enum pco_ref_type type : 3; /** Reference type. */
-   unsigned __pad : 1; /** Reserved. */
+   /** Channel, bit, type information. */
+   union PACKED {
+      struct PACKED {
+         unsigned chans : 10; /** Number of channels (1-1024). */
+         enum pco_bits bits : 2; /** Bit width. */
+         enum pco_ref_type type : 3; /** Reference type. */
+         unsigned __pad : 1; /** Reserved. */
+      };
+      uint16_t _cbt; /** For ease of CSE hashing. */
+   };
 
-   enum pco_reg_class reg_class : 4; /** Register class. */
-   bool idxed : 1; /** Whether the reference is indexed. */
-   unsigned idx_num : 1; /* Index register number, if indexed. */
-   unsigned ___pad : 2; /** Reserved. */
+   /** Register class, indexing information. */
+   union PACKED {
+      struct PACKED {
+         enum pco_reg_class reg_class : 4; /** Register class. */
+         bool idxed : 1; /** Whether the reference is indexed. */
+         unsigned idx_num : 1; /* Index register number, if indexed. */
+         unsigned ___pad : 2; /** Reserved. */
+      };
+      uint8_t _rii; /** For ease of CSE hashing. */
+   };
 } pco_ref;
 static_assert(sizeof(pco_ref) == 8, "sizeof(pco_ref) != 8");
 
@@ -1795,6 +1812,7 @@ bool pco_nir_prop_access(nir_shader *shader);
 bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs);
 bool pco_opt_back_prop(pco_shader *shader);
 bool pco_opt_comp_only_vecs(pco_shader *shader);
+bool pco_opt_cse(pco_shader *shader);
 bool pco_opt_dce(pco_shader *shader);
 bool pco_opt_fwd_prop(pco_shader *shader);
 bool pco_opt_shrink_vecs(pco_shader *shader);
@@ -2017,6 +2035,46 @@ static inline bool pco_ref_is_scalar(pco_ref ref)
 static inline bool pco_ref_is_vtxin(pco_ref ref)
 {
    return ref.type == PCO_REF_TYPE_REG && ref.reg_class == PCO_REG_CLASS_VTXIN;
+}
+
+/**
+ * \brief Returns whether a reference is static.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is static.
+ */
+static inline bool pco_ref_is_static(pco_ref ref)
+{
+   switch (ref.type) {
+   /* Intrinsically/definitionally static. */
+   case PCO_REF_TYPE_NULL:
+   case PCO_REF_TYPE_SSA:
+   case PCO_REF_TYPE_IMM:
+   case PCO_REF_TYPE_DRC: /* TODO: DRC only when unallocated. */
+      return true;
+
+   case PCO_REF_TYPE_REG:
+      switch (ref.reg_class) {
+      case PCO_REG_CLASS_CONST:
+         return true;
+
+      case PCO_REG_CLASS_PIXOUT:
+      /* pixout regs can't be read after they've been written to in the same
+       * shader so for all intents and purposes they're static (if not indexed).
+       */
+         return !ref.idxed;
+
+      default:
+         break;
+      }
+
+      break;
+
+   default:
+      break;
+   }
+
+   return false;
 }
 
 /* PCO ref getters. */

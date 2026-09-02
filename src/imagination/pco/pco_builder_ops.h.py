@@ -208,6 +208,42 @@ pco_instr *_${op.bname}(${op.builder_params[1]})
 
 #define pco_ineg(b, dest0, src0, ...) pco_imov((b), (dest0), pco_ref_ineg((src0)), ##__VA_ARGS__)
 #define pco_iabs(b, dest0, src0, ...) pco_imov((b), (dest0), pco_ref_iabs((src0)), ##__VA_ARGS__)
+
+static inline bool
+pco_instrs_are_equal(const pco_instr *instr0, const pco_instr *instr1)
+{
+   if (instr0->op != instr1->op)
+      return false;
+
+   const struct pco_op_info *info = &pco_op_info[instr0->op];
+
+   if (instr0->num_dests != instr1->num_dests)
+      return false;
+
+   if (instr0->num_srcs != instr1->num_srcs)
+      return false;
+
+   if (info->has_target_cf_node) {
+      if (instr0->target_cf_node != instr1->target_cf_node)
+         return false;
+   } else {
+      assert(list_is_empty(&instr0->phi_srcs));
+      assert(list_is_empty(&instr1->phi_srcs));
+   }
+
+   for (unsigned u = 0; u < instr0->num_srcs; ++u)
+      if (!pco_refs_are_equal(instr0->src[u], instr1->src[u]))
+         return false;
+
+   u_foreach_bit64 (op_mod, info->mods) {
+      if (pco_instr_get_mod(instr0, op_mod) !=
+          pco_instr_get_mod(instr1, op_mod)) {
+         return false;
+      }
+   }
+
+   return true;
+}
 #endif /* PCO_BUILDER_OPS_H */"""
 
 def main():

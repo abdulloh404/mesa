@@ -10,13 +10,16 @@
  * \brief PCO optimization passes.
  */
 
+#define XXH_INLINE_ALL
 #include "pco.h"
 #include "pco_builder.h"
 #include "util/bitscan.h"
 #include "util/bitset.h"
 #include "util/macros.h"
 #include "util/ralloc.h"
+#include "util/set.h"
 #include "util/u_dynarray.h"
+#include "util/xxhash.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -593,6 +596,16 @@ static inline bool instr_has_non_ssa_dests(const pco_instr *instr)
    return false;
 }
 
+static inline bool instr_has_non_static_srcs(const pco_instr *instr)
+{
+   pco_foreach_instr_src (psrc, instr) {
+      if (!pco_ref_is_static(*psrc))
+         return true;
+   }
+
+   return false;
+}
+
 /**
  * \brief Checks whether an instruction has side-effects.
  *
@@ -855,6 +868,143 @@ bool pco_opt_comp_only_vecs(pco_shader *shader)
          util_dynarray_fini(&comps);
          progress = true;
       }
+   }
+
+   return progress;
+}
+
+#define HASH(hash, data) XXH32(&(data), sizeof((data)), hash)
+
+static uint32_t
+pco_hash_ref(uint32_t hash, pco_ref ref, bool ignore_val)
+{
+   /* Clear padding. */
+   ref._pad = 0;
+   ref.__pad = 0;
+   ref.___pad = 0;
+
+   /* Clear irrelevant members. */
+   if (!pco_ref_is_reg(ref)) {
+      ref.reg_class = 0;
+      ref.idxed = 0;
+   }
+
+   if (!ref.idxed) {
+      ref.idx_num = 0;
+   }
+
+   if (ignore_val)
+      ref.val = 0;
+
+   return HASH(hash, ref);
+}
+
+static uint32_t
+pco_hash_instr(const pco_instr *instr)
+{
+   uint32_t hash = 0;
+   const struct pco_op_info *info = &pco_op_info[instr->op];
+
+   hash = HASH(hash, instr->op);
+
+   /* Ignore the value of SSA dests, just hash the other metadata. */
+   pco_foreach_instr_dest (pdest, instr) {
+      hash = pco_hash_ref(hash, *pdest, pco_ref_is_ssa(*pdest));
+   }
+
+   pco_foreach_instr_src (psrc, instr) {
+      hash = pco_hash_ref(hash, *psrc, false);
+   }
+
+   if (info->has_target_cf_node)
+      hash = HASH(hash, instr->target_cf_node);
+   else
+      assert(list_is_empty(&instr->phi_srcs));
+
+   u_foreach_bit64 (op_mod, info->mods) {
+      uint32_t mod = pco_instr_get_mod(instr, op_mod);
+      hash = HASH(hash, mod);
+   }
+
+   return hash;
+}
+
+static uint32_t
+hash_instr(const void *_instr)
+{
+   return pco_hash_instr((const pco_instr *)_instr);
+}
+
+static bool
+instrs_are_equal(const void *_instr0, const void *_instr1)
+{
+   return pco_instrs_are_equal((const pco_instr *)_instr0, (const pco_instr *)_instr1);
+}
+
+/**
+ * \brief Performs CSE.
+ *
+ * \param[in,out] shader PCO shader.
+ * \return True if the pass made progress.
+ */
+bool pco_opt_cse(pco_shader *shader)
+{
+   bool progress = false;
+
+   pco_foreach_func_in_shader (func, shader) {
+      struct set *instr_set = _mesa_set_create(NULL, hash_instr, instrs_are_equal);
+      pco_ref *cse_dests = rzalloc_array_size(NULL, sizeof(*cse_dests), func->next_ssa);
+
+      pco_foreach_block_in_func (block, func) {
+         /* Start fresh for each block. */
+         _mesa_set_clear(instr_set, NULL);
+         memset(cse_dests, 0, sizeof(*cse_dests) * func->next_ssa);
+
+         pco_foreach_instr_in_block (instr, block) {
+            /* Go through each ssa src to check if we've already matched a
+             * CSE-ed destination that we can replace it with.
+             */
+            pco_foreach_instr_src_ssa (psrc, instr) {
+               pco_ref cse_dest = cse_dests[pco_ref_get_ssa_index(*psrc)];
+               if (!pco_ref_is_null(cse_dest)) {
+                  *psrc = pco_ref_copy_mods(cse_dest, *psrc);
+                  progress = true;
+               }
+            }
+
+            /* Don't allow instructions with side-effects to be CSE-ed. */
+            if (instr_has_side_effects(instr) ||
+                instr_has_non_static_srcs(instr)) {
+               continue;
+            }
+
+            /* Skip mov immediates since we don't want to undo their
+             * rematerialization.
+             */
+            if (instr->op == PCO_OP_MOVI16 || instr->op == PCO_OP_MOVI32)
+               continue;
+
+            /* Try to add the current instruction to the set; if it instead
+             * matches an instruction already in the set (which will have been
+             * encountered earlier in the block), then update the CSE dests such
+             * that later instructions that use the current instruction's dests
+             * can use the matched instruction's dests instead.
+             */
+            bool found;
+            struct set_entry *entry =
+               _mesa_set_search_or_add(instr_set, instr, &found);
+            if (found) {
+               const pco_instr *cse_instr = entry->key;
+               for (unsigned u = 0; u < instr->num_dests; ++u) {
+                  cse_dests[pco_ref_get_ssa_index(instr->dest[u])] =
+                     cse_instr->dest[u];
+               }
+            }
+         }
+      }
+
+      ralloc_free(cse_dests);
+      _mesa_set_destroy(instr_set, NULL);
    }
 
    return progress;
