@@ -1261,6 +1261,9 @@ vk_pipeline_to_shader_flags(VkPipelineCreateFlags2KHR pipeline_flags,
 
       if (pipeline_flags & VK_PIPELINE_CREATE_2_UNALIGNED_DISPATCH_BIT_MESA)
          shader_flags |= VK_SHADER_CREATE_UNALIGNED_DISPATCH_BIT_MESA;
+
+      if (pipeline_flags & VK_PIPELINE_CREATE_2_DIVERGENT_ATOMICS_BIT_MESA)
+         shader_flags |= VK_SHADER_CREATE_DIVERGENT_ATOMICS_BIT_MESA;
    }
 
    /* Binding model information */
