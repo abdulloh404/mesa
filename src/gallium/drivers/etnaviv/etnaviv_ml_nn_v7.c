@@ -110,8 +110,13 @@ static uint32_t
 calculate_bias_correction(uint8_t *weights, const struct etna_operation *operation)
 {
    int32_t correction = 0;
+   unsigned input_channels = operation->addition ? 1 :
+                             operation->input_channels;
 
-   for (unsigned i = 0; i < operation->weight_width * operation->weight_height * operation->input_channels; i++) {
+   for (unsigned i = 0;
+        i < operation->weight_width * operation->weight_height *
+               input_channels;
+        i++) {
       correction += (weights[i] - operation->weight_zero_point) * operation->input_zero_point;
    }
 
