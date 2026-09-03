@@ -34,159 +34,6 @@ struct pco_opt_ctx {
 };
 
 /**
- * \brief Prepares modifiers and their users for propagation.
- *
- * Instructions with commutative sources may use a modifier in the source which
- * can't have said modifier applied to it, e.g. fadd can have {fabs,fneg,fflr}
- * set in src0, but src1 only supports fabs.
- *
- * \param[in,out] shader PCO shader.
- * \param[in,out] ctx Shared optimization context.
- * \return True if any instructions were modified.
- */
-static inline bool pco_opt_prep_mods(pco_shader *shader,
-                                     struct pco_opt_ctx *ctx)
-{
-   bool progress = false;
-
-   util_dynarray_init(&ctx->mods, ctx->mem_ctx);
-
-   /* TODO: support for more modifiers/ops. */
-   /* TODO: support cases where > 1 modifier can be applied (e.g. .fabs.fneg),
-    * and where modifiers might need to be applied on more than one source.
-    */
-   pco_foreach_func_in_shader (func, shader) {
-      pco_foreach_instr_in_func_safe (mod, func) {
-         if (mod->op != PCO_OP_FNEG && mod->op != PCO_OP_FABS &&
-             mod->op != PCO_OP_FFLR)
-            continue;
-
-         pco_foreach_instr_in_func_from (instr, mod) {
-            if (instr->op != PCO_OP_FADD && instr->op != PCO_OP_FMUL)
-               continue;
-
-            pco_ref *match_src = NULL;
-            pco_ref *other_src = NULL;
-            pco_foreach_instr_src (psrc, instr) {
-               if (!pco_ref_is_ssa(*psrc) || psrc->val != mod->dest[0].val)
-                  other_src = psrc;
-               else
-                  match_src = psrc;
-            }
-
-            /* Instruction doesn't use the mod. */
-            if (!match_src)
-               continue;
-
-            /* Mod used in *both* sources; swapping would do nothing. */
-            if (!other_src)
-               continue;
-
-            unsigned match_src_index = match_src - instr->src;
-            unsigned other_src_index = other_src - instr->src;
-
-            bool match_has_mod = false;
-            bool other_has_mod = false;
-
-            switch (mod->op) {
-            case PCO_OP_FNEG:
-               match_has_mod = pco_instr_src_has_fneg(instr, match_src_index);
-               other_has_mod = pco_instr_src_has_fneg(instr, other_src_index);
-               break;
-
-            case PCO_OP_FABS:
-               match_has_mod = pco_instr_src_has_fabs(instr, match_src_index);
-               other_has_mod = pco_instr_src_has_fabs(instr, other_src_index);
-               break;
-
-            case PCO_OP_FFLR:
-               match_has_mod = pco_instr_src_has_fflr(instr, match_src_index);
-               other_has_mod = pco_instr_src_has_fflr(instr, other_src_index);
-               break;
-
-            default:
-               UNREACHABLE("");
-            }
-
-            /* Source can already have the mod set. */
-            if (match_has_mod)
-               continue;
-
-            /* Other source can't have the mod set either. */
-            if (!other_has_mod)
-               continue;
-
-            /* Swap the sources. */
-            pco_ref tmp = *match_src;
-            *match_src = *other_src;
-            *other_src = tmp;
-
-            progress = true;
-         }
-
-         /* Rewrite the mod op to a mov. */
-         pco_ref src = mod->src[0];
-         switch (mod->op) {
-         case PCO_OP_FNEG:
-            src = pco_ref_fneg(src);
-            break;
-
-         case PCO_OP_FABS:
-            src = pco_ref_fabs(src);
-            break;
-
-         case PCO_OP_FFLR:
-            src = pco_ref_fflr(src);
-            break;
-
-         default:
-            UNREACHABLE("");
-         }
-
-         pco_builder b = pco_builder_create(func, pco_cursor_before_instr(mod));
-         pco_instr *mov = pco_mov(&b, mod->dest[0], src);
-         util_dynarray_append(&ctx->mods, mov);
-         pco_instr_delete(mod);
-
-         progress = true;
-      }
-   }
-
-   return progress;
-}
-
-/**
- * \brief Lowers modifiers to hardware instructions.
- *
- * \param[in,out] shader PCO shader.
- * \param[in,out] ctx Shared optimization context.
- * \return True if any instructions were modified.
- */
-static inline bool pco_opt_lower_mods(pco_shader *shader,
-                                      struct pco_opt_ctx *ctx)
-{
-   bool progress = false;
-
-   util_dynarray_foreach (&ctx->mods, pco_instr *, pmod) {
-      pco_instr *mod = *pmod;
-
-      pco_builder b =
-         pco_builder_create(mod->parent_func, pco_cursor_before_instr(mod));
-
-      if (mod->src[0].fflr)
-         pco_fadd(&b, mod->dest[0], mod->src[0], pco_nzero);
-      else
-         pco_mbyp(&b, mod->dest[0], mod->src[0]);
-
-      pco_instr_delete(mod);
-
-      progress = true;
-   }
-
-   return progress;
-}
-
-/**
  * \brief Checks if an instruction can be back-propagated.
  *
  * \param[in] to Instruction being back-propagated to.
@@ -566,7 +413,6 @@ bool pco_opt(pco_shader *shader)
    bool progress = false;
    struct pco_opt_ctx ctx = { .mem_ctx = ralloc_context(NULL) };
 
-   PCO_PASS(progress, shader, pco_opt_prep_mods, &ctx);
    PCO_PASS(progress, shader, pco_opt_back_prop);
    PCO_PASS(progress, shader, pco_opt_fwd_prop);
    /* TODO: Track whether there are any comp instructions referencing hw
@@ -576,7 +422,6 @@ bool pco_opt(pco_shader *shader)
 
    PCO_PASS(progress, shader, pco_opt_prop_hw_comps);
 
-   PCO_PASS(progress, shader, pco_opt_lower_mods, &ctx);
    ralloc_free(ctx.mem_ctx);
    return progress;
 }

@@ -197,6 +197,17 @@ pco_instr *_${op.bname}(${op.builder_params[1]})
       ((pco_ref_get_imm((src0)) > UINT16_MAX) ?                              \
          pco_movi32((b), (dest0), pco_ref_bits((src0), 32), ##__VA_ARGS__) : \
          pco_movi16((b), (dest0), pco_ref_bits((src0), 16), ##__VA_ARGS__))
+
+/* Modifier helpers. */
+
+#define pco_fsat(b, dest0, src0, ...) pco_fmov((b), (dest0), (src0), ##__VA_ARGS__, .fsat = true)
+
+#define pco_fneg(b, dest0, src0, ...) pco_fmov((b), (dest0), pco_ref_fneg((src0)), ##__VA_ARGS__)
+#define pco_fabs(b, dest0, src0, ...) pco_fmov((b), (dest0), pco_ref_fabs((src0)), ##__VA_ARGS__)
+#define pco_fflr(b, dest0, src0, ...) pco_fmov((b), (dest0), pco_ref_fflr((src0)), ##__VA_ARGS__)
+
+#define pco_ineg(b, dest0, src0, ...) pco_imov((b), (dest0), pco_ref_ineg((src0)), ##__VA_ARGS__)
+#define pco_iabs(b, dest0, src0, ...) pco_imov((b), (dest0), pco_ref_iabs((src0)), ##__VA_ARGS__)
 #endif /* PCO_BUILDER_OPS_H */"""
 
 def main():

@@ -3812,7 +3812,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       break;
 
    case nir_op_fsat:
-      instr = pco_fadd(&tctx->b, dest, src[0], pco_zero, .fsat = true);
+      instr = pco_fsat(&tctx->b, dest, src[0]);
       break;
 
    case nir_op_fsin:
@@ -3829,21 +3829,11 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       break;
 
    case nir_op_ineg:
-      instr = pco_iadd32(&tctx->b,
-                         dest,
-                         pco_ref_ineg(src[0]),
-                         pco_zero,
-                         pco_ref_null(),
-                         .s = true);
+      instr = pco_ineg(&tctx->b, dest, src[0]);
       break;
 
    case nir_op_iabs:
-      instr = pco_iadd32(&tctx->b,
-                         dest,
-                         pco_ref_iabs(src[0]),
-                         pco_zero,
-                         pco_ref_null(),
-                         .s = true);
+      instr = pco_iabs(&tctx->b, dest, src[0]);
       break;
 
    case nir_op_iadd:
@@ -3876,8 +3866,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       break;
 
    case nir_op_usub_sat:
-      instr =
-         pco_uadd_sat(&tctx->b, dest, pco_ref_ineg(src[1]), src[0], pco_zero);
+      instr = pco_uadd_sat(&tctx->b, dest, pco_ref_ineg(src[1]), src[0], pco_zero);
       break;
 
    case nir_op_uadd64_32: {

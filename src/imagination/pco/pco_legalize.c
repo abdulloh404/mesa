@@ -194,6 +194,60 @@ static bool legalize_fence(pco_instr *instr)
 }
 
 /**
+ * \brief Legalize fmov pseudo instruction.
+ *
+ * \param[in,out] instr PCO instr.
+ * \return True if progress was made.
+ */
+static bool legalize_fmov(pco_instr *instr)
+{
+   pco_builder b =
+      pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
+
+   pco_ref dest = instr->dest[0];
+   pco_ref src = instr->src[0];
+
+   /* fsat/fflr can only be represented using fadd, not mbyp. */
+   bool needs_fadd = pco_instr_get_fsat(instr) || pco_ref_get_fflr(src);
+
+   pco_instr *I;
+   if (needs_fadd)
+      I = pco_fadd(&b, dest, src, pco_nzero);
+   else
+      I = pco_mbyp(&b, dest, src);
+
+   xfer_op_mods(I, instr);
+
+   pco_instr_delete(instr);
+
+   return true;
+}
+
+/**
+ * \brief Legalize imov pseudo instruction.
+ *
+ * \param[in,out] instr PCO instr.
+ * \return True if progress was made.
+ */
+static bool legalize_imov(pco_instr *instr)
+{
+   pco_builder b =
+      pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
+
+   pco_ref dest = instr->dest[0];
+   pco_ref src = instr->src[0];
+
+   pco_instr *I =
+      pco_iadd32(&b, dest, src, pco_zero, pco_ref_null(), .s = true);
+
+   xfer_op_mods(I, instr);
+
+   pco_instr_delete(instr);
+
+   return true;
+}
+
+/**
  * \brief Legalize mov pseudo instruction.
  *
  * \param[in,out] instr PCO instr.
@@ -702,6 +756,12 @@ static bool legalize_pseudo_post_ra(pco_instr *instr)
    switch (instr->op) {
    case PCO_OP_FENCE:
       return legalize_fence(instr);
+
+   case PCO_OP_FMOV:
+      return legalize_fmov(instr);
+
+   case PCO_OP_IMOV:
+      return legalize_imov(instr);
 
    case PCO_OP_MOV:
       return legalize_mov(instr);

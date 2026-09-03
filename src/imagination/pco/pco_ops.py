@@ -532,10 +532,9 @@ O_FLUSH_P0 = hw_op('flush.p0', [OM_EXEC_CND, OM_END])
 O_MBYP2 = hw_op('mbyp2', OM_ALU, 2, 2, [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
 
 # Pseudo-ops (unmapped).
-O_FNEG = pseudo_op('fneg', OM_ALU, 1, 1)
-O_FABS = pseudo_op('fabs', OM_ALU, 1, 1)
-O_FFLR = pseudo_op('fflr', OM_ALU, 1, 1)
 O_MOV = pseudo_op('mov', OM_ALU, 1, 1)
+O_FMOV = pseudo_op('fmov', OM_ALU + [OM_FSAT], 1, 1, [[RM_FABS, RM_FNEG, RM_FFLR]])
+O_IMOV = pseudo_op('imov', OM_ALU, 1, 1, [[RM_IABS, RM_INEG]])
 O_MOV_OFFSET = pseudo_op('mov.offset', OM_ALU + [OM_OFFSET_SD], 1, 2)
 O_VEC = pseudo_op('vec', [OM_EXEC_CND], 1, VARIABLE)
 O_COMP = pseudo_op('comp', [], 1, 2)
