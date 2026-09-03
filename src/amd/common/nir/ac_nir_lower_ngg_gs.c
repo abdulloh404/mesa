@@ -419,11 +419,15 @@ ngg_gs_emit_output(nir_builder *b, nir_def *max_num_out_vtx, nir_def *max_num_ou
          b->cursor = nir_after_cf_node_and_phis(&if_export_primitive->cf_node);
 
       nir_def *vertices_in_wave = nir_bit_count(b, nir_ballot(b, 1, s->options->wave_size, if_process_vertex->condition.ssa));
-
-      ac_nir_store_parameters_to_attr_ring(b, s->options->vs_output_param_offset,
-                                           b->shader->info.outputs_written,
-                                           b->shader->info.outputs_written_16bit,
-                                           &s->out, vertices_in_wave);
+      nir_def *num_attr_ring_store_threads = nir_iand_imm(b, nir_iadd_imm(b, vertices_in_wave, 7), ~7);
+      nir_if *if_attr_ring_store = nir_push_if(b, nir_is_subgroup_invocation_lt_amd(b, num_attr_ring_store_threads));
+      {
+         ac_nir_store_parameters_to_attr_ring(b, s->options->vs_output_param_offset,
+                                              b->shader->info.outputs_written,
+                                              b->shader->info.outputs_written_16bit,
+                                              &s->out);
+      }
+      nir_pop_if(b, if_attr_ring_store);
 
       if (s->ac->has_attr_ring_wait_bug) {
          /* Wait for attribute ring stores to finish. */
