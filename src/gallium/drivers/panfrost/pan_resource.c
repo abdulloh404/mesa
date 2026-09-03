@@ -1996,12 +1996,11 @@ pan_resource_afbcp_get_payload_sizes(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
-   afbcp_debug(ctx,
-               "AFBC-P prsrc=%p: Get payload sizes (reads=%u bo_size=%zu, gpu=%s)",
-               prsrc, prsrc->afbcp->nr_consecutive_reads,
-               panfrost_bo_size(prsrc->bo),
-               pan_screen(ctx->base.screen)->afbcp_gpu_payload_sizes ?
-               "true" : "false");
+   mesa_logd("AFBC-P prsrc=%p: Get payload sizes (reads=%u bo_size=%zu, gpu=%s)",
+             prsrc, prsrc->afbcp->nr_consecutive_reads,
+             panfrost_bo_size(prsrc->bo),
+             pan_screen(ctx->base.screen)->afbcp_gpu_payload_sizes ?
+             "true" : "false");
 
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
    struct panfrost_device *dev = pan_device(ctx->base.screen);
@@ -2104,10 +2103,9 @@ pan_resource_afbcp_get_payload_offsets(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
-   afbcp_debug(ctx,
-               "AFBC-P prsrc=%p: Get payload offsets (reads=%u bo_size=%zu)",
-               prsrc, prsrc->afbcp->nr_consecutive_reads,
-               panfrost_bo_size(prsrc->bo));
+   mesa_logd("AFBC-P prsrc=%p: Get payload offsets (reads=%u bo_size=%zu)",
+             prsrc, prsrc->afbcp->nr_consecutive_reads,
+             panfrost_bo_size(prsrc->bo));
 
    struct panfrost_device *dev = pan_device(ctx->base.screen);
    uint64_t modifier = prsrc->modifier;
@@ -2161,9 +2159,9 @@ pan_resource_afbcp_pack(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
-   afbcp_debug(ctx, "AFBC-P prsrc=%p: Pack (reads=%u bo_size=%zu ratio=%.2f)",
-               prsrc, prsrc->afbcp->nr_consecutive_reads,
-               panfrost_bo_size(prsrc->bo), prsrc->afbcp->ratio);
+   mesa_logd("AFBC-P prsrc=%p: Pack (reads=%u bo_size=%zu ratio=%.2f)", prsrc,
+             prsrc->afbcp->nr_consecutive_reads, panfrost_bo_size(prsrc->bo),
+             prsrc->afbcp->ratio);
 
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
    struct panfrost_device *dev = pan_device(ctx->base.screen);
@@ -2217,10 +2215,9 @@ pan_resource_afbcp_commit(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
-   afbcp_debug(ctx,
-               "AFBC-P prsrc=%p: Commit (reads=%u bo_size=%zu ratio=%.2f)",
-               prsrc, prsrc->afbcp->nr_consecutive_reads,
-               panfrost_bo_size(prsrc->bo), prsrc->afbcp->ratio);
+   mesa_logd("AFBC-P prsrc=%p: Commit (reads=%u bo_size=%zu ratio=%.2f)",
+             prsrc, prsrc->afbcp->nr_consecutive_reads,
+             panfrost_bo_size(prsrc->bo), prsrc->afbcp->ratio);
 
    uint64_t modifier = prsrc->modifier & ~AFBC_FORMAT_MOD_SPARSE;
    assert(!panfrost_is_emulated_mod(modifier));
