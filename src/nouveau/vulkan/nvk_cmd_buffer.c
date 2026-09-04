@@ -880,6 +880,8 @@ nvk_cmd_image_layout_transition(struct nvk_cmd_buffer *cmd,
          /*
           * zcull hardware kills the context if we try to LOAD_ZCULL on garbage
           * data. Handle this by initializing the zcull data to zero.
+          *
+          * We also want to initialize our driver data section to 0.
           */
          if (image->zcull.nil.size_B > 0)
             nvk_cmd_fill_memory_ce(cmd, image->zcull.addr, image->zcull.nil.size_B, 0);

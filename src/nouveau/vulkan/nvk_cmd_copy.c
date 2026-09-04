@@ -467,12 +467,23 @@ nvk_remap_insert_aspect(struct nouveau_copy *copy,
    }
 }
 
+static void
+nvk_cmd_copy_invalidate_zcull_ce(struct nvk_cmd_buffer *cmd,
+                                 struct nvk_image *depth)
+{
+   if (!depth->zcull.nil.size_B)
+      return;
+
+   uint64_t addr = depth->zcull.addr + depth->zcull.nil.size_buffer_B + nil_ZCULL_DATA_INVALID * 4;
+   nvk_cmd_fill_memory_ce(cmd, addr, 4, 0xffffffff);
+}
+
 void
 nvk_cmd_copy_memory_to_image_ce(struct nvk_cmd_buffer *cmd,
                                 const VkCopyDeviceMemoryImageInfoKHR *pCopyMemoryInfo)
 {
    VK_FROM_HANDLE(nvk_image, dst, pCopyMemoryInfo->image);
-   assert(dst->zcull.nil.size_B == 0);
+   nvk_cmd_copy_invalidate_zcull_ce(cmd, dst);
 
    for (unsigned r = 0; r < pCopyMemoryInfo->regionCount; r++) {
       const VkDeviceMemoryImageCopyKHR *region = &pCopyMemoryInfo->pRegions[r];
@@ -771,7 +782,7 @@ nvk_cmd_copy_image_ce(struct nvk_cmd_buffer *cmd,
 {
    VK_FROM_HANDLE(nvk_image, src, pCopyImageInfo->srcImage);
    VK_FROM_HANDLE(nvk_image, dst, pCopyImageInfo->dstImage);
-   assert(dst->zcull.nil.size_B == 0);
+   nvk_cmd_copy_invalidate_zcull_ce(cmd, dst);
 
    for (unsigned r = 0; r < pCopyImageInfo->regionCount; r++) {
       const VkImageCopy2 *region = &pCopyImageInfo->pRegions[r];

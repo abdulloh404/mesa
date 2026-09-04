@@ -1226,11 +1226,11 @@ void nvk_mme_zcull_clear(struct mme_builder *b)
 
 void nvk_mme_zcull_load(struct mme_builder *b)
 {
-   mme_mthd(b, NV9097_LOAD_ZCULL);
-   mme_emit(b, mme_zero());
-
-   if (b->devinfo->cls_eng3d < TURING_A)
+   if (b->devinfo->cls_eng3d < TURING_A) {
+      mme_mthd(b, NV9097_LOAD_ZCULL);
+      mme_emit(b, mme_zero());
       return;
+   }
 
    mme_mthd(b, NVC597_SET_MME_DATA_RAM_ADDRESS);
    mme_emit(b, mme_imm(NVK_MME_DMEM_ZCULL_STATE_START));
@@ -1240,9 +1240,23 @@ void nvk_mme_zcull_load(struct mme_builder *b)
 
    mme_tu104_dma_sync(b, NVK_MME_DMEM_PRIVATE_START);
 
+   /* If we e.g. did a CE copy on the depth buffer, we just invalidate the
+    * zcull state. */
+   struct mme_value zcull_invalid = nvk_mme_dread(b, ZCULL_INVALID);
+   mme_if(b, ine, zcull_invalid, mme_zero()) {
+      mme_mthd(b, NV9097_INVALIDATE_ZCULL);
+      mme_emit(b, mme_zero());
+      mme_mthd(b, NV9097_SET_ACTIVE_ZCULL_REGION);
+      mme_emit(b, mme_imm(0x3f));
+      mme_exit(b);
+   }
+
    /* We have to restore the Z_CLEAR_VALUE after loading the zcull buffer */
    struct mme_value depth_clear_value = nvk_mme_dread(b, Z_CLEAR_DEPTH_VALUE);
    struct mme_value zcull_dir_format = nvk_mme_dread(b, ZCULL_DIR_FORMAT);
+
+   mme_mthd(b, NV9097_LOAD_ZCULL);
+   mme_emit(b, mme_zero());
 
    mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
    mme_emit(b, depth_clear_value);
@@ -1871,11 +1885,17 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
 
 void nvk_mme_zcull_store(struct mme_builder *b)
 {
+   if (b->devinfo->cls_eng3d < TURING_A) {
+      mme_mthd(b, NV9097_STORE_ZCULL);
+      mme_emit(b, mme_zero());
+      return;
+   }
+
+   struct mme_value zcull_invalid = nvk_mme_dread(b, ZCULL_INVALID);
+   mme_exit_if(b, ine, zcull_invalid, mme_zero());
+
    mme_mthd(b, NV9097_STORE_ZCULL);
    mme_emit(b, mme_zero());
-
-   if (b->devinfo->cls_eng3d < TURING_A)
-      return;
 
    struct mme_value64 zcull_end = mme_load_addr64(b);
 
