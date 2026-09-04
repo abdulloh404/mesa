@@ -604,6 +604,18 @@ mme_emit_addr64(struct mme_builder *b, struct mme_value64 addr)
 }
 
 static inline void
+mme_tu104_read(struct mme_builder *b,
+               struct mme_value64 addr,
+               struct mme_value count)
+{
+   mme_mthd(b, NVC597_SET_MME_MEM_ADDRESS_A);
+   mme_emit_addr64(b, addr);
+
+   mme_mthd(b, NVC597_MME_DMA_READ);
+   mme_emit(b, count);
+}
+
+static inline void
 mme_tu104_read_fifoed(struct mme_builder *b,
                       struct mme_value64 addr,
                       struct mme_value count)
@@ -754,6 +766,24 @@ static inline void
 mme_exit(struct mme_builder *b)
 {
    mme_exit_if_ieq(b, mme_zero(), mme_zero());
+}
+
+static inline void
+mme_tu104_dma_sync(struct mme_builder *b, uint32_t sync_idx)
+{
+   const uint32_t sync_val = 1;
+
+   mme_dwrite(b, mme_imm(sync_idx), mme_zero());
+   mme_mthd(b, NVC597_SET_MME_DATA_RAM_ADDRESS);
+   mme_emit(b, mme_imm(sync_idx));
+
+   mme_mthd(b, NVC597_MME_DMA_SYNC);
+   mme_emit(b, mme_imm(sync_val));
+
+   struct mme_value sync = mme_mov(b, mme_zero());
+   mme_while(b, ine, sync, mme_imm(sync_val)) {
+      mme_dread_to(b, sync, mme_imm(sync_idx));
+   }
 }
 
 #ifdef __cplusplus
