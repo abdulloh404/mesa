@@ -91,6 +91,7 @@ device_select_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
 {
    VkLayerInstanceCreateInfo *chain_info = NULL;
    bool bypass_device_select = false;
+   struct wl_display *wl_display = NULL;
    vk_foreach_struct_const (sType, s, pCreateInfo->pNext) {
       switch (sType) {
       case VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO: {
@@ -111,6 +112,11 @@ device_select_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
                }
             }
          }
+         break;
+      }
+      case VK_STRUCTURE_TYPE_WAYLAND_CONNECTION_MESA: {
+         const VkWaylandConnectionMESA *lsci = s;
+         wl_display = lsci->display;
          break;
       }
       default:
@@ -150,7 +156,7 @@ device_select_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
    info->xserver = !strcmp(applicationName, "Xorg") || !strcmp(applicationName, "Xephyr");
 
 #ifdef VK_USE_PLATFORM_WAYLAND_KHR
-   bool has_wayland = os_get_option("WAYLAND_DISPLAY") || os_get_option("WAYLAND_SOCKET");
+   bool has_wayland = os_get_option("WAYLAND_DISPLAY") || os_get_option("WAYLAND_SOCKET") || wl_display != NULL;
 #endif
 #ifdef VK_USE_PLATFORM_XCB_KHR
    bool has_xcb = !!os_get_option("DISPLAY");
@@ -159,8 +165,10 @@ device_select_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
    for (unsigned i = 0; i < pCreateInfo->enabledExtensionCount; i++) {
 #ifdef VK_USE_PLATFORM_WAYLAND_KHR
       if (!strcmp(pCreateInfo->ppEnabledExtensionNames[i], VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME) &&
-          has_wayland)
+          has_wayland) {
          info->has_wayland = true;
+         info->wl_display = wl_display;
+      }
 #endif
 #ifdef VK_USE_PLATFORM_XCB_KHR
       if (!strcmp(pCreateInfo->ppEnabledExtensionNames[i], VK_KHR_XCB_SURFACE_EXTENSION_NAME) &&

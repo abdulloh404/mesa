@@ -202,20 +202,25 @@ device_select_registry_global_remove_cb(void *data, struct wl_registry *registry
 }
 
 int
-device_select_find_wayland_pci_default(struct device_pci_info *devices, uint32_t device_count)
+device_select_find_wayland_pci_default(struct device_pci_info *devices, uint32_t device_count, struct wl_display* existing_display)
 {
    struct wl_display *display;
    struct wl_registry *registry = NULL;
    unsigned default_idx = -1;
    struct device_select_wayland_info info = {};
 
-   display = wl_display_connect(NULL);
-   if (!display)
-      return -1;
+   if (existing_display) {
+      display = existing_display;
+   } else {
+      display = wl_display_connect(NULL);
+      if (!display)
+         return -1;
+   }
 
    registry = wl_display_get_registry(display);
    if (!registry) {
-      wl_display_disconnect(display);
+      if (!existing_display)
+        wl_display_disconnect(display);
       return -1;
    }
 
@@ -281,6 +286,7 @@ done:
 #endif
 
    wl_registry_destroy(registry);
-   wl_display_disconnect(display);
+   if (!existing_display)
+     wl_display_disconnect(display);
    return default_idx;
 }
