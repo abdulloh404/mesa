@@ -459,7 +459,7 @@ util_test_constant_buffer(struct pipe_context *ctx,
          util_report_result(FAIL);
          return;
       }
-      pipe_shader_state_from_tgsi(&state, tokens);
+      pipe_shader_state_from_tgsi(&state, tokens, ctx->screen);
       fs = ctx->create_fs_state(ctx, &state);
       cso_set_fragment_shader_handle(cso, fs);
    }
@@ -758,7 +758,7 @@ test_texture_barrier(struct pipe_context *ctx, bool use_fbfetch,
       util_report_result_helper(FAIL, name);
       return;
    }
-   pipe_shader_state_from_tgsi(&state, tokens);
+   pipe_shader_state_from_tgsi(&state, tokens, ctx->screen);
 
    void *fs = ctx->create_fs_state(ctx, &state);
    cso_set_fragment_shader_handle(cso, fs);

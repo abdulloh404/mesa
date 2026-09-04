@@ -2172,7 +2172,7 @@ void *ureg_create_shader( struct ureg_program *ureg,
 {
    struct pipe_shader_state state = {0};
 
-   pipe_shader_state_from_tgsi(&state, ureg_finalize(ureg));
+   pipe_shader_state_from_tgsi(&state, ureg_finalize(ureg), pipe->screen);
    if(!state.tokens)
       return NULL;
 

@@ -41,7 +41,8 @@ struct tgsi_token;
 
 static inline void
 pipe_shader_state_from_tgsi(struct pipe_shader_state *state,
-                            const struct tgsi_token *tokens)
+                            const struct tgsi_token *tokens,
+                            UNUSED const struct pipe_screen *screen)
 {
    state->type = PIPE_SHADER_IR_TGSI;
    state->tokens = tokens;

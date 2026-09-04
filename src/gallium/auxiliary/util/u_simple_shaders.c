@@ -152,7 +152,7 @@ void *util_make_layered_clear_helper_vertex_shader(struct pipe_context *pipe)
       assert(0);
       return NULL;
    }
-   pipe_shader_state_from_tgsi(&state, tokens);
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
    return pipe->create_vs_state(pipe, &state);
 }
 
@@ -351,7 +351,7 @@ util_make_fragment_passthrough_shader(struct pipe_context *pipe,
       assert(0);
       return NULL;
    }
-   pipe_shader_state_from_tgsi(&state, tokens);
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 #if 0
    tgsi_dump(state.tokens, 0);
 #endif
@@ -502,7 +502,7 @@ util_make_fs_blit_msaa_gen(struct pipe_context *pipe,
       assert(0);
       return NULL;
    }
-   pipe_shader_state_from_tgsi(&state, tokens);
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 #if 0
    tgsi_dump(state.tokens, 0);
 #endif
@@ -676,7 +676,7 @@ util_make_fs_blit_msaa_depthstencil(struct pipe_context *pipe,
       assert(0);
       return NULL;
    }
-   pipe_shader_state_from_tgsi(&state, tokens);
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 #if 0
    tgsi_dump(state.tokens, 0);
 #endif
@@ -1116,7 +1116,7 @@ util_make_fs_stencil_blit(struct pipe_context *pipe, bool msaa_src, bool has_txq
       return NULL;
    }
 
-   pipe_shader_state_from_tgsi(&state, tokens);
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 
    return pipe->create_fs_state(pipe, &state);
 }
@@ -1150,7 +1150,7 @@ util_make_fs_clear_color(struct pipe_context *pipe,
       return NULL;
    }
 
-   pipe_shader_state_from_tgsi(&state, tokens);
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 
    return pipe->create_fs_state(pipe, &state);
 }
