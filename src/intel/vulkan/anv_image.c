@@ -2805,6 +2805,15 @@ anv_image_get_memory_requirements(struct anv_device *device,
              */
             requirements->prefersDedicatedAllocation = true;
             requirements->requiresDedicatedAllocation = true;
+         } else if (anv_image_is_pat_compressible(device, image)) {
+            /* Lossless compression on some images is a net loss for
+             * performance. Apps will generally use the compressed memory heap
+             * as it is sorted higher in the memmory type list. So, prefer
+             * dedicated allocations so that we can turn compression off.
+             */
+            requirements->prefersDedicatedAllocation =
+               !anv_image_has_ccs(image);
+            requirements->requiresDedicatedAllocation = false;
          } else {
             requirements->prefersDedicatedAllocation = false;
             requirements->requiresDedicatedAllocation = false;
