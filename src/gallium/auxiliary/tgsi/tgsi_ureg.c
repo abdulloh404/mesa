@@ -37,6 +37,7 @@
 #include "tgsi/tgsi_sanity.h"
 #include "util/glheader.h"
 #include "util/u_debug.h"
+#include "util/u_helpers.h"
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "util/u_math.h"

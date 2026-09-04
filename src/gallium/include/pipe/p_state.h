@@ -322,15 +322,6 @@ struct pipe_shader_state
    char *error_message;
 };
 
-static inline void
-pipe_shader_state_from_tgsi(struct pipe_shader_state *state,
-                            const struct tgsi_token *tokens)
-{
-   state->type = PIPE_SHADER_IR_TGSI;
-   state->tokens = tokens;
-   memset(&state->stream_output, 0, sizeof(state->stream_output));
-}
-
 struct pipe_stencil_state
 {
    unsigned enabled:1;  /**< stencil[0]: stencil enabled, stencil[1]: two-side enabled */
