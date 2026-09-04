@@ -2980,21 +2980,24 @@ midgard_compile_shader_nir(nir_shader *nir,
 
    /* Collect varyings after lowering I/O */
    if (nir->info.stage == MESA_SHADER_VERTEX) {
-      assert(inputs->varying_layout);
-      memcpy(&info->varyings.formats, inputs->varying_layout,
+      assert(inputs->varying_format && inputs->varying_layout);
+      memcpy(&info->varyings.format, inputs->varying_format,
+             sizeof(*inputs->varying_format));
+      memcpy(&info->varyings.layout, inputs->varying_layout,
              sizeof(*inputs->varying_layout));
    } else if (nir->info.stage == MESA_SHADER_FRAGMENT) {
-      pan_varying_collect_formats(&info->varyings.formats, nir, inputs->gpu_id);
+      pan_varying_collect_formats(&info->varyings.format,
+                                  inputs->varying_layout, nir, inputs->gpu_id);
       info->varyings.noperspective =
          pan_nir_collect_noperspective_varyings_fs(nir);
    }
 
    if (nir->info.stage == MESA_SHADER_VERTEX) {
-      NIR_PASS(_, nir, pan_nir_resize_varying_io, &info->varyings.formats,
-               &info->varyings.formats);
+      NIR_PASS(_, nir, pan_nir_resize_varying_io, &info->varyings.format,
+               &info->varyings.layout);
       NIR_PASS(_, nir, pan_nir_lower_vs_outputs, inputs->gpu_id,
-               inputs->varying_layout, false /* has_idvs */,
-               NULL /* needs_extended_fifo */);
+               inputs->varying_format, inputs->varying_layout,
+               false /* has_idvs */, NULL /* needs_extended_fifo */);
    }
 
    /* Optimisation passes */

@@ -1445,11 +1445,12 @@ panvk_compile_shader(struct panvk_device *dev,
          /* This somehow folds the location for multi-slot nir_load/nir_store */
          NIR_PASS(_, nir, nir_opt_constant_folding);
 
+         struct pan_varying_format varying_format;
          struct pan_varying_layout varying_layout;
          if (v == PANVK_VS_VARIANT_HW) {
-            pan_varying_collect_formats(&varying_layout, nir, inputs.gpu_id);
-            pan_build_varying_layout_compact(&varying_layout, nir,
-                                             inputs.gpu_id);
+            pan_build_varying_layout_compact(&varying_format, &varying_layout,
+                                             nir, inputs.gpu_id);
+            inputs.varying_format = &varying_format;
             inputs.varying_layout = &varying_layout;
          }
 
@@ -1674,8 +1675,7 @@ compile_shaders(struct vk_device *vk_dev, uint32_t shader_count,
           */
          panvk_shader_foreach_variant(prev_shader, variant) {
             if (variant->info.stage == MESA_SHADER_VERTEX) {
-               vs_varying_layout = &variant->info.varyings.formats;
-               pan_varying_layout_require_layout(vs_varying_layout);
+               vs_varying_layout = &variant->info.varyings.layout;
                break;
             }
          }
@@ -2270,11 +2270,12 @@ varying_format(gl_varying_slot loc, enum pipe_format pfmt)
 
 static VkResult
 emit_varying_attrs(struct panvk_pool *desc_pool,
-                   const struct pan_varying_layout *varyings,
-                   const unsigned *bit_sizes, const unsigned *buf_offsets,
+                   const struct pan_varying_format *var_format,
+                   const struct pan_varying_layout *var_layout,
+                   const bool *is_loc_used,
                    struct panvk_priv_mem *mem)
 {
-   const unsigned varying_count = varyings->count;
+   const unsigned varying_count = var_format->count;
    if (!varying_count) {
       *mem = (struct panvk_priv_mem){0};
       return VK_SUCCESS;
@@ -2290,22 +2291,28 @@ emit_varying_attrs(struct panvk_pool *desc_pool,
 
       for (unsigned i = 0; i < varying_count; i++) {
          pan_pack(&attrs[attr_idx++], ATTRIBUTE, cfg) {
-            const struct pan_varying_slot *slot =
-               pan_varying_layout_slot_at(varyings, i);
-            if (!slot)
+            const struct pan_varying_format_slot *slot_format =
+               pan_varying_format_slot_at(var_format, i);
+
+            if (!slot_format)
                continue;
 
-            gl_varying_slot loc = slot->location;
+            gl_varying_slot loc = slot_format->location;
 
             enum pipe_format pfmt = PIPE_FORMAT_NONE;
             bool is_hw = loc < VARYING_SLOT_VAR0;
-            bool is_present = is_hw || bit_sizes[loc] != 0;
+            bool is_present = is_hw || is_loc_used[loc];
+            unsigned offset = 0;
 
             if (is_present && !is_hw) {
-               nir_alu_type base_type =
-                  nir_alu_type_get_base_type(slot->alu_type);
-               pfmt =
-                  pan_varying_format(base_type | bit_sizes[loc], slot->ncomps);
+               const struct pan_varying_layout_slot *slot_layout =
+                  pan_varying_layout_find_slot(var_layout, slot_format->location);
+               assert(slot_layout);
+
+               nir_alu_type complete_type =
+                  slot_format->base_type | slot_layout->comp_bit_size;
+               pfmt = pan_varying_pipe_format(complete_type, slot_format->ncomps);
+               offset = slot_layout->offset_B;
             }
 
             if (!is_present) {
@@ -2317,7 +2324,7 @@ emit_varying_attrs(struct panvk_pool *desc_pool,
 #endif
             } else {
                cfg.buffer_index = varying_buf_id(loc);
-               cfg.offset = buf_offsets[loc];
+               cfg.offset = offset;
                cfg.format = varying_format(loc, pfmt);
             }
             cfg.offset_enable = false;
@@ -2335,41 +2342,36 @@ panvk_per_arch(link_shaders)(struct panvk_pool *desc_pool,
                              struct panvk_shader_link *link)
 {
    unsigned buf_strides[PANVK_VARY_BUF_MAX] = {0};
-   unsigned buf_offsets[VARYING_SLOT_MAX] = {0};
-   unsigned buf_sizes[VARYING_SLOT_MAX] = {0};
+   bool is_used[VARYING_SLOT_MAX] = {false};
 
    assert(vs && vs->info.stage == MESA_SHADER_VERTEX);
    assert(!fs || fs->info.stage == MESA_SHADER_FRAGMENT);
-   const struct pan_varying_layout *vs_layout = &vs->info.varyings.formats;
-   pan_varying_layout_require_layout(vs_layout);
+   const struct pan_varying_layout *vs_layout = &vs->info.varyings.layout;
+   const struct pan_varying_format *vs_format = &vs->info.varyings.format;
+   const struct pan_varying_format *fs_format =
+         fs ? &fs->info.varyings.format : NULL;
 
    /* Handle the position and point size buffers explicitly, as they are
     * passed through separate buffer pointers to the tiler job.
     */
-   const struct pan_varying_slot *vs_pos_slot =
+   const struct pan_varying_layout_slot *vs_pos_slot =
       pan_varying_layout_find_slot(vs_layout, VARYING_SLOT_POS);
-   const struct pan_varying_slot *vs_psiz_slot =
+   const struct pan_varying_layout_slot *vs_psiz_slot =
       pan_varying_layout_find_slot(vs_layout, VARYING_SLOT_PSIZ);
 
-   if (vs_pos_slot) {
+   if (vs_pos_slot)
       buf_strides[PANVK_VARY_BUF_POSITION] = sizeof(uint32_t) * 4;
-      buf_sizes[VARYING_SLOT_POS] =
-         nir_alu_type_get_type_size(vs_pos_slot->alu_type);
-   }
-   if (vs_psiz_slot) {
+   if (vs_psiz_slot)
       buf_strides[PANVK_VARY_BUF_PSIZ] = sizeof(uint16_t);
-      buf_sizes[VARYING_SLOT_PSIZ] =
-         nir_alu_type_get_type_size(vs_psiz_slot->alu_type);
-   }
    buf_strides[PANVK_VARY_BUF_GENERAL] = vs_layout->generic_size_B;
 
    /* When no fragment shader is present we can just ignore all
     * generic varyings writes.
     */
-   const uint32_t fs_var_count = fs ? fs->info.varyings.formats.count : 0;
+   const uint32_t fs_var_count = fs ? fs_format->count : 0;
    for (uint32_t i = 0; i < fs_var_count; i++) {
-      const struct pan_varying_slot *fs_var =
-         pan_varying_layout_slot_at(&fs->info.varyings.formats, i);
+      const struct pan_varying_format_slot *fs_var =
+         pan_varying_format_slot_at(fs_format, i);
       if (!fs_var)
          continue;
 
@@ -2383,24 +2385,21 @@ panvk_per_arch(link_shaders)(struct panvk_pool *desc_pool,
        */
       assert(varying_buf_id(pos) == PANVK_VARY_BUF_GENERAL);
 
-      const struct pan_varying_slot *vs_slot =
+      const struct pan_varying_layout_slot *vs_slot =
          pan_varying_layout_find_slot(vs_layout, fs_var->location);
-      if (vs_slot) {
-         buf_offsets[pos] = vs_slot->offset;
-         buf_sizes[pos] = nir_alu_type_get_type_size(vs_slot->alu_type);
-      }
+
+      is_used[pos] = !!vs_slot;
    }
 
    panvk_shader_link_cleanup(link);
-   VkResult result = emit_varying_attrs(desc_pool, vs_layout, buf_sizes,
-                                        buf_offsets, &link->vs.attribs);
+   VkResult result = emit_varying_attrs(desc_pool, vs_format, vs_layout, is_used,
+                                        &link->vs.attribs);
    if (result != VK_SUCCESS)
       return result;
 
    if (fs) {
-      pan_varying_layout_require_format(&fs->info.varyings.formats);
-      result = emit_varying_attrs(desc_pool, &fs->info.varyings.formats,
-                                  buf_sizes, buf_offsets, &link->fs.attribs);
+      result = emit_varying_attrs(desc_pool, fs_format, vs_layout, is_used,
+                                  &link->fs.attribs);
       if (result != VK_SUCCESS)
          return result;
    }

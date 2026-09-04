@@ -8,7 +8,7 @@
 
 struct resize_ctx {
    const struct pan_varying_layout *layout;
-   struct pan_varying_layout *format;
+   const struct pan_varying_format *format;
 };
 
 static bool
@@ -37,10 +37,10 @@ resize_io_intr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    }
 
    nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
-   const struct pan_varying_slot *slot_layout =
+   const struct pan_varying_layout_slot *slot_layout =
       pan_varying_layout_find_slot(ctx->layout, sem.location);
-   const struct pan_varying_slot *slot_fmt =
-      pan_varying_layout_find_slot(ctx->format, sem.location);
+   const struct pan_varying_format_slot *slot_fmt =
+      pan_varying_format_find_slot(ctx->format, sem.location);
    if (slot_layout == NULL) {
       if (is_load) {
          b->cursor = nir_after_instr(&intr->instr);
@@ -66,32 +66,8 @@ resize_io_intr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
              nir_alu_type_get_type_size(data_type));
    }
 
-   const unsigned slot_bit_size =
-      nir_alu_type_get_type_size(slot_layout->alu_type);
-   const unsigned fmt_bit_size =
-      nir_alu_type_get_type_size(slot_fmt->alu_type);
-   const nir_alu_type fmt_base =
-      nir_alu_type_get_base_type(slot_fmt->alu_type);
-
-   /* Optimization: LD_VAR_FLAT can only load 16-bit floats, ints must be
-    * loaded as 32-bits and truncated back to 16-bits, if we instead are sure
-    * that the varying layout is 16-bits, we can force the descriptor to float16
-    * and use LD_VAR_FLAT.f16 to load the bit-exact value.  We can only do this
-    * optimization for linked shader, otherwise a shader writing u32 and
-    * reading it as f16 would cause a float down-conversion.
-    */
-   if (is_load && ctx->format != ctx->layout &&
-       slot_bit_size == 16 && fmt_bit_size == 16 &&
-       (fmt_base == nir_type_int || fmt_base == nir_type_uint) &&
-       sem.location >= VARYING_SLOT_VAR0) {
-      struct pan_varying_slot *slot_fmt_mut =
-         (struct pan_varying_slot *)slot_fmt;
-
-      slot_fmt_mut->alu_type = nir_type_float16;
-   }
-
-   const nir_alu_type slot_base_type =
-      nir_alu_type_get_base_type(slot_fmt->alu_type);
+   const unsigned slot_bit_size = slot_layout->comp_bit_size;
+   const nir_alu_type slot_base_type = slot_fmt->base_type;
 
    /* We trust the base type in the shader and only adjust the bit size */
    const nir_alu_type slot_type = slot_base_type | slot_bit_size;
@@ -142,7 +118,7 @@ resize_io_intr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
  */
 bool
 pan_nir_resize_varying_io(nir_shader *nir,
-                          struct pan_varying_layout *varying_fmt,
+                          const struct pan_varying_format *varying_fmt,
                           const struct pan_varying_layout *varying_layout)
 {
    struct resize_ctx ctx = {

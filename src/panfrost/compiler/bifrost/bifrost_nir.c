@@ -310,14 +310,14 @@ bi_optimize_loop(nir_shader *nir, uint64_t gpu_id, bool allow_copies)
 
 static void
 bi_optimize_late(nir_shader *nir, uint64_t gpu_id,
-                const struct pan_shader_info *info)
+                 struct pan_shader_info *info)
 {
    NIR_PASS(_, nir, nir_opt_shrink_stores, false /* shrink_image_store */);
    bi_optimize_loop(nir, gpu_id, false /* allow_copies */);
 
    NIR_PASS(_, nir, nir_opt_shrink_vectors, false);
 
-   NIR_PASS(_, nir, pan_nir_fuse_io_cvt, gpu_id, &info->varyings.formats);
+   NIR_PASS(_, nir, pan_nir_fuse_io_cvt, gpu_id, &info->varyings.format);
 
    /* nir_lower_pack can generate split operations, execute algebraic again to
     * handle them */
@@ -839,10 +839,12 @@ bifrost_postprocess_nir(nir_shader *nir,
       NIR_PASS(_, nir, bifrost_nir_lower_load_output);
 
       /* Collect format varyings */
-      pan_varying_collect_formats(&info->varyings.formats, nir, inputs->gpu_id);
+      pan_varying_collect_formats(&info->varyings.format, inputs->varying_layout,
+                                  nir, inputs->gpu_id);
 
-      NIR_PASS(_, nir, pan_nir_resize_varying_io, &info->varyings.formats,
-               inputs->varying_layout ?: &info->varyings.formats);
+      if (inputs->varying_layout)
+         NIR_PASS(_, nir, pan_nir_resize_varying_io, &info->varyings.format,
+                  inputs->varying_layout);
       NIR_PASS(_, nir, nir_lower_io_to_scalar, nir_var_shader_in, NULL, NULL);
       NIR_PASS(_, nir, nir_opt_vectorize_io, nir_var_shader_in, false);
 
@@ -867,12 +869,13 @@ bifrost_postprocess_nir(nir_shader *nir,
       NIR_PASS(_, nir, nir_lower_point_size, 1.0, 0.0);
 
       /* Copy varying format & Layout */
-      assert(inputs->varying_layout);
-      memcpy(&info->varyings.formats, inputs->varying_layout,
+      assert(inputs->varying_format && inputs->varying_layout);
+      memcpy(&info->varyings.format, inputs->varying_format,
+             sizeof(*inputs->varying_format));
+      memcpy(&info->varyings.layout, inputs->varying_layout,
              sizeof(*inputs->varying_layout));
-
-      NIR_PASS(_, nir, pan_nir_resize_varying_io, &info->varyings.formats,
-               &info->varyings.formats);
+      NIR_PASS(_, nir, pan_nir_resize_varying_io, &info->varyings.format,
+               &info->varyings.layout);
 
       info->vs.idvs = bi_should_idvs(nir, inputs);
 
@@ -884,7 +887,7 @@ bifrost_postprocess_nir(nir_shader *nir,
       NIR_PASS(_, nir, pan_nir_lower_noperspective_vs);
       NIR_PASS(_, nir, pan_nir_lower_vs_inputs, inputs->gpu_id);
       NIR_PASS(_, nir, pan_nir_lower_vs_outputs, inputs->gpu_id,
-               inputs->varying_layout, info->vs.idvs,
+               inputs->varying_format, inputs->varying_layout, info->vs.idvs,
                &info->vs.needs_extended_fifo);
    }
 

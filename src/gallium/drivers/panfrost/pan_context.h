@@ -430,6 +430,8 @@ struct panfrost_uncompiled_shader {
    /* Stream output information */
    struct pipe_stream_output_info stream_output;
 
+   /* Varying format (only for VS) */
+   struct pan_varying_format vs_varying_format;
    /* Varying layout (if known) */
    struct pan_varying_layout vs_varying_layout;
 

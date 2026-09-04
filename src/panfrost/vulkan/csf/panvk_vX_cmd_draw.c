@@ -466,14 +466,12 @@ emit_varying_descs(const struct panvk_cmd_buffer *cmdbuf,
    const struct panvk_shader_variant *fs =
       panvk_shader_only_variant(get_fs(cmdbuf));
 
-   const struct pan_varying_layout *vs_layout = &vs->info.varyings.formats;
-   const struct pan_varying_layout *fs_format = &fs->info.varyings.formats;
-   pan_varying_layout_require_layout(vs_layout);
-   pan_varying_layout_require_format(fs_format);
+   const struct pan_varying_layout *vs_layout = &vs->info.varyings.layout;
+   const struct pan_varying_format *fs_format = &fs->info.varyings.format;
 
    for (uint32_t i = 0; i < fs_format->count; i++) {
-      const struct pan_varying_slot *fs_slot =
-         pan_varying_layout_slot_at(fs_format, i);
+      const struct pan_varying_format_slot *fs_slot =
+         pan_varying_format_slot_at(fs_format, i);
 
       /* Skip empty slots and special varyings. */
       if (!fs_slot || fs_slot->section != PAN_VARYING_SECTION_GENERIC)
@@ -482,14 +480,14 @@ emit_varying_descs(const struct panvk_cmd_buffer *cmdbuf,
       unsigned offset = 0;
       enum pipe_format format = PIPE_FORMAT_NONE;
 
-      const struct pan_varying_slot *vs_slot =
+      const struct pan_varying_layout_slot *vs_slot =
          pan_varying_layout_find_slot(vs_layout, fs_slot->location);
       if (vs_slot) {
-         nir_alu_type base_type = nir_alu_type_get_base_type(fs_slot->alu_type);
-         nir_alu_type bit_size = nir_alu_type_get_type_size(vs_slot->alu_type);
+         nir_alu_type base_type = fs_slot->base_type;
+         nir_alu_type bit_size = vs_slot->comp_bit_size;
 
-         offset = vs_slot->offset;
-         format = pan_varying_format(base_type | bit_size, vs_slot->ncomps);
+         offset = vs_slot->offset_B;
+         format = pan_varying_pipe_format(base_type | bit_size, vs_slot->ncomps);
       }
 
       pan_pack(&descs[i], ATTRIBUTE, cfg) {
@@ -2928,7 +2926,7 @@ prepare_draw(struct panvk_cmd_buffer *cmdbuf,
       set_tiler_idvs_flags(b, cmdbuf, draw);
 
       cs_move32_to(b, cs_sr_reg32(b, IDVS, VARY_SIZE),
-                   vs->info.varyings.formats.generic_size_B);
+                   vs->info.varyings.layout.generic_size_B);
 
       struct pan_earlyzs_state earlyzs = {0};
 

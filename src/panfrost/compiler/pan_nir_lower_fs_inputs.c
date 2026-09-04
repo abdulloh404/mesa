@@ -105,18 +105,17 @@ lower_fs_input_load(struct nir_builder *b,
    const unsigned component = nir_intrinsic_component(load);
    const unsigned load_comps = load->num_components + component;
 
-   const struct pan_varying_slot *slot = NULL;
+   const struct pan_varying_layout_slot *slot = NULL;
    bool use_ld_var_buf = false;
    if (ctx->varying_layout && ctx->arch >= 9) {
-      pan_varying_layout_require_layout(ctx->varying_layout);
       slot = pan_varying_layout_find_slot(ctx->varying_layout, sem.location);
       assert(slot);
-      use_ld_var_buf = slot->offset < pan_ld_var_buf_off_size(ctx->arch);
+      use_ld_var_buf = slot->offset_B < pan_ld_var_buf_off_size(ctx->arch);
    }
 
    nir_def *res;
    if (use_ld_var_buf) {
-      nir_def *offset_B = nir_imm_int(b, slot->offset);
+      nir_def *offset_B = nir_imm_int(b, slot->offset_B);
 
       if (load->intrinsic == nir_intrinsic_load_interpolated_input) {
          res = nir_load_var_buf_pan(b, load_comps, load->def.bit_size,

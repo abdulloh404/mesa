@@ -86,12 +86,12 @@ op_supports_cvt_fusion(nir_shader *s, nir_intrinsic_instr *instr,
 
 struct fuse_ctx {
    uint64_t gpu_id;
-   const struct pan_varying_layout *layout;
+   struct pan_varying_format *format;
 };
 
 static bool
 fuse_io_instr(struct nir_builder *b, nir_intrinsic_instr *intr,
-              const struct fuse_ctx *ctx)
+              struct fuse_ctx *ctx)
 {
    bool is_varying;
    if (!op_supports_cvt_fusion(b->shader, intr, ctx->gpu_id, &is_varying))
@@ -124,10 +124,9 @@ fuse_io_instr(struct nir_builder *b, nir_intrinsic_instr *intr,
           * used as a float, no harm in just "promoting" it to float.  The cast
           * is to discard the const modifier, this is safe.
           */
-         struct pan_varying_slot *slot = (struct pan_varying_slot *)
-            pan_varying_layout_find_slot(ctx->layout, sem.location);
-         slot->alu_type = nir_alu_type_get_type_size(slot->alu_type) |
-                          nir_type_float;
+         struct pan_varying_format_slot *slot = (struct pan_varying_format_slot *)
+            pan_varying_format_find_slot(ctx->format, sem.location);
+         slot->base_type = nir_type_float;
       }
    }
 
@@ -163,7 +162,7 @@ fuse_tex_instr(struct nir_builder *b, nir_tex_instr *tex)
 static bool
 fuse_instr(struct nir_builder *b, nir_instr *instr, void *data)
 {
-   const struct fuse_ctx *ctx = data;
+   struct fuse_ctx *ctx = data;
 
    switch (instr->type) {
    case nir_instr_type_intrinsic:
@@ -177,11 +176,11 @@ fuse_instr(struct nir_builder *b, nir_instr *instr, void *data)
 
 bool
 pan_nir_fuse_io_cvt(nir_shader *nir, uint64_t gpu_id,
-                    const struct pan_varying_layout *layout)
+                    struct pan_varying_format *format)
 {
    struct fuse_ctx ctx = {
       .gpu_id = gpu_id,
-      .layout = layout,
+      .format = format,
    };
    return nir_shader_instructions_pass(nir, fuse_instr,
                                        nir_metadata_control_flow, (void *)&ctx);

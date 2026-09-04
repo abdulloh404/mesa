@@ -13,6 +13,7 @@
 
 struct lower_vs_outputs_ctx {
    unsigned arch;
+   const struct pan_varying_format *varying_format;
    const struct pan_varying_layout *varying_layout;
    bool has_idvs;
    bool has_extended_fifo;
@@ -53,8 +54,7 @@ build_attr_buf_write(struct nir_builder *b, nir_def *data, uint32_t idx,
                      const struct lower_vs_outputs_ctx *ctx)
 {
    /* We need the precise memory layout */
-   pan_varying_layout_require_layout(ctx->varying_layout);
-   const struct pan_varying_slot *slot =
+   const struct pan_varying_layout_slot *slot =
       pan_varying_layout_slot_at(ctx->varying_layout, idx);
    assert(slot);
 
@@ -86,7 +86,7 @@ build_attr_buf_write(struct nir_builder *b, nir_def *data, uint32_t idx,
    index = nir_iadd_imm(b, index, index_offset);
    nir_def *addr = nir_lea_buf_pan(b, nir_imm_int(b, res), index);
    addr = nir_pack_64_2x32(b, addr);
-   addr = nir_iadd(b, addr, nir_imm_int64(b, slot->offset));
+   addr = nir_iadd(b, addr, nir_imm_int64(b, slot->offset_B));
 
    /* Tag writes to gl_PointSize with a special intrinsic */
    if (slot->location == VARYING_SLOT_PSIZ) {
@@ -118,10 +118,8 @@ build_store_output(struct nir_builder *b, nir_def *data, uint32_t idx,
                    nir_alu_type src_type,
                    const struct lower_vs_outputs_ctx *ctx)
 {
-   pan_varying_layout_require_format(ctx->varying_layout);
-
-   const struct pan_varying_slot *slot =
-      pan_varying_layout_slot_at(ctx->varying_layout, idx);
+   const struct pan_varying_format_slot *slot =
+      pan_varying_format_slot_at(ctx->varying_format, idx);
    assert(slot);
 
    nir_io_semantics sem = {
@@ -186,15 +184,18 @@ get_or_create_var(nir_builder *b, struct lower_vs_outputs_ctx *ctx,
     * stores of different types at the same slot, so we cannot trust the
     * individual store's src_type.
     */
-   pan_varying_layout_require_format(ctx->varying_layout);
-   const struct pan_varying_slot *slot =
+   const struct pan_varying_format_slot *slot =
+      pan_varying_format_slot_at(ctx->varying_format, slot_idx);
+   const struct pan_varying_layout_slot *slot_layout =
       pan_varying_layout_slot_at(ctx->varying_layout, slot_idx);
    /* Special slots are read only */
    assert(slot && slot->section != PAN_VARYING_SECTION_SPECIAL &&
           slot->location == sem.location);
+   /* Non-special slots always have a matching layout entry */
+   assert(slot_layout && slot_layout->location == sem.location);
 
-   enum glsl_base_type base_type =
-      nir_get_glsl_base_type_for_nir_type(slot->alu_type);
+   enum glsl_base_type base_type = nir_get_glsl_base_type_for_nir_type(
+      slot->base_type | slot_layout->comp_bit_size);
    const glsl_type *var_type = glsl_vector_type(base_type, slot->ncomps);
    if (is_per_view) {
       var_type = glsl_array_type(
@@ -266,6 +267,7 @@ gather_vs_outputs(struct nir_builder *b,
 
 bool
 pan_nir_lower_vs_outputs(nir_shader *shader, uint64_t gpu_id,
+                         const struct pan_varying_format *varying_format,
                          const struct pan_varying_layout *varying_layout,
                          bool has_idvs, bool *needs_extended_fifo)
 {
@@ -274,6 +276,7 @@ pan_nir_lower_vs_outputs(nir_shader *shader, uint64_t gpu_id,
 
    struct lower_vs_outputs_ctx ctx = {
       .arch = pan_arch(gpu_id),
+      .varying_format = varying_format,
       .varying_layout = varying_layout,
       .has_idvs = has_idvs,
       .has_extended_fifo = false, /* computed after gather_vs_outputs */
@@ -326,7 +329,7 @@ pan_nir_lower_vs_outputs(nir_shader *shader, uint64_t gpu_id,
          if (var == NULL)
             continue;
 
-         const struct pan_varying_slot *slot =
+         const struct pan_varying_layout_slot *slot =
             pan_varying_layout_slot_at(varying_layout, idx);
          if (slot == NULL || va_shader_output_from_loc(slot->location) != out)
             continue;

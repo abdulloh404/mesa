@@ -94,6 +94,7 @@ lower_sample_mask_writes(nir_builder *b, nir_intrinsic_instr *intrin,
 static void
 panfrost_shader_compile(struct panfrost_screen *screen, const nir_shader *ir,
                         struct util_debug_callback *dbg,
+                        const struct pan_varying_format *varying_format,
                         const struct pan_varying_layout *varying_layout,
                         struct panfrost_shader_key *key, unsigned req_local_mem,
                         struct panfrost_shader_binary *out)
@@ -117,6 +118,8 @@ panfrost_shader_compile(struct panfrost_screen *screen, const nir_shader *ir,
    struct pan_compile_inputs inputs = {
       .gpu_id = panfrost_device_gpu_id(dev),
       .gpu_variant = dev->kmod.dev->props.gpu_variant,
+      .varying_layout = varying_layout,
+      .varying_format = varying_format,
    };
 
    /* Lower this early so the backends don't have to worry about it */
@@ -134,8 +137,6 @@ panfrost_shader_compile(struct panfrost_screen *screen, const nir_shader *ir,
          NIR_PASS(_, s, nir_lower_xfb_to_stores, &xfb_options);
       }
    }
-
-   inputs.varying_layout = varying_layout;
 
    if (s->info.stage == MESA_SHADER_FRAGMENT) {
       inputs.fragcolor_nr_cbufs = key->fs.nr_cbufs_for_fragcolor;
@@ -261,13 +262,16 @@ panfrost_shader_get(struct pipe_screen *pscreen,
    if (!panfrost_disk_cache_retrieve(screen->disk_cache, uncompiled,
                                      &state->key, &res)) {
 
+      bool use_format = uncompiled->nir->info.stage == MESA_SHADER_VERTEX;
       /* Only use the varying_layout for FS if the key agrees */
       bool use_layout = uncompiled->nir->info.stage != MESA_SHADER_FRAGMENT ||
-                        state->key.fs.vs_varying_layout.known != 0;
+                        state->key.fs.vs_varying_layout.count != 0;
+      const struct pan_varying_format *varying_format =
+         use_format ? &uncompiled->vs_varying_format : NULL;
       const struct pan_varying_layout *varying_layout =
          use_layout ? &uncompiled->vs_varying_layout : NULL;
-      panfrost_shader_compile(screen, uncompiled->nir, dbg, varying_layout,
-                              &state->key, req_local_mem, &res);
+      panfrost_shader_compile(screen, uncompiled->nir, dbg, varying_format,
+                              varying_layout, &state->key, req_local_mem, &res);
 
       panfrost_disk_cache_store(screen->disk_cache, uncompiled, &state->key,
                                 &res);
@@ -592,10 +596,9 @@ panfrost_create_shader_state(struct pipe_context *pctx,
          pan_nir_collect_noperspective_varyings_fs(nir);
 
    if (nir->info.stage == MESA_SHADER_VERTEX) {
+      struct pan_varying_format *varying_format = &so->vs_varying_format;
       struct pan_varying_layout *varying_layout = &so->vs_varying_layout;
-      pan_varying_collect_formats(varying_layout, nir,
-                                  panfrost_device_gpu_id(dev));
-      pan_build_varying_layout_compact(varying_layout, nir,
+      pan_build_varying_layout_compact(varying_format, varying_layout, nir,
                                        panfrost_device_gpu_id(dev));
    }
 

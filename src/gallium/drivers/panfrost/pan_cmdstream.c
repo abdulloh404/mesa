@@ -2617,10 +2617,10 @@ panfrost_bi_varying_present(const struct panfrost_device *dev,
 
    /* Also, if we have a point sprite, we need a point coord buffer */
 
-   const struct pan_varying_layout *layout = &consumer->info.varyings.formats;
-   for (unsigned i = 0; i < layout->count; i++) {
-      const struct pan_varying_slot *slot =
-         pan_varying_layout_slot_at(layout, i);
+   const struct pan_varying_format *format = &consumer->info.varyings.format;
+   for (unsigned i = 0; i < format->count; i++) {
+      const struct pan_varying_format_slot *slot =
+         pan_varying_format_slot_at(format, i);
       if (!slot) continue;
       gl_varying_slot loc = slot->location;
 
@@ -2750,15 +2750,13 @@ panfrost_bi_emit_varying_descs(struct panfrost_pool *pool,
    bool loc_matched[VARYING_SLOT_MAX] = {false};
 
    /* Offsets within the general varying buffer, indexed by location */
-   const struct pan_varying_layout *vs_layout = &producer->info.varyings.formats;
+   const struct pan_varying_layout *vs_layout = &producer->info.varyings.layout;
+   const struct pan_varying_format *vs_format = &producer->info.varyings.format;
    /* These do not contain any layout, but contain the format */
-   const struct pan_varying_layout *fs_layout = &consumer->info.varyings.formats;
-
-   pan_varying_layout_require_layout(vs_layout);
-   pan_varying_layout_require_format(fs_layout);
+   const struct pan_varying_format *fs_format = &consumer->info.varyings.format;
 
    const unsigned vs_count = vs_layout->count;
-   const unsigned fs_count = fs_layout->count;
+   const unsigned fs_count = fs_format->count;
 
    /* Allocate enough descriptors for both shader stages */
    struct pan_ptr T = pan_pool_alloc_desc_array(
@@ -2781,24 +2779,24 @@ panfrost_bi_emit_varying_descs(struct panfrost_pool *pool,
    out->stride = vs_layout->generic_size_B;
 
    for (unsigned i = 0; i < fs_count; i++) {
-      const struct pan_varying_slot *fs_slot =
-         pan_varying_layout_slot_at(fs_layout, i);
+      const struct pan_varying_format_slot *fs_slot =
+         pan_varying_format_slot_at(fs_format, i);
       if (!fs_slot)
          continue;
 
       unsigned offset = 0;
       enum pipe_format format = PIPE_FORMAT_NONE;
 
-      const struct pan_varying_slot *vs_slot =
+      const struct pan_varying_layout_slot *vs_slot =
          pan_varying_layout_find_slot(vs_layout, fs_slot->location);
 
       if (vs_slot) {
-         offset = vs_slot->offset;
+         offset = vs_slot->offset_B;
          /* Trust the bit-size from VS */
-         nir_alu_type base_type = nir_alu_type_get_base_type(fs_slot->alu_type);
-         nir_alu_type bit_size = nir_alu_type_get_type_size(vs_slot->alu_type);
+         nir_alu_type base_type = fs_slot->base_type;
+         nir_alu_type bit_size = vs_slot->comp_bit_size;
          if (vs_slot->section == PAN_VARYING_SECTION_GENERIC)
-            format = pan_varying_format(base_type | bit_size, vs_slot->ncomps);
+            format = pan_varying_pipe_format(base_type | bit_size, vs_slot->ncomps);
 
          loc_matched[fs_slot->location] = true;
       }
@@ -2810,17 +2808,20 @@ panfrost_bi_emit_varying_descs(struct panfrost_pool *pool,
 
    /* Now just write the computed formats and offsets in the right order */
    for (unsigned i = 0; i < vs_count; ++i) {
-      const struct pan_varying_slot *slot =
+      const struct pan_varying_format_slot *slot_format =
+         pan_varying_format_slot_at(vs_format, i);
+      const struct pan_varying_layout_slot *slot_layout =
          pan_varying_layout_slot_at(vs_layout, i);
-      if (!slot)
+      if (!slot_format || !slot_layout)
          continue;
       enum pipe_format format = PIPE_FORMAT_NONE;
-      if (loc_matched[slot->location] && slot->section == PAN_VARYING_SECTION_GENERIC)
-         format = pan_varying_format(slot->alu_type, slot->ncomps);
+      if (loc_matched[slot_format->location] &&
+          slot_format->section == PAN_VARYING_SECTION_GENERIC)
+         format = pan_varying_pipe_format(slot_format->base_type | slot_layout->comp_bit_size, slot_format->ncomps);
 
       panfrost_bi_emit_varying(
-         dev, descs + i, slot->location, format, out->present,
-         0, slot->offset, PAN_VARY_POSITION);
+         dev, descs + i, slot_format->location, format, out->present, 0,
+         slot_layout->offset_B, PAN_VARY_POSITION);
    }
 }
 
@@ -3104,10 +3105,8 @@ panfrost_val_emit_varying_descriptors(struct panfrost_batch *batch)
    struct panfrost_compiled_shader *fs =
       batch->ctx->prog[MESA_SHADER_FRAGMENT];
 
-   const struct pan_varying_layout *vs_layout = &vs->info.varyings.formats;
-   const struct pan_varying_layout *fs_format = &fs->info.varyings.formats;
-   pan_varying_layout_require_layout(vs_layout);
-   pan_varying_layout_require_format(fs_format);
+   const struct pan_varying_layout *vs_layout = &vs->info.varyings.layout;
+   const struct pan_varying_format *fs_format = &fs->info.varyings.format;
 
    const uint32_t fs_in_slots = fs_format->count;
 
@@ -3120,8 +3119,8 @@ panfrost_val_emit_varying_descriptors(struct panfrost_batch *batch)
    const bool fullscreen = batch->fullscreen_texcoord_buf != 0;
 
    for (uint32_t i = 0; i < fs_in_slots; i++) {
-      const struct pan_varying_slot *fs_slot =
-         pan_varying_layout_slot_at(fs_format, i);
+      const struct pan_varying_format_slot *fs_slot =
+         pan_varying_format_slot_at(fs_format, i);
 
       if (!fs_slot || fs_slot->section != PAN_VARYING_SECTION_GENERIC)
          continue;
@@ -3129,14 +3128,14 @@ panfrost_val_emit_varying_descriptors(struct panfrost_batch *batch)
       unsigned offset = 0;
       enum pipe_format format = PIPE_FORMAT_NONE;
 
-      const struct pan_varying_slot *vs_slot =
+      const struct pan_varying_layout_slot *vs_slot =
          pan_varying_layout_find_slot(vs_layout, fs_slot->location);
       if (vs_slot) {
-         offset = vs_slot->offset;
+         offset = vs_slot->offset_B;
          /* Trust the bit-size from VS */
-         nir_alu_type base_type = nir_alu_type_get_base_type(fs_slot->alu_type);
-         nir_alu_type bit_size = nir_alu_type_get_type_size(vs_slot->alu_type);
-         format = pan_varying_format(base_type | bit_size, vs_slot->ncomps);
+         nir_alu_type base_type = fs_slot->base_type;
+         nir_alu_type bit_size = vs_slot->comp_bit_size;
+         format = pan_varying_pipe_format(base_type | bit_size, vs_slot->ncomps);
       }
 
       pan_pack(&descs[i], ATTRIBUTE, cfg) {

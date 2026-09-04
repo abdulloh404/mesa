@@ -49,6 +49,7 @@ struct pan_compile_inputs {
    bool robust_descriptors;
 
    /* Varying layout in memory, if known */
+   const struct pan_varying_format *varying_format;
    const struct pan_varying_layout *varying_layout;
 
    /* Settings to move constants into the FAU. */
@@ -236,81 +237,98 @@ enum pan_varying_section {
 #define PAN_HARDWARE_VARYING_BITS                                  \
    (VARYING_BIT_POS | PAN_ATTRIB_VARYING_BITS | PAN_SPECIAL_VARYING_BITS)
 
-struct pan_varying_slot {
+struct pan_varying_format_slot {
    /* GLSL/SPIR-V location of the varying slot */
-   gl_varying_slot location : 7;
-
-   /* Format of the varying slot in memory
-    * (really nir_alu_type, but the compiler screams at you if you don't lie) */
-   unsigned alu_type : 8;
-   unsigned ncomps : 3;
-
+   gl_varying_slot location : 8;
+   /* Format of the varying slot in memory, base type of nir_alu_type
+    * (can only be uint, int or float) */
+   unsigned base_type : 8;
+   unsigned ncomps : 4;
    enum pan_varying_section section : 2;
 
-   /* Offset of the varying slot in the specified section of the varying
-    * buffer.  For special VS outputs (see PAN_ATTRIB_VARYING_BITS), this is
-    * relative to the start of the position header.  For all other varyings,
-    * this is relative to the start of the varying space.  The offset will be
-    * -1 if unknown (before the memory layout is built).
-    */
-   int offset : 12;
+   unsigned _pad: 10;
 };
-static_assert(sizeof(struct pan_varying_slot) == 4,
+static_assert(sizeof(struct pan_varying_format_slot) == 4,
               "This struct has no holes");
 
 static inline bool
-pan_varying_slot_is_empty(const struct pan_varying_slot *slot)
+pan_varying_format_slot_is_empty(const struct pan_varying_format_slot *slot)
 {
-   return slot->alu_type == nir_type_invalid;
+   return slot->base_type == nir_type_invalid;
 }
 
-enum ENUM_PACKED pan_varying_knowledge {
-   PAN_VARYING_FORMAT_KNOWN = BITFIELD_BIT(0),
-   PAN_VARYING_LAYOUT_KNOWN = BITFIELD_BIT(1),
+struct pan_varying_layout_slot {
+   /* GLSL/SPIR-V location of the varying slot */
+   gl_varying_slot location : 8;
+   enum pan_varying_section section : 2;
+   /* 8, 16 or 32 */
+   unsigned comp_bit_size : 6;
+   /* 1 to 4 (0 = invalid) */
+   unsigned ncomps : 4;
+   /* Offset of the varying slot in the specified section of the varying
+    * buffer.  For special VS outputs (see PAN_ATTRIB_VARYING_BITS), this is
+    * relative to the start of the position header.  For all other varyings,
+    * this is relative to the start of the varying space.
+    */
+   unsigned offset_B : 12;
 };
+static_assert(sizeof(struct pan_varying_layout_slot) == 4,
+              "This struct has no holes");
 
-/* Contains information about varyings, both their format and the physical
- * memory layout.  The format is not necessarily what is actually stored in
- * memory, but what format is in the register before the store_output, or what
- * the shader expects after a load_input.  The layout is optional and specifies
- * the exact offset in memory of each varying, its section and the size of the
- * generic buffer.  The layout is only built for the Vertex Shader and passed
- * on to the Fragment Shader if they are linked together, since the struct is
- * valid even without format or layout information, the "known" field tracks
- * what information the structure has, before accessing any format information
- * you should check with `pan_varying_layout_require_format` that it is built
- * and before accessing any layout information you should check with
- * pan_varying_layout_require_layout if it is present.
- *
- * The format and layout are not split into two different structures to avoid
- * duplicating indexing information.
+static inline bool
+pan_varying_layout_slot_is_empty(const struct pan_varying_layout_slot *slot)
+{
+   return slot->ncomps == 0;
+}
+
+/* The layout specifies the exact offset in memory of each varying, its section
+ * and the size of the generic buffer.  The layout is only built for the Vertex
+ * Shader and passed on to the Fragment Shader if they are linked together.
  *
  * The slots are valid only up to `count`, but can also contain holes if they
  * have been dead-code-eliminated after `nir_assign_io_var_locations`.  Please
- * use `pan_varying_slot_is_empty` to check if slots are empty.  Empty slots are
- * ignored by finding functions.
+ * use `pan_varying_layout_slot_is_empty` to check if slots are empty.  Empty
+ * slots are ignored by finding functions.
  */
 PRAGMA_DIAGNOSTIC_PUSH
 PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
 struct pan_varying_layout {
-   uint8_t count;
-   enum pan_varying_knowledge known;
+   uint16_t count;
    /* Size of the generic section, in bytes */
    uint16_t generic_size_B;
 
-   struct pan_varying_slot slots[PAN_MAX_VARYINGS];
+   struct pan_varying_layout_slot slots[PAN_MAX_VARYINGS];
 };
 PRAGMA_DIAGNOSTIC_POP
 
-static inline const struct pan_varying_slot *
+/* Contains information about the format of each varying.  The format is not
+ * necessarily what is actually stored in memory, but what format is in the
+ * register before the store_output, or what the shader expects after a
+ * load_input.
+ *
+ * The slots are valid only up to `count`, but can also contain holes if they
+ * have been dead-code-eliminated after `nir_assign_io_var_locations`.  Please
+ * use `pan_varying_format_slot_is_empty` to check if slots are empty.  Empty
+ * slots are ignored by finding functions.
+ */
+PRAGMA_DIAGNOSTIC_PUSH
+PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
+struct pan_varying_format {
+   uint32_t count;
+
+   struct pan_varying_format_slot slots[PAN_MAX_VARYINGS];
+};
+PRAGMA_DIAGNOSTIC_POP
+
+static inline const struct pan_varying_layout_slot *
 pan_varying_layout_find_slot(const struct pan_varying_layout *layout,
                              gl_varying_slot location)
 {
    for (unsigned i = 0; i < layout->count; i++) {
       if (layout->slots[i].location != location)
          continue;
-      const struct pan_varying_slot *slot = &layout->slots[i];
-      if (pan_varying_slot_is_empty(slot))
+      const struct pan_varying_layout_slot *slot = &layout->slots[i];
+      if (pan_varying_layout_slot_is_empty(slot))
          break;
       return slot;
    }
@@ -318,43 +336,59 @@ pan_varying_layout_find_slot(const struct pan_varying_layout *layout,
    return NULL;
 }
 
-static inline const struct pan_varying_slot *
+static inline const struct pan_varying_layout_slot *
 pan_varying_layout_slot_at(const struct pan_varying_layout *layout,
                            unsigned index)
 {
    if (index >= layout->count)
       return NULL;
 
-   const struct pan_varying_slot *slot = &layout->slots[index];
-   if (pan_varying_slot_is_empty(slot))
+   const struct pan_varying_layout_slot *slot = &layout->slots[index];
+   if (pan_varying_layout_slot_is_empty(slot))
       return NULL;
 
    return slot;
 }
 
-static inline void
-pan_varying_layout_require_format(const struct pan_varying_layout *layout)
+static inline const struct pan_varying_format_slot *
+pan_varying_format_find_slot(const struct pan_varying_format *layout,
+                             gl_varying_slot location)
 {
-   assert(layout);
-   if (!(layout->known & PAN_VARYING_FORMAT_KNOWN))
-      assert(!"Format is required");
+   for (unsigned i = 0; i < layout->count; i++) {
+      if (layout->slots[i].location != location)
+         continue;
+      const struct pan_varying_format_slot *slot = &layout->slots[i];
+      if (pan_varying_format_slot_is_empty(slot))
+         break;
+      return slot;
+   }
+
+   return NULL;
 }
 
-static inline void
-pan_varying_layout_require_layout(const struct pan_varying_layout *layout)
+static inline const struct pan_varying_format_slot *
+pan_varying_format_slot_at(const struct pan_varying_format *layout,
+                           unsigned index)
 {
-   assert(layout);
-   if (!(layout->known & PAN_VARYING_LAYOUT_KNOWN))
-      assert(!"Layout is required");
+   if (index >= layout->count)
+      return NULL;
+
+   const struct pan_varying_format_slot *slot = &layout->slots[index];
+   if (pan_varying_format_slot_is_empty(slot))
+      return NULL;
+
+   return slot;
 }
 
 enum pipe_format
-pan_varying_format(nir_alu_type type, unsigned ncomps);
+pan_varying_pipe_format(nir_alu_type type, unsigned ncomps);
 
-void pan_build_varying_layout_compact(struct pan_varying_layout *layout,
+void pan_build_varying_layout_compact(struct pan_varying_format *format,
+                                      struct pan_varying_layout *layout,
                                       nir_shader *nir, uint64_t gpu_id);
 
-void pan_varying_collect_formats(struct pan_varying_layout *registry,
+void pan_varying_collect_formats(struct pan_varying_format *registry,
+                                 const struct pan_varying_layout *old_layout,
                                  nir_shader *nir, uint64_t gpu_id);
 
 struct pan_shader_varying {
@@ -546,7 +580,8 @@ struct pan_shader_info {
       /* Bitfield of noperspective varyings, starting at VARYING_SLOT_VAR0 */
       uint32_t noperspective;
 
-      struct pan_varying_layout formats;
+      struct pan_varying_layout layout;
+      struct pan_varying_format format;
    } varyings;
 
    /* Entries in either Fast Access Uniforms (FAU, Bifrost) or Register Mapped
