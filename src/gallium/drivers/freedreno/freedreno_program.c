@@ -11,6 +11,7 @@
 #include "nir_builder.h"
 #include "nir/pipe_nir.h"
 #include "util/u_simple_shaders.h"
+#include "util/u_helpers.h"
 
 #include "freedreno_context.h"
 #include "freedreno_program.h"
@@ -130,12 +131,11 @@ static void *
 assemble_tgsi(struct pipe_context *pctx, const char *src, bool frag)
 {
    struct tgsi_token toks[32];
-   struct pipe_shader_state cso = {
-      .tokens = toks,
-   };
-
    bool ret = tgsi_text_translate(src, toks, ARRAY_SIZE(toks));
    assume(ret);
+
+   struct pipe_shader_state cso = {};
+   pipe_shader_state_from_tgsi(&cso, toks, pctx->screen);
 
    if (frag)
       return pctx->create_fs_state(pctx, &cso);
