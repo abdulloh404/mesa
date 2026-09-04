@@ -13,6 +13,7 @@ use crate::ops::*;
 use crate::swizzle::*;
 
 use compiler::{as_slice::AsArray, index_of};
+use compiler::enum_as_u8::U8EnumSet;
 use paste::paste;
 use rustc_hash::FxHashMap;
 
@@ -705,20 +706,53 @@ impl V9Instr for OpBarrier {
 
 impl V9Instr for OpBranch {
     fn get_info(&self, arch: u8) -> Option<V9InstrInfo> {
-        V9InstrInfo::from_isa(Branch::get_info((), arch), src_map! {src0: cond})
+        let info = if self.cmp_op == BranchCmpOp::NonZero {
+            const INFO: InstructionInfo = InstructionInfo {
+                exec_unit: ExecUnit::Cvt,
+                is_message: false,
+                srcs: &[InstructionSrcInfo {
+                    allowed_swizzles: unsafe {
+                        U8EnumSet::from_u8_array([
+                            SrcSwizzle::None as u8,
+                            SrcSwizzle::H00 as u8,
+                            SrcSwizzle::H11 as u8,
+                            SrcSwizzle::H10 as u8,
+                        ])
+                    },
+                    is_src64: false,
+                    has_abs: false,
+                    has_neg: false,
+                    has_not: false,
+                    has_vecsize: false,
+                }],
+                sr_src: None,
+                dst: None,
+            };
+            Some(&INFO)
+        } else {
+            Branch::get_info((), arch)
+        };
+        V9InstrInfo::from_isa(info, src_map! {src0: cond})
     }
 
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
+        let mut src = op_encode_src(self, &self.cond);
+        let combine = match (self.cmp_op, src.swizzle) {
+            (BranchCmpOp::NonZero, SrcSwizzle::None) => BranchCombineM::None,
+            (BranchCmpOp::NonZero, SrcSwizzle::H00) => BranchCombineM::H0,
+            (BranchCmpOp::NonZero, SrcSwizzle::H11) => BranchCombineM::H1,
+            (BranchCmpOp::NonZero, SrcSwizzle::H10) => BranchCombineM::None,
+            (BranchCmpOp::AllOnes, SrcSwizzle::None) => BranchCombineM::And,
+            (BranchCmpOp::AllOnes, SrcSwizzle::H10) => BranchCombineM::And,
+            (BranchCmpOp::LowBits, SrcSwizzle::None) => BranchCombineM::Lowbits,
+            _ => panic!("Unsupported swizzle: {}", src.swizzle),
+        };
+        src.swizzle = SrcSwizzle::None;
+
         e.encode(Branch {
             not: self.not.into(),
-            src0: op_encode_src(self, &self.cond),
-            combine: match self.combine_op {
-                BranchCombineOp::None => BranchCombineM::None,
-                BranchCombineOp::H0 => BranchCombineM::H0,
-                BranchCombineOp::H1 => BranchCombineM::H1,
-                BranchCombineOp::And => BranchCombineM::And,
-                BranchCombineOp::LowBits => BranchCombineM::Lowbits,
-            },
+            src0: src,
+            combine,
             conservative: false.into(),
             offset: e.get_pc_rel_offset(&self.label),
         })

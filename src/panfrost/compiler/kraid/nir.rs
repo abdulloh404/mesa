@@ -402,13 +402,41 @@ impl<'a> ShaderFromNir<'a> {
         };
 
         match alu.op {
+            nir_op_b2b32 => {
+                let src_bits = alu.get_src(0).bit_size();
+                let swz = match src_bits {
+                    8 => Swizzle::B0000,
+                    16 => Swizzle::H00,
+                    32 | 64 => Swizzle::NONE,
+                    _ => panic!("Unsupported bit size"),
+                };
+                b.push_op(OpSwz {
+                    dst: dst.into(),
+                    src_type: dst_type(NumericType::Integer),
+                    src: if src_bits == 64 {
+                        srcs(0).word(0).swizzle(swz)
+                    } else {
+                        srcs(0).swizzle(swz)
+                    },
+                });
+            }
             nir_op_bcsel_pan => {
+                // MUX is dumb and only has swizzles for 16-bit.  So use 16-bit
+                // whenever we can, regardless of what we get from NIR.
+                let bits = alu.def.bit_size * alu.def.num_components;
                 b.push_op(OpMux {
                     dst: dst.into(),
-                    dst_type: dst_type(NumericType::Integer),
-                    mux_op: MuxOp::IntZero,
-                    src0: srcs(2),
-                    src1: srcs(1),
+                    dst_type: DataType::get(
+                        bits.div_ceil(16),
+                        NumericType::Integer,
+                        bits.min(16)
+                    ),
+                    // We know a priori that all Kraid boolean values are 0/~0
+                    // so we can use Bit mode here.  This is required for our
+                    // type smashing above to work.
+                    mux_op: MuxOp::Bit,
+                    src0: srcs(1),
+                    src1: srcs(2),
                     sel: srcs(0),
                 });
             }
@@ -2151,7 +2179,7 @@ impl<'a> ShaderFromNir<'a> {
             b.push_op(OpBranch {
                 not: true,
                 cond: self.get_src(&nif.condition),
-                combine_op: BranchCombineOp::None,
+                cmp_op: BranchCmpOp::NonZero,
                 label: else_label,
             });
         } else {
@@ -2172,7 +2200,7 @@ impl<'a> ShaderFromNir<'a> {
                 b.push_op(OpBranch {
                     not: true,
                     cond: 0_u32.into(),
-                    combine_op: BranchCombineOp::None,
+                    cmp_op: BranchCmpOp::NonZero,
                     label: succ_label,
                 });
             }

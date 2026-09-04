@@ -3127,6 +3127,7 @@ bi_emit_alu(bi_builder *b, nir_alu_instr *instr)
       break;
 
    case nir_op_i2i32:
+   case nir_op_b2b32:
       assert(src_sz == 32 || src_sz == 16 || src_sz == 8);
 
       if (src_sz == 32)
