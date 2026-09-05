@@ -334,6 +334,20 @@ iris_batch_sync_region_start(struct iris_batch *batch)
    batch->sync_region_depth++;
 }
 
+static inline void
+iris_batch_split_before_blorp_exec(struct iris_batch *batch)
+{
+   if (batch->name != IRIS_BATCH_RENDER ||
+       batch->screen->devinfo->platform != INTEL_PLATFORM_ICL)
+      return;
+
+   assert(batch->sync_region_depth);
+   const uint32_t sync_region_depth = batch->sync_region_depth;
+   batch->sync_region_depth = 0;
+   iris_batch_flush(batch);
+   batch->sync_region_depth = sync_region_depth;
+}
+
 /**
  * Mark the end of a region in the batch with stable synchronization sequence
  * number.  Should be called once after each call to

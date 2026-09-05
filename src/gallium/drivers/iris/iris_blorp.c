@@ -290,6 +290,10 @@ iris_blorp_exec_render(struct blorp_batch *blorp_batch,
    struct iris_batch *batch = blorp_batch->driver_batch;
    uint32_t pc_flags = 0;
 
+#if GFX_VER == 11
+   iris_batch_split_before_blorp_exec(batch);
+#endif
+
 #if GFX_VER >= 11
    /* The PIPE_CONTROL command description says:
     *

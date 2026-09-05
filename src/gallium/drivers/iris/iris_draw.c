@@ -316,6 +316,10 @@ iris_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info *info,
    else
       iris_binder_reserve_3d(ice);
 
+   if (devinfo->platform == INTEL_PLATFORM_ICL &&
+       (ice->state.dirty & IRIS_DIRTY_RENDER_BUFFER))
+      iris_batch_flush(batch);
+
    batch->screen->vtbl.update_binder_address(batch, &ice->state.binder);
 
    iris_handle_always_flush_cache(batch);
