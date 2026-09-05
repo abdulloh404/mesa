@@ -98,6 +98,9 @@ struct blitter_context
    bool use_index_buffer;
    bool use_single_triangle;
 
+   /* Set if the driver can use the frag position for a scaled NEAREST blit. */
+   bool use_frag_coord;
+
    /* Private members, really. */
    struct pipe_context *pipe; /**< pipe context */
 

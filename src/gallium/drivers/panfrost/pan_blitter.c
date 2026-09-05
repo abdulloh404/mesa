@@ -132,6 +132,7 @@ panfrost_blitter_create(struct pipe_context *pipe)
 
    blitter = util_blitter_create(pipe);
    blitter->draw_rectangle = panfrost_blitter_draw_rectangle;
+   blitter->use_frag_coord = true;
 
    return blitter;
 }

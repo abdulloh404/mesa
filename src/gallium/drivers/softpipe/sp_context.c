@@ -315,6 +315,8 @@ softpipe_create_context(struct pipe_screen *screen,
       goto fail;
    }
 
+   softpipe->blitter->use_frag_coord = true;
+
    /* must be done before installing Draw stages */
    util_blitter_cache_all_shaders(softpipe->blitter);
 

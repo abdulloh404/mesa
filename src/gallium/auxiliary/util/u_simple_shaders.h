@@ -74,6 +74,7 @@ util_make_fragment_tex_shader(struct pipe_context *pipe,
                               enum tgsi_return_type stype,
                               enum tgsi_return_type dtype,
                               bool use_txf,
+                              bool coord_from_pos,
                               bool use_persp);
 
 extern void *
