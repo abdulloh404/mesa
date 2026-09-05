@@ -483,7 +483,8 @@ void util_blitter_destroy(struct blitter_context *blitter)
 
    for (i = 0; i < PIPE_MAX_TEXTURE_TYPES; i++) {
       for (unsigned type = 0; type < ARRAY_SIZE(ctx->fs_texfetch_col); ++type) {
-         for (unsigned inst = 0; inst < 2; inst++) {
+         for (unsigned inst = 0;
+              inst < ARRAY_SIZE(ctx->fs_texfetch_col[type][i]); inst++) {
             if (ctx->fs_texfetch_col[type][i][inst])
                ctx->delete_fs_state(pipe, ctx->fs_texfetch_col[type][i][inst]);
          }
@@ -1260,6 +1261,14 @@ void *blitter_get_fs_texfetch_stencil(struct blitter_context_priv *ctx,
 }
 
 
+static const enum pipe_format blit_col_formats[][2] = {
+   {PIPE_FORMAT_R32_FLOAT, PIPE_FORMAT_R32_FLOAT},
+   {PIPE_FORMAT_R32_UINT,  PIPE_FORMAT_R32_UINT},
+   {PIPE_FORMAT_R32_UINT,  PIPE_FORMAT_R32_SINT},
+   {PIPE_FORMAT_R32_SINT,  PIPE_FORMAT_R32_SINT},
+   {PIPE_FORMAT_R32_SINT,  PIPE_FORMAT_R32_UINT},
+};
+
 /**
  * Generate and save all fragment shaders that we will ever need for
  * blitting.  Drivers which use the 'draw' fallbacks will typically use
@@ -1305,21 +1314,11 @@ void util_blitter_cache_all_shaders(struct blitter_context *blitter)
             /* If samples == 1, the shaders read one texel. If samples >= 1,
              * they read one sample.
              */
-            blitter_get_fs_texfetch_col(ctx, PIPE_FORMAT_R32_FLOAT,
-                                        PIPE_FORMAT_R32_FLOAT, target,
-                                        samples, samples, 0, use_txf);
-            blitter_get_fs_texfetch_col(ctx, PIPE_FORMAT_R32_UINT,
-                                        PIPE_FORMAT_R32_UINT, target,
-                                        samples, samples, 0, use_txf);
-            blitter_get_fs_texfetch_col(ctx, PIPE_FORMAT_R32_UINT,
-                                        PIPE_FORMAT_R32_SINT, target,
-                                        samples, samples, 0, use_txf);
-            blitter_get_fs_texfetch_col(ctx, PIPE_FORMAT_R32_SINT,
-                                        PIPE_FORMAT_R32_SINT, target,
-                                        samples, samples, 0, use_txf);
-            blitter_get_fs_texfetch_col(ctx, PIPE_FORMAT_R32_SINT,
-                                        PIPE_FORMAT_R32_UINT, target,
-                                        samples, samples, 0, use_txf);
+            for (unsigned c = 0; c < ARRAY_SIZE(blit_col_formats); c++) {
+               blitter_get_fs_texfetch_col(ctx, blit_col_formats[c][0],
+                                           blit_col_formats[c][1], target,
+                                           samples, samples, 0, use_txf);
+            }
             blitter_get_fs_texfetch_depth(ctx, target, samples, samples, use_txf);
             if (ctx->has_stencil_export) {
                blitter_get_fs_texfetch_depthstencil(ctx, target, samples, samples, use_txf);
