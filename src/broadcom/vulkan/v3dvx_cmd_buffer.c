@@ -1919,8 +1919,9 @@ cmd_buffer_update_ez_state(struct v3dv_cmd_buffer *cmd_buffer,
                                           ds_attachment->desc.storeOp);
 
       if (needs_depth_load) {
-         if (ds_attachment->desc.format == VK_FORMAT_D16_UNORM &&
-             ds_attachment->desc.samples != VK_SAMPLE_COUNT_1_BIT) {
+         if (job->type == V3DV_JOB_TYPE_GPU_CL_INCOMPLETE ||
+            (ds_attachment->desc.format == VK_FORMAT_D16_UNORM &&
+             ds_attachment->desc.samples != VK_SAMPLE_COUNT_1_BIT)) {
             perf_debug("Loading depth aspect from a multisampled 16-bit "
                        "depth buffer disables early-Z tests.\n");
             job->first_ez_state = V3D_EZ_DISABLED;
