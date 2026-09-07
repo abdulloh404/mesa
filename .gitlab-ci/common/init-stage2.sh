@@ -153,6 +153,9 @@ if [ "$HWCI_FREQ_MAX" = "true" ]; then
   # Additionally, set the upper limit for CPU scaling frequency to 65% of the
   # maximum permitted, as an additional measure to mitigate thermal throttling.
   /install/common/intel-gpu-freq.sh -s 70% --cpu-set-max 65% -g all -d
+
+  # Force GPU clocks for AMD GPUs.
+  /install/common/amd-gpu-freq.sh -s profile_peak
 fi
 
 # Start a little daemon to capture sysfs records and produce a JSON file
