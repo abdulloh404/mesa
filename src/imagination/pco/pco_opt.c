@@ -878,24 +878,7 @@ bool pco_opt_comp_only_vecs(pco_shader *shader)
 static uint32_t
 pco_hash_ref(uint32_t hash, pco_ref ref, bool ignore_val)
 {
-   /* Clear padding. */
-   ref._pad = 0;
-   ref.__pad = 0;
-   ref.___pad = 0;
-
-   /* Clear irrelevant members. */
-   if (!pco_ref_is_reg(ref)) {
-      ref.reg_class = 0;
-      ref.idxed = 0;
-   }
-
-   if (!ref.idxed) {
-      ref.idx_num = 0;
-   }
-
-   if (ignore_val)
-      ref.val = 0;
-
+   pco_ref_normalize(&ref, ignore_val);
    return HASH(hash, ref);
 }
 

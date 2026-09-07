@@ -3123,6 +3123,28 @@ static inline bool pco_ref_mods_are_equal(pco_ref ref0, pco_ref ref1)
           (ref0.fneg == ref1.ineg);
 }
 
+static inline void
+pco_ref_normalize(pco_ref *pref, bool clear_val)
+{
+   /* Clear padding. */
+   pref->_pad = 0;
+   pref->__pad = 0;
+   pref->___pad = 0;
+
+   /* Clear irrelevant members. */
+   if (!pco_ref_is_reg(*pref)) {
+      pref->reg_class = 0;
+      pref->idxed = 0;
+   }
+
+   if (!pref->idxed) {
+      pref->idx_num = 0;
+   }
+
+   if (clear_val)
+      pref->val = 0;
+}
+
 /**
  * \brief Checks whether two references are the same.
  *
@@ -3133,35 +3155,9 @@ static inline bool pco_ref_mods_are_equal(pco_ref ref0, pco_ref ref1)
 static inline bool
 pco_refs_are_equal(pco_ref ref0, pco_ref ref1)
 {
-
-   if (ref0.val != ref1.val)
-      return false;
-
-   if (!pco_ref_mods_are_equal(ref0, ref1))
-      return false;
-
-   if (ref0.chans != ref1.chans)
-      return false;
-
-   if (pco_ref_get_bits(ref0) != pco_ref_get_bits(ref1))
-      return false;
-
-   if (ref0.type != ref1.type)
-      return false;
-
-   if (pco_ref_is_reg(ref0)) {
-      if (ref0.reg_class != ref1.reg_class)
-         return false;
-
-      if (ref0.idxed != ref1.idxed)
-         return false;
-
-      if (ref0.idxed)
-         if (ref0.idx_num != ref1.idx_num)
-            return false;
-   }
-
-   return true;
+   pco_ref_normalize(&ref0, false);
+   pco_ref_normalize(&ref1, false);
+   return !memcmp(&ref0, &ref1, sizeof(pco_ref));
 }
 
 /**
