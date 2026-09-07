@@ -1011,11 +1011,10 @@ fn gen_decode(
 }
 
 pub fn gen_decoder(
-    xml_file: &str,
+    xml_paths: &[String],
     arch: std::ops::Range<u8>,
 ) -> Result<TokenStream> {
-    let isa = ISA::from_xml_file(std::fs::File::open(xml_file)?, arch)?;
-
+    let isa = ISA::from_xml_paths(xml_paths, arch)?;
     let mut instr_to_idx = Default::default();
     let printer_ts = gen_print(&isa.instrs, &mut instr_to_idx);
 

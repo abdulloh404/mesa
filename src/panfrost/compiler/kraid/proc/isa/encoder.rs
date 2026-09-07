@@ -1466,19 +1466,18 @@ pub fn gen_add_types(isa: &mut ISA) -> Result<TokenStream2> {
 }
 
 pub fn gen_types(
-    xml_file: &str,
+    xml_paths: &[String],
     arch: std::ops::Range<u8>,
 ) -> Result<TokenStream2> {
-    let mut isa = ISA::from_xml_file(std::fs::File::open(xml_file)?, arch)?;
+    let mut isa = ISA::from_xml_paths(xml_paths, arch)?;
     gen_add_types(&mut isa)
 }
 
 pub fn gen_encoder(
-    xml_file: &str,
+    xml_paths: &[String],
     arch: std::ops::Range<u8>,
 ) -> Result<TokenStream2> {
-    let mut isa = ISA::from_xml_file(std::fs::File::open(xml_file)?, arch)?;
-
+    let mut isa = ISA::from_xml_paths(xml_paths, arch)?;
     let mut ts = gen_add_types(&mut isa)?;
 
     ts.extend(quote! {
