@@ -252,8 +252,11 @@ fd5_emit_images(struct fd_context *ctx, struct fd_ringbuffer *ring,
                 const struct ir3_shader_variant *v)
 {
    struct fd_shaderimg_stateobj *so = &ctx->shaderimg[shader];
-   unsigned enabled_mask = so->enabled_mask;
    const struct ir3_ibo_mapping *m = &v->image_mapping;
+   /* a null descriptor keeps the accesses of an unbound image in bounds */
+   unsigned enabled_mask =
+      so->enabled_mask |
+      BITFIELD_MASK(MIN2(v->shader->nir->info.num_images, 32));
 
    while (enabled_mask) {
       unsigned index = u_bit_scan(&enabled_mask);
