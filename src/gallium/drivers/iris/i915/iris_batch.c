@@ -176,6 +176,8 @@ iris_create_engines_context(struct iris_context *ice)
       engine_classes[IRIS_BATCH_COMPUTE] = INTEL_ENGINE_CLASS_COMPUTE;
 
    enum intel_gem_create_context_flags flags = 0;
+   if (devinfo->supports_low_latency_hint)
+      flags |= INTEL_GEM_CREATE_CONTEXT_EXT_LOW_LATENCY_FLAG;
    if (ice->protected) {
       flags |= INTEL_GEM_CREATE_CONTEXT_EXT_PROTECTED_FLAG;
 
