@@ -41,6 +41,18 @@ get_max_smem_const_offset(lower_state *state)
       return 0x3ff;
 }
 
+static uint32_t
+get_max_vmem_const_offset(lower_state *state, uint32_t access_size)
+{
+   /* gfx8 and below may use MUBUF for global accesses which applies
+    * bounds checking, so the offset of any accessed memory must be < UINT32_MAX
+    */
+   if (state->gfx_level >= GFX9)
+      return UINT32_MAX;
+   else
+      return UINT32_MAX - 1 - access_size;
+}
+
 static bool
 offset_add_might_overflow(nir_shader *shader, lower_state *state)
 {
@@ -239,6 +251,7 @@ process_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *s)
 
    state->b = b;
    uint32_t bit_size = op == nir_intrinsic_store_global_amd ? intrin->src[0].ssa->bit_size : intrin->def.bit_size;
+   uint32_t num_components = op == nir_intrinsic_store_global_amd ? intrin->src[0].ssa->num_components : intrin->def.num_components;
    state->required_align = !is_smem ? 1 : bit_size >= 32 ? 4 : bit_size / 8;
    state->out_const = 0;
    state->out_offset = NULL;
@@ -249,7 +262,7 @@ process_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *s)
    b->cursor = nir_before_instr(&intrin->instr);
    nir_def *addr = src.def ? nir_mov_scalar(b, src) : nir_imm_int64(b, 0);
 
-   const uint64_t max_offset = is_smem ? get_max_smem_const_offset(state) : UINT32_MAX;
+   const uint64_t max_offset = is_smem ? get_max_smem_const_offset(state) : get_max_vmem_const_offset(state, num_components * bit_size / 8);
    if (state->out_const > max_offset) {
       if (!state->out_offset && state->out_const <= UINT32_MAX) {
          state->out_offset = nir_imm_int(b, state->out_const);
