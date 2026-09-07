@@ -392,11 +392,14 @@
     CI_TRON_INITRAMFS_CATEGORY__50_PLATFORM__FW__FORMAT__0__ARCHIVE__KEEP__0__PATH: '.*'
     CI_TRON_KERNEL_CMDLINE__LOAD_MODULES: 'modules_load=amdgpu'
     CI_TRON_KERNEL_CMDLINE__AMDGPU_COMMON: "${AMDGPU_COMMON_CMDLINE}"
+    CI_TRON_DUT_VARIANT_TAG: ''
+
   tags:
     - farm:$RUNNER_FARM_LOCATION
     - $CI_TRON_DUT_SETUP_TAGS
     - amdgpu:$INTEGRATED_OR_DISCRETE
     - ci-tron:priority:$CI_TRON_JOB_PRIORITY
+    - $CI_TRON_DUT_VARIANT_TAG
 
 .ci-tron-test-radv:
   extends: .ci-tron-test-amdgpu
@@ -538,6 +541,12 @@
     INTEGRATED_OR_DISCRETE: integrated
     GPU_VERSION: radv-vangogh
     FDO_CI_CONCURRENT: 8
+
+.vangogh-test-dv-valve:
+  extends:
+    - .vangogh-test-valve
+  variables:
+    CI_TRON_DUT_VARIANT_TAG: steamdeck:DV
 
 .raphael-test-valve:
   variables:
