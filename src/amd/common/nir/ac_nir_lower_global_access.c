@@ -264,7 +264,10 @@ process_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *s)
 
    const uint64_t max_offset = is_smem ? get_max_smem_const_offset(state) : get_max_vmem_const_offset(state, num_components * bit_size / 8);
    if (state->out_const > max_offset) {
-      if (!state->out_offset && state->out_const <= UINT32_MAX) {
+      if (state->out_const > INT64_MAX) {
+         addr = nir_iadd_imm(b, addr, state->out_const);
+         state->out_const = 0;
+      } else if (!state->out_offset && state->out_const <= UINT32_MAX) {
          state->out_offset = nir_imm_int(b, state->out_const);
          state->out_const = 0;
       } else if (offset_add_might_overflow(b->shader, state)) {
