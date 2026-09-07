@@ -124,6 +124,12 @@
     VKD3D_PROTON_TAG: ${CONDITIONAL_BUILD_VKD3D_PROTON_TAG}
     HWCI_TEST_SCRIPT: install/vkd3d-runner.sh
 
+.gpu-ratemeter-test:
+  variables:
+    HWCI_TEST_SCRIPT: install/gpu-ratemeter-runner.sh
+    # Force CPU/GPU clocks.
+    HWCI_FREQ_MAX: "true"
+
 .test-wine:
   variables:
     WINE_TAG: ${CONDITIONAL_BUILD_WINE_TAG}
