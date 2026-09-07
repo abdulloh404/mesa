@@ -149,12 +149,12 @@ impl V9Encoder<'_> {
 
         let mut b = BitMutView::new(&mut bits);
         if self.arch >= 15 {
-            if let Some(page) = instr_fau_page(&self.instr) {
+            if let Some(page) = instr_fau_page(&self.instr, self.arch) {
                 b.set_field(62..64, page);
             }
             b.set_field(58..62, flow);
         } else {
-            if let Some(page) = instr_fau_page(&self.instr) {
+            if let Some(page) = instr_fau_page(&self.instr, self.arch) {
                 b.set_field(57..59, page);
             }
             b.set_field(59..63, flow);
@@ -364,29 +364,59 @@ impl V9Encoder<'_> {
         self.encode_typed_src(&Src::zero(32), DataType::I32, Swizzle::NONE)
     }
 
-    fn encode_src_ref(&self, src: &SrcRef, last_use: bool) -> u8 {
-        match src {
-            SrcRef::Zero => 0b1100_0000,
-            SrcRef::FAU(fau) => match fau.page {
-                FAUPage::User => {
-                    // The top two bits are in the FAU page
-                    let idx = (fau.idx % 64) as u8;
-                    (0b10 << 6) | idx
+    fn encode_src_ref(&self, src: &SrcRef, last_use: bool) -> u16 {
+        if self.arch >= 15 {
+            match src {
+                SrcRef::Zero => 0b1_1100_0000,
+                SrcRef::FAU(fau) => match fau.page {
+                    FAUPage::User => {
+                        // The top two bits are in the FAU page
+                        let idx = (fau.idx % 128) as u16;
+                        (0b10 << 7) | idx
+                    }
+                    FAUPage::Special0
+                    | FAUPage::Special1
+                    | FAUPage::Special3 => {
+                        assert!(fau.idx < 32);
+                        (0b1111 << 5) | (fau.idx as u16)
+                    }
+                    FAUPage::SmallConst => {
+                        assert!(fau.idx < 32);
+                        (0b111 << 6) | (fau.idx as u16)
+                    }
+                },
+                SrcRef::Reg(reg) => {
+                    assert!(reg.idx < 128);
+                    ((last_use as u16) << 7) | reg.idx as u16
                 }
-                FAUPage::Special0 | FAUPage::Special1 | FAUPage::Special3 => {
-                    assert!(fau.idx < 32);
-                    (0b111 << 5) | (fau.idx as u8)
-                }
-                FAUPage::SmallConst => {
-                    assert!(fau.idx < 32);
-                    (0b110 << 5) | (fau.idx as u8)
-                }
-            },
-            SrcRef::Reg(reg) => {
-                assert!(reg.idx < 64);
-                ((last_use as u8) << 6) | reg.idx
+                _ => panic!("SSAValues and Immediates need to be lowered"),
             }
-            _ => panic!("SSAValues and Immediates need to be lowered"),
+        } else {
+            match src {
+                SrcRef::Zero => 0b1100_0000,
+                SrcRef::FAU(fau) => match fau.page {
+                    FAUPage::User => {
+                        // The top two bits are in the FAU page
+                        let idx = (fau.idx % 64) as u16;
+                        (0b10 << 6) | idx
+                    }
+                    FAUPage::Special0
+                    | FAUPage::Special1
+                    | FAUPage::Special3 => {
+                        assert!(fau.idx < 32);
+                        (0b111 << 5) | (fau.idx as u16)
+                    }
+                    FAUPage::SmallConst => {
+                        assert!(fau.idx < 32);
+                        (0b110 << 5) | (fau.idx as u16)
+                    }
+                },
+                SrcRef::Reg(reg) => {
+                    assert!(reg.idx < 64);
+                    ((last_use as u16) << 6) | reg.idx as u16
+                }
+                _ => panic!("SSAValues and Immediates need to be lowered"),
+            }
         }
     }
 
@@ -421,7 +451,7 @@ impl V9Encoder<'_> {
         }
 
         v9::EncodedSrc {
-            encoded: encoded.into(),
+            encoded,
             swizzle: swizzle_widen.into(),
             abs: matches!(src.src_mod, SrcMod::FAbs | SrcMod::FNegAbs),
             neg: matches!(src.src_mod, SrcMod::FNeg | SrcMod::FNegAbs),
@@ -461,14 +491,15 @@ fn op_src_as_imm1w(op: &impl Opcode, src: &Src) -> Option<u32> {
     typed_src_as_imm1w(src, op.src_type(src))
 }
 
-fn src_fau_page(src: &Src) -> Option<u8> {
+fn src_fau_page(src: &Src, arch: u8) -> Option<u8> {
     let SrcRef::FAU(fau) = &src.src_ref else {
         return None;
     };
 
     match fau.page {
         FAUPage::User => {
-            let page = fau.idx / 64;
+            let page_size = if arch >= 15 { 128 } else { 64 };
+            let page = fau.idx / page_size;
             assert!(page < 4);
             Some(page as u8)
         }
@@ -479,10 +510,10 @@ fn src_fau_page(src: &Src) -> Option<u8> {
     }
 }
 
-fn instr_fau_page(instr: &Instr) -> Option<u8> {
+fn instr_fau_page(instr: &Instr, arch: u8) -> Option<u8> {
     let mut page = None;
     for src in instr.srcs() {
-        let Some(p) = src_fau_page(src) else {
+        let Some(p) = src_fau_page(src, arch) else {
             continue;
         };
 

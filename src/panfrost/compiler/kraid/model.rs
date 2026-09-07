@@ -160,7 +160,7 @@ impl ValhallModel {
         use crate::isa::{SmallConstantTable, v9};
         let sc_table = SmallConstantTable(v9::SmallConstantT::collect(arch));
         let fau = FAUModel {
-            user_fau_page_words: 64,
+            user_fau_page_words: if arch >= 15 { 128 } else { 64 },
             small_constants: sc_table,
             special_fn: Box::new(move |special| {
                 ValhallModel::special_fau(special, arch)
