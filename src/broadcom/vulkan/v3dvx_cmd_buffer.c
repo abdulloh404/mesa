@@ -2036,6 +2036,30 @@ v3dX(cmd_buffer_emit_configuration_bits)(struct v3dv_cmd_buffer *cmd_buffer)
       config.stencil_enable = dyn->ds.stencil.test_enable && has_stencil;
 
       cmd_buffer->state.z_updates_enable = config.z_updates_enable;
+
+      struct v3dv_cmd_buffer_state *state = &cmd_buffer->state;
+      const struct v3dv_subpass *subpass =
+         &state->pass->subpasses[state->subpass_idx];
+      const uint32_t ds = subpass->ds_attachment.attachment;
+      if (job->type == V3DV_JOB_TYPE_GPU_CL_INCOMPLETE &&
+          state->pass != &state->dynamic_pass &&
+          ds != VK_ATTACHMENT_UNUSED) {
+         const struct v3dv_render_pass_attachment *attachment =
+            &state->pass->attachments[ds];
+         const VkImageAspectFlags aspects =
+            vk_format_aspects(attachment->desc.format);
+         const bool needs_depth_load =
+            v3dv_cmd_buffer_check_needs_load(
+               state, aspects & VK_IMAGE_ASPECT_DEPTH_BIT,
+               attachment->first_subpass, attachment->desc.loadOp,
+               attachment->last_subpass, attachment->desc.storeOp);
+
+         if (needs_depth_load &&
+             attachment->desc.format == VK_FORMAT_D16_UNORM &&
+             attachment->desc.samples == VK_SAMPLE_COUNT_1_BIT) {
+            abort();
+         }
+      }
 #if V3D_VERSION == 42
       bool enable_ez = cmd_buffer_update_ez_state(cmd_buffer, pipeline);
       config.early_z_enable = enable_ez;
