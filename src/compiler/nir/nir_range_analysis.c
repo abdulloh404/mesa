@@ -794,6 +794,7 @@ process_fp_query(struct analysis_state *state, struct analysis_query *aq, uint32
       case nir_op_flog2:
       case nir_op_frcp:
       case nir_op_fsqrt:
+      case nir_op_fopencl_sqrt:
       case nir_op_frsq:
       case nir_op_fneg:
       case nir_op_fsat:
@@ -1094,6 +1095,7 @@ process_fp_query(struct analysis_state *state, struct analysis_query *aq, uint32
       break;
 
    case nir_op_fsqrt:
+   case nir_op_fopencl_sqrt:
       if (alu->def.bit_size < 64)
          r = fsqrt_fp_class(src_res[0]);
       break;

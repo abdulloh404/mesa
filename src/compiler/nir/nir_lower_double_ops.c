@@ -711,6 +711,7 @@ nir_lower_doubles_op_to_options_mask(nir_op opcode)
    case nir_op_frcp:
       return nir_lower_drcp;
    case nir_op_fsqrt:
+   case nir_op_fopencl_sqrt:
       return nir_lower_dsqrt;
    case nir_op_frsq:
       return nir_lower_drsq;
@@ -797,6 +798,7 @@ lower_doubles_instr(nir_builder *b, nir_instr *instr, void *_data)
    case nir_op_frcp:
       return lower_rcp(b, src);
    case nir_op_fsqrt:
+   case nir_op_fopencl_sqrt:
       return lower_sqrt_rsq(b, src, true);
    case nir_op_frsq:
       return lower_sqrt_rsq(b, src, false);

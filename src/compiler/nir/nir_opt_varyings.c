@@ -5858,6 +5858,7 @@ default_varying_estimate_instr_cost(nir_instr *instr)
       case nir_op_frcp:
       case nir_op_frsq:
       case nir_op_fsqrt:
+      case nir_op_fopencl_sqrt:
       case nir_op_fsin:
       case nir_op_fcos:
       case nir_op_fsin_normalized_2_pi:
