@@ -717,7 +717,9 @@ iris_screen_create(int fd, const struct pipe_screen_config *config)
     */
    if (!screen->devinfo->has_context_isolation) {
       debug_error("Kernel is too old (4.16+ required) or unusable for Iris.\n"
-                  "Check your dmesg logs for loading failures.\n");
+                  "Check your dmesg logs for loading failures.\n"
+                  "Graphics card firmware might be missing.\n"
+                  "Check CONFIG_EXTRA_FIRMWARE for the correct firmware.\n");
       return NULL;
    }
 
