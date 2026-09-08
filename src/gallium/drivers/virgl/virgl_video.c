@@ -1011,6 +1011,8 @@ static void virgl_video_decode_bitstream(struct pipe_video_codec *codec,
     pipe_buffer_unmap(&vctx->base, xfer);
 
     virgl_encode_decode_bitstream(vctx, vcdc, vbuf, &vdsc, sizeof(vdsc));
+    for (i = 0; i < vbuf->num_planes; i++)
+        virgl_resource_dirty(virgl_resource(vbuf->plane_views[i]->texture), 0);
 }
 
 static void virgl_video_encode_bitstream(struct pipe_video_codec *codec,
@@ -1067,7 +1069,6 @@ static int virgl_video_end_frame(struct pipe_video_codec *codec,
     struct virgl_video_buffer *vbuf = virgl_video_buffer(target);
     struct virgl_screen *vs = virgl_screen(vctx->base.screen);
 
-    /* Submission replaces the output pointer without releasing its old fence. */
     if (picture->out_fence)
         vs->vws->fence_reference(vs->vws, picture->out_fence, NULL);
 
