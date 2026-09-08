@@ -1065,9 +1065,14 @@ static int virgl_video_end_frame(struct pipe_video_codec *codec,
     struct virgl_video_codec *vcdc = virgl_video_codec(codec);
     struct virgl_context *vctx = virgl_context(vcdc->base.context);
     struct virgl_video_buffer *vbuf = virgl_video_buffer(target);
+    struct virgl_screen *vs = virgl_screen(vctx->base.screen);
+
+    /* Submission replaces the output pointer without releasing its old fence. */
+    if (picture->out_fence)
+        vs->vws->fence_reference(vs->vws, picture->out_fence, NULL);
 
     virgl_encode_end_frame(vctx, vcdc, vbuf);
-    virgl_flush_eq(vctx, vctx, NULL);
+    virgl_flush_eq(vctx, vctx, picture->out_fence);
 
     switch_buffer(vcdc);
     return 0;
@@ -1081,6 +1086,15 @@ static int virgl_video_get_decoder_fence(struct pipe_video_codec *decoder,
     struct virgl_screen *vs = virgl_screen(vctx->base.screen);
 
     return vs->vws->fence_wait(vs->vws, fence, timeout);
+}
+
+static void virgl_video_destroy_fence(struct pipe_video_codec *codec,
+                                       struct pipe_fence_handle *fence)
+{
+    struct virgl_video_codec *vcdc = virgl_video_codec(codec);
+    struct virgl_screen *vs = virgl_screen(vcdc->vctx->base.screen);
+
+    vs->vws->fence_reference(vs->vws, &fence, NULL);
 }
 
 static void virgl_video_flush(struct pipe_video_codec *codec)
@@ -1193,6 +1207,8 @@ virgl_video_create_codec(struct pipe_context *ctx,
     vcdc->base.end_frame = virgl_video_end_frame;
     vcdc->base.flush = virgl_video_flush;
     vcdc->base.get_feedback = virgl_video_get_feedback;
+    vcdc->base.fence_wait = virgl_video_get_decoder_fence;
+    vcdc->base.destroy_fence = virgl_video_destroy_fence;
 
     vcdc->bs_size = 0;
     vcdc->cur_buffer = 0;
@@ -1281,4 +1297,3 @@ virgl_video_create_buffer(struct pipe_context *ctx,
 
     return vbuf->buf;
 }
-
