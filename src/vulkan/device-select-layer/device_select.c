@@ -331,7 +331,7 @@ get_default(const struct instance_info *info, uint32_t count, struct device_pci_
       has_cpu |= pci_infos[i].device_type == VK_PHYSICAL_DEVICE_TYPE_CPU;
 
    if (default_idx == -1 && info->has_wayland) {
-      default_idx = device_select_find_wayland_pci_default(pci_infos, count);
+      default_idx = device_select_find_wayland_pci_default(pci_infos, count, info->wl_display);
       if (info->debug && default_idx != -1)
          fprintf(stderr, "device-select: device_select_find_wayland_pci_default selected %i\n",
                  default_idx);

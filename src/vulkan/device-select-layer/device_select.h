@@ -25,6 +25,9 @@
 
 #include <vulkan/vulkan.h>
 
+// TODO conditional
+#include <wayland-client.h>
+
 #include <stdbool.h>
 #include <stdint.h>
 #include "xf86drm.h"
@@ -40,6 +43,7 @@ struct instance_info {
    bool has_pci_bus, has_vulkan11;
    bool has_wayland, has_xcb;
    bool xserver;
+   struct wl_display *wl_display;
 
    /* don't do device selection */
    bool bypass_device_select;
@@ -75,7 +79,7 @@ device_select_find_xcb_pci_default(struct device_pci_info *devices, uint32_t dev
 #endif
 
 #ifdef VK_USE_PLATFORM_WAYLAND_KHR
-int device_select_find_wayland_pci_default(struct device_pci_info *devices, uint32_t device_count);
+int device_select_find_wayland_pci_default(struct device_pci_info *devices, uint32_t device_count, struct wl_display *display);
 #else
 static inline int
 device_select_find_wayland_pci_default(struct device_pci_info *devices, uint32_t device_count)

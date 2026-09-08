@@ -52,6 +52,18 @@ VKAPI_ATTR VkBool32 VKAPI_CALL vkGetPhysicalDeviceWaylandPresentationSupportKHR(
 #endif
 #endif
 
+
+// VK_MESA_wayland_connection is a preprocessor guard. Do not pass it to API calls.
+#define VK_MESA_wayland_connection 1
+#define VK_MESA_WAYLAND_CONNECTION_SPEC_VERSION 1
+#define VK_MESA_WAYLAND_CONNECTION_EXTENSION_NAME "VK_MESA_wayland_connection"
+typedef struct VkWaylandConnectionMESA {
+    VkStructureType       sType;
+    const void*           pNext;
+    struct wl_display*    display;
+} VkWaylandConnectionMESA;
+
+
 #ifdef __cplusplus
 }
 #endif

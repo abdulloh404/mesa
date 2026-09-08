@@ -11,6 +11,10 @@
            {
                "name": "VK_EXT_layer_settings",
                "spec_version": "2"
+           },
+           {
+               "name": "VK_MESA_wayland_connection",
+               "spec_version": "1"
            }
     ],
     "functions": {
