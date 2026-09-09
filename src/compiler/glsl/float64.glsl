@@ -532,7 +532,7 @@ __roundAndPackFloat64(uint zSign,
          zFrac0, zFrac1, zFrac2, -zExp, zFrac0, zFrac1, zFrac2);
       zExp = 0;
       if (roundNearestEven) {
-         increment = zFrac2 < 0u;
+         increment = int(zFrac2) < 0;
       } else {
          if (zSign != 0u) {
             increment = (FLOAT_ROUNDING_MODE == FLOAT_ROUND_DOWN) &&
