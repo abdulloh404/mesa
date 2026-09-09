@@ -1,5 +1,6 @@
 /*
  * Copyright © 2017 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -179,6 +180,9 @@ struct wsi_image {
    uint64_t present_serial;
 
    struct wsi_image_explicit_sync_timeline explicit_sync[WSI_ES_COUNT];
+
+   /* Cached timeline state from acquire_next_image. */
+   uint32_t explicit_sync_state;
 
 #ifndef _WIN32
    uint64_t drm_modifier;

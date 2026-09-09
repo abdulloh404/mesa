@@ -1,5 +1,6 @@
 /*
  * Copyright © 2017 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -392,29 +393,28 @@ wsi_drm_init_swapchain_implicit_sync(struct wsi_swapchain *chain)
                                       &chain->dma_buf_semaphore);
 }
 
+enum wsi_explicit_sync_state_flags
+{
+   WSI_ES_STATE_RELEASE_MATERIALIZED = (1u << 0),
+   WSI_ES_STATE_RELEASE_SIGNALLED    = (1u << 1),
+   WSI_ES_STATE_ACQUIRE_SIGNALLED    = (1u << 2),
+};
+
+/* Returns an already signalled sync.
+ *
+ * Pass a non-zero initial value so the sync is born signalled.  For a binary
+ * DRM syncobj vk_drm_syncobj_init() turns this into DRM_SYNCOBJ_CREATE_SIGNALED,
+ * so this costs a single ioctl rather than a SYNCOBJ_CREATE + SYNCOBJ_SIGNAL
+ * pair.
+ */
 static VkResult
 wsi_create_sync_imm(struct vk_device *device, struct vk_sync **sync_out)
 {
    const struct vk_sync_type *sync_type =
       get_sync_file_sync_type(device, VK_SYNC_FEATURE_CPU_WAIT);
-   struct vk_sync *sync = NULL;
-   VkResult result;
 
-   result = vk_sync_create(device, sync_type, VK_SYNC_IS_SHAREABLE, 0, &sync);
-   if (result != VK_SUCCESS)
-      goto error;
-
-   result = vk_sync_signal(device, sync, 0);
-   if (result != VK_SUCCESS)
-      goto error;
-
-   *sync_out = sync;
-   goto done;
-
-error:
-   vk_sync_destroy(device, sync);
-done:
-   return result;
+   return vk_sync_create(device, sync_type, VK_SYNC_IS_SHAREABLE,
+                         1 /* initial_value */, sync_out);
 }
 
 /**
@@ -442,6 +442,14 @@ wsi_create_sync_for_image_syncobj(const struct wsi_swapchain *chain,
       /* Signal immediately, there is no release to forward. */
       return wsi_create_sync_imm(device, sync_out);
    }
+
+   /* If both timeline points already signalled when the image was picked,
+    * the merged fence would be already signalled.  Skip the merge.
+    */
+   if ((image->explicit_sync_state & (WSI_ES_STATE_ACQUIRE_SIGNALLED |
+                                      WSI_ES_STATE_RELEASE_SIGNALLED)) ==
+       (WSI_ES_STATE_ACQUIRE_SIGNALLED | WSI_ES_STATE_RELEASE_SIGNALLED))
+      return wsi_create_sync_imm(device, sync_out);
 
    /* Transfer over to a new sync file with a
     * surrogate handle.
@@ -941,13 +949,6 @@ wsi_drm_configure_image(const struct wsi_swapchain *chain,
    }
 }
 
-enum wsi_explicit_sync_state_flags
-{
-   WSI_ES_STATE_RELEASE_MATERIALIZED = (1u << 0),
-   WSI_ES_STATE_RELEASE_SIGNALLED    = (1u << 1),
-   WSI_ES_STATE_ACQUIRE_SIGNALLED    = (1u << 2),
-};
-
 /* Levels of "freeness"
  * 0 -> Acquire Signalled + Release Signalled
  * 1 -> Acquire Signalled + Release Materialized
@@ -1075,6 +1076,7 @@ wsi_drm_wait_for_explicit_sync_release(struct wsi_swapchain *chain,
       uint32_t free_level = wsi_explicit_sync_free_levels[free_level_idx];
 
       uint64_t present_serial = UINT64_MAX;
+      uint32_t chosen_idx = 0;
       for (uint32_t i = 0; i < unacquired_image_count; i++) {
          /* Pick the image that was presented longest ago inside
           * of this free level, so it has the highest chance of
@@ -1083,11 +1085,14 @@ wsi_drm_wait_for_explicit_sync_release(struct wsi_swapchain *chain,
          if ((flags[i] & free_level) == free_level &&
              images[indices[i]]->present_serial < present_serial) {
             *image_index = indices[i];
+            chosen_idx = i;
             present_serial = images[indices[i]]->present_serial;
          }
       }
-      if (present_serial != UINT64_MAX)
+      if (present_serial != UINT64_MAX) {
+         images[*image_index]->explicit_sync_state = flags[chosen_idx];
          goto done;
+      }
    }
 
    /* Use DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE so we do not need to wait for the
@@ -1106,6 +1111,7 @@ wsi_drm_wait_for_explicit_sync_release(struct wsi_swapchain *chain,
       goto done;
 
    *image_index = indices[first_signalled];
+   images[*image_index]->explicit_sync_state = 0;
 done:
    STACK_ARRAY_FINISH(flags);
    STACK_ARRAY_FINISH(indices);
