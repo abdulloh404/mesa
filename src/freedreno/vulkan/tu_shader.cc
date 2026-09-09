@@ -2363,8 +2363,11 @@ tu6_emit_cs_config(struct tu_cs *cs,
       v->constlen > 256 ? CONSTLEN_512 :
       (v->constlen > 192 ? CONSTLEN_256 :
       (v->constlen > 128 ? CONSTLEN_192 : CONSTLEN_128));
-   crb.add(
-      A6XX_SP_CS_CNTL_1(.shared_size = shared_size, .constantrammode = mode));
+   crb.add(SP_CS_CNTL_1(CHIP,
+      .shared_size = shared_size,
+      .constantrammode = mode,
+      .wave_pair_mode = TU_DEBUG(NODWP) ? A8XX_WAVE_PAIR_DISABLE : A8XX_WAVE_PAIR_ENABLE,
+   ));
 
    if (CHIP == A6XX && cs->device->physical_device->info->props.has_lpac) {
       crb.add(HLSQ_CS_CTRL_REG1(CHIP, .shared_size = shared_size,
@@ -2609,6 +2612,7 @@ tu6_emit_fs_inputs(struct tu_cs *cs, const struct ir3_shader_variant *fs)
          .sysval_regs_count = sysval_regs,
          .defer_wave_alloc_dis = true,
          .evict_buf_mode = 1,
+         .wave_pair_mode = TU_DEBUG(NODWP) ? A8XX_WAVE_PAIR_DISABLE : A8XX_WAVE_PAIR_ENABLE,
       ));
    }
 

@@ -1811,7 +1811,7 @@ r3d_setup(struct tu_cmd_buffer *cmd,
       .ccusinglecachelinesize = 2));
 
    /* Disable sample counting in order to not affect occlusion query. */
-   tu_cs_emit_regs(cs, A6XX_RB_SAMPLE_COUNTER_CNTL(.disable = true));
+   tu_write_sample_counter_cntl<CHIP>(cs, {.disable = true});
 
    tu_cs_emit_regs(cs, A6XX_RB_DITHER_CNTL());
    if (CHIP >= A7XX) {
@@ -1871,7 +1871,7 @@ r3d_teardown(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    }
 
    /* Re-enable sample counting. */
-   tu_cs_emit_regs(cs, A6XX_RB_SAMPLE_COUNTER_CNTL(.disable = false));
+   tu_write_sample_counter_cntl<CHIP>(cs, {.disable = false});
 
    if (cmd->state.prim_generated_query_running_before_rp) {
       tu_emit_event_write<CHIP>(cmd, cs, FD_START_PRIMITIVE_CTRS);
@@ -4405,7 +4405,7 @@ tu_clear_sysmem_attachments(struct tu_cmd_buffer *cmd,
                     cmd->state.subpass->samples);
 
    /* Disable sample counting in order to not affect occlusion query. */
-   tu_cs_emit_regs(cs, A6XX_RB_SAMPLE_COUNTER_CNTL(.disable = true));
+   tu_write_sample_counter_cntl<CHIP>(cs, {.disable = true});
 
    if (cmd->state.prim_generated_query_running_before_rp) {
       tu_emit_event_write<CHIP>(cmd, cs, FD_STOP_PRIMITIVE_CTRS);
@@ -4530,7 +4530,7 @@ tu_clear_sysmem_attachments(struct tu_cmd_buffer *cmd,
    }
 
    /* Re-enable sample counting. */
-   tu_cs_emit_regs(cs, A6XX_RB_SAMPLE_COUNTER_CNTL(.disable = false));
+   tu_write_sample_counter_cntl<CHIP>(cs, {.disable = false});
 
    if (cmd->state.prim_generated_query_running_before_rp) {
       tu_emit_event_write<CHIP>(cmd, cs, FD_START_PRIMITIVE_CTRS);
@@ -5742,9 +5742,11 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
     * save/restore them dynamically.
     */
    cs->reg_to_scratch(tu_scratch(store_3d_blit.RB_CNTL), RB_CNTL(CHIP), 1);
+   cs->reg_to_scratch(tu_scratch(store_3d_blit.GRAS_SC_BIN_CNTL), GRAS_SC_BIN_CNTL(CHIP), 1);
 
    if (CHIP >= A7XX) {
       cs->reg_to_scratch(tu_scratch(store_3d_blit.RB_BUFFER_CNTL), RB_BUFFER_CNTL(CHIP), 1);
+      cs->reg_to_scratch(tu_scratch(store_3d_blit.GRAS_LRZ_DEPTH_BUFFER_INFO), GRAS_LRZ_DEPTH_BUFFER_INFO(CHIP), 1);
    }
 
    r3d_setup<CHIP>(cmd, cs, src_format, dst_format, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -5775,10 +5777,11 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
 
    /* Restore RB_CNTL/GRAS_SC_BIN_CNTL saved above. */
    cs->scratch_to_reg(RB_CNTL(CHIP), tu_scratch(store_3d_blit.RB_CNTL), 1);
-   cs->scratch_to_reg(GRAS_SC_BIN_CNTL(CHIP), tu_scratch(store_3d_blit.RB_CNTL), 1);
+   cs->scratch_to_reg(GRAS_SC_BIN_CNTL(CHIP), tu_scratch(store_3d_blit.GRAS_SC_BIN_CNTL), 1);
 
    if (CHIP >= A7XX) {
       cs->scratch_to_reg(RB_BUFFER_CNTL(CHIP), tu_scratch(store_3d_blit.RB_BUFFER_CNTL), 1);
+      cs->scratch_to_reg(GRAS_LRZ_DEPTH_BUFFER_INFO(CHIP), tu_scratch(store_3d_blit.GRAS_LRZ_DEPTH_BUFFER_INFO), 1);
    }
 }
 

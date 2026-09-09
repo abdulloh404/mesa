@@ -243,7 +243,7 @@ fd6_launch_grid(struct fd_context *ctx, const struct pipe_grid_info *info) in_dt
          cp->v->constlen > 256 ? CONSTLEN_512 :
          (cp->v->constlen > 192 ? CONSTLEN_256 :
          (cp->v->constlen > 128 ? CONSTLEN_192 : CONSTLEN_128));
-      crb.add(A6XX_SP_CS_CNTL_1(
+      crb.add(SP_CS_CNTL_1(CHIP,
          .shared_size = shared_size,
          .constantrammode = mode,
       ));

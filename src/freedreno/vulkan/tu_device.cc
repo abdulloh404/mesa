@@ -353,8 +353,8 @@ get_device_extensions(const struct tu_physical_device *device,
       .EXT_extended_dynamic_state3 = true,
       .EXT_external_memory_dma_buf = true,
       .EXT_filter_cubic = device->info->props.has_tex_filter_cubic,
-      .EXT_fragment_density_map = true,
-      .EXT_fragment_density_map_offset = true,
+      .EXT_fragment_density_map = device->info->chip < A8XX,
+      .EXT_fragment_density_map_offset = device->info->chip < A8XX,
       .EXT_global_priority = tu_is_vk_1_1(device),
       .EXT_global_priority_query = tu_is_vk_1_1(device),
       .EXT_graphics_pipeline_library = true,
@@ -436,13 +436,13 @@ get_device_extensions(const struct tu_physical_device *device,
       .GOOGLE_user_type = true,
       .IMG_filter_cubic = device->info->props.has_tex_filter_cubic,
       .NV_compute_shader_derivatives = true,
-      .QCOM_fragment_density_map_offset = true,
+      .QCOM_fragment_density_map_offset = device->info->chip < A8XX,
       .QCOM_image_processing = device->info->props.has_image_processing,
       .QCOM_multiview_per_view_render_areas = true,
       .QCOM_multiview_per_view_viewports =
          device->info->props.has_per_view_viewport,
       .QCOM_render_pass_shader_resolve = true,
-      .VALVE_fragment_density_map_layered = tu_is_vk_1_1(device),
+      .VALVE_fragment_density_map_layered = tu_is_vk_1_1(device) && device->info->chip < A8XX,
       .VALVE_mutable_descriptor_type = true,
    } };
 }
@@ -780,9 +780,9 @@ tu_get_features(struct tu_physical_device *pdevice,
    features->extendedDynamicState3ColorBlendAdvanced = false;
 
    /* VK_EXT_fragment_density_map */
-   features->fragmentDensityMap = true;
-   features->fragmentDensityMapDynamic = false;
-   features->fragmentDensityMapNonSubsampledImages = true;
+   features->fragmentDensityMap = pdevice->info->chip < A8XX;
+   features->fragmentDensityMapDynamic = pdevice->info->chip < A8XX;
+   features->fragmentDensityMapNonSubsampledImages = pdevice->info->chip < A8XX;
 
    /* VK_EXT_global_priority_query */
    features->globalPriorityQuery = true;
@@ -923,7 +923,7 @@ tu_get_features(struct tu_physical_device *pdevice,
    features->shaderSubgroupRotateClustered = true;
 
    /* VK_EXT_fragment_density_map_offset */
-   features->fragmentDensityMapOffset = true;
+   features->fragmentDensityMapOffset = pdevice->info->chip < A8XX;
 
    /* VK_KHR_unified_layouts */
    features->unifiedImageLayouts = true;
@@ -938,7 +938,7 @@ tu_get_features(struct tu_physical_device *pdevice,
    features->textureBlockMatch = pdevice->vk.supported_extensions.QCOM_image_processing;
 
    /* VK_VALVE_fragment_density_map_layered */
-   features->fragmentDensityMapLayered = true;
+   features->fragmentDensityMapLayered = pdevice->info->chip < A8XX;
 
    /* VK_EXT_dynamic_rendering_unused_attachments */
    features->dynamicRenderingUnusedAttachments = true;
@@ -2720,7 +2720,7 @@ tu_init_cmdbuf_start_a725_quirk(struct tu_device *device)
             .threadmode = MULTI,
             .threadsize = THREAD128,
             .mergedregs = true));
-   tu_cs_emit_regs(&sub_cs, A6XX_SP_CS_CNTL_1(.shared_size = 1));
+   tu_cs_emit_regs(&sub_cs, SP_CS_CNTL_1(A7XX, .shared_size = 1));
    tu_cs_emit_regs(&sub_cs, SP_CS_KERNEL_GROUP_X(A7XX, 1),
                      SP_CS_KERNEL_GROUP_Y(A7XX, 1),
                      SP_CS_KERNEL_GROUP_Z(A7XX, 1));

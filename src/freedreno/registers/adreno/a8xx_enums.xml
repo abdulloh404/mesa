@@ -296,4 +296,9 @@ xsi:schemaLocation="https://gitlab.freedesktop.org/freedreno/ rules-fd.xsd">
 	<value name="A8XX_SWIZ_W" value="6"/>
 </enum>
 
+<enum name="a8xx_wave_pair_mode">
+	<value name="A8XX_WAVE_PAIR_ENABLE" value="0"/>
+	<value name="A8XX_WAVE_PAIR_DISABLE" value="1"/>
+</enum>
+
 </database>

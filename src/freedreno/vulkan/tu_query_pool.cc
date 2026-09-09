@@ -1111,8 +1111,7 @@ emit_begin_occlusion_query(struct tu_cmd_buffer *cmdbuf,
 
    uint64_t begin_iova = occlusion_query_iova(pool, query, begin);
 
-   tu_cs_emit_regs(cs,
-                   A6XX_RB_SAMPLE_COUNTER_CNTL(.copy = true));
+   tu_write_sample_counter_cntl<CHIP>(cs, {.copy = true});
 
    if (!cmdbuf->device->physical_device->info->props.has_event_write_sample_count) {
       tu_cs_emit_regs(cs,
@@ -1532,8 +1531,7 @@ emit_end_occlusion_query(struct tu_cmd_buffer *cmdbuf,
       tu_cs_emit_pkt7(cs, CP_WAIT_MEM_WRITES, 0);
    }
 
-   tu_cs_emit_regs(cs,
-                   A6XX_RB_SAMPLE_COUNTER_CNTL(.copy = true));
+   tu_write_sample_counter_cntl<CHIP>(cs, {.copy = true});
 
    if (!cmdbuf->device->physical_device->info->props.has_event_write_sample_count) {
       tu_cs_emit_regs(cs,
