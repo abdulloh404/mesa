@@ -18,7 +18,10 @@
 #include "pan_trace.h"
 #include "pan_util.h"
 
-#define foreach_batch(ctx, idx)                                                \
+#define panfrost_batches_foreach(ctx, idx) \
+   for (idx = 0; idx < PAN_MAX_BATCHES; idx++)
+
+#define panfrost_batches_foreach_active(ctx, idx) \
    BITSET_FOREACH_SET(idx, ctx->batches.active, PAN_MAX_BATCHES)
 
 static unsigned
@@ -31,7 +34,7 @@ static bool
 panfrost_any_batch_other_than(struct panfrost_context *ctx, unsigned index)
 {
    unsigned i;
-   foreach_batch(ctx, i) {
+   panfrost_batches_foreach_active(ctx, i) {
       if (i != index)
          return true;
    }
@@ -152,19 +155,21 @@ panfrost_get_batch(struct panfrost_context *ctx,
                    const struct pipe_framebuffer_state *key)
 {
    struct panfrost_batch *batch = NULL;
+   unsigned i;
 
-   for (unsigned i = 0; i < PAN_MAX_BATCHES; i++) {
-      if (ctx->batches.slots[i].seqnum &&
-          util_framebuffer_state_equal(&ctx->batches.slots[i].key, key)) {
+   panfrost_batches_foreach(ctx, i) {
+      struct panfrost_batch *b = &ctx->batches.slots[i];
+
+      if (b->seqnum && util_framebuffer_state_equal(&b->key, key)) {
          /* We found a match, increase the seqnum for the LRU
           * eviction logic.
           */
-         ctx->batches.slots[i].seqnum = ++ctx->batches.seqnum;
-         return &ctx->batches.slots[i];
+         b->seqnum = ++ctx->batches.seqnum;
+         return b;
       }
 
-      if (!batch || batch->seqnum > ctx->batches.slots[i].seqnum)
-         batch = &ctx->batches.slots[i];
+      if (!batch || batch->seqnum > b->seqnum)
+         batch = b;
    }
 
    assert(batch);
@@ -268,7 +273,7 @@ panfrost_batch_update_access(struct panfrost_batch *batch,
    /* Writes (only) flush readers too */
    if (writes) {
       unsigned i;
-      foreach_batch(ctx, i) {
+      panfrost_batches_foreach_active(ctx, i) {
          /* Skip the entry if this our batch. */
          if (i == batch_idx)
             continue;
@@ -771,9 +776,9 @@ panfrost_flush_all_batches(struct panfrost_context *ctx, const char *reason)
 
    panfrost_batch_submit(ctx, batch);
 
-   for (unsigned i = 0; i < PAN_MAX_BATCHES; i++) {
-      if (ctx->batches.slots[i].seqnum)
-         panfrost_batch_submit(ctx, &ctx->batches.slots[i]);
+   unsigned i;
+   panfrost_batches_foreach_active(ctx, i) {
+      panfrost_batch_submit(ctx, &ctx->batches.slots[i]);
    }
 
    if (pan_device(ctx->base.screen)->arch >= 10)
@@ -806,7 +811,7 @@ panfrost_flush_batches_accessing_rsrc(struct panfrost_context *ctx,
    PAN_TRACE_SCOPE(PAN_TRACE_GL_JOB, "%s reason=\"%s\"", __func__, reason);
 
    unsigned i;
-   foreach_batch(ctx, i) {
+   panfrost_batches_foreach_active(ctx, i) {
       struct panfrost_batch *batch = &ctx->batches.slots[i];
 
       if (!panfrost_batch_uses_resource(batch, rsrc))
@@ -824,7 +829,7 @@ panfrost_any_batch_reads_rsrc(struct panfrost_context *ctx,
                               struct panfrost_resource *rsrc)
 {
    unsigned i;
-   foreach_batch(ctx, i) {
+   panfrost_batches_foreach_active(ctx, i) {
       struct panfrost_batch *batch = &ctx->batches.slots[i];
 
       if (panfrost_batch_uses_resource(batch, rsrc))
