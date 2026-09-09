@@ -154,37 +154,40 @@ static struct panfrost_batch *
 panfrost_get_batch(struct panfrost_context *ctx,
                    const struct pipe_framebuffer_state *key)
 {
-   struct panfrost_batch *batch = NULL;
-   unsigned i;
+   /* Direct testing of active bitset's 1st 32-bit element for brevity. */
+   assert(PAN_MAX_BATCHES <= 32);
 
-   panfrost_batches_foreach(ctx, i) {
-      struct panfrost_batch *b = &ctx->batches.slots[i];
+   struct panfrost_batch *batch, *b;
+   uint32_t bitset, i;
 
-      if (b->seqnum && util_framebuffer_state_equal(&b->key, key)) {
-         /* We found a match, increase the seqnum for the LRU
-          * eviction logic.
-          */
+   /* Search for a batch with a matching FB state in the active batches. */
+   panfrost_batches_foreach_active(ctx, i) {
+      b = &ctx->batches.slots[i];
+      if (util_framebuffer_state_equal(&b->key, key)) {
          b->seqnum = ++ctx->batches.seqnum;
          return b;
       }
-
-      if (!batch || batch->seqnum > b->seqnum)
-         batch = b;
    }
 
-   assert(batch);
-
-   /* The selected slot is used, we need to flush the batch */
-   if (batch->seqnum) {
-      perf_debug(ctx, "Flushing batch due to seqnum overflow");
+   bitset = *ctx->batches.active;
+   if (bitset != BITSET_MASK(PAN_MAX_BATCHES)) {
+      /* There's at least 1 inactive batch available. */
+      batch = &ctx->batches.slots[ffs(~bitset) - 1];
+   } else {
+      /* Evict oldest active batch (LRU). */
+      batch = &ctx->batches.slots[0];
+      panfrost_batches_foreach(ctx, i) {
+         b = &ctx->batches.slots[i];
+         if (b->seqnum < batch->seqnum)
+            batch = b;
+      }
+      perf_debug(ctx, "Oldest active batch eviction");
       panfrost_batch_submit(ctx, batch);
    }
 
    if (panfrost_batch_init(ctx, key, batch)) {
       mesa_loge("panfrost_batch_init failed");
       panfrost_batch_cleanup(ctx, batch);
-      /* prevent this batch from being reused without initializing */
-      batch->seqnum = 0;
       return NULL;
    }
 
