@@ -174,6 +174,9 @@ wsi_device_init(struct wsi_device *wsi,
       supported_extensions->EXT_external_memory_host;
    wsi->has_present_wait = supported_extensions->KHR_present_wait ||
                            supported_extensions->KHR_present_wait2;
+   wsi->supports_fifo_latest_ready =
+      supported_extensions->KHR_present_mode_fifo_latest_ready ||
+      supported_extensions->EXT_present_mode_fifo_latest_ready;
 
    wsi->has_timeline_semaphore =
       supported_extensions->KHR_timeline_semaphore;
@@ -281,6 +284,8 @@ wsi_device_init(struct wsi_device *wsi,
          wsi->override_present_mode = VK_PRESENT_MODE_FIFO_KHR;
       } else if (!strcmp(present_mode, "relaxed")) {
           wsi->override_present_mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+      } else if (!strcmp(present_mode, "fifo_latest_ready")) {
+         wsi->override_present_mode = VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
       } else if (!strcmp(present_mode, "mailbox")) {
          wsi->override_present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
       } else if (!strcmp(present_mode, "immediate")) {

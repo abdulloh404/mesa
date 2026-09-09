@@ -750,6 +750,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
 #ifdef RADV_USE_WSI_PLATFORM
       .KHR_present_id = true,
       .KHR_present_id2 = true,
+      .KHR_present_mode_fifo_latest_ready = true,
       .KHR_present_wait = pdev->info.has_timeline_syncobj,
       .KHR_present_wait2 = true,
 #endif
@@ -904,6 +905,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_pipeline_robustness = !pdev->use_llvm,
       .EXT_post_depth_coverage = pdev->info.gfx_level >= GFX10,
 #ifdef RADV_USE_WSI_PLATFORM
+      .EXT_present_mode_fifo_latest_ready = true,
       /* KHR_calibrated_timestamps is a requirement to expose EXT_present_timing. */
       .EXT_present_timing = radv_calibrated_timestamps_enabled(pdev),
 #endif
@@ -1311,6 +1313,9 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
 
       /* VK_KHR_present_wait */
       .presentWait = pdev->vk.supported_extensions.KHR_present_wait,
+
+      /* VK_KHR_present_mode_fifo_latest_ready */
+      .presentModeFifoLatestReady = true,
 #endif
 
       /* VK_EXT_primitive_topology_list_restart */

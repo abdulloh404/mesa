@@ -351,7 +351,7 @@ Core Mesa environment variables
 
    overrides the WSI present mode clients specify in
    ``VkSwapchainCreateInfoKHR::presentMode``. Values can be ``fifo``,
-   ``relaxed``, ``mailbox`` or ``immediate``.
+   ``relaxed``, ``fifo_latest_ready``, ``mailbox`` or ``immediate``.
 
 .. envvar:: MESA_VK_WSI_HEADLESS_SWAPCHAIN
 

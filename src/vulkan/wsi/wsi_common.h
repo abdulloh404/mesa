@@ -174,6 +174,9 @@ struct wsi_device {
     * This requires VK_KHR_timeline_semaphore. */
    bool has_present_wait;
 
+   /* Whether the driver exposes VK_KHR/EXT_present_mode_fifo_latest_ready. */
+   bool supports_fifo_latest_ready;
+
    struct {
       /* Don't use the commit-timing protocol for pacing */
       bool disable_timestamps;

@@ -1949,7 +1949,7 @@ wsi_wl_surface_check_presentation(VkIcdSurfaceBase *icd_surface,
    return VK_SUCCESS;
 }
 
-#define WSI_WL_MAX_PRESENT_MODES 3
+#define WSI_WL_MAX_PRESENT_MODES 4
 
 static VkResult
 wsi_wl_surface_get_present_modes(VkIcdSurfaceBase *icd_surface,
@@ -1972,6 +1972,10 @@ wsi_wl_surface_get_present_modes(VkIcdSurfaceBase *icd_surface,
    /* The following two modes are always supported */
    present_modes[present_modes_count++] = VK_PRESENT_MODE_MAILBOX_KHR;
    present_modes[present_modes_count++] = VK_PRESENT_MODE_FIFO_KHR;
+
+   /* Like FIFO, the mode is paced by the fifo protocol. */
+   if (wsi_device->supports_fifo_latest_ready && display.fifo_manager)
+      present_modes[present_modes_count++] = VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
 
    if (display.tearing_control_manager)
       present_modes[present_modes_count++] = VK_PRESENT_MODE_IMMEDIATE_KHR;
@@ -3312,6 +3316,11 @@ wsi_wl_swapchain_queue_present(struct wsi_swapchain *wsi_chain,
    struct wsi_wl_surface *wsi_wl_surface = chain->wsi_wl_surface;
    bool mode_fifo = chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR;
 
+   /* Implemented by not arming the fifo barrier below, leaving the compositor
+    * to latch the newest committed buffer at each refresh. */
+   bool mode_latest_ready =
+      chain->base.present_mode == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
+
    if (chain->buffer_type == WSI_WL_BUFFER_SHM_MEMCPY) {
       struct wsi_wl_image *image = &chain->images[image_index];
       memcpy(image->shm_ptr, image->base.cpu_map,
@@ -3388,7 +3397,11 @@ wsi_wl_swapchain_queue_present(struct wsi_swapchain *wsi_chain,
 
       mtx_lock(&chain->present_ids.lock);
 
-      if (mode_fifo && chain->fifo && chain->commit_timer)
+      /* FIFO is always paced by commit-timing; FIFO_LATEST_READY only when
+       * the application asked for a target time (VK_EXT_present_timing). */
+      if (chain->fifo && chain->commit_timer &&
+          (mode_fifo ||
+           (mode_latest_ready && chain->timing_request.time != 0)))
          timestamped = set_timestamp(chain, &id->target_time, &id->correction);
 
       if (!chain->present_ids.frame_fallback) {
