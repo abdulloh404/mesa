@@ -289,10 +289,8 @@ pub fn drm_format_mods_for_format(
 
     let pte_kind = Image::choose_pte_kind(dev, format, 1, false);
 
-    // We assume bigger tiling is better
-    for i in 0..6 {
-        let height_log2 = 5 - i;
-
+    // 4 is typically fastest, so list it first
+    for height_log2 in [4, 5, 3, 2, 1, 0] {
         let bl_mod = BlockLinearModifier::block_linear_2d(
             compression_type,
             gob_type.sector_layout(),
