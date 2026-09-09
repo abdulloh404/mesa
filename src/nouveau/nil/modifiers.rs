@@ -1,8 +1,12 @@
 // Copyright © 2024 Valve Corporation
 // SPDX-License-Identifier: MIT
 
+use crate::extent::units;
+use crate::extent::Extent4D;
 use crate::format::Format;
 use crate::image::Image;
+use crate::image::ImageDim;
+use crate::image::SampleLayout;
 use crate::tiling::{GOBType, Tiling};
 
 use bitview::*;
@@ -351,15 +355,18 @@ pub fn drm_format_mod_is_supported(
     true
 }
 
-fn score_drm_format_mod(modifier: u64) -> u32 {
+fn score_drm_format_mod(modifier: u64, default_tiling: Tiling) -> u32 {
     if modifier == DRM_FORMAT_MOD_LINEAR {
         return 1;
     }
 
     let bl_mod = BlockLinearModifier::try_from(modifier).unwrap();
 
-    // Assume bigger Y-tiling is better
-    let mut score = 10 + u32::from(bl_mod.height_log2());
+    // Prefer tiling params close to the default tiling
+    let mod_height = i16::from(bl_mod.height_log2());
+    let default_height = i16::from(default_tiling.y_log2);
+    let tiling_distance = (mod_height - default_height).abs();
+    let mut score = 20 - u32::try_from(tiling_distance).unwrap();
 
     if bl_mod.compression_type() != CompressionType::None {
         score += 10;
@@ -370,18 +377,30 @@ fn score_drm_format_mod(modifier: u64) -> u32 {
 
 pub fn select_best_drm_format_mod(
     dev: &nil_rs_bindings::nv_device_info,
+    extent_px: Extent4D<units::Pixels>,
     format: Format,
+    sample_layout: SampleLayout,
     modifiers: &[u64],
 ) -> u64 {
     let mut best = DRM_FORMAT_MOD_INVALID;
     let mut best_score = 0;
+
+    let default_tiling = Tiling::choose(
+        dev,
+        ImageDim::_2D,
+        extent_px,
+        format,
+        sample_layout,
+        0,
+        0,
+    );
 
     for &modifier in modifiers {
         if !drm_format_mod_is_supported(dev, format, modifier) {
             continue;
         }
 
-        let score = score_drm_format_mod(modifier);
+        let score = score_drm_format_mod(modifier, default_tiling);
         if score > best_score {
             best = modifier;
             best_score = score;
@@ -394,11 +413,13 @@ pub fn select_best_drm_format_mod(
 #[unsafe(no_mangle)]
 pub extern "C" fn nil_select_best_drm_format_mod(
     dev: &nil_rs_bindings::nv_device_info,
+    extent_px: Extent4D<units::Pixels>,
     format: Format,
+    sample_layout: SampleLayout,
     modifier_count: usize,
     modifiers: *const u64,
 ) -> u64 {
     let modifiers =
         unsafe { std::slice::from_raw_parts(modifiers, modifier_count) };
-    select_best_drm_format_mod(dev, format, modifiers)
+    select_best_drm_format_mod(dev, extent_px, format, sample_layout, modifiers)
 }

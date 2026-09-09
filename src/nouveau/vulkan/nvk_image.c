@@ -25,6 +25,17 @@
 #include "clc597.h"
 #include "clcd97.h"
 
+static struct nil_Extent4D_Pixels
+vk_to_nil_extent(VkExtent3D extent, uint32_t array_layers)
+{
+   return (struct nil_Extent4D_Pixels) {
+      .width      = extent.width,
+      .height     = extent.height,
+      .depth      = extent.depth,
+      .array_len  = array_layers,
+   };
+}
+
 static bool
 nvk_use_separate_zs(const struct nvk_physical_device *pdev, VkFormat vk_format)
 {
@@ -972,8 +983,12 @@ nvk_image_init(struct nvk_device *dev,
          } else {
             enum pipe_format p_format =
                nvk_format_to_pipe_format(image->vk.format);
+            struct nil_Extent4D_Pixels extent =
+               vk_to_nil_extent(image->vk.extent, image->vk.array_layers);
             image->vk.drm_format_mod =
-               nil_select_best_drm_format_mod(&pdev->info, nil_format(p_format),
+               nil_select_best_drm_format_mod(&pdev->info, extent,
+                                              nil_format(p_format),
+                                              image->vk.samples,
                                               mod_list_info->drmFormatModifierCount,
                                               mod_list_info->pDrmFormatModifiers);
          }
