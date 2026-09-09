@@ -52,10 +52,31 @@ util_format_b8g8r8a8_unorm_unpack_rgba_8unorm_neon(uint8_t *restrict dst, const 
       util_format_b8g8r8a8_unorm_unpack_rgba_8unorm(dst, src, width);
 }
 
+static void
+util_format_b8g8r8x8_unorm_unpack_rgba_8unorm_neon(uint8_t *restrict dst, const uint8_t *restrict src, unsigned width)
+{
+   const uint8x16_t opaque = vdupq_n_u8(0xff);
+
+   while (width >= 16) {
+      uint8x16x4_t load = vld4q_u8(src);
+      uint8x16x4_t swap = { .val = { load.val[2], load.val[1], load.val[0], opaque } };
+      vst4q_u8(dst, swap);
+      width -= 16;
+      dst += 16 * 4;
+      src += 16 * 4;
+   }
+   if (width)
+      util_format_b8g8r8x8_unorm_unpack_rgba_8unorm(dst, src, width);
+}
+
 static const struct util_format_unpack_description util_format_unpack_descriptions_neon[] = {
    [PIPE_FORMAT_B8G8R8A8_UNORM] = {
       .unpack_rgba_8unorm = &util_format_b8g8r8a8_unorm_unpack_rgba_8unorm_neon,
       .unpack_rgba = &util_format_b8g8r8a8_unorm_unpack_rgba_float,
+   },
+   [PIPE_FORMAT_B8G8R8X8_UNORM] = {
+      .unpack_rgba_8unorm = &util_format_b8g8r8x8_unorm_unpack_rgba_8unorm_neon,
+      .unpack_rgba = &util_format_b8g8r8x8_unorm_unpack_rgba_float,
    },
 };
 
