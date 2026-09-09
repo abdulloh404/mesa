@@ -132,8 +132,11 @@ fi
 ls -1 /install/lib/dri/*_dri.so || true
 
 if [ "$HWCI_FREQ_MAX" = "true" ]; then
-  # Ensure initialization of the DRM device (needed by MSM)
-  head -0 /dev/dri/renderD128
+  # Ensure initialization of the DRM device (needed by MSM) and consider
+  # multi-GPU machines.
+  for render_node in /dev/dri/renderD*; do
+    [ -e "$render_node" ] && head -0 "$render_node" || true
+  done
 
   # Disable GPU frequency scaling
   DEVFREQ_GOVERNOR=$(find /sys/devices -name governor | grep gpu || true)
