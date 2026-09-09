@@ -21,7 +21,9 @@
 #define foreach_active_batch(ctx, idx) \
    BITSET_FOREACH_SET(idx, ctx->batches.active, PAN_MAX_BATCHES)
 
-#define foreach_render_batch(ctx, idx)                                         \
+#define foreach_render_batch(ctx, idx) \
+   for (idx = 0; idx < PAN_MAX_RENDER_BATCHES; idx++)
+#define foreach_active_render_batch(ctx, idx) \
    BITSET_FOREACH_SET(idx, ctx->batches.active, PAN_MAX_RENDER_BATCHES)
 
 static unsigned
@@ -149,34 +151,51 @@ panfrost_batch_cleanup(struct panfrost_context *ctx,
    BITSET_CLEAR(ctx->batches.active, batch_idx);
 }
 
+static struct panfrost_batch *
+panfrost_get_first_inactive_render_batch(struct panfrost_context *ctx)
+{
+   BITSET_DECLARE(mask, PAN_MAX_BATCHES);
+   BITSET_ONES(mask);
+   BITSET_CLEAR(mask, PAN_COMPUTE_BATCH_SLOT);
+
+   BITSET_DECLARE(inactive, PAN_MAX_BATCHES);
+   BITSET_COPY(inactive, ctx->batches.active);
+   BITSET_ANDNOT(inactive, mask, inactive);
+
+   unsigned slot = BITSET_FFS(inactive);
+
+   return slot ? &ctx->batches.slots[slot - 1] : NULL;
+}
+
 static void panfrost_batch_submit(struct panfrost_context *ctx,
                                   struct panfrost_batch *batch);
 
 static struct panfrost_batch *
 panfrost_get_batch(struct panfrost_context *ctx)
 {
-   struct panfrost_batch *batch = NULL;
+   struct panfrost_batch *batch;
+   uint32_t i;
 
-   for (unsigned i = 0; i < PAN_MAX_RENDER_BATCHES; i++) {
-      if (ctx->batches.slots[i].seqnum &&
-          util_framebuffer_state_equal(&ctx->batches.slots[i].key,
+   /* Search for an active batch with a matching state. */
+   foreach_active_render_batch(ctx, i) {
+      if (util_framebuffer_state_equal(&ctx->batches.slots[i].key,
                                        &ctx->pipe_framebuffer)) {
-         /* We found a match, increase the seqnum for the LRU
-          * eviction logic.
-          */
-         ctx->batches.slots[i].seqnum = ++ctx->batches.seqnum;
-         return &ctx->batches.slots[i];
-      }
-
-      if (!batch || batch->seqnum > ctx->batches.slots[i].seqnum)
          batch = &ctx->batches.slots[i];
+         batch->seqnum = ++ctx->batches.seqnum;
+         return batch;
+      }
    }
 
-   assert(batch);
-
-   /* The selected slot is used, we need to flush the batch */
-   if (batch->seqnum) {
-      perf_debug(ctx, "Flushing batch due to seqnum overflow");
+   /* No matching batch available. Use either the first inactive batch (if
+    * any) or the oldest active batch after evicting it. */
+   batch = panfrost_get_first_inactive_render_batch(ctx);
+   if (!batch) {
+      perf_debug(ctx, "Compulsory submission: oldest batch eviction");
+      batch = &ctx->batches.slots[0];
+      foreach_render_batch(ctx, i) {
+         if (ctx->batches.slots[i].seqnum < batch->seqnum)
+            batch = &ctx->batches.slots[i];
+      }
       panfrost_batch_submit(ctx, batch);
    }
 
