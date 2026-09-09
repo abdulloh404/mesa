@@ -874,9 +874,11 @@ nvk_cmd_image_layout_transition(struct nvk_cmd_buffer *cmd,
 {
    for (uint32_t i = 0; i < dep->imageMemoryBarrierCount; i++) {
       const VkImageMemoryBarrier2 *bar = &dep->pImageMemoryBarriers[i];
-      if (bar->oldLayout == VK_IMAGE_LAYOUT_UNDEFINED &&
-          bar->newLayout != VK_IMAGE_LAYOUT_UNDEFINED) {
-         VK_FROM_HANDLE(nvk_image, image, bar->image);
+      VK_FROM_HANDLE(nvk_image, image, bar->image);
+      const bool layout_changed = bar->oldLayout != bar->newLayout;
+      const bool qfot = bar->srcQueueFamilyIndex != bar->dstQueueFamilyIndex;
+
+      if (bar->oldLayout == VK_IMAGE_LAYOUT_UNDEFINED && layout_changed) {
          /*
           * zcull hardware kills the context if we try to LOAD_ZCULL on garbage
           * data. Handle this by initializing the zcull data to zero.
@@ -884,6 +886,16 @@ nvk_cmd_image_layout_transition(struct nvk_cmd_buffer *cmd,
          if (image->zcull.nil.size_B > 0)
             nvk_cmd_fill_memory_ce(cmd, image->zcull.addr, image->zcull.nil.size_B, 0);
       }
+
+      const bool decompress =
+         (bar->newLayout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR && layout_changed) ||
+         (bar->dstQueueFamilyIndex == VK_QUEUE_FAMILY_EXTERNAL && qfot) ||
+         (bar->dstQueueFamilyIndex == VK_QUEUE_FAMILY_FOREIGN_EXT && qfot);
+
+      if (image->is_compressed && decompress)
+         nvk_cmd_decompress_image(cmd, image, bar->newLayout,
+                                  image->vk.format,
+                                  &bar->subresourceRange);
    }
 }
 

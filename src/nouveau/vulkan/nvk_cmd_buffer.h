@@ -465,6 +465,13 @@ void nvk_cmd_fill_memory_ce(struct nvk_cmd_buffer *cmd,
                             uint64_t dst_addr, uint64_t size,
                             uint32_t data);
 
+void
+nvk_cmd_decompress_image(struct nvk_cmd_buffer *cmd,
+                         struct nvk_image *image,
+                         VkImageLayout image_layout,
+                         VkFormat format,
+                         const VkImageSubresourceRange *range);
+
 void nvk_cmd_copy_memory_ce(struct nvk_cmd_buffer *cmd,
                             const VkCopyDeviceMemoryInfoKHR *pCopyMemoryInfo);
 void nvk_cmd_copy_memory_to_image_ce(struct nvk_cmd_buffer *cmd,
