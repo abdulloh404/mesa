@@ -700,6 +700,13 @@ st_create_context_priv(struct gl_context *ctx, struct pipe_context *pipe,
       return NULL;
    }
 
+   if (ctx->Const.GLSLVersion < 400 &&
+       (st->screen->nir_options[MESA_SHADER_VERTEX]->lower_doubles_options &
+        nir_lower_fp64_full_software)) {
+      ctx->Extensions.ARB_gpu_shader_fp64 = GL_FALSE;
+      ctx->Extensions.ARB_vertex_attrib_64bit = GL_FALSE;
+   }
+
    if (_mesa_has_compute_shaders(ctx) &&
        st->transcode_astc && !st_init_texcompress_compute(st)) {
       /* Transcoding ASTC to DXT5 using compute shaders can provide a
