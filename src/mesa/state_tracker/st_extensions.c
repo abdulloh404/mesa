@@ -1699,6 +1699,14 @@ void st_init_extensions(struct pipe_screen *screen,
       extensions->ARB_ES3_compatibility = GL_TRUE;
    }
 
+   /* The softfp64 library is a GLSL 4.00 shader and is not built below that
+    * version, so a driver lowering to it must not claim the cap there.
+    */
+   assert(!screen->caps.doubles ||
+          !(screen->nir_options[MESA_SHADER_VERTEX]->lower_doubles_options &
+            nir_lower_fp64_full_software) ||
+          consts->GLSLVersion >= 400);
+
    if (screen->caps.doubles) {
       extensions->ARB_gpu_shader_fp64 = GL_TRUE;
       extensions->ARB_vertex_attrib_64bit = GL_TRUE;
