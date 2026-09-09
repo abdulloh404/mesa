@@ -171,16 +171,7 @@ nvk_AllocateMemory(VkDevice device,
 
       mem->dedicated_image = image;
 
-      if (image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
-          image->vk.drm_format_mod != DRM_FORMAT_MOD_LINEAR) {
-         /* This image might be shared with GL so we need to set the BO flags
-          * such that GL can bind and use it.
-          */
-         assert(image->plane_count == 1);
-         alignment = MAX2(alignment, image->planes[0].nil.align_B);
-         pte_kind = image->planes[0].nil.pte_kind;
-         tile_mode = image->planes[0].nil.tile_mode;
-      } else if (image->can_compress) {
+      if (image->can_compress) {
          /* If it's a dedicated alloc and it's not modifiers, then it's marked
           * for compression and larger pages, so we set the pinned bit and up
           * the alignment.
@@ -193,6 +184,15 @@ nvk_AllocateMemory(VkDevice device,
             alignment = (1ULL << 21);
          else
             alignment = (1ULL << 16);
+      } else if (image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
+                 image->vk.drm_format_mod != DRM_FORMAT_MOD_LINEAR) {
+         /* This image might be shared with GL so we need to set the BO flags
+          * such that GL can bind and use it.
+          */
+         assert(image->plane_count == 1);
+         alignment = MAX2(alignment, image->planes[0].nil.align_B);
+         pte_kind = image->planes[0].nil.pte_kind;
+         tile_mode = image->planes[0].nil.tile_mode;
       }
    }
 

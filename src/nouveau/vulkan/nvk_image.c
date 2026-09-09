@@ -817,14 +817,15 @@ nvk_image_can_compress(const struct nvk_physical_device *pdev,
     * supported modifiers in GetPhysicalDeviceFormatProperties2(). However,
     * since we can only know whether an image is compressed or not at bind
     * time we can't actually expose any of the compressed modifiers in case
-    * the app chooses a compressed modifier for a non-compressed image. So for
-    * now, we have to disable compression for TILING_DRM_FORMAT_MODIFIER_EXT
-    * images.
+    * the app chooses a compressed modifier for a non-compressed image.
+    *
+    * We can actually still use compression with uncompressed modifiers as long
+    * as we decompress the images before the other process reads the image. We
+    * accomplish this by decompressing on transitions to external
+    * queues - see nvk_cmd_image_layout_transition.
     */
-   if (image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT)
-      return false;
-
-   assert(image->vk.tiling == VK_IMAGE_TILING_OPTIMAL);
+   assert(image->vk.tiling == VK_IMAGE_TILING_OPTIMAL ||
+          image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT);
 
    /* To use compression and larger page sizes, we need to signal to the
     * kernel that the memory requested is going to be VRAM resident. However,
