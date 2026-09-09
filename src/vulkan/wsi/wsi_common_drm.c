@@ -34,6 +34,7 @@
 #include "vk_physical_device.h"
 #include "vk_log.h"
 #include "vk_util.h"
+#include "vk_drm_syncobj.h"
 #include "drm-uapi/drm_fourcc.h"
 #include "drm-uapi/dma-buf.h"
 #include "util/libsync.h"
@@ -417,6 +418,65 @@ wsi_create_sync_imm(struct vk_device *device, struct vk_sync **sync_out)
                          1 /* initial_value */, sync_out);
 }
 
+/* Merge the acquire and release timeline points inside the kernel.
+ *
+ * Stack both points onto a temporary timeline syncobj at two different points,
+ * then transfer the whole chain out as a binary payload.  Waiting on a
+ * dma_fence_chain waits on every point in the chain, so the result is
+ * equivalent to the sync_file merge but avoids creating sync_file objects.
+ *
+ * Returns VK_ERROR_FEATURE_NOT_PRESENT when this cannot be done (e.g. the sync
+ * type is not a raw DRM syncobj), in which case the caller falls back to the
+ * sync_file path.
+ */
+static VkResult
+wsi_create_sync_for_image_syncobj_transfer(struct vk_device *device,
+                                           const struct wsi_image *image,
+                                           const struct vk_sync_type *sync_type,
+                                           struct vk_sync **sync_out)
+{
+   struct vk_sync *sync = NULL;
+   uint32_t chain_syncobj = 0;
+   VkResult result;
+
+   if (device->sync->transfer == NULL)
+      return VK_ERROR_FEATURE_NOT_PRESENT;
+
+   result = vk_sync_create(device, sync_type, VK_SYNC_IS_SHAREABLE, 0, &sync);
+   if (result != VK_SUCCESS)
+      return VK_ERROR_FEATURE_NOT_PRESENT;
+
+   struct vk_drm_syncobj *sobj = vk_sync_as_drm_syncobj(sync);
+   if (sobj == NULL)
+      goto fail;
+
+   if (device->sync->create(device->sync, 0, &chain_syncobj))
+      goto fail;
+
+   /* Stack both timeline points onto the temporary timeline. */
+   for (uint32_t i = 0; i < WSI_ES_COUNT; i++) {
+      if (device->sync->transfer(device->sync, chain_syncobj, i + 1,
+                                 image->explicit_sync[i].handle,
+                                 image->explicit_sync[i].timeline, 0))
+         goto fail;
+   }
+
+   /* Pull the whole chain out as a binary payload. */
+   if (device->sync->transfer(device->sync, sobj->syncobj, 0,
+                              chain_syncobj, 0, 0))
+      goto fail;
+
+   device->sync->destroy(device->sync, chain_syncobj);
+   *sync_out = sync;
+   return VK_SUCCESS;
+
+fail:
+   if (chain_syncobj)
+      device->sync->destroy(device->sync, chain_syncobj);
+   vk_sync_destroy(device, sync);
+   return VK_ERROR_FEATURE_NOT_PRESENT;
+}
+
 /**
  * Merges the explicit sync acquire/release timeline points for the image into
  * vk_sync, for the purpose of creating the AcquireNextImage fence/semaphores.
@@ -451,8 +511,19 @@ wsi_create_sync_for_image_syncobj(const struct wsi_swapchain *chain,
        (WSI_ES_STATE_ACQUIRE_SIGNALLED | WSI_ES_STATE_RELEASE_SIGNALLED))
       return wsi_create_sync_imm(device, sync_out);
 
-   /* Transfer over to a new sync file with a
-    * surrogate handle.
+   /* Try merging inside the kernel, which avoids creating sync_file objects. */
+   result = wsi_create_sync_for_image_syncobj_transfer(device, image,
+                                                       sync_type, sync_out);
+   if (result != VK_ERROR_FEATURE_NOT_PRESENT)
+      return result;
+
+   /* The kernel side merge is not usable here.  Reset result, the error paths
+    * below share it via goto fail.
+    */
+   result = VK_SUCCESS;
+
+   /* Fall back to transferring both points over to sync files and merging
+    * those with a surrogate handle.
     */
    for (uint32_t i = 0; i < WSI_ES_COUNT; i++) {
       if (device->sync->create(device->sync, 0, &tmp_handles[i])) {
