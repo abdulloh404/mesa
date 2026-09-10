@@ -807,6 +807,9 @@ nvk_image_can_compress(const struct nvk_physical_device *pdev,
    if (image->vk.tiling == VK_IMAGE_TILING_LINEAR)
       return false;
 
+   if (image->vk.drm_format_mod == DRM_FORMAT_MOD_LINEAR)
+      return false;
+
    /* In similar vein, we currently don't do multiplanar dedicated allocations
     * so we can't do compression for multi-plane YCbCr images.
     */
@@ -894,16 +897,6 @@ nvk_image_init(struct nvk_device *dev,
                           VK_IMAGE_USAGE_VIDEO_ENCODE_DPB_BIT_KHR))
       usage |= NIL_IMAGE_USAGE_VIDEO_BIT;
 
-   /* We set compression on VkImage creation in order to be able to signal to
-    * NIL that the image will be compressed which would let NIL choose the
-    * appropriate PTE kinds, and also to mark the VkImage as compressed so that
-    * in GetImageMemoryRequirements() we are able to detect it and specify that
-    * we prefer a dedicated allocation for it.
-    */
-   image->can_compress = nvk_image_can_compress(pdev, image);
-   if (!image->can_compress)
-      usage |= NIL_IMAGE_USAGE_UNCOMPRESSED_BIT;
-
    uint32_t explicit_row_stride_B[NVK_MAX_IMAGE_PLANES] = { 0 };
    int64_t explicit_offsets_B[NVK_MAX_IMAGE_PLANES];
    for (uint8_t plane = 0; plane < NVK_MAX_IMAGE_PLANES; plane++)
@@ -980,7 +973,21 @@ nvk_image_init(struct nvk_device *dev,
          }
          assert(image->vk.drm_format_mod != DRM_FORMAT_MOD_INVALID);
       }
+   }
 
+   /* We set compression on VkImage creation in order to be able to signal to
+    * NIL that the image will be compressed which would let NIL choose the
+    * appropriate PTE kinds, and also to mark the VkImage as compressed so that
+    * in GetImageMemoryRequirements() we are able to detect it and specify that
+    * we prefer a dedicated allocation for it.
+    *
+    * Relies on drm_format_mod being initialized.
+    */
+   image->can_compress = nvk_image_can_compress(pdev, image);
+   if (!image->can_compress)
+      usage |= NIL_IMAGE_USAGE_UNCOMPRESSED_BIT;
+
+   if (image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
       if (image->vk.drm_format_mod == DRM_FORMAT_MOD_LINEAR) {
          for (uint8_t plane = 0; plane < image->plane_count; plane++) {
             VkFormat format = ycbcr_info ?
