@@ -422,6 +422,13 @@
       </group>
     </group>
   </struct>
+  <struct name="VD_CONTROL_STATE_BODY" length="2">
+    <field name="Pipeline Initialization" dword="0" bits="0:0" type="bool" />
+    <field name="VDbox Pipeline Architecture Clockgate Disable" dword="0" bits="1:1" type="bool" />
+    <field name="Scalable Mode Pipe Lock" dword="1" bits="0:0" type="bool" />
+    <field name="Scalable Mode Pipe Unlock" dword="1" bits="1:1" type="bool" />
+    <field name="Memory Implicit Flush" dword="1" bits="2:2" type="bool" />
+  </struct>
   <struct name="VDENC_SURFACE_CONTROL_BITS" length="1">
     <field name="MOCS" dword="0" bits="6:0" type="uint" nonzero="true" />
     <field name="Arbitration Priority Control" dword="0" bits="8:7" type="uint">

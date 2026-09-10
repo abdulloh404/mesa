@@ -1765,7 +1765,11 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    }
 
    anv_batch_emit(&cmd->batch, GENX(VD_CONTROL_STATE), v) {
-      v.PipelineInitialization = true;
+      v.VDControlState.PipelineInitialization = true;
+#if GFX_VERx10 >= 125
+      v.VDControlState.VDboxPipelineArchitectureClockgateDisable =
+         intel_needs_workaround(cmd->device->info, 16021867713);
+#endif
    }
 
    anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx) {
