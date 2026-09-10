@@ -93,9 +93,6 @@ panfrost_bo_handle(struct panfrost_bo *bo)
    return bo->kmod_bo->handle;
 }
 
-struct panfrost_bo *panfrost_bo_from_kmod_bo(struct panfrost_device *dev,
-                                             struct pan_kmod_bo *kmod_bo);
-
 /* Returns true if the BO is ready, false otherwise.
  * access_type is encoding the type of access one wants to ensure is done.
  * Waiting is always done for writers, but if wait_readers is set then readers
