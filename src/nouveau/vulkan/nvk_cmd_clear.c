@@ -87,6 +87,40 @@ const struct nvk_mme_test_case nvk_mme_clear_tests[] = {{
 }, {}};
 
 void
+nvk_mme_decompress_color(struct mme_builder *b)
+{
+   struct mme_value payload = mme_load(b);
+   struct mme_value layer_count = mme_load(b);
+
+   const uint32_t arr_idx = 1 << DRF_LO(NVA297_DECOMPRESS_SURFACE_RT_ARRAY_INDEX);
+
+   mme_loop(b, layer_count) {
+      mme_mthd(b, NVA297_DECOMPRESS_SURFACE);
+      mme_emit(b, payload);
+
+      mme_add_to(b, payload, payload, mme_imm(arr_idx));
+   }
+}
+
+void
+nvk_mme_decompress_depth_stencil(struct mme_builder *b)
+{
+   struct mme_value payload = mme_load(b);
+   struct mme_value layer = mme_load(b);
+   struct mme_value layer_count = mme_load(b);
+
+   mme_loop(b, layer_count) {
+      mme_mthd(b, NV9097_SET_ZT_LAYER);
+      mme_emit(b, layer);
+
+      mme_mthd(b, NVB197_DECOMPRESS_ZETA_SURFACE);
+      mme_emit(b, payload);
+
+      mme_add_to(b, layer, layer, mme_imm(1));
+   }
+}
+
+void
 nvk_mme_update_window_clip(struct mme_builder *b)
 {
    struct mme_value is_drawing = mme_load(b);
@@ -228,25 +262,31 @@ nvk_cmd_decompress_attachment(struct nvk_cmd_buffer *cmd,
                               uint32_t base_array_layer, uint32_t layer_count)
 {
    if (aspect_mask & VK_IMAGE_ASPECT_COLOR_BIT) {
-      for (int i = 0; i < layer_count; i++) {
-         struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
-         P_IMMD(p, NVA297, DECOMPRESS_SURFACE, {
-            .mrt_select = 0,
-            .rt_array_index = base_array_layer + i,
-         });
-      }
+      uint32_t payload;
+      V_NVA297_DECOMPRESS_SURFACE(payload, {
+         .mrt_select = 0,
+         .rt_array_index = base_array_layer,
+      });
+
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 3);
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_DECOMPRESS_COLOR));
+      P_INLINE_DATA(p, payload);
+      P_INLINE_DATA(p, layer_count);
    }
 
    if (aspect_mask & (VK_IMAGE_ASPECT_DEPTH_BIT |
                       VK_IMAGE_ASPECT_STENCIL_BIT)) {
-      for (int i = 0; i < layer_count; i++) {
-         struct nv_push *p = nvk_cmd_buffer_push(cmd, 4);
-         P_IMMD(p, NV9097, SET_ZT_LAYER, base_array_layer + i);
-         P_IMMD(p, NVB197, DECOMPRESS_ZETA_SURFACE, {
-            .z_enable = aspect_mask & VK_IMAGE_ASPECT_DEPTH_BIT ? 1 : 0,
-            .stencil_enable = aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 0,
-         });
-      }
+      uint32_t payload;
+      V_NVB197_DECOMPRESS_ZETA_SURFACE(payload, {
+         .z_enable = aspect_mask & VK_IMAGE_ASPECT_DEPTH_BIT ? 1 : 0,
+         .stencil_enable = aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 0,
+      });
+
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 4);
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_DECOMPRESS_DEPTH_STENCIL));
+      P_INLINE_DATA(p, payload);
+      P_INLINE_DATA(p, base_array_layer);
+      P_INLINE_DATA(p, layer_count);
    }
 }
 
