@@ -161,6 +161,7 @@ amd_common_files = files(
   'ac_vcn_dec.c',
   'ac_vcn_enc.c',
   'ac_uvd_dec.c',
+  'ac_uvd_enc.c',
   'ac_video.h',
   'ac_video.c',
   'ac_video_bitstream.h',
