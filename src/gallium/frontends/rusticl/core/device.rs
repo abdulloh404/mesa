@@ -1428,7 +1428,7 @@ impl DeviceBase {
         self.screen().caps().atomic_float_minmax
     }
 
-    pub fn spirv_to_nir_opts(&self) -> SPIRVToNirOptions {
+    pub fn spirv_to_nir_opts(&self, allow_fp32_denorm_flush: bool) -> SPIRVToNirOptions {
         let mut spirv_float_controls = float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP16
             | float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP32
             | float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP64;
@@ -1439,7 +1439,7 @@ impl DeviceBase {
             spirv_float_controls |= float_controls::FLOAT_CONTROLS_DENORM_PRESERVE_FP16;
         }
 
-        if !self.shader_caps().fp32_no_denorms {
+        if !allow_fp32_denorm_flush && !self.shader_caps().fp32_no_denorms {
             spirv_float_controls |= float_controls::FLOAT_CONTROLS_DENORM_PRESERVE_FP32;
         }
 
@@ -1560,7 +1560,7 @@ impl Device {
 
         // Libclc depends on a few caps which must always be enabled. At runtime we should never
         // actually pass relevant functionality down to drivers, so this should be fine.
-        let mut spirv_to_nir_opts = dev_base.spirv_to_nir_opts();
+        let mut spirv_to_nir_opts = dev_base.spirv_to_nir_opts(false);
 
         let mut spirv_caps = *spirv_to_nir_opts.caps;
         spirv_caps.Float64 = true;
