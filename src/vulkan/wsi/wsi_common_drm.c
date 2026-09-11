@@ -1068,22 +1068,38 @@ wsi_drm_images_explicit_sync_state(struct vk_device *device, int count, uint32_t
    if (ret)
       goto done;
 
+   bool have_fully_free_image = false;
    for (i = 0; i < count; i++) {
       image = images[indices[i]];
 
       if (points[i * WSI_ES_COUNT + WSI_ES_ACQUIRE] >= image->explicit_sync[WSI_ES_ACQUIRE].timeline)
          flags[i] |= WSI_ES_STATE_ACQUIRE_SIGNALLED;
 
-      if (points[i * WSI_ES_COUNT + WSI_ES_RELEASE] >= image->explicit_sync[WSI_ES_RELEASE].timeline) {
+      if (points[i * WSI_ES_COUNT + WSI_ES_RELEASE] >= image->explicit_sync[WSI_ES_RELEASE].timeline)
          flags[i] |= WSI_ES_STATE_RELEASE_SIGNALLED | WSI_ES_STATE_RELEASE_MATERIALIZED;
-      } else {
-         uint32_t first_signalled;
-         ret = device->sync->timeline_wait(device->sync, &handles[i * WSI_ES_COUNT + WSI_ES_RELEASE],
-                                           &image->explicit_sync[WSI_ES_RELEASE].timeline, 1, 0,
-                                           DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE, &first_signalled);
-         if (ret == 0)
-            flags[i] |= WSI_ES_STATE_RELEASE_MATERIALIZED;
-      }
+
+      if (flags[i] == wsi_explicit_sync_free_levels[0])
+         have_fully_free_image = true;
+   }
+
+   /* A fully free image is always picked, so the lower free levels are never
+    * looked at.  Skip the waits needed to fill them in.
+    */
+   if (have_fully_free_image)
+      goto done;
+
+   for (i = 0; i < count; i++) {
+      if (flags[i] & WSI_ES_STATE_RELEASE_MATERIALIZED)
+         continue;
+
+      image = images[indices[i]];
+
+      uint32_t first_signalled;
+      ret = device->sync->timeline_wait(device->sync, &handles[i * WSI_ES_COUNT + WSI_ES_RELEASE],
+                                        &image->explicit_sync[WSI_ES_RELEASE].timeline, 1, 0,
+                                        DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE, &first_signalled);
+      if (ret == 0)
+         flags[i] |= WSI_ES_STATE_RELEASE_MATERIALIZED;
    }
 
 done:
