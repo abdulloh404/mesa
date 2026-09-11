@@ -1,4 +1,5 @@
 // Copyright 2020 Red Hat.
+// Copyright 2026 NXP
 // SPDX-License-Identifier: MIT
 
 use crate::api::icd::*;
@@ -334,6 +335,10 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             }
             CL_DEVICE_SINGLE_FP_CONFIG => {
                 let mut flags = CL_FP_ROUND_TO_NEAREST | CL_FP_INF_NAN;
+
+                if !dev.shader_caps().fp32_no_denorms {
+                    flags |= CL_FP_DENORM;
+                }
 
                 if dev
                     .get_nir_options()

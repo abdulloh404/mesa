@@ -179,23 +179,23 @@ create_libclc_config_func_impl(nir_shader *shader, const char *name, bool value)
 }
 
 bool
-rusticl_insert_libclc_config(nir_shader *shader)
+rusticl_insert_libclc_config(nir_shader *shader, bool fp16_no_denorms, bool fp32_no_denorms)
 {
     nir_foreach_function_impl(impl, shader)
         nir_no_progress(impl);
 
     bool has_fma = nir_has_ffma(shader, 32);
-    bool daz16 = nir_is_denorm_flush_to_zero(shader->info.float_controls_execution_mode, 16);
-    bool daz32 = nir_is_denorm_flush_to_zero(shader->info.float_controls_execution_mode, 32);
-    bool daz64 = nir_is_denorm_flush_to_zero(shader->info.float_controls_execution_mode, 64);
-    bool dp16 = nir_is_denorm_preserve(shader->info.float_controls_execution_mode, 16);
-    bool dp32 = nir_is_denorm_preserve(shader->info.float_controls_execution_mode, 32);
-    bool dp64 = nir_is_denorm_preserve(shader->info.float_controls_execution_mode, 64);
+    unsigned mode = shader->info.float_controls_execution_mode;
+    /* A permissive NIR mode alone does not mean the device flushes denorms. */
+    bool daz16 = fp16_no_denorms || nir_is_denorm_flush_to_zero(mode, 16);
+    bool daz32 = fp32_no_denorms || nir_is_denorm_flush_to_zero(mode, 32);
+    bool daz64 = nir_is_denorm_flush_to_zero(mode, 64);
+    bool dp64 = nir_is_denorm_preserve(mode, 64);
 
     create_libclc_config_func_impl(shader, "__clc_runtime_has_hw_fma32", has_fma);
 
-    create_libclc_config_func_impl(shader, "__clc_fp16_subnormals_supported", dp16);
-    create_libclc_config_func_impl(shader, "__clc_fp32_subnormals_supported", dp32);
+    create_libclc_config_func_impl(shader, "__clc_fp16_subnormals_supported", !daz16);
+    create_libclc_config_func_impl(shader, "__clc_fp32_subnormals_supported", !daz32);
     create_libclc_config_func_impl(shader, "__clc_fp64_subnormals_supported", dp64);
 
     /* LLVM-23 renamed the denorm ones and reversed their meaning */

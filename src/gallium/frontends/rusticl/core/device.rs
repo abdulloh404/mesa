@@ -860,7 +860,7 @@ impl DeviceBase {
         self.spirv_extensions = spirv_exts;
     }
 
-    fn shader_caps(&self) -> &pipe_shader_caps {
+    pub fn shader_caps(&self) -> &pipe_shader_caps {
         self.screen
             .shader_caps(mesa_shader_stage::MESA_SHADER_COMPUTE)
     }
@@ -1429,15 +1429,18 @@ impl DeviceBase {
     }
 
     pub fn spirv_to_nir_opts(&self) -> SPIRVToNirOptions {
-        let mut spirv_float_controls = float_controls::FLOAT_CONTROLS_DENORM_FLUSH_TO_ZERO_FP32
-            | float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP16
+        let mut spirv_float_controls = float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP16
             | float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP32
             | float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP64;
 
-        if self.shader_caps().fp16_no_denorms {
-            spirv_float_controls |= float_controls::FLOAT_CONTROLS_DENORM_FLUSH_TO_ZERO_FP16;
-        } else {
+        // OpenCL may allow flushing, but it does not require it. Leave the NIR
+        // denorm mode unspecified in that case rather than demanding FTZ.
+        if !self.shader_caps().fp16_no_denorms {
             spirv_float_controls |= float_controls::FLOAT_CONTROLS_DENORM_PRESERVE_FP16;
+        }
+
+        if !self.shader_caps().fp32_no_denorms {
+            spirv_float_controls |= float_controls::FLOAT_CONTROLS_DENORM_PRESERVE_FP32;
         }
 
         SPIRVToNirOptions {

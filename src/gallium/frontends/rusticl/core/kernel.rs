@@ -726,7 +726,12 @@ fn compile_nir_to_args(
         progress
     } {}
 
-    nir_pass!(nir, rusticl_insert_libclc_config);
+    nir_pass!(
+        nir,
+        rusticl_insert_libclc_config,
+        dev.shader_caps().fp16_no_denorms,
+        dev.shader_caps().fp32_no_denorms
+    );
 
     nir.inline(lib_clc);
     nir = nir
