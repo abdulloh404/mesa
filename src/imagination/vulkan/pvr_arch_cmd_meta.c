@@ -266,6 +266,14 @@ void PVR_PER_ARCH(CmdClearAttachments)(VkCommandBuffer commandBuffer,
    struct vk_meta_rendering_info rendering_info;
    pvr_init_rendering_info(&rendering_info, cmd_buffer);
 
+   if (rendering_info.view_mask == 1) {
+      for (unsigned i = 0; i < rectCount; i++) {
+         if (pRects[i].baseArrayLayer > 0 || pRects[i].layerCount > 1) {
+            rendering_info.view_mask = 0;
+            break;
+         }
+      }
+   }
    pvr_meta_gfx_start(cmd_buffer, &save);
    vk_meta_clear_attachments(&cmd_buffer->vk, &device->meta, &rendering_info,
                              attachmentCount, pAttachments,
