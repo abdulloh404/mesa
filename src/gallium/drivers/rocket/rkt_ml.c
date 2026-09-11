@@ -289,12 +289,17 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
       struct pipe_tensor *bias_tensor = operation->conv.bias_tensor;
       struct pipe_tensor *output_tensor = operation->output_tensors[0];
 
-      // Dilation, per-axis quantization and missing biases not yet implemented
+      /* Dilation, per-axis quantization and missing biases not yet
+       * implemented. The driver also stores a single stride
+       * (operation->stride), so a convolution with stride_x != stride_y would
+       * be programmed with the wrong geometry; leave it on the CPU until both
+       * strides are plumbed through. */
       if (bias_tensor &&
           tensor_quantization_supported(input_tensor) &&
           tensor_quantization_supported(weight_tensor) &&
           tensor_quantization_supported(bias_tensor) &&
           tensor_quantization_supported(output_tensor) &&
+          operation->conv.stride_x == operation->conv.stride_y &&
           operation->conv.dilation_width_factor == 1 &&
           operation->conv.dilation_height_factor == 1)
          supported = true;
