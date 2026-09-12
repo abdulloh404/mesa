@@ -67,7 +67,17 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
                      if (oc >= output_channels_real)
                         weights_out[n++] = 0x0;
                      else if (ic >= input_channels_real) {
-                        if (ic2 < 16 || (input_channels_real % 32) > 16)
+                        /* Pad a tap only up to the aligned channel count.
+                         * This branch runs for a whole weight group, and for
+                         * depthwise input_channel_groups is
+                         * 2*WEIGHT_ATOMIC_SIZE, so a group can reach past
+                         * input_channels. The counter n lays the taps out one
+                         * after the other, and every geometry measured correct
+                         * advances it by exactly align(input_channels, 16) per
+                         * tap; emitting more than that shifted every tap after
+                         * the first.
+                         */
+                        if (ic < input_channels)
                            weights_out[n++] =
                               zero_point - 0x80; /* TODO: Why is the blob converting to
                                                     signed? It should be unsigned. */
