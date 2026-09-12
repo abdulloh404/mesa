@@ -180,6 +180,7 @@ static void pvr_init_rendering_info(struct vk_meta_rendering_info *rendering_inf
    *rendering_info = (struct vk_meta_rendering_info){
       .samples = nr_samples ? nr_samples : 1,
       .view_mask = sub_cmd->gfx.view_mask,
+      .depth_attachment_format = state->depth_format,
    };
 
    if (sub_cmd->is_dynamic_render) {
