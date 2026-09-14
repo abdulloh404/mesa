@@ -1172,6 +1172,7 @@ void nvk_mme_zcull_clear(struct mme_builder *b)
 {
    uint32_t clear_zcull_region;
    struct mme_value depth_clear_value = mme_load(b);
+   struct mme_value zcull_dir_format = mme_load(b);
 
    V_NV9097_CLEAR_ZCULL_REGION(clear_zcull_region, {
       .z_enable = true,
@@ -1183,6 +1184,8 @@ void nvk_mme_zcull_clear(struct mme_builder *b)
 
    mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
    mme_emit(b, depth_clear_value);
+   mme_mthd(b, NV9097_SET_ZCULL_DIR_FORMAT);
+   mme_emit(b, zcull_dir_format);
    mme_mthd(b, NV9097_CLEAR_ZCULL_REGION);
    mme_emit(b, mme_imm(clear_zcull_region));
 
@@ -1190,6 +1193,7 @@ void nvk_mme_zcull_clear(struct mme_builder *b)
       return;
 
    nvk_mme_dwrite(b, Z_CLEAR_DEPTH_VALUE, depth_clear_value);
+   nvk_mme_dwrite(b, ZCULL_DIR_FORMAT, zcull_dir_format);
 }
 
 void nvk_mme_zcull_load(struct mme_builder *b)
@@ -1210,9 +1214,12 @@ void nvk_mme_zcull_load(struct mme_builder *b)
 
    /* We have to restore the Z_CLEAR_VALUE after loading the zcull buffer */
    struct mme_value depth_clear_value = nvk_mme_dread(b, Z_CLEAR_DEPTH_VALUE);
+   struct mme_value zcull_dir_format = nvk_mme_dread(b, ZCULL_DIR_FORMAT);
 
    mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
    mme_emit(b, depth_clear_value);
+   mme_mthd(b, NV9097_SET_ZCULL_DIR_FORMAT);
+   mme_emit(b, zcull_dir_format);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -1611,15 +1618,6 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
          .smask = 0,
       });
 
-      VkFormat fmt = render->depth_att.iview->vk.format;
-      P_IMMD(p, NV9097, SET_ZCULL_DIR_FORMAT, {
-         /* I've tried a variety of depthCompareOp values and depth clear
-          * values, but the blob seems to always use ZDIR_LESS
-          */
-         .zdir = ZDIR_LESS,
-         .zformat = nvk_vk_format_to_zcull_format(fmt),
-      });
-
       P_0INC(p, NV9297, SET_ZCULL_SUBREGION_ALLOCATION);
       for (int i = 0; i < zcull_info.subregion_count; i++) {
          nv_push_val(p, NV9297_SET_ZCULL_SUBREGION_ALLOCATION,
@@ -1735,11 +1733,20 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
             depth =
                pRenderingInfo->pDepthAttachment->clearValue.depthStencil.depth;
             FALLTHROUGH;
-         case VK_ATTACHMENT_LOAD_OP_DONT_CARE:
-            p = nvk_cmd_buffer_push(cmd, 2);
+         case VK_ATTACHMENT_LOAD_OP_DONT_CARE: {
+            uint32_t zcull_dir_format;
+            VkFormat fmt = render->depth_att.iview->vk.format;
+
+            p = nvk_cmd_buffer_push(cmd, 3);
+            V_NV9097_SET_ZCULL_DIR_FORMAT(zcull_dir_format, {
+               .zdir = ZDIR_LESS,
+               .zformat = nvk_vk_format_to_zcull_format(fmt),
+            });
             P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_ZCULL_CLEAR));
             P_INLINE_DATA(p, fui(depth));
+            P_INLINE_DATA(p, zcull_dir_format);
             break;
+         }
 
          case VK_ATTACHMENT_LOAD_OP_LOAD: {
             assert(zcull_plane);
