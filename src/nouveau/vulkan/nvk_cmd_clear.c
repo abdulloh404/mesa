@@ -234,6 +234,11 @@ void nvk_mme_z_update_clear(struct mme_builder *b)
 
    mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
    mme_emit(b, clear_value);
+
+   if (b->devinfo->cls_eng3d < TURING_A)
+      return;
+
+   nvk_mme_dwrite(b, Z_CLEAR_DEPTH_VALUE, clear_value);
 }
 
 static VkImageViewType
