@@ -468,8 +468,12 @@ void PVR_PER_ARCH(CmdUpdateBuffer)(VkCommandBuffer commandBuffer,
                                    const void *pData)
 {
    VK_FROM_HANDLE(pvr_cmd_buffer, cmd_buffer, commandBuffer);
+   VK_FROM_HANDLE(pvr_buffer, buf, dstBuffer);
    struct pvr_device *device = cmd_buffer->device;
    struct pvr_compute_save_ctx save = { 0 };
+
+   if (!buf->vk.device_address)
+      buf->vk.device_address = buf->dev_addr.addr;
 
    pvr_meta_compute_start(cmd_buffer, &save);
    vk_meta_update_buffer(&cmd_buffer->vk, &device->meta, dstBuffer,
