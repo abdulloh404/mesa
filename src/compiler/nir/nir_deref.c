@@ -23,6 +23,7 @@
 
 #include "nir_deref.h"
 #include "util/hash_table.h"
+#include "glsl_types.h"
 #include "nir.h"
 #include "nir_builder.h"
 
@@ -509,6 +510,40 @@ modes_may_alias(nir_variable_mode a, nir_variable_mode b)
    return a & b;
 }
 
+static bool
+__compare_deref(nir_deref_instr *a, nir_deref_instr *b)
+{
+   if (a == b)
+      return true;
+
+   if (!a || !b)
+      return false;
+
+   /*
+    * Skip over deref_cast's when the cast-to types have same size/etc.. loads
+    * and stores don't otherwise care about the type (they are typeless), we
+    * just want to know if the derefs point to the same underlying bits
+    */
+
+   if ((a->deref_type != nir_deref_type_cast) || (b->deref_type != nir_deref_type_cast))
+      return false;
+
+   const struct glsl_type *a_type = a->type;
+   const struct glsl_type *b_type = b->type;
+   unsigned a_size, a_align;
+   unsigned b_size, b_align;
+
+   glsl_get_explicit_type_for_size_align(a_type,
+                                         glsl_get_cl_type_size_align,
+                                         &a_size, &a_align);
+   glsl_get_explicit_type_for_size_align(b_type,
+                                         glsl_get_cl_type_size_align,
+                                         &b_size, &b_align);
+
+   return (a_size == b_size) &&
+          (a_align == b_align);
+}
+
 ALWAYS_INLINE static nir_deref_compare_result
 compare_deref_paths(nir_deref_path *a_path, nir_deref_path *b_path,
                     unsigned *i, bool (*stop_fn)(const nir_deref_instr *))
@@ -524,7 +559,7 @@ compare_deref_paths(nir_deref_path *a_path, nir_deref_path *b_path,
    nir_deref_instr **b = b_path->path;
 
    for (; a[*i] != NULL; (*i)++) {
-      if (a[*i] != b[*i])
+      if (!__compare_deref(a[*i], b[*i]))
          break;
 
       if (stop_fn && stop_fn(a[*i]))
