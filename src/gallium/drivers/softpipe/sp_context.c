@@ -301,6 +301,8 @@ softpipe_create_context(struct pipe_screen *screen,
               (struct tgsi_buffer *)
               softpipe->tgsi.buffer[MESA_SHADER_GEOMETRY]);
 
+   draw_set_constant_buffer_stride(softpipe->draw, sizeof(float));
+
    softpipe->vbuf_backend = sp_create_vbuf_backend(softpipe);
    if (!softpipe->vbuf_backend)
       goto fail;

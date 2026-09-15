@@ -120,33 +120,6 @@ softpipe_shader_db(struct pipe_context *pipe, const struct tgsi_token *tokens)
                       info.immediate_count);
 }
 
-static void
-softpipe_create_shader_state(struct pipe_context *pipe,
-                             struct pipe_shader_state *shader,
-                             const struct pipe_shader_state *templ,
-                             bool debug)
-{
-   if (templ->type == PIPE_SHADER_IR_NIR) {
-      if (debug)
-         nir_print_shader(templ->ir.nir, stderr);
-
-      shader->tokens = nir_to_tgsi(templ->ir.nir, pipe->screen);
-   } else {
-      assert(templ->type == PIPE_SHADER_IR_TGSI);
-      /* we need to keep a local copy of the tokens */
-      shader->tokens = tgsi_dup_tokens(templ->tokens);
-   }
-
-   shader->type = PIPE_SHADER_IR_TGSI;
-
-   shader->stream_output = templ->stream_output;
-
-   if (debug)
-      tgsi_dump(shader->tokens, 0);
-
-   softpipe_shader_db(pipe, shader->tokens);
-}
-
 static void *
 softpipe_create_fs_state(struct pipe_context *pipe,
                          const struct pipe_shader_state *templ)
@@ -154,8 +127,27 @@ softpipe_create_fs_state(struct pipe_context *pipe,
    struct softpipe_context *softpipe = softpipe_context(pipe);
    struct sp_fragment_shader *state = CALLOC_STRUCT(sp_fragment_shader);
 
-   softpipe_create_shader_state(pipe, &state->shader, templ,
-                                sp_debug & SP_DBG_FS);
+   bool debug = sp_debug & SP_DBG_FS;
+
+   if (templ->type == PIPE_SHADER_IR_NIR) {
+      if (debug)
+         nir_print_shader(templ->ir.nir, stderr);
+
+      state->shader.tokens = nir_to_tgsi(templ->ir.nir, pipe->screen);
+   } else {
+      assert(templ->type == PIPE_SHADER_IR_TGSI);
+      /* we need to keep a local copy of the tokens */
+      state->shader.tokens = tgsi_dup_tokens(templ->tokens);
+   }
+
+   state->shader.type = PIPE_SHADER_IR_TGSI;
+
+   state->shader.stream_output = templ->stream_output;
+
+   if (debug)
+      tgsi_dump(state->shader.tokens, 0);
+
+   softpipe_shader_db(pipe, state->shader.tokens);
 
    /* draw's fs state */
    state->draw_shader =
@@ -241,12 +233,10 @@ softpipe_create_vs_state(struct pipe_context *pipe,
    if (!state)
       goto fail;
 
-   softpipe_create_shader_state(pipe, &state->shader, templ,
-                                sp_debug & SP_DBG_VS);
-   if (!state->shader.tokens)
-      goto fail;
+   if (templ->type == PIPE_SHADER_IR_TGSI && (sp_debug & SP_DBG_VS))
+      tgsi_dump(templ->tokens, 0);
 
-   state->draw_data = draw_create_vertex_shader(softpipe->draw, &state->shader);
+   state->draw_data = draw_create_vertex_shader(softpipe->draw, templ);
    if (state->draw_data == NULL) 
       goto fail;
 
@@ -256,7 +246,6 @@ softpipe_create_vs_state(struct pipe_context *pipe,
 
 fail:
    if (state) {
-      tgsi_free_tokens(state->shader.tokens);
       FREE( state->draw_data );
       FREE( state );
    }
@@ -286,7 +275,6 @@ softpipe_delete_vs_state(struct pipe_context *pipe, void *vs)
    struct sp_vertex_shader *state = (struct sp_vertex_shader *) vs;
 
    draw_delete_vertex_shader(softpipe->draw, state->draw_data);
-   tgsi_free_tokens(state->shader.tokens);
    FREE( state );
 }
 
@@ -302,13 +290,13 @@ softpipe_create_gs_state(struct pipe_context *pipe,
    if (!state)
       goto fail;
 
-   softpipe_create_shader_state(pipe, &state->shader, templ,
-                                sp_debug & SP_DBG_GS);
-
-   state->draw_data = draw_create_geometry_shader(softpipe->draw,
-                                                  &state->shader);
+   state->draw_data = draw_create_geometry_shader(softpipe->draw, templ);
    if (state->draw_data == NULL)
       goto fail;
+
+   if (templ->type == PIPE_SHADER_IR_TGSI && templ->tokens &&
+       (sp_debug & SP_DBG_GS))
+      tgsi_dump(templ->tokens, 0);
 
    state->max_sampler = state->draw_data->info.file_max[TGSI_FILE_SAMPLER];
 
@@ -316,7 +304,6 @@ softpipe_create_gs_state(struct pipe_context *pipe,
 
 fail:
    if (state) {
-      tgsi_free_tokens(state->shader.tokens);
       FREE( state->draw_data );
       FREE( state );
    }
@@ -349,7 +336,6 @@ softpipe_delete_gs_state(struct pipe_context *pipe, void *gs)
    draw_delete_geometry_shader(softpipe->draw,
                                (state) ? state->draw_data : 0);
 
-   tgsi_free_tokens(state->shader.tokens);
    FREE(state);
 }
 
