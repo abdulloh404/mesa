@@ -28,6 +28,8 @@
 #include "util/u_math.h"
 #include "util/u_memory.h"
 #include "pipe/p_shader_tokens.h"
+#include "pipe/p_context.h"
+#include "nir/nir_to_tgsi.h"
 
 #include "draw_private.h"
 #include "draw_context.h"
@@ -202,23 +204,30 @@ draw_create_gs_exec(struct draw_context *draw,
    if (!gs)
       return NULL;
 
-   assert(state->type == PIPE_SHADER_IR_TGSI);
-   gs->state.type = state->type;
+   if (state->type == PIPE_SHADER_IR_NIR) {
+      gs->state.type = PIPE_SHADER_IR_TGSI;
+      gs->num_vertex_streams =
+         util_last_bit(state->ir.nir->info.gs.active_stream_mask);
+      gs->state.tokens = nir_to_tgsi(state->ir.nir, draw->pipe->screen);
+   } else {
+      assert(state->type == PIPE_SHADER_IR_TGSI);
+      gs->state.type = state->type;
 
-   /* we need to keep a local copy of the tokens */
-   gs->state.tokens = tgsi_dup_tokens(state->tokens);
-   if (!gs->state.tokens) {
-      FREE(gs);
-      return NULL;
+      /* we need to keep a local copy of the tokens */
+      gs->state.tokens = tgsi_dup_tokens(state->tokens);
+      if (!gs->state.tokens) {
+         FREE(gs);
+         return NULL;
+      }
+
+      gs->num_vertex_streams = 1;
+      for (unsigned i = 0; i < state->stream_output.num_outputs; i++) {
+         if (state->stream_output.output[i].stream >= gs->num_vertex_streams)
+            gs->num_vertex_streams = state->stream_output.output[i].stream + 1;
+      }
    }
 
    tgsi_scan_shader(gs->state.tokens, &gs->info);
-
-   gs->num_vertex_streams = 1;
-   for (unsigned i = 0; i < state->stream_output.num_outputs; i++) {
-      if (state->stream_output.output[i].stream >= gs->num_vertex_streams)
-         gs->num_vertex_streams = state->stream_output.output[i].stream + 1;
-   }
 
    gs->state.stream_output = state->stream_output;
    gs->fetch_outputs = gs_exec_fetch_outputs;
