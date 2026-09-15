@@ -7924,10 +7924,12 @@ tu7_emit_shared_preamble_consts(
    const struct tu_push_constant_range *shared_consts,
    uint32_t *push_constants)
 {
-   tu_cs_emit_pkt4(cs, SP_SHARED_CONSTANT_GFX_REG(CHIP, shared_consts->lo_dwords).reg,
-                   shared_consts->dwords);
-   tu_cs_emit_array(cs, push_constants + shared_consts->lo_dwords,
-                    shared_consts->dwords);
+   if (shared_consts->dwords > 0) {
+      tu_cs_emit_pkt4(cs, SP_SHARED_CONSTANT_GFX_REG(CHIP, shared_consts->lo_dwords).reg,
+                      shared_consts->dwords);
+      tu_cs_emit_array(cs, push_constants + shared_consts->lo_dwords,
+                       shared_consts->dwords);
+   }
 }
 
 static uint32_t

@@ -112,7 +112,6 @@ struct tu_pipeline_layout
    } set[MAX_SETS];
 
    uint32_t num_sets;
-   uint32_t push_constant_size;
 
    unsigned char blake3[BLAKE3_KEY_LEN];
 };

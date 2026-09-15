@@ -312,13 +312,12 @@ lower_load_push_constant(struct tu_device *dev,
                          nir_builder *b,
                          nir_intrinsic_instr *instr,
                          struct tu_shader *shader,
-                         const struct tu_pipeline_layout *layout,
                          uint32_t push_consts_offset_vec4)
 {
    uint32_t base = nir_intrinsic_base(instr);
    assert(base % 4 == 0);
 
-   if (tu6_shared_constants_enable(layout, dev->compiler)) {
+   if (tu6_shared_constants_enable(&shader->const_state.push_consts, dev->compiler)) {
       /* All stages share the same range.  We could potentially add
        * push_constant_offset to layout and apply it, but this is good for
        * now.
@@ -779,7 +778,7 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
    switch (instr->intrinsic) {
    case nir_intrinsic_load_push_constant:
       lower_load_push_constant(
-         dev, b, instr, shader, layout,
+         dev, b, instr, shader,
          const_allocs->consts[IR3_CONST_ALLOC_PUSH_CONSTS].offset_vec4);
       return true;
 
@@ -1643,17 +1642,10 @@ gather_push_constants(nir_shader *shader, struct tu_shader *tu_shader)
       return;
    }
 
-   /* CP_LOAD_STATE OFFSET and NUM_UNIT for SHARED_CONSTS are in units of
-    * dwords while loading regular consts is in units of vec4's.
-    * So we unify the unit here as dwords for tu_push_constant_range, then
-    * we should consider correct unit when emitting.
-    *
-    * Note there's an alignment requirement of 16 dwords on OFFSET. Expand
-    * the range and change units accordingly.
-    */
-   tu_shader->const_state.push_consts.lo_dwords += (min / 4) / 4 * 4;
+   /* Convert from bytes to dword units */
+   tu_shader->const_state.push_consts.lo_dwords = min / 4;
    tu_shader->const_state.push_consts.dwords =
-      align(max, 16) / 4 - tu_shader->const_state.push_consts.lo_dwords;
+      DIV_ROUND_UP(max, 4) - tu_shader->const_state.push_consts.lo_dwords;
 }
 
 static bool
@@ -1702,24 +1694,22 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
                               shader->info.stage);
    }
 
+   gather_push_constants(shader, tu_shader);
+
    struct tu_const_state *const_state = &tu_shader->const_state;
-   const_state->push_consts = (struct tu_push_constant_range) {
-      .lo_dwords = 0,
-      .dwords = layout->push_constant_size / 4,
-      .type = tu_push_consts_type(layout, dev->compiler),
-   };
+   const_state->push_consts.type =
+      tu_push_consts_type(&const_state->push_consts, dev->compiler);
 
    if (const_state->push_consts.type == IR3_PUSH_CONSTS_PER_STAGE) {
-      gather_push_constants(shader, tu_shader);
-   } else if (const_state->push_consts.type ==
-            IR3_PUSH_CONSTS_SHARED_PREAMBLE) {
-      /* Disable pushing constants for this stage if none were loaded in the
-       * shader.  If all stages don't load their declared push constants, as
-       * is often the case under zink, then we could additionally skip
-       * emitting SP_SHARED_CONSTANT_GFX entirely.
+      /* CP_LOAD_STATE OFFSET and NUM_UNIT for SHARED_CONSTS are in units of
+       * dwords while loading regular consts is in units of vec4's.
+       * Align the range to vec4 when using regular per-stage consts.
        */
-      if (!shader_uses_push_consts(shader))
-         const_state->push_consts = (struct tu_push_constant_range) {};
+      unsigned orig_lo = const_state->push_consts.lo_dwords;
+      const_state->push_consts.lo_dwords = orig_lo / 4 * 4;
+      unsigned lo_diff = orig_lo - const_state->push_consts.lo_dwords;
+      const_state->push_consts.dwords =
+         align(const_state->push_consts.dwords + lo_diff, 4);
    }
 
    if (const_state->push_consts.type != IR3_PUSH_CONSTS_SHARED) {
