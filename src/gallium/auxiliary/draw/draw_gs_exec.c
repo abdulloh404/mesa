@@ -28,6 +28,8 @@
 #include "util/u_math.h"
 #include "util/u_memory.h"
 #include "pipe/p_shader_tokens.h"
+#include "pipe/p_context.h"
+#include "nir/nir_to_tgsi.h"
 
 #include "draw_private.h"
 #include "draw_context.h"
@@ -202,14 +204,19 @@ draw_create_gs_exec(struct draw_context *draw,
    if (!gs)
       return NULL;
 
-   assert(state->type == PIPE_SHADER_IR_TGSI);
-   gs->state.type = state->type;
+   if (state->type == PIPE_SHADER_IR_NIR) {
+      gs->state.type = PIPE_SHADER_IR_TGSI;
+      gs->state.tokens = nir_to_tgsi(state->ir.nir, draw->pipe->screen);
+   } else {
+      assert(state->type == PIPE_SHADER_IR_TGSI);
+      gs->state.type = state->type;
 
-   /* we need to keep a local copy of the tokens */
-   gs->state.tokens = tgsi_dup_tokens(state->tokens);
-   if (!gs->state.tokens) {
-      FREE(gs);
-      return NULL;
+      /* we need to keep a local copy of the tokens */
+      gs->state.tokens = tgsi_dup_tokens(state->tokens);
+      if (!gs->state.tokens) {
+         FREE(gs);
+         return NULL;
+      }
    }
 
    tgsi_scan_shader(gs->state.tokens, &gs->info);
