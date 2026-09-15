@@ -753,6 +753,9 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
 	    if (!input_tensor->is_signed && output_tensor->is_signed &&
 	        input_tensor->zero_point - 128 == output_tensor->zero_point)
                supported = true; /* u8 -> i8 */
+	    if (input_tensor->is_signed && !output_tensor->is_signed &&
+	        input_tensor->zero_point + 128 == output_tensor->zero_point)
+               supported = true; /* i8 -> u8 */
          }
          break;
       }
