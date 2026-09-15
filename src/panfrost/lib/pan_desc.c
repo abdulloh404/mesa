@@ -119,10 +119,6 @@ GENX(pan_image_view_can_crc)(const struct pan_image_view *view,
    /* Only sparse AFBC can be render targets. */
    assert(mod & AFBC_FORMAT_MOD_SPARSE);
 
-   /* AFBC render block size must fit in a single pass. */
-   if (pan_afbc_superblock_exceeds_tile_size(mod, tile_size_px))
-      return false;
-
    return true;
 }
 
