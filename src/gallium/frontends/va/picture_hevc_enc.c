@@ -897,11 +897,11 @@ static void parseEncSpsParamsH265(vlVaContext *context, struct vl_rbsp *rbsp)
 
    context->desc.h265enc.seq.pcm_enabled_flag = vl_rbsp_u(rbsp, 1);
    if (context->desc.h265enc.seq.pcm_enabled_flag) {
-      vl_rbsp_u(rbsp, 4); /* pcm_sample_bit_depth_luma_minus1 */
-      vl_rbsp_u(rbsp, 4); /* pcm_sample_bit_depth_chroma_minus1 */
-      vl_rbsp_ue(rbsp); /* log2_min_pcm_luma_coding_block_size_minus3 */
-      vl_rbsp_ue(rbsp); /* log2_diff_max_min_pcm_luma_coding_block_size */
-      vl_rbsp_u(rbsp, 1); /* pcm_loop_filter_disabled_flag */
+      context->desc.h265enc.seq.pcm_sample_bit_depth_luma_minus1 = vl_rbsp_u(rbsp, 4);
+      context->desc.h265enc.seq.pcm_sample_bit_depth_chroma_minus1 = vl_rbsp_u(rbsp, 4);
+      context->desc.h265enc.seq.log2_min_pcm_luma_coding_block_size_minus3 = vl_rbsp_ue(rbsp);
+      context->desc.h265enc.seq.log2_diff_max_min_pcm_luma_coding_block_size = vl_rbsp_ue(rbsp);
+      context->desc.h265enc.seq.pcm_loop_filter_disabled_flag = vl_rbsp_u(rbsp, 1);
    }
 
    context->desc.h265enc.seq.num_short_term_ref_pic_sets = vl_rbsp_ue(rbsp);

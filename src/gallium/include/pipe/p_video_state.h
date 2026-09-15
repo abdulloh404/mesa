@@ -1113,6 +1113,7 @@ struct pipe_h265_enc_seq_param
       uint32_t video_full_range_flag : 1;
       uint32_t long_term_ref_pics_present_flag : 1;
       uint32_t sps_sub_layer_ordering_info_present_flag : 1;
+      uint32_t pcm_loop_filter_disabled_flag : 1;
    };
    uint8_t  general_profile_idc;
    uint8_t  general_level_idc;
@@ -1200,6 +1201,10 @@ struct pipe_h265_enc_seq_param
       uint32_t cabac_bypass_alignment_enabled_flag: 1;
    } sps_range_extension;
    uint8_t separate_colour_plane_flag;
+   uint32_t pcm_sample_bit_depth_luma_minus1;
+   uint32_t pcm_sample_bit_depth_chroma_minus1;
+   uint32_t log2_min_pcm_luma_coding_block_size_minus3;
+   uint32_t log2_diff_max_min_pcm_luma_coding_block_size;
 };
 
 struct pipe_h265_enc_pic_param
