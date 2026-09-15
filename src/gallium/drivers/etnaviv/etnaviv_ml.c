@@ -463,6 +463,7 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             list_addtail(&operation->link, etna_operations);
             break;
          }
+         case PIPE_ML_OPERATION_TYPE_QUANTIZE:
          case PIPE_ML_OPERATION_TYPE_RESHAPE: {
             add_bypass(poperation, input_tensors[0], operation, etna_operations);
             break;
@@ -628,6 +629,7 @@ count_tensors(const struct pipe_ml_operation *poperations,
       case PIPE_ML_OPERATION_TYPE_ABSOLUTE:
       case PIPE_ML_OPERATION_TYPE_LOGISTIC:
       case PIPE_ML_OPERATION_TYPE_TRANSPOSE:
+      case PIPE_ML_OPERATION_TYPE_QUANTIZE:
          break;
       default:
          UNREACHABLE("Unsupported ML operation type");
@@ -742,6 +744,18 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
       case PIPE_ML_OPERATION_TYPE_LOGISTIC:
          supported = true;
          break;
+      case PIPE_ML_OPERATION_TYPE_QUANTIZE: {
+         struct pipe_tensor *input_tensor = operation->input_tensors[0];
+         struct pipe_tensor *output_tensor = operation->output_tensors[0];
+         if (tensor_quantization_supported(input_tensor) &&
+             tensor_quantization_supported(output_tensor) &&
+             input_tensor->scale == output_tensor->scale) {
+	    if (!input_tensor->is_signed && output_tensor->is_signed &&
+	        input_tensor->zero_point - 128 == output_tensor->zero_point)
+               supported = true; /* u8 -> i8 */
+         }
+         break;
+      }
       default:
          return false;
    }
