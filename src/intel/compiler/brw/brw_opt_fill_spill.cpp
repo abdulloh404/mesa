@@ -95,11 +95,12 @@ generate_mov(brw_shader &s, brw_inst *inst, const brw_reg &src)
                        src, inst->size_written)) {
       brw_builder bld = brw_builder(inst);
       const unsigned exec_size = 8 * reg_unit(s.devinfo);
-      const bool reverse = inst->dst.nr > src.nr;
       unsigned size_written = 0;
 
       brw_reg dst = inst->dst;
       brw_reg tmp = src;
+
+      const bool reverse = dst.nr > tmp.nr;
 
       unsigned i = 0;
       while (size_written < inst->size_written) {
@@ -145,6 +146,205 @@ generate_mov(brw_shader &s, brw_inst *inst, const brw_reg &src)
    inst->src[0] = src;
 
    return inst;
+}
+
+static bool
+fill_to_fill_split_range(brw_shader &s, brw_inst *inst)
+{
+   const intel_device_info *devinfo = s.devinfo;
+   brw_reg inst_dst = brw_lower_vgrf_to_fixed_grf(devinfo, inst, inst->dst);
+   brw_inst *target_fill = NULL;
+   brw_inst *kill = NULL;
+
+   /* This must be int or int casts are needed various places (e.g., in the
+    * MAX2 macro below) due to C type promotion rules.
+    */
+   const int filled_regs = inst->size_written / REG_SIZE;
+
+   foreach_inst_in_block_starting_from(brw_inst, scan_inst, inst) {
+      if (scan_inst->opcode == SHADER_OPCODE_LSC_FILL &&
+          scan_inst->force_writemask_all == inst->force_writemask_all &&
+          scan_inst->as_scratch()->logical_offset == inst->as_scratch()->logical_offset &&
+          scan_inst->size_written == inst->size_written &&
+          scan_inst->group == inst->group &&
+          scan_inst->as_scratch()->use_transpose == inst->as_scratch()->use_transpose) {
+         target_fill = scan_inst;
+         break;
+      }
+
+      /* Spill to the same location invalidates the value. */
+      if (scan_inst->opcode == SHADER_OPCODE_LSC_SPILL &&
+          scratch_intersects(devinfo, scan_inst->as_scratch(),
+                             inst->as_scratch())) {
+         break;
+      }
+
+      /* Any UNDEF instructions remaining after register allocation do not
+       * have accurate information. Just ignore them.
+       */
+      if (scan_inst->opcode != SHADER_OPCODE_UNDEF) {
+         brw_reg dst = brw_lower_vgrf_to_fixed_grf(devinfo, scan_inst, scan_inst->dst);
+         if (dst.file == FIXED_GRF) {
+            if (kill == NULL && regions_overlap(dst, scan_inst->size_written,
+                                                inst_dst, inst->size_written)) {
+               kill = scan_inst;
+            }
+         }
+      }
+   }
+
+   if (target_fill == NULL || kill == NULL)
+      return false;
+
+   /* Find sufficient contiguous register space that is available between the
+    * instruction that kills the result of the original fill and the target
+    * fill. A register is available if it can be proven that its value is
+    * never read. There are several checks.
+    *
+    * 1. The value is not read or written from the kill instruction to the
+    *    target fill instrution. This is tracked in used_regs.
+    *
+    * 2. The value is killed somewhere from the target fill instruction and
+    *    the end of the block. This proves the value cannot be used outside
+    *    the block. This is tracked in unkilled_regs (see note below about
+    *    BITSET_TEST_RANGE).
+    *
+    * 3. The value is not read between the target fill instruction and the
+    *    instruction that kills it. This is also tracked in used_regs.
+    */
+   int nr = -1;
+   brw_inst *refill = NULL;
+   BITSET_WORD used_regs[BITSET_WORDS(XE3_MAX_GRF)];
+   BITSET_WORD unkilled_regs[BITSET_WORDS(XE3_MAX_GRF)];
+
+   /* Note: BITSET_TEST_RANGE returns true if *any* bit in the range. This
+    * routine generally needs to know about *all* bits in a range. The ranges
+    * are constructed so that !BITSET_TEST_RANGE is used.
+    */
+   BITSET_ZERO(used_regs);
+   BITSET_ONES(unkilled_regs);
+
+   foreach_inst_in_block_starting_from(brw_inst, scan_inst, (brw_inst *)kill->prev) {
+      if (target_fill == scan_inst) {
+         assert(refill == NULL);
+
+         refill = scan_inst;
+      }
+
+      /* Any UNDEF instructions remaining after register allocation do not
+       * have accurate information. Just ignore them.
+       */
+      if (scan_inst->opcode == SHADER_OPCODE_UNDEF)
+         continue;
+
+      int reg_nr_killed = -1;
+
+      for (unsigned i = 0; i < scan_inst->sources; i++) {
+         brw_reg src = brw_lower_vgrf_to_fixed_grf(devinfo, scan_inst,
+                                                   scan_inst->src[i]);
+
+         if (src.file == FIXED_GRF) {
+            const unsigned regs_rd =
+               DIV_ROUND_UP(scan_inst->size_read(devinfo, i), REG_SIZE);
+
+            /* Values that are read after being killed are not marked
+             * used. It is only reads before target_fill that matter, and
+             * kills only occur starting at target_fill.
+             */
+            for (unsigned i = 0; i < regs_rd; i++) {
+               if (BITSET_TEST(unkilled_regs, src.nr + i))
+                  BITSET_SET(used_regs, src.nr + i);
+            }
+         }
+      }
+
+      brw_reg dst = brw_lower_vgrf_to_fixed_grf(devinfo, scan_inst, scan_inst->dst);
+      if (dst.file == FIXED_GRF) {
+         const unsigned regs_wr =
+            DIV_ROUND_UP(scan_inst->size_written, REG_SIZE);
+
+         if (refill == NULL) {
+            BITSET_SET_RANGE(used_regs, dst.nr, dst.nr + regs_wr - 1);
+         } else if (!scan_inst->is_partial_write() &&
+                    scan_inst->force_writemask_all) {
+            reg_nr_killed = dst.nr;
+            BITSET_CLEAR_RANGE(unkilled_regs, dst.nr, dst.nr + regs_wr - 1);
+         }
+      }
+
+      /* Only need to check the available registers when the set of
+       * available registers may have changed. This means refill is not
+       * NULL and scan_inst wrote some GRF.
+       */
+      if (reg_nr_killed >= 0) {
+         const int grf_count = reg_unit(s.devinfo) * s.info.grf_used;
+
+         /* Only need to test the possible ranges that include
+          * [reg_nr_killed, reg_nr_killed + filled_regs).
+          */
+         const int start = ROUND_DOWN_TO(MAX2(0, reg_nr_killed -
+                                              filled_regs),
+                                         reg_unit(devinfo));
+         const int end = MIN2(reg_nr_killed, grf_count - filled_regs);
+
+         for (int i = start; i <= end; i += reg_unit(devinfo)) {
+            assert(i + filled_regs <= grf_count);
+            if (!BITSET_TEST_RANGE(used_regs, i, i + filled_regs - 1) &&
+                !BITSET_TEST_RANGE(unkilled_regs, i, i + filled_regs - 1)) {
+               nr = i;
+               break;
+            }
+         }
+
+         if (nr >= 0)
+            break;
+      }
+   }
+
+   assert(refill == target_fill);
+
+   if (nr == -1)
+      return false;
+
+   assert(nr < XE3_MAX_GRF);
+
+   brw_builder bld = brw_builder(inst).before(kill);
+   const unsigned exec_size = MIN2(inst->exec_size, 16 * reg_unit(s.devinfo));
+   unsigned size_written = 0;
+
+   brw_reg dst = target_fill->dst;
+   brw_reg tmp = inst->dst;
+
+   dst.nr = nr;
+
+   const bool reverse = dst.nr > tmp.nr;
+
+   unsigned i = 0;
+   while (size_written < inst->size_written) {
+      brw_inst *mov = bld.group(exec_size, i++).MOV(dst, tmp);
+
+      dst = offset(dst, mov->size_written / REG_SIZE);
+      tmp = offset(tmp, mov->size_written / REG_SIZE);
+      size_written += mov->size_written;
+
+      if (reverse)
+         bld = bld.before(mov);
+   }
+
+   assert(size_written == target_fill->size_written);
+
+   dst = brw_lower_vgrf_to_fixed_grf(devinfo, target_fill, target_fill->dst);
+
+   if ((unsigned)nr == dst.nr) {
+      brw_transform_inst(s, target_fill, BRW_OPCODE_NOP);
+   } else {
+      dst.nr = nr;
+
+      generate_mov(s, target_fill, dst);
+   }
+
+   s.shader_stats.fill_count--;
+   return true;
 }
 
 static bool
@@ -194,7 +394,7 @@ propagate_fill_to_fill(brw_shader &s, brw_inst *inst, brw_inst **tmp)
    }
 
    if (num_tmp == 0)
-      return false;
+      return dst_was_invalidated ? fill_to_fill_split_range(s, inst) : false;
 
    s.shader_stats.fill_count -= num_tmp;
 
@@ -241,6 +441,9 @@ propagate_fill_to_fill(brw_shader &s, brw_inst *inst, brw_inst **tmp)
          generate_mov(s, scan_inst, inst_dst);
       }
    }
+
+   if (dst_was_invalidated)
+      fill_to_fill_split_range(s, inst);
 
    return true;
 }
