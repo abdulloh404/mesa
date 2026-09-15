@@ -321,16 +321,16 @@ tu_blend_state_is_dual_src(const struct vk_color_blend_state *cb)
 }
 
 enum ir3_push_consts_type
-tu_push_consts_type(const struct tu_pipeline_layout *layout,
+tu_push_consts_type(const struct tu_push_constant_range *range,
                     const struct ir3_compiler *compiler)
 {
-   if (!layout->push_constant_size)
+   if (!range->dwords)
       return IR3_PUSH_CONSTS_NONE;
 
    if (TU_DEBUG(PUSH_CONSTS_PER_STAGE))
       return IR3_PUSH_CONSTS_PER_STAGE;
 
-   if (tu6_shared_constants_enable(layout, compiler)) {
+   if (tu6_shared_constants_enable(range, compiler)) {
       return IR3_PUSH_CONSTS_SHARED;
    } else {
       if (compiler->gen >= 7) {
@@ -2275,8 +2275,6 @@ tu_pipeline_builder_parse_layout(struct tu_pipeline_builder *builder,
          for (unsigned j = 0; j < library->num_sets; j++) {
             builder->layout.set[j].layout = library->layouts[j];
          }
-
-         builder->layout.push_constant_size = library->push_constant_size;
       }
 
       tu_pipeline_layout_init(&builder->layout);
@@ -2291,7 +2289,6 @@ tu_pipeline_builder_parse_layout(struct tu_pipeline_builder *builder,
          if (library->layouts[i])
             vk_descriptor_set_layout_ref(&library->layouts[i]->vk);
       }
-      library->push_constant_size = builder->layout.push_constant_size;
    }
 }
 
@@ -2363,7 +2360,19 @@ tu_emit_program_state(struct tu_cs *sub_cs,
          &shaders[i]->const_state.push_consts;
       if (push_consts->type == IR3_PUSH_CONSTS_SHARED ||
           push_consts->type == IR3_PUSH_CONSTS_SHARED_PREAMBLE) {
-         prog->shared_consts = *push_consts;
+         if (prog->shared_consts.dwords != 0) {
+            /* Combine the ranges. */
+            unsigned lo = MIN2(prog->shared_consts.lo_dwords,
+                               push_consts->lo_dwords);
+            unsigned dwords =
+               MAX2(prog->shared_consts.lo_dwords +
+                    prog->shared_consts.dwords,
+                    push_consts->lo_dwords + push_consts->dwords) - lo;
+            prog->shared_consts.lo_dwords = lo;
+            prog->shared_consts.dwords = dwords;
+         } else {
+            prog->shared_consts = *push_consts;
+         }
       }
 
       if (variants[i]->info.uses_ray_intersection)

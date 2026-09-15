@@ -538,8 +538,6 @@ tu_pipeline_layout_init(struct tu_pipeline_layout *layout)
          blake3_update_descriptor_set_layout(&ctx, layout->set[s].layout);
    }
    _mesa_blake3_update(&ctx, &layout->num_sets, sizeof(layout->num_sets));
-   _mesa_blake3_update(&ctx, &layout->push_constant_size,
-                     sizeof(layout->push_constant_size));
    _mesa_blake3_final(&ctx, layout->blake3);
 }
 
@@ -571,16 +569,6 @@ tu_CreatePipelineLayout(VkDevice _device,
       if (set_layout)
          vk_descriptor_set_layout_ref(&set_layout->vk);
    }
-
-   layout->push_constant_size = 0;
-
-   for (unsigned i = 0; i < pCreateInfo->pushConstantRangeCount; ++i) {
-      const VkPushConstantRange *range = pCreateInfo->pPushConstantRanges + i;
-      layout->push_constant_size =
-         MAX2(layout->push_constant_size, range->offset + range->size);
-   }
-
-   layout->push_constant_size = align(layout->push_constant_size, 16);
 
    tu_pipeline_layout_init(layout);
 
