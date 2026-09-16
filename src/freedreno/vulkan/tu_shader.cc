@@ -1725,107 +1725,109 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
                       push_consts_vec4, offset_align_vec4);
    }
 
-   bool unknown_dynamic_size = false;
-   bool unknown_dynamic_offset = false;
-   for (unsigned i = 0; i < layout->num_sets; i++) {
-      if (tu_shader->dynamic_descriptor_sizes[i] == -1) {
-         unknown_dynamic_size = true;
-      } else if (unknown_dynamic_size &&
-                 tu_shader->dynamic_descriptor_sizes[i] > 0) {
-         /* If there is an unknown size followed by a known size, then we may
-          * need to dynamically determine the offset when linking.
-          */
-         unknown_dynamic_offset = true;
-      }
-   }
-
-   if (unknown_dynamic_offset) {
-      const_state->dynamic_offset_loc =
-         const_allocs->max_const_offset_vec4 * 4;
-      assert(dev->physical_device->reserved_set_idx >= 0);
-      ir3_const_alloc(
-         const_allocs, IR3_CONST_ALLOC_DYN_DESCRIPTOR_OFFSET,
-         DIV_ROUND_UP(dev->physical_device->reserved_set_idx, 4), 1);
-   } else {
-      const_state->dynamic_offset_loc = UINT32_MAX;
-   }
-
-   /* Reserve space for inline uniforms, so we can always load them from
-    * constants and not setup a UBO descriptor for them.
-    */
-   size_t ldgk_consts = 0;
-   bool use_ldg_k =
-      dev->physical_device->info->props.load_inline_uniforms_via_preamble_ldgk;
-   for (unsigned set = 0; set < layout->num_sets; set++) {
-      const struct tu_descriptor_set_layout *desc_layout =
-         layout->set[set].layout;
-
-      if (!desc_layout || !desc_layout->has_inline_uniforms)
-         continue;
-
-      for (unsigned b = 0; b < desc_layout->binding_count; b++) {
-         const struct tu_descriptor_set_binding_layout *binding =
-            &desc_layout->binding[b];
-
-         if (binding->type != VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK)
-            continue;
-         if (!(binding->shader_stages &
-               mesa_to_vk_shader_stage(shader->info.stage)))
-            continue;
-
-         /* If we don't know the size at compile time due to a variable
-          * descriptor count, then with descriptor buffers we cannot know
-          * how much space the real inline uniform has. In this case we fall
-          * back to pushing the address and using ldg, which is slower than
-          * setting up a descriptor but setting up our own descriptor with
-          * descriptor_buffer is also painful and has to be done on the GPU
-          * and doesn't avoid the UBO getting pushed anyway and faulting if a
-          * out-of-bounds access is hidden behind an if and not dynamically
-          * executed. Given the small max size, there shouldn't be much reason
-          * to use variable size anyway.
-          */
-         bool push_address = !use_ldg_k && desc_layout->has_variable_descriptors &&
-            b == desc_layout->binding_count - 1;
-
-         if (push_address) {
-            perf_debug(dev,
-                       "falling back to ldg for variable-sized inline "
-                       "uniform block");
-         }
-
-         assert(const_state->num_inline_ubos < ARRAY_SIZE(const_state->ubos));
-         unsigned size_vec4 = push_address ? 1 : DIV_ROUND_UP(binding->size, 16);
-         const_state->ubos[const_state->num_inline_ubos++] =
-            (struct tu_inline_ubo) {
-               .base = set,
-               .offset = binding->offset,
-               .push_address = push_address,
-               .const_offset_vec4 =
-                  const_allocs->max_const_offset_vec4 + ldgk_consts,
-               .size_vec4 = size_vec4,
-            };
-
-         if (!use_ldg_k) {
-            ldgk_consts += align(size_vec4, dev->compiler->const_upload_unit);
+   if (layout) {
+      bool unknown_dynamic_size = false;
+      bool unknown_dynamic_offset = false;
+      for (unsigned i = 0; i < layout->num_sets; i++) {
+         if (tu_shader->dynamic_descriptor_sizes[i] == -1) {
+            unknown_dynamic_size = true;
+         } else if (unknown_dynamic_size &&
+                    tu_shader->dynamic_descriptor_sizes[i] > 0) {
+            /* If there is an unknown size followed by a known size, then we may
+             * need to dynamically determine the offset when linking.
+             */
+            unknown_dynamic_offset = true;
          }
       }
-   }
 
-   ir3_const_alloc(const_allocs, IR3_CONST_ALLOC_INLINE_UNIFORM_ADDRS, ldgk_consts, 1);
-
-   if (dev->physical_device->compiler_options.enable_ssbo_emulation) {
-      const_state->num_bindless_base_addresses = layout->num_sets;
-      const_state->bindless_base_const_offset_vec4 = const_allocs->max_const_offset_vec4;
-
-      if (dev->physical_device->reserved_set_idx >= 0) {
-         const_state->num_bindless_base_addresses =
-            MAX2(layout->num_sets,
-                 static_cast<unsigned>(dev->physical_device->reserved_set_idx) + 1);
+      if (unknown_dynamic_offset) {
+         const_state->dynamic_offset_loc =
+            const_allocs->max_const_offset_vec4 * 4;
+         assert(dev->physical_device->reserved_set_idx >= 0);
+         ir3_const_alloc(
+            const_allocs, IR3_CONST_ALLOC_DYN_DESCRIPTOR_OFFSET,
+            DIV_ROUND_UP(dev->physical_device->reserved_set_idx, 4), 1);
+      } else {
+         const_state->dynamic_offset_loc = UINT32_MAX;
       }
 
-      if (!dev->compiler->info->props.load_shader_consts_via_preamble) {
-         ir3_const_alloc(const_allocs, IR3_CONST_ALLOC_BINDLESS_BASE_ADDRS,
-                         DIV_ROUND_UP(const_state->num_bindless_base_addresses * 2, 4), 1);
+      /* Reserve space for inline uniforms, so we can always load them from
+       * constants and not setup a UBO descriptor for them.
+       */
+      size_t ldgk_consts = 0;
+      bool use_ldg_k =
+         dev->physical_device->info->props.load_inline_uniforms_via_preamble_ldgk;
+      for (unsigned set = 0; set < layout->num_sets; set++) {
+         const struct tu_descriptor_set_layout *desc_layout =
+            layout->set[set].layout;
+
+         if (!desc_layout || !desc_layout->has_inline_uniforms)
+            continue;
+
+         for (unsigned b = 0; b < desc_layout->binding_count; b++) {
+            const struct tu_descriptor_set_binding_layout *binding =
+               &desc_layout->binding[b];
+
+            if (binding->type != VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK)
+               continue;
+            if (!(binding->shader_stages &
+                  mesa_to_vk_shader_stage(shader->info.stage)))
+               continue;
+
+            /* If we don't know the size at compile time due to a variable
+             * descriptor count, then with descriptor buffers we cannot know
+             * how much space the real inline uniform has. In this case we fall
+             * back to pushing the address and using ldg, which is slower than
+             * setting up a descriptor but setting up our own descriptor with
+             * descriptor_buffer is also painful and has to be done on the GPU
+             * and doesn't avoid the UBO getting pushed anyway and faulting if a
+             * out-of-bounds access is hidden behind an if and not dynamically
+             * executed. Given the small max size, there shouldn't be much reason
+             * to use variable size anyway.
+             */
+            bool push_address = !use_ldg_k && desc_layout->has_variable_descriptors &&
+               b == desc_layout->binding_count - 1;
+
+            if (push_address) {
+               perf_debug(dev,
+                          "falling back to ldg for variable-sized inline "
+                          "uniform block");
+            }
+
+            assert(const_state->num_inline_ubos < ARRAY_SIZE(const_state->ubos));
+            unsigned size_vec4 = push_address ? 1 : DIV_ROUND_UP(binding->size, 16);
+            const_state->ubos[const_state->num_inline_ubos++] =
+               (struct tu_inline_ubo) {
+                  .base = set,
+                  .offset = binding->offset,
+                  .push_address = push_address,
+                  .const_offset_vec4 =
+                     const_allocs->max_const_offset_vec4 + ldgk_consts,
+                  .size_vec4 = size_vec4,
+               };
+
+            if (!use_ldg_k) {
+               ldgk_consts += align(size_vec4, dev->compiler->const_upload_unit);
+            }
+         }
+      }
+
+      ir3_const_alloc(const_allocs, IR3_CONST_ALLOC_INLINE_UNIFORM_ADDRS, ldgk_consts, 1);
+
+      if (dev->physical_device->compiler_options.enable_ssbo_emulation) {
+         const_state->num_bindless_base_addresses = layout->num_sets;
+         const_state->bindless_base_const_offset_vec4 = const_allocs->max_const_offset_vec4;
+
+         if (dev->physical_device->reserved_set_idx >= 0) {
+            const_state->num_bindless_base_addresses =
+               MAX2(layout->num_sets,
+                    static_cast<unsigned>(dev->physical_device->reserved_set_idx) + 1);
+         }
+
+         if (!dev->compiler->info->props.load_shader_consts_via_preamble) {
+            ir3_const_alloc(const_allocs, IR3_CONST_ALLOC_BINDLESS_BASE_ADDRS,
+                            DIV_ROUND_UP(const_state->num_bindless_base_addresses * 2, 4), 1);
+         }
       }
    }
 
@@ -4004,12 +4006,14 @@ tu_shader_create(struct tu_device *dev,
        key->read_only_input_attachments)
       shader->fs.read_only_input_attachments = true;
 
-   for (unsigned i = 0; i < layout->num_sets; i++) {
-      if (layout->set[i].layout) {
-         shader->dynamic_descriptor_sizes[i] =
-            layout->set[i].layout->dynamic_offset_size;
-      } else {
-         shader->dynamic_descriptor_sizes[i] = -1;
+   if (layout) {
+      for (unsigned i = 0; i < layout->num_sets; i++) {
+         if (layout->set[i].layout) {
+            shader->dynamic_descriptor_sizes[i] =
+               layout->set[i].layout->dynamic_offset_size;
+         } else {
+            shader->dynamic_descriptor_sizes[i] = -1;
+         }
       }
    }
 

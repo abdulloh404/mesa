@@ -58,6 +58,9 @@ static unsigned
 tu6_load_state_size(struct tu_pipeline *pipeline,
                     struct tu_pipeline_layout *layout)
 {
+   if (!layout)
+      return 0;
+
    const unsigned load_state_size = 4;
    unsigned size = 0;
    for (unsigned i = 0; i < layout->num_sets; i++) {
