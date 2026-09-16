@@ -985,17 +985,16 @@ tu_FreeDescriptorSets(VkDevice _device,
 
 template <chip CHIP>
 static void
-write_texel_buffer_descriptor_addr(uint32_t *dst,
-                                   const VkDescriptorAddressInfoEXT *buffer_info)
+write_texel_buffer_descriptor_addr(uint32_t *dst, VkFormat vk_format, uint64_t va, uint64_t range)
 {
-   if (!buffer_info || buffer_info->address == 0) {
+   if (!va) {
       memset(dst, 0, FDL6_TEX_CONST_DWORDS * sizeof(uint32_t));
    } else {
       uint8_t swiz[4] = { PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z,
                           PIPE_SWIZZLE_W };
       fdl6_buffer_view_init<CHIP>(dst,
-                                  vk_format_to_pipe_format(buffer_info->format),
-                                  swiz, buffer_info->address, buffer_info->range);
+                                  vk_format_to_pipe_format(vk_format),
+                                  swiz, va, range);
    }
 }
 
@@ -1053,18 +1052,18 @@ write_emulated_texel_buffer_descriptor_common(uint32_t *dst,
 template <chip CHIP>
 static void
 write_emulated_texel_buffer_descriptor_addr(
-   uint32_t *dst, const VkDescriptorAddressInfoEXT *buffer_info)
+   uint32_t *dst, VkFormat vk_format, uint64_t va, uint64_t range)
 {
-   if (!buffer_info || buffer_info->address == 0) {
+   if (!va) {
       memset(dst, 0, FDL6_TEX_CONST_DWORDS * sizeof(uint32_t));
       return;
    }
 
-   enum pipe_format format = vk_format_to_pipe_format(buffer_info->format);
+   enum pipe_format format = vk_format_to_pipe_format(vk_format);
    uint32_t blocksize_B = util_format_get_blocksize(format);
-   uint32_t elements = blocksize_B ? (buffer_info->range / blocksize_B) : 0;
+   uint32_t elements = blocksize_B ? (range / blocksize_B) : 0;
    write_emulated_texel_buffer_descriptor_common<CHIP>(
-      dst, format, buffer_info->address, elements);
+      dst, format, va, elements);
 }
 
 static void
@@ -1115,8 +1114,7 @@ buffer_info_to_address(const VkDescriptorBufferInfo *buffer_info)
 template <chip CHIP>
 static void
 write_buffer_descriptor_addr(const struct tu_device *device,
-                             uint32_t *dst,
-                             const VkDescriptorAddressInfoEXT *buffer_info)
+                             uint32_t *dst, uint64_t va, uint64_t range)
 {
    const struct fd_dev_info *info = device->physical_device->info;
    /* This prevents any misconfiguration, but 16-bit descriptor capable of both
@@ -1136,15 +1134,12 @@ write_buffer_descriptor_addr(const struct tu_device *device,
       COND(info->props.storage_8bit, 1);
    memset(dst, 0, num_descriptors * FDL6_TEX_CONST_DWORDS * sizeof(uint32_t));
 
-   if (!buffer_info || buffer_info->address == 0)
+   if (!va)
       return;
 
    enum fdl_ssbo_emulation_mode ssbo_emulation_mode =
       device->physical_device->compiler_options.enable_ssbo_emulation ?
       FDL_SSBO_EMULATION_ENABLED : FDL_SSBO_EMULATION_DISABLED;
-
-   uint64_t va = buffer_info->address;
-   uint32_t range = buffer_info->range;
 
    if (info->props.storage_16bit) {
       fdl6_buffer_view_init<CHIP>(dst, PIPE_FORMAT_R16_UINT, tu_swiz(X, Y, Z, W), va, range, 1, ssbo_emulation_mode);
@@ -1172,23 +1167,16 @@ write_buffer_descriptor(const struct tu_device *device,
                         const VkDescriptorBufferInfo *buffer_info)
 {
    VkDescriptorAddressInfoEXT addr = buffer_info_to_address(buffer_info);
-   write_buffer_descriptor_addr<CHIP>(device, dst, &addr);
+   write_buffer_descriptor_addr<CHIP>(device, dst, addr.address, addr.range);
 }
 
 static void
-write_ubo_descriptor_addr(uint32_t *dst,
-                          const VkDescriptorAddressInfoEXT *buffer_info)
+write_ubo_descriptor_addr(uint32_t *dst, uint64_t va, uint64_t range)
 {
-   if (!buffer_info) {
-      dst[0] = dst[1] = 0;
-      return;
-   }
-
-   uint64_t va = buffer_info->address;
    /* The HW range is in vec4 units */
-   uint32_t range = va ? DIV_ROUND_UP(buffer_info->range, 16) : 0;
+   uint32_t hw_range = va ? DIV_ROUND_UP(range, 16) : 0;
    dst[0] = A6XX_UBO_0_BASE_LO(va);
-   dst[1] = A6XX_UBO_1_BASE_HI(va >> 32) | A6XX_UBO_1_SIZE(range);
+   dst[1] = A6XX_UBO_1_BASE_HI(va >> 32) | A6XX_UBO_1_SIZE(hw_range);
 
    for (unsigned i = 2; i < FDL6_TEX_CONST_DWORDS; i++)
       dst[i] = 0;
@@ -1198,7 +1186,7 @@ static void
 write_ubo_descriptor(uint32_t *dst, const VkDescriptorBufferInfo *buffer_info)
 {
    VkDescriptorAddressInfoEXT addr = buffer_info_to_address(buffer_info);
-   write_ubo_descriptor_addr(dst, &addr);
+   write_ubo_descriptor_addr(dst, addr.address, addr.range);
 }
 
 static void
@@ -1257,14 +1245,12 @@ write_combined_image_sampler_descriptor(uint32_t *dst,
 
    if (immutable_sampler_has_subsampled_bit) {
       VK_FROM_HANDLE(tu_image_view, iview, image_info->imageView);
-      VkDescriptorAddressInfoEXT info = {
-         .address = iview->image->iova +
-            iview->image->subsampled_metadata_offset +
-            iview->vk.base_array_layer * sizeof(struct tu_subsampled_metadata),
-         .range =
-            iview->vk.layer_count * sizeof(struct tu_subsampled_metadata),
-      };
-      write_ubo_descriptor_addr(dst + 2 * FDL6_TEX_CONST_DWORDS, &info);
+      uint64_t va = iview->image->iova +
+         iview->image->subsampled_metadata_offset +
+         iview->vk.base_array_layer * sizeof(struct tu_subsampled_metadata);
+      uint64_t range =
+         iview->vk.layer_count * sizeof(struct tu_subsampled_metadata);
+      write_ubo_descriptor_addr(dst + 2 * FDL6_TEX_CONST_DWORDS, va, range);
    }
 }
 
@@ -1317,22 +1303,40 @@ tu_GetDescriptorEXT(
    uint32_t *dest = static_cast<uint32_t *>(pDescriptor);
 
    switch (pDescriptorInfo->type) {
-   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-      write_ubo_descriptor_addr(dest, pDescriptorInfo->data.pUniformBuffer);
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: {
+      uint64_t va = pDescriptorInfo->data.pUniformBuffer ?
+         pDescriptorInfo->data.pUniformBuffer->address : 0;
+      uint64_t range = pDescriptorInfo->data.pUniformBuffer ?
+         pDescriptorInfo->data.pUniformBuffer->range : 0;
+      write_ubo_descriptor_addr(dest, va, range);
       break;
-   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-      write_buffer_descriptor_addr<CHIP>(device, dest, pDescriptorInfo->data.pStorageBuffer);
+   }
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: {
+      uint64_t va = pDescriptorInfo->data.pStorageBuffer ?
+         pDescriptorInfo->data.pStorageBuffer->address : 0;
+      uint64_t range = pDescriptorInfo->data.pStorageBuffer ?
+         pDescriptorInfo->data.pStorageBuffer->range : 0;
+      write_buffer_descriptor_addr<CHIP>(device, dest, va, range);
       break;
+   }
    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
-   case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+   case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: {
+      uint64_t va = pDescriptorInfo->data.pUniformTexelBuffer ?
+         pDescriptorInfo->data.pUniformTexelBuffer->address : 0;
+      uint64_t range = pDescriptorInfo->data.pUniformTexelBuffer ?
+         pDescriptorInfo->data.pUniformTexelBuffer->range : 0;
+      VkFormat format = pDescriptorInfo->data.pUniformTexelBuffer ?
+         pDescriptorInfo->data.pUniformTexelBuffer->format :
+         VK_FORMAT_UNDEFINED;
       if (device->physical_device->compiler_options.enable_texel_buffer_emulation) {
          write_emulated_texel_buffer_descriptor_addr<CHIP>(
-            dest, pDescriptorInfo->data.pUniformTexelBuffer);
+            dest, format, va, range);
       } else {
          write_texel_buffer_descriptor_addr<CHIP>(
-            dest, pDescriptorInfo->data.pUniformTexelBuffer);
+            dest, format, va, range);
       }
       break;
+   }
    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
       write_image_descriptor(dest, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
                              pDescriptorInfo->data.pSampledImage);
