@@ -83,7 +83,8 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
       last_internal_node_min_child_count = 3;
 
    /* See CalcAccelStructInternalNodeCount (gpurt). */
-   uint32_t internal_count = (state->leaf_node_count * internal_node_max_child_count) /
+   /* max_leaf_node_count: leaves room for triangle-split duplicates. */
+   uint32_t internal_count = (state->max_leaf_node_count * internal_node_max_child_count) /
                                 (last_internal_node_min_child_count * (internal_node_max_child_count - 1)) +
                              1;
 
@@ -123,7 +124,7 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
    uint32_t internal_node_size =
       radv_use_bvh8(pdev) ? sizeof(struct radv_gfx12_box_node) : sizeof(struct radv_bvh_box32_node);
 
-   uint32_t hw_leaf_node_count = state->leaf_node_count;
+   uint32_t hw_leaf_node_count = state->max_leaf_node_count;
    if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
       hw_leaf_node_count = DIV_ROUND_UP(hw_leaf_node_count, 2);
 
@@ -214,6 +215,14 @@ radv_GetAccelerationStructureBuildSizesKHR(VkDevice _device, VkAccelerationStruc
                          &device->meta_state.accel_struct_build.build_args);
 }
 
+/* Default triangle-split budget for top-down PREFER_FAST_TRACE builds, as
+ * a percentage of the leaf count (RADV_TOPDOWN_SPLIT_BUDGET overrides;
+ * 0 disables splitting).  A generous cap: the alpha overlap gate keeps
+ * actual demand well below it on real content (single-digit percent of
+ * leaves), and unused budget only costs scratch/AS sizing, not build
+ * work. */
+#define RADV_TOPDOWN_SPLIT_BUDGET_DEFAULT 50
+
 static VkDeviceSize
 radv_get_as_size(VkDevice _device, const struct vk_acceleration_structure_build_state *state)
 {
@@ -279,6 +288,41 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
    if (state->build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR) {
       state->config.internal_type = VK_INTERNAL_BUILD_TYPE_HPLOC;
       state->config.u64_keys = true;
+   }
+
+   /* PREFER_FAST_TRACE asks for the best-quality tree at the cost of a
+    * slower build: use the top-down binned-SAH builder.  It needs the
+    * 32-bit (non-u64) keyvals and reads each instance's BLAS leaf count,
+    * which RADV stores in the AS header.  The > 4 gate mirrors the
+    * common code's leaf_count <= 4 -> LBVH selection: trivial builds
+    * gain nothing from SAH splits.
+    *
+    * Never override the UPDATE path: an update carries the original
+    * build's flags (incl. PREFER_FAST_TRACE), and turning a BLAS refit
+    * into a full topdown build would both destroy update performance
+    * and overflow the app's update-sized scratch with the full build
+    * layout.  (TLAS updates never reach UPDATE -- RADV services them as
+    * full rebuilds with full-size scratch, where topdown is fine.) */
+   if ((state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR) &&
+       state->leaf_node_count > 4 &&
+       state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE) {
+      state->config.internal_type = VK_INTERNAL_BUILD_TYPE_TOPDOWN;
+      state->config.u64_keys = false;
+
+      /* Triangle-split budget (% of the leaf count; the common code
+       * clears it for builds splitting cannot handle).  The gfx12/BVH8
+       * encode's leaf-offset bookkeeping is unaudited for duplicated
+       * leaves, so keep it to the BVH4 encode for now. */
+      if (!radv_use_bvh8(pdev) &&
+          !(state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_KHR)) {
+         static int32_t budget_pct = -1;
+         if (budget_pct < 0) {
+            const char *env = getenv("RADV_TOPDOWN_SPLIT_BUDGET");
+            budget_pct = env ? atoi(env) : RADV_TOPDOWN_SPLIT_BUDGET_DEFAULT;
+            budget_pct = CLAMP(budget_pct, 0, 100);
+         }
+         state->config.split_budget_percent = budget_pct;
+      }
    }
 
    state->config.build_flags = radv_default_build_flags(pdev);
@@ -589,6 +633,7 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
          .header = intermediate_header_addr,
          .output_bvh_offset = layout.bvh_offset,
          .leaf_node_count = state->leaf_node_count,
+         .max_leaf_node_count = state->max_leaf_node_count,
          .geometry_type = vk_get_as_geometry_type(state->build_info),
       };
       radv_bvh_build_set_args(commandBuffer, &args, sizeof(args));
@@ -596,7 +641,8 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       struct radv_dispatch_info dispatch = {
          .unaligned = true,
          .ordered = true,
-         .blocks = {MAX2(state->leaf_node_count, 1), 1, 1},
+         /* Enough threads for original + split-duplicated leaves. */
+         .blocks = {MAX2(state->max_leaf_node_count, 1), 1, 1},
       };
 
       radv_compute_dispatch(cmd_buffer, &dispatch);
@@ -660,8 +706,12 @@ radv_encode_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
 
       uint32_t header_update_size =
          offsetof(struct vk_ir_header, driver_internal) - offsetof(struct vk_ir_header, sync_data);
+      /* Batch compression also needs the driver_internal[] counters reset,
+       * but nothing past them: the top-down builder's td_* fields follow and
+       * header.comp still reads td_split_leaf_alloc after this update. */
       if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
-         header_update_size = sizeof(struct vk_ir_header) - offsetof(struct vk_ir_header, sync_data);
+         header_update_size = offsetof(struct vk_ir_header, driver_internal) + sizeof(header.driver_internal) -
+                              offsetof(struct vk_ir_header, sync_data);
 
       const uint8_t *update_data = ((const uint8_t *)&header + offsetof(struct vk_ir_header, sync_data));
       radv_update_memory_cp(cmd_buffer, intermediate_header_addr + offsetof(struct vk_ir_header, sync_data),
@@ -852,12 +902,30 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
 
       uint64_t intermediate_header_addr = state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
 
-      size_t base = offsetof(struct radv_accel_struct_header, compacted_size);
+      /* The size/dispatch-size fields before geometry_type are written by
+       * header.comp; the CPU only uploads the fields after them. */
+      const size_t base = offsetof(struct radv_accel_struct_header, geometry_type);
 
       struct acceleration_structure_layout layout;
       radv_get_acceleration_structure_layout(device, state, &layout);
 
-      base = offsetof(struct radv_accel_struct_header, geometry_type);
+      VkGeometryTypeKHR geometry_type = vk_get_as_geometry_type(state->build_info);
+
+      /* Only used for the triangle-split leaf slack, which is zero on GFX12
+       * (splitting is gated to the BVH4 encoder), so the GFX10.3 node sizes
+       * are fine here regardless of the BVH level. */
+      uint32_t leaf_node_size;
+      switch (geometry_type) {
+      case VK_GEOMETRY_TYPE_TRIANGLES_KHR:
+         leaf_node_size = sizeof(struct radv_bvh_triangle_node);
+         break;
+      case VK_GEOMETRY_TYPE_AABBS_KHR:
+         leaf_node_size = sizeof(struct radv_bvh_aabb_node);
+         break;
+      default:
+         leaf_node_size = sizeof(struct radv_bvh_instance_node);
+         break;
+      }
 
       struct header_args args = {
          .src = intermediate_header_addr,
@@ -866,6 +934,8 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
          .internal_nodes_offset = layout.internal_nodes_offset - layout.bvh_offset,
          .primitive_count = state->leaf_node_count,
          .type = state->build_info->type,
+         .max_leaf_node_count = state->max_leaf_node_count,
+         .leaf_node_size = leaf_node_size,
       };
       radv_bvh_build_set_args(commandBuffer, &args, sizeof(args));
 
@@ -878,23 +948,9 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
       header.instance_count =
          (state->build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR ? state->leaf_node_count : 0);
       header.leaf_node_offsets_offset = layout.leaf_node_offsets_offset;
-      header.compacted_size = layout.size;
-
-      header.copy_dispatch_size[0] = DIV_ROUND_UP(header.compacted_size, 16 * 64);
-      header.copy_dispatch_size[1] = 1;
-      header.copy_dispatch_size[2] = 1;
-
-      uint32_t blas_addrs_size = 0;
-      if (state->build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
-         blas_addrs_size = state->leaf_node_count * sizeof(uint64_t);
-
-      header.serialization_size =
-         header.compacted_size + align(sizeof(struct radv_accel_struct_serialization_header) + blas_addrs_size, 128);
-
-      header.size = header.serialization_size - sizeof(struct radv_accel_struct_serialization_header) - blas_addrs_size;
-
       header.build_flags = state->build_info->flags;
-      header.geometry_type = vk_get_as_geometry_type(state->build_info);
+      header.leaf_node_count = state->leaf_node_count;
+      header.geometry_type = geometry_type;
       header.geometry_count = state->build_info->geometryCount;
       header.type = state->build_info->type;
 
@@ -1193,11 +1249,21 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
    build_args->subgroup_size = 64;
    build_args->bvh_bounds_offset = offsetof(struct radv_accel_struct_header, aabb);
    build_args->root_flags_offset = offsetof(struct radv_accel_struct_header, root_flags);
+   build_args->leaf_count_offset = offsetof(struct radv_accel_struct_header, leaf_node_count);
+   /* 16 waves per CU fills the topdown builder's persistent main loop at its
+    * observed occupancy; matches the 1280 waves tuned on an 80-CU Navi 21. */
+   build_args->topdown_persistent_wg_count = pdev->info.num_cu * 16;
    build_args->propagate_cull_flags = pdev->info.gfx_level >= GFX11;
    build_args->emit_markers = device->sqtt.bo || device->utrace.context;
    build_args->has_update = true;
    build_args->morton_sort_workgroup_size = 512;
    build_args->morton_sort_kvs_per_thread = 2;
+
+   /* SBVH overlap gate (RADV_TOPDOWN_SPLIT_ALPHA; 0/unset = the common
+    * code's TD_SPLIT_EVAL_ALPHA default; a tiny positive value such as
+    * 1e-30 effectively disables the gate for A/B). */
+   const char *alpha_env = getenv("RADV_TOPDOWN_SPLIT_ALPHA");
+   build_args->topdown_split_alpha = alpha_env ? MAX2(strtof(alpha_env, NULL), 0.0f) : 0.0f;
 }
 
 VKAPI_ATTR void VKAPI_CALL

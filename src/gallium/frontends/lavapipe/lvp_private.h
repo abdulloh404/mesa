@@ -861,14 +861,18 @@ struct lvp_cmd_fill_buffer_addr {
 void
 lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediate_as_addr,
               VkDeviceAddress intermediate_header_addr, uint32_t leaf_count,
-              VkGeometryTypeKHR geometry_type);
+              uint32_t max_leaf_count, VkGeometryTypeKHR geometry_type, bool natural_order);
 
 struct lvp_cmd_encode_as {
    struct vk_acceleration_structure *dst;
    VkDeviceAddress intermediate_as_addr;
    VkDeviceAddress intermediate_header_addr;
    uint32_t leaf_count;
+   /* leaf_count plus the triangle-split budget: the IR internal-node
+    * region starts after this many leaf slots. */
+   uint32_t max_leaf_count;
    VkGeometryTypeKHR geometry_type;
+   bool natural_order;
 };
 
 enum {

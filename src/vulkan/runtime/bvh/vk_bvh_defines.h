@@ -105,6 +105,47 @@ struct vk_ir_header {
    uint32_t dst_leaf_node_offset;
    /* Additional fields for the driver to use during encode. */
    uint32_t driver_internal[6];
+
+   /* Persistent-warps task-pool counters (distributed header array with
+    * in-place slot reuse).
+    *   td_pool_in_flight  - in-flight task count; workers exit when 0.
+    *                        Seeded with 1 (root) by the init dispatch.
+    *
+    * Chunk-scratch slots are recycled via a free-list embedded in the pool
+    * (td_pool_chunk_scratch.alloc_state, scanned + CAS-claimed), so no
+    * central allocator counter is needed here.
+    *
+    * Work discovery is a spreading scan of the per-slot header array
+    * (pool_header[], I>0 == active) + a distributed atomicAdd claim on
+    * the chosen slot -- no single-queue head/tail contention on the hot
+    * path.  Slots are reused in place: store_task
+    * scans pool_header for a free (TD_POOL_EMPTY) slot and a completed
+    * task resets its header to EMPTY, all on the cold path. */
+   uint32_t td_pool_in_flight;
+
+   /* Active-leaf scene bounds for the task-pool topdown root, accumulated
+    * in the leaf pass (emulated-float, atomic min/max).  Let the root be
+    * seeded with its segment + centroid AABB and skip its Phase 0
+    * reduction -- the root is the only task that would otherwise need it
+    * (children get their bounds via parent->child propagation).  Gated by
+    * is_active so they match Phase 0's active-only semantics, separate
+    * from min_bounds/max_bounds (which are all-leaves, used by morton). */
+   int32_t td_root_seg_min[3];
+   int32_t td_root_seg_max[3];
+   int32_t td_root_centroid_min[3];
+   int32_t td_root_centroid_max[3];
+   uint32_t td_root_flags_and;
+
+   /* Remaining global triangle-split allowance for this build, seeded by
+    * the driver from the split budget (leaf_count * budget% -- the extra
+    * capacity every budget-scaled buffer was sized with).  Split-eval
+    * last-finishers claim their grant from it; transiently negative
+    * during concurrent claims (claimers return any over-claim), total
+    * grants never exceed the seed. */
+   int32_t td_split_budget;
+   /* Bump allocator for duplicated IR leaf nodes: the j-th split creates
+    * its right half at leaf index original_leaf_count + j. */
+   uint32_t td_split_leaf_alloc;
 };
 
 struct vk_ir_node {
@@ -431,15 +472,23 @@ TYPE(vk_prefix_scan_partition, 4);
 #define ROOT_FLAGS_OFFSET_ID 3
 #define MORTON_SORT_WORKGROUP_SIZE_ID 4
 #define MORTON_SORT_KVS_PER_THREAD_ID 5
+#define LEAF_COUNT_OFFSET_ID 6
 
 #define VK_BUILD_FLAG_ALWAYS_ACTIVE (1 << 0)
 #define VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS (1 << 1)
 #define VK_BUILD_FLAG_64BIT_KEYS (1 << 2)
 #define VK_BUILD_FLAG_HAS_QUADS (1 << 3)
-#define VK_BUILD_FLAG_COUNT 4
+#define VK_BUILD_FLAG_TOPDOWN (1 << 4)
+/* Top-down builder pipeline variant with the triangle-splitting machinery
+ * compiled in (enter/exit bin counters, the split-eval phase, the
+ * partition split path).  Builds with a zero split budget use the
+ * variant without it, whose codegen -- register allocation included --
+ * is unaffected by the splitting code. */
+#define VK_BUILD_FLAG_TOPDOWN_SPLITS (1 << 5)
+#define VK_BUILD_FLAG_COUNT 6
 
 #define VK_LEAF_BUILD_FLAGS (VK_BUILD_FLAG_ALWAYS_ACTIVE | VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | \
-                             VK_BUILD_FLAG_HAS_QUADS)
+                             VK_BUILD_FLAG_HAS_QUADS | VK_BUILD_FLAG_TOPDOWN)
 
 struct leaf_args {
    VOID_REF bvh;
@@ -533,6 +582,329 @@ struct id_prefix_sum_args {
    VOID_REF src_ids;
    VOID_REF dst_ids;
    REF(vk_prefix_scan_partition) prefix_scan_partitions;
+};
+
+/* Top-down sort-buffer entry.  The builder never morton-sorts, so the
+ * second word of the shared 8-byte sort-buffer slot carries the BRef's
+ * fixed primitive count instead of a morton key: the underlying BLAS's
+ * leaf count for a TLAS, 1 for a BLAS.  The SAH cost weights each BRef
+ * by num_prims, and the count rides along in the slot through every
+ * partition -- so no separate per-BRef array is needed.  Layout-
+ * compatible with key32_id_pair {id, key}. */
+struct td_bref {
+   uint32_t id;
+   uint32_t num_prims;
+};
+#ifdef VULKAN
+TYPE(td_bref, 4);
+#endif
+
+/* SAH bin: emulated-float AABBs (atomic min/max friendly), bin count,
+ * and per-bin primitive count.  Used by the SAH binning step both in
+ * LDS (single-WG) and in the per-task scratch slot (multi-WG). */
+#ifndef VULKAN
+typedef struct sah_bin sah_bin;
+#endif
+struct sah_bin {
+   int32_t aabb_min[3];
+   int32_t aabb_max[3];
+   uint32_t count;
+   uint32_t num_prims;
+   /* Bin of the ref's AABB min/max coordinate (same grid as count's
+    * centroid bin, clamped).  The straddler count at the boundary between
+    * bins k and k+1 is prefix(enter, k) - prefix(exit, k): refs whose box
+    * begins at or before k but ends after it.  Lets the binning
+    * last-finisher skip the split-eval phase when the chosen plane has no
+    * straddlers at all. */
+   uint32_t enter;
+   uint32_t exit;
+};
+
+/* Sentinel pool-slot index returned by find_and_claim in out_slot when no
+ * task was claimed (callers test the bool return, so the value is
+ * informational).  0xFFFFFFFF is safe because real slot indices are
+ * bounded by pool_size, which is bounded by sort_leaf_count. */
+#define TD_POOL_SLOT_INVALID 0xFFFFFFFFu
+
+/* Per-slot header states for the reuse scheme (pool_header is int32),
+ * following the Vinkler 2013 paper's "I <= -BIG_INT" empty range:
+ *   > 0                   - active task (== chunks claimable).
+ *   TD_POOL_LOCKED (0)    - paper's "locked" state.  Doubles as a
+ *                           drained/in-progress task (claims drive the
+ *                           header down to 0 or just below) and the
+ *                           transient "CAS-claimed for write, not yet
+ *                           published" marker.  Neither find_and_claim
+ *                           (acts on > 0) nor store_task (acts on the
+ *                           empty range) touches it, so the two uses
+ *                           never collide.
+ *   <= TD_POOL_EMPTY      - empty/free slot (a *range*, not a single
+ *                           value).  Stray decrements from late claimers
+ *                           on a slot freed in their scan->atomic window
+ *                           push the value MORE negative -- still in the
+ *                           empty range, still skipped by the scan, no
+ *                           corruption.  store_task reads the current
+ *                           value and CAS-claims it; if a concurrent
+ *                           stray bumped it, the CAS retries with the
+ *                           new value.
+ *
+ * Sizing -BIG_INT = -(1 << 30): all of (a) far below any drained value
+ * (a header drops by at most stray_count * max_batch, bounded by
+ * persistent_W * leaf_count, well under 2^30 for any realistic TLAS), so
+ * a drained task is never mistaken for empty; (b) far above INT32_MIN, so
+ * a slot already in the empty range absorbing further stray decrements
+ * cannot underflow. */
+#define TD_POOL_LOCKED 0
+#define TD_POOL_EMPTY  (-(1 << 30))
+
+/* Per-task entry in the persistent-warps task pool.  Contains the task
+ * descriptor (BRef segment + parent linkage) plus multi-phase chunk
+ * state.  Single-warp small tasks (count < threshold or scratch slot
+ * exhausted) set scratch_slot == TD_POOL_SCRATCH_SLOT_NONE; the worker
+ * processes all phases inline without consulting `phase`.
+ *
+ * Multi-chunk tasks cycle through TD_PHASE_BINNING → TD_PHASE_PARTITION,
+ * with TD_PHASE_SPLIT_EVAL in between when the task is a triangle-split
+ * candidate (splits pipeline variant, see topdown_taskpool.comp).  The
+ * SAH plane pick and the box-node/spawn work are small and folded into
+ * the binning and partition last-finishers respectively.  Each phase
+ * advance rewrites unfinished_chunks / phase and republishes the slot's
+ * header with the new claimable chunk count.
+ */
+struct td_pool_task {
+   uint32_t start;            /* start of this task's RANGE in the level's sort buffer */
+   uint32_t count;            /* valid BRef count within the range */
+   /* Range size (>= count).  The slack beyond count is empty space for
+    * triangle splitting to grow into (Ganestam-Doggett rebalancing: each
+    * child inherits a share of its parent's slack proportional to its ref
+    * count).  The valid refs sit contiguously at the FRONT of the range
+    * (a left child, written ascending by the parent's partition) or at
+    * the BACK (a right child, written descending) -- refs_at_back picks;
+    * dst writes always span the full range, front/back toward the middle. */
+   uint32_t space;
+   uint32_t refs_at_back;
+   uint32_t parent_id;        /* ir_node_id of the parent box node */
+   uint32_t child_index;      /* 0 or 1: which child slot of the parent */
+   uint32_t level;            /* tree level (picks src/dst ping-pong) */
+   uint32_t phase;            /* TD_PHASE_* (chunked phases) */
+   int32_t unfinished_chunks; /* decremented by finishers; last-to-zero advances */
+   uint32_t scratch_slot;     /* index into pool_chunk_scratch[], or _NONE */
+   /* Note: the claim counter lives in pool_header[slot] (the distributed
+    * header array), not here -- claimers atomicAdd that per-slot int. */
+   /* Parent->child bounds seed: every task's segment + centroid AABB and
+    * cull flags, so the worker never reduces them itself.  Written by the
+    * parent at spawn (from its partition-time per-child reduction: registers
+    * for an inline parent, scratch lc_/rc_ for a chunked parent) or by the
+    * root init (from the leaf pass's td_root_*).  Plain float -- one writer
+    * per slot, no atomics.  The chunked path reads seed_centroid_* for its
+    * bin coefficients, and seed_seg + seed_flags for the box node; the
+    * inline path reads all of them in place of its Stage-1 reduction. */
+   float seed_seg_min[3];
+   float seed_seg_max[3];
+   float seed_centroid_min[3];
+   float seed_centroid_max[3];
+   uint32_t seed_flags;
+};
+
+#define TD_POOL_SCRATCH_SLOT_NONE 0xFFFFFFFFu
+
+/* Lifecycle state of a chunk-scratch slot (td_pool_chunk_scratch.alloc_state)
+ * for the recycling free-list.  alloc_chunk_scratch_slot CAS-claims a FREE
+ * slot to BUSY; advance_phase_1 returns it to FREE once the task's children
+ * have copied out their propagated bounds. */
+#define TD_POOL_SCRATCH_FREE 0u
+#define TD_POOL_SCRATCH_BUSY 1u
+
+/* Fallback persistent-warps dispatch size (W) for the task-pool main
+ * loop, used when the driver leaves build_args.topdown_persistent_wg_count
+ * at 0.  The distributed pool scales with wave count, so W should be
+ * sized by the driver to fill the device (e.g. compute units x waves
+ * per unit); 1280 waves == an 80-CU GPU at 16 waves per CU at warp
+ * width 64.  The build is deadlock-free at any W. */
+#define TD_POOL_PERSISTENT_WG_COUNT_DEFAULT 1280
+
+/* Number of per-task scratch slots for the chunked phases.  Bounded by
+ * the count of tasks chunked at the same time; a task that finds no free
+ * scratch slot at spawn time falls back to single-warp processing.  Kept
+ * small -- each slot is one td_pool_chunk_scratch, recycled in place. */
+#define TD_POOL_SCRATCH_SLOTS 64
+
+/* Vinkler 2013 work-chunk model.  A work chunk is exactly one warp
+ * pass (subgroup_size BRefs), so a task of N BRefs is
+ * ceil(N / subgroup_size) chunks -- no chunk-size or max-chunk-count
+ * constant, the granularity is the hardware warp width.
+ *
+ * A warp claims a *batch* of N_w chunks per atomic decrement of the
+ * task header (Eq. 1):
+ *
+ *   N_w = clamp(total_chunks / W + 1,
+ *               TD_POOL_K_MIN, total_chunks)
+ *
+ * where W is the persistent-warp dispatch size
+ * (topdown_pool_args.persistent_wg_count), so a phase drains in ~W
+ * claim batches regardless of task size, while every persistent warp
+ * can pile onto a big near-root task.  K_MIN doubles as the inline shortcut threshold:
+ * a task that would have fewer than K_MIN chunks
+ * (< K_MIN * subgroup_size BRefs) skips the pool and runs single-warp.
+ * The paper uses 14; 3 was empirically faster here. */
+#define TD_POOL_K_MIN 3u
+
+/* Chunked task phases (td_pool_task.phase). */
+#define TD_PHASE_BINNING    0u
+#define TD_PHASE_SPLIT_EVAL 1u
+#define TD_PHASE_PARTITION  2u
+
+/* SBVH overlap gate (Stich et al. 2009 Sec. 4.5): the split-eval phase is
+ * only attempted when the chosen object split's children overlap by more
+ * than this fraction of the ROOT box's surface area (lambda = SA(B1 ^ B2)
+ * > alpha * SA(root)).  Overlap deep in the tree is small relative to the
+ * root and affects few rays, so most split attempts concentrate near the
+ * top, where they pay.  The paper found alpha = 1e-5 reaches practically
+ * all of the attainable SAH improvement across scenes.  A tiny positive
+ * value (e.g. 1e-30) effectively disables the gate: any task with
+ * straddlers has lambda > 0. */
+#define TD_SPLIT_EVAL_ALPHA 1e-5
+
+/* SAH bin count for the task-pool builder.  One bin per subgroup lane,
+ * capped at 32 (TD_POOL_MAX_BINS), so the lane-per-bin sweep in
+ * evaluate_sah_axis always maps a bin to a lane.
+ * The per-slot scratch bins[] (td_pool_chunk_scratch, below) is sized for
+ * TD_POOL_MAX_BINS so its layout is a compile-time constant the host can
+ * size with sizeof(); a narrow-subgroup build just leaves the upper bins
+ * untouched.  The LDS bins[] is sized to the active TD_POOL_BINS. */
+#define TD_POOL_MAX_BINS 32
+#ifdef VULKAN
+/* The min() builtin is not foldable into a constant-integer array size by
+ * glslang, but the MIN2 ternary (mirroring src/util/macros.h, which isn't
+ * in the shader include path) is -- so TD_POOL_BINS can size the LDS bins[]. */
+#ifndef MIN2
+#define MIN2(A, B) ((A) < (B) ? (A) : (B))
+#endif
+#define TD_POOL_BINS MIN2(SUBGROUP_SIZE, TD_POOL_MAX_BINS)
+
+#endif
+
+/* Per-task scratch slot for the chunked phases.  Holds only the chunked
+ * working state -- the task's OWN segment + centroid AABB and flags are NOT
+ * here; they live in the task descriptor's seed_* (filled by the parent or
+ * the root init), which the chunked phases read directly.  This slot holds:
+ *   - bins[BINS*3]: SAH bins, populated by binning via atomic min/max/add.
+ *   - split_axis/bin/force_median: written by the binning last-finisher.
+ *   - part_left/part_right: the single-pass partition's front/back
+ *     dst-offset cursors; their final values are the child sizes.
+ *   - lc_/rc_ child-bound accumulators: each chunk atomic-merges its
+ *     left/right subset's segment + centroid AABB and flags here, so the
+ *     partition last-finisher can write each child's seed (descriptor).
+ *
+ * The C side strides this pool with sizeof(struct td_pool_chunk_scratch)
+ * and the shader with the typed INDEX() macro (glslang computes the same
+ * layout from the struct), so no hand-summed size constant is needed.
+ */
+struct td_pool_chunk_scratch {
+   /* Slot lifecycle state for the recycling free-list: TD_POOL_SCRATCH_FREE
+    * or TD_POOL_SCRATCH_BUSY.  Recycled in place -- a completed task frees
+    * its slot in advance_phase_1, so over a build the pool serves far more
+    * chunked tasks than its TD_POOL_SCRATCH_SLOTS size. */
+   uint32_t alloc_state;
+   /* SAH bins (sah_bin = 32 B, TD_POOL_MAX_BINS * 3 = 96 entries = 3072 B).
+    * Sized for the max bin count; a narrow-subgroup build (TD_POOL_BINS <
+    * TD_POOL_MAX_BINS) touches only the first 3 * TD_POOL_BINS entries. */
+   sah_bin bins[TD_POOL_MAX_BINS * 3];
+   /* SAH split decision: set by the phase-0 last-finisher (advance_phase_0),
+    * read by the phase-1 partition chunks. */
+   uint32_t split_axis;
+   uint32_t split_bin;
+   uint32_t force_median;
+   /* Phase-1 single-pass partition cursors: left grows from the front,
+    * right from the back; final values are the child sizes. */
+   uint32_t part_left;
+   uint32_t part_right;
+   /* Phase-1 child-bound accumulators (parent->child AABB propagation):
+    * each chunk reduces its primitives' segment + centroid AABB and flags
+    * per side and atomic-merges here, so a chunked child can be seeded
+    * with its bounds at spawn time and skip its own Stage 1 bounds
+    * reduction.  Emulated-float for atomic min/max, like the phase-0 bins. */
+   int32_t lc_seg_min[3];
+   int32_t lc_seg_max[3];
+   int32_t lc_centroid_min[3];
+   int32_t lc_centroid_max[3];
+   uint32_t lc_flags_and;
+   int32_t rc_seg_min[3];
+   int32_t rc_seg_max[3];
+   int32_t rc_centroid_min[3];
+   int32_t rc_centroid_max[3];
+   uint32_t rc_flags_and;
+   /* Split-evaluation (TD_PHASE_SPLIT_EVAL) accumulators, valid only for
+    * tasks that run the eval phase (inited by advance_phase_0).  Six sets
+    * at the chosen plane, Ganestam-Doggett terminology: D = disjoint refs
+    * (AABB entirely on one side), O = straddling refs binned by midpoint
+    * side (their full AABBs), S = the two split-clipped halves of each
+    * straddler (each straddler contributes one AABB to BOTH sides; the
+    * splits variant is only built for triangle-only geometry, so every
+    * straddler is splittable).  Emulated-float for atomic min/max. */
+   int32_t se_dl_min[3];
+   int32_t se_dl_max[3];
+   int32_t se_dr_min[3];
+   int32_t se_dr_max[3];
+   int32_t se_ol_min[3];
+   int32_t se_ol_max[3];
+   int32_t se_or_min[3];
+   int32_t se_or_max[3];
+   int32_t se_sl_min[3];
+   int32_t se_sl_max[3];
+   int32_t se_sr_min[3];
+   int32_t se_sr_max[3];
+   uint32_t se_n_dl;
+   uint32_t se_n_dr;
+   uint32_t se_n_ol;      /* straddlers with midpoint left */
+   uint32_t se_n_or;
+   /* Split execution state for the partition phase: how many straddlers
+    * this task may actually split (claimed from the global
+    * td_split_budget by the split-eval last-finisher; 0 when eval was
+    * skipped, lost, or the budget ran dry) and the atomic consumption
+    * counter partition chunks claim slots from. */
+   uint32_t split_grant;
+   uint32_t split_taken;
+};
+
+#define VK_TOPDOWN_BUILD_FLAGS \
+   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_TOPDOWN_SPLITS)
+
+/* Push constants for the task-pool topdown shader:
+ * a pool of task descriptors (pool_tasks) and a parallel per-slot header
+ * array (pool_header, int32: I>0 == active, == chunks left for the
+ * current phase).  Work discovery is a spreading scan of pool_header;
+ * the claim is a distributed atomicAdd on the chosen slot -- the hot
+ * path has no shared head/tail.
+ * Slots are reused in place: store_task scans pool_header for a free
+ * (TD_POOL_EMPTY) slot, and completed tasks reset their header to EMPTY.
+ * Work discovery scans the whole pool [0, pool_size).  pool_size =
+ * leaf_count / 3: every stored task covers a disjoint segment of >= 3
+ * leaves (trivial children resolve inline at spawn and are never
+ * stored), so no bound or DFS bias is needed and the spreading scan can
+ * use the full frontier.
+ */
+struct topdown_pool_args {
+   REF(vk_ir_header) header;
+   VOID_REF bvh;                    /* IR nodes base address */
+   REF(td_bref) sort_buffer_0;
+   REF(td_bref) sort_buffer_1;
+   VOID_REF pool_tasks;             /* td_pool_task[pool_size] */
+   VOID_REF pool_header;            /* int32_t[pool_size], per-slot state */
+   VOID_REF pool_chunk_scratch;     /* td_pool_chunk_scratch[TD_POOL_SCRATCH_SLOTS] */
+   uint32_t internal_node_offset;
+   uint32_t ir_leaf_size;
+   uint32_t original_leaf_count;
+   uint32_t max_leaf_count;         /* original_leaf_count + split budget: capacity
+                                     * of the sort/IR-leaf buffers and the root
+                                     * task's range (space) */
+   uint32_t pool_size;
+   uint32_t init_mode;              /* 1 = init dispatch (clear headers, seed root); 0 = main build */
+   uint32_t persistent_wg_count;    /* W: workgroup count of the main-loop dispatch */
+   float split_alpha;               /* SBVH overlap gate: min child-overlap
+                                     * area as a fraction of the root box's
+                                     * surface area for split-eval to run
+                                     * (TD_SPLIT_EVAL_ALPHA when the driver
+                                     * passes 0) */
 };
 
 #endif

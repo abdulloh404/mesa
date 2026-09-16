@@ -88,6 +88,7 @@ struct radv_accel_struct_header {
    uint32_t leaf_node_offsets_offset;
    uint32_t build_flags;
    uint32_t type;
+   uint32_t leaf_node_count;
 };
 
 struct radv_bvh_triangle_node {
@@ -254,7 +255,8 @@ struct copy_args {
 };
 
 #define RADV_ENCODE_BUILD_FLAGS                                                                                        \
-   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_USE_BOX16 | RADV_BUILD_FLAG_NO_INFS)
+   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_USE_BOX16 |                         \
+    RADV_BUILD_FLAG_NO_INFS | VK_BUILD_FLAG_TOPDOWN)
 
 struct encode_args {
    VOID_REF intermediate_bvh;
@@ -262,12 +264,16 @@ struct encode_args {
    REF(vk_ir_header) header;
    uint32_t output_bvh_offset;
    uint32_t leaf_node_count;
+   /* leaf_node_count plus the triangle-split budget: the IR (and output)
+    * internal-node regions start after this many leaf slots, and split
+    * builds append duplicated leaves after the originals. */
+   uint32_t max_leaf_node_count;
    uint32_t geometry_type;
 };
 
 #define RADV_ENCODE_GFX12_BUILD_FLAGS                                                                                  \
    (VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES | RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES |     \
-    RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS)
+    RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS | VK_BUILD_FLAG_TOPDOWN)
 
 struct encode_gfx12_args {
    VOID_REF intermediate_bvh;
@@ -299,6 +305,10 @@ struct header_args {
    uint32_t internal_nodes_offset;
    uint32_t primitive_count;
    uint32_t type;
+   /* For computing the unused output leaf slots (triangle-split budget slack)
+    * that the encoder excluded from the allocated node offsets. */
+   uint32_t max_leaf_node_count;
+   uint32_t leaf_node_size;
 };
 
 #define RADV_UPDATE_BUILD_FLAGS (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | RADV_BUILD_FLAG_UPDATE_IN_PLACE)
