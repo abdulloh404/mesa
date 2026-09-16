@@ -351,10 +351,10 @@ util_make_fragment_passthrough_shader(struct pipe_context *pipe,
       assert(0);
       return NULL;
    }
-   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 #if 0
-   tgsi_dump(state.tokens, 0);
+   tgsi_dump(tokens, 0);
 #endif
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 
    return pipe->create_fs_state(pipe, &state);
 }
@@ -502,10 +502,10 @@ util_make_fs_blit_msaa_gen(struct pipe_context *pipe,
       assert(0);
       return NULL;
    }
-   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 #if 0
-   tgsi_dump(state.tokens, 0);
+   tgsi_dump(tokens, 0);
 #endif
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 
    return pipe->create_fs_state(pipe, &state);
 }
@@ -676,10 +676,10 @@ util_make_fs_blit_msaa_depthstencil(struct pipe_context *pipe,
       assert(0);
       return NULL;
    }
-   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 #if 0
-   tgsi_dump(state.tokens, 0);
+   tgsi_dump(tokens, 0);
 #endif
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
 
    return pipe->create_fs_state(pipe, &state);
 }
