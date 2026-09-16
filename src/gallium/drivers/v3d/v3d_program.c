@@ -30,11 +30,9 @@
 #include "util/hash_table.h"
 #include "util/u_upload_mgr.h"
 #include "util/u_dual_blend.h"
-#include "tgsi/tgsi_dump.h"
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_builder.h"
 #include "compiler/nir/nir_serialize.h"
-#include "nir/tgsi_to_nir.h"
 #include "compiler/v3d_compiler.h"
 #include "v3d_context.h"
 /* packets here are the same across V3D versions. */
@@ -328,8 +326,7 @@ v3d_nir_lower_textures(nir_shader *s)
 }
 
 static void *
-v3d_uncompiled_shader_create(struct pipe_context *pctx,
-                             enum pipe_shader_ir type, void *ir)
+v3d_uncompiled_shader_create(struct pipe_context *pctx, nir_shader *s)
 {
         struct v3d_context *v3d = v3d_context(pctx);
         struct v3d_uncompiled_shader *so = CALLOC_STRUCT(v3d_uncompiled_shader);
@@ -337,23 +334,6 @@ v3d_uncompiled_shader_create(struct pipe_context *pctx,
                 return NULL;
 
         so->program_id = v3d->next_uncompiled_program_id++;
-
-        nir_shader *s;
-
-        if (type == PIPE_SHADER_IR_NIR) {
-                /* The backend takes ownership of the NIR shader on state
-                 * creation.
-                 */
-                s = ir;
-        } else {
-                assert(type == PIPE_SHADER_IR_TGSI);
-
-                if (V3D_DBG(TGSI)) {
-                        mesa_logd("prog %d TGSI:", so->program_id);
-                        tgsi_dump(ir, 0);
-                }
-                s = tgsi_to_nir(ir, pctx->screen, false, false);
-        }
 
         if (s->info.stage == MESA_SHADER_KERNEL)
                 s->info.stage = MESA_SHADER_COMPUTE;
@@ -442,9 +422,7 @@ v3d_shader_state_create(struct pipe_context *pctx,
                         const struct pipe_shader_state *cso)
 {
         struct v3d_uncompiled_shader *so =
-                v3d_uncompiled_shader_create(pctx,
-                                             PIPE_SHADER_IR_NIR,
-                                             cso->nir);
+                v3d_uncompiled_shader_create(pctx, cso->nir);
 
         v3d_set_transform_feedback_outputs(so, &cso->stream_output);
 
@@ -1168,8 +1146,7 @@ static void *
 v3d_create_compute_state(struct pipe_context *pctx,
                          const struct pipe_compute_state *cso)
 {
-        return v3d_uncompiled_shader_create(pctx, PIPE_SHADER_IR_NIR,
-                                            cso->nir);
+        return v3d_uncompiled_shader_create(pctx, cso->nir);
 }
 
 static void

@@ -52,8 +52,6 @@ static const struct debug_named_value debug_control[] = {
           "Dump VIR during program compile" },
         { "nir",         V3D_DEBUG_NIR,
           "Dump NIR during program compile" },
-        { "tgsi",        V3D_DEBUG_TGSI,
-          "Dump TGSI during program compile (v3d only)" },
         /* `shaderdb` is *not* used by shader-db, but is here so that any other
          * game/app can dump its stats in the shader-db format, allowing them
          * to be compared using shader-db's report.py tool.
