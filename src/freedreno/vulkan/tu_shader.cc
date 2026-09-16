@@ -2091,32 +2091,53 @@ build_ssbo_global_addr(nir_builder *b,
                        nir_intrinsic_instr *bindless,
                        struct tu_shader *shader,
                        bool load_shader_consts_via_preamble,
+                       bool descriptor_heap,
                        const struct ir3_const_allocations *const_allocs)
 {
    nir_def *set_base;
 
-   if (load_shader_consts_via_preamble) {
-      set_base =
-         ir3_load_driver_ubo(b, 2, &shader->const_state.bindless_base_addrs_ubo,
-                             nir_intrinsic_desc_set(bindless) * 2);
-   } else {
-      const unsigned dword_base =
-         const_allocs->consts[IR3_CONST_ALLOC_BINDLESS_BASE_ADDRS].offset_vec4 *
-            4 +
-         nir_intrinsic_desc_set(bindless) * 2;
-
-      set_base =
-         nir_load_const_ir3(b, 2, 32, nir_imm_int(b, 0), .base = dword_base);
-   }
-
    nir_def *descriptor_offset = nir_iadd_imm(
       b, nir_imul_imm(b, bindless->src[0].ssa, FDL6_TEX_CONST_DWORDS * 4),
       11 * 4);
-   nir_def *descriptor_words = nir_load_global_offset(
-      b, 2, 32, nir_pack_64_2x32(b, set_base), descriptor_offset,
-      .access = static_cast<enum gl_access_qualifier>(
-         ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER | ACCESS_CAN_SPECULATE),
-      .align_mul = 4, .align_offset = 0);
+
+   nir_def *descriptor_words;
+   if (descriptor_heap) {
+      /* This happens after lowering load_resource_heap_data, so emulate what
+       * it does.
+       */
+      nir_def *heap_descriptor =
+         nir_bindless_resource_ir3(b, 32, nir_imm_int(b, 0),
+                                   .desc_set = TU_RESOURCE_HEAP_DATA_INDEX);
+
+      descriptor_words = nir_load_ssbo(b, 2, 32, heap_descriptor,
+                                       descriptor_offset,
+                                       .access = static_cast<enum gl_access_qualifier>(
+                                          ACCESS_NON_WRITEABLE |
+                                          ACCESS_CAN_SPECULATE |
+                                          ACCESS_CAN_REORDER),
+                                       .align_mul = 4,
+                                       .align_offset = 0);
+   } else {
+      if (load_shader_consts_via_preamble) {
+         set_base =
+            ir3_load_driver_ubo(b, 2, &shader->const_state.bindless_base_addrs_ubo,
+                                nir_intrinsic_desc_set(bindless) * 2);
+      } else {
+         const unsigned dword_base =
+            const_allocs->consts[IR3_CONST_ALLOC_BINDLESS_BASE_ADDRS].offset_vec4 *
+               4 +
+            nir_intrinsic_desc_set(bindless) * 2;
+
+         set_base =
+            nir_load_const_ir3(b, 2, 32, nir_imm_int(b, 0), .base = dword_base);
+      }
+
+      descriptor_words = nir_load_global_offset(
+         b, 2, 32, nir_pack_64_2x32(b, set_base), descriptor_offset,
+         .access = static_cast<enum gl_access_qualifier>(
+            ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER | ACCESS_CAN_SPECULATE),
+         .align_mul = 4, .align_offset = 0);
+   }
 
    return nir_pack_64_2x32(b, descriptor_words);
 }
@@ -2125,6 +2146,7 @@ struct lower_ssbo_address_size_state {
    struct tu_shader *shader;
    const struct ir3_const_allocations *const_allocs;
    bool load_shader_consts_via_preamble;
+   bool descriptor_heap;
 };
 
 static bool
@@ -2144,7 +2166,8 @@ lower_ssbo_address_size(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    if (intr->intrinsic == nir_intrinsic_load_ssbo_address) {
       nir_def *base = build_ssbo_global_addr(
          b, get_ssbo_bindless(intr), state->shader,
-         state->load_shader_consts_via_preamble, state->const_allocs);
+         state->load_shader_consts_via_preamble, state->descriptor_heap,
+         state->const_allocs);
       nir_def *offset = intr->src[1].ssa;
 
       nir_foreach_use_safe (use, &intr->def) {
@@ -4044,6 +4067,7 @@ tu_shader_create(struct tu_device *dev,
          .const_allocs = &const_allocs,
          .load_shader_consts_via_preamble =
             dev->compiler->info->props.load_shader_consts_via_preamble,
+         .descriptor_heap = key->descriptor_heap,
       };
       NIR_PASS(_, nir, tu_nir_lower_ssbo_address_size, &lower_ssbo_state);
    }
