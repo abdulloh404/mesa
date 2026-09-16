@@ -2331,8 +2331,10 @@ void
 tu6_emit_xs_constants(
    struct tu_cs *cs,
    mesa_shader_stage stage, /* xs->type, but xs may be NULL */
+   const struct ir3_driver_ubo *embedded_sampler_ubo,
    const struct ir3_shader_variant *xs,
-   uint64_t binary_iova)
+   uint64_t binary_iova,
+   uint64_t embedded_sampler_iova)
 {
    if (!xs)
       return;
@@ -2391,6 +2393,23 @@ tu6_emit_xs_constants(
                     static_cast<uint64_t>(A6XX_UBO_1_SIZE(size_vec4s)) << 32);
    }
 
+   if (embedded_sampler_ubo && embedded_sampler_ubo->idx != -1) {
+      tu_cs_emit_pkt7(cs, tu6_stage2opcode(stage), 5);
+      tu_cs_emit(cs,
+                 CP_LOAD_STATE6_0_DST_OFF(embedded_sampler_ubo->idx) |
+                 CP_LOAD_STATE6_0_STATE_TYPE(ST6_UBO)|
+                 CP_LOAD_STATE6_0_STATE_SRC(SS6_DIRECT) |
+                 CP_LOAD_STATE6_0_STATE_BLOCK(tu6_stage2shadersb(stage)) |
+                 CP_LOAD_STATE6_0_NUM_UNIT(1));
+      tu_cs_emit(cs, CP_LOAD_STATE6_1_EXT_SRC_ADDR(0));
+      tu_cs_emit(cs, CP_LOAD_STATE6_2_EXT_SRC_ADDR_HI(0));
+      int size_vec4s =
+         DIV_ROUND_UP(embedded_sampler_ubo->size, 4);
+      tu_cs_emit_qw(cs,
+                    embedded_sampler_iova |
+                    (uint64_t)A6XX_UBO_1_SIZE(size_vec4s) << 32);
+   }
+
    /* emit statically-known FS driver param */
    if (stage == MESA_SHADER_FRAGMENT && const_state->driver_params_ubo.size > 0) {
       uint32_t data[4] = {xs->info.subgroup_size, 0, 0, 0};
@@ -2438,8 +2457,10 @@ template <chip CHIP>
 static void
 tu6_emit_cs_config(struct tu_cs *cs,
                    const struct ir3_shader_variant *v,
+                   const struct ir3_driver_ubo *embedded_sampler_ubo,
                    const struct tu_pvtmem_config *pvtmem,
-                   uint64_t binary_iova)
+                   uint64_t binary_iova,
+                   uint64_t embedded_sampler_iova)
 {
    bool shared_consts_enable =
       ir3_const_state(v)->push_consts_type == IR3_PUSH_CONSTS_SHARED;
@@ -2452,7 +2473,8 @@ tu6_emit_cs_config(struct tu_cs *cs,
       tu6_emit_xs_config<CHIP>(crb, { .cs = v });
       tu6_emit_xs<CHIP>(crb, cs->device, MESA_SHADER_COMPUTE, v, pvtmem, binary_iova);
    }
-   tu6_emit_xs_constants(cs, MESA_SHADER_COMPUTE, v, binary_iova);
+   tu6_emit_xs_constants(cs, MESA_SHADER_COMPUTE, embedded_sampler_ubo, v, binary_iova,
+                         embedded_sampler_iova);
 
    tu_crb crb = cs->crb(0);
 
@@ -3092,12 +3114,15 @@ static void
 tu6_emit_variant(struct tu_cs *cs,
                  mesa_shader_stage stage,
                  const struct ir3_shader_variant *xs,
+                 const struct ir3_driver_ubo *embedded_sampler_ubo,
                  struct tu_pvtmem_config *pvtmem_config,
                  uint32_t view_mask,
-                 uint64_t binary_iova)
+                 uint64_t binary_iova,
+                 uint64_t embedded_sampler_iova)
 {
    if (stage == MESA_SHADER_COMPUTE) {
-      tu6_emit_cs_config<CHIP>(cs, xs, pvtmem_config, binary_iova);
+      tu6_emit_cs_config<CHIP>(cs, xs, embedded_sampler_ubo, pvtmem_config,
+                               binary_iova, embedded_sampler_iova);
       return;
    }
 
@@ -3125,7 +3150,8 @@ tu6_emit_variant(struct tu_cs *cs,
       UNREACHABLE("unknown shader stage");
    }
 
-   tu6_emit_xs_constants(cs, stage, xs, binary_iova);
+   tu6_emit_xs_constants(cs, stage, embedded_sampler_ubo, xs, binary_iova,
+                         embedded_sampler_iova);
 }
 
 static VkResult
@@ -3211,6 +3237,35 @@ tu_upload_variant(struct tu_cs *cs,
    return memory.iova;
 }
 
+/* Emit the embedded sampler UBO, which contains the heap index for each
+ * embedded sampler in the shader. This is in a UBO instead of baked into the
+ * shader, even though the embedded samplers are tied to the shader, so that
+ * shader cache save/restore can work.
+ */
+static uint64_t
+tu_upload_embedded_samplers(struct tu_cs *cs,
+                            const struct tu_shader *shader)
+{
+   struct tu_cs sub_cs;
+   if (shader->const_state.embedded_sampler_ubo.idx == -1)
+      return 0;
+
+   tu_cs_begin_sub_stream_aligned(cs, 
+      DIV_ROUND_UP(shader->const_state.embedded_sampler_ubo.size, 4), 4,
+      &sub_cs);
+
+   for (unsigned i = 0; i < shader->const_state.embedded_sampler_ubo.size;
+        i++) {
+      assert(i < shader->embedded_sampler_count);
+      tu_cs_emit(&sub_cs, shader->embedded_samplers[i]->index);
+   }
+
+   struct tu_cs_entry entry = tu_cs_end_sub_stream(cs, &sub_cs);
+   if (!entry.bo)
+      return 0;
+   return entry.bo->iova + entry.offset;
+}
+
 static VkResult
 tu_upload_shader(struct tu_device *dev,
                  struct tu_shader *shader)
@@ -3245,6 +3300,10 @@ tu_upload_shader(struct tu_device *dev,
       size += vpc_size;
       if (safe_const)
          size += vpc_size;
+   }
+
+   if (shader->const_state.embedded_sampler_ubo.idx != -1) {
+      size += shader->const_state.embedded_sampler_ubo.size;
    }
 
    pthread_mutex_lock(&dev->pipeline_mutex);
@@ -3299,6 +3358,10 @@ tu_upload_shader(struct tu_device *dev,
    uint64_t binning_iova = tu_upload_variant(&shader->cs, binning);
    uint64_t safe_const_iova = tu_upload_variant(&shader->cs, safe_const);
    uint64_t safe_const_binning_iova = tu_upload_variant(&shader->cs, safe_const_binning);
+   uint64_t embedded_sampler_iova = tu_upload_embedded_samplers(&shader->cs,
+                                                                shader);
+   const struct ir3_driver_ubo *embedded_sampler_ubo =
+      &shader->const_state.embedded_sampler_ubo;
 
    struct tu_cs sub_cs;
    tu_cs_begin_sub_stream(&shader->cs, xs_size +
@@ -3311,16 +3374,16 @@ tu_upload_shader(struct tu_device *dev,
          ? shader->view_mask : 0;
 
    TU_CALLX(dev, tu6_emit_variant)(
-      &sub_cs, shader->variant->type, shader->variant, &pvtmem_config,
-      hw_view_mask, iova);
+      &sub_cs, shader->variant->type, shader->variant, embedded_sampler_ubo, 
+      &pvtmem_config, hw_view_mask, iova, embedded_sampler_iova);
    shader->state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
 
    if (safe_const) {
       tu_cs_begin_sub_stream(&shader->cs, xs_size +
                              tu_xs_get_additional_cs_size_dwords(safe_const), &sub_cs);
       TU_CALLX(dev, tu6_emit_variant)(
-         &sub_cs, v->type, safe_const, &pvtmem_config, hw_view_mask,
-         safe_const_iova);
+         &sub_cs, v->type, safe_const, embedded_sampler_ubo, &pvtmem_config,
+         hw_view_mask, safe_const_iova, embedded_sampler_iova);
       shader->safe_const_state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
    }
 
@@ -3328,8 +3391,8 @@ tu_upload_shader(struct tu_device *dev,
       tu_cs_begin_sub_stream(&shader->cs, xs_size + vpc_size +
                              tu_xs_get_additional_cs_size_dwords(binning), &sub_cs);
       TU_CALLX(dev, tu6_emit_variant)(
-         &sub_cs, v->type, binning, &pvtmem_config, hw_view_mask,
-         binning_iova);
+         &sub_cs, v->type, binning, embedded_sampler_ubo, &pvtmem_config,
+         hw_view_mask, binning_iova, embedded_sampler_iova);
       /* emit an empty VPC */
       TU_CALLX(dev, tu6_emit_vpc)(&sub_cs, binning, NULL, NULL, NULL, NULL);
       shader->binning_state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
@@ -3339,8 +3402,9 @@ tu_upload_shader(struct tu_device *dev,
       tu_cs_begin_sub_stream(&shader->cs, xs_size + vpc_size +
          tu_xs_get_additional_cs_size_dwords(safe_const_binning), &sub_cs);
       TU_CALLX(dev, tu6_emit_variant)(
-         &sub_cs, v->type, safe_const_binning, &pvtmem_config, hw_view_mask,
-         safe_const_binning_iova);
+         &sub_cs, v->type, safe_const_binning, embedded_sampler_ubo,
+         &pvtmem_config, hw_view_mask, safe_const_binning_iova,
+         embedded_sampler_iova);
       /* emit an empty VPC */
       TU_CALLX(dev, tu6_emit_vpc)(&sub_cs, safe_const_binning, NULL, NULL, NULL, NULL);
       shader->safe_const_binning_state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
@@ -3419,6 +3483,7 @@ tu_shader_init(struct tu_device *dev, unsigned embedded_sampler_count,
    shader->const_state.dynamic_offsets_ubo.idx = -1;
    shader->const_state.inline_uniforms_ubo.idx = -1;
    shader->const_state.bindless_base_addrs_ubo.idx = -1;
+   shader->const_state.embedded_sampler_ubo.idx = -1;
 
    shader->embedded_sampler_count = embedded_sampler_count;
    shader->embedded_samplers = embedded_samplers;
@@ -4216,7 +4281,7 @@ tu_empty_shader_create(struct tu_device *dev,
 
    struct tu_cs sub_cs;
    tu_cs_begin_sub_stream(&shader->cs, 32, &sub_cs);
-   TU_CALLX(dev, tu6_emit_variant)(&sub_cs, stage, NULL, &pvtmem_config, 0, 0);
+   TU_CALLX(dev, tu6_emit_variant)(&sub_cs, stage, NULL, NULL, &pvtmem_config, 0, 0, 0);
    shader->state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
 
    *shader_out = shader;

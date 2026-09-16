@@ -57,6 +57,7 @@ struct tu_const_state
    struct ir3_driver_ubo dynamic_offsets_ubo;
    struct ir3_driver_ubo inline_uniforms_ubo;
    struct ir3_driver_ubo bindless_base_addrs_ubo;
+   struct ir3_driver_ubo embedded_sampler_ubo;
 };
 
 struct tu_shader
@@ -202,8 +203,10 @@ tu6_emit_xs(struct tu_crb &crb,
 void
 tu6_emit_xs_constants(struct tu_cs *cs,
                       mesa_shader_stage stage,
+                      const struct ir3_driver_ubo *embedded_sampler_ubo,
                       const struct ir3_shader_variant *xs,
-                      uint64_t binary_iova);
+                      uint64_t binary_iova,
+                      uint64_t embedded_sampler_iova);
 
 template <chip CHIP>
 void

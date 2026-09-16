@@ -1218,8 +1218,8 @@ r3d_common(struct tu_cmd_buffer *cmd, struct tu_cs *cs, enum r3d_type type,
       tu6_emit_xs<CHIP>(crb, cs->device, MESA_SHADER_FRAGMENT, fs, &pvtmem, fs_iova);
    }
 
-   tu6_emit_xs_constants(cs, MESA_SHADER_VERTEX, vs, vs_iova);
-   tu6_emit_xs_constants(cs, MESA_SHADER_FRAGMENT, fs, fs_iova);
+   tu6_emit_xs_constants(cs, MESA_SHADER_VERTEX, NULL, vs, vs_iova, 0);
+   tu6_emit_xs_constants(cs, MESA_SHADER_FRAGMENT, NULL, fs, fs_iova, 0);
 
    tu_cs_emit_regs(cs, PC_CNTL(CHIP));
    if (CHIP >= A7XX) {
