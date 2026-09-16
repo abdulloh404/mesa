@@ -19,30 +19,10 @@
 #include "util/u_upload_mgr.h"
 #include "util/u_math.h"
 #include "util/u_prim.h"
-#include "tgsi/tgsi_parse.h"
 
 #include "nir.h"
 #include "nir_builder.h"
-#include "nir/tgsi_to_nir.h"
 #include "sfn/sfn_nir.h"
-
-static void r600_tgsi_to_nir(struct pipe_context *ctx,
-                             struct r600_pipe_shader_selector *sel,
-                             unsigned mesa_shader_stage)
-{
-	const nir_shader_compiler_options *nir_options =
-		ctx->screen->nir_options[mesa_shader_stage];
-
-	sel->nir = tgsi_to_nir(sel->tokens, ctx->screen, true, false);
-
-	/* Lower int64 ops because we have some r600 built-in shaders that use it. */
-	if (nir_options->lower_int64_options) {
-		NIR_PASS(_, sel->nir, nir_lower_alu_to_scalar,
-			 r600_lower_to_scalar_instr_filter, NULL);
-		NIR_PASS(_, sel->nir, nir_lower_int64);
-	}
-	NIR_PASS(_, sel->nir, nir_lower_flrp, ~0, false);
-}
 
 static unsigned r600_get_ps_nr_cbufs(const struct nir_shader *nir)
 {
@@ -1238,26 +1218,13 @@ int r600_shader_select(struct pipe_context *ctx,
 }
 
 struct r600_pipe_shader_selector *r600_create_shader_state_tokens(struct pipe_context *ctx,
-								  const void *prog, enum pipe_shader_ir ir,
-								  unsigned mesa_shader_stage)
+								  nir_shader *nir, unsigned mesa_shader_stage)
 {
 	struct r600_pipe_shader_selector *sel = CALLOC_STRUCT(r600_pipe_shader_selector);
 
 	sel->type = mesa_shader_stage;
-	if (ir == PIPE_SHADER_IR_TGSI) {
-		sel->tokens = tgsi_dup_tokens((const struct tgsi_token *)prog);
-		glsl_type_singleton_init_or_ref();
-		r600_tgsi_to_nir(ctx, sel, mesa_shader_stage);
-		r600_cache_nir_selector_info(sel);
-		glsl_type_singleton_decref();
-		FREE(sel->tokens);
-		sel->tokens = NULL;
-		ir = PIPE_SHADER_IR_NIR;
-	} else if (ir == PIPE_SHADER_IR_NIR){
-		sel->nir = (nir_shader *)prog;
-		r600_cache_nir_selector_info(sel);
-	}
-	sel->ir_type = ir;
+	sel->nir = nir;
+	r600_cache_nir_selector_info(sel);
 	return sel;
 }
 
@@ -1266,7 +1233,7 @@ static void *r600_create_shader_state(struct pipe_context *ctx,
 			       unsigned mesa_shader_stage)
 {
 	struct r600_pipe_shader_selector *sel =
-		r600_create_shader_state_tokens(ctx, state->nir, PIPE_SHADER_IR_NIR, mesa_shader_stage);
+		r600_create_shader_state_tokens(ctx, state->nir, mesa_shader_stage);
 	
 	sel->so = state->stream_output;
 
@@ -1424,8 +1391,7 @@ void r600_delete_shader_selector(struct pipe_context *ctx,
 		p = c;
 	}
 
-	if (sel->ir_type == PIPE_SHADER_IR_NIR)
-		ralloc_free(sel->nir);
+	ralloc_free(sel->nir);
 	free(sel->nir_blob);
 	free(sel);
 }

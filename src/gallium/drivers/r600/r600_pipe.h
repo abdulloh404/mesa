@@ -339,7 +339,6 @@ struct r600_pipe_shader_selector_info {
 struct r600_pipe_shader_selector {
 	struct r600_pipe_shader *current;
 
-	struct tgsi_token       *tokens;
 	struct nir_shader       *nir;
 
 	size_t  nir_blob_size;
@@ -351,7 +350,6 @@ struct r600_pipe_shader_selector {
 	unsigned	num_shaders;
 
 	mesa_shader_stage	type;
-        enum pipe_shader_ir ir_type;
 
 	/* geometry shader properties */
 	enum mesa_prim	gs_output_prim;
@@ -1136,8 +1134,7 @@ void eg_dump_debug_state(struct pipe_context *ctx, FILE *f,
 			 unsigned flags);
 
 struct r600_pipe_shader_selector *r600_create_shader_state_tokens(struct pipe_context *ctx,
-								  const void *tokens,
-								  enum pipe_shader_ir,
+								  nir_shader *nir,
 								  unsigned mesa_shader_stage);
 int r600_shader_select(struct pipe_context *ctx,
 		       struct r600_pipe_shader_selector* sel,
