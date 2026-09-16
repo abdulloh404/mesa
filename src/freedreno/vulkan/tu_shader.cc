@@ -4030,11 +4030,6 @@ tu_shader_create(struct tu_device *dev,
 
    ir3_finalize_nir(dev->compiler, &nir_options, nir);
 
-   /* This has to happen after finalizing, so that we know the final bitsize
-    * after vectorizing.
-    */
-   NIR_PASS(_, nir, tu_nir_lower_ssbo_descriptor, dev);
-
    if (dev->physical_device->compiler_options.enable_ssbo_emulation) {
       nir_lower_ssbo_options options = {
          .native_offset = true,
@@ -4052,6 +4047,11 @@ tu_shader_create(struct tu_device *dev,
       };
       NIR_PASS(_, nir, tu_nir_lower_ssbo_address_size, &lower_ssbo_state);
    }
+
+   /* This has to happen after finalizing, so that we know the final bitsize
+    * after vectorizing.
+    */
+   NIR_PASS(_, nir, tu_nir_lower_ssbo_descriptor, dev);
 
    const struct ir3_shader_options options = {
       .api_wavesize = key->api_wavesize,
