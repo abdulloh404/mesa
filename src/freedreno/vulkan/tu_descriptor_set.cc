@@ -1227,6 +1227,17 @@ sampler_has_subsampled_bit(const struct tu_descriptor_update_template_sampler *s
 }
 
 static void
+write_subsampled_metadata(uint32_t *dst, const struct tu_image_view *iview)
+{
+   uint64_t va = iview->image->iova +
+      iview->image->subsampled_metadata_offset +
+      iview->vk.base_array_layer * sizeof(struct tu_subsampled_metadata);
+   uint64_t range =
+      iview->vk.layer_count * sizeof(struct tu_subsampled_metadata);
+   write_ubo_descriptor_addr(dst, va, range);
+}
+
+static void
 write_combined_image_sampler_descriptor(uint32_t *dst,
                                         VkDescriptorType descriptor_type,
                                         const VkDescriptorImageInfo *image_info,
@@ -1245,12 +1256,7 @@ write_combined_image_sampler_descriptor(uint32_t *dst,
 
    if (immutable_sampler_has_subsampled_bit) {
       VK_FROM_HANDLE(tu_image_view, iview, image_info->imageView);
-      uint64_t va = iview->image->iova +
-         iview->image->subsampled_metadata_offset +
-         iview->vk.base_array_layer * sizeof(struct tu_subsampled_metadata);
-      uint64_t range =
-         iview->vk.layer_count * sizeof(struct tu_subsampled_metadata);
-      write_ubo_descriptor_addr(dst + 2 * FDL6_TEX_CONST_DWORDS, va, range);
+      write_subsampled_metadata(dst + 2 * FDL6_TEX_CONST_DWORDS, iview);
    }
 }
 
