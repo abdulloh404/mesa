@@ -564,9 +564,6 @@ struct iris_uncompiled_shader {
    /* Whether shader uses atomic operations. */
    bool uses_atomic_load_store;
 
-   /** Size (in bytes) of the local (shared) data passed as kernel inputs */
-   unsigned kernel_shared_size;
-
    /** List of iris_compiled_shader variants */
    struct list_head variants;
 
