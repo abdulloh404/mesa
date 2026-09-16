@@ -38,7 +38,6 @@ pipe_shader_from_nir(struct pipe_context *pipe, nir_shader *nir)
    case MESA_SHADER_KERNEL: {
       struct pipe_compute_state compute = {
          .nir = nir,
-         .static_shared_mem = nir->info.shared_size,
       };
 
       return pipe->create_compute_state(pipe, &compute);

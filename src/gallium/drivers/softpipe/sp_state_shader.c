@@ -371,9 +371,9 @@ softpipe_create_compute_state(struct pipe_context *pipe,
 {
    struct sp_compute_shader *state = CALLOC_STRUCT(sp_compute_shader);
 
-   state->shader = *templ;
-
    nir_shader *s = templ->nir;
+
+   state->shared_size = s->info.shared_size;
 
    if (sp_debug & SP_DBG_CS)
       nir_print_shader(s, stderr);

@@ -1496,6 +1496,7 @@ static void *virgl_create_compute_state(struct pipe_context *ctx,
       .lower_fabs = true
    };
    nir_shader *s = state->nir;
+   unsigned shared_size = s->info.shared_size;
    tokens = nir_to_tgsi_options(s, vctx->base.screen, &options); /* takes ownership */
 
    void *new_tokens = virgl_tgsi_transform((struct virgl_screen *)vctx->base.screen, tokens, false);
@@ -1507,7 +1508,7 @@ static void *virgl_create_compute_state(struct pipe_context *ctx,
    handle = virgl_object_assign_handle();
    ret = virgl_encode_shader_state(vctx, handle, MESA_SHADER_COMPUTE,
                                    &so_info,
-                                   state->static_shared_mem,
+                                   shared_size,
                                    new_tokens);
 
    FREE((void *)tokens);

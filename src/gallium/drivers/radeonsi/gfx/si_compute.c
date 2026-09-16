@@ -151,11 +151,7 @@ void *si_create_compute_state_for_nir(struct pipe_context *ctx, nir_shader *nir,
 
 static void *si_create_compute_state(struct pipe_context *ctx, const struct pipe_compute_state *cso)
 {
-   nir_shader *nir = cso->nir;
-
-   nir->info.shared_size = cso->static_shared_mem;
-
-   return si_create_compute_state_for_nir(ctx, nir, MESA_SHADER_COMPUTE);
+   return si_create_compute_state_for_nir(ctx, cso->nir, MESA_SHADER_COMPUTE);
 }
 
 static void si_get_compute_state_info(struct pipe_context *ctx, void *state,

@@ -1447,8 +1447,7 @@ struct pipe_ml_device {
 
 struct pipe_compute_state
 {
-   struct nir_shader *nir;     /**< Compute program to be executed. */
-   unsigned static_shared_mem; /**< equal to info.shared_size, used for shaders passed as TGSI */
+   struct nir_shader *nir; /**< Compute program to be executed. */
 };
 
 struct pipe_compute_state_object_info

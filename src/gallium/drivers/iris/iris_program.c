@@ -3927,7 +3927,7 @@ iris_create_compute_state(struct pipe_context *ctx,
 
    struct iris_uncompiled_shader *ish =
       iris_create_uncompiled_shader(screen, nir, NULL);
-   ish->kernel_shared_size = state->static_shared_mem;
+   ish->kernel_shared_size = nir->info.shared_size;
 
    // XXX: disallow more than 64KB of shared variables
 

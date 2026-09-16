@@ -125,9 +125,8 @@ struct sp_so_state {
    struct pipe_stream_output_info base;
 };
 
-/** Subclass of pipe_compute_state */
 struct sp_compute_shader {
-   struct pipe_compute_state shader;
+   unsigned shared_size;
    struct tgsi_token *tokens;
    struct tgsi_shader_info info;
    int max_sampler;             /* -1 if no samplers */

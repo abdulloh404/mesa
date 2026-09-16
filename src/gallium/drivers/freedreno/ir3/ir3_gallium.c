@@ -324,7 +324,7 @@ ir3_shader_compute_state_create(struct pipe_context *pctx,
 {
    struct fd_context *ctx = fd_context(pctx);
    return ir3_shader_state_create_from_nir(ctx, cso->nir,
-                                           cso->static_shared_mem);
+                                           cso->nir->info.shared_size);
 }
 
 void *

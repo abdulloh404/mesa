@@ -713,7 +713,7 @@ nvc0_cp_state_create(struct pipe_context *pipe,
       return NULL;
    prog->type = MESA_SHADER_COMPUTE;
 
-   prog->cp.smem_size = cso->static_shared_mem;
+   prog->cp.smem_size = cso->nir->info.shared_size;
 
    prog->nir = cso->nir;
 

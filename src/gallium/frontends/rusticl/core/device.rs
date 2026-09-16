@@ -137,7 +137,7 @@ pub trait HelperContextWrapper {
         size: i32,
         rw: RWFlags,
     ) -> Option<PipeTransfer<'_>>;
-    fn create_compute_state(&self, nir: &NirShader, static_local_mem: u32) -> *mut c_void;
+    fn create_compute_state(&self, nir: &NirShader) -> *mut c_void;
     fn delete_compute_state(&self, cso: *mut c_void);
     fn compute_state_info(&self, state: *mut c_void) -> pipe_compute_state_object_info;
     fn compute_state_subgroup_size(&self, state: *mut c_void, block: &[u32; 3]) -> u32;
@@ -207,8 +207,8 @@ impl HelperContextWrapper for HelperContext<'_> {
         self.lock.buffer_map(res, offset, size, rw)
     }
 
-    fn create_compute_state(&self, nir: &NirShader, static_local_mem: u32) -> *mut c_void {
-        self.lock.create_compute_state(nir, static_local_mem)
+    fn create_compute_state(&self, nir: &NirShader) -> *mut c_void {
+        self.lock.create_compute_state(nir)
     }
 
     fn delete_compute_state(&self, cso: *mut c_void) {

@@ -713,7 +713,7 @@ panfrost_create_compute_state(struct pipe_context *pctx,
    memset(v, 0, sizeof *v);
 
    panfrost_shader_get(pctx->screen, &ctx->shaders, &ctx->descs, so,
-                       &ctx->base.debug, v, cso->static_shared_mem);
+                       &ctx->base.debug, v, cso->nir->info.shared_size);
 
    /* The NIR becomes invalid after this. For compute kernels, we never
     * need to access it again. Don't keep a dangling pointer around.

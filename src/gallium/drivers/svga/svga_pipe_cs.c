@@ -46,6 +46,8 @@ svga_create_compute_state(struct pipe_context *pipe,
    /* nir_to_tgsi requires lowered images */
    NIR_PASS(_, nir, gl_nir_lower_images, NULL, false);
 
+   cs->shared_mem_size = nir->info.shared_size;
+
    struct svga_shader *shader = &cs->base;
 
    shader->id = svga->debug.shader_id++;
@@ -66,8 +68,6 @@ svga_create_compute_state(struct pipe_context *pipe,
       /* Collect shader basic info */
       svga_tgsi_scan_shader(&cs->base);
    }
-
-   cs->shared_mem_size = templ->static_shared_mem;
 
    SVGA_STATS_TIME_POP(svga_sws(svga));
    return cs;

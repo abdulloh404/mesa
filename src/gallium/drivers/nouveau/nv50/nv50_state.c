@@ -826,7 +826,7 @@ nv50_cp_state_create(struct pipe_context *pipe,
 
    prog->nir = cso->nir;
 
-   prog->cp.smem_size = cso->static_shared_mem;
+   prog->cp.smem_size = cso->nir->info.shared_size;
 
    return (void *)prog;
 }
