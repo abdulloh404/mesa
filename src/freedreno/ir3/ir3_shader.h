@@ -972,7 +972,6 @@ struct ir3_shader_variant {
          enum gl_frag_depth_layout depth_layout;
       } fs;
       struct {
-         unsigned req_local_mem;
          bool force_linear_dispatch;
          bool round_robin_mode;
          bool writes_3d_image;
@@ -1056,7 +1055,6 @@ struct ir3_shader {
    union {
       /* for compute shaders: */
       struct {
-         unsigned req_local_mem;
          bool force_linear_dispatch;
       } cs;
       /* For vertex shaders: */
@@ -1113,7 +1111,7 @@ ir3_max_const_compute(const struct ir3_shader_variant *v,
                       const struct ir3_compiler *compiler)
 {
    unsigned lm_size = v->local_size_variable ? compiler->info->cs_shared_mem_size :
-      v->cs.req_local_mem;
+      v->shared_size;
 
    /* The LB is divided between consts and local memory. LB is split into
     * wave_granularity banks, to make it possible for different ALUs to access

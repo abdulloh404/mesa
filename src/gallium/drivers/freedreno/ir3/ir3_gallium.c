@@ -256,8 +256,7 @@ lower_scratch_to_scalar(nir_shader *nir)
 }
 
 static void *
-ir3_shader_state_create_from_nir(struct fd_context *ctx, nir_shader *nir,
-                                 uint32_t req_local_mem)
+ir3_shader_state_create_from_nir(struct fd_context *ctx, nir_shader *nir)
 {
    bool is_compute = nir->info.stage == MESA_SHADER_COMPUTE ||
                      nir->info.stage == MESA_SHADER_KERNEL;
@@ -293,9 +292,6 @@ ir3_shader_state_create_from_nir(struct fd_context *ctx, nir_shader *nir,
                               .real_wavesize = real_wavesize,
                           });
 
-   if (is_compute)
-      shader->cs.req_local_mem = req_local_mem;
-
    struct ir3_shader_state *hwcso = calloc(1, sizeof(*hwcso));
    util_queue_fence_init(&hwcso->ready);
    hwcso->shader = shader;
@@ -323,8 +319,7 @@ ir3_shader_compute_state_create(struct pipe_context *pctx,
                                 const struct pipe_compute_state *cso)
 {
    struct fd_context *ctx = fd_context(pctx);
-   return ir3_shader_state_create_from_nir(ctx, cso->nir,
-                                           cso->nir->info.shared_size);
+   return ir3_shader_state_create_from_nir(ctx, cso->nir);
 }
 
 void *
@@ -332,7 +327,7 @@ ir3_shader_state_create(struct pipe_context *pctx,
                         const struct pipe_shader_state *cso)
 {
    struct fd_context *ctx = fd_context(pctx);
-   return ir3_shader_state_create_from_nir(ctx, cso->nir, 0);
+   return ir3_shader_state_create_from_nir(ctx, cso->nir);
 }
 
 void
