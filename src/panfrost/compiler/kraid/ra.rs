@@ -86,7 +86,13 @@ impl Arena {
     /// Creates a new register arena for blend shaders
     pub fn new_blend(model: &dyn Model) -> Arena {
         let limit = 16 * 4;
-        Arena::from_reg_ranges(model, 0..limit, 0..0, limit as u8)
+        let reg_range = if model.arch() < 15 {
+            0..limit
+        } else {
+            let start = 2 * 4;
+            start..start + limit
+        };
+        Arena::from_reg_ranges(model, reg_range, 0..0, limit as u8)
     }
 
     /// Creates a new register arena by using bare register ranges
@@ -350,8 +356,11 @@ pub fn instr_clobbered_regs(model: &dyn Model, op: &Op) -> Vec<RegRef> {
     match op {
         Op::BlendCall(_) => {
             let link = model.preload_reg(PreloadReg::BlendReturnAddr).unwrap();
-            let lower16 = RegRef::new(0, RegRange::Regs(16));
-            vec![lower16, link]
+            let blend_arena = Arena::new_blend(model);
+            assert!(blend_arena.high_range.is_empty());
+            let blend_regs =
+                RegRef::from_byte_range(blend_arena.low_range).unwrap();
+            vec![blend_regs, link]
         }
         _ => Vec::new(),
     }
