@@ -267,7 +267,6 @@ struct draw_context
    bool guard_band_xy;
    bool guard_band_points_lines_xy;
 
-   bool dump_vs;
    bool identity_viewport;
    bool bypass_viewport;
 
