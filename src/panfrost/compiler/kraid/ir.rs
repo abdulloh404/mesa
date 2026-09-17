@@ -2197,6 +2197,7 @@ pub struct ShaderInfo {
     pub blend1_type: Option<DataType>,
     /// Is this a blend shader?
     pub is_blend: bool,
+    pub preserved_regs: u64,
 }
 
 impl ShaderInfo {
