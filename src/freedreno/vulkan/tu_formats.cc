@@ -812,6 +812,7 @@ tu_GetPhysicalDeviceImageFormatProperties2(
    VkSamplerYcbcrConversionImageFormatProperties *ycbcr_props = NULL;
    VkHostImageCopyDevicePerformanceQueryEXT *hic_props = NULL;
    VkImageCompressionPropertiesEXT *compression_props = NULL;
+   VkSubsampledImageFormatPropertiesEXT *subsampled_props = NULL;
    VkResult result;
 
    result = tu_get_image_format_properties(physical_device,
@@ -863,6 +864,9 @@ tu_GetPhysicalDeviceImageFormatProperties2(
          break;
       case VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_PROPERTIES_EXT:
          compression_props = static_cast<VkImageCompressionPropertiesEXT *>(s);
+         break;
+      case VK_STRUCTURE_TYPE_SUBSAMPLED_IMAGE_FORMAT_PROPERTIES_EXT:
+         subsampled_props = (VkSubsampledImageFormatPropertiesEXT *) s;
          break;
       default:
          break;
@@ -987,6 +991,10 @@ tu_GetPhysicalDeviceImageFormatProperties2(
       compression_props->imageCompressionFlags = ubwc_supported ?
          VK_IMAGE_COMPRESSION_DEFAULT_EXT :
          VK_IMAGE_COMPRESSION_DISABLED_EXT;
+   }
+
+   if (subsampled_props) {
+      subsampled_props->subsampledImageDescriptorCount = 2;
    }
 
    return VK_SUCCESS;
