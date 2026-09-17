@@ -1666,6 +1666,24 @@ shader_uses_push_consts(nir_shader *shader)
    return false;
 }
 
+static nir_mem_access_size_align
+push_const_size_align(nir_intrinsic_op intrin, uint8_t bytes,
+                 uint8_t bit_size, uint32_t align,
+                 uint32_t align_offset, bool offset_is_const,
+                 enum gl_access_qualifier access, const void *cb_data)
+{
+   align = nir_combined_align(align, align_offset);
+   assert(util_is_power_of_two_nonzero(align));
+
+   bit_size = 32;
+
+   return (nir_mem_access_size_align){
+      .num_components = MAX2(1, MIN2(DIV_ROUND_UP(bytes, 4), 4)),
+      .bit_size = 32,
+      .align = 4,
+      .shift = nir_mem_access_shift_method_scalar,
+   };
+}
 static bool
 tu_lower_io(nir_shader *shader, struct tu_device *dev,
             struct tu_shader *tu_shader,
@@ -4039,6 +4057,12 @@ tu_shader_create(struct tu_device *dev,
          }
       }
    }
+
+   nir_lower_mem_access_bit_sizes_options mem_bit_size_options = {
+      .callback = push_const_size_align,
+      .modes = nir_var_mem_push_const,
+   };
+   NIR_PASS(_, nir, nir_lower_mem_access_bit_sizes, &mem_bit_size_options);
 
    struct ir3_const_allocations const_allocs = {};
    NIR_PASS(_, nir, tu_lower_io, dev, shader, ir3_key, layout,
