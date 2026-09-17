@@ -6133,7 +6133,9 @@ vk2tu_access(VkAccessFlags2 flags, VkAccessFlags3KHR flags2,
    }
 
    if (gfx_read_access(flags, stages,
-                       VK_ACCESS_2_DESCRIPTOR_BUFFER_READ_BIT_EXT,
+                       VK_ACCESS_2_DESCRIPTOR_BUFFER_READ_BIT_EXT |
+                       VK_ACCESS_2_SAMPLER_HEAP_READ_BIT_EXT |
+                       VK_ACCESS_2_RESOURCE_HEAP_READ_BIT_EXT,
                        SHADER_STAGES)) {
       if (sparse_aliasing)
          mask |= TU_ACCESS_UCHE_INCOHERENT_READ;
