@@ -4565,6 +4565,25 @@ tu_BeginCommandBuffer(VkCommandBuffer commandBuffer,
             cmd_buffer->state.predication_active = cond_rend->conditionalRenderingEnable;
             break;
          }
+         case VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_DESCRIPTOR_HEAP_INFO_EXT: {
+            const VkCommandBufferInheritanceDescriptorHeapInfoEXT *heap_info =
+               (VkCommandBufferInheritanceDescriptorHeapInfoEXT *) ext;
+
+            /* Binding heaps doesn't immediately emit anything, only dirties
+             * descriptor state to be emitted when there is a draw, so we need
+             * to re-emit it here in the secondary in case there hasn't been a
+             * draw and it needs to be emitted.
+             */
+            if (heap_info->pResourceHeapBindInfo) {
+               TU_CALLX(cmd_buffer->device, tu_CmdBindResourceHeapEXT)(
+                  commandBuffer, heap_info->pResourceHeapBindInfo);
+            }
+            if (heap_info->pSamplerHeapBindInfo) {
+               tu_CmdBindSamplerHeapEXT(commandBuffer,
+                                        heap_info->pSamplerHeapBindInfo);
+            }
+            break;
+         }
          default:
             break;
          }
@@ -5144,6 +5163,72 @@ tu_CmdBindDescriptorBufferEmbeddedSamplers2EXT(
    }
 }
 
+VKAPI_ATTR void VKAPI_CALL
+tu_CmdBindSamplerHeapEXT(
+    VkCommandBuffer                 commandBuffer,
+    const VkBindHeapInfoEXT*        pBindInfo)
+{
+   VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
+
+   /* The HW has different bindless bases for compute and gfx, but the
+    * descriptor heap is shared.
+    */
+
+   for (unsigned i = 0; i < ARRAY_SIZE(cmd->descriptors); i++) {
+      struct tu_descriptor_state *desc_sets = &cmd->descriptors[i];
+
+      desc_sets->set_iova[TU_SAMPLER_HEAP_INDEX] =
+         pBindInfo->heapRange.address | BINDLESS_DESCRIPTOR_16B;
+      desc_sets->max_sets_bound =
+         MAX2(desc_sets->max_sets_bound, TU_SAMPLER_HEAP_INDEX + 1);
+
+      tu_dirty_desc_sets(cmd, (VkPipelineBindPoint)i);
+   }
+}
+
+template <chip CHIP>
+VKAPI_ATTR void VKAPI_CALL
+tu_CmdBindResourceHeapEXT(
+    VkCommandBuffer                 commandBuffer,
+    const VkBindHeapInfoEXT*        pBindInfo)
+{
+   VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
+
+   /* Allocate and fill the descriptor for loading heap data. */
+   struct tu_cs_memory memory;
+   VkResult result =
+      tu_cs_alloc(&cmd->sub_cs, 2, FDL6_TEX_CONST_DWORDS, &memory);
+   if (result != VK_SUCCESS) {
+      vk_command_buffer_set_error(&cmd->vk, result);
+      return;
+   }
+
+   tu_write_buffer_descriptor_addr<CHIP>(cmd->device,
+                                         memory.map,
+                                         pBindInfo->heapRange.address,
+                                         pBindInfo->heapRange.size);
+
+   for (unsigned i = 0; i < ARRAY_SIZE(cmd->descriptors); i++) {
+      struct tu_descriptor_state *desc_sets = &cmd->descriptors[i];
+
+      desc_sets->set_iova[TU_RESOURCE_HEAP_INDEX] =
+         pBindInfo->heapRange.address | BINDLESS_DESCRIPTOR_64B;
+      desc_sets->set_iova[TU_RESOURCE_HEAP_DATA_INDEX] =
+         memory.iova | BINDLESS_DESCRIPTOR_64B;
+      /* Embedded samplers can be used without a sampler heap, since we don't
+       * require any reserved space, but they require a resource heap since
+       * samplers can't be accessed alone. Set them here.
+       */
+      desc_sets->set_iova[TU_EMBEDDED_SAMPLER_HEAP_INDEX] =
+         cmd->device->embedded_sampler_bo->iova | BINDLESS_DESCRIPTOR_16B;
+      desc_sets->max_sets_bound =
+         MAX2(desc_sets->max_sets_bound, TU_EMBEDDED_SAMPLER_HEAP_INDEX + 1);
+
+      tu_dirty_desc_sets(cmd, (VkPipelineBindPoint)i);
+   }
+}
+TU_GENX(tu_CmdBindResourceHeapEXT);
+
 static VkResult
 tu_push_descriptor_set_update_layout(struct tu_device *device,
                                      struct tu_descriptor_set *set,
@@ -5430,6 +5515,16 @@ tu_CmdPushConstants2KHR(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
    memcpy(reinterpret_cast<char *>(cmd->push_constants) + pPushConstantsInfo->offset,
           pPushConstantsInfo->pValues, pPushConstantsInfo->size);
+   cmd->state.dirty |= TU_CMD_DIRTY_SHADER_CONSTS;
+}
+
+VKAPI_ATTR void VKAPI_CALL
+tu_CmdPushDataEXT(VkCommandBuffer commandBuffer,
+                  const VkPushDataInfoEXT *pPushDataInfo)
+{
+   VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
+   memcpy((char *) cmd->push_constants + pPushDataInfo->offset,
+          pPushDataInfo->data.address, pPushDataInfo->data.size);
    cmd->state.dirty |= TU_CMD_DIRTY_SHADER_CONSTS;
 }
 
