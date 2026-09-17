@@ -1383,6 +1383,126 @@ tu_GetDescriptorEXT(
 TU_GENX(tu_GetDescriptorEXT);
 
 template <chip CHIP>
+VKAPI_ATTR VkResult VKAPI_CALL
+tu_WriteSamplerDescriptorsEXT(
+    VkDevice                                _device,
+    uint32_t                                samplerCount,
+    const VkSamplerCreateInfo*              pSamplers,
+    const VkHostAddressRangeEXT*            pDescriptors)
+{
+   VK_FROM_HANDLE(tu_device, device, _device);
+
+   for (uint32_t i = 0; i < samplerCount; i++) {
+      uint32_t border_color_index = 0;
+
+      struct vk_sampler_state state;
+      vk_sampler_state_init(&state, &pSamplers[i]);
+
+      if (vk_border_color_is_custom(state.border_color)) {
+         const VkSamplerCustomBorderColorIndexCreateInfoEXT *border_color_info =
+            vk_find_struct_const(pSamplers[i].pNext,
+                                 SAMPLER_CUSTOM_BORDER_COLOR_INDEX_CREATE_INFO_EXT);
+         border_color_index = border_color_info->index;
+      }
+
+      tu_get_sampler_descriptor<CHIP>(device, &state, border_color_index,
+                                      (uint32_t *)pDescriptors[i].address);
+   }
+
+   return VK_SUCCESS;
+}
+TU_GENX(tu_WriteSamplerDescriptorsEXT);
+
+template <chip CHIP>
+VKAPI_ATTR VkResult VKAPI_CALL
+tu_WriteResourceDescriptorsEXT(
+    VkDevice                                _device,
+    uint32_t                                resourceCount,
+    const VkResourceDescriptorInfoEXT*      pResources,
+    const VkHostAddressRangeEXT*            pDescriptors)
+{
+   VK_FROM_HANDLE(tu_device, device, _device);
+
+   for (uint32_t i = 0; i < resourceCount; i++) {
+      uint32_t *dest = (uint32_t *)pDescriptors[i].address;
+      switch (pResources[i].type) {
+      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+      case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: {
+         uint64_t va = pResources[i].data.pAddressRange ?
+            pResources[i].data.pAddressRange->address : 0;
+         uint64_t range = pResources[i].data.pAddressRange ?
+            pResources[i].data.pAddressRange->size : 0;
+
+         if (pResources[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
+            write_ubo_descriptor_addr(dest, va, range);
+         } else if (pResources[i].type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
+            tu_write_buffer_descriptor_addr<CHIP>(device, dest, va, range);
+         } else {
+            uint32_t max_texel_elements = device->physical_device->info->props.max_texel_buffer_range_elements;
+            if (va == 0) {
+               write_accel_struct<CHIP>(dest, device->null_accel_struct_bo->iova, max_texel_elements);
+            } else {
+               write_accel_struct<CHIP>(dest, va, max_texel_elements);
+            }
+         }
+
+         break;
+      }
+      case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+      case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: {
+         uint64_t va = pResources[i].data.pTexelBuffer ?
+            pResources[i].data.pTexelBuffer->addressRange.address : 0;
+         uint64_t range = pResources[i].data.pTexelBuffer ?
+            pResources[i].data.pTexelBuffer->addressRange.size : 0;
+         VkFormat format = pResources[i].data.pTexelBuffer ?
+            pResources[i].data.pTexelBuffer->format : VK_FORMAT_UNDEFINED;
+         if (device->physical_device->compiler_options.enable_texel_buffer_emulation) {
+            write_emulated_texel_buffer_descriptor_addr<CHIP>(
+               dest, format, va, range);
+         } else {
+            write_texel_buffer_descriptor_addr<CHIP>(
+               dest, format, va, range);
+         }
+         break;
+      }
+      case VK_DESCRIPTOR_TYPE_SAMPLE_WEIGHT_IMAGE_QCOM:
+      case VK_DESCRIPTOR_TYPE_BLOCK_MATCH_IMAGE_QCOM:
+      case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+      case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+      case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT: {
+         if (!pResources[i].data.pImage) {
+            memset((void *)dest, 0, FDL6_TEX_CONST_DWORDS * sizeof(uint32_t));
+         } else {
+            struct tu_image_view iview = {};
+            tu_image_view_init(device, &iview, pResources[i].data.pImage->pView);
+            if (pResources[i].type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) {
+               memcpy((void *)dest, iview.view.storage_descriptor,
+                      FDL6_TEX_CONST_DWORDS * sizeof(uint32_t));
+            } else {
+               memcpy((void *)dest, iview.view.descriptor,
+                      FDL6_TEX_CONST_DWORDS * sizeof(uint32_t));
+            }
+
+            if (pResources[i].type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE &&
+                (iview.image->vk.create_flags &
+                 VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT)) {
+               write_subsampled_metadata(dest + FDL6_TEX_CONST_DWORDS, &iview);
+            }
+         }
+         break;
+      }
+      default:
+         UNREACHABLE("unimplemented descriptor type");
+         break;
+      }
+   }
+
+   return VK_SUCCESS;
+}
+TU_GENX(tu_WriteResourceDescriptorsEXT);
+
+template <chip CHIP>
 void
 tu_update_descriptor_sets(const struct tu_device *device,
                           VkDescriptorSet dstSetOverride,
