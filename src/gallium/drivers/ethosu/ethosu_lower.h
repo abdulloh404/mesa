@@ -23,4 +23,7 @@ bool
 ethosu_scatter_nd_as_pad(const struct pipe_ml_operation *scatter,
                          struct pipe_ml_operation *pad);
 
+bool
+ethosu_pooling_can_normalize_stride(const struct pipe_ml_operation *operation);
+
 #endif /* ETHOSU_LOWER_H */

@@ -751,11 +751,12 @@ ethosu_ml_operation_supported(struct pipe_ml_device *pdevice,
       supported = true;
       break;
    case PIPE_ML_OPERATION_TYPE_POOLING:
-      /* A stride above 3 has no valid encoding. Convolutions work around
-       * this by unrolling, but pooling does not, so reject it.
+      /* A stride above 3 has no valid encoding. A single full-input
+       * window can use a stride of one without changing its result.
        */
-      supported = operation->pooling.stride_x <= 3 &&
-                  operation->pooling.stride_y <= 3;
+      supported = (operation->pooling.stride_x <= 3 &&
+                   operation->pooling.stride_y <= 3) ||
+                  ethosu_pooling_can_normalize_stride(operation);
       break;
    case PIPE_ML_OPERATION_TYPE_PAD: {
       struct pipe_tensor *input = operation->input_tensors[0];

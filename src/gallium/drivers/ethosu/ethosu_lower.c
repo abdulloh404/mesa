@@ -99,6 +99,22 @@ ethosu_scatter_nd_as_pad(const struct pipe_ml_operation *scatter,
    return true;
 }
 
+bool
+ethosu_pooling_can_normalize_stride(const struct pipe_ml_operation *operation)
+{
+   const struct pipe_tensor *input = operation->input_tensors[0];
+
+   return operation->type == PIPE_ML_OPERATION_TYPE_POOLING &&
+          operation->pooling.filter_height == input->dims[1] &&
+          operation->pooling.filter_width == input->dims[2] &&
+          operation->pooling.stride_y == input->dims[1] &&
+          operation->pooling.stride_x == input->dims[2] &&
+          operation->pooling.padding_top == 0 &&
+          operation->pooling.padding_bottom == 0 &&
+          operation->pooling.padding_left == 0 &&
+          operation->pooling.padding_right == 0;
+}
+
 static const struct pipe_ml_operation *
 ethosu_find_first_producer(const struct pipe_ml_operation *poperations,
                            unsigned count,
@@ -1183,6 +1199,11 @@ ethosu_lower_pooling(struct ethosu_subgraph *subgraph,
    operation->kernel.width = poperation->pooling.filter_width;
    operation->kernel.stride_y = poperation->pooling.stride_y;
    operation->kernel.stride_x = poperation->pooling.stride_x;
+
+   if (ethosu_pooling_can_normalize_stride(poperation)) {
+      operation->kernel.stride_y = 1;
+      operation->kernel.stride_x = 1;
+   }
 
    operation->pad.top = poperation->pooling.padding_top;
    operation->pad.bottom = poperation->pooling.padding_bottom;
