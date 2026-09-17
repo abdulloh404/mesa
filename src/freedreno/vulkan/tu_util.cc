@@ -61,6 +61,7 @@ static const struct debug_control tu_debug_options[] = {
 };
 
 static const struct debug_control tu_experimental_options[] = {
+   {"descriptor_heap", TU_EXPERIMENTAL_DESCRIPTOR_HEAP },
 };
 
 /*
