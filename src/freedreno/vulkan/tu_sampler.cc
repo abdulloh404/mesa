@@ -186,6 +186,30 @@ tu_unregister_border_color(struct tu_device *device, uint32_t index)
    mtx_unlock(&device->mutex);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL
+tu_RegisterCustomBorderColorEXT(
+    VkDevice                                        _device,
+    const VkSamplerCustomBorderColorCreateInfoEXT*  pBorderColor,
+    VkBool32                                        requestIndex,
+    uint32_t*                                       pIndex)
+{
+   VK_FROM_HANDLE(tu_device, device, _device);
+
+   return tu_register_border_color(device, &pBorderColor->customBorderColor,
+                                   pBorderColor->format, requestIndex,
+                                   pIndex);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+tu_UnregisterCustomBorderColorEXT(
+    VkDevice                                        _device,
+    uint32_t                                        index)
+{
+   VK_FROM_HANDLE(tu_device, device, _device);
+
+   tu_unregister_border_color(device, index);
+}
+
 template <chip CHIP>
 VKAPI_ATTR VkResult VKAPI_CALL
 tu_CreateSampler(VkDevice _device,
@@ -205,28 +229,42 @@ tu_CreateSampler(VkDevice _device,
 
    uint32_t custom_border_color_index = 0;
    if (vk_border_color_is_custom(pCreateInfo->borderColor)) {
-      bool replay = false;
-
-      const VkOpaqueCaptureDescriptorDataCreateInfoEXT *opaque_info =
+      const VkSamplerCustomBorderColorIndexCreateInfoEXT *border_color_info =
          vk_find_struct_const(pCreateInfo->pNext,
-                              OPAQUE_CAPTURE_DESCRIPTOR_DATA_CREATE_INFO_EXT);
-      if (opaque_info && opaque_info->opaqueCaptureDescriptorData) {
-         replay = true;
-         custom_border_color_index =
-            *static_cast<const uint32_t *>(opaque_info->opaqueCaptureDescriptorData);
-      }
+                              SAMPLER_CUSTOM_BORDER_COLOR_INDEX_CREATE_INFO_EXT);
 
-      VkResult result =
-         tu_register_border_color(device, &sampler->vk.border_color_value,
-                                  sampler->vk.format, replay,
-                                  &custom_border_color_index);
-      if (result != VK_SUCCESS) {
-         vk_sampler_destroy(&device->vk, pAllocator, &sampler->vk);
-         return result;
-      }
+      if (border_color_info) {
+         custom_border_color_index = border_color_info->index;
+         /* We purposefully don't store the index in the sampler so that it
+          * isn't automatically unregistered. It's the user's responsibility
+          * to unregister the index, since they registered it themselves. We
+          * also don't check whether it's registered, since it's allowed to
+          * register it later.
+          */
+      } else {
+         bool replay = false;
 
-      sampler->custom_border_color = true;
-      sampler->border_color_index = custom_border_color_index;
+         const VkOpaqueCaptureDescriptorDataCreateInfoEXT *opaque_info =
+            vk_find_struct_const(pCreateInfo->pNext,
+                                 OPAQUE_CAPTURE_DESCRIPTOR_DATA_CREATE_INFO_EXT);
+         if (opaque_info && opaque_info->opaqueCaptureDescriptorData) {
+            replay = true;
+            custom_border_color_index =
+               *static_cast<const uint32_t *>(opaque_info->opaqueCaptureDescriptorData);
+         }
+
+         VkResult result =
+            tu_register_border_color(device, &sampler->vk.border_color_value,
+                                     sampler->vk.format, replay,
+                                     &custom_border_color_index);
+         if (result != VK_SUCCESS) {
+            vk_sampler_destroy(&device->vk, pAllocator, &sampler->vk);
+            return result;
+         }
+
+         sampler->custom_border_color = true;
+         sampler->border_color_index = custom_border_color_index;
+      }
    }
 
    struct vk_sampler_state state;
@@ -281,3 +319,4 @@ tu_GetSamplerOpaqueCaptureDescriptorDataEXT(
 
    return VK_SUCCESS;
 }
+
