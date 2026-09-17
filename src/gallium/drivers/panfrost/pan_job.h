@@ -17,10 +17,29 @@
 #include "pan_resource.h"
 #include "util/perf/u_trace.h"
 
-/* A panfrost_batch corresponds to a bound FBO we're rendering to,
- * collecting over multiple draws. */
+/* Type of batches. */
+enum panfrost_batch_type {
+   /* A render batch is for tiling and vertex shading. It's tightly linked to
+    * a framebuffer state. Fragment jobs are implicitly queued at submit. It
+    * accepts storage jobs too. */
+   PANFROST_BATCH_RENDER = 0,
 
+   /* A compute batch is for compute kernel jobs. It accepts storage jobs
+    * too. */
+   PANFROST_BATCH_COMPUTE,
+};
+
+/* Flags passed to panfrost_get_batch(). */
+enum panfrost_batch_flags {
+   /* Request a fresh batch. Might flush an active batch in case no inactive
+    * batch is available or compatible with the request. */
+   PANFROST_BATCH_FRESH = BITFIELD_BIT(0),
+};
+
+/* A batch is an abstraction for a command stream to be processed on a GPU. */
 struct panfrost_batch {
+   enum panfrost_batch_type type;
+
    struct panfrost_context *ctx;
    struct pipe_framebuffer_state key;
 
@@ -159,14 +178,10 @@ struct panfrost_batch {
    /** This one is always on the batch */
    enum u_tristate line_smoothing;
 
-   /* Number of effective draws in the batch. Draws with rasterization disabled
-    * don't count as effective draws. It's basically the number of IDVS or
-    * <vertex,tiler> jobs present in the batch.
+   /* Number of tiling or compute jobs in the batch. Tiling jobs with
+    * rasterization disabled (XFB) and storage jobs aren't counted.
     */
-   uint32_t draw_count;
-
-   /* Number of compute jobs in the batch. */
-   uint32_t compute_count;
+   uint32_t job_count;
 
    /* Set when cycle count is required for this batch. */
    bool need_job_req_cycle_count;
@@ -186,11 +201,9 @@ struct panfrost_batch {
 
 /* Functions for managing the above */
 
-struct panfrost_batch *panfrost_get_batch_for_fbo(struct panfrost_context *ctx);
-
-struct panfrost_batch *
-panfrost_get_fresh_batch_for_fbo(struct panfrost_context *ctx,
-                                 const char *reason);
+struct panfrost_batch *panfrost_get_batch(struct panfrost_context *ctx,
+                                          enum panfrost_batch_type type,
+                                          unsigned flags);
 
 void panfrost_batch_add_bo(struct panfrost_batch *batch, struct panfrost_bo *bo,
                            mesa_shader_stage stage);
@@ -249,9 +262,25 @@ void panfrost_batch_union_scissor(struct panfrost_batch *batch, unsigned minx,
 bool panfrost_batch_skip_rasterization(struct panfrost_batch *batch);
 
 static inline bool
-panfrost_has_fragment_job(struct panfrost_batch *batch)
+panfrost_batch_has_tiling_job(struct panfrost_batch *batch)
 {
-   return batch->draw_count > 0 || batch->clear;
+   return batch->type == PANFROST_BATCH_RENDER &&
+          batch->job_count > 0;
+}
+
+static inline bool
+panfrost_batch_has_fragment_job(struct panfrost_batch *batch)
+{
+   return panfrost_batch_has_tiling_job(batch) ||
+          (batch->type == PANFROST_BATCH_RENDER &&
+           batch->clear);
+}
+
+static inline bool
+panfrost_batch_has_compute_job(struct panfrost_batch *batch)
+{
+   return batch->type == PANFROST_BATCH_COMPUTE &&
+          batch->job_count > 0;
 }
 
 #endif

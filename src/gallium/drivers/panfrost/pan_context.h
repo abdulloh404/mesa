@@ -36,7 +36,8 @@
 
 #include "pan_csf.h"
 
-#define PAN_MAX_BATCHES 32
+#define PAN_MAX_BATCHES        32
+#define PAN_MAX_RENDER_BATCHES (PAN_MAX_BATCHES - 1)
 
 #define SET_BIT(lval, bit, cond)                                               \
    if (cond)                                                                   \

@@ -18,11 +18,24 @@
 #include "pan_trace.h"
 #include "pan_util.h"
 
+/* Job manager hardware has a hard limit of 65536 jobs per job chain. Given a
+ * draw issues a maximum of 3 jobs (a vertex, a tiler and a compute job if XFB
+ * is enabled), we could use 65536 / 3 as a limit, but we choose a smaller
+ * soft limit (arbitrary) to avoid the risk of timeouts. This might not be a
+ * good idea. */
+#define MAX_JOB_COUNT_RENDER 10000
+
+#define MAX_JOB_COUNT_COMPUTE 1024
+
 #define panfrost_batches_foreach(ctx, idx) \
    for (idx = 0; idx < PAN_MAX_BATCHES; idx++)
-
 #define panfrost_batches_foreach_active(ctx, idx) \
    BITSET_FOREACH_SET(idx, ctx->batches.active, PAN_MAX_BATCHES)
+
+#define panfrost_render_batches_foreach(ctx, idx) \
+   for (idx = 0; idx < PAN_MAX_RENDER_BATCHES; idx++)
+#define panfrost_render_batches_foreach_active(ctx, idx) \
+   BITSET_FOREACH_SET(idx, ctx->batches.active, PAN_MAX_RENDER_BATCHES)
 
 static unsigned
 panfrost_batch_idx(struct panfrost_batch *batch)
@@ -58,23 +71,17 @@ panfrost_batch_add_surface(struct panfrost_batch *batch,
 
 static int
 panfrost_batch_init(struct panfrost_context *ctx,
-                    const struct pipe_framebuffer_state *key,
-                    struct panfrost_batch *batch)
+                    struct panfrost_batch *batch,
+                    enum panfrost_batch_type type)
 {
    struct pipe_screen *pscreen = ctx->base.screen;
    struct panfrost_screen *screen = pan_screen(pscreen);
    struct panfrost_device *dev = &screen->dev;
 
+   batch->type = type;
    batch->ctx = ctx;
-
    batch->seqnum = ++ctx->batches.seqnum;
-
    batch->bos = UTIL_DYNARRAY_INIT;
-
-   batch->minx = batch->miny = ~0;
-   batch->maxx = batch->maxy = 0;
-
-   util_copy_framebuffer_state(&batch->key, key);
 
    /* Preallocate the main pool, since every batch has at least one job
     * structure so it will be used */
@@ -89,13 +96,22 @@ panfrost_batch_init(struct panfrost_context *ctx,
                           PAN_BO_INVISIBLE, 65536, "Varyings", false, true))
       return -1;
 
-   for (unsigned i = 0; i < batch->key.nr_cbufs; ++i)
-      panfrost_batch_add_surface(batch, &batch->key.cbufs[i]);
+   if (type == PANFROST_BATCH_RENDER) {
+      batch->minx = batch->miny = ~0;
+      batch->maxx = batch->maxy = 0;
 
-   panfrost_batch_add_surface(batch, &batch->key.zsbuf);
+      util_copy_framebuffer_state(&batch->key, &ctx->pipe_framebuffer);
+
+      for (unsigned i = 0; i < batch->key.nr_cbufs; ++i)
+         panfrost_batch_add_surface(batch, &batch->key.cbufs[i]);
+
+      panfrost_batch_add_surface(batch, &batch->key.zsbuf);
+   }
 
    if (dev->arch >= 10)
       u_trace_init(&batch->trace, &ctx->trace_context);
+
+   BITSET_SET(ctx->batches.active, panfrost_batch_idx(batch));
 
    return screen->vtbl.init_batch(batch);
 }
@@ -136,7 +152,8 @@ panfrost_batch_cleanup(struct panfrost_context *ctx,
    panfrost_pool_cleanup(&batch->pool);
    panfrost_pool_cleanup(&batch->invisible_pool);
 
-   util_unreference_framebuffer_state(&batch->key);
+   if (batch->type == PANFROST_BATCH_RENDER)
+      util_unreference_framebuffer_state(&batch->key);
 
    util_dynarray_fini(&batch->bos);
 
@@ -147,102 +164,134 @@ panfrost_batch_cleanup(struct panfrost_context *ctx,
    BITSET_CLEAR(ctx->batches.active, batch_idx);
 }
 
+static struct panfrost_batch *
+panfrost_render_batches_get_first_inactive(struct panfrost_context *ctx)
+{
+   assert(PAN_MAX_BATCHES <= (sizeof(BITSET_WORD) * 8));
+
+   BITSET_WORD mask = BITSET_MASK(PAN_MAX_RENDER_BATCHES);
+   BITSET_WORD inactive = ~ctx->batches.active[0] & mask;
+
+   if (inactive)
+      return &ctx->batches.slots[ffs(inactive) - 1];
+   else
+      return NULL;
+}
+
+static bool
+panfrost_compute_batch_is_active(struct panfrost_context *ctx)
+{
+   assert(PAN_MAX_BATCHES <= (sizeof(BITSET_WORD) * 8));
+
+   return ctx->batches.active[0] & (1 << (PAN_MAX_BATCHES - 1));
+}
+
 static void panfrost_batch_submit(struct panfrost_context *ctx,
                                   struct panfrost_batch *batch);
 
 static struct panfrost_batch *
-panfrost_get_batch(struct panfrost_context *ctx,
-                   const struct pipe_framebuffer_state *key)
+panfrost_get_render_batch(struct panfrost_context *ctx)
 {
-   /* Direct testing of active bitset's 1st 32-bit element for brevity. */
-   assert(PAN_MAX_BATCHES <= 32);
+   struct panfrost_batch *batch;
+   uint32_t i;
 
-   struct panfrost_batch *batch, *b;
-   uint32_t bitset, i;
-
-   /* Search for a batch with a matching FB state in the active batches. */
-   panfrost_batches_foreach_active(ctx, i) {
-      b = &ctx->batches.slots[i];
-      if (util_framebuffer_state_equal(&b->key, key)) {
-         b->seqnum = ++ctx->batches.seqnum;
-         return b;
-      }
-   }
-
-   bitset = *ctx->batches.active;
-   if (bitset != BITSET_MASK(PAN_MAX_BATCHES)) {
-      /* There's at least 1 inactive batch available. */
-      batch = &ctx->batches.slots[ffs(~bitset) - 1];
-   } else {
-      /* Evict oldest active batch (LRU). */
-      batch = &ctx->batches.slots[0];
-      panfrost_batches_foreach(ctx, i) {
-         b = &ctx->batches.slots[i];
-         if (b->seqnum < batch->seqnum)
-            batch = b;
-      }
-      perf_debug(ctx, "Oldest active batch eviction");
-      panfrost_batch_submit(ctx, batch);
-   }
-
-   if (panfrost_batch_init(ctx, key, batch)) {
-      mesa_loge("panfrost_batch_init failed");
-      panfrost_batch_cleanup(ctx, batch);
-      return NULL;
-   }
-
-   unsigned batch_idx = panfrost_batch_idx(batch);
-   BITSET_SET(ctx->batches.active, batch_idx);
-
-   return batch;
-}
-
-/* Get the job corresponding to the FBO we're currently rendering into */
-
-struct panfrost_batch *
-panfrost_get_batch_for_fbo(struct panfrost_context *ctx)
-{
-   /* If we already began rendering, use that */
-
+   /* Use current render batch if any. */
    if (ctx->batch) {
       assert(util_framebuffer_state_equal(&ctx->batch->key,
                                           &ctx->pipe_framebuffer));
       return ctx->batch;
    }
 
-   /* If not, look up the job */
-   struct panfrost_batch *batch =
-      panfrost_get_batch(ctx, &ctx->pipe_framebuffer);
-   if (!batch)
-      return NULL;
+   /* Otherwise, search for a render batch with a matching framebuffer state
+    * in the active render batches. */
+   panfrost_render_batches_foreach_active(ctx, i) {
+      if (util_framebuffer_state_equal(&ctx->batches.slots[i].key,
+                                       &ctx->pipe_framebuffer)) {
+         batch = &ctx->batches.slots[i];
+         batch->seqnum = ++ctx->batches.seqnum;
+         return batch;
+      }
+   }
 
-   /* Set this job as the current FBO job. Will be reset when updating the
-    * FB state and when submitting or releasing a job.
-    */
-   ctx->batch = batch;
-   panfrost_dirty_state_all(ctx);
+   /* No matching render batch available. Use either the first inactive render
+    * batch (if any) or the oldest active render batch after evicting it. */
+   batch = panfrost_render_batches_get_first_inactive(ctx);
+   if (!batch) {
+      perf_debug(ctx, "Compulsory submission: oldest batch eviction");
+      batch = &ctx->batches.slots[0];
+      panfrost_render_batches_foreach(ctx, i) {
+         if (ctx->batches.slots[i].seqnum < batch->seqnum)
+            batch = &ctx->batches.slots[i];
+      }
+      panfrost_batch_submit(ctx, batch);
+   }
+
+   if (panfrost_batch_init(ctx, batch, PANFROST_BATCH_RENDER)) {
+      mesa_loge("panfrost_batch_init failed");
+      panfrost_batch_cleanup(ctx, batch);
+      return NULL;
+   }
+
+   return batch;
+}
+
+static struct panfrost_batch *
+panfrost_get_compute_batch(struct panfrost_context *ctx)
+{
+   struct panfrost_batch *batch = &ctx->batches.slots[PAN_MAX_BATCHES - 1];
+
+   if (!panfrost_compute_batch_is_active(ctx) &&
+       panfrost_batch_init(ctx, batch, PANFROST_BATCH_COMPUTE)) {
+      mesa_loge("panfrost_batch_init failed");
+      panfrost_batch_cleanup(ctx, batch);
+      return NULL;
+   }
+
    return batch;
 }
 
 struct panfrost_batch *
-panfrost_get_fresh_batch_for_fbo(struct panfrost_context *ctx,
-                                 const char *reason)
+panfrost_get_batch(struct panfrost_context *ctx,
+                   enum panfrost_batch_type type,
+                   unsigned flags)
 {
    struct panfrost_batch *batch;
+   uint32_t max_job_count;
 
-   batch = panfrost_get_batch(ctx, &ctx->pipe_framebuffer);
-   panfrost_dirty_state_all(ctx);
+   switch (type) {
+   case PANFROST_BATCH_RENDER:
+      max_job_count = MAX_JOB_COUNT_RENDER;
+      batch = panfrost_get_render_batch(ctx);
+      break;
 
-   /* We only need to submit and get a fresh batch if there is no
-    * draw/clear queued. Otherwise we may reuse the batch. */
+   case PANFROST_BATCH_COMPUTE:
+      max_job_count = MAX_JOB_COUNT_COMPUTE;
+      batch = panfrost_get_compute_batch(ctx);
+      break;
 
-   if (batch->draw_count + batch->compute_count > 0) {
-      perf_debug(ctx, "Flushing the current FBO due to: %s", reason);
-      panfrost_batch_submit(ctx, batch);
-      batch = panfrost_get_batch(ctx, &ctx->pipe_framebuffer);
+   default:
+      UNREACHABLE("bad panfrost_batch_type");
    }
 
-   ctx->batch = batch;
+   if (batch->job_count > max_job_count) {
+      perf_debug(ctx, "Compulsory submission: too many jobs");
+      flags |= PANFROST_BATCH_FRESH;
+   }
+
+   if (flags & PANFROST_BATCH_FRESH) {
+      panfrost_batch_submit(ctx, batch);
+      if (panfrost_batch_init(ctx, batch, type)) {
+         mesa_loge("panfrost_batch_init failed");
+         panfrost_batch_cleanup(ctx, batch);
+         return NULL;
+      }
+   }
+
+   if (type == PANFROST_BATCH_RENDER && ctx->batch != batch) {
+      ctx->batch = batch;
+      panfrost_dirty_state_all(ctx);
+   }
+
    return batch;
 }
 
@@ -700,11 +749,13 @@ panfrost_batch_submit(struct panfrost_context *ctx,
 
    struct pipe_screen *pscreen = ctx->base.screen;
    struct panfrost_screen *screen = pan_screen(pscreen);
-   bool has_frag = panfrost_has_fragment_job(batch);
+   bool has_frag = panfrost_batch_has_fragment_job(batch);
    int ret;
 
    /* Nothing to do! */
-   if (!has_frag && batch->compute_count == 0 && !batch->has_time_query)
+   if (!has_frag &&
+       !panfrost_batch_has_compute_job(batch) &&
+       !batch->has_time_query)
       goto out;
 
    if (batch->key.zsbuf.texture && has_frag) {
@@ -773,11 +824,9 @@ panfrost_flush_all_batches(struct panfrost_context *ctx, const char *reason)
    PAN_TRACE_SCOPE(PAN_TRACE_GL_JOB, "%s reason=\"%s\"", __func__, reason);
    perf_debug(ctx, "Flushing everything due to: %s", reason);
 
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
-   if (!batch)
-      return;
-
-   panfrost_batch_submit(ctx, batch);
+   /* Submit current render batch first. */
+   if (ctx->batch)
+      panfrost_batch_submit(ctx, ctx->batch);
 
    unsigned i;
    panfrost_batches_foreach_active(ctx, i) {
