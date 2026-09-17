@@ -547,4 +547,9 @@ tu_desc_set_ubwc(uint32_t *desc, uint64_t addr)
    }
 }
 
+template <chip CHIP>
+void
+tu_write_buffer_descriptor_addr(const struct tu_device *device,
+                                uint32_t *dst, uint64_t va, uint64_t range);
+
 #endif /* TU_DESCRIPTOR_SET_H */

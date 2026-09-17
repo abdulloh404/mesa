@@ -1112,9 +1112,9 @@ buffer_info_to_address(const VkDescriptorBufferInfo *buffer_info)
 }
 
 template <chip CHIP>
-static void
-write_buffer_descriptor_addr(const struct tu_device *device,
-                             uint32_t *dst, uint64_t va, uint64_t range)
+void
+tu_write_buffer_descriptor_addr(const struct tu_device *device,
+                                uint32_t *dst, uint64_t va, uint64_t range)
 {
    const struct fd_dev_info *info = device->physical_device->info;
    /* This prevents any misconfiguration, but 16-bit descriptor capable of both
@@ -1167,7 +1167,7 @@ write_buffer_descriptor(const struct tu_device *device,
                         const VkDescriptorBufferInfo *buffer_info)
 {
    VkDescriptorAddressInfoEXT addr = buffer_info_to_address(buffer_info);
-   write_buffer_descriptor_addr<CHIP>(device, dst, addr.address, addr.range);
+   tu_write_buffer_descriptor_addr<CHIP>(device, dst, addr.address, addr.range);
 }
 
 static void
@@ -1322,7 +1322,7 @@ tu_GetDescriptorEXT(
          pDescriptorInfo->data.pStorageBuffer->address : 0;
       uint64_t range = pDescriptorInfo->data.pStorageBuffer ?
          pDescriptorInfo->data.pStorageBuffer->range : 0;
-      write_buffer_descriptor_addr<CHIP>(device, dest, va, range);
+      tu_write_buffer_descriptor_addr<CHIP>(device, dest, va, range);
       break;
    }
    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
