@@ -298,6 +298,7 @@ get_device_extensions(const struct tu_physical_device *device,
       .KHR_shader_subgroup_rotate = true,
       .KHR_shader_subgroup_uniform_control_flow = true,
       .KHR_shader_terminate_invocation = true,
+      .KHR_shader_untyped_pointers = true,
       .KHR_spirv_1_4 = true,
       .KHR_storage_buffer_storage_class = true,
 #ifdef TU_USE_WSI_PLATFORM
@@ -960,6 +961,9 @@ tu_get_features(struct tu_physical_device *pdevice,
 
    /* VALVE_buffer_device_address_allocation_alignment */
    features->bufferDeviceAddressAllocationAlignment = true;
+
+   /* VK_KHR_shader_untyped_pointers */
+   features->shaderUntypedPointers = true;
 }
 
 static void
