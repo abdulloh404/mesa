@@ -81,6 +81,7 @@ enum tu_debug_flags : uint64_t
 
 enum tu_experimental_flags : uint64_t
 {
+   TU_EXPERIMENTAL_DESCRIPTOR_HEAP = BITFIELD64_BIT(0),
 };
 
 struct tu_env {

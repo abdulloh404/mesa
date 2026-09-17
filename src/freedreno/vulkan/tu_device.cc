@@ -332,6 +332,7 @@ get_device_extensions(const struct tu_physical_device *device,
       .EXT_depth_clip_control = true,
       .EXT_depth_clip_enable = true,
       .EXT_descriptor_buffer = true,
+      .EXT_descriptor_heap = TU_EXPERIMENTAL(DESCRIPTOR_HEAP),
       .EXT_descriptor_indexing = true,
       .EXT_device_address_binding_report = true,
       .EXT_device_memory_report = true,
@@ -964,6 +965,10 @@ tu_get_features(struct tu_physical_device *pdevice,
 
    /* VK_KHR_shader_untyped_pointers */
    features->shaderUntypedPointers = true;
+
+   /* VK_EXT_descriptor_heap */
+   features->descriptorHeap = true;
+   features->descriptorHeapCaptureReplay = pdevice->has_set_iova;
 }
 
 static void
@@ -1664,6 +1669,32 @@ tu_get_properties(struct tu_physical_device *pdevice,
     * larger alignments anyway.
     */
    props->maxBufferDeviceAddressAllocationAlignment = 1 << 20;
+
+   /* VK_EXT_descriptor_heap */
+   props->samplerHeapAlignment = 64;
+   props->resourceHeapAlignment = 64;
+   props->maxSamplerHeapSize = MAX_SET_SIZE;
+   /* Resource data is read with an SSBO, so limit to the SSBO max range. This
+    * is just large enough on a6xx/a7xx and plenty large enough on a8xx.
+    */
+   props->maxResourceHeapSize =
+      pdevice->info->props.max_storage_buffer_range_bytes;
+   /* We don't use reserved sampler/resource space. */
+   props->minSamplerHeapReservedRange = 0;
+   props->minSamplerHeapReservedRangeWithEmbedded = 0;
+   props->minResourceHeapReservedRange = 0;
+   props->samplerDescriptorSize = A6XX_TEX_SAMP_DWORDS * sizeof(uint32_t);
+   props->imageDescriptorSize = FDL6_TEX_CONST_DWORDS * sizeof(uint32_t);
+   props->bufferDescriptorSize = props->storageBufferDescriptorSize;
+   props->samplerDescriptorAlignment = props->samplerDescriptorSize;
+   props->imageDescriptorAlignment = 64;
+   props->bufferDescriptorAlignment = 64;
+   props->maxPushDataSize = MAX_PUSH_CONSTANTS_SIZE;
+   props->imageCaptureReplayOpaqueDataSize = sizeof(uint64_t);
+   props->maxDescriptorHeapEmbeddedSamplers = TU_MAX_EMBEDDED_SAMPLERS;
+   props->samplerYcbcrConversionCount = 1;
+   props->sparseDescriptorHeaps = true; /* sure, why not? */
+   props->protectedDescriptorHeaps = false;
 }
 
 static const struct vk_pipeline_cache_object_ops *const cache_import_ops[] = {
@@ -4739,4 +4770,31 @@ tu_SetDebugUtilsObjectNameEXT(
 #endif
 
    return result;
+}
+
+VKAPI_ATTR VkDeviceSize VKAPI_CALL
+tu_GetPhysicalDeviceDescriptorSizeEXT(VkPhysicalDevice physicalDevice,
+                                      VkDescriptorType descriptorType)
+{
+   VK_FROM_HANDLE(tu_physical_device, pdev, physicalDevice);
+
+   switch (descriptorType) {
+   case VK_DESCRIPTOR_TYPE_SAMPLER:
+      return pdev->vk.properties.samplerDescriptorSize;
+   case VK_DESCRIPTOR_TYPE_SAMPLE_WEIGHT_IMAGE_QCOM:
+   case VK_DESCRIPTOR_TYPE_BLOCK_MATCH_IMAGE_QCOM:
+   case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+   case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+   case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+      return pdev->vk.properties.imageDescriptorSize;
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+      return pdev->vk.properties.bufferDescriptorSize;
+   case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+   case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+   case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+      return FDL6_TEX_CONST_DWORDS * sizeof(uint32_t);
+   default:
+      return 0;
+   }
 }
