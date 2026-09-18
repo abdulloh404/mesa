@@ -1231,3 +1231,51 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
    if (so->type == MESA_SHADER_FRAGMENT && !so->need_param)
       ctx->input[ctx->f->inputs_count].initialized = false;
 }
+
+/* Build a fragment linkage that consumes every varying the vertex shader
+ * writes.  A non-binning variant compiled with it keeps all the varying
+ * computation, so shader-db can report the real VS codegen: variant 0 is the
+ * position-only binning variant, and a2xx compiles the actual draw variants
+ * lazily at draw time (there is no VPC to remap varyings in state like a3xx+,
+ * so the VS->FS routing is baked per-FS), which a shader-db run never triggers.
+ */
+void
+ir2_vs_full_linkage(struct nir_shader *nir, struct ir2_frag_linkage *f)
+{
+   *f = (struct ir2_frag_linkage){.fragcoord = -1};
+
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            if (intr->intrinsic != nir_intrinsic_store_output)
+               continue;
+
+            unsigned slot = nir_intrinsic_io_semantics(intr).location;
+            if (slot == VARYING_SLOT_POS || slot == VARYING_SLOT_PSIZ)
+               continue;
+
+            unsigned ncomp =
+               nir_intrinsic_component(intr) + intr->num_components;
+
+            /* dedup by slot, accumulating components (a varying may be
+             * written in parts), and respect the hardware varying budget
+             */
+            unsigned i;
+            for (i = 0; i < f->inputs_count; i++)
+               if (f->inputs[i].slot == slot)
+                  break;
+            if (i == f->inputs_count) {
+               if (f->inputs_count >= ARRAY_SIZE(f->inputs))
+                  continue;
+               f->inputs[i].slot = slot;
+               f->inputs_count++;
+            }
+            f->inputs[i].ncomp = MAX2(f->inputs[i].ncomp, ncomp);
+         }
+      }
+   }
+}

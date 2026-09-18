@@ -44,6 +44,22 @@ struct ir2_shader_info {
    /* fetch instruction info for patching */
    uint16_t num_fetch_instrs;
    struct ir2_fetch_info fetch_info[64];
+
+   /* instruction counts, for shader-db output */
+   uint16_t num_instrs;     /* total ALU + fetch instruction slots */
+   uint16_t num_alu_instrs; /* ALU instructions */
+   uint16_t num_cf_instrs;  /* control-flow (CF) instructions */
+
+   /* ALU co-issue breakdown (an ALU instruction co-issues a vector and a
+    * scalar op); num_transcendental is the scalar-unit SFU subset.
+    */
+   uint16_t num_vec_ops;
+   uint16_t num_scalar_ops;
+   uint16_t num_transcendental;
+
+   /* fetch breakdown; num_tex + num_vtx == num_fetch_instrs */
+   uint16_t num_tex;
+   uint16_t num_vtx;
 };
 
 /* marks an inputs[] entry that no varying was assigned to */
@@ -77,5 +93,10 @@ struct nir_shader *ir2_tgsi_to_nir(const struct tgsi_token *tokens,
 const nir_shader_compiler_options *ir2_get_compiler_options(void);
 
 int ir2_optimize_nir(nir_shader *s, bool lower);
+
+/* build a linkage consuming every varying a vertex shader writes; used only
+ * for shader-db, to compile a representative "all varyings live" draw variant
+ */
+void ir2_vs_full_linkage(struct nir_shader *nir, struct ir2_frag_linkage *f);
 
 #endif /* IR2_H_ */

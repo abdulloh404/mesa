@@ -16,6 +16,7 @@
 #include "util/u_string.h"
 
 #include "freedreno_program.h"
+#include "freedreno_util.h"
 
 #include "ir2/instr-a2xx.h"
 #include "fd2_program.h"
@@ -61,6 +62,34 @@ ir2_glsl_type_size(const struct glsl_type *type, bool bindless)
    return glsl_count_attribute_slots(type, false);
 }
 
+/* shader-db output, mirroring ir3's dump_shader_info() in ir3_gallium.c.
+ * The a2xx ISA has no per-instruction-category encoding like ir3's cat0..7,
+ * so report what the backend tracks: compiled size, GPRs used, and fetches.
+ * A vertex shader's variant 0 is the position-only binning variant (labelled
+ * BVERT); the draw variants are reported from fd2_program_emit().
+ */
+static void
+dump_shader_info(struct fd2_shader_stateobj *so, unsigned variant,
+                 struct util_debug_callback *debug)
+{
+   if (!FD_DBG(SHADERDB))
+      return;
+
+   const struct ir2_shader_info *info = &so->variant[variant].info;
+   const char *stage = so->type == MESA_SHADER_VERTEX
+                          ? (variant == 0 ? "BVERT" : "VERT")
+                          : "FRAG";
+
+   util_debug_message(
+      debug, SHADER_INFO,
+      "%s shader: %u inst, %u dwords, %u full, %u alu, "
+      "%u vec, %u scalar, %u trans, %u fetch, %u tex, %u vtx, %u cf\n",
+      stage, info->num_instrs, info->sizedwords, info->max_reg + 1,
+      info->num_alu_instrs, info->num_vec_ops, info->num_scalar_ops,
+      info->num_transcendental, info->num_fetch_instrs, info->num_tex,
+      info->num_vtx, info->num_cf_instrs);
+}
+
 static void *
 fd2_shader_state_create(struct pipe_context *pctx,
                         const struct pipe_shader_state *cso)
@@ -97,6 +126,27 @@ fd2_shader_state_create(struct pipe_context *pctx,
    so->first_immediate = so->nir->num_uniforms;
 
    ir2_compile(so, 0, NULL);
+
+   dump_shader_info(so, 0, &fd_context(pctx)->debug);
+
+   /* shader-db: variant 0 of a vertex shader is the position-only binning
+    * variant, and the real draw variants are compiled lazily at draw time
+    * (which a shader-db run never reaches).  So under FD_MESA_DEBUG=shaderdb
+    * also compile and report a synthetic "all varyings live" draw variant --
+    * into a scratch slot that is immediately discarded -- so the real VS
+    * codegen is visible.  Mirrors ir3's create_initial_variants().
+    */
+   if (FD_DBG(SHADERDB) && so->type == MESA_SHADER_VERTEX) {
+      unsigned sv = ARRAY_SIZE(so->variant) - 1;
+      struct fd2_shader_stateobj fake_fp = {0};
+
+      ir2_vs_full_linkage(so->nir, &fake_fp.variant[0].f);
+      ir2_compile(so, sv, &fake_fp);
+      dump_shader_info(so, sv, &fd_context(pctx)->debug);
+
+      free(so->variant[sv].info.dwords);
+      memset(&so->variant[sv], 0, sizeof so->variant[sv]);
+   }
 
    /* Free FS NIR now.  VS NIR will need to stick around for the draw variant
     * later.
@@ -171,6 +221,7 @@ fd2_program_emit(struct fd_context *ctx, struct fd_ringbuffer *ring,
          /* if checked all variants, compile a new variant */
          if (!vp->variant[variant].info.sizedwords) {
             ir2_compile(vp, variant, fp);
+            dump_shader_info(vp, variant, &ctx->debug);
             break;
          }
 
