@@ -18,7 +18,7 @@
 #include "pan_trace.h"
 #include "pan_util.h"
 
-#define foreach_batch(ctx, idx)                                                \
+#define foreach_active_batch(ctx, idx) \
    BITSET_FOREACH_SET(idx, ctx->batches.active, PAN_MAX_BATCHES)
 
 #define foreach_render_batch(ctx, idx)                                         \
@@ -34,7 +34,7 @@ static bool
 panfrost_any_batch_other_than(struct panfrost_context *ctx, unsigned index)
 {
    unsigned i;
-   foreach_batch(ctx, i) {
+   foreach_active_batch(ctx, i) {
       if (i != index)
          return true;
    }
@@ -294,7 +294,7 @@ panfrost_batch_update_access(struct panfrost_batch *batch,
    /* Writes (only) flush readers too */
    if (writes) {
       unsigned i;
-      foreach_batch(ctx, i) {
+      foreach_active_batch(ctx, i) {
          /* Skip the entry if this our batch. */
          if (i == batch_idx)
             continue;
@@ -847,7 +847,7 @@ panfrost_flush_batches_accessing_rsrc(struct panfrost_context *ctx,
    PAN_TRACE_SCOPE(PAN_TRACE_GL_JOB, "%s reason=\"%s\"", __func__, reason);
 
    unsigned i;
-   foreach_batch(ctx, i) {
+   foreach_active_batch(ctx, i) {
       struct panfrost_batch *batch = &ctx->batches.slots[i];
 
       if (!panfrost_batch_uses_resource(batch, rsrc))
@@ -865,7 +865,7 @@ panfrost_any_batch_reads_rsrc(struct panfrost_context *ctx,
                               struct panfrost_resource *rsrc)
 {
    unsigned i;
-   foreach_batch(ctx, i) {
+   foreach_active_batch(ctx, i) {
       struct panfrost_batch *batch = &ctx->batches.slots[i];
 
       if (panfrost_batch_uses_resource(batch, rsrc))
