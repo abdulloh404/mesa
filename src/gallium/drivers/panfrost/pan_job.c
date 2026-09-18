@@ -812,9 +812,9 @@ panfrost_flush_all_batches(struct panfrost_context *ctx, const char *reason)
 
    panfrost_batch_submit(ctx, batch);
 
-   for (unsigned i = 0; i < PAN_MAX_BATCHES; i++) {
-      if (ctx->batches.slots[i].seqnum)
-         panfrost_batch_submit(ctx, &ctx->batches.slots[i]);
+   unsigned i;
+   foreach_active_batch(ctx, i) {
+      panfrost_batch_submit(ctx, &ctx->batches.slots[i]);
    }
 
    if (pan_device(ctx->base.screen)->arch >= 10)
