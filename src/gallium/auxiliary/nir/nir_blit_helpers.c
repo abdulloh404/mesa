@@ -49,10 +49,9 @@ nir_make_color_blit_frag_shader(struct pipe_context *pipe,
    b.shader->info.separate_shader = true;
    b.shader->info.fs.untyped_color_outputs = true;
 
-   unsigned dim_components =
-      glsl_get_sampler_dim_coordinate_components(dim[target]);
    unsigned coord_components =
-      dim_components + util_texture_is_array(target);
+      glsl_get_sampler_dim_coordinate_components(dim[target]) +
+      util_texture_is_array(target);
 
    nir_variable *in_var =
       nir_create_variable_with_location(b.shader, nir_var_shader_in,
@@ -84,16 +83,7 @@ nir_make_color_blit_frag_shader(struct pipe_context *pipe,
    if (use_txf) {
       BITSET_SET(b.shader->info.textures_used_by_txf, 0);
 
-      /* truncate all but the array-component */
-      nir_def *new_coord = nir_ftrunc(&b, coord);
-      if (dim_components != coord_components) {
-         assert(coord_components == dim_components + 1);
-         new_coord =
-            nir_vector_insert_imm(&b, new_coord,
-                                  nir_channel(&b, coord, dim_components),
-                                  dim_components);
-      }
-      coord = nir_f2i32(&b, new_coord);
+      coord = nir_f2i32(&b, coord);
       nir_def *lod = nir_channel(&b, coord, 3);
       coord = nir_channels(&b, coord, BITFIELD_MASK(coord_components));
       result = nir_txf(&b, coord, .texture_deref = tex_deref,
