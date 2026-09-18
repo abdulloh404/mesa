@@ -243,7 +243,7 @@ panfrost_blitter_try_batch_clear(struct panfrost_context *ctx,
 {
    struct panfrost_batch *batch = panfrost_get_render_batch(ctx);
 
-   if (batch && !panfrost_has_tiling_job(batch)) {
+   if (batch && !panfrost_batch_has_tiling_job(batch)) {
       panfrost_batch_clear(batch, buffers, color, depth, stencil);
       return true;
    }

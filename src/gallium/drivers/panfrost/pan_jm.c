@@ -185,7 +185,7 @@ GENX(jm_submit_batch)(struct panfrost_batch *batch)
    struct panfrost_device *dev = pan_device(pscreen);
    bool has_draws = batch->jm.jobs.vtc_jc.first_job;
    bool has_tiler = batch->jm.jobs.vtc_jc.first_tiler;
-   bool has_frag = panfrost_has_fragment_job(batch);
+   bool has_frag = panfrost_batch_has_fragment_job(batch);
    uint32_t out_sync = batch->ctx->syncobj;
    int ret = 0;
 

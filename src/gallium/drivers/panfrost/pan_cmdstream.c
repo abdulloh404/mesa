@@ -3474,7 +3474,7 @@ panfrost_single_draw_direct(struct panfrost_batch *batch,
 #endif
 
 #if PAN_ARCH >= 10
-   if (!panfrost_has_tiling_job(batch))
+   if (!panfrost_batch_has_tiling_job(batch))
       trace_panfrost_start_vertex_tiler(&batch->trace,
                                &(struct panfrost_trace_cs_info){ .batch = batch });
 #endif
@@ -3615,7 +3615,7 @@ panfrost_draw_indirect(struct pipe_context *pipe,
       return;
 
 #if PAN_ARCH >= 10
-   if (!panfrost_has_tiling_job(batch))
+   if (!panfrost_batch_has_tiling_job(batch))
       trace_panfrost_start_vertex_tiler(&batch->trace,
                                &(struct panfrost_trace_cs_info){ .batch = batch });
 #endif
@@ -4707,7 +4707,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
    struct panfrost_device *dev = pan_device(batch->ctx->base.screen);
 
    if (!batch->tiler_ctx.midgard.polygon_list) {
-      bool has_tiling_job = panfrost_has_tiling_job(batch);
+      bool has_tiling_job = panfrost_batch_has_tiling_job(batch);
       unsigned size = pan_tiler_get_polygon_list_size(
          batch->key.width, batch->key.height, batch->vertex_count,
          !dev->model->quirks.no_hierarchical_tiling);
@@ -4779,7 +4779,7 @@ submit_batch(struct panfrost_batch *batch, struct pan_fb_info *fb)
 #if PAN_ARCH >= 10
    struct panfrost_context *ctx = batch->ctx;
 
-   if (panfrost_has_tiling_job(batch))
+   if (panfrost_batch_has_tiling_job(batch))
       trace_panfrost_end_vertex_tiler(&batch->trace,
                              &(struct panfrost_trace_cs_info){ .batch = batch,
                                                                .sb_wait_mask = BITFIELD_BIT(PANFROST_SB_RENDER) },
@@ -4790,7 +4790,7 @@ submit_batch(struct panfrost_batch *batch, struct pan_fb_info *fb)
 #endif
 #endif
 
-   if (panfrost_has_fragment_job(batch)) {
+   if (panfrost_batch_has_fragment_job(batch)) {
 #if PAN_ARCH >= 10
       struct pipe_framebuffer_state *pfb = &batch->key;
       uint32_t submit_id = ++ctx->submit_count;

@@ -1086,7 +1086,7 @@ GENX(csf_emit_fbds)(struct panfrost_batch *batch, struct pan_fb_info *fb,
    init_fragment_state(fb, 0, tls, &batch->tiler_ctx, batch->framebuffer);
 #endif
 
-   if (!panfrost_has_tiling_job(batch))
+   if (!panfrost_batch_has_tiling_job(batch))
       return;
 
    struct pan_csf_tiler_oom_ctx *tiler_oom_ctx = batch->csf.tiler_oom_ctx.cpu;
@@ -1163,7 +1163,7 @@ GENX(csf_emit_fragment_job)(struct panfrost_batch *batch,
    csf_select_endpoint_sb(batch, PANFROST_SB_RENDER);
    struct cs_builder *b = batch->csf.cs.builder;
    struct pan_csf_tiler_oom_ctx *oom_ctx = batch->csf.tiler_oom_ctx.cpu;
-   bool has_tiling_job = panfrost_has_tiling_job(batch);
+   bool has_tiling_job = panfrost_batch_has_tiling_job(batch);
 
    if (has_tiling_job) {
       /* Finish tiling and wait for IDVS and tiling */
@@ -1581,7 +1581,7 @@ csf_emit_draw_state(struct panfrost_batch *batch,
 
    struct cs_builder *b = batch->csf.cs.builder;
 
-   if (!panfrost_has_tiling_job(batch)) {
+   if (!panfrost_batch_has_tiling_job(batch)) {
       emit_tiler_oom_context(b, batch);
       cs_vt_start(batch->csf.cs.builder, cs_now());
    }
@@ -1876,7 +1876,7 @@ GENX(csf_launch_draw_fullscreen)(struct panfrost_batch *batch,
    struct MALI_DCD_FLAGS_0 dcd_flags0_unpacked = { 0, };
    struct MALI_DCD_FLAGS_1 dcd_flags1_unpacked = { 0, };
 
-   if (!panfrost_has_tiling_job(batch)) {
+   if (!panfrost_batch_has_tiling_job(batch)) {
       emit_tiler_oom_context(b, batch);
       cs_vt_start(batch->csf.cs.builder, cs_now());
    }

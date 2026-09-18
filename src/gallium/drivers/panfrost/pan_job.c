@@ -714,12 +714,12 @@ panfrost_batch_submit(struct panfrost_context *ctx,
 
    struct pipe_screen *pscreen = ctx->base.screen;
    struct panfrost_screen *screen = pan_screen(pscreen);
-   bool has_frag = panfrost_has_fragment_job(batch);
+   bool has_frag = panfrost_batch_has_fragment_job(batch);
    int ret;
 
    /* Nothing to do! */
    if (!has_frag &&
-       !panfrost_has_compute_job(batch) &&
+       !panfrost_batch_has_compute_job(batch) &&
        !batch->has_time_query)
       goto out;
 
