@@ -3522,18 +3522,6 @@ prepare_draw(struct pipe_context *pipe, enum mesa_prim prim)
    if (!batch)
       return NULL;
 
-   /* Don't add too many jobs to a single batch. Job manager hardware has a
-    * hard limit of 65536 jobs per job chain. Given a draw issues a maximum
-    * of 3 jobs (a vertex, a tiler and a compute job is XFB is enabled), we
-    * could use 65536 / 3 as a limit, but we choose a smaller soft limit
-    * (arbitrary) to avoid the risk of timeouts. This might not be a good
-    * idea. */
-   if (unlikely(batch->draw_count > 10000)) {
-      batch = panfrost_get_render_batch(ctx, PANFROST_BATCH_FRESH);
-      if (!batch)
-         return NULL;
-   }
-
    enum mesa_prim reduced_prim = u_reduced_prim(prim);
 
    if (unlikely(!panfrost_compatible_batch_state(batch, reduced_prim))) {

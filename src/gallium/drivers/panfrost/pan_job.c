@@ -18,6 +18,14 @@
 #include "pan_trace.h"
 #include "pan_util.h"
 
+/* Job manager hardware has a hard limit of 65536 jobs per job chain. Given a
+ * draw issues a maximum of 3 jobs (a vertex, a tiler and a compute job if XFB
+ * is enabled), we could use 65536 / 3 as a limit, but we choose a smaller
+ * soft limit (arbitrary) to avoid the risk of timeouts. This might not be a
+ * good idea.
+ */
+#define PAN_MAX_DRAW_COUNT 10000
+
 #define foreach_active_batch(ctx, idx) \
    BITSET_FOREACH_SET(idx, ctx->batches.active, PAN_MAX_BATCHES)
 
@@ -186,9 +194,15 @@ panfrost_batch_legalize(struct panfrost_context *ctx,
                         struct panfrost_batch *batch, unsigned flags)
 {
    enum panfrost_batch_type type = batch->type;
+   const char *debug_str = "Forced submission";
+
+   if (batch->draw_count > PAN_MAX_DRAW_COUNT) {
+      debug_str = "Compulsory submission: too many jobs";
+      flags |= PANFROST_BATCH_FRESH;
+   }
 
    if (flags & PANFROST_BATCH_FRESH) {
-      perf_debug(ctx, "Forced submission");
+      perf_debug(ctx, "%s", debug_str);
       panfrost_batch_submit(ctx, batch);
       if (panfrost_batch_init(ctx, batch, type)) {
          mesa_loge("panfrost_batch_init failed");
