@@ -3115,8 +3115,6 @@ get_max_format_scale(const struct isl_device *isl_dev,
    if (surf_fmtl->bpb % 3 == 0)
       return 1;
 
-   struct isl_tile_info surf_tile_info;
-   isl_surf_get_tile_info(&info->surf, &surf_tile_info);
    uint32_t lod1_w = u_minify(info->surf.logical_level0_px.width, 1);
    uint32_t phys_lod1_w = align(lod1_w, info->surf.image_alignment_el.w);
 
@@ -3165,13 +3163,19 @@ get_max_format_scale(const struct isl_device *isl_dev,
             continue;
       }
 
-      struct isl_tile_info tile_info;
-      isl_tiling_get_info(info->surf.tiling, info->surf.dim,
-                          info->surf.msaa_layout, max_bpb, info->surf.samples,
-                          &tile_info);
-      assert(surf_tile_info.swiz_count == tile_info.swiz_count);
-      if (memcmp(surf_tile_info.swiz, tile_info.swiz, tile_info.swiz_count))
-         continue;
+      if ((info->aux_usage == ISL_AUX_USAGE_CCS_E &&
+           isl_dev->info->verx10 == 120) ||
+          (info->view.usage & (ISL_SURF_USAGE_BLITTER_DST_BIT |
+                               ISL_SURF_USAGE_BLITTER_SRC_BIT))) {
+         /* Some hardware cannot handle the swizzle changing. */
+         struct isl_tile_info surf_tile_info, tile_info;
+         isl_surf_get_tile_info(&info->surf, &surf_tile_info);
+         isl_tiling_get_info(info->surf.tiling, info->surf.dim,
+                             info->surf.msaa_layout, max_bpb,
+                             info->surf.samples, &tile_info);
+         if (surf_tile_info.swiz != tile_info.swiz)
+            continue;
+      }
 
       return max_bpb / surf_fmtl->bpb;
    }
@@ -3268,6 +3272,16 @@ format_scale_copy(const struct isl_device *isl_dev,
                       .tiling_flags = (1u << tile_info[1].tiling));
 
    assert(ok);
+
+   if ((info->view.usage & ISL_SURF_USAGE_RENDER_TARGET_BIT) &&
+       (tile_info[0].logical_extent_el.d !=
+        tile_info[1].logical_extent_el.d)) {
+      /* If the number of slices in the tile has changed, we need to use image
+       * stores to target the right z offset in the shader.
+       */
+      info->view.usage &= ~ISL_SURF_USAGE_RENDER_TARGET_BIT;
+      info->view.usage |= ISL_SURF_USAGE_STORAGE_BIT;
+   }
 
    /* Rather than updating the X/Y offset for the final tiling, fold them into
     * the copy coordinates and allow the retiling shader to determine it.
