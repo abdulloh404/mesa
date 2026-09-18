@@ -181,8 +181,6 @@ panfrost_get_batch(struct panfrost_context *ctx)
    if (panfrost_batch_init(ctx, batch, PANFROST_BATCH_RENDER)) {
       mesa_loge("panfrost_batch_init failed");
       panfrost_batch_cleanup(ctx, batch);
-      /* prevent this batch from being reused without initializing */
-      batch->seqnum = 0;
       return NULL;
    }
 
