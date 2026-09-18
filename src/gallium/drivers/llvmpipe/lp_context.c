@@ -43,6 +43,7 @@
 #include "lp_clear.h"
 #include "lp_context.h"
 #include "lp_flush.h"
+#include "lp_limits.h"
 #include "lp_perf.h"
 #include "lp_state.h"
 #include "lp_surface.h"
@@ -385,6 +386,9 @@ llvmpipe_create_context(struct pipe_screen *screen, void *priv,
 
    /* initial state for clipping - enabled, with no guardband */
    draw_set_driver_clipping(llvmpipe->draw, false, false, false, true);
+   draw_set_rasterization_limits(llvmpipe->draw,
+      2 * LP_MAX_WIDTH, 2 * LP_MAX_WIDTH,
+      2 * LP_MAX_HEIGHT, 2 * LP_MAX_HEIGHT);
 
    lp_reset_counters();
 

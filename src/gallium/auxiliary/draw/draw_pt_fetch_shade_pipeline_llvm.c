@@ -157,25 +157,28 @@ llvm_middle_end_prepare(struct draw_pt_middle_end *middle,
    const enum mesa_prim out_prim =
       gs ? gs->output_primitive : tes ? get_tes_output_prim(tes) :
       u_assembled_prim(in_prim);
-   unsigned point_line_clip = draw->rasterizer->fill_front == PIPE_POLYGON_MODE_POINT ||
-                              draw->rasterizer->fill_front == PIPE_POLYGON_MODE_LINE ||
-                              out_prim == MESA_PRIM_POINTS ||
-                              u_reduced_prim(out_prim) == MESA_PRIM_LINES;
+   const unsigned point_line_clip =
+      draw->rasterizer->fill_front == PIPE_POLYGON_MODE_POINT ||
+      draw->rasterizer->fill_front == PIPE_POLYGON_MODE_LINE ||
+      out_prim == MESA_PRIM_POINTS ||
+      u_reduced_prim(out_prim) == MESA_PRIM_LINES;
 
    fpme->input_prim = in_prim;
    fpme->opt = opt;
+
+   const bool guard_band = point_line_clip ? draw->guard_band_points_lines_xy :
+                                             draw->guard_band_xy;
 
    draw_pt_post_vs_prepare(fpme->post_vs,
                            draw->clip_xy,
                            draw->clip_z,
                            draw->clip_user,
-                           point_line_clip ? draw->guard_band_points_lines_xy :
-                                             draw->guard_band_xy,
+                           guard_band,
                            draw->bypass_viewport,
                            draw->rasterizer->clip_halfz,
-                           (draw->vs.edgeflag_output ? true : false));
+                           draw->vs.edgeflag_output);
 
-   draw_pt_so_emit_prepare(fpme->so_emit, (gs == NULL && tes == NULL));
+   draw_pt_so_emit_prepare(fpme->so_emit, !gs && !tes);
 
    if (!(opt & PT_PIPELINE)) {
       draw_pt_emit_prepare(fpme->emit, out_prim, max_vertices);
@@ -205,7 +208,7 @@ llvm_middle_end_prepare(struct draw_pt_middle_end *middle,
    {
       struct llvm_vertex_shader *shader = llvm_vertex_shader(vs);
       char store[DRAW_LLVM_MAX_VARIANT_KEY_SIZE];
-      struct draw_llvm_variant_key *key = draw_llvm_make_variant_key(llvm, store);
+      struct draw_llvm_variant_key *key = draw_llvm_make_variant_key(llvm, store, guard_band);
 
       util_shader_variant_get_pinned(&llvm->vs_opts, &shader->variants,
                                      shader, key, shader->variant_key_size,
@@ -285,6 +288,8 @@ llvm_middle_end_bind_parameters(struct draw_pt_middle_end *middle)
 
    llvm->vs_jit_context.viewports = draw->viewports;
    llvm->gs_jit_context.viewports = draw->viewports;
+
+   memcpy(llvm->vs_jit_context.gb_factors, draw->gb_factors, sizeof(draw->gb_factors));
 }
 
 

@@ -65,11 +65,13 @@ struct draw_vs_jit_context
 {
    float (*planes) [DRAW_TOTAL_CLIP_PLANES][4];
    struct pipe_viewport_state *viewports;
+   float gb_factors[4];  /* [right, left, top, bottom] */
 };
 
 enum {
-   DRAW_VS_JIT_CTX_PLANES               = 0,
-   DRAW_VS_JIT_CTX_VIEWPORT             = 1,
+   DRAW_VS_JIT_CTX_PLANES     = 0,
+   DRAW_VS_JIT_CTX_VIEWPORT   = 1,
+   DRAW_VS_JIT_CTX_GB_FACTORS = 2,
    DRAW_VS_JIT_CTX_NUM_FIELDS
 };
 
@@ -78,6 +80,9 @@ enum {
 
 #define draw_vs_jit_context_viewports(_variant, _ptr) \
    lp_build_struct_get2(_variant->gallivm, _variant->context_type, _ptr, DRAW_VS_JIT_CTX_VIEWPORT, "viewports")
+
+#define draw_vs_jit_context_gb_factors(_gallivm, _type, _ptr) \
+   lp_build_struct_get_ptr2(_gallivm, _type, _ptr, DRAW_VS_JIT_CTX_GB_FACTORS, "gb_factors")
 
 
 #define draw_jit_vbuffer_offset(_gallivm, _type, _ptr)         \
@@ -196,6 +201,7 @@ struct draw_llvm_variant_key
    unsigned clip_xy:1;
    unsigned clip_z:1;
    unsigned clip_user:1;
+   unsigned guard_band:1;
    unsigned clip_halfz:1;
    unsigned bypass_viewport:1;
    unsigned need_edgeflags:1;
@@ -551,7 +557,7 @@ void
 draw_llvm_destroy(struct draw_llvm *llvm);
 
 struct draw_llvm_variant_key *
-draw_llvm_make_variant_key(struct draw_llvm *llvm, char *store);
+draw_llvm_make_variant_key(struct draw_llvm *llvm, char *store, bool guard_band);
 
 void
 draw_llvm_dump_variant_key(struct draw_llvm_variant_key *key);

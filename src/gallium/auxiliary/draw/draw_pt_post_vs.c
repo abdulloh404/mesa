@@ -48,6 +48,11 @@ struct pt_post_vs {
 
    unsigned flags;
 
+   /* 1 / ndc_limit per plane
+    * order: right, left, top, bottom
+    */
+   float gb_factors[4];
+
    bool (*run)(struct pt_post_vs *pvs,
                struct draw_vertex_info *info,
                const struct draw_prim_info *prim_info);
@@ -145,16 +150,37 @@ draw_pt_post_vs_prepare(struct pt_post_vs *pvs,
 
    if (clip_xy && !guard_band) {
       pvs->flags |= DO_CLIP_XY;
-      ASSIGN_4V(pvs->draw->plane[0], -1,  0,  0, 1);
-      ASSIGN_4V(pvs->draw->plane[1],  1,  0,  0, 1);
-      ASSIGN_4V(pvs->draw->plane[2],  0, -1,  0, 1);
-      ASSIGN_4V(pvs->draw->plane[3],  0,  1,  0, 1);
+      ASSIGN_4V(pvs->draw->plane[0], -1,  0, 0, 1);
+      ASSIGN_4V(pvs->draw->plane[1],  1,  0, 0, 1);
+      ASSIGN_4V(pvs->draw->plane[2],  0, -1, 0, 1);
+      ASSIGN_4V(pvs->draw->plane[3],  0,  1, 0, 1);
    } else if (clip_xy && guard_band) {
       pvs->flags |= DO_CLIP_XY_GUARD_BAND;
-      ASSIGN_4V(pvs->draw->plane[0], -0.5,  0,  0, 1);
-      ASSIGN_4V(pvs->draw->plane[1],  0.5,  0,  0, 1);
-      ASSIGN_4V(pvs->draw->plane[2],  0, -0.5,  0, 1);
-      ASSIGN_4V(pvs->draw->plane[3],  0,  0.5,  0, 1);
+
+      if (pvs->draw->rast_limits[0]) {
+         /* Convert the rasterization limit from
+          * screen-space to NDC via the viewport.
+          * Guardband is only active for single_vp,
+          * so viewports[0] is always correct here.
+          */
+         const struct pipe_viewport_state *vp = &pvs->draw->viewports[0];
+         const float sx = fabsf(vp->scale[0]);
+         const float sy = fabsf(vp->scale[1]);
+         pvs->gb_factors[0] = 1 / MAX2((pvs->draw->rast_limits[0] - vp->translate[0]) / sx, 1);
+         pvs->gb_factors[1] = 1 / MAX2((pvs->draw->rast_limits[1] + vp->translate[0]) / sx, 1);
+         pvs->gb_factors[2] = 1 / MAX2((pvs->draw->rast_limits[2] - vp->translate[1]) / sy, 1);
+         pvs->gb_factors[3] = 1 / MAX2((pvs->draw->rast_limits[3] + vp->translate[1]) / sy, 1);
+      } else {
+         pvs->gb_factors[0] = pvs->gb_factors[1] = 0.5;
+         pvs->gb_factors[2] = pvs->gb_factors[3] = 0.5;
+      }
+
+      memcpy(pvs->draw->gb_factors, pvs->gb_factors, sizeof(pvs->gb_factors));
+
+      ASSIGN_4V(pvs->draw->plane[0], -pvs->gb_factors[0], 0, 0, 1);
+      ASSIGN_4V(pvs->draw->plane[1],  pvs->gb_factors[1], 0, 0, 1);
+      ASSIGN_4V(pvs->draw->plane[2], 0, -pvs->gb_factors[2], 0, 1);
+      ASSIGN_4V(pvs->draw->plane[3], 0,  pvs->gb_factors[3], 0, 1);
    }
 
    if (clip_z) {

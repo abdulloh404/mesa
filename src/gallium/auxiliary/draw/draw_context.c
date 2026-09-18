@@ -350,6 +350,26 @@ draw_set_driver_clipping(struct draw_context *draw,
 
 
 /**
+ * Report the rasterizer's maximum safe screen-space pixel coordinate magnitudes so
+ * the draw module can compute proper guardband clip planes for lines and points.
+ * When set, the guardband for lines/points is derived from these limits and
+ * the current viewport transform rather than the fixed 2x viewport default.
+ * Only a single set of limits is supported (requires single-viewport mode).
+ */
+void
+draw_set_rasterization_limits(struct draw_context *draw,
+                              uint32_t right, uint32_t left,
+                              uint32_t top, uint32_t bottom)
+{
+   draw_do_flush(draw, DRAW_FLUSH_STATE_CHANGE);
+   draw->rast_limits[0] = right;
+   draw->rast_limits[1] = left;
+   draw->rast_limits[2] = top;
+   draw->rast_limits[3] = bottom;
+}
+
+
+/**
  * Plug in the primitive rendering/rasterization stage (which is the last
  * stage in the drawing pipeline).
  * This is provided by the device driver.

@@ -250,6 +250,17 @@ struct draw_context
       bool bypass_clip_points_lines;
    } driver;
 
+   /* Screen-space rasterization limits for guardband clipping.
+    * Order: right, left, top, bottom.
+    * All zero means unset (fall back to 2x viewport default).
+    */
+   uint32_t rast_limits[4];
+
+   /* Guardband factors derived from rast_limits and the current viewport.
+    * Same order as rast_limits[4].
+    */
+   float gb_factors[4];
+
    unsigned fpstate;      /**< saved FP state */
 
    bool quads_always_flatshade_last;

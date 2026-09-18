@@ -392,6 +392,11 @@ draw_set_driver_clipping(struct draw_context *draw,
                          bool guard_band_xy,
                          bool bypass_clip_points_lines);
 
+void
+draw_set_rasterization_limits(struct draw_context *draw,
+                              uint32_t right, uint32_t left,
+                              uint32_t top, uint32_t bottom);
+
 /*******************************************************************************
  * Draw statistics
  */

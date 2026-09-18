@@ -245,9 +245,10 @@ check_linear_rasterizer(struct llvmpipe_context *lp)
    /* Tell draw that we're happy doing our own x/y clipping.
     */
    bool clipping_changed = false;
-   if (lp->permit_linear_rasterizer != permit_linear) {
-      lp->permit_linear_rasterizer = permit_linear;
+   const bool effective_linear =
       lp_setup_set_linear_mode(lp->setup, permit_linear);
+   if (lp->permit_linear_rasterizer != effective_linear) {
+      lp->permit_linear_rasterizer = effective_linear;
       clipping_changed = true;
    }
 
@@ -270,10 +271,10 @@ check_linear_rasterizer(struct llvmpipe_context *lp)
     */
    if (clipping_changed) {
       draw_set_driver_clipping(lp->draw,
-                               false, // bypass_clip_xy
-                               false, //bypass_clip_z
-                               permit_linear, // guard_band_xy,
-                               single_vp); // bypass_clip_points)
+                               /*bypass_clip_xy=*/false,
+                               /*bypass_clip_z=*/false,
+                               /*guard_band_xy=*/effective_linear,
+                               /*bypass_clip_points_lines=*/single_vp);
    }
 }
 
