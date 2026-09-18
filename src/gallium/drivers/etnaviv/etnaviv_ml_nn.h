@@ -11,16 +11,16 @@ etna_ml_calc_addition_sizes(unsigned *input_width, unsigned *input_height, unsig
                             unsigned *output_width, unsigned *output_height, unsigned *output_channels);
 
 unsigned
-etna_ml_calculate_tiling_v7(struct etna_screen *screen, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out);
+etna_ml_calculate_tiling_v7(struct etna_ml_device *device, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out);
 
-struct etna_bo *
-etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size);
+void *
+etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size, unsigned *out_size);
 
 unsigned
-etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out);
+etna_ml_calculate_tiling_v8(struct etna_ml_device *device, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out);
 
-struct etna_bo *
-etna_ml_create_coeffs_v8(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size);
+void *
+etna_ml_create_coeffs_v8(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size, unsigned *out_size);
 
 void
 etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,

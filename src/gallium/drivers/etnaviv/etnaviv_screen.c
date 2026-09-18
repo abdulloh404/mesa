@@ -1145,6 +1145,10 @@ etna_screen_create(struct etna_device *dev, struct etna_gpu *gpu,
    pscreen->get_dmabuf_modifier_planes = etna_screen_get_dmabuf_modifier_planes;
 
    if (npu) {
+      screen->ml_device.info = etna_gpu_get_core_info(npu);
+      screen->ml_device.specs = &screen->specs;
+
+      screen->ml_device.base.id = "etnaviv-vipnano-si-plus";
       screen->ml_device.base.ml_operation_supported = etna_ml_operation_supported;
       screen->ml_device.base.ml_subgraph_create = etna_ml_subgraph_create;
       screen->ml_device.base.ml_subgraph_destroy = etna_ml_subgraph_destroy;

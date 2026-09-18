@@ -376,7 +376,7 @@ reorder_for_hw_depthwise(struct etna_ml_subgraph *subgraph, struct etna_operatio
 static void
 transpose(struct etna_ml_subgraph *subgraph, struct etna_operation *operation)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
    void *map = operation->weight_tensor;
    unsigned new_size;
    uint8_t *output;
@@ -497,7 +497,7 @@ static bool
 calc_pooling_first_pixel(struct etna_ml_subgraph *subgraph,
                          const struct pipe_ml_operation *poperation)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
    unsigned input_width = poperation->input_tensors[0]->dims[1];
    unsigned input_channels = poperation->input_tensors[0]->dims[3];
 
@@ -547,7 +547,7 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
                           const struct pipe_ml_operation *poperation,
                           struct etna_operation *operation)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
 
    /* TODO: Support stride_x != stride_y */
    assert(poperation->conv.stride_x == poperation->conv.stride_y);
@@ -597,8 +597,9 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
                         poperation->conv.bias_tensor->dims[2] *
                         poperation->conv.bias_tensor->dims[3] *
                         sizeof(int32_t);
-   operation->bias_tensor = malloc(bias_size);
-   memcpy(operation->bias_tensor, poperation->conv.bias_tensor->data, bias_size);
+   operation->bias_tensor = calloc(1, bias_size);
+   if (poperation->conv.bias_tensor->data)
+      memcpy(operation->bias_tensor, poperation->conv.bias_tensor->data, bias_size);
    operation->bias_tensor_size = bias_size;
 
    if (operation->pointwise && operation->input_channels == 1)
@@ -877,7 +878,7 @@ etna_ml_lower_add(struct etna_ml_subgraph *subgraph,
                   const struct pipe_ml_operation *poperation,
                   struct etna_operation *operation)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
 
    if (nn_core_version < 8)
       etna_ml_lower_add_v7(subgraph, poperation, operation);
@@ -977,23 +978,23 @@ etna_ml_calc_addition_sizes(unsigned *input_width, unsigned *input_height, unsig
 }
 
 static unsigned
-etna_ml_calculate_tiling(struct etna_screen *screen, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
+etna_ml_calculate_tiling(struct etna_ml_device *device, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
 {
-   unsigned nn_core_version = screen->specs.nn_core_version;
+   unsigned nn_core_version = device->specs->nn_core_version;
    if (nn_core_version == 7)
-      return etna_ml_calculate_tiling_v7(screen, operation, tile_width_out, tile_height_out);
+      return etna_ml_calculate_tiling_v7(device, operation, tile_width_out, tile_height_out);
    else
-      return etna_ml_calculate_tiling_v8(screen, operation, tile_width_out, tile_height_out);
+      return etna_ml_calculate_tiling_v8(device, operation, tile_width_out, tile_height_out);
 }
 
-static struct etna_bo *
-create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, struct etna_bo *coefficients, unsigned coef_cache_size)
+static void *
+create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned coef_cache_size)
 {
-   struct etna_screen *screen = subgraph->screen;
-   unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
-   unsigned nn_core_version = screen->specs.nn_core_version;
-   unsigned oc_sram_size = etna_ml_get_core_info(screen)->on_chip_sram_size;
-   struct etna_bo *bo = etna_ml_create_bo(screen, sizeof(struct etna_nn_params));
+   struct etna_ml_device *device = etna_ml_dev(subgraph);
+   unsigned nn_core_count = device->info->npu.nn_core_count;
+   unsigned nn_core_version = device->specs->nn_core_version;
+   unsigned oc_sram_size = device->info->npu.on_chip_sram_size;
+   struct etna_nn_params *map = calloc(1, sizeof(struct etna_nn_params));
    unsigned input_width = operation->input_width;
    unsigned input_height = operation->input_height;
    unsigned input_channels = operation->input_channels;
@@ -1028,9 +1029,6 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
       SWAP(output_width, output_height);
    }
 
-   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
-
-   struct etna_nn_params *map = etna_bo_map(bo);
    map->layer_type = 0x0;
    map->no_z_offset = nn_core_version == 8;
    map->prelu = 0x0;
@@ -1072,9 +1070,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->further7 = 0x0;
    map->further8 = 0x0;
 
-   struct pipe_resource *input = etna_ml_get_resource(subgraph, operation->input_tensors[0]);
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
-   map->in_image_address = etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset;
+   map->in_image_address = offset;
    map->in_image_x_size = input_width;
    map->in_image_y_size = input_height;
    map->in_image_x_stride = input_width;
@@ -1122,9 +1119,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
       }
    }
 
-   struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
-   map->out_image_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
+   map->out_image_address = offset;
    map->out_image_x_size = output_width;
    map->out_image_y_size = output_height;
    map->out_image_z_size = output_channels;
@@ -1150,11 +1146,11 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    }
 
    unsigned tile_x, tile_y;
-   unsigned superblocks = etna_ml_calculate_tiling(screen, operation, &tile_x, &tile_y);
+   unsigned superblocks = etna_ml_calculate_tiling(device, operation, &tile_x, &tile_y);
    map->out_image_tile_x_size = tile_x;
    map->out_image_tile_y_size = tile_y;
 
-   map->kernel_address = etna_bo_gpu_va(coefficients) >> 6;
+   map->kernel_address = 0;
    map->kernel_xy_size = weight_width;
    map->kernel_y_size = weight_height;
    map->kernel_z_size = input_channels;
@@ -1273,36 +1269,54 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
    map->per_channel_post_mul = 0x0;
 
-   etna_bo_cpu_fini(bo);
-
-   return bo;
+   return map;
 }
 
 void
 etna_ml_compile_operation_nn(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation,
                              struct etna_vip_instruction *instruction)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
    unsigned coef_cache_size;
 
    instruction->type = ETNA_JOB_TYPE_NN;
 
    if (nn_core_version == 7)
-      instruction->coefficients = etna_ml_create_coeffs_v7(subgraph, operation, &coef_cache_size);
+      instruction->coefficients_data = etna_ml_create_coeffs_v7(subgraph, operation, &coef_cache_size, &instruction->coefficients_size);
    else
-      instruction->coefficients = etna_ml_create_coeffs_v8(subgraph, operation, &coef_cache_size);
+      instruction->coefficients_data = etna_ml_create_coeffs_v8(subgraph, operation, &coef_cache_size, &instruction->coefficients_size);
 
-   struct pipe_resource *input = etna_ml_get_resource(subgraph, operation->input_tensors[0]);
-   assert(input);
-   pipe_resource_reference(&instruction->input, input);
-
-   struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
-   assert(output);
-   pipe_resource_reference(&instruction->output, output);
-
-   instruction->configs[0] = create_nn_config(subgraph, operation, instruction->coefficients, coef_cache_size);
+   instruction->config_data[0] = create_nn_config(subgraph, operation, coef_cache_size);
+   instruction->config_sizes[0] = sizeof(struct etna_nn_params);
    instruction->input_offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
    instruction->output_offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
+
+   util_dynarray_init(&instruction->relocations, NULL);
+
+   struct etna_ml_relocation reloc;
+
+   /* kernel_address: word 5, shift 6, 26 bits */
+   reloc = (struct etna_ml_relocation) {
+      .config_idx = 0, .word_offset = 5,
+      .type = ETNA_ML_RELOC_COEFFICIENTS, .shift = 6, .mask_bits = 26, .addend = 0,
+   };
+   util_dynarray_append(&instruction->relocations, reloc);
+
+   /* in_image_address: word 6 */
+   reloc = (struct etna_ml_relocation) {
+      .config_idx = 0, .word_offset = 6,
+      .type = ETNA_ML_RELOC_INPUT, .shift = 0, .mask_bits = 32,
+      .addend = instruction->input_offset,
+   };
+   util_dynarray_append(&instruction->relocations, reloc);
+
+   /* out_image_address: word 7 */
+   reloc = (struct etna_ml_relocation) {
+      .config_idx = 0, .word_offset = 7,
+      .type = ETNA_ML_RELOC_OUTPUT, .shift = 0, .mask_bits = 32,
+      .addend = instruction->output_offset,
+   };
+   util_dynarray_append(&instruction->relocations, reloc);
 }
 
 void

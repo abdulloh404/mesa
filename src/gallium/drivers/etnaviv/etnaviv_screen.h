@@ -94,13 +94,6 @@ etna_screen(struct pipe_screen *pscreen)
    return (struct etna_screen *)pscreen;
 }
 
-static inline struct etna_screen *
-etna_ml_device_screen(struct pipe_ml_device *pdevice)
-{
-   struct etna_ml_device *dev = etna_ml_device(pdevice);
-   return container_of(dev, struct etna_screen, ml_device);
-}
-
 struct etna_bo *
 etna_screen_bo_from_handle(struct pipe_screen *pscreen,
                            struct winsys_handle *whandle);
