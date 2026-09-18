@@ -51,7 +51,7 @@ def begin_end_tp(name, args=[], tp_struct=None, tp_print=None,
 
 
 begin_end_tp('vertex_tiler',
-    args=[TracepointArg(type='uint32_t', var='draw_count', c_format='%u')]
+    args=[TracepointArg(type='uint32_t', var='job_count', c_format='%u')]
 )
 
 begin_end_tp('fragment',

@@ -496,15 +496,22 @@ GENX(csf_init_batch)(struct panfrost_batch *batch)
    batch->csf.cs.builder = malloc(sizeof(struct cs_builder));
    batch->csf.cs.current_ep_sb = ~0u;
    cs_builder_init(batch->csf.cs.builder, &conf, queue);
-   cs_req_res(batch->csf.cs.builder,
-              CS_COMPUTE_RES | CS_TILER_RES | CS_IDVS_RES | CS_FRAG_RES);
+   if (batch->type == PANFROST_BATCH_RENDER) {
+      cs_req_res(batch->csf.cs.builder,
+                 CS_TILER_RES | CS_IDVS_RES | CS_FRAG_RES);
+   } else {
+      assert(batch->type == PANFROST_BATCH_COMPUTE);
+      cs_req_res(batch->csf.cs.builder, CS_COMPUTE_RES);
+   }
 
    /* Set up entries */
    csf_select_endpoint_sb(batch, PANFROST_SB_RENDER);
 
-   batch->framebuffer = alloc_fbd(batch);
-   if (!batch->framebuffer.gpu)
-      return -1;
+   if (batch->type == PANFROST_BATCH_RENDER) {
+      batch->framebuffer = alloc_fbd(batch);
+      if (!batch->framebuffer.gpu)
+         return -1;
+   }
 
    batch->tls = pan_pool_alloc_desc(&batch->pool.base, LOCAL_STORAGE);
    if (!batch->tls.cpu)
@@ -1092,7 +1099,7 @@ GENX(csf_emit_fbds)(struct panfrost_batch *batch, struct pan_fb_info *fb,
    init_fragment_state(fb, 0, tls, &batch->tiler_ctx, batch->framebuffer);
 #endif
 
-   if (batch->draw_count == 0)
+   if (batch->job_count == 0)
       return;
 
    struct pan_csf_tiler_oom_ctx *tiler_oom_ctx = batch->csf.tiler_oom_ctx.cpu;
@@ -1170,7 +1177,7 @@ GENX(csf_emit_fragment_job)(struct panfrost_batch *batch,
    struct cs_builder *b = batch->csf.cs.builder;
    struct pan_csf_tiler_oom_ctx *oom_ctx = batch->csf.tiler_oom_ctx.cpu;
 
-   if (batch->draw_count > 0) {
+   if (batch->job_count > 0) {
       /* Finish tiling and wait for IDVS and tiling */
       cs_finish_tiling(b);
       cs_wait_slot(b, PANFROST_SB_RENDER);
@@ -1190,7 +1197,7 @@ GENX(csf_emit_fragment_job)(struct panfrost_batch *batch,
 
    /* Use different framebuffer descriptor if incremental rendering was
     * triggered while tiling */
-   if (batch->draw_count > 0) {
+   if (batch->job_count > 0) {
       struct cs_index counter = cs_reg32(b, 78);
       cs_load32_to(b, counter, cs_reg64(b, TILER_OOM_CTX_REG), 0);
       cs_wait_slot(b, PANFROST_SB_LS);
@@ -1214,7 +1221,7 @@ GENX(csf_emit_fragment_job)(struct panfrost_batch *batch,
     * That's what cs_finish_fragment() is all about. The list of freed
     * chunks is in the tiler context descriptor
     * (completed_{top,bottom fields}). */
-   if (batch->draw_count > 0) {
+   if (batch->job_count > 0) {
       assert(batch->tiler_ctx.valhall.desc);
       cs_move64_to(b, cs_reg64(b, 90), batch->tiler_ctx.valhall.desc);
       cs_load_to(b, cs_reg_tuple(b, 86, 4), cs_reg64(b, 90), BITFIELD_MASK(4),
@@ -1586,7 +1593,7 @@ csf_emit_draw_state(struct panfrost_batch *batch,
 
    struct cs_builder *b = batch->csf.cs.builder;
 
-   if (batch->draw_count == 0) {
+   if (batch->job_count == 0) {
       emit_tiler_oom_context(b, batch);
       cs_vt_start(batch->csf.cs.builder, cs_now());
    }
@@ -1881,7 +1888,7 @@ GENX(csf_launch_draw_fullscreen)(struct panfrost_batch *batch,
    struct MALI_DCD_FLAGS_0 dcd_flags0_unpacked = { 0, };
    struct MALI_DCD_FLAGS_1 dcd_flags1_unpacked = { 0, };
 
-   if (batch->draw_count == 0) {
+   if (batch->job_count == 0) {
       emit_tiler_oom_context(b, batch);
       cs_vt_start(batch->csf.cs.builder, cs_now());
    }

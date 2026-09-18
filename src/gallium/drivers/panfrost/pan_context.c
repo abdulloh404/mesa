@@ -695,11 +695,11 @@ panfrost_destroy_query(struct pipe_context *pipe, struct pipe_query *q)
 
 static void
 panfrost_emit_write_timestamp(struct panfrost_context *ctx,
-                              struct panfrost_resource *rsrc, unsigned offset,
-                              const char *reason)
+                              struct panfrost_resource *rsrc, unsigned offset)
 {
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
-   struct panfrost_batch *batch = panfrost_get_fresh_batch_for_fbo(ctx, reason);
+   struct panfrost_batch *batch =
+      panfrost_get_batch(ctx, PANFROST_BATCH_RENDER, PANFROST_BATCH_FRESH);
 
    screen->vtbl.emit_write_timestamp(batch, rsrc, offset);
 }
@@ -735,7 +735,7 @@ panfrost_begin_query(struct pipe_context *pipe, struct pipe_query *q)
 
    case PIPE_QUERY_TIME_ELAPSED: {
       struct panfrost_resource *rsrc = pan_resource(query->rsrc);
-      panfrost_emit_write_timestamp(ctx, rsrc, 0, "TIME_ELAPSED begin_query");
+      panfrost_emit_write_timestamp(ctx, rsrc, 0);
       break;
    }
 
@@ -775,7 +775,7 @@ panfrost_end_query(struct pipe_context *pipe, struct pipe_query *q)
       break;
    case PIPE_QUERY_TIMESTAMP: {
       struct panfrost_resource *rsrc = pan_resource(query->rsrc);
-      panfrost_emit_write_timestamp(ctx, rsrc, 0, "TIMESTAMP end_query");
+      panfrost_emit_write_timestamp(ctx, rsrc, 0);
       break;
    }
    case PIPE_QUERY_TIMESTAMP_DISJOINT:
@@ -783,8 +783,7 @@ panfrost_end_query(struct pipe_context *pipe, struct pipe_query *q)
       break;
    case PIPE_QUERY_TIME_ELAPSED: {
       struct panfrost_resource *rsrc = pan_resource(query->rsrc);
-      panfrost_emit_write_timestamp(ctx, rsrc, sizeof(uint64_t),
-                                    "TIME_ELAPSED end_query");
+      panfrost_emit_write_timestamp(ctx, rsrc, sizeof(uint64_t));
       break;
    }
    case PIPE_QUERY_PRIMITIVES_GENERATED:

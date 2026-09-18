@@ -3322,7 +3322,7 @@ panfrost_launch_xfb(struct panfrost_batch *batch,
                               &batch->nr_push_uniforms[MESA_SHADER_VERTEX]);
 
    JOBX(launch_xfb)(batch, info, count);
-   batch->compute_count++;
+   batch->job_count++;
 
    ctx->uncompiled[MESA_SHADER_VERTEX] = vs_uncompiled;
    ctx->prog[MESA_SHADER_VERTEX] = vs;
@@ -3475,14 +3475,14 @@ panfrost_single_draw_direct(struct panfrost_batch *batch,
 #endif
 
 #if PAN_ARCH >= 10
-   if (batch->draw_count == 0)
+   if (batch->job_count == 0)
       trace_panfrost_start_vertex_tiler(&batch->trace,
                                &(struct panfrost_trace_cs_info){ .batch = batch });
 #endif
 
    if (vertex_count > 0)
       JOBX(launch_draw)(batch, info, drawid_offset, draw, vertex_count);
-   batch->draw_count++;
+   batch->job_count++;
 }
 
 static bool
@@ -3517,28 +3517,18 @@ prepare_draw(struct pipe_context *pipe, enum mesa_prim prim)
 {
    struct panfrost_context *ctx = pan_context(pipe);
    struct panfrost_device *dev = pan_device(pipe->screen);
+   struct panfrost_batch *batch;
 
    /* Do some common setup */
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   batch = panfrost_get_batch(ctx, PANFROST_BATCH_RENDER, 0);
    if (!batch)
       return NULL;
-
-   /* Don't add too many jobs to a single batch. Job manager hardware has a
-    * hard limit of 65536 jobs per job chain. Given a draw issues a maximum
-    * of 3 jobs (a vertex, a tiler and a compute job is XFB is enabled), we
-    * could use 65536 / 3 as a limit, but we choose a smaller soft limit
-    * (arbitrary) to avoid the risk of timeouts. This might not be a good
-    * idea. */
-   if (unlikely(batch->draw_count > 10000)) {
-      batch = panfrost_get_fresh_batch_for_fbo(ctx, "Too many draws");
-      if (!batch)
-         return NULL;
-   }
 
    enum mesa_prim reduced_prim = u_reduced_prim(prim);
 
    if (unlikely(!panfrost_compatible_batch_state(batch, reduced_prim))) {
-      batch = panfrost_get_fresh_batch_for_fbo(ctx, "State change");
+      batch = panfrost_get_batch(ctx, PANFROST_BATCH_RENDER,
+                                 PANFROST_BATCH_FRESH);
       if (!batch)
          return NULL;
 
@@ -3617,13 +3607,13 @@ panfrost_draw_indirect(struct pipe_context *pipe,
       return;
 
 #if PAN_ARCH >= 10
-   if (batch->draw_count == 0)
+   if (batch->job_count == 0)
       trace_panfrost_start_vertex_tiler(&batch->trace,
                                &(struct panfrost_trace_cs_info){ .batch = batch });
 #endif
 
    JOBX(launch_draw_indirect)(batch, &tmp_info, drawid_offset, indirect);
-   batch->draw_count++;
+   batch->job_count++;
 }
 
 static void
@@ -3725,7 +3715,7 @@ panfrost_draw_fullscreen(struct panfrost_context *ctx,
 
    batch->fullscreen_texcoord_buf = 0;
 
-   batch->draw_count++;
+   batch->job_count++;
 }
 
 /* Launch grid is the compute equivalent of draw_vbo, so in this routine, we
@@ -3796,7 +3786,7 @@ panfrost_launch_grid_on_batch(struct pipe_context *pipe,
 #endif
 
    JOBX(launch_grid)(batch, info);
-   batch->compute_count++;
+   batch->job_count++;
 
    /* On CSF, defer the end timestamp until the compute scoreboard slot
     * signals.
@@ -3828,12 +3818,13 @@ panfrost_launch_grid(struct pipe_context *pipe,
                      const struct pipe_grid_info *info)
 {
    struct panfrost_context *ctx = pan_context(pipe);
+   struct panfrost_batch *batch;
 
    /* XXX - shouldn't be necessary with working memory barriers. Affected
     * test: KHR-GLES31.core.compute_shader.pipeline-post-xfb */
    panfrost_flush_all_batches(ctx, "Launch grid pre-barrier");
 
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   batch = panfrost_get_batch(ctx, PANFROST_BATCH_COMPUTE, 0);
    panfrost_launch_grid_on_batch(pipe, batch, info);
 
    panfrost_flush_all_batches(ctx, "Launch grid post-barrier");
@@ -3974,7 +3965,8 @@ panfrost_compute_copy_buffer(struct pipe_context *pctx,
     * before and after so the copy is ordered against other batches. */
    panfrost_flush_all_batches(ctx, "Compute buffer copy pre-barrier");
 
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   struct panfrost_batch *batch =
+      panfrost_get_batch(ctx, PANFROST_BATCH_COMPUTE, 0);
 
    panfrost_batch_read_rsrc(batch, src, MESA_SHADER_COMPUTE);
    panfrost_batch_write_rsrc(batch, dst, MESA_SHADER_COMPUTE);
@@ -3991,7 +3983,7 @@ panfrost_compute_copy_buffer(struct pipe_context *pctx,
     * the caller must account for the compute work so panfrost_batch_submit
     * does not treat the batch as empty and skip it (mirrors what
     * panfrost_launch_grid_on_batch does). */
-   batch->compute_count++;
+   batch->job_count++;
 
    panfrost_flush_all_batches(ctx, "Compute buffer copy post-barrier");
 }
@@ -4094,7 +4086,8 @@ panfrost_mtk_detile_compute(struct panfrost_context *ctx, struct pipe_blit_info 
 
    panfrost_flush_all_batches(ctx, "mtk_detile pre-barrier");
 
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   struct panfrost_batch *batch =
+      panfrost_get_batch(ctx, PANFROST_BATCH_COMPUTE, 0);
    pipe->set_shader_images(pipe, MESA_SHADER_COMPUTE, 0, 4, 0, image);
 
    /* launch the compute shader */
@@ -4709,7 +4702,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
    struct panfrost_device *dev = pan_device(batch->ctx->base.screen);
 
    if (!batch->tiler_ctx.midgard.polygon_list) {
-      bool has_draws = batch->draw_count > 0;
+      bool has_jobs = batch->job_count > 0;
       unsigned size = pan_tiler_get_polygon_list_size(
          batch->key.width, batch->key.height, batch->vertex_count,
          !dev->model->quirks.no_hierarchical_tiling);
@@ -4718,7 +4711,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
        * we need to write the polygon list manually because there's
        * no WRITE_VALUE job in the chain
        */
-      bool init_polygon_list = !has_draws;
+      bool init_polygon_list = !has_jobs;
       batch->polygon_list_bo = panfrost_batch_create_bo(
          batch, size, init_polygon_list ? 0 : PAN_BO_INVISIBLE,
          MESA_SHADER_VERTEX, "Polygon list");
@@ -4746,7 +4739,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
          memset(header, 0, size);
       }
 
-      batch->tiler_ctx.midgard.disable = !has_draws;
+      batch->tiler_ctx.midgard.disable = !has_jobs;
       batch->tiler_ctx.midgard.no_hierarchical_tiling =
          dev->model->quirks.no_hierarchical_tiling;
       batch->tiler_ctx.midgard.heap.start = dev->tiler_heap->ptr.gpu;
@@ -4775,26 +4768,25 @@ submit_batch(struct panfrost_batch *batch, struct pan_fb_info *fb)
    JOBX(preload_fb)(batch, fb);
    init_polygon_list(batch);
 
-   /* Now that all draws are in, we can finally prepare the
-    * FBD for the batch (if there is one). */
+   /* Now that all jobs are in, we can finally prepare the batch. */
 
    emit_tls(batch);
 
 #if PAN_ARCH >= 10
    struct panfrost_context *ctx = batch->ctx;
 
-   if (batch->draw_count > 0)
+   if (panfrost_batch_has_tiling_job(batch))
       trace_panfrost_end_vertex_tiler(&batch->trace,
                              &(struct panfrost_trace_cs_info){ .batch = batch,
                                                                .sb_wait_mask = BITFIELD_BIT(PANFROST_SB_RENDER) },
-                             batch->draw_count);
+                             batch->job_count);
 
 #ifdef HAVE_PERFETTO
    panfrost_perfetto_submit(ctx);
 #endif
 #endif
 
-   if (panfrost_has_fragment_job(batch)) {
+   if (panfrost_batch_has_fragment_job(batch)) {
 #if PAN_ARCH >= 10
       struct pipe_framebuffer_state *pfb = &batch->key;
       uint32_t submit_id = ++ctx->submit_count;
