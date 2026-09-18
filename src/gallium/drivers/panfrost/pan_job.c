@@ -718,7 +718,9 @@ panfrost_batch_submit(struct panfrost_context *ctx,
    int ret;
 
    /* Nothing to do! */
-   if (!has_frag && batch->compute_count == 0 && !batch->has_time_query)
+   if (!has_frag &&
+       !panfrost_has_compute_job(batch) &&
+       !batch->has_time_query)
       goto out;
 
    if (batch->key.zsbuf.texture && has_frag) {

@@ -3474,7 +3474,7 @@ panfrost_single_draw_direct(struct panfrost_batch *batch,
 #endif
 
 #if PAN_ARCH >= 10
-   if (batch->draw_count == 0)
+   if (!panfrost_has_tiling_job(batch))
       trace_panfrost_start_vertex_tiler(&batch->trace,
                                &(struct panfrost_trace_cs_info){ .batch = batch });
 #endif
@@ -3615,7 +3615,7 @@ panfrost_draw_indirect(struct pipe_context *pipe,
       return;
 
 #if PAN_ARCH >= 10
-   if (batch->draw_count == 0)
+   if (!panfrost_has_tiling_job(batch))
       trace_panfrost_start_vertex_tiler(&batch->trace,
                                &(struct panfrost_trace_cs_info){ .batch = batch });
 #endif
@@ -4707,7 +4707,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
    struct panfrost_device *dev = pan_device(batch->ctx->base.screen);
 
    if (!batch->tiler_ctx.midgard.polygon_list) {
-      bool has_draws = batch->draw_count > 0;
+      bool has_tiling_job = panfrost_has_tiling_job(batch);
       unsigned size = pan_tiler_get_polygon_list_size(
          batch->key.width, batch->key.height, batch->vertex_count,
          !dev->model->quirks.no_hierarchical_tiling);
@@ -4716,7 +4716,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
        * we need to write the polygon list manually because there's
        * no WRITE_VALUE job in the chain
        */
-      bool init_polygon_list = !has_draws;
+      bool init_polygon_list = !has_tiling_job;
       batch->polygon_list_bo = panfrost_batch_create_bo(
          batch, size, init_polygon_list ? 0 : PAN_BO_INVISIBLE,
          MESA_SHADER_VERTEX, "Polygon list");
@@ -4743,7 +4743,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
          memset(header, 0, size);
       }
 
-      batch->tiler_ctx.midgard.disable = !has_draws;
+      batch->tiler_ctx.midgard.disable = !has_tiling_job;
       batch->tiler_ctx.midgard.no_hierarchical_tiling =
          dev->model->quirks.no_hierarchical_tiling;
       batch->tiler_ctx.midgard.heap.start = dev->tiler_heap->ptr.gpu;
@@ -4779,7 +4779,7 @@ submit_batch(struct panfrost_batch *batch, struct pan_fb_info *fb)
 #if PAN_ARCH >= 10
    struct panfrost_context *ctx = batch->ctx;
 
-   if (batch->draw_count > 0)
+   if (panfrost_has_tiling_job(batch))
       trace_panfrost_end_vertex_tiler(&batch->trace,
                              &(struct panfrost_trace_cs_info){ .batch = batch,
                                                                .sb_wait_mask = BITFIELD_BIT(PANFROST_SB_RENDER) },
