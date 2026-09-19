@@ -517,8 +517,7 @@ fd_init_screen_caps(struct fd_screen *screen)
 
    caps->constant_buffer_offset_alignment = 64;
 
-   caps->int64 =
-   caps->doubles = is_ir3(screen);
+   caps->int64 = is_ir3(screen);
 
    if (is_a6xx(screen)) {
       if (screen->info->props.is_a702) {
@@ -542,6 +541,9 @@ fd_init_screen_caps(struct fd_screen *screen)
    }
 
    caps->glsl_feature_level_compatibility = caps->glsl_feature_level;
+
+   /* mesa does not build the softfp64 library below GLSL 4.00. */
+   caps->doubles = is_ir3(screen) && caps->glsl_feature_level >= 400;
 
    caps->shader_buffer_offset_alignment =
       is_a6xx(screen) ? 64 : (is_a5xx(screen) || is_a4xx(screen) ? 4 : 0);
