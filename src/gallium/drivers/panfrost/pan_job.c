@@ -798,21 +798,17 @@ panfrost_flush_batch(struct panfrost_batch *batch, const char *reason)
 void
 panfrost_flush_all_batches(struct panfrost_context *ctx, const char *reason)
 {
+   unsigned i;
+
    assert(reason);
    PAN_TRACE_SCOPE(PAN_TRACE_GL_JOB, "%s reason=\"%s\"", __func__, reason);
    perf_debug(ctx, "Flushing everything due to: %s", reason);
 
-   struct panfrost_batch *batch = panfrost_get_compute_batch(ctx);
-   if (batch)
-      panfrost_batch_submit(ctx, batch);
+   /* Submit current batches first. */
+   for (i = 0; i < PANFROST_BATCH_TYPE_COUNT; i++)
+      if (ctx->batch[i])
+         panfrost_batch_submit(ctx, ctx->batch[i]);
 
-   batch = panfrost_get_render_batch(ctx);
-   if (!batch)
-      return;
-
-   panfrost_batch_submit(ctx, batch);
-
-   unsigned i;
    foreach_active_batch(ctx, i) {
       panfrost_batch_submit(ctx, &ctx->batches.slots[i]);
    }
