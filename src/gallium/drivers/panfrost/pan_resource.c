@@ -2009,6 +2009,7 @@ pan_resource_afbcp_get_payload_sizes(struct panfrost_context *ctx,
    uint64_t modifier = prsrc->modifier;
    unsigned last_level = prsrc->base.last_level;
    unsigned layout_size = 0;
+   struct panfrost_batch *batch;
 
    for (unsigned level = 0; level <= last_level; ++level) {
       struct pan_image_slice_layout *slice =
@@ -2034,8 +2035,13 @@ pan_resource_afbcp_get_payload_sizes(struct panfrost_context *ctx,
       return true;
 
    prsrc->afbcp->skip_access_updates = true;
+   batch = panfrost_get_compute_batch(ctx);
+   if (!batch) {
+      mesa_loge("Failed to get batch for AFBC-P payload layout compute job");
+      prsrc->afbcp->skip_access_updates = false;
+      return false;
+   }
 
-   struct panfrost_batch *batch = panfrost_get_compute_batch(ctx);
    for (unsigned level = 0; level <= last_level; ++level)
       screen->vtbl.afbc_size(batch, prsrc, prsrc->afbcp->layout_bo,
                              prsrc->afbcp->layout_offsets[level], level);
@@ -2163,6 +2169,7 @@ pan_resource_afbcp_pack(struct panfrost_context *ctx,
    struct panfrost_device *dev = pan_device(ctx->base.screen);
    uint64_t modifier = prsrc->modifier & ~AFBC_FORMAT_MOD_SPARSE;
    unsigned last_level = prsrc->base.last_level;
+   struct panfrost_batch *batch;
 
    const char *old_user_label = NULL;
    if (prsrc->bo->label) {
@@ -2184,8 +2191,13 @@ pan_resource_afbcp_pack(struct panfrost_context *ctx,
    }
 
    prsrc->afbcp->skip_access_updates = true;
+   batch = panfrost_get_compute_batch(ctx);
+   if (!batch) {
+      mesa_loge("Failed to get batch for AFBC-P packing compute job");
+      prsrc->afbcp->skip_access_updates = false;
+      return false;
+   }
 
-   struct panfrost_batch *batch = panfrost_get_compute_batch(ctx);
    for (unsigned level = 0; level <= last_level; ++level)
       screen->vtbl.afbc_pack(batch, prsrc, prsrc->afbcp->packed_bo,
                              &prsrc->afbcp->plane.layout.slices[level],
