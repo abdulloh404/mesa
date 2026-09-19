@@ -3676,6 +3676,24 @@ panfrost_draw_fullscreen(struct panfrost_context *ctx,
    batch->draw_count++;
 }
 
+static struct panfrost_batch *
+prepare_compute(struct pipe_context *pipe)
+{
+   struct panfrost_context *ctx = pan_context(pipe);
+   struct panfrost_device *dev = pan_device(pipe->screen);
+   struct panfrost_batch *batch;
+
+   batch = panfrost_get_compute_batch(ctx);
+   if (!batch)
+      return NULL;
+
+   /* Mark everything dirty when debugging. */
+   if (unlikely(dev->debug & PAN_DBG_DIRTY))
+      panfrost_dirty_state_all(ctx);
+
+   return batch;
+}
+
 /* Launch grid is the compute equivalent of draw_vbo, so in this routine, we
  * construct the COMPUTE job and some of its payload.
  */
@@ -3781,7 +3799,7 @@ panfrost_launch_grid(struct pipe_context *pipe,
     * test: KHR-GLES31.core.compute_shader.pipeline-post-xfb */
    panfrost_flush_all_batches(ctx, "Launch grid pre-barrier");
 
-   struct panfrost_batch *batch = panfrost_get_compute_batch(ctx);
+   struct panfrost_batch *batch = prepare_compute(pipe);
    if (!batch) {
       mesa_loge("Failed to get batch for compute job");
       return;
@@ -3927,7 +3945,7 @@ panfrost_compute_copy_buffer(struct pipe_context *pctx,
     * before and after so the copy is ordered against other batches. */
    panfrost_flush_all_batches(ctx, "Compute buffer copy pre-barrier");
 
-   struct panfrost_batch *batch = panfrost_get_compute_batch(ctx);
+   struct panfrost_batch *batch = prepare_compute(pctx);
    if (!batch) {
       mesa_loge("Failed to get batch for copy buffer compute job");
       return;
@@ -4051,7 +4069,7 @@ panfrost_mtk_detile_compute(struct panfrost_context *ctx, struct pipe_blit_info 
 
    panfrost_flush_all_batches(ctx, "mtk_detile pre-barrier");
 
-   struct panfrost_batch *batch = panfrost_get_compute_batch(ctx);
+   struct panfrost_batch *batch = prepare_compute(pipe);
    if (!batch) {
       mesa_loge("Failed to get batch for MTK detile compute job");
       goto error;
