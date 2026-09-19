@@ -262,8 +262,7 @@ liveness_mark_written(struct i915_optimize_context *ctx,
    if (dst_reg->Register.File == TGSI_FILE_TEMPORARY) {
       dst_reg_index = dst_reg->Register.Index;
       assert(dst_reg_index < TGSI_EXEC_NUM_TEMPS);
-      /* dead -> live transition */
-      if (ctx->first_write[dst_reg_index] != -1)
+      if (ctx->first_write[dst_reg_index] == -1)
          ctx->first_write[dst_reg_index] = pos;
    }
 }
@@ -276,8 +275,7 @@ liveness_mark_read(struct i915_optimize_context *ctx,
    if (src_reg->Register.File == TGSI_FILE_TEMPORARY) {
       src_reg_index = src_reg->Register.Index;
       assert(src_reg_index < TGSI_EXEC_NUM_TEMPS);
-      /* live -> dead transition */
-      if (ctx->last_read[src_reg_index] != -1)
+      if (ctx->last_read[src_reg_index] == -1)
          ctx->last_read[src_reg_index] = pos;
    }
 }
@@ -405,8 +403,7 @@ i915_fpc_optimize_mov_before_tex(struct i915_optimize_context *ctx,
                         &current->FullInstruction.Dst[0]) &&
        (current->FullInstruction.Dst[0].Register.WriteMask &
         i915_tex_mask(next)) == i915_tex_mask(next) &&
-       is_unswizzled(&current->FullInstruction.Src[0], i915_tex_mask(next)) &&
-       unused_from(ctx, &current->FullInstruction.Dst[0], index)) {
+       is_unswizzled(&current->FullInstruction.Src[0], i915_tex_mask(next))) {
       memcpy(&next->FullInstruction.Src[0], &current->FullInstruction.Src[0],
              sizeof(struct i915_src_register));
       current->FullInstruction.Instruction.Opcode = TGSI_OPCODE_NOP;
