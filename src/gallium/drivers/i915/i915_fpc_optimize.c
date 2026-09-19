@@ -83,7 +83,7 @@ static const struct {
 } op_table[TGSI_OPCODE_LAST] = {
    [TGSI_OPCODE_ADD] = {false, true, TGSI_SWIZZLE_ZERO, 1, 2},
    [TGSI_OPCODE_CEIL] = {false, false, 0, 1, 1},
-   [TGSI_OPCODE_CMP] = {false, false, 0, 1, 2},
+   [TGSI_OPCODE_CMP] = {false, false, 0, 1, 3},
    [TGSI_OPCODE_COS] = {false, false, 0, 1, 1},
    [TGSI_OPCODE_DDX] = {false, false, 0, 1, 0},
    [TGSI_OPCODE_DDY] = {false, false, 0, 1, 0},
