@@ -364,7 +364,7 @@ static void pvr_cmd_buffer_update_barriers(struct pvr_cmd_buffer *cmd_buffer,
        * have to sync with transfer jobs because vkCmdCopyQueryPoolResults() is
        * deemed as a transfer operation by the spec.
        */
-      barriers = PVR_PIPELINE_STAGE_TRANSFER_BIT;
+      barriers = PVR_PIPELINE_STAGE_ALL_TRANSFER_BITS;
       break;
 
    case PVR_SUB_CMD_TYPE_EVENT:
