@@ -390,7 +390,7 @@ emit_program(struct i915_context *i915)
       /* mov out_color, out_color.zyxw */
       OUT_BATCH(A0_MOV | (REG_TYPE_OC << A0_DEST_TYPE_SHIFT) |
                 A0_DEST_CHANNEL_ALL | (REG_TYPE_OC << A0_SRC0_TYPE_SHIFT) |
-                (T_DIFFUSE << A0_SRC0_NR_SHIFT));
+                (0 << A0_SRC0_NR_SHIFT));
       OUT_BATCH(i915->current.fixup_swizzle);
       OUT_BATCH(0);
    }
