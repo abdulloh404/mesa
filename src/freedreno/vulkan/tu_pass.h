@@ -54,6 +54,8 @@ struct tu_subpass
    uint32_t resolve_count;
    uint32_t unresolve_count;
    bool resolve_depth_stencil;
+   /* How this subpass resolves depth, NONE if it doesn't. */
+   VkResolveModeFlagBits depth_resolve_mode;
 
    bool legacy_dithering_enabled;
 

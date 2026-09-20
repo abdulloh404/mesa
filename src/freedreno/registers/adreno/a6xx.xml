@@ -2790,7 +2790,9 @@ by a particular renderpass/blit.
 		<bitfield name="UNK20" pos="20" type="boolean"/>
 		<bitfield name="UNK21" pos="21" type="boolean"/>
 		<bitfield name="UNK22" pos="22" type="boolean"/>
-		<bitfield name="UNK23" low="23" high="26"/>
+		<bitfield name="UNK23" low="23" high="24"/>
+		<!-- For multisample resolves: MIN or MAX instead of sample 0. -->
+		<bitfield name="REDUCTION_MODE" low="25" high="26" type="a6xx_reduction_mode"/>
 		<bitfield name="UNK28" pos="28" type="boolean"/>
 		<bitfield name="MUTABLEEN" pos="29" type="boolean" variants="A7XX-"/>
 	</bitset>

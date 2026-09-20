@@ -1328,6 +1328,7 @@ tu_CreateRenderPass2(VkDevice _device,
          uint32_t a = ds_resolve->pDepthStencilResolveAttachment->attachment;
          uint32_t src_a = desc->pDepthStencilAttachment->attachment;
          subpass->resolve_attachments[subpass->resolve_count - 1].attachment = a;
+         subpass->depth_resolve_mode = ds_resolve->depthResolveMode;
 
          tu_subpass_resolve_attachment(pass, i, a, src_a);
       }
@@ -1350,6 +1351,8 @@ tu_CreateRenderPass2(VkDevice _device,
             subpass->unresolve_attachments[subpass->resolve_count - 1].attachment = a;
             subpass->depth_stencil_attachment.attachment = a = msrtss_att_idx++;
             subpass->resolve_depth_stencil = true;
+            subpass->depth_resolve_mode = ds_resolve ?
+               ds_resolve->depthResolveMode : VK_RESOLVE_MODE_NONE;
             pass->has_msrtss = true;
          }
 
@@ -1672,6 +1675,9 @@ tu_setup_dynamic_render_pass(struct tu_cmd_buffer *cmd_buffer,
                unsigned i = subpass->resolve_count++;
                subpass->resolve_attachments[i].attachment = att_idx;
                subpass->resolve_depth_stencil = true;
+               subpass->depth_resolve_mode =
+                  (info->pDepthAttachment && info->pDepthAttachment->imageView) ?
+                     info->pDepthAttachment->resolveMode : VK_RESOLVE_MODE_NONE;
                att->resolve_views = info->viewMask;
             } else {
                subpass->resolve_depth_stencil = false;
@@ -1718,6 +1724,7 @@ tu_setup_dynamic_render_pass(struct tu_cmd_buffer *cmd_buffer,
                   unsigned i = subpass->resolve_count++;
                   subpass->resolve_attachments[i].attachment = a++;
                   att->will_be_resolved = true;
+                  subpass->depth_resolve_mode = common_info->resolveMode;
                   subpass->resolve_depth_stencil = true;
                   resolve_att->resolve_views = info->viewMask;
                   resolve_att->used_views = 0;
@@ -1923,6 +1930,7 @@ tu_setup_dynamic_inheritance(struct tu_cmd_buffer *cmd_buffer,
    subpass->color_count = info->colorAttachmentCount;
    subpass->resolve_count = 0;
    subpass->resolve_depth_stencil = false;
+   subpass->depth_resolve_mode = VK_RESOLVE_MODE_NONE;
    subpass->color_attachments = cmd_buffer->dynamic_color_attachments;
    subpass->resolve_attachments = NULL;
    subpass->feedback_invalidate = false;

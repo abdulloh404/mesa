@@ -44,7 +44,8 @@ tu_resolve_sysmem(struct tu_cmd_buffer *cmd,
                   uint32_t layer_mask,
                   uint32_t layers,
                   bool per_layer_rect,
-                  const VkRect2D *rect);
+                  const VkRect2D *rect,
+                  VkResolveModeFlagBits resolve_mode);
 
 struct tu_resolve_group {
    uint32_t color_buffer_id;
@@ -100,7 +101,8 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
                          uint32_t layers,
                          uint32_t layer_mask,
                          bool per_layer_render_area,
-                         bool cond_exec_allowed);
+                         bool cond_exec_allowed,
+                         VkResolveModeFlagBits resolve_mode);
 
 void
 tu_choose_gmem_layout(struct tu_cmd_buffer *cmd);

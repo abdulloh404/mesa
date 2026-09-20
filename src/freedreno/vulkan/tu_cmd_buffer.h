@@ -902,6 +902,9 @@ tu_cs_emit_draw_state(struct tu_cs *cs, uint32_t id, struct tu_draw_state state)
 
 bool tu_enable_fdm_offset(struct tu_cmd_buffer *cmd);
 
+template <chip CHIP>
+void tu_fdm_expand_window_scissor(struct tu_cmd_buffer *cmd, struct tu_cs *cs);
+
 typedef void (*tu_fdm_bin_apply_t)(struct tu_cmd_buffer *cmd,
                                    struct tu_cs *cs,
                                    void *data,
