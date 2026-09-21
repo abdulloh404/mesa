@@ -516,6 +516,13 @@ svga_create_shader(struct pipe_context *pipe,
                    mesa_shader_stage stage,
                    unsigned len);
 
+struct svga_shader *
+svga_create_shader_from_tgsi_tokens(struct svga_context *svga,
+                                    mesa_shader_stage stage,
+                                    const struct tgsi_token *tokens,
+                                    const struct pipe_stream_output_info *so,
+                                    unsigned shader_structlen);
+
 void
 svga_destroy_shader(struct svga_context *svga,
                     struct svga_shader *shader);
