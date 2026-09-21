@@ -2444,7 +2444,8 @@ panfrost_invalidate_resource(struct pipe_context *pctx,
                              struct pipe_resource *prsrc)
 {
    struct panfrost_context *ctx = pan_context(pctx);
-   struct panfrost_batch *batch = panfrost_get_render_batch(ctx, 0);
+   struct panfrost_batch *batch =
+      panfrost_get_render_batch(ctx, MESA_PRIM_TRIANGLES, 0);
    struct panfrost_resource *rsrc = pan_resource(prsrc);
 
    if (!batch) {

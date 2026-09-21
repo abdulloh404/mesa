@@ -3484,33 +3484,6 @@ panfrost_single_draw_direct(struct panfrost_batch *batch,
    batch->draw_count++;
 }
 
-static bool
-panfrost_compatible_batch_state(struct panfrost_batch *batch,
-                                enum mesa_prim reduced_prim)
-{
-   struct panfrost_context *ctx = batch->ctx;
-   struct pipe_rasterizer_state *rast = &ctx->rasterizer->base;
-
-   if (reduced_prim == MESA_PRIM_LINES &&
-       !u_tristate_set(&batch->line_smoothing, rast->line_smooth))
-      return false;
-
-   /* Only applies on Valhall */
-   if (PAN_ARCH < 9)
-      return true;
-
-   bool coord = (rast->sprite_coord_mode == PIPE_SPRITE_COORD_LOWER_LEFT);
-   bool first = rast->flatshade_first;
-
-   /* gl_PointCoord orientation only matters when drawing points, but
-    * provoking vertex doesn't matter for points.
-    */
-   if (reduced_prim == MESA_PRIM_POINTS)
-      return u_tristate_set(&batch->sprite_coord_origin, coord);
-   else
-      return u_tristate_set(&batch->first_provoking_vertex, first);
-}
-
 static struct panfrost_batch *
 prepare_draw(struct pipe_context *pipe, enum mesa_prim prim)
 {
@@ -3518,20 +3491,9 @@ prepare_draw(struct pipe_context *pipe, enum mesa_prim prim)
    struct panfrost_device *dev = pan_device(pipe->screen);
 
    /* Do some common setup */
-   struct panfrost_batch *batch = panfrost_get_render_batch(ctx, 0);
+   struct panfrost_batch *batch = panfrost_get_render_batch(ctx, prim, 0);
    if (!batch)
       return NULL;
-
-   enum mesa_prim reduced_prim = u_reduced_prim(prim);
-
-   if (unlikely(!panfrost_compatible_batch_state(batch, reduced_prim))) {
-      batch = panfrost_get_render_batch(ctx, PANFROST_BATCH_FRESH);
-      if (!batch)
-         return NULL;
-
-      ASSERTED bool succ = panfrost_compatible_batch_state(batch, reduced_prim);
-      assert(succ && "must be able to set state for a fresh batch");
-   }
 
    /* panfrost_batch_skip_rasterization reads
     * batch->scissor_culls_everything, which is set by

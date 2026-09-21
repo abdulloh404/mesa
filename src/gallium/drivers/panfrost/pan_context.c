@@ -204,6 +204,19 @@ panfrost_bind_rasterizer_state(struct pipe_context *pctx, void *hwcso)
     * probably diff the renderers for viewport dirty tracking, that
     * just cares about the scissor enable and the depth clips. */
    ctx->dirty |= PAN_DIRTY_SCISSOR | PAN_DIRTY_RASTERIZER;
+
+   /* Store states used for rasterizer state matching. */
+   if (hwcso) {
+      struct pipe_rasterizer_state *rast =
+         (struct pipe_rasterizer_state *)hwcso;
+      ctx->rast_state = rast->line_smooth << PAN_RAST_STATE_LINE_SMOOTH_BIT;
+      if (pan_device(ctx->base.screen)->arch >= 9)
+         ctx->rast_state |=
+            (rast->sprite_coord_mode << PAN_RAST_STATE_SPRITE_COORD_MODE_BIT) |
+            (rast->flatshade_first << PAN_RAST_STATE_FLATSHADE_FIRST_BIT);
+   } else {
+      ctx->rast_state = 0;
+   }
 }
 
 static void
@@ -701,7 +714,8 @@ panfrost_emit_write_timestamp(struct panfrost_context *ctx,
 {
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
    struct panfrost_batch *batch =
-      panfrost_get_render_batch(ctx, PANFROST_BATCH_FRESH);
+      panfrost_get_render_batch(ctx, MESA_PRIM_TRIANGLES,
+                                PANFROST_BATCH_FRESH);
 
    screen->vtbl.emit_write_timestamp(batch, rsrc, offset);
 }

@@ -55,6 +55,7 @@ struct panfrost_batch {
 
    struct panfrost_context *ctx;
    struct pipe_framebuffer_state key;
+   uint8_t rast_state;
 
    /* Sequence number used to implement LRU eviction when all batch slots are
     * used */
@@ -182,15 +183,6 @@ struct panfrost_batch {
    /* SSBOs. */
    uint64_t ssbos[MESA_SHADER_STAGES];
 
-   /* On Valhall, these are properties of the batch. On Bifrost, they are
-    * per draw.
-    */
-   enum u_tristate sprite_coord_origin;
-   enum u_tristate first_provoking_vertex;
-
-   /** This one is always on the batch */
-   enum u_tristate line_smoothing;
-
    /* Number of effective draws in the batch. Draws with rasterization
     * disabled don't count as effective draws. It's basically the number of
     * tiling jobs present in the batch.
@@ -219,6 +211,7 @@ struct panfrost_batch {
 /* Functions for managing the above */
 
 struct panfrost_batch *panfrost_get_render_batch(struct panfrost_context *ctx,
+                                                 enum mesa_prim prim,
                                                  unsigned flags);
 
 struct panfrost_batch *panfrost_get_compute_batch(struct panfrost_context *ctx);

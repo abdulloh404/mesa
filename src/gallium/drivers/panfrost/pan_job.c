@@ -26,6 +26,15 @@
  */
 #define PAN_MAX_DRAW_COUNT 10000
 
+/* Rasterizer state matching masks based on the primitive type. */
+#define PAN_RAST_STATE_LINES_MASK \
+   (BITFIELD_BIT(PAN_RAST_STATE_LINE_SMOOTH_BIT) | \
+    BITFIELD_BIT(PAN_RAST_STATE_FLATSHADE_FIRST_BIT))
+#define PAN_RAST_STATE_POINTS_MASK \
+   BITFIELD_BIT(PAN_RAST_STATE_SPRITE_COORD_MODE_BIT)
+#define PAN_RAST_STATE_DEFAULT_MASK \
+   BITFIELD_BIT(PAN_RAST_STATE_FLATSHADE_FIRST_BIT)
+
 #define foreach_active_batch(ctx, idx) \
    BITSET_FOREACH_SET(idx, ctx->batches.active, PAN_MAX_BATCHES)
 
@@ -97,6 +106,7 @@ panfrost_batch_init(struct panfrost_context *ctx,
       batch->maxx = batch->maxy = 0;
 
       util_copy_framebuffer_state(&batch->key, &ctx->pipe_framebuffer);
+      batch->rast_state = ctx->rast_state;
 
       for (unsigned i = 0; i < batch->key.nr_cbufs; ++i)
          panfrost_batch_add_surface(batch, &batch->key.cbufs[i]);
@@ -160,6 +170,34 @@ panfrost_batch_cleanup(struct panfrost_context *ctx,
    BITSET_CLEAR(ctx->batches.active, batch_idx);
 }
 
+static bool
+panfrost_rast_state_match(struct panfrost_context *ctx,
+                          struct panfrost_batch *batch, enum mesa_prim prim)
+{
+   uint8_t masks[] = {
+      [MESA_PRIM_POINTS] = PAN_RAST_STATE_POINTS_MASK,
+      [MESA_PRIM_LINES] = PAN_RAST_STATE_LINES_MASK,
+      [MESA_PRIM_LINE_LOOP] = PAN_RAST_STATE_LINES_MASK,
+      [MESA_PRIM_LINE_STRIP] = PAN_RAST_STATE_LINES_MASK,
+      [MESA_PRIM_TRIANGLES] = PAN_RAST_STATE_DEFAULT_MASK,
+      [MESA_PRIM_TRIANGLE_STRIP] = PAN_RAST_STATE_DEFAULT_MASK,
+      [MESA_PRIM_TRIANGLE_FAN] = PAN_RAST_STATE_DEFAULT_MASK,
+      [MESA_PRIM_QUADS] = PAN_RAST_STATE_DEFAULT_MASK,
+      [MESA_PRIM_QUAD_STRIP] = PAN_RAST_STATE_DEFAULT_MASK,
+      [MESA_PRIM_POLYGON] = PAN_RAST_STATE_DEFAULT_MASK,
+      [MESA_PRIM_LINES_ADJACENCY] = PAN_RAST_STATE_LINES_MASK,
+      [MESA_PRIM_LINE_STRIP_ADJACENCY] = PAN_RAST_STATE_LINES_MASK,
+      [MESA_PRIM_TRIANGLES_ADJACENCY] = PAN_RAST_STATE_DEFAULT_MASK,
+      [MESA_PRIM_TRIANGLE_STRIP_ADJACENCY] = PAN_RAST_STATE_DEFAULT_MASK,
+      [MESA_PRIM_PATCHES] = PAN_RAST_STATE_DEFAULT_MASK,
+   };
+
+   assert((unsigned)prim < MESA_PRIM_COUNT);
+
+   return (batch->rast_state & masks[prim]) ==
+      (ctx->rast_state & masks[prim]);
+}
+
 static struct panfrost_batch *
 panfrost_get_first_inactive_render_batch(struct panfrost_context *ctx)
 {
@@ -215,14 +253,15 @@ panfrost_batch_legalize(struct panfrost_context *ctx,
 }
 
 struct panfrost_batch *
-panfrost_get_render_batch(struct panfrost_context *ctx, unsigned flags)
+panfrost_get_render_batch(struct panfrost_context *ctx, enum mesa_prim prim,
+                          unsigned flags)
 {
    struct panfrost_batch *batch;
    uint32_t i;
 
    /* Use current batch if any. */
    batch = ctx->batch[PANFROST_BATCH_RENDER];
-   if (batch) {
+   if (batch && panfrost_rast_state_match(ctx, batch, prim)) {
       assert(util_framebuffer_state_equal(&batch->key,
                                           &ctx->pipe_framebuffer));
       return panfrost_batch_legalize(ctx, batch, flags);
@@ -231,7 +270,8 @@ panfrost_get_render_batch(struct panfrost_context *ctx, unsigned flags)
    /* Otherwise, search for an active batch with a matching state. */
    foreach_active_render_batch(ctx, i) {
       if (util_framebuffer_state_equal(&ctx->batches.slots[i].key,
-                                       &ctx->pipe_framebuffer)) {
+                                       &ctx->pipe_framebuffer) &&
+          panfrost_rast_state_match(ctx, &ctx->batches.slots[i], prim)) {
          panfrost_batch_make_current(ctx, &ctx->batches.slots[i]);
          return panfrost_batch_legalize(ctx, &ctx->batches.slots[i], flags);
       }
@@ -526,13 +566,15 @@ panfrost_batch_to_fb_info(const struct panfrost_batch *batch,
    fb->draw_extent.maxx = batch->maxx - 1;
    fb->draw_extent.maxy = batch->maxy - 1;
    fb->nr_samples = util_framebuffer_get_num_samples(&batch->key);
-   fb->force_samples = (batch->line_smoothing == U_TRISTATE_YES) ? 16 : 0;
+   fb->force_samples =
+      PAN_RAST_STATE_GET_LINE_SMOOTH(batch->rast_state) ? 16 : 0;
    fb->rt_count = batch->key.nr_cbufs;
    fb->pls_enabled = batch->key.pls_enabled;
    fb->downscale_rts = batch->key.downscale_cbufs;
-   fb->sprite_coord_origin = (batch->sprite_coord_origin == U_TRISTATE_YES);
+   fb->sprite_coord_origin =
+      PAN_RAST_STATE_GET_SPRITE_COORD_MODE(batch->rast_state);
    fb->first_provoking_vertex =
-      (batch->first_provoking_vertex == U_TRISTATE_YES);
+      PAN_RAST_STATE_GET_FLATSHADE_FIRST(batch->rast_state);
 
    static const unsigned char id_swz[] = {
       PIPE_SWIZZLE_X,
