@@ -34,6 +34,10 @@
 #define R600_LOAD_OUTPUT_FLAGS_G_SWIZZLE3(x) (((x) >> 9) & 0x7)
 #define R600_LOAD_OUTPUT_FLAGS_S_LENGTH(x)   (((unsigned)(x) & 0x7) << 12)
 #define R600_LOAD_OUTPUT_FLAGS_G_LENGTH(x)   (((x) >> 12) & 0x7)
+#define R600_LOAD_OUTPUT_FLAGS_S_VIAUNIFORMCOMPONENT(x) (((unsigned)(x) & 0x3) << 15)
+#define R600_LOAD_OUTPUT_FLAGS_G_VIAUNIFORMCOMPONENT(x) (((x) >> 15) & 0x3)
+#define R600_LOAD_OUTPUT_FLAGS_S_VIAUNIFORMENABLE(x)    (((unsigned)(x) & 0x1) << 17)
+#define R600_LOAD_OUTPUT_FLAGS_G_VIAUNIFORMENABLE(x)    (((x) >> 17) & 0x1)
 #define R600_LOAD_OUTPUT_FLAGS_S_LDFPTR(x)   (((unsigned)(x) & 0x1) << 31)
 #define R600_LOAD_OUTPUT_FLAGS_G_LDFPTR(x)   (((x) >> 31) & 0x1)
 

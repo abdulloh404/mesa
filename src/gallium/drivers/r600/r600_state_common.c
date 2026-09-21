@@ -1110,9 +1110,12 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 				tex->target == PIPE_TEXTURE_CUBE ||
 				tex->target == PIPE_TEXTURE_CUBE_ARRAY ||
 				tex->target == PIPE_TEXTURE_3D;
+			key->ps.fbfetch_3dlayered =
+				tex->target == PIPE_TEXTURE_3D;
 		} else {
 			key->ps.fbfetch_msaa = 0;
 			key->ps.fbfetch_layered = 0;
+			key->ps.fbfetch_3dlayered = 0;
 		}
 		break;
 	}
@@ -1790,8 +1793,11 @@ void r600_palm_to_aruba_setup_buffer_constants(struct r600_context *rctx, int sh
 		image_offset = 0;
 	}
 
+	const bool fbfetch_3dlayered = rctx->ps_shader->current->key.ps.fbfetch_3dlayered;
+
 	if (!samplers->views.dirty_buffer_constants &&
-	    !(images && images->dirty_buffer_constants))
+	    !(images && images->dirty_buffer_constants) &&
+	    !fbfetch_3dlayered)
 		return;
 
 	if (images)
@@ -1804,6 +1810,14 @@ void r600_palm_to_aruba_setup_buffer_constants(struct r600_context *rctx, int sh
 		bits += image_offset + util_last_bit(images->enabled_mask);
 	}
 	img_bits = bits;
+
+	unsigned fbfetch_base;
+
+	if (unlikely(fbfetch_3dlayered)) {
+		bits += R600_MAX_IMAGES - (images ? util_last_bit(images->enabled_mask) : 0);
+		fbfetch_base = bits;
+		bits += rctx->fbfetch_nr_cbufs;
+	}
 
 	array_size = bits * sizeof(uint32_t);
 
@@ -1824,6 +1838,12 @@ void r600_palm_to_aruba_setup_buffer_constants(struct r600_context *rctx, int sh
 				constants[offset] = (G_038014_LAST_ARRAY(images->views[idx].resource_words[5]) -
 						     G_038014_BASE_ARRAY(images->views[idx].resource_words[5]) + 1) / 6;
 			}
+		}
+	}
+	if (unlikely(fbfetch_3dlayered)) {
+		for (unsigned k = 0; k < rctx->fbfetch_nr_cbufs; k++) {
+			const uint32_t offset = (base_offset / 4) + fbfetch_base + k;
+			constants[offset] = G_038014_BASE_ARRAY(rctx->fbfetch.u[k].resource_words[5]);
 		}
 	}
 }
@@ -1854,9 +1874,12 @@ void r600_cedar_to_hemlock_setup_buffer_constants(struct r600_context *rctx, int
 		image_offset = 0;
 	}
 
+	const bool fbfetch_3dlayered = rctx->ps_shader->current->key.ps.fbfetch_3dlayered;
+
 	if (!samplers->views.dirty_buffer_constants &&
 	    !(images && images->dirty_buffer_constants) &&
-	    !(buffers && buffers->dirty_buffer_constants))
+	    !(buffers && buffers->dirty_buffer_constants) &&
+	    !fbfetch_3dlayered)
 		return;
 
 	if (images)
@@ -1875,6 +1898,16 @@ void r600_cedar_to_hemlock_setup_buffer_constants(struct r600_context *rctx, int
 	const unsigned img_bits = bits;
 	if (buffers)
 		bits += util_last_bit(buffers->enabled_mask);
+
+	unsigned fbfetch_base;
+
+	if (unlikely(fbfetch_3dlayered)) {
+		bits += R600_MAX_SSBOS -
+			(images ? util_last_bit(images->enabled_mask) : 0) -
+			(buffers ? util_last_bit(buffers->enabled_mask) : 0);
+		fbfetch_base = bits;
+		bits += rctx->fbfetch_nr_cbufs;
+	}
 
 	const uint32_t array_size = bits * sizeof(uint32_t);
 	uint32_t base_offset;
@@ -1912,6 +1945,12 @@ void r600_cedar_to_hemlock_setup_buffer_constants(struct r600_context *rctx, int
 				uint32_t offset = (base_offset / 4) + i;
 				constants[offset] = buffers->views[idx].resource_words[4];
 			}
+		}
+	}
+	if (unlikely(fbfetch_3dlayered)) {
+		for (unsigned k = 0; k < rctx->fbfetch_nr_cbufs; k++) {
+			const uint32_t offset = (base_offset / 4) + fbfetch_base + k;
+			constants[offset] = G_038014_BASE_ARRAY(rctx->fbfetch.u[k].resource_words[5]);
 		}
 	}
 }

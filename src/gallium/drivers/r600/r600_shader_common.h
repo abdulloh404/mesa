@@ -146,6 +146,7 @@ union r600_shader_key {
 		unsigned        dual_source_blend:1;
 		unsigned        fbfetch_msaa:1;
 		unsigned        fbfetch_layered:1;
+		unsigned        fbfetch_3dlayered:1;
 	} ps;
 	struct {
 		unsigned	nr_cbufs:4;

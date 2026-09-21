@@ -1217,6 +1217,24 @@ RatInstr::emit_load_output(nir_intrinsic_instr *intrin, Shader& shader)
                                               AluInstr::write));
    }
 
+   if (unlikely(R600_LOAD_OUTPUT_FLAGS_G_VIAUNIFORMENABLE(flags))) {
+      const unsigned component = R600_LOAD_OUTPUT_FLAGS_G_VIAUNIFORMCOMPONENT(flags);
+      const unsigned index =
+         location + shader.get_dynamic_offset().uniform_offset +
+         (shader.chip_family() >= CHIP_PALM ? R600_MAX_IMAGES : R600_MAX_SSBOS);
+
+      shader.set_flag(Shader::sh_resinfo_via_uniform);
+
+      shader.emit_instruction(new AluInstr(op2_add_int,
+                                           coord[coord_swizzle[component]],
+                                           coord_orig[component],
+                                           vf.uniform(index / 4 +
+                                                         R600_SHADER_BUFFER_INFO_SEL,
+                                                      index % 4,
+                                                      R600_BUFFER_INFO_CONST_BUFFER),
+                                           AluInstr::write));
+   }
+
    const RegisterVec4::Swizzle swizzle_dest = {0,
                                                (uint8_t)(num_components > 1 ? 1 : 7),
                                                (uint8_t)(num_components > 2 ? 2 : 7),

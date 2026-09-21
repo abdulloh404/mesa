@@ -611,6 +611,7 @@ r600_lower_fs_pos_input(nir_shader *shader)
 struct r600_load_output {
    unsigned fbfetch_msaa : 1;
    unsigned fbfetch_layered : 1;
+   unsigned fbfetch_3dlayered : 1;
 };
 
 static bool
@@ -668,7 +669,13 @@ r600_lower_load_output_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *
                                   intrin->def.bit_size,
                                   intrin->src[0].ssa,
                                   pos);
-      flags = 04210 | R600_LOAD_OUTPUT_FLAGS_S_LENGTH(3);
+      if (likely(!r600_load_output.fbfetch_3dlayered)) {
+         flags = 04210 | R600_LOAD_OUTPUT_FLAGS_S_LENGTH(3);
+      } else {
+         flags = 04210 | R600_LOAD_OUTPUT_FLAGS_S_LENGTH(2) |
+                 R600_LOAD_OUTPUT_FLAGS_S_VIAUNIFORMENABLE(1) |
+                 R600_LOAD_OUTPUT_FLAGS_S_VIAUNIFORMCOMPONENT(2);
+      }
    } else {
       assert(!r600_load_output.fbfetch_msaa && !r600_load_output.fbfetch_layered);
       pos = nir_vec4(b, nir_channel(b, pos, 0), nir_channel(b, pos, 1), undef, undef);
@@ -701,6 +708,7 @@ r600_lower_load_output(nir_shader *shader, const union r600_shader_key *key)
    struct r600_load_output r600_load_output = {
       .fbfetch_msaa = key->ps.fbfetch_msaa,
       .fbfetch_layered = key->ps.fbfetch_layered,
+      .fbfetch_3dlayered = key->ps.fbfetch_3dlayered,
    };
 
    assert(shader->info.stage == MESA_SHADER_FRAGMENT);
