@@ -426,8 +426,13 @@ impl RegAlignConstraint {
             // Staging register writes respect lanes in the sense that that's
             // where they put the data but they may not do partial writes
             // correctly.  We need to request a whole register, regardless of
-            // destination size or alignment.
-            (4, align)
+            // destination size or alignment.  The only exception to this are
+            // ops with fixed dst regs, where the fixed size will potentially
+            // give us partial writes.
+            match model.op_fixed_dst_reg(op, dst) {
+                Some(fixed) => (fixed.bytes(), align),
+                None => (4, align),
+            }
         } else {
             // For ALU ops, 8 and 16-bit destinations might need to be widened
             let mut alloc_lanes = dst.lanes;
@@ -513,6 +518,7 @@ impl RegAlignConstraint {
                 let Some(s) = s.swizzle(src.swizzle) else {
                     continue;
                 };
+
                 if model.op_src_supports_swizzle(op, src, s) {
                     align |= Self::for_align(align_mul, b);
                 }

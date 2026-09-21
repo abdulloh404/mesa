@@ -599,7 +599,7 @@ static inline unsigned
 pan_blend_chain_bit_size(unsigned arch, mesa_shader_stage stage, bool internal)
 {
    if (pan_use_kraid(arch, stage, internal)) {
-      return 32;
+      return 16;
    } else {
       return 32;
    }

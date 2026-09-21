@@ -294,6 +294,16 @@ impl PreloadReg {
             _ => 1,
         }
     }
+
+    pub fn reg_range(&self) -> RegRange {
+        match self {
+            Self::CumulativeCoverage | Self::RasterizerCoverage => {
+                RegRange::Half0
+            }
+            Self::SampleCentroidId => RegRange::Half1,
+            _ => RegRange::Regs(self.reg_size()),
+        }
+    }
 }
 
 impl fmt::Display for PreloadReg {
@@ -2416,8 +2426,9 @@ pub struct ShaderInfo {
 
 impl ShaderInfo {
     pub fn add_preload(&mut self, reg: &RegRef) {
-        debug_assert!(reg.bytes() % 4 == 0);
-        for i in 0..(reg.bytes() / 4) {
+        debug_assert!(reg.bytes() < 4 || reg.bytes() % 4 == 0);
+        let regs = if reg.bytes() < 4 { 1 } else { reg.bytes() / 4 };
+        for i in 0..regs {
             self.register_preload |= 1 << (reg.idx + i);
         }
     }

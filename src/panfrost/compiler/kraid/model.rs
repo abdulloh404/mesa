@@ -373,7 +373,7 @@ impl Model for ValhallModel {
         if let Some(vop) = op.as_virtual() {
             vop.dst_supported_lanes()
         } else {
-            v9_op_dst_supported_lanes(op, self.arch)
+            v9_op_dst_supported_lanes(op, self)
         }
     }
 
@@ -397,6 +397,7 @@ impl Model for ValhallModel {
                 }
             };
         }
+
         match op {
             Op::ATest(op) if ptr::eq(&op.coverage, src) => coverage,
             Op::ZSEmit(op) if ptr::eq(&op.coverage, src) => coverage,
@@ -478,7 +479,7 @@ impl Model for ValhallModel {
 
         Some(RegRef {
             idx: idx,
-            range: RegRange::Regs(preload.reg_size()),
+            range: preload.reg_range(),
         })
     }
 

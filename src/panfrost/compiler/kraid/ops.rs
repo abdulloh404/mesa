@@ -143,10 +143,10 @@ impl DisplayOp for OpAdr {
 #[repr(C)]
 #[derive(Clone, Opcode)]
 pub struct OpATest {
-    #[dst_type(I32)]
+    #[dst_type(I16)]
     pub dst: Dst,
 
-    #[src_type(I32)]
+    #[src_type(I16)]
     pub coverage: Src,
 
     #[src_type(F32)]
@@ -364,7 +364,7 @@ pub struct OpBlend {
     #[src_type(I64)]
     pub descr: Src,
 
-    #[src_type(I32)]
+    #[src_type(I16)]
     pub coverage: Src,
 
     /// Color, pinned to r0
@@ -412,12 +412,12 @@ pub struct OpBlendCall {
     #[src_type(I64)]
     pub descr: Src,
 
-    #[src_type(I32)]
+    #[src_type(I16)]
     pub coverage: Src,
 
     /// This might be used by blend shaders so the preloaded register must be
     /// kept clean
-    #[src_type(I32)]
+    #[src_type(I16)]
     pub sample_id: Src,
 
     /// Color, pinned to r0
@@ -468,6 +468,16 @@ impl VirtualOpcode for OpBlendCall {
 
     fn src_is_64bit(&self, src: &Src) -> bool {
         std::ptr::eq(src, &self.descr)
+    }
+
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if std::ptr::eq(src, &self.coverage) {
+            Some(ForcedAlign::H0)
+        } else if std::ptr::eq(src, &self.sample_id) {
+            Some(ForcedAlign::H1)
+        } else {
+            None
+        }
     }
 }
 
@@ -3014,7 +3024,7 @@ pub struct OpLdVar {
     pub update: VaryingUpdateMode,
 
     /// This field depends on sample_position and update
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub src: Src,
     #[src_type(I32)]
     pub handle: Src,
@@ -3057,7 +3067,7 @@ pub struct OpLdVarBuf {
     pub update: VaryingUpdateMode,
 
     /// This field depends on sample_position and update
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub src: Src,
     #[src_type(I32)]
     pub offset: Src,
@@ -3170,7 +3180,7 @@ pub struct OpLdVarSpecial {
     pub dst: Dst,
     pub dst_type: DataType,
 
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub src: Src,
 
     pub name: VarSpecialName,
@@ -4742,7 +4752,7 @@ pub struct OpVarTexBufDual {
     pub tex_handle: Src,
     #[src_type(I32)]
     pub var_buf_offset: Src,
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub sample: Src,
 }
 
@@ -4803,7 +4813,7 @@ pub struct OpVarTexBufGather {
     pub tex_handle: Src,
     #[src_type(I32)]
     pub var_buf_offset: Src,
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub sample: Src,
 }
 
@@ -4856,7 +4866,7 @@ pub struct OpVarTexBufGradient {
     pub tex_handle: Src,
     #[src_type(I32)]
     pub var_buf_offset: Src,
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub sample: Src,
 }
 
@@ -4912,7 +4922,7 @@ pub struct OpVarTexBufSingle {
     pub tex_handle: Src,
     #[src_type(I32)]
     pub var_buf_offset: Src,
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub sample: Src,
 }
 
@@ -4964,7 +4974,7 @@ pub struct OpVarTexDual {
     pub tex_handle: Src,
     #[src_type(I32)]
     pub var_handle: Src,
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub sample: Src,
 }
 
@@ -5023,7 +5033,7 @@ pub struct OpVarTexGather {
     pub tex_handle: Src,
     #[src_type(I32)]
     pub var_handle: Src,
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub sample: Src,
 }
 
@@ -5074,7 +5084,7 @@ pub struct OpVarTexGradient {
     pub tex_handle: Src,
     #[src_type(I32)]
     pub var_handle: Src,
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub sample: Src,
 }
 
@@ -5128,7 +5138,7 @@ pub struct OpVarTexSingle {
     pub tex_handle: Src,
     #[src_type(I32)]
     pub var_handle: Src,
-    #[src_type(I32)]
+    #[src_type(V2I16)]
     pub sample: Src,
 }
 
@@ -5185,7 +5195,7 @@ impl DisplayOp for OpWMask {
 #[repr(C)]
 #[derive(Clone, Opcode)]
 pub struct OpZSEmit {
-    #[dst_type(I32)]
+    #[dst_type(I16)]
     pub dst: Dst,
 
     #[src_type(I32)]
@@ -5194,7 +5204,7 @@ pub struct OpZSEmit {
     #[src_type(I32)]
     pub stencil: Src,
 
-    #[src_type(I32)]
+    #[src_type(I16)]
     pub coverage: Src,
 
     /// Use depth from this instruction (otherwise fixed-function Z is used)
