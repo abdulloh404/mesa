@@ -1601,6 +1601,7 @@ static void evergreen_set_framebuffer_state(struct pipe_context *ctx,
 		r600_mark_atom_dirty(rctx, &rctx->db_misc_state.atom);
 	}
 
+	evergreen_ps_colorbuf0(rctx);
 
 	/* Calculate the CS size. */
 	rctx->cb_state.atom.num_dw = 4; /* SCISSOR */
@@ -1976,6 +1977,36 @@ static void evergreen_emit_image_state(struct r600_context *rctx, struct r600_at
 	}
 }
 
+static void evergreen_emit_fbfetch_state(struct r600_context *rctx, struct r600_atom *atom)
+{
+	const struct pipe_framebuffer_state *const fb_state = &rctx->framebuffer.state;
+	struct r600_fbfetch_state *const state = (struct r600_fbfetch_state *)atom;
+	struct radeon_cmdbuf *const cs = &rctx->b.gfx.cs;
+	const unsigned max_nr_cbufs = MIN2(fb_state->nr_cbufs, R600_FBFETCH_MAX_RENDER_TARGETS);
+	const bool has_vm = rctx->b.screen->info.r600_has_virtual_memory;
+
+	for (unsigned i = 0; i < max_nr_cbufs; i++) {
+		struct r600_resource *const resource = r600_as_resource(state->u[i].resource);
+                const unsigned reloc = radeon_add_to_buffer_list(&rctx->b,
+								 &rctx->b.gfx,
+								 resource,
+								 RADEON_USAGE_READWRITE |
+								 RADEON_PRIO_SHADER_RW_BUFFER);
+
+		radeon_emit(cs, PKT3(PKT3_SET_RESOURCE, 8, 0));
+		radeon_emit(cs, (EG_FETCH_CONSTANTS_OFFSET_PS +
+				 R600_FBFETCH_FETCHINSTR_BASE + i) * 8);
+		radeon_emit_array(cs, state->u[i].resource_words, 8);
+
+		r600_emit_reloc_packets(cs, reloc, has_vm, 0);
+
+		if (!state->u[i].skip_mip_address_reloc && !has_vm) {
+			radeon_emit(cs, PKT3(PKT3_NOP, 0, 0));
+			radeon_emit(cs, reloc);
+		}
+	}
+}
+
 static void evergreen_emit_fragment_image_state_vs(struct r600_context *rctx, struct r600_atom *atom)
 {
 	const bool vs_as_ls = rctx->vs_shader->current->shader.vs_as_ls;
@@ -2217,10 +2248,11 @@ static void evergreen_emit_framebuffer_state(struct r600_context *rctx, struct r
 	radeon_emit(cs, br); /* R_028208_PA_SC_WINDOW_SCISSOR_BR */
 
 	if (rctx->b.gfx_level == EVERGREEN) {
-		evergreen_emit_msaa_state(rctx, rctx->cb_state.nr_samples, rctx->ps_iter_samples);
+		evergreen_emit_msaa_state(rctx, rctx->cb_state.nr_samples,
+					  r600_get_ps_iter_samples(rctx));
 	} else {
 		cayman_emit_msaa_state(cs, rctx->cb_state.nr_samples,
-				       rctx->ps_iter_samples, 0);
+				       r600_get_ps_iter_samples(rctx), 0);
 	}
 }
 
@@ -4918,6 +4950,94 @@ static void evergreen_set_shader_images(struct pipe_context *ctx,
 		r600_mark_atom_dirty(rctx, &istate->atom);
 }
 
+static void evergreen_set_fbfetch(struct r600_context *const rctx,
+				  struct pipe_surface *const surf,
+				  struct r600_texture *const tex,
+				  const unsigned index)
+{
+	if (tex->resource.b.b.nr_samples <= 1 && tex->cmask_buffer) {
+		/* Disable CMASK. */
+		assert(tex->cmask_buffer != &tex->resource);
+		r600_eliminate_fast_color_clear(&rctx->b, tex);
+		r600_texture_discard_cmask(&rctx->screen->b, tex);
+	} else if (tex->resource.b.b.nr_samples > 1 && tex->cmask_buffer) {
+		r600_eliminate_fast_color_clear(&rctx->b, tex);
+	}
+
+	pipe_resource_reference(&rctx->fbfetch.u[index].resource, surf->texture);
+
+	struct eg_tex_res_params tex_params;
+	memset(&tex_params, 0, sizeof(tex_params));
+	tex_params.pipe_format = surf->format;
+	tex_params.force_level = 0;
+	tex_params.width0 = surf->texture->width0;
+	tex_params.height0 = surf->texture->height0;
+	tex_params.first_level = surf->level;
+	tex_params.last_level = surf->level;
+	tex_params.first_layer = surf->first_layer;
+	tex_params.last_layer = surf->last_layer;
+	tex_params.target = surf->texture->target;
+	tex_params.swizzle[0] = PIPE_SWIZZLE_X;
+	tex_params.swizzle[1] = PIPE_SWIZZLE_Y;
+	tex_params.swizzle[2] = PIPE_SWIZZLE_Z;
+	tex_params.swizzle[3] = PIPE_SWIZZLE_W;
+
+	if (tex_params.target == PIPE_TEXTURE_CUBE ||
+	    tex_params.target == PIPE_TEXTURE_CUBE_ARRAY)
+		tex_params.target = PIPE_TEXTURE_2D_ARRAY;
+
+	evergreen_fill_tex_resource_words(rctx, surf->texture, &tex_params,
+					  &rctx->fbfetch.u[index].skip_mip_address_reloc,
+					  rctx->fbfetch.u[index].resource_words, NULL);
+}
+
+void evergreen_ps_colorbuf0(struct r600_context *rctx)
+{
+	struct pipe_surface *surf = NULL;
+	struct r600_texture *tex = NULL;
+
+	if (rctx->blitter->running)
+		return;
+
+	if (rctx->ps_shader->current->shader.ps_uses_fbfetch_output &&
+	    rctx->framebuffer.state.nr_cbufs &&
+	    rctx->framebuffer.state.cbufs[0].texture) {
+		surf = &rctx->framebuffer.state.cbufs[0];
+
+		if (surf->texture) {
+			tex = r600_as_texture(surf->texture);
+			assert(tex && !tex->is_depth);
+		}
+	}
+
+	/* Return if FBFETCH transitions from disabled to disabled. */
+	if (!rctx->ps_uses_fbfetch && !surf)
+		return;
+
+	if (surf && surf->texture) {
+		const unsigned max_nr_cbufs = MIN2(rctx->framebuffer.state.nr_cbufs,
+						   R600_FBFETCH_MAX_RENDER_TARGETS);
+
+		evergreen_set_fbfetch(rctx, surf, tex, 0);
+		for (unsigned i = 1; i < max_nr_cbufs; i++) {
+			struct pipe_surface *const local = &rctx->framebuffer.state.cbufs[i];
+			evergreen_set_fbfetch(rctx,
+					      local,
+					      r600_as_texture(local->texture),
+					      i);
+		}
+		if (max_nr_cbufs > rctx->fbfetch_nr_cbufs)
+			rctx->fbfetch_nr_cbufs = max_nr_cbufs;
+		r600_mark_atom_dirty(rctx, &rctx->fbfetch.atom);
+	} else {
+		for (unsigned i = 0; i < rctx->fbfetch_nr_cbufs; i++)
+			pipe_resource_reference(&rctx->fbfetch.u[i].resource, NULL);
+		rctx->fbfetch_nr_cbufs = 0;
+	}
+
+	rctx->ps_uses_fbfetch = surf != NULL;
+}
+
 static void evergreen_get_pipe_constant_buffer(struct r600_context *rctx,
 					       mesa_shader_stage shader, uint slot,
 					       struct pipe_constant_buffer *cbuf)
@@ -4995,6 +5115,7 @@ void evergreen_init_state_functions(struct r600_context *rctx)
 		rctx->config_state.dyn_gpr_enabled = true;
 	}
 	r600_init_atom(rctx, &rctx->cb_state.atom, id++, evergreen_emit_framebuffer_state, 0);
+	r600_init_atom(rctx, &rctx->fbfetch.atom, id++, evergreen_emit_fbfetch_state, 0);
 	r600_init_atom(rctx, &rctx->fragment_images[0].atom, id++, evergreen_emit_fragment_image_state_vs, 0);
 	r600_init_atom(rctx, &rctx->fragment_images[1].atom, id++, evergreen_emit_fragment_image_state_fs, 0);
 	r600_init_atom(rctx, &rctx->compute_images.atom, id++, evergreen_emit_compute_image_state, 0);

@@ -1099,6 +1099,21 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 			key->ps.nr_cbufs = 2;
 			key->ps.dual_source_blend = 1;
 		}
+		if (rctx->ps_uses_fbfetch) {
+			const struct pipe_resource *const tex =
+				rctx->framebuffer.state.cbufs[0].texture;
+
+			key->ps.fbfetch_msaa = rctx->cb_state.nr_samples > 1;
+			key->ps.fbfetch_layered =
+				tex->target == PIPE_TEXTURE_1D_ARRAY ||
+				tex->target == PIPE_TEXTURE_2D_ARRAY ||
+				tex->target == PIPE_TEXTURE_CUBE ||
+				tex->target == PIPE_TEXTURE_CUBE_ARRAY ||
+				tex->target == PIPE_TEXTURE_3D;
+		} else {
+			key->ps.fbfetch_msaa = 0;
+			key->ps.fbfetch_layered = 0;
+		}
 		break;
 	}
 	case MESA_SHADER_TESS_EVAL:
@@ -1336,6 +1351,8 @@ static void r600_bind_ps_state(struct pipe_context *ctx, void *state)
 		state = rctx->dummy_pixel_shader;
 
 	rctx->ps_shader = (struct r600_pipe_shader_selector *)state;
+
+	evergreen_ps_colorbuf0(rctx);
 }
 
 static struct r600_pipe_shader_selector *r600_get_last_vertex_stage(struct r600_context *rctx)

@@ -2014,6 +2014,9 @@ load("r600_per_vertex_input", [1], [BASE, RANGE, COMPONENT, DEST_TYPE, IO_SEMANT
 system_value("pixel_coord_r600", 2, bit_sizes=[32])
 system_value("pixel_coord_z_r600", 1, bit_sizes=[32])
 
+# this is the r600 load_output definition which needs the coordinates
+load("r600_output", [1, 4], [BASE, RANGE, COMPONENT, DEST_TYPE, IO_SEMANTICS, FLAGS], flags=[CAN_ELIMINATE])
+
 # AMD GCN/RDNA specific intrinsics
 
 # This barrier is a hint that prevents moving the instruction that computes

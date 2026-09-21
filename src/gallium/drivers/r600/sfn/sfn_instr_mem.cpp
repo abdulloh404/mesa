@@ -620,6 +620,8 @@ RatInstr::emit(nir_intrinsic_instr *intr, Shader& shader)
       return emit_image_samples(intr, shader);
    case nir_intrinsic_get_ssbo_size:
       return emit_ssbo_size(intr, shader);
+   case nir_intrinsic_load_r600_output:
+      return emit_load_output(intr, shader);
    default:
       return false;
    }
@@ -1178,6 +1180,64 @@ RatInstr::emit_image_samples(nir_intrinsic_instr *intrin, Shader& shader)
    shader.emit_instruction(ir);
 
    shader.emit_instruction(new AluInstr(op1_mov, dest, tmp[0], AluInstr::write));
+   return true;
+}
+
+bool
+RatInstr::emit_load_output(nir_intrinsic_instr *intrin, Shader& shader)
+{
+   const unsigned location =
+      nir_intrinsic_io_semantics(intrin).location - FRAG_RESULT_DATA0;
+   const unsigned flags = nir_intrinsic_flags(intrin);
+   const unsigned length = R600_LOAD_OUTPUT_FLAGS_G_LENGTH(flags);
+   const bool ldfptr = R600_LOAD_OUTPUT_FLAGS_G_LDFPTR(flags);
+   const unsigned num_components = intrin->def.num_components;
+
+   assert(nir_intrinsic_component(intrin) == 0);
+   assert(nir_intrinsic_range(intrin) == 1);
+   assert(nir_src_is_const(intrin->src[0]) && nir_src_as_uint(intrin->src[0]) == 0);
+   assert(length >= 1 && length <= 4);
+   assert(num_components >= 1 && num_components <= 4);
+
+   auto& vf = shader.value_factory();
+
+   const RegisterVec4::Swizzle coord_swizzle = {
+      (uint8_t)R600_LOAD_OUTPUT_FLAGS_G_SWIZZLE0(flags),
+      (uint8_t)R600_LOAD_OUTPUT_FLAGS_G_SWIZZLE1(flags),
+      (uint8_t)R600_LOAD_OUTPUT_FLAGS_G_SWIZZLE2(flags),
+      (uint8_t)R600_LOAD_OUTPUT_FLAGS_G_SWIZZLE3(flags)};
+   auto coord_orig = vf.src_vec4(intrin->src[1], pin_chan, coord_swizzle);
+   auto coord = vf.temp_vec4(pin_chgr, coord_swizzle);
+
+   for (unsigned i = 0; i < length; ++i) {
+      if (likely(coord_swizzle[i] < 4))
+         shader.emit_instruction(new AluInstr(op1_mov,
+                                              coord[coord_swizzle[i]],
+                                              coord_orig[i],
+                                              AluInstr::write));
+   }
+
+   const RegisterVec4::Swizzle swizzle_dest = {0,
+                                               (uint8_t)(num_components > 1 ? 1 : 7),
+                                               (uint8_t)(num_components > 2 ? 2 : 7),
+                                               (uint8_t)(num_components > 3 ? 3 : 7)};
+   const PRegister dyn_offset = nullptr;
+   auto dest = vf.dest_vec4(intrin->def, pin_group);
+
+   auto fbfetch = new TexInstr(TexInstr::ld,
+                               dest,
+                               swizzle_dest,
+                               coord,
+                               R600_FBFETCH_FETCHINSTR_BASE + location,
+                               dyn_offset);
+
+   if (unlikely(ldfptr)) {
+      assert(num_components == 1);
+      fbfetch->set_inst_mode(1);
+   }
+
+   shader.emit_instruction(fbfetch);
+
    return true;
 }
 

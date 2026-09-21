@@ -20,8 +20,6 @@
 #include <errno.h>
 #include <inttypes.h>
 
-static void r600_texture_discard_cmask(struct r600_common_screen *rscreen,
-				       struct r600_texture *rtex);
 static enum radeon_surf_mode
 r600_choose_tiling(struct r600_common_screen *rscreen,
 		   const struct pipe_resource *templ);
@@ -296,8 +294,8 @@ static void r600_surface_import_metadata(struct r600_common_screen *rscreen,
 	*is_scanout = metadata->u.legacy.scanout;
 }
 
-static void r600_eliminate_fast_color_clear(struct r600_common_context *rctx,
-					    struct r600_texture *rtex)
+void r600_eliminate_fast_color_clear(struct r600_common_context *rctx,
+				     struct r600_texture *rtex)
 {
 	struct r600_common_screen *rscreen = rctx->screen;
 	struct pipe_context *ctx = &rctx->b;
@@ -312,8 +310,8 @@ static void r600_eliminate_fast_color_clear(struct r600_common_context *rctx,
 		mtx_unlock(&rscreen->aux_context_lock);
 }
 
-static void r600_texture_discard_cmask(struct r600_common_screen *rscreen,
-				       struct r600_texture *rtex)
+void r600_texture_discard_cmask(struct r600_common_screen *rscreen,
+				struct r600_texture *rtex)
 {
 	if (!rtex->cmask.size)
 		return;

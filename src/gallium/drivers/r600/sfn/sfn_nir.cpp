@@ -608,6 +608,109 @@ r600_lower_fs_pos_input(nir_shader *shader)
                                         nullptr);
 };
 
+struct r600_load_output {
+   unsigned fbfetch_msaa : 1;
+   unsigned fbfetch_layered : 1;
+};
+
+static bool
+r600_lower_load_output_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *cb_data)
+{
+   const struct r600_load_output r600_load_output = *(struct r600_load_output *)cb_data;
+
+   if (intrin->intrinsic != nir_intrinsic_load_output)
+      return false;
+
+   b->cursor = nir_before_instr(&intrin->instr);
+
+   nir_def *const undef = nir_undef(b, 1, 32);
+   nir_def *pos = nir_load_pixel_coord_r600(b);
+   nir_def *load;
+   unsigned flags;
+
+   if (r600_load_output.fbfetch_msaa && !r600_load_output.fbfetch_layered) {
+      pos = nir_vec4(b, nir_channel(b, pos, 0), nir_channel(b, pos, 1), undef, undef);
+      nir_def *ldfptr =
+         nir_load_r600_output(b, 1, intrin->def.bit_size, intrin->src[0].ssa, pos);
+      nir_intrinsic_instr *ldf = nir_def_as_intrinsic(ldfptr);
+
+      nir_intrinsic_set_base(ldf, nir_intrinsic_base(intrin));
+      nir_intrinsic_set_range(ldf, nir_intrinsic_range(intrin));
+      nir_intrinsic_set_component(ldf, nir_intrinsic_component(intrin));
+      nir_intrinsic_set_dest_type(ldf, nir_intrinsic_dest_type(intrin));
+      nir_intrinsic_set_io_semantics(ldf, nir_intrinsic_io_semantics(intrin));
+      nir_intrinsic_set_flags(ldf,
+                              04410 | R600_LOAD_OUTPUT_FLAGS_S_LDFPTR(1) |
+                                 R600_LOAD_OUTPUT_FLAGS_S_LENGTH(2));
+
+      pos = nir_vec4(b,
+                     nir_channel(b, pos, 0),
+                     nir_channel(b, pos, 1),
+                     undef,
+                     nir_ubfe(b,
+                              nir_channel(b, ldfptr, 0),
+                              nir_ishl_imm(b, nir_load_sample_id(b), 2),
+                              nir_imm_int(b, 4)));
+      load = nir_load_r600_output(b,
+                                  intrin->def.num_components,
+                                  intrin->def.bit_size,
+                                  intrin->src[0].ssa,
+                                  pos);
+      flags = 03410 | R600_LOAD_OUTPUT_FLAGS_S_LENGTH(4);
+   } else if (!r600_load_output.fbfetch_msaa && r600_load_output.fbfetch_layered) {
+      pos = nir_vec4(b,
+                     nir_channel(b, pos, 0),
+                     nir_channel(b, pos, 1),
+                     nir_load_pixel_coord_z_r600(b),
+                     undef);
+      load = nir_load_r600_output(b,
+                                  intrin->def.num_components,
+                                  intrin->def.bit_size,
+                                  intrin->src[0].ssa,
+                                  pos);
+      flags = 04210 | R600_LOAD_OUTPUT_FLAGS_S_LENGTH(3);
+   } else {
+      assert(!r600_load_output.fbfetch_msaa && !r600_load_output.fbfetch_layered);
+      pos = nir_vec4(b, nir_channel(b, pos, 0), nir_channel(b, pos, 1), undef, undef);
+      load = nir_load_r600_output(b,
+                                  intrin->def.num_components,
+                                  intrin->def.bit_size,
+                                  intrin->src[0].ssa,
+                                  pos);
+      flags = 04710 | R600_LOAD_OUTPUT_FLAGS_S_LENGTH(2);
+   }
+
+   nir_intrinsic_instr *local = nir_def_as_intrinsic(load);
+
+   nir_intrinsic_set_base(local, nir_intrinsic_base(intrin));
+   nir_intrinsic_set_range(local, nir_intrinsic_range(intrin));
+   nir_intrinsic_set_component(local, nir_intrinsic_component(intrin));
+   nir_intrinsic_set_dest_type(local, nir_intrinsic_dest_type(intrin));
+   nir_intrinsic_set_io_semantics(local, nir_intrinsic_io_semantics(intrin));
+   nir_intrinsic_set_flags(local, flags);
+
+   nir_def_rewrite_uses(&intrin->def, load);
+   nir_instr_remove(&intrin->instr);
+
+   return true;
+}
+
+static bool
+r600_lower_load_output(nir_shader *shader, const union r600_shader_key *key)
+{
+   struct r600_load_output r600_load_output = {
+      .fbfetch_msaa = key->ps.fbfetch_msaa,
+      .fbfetch_layered = key->ps.fbfetch_layered,
+   };
+
+   assert(shader->info.stage == MESA_SHADER_FRAGMENT);
+
+   return nir_shader_intrinsics_pass(shader,
+                                     r600_lower_load_output_instr,
+                                     nir_metadata_control_flow,
+                                     &r600_load_output);
+}
+
 bool
 r600_opt_indirect_fbo_loads(nir_shader *shader)
 {
@@ -838,8 +941,11 @@ r600_lower_and_optimize_nir(nir_shader *sh,
       gfx_level < CAYMAN &&
       (sh->options->lower_int64_options || sh->options->lower_doubles_options) &&
       lower_64bit_io_to_vec2;
-   if (sh->info.stage == MESA_SHADER_FRAGMENT)
+
+   if (sh->info.stage == MESA_SHADER_FRAGMENT) {
+      NIR_PASS(_, sh, r600_lower_load_output, key);
       NIR_PASS(_, sh, r600_lower_fs_pos_input);
+   }
 
    /**/
    if (lower_64bit)

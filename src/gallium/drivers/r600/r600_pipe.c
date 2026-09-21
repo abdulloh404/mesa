@@ -575,6 +575,10 @@ static void r600_init_screen_caps(struct r600_screen *rscreen)
 	caps->max_viewports = R600_MAX_VIEWPORTS;
 	caps->viewport_subpixel_bits =
 	caps->rasterizer_subpixel_bits = 8;
+	caps->fbfetch = family >= CHIP_CEDAR ?
+		R600_FBFETCH_MAX_RENDER_TARGETS :
+		0;
+	assert(!caps->fbfetch || caps->fbfetch == caps->max_render_targets);
 
 	caps->framebuffer_msaa_constraints = 2;
 

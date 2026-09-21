@@ -130,6 +130,7 @@ struct r600_shader {
 	struct dynamic_offset	dynamic;
         bool			disable_sb;
 	bool                    vs_draw_parameters_enabled;
+	bool                    ps_uses_fbfetch_output;
 };
 
 union r600_shader_key {
@@ -143,6 +144,8 @@ union r600_shader_key {
 		unsigned	alpha_to_one_and_coverage:1;
 		unsigned        apply_sample_id_mask:1;
 		unsigned        dual_source_blend:1;
+		unsigned        fbfetch_msaa:1;
+		unsigned        fbfetch_layered:1;
 	} ps;
 	struct {
 		unsigned	nr_cbufs:4;

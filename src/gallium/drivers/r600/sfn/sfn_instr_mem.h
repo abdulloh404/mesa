@@ -165,6 +165,7 @@ private:
    static bool emit_image_load_or_atomic(nir_intrinsic_instr *intr, Shader& shader);
    static bool emit_image_size(nir_intrinsic_instr *intr, Shader& shader);
    static bool emit_image_samples(nir_intrinsic_instr *intrin, Shader& shader);
+   static bool emit_load_output(nir_intrinsic_instr *intrin, Shader& shader);
 
    bool do_ready() const override;
    void do_print(std::ostream& os) const override;

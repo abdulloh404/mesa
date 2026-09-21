@@ -147,9 +147,12 @@ r600_shader_from_nir(struct r600_context *rctx,
             sh->info.vs.window_space_position;
    }
 
-   if (sh->info.stage == MESA_SHADER_FRAGMENT)
+   if (sh->info.stage == MESA_SHADER_FRAGMENT) {
       pipeshader->shader.ps_conservative_z =
             sh->info.fs.depth_layout;
+
+      pipeshader->shader.ps_uses_fbfetch_output = sh->info.fs.uses_fbfetch_output;
+   }
 
    if (sh->info.stage == MESA_SHADER_GEOMETRY) {
       r600::sfn_log << r600::SfnLog::shader_info
