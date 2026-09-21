@@ -279,6 +279,8 @@ protected:
       es_sample_mask_in,
       es_sample_id,
       es_sample_pos,
+      es_coord_xy,
+      es_coord_z,
       es_tess_factor_base,
       es_vertexid,
       es_tess_coord,
