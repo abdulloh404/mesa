@@ -1687,6 +1687,32 @@ static const VkPipelineStageFlags2 radv_post_cs_stage_mask =
    VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
    VK_PIPELINE_STAGE_2_COMMAND_PREPROCESS_BIT_EXT;
 
+/* Stages the CP frontend (PFP) executes. It dereferences memory for them at parse time, ahead of
+ * the ME where cache flushes and waits are emitted.
+ */
+static const VkPipelineStageFlags2 radv_pfp_stage_mask =
+   VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
+   VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT |
+   VK_PIPELINE_STAGE_2_COPY_INDIRECT_BIT_KHR |
+   VK_PIPELINE_STAGE_2_CONDITIONAL_RENDERING_BIT_EXT |
+   VK_PIPELINE_STAGE_2_COMMAND_PREPROCESS_BIT_EXT |
+   /* BVH builds and copies are implemented with indirect dispatches. */
+   VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+   VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_COPY_BIT_KHR;
+
+/* Accesses that read data the PFP fetches itself. */
+static const VkAccessFlags2 radv_pfp_access_mask =
+   VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT |
+   VK_ACCESS_2_INDEX_READ_BIT |
+   VK_ACCESS_2_CONDITIONAL_RENDERING_READ_BIT_EXT |
+   VK_ACCESS_2_COMMAND_PREPROCESS_READ_BIT_EXT |
+   /* The dispatch size of a BVH build/copy is read from the acceleration structure header. */
+   VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+   /* vkCmdDrawIndirectByteCountEXT loads the counter with LOAD_CONTEXT_REG_INDEX, which the PFP
+    * resolves between itself and the ME.
+    */
+   VK_ACCESS_2_TRANSFORM_FEEDBACK_COUNTER_READ_BIT_EXT;
+
 /* Stages that require flushing PS/CS workload (various transfer operations). */
 static const VkPipelineStageFlags2 radv_post_transfer_stage_mask =
    VK_PIPELINE_STAGE_2_COPY_BIT |
@@ -7871,11 +7897,9 @@ radv_emit_draw_registers(struct radv_cmd_buffer *cmd_buffer, const struct radv_d
 }
 
 static void
-radv_stage_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 src_stage_mask,
-                 VkPipelineStageFlags2 dst_stage_mask)
+radv_stage_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 src_stage_mask)
 {
    src_stage_mask = radv_get_src_stage_flags2(src_stage_mask);
-   dst_stage_mask = radv_get_dst_stage_flags2(dst_stage_mask);
 
    const VkPipelineStageFlags2 vs_stage_mask = radv_pre_rast_stage_mask;
 
@@ -7907,13 +7931,6 @@ radv_stage_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 src_s
 
    assert(!(src_stage_mask &= ~(radv_post_me_stage_mask | vs_stage_mask | ps_stage_mask | cs_stage_mask)));
 #endif
-
-   if (dst_stage_mask &
-       (VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT |
-        VK_PIPELINE_STAGE_2_COPY_INDIRECT_BIT_KHR | VK_PIPELINE_STAGE_2_CONDITIONAL_RENDERING_BIT_EXT |
-        VK_PIPELINE_STAGE_2_COMMAND_PREPROCESS_BIT_EXT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
-        VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_COPY_BIT_KHR))
-      cmd_buffer->state.flush_bits |= AC_BARRIER_PFP_SYNC_ME;
 }
 
 static bool
@@ -8028,44 +8045,51 @@ radv_src_access_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 
    return flush_bits;
 }
 
-/* Return the latest PWS acquire point at which a barrier's destination stages may wait. */
+/* Return the latest PWS acquire point at which a barrier's destination may wait. */
 static enum ac_pws_acquire_point
-radv_dst_stage_to_acquire_point(VkPipelineStageFlags2 dst_stages)
+radv_dst_stage_to_acquire_point(VkPipelineStageFlags2 dst_stages, VkAccessFlags2 dst_access)
 {
    dst_stages = radv_get_dst_stage_flags2(dst_stages);
 
    if (!dst_stages)
       return AC_PWS_ACQUIRE_POINT_NONE;
 
-   const VkPipelineStageFlags2 pfp_stages =
-      VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COPY_INDIRECT_BIT_KHR |
-      VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VK_PIPELINE_STAGE_2_CONDITIONAL_RENDERING_BIT_EXT |
-      VK_PIPELINE_STAGE_2_COMMAND_PREPROCESS_BIT_EXT;
-
    /* Consumed no earlier than the fragment/depth part of the pipeline. */
    const VkPipelineStageFlags2 pre_depth_stages =
       VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
       VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 
-   /* Everything else is launched from the ME */
-   const VkPipelineStageFlags2 me_stages = ~(pfp_stages | pre_depth_stages);
+   /* The PFP dereferences memory at parse time, ahead of the ME, but only for the data it fetches
+    * itself. Applications commonly pass ALL_COMMANDS as the destination stage while only ever
+    * reading through shaders, and such a destination is launched from the ME like everything else.
+    * An empty access mask is an execution-only dependency and stays conservative.
+    */
+   if (dst_stages & radv_pfp_stage_mask) {
+      const VkAccessFlags2 dst_access_mask = vk_expand_dst_access_flags2(dst_stages, dst_access);
 
-   if (dst_stages & pfp_stages)
-      return AC_PWS_ACQUIRE_POINT_PFP;
-   if (dst_stages & me_stages)
+      if (!dst_access_mask || (dst_access_mask & radv_pfp_access_mask))
+         return AC_PWS_ACQUIRE_POINT_PFP;
+   }
+
+   /* Everything else is launched from the ME */
+   if (dst_stages & ~pre_depth_stages)
       return AC_PWS_ACQUIRE_POINT_ME;
    return AC_PWS_ACQUIRE_POINT_PRE_DEPTH;
 }
 
-/* Combine the PWS acquire point required by a barrier destination stage into the command buffer
- * state, keeping the most conservative (earliest) point over all pending destinations.
+/* Combine the PWS acquire point required by a barrier destination into the command buffer state,
+ * keeping the most conservative (earliest) point over all pending destinations. Returns the point
+ * required by this destination.
  */
-static void
-radv_merge_pws_acquire_point(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 dst_stages)
+static enum ac_pws_acquire_point
+radv_merge_pws_acquire_point(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 dst_stages,
+                             VkAccessFlags2 dst_access)
 {
-   const enum ac_pws_acquire_point point = radv_dst_stage_to_acquire_point(dst_stages);
+   const enum ac_pws_acquire_point point = radv_dst_stage_to_acquire_point(dst_stages, dst_access);
 
    cmd_buffer->state.pws_acquire_point = MAX2(point, cmd_buffer->state.pws_acquire_point);
+
+   return point;
 }
 
 enum ac_barrier_flags
@@ -8081,7 +8105,11 @@ radv_dst_access_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 
    bool image_is_coherent = image ? radv_image_is_l2_coherent(device, image, range) : false;
    bool flush_L2_metadata = false;
 
-   radv_merge_pws_acquire_point(cmd_buffer, dst_stages);
+   const enum ac_pws_acquire_point acquire_point = radv_merge_pws_acquire_point(cmd_buffer, dst_stages, dst_flags);
+
+   /* PFP_SYNC_ME drains the whole CP frontend, so only emit it when the PFP has to be held back. */
+   if (acquire_point == AC_PWS_ACQUIRE_POINT_PFP)
+      flush_bits |= AC_BARRIER_PFP_SYNC_ME;
 
    dst_flags = vk_expand_dst_access_flags2(dst_stages, dst_flags);
 
@@ -8204,7 +8232,7 @@ radv_emit_resolve_barrier(struct radv_cmd_buffer *cmd_buffer, const struct radv_
          cmd_buffer, barrier->src_stage_mask, barrier->src_access_mask, 0, render->ds_att.iview->image, &range);
    }
 
-   radv_stage_flush(cmd_buffer, barrier->src_stage_mask, barrier->dst_stage_mask);
+   radv_stage_flush(cmd_buffer, barrier->src_stage_mask);
 
    for (uint32_t i = 0; i < render->color_att_count; i++) {
       struct radv_image_view *iview = render->color_att[i].iview;
@@ -16434,7 +16462,7 @@ radv_barrier(struct radv_cmd_buffer *cmd_buffer, uint32_t dep_count, const VkDep
     */
    if (has_image_transitions ||
        (dst_stage_mask != VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT && dst_stage_mask != VK_PIPELINE_STAGE_2_NONE))
-      radv_stage_flush(cmd_buffer, src_stage_mask, dst_stage_mask);
+      radv_stage_flush(cmd_buffer, src_stage_mask);
    cmd_buffer->state.flush_bits |= src_flush_bits;
 
    radv_gang_barrier(cmd_buffer, src_stage_mask, 0);
