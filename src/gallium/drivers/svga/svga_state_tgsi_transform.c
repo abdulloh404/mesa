@@ -68,7 +68,6 @@ emulate_point_sprite(struct svga_context *svga,
    const struct tgsi_token *orig_tokens;
    struct svga_geometry_shader *orig_gs = (struct svga_geometry_shader *)shader;
    struct svga_geometry_shader *gs = NULL;
-   struct pipe_shader_state templ = {0};
    struct svga_stream_output *streamout = NULL;
    int pos_out_index = -1;
    int aa_point_coord_index = -1;
@@ -136,11 +135,9 @@ emulate_point_sprite(struct svga_context *svga,
          tgsi_dump(new_tokens, 0);
       }
 
-      pipe_shader_state_from_tgsi(&templ, new_tokens);
-      templ.stream_output.num_outputs = 0;
-
+      struct pipe_stream_output_info so = {0};
       if (streamout) {
-         templ.stream_output = streamout->info;
+         so = streamout->info;
          /* The tgsi_add_point_sprite utility adds an extra output
           * for the original point position for stream output purpose.
           * We need to replace the position output register index in the
@@ -148,19 +145,16 @@ emulate_point_sprite(struct svga_context *svga,
           */
          if (pos_out_index != -1) {
             assert(orig_gs != NULL);
-            templ.stream_output.output[pos_out_index].register_index =
+            so.output[pos_out_index].register_index =
                orig_gs->base.tgsi_info.num_outputs;
          }
       }
 
       /* Create a new geometry shader state with the new tokens */
-      gs = svga->pipe.create_gs_state(&svga->pipe, &templ);
-
-      /* Don't need the token string anymore. There is a local copy
-       * in the shader state.
-       */
-      FREE(new_tokens);
-
+      gs = (struct svga_geometry_shader *)
+         svga_create_shader_from_tgsi_tokens(svga, MESA_SHADER_GEOMETRY,
+                                             new_tokens, &so,
+                                             sizeof(struct svga_geometry_shader));
       if (!gs) {
          return NULL;
       }
