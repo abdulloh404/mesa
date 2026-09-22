@@ -140,6 +140,9 @@ write_vpos(struct svga_context *svga,
 
       pipe_shader_state_from_tgsi(&state, new_tokens);
 
+      if (shader->stream_output)
+         state.stream_output = shader->stream_output->info;
+
       transform_shader = create_shader(svga, info->processor, &state);
       insert_at_head(shader, transform_shader);
       FREE(new_tokens);
@@ -188,6 +191,9 @@ transform_dynamic_indexing(struct svga_context *svga,
          return;
 
       pipe_shader_state_from_tgsi(&state, new_tokens);
+
+      if (shader->stream_output)
+         state.stream_output = shader->stream_output->info;
 
       transform_shader = create_shader(svga, info->processor, &state);
       insert_at_head(shader, transform_shader);
