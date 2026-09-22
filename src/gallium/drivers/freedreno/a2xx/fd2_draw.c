@@ -151,6 +151,10 @@ fd2_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *pinfo,
    if (!ctx->prog.fs || !ctx->prog.vs)
       return false;
 
+   /* without a colour buffer the pixel export has nowhere to go and hangs */
+   if (!ctx->batch->framebuffer.cbufs[0].texture)
+      return false;
+
    if (pinfo->mode != MESA_PRIM_COUNT && !indirect && !pinfo->primitive_restart &&
        !u_trim_pipe_prim(pinfo->mode, (unsigned *)&pdraw->count))
       return false;
@@ -540,6 +544,10 @@ fd2_clear(struct fd_context *ctx, enum fd_buffer_mask buffers,
 {
    struct fd_ringbuffer *ring = ctx->batch->draw;
    struct pipe_framebuffer_state *fb = &ctx->batch->framebuffer;
+
+   /* hangs without a colour buffer, as in fd2_draw_vbo() */
+   if (!fb->cbufs[0].texture)
+      return false;
 
    if (fd2_clear_fast(ctx, buffers, color, depth, stencil))
       goto dirty;

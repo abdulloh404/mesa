@@ -42,6 +42,19 @@ fmt2swap(enum pipe_format format)
    }
 }
 
+/* with no colour buffer the format would be the undefined 0xf */
+static enum a2xx_colorformatx
+tile_color_format(const struct pipe_framebuffer_state *pfb)
+{
+   if (pfb->cbufs[0].texture)
+      return fd2_pipe2color(pfb->cbufs[0].format);
+
+   if (pfb->zsbuf.texture && fd_pipe2depth(pfb->zsbuf.format) == DEPTHX_24_8)
+      return COLORX_8_8_8_8;
+
+   return COLORX_8_8;
+}
+
 static bool
 use_hw_binning(struct fd_batch *batch)
 {
@@ -482,7 +495,7 @@ fd2_emit_tile_init(struct fd_batch *batch) assert_dt
    OUT_RING(ring, CP_REG(REG_A2XX_RB_SURFACE_INFO));
    OUT_RING(ring, gmem->bin_w); /* RB_SURFACE_INFO */
    OUT_RING(ring, A2XX_RB_COLOR_INFO_SWAP(fmt2swap(format)) |
-                     A2XX_RB_COLOR_INFO_FORMAT(fd2_pipe2color(format)));
+                     A2XX_RB_COLOR_INFO_FORMAT(tile_color_format(pfb)));
    reg = A2XX_RB_DEPTH_INFO_DEPTH_BASE(gmem->zsbuf_base[0]);
    if (pfb->zsbuf.texture)
       reg |= A2XX_RB_DEPTH_INFO_DEPTH_FORMAT(fd_pipe2depth(pfb->zsbuf.format));
@@ -523,7 +536,7 @@ fd2_emit_tile_init(struct fd_batch *batch) assert_dt
       case GMEM_PATCH_RESTORE_INFO:
          patch->cs[0] = gmem->bin_w;
          patch->cs[1] = A2XX_RB_COLOR_INFO_SWAP(fmt2swap(format)) |
-                        A2XX_RB_COLOR_INFO_FORMAT(fd2_pipe2color(format));
+                        A2XX_RB_COLOR_INFO_FORMAT(tile_color_format(pfb));
          patch->cs[2] = A2XX_RB_DEPTH_INFO_DEPTH_BASE(gmem->zsbuf_base[0]);
          if (pfb->zsbuf.texture)
             patch->cs[2] |= A2XX_RB_DEPTH_INFO_DEPTH_FORMAT(
@@ -654,12 +667,11 @@ fd2_emit_tile_prep(struct fd_batch *batch, const struct fd_tile *tile)
 {
    struct fd_ringbuffer *ring = batch->gmem;
    struct pipe_framebuffer_state *pfb = &batch->framebuffer;
-   enum pipe_format format = pipe_surface_format(&pfb->cbufs[0]);
 
    OUT_PKT3(ring, CP_SET_CONSTANT, 2);
    OUT_RING(ring, CP_REG(REG_A2XX_RB_COLOR_INFO));
    OUT_RING(ring, A2XX_RB_COLOR_INFO_SWAP(1) | /* RB_COLOR_INFO */
-                     A2XX_RB_COLOR_INFO_FORMAT(fd2_pipe2color(format)));
+                     A2XX_RB_COLOR_INFO_FORMAT(tile_color_format(pfb)));
 
    /* setup screen scissor for current tile (same for mem2gmem): */
    OUT_PKT3(ring, CP_SET_CONSTANT, 3);
@@ -684,7 +696,7 @@ fd2_emit_tile_renderprep(struct fd_batch *batch,
    OUT_PKT3(ring, CP_SET_CONSTANT, 2);
    OUT_RING(ring, CP_REG(REG_A2XX_RB_COLOR_INFO));
    OUT_RING(ring, A2XX_RB_COLOR_INFO_SWAP(fmt2swap(format)) |
-                     A2XX_RB_COLOR_INFO_FORMAT(fd2_pipe2color(format)));
+                     A2XX_RB_COLOR_INFO_FORMAT(tile_color_format(pfb)));
 
    /* setup window scissor and offset for current tile (different
     * from mem2gmem):
