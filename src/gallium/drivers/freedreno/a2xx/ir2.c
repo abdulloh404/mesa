@@ -419,7 +419,7 @@ schedule_instrs(struct ir2_context *ctx)
    ctx->instr_sched_count--;
 }
 
-void
+bool
 ir2_compile(struct fd2_shader_stateobj *so, unsigned variant,
             struct fd2_shader_stateobj *fp)
 {
@@ -438,6 +438,8 @@ ir2_compile(struct fd2_shader_stateobj *so, unsigned variant,
 
    /* convert nir to internal representation */
    ir2_nir_compile(&ctx, binning);
+   if (ctx.error)
+      return false;
 
    /* copy propagate srcs */
    cp_src(&ctx);
@@ -453,4 +455,6 @@ ir2_compile(struct fd2_shader_stateobj *so, unsigned variant,
 
    /* finally, assemble to bitcode */
    assemble(&ctx, binning);
+
+   return true;
 }

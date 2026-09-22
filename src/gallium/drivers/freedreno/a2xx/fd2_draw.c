@@ -155,6 +155,9 @@ fd2_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *pinfo,
    if (!ctx->batch->framebuffer.cbufs[0].texture)
       return false;
 
+   if (!fd2_program_ok(ctx))
+      return false;
+
    if (pinfo->mode != MESA_PRIM_COUNT && !indirect && !pinfo->primitive_restart &&
        !u_trim_pipe_prim(pinfo->mode, (unsigned *)&pdraw->count))
       return false;

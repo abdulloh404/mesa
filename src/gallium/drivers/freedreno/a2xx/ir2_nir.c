@@ -962,8 +962,11 @@ emit_block(struct ir2_context *ctx, nir_block *block)
 
    ctx->block_idx = block->index;
 
-   nir_foreach_instr (instr, block)
+   nir_foreach_instr (instr, block) {
       emit_instr(ctx, instr);
+      if (ctx->error)
+         return false;
+   }
 
    if (!succs || !succs->index)
       return false;
@@ -1070,8 +1073,7 @@ loop_last_block(struct exec_list *list)
    case nir_cf_node_loop:
       return loop_last_block(&nir_cf_node_as_loop(node)->body);
    default:
-      compile_error(ctx, "Not supported\n");
-      return 0;
+      UNREACHABLE("a function node inside a loop");
    }
 }
 
@@ -1089,6 +1091,8 @@ emit_cf_list(struct ir2_context *ctx, struct exec_list *list)
 {
    bool ret = false;
    foreach_list_typed (nir_cf_node, node, node, list) {
+      if (ctx->error)
+         break;
       ret = false;
       switch (node->type) {
       case nir_cf_node_block:
@@ -1254,10 +1258,11 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
    }
 
    nir_metadata_require(fxn, nir_metadata_block_index);
-   emit_cf_list(ctx, &fxn->body);
+   if (!ctx->error)
+      emit_cf_list(ctx, &fxn->body);
    /* TODO emit_block(ctx, fxn->end_block); */
 
-   if (so->type == MESA_SHADER_VERTEX)
+   if (so->type == MESA_SHADER_VERTEX && !ctx->error)
       extra_position_exports(ctx, binning);
 
    ralloc_free(ctx->nir);

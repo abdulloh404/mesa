@@ -110,7 +110,8 @@ fd2_shader_state_create(struct pipe_context *pctx,
       }
    }
 
-   ir2_compile(so, 0, NULL);
+   if (!ir2_compile(so, 0, NULL))
+      goto fail;
 
    /* Free FS NIR now.  VS NIR will need to stick around for the draw variant
     * later.
@@ -190,43 +191,31 @@ tex_mag_switchover(struct fd_context *ctx, struct fd2_shader_stateobj *so)
    return mask;
 }
 
-void
-fd2_program_emit(struct fd_context *ctx, struct fd_ringbuffer *ring,
-                 struct fd_program_stateobj *prog)
+/* the vertex shader variant for the bound state, compiled on first use, or
+ * NULL if it does not compile
+ */
+static struct ir2_shader_variant *
+vs_variant(struct fd_context *ctx, struct fd_program_stateobj *prog,
+           bool binning) assert_dt
 {
-   struct fd2_shader_stateobj *fp = NULL, *vp;
-   struct ir2_shader_info *fpi, *vpi;
-   struct ir2_frag_linkage *f;
-   uint8_t vs_gprs, fs_gprs = 0, vs_export = 0;
-   enum a2xx_sq_ps_vtx_mode mode = POSITION_1_VECTOR;
-   bool binning = (ctx->batch && ring == ctx->batch->binning);
+   struct fd2_shader_stateobj *vp = prog->vs;
+   struct fd2_shader_stateobj *fp = binning ? NULL : prog->fs;
+   uint16_t switchover = tex_mag_switchover(ctx, vp);
+   struct ir2_shader_variant *v;
    unsigned variant;
-   uint16_t switchover;
 
-   vp = prog->vs;
-   if (!binning)
-      fp = prog->fs;
-
-   switchover = tex_mag_switchover(ctx, vp);
-
-   /* find variant matching the linked fragment shader */
    for (variant = 0; variant < ARRAY_SIZE(vp->variant); variant++) {
-      struct ir2_shader_variant *v = &vp->variant[variant];
+      v = &vp->variant[variant];
 
-      /* if checked all variants, compile a new variant */
-      if (!v->info.sizedwords) {
-         v->tex_mag_switchover = switchover;
-         ir2_compile(vp, variant, fp);
+      if (!v->info.sizedwords && !v->failed)
          break;
-      }
 
       if (v->binning != binning || v->tex_mag_switchover != switchover)
          continue;
 
-      /* check if fragment shader linkage matches */
       if (binning ||
           !memcmp(&v->f, &fp->variant[0].f, sizeof(struct ir2_frag_linkage)))
-         break;
+         return v->failed ? NULL : v;
    }
 
    /* keying on the sampler filters as well as the fragment linkage means the
@@ -237,11 +226,46 @@ fd2_program_emit(struct fd_context *ctx, struct fd_ringbuffer *ring,
       variant--;
       free(vp->variant[variant].info.dwords);
       memset(&vp->variant[variant], 0, sizeof(vp->variant[variant]));
-      vp->variant[variant].tex_mag_switchover = switchover;
-      ir2_compile(vp, variant, fp);
    }
 
-   vpi = &vp->variant[variant].info;
+   v = &vp->variant[variant];
+   v->tex_mag_switchover = switchover;
+   if (!ir2_compile(vp, variant, fp)) {
+      v->failed = true;
+      return NULL;
+   }
+
+   return v;
+}
+
+bool
+fd2_program_ok(struct fd_context *ctx)
+{
+   return vs_variant(ctx, &ctx->prog, false) &&
+          vs_variant(ctx, &ctx->prog, true);
+}
+
+void
+fd2_program_emit(struct fd_context *ctx, struct fd_ringbuffer *ring,
+                 struct fd_program_stateobj *prog)
+{
+   struct fd2_shader_stateobj *fp = NULL, *vp;
+   struct ir2_shader_info *fpi, *vpi;
+   struct ir2_frag_linkage *f;
+   uint8_t vs_gprs, fs_gprs = 0, vs_export = 0;
+   enum a2xx_sq_ps_vtx_mode mode = POSITION_1_VECTOR;
+   bool binning = (ctx->batch && ring == ctx->batch->binning);
+   struct ir2_shader_variant *v;
+
+   vp = prog->vs;
+   if (!binning)
+      fp = prog->fs;
+
+   /* fd2_draw_vbo() skips a draw whose variant does not compile */
+   v = vs_variant(ctx, prog, binning);
+   assert(v);
+
+   vpi = &v->info;
    fpi = &fp->variant[0].info;
    f = &fp->variant[0].f;
 

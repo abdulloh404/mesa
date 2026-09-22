@@ -64,13 +64,15 @@ struct ir2_shader_variant {
    struct ir2_shader_info info;
    struct ir2_frag_linkage f;
    bool binning;
+   /* kept so a shader that does not compile is not retried on every draw */
+   bool failed;
    uint16_t tex_mag_switchover;
 };
 
 struct fd2_shader_stateobj;
 struct tgsi_token;
 
-void ir2_compile(struct fd2_shader_stateobj *so, unsigned variant,
+bool ir2_compile(struct fd2_shader_stateobj *so, unsigned variant,
                  struct fd2_shader_stateobj *fp);
 
 struct nir_shader *ir2_tgsi_to_nir(const struct tgsi_token *tokens,
