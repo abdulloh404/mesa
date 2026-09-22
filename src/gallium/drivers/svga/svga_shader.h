@@ -185,10 +185,6 @@ struct svga_token_key {
       unsigned writes_psize:1;
       unsigned aa_point:1;
    } gs;
-   struct {
-      unsigned write_position:1;
-   } vs;
-   unsigned dynamic_indexing:1;
 };
 
 /**
