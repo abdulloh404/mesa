@@ -141,12 +141,6 @@ util_make_fs_msaa_resolve_bilinear(struct pipe_context *pipe,
                                    unsigned nr_samples,
                                    bool has_txq, bool use_persp);
 
-extern void *
-util_make_geometry_passthrough_shader(struct pipe_context *pipe,
-                                      unsigned num_attribs,
-                                      const uint8_t *semantic_names,
-                                      const uint8_t *semantic_indexes);
-
 void *
 util_make_fs_pack_color_zs(struct pipe_context *pipe,
                            enum tgsi_texture_type tex_target,
