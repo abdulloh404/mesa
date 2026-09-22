@@ -22,6 +22,7 @@ a200-piglit-full:
   parallel: 3
   variables:
     HWCI_START_WESTON: 1
+    GLX_RENDERER_CHECK: "FD200"
     # FIXME: a hang resets the GPU under its neighbour, so run one at a time
     FDO_CI_CONCURRENT: 1
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 280
