@@ -85,7 +85,6 @@ panfrost_batch_init(struct panfrost_context *ctx,
       return -1;
 
    if (type == PANFROST_BATCH_RENDER) {
-      batch->seqnum = ++ctx->batches.seqnum;
       batch->minx = batch->miny = ~0;
       batch->maxx = batch->maxy = 0;
 
@@ -112,8 +111,10 @@ panfrost_batch_cleanup(struct panfrost_context *ctx,
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
    struct panfrost_device *dev = pan_device(ctx->base.screen);
 
-   if (ctx->batch[batch->type] == batch)
+   if (ctx->batch[batch->type] == batch) {
       ctx->batch[batch->type] = NULL;
+      panfrost_dirty_state_all(ctx);
+   }
 
    screen->vtbl.cleanup_batch(batch);
 
@@ -170,19 +171,55 @@ panfrost_get_first_inactive_render_batch(struct panfrost_context *ctx)
 static void panfrost_batch_submit(struct panfrost_context *ctx,
                                   struct panfrost_batch *batch);
 
+static void
+panfrost_batch_make_current(struct panfrost_context *ctx,
+                            struct panfrost_batch *batch)
+{
+   if (batch->type == PANFROST_BATCH_RENDER)
+      batch->seqnum = ++ctx->batches.seqnum;
+
+   ctx->batch[batch->type] = batch;
+}
+
 static struct panfrost_batch *
-panfrost_get_batch(struct panfrost_context *ctx)
+panfrost_batch_legalize(struct panfrost_context *ctx,
+                        struct panfrost_batch *batch, unsigned flags)
+{
+   enum panfrost_batch_type type = batch->type;
+
+   if (flags & PANFROST_BATCH_FRESH) {
+      perf_debug(ctx, "Forced submission");
+      panfrost_batch_submit(ctx, batch);
+      if (panfrost_batch_init(ctx, batch, type)) {
+         mesa_loge("panfrost_batch_init failed");
+         panfrost_batch_cleanup(ctx, batch);
+         return NULL;
+      }
+   }
+
+   return batch;
+}
+
+struct panfrost_batch *
+panfrost_get_render_batch(struct panfrost_context *ctx, unsigned flags)
 {
    struct panfrost_batch *batch;
    uint32_t i;
 
-   /* Search for an active batch with a matching state. */
+   /* Use current batch if any. */
+   batch = ctx->batch[PANFROST_BATCH_RENDER];
+   if (batch) {
+      assert(util_framebuffer_state_equal(&batch->key,
+                                          &ctx->pipe_framebuffer));
+      return panfrost_batch_legalize(ctx, batch, flags);
+   }
+
+   /* Otherwise, search for an active batch with a matching state. */
    foreach_active_render_batch(ctx, i) {
       if (util_framebuffer_state_equal(&ctx->batches.slots[i].key,
                                        &ctx->pipe_framebuffer)) {
-         batch = &ctx->batches.slots[i];
-         batch->seqnum = ++ctx->batches.seqnum;
-         return batch;
+         panfrost_batch_make_current(ctx, &ctx->batches.slots[i]);
+         return panfrost_batch_legalize(ctx, &ctx->batches.slots[i], flags);
       }
    }
 
@@ -205,54 +242,8 @@ panfrost_get_batch(struct panfrost_context *ctx)
       return NULL;
    }
 
-   return batch;
-}
+   panfrost_batch_make_current(ctx, batch);
 
-/* Get the job corresponding to the FBO we're currently rendering into */
-
-struct panfrost_batch *
-panfrost_get_render_batch(struct panfrost_context *ctx)
-{
-   struct panfrost_batch *batch;
-
-   /* If we already began rendering, use that */
-   batch = ctx->batch[PANFROST_BATCH_RENDER];
-   if (batch) {
-      assert(util_framebuffer_state_equal(&batch->key,
-                                          &ctx->pipe_framebuffer));
-      return batch;
-   }
-
-   /* If not, look up the job */
-   batch = panfrost_get_batch(ctx);
-   if (!batch)
-      return NULL;
-
-   /* Make the batch current. */
-   ctx->batch[PANFROST_BATCH_RENDER] = batch;
-   panfrost_dirty_state_all(ctx);
-   return batch;
-}
-
-struct panfrost_batch *
-panfrost_get_fresh_render_batch(struct panfrost_context *ctx,
-                                const char *reason)
-{
-   struct panfrost_batch *batch;
-
-   batch = panfrost_get_batch(ctx);
-   panfrost_dirty_state_all(ctx);
-
-   /* We only need to submit and get a fresh batch if there is no
-    * draw/clear queued. Otherwise we may reuse the batch. */
-
-   if (batch->draw_count + batch->compute_count > 0) {
-      perf_debug(ctx, "Flushing the current FBO due to: %s", reason);
-      panfrost_batch_submit(ctx, batch);
-      batch = panfrost_get_batch(ctx);
-   }
-
-   ctx->batch[PANFROST_BATCH_RENDER] = batch;
    return batch;
 }
 
@@ -274,9 +265,8 @@ panfrost_get_compute_batch(struct panfrost_context *ctx)
       return NULL;
    }
 
-   /* Make the batch current. */
-   ctx->batch[PANFROST_BATCH_COMPUTE] = batch;
-   panfrost_dirty_state_all(ctx);
+   panfrost_batch_make_current(ctx, batch);
+
    return batch;
 }
 

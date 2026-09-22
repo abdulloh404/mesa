@@ -43,6 +43,13 @@ enum panfrost_batch_type {
    PANFROST_BATCH_TYPE_COUNT,
 };
 
+/* Flags passed to panfrost_get_*_batch(). */
+enum panfrost_batch_flags {
+   /* Request a fresh batch. Might flush an active batch in case no inactive
+    * batch is available or compatible with the request. */
+   PANFROST_BATCH_FRESH = BITFIELD_BIT(0),
+};
+
 struct panfrost_batch {
    enum panfrost_batch_type type;
 
@@ -211,10 +218,8 @@ struct panfrost_batch {
 
 /* Functions for managing the above */
 
-struct panfrost_batch *panfrost_get_render_batch(struct panfrost_context *ctx);
-
-struct panfrost_batch *panfrost_get_fresh_render_batch(struct panfrost_context *ctx,
-                                                       const char *reason);
+struct panfrost_batch *panfrost_get_render_batch(struct panfrost_context *ctx,
+                                                 unsigned flags);
 
 struct panfrost_batch *panfrost_get_compute_batch(struct panfrost_context *ctx);
 
