@@ -25,6 +25,12 @@ ARCH=$(uname -m)
 export VK_DRIVER_FILES="$INSTALL"/share/vulkan/icd.d/"$VK_DRIVER"_icd."$ARCH".json
 export OCL_ICD_VENDORS="$INSTALL"/etc/OpenCL/vendors/
 
+if [ -n "${GLX_RENDERER_CHECK:-}" ]; then
+  # without DRI3 from Xwayland, GLX clients silently fall back to llvmpipe
+  wflinfo --platform glx --api gl | tee "$RESULTS_DIR/wflinfo.txt"
+  grep -q "OpenGL renderer string: .*${GLX_RENDERER_CHECK}" "$RESULTS_DIR/wflinfo.txt"
+fi
+
 if [ -n "${ANGLE_TAG:-}" ]; then
   # Are we using the right ANGLE version?
   ci_tag_test_time_check "ANGLE_TAG"
