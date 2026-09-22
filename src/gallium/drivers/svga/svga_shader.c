@@ -21,6 +21,10 @@
 #include "compiler/glsl/gl_nir.h"
 #include "nir/nir_to_tgsi.h"
 
+#include "tgsi/tgsi_dynamic_indexing.h"
+#include "tgsi/tgsi_vpos.h"
+
+
 /**
  * This bit isn't really used anywhere.  It only serves to help
  * generate a unique "signature" for the vertex shader output bitmask.
@@ -1015,6 +1019,44 @@ svga_create_shader(struct pipe_context *pipe,
       svga_tgsi_scan_shader(shader);
    }
 
+
+   if (svga_have_vgpu10(svga) && !shader->use_nir) {
+      const struct tgsi_shader_info *info = &shader->tgsi_info;
+
+      /* make sure vpos is written */
+      if (stage == MESA_SHADER_VERTEX && info->num_outputs == 0) {
+         struct tgsi_token *new_tokens =
+            tgsi_write_vpos(shader->tokens, info->immediate_count);
+
+         if (!new_tokens) {
+            FREE((void*)shader->tokens);
+            FREE(shader);
+            return NULL;
+         }
+
+         FREE((void *)shader->tokens);
+         shader->tokens = new_tokens;
+         svga_tgsi_scan_shader(shader);
+      }
+
+      if ((info->dim_indirect_files & (1u << TGSI_FILE_CONSTANT)) ||
+          (info->indirect_files & (1u << TGSI_FILE_SAMPLER))) {
+         struct tgsi_token *new_tokens =
+            tgsi_remove_dynamic_indexing(shader->tokens,
+                                         info->const_buffers_declared,
+                                         info->samplers_declared,
+                                         info->immediate_count);
+         if (!new_tokens) {
+            FREE((void*)shader->tokens);
+            FREE(shader);
+            return NULL;
+         }
+
+         FREE((void *)shader->tokens);
+         shader->tokens = new_tokens;
+         svga_tgsi_scan_shader(shader);
+      }
+   }
 
    /* check for any stream output declarations */
    if (templ->stream_output.num_outputs) {
