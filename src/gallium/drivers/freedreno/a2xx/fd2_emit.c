@@ -350,7 +350,9 @@ fd2_emit_state(struct fd_context *ctx, const enum fd_dirty_3d_state dirty)
       OUT_RING(ring, fui(0.0f));
    }
 
-   if (dirty & (FD_DIRTY_PROG | FD_DIRTY_VTXSTATE | FD_DIRTY_TEXSTATE))
+   /* FD_DIRTY_RASTERIZER: the shade model feeds SQ_INTERPOLATOR_CNTL */
+   if (dirty & (FD_DIRTY_PROG | FD_DIRTY_VTXSTATE | FD_DIRTY_TEXSTATE |
+                FD_DIRTY_RASTERIZER))
       fd2_program_emit(ctx, ring, &ctx->prog);
 
    if (dirty & (FD_DIRTY_PROG | FD_DIRTY_CONST)) {

@@ -58,6 +58,9 @@ struct ir2_frag_linkage {
 
    /* driver_location of fragcoord.zw, -1 if not used */
    int fragcoord;
+
+   uint16_t flat_mask;
+   uint16_t rasterflat_mask;
 };
 
 struct ir2_shader_variant {

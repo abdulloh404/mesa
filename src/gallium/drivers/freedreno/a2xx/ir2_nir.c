@@ -825,9 +825,14 @@ setup_input(struct ir2_context *ctx, nir_intrinsic_instr *intr)
    ctx->f->inputs[n].slot = slot;
    ctx->f->inputs[n].ncomp = MAX2(ctx->f->inputs[n].ncomp, ncomp);
 
-   /* nir_intrinsic_io_semantics(intr).interp_mode?
-    * opengl ES 2.0 can't do flat mode, but we still get it from GALLIUM_HUD
-    */
+   if (intr->intrinsic == nir_intrinsic_load_input) {
+      ctx->f->flat_mask |= 1 << n;
+   } else if (slot == VARYING_SLOT_COL0 || slot == VARYING_SLOT_COL1) {
+      nir_intrinsic_instr *baryc = nir_def_as_intrinsic(intr->src[0].ssa);
+
+      if (nir_intrinsic_interp_mode(baryc) == INTERP_MODE_NONE)
+         ctx->f->rasterflat_mask |= 1 << n;
+   }
 }
 
 /* IO is lowered, so the inputs have to be collected from the intrinsics

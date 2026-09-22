@@ -290,6 +290,19 @@ fd2_program_emit(struct fd_context *ctx, struct fd_ringbuffer *ring,
    if (vp->writes_psize && !binning)
       mode = POSITION_2_VECTORS_SPRITE;
 
+   /* clearing a PARAM_SHADE bit takes that parameter from the provoking vertex */
+   uint16_t flat = 0;
+   if (fp) {
+      flat = f->flat_mask;
+      if (ctx->rasterizer && ctx->rasterizer->flatshade)
+         flat |= f->rasterflat_mask;
+   }
+
+   OUT_PKT3(ring, CP_SET_CONSTANT, 2);
+   OUT_RING(ring, CP_REG(REG_A2XX_SQ_INTERPOLATOR_CNTL));
+   OUT_RING(ring, A2XX_SQ_INTERPOLATOR_CNTL_PARAM_SHADE(0xffff & ~flat) |
+                     A2XX_SQ_INTERPOLATOR_CNTL_SAMPLING_PATTERN(0xffff));
+
    /* set register to use for param (fragcoord/pointcoord/frontfacing) */
    OUT_PKT3(ring, CP_SET_CONSTANT, 2);
    OUT_RING(ring, CP_REG(REG_A2XX_SQ_CONTEXT_MISC));
