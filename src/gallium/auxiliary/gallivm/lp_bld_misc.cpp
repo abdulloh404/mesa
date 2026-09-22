@@ -534,22 +534,28 @@ lp_build_create_jit_compiler_for_module(LLVMExecutionEngineRef *OutJIT,
    llvm::InitializeAllDisassemblers();
 
 #  if DETECT_ARCH_X86_64
-    LLVMSetTarget(M, "x86_64-apple-darwin");
+    std::string AppleTriple = "x86_64-apple-darwin";
 #  elif DETECT_ARCH_X86
-    LLVMSetTarget(M, "i686-apple-darwin");
+    std::string AppleTriple = "i686-apple-darwin";
 #  elif DETECT_ARCH_AARCH64
 
 #   if defined(__arm64e__)
-      LLVMSetTarget(M, "arm64e-apple-darwin");
+      std::string AppleTriple = "arm64e-apple-darwin";
 #   elif defined(__arm64__) && defined(__ILP32__)
-      LLVMSetTarget(M, "arm64_32-apple-watchos");
+      std::string AppleTriple = "arm64_32-apple-watchos";
 #   else
-      LLVMSetTarget(M, "arm64-apple-darwin");
+      std::string AppleTriple = "arm64-apple-darwin";
 #   endif
 
 #  else
 #    error Unsupported architecture for MCJIT on Apple.
 #  endif
+
+   /* The GDB JIT interface is only implemented for ELF. */
+   if (gallivm_debug & GALLIVM_DEBUG_SYMBOLS)
+      AppleTriple += "-elf";
+
+   LLVMSetTarget(M, AppleTriple.c_str());
 #endif
 
    std::vector<std::string> MAttrs;
