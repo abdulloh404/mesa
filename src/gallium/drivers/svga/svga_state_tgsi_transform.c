@@ -8,9 +8,10 @@
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "util/u_bitmask.h"
-#include "util/u_simple_shaders.h"
 #include "tgsi/tgsi_point_sprite.h"
 #include "tgsi/tgsi_dump.h"
+#include "tgsi/tgsi_ureg.h"
+#include "tgsi/tgsi_parse.h"
 
 #include "compiler/nir/nir.h"
 #include "svga_context.h"
@@ -180,6 +181,69 @@ emulate_point_sprite(struct svga_context *svga,
    return &gs->base;
 }
 
+static struct svga_geometry_shader *
+make_geometry_passthrough_shader(struct svga_context *svga,
+                                 unsigned num_attribs,
+                                 const uint8_t *semantic_names,
+                                 const uint8_t *semantic_indexes)
+{
+   static const unsigned zero[4] = {0, 0, 0, 0};
+
+   struct ureg_program *ureg;
+   struct ureg_dst dst[PIPE_MAX_SHADER_OUTPUTS];
+   struct ureg_src src[PIPE_MAX_SHADER_INPUTS];
+   struct ureg_src imm;
+
+   unsigned i;
+
+   ureg = ureg_create(MESA_SHADER_GEOMETRY);
+   if (!ureg)
+      return NULL;
+
+   ureg_property(ureg, TGSI_PROPERTY_GS_INPUT_PRIM, MESA_PRIM_POINTS);
+   ureg_property(ureg, TGSI_PROPERTY_GS_OUTPUT_PRIM, MESA_PRIM_POINTS);
+   ureg_property(ureg, TGSI_PROPERTY_GS_MAX_OUTPUT_VERTICES, 1);
+   ureg_property(ureg, TGSI_PROPERTY_GS_INVOCATIONS, 1);
+   imm = ureg_DECL_immediate_uint(ureg, zero, 4);
+
+   /**
+    * Loop over all the attribs and declare the corresponding
+    * declarations in the geometry shader
+    */
+   for (i = 0; i < num_attribs; i++) {
+      src[i] = ureg_DECL_input(ureg, semantic_names[i],
+                               semantic_indexes[i], 0, 1);
+      src[i] = ureg_src_dimension(src[i], 0);
+      dst[i] = ureg_DECL_output(ureg, semantic_names[i], semantic_indexes[i]);
+   }
+
+   /* MOV dst[i] src[i] */
+   for (i = 0; i < num_attribs; i++) {
+      ureg_MOV(ureg, dst[i], src[i]);
+   }
+
+   /* EMIT IMM[0] */
+   ureg_insn(ureg, TGSI_OPCODE_EMIT, NULL, 0, &imm, 1, 0);
+
+   /* END */
+   ureg_END(ureg);
+
+   const struct tgsi_token *tokens = ureg_finalize(ureg);
+   if (!tokens) {
+      ureg_destroy(ureg);
+      return NULL;
+   }
+
+   const struct pipe_stream_output_info so = {0};
+   struct svga_shader *shader =
+      svga_create_shader_from_tgsi_tokens(svga, MESA_SHADER_GEOMETRY,
+                                          tgsi_dup_tokens(tokens), &so,
+                                          sizeof(struct svga_geometry_shader));
+   ureg_destroy(ureg);
+
+   return (struct svga_geometry_shader *)shader;
+}
+
 /**
  * Generate a geometry shader that emits a wide point by drawing a quad.
  * This function first creates a passthrough geometry shader and then
@@ -200,9 +264,8 @@ add_point_sprite_shader(struct svga_context *svga)
        * vertex shader to support point sprite, then create
        * a passthrough geometry shader first.
        */
-      orig_gs = (struct svga_geometry_shader *)
-                   util_make_geometry_passthrough_shader(
-                      &svga->pipe, vs->base.tgsi_info.num_outputs,
+      orig_gs = make_geometry_passthrough_shader(
+                      svga, vs->base.tgsi_info.num_outputs,
                       vs->base.tgsi_info.output_semantic_name,
                       vs->base.tgsi_info.output_semantic_index);
 
