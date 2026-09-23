@@ -49,7 +49,6 @@
 #include "lp_cs_tpool.h"
 #include "frontend/sw_winsys.h"
 #include "nir/nir_to_tgsi_info.h"
-#include "nir/tgsi_to_nir.h"
 #include "util/mesa-blake3.h"
 #include "nir_serialize.h"
 
@@ -1006,15 +1005,11 @@ llvmpipe_create_compute_state(struct pipe_context *pipe,
 
    shader->no = p_atomic_fetch_add(&cs_no, 1);
 
+   assert(templ->ir_type == PIPE_SHADER_IR_NIR);
+   nir = (struct nir_shader *)templ->prog;
+
    shader->base.type = PIPE_SHADER_IR_NIR;
-
-   if (templ->ir_type == PIPE_SHADER_IR_TGSI) {
-      shader->base.ir.nir = tgsi_to_nir(templ->prog, pipe->screen, false, false);
-   } else if (templ->ir_type == PIPE_SHADER_IR_NIR) {
-      shader->base.ir.nir = (struct nir_shader *)templ->prog;
-   }
-
-   nir = (struct nir_shader *)shader->base.ir.nir;
+   shader->base.ir.nir = nir;
    shader->req_local_mem += nir->info.shared_size;
    shader->zero_initialize_shared_memory = nir->info.zero_initialize_shared_memory;
 

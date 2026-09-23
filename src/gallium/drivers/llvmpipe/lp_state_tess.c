@@ -33,7 +33,6 @@
 #include "util/u_inlines.h"
 #include "draw/draw_context.h"
 #include "draw/draw_tess.h"
-#include "tgsi/tgsi_dump.h"
 
 
 static void *
@@ -49,17 +48,10 @@ llvmpipe_create_tcs_state(struct pipe_context *pipe,
    if (!state)
       goto no_state;
 
-   /* debug */
-   if (LP_DEBUG & DEBUG_TGSI && templ->type == PIPE_SHADER_IR_TGSI) {
-      debug_printf("llvmpipe: Create tess ctrl shader %p:\n", (void *)state);
-      tgsi_dump(templ->tokens, 0);
-   }
-
-   if (templ->tokens || templ->type == PIPE_SHADER_IR_NIR) {
-      state->dtcs = draw_create_tess_ctrl_shader(llvmpipe->draw, templ);
-      if (state->dtcs == NULL) {
-         goto no_dgs;
-      }
+   assert(templ->type == PIPE_SHADER_IR_NIR);
+   state->dtcs = draw_create_tess_ctrl_shader(llvmpipe->draw, templ);
+   if (state->dtcs == NULL) {
+      goto no_dgs;
    }
 
    return state;
@@ -115,17 +107,10 @@ llvmpipe_create_tes_state(struct pipe_context *pipe,
    if (!state)
       goto no_state;
 
-   /* debug */
-   if (LP_DEBUG & DEBUG_TGSI) {
-      debug_printf("llvmpipe: Create tess eval shader %p:\n", (void *)state);
-      tgsi_dump(templ->tokens, 0);
-   }
-
-   if (templ->tokens || templ->type == PIPE_SHADER_IR_NIR) {
-      state->dtes = draw_create_tess_eval_shader(llvmpipe->draw, templ);
-      if (state->dtes == NULL) {
-         goto no_dgs;
-      }
+   assert(templ->type == PIPE_SHADER_IR_NIR);
+   state->dtes = draw_create_tess_eval_shader(llvmpipe->draw, templ);
+   if (state->dtes == NULL) {
+      goto no_dgs;
    }
 
    return state;

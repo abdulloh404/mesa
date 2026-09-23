@@ -28,7 +28,6 @@
 
 
 #include "pipe/p_defines.h"
-#include "tgsi/tgsi_dump.h"
 #include "util/u_memory.h"
 #include "draw/draw_context.h"
 #include "draw/draw_vs.h"
@@ -50,11 +49,6 @@ llvmpipe_create_vs_state(struct pipe_context *pipe,
    vs = draw_create_vertex_shader(llvmpipe->draw, templ);
    if (!vs) {
       return NULL;
-   }
-
-   if (LP_DEBUG & DEBUG_TGSI && templ->type == PIPE_SHADER_IR_TGSI) {
-      debug_printf("llvmpipe: Create vertex shader %p:\n", (void *) vs);
-      tgsi_dump(templ->tokens, 0);
    }
 
    return vs;

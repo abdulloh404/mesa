@@ -70,7 +70,6 @@
 #include "util/os_time.h"
 #include "pipe/p_shader_tokens.h"
 #include "draw/draw_context.h"
-#include "nir/tgsi_to_nir.h"
 #include "gallivm/lp_bld_type.h"
 #include "gallivm/lp_bld_const.h"
 #include "gallivm/lp_bld_conv.h"
@@ -4143,13 +4142,9 @@ llvmpipe_create_fs_state(struct pipe_context *pipe,
    shader->no = p_atomic_fetch_add(&fs_no, 1);
    util_shader_variant_list_init(&shader->variants);
 
+   assert(templ->type == PIPE_SHADER_IR_NIR);
    shader->base.type = PIPE_SHADER_IR_NIR;
-
-   if (templ->type == PIPE_SHADER_IR_TGSI) {
-      shader->base.ir.nir = tgsi_to_nir(templ->tokens, pipe->screen, false, false);
-   } else {
-      shader->base.ir.nir = templ->ir.nir;
-   }
+   shader->base.ir.nir = templ->ir.nir;
 
    /* lower FRAG_RESULT_COLOR -> DATA[0-7] to correctly handle unused attachments */
    nir_shader *nir = shader->base.ir.nir;
