@@ -49,6 +49,8 @@ struct thames_core_info {
    unsigned conv_tile_budget;
 
    unsigned clock_mhz;
+
+   unsigned max_shift;
 };
 
 struct thames_ml_device {

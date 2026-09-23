@@ -342,6 +342,9 @@ copy_conv_shape(struct thames_operation *operation,
 {
    const struct pipe_tensor *pweights = poperation->conv.weight_tensor;
 
+   operation->conv.coefs.weights = pweights;
+   operation->conv.coefs.bias = poperation->conv.bias_tensor;
+
    operation->conv.window.height = pweights->dims[1];
    operation->conv.window.width = pweights->dims[2];
    operation->conv.padding.top = poperation->conv.padding_top;
@@ -386,6 +389,8 @@ lower_conv(struct thames_subgraph *subgraph,
    assert(tile_fits);
 
    operation.scratch_size = conv->tile.range.size;
+
+   thames_conv_build_coefs(subgraph, &operation, input, output);
 
    util_dynarray_append(&subgraph->operations, operation);
 }

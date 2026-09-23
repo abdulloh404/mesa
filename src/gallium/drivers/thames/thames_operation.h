@@ -9,6 +9,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+struct pipe_tensor;
+
 enum thames_layout {
    THAMES_LAYOUT_NHWC,
    THAMES_LAYOUT_NCHW,
@@ -78,6 +80,16 @@ struct thames_padding {
    unsigned right;
 };
 
+struct thames_coefs {
+   const struct pipe_tensor *weights;
+   const struct pipe_tensor *bias;
+
+   unsigned weights_offset;
+   unsigned bias_offset;
+   unsigned scale_offset;
+   unsigned shift_offset;
+};
+
 struct thames_block {
    struct thames_address_range range;
 };
@@ -85,6 +97,7 @@ struct thames_block {
 struct thames_conv {
    struct thames_window window;
    struct thames_padding padding;
+   struct thames_coefs coefs;
 
    struct thames_block tile;
 
@@ -92,6 +105,10 @@ struct thames_conv {
 
    unsigned input_banks;
    unsigned channel_groups;
+
+   unsigned panel_pitch;
+   unsigned panel_rows;
+   unsigned panel_size;
 
    unsigned chunk_pixels;
    unsigned full_chunks;

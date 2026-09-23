@@ -12,6 +12,17 @@
 #include "thames_conv_priv.h"
 
 static unsigned
+calc_conv_panel_overread(const struct thames_conv *conv)
+{
+   const unsigned run = conv->input_banks * THAMES_CONV_MMA_VECTOR;
+
+   if (run > conv->panel_pitch)
+      return run - conv->panel_pitch;
+
+   return 0;
+}
+
+static unsigned
 calc_conv_pointwise_tile_pitch(unsigned plane_pixels, unsigned chunk_pixels)
 {
    if (chunk_pixels < plane_pixels)
@@ -103,11 +114,17 @@ thames_conv_schedule(const struct thames_core_info *core_info,
 {
    struct thames_conv *conv = &operation->conv;
    const unsigned plane_pixels = output->shape.height * output->shape.width;
+   unsigned panel_size;
 
    conv->taps = conv->window.height * conv->window.width * operation->ifm.channels;
 
    conv->input_banks = DIV_ROUND_UP(conv->taps, THAMES_CONV_BANK_ROWS);
    conv->channel_groups = DIV_ROUND_UP(operation->ofm.channels, THAMES_CONV_BANK_ROWS);
+
+   conv->panel_rows = conv->channel_groups * THAMES_CONV_BANK_ROWS;
+   conv->panel_pitch = thames_calc_channel_pitch(conv->taps);
+   panel_size = conv->panel_rows * conv->panel_pitch + calc_conv_panel_overread(conv);
+   conv->panel_size = ALIGN_POT(panel_size, THAMES_VECTOR_SIZE);
 
    assert(conv->padding.top == 0u && conv->padding.bottom == 0u);
    assert(conv->padding.left == 0u && conv->padding.right == 0u);
