@@ -514,8 +514,11 @@ static void r600_set_clip_state(struct pipe_context *ctx,
 	r600_mark_atom_dirty(rctx, &rctx->clip_state.atom);
 	rctx->driver_consts[MESA_SHADER_VERTEX].vs_ucp_dirty = true;
 	rctx->driver_consts[MESA_SHADER_GEOMETRY].vs_ucp_dirty = true;
-	if (rctx->b.family >= CHIP_CEDAR)
+	rctx->driver_consts_dirty_mask |= (1 << MESA_SHADER_VERTEX) | (1 << MESA_SHADER_GEOMETRY);
+	if (rctx->b.family >= CHIP_CEDAR) {
 		rctx->driver_consts[MESA_SHADER_TESS_EVAL].vs_ucp_dirty = true;
+		rctx->driver_consts_dirty_mask |= (1 << MESA_SHADER_TESS_EVAL);
+	}
 }
 
 static void r600_set_stencil_ref(struct pipe_context *ctx,
@@ -1582,13 +1585,16 @@ static void r600_set_sample_mask(struct pipe_context *pipe, unsigned sample_mask
 
 void r600_update_driver_const_buffers(struct r600_context *rctx, bool compute_only)
 {
-	int sh, size;
-	void *ptr;
-	struct pipe_constant_buffer cb;
-	int start, end;
+	unsigned mask = rctx->driver_consts_dirty_mask;
+	if (compute_only)
+		mask &= (1 << MESA_SHADER_COMPUTE);
+	else
+		mask &= ~(1 << MESA_SHADER_COMPUTE);
 
-	start = compute_only ? MESA_SHADER_COMPUTE : 0;
-	end = compute_only ? MESA_SHADER_STAGES : MESA_SHADER_COMPUTE;
+	if (likely(!mask))
+		return;
+
+	rctx->driver_consts_dirty_mask &= ~mask;
 
 	int last_vertex_stage = MESA_SHADER_VERTEX;
 	if (rctx->tes_shader)
@@ -1596,8 +1602,13 @@ void r600_update_driver_const_buffers(struct r600_context *rctx, bool compute_on
 	if (rctx->gs_shader)
 		last_vertex_stage  = MESA_SHADER_GEOMETRY;
 
-	for (sh = start; sh < end; sh++) {
+	while (mask) {
+		int sh = u_bit_scan(&mask);
 		struct r600_shader_driver_constants_info *info = &rctx->driver_consts[sh];
+		int size;
+		void *ptr;
+		struct pipe_constant_buffer cb;
+
 		if (!info->vs_ucp_dirty &&
 		    !info->texture_const_dirty &&
 		    !info->ps_sample_pos_dirty &&
@@ -1689,6 +1700,7 @@ static void *r600_alloc_buf_consts(struct r600_context *rctx, int shader_type,
 	}
 	memset(info->constants + (R600_UCP_SIZE / 4), 0, array_size);
 	info->texture_const_dirty = true;
+	rctx->driver_consts_dirty_mask |= (1 << shader_type);
 	*base_offset = R600_UCP_SIZE;
 	return info->constants;
 }
@@ -1917,6 +1929,7 @@ void r600_set_sample_locations_constant_buffer(struct r600_context *rctx)
 	}
 
 	rctx->driver_consts[MESA_SHADER_FRAGMENT].ps_sample_pos_dirty = true;
+	rctx->driver_consts_dirty_mask |= (1 << MESA_SHADER_FRAGMENT);
 }
 
 static void update_shader_atom(struct pipe_context *ctx,

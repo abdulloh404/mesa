@@ -337,6 +337,7 @@ static void compute_emit_cs(struct r600_context *rctx,
 	}
 	rctx->cs_block_grid_sizes[3] = rctx->cs_block_grid_sizes[7] = 0;
 	rctx->driver_consts[MESA_SHADER_COMPUTE].cs_block_grid_size_dirty = true;
+	rctx->driver_consts_dirty_mask |= (1 << MESA_SHADER_COMPUTE);
 
 	if (rctx->b.gfx_level == CAYMAN)
 		global_atomic_count = cayman_emit_atomic_buffer_setup_count(rctx, current, combined_atomics, global_atomic_count);

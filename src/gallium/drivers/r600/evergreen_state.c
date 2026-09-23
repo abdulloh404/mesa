@@ -4518,6 +4518,7 @@ static void evergreen_set_tess_state(struct pipe_context *ctx,
 	memcpy(rctx->tess_state, default_outer_level, sizeof(float) * 4);
 	memcpy(rctx->tess_state+4, default_inner_level, sizeof(float) * 2);
 	rctx->driver_consts[MESA_SHADER_TESS_CTRL].tcs_default_levels_dirty = true;
+	rctx->driver_consts_dirty_mask |= (1 << MESA_SHADER_TESS_CTRL);
 }
 
 static void evergreen_set_patch_vertices(struct pipe_context *ctx, uint8_t patch_vertices)
