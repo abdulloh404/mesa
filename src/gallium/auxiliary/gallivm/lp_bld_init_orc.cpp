@@ -415,10 +415,6 @@ llvm::orc::JITTargetMachineBuilder LPJit::create_jtdb() {
    JITTargetMachineBuilder JTMB((Triple("i686-pc-win32-elf")));
 #  endif
 #else
-   /*
-    * llvm::sys::getProcessTriple() is bogus. It returns the host LLVM was
-    * compiled on. Be careful when doing cross compilation
-    */
    JITTargetMachineBuilder JTMB((Triple(sys::getProcessTriple())));
 #endif
 
