@@ -978,6 +978,7 @@ ir3_build_instr(struct ir3_builder *builder, opc_t opc, int ndst, int nsrc)
       builder->cursor = ir3_after_instr(instr);
    }
 
+   instr->fp_math_ctrl = builder->fp_math_ctrl;
    return instr;
 }
 
