@@ -15,6 +15,12 @@
 struct thames_kernel_buffer;
 struct thames_emitter;
 
+#define ADD_GROUP_ELEMENTS 8u
+
+#define ADD_GROUPS 4u
+
+#define ADD_ELEMENTS_PER_TRIP (ADD_GROUP_ELEMENTS * ADD_GROUPS)
+
 #define NCHW_EDGE THAMES_VECTOR_SIZE
 
 static inline unsigned
@@ -46,6 +52,11 @@ int32_t thames_calc_branch_offset(struct thames_emitter *emitter, unsigned branc
 #define THAMES_A10_SLOT      0x80u
 #define THAMES_A11_SLOT      0x88u
 #define THAMES_A12_SLOT      0x90u
+
+void thames_add_calc_quant(struct thames_add *add,
+                           const struct thames_tensor *input0,
+                           const struct thames_tensor *input1,
+                           const struct thames_tensor *output);
 
 bool thames_nchw_is_rgb(const struct thames_operation *operation);
 

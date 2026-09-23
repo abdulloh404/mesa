@@ -7,6 +7,7 @@
 #define THAMES_OPERATION_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 enum thames_layout {
    THAMES_LAYOUT_NHWC,
@@ -14,6 +15,7 @@ enum thames_layout {
 };
 
 enum thames_operation_type {
+   THAMES_OPERATION_TYPE_ADD,
    THAMES_OPERATION_TYPE_TO_NCHW,
    THAMES_OPERATION_TYPE_FROM_NCHW,
 };
@@ -61,6 +63,17 @@ struct thames_tensor {
    float scale;
 
    bool is_external_output;
+};
+
+#define ADD_INPUTS 2u
+
+struct thames_add {
+   unsigned plane_trips;
+   unsigned plane_walk;
+   unsigned plane_stride;
+
+   int32_t multiplier[ADD_INPUTS];
+   int32_t bias;
 };
 
 #define NCHW_RGB_CHANNELS 3u
@@ -116,6 +129,7 @@ struct thames_operation {
    unsigned constants_size;
 
    union {
+      struct thames_add add;
       struct thames_nchw nchw;
    };
 };

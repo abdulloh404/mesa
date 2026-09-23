@@ -283,6 +283,55 @@ thames_lower_ensure_nchw_input(struct thames_subgraph *subgraph,
    return nchw;
 }
 
+static void
+lower_add(struct thames_subgraph *subgraph,
+          const struct pipe_ml_operation *poperation, unsigned out)
+{
+   const struct pipe_tensor *pinput0 = poperation->input_tensors[0];
+   const struct pipe_tensor *pinput1 = poperation->input_tensors[1];
+   ASSERTED const struct pipe_tensor *pout = poperation->output_tensors[0];
+   struct thames_operation operation = {0};
+   struct thames_add *add = &operation.add;
+   const struct thames_tensor *input0;
+   const struct thames_tensor *input1;
+   const struct thames_tensor *output;
+   unsigned plane_size;
+
+   operation.type = THAMES_OPERATION_TYPE_ADD;
+   operation.input_idx[0] = thames_lower_ensure_nchw_input(subgraph, pinput0);
+   operation.input_idx[1] = thames_lower_ensure_nchw_input(subgraph, pinput1);
+   operation.input_count = 2;
+   operation.output_idx = out;
+
+   input0 = thames_find_tensor(subgraph, operation.input_idx[0]);
+   input1 = thames_find_tensor(subgraph, operation.input_idx[1]);
+   output = thames_find_tensor(subgraph, out);
+
+   assert(pinput0->data == NULL && pinput1->data == NULL);
+   assert(pout->rank <= ARRAY_SIZE(pout->dims));
+   assert(pout->dims[0] == 1);
+   assert(input0->shape.height == output->shape.height);
+   assert(input0->shape.width == output->shape.width);
+   assert(input0->shape.channels == output->shape.channels);
+   assert(input1->shape.height == output->shape.height);
+   assert(input1->shape.width == output->shape.width);
+   assert(input1->shape.channels == output->shape.channels);
+
+   operation.ifm = input0->shape;
+
+   plane_size = output->shape.height * output->shape.width;
+   assert(plane_size != 0 && output->shape.channels != 0);
+
+   add->plane_walk = ALIGN_POT(plane_size, ADD_ELEMENTS_PER_TRIP);
+   add->plane_trips = add->plane_walk / ADD_ELEMENTS_PER_TRIP;
+   add->plane_stride = thames_tensor_get_plane_stride(output);
+   assert(add->plane_walk <= add->plane_stride);
+
+   thames_add_calc_quant(add, input0, input1, output);
+
+   util_dynarray_append(&subgraph->operations, operation);
+}
+
 static unsigned
 count_tensors(const struct pipe_ml_operation *poperations, unsigned count)
 {
@@ -335,6 +384,10 @@ thames_lower_graph(struct thames_subgraph *subgraph,
       register_tensor(subgraph, out, pout, THAMES_LAYOUT_NCHW);
 
       switch (poperation->type) {
+      case PIPE_ML_OPERATION_TYPE_ADD:
+         lower_add(subgraph, poperation, out);
+         break;
+
       default:
          UNREACHABLE("Unsupported operation type");
       }
