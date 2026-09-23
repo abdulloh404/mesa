@@ -20,6 +20,8 @@ struct thames_emitter;
 
 #define THAMES_CONV_BLOCK_PIXELS THAMES_CONV_MMA_VECTOR
 
+#define THAMES_DW_MMA_VECTOR 32u
+
 #define ADD_GROUP_ELEMENTS 8u
 
 #define ADD_GROUPS 4u
@@ -27,6 +29,30 @@ struct thames_emitter;
 #define ADD_ELEMENTS_PER_TRIP (ADD_GROUP_ELEMENTS * ADD_GROUPS)
 
 #define NCHW_EDGE THAMES_VECTOR_SIZE
+
+static inline unsigned
+dw_calc_border_top(const struct thames_operation *operation)
+{
+   return operation->conv.window.height / 2u;
+}
+
+static inline unsigned
+dw_calc_border_left(const struct thames_operation *operation)
+{
+   return operation->conv.window.width / 2u;
+}
+
+static inline unsigned
+dw_calc_border_right(const struct thames_operation *operation)
+{
+   return operation->conv.window.width / 2u;
+}
+
+static inline unsigned
+dw_calc_padded_width(const struct thames_operation *operation)
+{
+   return operation->ifm.width + dw_calc_border_left(operation) + dw_calc_border_right(operation);
+}
 
 static inline unsigned
 nchw_calc_final_step(unsigned length, unsigned trips)
@@ -62,6 +88,11 @@ bool thames_conv_schedule(const struct thames_core_info *core_info,
                           struct thames_operation *operation,
                           const struct thames_tensor *input,
                           const struct thames_tensor *output);
+
+bool thames_dw_schedule(const struct thames_core_info *core_info,
+                        struct thames_operation *operation,
+                        const struct thames_tensor *input,
+                        const struct thames_tensor *output);
 
 void thames_conv_build_coefs(struct thames_subgraph *subgraph,
                              struct thames_operation *operation,

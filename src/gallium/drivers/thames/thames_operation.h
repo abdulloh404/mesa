@@ -104,6 +104,8 @@ enum conv_walk {
 };
 
 struct thames_conv {
+   bool depthwise;
+
    struct thames_window window;
    struct thames_padding padding;
    struct thames_coefs coefs;
@@ -112,6 +114,8 @@ struct thames_conv {
 
    unsigned tile_lead_in;
    struct thames_block tile;
+
+   unsigned chunk_channels;
 
    unsigned taps;
 

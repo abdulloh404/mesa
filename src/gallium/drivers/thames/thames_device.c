@@ -425,6 +425,7 @@ static const struct thames_core_info thames_core_infos[] = {
       .l2_aux_dsp_va = 0x7f000000u,
       .l2_aux_size = 256u * 1024u,
       .conv_tile_budget = 222u * 1024u,
+      .dw_tile_budget = 224u * 1024u,
       .clock_mhz = 1000u,
       .max_shift = 40u,
    },

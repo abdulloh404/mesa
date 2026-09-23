@@ -586,6 +586,50 @@ lower_conv(struct thames_subgraph *subgraph,
    util_dynarray_append(&subgraph->operations, operation);
 }
 
+static void
+lower_dw(struct thames_subgraph *subgraph,
+         const struct pipe_ml_operation *poperation, unsigned out)
+{
+   const struct pipe_tensor *pinput = poperation->input_tensors[0];
+   const struct pipe_tensor *pweights = poperation->conv.weight_tensor;
+   const struct thames_core_info *core_info = thames_subgraph_get_core_info(subgraph);
+   struct thames_operation operation = {0};
+   struct thames_conv *conv = &operation.conv;
+   const struct thames_tensor *input;
+   const struct thames_tensor *output;
+   ASSERTED bool tile_fits;
+
+   operation.type = THAMES_OPERATION_TYPE_CONV;
+   conv->depthwise = true;
+   operation.input_idx[0] = thames_lower_ensure_nchw_input(subgraph, pinput);
+   operation.input_count = 1;
+   operation.output_idx = out;
+
+   copy_conv_shape(&operation, poperation);
+
+   input = thames_find_tensor(subgraph, operation.input_idx[0]);
+   output = thames_find_tensor(subgraph, out);
+
+   assert(conv->window.height == 3u && conv->window.width == 3u);
+   assert(poperation->conv.stride_x == poperation->conv.stride_y);
+   assert(conv->window.stride_width == 1u);
+   assert(pweights->dims[0] == 1u);
+   assert(input->shape.channels == operation.ofm.channels);
+   assert(poperation->conv.activation_min <= INT8_MIN);
+   assert(poperation->conv.activation_max >= INT8_MAX);
+   assert(output->shape.height == DIV_ROUND_UP(input->shape.height, conv->window.stride_height));
+   assert(output->shape.width == DIV_ROUND_UP(input->shape.width, conv->window.stride_width));
+   assert(conv->padding.top <= 1u && conv->padding.left <= 1u);
+
+   tile_fits = thames_dw_schedule(core_info, &operation, input, output);
+   assert(tile_fits);
+   assert(operation.ofm.channels % conv->chunk_channels == 0u);
+
+   operation.scratch_size = conv->tile.range.size;
+
+   util_dynarray_append(&subgraph->operations, operation);
+}
+
 static unsigned
 count_tensors(const struct pipe_ml_operation *poperations, unsigned count)
 {
@@ -643,7 +687,10 @@ thames_lower_graph(struct thames_subgraph *subgraph,
          break;
 
       case PIPE_ML_OPERATION_TYPE_CONVOLUTION:
-         lower_conv(subgraph, poperation, out);
+         if (poperation->conv.depthwise)
+            lower_dw(subgraph, poperation, out);
+         else
+            lower_conv(subgraph, poperation, out);
          break;
 
       default:

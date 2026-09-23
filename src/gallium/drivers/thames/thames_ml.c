@@ -646,7 +646,7 @@ get_operation_type_name(const struct thames_operation *operation)
    case THAMES_OPERATION_TYPE_ADD:
       return "add";
    case THAMES_OPERATION_TYPE_CONV:
-      return "conv";
+      return operation->conv.depthwise ? "dw" : "conv";
    case THAMES_OPERATION_TYPE_TO_NCHW:
       return "to_nchw";
    case THAMES_OPERATION_TYPE_FROM_NCHW:
