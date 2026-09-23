@@ -642,7 +642,7 @@ lower_dw(struct thames_subgraph *subgraph,
 
    assert(conv->window.height == 3u && conv->window.width == 3u);
    assert(poperation->conv.stride_x == poperation->conv.stride_y);
-   assert(conv->window.stride_width == 1u);
+   assert(conv->window.stride_width == 1u || conv->window.stride_width == 2u);
    assert(pweights->dims[0] == 1u);
    assert(input->shape.channels == operation.ofm.channels);
    assert(poperation->conv.activation_min <= INT8_MIN);

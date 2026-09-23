@@ -65,6 +65,13 @@ _Static_assert(sizeof(__HWA_CONFIG_REG_v1) == DW_CONFIG_SIZE, "");
 #define DW_WARMUP_WORDS     (DW_WARMUP_OPERATES * 2u)
 #define DW_RAMP_WORDS            (DW_RAMP_TRANSFERS * 2u + DW_RAMP_RECEIVES * 3u)
 #define DW_STEADY_WORDS     7u
+#define DW_STEADY_WORDS_DECIMATE (DW_STEADY_WORDS + 1u)
+
+
+#define DW_DECIMATE_STORE_LAG 4u
+#define DW_REG_STORE_ROW     VB1
+#define DW_REG_COLUMN_SELECT VB13
+
 #define DW_DRAIN_CMAT         4u
 #define DW_DRAIN_STORE_RECV   12u
 #define DW_DRAIN_CLOSE_STORES 4u
@@ -76,9 +83,11 @@ struct dw_chunk {
    unsigned tile_read;
    unsigned tile_write;
    unsigned tile_vectors;
+   unsigned column_select;
 
    unsigned fill;
    int activations_offset;
+   bool decimate;
 
    unsigned taps;
    unsigned window_height;
@@ -102,6 +111,24 @@ struct dw_configs {
    __SE_TEMPLATE_v1 tile_read_template;
    __SA_TEMPLATE_v1 tile_write_template;
 };
+
+static inline unsigned
+dw_choose_row_phase(const struct thames_operation *operation)
+{
+   if (operation->conv.padding.top == 0u)
+      return 1u;
+
+   return 0u;
+}
+
+static inline unsigned
+dw_choose_column_phase(const struct thames_operation *operation)
+{
+   if (operation->conv.padding.left == 0u)
+      return 1u;
+
+   return 0u;
+}
 
 static inline unsigned
 dw_calc_channel_panel_size(const struct thames_operation *operation)
@@ -166,5 +193,14 @@ void thames_dw_emit_wide(struct thames_emitter *emitter,
                          const struct dw_chunk *chunk,
                          const struct thames_tensor *input,
                          const struct thames_tensor *output);
+
+static inline unsigned
+dw_store_lag(const struct dw_chunk *chunk)
+{
+   if (chunk->decimate)
+      return DW_DECIMATE_STORE_LAG;
+
+   return 0u;
+}
 
 #endif /* THAMES_DW_PRIV_H */

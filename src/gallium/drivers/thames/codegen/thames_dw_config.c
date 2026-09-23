@@ -208,6 +208,52 @@ build_store_template(__SA_TEMPLATE_v1 *template, const struct thames_operation *
 }
 
 static void
+build_narrow_decimating_store_template(__SA_TEMPLATE_v1 *template,
+                                       const struct thames_operation *operation)
+{
+   const struct thames_conv *conv = &operation->conv;
+   const unsigned output_pitch = conv->output_plane_pitch;
+   const unsigned pair_count = conv->chunk_channels / 2u;
+   const unsigned output_width = operation->ofm.width;
+   const unsigned output_height = operation->ofm.height;
+   const unsigned kept_plane = output_height * output_width;
+   const unsigned padded_pairs = (dw_calc_padded_height(operation) + 1u) / 2u;
+   unsigned drop_keep_stride;
+   unsigned decdim3_width;
+   unsigned decdim3_dim;
+   unsigned decdim3_sd;
+
+   if (dw_choose_row_phase(operation) == 1u) {
+      drop_keep_stride = 0u;
+      decdim3_width = conv->chunk_channels * output_pitch;
+      decdim3_dim = __SA_DECDIM_DIM5;
+      decdim3_sd = __SA_DECDIMSD_DIM2;
+   } else {
+      drop_keep_stride = output_width;
+      decdim3_width = output_width;
+      decdim3_dim = __SA_DECDIM_DIM2;
+      decdim3_sd = __SA_DECDIMSD_DIM0;
+   }
+
+   build_store_template(template, operation);
+
+   template->ICNT1 = 2u;
+   template->ICNT3 = padded_pairs;
+   template->ICNT5 = pair_count;
+   template->DIM1 = (int)output_pitch;
+   template->DIM2 = (int)drop_keep_stride;
+   template->DIM3 = (int)output_width;
+   template->DIM5 = 2 * (int)output_pitch;
+   template->DECDIM1_WIDTH = kept_plane;
+   template->DECDIM2_WIDTH = output_width;
+   template->DECDIM3_WIDTH = decdim3_width;
+   template->DECDIM3 = decdim3_dim;
+   template->DECDIM1SD = __SA_DECDIMSD_DIM0;
+   template->DECDIM2SD = __SA_DECDIMSD_DIM0;
+   template->DECDIM3SD = decdim3_sd;
+}
+
+static void
 build_narrow_store_template(__SA_TEMPLATE_v1 *template,
                             const struct thames_operation *operation)
 {
@@ -215,15 +261,19 @@ build_narrow_store_template(__SA_TEMPLATE_v1 *template,
    const unsigned output_pitch = conv->output_plane_pitch;
    const unsigned pair_count = conv->chunk_channels / 2u;
 
-   build_store_template(template, operation);
+   if (conv->window.stride_width == 2u) {
+      build_narrow_decimating_store_template(template, operation);
+   } else {
+      build_store_template(template, operation);
 
-   template->ICNT5 = pair_count;
-   template->DIM2 = (int)output_pitch;
-   template->DIM5 = 2 * (int)output_pitch;
-   template->DECDIM2SD = __SA_DECDIMSD_DIM0;
-   template->DECDIM3_WIDTH = conv->chunk_channels * output_pitch;
-   template->DECDIM3 = __SA_DECDIM_DIM5;
-   template->DECDIM3SD = __SA_DECDIMSD_DIM2;
+      template->ICNT5 = pair_count;
+      template->DIM2 = (int)output_pitch;
+      template->DIM5 = 2 * (int)output_pitch;
+      template->DECDIM2SD = __SA_DECDIMSD_DIM0;
+      template->DECDIM3_WIDTH = conv->chunk_channels * output_pitch;
+      template->DECDIM3 = __SA_DECDIM_DIM5;
+      template->DECDIM3SD = __SA_DECDIMSD_DIM2;
+   }
 }
 
 static void
@@ -231,6 +281,8 @@ build_wide_store_template(__SA_TEMPLATE_v1 *template, const struct thames_operat
 {
    const struct thames_conv *conv = &operation->conv;
    const unsigned output_pitch = conv->output_plane_pitch;
+
+   assert(conv->window.stride_width == 1u);
 
    build_store_template(template, operation);
 
@@ -454,6 +506,24 @@ build_tile_write_template(__SA_TEMPLATE_v1 *template, const struct thames_operat
    template->DIMFMT = __SA_DIMFMT_3D;
 }
 
+static void
+build_column_select(struct thames_subgraph *subgraph, const struct thames_operation *operation,
+                    struct dw_chunk *chunk)
+{
+   const unsigned phase = dw_choose_column_phase(operation);
+   uint8_t *select;
+   unsigned slot;
+   unsigned index;
+
+   slot = thames_allocate_constants(subgraph, DW_VPERM_CONTROL_SIZE, DW_VPERM_CONTROL_SIZE);
+   select = (uint8_t *)(subgraph->constants_data + slot);
+
+   for (index = 0; index < DW_VPERM_CONTROL_SIZE; index++)
+      select[index] = (uint8_t)(2u * index + phase);
+
+   chunk->column_select = slot;
+}
+
 void
 thames_dw_build_configs(struct thames_subgraph *subgraph,
                         const struct thames_operation *operation, struct dw_chunk *chunk,
@@ -501,8 +571,12 @@ thames_dw_build_configs(struct thames_subgraph *subgraph,
 
    chunk->fill = (unsigned)(uint8_t)input->zero_point;
    chunk->activations_offset = -(int)(dw_calc_border_top(operation) * operation->ifm.width + dw_calc_border_left(operation));
+   chunk->decimate = conv->window.stride_width == 2u;
 
    chunk->taps = conv->window.height * conv->window.width;
    chunk->window_height = conv->window.height;
    chunk->stores = dw_store_count(operation);
+
+   if (chunk->decimate)
+      build_column_select(subgraph, operation, chunk);
 }

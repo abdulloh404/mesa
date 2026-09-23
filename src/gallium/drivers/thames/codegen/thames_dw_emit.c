@@ -25,6 +25,15 @@ dw_set_loop_branch(struct thames_emitter *emitter, unsigned loop)
 }
 
 static unsigned
+dw_steady_words(const struct dw_chunk *chunk)
+{
+   if (chunk->decimate)
+      return DW_STEADY_WORDS_DECIMATE;
+
+   return DW_STEADY_WORDS;
+}
+
+static unsigned
 dw_warm_basis(const struct dw_chunk *chunk)
 {
    return 2u * chunk->window_height - 1u;
@@ -162,15 +171,23 @@ thames_dw_open_units(struct thames_emitter *emitter, const struct dw_chunk *chun
    EMIT(VLD4D(D1, THAMES_UNITS_REG_CONFIGS_BASE,
               DW_CONFIGS_OFFSET(bias_word), VBM3));
    thames_emit_nop(emitter, THAMES_EMIT_DELAY_LOAD);
+
+   if (chunk->decimate) {
+      EMIT(VLD32B(D1, THAMES_REG_CONSTANTS_BASE,
+                  chunk->column_select, DW_REG_COLUMN_SELECT));
+      thames_emit_nop(emitter, THAMES_EMIT_DELAY_LOAD);
+   }
 }
 
 static void
 emit_dw_ramp(struct thames_emitter *emitter, const struct dw_chunk *chunk)
 {
    const unsigned preload = dw_warm_basis(chunk) - 2u;
+   const unsigned lag = dw_store_lag(chunk);
    ASSERTED unsigned ramp_start;
    unsigned loop;
    unsigned i;
+   unsigned ramp_span;
 
    EMIT(MVKU32(L1, preload, DW_REG_LOOP_COUNT));
    thames_emit_keep_span_in_fetch_packet(emitter, 0u, 6u);
@@ -186,9 +203,11 @@ emit_dw_ramp(struct thames_emitter *emitter, const struct dw_chunk *chunk)
    dw_set_loop_branch(emitter, loop);
    EMIT(HWALDBC_SE(L2));
 
-   EMIT(MVKU32(L1, chunk->stores - DW_STORES_IN_FLIGHT - 1u, DW_REG_LOOP_COUNT));
+   EMIT(MVKU32(L1, chunk->stores - DW_STORES_IN_FLIGHT - 1u - lag, DW_REG_LOOP_COUNT));
 
-   thames_emit_keep_span_in_fetch_packet(emitter, DW_WARMUP_WORDS + DW_RAMP_WORDS, DW_STEADY_WORDS);
+   ramp_span = DW_WARMUP_WORDS + DW_RAMP_WORDS + lag * 4u;
+
+   thames_emit_keep_span_in_fetch_packet(emitter, ramp_span, dw_steady_words(chunk));
    ramp_start = thames_emit_position(emitter);
 
    for (i = 0; i < DW_WARMUP_OPERATES; i++) {
@@ -204,26 +223,70 @@ emit_dw_ramp(struct thames_emitter *emitter, const struct dw_chunk *chunk)
       EMIT(HWAOPXFERB(S1, SA3ADV, PSA1ADV, 1u));
       EMIT(HWALDBC_SE(L2, 0u));
    }
+   for (i = 0; i < lag; i++) {
+      EMIT(HWARCVS(S2, 0x0, MMA0, DW_REG_RESULT, 1u));
+      EMIT(VPERM(C2, DW_REG_COLUMN_SELECT, DW_REG_RESULT, DW_REG_STORE_ROW, 1u));
+      EMIT(HWAOPXFERB(S1, SA3ADV, PSA1ADV, 1u));
+      EMIT(HWALDBC_SE(L2, 0u));
+   }
 
-   assert((thames_emit_position(emitter) - ramp_start) == DW_WARMUP_WORDS + DW_RAMP_WORDS);
+   assert((thames_emit_position(emitter) - ramp_start) == ramp_span);
 }
 
 static void
-emit_dw_steady(struct thames_emitter *emitter)
+emit_dw_steady(struct thames_emitter *emitter, const struct dw_chunk *chunk)
 {
    unsigned loop = thames_emit_position(emitter);
+   const unsigned steady_words = dw_steady_words(chunk);
 
-   assert(thames_emit_span_fits_fetch_packet(emitter, 0u, DW_STEADY_WORDS));
+   assert(thames_emit_span_fits_fetch_packet(emitter, 0u, steady_words));
 
-   EMIT(VST32B_SA(D2, DW_REG_RESULT, DW_REG_STORE_CURSOR, 1u));
-   EMIT(ADDW_I_P(PRED(DW_REG_LOOP_COUNT), D1, DW_REG_LOOP_COUNT, (-1), DW_REG_LOOP_COUNT, 1u));
-   EMIT(HWARCVS(S2, 0x0, MMA0, DW_REG_RESULT, 1u));
-   EMIT(HWAOPXFERB(S1, SA3ADV, PSA1ADV, 1u));
-   EMIT(HWALDBC_SE(L2, 1u));
-   EMIT(B_P(PRED(DW_REG_LOOP_COUNT), B1, 0, 0u));
+   if (chunk->decimate) {
+      EMIT(VST32B_SA(D2, DW_REG_STORE_ROW, DW_REG_STORE_CURSOR, 1u));
+      EMIT(ADDW_I_P(PRED(DW_REG_LOOP_COUNT), D1, DW_REG_LOOP_COUNT, (-1), DW_REG_LOOP_COUNT, 1u));
+      EMIT(HWARCVS(S2, 0x0, MMA0, DW_REG_RESULT, 1u));
+      EMIT(VPERM(C2, DW_REG_COLUMN_SELECT, DW_REG_RESULT, DW_REG_STORE_ROW, 1u));
+      EMIT(HWAOPXFERB(S1, SA3ADV, PSA1ADV, 1u));
+      EMIT(HWALDBC_SE(L2, 1u));
+      EMIT(B_P(PRED(DW_REG_LOOP_COUNT), B1, 0, 0u));
+   } else {
+      EMIT(VST32B_SA(D2, DW_REG_RESULT, DW_REG_STORE_CURSOR, 1u));
+      EMIT(ADDW_I_P(PRED(DW_REG_LOOP_COUNT), D1, DW_REG_LOOP_COUNT, (-1), DW_REG_LOOP_COUNT, 1u));
+      EMIT(HWARCVS(S2, 0x0, MMA0, DW_REG_RESULT, 1u));
+      EMIT(HWAOPXFERB(S1, SA3ADV, PSA1ADV, 1u));
+      EMIT(HWALDBC_SE(L2, 1u));
+      EMIT(B_P(PRED(DW_REG_LOOP_COUNT), B1, 0, 0u));
+   }
    dw_set_loop_branch(emitter, loop);
 
-   assert((thames_emit_position(emitter) - loop) == DW_STEADY_WORDS);
+   assert((thames_emit_position(emitter) - loop) == steady_words);
+}
+
+static void
+emit_dw_drain_decimate(struct thames_emitter *emitter, const struct dw_chunk *chunk)
+{
+   const unsigned recv = DW_STORES_IN_FLIGHT - DW_DRAIN_CMAT;
+   const unsigned close_stores = DW_DRAIN_CLOSE_STORES + dw_store_lag(chunk);
+   unsigned i;
+
+   for (i = 0; i < DW_DRAIN_CMAT; i++) {
+      EMIT(HWAXFERB(L1, CMAT, 1u, 1u, 1u));
+      EMIT(VST32B_SA(D2, DW_REG_STORE_ROW, DW_REG_STORE_CURSOR, 1u));
+      EMIT(VPERM(C2, DW_REG_COLUMN_SELECT, DW_REG_RESULT, DW_REG_STORE_ROW, 1u));
+      EMIT(HWARCVS(S2, 0x0, MMA0, DW_REG_RESULT, 0u));
+   }
+   for (i = 0; i < recv; i++) {
+      EMIT(VST32B_SA(D2, DW_REG_STORE_ROW, DW_REG_STORE_CURSOR, 1u));
+      EMIT(VPERM(C2, DW_REG_COLUMN_SELECT, DW_REG_RESULT, DW_REG_STORE_ROW, 1u));
+      EMIT(HWARCVS(S2, 0x0, MMA0, DW_REG_RESULT, 0u));
+   }
+   for (i = 0; i < DW_DRAIN_CLOSE_STORES; i++) {
+      EMIT(VST32B_SA(D2, DW_REG_STORE_ROW, DW_REG_STORE_CURSOR, 1u));
+      EMIT(VPERM(C2, DW_REG_COLUMN_SELECT, DW_REG_RESULT, DW_REG_STORE_ROW, 0u));
+   }
+   for (i = DW_DRAIN_CLOSE_STORES; i < close_stores; i++)
+      EMIT(VST32B_SA(D2, DW_REG_STORE_ROW, DW_REG_STORE_CURSOR, 0u));
+   thames_emit_nop(emitter, 2u);
 }
 
 static void
@@ -267,8 +330,11 @@ thames_dw_emit_body(struct thames_emitter *emitter, const struct dw_chunk *chunk
 {
    EMIT(UNPROT(0x1u));
    emit_dw_ramp(emitter, chunk);
-   emit_dw_steady(emitter);
-   emit_dw_drain(emitter);
+   emit_dw_steady(emitter, chunk);
+   if (chunk->decimate)
+      emit_dw_drain_decimate(emitter, chunk);
+   else
+      emit_dw_drain(emitter);
    EMIT(PROT());
 }
 
