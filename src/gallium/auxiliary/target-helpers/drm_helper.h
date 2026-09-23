@@ -176,7 +176,10 @@ pipe_r600_create_screen(int fd, const struct pipe_screen_config *config)
    rw = radeon_drm_winsys_create(fd, config, r600_screen_create, 0);
    return rw ? debug_screen_wrap(rw->screen) : NULL;
 }
-DRM_DRIVER_DESCRIPTOR(r600, NULL, 0)
+const driOptionDescription r600_driconf[] = {
+   #include "r600/driinfo_r600.h"
+};
+DRM_DRIVER_DESCRIPTOR(r600, r600_driconf, ARRAY_SIZE(r600_driconf))
 
 #else
 DRM_DRIVER_DESCRIPTOR_STUB(r600)
