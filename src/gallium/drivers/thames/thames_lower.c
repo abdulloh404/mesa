@@ -440,13 +440,14 @@ thames_conv_is_supported(const struct thames_core_info *core_info,
       return false;
    }
 
-   if (poperation->conv.stride_x != 1u) {
-      DBG("convolution: horizontal stride %u is not 1\n", poperation->conv.stride_x);
+   if (poperation->conv.stride_x != poperation->conv.stride_y) {
+      DBG("convolution: horizontal stride %u differs from vertical stride %u\n",
+          poperation->conv.stride_x, poperation->conv.stride_y);
       return false;
    }
 
-   if (poperation->conv.stride_y != 1u) {
-      DBG("convolution: vertical stride %u is not 1\n", poperation->conv.stride_y);
+   if (pointwise && poperation->conv.stride_x != 1u) {
+      DBG("convolution: 1x1 stride %u is not supported\n", poperation->conv.stride_x);
       return false;
    }
 
@@ -459,14 +460,35 @@ thames_conv_is_supported(const struct thames_core_info *core_info,
       }
    }
 
-   if (pointwise && !conv_is_padded_by(poperation, 0u)) {
-      DBG("convolution: 1x1 padding is not zero\n");
+   if (three_by_three && poperation->conv.stride_x != 1u && poperation->conv.stride_x != 2u) {
+      DBG("convolution: 3x3 stride %u is neither 1 nor 2\n", poperation->conv.stride_x);
       return false;
    }
 
-   if (three_by_three && !conv_is_padded_by(poperation, 1u)) {
-      DBG("convolution: 3x3 stride 1 padding is not one on every side\n");
-      return false;
+   if (poperation->conv.stride_x != 1u) {
+      if (output->dims[3] % THAMES_CONV_MMA_VECTOR != 0u) {
+         DBG("convolution: strided output channels %u are not a multiple of %u\n",
+             output->dims[3], THAMES_CONV_MMA_VECTOR);
+         return false;
+      }
+
+      if (poperation->conv.padding_top != 0u || poperation->conv.padding_left != 0u) {
+         DBG("convolution: strided padding top %u left %u is not zero\n",
+             poperation->conv.padding_top, poperation->conv.padding_left);
+         return false;
+      }
+   }
+
+   if (poperation->conv.stride_x == 1u) {
+      if (pointwise && !conv_is_padded_by(poperation, 0u)) {
+         DBG("convolution: 1x1 padding is not zero\n");
+         return false;
+      }
+
+      if (three_by_three && !conv_is_padded_by(poperation, 1u)) {
+         DBG("convolution: 3x3 stride 1 padding is not one on every side\n");
+         return false;
+      }
    }
 
    if (poperation->conv.dilation_width_factor != 1u) {
