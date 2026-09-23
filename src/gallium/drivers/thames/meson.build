@@ -1,0 +1,22 @@
+# Copyright 2025 Texas Instruments Incorporated
+# SPDX-License-Identifier: MIT
+
+files_thames = files(
+  'thames_device.c',
+  'thames_ml.c',
+)
+
+libthames = static_library(
+  'thames',
+  [files_thames],
+  include_directories : [
+    inc_gallium_aux, inc_gallium, inc_include, inc_src,
+  ],
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [idep_mesautil, dep_libdrm],
+)
+
+driver_thames = declare_dependency(
+  compile_args : '-DGALLIUM_THAMES',
+  link_with : [libthameswinsys, libthames]
+)

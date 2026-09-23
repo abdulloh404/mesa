@@ -1,0 +1,96 @@
+/*
+ * Copyright (c) 2025 Texas Instruments Incorporated - https://www.ti.com/
+ * SPDX-License-Identifier: MIT
+ */
+
+#ifndef THAMES_DEVICE_H
+#define THAMES_DEVICE_H
+
+#include "pipe/p_context.h"
+#include "pipe/p_screen.h"
+#include "pipe/p_state.h"
+#include "util/log.h"
+#include "util/ralloc.h"
+
+#include "drm-uapi/thames_accel.h"
+
+enum thames_dbg {
+   THAMES_DBG_MSGS = BITFIELD_BIT(0),
+};
+
+#define THAMES_VECTOR_SIZE 32u
+
+extern int thames_debug;
+
+#define DBG_ENABLED(flag) unlikely(thames_debug &(flag))
+
+#define DBG(fmt, ...)                                 \
+   do {                                               \
+      if (DBG_ENABLED(THAMES_DBG_MSGS))               \
+         mesa_logd("%s:%d: " fmt, __func__, __LINE__, \
+                   ##__VA_ARGS__);                    \
+   } while (0)
+
+struct renderonly;
+
+struct thames_core_info {
+   enum drm_thames_hardware_id hardware_id;
+   const char *device_id;
+};
+
+struct thames_ml_device {
+   struct pipe_ml_device base;
+
+   struct drm_thames_caps caps;
+};
+
+static inline struct thames_ml_device *
+thames_ml_device(struct pipe_ml_device *pdevice)
+{
+   return (struct thames_ml_device *)pdevice;
+}
+
+struct thames_screen {
+   struct pipe_screen pscreen;
+   struct thames_ml_device ml_device;
+
+   int fd;
+};
+
+static inline struct thames_screen *
+thames_screen(struct pipe_screen *pscreen)
+{
+   return (struct thames_screen *)pscreen;
+}
+
+struct thames_context {
+   struct pipe_context base;
+};
+
+static inline struct thames_context *
+thames_context(struct pipe_context *pctx)
+{
+   return (struct thames_context *)pctx;
+}
+
+struct thames_resource {
+   struct pipe_resource base;
+
+   uint32_t handle;
+   uint64_t bo_size;
+
+   /* Mapped lazily on first CPU access and kept until the BO is destroyed. */
+   void *map;
+};
+
+static inline struct thames_resource *
+thames_resource(struct pipe_resource *presource)
+{
+   return (struct thames_resource *)presource;
+}
+
+struct pipe_screen *thames_screen_create(int fd,
+                                         const struct pipe_screen_config *config,
+                                         struct renderonly *ro);
+
+#endif /* THAMES_DEVICE_H */
