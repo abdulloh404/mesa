@@ -1265,14 +1265,9 @@ static void *r600_create_shader_state(struct pipe_context *ctx,
 			       const struct pipe_shader_state *state,
 			       unsigned mesa_shader_stage)
 {
-	struct r600_pipe_shader_selector *sel;
-	
-	if (state->type == PIPE_SHADER_IR_TGSI)
-		sel = r600_create_shader_state_tokens(ctx, state->tokens, state->type, mesa_shader_stage);
-	else if (state->type == PIPE_SHADER_IR_NIR) {
-		sel = r600_create_shader_state_tokens(ctx, state->ir.nir, state->type, mesa_shader_stage);
-	} else
-		UNREACHABLE("Unknown shader type");
+       assert(state->type == PIPE_SHADER_IR_NIR);
+	struct r600_pipe_shader_selector *sel =
+		r600_create_shader_state_tokens(ctx, state->ir.nir, PIPE_SHADER_IR_NIR, mesa_shader_stage);
 	
 	sel->so = state->stream_output;
 
