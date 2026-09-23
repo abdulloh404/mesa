@@ -1184,7 +1184,7 @@ disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
    int fd = -1;
    bool mapped = false;
 
-   char *path = ralloc_asprintf(mem_ctx, "%s/index", cache->path);
+   char *path = ralloc_asprintf(mem_ctx, "%s/index2", cache->path);
    if (path == NULL)
       goto path_fail;
 
@@ -1196,8 +1196,12 @@ disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
    if (fstat(fd, &sb) == -1)
       goto path_fail;
 
-   /* Force the index file to be the expected size. */
-   size_t size = sizeof(*cache->size) + CACHE_INDEX_MAX_KEYS * CACHE_KEY_SIZE;
+   /* Force the index file to be the expected size. If the size has to change,
+    * the index filename has to change to avoid conflicts.
+    */
+   const size_t size = sizeof(*cache->size) + CACHE_INDEX_MAX_KEYS * CACHE_KEY_SIZE;
+   static_assert(size == 2097160);
+
    if (sb.st_size != size) {
 #if HAVE_POSIX_FALLOCATE
       /* posix_fallocate() ensures disk space is allocated otherwise it
