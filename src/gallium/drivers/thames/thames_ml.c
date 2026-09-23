@@ -5,6 +5,17 @@
 
 #include "thames_ml.h"
 
+struct thames_tensor *
+thames_find_tensor(struct thames_subgraph *subgraph, unsigned index)
+{
+   util_dynarray_foreach (&subgraph->tensors, struct thames_tensor, tensor) {
+      if (tensor->index == index)
+         return tensor;
+   }
+
+   return NULL;
+}
+
 bool
 thames_ml_operation_supported(struct pipe_ml_device *pdevice,
                               const struct pipe_ml_operation *operation)

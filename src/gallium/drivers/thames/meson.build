@@ -3,6 +3,7 @@
 
 files_thames = files(
   'thames_device.c',
+  'thames_lower.c',
   'thames_ml.c',
 )
 

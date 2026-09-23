@@ -6,7 +6,17 @@
 #ifndef THAMES_ML_H
 #define THAMES_ML_H
 
+#include "util/u_dynarray.h"
+
 #include "thames_device.h"
+#include "thames_operation.h"
+
+struct thames_subgraph {
+   struct util_dynarray tensors;
+};
+
+struct thames_tensor *thames_find_tensor(struct thames_subgraph *subgraph,
+                                         unsigned index);
 
 bool thames_ml_operation_supported(struct pipe_ml_device *pdevice,
                                    const struct pipe_ml_operation *operation);
