@@ -55,6 +55,12 @@ dw_calc_padded_width(const struct thames_operation *operation)
 }
 
 static inline unsigned
+dw_calc_padded_height(const struct thames_operation *operation)
+{
+   return operation->ifm.height + 2u * dw_calc_border_top(operation);
+}
+
+static inline unsigned
 nchw_calc_final_step(unsigned length, unsigned trips)
 {
    return length - NCHW_EDGE * (trips - 1u);

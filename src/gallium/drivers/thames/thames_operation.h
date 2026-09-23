@@ -117,6 +117,8 @@ struct thames_conv {
 
    unsigned chunk_channels;
 
+   unsigned output_plane_pitch;
+
    unsigned taps;
 
    enum conv_walk walk;

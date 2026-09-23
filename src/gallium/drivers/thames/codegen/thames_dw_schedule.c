@@ -13,6 +13,20 @@
 #define THAMES_DW_TILE_ALIGN 128u
 #define THAMES_DW_TILE_GUARD 128u
 
+static unsigned
+dw_calc_output_plane_pitch(unsigned plane_pixels)
+{
+   unsigned pitch = 64u;
+
+   if (plane_pixels < 64u)
+      return plane_pixels;
+
+   while (pitch < plane_pixels)
+      pitch += 128u;
+
+   return pitch;
+}
+
 static bool
 dw_choose_chunk_channels(struct thames_operation *operation, unsigned plane_pixels,
                          unsigned padded_width, unsigned tile_budget)
@@ -46,6 +60,7 @@ thames_dw_schedule(const struct thames_core_info *core_info,
 {
    struct thames_conv *conv = &operation->conv;
    const unsigned input_plane = input->shape.height * input->shape.width;
+   const unsigned output_plane = output->shape.height * output->shape.width;
    const unsigned padded_width = dw_calc_padded_width(operation);
    unsigned input_tile;
    unsigned lead;
@@ -59,6 +74,8 @@ thames_dw_schedule(const struct thames_core_info *core_info,
           operation->ofm.channels, conv->chunk_channels);
       return false;
    }
+
+   conv->output_plane_pitch = dw_calc_output_plane_pitch(output_plane);
 
    input_tile = input_plane * conv->chunk_channels + THAMES_DW_TILE_GUARD;
    tile_size = ALIGN_POT(input_tile, THAMES_DW_TILE_ALIGN);
