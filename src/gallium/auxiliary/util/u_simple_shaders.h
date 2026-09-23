@@ -148,16 +148,6 @@ util_make_fs_pack_color_zs(struct pipe_context *pipe,
                            bool dst_is_color,
                            bool use_persp);
 
-extern void *
-util_make_tess_ctrl_passthrough_shader(struct pipe_context *pipe,
-                                       unsigned num_vs_outputs,
-                                       unsigned num_tes_inputs,
-                                       const uint8_t *vs_semantic_names,
-                                       const uint8_t *vs_semantic_indexes,
-                                       const uint8_t *tes_semantic_names,
-                                       const uint8_t *tes_semantic_indexes,
-                                       const unsigned vertices_per_patch);
-
 void *
 util_make_fs_stencil_blit(struct pipe_context *pipe, bool msaa_src, bool has_txq);
 
