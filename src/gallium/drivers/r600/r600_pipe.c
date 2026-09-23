@@ -468,6 +468,9 @@ static void r600_init_screen_caps(struct r600_screen *rscreen)
 	caps->texture_transfer_modes = PIPE_TEXTURE_TRANSFER_BLIT;
 
 	caps->shareable_shaders = false;
+	caps->allow_glthread_buffer_subdata_opt = true;
+	caps->map_unsynchronized_thread_safe = true;
+	caps->call_finalize_nir_in_linker = true;
 
 	/* Optimal number for good TexSubImage performance on Polaris10. */
 	caps->max_texture_upload_memory_budget = 64 * 1024 * 1024;
