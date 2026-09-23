@@ -377,6 +377,16 @@ conv_can_schedule(const struct thames_core_info *core_info,
    return thames_conv_schedule(core_info, &operation, &input, &output);
 }
 
+static unsigned
+calc_padded_input_width(const struct pipe_ml_operation *poperation)
+{
+   struct thames_operation operation = {0};
+
+   copy_conv_shape(&operation, poperation);
+
+   return dw_calc_padded_width(&operation);
+}
+
 static bool
 conv_is_padded_by(const struct pipe_ml_operation *poperation, unsigned padding)
 {
@@ -442,13 +452,19 @@ thames_conv_is_supported(const struct thames_core_info *core_info,
          return false;
       }
 
-      if (stride != 1u) {
-         DBG("convolution: depthwise stride %u is not 1\n", stride);
+      if (stride != 1u && stride != 2u) {
+         DBG("convolution: depthwise stride %u is neither 1 nor 2\n", stride);
          return false;
       }
 
       if (!depth_multiplier_one) {
          DBG("convolution: depthwise depth multiplier is not 1\n");
+         return false;
+      }
+
+      if (stride != 1u && calc_padded_input_width(poperation) > THAMES_DW_MMA_VECTOR) {
+         DBG("convolution: depthwise stride %u on %u columns is not supported\n", stride,
+             input->dims[2]);
          return false;
       }
 

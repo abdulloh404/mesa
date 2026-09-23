@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <assert.h>
 #include <stdint.h>
 
 #include "util/macros.h"
@@ -65,6 +66,8 @@ thames_dw_schedule(const struct thames_core_info *core_info,
    unsigned input_tile;
    unsigned lead;
    unsigned tile_size;
+
+   assert(conv->window.stride_width == 1u || padded_width <= THAMES_DW_MMA_VECTOR);
 
    if (!dw_choose_chunk_channels(operation, input_plane, padded_width, core_info->dw_tile_budget))
       return false;
