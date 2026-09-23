@@ -6,7 +6,6 @@
 
 #include "si_gfx.h"
 #include "ac_rtld.h"
-#include "nir/tgsi_to_nir.h"
 #include "ac_shader_util.h"
 #include "si_build_pm4.h"
 #include "si_shader_internal.h"
@@ -152,14 +151,8 @@ void *si_create_compute_state_for_nir(struct pipe_context *ctx, nir_shader *nir,
 
 static void *si_create_compute_state(struct pipe_context *ctx, const struct pipe_compute_state *cso)
 {
-   nir_shader *nir;
-
-   if (cso->ir_type == PIPE_SHADER_IR_TGSI) {
-      nir = tgsi_to_nir(cso->prog, ctx->screen, true, false);
-   } else {
-      assert(cso->ir_type == PIPE_SHADER_IR_NIR);
-      nir = (nir_shader *)cso->prog;
-   }
+   assert(cso->ir_type == PIPE_SHADER_IR_NIR);
+   nir_shader *nir = (nir_shader *)cso->prog;
 
    nir->info.shared_size = cso->static_shared_mem;
 
