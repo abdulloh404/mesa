@@ -182,4 +182,10 @@ void thames_conv_emit_windowed(struct thames_emitter *emitter,
                                const struct thames_operation *operation,
                                const struct conv_chunk *chunks);
 
+void thames_conv_emit_strided(struct thames_emitter *emitter,
+                              const struct thames_operation *operation,
+                              const struct conv_chunk *chunks,
+                              const struct thames_tensor *input,
+                              const struct thames_tensor *output);
+
 #endif /* THAMES_CONV_PRIV_H */

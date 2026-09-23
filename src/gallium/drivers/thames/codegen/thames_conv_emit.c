@@ -422,8 +422,15 @@ thames_compile_conv(struct thames_subgraph *subgraph,
 
    emit_bases(&emitter, subgraph, operation, input, output);
 
-   if (conv->walk == CONV_WALK_POINTWISE)
+   switch (conv->walk) {
+   case CONV_WALK_POINTWISE:
       thames_conv_emit_pointwise(&emitter, subgraph, operation, chunks);
-   else
+      break;
+   case CONV_WALK_WINDOWED:
       thames_conv_emit_windowed(&emitter, subgraph, operation, chunks);
+      break;
+   case CONV_WALK_STRIDED:
+      thames_conv_emit_strided(&emitter, operation, chunks, input, output);
+      break;
+   }
 }
