@@ -230,14 +230,14 @@ llvm_middle_end_prepare(struct draw_pt_middle_end *middle,
 
 
 static unsigned
-get_num_consts_robust(struct draw_context *draw, struct draw_buffer_info *bufs, unsigned idx)
+get_num_consts_robust(struct draw_buffer_info *bufs, unsigned idx)
 {
    uint64_t const_bytes = bufs[idx].size;
 
    if (const_bytes < sizeof(float))
       return 0;
 
-   return DIV_ROUND_UP(const_bytes, draw->constant_buffer_stride);
+   return DIV_ROUND_UP(const_bytes, sizeof(float));
 }
 
 /**
@@ -262,7 +262,7 @@ llvm_middle_end_bind_parameters(struct draw_pt_middle_end *middle)
           * shader expects 16-byte allocations, the fix is likely to move
           * to LOAD intrinsic in the future and remove the vec4 constraint.
           */
-         int num_consts = get_num_consts_robust(draw, draw->pt.user.constants[shader_type], i);
+         int num_consts = get_num_consts_robust(draw->pt.user.constants[shader_type], i);
          llvm->jit_resources[shader_type].constants[i].f = draw->pt.user.constants[shader_type][i].ptr;
          llvm->jit_resources[shader_type].constants[i].num_elements = num_consts;
          if (num_consts == 0) {

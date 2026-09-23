@@ -339,9 +339,6 @@ llvmpipe_create_context(struct pipe_screen *screen, void *priv,
                                  lp_draw_disk_cache_find_shader,
                                  lp_draw_disk_cache_insert_shader);
 
-   draw_set_constant_buffer_stride(llvmpipe->draw,
-                                   lp_get_constant_buffer_stride(screen));
-
    /* FIXME: devise alternative to draw_texture_samplers */
 
    llvmpipe->setup = lp_setup_create(&llvmpipe->pipe, llvmpipe->draw);

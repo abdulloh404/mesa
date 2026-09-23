@@ -524,6 +524,5 @@ nv30_draw_init(struct pipe_context *pipe)
    draw_wide_line_threshold(draw, 10000000.f);
    draw_wide_point_threshold(draw, 10000000.f);
    draw_wide_point_sprites(draw, true);
-   draw_set_constant_buffer_stride(draw, sizeof(float));
    nv30->draw = draw;
 }
