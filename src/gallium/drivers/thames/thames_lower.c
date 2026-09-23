@@ -352,6 +352,8 @@ copy_conv_shape(struct thames_operation *operation,
    operation->conv.padding.bottom = poperation->conv.padding_bottom;
    operation->conv.padding.left = poperation->conv.padding_left;
    operation->conv.padding.right = poperation->conv.padding_right;
+   operation->conv.window.stride_height = poperation->conv.stride_y;
+   operation->conv.window.stride_width = poperation->conv.stride_x;
 
    copy_shape(&operation->ifm, poperation->input_tensors[0]);
    copy_shape(&operation->ofm, poperation->output_tensors[0]);
@@ -537,8 +539,18 @@ lower_conv(struct thames_subgraph *subgraph,
    assert(poperation->conv.activation_min <= INT8_MIN);
    assert(poperation->conv.activation_max >= INT8_MAX);
 
-   assert(output->shape.height == input->shape.height);
-   assert(output->shape.width == input->shape.width);
+   if (conv->window.stride_height == 1u && conv->window.stride_width == 1u) {
+      assert(output->shape.height == input->shape.height);
+      assert(output->shape.width == input->shape.width);
+   } else {
+      ASSERTED const unsigned strided_height =
+         DIV_ROUND_UP(input->shape.height, conv->window.stride_height);
+      ASSERTED const unsigned strided_width =
+         DIV_ROUND_UP(input->shape.width, conv->window.stride_width);
+
+      assert(output->shape.height == strided_height);
+      assert(output->shape.width == strided_width);
+   }
 
    tile_fits = thames_conv_schedule(core_info, &operation, input, output);
    assert(tile_fits);

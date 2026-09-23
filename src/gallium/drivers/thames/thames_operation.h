@@ -72,6 +72,8 @@ struct thames_tensor {
 struct thames_window {
    unsigned height;
    unsigned width;
+   unsigned stride_height;
+   unsigned stride_width;
 };
 
 struct thames_padding {
@@ -98,6 +100,7 @@ struct thames_block {
 enum conv_walk {
    CONV_WALK_POINTWISE,
    CONV_WALK_WINDOWED,
+   CONV_WALK_STRIDED,
 };
 
 struct thames_conv {
@@ -122,8 +125,10 @@ struct thames_conv {
    unsigned panel_size;
 
    unsigned chunk_pixels;
+   unsigned chunk_rows;
    unsigned full_chunks;
    unsigned remainder_pixels;
+   unsigned remainder_rows;
 
    unsigned tile_pitch;
 };
