@@ -312,6 +312,9 @@ pub extern "C" fn kraid_compile_nir(
     pass!(s.insert_required_waits());
     pass!(s.mark_reconvergence());
     pass!(s.opt_flow());
+    if inputs.next_shader_fau != 0 {
+        pass!(s.lower_end_to_jump(inputs.next_shader_fau));
+    }
 
     let stats = if !s.is_empty() {
         let mut stats = s.get_stats();
