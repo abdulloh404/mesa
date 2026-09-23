@@ -49,13 +49,28 @@ static inline bool ref_needs_olchk(pco_ref ref)
  *                       rather than S{0,2,3}.
  * \return True if progress was made.
  */
-static void insert_mov_ref(pco_instr *instr, pco_ref *ref, bool needs_s124)
+static void insert_mov_ref(pco_instr **_instr, pco_ref *ref, bool needs_s124)
 {
+   pco_instr *instr = *_instr;
    if (instr->op == PCO_OP_MBYP && needs_s124 && !pco_ref_has_mods_set(*ref)) {
-      instr->op = PCO_OP_MOVS1;
+      pco_builder b =
+         pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
+
+      instr = pco_movs1(&b, instr->dest[0], instr->src[0]);
+
+      pco_instr_delete(instr);
+      *_instr = instr;
+
       return;
    } else if (instr->op == PCO_OP_MOVS1 && !needs_s124) {
-      instr->op = PCO_OP_MBYP;
+      pco_builder b =
+         pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
+
+      instr = pco_mbyp(&b, instr->dest[0], instr->src[0]);
+
+      pco_instr_delete(instr);
+      *_instr = instr;
+
       return;
    }
 
@@ -108,7 +123,7 @@ static bool try_legalize_src_mappings(pco_instr *instr,
       if (ref_src_map_valid(*pdest, mapped_src, &needs_s124))
          continue;
 
-      insert_mov_ref(instr, pdest, needs_s124);
+      insert_mov_ref(&instr, pdest, needs_s124);
       progress = true;
    }
 
@@ -123,7 +138,7 @@ static bool try_legalize_src_mappings(pco_instr *instr,
       if (ref_src_map_valid(*psrc, mapped_src, &needs_s124))
          continue;
 
-      insert_mov_ref(instr, psrc, needs_s124);
+      insert_mov_ref(&instr, psrc, needs_s124);
       progress = true;
    }
 
@@ -172,6 +187,33 @@ static bool legalize_fence(pco_instr *instr)
    pco_flush_p0(&b);
    pco_br_next(&b, .exec_cnd = PCO_EXEC_CND_E1_Z1);
    pco_br_next(&b, .exec_cnd = PCO_EXEC_CND_E1_Z0);
+
+   pco_instr_delete(instr);
+
+   return true;
+}
+
+/**
+ * \brief Legalize mov pseudo instruction.
+ *
+ * \param[in,out] instr PCO instr.
+ * \return True if progress was made.
+ */
+static bool legalize_mov(pco_instr *instr)
+{
+   pco_builder b =
+      pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
+
+   pco_ref dest = instr->dest[0];
+   pco_ref src = instr->src[0];
+
+   pco_instr *I;
+   if (pco_ref_is_sr(src))
+      I = pco_movs1(&b, dest, src);
+   else
+      I = pco_mbyp(&b, dest, src);
+
+   xfer_op_mods(I, instr);
 
    pco_instr_delete(instr);
 
@@ -445,8 +487,29 @@ static bool legalize_smp_dynidx(pco_instr *instr)
       *smp_state = pco_ref_hwreg_idx_from(smp_idx_reg_num, *smp_state);
    }
 
-   instr->op = wrt ? PCO_OP_SMP_WRT : PCO_OP_SMP;
-   instr->num_srcs = 6u;
+   pco_instr *I;
+   if (wrt) {
+      I = pco_smp_wrt(&b,
+                      instr->src[0],
+                      instr->src[1],
+                      instr->src[2],
+                      instr->src[3],
+                      instr->src[4],
+                      instr->src[5]);
+   } else {
+      I = pco_smp(&b,
+                  instr->dest[0],
+                  instr->src[0],
+                  instr->src[1],
+                  instr->src[2],
+                  instr->src[3],
+                  instr->src[4],
+                  instr->src[5]);
+   }
+
+   xfer_op_mods(I, instr);
+
+   pco_instr_delete(instr);
 
    return true;
 }
@@ -641,13 +704,7 @@ static bool legalize_pseudo_post_ra(pco_instr *instr)
       return legalize_fence(instr);
 
    case PCO_OP_MOV:
-      if (pco_ref_is_reg(instr->src[0]) &&
-          pco_ref_get_reg_class(instr->src[0]) == PCO_REG_CLASS_SPEC)
-         instr->op = PCO_OP_MOVS1;
-      else
-         instr->op = PCO_OP_MBYP;
-
-      return true;
+      return legalize_mov(instr);
 
    case PCO_OP_MOV_OFFSET:
       return legalize_mov_offset(instr);

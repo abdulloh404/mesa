@@ -197,11 +197,13 @@ static bool preproc_vecs(pco_func *func)
          } else {
             assert(use->instr->op == PCO_OP_VEC && producer->op == PCO_OP_VEC);
 
+            enum pco_op op = PCO_OP_VEC;
             pco_instr *instr =
                pco_instr_create(func,
                                 1,
-                                use->instr->num_srcs + producer->num_srcs - 1);
-            instr->op = PCO_OP_VEC;
+                                use->instr->num_srcs + producer->num_srcs - 1,
+                                pco_op_num_mods(op));
+            instr->op = op;
 
             instr->dest[0] = use->instr->dest[0];
 

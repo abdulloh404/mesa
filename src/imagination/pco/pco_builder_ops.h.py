@@ -59,6 +59,12 @@ bool pco_instr_src_has_${ref_mod.t.tname}(const pco_instr *instr, unsigned src)
 % endfor
 /** Op mod getting/setting. */
 static inline
+unsigned pco_op_num_mods(enum pco_op op)
+{
+   return util_bitcount64(pco_op_info[op].mods);
+}
+
+static inline
 bool pco_instr_has_mod(const pco_instr *instr, enum pco_op_mod mod)
 {
    assert(mod < _PCO_OP_MOD_COUNT);
@@ -66,21 +72,32 @@ bool pco_instr_has_mod(const pco_instr *instr, enum pco_op_mod mod)
 }
 
 static inline
+unsigned pco_instr_mod_index(const pco_instr *instr, enum pco_op_mod mod)
+{
+   if (!pco_instr_has_mod(instr, mod))
+      return ~0u;
+
+   /* Clear bits above and including the mod and bitcount to get the index. */
+   uint64_t mods = pco_op_info[instr->op].mods;
+   uint64_t mask = BITFIELD64_BIT(mod) - UINT64_C(1);
+
+   return util_bitcount64(mods & mask);
+}
+
+static inline
 void pco_instr_set_mod(pco_instr *instr, enum pco_op_mod mod, uint32_t val)
 {
-   assert(mod < _PCO_OP_MOD_COUNT);
-   unsigned mod_index = pco_op_info[instr->op].mod_map[mod];
-   assert(mod_index > 0);
-   instr->mod[mod_index - 1] = val;
+   unsigned mod_index = pco_instr_mod_index(instr, mod);
+   assert(mod_index != ~0u);
+   instr->mod[mod_index] = val;
 }
 
 static inline
 uint32_t pco_instr_get_mod(const pco_instr *instr, enum pco_op_mod mod)
 {
-   assert(mod < _PCO_OP_MOD_COUNT);
-   unsigned mod_index = pco_op_info[instr->op].mod_map[mod];
-   assert(mod_index > 0);
-   return instr->mod[mod_index - 1];
+   unsigned mod_index = pco_instr_mod_index(instr, mod);
+   assert(mod_index != ~0u);
+   return instr->mod[mod_index];
 }
 
 static inline
@@ -125,7 +142,8 @@ pco_instr *_${op.bname}_(${op.builder_params[0]})
 {
    pco_instr *instr = pco_instr_create(func,
                                        ${'num_dests' if op.num_dests == VARIABLE else op.num_dests},
-                                       ${'num_srcs' if op.num_srcs == VARIABLE else op.num_srcs});
+                                       ${'num_srcs' if op.num_srcs == VARIABLE else op.num_srcs},
+                                       pco_op_num_mods(${op.cname.upper()}));
 
    instr->op = ${op.cname.upper()};
 

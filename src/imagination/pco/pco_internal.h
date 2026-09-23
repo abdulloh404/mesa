@@ -267,7 +267,7 @@ typedef struct _pco_instr {
    };
 
    /** Instruction flags/modifiers. */
-   uint32_t mod[_PCO_OP_MAX_MODS];
+   uint32_t *mod;
 
    unsigned index; /** Instruction index. */
    char *comment; /** Comment string. */
@@ -401,7 +401,6 @@ struct pco_op_info {
    unsigned num_dests; /** Number of dests. */
    unsigned num_srcs; /** Number of sources. */
    uint64_t mods; /** Supported mods. */
-   uint8_t mod_map[_PCO_OP_MOD_COUNT]; /** Index into pco_instr::mod. */
    uint64_t src_mods[_PCO_OP_MAX_SRCS]; /** Supported source mods. */
    enum pco_op_type type; /** Op type. */
    bool has_target_cf_node; /** Set if op has a cf-node as a target. */
@@ -447,8 +446,10 @@ pco_func *pco_func_create(pco_shader *shader,
 pco_block *pco_block_create(pco_func *func);
 pco_if *pco_if_create(pco_func *func);
 pco_loop *pco_loop_create(pco_func *func);
-pco_instr *
-pco_instr_create(pco_func *func, unsigned num_dests, unsigned num_srcs);
+pco_instr *pco_instr_create(pco_func *func,
+                            unsigned num_dests,
+                            unsigned num_srcs,
+                            unsigned num_mods);
 pco_igrp *pco_igrp_create(pco_func *func);
 
 void pco_instr_delete(pco_instr *instr);
@@ -1908,6 +1909,17 @@ static inline bool pco_ref_is_reg(pco_ref ref)
 static inline bool pco_ref_is_hwreg(pco_ref ref)
 {
    return ref.type == PCO_REF_TYPE_REG && ref.reg_class != PCO_REG_CLASS_VIRT;
+}
+
+/**
+ * \brief Returns whether a reference is a special register.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is a special register.
+ */
+static inline bool pco_ref_is_sr(pco_ref ref)
+{
+   return pco_ref_is_reg(ref) && ref.reg_class == PCO_REG_CLASS_SPEC;
 }
 
 /**

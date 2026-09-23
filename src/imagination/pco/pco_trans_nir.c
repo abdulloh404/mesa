@@ -343,10 +343,11 @@ static inline pco_instr *build_itr(pco_builder *b,
    pco_func *func = pco_cursor_func(b->cursor);
    pco_ref itr_count = pco_ref_imm16(_itr_count);
    bool p = !pco_ref_is_null(wcoeffs);
-   pco_instr *instr = pco_instr_create(func, 1, 3 + p);
+   enum pco_op op = d ? (p ? PCO_OP_DITRP : PCO_OP_DITR)
+                      : (p ? PCO_OP_FITRP : PCO_OP_FITR);
+   pco_instr *instr = pco_instr_create(func, 1, 3 + p, pco_op_num_mods(op));
 
-   instr->op = d ? (p ? PCO_OP_DITRP : PCO_OP_DITR)
-                 : (p ? PCO_OP_FITRP : PCO_OP_FITR);
+   instr->op = op;
 
    instr->dest[0] = dest;
    instr->src[0] = pco_ref_drc(drc);
@@ -2169,11 +2170,16 @@ static pco_instr *lower_smp(trans_ctx *tctx,
    bool is_dyn = is_dynidx_tex_state || is_dynidx_smp_state;
    assert(!is_dyn || (nir_tex_state->intrinsic != nir_intrinsic_load_preamble));
 
+   enum pco_op op =
+      smp_flags.wrt ? (is_dyn ? PCO_OP_SMP_WRT_DYNIDX : PCO_OP_SMP_WRT)
+                    : (is_dyn ? PCO_OP_SMP_DYNIDX : PCO_OP_SMP);
    pco_instr *smp =
-      pco_instr_create(tctx->func, !smp_flags.wrt, is_dyn ? 10u : 6u);
+      pco_instr_create(tctx->func,
+                       !smp_flags.wrt,
+                       is_dyn ? 10u : 6u,
+                       pco_op_num_mods(op));
 
-   smp->op = smp_flags.wrt ? (is_dyn ? PCO_OP_SMP_WRT_DYNIDX : PCO_OP_SMP_WRT)
-                           : (is_dyn ? PCO_OP_SMP_DYNIDX : PCO_OP_SMP);
+   smp->op = op;
 
    if (!smp_flags.wrt)
       smp->dest[0] = *dest;

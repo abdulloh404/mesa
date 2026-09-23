@@ -236,15 +236,19 @@ pco_loop *pco_loop_create(pco_func *func)
  * \param[in,out] func Parent function.
  * \param[in] num_dests Number of destinations.
  * \param[in] num_srcs Number of sources.
+ * \param[in] num_mods Number of op mods.
  * \return The PCO instruction, or NULL on failure.
  */
-pco_instr *
-pco_instr_create(pco_func *func, unsigned num_dests, unsigned num_srcs)
+pco_instr *pco_instr_create(pco_func *func,
+                            unsigned num_dests,
+                            unsigned num_srcs,
+                            unsigned num_mods)
 {
    pco_instr *instr;
    unsigned size = sizeof(*instr);
    size += num_dests * sizeof(*instr->dest);
    size += num_srcs * sizeof(*instr->src);
+   size += num_mods * sizeof(*instr->mod);
 
    instr = rzalloc_size(func, size);
 
@@ -255,6 +259,8 @@ pco_instr_create(pco_func *func, unsigned num_dests, unsigned num_srcs)
 
    instr->num_srcs = num_srcs;
    instr->src = instr->dest + num_dests;
+
+   instr->mod = (uint32_t *)(instr->src + num_srcs);
 
    list_inithead(&instr->phi_srcs);
 
