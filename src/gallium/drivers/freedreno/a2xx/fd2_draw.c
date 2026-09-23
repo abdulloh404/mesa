@@ -589,7 +589,8 @@ fd2_clear(struct fd_context *ctx, enum fd_buffer_mask buffers,
       if (buffers & FD_BUFFER_COLOR) {
          OUT_PKT3(ring, CP_SET_CONSTANT, 2);
          OUT_RING(ring, CP_REG(REG_A2XX_CLEAR_COLOR));
-         OUT_RING(ring, pack_rgba(PIPE_FORMAT_R8G8B8A8_UNORM, color->f));
+         OUT_RING(ring, pack_rgba(pipe_surface_format(&fb->cbufs[0]),
+                                  color->f));
       }
 
       if (buffers & (FD_BUFFER_DEPTH | FD_BUFFER_STENCIL)) {
