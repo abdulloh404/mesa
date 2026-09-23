@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 inc_thames = include_directories('.')
+inc_thames_asm = include_directories('asm')
 
 isa_xml = files(
   'isa/alu.xml',
@@ -222,3 +223,5 @@ libthames_asm = static_library(
   include_directories : ['.', 'asm'],
   gnu_symbol_visibility : 'hidden',
 )
+
+subdir('isa/tests')

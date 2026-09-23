@@ -1,0 +1,6 @@
+# Cases this assembler is known to encode wrongly.  Each name here is expected
+# to compare unequal to TI's tools; one that starts passing fails the run too,
+# so a fix is reported rather than quietly absorbed, and its line is removed
+# with the fix.
+#
+# Empty: every case in encodings.txt encodes as TI's tools do.
