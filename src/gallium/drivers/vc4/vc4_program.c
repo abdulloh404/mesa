@@ -31,11 +31,9 @@
 #include "util/u_memory.h"
 #include "util/ralloc.h"
 #include "util/hash_table.h"
-#include "tgsi/tgsi_dump.h"
 #include "compiler/glsl_types.h"
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_builder.h"
-#include "nir/tgsi_to_nir.h"
 #include "vc4_context.h"
 #include "vc4_qpu.h"
 #include "vc4_qir.h"
@@ -2487,22 +2485,8 @@ vc4_shader_state_create(struct pipe_context *pctx,
 
         so->program_id = vc4->next_uncompiled_program_id++;
 
-        nir_shader *s;
-
-        if (cso->type == PIPE_SHADER_IR_NIR) {
-                /* The backend takes ownership of the NIR shader on state
-                 * creation.
-                 */
-                s = cso->ir.nir;
-       } else {
-                assert(cso->type == PIPE_SHADER_IR_TGSI);
-
-                if (VC4_DBG(TGSI)) {
-                        mesa_logd("prog %d TGSI:", so->program_id);
-                        tgsi_dump(cso->tokens, 0);
-                }
-                s = tgsi_to_nir(cso->tokens, pctx->screen, false, false);
-        }
+        assert(cso->type == PIPE_SHADER_IR_NIR);
+        nir_shader *s = cso->ir.nir;
 
         if (s->info.stage == MESA_SHADER_VERTEX)
                 NIR_PASS(_, s, nir_lower_point_size, 1.0f, 0.0f);
