@@ -98,6 +98,8 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
    if (anv_batch_has_error(&cmd_buffer->batch))
       return;
 
+   const struct brw_cs_prog_data *cs_prog_data = get_cs_prog_data(comp_state);
+
    genX(cmd_buffer_config_l3)(cmd_buffer,
                               (indirect_set != NULL ||
                                comp_state->shader->prog_data->total_shared > 0) ?
@@ -107,7 +109,7 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
 
    genX(flush_binding_mode)(cmd_buffer, bind_state, VK_SHADER_STAGE_COMPUTE_BIT);
 
-   const bool uses_systolic = get_cs_prog_data(comp_state)->uses_systolic;
+   const bool uses_systolic = cs_prog_data->uses_systolic;
    genX(flush_pipeline_select_gpgpu)(cmd_buffer, uses_systolic);
 
    /* Apply any pending pipeline flushes we may have.  We want to apply them
@@ -156,14 +158,14 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
             cmd_buffer,
             indirect_set != NULL ?
             indirect_set->max_scratch :
-            get_cs_prog_data(comp_state)->base.total_scratch);
+            cs_prog_data->base.total_scratch);
       }
 #elif GFX_VERx10 >= 125
       genX(cmd_buffer_ensure_cfe_state)(
          cmd_buffer,
          indirect_set != NULL ?
          indirect_set->max_scratch :
-         get_cs_prog_data(comp_state)->base.total_scratch);
+         cs_prog_data->base.total_scratch);
 #else
       if (indirect_set == NULL)
          anv_batch_emit_cs(&cmd_buffer->batch, GENX(MEDIA_VFE_STATE), cs.gfx9.vfe);
@@ -180,14 +182,11 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
        * On Gfx12.0 we're also seeing failures in the dEQP-VK.memory_model.*
        * tests when run in parallel. This is likely a HW issue with push
        * constants & context save/restore.
-       *
-       * TODO: optimize this on Gfx12.5+ where the shader is not using per
-       * thread allocations and is also pulling the data using SEND messages.
-       * We should be able to limit reallocations only the data actually
-       * changes.
        */
+#if GFX_VERx10 < 125
       cmd_buffer->state.push_constants_dirty |= VK_SHADER_STAGE_COMPUTE_BIT;
       bind_state->push_constants_state = ANV_STATE_NULL;
+#endif
    }
 
    anv_cmd_buffer_dirty_descriptors(
