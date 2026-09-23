@@ -99,6 +99,11 @@ void thames_conv_build_coefs(struct thames_subgraph *subgraph,
                              const struct thames_tensor *input,
                              const struct thames_tensor *output);
 
+void thames_dw_build_coefs(struct thames_subgraph *subgraph,
+                           struct thames_operation *operation,
+                           const struct thames_tensor *input,
+                           const struct thames_tensor *output);
+
 bool thames_add_is_supported(const struct pipe_ml_operation *operation);
 
 void thames_add_calc_quant(struct thames_add *add,

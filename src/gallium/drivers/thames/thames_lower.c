@@ -627,6 +627,10 @@ lower_dw(struct thames_subgraph *subgraph,
 
    operation.scratch_size = conv->tile.range.size;
 
+   thames_dw_build_coefs(subgraph, &operation, input, output);
+   conv->panel.range.region = THAMES_REGION_CONSTANTS;
+   conv->panel.range.offset = conv->coefs.weights_offset;
+
    util_dynarray_append(&subgraph->operations, operation);
 }
 
