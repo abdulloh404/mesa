@@ -839,8 +839,8 @@ test_compute_clear_image_shader(struct pipe_context *ctx)
    }
 
    struct pipe_compute_state state = {0};
-   state.ir_type = PIPE_SHADER_IR_TGSI;
-   state.prog = tokens;
+   state.ir_type = PIPE_SHADER_IR_NIR;
+   state.prog = tgsi_to_nir(tokens, ctx->screen, false, false);
 
    void *compute_shader = ctx->create_compute_state(ctx, &state);
    ctx->bind_compute_state(ctx, compute_shader);

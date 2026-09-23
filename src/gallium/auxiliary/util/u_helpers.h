@@ -33,6 +33,8 @@
 #include "compiler/shader_enums.h"
 #include <stdio.h>
 
+#include "nir/tgsi_to_nir.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -42,10 +44,10 @@ struct tgsi_token;
 static inline void
 pipe_shader_state_from_tgsi(struct pipe_shader_state *state,
                             const struct tgsi_token *tokens,
-                            UNUSED const struct pipe_screen *screen)
+                            struct pipe_screen *screen)
 {
-   state->type = PIPE_SHADER_IR_TGSI;
-   state->tokens = tokens;
+   state->type = PIPE_SHADER_IR_NIR;
+   state->ir.nir = tgsi_to_nir(tokens, screen, false, true);
    memset(&state->stream_output, 0, sizeof(state->stream_output));
 }
 

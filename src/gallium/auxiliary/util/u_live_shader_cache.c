@@ -25,8 +25,6 @@
 #include "util/u_live_shader_cache.h"
 
 #include "util/u_inlines.h"
-#include "tgsi/tgsi_from_mesa.h"
-#include "tgsi/tgsi_parse.h"
 
 #include "compiler/nir/nir_serialize.h"
 #include "compiler/nir/nir.h"
@@ -81,21 +79,12 @@ util_live_shader_cache_get(struct pipe_context *ctx,
    mesa_shader_stage stage;
 
    /* Get the shader binary and shader stage. */
-   if (state->type == PIPE_SHADER_IR_TGSI) {
-      ir_binary = state->tokens;
-      ir_size = tgsi_num_tokens(state->tokens) *
-                sizeof(struct tgsi_token);
-      stage = tgsi_get_processor_type(state->tokens);
-   } else if (state->type == PIPE_SHADER_IR_NIR) {
-      blob_init(&blob);
-      nir_serialize(&blob, state->ir.nir, true);
-      ir_binary = blob.data;
-      ir_size = blob.size;
-      stage = state->ir.nir->info.stage;
-   } else {
-      assert(0);
-      return NULL;
-   }
+   assert(state->type == PIPE_SHADER_IR_NIR);
+   blob_init(&blob);
+   nir_serialize(&blob, state->ir.nir, true);
+   ir_binary = blob.data;
+   ir_size = blob.size;
+   stage = state->ir.nir->info.stage;
 
    /* Compute BLAKE3 of pipe_shader_state. */
    blake3_hasher blake3_ctx;
@@ -111,8 +100,7 @@ util_live_shader_cache_get(struct pipe_context *ctx,
    }
    _mesa_blake3_final(&blake3_ctx, blake3);
 
-   if (ir_binary == blob.data)
-      blob_finish(&blob);
+   blob_finish(&blob);
 
    /* Find the shader in the live cache. */
    simple_mtx_lock(&cache->lock);
@@ -131,8 +119,7 @@ util_live_shader_cache_get(struct pipe_context *ctx,
 
    /* Return if the shader already exists. */
    if (shader) {
-      if (state->type == PIPE_SHADER_IR_NIR)
-          ralloc_free(state->ir.nir);
+      ralloc_free(state->ir.nir);
       return shader;
    }
 
