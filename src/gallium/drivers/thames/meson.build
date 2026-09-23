@@ -11,6 +11,7 @@ files_thames = files(
   'codegen/thames_conv_walk.c',
   'codegen/thames_dw_coefs.c',
   'codegen/thames_dw_config.c',
+  'codegen/thames_dw_emit.c',
   'codegen/thames_dw_schedule.c',
   'codegen/thames_graph.c',
   'codegen/thames_nchw.c',

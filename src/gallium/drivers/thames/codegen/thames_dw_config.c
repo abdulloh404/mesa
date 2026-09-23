@@ -458,6 +458,7 @@ thames_dw_build_configs(struct thames_subgraph *subgraph,
                         const struct thames_operation *operation, struct dw_chunk *chunk,
                         const struct thames_tensor *input)
 {
+   const struct thames_conv *conv = &operation->conv;
    struct dw_configs *configs;
 
    chunk->configs = thames_allocate_constants(subgraph, sizeof(struct dw_configs), DW_CONFIG_SIZE);
@@ -487,4 +488,11 @@ thames_dw_build_configs(struct thames_subgraph *subgraph,
 
    build_tile_read_template(&configs->tile_read_template, operation, input);
    build_tile_write_template(&configs->tile_write_template, operation);
+
+   chunk->fill = (unsigned)(uint8_t)input->zero_point;
+   chunk->activations_offset = -(int)(dw_calc_border_top(operation) * operation->ifm.width + dw_calc_border_left(operation));
+
+   chunk->taps = conv->window.height * conv->window.width;
+   chunk->window_height = conv->window.height;
+   chunk->stores = dw_store_count(operation);
 }
