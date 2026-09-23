@@ -11,6 +11,8 @@
 #include "pipe/p_state.h"
 #include "util/log.h"
 #include "util/ralloc.h"
+#include "util/simple_mtx.h"
+#include "util/vma.h"
 
 #include "drm-uapi/thames_accel.h"
 
@@ -20,6 +22,9 @@ enum thames_dbg {
 };
 
 #define THAMES_VECTOR_SIZE 32u
+
+#define THAMES_RESOURCE_FLAG_EXECUTABLE (PIPE_RESOURCE_FLAG_DRV_PRIV << 0)
+#define THAMES_RESOURCE_FLAG_READ_ONLY  (PIPE_RESOURCE_FLAG_DRV_PRIV << 1)
 
 extern int thames_debug;
 
@@ -40,6 +45,8 @@ struct thames_core_info {
 
    unsigned l2_size;
    uint64_t l2_main_dsp_va;
+
+   unsigned clock_mhz;
 };
 
 struct thames_ml_device {
@@ -47,6 +54,8 @@ struct thames_ml_device {
 
    struct drm_thames_caps caps;
    const struct thames_core_info *core_info;
+
+   unsigned subgraph_count;
 };
 
 static inline struct thames_ml_device *
@@ -60,6 +69,9 @@ struct thames_screen {
    struct thames_ml_device ml_device;
 
    int fd;
+
+   simple_mtx_t va_lock;
+   struct util_vma_heap va_heap;
 };
 
 static inline struct thames_screen *
@@ -83,6 +95,8 @@ struct thames_resource {
 
    uint32_t handle;
    uint64_t bo_size;
+
+   uint64_t iova;
 
    /* Mapped lazily on first CPU access and kept until the BO is destroyed. */
    void *map;

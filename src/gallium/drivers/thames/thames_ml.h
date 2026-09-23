@@ -36,6 +36,7 @@ enum thames_table_slot {
    THAMES_TABLE_CONSTANTS,
    THAMES_TABLE_IO,
    THAMES_TABLE_STATUS,
+   THAMES_TABLE_SLOTS,
 };
 
 #define THAMES_TABLE_ENTRY(index) ((index) * (uint32_t)sizeof(uint64_t))
@@ -47,9 +48,14 @@ enum thames_table_slot {
 struct thames_subgraph {
    struct pipe_ml_subgraph base;
 
+   unsigned index;
+
    struct util_dynarray operations;
 
    struct util_dynarray tensors;
+
+   struct util_dynarray in_handles;
+   struct util_dynarray out_handles;
 
    uint32_t *kernel;
    unsigned kernel_bytes;
@@ -59,7 +65,28 @@ struct thames_subgraph {
    unsigned io_size;
 
    struct thames_address_range scratch;
+
+   int64_t invoke_ns;
+   int64_t submit_ns;
+
+   int fd;
+   uint32_t job_handle;
+   uint32_t sync_handle;
+   uint64_t sync_point;
+
+   struct pipe_resource *kernel_rsrc;
+
+   struct pipe_resource *params_rsrc;
+   struct pipe_resource *constants_rsrc;
+   struct pipe_resource *io_rsrc;
+   struct pipe_resource *status_rsrc;
 };
+
+static inline struct thames_subgraph *
+thames_subgraph(struct pipe_ml_subgraph *psubgraph)
+{
+   return (struct thames_subgraph *)psubgraph;
+}
 
 static inline const struct thames_core_info *
 thames_subgraph_get_core_info(const struct thames_subgraph *subgraph)
@@ -80,6 +107,11 @@ unsigned thames_tensor_get_image_size(const struct thames_tensor *tensor);
 
 bool thames_tensor_is_host_edge(const struct thames_subgraph *subgraph,
                                 const struct thames_tensor *tensor);
+
+bool thames_tensor_is_per_tensor(const struct pipe_tensor *tensor);
+
+bool thames_tensor_is_per_tensor_uint8(const struct pipe_tensor *tensor);
+bool thames_tensor_is_per_tensor_int8(const struct pipe_tensor *tensor);
 
 bool thames_ml_operation_supported(struct pipe_ml_device *pdevice,
                                    const struct pipe_ml_operation *operation);

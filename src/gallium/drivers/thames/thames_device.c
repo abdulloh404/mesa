@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <xf86drm.h>
 
+#include "util/os_misc.h"
 #include "util/os_mman.h"
 #include "util/u_debug.h"
 #include "util/u_inlines.h"
@@ -33,6 +34,8 @@ thames_destroy_screen(struct pipe_screen *pscreen)
    struct thames_screen *screen = thames_screen(pscreen);
    int fd = screen->fd;
 
+   util_vma_heap_finish(&screen->va_heap);
+   simple_mtx_destroy(&screen->va_lock);
    ralloc_free(screen);
    close(fd);
 }
@@ -221,6 +224,50 @@ thames_create_context(struct pipe_screen *pscreen, void *priv, unsigned flags)
    return pctx;
 }
 
+static uint64_t
+thames_va_alloc(struct thames_screen *screen, uint64_t size)
+{
+   uint64_t alignment;
+   uint64_t address;
+
+   if (!os_get_page_size(&alignment))
+      alignment = 4096;
+
+   simple_mtx_lock(&screen->va_lock);
+   address = util_vma_heap_alloc(&screen->va_heap, size, alignment);
+   simple_mtx_unlock(&screen->va_lock);
+
+   return address;
+}
+
+static void
+thames_va_free(struct thames_screen *screen, uint64_t address, uint64_t size)
+{
+   simple_mtx_lock(&screen->va_lock);
+   util_vma_heap_free(&screen->va_heap, address, size);
+   simple_mtx_unlock(&screen->va_lock);
+}
+
+static int
+thames_bo_bind(struct thames_screen *screen, uint32_t handle, uint32_t flags,
+               uint64_t dsp_va)
+{
+   struct drm_thames_bind_op op = {
+      .handle = handle,
+      .flags = flags,
+      .dsp_va = dsp_va,
+   };
+   struct drm_thames_bo_bind bo_bind = {
+      .ops = {
+         .stride = sizeof(op),
+         .count = 1,
+         .array = (uintptr_t)&op,
+      },
+   };
+
+   return drmIoctl(screen->fd, DRM_IOCTL_THAMES_BO_BIND, &bo_bind);
+}
+
 static void
 thames_bo_close(struct thames_screen *screen, uint32_t handle)
 {
@@ -254,6 +301,11 @@ thames_resource_create(struct pipe_screen *pscreen,
 
    bo_create.size = templat->width0;
 
+   if (templat->flags & THAMES_RESOURCE_FLAG_EXECUTABLE)
+      bo_create.flags |= DRM_THAMES_BO_EXECUTABLE;
+   if (templat->flags & THAMES_RESOURCE_FLAG_READ_ONLY)
+      bo_create.flags |= DRM_THAMES_BO_READ_ONLY;
+
    if (drmIoctl(screen->fd, DRM_IOCTL_THAMES_BO_CREATE, &bo_create) < 0) {
       const char *error = strerror(errno);
 
@@ -266,9 +318,32 @@ thames_resource_create(struct pipe_screen *pscreen,
    rsc->handle = bo_create.handle;
    rsc->bo_size = bo_create.size;
 
-   DBG("allocated BO %u (%" PRIu64 " bytes)\n", rsc->handle, rsc->bo_size);
+   rsc->iova = thames_va_alloc(screen, rsc->bo_size);
+   if (!rsc->iova) {
+      mesa_loge("no DSP address range left for a %" PRIu64 "-byte BO",
+                rsc->bo_size);
+      goto close_bo;
+   }
+
+   if (thames_bo_bind(screen, rsc->handle, 0, rsc->iova) < 0) {
+      const char *error = strerror(errno);
+
+      mesa_loge("binding BO %u at 0x%" PRIx64 " failed: %s", rsc->handle,
+                rsc->iova, error);
+      goto free_va;
+   }
+
+   DBG("allocated BO %u (%" PRIu64 " bytes) at 0x%" PRIx64 "\n",
+       rsc->handle, rsc->bo_size, rsc->iova);
 
    return &rsc->base;
+
+free_va:
+   thames_va_free(screen, rsc->iova, rsc->bo_size);
+close_bo:
+   thames_bo_close(screen, rsc->handle);
+   ralloc_free(rsc);
+   return NULL;
 }
 
 static void
@@ -280,6 +355,11 @@ thames_resource_destroy(struct pipe_screen *pscreen,
 
    if (rsc->map && os_munmap(rsc->map, rsc->bo_size) < 0)
       mesa_loge("unmapping BO %u failed: %s", rsc->handle, strerror(errno));
+
+   if (thames_bo_bind(screen, rsc->handle, DRM_THAMES_BIND_OP_UNBIND, 0) < 0)
+      mesa_loge("unbinding BO %u failed: %s", rsc->handle, strerror(errno));
+   else
+      thames_va_free(screen, rsc->iova, rsc->bo_size);
 
    thames_bo_close(screen, rsc->handle);
 
@@ -342,6 +422,7 @@ static const struct thames_core_info thames_core_infos[] = {
       .device_id = "thames-j722s",
       .l2_size = 2u * 1024u * 1024u,
       .l2_main_dsp_va = 0x7e000000u,
+      .clock_mhz = 1000u,
    },
 };
 
@@ -419,6 +500,12 @@ thames_screen_create(int fd, const struct pipe_screen_config *config,
       ralloc_free(screen);
       goto close_fd;
    }
+
+   simple_mtx_init(&screen->va_lock, mtx_plain);
+   util_vma_heap_init(&screen->va_heap,
+                      screen->ml_device.caps.dsp_va_range.dsp_va,
+                      screen->ml_device.caps.dsp_va_range.size);
+   screen->va_heap.alloc_high = false;
 
    pscreen = &screen->pscreen;
    pscreen->get_screen_fd = thames_screen_get_fd;
