@@ -426,6 +426,7 @@ thames_compile_dw(struct thames_subgraph *subgraph,
    operation->constants_size = subgraph->constants_size - operation->constants_slot;
 
    emitter.buf = kernel;
+   emitter.copy_cycle_offset = operation->conv.copy_cycle_offset;
 
    switch (dw_choose_walk(operation)) {
    case DW_WALK_NARROW:

@@ -115,6 +115,8 @@ struct thames_conv {
    unsigned tile_lead_in;
    struct thames_block tile;
 
+   unsigned copy_cycle_offset;
+
    unsigned chunk_channels;
 
    unsigned output_plane_pitch;

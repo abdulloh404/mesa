@@ -25,6 +25,7 @@ struct thames_emitter {
    struct thames_kernel_buffer *buf;
    struct packet_state packet;
    unsigned constants_slot;
+   unsigned copy_cycle_offset;
 };
 
 #define EMIT(insn)                                       \

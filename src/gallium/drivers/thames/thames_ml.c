@@ -679,8 +679,10 @@ thames_report_operations(struct thames_subgraph *subgraph,
          thames_find_tensor(subgraph, operation->output_idx);
       const char *type_name = get_operation_type_name(operation);
       const uint64_t finished = status->operations[i].end_tsc;
+      const uint64_t copy = status->operations[i].copy_cycles;
       uint64_t started;
       uint64_t total;
+      uint64_t compute;
 
       if (!finished)
          break;
@@ -694,9 +696,10 @@ thames_report_operations(struct thames_subgraph *subgraph,
          started = status->operations[i - 1].end_tsc;
 
       total = finished - started;
+      compute = total - copy;
 
-      DBG("op %u %s %ux%ux%u cycles %" PRIu64 "\n", i, type_name, output->shape.height,
-          output->shape.width, output->shape.channels, total);
+      DBG("op %u %s %ux%ux%u cycles %" PRIu64 " (copy %" PRIu64 ", compute %" PRIu64 ")\n", i, type_name, output->shape.height,
+          output->shape.width, output->shape.channels, total, copy, compute);
    }
 }
 

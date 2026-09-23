@@ -72,6 +72,9 @@ unsigned thames_allocate_constants(struct thames_subgraph *subgraph, unsigned si
 int32_t thames_calc_branch_offset(struct thames_emitter *emitter, unsigned branch,
                                   unsigned target);
 
+void thames_emit_copy_cycle_start(struct thames_emitter *emitter);
+void thames_emit_copy_cycle_stop(struct thames_emitter *emitter);
+
 #define THAMES_REG_PARAMS_BASE    A4
 #define THAMES_REG_CONSTANTS_BASE D13
 #define THAMES_REG_IO_BASE        D14

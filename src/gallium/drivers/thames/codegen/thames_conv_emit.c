@@ -419,6 +419,7 @@ thames_compile_conv(struct thames_subgraph *subgraph,
    operation->constants_size = subgraph->constants_size - operation->constants_slot;
 
    emitter.buf = kernel;
+   emitter.copy_cycle_offset = conv->copy_cycle_offset;
 
    emit_bases(&emitter, subgraph, operation, input, output);
 

@@ -46,6 +46,24 @@ emit_stamp(struct thames_emitter *emitter, unsigned offset)
    EMIT(STD(D1, D0, D10, offset));
 }
 
+void
+thames_emit_copy_cycle_start(struct thames_emitter *emitter)
+{
+   EMIT(MVC(S1, TSC, D0));
+}
+
+void
+thames_emit_copy_cycle_stop(struct thames_emitter *emitter)
+{
+   EMIT(MVC(S1, TSC, D10));
+   EMIT(SUBD(D1, D10, D0, D10));
+   THAMES_EMIT_TABLE_ORIGIN(THAMES_TABLE_STATUS_SLOT, D0);
+   EMIT(LDD(D1, D0, emitter->copy_cycle_offset, D11));
+   thames_emit_nop(emitter, THAMES_EMIT_DELAY_LOAD);
+   EMIT(ADDD(D1, D11, D10, D11));
+   EMIT(STD(D1, D11, D0, emitter->copy_cycle_offset));
+}
+
 static void
 emit_save_frame(struct thames_emitter *emitter)
 {
@@ -135,6 +153,7 @@ thames_compile_graph(struct thames_subgraph *subgraph)
    const unsigned entry_offset = offsetof(struct thames_status, entry_tsc);
    const unsigned operations_offset = offsetof(struct thames_status, operations);
    const unsigned end_offset = offsetof(struct thames_status_operation, end_tsc);
+   const unsigned copy_offset = offsetof(struct thames_status_operation, copy_cycles);
    struct thames_kernel_buffer *kernel;
    struct thames_emitter emitter = {0};
    unsigned word_count;
@@ -163,6 +182,7 @@ thames_compile_graph(struct thames_subgraph *subgraph)
          break;
 
       case THAMES_OPERATION_TYPE_CONV:
+         operation->conv.copy_cycle_offset = status_offset + copy_offset;
          if (operation->conv.depthwise)
             thames_compile_dw(subgraph, operation, kernel);
          else

@@ -18,6 +18,7 @@
 
 struct thames_status_operation {
    uint64_t end_tsc;
+   uint64_t copy_cycles;
 };
 
 struct thames_status {

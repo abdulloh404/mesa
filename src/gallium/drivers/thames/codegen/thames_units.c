@@ -141,6 +141,8 @@ thames_units_fill_tile(struct thames_emitter *emitter, uint32_t tile_read_offset
    EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, tile_write_offset, THAMES_UNITS_REG_CONFIGS_BASE));
    thames_units_open_store(emitter, 0u);
 
+   thames_emit_copy_cycle_start(emitter);
+
    if (steps) {
       EMIT(MVKU32(L1, steps, UNITS_REG_FILL_COUNT));
       EMIT(MVKU32(L1, 0x0u, UNITS_REG_FILL_INDEX));
@@ -155,6 +157,8 @@ thames_units_fill_tile(struct thames_emitter *emitter, uint32_t tile_read_offset
 
    if (rest)
       emit_fill_tile_step(emitter, rest);
+
+   thames_emit_copy_cycle_stop(emitter);
 
    EMIT(SECLOSE(D2, 0u));
    EMIT(SACLOSE(C2, 0u));
