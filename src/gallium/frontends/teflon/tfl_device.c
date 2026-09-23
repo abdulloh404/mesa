@@ -1754,7 +1754,8 @@ find_accel_device()
    for (int i = 0; i < n; i++) {
       if (!strcmp(devs[i]->driver_name, "rocket") ||
           !strcmp(devs[i]->driver_name, "ethosu") ||
-          !strcmp(devs[i]->driver_name, "qaic"))
+          !strcmp(devs[i]->driver_name, "qaic") ||
+          !strcmp(devs[i]->driver_name, "thames"))
          device = devs[i];
       else
          pipe_loader_release(&devs[i], 1);

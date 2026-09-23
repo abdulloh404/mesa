@@ -11,6 +11,7 @@ libteflon = shared_library(
     driver_rocket,
     driver_ethosu,
     driver_earthqaic,
+    driver_thames,
     idep_nir,
     idep_mesautil,
   ],
