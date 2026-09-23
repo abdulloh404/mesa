@@ -238,10 +238,49 @@ place_scratch_in_l2(struct thames_subgraph *subgraph)
 }
 
 static bool
+tile_fits_scratch(const struct thames_subgraph *subgraph,
+                  const struct thames_operation *operation)
+{
+   if (!thames_address_range_is_in_l2(&subgraph->scratch))
+      return false;
+
+   return operation->conv.tile.range.size <= subgraph->scratch.size;
+}
+
+static bool
 tile_fits_aux(const struct thames_subgraph *subgraph,
               const struct thames_operation *operation)
 {
    return operation->conv.tile.range.size <= thames_subgraph_get_core_info(subgraph)->l2_aux_size;
+}
+
+static unsigned
+append_tile_intervals(struct thames_subgraph *subgraph,
+                      struct slot_interval *slots, unsigned count)
+{
+   unsigned at = 0;
+
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
+      if (operation->type != THAMES_OPERATION_TYPE_CONV || !operation->conv.tile.range.size) {
+         at++;
+         continue;
+      }
+
+      if (tile_fits_scratch(subgraph, operation)) {
+         operation->conv.tile.range.region = subgraph->scratch.region;
+         operation->conv.tile.range.offset = subgraph->scratch.offset;
+      } else {
+         slots[count].address_range = &operation->conv.tile.range;
+         slots[count].first_use = at;
+         slots[count].last_use = at;
+         slots[count].reserved =
+            ALIGN_POT(operation->conv.tile.range.size, THAMES_L2_SLOT_ALIGN);
+         count++;
+      }
+      at++;
+   }
+
+   return count;
 }
 
 static void
@@ -348,6 +387,9 @@ place_resident_slots(struct thames_subgraph *subgraph)
 
    place_slot_rounds(slots, considered, count, base, arena_size);
 
+   count = append_tile_intervals(subgraph, slots, count);
+   place_slot_rounds(slots, considered, count, base, arena_size);
+
    free(slots);
    free(considered);
 }
@@ -416,6 +458,17 @@ debug_dump_address_range(const struct thames_subgraph *subgraph)
 
       DBG("scratch %u bytes offset %u %s\n", subgraph->scratch.size,
           subgraph->scratch.offset, memory_name);
+   }
+
+   i = 0;
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
+      if (operation->type == THAMES_OPERATION_TYPE_CONV && operation->conv.tile.range.size) {
+         const char *memory = get_region_name(&operation->conv.tile.range);
+
+         DBG("tile %u bytes op %u offset %u %s\n", operation->conv.tile.range.size,
+             i, operation->conv.tile.range.offset, memory);
+      }
+      i++;
    }
 
    free(slots);

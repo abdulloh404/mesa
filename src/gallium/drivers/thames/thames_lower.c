@@ -581,6 +581,16 @@ thames_conv_is_supported(const struct thames_core_info *core_info,
    return true;
 }
 
+static unsigned
+calc_tile_scratch_size(const struct thames_subgraph *subgraph,
+                       unsigned tile_demand)
+{
+   if (tile_demand <= thames_subgraph_get_core_info(subgraph)->l2_aux_size)
+      return 0;
+
+   return tile_demand;
+}
+
 static void
 lower_conv(struct thames_subgraph *subgraph,
            const struct pipe_ml_operation *poperation, unsigned out)
@@ -623,7 +633,7 @@ lower_conv(struct thames_subgraph *subgraph,
    tile_fits = thames_conv_schedule(core_info, &operation, input, output);
    assert(tile_fits);
 
-   operation.scratch_size = conv->tile.range.size;
+   operation.scratch_size = calc_tile_scratch_size(subgraph, conv->tile.range.size);
 
    thames_conv_build_coefs(subgraph, &operation, input, output);
    conv->panel.range.region = THAMES_REGION_CONSTANTS;
@@ -671,7 +681,7 @@ lower_dw(struct thames_subgraph *subgraph,
    assert(tile_fits);
    assert(operation.ofm.channels % conv->chunk_channels == 0u);
 
-   operation.scratch_size = conv->tile.range.size;
+   operation.scratch_size = calc_tile_scratch_size(subgraph, conv->tile.range.size);
 
    thames_dw_build_coefs(subgraph, &operation, input, output);
    conv->panel.range.region = THAMES_REGION_CONSTANTS;

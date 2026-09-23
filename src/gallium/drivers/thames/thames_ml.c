@@ -162,6 +162,14 @@ calc_resident_bytes(const struct thames_subgraph *subgraph)
       if (thames_address_range_is_in_l2(&tensor->address_range))
          end = MAX2(end, thames_address_range_get_end(&tensor->address_range));
 
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
+      if (operation->type != THAMES_OPERATION_TYPE_CONV)
+         continue;
+
+      if (thames_address_range_is_in_l2(&operation->conv.tile.range))
+         end = MAX2(end, thames_address_range_get_end(&operation->conv.tile.range));
+   }
+
    if (thames_address_range_is_in_l2(&subgraph->scratch))
       end = MAX2(end, thames_address_range_get_end(&subgraph->scratch));
 
