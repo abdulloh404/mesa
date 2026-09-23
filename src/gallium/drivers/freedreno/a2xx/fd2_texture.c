@@ -118,10 +118,10 @@ fd2_sampler_states_bind(struct pipe_context *pctx, mesa_shader_stage shader,
    if (shader == MESA_SHADER_FRAGMENT) {
       /* on a2xx, since there is a flat address space for textures/samplers,
        * a change in # of fragment textures/samplers will trigger patching and
-       * re-emitting the vertex shader:
+       * re-emitting the vertex shader; the compare state picks the fragment
+       * shader variant and can change without the count doing so
        */
-      if (nr != ctx->tex[MESA_SHADER_FRAGMENT].num_samplers)
-         ctx->dirty |= FD_DIRTY_TEXSTATE;
+      ctx->dirty |= FD_DIRTY_TEXSTATE;
    } else if (fd2_context(ctx)->mag_switchover_half) {
       /* the vertex shader variant depends on the sampler filters */
       ctx->dirty |= FD_DIRTY_TEXSTATE;
@@ -209,10 +209,10 @@ fd2_set_sampler_views(struct pipe_context *pctx, mesa_shader_stage shader,
 
       /* on a2xx, since there is a flat address space for textures/samplers,
        * a change in # of fragment textures/samplers will trigger patching and
-       * re-emitting the vertex shader:
+       * re-emitting the vertex shader; the view swizzle picks the fragment
+       * shader variant and can change without the count doing so
        */
-      if (nr != ctx->tex[MESA_SHADER_FRAGMENT].num_textures)
-         ctx->dirty |= FD_DIRTY_TEXSTATE;
+      ctx->dirty |= FD_DIRTY_TEXSTATE;
    }
 
    fd_set_sampler_views(pctx, shader, start, nr, unbind_num_trailing_slots,

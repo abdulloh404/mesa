@@ -63,9 +63,22 @@ struct ir2_frag_linkage {
    uint16_t rasterflat_mask;
 };
 
+/* the texture unit cannot compare a fetched depth against a reference, so a
+ * shadow sampler is lowered to a plain fetch and an ALU compare, and both the
+ * comparison and the swizzle of its result are sampler state
+ */
+#define IR2_MAX_SHADOW_SAMPLERS 16
+
+struct ir2_shader_key {
+   uint16_t shadow_mask;
+   uint8_t compare_func[IR2_MAX_SHADOW_SAMPLERS];
+   nir_lower_tex_shadow_swizzle swizzle[IR2_MAX_SHADOW_SAMPLERS];
+};
+
 struct ir2_shader_variant {
    struct ir2_shader_info info;
    struct ir2_frag_linkage f;
+   struct ir2_shader_key key;
    bool binning;
    /* kept so a shader that does not compile is not retried on every draw */
    bool failed;
@@ -84,5 +97,7 @@ struct nir_shader *ir2_tgsi_to_nir(const struct tgsi_token *tokens,
 const nir_shader_compiler_options *ir2_get_compiler_options(void);
 
 int ir2_optimize_nir(nir_shader *s, bool lower);
+
+uint16_t ir2_shadow_samplers(nir_shader *s);
 
 #endif /* IR2_H_ */

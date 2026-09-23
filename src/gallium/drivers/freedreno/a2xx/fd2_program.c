@@ -110,15 +110,23 @@ fd2_shader_state_create(struct pipe_context *pctx,
       }
    }
 
-   if (!ir2_compile(so, 0, NULL))
-      goto fail;
+   if (so->type == MESA_SHADER_FRAGMENT)
+      so->shadow_mask = ir2_shadow_samplers(so->nir);
 
-   /* Free FS NIR now.  VS NIR will need to stick around for the draw variant
-    * later.
+   /* a fragment shader sampling a shadow sampler cannot be compiled until the
+    * compare state is known, so leave it to the first draw
     */
-   if (so->nir->info.stage == MESA_SHADER_FRAGMENT) {
-      ralloc_free(so->nir);
-      so->nir = NULL;
+   if (!so->shadow_mask) {
+      if (!ir2_compile(so, 0, NULL))
+         goto fail;
+
+      /* Free FS NIR now.  VS NIR will need to stick around for the draw
+       * variant later.
+       */
+      if (so->nir->info.stage == MESA_SHADER_FRAGMENT) {
+         ralloc_free(so->nir);
+         so->nir = NULL;
+      }
    }
 
    return so;
@@ -191,12 +199,83 @@ tex_mag_switchover(struct fd_context *ctx, struct fd2_shader_stateobj *so)
    return mask;
 }
 
+/* the compare function and result swizzle of every unit the shader samples
+ * with a shadow sampler and whose comparison is enabled
+ */
+static void
+fs_shadow_key(struct fd_context *ctx, struct fd2_shader_stateobj *fp,
+              struct ir2_shader_key *key) assert_dt
+{
+   struct fd_texture_stateobj *tex = &ctx->tex[MESA_SHADER_FRAGMENT];
+   unsigned mask = fp->shadow_mask;
+
+   memset(key, 0, sizeof(*key));
+
+   while (mask) {
+      unsigned i = u_bit_scan(&mask);
+      const struct pipe_sampler_state *samp;
+
+      if (i >= tex->num_samplers || !tex->samplers[i])
+         continue;
+
+      samp = tex->samplers[i];
+      if (samp->compare_mode == PIPE_TEX_COMPARE_NONE)
+         continue;
+
+      key->shadow_mask |= 1 << i;
+      key->compare_func[i] = samp->compare_func;
+
+      /* the comparison result is swizzled the way the texel would have been */
+      if (i < tex->num_textures && tex->textures[i]) {
+         const struct pipe_sampler_view *view = tex->textures[i];
+
+         key->swizzle[i].swizzle_r = view->swizzle_r;
+         key->swizzle[i].swizzle_g = view->swizzle_g;
+         key->swizzle[i].swizzle_b = view->swizzle_b;
+         key->swizzle[i].swizzle_a = view->swizzle_a;
+      }
+   }
+}
+
+/* the fragment shader variant for the bound compare state, compiled on first
+ * use, or -1 if it does not compile.  a shader without a shadow sampler keeps
+ * the single variant it had
+ */
+static int
+fs_variant(struct fd_context *ctx, struct fd2_shader_stateobj *fp) assert_dt
+{
+   struct ir2_shader_key key;
+
+   if (!fp->shadow_mask)
+      return 0;
+
+   fs_shadow_key(ctx, fp, &key);
+
+   for (unsigned i = 0; i < ARRAY_SIZE(fp->variant); i++) {
+      struct ir2_shader_variant *v = &fp->variant[i];
+
+      if (!v->info.sizedwords && !v->failed) {
+         v->key = key;
+         if (!ir2_compile(fp, i, NULL)) {
+            v->failed = true;
+            return -1;
+         }
+         return i;
+      }
+
+      if (!memcmp(&v->key, &key, sizeof(key)))
+         return v->failed ? -1 : i;
+   }
+
+   return -1;
+}
+
 /* the vertex shader variant for the bound state, compiled on first use, or
  * NULL if it does not compile
  */
 static struct ir2_shader_variant *
 vs_variant(struct fd_context *ctx, struct fd_program_stateobj *prog,
-           bool binning) assert_dt
+           bool binning, int fs) assert_dt
 {
    struct fd2_shader_stateobj *vp = prog->vs;
    struct fd2_shader_stateobj *fp = binning ? NULL : prog->fs;
@@ -214,7 +293,7 @@ vs_variant(struct fd_context *ctx, struct fd_program_stateobj *prog,
          continue;
 
       if (binning ||
-          !memcmp(&v->f, &fp->variant[0].f, sizeof(struct ir2_frag_linkage)))
+          !memcmp(&v->f, &fp->variant[fs].f, sizeof(struct ir2_frag_linkage)))
          return v->failed ? NULL : v;
    }
 
@@ -241,8 +320,13 @@ vs_variant(struct fd_context *ctx, struct fd_program_stateobj *prog,
 bool
 fd2_program_ok(struct fd_context *ctx)
 {
-   return vs_variant(ctx, &ctx->prog, false) &&
-          vs_variant(ctx, &ctx->prog, true);
+   /* the fragment shader goes first: the vertex shader is matched against its
+    * linkage
+    */
+   int fs = fs_variant(ctx, ctx->prog.fs);
+
+   return fs >= 0 && vs_variant(ctx, &ctx->prog, false, fs) &&
+          vs_variant(ctx, &ctx->prog, true, 0);
 }
 
 void
@@ -256,18 +340,22 @@ fd2_program_emit(struct fd_context *ctx, struct fd_ringbuffer *ring,
    enum a2xx_sq_ps_vtx_mode mode = POSITION_1_VECTOR;
    bool binning = (ctx->batch && ring == ctx->batch->binning);
    struct ir2_shader_variant *v;
+   int fs = 0;
 
    vp = prog->vs;
-   if (!binning)
+   if (!binning) {
       fp = prog->fs;
+      fs = fs_variant(ctx, fp);
+      assert(fs >= 0);
+   }
 
    /* fd2_draw_vbo() skips a draw whose variant does not compile */
-   v = vs_variant(ctx, prog, binning);
+   v = vs_variant(ctx, prog, binning, fs);
    assert(v);
 
    vpi = &v->info;
-   fpi = &fp->variant[0].info;
-   f = &fp->variant[0].f;
+   fpi = &fp->variant[fs].info;
+   f = &fp->variant[fs].f;
 
    /* clear/gmem2mem/mem2gmem need to be changed to remove this condition */
    if (prog != &ctx->solid_prog && prog != &ctx->blit_prog[0]) {

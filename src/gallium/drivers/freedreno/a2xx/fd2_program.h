@@ -34,6 +34,9 @@ struct fd2_shader_stateobj {
    bool writes_psize;
    bool need_param;
    bool has_kill;
+
+   /* non-zero keeps the nir: the shader is compiled per compare state */
+   uint16_t shadow_mask;
    uint16_t tex_lod_samplers;
 
    /* note:
