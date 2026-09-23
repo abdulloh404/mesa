@@ -19,6 +19,9 @@
 
 static const struct debug_named_value thames_debug_options[] = {
    {"dbg_msgs", THAMES_DBG_MSGS, "Print debug messages"},
+   {"dump_bos", THAMES_DBG_DUMP_BOS,
+    "write the kernel, the params and constants buffers and every host-edge "
+    "tensor to the working directory after each run"},
    DEBUG_NAMED_VALUE_END};
 
 DEBUG_GET_ONCE_FLAGS_OPTION(thames_debug, "THAMES_DEBUG", thames_debug_options, 0)
@@ -338,6 +341,7 @@ static const struct thames_core_info thames_core_infos[] = {
       .hardware_id = DRM_THAMES_HW_J722S_C7524,
       .device_id = "thames-j722s",
       .l2_size = 2u * 1024u * 1024u,
+      .l2_main_dsp_va = 0x7e000000u,
    },
 };
 

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 files_thames = files(
+  'codegen/thames_graph.c',
   'thames_arena.c',
   'thames_device.c',
   'thames_lower.c',
@@ -10,9 +11,11 @@ files_thames = files(
 
 libthames = static_library(
   'thames',
-  [files_thames],
+  [files_thames, c7x_encoder[1]],
   include_directories : [
     inc_gallium_aux, inc_gallium, inc_include, inc_src,
+    include_directories('../../../thames'),
+    include_directories('../../../thames/asm'),
   ],
   gnu_symbol_visibility : 'hidden',
   dependencies : [idep_mesautil, dep_libdrm],
@@ -20,5 +23,5 @@ libthames = static_library(
 
 driver_thames = declare_dependency(
   compile_args : '-DGALLIUM_THAMES',
-  link_with : [libthameswinsys, libthames]
+  link_with : [libthameswinsys, libthames, libthames_asm]
 )

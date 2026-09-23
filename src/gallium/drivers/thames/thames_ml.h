@@ -6,10 +6,43 @@
 #ifndef THAMES_ML_H
 #define THAMES_ML_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include "util/u_dynarray.h"
 
 #include "thames_device.h"
 #include "thames_operation.h"
+
+#define THAMES_RESULT_NOT_RUN 0xFFFFFFFFu
+
+struct thames_status_operation {
+   uint64_t end_tsc;
+};
+
+struct thames_status {
+   uint32_t result;
+   uint32_t pad;
+
+   uint64_t exit_tsc;
+   uint64_t entry_tsc;
+
+   struct thames_status_operation operations[];
+};
+
+_Static_assert(offsetof(struct thames_status, exit_tsc) % 8u == 0, "");
+
+enum thames_table_slot {
+   THAMES_TABLE_CONSTANTS,
+   THAMES_TABLE_IO,
+   THAMES_TABLE_STATUS,
+};
+
+#define THAMES_TABLE_ENTRY(index) ((index) * (uint32_t)sizeof(uint64_t))
+
+#define THAMES_TABLE_CONSTANTS_SLOT THAMES_TABLE_ENTRY(THAMES_TABLE_CONSTANTS)
+#define THAMES_TABLE_IO_SLOT        THAMES_TABLE_ENTRY(THAMES_TABLE_IO)
+#define THAMES_TABLE_STATUS_SLOT    THAMES_TABLE_ENTRY(THAMES_TABLE_STATUS)
 
 struct thames_subgraph {
    struct pipe_ml_subgraph base;
@@ -18,6 +51,11 @@ struct thames_subgraph {
 
    struct util_dynarray tensors;
 
+   uint32_t *kernel;
+   unsigned kernel_bytes;
+
+   uint8_t *constants_data;
+   unsigned constants_size;
    unsigned io_size;
 
    struct thames_address_range scratch;

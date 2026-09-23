@@ -16,6 +16,7 @@
 
 enum thames_dbg {
    THAMES_DBG_MSGS = BITFIELD_BIT(0),
+   THAMES_DBG_DUMP_BOS = BITFIELD_BIT(1),
 };
 
 #define THAMES_VECTOR_SIZE 32u
@@ -38,6 +39,7 @@ struct thames_core_info {
    const char *device_id;
 
    unsigned l2_size;
+   uint64_t l2_main_dsp_va;
 };
 
 struct thames_ml_device {

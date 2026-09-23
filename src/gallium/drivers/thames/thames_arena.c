@@ -9,6 +9,7 @@
 #include "util/log.h"
 #include "util/macros.h"
 
+#include "codegen/thames_codegen.h"
 #include "thames_arena.h"
 #include "thames_device.h"
 #include "thames_l2.h"
