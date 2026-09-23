@@ -286,6 +286,7 @@ build_chunk_configs(struct thames_subgraph *subgraph,
    struct conv_configs *configs;
 
    build_chunk_body(chunk, operation, pixel_blocks, conv->channel_groups);
+   chunk->tile_vectors = operation->ifm.channels * pixel_blocks;
 
    configs = alloc_conv_configs(subgraph, chunk);
 

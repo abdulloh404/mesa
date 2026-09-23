@@ -33,6 +33,15 @@ set_loop_branch(struct thames_emitter *emitter, unsigned loop)
    thames_emit_patch_branch(emitter, thames_emit_position(emitter) - 1, loop);
 }
 
+void
+thames_conv_emit_tile_fill(struct thames_emitter *emitter,
+                           const struct thames_subgraph *subgraph,
+                           const struct thames_operation *operation,
+                           const struct conv_chunk *chunk)
+{
+   thames_units_fill_tile(emitter, chunk->tile_read, chunk->tile_write, chunk->tile_vectors);
+}
+
 static void
 emit_opens(struct thames_emitter *emitter, const struct conv_chunk *chunk)
 {
@@ -340,6 +349,27 @@ emit_groups(struct thames_emitter *emitter, const struct conv_chunk *chunk)
    EMIT(MV(D1, CONV_REG_PARAMS_BACKUP, THAMES_REG_PARAMS_BASE));
 }
 
+static void
+emit_bases(struct thames_emitter *emitter,
+           const struct thames_subgraph *subgraph,
+           const struct thames_operation *operation,
+           const struct thames_tensor *input,
+           const struct thames_tensor *output)
+{
+   const struct thames_conv *conv = &operation->conv;
+   const int store_bias = -(int)((conv->input_banks - 1u) * THAMES_CONV_BANK_ROWS);
+
+   THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_WEIGHT_BASE, &conv->panel.range);
+   EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, conv->coefs.bias_offset, CONV_REG_BIAS_BASE));
+   EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, conv->coefs.scale_offset, CONV_REG_SCALE_BASE));
+   THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_READ_BASE, &input->address_range);
+   THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_TILE_BASE, &subgraph->scratch);
+   THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_STORE_BASE, &output->address_range);
+
+   if (conv->input_banks > 1u)
+      EMIT(ADDD_I(D1, CONV_REG_STORE_BASE, store_bias, CONV_REG_STORE_BASE));
+}
+
 void
 thames_conv_emit_body(struct thames_emitter *emitter,
                       const struct conv_chunk *chunk)
@@ -367,6 +397,7 @@ thames_compile_conv(struct thames_subgraph *subgraph,
 {
    const struct thames_tensor *input;
    const struct thames_tensor *output;
+   struct thames_emitter emitter = {0};
    struct conv_chunk chunks[CONV_CHUNK_KINDS] = {0};
 
    input = thames_find_tensor(subgraph, operation->input_idx[0]);
@@ -378,4 +409,10 @@ thames_compile_conv(struct thames_subgraph *subgraph,
    thames_conv_build_configs(subgraph, operation, chunks, input, output);
    operation->constants_slot = chunks[CONV_CHUNK_FULL].configs;
    operation->constants_size = subgraph->constants_size - operation->constants_slot;
+
+   emitter.buf = kernel;
+
+   emit_bases(&emitter, subgraph, operation, input, output);
+
+   thames_conv_emit_pointwise(&emitter, subgraph, operation, chunks);
 }

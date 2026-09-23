@@ -52,6 +52,8 @@ _Static_assert(sizeof(__HWA_CONFIG_REG_v1) == CONV_CONFIG_SIZE, "");
 #define CONV_REG_TILE_BASE  THAMES_UNITS_REG_FILL_TILE_BASE
 #define CONV_REG_STORE_BASE A10
 
+#define CONV_REG_READ_BASE THAMES_UNITS_REG_FILL_READ_BASE
+
 #define CONV_REG_WEIGHT_CURSOR      D8
 #define CONV_REG_ACTIVATIONS_CURSOR D9
 #define CONV_REG_BIAS_TABLE         A13
@@ -85,6 +87,8 @@ _Static_assert(sizeof(__HWA_CONFIG_REG_v1) == CONV_CONFIG_SIZE, "");
 #define CONV_REG_PARAMS_BACKUP      A7
 #define CONV_REG_GROUP_INDEX        A3
 #define CONV_REG_GROUP_COUNT        A2
+#define CONV_REG_CHUNK_INDEX        A11
+#define CONV_REG_CHUNK_COUNT        A12
 
 enum conv_chunk_kind {
    CONV_CHUNK_FULL,
@@ -96,6 +100,7 @@ struct conv_chunk {
    unsigned configs;
    unsigned tile_read;
    unsigned tile_write;
+   unsigned tile_vectors;
 
    unsigned shift_gap;
 
@@ -150,6 +155,16 @@ void thames_conv_build_configs(struct thames_subgraph *subgraph,
 void thames_conv_emit_body(struct thames_emitter *emitter,
                            const struct conv_chunk *chunk);
 
+void thames_conv_emit_tile_fill(struct thames_emitter *emitter,
+                                const struct thames_subgraph *subgraph,
+                                const struct thames_operation *operation,
+                                const struct conv_chunk *chunk);
+
 void thames_conv_emit_closes(struct thames_emitter *emitter);
+
+void thames_conv_emit_pointwise(struct thames_emitter *emitter,
+                                const struct thames_subgraph *subgraph,
+                                const struct thames_operation *operation,
+                                const struct conv_chunk *chunks);
 
 #endif /* THAMES_CONV_PRIV_H */

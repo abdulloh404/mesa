@@ -5,6 +5,13 @@
 
 #include "thames_units.h"
 
+#define UNITS_REG_TILE_SOURCE D10
+#define UNITS_REG_TILE_CURSOR D11
+#define UNITS_REG_FILL_INDEX  A1
+#define UNITS_REG_FILL_COUNT  A2
+
+#define UNITS_TILE_UNROLL 8u
+
 void
 thames_units_load_config(struct thames_emitter *emitter, uint32_t offset)
 {
@@ -77,4 +84,78 @@ thames_units_open_paced_store(struct thames_emitter *emitter, uint32_t offset)
    EMIT(SAOPEN(C2, THAMES_UNITS_REG_SA0_TEMPLATE_CONTROL, 0u));
    EMIT(SAOPEN(C2, THAMES_UNITS_REG_SA0_TEMPLATE_CONTROL, 2u));
    thames_emit_nop(emitter, THAMES_UNITS_DELAY_SAOPEN);
+}
+
+static void
+emit_fill_tile_step(struct thames_emitter *emitter, unsigned vectors)
+{
+   if (vectors > 0u)
+      EMIT(VMV(S2, SE0PP, VB0));
+   if (vectors > 1u)
+      EMIT(VMV(S2, SE0PP, VB1));
+   if (vectors > 2u)
+      EMIT(VMV(S2, SE0PP, VB2));
+   if (vectors > 3u)
+      EMIT(VMV(S2, SE0PP, VB3));
+   if (vectors > 4u)
+      EMIT(VMV(S2, SE0PP, VB4));
+   if (vectors > 5u)
+      EMIT(VMV(S2, SE0PP, VB5));
+   if (vectors > 6u)
+      EMIT(VMV(S2, SE0PP, VB6));
+   if (vectors > 7u)
+      EMIT(VMV(S2, SE0PP, VB7));
+
+   if (vectors > 0u)
+      EMIT(VST32B_SA(D2, VB0, UNITS_REG_TILE_CURSOR));
+   if (vectors > 1u)
+      EMIT(VST32B_SA(D2, VB1, UNITS_REG_TILE_CURSOR));
+   if (vectors > 2u)
+      EMIT(VST32B_SA(D2, VB2, UNITS_REG_TILE_CURSOR));
+   if (vectors > 3u)
+      EMIT(VST32B_SA(D2, VB3, UNITS_REG_TILE_CURSOR));
+   if (vectors > 4u)
+      EMIT(VST32B_SA(D2, VB4, UNITS_REG_TILE_CURSOR));
+   if (vectors > 5u)
+      EMIT(VST32B_SA(D2, VB5, UNITS_REG_TILE_CURSOR));
+   if (vectors > 6u)
+      EMIT(VST32B_SA(D2, VB6, UNITS_REG_TILE_CURSOR));
+   if (vectors > 7u)
+      EMIT(VST32B_SA(D2, VB7, UNITS_REG_TILE_CURSOR));
+}
+
+void
+thames_units_fill_tile(struct thames_emitter *emitter, uint32_t tile_read_offset,
+                       uint32_t tile_write_offset, unsigned vectors)
+{
+   const unsigned steps = vectors / UNITS_TILE_UNROLL;
+   const unsigned rest = vectors % UNITS_TILE_UNROLL;
+   unsigned loop;
+
+   EMIT(ADDD_I(D1, THAMES_UNITS_REG_FILL_READ_BASE, 0x0u, UNITS_REG_TILE_SOURCE));
+   EMIT(ADDD_I(D1, THAMES_UNITS_REG_FILL_TILE_BASE, 0x0u, UNITS_REG_TILE_CURSOR));
+
+   EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, tile_read_offset, THAMES_UNITS_REG_CONFIGS_BASE));
+   THAMES_UNITS_OPEN_SE0(0u, UNITS_REG_TILE_SOURCE);
+
+   EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, tile_write_offset, THAMES_UNITS_REG_CONFIGS_BASE));
+   thames_units_open_store(emitter, 0u);
+
+   if (steps) {
+      EMIT(MVKU32(L1, steps, UNITS_REG_FILL_COUNT));
+      EMIT(MVKU32(L1, 0x0u, UNITS_REG_FILL_INDEX));
+      thames_emit_nop(emitter, THAMES_EMIT_DELAY_ALU);
+
+      loop = thames_emit_position(emitter);
+      emit_fill_tile_step(emitter, UNITS_TILE_UNROLL);
+      EMIT(ADDW_I(D1, UNITS_REG_FILL_INDEX, 0x1u, UNITS_REG_FILL_INDEX));
+      EMIT(CMPGTW(L1, UNITS_REG_FILL_COUNT, UNITS_REG_FILL_INDEX, A0));
+      thames_emit_loop_end(emitter, loop);
+   }
+
+   if (rest)
+      emit_fill_tile_step(emitter, rest);
+
+   EMIT(SECLOSE(D2, 0u));
+   EMIT(SACLOSE(C2, 0u));
 }

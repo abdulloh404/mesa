@@ -74,6 +74,7 @@
       thames_emit_nop(emitter, THAMES_UNITS_DELAY_OPEN_SECOND);                                \
    } while (0)
 
+#define THAMES_UNITS_REG_FILL_READ_BASE D3
 #define THAMES_UNITS_REG_FILL_TILE_BASE D4
 
 void thames_units_load_config(struct thames_emitter *emitter, uint32_t offset);
@@ -91,5 +92,8 @@ void thames_units_open_scale_table(struct thames_emitter *emitter, uint32_t offs
 void thames_units_open_store(struct thames_emitter *emitter, uint32_t offset);
 
 void thames_units_open_paced_store(struct thames_emitter *emitter, uint32_t offset);
+
+void thames_units_fill_tile(struct thames_emitter *emitter, uint32_t tile_read_offset,
+                            uint32_t tile_write_offset, unsigned vectors);
 
 #endif /* THAMES_UNITS_H */

@@ -99,6 +99,8 @@ struct thames_conv {
    struct thames_padding padding;
    struct thames_coefs coefs;
 
+   struct thames_block panel;
+
    struct thames_block tile;
 
    unsigned taps;
