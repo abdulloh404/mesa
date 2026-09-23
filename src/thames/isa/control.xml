@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright (c) 2025 Texas Instruments Incorporated - https://www.ti.com/
+SPDX-License-Identifier: MIT
+
+C7x instruction bit layouts: control and streaming
+-->
+
+<isa>
+
+<!-- Predicate and packet_continue enums are replicated across category files. -->
+<enum name="#predicate">
+  <value val="0" display="">Unconditional</value>
+  <value val="1" display="[P0]">Predicate P0</value>
+  <value val="2" display="[P1]">Predicate P1</value>
+  <value val="3" display="[P2]">Predicate P2</value>
+  <value val="4" display="[P3]">Predicate P3</value>
+  <value val="5" display="[P4]">Predicate P4</value>
+  <value val="6" display="[P5]">Predicate P5</value>
+  <value val="7" display="[P6]">Predicate P6</value>
+  <value val="8" display="[P7]">Predicate P7</value>
+</enum>
+
+<enum name="#packet_continue">
+  <value val="0" display="">last</value>
+  <value val="1" display="||">packet_continue</value>
+</enum>
+
+<!--
+CSTX0 - Constant Extension Register 0
+Extends the constant of an instruction in the same packet.
+- bits[31:5] = the 27-bit constant
+- bits[4:1]  = 0xB
+- bit[0]     = packet_continue
+-->
+<ins name="CSTX0" mask="0x0000001e" exact="0x00000016">
+  <mod name="constant" start="5" size="27" type="uint">
+    <!-- 27-bit constant value -->
+  </mod>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Fixed bits: [4:1] = 1011 (0xB) for CSTX0 -->
+</ins>
+
+<!--
+CSTX1 - Constant Extension Register 1
+As CSTX0, with bits[4:1] = 0xF.
+-->
+<ins name="CSTX1" mask="0x0000001e" exact="0x0000001e">
+  <mod name="constant" start="5" size="27" type="uint">
+    <!-- 27-bit constant value -->
+  </mod>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Fixed bits: [4:1] = 1111 (0xF) for CSTX1 -->
+</ins>
+
+<!--
+NOP - No Operation
+Executes a no-op instruction with delay count.
+Format: NOP count
+Encoding depends on count:
+- Bits[21:10] = ((count - 1) << 10) | 0x2
+- Bits[31:22] = 0 (effectively count-1 is in 31:20 but bits 19:10 are fixed to 0x2)
+-->
+<ins name="NOP" mask="0x000ffffe" exact="0x0000084e">
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+  <mod name="count" start="20" size="12" type="uint" default="0">
+    <!-- Count - 1 -->
+  </mod>
+</ins>
+
+<!--
+CCEXT0 - Compact Extension Header 0
+Encodes predicate selection as 4-bit nibbles in bits[31:8].
+
+Layout:
+- Low byte fixed to 0x1d.
+- Each 4-bit nibble encodes a predicate for one slot.
+  nibble = 0x0 (unpredicated) or ((pred_index + 1) << 1) | neg
+  pred_index: A0..A5 -> 0..5, neg: 0 for [A*], 1 for [!A*]
+
+Nibble layout:
+- slot0 -> bits[31:28]
+- slot1 -> bits[27:24]
+- slot2 -> bits[23:20]
+- slot3 -> bits[19:16]
+- slot4 -> bits[15:12]
+- slot5 -> bits[11:8]
+-->
+<ins name="CCEXT0" mask="0x000000ff" exact="0x0000001d">
+  <mod name="pred_slot0" start="28" size="4" type="uint"/>
+  <mod name="pred_slot1" start="24" size="4" type="uint"/>
+  <mod name="pred_slot2" start="20" size="4" type="uint"/>
+  <mod name="pred_slot3" start="16" size="4" type="uint"/>
+  <mod name="pred_slot4" start="12" size="4" type="uint"/>
+  <mod name="pred_slot5" start="8" size="4" type="uint"/>
+</ins>
+
+<!--
+CCEXT1 - Compact Extension Header 1
+Encodes predicate selection as 4-bit nibbles in bits[31:8].
+
+Layout:
+- Low byte fixed to 0x5d.
+- The nibble encoding matches CCEXT0 (same predicate encoding), but
+  the header is used for additional slots beyond CCEXT0.
+
+Nibble layout:
+- slot0 -> bits[31:28]
+- slot1 -> bits[27:24]
+- slot2 -> bits[23:20]
+- slot3 -> bits[19:16]
+- slot4 -> bits[15:12]
+- slot5 -> bits[11:8]
+-->
+<ins name="CCEXT1" mask="0x000000ff" exact="0x0000005d">
+  <mod name="pred_slot0" start="28" size="4" type="uint"/>
+  <mod name="pred_slot1" start="24" size="4" type="uint"/>
+  <mod name="pred_slot2" start="20" size="4" type="uint"/>
+  <mod name="pred_slot3" start="16" size="4" type="uint"/>
+  <mod name="pred_slot4" start="12" size="4" type="uint"/>
+  <mod name="pred_slot5" start="8" size="4" type="uint"/>
+</ins>
+
+<!--
+PROT - Enable protection
+Fixed opcode with optional p-bit (bit 0).
+Encodings: 0x0002084e / 0x0002084f
+-->
+<ins name="PROT" mask="0xfffffffe" exact="0x0002084e">
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+PROTCLR - Clear protection
+Fixed opcode, no p-bit.
+Encoding: 0x0000884e
+-->
+<ins name="PROTCLR" mask="0xffffffff" exact="0x0000884e"/>
+
+<!--
+UNPROT - Disable protection
+Fixed opcode with optional p-bit (bit 0).
+Encodings: 0x0012484e / 0x0012484f
+-->
+<ins name="UNPROT" mask="0x00000000" exact="0x0002484e">
+  <mod name="imm"             start="20" size="6" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+CALL - Branch with offset
+Unit: .B1
+Formula from reference subset:
+  op_field = ((offset >> 2) << 3) | 0x5
+  encoding = (op_field << 5) | 0x1e
+-->
+<ins name="CALL" mask="0x0000001f" exact="0x0000001e">
+  <mod name="op_field" start="5" size="27" type="uint"/>
+</ins>
+
+<!--
+TICK - Advance the loop-buffer tick counter
+Unit: .P2.  Every field but the p-bit is fixed.
+-->
+<ins name="TICK" mask="0xfffffffe" exact="0x0000c84e">
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+B - Branch with offset
+Unit: .B1
+Offset uses the 64-byte aligned base of the instruction address:
+  base = pc & ~0x3f  (fetch-packet start, 64-byte aligned)
+  offset = target - base
+
+Two encoding formats depending on mode (bits[2:0] of op_field):
+
+  Unpredicated (mode = 0x4):
+    Bits[31:5] carry a single 27-bit field: (off_words_24 << 3) | mode
+    off_words_24 is a 24-bit signed offset, so bits[31:28] are its sign extension
+    (not a predicate field).  Encoding:
+      bits_31_5 = (off_words_24 & 0xffffff) << 3 | mode
+      encoding = (bits_31_5 << 5) | 0x1e
+
+  Predicated (mode = 0x2):
+    bits[31:28] = predicate register (A0-A5 encoding), bits[26:5] = op_field
+    op_field = (off_words_19 << 3) | mode  (19-bit signed offset)
+    encoding = (predicate << 28) | (op_field << 5) | 0x1e
+
+Packet_continue bit is bit[0].
+-->
+<ins name="B" mask="0x0000001e" exact="0x0000001e">
+  <mod name="predicate" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="op_field" start="5" size="22" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+RET - Return from subroutine
+Unit: .B1
+Fixed encoding: 0x00000c1e
+-->
+<ins name="RET" mask="0xffffffff" exact="0x00000c1e"/>
+
+<ins name="SYSCALL" mask="0xff003ffe" exact="0x0000181e">
+  <mod name="number"          start="14" size="10" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1"  type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!-- ================================================================ -->
+<!-- SE/SA Instructions                                               -->
+<!-- ================================================================ -->
+
+<!--
+SAOPEN - Open Stream Address Generator
+Unit: .C2 (Control/Streaming)
+Bits [21:20] = SA index (0=SA0, 1=SA1, 2=SA2, 3=SA3)
+Bits [16:15] = CUCR pair selection
+-->
+<ins name="SAOPEN" mask="0xffce7ffe" exact="0x00001d2e">
+  <mod name="sa_index" start="20" size="2">
+    <opt>sa0</opt>  <!-- 0 -->
+    <opt>sa1</opt>  <!-- 1 -->
+    <opt>sa2</opt>  <!-- 2 -->
+    <opt>sa3</opt>  <!-- 3 -->
+  </mod>
+
+  <mod name="cucr_pair" start="15" size="2" default="cucr3_2">
+    <opt>cucr3_2</opt>  <!-- 1 -->
+    <opt>cucr5_4</opt>  <!-- 2 -->
+    <opt>cucr7_6</opt>  <!-- 3 -->
+  </mod>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Unit is .C2: bits[3:1] = 111 -->
+</ins>
+
+<!--
+SACLOSE - Close Stream Address Generator
+Unit: .C2
+Bit [21] = SA index: SA0 or SA2 (SA1 and SA3 are not encoded)
+-->
+<ins name="SACLOSE" mask="0xffdffffe" exact="0x0000304e">
+  <mod name="sa_index" start="21" size="1">
+    <opt>sa0</opt>  <!-- 0 -->
+    <opt>sa2</opt>  <!-- 1: encodes SA2 -->
+  </mod>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Unit is .C2: bits[3:1] = 111 -->
+</ins>
+
+<!--
+SABRK - Break Stream Address Generator
+Unit: .C2
+Bits [21:20] = SA index (0=SA0, 1=SA1, 2=SA2, 3=SA3)
+Bits [16:14] = break level (0-5)
+-->
+<ins name="SABRK" mask="0xffc1e0fe" exact="0x0000308e">
+  <mod name="sa_index" start="20" size="2">
+    <opt>sa0</opt>  <!-- 0 -->
+    <opt>sa1</opt>  <!-- 1 -->
+    <opt>sa2</opt>  <!-- 2 -->
+    <opt>sa3</opt>  <!-- 3 -->
+  </mod>
+
+  <mod name="level" start="14" size="3">
+    <!-- 0-5 valid; 6-7 reserved -->
+  </mod>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Unit is .C2: bits[3:1] = 111 -->
+</ins>
+
+<!--
+SEOPEN - Open Streaming Engine
+Unit: .C2
+Fields: cucr_idx[28:27], immediate[20], addr_code[19:14], predicate[0]
+-->
+<ins name="SEOPEN" mask="0x00000000" exact="0x00001d0e">
+  <mod name="cucr_idx"  start="27" size="2" type="uint"/>
+  <mod name="immediate" start="20" size="1" type="uint"/>
+  <mod name="addr_code" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SEBRK_M2" mask="0x00000000" exact="0x0000020a">
+  <mod name="level"           start="14" size="3" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SEBRK_D2" mask="0x00000000" exact="0x02000412">
+  <mod name="level"           start="15" size="3" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="BA" mask="0x00000000" exact="0x00400004">
+  <mod name="is_long" start="19" size="1" type="uint"/>
+  <mod name="reg_num" start="14" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="CALLA" mask="0x00000000" exact="0x00400044">
+  <mod name="is_long" start="19" size="1" type="uint"/>
+  <mod name="reg_num" start="14" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="BNL" mask="0x00000000" exact="0x0000003e">
+  <mod name="target_word_index" start="8" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+</isa>

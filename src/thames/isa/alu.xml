@@ -1,0 +1,650 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright (c) 2025 Texas Instruments Incorporated - https://www.ti.com/
+SPDX-License-Identifier: MIT
+
+C7x instruction bit layouts: scalar ALU and data movement
+-->
+
+<isa>
+
+<!-- Predicate and packet_continue enums are replicated across category files. -->
+<enum name="#predicate">
+  <value val="0" display="">Unconditional</value>
+  <value val="1" display="[P0]">Predicate P0</value>
+  <value val="2" display="[P1]">Predicate P1</value>
+  <value val="3" display="[P2]">Predicate P2</value>
+  <value val="4" display="[P3]">Predicate P3</value>
+  <value val="5" display="[P4]">Predicate P4</value>
+  <value val="6" display="[P5]">Predicate P5</value>
+  <value val="7" display="[P6]">Predicate P6</value>
+  <value val="8" display="[P7]">Predicate P7</value>
+</enum>
+
+<enum name="#packet_continue">
+  <value val="0" display="">last</value>
+  <value val="1" display="||">packet_continue</value>
+</enum>
+
+<!-- ================================================================ -->
+<!-- Data Movement Instructions                                       -->
+<!-- ================================================================ -->
+
+<!--
+MV - Move Register (VLIW format)
+
+Bit layout (32-bit VLIW):
+  [31:28] predicate
+  [27:22] opcode  (0x04, 0x14, 0x24 depending on dst_num % 4)
+  [21:4]  operand field (18 bits)
+  [3:1]   unit code (.L1=0, .L2=1, .S1=2, .S2=3, .M1=4, .M2=5, .D1=6, .D2=7)
+  [0]     packet_continue (P-bit)
+
+Operand field splits into three 6-bit subfields:
+  operand_low6  = bits[9:4]
+  operand_mid6  = bits[15:10]
+  operand_high6 = bits[21:16]
+
+.D1 encoding:
+  eff_src = src_num (A) or src_num+8 (D)
+  operand_high6 = (eff_src//4) + (6 if src_bank == D else 0)
+  operand_mid6  = ((eff_src % 4) << 4) | 0xF
+  operand_low6  = 0x3B
+  opcode = 0x04 + ((dst_num & 0x3) << 4)
+
+.L1X/.L2/.L2X encoding:
+  src_index = src_num (A/B) or src_num+32 for BL/BM sources
+  operand_high6 = (src_index//4) + (4 if cross-path (X) else 0)
+  operand_mid6  = ((src_index % 4) << 4) | 0x2
+  operand_low6  = 0x00
+  opcode = 0x04 + ((dst_num & 0x3) << 4)
+-->
+<ins name="MV" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+
+
+<!--
+MVC - Move to/from Control Register
+Moves values between general purpose registers and control registers.
+Format: MVC .S1 src,dst or MVC .C2 src,dst
+The top bits[31:28] distinguish MVC from MV (0x3 for .S1 MVC)
+-->
+<!--
+MVC (VLIW register form, limited subset)
+Units: .S1, .S1X, .C2
+Fields:
+  operand_low6/operand_mid6/operand_high6 computed per unit formulas in encoder
+  opcode varies by unit and operand pattern (see encoder + comments below)
+Note: XML defines bit placement; formulas remain in encoder and comments.
+-->
+<ins name="MVC" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+MVKU32 (VLIW immediate form)
+Units: .L1/.L2/.S1/.S2
+Fields:
+  operand_field = 0x184 + (eff_imm << 10)
+  eff_imm = imm & 0x1f if imm >= 0x4000 else imm
+  opcode = ((dst_num & 0x3) << 4) | (0x0c if imm >= 0x4000 else 0x00)
+-->
+<ins name="MVKU32" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+MVK32 (VLIW immediate form)
+Units: .L1/.L2/.S1
+Fields:
+  operand_field = 0x188 + (imm_u8 << 10)
+  imm_u8 = signed imm & 0xff
+  opcode = 0x03 if imm fits signed 8-bit else 0x0c
+-->
+<ins name="MVK32" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!-- ================================================================ -->
+<!-- Scalar ALU Instructions                                          -->
+<!-- ================================================================ -->
+
+<!--
+ORW - Bitwise OR Word
+Performs bitwise OR operation on two operands.
+Unit: .L2 (0x74) or .M1X (0x74)
+-->
+
+
+<ins name="ORW_REG" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+
+
+<ins name="ANDW_REG" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ADDW" mask="0x00001ffe" exact="0x00000180">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="0"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x60"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ADDW_M" mask="0x820fc1fc" exact="0x00044188">
+  <mod name="dst" start="26" size="5" type="uint"/>
+  <mod name="src2" start="20" size="5" type="uint"/>
+  <mod name="src1" start="9" size="5" type="uint"/>
+  <mod name="op_bit31" start="31" size="1" type="uint" default="0"/>
+  <mod name="op_bit25" start="25" size="1" type="uint" default="0"/>
+  <mod name="op_bit19" start="19" size="1" type="uint" default="0"/>
+  <mod name="op_bit18" start="18" size="1" type="uint" default="0"/>
+  <mod name="op_bits14_17" start="14" size="4" type="uint" default="0"/>
+  <mod name="op_bits7_8" start="7" size="2" type="uint" default="0"/>
+  <mod name="op_bit3" start="3" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ADDKPC" mask="0x00001ffe" exact="0x0000107c">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="0x8"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x1f"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ADDD" mask="0x00001ffa" exact="0x000001c0">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="0"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x71"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ADDD_M" mask="0x820fc1fc" exact="0x00000000">
+  <mod name="dst" start="26" size="5" type="uint"/>
+  <mod name="src2" start="20" size="5" type="uint"/>
+  <mod name="src1" start="9" size="5" type="uint"/>
+  <mod name="op_bit31" start="31" size="1" type="uint" default="0"/>
+  <mod name="op_bit25" start="25" size="1" type="uint" default="0"/>
+  <mod name="op_bit19" start="19" size="1" type="uint" default="0"/>
+  <mod name="op_bit18" start="18" size="1" type="uint" default="0"/>
+  <mod name="op_bits14_17" start="14" size="4" type="uint" default="0"/>
+  <mod name="op_bits7_8" start="7" size="2" type="uint" default="0"/>
+  <mod name="op_bit6" start="6" size="1" type="uint" default="0"/>
+  <mod name="op_bit3" start="3" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ANDD" mask="0x00001ffe" exact="0x000005e0">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="2"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x78"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="XORD" mask="0x00001ffe" exact="0x00000520">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="2"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x48"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="XORW_REG" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="XORW" mask="0x00001ffe" exact="0x00000000">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="2"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="DIVW" mask="0x00001ffe" exact="0x00000b40">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="5"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x50"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="DIVUW" mask="0x00001ffe" exact="0x00000be0">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="5"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x70"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SUBW" mask="0x00001ffe" exact="0x00000a82">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="5"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x20"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="1"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SUBW_M" mask="0x820fc1fc" exact="0x02040088">
+  <mod name="dst" start="26" size="5" type="uint"/>
+  <mod name="src2" start="20" size="5" type="uint"/>
+  <mod name="src1" start="9" size="5" type="uint"/>
+  <mod name="op_bit31" start="31" size="1" type="uint" default="0"/>
+  <mod name="op_bit25" start="25" size="1" type="uint" default="0"/>
+  <mod name="op_bit19" start="19" size="1" type="uint" default="0"/>
+  <mod name="op_bit18" start="18" size="1" type="uint" default="0"/>
+  <mod name="op_bits14_17" start="14" size="4" type="uint" default="0"/>
+  <mod name="op_bits7_8" start="7" size="2" type="uint" default="0"/>
+  <mod name="op_bit3" start="3" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="MODW" mask="0x00001ffe" exact="0x00000000">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="5"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x10"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="MODUW" mask="0x00001ffe" exact="0x00000000">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="5"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x30"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SUBD" mask="0x00001ffe" exact="0x000018bc">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="12"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x2f"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SUBAB" mask="0x00001ffe" exact="0x0000123c">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="9"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x0f"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SUBAH" mask="0x00001ffe" exact="0x000012bc">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="9"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x2f"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SUBRW" mask="0x00001ffe" exact="0x00000000">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="0"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SHLW" mask="0x02803ff8" exact="0x00001180">
+  <mod name="imm" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="5" type="uint"/>
+  <mod name="src_long" start="19" size="1" type="uint"/>
+  <mod name="dst" start="26" size="6" type="uint"/>
+  <mod name="unit" start="1" size="2" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SHRUW" mask="0x02003ff8" exact="0x00001780">
+  <mod name="imm" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="5" type="uint"/>
+  <mod name="src_long" start="19" size="1" type="uint"/>
+  <mod name="dst" start="26" size="6" type="uint"/>
+  <mod name="unit" start="1" size="2" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SHRW_RR" mask="0x00001ffe" exact="0x00000000">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="9"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x20"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SHRD" mask="0x00001ffe" exact="0x00000000">
+  <mod name="dst" start="23" size="5" type="uint"/>
+  <mod name="src1" start="13" size="5" type="uint"/>
+  <mod name="src2" start="18" size="5" type="uint"/>
+  <mod name="op_field" start="9" size="4" type="uint" default="9"/>
+  <mod name="opcode" start="2" size="7" type="uint" default="0x70"/>
+  <mod name="creg" start="29" size="3" type="uint" default="0"/>
+  <mod name="z" start="28" size="1" type="uint" default="0"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="EXT" mask="0x00001f80" exact="0x00001d80">
+  <mod name="dst" start="26" size="6" type="uint"/>
+  <mod name="src1" start="14" size="6" type="uint"/>
+  <mod name="imm" start="20" size="6" type="uint"/>
+  <mod name="unit" start="1" size="3" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="EXTU" mask="0x00000000" exact="0x00001dc0">
+  <mod name="dst_field"       start="26" size="6" type="uint"/>
+  <mod name="imm1"            start="20" size="6" type="uint"/>
+  <mod name="src_field"       start="14" size="6" type="uint"/>
+  <mod name="unit_code"       start="1"  size="3" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="MPYWW" mask="0x0c803f82" exact="0x00001900">
+  <mod name="pred" start="28" size="4" type="enum" enum="#predicate" default="8"/>
+  <mod name="op3_low2" start="26" size="2" type="uint"/>
+  <mod name="src1_shadow" start="25" size="1" type="uint" default="0"/>
+  <mod name="src2" start="20" size="5" type="uint"/>
+  <mod name="op1_bank_bit" start="19" size="1" type="uint" default="0"/>
+  <mod name="src1" start="14" size="5" type="uint"/>
+  <mod name="subop" start="7" size="7" type="uint" default="0x32"/>
+  <mod name="dst" start="2" size="5" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="MPYDD" mask="0x0c803f82" exact="0x00003ba0">
+  <mod name="pred" start="28" size="4" type="enum" enum="#predicate" default="8"/>
+  <mod name="op3_low2" start="26" size="2" type="uint"/>
+  <mod name="src1_shadow" start="25" size="1" type="uint" default="0"/>
+  <mod name="src2" start="20" size="5" type="uint"/>
+  <mod name="op1_bank_bit" start="19" size="1" type="uint" default="0"/>
+  <mod name="src1" start="14" size="5" type="uint"/>
+  <mod name="dst" start="2" size="5" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="CMPEQW_IMM" mask="0x00000efe" exact="0x00000880">
+  <mod name="dst" start="25" size="7" type="uint"/>
+  <mod name="src1" start="18" size="7" type="uint"/>
+  <mod name="imm_hi" start="16" size="2" type="uint"/>
+  <mod name="mode" start="13" size="3" type="uint" default="1"/>
+  <mod name="is_long" start="12" size="1" type="uint"/>
+  <mod name="subop" start="5" size="7" type="uint" default="0x44"/>
+  <mod name="imm_lo" start="1" size="4" type="uint"/>
+  <mod name="side" start="0" size="1" type="uint"/>
+</ins>
+
+<ins name="CMPEQW_REG" mask="0x00000efe" exact="0x00000080">
+  <mod name="dst" start="25" size="7" type="uint"/>
+  <mod name="src1" start="18" size="7" type="uint"/>
+  <mod name="src2" start="11" size="7" type="uint"/>
+  <mod name="mode" start="13" size="3" type="uint" default="0"/>
+  <mod name="is_long" start="12" size="1" type="uint"/>
+  <mod name="ext" start="1" size="10" type="hex" default="0x44"/>
+  <mod name="side" start="0" size="1" type="uint"/>
+</ins>
+
+<ins name="CMPGTW" mask="0x820000fc" exact="0x00003980">
+  <mod name="dst_hi" start="31" size="1" type="uint" default="0"/>
+  <mod name="dst" start="26" size="5" type="uint"/>
+  <mod name="src2" start="20" size="5" type="uint"/>
+  <mod name="src1_long" start="19" size="1" type="uint" default="0"/>
+  <mod name="src1_enc" start="13" size="5" type="uint"/>
+  <mod name="fixed_12" start="12" size="1" type="uint" default="1"/>
+  <mod name="flag25" start="25" size="1" type="uint" default="0"/>
+  <mod name="cross" start="18" size="1" type="uint" default="0"/>
+  <mod name="fixed_11" start="11" size="1" type="uint" default="1"/>
+  <mod name="cross2" start="9" size="1" type="uint" default="0"/>
+  <mod name="fixed_8" start="8" size="1" type="uint" default="1"/>
+  <mod name="op_mode" start="2" size="6" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="CMPGEW" mask="0x00001a00" exact="0x00000a00">
+  <mod name="dst_hi" start="31" size="1" type="uint" default="0"/>
+  <mod name="dst" start="26" size="5" type="uint"/>
+  <mod name="src2" start="20" size="5" type="uint"/>
+  <mod name="src1_long" start="19" size="1" type="uint" default="0"/>
+  <mod name="src1_enc" start="13" size="5" type="uint"/>
+  <mod name="fixed_12" start="12" size="1" type="uint" default="0"/>
+  <mod name="flag25" start="25" size="1" type="uint" default="0"/>
+  <mod name="cross" start="18" size="1" type="uint" default="0"/>
+  <mod name="fixed_11" start="11" size="1" type="uint" default="1"/>
+  <mod name="fixed_10" start="10" size="1" type="uint" default="1"/>
+  <mod name="cross2" start="9" size="1" type="uint" default="1"/>
+  <mod name="fixed_8" start="8" size="1" type="uint" default="0"/>
+  <mod name="op_mode" start="2" size="6" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="CMPGTD" mask="0x820000fc" exact="0x00003980">
+  <mod name="dst_hi" start="31" size="1" type="uint" default="0"/>
+  <mod name="dst" start="26" size="5" type="uint"/>
+  <mod name="src2" start="20" size="5" type="uint"/>
+  <mod name="src1_long" start="19" size="1" type="uint" default="0"/>
+  <mod name="src1_enc" start="13" size="5" type="uint"/>
+  <mod name="fixed_12" start="12" size="1" type="uint" default="1"/>
+  <mod name="flag25" start="25" size="1" type="uint" default="0"/>
+  <mod name="cross" start="18" size="1" type="uint" default="0"/>
+  <mod name="fixed_11" start="11" size="1" type="uint" default="1"/>
+  <mod name="cross2" start="9" size="1" type="uint" default="0"/>
+  <mod name="fixed_8" start="8" size="1" type="uint" default="1"/>
+  <mod name="op_mode" start="2" size="6" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="CMPGED" mask="0x00001a00" exact="0x00000a00">
+  <mod name="dst_hi" start="31" size="1" type="uint" default="0"/>
+  <mod name="dst" start="26" size="5" type="uint"/>
+  <mod name="src2" start="20" size="5" type="uint"/>
+  <mod name="src1_long" start="19" size="1" type="uint" default="0"/>
+  <mod name="src1_enc" start="13" size="5" type="uint"/>
+  <mod name="fixed_12" start="12" size="1" type="uint" default="0"/>
+  <mod name="flag25" start="25" size="1" type="uint" default="0"/>
+  <mod name="cross" start="18" size="1" type="uint" default="0"/>
+  <mod name="fixed_11" start="11" size="1" type="uint" default="1"/>
+  <mod name="fixed_10" start="10" size="1" type="uint" default="1"/>
+  <mod name="cross2" start="9" size="1" type="uint" default="1"/>
+  <mod name="fixed_8" start="8" size="1" type="uint" default="0"/>
+  <mod name="op_mode" start="2" size="6" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="MV_P2" mask="0x00000000" exact="0x0080001a">
+  <mod name="dst_preg" start="26" size="3" type="uint"/>
+  <mod name="src_preg" start="14" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="MASKH_PSA" mask="0x00000000" exact="0x0190001a">
+  <mod name="pdst"    start="26" size="3" type="uint"/>
+  <mod name="psa_idx" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="MASKB_S" mask="0x00000000" exact="0x00a00006">
+  <mod name="pdst"    start="26" size="3" type="uint"/>
+  <mod name="is_64"   start="19" size="1" type="uint"/>
+  <mod name="cross"   start="18" size="1" type="uint"/>
+  <mod name="reg_num" start="14" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="MASKB_P" mask="0x00000000" exact="0x0180001a">
+  <mod name="pdst" start="26" size="3" type="uint"/>
+  <mod name="imm6" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="MASKB_PSA" mask="0x00000000" exact="0x0000001a">
+  <mod name="pdst"    start="26" size="3" type="uint"/>
+  <mod name="psa_idx" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="NLCINITW" mask="0x00000000" exact="0x00002884">
+  <mod name="imm2_p1"  start="26" size="6" type="uint"/>
+  <mod name="imm1"     start="20" size="6" type="uint"/>
+  <mod name="src_long" start="19" size="1" type="uint"/>
+  <mod name="cross"    start="18" size="1" type="uint"/>
+  <mod name="src_num"  start="14" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+PACKW - Pack two 32-bit registers into a 64-bit pair
+Units: .L1 / .L1X / .L2 / .L2X
+  top4   = (dst is BM) << 3 | dst.num >> 2
+  fieldA = (dst.num & 3) << 4 | (src2 is a long file) << 3 | src2.num >> 2
+  fieldB = (src2.num & 3) << 4 | (src1 is a long file) << 3
+           | (src1 crosses) << 2 | src1.num >> 2
+  fieldC = (src1.num & 3) << 4 | 7
+-->
+<ins name="PACKW" mask="0x000003f0" exact="0x00000040">
+  <mod name="top4"   start="28" size="4" type="uint"/>
+  <mod name="fieldA" start="22" size="6" type="uint"/>
+  <mod name="fieldB" start="16" size="6" type="uint"/>
+  <mod name="fieldC" start="10" size="6" type="uint"/>
+  <mod name="unit"   start="1"  size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+</isa>

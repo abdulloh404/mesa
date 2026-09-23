@@ -92,6 +92,9 @@ endif
 if with_gallium_etnaviv
   subdir('etnaviv')
 endif
+if with_gallium_thames
+  subdir('thames')
+endif
 if with_gallium_freedreno or with_freedreno_vk or with_tools.contains('freedreno')
   subdir('freedreno')
 endif

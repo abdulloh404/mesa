@@ -1,0 +1,63 @@
+/*
+ * Copyright (c) 2025 Texas Instruments Incorporated - https://www.ti.com/
+ * SPDX-License-Identifier: MIT
+ */
+
+// VDUPW: duplicate scalar register into all 32-bit lanes of a vector register.
+//
+// Forms:
+//   VDUPW .L2  BLn, VBx      – BL-bank src on L unit
+//   VDUPW .L2  Bn,  VBx      – B-bank src on L unit
+//   VDUPW .S2  BLn, VBx      – BL-bank src on S unit
+//   VDUPW .S2  Bn,  VBx      – B-bank src on S unit
+//
+// Encoding:
+//   bits[31:26] = dst_vbf  (VB_n = n, VBL_n = 0x30+n)
+//   bits[25:22] = 0  (always zero)
+//   bits[21:18] = 6 (BANK_BL) or 4 (BANK_B)
+//   bits[17:14] = src_num (4 bits)
+//   bits[13:8]  = 0  (always zero)
+//   bits[7]     = 1  (constant)
+//   bits[6:3]   = 0  (always zero)
+//   bits[2]     = 1 if S-unit, 0 if L-unit
+//   bits[1]     = 1  (constant)
+//   bits[0]     = packet_continue
+
+#include "vdupw.h"
+#include <stdint.h>
+#include "c7x_encoder.h"
+
+thames_encoded
+asm_VDUPW(thames_unit unit, thames_reg src, thames_reg dst, uint32_t packet_continue)
+{
+   /* src must be BL or B bank */
+   uint32_t src_bank_code;
+   if (src.bank == BANK_BL) {
+      src_bank_code = 6u;
+   } else if (src.bank == BANK_B) {
+      src_bank_code = 4u;
+   } else {
+      return THAMES_ENCODING_FAIL();
+   }
+
+   /* dst must be VB or VBL */
+   uint32_t dst_vbf;
+   if (dst.bank == BANK_VB) {
+      dst_vbf = dst.num;
+   } else if (dst.bank == BANK_VBL) {
+      dst_vbf = 0x30u + dst.num;
+   } else {
+      return THAMES_ENCODING_FAIL();
+   }
+
+   uint32_t unit_s = (unit == THAMES_UNIT_S1 || unit == THAMES_UNIT_S2) ? 1u : 0u;
+
+   return (thames_encoded){c7x_encode_vdupw((c7x_vdupw_fields){
+                              .dst_vbf = dst_vbf,
+                              .src_bank_code = src_bank_code,
+                              .src_num = src.num,
+                              .unit_s = unit_s,
+                              .packet_continue = packet_continue ? 1u : 0u,
+                           }),
+                           0};
+}

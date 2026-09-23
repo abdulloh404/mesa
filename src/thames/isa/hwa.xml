@@ -1,0 +1,363 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright (c) 2025 Texas Instruments Incorporated - https://www.ti.com/
+SPDX-License-Identifier: MIT
+
+C7x instruction bit layouts: matrix accelerator
+-->
+
+<isa>
+
+<!-- Predicate and packet_continue enums are replicated across category files. -->
+<enum name="#packet_continue">
+  <value val="0" display="">last</value>
+  <value val="1" display="||">packet_continue</value>
+</enum>
+
+<!--
+Enums giving the accelerator fields symbolic values.
+These do not change bit layout; they provide symbolic meaning for operands.
+-->
+<enum name="#mma_a_source_select">
+  <value val="0" display="A_LDA">Most recent HWALDA</value>
+  <!-- 1-3 reserved -->
+  <value val="4" display="A_ARF_ROW_SA0">ARF row from SA0</value>
+  <value val="5" display="A_ARF_ROW_SA1">ARF row from SA1</value>
+  <value val="6" display="A_ARF_ROW_SA2">ARF row from SA2</value>
+  <value val="7" display="A_ARF_ROW_SA3">ARF row from SA3</value>
+  <!-- 8-19 reserved -->
+  <value val="20" display="A_ARF_ROW_SA0ADV">ARF row from SA0 + advance</value>
+  <value val="21" display="A_ARF_ROW_SA1ADV">ARF row from SA1 + advance</value>
+  <value val="22" display="A_ARF_ROW_SA2ADV">ARF row from SA2 + advance</value>
+  <value val="23" display="A_ARF_ROW_SA3ADV">ARF row from SA3 + advance</value>
+  <!-- 24-63 reserved -->
+  <value val="63" display="LAST">Sentinel</value>
+</enum>
+
+<enum name="#mma_xfer_mask">
+  <!-- 0-3 reserved -->
+  <value val="4" display="PSA0">Send PSA0</value>
+  <value val="5" display="PSA1">Send PSA1</value>
+  <value val="6" display="PSA2">Send PSA2</value>
+  <value val="7" display="PSA3">Send PSA3</value>
+  <!-- 8-11 reserved -->
+  <value val="12" display="PSA0ADV">Send PSA0 + advance SA0</value>
+  <value val="13" display="PSA1ADV">Send PSA1 + advance SA1</value>
+  <value val="14" display="PSA2ADV">Send PSA2 + advance SA2</value>
+  <value val="15" display="PSA3ADV">Send PSA3 + advance SA3</value>
+  <value val="15" display="LAST">Sentinel</value>
+</enum>
+
+<enum name="#mma_xfer_src">
+  <value val="0" display="C">C matrix</value>
+  <value val="1" display="HWA_CONFIGN">HWA_CONFIG next (no X FSM update)</value>
+  <value val="2" display="HWA_STATUSN">HWA_STATUS next (no X FSM update)</value>
+  <!-- 3 reserved -->
+  <value val="4" display="HWA_SCALE0">Scale0 (non-MMA1)</value>
+  <value val="5" display="HWA_SCALE1">Scale1 (non-MMA1)</value>
+  <value val="6" display="HWA_SHIFT0">Shift0 (non-MMA1)</value>
+  <value val="7" display="HWA_SHIFT1">Shift1 (non-MMA1)</value>
+  <value val="8" display="HWA_CONFIG">HWA_CONFIG</value>
+  <value val="9" display="HWA_OFFSET">HWA_OFFSET</value>
+  <value val="10" display="HWA_STATUS">HWA_STATUS</value>
+  <value val="11" display="HWA_BUSY">HWA_BUSY</value>
+  <value val="12" display="HWA_BIAS0">Bias0 (non-MMA1)</value>
+  <value val="13" display="HWA_BIAS1">Bias1 (non-MMA1)</value>
+  <value val="14" display="HWA_BIAS2">Bias2 (non-MMA1)</value>
+  <value val="15" display="HWA_BIAS3">Bias3 (non-MMA1)</value>
+  <value val="15" display="LAST">Sentinel</value>
+</enum>
+
+<enum name="#hwaopxfer_size">
+  <value val="0" display="none">No transfer size (plain HWAOPXFER)</value>
+  <value val="1" display="byte">HWAOPXFERB</value>
+  <value val="2" display="halfword">HWAOPXFERH</value>
+  <value val="3" display="LAST">Sentinel</value>
+</enum>
+
+<enum name="#hwaxfer_status_type">
+  <value val="0" display="statusn">HWA_STATUSN</value>
+  <value val="1" display="status">HWA_STATUS</value>
+</enum>
+
+<enum name="#hwarcvs_dst_type">
+  <value val="0" display="vb">VB register</value>
+  <value val="1" display="reserved1">Reserved</value>
+  <value val="2" display="reserved2">Reserved</value>
+  <value val="3" display="vbl">VBL register</value>
+</enum>
+
+<enum name="#hwaldb_source">
+  <value val="0" display="vbl0">VBL0</value>
+  <value val="1" display="vbl1">VBL1</value>
+  <value val="28" display="se0">SE0 (no-advance)</value>
+  <value val="30" display="se0pp">SE0++</value>
+  <value val="31" display="se1pp">SE1++</value>
+</enum>
+
+<enum name="#hwaopen_cucr_pair">
+  <value val="0" display="CUCR1:CUCR0">CUCR pair selector</value>
+  <value val="15" display="LAST">Sentinel</value>
+</enum>
+
+<enum name="#hwaopen_vbm_num">
+  <value val="0" display="VBM0">Vector bank register</value>
+  <value val="1" display="VBM1">Vector bank register</value>
+  <value val="2" display="VBM2">Vector bank register</value>
+  <value val="3" display="VBM3">Vector bank register</value>
+  <value val="7" display="VBM7">Vector bank register</value>
+  <value val="15" display="LAST">Sentinel</value>
+</enum>
+
+<enum name="#hwaopen_mma_sel">
+  <value val="1" display="MMA0">MMA selector</value>
+  <value val="15" display="LAST">Sentinel</value>
+</enum>
+
+<enum name="#hwaopen_creg">
+  <value val="0" display="C2">CREG value for .C2</value>
+  <value val="2" display="L2">CREG value for .L2</value>
+</enum>
+
+<enum name="#mma_open_fsm_field">
+  <value val="2" display="FSM_RESET">__MMA_OPEN_FSM_RESET (imm=0)</value>
+  <value val="8" display="FSM_MINRESET">__MMA_OPEN_FSM_MINRESET (imm=2)</value>
+  <value val="12" display="FSM_MAXRESET">__MMA_OPEN_FSM_MAXRESET (imm=3)</value>
+</enum>
+
+<!--
+HWAXFER - Transfer MMA Status
+Unit: .L1
+Bits [17:14] = Transfer source (__MMA_XFER_SRC)
+Note: TI intrinsics define __HWAXFER(__MMA_XFER_SRC) with a 4-bit source.
+-->
+<ins name="HWAXFER" mask="0xfffdfffe" exact="0x01e08060">
+  <mod name="xfer_src" start="14" size="4" type="enum" enum="#mma_xfer_src" default="HWA_STATUSN"/>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Unit is .L1: bits[3:1] = 000 (encoded in exact) -->
+  <!-- Predicate is unconditional: bits[31:28] = 0000 (encoded in exact) -->
+</ins>
+
+<!--
+HWALDAB - Load A and B Matrices from Streaming Engines
+Unit: .L2
+Sources are fixed: SE0++, SE1++
+-->
+<ins name="HWALDAB" mask="0xfffffffe" exact="0x03ffa602">
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Unit is .L2: bits[3:1] = 001 (encoded in exact) -->
+  <!-- Sources SE0++, SE1++ are implicit in opcode -->
+</ins>
+
+<!--
+HWARCVS - Receive Transferred Data
+Unit: .S2
+Bits [30:31] = Destination register type (0=VB, 3=VBL)
+Bit [0] = P-bit (packet_continue execution)
+-->
+<ins name="HWARCVS" mask="0x3ffffffe" exact="0x01e000a6">
+  <mod name="dst_type" start="30" size="2" type="enum" enum="#hwarcvs_dst_type" default="vb"/>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Unit is .S2: bits[3:1] = 011 (encoded in exact) -->
+</ins>
+
+<!--
+HWAOPXFER - Execute Operation and Transfer
+Unit: .S1
+Bit  [31]    = halfword transfer
+Bit  [30]    = byte transfer
+Bit  [29]    = advance the PSA named by psa_num
+Bit  [28]    = a PSA transfer mask is present
+Bits [27:26] = PSA number supplying the transfer mask
+Bits [19:14] = A-matrix source select (__MMA_A_SOURCE_SELECT)
+Bits [31:26] replace predication; MMA ops use the extended encoding.
+The same [31:26] layout appears on HWAXFERB/HWAXFERH.
+-->
+<ins name="HWAOPXFER" mask="0x03f03ffe" exact="0x01f00064">
+  <mod name="xfer_size" start="30" size="2" type="enum" enum="#hwaopxfer_size" default="none"/>
+  <mod name="advance" start="29" size="1" type="uint" default="0"/>
+  <mod name="mask_enable" start="28" size="1" type="uint" default="0"/>
+  <mod name="psa_num" start="26" size="2" type="uint" default="0"/>
+  <mod name="a_source_select" start="14" size="6" type="enum" enum="#mma_a_source_select" default="A_LDA"/>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Unit is .S1: bits[3:1] = 010 (encoded in exact) -->
+</ins>
+
+<!--
+HWALDB - Load B Matrix
+Unit: .L2
+Bits [18:14] = Source selection
+Note: TI intrinsics expose __HWALDB(__mma_vec) without explicit source fields.
+-->
+<ins name="HWALDB" mask="0xfff83ffe" exact="0x00c800a2">
+  <mod name="source" start="14" size="5" type="enum" enum="#hwaldb_source" default="vbl0"/>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+
+  <!-- Unit is .L2: bits[3:1] = 001 -->
+</ins>
+
+<!--
+HWALDA - Load A Matrix
+Unit: .L2
+Same field layout as HWALDB but different opcode (bits[7:6]=01 vs HWALDB's 10).
+-->
+<ins name="HWALDA" mask="0xfff83ffe" exact="0x00c80062">
+  <mod name="source" start="14" size="5" type="enum" enum="#hwaldb_source" default="vbl0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+HWALDC - Load C Matrix
+Unit: .L2
+Same field layout as HWALDB but different opcode (bits[7:6]=11 vs HWALDB's 10).
+-->
+<ins name="HWALDC" mask="0xfff83ffe" exact="0x00c800e2">
+  <mod name="source" start="14" size="5" type="enum" enum="#hwaldb_source" default="vbl0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+HWALDBC - Load B and C Matrices
+Unit: .L2
+Fixed encoding (like HWALDAB but bit6=1). Sources are VBL operands.
+-->
+<ins name="HWALDBC" mask="0x00000000" exact="0x02080642">
+  <mod name="src_nibble"      start="20" size="4" type="uint"/>
+  <mod name="dst_nibble"      start="12" size="4" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="HWALDBC_VBL_SE" mask="0x00000000" exact="0x03080642">
+  <mod name="src_nibble"      start="20" size="4" type="uint"/>
+  <mod name="dst_nibble"      start="12" size="4" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="HWALDBC_SE_VBL" mask="0x00000000" exact="0x020f0642">
+  <mod name="src_nibble"      start="20" size="4" type="uint"/>
+  <mod name="dst_nibble"      start="12" size="4" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="HWALDBC_SE" mask="0x00000000" exact="0x03ffa642">
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+HWACLOSE - Close MMA
+Unit: .S1
+Fixed encoding; operand is always 0.
+-->
+<ins name="HWACLOSE" mask="0xfffffffe" exact="0x01e00004">
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+HWAOP - MMA Operation with Source Select
+Unit: .S1
+Bits [19:14] = a_source_select (6 bits, from #mma_a_source_select enum)
+-->
+<ins name="HWAOP" mask="0xfff03ffe" exact="0x01f00024">
+  <mod name="a_source_select" start="14" size="6" type="enum" enum="#mma_a_source_select" default="A_LDA"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+HWAXFERB - Byte-masked Transfer
+Unit: .L1
+Like HWAXFER but with bit30=1 (byte type), bit28=1 (mask flag).
+Bits [27:26] = PSA register number (0-3)
+Bit [29] = advance flag
+Bits [17:14] = xfer_src (same as HWAXFER)
+-->
+<ins name="HWAXFERB" mask="0xd3fc3ffe" exact="0x51e00060">
+  <mod name="xfer_src" start="14" size="4" type="enum" enum="#mma_xfer_src" default="C"/>
+  <mod name="psa_num" start="26" size="2" type="uint" default="0"/>
+  <mod name="advance" start="29" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+HWAXFERH - Halfword-masked Transfer
+Unit: .L1
+Like HWAXFER but with bit31=1 (halfword type), bit28=1 (mask flag).
+Bits [27:26] = PSA register number (0-3)
+Bit [29] = advance flag
+Bits [17:14] = xfer_src (same as HWAXFER)
+-->
+<ins name="HWAXFERH" mask="0xd3fc3ffe" exact="0x91e00060">
+  <mod name="xfer_src" start="14" size="4" type="enum" enum="#mma_xfer_src" default="C"/>
+  <mod name="psa_num" start="26" size="2" type="uint" default="0"/>
+  <mod name="advance" start="29" size="1" type="uint" default="0"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+HWAOPEN (C2 variant)
+Unit: .C2
+Fields:
+  open_fsm = ((imm & 0x3) << 2) | (0x2 if (imm & 0x2) == 0 else 0x0)
+  vbm_num = VBM register number
+  cucr_pair = CUCR pair selector (CUCR1:CUCR0 -> 0)
+  mma_sel = MMA selector (MMA0 -> 1)
+Only the CUCR1:CUCR0 pair, VBM3 and MMA0 are encoded.
+-->
+<ins name="HWAOPEN_C2" mask="0x0000fffe" exact="0x00001d4e">
+  <mod name="open_fsm" start="24" size="4" type="enum" enum="#mma_open_fsm_field" default="FSM_RESET"/>
+  <mod name="vbm_num" start="20" size="4" type="enum" enum="#hwaopen_vbm_num" default="VBM3"/>
+  <mod name="cucr_pair" start="16" size="4" type="enum" enum="#hwaopen_cucr_pair" default="CUCR1:CUCR0"/>
+  <mod name="mma_sel" start="12" size="4" type="enum" enum="#hwaopen_mma_sel" default="MMA0"/>
+  <mod name="creg" start="28" size="4" type="enum" enum="#hwaopen_creg" default="C2"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+HWAOPEN (L2 variant)
+Unit: .L2
+Fields:
+  open_fsm = ((imm & 0x3) << 2) | (0x2 if src2 is VBL else 0x0)
+  src2_num = src2 register number (VB/VBL)
+  src1_hi_vbl = (is_vbl(src1) << 3) | (src1 >> 2)
+  src1_lo = ((src1 & 0x3) << 2) | 0x2
+  creg = 0 (unconditional), 2 (predicated — condition in CCEXT header)
+Note: Bit 1 of open_fsm encodes src2 VBL/VB bank, not the FSM value.
+-->
+<ins name="HWAOPEN_L2" mask="0x00000ffe" exact="0x00000682">
+  <mod name="open_fsm" start="24" size="4" type="enum" enum="#mma_open_fsm_field" default="FSM_RESET"/>
+  <mod name="src2_num" start="20" size="4" type="uint" default="0"/>
+  <mod name="src1_hi_vbl" start="16" size="4" type="uint" default="0"/>
+  <mod name="src1_lo" start="12" size="4" type="uint" default="0"/>
+  <mod name="creg" start="28" size="4" type="enum" enum="#hwaopen_creg" default="L2"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ILUTINITB" mask="0x00000000" exact="0x02003ac6">
+  <mod name="src_num" start="14" size="4" type="uint"/>
+  <mod name="src_a" start="18" size="1" type="uint"/>
+  <mod name="src_bl" start="19" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ILUTINITH" mask="0x00000000" exact="0x02047ae6">
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ILUTRDHWAB" mask="0x00000000" exact="0x00002be6">
+  <mod name="dest" start="26" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="ILUTRDHWAH" mask="0x00000000" exact="0x000022a6">
+  <mod name="dest" start="26" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+</isa>
