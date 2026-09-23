@@ -54,9 +54,6 @@
 #include <llvm/Support/Host.h>
 #endif
 #include <llvm/Support/CBindingWrapping.h>
-#if LLVM_USE_INTEL_JITEVENTS
-#include <llvm/ExecutionEngine/JITEventListener.h>
-#endif
 
 /* conflict with ObjectLinkingLayer.h */
 #include "util/u_memory.h"
@@ -355,11 +352,6 @@ LPJit::LPJit() :jit_dylib_count(0) {
                return std::make_unique<ObjectLinkingLayer>(
                   ES, ExitOnErr(llvm::jitlink::InProcessMemoryManager::Create()));
             })
-#else
-#if LLVM_USE_INTEL_JITEVENTS
-         .RegisterJITEventListener(
-               llvm::JITEventListener::createIntelJITEventListener())
-#endif
 #endif
          .create());
 
