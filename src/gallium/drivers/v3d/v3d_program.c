@@ -441,12 +441,11 @@ static void *
 v3d_shader_state_create(struct pipe_context *pctx,
                         const struct pipe_shader_state *cso)
 {
+        assert(cso->type == PIPE_SHADER_IR_NIR);
         struct v3d_uncompiled_shader *so =
                 v3d_uncompiled_shader_create(pctx,
-                                             cso->type,
-                                             (cso->type == PIPE_SHADER_IR_TGSI ?
-                                              (void *)cso->tokens :
-                                              cso->ir.nir));
+                                             PIPE_SHADER_IR_NIR,
+                                             cso->ir.nir);
 
         v3d_set_transform_feedback_outputs(so, &cso->stream_output);
 
@@ -1170,7 +1169,8 @@ static void *
 v3d_create_compute_state(struct pipe_context *pctx,
                          const struct pipe_compute_state *cso)
 {
-        return v3d_uncompiled_shader_create(pctx, cso->ir_type,
+        assert(cso->ir_type == PIPE_SHADER_IR_NIR);
+        return v3d_uncompiled_shader_create(pctx, PIPE_SHADER_IR_NIR,
                                             (void *)cso->prog);
 }
 
