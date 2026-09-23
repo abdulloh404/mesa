@@ -964,80 +964,72 @@ svga_create_shader(struct pipe_context *pipe,
                    unsigned shader_structlen)
 {
    struct svga_context *svga = svga_context(pipe);
+   assert(templ->type == PIPE_SHADER_IR_NIR);
 
-   if (templ->type == PIPE_SHADER_IR_NIR) {
-      nir_shader *nir = (nir_shader *)templ->ir.nir;
-      const struct nir_to_tgsi_options ntt_options = {
-         .keep_double_immediates = true,
-      };
+   nir_shader *nir = (nir_shader *)templ->ir.nir;
+   const struct nir_to_tgsi_options ntt_options = {
+      .keep_double_immediates = true,
+   };
 
-      svga_nir_fixup_drawtex_texcoord(pipe->screen, nir);
-      /* nir_to_tgsi requires lowered images */
-      NIR_PASS(_, nir, gl_nir_lower_images, NULL, false);
-      NIR_PASS(_, nir, nir_opt_undef);
-      NIR_PASS(_, nir, nir_lower_undef_to_zero, NULL);
+   svga_nir_fixup_drawtex_texcoord(pipe->screen, nir);
+   /* nir_to_tgsi requires lowered images */
+   NIR_PASS(_, nir, gl_nir_lower_images, NULL, false);
+   NIR_PASS(_, nir, nir_opt_undef);
+   NIR_PASS(_, nir, nir_lower_undef_to_zero, NULL);
 
-      if (svga_screen(pipe->screen)->debug.nir) {
-         /* Keep the original NIR around so svga_compile_shader() can
-          * (re)compile straight from it. A throwaway clone is still run
-          * through nir_to_tgsi here so shader->tokens/info are populated
-          * immediately, same as the non-debug path below.
-          */
+   if (svga_screen(pipe->screen)->debug.nir) {
+      /* Keep the original NIR around so svga_compile_shader() can
+       * (re)compile straight from it. A throwaway clone is still run
+       * through nir_to_tgsi here so shader->tokens/info are populated
+       * immediately, same as the non-debug path below.
+       */
 
-         debug_printf("NIR Shader created\n");
-         struct svga_shader *shader = CALLOC(1, shader_structlen);
-         if (shader == NULL) {
-            /* The driver owns the NIR, even when it fails to create the shader */
-            ralloc_free(nir);
-            return NULL;
-         }
-
-         shader->id = svga->debug.shader_id++;
-         shader->stage = stage;
-         shader->nir = nir;
-         shader->use_nir = true;
-         nir_shader *tmp = nir_shader_clone(NULL, nir);
-         shader->tokens = nir_to_tgsi_options(tmp, pipe->screen, &ntt_options);
-         svga_nir_scan_shader(shader, shader->nir, &shader->info);
-
-         /* The passthrough shaders and the geometry shader transforms
-          * still work from the TGSI form of the shader, as does the
-          * software pipeline without LLVM, so keep its info up to date
-          * as well.
-          */
-         tgsi_scan_shader(shader->tokens, &shader->tgsi_info);
-
-         /* check for any stream output declarations */
-         if (templ->stream_output.num_outputs) {
-            shader->stream_output = svga_create_stream_output(svga, shader,
-                                                            &templ->stream_output);
-         }
-
-         return shader;
-      } else {
-         nir_shader *tmp = nir_shader_clone(NULL, nir);
-         const struct tgsi_token *
-            tokens = nir_to_tgsi_options(tmp, pipe->screen, &ntt_options);
-
-         struct svga_shader *shader =
-            svga_create_shader_from_tgsi_tokens(svga, stage, tokens,
-                                                &templ->stream_output,
-                                                shader_structlen);
-         if (shader)
-            shader->nir = nir; /* store the old nir so it'll be cleaned up */
-         else
-            ralloc_free(nir);
-
-         return shader;
+      debug_printf("NIR Shader created\n");
+      struct svga_shader *shader = CALLOC(1, shader_structlen);
+      if (shader == NULL) {
+         /* The driver owns the NIR, even when it fails to create the shader */
+         ralloc_free(nir);
+         return NULL;
       }
+
+      shader->id = svga->debug.shader_id++;
+      shader->stage = stage;
+      shader->nir = nir;
+      shader->use_nir = true;
+      nir_shader *tmp = nir_shader_clone(NULL, nir);
+      shader->tokens = nir_to_tgsi_options(tmp, pipe->screen, &ntt_options);
+      svga_nir_scan_shader(shader, shader->nir, &shader->info);
+
+      /* The passthrough shaders and the geometry shader transforms
+       * still work from the TGSI form of the shader, as does the
+       * software pipeline without LLVM, so keep its info up to date
+       * as well.
+       */
+      tgsi_scan_shader(shader->tokens, &shader->tgsi_info);
+
+      /* check for any stream output declarations */
+      if (templ->stream_output.num_outputs) {
+         shader->stream_output = svga_create_stream_output(svga, shader,
+                                                         &templ->stream_output);
+      }
+
+      return shader;
+   } else {
+      nir_shader *tmp = nir_shader_clone(NULL, nir);
+      const struct tgsi_token *
+         tokens = nir_to_tgsi_options(tmp, pipe->screen, &ntt_options);
+
+      struct svga_shader *shader =
+         svga_create_shader_from_tgsi_tokens(svga, stage, tokens,
+                                             &templ->stream_output,
+                                             shader_structlen);
+      if (shader)
+         shader->nir = nir; /* store the old nir so it'll be cleaned up */
+      else
+         ralloc_free(nir);
+
+      return shader;
    }
-
-   const struct tgsi_token *
-      tokens = pipe_shader_state_to_tgsi_tokens(pipe->screen, templ);
-
-   return svga_create_shader_from_tgsi_tokens(svga, stage, tokens,
-                                              &templ->stream_output,
-                                              shader_structlen);
 }
 
 
