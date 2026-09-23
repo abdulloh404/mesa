@@ -103,6 +103,9 @@ struct conv_chunk {
    unsigned tile_write;
    unsigned tile_vectors;
 
+   bool padded;
+   unsigned fill;
+   int activations_offset;
    unsigned shift_gap;
 
    unsigned stores;
@@ -173,5 +176,10 @@ void thames_conv_emit_pointwise(struct thames_emitter *emitter,
                                 const struct thames_subgraph *subgraph,
                                 const struct thames_operation *operation,
                                 const struct conv_chunk *chunks);
+
+void thames_conv_emit_windowed(struct thames_emitter *emitter,
+                               const struct thames_subgraph *subgraph,
+                               const struct thames_operation *operation,
+                               const struct conv_chunk *chunks);
 
 #endif /* THAMES_CONV_PRIV_H */

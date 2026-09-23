@@ -50,10 +50,15 @@ emit_opens(struct thames_emitter *emitter, const struct conv_chunk *chunk)
 
    EMIT(ADDD_I(D1, CONV_REG_WEIGHT_BASE, 0x0u, CONV_REG_WEIGHT_CURSOR));
 
-   EMIT(ADDD_I(D1, CONV_REG_TILE_BASE, 0x0u, CONV_REG_ACTIVATIONS_CURSOR));
+   EMIT(ADDD_I(D1, CONV_REG_TILE_BASE, chunk->activations_offset, CONV_REG_ACTIVATIONS_CURSOR));
 
    THAMES_UNITS_OPEN_SE0(CONV_CONFIGS_OFFSET(weights_template), CONV_REG_WEIGHT_CURSOR);
    thames_units_open_mma(emitter, CONV_CONFIGS_OFFSET(mma_config), CONV_CONFIGS_OFFSET(mma_offset));
+
+   if (chunk->padded) {
+      EMIT(MVKU32(L2, chunk->fill, B0));
+      EMIT(MVC(S1X, B0, THAMES_UNITS_REG_SE1_FILL));
+   }
 
    THAMES_UNITS_OPEN_SE1(CONV_CONFIGS_OFFSET(activations_template), CONV_REG_ACTIVATIONS_CURSOR);
 
@@ -419,4 +424,6 @@ thames_compile_conv(struct thames_subgraph *subgraph,
 
    if (conv->walk == CONV_WALK_POINTWISE)
       thames_conv_emit_pointwise(&emitter, subgraph, operation, chunks);
+   else
+      thames_conv_emit_windowed(&emitter, subgraph, operation, chunks);
 }

@@ -11,12 +11,19 @@
 #include "thames_codegen.h"
 #include "thames_conv_priv.h"
 
+static bool
+conv_is_padded(const struct thames_operation *operation)
+{
+   return operation->conv.padding.top || operation->conv.padding.bottom || operation->conv.padding.left || operation->conv.padding.right;
+}
+
 static void
 build_chunk_body(struct conv_chunk *chunk, const struct thames_operation *operation,
                  unsigned blocks, unsigned groups)
 {
    const struct thames_conv *conv = &operation->conv;
 
+   chunk->padded = conv_is_padded(operation);
    chunk->shift_gap = conv->coefs.shift_offset - conv->coefs.scale_offset;
    chunk->stores = conv_calc_chunk_stores(conv, blocks);
    chunk->groups = groups;
@@ -338,6 +345,7 @@ build_chunk_configs(struct thames_subgraph *subgraph,
 {
    const struct thames_conv *conv = &operation->conv;
    const unsigned pixel_blocks = conv_calc_pixel_blocks(pixels);
+   const unsigned row_pitch = thames_tensor_get_row_pitch(input);
    struct conv_configs *configs;
 
    build_chunk_body(chunk, operation, pixel_blocks, conv->channel_groups);
@@ -350,6 +358,8 @@ build_chunk_configs(struct thames_subgraph *subgraph,
    if (conv->walk == CONV_WALK_POINTWISE) {
       build_pointwise_activations_template(&configs->activations_template, operation, input, pixels, pixel_blocks);
    } else {
+      chunk->fill = (unsigned)(uint8_t)input->zero_point;
+      chunk->activations_offset = -(int)conv_calc_window_reach(operation, row_pitch);
       build_windowed_activations_template(&configs->activations_template, operation, input, pixels, pixel_blocks);
    }
 

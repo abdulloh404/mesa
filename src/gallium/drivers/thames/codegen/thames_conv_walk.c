@@ -55,3 +55,17 @@ thames_conv_emit_pointwise(struct thames_emitter *emitter,
 
    thames_conv_emit_closes(emitter);
 }
+
+void
+thames_conv_emit_windowed(struct thames_emitter *emitter,
+                          const struct thames_subgraph *subgraph,
+                          const struct thames_operation *operation,
+                          const struct conv_chunk *chunks)
+{
+   const struct conv_chunk *chunk = &chunks[CONV_CHUNK_FULL];
+
+   thames_conv_emit_tile_fill(emitter, subgraph, operation, chunk);
+   thames_conv_emit_body(emitter, chunk);
+
+   thames_conv_emit_closes(emitter);
+}

@@ -133,6 +133,9 @@ thames_conv_get_tile_data(const struct thames_conv *conv)
 {
    struct thames_address_range tile_data = conv->tile.range;
 
+   tile_data.offset += conv->tile_lead_in;
+   tile_data.size -= conv->tile_lead_in;
+
    return tile_data;
 }
 
