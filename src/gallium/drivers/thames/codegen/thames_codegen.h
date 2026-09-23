@@ -12,6 +12,7 @@
 
 #include "../thames_ml.h"
 
+struct pipe_ml_operation;
 struct thames_kernel_buffer;
 struct thames_emitter;
 
@@ -52,6 +53,8 @@ int32_t thames_calc_branch_offset(struct thames_emitter *emitter, unsigned branc
 #define THAMES_A10_SLOT      0x80u
 #define THAMES_A11_SLOT      0x88u
 #define THAMES_A12_SLOT      0x90u
+
+bool thames_add_is_supported(const struct pipe_ml_operation *operation);
 
 void thames_add_calc_quant(struct thames_add *add,
                            const struct thames_tensor *input0,

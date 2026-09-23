@@ -142,9 +142,13 @@ bool
 thames_ml_operation_supported(struct pipe_ml_device *pdevice,
                               const struct pipe_ml_operation *operation)
 {
-   DBG("operation type %d is not supported\n", operation->type);
-
-   return false;
+   switch (operation->type) {
+   case PIPE_ML_OPERATION_TYPE_ADD:
+      return thames_add_is_supported(operation);
+   default:
+      DBG("operation type %d is not supported\n", operation->type);
+      return false;
+   }
 }
 
 static unsigned

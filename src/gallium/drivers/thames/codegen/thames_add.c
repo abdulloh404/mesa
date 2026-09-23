@@ -145,6 +145,55 @@ thames_add_calc_quant(struct thames_add *add,
    add->bias = calc_stepped_quotient(bias, m2) * m2;
 }
 
+bool
+thames_add_is_supported(const struct pipe_ml_operation *operation)
+{
+   const struct pipe_tensor *input0, *input1, *output;
+   double scale[ADD_INPUTS];
+   unsigned plane_size;
+   unsigned fine_input;
+   int32_t m1, m2;
+
+   if (operation->input_count != ADD_INPUTS || operation->output_count != 1)
+      return false;
+
+   input0 = operation->input_tensors[0];
+   input1 = operation->input_tensors[1];
+   output = operation->output_tensors[0];
+
+   if (input0->data || input1->data) {
+      DBG("add: a constant input is not supported\n");
+      return false;
+   }
+
+   if (!thames_tensor_is_per_tensor_int8(input0))
+      return false;
+
+   if (!thames_tensor_is_per_tensor_int8(input1))
+      return false;
+
+   if (!thames_tensor_is_per_tensor_int8(output))
+      return false;
+
+   if (operation->add.relu)
+      return false;
+
+   plane_size = output->dims[1] * output->dims[2];
+   if (ALIGN_POT(plane_size, ADD_ELEMENTS_PER_TRIP) > thames_calc_channel_pitch(plane_size))
+      return false;
+
+   scale[0] = input0->scale;
+   scale[1] = input1->scale;
+   if (!(scale[0] > 0.0 && scale[1] > 0.0 && output->scale > 0.0))
+      return false;
+
+   fine_input = choose_fine_input(scale);
+   if (!calc_factors_in_range(scale[fine_input], scale[1 - fine_input], output->scale, &m1, &m2))
+      return false;
+
+   return true;
+}
+
 static void
 emit_constant_loads(struct thames_emitter *emitter)
 {
