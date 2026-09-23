@@ -31,14 +31,28 @@ _Static_assert(sizeof(__HWA_CONFIG_REG_v1) == DW_CONFIG_SIZE, "");
 #define DW_MMA_OFFSET_SIZE   64u
 #define DW_VPERM_CONTROL_SIZE 32u
 
+#define DW_REG_READ_BASE        THAMES_UNITS_REG_FILL_READ_BASE
+#define DW_REG_STORE_BASE       A10
 #define DW_REG_DRAIN_STORE_BASE A2
+#define DW_REG_SCALE_BASE       A8
+#define DW_REG_BIAS_BASE        A7
+#define DW_REG_SHIFT_BASE       A9
+#define DW_REG_CHUNK_INDEX      A3
+#define DW_REG_CHUNK_COUNT      A2
+#define DW_REG_FIRST_RUN        AL0
 
 #define DW_REG_TILE_BASE        THAMES_UNITS_REG_FILL_TILE_BASE
 #define DW_REG_ACTIVATIONS_CURSOR D9
+#define DW_REG_WEIGHT_PANEL     D8
+#define DW_REG_RUN_STORE_BASE   D10
 #define DW_REG_STORE_CURSOR     D0
 #define DW_REG_RESULT           VB0
 #define DW_REG_LOOP_COUNT       A0
 #define DW_REG_WEIGHT           VBL0
+
+#define DW_HWAOPEN_BIAS_LOW 0x8u
+#define DW_HWAOPEN_SCALE    0xau
+#define DW_HWAOPEN_SHIFT    0xbu
 
 #define DW_CONFIGS_OFFSET(field) ((uint32_t)offsetof(struct dw_configs, field))
 
@@ -59,6 +73,9 @@ _Static_assert(sizeof(__HWA_CONFIG_REG_v1) == DW_CONFIG_SIZE, "");
 
 struct dw_chunk {
    unsigned configs;
+   unsigned tile_read;
+   unsigned tile_write;
+   unsigned tile_vectors;
 
    unsigned fill;
    int activations_offset;
@@ -92,6 +109,12 @@ dw_calc_channel_panel_size(const struct thames_operation *operation)
    return operation->conv.window.height * operation->conv.window.height * operation->conv.window.width;
 }
 
+static inline unsigned
+dw_calc_num_chunks(const struct thames_operation *operation)
+{
+   return operation->ofm.channels / operation->conv.chunk_channels;
+}
+
 static inline enum dw_walk
 dw_choose_walk(const struct thames_operation *operation)
 {
@@ -106,14 +129,32 @@ void thames_dw_build_configs(struct thames_subgraph *subgraph,
                              struct dw_chunk *chunk,
                              const struct thames_tensor *input);
 
+void thames_dw_emit_bases(struct thames_emitter *emitter,
+                          const struct thames_subgraph *subgraph,
+                          const struct thames_operation *operation,
+                          const struct thames_tensor *input,
+                          const struct thames_tensor *output);
+
 void thames_dw_open_units(struct thames_emitter *emitter, const struct dw_chunk *chunk);
 
 void thames_dw_emit_group_setup(struct thames_emitter *emitter);
+
+void thames_dw_emit_run_store_base(struct thames_emitter *emitter);
 
 void thames_dw_emit_body(struct thames_emitter *emitter, const struct dw_chunk *chunk);
 
 void thames_dw_emit_group_backedge(struct thames_emitter *emitter);
 
+void thames_dw_emit_chunk_advance(struct thames_emitter *emitter,
+                                  const struct thames_operation *operation, unsigned loop);
+
 void thames_dw_emit_closes(struct thames_emitter *emitter);
+
+void thames_dw_emit_narrow(struct thames_emitter *emitter,
+                           const struct thames_subgraph *subgraph,
+                           const struct thames_operation *operation,
+                           const struct dw_chunk *chunk,
+                           const struct thames_tensor *input,
+                           const struct thames_tensor *output);
 
 #endif /* THAMES_DW_PRIV_H */

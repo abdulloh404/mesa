@@ -4,6 +4,7 @@
  */
 
 #include <assert.h>
+#include <stddef.h>
 
 #include "util/macros.h"
 
@@ -459,7 +460,10 @@ thames_dw_build_configs(struct thames_subgraph *subgraph,
                         const struct thames_tensor *input)
 {
    const struct thames_conv *conv = &operation->conv;
+   const unsigned plane = operation->ifm.height * operation->ifm.width;
    struct dw_configs *configs;
+   unsigned read_offset;
+   unsigned write_offset;
 
    chunk->configs = thames_allocate_constants(subgraph, sizeof(struct dw_configs), DW_CONFIG_SIZE);
    configs = (struct dw_configs *)(subgraph->constants_data + chunk->configs);
@@ -488,6 +492,12 @@ thames_dw_build_configs(struct thames_subgraph *subgraph,
 
    build_tile_read_template(&configs->tile_read_template, operation, input);
    build_tile_write_template(&configs->tile_write_template, operation);
+
+   read_offset = (unsigned)offsetof(struct dw_configs, tile_read_template);
+   write_offset = (unsigned)offsetof(struct dw_configs, tile_write_template);
+   chunk->tile_read = chunk->configs + read_offset;
+   chunk->tile_write = chunk->configs + write_offset;
+   chunk->tile_vectors = conv->chunk_channels * DIV_ROUND_UP(plane, 32u);
 
    chunk->fill = (unsigned)(uint8_t)input->zero_point;
    chunk->activations_offset = -(int)(dw_calc_border_top(operation) * operation->ifm.width + dw_calc_border_left(operation));

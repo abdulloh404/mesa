@@ -89,6 +89,14 @@ thames_dw_emit_group_setup(struct thames_emitter *emitter)
 }
 
 void
+thames_dw_emit_run_store_base(struct thames_emitter *emitter)
+{
+   EMIT(ADDD_I(D1, DW_REG_STORE_BASE, 0x0u, DW_REG_RUN_STORE_BASE));
+   EMIT(MV(D1, DW_REG_RUN_STORE_BASE, DW_REG_STORE_CURSOR));
+   EMIT(MV(D1, DW_REG_RUN_STORE_BASE, DW_REG_DRAIN_STORE_BASE));
+}
+
+void
 thames_dw_open_units(struct thames_emitter *emitter, const struct dw_chunk *chunk)
 {
    EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, chunk->configs,
@@ -257,6 +265,53 @@ thames_dw_emit_group_backedge(struct thames_emitter *emitter)
 }
 
 void
+thames_dw_emit_bases(struct thames_emitter *emitter,
+                     const struct thames_subgraph *subgraph,
+                     const struct thames_operation *operation,
+                     const struct thames_tensor *input,
+                     const struct thames_tensor *output)
+{
+   const struct thames_address_range tile_data = thames_conv_get_tile_data(&operation->conv);
+   const unsigned scale_gap = operation->conv.coefs.scale_offset - operation->conv.coefs.weights_offset;
+   const unsigned bias_gap = operation->conv.coefs.bias_offset - operation->conv.coefs.weights_offset;
+   const unsigned shift_gap = operation->conv.coefs.shift_offset - operation->conv.coefs.weights_offset;
+
+   THAMES_EMIT_ADDRESS_RANGE_BASE(DW_REG_READ_BASE, &input->address_range);
+   THAMES_EMIT_ADDRESS_RANGE_BASE(DW_REG_STORE_BASE, &output->address_range);
+   THAMES_EMIT_ADDRESS_RANGE_BASE(DW_REG_WEIGHT_PANEL, &operation->conv.panel.range);
+   THAMES_EMIT_ADDRESS_RANGE_BASE(DW_REG_TILE_BASE, &tile_data);
+
+   EMIT(ADDD_I(D1, DW_REG_WEIGHT_PANEL, scale_gap, DW_REG_SCALE_BASE));
+   EMIT(ADDD_I(D1, DW_REG_WEIGHT_PANEL, bias_gap, DW_REG_BIAS_BASE));
+   EMIT(ADDD_I(D1, DW_REG_WEIGHT_PANEL, shift_gap, DW_REG_SHIFT_BASE));
+
+   EMIT(MVKU32(L1, 0x0u, DW_REG_FIRST_RUN));
+}
+
+void
+thames_dw_emit_chunk_advance(struct thames_emitter *emitter,
+                             const struct thames_operation *operation, unsigned loop)
+{
+   const struct thames_conv *conv = &operation->conv;
+   const unsigned plane = operation->ifm.height * operation->ifm.width;
+   const unsigned channel_pitch = thames_calc_channel_pitch(plane);
+   const unsigned panel_size = dw_calc_channel_panel_size(operation);
+   const int weight_step = (int)(conv->chunk_channels * panel_size);
+   const int read_step = (int)(conv->chunk_channels * channel_pitch);
+   const int store_step = (int)(conv->chunk_channels * conv->output_plane_pitch);
+
+   EMIT(ADDW_I(D1, DW_REG_CHUNK_INDEX, 0x1u, DW_REG_CHUNK_INDEX));
+   EMIT(ADDD_I(D1, DW_REG_WEIGHT_PANEL, weight_step,
+               DW_REG_WEIGHT_PANEL));
+   EMIT(ADDD_I(D1, DW_REG_READ_BASE, read_step, DW_REG_READ_BASE));
+   EMIT(ADDD_I(D1, DW_REG_STORE_BASE, store_step,
+               DW_REG_STORE_BASE));
+   EMIT(MVKU32(L1, dw_calc_num_chunks(operation), DW_REG_CHUNK_COUNT));
+   EMIT(CMPGTW(L1, DW_REG_CHUNK_COUNT, DW_REG_CHUNK_INDEX, A0));
+   thames_emit_loop_end(emitter, loop);
+}
+
+void
 thames_dw_emit_closes(struct thames_emitter *emitter)
 {
    EMIT(SECLOSE(D2, 0u));
@@ -274,6 +329,7 @@ thames_compile_dw(struct thames_subgraph *subgraph,
 {
    const struct thames_tensor *input;
    const struct thames_tensor *output;
+   struct thames_emitter emitter = {0};
    struct dw_chunk chunk = {0};
 
    input = thames_find_tensor(subgraph, operation->input_idx[0]);
@@ -286,4 +342,9 @@ thames_compile_dw(struct thames_subgraph *subgraph,
    thames_dw_build_configs(subgraph, operation, &chunk, input);
    operation->constants_slot = chunk.configs;
    operation->constants_size = subgraph->constants_size - operation->constants_slot;
+
+   emitter.buf = kernel;
+
+   thames_dw_emit_narrow(&emitter, subgraph, operation, &chunk, input,
+                         output);
 }

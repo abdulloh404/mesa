@@ -13,6 +13,7 @@ files_thames = files(
   'codegen/thames_dw_config.c',
   'codegen/thames_dw_emit.c',
   'codegen/thames_dw_schedule.c',
+  'codegen/thames_dw_walk.c',
   'codegen/thames_graph.c',
   'codegen/thames_nchw.c',
   'codegen/thames_nchw_rgb.c',
