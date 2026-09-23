@@ -53,6 +53,7 @@ struct thames_subgraph {
    struct util_dynarray operations;
 
    struct util_dynarray tensors;
+   unsigned tensor_index_count;
 
    struct util_dynarray in_handles;
    struct util_dynarray out_handles;

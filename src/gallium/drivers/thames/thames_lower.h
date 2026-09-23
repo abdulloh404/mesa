@@ -12,4 +12,7 @@ void thames_lower_graph(struct thames_subgraph *subgraph,
                         const struct pipe_ml_operation *poperations,
                         unsigned count);
 
+unsigned thames_lower_ensure_nchw_input(struct thames_subgraph *subgraph,
+                                        const struct pipe_tensor *ptensor);
+
 #endif /* THAMES_LOWER_H */

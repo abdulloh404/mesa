@@ -13,6 +13,11 @@ enum thames_layout {
    THAMES_LAYOUT_NCHW,
 };
 
+enum thames_operation_type {
+   THAMES_OPERATION_TYPE_TO_NCHW,
+   THAMES_OPERATION_TYPE_FROM_NCHW,
+};
+
 enum thames_region {
    THAMES_REGION_CONSTANTS,
    THAMES_REGION_IO,
@@ -61,9 +66,13 @@ struct thames_tensor {
 #define THAMES_MAX_INPUTS 2u
 
 struct thames_operation {
+   enum thames_operation_type type;
+
    unsigned input_idx[THAMES_MAX_INPUTS];
    unsigned input_count;
    unsigned output_idx;
+
+   unsigned scratch_size;
 };
 
 #endif /* THAMES_OPERATION_H */
