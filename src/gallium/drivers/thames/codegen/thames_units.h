@@ -21,12 +21,23 @@
 #define THAMES_UNITS_REG_HALF_HIGH VBM0
 #define THAMES_UNITS_REG_HALF_LOW  VBM1
 
+#define THAMES_UNITS_REG_MMA_OFFSET VB1
+
+#define THAMES_UNITS_REG_MMA_CONFIG_LOW         CUCR0
+#define THAMES_UNITS_REG_MMA_CONFIG_HIGH        CUCR1
+#define THAMES_UNITS_REG_MMA_CONFIG_CONTROL     CUCR1_CUCR0
 #define THAMES_UNITS_REG_SA0_TEMPLATE_LOW       CUCR0
 #define THAMES_UNITS_REG_SA0_TEMPLATE_HIGH      CUCR1
 #define THAMES_UNITS_REG_SA0_TEMPLATE_CONTROL   CUCR1_CUCR0
 #define THAMES_UNITS_REG_SE_TEMPLATE_LOW        CUCR2
 #define THAMES_UNITS_REG_SE_TEMPLATE_HIGH       CUCR3
 #define THAMES_UNITS_REG_SE_TEMPLATE_CONTROL    CUCR3_CUCR2
+#define THAMES_UNITS_REG_SCALE_TEMPLATE_LOW     CUCR4
+#define THAMES_UNITS_REG_SCALE_TEMPLATE_HIGH    CUCR5
+#define THAMES_UNITS_REG_SCALE_TEMPLATE_CONTROL CUCR5_CUCR4
+#define THAMES_UNITS_REG_BIAS_TEMPLATE_LOW      CUCR6
+#define THAMES_UNITS_REG_BIAS_TEMPLATE_HIGH     CUCR7
+#define THAMES_UNITS_REG_BIAS_TEMPLATE_CONTROL  CUCR7_CUCR6
 
 #define THAMES_UNITS_CONFIG_HALF 32u
 
@@ -63,8 +74,22 @@
       thames_emit_nop(emitter, THAMES_UNITS_DELAY_OPEN_SECOND);                                \
    } while (0)
 
+#define THAMES_UNITS_REG_FILL_TILE_BASE D4
+
 void thames_units_load_config(struct thames_emitter *emitter, uint32_t offset);
 
+void thames_units_start_mma_open(struct thames_emitter *emitter, uint32_t config_offset,
+                                 uint32_t operand_offset);
+
+void thames_units_open_mma(struct thames_emitter *emitter, uint32_t config_offset,
+                           uint32_t operand_offset);
+
+void thames_units_open_bias_table(struct thames_emitter *emitter, uint32_t offset);
+
+void thames_units_open_scale_table(struct thames_emitter *emitter, uint32_t offset);
+
 void thames_units_open_store(struct thames_emitter *emitter, uint32_t offset);
+
+void thames_units_open_paced_store(struct thames_emitter *emitter, uint32_t offset);
 
 #endif /* THAMES_UNITS_H */

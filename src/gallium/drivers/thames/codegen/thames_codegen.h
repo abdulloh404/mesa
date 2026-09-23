@@ -81,6 +81,10 @@ void thames_compile_add(struct thames_subgraph *subgraph,
                         struct thames_operation *operation,
                         struct thames_kernel_buffer *kernel);
 
+void thames_compile_conv(struct thames_subgraph *subgraph,
+                         struct thames_operation *operation,
+                         struct thames_kernel_buffer *kernel);
+
 void thames_compile_nchw(struct thames_subgraph *subgraph,
                          struct thames_operation *operation,
                          struct thames_kernel_buffer *kernel);

@@ -228,17 +228,28 @@ static void
 dump_op_constants(struct thames_subgraph *subgraph)
 {
    const uint8_t *constants;
+   const uint8_t *coefs;
+   unsigned coefs_size;
    unsigned index = 0;
+   char coefs_name[64];
    char name[64];
 
    util_dynarray_foreach (&subgraph->operations, struct thames_operation,
                           operation) {
+      snprintf(coefs_name, sizeof(coefs_name),
+               "thames-%03u-op-%03u-coefs.bin", subgraph->index, index);
       snprintf(name, sizeof(name), "thames-%03u-op-%03u-constants.bin",
                subgraph->index, index);
       index++;
 
       constants = subgraph->constants_data + operation->constants_slot;
       dump_bytes(name, constants, operation->constants_size);
+
+      if (operation->type == THAMES_OPERATION_TYPE_CONV) {
+         coefs = subgraph->constants_data + operation->conv.coefs.weights_offset;
+         coefs_size = operation->conv.coefs.shift_offset + operation->ofm.channels - operation->conv.coefs.weights_offset;
+         dump_bytes(coefs_name, coefs, coefs_size);
+      }
    }
 }
 

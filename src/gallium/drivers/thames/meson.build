@@ -6,6 +6,7 @@ files_thames = files(
   'codegen/thames_coefs.c',
   'codegen/thames_conv_coefs.c',
   'codegen/thames_conv_config.c',
+  'codegen/thames_conv_emit.c',
   'codegen/thames_conv_schedule.c',
   'codegen/thames_graph.c',
   'codegen/thames_nchw.c',

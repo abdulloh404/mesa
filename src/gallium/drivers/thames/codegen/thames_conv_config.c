@@ -12,6 +12,20 @@
 #include "thames_conv_priv.h"
 
 static void
+build_chunk_body(struct conv_chunk *chunk, const struct thames_operation *operation,
+                 unsigned blocks, unsigned groups)
+{
+   const struct thames_conv *conv = &operation->conv;
+
+   chunk->shift_gap = conv->coefs.shift_offset - conv->coefs.scale_offset;
+   chunk->stores = conv_calc_chunk_stores(conv, blocks);
+   chunk->groups = groups;
+   chunk->skipped_stores = conv_choose_skipped_stores(groups);
+
+   assert(chunk->stores > chunk->skipped_stores);
+}
+
+static void
 build_weights_template(__SE_TEMPLATE_v2 *template, const struct thames_operation *operation,
                        unsigned pixel_blocks)
 {
@@ -270,6 +284,8 @@ build_chunk_configs(struct thames_subgraph *subgraph,
    const struct thames_conv *conv = &operation->conv;
    const unsigned pixel_blocks = conv_calc_pixel_blocks(pixels);
    struct conv_configs *configs;
+
+   build_chunk_body(chunk, operation, pixel_blocks, conv->channel_groups);
 
    configs = alloc_conv_configs(subgraph, chunk);
 

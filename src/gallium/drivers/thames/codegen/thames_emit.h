@@ -57,6 +57,26 @@ thames_emit_position(struct thames_emitter *emitter)
    return (unsigned)(emitter->buf->cursor - emitter->buf->data);
 }
 
+static inline bool
+thames_emit_span_fits_fetch_packet(struct thames_emitter *emitter, unsigned distance,
+                                   unsigned span)
+{
+   unsigned start = thames_emit_position(emitter) + distance;
+   unsigned end = start + span - 1u;
+   unsigned start_packet = start / THAMES_EMIT_FETCH_PACKET_WORDS;
+   unsigned end_packet = end / THAMES_EMIT_FETCH_PACKET_WORDS;
+
+   return start_packet == end_packet;
+}
+
+static inline void
+thames_emit_keep_span_in_fetch_packet(struct thames_emitter *emitter,
+                                      unsigned distance, unsigned span)
+{
+   while (!thames_emit_span_fits_fetch_packet(emitter, distance, span))
+      thames_emit_nop(emitter, 1u);
+}
+
 #define THAMES_EMIT_DELAY_SLOTS 5u
 
 static inline void
