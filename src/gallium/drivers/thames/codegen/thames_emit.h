@@ -9,16 +9,20 @@
 #include <assert.h>
 #include <stdint.h>
 
+#include "util/macros.h"
+
 #include "thames_codegen.h"
 #include "thames_kernel_buffer.h"
 
 #include "asm/assembler.h"
 
 #define THAMES_EMIT_DELAY_LOAD 5u
+#define THAMES_EMIT_DELAY_ALU  1u
 
 struct thames_emitter {
    struct thames_kernel_buffer *buf;
    struct packet_state packet;
+   unsigned constants_slot;
 };
 
 #define EMIT(insn)                                       \
@@ -54,6 +58,20 @@ thames_emit_position(struct thames_emitter *emitter)
 #define THAMES_EMIT_DELAY_SLOTS 5u
 
 static inline void
+thames_emit_delay_slots(struct thames_emitter *emitter)
+{
+   for (unsigned i = 0; i < THAMES_EMIT_DELAY_SLOTS; i++)
+      thames_emit_nop(emitter, 1u);
+}
+
+static inline void
+thames_emit_loop_end(struct thames_emitter *emitter, unsigned loop)
+{
+   EMIT(B_P(PRED(A0), B1, thames_calc_branch_offset(emitter, thames_emit_position(emitter), loop)));
+   thames_emit_delay_slots(emitter);
+}
+
+static inline void
 thames_emit_patch_branch(struct thames_emitter *emitter, unsigned branch, unsigned target)
 {
    int32_t words = thames_calc_branch_offset(emitter, branch, target) / 4;
@@ -65,6 +83,31 @@ thames_emit_patch_branch(struct thames_emitter *emitter, unsigned branch, unsign
    do {                                                         \
       EMIT(LDD(D1, THAMES_REG_PARAMS_BASE, (table_slot), reg)); \
       thames_emit_nop((emitter), THAMES_EMIT_DELAY_LOAD);       \
+   } while (0)
+
+#define THAMES_EMIT_SLOT_ORIGIN(offset, address_range, reg)     \
+   do {                                                         \
+      EMIT(LDUW(D1, THAMES_REG_CONSTANTS_BASE, (offset), reg)); \
+      thames_emit_nop((emitter), THAMES_EMIT_DELAY_LOAD);       \
+      if (thames_address_range_is_in_l2(address_range))         \
+         EMIT(ADDD(D1, reg, THAMES_REG_L2_BASE, reg));          \
+      else                                                      \
+         EMIT(ADDD(D1, reg, THAMES_REG_IO_BASE, reg));          \
+   } while (0)
+
+#define THAMES_EMIT_ADDRESS_RANGE_BASE(reg, address_range)                                          \
+   do {                                                                                             \
+      switch ((address_range)->region) {                                                            \
+      case THAMES_REGION_CONSTANTS:                                                                 \
+         EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, (address_range)->offset, reg));                 \
+         break;                                                                                     \
+      case THAMES_REGION_IO:                                                                        \
+         EMIT(ADDD_I(D1, THAMES_REG_IO_BASE, (address_range)->offset, reg));                        \
+         break;                                                                                     \
+      case THAMES_REGION_L2:                                                                        \
+         EMIT(ADDD_I(D1, THAMES_REG_L2_BASE, (address_range)->offset, reg));                        \
+         break;                                                                                     \
+      }                                                                                             \
    } while (0)
 
 #endif /* THAMES_EMIT_H */

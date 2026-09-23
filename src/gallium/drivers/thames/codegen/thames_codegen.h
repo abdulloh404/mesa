@@ -15,6 +15,14 @@
 struct thames_kernel_buffer;
 struct thames_emitter;
 
+#define NCHW_EDGE THAMES_VECTOR_SIZE
+
+static inline unsigned
+nchw_calc_final_step(unsigned length, unsigned trips)
+{
+   return length - NCHW_EDGE * (trips - 1u);
+}
+
 unsigned thames_allocate_constants(struct thames_subgraph *subgraph, unsigned size,
                                    unsigned align);
 
@@ -38,6 +46,10 @@ int32_t thames_calc_branch_offset(struct thames_emitter *emitter, unsigned branc
 #define THAMES_A10_SLOT      0x80u
 #define THAMES_A11_SLOT      0x88u
 #define THAMES_A12_SLOT      0x90u
+
+void thames_compile_nchw(struct thames_subgraph *subgraph,
+                         struct thames_operation *operation,
+                         struct thames_kernel_buffer *kernel);
 
 void thames_compile_graph(struct thames_subgraph *subgraph);
 

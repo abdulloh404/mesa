@@ -63,6 +63,30 @@ struct thames_tensor {
    bool is_external_output;
 };
 
+struct nchw_side {
+   unsigned channel_step;
+   unsigned pixel_step;
+   unsigned row_step;
+   unsigned vector_step;
+   unsigned vectors;
+};
+
+struct thames_nchw {
+   unsigned tile_rows;
+
+   unsigned channel_blocks;
+   unsigned row_groups;
+   unsigned tiles;
+
+   bool channel_block_clamped;
+   bool tile_clamped;
+
+   struct nchw_side source;
+   struct nchw_side destination;
+
+   bool masked;
+};
+
 #define THAMES_MAX_INPUTS 2u
 
 struct thames_operation {
@@ -72,7 +96,16 @@ struct thames_operation {
    unsigned input_count;
    unsigned output_idx;
 
+   struct thames_shape ifm;
+
    unsigned scratch_size;
+
+   unsigned constants_slot;
+   unsigned constants_size;
+
+   union {
+      struct thames_nchw nchw;
+   };
 };
 
 #endif /* THAMES_OPERATION_H */

@@ -157,6 +157,13 @@ thames_compile_graph(struct thames_subgraph *subgraph)
       unsigned status_offset;
 
       status_offset = operations_offset + index * (unsigned)sizeof(struct thames_status_operation);
+      switch (operation->type) {
+      case THAMES_OPERATION_TYPE_TO_NCHW:
+      case THAMES_OPERATION_TYPE_FROM_NCHW:
+         thames_compile_nchw(subgraph, operation, kernel);
+         break;
+      }
+
       emit_stamp(&emitter, status_offset + end_offset);
       index++;
    }

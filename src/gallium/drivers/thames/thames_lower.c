@@ -9,6 +9,7 @@
 
 #include "pipe/p_state.h"
 
+#include "codegen/thames_codegen.h"
 #include "thames_lower.h"
 
 #define THAMES_TRANSPOSE_BLOCK (THAMES_VECTOR_SIZE * THAMES_VECTOR_SIZE)
@@ -91,18 +92,110 @@ allocate_tensor_index(struct thames_subgraph *subgraph)
    return subgraph->tensor_index_count++;
 }
 
+static unsigned
+calc_tile_rows(unsigned height, unsigned width)
+{
+   unsigned rows = 1;
+
+   for (unsigned candidate = 1; candidate <= height; candidate++)
+      if (height % candidate == 0 && candidate * width <= NCHW_EDGE)
+         rows = candidate;
+
+   return rows;
+}
+
+static void
+calc_shape(struct thames_operation *conversion, bool to_nchw,
+           const struct thames_tensor *nhwc_tensor,
+           const struct thames_tensor *nchw_tensor)
+{
+   const struct thames_shape *image = &conversion->ifm;
+   const unsigned plane_stride = thames_tensor_get_plane_stride(nchw_tensor);
+   struct thames_nchw *shape = &conversion->nchw;
+   struct nchw_side nhwc = {0};
+   struct nchw_side nchw = {0};
+   unsigned block_channels;
+   unsigned pixels;
+
+   if (image->channels >= NCHW_EDGE) {
+      shape->channel_blocks = DIV_ROUND_UP(image->channels, NCHW_EDGE);
+      block_channels = NCHW_EDGE;
+      shape->channel_block_clamped = image->channels % NCHW_EDGE != 0;
+   } else {
+      shape->channel_blocks = 1;
+      block_channels = image->channels;
+      shape->channel_block_clamped = false;
+   }
+
+   if (image->width >= NCHW_EDGE) {
+      shape->tile_rows = 1;
+      pixels = NCHW_EDGE;
+      shape->tiles = DIV_ROUND_UP(image->width, NCHW_EDGE);
+      shape->row_groups = image->height;
+      shape->tile_clamped = image->width % NCHW_EDGE != 0;
+   } else {
+      shape->tile_rows = calc_tile_rows(image->height, image->width);
+      pixels = shape->tile_rows * image->width;
+      shape->tiles = 1;
+      shape->row_groups = image->height / shape->tile_rows;
+      shape->tile_clamped = false;
+   }
+
+   nhwc.channel_step = 1;
+   nhwc.pixel_step = image->channels;
+   nhwc.row_step = thames_tensor_get_row_pitch(nhwc_tensor);
+   nhwc.vector_step = image->channels;
+   nhwc.vectors = pixels;
+
+   nchw.channel_step = plane_stride;
+   nchw.pixel_step = 1;
+   nchw.row_step = image->width;
+   nchw.vector_step = plane_stride;
+   nchw.vectors = block_channels;
+
+   if (to_nchw) {
+      shape->source = nhwc;
+      shape->destination = nchw;
+   } else {
+      shape->source = nchw;
+      shape->destination = nhwc;
+   }
+
+   shape->masked = shape->source.vectors < NCHW_EDGE;
+}
+
 static void
 lower_conversion(struct thames_subgraph *subgraph,
                  enum thames_operation_type type, unsigned input,
                  unsigned output)
 {
+   const bool to_nchw = type == THAMES_OPERATION_TYPE_TO_NCHW;
    struct thames_operation conversion = {0};
+   const struct thames_tensor *nhwc_tensor;
+   const struct thames_tensor *nchw_tensor;
+   unsigned nhwc_idx;
+   unsigned nchw_idx;
 
    conversion.type = type;
    conversion.input_idx[0] = input;
    conversion.input_count = 1;
    conversion.output_idx = output;
    conversion.scratch_size = THAMES_TRANSPOSE_BLOCK;
+
+   if (to_nchw) {
+      nhwc_idx = input;
+      nchw_idx = output;
+   } else {
+      nhwc_idx = output;
+      nchw_idx = input;
+   }
+
+   nhwc_tensor = thames_find_tensor(subgraph, nhwc_idx);
+   nchw_tensor = thames_find_tensor(subgraph, nchw_idx);
+
+   conversion.ifm = thames_find_tensor(subgraph, input)->shape;
+
+   calc_shape(&conversion, to_nchw, nhwc_tensor, nchw_tensor);
 
    util_dynarray_append(&subgraph->operations, conversion);
 }

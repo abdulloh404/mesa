@@ -221,6 +221,24 @@ dump_compiled(struct thames_subgraph *subgraph)
 }
 
 static void
+dump_op_constants(struct thames_subgraph *subgraph)
+{
+   const uint8_t *constants;
+   unsigned index = 0;
+   char name[64];
+
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation,
+                          operation) {
+      snprintf(name, sizeof(name), "thames-%03u-op-%03u-constants.bin",
+               subgraph->index, index);
+      index++;
+
+      constants = subgraph->constants_data + operation->constants_slot;
+      dump_bytes(name, constants, operation->constants_size);
+   }
+}
+
+static void
 dump_buffers(struct pipe_context *pcontext, struct thames_subgraph *subgraph)
 {
    const unsigned table_size = thames_subgraph_get_table_size();
@@ -232,6 +250,8 @@ dump_buffers(struct pipe_context *pcontext, struct thames_subgraph *subgraph)
 
    snprintf(name, sizeof(name), "thames-%03u-status.bin", subgraph->index);
    dump_buffer(pcontext, name, subgraph->status_rsrc, 0, status_size);
+
+   dump_op_constants(subgraph);
 
    util_dynarray_foreach (&subgraph->tensors, struct thames_tensor, tensor) {
       if (!thames_tensor_is_host_edge(subgraph, tensor))
@@ -602,6 +622,19 @@ thames_ml_subgraph_invoke(struct pipe_context *pcontext,
    subgraph->sync_point = sync_op.timeline_value;
 }
 
+static const char *
+get_operation_type_name(const struct thames_operation *operation)
+{
+   switch (operation->type) {
+   case THAMES_OPERATION_TYPE_TO_NCHW:
+      return "to_nchw";
+   case THAMES_OPERATION_TYPE_FROM_NCHW:
+      return "from_nchw";
+   }
+
+   UNREACHABLE("unknown operation type");
+}
+
 static void
 thames_report_operations(struct thames_subgraph *subgraph,
                          const struct thames_status *status)
@@ -615,6 +648,7 @@ thames_report_operations(struct thames_subgraph *subgraph,
                                i);
       const struct thames_tensor *output =
          thames_find_tensor(subgraph, operation->output_idx);
+      const char *type_name = get_operation_type_name(operation);
       const uint64_t finished = status->operations[i].end_tsc;
       uint64_t started;
       uint64_t total;
@@ -632,7 +666,7 @@ thames_report_operations(struct thames_subgraph *subgraph,
 
       total = finished - started;
 
-      DBG("op %u %ux%ux%u cycles %" PRIu64 "\n", i, output->shape.height,
+      DBG("op %u %s %ux%ux%u cycles %" PRIu64 "\n", i, type_name, output->shape.height,
           output->shape.width, output->shape.channels, total);
    }
 }
