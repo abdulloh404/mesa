@@ -35,8 +35,6 @@
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "util/u_process.h"
-#include "tgsi/tgsi_parse.h"
-#include "tgsi/tgsi_scan.h"
 #include "util/os_time.h"
 #include <inttypes.h>
 #include "util/detect.h"
@@ -77,17 +75,9 @@ dd_dump_dmesg(FILE *f)
 bool
 dd_shader_uses_multiple_viewports(const struct pipe_shader_state *state)
 {
-   if (state->type == PIPE_SHADER_IR_TGSI) {
-      assert(state->tokens != NULL);
-      struct tgsi_shader_info info;
-      tgsi_scan_shader(state->tokens, &info);
-      return info.writes_viewport_index;
-   } else {
-      assert(state->type == PIPE_SHADER_IR_NIR &&
-             state->ir.nir != NULL);
-      return state->ir.nir->info.outputs_written & (VARYING_BIT_VIEWPORT |
-                                                    VARYING_BIT_VIEWPORT_MASK);
-   }
+   assert(state->ir.nir != NULL);
+   return state->ir.nir->info.outputs_written & (VARYING_BIT_VIEWPORT |
+                                                   VARYING_BIT_VIEWPORT_MASK);
 }
 
 static bool
@@ -805,13 +795,7 @@ dd_unreference_copy_of_draw_state(struct dd_draw_state_copy *state)
       pipe_so_target_reference(&dst->so_targets[i], NULL);
 
    for (i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
-      if (dst->shaders[i]) {
-         if (dst->shaders[i]->state.shader.cso.type == PIPE_SHADER_IR_TGSI)
-            tgsi_free_tokens(dst->shaders[i]->state.shader.cso.tokens);
-         else
-            ralloc_free(state->shaders[i].state.shader.cso.ir.nir);
-      }
-
+      ralloc_free(state->shaders[i].state.shader.cso.ir.nir);
       for (j = 0; j < PIPE_MAX_CONSTANT_BUFFERS; j++)
          pipe_resource_reference(&dst->constant_buffers[i][j].buffer, NULL);
       for (j = 0; j < PIPE_MAX_SAMPLERS; j++)
@@ -858,14 +842,8 @@ dd_copy_draw_state(struct dd_draw_state *dst, struct dd_draw_state *src)
          dst->shaders[i]->state.shader.uses_multiple_viewports =
             src->shaders[i]->state.shader.uses_multiple_viewports;
          dst->shaders[i]->state.shader.cso = src->shaders[i]->state.shader.cso;
-         if (src->shaders[i]->state.shader.cso.type == PIPE_SHADER_IR_TGSI) {
-            if (src->shaders[i]->state.shader.cso.tokens)
-               dst->shaders[i]->state.shader.cso.tokens =
-                  tgsi_dup_tokens(src->shaders[i]->state.shader.cso.tokens);
-         } else {
-            dst->shaders[i]->state.shader.cso.ir.nir =
-               nir_shader_clone(NULL, src->shaders[i]->state.shader.cso.ir.nir);
-         }
+         dst->shaders[i]->state.shader.cso.ir.nir =
+            nir_shader_clone(NULL, src->shaders[i]->state.shader.cso.ir.nir);
       } else {
          dst->shaders[i] = NULL;
       }
