@@ -3,6 +3,7 @@
 
 files_thames = files(
   'codegen/thames_add.c',
+  'codegen/thames_conv_schedule.c',
   'codegen/thames_graph.c',
   'codegen/thames_nchw.c',
   'codegen/thames_nchw_rgb.c',

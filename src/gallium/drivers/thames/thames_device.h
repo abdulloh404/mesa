@@ -46,6 +46,8 @@ struct thames_core_info {
    unsigned l2_size;
    uint64_t l2_main_dsp_va;
 
+   unsigned conv_tile_budget;
+
    unsigned clock_mhz;
 };
 

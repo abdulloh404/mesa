@@ -162,6 +162,9 @@ thames_compile_graph(struct thames_subgraph *subgraph)
          thames_compile_add(subgraph, operation, kernel);
          break;
 
+      case THAMES_OPERATION_TYPE_CONV:
+         UNREACHABLE("Unsupported operation type");
+
       case THAMES_OPERATION_TYPE_TO_NCHW:
       case THAMES_OPERATION_TYPE_FROM_NCHW:
          thames_compile_nchw(subgraph, operation, kernel);

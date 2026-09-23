@@ -16,6 +16,10 @@ struct pipe_ml_operation;
 struct thames_kernel_buffer;
 struct thames_emitter;
 
+#define THAMES_CONV_MMA_VECTOR 32u
+
+#define THAMES_CONV_BLOCK_PIXELS THAMES_CONV_MMA_VECTOR
+
 #define ADD_GROUP_ELEMENTS 8u
 
 #define ADD_GROUPS 4u
@@ -53,6 +57,11 @@ int32_t thames_calc_branch_offset(struct thames_emitter *emitter, unsigned branc
 #define THAMES_A10_SLOT      0x80u
 #define THAMES_A11_SLOT      0x88u
 #define THAMES_A12_SLOT      0x90u
+
+bool thames_conv_schedule(const struct thames_core_info *core_info,
+                          struct thames_operation *operation,
+                          const struct thames_tensor *input,
+                          const struct thames_tensor *output);
 
 bool thames_add_is_supported(const struct pipe_ml_operation *operation);
 

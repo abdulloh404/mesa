@@ -16,6 +16,7 @@ enum thames_layout {
 
 enum thames_operation_type {
    THAMES_OPERATION_TYPE_ADD,
+   THAMES_OPERATION_TYPE_CONV,
    THAMES_OPERATION_TYPE_TO_NCHW,
    THAMES_OPERATION_TYPE_FROM_NCHW,
 };
@@ -63,6 +64,38 @@ struct thames_tensor {
    float scale;
 
    bool is_external_output;
+};
+
+struct thames_window {
+   unsigned height;
+   unsigned width;
+};
+
+struct thames_padding {
+   unsigned top;
+   unsigned bottom;
+   unsigned left;
+   unsigned right;
+};
+
+struct thames_block {
+   struct thames_address_range range;
+};
+
+struct thames_conv {
+   struct thames_window window;
+   struct thames_padding padding;
+
+   struct thames_block tile;
+
+   unsigned taps;
+
+   unsigned input_banks;
+   unsigned channel_groups;
+
+   unsigned chunk_pixels;
+   unsigned full_chunks;
+   unsigned remainder_pixels;
 };
 
 #define ADD_INPUTS 2u
@@ -131,6 +164,7 @@ struct thames_operation {
 
    union {
       struct thames_add add;
+      struct thames_conv conv;
       struct thames_nchw nchw;
    };
 };

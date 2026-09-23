@@ -4,6 +4,7 @@
  */
 
 #include <assert.h>
+#include <stdint.h>
 
 #include "util/macros.h"
 
@@ -75,8 +76,9 @@ register_edges(struct thames_subgraph *subgraph,
          const unsigned index = ptensor->index;
          bool produced = frontend_produces(poperations, count, index);
          bool registered = thames_find_tensor(subgraph, index) != NULL;
+         bool is_constant = ptensor->data != NULL;
 
-         if (!produced && !registered)
+         if (!produced && !registered && !is_constant)
             register_tensor(subgraph, index, ptensor, THAMES_LAYOUT_NHWC);
       }
 
@@ -334,6 +336,60 @@ lower_add(struct thames_subgraph *subgraph,
    util_dynarray_append(&subgraph->operations, operation);
 }
 
+static void
+copy_conv_shape(struct thames_operation *operation,
+                const struct pipe_ml_operation *poperation)
+{
+   const struct pipe_tensor *pweights = poperation->conv.weight_tensor;
+
+   operation->conv.window.height = pweights->dims[1];
+   operation->conv.window.width = pweights->dims[2];
+   operation->conv.padding.top = poperation->conv.padding_top;
+   operation->conv.padding.bottom = poperation->conv.padding_bottom;
+   operation->conv.padding.left = poperation->conv.padding_left;
+   operation->conv.padding.right = poperation->conv.padding_right;
+
+   copy_shape(&operation->ifm, poperation->input_tensors[0]);
+   copy_shape(&operation->ofm, poperation->output_tensors[0]);
+}
+
+static void
+lower_conv(struct thames_subgraph *subgraph,
+           const struct pipe_ml_operation *poperation, unsigned out)
+{
+   const struct pipe_tensor *pinput = poperation->input_tensors[0];
+   const struct thames_core_info *core_info = thames_subgraph_get_core_info(subgraph);
+   struct thames_operation operation = {0};
+   struct thames_conv *conv = &operation.conv;
+   const struct thames_tensor *input;
+   const struct thames_tensor *output;
+   ASSERTED bool tile_fits;
+
+   operation.type = THAMES_OPERATION_TYPE_CONV;
+   operation.input_count = 1;
+   operation.output_idx = out;
+
+   copy_conv_shape(&operation, poperation);
+
+   operation.input_idx[0] = thames_lower_ensure_nchw_input(subgraph, pinput);
+
+   input = thames_find_tensor(subgraph, operation.input_idx[0]);
+   output = thames_find_tensor(subgraph, out);
+
+   assert(poperation->conv.activation_min <= INT8_MIN);
+   assert(poperation->conv.activation_max >= INT8_MAX);
+
+   assert(output->shape.height == input->shape.height);
+   assert(output->shape.width == input->shape.width);
+
+   tile_fits = thames_conv_schedule(core_info, &operation, input, output);
+   assert(tile_fits);
+
+   operation.scratch_size = conv->tile.range.size;
+
+   util_dynarray_append(&subgraph->operations, operation);
+}
+
 static unsigned
 count_tensors(const struct pipe_ml_operation *poperations, unsigned count)
 {
@@ -388,6 +444,10 @@ thames_lower_graph(struct thames_subgraph *subgraph,
       switch (poperation->type) {
       case PIPE_ML_OPERATION_TYPE_ADD:
          lower_add(subgraph, poperation, out);
+         break;
+
+      case PIPE_ML_OPERATION_TYPE_CONVOLUTION:
+         lower_conv(subgraph, poperation, out);
          break;
 
       default:
