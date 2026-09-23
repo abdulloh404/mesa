@@ -58,12 +58,6 @@
 /* conflict with ObjectLinkingLayer.h */
 #include "util/u_memory.h"
 
-#if DETECT_ARCH_RISCV64 == 1 || DETECT_ARCH_RISCV32 == 1 || DETECT_ARCH_LOONGARCH64 == 1 || (defined(_WIN32) && LLVM_VERSION_MAJOR >= 15)
-/* use ObjectLinkingLayer (JITLINK backend) */
-#define USE_JITLINK
-#endif
-/* else use old RTDyldObjectLinkingLayer (RuntimeDyld backend) */
-
 namespace {
 
 class LPObjectCacheORC : public llvm::ObjectCache {
@@ -341,7 +335,6 @@ LPJit::LPJit() :jit_dylib_count(0) {
    lljit = ExitOnErr(
       LLJITBuilder()
          .setJITTargetMachineBuilder(std::move(JTMB))
-#ifdef USE_JITLINK
          .setObjectLinkingLayerCreator(
 #if LLVM_VERSION_MAJOR >= 21
             /* LLVM 21 removed the Triple argument */
@@ -352,10 +345,9 @@ LPJit::LPJit() :jit_dylib_count(0) {
                return std::make_unique<ObjectLinkingLayer>(
                   ES, ExitOnErr(llvm::jitlink::InProcessMemoryManager::Create()));
             })
-#endif
          .create());
 
-#if defined(USE_JITLINK) && LLVM_VERSION_MAJOR >= 18 && DETECT_OS_LINUX
+#if LLVM_VERSION_MAJOR >= 18 && DETECT_OS_LINUX
    if (gallivm_debug & GALLIVM_DEBUG_SYMBOLS) {
       ExecutionSession &ES = lljit->getExecutionSession();
       ObjectLinkingLayer &OL = dynamic_cast<ObjectLinkingLayer&>(lljit->getObjLinkingLayer());
