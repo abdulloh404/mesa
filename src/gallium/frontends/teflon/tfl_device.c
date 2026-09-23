@@ -1752,9 +1752,9 @@ find_accel_device()
    pipe_loader_accel_probe(devs, n);
 
    for (int i = 0; i < n; i++) {
-      if (strstr("rocket", devs[i]->driver_name) ||
-          strstr("ethosu", devs[i]->driver_name) ||
-          strstr("qaic", devs[i]->driver_name))
+      if (!strcmp(devs[i]->driver_name, "rocket") ||
+          !strcmp(devs[i]->driver_name, "ethosu") ||
+          !strcmp(devs[i]->driver_name, "qaic"))
          device = devs[i];
       else
          pipe_loader_release(&devs[i], 1);
