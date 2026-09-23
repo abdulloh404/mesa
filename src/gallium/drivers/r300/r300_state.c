@@ -15,8 +15,6 @@
 #include "util/u_transfer.h"
 #include "util/u_blend.h"
 
-#include "nir/tgsi_to_nir.h"
-
 #include "util/detect.h"
 
 #include "r300_cb.h"
@@ -1300,27 +1298,21 @@ static void* r300_create_fs_state(struct pipe_context* pipe,
     /* Copy state directly into shader. */
     fs->state = *shader;
 
-    if (fs->state.type == PIPE_SHADER_IR_NIR) {
-        r300_optimize_nir(shader->ir.nir, r300->screen);
+    assert(shader->type == PIPE_SHADER_IR_NIR);
+    r300_optimize_nir(shader->ir.nir, r300->screen);
 
-        /* R300/R400 can not do any kind of control flow, so abort early here. */
-        if (!r300->screen->caps.is_r500) {
-            char *msg = r300_check_control_flow(shader->ir.nir);
-            if (!msg)
-                msg = r300_check_fs_inputs(shader->ir.nir);
-            if (msg && shader->report_compile_error) {
-                fprintf(stderr, "r300 FP: Compiler error: %s\n", msg);
-                ((struct pipe_shader_state *)shader)->error_message = strdup(msg);
-                ralloc_free(shader->ir.nir);
-                FREE(fs);
-                return NULL;
-	    }
+    /* R300/R400 can not do any kind of control flow, so abort early here. */
+    if (!r300->screen->caps.is_r500) {
+        char *msg = r300_check_control_flow(shader->ir.nir);
+        if (!msg)
+            msg = r300_check_fs_inputs(shader->ir.nir);
+        if (msg && shader->report_compile_error) {
+            fprintf(stderr, "r300 FP: Compiler error: %s\n", msg);
+            ((struct pipe_shader_state *)shader)->error_message = strdup(msg);
+            ralloc_free(shader->ir.nir);
+            FREE(fs);
+            return NULL;
         }
-    } else {
-       assert(fs->state.type == PIPE_SHADER_IR_TGSI);
-       /* Convert to NIR. */
-       fs->state.ir.nir = tgsi_to_nir(fs->state.tokens, pipe->screen, false, false);
-       fs->state.type = PIPE_SHADER_IR_NIR;
     }
 
     /* Precompile the fragment shader at creation time to avoid jank at runtime.
@@ -1329,26 +1321,25 @@ static void* r300_create_fs_state(struct pipe_context* pipe,
     struct r300_fragment_program_external_state precompile_state;
     memset(&precompile_state, 0, sizeof(precompile_state));
 
-    if (fs->state.type == PIPE_SHADER_IR_NIR) {
-        /* Record sampler metadata and pick something for the shadow samplers
-         * so that we have somewhat reliable shader stats later. */
-        nir_foreach_function_impl(impl, fs->state.ir.nir) {
-            nir_foreach_block_safe(block, impl) {
-                nir_foreach_instr_safe(instr, block) {
-                    if (instr->type != nir_instr_type_tex)
-                        continue;
-                    nir_tex_instr *tex = nir_instr_as_tex(instr);
+    assert(fs->state.type == PIPE_SHADER_IR_NIR);
+    /* Record sampler metadata and pick something for the shadow samplers
+     * so that we have somewhat reliable shader stats later. */
+    nir_foreach_function_impl(impl, fs->state.ir.nir) {
+        nir_foreach_block_safe(block, impl) {
+            nir_foreach_instr_safe(instr, block) {
+                if (instr->type != nir_instr_type_tex)
+                    continue;
+                nir_tex_instr *tex = nir_instr_as_tex(instr);
 
-                    if (tex->sampler_dim == GLSL_SAMPLER_DIM_2D)
-                        fs->samplers_2d |= 1u << tex->sampler_index;
+                if (tex->sampler_dim == GLSL_SAMPLER_DIM_2D)
+                    fs->samplers_2d |= 1u << tex->sampler_index;
 
-                    if (tex->is_shadow) {
-                        precompile_state.unit[tex->sampler_index].compare_mode_enabled = true;
-                        precompile_state.unit[tex->sampler_index].texture_compare_func = PIPE_FUNC_LESS;
-                    }
-                    precompile_state.sampler_state_count = MAX2(tex->sampler_index + 1,
-                                                                precompile_state.sampler_state_count);
+                if (tex->is_shadow) {
+                    precompile_state.unit[tex->sampler_index].compare_mode_enabled = true;
+                    precompile_state.unit[tex->sampler_index].texture_compare_func = PIPE_FUNC_LESS;
                 }
+                precompile_state.sampler_state_count = MAX2(tex->sampler_index + 1,
+                                                            precompile_state.sampler_state_count);
             }
         }
     }
@@ -2269,11 +2260,7 @@ static void* r300_create_vs_state(struct pipe_context* pipe,
     /* Copy state directly into shader. */
     vs->state = *shader;
 
-    /* Always convert TGSI input to NIR up front */
-    if (vs->state.type == PIPE_SHADER_IR_TGSI) {
-       vs->state.ir.nir = tgsi_to_nir(vs->state.tokens, pipe->screen, false, false);
-       vs->state.type = PIPE_SHADER_IR_NIR;
-    }
+    assert(vs->state.type == PIPE_SHADER_IR_NIR);
 
     if (r300->screen->caps.has_tcl) {
         r300_optimize_nir(vs->state.ir.nir, r300->screen);
