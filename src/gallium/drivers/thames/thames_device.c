@@ -337,6 +337,7 @@ static const struct thames_core_info thames_core_infos[] = {
    {
       .hardware_id = DRM_THAMES_HW_J722S_C7524,
       .device_id = "thames-j722s",
+      .l2_size = 2u * 1024u * 1024u,
    },
 };
 
@@ -375,6 +376,8 @@ thames_ml_device_init(struct thames_ml_device *device,
                       const struct thames_core_info *core_info)
 {
    struct pipe_ml_device *ml_device = &device->base;
+
+   device->core_info = core_info;
 
    ml_device->id = core_info->device_id;
    ml_device->ml_operation_supported = thames_ml_operation_supported;

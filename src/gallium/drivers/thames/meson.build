@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 files_thames = files(
+  'thames_arena.c',
   'thames_device.c',
   'thames_lower.c',
   'thames_ml.c',

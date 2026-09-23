@@ -36,12 +36,15 @@ struct renderonly;
 struct thames_core_info {
    enum drm_thames_hardware_id hardware_id;
    const char *device_id;
+
+   unsigned l2_size;
 };
 
 struct thames_ml_device {
    struct pipe_ml_device base;
 
    struct drm_thames_caps caps;
+   const struct thames_core_info *core_info;
 };
 
 static inline struct thames_ml_device *
