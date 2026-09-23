@@ -113,6 +113,8 @@ struct thames_conv {
    unsigned chunk_pixels;
    unsigned full_chunks;
    unsigned remainder_pixels;
+
+   unsigned tile_pitch;
 };
 
 #define ADD_INPUTS 2u

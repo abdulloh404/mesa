@@ -97,6 +97,7 @@ schedule_pointwise_chunks(const struct thames_core_info *core_info,
    assert(conv->full_chunks >= 1u);
 
    tile_volume = calc_conv_pointwise_tile_volume(operation->ifm.channels, plane_pixels, conv->chunk_pixels);
+   conv->tile_pitch = calc_conv_pointwise_tile_pitch(plane_pixels, conv->chunk_pixels);
    tile_size = tile_volume + THAMES_CONV_TILE_GUARD;
    conv->tile.range.size = tile_size;
 
