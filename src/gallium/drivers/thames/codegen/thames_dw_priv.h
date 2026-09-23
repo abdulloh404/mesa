@@ -137,6 +137,9 @@ void thames_dw_emit_bases(struct thames_emitter *emitter,
 
 void thames_dw_open_units(struct thames_emitter *emitter, const struct dw_chunk *chunk);
 
+void thames_dw_load_weight_bank(struct thames_emitter *emitter,
+                                const struct dw_chunk *chunk, unsigned channels);
+
 void thames_dw_emit_group_setup(struct thames_emitter *emitter);
 
 void thames_dw_emit_run_store_base(struct thames_emitter *emitter);
@@ -156,5 +159,12 @@ void thames_dw_emit_narrow(struct thames_emitter *emitter,
                            const struct dw_chunk *chunk,
                            const struct thames_tensor *input,
                            const struct thames_tensor *output);
+
+void thames_dw_emit_wide(struct thames_emitter *emitter,
+                         const struct thames_subgraph *subgraph,
+                         const struct thames_operation *operation,
+                         const struct dw_chunk *chunk,
+                         const struct thames_tensor *input,
+                         const struct thames_tensor *output);
 
 #endif /* THAMES_DW_PRIV_H */

@@ -24,7 +24,7 @@
 #define DW_WINDOW_ROWS 3u
 
 static void
-dw_channel_columns(struct thames_emitter *emitter,
+dw_channel_columns(struct thames_emitter *emitter, enum dw_walk walk,
                    unsigned channels)
 {
    EMIT(VLD32B(D1, DW_REG_SCALE_BASE, 0x0u, VB3));
@@ -34,10 +34,13 @@ dw_channel_columns(struct thames_emitter *emitter,
    EMIT(VPERM(C2, VBM1, VB3, VBL0));
    EMIT(VPERM(C2, VBM1, VB2, VBL1));
    EMIT(VPERM(C2, VBM3, VB0, VBL2));
+   if (walk == DW_WALK_WIDE)
+      EMIT(VPERM(C2, VBM2, VB0, VBL3));
    thames_emit_nop(emitter, 1u);
 
    EMIT(HWAOPEN(L2, VBL0, VBL0, DW_HWAOPEN_SCALE, MMA0));
-   EMIT(VMVK32(S2, 0x0u, VBL3, 1u));
+   if (walk == DW_WALK_NARROW)
+      EMIT(VMVK32(S2, 0x0u, VBL3, 1u));
    EMIT(HWAOPEN(L2, VBL1, VBL1, DW_HWAOPEN_SHIFT, MMA0));
    {
       EMIT(HWAOPEN(L2, VBL3, VBL2, DW_HWAOPEN_BIAS_LOW, MMA0, 1u));
@@ -66,7 +69,7 @@ emit_narrow_pairs(struct thames_emitter *emitter, const struct dw_chunk *chunk)
 
    loop = thames_emit_position(emitter);
    thames_dw_emit_run_store_base(emitter);
-   dw_channel_columns(emitter, 2u);
+   dw_channel_columns(emitter, DW_WALK_NARROW, 2u);
    thames_dw_emit_body(emitter, chunk);
    thames_dw_emit_group_backedge(emitter);
    EMIT(ADDW_I(D1, DW_REG_PAIR_COUNT, -1, DW_REG_PAIR_COUNT));
@@ -191,6 +194,52 @@ thames_dw_emit_narrow(struct thames_emitter *emitter,
    EMIT(MVKU32(L1, 0x0u, DW_REG_CHUNK_INDEX));
    loop = thames_emit_position(emitter);
    emit_narrow_chunk(emitter, operation, chunk);
+   if (dw_calc_num_chunks(operation) > 1u)
+      thames_dw_emit_chunk_advance(emitter, operation, loop);
+
+   thames_dw_emit_closes(emitter);
+}
+
+static void
+emit_wide_run(struct thames_emitter *emitter, const struct dw_chunk *chunk)
+{
+   thames_dw_emit_run_store_base(emitter);
+   thames_dw_emit_group_setup(emitter);
+   thames_dw_load_weight_bank(emitter, chunk, 1u);
+   dw_channel_columns(emitter, DW_WALK_WIDE, 1u);
+   thames_dw_emit_body(emitter, chunk);
+   thames_dw_emit_group_backedge(emitter);
+   EMIT(SACLOSE(C2, 0x3u));
+}
+
+static void
+emit_wide_chunk(struct thames_emitter *emitter, const struct thames_operation *operation,
+                const struct dw_chunk *chunk)
+{
+   unsigned run;
+
+   thames_units_fill_tile(emitter, chunk->tile_read, chunk->tile_write, chunk->tile_vectors);
+   thames_dw_open_units(emitter, chunk);
+
+   for (run = 0; run < operation->conv.chunk_channels; run++)
+      emit_wide_run(emitter, chunk);
+}
+
+void
+thames_dw_emit_wide(struct thames_emitter *emitter,
+                    const struct thames_subgraph *subgraph,
+                    const struct thames_operation *operation,
+                    const struct dw_chunk *chunk,
+                    const struct thames_tensor *input,
+                    const struct thames_tensor *output)
+{
+   unsigned loop;
+
+   thames_dw_emit_bases(emitter, subgraph, operation, input, output);
+
+   EMIT(MVKU32(L1, 0x0u, DW_REG_CHUNK_INDEX));
+   loop = thames_emit_position(emitter);
+   emit_wide_chunk(emitter, operation, chunk);
    if (dw_calc_num_chunks(operation) > 1u)
       thames_dw_emit_chunk_advance(emitter, operation, loop);
 

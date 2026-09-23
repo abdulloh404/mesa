@@ -97,6 +97,22 @@ thames_dw_emit_run_store_base(struct thames_emitter *emitter)
 }
 
 void
+thames_dw_load_weight_bank(struct thames_emitter *emitter, const struct dw_chunk *chunk,
+                           unsigned channels)
+{
+   const unsigned pushes = channels * chunk->window_height;
+   unsigned i;
+
+   EMIT(UNPROT(0x1u));
+   for (i = 0; i < pushes; i++) {
+      EMIT(VLD32B_SA2_PI(D1, DW_REG_WEIGHT_PANEL, 2, DW_REG_WEIGHT));
+      thames_emit_nop(emitter, THAMES_EMIT_DELAY_LOAD);
+      EMIT(HWALDA(L2, DW_REG_WEIGHT));
+   }
+   EMIT(PROT());
+}
+
+void
 thames_dw_open_units(struct thames_emitter *emitter, const struct dw_chunk *chunk)
 {
    EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, chunk->configs,
@@ -345,6 +361,14 @@ thames_compile_dw(struct thames_subgraph *subgraph,
 
    emitter.buf = kernel;
 
-   thames_dw_emit_narrow(&emitter, subgraph, operation, &chunk, input,
-                         output);
+   switch (dw_choose_walk(operation)) {
+   case DW_WALK_NARROW:
+      thames_dw_emit_narrow(&emitter, subgraph, operation, &chunk, input,
+                            output);
+      break;
+   case DW_WALK_WIDE:
+      thames_dw_emit_wide(&emitter, subgraph, operation, &chunk, input,
+                          output);
+      break;
+   }
 }
