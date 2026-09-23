@@ -19,6 +19,8 @@
 #define THAMES_EMIT_DELAY_LOAD 5u
 #define THAMES_EMIT_DELAY_ALU  1u
 
+#define THAMES_EMIT_FETCH_PACKET_WORDS 16u
+
 struct thames_emitter {
    struct thames_kernel_buffer *buf;
    struct packet_state packet;

@@ -60,6 +60,10 @@ void thames_add_calc_quant(struct thames_add *add,
 
 bool thames_nchw_is_rgb(const struct thames_operation *operation);
 
+void thames_compile_add(struct thames_subgraph *subgraph,
+                        struct thames_operation *operation,
+                        struct thames_kernel_buffer *kernel);
+
 void thames_compile_nchw(struct thames_subgraph *subgraph,
                          struct thames_operation *operation,
                          struct thames_kernel_buffer *kernel);

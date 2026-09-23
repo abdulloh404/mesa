@@ -245,6 +245,7 @@ lower_conversion(struct thames_subgraph *subgraph,
    nchw_tensor = thames_find_tensor(subgraph, nchw_idx);
 
    conversion.ifm = thames_find_tensor(subgraph, input)->shape;
+   conversion.ofm = thames_find_tensor(subgraph, output)->shape;
 
    if (thames_nchw_is_rgb(&conversion))
       calc_rgb_shape(&conversion, nhwc_tensor, nchw_tensor);
@@ -318,6 +319,7 @@ lower_add(struct thames_subgraph *subgraph,
    assert(input1->shape.channels == output->shape.channels);
 
    operation.ifm = input0->shape;
+   operation.ofm = output->shape;
 
    plane_size = output->shape.height * output->shape.width;
    assert(plane_size != 0 && output->shape.channels != 0);

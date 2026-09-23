@@ -122,6 +122,7 @@ struct thames_operation {
    unsigned output_idx;
 
    struct thames_shape ifm;
+   struct thames_shape ofm;
 
    unsigned scratch_size;
 
