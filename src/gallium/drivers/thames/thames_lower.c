@@ -417,6 +417,8 @@ thames_conv_is_supported(const struct thames_core_info *core_info,
    const struct pipe_tensor *weights = poperation->conv.weight_tensor;
    const unsigned kernel_height = weights->dims[1];
    const unsigned kernel_width = weights->dims[2];
+   const bool pointwise = kernel_height == 1u && kernel_width == 1u;
+   const bool three_by_three = kernel_height == 3u && kernel_width == 3u;
    const unsigned strided_height = DIV_ROUND_UP(input->dims[1], poperation->conv.stride_y);
    const unsigned strided_width = DIV_ROUND_UP(input->dims[2], poperation->conv.stride_x);
 
@@ -431,8 +433,8 @@ thames_conv_is_supported(const struct thames_core_info *core_info,
       return false;
    }
 
-   if (kernel_height != 1u || kernel_width != 1u) {
-      DBG("convolution: %ux%u kernel is not 1x1\n", kernel_height, kernel_width);
+   if (!pointwise && !three_by_three) {
+      DBG("convolution: %ux%u kernel is neither 1x1 nor 3x3\n", kernel_height, kernel_width);
       return false;
    }
 
@@ -446,15 +448,22 @@ thames_conv_is_supported(const struct thames_core_info *core_info,
       return false;
    }
 
-   const unsigned plane_pixels = output->dims[1] * output->dims[2];
+   if (pointwise) {
+      const unsigned plane_pixels = output->dims[1] * output->dims[2];
 
-   if (plane_pixels > THAMES_CONV_BLOCK_PIXELS && plane_pixels < 2u * THAMES_CONV_BLOCK_PIXELS) {
-      DBG("convolution: 1x1 output plane of %u pixels is not supported\n", plane_pixels);
+      if (plane_pixels > THAMES_CONV_BLOCK_PIXELS && plane_pixels < 2u * THAMES_CONV_BLOCK_PIXELS) {
+         DBG("convolution: 1x1 output plane of %u pixels is not supported\n", plane_pixels);
+         return false;
+      }
+   }
+
+   if (pointwise && !conv_is_padded_by(poperation, 0u)) {
+      DBG("convolution: 1x1 padding is not zero\n");
       return false;
    }
 
-   if (!conv_is_padded_by(poperation, 0u)) {
-      DBG("convolution: 1x1 padding is not zero\n");
+   if (three_by_three && !conv_is_padded_by(poperation, 1u)) {
+      DBG("convolution: 3x3 stride 1 padding is not one on every side\n");
       return false;
    }
 
