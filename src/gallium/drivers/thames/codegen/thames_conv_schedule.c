@@ -11,6 +11,15 @@
 #include "thames_codegen.h"
 #include "thames_conv_priv.h"
 
+static enum conv_walk
+conv_choose_walk(const struct thames_operation *operation)
+{
+   if (operation->conv.window.height == 1u && operation->conv.window.width == 1u)
+      return CONV_WALK_POINTWISE;
+
+   return CONV_WALK_WINDOWED;
+}
+
 static unsigned
 calc_conv_panel_overread(const struct thames_conv *conv)
 {
@@ -67,6 +76,22 @@ calc_conv_pointwise_chunk_pixels(unsigned input_channels, unsigned plane_pixels,
    return chunk;
 }
 
+static unsigned
+calc_conv_windowed_last_plane_reach(unsigned window_reach, unsigned plane_pixels,
+                                    unsigned pitch)
+{
+   return MAX2(pitch, plane_pixels + window_reach);
+}
+
+static unsigned
+calc_conv_windowed_tile_volume(unsigned input_channels, unsigned window_reach,
+                               unsigned plane_pixels, unsigned pitch)
+{
+   const unsigned last_plane_reach = calc_conv_windowed_last_plane_reach(window_reach, plane_pixels, pitch);
+
+   return ALIGN_POT(pitch * (input_channels - 1u) + last_plane_reach, THAMES_CONV_TILE_ALIGN);
+}
+
 static bool
 conv_chunk_has_stores(const struct thames_conv *conv, unsigned pixels)
 {
@@ -99,12 +124,39 @@ schedule_pointwise_chunks(const struct thames_core_info *core_info,
    tile_volume = calc_conv_pointwise_tile_volume(operation->ifm.channels, plane_pixels, conv->chunk_pixels);
    conv->tile_pitch = calc_conv_pointwise_tile_pitch(plane_pixels, conv->chunk_pixels);
    tile_size = tile_volume + THAMES_CONV_TILE_GUARD;
-   conv->tile.range.size = tile_size;
+   conv->tile.range.size = conv->tile_lead_in + tile_size;
 
    if (conv->remainder_pixels && !conv_chunk_has_stores(conv, conv->remainder_pixels))
       return false;
 
    return conv_chunk_has_stores(conv, conv->chunk_pixels);
+}
+
+static bool
+schedule_windowed_chunks(const struct thames_core_info *core_info,
+                         struct thames_operation *operation, unsigned window_reach,
+                         unsigned plane_pixels)
+{
+   struct thames_conv *conv = &operation->conv;
+   unsigned tile_volume;
+   unsigned tile_size;
+
+   conv->chunk_pixels = plane_pixels;
+   conv->full_chunks = 1u;
+   conv->remainder_pixels = 0u;
+
+   conv->tile_pitch = thames_calc_channel_pitch(plane_pixels);
+
+   tile_volume = calc_conv_windowed_tile_volume(operation->ifm.channels, window_reach, plane_pixels, conv->tile_pitch);
+   tile_size = tile_volume + THAMES_CONV_TILE_GUARD;
+
+   conv->tile_lead_in = ALIGN_POT(window_reach, THAMES_CONV_TILE_ALIGN);
+   conv->tile.range.size = conv->tile_lead_in + tile_size;
+
+   if (!conv_chunk_has_stores(conv, plane_pixels))
+      return false;
+
+   return tile_volume < core_info->conv_tile_budget;
 }
 
 bool
@@ -117,6 +169,8 @@ thames_conv_schedule(const struct thames_core_info *core_info,
    const unsigned plane_pixels = output->shape.height * output->shape.width;
    unsigned panel_size;
 
+   conv->walk = conv_choose_walk(operation);
+
    conv->taps = conv->window.height * conv->window.width * operation->ifm.channels;
 
    conv->input_banks = DIV_ROUND_UP(conv->taps, THAMES_CONV_BANK_ROWS);
@@ -127,7 +181,21 @@ thames_conv_schedule(const struct thames_core_info *core_info,
    panel_size = conv->panel_rows * conv->panel_pitch + calc_conv_panel_overread(conv);
    conv->panel_size = ALIGN_POT(panel_size, THAMES_VECTOR_SIZE);
 
-   assert(conv->padding.top == 0u && conv->padding.bottom == 0u);
-   assert(conv->padding.left == 0u && conv->padding.right == 0u);
-   return schedule_pointwise_chunks(core_info, operation, plane_pixels);
+   switch (conv->walk) {
+   case CONV_WALK_POINTWISE:
+      assert(conv->padding.top == 0u && conv->padding.bottom == 0u);
+      assert(conv->padding.left == 0u && conv->padding.right == 0u);
+      return schedule_pointwise_chunks(core_info, operation, plane_pixels);
+
+   case CONV_WALK_WINDOWED: {
+      const unsigned row_pitch = thames_tensor_get_row_pitch(input);
+      const unsigned window_reach = conv_calc_window_reach(operation, row_pitch);
+
+      assert(conv->padding.top == 1u && conv->padding.bottom == 1u);
+      assert(conv->padding.left == 1u && conv->padding.right == 1u);
+      return schedule_windowed_chunks(core_info, operation, window_reach, plane_pixels);
+   }
+   }
+
+   UNREACHABLE("Unknown conv walk");
 }

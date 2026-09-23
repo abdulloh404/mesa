@@ -95,6 +95,11 @@ struct thames_block {
    struct thames_address_range range;
 };
 
+enum conv_walk {
+   CONV_WALK_POINTWISE,
+   CONV_WALK_WINDOWED,
+};
+
 struct thames_conv {
    struct thames_window window;
    struct thames_padding padding;
@@ -102,9 +107,12 @@ struct thames_conv {
 
    struct thames_block panel;
 
+   unsigned tile_lead_in;
    struct thames_block tile;
 
    unsigned taps;
+
+   enum conv_walk walk;
 
    unsigned input_banks;
    unsigned channel_groups;

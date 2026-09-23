@@ -127,6 +127,12 @@ conv_count_tile_planes(const struct thames_operation *operation)
 }
 
 static inline unsigned
+conv_calc_window_reach(const struct thames_operation *operation, unsigned input_row_pitch)
+{
+   return operation->conv.padding.top * input_row_pitch + operation->conv.padding.left;
+}
+
+static inline unsigned
 conv_calc_pixel_blocks(unsigned pixels)
 {
    return DIV_ROUND_UP(pixels, THAMES_CONV_BLOCK_PIXELS);

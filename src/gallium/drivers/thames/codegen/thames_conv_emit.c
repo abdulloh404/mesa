@@ -397,6 +397,7 @@ thames_compile_conv(struct thames_subgraph *subgraph,
                     struct thames_operation *operation,
                     struct thames_kernel_buffer *kernel)
 {
+   struct thames_conv *conv = &operation->conv;
    const struct thames_tensor *input;
    const struct thames_tensor *output;
    struct thames_emitter emitter = {0};
@@ -416,5 +417,6 @@ thames_compile_conv(struct thames_subgraph *subgraph,
 
    emit_bases(&emitter, subgraph, operation, input, output);
 
-   thames_conv_emit_pointwise(&emitter, subgraph, operation, chunks);
+   if (conv->walk == CONV_WALK_POINTWISE)
+      thames_conv_emit_pointwise(&emitter, subgraph, operation, chunks);
 }
