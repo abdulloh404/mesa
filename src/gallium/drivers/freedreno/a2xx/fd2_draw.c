@@ -456,8 +456,15 @@ fd2_clear_fast(struct fd_context *ctx, unsigned buffers,
    if (!is_a20x(ctx->screen))
       return false;
 
-   if (buffers & PIPE_CLEAR_COLOR)
-      color_size = util_format_get_blocksizebits(format) == 32;
+   if (buffers & PIPE_CLEAR_COLOR) {
+      unsigned bits = util_format_get_blocksizebits(format);
+
+      /* clear_fast() repeats one 32 bit pattern */
+      if (bits != 16 && bits != 32)
+         return false;
+
+      color_size = bits == 32;
+   }
 
    if (buffers & (PIPE_CLEAR_DEPTH | PIPE_CLEAR_STENCIL)) {
       /* no fast clear when clearing only one component of depth+stencil buffer */
