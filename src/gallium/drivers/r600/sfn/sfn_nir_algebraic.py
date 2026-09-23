@@ -50,6 +50,16 @@ lower_alu = [
    (('seq', ('fadd', 'a', 'b'), 0.0), ('seq', 'a', ('fneg', 'b'))),
    (('sne', ('fadd', 'a', 'b'), 0.0), ('sne', 'a', ('fneg', 'b'))),
 
+   (('fge', ('fadd', 'a', 'b'), 0.0), ('fge', 'a', ('fneg', 'b'))),
+   (('fge', 0.0, ('fadd', 'a', 'b')), ('fge', ('fneg', 'b'), 'a')),
+   (('feq', ('fadd', 'a', 'b'), 0.0), ('feq', 'a', ('fneg', 'b'))),
+   (('fneu', ('fadd', 'a', 'b'), 0.0), ('fneu', 'a', ('fneg', 'b'))),
+
+   (('slt', ('fsub', 'a', 'b'), 0.0), ('slt', 'a', 'b')),
+   (('sge', ('fsub', 'a', 'b'), 0.0), ('sge', 'a', 'b')),
+   (('seq', ('fsub', 'a', 'b'), 0.0), ('seq', 'a', 'b')),
+   (('sne', ('fsub', 'a', 'b'), 0.0), ('sne', 'a', 'b')),
+
    (('fadd_rtne', 'a', 'b'), ('fadd', 'a', 'b')),
 ]
 

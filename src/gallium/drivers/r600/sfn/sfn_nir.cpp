@@ -625,6 +625,7 @@ optimize_once(nir_shader *shader)
    NIR_PASS(progress, shader, nir_opt_algebraic);
    if (shader->options->has_bitfield_select)
       NIR_PASS(progress, shader, nir_opt_generate_bfi);
+   NIR_PASS(progress, shader, nir_opt_reassociate_matrix_mul);
    NIR_PASS(progress, shader, nir_opt_constant_folding);
    NIR_PASS(progress, shader, nir_opt_copy_prop_vars);
    NIR_PASS(progress, shader, nir_opt_remove_phis);
@@ -654,6 +655,8 @@ optimize_once(nir_shader *shader)
    NIR_PASS(progress, shader, nir_opt_dce);
    NIR_PASS(progress, shader, nir_opt_undef);
    NIR_PASS(progress, shader, nir_opt_loop_unroll);
+   if (shader->info.stage == MESA_SHADER_FRAGMENT)
+      NIR_PASS(progress, shader, nir_opt_move_discards_to_top);
    NIR_PASS(progress, shader, r600_sfn_lower_alu);
    return progress;
 }
