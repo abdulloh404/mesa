@@ -251,7 +251,7 @@ i915_init_shader_caps(struct i915_screen *is)
 
    draw_init_shader_caps(caps);
 
-   caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
+   caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
    /* mesa/st requires that this cap is the same across stages, and the FS
     * can't do ints.
     */
