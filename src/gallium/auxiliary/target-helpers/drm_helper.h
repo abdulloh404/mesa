@@ -54,6 +54,7 @@ const struct drm_driver_descriptor descriptor_name = {         \
 #undef GALLIUM_ROCKET
 #undef GALLIUM_ETHOSU
 #undef GALLIUM_EARTHQAIC
+#undef GALLIUM_THAMES
 #endif
 
 #ifdef GALLIUM_I915
@@ -502,6 +503,25 @@ DRM_DRIVER_DESCRIPTOR(qaic, NULL, 0)
 
 #else
 DRM_DRIVER_DESCRIPTOR_STUB(qaic)
+#endif
+
+#ifdef GALLIUM_THAMES
+#include "thames/drm/thames_drm_public.h"
+
+static struct pipe_screen *
+pipe_thames_create_screen(int fd, const struct pipe_screen_config *config)
+{
+   /* Not wrapped with debug_screen_wrap(), as none of the debug screens
+    * forward get_ml_device() or get_screen_fd(), both of which this driver
+    * needs.
+    */
+   return thames_drm_screen_create(fd, config);
+}
+
+DRM_DRIVER_DESCRIPTOR(thames, NULL, 0)
+
+#else
+DRM_DRIVER_DESCRIPTOR_STUB(thames)
 #endif
 
 #ifdef GALLIUM_KMSRO
