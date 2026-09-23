@@ -2383,9 +2383,7 @@ get_texel_buffer_copy_gs(const nir_shader_compiler_options *options)
 
       /* gl_Layer from push constants */
       nir_def *layer =
-         nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0),
-                                .base = TEXEL_BUFFER_COPY_GS_LAYER_PC_OFFSET,
-                                .range = 4);
+         nir_load_push_constant_imm(&b, 1, 32, TEXEL_BUFFER_COPY_GS_LAYER_PC_OFFSET);
       nir_store_var(&b, gs_out_layer, layer, 0x1);
 
       nir_emit_vertex(&b, 0);
@@ -2460,21 +2458,15 @@ get_texel_buffer_copy_fs(const nir_shader_compiler_options *options,
     * texel buffer.
     */
    nir_def *box =
-      nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0),
-                             .base = TEXEL_BUFFER_COPY_FS_BOX_PC_OFFSET,
-                             .range = 16);
+      nir_load_push_constant_imm(&b, 4, 32, TEXEL_BUFFER_COPY_FS_BOX_PC_OFFSET);
 
    /* Load the buffer stride (this comes in texel units) */
    nir_def *stride =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0),
-                             .base = TEXEL_BUFFER_COPY_FS_STRIDE_PC_OFFSET,
-                             .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, TEXEL_BUFFER_COPY_FS_STRIDE_PC_OFFSET);
 
    /* Load the buffer offset (this comes in texel units) */
    nir_def *offset =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0),
-                             .base = TEXEL_BUFFER_COPY_FS_OFFSET_PC_OFFSET,
-                             .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, TEXEL_BUFFER_COPY_FS_OFFSET_PC_OFFSET);
 
    nir_def *coord = nir_f2i32(&b, load_frag_coord(&b));
 
@@ -3738,10 +3730,10 @@ static nir_def *
 gen_tex_coords(nir_builder *b)
 {
    nir_def *tex_box =
-      nir_load_push_constant(b, 4, 32, nir_imm_int(b, 0), .base = 0, .range = 16);
+      nir_load_push_constant_imm(b, 4, 32, 0);
 
    nir_def *tex_z =
-      nir_load_push_constant(b, 1, 32, nir_imm_int(b, 0), .base = 16, .range = 4);
+      nir_load_push_constant_imm(b, 1, 32, 16);
 
    nir_def *vertex_id = nir_load_vertex_id(b);
 

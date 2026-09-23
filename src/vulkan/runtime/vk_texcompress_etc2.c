@@ -431,8 +431,8 @@ etc2_build_shader(struct vk_device *dev, const struct nir_shader_compiler_option
 {
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, nir_options, "meta_decode_etc");
 
-   nir_def *consts = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
-   nir_def *consts2 = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 16, .range = 4);
+   nir_def *consts = nir_load_push_constant_imm(&b, 4, 32, 0);
+   nir_def *consts2 = nir_load_push_constant_imm(&b, 1, 32, 16);
    nir_def *offset = nir_channels(&b, consts, 7);
    nir_def *format = nir_channel(&b, consts, 3);
    nir_def *image_type = nir_channel(&b, consts2, 0);
@@ -445,9 +445,9 @@ etc2_build_shader_indirect(struct vk_device *dev, const struct nir_shader_compil
 {
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, nir_options, "meta_decode_etc_indirect");
 
-   nir_def *indirect_addr = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 0, .range = 8);
-   nir_def *format = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 8), .range = 12);
-   nir_def *image_type = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 12), .range = 16);
+   nir_def *indirect_addr = nir_load_push_constant_imm(&b, 1, 64, 0);
+   nir_def *format = nir_load_push_constant_imm(&b, 1, 32, 8);
+   nir_def *image_type = nir_load_push_constant_imm(&b, 1, 32, 12);
 
    nir_def *offset = nir_build_load_global(
       &b, 3, 32, nir_iadd_imm(&b, indirect_addr, offsetof(VkCopyMemoryToImageIndirectCommandKHR, imageOffset)));

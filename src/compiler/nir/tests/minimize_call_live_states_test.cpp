@@ -30,7 +30,7 @@ nir_minimize_call_live_states_test::run_pass()
 
 TEST_F(nir_minimize_call_live_states_test, no_live_states)
 {
-   nir_def *callee = nir_load_push_constant(b, 1, 32, nir_imm_int(b, 0));
+   nir_def *callee = nir_load_push_constant_imm(b, 1, 32, 0);
    nir_build_indirect_call(b, indirect_decl, callee, 0, NULL);
 
    run_pass();
@@ -59,9 +59,9 @@ TEST_F(nir_minimize_call_live_states_test, no_live_states)
 
 TEST_F(nir_minimize_call_live_states_test, life_intrinsics)
 {
-   nir_def *callee = nir_load_push_constant(b, 1, 32, nir_imm_int(b, 0));
+   nir_def *callee = nir_load_push_constant_imm(b, 1, 32, 0);
 
-   nir_def *v1 = nir_load_push_constant(b, 1, 64, nir_imm_int(b, 8));
+   nir_def *v1 = nir_load_push_constant_imm(b, 1, 64, 8);
    nir_def *v2 = nir_load_global(b, 3, 32, v1);
    nir_def *v3 = nir_load_global_constant(b, 1, 32, v1);
 
@@ -109,7 +109,7 @@ TEST_F(nir_minimize_call_live_states_test, life_intrinsics)
 
 TEST_F(nir_minimize_call_live_states_test, life_alu)
 {
-   nir_def *callee = nir_load_push_constant(b, 1, 32, nir_imm_int(b, 0));
+   nir_def *callee = nir_load_push_constant_imm(b, 1, 32, 0);
 
    nir_def *v1 = nir_iadd_imm(b, callee, 1);
    nir_def *v2 = nir_vec3(b, callee, callee, callee);
@@ -158,9 +158,9 @@ TEST_F(nir_minimize_call_live_states_test, life_alu)
 
 TEST_F(nir_minimize_call_live_states_test, call_inside_if)
 {
-   nir_def *callee = nir_load_push_constant(b, 1, 32, nir_imm_int(b, 0));
+   nir_def *callee = nir_load_push_constant_imm(b, 1, 32, 0);
 
-   nir_def *value = nir_load_push_constant(b, 1, 32, nir_imm_int(b, 4));
+   nir_def *value = nir_load_push_constant_imm(b, 1, 32, 4);
 
    nir_def *v1 = nir_iadd_imm(b, value, 1);
 
@@ -224,13 +224,13 @@ TEST_F(nir_minimize_call_live_states_test, call_inside_if)
 
 TEST_F(nir_minimize_call_live_states_test, call_inside_loop)
 {
-   nir_def *addr = nir_load_push_constant(b, 1, 64, nir_imm_int(b, 0));
+   nir_def *addr = nir_load_push_constant_imm(b, 1, 64, 0);
    nir_def *index = nir_channel(b, nir_load_ray_launch_id(b), 0);
    addr = nir_iadd(b, addr, nir_u2u64(b, nir_imul_imm(b, index, 4)));
 
    nir_def *callee = nir_load_global_constant(b, 1, 32, addr);
 
-   nir_def *value = nir_load_push_constant(b, 1, 32, nir_imm_int(b, 4));
+   nir_def *value = nir_load_push_constant_imm(b, 1, 32, 4);
    nir_def *v1 = nir_iadd_imm(b, value, 1);
 
    nir_push_loop(b);

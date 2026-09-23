@@ -310,10 +310,9 @@ static_assert((offsetof(struct panvk_compute_sysvals, desc) % FAU_WORD_SIZE) ==
                     ((__base) + (__range) - 1) / FAU_WORD_SIZE)
 
 #define load_sysval(__b, __ptype, __bitsz, __name)                             \
-   nir_load_push_constant(                                                     \
+   nir_load_push_constant_imm(                                                 \
       __b, sysval_size(__ptype, __name) / ((__bitsz) / 8), __bitsz,            \
-      nir_imm_int(__b, sysval_offset(__ptype, __name)),                        \
-      .base = SYSVALS_PUSH_CONST_BASE)
+      sysval_offset(__ptype, __name) + SYSVALS_PUSH_CONST_BASE)
 
 #define load_sysval_entry(__b, __ptype, __bitsz, __name, __dyn_idx)            \
    nir_load_push_constant(                                                     \

@@ -264,17 +264,17 @@ build_occlusion_query_shader(uint64_t enabled_rb_mask, uint32_t max_render_backe
    nir_variable *end = nir_local_variable_create(b.impl, glsl_uint64_t_type(), "end");
    nir_variable *available = nir_local_variable_create(b.impl, glsl_bool_type(), "available");
 
-   nir_def *addrs = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
+   nir_def *addrs = nir_load_push_constant_imm(&b, 4, 32, 0);
    nir_def *src_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0x3));
    nir_def *dst_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0xc));
 
-   nir_def *flags = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 16), .range = 20);
+   nir_def *flags = nir_load_push_constant_imm(&b, 1, 32, 16);
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 1);
 
    nir_def *input_stride = nir_imm_int(&b, max_render_backends * 16);
    nir_def *input_base = nir_imul(&b, input_stride, global_id);
-   nir_def *output_stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 20), .range = 24);
+   nir_def *output_stride = nir_load_push_constant_imm(&b, 1, 32, 20);
    nir_def *output_base = nir_imul(&b, output_stride, global_id);
 
    nir_store_var(&b, result, nir_imm_int64(&b, 0), 0x1);
@@ -522,14 +522,14 @@ build_pipeline_statistics_query_shader(uint32_t pipelinestat_block_size, bool em
    nir_variable *result = nir_local_variable_create(b.impl, glsl_int64_t_type(), "result");
    nir_variable *available = nir_local_variable_create(b.impl, glsl_bool_type(), "available");
 
-   nir_def *addrs = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
+   nir_def *addrs = nir_load_push_constant_imm(&b, 4, 32, 0);
    nir_def *src_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0x3));
    nir_def *dst_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0xc));
 
-   nir_def *flags = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 16), .range = 20);
-   nir_def *stats_mask = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 24), .range = 28);
-   nir_def *avail_offset = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 28), .range = 32);
-   nir_def *uses_emulated_queries = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 32), .range = 36);
+   nir_def *flags = nir_load_push_constant_imm(&b, 1, 32, 16);
+   nir_def *stats_mask = nir_load_push_constant_imm(&b, 1, 32, 24);
+   nir_def *avail_offset = nir_load_push_constant_imm(&b, 1, 32, 28);
+   nir_def *uses_emulated_queries = nir_load_push_constant_imm(&b, 1, 32, 32);
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 1);
 
@@ -538,7 +538,7 @@ build_pipeline_statistics_query_shader(uint32_t pipelinestat_block_size, bool em
                 nir_imm_int(&b, pipelinestat_block_size * 2));
    nir_def *input_base = nir_imul(&b, input_stride, global_id);
 
-   nir_def *output_stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 20), .range = 24);
+   nir_def *output_stride = nir_load_push_constant_imm(&b, 1, 32, 20);
    nir_def *output_base = nir_imul(&b, output_stride, global_id);
 
    avail_offset = nir_iadd(&b, avail_offset, nir_imul_imm(&b, global_id, 4));
@@ -909,10 +909,10 @@ build_tfb_query_shader()
    nir_store_var(&b, result, nir_replicate(&b, nir_imm_int64(&b, 0), 2), 0x3);
    nir_store_var(&b, available, nir_imm_false(&b), 0x1);
 
-   nir_def *flags = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 16), .range = 20);
+   nir_def *flags = nir_load_push_constant_imm(&b, 1, 32, 16);
 
    /* Load resources. */
-   nir_def *addrs = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
+   nir_def *addrs = nir_load_push_constant_imm(&b, 4, 32, 0);
    nir_def *src_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0x3));
    nir_def *dst_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0xc));
 
@@ -922,7 +922,7 @@ build_tfb_query_shader()
    /* Compute src/dst strides. */
    nir_def *input_stride = nir_imm_int(&b, 32);
    nir_def *input_base = nir_imul(&b, input_stride, global_id);
-   nir_def *output_stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 20), .range = 24);
+   nir_def *output_stride = nir_load_push_constant_imm(&b, 1, 32, 20);
    nir_def *output_base = nir_imul(&b, output_stride, global_id);
 
    /* Load data from the query pool. */
@@ -1146,10 +1146,10 @@ build_timestamp_query_shader()
    nir_store_var(&b, result, nir_imm_int64(&b, 0), 0x1);
    nir_store_var(&b, available, nir_imm_false(&b), 0x1);
 
-   nir_def *flags = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 16), .range = 20);
+   nir_def *flags = nir_load_push_constant_imm(&b, 1, 32, 16);
 
    /* Load resources. */
-   nir_def *addrs = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
+   nir_def *addrs = nir_load_push_constant_imm(&b, 4, 32, 0);
    nir_def *src_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0x3));
    nir_def *dst_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0xc));
 
@@ -1159,7 +1159,7 @@ build_timestamp_query_shader()
    /* Compute src/dst strides. */
    nir_def *input_stride = nir_imm_int(&b, 8);
    nir_def *input_base = nir_imul(&b, input_stride, global_id);
-   nir_def *output_stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 20), .range = 24);
+   nir_def *output_stride = nir_load_push_constant_imm(&b, 1, 32, 20);
    nir_def *output_base = nir_imul(&b, output_stride, global_id);
 
    /* Load data from the query pool. */
@@ -1288,10 +1288,10 @@ build_pg_query_shader()
    nir_store_var(&b, result, nir_imm_int64(&b, 0), 0x1);
    nir_store_var(&b, available, nir_imm_false(&b), 0x1);
 
-   nir_def *flags = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 16), .range = 20);
+   nir_def *flags = nir_load_push_constant_imm(&b, 1, 32, 16);
 
    /* Load resources. */
-   nir_def *addrs = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
+   nir_def *addrs = nir_load_push_constant_imm(&b, 4, 32, 0);
    nir_def *src_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0x3));
    nir_def *dst_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0xc));
 
@@ -1299,13 +1299,13 @@ build_pg_query_shader()
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 1);
 
    /* Determine if the query pool uses emulated queries for NGG. */
-   nir_def *uses_emulated_queries = nir_i2b(&b, nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 32), .range = 36));
+   nir_def *uses_emulated_queries = nir_i2b(&b, nir_load_push_constant_imm(&b, 1, 32, 32));
 
    /* Compute src/dst strides. */
    nir_def *input_stride =
       nir_bcsel(&b, uses_emulated_queries, nir_imm_int(&b, RADV_PGQ_STRIDE_EMU), nir_imm_int(&b, RADV_PGQ_STRIDE));
    nir_def *input_base = nir_imul(&b, input_stride, global_id);
-   nir_def *output_stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 20), .range = 24);
+   nir_def *output_stride = nir_load_push_constant_imm(&b, 1, 32, 20);
    nir_def *output_base = nir_imul(&b, output_stride, global_id);
 
    /* Load data from the query pool. */
@@ -1561,10 +1561,10 @@ build_ms_prim_gen_query_shader()
    nir_store_var(&b, result, nir_imm_int64(&b, 0), 0x1);
    nir_store_var(&b, available, nir_imm_false(&b), 0x1);
 
-   nir_def *flags = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 16), .range = 20);
+   nir_def *flags = nir_load_push_constant_imm(&b, 1, 32, 16);
 
    /* Load resources. */
-   nir_def *addrs = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
+   nir_def *addrs = nir_load_push_constant_imm(&b, 4, 32, 0);
    nir_def *src_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0x3));
    nir_def *dst_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0xc));
 
@@ -1573,7 +1573,7 @@ build_ms_prim_gen_query_shader()
 
    /* Compute src/dst strides. */
    nir_def *input_base = nir_imul_imm(&b, global_id, 16);
-   nir_def *output_stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 20), .range = 24);
+   nir_def *output_stride = nir_load_push_constant_imm(&b, 1, 32, 20);
    nir_def *output_base = nir_imul(&b, output_stride, global_id);
 
    /* Load data from the query pool. */

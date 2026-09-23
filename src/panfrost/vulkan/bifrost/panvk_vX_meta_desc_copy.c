@@ -34,9 +34,9 @@ struct pan_nir_desc_copy_info {
 };
 
 #define get_input_field(b, name)                                               \
-   nir_load_push_constant(                                                     \
+   nir_load_push_constant_imm(                                                 \
       b, 1, sizeof(((struct pan_nir_desc_copy_info *)0)->name) * 8,            \
-      nir_imm_int(b, offsetof(struct pan_nir_desc_copy_info, name)))
+      offsetof(struct pan_nir_desc_copy_info, name))
 
 static nir_def *
 get_array_entry(nir_builder *b, unsigned array_offset, unsigned array_size,
@@ -49,9 +49,9 @@ get_array_entry(nir_builder *b, unsigned array_offset, unsigned array_size,
 
    /* First we populate a lookup table covering the whole array. */
    for (unsigned i = 0; i < array_size; i++) {
-      lut[i] = nir_load_push_constant(
+      lut[i] = nir_load_push_constant_imm(
          b, 1, array_stride * 8,
-         nir_imm_int(b, (i * array_stride) + array_offset));
+         (i * array_stride) + array_offset);
    }
 
    /* Then we test each bit in the index starting from the MSB of the biggest

@@ -160,8 +160,8 @@ radv_meta_nir_build_blit_vertex_shader()
 
    nir_store_var(&b, pos_out, outvec, 0xf);
 
-   nir_def *src_box = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
-   nir_def *src0_z = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 16, .range = 4);
+   nir_def *src_box = nir_load_push_constant_imm(&b, 4, 32, 0);
+   nir_def *src0_z = nir_load_push_constant_imm(&b, 1, 32, 16);
 
    nir_def *vertex_id = nir_load_vertex_id_zero_base(&b);
 
@@ -298,7 +298,7 @@ radv_meta_nir_build_blit2d_vertex_shader()
    nir_def *outvec = nir_gen_rect_vertices(&b, NULL, NULL);
    nir_store_var(&b, pos_out, outvec, 0xf);
 
-   nir_def *src_box = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
+   nir_def *src_box = nir_load_push_constant_imm(&b, 4, 32, 0);
    nir_def *vertex_id = nir_load_vertex_id_zero_base(&b);
 
    /* vertex 0 - src_x, src_y */
@@ -332,7 +332,7 @@ radv_meta_nir_build_blit2d_texel_fetch(nir_builder *b, uint32_t binding, nir_def
    sampler->data.binding = binding;
 
    if (is_3d) {
-      nir_def *layer = nir_load_push_constant(b, 1, 32, nir_imm_int(b, 0), .base = 16, .range = 4);
+      nir_def *layer = nir_load_push_constant_imm(b, 1, 32, 16);
 
       nir_def *chans[3];
       chans[0] = nir_channel(b, tex_pos, 0);
@@ -355,7 +355,7 @@ radv_meta_nir_build_blit2d_buffer_fetch(nir_builder *b, uint32_t binding, nir_de
    sampler->data.descriptor_set = 0;
    sampler->data.binding = 0;
 
-   nir_def *width = nir_load_push_constant(b, 1, 32, nir_imm_int(b, 0), .base = 16, .range = 4);
+   nir_def *width = nir_load_push_constant_imm(b, 1, 32, 16);
 
    nir_def *pos_x = nir_channel(b, tex_pos, 0);
    nir_def *pos_y = nir_channel(b, tex_pos, 1);
@@ -492,8 +492,8 @@ radv_meta_nir_build_itob_compute_shader(bool is_3d)
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, is_3d ? 3 : 2);
 
-   nir_def *offset = nir_load_push_constant(&b, is_3d ? 3 : 2, 32, nir_imm_int(&b, 0), .range = is_3d ? 12 : 8);
-   nir_def *stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 12), .range = 16);
+   nir_def *offset = nir_load_push_constant_imm(&b, is_3d ? 3 : 2, 32, 0);
+   nir_def *stride = nir_load_push_constant_imm(&b, 1, 32, 12);
 
    nir_def *img_coord = nir_iadd(&b, global_id, offset);
    nir_def *outval =
@@ -532,8 +532,8 @@ radv_meta_nir_build_btoi_compute_shader(bool is_3d)
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, is_3d ? 3 : 2);
 
-   nir_def *offset = nir_load_push_constant(&b, is_3d ? 3 : 2, 32, nir_imm_int(&b, 0), .range = is_3d ? 12 : 8);
-   nir_def *stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 12), .range = 16);
+   nir_def *offset = nir_load_push_constant_imm(&b, is_3d ? 3 : 2, 32, 0);
+   nir_def *stride = nir_load_push_constant_imm(&b, 1, 32, 12);
 
    nir_def *pos_x = nir_channel(&b, global_id, 0);
    nir_def *pos_y = nir_channel(&b, global_id, 1);
@@ -579,8 +579,8 @@ radv_meta_nir_build_itoi_compute_shader(bool src_3d, bool dst_3d, uint32_t sampl
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, (src_3d || dst_3d) ? 3 : 2);
 
-   nir_def *src_offset = nir_load_push_constant(&b, src_3d ? 3 : 2, 32, nir_imm_int(&b, 0), .range = src_3d ? 12 : 8);
-   nir_def *dst_offset = nir_load_push_constant(&b, dst_3d ? 3 : 2, 32, nir_imm_int(&b, 12), .range = dst_3d ? 24 : 20);
+   nir_def *src_offset = nir_load_push_constant_imm(&b, src_3d ? 3 : 2, 32, 0);
+   nir_def *dst_offset = nir_load_push_constant_imm(&b, dst_3d ? 3 : 2, 32, 12);
 
    nir_def *src_coord = nir_iadd(&b, global_id, src_offset);
    nir_deref_instr *input_img_deref = nir_build_deref_var(&b, input_img);
@@ -627,8 +627,8 @@ radv_meta_nir_build_cleari_compute_shader(bool is_3d, uint32_t samples)
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 2);
 
-   nir_def *clear_val = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
-   nir_def *layer = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 16), .range = 20);
+   nir_def *clear_val = nir_load_push_constant_imm(&b, 4, 32, 0);
+   nir_def *layer = nir_load_push_constant_imm(&b, 1, 32, 16);
 
    nir_def *comps[4];
    comps[0] = nir_channel(&b, global_id, 0);
@@ -660,8 +660,8 @@ radv_meta_nir_build_cleari_96bit_compute_shader()
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 2);
 
-   nir_def *clear_val = nir_load_push_constant(&b, 3, 32, nir_imm_int(&b, 0), .range = 12);
-   nir_def *stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 12), .range = 16);
+   nir_def *clear_val = nir_load_push_constant_imm(&b, 3, 32, 0);
+   nir_def *stride = nir_load_push_constant_imm(&b, 1, 32, 12);
 
    nir_def *global_x = nir_channel(&b, global_id, 0);
    nir_def *global_y = nir_channel(&b, global_id, 1);
@@ -692,7 +692,7 @@ radv_meta_nir_build_clear_color_shaders(struct nir_shader **out_vs, struct nir_s
    nir_variable *vs_out_pos = nir_variable_create(vs_b.shader, nir_var_shader_out, position_type, "gl_Position");
    vs_out_pos->data.location = VARYING_SLOT_POS;
 
-   nir_def *in_color_load = nir_load_push_constant(&fs_b, 4, 32, nir_imm_int(&fs_b, 0), .range = 16);
+   nir_def *in_color_load = nir_load_push_constant_imm(&fs_b, 4, 32, 0);
 
    nir_variable *fs_out_color = nir_variable_create(fs_b.shader, nir_var_shader_out, color_type, "f_color");
    fs_out_color->data.location = FRAG_RESULT_DATA0 + frag_output;
@@ -726,7 +726,7 @@ radv_meta_nir_build_clear_depthstencil_vertex_shader()
    nir_variable *vs_out_pos = nir_variable_create(vs_b.shader, nir_var_shader_out, position_out_type, "gl_Position");
    vs_out_pos->data.location = VARYING_SLOT_POS;
 
-   nir_def *z = nir_load_push_constant(&vs_b, 1, 32, nir_imm_int(&vs_b, 0), .range = 4);
+   nir_def *z = nir_load_push_constant_imm(&vs_b, 1, 32, 0);
 
    nir_def *outvec = nir_gen_rect_vertices(&vs_b, z, NULL);
    nir_store_var(&vs_b, vs_out_pos, outvec, 0xf);
@@ -755,7 +755,7 @@ radv_meta_nir_build_clear_htile_mask_shader()
    nir_def *offset = nir_imul_imm(&b, global_id, 16);
    offset = nir_channel(&b, offset, 0);
 
-   nir_def *constants = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
+   nir_def *constants = nir_load_push_constant_imm(&b, 4, 32, 0);
    nir_def *va = nir_pack_64_2x32(&b, nir_channels(&b, constants, 0x3));
    va = nir_iadd(&b, va, nir_u2u64(&b, offset));
 
@@ -788,7 +788,7 @@ radv_meta_nir_build_clear_dcc_comp_to_single_shader(bool is_msaa)
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 3);
 
    /* Load the dimensions in pixels of a block that gets compressed to one DCC byte. */
-   nir_def *dcc_block_size = nir_load_push_constant(&b, 2, 32, nir_imm_int(&b, 0), .range = 8);
+   nir_def *dcc_block_size = nir_load_push_constant_imm(&b, 2, 32, 0);
 
    /* Compute the coordinates. */
    nir_def *coord = nir_trim_vector(&b, global_id, 2);
@@ -801,7 +801,7 @@ radv_meta_nir_build_clear_dcc_comp_to_single_shader(bool is_msaa)
    output_img->data.binding = 0;
 
    /* Load the clear color values. */
-   nir_def *clear_values = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 8), .range = 24);
+   nir_def *clear_values = nir_load_push_constant_imm(&b, 4, 32, 8);
 
    nir_def *data = nir_vec4(&b, nir_channel(&b, clear_values, 0), nir_channel(&b, clear_values, 1),
                             nir_channel(&b, clear_values, 2), nir_channel(&b, clear_values, 3));
@@ -825,16 +825,16 @@ radv_meta_nir_build_copy_vrs_htile_shader(enum amd_gfx_level gfx_level, uint32_t
    /* Get coordinates. */
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 2);
 
-   nir_def *addr = nir_load_push_constant(&b, 2, 32, nir_imm_int(&b, 0), .range = 8);
+   nir_def *addr = nir_load_push_constant_imm(&b, 2, 32, 0);
    nir_def *htile_va = nir_pack_64_2x32(&b, nir_channels(&b, addr, 0x3));
 
-   nir_def *offset = nir_load_push_constant(&b, 2, 32, nir_imm_int(&b, 8), .range = 16);
+   nir_def *offset = nir_load_push_constant_imm(&b, 2, 32, 8);
 
    /* Multiply the coordinates by the HTILE block size. */
    nir_def *coord = nir_iadd(&b, nir_imul_imm(&b, global_id, 8), offset);
 
    /* Load constants. */
-   nir_def *constants = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 16), .range = 32);
+   nir_def *constants = nir_load_push_constant_imm(&b, 4, 32, 16);
    nir_def *htile_pitch = nir_channel(&b, constants, 0);
    nir_def *htile_slice_size = nir_channel(&b, constants, 1);
    nir_def *read_htile_value = nir_channel(&b, constants, 2);
@@ -909,11 +909,11 @@ radv_meta_nir_build_dcc_retile_compute_shader(enum amd_gfx_level gfx_level, uint
    b.shader->info.workgroup_size[0] = 8;
    b.shader->info.workgroup_size[1] = 8;
 
-   nir_def *src_dcc_size = nir_load_push_constant(&b, 2, 32, nir_imm_int(&b, 0), .range = 8);
+   nir_def *src_dcc_size = nir_load_push_constant_imm(&b, 2, 32, 0);
    nir_def *src_dcc_pitch = nir_channels(&b, src_dcc_size, 1);
    nir_def *src_dcc_height = nir_channels(&b, src_dcc_size, 2);
 
-   nir_def *dst_dcc_size = nir_load_push_constant(&b, 2, 32, nir_imm_int(&b, 8), .range = 8);
+   nir_def *dst_dcc_size = nir_load_push_constant_imm(&b, 2, 32, 8);
    nir_def *dst_dcc_pitch = nir_channels(&b, dst_dcc_size, 1);
    nir_def *dst_dcc_height = nir_channels(&b, dst_dcc_size, 2);
    nir_variable *input_dcc = nir_variable_create(b.shader, nir_var_uniform, buf_type, "dcc_in");
@@ -1209,8 +1209,8 @@ radv_meta_nir_build_resolve_cs(bool use_fmask, enum radv_meta_resolve_compute_ty
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 3);
 
-   nir_def *src_offset = nir_load_push_constant(&b, 2, 32, nir_imm_int(&b, 0), .range = 8);
-   nir_def *dst_offset = nir_load_push_constant(&b, 3, 32, nir_imm_int(&b, 8), .range = 20);
+   nir_def *src_offset = nir_load_push_constant_imm(&b, 2, 32, 0);
+   nir_def *dst_offset = nir_load_push_constant_imm(&b, 3, 32, 8);
 
    nir_def *src_coord = nir_iadd(&b, nir_trim_vector(&b, global_id, 2), src_offset);
    nir_def *dst_coord = nir_iadd(&b, global_id, dst_offset);
@@ -1276,7 +1276,7 @@ radv_meta_nir_build_resolve_fs(bool use_fmask, uint32_t samples, bool is_integer
    fs_out->data.location = location;
 
    nir_def *pos_in = nir_u2f32(&b, nir_load_pixel_coord(&b));
-   nir_def *src_offset = nir_load_push_constant(&b, 2, 32, nir_imm_int(&b, 0), .range = 8);
+   nir_def *src_offset = nir_load_push_constant_imm(&b, 2, 32, 0);
 
    nir_def *pos_int = nir_f2i32(&b, pos_in);
 
@@ -1309,7 +1309,7 @@ radv_meta_nir_build_clear_hiz_compute_shader(uint32_t samples)
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 2);
 
-   nir_def *clear_val = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .range = 4);
+   nir_def *clear_val = nir_load_push_constant_imm(&b, 1, 32, 0);
 
    nir_def *comps[4];
    comps[0] = nir_channel(&b, global_id, 0);
@@ -1343,9 +1343,9 @@ radv_meta_nir_build_copy_memory_indirect_preprocess_cs(void)
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 1);
 
-   nir_def *copy_addr = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 0, .range = 8);
-   nir_def *copy_stride = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 8, .range = 8);
-   nir_def *upload_addr = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 16, .range = 8);
+   nir_def *copy_addr = nir_load_push_constant_imm(&b, 1, 64, 0);
+   nir_def *copy_stride = nir_load_push_constant_imm(&b, 1, 64, 8);
+   nir_def *upload_addr = nir_load_push_constant_imm(&b, 1, 64, 16);
 
    /* Compute the indirect address (copy_addr + copy_idx * copy_stride). */
    nir_def *indirect_addr = nir_iadd(&b, copy_addr, nir_imul(&b, nir_u2u64(&b, global_id), copy_stride));
@@ -1379,7 +1379,7 @@ radv_meta_nir_build_copy_memory_indirect_cs(void)
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 1);
 
-   nir_def *copy_addr = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .range = 8);
+   nir_def *copy_addr = nir_load_push_constant_imm(&b, 1, 64, 0);
 
    nir_def *copy_data = nir_build_load_global(&b, 2, 64, copy_addr);
    nir_def *src_addr = nir_channel(&b, copy_data, 0);
@@ -1417,12 +1417,12 @@ radv_meta_nir_build_copy_memory_to_image_indirect_preprocess_cs(void)
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, 1);
 
-   nir_def *copy_addr = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 0, .range = 8);
-   nir_def *copy_stride = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 8, .range = 8);
-   nir_def *upload_addr = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 16, .range = 8);
-   nir_def *format_block_width = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 24, .range = 4);
-   nir_def *format_block_height = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 28, .range = 4);
-   nir_def *texel_scale = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 32, .range = 4);
+   nir_def *copy_addr = nir_load_push_constant_imm(&b, 1, 64, 0);
+   nir_def *copy_stride = nir_load_push_constant_imm(&b, 1, 64, 8);
+   nir_def *upload_addr = nir_load_push_constant_imm(&b, 1, 64, 16);
+   nir_def *format_block_width = nir_load_push_constant_imm(&b, 1, 32, 24);
+   nir_def *format_block_height = nir_load_push_constant_imm(&b, 1, 32, 28);
+   nir_def *texel_scale = nir_load_push_constant_imm(&b, 1, 32, 32);
 
    /* Compute the indirect address (copy_addr + copy_idx * copy_stride). */
    nir_def *indirect_addr = nir_iadd(&b, copy_addr, nir_imul(&b, nir_u2u64(&b, global_id), copy_stride));
@@ -1524,11 +1524,11 @@ radv_meta_nir_build_copy_memory_to_image_indirect_cs(uint8_t fmt_block_width, ui
 
    nir_def *global_id = radv_meta_nir_get_global_ids(&b, is_3d ? 3 : 2);
 
-   nir_def *indirect_addr = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 0, .range = 8);
-   nir_def *layer = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 8, .range = 4);
-   nir_def *descriptor = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .base = 12, .range = 16);
-   nir_def *base_array_layer = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 28, .range = 4);
-   nir_def *texel_scale = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 32, .range = 4);
+   nir_def *indirect_addr = nir_load_push_constant_imm(&b, 1, 64, 0);
+   nir_def *layer = nir_load_push_constant_imm(&b, 1, 32, 8);
+   nir_def *descriptor = nir_load_push_constant_imm(&b, 4, 32, 12);
+   nir_def *base_array_layer = nir_load_push_constant_imm(&b, 1, 32, 28);
+   nir_def *texel_scale = nir_load_push_constant_imm(&b, 1, 32, 32);
 
    nir_def *row_stride_B = get_row_stride_B(&b, indirect_addr, fmt_element_size_B, fmt_block_width);
    nir_def *image_stride_B = get_image_stride_B(&b, indirect_addr, row_stride_B, fmt_block_height);
@@ -1589,8 +1589,8 @@ radv_meta_nir_build_copy_memory_to_image_indirect_vs(uint8_t fmt_block_width, ui
    tex_pos_out->data.location = VARYING_SLOT_VAR0;
    tex_pos_out->data.interpolation = INTERP_MODE_SMOOTH;
 
-   nir_def *indirect_addr = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 0, .range = 8);
-   nir_def *image_size = nir_load_push_constant(&b, 2, 32, nir_imm_int(&b, 0), .base = 8, .range = 8);
+   nir_def *indirect_addr = nir_load_push_constant_imm(&b, 1, 64, 0);
+   nir_def *image_size = nir_load_push_constant_imm(&b, 2, 32, 8);
 
    nir_def *image_offset = get_image_offset(&b, indirect_addr, fmt_block_width, fmt_block_height, fmt_block_depth);
    nir_def *image_extent = get_image_extent(&b, indirect_addr, fmt_block_width, fmt_block_height, fmt_block_depth);
@@ -1670,9 +1670,9 @@ radv_meta_nir_build_copy_memory_to_image_indirect_fs(VkImageAspectFlags aspect_m
       UNREACHABLE("Unhandled aspect");
    }
 
-   nir_def *indirect_addr = nir_load_push_constant(&b, 1, 64, nir_imm_int(&b, 0), .base = 16, .range = 8);
-   nir_def *layer = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 24, .range = 4);
-   nir_def *descriptor = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .base = 28, .range = 16);
+   nir_def *indirect_addr = nir_load_push_constant_imm(&b, 1, 64, 16);
+   nir_def *layer = nir_load_push_constant_imm(&b, 1, 32, 24);
+   nir_def *descriptor = nir_load_push_constant_imm(&b, 4, 32, 28);
 
    nir_def *row_stride_B = get_row_stride_B(&b, indirect_addr, fmt_element_size_B, fmt_block_width);
    nir_def *image_stride_B = get_image_stride_B(&b, indirect_addr, row_stride_B, fmt_block_height);

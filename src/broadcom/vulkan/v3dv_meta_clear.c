@@ -405,8 +405,7 @@ get_clear_rect_gs(const nir_shader_compiler_options *options,
 
       /* gl_Layer from push constants */
       nir_def *layer =
-         nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0),
-                                .base = push_constant_layer_base, .range = 4);
+         nir_load_push_constant_imm(&b, 1, 32, push_constant_layer_base);
       nir_store_var(&b, gs_out_layer, layer, 0x1);
 
       nir_emit_vertex(&b, 0);
@@ -432,7 +431,7 @@ get_color_clear_rect_fs(const nir_shader_compiler_options *options,
       nir_variable_create(b.shader, nir_var_shader_out, fs_out_type, "out_color");
    fs_out_color->data.location = FRAG_RESULT_DATA0 + rt_idx;
 
-   nir_def *color_load = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .base = 0, .range = 16);
+   nir_def *color_load = nir_load_push_constant_imm(&b, 4, 32, 0);
    nir_store_var(&b, fs_out_color, color_load, 0xf);
 
    return b.shader;
@@ -450,7 +449,7 @@ get_depth_clear_rect_fs(const nir_shader_compiler_options *options)
    fs_out_depth->data.location = FRAG_RESULT_DEPTH;
 
    nir_def *depth_load =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 0, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 0);
 
    nir_store_var(&b, fs_out_depth, depth_load, 0x1);
 

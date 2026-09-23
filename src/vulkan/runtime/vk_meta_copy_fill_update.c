@@ -93,9 +93,9 @@ struct vk_meta_copy_image_key {
 };
 
 #define load_info(__b, __type, __field_name)                                   \
-   nir_load_push_constant((__b), 1,                                            \
-                          sizeof(((__type *)NULL)->__field_name) * 8,          \
-                          nir_imm_int(b, offsetof(__type, __field_name)))
+   nir_load_push_constant_imm((__b), 1,                                        \
+                              sizeof(((__type *)NULL)->__field_name) * 8,      \
+                              offsetof(__type, __field_name))
 
 struct vk_meta_fill_buffer_info {
    uint64_t buf_addr;
@@ -2407,7 +2407,7 @@ build_copy_buffer_shader(const struct vk_meta_device *meta,
    offset = nir_u2u64(b, offset);
 
    nir_def *src_addr = load_info(b, struct vk_meta_copy_buffer_info, src_addr);
-   nir_def *dst_addr = nir_load_push_constant(b, 1, 64, nir_imm_int(b, 8));
+   nir_def *dst_addr = nir_load_push_constant_imm(b, 1, 64, 8);
    nir_def *data = nir_load_global(b, chunk_comp_count, chunk_bit_size,
                                          nir_iadd(b, src_addr, offset),
                                          .align_mul = chunk_bit_size / 8);

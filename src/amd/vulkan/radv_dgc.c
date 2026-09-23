@@ -833,23 +833,23 @@ dgc_upload(struct dgc_cmdbuf *cs, nir_def *data)
 }
 
 #define load_param32(b, field)                                                                                         \
-   nir_load_push_constant((b), 1, 32, nir_imm_int((b), 0), .base = offsetof(struct radv_dgc_params, field), .range = 4)
+   nir_load_push_constant_imm((b), 1, 32, offsetof(struct radv_dgc_params, field))
 
 #define load_param16(b, field)                                                                                         \
    nir_ubfe_imm((b),                                                                                                   \
-                nir_load_push_constant((b), 1, 32, nir_imm_int((b), 0),                                                \
-                                       .base = (offsetof(struct radv_dgc_params, field) & ~3), .range = 4),            \
+                nir_load_push_constant_imm((b), 1, 32,                                                                 \
+                                           offsetof(struct radv_dgc_params, field) & ~3),                              \
                 (offsetof(struct radv_dgc_params, field) & 2) * 8, 16)
 
 #define load_param8(b, field)                                                                                          \
    nir_ubfe_imm((b),                                                                                                   \
-                nir_load_push_constant((b), 1, 32, nir_imm_int((b), 0),                                                \
-                                       .base = (offsetof(struct radv_dgc_params, field) & ~3), .range = 4),            \
+                nir_load_push_constant_imm((b), 1, 32,                                                                 \
+                                           offsetof(struct radv_dgc_params, field) & ~3),                              \
                 (offsetof(struct radv_dgc_params, field) & 3) * 8, 8)
 
 #define load_param64(b, field)                                                                                         \
-   nir_pack_64_2x32((b), nir_load_push_constant((b), 2, 32, nir_imm_int((b), 0),                                       \
-                                                .base = offsetof(struct radv_dgc_params, field), .range = 8))
+   nir_pack_64_2x32((b), nir_load_push_constant_imm((b), 2, 32,                                                        \
+                                                    offsetof(struct radv_dgc_params, field)))
 
 static nir_def *
 dgc_load_ies_va(struct dgc_cmdbuf *cs, nir_def *stream_addr)

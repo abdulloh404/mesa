@@ -131,8 +131,7 @@ load_sysval(nir_builder *b, unsigned num_components,
    ASSERTED unsigned size = (num_components * bit_size) / 8;
    assert(offset + size <= sizeof(struct panvk_fb_sysvals));
 
-   return nir_load_push_constant(b, num_components, bit_size,
-                                 nir_imm_int(b, offset));
+   return nir_load_push_constant_imm(b, num_components, bit_size, offset);
 }
 
 static bool

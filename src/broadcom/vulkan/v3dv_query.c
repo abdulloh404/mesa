@@ -1467,13 +1467,13 @@ get_set_query_availability_cs(const nir_shader_compiler_options *options)
    nir_def *wg_id = nir_channel(&b, nir_load_workgroup_id(&b), 0);
 
    nir_def *offset =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 0, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 0);
 
    nir_def *query_idx =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 4, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 4);
 
    nir_def *avail =
-      nir_load_push_constant(&b, 1, 8, nir_imm_int(&b, 0), .base = 8, .range = 1);
+      nir_load_push_constant_imm(&b, 1, 8, 8);
 
    query_idx = nir_iadd(&b, query_idx, wg_id);
    nir_set_query_availability(&b, buf, offset, query_idx, avail);
@@ -1530,10 +1530,10 @@ get_reset_occlusion_query_cs(const nir_shader_compiler_options *options)
    nir_def *wg_id = nir_channel(&b, nir_load_workgroup_id(&b), 0);
 
    nir_def *avail_offset =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 0, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 0);
 
    nir_def *base_query_idx =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 4, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 4);
 
    nir_def *query_idx = nir_iadd(&b, base_query_idx, wg_id);
 
@@ -1587,16 +1587,16 @@ get_copy_query_results_cs(const nir_shader_compiler_options *options,
 
    /* Read push constants */
    nir_def *avail_offset =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 0, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 0);
 
    nir_def *base_query_idx =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 4, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 4);
 
    nir_def *base_offset_out =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 8, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 8);
 
    nir_def *stride =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 12, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 12);
 
    /* This assumes a local size of 1 and a horizontal-only dispatch. If we
     * ever change any of these parameters we need to update how we compute the
