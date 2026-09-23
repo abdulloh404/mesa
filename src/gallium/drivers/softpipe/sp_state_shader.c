@@ -56,7 +56,6 @@ create_fs_variant(struct softpipe_context *softpipe,
                   const struct sp_fragment_shader_variant_key *key)
 {
    struct sp_fragment_shader_variant *var;
-   struct pipe_shader_state *curfs = &fs->shader;
 
    /* codegen, create variant object */
    var = softpipe_create_fs_variant_exec(softpipe);
@@ -64,15 +63,16 @@ create_fs_variant(struct softpipe_context *softpipe,
    if (var) {
       var->key = *key;
 
-      var->tokens = tgsi_dup_tokens(curfs->tokens);
+      var->tokens = tgsi_dup_tokens(fs->tokens);
 
       tgsi_scan_shader(var->tokens, &var->info);
 
       /* See comments elsewhere about draw fragment shaders */
 #if 0
       /* draw's fs state */
-      var->draw_shader = draw_create_fragment_shader(softpipe->draw,
-                                                     &fs->shader);
+      var->draw_shader =
+         draw_create_fragment_shader_from_tgsi(softpipe->draw,
+                                               var->tokens);
       if (!var->draw_shader) {
          var->delete(var);
          FREE((void *) var->tokens);
@@ -129,33 +129,25 @@ softpipe_create_fs_state(struct pipe_context *pipe,
 
    bool debug = sp_debug & SP_DBG_FS;
 
-   if (templ->type == PIPE_SHADER_IR_NIR) {
-      if (debug)
-         nir_print_shader(templ->ir.nir, stderr);
-
-      state->shader.tokens = nir_to_tgsi(templ->ir.nir, pipe->screen);
-   } else {
-      assert(templ->type == PIPE_SHADER_IR_TGSI);
-      /* we need to keep a local copy of the tokens */
-      state->shader.tokens = tgsi_dup_tokens(templ->tokens);
-   }
-
-   state->shader.type = PIPE_SHADER_IR_TGSI;
-
-   state->shader.stream_output = templ->stream_output;
+   assert(templ->type == PIPE_SHADER_IR_NIR);
 
    if (debug)
-      tgsi_dump(state->shader.tokens, 0);
+      nir_print_shader(templ->ir.nir, stderr);
 
-   softpipe_shader_db(pipe, state->shader.tokens);
+   state->tokens = nir_to_tgsi(templ->ir.nir, pipe->screen);
+
+   if (debug)
+      tgsi_dump(state->tokens, 0);
+
+   softpipe_shader_db(pipe, state->tokens);
 
    /* draw's fs state */
    state->draw_shader =
       draw_create_fragment_shader_from_tgsi(softpipe->draw,
-                                            state->shader.tokens);
+                                            state->tokens);
 
    if (!state->draw_shader) {
-      tgsi_free_tokens(state->shader.tokens);
+      tgsi_free_tokens(state->tokens);
       FREE(state);
       return NULL;
    }
@@ -217,7 +209,7 @@ softpipe_delete_fs_state(struct pipe_context *pipe, void *fs)
 
    draw_delete_fragment_shader(softpipe->draw, state->draw_shader);
 
-   tgsi_free_tokens(state->shader.tokens);
+   tgsi_free_tokens(state->tokens);
    FREE(state);
 }
 
@@ -232,9 +224,6 @@ softpipe_create_vs_state(struct pipe_context *pipe,
    state = CALLOC_STRUCT(sp_vertex_shader);
    if (!state)
       goto fail;
-
-   if (templ->type == PIPE_SHADER_IR_TGSI && (sp_debug & SP_DBG_VS))
-      tgsi_dump(templ->tokens, 0);
 
    state->draw_data = draw_create_vertex_shader(softpipe->draw, templ);
    if (state->draw_data == NULL) 
@@ -293,10 +282,6 @@ softpipe_create_gs_state(struct pipe_context *pipe,
    state->draw_data = draw_create_geometry_shader(softpipe->draw, templ);
    if (state->draw_data == NULL)
       goto fail;
-
-   if (templ->type == PIPE_SHADER_IR_TGSI && templ->tokens &&
-       (sp_debug & SP_DBG_GS))
-      tgsi_dump(templ->tokens, 0);
 
    state->max_sampler = state->draw_data->info.file_max[TGSI_FILE_SAMPLER];
 
@@ -390,18 +375,13 @@ softpipe_create_compute_state(struct pipe_context *pipe,
 
    state->shader = *templ;
 
-   if (templ->ir_type == PIPE_SHADER_IR_NIR) {
-      nir_shader *s = (void *)templ->prog;
+   assert(templ->ir_type == PIPE_SHADER_IR_NIR);
+   nir_shader *s = (void *)templ->prog;
 
-      if (sp_debug & SP_DBG_CS)
-         nir_print_shader(s, stderr);
+   if (sp_debug & SP_DBG_CS)
+      nir_print_shader(s, stderr);
 
-      state->tokens = (void *)nir_to_tgsi(s, pipe->screen);
-   } else {
-      assert(templ->ir_type == PIPE_SHADER_IR_TGSI);
-      /* we need to keep a local copy of the tokens */
-      state->tokens = tgsi_dup_tokens(templ->prog);
-   }
+   state->tokens = (void *)nir_to_tgsi(s, pipe->screen);
 
    if (sp_debug & SP_DBG_CS)
       tgsi_dump(state->tokens, 0);

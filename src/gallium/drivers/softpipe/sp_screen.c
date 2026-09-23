@@ -228,7 +228,7 @@ softpipe_init_shader_caps(struct softpipe_screen *sp_screen)
          continue;
       }
 
-      caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
+      caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
    }
 }
 

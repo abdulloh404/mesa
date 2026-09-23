@@ -99,9 +99,8 @@ struct sp_fragment_shader_variant
 };
 
 
-/** Subclass of pipe_shader_state */
 struct sp_fragment_shader {
-   struct pipe_shader_state shader;
+   const struct tgsi_token *tokens;
    struct sp_fragment_shader_variant *variants;
    struct draw_fragment_shader *draw_shader;
 };
