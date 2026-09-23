@@ -110,6 +110,7 @@ libfreedreno_ir3_files = files(
   'ir3_nir_lower_tex_prefetch.c',
   'ir3_nir_lower_layer_id.c',
   'ir3_nir_opt_preamble.c',
+  'ir3_opt_absneg.c',
   'ir3_opt_predicates.c',
   'ir3_postsched.c',
   'ir3_preamble.c',
