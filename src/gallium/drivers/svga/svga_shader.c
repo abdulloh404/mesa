@@ -965,7 +965,6 @@ svga_create_shader(struct pipe_context *pipe,
 {
    struct svga_context *svga = svga_context(pipe);
 
-   const struct tgsi_token *tokens;
    if (templ->type == PIPE_SHADER_IR_NIR) {
       nir_shader *nir = (nir_shader *)templ->ir.nir;
       const struct nir_to_tgsi_options ntt_options = {
@@ -1015,9 +1014,25 @@ svga_create_shader(struct pipe_context *pipe,
          }
 
          return shader;
-      } else
-         tokens = nir_to_tgsi_options(nir, pipe->screen, &ntt_options);
-   } else
+      } else {
+         nir_shader *tmp = nir_shader_clone(NULL, nir);
+         const struct tgsi_token *
+            tokens = nir_to_tgsi_options(tmp, pipe->screen, &ntt_options);
+
+         struct svga_shader *shader =
+            svga_create_shader_from_tgsi_tokens(svga, stage, tokens,
+                                                &templ->stream_output,
+                                                shader_structlen);
+         if (shader)
+            shader->nir = nir; /* store the old nir so it'll be cleaned up */
+         else
+            ralloc_free(nir);
+
+         return shader;
+      }
+   }
+
+   const struct tgsi_token *
       tokens = pipe_shader_state_to_tgsi_tokens(pipe->screen, templ);
 
    return svga_create_shader_from_tgsi_tokens(svga, stage, tokens,

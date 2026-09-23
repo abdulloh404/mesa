@@ -23,9 +23,8 @@ static void *
 svga_create_vs_state(struct pipe_context *pipe,
                      const struct pipe_shader_state *templ)
 {
-   struct svga_context *svga = svga_context(pipe);
-   struct svga_vertex_shader *vs;
-   (void) svga;
+   UNUSED struct svga_context *svga = svga_context(pipe);
+   struct svga_vertex_shader *vs = NULL;
 
    SVGA_STATS_TIME_PUSH(svga_sws(svga), SVGA_STATS_TIME_CREATEVS);
 

@@ -151,27 +151,14 @@ update_swtnl_draw(struct svga_context *svga, uint64_t dirty)
       /* create the draw shader if it is not already created */
       if (vs->draw_shader == NULL) {
          struct pipe_shader_state templ = {0};
-
-         if (draw_takes_nir(&vs->base)) {
-            /* Draw lowers the NIR for itself and frees it, or turns it
-             * into TGSI without LLVM, so it gets a copy:
-             * svga_compile_shader() still works from vs->base.nir.
-             */
-            templ.type = PIPE_SHADER_IR_NIR;
-            templ.ir.nir = nir_shader_clone(NULL, vs->base.nir);
-         } else {
-            templ.type = PIPE_SHADER_IR_TGSI;
-            templ.tokens = vs->base.tokens;
-         }
+         templ.type = PIPE_SHADER_IR_NIR;
+         /* Draw takes ownership of the NIR. We retain the original
+          * for shader recompilation when using NIR shaders
+          */
+         templ.ir.nir = nir_shader_clone(NULL, vs->base.nir);
          vs->draw_shader = draw_create_vertex_shader(svga->swtnl.draw, &templ);
       }
       assert(vs->draw_shader);
-      /* Draw indexes the constants of a NIR shader in floats, and those
-       * of a TGSI shader in vec4s.
-       */
-      draw_set_constant_buffer_stride(svga->swtnl.draw,
-                                      draw_takes_nir(&vs->base) ?
-                                      sizeof(float) : 4 * sizeof(float));
       draw_bind_vertex_shader(svga->swtnl.draw, vs->draw_shader);
    }
 

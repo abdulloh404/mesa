@@ -151,6 +151,7 @@ svga_init_swtnl(struct svga_context *svga)
    if (svga->swtnl.draw == NULL)
       goto fail;
 
+   draw_set_constant_buffer_stride(svga->swtnl.draw, sizeof(float));
 
    draw_set_rasterize_stage(svga->swtnl.draw,
                  draw_vbuf_stage(svga->swtnl.draw, svga->swtnl.backend));
