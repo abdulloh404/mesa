@@ -96,6 +96,17 @@ thames_subgraph_get_core_info(const struct thames_subgraph *subgraph)
    return thames_ml_device(subgraph->base.device)->core_info;
 }
 
+static inline uint32_t
+thames_subgraph_get_aux_address(const struct thames_subgraph *subgraph,
+                                unsigned offset)
+{
+   const struct thames_core_info *core_info = thames_subgraph_get_core_info(subgraph);
+
+   assert(core_info->l2_aux_dsp_va + offset <= UINT32_MAX);
+
+   return (uint32_t)(core_info->l2_aux_dsp_va + offset);
+}
+
 struct thames_tensor *thames_find_tensor(struct thames_subgraph *subgraph,
                                          unsigned index);
 

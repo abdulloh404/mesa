@@ -4,6 +4,7 @@
  */
 
 #include <assert.h>
+#include <inttypes.h>
 
 #include "../thames_ml.h"
 #include "thames_codegen.h"
@@ -358,12 +359,13 @@ emit_bases(struct thames_emitter *emitter,
 {
    const struct thames_conv *conv = &operation->conv;
    const int store_bias = -(int)((conv->input_banks - 1u) * THAMES_CONV_BANK_ROWS);
+   const struct thames_address_range tile_data = thames_conv_get_tile_data(conv);
 
    THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_WEIGHT_BASE, &conv->panel.range);
    EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, conv->coefs.bias_offset, CONV_REG_BIAS_BASE));
    EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, conv->coefs.scale_offset, CONV_REG_SCALE_BASE));
    THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_READ_BASE, &input->address_range);
-   THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_TILE_BASE, &subgraph->scratch);
+   THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_TILE_BASE, &tile_data);
    THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_STORE_BASE, &output->address_range);
 
    if (conv->input_banks > 1u)

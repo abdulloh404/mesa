@@ -7,6 +7,7 @@
 #define THAMES_CONV_PRIV_H
 
 #include <stdalign.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "util/macros.h"

@@ -237,6 +237,13 @@ place_scratch_in_l2(struct thames_subgraph *subgraph)
    return THAMES_L2_ARENA;
 }
 
+static bool
+tile_fits_aux(const struct thames_subgraph *subgraph,
+              const struct thames_operation *operation)
+{
+   return operation->conv.tile.range.size <= thames_subgraph_get_core_info(subgraph)->l2_aux_size;
+}
+
 static void
 place_slot_rounds(struct slot_interval *slots, bool *considered,
                   unsigned count, unsigned base, unsigned arena_size)
@@ -345,6 +352,26 @@ place_resident_slots(struct thames_subgraph *subgraph)
    free(considered);
 }
 
+static void
+place_tile_blocks_in_aux_or_ddr(struct thames_subgraph *subgraph)
+{
+   const struct thames_core_info *core_info = thames_subgraph_get_core_info(subgraph);
+
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
+      if (operation->type != THAMES_OPERATION_TYPE_CONV || !operation->conv.tile.range.size || thames_address_range_is_in_l2(&operation->conv.tile.range))
+         continue;
+
+      if (tile_fits_aux(subgraph, operation)) {
+         operation->conv.tile.range.region = THAMES_REGION_AUX;
+         operation->conv.tile.range.offset = 0;
+      } else {
+         DBG("a %u-byte tile does not fit AUX (%u bytes); filling it in DDR\n", operation->conv.tile.range.size, core_info->l2_aux_size);
+         operation->conv.tile.range.region = subgraph->scratch.region;
+         operation->conv.tile.range.offset = subgraph->scratch.offset;
+      }
+   }
+}
+
 static const char *
 get_region_name(const struct thames_address_range *address_range)
 {
@@ -355,6 +382,8 @@ get_region_name(const struct thames_address_range *address_range)
       return "DDR";
    case THAMES_REGION_L2:
       return "L2";
+   case THAMES_REGION_AUX:
+      return "AUX";
    }
 
    UNREACHABLE("an address range in no region");
@@ -412,6 +441,8 @@ thames_arena_place_tensors(struct thames_subgraph *subgraph)
       subgraph->scratch.offset = ALIGN_POT(subgraph->io_size, THAMES_L2_LINE);
       subgraph->io_size = thames_address_range_get_end(&subgraph->scratch);
    }
+
+   place_tile_blocks_in_aux_or_ddr(subgraph);
 
    if (DBG_ENABLED(THAMES_DBG_MSGS))
       debug_dump_address_range(subgraph);

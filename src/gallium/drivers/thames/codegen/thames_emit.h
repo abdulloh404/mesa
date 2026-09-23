@@ -129,6 +129,9 @@ thames_emit_patch_branch(struct thames_emitter *emitter, unsigned branch, unsign
       case THAMES_REGION_L2:                                                                        \
          EMIT(ADDD_I(D1, THAMES_REG_L2_BASE, (address_range)->offset, reg));                        \
          break;                                                                                     \
+      case THAMES_REGION_AUX:                                                                       \
+         EMIT(MVKU32(L1, thames_subgraph_get_aux_address(subgraph, (address_range)->offset), reg)); \
+         break;                                                                                     \
       }                                                                                             \
    } while (0)
 

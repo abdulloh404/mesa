@@ -27,6 +27,7 @@ enum thames_region {
    THAMES_REGION_CONSTANTS,
    THAMES_REGION_IO,
    THAMES_REGION_L2,
+   THAMES_REGION_AUX,
 };
 
 struct thames_address_range {
@@ -118,6 +119,14 @@ struct thames_conv {
 
    unsigned tile_pitch;
 };
+
+static inline struct thames_address_range
+thames_conv_get_tile_data(const struct thames_conv *conv)
+{
+   struct thames_address_range tile_data = conv->tile.range;
+
+   return tile_data;
+}
 
 #define ADD_INPUTS 2u
 
