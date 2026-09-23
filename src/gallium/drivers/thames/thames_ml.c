@@ -145,6 +145,8 @@ thames_ml_operation_supported(struct pipe_ml_device *pdevice,
    switch (operation->type) {
    case PIPE_ML_OPERATION_TYPE_ADD:
       return thames_add_is_supported(operation);
+   case PIPE_ML_OPERATION_TYPE_CONVOLUTION:
+      return thames_conv_is_supported(thames_ml_device(pdevice)->core_info, operation);
    default:
       DBG("operation type %d is not supported\n", operation->type);
       return false;

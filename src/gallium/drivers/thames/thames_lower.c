@@ -11,6 +11,7 @@
 #include "pipe/p_state.h"
 
 #include "codegen/thames_codegen.h"
+#include "codegen/thames_coefs.h"
 #include "thames_lower.h"
 
 #define THAMES_TRANSPOSE_BLOCK (THAMES_VECTOR_SIZE * THAMES_VECTOR_SIZE)
@@ -354,6 +355,151 @@ copy_conv_shape(struct thames_operation *operation,
 
    copy_shape(&operation->ifm, poperation->input_tensors[0]);
    copy_shape(&operation->ofm, poperation->output_tensors[0]);
+}
+
+static bool
+conv_can_schedule(const struct thames_core_info *core_info,
+                  const struct pipe_ml_operation *poperation)
+{
+   struct thames_operation operation = {0};
+   struct thames_tensor input = {0};
+   struct thames_tensor output = {0};
+
+   copy_conv_shape(&operation, poperation);
+   copy_tensor_shape(&input, poperation->input_tensors[0], THAMES_LAYOUT_NCHW);
+   copy_tensor_shape(&output, poperation->output_tensors[0], THAMES_LAYOUT_NCHW);
+
+   return thames_conv_schedule(core_info, &operation, &input, &output);
+}
+
+static bool
+conv_is_padded_by(const struct pipe_ml_operation *poperation, unsigned padding)
+{
+   const bool vertical = poperation->conv.padding_top == padding && poperation->conv.padding_bottom == padding;
+   const bool horizontal = poperation->conv.padding_left == padding && poperation->conv.padding_right == padding;
+
+   return vertical && horizontal;
+}
+
+static bool
+conv_folded_bias_fits(const struct pipe_ml_operation *poperation)
+{
+   const struct pipe_tensor *input = poperation->input_tensors[0];
+   const struct pipe_tensor *output = poperation->output_tensors[0];
+   const struct pipe_tensor *weights = poperation->conv.weight_tensor;
+   const struct pipe_tensor *bias = poperation->conv.bias_tensor;
+   const int32_t *quantized_bias = bias ? (const int32_t *)bias->data : NULL;
+
+   for (unsigned channel = 0; channel < output->dims[3]; channel++) {
+      const float weight_scale = weights->scales ? weights->scales[channel] : weights->scale;
+      const int32_t channel_bias = quantized_bias ? quantized_bias[channel] : 0;
+      const double folded_bias =
+         thames_calc_channel_folded_bias(channel_bias, input->zero_point,
+                                         output->zero_point, input->scale,
+                                         output->scale, weight_scale,
+                                         thames_calc_weight_sum(weights,
+                                                                poperation->conv.depthwise,
+                                                                channel));
+
+      if (!(folded_bias >= INT32_MIN && folded_bias <= INT32_MAX))
+         return false;
+   }
+
+   return true;
+}
+
+bool
+thames_conv_is_supported(const struct thames_core_info *core_info,
+                         const struct pipe_ml_operation *poperation)
+{
+   const struct pipe_tensor *input = poperation->input_tensors[0];
+   const struct pipe_tensor *output = poperation->output_tensors[0];
+   const struct pipe_tensor *weights = poperation->conv.weight_tensor;
+   const unsigned kernel_height = weights->dims[1];
+   const unsigned kernel_width = weights->dims[2];
+   const unsigned strided_height = DIV_ROUND_UP(input->dims[1], poperation->conv.stride_y);
+   const unsigned strided_width = DIV_ROUND_UP(input->dims[2], poperation->conv.stride_x);
+
+   if (output->dims[1] != strided_height || output->dims[2] != strided_width) {
+      DBG("convolution: output %ux%u is not the input %ux%u over the stride\n", output->dims[1],
+          output->dims[2], input->dims[1], input->dims[2]);
+      return false;
+   }
+
+   if (poperation->conv.depthwise) {
+      DBG("convolution: depthwise\n");
+      return false;
+   }
+
+   if (kernel_height != 1u || kernel_width != 1u) {
+      DBG("convolution: %ux%u kernel is not 1x1\n", kernel_height, kernel_width);
+      return false;
+   }
+
+   if (poperation->conv.stride_x != 1u) {
+      DBG("convolution: horizontal stride %u is not 1\n", poperation->conv.stride_x);
+      return false;
+   }
+
+   if (poperation->conv.stride_y != 1u) {
+      DBG("convolution: vertical stride %u is not 1\n", poperation->conv.stride_y);
+      return false;
+   }
+
+   const unsigned plane_pixels = output->dims[1] * output->dims[2];
+
+   if (plane_pixels > THAMES_CONV_BLOCK_PIXELS && plane_pixels < 2u * THAMES_CONV_BLOCK_PIXELS) {
+      DBG("convolution: 1x1 output plane of %u pixels is not supported\n", plane_pixels);
+      return false;
+   }
+
+   if (!conv_is_padded_by(poperation, 0u)) {
+      DBG("convolution: 1x1 padding is not zero\n");
+      return false;
+   }
+
+   if (poperation->conv.dilation_width_factor != 1u) {
+      DBG("convolution: horizontal dilation %u is not 1\n", poperation->conv.dilation_width_factor);
+      return false;
+   }
+
+   if (poperation->conv.dilation_height_factor != 1u) {
+      DBG("convolution: vertical dilation %u is not 1\n", poperation->conv.dilation_height_factor);
+      return false;
+   }
+
+   if (!thames_tensor_is_per_tensor_int8(input)) {
+      DBG("convolution: input is not per-tensor int8\n");
+      return false;
+   }
+
+   if (!thames_tensor_is_per_tensor_int8(output)) {
+      DBG("convolution: output is not per-tensor int8\n");
+      return false;
+   }
+
+   if (!weights->is_signed || weights->type_size != sizeof(int8_t)) {
+      DBG("convolution: weights are not signed int8\n");
+      return false;
+   }
+
+   if (poperation->conv.activation_min > INT8_MIN || poperation->conv.activation_max < INT8_MAX) {
+      DBG("convolution: fused activation [%d, %d] is tighter than int8\n",
+          poperation->conv.activation_min, poperation->conv.activation_max);
+      return false;
+   }
+
+   if (!conv_folded_bias_fits(poperation)) {
+      DBG("convolution: a channel's folded bias does not fit in 32 bits\n");
+      return false;
+   }
+
+   if (!conv_can_schedule(core_info, poperation)) {
+      DBG("convolution: tile is not under the budget of %u\n", core_info->conv_tile_budget);
+      return false;
+   }
+
+   return true;
 }
 
 static void
