@@ -164,6 +164,57 @@ calc_shape(struct thames_operation *conversion, bool to_nchw,
    shape->masked = shape->source.vectors < NCHW_EDGE;
 }
 
+static unsigned
+calc_rgb_lane_start(unsigned channels, unsigned plane, unsigned vector)
+{
+   if (vector == 0)
+      return 0;
+   if (vector >= channels)
+      return NCHW_EDGE;
+
+   return DIV_ROUND_UP(NCHW_EDGE * vector - plane, channels);
+}
+
+static unsigned
+find_or_add_mask_width(struct thames_nchw *shape, unsigned width)
+{
+   for (unsigned mask = 0; mask < shape->masks; mask++)
+      if (shape->mask_width[mask] == width)
+         return mask;
+
+   assert(shape->masks < NCHW_RGB_MASKS);
+   shape->mask_width[shape->masks] = width;
+
+   return shape->masks++;
+}
+
+static void
+calc_rgb_shape(struct thames_operation *conversion,
+               const struct thames_tensor *nhwc_tensor,
+               const struct thames_tensor *nchw_tensor)
+{
+   const struct thames_shape *image = &conversion->ifm;
+   struct thames_nchw *shape = &conversion->nchw;
+
+   shape->row_pitch = thames_tensor_get_row_pitch(nhwc_tensor);
+   shape->plane_stride = thames_tensor_get_plane_stride(nchw_tensor);
+
+   shape->tiles = DIV_ROUND_UP(image->width, NCHW_EDGE);
+   shape->tile_clamped = image->width % NCHW_EDGE != 0;
+   shape->final = nchw_calc_final_step(image->width, shape->tiles);
+
+   shape->masks = 0;
+   for (unsigned plane = 0; plane < image->channels; plane++) {
+      for (unsigned vector = 0; vector + 1u < image->channels; vector++) {
+         const unsigned next_vector = vector + 1u;
+         const unsigned start =
+            calc_rgb_lane_start(image->channels, plane, next_vector);
+
+         shape->mask[plane][vector] = find_or_add_mask_width(shape, start);
+      }
+   }
+}
+
 static void
 lower_conversion(struct thames_subgraph *subgraph,
                  enum thames_operation_type type, unsigned input,
@@ -195,7 +246,10 @@ lower_conversion(struct thames_subgraph *subgraph,
 
    conversion.ifm = thames_find_tensor(subgraph, input)->shape;
 
-   calc_shape(&conversion, to_nchw, nhwc_tensor, nchw_tensor);
+   if (thames_nchw_is_rgb(&conversion))
+      calc_rgb_shape(&conversion, nhwc_tensor, nchw_tensor);
+   else
+      calc_shape(&conversion, to_nchw, nhwc_tensor, nchw_tensor);
 
    util_dynarray_append(&subgraph->operations, conversion);
 }

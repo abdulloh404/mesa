@@ -63,6 +63,10 @@ struct thames_tensor {
    bool is_external_output;
 };
 
+#define NCHW_RGB_CHANNELS 3u
+
+#define NCHW_RGB_MASKS 4u
+
 struct nchw_side {
    unsigned channel_step;
    unsigned pixel_step;
@@ -85,6 +89,14 @@ struct thames_nchw {
    struct nchw_side destination;
 
    bool masked;
+
+   unsigned row_pitch;
+   unsigned plane_stride;
+   unsigned final;
+
+   unsigned masks;
+   unsigned mask_width[NCHW_RGB_MASKS];
+   unsigned mask[NCHW_RGB_CHANNELS][NCHW_RGB_CHANNELS];
 };
 
 #define THAMES_MAX_INPUTS 2u

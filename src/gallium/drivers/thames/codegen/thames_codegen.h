@@ -47,6 +47,8 @@ int32_t thames_calc_branch_offset(struct thames_emitter *emitter, unsigned branc
 #define THAMES_A11_SLOT      0x88u
 #define THAMES_A12_SLOT      0x90u
 
+bool thames_nchw_is_rgb(const struct thames_operation *operation);
+
 void thames_compile_nchw(struct thames_subgraph *subgraph,
                          struct thames_operation *operation,
                          struct thames_kernel_buffer *kernel);

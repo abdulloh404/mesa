@@ -543,6 +543,10 @@ thames_compile_nchw(struct thames_subgraph *subgraph,
 
    emitter.buf = kernel;
 
-   compile_nchw(&emitter, subgraph, operation, to_nchw, nhwc_tensor,
-                nchw_tensor);
+   if (thames_nchw_is_rgb(operation))
+      thames_compile_nchw_rgb(&emitter, subgraph, operation, nhwc_tensor,
+                              nchw_tensor);
+   else
+      compile_nchw(&emitter, subgraph, operation, to_nchw, nhwc_tensor,
+                   nchw_tensor);
 }
