@@ -313,7 +313,6 @@ pub extern "C" fn c_earthqaic_get_screen_fd(pscreen: *mut pipe_screen) -> i32 {
 // defined in src/compiler/shader_enums.h
 fn init_shader_caps() -> [pipe_shader_caps; 8] {
     let arr = [pipe_shader_caps {
-        supported_irs: 1 << pipe_shader_ir_PIPE_SHADER_IR_NIR,
         max_const_buffer0_size: 128, // required by Device::check_valid in rusticl/core/device.rs
         ..Default::default()
     }; 8];

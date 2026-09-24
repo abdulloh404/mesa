@@ -404,8 +404,6 @@ static void si_init_shader_caps(struct si_screen *sscreen)
       caps->max_shader_buffers = SI_NUM_SHADER_BUFFERS;
       caps->max_shader_images = SI_NUM_IMAGES;
 
-      caps->supported_irs = (1 << PIPE_SHADER_IR_TGSI) | (1 << PIPE_SHADER_IR_NIR);
-
       /* Supported boolean features. */
       caps->tgsi_sqrt_supported = true;
       caps->indirect_temp_addr = true;

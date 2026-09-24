@@ -188,8 +188,6 @@ crocus_init_shader_caps(struct crocus_screen *screen)
 
       caps->max_shader_buffers =
          devinfo->ver >= 7 ? (CROCUS_MAX_ABOS + CROCUS_MAX_SSBOS) : 0;
-
-      caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
    }
 }
 

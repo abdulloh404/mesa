@@ -284,8 +284,6 @@ fd_init_shader_caps(struct fd_screen *screen)
       caps->max_texture_samplers =
       caps->max_sampler_views = 16;
 
-      caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
-
       if (is_a6xx(screen)) {
          caps->max_shader_buffers = IR3_BINDLESS_SSBO_COUNT;
          caps->max_shader_images = IR3_BINDLESS_IMAGE_COUNT;

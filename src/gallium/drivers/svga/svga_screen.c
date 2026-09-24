@@ -245,7 +245,6 @@ vgpu9_init_shader_caps(struct svga_screen *svgascreen)
            SVGA3D_TEMPREG_MAX);
 
    caps->indirect_const_addr = true;
-   caps->supported_irs = (1 << PIPE_SHADER_IR_TGSI) | (1 << PIPE_SHADER_IR_NIR);
 
    caps = (struct pipe_shader_caps *)&svgascreen->screen.shader_caps[MESA_SHADER_FRAGMENT];
 
@@ -265,7 +264,6 @@ vgpu9_init_shader_caps(struct svga_screen *svgascreen)
 
    caps->max_texture_samplers =
    caps->max_sampler_views = 16;
-   caps->supported_irs = (1 << PIPE_SHADER_IR_TGSI) | (1 << PIPE_SHADER_IR_NIR);
 }
 
 static void
@@ -338,8 +336,6 @@ vgpu10_init_shader_caps(struct svga_screen *svgascreen)
        caps->max_texture_samplers =
        caps->max_sampler_views =
           sws->have_gl43 ? PIPE_MAX_SAMPLERS : SVGA3D_DX_MAX_SAMPLERS;
-       caps->supported_irs =
-          sws->have_gl43 ? (1 << PIPE_SHADER_IR_TGSI) | (1 << PIPE_SHADER_IR_NIR) : 0;
        caps->max_shader_images = sws->have_gl43 ? SVGA_MAX_IMAGES : 0;
        caps->max_shader_buffers = sws->have_gl43 ? SVGA_MAX_SHADER_BUFFERS : 0;
        caps->max_hw_atomic_counters =

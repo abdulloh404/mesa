@@ -197,9 +197,6 @@ etna_init_single_shader_caps(struct etna_screen *screen, mesa_shader_stage shade
       (shader == MESA_SHADER_FRAGMENT
        ? screen->specs.max_ps_uniforms * sizeof(float[4])
        : screen->specs.max_vs_uniforms * sizeof(float[4]));
-
-   caps->supported_irs =
-      (1 << PIPE_SHADER_IR_NIR);
 }
 
 static void

@@ -1654,13 +1654,7 @@ impl Device {
     }
 
     fn check_valid(screen: &PipeScreen) -> bool {
-        if !screen.caps().compute
-            || screen
-                .shader_caps(mesa_shader_stage::MESA_SHADER_COMPUTE)
-                .supported_irs
-                & (1 << (pipe_shader_ir::PIPE_SHADER_IR_NIR as i32))
-                == 0
-        {
+        if !screen.caps().compute {
             return false;
         }
 

@@ -669,8 +669,6 @@ zink_init_shader_caps(struct zink_screen *screen)
          break;
       }
 
-      caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
-
       if (screen->info.feats.features.shaderStorageImageExtendedFormats &&
           screen->info.feats.features.shaderStorageImageWriteWithoutFormat) {
          caps->max_shader_images =

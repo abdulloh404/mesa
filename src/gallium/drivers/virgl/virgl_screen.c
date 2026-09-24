@@ -242,8 +242,6 @@ virgl_init_shader_caps(struct virgl_screen *vscreen)
          vscreen->caps.caps.v2.max_shader_image_frag_compute :
          vscreen->caps.caps.v2.max_shader_image_other_stages;
 
-      caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
-
       caps->max_hw_atomic_counters =
          VIRGL_SHADER_STAGE_CAP_V2(max_atomic_counters, i);
       caps->max_hw_atomic_counter_buffers =

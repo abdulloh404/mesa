@@ -176,8 +176,6 @@ v3d_init_shader_caps(struct v3d_screen *screen)
 
                 caps->max_shader_images =
                         screen->has_cache_flush ? PIPE_MAX_SHADER_IMAGES : 0;
-
-                caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
         }
 }
 

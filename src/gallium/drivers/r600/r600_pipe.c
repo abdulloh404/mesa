@@ -311,8 +311,6 @@ static void r600_init_shader_caps(struct r600_screen *rscreen)
 		caps->max_texture_samplers =
 		caps->max_sampler_views = 16;
 
-		caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
-
 		if (rscreen->b.family >= CHIP_CEDAR) {
 			if (r600_check_image_shader_supported(i))
 				caps->max_shader_images = R600_MAX_IMAGES;

@@ -208,8 +208,6 @@ d3d12_init_shader_caps(struct d3d12_screen *screen)
           screen->opts.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3) ?
          PIPE_MAX_SHADER_BUFFERS : D3D12_PS_CS_UAV_REGISTER_COUNT;
 
-      caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
-
       if (screen->support_shader_images) {
          caps->max_shader_images =
             (screen->max_feature_level >= D3D_FEATURE_LEVEL_11_1 ||

@@ -158,7 +158,6 @@ vc4_init_shader_caps(struct vc4_screen *screen)
                 caps->integers = true;
                 caps->max_texture_samplers =
                 caps->max_sampler_views = VC4_MAX_TEXTURE_SAMPLERS;
-                caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
         }
 }
 
