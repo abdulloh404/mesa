@@ -57,8 +57,7 @@ draw_create_fragment_shader(struct draw_context *draw,
 {
    struct draw_fragment_shader *dfs;
 
-   if (shader->type == PIPE_SHADER_IR_TGSI)
-      return draw_create_fragment_shader_from_tgsi(draw, shader->tokens);
+   assert(shader->type == PIPE_SHADER_IR_NIR);
 
    dfs = CALLOC_STRUCT(draw_fragment_shader);
    if (dfs)

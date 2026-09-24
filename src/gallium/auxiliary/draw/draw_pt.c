@@ -561,7 +561,7 @@ draw_vbo(struct draw_context *draw,
    }
 
    if (0)
-      tgsi_dump(draw->vs.vertex_shader->state.tokens, 0);
+      tgsi_dump(draw->vs.vertex_shader->tokens, 0);
 
    if (0) {
       debug_printf("Elements:\n");

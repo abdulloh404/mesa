@@ -204,22 +204,10 @@ draw_create_gs_exec(struct draw_context *draw,
    if (!gs)
       return NULL;
 
-   if (state->type == PIPE_SHADER_IR_NIR) {
-      gs->state.type = PIPE_SHADER_IR_TGSI;
-      gs->state.tokens = nir_to_tgsi(state->ir.nir, draw->pipe->screen);
-   } else {
-      assert(state->type == PIPE_SHADER_IR_TGSI);
-      gs->state.type = state->type;
+   assert(state->type == PIPE_SHADER_IR_NIR);
+   gs->tokens = nir_to_tgsi(state->ir.nir, draw->pipe->screen);
 
-      /* we need to keep a local copy of the tokens */
-      gs->state.tokens = tgsi_dup_tokens(state->tokens);
-      if (!gs->state.tokens) {
-         FREE(gs);
-         return NULL;
-      }
-   }
-
-   tgsi_scan_shader(gs->state.tokens, &gs->info);
+   tgsi_scan_shader(gs->tokens, &gs->info);
 
    gs->num_vertex_streams = 1;
    for (unsigned i = 0; i < state->stream_output.num_outputs; i++) {

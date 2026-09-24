@@ -74,7 +74,6 @@ vs_llvm_delete(struct draw_context *draw, struct draw_vertex_shader *dvs)
    util_shader_variant_list_destroy(&draw->llvm->vs_opts,
                                     &shader->variants);
    ralloc_free(dvs->state.ir.nir);
-   FREE((void*) dvs->state.tokens);
    FREE(dvs);
 }
 
@@ -88,22 +87,11 @@ draw_create_vs_llvm(struct draw_context *draw,
    if (!vs)
       return NULL;
 
-   if (state->type == PIPE_SHADER_IR_NIR) {
-      vs->base.state.ir.nir = state->ir.nir;
-      nir_shader *nir = state->ir.nir;
-      if (!nir->options->lower_uniforms_to_ubo)
-         NIR_PASS(_, state->ir.nir, nir_lower_uniforms_to_ubo, false, false);
-      nir_tgsi_scan_shader(state->ir.nir, &vs->base.info, true);
-   } else {
-      /* we make a private copy of the tokens */
-      vs->base.state.tokens = tgsi_dup_tokens(state->tokens);
-      if (!vs->base.state.tokens) {
-         FREE(vs);
-         return NULL;
-      }
-
-      tgsi_scan_shader(state->tokens, &vs->base.info);
-   }
+   vs->base.state.ir.nir = state->ir.nir;
+   nir_shader *nir = state->ir.nir;
+   if (!nir->options->lower_uniforms_to_ubo)
+      NIR_PASS(_, state->ir.nir, nir_lower_uniforms_to_ubo, false, false);
+   nir_tgsi_scan_shader(state->ir.nir, &vs->base.info, true);
 
    vs->variant_key_size =
       draw_vs_llvm_variant_key_size(
@@ -112,7 +100,6 @@ draw_create_vs_llvm(struct draw_context *draw,
          vs->base.info.file_max[TGSI_FILE_SAMPLER_VIEW]+1,
          vs->base.info.file_max[TGSI_FILE_IMAGE]+1);
 
-   vs->base.state.type = state->type;
    vs->base.state.stream_output = state->stream_output;
    vs->base.prepare = vs_llvm_prepare;
    vs->base.run_linear = vs_llvm_run_linear;

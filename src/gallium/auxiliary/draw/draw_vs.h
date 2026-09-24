@@ -105,6 +105,7 @@ struct draw_vertex_shader {
    /* This member will disappear shortly:
     */
    struct pipe_shader_state state;
+   const struct tgsi_token *tokens;
 
    struct tgsi_shader_info info;
    unsigned position_output;

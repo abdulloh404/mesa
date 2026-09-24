@@ -59,9 +59,9 @@ vs_exec_prepare(struct draw_vertex_shader *vs,
    /* Specify the vertex program to interpret/execute.
     * Avoid rebinding when possible.
     */
-   if (machine->Tokens != vs->state.tokens) {
+   if (machine->Tokens != vs->tokens) {
       tgsi_exec_machine_bind_shader(machine,
-                                    vs->state.tokens,
+                                    vs->tokens,
                                     draw->vs.tgsi.sampler,
                                     draw->vs.tgsi.image,
                                     draw->vs.tgsi.buffer);
@@ -196,7 +196,7 @@ vs_exec_run_linear(struct draw_context *draw,
 static void
 vs_exec_delete(UNUSED struct draw_context *draw, struct draw_vertex_shader *dvs)
 {
-   FREE((void*) dvs->state.tokens);
+   FREE((void*) dvs->tokens);
    FREE(dvs);
 }
 
@@ -210,22 +210,8 @@ draw_create_vs_exec(struct draw_context *draw,
    if (!vs)
       return NULL;
 
-   if (state->type == PIPE_SHADER_IR_NIR) {
-      vs->state.type = PIPE_SHADER_IR_TGSI;
-      vs->state.tokens = nir_to_tgsi(state->ir.nir, draw->pipe->screen);
-   } else {
-      assert(state->type == PIPE_SHADER_IR_TGSI);
-      vs->state.type = state->type;
-
-      /* we need to keep a local copy of the tokens */
-      vs->state.tokens = tgsi_dup_tokens(state->tokens);
-      if (!vs->state.tokens) {
-         FREE(vs);
-         return NULL;
-      }
-   }
-
-   tgsi_scan_shader(vs->state.tokens, &vs->info);
+   vs->tokens = nir_to_tgsi(state->ir.nir, draw->pipe->screen);
+   tgsi_scan_shader(vs->tokens, &vs->info);
 
    vs->state.stream_output = state->stream_output;
    vs->prepare = vs_exec_prepare;

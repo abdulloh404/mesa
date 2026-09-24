@@ -45,7 +45,6 @@
 #include "translate/translate.h"
 #include "translate/translate_cache.h"
 
-#include "tgsi/tgsi_dump.h"
 #include "tgsi/tgsi_exec.h"
 
 DEBUG_GET_ONCE_BOOL_OPTION(gallium_dump_vs, "GALLIUM_DUMP_VS", false)
@@ -58,10 +57,7 @@ draw_create_vertex_shader(struct draw_context *draw,
    struct draw_vertex_shader *vs = NULL;
 
    if (draw->dump_vs) {
-      if (shader->type == PIPE_SHADER_IR_TGSI)
-         tgsi_dump(shader->tokens, 0);
-      else
-         nir_print_shader(shader->ir.nir, stdout);
+      nir_print_shader(shader->ir.nir, stdout);
    }
 
 #if DRAW_LLVM_AVAILABLE

@@ -389,9 +389,9 @@ draw_geometry_shader_prepare(const struct draw_geometry_shader *shader,
 {
    bool use_llvm = draw->llvm != NULL;
    if (!use_llvm &&
-       shader && draw->gs.tgsi.machine->Tokens != shader->state.tokens) {
+       shader && draw->gs.tgsi.machine->Tokens != shader->tokens) {
       tgsi_exec_machine_bind_shader(draw->gs.tgsi.machine,
-                                    shader->state.tokens,
+                                    shader->tokens,
                                     draw->gs.tgsi.sampler,
                                     draw->gs.tgsi.image,
                                     draw->gs.tgsi.buffer);
@@ -589,12 +589,12 @@ draw_delete_geometry_shader(struct draw_context *draw,
    }
 #endif
 
-   if (draw->gs.tgsi.machine && draw->gs.tgsi.machine->Tokens == dgs->state.tokens)
+   if (draw->gs.tgsi.machine && draw->gs.tgsi.machine->Tokens == dgs->tokens)
       draw->gs.tgsi.machine->Tokens = NULL;
 
-   if (dgs->state.type == PIPE_SHADER_IR_NIR && dgs->state.ir.nir)
+   if (dgs->state.ir.nir)
       ralloc_free(dgs->state.ir.nir);
-   FREE((void*) dgs->state.tokens);
+   FREE((void*) dgs->tokens);
    FREE(dgs);
 }
 

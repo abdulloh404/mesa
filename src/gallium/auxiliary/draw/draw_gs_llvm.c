@@ -242,25 +242,11 @@ draw_create_gs_llvm(struct draw_context *draw,
    if (!gs)
       return NULL;
 
-   if (state->type == PIPE_SHADER_IR_TGSI) {
-      gs->base.state.tokens = tgsi_dup_tokens(state->tokens);
-      if (!gs->base.state.tokens) {
-         FREE(gs);
-         return NULL;
-      }
-
-      tgsi_scan_shader(state->tokens, &gs->base.info);
-      gs->base.num_vertex_streams = 1;
-      for (unsigned i = 0; i < state->stream_output.num_outputs; i++) {
-         if (state->stream_output.output[i].stream >= gs->base.num_vertex_streams)
-            gs->base.num_vertex_streams = state->stream_output.output[i].stream + 1;
-      }
-   } else {
-      gs->base.state.ir.nir = state->ir.nir;
-      nir_tgsi_scan_shader(state->ir.nir, &gs->base.info, true);
-      nir_shader *nir = state->ir.nir;
-      gs->base.num_vertex_streams = util_last_bit(nir->info.gs.active_stream_mask);
-   }
+   assert(state->type == PIPE_SHADER_IR_NIR);
+   gs->base.state.ir.nir = state->ir.nir;
+   nir_tgsi_scan_shader(state->ir.nir, &gs->base.info, true);
+   nir_shader *nir = state->ir.nir;
+   gs->base.num_vertex_streams = util_last_bit(nir->info.gs.active_stream_mask);
 
    gs->variant_key_size =
       draw_gs_llvm_variant_key_size(
@@ -268,7 +254,6 @@ draw_create_gs_llvm(struct draw_context *draw,
          gs->base.info.file_max[TGSI_FILE_SAMPLER_VIEW]+1,
          gs->base.info.file_max[TGSI_FILE_IMAGE]+1);
 
-   gs->base.state.type = state->type;
    gs->base.state.stream_output = state->stream_output;
    gs->base.fetch_outputs = gs_llvm_fetch_outputs;
    gs->base.fetch_inputs = gs_llvm_fetch_input;

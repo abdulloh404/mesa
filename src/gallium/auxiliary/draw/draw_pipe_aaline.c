@@ -41,19 +41,12 @@
 #include "util/u_math.h"
 #include "util/u_memory.h"
 
-#include "tgsi/tgsi_transform.h"
-#include "tgsi/tgsi_dump.h"
-
 #include "draw_context.h"
 #include "draw_private.h"
 #include "draw_pipe.h"
 
 #include "nir.h"
 #include "nir/nir_draw_helpers.h"
-
-/** Approx number of new tokens for instructions in aa_transform_inst() */
-#define NUM_NEW_TOKENS 53
-
 
 /**
  * Subclass of pipe_shader_state to carry extra fragment shader info.
@@ -98,257 +91,6 @@ struct aaline_stage
 
 
 
-/**
- * Subclass of tgsi_transform_context, used for transforming the
- * user's fragment shader to add the special AA instructions.
- */
-struct aa_transform_context {
-   struct tgsi_transform_context base;
-   uint64_t tempsUsed;  /**< bitmask */
-   int colorOutput; /**< which output is the primary color */
-   int maxInput, maxGeneric;  /**< max input index found */
-   int numImm; /**< number of immediate regsters */
-   int colorTemp, aaTemp;  /**< temp registers */
-};
-
-/**
- * TGSI declaration transform callback.
- * Look for a free input attrib, and two free temp regs.
- */
-static void
-aa_transform_decl(struct tgsi_transform_context *ctx,
-                  struct tgsi_full_declaration *decl)
-{
-   struct aa_transform_context *aactx = (struct aa_transform_context *)ctx;
-
-   if (decl->Declaration.File == TGSI_FILE_OUTPUT &&
-       decl->Semantic.Name == TGSI_SEMANTIC_COLOR &&
-       decl->Semantic.Index == 0) {
-      aactx->colorOutput = decl->Range.First;
-   }
-   else if (decl->Declaration.File == TGSI_FILE_INPUT) {
-      if ((int) decl->Range.Last > aactx->maxInput)
-         aactx->maxInput = decl->Range.Last;
-      if (decl->Semantic.Name == TGSI_SEMANTIC_GENERIC &&
-           (int) decl->Semantic.Index > aactx->maxGeneric) {
-         aactx->maxGeneric = decl->Semantic.Index;
-      }
-   }
-   else if (decl->Declaration.File == TGSI_FILE_TEMPORARY) {
-      unsigned i;
-      for (i = decl->Range.First;
-           i <= decl->Range.Last; i++) {
-         /*
-          * XXX this bitfield doesn't really cut it...
-          */
-         aactx->tempsUsed |= UINT64_C(1) << i;
-      }
-   }
-
-   ctx->emit_declaration(ctx, decl);
-}
-
-/**
- * TGSI immediate declaration transform callback.
- */
-static void
-aa_immediate(struct tgsi_transform_context *ctx,
-                  struct tgsi_full_immediate *imm)
-{
-   struct aa_transform_context *aactx = (struct aa_transform_context *)ctx;
-
-   ctx->emit_immediate(ctx, imm);
-   aactx->numImm++;
-}
-
-/**
- * Find the lowest zero bit, or -1 if bitfield is all ones.
- */
-static int
-free_bit(uint64_t bitfield)
-{
-   return ffsll(~bitfield) - 1;
-}
-
-
-/**
- * TGSI transform prolog callback.
- */
-static void
-aa_transform_prolog(struct tgsi_transform_context *ctx)
-{
-   struct aa_transform_context *aactx = (struct aa_transform_context *) ctx;
-   uint64_t usedTemps = aactx->tempsUsed;
-
-   /* find two free temp regs */
-   aactx->colorTemp = free_bit(usedTemps);
-   usedTemps |= UINT64_C(1) << aactx->colorTemp;
-   aactx->aaTemp = free_bit(usedTemps);
-   assert(aactx->colorTemp >= 0);
-   assert(aactx->aaTemp >= 0);
-
-   /* declare new generic input/texcoord */
-   tgsi_transform_input_decl(ctx, aactx->maxInput + 1,
-                             TGSI_SEMANTIC_GENERIC, aactx->maxGeneric + 1,
-                             TGSI_INTERPOLATE_LINEAR);
-
-   /* declare new temp regs */
-   tgsi_transform_temp_decl(ctx, aactx->aaTemp);
-   tgsi_transform_temp_decl(ctx, aactx->colorTemp);
-
-   /* declare new immediate reg */
-   tgsi_transform_immediate_decl(ctx, 2.0, -1.0, 0.0, 0.25);
-}
-
-
-/**
- * TGSI transform epilog callback.
- */
-static void
-aa_transform_epilog(struct tgsi_transform_context *ctx)
-{
-   struct aa_transform_context *aactx = (struct aa_transform_context *) ctx;
-
-   if (aactx->colorOutput != -1) {
-      struct tgsi_full_instruction inst;
-      /* insert distance-based coverage code for antialiasing. */
-
-      /* saturate(linewidth - fabs(interpx), linelength - fabs(interpz) */
-      inst = tgsi_default_full_instruction();
-      inst.Instruction.Saturate = true;
-      inst.Instruction.Opcode = TGSI_OPCODE_ADD;
-      inst.Instruction.NumDstRegs = 1;
-      tgsi_transform_dst_reg(&inst.Dst[0], TGSI_FILE_TEMPORARY,
-                             aactx->aaTemp, TGSI_WRITEMASK_XZ);
-      inst.Instruction.NumSrcRegs = 2;
-      tgsi_transform_src_reg(&inst.Src[1], TGSI_FILE_INPUT, aactx->maxInput + 1,
-                             TGSI_SWIZZLE_X, TGSI_SWIZZLE_X,
-                             TGSI_SWIZZLE_Z, TGSI_SWIZZLE_Z);
-      tgsi_transform_src_reg(&inst.Src[0], TGSI_FILE_INPUT, aactx->maxInput + 1,
-                             TGSI_SWIZZLE_Y, TGSI_SWIZZLE_Y,
-                             TGSI_SWIZZLE_W, TGSI_SWIZZLE_W);
-      inst.Src[1].Register.Absolute = true;
-      inst.Src[1].Register.Negate = true;
-      ctx->emit_instruction(ctx, &inst);
-
-      /* linelength * 2 - 1 */
-      tgsi_transform_op3_swz_inst(ctx, TGSI_OPCODE_MAD,
-                                  TGSI_FILE_TEMPORARY, aactx->aaTemp,
-                                  TGSI_WRITEMASK_Y,
-                                  TGSI_FILE_INPUT, aactx->maxInput + 1,
-                                  TGSI_SWIZZLE_W, false,
-                                  TGSI_FILE_IMMEDIATE, aactx->numImm,
-                                  TGSI_SWIZZLE_X,
-                                  TGSI_FILE_IMMEDIATE, aactx->numImm,
-                                  TGSI_SWIZZLE_Y);
-
-      /* MIN height alpha */
-      tgsi_transform_op2_swz_inst(ctx, TGSI_OPCODE_MIN,
-                                  TGSI_FILE_TEMPORARY, aactx->aaTemp,
-                                  TGSI_WRITEMASK_Z,
-                                  TGSI_FILE_TEMPORARY, aactx->aaTemp,
-                                  TGSI_SWIZZLE_Z,
-                                  TGSI_FILE_TEMPORARY, aactx->aaTemp,
-                                  TGSI_SWIZZLE_Y, false);
-
-      /* MUL width / height alpha */
-      tgsi_transform_op2_swz_inst(ctx, TGSI_OPCODE_MUL,
-                                  TGSI_FILE_TEMPORARY, aactx->aaTemp,
-                                  TGSI_WRITEMASK_W,
-                                  TGSI_FILE_TEMPORARY, aactx->aaTemp,
-                                  TGSI_SWIZZLE_X,
-                                  TGSI_FILE_TEMPORARY, aactx->aaTemp,
-                                  TGSI_SWIZZLE_Z, false);
-
-      /* MOV rgb */
-      tgsi_transform_op1_inst(ctx, TGSI_OPCODE_MOV,
-                              TGSI_FILE_OUTPUT, aactx->colorOutput,
-                              TGSI_WRITEMASK_XYZ,
-                              TGSI_FILE_TEMPORARY, aactx->colorTemp);
-
-      /* MUL alpha */
-      tgsi_transform_op2_inst(ctx, TGSI_OPCODE_MUL,
-                              TGSI_FILE_OUTPUT, aactx->colorOutput,
-                              TGSI_WRITEMASK_W,
-                              TGSI_FILE_TEMPORARY, aactx->colorTemp,
-                              TGSI_FILE_TEMPORARY, aactx->aaTemp, false);
-   }
-}
-
-
-/**
- * TGSI instruction transform callback.
- * Replace writes to result.color w/ a temp reg.
- */
-static void
-aa_transform_inst(struct tgsi_transform_context *ctx,
-                  struct tgsi_full_instruction *inst)
-{
-   struct aa_transform_context *aactx = (struct aa_transform_context *) ctx;
-   unsigned i;
-
-   /*
-    * Look for writes to result.color and replace with colorTemp reg.
-    */
-   for (i = 0; i < inst->Instruction.NumDstRegs; i++) {
-      struct tgsi_full_dst_register *dst = &inst->Dst[i];
-      if (dst->Register.File == TGSI_FILE_OUTPUT &&
-          dst->Register.Index == aactx->colorOutput) {
-         dst->Register.File = TGSI_FILE_TEMPORARY;
-         dst->Register.Index = aactx->colorTemp;
-      }
-   }
-
-   ctx->emit_instruction(ctx, inst);
-}
-
-
-/**
- * Generate the frag shader we'll use for drawing AA lines.
- * This will be the user's shader plus some arithmetic instructions.
- */
-static bool
-generate_aaline_fs(struct aaline_stage *aaline)
-{
-   struct pipe_context *pipe = aaline->stage.draw->pipe;
-   const struct pipe_shader_state *orig_fs = &aaline->fs->state;
-   struct pipe_shader_state aaline_fs;
-   struct aa_transform_context transform;
-   const unsigned newLen = tgsi_num_tokens(orig_fs->tokens) + NUM_NEW_TOKENS;
-
-   aaline_fs = *orig_fs; /* copy to init */
-
-   memset(&transform, 0, sizeof(transform));
-   transform.colorOutput = -1;
-   transform.maxInput = -1;
-   transform.maxGeneric = -1;
-   transform.colorTemp = -1;
-   transform.aaTemp = -1;
-   transform.base.prolog = aa_transform_prolog;
-   transform.base.epilog = aa_transform_epilog;
-   transform.base.transform_instruction = aa_transform_inst;
-   transform.base.transform_declaration = aa_transform_decl;
-   transform.base.transform_immediate = aa_immediate;
-
-   aaline_fs.tokens = tgsi_transform_shader(orig_fs->tokens, newLen, &transform.base);
-   if (!aaline_fs.tokens)
-      return false;
-
-#if 0 /* debug */
-   debug_printf("draw_aaline, orig shader:\n");
-   tgsi_dump(orig_fs->tokens, 0);
-   debug_printf("draw_aaline, new shader:\n");
-   tgsi_dump(aaline_fs.tokens, 0);
-#endif
-
-   aaline->fs->aaline_fs = aaline->driver_create_fs_state(pipe, &aaline_fs);
-   if (aaline->fs->aaline_fs != NULL)
-      aaline->fs->generic_attrib = transform.maxGeneric + 1;
-
-   FREE((void *)aaline_fs.tokens);
-   return aaline->fs->aaline_fs != NULL;
-}
-
 static bool
 generate_aaline_fs_nir(struct aaline_stage *aaline)
 {
@@ -380,12 +122,8 @@ bind_aaline_fragment_shader(struct aaline_stage *aaline)
    struct pipe_context *pipe = draw->pipe;
 
    if (!aaline->fs->aaline_fs) {
-      if (aaline->fs->state.type == PIPE_SHADER_IR_NIR) {
-         if (!generate_aaline_fs_nir(aaline))
-            return false;
-      } else
-         if (!generate_aaline_fs(aaline))
-            return false;
+      if (!generate_aaline_fs_nir(aaline))
+         return false;
    }
 
    draw->suspend_flushing = true;
@@ -648,11 +386,9 @@ aaline_create_fs_state(struct pipe_context *pipe,
    if (!aafs)
       return NULL;
 
-   aafs->state.type = fs->type;
-   if (fs->type == PIPE_SHADER_IR_TGSI)
-      aafs->state.tokens = tgsi_dup_tokens(fs->tokens);
-   else
-      aafs->state.ir.nir = nir_shader_clone(NULL, fs->ir.nir);
+   assert(fs->type == PIPE_SHADER_IR_NIR);
+   aafs->state.type = PIPE_SHADER_IR_NIR;
+   aafs->state.ir.nir = nir_shader_clone(NULL, fs->ir.nir);
 
    /* pass-through */
    aafs->driver_fs = aaline->driver_create_fs_state(pipe, fs);
@@ -696,10 +432,7 @@ aaline_delete_fs_state(struct pipe_context *pipe, void *fs)
          aaline->driver_delete_fs_state(pipe, aafs->aaline_fs);
    }
 
-   if (aafs->state.type == PIPE_SHADER_IR_TGSI)
-      FREE((void*)aafs->state.tokens);
-   else
-      ralloc_free(aafs->state.ir.nir);
+   ralloc_free(aafs->state.ir.nir);
    FREE(aafs);
 }
 
