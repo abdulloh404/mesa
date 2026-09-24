@@ -329,6 +329,16 @@ enum tgsi_fs_depth_layout {
    TGSI_FS_DEPTH_LAYOUT_UNCHANGED,
 };
 
+/* TGSI_PROPERTY_TES_SPACING values. This numbering is part of the TGSI
+ * ABI between a guest driver and the host renderer (e.g. virglrenderer),
+ * so it must not change.
+ */
+enum tgsi_tess_spacing {
+   TGSI_TESS_SPACING_FRACTIONAL_ODD,
+   TGSI_TESS_SPACING_FRACTIONAL_EVEN,
+   TGSI_TESS_SPACING_EQUAL,
+};
+
 struct tgsi_property_data {
    unsigned Data;
 };

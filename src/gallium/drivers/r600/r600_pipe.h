@@ -330,7 +330,7 @@ struct r600_pipe_shader_selector_info {
 	unsigned ps_nr_cbufs;
 
 	enum mesa_prim tes_prim_mode;
-	unsigned tes_spacing;
+	enum gl_tess_spacing tes_spacing;
 	bool tes_vertex_order_cw;
 	bool tes_point_mode;
 	unsigned tcs_vertices_out;

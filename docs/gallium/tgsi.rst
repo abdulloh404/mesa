@@ -3454,7 +3454,10 @@ TES_SPACING
 """""""""""
 
 This sets the spacing mode of the tessellation generator, one of
-``PIPE_TESS_SPACING_*``.
+``TGSI_TESS_SPACING_FRACTIONAL_ODD``, ``TGSI_TESS_SPACING_FRACTIONAL_EVEN``, or
+``TGSI_TESS_SPACING_EQUAL``. These values are part of the TGSI ABI between a
+guest driver and the host renderer, so they do not follow
+``gl_tess_spacing``.
 
 TES_VERTEX_ORDER_CW
 """""""""""""""""""

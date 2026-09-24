@@ -173,7 +173,7 @@ struct nv50_ir_prog_info_out
       } vp;
       struct {
          uint8_t outputPatchSize;
-         uint8_t partitioning;    /* PIPE_TESS_PART */
+         uint8_t partitioning;    /* enum gl_tess_spacing */
          int8_t winding;          /* +1 (clockwise) / -1 (counter-clockwise) */
          uint8_t domain;          /* MESA_PRIM_{QUADS,TRIANGLES,LINES} */
          uint8_t outputPrim;      /* MESA_PRIM_{TRIANGLES,LINES,POINTS} */

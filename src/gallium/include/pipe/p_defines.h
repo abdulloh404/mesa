@@ -565,15 +565,6 @@ enum pipe_resource_usage {
 };
 
 /**
- * Tessellator spacing types
- */
-enum pipe_tess_spacing {
-   PIPE_TESS_SPACING_FRACTIONAL_ODD,
-   PIPE_TESS_SPACING_FRACTIONAL_EVEN,
-   PIPE_TESS_SPACING_EQUAL,
-};
-
-/**
  * Query object types
  *
  * Note, PIPE_QUERY_x has somehow become ABI between virgl (guest) and

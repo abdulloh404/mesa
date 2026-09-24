@@ -84,7 +84,7 @@ struct svga_compile_key
       unsigned vertices_per_patch:8;
       unsigned vertices_out:8;
       enum mesa_prim prim_mode:8;
-      enum pipe_tess_spacing spacing:3;
+      enum gl_tess_spacing spacing:3;
       unsigned vertices_order_cw:1;
       unsigned point_mode:1;
       unsigned passthrough:1;
@@ -257,7 +257,7 @@ struct svga_tes_variant
    struct svga_shader_variant base;
 
    enum mesa_prim prim_mode:8;
-   enum pipe_tess_spacing spacing:3;
+   enum gl_tess_spacing spacing:3;
    unsigned vertices_order_cw:1;
    unsigned point_mode:1;
 };

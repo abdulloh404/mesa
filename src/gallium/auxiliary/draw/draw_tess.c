@@ -468,20 +468,7 @@ draw_create_tess_ctrl_shader(struct draw_context *draw,
    nir_tgsi_scan_shader(state->ir.nir, &tcs->info, true);
 
    tcs->tess_info.prim_mode = u_tess_prim_from_shader(state->ir.nir->info.tess._primitive_mode);
-   /* pipe_tess_spacing needs to die. */
-   switch (state->ir.nir->info.tess.spacing) {
-   case TESS_SPACING_EQUAL:
-      tcs->tess_info.spacing = PIPE_TESS_SPACING_EQUAL;
-      break;
-   case TESS_SPACING_FRACTIONAL_ODD:
-      tcs->tess_info.spacing = PIPE_TESS_SPACING_FRACTIONAL_ODD;
-      break;
-   case TESS_SPACING_FRACTIONAL_EVEN:
-      tcs->tess_info.spacing = PIPE_TESS_SPACING_FRACTIONAL_EVEN;
-      break;
-   case TESS_SPACING_UNSPECIFIED:
-      break;
-   }
+   tcs->tess_info.spacing = state->ir.nir->info.tess.spacing;
    tcs->tess_info.vertex_order_ccw = state->ir.nir->info.tess.ccw;
    tcs->tess_info.point_mode = state->ir.nir->info.tess.point_mode;
 
@@ -563,20 +550,7 @@ draw_create_tess_eval_shader(struct draw_context *draw,
    nir_tgsi_scan_shader(state->ir.nir, &tes->info, true);
 
    tes->tess_info.prim_mode = u_tess_prim_from_shader(state->ir.nir->info.tess._primitive_mode);
-   /* pipe_tess_spacing needs to die. */
-   switch (state->ir.nir->info.tess.spacing) {
-   case TESS_SPACING_EQUAL:
-      tes->tess_info.spacing = PIPE_TESS_SPACING_EQUAL;
-      break;
-   case TESS_SPACING_FRACTIONAL_ODD:
-      tes->tess_info.spacing = PIPE_TESS_SPACING_FRACTIONAL_ODD;
-      break;
-   case TESS_SPACING_FRACTIONAL_EVEN:
-      tes->tess_info.spacing = PIPE_TESS_SPACING_FRACTIONAL_EVEN;
-      break;
-   case TESS_SPACING_UNSPECIFIED:
-      break;
-   }
+   tes->tess_info.spacing = state->ir.nir->info.tess.spacing;
    tes->tess_info.vertex_order_ccw = state->ir.nir->info.tess.ccw;
    tes->tess_info.point_mode = state->ir.nir->info.tess.point_mode;
 

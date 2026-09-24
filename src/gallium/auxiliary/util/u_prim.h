@@ -31,6 +31,7 @@
 
 
 #include "pipe/p_defines.h"
+#include "pipe/p_shader_tokens.h"
 #include "util/compiler.h"
 #include "util/u_debug.h"
 #include "compiler/shader_enums.h"
@@ -199,6 +200,36 @@ u_tess_prim_from_shader(enum tess_primitive_mode shader_mode)
       return MESA_PRIM_LINES;
    default:
       return MESA_PRIM_POINTS;
+   }
+}
+
+static inline enum tgsi_tess_spacing
+u_tess_spacing_to_tgsi(enum gl_tess_spacing spacing)
+{
+   switch (spacing) {
+   case TESS_SPACING_EQUAL:
+      return TGSI_TESS_SPACING_EQUAL;
+   case TESS_SPACING_FRACTIONAL_ODD:
+      return TGSI_TESS_SPACING_FRACTIONAL_ODD;
+   case TESS_SPACING_FRACTIONAL_EVEN:
+   case TESS_SPACING_UNSPECIFIED:
+   default:
+      return TGSI_TESS_SPACING_FRACTIONAL_EVEN;
+   }
+}
+
+static inline enum gl_tess_spacing
+u_tess_spacing_from_tgsi(unsigned spacing)
+{
+   switch (spacing) {
+   case TGSI_TESS_SPACING_EQUAL:
+      return TESS_SPACING_EQUAL;
+   case TGSI_TESS_SPACING_FRACTIONAL_ODD:
+      return TESS_SPACING_FRACTIONAL_ODD;
+   case TGSI_TESS_SPACING_FRACTIONAL_EVEN:
+      return TESS_SPACING_FRACTIONAL_EVEN;
+   default:
+      return TESS_SPACING_UNSPECIFIED;
    }
 }
 

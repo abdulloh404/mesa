@@ -26,6 +26,7 @@
 #include "tgsi/tgsi_aa_point.h"
 #include "tgsi/tgsi_util.h"
 #include "util/u_math.h"
+#include "util/u_prim.h"
 #include "util/u_memory.h"
 #include "util/u_bitmask.h"
 #include "util/u_debug.h"
@@ -391,7 +392,7 @@ struct svga_shader_emitter_v10
    /* For tessellation evaluation shaders only */
    struct {
       enum mesa_prim prim_mode;
-      enum pipe_tess_spacing spacing;
+      enum gl_tess_spacing spacing;
       bool vertices_order_cw;
       bool point_mode;
       unsigned tesscoord_sys_index;
@@ -3069,7 +3070,7 @@ emit_vgpu10_property(struct svga_shader_emitter_v10 *emit,
       break;
 
    case TGSI_PROPERTY_TES_SPACING:
-      emit->tes.spacing = prop->u[0].Data;
+      emit->tes.spacing = u_tess_spacing_from_tgsi(prop->u[0].Data);
       break;
 
    case TGSI_PROPERTY_TES_VERTEX_ORDER_CW:
@@ -3381,13 +3382,13 @@ emit_hull_shader_declarations(struct svga_shader_emitter_v10 *emit)
    opcode0.value = 0;
    opcode0.opcodeType = VGPU10_OPCODE_DCL_TESS_PARTITIONING;
    switch (emit->key.tcs.spacing) {
-   case PIPE_TESS_SPACING_FRACTIONAL_ODD:
+   case TESS_SPACING_FRACTIONAL_ODD:
       opcode0.tessPartitioning = VGPU10_TESSELLATOR_PARTITIONING_FRACTIONAL_ODD;
       break;
-   case PIPE_TESS_SPACING_FRACTIONAL_EVEN:
+   case TESS_SPACING_FRACTIONAL_EVEN:
       opcode0.tessPartitioning = VGPU10_TESSELLATOR_PARTITIONING_FRACTIONAL_EVEN;
       break;
-   case PIPE_TESS_SPACING_EQUAL:
+   case TESS_SPACING_EQUAL:
       opcode0.tessPartitioning = VGPU10_TESSELLATOR_PARTITIONING_INTEGER;
       break;
    default:

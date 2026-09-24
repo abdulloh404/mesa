@@ -2313,14 +2313,8 @@ ureg_setup_tess_eval_shader(struct ureg_program *ureg,
 {
    ureg_property(ureg, TGSI_PROPERTY_TES_PRIM_MODE, u_tess_prim_from_shader(info->tess._primitive_mode));
 
-   STATIC_ASSERT((TESS_SPACING_EQUAL + 1) % 3 == PIPE_TESS_SPACING_EQUAL);
-   STATIC_ASSERT((TESS_SPACING_FRACTIONAL_ODD + 1) % 3 ==
-                 PIPE_TESS_SPACING_FRACTIONAL_ODD);
-   STATIC_ASSERT((TESS_SPACING_FRACTIONAL_EVEN + 1) % 3 ==
-                 PIPE_TESS_SPACING_FRACTIONAL_EVEN);
-
    ureg_property(ureg, TGSI_PROPERTY_TES_SPACING,
-                 (info->tess.spacing + 1) % 3);
+                 u_tess_spacing_to_tgsi(info->tess.spacing));
 
    ureg_property(ureg, TGSI_PROPERTY_TES_VERTEX_ORDER_CW,
                  !info->tess.ccw);

@@ -3124,7 +3124,7 @@ static void evergreen_emit_shader_stages(struct r600_context *rctx, struct r600_
 		uint32_t type, partitioning, topology;
 		struct r600_pipe_shader_selector *sel = rctx->tes_shader->current->selector;
 		unsigned tes_prim_mode = sel->nir_info.tes_prim_mode;
-		unsigned tes_spacing = sel->nir_info.tes_spacing;
+		enum gl_tess_spacing tes_spacing = sel->nir_info.tes_spacing;
 		bool tes_vertex_order_cw = sel->nir_info.tes_vertex_order_cw;
 		bool tes_point_mode = sel->nir_info.tes_point_mode;
 		switch (tes_prim_mode) {
@@ -3143,13 +3143,13 @@ static void evergreen_emit_shader_stages(struct r600_context *rctx, struct r600_
 		}
 
 		switch (tes_spacing) {
-		case PIPE_TESS_SPACING_FRACTIONAL_ODD:
+		case TESS_SPACING_FRACTIONAL_ODD:
 			partitioning = V_028B6C_PART_FRAC_ODD;
 			break;
-		case PIPE_TESS_SPACING_FRACTIONAL_EVEN:
+		case TESS_SPACING_FRACTIONAL_EVEN:
 			partitioning = V_028B6C_PART_FRAC_EVEN;
 			break;
-		case PIPE_TESS_SPACING_EQUAL:
+		case TESS_SPACING_EQUAL:
 			partitioning = V_028B6C_PART_INTEGER;
 			break;
 		default:

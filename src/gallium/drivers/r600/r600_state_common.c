@@ -264,7 +264,7 @@ static void r600_cache_nir_selector_info(struct r600_pipe_shader_selector *sel)
 
 	sel->nir_info.tes_prim_mode =
 		u_tess_prim_from_shader(sel->nir->info.tess._primitive_mode);
-	sel->nir_info.tes_spacing = (sel->nir->info.tess.spacing + 1) % 3;
+	sel->nir_info.tes_spacing = sel->nir->info.tess.spacing;
 	sel->nir_info.tes_vertex_order_cw = !sel->nir->info.tess.ccw;
 	sel->nir_info.tes_point_mode = sel->nir->info.tess.point_mode;
 	sel->nir_info.tcs_vertices_out = sel->nir->info.tess.tcs_vertices_out;
