@@ -100,6 +100,9 @@ struct panfrost_resource {
    /* CRC state */
    struct pan_crc_state crc_state;
 
+   /* Whether the resource is ready to be AFBC packed */
+   bool should_pack_afbc;
+
    /* AFBC-P state */
    struct pan_afbcp *afbcp;
 };
@@ -197,7 +200,7 @@ pan_resource_update_access(struct panfrost_context *ctx,
                            bool write)
 {
    /* Currently only used to pack AFBC resources. */
-   if (rsrc->afbcp)
+   if (rsrc->should_pack_afbc)
       pan_resource_afbcp_update(ctx, rsrc, write);
 }
 

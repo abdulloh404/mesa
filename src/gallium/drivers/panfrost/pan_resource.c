@@ -148,6 +148,7 @@ adjust_mtk_tiled_props(struct panfrost_resource *rsc,
 static void
 pan_resource_afbcp_restart(struct panfrost_resource *prsrc)
 {
+   assert(prsrc->should_pack_afbc);
    assert(prsrc->base.array_size == 1);
 
    if (!prsrc->afbcp) {
@@ -172,6 +173,8 @@ pan_resource_afbcp_restart(struct panfrost_resource *prsrc)
 static void
 pan_resource_afbcp_stop(struct panfrost_resource *prsrc)
 {
+   prsrc->should_pack_afbc = false;
+
    if (!prsrc->afbcp)
       return;
 
@@ -2252,6 +2255,9 @@ pan_resource_afbcp_update(struct panfrost_context *ctx,
 {
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
 
+   if (!prsrc->afbcp)
+      pan_resource_afbcp_restart(prsrc);
+
    if (prsrc->afbcp->skip_access_updates)
       return;
 
@@ -2366,8 +2372,8 @@ panfrost_ptr_unmap(struct pipe_context *pctx, struct pipe_transfer *transfer)
                ctx, pan_resource(trans->staging.rsrc),
                "AFBC write staging blit");
 
-            if (panfrost_should_pack_afbc(pan_screen(screen), prsrc))
-               pan_resource_afbcp_restart(prsrc);
+            prsrc->should_pack_afbc =
+               panfrost_should_pack_afbc(pan_screen(screen), prsrc);
          }
       }
 
