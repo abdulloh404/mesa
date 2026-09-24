@@ -3204,6 +3204,9 @@ static unsigned try_collate_vec_srcs(trans_ctx *tctx,
    assert(from);
 
    for (unsigned s = 0; s < num_srcs; ++s) {
+      if (!pco_ref_is_ssa(src[s]))
+         continue;
+
       pco_instr *parent_instr = find_parent_instr_from(src[s], from);
       assert(parent_instr);
 
