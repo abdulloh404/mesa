@@ -7,9 +7,7 @@
  *    Jonathan Marek <jonathan@marek.ca>
  */
 
-#include "nir/tgsi_to_nir.h"
 #include "pipe/p_state.h"
-#include "tgsi/tgsi_dump.h"
 #include "util/format/u_format.h"
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
@@ -70,9 +68,8 @@ fd2_shader_state_create(struct pipe_context *pctx,
    if (!so)
       return NULL;
 
-   so->nir = (cso->type == PIPE_SHADER_IR_NIR)
-                ? cso->ir.nir
-                : tgsi_to_nir(cso->tokens, pctx->screen, false, false);
+   assert(cso->type == PIPE_SHADER_IR_NIR);
+   so->nir = cso->ir.nir;
    so->type = so->nir->info.stage;
    so->is_a20x = is_a20x(fd_context(pctx)->screen);
 

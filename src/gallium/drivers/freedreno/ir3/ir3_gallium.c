@@ -8,13 +8,11 @@
 
 #include "pipe/p_screen.h"
 #include "pipe/p_state.h"
-#include "tgsi/tgsi_dump.h"
 #include "util/format/u_format.h"
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "util/u_string.h"
 
-#include "nir/tgsi_to_nir.h"
 #include "freedreno_screen.h"
 #include "nir_serialize.h"
 
@@ -325,19 +323,9 @@ ir3_shader_compute_state_create(struct pipe_context *pctx,
                                 const struct pipe_compute_state *cso)
 {
    struct fd_context *ctx = fd_context(pctx);
-   nir_shader *nir;
-
-   if (cso->ir_type == PIPE_SHADER_IR_NIR) {
-      /* we take ownership of the reference: */
-      nir = (nir_shader *)cso->prog;
-   } else {
-      assert(cso->ir_type == PIPE_SHADER_IR_TGSI);
-      if (ir3_shader_debug & IR3_DBG_DISASM)
-         tgsi_dump(cso->prog, 0);
-      nir = tgsi_to_nir(cso->prog, pctx->screen, false, false);
-   }
-
-   return ir3_shader_state_create_from_nir(ctx, nir, cso->static_shared_mem);
+   assert(cso->ir_type == PIPE_SHADER_IR_NIR);
+   return ir3_shader_state_create_from_nir(ctx, (nir_shader *)cso->prog,
+                                           cso->static_shared_mem);
 }
 
 void *
@@ -345,19 +333,8 @@ ir3_shader_state_create(struct pipe_context *pctx,
                         const struct pipe_shader_state *cso)
 {
    struct fd_context *ctx = fd_context(pctx);
-   nir_shader *nir;
-
-   if (cso->type == PIPE_SHADER_IR_NIR) {
-      /* we take ownership of the reference: */
-      nir = cso->ir.nir;
-   } else {
-      assert(cso->type == PIPE_SHADER_IR_TGSI);
-      if (ir3_shader_debug & IR3_DBG_DISASM)
-         tgsi_dump(cso->tokens, 0);
-      nir = tgsi_to_nir(cso->tokens, pctx->screen, false, false);
-   }
-
-   return ir3_shader_state_create_from_nir(ctx, nir, 0);
+   assert(cso->type == PIPE_SHADER_IR_NIR);
+   return ir3_shader_state_create_from_nir(ctx, cso->ir.nir, 0);
 }
 
 void
