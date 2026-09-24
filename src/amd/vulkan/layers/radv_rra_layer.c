@@ -71,9 +71,6 @@ rra_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
       header->wave_id = 0;
    }
 
-   if (!device->rra_trace.copy_after_build)
-      return VK_SUCCESS;
-
    struct hash_table *accel_structs = device->rra_trace.accel_structs;
 
    hash_table_foreach (accel_structs, entry) {
@@ -234,14 +231,12 @@ handle_accel_struct_write(VkCommandBuffer commandBuffer, VkAccelerationStructure
    if (data->size < size) {
       data->size = size;
 
-      if (device->rra_trace.copy_after_build) {
-         if (data->buffer)
-            radv_rra_accel_struct_buffer_unref(device, data->buffer);
+      if (data->buffer)
+         radv_rra_accel_struct_buffer_unref(device, data->buffer);
 
-         data->buffer = calloc(1, sizeof(struct radv_rra_accel_struct_buffer));
-         if (rra_init_accel_struct_data_buffer(_device, data->buffer, size) != VK_SUCCESS)
-            return;
-      }
+      data->buffer = calloc(1, sizeof(struct radv_rra_accel_struct_buffer));
+      if (rra_init_accel_struct_data_buffer(_device, data->buffer, size) != VK_SUCCESS)
+         return;
    }
 
    data->can_be_tlas |= can_be_tlas;
@@ -365,10 +360,7 @@ rra_DestroyAccelerationStructureKHR(VkDevice _device, VkAccelerationStructureKHR
    assert(entry);
    struct radv_rra_accel_struct_data *data = entry->data;
 
-   if (device->rra_trace.copy_after_build)
-      data->is_dead = true;
-   else
-      _mesa_hash_table_remove(device->rra_trace.accel_structs, entry);
+   data->is_dead = true;
 
    simple_mtx_unlock(&device->rra_trace.data_mtx);
 

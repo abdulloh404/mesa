@@ -112,7 +112,6 @@ struct radv_rra_trace_data {
    simple_mtx_t data_mtx;
    FILE *stats_file;
    bool validate_as;
-   bool copy_after_build;
    bool triggered;
 
    struct util_dynarray ray_history;
