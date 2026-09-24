@@ -1036,19 +1036,15 @@ panfrost_resource_create_with_modifier(struct pipe_screen *screen,
 
    util_range_init(&so->valid_buffer_range);
 
-   if (template->bind & PAN_BIND_SHARED_MASK) {
-      /* For compatibility with older consumers that may not be
-       * modifiers aware, treat INVALID as LINEAR for shared
-       * resources.
-       */
-      if (modifier == DRM_FORMAT_MOD_INVALID)
-         modifier = DRM_FORMAT_MOD_LINEAR;
-
-      /* At any rate, we can't change the modifier later for shared
-       * resources, since we have no way to propagate the modifier
-       * change.
-       */
-      so->modifier_constant = true;
+   /* For compatibility with older consumers that may not be modifiers aware,
+    * treat INVALID as LINEAR for shared resources. There's no way to propagate
+    * a modifier change for a shared resource so this also makes all shared
+    * resources constant because the constant flag is defined at resource setup
+    * based on modifier validity.
+    */
+   if (template->bind & PAN_BIND_SHARED_MASK &&
+       modifier == DRM_FORMAT_MOD_INVALID) {
+      modifier = DRM_FORMAT_MOD_LINEAR;
    }
 
    panfrost_resource_setup(screen, so, modifier, template->format, plane_idx);
