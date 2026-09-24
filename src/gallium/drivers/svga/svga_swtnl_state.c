@@ -151,11 +151,10 @@ update_swtnl_draw(struct svga_context *svga, uint64_t dirty)
       /* create the draw shader if it is not already created */
       if (vs->draw_shader == NULL) {
          struct pipe_shader_state templ = {0};
-         templ.type = PIPE_SHADER_IR_NIR;
          /* Draw takes ownership of the NIR. We retain the original
           * for shader recompilation when using NIR shaders
           */
-         templ.ir.nir = nir_shader_clone(NULL, vs->base.nir);
+         templ.nir = nir_shader_clone(NULL, vs->base.nir);
          vs->draw_shader = draw_create_vertex_shader(svga->swtnl.draw, &templ);
       }
       assert(vs->draw_shader);
@@ -171,8 +170,7 @@ update_swtnl_draw(struct svga_context *svga, uint64_t dirty)
           */
          if (draw_takes_nir(&fs->base)) {
             struct pipe_shader_state templ = {0};
-            templ.type = PIPE_SHADER_IR_NIR;
-            templ.ir.nir = fs->base.nir;
+            templ.nir = fs->base.nir;
             fs->draw_shader = draw_create_fragment_shader(svga->swtnl.draw, &templ);
          } else {
             fs->draw_shader =

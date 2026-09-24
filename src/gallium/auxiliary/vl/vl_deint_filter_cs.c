@@ -130,8 +130,7 @@ create_deint_shader(struct vl_deint_filter *filter, unsigned field)
                                       true);
 
    struct pipe_compute_state state = {
-      .ir_type = PIPE_SHADER_IR_NIR,
-      .prog = b.shader,
+      .nir = b.shader,
    };
    return filter->pipe->create_compute_state(filter->pipe, &state);
 }

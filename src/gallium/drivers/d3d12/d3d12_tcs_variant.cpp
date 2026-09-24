@@ -141,8 +141,7 @@ create_tess_ctrl_shader_variant(struct d3d12_context *ctx, struct d3d12_tcs_vari
 
    struct pipe_shader_state templ;
 
-   templ.type = PIPE_SHADER_IR_NIR;
-   templ.ir.nir = nir;
+   templ.nir = nir;
    templ.stream_output.num_outputs = 0;
 
    d3d12_shader_selector *tcs = d3d12_create_shader(ctx, MESA_SHADER_TESS_CTRL, &templ);

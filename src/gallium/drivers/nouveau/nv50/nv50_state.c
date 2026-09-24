@@ -739,8 +739,7 @@ nv50_sp_state_create(struct pipe_context *pipe,
       return NULL;
 
    prog->type = type;
-   assert(cso->type == PIPE_SHADER_IR_NIR);
-   prog->nir = cso->ir.nir;
+   prog->nir = cso->nir;
 
    if (cso->stream_output.num_outputs)
       prog->stream_output = cso->stream_output;
@@ -825,8 +824,7 @@ nv50_cp_state_create(struct pipe_context *pipe,
       return NULL;
    prog->type = MESA_SHADER_COMPUTE;
 
-   assert(cso->ir_type == PIPE_SHADER_IR_NIR);
-   prog->nir = (nir_shader *)cso->prog;
+   prog->nir = cso->nir;
 
    prog->cp.smem_size = cso->static_shared_mem;
 

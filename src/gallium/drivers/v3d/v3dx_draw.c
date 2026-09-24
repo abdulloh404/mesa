@@ -139,7 +139,7 @@ v3d_predraw_check_stage_inputs(struct pipe_context *pctx,
                 return;
 
         struct v3d_context *v3d = v3d_context(pctx);
-        const struct shader_info *info = &shader->base.ir.nir->info;
+        const struct shader_info *info = &shader->base.nir->info;
         mesa_shader_stage s = info->stage;
         unsigned i;
 

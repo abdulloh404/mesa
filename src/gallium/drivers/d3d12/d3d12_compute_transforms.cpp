@@ -434,7 +434,7 @@ d3d12_get_compute_transform(struct d3d12_context *ctx, const d3d12_compute_trans
          FREE(data);
          return NULL;
       }
-      struct pipe_compute_state shader_args = { PIPE_SHADER_IR_NIR, s };
+      struct pipe_compute_state shader_args = { s };
       data->shader = d3d12_create_compute_shader(ctx, &shader_args);
       if (!data->shader) {
          ralloc_free(s);

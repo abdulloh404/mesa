@@ -1265,9 +1265,8 @@ static void *r600_create_shader_state(struct pipe_context *ctx,
 			       const struct pipe_shader_state *state,
 			       unsigned mesa_shader_stage)
 {
-       assert(state->type == PIPE_SHADER_IR_NIR);
 	struct r600_pipe_shader_selector *sel =
-		r600_create_shader_state_tokens(ctx, state->ir.nir, PIPE_SHADER_IR_NIR, mesa_shader_stage);
+		r600_create_shader_state_tokens(ctx, state->nir, PIPE_SHADER_IR_NIR, mesa_shader_stage);
 	
 	sel->so = state->stream_output;
 
@@ -2006,8 +2005,7 @@ r600_create_fixed_func_tcs_nir(struct r600_context *rctx)
 		rctx->screen->b.b.nir_options[MESA_SHADER_TESS_CTRL];
 
 	struct pipe_shader_state state = {
-		.type = PIPE_SHADER_IR_NIR,
-		.ir.nir = nir_create_passthrough_tcs_impl(options, NULL, 0, 0)
+		.nir = nir_create_passthrough_tcs_impl(options, NULL, 0, 0)
 	};
 
 	return (struct r600_pipe_shader_selector *)

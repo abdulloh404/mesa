@@ -129,12 +129,10 @@ softpipe_create_fs_state(struct pipe_context *pipe,
 
    bool debug = sp_debug & SP_DBG_FS;
 
-   assert(templ->type == PIPE_SHADER_IR_NIR);
-
    if (debug)
-      nir_print_shader(templ->ir.nir, stderr);
+      nir_print_shader(templ->nir, stderr);
 
-   state->tokens = nir_to_tgsi(templ->ir.nir, pipe->screen);
+   state->tokens = nir_to_tgsi(templ->nir, pipe->screen);
 
    if (debug)
       tgsi_dump(state->tokens, 0);
@@ -375,8 +373,7 @@ softpipe_create_compute_state(struct pipe_context *pipe,
 
    state->shader = *templ;
 
-   assert(templ->ir_type == PIPE_SHADER_IR_NIR);
-   nir_shader *s = (void *)templ->prog;
+   nir_shader *s = templ->nir;
 
    if (sp_debug & SP_DBG_CS)
       nir_print_shader(s, stderr);

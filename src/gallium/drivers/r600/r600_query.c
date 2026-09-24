@@ -1671,8 +1671,7 @@ static void r600_create_query_result_shader(struct r600_common_context *rctx)
 
 	rctx->b.screen->finalize_nir(rctx->b.screen, b.shader, true);
 
-	state.ir_type = PIPE_SHADER_IR_NIR;
-	state.prog = b.shader;
+	state.nir = b.shader;
 
 
 

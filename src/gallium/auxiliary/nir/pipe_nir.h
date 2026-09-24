@@ -15,8 +15,7 @@ static inline void *
 pipe_shader_from_nir(struct pipe_context *pipe, nir_shader *nir)
 {
    struct pipe_shader_state state = {
-      .type = PIPE_SHADER_IR_NIR,
-      .ir.nir = nir,
+      .nir = nir,
    };
 
    switch (nir->info.stage) {
@@ -38,8 +37,7 @@ pipe_shader_from_nir(struct pipe_context *pipe, nir_shader *nir)
    case MESA_SHADER_COMPUTE:
    case MESA_SHADER_KERNEL: {
       struct pipe_compute_state compute = {
-         .ir_type = PIPE_SHADER_IR_NIR,
-         .prog = nir,
+         .nir = nir,
          .static_shared_mem = nir->info.shared_size,
       };
 

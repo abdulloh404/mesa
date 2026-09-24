@@ -116,7 +116,8 @@ v3d_set_transform_feedback_outputs(struct v3d_uncompiled_shader *so,
                          */
                         for (int j = 0; j < output->num_components; j++) {
                                 gl_varying_slot slot =
-                                        v3d_get_slot_for_driver_location(so->base.ir.nir, output->register_index);
+                                        v3d_get_slot_for_driver_location(so->base.nir,
+                                                                         output->register_index);
 
                                 slots[slot_count] =
                                         v3d_slot_from_slot_and_component(slot,
@@ -177,7 +178,7 @@ v3d_set_transform_feedback_outputs(struct v3d_uncompiled_shader *so,
         }
 
         so->num_tf_outputs = slot_count;
-        so->tf_outputs = ralloc_array(so->base.ir.nir, struct v3d_varying_slot,
+        so->tf_outputs = ralloc_array(so->base.nir, struct v3d_varying_slot,
                                       slot_count);
         memcpy(so->tf_outputs, slots, sizeof(*slots) * slot_count);
 }
@@ -219,7 +220,7 @@ static void
 v3d_shader_precompile(struct v3d_context *v3d,
                       struct v3d_uncompiled_shader *so)
 {
-        nir_shader *s = so->base.ir.nir;
+        nir_shader *s = so->base.nir;
 
         if (s->info.stage == MESA_SHADER_FRAGMENT) {
                 struct v3d_fs_key key = {
@@ -405,8 +406,7 @@ v3d_uncompiled_shader_create(struct pipe_context *pctx,
         /* Garbage collect dead instructions */
         nir_sweep(s);
 
-        so->base.type = PIPE_SHADER_IR_NIR;
-        so->base.ir.nir = s;
+        so->base.nir = s;
 
         /* Generate blake3 from NIR for caching */
         struct blob blob;
@@ -441,11 +441,10 @@ static void *
 v3d_shader_state_create(struct pipe_context *pctx,
                         const struct pipe_shader_state *cso)
 {
-        assert(cso->type == PIPE_SHADER_IR_NIR);
         struct v3d_uncompiled_shader *so =
                 v3d_uncompiled_shader_create(pctx,
                                              PIPE_SHADER_IR_NIR,
-                                             cso->ir.nir);
+                                             cso->nir);
 
         v3d_set_transform_feedback_outputs(so, &cso->stream_output);
 
@@ -481,7 +480,7 @@ v3d_get_compiled_shader(struct v3d_context *v3d,
                         size_t key_size,
                         struct v3d_uncompiled_shader *uncompiled)
 {
-        nir_shader *s = uncompiled->base.ir.nir;
+        nir_shader *s = uncompiled->base.nir;
         struct hash_table *ht = v3d->prog.cache[s->info.stage];
         struct v3d_cache_key cache_key;
         cache_key.key = key;
@@ -642,7 +641,7 @@ v3d_update_compiled_fs(struct v3d_context *v3d, enum mesa_prim prim_mode)
         struct v3d_job *job = v3d->job;
         struct v3d_fs_key local_key;
         struct v3d_fs_key *key = &local_key;
-        nir_shader *s = v3d->prog.bind_fs->base.ir.nir;
+        nir_shader *s = v3d->prog.bind_fs->base.nir;
 
         if (!(v3d->dirty & (V3D_DIRTY_PRIM_MODE |
                             V3D_DIRTY_BLEND |
@@ -926,7 +925,7 @@ v3d_update_compiled_vs(struct v3d_context *v3d, enum mesa_prim prim_mode)
                 (prim_mode == MESA_PRIM_POINTS &&
                  v3d->rasterizer->base.point_size_per_vertex);
 
-        nir_shader *s = v3d->prog.bind_vs->base.ir.nir;
+        nir_shader *s = v3d->prog.bind_vs->base.nir;
         uint64_t inputs_read = s->info.inputs_read;
         assert(util_bitcount(inputs_read) <= v3d->vtx->num_elements);
 
@@ -1106,7 +1105,7 @@ v3d_shader_state_delete(struct pipe_context *pctx, void *hwcso)
 {
         struct v3d_context *v3d = v3d_context(pctx);
         struct v3d_uncompiled_shader *so = hwcso;
-        nir_shader *s = so->base.ir.nir;
+        nir_shader *s = so->base.nir;
 
         hash_table_foreach(v3d->prog.cache[s->info.stage], entry) {
                 const struct v3d_cache_key *cache_key = entry->key;
@@ -1128,7 +1127,7 @@ v3d_shader_state_delete(struct pipe_context *pctx, void *hwcso)
                 v3d_free_compiled_shader(shader);
         }
 
-        ralloc_free(so->base.ir.nir);
+        ralloc_free(so->base.nir);
         free(so);
 }
 
@@ -1169,9 +1168,8 @@ static void *
 v3d_create_compute_state(struct pipe_context *pctx,
                          const struct pipe_compute_state *cso)
 {
-        assert(cso->ir_type == PIPE_SHADER_IR_NIR);
         return v3d_uncompiled_shader_create(pctx, PIPE_SHADER_IR_NIR,
-                                            (void *)cso->prog);
+                                            cso->nir);
 }
 
 static void

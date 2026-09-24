@@ -26,7 +26,6 @@
  **************************************************************************/
 
 #include "dd_pipe.h"
-#include "tgsi/tgsi_parse.h"
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "compiler/nir/nir.h"
@@ -284,10 +283,7 @@ DD_CSO_DELETE(vertex_elements)
       struct dd_state *hstate = state; \
    \
       pipe->delete_##name##_state(pipe, hstate->cso); \
-      if (hstate->state.shader.cso.type == PIPE_SHADER_IR_TGSI) \
-         tgsi_free_tokens(hstate->state.shader.cso.tokens); \
-      else \
-         ralloc_free(hstate->state.shader.cso.ir.nir); \
+      ralloc_free(hstate->state.shader.cso.nir); \
       FREE(hstate); \
    }
 
@@ -304,11 +300,8 @@ DD_CSO_DELETE(vertex_elements)
       hstate->state.shader.uses_multiple_viewports = \
          dd_shader_uses_multiple_viewports(state); \
       hstate->state.shader.cso = *state; \
-      if (hstate->state.shader.cso.type == PIPE_SHADER_IR_TGSI) \
-         hstate->state.shader.cso.tokens = tgsi_dup_tokens(state->tokens); \
-      else \
-         hstate->state.shader.cso.ir.nir = \
-            nir_shader_clone(NULL, hstate->state.shader.cso.ir.nir); \
+      hstate->state.shader.cso.nir = \
+         nir_shader_clone(NULL, hstate->state.shader.cso.nir); \
       hstate->cso = pipe->create_##name##_state(pipe, state); \
       return hstate; \
    } \
@@ -333,15 +326,9 @@ dd_context_create_compute_state(struct pipe_context *_pipe,
    if (!hstate)
       return NULL;
 
-   if (state->ir_type == PIPE_SHADER_IR_NIR)
-      hstate->state.shader.cso.ir.nir = nir_shader_clone(NULL, state->prog);
+   hstate->state.shader.cso.nir = nir_shader_clone(NULL, state->nir);
 
    hstate->cso = pipe->create_compute_state(pipe, state);
-
-   hstate->state.shader.cso.type = state->ir_type;
-
-   if (state->ir_type == PIPE_SHADER_IR_TGSI)
-      hstate->state.shader.cso.tokens = tgsi_dup_tokens(state->prog);
 
    return hstate;
 }

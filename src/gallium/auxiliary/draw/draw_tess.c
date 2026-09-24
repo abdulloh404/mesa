@@ -465,11 +465,11 @@ draw_create_tess_ctrl_shader(struct draw_context *draw,
 
    tcs->state = *state;
 
-   nir_tgsi_scan_shader(state->ir.nir, &tcs->info, true);
+   nir_tgsi_scan_shader(state->nir, &tcs->info, true);
 
-   tcs->tess_info.prim_mode = u_tess_prim_from_shader(state->ir.nir->info.tess._primitive_mode);
+   tcs->tess_info.prim_mode = u_tess_prim_from_shader(state->nir->info.tess._primitive_mode);
    /* pipe_tess_spacing needs to die. */
-   switch (state->ir.nir->info.tess.spacing) {
+   switch (state->nir->info.tess.spacing) {
    case TESS_SPACING_EQUAL:
       tcs->tess_info.spacing = PIPE_TESS_SPACING_EQUAL;
       break;
@@ -482,8 +482,8 @@ draw_create_tess_ctrl_shader(struct draw_context *draw,
    case TESS_SPACING_UNSPECIFIED:
       break;
    }
-   tcs->tess_info.vertex_order_ccw = state->ir.nir->info.tess.ccw;
-   tcs->tess_info.point_mode = state->ir.nir->info.tess.point_mode;
+   tcs->tess_info.vertex_order_ccw = state->nir->info.tess.ccw;
+   tcs->tess_info.point_mode = state->nir->info.tess.point_mode;
 
    tcs->vector_length = 4;
    tcs->vertices_out = tcs->info.properties[TGSI_PROPERTY_TCS_VERTICES_OUT];
@@ -525,7 +525,7 @@ void draw_delete_tess_ctrl_shader(struct draw_context *draw,
    }
 #endif
 
-   ralloc_free(dtcs->state.ir.nir);
+   ralloc_free(dtcs->state.nir);
    FREE(dtcs);
 }
 
@@ -559,11 +559,11 @@ draw_create_tess_eval_shader(struct draw_context *draw,
 
    tes->state = *state;
 
-   nir_tgsi_scan_shader(state->ir.nir, &tes->info, true);
+   nir_tgsi_scan_shader(state->nir, &tes->info, true);
 
-   tes->tess_info.prim_mode = u_tess_prim_from_shader(state->ir.nir->info.tess._primitive_mode);
+   tes->tess_info.prim_mode = u_tess_prim_from_shader(state->nir->info.tess._primitive_mode);
    /* pipe_tess_spacing needs to die. */
-   switch (state->ir.nir->info.tess.spacing) {
+   switch (state->nir->info.tess.spacing) {
    case TESS_SPACING_EQUAL:
       tes->tess_info.spacing = PIPE_TESS_SPACING_EQUAL;
       break;
@@ -576,8 +576,8 @@ draw_create_tess_eval_shader(struct draw_context *draw,
    case TESS_SPACING_UNSPECIFIED:
       break;
    }
-   tes->tess_info.vertex_order_ccw = state->ir.nir->info.tess.ccw;
-   tes->tess_info.point_mode = state->ir.nir->info.tess.point_mode;
+   tes->tess_info.vertex_order_ccw = state->nir->info.tess.ccw;
+   tes->tess_info.point_mode = state->nir->info.tess.point_mode;
 
    tes->vector_length = 4;
 
@@ -643,7 +643,7 @@ void draw_delete_tess_eval_shader(struct draw_context *draw,
                                        &shader->variants);
    }
 #endif
-   ralloc_free(dtes->state.ir.nir);
+   ralloc_free(dtes->state.nir);
    FREE(dtes);
 }
 

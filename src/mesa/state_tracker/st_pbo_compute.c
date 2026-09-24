@@ -928,8 +928,7 @@ download_texture_compute(struct st_context *st,
          if (!spec->cs) {
             create_spec_shader_async(spec, NULL, 0);
             struct pipe_shader_state state = {
-               .type = PIPE_SHADER_IR_NIR,
-               .ir.nir = spec->nir,
+               .nir = spec->nir,
             };
             spec->cs = st_create_nir_shader(st, &state);
             if (!spec->cs)
@@ -991,8 +990,7 @@ download_texture_compute(struct st_context *st,
          struct pbo_spec_async_data *spec = add_spec_data(async, &pd);
          create_spec_shader_async(spec, NULL, 0);
          struct pipe_shader_state state = {
-            .type = PIPE_SHADER_IR_NIR,
-            .ir.nir = spec->nir,
+            .nir = spec->nir,
          };
          spec->cs = st_create_nir_shader(st, &state);
          if (!spec->cs)
@@ -1003,8 +1001,7 @@ download_texture_compute(struct st_context *st,
       } else {
          nir_shader *nir = create_conversion_shader(st, view_target, num_components);
          struct pipe_shader_state state = {
-            .type = PIPE_SHADER_IR_NIR,
-            .ir.nir = nir,
+            .nir = nir,
          };
          cs = st_create_nir_shader(st, &state);
          if (!cs)

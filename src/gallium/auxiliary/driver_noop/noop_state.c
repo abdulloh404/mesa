@@ -198,16 +198,14 @@ static void *noop_create_vertex_elements(struct pipe_context *ctx,
 static void *noop_create_shader_state(struct pipe_context *ctx,
                                       const struct pipe_shader_state *state)
 {
-   if (state->type == PIPE_SHADER_IR_NIR)
-      ralloc_free(state->ir.nir);
+   ralloc_free(state->nir);
    return MALLOC(1);
 }
 
 static void *noop_create_compute_state(struct pipe_context *ctx,
                                        const struct pipe_compute_state *state)
 {
-   if (state->ir_type == PIPE_SHADER_IR_NIR)
-      ralloc_free((void *)state->prog);
+   ralloc_free(state->nir);
    return MALLOC(1);
 }
 

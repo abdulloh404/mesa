@@ -1532,8 +1532,7 @@ d3d12_create_shader(struct d3d12_context *ctx,
    struct d3d12_shader_selector *sel = rzalloc(nullptr, d3d12_shader_selector);
    sel->stage = stage;
 
-   assert(shader->type == PIPE_SHADER_IR_NIR);
-   struct nir_shader *nir = (nir_shader *)shader->ir.nir;
+   struct nir_shader *nir = shader->nir;
 
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
    memcpy(&sel->so_info, &shader->stream_output, sizeof(sel->so_info));
@@ -1598,9 +1597,7 @@ d3d12_create_compute_shader(struct d3d12_context *ctx,
    struct d3d12_shader_selector *sel = rzalloc(nullptr, d3d12_shader_selector);
    sel->stage = MESA_SHADER_COMPUTE;
 
-   assert(shader->ir_type == PIPE_SHADER_IR_NIR);
-   struct nir_shader *nir = (nir_shader *)shader->prog;
-
+   struct nir_shader *nir = shader->nir;
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
 
    return d3d12_create_shader_impl(ctx, sel, nir);

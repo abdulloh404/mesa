@@ -75,8 +75,8 @@ dd_dump_dmesg(FILE *f)
 bool
 dd_shader_uses_multiple_viewports(const struct pipe_shader_state *state)
 {
-   assert(state->ir.nir != NULL);
-   return state->ir.nir->info.outputs_written & (VARYING_BIT_VIEWPORT |
+   assert(state->nir != NULL);
+   return state->nir->info.outputs_written & (VARYING_BIT_VIEWPORT |
                                                    VARYING_BIT_VIEWPORT_MASK);
 }
 
@@ -795,7 +795,7 @@ dd_unreference_copy_of_draw_state(struct dd_draw_state_copy *state)
       pipe_so_target_reference(&dst->so_targets[i], NULL);
 
    for (i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
-      ralloc_free(state->shaders[i].state.shader.cso.ir.nir);
+      ralloc_free(state->shaders[i].state.shader.cso.nir);
       for (j = 0; j < PIPE_MAX_CONSTANT_BUFFERS; j++)
          pipe_resource_reference(&dst->constant_buffers[i][j].buffer, NULL);
       for (j = 0; j < PIPE_MAX_SAMPLERS; j++)
@@ -842,8 +842,8 @@ dd_copy_draw_state(struct dd_draw_state *dst, struct dd_draw_state *src)
          dst->shaders[i]->state.shader.uses_multiple_viewports =
             src->shaders[i]->state.shader.uses_multiple_viewports;
          dst->shaders[i]->state.shader.cso = src->shaders[i]->state.shader.cso;
-         dst->shaders[i]->state.shader.cso.ir.nir =
-            nir_shader_clone(NULL, src->shaders[i]->state.shader.cso.ir.nir);
+         dst->shaders[i]->state.shader.cso.nir =
+            nir_shader_clone(NULL, src->shaders[i]->state.shader.cso.nir);
       } else {
          dst->shaders[i] = NULL;
       }

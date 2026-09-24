@@ -290,8 +290,7 @@ create_nir_passthrough_tcs(struct svga_context *svga)
 
    struct pipe_shader_state templ = {0};
 
-   templ.type = PIPE_SHADER_IR_NIR;
-   templ.ir.nir = nir;
+   templ.nir = nir;
    return (struct svga_tcs_shader *)
       svga->pipe.create_tcs_state(&svga->pipe, &templ);
 }

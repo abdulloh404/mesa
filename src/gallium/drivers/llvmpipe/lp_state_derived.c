@@ -79,7 +79,7 @@ compute_vertex_info(struct llvmpipe_context *llvmpipe)
 
    draw_emit_vertex_attr(vinfo, EMIT_4F, vs_index);
 
-   struct nir_shader *nir = llvmpipe->fs->base.ir.nir;
+   struct nir_shader *nir = llvmpipe->fs->base.nir;
 
    /* The FS reads the input with driver location i from attrib i + 1, so
     * emit the vertex attributes in driver location order. The variable

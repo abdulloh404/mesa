@@ -151,8 +151,7 @@ void *si_create_compute_state_for_nir(struct pipe_context *ctx, nir_shader *nir,
 
 static void *si_create_compute_state(struct pipe_context *ctx, const struct pipe_compute_state *cso)
 {
-   assert(cso->ir_type == PIPE_SHADER_IR_NIR);
-   nir_shader *nir = (nir_shader *)cso->prog;
+   nir_shader *nir = cso->nir;
 
    nir->info.shared_size = cso->static_shared_mem;
 

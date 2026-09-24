@@ -2720,8 +2720,7 @@ static struct crocus_uncompiled_shader *
 crocus_create_shader_state(struct pipe_context *ctx,
                            const struct pipe_shader_state *state)
 {
-   assert(state->type == PIPE_SHADER_IR_NIR);
-   struct nir_shader *nir = state->ir.nir;
+   struct nir_shader *nir = state->nir;
    return crocus_create_uncompiled_shader(ctx, nir, &state->stream_output);
 }
 
@@ -2892,12 +2891,10 @@ static void *
 crocus_create_compute_state(struct pipe_context *ctx,
                             const struct pipe_compute_state *state)
 {
-   assert(state->ir_type == PIPE_SHADER_IR_NIR);
-
    struct crocus_context *ice = (void *) ctx;
    struct crocus_screen *screen = (void *) ctx->screen;
    struct crocus_uncompiled_shader *ish =
-      crocus_create_uncompiled_shader(ctx, (void *) state->prog, NULL);
+      crocus_create_uncompiled_shader(ctx, state->nir, NULL);
 
    ish->nos |= (1ull << CROCUS_NOS_TEXTURES);
    // XXX: disallow more than 64KB of shared variables

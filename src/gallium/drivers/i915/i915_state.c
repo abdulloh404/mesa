@@ -580,8 +580,7 @@ i915_create_fs_state(struct pipe_context *pipe,
 
    ifs->draw_data = draw_create_fragment_shader(i915->draw, templ);
 
-   assert(templ->type == PIPE_SHADER_IR_NIR);
-   nir_shader *s = templ->ir.nir;
+   nir_shader *s = templ->nir;
    ifs->internal = s->info.internal;
 
    char *msg = i915_check_control_flow(s);
@@ -665,7 +664,7 @@ i915_create_vs_state(struct pipe_context *pipe,
    struct i915_context *i915 = i915_context(pipe);
    void *vertex_shader;
 
-   nir_shader *s = templ->ir.nir;
+   nir_shader *s = templ->nir;
 
    NIR_PASS(_, s, nir_lower_point_size, 1.0, 255.0);
 

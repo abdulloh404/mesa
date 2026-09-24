@@ -48,7 +48,6 @@ llvmpipe_create_tcs_state(struct pipe_context *pipe,
    if (!state)
       goto no_state;
 
-   assert(templ->type == PIPE_SHADER_IR_NIR);
    state->dtcs = draw_create_tess_ctrl_shader(llvmpipe->draw, templ);
    if (state->dtcs == NULL) {
       goto no_dgs;
@@ -107,7 +106,6 @@ llvmpipe_create_tes_state(struct pipe_context *pipe,
    if (!state)
       goto no_state;
 
-   assert(templ->type == PIPE_SHADER_IR_NIR);
    state->dtes = draw_create_tess_eval_shader(llvmpipe->draw, templ);
    if (state->dtes == NULL) {
       goto no_dgs;

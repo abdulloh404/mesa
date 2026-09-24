@@ -143,8 +143,7 @@ nv30_fp_state_create(struct pipe_context *pipe,
    if (!fp)
       return NULL;
 
-   assert(cso->type == PIPE_SHADER_IR_NIR);
-   fp->tokens = nir_to_tgsi(cso->ir.nir, pipe->screen);
+   fp->tokens = nir_to_tgsi(cso->nir, pipe->screen);
 
    tgsi_scan_shader(fp->tokens, &fp->info);
 

@@ -29,7 +29,6 @@
 #include "util/compiler.h"
 #include "util/u_memory.h"
 #include "util/format/u_format.h"
-#include "tgsi/tgsi_dump.h"
 #include "frontend/winsys_handle.h"
 #include "tr_dump.h"
 #include "tr_dump_defines.h"
@@ -339,24 +338,8 @@ void trace_dump_shader_state(const struct pipe_shader_state *state)
 
    trace_dump_struct_begin("pipe_shader_state");
 
-   trace_dump_member(uint, state, type);
-
-   trace_dump_member_begin("tokens");
-   if (state->tokens) {
-      static char str[64 * 1024];
-      tgsi_dump_str(state->tokens, 0, str, sizeof(str));
-      trace_dump_string(str);
-   } else {
-      trace_dump_null();
-   }
-   trace_dump_member_end();
-
-   trace_dump_member_begin("ir");
-   if (state->type == PIPE_SHADER_IR_NIR) {
-      trace_dump_nir(state->ir.nir);
-   } else {
-      trace_dump_null();
-   }
+   trace_dump_member_begin("nir");
+   trace_dump_nir(state->nir);
    trace_dump_member_end();
 
    trace_dump_member_begin("stream_output");
@@ -398,16 +381,8 @@ void trace_dump_compute_state(const struct pipe_compute_state *state)
 
    trace_dump_struct_begin("pipe_compute_state");
 
-   trace_dump_member(uint, state, ir_type);
-
-   trace_dump_member_begin("prog");
-   if (state->prog && state->ir_type == PIPE_SHADER_IR_TGSI) {
-      static char str[64 * 1024];
-      tgsi_dump_str(state->prog, 0, str, sizeof(str));
-      trace_dump_string(str);
-   } else {
-      trace_dump_null();
-   }
+   trace_dump_member_begin("nir");
+   trace_dump_nir(state->nir);
    trace_dump_member_end();
 
    trace_dump_member(uint, state, static_shared_mem);

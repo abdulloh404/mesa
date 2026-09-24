@@ -1298,18 +1298,17 @@ static void* r300_create_fs_state(struct pipe_context* pipe,
     /* Copy state directly into shader. */
     fs->state = *shader;
 
-    assert(shader->type == PIPE_SHADER_IR_NIR);
-    r300_optimize_nir(shader->ir.nir, r300->screen);
+    r300_optimize_nir(shader->nir, r300->screen);
 
     /* R300/R400 can not do any kind of control flow, so abort early here. */
     if (!r300->screen->caps.is_r500) {
-        char *msg = r300_check_control_flow(shader->ir.nir);
+        char *msg = r300_check_control_flow(shader->nir);
         if (!msg)
-            msg = r300_check_fs_inputs(shader->ir.nir);
+            msg = r300_check_fs_inputs(shader->nir);
         if (msg && shader->report_compile_error) {
             fprintf(stderr, "r300 FP: Compiler error: %s\n", msg);
             ((struct pipe_shader_state *)shader)->error_message = strdup(msg);
-            ralloc_free(shader->ir.nir);
+            ralloc_free(shader->nir);
             FREE(fs);
             return NULL;
         }
@@ -1321,10 +1320,9 @@ static void* r300_create_fs_state(struct pipe_context* pipe,
     struct r300_fragment_program_external_state precompile_state;
     memset(&precompile_state, 0, sizeof(precompile_state));
 
-    assert(fs->state.type == PIPE_SHADER_IR_NIR);
     /* Record sampler metadata and pick something for the shadow samplers
      * so that we have somewhat reliable shader stats later. */
-    nir_foreach_function_impl(impl, fs->state.ir.nir) {
+    nir_foreach_function_impl(impl, fs->state.nir) {
         nir_foreach_block_safe(block, impl) {
             nir_foreach_instr_safe(instr, block) {
                 if (instr->type != nir_instr_type_tex)
@@ -1414,7 +1412,7 @@ static void r300_delete_fs_state(struct pipe_context* pipe, void* shader)
         free(tmp->error);
         FREE(tmp);
     }
-    ralloc_free(fs->state.ir.nir);
+    ralloc_free(fs->state.nir);
     FREE(shader);
 }
 
@@ -2260,24 +2258,22 @@ static void* r300_create_vs_state(struct pipe_context* pipe,
     /* Copy state directly into shader. */
     vs->state = *shader;
 
-    assert(vs->state.type == PIPE_SHADER_IR_NIR);
-
     if (r300->screen->caps.has_tcl) {
-        r300_optimize_nir(vs->state.ir.nir, r300->screen);
+        r300_optimize_nir(vs->state.nir, r300->screen);
         /* R300/R400 can not do any kind of control flow, so abort early here. */
         if (!r300->screen->caps.is_r500) {
-            char *msg = r300_check_control_flow(vs->state.ir.nir);
+            char *msg = r300_check_control_flow(vs->state.nir);
             if (msg && shader->report_compile_error) {
                 fprintf(stderr, "r300 VP: Compiler error: %s\n", msg);
                 ((struct pipe_shader_state *)shader)->error_message = strdup(msg);
-                ralloc_free(vs->state.ir.nir);
+                ralloc_free(vs->state.nir);
                 FREE(vs);
                 return NULL;
             }
         }
     }
 
-    vs->can_emulate_frontface = r300_can_emulate_frontface(vs->state.ir.nir);
+    vs->can_emulate_frontface = r300_can_emulate_frontface(vs->state.nir);
 
     vs->first = vs->shader = CALLOC_STRUCT(r300_vertex_shader_code);
     if (r300->screen->caps.has_tcl) {
@@ -2403,7 +2399,7 @@ static void r300_delete_vs_state(struct pipe_context* pipe, void* shader)
         FREE(code);
     }
 
-    ralloc_free(vs->state.ir.nir);
+    ralloc_free(vs->state.nir);
     FREE(shader);
 }
 

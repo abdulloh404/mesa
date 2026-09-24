@@ -73,7 +73,7 @@ vs_llvm_delete(struct draw_context *draw, struct draw_vertex_shader *dvs)
 
    util_shader_variant_list_destroy(&draw->llvm->vs_opts,
                                     &shader->variants);
-   ralloc_free(dvs->state.ir.nir);
+   ralloc_free(dvs->state.nir);
    FREE(dvs);
 }
 
@@ -87,11 +87,11 @@ draw_create_vs_llvm(struct draw_context *draw,
    if (!vs)
       return NULL;
 
-   vs->base.state.ir.nir = state->ir.nir;
-   nir_shader *nir = state->ir.nir;
+   vs->base.state.nir = state->nir;
+   nir_shader *nir = state->nir;
    if (!nir->options->lower_uniforms_to_ubo)
-      NIR_PASS(_, state->ir.nir, nir_lower_uniforms_to_ubo, false, false);
-   nir_tgsi_scan_shader(state->ir.nir, &vs->base.info, true);
+      NIR_PASS(_, state->nir, nir_lower_uniforms_to_ubo, false, false);
+   nir_tgsi_scan_shader(state->nir, &vs->base.info, true);
 
    vs->variant_key_size =
       draw_vs_llvm_variant_key_size(

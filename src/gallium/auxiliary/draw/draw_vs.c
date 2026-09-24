@@ -57,7 +57,7 @@ draw_create_vertex_shader(struct draw_context *draw,
    struct draw_vertex_shader *vs = NULL;
 
    if (draw->dump_vs) {
-      nir_print_shader(shader->ir.nir, stdout);
+      nir_print_shader(shader->nir, stdout);
    }
 
 #if DRAW_LLVM_AVAILABLE

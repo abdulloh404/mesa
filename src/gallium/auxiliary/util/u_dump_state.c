@@ -30,7 +30,6 @@
 #include "util/u_memory.h"
 #include "util/u_string.h"
 #include "util/format/u_format.h"
-#include "tgsi/tgsi_dump.h"
 
 #include "nir/nir.h"
 
@@ -516,19 +515,11 @@ util_dump_shader_state(FILE *stream, const struct pipe_shader_state *state)
 
    util_dump_struct_begin(stream, "pipe_shader_state");
 
-   if (state->type == PIPE_SHADER_IR_TGSI) {
-      util_dump_member_begin(stream, "tokens");
-      fprintf(stream, "\"\n");
-      tgsi_dump_to_file(state->tokens, 0, stream);
-      fprintf(stream, "\"");
-      util_dump_member_end(stream);
-   } else {
-      util_dump_member_begin(stream, "nir");
-      fprintf(stream, "\"\n");
-      nir_print_shader(state->ir.nir, stream);
-      fprintf(stream, "\"");
-      util_dump_member_end(stream);
-   }
+   util_dump_member_begin(stream, "nir");
+   fprintf(stream, "\"\n");
+   nir_print_shader(state->nir, stream);
+   fprintf(stream, "\"");
+   util_dump_member_end(stream);
 
    if (state->stream_output.num_outputs) {
       util_dump_member_begin(stream, "stream_output");

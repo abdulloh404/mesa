@@ -46,8 +46,7 @@ pipe_shader_state_from_tgsi(struct pipe_shader_state *state,
                             const struct tgsi_token *tokens,
                             struct pipe_screen *screen)
 {
-   state->type = PIPE_SHADER_IR_NIR;
-   state->ir.nir = tgsi_to_nir(tokens, screen, false, true);
+   state->nir = tgsi_to_nir(tokens, screen, false, true);
    memset(&state->stream_output, 0, sizeof(state->stream_output));
 }
 

@@ -499,8 +499,7 @@ panfrost_create_shader_state(struct pipe_context *pctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_SHADER);
 
-   assert(cso->type == PIPE_SHADER_IR_NIR);
-   nir_shader *nir = cso->ir.nir;
+   nir_shader *nir = cso->nir;
 
    struct panfrost_uncompiled_shader *so = panfrost_alloc_shader(nir);
 
@@ -709,11 +708,9 @@ panfrost_create_compute_state(struct pipe_context *pctx,
                               const struct pipe_compute_state *cso)
 {
    struct panfrost_context *ctx = pan_context(pctx);
-   struct panfrost_uncompiled_shader *so = panfrost_alloc_shader(cso->prog);
+   struct panfrost_uncompiled_shader *so = panfrost_alloc_shader(cso->nir);
    struct panfrost_compiled_shader *v = panfrost_alloc_variant(so);
    memset(v, 0, sizeof *v);
-
-   assert(cso->ir_type == PIPE_SHADER_IR_NIR && "TGSI kernels unsupported");
 
    panfrost_shader_get(pctx->screen, &ctx->shaders, &ctx->descs, so,
                        &ctx->base.debug, v, cso->static_shared_mem);

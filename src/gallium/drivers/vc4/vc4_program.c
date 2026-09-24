@@ -2218,7 +2218,7 @@ vc4_shader_ntq(struct vc4_context *vc4, enum qstage stage,
                 break;
         }
 
-        c->s = nir_shader_clone(c, key->shader_state->base.ir.nir);
+        c->s = nir_shader_clone(c, key->shader_state->base.nir);
 
         if (stage == QSTAGE_FRAG) {
                 NIR_PASS(_, c->s, vc4_nir_lower_blend, c);
@@ -2368,7 +2368,7 @@ static void
 vc4_setup_shared_precompile_key(struct vc4_uncompiled_shader *uncompiled,
                                 struct vc4_key *key)
 {
-        nir_shader *s = uncompiled->base.ir.nir;
+        nir_shader *s = uncompiled->base.nir;
 
         for (int i = 0; i < s->info.num_textures; i++) {
                 key->tex[i].format = PIPE_FORMAT_R8G8B8A8_UNORM;
@@ -2418,7 +2418,7 @@ static void
 vc4_shader_precompile(struct vc4_context *vc4,
                       struct vc4_uncompiled_shader *so)
 {
-        nir_shader *s = so->base.ir.nir;
+        nir_shader *s = so->base.nir;
 
         if (s->info.stage == MESA_SHADER_FRAGMENT) {
                 struct vc4_fs_key key = {
@@ -2485,8 +2485,7 @@ vc4_shader_state_create(struct pipe_context *pctx,
 
         so->program_id = vc4->next_uncompiled_program_id++;
 
-        assert(cso->type == PIPE_SHADER_IR_NIR);
-        nir_shader *s = cso->ir.nir;
+        nir_shader *s = cso->nir;
 
         if (s->info.stage == MESA_SHADER_VERTEX)
                 NIR_PASS(_, s, nir_lower_point_size, 1.0f, 0.0f);
@@ -2527,8 +2526,7 @@ vc4_shader_state_create(struct pipe_context *pctx,
                 }
         }
 
-        so->base.type = PIPE_SHADER_IR_NIR;
-        so->base.ir.nir = s;
+        so->base.nir = s;
 
         if (VC4_DBG(NIR)) {
                 mesa_logi("%s prog %d NIR:",
@@ -2667,7 +2665,7 @@ vc4_get_compiled_shader(struct vc4_context *vc4, enum qstage stage,
                 vc4_setup_compiled_fs_inputs(vc4, c, shader);
 
                 /* Note: the temporary clone in c->s has been freed. */
-                nir_shader *orig_shader = key->shader_state->base.ir.nir;
+                nir_shader *orig_shader = key->shader_state->base.nir;
                 if (orig_shader->info.outputs_written & (1 << FRAG_RESULT_DEPTH))
                         shader->disable_early_z = true;
         } else {
@@ -2967,7 +2965,7 @@ vc4_shader_state_delete(struct pipe_context *pctx, void *hwcso)
                                              entry, so);
         }
 
-        ralloc_free(so->base.ir.nir);
+        ralloc_free(so->base.nir);
         free(so);
 }
 

@@ -1383,7 +1383,6 @@ _mesa_get_fixed_func_vertex_program(struct gl_context *ctx)
       nir_shader *s =
          create_new_program(ctx, &key, prog, options);
 
-      prog->state.type = PIPE_SHADER_IR_NIR;
       prog->nir = s;
 
       st_program_string_notify(ctx, GL_VERTEX_PROGRAM_ARB, prog);

@@ -1514,8 +1514,7 @@ register_instr(nir_builder *b, nir_instr *instr, void *data)
 void
 llvmpipe_register_shader(struct pipe_context *ctx, const struct pipe_shader_state *shader)
 {
-   assert(shader->type == PIPE_SHADER_IR_NIR);
-   nir_shader_instructions_pass(shader->ir.nir, register_instr, nir_metadata_all,
+   nir_shader_instructions_pass(shader->nir, register_instr, nir_metadata_all,
                                 &llvmpipe_screen(ctx->screen)->sampler_matrix);
 }
 

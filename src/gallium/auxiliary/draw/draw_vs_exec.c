@@ -210,7 +210,7 @@ draw_create_vs_exec(struct draw_context *draw,
    if (!vs)
       return NULL;
 
-   vs->tokens = nir_to_tgsi(state->ir.nir, draw->pipe->screen);
+   vs->tokens = nir_to_tgsi(state->nir, draw->pipe->screen);
    tgsi_scan_shader(vs->tokens, &vs->info);
 
    vs->state.stream_output = state->stream_output;

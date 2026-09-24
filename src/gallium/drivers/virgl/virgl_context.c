@@ -704,8 +704,6 @@ static void *virgl_shader_encoder(struct pipe_context *ctx,
    int ret;
    bool is_separable = false;
 
-   assert(shader->type == PIPE_SHADER_IR_NIR);
-
    struct nir_to_tgsi_options options = {
       .unoptimized_ra = true,
       .lower_fabs = true,
@@ -720,10 +718,10 @@ static void *virgl_shader_encoder(struct pipe_context *ctx,
          .lower_offset_filter = lower_gles_arrayshadow_offset_filter,
       };
 
-      NIR_PASS(_, shader->ir.nir, nir_lower_tex, &lower_tex_options);
+      NIR_PASS(_, shader->nir, nir_lower_tex, &lower_tex_options);
    }
 
-   nir_shader *s = shader->ir.nir;
+   nir_shader *s = shader->nir;
 
    /* The host can't handle certain IO slots as separable, because we can't assign
     * more than 32 IO locations explicitly, and with varyings and patches we already
@@ -1493,12 +1491,11 @@ static void *virgl_create_compute_state(struct pipe_context *ctx,
    struct pipe_stream_output_info so_info = { 0 };
    int ret;
 
-   assert(state->ir_type == PIPE_SHADER_IR_NIR);
    struct nir_to_tgsi_options options = {
       .unoptimized_ra = true,
       .lower_fabs = true
    };
-   nir_shader *s = (nir_shader *)state->prog;
+   nir_shader *s = state->nir;
    tokens = nir_to_tgsi_options(s, vctx->base.screen, &options); /* takes ownership */
 
    void *new_tokens = virgl_tgsi_transform((struct virgl_screen *)vctx->base.screen, tokens, false);

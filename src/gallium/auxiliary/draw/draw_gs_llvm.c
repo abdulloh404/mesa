@@ -242,10 +242,9 @@ draw_create_gs_llvm(struct draw_context *draw,
    if (!gs)
       return NULL;
 
-   assert(state->type == PIPE_SHADER_IR_NIR);
-   gs->base.state.ir.nir = state->ir.nir;
-   nir_tgsi_scan_shader(state->ir.nir, &gs->base.info, true);
-   nir_shader *nir = state->ir.nir;
+   gs->base.state.nir = state->nir;
+   nir_tgsi_scan_shader(state->nir, &gs->base.info, true);
+   nir_shader *nir = state->nir;
    gs->base.num_vertex_streams = util_last_bit(nir->info.gs.active_stream_mask);
 
    gs->variant_key_size =

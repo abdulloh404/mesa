@@ -400,7 +400,7 @@ llvmpipe_fs_analyse_nir(struct lp_fragment_shader *shader)
    if (!shader->info.indirect_textures &&
        !shader->info.sampler_texture_units_different &&
        shader->info.num_texs <= LP_MAX_LINEAR_TEXTURES &&
-       llvmpipe_nir_is_linear_compat(shader->base.ir.nir, &shader->info)) {
+       llvmpipe_nir_is_linear_compat(shader->base.nir, &shader->info)) {
       shader->kind = LP_FS_KIND_LLVM_LINEAR;
    } else {
       shader->kind = LP_FS_KIND_GENERAL;

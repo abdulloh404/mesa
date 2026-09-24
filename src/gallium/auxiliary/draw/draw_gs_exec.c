@@ -204,8 +204,7 @@ draw_create_gs_exec(struct draw_context *draw,
    if (!gs)
       return NULL;
 
-   assert(state->type == PIPE_SHADER_IR_NIR);
-   gs->tokens = nir_to_tgsi(state->ir.nir, draw->pipe->screen);
+   gs->tokens = nir_to_tgsi(state->nir, draw->pipe->screen);
 
    tgsi_scan_shader(gs->tokens, &gs->info);
 

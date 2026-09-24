@@ -117,11 +117,12 @@ generate_aapoint_fs_nir(struct aapoint_stage *aapoint)
    struct pipe_shader_state aapoint_fs;
 
    aapoint_fs = *orig_fs; /* copy to init */
-   aapoint_fs.ir.nir = nir_shader_clone(NULL, orig_fs->ir.nir);
-   if (!aapoint_fs.ir.nir)
+   aapoint_fs.nir = nir_shader_clone(NULL, orig_fs->nir);
+   if (!aapoint_fs.nir)
       return false;
 
-   nir_lower_aapoint_fs(aapoint_fs.ir.nir, &aapoint->fs->generic_attrib, aapoint->bool_type);
+   nir_lower_aapoint_fs(aapoint_fs.nir, &aapoint->fs->generic_attrib,
+                        aapoint->bool_type);
    aapoint->fs->aapoint_fs = aapoint->driver_create_fs_state(pipe, &aapoint_fs);
    if (aapoint->fs->aapoint_fs == NULL)
       goto fail;
@@ -441,9 +442,7 @@ aapoint_create_fs_state(struct pipe_context *pipe,
    if (!aafs)
       return NULL;
 
-   assert(fs->type == PIPE_SHADER_IR_NIR);
-   aafs->state.type = PIPE_SHADER_IR_NIR;
-   aafs->state.ir.nir = nir_shader_clone(NULL, fs->ir.nir);
+   aafs->state.nir = nir_shader_clone(NULL, fs->nir);
    /* pass-through */
    aafs->driver_fs = aapoint->driver_create_fs_state(pipe, fs);
 
@@ -476,7 +475,7 @@ aapoint_delete_fs_state(struct pipe_context *pipe, void *fs)
    if (aafs->aapoint_fs)
       aapoint->driver_delete_fs_state(pipe, aafs->aapoint_fs);
 
-   ralloc_free(aafs->state.ir.nir);
+   ralloc_free(aafs->state.nir);
 
    FREE(aafs);
 }

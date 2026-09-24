@@ -3915,8 +3915,7 @@ iris_create_compute_state(struct pipe_context *ctx,
    struct iris_screen *screen = (void *) ctx->screen;
    struct u_upload_mgr *uploader = ice->shaders.uploader_unsync;
 
-   assert(state->ir_type == PIPE_SHADER_IR_NIR);
-   nir_shader *nir = (void *)state->prog;
+   nir_shader *nir = state->nir;
 
    /* Most of iris doesn't really care about the difference between compute
     * shaders and kernels.  We also tend to hard-code COMPUTE everywhere so
@@ -4040,8 +4039,7 @@ iris_create_shader_state(struct pipe_context *ctx,
    struct iris_context *ice = (void *) ctx;
    struct iris_screen *screen = (void *) ctx->screen;
    const struct intel_device_info *devinfo = screen->devinfo;
-   assert(state->type == PIPE_SHADER_IR_NIR);
-   struct nir_shader *nir = state->ir.nir;
+   struct nir_shader *nir = state->nir;
 
    const struct shader_info *const info = &nir->info;
    struct iris_uncompiled_shader *ish =

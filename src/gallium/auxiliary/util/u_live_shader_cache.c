@@ -79,12 +79,11 @@ util_live_shader_cache_get(struct pipe_context *ctx,
    mesa_shader_stage stage;
 
    /* Get the shader binary and shader stage. */
-   assert(state->type == PIPE_SHADER_IR_NIR);
    blob_init(&blob);
-   nir_serialize(&blob, state->ir.nir, true);
+   nir_serialize(&blob, state->nir, true);
    ir_binary = blob.data;
    ir_size = blob.size;
-   stage = state->ir.nir->info.stage;
+   stage = state->nir->info.stage;
 
    /* Compute BLAKE3 of pipe_shader_state. */
    blake3_hasher blake3_ctx;
@@ -119,7 +118,7 @@ util_live_shader_cache_get(struct pipe_context *ctx,
 
    /* Return if the shader already exists. */
    if (shader) {
-      ralloc_free(state->ir.nir);
+      ralloc_free(state->nir);
       return shader;
    }
 

@@ -147,8 +147,7 @@ d3d12_make_passthrough_gs(struct d3d12_context *ctx, struct d3d12_gs_variant_key
    NIR_PASS(_, nir, nir_lower_var_copies);
    nir_validate_shader(nir, "in d3d12_create_passthrough_gs");
 
-   templ.type = PIPE_SHADER_IR_NIR;
-   templ.ir.nir = nir;
+   templ.nir = nir;
    templ.stream_output.num_outputs = 0;
 
    gs = d3d12_create_shader(ctx, MESA_SHADER_GEOMETRY, &templ);
@@ -340,8 +339,7 @@ d3d12_finish_emit_primitives_gs(struct emit_primitives_context *emit_ctx, bool e
 
    NIR_PASS(_, nir, nir_lower_var_copies);
 
-   templ.type = PIPE_SHADER_IR_NIR;
-   templ.ir.nir = nir;
+   templ.nir = nir;
    templ.stream_output.num_outputs = 0;
 
    return d3d12_create_shader(emit_ctx->ctx, MESA_SHADER_GEOMETRY, &templ);

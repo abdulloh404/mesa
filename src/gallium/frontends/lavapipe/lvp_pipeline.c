@@ -767,14 +767,12 @@ lvp_shader_compile_stage(struct lvp_device *device, struct lvp_shader *shader, n
 
    if (nir->info.stage == MESA_SHADER_COMPUTE) {
       struct pipe_compute_state shstate = {0};
-      shstate.prog = nir;
-      shstate.ir_type = PIPE_SHADER_IR_NIR;
+      shstate.nir = nir;
       shstate.static_shared_mem = nir->info.shared_size;
       return ctx->create_compute_state(ctx, &shstate);
    } else {
       struct pipe_shader_state shstate = {0};
-      shstate.type = PIPE_SHADER_IR_NIR;
-      shstate.ir.nir = nir;
+      shstate.nir = nir;
       memcpy(&shstate.stream_output, &shader->stream_output, sizeof(shstate.stream_output));
 
       switch (nir->info.stage) {

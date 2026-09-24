@@ -323,8 +323,7 @@ ir3_shader_compute_state_create(struct pipe_context *pctx,
                                 const struct pipe_compute_state *cso)
 {
    struct fd_context *ctx = fd_context(pctx);
-   assert(cso->ir_type == PIPE_SHADER_IR_NIR);
-   return ir3_shader_state_create_from_nir(ctx, (nir_shader *)cso->prog,
+   return ir3_shader_state_create_from_nir(ctx, cso->nir,
                                            cso->static_shared_mem);
 }
 
@@ -333,8 +332,7 @@ ir3_shader_state_create(struct pipe_context *pctx,
                         const struct pipe_shader_state *cso)
 {
    struct fd_context *ctx = fd_context(pctx);
-   assert(cso->type == PIPE_SHADER_IR_NIR);
-   return ir3_shader_state_create_from_nir(ctx, cso->ir.nir, 0);
+   return ir3_shader_state_create_from_nir(ctx, cso->nir, 0);
 }
 
 void

@@ -165,8 +165,7 @@ static void *
 finish_cs(struct pipe_context *pctx, nir_shader *nir)
 {
    struct pipe_compute_state state = {0};
-   state.ir_type = PIPE_SHADER_IR_NIR;
-   state.prog = nir;
+   state.nir = nir;
    return pctx->create_compute_state(pctx, &state);
 }
 

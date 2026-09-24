@@ -530,8 +530,7 @@ emit_advanced_blend_fs(struct rendering_state *state)
    /* Compile the variant */
    void *cso = state->pctx->create_fs_state(state->pctx,
       &(struct pipe_shader_state) {
-         .type = PIPE_SHADER_IR_NIR,
-         .ir.nir = nir,
+         .nir = nir,
       });
 
    /* Clean up previous variant if any */

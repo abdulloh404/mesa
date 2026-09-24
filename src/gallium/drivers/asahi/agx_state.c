@@ -1871,8 +1871,7 @@ agx_create_shader_state(struct pipe_context *pctx,
 
    so->base = *cso;
 
-   assert(cso->type == PIPE_SHADER_IR_NIR);
-   nir_shader *nir = cso->ir.nir;
+   nir_shader *nir = cso->nir;
 
    if (nir->info.stage == MESA_SHADER_VERTEX ||
        nir->info.stage == MESA_SHADER_TESS_EVAL) {
@@ -1974,8 +1973,7 @@ agx_create_compute_state(struct pipe_context *pctx,
 
    union asahi_shader_key key = {0};
 
-   assert(cso->ir_type == PIPE_SHADER_IR_NIR && "TGSI kernels unsupported");
-   nir_shader *nir = (void *)cso->prog;
+   nir_shader *nir = cso->nir;
 
    agx_shader_initialize(dev, so, nir, ctx->support_lod_bias, ctx->robust);
    agx_get_shader_variant(agx_screen(pctx->screen), pctx, so, &key);

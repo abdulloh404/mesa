@@ -99,11 +99,11 @@ generate_aaline_fs_nir(struct aaline_stage *aaline)
    struct pipe_shader_state aaline_fs;
 
    aaline_fs = *orig_fs; /* copy to init */
-   aaline_fs.ir.nir = nir_shader_clone(NULL, orig_fs->ir.nir);
-   if (!aaline_fs.ir.nir)
+   aaline_fs.nir = nir_shader_clone(NULL, orig_fs->nir);
+   if (!aaline_fs.nir)
       return false;
 
-   nir_lower_aaline_fs(aaline_fs.ir.nir, &aaline->fs->generic_attrib, NULL, NULL);
+   nir_lower_aaline_fs(aaline_fs.nir, &aaline->fs->generic_attrib, NULL, NULL);
    aaline->fs->aaline_fs = aaline->driver_create_fs_state(pipe, &aaline_fs);
    if (aaline->fs->aaline_fs == NULL)
       return false;
@@ -386,9 +386,7 @@ aaline_create_fs_state(struct pipe_context *pipe,
    if (!aafs)
       return NULL;
 
-   assert(fs->type == PIPE_SHADER_IR_NIR);
-   aafs->state.type = PIPE_SHADER_IR_NIR;
-   aafs->state.ir.nir = nir_shader_clone(NULL, fs->ir.nir);
+   aafs->state.nir = nir_shader_clone(NULL, fs->nir);
 
    /* pass-through */
    aafs->driver_fs = aaline->driver_create_fs_state(pipe, fs);
@@ -432,7 +430,7 @@ aaline_delete_fs_state(struct pipe_context *pipe, void *fs)
          aaline->driver_delete_fs_state(pipe, aafs->aaline_fs);
    }
 
-   ralloc_free(aafs->state.ir.nir);
+   ralloc_free(aafs->state.nir);
    FREE(aafs);
 }
 

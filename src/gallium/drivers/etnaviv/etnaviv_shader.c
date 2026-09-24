@@ -704,8 +704,7 @@ etna_create_shader_state(struct pipe_context *pctx,
    util_shader_variant_list_init(&shader->variants);
    util_queue_fence_init(&shader->ready);
 
-   assert(pss->type == PIPE_SHADER_IR_NIR);
-   shader->nir = pss->ir.nir;
+   shader->nir = pss->nir;
 
    if (ctx->mag_switchover_half || shader->nir->info.uses_texture_gather)
       gather_tex_samplers(shader->nir, &shader->tex_lod_samplers,

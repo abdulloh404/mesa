@@ -318,7 +318,7 @@ lima_fs_compile_shader(struct lima_context *ctx,
                        struct lima_fs_compiled_shader *fs)
 {
    struct lima_screen *screen = lima_screen(ctx->base.screen);
-   nir_shader *nir = nir_shader_clone(fs, ufs->base.ir.nir);
+   nir_shader *nir = nir_shader_clone(fs, ufs->base.nir);
 
    struct nir_lower_tex_options tex_options = {
       .swizzle_result = ~0u,
@@ -440,9 +440,8 @@ lima_create_fs_state(struct pipe_context *pctx,
    if (!so)
       return NULL;
 
-   assert(cso->type == PIPE_SHADER_IR_NIR);
-   nir_shader *nir = cso->ir.nir;
-   so->base.ir.nir = nir;
+   nir_shader *nir = cso->nir;
+   so->base.nir = nir;
 
    /* Serialize the NIR to a binary blob that we can hash for the disk
     * cache.  Drop unnecessary information (like variable names)
@@ -500,7 +499,7 @@ lima_delete_fs_state(struct pipe_context *pctx, void *hwcso)
       }
    }
 
-   ralloc_free(so->base.ir.nir);
+   ralloc_free(so->base.nir);
    ralloc_free(so);
 }
 
@@ -510,7 +509,7 @@ lima_vs_compile_shader(struct lima_context *ctx,
                        struct lima_vs_uncompiled_shader *uvs,
                        struct lima_vs_compiled_shader *vs)
 {
-   nir_shader *nir = nir_shader_clone(vs, uvs->base.ir.nir);
+   nir_shader *nir = nir_shader_clone(vs, uvs->base.nir);
 
    lima_program_optimize_vs_nir(nir);
 
@@ -683,9 +682,8 @@ lima_create_vs_state(struct pipe_context *pctx,
    if (!so)
       return NULL;
 
-   assert(cso->type == PIPE_SHADER_IR_NIR);
-   nir_shader *nir = cso->ir.nir;
-   so->base.ir.nir = nir;
+   nir_shader *nir = cso->nir;
+   so->base.nir = nir;
 
    /* Serialize the NIR to a binary blob that we can hash for the disk
     * cache.  Drop unnecessary information (like variable names)
@@ -739,7 +737,7 @@ lima_delete_vs_state(struct pipe_context *pctx, void *hwcso)
       }
    }
 
-   ralloc_free(so->base.ir.nir);
+   ralloc_free(so->base.nir);
    ralloc_free(so);
 }
 

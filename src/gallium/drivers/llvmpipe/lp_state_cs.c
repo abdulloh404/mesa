@@ -303,7 +303,7 @@ generate_compute(struct llvmpipe_context *lp,
                  struct lp_compute_shader_variant_jit *jit)
 {
    struct gallivm_state *gallivm = variant->gallivm;
-   struct nir_shader *nir = shader->base.ir.nir;
+   struct nir_shader *nir = shader->base.nir;
    const struct lp_compute_shader_variant_key *key = &variant->key;
    char func_name[64], func_name_coro[64];
    LLVMTypeRef arg_types[CS_ARG_MAX];
@@ -570,7 +570,7 @@ generate_compute(struct llvmpipe_context *lp,
                                                             jit->jit_cs_context_type,
                                                             params.context_ptr);
 
-         lp_build_nir_soa_func(gallivm, shader->base.ir.nir,
+         lp_build_nir_soa_func(gallivm, shader->base.nir,
                                func->impl,
                                &params,
                                NULL);
@@ -943,7 +943,8 @@ generate_compute(struct llvmpipe_context *lp,
          io = LLVMBuildPtrToInt(gallivm->builder, io_ptr, LLVMInt64TypeInContext(gallivm->context),  "");
          io = LLVMBuildAdd(builder, io, LLVMBuildZExt(builder, LLVMBuildMul(builder, vertex_loop_state.counter, lp_build_const_int32(gallivm, vsize), ""), LLVMInt64TypeInContext(gallivm->context), ""), "");
          io = LLVMBuildIntToPtr(gallivm->builder, io, LLVMPointerType(LLVMVoidTypeInContext(gallivm->context), 0), "");
-         mesh_convert_to_aos(gallivm, shader->base.ir.nir, true, jit->jit_vertex_header_type,
+         mesh_convert_to_aos(gallivm, shader->base.nir, true,
+                             jit->jit_vertex_header_type,
                              io, output_array, clipmask,
                              vertex_loop_state.counter, lp_elem_type(cs_type), -1, false);
          lp_build_loop_end_cond(&vertex_loop_state,
@@ -958,7 +959,8 @@ generate_compute(struct llvmpipe_context *lp,
          prim_offset = LLVMBuildAdd(builder, prim_offset, lp_build_const_int32(gallivm, vsize * (nir->info.mesh.max_vertices_out + 8)), "");
          io = LLVMBuildAdd(builder, io, LLVMBuildZExt(builder, prim_offset, LLVMInt64TypeInContext(gallivm->context), ""), "");
          io = LLVMBuildIntToPtr(gallivm->builder, io, LLVMPointerType(LLVMVoidTypeInContext(gallivm->context), 0), "");
-         mesh_convert_to_aos(gallivm, shader->base.ir.nir, false, jit->jit_prim_type,
+         mesh_convert_to_aos(gallivm, shader->base.nir, false,
+                             jit->jit_prim_type,
                              io, output_array, clipmask,
                              prim_loop_state.counter, lp_elem_type(cs_type), -1, false);
          lp_build_loop_end_cond(&prim_loop_state,
@@ -1005,11 +1007,9 @@ llvmpipe_create_compute_state(struct pipe_context *pipe,
 
    shader->no = p_atomic_fetch_add(&cs_no, 1);
 
-   assert(templ->ir_type == PIPE_SHADER_IR_NIR);
-   nir = (struct nir_shader *)templ->prog;
+   nir = templ->nir;
 
-   shader->base.type = PIPE_SHADER_IR_NIR;
-   shader->base.ir.nir = nir;
+   shader->base.nir = nir;
    shader->req_local_mem += nir->info.shared_size;
    shader->zero_initialize_shared_memory = nir->info.zero_initialize_shared_memory;
 
@@ -1044,7 +1044,7 @@ llvmpipe_get_compute_state_info(struct pipe_context *pipe, void *cs,
                                 struct pipe_compute_state_object_info *info)
 {
    struct lp_compute_shader* shader = cs;
-   struct nir_shader* nir = shader->base.ir.nir;
+   struct nir_shader* nir = shader->base.nir;
 
    info->max_threads = 1024;
    info->simd_sizes = lp_native_vector_width / 32;
@@ -1092,7 +1092,7 @@ cs_compile_cb(void *user_data, void *cso, const void *key)
    struct llvmpipe_screen *screen = user_data;
    struct cs_compile_args *args = cso;
    const mesa_shader_stage sh_type =
-      ((struct nir_shader *)args->shader->base.ir.nir)->info.stage;
+      args->shader->base.nir->info.stage;
 
    simple_mtx_lock(screen->llvm_context.mutex);
    struct lp_compute_shader_variant *variant =
@@ -1143,7 +1143,7 @@ llvmpipe_delete_compute_state(struct pipe_context *pipe,
 
    util_shader_variant_list_destroy(&screen->cs_variant_opts,
                                     &shader->variants);
-   ralloc_free(shader->base.ir.nir);
+   ralloc_free(shader->base.nir);
    FREE(shader);
 }
 
@@ -1158,7 +1158,7 @@ make_variant_key(struct llvmpipe_context *lp,
       (struct lp_compute_shader_variant_key *)store;
    memset(key, 0, sizeof(*key));
 
-   struct nir_shader *nir = (struct nir_shader *)shader->base.ir.nir;
+   struct nir_shader *nir = shader->base.nir;
    /* This value will be the same for all the variants of a given shader:
     */
    key->nr_samplers = BITSET_LAST_BIT(nir->info.samplers_used);
@@ -1286,7 +1286,7 @@ lp_debug_cs_variant(const struct lp_compute_shader_variant *variant)
 {
    debug_printf("llvmpipe: Compute shader #%u variant #%u:\n",
                 variant->shader->no, variant->no);
-   nir_print_shader(variant->shader->base.ir.nir, stderr);
+   nir_print_shader(variant->shader->base.nir, stderr);
    dump_cs_variant_key(&variant->key);
    debug_printf("\n");
 }
@@ -1301,7 +1301,7 @@ lp_cs_get_ir_cache_key(struct lp_compute_shader_variant *variant,
    void *ir_binary;
 
    blob_init(&blob);
-   nir_serialize(&blob, variant->shader->base.ir.nir, true);
+   nir_serialize(&blob, variant->shader->base.nir, true);
    ir_binary = blob.data;
    ir_size = blob.size;
 
@@ -1364,7 +1364,7 @@ generate_variant(struct llvmpipe_context *lp,
    struct lp_compute_shader_variant_jit jit = { 0 };
    lp_jit_init_cs_types(variant->gallivm, &jit);
 
-   struct nir_shader *nir = shader->base.ir.nir;
+   struct nir_shader *nir = shader->base.nir;
    variant->stage = nir->info.stage;
 
    if (sh_type == MESA_SHADER_MESH) {
@@ -1903,13 +1903,12 @@ llvmpipe_create_ts_state(struct pipe_context *pipe,
    llvmpipe_register_shader(pipe, templ);
 
    shader->no = p_atomic_fetch_add(&task_no, 1);
-   shader->base.type = templ->type;
 
-   shader->base.ir.nir = templ->ir.nir;
-   shader->req_local_mem += ((struct nir_shader *)shader->base.ir.nir)->info.shared_size;
+   shader->base.nir = templ->nir;
+   shader->req_local_mem += shader->base.nir->info.shared_size;
    util_shader_variant_list_init(&shader->variants);
 
-   struct nir_shader *nir = shader->base.ir.nir;
+   struct nir_shader *nir = shader->base.nir;
    int nr_samplers = BITSET_LAST_BIT(nir->info.samplers_used);
    int nr_sampler_views = BITSET_LAST_BIT(nir->info.textures_used);
    int nr_images = BITSET_LAST_BIT(nir->info.images_used);
@@ -1938,7 +1937,7 @@ llvmpipe_delete_ts_state(struct pipe_context *pipe, void *_task)
 
    util_shader_variant_list_destroy(&screen->cs_variant_opts,
                                     &shader->variants);
-   ralloc_free(shader->base.ir.nir);
+   ralloc_free(shader->base.nir);
    FREE(shader);
 }
 
@@ -1973,10 +1972,9 @@ llvmpipe_create_ms_state(struct pipe_context *pipe,
    llvmpipe_register_shader(pipe, templ);
 
    shader->no = p_atomic_fetch_add(&mesh_no, 1);
-   shader->base.type = templ->type;
 
-   shader->base.ir.nir = templ->ir.nir;
-   shader->req_local_mem += ((struct nir_shader *)shader->base.ir.nir)->info.shared_size;
+   shader->base.nir = templ->nir;
+   shader->req_local_mem += shader->base.nir->info.shared_size;
    util_shader_variant_list_init(&shader->variants);
 
    shader->draw_mesh_data = draw_create_mesh_shader(llvmpipe->draw, templ);
@@ -1985,7 +1983,7 @@ llvmpipe_create_ms_state(struct pipe_context *pipe,
       return NULL;
    }
 
-   struct nir_shader *nir = shader->base.ir.nir;
+   struct nir_shader *nir = shader->base.nir;
    int nr_samplers = BITSET_LAST_BIT(nir->info.samplers_used);
    int nr_sampler_views = BITSET_LAST_BIT(nir->info.textures_used);
    int nr_images = BITSET_LAST_BIT(nir->info.images_used);
@@ -2020,7 +2018,7 @@ llvmpipe_delete_ms_state(struct pipe_context *pipe, void *_mesh)
                                     &shader->variants);
 
    draw_delete_mesh_shader(llvmpipe->draw, shader->draw_mesh_data);
-   ralloc_free(shader->base.ir.nir);
+   ralloc_free(shader->base.nir);
 
    FREE(shader);
 }
@@ -2127,8 +2125,8 @@ llvmpipe_draw_mesh_tasks(struct pipe_context *pipe,
       pipe_buffer_unmap(pipe, dc_transfer);
    }
 
-   struct nir_shader *mhs_shader = lp->mhs->base.ir.nir;
-   struct nir_shader *tsk_shader = lp->tss ? lp->tss->base.ir.nir : NULL;
+   struct nir_shader *mhs_shader = lp->mhs->base.nir;
+   struct nir_shader *tsk_shader = lp->tss ? lp->tss->base.nir : NULL;
    uint16_t *workgroup_size = tsk_shader ? tsk_shader->info.workgroup_size : mhs_shader->info.workgroup_size;
    int prim_out_idx = -1;
    int first_per_prim_idx = -1;

@@ -363,13 +363,13 @@ st_release_variants(struct st_context *st, struct gl_program *p)
 
    p->variants = NULL;
 
-   /* Note: Any setup of ->ir.nir that has had pipe->create_*_state called on
+   /* Note: Any setup of ->nir that has had pipe->create_*_state called on
     * it has resulted in the driver taking ownership of the NIR.  Those
     * callers should be NULLing out the nir field in any pipe_shader_state
     * that might have this called in order to indicate that.
     *
     * GLSL IR and ARB programs will have set gl_program->nir to the same
-    * shader as ir->ir.nir, so it will be freed by _mesa_delete_program().
+    * shader as ir->nir, so it will be freed by _mesa_delete_program().
     */
 }
 
@@ -512,8 +512,7 @@ st_create_nir_shader(struct st_context *st, struct pipe_shader_state *state)
 {
    struct pipe_context *pipe = st->pipe;
 
-   assert(state->type == PIPE_SHADER_IR_NIR);
-   nir_shader *nir = state->ir.nir;
+   nir_shader *nir = state->nir;
    mesa_shader_stage stage = nir->info.stage;
 
    /* Renumber SSA defs to make it easier to run diff on printed NIR. */
@@ -624,7 +623,6 @@ st_translate_vertex_program(struct st_context *st,
    }
    free(prog->base_serialized_nir);
 
-   prog->state.type = PIPE_SHADER_IR_NIR;
    if (prog->arb.Instructions)
       prog->nir = prog_to_nir(st->ctx, prog);
    st_prog_to_nir_postprocess(st, prog->nir, prog);
@@ -865,25 +863,24 @@ st_create_common_variant(struct st_context *st,
 
    bool finalize = false;
 
-   state.type = PIPE_SHADER_IR_NIR;
    state.report_compile_error = report_compile_error;
-   state.ir.nir = get_nir_shader(st, prog, key->is_draw_shader);
-   const nir_shader_compiler_options *options = state.ir.nir->options;
+   state.nir = get_nir_shader(st, prog, key->is_draw_shader);
+   const nir_shader_compiler_options *options = state.nir->options;
 
    if (key->is_draw_shader)
-      NIR_PASS(_, state.ir.nir, draw_nir_lower_opcodes);
+      NIR_PASS(_, state.nir, draw_nir_lower_opcodes);
 
    if (key->clamp_color) {
-      NIR_PASS(_, state.ir.nir, nir_lower_clamp_color_outputs);
+      NIR_PASS(_, state.nir, nir_lower_clamp_color_outputs);
    }
    if (key->passthrough_edgeflags) {
-      NIR_PASS(finalize, state.ir.nir, nir_lower_passthrough_edgeflags);
+      NIR_PASS(finalize, state.nir, nir_lower_passthrough_edgeflags);
    }
 
    if (key->export_point_size) {
       /* if flag is set, shader must export psiz */
       _mesa_add_state_reference(params, point_size_state);
-      NIR_PASS(_, state.ir.nir, st_nir_lower_point_size_mov,
+      NIR_PASS(_, state.nir, st_nir_lower_point_size_mov,
                point_size_state, prog->Parameters,
                st->ctx->Const.PackedDriverUniformStorage);
 
@@ -892,13 +889,13 @@ st_create_common_variant(struct st_context *st,
 
    if (key->lower_ucp) {
       assert(!options->unify_interfaces);
-      lower_ucp(st, state.ir.nir, key->lower_ucp, params);
+      lower_ucp(st, state.nir, key->lower_ucp, params);
       finalize = true;
    }
 
    if (key->drop_clip_dist) {
       assert(!options->unify_interfaces);
-      NIR_PASS(finalize, state.ir.nir, drop_clip_dist);
+      NIR_PASS(finalize, state.nir, drop_clip_dist);
    }
 
    if (!st->screen->caps.gl_clamp &&
@@ -908,43 +905,43 @@ st_create_common_variant(struct st_context *st,
       tex_opts.saturate_t = key->gl_clamp[1];
       tex_opts.saturate_r = key->gl_clamp[2];
       tex_opts.saturate_lod_zero = key->gl_clamp[3];
-      NIR_PASS(finalize, state.ir.nir, nir_lower_tex, &tex_opts);
+      NIR_PASS(finalize, state.nir, nir_lower_tex, &tex_opts);
    }
 
    if (finalize || !st->screen->caps.call_finalize_nir_in_linker || key->is_draw_shader) {
-      st_finalize_nir(st, prog, prog->shader_program, state.ir.nir, false,
+      st_finalize_nir(st, prog, prog->shader_program, state.nir, false,
                       key->is_draw_shader);
    }
 
-   assert(state.ir.nir->info.stage == MESA_SHADER_COMPUTE ||
-          state.ir.nir->info.stage == MESA_SHADER_TASK ||
-          state.ir.nir->info.io_lowered);
+   assert(state.nir->info.stage == MESA_SHADER_COMPUTE ||
+          state.nir->info.stage == MESA_SHADER_TASK ||
+          state.nir->info.io_lowered);
 
    /* This should be after all passes that touch IO. */
-   if (state.ir.nir->info.io_lowered &&
-       (!(state.ir.nir->options->io_options & nir_io_has_intrinsics) ||
+   if (state.nir->info.io_lowered &&
+       (!(state.nir->options->io_options & nir_io_has_intrinsics) ||
         key->is_draw_shader)) {
-      assert(!state.stream_output.num_outputs || state.ir.nir->xfb_info);
-      get_stream_output_info_from_nir(state.ir.nir, &state.stream_output);
+      assert(!state.stream_output.num_outputs || state.nir->xfb_info);
+      get_stream_output_info_from_nir(state.nir, &state.stream_output);
       /* Some lowering passes can leave dead code behind, but dead IO intrinsics
        * are still counted as enabled IO, which breaks things.
        */
-      NIR_PASS(_, state.ir.nir, nir_opt_dce);
-      NIR_PASS(_, state.ir.nir, nir_unlower_io_to_vars, false);
+      NIR_PASS(_, state.nir, nir_opt_dce);
+      NIR_PASS(_, state.nir, nir_unlower_io_to_vars, false);
 
-      if (state.ir.nir->info.stage == MESA_SHADER_TESS_CTRL &&
-          state.ir.nir->options->compact_arrays &&
-          state.ir.nir->options->vectorize_tess_levels)
-         NIR_PASS(_, state.ir.nir, nir_lower_tess_level_array_vars_to_vec);
+      if (state.nir->info.stage == MESA_SHADER_TESS_CTRL &&
+          state.nir->options->compact_arrays &&
+          state.nir->options->vectorize_tess_levels)
+         NIR_PASS(_, state.nir, nir_lower_tess_level_array_vars_to_vec);
 
-      gl_nir_opts(state.ir.nir);
+      gl_nir_opts(state.nir);
       finalize = true;
    }
 
    if (finalize || !st->screen->caps.call_finalize_nir_in_linker || key->is_draw_shader) {
       struct pipe_screen *screen = st->screen;
       if (!key->is_draw_shader && screen->finalize_nir)
-         screen->finalize_nir(screen, state.ir.nir, false);
+         screen->finalize_nir(screen, state.nir, false);
 
       /* Clip lowering and edgeflags may have introduced new varyings, so
        * update the inputs_read/outputs_written. However, with
@@ -955,13 +952,13 @@ st_create_common_variant(struct st_context *st,
        * break its linkage.
        */
       if (!options->unify_interfaces) {
-         nir_shader_gather_info(state.ir.nir,
-                                 nir_shader_get_entrypoint(state.ir.nir));
+         nir_shader_gather_info(state.nir,
+                                 nir_shader_get_entrypoint(state.nir));
       }
    }
 
    if (key->is_draw_shader) {
-      NIR_PASS(_, state.ir.nir, gl_nir_lower_images, NULL, false);
+      NIR_PASS(_, state.nir, gl_nir_lower_images, NULL, false);
       v->base.driver_shader = draw_create_vertex_shader(st->draw, &state);
    }
    else
@@ -1092,7 +1089,6 @@ st_translate_fragment_program(struct st_context *st,
       prog->serialized_nir = NULL;
    }
 
-   prog->state.type = PIPE_SHADER_IR_NIR;
    if (prog->arb.Instructions) {
       prog->nir = prog_to_nir(st->ctx, prog);
    } else if (prog->ati_fs) {
@@ -1192,35 +1188,34 @@ st_create_fp_variant(struct st_context *st,
    /* Translate ATI_fs to NIR at variant time because that's when we have the
     * texture types.
     */
-   state.ir.nir = get_nir_shader(st, fp, false);
-   state.type = PIPE_SHADER_IR_NIR;
+   state.nir = get_nir_shader(st, fp, false);
    state.report_compile_error = report_compile_error;
 
    bool finalize = false;
 
    if (fp->ati_fs) {
       if (key->fog) {
-         NIR_PASS(_, state.ir.nir, st_nir_lower_fog, key->fog,
+         NIR_PASS(_, state.nir, st_nir_lower_fog, key->fog,
                   key->fog_coord_abs, fp->Parameters,
                   st->ctx->Const.PackedDriverUniformStorage);
       }
 
-      NIR_PASS(_, state.ir.nir, st_nir_lower_atifs_samplers, key->texture_index);
+      NIR_PASS(_, state.nir, st_nir_lower_atifs_samplers, key->texture_index);
 
       finalize = true;
    }
 
    if (key->clamp_color) {
-      NIR_PASS(_, state.ir.nir, nir_lower_clamp_color_outputs);
+      NIR_PASS(_, state.nir, nir_lower_clamp_color_outputs);
    }
 
    if (key->lower_flatshade) {
-      NIR_PASS(_, state.ir.nir, nir_lower_flatshade);
+      NIR_PASS(_, state.nir, nir_lower_flatshade);
    }
 
    if (key->lower_alpha_func != COMPARE_FUNC_ALWAYS) {
       _mesa_add_state_reference(params, alpha_ref_state);
-      NIR_PASS(_, state.ir.nir, st_nir_lower_alpha_test, key->lower_alpha_func,
+      NIR_PASS(_, state.nir, st_nir_lower_alpha_test, key->lower_alpha_func,
                false, alpha_ref_state, fp->Parameters,
                st->ctx->Const.PackedDriverUniformStorage);
       finalize = true;
@@ -1228,11 +1223,11 @@ st_create_fp_variant(struct st_context *st,
 
    if (key->lower_two_sided_color) {
       bool face_sysval = st->ctx->Const.GLSLFrontFacingIsSysVal;
-      NIR_PASS(_, state.ir.nir, nir_lower_two_sided_color, face_sysval);
+      NIR_PASS(_, state.nir, nir_lower_two_sided_color, face_sysval);
    }
 
    if (key->persample_shading) {
-      nir_shader *shader = state.ir.nir;
+      nir_shader *shader = state.nir;
 
       /* In addition to requiring per-sample interpolation, sample shading
        * changes the behaviour of gl_SampleMaskIn, so we need per-sample shading
@@ -1250,7 +1245,7 @@ st_create_fp_variant(struct st_context *st,
       tex_opts.saturate_t = key->gl_clamp[1];
       tex_opts.saturate_r = key->gl_clamp[2];
       tex_opts.saturate_lod_zero = key->gl_clamp[3];
-      NIR_PASS(finalize, state.ir.nir, nir_lower_tex, &tex_opts);
+      NIR_PASS(finalize, state.nir, nir_lower_tex, &tex_opts);
    }
 
    assert(!(key->bitmap && key->drawpixels));
@@ -1263,7 +1258,7 @@ st_create_fp_variant(struct st_context *st,
       options.sampler = variant->bitmap_sampler;
       options.swizzle_xxxx = st->bitmap.tex_format == PIPE_FORMAT_R8_UNORM;
 
-      NIR_PASS(finalize, state.ir.nir, nir_lower_bitmap, &options);
+      NIR_PASS(finalize, state.nir, nir_lower_bitmap, &options);
    }
 
    /* glDrawPixels (color only) */
@@ -1296,7 +1291,7 @@ st_create_fp_variant(struct st_context *st,
       memcpy(options.texcoord_state_tokens, texcoord_state,
                sizeof(options.texcoord_state_tokens));
 
-      NIR_PASS(_, state.ir.nir, st_nir_lower_drawpixels, &options,
+      NIR_PASS(_, state.nir, st_nir_lower_drawpixels, &options,
                fp->Parameters, st->ctx->Const.PackedDriverUniformStorage);
       finalize = true;
    }
@@ -1309,9 +1304,9 @@ st_create_fp_variant(struct st_context *st,
     */
    variant->stipple_sampler = -1;
    if (key->lower_polygon_stipple &&
-      !BITSET_TEST(state.ir.nir->info.samplers_used, PIPE_MAX_SAMPLERS - 1)) {
+      !BITSET_TEST(state.nir->info.samplers_used, PIPE_MAX_SAMPLERS - 1)) {
       unsigned unit = 0;
-      NIR_PASS(finalize, state.ir.nir, nir_lower_pstipple_fs, &unit, 0,
+      NIR_PASS(finalize, state.nir, nir_lower_pstipple_fs, &unit, 0,
                st->screen->caps.fs_position_is_sysval, true /* samplers_as_deref */,
                nir_type_bool1);
       variant->stipple_sampler = unit;
@@ -1330,20 +1325,20 @@ st_create_fp_variant(struct st_context *st,
                   key->external.lower_yv_yu || key->external.lower_y41x ||
                   key->external.external_y2y)) {
 
-      st_nir_lower_samplers(st->screen, state.ir.nir,
+      st_nir_lower_samplers(st->screen, state.nir,
                               fp->shader_program, fp);
 
-      st_nir_lower_external_samplers(state.ir.nir, &key->external);
+      st_nir_lower_external_samplers(state.nir, &key->external);
       finalize = true;
       need_lower_tex_src_plane = true;
    }
 
    if (finalize || !st->screen->caps.call_finalize_nir_in_linker)
-      st_finalize_nir(st, fp, fp->shader_program, state.ir.nir, false, false);
+      st_finalize_nir(st, fp, fp->shader_program, state.nir, false, false);
 
    /* This pass needs to happen *after* nir_lower_sampler */
    if (unlikely(need_lower_tex_src_plane)) {
-      st_nir_lower_external_sampler_planes(state.ir.nir, &key->external,
+      st_nir_lower_external_sampler_planes(state.nir, &key->external,
                                            ~fp->SamplersUsed);
       finalize = true;
    }
@@ -1355,35 +1350,35 @@ st_create_fp_variant(struct st_context *st,
     * breaks with mesa. Replace the shadow sampler with a normal one here
     */
    if (!fp->shader_program && ~key->depth_textures & fp->ShadowSamplers) {
-      NIR_PASS(_, state.ir.nir, nir_remove_tex_shadow,
+      NIR_PASS(_, state.nir, nir_remove_tex_shadow,
                  ~key->depth_textures & fp->ShadowSamplers);
       finalize = true;
    }
 
-   assert(state.ir.nir->info.io_lowered);
+   assert(state.nir->info.io_lowered);
 
    /* This should be after all passes that touch IO. */
-   if (!(state.ir.nir->options->io_options & nir_io_has_intrinsics)) {
+   if (!(state.nir->options->io_options & nir_io_has_intrinsics)) {
       /* Some lowering passes can leave dead code behind, but dead IO intrinsics
        * are still counted as enabled IO, which breaks things.
        */
-      NIR_PASS(_, state.ir.nir, nir_opt_dce);
-      NIR_PASS(_, state.ir.nir, nir_unlower_io_to_vars, false);
-      gl_nir_opts(state.ir.nir);
+      NIR_PASS(_, state.nir, nir_opt_dce);
+      NIR_PASS(_, state.nir, nir_unlower_io_to_vars, false);
+      gl_nir_opts(state.nir);
       finalize = true;
    } else {
-      NIR_PASS(_, state.ir.nir, nir_recompute_io_bases,
+      NIR_PASS(_, state.nir, nir_recompute_io_bases,
                nir_var_shader_in | nir_var_shader_out);
    }
 
    if (finalize || !st->screen->caps.call_finalize_nir_in_linker) {
       /* Some of the lowering above may have introduced new varyings */
-      nir_shader_gather_info(state.ir.nir,
-                              nir_shader_get_entrypoint(state.ir.nir));
+      nir_shader_gather_info(state.nir,
+                              nir_shader_get_entrypoint(state.nir));
 
       struct pipe_screen *screen = st->screen;
       if (screen->finalize_nir)
-         screen->finalize_nir(screen, state.ir.nir, false);
+         screen->finalize_nir(screen, state.nir, false);
    }
 
    variant->base.driver_shader = st_create_nir_shader(st, &state);

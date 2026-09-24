@@ -3075,8 +3075,7 @@ void *si_create_shader_selector(struct pipe_context *ctx,
    sel->variants = (struct si_shader **)
       realloc(NULL, sel->variants_max_count * sizeof(struct si_shader *));
 
-   assert(state->type == PIPE_SHADER_IR_NIR);
-   sel->nir = state->ir.nir;
+   sel->nir = state->nir;
 
    si_nir_gather_info(sscreen, sel->nir, &sel->info, false);
 

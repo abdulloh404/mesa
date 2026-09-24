@@ -314,12 +314,11 @@ add_nir_point_sprite_shader(struct svga_context *svga)
       const nir_shader *vs_nir = vs->base.nir;
       struct pipe_shader_state templ = {0};
 
-      templ.type = PIPE_SHADER_IR_NIR;
-      templ.ir.nir = nir_create_passthrough_gs(vs_nir->options, vs_nir,
-                                               MESA_PRIM_POINTS,
-                                               MESA_PRIM_POINTS,
-                                               false, false, false);
-      if (templ.ir.nir == NULL)
+      templ.nir = nir_create_passthrough_gs(vs_nir->options, vs_nir,
+                                            MESA_PRIM_POINTS,
+                                            MESA_PRIM_POINTS,
+                                            false, false, false);
+      if (templ.nir == NULL)
          return NULL;
 
       /* svga_nir_lower_psize() fills in point coordinates only in the
@@ -328,7 +327,7 @@ add_nir_point_sprite_shader(struct svga_context *svga)
        * add_point_sprite_shader(), always have one: the shader info the
        * linkage with the fragment shader is built from comes from here.
        */
-      nir_shader *gs_nir = templ.ir.nir;
+      nir_shader *gs_nir = templ.nir;
       bool has_tex0 = false;
 
       nir_foreach_shader_out_variable(var, gs_nir) {

@@ -2450,9 +2450,7 @@ static void *
 zink_create_cs_state(struct pipe_context *pctx,
                      const struct pipe_compute_state *shader)
 {
-   assert(shader->ir_type == PIPE_SHADER_IR_NIR);
-   return create_compute_program(zink_context(pctx),
-                                 (struct nir_shader *)shader->prog);
+   return create_compute_program(zink_context(pctx), shader->nir);
 }
 
 static void
@@ -2885,8 +2883,7 @@ void *
 zink_create_gfx_shader_state(struct pipe_context *pctx, const struct pipe_shader_state *shader)
 {
    struct zink_screen *screen = zink_screen(pctx->screen);
-   assert(shader->type == PIPE_SHADER_IR_NIR);
-   nir_shader *nir = (struct nir_shader *)shader->ir.nir;
+   nir_shader *nir = shader->nir;
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT && nir->info.fs.uses_fbfetch_output)
       zink_descriptor_util_init_fbfetch(zink_context(pctx));

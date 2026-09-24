@@ -126,7 +126,7 @@ void r300_translate_vertex_shader(struct r300_context *r300,
 
     r300_setup_vs_compiler(r300, &compiler, vs);
 
-    nir_shader *clone = nir_shader_clone(NULL, shader->state.ir.nir);
+    nir_shader *clone = nir_shader_clone(NULL, shader->state.nir);
     if (vs->key.frontface)
         NIR_PASS(_, clone, r300_nir_lower_frontface);
 

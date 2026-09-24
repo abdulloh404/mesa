@@ -232,10 +232,9 @@ nv30_vp_state_create(struct pipe_context *pipe,
 
    // take a copy so we can pass it to draw later on
    struct pipe_shader_state draw_state = *cso;
-   assert(cso->type == PIPE_SHADER_IR_NIR);
-   draw_state.ir.nir = nir_shader_clone(NULL, cso->ir.nir);
+   draw_state.nir = nir_shader_clone(NULL, cso->nir);
 
-   vp->tokens = nir_to_tgsi(cso->ir.nir, pipe->screen);
+   vp->tokens = nir_to_tgsi(cso->nir, pipe->screen);
    tgsi_scan_shader(vp->tokens, &vp->info);
 
    // unfortunetly currently nv30 is switching between using hwtcl/swtcl during rendering

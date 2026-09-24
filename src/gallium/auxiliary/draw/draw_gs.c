@@ -592,8 +592,8 @@ draw_delete_geometry_shader(struct draw_context *draw,
    if (draw->gs.tgsi.machine && draw->gs.tgsi.machine->Tokens == dgs->tokens)
       draw->gs.tgsi.machine->Tokens = NULL;
 
-   if (dgs->state.ir.nir)
-      ralloc_free(dgs->state.ir.nir);
+   if (dgs->state.nir)
+      ralloc_free(dgs->state.nir);
    FREE((void*) dgs->tokens);
    FREE(dgs);
 }

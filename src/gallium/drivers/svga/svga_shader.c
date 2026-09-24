@@ -964,9 +964,8 @@ svga_create_shader(struct pipe_context *pipe,
                    unsigned shader_structlen)
 {
    struct svga_context *svga = svga_context(pipe);
-   assert(templ->type == PIPE_SHADER_IR_NIR);
 
-   nir_shader *nir = (nir_shader *)templ->ir.nir;
+   nir_shader *nir = templ->nir;
    const struct nir_to_tgsi_options ntt_options = {
       .keep_double_immediates = true,
    };

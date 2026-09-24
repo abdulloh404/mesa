@@ -82,8 +82,7 @@ st_nir_finish_builtin_shader(struct st_context *st,
    st_nir_finish_builtin_nir(st, nir);
 
    struct pipe_shader_state state = {
-      .type = PIPE_SHADER_IR_NIR,
-      .ir.nir = nir,
+      .nir = nir,
    };
 
    return st_create_nir_shader(st, &state);

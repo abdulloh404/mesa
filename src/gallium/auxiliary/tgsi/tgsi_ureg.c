@@ -2177,7 +2177,7 @@ void *ureg_create_shader( struct ureg_program *ureg,
       return NULL;
 
    pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
-   if (!state.ir.nir)
+   if (!state.nir)
       return NULL;
 
    if (so)
