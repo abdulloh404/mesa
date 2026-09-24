@@ -34,7 +34,6 @@
 
 #include "nir.h"
 #include "nir/nir_draw_helpers.h"
-#include "nir/tgsi_to_nir.h"
 #include "compiler/nir/nir_builder.h"
 
 #include "util/hash_table.h"
@@ -1533,14 +1532,8 @@ d3d12_create_shader(struct d3d12_context *ctx,
    struct d3d12_shader_selector *sel = rzalloc(nullptr, d3d12_shader_selector);
    sel->stage = stage;
 
-   struct nir_shader *nir = NULL;
-
-   if (shader->type == PIPE_SHADER_IR_NIR) {
-      nir = (nir_shader *)shader->ir.nir;
-   } else {
-      assert(shader->type == PIPE_SHADER_IR_TGSI);
-      nir = tgsi_to_nir(shader->tokens, ctx->base.screen, false, false);
-   }
+   assert(shader->type == PIPE_SHADER_IR_NIR);
+   struct nir_shader *nir = (nir_shader *)shader->ir.nir;
 
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
    memcpy(&sel->so_info, &shader->stream_output, sizeof(sel->so_info));
@@ -1605,14 +1598,8 @@ d3d12_create_compute_shader(struct d3d12_context *ctx,
    struct d3d12_shader_selector *sel = rzalloc(nullptr, d3d12_shader_selector);
    sel->stage = MESA_SHADER_COMPUTE;
 
-   struct nir_shader *nir = NULL;
-
-   if (shader->ir_type == PIPE_SHADER_IR_NIR) {
-      nir = (nir_shader *)shader->prog;
-   } else {
-      assert(shader->ir_type == PIPE_SHADER_IR_TGSI);
-      nir = tgsi_to_nir(shader->prog, ctx->base.screen, false, false);
-   }
+   assert(shader->ir_type == PIPE_SHADER_IR_NIR);
+   struct nir_shader *nir = (nir_shader *)shader->prog;
 
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
 
