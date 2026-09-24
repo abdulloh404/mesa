@@ -2327,6 +2327,21 @@ nir_mask(nir_builder *b, nir_def *bits, unsigned dst_bit_size)
 }
 
 static inline nir_def *
+nir_load_push_constant_imm(nir_builder *b,
+                           unsigned num_components,
+                           unsigned bit_size,
+                           int addr)
+{
+   return nir_load_push_constant(b, num_components, bit_size,
+                                 nir_imm_int(b, 0),
+                                 addr,
+                                 (enum gl_access_qualifier) 0,
+                                 num_components * (bit_size / 8),
+                                 NIR_ALIGN_MUL_MAX,
+                                 (unsigned) addr % NIR_ALIGN_MUL_MAX);
+}
+
+static inline nir_def *
 nir_load_barycentric(nir_builder *build, nir_intrinsic_op op,
                      unsigned interp_mode)
 {
