@@ -641,7 +641,7 @@ panfrost_should_tile_afbc(const struct panfrost_screen *screen,
           pres->base.width0 >= 128 && pres->base.height0 >= 128;
 }
 
-bool
+static bool
 panfrost_should_pack_afbc(struct panfrost_device *dev,
                           const struct panfrost_resource *prsrc)
 {

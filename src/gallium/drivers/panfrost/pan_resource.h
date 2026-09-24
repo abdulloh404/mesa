@@ -186,9 +186,6 @@ void
 panfrost_resource_restore_format(struct panfrost_resource *rsrc,
                                  const struct panfrost_resource *saved);
 
-bool panfrost_should_pack_afbc(struct panfrost_device *dev,
-                               const struct panfrost_resource *rsrc);
-
 void pan_resource_afbcp_update(struct panfrost_context *ctx,
                                struct panfrost_resource *rsrc,
                                bool write);
