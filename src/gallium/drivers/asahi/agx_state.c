@@ -23,7 +23,6 @@
 #include "compiler/nir/nir_serialize.h"
 #include "compiler/shader_enums.h"
 #include "gallium/auxiliary/nir/pipe_nir.h"
-#include "gallium/auxiliary/nir/tgsi_to_nir.h"
 #include "gallium/auxiliary/tgsi/tgsi_from_mesa.h"
 #include "gallium/auxiliary/util/u_draw.h"
 #include "gallium/auxiliary/util/u_framebuffer.h"
@@ -1872,9 +1871,8 @@ agx_create_shader_state(struct pipe_context *pctx,
 
    so->base = *cso;
 
-   nir_shader *nir = cso->type == PIPE_SHADER_IR_NIR
-                        ? cso->ir.nir
-                        : tgsi_to_nir(cso->tokens, pctx->screen, false, false);
+   assert(cso->type == PIPE_SHADER_IR_NIR);
+   nir_shader *nir = cso->ir.nir;
 
    if (nir->info.stage == MESA_SHADER_VERTEX ||
        nir->info.stage == MESA_SHADER_TESS_EVAL) {
