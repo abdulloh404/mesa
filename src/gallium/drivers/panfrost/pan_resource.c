@@ -642,7 +642,7 @@ panfrost_should_tile_afbc(const struct panfrost_screen *screen,
 }
 
 static bool
-panfrost_should_pack_afbc(struct panfrost_device *dev,
+panfrost_should_pack_afbc(const struct panfrost_screen *screen,
                           const struct panfrost_resource *prsrc)
 {
    const unsigned valid_binding = PIPE_BIND_DEPTH_STENCIL |
@@ -652,7 +652,8 @@ panfrost_should_pack_afbc(struct panfrost_device *dev,
    BITSET_WORD mask = BITSET_MASK(prsrc->base.last_level + 1);
    const bool mipmap_chain_valid = BITSET_EQUAL(prsrc->valid.data, &mask);
 
-   return pan_afbc_can_pack(prsrc->base.format) && panfrost_is_2d(prsrc) &&
+   return screen->force_afbc_packing &&
+          pan_afbc_can_pack(prsrc->base.format) && panfrost_is_2d(prsrc) &&
           drm_is_afbc(prsrc->modifier) &&
           (prsrc->modifier & AFBC_FORMAT_MOD_SPARSE) &&
           !(prsrc->modifier & AFBC_FORMAT_MOD_SPLIT) &&
@@ -2365,10 +2366,8 @@ panfrost_ptr_unmap(struct pipe_context *pctx, struct pipe_transfer *transfer)
                ctx, pan_resource(trans->staging.rsrc),
                "AFBC write staging blit");
 
-            if (pan_screen(pctx->screen)->force_afbc_packing) {
-               if (panfrost_should_pack_afbc(dev, prsrc))
-                  pan_resource_afbcp_restart(prsrc);
-            }
+            if (panfrost_should_pack_afbc(pan_screen(screen), prsrc))
+               pan_resource_afbcp_restart(prsrc);
          }
       }
 
