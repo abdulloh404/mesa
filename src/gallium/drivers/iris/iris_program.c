@@ -37,7 +37,6 @@
 #endif
 #include "iris_context.h"
 #include "iris_pipe.h"
-#include "nir/tgsi_to_nir.h"
 #include "git_sha1.h"
 
 static inline enum intel_vue_layout
@@ -3916,15 +3915,8 @@ iris_create_compute_state(struct pipe_context *ctx,
    struct iris_screen *screen = (void *) ctx->screen;
    struct u_upload_mgr *uploader = ice->shaders.uploader_unsync;
 
-   nir_shader *nir;
-   switch (state->ir_type) {
-   case PIPE_SHADER_IR_NIR:
-      nir = (void *)state->prog;
-      break;
-
-   default:
-      UNREACHABLE("Unsupported IR");
-   }
+   assert(state->ir_type == PIPE_SHADER_IR_NIR);
+   nir_shader *nir = (void *)state->prog;
 
    /* Most of iris doesn't really care about the difference between compute
     * shaders and kernels.  We also tend to hard-code COMPUTE everywhere so
@@ -4048,12 +4040,8 @@ iris_create_shader_state(struct pipe_context *ctx,
    struct iris_context *ice = (void *) ctx;
    struct iris_screen *screen = (void *) ctx->screen;
    const struct intel_device_info *devinfo = screen->devinfo;
-   struct nir_shader *nir;
-
-   if (state->type == PIPE_SHADER_IR_TGSI)
-      nir = tgsi_to_nir(state->tokens, ctx->screen, false, false);
-   else
-      nir = state->ir.nir;
+   assert(state->type == PIPE_SHADER_IR_NIR);
+   struct nir_shader *nir = state->ir.nir;
 
    const struct shader_info *const info = &nir->info;
    struct iris_uncompiled_shader *ish =
