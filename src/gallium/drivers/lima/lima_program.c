@@ -28,7 +28,6 @@
 
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_serialize.h"
-#include "nir/tgsi_to_nir.h"
 
 #include "pipe/p_state.h"
 
@@ -441,18 +440,8 @@ lima_create_fs_state(struct pipe_context *pctx,
    if (!so)
       return NULL;
 
-   nir_shader *nir;
-   if (cso->type == PIPE_SHADER_IR_NIR)
-      /* The backend takes ownership of the NIR shader on state
-       * creation. */
-      nir = cso->ir.nir;
-   else {
-      assert(cso->type == PIPE_SHADER_IR_TGSI);
-
-      nir = tgsi_to_nir(cso->tokens, pctx->screen, false, false);
-   }
-
-   so->base.type = PIPE_SHADER_IR_NIR;
+   assert(cso->type == PIPE_SHADER_IR_NIR);
+   nir_shader *nir = cso->ir.nir;
    so->base.ir.nir = nir;
 
    /* Serialize the NIR to a binary blob that we can hash for the disk
@@ -694,18 +683,8 @@ lima_create_vs_state(struct pipe_context *pctx,
    if (!so)
       return NULL;
 
-   nir_shader *nir;
-   if (cso->type == PIPE_SHADER_IR_NIR)
-      /* The backend takes ownership of the NIR shader on state
-       * creation. */
-      nir = cso->ir.nir;
-   else {
-      assert(cso->type == PIPE_SHADER_IR_TGSI);
-
-      nir = tgsi_to_nir(cso->tokens, pctx->screen, false, false);
-   }
-
-   so->base.type = PIPE_SHADER_IR_NIR;
+   assert(cso->type == PIPE_SHADER_IR_NIR);
+   nir_shader *nir = cso->ir.nir;
    so->base.ir.nir = nir;
 
    /* Serialize the NIR to a binary blob that we can hash for the disk
