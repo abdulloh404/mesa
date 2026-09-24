@@ -1482,6 +1482,12 @@ static const struct wp_presentation_listener presentation_listener = {
 #define MESA_WL_FIXES_VERSION 1
 #endif
 
+#if defined(WP_FIFO_V1_CLEAR_BARRIERS)
+#define MESA_WP_FIFO_VERSION 2
+#else
+#define MESA_WP_FIFO_VERSION 1
+#endif
+
 static void
 registry_handle_global(void *data, struct wl_registry *registry,
                        uint32_t name, const char *interface, uint32_t version)
@@ -1526,7 +1532,7 @@ registry_handle_global(void *data, struct wl_registry *registry,
          wl_registry_bind(registry, name, &wp_tearing_control_manager_v1_interface, 1);
    } else if (strcmp(interface, wp_fifo_manager_v1_interface.name) == 0) {
       display->fifo_manager =
-         wl_registry_bind(registry, name, &wp_fifo_manager_v1_interface, 1);
+         wl_registry_bind(registry, name, &wp_fifo_manager_v1_interface, MIN2(version, MESA_WP_FIFO_VERSION));
    } else if (!display->no_timestamps &&
               strcmp(interface, wp_commit_timing_manager_v1_interface.name) == 0) {
       display->commit_timing_manager =
@@ -3746,8 +3752,13 @@ wsi_wl_swapchain_chain_free(struct wsi_wl_swapchain *chain,
 
    vk_free(pAllocator, (void *)chain->drm_modifiers);
 
-   if (chain->fifo)
+   if (chain->fifo) {
+#if defined(WP_FIFO_V1_CLEAR_BARRIERS)
+      if (wp_fifo_v1_get_version(chain->fifo) >= WP_FIFO_V1_CLEAR_BARRIERS_SINCE_VERSION)
+         wp_fifo_v1_clear_barriers(chain->fifo);
+#endif
       wp_fifo_v1_destroy(chain->fifo);
+   }
 
    if (chain->commit_timer)
       wp_commit_timer_v1_destroy(chain->commit_timer);
@@ -3821,6 +3832,10 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
          old_chain->tearing_control = NULL;
       }
       if (old_chain->fifo) {
+#if defined(WP_FIFO_V1_CLEAR_BARRIERS)
+         if (wp_fifo_v1_get_version(old_chain->fifo) >= WP_FIFO_V1_CLEAR_BARRIERS_SINCE_VERSION)
+            wp_fifo_v1_clear_barriers(old_chain->fifo);
+#endif
          wp_fifo_v1_destroy(old_chain->fifo);
          old_chain->fifo = NULL;
       }
