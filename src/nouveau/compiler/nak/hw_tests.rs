@@ -2107,6 +2107,58 @@ fn test_op_mufu_f16_down() {
     }
 }
 
+#[test]
+fn test_op_hadd2_f32() {
+    let run = &RunSingleton::get();
+    if run.sm.sm() < 80 {
+        return;
+    }
+
+    for ftz in [false, true] {
+        let mut b = TestShaderBuilder::new(&run.sm);
+        let src: Src = b.ld_test_data(0, MemType::B32).into();
+
+        let mut st = 4;
+        for src in [src.clone(), src.clone().fneg(), src.clone().fabs()] {
+            let f2f = b.alloc_ssa(RegFile::GPR);
+            b.push_op(OpF2F {
+                dst: f2f.into(),
+                src: src.clone(),
+                src_type: FloatType::F16,
+                dst_type: FloatType::F32,
+                ftz,
+                rnd_mode: FRndMode::NearestEven,
+                integer_rnd: false,
+            });
+            let hadd2 = b.alloc_ssa(RegFile::GPR);
+            b.push_op(OpHAdd2 {
+                dst: hadd2.into(),
+                srcs: [Src::ZERO.fneg(), src.swizzle(SrcSwizzle::Xx)],
+                saturate: false,
+                ftz,
+                f32: true,
+            });
+            b.st_test_data(st, MemType::B32, f2f.into());
+            b.st_test_data(st + 4, MemType::B32, hadd2.into());
+            st += 8;
+        }
+
+        let bin = b.compile();
+
+        let mut data = Vec::new();
+        for i in 0..=u16::MAX {
+            data.push([u32::from(i), 0, 0, 0, 0, 0, 0]);
+        }
+
+        run.run.run(&bin, &mut data).unwrap();
+        for d in data {
+            assert_eq!(d[1], d[2], "f16 {:#06x} ftz {ftz}", d[0]);
+            assert_eq!(d[3], d[4], "-f16 {:#06x} ftz {ftz}", d[0]);
+            assert_eq!(d[5], d[6], "|f16| {:#06x} ftz {ftz}", d[0]);
+        }
+    }
+}
+
 /// This test makes sure the float immediate encodes correctly with F2I, but
 /// also verifies expected behavior for converting NaN.
 #[test]

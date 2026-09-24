@@ -867,6 +867,20 @@ impl<'a> ShaderFromNir<'a> {
                 });
                 dst.into()
             }
+            nir_op_f2f32
+                if alu.get_src(0).src.bit_size() == 16 && b.sm() >= 80 =>
+            {
+                // HADD2.F32 runs at four times the rate of F2F.F32.F16
+                let dst = b.alloc_ssa(RegFile::GPR);
+                b.push_op(OpHAdd2 {
+                    dst: dst.clone().into(),
+                    srcs: [Src::ZERO.fneg(), restrict_f16v2_src(srcs(0))],
+                    saturate: false,
+                    ftz: self.float_ctl[FloatType::F16].ftz,
+                    f32: true,
+                });
+                dst.into()
+            }
             nir_op_f2f16 | nir_op_f2f16_rtne | nir_op_f2f16_rtz
             | nir_op_f2f32 | nir_op_f2f64 => {
                 let src_bits = alu.get_src(0).src.bit_size();
