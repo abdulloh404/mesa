@@ -48,7 +48,6 @@
 #include "intel/compiler/intel_nir.h"
 #include "intel/compiler/intel_prim.h"
 #include "crocus_context.h"
-#include "nir/tgsi_to_nir.h"
 #include "program/prog_instruction.h"
 
 #define KEY_INIT_NO_ID()                              \
@@ -2721,13 +2720,8 @@ static struct crocus_uncompiled_shader *
 crocus_create_shader_state(struct pipe_context *ctx,
                            const struct pipe_shader_state *state)
 {
-   struct nir_shader *nir;
-
-   if (state->type == PIPE_SHADER_IR_TGSI)
-      nir = tgsi_to_nir(state->tokens, ctx->screen, false, false);
-   else
-      nir = state->ir.nir;
-
+   assert(state->type == PIPE_SHADER_IR_NIR);
+   struct nir_shader *nir = state->ir.nir;
    return crocus_create_uncompiled_shader(ctx, nir, &state->stream_output);
 }
 
