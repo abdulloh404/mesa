@@ -1212,6 +1212,34 @@ encode_map(O_MOVWM,
    op_ref_maps=[('2_mov', ['w0'], [['_', 'ft0', 'ft1', 'ft2', 'fte'], 'is4'])]
 )
 
+encode_map(O_ADD64,
+   encodings=[
+      (I_INT32_64_EXT, [
+         ('s', False),
+         ('int32_64_op', 'add64'),
+         ('cin', ('!pco_ref_is_null', SRC(4))),
+
+         ('s0neg', (RM_INEG, SRC(0))),
+         ('s0abs', (RM_IABS, SRC(0))),
+         ('s1neg', False),
+         ('s1abs', False),
+         ('s2neg', (RM_INEG, SRC(2))),
+         ('s2abs', (RM_IABS, SRC(2)))
+      ]),
+      (I_INT32_64, [
+         ('s', False),
+         ('int32_64_op', 'add64'),
+         ('s2neg', (RM_INEG, SRC(2))),
+      ], [
+         ('pco_ref_is_null', SRC(3)),
+         (RM_INEG, SRC(0), '== false'),
+         (RM_IABS, SRC(0), '== false'),
+         (RM_IABS, SRC(2), '== false')
+      ])
+   ],
+   op_ref_maps=[('0', [['ft0', '_'], ['fte', '_']], ['s0', 's1', 's2', 'is0', ['_', 'p0']])]
+)
+
 encode_map(O_ADD64_32,
    encodings=[
       (I_INT32_64_EXT, [
@@ -2319,6 +2347,35 @@ group_map(O_ADD64_32,
    ]
 )
 
+group_map(O_ADD64,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'p0'),
+      ('olchk', OM_OLCHK),
+      ('w1p', ('!pco_ref_is_null', DEST(1))),
+      ('w0p', ('!pco_ref_is_null', DEST(0))),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', OM_RPT)
+   ]),
+   enc_ops=[('0', O_ADD64)],
+   srcs=[
+      ('s[0]', ('0', SRC(0)), 's0'),
+      ('s[1]', ('0', SRC(1)), 's1'),
+      ('s[2]', ('0', SRC(2)), 's2'),
+      ('s[3]', ('0', SRC(3)), 'is0')
+   ],
+   iss=[
+      ('is[0]', 's3'),
+      ('is[4]', 'ft0'),
+      ('is[5]', 'fte')
+   ],
+   dests=[
+      ('w[0]', ('0', DEST(0)), 'ft0'),
+      ('w[1]', ('0', DEST(1)), 'fte')
+   ]
+)
+
 group_map(O_IMADD64,
    hdr=(I_IGRP_HDR_MAIN, [
       ('oporg', 'p0'),
@@ -3228,6 +3285,40 @@ group_map(O_MBYP2,
    dests=[
       ('w[0]', ('0', DEST(0)), 'ft0'),
       ('w[1]', ('1', DEST(0)), 'ft1'),
+   ]
+)
+
+group_map(O_SEXT64,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'p0_p1_p2'),
+      ('olchk', OM_OLCHK),
+      ('w1p', False),
+      ('w0p', True),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', OM_RPT)
+   ]),
+   enc_ops=[
+      ('0', O_MBYP, ['ft0'], [SRC(0)]),
+      ('1', O_MBYP, ['ft1'], ['pco_nzero']),
+      ('2_tst', O_TST, ['ftt', '_'], ['is1', 'is2'], [(OM_TST_OP_MAIN, 'gequal'), (OM_TST_TYPE_MAIN, 'u32')]),
+      ('2_pck', O_PCK, ['ft2'], ['_'], [(OM_PCK_FMT, 'zero')]),
+      ('2_mov', O_MOVC, [DEST(0), '_'], ['ftt', 'fte', 'is4', '_', '_'])
+   ],
+   srcs=[
+      ('s[0]', ('0', SRC(0)), 's0'),
+      ('s[1]', 'pco_u32max'),
+      ('s[3]', ('1', SRC(0)), 's3'),
+   ],
+   iss=[
+      ('is[0]', 's1'),
+      ('is[1]', 'ft0'),
+      ('is[2]', 'ft1'),
+      ('is[4]', 'ft2'),
+   ],
+   dests=[
+      ('w[0]', ('2_mov', DEST(0)), 'w0'),
    ]
 )
 

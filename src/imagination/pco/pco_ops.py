@@ -383,6 +383,7 @@ O_FDSY = hw_op('fdsy', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
 O_FDSYF = hw_op('fdsyf', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
 O_PCK = hw_op('pck', OM_ALU + [OM_PCK_FMT, OM_ROUNDZERO, OM_SCALE], 1, 1)
 O_PCK_PROG = hw_op('pck.prog', OM_ALU + [OM_ROUNDZERO, OM_SCALE], 1, 2)
+O_ADD64 = hw_op('add64', OM_ALU, 2, 5, [[RM_IABS, RM_INEG], [], [RM_IABS, RM_INEG]])
 O_ADD64_32 = hw_op('add64_32', OM_ALU + [OM_S], 2, 4, [[RM_IABS, RM_INEG], [], [RM_IABS, RM_INEG]])
 O_IMADD64 = hw_op('imadd64', OM_ALU + [OM_S], 2, 5, [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
 O_IMADD32 = hw_op('imadd32', OM_ALU + [OM_S], 1, 4, [[RM_IABS, RM_INEG], [RM_IABS, RM_INEG], [RM_IABS, RM_INEG]])
@@ -533,6 +534,8 @@ O_LOGICAL_ATOMIC = hw_op('logical.atomic', OM_ALU_ATOMEXT + [OM_LOGIOP], 2, 2)
 O_FLUSH_P0 = hw_op('flush.p0', [OM_EXEC_CND, OM_END])
 
 O_MBYP2 = hw_op('mbyp2', OM_ALU, 2, 2, [[RM_FABS, RM_FNEG], [RM_FABS, RM_FNEG]])
+
+O_SEXT64 = hw_op('sext64', OM_ALU, 1, 1)
 
 # Pseudo-ops (unmapped).
 O_MOV = pseudo_op('mov', OM_ALU, 1, 1)
