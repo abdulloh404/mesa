@@ -47,6 +47,7 @@
 #include "util/mesa-blake3.h"
 #include "util/os_file.h"
 #include "util/os_misc.h"
+#include "util/simple_mtx.h"
 #include "util/u_atomic.h"
 #include "util/u_string.h"
 #include "hasvk_drirc.h"
@@ -1574,6 +1575,52 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
    pdevice->queue.family_count = family_count;
 }
 
+static simple_mtx_t physical_budgets_mutex = SIMPLE_MTX_INITIALIZER;
+static struct list_head physical_budgets = {&physical_budgets, &physical_budgets};
+
+static struct anv_memory_budget *
+get_physical_device_budget(int64_t local_major, int64_t local_minor)
+{
+   struct anv_memory_budget *budget = NULL;
+
+   simple_mtx_lock(&physical_budgets_mutex);
+
+   list_for_each_entry(struct anv_memory_budget, b, &physical_budgets, link) {
+      if (b->local_major == local_major &&
+          b->local_minor == local_minor) {
+         budget = b;
+         break;
+      }
+   }
+
+   if (budget == NULL) {
+      budget = calloc(1, sizeof(struct anv_memory_budget));
+      budget->ref_count = 1;
+      budget->local_major = local_major;
+      budget->local_minor = local_minor;
+      list_addtail(&budget->link, &physical_budgets);
+   } else {
+      budget->ref_count++;
+   }
+
+   simple_mtx_unlock(&physical_budgets_mutex);
+
+   return budget;
+}
+
+static void
+release_physical_device_budget(struct anv_memory_budget *budget)
+{
+   simple_mtx_lock(&physical_budgets_mutex);
+
+   if (--budget->ref_count == 0) {
+      list_del(&budget->link);
+      free(budget);
+   }
+
+   simple_mtx_unlock(&physical_budgets_mutex);
+}
+
 static VkResult
 anv_physical_device_try_create(struct vk_instance *vk_instance,
                                struct _drmDevice *drm_device,
@@ -1860,6 +1907,9 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
       device->local_minor = 0;
    }
 
+   device->memory.heaps_budget =
+      get_physical_device_budget(device->local_major, device->local_minor);
+
    get_device_extensions(device, &device->vk.supported_extensions);
    get_features(device, &device->vk.supported_features);
    get_properties(device, &device->vk.properties);
@@ -1877,6 +1927,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    return VK_SUCCESS;
 
 fail_perf:
+   release_physical_device_budget(device->memory.heaps_budget);
    intel_perf_free(device->perf);
    free(device->engine_info);
    anv_physical_device_free_disk_cache(device);
@@ -1901,6 +1952,7 @@ anv_physical_device_destroy(struct vk_physical_device *vk_device)
 
    anv_finish_wsi(device);
    anv_measure_device_destroy(device);
+   release_physical_device_budget(device->memory.heaps_budget);
    free(device->engine_info);
    anv_physical_device_free_disk_cache(device);
    ralloc_free(device->compiler);
@@ -2116,7 +2168,8 @@ anv_get_memory_budget(VkPhysicalDevice physicalDevice,
 
    for (size_t i = 0; i < device->memory.heap_count; i++) {
       VkDeviceSize heap_size = device->memory.heaps[i].size;
-      VkDeviceSize heap_used = device->memory.heaps[i].used;
+      VkDeviceSize heap_used =
+         p_atomic_read(&device->memory.heaps_budget->used[i]);
       VkDeviceSize heap_budget, total_heaps_size;
       uint64_t mem_available = 0;
 
@@ -2966,7 +3019,8 @@ VkResult anv_AllocateMemory(
    struct anv_memory_heap *mem_heap =
       &pdevice->memory.heaps[mem_type->heapIndex];
 
-   uint64_t mem_heap_used = p_atomic_read(&mem_heap->used);
+   uint64_t mem_heap_used = p_atomic_read(
+      &pdevice->memory.heaps_budget->used[mem_type->heapIndex]);
    if (mem_heap_used + aligned_alloc_size > mem_heap->size)
       return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 
@@ -3166,9 +3220,11 @@ VkResult anv_AllocateMemory(
    }
 
  success:
-   mem_heap_used = p_atomic_add_return(&mem_heap->used, mem->bo->size);
+   mem_heap_used = p_atomic_add_return(
+      &pdevice->memory.heaps_budget->used[mem_type->heapIndex], mem->bo->size);
    if (mem_heap_used > mem_heap->size) {
-      p_atomic_add(&mem_heap->used, -mem->bo->size);
+      p_atomic_add(&pdevice->memory.heaps_budget->used[mem_type->heapIndex],
+                   -mem->bo->size);
       anv_device_release_bo(device, mem->bo);
       result = vk_errorf(device, VK_ERROR_OUT_OF_DEVICE_MEMORY,
                          "Out of heap memory");
@@ -3274,7 +3330,7 @@ void anv_FreeMemory(
    if (mem->map)
       anv_UnmapMemory(_device, _mem);
 
-   p_atomic_add(&device->physical->memory.heaps[mem->type->heapIndex].used,
+   p_atomic_add(&device->physical->memory.heaps_budget->used[mem->type->heapIndex],
                 -mem->bo->size);
 
    anv_device_release_bo(device, mem->bo);
