@@ -4611,6 +4611,9 @@ void genX(CmdDispatchBase)(
    struct anv_compute_pipeline *pipeline = cmd_buffer->state.compute.pipeline;
    const struct elk_cs_prog_data *prog_data = get_cs_prog_data(pipeline);
 
+   if (groupCountX == 0 || groupCountY == 0 || groupCountZ == 0)
+      return;
+
    anv_cmd_buffer_push_base_group_id(cmd_buffer, baseGroupX,
                                      baseGroupY, baseGroupZ);
 
