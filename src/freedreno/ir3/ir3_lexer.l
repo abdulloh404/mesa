@@ -154,6 +154,7 @@ static int parse_reg(const char *str)
 "@localmem"                       return TOKEN(T_A_LOCALMEM);
 "@constlen"                       return TOKEN(T_A_CONSTLEN);
 "@earlypreamble"                  return TOKEN(T_A_EARLYPREAMBLE);
+"@reusegprmode"                   return TOKEN(T_A_REUSEGPRMODE);
 "@fullnopstart"                   return TOKEN(T_A_FULLNOPSTART);
 "@fullnopend"                     return TOKEN(T_A_FULLNOPEND);
 "@fullsyncstart"                  return TOKEN(T_A_FULLSYNCSTART);

@@ -84,6 +84,7 @@ static void print_token(FILE *file, int type, YYSTYPE value)
 %token <tok> T_A_LOCALMEM
 %token <tok> T_A_CONSTLEN
 %token <tok> T_A_EARLYPREAMBLE
+%token <tok> T_A_REUSEGPRMODE
 %token <tok> T_A_FULLNOPSTART
 %token <tok> T_A_FULLNOPEND
 %token <tok> T_A_FULLSYNCSTART
@@ -509,6 +510,7 @@ header:            localsize_header
 |                  pvtmem_header
 |                  localmem_header
 |                  earlypreamble_header
+|                  reusegprmode_header
 |                  constlen_header
 
 const_val:         T_FLOAT   { $$ = fui($1); }
@@ -588,6 +590,8 @@ pvtmem_header: T_A_PVTMEM const_val { variant->pvtmem_size = $2; }
 localmem_header: T_A_LOCALMEM const_val { variant->shared_size = $2; }
 
 earlypreamble_header: T_A_EARLYPREAMBLE { variant->early_preamble = 1; }
+
+reusegprmode_header: T_A_REUSEGPRMODE { variant->reusegprmode = 1; }
 
 constlen_header: T_A_CONSTLEN const_val { variant->constlen = $2; }
 

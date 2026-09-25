@@ -175,6 +175,7 @@ cs_program_emit_regs(fd_cs &cs, struct kernel *kernel)
       .fullregfootprint = i->max_reg + 1,
       .branchstack = ir3_shader_branchstack_hw(v),
       .threadsize = thrsz,
+      .reusegprmode = v->reusegprmode,
       .earlypreamble = v->early_preamble,
       .mergedregs = v->mergedregs,
    ));
