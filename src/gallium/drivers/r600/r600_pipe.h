@@ -626,6 +626,7 @@ struct r600_context {
 	enum mesa_prim		current_rast_prim; /* primitive type after TES, GS */
 	enum mesa_prim		last_rast_prim;
 	unsigned			last_start_instance;
+	uint32_t			last_ia_multi_vgt_param;
 
 	struct r600_isa		*isa;
 	float sample_positions[4 * 16];

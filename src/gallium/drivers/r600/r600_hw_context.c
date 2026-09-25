@@ -422,6 +422,7 @@ void r600_begin_new_cs(struct r600_context *ctx)
 	ctx->last_start_instance = -1;
 	ctx->last_rast_prim      = -1;
 	ctx->current_rast_prim   = -1;
+	ctx->last_ia_multi_vgt_param = ~0u;
 
 	assert(!ctx->b.gfx.cs.prev_dw);
 	ctx->b.initial_gfx_cs_size = ctx->b.gfx.cs.current.cdw;

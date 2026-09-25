@@ -652,6 +652,7 @@ static void r600_bind_rs_state(struct pipe_context *ctx, void *state)
 
 	/* Re-emit PA_SC_LINE_STIPPLE. */
 	rctx->last_primitive_type = -1;
+	rctx->last_ia_multi_vgt_param = ~0u;
 }
 
 static void r600_delete_rs_state(struct pipe_context *ctx, void *state)
@@ -3093,10 +3094,14 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		if (r600_get_strmout_en(&rctx->b))
 			partial_vs_wave = true;
 
-		radeon_set_context_reg(cs, CM_R_028AA8_IA_MULTI_VGT_PARAM,
+		uint32_t ia_multi_vgt_param =
 				       S_028AA8_SWITCH_ON_EOP(ia_switch_on_eop) |
 				       S_028AA8_PARTIAL_VS_WAVE_ON(partial_vs_wave) |
-				       S_028AA8_PRIMGROUP_SIZE(primgroup_size - 1));
+				       S_028AA8_PRIMGROUP_SIZE(primgroup_size - 1);
+		if (rctx->last_ia_multi_vgt_param != ia_multi_vgt_param) {
+			radeon_set_context_reg(cs, CM_R_028AA8_IA_MULTI_VGT_PARAM, ia_multi_vgt_param);
+			rctx->last_ia_multi_vgt_param = ia_multi_vgt_param;
+		}
 	}
 
 	if (rctx->b.gfx_level >= EVERGREEN) {
