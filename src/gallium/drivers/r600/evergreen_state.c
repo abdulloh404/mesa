@@ -3177,7 +3177,24 @@ static void evergreen_emit_shader_stages(struct r600_context *rctx, struct r600_
 			v |= S_028B54_ES_EN(V_028B54_ES_STAGE_DS);
 	}
 
-	radeon_set_context_reg(cs, R_028AB8_VGT_VTX_CNT_EN, v ? 1 : 0 );
+	uint32_t vtx_cnt_en = v ? 1 : 0;
+	if (!state->cs_dirty &&
+	    state->vtx_cnt_en == vtx_cnt_en &&
+	    state->vgt_shader_stages_en == v &&
+	    state->vgt_gs_mode == v2 &&
+	    state->vgt_primitiveid_en == primid &&
+	    state->vgt_tf_param == tf_param) {
+		return;
+	}
+
+	state->cs_dirty = false;
+	state->vtx_cnt_en = vtx_cnt_en;
+	state->vgt_shader_stages_en = v;
+	state->vgt_gs_mode = v2;
+	state->vgt_primitiveid_en = primid;
+	state->vgt_tf_param = tf_param;
+
+	radeon_set_context_reg(cs, R_028AB8_VGT_VTX_CNT_EN, vtx_cnt_en);
 	radeon_set_context_reg(cs, R_028B54_VGT_SHADER_STAGES_EN, v);
 	radeon_set_context_reg(cs, R_028A40_VGT_GS_MODE, v2);
 	radeon_set_context_reg(cs, R_028A84_VGT_PRIMITIVEID_EN, primid);
@@ -5056,6 +5073,7 @@ void evergreen_init_state_functions(struct r600_context *rctx)
 	for (i = 0; i < EG_NUM_HW_STAGES; i++)
 		r600_init_atom(rctx, &rctx->hw_shader_stages[i].atom, id++, r600_emit_shader, 0);
 	r600_init_atom(rctx, &rctx->shader_stages.atom, id++, evergreen_emit_shader_stages, 15);
+	rctx->shader_stages.cs_dirty = true;
 	r600_init_atom(rctx, &rctx->gs_rings.atom, id++, evergreen_emit_gs_rings, (has_vm) ? 22 : 26);
 
 	rctx->b.b.create_blend_state = evergreen_create_blend_state;

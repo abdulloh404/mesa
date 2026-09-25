@@ -235,6 +235,12 @@ struct r600_stencil_ref_state {
 struct r600_shader_stages_state {
 	struct r600_atom atom;
 	unsigned geom_enable;
+	uint32_t vtx_cnt_en;
+	uint32_t vgt_shader_stages_en;
+	uint32_t vgt_gs_mode;
+	uint32_t vgt_primitiveid_en;
+	uint32_t vgt_tf_param;
+	bool cs_dirty;
 };
 
 struct r600_gs_rings_state {

@@ -1370,6 +1370,7 @@ static void r600_bind_vs_state(struct pipe_context *ctx, void *state)
 
 	rctx->vs_shader = (struct r600_pipe_shader_selector *)state;
 	r600_update_last_vertex_stage_viewport_state(rctx);
+	r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
 
         if (rctx->vs_shader->so.num_outputs)
            rctx->b.streamout.stride_in_dw = rctx->vs_shader->so.stride;
@@ -1384,6 +1385,7 @@ static void r600_bind_gs_state(struct pipe_context *ctx, void *state)
 
 	rctx->gs_shader = (struct r600_pipe_shader_selector *)state;
 	r600_update_last_vertex_stage_viewport_state(rctx);
+	r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
 
 	if (!state)
 		return;
@@ -1396,7 +1398,11 @@ static void r600_bind_tcs_state(struct pipe_context *ctx, void *state)
 {
 	struct r600_context *rctx = (struct r600_context *)ctx;
 
+	if (state == rctx->tcs_shader)
+		return;
+
 	rctx->tcs_shader = (struct r600_pipe_shader_selector *)state;
+	r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
 }
 
 static void r600_bind_tes_state(struct pipe_context *ctx, void *state)
@@ -1408,6 +1414,7 @@ static void r600_bind_tes_state(struct pipe_context *ctx, void *state)
 
 	rctx->tes_shader = (struct r600_pipe_shader_selector *)state;
 	r600_update_last_vertex_stage_viewport_state(rctx);
+	r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
 
 	if (!state)
 		return;
@@ -1457,6 +1464,7 @@ static void r600_delete_vs_state(struct pipe_context *ctx, void *state)
 
 	if (rctx->vs_shader == sel) {
 		rctx->vs_shader = NULL;
+		r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
 	}
 
 	r600_delete_shader_selector(ctx, sel);
@@ -1470,6 +1478,7 @@ static void r600_delete_gs_state(struct pipe_context *ctx, void *state)
 
 	if (rctx->gs_shader == sel) {
 		rctx->gs_shader = NULL;
+		r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
 	}
 
 	r600_delete_shader_selector(ctx, sel);
@@ -1482,6 +1491,7 @@ static void r600_delete_tcs_state(struct pipe_context *ctx, void *state)
 
 	if (rctx->tcs_shader == sel) {
 		rctx->tcs_shader = NULL;
+		r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
 	}
 
 	r600_delete_shader_selector(ctx, sel);
@@ -1494,6 +1504,7 @@ static void r600_delete_tes_state(struct pipe_context *ctx, void *state)
 
 	if (rctx->tes_shader == sel) {
 		rctx->tes_shader = NULL;
+		r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
 	}
 
 	r600_delete_shader_selector(ctx, sel);
@@ -2222,8 +2233,6 @@ static bool r600_update_derived_state(struct r600_context *rctx)
 
 	SELECT_SHADER_OR_FAIL(ps);
 
-	r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
-
 	update_gs_block_state(rctx, rctx->gs_shader != NULL);
 
 	if (rctx->gs_shader)
@@ -2252,6 +2261,10 @@ static bool r600_update_derived_state(struct r600_context *rctx)
 	}
 
 	SELECT_SHADER_OR_FAIL(vs);
+	if (unlikely(vs_dirty || gs_dirty || tcs_dirty || tes_dirty || fixed_func_tcs_dirty ||
+	             rctx->hw_shader_stages[R600_HW_STAGE_VS].shader != rctx->vs_shader->current)) {
+		r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
+	}
 
 	if (rctx->gs_shader) {
 		if (!rctx->shader_stages.geom_enable) {

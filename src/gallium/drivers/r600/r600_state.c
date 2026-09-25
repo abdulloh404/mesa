@@ -1965,6 +1965,16 @@ static void r600_emit_shader_stages(struct r600_context *rctx, struct r600_atom 
 			primid = 1;
 	}
 
+	if (!state->cs_dirty &&
+	    state->vgt_gs_mode == v2 &&
+	    state->vgt_primitiveid_en == primid) {
+		return;
+	}
+
+	state->cs_dirty = false;
+	state->vgt_gs_mode = v2;
+	state->vgt_primitiveid_en = primid;
+
 	radeon_set_context_reg(cs, R_028A40_VGT_GS_MODE, v2);
 	radeon_set_context_reg(cs, R_028A84_VGT_PRIMITIVEID_EN, primid);
 }
@@ -3129,7 +3139,8 @@ void r600_init_state_functions(struct r600_context *rctx)
 	r600_add_atom(rctx, &rctx->b.window_rectangles.atom, id++);
 	for (i = 0; i < R600_NUM_HW_STAGES; i++)
 		r600_init_atom(rctx, &rctx->hw_shader_stages[i].atom, id++, r600_emit_shader, 0);
-	r600_init_atom(rctx, &rctx->shader_stages.atom, id++, r600_emit_shader_stages, 0);
+	r600_init_atom(rctx, &rctx->shader_stages.atom, id++, r600_emit_shader_stages, 6);
+	rctx->shader_stages.cs_dirty = true;
 	r600_init_atom(rctx, &rctx->gs_rings.atom, id++, r600_emit_gs_rings, 0);
 
 	rctx->b.b.create_blend_state = r600_create_blend_state;
