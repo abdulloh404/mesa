@@ -81,6 +81,9 @@
    ((mod >> 52) ==                                                             \
     (DRM_FORMAT_MOD_ARM_TYPE_AFRC | (DRM_FORMAT_MOD_VENDOR_ARM << 4)))
 
+#define drm_is_afbcp(mod)                                                      \
+   (drm_is_afbc(mod) && !(mod & AFBC_FORMAT_MOD_SPARSE))
+
 static inline bool
 pan_u_tiled_or_linear_supports_format(enum pipe_format format)
 {
