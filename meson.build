@@ -235,6 +235,7 @@ with_gallium_d3d12 = gallium_drivers.contains('d3d12')
 with_gallium_asahi = gallium_drivers.contains('asahi')
 with_gallium_rocket = gallium_drivers.contains('rocket')
 with_gallium_ethosu = gallium_drivers.contains('ethosu')
+with_gallium_nocl = gallium_drivers.contains('nocl')
 foreach gallium_driver : gallium_drivers
   pre_args += '-DHAVE_@0@'.format(gallium_driver.to_upper())
 endforeach
@@ -948,7 +949,7 @@ if with_gallium_rusticl
 endif
 
 with_virtgpu_kumquat = get_option('virtgpu_kumquat') and with_gfxstream_vk
-if with_gallium_rusticl or with_nouveau_vk or with_tools.contains('etnaviv') or with_virtgpu_kumquat or with_panfrost_rust
+if with_gallium_rusticl or with_nouveau_vk or with_tools.contains('etnaviv') or with_virtgpu_kumquat or with_gallium_nocl or with_panfrost_rust
   # rust.bindgen() does not pass `--rust-target` to bindgen until 1.7.0.
   if meson.version().version_compare('< 1.7.0')
     error('Mesa Rust support requires Meson 1.7.0 or newer')
@@ -1898,6 +1899,16 @@ if with_compression
   pre_args += '-DHAVE_COMPRESSION'
 elif with_shader_cache
   error('Shader Cache requires compression')
+endif
+
+if with_gallium_nocl
+  dep_libcuda = dependency(
+    'cuda',
+    # By default meson searches for the cudart, which we don't want to use. We want to use the
+    # CUDA driver library.
+    modules : ['cuda'],
+    version : '>= 6.5',
+  )
 endif
 
 if host_machine.system() == 'windows'

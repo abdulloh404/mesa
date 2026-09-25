@@ -85,6 +85,7 @@ Linux, FreeBSD, and other operating systems.
    drivers/kosmickrisp
    drivers/lima
    drivers/llvmpipe
+   drivers/nocl
    drivers/nvk
    drivers/panfrost
    drivers/powervr
