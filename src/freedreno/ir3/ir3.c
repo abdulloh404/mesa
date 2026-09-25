@@ -249,23 +249,34 @@ ir3_should_double_threadsize(struct ir3_shader_variant *v, unsigned regs_count)
    }
 }
 
-/* Get the maximum number of waves that could be used even if this shader
- * didn't use any registers.
- */
 unsigned
-ir3_get_reg_independent_max_waves(struct ir3_shader_variant *v,
-                                  bool double_threadsize)
+ir3_calc_branchstack_max_waves(struct ir3_compiler *compiler,
+                               unsigned branchstack)
 {
-   const struct ir3_compiler *compiler = v->compiler;
    unsigned max_waves = compiler->info->max_waves;
 
    /* Compute the limit based on branchstack */
-   if (v->branchstack > 0) {
-      unsigned branchstack = ir3_shader_branchstack_hw(v);
-      unsigned branchstack_max_waves = compiler->branchstack_size /
-                                       branchstack;
+   if (branchstack > 0) {
+      unsigned branchstack_max_waves = compiler->branchstack_size / branchstack;
       max_waves = MIN2(max_waves, branchstack_max_waves);
    }
+
+   return max_waves;
+}
+
+unsigned
+ir3_get_branchstack_max_waves(struct ir3_shader_variant *v)
+{
+   return ir3_calc_branchstack_max_waves(v->compiler,
+                                         ir3_shader_branchstack_hw(v));
+}
+
+unsigned
+ir3_get_shared_size_max_waves(struct ir3_shader_variant *v,
+                              bool double_threadsize)
+{
+   const struct ir3_compiler *compiler = v->compiler;
+   unsigned max_waves = compiler->info->max_waves;
 
    /* If this is a compute shader, compute the limit based on shared size */
    if (ir3_shader_compute(v)) {
@@ -311,6 +322,19 @@ ir3_get_reg_independent_max_waves(struct ir3_shader_variant *v,
    }
 
    return max_waves;
+}
+
+/* Get the maximum number of waves that could be used even if this shader
+ * didn't use any registers.
+ */
+unsigned
+ir3_get_reg_independent_max_waves(struct ir3_shader_variant *v,
+                                  bool double_threadsize)
+{
+   unsigned branchstack_max_waves = ir3_get_branchstack_max_waves(v);
+   unsigned shared_size_max_waves =
+      ir3_get_shared_size_max_waves(v, double_threadsize);
+   return MIN2(branchstack_max_waves, shared_size_max_waves);
 }
 
 /* Get the maximum number of waves that could be launched limited by reg size.
