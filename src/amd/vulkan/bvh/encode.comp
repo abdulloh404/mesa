@@ -63,11 +63,12 @@ main()
       case VK_GEOMETRY_TYPE_TRIANGLES_KHR: {
          output_leaf_node_size = SIZEOF(radv_bvh_triangle_node);
 
-         vk_ir_triangle_node src_node =
-            DEREF(REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, gl_GlobalInvocationID.x * ir_leaf_node_size)));
-         VOID_REF dst_node = OFFSET(args.output_bvh, dst_leaf_offset + gl_GlobalInvocationID.x * output_leaf_node_size);
-
-         radv_encode_triangle_gfx10_3(dst_node, src_node);
+         if (!VK_TEST_BUILD_FLAG_HAS_QUADS) {
+            vk_ir_triangle_node src_node =
+               DEREF(REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, gl_GlobalInvocationID.x * ir_leaf_node_size)));
+            VOID_REF dst_node = OFFSET(args.output_bvh, dst_leaf_offset + gl_GlobalInvocationID.x * output_leaf_node_size);
+            radv_encode_triangle_gfx10_3(dst_node, src_node);
+         }
 
          break;
       }
@@ -190,6 +191,8 @@ main()
 
          vk_aabb child_aabb = DEREF(REF(vk_ir_node)OFFSET(args.intermediate_bvh, offset)).aabb;
 
+         uint32_t dst_type = ir_type_to_bvh_type(type);
+
          if (type == vk_ir_node_internal) {
             radv_aabb16 child_aabb16 = radv_aabb_f32_to_f16(child_aabb);
             float surface_area_f16 = aabb_surface_area(radv_aabb_f16_to_f32(child_aabb16));
@@ -213,11 +216,24 @@ main()
                radv_encode_instance_gfx10_3(OFFSET(args.output_bvh, dst_offset), src_node);
                flags |= (src_node.root_flags & 0x3) << i * 8;
             } else {
+               if (VK_TEST_BUILD_FLAG_HAS_QUADS && type == vk_ir_node_triangle) {
+                  vk_ir_triangle_node src_leaf_node = DEREF(REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, offset)));
+                  vk_ir_triangle_node_quad quad = vk_ir_triangle_node_get_quad(REF(vk_ir_triangle_node)OFFSET(args.intermediate_bvh, offset));
+                  dst_offset = atomicAdd(DEREF(args.header).dst_node_offset, SIZEOF(radv_bvh_triangle_node));
+                  VOID_REF dst_leaf_node = OFFSET(args.output_bvh, dst_offset);
+                  if (quad.triangle_id == VK_QUAD_TRIANGLE_ID_UNUSED) {
+                     radv_encode_triangle_gfx10_3(dst_leaf_node, src_leaf_node);
+                  } else {
+                     radv_encode_quad_gfx10_3(dst_leaf_node, src_leaf_node, quad);
+                     dst_type = radv_bvh_node_triangle + 1;
+                  }
+               }
+
                uint32_t child_flags = fetch_child_flags(args.intermediate_bvh, children[i]);
                flags |= (child_flags & 0x3) << i * 8;
             }
 
-            child_node_id = pack_node_id(dst_offset, ir_type_to_bvh_type(type));
+            child_node_id = pack_node_id(dst_offset, dst_type);
          }
 
          if (is_box16) {

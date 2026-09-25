@@ -158,7 +158,13 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
    /* root node */
    offset += internal_node_size;
 
-   if (!(state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)) {
+   bool leaf_nodes_before_internal_nodes;
+   if (radv_use_bvh8(pdev))
+      leaf_nodes_before_internal_nodes = !(state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES);
+   else
+      leaf_nodes_before_internal_nodes = !(state->config.build_flags & VK_BUILD_FLAG_HAS_QUADS);
+
+   if (leaf_nodes_before_internal_nodes) {
       accel_struct->leaf_nodes_offset = offset;
       offset += bvh_leaf_size * hw_leaf_node_count;
    }
@@ -166,7 +172,7 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
    accel_struct->internal_nodes_offset = offset;
    /* Factor out the root node. */
    offset += internal_node_size * (internal_count - 1);
-   if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
+   if (!leaf_nodes_before_internal_nodes)
       offset += bvh_leaf_size * hw_leaf_node_count;
 
    accel_struct->size = offset;
@@ -307,6 +313,11 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
       } else if (!radv_emulate_rt(pdev)) {
          if (!(state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR))
             state->config.build_flags |= RADV_BUILD_FLAG_USE_BOX16;
+
+         if (!(state->build_info->flags & (VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR |
+                                           VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_KHR)) &&
+             geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR)
+            state->config.late_pair_compression = true;
       }
    } else {
       if (state->build_info->srcAccelerationStructure == state->build_info->dstAccelerationStructure)
@@ -1112,6 +1123,12 @@ radv_accel_struct_cmd_begin_debug_marker(VkCommandBuffer commandBuffer,
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_MORTON_SORT:
       radv_utrace_begin_morton_sort(cmd_buffer);
       break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_PAIR_TRIANGLES:
+      radv_utrace_begin_pair_triangles(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_ID_PREFIX_SUM:
+      radv_utrace_begin_id_prefix_sum(cmd_buffer);
+      break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_LBVH_MAIN:
       radv_utrace_begin_lbvh_main(cmd_buffer);
       break;
@@ -1144,6 +1161,12 @@ radv_accel_struct_cmd_end_debug_marker(VkCommandBuffer commandBuffer,
       break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_MORTON_SORT:
       radv_utrace_end_morton_sort(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_PAIR_TRIANGLES:
+      radv_utrace_end_pair_triangles(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_ID_PREFIX_SUM:
+      radv_utrace_end_id_prefix_sum(cmd_buffer);
       break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_LBVH_MAIN:
       radv_utrace_end_lbvh_main(cmd_buffer);

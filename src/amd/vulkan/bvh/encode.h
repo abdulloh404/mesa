@@ -58,10 +58,59 @@ radv_encode_triangle_gfx10_3(VOID_REF dst_addr, vk_ir_triangle_node src)
       barycentrics_control |= (opaque ? 128 : 0);
    }
 
-   DEREF(dst).coords = src.coords;
-   DEREF(dst).triangle_id = src.triangle_id;
+   DEREF(dst).coords[0] = src.coords[0];
+   DEREF(dst).coords[1] = src.coords[1];
+   DEREF(dst).coords[2] = src.coords[2];
+   DEREF(dst).triangle_ids[0] = src.triangle_id;
    DEREF(dst).geometry_id_and_flags = src.geometry_id_and_flags;
-   DEREF(dst).id = barycentrics_control;
+   DEREF(dst).barycentrics_control = barycentrics_control;
+}
+
+void
+radv_encode_quad_gfx10_3(VOID_REF dst_addr, vk_ir_triangle_node src, vk_ir_triangle_node_quad quad)
+{
+   REF(radv_bvh_triangle_node) dst = REF(radv_bvh_triangle_node)(dst_addr);
+
+   uint32_t barycentrics_control = 0;
+   if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS) {
+      bool opaque = (src.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0;
+      barycentrics_control |= (opaque ? 128 : 0);
+   }
+
+   uint32_t triangle0_shared_edge = (quad.triangle_id >> 28) & 0x3;
+   uint32_t triangle1_shared_edge = quad.triangle_id >> 30;
+
+   /* Triangles 0 and 1 share the edge V1-V2. */
+   DEREF(dst).coords[0] = src.coords[(triangle0_shared_edge + 2) % 3];
+   DEREF(dst).coords[1] = src.coords[triangle0_shared_edge];
+   DEREF(dst).coords[2] = src.coords[(triangle0_shared_edge + 1) % 3];
+   DEREF(dst).coords[3] = quad.coords;
+
+   /* I is the weight for src.coords[1] */
+   barycentrics_control |= 2 - triangle0_shared_edge;
+
+   /* J is the weight for src.coords[2] */
+   uint32_t t0_j[] = {0, 2, 1};
+   barycentrics_control |= t0_j[triangle0_shared_edge] << 2;
+
+   /*
+    * The vertices of the second triangle are
+    *    t1.coords[triangle1_shared_edge] = dst.coords[2]
+    *    t1.coords[(triangle1_shared_edge + 1) % 3] = dst.coords[1]
+    *    t1.coords[(triangle1_shared_edge + 2) % 3] = dst.coords[3]
+    */
+   /* I is the weight for t1.coords[1] */
+   uint32_t t1_i[] = {0 /* dst.coords[1] */, 2 /* dst.coords[2] */, 1 /* dst.coords[3] */};
+   barycentrics_control |= t1_i[triangle1_shared_edge] << 8;
+
+   /* J is the weight for t1.coords[2] */
+   uint32_t t1_j[] = {1 /* dst.coords[3] */, 0 /* dst.coords[1] */, 2 /* dst.coords[2] */};
+   barycentrics_control |= t1_j[triangle1_shared_edge] << 10;
+
+   DEREF(dst).triangle_ids[0] = src.triangle_id;
+   DEREF(dst).triangle_ids[1] = quad.triangle_id & 0xfffffff;
+   DEREF(dst).geometry_id_and_flags = src.geometry_id_and_flags;
+   DEREF(dst).barycentrics_control = barycentrics_control;
 }
 #endif
 

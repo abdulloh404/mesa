@@ -99,6 +99,8 @@ begin_end_tp('cp_dma_copy_memory', toggle_name='internal', tp_args=[Arg(type='ui
 
 begin_end_tp('leaves', toggle_name='internal')
 begin_end_tp('morton_sort', toggle_name='internal')
+begin_end_tp('pair_triangles', toggle_name='internal')
+begin_end_tp('id_prefix_sum', toggle_name='internal')
 begin_end_tp('lbvh_main', toggle_name='internal')
 begin_end_tp('lbvh_generate_ir', toggle_name='internal')
 begin_end_tp('ploc', toggle_name='internal')
