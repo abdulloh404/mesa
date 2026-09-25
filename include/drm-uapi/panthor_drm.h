@@ -646,6 +646,22 @@ enum drm_panthor_vm_bind_op_flags {
 	DRM_PANTHOR_VM_BIND_OP_MAP_SPARSE = 1 << 3,
 
 	/**
+	 * @DRM_PANTHOR_VM_BIND_OP_SYNCBUF: The operation is targeting the syncbuf
+	 * address space.
+	 *
+	 * When this flag is set and the operation is a map, the
+	 * drm_panthor_vm_bind_op::va must be zero, and an address
+	 * in the syncbuf address space will be selected and returned through this
+	 * field.
+	 *
+	 * This flag can't be set if the VM_BIND is asynchronous
+	 * (drm_panthor_vm_bind_op::syncs array not empty).
+	 *
+	 * This flag is only supported on v15+.
+	 */
+	DRM_PANTHOR_VM_BIND_OP_SYNCBUF = 1 << 4,
+
+	/**
 	 * @DRM_PANTHOR_VM_BIND_OP_TYPE_MASK: Mask used to determine the type of operation.
 	 */
 	DRM_PANTHOR_VM_BIND_OP_TYPE_MASK = (int)(0xfu << 28),
