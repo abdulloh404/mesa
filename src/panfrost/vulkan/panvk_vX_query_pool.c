@@ -96,7 +96,9 @@ panvk_per_arch(CreateQueryPool)(VkDevice _device,
       .alignment = 64,
    };
    pool->available_mem =
-      panvk_pool_alloc_mem(&device->mempools.rw_nc, syncobjs_alloc_info);
+      panvk_pool_alloc_mem(PAN_ARCH >= 10 ? &device->mempools.sync_and_gpu_nc
+                                          : &device->mempools.rw_nc,
+                           syncobjs_alloc_info);
    if (!pool->available_mem.bo) {
       panvk_pool_free_mem(&pool->mem);
       vk_query_pool_destroy(&device->vk, pAllocator, &pool->vk);

@@ -272,7 +272,7 @@ panvk_cmd_begin_occlusion_query(struct panvk_cmd_buffer *cmd,
 
    cmd->state.gfx.occlusion_query.ptr = report_addr;
    cmd->state.gfx.occlusion_query.syncobj =
-      panvk_query_available_dev_addr(pool, query);
+      panvk_query_available_sync_addr(pool, query);
    cmd->state.gfx.occlusion_query.mode = flags & VK_QUERY_CONTROL_PRECISE_BIT
                                             ? MALI_OCCLUSION_MODE_COUNTER
                                             : MALI_OCCLUSION_MODE_PREDICATE;
@@ -298,7 +298,7 @@ static void
 panvk_cmd_end_occlusion_query(struct panvk_cmd_buffer *cmd,
                               struct panvk_query_pool *pool, uint32_t query)
 {
-   uint64_t syncobj_addr = panvk_query_available_dev_addr(pool, query);
+   uint64_t syncobj_addr = panvk_query_available_sync_addr(pool, query);
    struct panvk_device *dev = to_panvk_device(cmd->vk.base.device);
 
    cmd->state.gfx.occlusion_query.ptr = 0;
@@ -332,7 +332,7 @@ panvk_cmd_end_occlusion_query(struct panvk_cmd_buffer *cmd,
 
    /* Signal the query syncobj after the flush is effective. */
    cs_move32_to(b, val, 1);
-   cs_move64_to(b, oq_syncobj, panvk_query_available_dev_addr(pool, query));
+   cs_move64_to(b, oq_syncobj, syncobj_addr);
    cs_sync32_set(b, true, MALI_CS_SYNC_SCOPE_CSG, val, oq_syncobj,
                  cs_defer(SB_MASK(DEFERRED_FLUSH), SB_ID(DEFERRED_SYNC)));
 }
@@ -460,7 +460,7 @@ panvk_add_finished_query(struct panvk_cmd_buffer *cmd,
       (struct panvk_cs_timestamp_query){
          .node = {.next = 0},
          .reports = panvk_query_report_dev_addr(pool, query),
-         .avail = panvk_query_available_dev_addr(pool, query),
+         .avail = panvk_query_available_sync_addr(pool, query),
       };
 
    struct cs_index new_node_ptr = cs_scratch_reg64(b, 0);
@@ -512,7 +512,7 @@ panvk_cs_defer_timestamp(struct panvk_cmd_buffer *cmd,
                .node = {.next = 0},
                .reports =
                   write_report ? panvk_query_report_dev_addr(pool, q) : 0,
-               .avail = panvk_query_available_dev_addr(pool, q),
+               .avail = panvk_query_available_sync_addr(pool, q),
             };
 
          struct cs_index new_node_ptr = cs_scratch_reg64(b, 0);
@@ -679,7 +679,7 @@ panvk_cmd_begin_prims_generated_query(
 
    cmd->state.gfx.prims_generated_query.ptr = report_addr;
    cmd->state.gfx.prims_generated_query.syncobj =
-      panvk_query_available_dev_addr(pool, query);
+      panvk_query_available_sync_addr(pool, query);
 
    /* From the Vulkan spec:
     *
@@ -723,7 +723,7 @@ panvk_cmd_end_prims_generated_query(
 
    /* Signal the query syncobj after the flush is effective. */
    cs_move32_to(b, val, 1);
-   cs_move64_to(b, query_syncobj, panvk_query_available_dev_addr(pool, query));
+   cs_move64_to(b, query_syncobj, panvk_query_available_sync_addr(pool, query));
    cs_sync32_set(b, true, MALI_CS_SYNC_SCOPE_CSG, val, query_syncobj,
                  cs_defer(SB_MASK(DEFERRED_FLUSH), SB_ID(DEFERRED_SYNC)));
 }

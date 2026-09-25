@@ -108,6 +108,34 @@ panvk_device_init_mempools(struct panvk_device *dev)
    };
 
    panvk_pool_init(&dev->mempools.exec, dev, NULL, NULL, &exec_pool_props);
+
+   struct panvk_pool_properties sync_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_SYNC,
+      .create_flags =
+         panvk_device_adjust_bo_flags(dev, PAN_KMOD_BO_FLAG_WB_MMAP),
+      .slab_size = 16 * 1024,
+      .label = "Syncobj memory pool",
+      .owns_bos = false,
+      .needs_locking = true,
+      .prealloc = false,
+   };
+
+   panvk_pool_init(&dev->mempools.sync, dev, NULL, NULL,
+                   &sync_pool_props);
+
+   struct panvk_pool_properties sync_and_gpu_nc_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_SYNC_AND_GPU,
+      .create_flags =
+         panvk_device_adjust_bo_flags(dev, 0),
+      .slab_size = 16 * 1024,
+      .label = "Syncobj+GPU-visible-uncached memory pool",
+      .owns_bos = false,
+      .needs_locking = true,
+      .prealloc = false,
+   };
+
+   panvk_pool_init(&dev->mempools.sync_and_gpu_nc, dev, NULL, NULL,
+                   &sync_and_gpu_nc_pool_props);
 }
 
 static void
@@ -116,6 +144,8 @@ panvk_device_cleanup_mempools(struct panvk_device *dev)
    panvk_pool_cleanup(&dev->mempools.rw);
    panvk_pool_cleanup(&dev->mempools.rw_nc);
    panvk_pool_cleanup(&dev->mempools.exec);
+   panvk_pool_cleanup(&dev->mempools.sync);
+   panvk_pool_cleanup(&dev->mempools.sync_and_gpu_nc);
 }
 
 /* On JM, this is called during device initialization. On CSF, panthor doesn't

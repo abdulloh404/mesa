@@ -81,6 +81,8 @@ struct panvk_device {
       struct panvk_pool rw;
       struct panvk_pool rw_nc;
       struct panvk_pool exec;
+      struct panvk_pool sync;
+      struct panvk_pool sync_and_gpu_nc;
    } mempools;
 
    struct {
