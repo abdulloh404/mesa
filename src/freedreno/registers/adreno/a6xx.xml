@@ -4105,8 +4105,18 @@ by a particular renderpass/blit.
 
 	<reg32 offset="0xa9b0" name="SP_CS_CNTL_0" type="a6xx_sp_xs_cntl_0" usage="compute">
 		<bitfield name="THREADSIZE" pos="20" type="a6xx_threadsize"/>
-		<!-- seems to make SP use less concurrent threads when possible? -->
-		<bitfield name="UNK21" pos="21" type="boolean"/>
+		<doc>
+			When set, waves are divided in groups of 4. Within each
+			group, waves are executed sequentially, switching to the
+			next wave whenever a barrier is executed. The GPR space
+			and branchstack are shared between the waves in a group
+			so the compiler has to fully spill/reload GPRs around
+			barriers. This essentially allows us to use 4x the GPR
+			space and branchstack. We mainly use it to support
+			larger number of waves than would usually be allowed for
+			shaders with a large branchstack using barriers.
+		</doc>
+		<bitfield name="REUSEGPRMODE" pos="21" type="boolean"/>
 		<!-- Enables round-robin mode, which guarantees fair scheduling -->
 		<bitfield name="COMPUTERRMODEEN" pos="22" type="boolean"/>
 		<bitfield name="EARLYPREAMBLE" pos="23" type="boolean"/>

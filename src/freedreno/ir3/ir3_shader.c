@@ -1304,8 +1304,9 @@ ir3_shader_disasm_options(struct ir3_shader_variant *so, uint32_t *bin,
 
    fprintf(
       out,
-      "; %s prog %d/%d: %u max_waves, %u double_threadsize\n",
-      type, so->shader_id, so->id, so->info.max_waves, so->info.double_threadsize);
+      "; %s prog %d/%d: %u max_waves, %u double_threadsize, %u reusegprmode\n",
+      type, so->shader_id, so->id, so->info.max_waves, so->info.double_threadsize,
+      so->reusegprmode);
 
    if (so->info.preamble_instrs_count) {
       fprintf(

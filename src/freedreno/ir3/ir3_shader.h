@@ -945,6 +945,9 @@ struct ir3_shader_variant {
    /* Important for compute shader to determine max reg footprint */
    bool has_barrier;
 
+   /* Whether REUSEGPRMODE has to be enabled for this shader. */
+   bool reusegprmode;
+
    /* The offset where images start in the UAV array. */
    unsigned num_ssbos;
 
