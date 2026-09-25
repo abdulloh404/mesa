@@ -30,6 +30,9 @@ struct panvk_pool_properties {
    /* BO flags to use in the pool */
    unsigned create_flags;
 
+   /* BO type to use in the pool */
+   enum panvk_priv_bo_type bo_type;
+
    /* Allocation granularity. */
    size_t slab_size;
 
@@ -145,6 +148,14 @@ panvk_priv_mem_dev_addr(struct panvk_priv_mem mem)
    struct panvk_priv_bo *bo = panvk_priv_mem_bo(mem);
 
    return bo ? bo->addr.dev + mem.offset : 0;
+}
+
+static inline uint64_t
+panvk_priv_mem_sync_addr(struct panvk_priv_mem mem)
+{
+   struct panvk_priv_bo *bo = panvk_priv_mem_bo(mem);
+
+   return bo ? bo->addr.sync + mem.offset : 0;
 }
 
 static inline void *

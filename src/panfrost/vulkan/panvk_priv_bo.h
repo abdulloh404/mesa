@@ -13,19 +13,36 @@
 
 struct panvk_kmod_bo;
 
+enum panvk_priv_bo_type {
+   /* Normal BO is mapped in GPU space only. */
+   PANVK_PRIV_BO_TYPE_NORMAL,
+
+   /* Sync BO is mapped in FW's syncobj VA space only. */
+   PANVK_PRIV_BO_TYPE_SYNC,
+
+   /* BO is mapped on the GPU side and FW VM. This
+    * lets the GPU access the seqno/error fields which needed for
+    * events and queries. */
+   PANVK_PRIV_BO_TYPE_SYNC_AND_GPU,
+};
+
 /* Used for internal object allocation. */
 struct panvk_priv_bo {
+   enum panvk_priv_bo_type type;
    struct list_head node;
    uint64_t refcnt;
+   uint32_t flags;
    struct panvk_device *dev;
    struct pan_kmod_bo *bo;
    struct {
+      uint64_t sync;
       uint64_t dev;
       void *host;
    } addr;
 };
 
-VkResult panvk_priv_bo_create(struct panvk_device *dev, uint64_t size,
+VkResult panvk_priv_bo_create(struct panvk_device *dev,
+                              enum panvk_priv_bo_type type, uint64_t size,
                               uint32_t flags, VkSystemAllocationScope scope,
                               const char *label, struct panvk_priv_bo **out);
 

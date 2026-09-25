@@ -187,7 +187,7 @@ panvk_per_arch(device_draw_context_init)(struct panvk_device *dev)
 
    const uint32_t fns_bo_size = PROVOKING_VERTEX_FN_MAX_SIZE * 2 * MAX_RTS;
    VkResult result = panvk_priv_bo_create(
-      dev, fns_bo_size,
+      dev, PANVK_PRIV_BO_TYPE_NORMAL, fns_bo_size,
       panvk_device_adjust_bo_flags(dev, PAN_KMOD_BO_FLAG_WB_MMAP),
       VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, "Provoking vertex functions",
       &dev->draw_ctx->fns_bo);
