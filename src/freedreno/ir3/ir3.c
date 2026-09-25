@@ -204,6 +204,8 @@ ir3_should_double_threadsize(struct ir3_shader_variant *v, unsigned regs_count)
       return true;
    if (ir3_shader_debug & IR3_DBG_THREAD64)
       return false;
+   if (ir3_shader_debug & IR3_DBG_THREAD128)
+      return true;
 
    /* We can't support more than compiler->max_branchstack diverging threads
     * in a wave. Thus, doubling the threadsize is only possible if we don't
