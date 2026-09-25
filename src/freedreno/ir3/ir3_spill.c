@@ -72,6 +72,9 @@ struct ra_spill_block_state {
 
    unsigned cycles;
 
+   /* Per-block base reg, allowing us to spill/reload the base reg. */
+   struct ir3_register *base_reg;
+
    /* Map from SSA def to reg_or_immed it is mapped to at the end of the block.
     * This map only contains values which we didn't spill, so it also serves as
     * a record of the new live-out set for this block.
@@ -108,13 +111,6 @@ struct ra_spill_ctx {
     * always available.
     */
    struct ir3_register *base_reg;
-
-   /* During spilling/reloading, we keep track of the least common ancestor of
-    * all spill/reload blocks and move base_reg there. This prevents using a GPR
-    * in the preamble, end hence disabling early preamble, if nothing is spilled
-    * there.
-    */
-   struct ir3_block *base_reg_block;
 
    /* Current pvtmem offset in bytes. */
    unsigned spill_slot;
@@ -160,6 +156,94 @@ add_base_reg(struct ra_spill_ctx *ctx, struct ir3 *ir)
    ctx->limit_pressure.full -= reg_size(ctx->base_reg);
 }
 
+static struct ir3_register *
+get_base_reg(struct ra_spill_ctx *ctx, struct ir3_builder *b)
+{
+   struct ra_spill_block_state *state =
+      &ctx->blocks[ir3_cursor_current_block(b->cursor)->index];
+
+   if (!state->base_reg) {
+      /* Base reg was spilled, rematerialize it. */
+      struct ir3_instruction *base = create_immed(b, 0);
+      state->base_reg = base->dsts[0];
+   }
+
+   return state->base_reg;
+}
+
+/* Initialize the base reg for block, creating phis when its predecessors have
+ * different base reg SSA values. In most cases, these phis will be removed by
+ * simplify_phi_nodes.
+ */
+static void
+add_block_base_reg(struct ra_spill_ctx *ctx, struct ir3_block *block)
+{
+   struct ra_spill_block_state *state = &ctx->blocks[block->index];
+
+   if (block->predecessors_count == 0) {
+      state->base_reg = ctx->base_reg;
+      return;
+   }
+
+   bool needs_phi = false;
+
+   for (unsigned i = 0; i < block->predecessors_count; i++) {
+      struct ir3_block *pred = block->predecessors[i];
+      struct ra_spill_block_state *pred_state = &ctx->blocks[pred->index];
+
+      if (!pred_state->visited) {
+         /* For loop back-edges, we create a phi with an undef src which will be
+          * updated in update_live_out_phis. If the phi turns out to be
+          * unnecessary, it will eventually be removed by simplify_phi_nodes.
+          */
+         needs_phi = true;
+         break;
+      }
+
+      if (!pred_state->base_reg) {
+         /* The predecessor's base reg was spilled without being reloaded.
+          * Reload it now at the end of its block.
+          */
+         struct ir3_builder b = ir3_builder_at(ir3_before_terminator(pred));
+         pred_state->base_reg = get_base_reg(ctx, &b);
+      }
+
+      if (!state->base_reg) {
+         state->base_reg = pred_state->base_reg;
+      } else if (state->base_reg != pred_state->base_reg) {
+         needs_phi = true;
+         break;
+      }
+   }
+
+   if (needs_phi) {
+      struct ir3_instruction *phi = ir3_instr_create_at(
+         ir3_before_block(block), OPC_META_PHI, 1, block->predecessors_count);
+      state->base_reg = __ssa_dst(phi);
+
+      /* When deciding the block for the initial base reg initialization, we
+       * look at all spills/reloads and take the dominance LCA of those.
+       * However, when a phi node gets inserted for a loop header and the only
+       * spills/reloads are in the loop body, we might end up inserting the base
+       * reg initialization after this phi. Mark it so that we can detect it and
+       * make sure we initialize the base reg before the loop header.
+       */
+      phi->flags |= IR3_INSTR_MARK;
+
+      for (unsigned i = 0; i < block->predecessors_count; i++) {
+         struct ir3_register *src =
+            ir3_src_create(phi, INVALID_REG, IR3_REG_SSA);
+
+         struct ir3_block *pred = block->predecessors[i];
+         struct ra_spill_block_state *pred_state = &ctx->blocks[pred->index];
+
+         if (pred_state->visited) {
+            assert(pred_state->base_reg);
+            src->def = pred_state->base_reg;
+         }
+      }
+   }
+}
 
 /* Compute the number of cycles per instruction used for next-use-distance
  * analysis. This is just approximate, obviously.
@@ -744,10 +828,11 @@ spill(struct ra_spill_ctx *ctx, const struct reg_or_immed *val,
    d("spilling ssa_%u:%u to %u", reg->instr->serialno, reg->name,
      spill_slot);
 
+   struct ir3_register *base_reg = get_base_reg(ctx, &builder);
    unsigned elems = reg_elems(reg);
    struct ir3_instruction *spill =
       ir3_build_instr(&builder, OPC_SPILL_MACRO, 0, 3);
-   ir3_src_create(spill, INVALID_REG, ctx->base_reg->flags)->def = ctx->base_reg;
+   ir3_src_create(spill, INVALID_REG, base_reg->flags)->def = base_reg;
    unsigned src_flags = reg->flags & (IR3_REG_HALF | IR3_REG_IMMED |
                                       IR3_REG_CONST | IR3_REG_SSA |
                                       IR3_REG_ARRAY);
@@ -765,7 +850,10 @@ spill(struct ra_spill_ctx *ctx, const struct reg_or_immed *val,
       src->wrmask = reg->wrmask;
    }
 
-   ctx->base_reg_block = ir3_dominance_lca(ctx->base_reg_block, spill->block);
+   /* Mark spills/reloads so we can find the dominance LCA of all spill/reload
+    * blocks to insert the base reg initialization into.
+    */
+   spill->flags |= IR3_INSTR_MARK;
 }
 
 static void
@@ -904,6 +992,8 @@ reload(struct ra_spill_ctx *ctx, struct ir3_register *reg,
    d("reloading ssa_%u:%u from %u", reg->instr->serialno, reg->name,
      spill_slot);
 
+   struct ir3_builder b = ir3_builder_at(cursor);
+   struct ir3_register *base_reg = get_base_reg(ctx, &b);
    unsigned elems = reg_elems(reg);
    struct ir3_instruction *reload =
       ir3_instr_create_at(cursor, OPC_RELOAD_MACRO, 1, 3);
@@ -917,7 +1007,7 @@ reload(struct ra_spill_ctx *ctx, struct ir3_register *reg,
     * accounting.
     */
    dst->flags |= IR3_REG_EARLY_CLOBBER;
-   ir3_src_create(reload, INVALID_REG, ctx->base_reg->flags)->def = ctx->base_reg;
+   ir3_src_create(reload, INVALID_REG, base_reg->flags)->def = base_reg;
    struct ir3_register *offset_reg =
       ir3_src_create(reload, INVALID_REG, IR3_REG_IMMED);
    offset_reg->uim_val = spill_slot;
@@ -936,7 +1026,11 @@ reload(struct ra_spill_ctx *ctx, struct ir3_register *reg,
    dst->merge_set_offset = reg->merge_set_offset;
    dst->interval_start = reg->interval_start;
    dst->interval_end = reg->interval_end;
-   ctx->base_reg_block = ir3_dominance_lca(ctx->base_reg_block, reload->block);
+
+   /* Mark spills/reloads so we can find the dominance LCA of all spill/reload
+    * blocks to insert the base reg initialization into.
+    */
+   reload->flags |= IR3_INSTR_MARK;
    return dst;
 }
 
@@ -1311,10 +1405,16 @@ handle_pcopy(struct ra_spill_ctx *ctx, struct ir3_instruction *pcopy)
    pcopy->flags |= IR3_INSTR_UNUSED;
 }
 
+static bool
+should_handle_phi(struct ir3_instruction *phi)
+{
+   return (phi->dsts[0]->flags & IR3_REG_SSA) && !(phi->flags & IR3_INSTR_MARK);
+}
+
 static void
 handle_input_phi(struct ra_spill_ctx *ctx, struct ir3_instruction *instr)
 {
-   if (!(instr->dsts[0]->flags & IR3_REG_SSA))
+   if (!should_handle_phi(instr))
       return;
 
    init_dst(ctx, instr->dsts[0]);
@@ -1325,7 +1425,7 @@ handle_input_phi(struct ra_spill_ctx *ctx, struct ir3_instruction *instr)
 static void
 remove_input_phi(struct ra_spill_ctx *ctx, struct ir3_instruction *instr)
 {
-   if (!(instr->dsts[0]->flags & IR3_REG_SSA))
+   if (!should_handle_phi(instr))
       return;
 
    if (instr->opc == OPC_META_TEX_PREFETCH) {
@@ -1695,7 +1795,7 @@ static void
 rewrite_phi(struct ra_spill_ctx *ctx, struct ir3_instruction *phi,
             struct ir3_block *block)
 {
-   if (!(phi->dsts[0]->flags & IR3_REG_SSA))
+   if (!should_handle_phi(phi))
       return;
 
    if (!ctx->intervals[phi->dsts[0]->name]->interval.inserted) {
@@ -1782,7 +1882,24 @@ update_live_out_phis(struct ra_spill_ctx *ctx, struct ir3_block *block)
       if (instr->opc != OPC_META_PHI)
          break;
 
-      struct ir3_register *def = instr->srcs[pred_idx]->def;
+      struct ir3_register *src = instr->srcs[pred_idx];
+
+      /* Base reg phis. See add_block_base_reg. */
+      if (instr->flags & IR3_INSTR_MARK) {
+         assert(!src->def);
+
+         struct ir3_register *base_reg = ctx->blocks[block->index].base_reg;
+
+         if (!base_reg) {
+            struct ir3_builder b = ir3_builder_at(ir3_before_terminator(block));
+            base_reg = get_base_reg(ctx, &b);
+         }
+
+         src->def = base_reg;
+         continue;
+      }
+
+      struct ir3_register *def = src->def;
       if (!def)
          continue;
 
@@ -1869,6 +1986,10 @@ handle_block(struct ra_spill_ctx *ctx, struct ir3_block *block)
    rb_tree_init(&ctx->full_live_intervals);
    rb_tree_init(&ctx->half_live_intervals);
 
+   if (ctx->spilling) {
+      add_block_base_reg(ctx, block);
+   }
+
    unsigned name;
    BITSET_FOREACH_SET (name, ctx->live->live_in[block->index],
                        ctx->live->definitions_count) {
@@ -1910,9 +2031,6 @@ handle_block(struct ra_spill_ctx *ctx, struct ir3_block *block)
          remove_input_phi(ctx, instr);
       else if (ctx->spilling && instr->opc == OPC_META_PARALLEL_COPY)
          handle_pcopy(ctx, instr);
-      else if (ctx->spilling && instr->opc == OPC_MOV &&
-               instr->dsts[0] == ctx->base_reg)
-         /* skip */;
       else
          handle_instr(ctx, instr);
    }
@@ -2033,11 +2151,11 @@ simplify_phi_nodes(struct ir3 *ir)
 }
 
 static void
-unmark_dead(struct ir3 *ir)
+unmark(struct ir3 *ir)
 {
    foreach_block (block, &ir->block_list) {
       foreach_instr (instr, &block->instr_list) {
-         instr->flags &= ~IR3_INSTR_UNUSED;
+         instr->flags &= ~(IR3_INSTR_UNUSED | IR3_INSTR_MARK);
       }
    }
 }
@@ -2046,8 +2164,14 @@ unmark_dead(struct ir3 *ir)
  * which ones are dead along the way, so there's nothing to compute here.
  */
 static void
-cleanup_dead(struct ir3 *ir)
+cleanup(struct ra_spill_ctx *ctx, struct ir3 *ir)
 {
+   /* Calculate the least common ancestor of all spill/reload blocks and move
+    * base_reg there. This prevents using a GPR in the preamble, end hence
+    * disabling early preamble, if nothing is spilled there.
+    */
+   struct ir3_block *base_reg_block = NULL;
+
    foreach_block (block, &ir->block_list) {
       foreach_instr_safe (instr, &block->instr_list) {
          if (instr->flags & IR3_INSTR_UNUSED) {
@@ -2068,9 +2192,28 @@ cleanup_dead(struct ir3 *ir)
             } else {
                list_delinit(&instr->node);
             }
+         } else if (instr->flags & IR3_INSTR_MARK) {
+            if (instr->opc == OPC_META_PHI) {
+               /* For base reg phis, we have to make sure base_reg_block
+                * strictly dominates it.
+                */
+               for (unsigned i = 0; i < block->predecessors_count; i++) {
+                  struct ir3_block *pred = block->predecessors[i];
+                  base_reg_block = ir3_dominance_lca(base_reg_block, pred);
+               }
+            } else {
+               base_reg_block = ir3_dominance_lca(base_reg_block, block);
+            }
          }
       }
    }
+
+   if (base_reg_block &&
+       base_reg_block != ctx->base_reg->instr->block) {
+      ir3_instr_move_after_phis(ctx->base_reg->instr, base_reg_block);
+      ctx->base_reg->instr->block = base_reg_block;
+   }
+
 }
 
 /* Deal with merge sets after spilling. Spilling generally leaves the merge sets
@@ -2156,6 +2299,7 @@ ir3_calc_pressure(struct ir3_shader_variant *v, struct ir3_liveness *live,
 {
    struct ra_spill_ctx *ctx = rzalloc(NULL, struct ra_spill_ctx);
    spill_ctx_init(ctx, v, live);
+   unmark(v->ir);
 
    foreach_block (block, &v->ir->block_list) {
       handle_block(ctx, block);
@@ -2192,7 +2336,7 @@ ir3_spill(struct ir3 *ir, struct ir3_shader_variant *v,
    add_base_reg(ctx, ir);
    compute_next_distance(ctx, ir);
 
-   unmark_dead(ir);
+   unmark(ir);
 
    foreach_block (block, &ir->block_list) {
       handle_block(ctx, block);
@@ -2200,15 +2344,9 @@ ir3_spill(struct ir3 *ir, struct ir3_shader_variant *v,
 
    simplify_phi_nodes(ir);
 
-   cleanup_dead(ir);
+   cleanup(ctx, ir);
 
    ir3_create_parallel_copies(ir);
-
-   if (ctx->base_reg_block &&
-       ctx->base_reg_block != ctx->base_reg->instr->block) {
-      ir3_instr_move_after_phis(ctx->base_reg->instr, ctx->base_reg_block);
-      ctx->base_reg->instr->block = ctx->base_reg_block;
-   }
 
    /* After this point, we're done mutating the IR. Liveness has been trashed,
     * so recalculate it. We'll need it for recalculating the merge sets.
