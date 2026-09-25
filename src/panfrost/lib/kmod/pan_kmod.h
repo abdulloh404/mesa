@@ -151,6 +151,9 @@ enum pan_kmod_group_allow_priority_flags {
 enum supported_vm_op_flags {
    /* Flag the operation as sparse, so that it doesn't need a backing BO */
    PAN_KMOD_VM_OP_OP_MAP_SPARSE = BITFIELD_BIT(0),
+
+   /* Operation is targeting the dedicated syncbuf address space. */
+   PAN_KMOD_VM_OP_SYNCBUF = BITFIELD_BIT(1),
 };
 
 /* Buffer object. */
