@@ -1524,7 +1524,7 @@ panvk_per_arch(gpu_queue_check_status)(struct vk_queue *vk_queue)
    for (uint32_t i = 0; i < PANVK_SUBQUEUE_COUNT; i++) {
       panvk_priv_mem_readback(queue->subqueues[i].context, 0,
                               struct panvk_cs_subqueue_context, subq_ctx) {
-         if (subq_ctx->last_error != 0) {
+         if (subq_ctx->error != 0) {
             /* Check printf buffer one more time before exiting */
             u_printf_with_ctx(stdout, &dev->printf.ctx);
 

@@ -166,10 +166,11 @@ struct panvk_cs_subqueue_context {
 #if PAN_ARCH == 10
    /* must follow syncobjs immediately for cs_load_to */
    uint32_t iter_sb;
-#else
    uint32_t pad;
 #endif
-   uint32_t last_error;
+   /* If error != 0 this is the first error encountered by this CS queue.
+    * If error == 0, no error was detected so far. */
+   uint64_t error;
    uint64_t reg_dump_addr;
    struct {
       struct panvk_cs_desc_ringbuf desc_ringbuf;

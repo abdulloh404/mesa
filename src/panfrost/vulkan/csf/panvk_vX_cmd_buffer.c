@@ -110,19 +110,16 @@ finish_cs(struct panvk_cmd_buffer *cmdbuf, uint32_t subqueue)
 
    /* save CS error if non-zero */
    if (cmdbuf->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
-      struct cs_index sync_addr = cs_scratch_reg64(b, 0);
-      struct cs_index error = cs_scratch_reg32(b, 2);
+      struct cs_index prev_error = cs_scratch_reg32(b, 0);
 
-      cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
-                   offsetof(struct panvk_cs_subqueue_context, syncobjs));
-      cs_load32_to(b, error, sync_addr,
-                   sizeof(struct panvk_cs_sync64) * subqueue +
-                      offsetof(struct panvk_cs_sync64, error));
-      cs_flush_loads(b);
+      cs_load32_to(b, prev_error, cs_subqueue_ctx_reg(b),
+                   offsetof(struct panvk_cs_subqueue_context, error));
 
-      cs_if(b, MALI_CS_CONDITION_NEQUAL, error) {
-         cs_store32(b, error, cs_subqueue_ctx_reg(b),
-                    offsetof(struct panvk_cs_subqueue_context, last_error));
+      /* If the error was not zero, preserve it. */
+      cs_if(b, MALI_CS_CONDITION_EQUAL, prev_error) {
+         cs_store_state(b, cs_subqueue_ctx_reg(b),
+                        offsetof(struct panvk_cs_subqueue_context, error),
+                        MALI_CS_STATE_ERROR_STATUS, cs_now());
          cs_flush_stores(b);
       }
    }
