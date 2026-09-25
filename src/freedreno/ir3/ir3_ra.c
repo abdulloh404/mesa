@@ -2749,6 +2749,23 @@ calc_cs_barrier_reg_budget(struct ir3_shader_variant *v,
    uint32_t vec4_regs_per_thread =
       compiler->reg_size_vec4 /
       (wave_pairs_per_wg * (double_threadsize ? 2 : 1));
+
+   if (v->reusegprmode) {
+      /* In REUSEGPRMODE, GPR space is reused within groups of 4 waves,
+       * essentially increasing the GPR space by 4x.
+       */
+      vec4_regs_per_thread *= 4;
+
+      /* However, this is implemented by executing waves in groups of 4 so we
+       * should still be able to execute at least 4 waves concurrently.
+       */
+      while (ir3_get_reg_dependent_max_waves(compiler, vec4_regs_per_thread,
+                                             double_threadsize) < 4) {
+         assert(vec4_regs_per_thread > 0);
+         vec4_regs_per_thread--;
+      }
+   }
+
    assert(vec4_regs_per_thread > 0);
 
    return vec4_regs_per_thread * 4 * 2;
@@ -2840,7 +2857,9 @@ ir3_ra(struct ir3_shader_variant *v)
     */
    if (max_pressure.shared + max_pressure.shared_half > limit_pressure.shared ||
        (max_pressure.shared_half > 0 && max_pressure.shared > limit_pressure.shared_half) ||
-       has_shared_vectors) {
+       has_shared_vectors ||
+       /* In REUSEGPRMODE, everything needs to be spilled across barriers. */
+       v->reusegprmode) {
       ir3_ra_shared(v, &live);
       ir3_calc_pressure(v, live, &max_pressure);
 
@@ -2872,7 +2891,9 @@ ir3_ra(struct ir3_shader_variant *v)
 
    bool spilled = false;
    if (max_pressure.full > limit_pressure.full ||
-       max_pressure.half > limit_pressure.half) {
+       max_pressure.half > limit_pressure.half ||
+       /* In REUSEGPRMODE, everything needs to be spilled across barriers. */
+       v->reusegprmode) {
       if (!v->compiler->has_pvtmem) {
          d("max pressure exceeded!");
          goto fail;

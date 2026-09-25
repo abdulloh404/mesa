@@ -124,6 +124,8 @@ struct ra_spill_ctx {
    bool spilling;
 
    bool merged_regs;
+
+   bool reusegprmode;
 };
 
 static void
@@ -589,6 +591,7 @@ spill_ctx_init(struct ra_spill_ctx *ctx, struct ir3_shader_variant *v,
    ctx->intervals_count = ctx->live->definitions_count;
    ctx->compiler = v->compiler;
    ctx->merged_regs = v->mergedregs;
+   ctx->reusegprmode = v->reusegprmode;
 
    rb_tree_init(&ctx->reg_ctx.intervals);
    ctx->reg_ctx.interval_add = interval_add;
@@ -1219,6 +1222,23 @@ handle_instr(struct ra_spill_ctx *ctx, struct ir3_instruction *instr)
           (instr->dsts[i]->flags & IR3_REG_UNUSED))
          remove_dst(ctx, instr->dsts[i]);
    }
+}
+
+static void
+spill_all(struct ra_spill_ctx *ctx, struct ir3_instruction *bar)
+{
+   /* Spill all registers by temporarily setting the limit to 0. */
+   struct ir3_pressure cur_limit = ctx->limit_pressure;
+   memset(&ctx->limit_pressure, 0, sizeof(ctx->limit_pressure));
+
+   limit(ctx, ir3_before_instr(bar));
+
+   ctx->limit_pressure = cur_limit;
+
+   /* Spill the base register by forcing it to be rematerialized on its next
+    * use.
+    */
+   ctx->blocks[bar->block->index].base_reg = NULL;
 }
 
 static struct ra_spill_interval *
@@ -2031,6 +2051,8 @@ handle_block(struct ra_spill_ctx *ctx, struct ir3_block *block)
          remove_input_phi(ctx, instr);
       else if (ctx->spilling && instr->opc == OPC_META_PARALLEL_COPY)
          handle_pcopy(ctx, instr);
+      else if (ctx->spilling && ctx->reusegprmode && instr->opc == OPC_BAR)
+         spill_all(ctx, instr);
       else
          handle_instr(ctx, instr);
    }

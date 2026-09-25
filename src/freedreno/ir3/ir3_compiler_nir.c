@@ -5832,6 +5832,134 @@ apply_QCTDD13523866(struct ir3_context *ctx)
    }
 }
 
+static bool
+ir3_needs_reusegprmode(struct ir3_shader_variant *v)
+{
+   if (!ir3_shader_compute(v) || !v->has_barrier) {
+      return false;
+   }
+
+   bool double_threadsize = ir3_should_double_threadsize(v, 0);
+   unsigned branchstack = ir3_shader_branchstack_hw(v);
+
+   unsigned dev_max_waves = v->compiler->info->max_waves;
+   unsigned shared_size_max_waves =
+      ir3_get_shared_size_max_waves(v, double_threadsize);
+   unsigned branchstack_max_waves =
+      ir3_calc_branchstack_max_waves(v->compiler, branchstack, false);
+   unsigned reusegprmode_branchstack_max_waves =
+      ir3_calc_branchstack_max_waves(v->compiler, branchstack, true);
+
+   unsigned max_waves =
+      MIN3(dev_max_waves, shared_size_max_waves, branchstack_max_waves);
+   unsigned reusegprmode_max_waves = MIN3(dev_max_waves, shared_size_max_waves,
+                                          reusegprmode_branchstack_max_waves);
+
+   /* If we have a compute shader that has a big workgroup, a barrier, and a
+    * branchstack which limits max_waves - this may result in a situation when
+    * we cannot run concurrently all waves of the workgroup, which would lead to
+    * a hang. However, when enabling REUSEGPRMODE, the branchstack is shared
+    * among 4 waves so its wave limit is increased by 4x.
+    */
+   unsigned waves_per_wg = ir3_get_waves_per_wg(v, double_threadsize);
+   assert(waves_per_wg <= reusegprmode_max_waves);
+
+   if (ir3_shader_debug & IR3_DBG_REUSEGPRMODE) {
+      return true;
+   }
+
+   return waves_per_wg > max_waves;
+}
+
+/* When REUSEGPRMODE is enabled, bar instructions switch to a different wave
+ * which reuses all registers (and the branchstack). Besides needing to spill
+ * everything around bar instructions, postsched and legalize need to be aware
+ * of this to 1) not illegally reorder instructions around bar, and 2) insert
+ * the correct sync flags (e.g., for WAR hazards due to a bar). To not have to
+ * add specialized logic to postsched/legalize, we model bar in REUSEGPRMODE as
+ * writing all registers.
+ */
+static bool
+ir3_setup_reusegprmode_barriers(struct ir3 *ir, struct ir3_shader_variant *v)
+{
+   if (!v->reusegprmode) {
+      return false;
+   }
+
+   /* Create a dsts array that contains all registers (GPR, uGPR, a0/a1, p0). To
+    * not have to create too many registers, we set wrmask to its maximum (16)
+    * for (u)GPRs.
+    * Note that this never gets modified so can be shared by all bar
+    * instructions.
+    */
+   unsigned num_gprs = (GPR_REG_SIZE + SHARED_REG_SIZE) / 16;
+   unsigned num_regs = num_gprs + 2 /* a0/a1 */ + v->compiler->num_predicates;
+   struct ir3_register **all_regs =
+      linear_alloc_array(ir->lin_ctx, struct ir3_register *, num_regs);
+
+   for (unsigned i = 0; i < num_regs; i++) {
+      struct ir3_register *dst =
+         linear_zalloc(ir->lin_ctx, struct ir3_register);
+      dst->num = i * 16;
+
+      ASSERT_BITFIELD_SIZE(struct ir3_register, wrmask, MASK(16));
+      dst->wrmask = MASK(16);
+
+      if (i >= num_gprs + 2) {
+         dst->num = regid(REG_P0, i - num_gprs - 2);
+         dst->flags |= IR3_REG_PREDICATE;
+         dst->wrmask = MASK(1);
+      } else if (i >= num_gprs) {
+         dst->num = regid(REG_A0, i - num_gprs);
+         dst->wrmask = MASK(1);
+      } else if (i >= GPR_REG_SIZE / 16) {
+         dst->flags |= IR3_REG_SHARED;
+      }
+
+      all_regs[i] = dst;
+   }
+
+   bool progress = false;
+
+   foreach_block (block, &ir->block_list) {
+      foreach_instr (instr, &block->instr_list) {
+         if (instr->opc == OPC_BAR) {
+            instr->dsts = all_regs;
+            instr->dsts_count = num_regs;
+#if MESA_DEBUG
+            instr->dsts_max = num_regs;
+#endif
+            progress = true;
+         }
+      }
+   }
+
+   /* We should never get here if there are no barriers. */
+   assert(progress);
+   return progress;
+}
+
+static bool
+ir3_cleanup_reusegprmode_barriers(struct ir3 *ir, struct ir3_shader_variant *v)
+{
+   if (!v->reusegprmode) {
+      return false;
+   }
+
+   bool progress = false;
+
+   foreach_block (block, &ir->block_list) {
+      foreach_instr (instr, &block->instr_list) {
+         if (instr->opc == OPC_BAR) {
+            instr->dsts_count = 0;
+            progress = true;
+         }
+      }
+   }
+
+   return progress;
+}
+
 int
 ir3_compile_shader_nir(struct ir3_compiler *compiler,
                        struct ir3_shader *shader,
@@ -6119,6 +6247,8 @@ ir3_compile_shader_nir(struct ir3_compiler *compiler,
       IR3_PASS(ir, ir3_dce, so);
    }
 
+   so->reusegprmode = ir3_needs_reusegprmode(so);
+   IR3_PASS(ir, ir3_setup_reusegprmode_barriers, so);
    IR3_PASS(ir, ir3_sched_add_deps);
 
    /* At this point, all the dead code should be long gone: */
@@ -6249,6 +6379,7 @@ ir3_compile_shader_nir(struct ir3_compiler *compiler,
     * offsets (inloc) have been assigned.
     */
    IR3_PASS(ir, ir3_legalize, so, &max_bary, is_preamble_speculatable);
+   IR3_PASS(ir, ir3_cleanup_reusegprmode_barriers, so);
 
    if (ir3_shader_compute(so) &&
        IR3_QUIRK(ctx->compiler, QCTDD08407086_cs_lock_unlock)) {

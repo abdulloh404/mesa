@@ -41,6 +41,7 @@ static const struct debug_named_value shader_debug_options[] = {
    {"asmroundtrip", IR3_DBG_ASM_ROUNDTRIP, "Disassemble, reassemble and compare every shader"},
    {"thread64",   IR3_DBG_THREAD64,   "Prefer 64-thread wave size (when available)"},
    {"thread128",  IR3_DBG_THREAD128,   "Prefer 128-thread wave size (when available)"},
+   {"reusegprmode", IR3_DBG_REUSEGPRMODE, "Force REUSEGPRMODE"},
 #if MESA_DEBUG
    /* MESA_DEBUG-only options: */
    {"schedmsgs",  IR3_DBG_SCHEDMSGS,  "Enable scheduler debug messages"},

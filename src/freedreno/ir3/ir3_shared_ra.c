@@ -73,6 +73,8 @@ struct ra_ctx {
    struct ra_block_state *blocks;
 
    unsigned start;
+
+   bool reusegprmode;
 };
 
 static struct ra_interval *
@@ -1218,6 +1220,12 @@ handle_pcopy(struct ra_ctx *ctx, struct ir3_instruction *pcopy)
 }
 
 static void
+spill_all(struct ra_ctx *ctx)
+{
+   free_space(ctx, 0, RA_SHARED_SIZE);
+}
+
+static void
 handle_instr(struct ra_ctx *ctx, struct ir3_instruction *instr)
 {
    instr->flags &= ~IR3_INSTR_SHARED_SPILL;
@@ -1231,6 +1239,11 @@ handle_instr(struct ra_ctx *ctx, struct ir3_instruction *instr)
       break;
    case OPC_META_PARALLEL_COPY:
       handle_pcopy(ctx, instr);
+      break;
+   case OPC_BAR:
+      if (ctx->reusegprmode) {
+         spill_all(ctx);
+      }
       break;
    default:
       handle_normal_instr(ctx, instr);
@@ -1546,6 +1559,7 @@ ir3_ra_shared(struct ir3_shader_variant *v, struct ir3_liveness **live_ptr)
    ctx.start = 0;
    ctx.live = live;
    ctx.pcopy_src_map = _mesa_pointer_hash_table_create(NULL);
+   ctx.reusegprmode = v->reusegprmode;
 
    /* Used to detect instructions inserted by this pass. */
    unsigned last_old_serialno = v->ir->instr_count;

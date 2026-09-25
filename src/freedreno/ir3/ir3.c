@@ -251,13 +251,21 @@ ir3_should_double_threadsize(struct ir3_shader_variant *v, unsigned regs_count)
 
 unsigned
 ir3_calc_branchstack_max_waves(struct ir3_compiler *compiler,
-                               unsigned branchstack)
+                               unsigned branchstack, bool reusegprmode)
 {
    unsigned max_waves = compiler->info->max_waves;
 
    /* Compute the limit based on branchstack */
    if (branchstack > 0) {
       unsigned branchstack_max_waves = compiler->branchstack_size / branchstack;
+
+      if (reusegprmode) {
+         /* In REUSEGPRMODE, the branchstack is reused within groups of 4 waves,
+          * essentially increasing its wave limit by 4x.
+          */
+         branchstack_max_waves *= 4;
+      }
+
       max_waves = MIN2(max_waves, branchstack_max_waves);
    }
 
@@ -267,8 +275,8 @@ ir3_calc_branchstack_max_waves(struct ir3_compiler *compiler,
 unsigned
 ir3_get_branchstack_max_waves(struct ir3_shader_variant *v)
 {
-   return ir3_calc_branchstack_max_waves(v->compiler,
-                                         ir3_shader_branchstack_hw(v));
+   return ir3_calc_branchstack_max_waves(
+      v->compiler, ir3_shader_branchstack_hw(v), v->reusegprmode);
 }
 
 unsigned
@@ -288,22 +296,6 @@ ir3_get_shared_size_max_waves(struct ir3_shader_variant *v,
          unsigned wgs_per_core = compiler->info->cs_shared_mem_size / shared_per_wg;
 
          max_waves = MIN2(max_waves, waves_per_wg * wgs_per_core);
-      }
-
-      /* If we have a compute shader that has a big workgroup, a barrier, and
-       * a branchstack which limits max_waves - this may result in a situation
-       * when we cannot run concurrently all waves of the workgroup, which
-       * would lead to a hang.
-       *
-       * TODO: Could we spill branchstack or is there other way around?
-       * Blob just explodes in such case.
-       */
-      if (v->has_barrier && (max_waves < waves_per_wg)) {
-         mesa_loge(
-            "Compute shader (%s) which has workgroup barrier cannot be used "
-            "because it's impossible to have enough concurrent waves.",
-            v->name);
-         exit(1);
       }
 
       /* Due to round_robin_errata we may be unable to support forward progress
