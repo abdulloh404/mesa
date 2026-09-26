@@ -273,6 +273,8 @@ gamma_create_file_view(gamma_app *app, const char *file_path)
    std::unique_ptr<gamma_file_view> view = nullptr;
    if (header.driver == gamma_driver_radv)
       view = gamma_create_file_view_radv();
+   else if (header.driver == gamma_driver_lavapipe)
+      view = gamma_create_file_view_lavapipe();
    else
       return nullptr;
 

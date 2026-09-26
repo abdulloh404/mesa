@@ -270,3 +270,5 @@ std::unique_ptr<gamma_file_view> gamma_create_file_view(gamma_app *app, const ch
 /* Create functions for gamma_file_views specialized for drivers. */
 
 std::unique_ptr<gamma_file_view> gamma_create_file_view_radv();
+
+std::unique_ptr<gamma_file_view> gamma_create_file_view_lavapipe();

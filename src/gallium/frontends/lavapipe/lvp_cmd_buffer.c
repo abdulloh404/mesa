@@ -31,6 +31,11 @@
 static void
 lvp_cmd_buffer_destroy(struct vk_command_buffer *cmd_buffer)
 {
+
+   struct lvp_device *device =
+      container_of(cmd_buffer->base.device, struct lvp_device, vk);
+   vk_acceleration_structure_dump_handle_destroy_command_buffer(&device->gamma.dump, cmd_buffer);
+
    vk_command_buffer_finish(cmd_buffer);
    vk_free(&cmd_buffer->pool->alloc, cmd_buffer);
 }
@@ -62,6 +67,8 @@ lvp_create_cmd_buffer(struct vk_command_pool *pool,
       return result;
    }
 
+   vk_acceleration_structure_dump_handle_create_command_buffer(&device->gamma.dump, &cmd_buffer->vk);
+
    *cmd_buffer_out = &cmd_buffer->vk;
 
    return VK_SUCCESS;
@@ -72,6 +79,10 @@ lvp_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer,
                      UNUSED VkCommandBufferResetFlags flags)
 {
    vk_command_buffer_reset(vk_cmd_buffer);
+
+   struct lvp_device *device =
+      container_of(vk_cmd_buffer->base.device, struct lvp_device, vk);
+   vk_acceleration_structure_dump_handle_reset_command_buffer(&device->gamma.dump, vk_cmd_buffer);
 }
 
 const struct vk_command_buffer_ops lvp_cmd_buffer_ops = {

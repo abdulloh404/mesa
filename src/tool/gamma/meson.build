@@ -20,6 +20,7 @@ gamma_includes = [
   inc_radv_bvh,
   inc_vulkan_bvh,
   inc_radv_tools,
+  inc_lavapipe,
 ]
 
 gamma_lib = static_library(
@@ -35,6 +36,7 @@ executable(
   'gamma',
   [
     'main_app.cpp',
+    'lavapipe/gamma_file_view_lavapipe.cpp',
     'radv/gamma_file_view_radv_bvh4.cpp',
     'radv/gamma_file_view_radv_bvh8.cpp',
     'radv/gamma_file_view_radv.cpp',

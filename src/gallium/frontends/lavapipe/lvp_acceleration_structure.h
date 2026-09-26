@@ -8,8 +8,9 @@
 #ifndef LVP_ACCELERATION_STRUCTURE_H
 #define LVP_ACCELERATION_STRUCTURE_H
 
-#include "lvp_private.h"
-#include "bvh/vk_bvh_defines.h"
+#include <stdint.h>
+#include "vk_bvh_defines.h"
+#include "vulkan/vulkan_core.h"
 
 #define LVP_GEOMETRY_OPAQUE (1u << 31)
 
@@ -72,10 +73,17 @@ struct lvp_bvh_box_node {
 struct lvp_bvh_header {
    vk_aabb bounds;
 
+   uint32_t bvh_size;
    uint32_t compacted_size;
    uint32_t serialization_size;
    uint32_t instance_count;
    uint32_t leaf_nodes_offset;
+   uint32_t geometry_infos_offset;
+
+   VkAccelerationStructureTypeKHR type;
+   VkBuildAccelerationStructureFlagsKHR build_flags;
+   VkGeometryTypeKHR geometry_type;
+   uint32_t geometry_count;
 };
 
 struct lvp_accel_struct_serialization_header {
@@ -92,6 +100,7 @@ struct lvp_accel_struct_serialization_header {
 #define LVP_BVH_ROOT_NODE        (LVP_BVH_ROOT_NODE_OFFSET | lvp_bvh_node_internal)
 #define LVP_BVH_INVALID_NODE     0xFFFFFFFF
 
+struct lvp_device;
 VkResult
 lvp_device_init_accel_struct_state(struct lvp_device *device);
 

@@ -11,6 +11,7 @@
 
 enum gamma_driver {
    gamma_driver_radv,
+   gamma_driver_lavapipe,
 };
 
 struct gamma_header {

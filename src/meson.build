@@ -31,6 +31,7 @@ else
   inc_amd_common_llvm = []
 endif
 
+inc_lavapipe = include_directories('gallium/frontends/lavapipe')
 inc_radv_bvh = include_directories('amd/vulkan/bvh')
 inc_radv_tools = include_directories('amd/vulkan/tools')
 inc_vulkan_bvh = include_directories('vulkan/runtime/bvh')
