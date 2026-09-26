@@ -234,7 +234,7 @@ void PRINTFLIKE(2, 3) rra_validation_fail(struct rra_validation_context *ctx, co
 }
 
 static bool
-rra_validate_header(struct radv_rra_accel_struct_data *accel_struct, const struct radv_accel_struct_header *header)
+rra_validate_header(struct vk_acceleration_structure_dump_entry *accel_struct, const struct radv_accel_struct_header *header)
 {
    struct rra_validation_context ctx = {
       .location = "header",
@@ -252,7 +252,7 @@ rra_validate_header(struct radv_rra_accel_struct_data *accel_struct, const struc
 
 static VkResult
 rra_dump_acceleration_structure(const struct radv_physical_device *pdev,
-                                struct radv_rra_accel_struct_data *accel_struct, uint8_t *data,
+                                struct vk_acceleration_structure_dump_entry *accel_struct, uint8_t *data,
                                 struct hash_table_u64 *accel_struct_vas, struct set *used_blas, bool should_validate,
                                 struct ac_rdf_writer *rdf_writer)
 {
@@ -393,7 +393,7 @@ rra_dump_acceleration_structure(const struct radv_physical_device *pdev,
     * On GFX12, we mask away the top 16 bits because the instance BLAS addresses
     * use pointer flags.
     */
-   uint64_t va = (accel_struct->va & 0x1FFFFFFFFFFFFFF) - node_parent_table_size;
+   uint64_t va = (accel_struct->address & 0x1FFFFFFFFFFFFFF) - node_parent_table_size;
    if (radv_use_bvh8(pdev))
       va &= 0xFFFFFFFFFFFF;
    memcpy(chunk_header.virtual_address, &va, sizeof(uint64_t));
@@ -457,8 +457,8 @@ radv_rra_trace_init(struct radv_device *device)
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    device->rra_trace.validate_as = debug_get_bool_option("RADV_RRA_TRACE_VALIDATE", false);
-   device->rra_trace.accel_structs = _mesa_pointer_hash_table_create(NULL);
    device->rra_trace.accel_struct_vas = _mesa_hash_table_u64_create(NULL);
+   vk_acceleration_structure_dump_init(&device->rra_trace.vk);
    simple_mtx_init(&device->rra_trace.data_mtx, mtx_plain);
 
    device->rra_trace.ray_history = UTIL_DYNARRAY_INIT;
@@ -514,27 +514,6 @@ radv_rra_trace_clear_ray_history(VkDevice _device, struct radv_rra_trace_data *d
 }
 
 void
-radv_radv_rra_accel_struct_buffer_ref(struct radv_rra_accel_struct_buffer *buffer)
-{
-   assert(buffer->ref_cnt >= 1);
-   p_atomic_inc(&buffer->ref_cnt);
-}
-
-void
-radv_rra_accel_struct_buffer_unref(struct radv_device *device, struct radv_rra_accel_struct_buffer *buffer)
-{
-   if (p_atomic_dec_zero(&buffer->ref_cnt))
-      radv_backed_buffer_finish(device, &buffer->buffer);
-}
-
-void
-radv_rra_accel_struct_buffers_unref(struct radv_device *device, struct set *buffers)
-{
-   set_foreach_remove (buffers, entry)
-      radv_rra_accel_struct_buffer_unref(device, (void *)entry->key);
-}
-
-void
 radv_rra_trace_finish(VkDevice vk_device, struct radv_rra_trace_data *data)
 {
    radv_backed_buffer_finish(radv_device_from_handle(vk_device), &data->ray_history_buffer);
@@ -542,28 +521,12 @@ radv_rra_trace_finish(VkDevice vk_device, struct radv_rra_trace_data *data)
    radv_rra_trace_clear_ray_history(vk_device, data);
    util_dynarray_fini(&data->ray_history);
 
-   if (data->accel_structs)
-      hash_table_foreach (data->accel_structs, entry)
-         radv_destroy_rra_accel_struct_data(vk_device, entry->data);
-
-   simple_mtx_destroy(&data->data_mtx);
-   _mesa_hash_table_destroy(data->accel_structs, NULL);
+   vk_acceleration_structure_dump_finish(&data->vk, vk_device_from_handle(vk_device));
    _mesa_hash_table_u64_destroy(data->accel_struct_vas);
+   simple_mtx_destroy(&data->data_mtx);
 
    if (data->stats_file)
       fclose(data->stats_file);
-}
-
-void
-radv_destroy_rra_accel_struct_data(VkDevice _device, struct radv_rra_accel_struct_data *data)
-{
-   VK_FROM_HANDLE(radv_device, device, _device);
-
-   if (data->buffer)
-      radv_rra_accel_struct_buffer_unref(device, data->buffer);
-
-   radv_DestroyEvent(_device, data->build_event, NULL);
-   free(data);
 }
 
 static int
@@ -571,22 +534,22 @@ accel_struct_entry_cmp(const void *a, const void *b)
 {
    struct hash_entry *entry_a = *(struct hash_entry *const *)a;
    struct hash_entry *entry_b = *(struct hash_entry *const *)b;
-   const struct radv_rra_accel_struct_data *s_a = entry_a->data;
-   const struct radv_rra_accel_struct_data *s_b = entry_b->data;
+   const struct vk_acceleration_structure_dump_entry *s_a = entry_a->data;
+   const struct vk_acceleration_structure_dump_entry *s_b = entry_b->data;
 
-   return s_a->va > s_b->va ? 1 : s_a->va < s_b->va ? -1 : 0;
+   return s_a->address > s_b->address ? 1 : s_a->address < s_b->address ? -1 : 0;
 }
 
 static void *
 rra_map_accel_struct_data(VkDevice device, struct hash_entry **entries, uint32_t i)
 {
-   struct radv_rra_accel_struct_data *data = entries[i]->data;
+   struct vk_acceleration_structure_dump_entry *data = entries[i]->data;
    if (radv_GetEventStatus(device, data->build_event) != VK_EVENT_SET)
       return NULL;
 
    VkMemoryMapInfo memory_map_info = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_MAP_INFO,
-      .memory = data->buffer->buffer.memory,
+      .memory = data->buffer->memory,
       .size = VK_WHOLE_SIZE,
    };
    void *mapped_data;
@@ -598,11 +561,11 @@ rra_map_accel_struct_data(VkDevice device, struct hash_entry **entries, uint32_t
 static void
 rra_unmap_accel_struct_data(VkDevice device, struct hash_entry **entries, uint32_t i)
 {
-   struct radv_rra_accel_struct_data *data = entries[i]->data;
+   struct vk_acceleration_structure_dump_entry *data = entries[i]->data;
 
    VkMemoryUnmapInfo unmap_info = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO,
-      .memory = data->buffer->buffer.memory,
+      .memory = data->buffer->memory,
    };
 
    radv_UnmapMemory2(device, &unmap_info);
@@ -738,7 +701,7 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
    struct ac_rdf_writer *rdf_writer = NULL;
    struct set *used_blas = NULL;
 
-   uint32_t struct_count = _mesa_hash_table_num_entries(device->rra_trace.accel_structs);
+   uint32_t struct_count = _mesa_hash_table_num_entries(&device->rra_trace.vk.accel_structs);
 
    uint32_t dispatch_count =
       util_dynarray_num_elements(&device->rra_trace.ray_history, struct radv_rra_ray_history_data *);
@@ -774,7 +737,7 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
    rra_dump_asic_info(&pdev->info, rdf_writer);
 
    struct hash_entry *last_entry = NULL;
-   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry)); ++i)
+   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(&device->rra_trace.vk.accel_structs, last_entry)); ++i)
       hash_entries[i] = last_entry;
 
    qsort(hash_entries, struct_count, sizeof(*hash_entries), accel_struct_entry_cmp);
@@ -784,7 +747,7 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
       goto cleanup;
 
    for (unsigned i = 0; i < struct_count; i++) {
-      struct radv_rra_accel_struct_data *data = hash_entries[i]->data;
+      struct vk_acceleration_structure_dump_entry *data = hash_entries[i]->data;
       if (!data->can_be_tlas)
          continue;
 
@@ -799,11 +762,11 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
    }
 
    for (unsigned i = 0; i < struct_count; i++) {
-      struct radv_rra_accel_struct_data *data = hash_entries[i]->data;
+      struct vk_acceleration_structure_dump_entry *data = hash_entries[i]->data;
       if (data->can_be_tlas)
          continue;
 
-      if (!_mesa_set_search(used_blas, &data->va))
+      if (!_mesa_set_search(used_blas, &data->address))
          continue;
 
       void *mapped_data = rra_map_accel_struct_data(vk_device, hash_entries, i);
@@ -1031,7 +994,7 @@ cleanup:
 static void
 gamma_dump_acceleration_structure(const struct radv_physical_device *pdev,
                                   struct vk_acceleration_structure *accel_struct,
-                                  struct radv_rra_accel_struct_data *accel_struct_data, uint8_t *data,
+                                  struct vk_acceleration_structure_dump_entry *accel_struct_data, uint8_t *data,
                                   struct hash_table_u64 *accel_struct_vas, struct set *used_blas, bool should_validate,
                                   FILE *output)
 {
@@ -1090,7 +1053,7 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
    FILE *file = NULL;
    struct set *used_blas = NULL;
 
-   uint32_t struct_count = _mesa_hash_table_num_entries(device->rra_trace.accel_structs);
+   uint32_t struct_count = _mesa_hash_table_num_entries(&device->rra_trace.vk.accel_structs);
 
    uint32_t dispatch_count =
       util_dynarray_num_elements(&device->rra_trace.ray_history, struct radv_rra_ray_history_data *);
@@ -1108,7 +1071,7 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
    }
 
    struct hash_entry *last_entry = NULL;
-   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry)); ++i)
+   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(&device->rra_trace.vk.accel_structs, last_entry)); ++i)
       hash_entries[i] = last_entry;
 
    qsort(hash_entries, struct_count, sizeof(*hash_entries), accel_struct_entry_cmp);
@@ -1136,7 +1099,7 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
    fwrite(&trace_info, sizeof(trace_info), 1, file);
 
    for (unsigned i = 0; i < struct_count; i++) {
-      struct radv_rra_accel_struct_data *data = hash_entries[i]->data;
+      struct vk_acceleration_structure_dump_entry *data = hash_entries[i]->data;
       void *mapped_data = rra_map_accel_struct_data(vk_device, hash_entries, i);
       if (!mapped_data)
          continue;
@@ -1210,7 +1173,7 @@ cleanup:
 
 static void
 dump_bvh_stats(struct radv_device *device, struct vk_acceleration_structure *accel_struct,
-               struct radv_rra_accel_struct_data *accel_struct_data, uint8_t *data, struct hash_table_u64 *blas_sah,
+               struct vk_acceleration_structure_dump_entry *accel_struct_data, uint8_t *data, struct hash_table_u64 *blas_sah,
                bool tlas_pass)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -1313,7 +1276,7 @@ radv_dump_bvh_stats(VkQueue vk_queue)
    struct hash_entry **hash_entries = NULL;
    struct hash_table_u64 *blas_sah = NULL;
 
-   uint32_t struct_count = _mesa_hash_table_num_entries(device->rra_trace.accel_structs);
+   uint32_t struct_count = _mesa_hash_table_num_entries(&device->rra_trace.vk.accel_structs);
 
    hash_entries = malloc(sizeof(*hash_entries) * struct_count);
    if (!hash_entries) {
@@ -1322,7 +1285,7 @@ radv_dump_bvh_stats(VkQueue vk_queue)
    }
 
    struct hash_entry *last_entry = NULL;
-   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry)); ++i)
+   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(&device->rra_trace.vk.accel_structs, last_entry)); ++i)
       hash_entries[i] = last_entry;
 
    qsort(hash_entries, struct_count, sizeof(*hash_entries), accel_struct_entry_cmp);

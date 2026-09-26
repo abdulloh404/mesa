@@ -6,6 +6,7 @@
 
 #include "meta/radv_meta.h"
 #include "tools/radv_debug.h"
+#include "tools/radv_gamma.h"
 #include "tools/radv_rra.h"
 #include "util/u_process.h"
 #include "radv_device.h"
@@ -24,7 +25,7 @@ rra_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
    if (device->rra_trace.triggered) {
       device->rra_trace.triggered = false;
 
-      if (_mesa_hash_table_num_entries(device->rra_trace.accel_structs) == 0) {
+      if (_mesa_hash_table_num_entries(&device->rra_trace.vk.accel_structs) == 0) {
          fprintf(stderr, "radv: No acceleration structures captured, not saving RRA trace.\n");
       } else {
          struct tm now;
@@ -71,65 +72,9 @@ rra_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
       header->wave_id = 0;
    }
 
-   struct hash_table *accel_structs = device->rra_trace.accel_structs;
-
-   hash_table_foreach (accel_structs, entry) {
-      struct radv_rra_accel_struct_data *data = entry->data;
-      if (!data->is_dead)
-         continue;
-
-      radv_destroy_rra_accel_struct_data(_device, data);
-      _mesa_hash_table_remove(accel_structs, entry);
-   }
+   vk_acceleration_structure_dump_free_dead(&device->rra_trace.vk, &device->vk);
 
    return VK_SUCCESS;
-}
-
-static VkResult
-rra_init_accel_struct_data_buffer(VkDevice vk_device, struct radv_rra_accel_struct_buffer *buffer, uint32_t size)
-{
-   VK_FROM_HANDLE(radv_device, device, vk_device);
-
-   buffer->ref_cnt = 1;
-
-   return radv_backed_buffer_init(device, &buffer->buffer, size, radv_memory_type_gtt,
-                                  VK_BUFFER_USAGE_2_TRANSFER_DST_BIT, false);
-}
-
-static VkResult
-radv_rra_insert_accel_struct(struct radv_device *device, struct vk_acceleration_structure *accel_struct,
-                             VkAccelerationStructureTypeKHR type, VkDeviceAddress va)
-{
-   struct radv_rra_accel_struct_data *data = calloc(1, sizeof(struct radv_rra_accel_struct_data));
-   if (!data)
-      return VK_ERROR_OUT_OF_HOST_MEMORY;
-
-   VkResult result = VK_SUCCESS;
-
-   simple_mtx_lock(&device->rra_trace.data_mtx);
-
-   data->va = va;
-   data->type = type;
-   data->is_dead = false;
-
-   VkEventCreateInfo eventCreateInfo = {
-      .sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO,
-   };
-
-   result = radv_create_event(device, &eventCreateInfo, NULL, &data->build_event, true);
-   if (result != VK_SUCCESS) {
-      free(data);
-      goto exit;
-   }
-
-   _mesa_hash_table_insert(device->rra_trace.accel_structs, accel_struct, data);
-
-   if (data->va)
-      _mesa_hash_table_u64_insert(device->rra_trace.accel_struct_vas, data->va, accel_struct);
-
-exit:
-   simple_mtx_unlock(&device->rra_trace.data_mtx);
-   return result;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -147,12 +92,17 @@ rra_CreateAccelerationStructureKHR(VkDevice _device, const VkAccelerationStructu
 
    VK_FROM_HANDLE(vk_acceleration_structure, structure, *pAccelerationStructure);
    VkDeviceAddress va = buffer->bo ? vk_acceleration_structure_get_va(structure) : 0;
-   result = radv_rra_insert_accel_struct(device, structure, pCreateInfo->type, va);
+   result = vk_acceleration_structure_dump_handle_create(&device->rra_trace.vk, _device, va, pCreateInfo->type,
+                                                         *pAccelerationStructure);
 
    if (result != VK_SUCCESS) {
       device->layer_dispatch.rra.DestroyAccelerationStructureKHR(_device, *pAccelerationStructure, pAllocator);
       *pAccelerationStructure = VK_NULL_HANDLE;
    }
+
+   if (va)
+      _mesa_hash_table_u64_insert(device->rra_trace.accel_struct_vas, va, structure);
+
    return result;
 }
 
@@ -168,110 +118,20 @@ rra_CreateAccelerationStructure2KHR(VkDevice _device, const VkAccelerationStruct
    if (result != VK_SUCCESS)
       return result;
 
-   VK_FROM_HANDLE(vk_acceleration_structure, structure, *pAccelerationStructure);
-   result = radv_rra_insert_accel_struct(device, structure, pCreateInfo->type, pCreateInfo->addressRange.address);
+   result = vk_acceleration_structure_dump_handle_create(
+      &device->rra_trace.vk, _device, pCreateInfo->addressRange.address, pCreateInfo->type, *pAccelerationStructure);
 
    if (result != VK_SUCCESS) {
       device->layer_dispatch.rra.DestroyAccelerationStructureKHR(_device, *pAccelerationStructure, pAllocator);
       *pAccelerationStructure = VK_NULL_HANDLE;
    }
+
+   if (pCreateInfo->addressRange.address && *pAccelerationStructure) {
+      _mesa_hash_table_u64_insert(device->rra_trace.accel_struct_vas, pCreateInfo->addressRange.address,
+                                  vk_acceleration_structure_from_handle(*pAccelerationStructure));
+   }
+
    return result;
-}
-
-static void
-handle_accel_struct_write(VkCommandBuffer commandBuffer, VkAccelerationStructureKHR accelerationStructure,
-                          uint64_t size, bool can_be_tlas)
-{
-   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
-   VK_FROM_HANDLE(vk_acceleration_structure, accel_struct, accelerationStructure);
-
-   size = MIN2(size, accel_struct->size);
-
-   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   VkDevice _device = radv_device_to_handle(device);
-
-   struct hash_entry *entry = _mesa_hash_table_search(device->rra_trace.accel_structs, accel_struct);
-   struct radv_rra_accel_struct_data *data = entry->data;
-
-   VkMemoryBarrier2 barrier = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-      .srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-      .srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-      .dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-      .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
-   };
-
-   VkDependencyInfo dependencyInfo = {
-      .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-      .memoryBarrierCount = 1,
-      .pMemoryBarriers = &barrier,
-   };
-
-   radv_CmdPipelineBarrier2(commandBuffer, &dependencyInfo);
-
-   VkMemoryBarrier2 mem_barrier = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-      .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
-      .dstStageMask = VK_PIPELINE_STAGE_2_NONE,
-   };
-
-   VkDependencyInfo dep_info = {
-      .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-      .memoryBarrierCount = 1,
-      .pMemoryBarriers = &mem_barrier,
-   };
-
-   radv_CmdSetEvent2(commandBuffer, data->build_event, &dep_info);
-
-   if (!data->va) {
-      data->va = vk_acceleration_structure_get_va(accel_struct);
-      _mesa_hash_table_u64_insert(device->rra_trace.accel_struct_vas, data->va, accel_struct);
-   }
-
-   if (data->size < size) {
-      data->size = size;
-
-      if (data->buffer)
-         radv_rra_accel_struct_buffer_unref(device, data->buffer);
-
-      data->buffer = calloc(1, sizeof(struct radv_rra_accel_struct_buffer));
-      if (rra_init_accel_struct_data_buffer(_device, data->buffer, size) != VK_SUCCESS)
-         return;
-   }
-
-   data->can_be_tlas |= can_be_tlas;
-
-   if (!data->buffer)
-      return;
-
-   VK_FROM_HANDLE(vk_buffer, dst_buffer, data->buffer->buffer.buffer);
-
-   if (!_mesa_set_search(cmd_buffer->accel_struct_buffers, data->buffer)) {
-      radv_radv_rra_accel_struct_buffer_ref(data->buffer);
-      _mesa_set_add(cmd_buffer->accel_struct_buffers, data->buffer);
-   }
-
-   VkDeviceMemoryCopyKHR copy = {
-      .sType = VK_STRUCTURE_TYPE_DEVICE_MEMORY_COPY_KHR,
-      .srcRange =
-         {
-            .address = vk_acceleration_structure_get_va(accel_struct),
-            .size = size,
-         },
-      .dstRange =
-         {
-            .address = vk_buffer_address(dst_buffer, 0),
-            .size = size,
-         },
-   };
-
-   VkCopyDeviceMemoryInfoKHR copy_info = {
-      .sType = VK_STRUCTURE_TYPE_COPY_DEVICE_MEMORY_INFO_KHR,
-      .regionCount = 1,
-      .pRegions = &copy,
-   };
-
-   radv_CmdCopyMemoryKHR(commandBuffer, &copy_info);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -284,26 +144,14 @@ rra_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t in
 
    device->layer_dispatch.rra.CmdBuildAccelerationStructuresKHR(commandBuffer, infoCount, pInfos, ppBuildRangeInfos);
 
-   simple_mtx_lock(&device->rra_trace.data_mtx);
+   vk_acceleration_structure_dump_handle_build(&device->rra_trace.vk, &cmd_buffer->vk, pInfos, infoCount,
+                                               ppBuildRangeInfos);
 
-   for (uint32_t i = 0; i < infoCount; ++i) {
-      uint32_t *primitive_counts = alloca(pInfos[i].geometryCount * sizeof(uint32_t));
-      for (uint32_t geometry_index = 0; geometry_index < pInfos[i].geometryCount; geometry_index++)
-         primitive_counts[geometry_index] = ppBuildRangeInfos[i][geometry_index].primitiveCount;
-
-      /* vkd3d-proton specifies the size of the backing buffer. This can cause false positives when removing aliasing
-       * acceleration structures, because a buffer can be used by multiple acceleration structures. Therefore we need to
-       * compute the actual size. */
-      VkAccelerationStructureBuildSizesInfoKHR size_info;
-      device->layer_dispatch.rra.GetAccelerationStructureBuildSizesKHR(radv_device_to_handle(device),
-                                                                       VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-                                                                       pInfos + i, primitive_counts, &size_info);
-
-      handle_accel_struct_write(commandBuffer, pInfos[i].dstAccelerationStructure, size_info.accelerationStructureSize,
-                                pInfos[i].type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR);
+   for (uint32_t i = 0; i < infoCount; i++) {
+      VK_FROM_HANDLE(vk_acceleration_structure, accel_struct, pInfos[i].dstAccelerationStructure);
+      _mesa_hash_table_u64_insert(device->rra_trace.accel_struct_vas, vk_acceleration_structure_get_va(accel_struct),
+                                  accel_struct);
    }
-
-   simple_mtx_unlock(&device->rra_trace.data_mtx);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -314,16 +162,11 @@ rra_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopyA
 
    device->layer_dispatch.rra.CmdCopyAccelerationStructureKHR(commandBuffer, pInfo);
 
-   simple_mtx_lock(&device->rra_trace.data_mtx);
+   vk_acceleration_structure_dump_handle_copy(&device->rra_trace.vk, &cmd_buffer->vk, pInfo);
 
-   VK_FROM_HANDLE(vk_acceleration_structure, src, pInfo->src);
-
-   struct hash_entry *entry = _mesa_hash_table_search(device->rra_trace.accel_structs, src);
-   struct radv_rra_accel_struct_data *data = entry->data;
-
-   handle_accel_struct_write(commandBuffer, pInfo->dst, data->size, data->can_be_tlas);
-
-   simple_mtx_unlock(&device->rra_trace.data_mtx);
+   VK_FROM_HANDLE(vk_acceleration_structure, accel_struct, pInfo->dst);
+   _mesa_hash_table_u64_insert(device->rra_trace.accel_struct_vas, vk_acceleration_structure_get_va(accel_struct),
+                               accel_struct);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -335,12 +178,11 @@ rra_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
 
    device->layer_dispatch.rra.CmdCopyMemoryToAccelerationStructureKHR(commandBuffer, pInfo);
 
-   simple_mtx_lock(&device->rra_trace.data_mtx);
+   vk_acceleration_structure_dump_handle_deserialize(&device->rra_trace.vk, &cmd_buffer->vk, pInfo);
 
-   VK_FROM_HANDLE(vk_acceleration_structure, dst, pInfo->dst);
-   handle_accel_struct_write(commandBuffer, pInfo->dst, dst->size, true);
-
-   simple_mtx_unlock(&device->rra_trace.data_mtx);
+   VK_FROM_HANDLE(vk_acceleration_structure, accel_struct, pInfo->dst);
+   _mesa_hash_table_u64_insert(device->rra_trace.accel_struct_vas, vk_acceleration_structure_get_va(accel_struct),
+                               accel_struct);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -351,18 +193,8 @@ rra_DestroyAccelerationStructureKHR(VkDevice _device, VkAccelerationStructureKHR
       return;
 
    VK_FROM_HANDLE(radv_device, device, _device);
-   simple_mtx_lock(&device->rra_trace.data_mtx);
 
-   VK_FROM_HANDLE(vk_acceleration_structure, structure, _structure);
-
-   struct hash_entry *entry = _mesa_hash_table_search(device->rra_trace.accel_structs, structure);
-
-   assert(entry);
-   struct radv_rra_accel_struct_data *data = entry->data;
-
-   data->is_dead = true;
-
-   simple_mtx_unlock(&device->rra_trace.data_mtx);
+   vk_acceleration_structure_dump_handle_destroy(&device->rra_trace.vk, _structure);
 
    device->layer_dispatch.rra.DestroyAccelerationStructureKHR(_device, _structure, pAllocator);
 }
