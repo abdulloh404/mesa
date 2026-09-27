@@ -103,8 +103,56 @@ static void bo_normal_unbind(struct panvk_priv_bo *priv_bo)
 }
 
 static VkResult
+bo_sync_bind(struct panvk_priv_bo *priv_bo)
+{
+   struct panvk_device *dev = priv_bo->dev;
+   struct pan_kmod_bo *bo = priv_bo->bo;
+   struct pan_kmod_vm_op op = {
+      .type = PAN_KMOD_VM_OP_TYPE_MAP,
+      .flags = PAN_KMOD_VM_OP_SYNCBUF,
+      .va = {
+         .start = PAN_KMOD_VM_MAP_AUTO_VA,
+         .size = pan_kmod_bo_size(bo),
+      },
+      .map = {
+         .bo = priv_bo->bo,
+         .bo_offset = 0,
+      },
+   };
+   int ret;
+
+   ret = pan_kmod_vm_bind(dev->kmod.vm, PAN_KMOD_VM_OP_MODE_IMMEDIATE, &op, 1);
+   if (ret)
+      return panvk_error(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+
+   priv_bo->addr.sync = op.va.start;
+   return VK_SUCCESS;
+}
+
+static void
+bo_sync_unbind(struct panvk_priv_bo *priv_bo)
+{
+   struct panvk_device *dev = priv_bo->dev;
+
+   struct pan_kmod_vm_op op = {
+      .type = PAN_KMOD_VM_OP_TYPE_UNMAP,
+      .flags = PAN_KMOD_VM_OP_SYNCBUF,
+      .va = {
+         .start = priv_bo->addr.sync,
+         .size = pan_kmod_bo_size(priv_bo->bo),
+      },
+   };
+   ASSERTED int ret =
+      pan_kmod_vm_bind(dev->kmod.vm, PAN_KMOD_VM_OP_MODE_IMMEDIATE, &op, 1);
+   assert(!ret);
+}
+
+static VkResult
 bo_bind(struct panvk_priv_bo *priv_bo)
 {
+   struct panvk_device *dev = priv_bo->dev;
+   bool sync_bind =
+      dev->kmod.dev->props.supported_vm_op_flags & PAN_KMOD_VM_OP_SYNCBUF;
    VkResult result;
 
    switch (priv_bo->type) {
@@ -112,20 +160,34 @@ bo_bind(struct panvk_priv_bo *priv_bo)
       return bo_normal_bind(priv_bo);
 
    case PANVK_PRIV_BO_TYPE_SYNC:
-      result = bo_normal_bind(priv_bo);
-      if (result != VK_SUCCESS)
-         return result;
+      if (sync_bind)
+         return bo_sync_bind(priv_bo);
+      else {
+         result = bo_normal_bind(priv_bo);
+         if (result != VK_SUCCESS)
+            return result;
 
-      priv_bo->addr.sync = priv_bo->addr.dev;
-      return VK_SUCCESS;
+         priv_bo->addr.sync = priv_bo->addr.dev;
+         return VK_SUCCESS;
+      }
 
    case PANVK_PRIV_BO_TYPE_SYNC_AND_GPU:
       result = bo_normal_bind(priv_bo);
       if (result != VK_SUCCESS)
          return result;
 
-      priv_bo->addr.sync = priv_bo->addr.dev;
-      return VK_SUCCESS;
+      if (sync_bind) {
+         result = bo_sync_bind(priv_bo);
+         if (result != VK_SUCCESS) {
+            bo_normal_unbind(priv_bo);
+            return result;
+         }
+
+         return VK_SUCCESS;
+      } else {
+         priv_bo->addr.sync = priv_bo->addr.dev;
+         return VK_SUCCESS;
+      }
 
    default:
       UNREACHABLE("Invalid BO type");
@@ -135,17 +197,27 @@ bo_bind(struct panvk_priv_bo *priv_bo)
 static void
 bo_unbind(struct panvk_priv_bo *priv_bo)
 {
+   struct panvk_device *dev = priv_bo->dev;
+   bool sync_unbind =
+      dev->kmod.dev->props.supported_vm_op_flags & PAN_KMOD_VM_OP_SYNCBUF;
+
    switch (priv_bo->type) {
    case PANVK_PRIV_BO_TYPE_NORMAL:
       bo_normal_unbind(priv_bo);
       return;
 
    case PANVK_PRIV_BO_TYPE_SYNC:
-      bo_normal_unbind(priv_bo);
+      if (sync_unbind)
+         bo_sync_unbind(priv_bo);
+      else
+         bo_normal_unbind(priv_bo);
       return;
 
    case PANVK_PRIV_BO_TYPE_SYNC_AND_GPU:
       bo_normal_unbind(priv_bo);
+      if (sync_unbind)
+         bo_sync_unbind(priv_bo);
+
       return;
 
    default:
