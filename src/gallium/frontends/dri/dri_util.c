@@ -99,7 +99,8 @@ struct dri_screen *
 driCreateNewScreen3(int scrn, int fd,
                     const __DRIextension **loader_extensions,
                     enum dri_screen_type type,
-                    const struct dri_config ***driver_configs, bool driver_name_is_inferred,
+                    const struct dri_config ***driver_configs,
+                    const char *driver_name, bool driver_name_is_inferred,
                     bool has_multibuffer, void *data)
 {
     struct dri_screen *screen;
@@ -116,13 +117,15 @@ driCreateNewScreen3(int scrn, int fd,
     screen->myNum = scrn;
     screen->type = type;
 
+    assert(driver_name);
+
     /* Option parsing before ->InitScreen(), as some options apply there. */
     driParseOptionInfo(&screen->optionInfo,
                        __dri2ConfigOptions, ARRAY_SIZE(__dri2ConfigOptions));
     driParseConfigFiles(&screen->optionCache, &screen->optionInfo,
                         &(driConfigFileParseParams) {
                            .screenNum = screen->myNum,
-                           .driverName = "dri2",
+                           .driverName = driver_name,
                         });
 
    (void) mtx_init(&screen->opencl_func_mutex, mtx_plain);

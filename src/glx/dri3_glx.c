@@ -510,12 +510,13 @@ dri3_create_screen(int screen, struct glx_display * priv, bool driver_name_is_in
           * pointer from render gpu is shared with display gpu. Image
           * extension pointer is shared because it keeps things simple.
           */
-         if (strcmp(driverName, driverNameDisplayGPU) == 0) {
-            psc->driScreenDisplayGPU = driCreateNewScreen3(screen, psc->fd_display_gpu,
-                                                           loader_extensions,
-                                                           DRI_SCREEN_DRI3,
-                                                           &driver_configs, driver_name_is_inferred,
-                                                           priv->has_multibuffer, psc);
+          if (strcmp(driverName, driverNameDisplayGPU) == 0) {
+             psc->driScreenDisplayGPU = driCreateNewScreen3(screen, psc->fd_display_gpu,
+                                                            loader_extensions,
+                                                            DRI_SCREEN_DRI3,
+                                                            &driver_configs, driverName,
+                                                            driver_name_is_inferred,
+                                                            priv->has_multibuffer, psc);
          }
 
          free(driverNameDisplayGPU);
