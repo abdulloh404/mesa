@@ -190,6 +190,7 @@ nv50_screen_tsc_free(struct nv50_screen *screen, struct nv50_tsc_entry *tsc)
    }
 }
 
-extern int nv50_tls_realloc(struct nv50_screen *screen, unsigned tls_space);
+extern int nv50_tls_realloc(struct nv50_screen *screen,
+                            struct nouveau_pushbuf *push, unsigned tls_space);
 
 #endif

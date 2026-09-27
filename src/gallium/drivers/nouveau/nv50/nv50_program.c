@@ -501,7 +501,7 @@ nv50_program_upload_code(struct nv50_context *nv50, struct nv50_program *prog)
       prog_type = nv50_context_shader_stage(prog->type);
    }
 
-   ret = nv50_tls_realloc(nv50->screen, prog->tls_space);
+   ret = nv50_tls_realloc(nv50->screen, nv50->base.pushbuf, prog->tls_space);
    if (ret < 0) {
       nouveau_heap_free(&prog->mem);
       return false;
