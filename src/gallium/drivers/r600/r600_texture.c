@@ -1105,7 +1105,8 @@ r600_choose_tiling(struct r600_common_screen *rscreen,
 
 		/* 1D textures should be linear - fixes image operations on 1d */
 		if (templ->target == PIPE_TEXTURE_1D ||
-		    templ->target == PIPE_TEXTURE_1D_ARRAY)
+		    templ->target == PIPE_TEXTURE_1D_ARRAY ||
+		    templ->height0 <= 2)
 			return RADEON_SURF_MODE_LINEAR_ALIGNED;
 
 		/* Textures likely to be mapped often. */

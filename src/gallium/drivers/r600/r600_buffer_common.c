@@ -117,6 +117,10 @@ void r600_init_resource_fields(struct r600_common_screen *rscreen,
 		break;
 	}
 
+	if (res->b.b.target == PIPE_BUFFER && res->b.b.flags & PIPE_RESOURCE_FLAG_MAP_PERSISTENT) {
+		res->domains = RADEON_DOMAIN_GTT;
+	}
+
 	/* Tiled textures are unmappable. Always put them in VRAM. */
 	if ((res->b.b.target != PIPE_BUFFER && !rtex->surface.is_linear) ||
 	    res->flags & R600_RESOURCE_FLAG_UNMAPPABLE) {
