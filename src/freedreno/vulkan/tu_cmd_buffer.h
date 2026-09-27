@@ -881,7 +881,7 @@ enum fd_gpu_event : uint32_t;
 
 template <chip CHIP>
 void
-tu_emit_raw_event_write(struct tu_cmd_buffer *cmd,
+tu_emit_raw_event_write(struct tu_device *device,
                         struct tu_cs *cs,
                         enum vgt_event_type event,
                         bool needs_seqno);

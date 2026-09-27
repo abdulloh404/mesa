@@ -636,7 +636,7 @@ tu_cs_patchable_end(struct tu_cs *cs,
  * a CP_COND_REG_EXEC packet.
  */
 static inline void
-tu_cond_exec_start(struct tu_cs *cs, uint32_t cond_flags)
+tu_cond_reg_exec_start(struct tu_cs *cs, uint32_t cond_flags)
 {
    assert(cs->cond_stack_depth < TU_COND_EXEC_STACK_SIZE);
 
@@ -661,7 +661,7 @@ tu_cond_exec_start(struct tu_cs *cs, uint32_t cond_flags)
    (CP_COND_REG_EXEC_0_MODE(RENDER_MODE) | CP_COND_REG_EXEC_0_SYSMEM)
 
 static inline void
-tu_cond_exec_end(struct tu_cs *cs)
+tu_cond_reg_exec_end(struct tu_cs *cs)
 {
    assert(cs->cond_stack_depth > 0);
    cs->cond_stack_depth--;

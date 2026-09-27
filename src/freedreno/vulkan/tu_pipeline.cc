@@ -3609,8 +3609,8 @@ tu6_emit_rast(struct tu_cs *cs,
        * than strictly necessary will pass binning, leading to slightly reduced performance.
        */
       if (tu_binning_conservative_rast<CHIP>(cs->device, fdm)) {
-         tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
-                                CP_COND_REG_EXEC_0_BINNING);
+         tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
+                                    CP_COND_REG_EXEC_0_BINNING);
          tu_cs_emit_regs(cs, RB_RENDER_CNTL(CHIP,
                .fs_disable = disable_fs,
                .raster_mode = TYPE_TILED,
@@ -3620,7 +3620,7 @@ tu6_emit_rast(struct tu_cs *cs,
                .conservativerasen = true,
                .shiftamount = conservative_ras_en ? shift_amount
                                                   : HALF_PIXEL_SHIFT));
-         tu_cond_exec_end(cs);
+         tu_cond_reg_exec_end(cs);
       }
    }
 

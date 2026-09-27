@@ -1173,9 +1173,9 @@ emit_begin_stat_query(struct tu_cmd_buffer *cmdbuf,
        * for outer VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT query.
        */
       if (need_cond_exec) {
-         tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
-                        CP_COND_REG_EXEC_0_SYSMEM |
-                        CP_COND_REG_EXEC_0_BINNING);
+         tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
+                                    CP_COND_REG_EXEC_0_SYSMEM |
+                                    CP_COND_REG_EXEC_0_BINNING);
       }
 
       tu_emit_event_write<CHIP>(cmdbuf, cs, FD_START_PRIMITIVE_CTRS);
@@ -1201,7 +1201,7 @@ emit_begin_stat_query(struct tu_cmd_buffer *cmdbuf,
       }
 
       if (need_cond_exec) {
-         tu_cond_exec_end(cs);
+         tu_cond_reg_exec_end(cs);
       }
    }
 
@@ -1232,9 +1232,9 @@ emit_perfcntrs_pass_start(bool has_pred_bit, struct tu_cs *cs, uint32_t pass)
                   (has_pred_bit ?
                      A6XX_CP_REG_TEST_0_PRED_BIT(TU_PREDICATE_PERFCNTRS) : 0) |
                   A6XX_CP_REG_TEST_0_SKIP_WAIT_FOR_ME);
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
-                      (has_pred_bit ?
-                       CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_PERFCNTRS) : 0));
+   tu_cond_reg_exec_start(cs,
+      CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
+      (has_pred_bit ? CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_PERFCNTRS) : 0));
 }
 
 template <chip CHIP>
@@ -1289,7 +1289,7 @@ emit_begin_perf_query_raw(struct tu_cmd_buffer *cmdbuf,
          last_pass = data->pass;
 
          if (data->pass != 0)
-            tu_cond_exec_end(cs);
+            tu_cond_reg_exec_end(cs);
          emit_perfcntrs_pass_start<CHIP>(has_pred_bit, cs, data->pass);
       }
 
@@ -1303,7 +1303,7 @@ emit_begin_perf_query_raw(struct tu_cmd_buffer *cmdbuf,
          tu_cs_emit(cs, data->countable->selector);
       }
    }
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 
    last_pass = ~0;
    emit_counter_barrier<CHIP>(cs);
@@ -1315,7 +1315,7 @@ emit_begin_perf_query_raw(struct tu_cmd_buffer *cmdbuf,
          last_pass = data->pass;
 
          if (data->pass != 0)
-            tu_cond_exec_end(cs);
+            tu_cond_reg_exec_end(cs);
          emit_perfcntrs_pass_start<CHIP>(has_pred_bit, cs, data->pass);
       }
 
@@ -1325,7 +1325,7 @@ emit_begin_perf_query_raw(struct tu_cmd_buffer *cmdbuf,
 
       cs->reg_to_mem(begin_iova, {.reg = counter->counter_reg_lo}, {.is_64b = true});
    }
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 }
 
 template <chip CHIP>
@@ -1423,9 +1423,9 @@ emit_begin_prim_generated_query(struct tu_cmd_buffer *cmdbuf,
       /* Primitives that passed all tests are still counted in in each
        * tile even with HW binning beforehand. Do not permit it.
        */
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
-                           CP_COND_REG_EXEC_0_SYSMEM |
-                           CP_COND_REG_EXEC_0_BINNING);
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
+                                 CP_COND_REG_EXEC_0_SYSMEM |
+                                 CP_COND_REG_EXEC_0_BINNING);
    }
 
    tu_emit_event_write<CHIP>(cmdbuf, cs, FD_START_PRIMITIVE_CTRS);
@@ -1438,7 +1438,7 @@ emit_begin_prim_generated_query(struct tu_cmd_buffer *cmdbuf,
    });
 
    if (cmdbuf->state.pass) {
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
    }
 }
 
@@ -1637,10 +1637,10 @@ emit_stop_primitive_ctrs(struct tu_cmd_buffer *cmdbuf,
           * we count stop the counter.
           */
          if (CHIP >= A7XX) {
-            tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
-                                   CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_VTX_STATS_NOT_RUNNING));
+            tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
+                                       CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_VTX_STATS_NOT_RUNNING));
             tu_emit_event_write<CHIP>(cmdbuf, cs, FD_STOP_PRIMITIVE_CTRS);
-            tu_cond_exec_end(cs);
+            tu_cond_reg_exec_end(cs);
          } else {
             tu_cs_reserve(cs, 7 + 2);
 
@@ -1760,7 +1760,7 @@ emit_end_perf_query_raw(struct tu_cmd_buffer *cmdbuf,
          last_pass = data->pass;
 
          if (data->pass != 0)
-            tu_cond_exec_end(cs);
+            tu_cond_reg_exec_end(cs);
          emit_perfcntrs_pass_start<CHIP>(has_pred_bit, cs, data->pass);
       }
 
@@ -1772,7 +1772,7 @@ emit_end_perf_query_raw(struct tu_cmd_buffer *cmdbuf,
          .is_64b = true,
       });
    }
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 
    last_pass = ~0;
    emit_counter_barrier<CHIP>(cs);
@@ -1785,7 +1785,7 @@ emit_end_perf_query_raw(struct tu_cmd_buffer *cmdbuf,
 
 
          if (data->pass != 0)
-            tu_cond_exec_end(cs);
+            tu_cond_reg_exec_end(cs);
          emit_perfcntrs_pass_start<CHIP>(has_pred_bit, cs, data->pass);
       }
 
@@ -1805,7 +1805,7 @@ emit_end_perf_query_raw(struct tu_cmd_buffer *cmdbuf,
       tu_cs_emit_qw(cs, end_iova);
       tu_cs_emit_qw(cs, begin_iova);
    }
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 
    tu_cs_emit_pkt7(cs, CP_WAIT_MEM_WRITES, 0);
 
@@ -1975,9 +1975,9 @@ emit_end_prim_generated_query(struct tu_cmd_buffer *cmdbuf,
    uint64_t available_iova = query_available_iova(pool, query);
 
    if (cmdbuf->state.pass) {
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
-                             CP_COND_REG_EXEC_0_SYSMEM |
-                             CP_COND_REG_EXEC_0_BINNING);
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
+                                 CP_COND_REG_EXEC_0_SYSMEM |
+                                 CP_COND_REG_EXEC_0_BINNING);
    }
 
    emit_counter_barrier<CHIP>(cs);
@@ -2003,7 +2003,7 @@ emit_end_prim_generated_query(struct tu_cmd_buffer *cmdbuf,
    emit_stop_primitive_ctrs<CHIP>(cmdbuf, cs, VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT);
 
    if (cmdbuf->state.pass) {
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
    }
 
    if (cmdbuf->state.pass)

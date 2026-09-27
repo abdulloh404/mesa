@@ -652,10 +652,10 @@ tu_lrz_tiling_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
     * buffer BV is using.
     */
    if (CHIP >= A7XX) {
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
-                             CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_CB_ENABLED));
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
+                                 CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_CB_ENABLED));
       tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLIP);
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
    }
 
    if (!lrz->valid_at_start) {
@@ -690,10 +690,10 @@ tu_lrz_after_bv(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    /* BV and BR have different LRZ caches, so flush LRZ cache to be read by
     * BR.
     */
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
-                          CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_CB_ENABLED));
+   tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
+                              CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_CB_ENABLED));
    tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLUSH);
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 }
 TU_GENX(tu_lrz_after_bv);
 
@@ -791,13 +791,13 @@ tu_lrz_before_tile(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
           * cleared in tu_lrz_before_tiles().
           */
          if (!lrz->reuse_previous_state) {
-            tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
-                                   CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_CB_ENABLED));
-            tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
-                                   CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_FIRST_TILE));
+            tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
+                                       CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_CB_ENABLED));
+            tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
+                                       CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_FIRST_TILE));
             tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLIP);
-            tu_cond_exec_end(cs);
-            tu_cond_exec_end(cs);
+            tu_cond_reg_exec_end(cs);
+            tu_cond_reg_exec_end(cs);
          }
 
          tu7_set_pred_bit(cs, TU_PREDICATE_FIRST_TILE, false);
@@ -1110,7 +1110,7 @@ static void
 tu_lrz_emit_disable_write_for_rp(struct tu_cs *cs)
 {
    /* Don't disable LRZ feedback during sysmem rendering or per-tile rendering. */
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) | CP_COND_REG_EXEC_0_BINNING);
+   tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) | CP_COND_REG_EXEC_0_BINNING);
 
    const struct tu_reg_value gras_cs_bin_cntl = GRAS_SC_BIN_CNTL(CHIP, .force_lrz_write_dis = true);
    const struct tu_reg_value rb_cntl = RB_CNTL(CHIP, .force_lrz_write_dis = true);
@@ -1118,7 +1118,7 @@ tu_lrz_emit_disable_write_for_rp(struct tu_cs *cs)
    cs->rmw(gras_cs_bin_cntl, { .src0 = ~0u, .src1 = gras_cs_bin_cntl.value });
    cs->rmw(rb_cntl, { .src0 = ~0u, .src1 = rb_cntl.value });
 
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 }
 
 template <chip CHIP>
