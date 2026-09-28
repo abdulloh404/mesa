@@ -40,7 +40,7 @@ gamma_file_view_radv::create_acceleration_structure()
 char *
 gamma_acceleration_structure_radv::write_build_info(char *dst)
 {
-   std::vector<char*> geometry_data_ptrs = write_common_build_info(&dst);
+   std::vector<char *> geometry_data_ptrs = write_common_build_info(&dst);
 
    gamma_file_view_radv *view_radv = (gamma_file_view_radv *)view;
    if (view_radv->trace_info->bvh8)
@@ -156,6 +156,8 @@ gamma_file_view_radv::load(FILE *file, const gamma_header *header)
 
       if (trace_info->bvh8)
          bvh8_get_instances(acceleration_structure, RADV_BVH_ROOT_NODE);
+      else
+         bvh4_get_instances(acceleration_structure, RADV_BVH_ROOT_NODE);
 
       acceleration_structure->ui.instance_render_list->build();
    }
@@ -241,7 +243,8 @@ gamma_file_view_radv::load(FILE *file, const gamma_header *header)
             radv_packed_iteration_token token;
             radv_ray_history_token_get_data(header, invocation, &token);
 
-            uint32_t node_type = token.node_id & 0xf;
+            uint32_t type_mask = trace_info->bvh8 ? 0xf : 0x7;
+            uint32_t node_type = token.node_id & type_mask;
             if (node_type == radv_bvh_node_box32)
                invocation_data.box_iteration_count++;
             else if (node_type == radv_bvh_node_instance)
@@ -267,11 +270,6 @@ gamma_file_view_radv::load(FILE *file, const gamma_header *header)
 
    app->finish_upload_memory();
 }
-
-static const char *node_type_names[16] = {
-   "triangle0", "triangle1", "triangle2", "triangle3", "invalid4",  "box",       "instance",  "invalid7",
-   "triangle4", "triangle5", "triangle6", "triangle7", "invalid12", "invalid13", "invalid14", "invalid15",
-};
 
 void
 gamma_file_view_radv::load_driver_specific(FILE *file, const gamma_chunk_header *chunk_header,
@@ -416,7 +414,8 @@ gamma_file_view_radv::run()
                      header, radv_ray_history_token_get_invocation(&ray_history_parser, header, selected_launch_index),
                      &iteration);
 
-                  uint32_t type = iteration.node_id & 0xf;
+                  uint32_t type_mask = trace_info->bvh8 ? 0xf : 0x7;
+                  uint32_t type = iteration.node_id & type_mask;
 
                   if (type == radv_bvh_node_instance) {
                      gamma_mat4 instance_transform;
@@ -898,14 +897,17 @@ gamma_file_view_radv::run()
                   header, radv_ray_history_token_get_invocation(&ray_history_parser, header, selected_launch_index),
                   &iteration);
 
-               uint32_t offset = (iteration.node_id & (~0xf)) << 3;
-               uint32_t type = iteration.node_id & 0xf;
+               uint32_t type_mask = trace_info->bvh8 ? 0xf : 0x7;
+
+               uint32_t offset = (iteration.node_id & (~type_mask)) << 3;
+               uint32_t type = iteration.node_id & type_mask;
 
                gamma_acceleration_structure_radv *acceleration_structure =
                   (gamma_acceleration_structure_radv *)addr_to_acceleration_structure(accel_struct_addr);
 
                char selectable_label[32];
-               sprintf(selectable_label, "%s##%x", node_type_names[type], i);
+               sprintf(selectable_label, "%s##%x",
+                       trace_info->bvh8 ? radv_bvh8_node_type_names[type] : radv_bvh4_node_type_names[type], i);
 
                ImGui::TableNextColumn();
                if (ImGui::Selectable(selectable_label,

@@ -243,7 +243,7 @@ gamma_file_view_radv::bvh4_get_instances(gamma_acceleration_structure_radv *tlas
    }
 }
 
-static const char *node_type_names[8] = {
+const char *radv_bvh4_node_type_names[8] = {
    "triangle0", "triangle1", "triangle2", "triangle3", "box16", "box32", "instance", "aabb",
 };
 
@@ -271,7 +271,7 @@ gamma_file_view_radv::bvh4_draw(gamma_acceleration_structure_radv *acceleration_
    char tree_node_id[32];
    sprintf(tree_node_id, "%x %x", type, offset);
 
-   bool open = ImGui::TreeNodeEx(tree_node_id, node_flags, "%s", node_type_names[type]);
+   bool open = ImGui::TreeNodeEx(tree_node_id, node_flags, "%s", radv_bvh4_node_type_names[type]);
 
    if (ImGui::IsItemClicked())
       acceleration_structure->radv_ui.selected_node_id = id;

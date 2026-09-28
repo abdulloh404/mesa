@@ -382,7 +382,7 @@ gamma_file_view_radv::bvh8_get_instances(gamma_acceleration_structure_radv *tlas
    }
 }
 
-static const char *node_type_names[16] = {
+const char *radv_bvh8_node_type_names[16] = {
    "triangle0", "triangle1", "triangle2", "triangle3", "invalid4",  "box",       "instance",  "invalid7",
    "triangle4", "triangle5", "triangle6", "triangle7", "invalid12", "invalid13", "invalid14", "invalid15",
 };
@@ -411,7 +411,7 @@ gamma_file_view_radv::bvh8_draw(gamma_acceleration_structure_radv *acceleration_
    char tree_node_id[32];
    sprintf(tree_node_id, "%x %x", type, offset);
 
-   bool open = ImGui::TreeNodeEx(tree_node_id, node_flags, "%s", node_type_names[type]);
+   bool open = ImGui::TreeNodeEx(tree_node_id, node_flags, "%s", radv_bvh8_node_type_names[type]);
 
    if (ImGui::IsItemClicked())
       acceleration_structure->radv_ui.selected_node_id = id;
@@ -446,7 +446,7 @@ gamma_amd_draw_box8_child_info(const char *table_id, radv_gfx12_box_child child,
       ImGui::TableNextColumnText("0x%x", child.dword1 >> 24);
 
       ImGui::TableNextColumnText("type");
-      ImGui::TableNextColumnText("%s", node_type_names[(child.dword2 >> 24) & 0xF]);
+      ImGui::TableNextColumnText("%s", radv_bvh8_node_type_names[(child.dword2 >> 24) & 0xF]);
 
       ImGui::TableNextColumnText("stride_128b");
       ImGui::TableNextColumnText("0x%x", child.dword1 >> 28);

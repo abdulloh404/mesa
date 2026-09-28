@@ -186,3 +186,6 @@ mat3x4_to_gamma(mat3x4 m)
    }
    return result;
 }
+
+extern const char *radv_bvh4_node_type_names[8];
+extern const char *radv_bvh8_node_type_names[16];
