@@ -11,9 +11,17 @@ if with_ld_version_script
   rusticl_ld_depends += files('rusticl.sym')
 endif
 
+rusticl_def = custom_target(
+  'rusticl.def',
+  input : 'rusticl.def.in',
+  output : 'rusticl.def',
+  command : gen_vs_module_defs_normal_command,
+)
+
 librusticl = shared_library(
   'RusticlOpenCL',
   'rusticl_target.c',
+  vs_module_defs : rusticl_def,
   gnu_symbol_visibility : 'hidden',
   include_directories : [
     inc_include,
@@ -58,19 +66,21 @@ librusticl = shared_library(
   install : true,
 )
 
-_config = configuration_data()
-_config.set('OPENCL_VERSION', opencl_version)
-configure_file(
-  configuration : _config,
-  input : 'rusticl.icd.in',
-  output : 'rusticl.icd',
-  install : true,
-  install_tag : 'runtime',
-  install_dir : join_paths(get_option('sysconfdir'), 'OpenCL', 'vendors'),
-)
+if host_machine.system() != 'windows'
+  _config = configuration_data()
+  _config.set('OPENCL_VERSION', opencl_version)
+  configure_file(
+    configuration : _config,
+    input : 'rusticl.icd.in',
+    output : 'rusticl.icd',
+    install : true,
+    install_tag : 'runtime',
+    install_dir : join_paths(get_option('sysconfdir'), 'OpenCL', 'vendors'),
+  )
 
-# .so is hardcoded in the icd as well
-devenv.prepend(
-  'OCL_ICD_VENDORS',
-  meson.current_build_dir() / ''
-)
+  # .so is hardcoded in the icd as well
+  devenv.prepend(
+    'OCL_ICD_VENDORS',
+    meson.current_build_dir() / ''
+  )
+endif
