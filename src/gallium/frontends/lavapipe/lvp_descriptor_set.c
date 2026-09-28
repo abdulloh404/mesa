@@ -162,6 +162,7 @@ VKAPI_ATTR VkResult VKAPI_CALL lvp_CreateDescriptorSetLayout(
    uint32_t uniform_block_size = 0;
 
    uint32_t dynamic_offset_count = 0;
+   uint32_t dynamic_buffer_offset = 0;
    for (uint32_t j = 0; j < pCreateInfo->bindingCount; j++) {
       const VkDescriptorSetLayoutBinding *binding = bindings + j;
       uint32_t b = binding->binding;
@@ -171,15 +172,16 @@ VKAPI_ATTR VkResult VKAPI_CALL lvp_CreateDescriptorSetLayout(
          descriptor_count = 1;
 
       set_layout->binding[b].array_size = descriptor_count;
-      set_layout->binding[b].offset = set_layout->size;
       set_layout->binding[b].type = binding->descriptorType;
       set_layout->binding[b].valid = true;
       set_layout->binding[b].uniform_block_offset = 0;
       set_layout->binding[b].uniform_block_size = 0;
 
       if (vk_descriptor_type_is_dynamic(binding->descriptorType)) {
-         set_layout->binding[b].dynamic_index = dynamic_offset_count;
          dynamic_offset_count += binding->descriptorCount;
+         set_layout->binding[b].offset = dynamic_buffer_offset;
+      } else {
+         set_layout->binding[b].offset = set_layout->size;
       }
 
       uint8_t max_plane_count = 1;
@@ -214,7 +216,11 @@ VKAPI_ATTR VkResult VKAPI_CALL lvp_CreateDescriptorSetLayout(
       }
 
       set_layout->binding[b].stride = max_plane_count * descriptor_size;
-      set_layout->size += descriptor_count * max_plane_count * descriptor_size;
+
+      if (vk_descriptor_type_is_dynamic(binding->descriptorType))
+         dynamic_buffer_offset += descriptor_count * max_plane_count * descriptor_size;
+      else
+         set_layout->size += descriptor_count * max_plane_count * descriptor_size;
 
       if (binding->descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
          set_layout->binding[b].uniform_block_offset = uniform_block_size;
@@ -225,8 +231,16 @@ VKAPI_ATTR VkResult VKAPI_CALL lvp_CreateDescriptorSetLayout(
       set_layout->shader_stages |= binding->stageFlags & MESA_VK_SHADER_STAGE_ALL;
    }
 
-   for (uint32_t i = 0; i < pCreateInfo->bindingCount; i++)
+   for (uint32_t i = 0; i < pCreateInfo->bindingCount; i++) {
       set_layout->binding[i].uniform_block_offset += set_layout->size;
+
+      const VkDescriptorSetLayoutBinding *binding = bindings + i;
+      if (vk_descriptor_type_is_dynamic(binding->descriptorType))
+         set_layout->binding[binding->binding].offset += set_layout->size;
+   }
+
+   set_layout->dynamic_descriptors_offset = set_layout->size;
+   set_layout->size += dynamic_buffer_offset;
 
    free(bindings);
 
@@ -260,6 +274,15 @@ lvp_pipeline_layout_create(struct lvp_device *device,
       layout->push_constant_stages |= (range->stageFlags & LVP_STAGE_MASK);
    }
    layout->push_constant_size = align(layout->push_constant_size, 16);
+
+   uint32_t dynamic_descriptors_start = 0;
+   for (uint32_t i = 0; i < layout->vk.set_count; i++) {
+      struct lvp_descriptor_set_layout *set_layout = container_of(layout->vk.set_layouts[i], struct lvp_descriptor_set_layout, vk);
+      layout->sets[i].dynamic_descriptors_start = dynamic_descriptors_start;
+      dynamic_descriptors_start += set_layout->dynamic_offset_count;
+   }
+   layout->dynamic_buffer_count = dynamic_descriptors_start;
+
    return layout;
 }
 

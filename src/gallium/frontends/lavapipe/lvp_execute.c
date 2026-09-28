@@ -162,6 +162,11 @@ struct rendering_state {
    struct pipe_resource *desc_buffers[MAX_SETS];
    uint8_t *desc_buffer_addrs[MAX_SETS];
    struct descriptor_buffer_offset desc_buffer_offsets[LVP_PIPELINE_TYPE_COUNT][MAX_SETS];
+
+   struct lp_buffer_descriptor dynamic_buffers[LVP_PIPELINE_TYPE_COUNT][MAX_DYNAMIC_BUFFERS];
+   uint32_t dynamic_buffer_counts[LVP_PIPELINE_TYPE_COUNT];
+   bool dynamic_buffers_dirty[LVP_SHADER_STAGES];
+
    int num_const_bufs[LVP_SHADER_STAGES];
    int num_vb;
    unsigned start_vb;
@@ -373,10 +378,35 @@ update_pcbuf(struct rendering_state *state, mesa_shader_stage pstage,
          util_dynarray_append(&state->releasebufs, releasebuf);
       }
       memcpy(mem, state->push_constants, size);
-      state->pctx->set_constant_buffer(state->pctx, pstage, 0, &cbuf);
+      state->pctx->set_constant_buffer(state->pctx, pstage, LVP_CONSTANT_BUFFER_PUSH_CONSTANTS, &cbuf);
    }
    state->pcbuf_dirty[api_stage] = false;
    state->emitted_push_size[type] = size;
+}
+
+static void
+update_dynamic_buffers(struct rendering_state *state, mesa_shader_stage pstage,
+                       mesa_shader_stage api_stage)
+{
+   enum lvp_pipeline_type type =
+      ffs(lvp_pipeline_types_from_shader_stages(mesa_to_vk_shader_stage(api_stage))) - 1;
+   unsigned size = state->dynamic_buffer_counts[type] * sizeof(struct lp_buffer_descriptor);
+
+   if (size) {
+      uint8_t *mem;
+      struct pipe_constant_buffer cbuf;
+      cbuf.buffer_size = size;
+      cbuf.buffer = NULL;
+      cbuf.user_buffer = NULL;
+      struct pipe_resource *releasebuf = NULL;
+      u_upload_alloc(state->uploader, 0, size, 64, &cbuf.buffer_offset, &cbuf.buffer, &releasebuf, (void**)&mem);
+      if (releasebuf) {
+         util_dynarray_append(&state->releasebufs, releasebuf);
+      }
+      memcpy(mem, state->dynamic_buffers[type], size);
+      state->pctx->set_constant_buffer(state->pctx, pstage, LVP_CONSTANT_BUFFER_DYNAMIC_DESCRIPTORS, &cbuf);
+   }
+   state->dynamic_buffers_dirty[api_stage] = false;
 }
 
 static void emit_compute_state(struct rendering_state *state)
@@ -392,10 +422,13 @@ static void emit_compute_state(struct rendering_state *state)
    if (state->pcbuf_dirty[MESA_SHADER_COMPUTE] && state->has_pcbuf[MESA_SHADER_COMPUTE])
       update_pcbuf(state, MESA_SHADER_COMPUTE, MESA_SHADER_COMPUTE);
 
+   if (state->dynamic_buffers_dirty[MESA_SHADER_COMPUTE])
+      update_dynamic_buffers(state, MESA_SHADER_COMPUTE, MESA_SHADER_COMPUTE);
+
    if (state->constbuf_dirty[MESA_SHADER_COMPUTE]) {
       for (unsigned i = 0; i < state->num_const_bufs[MESA_SHADER_COMPUTE]; i++)
          state->pctx->set_constant_buffer(state->pctx, MESA_SHADER_COMPUTE,
-                                          i + 1, &state->const_buffer[MESA_SHADER_COMPUTE][i]);
+                                          i + LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START, &state->const_buffer[MESA_SHADER_COMPUTE][i]);
       state->constbuf_dirty[MESA_SHADER_COMPUTE] = false;
    }
 
@@ -672,7 +705,7 @@ static void emit_state(struct rendering_state *state)
       if (state->constbuf_dirty[sh]) {
          for (unsigned idx = 0; idx < state->num_const_bufs[sh]; idx++)
             state->pctx->set_constant_buffer(state->pctx, sh,
-                                             idx + 1, &state->const_buffer[sh][idx]);
+                                             idx + LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START, &state->const_buffer[sh][idx]);
       }
       state->constbuf_dirty[sh] = false;
    }
@@ -680,6 +713,9 @@ static void emit_state(struct rendering_state *state)
    lvp_forall_gfx_stage(sh) {
       if (state->pcbuf_dirty[sh])
          update_pcbuf(state, sh, sh);
+
+      if (state->dynamic_buffers_dirty[sh])
+         update_dynamic_buffers(state, sh, sh);
    }
 
    if (state->vp_dirty) {
@@ -1357,37 +1393,34 @@ static void handle_set_stage(struct rendering_state *state,
 }
 
 static void
-apply_dynamic_offsets(struct lvp_descriptor_set **out_set, const uint32_t *offsets, uint32_t offset_count,
-                      struct rendering_state *state)
+apply_dynamic_offsets(struct lvp_descriptor_set *set, const uint32_t *offsets, uint32_t offset_count,
+                      struct rendering_state *state, struct lvp_pipeline_layout *layout, uint32_t set_idx,
+                      enum lvp_pipeline_type pipeline_type, VkShaderStageFlags stage_flags)
 {
-   if (!offset_count)
+   if (!offset_count || !layout->dynamic_buffer_count)
       return;
 
-   struct lvp_descriptor_set *in_set = *out_set;
-
-   struct lvp_descriptor_set *set;
-   lvp_descriptor_set_create(state->device, in_set->layout, &set);
-
-   util_dynarray_append(&state->push_desc_sets, set);
-
-   memcpy(set->map, in_set->map, in_set->bo->width0);
-
-   *out_set = set;
+   uint8_t *base_dst = (uint8_t *)&state->dynamic_buffers[pipeline_type][layout->sets[set_idx].dynamic_descriptors_start];
 
    for (uint32_t i = 0; i < set->layout->binding_count; i++) {
       const struct lvp_descriptor_set_binding_layout *binding = &set->layout->binding[i];
       if (!vk_descriptor_type_is_dynamic(binding->type))
          continue;
 
-      struct lp_buffer_descriptor *desc = (struct lp_buffer_descriptor *)(set->map + binding->offset);
-      for (uint32_t j = 0; j < binding->array_size; j++) {
-         uint32_t offset_index = binding->dynamic_index + j;
-         if (offset_index >= offset_count)
-            return;
+      uint32_t relative_dynamic_descriptor_offset = binding->offset - set->layout->dynamic_descriptors_offset;
+      struct lp_buffer_descriptor *dst = (struct lp_buffer_descriptor *)(base_dst + relative_dynamic_descriptor_offset);
+      struct lp_buffer_descriptor *src = (struct lp_buffer_descriptor *)(set->map + binding->offset);
+      memcpy(dst, src, binding->array_size * sizeof(struct lp_buffer_descriptor));
 
-         desc[j].jit.u = (uint32_t *)((uint8_t *)desc[j].jit.u + offsets[offset_index]);
-      }
+      for (uint32_t j = 0; j < binding->array_size; j++)
+         dst[j].jit.u = (uint32_t *)((uint8_t *)dst[j].jit.u +
+            offsets[relative_dynamic_descriptor_offset / sizeof(struct lp_buffer_descriptor) + j]);
    }
+
+   state->dynamic_buffer_counts[pipeline_type] = layout->dynamic_buffer_count;
+
+   u_foreach_bit(stage, stage_flags & LVP_STAGE_MASK)
+      state->dynamic_buffers_dirty[vk_to_mesa_shader_stage(1u << stage)] = true;
 }
 
 static void
@@ -1422,8 +1455,9 @@ handle_descriptor_sets(VkBindDescriptorSetsInfoKHR *bds, struct rendering_state 
          if (!set)
             continue;
 
-         apply_dynamic_offsets(&set, bds->pDynamicOffsets + dynamic_offset_index,
-                              bds->dynamicOffsetCount - dynamic_offset_index, state);
+         apply_dynamic_offsets(set, bds->pDynamicOffsets + dynamic_offset_index,
+                              bds->dynamicOffsetCount - dynamic_offset_index, state,
+                              layout, bds->firstSet + i, pipeline_type, bds->stageFlags);
 
          dynamic_offset_index += set->layout->dynamic_offset_count;
 
@@ -5135,10 +5169,13 @@ lvp_trace_rays(struct rendering_state *state, VkTraceRaysIndirectCommand2KHR *co
    if (pcbuf_dirty)
       update_pcbuf(state, MESA_SHADER_COMPUTE, MESA_SHADER_RAYGEN);
 
+   if (state->dynamic_buffers_dirty[MESA_SHADER_RAYGEN])
+      update_dynamic_buffers(state, MESA_SHADER_COMPUTE, MESA_SHADER_RAYGEN);
+
    if (state->constbuf_dirty[MESA_SHADER_RAYGEN]) {
       for (unsigned i = 0; i < state->num_const_bufs[MESA_SHADER_RAYGEN]; i++)
          state->pctx->set_constant_buffer(state->pctx, MESA_SHADER_COMPUTE,
-                                          i + 1, &state->const_buffer[MESA_SHADER_RAYGEN][i]);
+                                          i + LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START, &state->const_buffer[MESA_SHADER_RAYGEN][i]);
       state->constbuf_dirty[MESA_SHADER_RAYGEN] = false;
    }
 

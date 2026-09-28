@@ -47,7 +47,7 @@ pass(nir_builder *b, nir_instr *instr, void *data)
          if (resource_type == VK_SPIRV_RESOURCE_TYPE_SAMPLER_BIT_EXT)
             heap = LVP_DESCRIPTOR_HEAP_SAMPLER;
 
-         nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, heap + 1));
+         nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, heap + LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_START));
          nir_def *addr = nir_iadd(b, base, nir_u2u64(b, intr->src[0].ssa));
 
          if (resource_type == VK_SPIRV_RESOURCE_TYPE_ACCELERATION_STRUCTURE_BIT_EXT) {
@@ -62,7 +62,7 @@ pass(nir_builder *b, nir_instr *instr, void *data)
       }
 
       case nir_intrinsic_load_resource_heap_data: {
-         nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_DESCRIPTOR_HEAP_RESOURCE + 1));
+         nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_RESOURCE));
          nir_def *addr = nir_iadd(b, base, nir_u2u64(b, intr->src[0].ssa));
          nir_def_replace(&intr->def, nir_build_load_global(b, intr->def.num_components, intr->def.bit_size, addr,
                                                            .align_mul = nir_intrinsic_align_mul(intr),
@@ -78,7 +78,7 @@ pass(nir_builder *b, nir_instr *instr, void *data)
       case nir_intrinsic_image_heap_atomic_swap:
       case nir_intrinsic_image_heap_size:
       case nir_intrinsic_image_heap_samples: {
-         nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_DESCRIPTOR_HEAP_RESOURCE + 1));
+         nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_RESOURCE));
          nir_rewrite_image_intrinsic(intr, nir_iadd(b, base, nir_u2u64(b, intr->src[0].ssa)), nir_image_intrinsic_type_bindless);
          return true;
       }
@@ -98,17 +98,17 @@ pass(nir_builder *b, nir_instr *instr, void *data)
       for (uint32_t i = 0; i < tex->num_srcs; i++) {
          if (tex->src[i].src_type == nir_tex_src_texture_heap_offset) {
             tex->src[i].src_type = nir_tex_src_texture_handle;
-            nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_DESCRIPTOR_HEAP_RESOURCE + 1));
+            nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_RESOURCE));
             nir_src_rewrite(&tex->src[i].src, nir_iadd(b, base, nir_u2u64(b, nir_iadd_imm(b, tex->src[i].src.ssa, plane_offset))));
          } else if (tex->src[i].src_type == nir_tex_src_sampler_heap_offset) {
             tex->src[i].src_type = nir_tex_src_sampler_handle;
-            nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_DESCRIPTOR_HEAP_SAMPLER + 1));
+            nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_SAMPLER));
             nir_src_rewrite(&tex->src[i].src, nir_iadd(b, base, nir_u2u64(b, tex->src[i].src.ssa)));
          }
       }
 
       if (tex->embedded_sampler) {
-         nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_DESCRIPTOR_HEAP_EMBEDDED + 1));
+         nir_def *base = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_EMBEDDED));
          nir_def *sampler = nir_iadd_imm(b, base, tex->sampler_index * sizeof(struct lp_sampler_descriptor));
          nir_tex_instr_add_src(tex, nir_tex_src_sampler_handle, sampler);
       }

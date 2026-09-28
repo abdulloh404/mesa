@@ -106,6 +106,9 @@ extern "C" {
 #define MAX_PUSH_DESCRIPTORS 32
 #define MAX_DESCRIPTOR_UNIFORM_BLOCK_SIZE MAX_DESCRIPTORS
 #define MAX_PER_STAGE_DESCRIPTOR_UNIFORM_BLOCKS 8
+#define MAX_DYNAMIC_UBOS 16
+#define MAX_DYNAMIC_SSBOS 16
+#define MAX_DYNAMIC_BUFFERS (MAX_DYNAMIC_UBOS + MAX_DYNAMIC_SSBOS)
 #define MAX_DGC_STREAMS 16
 #define MAX_DGC_TOKENS 16
 #define LVP_MAX_PLANE_COUNT 3
@@ -157,6 +160,16 @@ enum lvp_descriptor_heap {
    LVP_DESCRIPTOR_HEAP_SAMPLER,
    LVP_DESCRIPTOR_HEAP_EMBEDDED,
    LVP_DESCRIPTOR_HEAP_COUNT,
+};
+
+enum lvp_constant_buffer {
+   LVP_CONSTANT_BUFFER_PUSH_CONSTANTS,
+   LVP_CONSTANT_BUFFER_DYNAMIC_DESCRIPTORS,
+   LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START,
+   LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_START = LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START,
+   LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_RESOURCE = LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_START + LVP_DESCRIPTOR_HEAP_RESOURCE,
+   LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_SAMPLER = LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_START + LVP_DESCRIPTOR_HEAP_SAMPLER,
+   LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_EMBEDDED = LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_START + LVP_DESCRIPTOR_HEAP_EMBEDDED,
 };
 
 struct lvp_physical_device {
@@ -336,8 +349,6 @@ struct lvp_descriptor_set_binding_layout {
    uint32_t array_size;
    bool valid;
 
-   uint32_t dynamic_index;
-
    uint32_t uniform_block_offset;
    uint32_t uniform_block_size;
 
@@ -364,6 +375,8 @@ struct lvp_descriptor_set_layout {
 
    /* Number of dynamic offsets used by this descriptor set */
    uint32_t dynamic_offset_count;
+
+   uint32_t dynamic_descriptors_offset;
 
    /* if this layout is comprised solely of immutable samplers, this will be a bindable set */
    struct lvp_descriptor_set *immutable_set;
@@ -425,6 +438,12 @@ struct lvp_pipeline_layout {
 
    uint32_t push_constant_size;
    VkShaderStageFlags push_constant_stages;
+
+   struct {
+      uint32_t dynamic_descriptors_start;
+   } sets[MAX_SETS];
+
+   uint32_t dynamic_buffer_count;
 };
 
 
