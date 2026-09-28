@@ -87,7 +87,7 @@ bo_init_new_dmaheap(struct tu_device *dev, struct tu_bo **out_bo, uint64_t size,
    };
 
    int ret;
-   ret = safe_ioctl(dev->physical_device->kgsl_dma_fd, DMA_HEAP_IOCTL_ALLOC,
+   ret = safe_ioctl(dev->physical_device->kgsl.dma_fd, DMA_HEAP_IOCTL_ALLOC,
                     &alloc);
 
    if (ret) {
@@ -120,7 +120,7 @@ bo_init_new_ion(struct tu_device *dev, struct tu_bo **out_bo, uint64_t size,
    };
 
    int ret;
-   ret = safe_ioctl(dev->physical_device->kgsl_dma_fd, ION_IOC_NEW_ALLOC, &alloc);
+   ret = safe_ioctl(dev->physical_device->kgsl.dma_fd, ION_IOC_NEW_ALLOC, &alloc);
    if (ret) {
       return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
                        "ION_IOC_NEW_ALLOC failed (%s)", strerror(errno));
@@ -147,7 +147,7 @@ bo_init_new_ion_legacy(struct tu_device *dev, struct tu_bo **out_bo, uint64_t si
    };
 
    int ret;
-   ret = safe_ioctl(dev->physical_device->kgsl_dma_fd, ION_IOC_ALLOC, &alloc);
+   ret = safe_ioctl(dev->physical_device->kgsl.dma_fd, ION_IOC_ALLOC, &alloc);
    if (ret) {
       return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
                        "ION_IOC_ALLOC failed (%s)", strerror(errno));
@@ -158,7 +158,7 @@ bo_init_new_ion_legacy(struct tu_device *dev, struct tu_bo **out_bo, uint64_t si
       .fd = -1,
    };
 
-   ret = safe_ioctl(dev->physical_device->kgsl_dma_fd, ION_IOC_SHARE, &share);
+   ret = safe_ioctl(dev->physical_device->kgsl.dma_fd, ION_IOC_SHARE, &share);
    if (ret) {
       return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
                        "ION_IOC_SHARE failed (%s)", strerror(errno));
@@ -167,7 +167,7 @@ bo_init_new_ion_legacy(struct tu_device *dev, struct tu_bo **out_bo, uint64_t si
    struct ion_handle_data free = {
       .handle = alloc.handle,
    };
-   ret = safe_ioctl(dev->physical_device->kgsl_dma_fd, ION_IOC_FREE, &free);
+   ret = safe_ioctl(dev->physical_device->kgsl.dma_fd, ION_IOC_FREE, &free);
    if (ret) {
       return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
                        "ION_IOC_FREE failed (%s)", strerror(errno));
@@ -184,6 +184,30 @@ bo_init_new_ion_legacy(struct tu_device *dev, struct tu_bo **out_bo, uint64_t si
 static VkResult
 kgsl_bo_user_map(struct tu_device *dev, struct tu_bo *bo, uint64_t client_iova)
 {
+   if (client_iova == 0) {
+      mtx_lock(&dev->physical_device->kgsl.svm.vma_mutex);
+      client_iova = util_vma_heap_alloc(&dev->physical_device->kgsl.svm.vma,
+         bo->size, (1 << 12));
+      mtx_unlock(&dev->physical_device->kgsl.svm.vma_mutex);
+
+      if (!client_iova) {
+         kgsl_bo_finish(dev, bo);
+         return vk_errorf(dev, VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS,
+                          "kernel could not allocate memory of the given size");
+      }
+   } else {
+      mtx_lock(&dev->physical_device->kgsl.svm.vma_mutex);
+      bool allocated = util_vma_heap_alloc_addr(&dev->physical_device->kgsl.svm.vma,
+         client_iova, bo->size);
+      mtx_unlock(&dev->physical_device->kgsl.svm.vma_mutex);
+
+      if (!allocated) {
+         kgsl_bo_finish(dev, bo);
+         return vk_errorf(dev, VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS,
+                          "kernel could not allocate specified opaque capture address");
+      }
+   }
+
    uint64_t offset = bo->gem_handle << 12;
    void *map = mmap((void *)client_iova, bo->size, PROT_READ | PROT_WRITE,
                     MAP_SHARED, dev->physical_device->local_fd, offset);
@@ -194,7 +218,7 @@ kgsl_bo_user_map(struct tu_device *dev, struct tu_bo *bo, uint64_t client_iova)
                        "mmap failed (%s)", strerror(errno));
    }
 
-   if (client_iova && (uint64_t)map != client_iova) {
+   if ((uint64_t)map != client_iova) {
       kgsl_bo_finish(dev, bo);
 
       return vk_errorf(dev, VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS,
@@ -286,7 +310,7 @@ kgsl_bo_init(struct tu_device *dev,
                           "cannot allocate an exportable BO with a fixed address");
       }
 
-      switch(dev->physical_device->kgsl_dma_type) {
+      switch(dev->physical_device->kgsl.dma_type) {
       case TU_KGSL_DMA_TYPE_DMAHEAP:
          return bo_init_new_dmaheap(dev, out_bo, size, align, flags);
       case TU_KGSL_DMA_TYPE_ION:
@@ -482,6 +506,12 @@ kgsl_bo_finish(struct tu_device *dev, struct tu_bo *bo)
    tu_dump_bo_del(dev, bo);
 
    if (bo->map) {
+      if ((uint64_t)bo->map == bo->iova) {
+         mtx_lock(&dev->physical_device->kgsl.svm.vma_mutex);
+         util_vma_heap_free(&dev->physical_device->kgsl.svm.vma, bo->iova, bo->size);
+         mtx_unlock(&dev->physical_device->kgsl.svm.vma_mutex);
+      }
+
       TU_RMV(bo_unmap, dev, bo);
       munmap(bo->map, bo->size);
    }
@@ -1723,6 +1753,33 @@ fail_submit:
    return result;
 }
 
+static void
+kgsl_init_svm_range(uint64_t *base, uint64_t *end)
+{
+   /* Default values */
+   *base = 0x1000000000;
+   *end  = 0x4000000000;
+
+   const char *svm_range_str = os_get_option("TU_KGSL_SVM_RANGE");
+   if (svm_range_str) {
+      sscanf(svm_range_str, "%lx,%lx", base, end);
+      mesa_logi("KGSL SVM range adjustment: [%lx,%lx)\n", *base, *end);
+   }
+}
+
+static void
+kgsl_physical_device_finish(struct tu_physical_device *dev)
+{
+   util_vma_heap_finish(&dev->kgsl.svm.vma);
+   mtx_destroy(&dev->kgsl.svm.vma_mutex);
+
+   close(dev->local_fd);
+   if (dev->kgsl.dma_fd != -1)
+      close(dev->kgsl.dma_fd);
+
+   assert(dev->master_fd == -1);
+}
+
 static VkResult
 kgsl_device_init(struct tu_device *dev)
 {
@@ -1785,6 +1842,7 @@ kgsl_device_check_status(struct tu_device *device)
 static const struct tu_knl kgsl_knl_funcs = {
       .name = "kgsl",
 
+      .physical_device_finish = kgsl_physical_device_finish,
       .device_init = kgsl_device_init,
       .device_finish = kgsl_device_finish,
       .device_get_gpu_timestamp = kgsl_device_get_gpu_timestamp,
@@ -1839,16 +1897,16 @@ tu_knl_kgsl_load(struct tu_instance *instance, int fd)
 
    dma_fd = open(dma_heap_path, O_RDONLY);
    if (dma_fd >= 0) {
-      device->kgsl_dma_type = TU_KGSL_DMA_TYPE_DMAHEAP;
+      device->kgsl.dma_type = TU_KGSL_DMA_TYPE_DMAHEAP;
    } else {
       dma_fd = open(ion_path, O_RDONLY);
       if (dma_fd >= 0) {
          /* ION_IOC_FREE available only for legacy ION */
          struct ion_handle_data free = { .handle = 0 };
          if (safe_ioctl(dma_fd, ION_IOC_FREE, &free) >= 0 || errno != ENOTTY)
-            device->kgsl_dma_type = TU_KGSL_DMA_TYPE_ION_LEGACY;
+            device->kgsl.dma_type = TU_KGSL_DMA_TYPE_ION_LEGACY;
          else
-            device->kgsl_dma_type = TU_KGSL_DMA_TYPE_ION;
+            device->kgsl.dma_type = TU_KGSL_DMA_TYPE_ION;
       } else {
          mesa_logw(
             "Unable to open neither %s nor %s, VK_KHR_external_memory_fd would be "
@@ -1888,7 +1946,7 @@ tu_knl_kgsl_load(struct tu_instance *instance, int fd)
    device->instance = instance;
    device->master_fd = -1;
    device->local_fd = fd;
-   device->kgsl_dma_fd = dma_fd;
+   device->kgsl.dma_fd = dma_fd;
 
    device->dev_id.gpu_id =
       ((info.chip_id >> 24) & 0xff) * 100 +
@@ -1932,6 +1990,11 @@ tu_knl_kgsl_load(struct tu_instance *instance, int fd)
     */
    device->va_start = 0x100000000;
 
+   kgsl_init_svm_range(&device->kgsl.svm.range_base, &device->kgsl.svm.range_end);
+   mtx_init(&device->kgsl.svm.vma_mutex, mtx_plain);
+   util_vma_heap_init(&device->kgsl.svm.vma,
+      device->kgsl.svm.range_base, device->kgsl.svm.range_end);
+   device->kgsl.svm.vma.alloc_high = false;
 
    /* preemption is always supported on kgsl */
    device->has_preemption = true;
