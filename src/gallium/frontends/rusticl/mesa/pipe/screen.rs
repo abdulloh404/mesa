@@ -45,6 +45,11 @@ pub struct PipeScreen(pipe_screen);
 pub const UUID_SIZE: usize = PIPE_UUID_SIZE as usize;
 const LUID_SIZE: usize = PIPE_LUID_SIZE as usize;
 
+#[cfg(not(windows))]
+pub type SharedHandle = u32;
+#[cfg(windows)]
+pub type SharedHandle = std::os::windows::io::RawHandle;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ResourceType {
     Immutable,
@@ -355,7 +360,7 @@ impl PipeScreen {
 
     pub fn resource_import_dmabuf(
         &self,
-        handle: u32,
+        handle: SharedHandle,
         modifier: u64,
         target: pipe_texture_target,
         format: pipe_format,

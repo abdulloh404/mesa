@@ -1075,7 +1075,7 @@ impl MemBase {
         };
 
         let imported_gl_tex = context.import_gl_buffer(
-            export_out.dmabuf_fd as u32,
+            gl_export_manager.handle(),
             export_out.modifier,
             mem_type,
             export_in.target,

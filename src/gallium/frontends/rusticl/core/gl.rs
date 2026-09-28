@@ -10,9 +10,8 @@ use crate::core::memory::*;
 use crate::core::queue::*;
 use crate::core::util::*;
 
-use libc_rust_gen::close;
 #[cfg(not(windows))]
-use libc_rust_gen::dlsym;
+use libc_rust_gen::{close, dlsym};
 use mesa_rust::pipe::context::RWFlags;
 use mesa_rust_gen::pipe_fd_type;
 use rusticl_opencl_gen::*;
@@ -377,7 +376,21 @@ pub struct GLExportManager {
     pub export_out: mesa_glinterop_export_out,
 }
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CloseHandle(handle: *mut c_void) -> i32;
+}
+
 impl GLExportManager {
+    #[cfg(not(windows))]
+    pub fn handle(&self) -> SharedHandle {
+        self.export_out.dmabuf_fd as SharedHandle
+    }
+    #[cfg(windows)]
+    pub fn handle(&self) -> SharedHandle {
+        self.export_out.win32_handle
+    }
     pub fn get_gl_mem_props(&self) -> CLResult<GLMemProps> {
         let pixel_size = if self.is_gl_buffer() {
             1
@@ -437,7 +450,10 @@ impl GLExportManager {
 impl Drop for GLExportManager {
     fn drop(&mut self) {
         unsafe {
+            #[cfg(not(windows))]
             close(self.export_out.dmabuf_fd);
+            #[cfg(windows)]
+            CloseHandle(self.export_out.win32_handle);
         }
     }
 }

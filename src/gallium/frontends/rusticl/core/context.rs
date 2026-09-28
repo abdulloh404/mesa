@@ -17,6 +17,7 @@ use mesa_rust::pipe::context::RWFlags;
 use mesa_rust::pipe::fence::FenceFd;
 use mesa_rust::pipe::resource::*;
 use mesa_rust::pipe::screen::ResourceType;
+use mesa_rust::pipe::screen::SharedHandle;
 use mesa_rust_gen::*;
 use mesa_rust_util::conversion::*;
 use mesa_rust_util::properties::Properties;
@@ -639,7 +640,7 @@ impl Context {
 
     pub fn import_gl_buffer(
         &self,
-        handle: u32,
+        handle: SharedHandle,
         modifier: u64,
         image_type: cl_mem_object_type,
         gl_target: cl_GLenum,
