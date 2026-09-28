@@ -961,7 +961,7 @@ tu_CmdCopyQueryPoolResults(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(tu_cmd_buffer, cmdbuf, commandBuffer);
    VK_FROM_HANDLE(tu_query_pool, pool, queryPool);
    VK_FROM_HANDLE(tu_buffer, buffer, dstBuffer);
-   struct tu_cs *cs = &cmdbuf->cs;
+   struct tu_cs *cs = cmdbuf->state.pass ? &cmdbuf->draw_cs : &cmdbuf->cs;
    assert(firstQuery + queryCount <= pool->size);
 
    switch (pool->vk.query_type) {
@@ -1032,7 +1032,7 @@ template <chip CHIP>
 static void
 emit_reset_query_pool(struct tu_cmd_buffer *cmdbuf, struct tu_query_pool *pool, uint32_t firstQuery, uint32_t queryCount)
 {
-   struct tu_cs *cs = &cmdbuf->cs;
+   struct tu_cs *cs = cmdbuf->state.pass ? &cmdbuf->draw_cs : &cmdbuf->cs;
 
    reset_query_pool<CHIP>(pool, firstQuery, queryCount, [cs](uint64_t result_iova) {
       tu_cs_emit_pkt7(cs, CP_MEM_WRITE, 4);
@@ -1140,14 +1140,14 @@ emit_begin_occlusion_query(struct tu_cmd_buffer *cmdbuf,
        * emitted in emit_end_occlusion_query. We note the use of ZPASS_DONE on
        * the state object, enabling autotuner to optimize its own events.
        */
-      if (!cmdbuf->state.pass) {
+      if (!cmdbuf->state.pass && cmdbuf->device->autotune->uses_sample_count()) {
          tu_cs_emit_pkt7(cs, CP_EVENT_WRITE7, 3);
          tu_cs_emit(cs, CP_EVENT_WRITE7_0(.event = ZPASS_DONE,
                                           .write_sample_count = true,
                                           .sample_count_end_offset = true,
                                           .write_accum_sample_count_diff = true).value);
          tu_cs_emit_qw(cs, begin_iova);
-      } else {
+      } else if (cmdbuf->state.pass) {
          cmdbuf->state.rp.has_zpass_done_sample_count_write_in_rp = true;
       }
    }
@@ -1571,7 +1571,7 @@ emit_end_occlusion_query(struct tu_cmd_buffer *cmdbuf,
        * field, but that will be overwritten by the second ZPASS_DONE which will
        * also handle the diff accumulation.
        */
-      if (!cmdbuf->state.pass) {
+      if (!cmdbuf->state.pass && cmdbuf->device->autotune->uses_sample_count()) {
          tu_cs_emit_pkt7(cs, CP_EVENT_WRITE7, 3);
          tu_cs_emit(cs, CP_EVENT_WRITE7_0(.event = ZPASS_DONE,
                                           .write_sample_count = true).value);

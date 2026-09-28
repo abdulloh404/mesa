@@ -317,6 +317,9 @@ struct tu_autotune {
    /* Returns the optimal tile size divisor for the given CB state. */
    uint32_t get_tile_size_divisor(struct tu_cmd_buffer *cmd_buffer);
 
+   bool uses_sample_count() const;
+
+
    /* Disables preemption latency optimization within the autotuner, this is used when high-priority queues are used to
     * ensure that the autotuner does not interfere with the high-priority queue's performance.
     *

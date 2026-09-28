@@ -1782,6 +1782,12 @@ tu_autotune::cmd_buf_ctx::generate_rp_key(const struct tu_render_pass *pass,
    return key;
 }
 
+bool
+tu_autotune::uses_sample_count() const
+{
+   return !TU_DEBUG(SYSMEM) && enabled && active_config.load().test(metric_flag::SAMPLES);
+}
+
 tu_autotune::render_mode
 tu_autotune::get_optimal_mode(struct tu_cmd_buffer *cmd_buffer, rp_ctx_t *rp_ctx, rp_key_opt key_opt)
 {
