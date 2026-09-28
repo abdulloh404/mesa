@@ -642,6 +642,27 @@ v3dv_write_uniforms_wg_offsets(struct v3dv_cmd_buffer *cmd_buffer,
          cl_aligned_u32(&uniforms, job->cmd_buffer->state.view_index);
          break;
 
+      case QUNIFORM_PATCH_VERTICES_IN: {
+         assert(pipeline->has_tess);
+
+         uint32_t n = pipeline->patch_control_points;
+         if (variant->stage == BROADCOM_SHADER_TESS_EVAL ||
+             variant->stage == BROADCOM_SHADER_TESS_EVAL_BIN) {
+            /* The evaluation shader reads the patch the control shader
+             * produced, so its gl_PatchVerticesIn is the control shader's
+             * output vertex count. Take it from the control shader prog_data,
+             * which the pipeline cache stores and restores, so a cache hit
+             * sees the same value as a fresh compile.
+             */
+            const struct v3dv_shader_variant *tcs_variant =
+               pipeline->shared_data->variants[BROADCOM_SHADER_TESS_CTRL];
+            assert(tcs_variant);
+            n = tcs_variant->prog_data.tcs->vertices_out;
+         }
+         cl_aligned_u32(&uniforms, n);
+         break;
+      }
+
       case QUNIFORM_NUM_WORK_GROUPS:
          assert(job->type == V3DV_JOB_TYPE_GPU_CSD);
          assert(job->csd.wg_count[data] > 0);

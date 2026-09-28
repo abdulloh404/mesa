@@ -2476,6 +2476,47 @@ update_gfx_uniform_state(struct v3dv_cmd_buffer *cmd_buffer)
          v3dv_write_uniforms(cmd_buffer, pipeline, fs_variant);
    }
 
+
+   if (pipeline->has_tess) {
+      const bool has_new_descriptors_tess =
+         has_new_descriptors &&
+         (cmd_buffer->state.dirty_descriptor_stages &
+          (VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
+           VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT));
+
+      const bool has_new_push_constants_tess =
+         has_new_push_constants &&
+         (cmd_buffer->state.dirty_push_constants_stages &
+          (VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
+           VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT));
+
+      const bool needs_tess_update = has_new_viewport ||
+                                     has_new_view_index ||
+                                     has_new_pipeline ||
+                                     has_new_push_constants_tess ||
+                                     has_new_descriptors_tess;
+
+      if (needs_tess_update) {
+         struct v3dv_shader_variant *tcs_variant =
+            pipeline->shared_data->variants[BROADCOM_SHADER_TESS_CTRL];
+         struct v3dv_shader_variant *tcs_bin_variant =
+            pipeline->shared_data->variants[BROADCOM_SHADER_TESS_CTRL_BIN];
+         struct v3dv_shader_variant *tes_variant =
+            pipeline->shared_data->variants[BROADCOM_SHADER_TESS_EVAL];
+         struct v3dv_shader_variant *tes_bin_variant =
+            pipeline->shared_data->variants[BROADCOM_SHADER_TESS_EVAL_BIN];
+
+         cmd_buffer->state.uniforms.tcs =
+            v3dv_write_uniforms(cmd_buffer, pipeline, tcs_variant);
+         cmd_buffer->state.uniforms.tcs_bin =
+            v3dv_write_uniforms(cmd_buffer, pipeline, tcs_bin_variant);
+         cmd_buffer->state.uniforms.tes =
+            v3dv_write_uniforms(cmd_buffer, pipeline, tes_variant);
+         cmd_buffer->state.uniforms.tes_bin =
+            v3dv_write_uniforms(cmd_buffer, pipeline, tes_bin_variant);
+      }
+   }
+
    /* VK_SHADER_STAGE_GEOMETRY_BIT */
    if (pipeline->has_gs) {
       const bool has_new_descriptors_gs =
@@ -3171,6 +3212,19 @@ v3dv_CmdDraw(VkCommandBuffer commandBuffer,
    info.instance_count = instanceCount;
    info.first_instance = firstInstance;
    info.first_vertex = firstVertex;
+
+
+   const uint32_t max_tess_instances = 1 << 15;
+   struct v3dv_pipeline *pipeline = cmd_buffer->state.gfx.pipeline;
+   if (pipeline && pipeline->has_tess) {
+      while (info.instance_count > max_tess_instances) {
+         struct v3dv_draw_info chunk = info;
+         chunk.instance_count = max_tess_instances;
+         cmd_buffer_draw(cmd_buffer, &chunk);
+         info.instance_count -= chunk.instance_count;
+         info.first_instance += chunk.instance_count;
+      }
+   }
 
    cmd_buffer_draw(cmd_buffer, &info);
 }

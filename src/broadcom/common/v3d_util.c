@@ -226,9 +226,51 @@ v3d_translate_pipe_swizzle(enum pipe_swizzle swizzle)
    }
 }
 
-/* Translates a pipe primitive type to a hw value we can use in the various
- * draw packets.
- */
+uint32_t
+v3d_hw_prim_type_patches(uint32_t patch_control_points)
+{
+   assert(patch_control_points >= 1 && patch_control_points <= 32);
+   /* Translates a pipe primitive type to a hw value we can use in draw packets.
+    * Indexed Prim List(OPCode32) from v3d_packet.xml :
+    * field name: mode  | type  | length | enable primitive restart | index offest
+    * Offset:     [0:6) | [6:8) | [8:39) | [39:40)                  | [40:72)
+    * type  :     prim  | uint  | uint   | bool                     | uint
+    * Indexed draw packets only carry a six-bit primitive mode.
+    * if(mode[5] = 0)
+    *     then decoding(PrimitiveType(mode[0:4]));
+    * else if (mode [5] =1 )
+    *     then decoding(PatchControlPoint(mode[0:4]));
+    *
+    * -1 looks bias for bit packing.
+    *
+    * if (mode[5]):
+    *     looks following this:
+    *         PatchControlPoints = low + 1; (encoding bias)
+    *         Patches =  floor (96/PatchControlPoints);
+    *         Invocations = patch * stage {bin, render} * num_vertex
+    *         Invocations = Patches * 6 ;
+    *
+    * tested:
+    *         low:   0   1   2   3   4   5 ....  31
+    *         pcp:   1   2   3   4   5   6 ....  32
+    *       patch:  96  48  32  24  19  16 ....   3
+    *      invoke: 576 288 192 144 114  96 ....  18
+    *
+    * else:
+    *     low / primitive / indices / invocate
+    *      0   points         96        576
+    *      1   lines          48        288
+    *      2   line_loop      96        576
+    *      3   line_strip     95        570
+    *      4   tri_list       32        192
+    *      5   tri_strip      94        564
+    *      6   tri_fan        94        564
+    *      7   HANG AND DEAD.
+    *      .   ... .
+    */
+   return (1u<<5) | (patch_control_points - 1);
+}
+
 uint32_t
 v3d_hw_prim_type(enum mesa_prim prim_type)
 {

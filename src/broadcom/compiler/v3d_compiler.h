@@ -315,6 +315,9 @@ enum quniform_contents {
         QUNIFORM_BLEND_CONSTANT_G,
         QUNIFORM_BLEND_CONSTANT_B,
         QUNIFORM_BLEND_CONSTANT_A,
+
+
+        QUNIFORM_PATCH_VERTICES_IN,
 };
 
 static inline uint32_t v3d_unit_data_create(uint32_t unit, uint32_t value)
@@ -431,10 +434,46 @@ struct v3d_fs_key {
         bool has_gs;
 };
 
+
+#define V3D_TCS_PATCH_ID_ROW   6
+#define V3D_TCS_PATCH_USER_ROW 7
+
+struct v3d_tcs_key {
+        struct v3d_key base;
+
+        /* Per-vertex TCS output slots stored in VPM.
+         * Each elem is varying location + component.
+         * Start with input_slots from the matching TES variant,
+         * then add TCS outputs read back by TCS.
+         */
+
+        struct v3d_varying_slot used_outputs[V3D_MAX_ANY_STAGE_INPUTS];
+
+        /* Number of valid entries in used_outputs. */
+        uint8_t num_used_outputs;
+
+        bool is_coord;
+};
+
+struct v3d_tes_key {
+        struct v3d_key base;
+
+        struct v3d_varying_slot used_outputs[V3D_MAX_ANY_STAGE_INPUTS];
+        uint8_t num_used_outputs;
+
+        bool is_coord;
+
+        /* Whether the TES writes the per-vertex PointSize built-in. */
+        bool per_vertex_point_size;
+};
+
 struct v3d_gs_key {
         struct v3d_key base;
 
-        struct v3d_varying_slot used_outputs[V3D_MAX_FS_INPUTS];
+        /* The next stage's complete input_slots array is copied here, and the
+         * v3d_program.c STATIC_ASSERT requires matching array extents.
+         */
+        struct v3d_varying_slot used_outputs[V3D_MAX_ANY_STAGE_INPUTS];
         uint8_t num_used_outputs;
 
         bool is_coord;
@@ -774,6 +813,8 @@ struct v3d_compile {
         struct qreg payload_w, payload_w_centroid, payload_z;
 
         struct qreg cs_payload[2];
+
+
         struct qreg cs_shared_offset;
         int local_invocation_index_bits;
 
@@ -835,8 +876,11 @@ struct v3d_compile {
          *
          * This includes those that aren't part of the VPM varyings, like
          * point/line coordinates.
+         *
+         * The VS, TCS, TES, GS, and FS setup paths share this array, so its
+         * extent must cover the largest stage.
          */
-        struct v3d_varying_slot input_slots[V3D_MAX_FS_INPUTS];
+        struct v3d_varying_slot input_slots[V3D_MAX_ANY_STAGE_INPUTS];
 
         /**
          * An entry per outputs[] in the VS indicating what the VARYING_SLOT_*
@@ -849,7 +893,12 @@ struct v3d_compile {
         struct v3d_key *key;
         struct v3d_fs_key *fs_key;
         struct v3d_gs_key *gs_key;
+        struct v3d_tcs_key *tcs_key;
+        struct v3d_tes_key *tes_key;
         struct v3d_vs_key *vs_key;
+
+
+        uint32_t tcs_patch_output_size;
 
         /* Live ranges of temps. */
         int *temp_start, *temp_end;
@@ -992,6 +1041,91 @@ struct v3d_vs_prog_data {
         int32_t driver_location_map[V3D_MAX_VS_INPUTS];
 };
 
+struct v3d_tcs_prog_data {
+        /* Common compiled shader data: uniforms, threading, spills, and
+         * resource access flags.
+         */
+        struct v3d_prog_data base;
+
+        /* Whether the program reads gl_PrimitiveID. */
+        bool uses_pid;
+
+        /* Tcs shader output-vertices, wired to tes's gl_PatchVerticesIn uniform.*/
+        uint8_t vertices_out;
+
+
+        /* Tessellation execution modes from this stage. Pipeline setup
+         * resolves the final values in TES before emitting common params.
+         */
+        uint8_t tess_mode;
+        uint8_t tess_spacing;
+        bool tess_ccw;
+        bool tess_point_mode;
+
+
+
+
+        /* Per-vertex inputs, stored as varying location/component slots.
+         * Used to select the VPM outputs retained by the previous stage.
+         */
+        uint8_t num_inputs;
+        struct v3d_varying_slot input_slots[V3D_MAX_ANY_STAGE_INPUTS];
+
+        /* Output segment size in 8-dword VPM sectors for the selected
+         * packing width.
+         */
+        uint32_t vpm_output_size;
+
+
+        /* Per-patch data depth in 8-dword columns. Zero encodes 16. */
+        uint8_t patch_data_column_depth;
+
+
+        /* VPM output packing width: 16, 8, 4, or 1 lanes. */
+        uint8_t simd_width;
+};
+
+struct v3d_tes_prog_data {
+        /* Common compiled shader data: uniforms, threading, spills, and
+         * resource access flags.
+         */
+        struct v3d_prog_data base;
+
+        /* Whether the program reads gl_PrimitiveID. */
+        bool uses_pid;
+
+
+        /* Tessellation execution modes from this stage. Pipeline setup
+         * resolves the final values here before emitting common params.
+         */
+        uint8_t tess_mode;
+        uint8_t tess_spacing;
+        bool tess_ccw;
+        bool tess_point_mode;
+
+
+
+
+        /* Per-vertex inputs, stored as varying location/component slots.
+         * Used to select the VPM outputs retained from TCS.
+         */
+        uint8_t num_inputs;
+        struct v3d_varying_slot input_slots[V3D_MAX_ANY_STAGE_INPUTS];
+
+
+        /* Output segment size in 8-dword VPM sectors for the selected
+         * packing width.
+         */
+        uint32_t vpm_output_size;
+
+
+        /* VPM output packing width: 16, 8, 4, or 1 lanes. */
+        uint8_t simd_width;
+
+        /* TES writes gl_PointSize into the final shaded vertex data. */
+        bool writes_psiz;
+};
+
 struct v3d_gs_prog_data {
         struct v3d_prog_data base;
 
@@ -1003,7 +1137,7 @@ struct v3d_gs_prog_data {
 
         /* Number of inputs */
         uint8_t num_inputs;
-        struct v3d_varying_slot input_slots[V3D_MAX_GS_INPUTS];
+        struct v3d_varying_slot input_slots[V3D_MAX_ANY_STAGE_INPUTS];
 
         /* Total number of components written, for the shader state record. */
         uint32_t vpm_output_size;
@@ -1030,7 +1164,7 @@ struct v3d_fs_prog_data {
         /* Whether the program reads gl_PrimitiveID */
         bool uses_pid;
 
-        struct v3d_varying_slot input_slots[V3D_MAX_FS_INPUTS];
+        struct v3d_varying_slot input_slots[V3D_MAX_ANY_STAGE_INPUTS];
 
         /* Array of flat shade flags.
          *
@@ -1074,14 +1208,26 @@ struct vpm_config {
    uint32_t Gv;
    uint32_t Ve;
    uint32_t gs_width;
+
+
+   uint32_t Tbg_min_tcs_segs;
+   uint32_t Tbg_min_patch_segs;
+   uint32_t Tpg_max_patches;
+   uint32_t Tpg_max_tcs_segs;
+   uint32_t Tpg_min_tes_segs;
 };
 
 bool
 v3d_compute_vpm_config(struct v3d_device_info *devinfo,
                        struct v3d_vs_prog_data *vs_bin,
                        struct v3d_vs_prog_data *vs,
+                       struct v3d_tcs_prog_data *tcs_bin,
+                       struct v3d_tcs_prog_data *tcs,
+                       struct v3d_tes_prog_data *tes_bin,
+                       struct v3d_tes_prog_data *tes,
                        struct v3d_gs_prog_data *gs_bin,
                        struct v3d_gs_prog_data *gs,
+                       uint32_t patch_control_points,
                        struct vpm_config *vpm_cfg_bin,
                        struct vpm_config *vpm_cfg);
 void
@@ -1387,6 +1533,8 @@ VIR_A_ALU2(VADD)
 VIR_A_ALU2(VSUB)
 VIR_A_NODST_2(STVPMV)
 VIR_A_NODST_2(STVPMD)
+VIR_A_NODST_2(STVPMP)
+VIR_A_ALU1(LDVPMP)
 VIR_A_ALU1(NOT)
 VIR_A_ALU1(NEG)
 VIR_A_ALU1(FLAPUSH)

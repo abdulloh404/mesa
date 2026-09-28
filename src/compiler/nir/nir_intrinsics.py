@@ -2457,6 +2457,10 @@ load("tlb_color_brcm", [1], [BASE, COMPONENT], [])
 # BASE = sample index
 store("tlb_sample_color_v3d", [1], [BASE, COMPONENT, SRC_TYPE], [])
 
+# FIXME: Temporary V3D intrinsic for TCS per-patch VPM stores.
+# BASE is the VPM row.
+store("vpm_patch_v3d", [], [BASE])
+
 # V3D-specific intrinsic to load the number of layers attached to
 # the target framebuffer
 intrinsic("load_fb_layers_v3d", dest_comp=1, flags=[CAN_ELIMINATE, CAN_REORDER])

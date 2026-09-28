@@ -2307,6 +2307,104 @@ v3dX(cmd_buffer_execute_inside_pass)(struct v3dv_cmd_buffer *primary,
       v3dv_merge_barrier_state(&primary->state.barrier, &pending_barrier);
 }
 
+static uint8_t
+v3d_tess_type(uint8_t tess_mode)
+{
+   switch (tess_mode) {
+   case TESS_PRIMITIVE_TRIANGLES:
+      return TESSELLATION_TYPE_TRIANGLE;
+   case TESS_PRIMITIVE_QUADS:
+      return TESSELLATION_TYPE_QUADS;
+   case TESS_PRIMITIVE_ISOLINES:
+      return TESSELLATION_TYPE_ISOLINES;
+   case TESS_PRIMITIVE_UNSPECIFIED:
+
+      return TESSELLATION_TYPE_TRIANGLE;
+   default:
+      UNREACHABLE("Invalid tessellation mode");
+   }
+}
+
+static uint8_t
+v3d_tess_spacing(uint8_t spacing)
+{
+   switch (spacing) {
+   case TESS_SPACING_EQUAL:
+      return TESSELLATION_EDGE_SPACING_EVEN;
+   case TESS_SPACING_FRACTIONAL_ODD:
+      return TESSELLATION_EDGE_SPACING_FRACTIONAL_ODD;
+   case TESS_SPACING_FRACTIONAL_EVEN:
+      return TESSELLATION_EDGE_SPACING_FRACTIONAL_EVEN;
+   case TESS_SPACING_UNSPECIFIED:
+      return TESSELLATION_EDGE_SPACING_EVEN;
+   default:
+      UNREACHABLE("Invalid tessellation spacing");
+   }
+}
+
+static void
+emit_tess_shader_state_record(struct v3dv_job *job,
+                              struct v3dv_bo *assembly_bo,
+                              struct v3dv_shader_variant *tcs_bin,
+                              struct v3dv_cl_reloc tcs_bin_uniforms,
+                              struct v3dv_shader_variant *tcs,
+                              struct v3dv_cl_reloc tcs_render_uniforms,
+                              struct v3dv_shader_variant *tes_bin,
+                              struct v3dv_cl_reloc tes_bin_uniforms,
+                              struct v3dv_shader_variant *tes,
+                              struct v3dv_cl_reloc tes_render_uniforms)
+{
+   cl_emit(&job->indirect, TESSELLATION_SHADER_STATE_RECORD, shader) {
+      shader.tessellation_bin_mode_control_shader_code_address =
+         v3dv_cl_address(assembly_bo, tcs_bin->assembly_offset);
+      shader.tessellation_bin_mode_control_shader_4_way_threadable =
+         tcs_bin->prog_data.tcs->base.threads == 4;
+      shader.tessellation_bin_mode_control_shader_start_in_final_thread_section =
+         tcs_bin->prog_data.tcs->base.single_seg;
+#if V3D_VERSION <= 42
+      shader.tessellation_bin_mode_control_shader_propagate_nans = true;
+#endif
+      shader.tessellation_bin_mode_control_shader_uniforms_address =
+         tcs_bin_uniforms;
+
+      shader.tessellation_render_mode_control_shader_code_address =
+         v3dv_cl_address(assembly_bo, tcs->assembly_offset);
+      shader.tessellation_render_mode_control_shader_4_way_threadable =
+         tcs->prog_data.tcs->base.threads == 4;
+      shader.tessellation_render_mode_control_shader_start_in_final_thread_section =
+         tcs->prog_data.tcs->base.single_seg;
+#if V3D_VERSION <= 42
+      shader.tessellation_render_mode_control_shader_propagate_nans = true;
+#endif
+      shader.tessellation_render_mode_control_shader_uniforms_address =
+         tcs_render_uniforms;
+
+      shader.tessellation_bin_mode_evaluation_shader_code_address =
+         v3dv_cl_address(assembly_bo, tes_bin->assembly_offset);
+      shader.tessellation_bin_mode_evaluation_shader_4_way_threadable =
+         tes_bin->prog_data.tes->base.threads == 4;
+      shader.tessellation_bin_mode_evaluation_shader_start_in_final_thread_section =
+         tes_bin->prog_data.tes->base.single_seg;
+#if V3D_VERSION <= 42
+      shader.tessellation_bin_mode_evaluation_shader_propagate_nans = true;
+#endif
+      shader.tessellation_bin_mode_evaluation_shader_uniforms_address =
+         tes_bin_uniforms;
+
+      shader.tessellation_render_mode_evaluation_shader_code_address =
+         v3dv_cl_address(assembly_bo, tes->assembly_offset);
+      shader.tessellation_render_mode_evaluation_shader_4_way_threadable =
+         tes->prog_data.tes->base.threads == 4;
+      shader.tessellation_render_mode_evaluation_shader_start_in_final_thread_section =
+         tes->prog_data.tes->base.single_seg;
+#if V3D_VERSION <= 42
+      shader.tessellation_render_mode_evaluation_shader_propagate_nans = true;
+#endif
+      shader.tessellation_render_mode_evaluation_shader_uniforms_address =
+         tes_render_uniforms;
+   }
+}
+
 static void
 emit_gs_shader_state_record(struct v3dv_job *job,
                             struct v3dv_bo *assembly_bo,
@@ -2359,15 +2457,21 @@ v3d_gs_output_primitive(enum mesa_prim prim_type)
 
 static void
 emit_tes_gs_common_params(struct v3dv_job *job,
+                          uint8_t tess_type,
+                          bool tess_point_mode,
+                          uint8_t tess_spacing,
+                          bool tess_clockwise,
+                          uint8_t tess_invocations,
                           uint8_t gs_out_prim_type,
                           uint8_t gs_num_invocations)
 {
    cl_emit(&job->indirect, TESSELLATION_GEOMETRY_COMMON_PARAMS, shader) {
-      shader.tessellation_type = TESSELLATION_TYPE_TRIANGLE;
-      shader.tessellation_point_mode = false;
-      shader.tessellation_edge_spacing = TESSELLATION_EDGE_SPACING_EVEN;
-      shader.tessellation_clockwise = true;
-      shader.tessellation_invocations = 1;
+      shader.tessellation_type = tess_type;
+      shader.tessellation_point_mode = tess_point_mode;
+      shader.tessellation_edge_spacing = tess_spacing;
+      shader.tessellation_clockwise = tess_clockwise;
+
+      shader.tessellation_invocations = tess_invocations & 0x1F;
 
       shader.geometry_shader_output_format =
          v3d_gs_output_primitive(gs_out_prim_type);
@@ -2393,13 +2497,13 @@ simd_width_to_gs_pack_mode(uint32_t width)
 }
 
 static void
-emit_tes_gs_shader_params(struct v3dv_job *job,
-                          uint32_t gs_simd,
-                          uint32_t gs_vpm_output_size,
-                          uint32_t gs_max_vpm_input_size_per_batch)
+emit_gs_shader_params(struct v3dv_job *job,
+                      uint32_t gs_simd,
+                      uint32_t gs_vpm_output_size,
+                      uint32_t gs_max_vpm_input_size_per_batch)
 {
    cl_emit(&job->indirect, TESSELLATION_GEOMETRY_SHADER_PARAMS, shader) {
-      shader.tcs_batch_flush_mode = V3D_TCS_FLUSH_MODE_FULLY_PACKED;
+      shader.tcs_batch_flush_mode = V3D_TCS_FLUSH_MODE_SINGLE_PATCH;
       shader.per_patch_data_column_depth = 1;
       shader.tcs_output_segment_size_in_sectors = 1;
       shader.tcs_output_segment_pack_mode = V3D_PACK_MODE_16_WAY;
@@ -2416,6 +2520,52 @@ emit_tes_gs_shader_params(struct v3dv_job *job,
       shader.tpg_max_vertex_segments_per_tes_batch = 0;
       shader.tpg_max_tcs_output_segments_per_tes_batch = 1;
       shader.tpg_min_tes_output_segments_required_in_play = 1;
+      shader.gbg_max_tes_output_vertex_segments_per_gs_batch =
+         gs_max_vpm_input_size_per_batch;
+      shader.gbg_min_gs_output_segments_required_in_play = 1;
+   }
+}
+
+static void
+emit_tes_gs_shader_params(struct v3dv_job *job,
+                          uint32_t tcs_vpm_output_size,
+                          uint32_t tcs_simd,
+                          uint8_t patch_column_depth,
+                          uint32_t tes_vpm_output_size,
+                          uint32_t tes_simd,
+                          uint32_t gs_simd,
+                          uint32_t gs_vpm_output_size,
+                          uint32_t gs_max_vpm_input_size_per_batch,
+                          const struct vpm_config *vpm_cfg)
+{
+   cl_emit(&job->indirect, TESSELLATION_GEOMETRY_SHADER_PARAMS, shader) {
+
+      shader.tcs_batch_flush_mode = V3D_TCS_FLUSH_MODE_SINGLE_PATCH;
+
+      shader.per_patch_data_column_depth = patch_column_depth;
+      shader.tcs_output_segment_size_in_sectors = MAX2(tcs_vpm_output_size, 1);
+      shader.tcs_output_segment_pack_mode =
+         simd_width_to_gs_pack_mode(MAX2(tcs_simd, 1));
+      shader.tes_output_segment_size_in_sectors = MAX2(tes_vpm_output_size, 1);
+      shader.tes_output_segment_pack_mode =
+         simd_width_to_gs_pack_mode(MAX2(tes_simd, 1));
+      shader.gs_output_segment_size_in_sectors = MAX2(gs_vpm_output_size, 1);
+      shader.gs_output_segment_pack_mode =
+         simd_width_to_gs_pack_mode(MAX2(gs_simd, 1));
+
+      shader.tbg_max_patches_per_tcs_batch = 1;
+      shader.tbg_max_extra_vertex_segs_for_patches_after_first = 3;
+      shader.tbg_min_tcs_output_segments_required_in_play =
+         vpm_cfg->Tbg_min_tcs_segs;
+      shader.tbg_min_per_patch_data_segments_required_in_play =
+         vpm_cfg->Tbg_min_patch_segs;
+      shader.tpg_max_patches_per_tes_batch =
+         vpm_cfg->Tpg_max_patches;
+      shader.tpg_max_vertex_segments_per_tes_batch = 3;
+      shader.tpg_max_tcs_output_segments_per_tes_batch =
+         vpm_cfg->Tpg_max_tcs_segs;
+      shader.tpg_min_tes_output_segments_required_in_play =
+         vpm_cfg->Tpg_min_tes_segs;
       shader.gbg_max_tes_output_vertex_segments_per_gs_batch =
          gs_max_vpm_input_size_per_batch;
       shader.gbg_min_gs_output_segments_required_in_play = 1;
@@ -2458,10 +2608,45 @@ v3dX(cmd_buffer_emit_gl_shader_state)(struct v3dv_cmd_buffer *cmd_buffer)
       prog_data_gs_bin = gs_bin_variant->prog_data.gs;
    }
 
+   struct v3dv_shader_variant *tcs_variant = NULL;
+   struct v3dv_shader_variant *tcs_bin_variant = NULL;
+   struct v3dv_shader_variant *tes_variant = NULL;
+   struct v3dv_shader_variant *tes_bin_variant = NULL;
+   struct v3d_tcs_prog_data *prog_data_tcs = NULL;
+   struct v3d_tcs_prog_data *prog_data_tcs_bin = NULL;
+   struct v3d_tes_prog_data *prog_data_tes = NULL;
+   struct v3d_tes_prog_data *prog_data_tes_bin = NULL;
+   if (pipeline->has_tess) {
+      tcs_variant =
+         pipeline->shared_data->variants[BROADCOM_SHADER_TESS_CTRL];
+      prog_data_tcs = tcs_variant->prog_data.tcs;
+      tcs_bin_variant =
+         pipeline->shared_data->variants[BROADCOM_SHADER_TESS_CTRL_BIN];
+      prog_data_tcs_bin = tcs_bin_variant->prog_data.tcs;
+
+      tes_variant =
+         pipeline->shared_data->variants[BROADCOM_SHADER_TESS_EVAL];
+      prog_data_tes = tes_variant->prog_data.tes;
+      tes_bin_variant =
+         pipeline->shared_data->variants[BROADCOM_SHADER_TESS_EVAL_BIN];
+      prog_data_tes_bin = tes_bin_variant->prog_data.tes;
+   }
+
+   const bool tess_uses_pid =
+      pipeline->has_tess &&
+      (prog_data_tcs_bin->uses_pid || prog_data_tcs->uses_pid ||
+       prog_data_tes_bin->uses_pid || prog_data_tes->uses_pid);
+
    /* Update the cache dirty flag based on the shader progs data */
    job->tmu_dirty_rcl |= prog_data_vs_bin->base.tmu_dirty_rcl;
    job->tmu_dirty_rcl |= prog_data_vs->base.tmu_dirty_rcl;
    job->tmu_dirty_rcl |= prog_data_fs->base.tmu_dirty_rcl;
+   if (pipeline->has_tess) {
+      job->tmu_dirty_rcl |= prog_data_tcs_bin->base.tmu_dirty_rcl;
+      job->tmu_dirty_rcl |= prog_data_tcs->base.tmu_dirty_rcl;
+      job->tmu_dirty_rcl |= prog_data_tes_bin->base.tmu_dirty_rcl;
+      job->tmu_dirty_rcl |= prog_data_tes->base.tmu_dirty_rcl;
+   }
    if (pipeline->has_gs) {
       job->tmu_dirty_rcl |= prog_data_gs_bin->base.tmu_dirty_rcl;
       job->tmu_dirty_rcl |= prog_data_gs->base.tmu_dirty_rcl;
@@ -2479,11 +2664,20 @@ v3dX(cmd_buffer_emit_gl_shader_state)(struct v3dv_cmd_buffer *cmd_buffer)
    }
 #endif
 
-   if (pipeline->has_gs) {
+   if (pipeline->has_tess) {
       shader_state_record_length +=
-         cl_packet_length(GEOMETRY_SHADER_STATE_RECORD) +
+         cl_packet_length(TESSELLATION_SHADER_STATE_RECORD);
+   }
+
+   if (pipeline->has_gs || pipeline->has_tess) {
+      shader_state_record_length +=
          cl_packet_length(TESSELLATION_GEOMETRY_COMMON_PARAMS) +
          2 * cl_packet_length(TESSELLATION_GEOMETRY_SHADER_PARAMS);
+   }
+
+   if (pipeline->has_gs) {
+      shader_state_record_length +=
+         cl_packet_length(GEOMETRY_SHADER_STATE_RECORD);
    }
 
    uint32_t shader_rec_offset =
@@ -2496,6 +2690,7 @@ v3dX(cmd_buffer_emit_gl_shader_state)(struct v3dv_cmd_buffer *cmd_buffer)
 
    struct v3dv_bo *assembly_bo = pipeline->shared_data->assembly_bo;
 
+
    if (pipeline->has_gs) {
       emit_gs_shader_state_record(job,
                                   assembly_bo,
@@ -2503,20 +2698,103 @@ v3dX(cmd_buffer_emit_gl_shader_state)(struct v3dv_cmd_buffer *cmd_buffer)
                                   cmd_buffer->state.uniforms.gs_bin,
                                   gs_variant,
                                   cmd_buffer->state.uniforms.gs);
+   }
+
+   if (pipeline->has_tess) {
+      emit_tess_shader_state_record(job,
+                                    assembly_bo,
+                                    tcs_bin_variant,
+                                    cmd_buffer->state.uniforms.tcs_bin,
+                                    tcs_variant,
+                                    cmd_buffer->state.uniforms.tcs,
+                                    tes_bin_variant,
+                                    cmd_buffer->state.uniforms.tes_bin,
+                                    tes_variant,
+                                    cmd_buffer->state.uniforms.tes);
+   }
+
+   if (pipeline->has_gs || pipeline->has_tess) {
+      uint8_t tess_type = TESSELLATION_TYPE_TRIANGLE;
+      bool tess_point_mode = false;
+      uint8_t tess_spacing = TESSELLATION_EDGE_SPACING_EVEN;
+      bool tess_clockwise = true;
+      uint8_t tess_invocations = 1;
+      if (pipeline->has_tess) {
+         tess_type = v3d_tess_type(prog_data_tes->tess_mode);
+         tess_point_mode = prog_data_tes->tess_point_mode;
+         tess_spacing = v3d_tess_spacing(prog_data_tes->tess_spacing);
+
+         tess_clockwise = !prog_data_tes->tess_ccw;
+         /* The packet bit follows the GL-style lower-left orientation: the
+          * CTS winding group passes for both domain origins with this
+          * mapping on V3D 7.1, so the Vulkan-default upper-left origin is
+          * the one that inverts the winding the shader declared.
+          */
+         if (pipeline->tess_domain_origin ==
+             VK_TESSELLATION_DOMAIN_ORIGIN_UPPER_LEFT)
+            tess_clockwise = !tess_clockwise;
+         tess_invocations = prog_data_tcs->vertices_out;
+         if (tess_invocations == 32)
+            tess_invocations = 0;
+      }
+
+
+      uint8_t gs_out_prim = MESA_PRIM_POINTS;
+      uint8_t gs_invocations = 1;
+      if (pipeline->has_gs) {
+         gs_out_prim = prog_data_gs->out_prim_type;
+         gs_invocations = prog_data_gs->num_invocations;
+      }
 
       emit_tes_gs_common_params(job,
-                                prog_data_gs->out_prim_type,
-                                prog_data_gs->num_invocations);
+                                tess_type,
+                                tess_point_mode,
+                                tess_spacing,
+                                tess_clockwise,
+                                tess_invocations,
+                                gs_out_prim,
+                                gs_invocations);
 
-      emit_tes_gs_shader_params(job,
-                                pipeline->vpm_cfg_bin.gs_width,
-                                pipeline->vpm_cfg_bin.Gd,
-                                pipeline->vpm_cfg_bin.Gv);
+      if (pipeline->has_tess) {
+         uint32_t gs_simd =
+            pipeline->has_gs ? pipeline->vpm_cfg_bin.gs_width : 16;
+         uint32_t gs_out = pipeline->has_gs ? pipeline->vpm_cfg_bin.Gd : 1;
+         uint32_t gbg = pipeline->has_gs ? pipeline->vpm_cfg_bin.Gv : 1;
 
-      emit_tes_gs_shader_params(job,
-                                pipeline->vpm_cfg.gs_width,
-                                pipeline->vpm_cfg.Gd,
-                                pipeline->vpm_cfg.Gv);
+         emit_tes_gs_shader_params(
+            job,
+            prog_data_tcs_bin->vpm_output_size,
+            prog_data_tcs_bin->simd_width,
+            prog_data_tcs_bin->patch_data_column_depth,
+            prog_data_tes_bin->vpm_output_size,
+            prog_data_tes_bin->simd_width,
+            gs_simd, gs_out, gbg,
+            &pipeline->vpm_cfg_bin);
+
+         gs_simd = pipeline->has_gs ? pipeline->vpm_cfg.gs_width : 16;
+         gs_out = pipeline->has_gs ? pipeline->vpm_cfg.Gd : 1;
+         gbg = pipeline->has_gs ? pipeline->vpm_cfg.Gv : 1;
+
+         emit_tes_gs_shader_params(
+            job,
+            prog_data_tcs->vpm_output_size,
+            prog_data_tcs->simd_width,
+            prog_data_tcs->patch_data_column_depth,
+            prog_data_tes->vpm_output_size,
+            prog_data_tes->simd_width,
+            gs_simd, gs_out, gbg,
+            &pipeline->vpm_cfg);
+      } else {
+         assert(pipeline->has_gs);
+         emit_gs_shader_params(job,
+                               pipeline->vpm_cfg_bin.gs_width,
+                               pipeline->vpm_cfg_bin.Gd,
+                               pipeline->vpm_cfg_bin.Gv);
+         emit_gs_shader_params(job,
+                               pipeline->vpm_cfg.gs_width,
+                               pipeline->vpm_cfg.Gd,
+                               pipeline->vpm_cfg.Gv);
+      }
    }
 
 #if V3D_VERSION == 42
@@ -2544,7 +2822,9 @@ v3dX(cmd_buffer_emit_gl_shader_state)(struct v3dv_cmd_buffer *cmd_buffer)
          shader.vertex_shader_uniforms_address = cmd_buffer->state.uniforms.vs;
          shader.fragment_shader_uniforms_address = cmd_buffer->state.uniforms.fs;
          shader.any_shader_reads_hardware_written_primitive_id =
-            (pipeline->has_gs && prog_data_gs->uses_pid) || prog_data_fs->uses_pid;
+            tess_uses_pid ||
+            (pipeline->has_gs && prog_data_gs->uses_pid) ||
+            prog_data_fs->uses_pid;
          shader.insert_primitive_id_as_first_varying_to_fragment_shader =
             !pipeline->has_gs && prog_data_fs->uses_pid;
       }
@@ -2580,7 +2860,9 @@ v3dX(cmd_buffer_emit_gl_shader_state)(struct v3dv_cmd_buffer *cmd_buffer)
    #endif
 
          shader.any_shader_reads_hardware_written_primitive_id =
-            (pipeline->has_gs && prog_data_gs->uses_pid) || prog_data_fs->uses_pid;
+            tess_uses_pid ||
+            (pipeline->has_gs && prog_data_gs->uses_pid) ||
+            prog_data_fs->uses_pid;
          shader.insert_primitive_id_as_first_varying_to_fragment_shader =
             !pipeline->has_gs && prog_data_fs->uses_pid;
       }
@@ -2687,7 +2969,18 @@ v3dX(cmd_buffer_emit_gl_shader_state)(struct v3dv_cmd_buffer *cmd_buffer)
                                     cl_packet_length(GL_SHADER_STATE));
    v3dv_return_if_oom(cmd_buffer, NULL);
 
-   if (pipeline->has_gs) {
+
+   if (pipeline->has_tess && pipeline->has_gs) {
+      cl_emit(&job->bcl, GL_SHADER_STATE_INCLUDING_TS_GS, state) {
+         state.address = v3dv_cl_address(job->indirect.bo, shader_rec_offset);
+         state.number_of_attribute_arrays = num_elements_to_emit;
+      }
+   } else if (pipeline->has_tess) {
+      cl_emit(&job->bcl, GL_SHADER_STATE_INCLUDING_TS, state) {
+         state.address = v3dv_cl_address(job->indirect.bo, shader_rec_offset);
+         state.number_of_attribute_arrays = num_elements_to_emit;
+      }
+   } else if (pipeline->has_gs) {
       cl_emit(&job->bcl, GL_SHADER_STATE_INCLUDING_GS, state) {
          state.address = v3dv_cl_address(job->indirect.bo, shader_rec_offset);
          state.number_of_attribute_arrays = num_elements_to_emit;
@@ -2711,6 +3004,21 @@ v3dX(cmd_buffer_emit_gl_shader_state)(struct v3dv_cmd_buffer *cmd_buffer)
    cmd_buffer->state.dirty_push_constants_stages &= ~VK_SHADER_STAGE_ALL_GRAPHICS;
 }
 
+static uint32_t
+v3dv_pipeline_primitive(const struct v3dv_pipeline * pipeline,
+                        VkPrimitiveTopology vk_prim)
+{
+   if (pipeline->has_tess) {
+      /* If pipeline has tessellation stage, primitive type is evaluated
+       * on tes stage, so it must be patch-list.
+       */
+      assert(vk_prim == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST);
+      return v3d_hw_prim_type_patches(pipeline->patch_control_points);
+   }
+
+   return v3d_hw_prim_type(vk_topology_to_mesa(vk_prim));
+}
+
 void
 v3dX(cmd_buffer_emit_draw)(struct v3dv_cmd_buffer *cmd_buffer,
                            struct v3dv_draw_info *info)
@@ -2719,7 +3027,9 @@ v3dX(cmd_buffer_emit_draw)(struct v3dv_cmd_buffer *cmd_buffer,
    assert(job);
    const struct vk_dynamic_graphics_state *dyn =
       &cmd_buffer->vk.dynamic_graphics_state;
-   uint32_t hw_prim_type = v3dv_pipeline_primitive(dyn->ia.primitive_topology);
+   uint32_t hw_prim_type = v3dv_pipeline_primitive(
+                                      cmd_buffer->state.gfx.pipeline,
+                                      dyn->ia.primitive_topology);
 
    if (info->first_instance > 0) {
       v3dv_cl_ensure_space_with_branch(
@@ -2796,7 +3106,10 @@ v3dX(cmd_buffer_emit_draw_indexed)(struct v3dv_cmd_buffer *cmd_buffer,
 
    const struct vk_dynamic_graphics_state *dyn =
       &cmd_buffer->vk.dynamic_graphics_state;
-   uint32_t hw_prim_type = v3dv_pipeline_primitive(dyn->ia.primitive_topology);
+   uint32_t hw_prim_type = v3dv_pipeline_primitive(
+                                    cmd_buffer->state.gfx.pipeline,
+                                    dyn->ia.primitive_topology);
+
    uint8_t index_type = ffs(cmd_buffer->state.index_buffer.index_size) - 1;
    uint32_t index_offset = firstIndex * cmd_buffer->state.index_buffer.index_size;
 
@@ -2851,7 +3164,9 @@ v3dX(cmd_buffer_emit_draw_indirect)(struct v3dv_cmd_buffer *cmd_buffer,
 
    const struct vk_dynamic_graphics_state *dyn =
       &cmd_buffer->vk.dynamic_graphics_state;
-   uint32_t hw_prim_type = v3dv_pipeline_primitive(dyn->ia.primitive_topology);
+   uint32_t hw_prim_type = v3dv_pipeline_primitive(
+                                       cmd_buffer->state.gfx.pipeline,
+                                                   dyn->ia.primitive_topology);
 
    v3dv_cl_ensure_space_with_branch(
       &job->bcl, cl_packet_length(INDIRECT_VERTEX_ARRAY_INSTANCED_PRIMS));
@@ -2878,7 +3193,10 @@ v3dX(cmd_buffer_emit_indexed_indirect)(struct v3dv_cmd_buffer *cmd_buffer,
 
    const struct vk_dynamic_graphics_state *dyn =
       &cmd_buffer->vk.dynamic_graphics_state;
-   uint32_t hw_prim_type = v3dv_pipeline_primitive(dyn->ia.primitive_topology);
+   uint32_t hw_prim_type = v3dv_pipeline_primitive(
+                                      cmd_buffer->state.gfx.pipeline,
+                                 dyn->ia.primitive_topology);
+
    uint8_t index_type = ffs(cmd_buffer->state.index_buffer.index_size) - 1;
 
    v3dv_cl_ensure_space_with_branch(

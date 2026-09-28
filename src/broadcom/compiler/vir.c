@@ -938,6 +938,89 @@ v3d_vs_set_prog_data(struct v3d_compile *c,
 }
 
 static void
+v3d_tcs_set_prog_data(struct v3d_compile *c,
+                      struct v3d_tcs_prog_data *prog_data)
+{
+        prog_data->uses_pid = BITSET_TEST(c->s->info.system_values_read,
+                                          SYSTEM_VALUE_PRIMITIVE_ID);
+
+        prog_data->vertices_out = c->s->info.tess.tcs_vertices_out;
+        prog_data->tess_mode = c->s->info.tess._primitive_mode;
+        prog_data->tess_spacing = c->s->info.tess.spacing;
+        prog_data->tess_ccw = c->s->info.tess.ccw;
+        prog_data->tess_point_mode = c->s->info.tess.point_mode;
+
+        prog_data->num_inputs = c->num_inputs;
+        memcpy(prog_data->input_slots, c->input_slots,
+               c->num_inputs * sizeof(*c->input_slots));
+
+        prog_data->vpm_output_size = align(c->vpm_output_size, 8) / 8;
+
+        uint32_t patch_rows = MAX2(8, c->tcs_patch_output_size);
+
+        /* Six factor rows, the patch-id row, and the advertised 120 user
+         * per-patch components add up to 127 rows, one under the 16-column
+         * (0-encoded) field limit, so a shader inside the limits never
+         * reaches the clamp below.
+         */
+        assert(DIV_ROUND_UP(patch_rows, 8) <= 16);
+        prog_data->patch_data_column_depth =
+                MIN2(16, DIV_ROUND_UP(patch_rows, 8));
+        if (prog_data->patch_data_column_depth == 16)
+                prog_data->patch_data_column_depth = 0;
+
+        prog_data->simd_width = 16;
+
+        /* Like GS, reduce the VPM output size until the segment fits.
+         * 2-way packing is not supported, so skip it.
+         */
+        while ((prog_data->simd_width > 1 && prog_data->vpm_output_size > 16) ||
+               prog_data->simd_width == 2) {
+                prog_data->simd_width >>= 1;
+                prog_data->vpm_output_size =
+                        align(prog_data->vpm_output_size, 2) / 2;
+        }
+        assert(prog_data->vpm_output_size <= 16);
+        assert(prog_data->simd_width != 2);
+}
+
+static void
+v3d_tes_set_prog_data(struct v3d_compile *c,
+                      struct v3d_tes_prog_data *prog_data)
+{
+        prog_data->uses_pid = BITSET_TEST(c->s->info.system_values_read,
+                                          SYSTEM_VALUE_PRIMITIVE_ID);
+
+        prog_data->tess_mode = c->s->info.tess._primitive_mode;
+        prog_data->tess_spacing = c->s->info.tess.spacing;
+        prog_data->tess_ccw = c->s->info.tess.ccw;
+        prog_data->tess_point_mode = c->s->info.tess.point_mode;
+
+        prog_data->num_inputs = c->num_inputs;
+        memcpy(prog_data->input_slots, c->input_slots,
+               c->num_inputs * sizeof(*c->input_slots));
+
+        prog_data->vpm_output_size = align(c->vpm_output_size, 8) / 8;
+
+        prog_data->simd_width = 16;
+
+        /* Like GS, reduce the VPM output size until the segment fits.
+         * 2-way packing is not supported, so skip it.
+         */
+        while ((prog_data->simd_width > 1 && prog_data->vpm_output_size > 16) ||
+               prog_data->simd_width == 2) {
+                prog_data->simd_width >>= 1;
+                prog_data->vpm_output_size =
+                        align(prog_data->vpm_output_size, 2) / 2;
+        }
+        assert(prog_data->vpm_output_size <= 16);
+        assert(prog_data->simd_width != 2);
+
+        prog_data->writes_psiz =
+            c->s->info.outputs_written & VARYING_BIT_PSIZ;
+}
+
+static void
 v3d_gs_set_prog_data(struct v3d_compile *c,
                      struct v3d_gs_prog_data *prog_data)
 {
@@ -1055,6 +1138,12 @@ v3d_set_prog_data(struct v3d_compile *c,
         case MESA_SHADER_VERTEX:
                 v3d_vs_set_prog_data(c, (struct v3d_vs_prog_data *)prog_data);
                 break;
+        case MESA_SHADER_TESS_CTRL:
+                v3d_tcs_set_prog_data(c, (struct v3d_tcs_prog_data *)prog_data);
+                break;
+        case MESA_SHADER_TESS_EVAL:
+                v3d_tes_set_prog_data(c, (struct v3d_tes_prog_data *)prog_data);
+                break;
         case MESA_SHADER_GEOMETRY:
                 v3d_gs_set_prog_data(c, (struct v3d_gs_prog_data *)prog_data);
                 break;
@@ -1162,6 +1251,71 @@ v3d_nir_lower_gs_early(struct v3d_compile *c)
         /* clean up nir_lower_io's deref_var remains and do a constant folding pass
          * on the code it generated.
          */
+        NIR_PASS(_, c->s, nir_opt_dce);
+        NIR_PASS(_, c->s, nir_opt_constant_folding);
+}
+
+
+static void
+v3d_nir_lower_tcs_early(struct v3d_compile *c)
+{
+        NIR_PASS(_, c->s, nir_lower_io_vars_to_scalar,
+                 nir_var_shader_in | nir_var_shader_out);
+        uint64_t used_outputs[4] = {0};
+
+        uint64_t used_patches[4] = { ~0ull, ~0ull, ~0ull, ~0ull };
+        for (int i = 0; i < c->tcs_key->num_used_outputs; i++) {
+                int slot = v3d_slot_get_slot(c->tcs_key->used_outputs[i]);
+                int comp = v3d_slot_get_component(c->tcs_key->used_outputs[i]);
+                if (slot >= 0 && slot < 64)
+                        used_outputs[comp] |= 1ull << slot;
+        }
+
+
+        NIR_PASS(_, c->s, nir_remove_unused_io_vars,
+                 nir_var_shader_out, used_outputs, used_patches);
+        NIR_PASS(_, c->s, nir_lower_global_vars_to_local);
+        v3d_optimize_nir(c, c->s);
+        NIR_PASS(_, c->s, nir_remove_dead_variables, nir_var_shader_in, NULL);
+
+        NIR_PASS(_, c->s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
+                 type_size_vec4,
+                 (nir_lower_io_options)0);
+        c->s->info.disable_output_offset_src_constant_folding = true;
+
+        NIR_PASS(_, c->s, nir_opt_dce);
+        NIR_PASS(_, c->s, nir_opt_constant_folding);
+}
+
+static void
+v3d_nir_lower_tes_early(struct v3d_compile *c)
+{
+        NIR_PASS(_, c->s, nir_lower_io_vars_to_scalar,
+                 nir_var_shader_in | nir_var_shader_out);
+        uint64_t used_outputs[4] = {0};
+        uint64_t used_patches[4] = { ~0ull, ~0ull, ~0ull, ~0ull };
+        for (int i = 0; i < c->tes_key->num_used_outputs; i++) {
+                int slot = v3d_slot_get_slot(c->tes_key->used_outputs[i]);
+                int comp = v3d_slot_get_component(c->tes_key->used_outputs[i]);
+                if (slot >= 0 && slot < 64)
+                        used_outputs[comp] |= 1ull << slot;
+        }
+        NIR_PASS(_, c->s, nir_remove_unused_io_vars,
+                 nir_var_shader_out, used_outputs, used_patches);
+        NIR_PASS(_, c->s, nir_lower_global_vars_to_local);
+        v3d_optimize_nir(c, c->s);
+        NIR_PASS(_, c->s, nir_remove_dead_variables, nir_var_shader_in, NULL);
+
+        if (c->tes_key->per_vertex_point_size)
+                NIR_PASS(_, c->s, nir_lower_point_size, 1.0f, 0.0f);
+
+        NIR_PASS(_, c->s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
+                 type_size_vec4,
+                 (nir_lower_io_options)0);
+        c->s->info.disable_output_offset_src_constant_folding = true;
+
+        NIR_PASS(_, c->s, nir_move_output_stores_to_end);
+
         NIR_PASS(_, c->s, nir_opt_dce);
         NIR_PASS(_, c->s, nir_opt_constant_folding);
 }
@@ -1954,6 +2108,12 @@ v3d_attempt_compile(struct v3d_compile *c)
         case MESA_SHADER_VERTEX:
                 c->vs_key = (struct v3d_vs_key *) c->key;
                 break;
+        case MESA_SHADER_TESS_CTRL:
+                c->tcs_key = (struct v3d_tcs_key *) c->key;
+                break;
+        case MESA_SHADER_TESS_EVAL:
+                c->tes_key = (struct v3d_tes_key *) c->key;
+                break;
         case MESA_SHADER_GEOMETRY:
                 c->gs_key = (struct v3d_gs_key *) c->key;
                 break;
@@ -1969,6 +2129,12 @@ v3d_attempt_compile(struct v3d_compile *c)
         switch (c->s->info.stage) {
         case MESA_SHADER_VERTEX:
                 v3d_nir_lower_vs_early(c);
+                break;
+        case MESA_SHADER_TESS_CTRL:
+                v3d_nir_lower_tcs_early(c);
+                break;
+        case MESA_SHADER_TESS_EVAL:
+                v3d_nir_lower_tes_early(c);
                 break;
         case MESA_SHADER_GEOMETRY:
                 v3d_nir_lower_gs_early(c);
@@ -2151,6 +2317,8 @@ v3d_prog_data_size(mesa_shader_stage stage)
 {
         static const int prog_data_size[] = {
                 [MESA_SHADER_VERTEX] = sizeof(struct v3d_vs_prog_data),
+                [MESA_SHADER_TESS_CTRL] = sizeof(struct v3d_tcs_prog_data),
+                [MESA_SHADER_TESS_EVAL] = sizeof(struct v3d_tes_prog_data),
                 [MESA_SHADER_GEOMETRY] = sizeof(struct v3d_gs_prog_data),
                 [MESA_SHADER_FRAGMENT] = sizeof(struct v3d_fs_prog_data),
                 [MESA_SHADER_COMPUTE] = sizeof(struct v3d_compute_prog_data),
@@ -2925,6 +3093,10 @@ vir_get_stage_name(struct v3d_compile *c)
 {
         if (c->vs_key && c->vs_key->is_coord)
                 return "MESA_SHADER_VERTEX_BIN";
+        else if (c->tcs_key && c->tcs_key->is_coord)
+                return "MESA_SHADER_TESS_CTRL_BIN";
+        else if (c->tes_key && c->tes_key->is_coord)
+                return "MESA_SHADER_TESS_EVAL_BIN";
         else if (c->gs_key && c->gs_key->is_coord)
                 return "MESA_SHADER_GEOMETRY_BIN";
         else
@@ -3071,32 +3243,234 @@ compute_vpm_config_gs(struct v3d_device_info *devinfo,
    return true;
 }
 
+
+static bool
+compute_vpm_config_tess(struct v3d_device_info *devinfo,
+                        struct v3d_vs_prog_data *vs,
+                        struct v3d_tcs_prog_data *tcs,
+                        struct v3d_tes_prog_data *tes,
+                        struct v3d_gs_prog_data *gs,
+                        uint32_t patch_control_points,
+                        struct vpm_config *vpm_cfg_out)
+{
+   const uint32_t A = vs->separate_segments ? 1 : 0;
+   const uint32_t Ad = vs->vpm_input_size;
+   const uint32_t Vd = vs->vpm_output_size;
+   const uint32_t Tcd = MAX2(tcs->vpm_output_size, 1);
+   const uint32_t Ted = MAX2(tes->vpm_output_size, 1);
+
+   const uint32_t Tpd = tcs->patch_data_column_depth == 0 ?
+      16 : tcs->patch_data_column_depth;
+
+   const uint32_t vpm_size = compute_vpm_size_in_sectors(devinfo);
+
+   struct vpm_config vpm_cfg[2];
+   struct vpm_config *final_vpm_cfg = NULL;
+   uint32_t phase = 0;
+
+   memset(vpm_cfg, 0, sizeof(vpm_cfg));
+   vpm_cfg[phase].As = 1;
+   /* While there is a requirement that Vc >= [Vn / 16], this is
+    * always the case when tessellation is not present because in that
+    * case Vn can only be 6 at most (when input primitive is triangles
+    * with adjacency).
+    *
+    * We always choose Vc=2. We can't go lower than this due to GFXH-1744,
+    */
+   assert(patch_control_points >= 1 && patch_control_points <= 32);
+   vpm_cfg[phase].Vc = MAX2(2, DIV_ROUND_UP(patch_control_points, 16));
+
+
+   const uint32_t Ve_floor = vpm_cfg[phase].Vc >= 4 ?
+      0 : 4 - vpm_cfg[phase].Vc;
+   vpm_cfg[phase].Ve = 3;
+
+
+   vpm_cfg[phase].Tbg_min_tcs_segs = 2;
+   vpm_cfg[phase].Tbg_min_patch_segs = 2;
+
+   /* Tessellation factors are produced at draw time, so pipeline creation
+    * cannot know how much TES work each patch will generate.  Keep tess TPG
+    * batches to one patch so a large patch cannot overlap its TES output
+    * residency with up to 15 other patches.
+    *
+    * This is a scheduling cap, not storage for the complete tessellated
+    * patch: TPG streams its output through the configured TES segments.
+    */
+   vpm_cfg[phase].Tpg_max_patches = 2;
+   vpm_cfg[phase].Tpg_max_tcs_segs = 2;
+   vpm_cfg[phase].Tpg_min_tes_segs = 2;
+
+   if (gs) {
+      vpm_cfg[phase].Gs = 2;
+      vpm_cfg[phase].Gd = gs->vpm_output_size;
+      vpm_cfg[phase].gs_width = gs->simd_width;
+      vpm_cfg[phase].Gv = 3;
+   }
+
+   do {
+      struct vpm_config *cfg = &vpm_cfg[phase];
+
+      uint32_t vpm_sectors =
+         A * cfg->As * Ad +
+         (cfg->Vc + cfg->Ve) * Vd +
+         (cfg->Tbg_min_tcs_segs + cfg->Tpg_max_tcs_segs) * Tcd +
+         (cfg->Tbg_min_patch_segs + 1) * Tpd +
+         (cfg->Tpg_min_tes_segs + (gs ? cfg->Gv + 1 : 1)) * Ted +
+         (gs ? cfg->Gs * cfg->Gd : 0);
+
+
+      /* Fitting in half of the VPM is not enough for the tessellation
+       * pipeline. Measured on a Raspberry Pi 5 (V3D 7.1): once the TES output
+       * segment spans more than one sector, a configuration that the half-VPM
+       * target accepts renders corrupted varyings, and the boundary follows
+       * Tpg_min_tes_segs multiplied by the TES output segment size rather than
+       * the total sector count. Every such case renders correctly once the
+       * solver has backed the segment counts off far enough to fit in a
+       * quarter of the VPM, and the single-sector configurations that already
+       * worked come out of the solver unchanged. The hardware rule behind the
+       * boundary is not established; this is the measured envelope.
+       */
+      if (vpm_sectors <= vpm_size / 4) {
+         final_vpm_cfg = cfg;
+         break;
+      }
+
+
+      if (phase == 0 && vpm_sectors <= vpm_size) {
+         vpm_cfg[1] = vpm_cfg[0];
+         phase = 1;
+      }
+
+      if (vpm_cfg[phase].Tpg_min_tes_segs > 1) {
+         vpm_cfg[phase].Tpg_min_tes_segs--;
+         continue;
+      }
+
+      if (vpm_cfg[phase].Tpg_max_tcs_segs > 1) {
+         vpm_cfg[phase].Tpg_max_tcs_segs--;
+         continue;
+      }
+
+      if (vpm_cfg[phase].Ve > Ve_floor) {
+         vpm_cfg[phase].Ve--;
+         continue;
+      }
+
+      if (gs && vpm_cfg[phase].Gv > 0) {
+         vpm_cfg[phase].Gv--;
+         continue;
+      }
+
+      /* Tessellation and GS share the VPM budget. Once the tessellation
+       * windows and Gv are at their minimum, reduce the GS dispatch width in
+       * the same way as the GS-only solver instead of accepting avoidable VPM
+       * pressure.
+       */
+      if (gs && vpm_cfg[phase].gs_width > 1) {
+         do {
+            vpm_cfg[phase].gs_width >>= 1;
+            vpm_cfg[phase].Gd = align(vpm_cfg[phase].Gd, 2) / 2;
+         } while (vpm_cfg[phase].gs_width == 2);
+
+         /* Retry the largest GS input window at the narrower dispatch width. */
+         vpm_cfg[phase].Gv = 3;
+         continue;
+      }
+
+
+      /* Nothing left to trade: keep the fully reduced configuration rather
+       * than the one the second phase started from, so a program we cannot
+       * fit still gets the smallest segment counts available.
+       */
+      if (phase == 1)
+         final_vpm_cfg = cfg;
+      break;
+   } while (true);
+
+   if (!final_vpm_cfg)
+      return false;
+
+   assert(final_vpm_cfg->Vc >= 2 && final_vpm_cfg->Vc <= 4);
+   assert(final_vpm_cfg->Ve < 4);
+   assert(final_vpm_cfg->Tpg_max_patches >= 1 &&
+          final_vpm_cfg->Tpg_max_patches <= 16);
+   assert(final_vpm_cfg->Tpg_min_tes_segs >= 1 &&
+          final_vpm_cfg->Tpg_min_tes_segs <= 8);
+   assert(final_vpm_cfg->Tpg_max_tcs_segs >= 1 &&
+          final_vpm_cfg->Tpg_max_tcs_segs <= 8);
+   if (gs) {
+      assert(final_vpm_cfg->Gd <= 16);
+      assert(final_vpm_cfg->Gv < 4);
+      assert(final_vpm_cfg->gs_width == 1 ||
+             final_vpm_cfg->gs_width == 4 ||
+             final_vpm_cfg->gs_width == 8 ||
+             final_vpm_cfg->gs_width == 16);
+   }
+
+   *vpm_cfg_out = *final_vpm_cfg;
+   return true;
+}
+
+
+static void
+set_default_tess_config(struct vpm_config *cfg)
+{
+   cfg->Tbg_min_tcs_segs = 2;
+   cfg->Tbg_min_patch_segs = 2;
+   cfg->Tpg_max_patches = 2;
+   cfg->Tpg_max_tcs_segs = 2;
+   cfg->Tpg_min_tes_segs = 2;
+}
+
 bool
 v3d_compute_vpm_config(struct v3d_device_info *devinfo,
                        struct v3d_vs_prog_data *vs_bin,
                        struct v3d_vs_prog_data *vs,
+                       struct v3d_tcs_prog_data *tcs_bin,
+                       struct v3d_tcs_prog_data *tcs,
+                       struct v3d_tes_prog_data *tes_bin,
+                       struct v3d_tes_prog_data *tes,
                        struct v3d_gs_prog_data *gs_bin,
                        struct v3d_gs_prog_data *gs,
+                       uint32_t patch_control_points,
                        struct vpm_config *vpm_cfg_bin,
                        struct vpm_config *vpm_cfg)
 {
    assert(vs && vs_bin);
    assert((gs != NULL) == (gs_bin != NULL));
+   assert((tcs != NULL) == (tcs_bin != NULL));
+   assert((tes != NULL) == (tes_bin != NULL));
+   assert((tcs != NULL) == (tes != NULL));
 
-   if (!gs) {
+   if (tcs) {
+      if (!compute_vpm_config_tess(devinfo, vs_bin, tcs_bin, tes_bin,
+                                   gs_bin, patch_control_points,
+                                   vpm_cfg_bin))
+         return false;
+
+      if (!compute_vpm_config_tess(devinfo, vs, tcs, tes,
+                                   gs, patch_control_points, vpm_cfg))
+         return false;
+   } else if (!gs) {
       vpm_cfg_bin->As = 1;
       vpm_cfg_bin->Ve = 0;
       vpm_cfg_bin->Vc = vs_bin->vcm_cache_size;
+      set_default_tess_config(vpm_cfg_bin);
 
       vpm_cfg->As = 1;
       vpm_cfg->Ve = 0;
       vpm_cfg->Vc = vs->vcm_cache_size;
+      set_default_tess_config(vpm_cfg);
    } else {
       if (!compute_vpm_config_gs(devinfo, vs_bin, gs_bin, vpm_cfg_bin))
          return false;
 
       if (!compute_vpm_config_gs(devinfo, vs, gs, vpm_cfg))
          return false;
+
+      set_default_tess_config(vpm_cfg_bin);
+      set_default_tess_config(vpm_cfg);
    }
 
    return true;

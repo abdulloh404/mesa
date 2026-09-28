@@ -63,7 +63,7 @@
 
 #define MAX_MULTIVIEW_VIEW_COUNT 16
 
-#define V3DV_SUPPORTED_SHADER_STAGES 4
+#define V3DV_SUPPORTED_SHADER_STAGES 6
 
 #define V3DV_MAX_PLANE_COUNT 3
 
@@ -76,8 +76,7 @@
 /* Number of perfmons required to handle all supported performance counters */
 #define V3DV_MAX_PERFMONS DIV_ROUND_UP(V3D_MAX_PERFCNT, \
                                        DRM_V3D_MAX_PERF_COUNTERS)
-
-#define MAX_STAGES 3
+#define MAX_STAGES 5
 
 #define MAX_TOTAL_TEXTURE_SAMPLERS (V3D_MAX_TEXTURE_SAMPLERS * MAX_STAGES)
 

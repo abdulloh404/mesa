@@ -916,12 +916,12 @@ v3dv_pipeline_shared_data_write_to_blob(const struct v3dv_pipeline_shared_data *
       descriptor_maps_count++;
    }
 
-   /* Compute pipelines only have one descriptor map,
-    * graphics pipelines may have 2 (VS+FS) or 3 (VS+GS+FS), since the binning
-    * stages take the descriptor map from the render stage.
+   /* One map per non-binning stage present: compute pipelines have one,
+    * graphics pipelines have VS+FS plus optionally GS and/or TCS+TES.
     */
-   assert((descriptor_maps_count >= 2 && descriptor_maps_count <= 3) ||
-          (descriptor_maps_count == 1 && cache_entry->variants[BROADCOM_SHADER_COMPUTE]));
+   assert((descriptor_maps_count >= 2 && descriptor_maps_count <= 5) ||
+          (descriptor_maps_count == 1 &&
+           cache_entry->variants[BROADCOM_SHADER_COMPUTE]));
    blob_write_uint8(blob, descriptor_maps_count);
 
    for (uint8_t stage = 0; stage < BROADCOM_SHADER_STAGES; stage++) {
@@ -942,10 +942,9 @@ v3dv_pipeline_shared_data_write_to_blob(const struct v3dv_pipeline_shared_data *
       variant_count++;
    }
 
-   /* Graphics pipelines with VS+FS have 3 variants, VS+GS+FS will have 5 and
-    * compute pipelines only have 1.
-    */
-   assert((variant_count == 5  || variant_count == 3) ||
+
+   assert((variant_count == 3 || variant_count == 5 ||
+           variant_count == 7 || variant_count == 9) ||
           (variant_count == 1 && cache_entry->variants[BROADCOM_SHADER_COMPUTE]));
    blob_write_uint8(blob, variant_count);
 

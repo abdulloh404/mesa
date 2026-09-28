@@ -85,6 +85,10 @@ struct v3dv_pipeline_cache_stats {
 enum broadcom_shader_stage {
    BROADCOM_SHADER_VERTEX,
    BROADCOM_SHADER_VERTEX_BIN,
+   BROADCOM_SHADER_TESS_CTRL,
+   BROADCOM_SHADER_TESS_CTRL_BIN,
+   BROADCOM_SHADER_TESS_EVAL,
+   BROADCOM_SHADER_TESS_EVAL_BIN,
    BROADCOM_SHADER_GEOMETRY,
    BROADCOM_SHADER_GEOMETRY_BIN,
    BROADCOM_SHADER_FRAGMENT,
@@ -100,6 +104,10 @@ mesa_shader_stage_to_broadcom(mesa_shader_stage stage)
    switch (stage) {
    case MESA_SHADER_VERTEX:
       return BROADCOM_SHADER_VERTEX;
+   case MESA_SHADER_TESS_CTRL:
+      return BROADCOM_SHADER_TESS_CTRL;
+   case MESA_SHADER_TESS_EVAL:
+      return BROADCOM_SHADER_TESS_EVAL;
    case MESA_SHADER_GEOMETRY:
       return BROADCOM_SHADER_GEOMETRY;
    case MESA_SHADER_FRAGMENT:
@@ -118,6 +126,12 @@ broadcom_shader_stage_to_gl(enum broadcom_shader_stage stage)
    case BROADCOM_SHADER_VERTEX:
    case BROADCOM_SHADER_VERTEX_BIN:
       return MESA_SHADER_VERTEX;
+   case BROADCOM_SHADER_TESS_CTRL:
+   case BROADCOM_SHADER_TESS_CTRL_BIN:
+      return MESA_SHADER_TESS_CTRL;
+   case BROADCOM_SHADER_TESS_EVAL:
+   case BROADCOM_SHADER_TESS_EVAL_BIN:
+      return MESA_SHADER_TESS_EVAL;
    case BROADCOM_SHADER_GEOMETRY:
    case BROADCOM_SHADER_GEOMETRY_BIN:
       return MESA_SHADER_GEOMETRY;
@@ -135,6 +149,8 @@ broadcom_shader_stage_is_binning(enum broadcom_shader_stage stage)
 {
    switch (stage) {
    case BROADCOM_SHADER_VERTEX_BIN:
+   case BROADCOM_SHADER_TESS_CTRL_BIN:
+   case BROADCOM_SHADER_TESS_EVAL_BIN:
    case BROADCOM_SHADER_GEOMETRY_BIN:
       return true;
    default:
@@ -147,6 +163,8 @@ broadcom_shader_stage_is_render_with_binning(enum broadcom_shader_stage stage)
 {
    switch (stage) {
    case BROADCOM_SHADER_VERTEX:
+   case BROADCOM_SHADER_TESS_CTRL:
+   case BROADCOM_SHADER_TESS_EVAL:
    case BROADCOM_SHADER_GEOMETRY:
       return true;
    default:
@@ -160,6 +178,10 @@ broadcom_binning_shader_stage_for_render_stage(enum broadcom_shader_stage stage)
    switch (stage) {
    case BROADCOM_SHADER_VERTEX:
       return BROADCOM_SHADER_VERTEX_BIN;
+   case BROADCOM_SHADER_TESS_CTRL:
+      return BROADCOM_SHADER_TESS_CTRL_BIN;
+   case BROADCOM_SHADER_TESS_EVAL:
+      return BROADCOM_SHADER_TESS_EVAL_BIN;
    case BROADCOM_SHADER_GEOMETRY:
       return BROADCOM_SHADER_GEOMETRY_BIN;
    default:
@@ -173,6 +195,10 @@ broadcom_shader_stage_name(enum broadcom_shader_stage stage)
    switch(stage) {
    case BROADCOM_SHADER_VERTEX_BIN:
       return "MESA_SHADER_VERTEX_BIN";
+   case BROADCOM_SHADER_TESS_CTRL_BIN:
+      return "MESA_SHADER_TESS_CTRL_BIN";
+   case BROADCOM_SHADER_TESS_EVAL_BIN:
+      return "MESA_SHADER_TESS_EVAL_BIN";
    case BROADCOM_SHADER_GEOMETRY_BIN:
       return "MESA_SHADER_GEOMETRY_BIN";
    default:
@@ -209,6 +235,8 @@ struct v3dv_shader_variant {
    union {
       struct v3d_prog_data *base;
       struct v3d_vs_prog_data *vs;
+      struct v3d_tcs_prog_data *tcs;
+      struct v3d_tes_prog_data *tes;
       struct v3d_gs_prog_data *gs;
       struct v3d_fs_prog_data *fs;
       struct v3d_compute_prog_data *cs;
@@ -291,10 +319,6 @@ struct v3dv_dynamic_state {
    uint32_t color_write_enable;
 };
 
-void v3dv_viewport_compute_xform(const VkViewport *viewport,
-                                 float scale[3],
-                                 float translate[3]);
-
 struct v3dv_descriptor_maps {
    struct v3dv_descriptor_map ubo_map;
    struct v3dv_descriptor_map ssbo_map;
@@ -347,6 +371,15 @@ struct v3dv_pipeline {
 
    /* Flags for whether optional pipeline stages are present, for convenience */
    bool has_gs;
+
+   /* VkPipelineTessellationStateCreateInfo's patchContronPoints */
+   uint8_t patch_control_points;
+
+   /* Flags for tcs or tes shader*/
+   bool has_tess;
+
+   /* This field come from pNext struct */
+   VkTessellationDomainOrigin tess_domain_origin;
 
    /* Whether any stage in this pipeline uses VK_KHR_buffer_device_address */
    bool uses_buffer_device_address;
@@ -604,8 +637,6 @@ v3dv_compute_ez_state(struct vk_dynamic_graphics_state *dyn,
                       struct v3dv_pipeline *pipeline,
                       enum v3dv_ez_state *ez_state,
                       bool *incompatible_ez_test);
-
-uint32_t v3dv_pipeline_primitive(VkPrimitiveTopology vk_prim);
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(v3dv_pipeline, base, VkPipeline,
                                VK_OBJECT_TYPE_PIPELINE)

@@ -76,6 +76,9 @@ uint32_t
 v3d_hw_prim_type(enum mesa_prim prim_type);
 
 uint32_t
+v3d_hw_prim_type_patches(uint32_t patch_control_points);
+
+uint32_t
 v3d_internal_bpp_words(uint32_t internal_bpp);
 
 /* Some configuration packets want the size on log2, but starting at 0 for

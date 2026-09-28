@@ -65,6 +65,62 @@ struct v3d_nir_lower_io_state {
         nir_def *pos[4];
 };
 
+
+static void
+v3d_nir_setup_vpm_layout_tcs(struct v3d_compile *c,
+                             struct v3d_nir_lower_io_state *state)
+{
+
+        state->pos_vpm_offset = -1;
+        state->vp_vpm_offset = -1;
+        state->zs_vpm_offset = -1;
+        state->rcp_wc_vpm_offset = -1;
+        state->psiz_vpm_offset = -1;
+
+        state->varyings_vpm_offset = 0;
+
+        c->vpm_output_size = MAX2(1, c->tcs_key->num_used_outputs);
+
+
+        c->tcs_patch_output_size = V3D_TCS_PATCH_USER_ROW;
+}
+
+static void
+v3d_nir_setup_vpm_layout_tes(struct v3d_compile *c,
+                             struct v3d_nir_lower_io_state *state)
+{
+
+        uint32_t vpm_offset = 0;
+
+        state->pos_vpm_offset = -1;
+        state->vp_vpm_offset = -1;
+        state->zs_vpm_offset = -1;
+        state->rcp_wc_vpm_offset = -1;
+        state->psiz_vpm_offset = -1;
+
+        bool needs_ff_outputs = c->tes_key->base.is_last_geometry_stage;
+        if (needs_ff_outputs) {
+                if (c->tes_key->is_coord) {
+                        state->pos_vpm_offset = vpm_offset;
+                        vpm_offset += 4;
+                }
+
+                state->vp_vpm_offset = vpm_offset;
+                vpm_offset += 2;
+
+                if (!c->tes_key->is_coord) {
+                        state->zs_vpm_offset = vpm_offset++;
+                        state->rcp_wc_vpm_offset = vpm_offset++;
+                }
+
+                if (c->tes_key->per_vertex_point_size)
+                        state->psiz_vpm_offset = vpm_offset++;
+        }
+
+        state->varyings_vpm_offset = vpm_offset;
+        c->vpm_output_size = MAX2(1, vpm_offset + c->tes_key->num_used_outputs);
+}
+
 static void
 v3d_nir_emit_ff_vpm_outputs(struct v3d_compile *c, nir_builder *b,
                             struct v3d_nir_lower_io_state *state);
@@ -99,6 +155,14 @@ v3d_varying_slot_vpm_offset(struct v3d_compile *c, unsigned location, unsigned c
         case MESA_SHADER_VERTEX:
                 num_used_outputs = c->vs_key->num_used_outputs;
                 used_outputs = c->vs_key->used_outputs;
+                break;
+        case MESA_SHADER_TESS_CTRL:
+                num_used_outputs = c->tcs_key->num_used_outputs;
+                used_outputs = c->tcs_key->used_outputs;
+                break;
+        case MESA_SHADER_TESS_EVAL:
+                num_used_outputs = c->tes_key->num_used_outputs;
+                used_outputs = c->tes_key->used_outputs;
                 break;
         case MESA_SHADER_GEOMETRY:
                 num_used_outputs = c->gs_key->num_used_outputs;
@@ -143,6 +207,55 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
         int start_comp = nir_intrinsic_component(intr);
         unsigned location = nir_intrinsic_io_semantics(intr).location;
         nir_def *src = intr->src[0].ssa;
+
+
+        nir_src *offset_src = &intr->src[1];
+        if (intr->intrinsic == nir_intrinsic_store_per_vertex_output)
+                offset_src = &intr->src[2];
+
+
+        if (c->s->info.stage == MESA_SHADER_TESS_CTRL) {
+                int patch_row = -1;
+                if (location == VARYING_SLOT_TESS_LEVEL_INNER)
+                        patch_row = start_comp;
+                else if (location == VARYING_SLOT_TESS_LEVEL_OUTER)
+                        patch_row = 2 + start_comp;
+                else if (location >= VARYING_SLOT_PATCH0 &&
+                         location < VARYING_SLOT_PATCH0 + 32) {
+                        patch_row = V3D_TCS_PATCH_USER_ROW +
+                                    (location - VARYING_SLOT_PATCH0) * 4 +
+                                    start_comp;
+
+                        if (nir_src_is_const(*offset_src))
+                                patch_row += nir_src_as_uint(*offset_src) * 4;
+                }
+
+                if (patch_row >= 0) {
+                        /* store_vpm_patch_v3d carries no offset source, so a
+                         * dynamic index would be dropped here. preprocess_nir
+                         * lowers indirect stores on shader_out to if-else
+                         * trees, so by this point the offset is a constant:
+                         * zero for the single-slot tess levels, and already
+                         * folded into patch_row for the user patch slots.
+                         */
+                        assert(nir_src_is_const(*offset_src));
+                        assert(location >= VARYING_SLOT_PATCH0 ||
+                               nir_src_as_uint(*offset_src) == 0);
+                        for (int i = 0; i < intr->num_components; i++) {
+                                if (!(nir_intrinsic_write_mask(intr) & (1 << i)))
+                                        continue;
+
+                                int row = patch_row + i;
+                                c->tcs_patch_output_size =
+                                        MAX2(c->tcs_patch_output_size, row + 1);
+                                nir_store_vpm_patch_v3d(b,
+                                                        nir_channel(b, src, i),
+                                                        .base = row);
+                        }
+                        nir_instr_remove(&intr->instr);
+                        return;
+                }
+        }
         /* Save off the components of the position for the setup of VPM inputs
          * read by fixed function HW.
          */
@@ -205,8 +318,8 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
                 if (vpm_offset == -1)
                         continue;
 
-                if (nir_src_is_const(intr->src[1]))
-                    vpm_offset += nir_src_as_uint(intr->src[1]) * 4;
+                if (nir_src_is_const(*offset_src))
+                    vpm_offset += nir_src_as_uint(*offset_src) * 4;
 
                 /* If this fires it means the shader has too many outputs */
                 assert(BITSET_BITWORD(vpm_offset) < ARRAY_SIZE(state->varyings_stored));
@@ -324,6 +437,7 @@ v3d_nir_lower_load_kernel_input(nir_builder *b, nir_intrinsic_instr *instr)
         nir_instr_remove(&instr->instr);
 }
 
+
 static void
 v3d_nir_lower_io_instr(struct v3d_compile *c, nir_builder *b,
                        struct nir_instr *instr,
@@ -344,6 +458,7 @@ v3d_nir_lower_io_instr(struct v3d_compile *c, nir_builder *b,
                 break;
 
         case nir_intrinsic_store_output:
+        case nir_intrinsic_store_per_vertex_output:
                 v3d_nir_lower_vpm_output(c, b, intr, state);
                 break;
 
@@ -569,6 +684,12 @@ v3d_nir_emit_ff_vpm_outputs(struct v3d_compile *c, nir_builder *b,
         case MESA_SHADER_VERTEX:
                 num_used_outputs = c->vs_key->num_used_outputs;
                 break;
+        case MESA_SHADER_TESS_CTRL:
+                num_used_outputs = c->tcs_key->num_used_outputs;
+                break;
+        case MESA_SHADER_TESS_EVAL:
+                num_used_outputs = c->tes_key->num_used_outputs;
+                break;
         case MESA_SHADER_GEOMETRY:
                 num_used_outputs = c->gs_key->num_used_outputs;
                 break;
@@ -641,6 +762,8 @@ bool
 v3d_nir_lower_io(nir_shader *s, struct v3d_compile *c)
 {
         if (s->info.stage != MESA_SHADER_VERTEX &&
+            s->info.stage != MESA_SHADER_TESS_CTRL &&
+            s->info.stage != MESA_SHADER_TESS_EVAL &&
             s->info.stage != MESA_SHADER_GEOMETRY &&
             s->info.stage != MESA_SHADER_COMPUTE) {
                 return false;
@@ -651,6 +774,10 @@ v3d_nir_lower_io(nir_shader *s, struct v3d_compile *c)
         /* Set up the layout of the VPM outputs. */
         if (s->info.stage == MESA_SHADER_VERTEX)
                 v3d_nir_setup_vpm_layout_vs(c, &state);
+        else if (s->info.stage == MESA_SHADER_TESS_CTRL)
+                v3d_nir_setup_vpm_layout_tcs(c, &state);
+        else if (s->info.stage == MESA_SHADER_TESS_EVAL)
+                v3d_nir_setup_vpm_layout_tes(c, &state);
         else if (s->info.stage == MESA_SHADER_GEOMETRY)
                 v3d_nir_setup_vpm_layout_gs(c, &state);
 
@@ -668,7 +795,8 @@ v3d_nir_lower_io(nir_shader *s, struct v3d_compile *c)
 
                 nir_block *last = nir_impl_last_block(impl);
                 b.cursor = nir_after_block(last);
-                if (s->info.stage == MESA_SHADER_VERTEX) {
+                if (s->info.stage == MESA_SHADER_VERTEX ||
+                    s->info.stage == MESA_SHADER_TESS_EVAL) {
                         v3d_nir_emit_ff_vpm_outputs(c, &b, &state);
                 } else if (s->info.stage == MESA_SHADER_GEOMETRY) {
                         emit_gs_vpm_output_header_prolog(c, &b, &state);

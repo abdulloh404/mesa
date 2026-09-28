@@ -324,7 +324,8 @@ get_features(const struct v3dv_physical_device *physical_device,
       .imageCubeArray = true,
       .independentBlend = true,
       .geometryShader = true,
-      .tessellationShader = false,
+      /* Tessellation is currently supported only on V3D 7.1. */
+      .tessellationShader = physical_device->devinfo.ver >= 71,
       .sampleRateShading = true,
       .dualSrcBlend = true,
       .logicOp = true,
@@ -392,6 +393,7 @@ get_features(const struct v3dv_physical_device *physical_device,
       .storageInputOutput16 = false,
       .multiview = true,
       .multiviewGeometryShader = false,
+      /* Multiview with tessellation is not supported. */
       .multiviewTessellationShader = false,
       .variablePointersStorageBuffer = true,
       /* FIXME: this needs support for non-constant index on UBO/SSBO */
@@ -557,8 +559,7 @@ get_features(const struct v3dv_physical_device *physical_device,
 
       /* VK_EXT_primitive_topology_list_restart */
       .primitiveTopologyListRestart = true,
-      /* FIXME: we don't support tessellation shaders yet */
-      .primitiveTopologyPatchListRestart = false,
+      .primitiveTopologyPatchListRestart = true,
 
       /* VK_EXT_pipeline_robustness */
       .pipelineRobustness = true,
@@ -1085,15 +1086,15 @@ get_device_properties(const struct v3dv_physical_device *device,
       .maxVertexInputBindingStride              = MESA_VK_MAX_VERTEX_BINDING_STRIDE,
       .maxVertexOutputComponents                = max_varying_components,
 
-      /* Tessellation limits */
-      .maxTessellationGenerationLevel           = 0,
-      .maxTessellationPatchSize                 = 0,
-      .maxTessellationControlPerVertexInputComponents = 0,
-      .maxTessellationControlPerVertexOutputComponents = 0,
-      .maxTessellationControlPerPatchOutputComponents = 0,
-      .maxTessellationControlTotalOutputComponents = 0,
-      .maxTessellationEvaluationInputComponents = 0,
-      .maxTessellationEvaluationOutputComponents = 0,
+      /* Vulkan minimum tessellation limits. */
+      .maxTessellationGenerationLevel           = 64,
+      .maxTessellationPatchSize                 = 32,
+      .maxTessellationControlPerVertexInputComponents = 64,
+      .maxTessellationControlPerVertexOutputComponents = 64,
+      .maxTessellationControlPerPatchOutputComponents = 120,
+      .maxTessellationControlTotalOutputComponents = 2048,
+      .maxTessellationEvaluationInputComponents = 64,
+      .maxTessellationEvaluationOutputComponents = 64,
 
       /* Geometry limits */
       .maxGeometryShaderInvocations             = 32,
