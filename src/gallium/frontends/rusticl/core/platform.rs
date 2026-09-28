@@ -190,7 +190,10 @@ impl Platform {
 
     fn alloc_vm(devs: &[Device]) -> Option<PlatformVM<'_>> {
         // We support buffer SVM only on 64 bit platforms
-        if cfg!(not(target_pointer_width = "64")) {
+        if cfg!(any(
+            not(target_pointer_width = "64"),
+            not(any(target_os = "linux", target_os = "freebsd"))
+        )) {
             return None;
         }
 

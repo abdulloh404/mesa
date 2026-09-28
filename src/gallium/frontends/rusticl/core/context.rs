@@ -29,6 +29,7 @@ use std::alloc::Layout;
 use std::cmp;
 use std::collections::HashMap;
 use std::convert::TryInto;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use std::ffi::c_int;
 use std::mem;
 use std::num::NonZeroU64;
@@ -52,6 +53,40 @@ impl AllocSize<cl_mem_device_address_ext> for TrackedBDAAlloc {
     }
 }
 
+// MAP_FIXED_NOREPLACE needs 4.17
+#[cfg(target_os = "linux")]
+const VMA_MAP_OS_FLAGS: u32 = MAP_FIXED_NOREPLACE | MAP_NORESERVE;
+#[cfg(target_os = "freebsd")]
+const VMA_MAP_OS_FLAGS: u32 = MAP_FIXED | MAP_EXCL;
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+unsafe fn vma_map(addr: usize, size: usize) -> *mut c_void {
+    mmap(
+        addr as *mut c_void,
+        size,
+        (PROT_READ | PROT_WRITE) as c_int,
+        (MAP_PRIVATE | MAP_ANONYMOUS | VMA_MAP_OS_FLAGS) as c_int,
+        -1,
+        0,
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+unsafe fn vma_unmap(addr: *mut c_void, size: usize) {
+    let ret = munmap(addr, size);
+    debug_assert_eq!(0, ret);
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+unsafe fn vma_map(_: usize, _: usize) -> *mut c_void {
+    unreachable!("VMA-backed SVM is only supported on Linux and FreeBSD")
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+unsafe fn vma_unmap(_: *mut c_void, _: usize) {
+    unreachable!("VMA-backed SVM is only supported on Linux and FreeBSD")
+}
+
 struct SVMAlloc {
     layout: Layout,
     vma: Option<NonZeroU64>,
@@ -67,10 +102,8 @@ impl SVMAlloc {
 impl Drop for SVMAlloc {
     fn drop(&mut self) {
         if let Some(vma) = self.vma {
-            let address = vma.get() as usize as *mut c_void;
             unsafe {
-                let ret = munmap(address, self.size());
-                debug_assert_eq!(0, ret);
+                vma_unmap(vma.get() as usize as *mut c_void, self.size());
             }
 
             for (dev, res) in &self.alloc.get_real_resource().res {
@@ -318,32 +351,7 @@ impl Context {
         };
 
         let ptr: *mut c_void = if let Some(vma) = &vma {
-            #[cfg(target_os = "linux")]
-            fn os_flags() -> u32 {
-                // MAP_FIXED_NOREPLACE needs 4.17
-                MAP_FIXED_NOREPLACE | MAP_NORESERVE
-            }
-
-            #[cfg(target_os = "freebsd")]
-            fn os_flags() -> u32 {
-                MAP_FIXED | MAP_EXCL
-            }
-
-            #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-            fn os_flags() -> u32 {
-                unreachable!("SVM supported only on Linux")
-            }
-
-            let mut res = unsafe {
-                mmap(
-                    vma.get() as usize as *mut c_void,
-                    size.get() as usize,
-                    (PROT_READ | PROT_WRITE) as c_int,
-                    (MAP_PRIVATE | MAP_ANONYMOUS | os_flags()) as c_int,
-                    -1,
-                    0,
-                )
-            };
+            let mut res = unsafe { vma_map(vma.get() as usize, size.get() as usize) };
 
             // mmap returns MAP_FAILED on error which is -1
             if res as usize == usize::MAX {
@@ -351,10 +359,7 @@ impl Context {
             }
 
             if res as usize != vma.get() as usize {
-                unsafe {
-                    let ret = munmap(res, size.get() as usize);
-                    debug_assert_eq!(0, ret);
-                }
+                unsafe { vma_unmap(res, size.get() as usize) };
                 res = ptr::null_mut();
             }
 
