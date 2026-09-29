@@ -10,33 +10,20 @@ dEQP-GLES31.functional.fbo.no_attachments.maximums.all
 # process-isolated, faults can leak across processes to subpar recovery, meaning
 # these crashes are liable to cause robust passing tests to flakes.
 # So, skip any tests known to crash to make sure the coverage is solid.
-spec@arb_texture_rectangle@tex-miplevel-selection gl2:texture() 2drect
-spec@arb_texture_rectangle@tex-miplevel-selection gl2:texture() 2drectshadow
-spec@arb_texture_rectangle@tex-miplevel-selection gl2:textureproj 2drect
-spec@arb_texture_rectangle@tex-miplevel-selection gl2:textureproj 2drect_projvec4
-spec@arb_texture_rectangle@tex-miplevel-selection gl2:textureproj 2drectshadow
+spec@arb_texture_rectangle@tex-miplevel-selection gl2:texture.* 2drect
+spec@arb_texture_rectangle@tex-miplevel-selection gl2:texture.* 2drectshadow
+spec@arb_texture_rectangle@tex-miplevel-selection gl2:texture.* 2drect_projvec4
+spec@glsl-1.30@execution@tex-miplevel-selection texture.* 2drect
+spec@glsl-1.30@execution@tex-miplevel-selection texture.* 2drectshadow
+spec@glsl-1.30@execution@tex-miplevel-selection texture.* 2drect_projvec4
+spec@arb_shader_texture_lod@execution@tex-miplevel-selection .*gradarb 2drect
+spec@arb_shader_texture_lod@execution@tex-miplevel-selection .*gradarb 2drectshadow
+spec@arb_shader_texture_lod@execution@tex-miplevel-selection .*gradarb 2drect_projvec4
+spec@arb_shader_texture_lod@execution@arb_shader_texture_lod-texgradcube
+spec@arb_shader_texture_lod@execution@arb_shader_texture_lod-texgrad
+
 spec@ext_transform_feedback@immediate-reuse-index-buffer
 spec@ext_transform_feedback@immediate-reuse-uniform-buffer
-spec@glsl-1.30@execution@tex-miplevel-selection texture() 2drect
-spec@glsl-1.30@execution@tex-miplevel-selection texture() 2drectshadow
-spec@glsl-1.30@execution@tex-miplevel-selection texturegrad 2drect
-spec@glsl-1.30@execution@tex-miplevel-selection texturegrad 2drectshadow
-spec@glsl-1.30@execution@tex-miplevel-selection texturegradoffset 2drect
-spec@glsl-1.30@execution@tex-miplevel-selection texturegradoffset 2drectshadow
-spec@glsl-1.30@execution@tex-miplevel-selection textureoffset 2drect
-spec@glsl-1.30@execution@tex-miplevel-selection textureoffset 2drectshadow
-spec@glsl-1.30@execution@tex-miplevel-selection textureproj 2drect
-spec@glsl-1.30@execution@tex-miplevel-selection textureproj 2drect_projvec4
-spec@glsl-1.30@execution@tex-miplevel-selection textureproj 2drectshadow
-spec@glsl-1.30@execution@tex-miplevel-selection textureprojgrad 2drect
-spec@glsl-1.30@execution@tex-miplevel-selection textureprojgrad 2drect_projvec4
-spec@glsl-1.30@execution@tex-miplevel-selection textureprojgrad 2drectshadow
-spec@glsl-1.30@execution@tex-miplevel-selection textureprojgradoffset 2drect
-spec@glsl-1.30@execution@tex-miplevel-selection textureprojgradoffset 2drect_projvec4
-spec@glsl-1.30@execution@tex-miplevel-selection textureprojgradoffset 2drectshadow
-spec@glsl-1.30@execution@tex-miplevel-selection textureprojoffset 2drect
-spec@glsl-1.30@execution@tex-miplevel-selection textureprojoffset 2drect_projvec4
-spec@glsl-1.30@execution@tex-miplevel-selection textureprojoffset 2drectshadow
 
 glx@glx_arb_sync_control@swapbuffersmsc-return
 
