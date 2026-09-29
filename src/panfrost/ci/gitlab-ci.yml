@@ -250,7 +250,7 @@ panfrost-g925-vk:arm64:
   variables:
     DRIVER_NAME: panvk
     MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
-    PANVK_DEBUG: "sync,cs"
+    PANVK_DEBUG: "cs"
     DEQP_SUITE: panfrost-g925-vk
     HWCI_START_WESTON: 1
     FDO_CI_CONCURRENT: 8  # We get OOMkills if we go too wide since VKCTS 1.4.5.3
@@ -285,7 +285,7 @@ panfrost-g925-vk-kraid:arm64:
   variables:
     DRIVER_NAME: panvk
     MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
-    PANVK_DEBUG: "sync,cs"
+    PANVK_DEBUG: "cs"
     DEQP_SUITE: panvk-kraid
     HWCI_START_WESTON: 1
     FDO_CI_CONCURRENT: 8  # We get OOMkills if we go too wide since VKCTS 1.4.5.3
