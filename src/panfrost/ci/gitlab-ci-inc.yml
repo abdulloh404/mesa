@@ -275,6 +275,7 @@
     FARM: collabora
     GPU_VERSION: panfrost-t760
     KERNEL_IMAGE_TYPE: ""
+    PAN_MESA_DEBUG: "sync"
     RUNNER_TAG: mesa-ci-x86-64-lava-rk3288-veyron-jaq
 
 # Status: https://lava.collabora.dev/scheduler/device_type/rk3399-rock-pi-4b
@@ -287,6 +288,7 @@
 #   FDO_CI_CONCURRENT: ?
     BOOT_METHOD: u-boot
     KERNEL_IMAGE_TYPE: "image"
+    PAN_MESA_DEBUG: "sync"
     RUNNER_TAG: mesa-ci-x86-64-lava-rk3399-rock-pi-4b
 
 # Status: https://lava.collabora.dev/scheduler/device_type/rk3588-rock-5b
