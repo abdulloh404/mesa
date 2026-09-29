@@ -211,7 +211,7 @@ panfrost-g610-vk:arm64:
   variables:
     DRIVER_NAME: panvk
     MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
-    PANVK_DEBUG: "sync,cs"
+    PANVK_DEBUG: "cs"
     DEQP_SUITE: panfrost-g610-vk
     DEQP_FRACTION: 3
     HWCI_START_WESTON: 1
@@ -233,7 +233,7 @@ panfrost-g610-vk-asan:arm64:
     DRIVER_NAME: panvk
     FDO_CI_CONCURRENT: 2 # We get OOMkills if we go too wide with asan enabled
     MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
-    PANVK_DEBUG: "sync,cs"
+    PANVK_DEBUG: "cs"
     DEQP_SUITE: panfrost-g610-vk-asan
     LAVA_TAGS: at-least-8gb
     # Limit the number of runners this job can run on to one to prevent it
