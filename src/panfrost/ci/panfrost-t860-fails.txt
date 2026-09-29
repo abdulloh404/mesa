@@ -84,14 +84,6 @@ program@execute@amdgcn.sign_extend_inreg@SALU i8 in i64 0,Fail
 program@execute@amdgcn.sign_extend_inreg@VALU i16 in i64 0,Fail
 program@execute@amdgcn.sign_extend_inreg@VALU i32 in i64 0,Fail
 program@execute@amdgcn.sign_extend_inreg@VALU i8 in i64 0,Fail
-program@execute@atomic_cmpxchg-local,Fail
-program@execute@atomic_cmpxchg-local@simple int,Fail
-program@execute@atomic_cmpxchg-local@simple uint,Fail
-program@execute@atomic_int32_cmpxchg-local,Fail
-program@execute@atomic_int32_cmpxchg-local@simple int,Fail
-program@execute@atomic_int32_cmpxchg-local@simple uint,Fail
-program@execute@atomic_int32_xchg-global-return,Crash
-program@execute@atomic_xchg-global-return,Crash
 program@execute@builtin@builtin-char-abs_diff-1.0.generated,Crash
 program@execute@builtin@builtin-char-abs-1.0.generated,Crash
 program@execute@builtin@builtin-char-add_sat-1.0.generated,Crash
@@ -214,6 +206,8 @@ program@execute@builtin@builtin-long-sub_sat-1.0.generated@sub_sat long16,Fail
 program@execute@builtin@builtin-long-sub_sat-1.0.generated@sub_sat long2,Fail
 program@execute@builtin@builtin-long-sub_sat-1.0.generated@sub_sat long4,Fail
 program@execute@builtin@builtin-long-sub_sat-1.0.generated@sub_sat long8,Fail
+program@execute@builtin@builtin-short-hadd-1.0.generated,Crash
+program@execute@builtin@builtin-short-rhadd-1.0.generated,Crash
 program@execute@builtin@builtin-short-rotate-1.0.generated,Fail
 program@execute@builtin@builtin-short-rotate-1.0.generated@rotate short1,Fail
 program@execute@builtin@builtin-short-rotate-1.0.generated@rotate short16,Fail
