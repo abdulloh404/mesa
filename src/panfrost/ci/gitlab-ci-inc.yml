@@ -203,14 +203,12 @@
 .panfrost-test:
   variables:
     FLAKES_CHANNEL: "#panfrost-ci"
-    PAN_MESA_DEBUG: sync
     HWCI_FREQ_MAX: "true"
 
 .panfrost-traces:
   extends:
     - .traces-test
   variables:
-    PAN_MESA_DEBUG: "sync"
     MESA_GLES_VERSION_OVERRIDE: "3.1"
     MESA_GL_VERSION_OVERRIDE: "3.3"
     MESA_GLSL_VERSION_OVERRIDE: 330
