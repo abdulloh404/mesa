@@ -23,4 +23,7 @@ nir_make_color_blit_frag_shader(struct pipe_context *pipe,
                                 bool use_txf,
                                 enum glsl_interp_mode interpolation);
 
+void *
+nir_create_layered_clear_shader(struct pipe_context *pipe);
+
 #endif /* NIR_BLIT_HELPERS_H */
