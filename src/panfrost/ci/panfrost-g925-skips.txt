@@ -7,6 +7,9 @@ dEQP-VK.wsi.xlib.maintenance1.present_modes.*
 dEQP-VK.wsi.xlib.maintenance1.deferred_alloc.fifo.*
 dEQP-VK.wsi.xlib.maintenance1.present_fence.fifo.*
 
+# This is incredibly hostile and may push us into OOM no matter what we do
+max-texture-size
+
 # May time out
 dEQP-VK.wsi.wayland.maintenance1.present_modes.fifo.change_modes_multi_swapchain
 dEQP-VK.wsi.wayland.swapchain.render.10swapchains
