@@ -696,7 +696,6 @@ panvk_per_arch(cmd_init_render_state)(struct panvk_cmd_buffer *cmdbuf,
    render->fb.layout.tiling_area_px = ra_px;
 
    GENX(pan_align_fb_tiling_area)(&render->fb.layout, &render->fb.store);
-   GENX(pan_align_fb_tiling_area)(&render->fb.layout, &render->fb.spill.store);
 
    /* Try to optimize and remove unnecessary resolves if we can */
    GENX(pan_fb_fold_resolve_into_store)(&render->fb.layout,

@@ -1830,6 +1830,10 @@ get_fb_descs(struct panvk_cmd_buffer *cmdbuf)
    struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_FRAGMENT);
    invalidate_unselected_crc_rts(b, &fbd_info);
 
+   /* Compute a separate tiling area for incremental rendering passes. */
+   struct pan_fb_layout ir_fb_layout = render->fb.layout;
+   GENX(pan_align_fb_tiling_area)(&ir_fb_layout, &render->fb.spill.store);
+
    for (uint32_t ir_pass = 0; ir_pass < PANVK_IR_PASS_COUNT; ir_pass++) {
       struct pan_ptr ir_fbds =
          panvk_cmd_alloc_dev_mem(cmdbuf, desc, fbds_sz, fbds_alignment);
@@ -1852,6 +1856,11 @@ get_fb_descs(struct panvk_cmd_buffer *cmdbuf)
 
       ir_store = &ir_store_without_crc;
 #endif
+      /* Use the spill-aligned fb layout for non-final IR passes. */
+      fbd_info.fb = ir_pass == PANVK_IR_LAST_PASS
+                       ? &render->fb.layout
+                       : &ir_fb_layout;
+
       for (uint32_t i = 0; i < enabled_layer_count; i++) {
          uint32_t layer_idx = multiview ? u_bit_scan(&ir_view_mask_temp) : i;
 
@@ -1893,8 +1902,9 @@ get_fb_descs(struct panvk_cmd_buffer *cmdbuf)
       cmdbuf->state.gfx.render.ir.fbds[ir_pass] = ir_fbds.gpu;
    }
 
-   /* Incremental-rendering loop might set fbd_info.load/store to spill nodes.
-    * Set it back to the regular nodes here for CRC patching later. */
+   /* Incremental-rendering loop might set fbd_info.fb/load/store to spill
+    * nodes. Set it back to the regular nodes here for CRC patching later. */
+   fbd_info.fb = &render->fb.layout;
    fbd_info.load = &render->fb.load;
    fbd_info.store = &render->fb.store;
 
