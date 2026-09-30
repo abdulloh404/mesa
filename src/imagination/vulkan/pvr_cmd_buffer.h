@@ -336,6 +336,12 @@ struct pvr_render_pass_info {
    bool dynamic_render;
    bool suspend;
    bool resume;
+
+   /* Set when deferred load-op clears or transfer backed resolves are
+    * recorded as transfer sub commands, so that the outgoing external
+    * dependency barriers cover them.
+    */
+   bool attachment_ops_recorded_as_transfer;
 };
 
 struct pvr_ppp_state {

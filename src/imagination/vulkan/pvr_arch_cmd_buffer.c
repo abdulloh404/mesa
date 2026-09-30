@@ -2318,6 +2318,8 @@ pvr_cmd_buffer_process_deferred_clears(struct pvr_cmd_buffer *cmd_buffer)
          return result;
 
       cmd_buffer->state.current_sub_cmd->transfer.serialize_with_frag = true;
+      cmd_buffer->state.render_pass_info.attachment_ops_recorded_as_transfer =
+         true;
    }
 
    return VK_SUCCESS;
@@ -3948,6 +3950,8 @@ pvr_resolve_unemitted_resolve_attachments(struct pvr_cmd_buffer *cmd_buffer,
       dst_view->vk.image->format = dst_format;
 
       state->current_sub_cmd->transfer.serialize_with_frag = true;
+      state->render_pass_info.attachment_ops_recorded_as_transfer =
+         true;
 
       if (result != VK_SUCCESS)
          return result;
@@ -4007,6 +4011,8 @@ pvr_resolve_unemitted_resolve_attachments(struct pvr_cmd_buffer *cmd_buffer,
             &region);
 
          state->current_sub_cmd->transfer.serialize_with_frag = true;
+         state->render_pass_info.attachment_ops_recorded_as_transfer =
+            true;
          clear_stencil = false;
       }
 
@@ -4025,6 +4031,7 @@ pvr_resolve_unemitted_resolve_attachments(struct pvr_cmd_buffer *cmd_buffer,
             &region);
 
          state->current_sub_cmd->transfer.serialize_with_frag = true;
+         state->render_pass_info.attachment_ops_recorded_as_transfer = true;
          clear_depth = false;
       }
 
@@ -4048,6 +4055,7 @@ pvr_resolve_unemitted_resolve_attachments(struct pvr_cmd_buffer *cmd_buffer,
                                        &range);
 
          state->current_sub_cmd->transfer.serialize_with_frag = true;
+         state->render_pass_info.attachment_ops_recorded_as_transfer = true;
       }
    }
 
@@ -4107,6 +4115,11 @@ void PVR_PER_ARCH(CmdBeginRenderPass2)(
    state->render_pass_info.pipeline_bind_point =
       pass->subpasses[0].pipeline_bind_point;
    state->render_pass_info.isp_userpass = pass->subpasses[0].isp_userpass;
+   /* render_pass_info is cleared at the end of CmdEndRenderPass2, but
+    * reset the flag here so the outgoing barriers of this render pass
+    * instance can only be widened by its own attachment operations.
+    */
+   state->render_pass_info.attachment_ops_recorded_as_transfer = false;
    state->dirty.isp_userpass = true;
 
    result = pvr_cmd_buffer_attachments_setup(cmd_buffer,
@@ -4129,6 +4142,36 @@ void PVR_PER_ARCH(CmdBeginRenderPass2)(
 
    assert(pass->subpasses[0].pipeline_bind_point ==
           VK_PIPELINE_BIND_POINT_GRAPHICS);
+
+   /* Translate dependencies from VK_SUBPASS_EXTERNAL into the first subpass
+    * into a barrier, so that work submitted before the render pass is
+    * ordered against the render pass as requested by the application.
+    */
+   for (uint32_t i = 0; i < pass->external_dep_count; i++) {
+      const struct pvr_external_subpass_dependency *dep =
+         &pass->external_deps[i];
+      uint32_t src_stage_mask, dst_stage_mask;
+
+      if (dep->src_subpass != VK_SUBPASS_EXTERNAL)
+         continue;
+
+      src_stage_mask = pvr_stage_mask_src(dep->src_stage_mask);
+      dst_stage_mask = pvr_stage_mask_dst(dep->dst_stage_mask);
+
+      /* Stages the driver does not model translate to no bits; a barrier
+       * event with an empty source or destination scope would order
+       * nothing, so skip recording it.
+       */
+      if (src_stage_mask == 0U || dst_stage_mask == 0U)
+         continue;
+
+      result = pvr_cmd_buffer_insert_barrier_event(
+         cmd_buffer,
+         src_stage_mask,
+         dst_stage_mask);
+      if (result != VK_SUCCESS)
+         return;
+   }
 
    result =
       pvr_arch_cmd_buffer_start_sub_cmd(cmd_buffer, PVR_SUB_CMD_TYPE_GRAPHICS);
@@ -9138,6 +9181,55 @@ void PVR_PER_ARCH(CmdEndRenderPass2)(VkCommandBuffer commandBuffer,
                                                       &state->render_pass_info);
    if (result != VK_SUCCESS)
       return;
+   /* Translate dependencies from the last subpass to VK_SUBPASS_EXTERNAL
+    * into a barrier, so that work submitted after the render pass observes
+    * the render pass output as requested by the application.
+    *
+    * Barriers are recorded after the transfer sub commands implementing
+    * the render pass attachment operations.
+    * Their source scope covers them: the application only knows about the
+    * color attachment output stage, while transfer backed resolves and 
+    * deferred load-op clears run as transfer jobs, which would otherwise 
+    * race with the ordered work.
+    * 
+    * Every outgoing dependency is widened: which of the render pass
+    * attachment operations a given dependency covers cannot be told apart,
+    * and over-synchronization is legal.
+    */
+   {
+      const struct pvr_render_pass *pass = state->render_pass_info.pass;
+      const bool attachment_ops_on_transfer =
+         state->render_pass_info.attachment_ops_recorded_as_transfer;
+
+      for (uint32_t i = 0; i < pass->external_dep_count; i++) {
+         const struct pvr_external_subpass_dependency *dep =
+            &pass->external_deps[i];
+         uint32_t src_stage_mask, dst_stage_mask;
+
+         if (dep->dst_subpass != VK_SUBPASS_EXTERNAL)
+            continue;
+
+         src_stage_mask = pvr_stage_mask_src(dep->src_stage_mask);
+         if (attachment_ops_on_transfer)
+            src_stage_mask |= PVR_PIPELINE_STAGE_TRANSFER_BIT;
+
+         dst_stage_mask = pvr_stage_mask_dst(dep->dst_stage_mask);
+
+         /* Stages the driver does not model translate to no bits; a barrier
+          * event with an empty source or destination scope would order
+          * nothing, so skip recording it.
+          */
+         if (src_stage_mask == 0U || dst_stage_mask == 0U)
+            continue;
+
+         result = pvr_cmd_buffer_insert_barrier_event(
+            cmd_buffer,
+            src_stage_mask,
+            dst_stage_mask);
+         if (result != VK_SUCCESS)
+            return;
+      }
+   }
 
    /* Save the required fields before clearing render_pass_info struct. */
    attachments = state->render_pass_info.attachments;

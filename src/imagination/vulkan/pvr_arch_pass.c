@@ -768,6 +768,7 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
    uint32_t *subpass_attachments;
    struct pvr_render_pass *pass;
    uint32_t *dep_list;
+   struct pvr_external_subpass_dependency *external_deps;
    bool *flush_on_dep;
    VkResult result;
 
@@ -816,6 +817,10 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
                      &flush_on_dep,
                      __typeof__(*flush_on_dep),
                      pCreateInfo->dependencyCount);
+   vk_multialloc_add(&ma,
+                     &external_deps,
+                     __typeof__(*external_deps),
+                     pCreateInfo->dependencyCount);
 
    if (!vk_multialloc_zalloc(&ma, alloc, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT))
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
@@ -825,6 +830,8 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
    pass->attachments = attachments;
    pass->subpass_count = pCreateInfo->subpassCount;
    pass->subpasses = subpasses;
+   pass->external_deps = external_deps;
+   pass->external_dep_count = 0;
    pass->max_sample_count = 1;
 
    /* Copy attachment descriptions. */
@@ -1045,6 +1052,38 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
          }
 
          subpass->dep_count++;
+      } else if (dep->srcSubpass == VK_SUBPASS_EXTERNAL ||
+                 dep->dstSubpass == VK_SUBPASS_EXTERNAL) {
+         struct pvr_external_subpass_dependency *external_dep =
+            &pass->external_deps[pass->external_dep_count++];
+
+         external_dep->src_subpass = dep->srcSubpass;
+         external_dep->dst_subpass = dep->dstSubpass;
+         external_dep->src_stage_mask = dep->srcStageMask;
+         external_dep->dst_stage_mask = dep->dstStageMask;
+
+         /* From the Vulkan 1.3.204 spec:
+         *
+         *    "If a VkMemoryBarrier2 is included in the pNext chain,
+         *    srcStageMask, dstStageMask, srcAccessMask, and dstAccessMask
+         *    parameters are ignored. The synchronization and access scopes
+         *    instead are defined by the parameters of VkMemoryBarrier2."
+         *
+         * Only the stage masks are stored: the barrier event sub command
+         * orders jobs by stage only, without access scopes, matching the
+         * rest of the driver's barrier handling. Normalize here, as the
+         * application-owned pNext chain is only valid for the duration of
+         * this call.
+         *
+         * TODO: access scopes are not modeled by the barrier event sub
+         * command.
+         */
+         const VkMemoryBarrier2 *barrier =
+            vk_find_struct_const(dep->pNext, MEMORY_BARRIER_2);
+         if (barrier) {
+            external_dep->src_stage_mask = barrier->srcStageMask;
+            external_dep->dst_stage_mask = barrier->dstStageMask;
+         }
       }
    }
 
