@@ -4054,6 +4054,29 @@ pvr_resolve_unemitted_resolve_attachments(struct pvr_cmd_buffer *cmd_buffer,
    return pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
 }
 
+static VkResult
+pvr_cmd_buffer_insert_barrier_event(struct pvr_cmd_buffer *cmd_buffer,
+                                    uint32_t src_stage_mask,
+                                    uint32_t dst_stage_mask)
+{
+   VkResult result;
+
+   result =
+      pvr_arch_cmd_buffer_start_sub_cmd(cmd_buffer, PVR_SUB_CMD_TYPE_EVENT);
+   if (result != VK_SUCCESS)
+      return result;
+
+   cmd_buffer->state.current_sub_cmd->event = (struct pvr_sub_cmd_event){
+      .type = PVR_EVENT_TYPE_BARRIER,
+      .barrier = {
+         .wait_for_stage_mask = src_stage_mask,
+         .wait_at_stage_mask = dst_stage_mask,
+      },
+   };
+
+   return pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
+}
+
 void PVR_PER_ARCH(CmdBeginRenderPass2)(
    VkCommandBuffer commandBuffer,
    const VkRenderPassBeginInfo *pRenderPassBeginInfo,
@@ -9821,29 +9844,6 @@ pvr_cmd_buffer_insert_mid_frag_barrier_event(struct pvr_cmd_buffer *cmd_buffer,
    cmd_buffer->state.current_sub_cmd->is_suspend = prev_sub_cmd->is_suspend;
 
    return VK_SUCCESS;
-}
-
-static VkResult
-pvr_cmd_buffer_insert_barrier_event(struct pvr_cmd_buffer *cmd_buffer,
-                                    uint32_t src_stage_mask,
-                                    uint32_t dst_stage_mask)
-{
-   VkResult result;
-
-   result =
-      pvr_arch_cmd_buffer_start_sub_cmd(cmd_buffer, PVR_SUB_CMD_TYPE_EVENT);
-   if (result != VK_SUCCESS)
-      return result;
-
-   cmd_buffer->state.current_sub_cmd->event = (struct pvr_sub_cmd_event){
-      .type = PVR_EVENT_TYPE_BARRIER,
-      .barrier = {
-         .wait_for_stage_mask = src_stage_mask,
-         .wait_at_stage_mask = dst_stage_mask,
-      },
-   };
-
-   return pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
 }
 
 /* This is just enough to handle vkCmdPipelineBarrier().
