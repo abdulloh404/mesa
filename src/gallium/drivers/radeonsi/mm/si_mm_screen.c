@@ -310,10 +310,16 @@ static int si_video_get_param(struct pipe_screen *screen, enum pipe_video_profil
          return ref_list0 | (ref_list1 << 16);
       }
 
-      case PIPE_VIDEO_CAP_ENC_INTRA_REFRESH:
-         return PIPE_VIDEO_ENC_INTRA_REFRESH_ROW |
-                PIPE_VIDEO_ENC_INTRA_REFRESH_COLUMN |
-                PIPE_VIDEO_ENC_INTRA_REFRESH_P_FRAME;
+      case PIPE_VIDEO_CAP_ENC_INTRA_REFRESH: {
+         int ir = 0;
+         if (caps->intra_refresh.rows)
+            ir |= PIPE_VIDEO_ENC_INTRA_REFRESH_ROW;
+         if (caps->intra_refresh.cols)
+            ir |= PIPE_VIDEO_ENC_INTRA_REFRESH_COLUMN;
+         if (ir)
+            ir |= PIPE_VIDEO_ENC_INTRA_REFRESH_P_FRAME;
+         return ir;
+      }
 
       case PIPE_VIDEO_CAP_ENC_ROI: {
          union pipe_enc_cap_roi attrib = {0};
