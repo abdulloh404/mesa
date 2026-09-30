@@ -204,6 +204,12 @@ struct lp_scene {
 
    unsigned num_alloced_tiles;
    struct cmd_bin *tiles;
+   struct {
+      uint16_t x, y;
+   } *tile_order;
+   unsigned tile_order_tiles_x, tile_order_tiles_y;
+   int last_tile_order_mode;
+   bool has_textures;
    struct data_block_list data;
 };
 

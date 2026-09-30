@@ -38,6 +38,7 @@
 #include "lp_screen.h"
 #include "lp_state_fs.h"
 #include "lp_setup_context.h"
+#include "compiler/nir/nir.h"
 
 
 #define RESOURCE_REF_SZ 32
@@ -103,6 +104,7 @@ lp_scene_destroy(struct lp_scene *scene)
 {
    lp_scene_end_rasterization(scene);
    mtx_destroy(&scene->mutex);
+   free(scene->tile_order);
    free(scene->tiles);
    assert(scene->data.head == &scene->data.first);
    slab_free_st(&scene->setup->scene_slab, scene);
@@ -308,6 +310,7 @@ lp_scene_end_rasterization(struct lp_scene *scene)
    scene->resources = NULL;
    scene->writeable_resources = NULL;
    scene->frag_shaders = NULL;
+   scene->has_textures = false;
    scene->scene_size = 0;
    scene->resource_reference_size = 0;
 
@@ -394,6 +397,9 @@ lp_scene_add_resource_reference(struct lp_scene *scene,
    struct resource_ref **list = writeable ? &scene->writeable_resources : &scene->resources;
    struct resource_ref **last = list;
 
+   if (resource && llvmpipe_resource_is_texture(resource))
+      scene->has_textures = true;
+
    mtx_lock(&scene->mutex);
 
    /* Look at existing resource blocks:
@@ -459,6 +465,39 @@ bool
 lp_scene_add_frag_shader_reference(struct lp_scene *scene,
                                    struct lp_fragment_shader_variant *variant)
 {
+   if (!variant)
+      return true;
+
+   if (variant->key.nr_samplers > 0 ||
+       variant->key.nr_sampler_views > 0 ||
+       variant->key.nr_images > 0)
+      scene->has_textures = true;
+
+   if (variant->blit)
+      scene->has_textures = true;
+
+   if (variant->shader) {
+      if (variant->shader->info.num_texs > 0)
+         scene->has_textures = true;
+
+      if (variant->shader->kind != LP_FS_KIND_GENERAL)
+         scene->has_textures = true;
+
+      if (variant->shader->base.ir.nir) {
+         const struct nir_shader *nir = variant->shader->base.ir.nir;
+         if (nir->info.num_textures > 0 ||
+             nir->info.num_images > 0 ||
+             nir->info.uses_bindless ||
+             nir->info.uses_texture_gather ||
+             nir->info.uses_resource_info_query ||
+             !BITSET_IS_EMPTY(nir->info.textures_used) ||
+             !BITSET_IS_EMPTY(nir->info.textures_used_by_txf) ||
+             !BITSET_IS_EMPTY(nir->info.images_used) ||
+             !BITSET_IS_EMPTY(nir->info.samplers_used))
+            scene->has_textures = true;
+      }
+   }
+
    struct shader_ref *ref, **last = &scene->frag_shaders;
 
    /* Look at existing resource blocks:
@@ -535,11 +574,160 @@ lp_scene_is_resource_referenced(const struct lp_scene *scene,
 }
 
 
+static inline uint32_t
+morton_compact1by1(uint32_t x)
+{
+   x &= 0x55555555;
+   x = (x ^ (x >> 1)) & 0x33333333;
+   x = (x ^ (x >> 2)) & 0x0f0f0f0f;
+   x = (x ^ (x >> 4)) & 0x00ff00ff;
+   x = (x ^ (x >> 8)) & 0x0000ffff;
+   return x;
+}
+
+static inline uint32_t
+morton_part1by1(uint32_t x)
+{
+   x &= 0x0000ffff;
+   x = (x ^ (x << 8)) & 0x00ff00ff;
+   x = (x ^ (x << 4)) & 0x0f0f0f0f;
+   x = (x ^ (x << 2)) & 0x33333333;
+   x = (x ^ (x << 1)) & 0x55555555;
+   return x;
+}
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+
+__attribute__((target("bmi2")))
+static inline void
+morton_d2xy_bmi2(unsigned d, unsigned *x, unsigned *y)
+{
+   *x = _pext_u32(d, 0x55555555);
+   *y = _pext_u32(d, 0xAAAAAAAA);
+}
+
+__attribute__((target("bmi2")))
+static inline unsigned
+morton_xy2d_bmi2(unsigned x, unsigned y)
+{
+   return _pdep_u32(x, 0x55555555) | _pdep_u32(y, 0xAAAAAAAA);
+}
+#endif
+
+#if defined(__riscv) && defined(__riscv_zbkb)
+static inline void
+morton_d2xy_riscv(unsigned d, unsigned *x, unsigned *y)
+{
+   uint32_t res;
+   __asm__ ("unzip %0, %1" : "=r"(res) : "r"(d));
+   *x = res & 0xFFFF;
+   *y = res >> 16;
+}
+
+static inline unsigned
+morton_xy2d_riscv(unsigned x, unsigned y)
+{
+   uint32_t in = (x & 0xFFFF) | ((y & 0xFFFF) << 16);
+   uint32_t res;
+   __asm__ ("zip %0, %1" : "=r"(res) : "r"(in));
+   return res;
+}
+#endif
+
+#if defined(__aarch64__) && defined(__ARM_FEATURE_SVE2)
+#include <arm_sve.h>
+static inline void
+morton_d2xy_arm_sve2(unsigned d, unsigned *x, unsigned *y)
+{
+   svuint32_t vd = svdup_u32(d);
+   *x = svlasta_u32(svptrue_b32(), svbext_u32(vd, svdup_u32(0x55555555)));
+   *y = svlasta_u32(svptrue_b32(), svbext_u32(vd, svdup_u32(0xAAAAAAAA)));
+}
+
+static inline unsigned
+morton_xy2d_arm_sve2(unsigned x, unsigned y)
+{
+   svuint32_t vx = svbdep_u32(svdup_u32(x), svdup_u32(0x55555555));
+   svuint32_t vy = svbdep_u32(svdup_u32(y), svdup_u32(0xAAAAAAAA));
+   return svlasta_u32(svptrue_b32(), svorr_u32_z(svptrue_b32(), vx, vy));
+}
+#endif
+
+
+static inline void
+morton_d2xy(unsigned d, unsigned *x, unsigned *y)
+{
+#if defined(__x86_64__)
+   morton_d2xy_bmi2(d, x, y);
+#elif defined(__riscv) && defined(__riscv_zbkb)
+   morton_d2xy_riscv(d, x, y);
+#elif defined(__aarch64__) && defined(__ARM_FEATURE_SVE2)
+   morton_d2xy_arm_sve2(d, x, y);
+#else
+   *x = morton_compact1by1(d);
+   *y = morton_compact1by1(d >> 1);
+#endif
+}
+
+static inline unsigned
+morton_xy2d(unsigned x, unsigned y)
+{
+#if defined(__x86_64__)
+   return morton_xy2d_bmi2(x, y);
+#elif defined(__riscv) && defined(__riscv_zbkb)
+   return morton_xy2d_riscv(x, y);
+#elif defined(__aarch64__) && defined(__ARM_FEATURE_SVE2)
+   return morton_xy2d_arm_sve2(x, y);
+#else
+   return morton_part1by1(x) | (morton_part1by1(y) << 1);
+#endif
+}
+
+
+static void
+lp_scene_generate_tile_order(struct lp_scene *scene, int mode)
+{
+   if (mode != 2)
+      return;
+
+   unsigned count = 0;
+   const unsigned w = scene->tiles_x;
+   const unsigned h = scene->tiles_y;
+   unsigned max_dim = MAX2(w, h);
+   unsigned n = 1;
+   while (n < max_dim)
+      n <<= 1;
+
+   for (unsigned d = 0; d < n * n && count < w * h; d++) {
+      unsigned x, y;
+      morton_d2xy(d, &x, &y);
+      if (x < w && y < h) {
+         scene->tile_order[count].x = x;
+         scene->tile_order[count].y = y;
+         count++;
+      }
+   }
+}
+
+
 void
 lp_scene_bin_iter_begin(struct lp_scene *scene)
 {
    scene->curr_x = scene->curr_y = -1;
    p_atomic_set(&scene->curr_bin, 0);
+
+   int mode = (scene->has_textures) ? 1 : 2;
+
+   if (mode == 2 && scene->tile_order) {
+      if (scene->tiles_x != scene->tile_order_tiles_x ||
+          scene->tiles_y != scene->tile_order_tiles_y) {
+         lp_scene_generate_tile_order(scene, 2);
+         scene->tile_order_tiles_x = scene->tiles_x;
+         scene->tile_order_tiles_y = scene->tiles_y;
+      }
+   }
+   scene->last_tile_order_mode = mode;
 }
 
 
@@ -557,8 +745,14 @@ lp_scene_bin_iter_next(struct lp_scene *scene , int *x, int *y)
    if (idx >= total_tiles)
       return NULL;
 
-   int bx = idx % scene->tiles_x;
-   int by = idx / scene->tiles_x;
+   int bx, by;
+   if (scene->last_tile_order_mode == 2 && scene->tile_order) {
+      bx = scene->tile_order[idx].x;
+      by = scene->tile_order[idx].y;
+   } else {
+      bx = idx % scene->tiles_x;
+      by = idx / scene->tiles_x;
+   }
 
    *x = bx;
    *y = by;
@@ -583,10 +777,16 @@ lp_scene_begin_binning(struct lp_scene *scene,
    if (scene->num_alloced_tiles < num_required_tiles) {
       scene->tiles = reallocarray(scene->tiles, num_required_tiles,
                                   sizeof(struct cmd_bin));
-      if (!scene->tiles)
+      scene->tile_order = reallocarray(scene->tile_order, num_required_tiles,
+                                       sizeof(*scene->tile_order));
+      if (!scene->tiles || !scene->tile_order) {
+         scene->alloc_failed = true;
          return;
+      }
       memset(scene->tiles, 0, sizeof(struct cmd_bin) * num_required_tiles);
       scene->num_alloced_tiles = num_required_tiles;
+      scene->tile_order_tiles_x = 0;
+      scene->tile_order_tiles_y = 0;
    }
 
    /*
