@@ -17,6 +17,7 @@
 #include "codegen/thames_codegen.h"
 #include "thames_arena.h"
 #include "thames_device.h"
+#include "thames_fault.h"
 #include "thames_l2.h"
 #include "thames_lower.h"
 #include "thames_ml.h"
@@ -552,6 +553,8 @@ thames_ml_subgraph_invoke(struct pipe_context *pcontext,
    uint8_t *io;
    bool copied;
 
+   subgraph->submit_error = 0;
+
    if (!subgraph->params_rsrc && !thames_subgraph_prepare(pcontext, subgraph))
       return;
 
@@ -591,6 +594,7 @@ thames_ml_subgraph_invoke(struct pipe_context *pcontext,
    subgraph->submit_ns = os_time_get_nano();
 
    if (drmIoctl(screen->fd, DRM_IOCTL_THAMES_JOB_SUBMIT, &submit) < 0) {
+      subgraph->submit_error = errno;
       mesa_loge("submitting a job to the NPU failed: %s", strerror(errno));
       return;
    }
@@ -684,14 +688,7 @@ thames_report_status(struct pipe_context *pcontext,
           input_us, compute_us);
    }
 
-   if (status->result == THAMES_RESULT_NOT_RUN) {
-      mesa_loge("the NPU did not run this subgraph's kernel; its outputs hold "
-                "whatever they held before");
-   } else if (status->result) {
-      mesa_loge("this subgraph failed on the NPU with "
-                "status %u",
-                status->result);
-   } else {
+   if (!thames_fault_report(subgraph, status->result)) {
       const unsigned clock_mhz = thames_subgraph_get_core_info(subgraph)->clock_mhz;
       const uint64_t cycles = status->exit_tsc - status->entry_tsc;
       const uint64_t microseconds = cycles / clock_mhz;

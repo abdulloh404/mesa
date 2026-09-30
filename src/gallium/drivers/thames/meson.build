@@ -5,6 +5,7 @@ files_thames = files(
   'codegen/thames_graph.c',
   'thames_arena.c',
   'thames_device.c',
+  'thames_fault.c',
   'thames_lower.c',
   'thames_ml.c',
 )

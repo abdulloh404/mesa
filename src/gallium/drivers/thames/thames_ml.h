@@ -73,6 +73,7 @@ struct thames_subgraph {
    uint32_t job_handle;
    uint32_t sync_handle;
    uint64_t sync_point;
+   int submit_error;
 
    struct pipe_resource *kernel_rsrc;
 
