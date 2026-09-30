@@ -653,7 +653,11 @@ Intel driver environment variables
       after sending each batch, wait on the CPU for that batch to
       finish rendering
    ``swsb-stall``
-      Insert sync NOP after each instruction. This is only valid for Gfx12+.
+      Insert sync NOP after each instruction. This is **only valid for Gfx12
+      and Gfx12.5 (Xe1)**. For Xe2 (LNL, BMG) and later platforms, this option
+      only works when using the old Brw shader compiler. As of Mesa 26.3.0, Xe2
+      and later use the new Jay shader compiler. To enable similar behavior
+      when Jay is enabled use ``JAY_DEBUG=sync``.
    ``task``
       dump shader assembly for task shaders
    ``tcs``
