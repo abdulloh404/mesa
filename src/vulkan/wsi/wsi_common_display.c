@@ -3322,6 +3322,15 @@ wsi_display_set_timing_request(struct wsi_swapchain *drv_chain,
    chain->timing_request = *request;
 }
 
+static void
+wsi_display_set_present_mode(struct wsi_swapchain *drv_chain,
+                             VkPresentModeKHR mode)
+{
+   struct wsi_display_swapchain *chain =
+         (struct wsi_display_swapchain *) drv_chain;
+   chain->base.present_mode = mode;
+}
+
 static uint64_t
 wsi_display_poll_refresh_duration(struct wsi_swapchain *drv_chain, uint64_t *interval)
 {
@@ -3557,6 +3566,7 @@ wsi_display_surface_create_swapchain(
    chain->base.release_images = wsi_display_release_images;
    chain->base.queue_present = wsi_display_queue_present;
    chain->base.set_timing_request = wsi_display_set_timing_request;
+   chain->base.set_present_mode = wsi_display_set_present_mode;
    chain->base.poll_early_refresh = wsi_display_poll_refresh_duration;
    chain->base.present_timing.time_domain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR;
    chain->base.wait_for_present = wsi_display_wait_for_present;
