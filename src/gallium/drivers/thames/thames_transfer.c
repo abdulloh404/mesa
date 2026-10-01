@@ -25,7 +25,9 @@ enum transfer_word {
 };
 
 #define TRANSFER_TRIGGER0_GLOBAL0 (1u << 8)
+#define TRANSFER_TRIGGER0_ICNT2 (1u << 10)
 #define TRANSFER_TRIGGER0_WHOLE (3u << 10)
+#define TRANSFER_EVENT_ICNT2 (2u << 6)
 #define TRANSFER_SUPPRESS_EVENT (1u << 26)
 
 static uint32_t
@@ -111,13 +113,27 @@ thames_transfer_build_record(const struct thames_transfer *transfer,
    record->channel = transfer->channel;
 
    record->words[TRANSFER_WORD_FLAGS] = THAMES_TRANSFER_TYPE_BLOCK_MOVE;
-   if (transfer->triggered)
+   if (transfer->triggered && transfer->tiles > 1u)
+      record->words[TRANSFER_WORD_FLAGS] |=
+         TRANSFER_TRIGGER0_GLOBAL0 | TRANSFER_TRIGGER0_ICNT2 |
+         TRANSFER_EVENT_ICNT2;
+   else if (transfer->triggered)
       record->words[TRANSFER_WORD_FLAGS] |=
          TRANSFER_TRIGGER0_GLOBAL0 | TRANSFER_TRIGGER0_WHOLE;
 
-   record->words[TRANSFER_WORD_FLAGS] |= TRANSFER_SUPPRESS_EVENT;
+   if (transfer->tiles <= 1u)
+      record->words[TRANSFER_WORD_FLAGS] |= TRANSFER_SUPPRESS_EVENT;
 
-   if (runs == 1u) {
+   if (transfer->tiles > 1u) {
+      assert(runs == 1u);
+      record->words[TRANSFER_WORD_ICNT01] =
+         pack_counts(transfer->row_size, transfer->rows);
+      record->words[TRANSFER_WORD_ICNT23] = pack_counts(transfer->tiles, 1);
+      record->words[TRANSFER_WORD_DIM1] = source->row_pitch;
+      record->words[TRANSFER_WORD_DDIM1] = destination->row_pitch;
+      record->words[TRANSFER_WORD_DIM2] = source->tile_step;
+      record->words[TRANSFER_WORD_DDIM2] = destination->tile_step;
+   } else if (runs == 1u) {
       record->words[TRANSFER_WORD_ICNT01] =
          pack_counts(transfer->row_size, transfer->rows);
       record->words[TRANSFER_WORD_ICNT23] = pack_counts(1, 1);
@@ -190,6 +206,9 @@ count_triggered_records(const struct thames_subgraph *subgraph)
 
       if (operation->conv.panel.triggered)
          count++;
+
+      if (operation->conv.tile.triggered)
+         count++;
    }
 
    return count;
@@ -232,6 +251,15 @@ gather_records(struct thames_subgraph *subgraph, unsigned count,
          continue;
       }
 
+      if (operation->conv.tile.transferred && !operation->conv.tile.triggered) {
+         struct planned_record record = {
+            .operation = at,
+            .channel = operation->conv.tile.channel,
+         };
+
+         util_dynarray_append(records, record);
+      }
+
       if (operation->conv.panel.triggered) {
          const struct planned_record record =
             plan_record(subgraph, count, at, records, planned++);
@@ -239,6 +267,15 @@ gather_records(struct thames_subgraph *subgraph, unsigned count,
          operation->conv.panel.channel = record.channel;
          operation->conv.panel.queued_behind = record.queued_behind;
          operation->conv.panel.group_start = record.group_start;
+      }
+
+      if (operation->conv.tile.triggered) {
+         const struct planned_record record =
+            plan_record(subgraph, count, at, records, planned++);
+
+         operation->conv.tile.channel = record.channel;
+         operation->conv.tile.queued_behind = record.queued_behind;
+         operation->conv.tile.group_start = record.group_start;
       }
 
       at++;

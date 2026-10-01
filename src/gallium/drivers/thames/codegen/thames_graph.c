@@ -18,6 +18,8 @@
 
 #define THAMES_SYSCALL_TRANSFER_GROUP 2u
 
+#define THAMES_SYSCALL_TILE_EVENT 3u
+
 unsigned
 thames_allocate_constants(struct thames_subgraph *subgraph, unsigned size,
                           unsigned align)
@@ -72,6 +74,14 @@ emit_system_call(struct thames_emitter *emitter, unsigned number)
    EMIT(SYSCALL(B1, number));
    for (unsigned nop = 0; nop < THAMES_EMIT_DELAY_SLOTS; nop++)
       EMIT(NOP(1u));
+}
+
+void
+thames_emit_tile_event_wait(struct thames_emitter *emitter)
+{
+   thames_emit_copy_cycle_start(emitter);
+   emit_system_call(emitter, THAMES_SYSCALL_TILE_EVENT);
+   thames_emit_copy_cycle_stop(emitter);
 }
 
 static void

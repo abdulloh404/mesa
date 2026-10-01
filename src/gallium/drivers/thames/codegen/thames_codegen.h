@@ -83,6 +83,8 @@ void thames_transfer_emit_wait(struct thames_emitter *emitter,
                                const struct thames_subgraph *subgraph,
                                unsigned channel, unsigned queued_behind);
 
+void thames_emit_tile_event_wait(struct thames_emitter *emitter);
+
 #define THAMES_REG_PARAMS_BASE    A4
 #define THAMES_REG_CONSTANTS_BASE D13
 #define THAMES_REG_IO_BASE        D14
@@ -129,6 +131,11 @@ void thames_add_calc_quant(struct thames_add *add,
                            const struct thames_tensor *output);
 
 bool thames_nchw_is_rgb(const struct thames_operation *operation);
+
+bool thames_conv_can_walk_tiles(const struct thames_conv *conv);
+
+unsigned thames_conv_calc_walk_overread(const struct thames_operation *operation,
+                                        const struct thames_tensor *input);
 
 void thames_compile_add(struct thames_subgraph *subgraph,
                         struct thames_operation *operation,

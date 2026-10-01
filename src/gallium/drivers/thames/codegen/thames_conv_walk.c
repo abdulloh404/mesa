@@ -17,7 +17,13 @@ emit_chunk(struct thames_emitter *emitter,
            const struct thames_operation *operation,
            const struct conv_chunk *chunk, bool last)
 {
-   thames_conv_emit_tile_fill(emitter, subgraph, operation, chunk);
+   if (operation->conv.tile.triggered) {
+      thames_emit_tile_event_wait(emitter);
+      if (!last)
+         thames_conv_emit_tile_pulse(emitter, subgraph, operation);
+   } else {
+      thames_conv_emit_tile_fill(emitter, subgraph, operation, chunk);
+   }
 
    thames_conv_emit_body(emitter, chunk);
 }
@@ -36,6 +42,9 @@ thames_conv_emit_pointwise(struct thames_emitter *emitter,
 
    if (conv->remainder_pixels) {
       last = &chunks[CONV_CHUNK_REMAINDER];
+   } else if (conv->tile.triggered) {
+      looped_chunks--;
+      last = full;
    }
 
    EMIT(MVKU32(L1, 0x0u, CONV_REG_CHUNK_INDEX));

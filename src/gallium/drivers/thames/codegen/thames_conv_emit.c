@@ -35,13 +35,104 @@ set_loop_branch(struct thames_emitter *emitter, unsigned loop)
    thames_emit_patch_branch(emitter, thames_emit_position(emitter) - 1, loop);
 }
 
+static unsigned
+count_tiles(const struct thames_conv *conv)
+{
+   if (conv->remainder_pixels)
+      return conv->full_chunks + 1u;
+
+   return conv->full_chunks;
+}
+
+static unsigned
+calc_tile_row_size(const struct thames_conv *conv)
+{
+   return conv_calc_pixel_blocks(conv->chunk_pixels) * THAMES_CONV_MMA_VECTOR;
+}
+
+bool
+thames_conv_can_walk_tiles(const struct thames_conv *conv)
+{
+   if (conv->walk != CONV_WALK_POINTWISE)
+      return false;
+
+   if (count_tiles(conv) < 2u)
+      return false;
+
+   return calc_tile_row_size(conv) <= UINT16_MAX;
+}
+
+unsigned
+thames_conv_calc_walk_overread(const struct thames_operation *operation,
+                               const struct thames_tensor *input)
+{
+   const struct thames_conv *conv = &operation->conv;
+   const unsigned plane_stride = thames_tensor_get_plane_stride(input);
+   const unsigned reach = (operation->ifm.channels - 1u) * plane_stride +
+                          (count_tiles(conv) - 1u) * conv->chunk_pixels +
+                          calc_tile_row_size(conv);
+   const unsigned image_size = thames_tensor_get_image_size(input);
+
+   if (reach <= image_size)
+      return 0;
+
+   return reach - image_size;
+}
+
+static void
+transfer_tile(struct thames_subgraph *subgraph,
+              const struct thames_operation *operation,
+              const struct thames_tensor *input)
+{
+   const struct thames_conv *conv = &operation->conv;
+   const struct thames_address_range tile_data = thames_conv_get_tile_data(conv);
+   struct thames_transfer transfer = {
+      .source.region = input->address_range.region,
+      .source.offset = input->address_range.offset,
+      .source.row_pitch = thames_tensor_get_plane_stride(input),
+      .destination.region = tile_data.region,
+      .destination.offset = tile_data.offset,
+      .destination.row_pitch = conv->tile_pitch,
+      .row_size = calc_tile_row_size(conv),
+      .rows = operation->ifm.channels,
+      .channel = conv->tile.channel,
+      .triggered = true,
+      .group_start = conv->tile.group_start,
+   };
+
+   if (conv->tile.triggered) {
+      transfer.tiles = count_tiles(conv);
+      transfer.source.tile_step = conv->chunk_pixels;
+      transfer.destination.tile_step = conv->chunk_pixels;
+   }
+
+   util_dynarray_append(&subgraph->transfers, transfer);
+}
+
+void
+thames_conv_emit_tile_pulse(struct thames_emitter *emitter,
+                            const struct thames_subgraph *subgraph,
+                            const struct thames_operation *operation)
+{
+   thames_transfer_emit_trigger(emitter, subgraph, operation->conv.tile.channel);
+}
+
 void
 thames_conv_emit_tile_fill(struct thames_emitter *emitter,
                            const struct thames_subgraph *subgraph,
                            const struct thames_operation *operation,
                            const struct conv_chunk *chunk)
 {
-   thames_units_fill_tile(emitter, chunk->tile_read, chunk->tile_write, chunk->tile_vectors);
+   assert(!operation->conv.tile.triggered);
+
+   if (operation->conv.tile.transferred) {
+      thames_transfer_emit_trigger(emitter, subgraph,
+                                   operation->conv.tile.channel);
+      thames_transfer_emit_wait(emitter, subgraph, operation->conv.tile.channel,
+                                operation->conv.tile.queued_behind);
+   } else {
+      thames_units_fill_tile(emitter, chunk->tile_read, chunk->tile_write, chunk->tile_vectors);
+   }
 }
 
 static void
@@ -426,9 +517,14 @@ thames_compile_conv(struct thames_subgraph *subgraph,
       thames_transfer_add_panel(subgraph, conv, conv->panel_size);
       thames_transfer_emit_trigger(&emitter, subgraph,
                                    conv->panel.channel);
+      if (conv->tile.triggered)
+         thames_conv_emit_tile_pulse(&emitter, subgraph, operation);
       thames_transfer_emit_wait(&emitter, subgraph, conv->panel.channel,
                                 conv->panel.queued_behind);
    }
+
+   if (conv->tile.transferred)
+      transfer_tile(subgraph, operation, input);
 
    emit_bases(&emitter, subgraph, operation, input, output);
 

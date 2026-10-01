@@ -165,6 +165,10 @@ void thames_conv_build_configs(struct thames_subgraph *subgraph,
 void thames_conv_emit_body(struct thames_emitter *emitter,
                            const struct conv_chunk *chunk);
 
+void thames_conv_emit_tile_pulse(struct thames_emitter *emitter,
+                                 const struct thames_subgraph *subgraph,
+                                 const struct thames_operation *operation);
+
 void thames_conv_emit_tile_fill(struct thames_emitter *emitter,
                                 const struct thames_subgraph *subgraph,
                                 const struct thames_operation *operation,

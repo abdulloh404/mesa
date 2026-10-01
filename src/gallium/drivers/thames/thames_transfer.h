@@ -21,6 +21,7 @@ struct thames_transfer_side {
    enum thames_region region;
    unsigned offset;
    unsigned row_pitch;
+   unsigned tile_step;
 };
 
 struct thames_transfer {
@@ -28,6 +29,7 @@ struct thames_transfer {
    struct thames_transfer_side destination;
    unsigned row_size;
    unsigned rows;
+   unsigned tiles;
    unsigned channel;
    bool triggered;
    bool group_start;

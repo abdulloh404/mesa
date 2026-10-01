@@ -24,6 +24,25 @@ calc_slot_reserved(const struct thames_tensor *tensor, unsigned overread)
    return ALIGN_POT(image_size + overread, THAMES_L2_SLOT_ALIGN) + THAMES_LOAD_OVERREAD;
 }
 
+static unsigned
+calc_walk_overread(const struct thames_subgraph *subgraph,
+                   const struct thames_tensor *tensor)
+{
+   unsigned overread = 0;
+
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
+      if (operation->type != THAMES_OPERATION_TYPE_CONV)
+         continue;
+
+      if (!operation->conv.tile.triggered || operation->input_idx[0] != tensor->index)
+         continue;
+
+      overread = MAX2(overread, thames_conv_calc_walk_overread(operation, tensor));
+   }
+
+   return overread;
+}
+
 struct slot_interval {
    struct thames_tensor *tensor;
    struct thames_address_range *address_range;
@@ -124,7 +143,7 @@ place_shared_slots(struct thames_subgraph *subgraph)
          continue;
 
       slots[i].tensor = tensor;
-      slots[i].reserved = calc_slot_reserved(tensor, 0);
+      slots[i].reserved = calc_slot_reserved(tensor, calc_walk_overread(subgraph, tensor));
       i++;
    }
 
@@ -237,6 +256,17 @@ place_scratch_in_l2(struct thames_subgraph *subgraph)
    }
 
    return THAMES_L2_ARENA;
+}
+
+static struct thames_operation *
+find_first_conv(struct thames_subgraph *subgraph)
+{
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
+      if (operation->type == THAMES_OPERATION_TYPE_CONV && !operation->conv.depthwise)
+         return operation;
+   }
+
+   return NULL;
 }
 
 static unsigned
@@ -422,11 +452,63 @@ place_resident_slots(struct thames_subgraph *subgraph)
    free(considered);
 }
 
+static bool
+can_transfer_tile(const struct thames_conv *conv)
+{
+   if (conv->walk == CONV_WALK_STRIDED)
+      return false;
+
+   return conv->full_chunks == 1u && !conv->remainder_pixels;
+}
+
+static void
+choose_tile_transfer(struct thames_subgraph *subgraph)
+{
+   const struct drm_thames_caps *caps = thames_subgraph_get_caps(subgraph);
+   const struct thames_core_info *core_info = thames_subgraph_get_core_info(subgraph);
+   struct thames_operation *first_conv = find_first_conv(subgraph);
+
+   if (!first_conv || !thames_transfer_can_carry(caps))
+      return;
+
+   if (!can_transfer_tile(&first_conv->conv))
+      return;
+
+   first_conv->conv.tile.transferred = true;
+   first_conv->conv.tile.channel = core_info->dru_channel_count - 1u;
+}
+
+static bool
+can_walk_tile(const struct thames_subgraph *subgraph,
+              const struct thames_operation *operation, unsigned panel)
+{
+   const struct thames_core_info *core_info = thames_subgraph_get_core_info(subgraph);
+   const struct thames_conv *conv = &operation->conv;
+   const unsigned channel = thames_transfer_calc_channel(core_info, panel);
+   const unsigned next_channel = thames_transfer_calc_channel(core_info, panel + 1u);
+
+   if (channel == next_channel)
+      return false;
+
+   if (!conv->panel.triggered || !thames_conv_can_walk_tiles(conv))
+      return false;
+
+   if (thames_address_range_is_in_l2(&conv->tile.range))
+      return true;
+
+   return tile_fits_aux(subgraph, operation);
+}
+
 static void
 choose_triggered_transfers(struct thames_subgraph *subgraph)
 {
    const struct drm_thames_caps *caps = thames_subgraph_get_caps(subgraph);
+   struct thames_operation *first_conv = find_first_conv(subgraph);
    unsigned transfers = 0;
+   unsigned triggered = 0;
+
+   if (first_conv && first_conv->conv.tile.transferred)
+      transfers++;
 
    util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
       if (operation->type != THAMES_OPERATION_TYPE_CONV || !thames_address_range_is_in_l2(&operation->conv.panel.range))
@@ -437,6 +519,16 @@ choose_triggered_transfers(struct thames_subgraph *subgraph)
       operation->conv.panel.transferred = true;
       operation->conv.panel.triggered = true;
       transfers++;
+
+      const unsigned panel = triggered++;
+
+      if (transfers < caps->max_transfers &&
+          can_walk_tile(subgraph, operation, panel)) {
+         operation->conv.tile.transferred = true;
+         operation->conv.tile.triggered = true;
+         transfers++;
+         triggered++;
+      }
    }
 }
 
@@ -526,6 +618,7 @@ thames_arena_place_tensors(struct thames_subgraph *subgraph)
    if (!util_dynarray_num_elements(&subgraph->tensors, struct thames_tensor))
       return;
 
+   choose_tile_transfer(subgraph);
    place_resident_slots(subgraph);
    choose_triggered_transfers(subgraph);
    thames_transfer_plan_groups(subgraph);
