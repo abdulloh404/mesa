@@ -3052,6 +3052,17 @@ drm_atomic_commit(wsi_display_connector *connector, struct wsi_display_image *im
    }
 
    ret = drmModeAtomicCommit(fd, req, flags, image);
+
+   /* Even with DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP, the kernel can refuse an
+    * async commit for the current plane and framebuffer state. Show the
+    * image at the next vblank instead.
+    */
+   if (ret == -EINVAL && (flags & DRM_MODE_PAGE_FLIP_ASYNC)) {
+      wsi_display_debug("async flip refused\n");
+      ret = drmModeAtomicCommit(fd, req, flags & ~DRM_MODE_PAGE_FLIP_ASYNC,
+                                image);
+   }
+
    if (ret)
       goto out;
 
