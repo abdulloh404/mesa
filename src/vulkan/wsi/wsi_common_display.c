@@ -3379,7 +3379,8 @@ wsi_display_queue_present(struct wsi_swapchain *drv_chain,
          image->state = WSI_IMAGE_QUEUED_IMMEDIATE;
          break;
       default:
-         UNREACHABLE("unsupported present mode");
+         image->state = WSI_IMAGE_QUEUED;
+         break;
    }
 
    result = _wsi_display_queue_next(drv_chain);
