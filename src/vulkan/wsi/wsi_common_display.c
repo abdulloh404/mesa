@@ -3741,6 +3741,17 @@ fail:
 }
 #endif
 
+/* Reading a cap needs no master, so take it from any fd for this device:
+ * the driver's, or one the application hands us.
+ */
+static void
+wsi_display_query_caps(struct wsi_display *wsi, int fd)
+{
+   uint64_t cap;
+   if (drmGetCap(fd, DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP, &cap) == 0 && cap == 1)
+      wsi->caps.immediate = 1;
+}
+
 VkResult
 wsi_display_init_wsi(struct wsi_device *wsi_device,
                      const VkAllocationCallbacks *alloc,
@@ -3811,10 +3822,7 @@ wsi_display_init_wsi(struct wsi_device *wsi_device,
       goto fail_hotplug_cond;
    }
 
-   uint64_t cap;
-   if (drmGetCap(wsi->fd, DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP, &cap) == 0 && cap == 1) {
-      wsi->caps.immediate = 1;
-   }
+   wsi_display_query_caps(wsi, display_fd);
 
    wsi->base.get_support = wsi_display_surface_get_support;
    wsi->base.get_capabilities2 = wsi_display_surface_get_capabilities2;
@@ -4379,6 +4387,7 @@ wsi_AcquireXlibDisplayEXT(VkPhysicalDevice physicalDevice,
    }
 
    wsi->fd = fd;
+   wsi_display_query_caps(wsi, fd);
 #endif
 
    return VK_SUCCESS;
@@ -4702,6 +4711,7 @@ wsi_AcquireDrmDisplayEXT(VkPhysicalDevice physicalDevice,
 
    drmSetClientCap(drmFd, DRM_CLIENT_CAP_ATOMIC, 1);
    wsi->fd = drmFd;
+   wsi_display_query_caps(wsi, drmFd);
    return VK_SUCCESS;
 }
 
@@ -4720,6 +4730,8 @@ wsi_GetDrmDisplayEXT(VkPhysicalDevice physicalDevice,
    }
 
    drmSetClientCap(drmFd, DRM_CLIENT_CAP_ATOMIC, 1);
+   wsi_display_query_caps(
+      (struct wsi_display *) wsi_device->wsi[VK_ICD_WSI_PLATFORM_DISPLAY], drmFd);
 
    struct wsi_display_connector *connector =
       wsi_display_get_connector(wsi_device, drmFd, connectorId);
