@@ -49,7 +49,6 @@ wsi_headless_surface_get_support(VkIcdSurfaceBase *surface,
 }
 
 static const VkPresentModeKHR present_modes[] = {
-   VK_PRESENT_MODE_MAILBOX_KHR,
    VK_PRESENT_MODE_FIFO_KHR,
 };
 
