@@ -1511,6 +1511,12 @@ fault_exception_type(uint32_t status)
 }
 
 static inline uint32_t
+cs_exception_data(uint32_t exception)
+{
+   return exception >> 8;
+}
+
+static inline uint32_t
 mmu_fault_source_id(uint32_t fault_status)
 {
    return fault_status >> 16;
@@ -1561,13 +1567,44 @@ record_vm_fault(struct panvk_device *dev, VkDeviceFaultInfoKHR *cause)
    return true;
 }
 
+static bool
+record_queue_fatal(const struct drm_panthor_queue_fatal *fatals,
+                   VkDeviceFaultInfoKHR *cause)
+{
+   for (uint32_t subq = 0; subq < PANVK_SUBQUEUE_COUNT; subq++) {
+      const struct drm_panthor_queue_fatal *fatal = &fatals[subq];
+
+      if (!fatal->exception)
+         continue;
+
+      uint32_t exception_type = fault_exception_type(fatal->exception);
+      const char *name = panvk_exception_name(exception_type);
+
+      cause->flags = VK_DEVICE_FAULT_FLAG_VENDOR_KHR;
+      cause->vendorInfo = (VkDeviceFaultVendorInfoKHR){
+         .vendorFaultCode = exception_type,
+         .vendorFaultData = fatal->exception_info,
+      };
+      VK_COPY_STR(cause->vendorInfo.description, name);
+      VK_PRINT_STR(cause->description,
+                   "command stream fatal error on subqueue %u, %s (0x%x), "
+                   "data 0x%x",
+                   subq, name, exception_type,
+                   cs_exception_data(fatal->exception));
+      return true;
+   }
+
+   return false;
+}
+
 static void
 record_group_cause(struct panvk_device *dev,
-                   const struct drm_panthor_group_get_state *state)
+                   const struct drm_panthor_group_get_state *state,
+                   const struct drm_panthor_queue_fatal *fatals)
 {
    VkDeviceFaultInfoKHR cause = {0};
 
-   if (!record_vm_fault(dev, &cause) &&
+   if (!record_vm_fault(dev, &cause) && !record_queue_fatal(fatals, &cause) &&
        (state->state & DRM_PANTHOR_GROUP_STATE_TIMEDOUT)) {
       cause.flags = VK_DEVICE_FAULT_FLAG_WATCHDOG_TIMEOUT_KHR;
       VK_COPY_STR(cause.description, "group timed out");
@@ -1582,8 +1619,10 @@ panvk_per_arch(gpu_queue_check_status)(struct vk_queue *vk_queue)
 {
    struct panvk_gpu_queue *queue = container_of(vk_queue, struct panvk_gpu_queue, vk);
    struct panvk_device *dev = to_panvk_device(queue->vk.base.device);
+   struct drm_panthor_queue_fatal fatals[PANVK_SUBQUEUE_COUNT] = {0};
    struct drm_panthor_group_get_state state = {
       .group_handle = queue->group_handle,
+      .queue_fatals = DRM_PANTHOR_OBJ_ARRAY(ARRAY_SIZE(fatals), fatals),
    };
 
    uint32_t error_subq = 0;
@@ -1609,7 +1648,7 @@ panvk_per_arch(gpu_queue_check_status)(struct vk_queue *vk_queue)
    u_printf_with_ctx(stdout, &dev->printf.ctx);
 
    if (!ret)
-      record_group_cause(dev, &state);
+      record_group_cause(dev, &state, fatals);
 
    if (last_error)
       return panvk_queue_set_lost(&queue->vk,
