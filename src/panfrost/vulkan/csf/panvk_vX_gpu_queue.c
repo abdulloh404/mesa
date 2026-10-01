@@ -24,6 +24,7 @@
 #include "util/log.h"
 #include "vk_drm_syncobj.h"
 #include "vk_log.h"
+#include "vk_util.h"
 
 #define MIN_DESC_TRACEBUF_SIZE (128 * 1024)
 #define DEFAULT_DESC_TRACEBUF_SIZE (2 * 1024 * 1024)
@@ -1494,6 +1495,88 @@ panvk_per_arch(destroy_gpu_queue)(struct vk_queue *vk_queue)
    vk_free(&dev->vk.alloc, queue);
 }
 
+#define PANVK_FAULT_ADDRESS_PRECISION 64
+
+enum panvk_fault_access_type {
+   PANVK_FAULT_ACCESS_ATOMIC = 0,
+   PANVK_FAULT_ACCESS_EXECUTE = 1,
+   PANVK_FAULT_ACCESS_READ = 2,
+   PANVK_FAULT_ACCESS_WRITE = 3,
+};
+
+static inline uint32_t
+fault_exception_type(uint32_t status)
+{
+   return status & 0xff;
+}
+
+static inline uint32_t
+mmu_fault_source_id(uint32_t fault_status)
+{
+   return fault_status >> 16;
+}
+
+static inline VkDeviceFaultAddressTypeKHR
+mmu_fault_address_type(uint32_t fault_status)
+{
+   switch ((fault_status >> 8) & 0x3) {
+   case PANVK_FAULT_ACCESS_EXECUTE:
+      return VK_DEVICE_FAULT_ADDRESS_TYPE_EXECUTE_INVALID_KHR;
+   case PANVK_FAULT_ACCESS_READ:
+      return VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_KHR;
+   default:
+      return VK_DEVICE_FAULT_ADDRESS_TYPE_WRITE_INVALID_KHR;
+   }
+}
+
+static bool
+record_vm_fault(struct panvk_device *dev, VkDeviceFaultInfoKHR *cause)
+{
+   struct drm_panthor_vm_get_state vm_state = {
+      .vm_id = pan_kmod_vm_handle(dev->kmod.vm),
+   };
+
+   if (pan_kmod_ioctl(dev->drm_fd, DRM_IOCTL_PANTHOR_VM_GET_STATE, &vm_state) ||
+       !vm_state.fault.status)
+      return false;
+
+   uint32_t exception_type = fault_exception_type(vm_state.fault.status);
+   const char *name = panvk_exception_name(exception_type);
+
+   cause->flags = VK_DEVICE_FAULT_FLAG_MEMORY_ADDRESS_KHR |
+                  VK_DEVICE_FAULT_FLAG_VENDOR_KHR;
+   cause->faultAddressInfo = (VkDeviceFaultAddressInfoKHR){
+      .addressType = mmu_fault_address_type(vm_state.fault.status),
+      .reportedAddress = vm_state.fault.address,
+      .addressPrecision = PANVK_FAULT_ADDRESS_PRECISION,
+   };
+   cause->vendorInfo = (VkDeviceFaultVendorInfoKHR){
+      .vendorFaultCode = exception_type,
+      .vendorFaultData = mmu_fault_source_id(vm_state.fault.status),
+   };
+   VK_COPY_STR(cause->vendorInfo.description, name);
+   VK_PRINT_STR(cause->description, "MMU fault at 0x%" PRIx64 ", %s (0x%x)",
+                (uint64_t)vm_state.fault.address, name, exception_type);
+
+   return true;
+}
+
+static void
+record_group_cause(struct panvk_device *dev,
+                   const struct drm_panthor_group_get_state *state)
+{
+   VkDeviceFaultInfoKHR cause = {0};
+
+   if (!record_vm_fault(dev, &cause) &&
+       (state->state & DRM_PANTHOR_GROUP_STATE_TIMEDOUT)) {
+      cause.flags = VK_DEVICE_FAULT_FLAG_WATCHDOG_TIMEOUT_KHR;
+      VK_COPY_STR(cause.description, "group timed out");
+   }
+
+   if (cause.flags)
+      panvk_device_record_fault(dev, PANVK_FAULT_ENTRY_CAUSE, &cause);
+}
+
 VkResult
 panvk_per_arch(gpu_queue_check_status)(struct vk_queue *vk_queue)
 {
@@ -1503,41 +1586,37 @@ panvk_per_arch(gpu_queue_check_status)(struct vk_queue *vk_queue)
       .group_handle = queue->group_handle,
    };
 
+   uint32_t error_subq = 0;
+   uint32_t last_error = 0;
+
    /* check for CS error and treat it as device lost */
    for (uint32_t i = 0; i < PANVK_SUBQUEUE_COUNT; i++) {
       panvk_priv_mem_readback(queue->subqueues[i].context, 0,
                               struct panvk_cs_subqueue_context, subq_ctx) {
-         if (subq_ctx->last_error != 0) {
-            /* Check printf buffer one more time before exiting */
-            u_printf_with_ctx(stdout, &dev->printf.ctx);
-
-            return panvk_queue_set_lost(&queue->vk,
-                                        "CS_FAULT on subqueue %u, last_error 0x%x",
-                                        i, subq_ctx->last_error);
+         if (subq_ctx->last_error != 0 && !last_error) {
+            error_subq = i;
+            last_error = subq_ctx->last_error;
          }
       }
    }
 
    int ret = pan_kmod_ioctl(dev->drm_fd, DRM_IOCTL_PANTHOR_GROUP_GET_STATE,
                             &state);
-   if (!ret && !state.state)
+   if (!last_error && !ret && !state.state)
       return VK_SUCCESS;
 
    /* Check printf buffer one more time before exiting */
    u_printf_with_ctx(stdout, &dev->printf.ctx);
 
-   if (!ret && (state.state & DRM_PANTHOR_GROUP_STATE_TIMEDOUT)) {
-      const VkDeviceFaultInfoKHR cause = {
-         .flags = VK_DEVICE_FAULT_FLAG_WATCHDOG_TIMEOUT_KHR,
-         .description = "group timed out",
-      };
+   if (!ret)
+      record_group_cause(dev, &state);
 
-      panvk_device_record_fault(dev, PANVK_FAULT_ENTRY_CAUSE, &cause);
-   }
+   if (last_error)
+      return panvk_queue_set_lost(&queue->vk,
+                                  "CS_FAULT on subqueue %u, last_error 0x%x",
+                                  error_subq, last_error);
 
-   panvk_queue_set_lost(&queue->vk,
-                        "group state: err=%d, state=0x%x, fatal_queues=0x%x",
-                        ret, state.state, state.fatal_queues);
-
-   return VK_ERROR_DEVICE_LOST;
+   return panvk_queue_set_lost(
+      &queue->vk, "group state: err=%d, state=0x%x, fatal_queues=0x%x", ret,
+      state.state, state.fatal_queues);
 }

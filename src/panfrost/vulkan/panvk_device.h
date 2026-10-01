@@ -298,6 +298,8 @@ VkResult panvk_queue_vm_bind(struct vk_queue *vk_queue,
                              struct vk_queue_submit *vk_submit,
                              uint32_t syncobj_handle);
 
+const char *panvk_exception_name(uint32_t exception_type);
+
 void panvk_device_record_fault(struct panvk_device *dev,
                                enum panvk_fault_entry entry,
                                const VkDeviceFaultInfoKHR *info);
