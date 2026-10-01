@@ -3845,7 +3845,8 @@ tu6_fragment_shading_rate_size(struct tu_device *dev,
                                const vk_fragment_shading_rate_state *fsr,
                                bool enable_att_fsr,
                                bool enable_prim_fsr,
-                               bool fs_reads_fsr)
+                               bool fs_reads_fsr,
+                               bool sample_shading)
 {
    return 6;
 }
@@ -3856,7 +3857,8 @@ tu6_emit_fragment_shading_rate(struct tu_cs *cs,
                                const vk_fragment_shading_rate_state *fsr,
                                bool enable_att_fsr,
                                bool enable_prim_fsr,
-                               bool fs_reads_fsr)
+                               bool fs_reads_fsr,
+                               bool sample_shading)
 {
    /* gl_ShadingRateEXT don't read 1x1 value with null config, so
     * if it is read - we have to emit the config.
@@ -3868,8 +3870,17 @@ tu6_emit_fragment_shading_rate(struct tu_cs *cs,
       return;
    }
 
-   uint32_t frag_width = fsr->fragment_size.width;
-   uint32_t frag_height = fsr->fragment_size.height;
+   /* From "Combining the Fragment Shading Rates":
+    *   If any of the following conditions are met, [final rate] is set to {1,1} by the implementation:
+    *   - If Sample Shading is enabled.
+    *   ...
+    */
+   uint32_t frag_width = sample_shading ? 1 : fsr->fragment_size.width;
+   uint32_t frag_height = sample_shading ? 1 : fsr->fragment_size.height;
+   if (sample_shading) {
+      enable_att_fsr = false;
+      enable_prim_fsr = false;
+   }
 
    bool enable_draw_fsr = true;
    if (enable_att_fsr) {
@@ -4132,7 +4143,8 @@ tu_pipeline_builder_emit_state(struct tu_pipeline_builder *builder,
                       builder->graphics_state.fsr,
                       has_fsr_att,
                       pipeline->program.writes_shading_rate,
-                      pipeline->program.reads_shading_rate);
+                      pipeline->program.reads_shading_rate,
+                      pipeline->shaders[MESA_SHADER_FRAGMENT]->fs.sample_shading);
    }
 #undef DRAW_STATE
 #undef DRAW_STATE_COND
@@ -4336,11 +4348,12 @@ tu_emit_draw_state(struct tu_cmd_buffer *cmd)
    if (cmd->device->physical_device->info->props.has_attachment_shading_rate) {
       DRAW_STATE_COND(fragment_shading_rate,
                TU_DYNAMIC_STATE_A7XX_FRAGMENT_SHADING_RATE,
-               cmd->state.dirty & (TU_CMD_DIRTY_SUBPASS | TU_CMD_DIRTY_SHADING_RATE),
+               cmd->state.dirty & (TU_CMD_DIRTY_SUBPASS | TU_CMD_DIRTY_SHADING_RATE | TU_CMD_DIRTY_FS),
                &cmd->vk.dynamic_graphics_state.fsr,
                cmd->state.subpass->fsr_attachment != VK_ATTACHMENT_UNUSED,
                cmd->state.program.writes_shading_rate,
-               cmd->state.program.reads_shading_rate);
+               cmd->state.program.reads_shading_rate,
+               cmd->state.shaders[MESA_SHADER_FRAGMENT]->fs.sample_shading);
    }
    /* For SW multiview (no HW multiview), don't enable HW multiview
     * registers -- the driver handles multiview via draw duplication.
