@@ -21,6 +21,7 @@
 #include "thames_l2.h"
 #include "thames_lower.h"
 #include "thames_ml.h"
+#include "thames_transfer.h"
 
 struct thames_tensor *
 thames_find_tensor(struct thames_subgraph *subgraph, unsigned index)
@@ -166,6 +167,8 @@ calc_resident_bytes(const struct thames_subgraph *subgraph)
       if (operation->type != THAMES_OPERATION_TYPE_CONV)
          continue;
 
+      if (thames_address_range_is_in_l2(&operation->conv.panel.range))
+         end = MAX2(end, thames_address_range_get_end(&operation->conv.panel.range));
       if (thames_address_range_is_in_l2(&operation->conv.tile.range))
          end = MAX2(end, thames_address_range_get_end(&operation->conv.tile.range));
    }
@@ -309,6 +312,7 @@ thames_ml_subgraph_create(struct pipe_ml_device *pdevice,
    util_dynarray_init(&subgraph->tensors, subgraph);
    util_dynarray_init(&subgraph->in_handles, subgraph);
    util_dynarray_init(&subgraph->out_handles, subgraph);
+   util_dynarray_init(&subgraph->transfers, subgraph);
 
    thames_lower_graph(subgraph, poperations, count);
    thames_arena_place_tensors(subgraph);
@@ -409,6 +413,44 @@ thames_handle_array(struct util_dynarray *handles)
    return array;
 }
 
+static bool
+transfers_name_space(const struct thames_subgraph *subgraph,
+                     enum thames_region region)
+{
+   util_dynarray_foreach (&subgraph->transfers, struct thames_transfer,
+                          transfer) {
+      const bool from_region = transfer->source.region == region;
+      const bool to_region = transfer->destination.region == region;
+
+      if (from_region || to_region)
+         return true;
+   }
+
+   return false;
+}
+
+static void
+build_transfer_records(const struct thames_subgraph *subgraph,
+                       struct util_dynarray *records)
+{
+   const struct thames_core_info *core_info = thames_subgraph_get_core_info(subgraph);
+   uint64_t region_addresses[THAMES_REGIONS];
+
+   region_addresses[THAMES_REGION_CONSTANTS] = thames_resource(subgraph->constants_rsrc)->iova;
+   region_addresses[THAMES_REGION_IO] = thames_resource(subgraph->io_rsrc)->iova;
+   region_addresses[THAMES_REGION_L2] = core_info->l2_main_dsp_va;
+   region_addresses[THAMES_REGION_AUX] = core_info->l2_aux_dsp_va;
+
+   util_dynarray_foreach (&subgraph->transfers, struct thames_transfer,
+                          transfer) {
+      struct drm_thames_transfer record;
+
+      thames_transfer_build_record(transfer, region_addresses, &record);
+      thames_transfer_dump(&record);
+      util_dynarray_append(records, record);
+   }
+}
+
 #define THAMES_KERNEL_TAIL_ROOM 1024u
 
 static bool
@@ -418,6 +460,7 @@ thames_subgraph_prepare(struct pipe_context *pcontext,
    struct pipe_screen *pscreen = pcontext->screen;
    struct thames_screen *screen = thames_screen(pscreen);
    struct drm_thames_job_create job_create = {0};
+   struct util_dynarray records;
    unsigned table_size;
    unsigned status_size;
    unsigned constants_flags;
@@ -461,6 +504,8 @@ thames_subgraph_prepare(struct pipe_context *pcontext,
    util_dynarray_append(&subgraph->out_handles, handle);
 
    constants_flags = THAMES_RESOURCE_FLAG_READ_ONLY;
+   if (transfers_name_space(subgraph, THAMES_REGION_CONSTANTS))
+      constants_flags |= THAMES_RESOURCE_FLAG_CONTIGUOUS;
 
    subgraph->constants_rsrc =
       thames_create_buffer(pscreen, subgraph->constants_size,
@@ -476,6 +521,9 @@ thames_subgraph_prepare(struct pipe_context *pcontext,
 
    handle = thames_resource(subgraph->constants_rsrc)->handle;
    util_dynarray_append(&subgraph->in_handles, handle);
+
+   if (transfers_name_space(subgraph, THAMES_REGION_IO))
+      io_flags = THAMES_RESOURCE_FLAG_CONTIGUOUS;
 
    subgraph->io_rsrc = thames_create_buffer(pscreen, subgraph->io_size,
                                             io_flags);
@@ -508,7 +556,15 @@ thames_subgraph_prepare(struct pipe_context *pcontext,
    job_create.program = thames_resource(subgraph->kernel_rsrc)->handle;
    job_create.params = thames_resource(subgraph->params_rsrc)->handle;
 
+   util_dynarray_init(&records, NULL);
+   build_transfer_records(subgraph, &records);
+   job_create.transfers.stride = sizeof(struct drm_thames_transfer);
+   job_create.transfers.count =
+      util_dynarray_num_elements(&records, struct drm_thames_transfer);
+   job_create.transfers.array = (uintptr_t)util_dynarray_begin(&records);
+
    result = drmIoctl(screen->fd, DRM_IOCTL_THAMES_JOB_CREATE, &job_create);
+   util_dynarray_fini(&records);
 
    if (result < 0) {
       mesa_loge("creating a job for a subgraph failed: %s", strerror(errno));

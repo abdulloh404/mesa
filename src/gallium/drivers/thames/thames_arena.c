@@ -5,6 +5,7 @@
 
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "util/log.h"
 #include "util/macros.h"
@@ -13,6 +14,7 @@
 #include "thames_arena.h"
 #include "thames_device.h"
 #include "thames_l2.h"
+#include "thames_transfer.h"
 
 static unsigned
 calc_slot_reserved(const struct thames_tensor *tensor, unsigned overread)
@@ -237,6 +239,31 @@ place_scratch_in_l2(struct thames_subgraph *subgraph)
    return THAMES_L2_ARENA;
 }
 
+static unsigned
+append_block_intervals(struct thames_subgraph *subgraph,
+                       struct slot_interval *slots, unsigned count)
+{
+   unsigned at = 0;
+
+   if (!thames_transfer_can_carry(thames_subgraph_get_caps(subgraph)))
+      return count;
+
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
+      const bool block_placed_now = operation->type == THAMES_OPERATION_TYPE_CONV && operation->conv.panel.range.size;
+
+      if (block_placed_now) {
+         slots[count].address_range = &operation->conv.panel.range;
+         slots[count].first_use = at;
+         slots[count].last_use = at;
+         slots[count].reserved = operation->conv.panel.range.size;
+         count++;
+      }
+      at++;
+   }
+
+   return count;
+}
+
 static bool
 tile_fits_scratch(const struct thames_subgraph *subgraph,
                   const struct thames_operation *operation)
@@ -385,6 +412,7 @@ place_resident_slots(struct thames_subgraph *subgraph)
       considered[i] =
          thames_tensor_is_host_edge(subgraph, slots[i].tensor);
 
+   count = append_block_intervals(subgraph, slots, count);
    place_slot_rounds(slots, considered, count, base, arena_size);
 
    count = append_tile_intervals(subgraph, slots, count);
@@ -392,6 +420,24 @@ place_resident_slots(struct thames_subgraph *subgraph)
 
    free(slots);
    free(considered);
+}
+
+static void
+choose_triggered_transfers(struct thames_subgraph *subgraph)
+{
+   const struct drm_thames_caps *caps = thames_subgraph_get_caps(subgraph);
+   unsigned transfers = 0;
+
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
+      if (operation->type != THAMES_OPERATION_TYPE_CONV || !thames_address_range_is_in_l2(&operation->conv.panel.range))
+         continue;
+
+      assert(transfers < caps->max_transfers);
+
+      operation->conv.panel.transferred = true;
+      operation->conv.panel.triggered = true;
+      transfers++;
+   }
 }
 
 static void
@@ -481,6 +527,8 @@ thames_arena_place_tensors(struct thames_subgraph *subgraph)
       return;
 
    place_resident_slots(subgraph);
+   choose_triggered_transfers(subgraph);
+   thames_transfer_plan_groups(subgraph);
 
    place_shared_slots(subgraph);
    place_host_edge_slots(subgraph);

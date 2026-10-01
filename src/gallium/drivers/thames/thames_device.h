@@ -25,6 +25,7 @@ enum thames_dbg {
 
 #define THAMES_RESOURCE_FLAG_EXECUTABLE (PIPE_RESOURCE_FLAG_DRV_PRIV << 0)
 #define THAMES_RESOURCE_FLAG_READ_ONLY  (PIPE_RESOURCE_FLAG_DRV_PRIV << 1)
+#define THAMES_RESOURCE_FLAG_CONTIGUOUS (PIPE_RESOURCE_FLAG_DRV_PRIV << 2)
 
 extern int thames_debug;
 
@@ -47,6 +48,13 @@ struct thames_core_info {
    uint64_t l2_main_dsp_va;
    uint64_t l2_aux_dsp_va;
    unsigned l2_aux_size;
+
+   uint64_t dru_realtime_dsp_va;
+   unsigned dru_channel_count;
+   unsigned dru_queue_depth;
+   unsigned dru_channel_stride;
+   unsigned dru_trigger_offset;
+   unsigned dru_status_offset;
 
    unsigned conv_tile_budget;
    unsigned dw_tile_budget;

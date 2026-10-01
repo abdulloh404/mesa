@@ -634,6 +634,7 @@ lower_conv(struct thames_subgraph *subgraph,
    assert(tile_fits);
 
    operation.scratch_size = calc_tile_scratch_size(subgraph, conv->tile.range.size);
+   conv->panel.range.size = conv->panel_size;
 
    thames_conv_build_coefs(subgraph, &operation, input, output);
    conv->panel.range.region = THAMES_REGION_CONSTANTS;

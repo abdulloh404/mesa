@@ -16,6 +16,8 @@
 
 #include "asm/assembler.h"
 
+#define THAMES_SYSCALL_TRANSFER_GROUP 2u
+
 unsigned
 thames_allocate_constants(struct thames_subgraph *subgraph, unsigned size,
                           unsigned align)
@@ -62,6 +64,14 @@ thames_emit_copy_cycle_stop(struct thames_emitter *emitter)
    thames_emit_nop(emitter, THAMES_EMIT_DELAY_LOAD);
    EMIT(ADDD(D1, D11, D10, D11));
    EMIT(STD(D1, D11, D0, emitter->copy_cycle_offset));
+}
+
+static void
+emit_system_call(struct thames_emitter *emitter, unsigned number)
+{
+   EMIT(SYSCALL(B1, number));
+   for (unsigned nop = 0; nop < THAMES_EMIT_DELAY_SLOTS; nop++)
+      EMIT(NOP(1u));
 }
 
 static void
@@ -176,6 +186,9 @@ thames_compile_graph(struct thames_subgraph *subgraph)
       unsigned status_offset;
 
       status_offset = operations_offset + index * (unsigned)sizeof(struct thames_status_operation);
+      for (unsigned call = 0; call < operation->group_calls; call++)
+         emit_system_call(&emitter, THAMES_SYSCALL_TRANSFER_GROUP);
+
       switch (operation->type) {
       case THAMES_OPERATION_TYPE_ADD:
          thames_compile_add(subgraph, operation, kernel);

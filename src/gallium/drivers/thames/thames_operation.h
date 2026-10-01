@@ -30,6 +30,8 @@ enum thames_region {
    THAMES_REGION_AUX,
 };
 
+#define THAMES_REGIONS (THAMES_REGION_AUX + 1u)
+
 struct thames_address_range {
    enum thames_region region;
    unsigned offset;
@@ -95,6 +97,11 @@ struct thames_coefs {
 
 struct thames_block {
    struct thames_address_range range;
+   bool transferred;
+   bool triggered;
+   unsigned channel;
+   unsigned queued_behind;
+   bool group_start;
 };
 
 enum conv_walk {
@@ -215,6 +222,8 @@ struct thames_operation {
 
    unsigned constants_slot;
    unsigned constants_size;
+
+   unsigned group_calls;
 
    union {
       struct thames_add add;

@@ -305,6 +305,8 @@ thames_resource_create(struct pipe_screen *pscreen,
       bo_create.flags |= DRM_THAMES_BO_EXECUTABLE;
    if (templat->flags & THAMES_RESOURCE_FLAG_READ_ONLY)
       bo_create.flags |= DRM_THAMES_BO_READ_ONLY;
+   if (templat->flags & THAMES_RESOURCE_FLAG_CONTIGUOUS)
+      bo_create.flags |= DRM_THAMES_BO_CONTIGUOUS;
 
    if (drmIoctl(screen->fd, DRM_IOCTL_THAMES_BO_CREATE, &bo_create) < 0) {
       const char *error = strerror(errno);
@@ -424,8 +426,14 @@ static const struct thames_core_info thames_core_infos[] = {
       .l2_main_dsp_va = 0x7e000000u,
       .l2_aux_dsp_va = 0x7f000000u,
       .l2_aux_size = 256u * 1024u,
+      .dru_realtime_dsp_va = 0x7c460000u,
+      .dru_channel_count = 8u,
+      .dru_queue_depth = 3u,
       .conv_tile_budget = 222u * 1024u,
       .dw_tile_budget = 224u * 1024u,
+      .dru_channel_stride = 0x100u,
+      .dru_trigger_offset = 0x8u,
+      .dru_status_offset = 0x10u,
       .clock_mhz = 1000u,
       .max_shift = 40u,
    },

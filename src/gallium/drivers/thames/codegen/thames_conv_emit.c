@@ -7,6 +7,7 @@
 #include <inttypes.h>
 
 #include "../thames_ml.h"
+#include "../thames_transfer.h"
 #include "thames_codegen.h"
 #include "thames_conv_priv.h"
 #include "thames_emit.h"
@@ -420,6 +421,14 @@ thames_compile_conv(struct thames_subgraph *subgraph,
 
    emitter.buf = kernel;
    emitter.copy_cycle_offset = conv->copy_cycle_offset;
+
+   if (conv->panel.transferred) {
+      thames_transfer_add_panel(subgraph, conv, conv->panel_size);
+      thames_transfer_emit_trigger(&emitter, subgraph,
+                                   conv->panel.channel);
+      thames_transfer_emit_wait(&emitter, subgraph, conv->panel.channel,
+                                conv->panel.queued_behind);
+   }
 
    emit_bases(&emitter, subgraph, operation, input, output);
 

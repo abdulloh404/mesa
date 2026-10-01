@@ -322,6 +322,8 @@ report_faulting_address(const struct thames_subgraph *subgraph,
          strcat(flag_names, ", executable");
       if (flags & THAMES_RESOURCE_FLAG_READ_ONLY)
          strcat(flag_names, ", read-only");
+      if (flags & THAMES_RESOURCE_FLAG_CONTIGUOUS)
+         strcat(flag_names, ", contiguous");
 
       mesa_loge("  faulting address: %s + 0x%" PRIx64 "%s", buffer.role,
                 offset, flag_names);

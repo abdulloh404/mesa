@@ -66,6 +66,8 @@ struct thames_subgraph {
    unsigned constants_size;
    unsigned io_size;
 
+   struct util_dynarray transfers;
+
    struct thames_address_range scratch;
 
    int64_t invoke_ns;
@@ -89,6 +91,12 @@ static inline struct thames_subgraph *
 thames_subgraph(struct pipe_ml_subgraph *psubgraph)
 {
    return (struct thames_subgraph *)psubgraph;
+}
+
+static inline const struct drm_thames_caps *
+thames_subgraph_get_caps(const struct thames_subgraph *subgraph)
+{
+   return &thames_ml_device(subgraph->base.device)->caps;
 }
 
 static inline const struct thames_core_info *
