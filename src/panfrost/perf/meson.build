@@ -94,5 +94,6 @@ panfrost_quick = executable(
     libpanfrost_dep,
     dep_panfrost_perf,
   ],
-  build_by_default : with_tools.contains('panfrost')
+  build_by_default : with_tools.contains('panfrost'),
+  install : with_tools.contains('panfrost')
 )
