@@ -36,6 +36,19 @@ BEGIN_TEST(assembler.s_memtime)
    }
 END_TEST
 
+BEGIN_TEST(assembler.s_set_gpr_idx_on)
+   if (!setup_cs(NULL, GFX9))
+      return;
+
+   //>> s_set_gpr_idx_on s8, gpr_idx(SRC0) ; bf110108
+   bld.sopc(aco_opcode::s_set_gpr_idx_on, Definition(m0, s1), Operand(PhysReg{8}, s1),
+            Operand::c32(1));
+   //! s_set_gpr_idx_on m0, gpr_idx(SRC0,SRC1,SRC2,DST) ; bf110f7c
+   bld.sopc(aco_opcode::s_set_gpr_idx_on, Definition(m0, s1), Operand(m0, s1), Operand::c32(15));
+
+   finish_assembler_test();
+END_TEST
+
 BEGIN_TEST(assembler.branch_3f)
    if (!setup_cs(NULL, (amd_gfx_level)GFX10))
       return;

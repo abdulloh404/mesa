@@ -140,7 +140,7 @@ dump_vgprs_to_mem(isel_context* ctx, Builder& bld, Operand rsrc)
    if (ctx->program->gfx_level < GFX10) {
       /* Enable VGPR indexing with m0 as source index. */
       bld.sopc(aco_opcode::s_set_gpr_idx_on, Definition(m0, s1), Operand(m0, s1),
-               Operand(PhysReg{1}, s1) /* SRC0 mode */);
+               Operand::c32(1) /* SRC0 mode */);
    }
 
    begin_loop(ctx);

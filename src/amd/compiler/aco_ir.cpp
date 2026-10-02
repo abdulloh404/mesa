@@ -680,6 +680,7 @@ can_write_m0(const Instruction* instr)
 
    switch (instr->opcode) {
    case aco_opcode::p_parallelcopy:
+   case aco_opcode::p_movrels:
    case aco_opcode::p_extract:
    case aco_opcode::p_insert:
       /* These pseudo instructions are implemented with SALU when writing m0. */

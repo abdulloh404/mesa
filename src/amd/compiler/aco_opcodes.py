@@ -361,6 +361,7 @@ insn("p_reload_preserved")
 insn("p_create_vector")
 insn("p_extract_vector")
 insn("p_split_vector")
+insn("p_movrels")
 
 # start/end the parts where we can use exec based instructions
 # implicitly

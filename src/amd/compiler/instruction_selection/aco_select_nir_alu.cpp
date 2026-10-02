@@ -782,6 +782,28 @@ usub32_sat(Builder& bld, Definition dst, Temp src0, Temp src1)
    return dst.getTemp();
 }
 
+void
+visit_extract_vec(isel_context* ctx, nir_alu_instr* instr)
+{
+   Builder bld = create_alu_builder(ctx, instr);
+   unsigned count = nir_op_infos[instr->op].input_sizes[0];
+   assert(instr->def.num_components == 1);
+   assert(instr->def.bit_size >= 32);
+   assert(count * (instr->def.bit_size / 32) <= 16);
+   Temp dst = get_ssa_temp(ctx, &instr->def);
+   Temp source = get_alu_src(ctx, instr->src[0], count);
+   Temp index = bld.as_uniform(get_alu_src(ctx, instr->src[1]));
+
+   if (instr->def.bit_size == 64)
+      index =
+         bld.sop2(aco_opcode::s_lshl_b32, bld.def(s1), bld.def(s1, scc), index, Operand::c32(1));
+
+   if (ctx->program->gfx_level == GFX9 && dst.type() == RegType::vgpr)
+      bld.pseudo(aco_opcode::p_movrels, Definition(dst), bld.def(s1, m0), source, index);
+   else
+      bld.pseudo(aco_opcode::p_movrels, Definition(dst), source, Operand(index, m0));
+}
+
 } // namespace
 
 void
@@ -790,6 +812,12 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
    Builder bld = create_alu_builder(ctx, instr);
    Temp dst = get_ssa_temp(ctx, &instr->def);
    switch (instr->op) {
+   case nir_op_extract_vec2:
+   case nir_op_extract_vec3:
+   case nir_op_extract_vec4:
+   case nir_op_extract_vec5:
+   case nir_op_extract_vec8:
+   case nir_op_extract_vec16: visit_extract_vec(ctx, instr); break;
    case nir_op_vec2:
    case nir_op_vec3:
    case nir_op_vec4:

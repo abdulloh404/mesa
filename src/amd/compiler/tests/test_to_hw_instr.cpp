@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#include "amd_family.h"
 #include "helpers.h"
 
 using namespace aco;
@@ -397,6 +398,64 @@ BEGIN_TEST(to_hw_instr.self_intersecting_swap)
               Operand(reg_v1, v1));
 
    finish_to_hw_instr_test();
+END_TEST
+
+BEGIN_TEST(to_hw_instr.movrels)
+   for (amd_gfx_level gfx : {GFX9, GFX12}) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      PhysReg s0_lo{0};
+      PhysReg s4_lo{4};
+      PhysReg v0_lo{256};
+      PhysReg v2_lo{258};
+      PhysReg m0_{m0};
+
+      //>> p_unit_test 0
+      //! s1: %0:s[0] = s_movrels_b32 %0:s[4-7], %0:m0
+      bld.pseudo(aco_opcode::p_unit_test, Operand::zero());
+      bld.pseudo(aco_opcode::p_movrels, Definition(s0_lo, s1), Operand(s4_lo, s4),
+                 Operand(m0_, s1));
+
+      //! p_unit_test 1
+      //! s2: %0:s[0-1] = s_movrels_b64 %0:s[4-19], %0:m0
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1u));
+      bld.pseudo(aco_opcode::p_movrels, Definition(s0_lo, s2), Operand(s4_lo, s16),
+                 Operand(m0_, s1));
+
+      //! p_unit_test 2
+      //~gfx9! s1: %0:m0 = s_set_gpr_idx_on %0:s[8], 1
+      //~gfx9! v1: %0:v[0] = v_mov_b32 %0:v[2-4]
+      //~gfx9! s_set_gpr_idx_off
+      //~gfx12! v1: %0:v[0] = v_movrels_b32 %0:v[2-4], %0:m0
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2u));
+      if (gfx == GFX9) {
+         bld.pseudo(aco_opcode::p_movrels, Definition(v0_lo, v1), Definition(m0_, s1),
+                    Operand(v2_lo, v3), Operand(PhysReg{8}, s1));
+      } else {
+         bld.pseudo(aco_opcode::p_movrels, Definition(v0_lo, v1), Operand(v2_lo, v3),
+                    Operand(m0_, s1));
+      }
+
+      //! p_unit_test 3
+      //~gfx9! s1: %0:m0 = s_set_gpr_idx_on %0:s[8], 1
+      //~gfx9! v1: %0:v[0] = v_mov_b32 %0:v[2-8]
+      //~gfx9! v1: %0:v[1] = v_mov_b32 %0:v[3-9]
+      //~gfx9! s_set_gpr_idx_off
+      //~gfx12! v1: %0:v[0] = v_movrels_b32 %0:v[2-8], %0:m0
+      //~gfx12! v1: %0:v[1] = v_movrels_b32 %0:v[3-9], %0:m0
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(3u));
+      if (gfx == GFX9) {
+         bld.pseudo(aco_opcode::p_movrels, Definition(v0_lo, v2), Definition(m0_, s1),
+                    Operand(v2_lo, v8), Operand(PhysReg{8}, s1));
+      } else {
+         bld.pseudo(aco_opcode::p_movrels, Definition(v0_lo, v2), Operand(v2_lo, v8),
+                    Operand(m0_, s1));
+      }
+
+      //! s_endpgm
+      finish_to_hw_instr_test();
+   }
 END_TEST
 
 BEGIN_TEST(to_hw_instr.extract)

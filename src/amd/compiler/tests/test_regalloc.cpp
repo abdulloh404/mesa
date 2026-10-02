@@ -63,6 +63,27 @@ BEGIN_TEST(regalloc._32bit_partial_write)
    finish_ra_test(ra_test_policy());
 END_TEST
 
+BEGIN_TEST(regalloc.movrels_v2)
+   for (amd_gfx_level gfx : {GFX9, GFX12}) {
+      if (!setup_cs("v1 v8 s1", gfx))
+         continue;
+
+      Temp dst = bld.tmp(v2);
+      if (gfx == GFX9) {
+         //~gfx9>> v2: %_:v[#dst_lo-#dst_hi], s1: %_:m0 = p_movrels %_:v[#src_lo-#src_hi], %_:s[#_]
+         bld.pseudo(aco_opcode::p_movrels, Definition(dst), bld.def(s1, m0), inputs[1], inputs[2]);
+      } else {
+         //~gfx12>> v2: %_:v[#dst_lo-#dst_hi] = p_movrels %_:v[#src_lo-#src_hi], %_:m0
+         bld.pseudo(aco_opcode::p_movrels, Definition(dst), inputs[1], bld.m0(inputs[2]));
+      }
+      //; success = dst_hi < src_lo or src_hi < dst_lo
+      writeout(0, inputs[0]);
+      writeout(1, dst);
+
+      finish_ra_test(ra_test_policy());
+   }
+END_TEST
+
 BEGIN_TEST(regalloc.precolor.swap)
    //>> s2: %op0:s[0-1] = p_startpgm
    if (!setup_cs("s2", GFX10))
