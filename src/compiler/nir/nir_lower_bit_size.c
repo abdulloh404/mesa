@@ -68,7 +68,9 @@ before_conversion(nir_builder *bld, nir_alu_type type, unsigned bit_size, nir_de
    case nir_op_mov:
       break;
    default:
-      return NULL;
+      if (!nir_op_is_extract_vec(op))
+         return NULL;
+      break;
    }
    if (!nir_def_is_alu(def)) {
       return NULL;
@@ -85,6 +87,27 @@ before_conversion(nir_builder *bld, nir_alu_type type, unsigned bit_size, nir_de
 }
 
 static void
+lower_extract_vec_to_shift(nir_builder *b, nir_alu_instr *alu, unsigned bit_size)
+{
+   b->cursor = nir_before_instr(&alu->instr);
+   nir_def *vec = nir_ssa_for_alu_src(b, alu, 0);
+   nir_def *index = nir_ssa_for_alu_src(b, alu, 1);
+   nir_def *res;
+
+   /* Try to express 'dst@8 = extract_vec4 vec, idx' as
+    *    u2u8(pack_32_4x8(vec) >> (idx * 8))
+    *
+    * Use equal pattern for up to 64 bit of subdword vectors.
+    */
+   res = nir_pad_vector(b, vec, bit_size / vec->bit_size);
+   res = nir_pack_bits(b, res, bit_size);
+   res = nir_ushr(b, res, nir_imul_imm(b, index, vec->bit_size));
+   res = nir_u2uN(b, res, vec->bit_size);
+
+   nir_def_replace(&alu->def, res);
+}
+
+static void
 lower_alu_instr(nir_builder *bld, nir_alu_instr *alu, unsigned bit_size)
 {
    const nir_op op = alu->op;
@@ -92,6 +115,12 @@ lower_alu_instr(nir_builder *bld, nir_alu_instr *alu, unsigned bit_size)
 
    bld->cursor = nir_before_instr(&alu->instr);
    bld->fp_math_ctrl = alu->fp_math_ctrl;
+
+   if (nir_op_is_extract_vec(op)) {
+      unsigned c = nir_ssa_alu_instr_src_components(alu, 0);
+      if (dst_bit_size != 1 && bit_size >= dst_bit_size * c)
+         return lower_extract_vec_to_shift(bld, alu, bit_size);
+   }
 
    /* Convert each source to the requested bit-size */
    nir_def *srcs[NIR_MAX_VEC_COMPONENTS] = { NULL };
