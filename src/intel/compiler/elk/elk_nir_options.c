@@ -20,7 +20,6 @@
    .lower_usub_borrow = true,                                                 \
    .lower_flrp64 = true,                                                      \
    .lower_fisnormal = true,                                                   \
-   .lower_fquantize2f16 = true,                                               \
    .lower_isign = true,                                                       \
    .lower_bitfield_extract = true,                                            \
    .lower_bitfield_insert = true,                                             \
@@ -40,6 +39,7 @@
 
 #define COMMON_SCALAR_OPTIONS                                                 \
    .lower_to_scalar = true,                                                   \
+   .lower_fquantize2f16 = true,                                               \
    .lower_pack_half_2x16 = true,                                              \
    .lower_pack_snorm_2x16 = true,                                             \
    .lower_pack_snorm_4x8 = true,                                              \
