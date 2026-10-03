@@ -994,6 +994,18 @@ nir_vector_extract(nir_builder *b, nir_def *vec, nir_def *c)
          return nir_channel(b, vec, (unsigned)c_const);
       else
          return nir_undef(b, 1, vec->bit_size);
+   } else if (b->shader->options && b->shader->options->has_extract_vec) {
+      c = nir_u2u32(b, c);
+      switch (vec->num_components) {
+      case 1: return vec;
+      case 2: return nir_extract_vec2(b, vec, c);
+      case 3: return nir_extract_vec3(b, vec, c);
+      case 4: return nir_extract_vec4(b, vec, c);
+      case 5: return nir_extract_vec5(b, vec, c);
+      case 8: return nir_extract_vec8(b, vec, c);
+      case 16: return nir_extract_vec16(b, vec, c);
+      default: UNREACHABLE("Invalid vector width");
+      }
    } else {
       nir_def *comps[NIR_MAX_VEC_COMPONENTS];
       for (unsigned i = 0; i < vec->num_components; i++)

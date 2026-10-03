@@ -33,6 +33,29 @@ protected:
    }
 };
 
+TEST_F(nir_lower_alu_width_test, extract_vec)
+{
+   options.has_extract_vec = true;
+   nir_def *vec = nir_unit_test_uniform_input(b, 4, 32);
+   nir_def *index = nir_load_subgroup_invocation(b);
+   nir_intrinsic_instr *output = nir_unit_test_output(b, nir_extract_vec4(b, vec, index));
+   auto width_cb = [](const nir_instr *, const void *data) { return *(const uint8_t *)data; };
+   uint8_t width = 0;
+   EXPECT_FALSE(nir_lower_alu_width(b->shader, width_cb, &width));
+   width = 2;
+   ASSERT_TRUE(nir_lower_alu_width(b->shader, width_cb, &width));
+   nir_alu_instr *select = nir_src_as_alu(output->src[0]);
+   ASSERT_EQ(select->op, nir_op_bcsel);
+   EXPECT_EQ(nir_src_as_alu(select->src[1].src)->op, nir_op_extract_vec2);
+   EXPECT_EQ(nir_src_as_alu(select->src[2].src)->op, nir_op_extract_vec2);
+   EXPECT_FALSE(nir_lower_alu_width(b->shader, width_cb, &width));
+   ASSERT_TRUE(nir_lower_alu_width(b->shader, NULL, NULL));
+   EXPECT_EQ(nir_src_as_alu(select->src[1].src)->op, nir_op_bcsel);
+   EXPECT_EQ(nir_src_as_alu(select->src[2].src)->op, nir_op_bcsel);
+   EXPECT_FALSE(nir_lower_alu_width(b->shader, NULL, NULL));
+   nir_validate_shader(b->shader, "extraction width lowering");
+}
+
 TEST_F(nir_lower_alu_width_test, fdot_order)
 {
    nir_variable *res_var = nir_local_variable_create(b->impl, glsl_float_type(), "res");
