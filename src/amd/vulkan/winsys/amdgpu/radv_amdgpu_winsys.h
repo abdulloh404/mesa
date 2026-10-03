@@ -13,6 +13,7 @@
 
 #include <pthread.h>
 #include "util/list.h"
+#include "util/pb_cache.h"
 #include "util/rwlock.h"
 #include "util/simple_mtx.h"
 #include "ac_gpu_info.h"
@@ -50,6 +51,7 @@ struct radv_amdgpu_winsys {
    bool dump_ibs;
    FILE *bo_history_logfile;
    bool chain_ib;
+   struct pb_cache ib_cache;
    bool debug_vm;
    bool gtt_spill;
    bool always_valid_bos;

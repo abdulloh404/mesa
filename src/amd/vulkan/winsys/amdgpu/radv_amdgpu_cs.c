@@ -39,6 +39,8 @@
 
 /* Maximum allowed total number of submitted IBs. */
 #define RADV_MAX_IBS_PER_SUBMIT 192
+#define RADV_IB_CACHE_USECS      (1000 * 1000)
+#define RADV_IB_CACHE_MAX_SIZE   (128ull * 1024 * 1024)
 
 struct radv_amdgpu_ib {
    struct radeon_winsys_bo *bo; /* NULL when not owned by the current CS object */
@@ -176,6 +178,37 @@ radv_amdgpu_cs_free_annotation(struct hash_entry *entry)
 }
 
 static void
+radv_amdgpu_ib_cache_destroy_buffer(void *winsys, void *buf)
+{
+   struct radv_amdgpu_winsys *ws = winsys;
+   struct radv_amdgpu_winsys_bo *bo = buf;
+
+   ws->base.buffer_destroy(&ws->base, &bo->base);
+}
+
+static bool
+radv_amdgpu_ib_cache_can_reclaim(void *winsys, void *buf)
+{
+   struct radv_amdgpu_winsys *ws = winsys;
+   struct radv_amdgpu_winsys_bo *bo = buf;
+   bool busy = false;
+
+   return !ac_drm_bo_wait_for_idle(ws->dev, bo->bo, 0, &busy) && !busy;
+}
+
+static void
+radv_amdgpu_cs_bo_release(struct radv_amdgpu_winsys *ws, enum amd_ip_type hw_ip, struct radeon_winsys_bo *_bo)
+{
+   struct radv_amdgpu_winsys_bo *bo = radv_amdgpu_winsys_bo(_bo);
+
+   if (!bo)
+      return;
+
+   pb_cache_add_buffer(&ws->ib_cache, &bo->cache_entry, bo->base.size,
+                       util_logbase2(ws->info.ip[hw_ip].ib_alignment), 0);
+}
+
+static void
 radv_amdgpu_cs_destroy(struct ac_cmdbuf *rcs)
 {
    struct radv_amdgpu_cs *cs = radv_amdgpu_cs(rcs);
@@ -183,10 +216,10 @@ radv_amdgpu_cs_destroy(struct ac_cmdbuf *rcs)
    _mesa_hash_table_destroy(cs->annotations, radv_amdgpu_cs_free_annotation);
 
    if (cs->ib_buffer)
-      cs->ws->base.buffer_destroy(&cs->ws->base, cs->ib_buffer);
+      radv_amdgpu_cs_bo_release(cs->ws, cs->hw_ip, cs->ib_buffer);
 
    for (unsigned i = 0; i < cs->num_ib_buffers; ++i)
-      cs->ws->base.buffer_destroy(&cs->ws->base, cs->ib_buffers[i].bo);
+      radv_amdgpu_cs_bo_release(cs->ws, cs->hw_ip, cs->ib_buffers[i].bo);
 
    free(cs->ib_buffers);
    free(cs->handles);
@@ -239,8 +272,23 @@ radv_amdgpu_cs_bo_create(struct radv_amdgpu_cs *cs, uint32_t ib_size)
    const enum radeon_bo_flag flags = RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING |
                                      RADEON_FLAG_READ_ONLY | RADEON_FLAG_GL2_BYPASS | gtt_wc_flag;
 
-   return ws->buffer_create(ws, ib_size, cs->ws->info.ip[cs->hw_ip].ib_alignment, domain, flags, RADV_BO_PRIORITY_CS, 0,
-                            &cs->ib_buffer);
+   const unsigned alignment = cs->ws->info.ip[cs->hw_ip].ib_alignment;
+   const unsigned bucket = domain == RADEON_DOMAIN_VRAM ? 0 : 1;
+
+   struct radv_amdgpu_winsys_bo *cached = pb_cache_reclaim_buffer(&cs->ws->ib_cache, ib_size, alignment, 0, bucket);
+   if (cached) {
+      cs->ib_buffer = &cached->base;
+      return VK_SUCCESS;
+   }
+
+   VkResult result =
+      ws->buffer_create(ws, ib_size, alignment, domain, flags, RADV_BO_PRIORITY_CS, 0, &cs->ib_buffer);
+   if (result != VK_SUCCESS)
+      return result;
+
+   pb_cache_init_entry(&cs->ws->ib_cache, &radv_amdgpu_winsys_bo(cs->ib_buffer)->cache_entry, bucket);
+
+   return VK_SUCCESS;
 }
 
 static VkResult
@@ -558,7 +606,7 @@ radv_amdgpu_cs_reset(struct ac_cmdbuf *_cs)
    cs->ws->base.cs_add_buffer(&cs->base, cs->ib_buffer);
 
    for (unsigned i = 0; i < cs->num_ib_buffers; ++i)
-      cs->ws->base.buffer_destroy(&cs->ws->base, cs->ib_buffers[i].bo);
+      radv_amdgpu_cs_bo_release(cs->ws, cs->hw_ip, cs->ib_buffers[i].bo);
 
    cs->num_ib_buffers = 0;
    cs->ib.ib_mc_address = radv_amdgpu_winsys_bo(cs->ib_buffer)->base.va;
@@ -1910,8 +1958,18 @@ error_out:
 }
 
 void
+radv_amdgpu_cs_finish(struct radv_amdgpu_winsys *ws)
+{
+   pb_cache_deinit(&ws->ib_cache);
+}
+
+void
 radv_amdgpu_cs_init_functions(struct radv_amdgpu_winsys *ws)
 {
+   pb_cache_init(&ws->ib_cache, 2, RADV_IB_CACHE_USECS, 2.0f, 0, RADV_IB_CACHE_MAX_SIZE,
+                 offsetof(struct radv_amdgpu_winsys_bo, cache_entry), ws,
+                 radv_amdgpu_ib_cache_destroy_buffer, radv_amdgpu_ib_cache_can_reclaim);
+
    ws->base.ctx_create = radv_amdgpu_ctx_create;
    ws->base.ctx_destroy = radv_amdgpu_ctx_destroy;
    ws->base.ctx_wait_idle = radv_amdgpu_ctx_wait_idle;
