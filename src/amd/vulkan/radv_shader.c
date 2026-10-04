@@ -95,7 +95,7 @@ vectorize_vec2_16bit(const nir_instr *instr, const void *_)
 
    const nir_alu_instr *alu = nir_instr_as_alu(instr);
    if (nir_op_is_extract_vec(alu->op))
-      return alu->def.bit_size < 32 ? 0 : 1;
+      return 0;
 
    switch (alu->op) {
    case nir_op_f2e4m3fn:
@@ -2940,6 +2940,8 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
 
    /* Wave and workgroup size should already be filled. */
    assert(stage->info.wave_size && stage->info.workgroup_size);
+
+   NIR_PASS(_, stage->nir, ac_nir_lower_vector_extract);
 
    if (stage->stage == MESA_SHADER_FRAGMENT) {
       if (!stage->key.optimisations_disabled) {
