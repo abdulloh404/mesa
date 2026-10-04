@@ -2457,6 +2457,20 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
 
    genX(emit_simple_shader_dispatch)(&state, query_count, push_data_state);
 
+#if GFX_VER == 9
+   /* The copy shader writes its results through the data port.  On Gfx9 the
+    * dirty lines must be flushed right after the copy draw: deferring the
+    * flush to the next barrier or query copy leaves the GPU open to hangs
+    * (seen on KBL GT2 with vkd3d-proton occlusion query resolves).
+    */
+   anv_add_pending_pipe_bits(cmd_buffer,
+                             VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                             VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                             ANV_PIPE_DATA_CACHE_FLUSH_BIT,
+                             "CopyQueryPoolResults data cache flush");
+   genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
+#endif
+
    /* The query copy result shader is writing using the dataport, flush
     * HDC/Data cache depending on the generation. Also stall at pixel
     * scoreboard in case we're doing the copy with a fragment shader.
