@@ -1468,7 +1468,7 @@ ac_nir_lower_ngg_mesh(nir_shader *shader, const ac_nir_lower_ngg_options *option
    /* Cleanup */
    nir_lower_vars_to_ssa(shader);
    nir_remove_dead_variables(shader, nir_var_function_temp, NULL);
-   nir_lower_alu_to_scalar(shader, NULL, NULL);
+   nir_lower_alu_width(shader, ac_nir_opt_vectorize_cb, &state.ac->gfx_level);
    nir_lower_phis_to_scalar(shader, ac_nir_lower_phis_to_scalar_cb, NULL);
 
    /* Optimize load_local_invocation_index. When the API workgroup is smaller than the HW workgroup,
