@@ -60,6 +60,12 @@ do_xor(struct ir3_builder *b, unsigned dst_num, unsigned src1_num,
    ir3_src_create(xor, src2_num, flags);
 }
 
+static type_t
+get_copy_type(unsigned flags)
+{
+   return (flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
+}
+
 static void
 do_swz(struct ir3_builder *b, unsigned dst1_num, unsigned dst2_num,
        unsigned src1_num, unsigned src2_num, unsigned flags)
@@ -69,7 +75,7 @@ do_swz(struct ir3_builder *b, unsigned dst1_num, unsigned dst2_num,
    ir3_dst_create(swz, dst2_num, flags);
    ir3_src_create(swz, src1_num, flags);
    ir3_src_create(swz, src2_num, flags);
-   type_t type = (flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
+   type_t type = get_copy_type(flags);
    swz->cat1.dst_type = type;
    swz->cat1.src_type = type;
    swz->repeat = 1;
@@ -181,8 +187,9 @@ do_copy(struct ir3_compiler *compiler, struct ir3_builder *b,
       ir3_src_create(mov, INVALID_REG, (entry->flags & IR3_REG_HALF) | entry->src.flags);
    else
       ir3_src_create(mov, src_num, entry->flags);
-   mov->cat1.dst_type = (entry->flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
-   mov->cat1.src_type = (entry->flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
+   type_t type = get_copy_type(entry->flags);
+   mov->cat1.dst_type = type;
+   mov->cat1.src_type = type;
    if (entry->src.flags & IR3_REG_IMMED)
       mov->srcs[0]->uim_val = entry->src.imm;
    else if (entry->src.flags & IR3_REG_CONST)
