@@ -312,6 +312,13 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
 
    for (unsigned i = 0; i < ctx->entry_count; i++) {
       struct copy_entry *entry = &ctx->entries[i];
+
+      /* Filter-out self copies. */
+      if (!entry->src.flags && entry->dst == entry->src.reg) {
+         entry->done = true;
+         continue;
+      }
+
       for (unsigned j = 0; j < copy_entry_size(entry); j++) {
          if (!entry->src.flags)
             ctx->physreg_use_count[entry->src.reg + j]++;
