@@ -51,18 +51,17 @@ get_copy_src(const struct ir3_register *reg, unsigned offset)
 }
 
 static void
-do_xor(struct ir3_instruction *instr, unsigned dst_num, unsigned src1_num,
+do_xor(struct ir3_builder *b, unsigned dst_num, unsigned src1_num,
        unsigned src2_num, unsigned flags)
 {
-   struct ir3_instruction * xor
-      = ir3_instr_create_at(ir3_before_instr(instr), OPC_XOR_B, 1, 2);
+   struct ir3_instruction *xor = ir3_build_instr(b, OPC_XOR_B, 1, 2);
    ir3_dst_create(xor, dst_num, flags);
    ir3_src_create(xor, src1_num, flags);
    ir3_src_create(xor, src2_num, flags);
 }
 
 static void
-do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
+do_swap(struct ir3_compiler *compiler, struct ir3_builder *b,
         const struct copy_entry *entry)
 {
    assert(!entry->src.flags);
@@ -85,7 +84,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
          physreg_t tmp = entry->dst < 2 ? 2 : 0;
 
          /* Swap src and the temporary */
-         do_swap(compiler, instr,
+         do_swap(compiler, b,
                  &(struct copy_entry){
                     .src = {.reg = entry->src.reg & ~1u},
                     .dst = tmp,
@@ -100,7 +99,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
             tmp + (entry->dst & 1u) : entry->dst;
 
          /* Do the original swap with src replaced with tmp */
-         do_swap(compiler, instr,
+         do_swap(compiler, b,
                  &(struct copy_entry){
                     .src = {.reg = tmp + (entry->src.reg & 1)},
                     .dst = dst,
@@ -108,7 +107,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
                  });
 
          /* Swap src and the temporary back */
-         do_swap(compiler, instr,
+         do_swap(compiler, b,
                  &(struct copy_entry){
                     .src = {.reg = entry->src.reg & ~1u},
                     .dst = tmp,
@@ -121,7 +120,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
        * let the case above handle it.
        */
       if (entry->dst >= half_size) {
-         do_swap(compiler, instr,
+         do_swap(compiler, b,
                  &(struct copy_entry){
                     .src = {.reg = entry->dst},
                     .dst = entry->src.reg,
@@ -138,12 +137,11 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
     * in-place. If unsupported we emulate it using the xor trick.
     */
    if (!compiler->has_multi_mov || (entry->flags & IR3_REG_SHARED)) {
-      do_xor(instr, dst_num, dst_num, src_num, entry->flags);
-      do_xor(instr, src_num, src_num, dst_num, entry->flags);
-      do_xor(instr, dst_num, dst_num, src_num, entry->flags);
+      do_xor(b, dst_num, dst_num, src_num, entry->flags);
+      do_xor(b, src_num, src_num, dst_num, entry->flags);
+      do_xor(b, dst_num, dst_num, src_num, entry->flags);
    } else {
-      struct ir3_instruction *swz =
-         ir3_instr_create_at(ir3_before_instr(instr), OPC_SWZ, 2, 2);
+      struct ir3_instruction *swz = ir3_build_instr(b, OPC_SWZ, 2, 2);
       ir3_dst_create(swz, dst_num, entry->flags);
       ir3_dst_create(swz, src_num, entry->flags);
       ir3_src_create(swz, src_num, entry->flags);
@@ -155,7 +153,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
 }
 
 static void
-do_copy(struct ir3_compiler *compiler, struct ir3_instruction *instr,
+do_copy(struct ir3_compiler *compiler, struct ir3_builder *b,
         const struct copy_entry *entry)
 {
    if (entry->flags & IR3_REG_HALF) {
@@ -169,8 +167,7 @@ do_copy(struct ir3_compiler *compiler, struct ir3_instruction *instr,
    unsigned src_num = ra_physreg_to_num(entry->src.reg, entry->flags);
    unsigned dst_num = ra_physreg_to_num(entry->dst, entry->flags);
 
-   struct ir3_instruction *mov =
-      ir3_instr_create_at(ir3_before_instr(instr), OPC_MOV, 1, 1);
+   struct ir3_instruction *mov = ir3_build_instr(b, OPC_MOV, 1, 1);
    ir3_dst_create(mov, dst_num, entry->flags);
    if (entry->src.flags & (IR3_REG_IMMED | IR3_REG_CONST))
       ir3_src_create(mov, INVALID_REG, (entry->flags & IR3_REG_HALF) | entry->src.flags);
@@ -245,7 +242,7 @@ cmp_resolve_cycles(const void *ptr1, const void *ptr2)
 }
 
 static void
-_handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
+_handle_copies(struct ir3_compiler *compiler, struct ir3_builder *b,
                struct copy_ctx *ctx)
 {
    /* Set up the bookkeeping */
@@ -288,7 +285,7 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
          struct copy_entry *entry = &ctx->entries[i];
          if (!entry->done && !entry_blocked(entry, ctx)) {
             progress = true;
-            do_copy(compiler, instr, entry);
+            do_copy(compiler, b, entry);
             mark_done(entry, ctx);
          }
       }
@@ -344,7 +341,7 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
 
       if (entry->src.flags) {
          assert(!entry_blocked(entry, ctx));
-         do_copy(compiler, instr, entry);
+         do_copy(compiler, b, entry);
          mark_done(entry, ctx);
          continue;
       }
@@ -355,7 +352,7 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
          continue;
       }
 
-      do_swap(compiler, instr, entry);
+      do_swap(compiler, b, entry);
 
       /* Update sources of blocking copies.
        *
@@ -389,10 +386,11 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
 }
 
 static void
-handle_copies(struct ir3_shader_variant *v, struct ir3_instruction *instr,
+handle_copies(struct ir3_shader_variant *v, struct ir3_cursor cursor,
               struct copy_entry *entries, unsigned entry_count)
 {
    struct copy_ctx ctx;
+   struct ir3_builder b = ir3_builder_at(cursor);
 
    /* handle shared copies first */
    ctx.entry_count = 0;
@@ -400,7 +398,7 @@ handle_copies(struct ir3_shader_variant *v, struct ir3_instruction *instr,
       if (entries[i].flags & IR3_REG_SHARED)
          ctx.entries[ctx.entry_count++] = entries[i];
    }
-   _handle_copies(v->compiler, instr, &ctx);
+   _handle_copies(v->compiler, &b, &ctx);
 
    if (v->mergedregs) {
       /* Half regs and full regs are in the same file, so handle everything
@@ -411,7 +409,7 @@ handle_copies(struct ir3_shader_variant *v, struct ir3_instruction *instr,
          if (!(entries[i].flags & IR3_REG_SHARED))
             ctx.entries[ctx.entry_count++] = entries[i];
       }
-      _handle_copies(v->compiler, instr, &ctx);
+      _handle_copies(v->compiler, &b, &ctx);
    } else {
       /* There may be both half copies and full copies, so we have to split
        * them up since they don't interfere.
@@ -421,14 +419,14 @@ handle_copies(struct ir3_shader_variant *v, struct ir3_instruction *instr,
          if (entries[i].flags & IR3_REG_HALF)
             ctx.entries[ctx.entry_count++] = entries[i];
       }
-      _handle_copies(v->compiler, instr, &ctx);
+      _handle_copies(v->compiler, &b, &ctx);
 
       ctx.entry_count = 0;
       for (unsigned i = 0; i < entry_count; i++) {
          if (!(entries[i].flags & (IR3_REG_HALF | IR3_REG_SHARED)))
             ctx.entries[ctx.entry_count++] = entries[i];
       }
-      _handle_copies(v->compiler, instr, &ctx);
+      _handle_copies(v->compiler, &b, &ctx);
    }
 }
 
@@ -458,7 +456,7 @@ ir3_lower_copies(struct ir3_shader_variant *v)
                      });
                }
             }
-            handle_copies(v, instr, copies, copies_count);
+            handle_copies(v, ir3_before_instr(instr), copies, copies_count);
             list_del(&instr->node);
          } else if (instr->opc == OPC_META_COLLECT) {
             copies_count = 0;
@@ -476,7 +474,7 @@ ir3_lower_copies(struct ir3_shader_variant *v)
                                });
                }
             }
-            handle_copies(v, instr, copies, copies_count);
+            handle_copies(v, ir3_before_instr(instr), copies, copies_count);
             list_del(&instr->node);
          } else if (instr->opc == OPC_META_SPLIT) {
             copies_count = 0;
@@ -490,7 +488,7 @@ ir3_lower_copies(struct ir3_shader_variant *v)
                                src, instr->split.off * reg_elem_size(dst)),
                             .flags = flags,
                          });
-            handle_copies(v, instr, copies, copies_count);
+            handle_copies(v, ir3_before_instr(instr), copies, copies_count);
             list_del(&instr->node);
          } else if (instr->opc == OPC_META_PHI) {
             list_del(&instr->node);
