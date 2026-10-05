@@ -31,10 +31,19 @@
 
 #define TIMESTAMP_NOT_READY UINT64_MAX
 
-static void radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type,
-                              struct radeon_winsys_bo *src_bo, uint64_t src_offset, uint64_t dst_va,
-                              uint32_t src_stride, uint32_t dst_stride, uint32_t count, uint32_t flags,
-                              uint32_t pipeline_stats_mask, uint32_t avail_offset, bool uses_emulated_queries);
+struct query_shader_params {
+   struct radeon_winsys_bo *src_bo;
+   uint64_t src_offset;
+   uint64_t dst_va;
+   uint32_t dst_stride;
+   uint32_t flags;
+   uint32_t avail_offset;
+   uint32_t pipeline_stats_mask;
+   bool uses_emulated_queries;
+};
+
+static void radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, uint32_t count,
+                              const struct query_shader_params *params);
 
 static enum ac_barrier_flags
 get_query_flush_bits(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type)
@@ -443,8 +452,17 @@ radv_copy_occlusion_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_OCCLUSION, pool->bo, first_query * pool->stride, dst_va, pool->stride,
-                     stride, query_count, flags, 0, 0, false);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = 0,
+      .pipeline_stats_mask = 0,
+      .uses_emulated_queries = false,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_OCCLUSION, query_count, &params);
 }
 
 /**
@@ -853,9 +871,17 @@ radv_copy_pipeline_stat_query_result(struct radv_cmd_buffer *cmd_buffer, struct 
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, pool->bo, first_query * pool->stride, dst_va,
-                     pool->stride, stride, query_count, flags, pool->vk.pipeline_statistics,
-                     pool->availability_offset + 4 * first_query, pool->uses_emulated_queries);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = pool->availability_offset + 4 * first_query,
+      .pipeline_stats_mask = pool->vk.pipeline_statistics,
+      .uses_emulated_queries = pool->uses_emulated_queries,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, query_count, &params);
 }
 
 /**
@@ -1096,8 +1122,17 @@ radv_copy_tfb_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT, pool->bo, first_query * pool->stride,
-                     dst_va, pool->stride, stride, query_count, flags, 0, 0, false);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = 0,
+      .pipeline_stats_mask = 0,
+      .uses_emulated_queries = false,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT, query_count, &params);
 }
 
 /**
@@ -1228,8 +1263,17 @@ radv_copy_timestamp_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TIMESTAMP, pool->bo, first_query * pool->stride, dst_va, pool->stride,
-                     stride, query_count, flags, 0, 0, false);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = 0,
+      .pipeline_stats_mask = 0,
+      .uses_emulated_queries = false,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TIMESTAMP, query_count, &params);
 }
 
 /**
@@ -1509,9 +1553,17 @@ radv_copy_pg_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query_
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, pool->bo, first_query * pool->stride, dst_va,
-                     pool->stride, stride, query_count, flags, 0, 0,
-                     pool->uses_emulated_queries && pdev->info.gfx_level < GFX11);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = 0,
+      .pipeline_stats_mask = 0,
+      .uses_emulated_queries = pool->uses_emulated_queries && pdev->info.gfx_level < GFX11,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, query_count, &params);
 }
 
 /**
@@ -1715,9 +1767,17 @@ radv_copy_ms_prim_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_q
          }
       }
 
-      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, pool->bo, first_query * pool->stride, dst_va,
-                        pool->stride, stride, query_count, flags, 1 << 13, pool->availability_offset + 4 * first_query,
-                        false);
+      struct query_shader_params params = {
+         .src_bo = pool->bo,
+         .src_offset = first_query * pool->stride,
+         .dst_va = dst_va,
+         .dst_stride = stride,
+         .flags = flags,
+         .avail_offset = pool->availability_offset + 4 * first_query,
+         .pipeline_stats_mask = 1 << 13,
+         .uses_emulated_queries = false,
+      };
+      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, query_count, &params);
    } else {
       if (flags & VK_QUERY_RESULT_WAIT_BIT) {
          for (unsigned i = 0; i < query_count; i++) {
@@ -1732,8 +1792,17 @@ radv_copy_ms_prim_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_q
          }
       }
 
-      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT, pool->bo, first_query * pool->stride,
-                        dst_va, pool->stride, stride, query_count, flags, 0, 0, false);
+      struct query_shader_params params = {
+         .src_bo = pool->bo,
+         .src_offset = first_query * pool->stride,
+         .dst_va = dst_va,
+         .dst_stride = stride,
+         .flags = flags,
+         .avail_offset = 0,
+         .pipeline_stats_mask = 0,
+         .uses_emulated_queries = false,
+      };
+      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT, query_count, &params);
    }
 }
 
@@ -1840,9 +1909,8 @@ get_pipeline(struct radv_device *device, VkQueryType query_type, VkPipeline *pip
 }
 
 static void
-radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, struct radeon_winsys_bo *src_bo,
-                  uint64_t src_offset, uint64_t dst_va, uint32_t src_stride, uint32_t dst_stride, uint32_t count,
-                  uint32_t flags, uint32_t pipeline_stats_mask, uint32_t avail_offset, bool uses_emulated_queries)
+radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, uint32_t count,
+                  const struct query_shader_params *params)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -1861,16 +1929,17 @@ radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, st
    radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
 
    /* Encode the number of elements for easy access by the shader. */
+   uint32_t pipeline_stats_mask = params->pipeline_stats_mask;
    pipeline_stats_mask &= (1 << (radv_get_pipelinestat_query_size(device) / 8)) - 1;
    pipeline_stats_mask |= util_bitcount(pipeline_stats_mask) << 16;
 
-   avail_offset -= src_offset;
-
-   const uint64_t src_va = radv_buffer_get_va(src_bo) + src_offset;
+   const uint32_t avail_offset = params->avail_offset - params->src_offset;
+   const uint64_t src_va = radv_buffer_get_va(params->src_bo) + params->src_offset;
 
    const uint32_t push_constants[9] = {
-      src_va,     src_va >> 32,        dst_va,       dst_va >> 32,          flags,
-      dst_stride, pipeline_stats_mask, avail_offset, uses_emulated_queries,
+      src_va,        src_va >> 32,       params->dst_va,      params->dst_va >> 32,
+      params->flags, params->dst_stride, pipeline_stats_mask, avail_offset,
+      params->uses_emulated_queries,
    };
 
    radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push_constants),
@@ -1879,7 +1948,7 @@ radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, st
    /* Make sure VMEM doesn't read stale data. */
    cmd_buffer->state.flush_bits |= AC_BARRIER_INV_VMEM;
 
-   if (flags & VK_QUERY_RESULT_WAIT_BIT)
+   if (params->flags & VK_QUERY_RESULT_WAIT_BIT)
       cmd_buffer->state.flush_bits |= get_query_flush_bits(cmd_buffer, query_type);
 
    /* Make EOP event writes visible to the shader if they arrived. */
