@@ -193,6 +193,8 @@ struct copy_ctx {
 
    struct copy_entry entries[RA_MAX_FILE_SIZE];
    unsigned entry_count;
+
+   struct ir3_compiler *compiler;
 };
 
 static bool
@@ -242,8 +244,7 @@ cmp_resolve_cycles(const void *ptr1, const void *ptr2)
 }
 
 static void
-_handle_copies(struct ir3_compiler *compiler, struct ir3_builder *b,
-               struct copy_ctx *ctx)
+_handle_copies(struct ir3_builder *b, struct copy_ctx *ctx)
 {
    /* Set up the bookkeeping */
    memset(ctx->physreg_dst, 0, sizeof(ctx->physreg_dst));
@@ -285,7 +286,7 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_builder *b,
          struct copy_entry *entry = &ctx->entries[i];
          if (!entry->done && !entry_blocked(entry, ctx)) {
             progress = true;
-            do_copy(compiler, b, entry);
+            do_copy(ctx->compiler, b, entry);
             mark_done(entry, ctx);
          }
       }
@@ -341,7 +342,7 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_builder *b,
 
       if (entry->src.flags) {
          assert(!entry_blocked(entry, ctx));
-         do_copy(compiler, b, entry);
+         do_copy(ctx->compiler, b, entry);
          mark_done(entry, ctx);
          continue;
       }
@@ -352,7 +353,7 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_builder *b,
          continue;
       }
 
-      do_swap(compiler, b, entry);
+      do_swap(ctx->compiler, b, entry);
 
       /* Update sources of blocking copies.
        *
@@ -389,7 +390,7 @@ static void
 handle_copies(struct ir3_shader_variant *v, struct ir3_cursor cursor,
               struct copy_entry *entries, unsigned entry_count)
 {
-   struct copy_ctx ctx;
+   struct copy_ctx ctx = {.compiler = v->compiler};
    struct ir3_builder b = ir3_builder_at(cursor);
 
    /* handle shared copies first */
@@ -398,7 +399,7 @@ handle_copies(struct ir3_shader_variant *v, struct ir3_cursor cursor,
       if (entries[i].flags & IR3_REG_SHARED)
          ctx.entries[ctx.entry_count++] = entries[i];
    }
-   _handle_copies(v->compiler, &b, &ctx);
+   _handle_copies(&b, &ctx);
 
    if (v->mergedregs) {
       /* Half regs and full regs are in the same file, so handle everything
@@ -409,7 +410,7 @@ handle_copies(struct ir3_shader_variant *v, struct ir3_cursor cursor,
          if (!(entries[i].flags & IR3_REG_SHARED))
             ctx.entries[ctx.entry_count++] = entries[i];
       }
-      _handle_copies(v->compiler, &b, &ctx);
+      _handle_copies(&b, &ctx);
    } else {
       /* There may be both half copies and full copies, so we have to split
        * them up since they don't interfere.
@@ -419,14 +420,14 @@ handle_copies(struct ir3_shader_variant *v, struct ir3_cursor cursor,
          if (entries[i].flags & IR3_REG_HALF)
             ctx.entries[ctx.entry_count++] = entries[i];
       }
-      _handle_copies(v->compiler, &b, &ctx);
+      _handle_copies(&b, &ctx);
 
       ctx.entry_count = 0;
       for (unsigned i = 0; i < entry_count; i++) {
          if (!(entries[i].flags & (IR3_REG_HALF | IR3_REG_SHARED)))
             ctx.entries[ctx.entry_count++] = entries[i];
       }
-      _handle_copies(v->compiler, &b, &ctx);
+      _handle_copies(&b, &ctx);
    }
 }
 
