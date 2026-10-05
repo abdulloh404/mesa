@@ -159,66 +159,11 @@ do_copy(struct ir3_compiler *compiler, struct ir3_instruction *instr,
         const struct copy_entry *entry)
 {
    if (entry->flags & IR3_REG_HALF) {
-      /* See do_swap() for why this is here. */
-      const unsigned half_size =
+      /* We never generate copies outside of the range of half registers. */
+      ASSERTED const unsigned half_size =
          (entry->flags & IR3_REG_SHARED) ? RA_SHARED_HALF_SIZE : RA_HALF_SIZE;
-      if (entry->dst >= half_size) {
-         /* TODO: is there a hw instruction we can use for this case? */
-         physreg_t tmp = !entry->src.flags && entry->src.reg < 2 ? 2 : 0;
-
-         do_swap(compiler, instr,
-                 &(struct copy_entry){
-                    .src = {.reg = entry->dst & ~1u},
-                    .dst = tmp,
-                    .flags = entry->flags & ~IR3_REG_HALF,
-                 });
-
-         /* Similar to in do_swap(), account for src being swapped with tmp if
-          * src and dst are in the same register.
-          */
-         struct copy_src src = entry->src;
-         if (!src.flags && (src.reg & ~1u) == (entry->dst & ~1u))
-            src.reg = tmp + (src.reg & 1u);
-
-         do_copy(compiler, instr,
-                 &(struct copy_entry){
-                    .src = src,
-                    .dst = tmp + (entry->dst & 1),
-                    .flags = entry->flags,
-                 });
-
-         do_swap(compiler, instr,
-                 &(struct copy_entry){
-                    .src = {.reg = entry->dst & ~1u},
-                    .dst = tmp,
-                    .flags = entry->flags & ~IR3_REG_HALF,
-                 });
-         return;
-      }
-
-      if (!entry->src.flags && entry->src.reg >= half_size) {
-         unsigned src_num = ra_physreg_to_num(entry->src.reg & ~1u,
-                                              entry->flags & ~IR3_REG_HALF);
-         unsigned dst_num = ra_physreg_to_num(entry->dst, entry->flags);
-
-         if (entry->src.reg % 2 == 0) {
-            /* cov.u32u16 dst, src */
-            struct ir3_instruction *cov =
-               ir3_instr_create_at(ir3_before_instr(instr), OPC_MOV, 1, 1);
-            ir3_dst_create(cov, dst_num, entry->flags);
-            ir3_src_create(cov, src_num, entry->flags & ~IR3_REG_HALF);
-            cov->cat1.dst_type = TYPE_U16;
-            cov->cat1.src_type = TYPE_U32;
-         } else {
-            /* shr.b dst, src, (16) */
-            struct ir3_instruction *shr =
-               ir3_instr_create_at(ir3_before_instr(instr), OPC_SHR_B, 1, 2);
-            ir3_dst_create(shr, dst_num, entry->flags);
-            ir3_src_create(shr, src_num, entry->flags & ~IR3_REG_HALF);
-            ir3_src_create(shr, 0, IR3_REG_IMMED)->uim_val = 16;
-         }
-         return;
-      }
+      assert(entry->dst < half_size);
+      assert(entry->src.flags || entry->src.reg < half_size);
    }
 
    unsigned src_num = ra_physreg_to_num(entry->src.reg, entry->flags);
@@ -276,28 +221,21 @@ mark_done(struct copy_entry *entry, struct copy_ctx *ctx)
    entry->done = true;
 }
 
-static void
-split_32bit_copy(struct copy_ctx *ctx, struct copy_entry *entry)
-{
-   assert(!entry->done);
-   assert(!(entry->src.flags & (IR3_REG_IMMED | IR3_REG_CONST)));
-   assert(copy_entry_size(entry) == 2);
-   struct copy_entry *new_entry = &ctx->entries[ctx->entry_count++];
-
-   new_entry->dst = entry->dst + 1;
-   new_entry->src.flags = entry->src.flags;
-   new_entry->src.reg = entry->src.reg + 1;
-   new_entry->done = false;
-   entry->flags |= IR3_REG_HALF;
-   new_entry->flags = entry->flags;
-   ctx->physreg_dst[entry->dst + 1] = new_entry;
-}
-
 static int
 cmp_resolve_cycles(const void *ptr1, const void *ptr2)
 {
    const struct copy_entry *cp1 = ptr1;
    const struct copy_entry *cp2 = ptr2;
+
+   /* Copies from const/imm cannot be part of a cycle but they can be blocked on
+    * a register that is part of a cycle. This can happen with a copy to a half
+    * register whose containing full register is part of a cycle. Handle these
+    * copies last so that the cycle is resolved, and hence the entry unblocked,
+    * once we handle them.
+    */
+   if (!cp1->src.flags != !cp2->src.flags) {
+      return !cp2->src.flags - !cp1->src.flags;
+   }
 
    /* Swapping half copies whose dst partially overlaps with an outstanding full
     * copy would require us to split that full copy. Prevent this by handling
@@ -354,35 +292,9 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
             mark_done(entry, ctx);
          }
       }
-
-      if (progress)
-         continue;
-
-      /* Step 2: Find partially blocked copies and split them. In the
-       * mergedregs case, we can 32-bit copies which are only blocked on one
-       * 16-bit half, and splitting them helps get things moving.
-       *
-       * We can skip splitting copies if the source isn't a register,
-       * however, because it does not unblock anything and therefore doesn't
-       * contribute to making forward progress with step 1. These copies
-       * should still be resolved eventually in step 1 because they can't be
-       * part of a cycle.
-       */
-      for (unsigned i = 0; i < ctx->entry_count; i++) {
-         struct copy_entry *entry = &ctx->entries[i];
-         if (entry->done || entry->flags & IR3_REG_HALF)
-            continue;
-
-         if (((ctx->physreg_use_count[entry->dst] == 0 ||
-               ctx->physreg_use_count[entry->dst + 1] == 0)) &&
-             !(entry->src.flags & (IR3_REG_IMMED | IR3_REG_CONST))) {
-            split_32bit_copy(ctx, entry);
-            progress = true;
-         }
-      }
    }
 
-   /* Step 3: resolve cycles through swapping.
+   /* Step 2: resolve cycles through swapping.
     *
     * At this point, the transfer graph should consist of only cycles.
     * The reason is that, given any physreg n_1 that's the source of a
@@ -416,6 +328,10 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
     *  |--------------|
     *
     *  and we can keep repeating this until the cycle is empty.
+    *
+    *  Note that there may still be copies from const/imm that are not part of a
+    *  cycle but are blocked by one. We simply handle those last after resolving
+    *  cycles so that they are unblocked.
     */
 
    qsort(ctx->entries, ctx->entry_count, sizeof(ctx->entries[0]),
@@ -426,11 +342,16 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
       if (entry->done)
          continue;
 
-      assert(!entry->src.flags);
+      if (entry->src.flags) {
+         assert(!entry_blocked(entry, ctx));
+         do_copy(compiler, instr, entry);
+         mark_done(entry, ctx);
+         continue;
+      }
 
       /* catch trivial copies */
       if (entry->dst == entry->src.reg) {
-         entry->done = true;
+         mark_done(entry, ctx);
          continue;
       }
 
@@ -443,14 +364,27 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
        */
       for (unsigned j = 0; j < ctx->entry_count; j++) {
          struct copy_entry *blocking = &ctx->entries[j];
+         if (blocking->done || blocking->src.flags)
+            continue;
          if (blocking->src.reg >= entry->dst &&
              blocking->src.reg < entry->dst + copy_entry_size(entry)) {
+            unsigned old_blocking_reg = blocking->src.reg;
             blocking->src.reg =
                entry->src.reg + (blocking->src.reg - entry->dst);
+
+            /* Update use count of the old and new src. Note that this isn't
+             * strictly necessary for the copy resolving algorithm but we need
+             * it for the !entry_blocked() assert when handling imm/const
+             * copies.
+             */
+            for (unsigned j = 0; j < copy_entry_size(blocking); j++) {
+               ctx->physreg_use_count[old_blocking_reg + j]--;
+               ctx->physreg_use_count[blocking->src.reg + j]++;
+            }
          }
       }
 
-      entry->done = true;
+      mark_done(entry, ctx);
    }
 }
 
