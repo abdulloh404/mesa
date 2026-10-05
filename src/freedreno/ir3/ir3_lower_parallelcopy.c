@@ -136,7 +136,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_builder *b,
    /* a5xx+ is known to support swz, which enables us to swap two registers
     * in-place. If unsupported we emulate it using the xor trick.
     */
-   if (!compiler->has_multi_mov || (entry->flags & IR3_REG_SHARED)) {
+   if (!compiler->has_multi_mov) {
       do_xor(b, dst_num, dst_num, src_num, entry->flags);
       do_xor(b, src_num, src_num, dst_num, entry->flags);
       do_xor(b, dst_num, dst_num, src_num, entry->flags);
