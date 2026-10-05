@@ -2077,7 +2077,8 @@ ir3_supports_rpt(struct ir3_compiler *compiler, unsigned opc)
    case 0:
       return opc == OPC_NOP;
    case 1:
-      return opc == OPC_MOV || opc == OPC_SWZ || opc == OPC_MOVMSK;
+      return opc == OPC_MOV || opc == OPC_SWZ || opc == OPC_MOVMSK ||
+             opc == OPC_GAT || opc == OPC_SCT;
    case 2:
       if (opc == OPC_BARY_F && !compiler->has_rpt_bary_f)
          return false;
