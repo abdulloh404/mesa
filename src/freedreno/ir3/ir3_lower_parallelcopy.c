@@ -294,11 +294,15 @@ split_32bit_copy(struct copy_ctx *ctx, struct copy_entry *entry)
 }
 
 static int
-cmp_half_last(const void *ptr1, const void *ptr2)
+cmp_resolve_cycles(const void *ptr1, const void *ptr2)
 {
    const struct copy_entry *cp1 = ptr1;
    const struct copy_entry *cp2 = ptr2;
 
+   /* Swapping half copies whose dst partially overlaps with an outstanding full
+    * copy would require us to split that full copy. Prevent this by handling
+    * half copies last.
+    */
    return !!(cp1->flags & IR3_REG_HALF) - !!(cp2->flags & IR3_REG_HALF);
 }
 
@@ -414,12 +418,8 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
     *  and we can keep repeating this until the cycle is empty.
     */
 
-   /* Swapping half copies whose dst partially overlaps with an outstanding full
-    * copy would require us to split that full copy. Prevent this by handling
-    * half copies last.
-    */
    qsort(ctx->entries, ctx->entry_count, sizeof(ctx->entries[0]),
-         cmp_half_last);
+         cmp_resolve_cycles);
 
    for (unsigned i = 0; i < ctx->entry_count; i++) {
       struct copy_entry *entry = &ctx->entries[i];
