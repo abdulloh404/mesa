@@ -183,3 +183,6 @@ gitlab-ci*.yml @eric
 
 # Magma GPU experimental crate: peripherally uploaded to crates.io
 src/virtio/magma-gpu-rs @gurchetansingh @aruby @jmacnak @dextero1
+
+# meson2hermetic
+/hermetic @gurchetansingh @Valentine

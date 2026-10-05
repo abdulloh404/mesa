@@ -7,7 +7,8 @@ markupsafe = "2.0.0"
 pyyaml = "6.0"
 
 [programs]
-python3 = { version = "3.9" }
+python3 = { version = "3.10" }
+# Not currently used, but will be in the future.
 bindgen = { version = "1.71" }
 bison = { version = "3.8.2" }
 flex = { version = "2.6.4" }
