@@ -504,7 +504,8 @@ ir3_collect_info(struct ir3_shader_variant *v)
                info->instrs_per_cat[0] += nops_count;
             }
 
-            if (instr->opc == OPC_MOV) {
+            if (instr->opc == OPC_MOV || instr->opc == OPC_SWZ ||
+                instr->opc == OPC_GAT || instr->opc == OPC_SCT) {
                if (instr->cat1.src_type == instr->cat1.dst_type) {
                   info->mov_count += 1 + instr->repeat;
                } else {
