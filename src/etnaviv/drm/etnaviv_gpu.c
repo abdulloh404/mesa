@@ -130,6 +130,7 @@ query_features_from_kernel(struct etna_gpu *gpu)
 	ETNA_FEATURE(chipMinorFeatures4, TEXTURE_ASTC);
 	ETNA_FEATURE(chipMinorFeatures4, SINGLE_BUFFER);
 	ETNA_FEATURE(chipMinorFeatures4, HALTI2);
+	ETNA_FEATURE(chipMinorFeatures4, PROBE);
 
 	ETNA_FEATURE(chipMinorFeatures5, BLT_ENGINE);
 	ETNA_FEATURE(chipMinorFeatures5, HALTI3);
