@@ -84,7 +84,7 @@
 static struct list_head instance_list = {&instance_list, &instance_list};
 static simple_mtx_t instance_lock = SIMPLE_MTX_INITIALIZER;
 
-extern unsigned lp_native_vector_width;
+#include "gallivm/lp_bld_limits.h"
 
 static bool has_cooperative_matrix(void) {
    /* only support coopmat if we have 8 wide */
@@ -1100,7 +1100,7 @@ lvp_get_properties(const struct lvp_physical_device *device, struct vk_propertie
       .deviceLUIDValid = false,
       .deviceNodeMask = 0,
 
-      .subgroupSize = lp_native_vector_width / 32,
+      .subgroupSize = lp_subgroup_size,
       .subgroupSupportedStages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT,
       .subgroupSupportedOperations = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT,
       .subgroupQuadOperationsInAllStages = true,
@@ -1178,8 +1178,8 @@ lvp_get_properties(const struct lvp_physical_device *device, struct vk_propertie
       .framebufferIntegerColorSampleCounts = VK_SAMPLE_COUNT_1_BIT, /* LVP_SAMPLE_COUNTS? */
 
       /* Vulkan 1.3 */
-      .minSubgroupSize = lp_native_vector_width / 32,
-      .maxSubgroupSize = lp_native_vector_width / 32,
+      .minSubgroupSize = 8,
+      .maxSubgroupSize = LP_MAX_SUBGROUP_SIZE,
       .maxComputeWorkgroupSubgroups = 32,
       .requiredSubgroupSizeStages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
       .maxInlineUniformTotalSize = MAX_DESCRIPTOR_UNIFORM_BLOCK_SIZE * MAX_PER_STAGE_DESCRIPTOR_UNIFORM_BLOCKS * MAX_SETS,
