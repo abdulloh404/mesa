@@ -178,8 +178,9 @@ llvmpipe_init_compute_caps(struct pipe_screen *screen)
    caps->grid_dimension = 3;
    caps->max_global_size = 1ull << 31;
    caps->max_mem_alloc_size = 1ull << 31;
-   caps->subgroup_sizes = lp_native_vector_width / 32;
-   caps->max_subgroups = 1024 / (lp_native_vector_width / 32);
+   for (unsigned sz = 8; sz <= LP_MAX_SUBGROUP_SIZE; sz <<= 1)
+      caps->subgroup_sizes |= sz;
+   caps->max_subgroups = 1024 / 8;
    caps->max_compute_units = 8;
    caps->max_clock_frequency = 300;
    caps->address_bits = sizeof(void*) * 8;

@@ -69,8 +69,10 @@ lp_build_opt_nir(struct nir_shader *nir)
       nir_lower_tex_options options = { .lower_invalid_implicit_lod = true, };
       NIR_PASS(_, nir, nir_lower_tex, &options);
 
+      unsigned sg_size = nir->info.api_subgroup_size
+                       ? nir->info.api_subgroup_size : lp_subgroup_size;
       const nir_lower_subgroups_options subgroups_options = {
-         .subgroup_size = lp_native_vector_width / 32,
+         .subgroup_size = sg_size,
          .ballot_bit_size = 32,
          .ballot_components = 1,
          .lower_to_scalar = true,

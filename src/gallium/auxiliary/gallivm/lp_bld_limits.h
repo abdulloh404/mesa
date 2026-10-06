@@ -66,8 +66,11 @@ extern unsigned lp_native_vector_width;
 
 /*
  * Subgroup size for compute shaders. Defaults to lp_native_vector_width / 32
- * but can be overridden via LP_SUBGROUP_SIZE.
+ * but can be overridden via LP_SUBGROUP_SIZE. LP_MAX_SUBGROUP_SIZE soft-caps
+ * this to 32, as there are known issues with coopmat at sg64.
  */
+#define LP_MAX_SUBGROUP_SIZE 32
+
 extern unsigned lp_subgroup_size;
 
 /*

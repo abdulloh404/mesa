@@ -335,14 +335,18 @@ generate_compute(struct llvmpipe_context *lp,
     * a) setup the coroutine execution environment loop.
     * b) build the compute shader llvm for use inside the coroutine.
     */
-   assert(lp_native_vector_width / 32 >= 4);
+   assert(lp_subgroup_size >= 4);
+
+   unsigned subgroup_size = lp_subgroup_size;
+   if (nir->info.api_subgroup_size)
+      subgroup_size = nir->info.api_subgroup_size;
 
    memset(&cs_type, 0, sizeof cs_type);
    cs_type.floating = true;      /* floating point values */
    cs_type.sign = true;          /* values are signed */
    cs_type.norm = false;         /* values are not limited to [0,1] or [-1,1] */
    cs_type.width = 32;           /* 32-bit float */
-   cs_type.length = MIN2(lp_native_vector_width / 32, 16); /* n*4 elements per vector */
+   cs_type.length = subgroup_size;
    snprintf(func_name, sizeof(func_name), "cs_variant");
 
    snprintf(func_name_coro, sizeof(func_name), "cs_co_variant");
@@ -1044,8 +1048,9 @@ llvmpipe_get_compute_state_info(struct pipe_context *pipe, void *cs,
    struct nir_shader* nir = shader->base.ir.nir;
 
    info->max_threads = 1024;
-   info->simd_sizes = lp_native_vector_width / 32;
-   info->preferred_simd_size = info->simd_sizes;
+   for (unsigned sz = 8; sz <= LP_MAX_VECTOR_LENGTH; sz <<= 1)
+      info->simd_sizes |= sz;
+   info->preferred_simd_size = lp_subgroup_size;
    // TODO: this is a bad estimate, but not much we can do without actually compiling the shaders
    info->private_memory = nir->scratch_size;
 }
@@ -1163,6 +1168,8 @@ make_variant_key(struct llvmpipe_context *lp,
     */
    key->nr_samplers = BITSET_LAST_BIT(nir->info.samplers_used);
    key->nr_sampler_views = BITSET_LAST_BIT(nir->info.textures_used);
+   key->subgroup_size = nir->info.api_subgroup_size ? nir->info.api_subgroup_size
+                                                    : lp_subgroup_size;
    struct lp_sampler_static_state *cs_sampler;
 
    cs_sampler = lp_cs_variant_key_samplers(key);
@@ -1835,12 +1842,25 @@ llvmpipe_set_global_binding(struct pipe_context *pipe,
 }
 
 
+static uint32_t
+llvmpipe_get_compute_state_subgroup_size(struct pipe_context *pipe, void *cso,
+                                         const uint32_t block[3])
+{
+   struct lp_compute_shader *shader = (struct lp_compute_shader *)cso;
+   struct nir_shader *nir = (struct nir_shader *)shader->base.ir.nir;
+
+   if (nir->info.api_subgroup_size)
+      return nir->info.api_subgroup_size;
+   return lp_subgroup_size;
+}
+
 void
 llvmpipe_init_compute_funcs(struct llvmpipe_context *llvmpipe)
 {
    llvmpipe->pipe.create_compute_state = llvmpipe_create_compute_state;
    llvmpipe->pipe.bind_compute_state = llvmpipe_bind_compute_state;
    llvmpipe->pipe.get_compute_state_info = llvmpipe_get_compute_state_info;
+   llvmpipe->pipe.get_compute_state_subgroup_size = llvmpipe_get_compute_state_subgroup_size;
    llvmpipe->pipe.delete_compute_state = llvmpipe_delete_compute_state;
    llvmpipe->pipe.set_global_binding = llvmpipe_set_global_binding;
    llvmpipe->pipe.launch_grid = llvmpipe_launch_grid;
