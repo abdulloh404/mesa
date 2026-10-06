@@ -526,6 +526,12 @@ lower_bit_size_callback(const nir_instr *instr, enum amd_gfx_level chip, bool di
       return 0;
    nir_alu_instr *alu = nir_instr_as_alu(instr);
 
+   if (nir_op_is_extract_vec(alu->op)) {
+      if (alu->def.bit_size < 32)
+         return util_next_power_of_two(nir_ssa_alu_instr_src_components(alu, 0) * alu->def.bit_size);
+      return 0;
+   }
+
    /* If an instruction is not scalarized by this point,
     * it can be emitted as packed instruction */
    if (alu->def.num_components > 1)
@@ -1187,11 +1193,19 @@ ac_nir_opt_vectorize_cb(const nir_instr *instr, const void *data)
    if (instr->type != nir_instr_type_alu)
       return 0;
 
+   const nir_alu_instr *alu = nir_instr_as_alu(instr);
+   if (nir_op_is_extract_vec(alu->op)) {
+      if (alu->def.bit_size == 1 || alu->def.bit_size >= 32)
+         return 1;
+
+      /* Align the components with packed 32- or 64-bit. */
+      unsigned count = nir_ssa_alu_instr_src_components(alu, 0);
+      return MIN2(64, util_next_power_of_two(count * alu->def.bit_size)) / alu->def.bit_size;
+   }
+
    enum amd_gfx_level gfx_level = *(enum amd_gfx_level*)data;
    if (gfx_level < GFX9)
       return 1;
-
-   const nir_alu_instr *alu = nir_instr_as_alu(instr);
 
    switch (alu->op) {
    case nir_op_f2e4m3fn:

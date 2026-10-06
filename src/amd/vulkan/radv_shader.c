@@ -94,6 +94,9 @@ vectorize_vec2_16bit(const nir_instr *instr, const void *_)
       return 0;
 
    const nir_alu_instr *alu = nir_instr_as_alu(instr);
+   if (nir_op_is_extract_vec(alu->op))
+      return alu->def.bit_size < 32 ? 0 : 1;
+
    switch (alu->op) {
    case nir_op_f2e4m3fn:
    case nir_op_f2e4m3fn_sat:
