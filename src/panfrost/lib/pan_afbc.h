@@ -572,6 +572,7 @@ pan_afbc_format(unsigned arch, enum pipe_format format, unsigned plane_idx)
          break;
    case PIPE_FORMAT_S8_UINT:
    case PIPE_FORMAT_R11G11B10_FLOAT:
+   case PIPE_FORMAT_R32_UNORM:
       if (arch < 9)
          return PAN_AFBC_MODE_INVALID;
       else
@@ -596,6 +597,7 @@ pan_afbc_format(unsigned arch, enum pipe_format format, unsigned plane_idx)
    case PIPE_FORMAT_Z16_UNORM:         return PAN_AFBC_MODE_R8G8;
 
    case PIPE_FORMAT_Z32_FLOAT:         return PAN_AFBC_MODE_R8G8B8A8;
+   case PIPE_FORMAT_R32_UNORM:         return PAN_AFBC_MODE_R8G8B8A8;
    case PIPE_FORMAT_Z24_UNORM_S8_UINT: return PAN_AFBC_MODE_R8G8B8A8;
    case PIPE_FORMAT_Z24X8_UNORM:       return PAN_AFBC_MODE_R8G8B8A8;
    case PIPE_FORMAT_X24S8_UINT:        return PAN_AFBC_MODE_R8G8B8A8;
