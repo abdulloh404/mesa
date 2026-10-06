@@ -4788,7 +4788,16 @@ tu_GetPhysicalDeviceDescriptorSizeEXT(VkPhysicalDevice physicalDevice,
    case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
       return pdev->vk.properties.imageDescriptorSize;
    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-      return pdev->vk.properties.bufferDescriptorSize;
+      /* If 8-bit accesses are not used, and isam.v is supported so that
+       * 16-bit accesses do not use a separate descriptor, we can make the
+       * storage buffer descriptor be the same size as the texel buffer
+       * descriptor, i.e. 64 bytes since we won't use the second descriptor.
+       * vkd3d-proton hits this path.
+       */
+      if (!pdev->info->props.has_isam_v ||
+          !pdev->instance->drirc.misc.enable_64byte_ssbo)
+         return pdev->vk.properties.bufferDescriptorSize;
+      FALLTHROUGH;
    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
