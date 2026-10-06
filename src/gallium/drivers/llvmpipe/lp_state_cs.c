@@ -782,8 +782,6 @@ generate_compute(struct llvmpipe_context *lp,
          coro_hdl = lp_build_coro_begin(gallivm, coro_id, alloced_ptr);
       }
 
-      LLVMValueRef has_partials = LLVMBuildICmp(gallivm->builder, LLVMIntNE, partials, lp_build_const_int32(gallivm, 0), "");
-
       struct lp_build_context bld;
       lp_build_context_init(&bld, gallivm, lp_uint_type(cs_type));
 
@@ -836,24 +834,18 @@ generate_compute(struct llvmpipe_context *lp,
       system_values.block_size[1] = block_y_size_arg;
       system_values.block_size[2] = block_z_size_arg;
 
-      LLVMValueRef last_loop = LLVMBuildICmp(gallivm->builder, LLVMIntEQ, subgroup_id, LLVMBuildSub(gallivm->builder, num_subgroup_loop, lp_build_const_int32(gallivm, 1), ""), "");
-      LLVMValueRef use_partial_mask = LLVMBuildAnd(gallivm->builder, last_loop, has_partials, "");
-      struct lp_build_if_state if_state;
+      /*
+       * Build the execution mask by comparing invocation_index against the
+       * total invocation count.
+       */
       LLVMTypeRef mask_type = LLVMVectorType(int32_type, cs_type.length);
-      LLVMValueRef mask_val = lp_build_alloca(gallivm, mask_type, "mask");
-      LLVMValueRef full_mask_val = lp_build_const_int_vec(gallivm, cs_type, ~0);
-      LLVMBuildStore(gallivm->builder, full_mask_val, mask_val);
+      LLVMValueRef total_invocations = LLVMBuildMul(gallivm->builder, block_x_size_arg, block_y_size_arg, "");
+      total_invocations = LLVMBuildMul(gallivm->builder, total_invocations, block_z_size_arg, "");
+      LLVMValueRef inv_count_vec = lp_build_broadcast_scalar(&bld, total_invocations);
+      LLVMValueRef mask_bool = LLVMBuildICmp(gallivm->builder, LLVMIntULT,
+                                             invocation_index, inv_count_vec, "");
+      LLVMValueRef mask_val = LLVMBuildSExt(gallivm->builder, mask_bool, mask_type, "");
 
-      lp_build_if(&if_state, gallivm, use_partial_mask);
-      struct lp_build_loop_state mask_loop_state;
-      lp_build_loop_begin(&mask_loop_state, gallivm, partials);
-      LLVMValueRef tmask_val = LLVMBuildLoad2(gallivm->builder, mask_type, mask_val, "");
-      tmask_val = LLVMBuildInsertElement(gallivm->builder, tmask_val, lp_build_const_int32(gallivm, 0), mask_loop_state.counter, "");
-      LLVMBuildStore(gallivm->builder, tmask_val, mask_val);
-      lp_build_loop_end_cond(&mask_loop_state, vec_length, NULL, LLVMIntUGE);
-      lp_build_endif(&if_state);
-
-      mask_val = LLVMBuildLoad2(gallivm->builder, mask_type, mask_val, "");
       lp_build_mask_begin(&mask, gallivm, cs_type, mask_val);
 
       struct lp_build_coro_suspend_info coro_info = {0};
