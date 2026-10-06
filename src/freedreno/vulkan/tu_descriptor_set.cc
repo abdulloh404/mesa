@@ -1154,7 +1154,8 @@ tu_write_buffer_descriptor_addr(const struct tu_device *device,
       dst += FDL6_TEX_CONST_DWORDS;
    }
 
-   if (info->props.storage_8bit) {
+   if (info->props.storage_8bit &&
+       !device->physical_device->instance->drirc.misc.enable_64byte_ssbo) {
       fdl6_buffer_view_init<CHIP>(dst, PIPE_FORMAT_R8_UINT, tu_swiz(X, Y, Z, W), va, range, 1, ssbo_emulation_mode);
       dst += FDL6_TEX_CONST_DWORDS;
    }
