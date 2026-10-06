@@ -1610,6 +1610,9 @@ struct anv_physical_device {
     /** Can the platform support cooperative matrices and is it enabled? */
     bool                                        has_cooperative_matrix;
 
+    /** Can the platform support cooperative vectors and is it enabled? */
+    bool                                        has_cooperative_vector;
+
     /** Whether changing render target entries to a different surface state
      *  requires a render target cache flush
      */
