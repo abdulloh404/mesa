@@ -60,6 +60,18 @@ lower_alu = [
    (('seq', ('fsub', 'a', 'b'), 0.0), ('seq', 'a', 'b')),
    (('sne', ('fsub', 'a', 'b'), 0.0), ('sne', 'a', 'b')),
 
+   (('slt', 0.0, ('fsub', 'a', 'b')), ('slt', 'b', 'a')),
+   (('sge', 0.0, ('fsub', 'a', 'b')), ('sge', 'b', 'a')),
+   (('seq', 0.0, ('fsub', 'a', 'b')), ('seq', 'a', 'b')),
+   (('sne', 0.0, ('fsub', 'a', 'b')), ('sne', 'a', 'b')),
+
+   # Integer inequalities cannot be simplified globally in nir_opt_algebraic
+   # due to signed overflow wrapping, but r600 lowers them here.
+   (('ilt', ('isub', 'a', 'b'), 0), ('ilt', 'a', 'b')),
+   (('ige', ('isub', 'a', 'b'), 0), ('ige', 'a', 'b')),
+   (('ilt', 0, ('isub', 'a', 'b')), ('ilt', 'b', 'a')),
+   (('ige', 0, ('isub', 'a', 'b')), ('ige', 'b', 'a')),
+
    (('fadd_rtne', 'a', 'b'), ('fadd', 'a', 'b')),
 ]
 

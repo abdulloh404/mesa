@@ -628,7 +628,10 @@ optimize_once(nir_shader *shader)
    NIR_PASS(progress, shader, nir_opt_reassociate_matrix_mul);
    NIR_PASS(progress, shader, nir_opt_constant_folding);
    NIR_PASS(progress, shader, nir_opt_copy_prop_vars);
+   NIR_PASS(progress, shader, nir_opt_dead_write_vars);
+   NIR_PASS(progress, shader, nir_opt_find_array_copies);
    NIR_PASS(progress, shader, nir_opt_remove_phis);
+   NIR_PASS(progress, shader, nir_opt_shrink_vectors, true);
 
    if (nir_opt_loop(shader)) {
       progress = true;
@@ -803,6 +806,13 @@ r600_lower_and_optimize_nir(nir_shader *sh,
    while (optimize_once(sh))
       ;
 
+   if (gfx_level >= EVERGREEN) {
+      nir_opt_uub_options uub_options = {
+         .opt_imul = true,
+      };
+      NIR_PASS(_, sh, nir_opt_uub, &uub_options);
+   }
+
 
    if (sh->info.stage == MESA_SHADER_VERTEX)
       NIR_PASS(_, sh, r600_vectorize_vs_inputs);
@@ -950,6 +960,15 @@ r600_lower_and_optimize_nir(nir_shader *sh,
       NIR_PASS(late_algebraic_progress, sh, nir_opt_dce);
       NIR_PASS(late_algebraic_progress, sh, nir_opt_cse);
    } while (late_algebraic_progress);
+
+   NIR_PASS(_, sh, nir_opt_sink,
+            (nir_move_options)(nir_move_const_undef | nir_move_copies |
+                               nir_move_alu | nir_move_comparisons |
+                               nir_move_load_ubo));
+   NIR_PASS(_, sh, nir_opt_move,
+            (nir_move_options)(nir_move_const_undef | nir_move_copies |
+                               nir_move_alu | nir_move_comparisons |
+                               nir_move_load_ubo));
 
    NIR_PASS(_, sh, nir_lower_bool_to_int32);
 
