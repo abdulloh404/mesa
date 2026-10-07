@@ -156,30 +156,42 @@ def parse_args() -> Arguments:
     )
 
 
-def main() -> int:
-    args = parse_args()
+def _rebase(args: Arguments) -> int:
+    """Rebase the current branch on the specified branch, applying review
+    trailers to all commits.
 
-    # If we are rebasing, let git reinvoke this script with the rebase related
-    # arguments stripped.
-    if args.rebase is not None:
-        relevant_args = [sys.argv[0]]
-        if args.ack:
-            relevant_args.append("--ack")
-        elif args.test:
-            relevant_args.append("--test")
+    :param args: The command-line arguments parsed into an Arguments object.
+    :return: The return code from the git rebase command.
+    """
+    assert args.rebase is not None
+    relevant_args = [sys.argv[0]]
+    if args.ack:
+        relevant_args.append("--ack")
+    elif args.test:
+        relevant_args.append("--test")
 
-        relevant_args += args.person
+    relevant_args += args.person
 
-        cmd = f"python3 {' '.join(relevant_args)}"
-        rebase = ["git", "rebase", "--exec", cmd, args.rebase]
+    cmd = f"python3 {' '.join(relevant_args)}"
+    rebase = ["git", "rebase", "--exec", cmd, args.rebase]
 
-        if args.dry_run:
-            print(" ".join([shlex.quote(s) for s in rebase]))
-            returncode = 0
-        else:
-            returncode = subprocess.run(rebase, check=False).returncode
+    if args.dry_run:
+        print(" ".join([shlex.quote(s) for s in rebase]))
+        returncode = 0
+    else:
+        returncode = subprocess.run(rebase, check=False).returncode
 
-        return returncode
+    return returncode
+
+
+def _apply_trailers(args: Arguments) -> int:
+    """Apply review trailers to the current commit based on the provided
+    arguments.
+
+    :param args: The command-line arguments parsed into an Arguments object.
+    :return: 0 if trailers were applied successfully, 1 if there were staged
+        changes preventing application.
+    """
 
     for p in args.person:
         person = find_person(p)
@@ -212,6 +224,17 @@ def main() -> int:
         subprocess.run(["git", "commit", "--amend"], env=env, check=True)
 
     return 0
+
+
+def main() -> int:
+    args = parse_args()
+
+    # If we are rebasing, let git reinvoke this script with the rebase related
+    # arguments stripped.
+    if args.rebase is not None:
+        return _rebase(args)
+
+    return _apply_trailers(args)
 
 
 if __name__ == "__main__":
