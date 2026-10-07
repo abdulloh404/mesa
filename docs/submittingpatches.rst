@@ -166,25 +166,6 @@ Commit formatting
    ``Fixes:`` for something else.
    See :ref:`below <fixes>`.
 
--  If there have been several revisions to a commit during the review
-   process, they should be noted such as in this example:
-
-   ::
-
-      st/mesa: add ARB_texture_stencil8 support (v4)
-
-      if we support stencil texturing, enable texture_stencil8
-      there is no requirement to support native S8 for this,
-      the texture can be converted to x24s8 fine.
-
-      v2: fold fixes from Marek in:
-         a) put S8 last in the list
-         b) fix renderable to always test for d/s renderable
-           fixup the texture case to use a stencil only format
-           for picking the format for the texture view.
-      v3: hit fallback for getteximage
-      v4: put s8 back in front, it shouldn't get picked now (Ilia)
-
 -  If someone tested your commit, document it with a line like this:
 
    ::
