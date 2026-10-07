@@ -851,8 +851,6 @@ static void r600_set_vertex_buffers(struct pipe_context *ctx,
 				pipe_resource_reference(&vb[i].buffer.resource, NULL);
 				disable_mask |= 1 << i;
 			}
-		} else if (input[i].buffer.resource) {
-			pipe_resource_reference(&vb[i].buffer.resource, input[i].buffer.resource);
 		}
 	}
 
