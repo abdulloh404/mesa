@@ -74,7 +74,7 @@ for test in TEST_CASES:
     assert a is not None and a[1] == b
 
 
-def main() -> int:
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="rb", description="Add review trailers")
     parser.add_argument(
         "person", nargs="+", help="Reviewer's username, first name, or full name"
@@ -95,6 +95,11 @@ def main() -> int:
         help="Rebase on the specified branch applying tags to all commits",
     )
     args = parser.parse_args()
+    return args
+
+
+def main() -> int:
+    args = parse_args()
 
     # If we are rebasing, let git reinvoke this script with the rebase related
     # arguments stripped.
@@ -114,7 +119,7 @@ def main() -> int:
             print(" ".join([shlex.quote(s) for s in rebase]))
             returncode = 0
         else:
-            returncode = subprocess.run(rebase).returncode
+            returncode = subprocess.run(rebase, check=False).returncode
 
         return returncode
 
@@ -137,7 +142,8 @@ def main() -> int:
             continue
 
         diff_index = subprocess.run(
-            ["git", "diff-index", "--quiet", "--cached", "HEAD", "--"]
+            ["git", "diff-index", "--quiet", "--cached", "HEAD", "--"],
+            check=False
         )
         if diff_index.returncode != 0:
             print("You have staged changes.")
@@ -146,7 +152,7 @@ def main() -> int:
 
         env = os.environ.copy()
         env["GIT_EDITOR"] = f'git interpret-trailers --trailer  "{trailer}" --in-place'
-        subprocess.run(["git", "commit", "--amend"], env=env)
+        subprocess.run(["git", "commit", "--amend"], env=env, check=True)
 
     return 0
 
