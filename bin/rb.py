@@ -192,6 +192,14 @@ def _apply_trailers(args: Arguments) -> int:
     :return: 0 if trailers were applied successfully, 1 if there were staged
         changes preventing application.
     """
+    if args.ack:
+        tag = "Acked-by"
+    elif args.test:
+        tag = "Tested-by"
+    else:
+        tag = "Reviewed-by"
+
+    trailer_tmpl = f"{tag}: {{full_name}} <{{email}}>"
 
     for p in args.person:
         person = find_person(p)
@@ -199,13 +207,7 @@ def _apply_trailers(args: Arguments) -> int:
             print(f"Could not uniquely identify {p}, skipping")
             continue
 
-        trailer = "Reviewed-by"
-        if args.ack:
-            trailer = "Acked-by"
-        elif args.test:
-            trailer = "Tested-by"
-
-        trailer = f"{trailer}: {person.full_name} <{person.email}>"
+        trailer = trailer_tmpl.format(full_name=person.full_name, email=person.email)
 
         if args.dry_run:
             print(trailer)
