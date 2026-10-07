@@ -37,6 +37,34 @@
 #include "util/u_cpu_detect.h"
 
 /*
+ * llvmpipe vector and subgroup limits
+ */
+
+/**
+ * Maximum supported vector width (not necessarily supported at run-time).
+ *
+ * Should only be used when lp_native_vector_width isn't available,
+ * i.e. sizing/alignment of non-malloced variables.
+ */
+#define LP_MAX_VECTOR_WIDTH 512
+
+/**
+ * Minimum vector alignment for static variable alignment
+ *
+ * It should always be a constant equal to LP_MAX_VECTOR_WIDTH/8.  An
+ * expression is non-portable.
+ */
+#define LP_MIN_VECTOR_ALIGN 64
+
+/**
+ * Several functions can only cope with vectors of length up to this value.
+ * You may need to increase that value if you want to represent bigger vectors.
+ */
+#define LP_MAX_VECTOR_LENGTH (LP_MAX_VECTOR_WIDTH/8)
+
+extern unsigned lp_native_vector_width;
+
+/*
  * llvmpipe shader limits
  */
 
