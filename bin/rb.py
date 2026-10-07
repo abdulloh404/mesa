@@ -9,6 +9,7 @@ import os
 import shlex
 import subprocess
 import sys
+from dataclasses import dataclass
 
 from unidecode import unidecode
 
@@ -74,7 +75,16 @@ for test in TEST_CASES:
     assert a is not None and a[1] == b
 
 
-def parse_args() -> argparse.Namespace:
+@dataclass(frozen=True)
+class Arguments:
+    person: list[str]
+    ack: bool
+    test: bool
+    dry_run: bool
+    rebase: str | None
+
+
+def parse_args() -> Arguments:
     parser = argparse.ArgumentParser(prog="rb", description="Add review trailers")
     parser.add_argument(
         "person", nargs="+", help="Reviewer's username, first name, or full name"
@@ -95,7 +105,13 @@ def parse_args() -> argparse.Namespace:
         help="Rebase on the specified branch applying tags to all commits",
     )
     args = parser.parse_args()
-    return args
+    return Arguments(
+        person=args.person,
+        ack=args.ack,
+        test=args.test,
+        dry_run=args.dry_run,
+        rebase=args.rebase,
+    )
 
 
 def main() -> int:
@@ -142,8 +158,7 @@ def main() -> int:
             continue
 
         diff_index = subprocess.run(
-            ["git", "diff-index", "--quiet", "--cached", "HEAD", "--"],
-            check=False
+            ["git", "diff-index", "--quiet", "--cached", "HEAD", "--"], check=False
         )
         if diff_index.returncode != 0:
             print("You have staged changes.")
