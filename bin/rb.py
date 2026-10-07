@@ -73,8 +73,8 @@ for test in TEST_CASES:
         print(test, a, b)
     assert a is not None and a[1] == b
 
-# Now the tool itself
-if __name__ == "__main__":
+
+def main() -> int:
     parser = argparse.ArgumentParser(prog="rb", description="Add review trailers")
     parser.add_argument(
         "person", nargs="+", help="Reviewer's username, first name, or full name"
@@ -116,7 +116,7 @@ if __name__ == "__main__":
         else:
             returncode = subprocess.run(rebase).returncode
 
-        sys.exit(returncode)
+        return returncode
 
     for p in args.person:
         person = find_person(p)
@@ -141,8 +141,14 @@ if __name__ == "__main__":
         if diff_index.returncode != 0:
             print("You have staged changes.")
             print("Please commit before applying review tags.")
-            sys.exit(1)
+            return 1
 
         env = os.environ.copy()
         env["GIT_EDITOR"] = f'git interpret-trailers --trailer  "{trailer}" --in-place'
         subprocess.run(["git", "commit", "--amend"], env=env)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
