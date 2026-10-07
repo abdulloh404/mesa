@@ -171,7 +171,7 @@ def _rebase(args: Arguments) -> int:
 
     relevant_args += args.person
 
-    cmd = f"python3 {' '.join(relevant_args)}"
+    cmd = f"{sys.executable} {' '.join(relevant_args)}"
     rebase = ["git", "rebase", "--exec", cmd, args.rebase]
 
     if args.dry_run:
