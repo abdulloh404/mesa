@@ -185,10 +185,21 @@ nvkmd_dev_alloc_va(struct nvkmd_dev *dev,
    return VK_SUCCESS;
 }
 
+static inline void
+log_va_unbind(struct nvkmd_va *va,
+              uint64_t va_offset_B,
+              uint64_t range_B)
+{
+   fprintf(stderr, "unbind vma [0x%" PRIx64 ", 0x%" PRIx64 ")\n",
+           va->addr + va_offset_B, va->addr + va_offset_B + range_B);
+}
+
 void
 nvkmd_va_free(struct nvkmd_va *va)
 {
    if (unlikely(va->dev->pdev->debug_flags & NVK_DEBUG_VM)) {
+      log_va_unbind(va, 0 /* va_offset */, va->size_B);
+
       const char *sparse = (va->flags & NVKMD_VA_SPARSE) ? " sparse" : "";
       fprintf(stderr, "free va [0x%" PRIx64 ", 0x%" PRIx64 ")%s\n",
               va->addr, va->addr + va->size_B, sparse);
@@ -209,15 +220,6 @@ log_va_bind_mem(struct nvkmd_va *va,
                    "[0x%" PRIx64 ", 0x%" PRIx64 ")\n",
            mem->ops->log_handle(mem),
            mem_offset_B, mem_offset_B + range_B,
-           va->addr + va_offset_B, va->addr + va_offset_B + range_B);
-}
-
-static inline void
-log_va_unbind(struct nvkmd_va *va,
-              uint64_t va_offset_B,
-              uint64_t range_B)
-{
-   fprintf(stderr, "unbind vma [0x%" PRIx64 ", 0x%" PRIx64 ")\n",
            va->addr + va_offset_B, va->addr + va_offset_B + range_B);
 }
 
