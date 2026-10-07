@@ -122,6 +122,7 @@ def main() -> int:
         person = find_person(p)
         if person is None:
             print(f"Could not uniquely identify {p}, skipping")
+            continue
 
         trailer = "Reviewed-by"
         if args.ack:
