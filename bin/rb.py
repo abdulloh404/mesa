@@ -13,19 +13,19 @@ import sys
 from unidecode import unidecode
 
 
-def normalize(x):
+def normalize(x: str) -> str:
     return unidecode(x.lower())
 
 
-def name(row):
+def name(row: list[str]) -> str:
     return normalize(row[0])
 
 
-def username(row):
+def username(row: list[str]) -> str:
     return normalize(row[2])
 
 
-def find_person(x):
+def find_person(x: str) -> list[str] | None:
     x = normalize(x)
 
     filename = "people.csv"
