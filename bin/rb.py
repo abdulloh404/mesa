@@ -5,11 +5,11 @@
 
 import argparse
 import csv
-import unittest
-import sys
-import subprocess
 import os
 import shlex
+import subprocess
+import sys
+
 from unidecode import unidecode
 
 
@@ -136,7 +136,7 @@ if __name__ == "__main__":
             continue
 
         diff_index = subprocess.run(
-            "git diff-index --quiet --cached HEAD --".split(" ")
+            ["git", "diff-index", "--quiet", "--cached", "HEAD", "--"]
         )
         if diff_index.returncode != 0:
             print("You have staged changes.")
