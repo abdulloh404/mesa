@@ -674,7 +674,7 @@ fd_init_screen_caps(struct fd_screen *screen)
 
    caps->device_type = PIPE_DEVICE_TYPE_INTEGRATED_GPU;
    caps->vendor_id = 0x5143;
-   caps->device_id = 0xFFFFFFFF;
+   caps->device_id = screen->chip_id;
 
    caps->video_memory = get_memory_size(screen) >> 20;
 
