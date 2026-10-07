@@ -5,54 +5,96 @@
 
 import argparse
 import csv
+import itertools
 import os
 import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
 
+from pydantic import BaseModel, computed_field, field_validator, model_validator
 from unidecode import unidecode
 
 
-def normalize(x: str) -> str:
+def _normalize(x: str) -> str:
     return unidecode(x.lower())
 
 
-def name(row: list[str]) -> str:
-    return normalize(row[0])
+class Person(BaseModel):
+    full_name: str
+    email: str
+    nickname: str
+
+    # Mypy struggles with computed fields and properties, so we ignore misc type
+    # errors for them.
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def full_name_norm(self) -> str:
+        return _normalize(self.full_name)
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def email_norm(self) -> str:
+        return _normalize(self.email)
+
+    @field_validator("nickname", mode="before")
+    @classmethod
+    def validate_nickname(cls, v: str) -> str:
+        return _normalize(v)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _convert_list_to_dict(cls, values: dict | list[str] | tuple[str, ...]) -> dict:
+        """Convert a list or tuple of values to a dictionary keyed by model field names.
+
+        Pydantic expects to get a dictionary of field names to values, but since
+        we're loading from CSV we don't have that, instead we get a list of field values.
+        This validator associates the list or tuple of values with the
+        corresponding model field names before normal validation happens.
+
+        :param values: The input values, either a dictionary or a list/tuple of
+            field values.
+        :return: A dictionary of field names to values.
+        """
+        if isinstance(values, (list, tuple)):
+            field_names = list(cls.model_fields)
+            return dict(itertools.zip_longest(field_names, values))
+        return values
 
 
-def username(row: list[str]) -> str:
-    return normalize(row[2])
-
-
-def find_person(x: str) -> list[str] | None:
-    x = normalize(x)
-
+def load_people() -> list[Person]:
     filename = "people.csv"
     path = os.path.join(os.path.dirname(os.path.realpath(__file__)), filename)
     with open(path, "r") as f:
-        people = list(csv.reader(f, skipinitialspace=True))
+        reader = csv.reader(f, skipinitialspace=True)
+        return [Person.model_validate(row) for row in reader]
 
-        # First, try to exactly match username
-        for row in people:
-            if username(row) == x:
-                return row
 
-        # Next, try to exactly match fullname
-        for row in people:
-            if name(row) == x:
-                return row
+def find_person(x: str) -> Person | None:
+    x = _normalize(x)
 
-        # Now we get fuzzy. Try to match a first name.
-        candidates = [r for r in people if name(r).split(" ")[0] == x]
-        if len(candidates) == 1:
-            return candidates[0]
+    people = load_people()
 
-        # Or a last name?
-        candidates = [r for r in people if x in name(r).split(" ")]
-        if len(candidates) == 1:
-            return candidates[0]
+    # First, try to exactly match username
+    for row in people:
+        if x == row.nickname:
+            return row
+
+    # Next, try to exactly match fullname
+    for row in people:
+        if x == row.full_name_norm:
+            return row
+
+    # Now we get fuzzy. Try to match a first name.
+    candidates = [r for r in people if r.full_name_norm.split(" ")[0] == x]
+    if len(candidates) == 1:
+        return candidates[0]
+
+    # Or a last name?
+    candidates = [r for r in people if x in r.full_name_norm.split(" ")]
+    if len(candidates) == 1:
+        return candidates[0]
 
     # Well, frick.
     return None
@@ -70,9 +112,9 @@ TEST_CASES = {
 
 for test in TEST_CASES:
     a, b = find_person(test), TEST_CASES[test]
-    if a is None or a[1] != b:
+    if a is None or a.email != b:
         print(test, a, b)
-    assert a is not None and a[1] == b
+    assert a is not None and a.email == b
 
 
 @dataclass(frozen=True)
@@ -151,7 +193,7 @@ def main() -> int:
         elif args.test:
             trailer = "Tested-by"
 
-        trailer = f"{trailer}: {person[0]} <{person[1]}>"
+        trailer = f"{trailer}: {person.full_name} <{person.email}>"
 
         if args.dry_run:
             print(trailer)
