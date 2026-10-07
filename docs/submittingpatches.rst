@@ -172,19 +172,6 @@ Commit formatting
 
       Tested-by: Joe Hacker <jhacker@foo.com>
 
--  If the commit was reviewed (usually the case) or acked by someone,
-   that should be documented with:
-
-   ::
-
-      Reviewed-by: Joe Hacker <jhacker@foo.com>
-      Acked-by: Joe Hacker <jhacker@foo.com>
-
--  When updating a merge request add all the tags (``Acked-by:``, ``Reviewed-by:``,
-   ``Fixes:``, ``Backport-to:`` and/or other) to the commit messages.
-   This provides reviewers with quick feedback if the commit has already
-   been reviewed.
-
 .. _fixes:
 
 The ``Fixes:`` tag
@@ -347,42 +334,15 @@ To participate in code review, you can monitor the GitLab Mesa `Merge
 Requests <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests>`__
 page, and/or register for notifications in your GitLab settings.
 
-When you've reviewed a commit, please be unambiguous about your review.
-That is, state either
+When you've reviewed a merge request, please be unambiguous about your review.
 
-::
+If you have given any feedback, wait for the feedback to be resolved.
 
-   Reviewed-by: Joe Hacker <jhacker@foo.com>
+Once all feedback is resolved and you have no other feedback, click
+the "Approve" button at the top of the page.
 
-or
-
-::
-
-   Acked-by: Joe Hacker <jhacker@foo.com>
-
-Rather than saying just "LGTM" or "Seems OK".
-
-If small changes are suggested, it's OK to say something like:
-
-::
-
-   With the above fixes, Reviewed-by: Joe Hacker <jhacker@foo.com>
-
-which tells the commit author that the commit can be merged, as long as
-the issues are resolved first.
-
-These Reviewed-by, Acked-by, and Tested-by tags should also be amended
-into commits in a MR before it is merged.
-
-When providing a Reviewed-by, Acked-by, or Tested-by tag in a GitLab MR,
-enclose the tag in backticks:
-
-::
-
-   `Reviewed-by: Joe Hacker <jhacker@example.com>`
-
-This is the markdown format for literal, and will prevent GitLab from
-hiding the < and > symbols.
+If you have abstained from reviewing a subset of the commits, indicate which
+ones in a GitLab comment, so that the submitter is aware.
 
 Review by non-experts is encouraged. Understanding how someone else goes
 about solving a problem is a great way to learn your way around the
@@ -394,6 +354,9 @@ the code before merging their commits.
 
 Merging merge requests
 ----------------------
+
+It's recommended to wait for a few business days after receiving the first
+approval to give other reviewers time to comment.
 
 Once a merge request has been appropriately reviewed, its author can decide to
 merge it.
@@ -492,9 +455,7 @@ broad discretion in rejecting commits that have been nominated.
       newly-developed hardware product can be accepted if they can be
       reasonably determined not to have effects on other hardware.
 
--  Commit must be reviewed, For example, the commit message has
-   Reviewed-by, Signed-off-by, or Tested-by tags from someone but the
-   author.
+-  Commit must be :ref:`reviewed <reviewing>`.
 -  Performance commits are considered only if they provide information
    about the hardware, program in question and observed improvement. Use
    numbers to represent your measurements.
