@@ -60,6 +60,10 @@
 #include "wayland-drm.h"
 #endif
 
+#ifndef CHAR_BIT
+#define CHAR_BIT (64 / sizeof(uint64_t))
+#endif
+
 static const struct gbm_core *core;
 
 static GLboolean
@@ -843,13 +847,10 @@ create_dumb(struct gbm_device *gbm,
    struct gbm_dri_bo *bo;
    struct drm_mode_destroy_dumb destroy_arg;
    int ret;
-   int is_cursor, is_scanout;
+   int bpp;
 
-   is_cursor = (usage & GBM_BO_USE_CURSOR) != 0 &&
-      format == GBM_FORMAT_ARGB8888;
-   is_scanout = (usage & GBM_BO_USE_SCANOUT) != 0 &&
-      (format == GBM_FORMAT_XRGB8888 || format == GBM_FORMAT_XBGR8888);
-   if (!is_cursor && !is_scanout) {
+   bpp = gbm_format_get_bpp(format);
+   if (!bpp) {
       errno = EINVAL;
       return NULL;
    }
@@ -859,7 +860,7 @@ create_dumb(struct gbm_device *gbm,
       return NULL;
 
    memset(&create_arg, 0, sizeof(create_arg));
-   create_arg.bpp = 32;
+   create_arg.bpp = bpp;
    create_arg.width = width;
    create_arg.height = height;
 
@@ -1056,7 +1057,10 @@ gbm_dri_bo_map(struct gbm_bo *_bo,
 
    /* If it's a dumb buffer, we already have a mapping */
    if (bo->map) {
-      *map_data = (char *)bo->map + (bo->base.v0.stride * y) + (x * 4);
+      int bpp, cpp;
+      bpp = gbm_format_get_bpp(_bo->v0.format);
+      cpp = (bpp + CHAR_BIT - 1) / CHAR_BIT;
+      *map_data = (char *)bo->map + (bo->base.v0.stride * y) + (x * cpp);
       *stride = bo->base.v0.stride;
       return *map_data;
    }
