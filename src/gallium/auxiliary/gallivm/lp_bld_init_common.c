@@ -27,6 +27,7 @@
 
 #include "util/u_debug.h"
 #include "util/u_cpu_detect.h"
+#include "util/u_math.h"
 #include "lp_bld_debug.h"
 #include "lp_bld_init.h"
 #include "lp_bld_type.h"
@@ -65,6 +66,7 @@ static const struct debug_named_value lp_bld_debug_flags[] = {
 DEBUG_GET_ONCE_FLAGS_OPTION(gallivm_debug, "GALLIVM_DEBUG", lp_bld_debug_flags, 0)
 
 unsigned lp_native_vector_width;
+unsigned lp_subgroup_size;
 
 unsigned
 lp_build_init_native_width(void)
@@ -75,6 +77,10 @@ lp_build_init_native_width(void)
 
    lp_native_vector_width = debug_get_num_option("LP_NATIVE_VECTOR_WIDTH", lp_native_vector_width);
    assert(lp_native_vector_width);
+
+   lp_subgroup_size = lp_native_vector_width / 32;
+   lp_subgroup_size = debug_get_num_option("LP_SUBGROUP_SIZE", lp_subgroup_size);
+   assert(lp_subgroup_size >= 4 && util_is_power_of_two_nonzero(lp_subgroup_size));
 
    return lp_native_vector_width;
 }

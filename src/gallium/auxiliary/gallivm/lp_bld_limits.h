@@ -65,6 +65,12 @@
 extern unsigned lp_native_vector_width;
 
 /*
+ * Subgroup size for compute shaders. Defaults to lp_native_vector_width / 32
+ * but can be overridden via LP_SUBGROUP_SIZE.
+ */
+extern unsigned lp_subgroup_size;
+
+/*
  * llvmpipe shader limits
  */
 
