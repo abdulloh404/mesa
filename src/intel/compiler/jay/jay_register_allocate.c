@@ -75,7 +75,7 @@ struct affinity {
    /** If the representative: offset in registers from the base.
     *
     * If not the representative: offset in registers from the representative. */
-   signed offset:8;
+   signed offset:9;
 };
 static_assert(sizeof(struct affinity) == 20, "packed");
 
