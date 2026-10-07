@@ -493,6 +493,14 @@ radv_emit_compute_scratch(struct radv_device *device, struct radv_cmd_stream *cs
 
    scratch_va = radv_buffer_get_va(compute_scratch_bo);
 
+   if (gpu_info->family == CHIP_GFX940) {
+      radeon_begin(cs);
+      radeon_set_sh_reg_seq(R_00B840_COMPUTE_DISPATCH_SCRATCH_BASE_LO, 2);
+      radeon_emit(scratch_va >> 8);
+      radeon_emit(scratch_va >> 40);
+      radeon_end();
+   }
+
    ac_get_scratch_tmpring_size(gpu_info, waves, size_per_wave, &tmpring_size);
 
    radv_cs_add_buffer(device->ws, cs->b, compute_scratch_bo);
@@ -882,8 +890,8 @@ radv_update_preamble_cs(struct radv_queue_state *queue, struct radv_device *devi
    const uint32_t compute_queue_scratch_size =
       queue->ring_info.compute_scratch_size_per_wave * queue->ring_info.compute_scratch_waves;
    if (compute_scratch_size > compute_queue_scratch_size) {
-      result = radv_bo_create(device, NULL, compute_scratch_size, 4096, RADEON_DOMAIN_VRAM, ring_bo_flags_tmz,
-                              RADV_BO_PRIORITY_SCRATCH, 0, true, &compute_scratch_bo);
+      result = radv_bo_create(device, NULL, (uint64_t)compute_scratch_size * MAX2(device->ws->num_xcc, 1), 4096,
+                              RADEON_DOMAIN_VRAM, ring_bo_flags_tmz, RADV_BO_PRIORITY_SCRATCH, 0, true, &compute_scratch_bo);
       if (result != VK_SUCCESS)
          goto fail;
       radv_rmv_log_command_buffer_bo_create(device, compute_scratch_bo, 0, 0, compute_scratch_size);

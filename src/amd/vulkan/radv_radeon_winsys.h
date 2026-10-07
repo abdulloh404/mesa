@@ -225,6 +225,7 @@ enum radv_cs_dump_type {
 };
 
 struct radeon_winsys {
+   uint32_t num_xcc;
    void (*destroy)(struct radeon_winsys *ws);
 
    uint64_t (*query_value)(struct radeon_winsys *ws, enum radeon_value_id value);

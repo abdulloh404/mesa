@@ -55,7 +55,7 @@ radv_nir_cmat_bits(struct glsl_cmat_description desc)
 static unsigned
 radv_nir_cmat_length(struct glsl_cmat_description desc, const lower_cmat_params *params)
 {
-   if (params->gfx_level >= GFX11_7) {
+   if (params->gfx_level == GFX9 || params->gfx_level >= GFX11_7) {
       assert(desc.cols == 16 && desc.rows == 16);
       return 256 / params->wave_size;
    } else if (desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
@@ -68,7 +68,7 @@ radv_nir_cmat_length(struct glsl_cmat_description desc, const lower_cmat_params 
 static unsigned
 radv_nir_cmat_length_mul(struct glsl_cmat_description desc, const lower_cmat_params *params)
 {
-   if (params->gfx_level >= GFX11_7 || desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
+   if (params->gfx_level == GFX9 || params->gfx_level >= GFX11_7 || desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
       return 1;
    } else {
       /* For  GFX11 C matrices we have 1 VGPR per element even if the element type is
@@ -143,13 +143,23 @@ radv_nir_translate_matrix_type(const struct glsl_type *orig_type, struct hash_ta
       return orig_type;
 }
 
+static bool
+radv_nir_cmat_interleaved_input(struct glsl_cmat_description desc, const lower_cmat_params *params)
+{
+   return params->gfx_level == GFX9 && desc.use != GLSL_CMAT_USE_ACCUMULATOR &&
+          radv_nir_cmat_bits(desc) == 32;
+}
+
 static nir_def *
 radv_get_base_row(nir_builder *b, struct glsl_cmat_description desc, const lower_cmat_params *params,
                   nir_def *local_idx)
 {
    nir_def *base_row;
 
-   if (params->gfx_level >= GFX11_7) {
+   if (params->gfx_level == GFX9) {
+      base_row = nir_imul_imm(b, nir_udiv_imm(b, local_idx, 16),
+                             radv_nir_cmat_interleaved_input(desc, params) ? 1 : 4);
+   } else if (params->gfx_level >= GFX11_7) {
       base_row = nir_udiv_imm(b, local_idx, 16);
 
       if (params->wave_size == 64) {
@@ -352,7 +362,7 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
                vars[i] = nir_undef(b, 1, radv_nir_cmat_bits(desc));
       }
    } else {
-      if (params->gfx_level < GFX11_7 && desc.use != GLSL_CMAT_USE_ACCUMULATOR)
+      if (params->gfx_level != GFX9 && params->gfx_level < GFX11_7 && desc.use != GLSL_CMAT_USE_ACCUMULATOR)
          nir_push_if(b, nir_ilt_imm(b, local_idx, 16));
 
       nir_def *src = radv_nir_load_cmat(b, params, &cmat_deref->def);
@@ -372,7 +382,7 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
    if (layout == GLSL_MATRIX_LAYOUT_COLUMN_MAJOR)
       align_mul = MIN2(16, radv_nir_cmat_bits(desc) * desc.rows / 8);
 
-   if (params->gfx_level >= GFX11_7)
+   if (params->gfx_level == GFX9 || params->gfx_level >= GFX11_7)
       align_mul /= params->wave_size / 16;
    else if (desc.use == GLSL_CMAT_USE_ACCUMULATOR)
       align_mul = 0;
@@ -382,8 +392,8 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
       nir_def *row_offset;
       uint32_t row_iter;
 
-      if (params->gfx_level >= GFX11_7) {
-         row_iter = i;
+      if (params->gfx_level == GFX9 || params->gfx_level >= GFX11_7) {
+         row_iter = i * (radv_nir_cmat_interleaved_input(desc, params) ? 4 : 1);
       } else {
          row_iter = i * lanes_per_iter / 16;
       }
@@ -436,7 +446,7 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
       }
 
       nir_store_deref(b, cmat_deref, mat, nir_component_mask(mat->num_components));
-   } else if (params->gfx_level < GFX11_7 && desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
+   } else if (params->gfx_level != GFX9 && params->gfx_level < GFX11_7 && desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
       nir_pop_if(b, NULL);
    }
    nir_instr_remove(&intr->instr);
@@ -616,6 +626,38 @@ convert_base_type(nir_builder *b, nir_def *src, enum glsl_base_type src_type, en
                                       nir_get_nir_type_for_glsl_base_type(dst_type), nir_rounding_mode_undef);
 
    return nir_build_alu1(b, op, src);
+}
+
+static nir_def *
+convert_cdna_layout(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use,
+                    enum glsl_cmat_use dst_use, unsigned dst_bits)
+{
+   bool src_interleaved = src_use != GLSL_CMAT_USE_ACCUMULATOR && src->bit_size == 32;
+   bool dst_interleaved = dst_use != GLSL_CMAT_USE_ACCUMULATOR && dst_bits == 32;
+   if ((src_use == GLSL_CMAT_USE_A) == (dst_use == GLSL_CMAT_USE_A) &&
+       src_interleaved == dst_interleaved)
+      return src;
+
+   nir_def *lane = nir_load_subgroup_invocation(b);
+   nir_def *inner = nir_iand_imm(b, lane, 15);
+   nir_def *group = nir_ushr_imm(b, lane, 4);
+   nir_def *result[4];
+   for (unsigned i = 0; i < 4; i++) {
+      nir_def *axis = dst_interleaved ? nir_iadd_imm(b, group, i * 4)
+                                      : nir_iadd_imm(b, nir_imul_imm(b, group, 4), i);
+      nir_def *row = dst_use == GLSL_CMAT_USE_A ? inner : axis;
+      nir_def *col = dst_use == GLSL_CMAT_USE_A ? axis : inner;
+      nir_def *src_axis = src_use == GLSL_CMAT_USE_A ? col : row;
+      nir_def *src_inner = src_use == GLSL_CMAT_USE_A ? row : col;
+      nir_def *src_group = src_interleaved ? nir_iand_imm(b, src_axis, 3) : nir_ushr_imm(b, src_axis, 2);
+      nir_def *src_component = src_interleaved ? nir_ushr_imm(b, src_axis, 2) : nir_iand_imm(b, src_axis, 3);
+      nir_def *src_lane = nir_iadd(b, nir_imul_imm(b, src_group, 16), src_inner);
+      nir_def *components[4];
+      for (unsigned j = 0; j < 4; j++)
+         components[j] = nir_shuffle(b, nir_channel(b, src, j), src_lane);
+      result[i] = nir_vector_extract(b, nir_vec(b, components, 4), src_component);
+   }
+   return nir_vec(b, result, 4);
 }
 
 static nir_def *
@@ -837,12 +879,14 @@ lower_cmat_convert_transpose(nir_builder *b, nir_intrinsic_instr *intr, const lo
       src = nir_vec(b, components, src->num_components / scale);
    }
 
-   if (radv_nir_cmat_bits(src_desc) <= radv_nir_cmat_bits(dst_desc))
+   if (params->gfx_level == GFX9)
+      src = convert_cdna_layout(b, src, src_use, dst_use, radv_nir_cmat_bits(dst_desc));
+   else if (radv_nir_cmat_bits(src_desc) <= radv_nir_cmat_bits(dst_desc))
       src = convert_use(b, src, src_use, dst_use, params);
 
    nir_def *ret = convert_base_type(b, src, src_element_type, dst_element_type, sat);
 
-   if (radv_nir_cmat_bits(src_desc) > radv_nir_cmat_bits(dst_desc))
+   if (params->gfx_level != GFX9 && radv_nir_cmat_bits(src_desc) > radv_nir_cmat_bits(dst_desc))
       ret = convert_use(b, ret, src_use, dst_use, params);
 
    if (dst_mul > src_mul) {
@@ -1481,6 +1525,9 @@ static bool
 opt_cmat(nir_builder *b, nir_intrinsic_instr *intrin, void *data)
 {
    enum amd_gfx_level gfx_level = *(enum amd_gfx_level *)data;
+
+   if (gfx_level == GFX9)
+      return false;
 
    if (intrin->intrinsic != nir_intrinsic_cmat_muladd_amd)
       return false;

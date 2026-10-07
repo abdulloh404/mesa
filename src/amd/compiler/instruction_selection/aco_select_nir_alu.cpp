@@ -1864,7 +1864,10 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
    }
    case nir_op_fmulz: {
       if (dst.regClass() == v1) {
-         emit_vop2_instruction(ctx, instr, aco_opcode::v_mul_legacy_f32, dst, true);
+         if (ctx->options->family == CHIP_GFX940)
+            emit_vop3a_instruction(ctx, instr, aco_opcode::v_mul_legacy_f32_e64, dst);
+         else
+            emit_vop2_instruction(ctx, instr, aco_opcode::v_mul_legacy_f32, dst, true);
       } else {
          isel_err(&instr->instr, "Unimplemented NIR instr bit size");
       }
@@ -2614,7 +2617,10 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
           * the correctly signed Inf. After that, we only need to clamp between -1.0 and +1.0.
           */
          Temp inf = bld.copy(bld.def(s1), Operand::c32(0x7f800000));
-         src = bld.vop2(aco_opcode::v_mul_legacy_f32, bld.def(v1), inf, as_vgpr(ctx, src));
+         if (ctx->options->family == CHIP_GFX940)
+            src = bld.vop3(aco_opcode::v_mul_legacy_f32_e64, bld.def(v1), inf, as_vgpr(ctx, src));
+         else
+            src = bld.vop2(aco_opcode::v_mul_legacy_f32, bld.def(v1), inf, as_vgpr(ctx, src));
          bld.vop3(aco_opcode::v_med3_f32, Definition(dst), Operand::c32(0x3f800000), src,
                   Operand::c32(0xbf800000));
       } else if (dst.regClass() == v2) {

@@ -19,6 +19,7 @@
 #include "ac_surface.h"
 #include "radv_amdgpu_bo.h"
 #include "radv_amdgpu_cs.h"
+#include "radv_amdgpu_kfd.h"
 #include "radv_amdgpu_winsys_public.h"
 #include "vk_drm_syncobj.h"
 
@@ -252,6 +253,10 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const BITSET_W
    memcpy(&ws->info, info, sizeof(ws->info));
 
    ws->chain_ib = !BITSET_TEST(debug_flags, RADV_DEBUG_NO_IB_CHAINING);
+   if (info->family == CHIP_GFX940 && debug_get_bool_option("RADV_MI300_ALL_XCC", false)) {
+      ws->chain_ib = false;
+      ws->base.num_xcc = radv_amdgpu_kfd_num_xcc(ws->dev);
+   }
    ws->debug_all_bos = BITSET_TEST(debug_flags, RADV_DEBUG_ALL_BOS);
    ws->debug_log_bos = BITSET_TEST(debug_flags, RADV_DEBUG_HANG);
    ws->dump_ibs = BITSET_TEST(debug_flags, RADV_DEBUG_DUMP_IBS);

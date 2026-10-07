@@ -188,13 +188,13 @@ radv_filter_minmax_enabled(const struct radv_physical_device *pdev)
 static bool
 radv_cooperative_matrix_enabled(const struct radv_physical_device *pdev)
 {
-   return pdev->info.gfx_level >= GFX11 && !pdev->use_llvm;
+   return (pdev->info.gfx_level >= GFX11 || pdev->info.family == CHIP_GFX940) && !pdev->use_llvm;
 }
 
 static bool
 radv_cooperative_matrix2_nv_enabled(const struct radv_physical_device *pdev)
 {
-   if (!radv_cooperative_matrix_enabled(pdev))
+   if (!radv_cooperative_matrix_enabled(pdev) || pdev->info.gfx_level < GFX11)
       return false;
 
    return pdev->drirc.features.cooperative_matrix2_nv;
@@ -835,7 +835,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_color_write_enable = true,
       .EXT_conditional_rendering = true,
       .EXT_conservative_rasterization = pdev->info.gfx_level >= GFX9,
-      .EXT_cooperative_matrix_maintenance1 = radv_cooperative_matrix_enabled(pdev),
+      .EXT_cooperative_matrix_maintenance1 = pdev->info.gfx_level >= GFX11 && radv_cooperative_matrix_enabled(pdev),
       .EXT_custom_border_color = true,
       .EXT_custom_resolve = true,
       .EXT_debug_marker = instance->vk.trace_mode & RADV_TRACE_MODE_RGP,
@@ -1560,7 +1560,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       /* VK_KHR_shader_bfloat16 */
       .shaderBFloat16Type = true,
       .shaderBFloat16DotProduct = pdev->info.gfx_level >= GFX12,
-      .shaderBFloat16CooperativeMatrix = radv_cooperative_matrix_enabled(pdev),
+      .shaderBFloat16CooperativeMatrix = pdev->info.gfx_level >= GFX11 && radv_cooperative_matrix_enabled(pdev),
 
       /* VK_EXT_zero_initialize_device_memory */
       .zeroInitializeDeviceMemory = true,
@@ -1577,7 +1577,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
 
       /* VK_EXT_shader_float8 */
       .shaderFloat8 = true,
-      .shaderFloat8CooperativeMatrix = radv_cooperative_matrix_enabled(pdev),
+      .shaderFloat8CooperativeMatrix = pdev->info.gfx_level >= GFX11 && radv_cooperative_matrix_enabled(pdev),
 
       /* VK_NV_cooperative_matrix2 */
       .cooperativeMatrixConversionsNV = true,
@@ -2430,6 +2430,9 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
       .patch = 3,
    };
 
+   if (!pdev->info.has_graphics)
+      p->conformanceVersion = (VkConformanceVersion){0};
+
    /* VK_EXT_host_image_copy */
    static const VkImageLayout supported_layouts[] = {
       VK_IMAGE_LAYOUT_UNDEFINED,
@@ -2501,8 +2504,8 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
 static bool
 radv_is_gpu_supported(const struct radeon_info *info)
 {
-   /* AMD CDNA isn't supported. */
-   if (info->gfx_level == GFX9 && !info->has_graphics)
+   if (info->gfx_level == GFX9 && !info->has_graphics &&
+       !(info->family == CHIP_GFX940 && debug_get_bool_option("RADV_EXPERIMENTAL_CDNA", false)))
       return false;
 
    /* Unknown GPU generations aren't supported. */
@@ -3686,6 +3689,19 @@ fill_array_sizes_structs(const struct radv_physical_device *pdev, struct __vk_ou
     * vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR.
     */
    struct matrix_prop prop;
+
+   if (pdev->info.family == CHIP_GFX940) {
+      prop = (struct matrix_prop){
+         .a_type = VK_COMPONENT_TYPE_FLOAT16_KHR,
+         .b_type = VK_COMPONENT_TYPE_FLOAT16_KHR,
+         .c_type = VK_COMPONENT_TYPE_FLOAT32_KHR,
+         .r_type = VK_COMPONENT_TYPE_FLOAT32_KHR,
+      };
+      (*array_size_cb)(base, &prop, fill_data);
+      prop.a_type = prop.b_type = VK_COMPONENT_TYPE_FLOAT32_KHR;
+      (*array_size_cb)(base, &prop, fill_data);
+      return;
+   }
 
    if (pdev->info.gfx_level >= GFX11_7) {
       for (unsigned e5m2_a = 0; e5m2_a < 2; e5m2_a++) {

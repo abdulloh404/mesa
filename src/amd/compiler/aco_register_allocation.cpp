@@ -233,10 +233,10 @@ intersects(const PhysRegInterval& a, const PhysRegInterval& b)
 
 /* Gets the stride for full (non-subdword) registers */
 uint32_t
-get_stride(RegClass rc)
+get_stride(ra_ctx& ctx, RegClass rc)
 {
    if (rc.type() == RegType::vgpr) {
-      return 1;
+      return ctx.program->dev.needs_aligned_vgprs && rc.size() > 1 ? 2 : 1;
    } else {
       uint32_t size = rc.size();
       if (size == 2) {
@@ -282,7 +282,7 @@ struct DefInfo {
        : rc(rc_), operand_idx(operand)
    {
       size = rc.size();
-      stride = get_stride(rc) * 4;
+      stride = get_stride(ctx, rc) * 4;
       data_stride = 0;
 
       bounds = get_reg_bounds(ctx, rc);
@@ -2049,7 +2049,7 @@ get_reg_create_vector(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
    /* create_vector instructions have different costs w.r.t. register coalescing */
    uint32_t size = rc.size();
    uint32_t bytes = rc.bytes();
-   uint32_t stride = get_stride(rc);
+   uint32_t stride = get_stride(ctx, rc);
    PhysRegInterval bounds = get_reg_bounds(ctx, rc);
 
    // TODO: improve p_create_vector for sub-dword vectors
@@ -2237,6 +2237,9 @@ operand_can_use_reg(ra_ctx& ctx, aco_ptr<Instruction>& instr, unsigned idx, Phys
                     RegClass rc)
 {
    amd_gfx_level gfx_level = ctx.program->gfx_level;
+   if (ctx.program->dev.needs_aligned_vgprs &&
+       rc.type() == RegType::vgpr && rc.size() > 1 && reg.reg() % 2)
+      return false;
    if (reg.byte()) {
       unsigned stride = get_subdword_operand_stride(ctx.program, instr.get(), idx, rc);
       if (reg.byte() % stride)

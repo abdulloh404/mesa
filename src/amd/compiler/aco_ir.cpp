@@ -110,6 +110,10 @@ init_program(Program* program, Stage stage, const struct aco_shader_info* info,
     * This is only relevant to GPGPU programming with unified shared memory.
     */
    program->dev.xnack_enabled = false;
+   program->dev.has_cdna_forwarding_hazards = options->family == CHIP_GFX940;
+   program->dev.has_cdna_cache_controls = options->family == CHIP_GFX940;
+   program->dev.needs_aligned_vgprs = options->family == CHIP_GFX940;
+   program->dev.has_architected_flat_scratch = options->family == CHIP_GFX940 || options->gfx_level >= GFX11;
 
    program->dev.sram_ecc_enabled = options->compiler_info->has_sram_ecc_enabled;
    program->dev.has_point_sample_accel = options->compiler_info->has_point_sample_accel;

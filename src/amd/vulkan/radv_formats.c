@@ -389,7 +389,7 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
    }
 
    if (vk_format_is_depth_or_stencil(format)) {
-      if (radv_is_zs_format_supported(format)) {
+      if (pdev->info.has_graphics && radv_is_zs_format_supported(format)) {
          tiled |= VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT;
          tiled |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
          tiled |= VK_FORMAT_FEATURE_2_BLIT_SRC_BIT | VK_FORMAT_FEATURE_2_BLIT_DST_BIT;

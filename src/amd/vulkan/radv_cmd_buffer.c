@@ -3278,7 +3278,7 @@ radv_emit_compute_shader(const struct radv_physical_device *pdev, struct radv_cm
       radeon_set_sh_reg_seq(shader->regs.pgm_rsrc1, 2);
       radeon_emit(shader->config.rsrc1);
       radeon_emit(shader->config.rsrc2);
-      if (pdev->info.gfx_level >= GFX10)
+      if (pdev->info.gfx_level >= GFX10 || pdev->info.family >= CHIP_MI200)
          radeon_set_sh_reg(shader->regs.pgm_rsrc3, shader->config.rsrc3);
 
       radeon_set_sh_reg(R_00B854_COMPUTE_RESOURCE_LIMITS, shader->regs.cs.compute_resource_limits);

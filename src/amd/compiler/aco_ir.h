@@ -2302,6 +2302,10 @@ struct DeviceInfo {
    bool has_mad32 = false;
    bool fused_mad_mix = false;
    bool xnack_enabled = false;
+   bool has_cdna_forwarding_hazards = false;
+   bool has_cdna_cache_controls = false;
+   bool has_architected_flat_scratch = false;
+   bool needs_aligned_vgprs = false;
    bool sram_ecc_enabled = false;
    bool has_point_sample_accel = false;
    bool has_gfx6_mrt_export_bug = false;

@@ -2200,7 +2200,9 @@ radv_precompute_registers_pgm(const struct radv_device *device, struct radv_shad
       regs->pgm_lo = R_00B830_COMPUTE_PGM_LO;
       regs->pgm_rsrc1 = R_00B848_COMPUTE_PGM_RSRC1;
       regs->pgm_rsrc2 = R_00B84C_COMPUTE_PGM_RSRC2;
-      regs->pgm_rsrc3 = R_00B8A0_COMPUTE_PGM_RSRC3;
+      regs->pgm_rsrc3 = gfx_level == GFX9 && pdev->info.family >= CHIP_MI200
+                          ? R_00B8B4_COMPUTE_PGM_RSRC3
+                          : R_00B8A0_COMPUTE_PGM_RSRC3;
       break;
    default:
       UNREACHABLE("invalid hw stage");
@@ -2360,7 +2362,8 @@ radv_postprocess_binary_config(const struct radv_compiler_info *compiler_info, s
                        S_00B12C_SO_EN(!!info->so.enabled_stream_buffers_mask);
    }
 
-   config->rsrc1 = S_00B848_VGPRS((num_vgprs - 1) / (info->wave_size == 32 ? 8 : 4)) | S_00B848_DX10_CLAMP(dx10_clamp) |
+   unsigned vgpr_granularity = compiler_info->ac->wave64_vgpr_encode_granularity * (info->wave_size == 32 ? 2 : 1);
+   config->rsrc1 = S_00B848_VGPRS((num_vgprs - 1) / vgpr_granularity) | S_00B848_DX10_CLAMP(dx10_clamp) |
                    S_00B848_FLOAT_MODE(config->float_mode);
 
    if (gfx_level >= GFX10) {
@@ -2509,7 +2512,10 @@ radv_postprocess_binary_config(const struct radv_compiler_info *compiler_info, s
                                                                             : 0) |
                        S_00B84C_TG_SIZE_EN(info->cs.uses_local_invocation_idx) | S_00B84C_LDS_SIZE(lds_alloc) |
                        S_00B84C_EXCP_EN(excp_en) | S_00B84C_EXCP_EN_MSB(excp_en_msb);
-      config->rsrc3 |= S_00B8A0_SHARED_VGPR_CNT(num_shared_vgpr_blocks);
+      if (gfx_level == GFX9 && compiler_info->ac->wave64_vgpr_encode_granularity == 8)
+         config->rsrc3 |= S_00B8B4_ACCUM_OFFSET(DIV_ROUND_UP(num_vgprs, 4) - 1);
+      else
+         config->rsrc3 |= S_00B8A0_SHARED_VGPR_CNT(num_shared_vgpr_blocks);
 
       if (gfx_level >= GFX12)
          config->rsrc3 |= S_00B8A0_INST_PREF_SIZE_GFX12(radv_get_inst_pref_size(compiler_info, exec_size));

@@ -20,6 +20,7 @@
 #include "ac_linux_drm.h"
 #include "radv_amdgpu_bo.h"
 #include "radv_amdgpu_cs.h"
+#include "radv_amdgpu_kfd.h"
 #include "radv_amdgpu_winsys.h"
 #include "radv_radeon_winsys.h"
 #include "sid.h"
@@ -49,6 +50,7 @@ struct radv_amdgpu_cs_ib_info {
    int64_t flags;
    uint64_t ib_mc_address;
    uint32_t size;
+   const uint32_t *cpu;
    enum amd_ip_type ip_type;
 };
 
@@ -161,6 +163,9 @@ radv_amdgpu_cs_ib_to_info(struct radv_amdgpu_cs *cs, struct radv_amdgpu_ib ib)
       .ip_type = cs->hw_ip,
       .ib_mc_address = ib.va,
       .size = ib.cdw,
+      .cpu = cs->ws->info.family == CHIP_GFX940 && radv_amdgpu_winsys_bo(ib.bo)->cpu_map
+                ? (const uint32_t *)((char *)radv_amdgpu_winsys_bo(ib.bo)->cpu_map + ib.va - ib.bo->va)
+                : NULL,
    };
    return info;
 }
@@ -1561,6 +1566,9 @@ radv_amdgpu_ctx_destroy(struct radeon_winsys_ctx *rwctx)
 {
    struct radv_amdgpu_ctx *ctx = (struct radv_amdgpu_ctx *)rwctx;
 
+   for (unsigned ring = 0; ring < MAX_RINGS_PER_TYPE; ring++)
+      radv_amdgpu_kfd_destroy(ctx->kfd[ring]);
+
    for (unsigned ip = 0; ip <= AMDGPU_HW_IP_NUM; ++ip) {
       for (unsigned ring = 0; ring < MAX_RINGS_PER_TYPE; ++ring) {
          if (ctx->queue_syncobj[ip][ring])
@@ -1733,6 +1741,18 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
    bool has_user_fence = radv_amdgpu_cs_has_user_fence(request);
    uint32_t queue_syncobj = radv_amdgpu_ctx_queue_syncobj(ctx, request->ip_type, request->ring);
    bool *queue_syncobj_wait = &ctx->queue_syncobj_wait[request->ip_type][request->ring];
+   struct radv_amdgpu_kfd *kfd = NULL;
+   uint64_t bridge_va = 0;
+   uint32_t bridge_dw = 0;
+
+   if (ctx->ws->info.family == CHIP_GFX940 && request->ip_type == AMD_IP_COMPUTE &&
+       debug_get_bool_option("RADV_MI300_ALL_XCC", false)) {
+      if (!ctx->kfd[request->ring])
+         ctx->kfd[request->ring] = radv_amdgpu_kfd_create(ctx->ws->dev);
+      kfd = ctx->kfd[request->ring];
+      if (!kfd)
+         return VK_ERROR_INITIALIZATION_FAILED;
+   }
 
    if (!queue_syncobj)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -1842,6 +1862,31 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
     */
    uint64_t abs_timeout_ns = os_time_get_absolute_timeout(1000000000ull); /* 1s */
 
+   if (kfd) {
+      uint64_t addresses[RADV_MAX_IBS_PER_SUBMIT];
+      uint32_t sizes[RADV_MAX_IBS_PER_SUBMIT];
+      const uint32_t *cpu[RADV_MAX_IBS_PER_SUBMIT];
+      for (unsigned j = 0; j < request->number_of_ibs; j++) {
+         addresses[j] = request->ibs[j].ib_mc_address;
+         sizes[j] = request->ibs[j].size;
+         cpu[j] = request->ibs[j].cpu;
+      }
+      if (!radv_amdgpu_kfd_prepare(kfd, request->number_of_ibs, addresses, sizes, cpu, &bridge_va, &bridge_dw)) {
+         result = VK_ERROR_DEVICE_LOST;
+         goto error_out;
+      }
+      for (unsigned j = 0; j < request->number_of_ibs; j++) {
+         chunk_data[j].ib_data.va_start = bridge_va;
+         chunk_data[j].ib_data.ib_bytes = bridge_dw * 4;
+         chunk_data[j].ib_data.flags = 0;
+      }
+      if (request->number_of_ibs > 1) {
+         unsigned skip = request->number_of_ibs - 1;
+         memmove(chunks + 1, chunks + request->number_of_ibs, (num_chunks - request->number_of_ibs) * sizeof(*chunks));
+         num_chunks -= skip;
+      }
+   }
+
    r = 0;
    do {
       /* Wait 1 ms and try again. */
@@ -1850,6 +1895,13 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
 
       r = ac_drm_cs_submit_raw2(ctx->ws->dev, ctx->ctx_handle, 0, num_chunks, chunks, &request->seq_no);
    } while (r == -ENOMEM && os_time_get_nano() < abs_timeout_ns);
+
+   if (kfd) {
+      if (!r)
+         radv_amdgpu_kfd_commit(kfd);
+      else
+         radv_amdgpu_kfd_abort(kfd);
+   }
 
    if (r) {
       if (r == -ENOMEM) {
