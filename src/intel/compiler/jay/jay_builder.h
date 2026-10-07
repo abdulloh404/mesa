@@ -455,7 +455,7 @@ _jay_CMP(jay_builder *b,
     */
    if (!jay_is_flag(dst)) {
       I->dst = dst;
-      dst = jay_alloc_def(b, dst.file == UGPR ? UFLAG : FLAG, 32, 1);
+      dst = jay_alloc_def(b, FLAG, 32, 1);
    }
 
    jay_set_conditional_mod(b, I, dst, cmod);

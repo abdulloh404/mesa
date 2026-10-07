@@ -28,6 +28,7 @@ pass(jay_function *f)
    jay_foreach_inst_in_func(f, block, I) {
       /* Conditional modifiers, except CMPs that can write a UGPR */
       if (!jay_is_null(I->cond_flag) && (I->op != JAY_OPCODE_CMP ||
+                                         !jay_is_null(I->dst) ||
                                          I->predication ||
                                          I->zero_inactive ||
                                          !I->uniform ||
