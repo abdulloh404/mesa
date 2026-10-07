@@ -277,11 +277,6 @@ struct nvkmd_va_ops {
                         struct nvkmd_mem *mem,
                         uint64_t mem_offset_B,
                         uint64_t range_B);
-
-   VkResult (*unbind)(struct nvkmd_va *va,
-                      struct vk_object_base *log_obj,
-                      uint64_t va_offset_B,
-                      uint64_t range_B);
 };
 
 struct nvkmd_va {
@@ -567,12 +562,6 @@ nvkmd_va_bind_mem(struct nvkmd_va *va,
                   struct nvkmd_mem *mem,
                   uint64_t mem_offset_B,
                   uint64_t range_B);
-
-VkResult MUST_CHECK
-nvkmd_va_unbind(struct nvkmd_va *va,
-                struct vk_object_base *log_obj,
-                uint64_t va_offset_B,
-                uint64_t range_B);
 
 static inline void
 nvkmd_ctx_destroy(struct nvkmd_ctx *ctx)

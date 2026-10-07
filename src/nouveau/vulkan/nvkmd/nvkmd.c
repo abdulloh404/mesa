@@ -246,21 +246,6 @@ nvkmd_va_bind_mem(struct nvkmd_va *va,
                             mem, mem_offset_B, range_B);
 }
 
-VkResult MUST_CHECK
-nvkmd_va_unbind(struct nvkmd_va *va,
-                struct vk_object_base *log_obj,
-                uint64_t va_offset_B,
-                uint64_t range_B)
-{
-   assert(va_offset_B <= va->size_B);
-   assert(va_offset_B + range_B <= va->size_B);
-
-   if (unlikely(va->dev->pdev->debug_flags & NVK_DEBUG_VM))
-      log_va_unbind(va, va_offset_B, range_B);
-
-   return va->ops->unbind(va, log_obj, va_offset_B, range_B);
-}
-
 static void
 nvkmd_ctx_exec_dump(struct nvkmd_dev *dev, struct vk_object_base *log_obj,
                     FILE *fp, const struct nvkmd_ctx_exec *exec)

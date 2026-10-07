@@ -231,25 +231,7 @@ nvkmd_nouveau_va_bind_mem(struct nvkmd_va *_va,
    return vm_bind(dev, log_obj, &bind);
 }
 
-static VkResult
-nvkmd_nouveau_va_unbind(struct nvkmd_va *_va,
-                        struct vk_object_base *log_obj,
-                        uint64_t va_offset_B,
-                        uint64_t range_B)
-{
-   struct nvkmd_nouveau_dev *dev = nvkmd_nouveau_dev(_va->dev);
-   struct nvkmd_nouveau_va *va = nvkmd_nouveau_va(_va);
-
-   struct drm_nouveau_vm_bind_op bind = {
-      .op = DRM_NOUVEAU_VM_BIND_OP_MAP,
-      .addr = va->base.addr + va_offset_B,
-      .range = range_B,
-   };
-   return vm_bind(dev, log_obj, &bind);
-}
-
 const struct nvkmd_va_ops nvkmd_nouveau_va_ops = {
    .free = nvkmd_nouveau_va_free,
    .bind_mem = nvkmd_nouveau_va_bind_mem,
-   .unbind = nvkmd_nouveau_va_unbind,
 };
