@@ -5,6 +5,7 @@
 
 import argparse
 import csv
+import enum
 import itertools
 import os
 import shlex
@@ -117,11 +118,16 @@ for test in TEST_CASES:
     assert a is not None and a.email == b
 
 
+class Mode(enum.Enum):
+    ACK =  enum.auto()
+    TEST = enum.auto()
+    REVIEW = enum.auto()
+
+
 @dataclass(frozen=True)
 class Arguments:
     person: list[str]
-    ack: bool
-    test: bool
+    mode: Mode
     dry_run: bool
     rebase: str | None
 
@@ -131,10 +137,11 @@ def parse_args() -> Arguments:
     parser.add_argument(
         "person", nargs="+", help="Reviewer's username, first name, or full name"
     )
-    parser.add_argument(
+    t_parser = parser.add_mutually_exclusive_group()
+    t_parser.add_argument(
         "-a", "--ack", action="store_true", help="Apply an acked-by tag"
     )
-    parser.add_argument(
+    t_parser.add_argument(
         "-t", "--test", action="store_true", help="Apply a tested-by tag"
     )
     parser.add_argument(
@@ -147,10 +154,17 @@ def parse_args() -> Arguments:
         help="Rebase on the specified branch applying tags to all commits",
     )
     args = parser.parse_args()
+
+    if args.ack:
+        mode = Mode.ACK
+    elif args.test:
+        mode = Mode.TEST
+    else:
+        mode = Mode.REVIEW
+
     return Arguments(
         person=args.person,
-        ack=args.ack,
-        test=args.test,
+        mode=mode,
         dry_run=args.dry_run,
         rebase=args.rebase,
     )
@@ -164,11 +178,13 @@ def _rebase(args: Arguments) -> int:
     :return: The return code from the git rebase command.
     """
     assert args.rebase is not None
+
     relevant_args = [sys.argv[0]]
-    if args.ack:
-        relevant_args.append("--ack")
-    elif args.test:
-        relevant_args.append("--test")
+    match args.mode:
+        case Mode.ACK:
+            relevant_args.append("--ack")
+        case Mode.TEST:
+            relevant_args.append("--test")
 
     relevant_args += args.person
 
@@ -192,12 +208,13 @@ def _apply_trailers(args: Arguments) -> int:
     :return: 0 if trailers were applied successfully, 1 if there were staged
         changes preventing application.
     """
-    if args.ack:
-        tag = "Acked-by"
-    elif args.test:
-        tag = "Tested-by"
-    else:
-        tag = "Reviewed-by"
+    match args.mode:
+        case Mode.ACK:
+            tag = "Acked-by"
+        case Mode.TEST:
+            tag = "Tested-by"
+        case Mode.REVIEW:
+            tag = "Reviewed-by"
 
     trailer_tmpl = f"{tag}: {{full_name}} <{{email}}>"
 
