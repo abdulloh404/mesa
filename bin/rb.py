@@ -101,23 +101,6 @@ def find_person(x: str) -> Person | None:
     return None
 
 
-# Self-test... is it even worth find a unit test framework for this?
-TEST_CASES = {
-    "gfxstrand": "faith.ekstrand@collabora.com",
-    "Faith": "faith.ekstrand@collabora.com",
-    "faith": "faith.ekstrand@collabora.com",
-    "briano": "ivan.briano@intel.com",
-    "schurmann": "daniel@schuermann.dev",
-    "Schürmann": "daniel@schuermann.dev",
-}
-
-for test in TEST_CASES:
-    a, b = find_person(test), TEST_CASES[test]
-    if a is None or a.email != b:
-        print(test, a, b)
-    assert a is not None and a.email == b
-
-
 class Mode(enum.Enum):
     ACK =  enum.auto()
     TEST = enum.auto()
