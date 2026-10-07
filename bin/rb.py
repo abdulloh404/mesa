@@ -135,7 +135,7 @@ def parse_args() -> Arguments:
         "-a", "--ack", action="store_true", help="Apply an acked-by tag"
     )
     parser.add_argument(
-        "-t", "--test", action="store_true", help="Apply an tested-by tag"
+        "-t", "--test", action="store_true", help="Apply a tested-by tag"
     )
     parser.add_argument(
         "-d", "--dry-run", action="store_true", help="Print trailer without applying"
