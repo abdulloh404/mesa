@@ -1442,6 +1442,7 @@ static void r600_delete_ps_state(struct pipe_context *ctx, void *state)
 
 	if (rctx->ps_shader == sel) {
 		rctx->ps_shader = NULL;
+		rctx->last_ps_gpr_shader = NULL;
 	}
 
 	r600_delete_shader_selector(ctx, sel);
@@ -1454,6 +1455,7 @@ static void r600_delete_vs_state(struct pipe_context *ctx, void *state)
 
 	if (rctx->vs_shader == sel) {
 		rctx->vs_shader = NULL;
+		rctx->last_vs_gpr_shader = NULL;
 	}
 
 	r600_delete_shader_selector(ctx, sel);
@@ -1467,6 +1469,7 @@ static void r600_delete_gs_state(struct pipe_context *ctx, void *state)
 
 	if (rctx->gs_shader == sel) {
 		rctx->gs_shader = NULL;
+		rctx->last_gs_gpr_shader = NULL;
 	}
 
 	r600_delete_shader_selector(ctx, sel);
@@ -2393,9 +2396,15 @@ static bool r600_update_derived_state(struct r600_context *rctx)
 	r600_update_driver_const_buffers(rctx, false);
 
 	if (rctx->b.gfx_level < EVERGREEN && rctx->ps_shader && rctx->vs_shader) {
-		if (!r600_adjust_gprs(rctx)) {
-			/* discard rendering */
-			return false;
+		struct r600_pipe_shader *gs_current = rctx->gs_shader ? rctx->gs_shader->current : NULL;
+		if (unlikely(!rctx->config_state.sq_gpr_resource_mgmt_1 ||
+		             rctx->last_ps_gpr_shader != rctx->ps_shader->current ||
+		             rctx->last_vs_gpr_shader != rctx->vs_shader->current ||
+		             rctx->last_gs_gpr_shader != gs_current)) {
+			if (!r600_adjust_gprs(rctx)) {
+				/* discard rendering */
+				return false;
+			}
 		}
 	}
 

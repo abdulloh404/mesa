@@ -2010,6 +2010,7 @@ static void r600_emit_gs_rings(struct r600_context *rctx, struct r600_atom *a)
 /* Adjust GPR allocation on R6xx/R7xx */
 bool r600_adjust_gprs(struct r600_context *rctx)
 {
+	struct r600_pipe_shader *gs_current = rctx->gs_shader ? rctx->gs_shader->current : NULL;
 	unsigned num_gprs[R600_NUM_HW_STAGES];
 	unsigned new_gprs[R600_NUM_HW_STAGES];
 	unsigned cur_gprs[R600_NUM_HW_STAGES];
@@ -2019,6 +2020,12 @@ bool r600_adjust_gprs(struct r600_context *rctx)
 	unsigned tmp, tmp2;
 	unsigned i;
 	bool need_recalc = false, use_default = true;
+
+	if (likely(rctx->config_state.sq_gpr_resource_mgmt_1 &&
+	           rctx->last_ps_gpr_shader == rctx->ps_shader->current &&
+	           rctx->last_vs_gpr_shader == rctx->vs_shader->current &&
+	           rctx->last_gs_gpr_shader == gs_current))
+		return true;
 
 	/* hardware will reserve twice num_clause_temp_gprs */
 	max_gprs = def_num_clause_temp_gprs * 2;
@@ -2052,8 +2059,12 @@ bool r600_adjust_gprs(struct r600_context *rctx)
 	}
 
 	/* the sum of all SQ_GPR_RESOURCE_MGMT*.NUM_*_GPRS must <= to max_gprs */
-	if (!need_recalc)
+	if (!need_recalc) {
+		rctx->last_ps_gpr_shader = rctx->ps_shader->current;
+		rctx->last_vs_gpr_shader = rctx->vs_shader->current;
+		rctx->last_gs_gpr_shader = gs_current;
 		return true;
+	}
 
 	/* try to use switch back to default */
 	if (!use_default) {
@@ -2096,6 +2107,10 @@ bool r600_adjust_gprs(struct r600_context *rctx)
 		r600_mark_atom_dirty(rctx, &rctx->config_state.atom);
 		rctx->b.flags |= R600_CONTEXT_WAIT_3D_IDLE;
 	}
+
+	rctx->last_ps_gpr_shader = rctx->ps_shader->current;
+	rctx->last_vs_gpr_shader = rctx->vs_shader->current;
+	rctx->last_gs_gpr_shader = gs_current;
 	return true;
 }
 

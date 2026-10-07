@@ -607,6 +607,10 @@ struct r600_context {
 
 	struct r600_pipe_shader_selector *fixed_func_tcs_shader;
 
+	struct r600_pipe_shader		*last_ps_gpr_shader;
+	struct r600_pipe_shader		*last_vs_gpr_shader;
+	struct r600_pipe_shader		*last_gs_gpr_shader;
+
 	struct r600_rasterizer_state	*rasterizer;
 	bool				alpha_to_one;
 	bool				alpha_to_one_and_coverage;
