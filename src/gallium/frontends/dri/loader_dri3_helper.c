@@ -394,8 +394,10 @@ loader_dri3_drawable_init(xcb_connection_t *conn,
                           const struct loader_dri3_vtable *vtable,
                           struct loader_dri3_drawable *draw)
 {
-   xcb_get_geometry_cookie_t cookie;
-   xcb_get_geometry_reply_t *reply;
+   xcb_get_geometry_cookie_t geometry_cookie;
+   xcb_get_geometry_reply_t *geometry_reply;
+   xcb_present_query_capabilities_cookie_t present_cookie;
+   xcb_present_query_capabilities_reply_t *present_reply;
    xcb_generic_error_t *error;
 
    draw->conn = conn;
@@ -452,19 +454,28 @@ loader_dri3_drawable_init(xcb_connection_t *conn,
    if (!draw->dri_drawable)
       return 1;
 
-   cookie = xcb_get_geometry(draw->conn, draw->drawable);
-   reply = xcb_get_geometry_reply(draw->conn, cookie, &error);
-   if (reply == NULL || error != NULL) {
+   geometry_cookie = xcb_get_geometry(draw->conn, draw->drawable);
+   geometry_reply = xcb_get_geometry_reply(draw->conn, geometry_cookie, &error);
+   if (geometry_reply == NULL || error != NULL) {
       driDestroyDrawable(draw->dri_drawable);
       return 1;
    }
 
-   draw->screen = get_screen_for_root(draw->conn, reply->root);
-   draw->width = reply->width;
-   draw->height = reply->height;
-   draw->depth = reply->depth;
+   present_cookie = xcb_present_query_capabilities(draw->conn, draw->window);
+   present_reply = xcb_present_query_capabilities_reply(draw->conn,
+                                                        present_cookie,
+                                                        &error);
+   if (present_reply && error == NULL) {
+      draw->capabilities = present_reply->capabilities;
+      free(present_reply);
+   }
+
+   draw->screen = get_screen_for_root(draw->conn, geometry_reply->root);
+   draw->width = geometry_reply->width;
+   draw->height = geometry_reply->height;
+   draw->depth = geometry_reply->depth;
    draw->vtable->set_drawable_size(draw, draw->width, draw->height);
-   free(reply);
+   free(geometry_reply);
 
    /*
     * Make sure server has the same swap interval we do for the new
@@ -1152,8 +1163,22 @@ loader_dri3_swap_buffers_msc(struct loader_dri3_drawable *draw,
        * the default.
        */
       uint32_t options = XCB_PRESENT_OPTION_NONE;
-      if (draw->swap_interval <= 0)
-         options |= XCB_PRESENT_OPTION_ASYNC;
+
+      /* From https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44924#note_3701220:
+       *
+       * "As explained on IRC, they're alternatives, the only difference
+       * between them is that ASYNC_MAY_TEAR allows tearing with Xwayland,
+       * while ASYNC doesn't.
+       *
+       * Since they're alternatives, setting both for swap interval 0 is
+       * redundant."
+       */
+      if (draw->swap_interval <= 0) {
+         if (draw->capabilities & XCB_PRESENT_CAPABILITY_ASYNC_MAY_TEAR)
+            options |= XCB_PRESENT_OPTION_ASYNC_MAY_TEAR;
+         else if (draw->capabilities & XCB_PRESENT_CAPABILITY_ASYNC)
+            options |= XCB_PRESENT_OPTION_ASYNC;
+      }
 
       /* If we need to populate the new back, but need to reuse the back
        * buffer slot due to lack of local blit capabilities, make sure
