@@ -3474,7 +3474,7 @@ panfrost_single_draw_direct(struct panfrost_batch *batch,
 #endif
 
 #if PAN_ARCH >= 10
-   if (batch->draw_count == 0)
+   if (!panfrost_batch_has_tiling_job(batch))
       trace_panfrost_start_vertex_tiler(&batch->trace,
                                &(struct panfrost_trace_cs_info){ .batch = batch });
 #endif
@@ -3484,33 +3484,6 @@ panfrost_single_draw_direct(struct panfrost_batch *batch,
    batch->draw_count++;
 }
 
-static bool
-panfrost_compatible_batch_state(struct panfrost_batch *batch,
-                                enum mesa_prim reduced_prim)
-{
-   struct panfrost_context *ctx = batch->ctx;
-   struct pipe_rasterizer_state *rast = &ctx->rasterizer->base;
-
-   if (reduced_prim == MESA_PRIM_LINES &&
-       !u_tristate_set(&batch->line_smoothing, rast->line_smooth))
-      return false;
-
-   /* Only applies on Valhall */
-   if (PAN_ARCH < 9)
-      return true;
-
-   bool coord = (rast->sprite_coord_mode == PIPE_SPRITE_COORD_LOWER_LEFT);
-   bool first = rast->flatshade_first;
-
-   /* gl_PointCoord orientation only matters when drawing points, but
-    * provoking vertex doesn't matter for points.
-    */
-   if (reduced_prim == MESA_PRIM_POINTS)
-      return u_tristate_set(&batch->sprite_coord_origin, coord);
-   else
-      return u_tristate_set(&batch->first_provoking_vertex, first);
-}
-
 static struct panfrost_batch *
 prepare_draw(struct pipe_context *pipe, enum mesa_prim prim)
 {
@@ -3518,32 +3491,9 @@ prepare_draw(struct pipe_context *pipe, enum mesa_prim prim)
    struct panfrost_device *dev = pan_device(pipe->screen);
 
    /* Do some common setup */
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   struct panfrost_batch *batch = panfrost_get_render_batch(ctx, prim, 0);
    if (!batch)
       return NULL;
-
-   /* Don't add too many jobs to a single batch. Job manager hardware has a
-    * hard limit of 65536 jobs per job chain. Given a draw issues a maximum
-    * of 3 jobs (a vertex, a tiler and a compute job is XFB is enabled), we
-    * could use 65536 / 3 as a limit, but we choose a smaller soft limit
-    * (arbitrary) to avoid the risk of timeouts. This might not be a good
-    * idea. */
-   if (unlikely(batch->draw_count > 10000)) {
-      batch = panfrost_get_fresh_batch_for_fbo(ctx, "Too many draws");
-      if (!batch)
-         return NULL;
-   }
-
-   enum mesa_prim reduced_prim = u_reduced_prim(prim);
-
-   if (unlikely(!panfrost_compatible_batch_state(batch, reduced_prim))) {
-      batch = panfrost_get_fresh_batch_for_fbo(ctx, "State change");
-      if (!batch)
-         return NULL;
-
-      ASSERTED bool succ = panfrost_compatible_batch_state(batch, reduced_prim);
-      assert(succ && "must be able to set state for a fresh batch");
-   }
 
    /* panfrost_batch_skip_rasterization reads
     * batch->scissor_culls_everything, which is set by
@@ -3615,7 +3565,7 @@ panfrost_draw_indirect(struct pipe_context *pipe,
       return;
 
 #if PAN_ARCH >= 10
-   if (batch->draw_count == 0)
+   if (!panfrost_batch_has_tiling_job(batch))
       trace_panfrost_start_vertex_tiler(&batch->trace,
                                &(struct panfrost_trace_cs_info){ .batch = batch });
 #endif
@@ -3726,6 +3676,24 @@ panfrost_draw_fullscreen(struct panfrost_context *ctx,
    batch->draw_count++;
 }
 
+static struct panfrost_batch *
+prepare_compute(struct pipe_context *pipe)
+{
+   struct panfrost_context *ctx = pan_context(pipe);
+   struct panfrost_device *dev = pan_device(pipe->screen);
+   struct panfrost_batch *batch;
+
+   batch = panfrost_get_compute_batch(ctx);
+   if (!batch)
+      return NULL;
+
+   /* Mark everything dirty when debugging. */
+   if (unlikely(dev->debug & PAN_DBG_DIRTY))
+      panfrost_dirty_state_all(ctx);
+
+   return batch;
+}
+
 /* Launch grid is the compute equivalent of draw_vbo, so in this routine, we
  * construct the COMPUTE job and some of its payload.
  */
@@ -3831,7 +3799,12 @@ panfrost_launch_grid(struct pipe_context *pipe,
     * test: KHR-GLES31.core.compute_shader.pipeline-post-xfb */
    panfrost_flush_all_batches(ctx, "Launch grid pre-barrier");
 
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   struct panfrost_batch *batch = prepare_compute(pipe);
+   if (!batch) {
+      mesa_loge("Failed to get batch for compute job");
+      return;
+   }
+
    panfrost_launch_grid_on_batch(pipe, batch, info);
 
    panfrost_flush_all_batches(ctx, "Launch grid post-barrier");
@@ -3972,7 +3945,11 @@ panfrost_compute_copy_buffer(struct pipe_context *pctx,
     * before and after so the copy is ordered against other batches. */
    panfrost_flush_all_batches(ctx, "Compute buffer copy pre-barrier");
 
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   struct panfrost_batch *batch = prepare_compute(pctx);
+   if (!batch) {
+      mesa_loge("Failed to get batch for copy buffer compute job");
+      return;
+   }
 
    panfrost_batch_read_rsrc(batch, src);
    panfrost_batch_write_rsrc(batch, dst);
@@ -4092,7 +4069,12 @@ panfrost_mtk_detile_compute(struct panfrost_context *ctx, struct pipe_blit_info 
 
    panfrost_flush_all_batches(ctx, "mtk_detile pre-barrier");
 
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   struct panfrost_batch *batch = prepare_compute(pipe);
+   if (!batch) {
+      mesa_loge("Failed to get batch for MTK detile compute job");
+      goto error;
+   }
+
    pipe->set_shader_images(pipe, MESA_SHADER_COMPUTE, 0, 4, 0, image);
 
    /* launch the compute shader */
@@ -4129,6 +4111,7 @@ panfrost_mtk_detile_compute(struct panfrost_context *ctx, struct pipe_blit_info 
    pipe->bind_compute_state(pipe, saved_cso);
    pipe->set_constant_buffer(pipe, MESA_SHADER_COMPUTE, 0, &saved_const);
 
+ error:
    panfrost_resource_restore_format(pan_resource(y_src), &y_src_save);
    panfrost_resource_restore_format(pan_resource(uv_src), &uv_src_save);
    panfrost_resource_restore_format(pan_resource(y_dst), &y_dst_save);
@@ -4708,7 +4691,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
    struct panfrost_device *dev = pan_device(batch->ctx->base.screen);
 
    if (!batch->tiler_ctx.midgard.polygon_list) {
-      bool has_draws = batch->draw_count > 0;
+      bool has_tiling_job = panfrost_batch_has_tiling_job(batch);
       unsigned size = pan_tiler_get_polygon_list_size(
          batch->key.width, batch->key.height, batch->vertex_count,
          !dev->model->quirks.no_hierarchical_tiling);
@@ -4717,7 +4700,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
        * we need to write the polygon list manually because there's
        * no WRITE_VALUE job in the chain
        */
-      bool init_polygon_list = !has_draws;
+      bool init_polygon_list = !has_tiling_job;
       batch->polygon_list_bo = panfrost_batch_create_bo(
          batch, size, init_polygon_list ? 0 : PAN_BO_INVISIBLE,
          MESA_SHADER_VERTEX, "Polygon list");
@@ -4744,7 +4727,7 @@ batch_get_polygon_list(struct panfrost_batch *batch)
          memset(header, 0, size);
       }
 
-      batch->tiler_ctx.midgard.disable = !has_draws;
+      batch->tiler_ctx.midgard.disable = !has_tiling_job;
       batch->tiler_ctx.midgard.no_hierarchical_tiling =
          dev->model->quirks.no_hierarchical_tiling;
       batch->tiler_ctx.midgard.heap.start = dev->tiler_heap->ptr.gpu;
@@ -4773,15 +4756,14 @@ submit_batch(struct panfrost_batch *batch, struct pan_fb_info *fb)
    JOBX(preload_fb)(batch, fb);
    init_polygon_list(batch);
 
-   /* Now that all draws are in, we can finally prepare the
-    * FBD for the batch (if there is one). */
+   /* Now that all jobs are in, we can finally prepare the batch. */
 
    emit_tls(batch);
 
 #if PAN_ARCH >= 10
    struct panfrost_context *ctx = batch->ctx;
 
-   if (batch->draw_count > 0)
+   if (panfrost_batch_has_tiling_job(batch))
       trace_panfrost_end_vertex_tiler(&batch->trace,
                              &(struct panfrost_trace_cs_info){ .batch = batch,
                                                                .sb_wait_mask = BITFIELD_BIT(PANFROST_SB_RENDER) },
@@ -4792,7 +4774,7 @@ submit_batch(struct panfrost_batch *batch, struct pan_fb_info *fb)
 #endif
 #endif
 
-   if (panfrost_has_fragment_job(batch)) {
+   if (panfrost_batch_has_fragment_job(batch)) {
 #if PAN_ARCH >= 10
       struct pipe_framebuffer_state *pfb = &batch->key;
       uint32_t submit_id = ++ctx->submit_count;

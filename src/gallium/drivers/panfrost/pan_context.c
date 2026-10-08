@@ -204,6 +204,19 @@ panfrost_bind_rasterizer_state(struct pipe_context *pctx, void *hwcso)
     * probably diff the renderers for viewport dirty tracking, that
     * just cares about the scissor enable and the depth clips. */
    ctx->dirty |= PAN_DIRTY_SCISSOR | PAN_DIRTY_RASTERIZER;
+
+   /* Store states used for rasterizer state matching. */
+   if (hwcso) {
+      struct pipe_rasterizer_state *rast =
+         (struct pipe_rasterizer_state *)hwcso;
+      ctx->rast_state = rast->line_smooth << PAN_RAST_STATE_LINE_SMOOTH_BIT;
+      if (pan_device(ctx->base.screen)->arch >= 9)
+         ctx->rast_state |=
+            (rast->sprite_coord_mode << PAN_RAST_STATE_SPRITE_COORD_MODE_BIT) |
+            (rast->flatshade_first << PAN_RAST_STATE_FLATSHADE_FIRST_BIT);
+   } else {
+      ctx->rast_state = 0;
+   }
 }
 
 static void
@@ -416,7 +429,8 @@ panfrost_set_framebuffer_state(struct pipe_context *pctx,
    struct panfrost_context *ctx = pan_context(pctx);
 
    util_copy_framebuffer_state(&ctx->pipe_framebuffer, fb);
-   ctx->batch = NULL;
+   ctx->batch[PANFROST_BATCH_RENDER] = NULL;
+   panfrost_dirty_state_all(ctx);
 
    /* Hot draw call path needs the mask of active render targets */
    ctx->fb_rt_mask = 0;
@@ -696,11 +710,12 @@ panfrost_destroy_query(struct pipe_context *pipe, struct pipe_query *q)
 
 static void
 panfrost_emit_write_timestamp(struct panfrost_context *ctx,
-                              struct panfrost_resource *rsrc, unsigned offset,
-                              const char *reason)
+                              struct panfrost_resource *rsrc, unsigned offset)
 {
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
-   struct panfrost_batch *batch = panfrost_get_fresh_batch_for_fbo(ctx, reason);
+   struct panfrost_batch *batch =
+      panfrost_get_render_batch(ctx, MESA_PRIM_TRIANGLES,
+                                PANFROST_BATCH_FRESH);
 
    screen->vtbl.emit_write_timestamp(batch, rsrc, offset);
 }
@@ -736,7 +751,7 @@ panfrost_begin_query(struct pipe_context *pipe, struct pipe_query *q)
 
    case PIPE_QUERY_TIME_ELAPSED: {
       struct panfrost_resource *rsrc = pan_resource(query->rsrc);
-      panfrost_emit_write_timestamp(ctx, rsrc, 0, "TIME_ELAPSED begin_query");
+      panfrost_emit_write_timestamp(ctx, rsrc, 0);
       break;
    }
 
@@ -776,7 +791,7 @@ panfrost_end_query(struct pipe_context *pipe, struct pipe_query *q)
       break;
    case PIPE_QUERY_TIMESTAMP: {
       struct panfrost_resource *rsrc = pan_resource(query->rsrc);
-      panfrost_emit_write_timestamp(ctx, rsrc, 0, "TIMESTAMP end_query");
+      panfrost_emit_write_timestamp(ctx, rsrc, 0);
       break;
    }
    case PIPE_QUERY_TIMESTAMP_DISJOINT:
@@ -784,8 +799,7 @@ panfrost_end_query(struct pipe_context *pipe, struct pipe_query *q)
       break;
    case PIPE_QUERY_TIME_ELAPSED: {
       struct panfrost_resource *rsrc = pan_resource(query->rsrc);
-      panfrost_emit_write_timestamp(ctx, rsrc, sizeof(uint64_t),
-                                    "TIME_ELAPSED end_query");
+      panfrost_emit_write_timestamp(ctx, rsrc, sizeof(uint64_t));
       break;
    }
    case PIPE_QUERY_PRIMITIVES_GENERATED:

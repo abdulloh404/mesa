@@ -185,7 +185,7 @@ GENX(jm_submit_batch)(struct panfrost_batch *batch)
    struct panfrost_device *dev = pan_device(pscreen);
    bool has_draws = batch->jm.jobs.vtc_jc.first_job;
    bool has_tiler = batch->jm.jobs.vtc_jc.first_tiler;
-   bool has_frag = panfrost_has_fragment_job(batch);
+   bool has_frag = panfrost_batch_has_fragment_job(batch);
    uint32_t out_sync = batch->ctx->syncobj;
    int ret = 0;
 
@@ -435,7 +435,7 @@ jm_emit_tiler_desc(struct panfrost_batch *batch)
          pan_sample_pattern(util_framebuffer_get_num_samples(&batch->key));
 #if PAN_ARCH >= 9
       tiler.first_provoking_vertex =
-         batch->first_provoking_vertex == U_TRISTATE_YES;
+         PAN_RAST_STATE_GET_FLATSHADE_FIRST(batch->rast_state);
 #endif
    }
 
@@ -544,7 +544,7 @@ jm_emit_tiler_draw(struct mali_draw_packed *out, struct panfrost_batch *batch,
          struct panfrost_resource *rsrc =
             pan_resource(ctx->occlusion_query->rsrc);
          cfg.occlusion = rsrc->plane.base;
-         panfrost_batch_write_rsrc(ctx->batch, rsrc);
+         panfrost_batch_write_rsrc(ctx->batch[PANFROST_BATCH_RENDER], rsrc);
       }
 
 #if PAN_ARCH >= 9

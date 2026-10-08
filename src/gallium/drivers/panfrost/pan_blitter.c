@@ -76,7 +76,7 @@ panfrost_blitter_draw_rectangle(struct blitter_context *blitter,
     * handling (see panfrost_batch_update_access).
     */
    if (pctx->has_blit_loop)
-      panfrost_get_fresh_batch_for_fbo(pctx, "Blit feedback loop flush");
+      panfrost_get_render_batch(pctx, MESA_PRIM_QUADS, PANFROST_BATCH_FRESH);
 
    if (scr->dev.arch <= 8 || depth != 0.0f || num_instances > 1)
       goto fallback;
@@ -241,9 +241,10 @@ panfrost_blitter_try_batch_clear(struct panfrost_context *ctx,
                                  const union pipe_color_union *color,
                                  double depth, unsigned stencil)
 {
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   struct panfrost_batch *batch =
+      panfrost_get_render_batch(ctx, MESA_PRIM_QUADS, 0);
 
-   if (batch && !batch->draw_count) {
+   if (batch && !panfrost_batch_has_tiling_job(batch)) {
       panfrost_batch_clear(batch, buffers, color, depth, stencil);
       return true;
    }

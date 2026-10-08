@@ -492,19 +492,22 @@ GENX(csf_init_batch)(struct panfrost_batch *batch)
       .ls_sb_slot = 0,
    };
 
-   /* Setup the queue builder */
+   /* Setup the queue builder. Render batches need compute enabled for XFB. */
    batch->csf.cs.builder = malloc(sizeof(struct cs_builder));
    batch->csf.cs.current_ep_sb = ~0u;
    cs_builder_init(batch->csf.cs.builder, &conf, queue);
-   cs_req_res(batch->csf.cs.builder,
-              CS_COMPUTE_RES | CS_TILER_RES | CS_IDVS_RES | CS_FRAG_RES);
+   cs_req_res(batch->csf.cs.builder, batch->type == PANFROST_BATCH_RENDER ?
+              CS_TILER_RES | CS_IDVS_RES | CS_FRAG_RES | CS_COMPUTE_RES :
+              CS_COMPUTE_RES);
 
    /* Set up entries */
    csf_select_endpoint_sb(batch, PANFROST_SB_RENDER);
 
-   batch->framebuffer = alloc_fbd(batch);
-   if (!batch->framebuffer.gpu)
-      return -1;
+   if (batch->type == PANFROST_BATCH_RENDER) {
+      batch->framebuffer = alloc_fbd(batch);
+      if (!batch->framebuffer.gpu)
+         return -1;
+   }
 
    batch->tls = pan_pool_alloc_desc(&batch->pool.base, LOCAL_STORAGE);
    if (!batch->tls.cpu)
@@ -995,7 +998,7 @@ csf_emit_tiler_desc(struct panfrost_batch *batch, const struct pan_fb_info *fb)
       tiler.sample_pattern =
          pan_sample_pattern(util_framebuffer_get_num_samples(&batch->key));
       tiler.first_provoking_vertex =
-         batch->first_provoking_vertex == U_TRISTATE_YES;
+         PAN_RAST_STATE_GET_FLATSHADE_FIRST(batch->rast_state);
       tiler.geometry_buffer = ctx->csf.tmp_geom_bo->ptr.gpu;
       tiler.geometry_buffer_size = ctx->csf.tmp_geom_bo->kmod_bo->size;
    }
@@ -1083,7 +1086,7 @@ GENX(csf_emit_fbds)(struct panfrost_batch *batch, struct pan_fb_info *fb,
    init_fragment_state(fb, 0, tls, &batch->tiler_ctx, batch->framebuffer);
 #endif
 
-   if (batch->draw_count == 0)
+   if (!panfrost_batch_has_tiling_job(batch))
       return;
 
    struct pan_csf_tiler_oom_ctx *tiler_oom_ctx = batch->csf.tiler_oom_ctx.cpu;
@@ -1160,8 +1163,9 @@ GENX(csf_emit_fragment_job)(struct panfrost_batch *batch,
    csf_select_endpoint_sb(batch, PANFROST_SB_RENDER);
    struct cs_builder *b = batch->csf.cs.builder;
    struct pan_csf_tiler_oom_ctx *oom_ctx = batch->csf.tiler_oom_ctx.cpu;
+   bool has_tiling_job = panfrost_batch_has_tiling_job(batch);
 
-   if (batch->draw_count > 0) {
+   if (has_tiling_job) {
       /* Finish tiling and wait for IDVS and tiling */
       cs_finish_tiling(b);
       cs_wait_slot(b, PANFROST_SB_RENDER);
@@ -1181,7 +1185,7 @@ GENX(csf_emit_fragment_job)(struct panfrost_batch *batch,
 
    /* Use different framebuffer descriptor if incremental rendering was
     * triggered while tiling */
-   if (batch->draw_count > 0) {
+   if (has_tiling_job) {
       struct cs_index counter = cs_reg32(b, 78);
       cs_load32_to(b, counter, cs_reg64(b, TILER_OOM_CTX_REG), 0);
       cs_wait_slot(b, PANFROST_SB_LS);
@@ -1205,7 +1209,7 @@ GENX(csf_emit_fragment_job)(struct panfrost_batch *batch,
     * That's what cs_finish_fragment() is all about. The list of freed
     * chunks is in the tiler context descriptor
     * (completed_{top,bottom fields}). */
-   if (batch->draw_count > 0) {
+   if (has_tiling_job) {
       assert(batch->tiler_ctx.valhall.desc);
       cs_move64_to(b, cs_reg64(b, 90), batch->tiler_ctx.valhall.desc);
       cs_load_to(b, cs_reg_tuple(b, 86, 4), cs_reg64(b, 90), BITFIELD_MASK(4),
@@ -1577,7 +1581,7 @@ csf_emit_draw_state(struct panfrost_batch *batch,
 
    struct cs_builder *b = batch->csf.cs.builder;
 
-   if (batch->draw_count == 0) {
+   if (!panfrost_batch_has_tiling_job(batch)) {
       emit_tiler_oom_context(b, batch);
       cs_vt_start(batch->csf.cs.builder, cs_now());
    }
@@ -1631,7 +1635,7 @@ csf_emit_draw_state(struct panfrost_batch *batch,
    if (panfrost_occlusion_query_active(ctx)) {
       struct panfrost_resource *rsrc = pan_resource(ctx->occlusion_query->rsrc);
       cs_move64_to(b, cs_sr_reg64(b, IDVS, OQ), rsrc->plane.base);
-      panfrost_batch_write_rsrc(ctx->batch, rsrc);
+      panfrost_batch_write_rsrc(ctx->batch[PANFROST_BATCH_RENDER], rsrc);
    }
 
    cs_move32_to(b, cs_sr_reg32(b, IDVS, VARY_SIZE),
@@ -1872,7 +1876,7 @@ GENX(csf_launch_draw_fullscreen)(struct panfrost_batch *batch,
    struct MALI_DCD_FLAGS_0 dcd_flags0_unpacked = { 0, };
    struct MALI_DCD_FLAGS_1 dcd_flags1_unpacked = { 0, };
 
-   if (batch->draw_count == 0) {
+   if (!panfrost_batch_has_tiling_job(batch)) {
       emit_tiler_oom_context(b, batch);
       cs_vt_start(batch->csf.cs.builder, cs_now());
    }

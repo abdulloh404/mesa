@@ -29,12 +29,33 @@
 
 typedef uint8_t pan_bo_access;
 
-/* A panfrost_batch corresponds to a bound FBO we're rendering to,
- * collecting over multiple draws. */
+/* Type of batches. */
+enum panfrost_batch_type {
+   /* A render batch is for tiling and vertex shading. It's tightly linked to
+    * a framebuffer state. Fragment jobs are implicitly queued at submit. It
+    * accepts state storage jobs too. */
+   PANFROST_BATCH_RENDER = 0,
+
+   /* A compute batch is for compute kernel jobs. It accepts state storage
+    * jobs too. */
+   PANFROST_BATCH_COMPUTE,
+
+   PANFROST_BATCH_TYPE_COUNT,
+};
+
+/* Flags passed to panfrost_get_*_batch(). */
+enum panfrost_batch_flags {
+   /* Request a fresh batch. Might flush an active batch in case no inactive
+    * batch is available or compatible with the request. */
+   PANFROST_BATCH_FRESH = BITFIELD_BIT(0),
+};
 
 struct panfrost_batch {
+   enum panfrost_batch_type type;
+
    struct panfrost_context *ctx;
    struct pipe_framebuffer_state key;
+   uint8_t rast_state;
 
    /* Sequence number used to implement LRU eviction when all batch slots are
     * used */
@@ -162,18 +183,9 @@ struct panfrost_batch {
    /* SSBOs. */
    uint64_t ssbos[MESA_SHADER_STAGES];
 
-   /* On Valhall, these are properties of the batch. On Bifrost, they are
-    * per draw.
-    */
-   enum u_tristate sprite_coord_origin;
-   enum u_tristate first_provoking_vertex;
-
-   /** This one is always on the batch */
-   enum u_tristate line_smoothing;
-
-   /* Number of effective draws in the batch. Draws with rasterization disabled
-    * don't count as effective draws. It's basically the number of IDVS or
-    * <vertex,tiler> jobs present in the batch.
+   /* Number of effective draws in the batch. Draws with rasterization
+    * disabled don't count as effective draws. It's basically the number of
+    * tiling jobs present in the batch.
     */
    uint32_t draw_count;
 
@@ -198,11 +210,11 @@ struct panfrost_batch {
 
 /* Functions for managing the above */
 
-struct panfrost_batch *panfrost_get_batch_for_fbo(struct panfrost_context *ctx);
+struct panfrost_batch *panfrost_get_render_batch(struct panfrost_context *ctx,
+                                                 enum mesa_prim prim,
+                                                 unsigned flags);
 
-struct panfrost_batch *
-panfrost_get_fresh_batch_for_fbo(struct panfrost_context *ctx,
-                                 const char *reason);
+struct panfrost_batch *panfrost_get_compute_batch(struct panfrost_context *ctx);
 
 void panfrost_batch_add_bo(struct panfrost_batch *batch, struct panfrost_bo *bo);
 
@@ -225,6 +237,8 @@ struct panfrost_bo *panfrost_batch_create_bo(struct panfrost_batch *batch,
                                              size_t size, uint32_t create_flags,
                                              mesa_shader_stage stage,
                                              const char *label);
+
+void panfrost_flush_batch(struct panfrost_batch *batch, const char *reason);
 
 void panfrost_flush_all_batches(struct panfrost_context *ctx,
                                 const char *reason);
@@ -257,9 +271,22 @@ void panfrost_batch_union_scissor(struct panfrost_batch *batch, unsigned minx,
 bool panfrost_batch_skip_rasterization(struct panfrost_batch *batch);
 
 static inline bool
-panfrost_has_fragment_job(struct panfrost_batch *batch)
+panfrost_batch_has_tiling_job(struct panfrost_batch *batch)
 {
-   return batch->draw_count > 0 || batch->clear;
+   return batch->draw_count > 0;
+}
+
+static inline bool
+panfrost_batch_has_fragment_job(struct panfrost_batch *batch)
+{
+   return panfrost_batch_has_tiling_job(batch) ||
+          batch->clear;
+}
+
+static inline bool
+panfrost_batch_has_compute_job(struct panfrost_batch *batch)
+{
+   return batch->compute_count > 0;
 }
 
 #endif
