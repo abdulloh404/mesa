@@ -23,7 +23,7 @@
 #include "util/u_debug.h"
 #else
 #ifndef GLX_USE_WINDOWSGL
-#include <X11/extensions/xf86vmode.h>
+#include <X11/extensions/Xrandr.h>
 #endif /* GLX_USE_WINDOWSGL */
 #endif
 #endif
@@ -1839,21 +1839,41 @@ __glxGetMscRate(struct glx_screen *psc,
       int32_t * numerator, int32_t * denominator)
 {
 #if !defined(GLX_USE_WINDOWSGL)
-   XF86VidModeModeLine mode_line;
-   int dot_clock;
+   XRRScreenResources *res;
+   XRRCrtcInfo *crtc_info = NULL;
+   XRRModeInfo *mode = NULL;
    int i;
 
-   if (XF86VidModeQueryVersion(psc->dpy, &i, &i) &&
-       XF86VidModeGetModeLine(psc->dpy, psc->scr, &dot_clock, &mode_line)) {
-      unsigned n = dot_clock * 1000;
-      unsigned d = mode_line.vtotal * mode_line.htotal;
+   res = XRRGetScreenResourcesCurrent(psc->dpy, RootWindow(psc->dpy, psc->scr));
+   if (!res)
+      return False;
 
-# define V_INTERLACE 0x010
-# define V_DBLSCAN   0x020
+   /* find the first enabled crtc */
+   for (i = 0; i < res->ncrtc; i++) {
+      crtc_info = XRRGetCrtcInfo(psc->dpy, res, res->crtcs[i]);
+      if (crtc_info && crtc_info->mode) {
+         /* find the mode info */
+         for (int j = 0; j < res->nmode; j++) {
+            if (res->modes[j].id == crtc_info->mode) {
+               mode = &res->modes[j];
+               break;
+            }
+         }
+         break;
+      }
+      if (crtc_info) {
+         XRRFreeCrtcInfo(crtc_info);
+         crtc_info = NULL;
+      }
+   }
 
-      if (mode_line.flags & V_INTERLACE)
+   if (mode) {
+      unsigned n = mode->dotClock;
+      unsigned d = mode->vTotal * mode->hTotal;
+
+      if (mode->modeFlags & RR_Interlace)
          n *= 2;
-      else if (mode_line.flags & V_DBLSCAN)
+      else if (mode->modeFlags & RR_DoubleScan)
          d *= 2;
 
       /* The OML_sync_control spec requires that if the refresh rate is a
@@ -1883,8 +1903,14 @@ __glxGetMscRate(struct glx_screen *psc,
       *numerator = n;
       *denominator = d;
 
+      XRRFreeCrtcInfo(crtc_info);
+      XRRFreeScreenResources(res);
       return True;
    }
+
+   if (crtc_info)
+      XRRFreeCrtcInfo(crtc_info);
+   XRRFreeScreenResources(res);
 #endif
 
    return False;
