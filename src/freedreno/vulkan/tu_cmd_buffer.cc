@@ -3158,14 +3158,15 @@ tu_renderpass_begin(struct tu_cmd_buffer *cmd)
          if (!subpass->custom_resolve)
             continue;
 
+         cmd->state.fdm_custom_resolve_subsampled = true;
          for (unsigned j = 0; j < subpass->color_count; j++) {
             uint32_t a = subpass->color_attachments[j].attachment;
             if (a == VK_ATTACHMENT_UNUSED)
                continue;
             const tu_image_view *iview = cmd->state.attachments[a];
-            if (iview->image->vk.create_flags &
-                VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT) {
-               cmd->state.fdm_custom_resolve_subsampled = true;
+            if (!(iview->image->vk.create_flags &
+                  VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT)) {
+               cmd->state.fdm_custom_resolve_subsampled = false;
                break;
             }
          }
@@ -3173,9 +3174,9 @@ tu_renderpass_begin(struct tu_cmd_buffer *cmd)
          uint32_t a = subpass->depth_stencil_attachment.attachment;
          if (a != VK_ATTACHMENT_UNUSED) {
             const tu_image_view *iview = cmd->state.attachments[a];
-            if (iview->image->vk.create_flags &
-                VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT) {
-               cmd->state.fdm_custom_resolve_subsampled = true;
+            if (!(iview->image->vk.create_flags &
+                 VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT)) {
+               cmd->state.fdm_custom_resolve_subsampled = false;
             }
          }
 
@@ -3931,8 +3932,15 @@ tu_emit_subsampled(struct tu_cmd_buffer *cmd,
            cmd->state.pass->attachments[i].store_stencil) &&
           (cmd->state.attachments[i]->image->vk.create_flags &
            VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT)) {
+         /* If only some attachments written by custom resolve are subsampled, then we had to force off subsampling when
+          * emitting custom resolve viewport/scissor. Emit the dummy metadata in this case, as if we had used sysmem
+          * rendering.
+          */
+         bool force_non_subsampled =
+            cmd->state.pass->attachments[i].is_custom_resolve &&
+            !cmd->state.fdm_custom_resolve_subsampled;
          tu_emit_subsampled_metadata(cmd, cs, i,
-                                     tiles, tiling, vsc,
+                                     force_non_subsampled ? NULL : tiles, tiling, vsc,
                                      cmd->state.framebuffer,
                                      fdm_offsets);
       }
