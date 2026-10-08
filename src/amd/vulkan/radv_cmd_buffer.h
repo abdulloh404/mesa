@@ -239,6 +239,7 @@ struct radv_descriptor_state {
    uint32_t dynamic_descriptors_offsets[MAX_SETS];
    bool dirty_dynamic;
    uint64_t descriptor_buffers[MAX_SETS];
+   struct radv_descriptor_set_layout *descriptor_set_layouts[MAX_SETS];
    bool need_indirect_descriptors;
    uint64_t indirect_descriptor_sets_va;
 

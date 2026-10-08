@@ -211,6 +211,23 @@ radv_init_trace(struct radv_device *device)
    device->trace_data = radv_buffer_map(ws, device->trace_bo);
    if (!device->trace_data)
       return false;
+   memset(device->trace_data, 0, sizeof(struct radv_trace_data));
+
+   result = radv_bo_create(device, NULL, 1024 * 1024, 32 /* max descriptor alignment */, RADEON_DOMAIN_VRAM,
+                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_GL2_BYPASS,
+                           RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &device->trace_descriptor_buffer_bo);
+   if (result != VK_SUCCESS)
+      return false;
+
+   result = ws->buffer_make_resident(ws, device->trace_descriptor_buffer_bo, true);
+   if (result != VK_SUCCESS)
+      return false;
+
+   device->trace_descriptor_buffer = radv_buffer_map(ws, device->trace_descriptor_buffer_bo);
+   if (!device->trace_descriptor_buffer)
+      return false;
+   memset(device->trace_descriptor_buffer, 0, device->trace_descriptor_buffer_bo->size);
+   device->trace_descriptor_buffer_current = 0;
 
    if (!radv_init_adress_binding_report(device))
       return false;
@@ -229,6 +246,11 @@ radv_finish_trace(struct radv_device *device)
    if (unlikely(device->trace_bo)) {
       ws->buffer_make_resident(ws, device->trace_bo, false);
       radv_bo_destroy(device, NULL, device->trace_bo);
+   }
+
+   if (unlikely(device->trace_descriptor_buffer_bo)) {
+      ws->buffer_make_resident(ws, device->trace_descriptor_buffer_bo, false);
+      radv_bo_destroy(device, NULL, device->trace_descriptor_buffer_bo);
    }
 }
 
@@ -332,20 +354,17 @@ radv_dump_combined_image_sampler_descriptor(enum amd_gfx_level gfx_level, enum r
 }
 
 static void
-radv_dump_descriptor_set(const struct radv_device *device, const struct radv_descriptor_set *set, unsigned id, FILE *f)
+radv_dump_descriptor_buffers(const struct radv_device *device,
+                             const uint32_t *descriptor_buffer,
+                             const struct radv_descriptor_set_layout *layout,
+                             unsigned id, FILE *f)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    enum amd_gfx_level gfx_level = pdev->info.gfx_level;
    enum radeon_family family = pdev->info.family;
-   const struct radv_descriptor_set_layout *layout;
    int i;
-
-   if (!set)
-      return;
-   layout = set->header.layout;
-
-   for (i = 0; i < set->header.layout->binding_count; i++) {
-      uint32_t *desc = set->header.mapped_ptr + layout->binding[i].offset / 4;
+   for (i = 0; i < layout->binding_count; i++) {
+      const uint32_t *desc = descriptor_buffer + layout->binding[i].offset / 4;
 
       fprintf(f, "(set=%u binding=%u offset=0x%x) ", id, i, layout->binding[i].offset);
 
@@ -385,15 +404,40 @@ radv_dump_descriptor_set(const struct radv_device *device, const struct radv_des
 }
 
 static void
+radv_dump_descriptor_set(const struct radv_device *device, const struct radv_descriptor_set *set, unsigned id, FILE *f)
+{
+   if (!set)
+      return;
+
+   radv_dump_descriptor_buffers(device, set->header.mapped_ptr, set->header.layout, id, f);
+}
+
+static void
+radv_dump_descriptor_buffer(const struct radv_device *device, void *descriptor_buffer, struct radv_descriptor_set_layout *layout, unsigned id, FILE *f)
+{
+   if (!descriptor_buffer || !layout)
+      return;
+
+   radv_dump_descriptor_buffers(device, descriptor_buffer, layout, id, f);
+}
+
+
+static void
 radv_dump_descriptors(struct radv_device *device, FILE *f)
 {
    int i;
 
    fprintf(f, "Descriptors:\n");
    for (i = 0; i < MAX_SETS; i++) {
-      struct radv_descriptor_set *set = (struct radv_descriptor_set *)(uintptr_t)device->trace_data->descriptor_sets[i];
-
-      radv_dump_descriptor_set(device, set, i, f);
+      struct radv_descriptor_set_layout *layout = (struct radv_descriptor_set_layout *)(uintptr_t)device->trace_data->descriptor_sets_layout[i];
+      if (layout && layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
+         uintptr_t offset = (uintptr_t)device->trace_data->descriptor_sets[i];
+         uintptr_t descriptor_buffer = (uintptr_t)device->trace_descriptor_buffer + offset;
+         radv_dump_descriptor_buffer(device, (void*)descriptor_buffer, layout, i, f);
+      } else {
+         struct radv_descriptor_set *set = (struct radv_descriptor_set *)(uintptr_t)device->trace_data->descriptor_sets[i];
+         radv_dump_descriptor_set(device, set, i, f);
+      }
    }
 }
 
