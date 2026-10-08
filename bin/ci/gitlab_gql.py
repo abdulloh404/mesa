@@ -20,12 +20,19 @@ import yaml
 from filecache import DAY, filecache
 from gitlab_common import get_token_from_default_dir, is_gitlab_job
 from gql import Client, gql
+from gql.transport.exceptions import TransportQueryError
 from gql.transport.requests import RequestsHTTPTransport
 from graphql import DocumentNode
 from rich.console import Console
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential_jitter,
+)
 
 DEFAULT_TERMINAL_SIZE: int = 80  # columns
-
+DEFAULT_RETRIES = 5
 
 class DagNode(TypedDict):
     needs: set[str]
@@ -46,6 +53,18 @@ if is_gitlab_job():
 else:
     console = Console(highlight=False)
 print = console.print
+
+
+def retry_logger(retry_state):
+    print(f":warning: [orange1]Catch a problem with {retry_state.fn.__name__} (attempt {retry_state.attempt_number})")
+    if retry_state.outcome.failed:
+        exc = retry_state.outcome.exception()
+        print(f"  [red]Exception: {type(exc).__name__}")
+        # TODO: other exceptions too:
+        if exc and isinstance(exc, TransportQueryError):
+            for err in exc.errors or []:
+                print(f"  - [red]{err.get("message")}")
+    print(f"  Retry in {retry_state.next_action.sleep:.1f}s...")
 
 
 def get_project_root_dir():
@@ -270,6 +289,13 @@ def extract_stages_and_job_needs(
     return stage_sequence, jobs_metadata
 
 
+@retry(
+    retry=retry_if_exception_type(TransportQueryError),  # FIXME: other exceptions too
+    wait=wait_exponential_jitter(),  # exponential {1,2,4,8,...} +/-1
+    stop=stop_after_attempt(DEFAULT_RETRIES),
+    before_sleep=retry_logger,
+    reraise=True,  # to propagate the original exception if retry didn't solve it
+)
 def create_job_needs_dag(gl_gql: GitlabGQL, params, disable_cache: bool = True) -> Dag:
     """
     This function creates a Directed Acyclic Graph (DAG) to represent a sequence of jobs, where each
