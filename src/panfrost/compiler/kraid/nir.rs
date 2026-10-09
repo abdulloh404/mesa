@@ -2495,7 +2495,7 @@ impl<'a> ShaderFromNir<'a> {
             | nir_intrinsic_load_idvs_output_buf_index_pan
             | nir_intrinsic_load_sample_centroid_pan
             | nir_intrinsic_load_cumulative_coverage_pan
-            | nir_intrinsic_load_sample_mask
+            | nir_intrinsic_load_sample_mask_pan
             | nir_intrinsic_load_primitive_id => {
                 assert_eq!(intrin.def.bit_size, 32);
                 assert_eq!(intrin.def.num_components, 1);
@@ -2512,7 +2512,7 @@ impl<'a> ShaderFromNir<'a> {
                         PreloadReg::SampleCentroidId
                     }
                     nir_intrinsic_load_cumulative_coverage_pan
-                    | nir_intrinsic_load_sample_mask => {
+                    | nir_intrinsic_load_sample_mask_pan => {
                         PreloadReg::CumulativeCoverage
                     }
                     nir_intrinsic_load_primitive_id => PreloadReg::PrimitiveId,

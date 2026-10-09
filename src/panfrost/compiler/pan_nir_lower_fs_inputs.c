@@ -14,7 +14,8 @@ struct lower_fs_inputs_ctx {
 
 static nir_def *
 interpolated_src_from_intrin(struct nir_builder *b, nir_intrinsic_instr *bary,
-                             enum pan_bi_sample_loc *loc)
+                             enum pan_bi_sample_loc *loc,
+                             unsigned sample_centroid_bit_size)
 {
    switch (bary->intrinsic) {
       case nir_intrinsic_load_barycentric_pixel:
@@ -22,14 +23,16 @@ interpolated_src_from_intrin(struct nir_builder *b, nir_intrinsic_instr *bary,
          return nir_imm_zero(b, 1, 32);
       case nir_intrinsic_load_barycentric_centroid:
          *loc = PAN_SAMPLE_LOC_CENTROID;
-         return nir_load_sample_centroid_pan(b);
+         return nir_load_sample_centroid_pan(b, sample_centroid_bit_size);
       case nir_intrinsic_load_barycentric_sample:
          *loc = PAN_SAMPLE_LOC_SAMPLE;
-         return nir_load_sample_centroid_pan(b);
+         return nir_load_sample_centroid_pan(b, sample_centroid_bit_size);
       case nir_intrinsic_load_barycentric_at_sample:
          *loc = PAN_SAMPLE_LOC_SAMPLE;
 
          nir_def *hi = nir_unpack_32_2x16_split_x(b, bary->src[0].ssa);
+         if (sample_centroid_bit_size == 16)
+            return hi;
          return nir_pack_32_2x16_split(b, nir_imm_zero(b, 1, 16), hi);
       case nir_intrinsic_load_barycentric_at_offset: {
          *loc = PAN_SAMPLE_LOC_EXPLICIT;
@@ -80,6 +83,9 @@ lower_fs_input_load(struct nir_builder *b,
    enum pan_bi_sample_loc sample_loc = PAN_SAMPLE_LOC_CENTER;
    bool is_nopersp = false;
 
+   unsigned sample_centroid_bit_size = pan_blend_chain_bit_size(
+      ctx->arch, b->shader->info.stage, b->shader->info.internal);
+
    b->cursor = nir_before_instr(&load->instr);
 
    nir_def *sample_src;
@@ -91,7 +97,8 @@ lower_fs_input_load(struct nir_builder *b,
       /* Cannot interpolate ints */
       assert(nir_alu_type_get_base_type(dest_type) == nir_type_float);
       nir_intrinsic_instr *bary = nir_src_as_intrinsic(load->src[0]);
-      sample_src = interpolated_src_from_intrin(b, bary, &sample_loc);
+      sample_src = interpolated_src_from_intrin(b, bary, &sample_loc,
+                                                sample_centroid_bit_size);
       is_nopersp = nir_intrinsic_interp_mode(bary) == INTERP_MODE_NOPERSPECTIVE;
       break;
    }

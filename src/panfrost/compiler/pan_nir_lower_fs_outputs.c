@@ -119,6 +119,9 @@ pan_nir_lower_fs_outputs(nir_shader *shader, bool skip_atest, unsigned arch,
          nir_store_var(b, color0, nir_imm_vec4_16(b, 0, 0, 0, 1), 0b1000);
    }
 
+   unsigned blend_chain_bit_size =
+      pan_blend_chain_bit_size(arch, shader->info.stage, shader->info.internal);
+
    b->cursor = nir_after_impl(impl);
 
    nir_def *coverage;
@@ -126,10 +129,13 @@ pan_nir_lower_fs_outputs(nir_shader *shader, bool skip_atest, unsigned arch,
       /* For sample masks coming from the client, we have to AND with the
        * input sample mask in case they include disabled channels.
        */
-      coverage = nir_iand(b, nir_load_var(b, out.coverage),
-                             nir_load_sample_mask(b));
+      nir_def *in_cov = nir_load_var(b, out.coverage);
+      if (blend_chain_bit_size == 16)
+         in_cov = nir_u2u16(b, in_cov);
+      coverage =
+         nir_iand(b, in_cov, nir_load_sample_mask_pan(b, blend_chain_bit_size));
    } else {
-      coverage = nir_load_cumulative_coverage_pan(b);
+      coverage = nir_load_cumulative_coverage_pan(b, blend_chain_bit_size);
    }
 
    /* From the OpenGL 4.6 core specification:
@@ -150,7 +156,7 @@ pan_nir_lower_fs_outputs(nir_shader *shader, bool skip_atest, unsigned arch,
     * skipped for pure integer framebuffers, so the issue is moot.
     */
    if (!skip_atest) {
-      coverage = nir_atest_pan(b, coverage, alpha);
+      coverage = nir_atest_pan(b, blend_chain_bit_size, coverage, alpha);
 
       /* Mali-G77 has a hardware bug where it does not automatically demote
        * threads, it instead needs to call DISCARD manually.  The bug has been
@@ -186,7 +192,8 @@ pan_nir_lower_fs_outputs(nir_shader *shader, bool skip_atest, unsigned arch,
          stencil = nir_undef(b, 1, 32);
       }
 
-      coverage = nir_zs_emit_pan(b, coverage, depth, stencil, .flags = flags);
+      coverage = nir_zs_emit_pan(b, blend_chain_bit_size, coverage, depth,
+                                 stencil, .flags = flags);
    }
 
    /* Clear the COLOR output bit if present */
