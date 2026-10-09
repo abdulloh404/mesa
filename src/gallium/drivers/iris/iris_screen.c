@@ -431,7 +431,8 @@ iris_init_screen_caps(struct iris_screen *screen)
    caps->context_priority_mask =
       PIPE_CONTEXT_PRIORITY_LOW |
       PIPE_CONTEXT_PRIORITY_MEDIUM |
-      PIPE_CONTEXT_PRIORITY_HIGH;
+      PIPE_CONTEXT_PRIORITY_HIGH |
+      PIPE_CONTEXT_PRIORITY_REALTIME;
 
    /* Let mesa/st lower for us */
    caps->flatshade = false;
