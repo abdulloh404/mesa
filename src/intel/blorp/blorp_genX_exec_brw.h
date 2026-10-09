@@ -1431,9 +1431,20 @@ blorp_get_num_surfaces(const struct blorp_params *params)
    if (params->use_pre_baked_binding_table)
       return 0;
 
-   return params->src.enabled + params->src.buffer +
-          (params->dst.enabled || params->depth.enabled ||
-           params->stencil.enabled);
+   unsigned num_surfaces = params->src.enabled + params->src.buffer +
+                           (params->dst.enabled || params->depth.enabled ||
+                            params->stencil.enabled);
+
+#if GFX_VER < 11
+   /* The older platforms don't have the Null-RT bit, so we need to write a
+    * proper null surface if we don't have any surfaces.
+    */
+   if (num_surfaces == 0 &&
+       params->shader_pipeline == BLORP_SHADER_PIPELINE_RENDER)
+      return 1;
+#endif
+
+   return num_surfaces;
 }
 
 static void
@@ -1607,12 +1618,25 @@ blorp_setup_binding_table(struct blorp_batch *batch,
                                surface_maps[BLORP_RENDERBUFFER_BT_INDEX],
                                surface_offsets[BLORP_RENDERBUFFER_BT_INDEX],
                                params->color_write_disable, true);
-   } else {
-      assert(params->depth.enabled || params->stencil.enabled);
+   } else if (params->depth.enabled || params->stencil.enabled) {
       const struct blorp_surface_info *surface =
          params->depth.enabled ? &params->depth : &params->stencil;
       blorp_emit_null_surface_state(batch, surface,
                                     surface_maps[BLORP_RENDERBUFFER_BT_INDEX]);
+   } else {
+#if GFX_VER < 11
+      /* We don't have any surfaces and no params are enabled: the Blorp
+       * shader is probably doing memory-to-memory copies with pointers
+       * directly.
+       */
+      isl_null_fill_state(isl_dev, surface_maps[BLORP_RENDERBUFFER_BT_INDEX],
+                          .size = isl_extent3d(1, 1, 1));
+      blorp_flush_range(batch, surface_maps[BLORP_RENDERBUFFER_BT_INDEX],
+                        GENX(RENDER_SURFACE_STATE_length) * 4);
+#else
+      /* We should't need the null RT surface on newer platforms. */
+      assert(false);
+#endif
    }
 
    if (params->src.enabled) {
