@@ -307,6 +307,10 @@ radv_xcc_submit_cached(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_reques
                n += radv_xcc_barrier(dst + n, flags, xcc, ++epoch);
                if (dw >= protected_end)
                   dirty = false;
+               if ((h & ~2u) == 0xc0004600 && ib->cpu[dw + 1] == 0x407) {
+                  dw += words;
+                  continue;
+               }
             }
             if (dispatch) {
                dst[n++] = 0xc0037602;
