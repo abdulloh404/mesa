@@ -321,9 +321,9 @@ radv-navi31-vkcts:
     - .navi31-test-valve
     - .radv-valve-rules
   variables:
-    RADV_DEBUG: nomeshshader # Disable mesh shaders until task shaders stop hanging
     RADV_EXPERIMENTAL: transfer_queue
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 17
+    CI_TRON_KERNEL_CMDLINE__LOAD_MODULES: 'modules_load=amdgpu amdgpu.num_kcq=1'
 
 radv-navi31-vkcts-full:
   timeout: 27m
@@ -334,6 +334,7 @@ radv-navi31-vkcts-full:
   variables:
     RADV_EXPERIMENTAL: transfer_queue,msrtss
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 25
+    CI_TRON_KERNEL_CMDLINE__LOAD_MODULES: 'modules_load=amdgpu amdgpu.num_kcq=1'
 
 radv-gfx1201-vkcts:
   timeout: 18m
@@ -343,10 +344,9 @@ radv-gfx1201-vkcts:
     - .gfx1201-test-valve
     - .radv-valve-rules
   variables:
-    # TODO: Verify that task shaders don't hang.
-    RADV_DEBUG: nomeshshader
     RADV_EXPERIMENTAL: transfer_queue
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 17
+    CI_TRON_KERNEL_CMDLINE__LOAD_MODULES: 'modules_load=amdgpu amdgpu.num_kcq=1'
 
 radv-gfx1201-vkcts-full:
   timeout: 28m
@@ -357,6 +357,7 @@ radv-gfx1201-vkcts-full:
   variables:
     RADV_EXPERIMENTAL: transfer_queue,msrtss
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 26
+    CI_TRON_KERNEL_CMDLINE__LOAD_MODULES: 'modules_load=amdgpu amdgpu.num_kcq=1'
 
 radv-gfx1201-fluster:
   extends:
