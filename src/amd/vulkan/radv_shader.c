@@ -3584,6 +3584,33 @@ radv_shader_dump_asm(const struct radv_compiler_info *compiler_info, struct radv
       }
 
       fprintf(stderr, "\ndisasm:\n%s\n", debug->disasm_string);
+
+      uint32_t exec_size = 0;
+      assert(binary->type == RADV_BINARY_TYPE_RTLD || binary->type == RADV_BINARY_TYPE_LEGACY);
+
+      if (binary->type == RADV_BINARY_TYPE_RTLD)
+         exec_size = ((struct radv_shader_binary_rtld *)binary)->elf_size;
+      else
+         exec_size = ((struct radv_shader_binary_legacy *)binary)->exec_size;
+
+      fprintf(stderr, "Stats:\n");
+      fprintf(stderr, "  VGPRs: %u\n", binary->config.num_vgprs);
+      fprintf(stderr, "  Exec size: %u\n", exec_size);
+
+      if (info->stage == MESA_SHADER_FRAGMENT) {
+         uint32_t spi_shader_z_format = ac_get_spi_shader_z_format(
+            info->ps.writes_z, info->ps.writes_stencil, info->ps.writes_sample_mask, info->ps.writes_mrt0_alpha);
+
+         ac_print_spi_ps_input_vgpr_list(info->ps.spi_ps_input_ena, info->ps.spi_ps_input_addr, stderr);
+
+         if (!info->ps.has_epilog || !info->ps.exports_mrtz_via_epilog)
+            ac_print_spi_ps_shader_z_format(spi_shader_z_format, stderr);
+
+         if (!info->ps.has_epilog)
+            ac_print_spi_ps_shader_col_format(info->ps.spi_shader_col_format, stderr);
+      }
+
+      fprintf(stderr, "\n");
    }
 }
 

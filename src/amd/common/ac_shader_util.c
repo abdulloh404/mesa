@@ -1534,10 +1534,10 @@ ac_print_spi_ps_input_vgpr_list(uint32_t spi_ps_input_ena, uint32_t spi_ps_input
    if (G_0286CC_##name##_ENA(spi_ps_input_addr)) { \
       bool enabled = G_0286CC_##name##_ENA(spi_ps_input_ena); \
       if (count > 1) { \
-         fprintf(f, "  v[%2u:%2u] = %16s%s\n", vgpr, vgpr + count - 1, #name, \
+         fprintf(f, "  v[%u:%u] = %16s%s\n", vgpr, vgpr + count - 1, #name, \
                  enabled ? "  === initialized ===" : ""); \
       } else { \
-         fprintf(f, "  v%2u      = %16s%s\n", vgpr, #name, \
+         fprintf(f, "  v%u     = %16s%s\n", vgpr, #name, \
                  enabled ? "  === initialized ===" : ""); \
       } \
       vgpr += count; \
