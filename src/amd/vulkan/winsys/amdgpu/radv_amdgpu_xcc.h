@@ -4,7 +4,19 @@ struct radv_xcc_pending {
    struct radeon_winsys_bo *bo;
    struct radeon_winsys_bo *flags_bo;
    struct radv_xcc_pending *next;
+   uint32_t *source;
+   unsigned num_ibs;
+   unsigned sizes[RADV_MAX_IBS_PER_SUBMIT];
+   struct drm_amdgpu_cs_chunk_ib ibs[8];
 };
+
+static void
+radv_xcc_pending_free(struct radv_xcc_pending *pending)
+{
+   if (pending)
+      free(pending->source);
+   free(pending);
+}
 
 static void
 radv_xcc_cleanup(struct radv_amdgpu_ctx *ctx, bool wait)
@@ -23,7 +35,7 @@ radv_xcc_cleanup(struct radv_amdgpu_ctx *ctx, bool wait)
       *link = entry->next;
       ctx->ws->base.buffer_destroy(&ctx->ws->base, entry->bo);
       ctx->ws->base.buffer_destroy(&ctx->ws->base, entry->flags_bo);
-      free(entry);
+      radv_xcc_pending_free(entry);
    }
    simple_mtx_unlock(&ctx->xcc_mutex);
 }
@@ -176,7 +188,7 @@ done:
 
 static int
 radv_xcc_submit_cached(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *request,
-                unsigned num_chunks, const struct drm_amdgpu_cs_chunk *chunks)
+                       unsigned num_chunks, const struct drm_amdgpu_cs_chunk *chunks, uint32_t **source)
 {
    struct radeon_winsys *ws = &ctx->ws->base;
    uint64_t total = 0, dispatches = 0, shared_writes = 0, sync_packets = 0;
@@ -241,7 +253,7 @@ radv_xcc_submit_cached(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_reques
                                         RADEON_FLAG_GL2_BYPASS,
                                      RADV_BO_PRIORITY_FENCE, 0, &flags_bo) != VK_SUCCESS) {
       ws->buffer_destroy(ws, bo);
-      free(pending);
+      radv_xcc_pending_free(pending);
       return -ENOMEM;
    }
    uint32_t *map = radv_buffer_map(ws, bo);
@@ -249,9 +261,13 @@ radv_xcc_submit_cached(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_reques
    if (!map || !flags_map) {
       ws->buffer_destroy(ws, bo);
       ws->buffer_destroy(ws, flags_bo);
-      free(pending);
+      radv_xcc_pending_free(pending);
       return -ENOMEM;
    }
+   bool reuse = pending && pending->source && pending->num_ibs == request->number_of_ibs;
+   for (unsigned i = 0; reuse && i < request->number_of_ibs; i++)
+      reuse = pending->sizes[i] == request->ibs[i].size;
+   reuse = reuse && !memcmp(pending->source, *source, (size_t)total * sizeof(uint32_t));
    uint64_t flags = flags_bo->va;
    memset(flags_map, 0, 4096);
    struct drm_amdgpu_cs_chunk_ib ibs[8] = {0};
@@ -259,9 +275,9 @@ radv_xcc_submit_cached(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_reques
    struct drm_amdgpu_bo_list_entry *handles = calloc(request->num_handles + 2, sizeof(*handles));
    if (!pending)
       pending = calloc(1, sizeof(*pending));
-   unsigned *offsets = conditionals ? malloc(((size_t)max_ib_size + 1) * sizeof(*offsets)) : NULL;
+   unsigned *offsets = conditionals && !reuse ? malloc(((size_t)max_ib_size + 1) * sizeof(*offsets)) : NULL;
    int ret = -ENOMEM;
-   if (!out || !handles || !pending || (conditionals && !offsets))
+   if (!out || !handles || !pending || (conditionals && !reuse && !offsets))
       goto done;
    memcpy(handles, request->handles, request->num_handles * sizeof(*handles));
    handles[request->num_handles].bo_handle = radv_amdgpu_winsys_bo(bo)->bo_handle;
@@ -274,6 +290,14 @@ radv_xcc_submit_cached(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_reques
    };
    unsigned nc = 0;
    for (unsigned xcc = 0; xcc < 8; xcc++) {
+      if (reuse) {
+         ibs[xcc] = pending->ibs[xcc];
+         out[nc++] = (struct drm_amdgpu_cs_chunk) {
+            .chunk_id = AMDGPU_CHUNK_ID_IB, .length_dw = sizeof(ibs[xcc]) / 4,
+            .chunk_data = (uintptr_t)&ibs[xcc],
+         };
+         continue;
+      }
       uint32_t *dst = map + (size_t)stride * xcc;
       unsigned n = 0, epoch = 0;
       bool dirty = false;
@@ -379,6 +403,15 @@ radv_xcc_submit_cached(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_reques
    if (!ret) {
       request->ip_instance = 8;
       request->ring = 0;
+      if (!reuse) {
+         free(pending->source);
+         pending->source = *source;
+         *source = NULL;
+         pending->num_ibs = request->number_of_ibs;
+         for (unsigned i = 0; i < request->number_of_ibs; i++)
+            pending->sizes[i] = request->ibs[i].size;
+         memcpy(pending->ibs, ibs, sizeof(ibs));
+      }
       pending->bo = bo;
       pending->flags_bo = flags_bo;
       simple_mtx_lock(&ctx->xcc_mutex);
@@ -394,7 +427,7 @@ done:
    free(offsets);
    free(out);
    free(handles);
-   free(pending);
+   radv_xcc_pending_free(pending);
    if (bo)
       ws->buffer_destroy(ws, bo);
    if (flags_bo)
@@ -434,7 +467,7 @@ radv_xcc_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *requ
    }
    struct radv_amdgpu_cs_request local = *request;
    local.ibs = ibs;
-   int ret = radv_xcc_submit_cached(ctx, &local, num_chunks, chunks);
+   int ret = radv_xcc_submit_cached(ctx, &local, num_chunks, chunks, &source);
    if (!ret) {
       request->seq_no = local.seq_no;
       request->ip_instance = local.ip_instance;
