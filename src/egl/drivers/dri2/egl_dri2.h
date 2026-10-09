@@ -281,6 +281,7 @@ struct dri2_egl_display {
    struct dmabuf_feedback_format_table format_table;
    char *device_name;
    bool is_render_node;
+   bool main_device_is_platform_display_only;
    clockid_t presentation_clock_id;
 #endif
 

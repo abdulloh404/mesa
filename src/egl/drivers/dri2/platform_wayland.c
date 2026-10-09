@@ -2149,11 +2149,25 @@ default_dmabuf_feedback_main_device(
    int fd;
    dev_t dev;
 
+   dri2_dpy->main_device_is_platform_display_only = false;
+
    /* Given the device, look for a render node and try to open it. */
    memcpy(&dev, device->data, sizeof(dev));
    node = loader_get_render_node(dev);
-   if (!node)
+   if (!node) {
+      drmDevicePtr drm_device;
+
+      if (drmGetDeviceFromDevId(dev, 0, &drm_device) < 0)
+         return;
+
+      dri2_dpy->main_device_is_platform_display_only =
+         drm_device->bustype == DRM_BUS_PLATFORM &&
+         (drm_device->available_nodes & (1 << DRM_NODE_PRIMARY)) &&
+         !(drm_device->available_nodes & (1 << DRM_NODE_RENDER));
+
+      drmFreeDevice(&drm_device);
       return;
+   }
    fd = loader_open_device(node);
    if (fd == -1) {
       free(node);
@@ -2581,8 +2595,10 @@ dri2_wl_add_configs_for_visuals(_EGLDisplay *disp)
 }
 
 static bool
-dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
+dri2_initialize_wayland_drm_extensions(_EGLDisplay *disp)
 {
+   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+
    /* Get default dma-buf feedback */
    if (dri2_dpy->wl_dmabuf &&
        zwp_linux_dmabuf_v1_get_version(dri2_dpy->wl_dmabuf) >=
@@ -2602,6 +2618,25 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
       zwp_linux_dmabuf_feedback_v1_destroy(dri2_dpy->wl_dmabuf_feedback);
       dri2_dpy->wl_dmabuf_feedback = NULL;
       dmabuf_feedback_format_table_fini(&dri2_dpy->format_table);
+   }
+
+   /* A display-only platform device cannot provide a render node.  If there
+    * is only one platform render node, use it as Zink's default device. */
+   if (disp->Options.Zink && dri2_dpy->fd_render_gpu == -1 &&
+       dri2_dpy->main_device_is_platform_display_only) {
+      static const char * const drivers[] = { "zink" };
+      unsigned int n_devices = 0;
+      int *fds = loader_open_render_node_platform_devices(
+         drivers, ARRAY_SIZE(drivers), &n_devices);
+
+      if (n_devices == 1) {
+         dri2_dpy->fd_render_gpu = fds[0];
+      } else {
+         for (unsigned int i = 0; i < n_devices; i++)
+            close(fds[i]);
+      }
+
+      free(fds);
    }
 
 #ifdef HAVE_BIND_WL_DISPLAY
@@ -2663,7 +2698,7 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
    if (roundtrip(dri2_dpy) < 0)
       goto cleanup;
 
-   if (!dri2_initialize_wayland_drm_extensions(dri2_dpy))
+   if (!dri2_initialize_wayland_drm_extensions(disp))
       goto cleanup;
 
    loader_get_user_preferred_fd(&dri2_dpy->fd_render_gpu,
