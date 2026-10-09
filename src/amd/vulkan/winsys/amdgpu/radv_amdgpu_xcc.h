@@ -100,6 +100,15 @@ radv_xcc_barrier(uint32_t *dst, uint64_t flags, unsigned xcc, unsigned epoch)
 }
 
 static bool
+radv_xcc_acquire_covered(const uint32_t *packet, unsigned words)
+{
+   return words == 7 && packet[0] == 0xc0055802 &&
+          !(packet[1] & ~0x88c40008u) &&
+          packet[2] == UINT32_MAX && packet[3] == 0xff &&
+          !packet[4] && !packet[5] && packet[6] == 10;
+}
+
+static bool
 radv_xcc_sync_packet(unsigned op)
 {
    return op == PKT3_EVENT_WRITE || op == PKT3_ACQUIRE_MEM || op == PKT3_SURFACE_SYNC ||
@@ -332,6 +341,17 @@ radv_xcc_submit_cached(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_reques
                if (dw >= protected_end)
                   dirty = false;
                if ((h & ~2u) == 0xc0004600 && ib->cpu[dw + 1] == 0x407) {
+                  unsigned next = dw + words;
+                  if (dw >= protected_end && ib->size - next >= 7 &&
+                      radv_xcc_acquire_covered(ib->cpu + next, 7)) {
+                     if (offsets)
+                        offsets[next] = n;
+                     next += 7;
+                  }
+                  dw = next;
+                  continue;
+               }
+               if (radv_xcc_acquire_covered(ib->cpu + dw, words)) {
                   dw += words;
                   continue;
                }
