@@ -231,7 +231,8 @@ radv_amdgpu_cs_bo_create(struct radv_amdgpu_cs *cs, uint32_t ib_size)
 
    /* Avoid memcpy from VRAM when a secondary cmdbuf can't always rely on IB2. */
    const bool can_always_use_ib2 = cs->ws->info.gfx_level >= GFX8 && cs->hw_ip == AMD_IP_GFX;
-   const bool avoid_vram = cs->is_secondary && !can_always_use_ib2;
+   const bool avoid_vram = (ws->native_xcc && cs->hw_ip == AMD_IP_COMPUTE) ||
+                           (cs->is_secondary && !can_always_use_ib2);
    const enum radeon_bo_domain domain = avoid_vram ? RADEON_DOMAIN_GTT : radv_amdgpu_cs_domain(ws);
    const enum radeon_bo_flag gtt_wc_flag = avoid_vram ? 0 : RADEON_FLAG_GTT_WC;
    /* Bypass GL2 because command buffers are read only once and it's better for latency. */
