@@ -217,6 +217,7 @@ intel_simd_debug_allowed_modes(mesa_shader_stage stage)
 static inline bool
 intel_simd_debug_forced(mesa_shader_stage stage)
 {
+   assert(stage != MESA_SHADER_NONE && "Invalid shader stage: MESA_SHADER_NONE");
    return intel_simd_overridden & (1 << stage);
 }
 
