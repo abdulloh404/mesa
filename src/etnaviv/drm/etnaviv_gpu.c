@@ -408,3 +408,31 @@ struct etna_core_info *etna_gpu_get_core_info(struct etna_gpu *gpu)
 {
 	return &gpu->info;
 }
+
+static_assert(sizeof(struct etna_job_record) ==
+	      sizeof(struct drm_etnaviv_job_record),
+	      "etna_job_record must match the uapi");
+
+int etna_gpu_get_job_history(struct etna_gpu *gpu,
+		struct etna_job_history *history)
+{
+	struct etna_device *dev = gpu->dev;
+	struct drm_etnaviv_job_history req = {
+		.pipe = gpu->core,
+		.since_seq = history->since_seq,
+		.count = history->count,
+		.record_size = sizeof(struct drm_etnaviv_job_record),
+		.records = (uintptr_t)history->records,
+	};
+	int ret;
+
+	ret = drmCommandWriteRead(dev->fd, DRM_ETNAVIV_JOB_HISTORY, &req,
+				  sizeof(req));
+	if (ret)
+		return ret;
+
+	history->count = req.count;
+	history->last_seq = req.last_seq;
+
+	return 0;
+}

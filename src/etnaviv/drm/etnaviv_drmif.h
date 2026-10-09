@@ -117,6 +117,26 @@ int etna_gpu_get_param(struct etna_gpu *gpu, enum etna_param_id param,
 		uint64_t *value);
 struct etna_core_info *etna_gpu_get_core_info(struct etna_gpu *gpu);
 
+struct etna_job_record {
+	uint64_t seq;
+	uint64_t start_ns;
+	uint64_t end_ns;
+	uint64_t core_rate;
+	uint32_t fence;
+	uint32_t flags;
+	uint64_t reserved[2];
+};
+
+struct etna_job_history {
+	uint64_t since_seq;
+	uint32_t count;
+	uint64_t last_seq;
+	struct etna_job_record *records;
+};
+
+int etna_gpu_get_job_history(struct etna_gpu *gpu,
+		struct etna_job_history *history);
+
 
 /* pipe functions:
  */
