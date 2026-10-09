@@ -651,6 +651,13 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
 
       NIR_PASS(_, nir, nir_lower_vars_to_ssa);
 
+      if (compiler_info->ac->gfx_level == GFX9 && nir->info.stage == MESA_SHADER_COMPUTE &&
+          nir->info.cs.has_cooperative_matrix) {
+         NIR_PASS(_, nir, nir_opt_copy_prop);
+         NIR_PASS(_, nir, nir_opt_dce);
+         NIR_PASS(_, nir, radv_nir_reassociate_cmat_accumulators);
+      }
+
       NIR_PASS(_, nir, nir_propagate_invariant, true);
 
       nir_gather_clip_cull_distance_sizes_from_vars(nir);
