@@ -3041,9 +3041,11 @@ unsigned
 radv_get_max_scratch_waves(const struct radv_device *device, struct radv_shader *shader)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
-   const unsigned num_cu = pdev->info.num_cu;
+   const unsigned num_cu = pdev->info.num_cu /
+                           (pdev->info.family == CHIP_GFX940 ? MAX2(device->ws->num_xcc, 1) : 1);
 
-   return MIN2(device->scratch_waves, 4 * num_cu * shader->max_waves);
+   unsigned waves = MIN2(device->scratch_waves, 4 * num_cu * shader->max_waves);
+   return pdev->info.family == CHIP_GFX940 ? MIN2(waves, 0xfff) : waves;
 }
 
 VkResult

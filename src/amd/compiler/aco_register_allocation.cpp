@@ -236,7 +236,7 @@ uint32_t
 get_stride(ra_ctx& ctx, RegClass rc)
 {
    if (rc.type() == RegType::vgpr) {
-      return ctx.program->dev.needs_aligned_vgprs && rc.size() > 1 ? 2 : 1;
+      return ctx.program->dev.needs_aligned_vgprs && !rc.is_linear_vgpr() && rc.size() > 1 ? 2 : 1;
    } else {
       uint32_t size = rc.size();
       if (size == 2) {
@@ -1600,8 +1600,14 @@ compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
          assert(a.info.rc.type() != RegType::sgpr || get_reg_bounds(ctx, a.info.rc).size % 2 == 0);
          assert(a_stride == 16 || a_stride == 8 || a_stride == 4);
          assert(b_stride == 16 || b_stride == 8 || b_stride == 4);
-         assert(a.info.rc.size() % (a_stride / 4u) == 0);
-         assert(b.info.rc.size() % (b_stride / 4u) == 0);
+         assert(a.info.rc.type() == RegType::vgpr || a.info.rc.size() % (a_stride / 4u) == 0);
+         assert(b.info.rc.type() == RegType::vgpr || b.info.rc.size() % (b_stride / 4u) == 0);
+         if (ctx.program->dev.needs_aligned_vgprs && a.info.rc.type() == RegType::vgpr) {
+            if (a_stride != b_stride)
+               return a_stride > b_stride;
+            if (a.id == 0xffffffff || b.id == 0xffffffff)
+               return a_stride > 4 ? b.id == 0xffffffff : a.id == 0xffffffff;
+         }
          if ((a_stride == 16) != (b_stride == 16))
             return a_stride > b_stride;
          if (a.id == 0xffffffff || b.id == 0xffffffff)
@@ -1635,7 +1641,8 @@ compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
 
       adjust_max_used_regs(ctx, var.info.rc, next_reg);
 
-      next_reg = next_reg.advance(var.info.rc.size() * 4);
+      next_reg = next_reg.advance((var.id == 0xffffffff ? var.info.rc.size() :
+         get_reg_demand_size(var.info.rc, ctx.program->dev.needs_aligned_vgprs)) * 4);
    }
 
    return space_reg;
@@ -1994,7 +2001,7 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
        * compact at the end) */
       const PhysRegInterval regs = get_reg_bounds(ctx, info.rc);
 
-      unsigned def_size = info.rc.size();
+      unsigned def_size = get_reg_demand_size(info.rc, ctx.program->dev.needs_aligned_vgprs);
       std::vector<IDAndRegClass> def_vars;
       unsigned killed_op_size = 0;
       std::vector<IDAndRegClass> killed_op_vars;
@@ -2005,7 +2012,7 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
                continue;
             }
             if (ctx.assignments[def.tempId()].assigned && def.regClass().type() == info.rc.type()) {
-               def_size += def.regClass().size();
+               def_size += get_reg_demand_size(def.regClass(), ctx.program->dev.needs_aligned_vgprs);
                def_vars.emplace_back(def.tempId(), def.regClass());
             }
          }
@@ -2016,7 +2023,7 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
                continue;
             }
             if (op.isTemp() && op.isFirstKillBeforeDef() && op.regClass().type() == info.rc.type()) {
-               killed_op_size += op.regClass().size();
+               killed_op_size += get_reg_demand_size(op.regClass(), ctx.program->dev.needs_aligned_vgprs);
                killed_op_vars.emplace_back(op.tempId(), op.regClass());
             }
          }

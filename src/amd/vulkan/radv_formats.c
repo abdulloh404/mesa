@@ -300,6 +300,20 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
       return;
    }
 
+   if (!pdev->info.has_image_opcodes) {
+      if (radv_is_buffer_format_supported(format, &scaled) && !vk_format_is_depth_or_stencil(format)) {
+         if (format != VK_FORMAT_R64_UINT && format != VK_FORMAT_R64_SINT && !scaled && !vk_format_is_srgb(format))
+            buffer |= VK_FORMAT_FEATURE_2_UNIFORM_TEXEL_BUFFER_BIT;
+         buffer |= VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_BIT |
+                   VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
+                   VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
+      }
+      out_properties->linearTilingFeatures = 0;
+      out_properties->optimalTilingFeatures = 0;
+      out_properties->bufferFeatures = buffer;
+      return;
+   }
+
    if ((desc->layout == UTIL_FORMAT_LAYOUT_ETC && !pdev->info.has_etc_support) ||
        desc->layout == UTIL_FORMAT_LAYOUT_ASTC) {
       if (radv_is_format_emulated(pdev, format)) {

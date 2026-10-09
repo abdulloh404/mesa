@@ -503,7 +503,8 @@ handle_cdna_hazard(CDNAHazardState& state, unsigned& elapsed, aco_ptr<Instructio
          if (!regs_intersect(op.physReg(), op.size(), def.physReg(), def.size()))
             continue;
          if (prev_mfma) {
-            if (!mfma || index != 2 || op.physReg() != def.physReg() || op.size() != def.size())
+            if (!mfma || instr->opcode != prev->opcode || index != 2 ||
+                op.physReg() != def.physReg() || op.size() != def.size())
                wait = MAX2(wait, passes + 3);
          } else if (prev_dot) {
             if (instr->opcode != prev->opcode || index != 2)

@@ -27,10 +27,11 @@ struct radv_amdgpu_fence {
 struct radv_amdgpu_ctx {
    struct radv_amdgpu_winsys *ws;
    uint32_t ctx_handle;
+   struct radv_xcc_pending *xcc_pending;
+   simple_mtx_t xcc_mutex;
    struct radv_amdgpu_fence last_submission[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
 
    struct radeon_winsys_bo *fence_bo;
-   struct radv_amdgpu_kfd *kfd[MAX_RINGS_PER_TYPE];
 
    uint32_t queue_syncobj[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
    bool queue_syncobj_wait[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];

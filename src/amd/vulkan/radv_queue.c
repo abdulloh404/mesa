@@ -493,21 +493,13 @@ radv_emit_compute_scratch(struct radv_device *device, struct radv_cmd_stream *cs
 
    scratch_va = radv_buffer_get_va(compute_scratch_bo);
 
-   if (gpu_info->family == CHIP_GFX940) {
-      radeon_begin(cs);
-      radeon_set_sh_reg_seq(R_00B840_COMPUTE_DISPATCH_SCRATCH_BASE_LO, 2);
-      radeon_emit(scratch_va >> 8);
-      radeon_emit(scratch_va >> 40);
-      radeon_end();
-   }
-
    ac_get_scratch_tmpring_size(gpu_info, waves, size_per_wave, &tmpring_size);
 
    radv_cs_add_buffer(device->ws, cs->b, compute_scratch_bo);
 
    radeon_begin(cs);
 
-   if (gpu_info->gfx_level >= GFX11) {
+   if (gpu_info->has_scratch_base_registers) {
       assert(!device->compiler_info.key.mitigate_smem_oob);
 
       radeon_set_sh_reg_seq(R_00B840_COMPUTE_DISPATCH_SCRATCH_BASE_LO, 2);
@@ -653,6 +645,9 @@ radv_emit_compute(struct radv_device *device, struct radv_cmd_stream *cs, bool i
    };
 
    ac_init_compute_preamble_state(&preamble_state, pm4);
+
+   if (device->ws->native_xcc)
+      ac_pm4_set_reg(pm4, R_00B89C_COMPUTE_TG_CHUNK_SIZE, 1);
 
    ac_pm4_set_reg(pm4, R_00B810_COMPUTE_START_X, 0);
    ac_pm4_set_reg(pm4, R_00B814_COMPUTE_START_Y, 0);

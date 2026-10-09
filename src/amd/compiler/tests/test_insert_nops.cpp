@@ -2364,3 +2364,51 @@ BEGIN_TEST(insert_nops.fpatomic_to_denorm_mode)
       finish_insert_nops_test();
    }
 END_TEST
+
+BEGIN_TEST(insert_nops.cdna_mixed_mfma)
+   //>> wait states: #_
+   for (unsigned first = 0; first < 2; first++) {
+      for (unsigned second = 0; second < 2; second++) {
+         for (unsigned gap : {0u, 3u, 12u}) {
+            for (bool overlap : {false, true}) {
+               std::string variant = std::to_string(first) + "_" + std::to_string(second) +
+                                     "_" + std::to_string(gap) + "_" + std::to_string(overlap);
+               if (!setup_cs("", GFX9, CHIP_GFX940, variant.c_str()))
+                  continue;
+               const aco_opcode opcodes[] = {aco_opcode::v_mfma_f32_16x16x16_f16,
+                                             aco_opcode::v_mfma_f32_16x16x4_f32};
+               auto emit = [&](unsigned kind, PhysReg accumulator) {
+                  RegClass src = kind ? v1 : v2;
+                  bld.vop3p(opcodes[kind], Definition(accumulator, v4),
+                            Operand(PhysReg(256), src), Operand(PhysReg(260), src),
+                            Operand(accumulator, v4), 0, 0);
+               };
+               emit(first, PhysReg(276));
+               if (gap)
+                  bld.sopp(aco_opcode::s_nop, gap - 1);
+               emit(second, PhysReg(overlap ? 276 : 284));
+               finish_program(program.get(), false);
+               aco::insert_NOPs(program.get());
+               unsigned waits = 0, mfmas = 0;
+               for (const Block& block : program->blocks) {
+                  for (const auto& instr : block.instructions) {
+                     if (instr->opcode == opcodes[0] || instr->opcode == opcodes[1])
+                        mfmas++;
+                     if (mfmas == 1 && instr->opcode == aco_opcode::s_nop)
+                        waits += instr->salu().imm + 1;
+                  }
+               }
+               if (mfmas != 2)
+                  fail_test("incorrect MFMA instruction count");
+               unsigned required = overlap && first != second ? (first ? 11 : 7) : 0;
+               if (waits != MAX2(gap, required)) {
+                  aco_print_program(program.get(), output);
+                  fail_test("incorrect MFMA forwarding wait count: %u expected %u",
+                            waits, MAX2(gap, required));
+               }
+               fprintf(output, "wait states: %u\n", waits);
+            }
+         }
+      }
+   }
+END_TEST

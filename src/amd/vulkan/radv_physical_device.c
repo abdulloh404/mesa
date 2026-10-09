@@ -1021,7 +1021,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       .textureCompressionASTC_LDR = pdev->emulate_astc,
       .textureCompressionBC = true,
       .occlusionQueryPrecise = true,
-      .pipelineStatisticsQuery = true,
+      .pipelineStatisticsQuery = !((pdev->info.family == CHIP_GFX940 && debug_get_bool_option("RADV_MI300_DRM_XCC", false))),
       .vertexPipelineStoresAndAtomics = true,
       .fragmentStoresAndAtomics = true,
       .shaderTessellationAndGeometryPointSize = true,
@@ -1685,6 +1685,29 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       /* VK_KHR_extended_flags */
       .extendedFlags = true,
    };
+   if (!pdev->info.has_image_opcodes) {
+      features->imageCubeArray = false;
+      features->samplerAnisotropy = false;
+      features->textureCompressionETC2 = false;
+      features->textureCompressionASTC_LDR = false;
+      features->textureCompressionBC = false;
+      features->shaderImageGatherExtended = false;
+      features->shaderStorageImageExtendedFormats = false;
+      features->shaderStorageImageMultisample = false;
+      features->shaderSampledImageArrayDynamicIndexing = false;
+      features->shaderStorageImageArrayDynamicIndexing = false;
+      features->shaderStorageImageReadWithoutFormat = false;
+      features->shaderStorageImageWriteWithoutFormat = false;
+      features->sparseResidencyImage2D = false;
+      features->sparseResidencyImage3D = false;
+      features->sparseResidency2Samples = false;
+      features->sparseResidency4Samples = false;
+      features->sparseResidency8Samples = false;
+      features->sparseResidency16Samples = false;
+      features->shaderStorageImageArrayNonUniformIndexing = false;
+      features->shaderSampledImageArrayNonUniformIndexing = false;
+   }
+
 }
 
 static size_t
@@ -3053,7 +3076,8 @@ radv_get_physical_device_queue_family_properties(struct radv_physical_device *pd
       if (*pCount > idx) {
          *pQueueFamilyProperties[idx] = (VkQueueFamilyProperties){
             .queueFlags = compute_flags | radv_queue_family_protected_flag(pdev, RADV_QUEUE_COMPUTE),
-            .queueCount = pdev->info.ip[AMD_IP_COMPUTE].num_queues,
+            .queueCount = (pdev->info.family == CHIP_GFX940 && debug_get_bool_option("RADV_MI300_DRM_XCC", false))
+                             ? 1 : pdev->info.ip[AMD_IP_COMPUTE].num_queues,
             .timestampValidBits = 64,
             .minImageTransferGranularity = (VkExtent3D){1, 1, 1},
          };
