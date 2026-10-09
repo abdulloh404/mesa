@@ -117,6 +117,27 @@ int etna_gpu_get_param(struct etna_gpu *gpu, enum etna_param_id param,
 		uint64_t *value);
 struct etna_core_info *etna_gpu_get_core_info(struct etna_gpu *gpu);
 
+#define ETNA_CLOCK_RECORD_BUSY 0x4
+
+struct etna_clock_record {
+	uint64_t begin_ns;
+	uint64_t end_ns;
+	uint64_t rate;
+	uint64_t seq;
+	uint32_t flags;
+	uint32_t pad;
+};
+
+struct etna_clock_history {
+	uint64_t since_seq;
+	uint32_t count;
+	uint64_t last_seq;
+	struct etna_clock_record *records;
+};
+
+int etna_gpu_get_clock_history(struct etna_gpu *gpu,
+		struct etna_clock_history *history);
+
 
 /* pipe functions:
  */

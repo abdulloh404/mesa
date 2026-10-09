@@ -408,3 +408,33 @@ struct etna_core_info *etna_gpu_get_core_info(struct etna_gpu *gpu)
 {
 	return &gpu->info;
 }
+
+static_assert(sizeof(struct etna_clock_record) ==
+	      sizeof(struct drm_etnaviv_clock_record),
+	      "etna_clock_record must match the uapi");
+static_assert(ETNA_CLOCK_RECORD_BUSY == ETNA_CLOCK_BUSY,
+	      "ETNA_CLOCK_RECORD_BUSY must match the uapi");
+
+int etna_gpu_get_clock_history(struct etna_gpu *gpu,
+		struct etna_clock_history *history)
+{
+	struct etna_device *dev = gpu->dev;
+	struct drm_etnaviv_clock_history req = {
+		.pipe = gpu->core,
+		.since_seq = history->since_seq,
+		.count = history->count,
+		.record_size = sizeof(struct drm_etnaviv_clock_record),
+		.records = (uintptr_t)history->records,
+	};
+	int ret;
+
+	ret = drmCommandWriteRead(dev->fd, DRM_ETNAVIV_CLOCK_HISTORY, &req,
+				  sizeof(req));
+	if (ret)
+		return ret;
+
+	history->count = req.count;
+	history->last_seq = req.last_seq;
+
+	return 0;
+}
