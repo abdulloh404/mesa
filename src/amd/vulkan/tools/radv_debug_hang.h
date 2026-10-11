@@ -39,6 +39,11 @@ struct radv_trace_point_set {
    uint64_t layout;
    uint64_t dynamic_offset_start;
 };
+struct radv_trace_point_heap {
+   uint64_t original_address;
+   uint64_t copied_offset;
+   uint64_t size;
+};
 
 struct radv_trace_data {
    uint32_t primary_id;
@@ -48,9 +53,9 @@ struct radv_trace_data {
    uint64_t vertex_descriptors;
    uint64_t vertex_prolog;
    uint64_t ps_epilog;
+   struct radv_trace_point_heap descriptor_heaps[RADV_MAX_HEAPS];
    struct radv_trace_point_set sets[MAX_SETS];
    uint32_t dynamic_buffers[4 * MAX_DYNAMIC_BUFFERS];
-   uint64_t descriptor_heaps[RADV_MAX_HEAPS];
    VkDispatchIndirectCommand indirect_dispatch;
 };
 

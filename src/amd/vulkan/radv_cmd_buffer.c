@@ -1509,6 +1509,7 @@ radv_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer, UNUSED VkCommandB
    memset(&cmd_buffer->queue_state, 0, sizeof(cmd_buffer->queue_state));
    memset(&cmd_buffer->state, 0, sizeof(cmd_buffer->state));
    device->trace_descriptor_buffer_current = 0;
+   device->trace_descriptor_heap_current = 0;
 
    for (unsigned i = 0; i < ARRAY_SIZE(cmd_buffer->linear_suballocators); i++) {
       if (cmd_buffer->linear_suballocators[i].bo)
@@ -2376,16 +2377,23 @@ radv_save_descriptor_heaps(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoi
 {
    struct radv_descriptor_state *descriptors_state = radv_get_descriptors_state(cmd_buffer, bind_point);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   struct radv_trace_point_heap data[RADV_MAX_HEAPS] = {0};
    uint64_t va;
    va = radv_buffer_get_va(device->trace_bo) + offsetof(struct radv_trace_data, descriptor_heaps);
-   uint32_t data[RADV_MAX_HEAPS * 2] = {0};
 
    u_foreach_bit (i, descriptors_state->valid_heaps) {
-      data[i * 2] = (uint64_t)(uintptr_t)cmd_buffer->descriptor_heaps[i];
-      data[i * 2 + 1] = (uint64_t)(uintptr_t)cmd_buffer->descriptor_heaps[i] >> 32;
+      data[i].original_address = (uint64_t)(uintptr_t)cmd_buffer->descriptor_heaps[i];
+      data[i].copied_offset = device->trace_descriptor_heap_current;
+      data[i].size = (uint64_t)(uintptr_t)cmd_buffer->descriptor_heaps_size[i];
+
+      radv_cp_dma_copy_memory(cmd_buffer,
+                              data[i].original_address,
+                              device->trace_descriptor_heap_bo->va + data[i].copied_offset,
+                              data[i].size);
+      device->trace_descriptor_heap_current += data[i].size;
    }
 
-   radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va, RADV_MAX_HEAPS * 2, (uint32_t*)data, false);
+   radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va, (sizeof(data) + sizeof(uint32_t) - 1) / sizeof(uint32_t), (uint32_t*)data, false);
 }
 
 static void
@@ -18341,12 +18349,13 @@ radv_CmdSetDepthClampRangeEXT(VkCommandBuffer commandBuffer, VkDepthClampModeEXT
 
 /* VK_EXT_descriptor_heap */
 static void
-radv_bind_descriptor_heap(struct radv_cmd_buffer *cmd_buffer, uint32_t idx, uint64_t addr,
+radv_bind_descriptor_heap(struct radv_cmd_buffer *cmd_buffer, uint32_t idx, VkDeviceAddressRangeEXT range,
                           VkPipelineBindPoint bind_point)
 {
    struct radv_descriptor_state *descriptors_state = radv_get_descriptors_state(cmd_buffer, bind_point);
 
-   cmd_buffer->descriptor_heaps[idx] = addr;
+   cmd_buffer->descriptor_heaps[idx] = range.address;
+   cmd_buffer->descriptor_heaps_size[idx] = range.size;
 
    descriptors_state->valid_heaps |= (1u << idx); /* active heaps */
    descriptors_state->dirty_heaps |= (1u << idx);
@@ -18357,11 +18366,11 @@ radv_CmdBindSamplerHeapEXT(VkCommandBuffer commandBuffer, const VkBindHeapInfoEX
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
 
-   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_SAMPLER, pBindInfo->heapRange.address,
+   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_SAMPLER, pBindInfo->heapRange,
                              VK_PIPELINE_BIND_POINT_COMPUTE);
-   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_SAMPLER, pBindInfo->heapRange.address,
+   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_SAMPLER, pBindInfo->heapRange,
                              VK_PIPELINE_BIND_POINT_GRAPHICS);
-   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_SAMPLER, pBindInfo->heapRange.address,
+   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_SAMPLER, pBindInfo->heapRange,
                              VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
 }
 
@@ -18370,11 +18379,11 @@ radv_CmdBindResourceHeapEXT(VkCommandBuffer commandBuffer, const VkBindHeapInfoE
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
 
-   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_RESOURCE, pBindInfo->heapRange.address,
+   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_RESOURCE, pBindInfo->heapRange,
                              VK_PIPELINE_BIND_POINT_COMPUTE);
-   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_RESOURCE, pBindInfo->heapRange.address,
+   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_RESOURCE, pBindInfo->heapRange,
                              VK_PIPELINE_BIND_POINT_GRAPHICS);
-   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_RESOURCE, pBindInfo->heapRange.address,
+   radv_bind_descriptor_heap(cmd_buffer, RADV_HEAP_RESOURCE, pBindInfo->heapRange,
                              VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
 }
 

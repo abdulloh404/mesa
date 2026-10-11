@@ -16,6 +16,7 @@
 #include "radv_entrypoints.h"
 #include "radv_instance.h"
 #include "radv_physical_device.h"
+#include "tools/radv_debug_hang.h"
 
 #include "vk_common_entrypoints.h"
 #include "vk_debug_utils.h"
@@ -170,6 +171,18 @@ radv_BindBufferMemory2(VkDevice _device, uint32_t bindInfoCount, const VkBindBuf
       buffer->bo = mem->bo;
       buffer->vk.device_address = radv_buffer_get_va(mem->bo) + pBindInfos[i].memoryOffset;
       buffer->range = reqs.memoryRequirements.size;
+
+      if (radv_device_fault_detection_enabled(device) && (buffer->vk.usage & VK_BUFFER_USAGE_2_DESCRIPTOR_HEAP_BIT_EXT)) {
+         /* Uninitialized memory messes up descriptor heap dump, so zero it here. */
+         void *data;
+         if (mem->vk.host_ptr)
+            data = mem->vk.host_ptr;
+         else
+            data = device->ws->buffer_map(device->ws, mem->bo, false, NULL);
+
+         if (data)
+            memset((uint8_t*)data + pBindInfos[i].memoryOffset , 0, buffer->range);
+      }
 
       radv_rmv_log_buffer_bind(device, pBindInfos[i].buffer);
 
