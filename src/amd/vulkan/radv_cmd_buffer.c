@@ -2340,11 +2340,10 @@ radv_save_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bi
 {
    struct radv_descriptor_state *descriptors_state = radv_get_descriptors_state(cmd_buffer, bind_point);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   uint32_t data[MAX_SETS * 2] = {0};
-   uint32_t data_set_layout[MAX_SETS * 2] = {0};
-   uint64_t va, va_layouts;
-   va = radv_buffer_get_va(device->trace_bo) + offsetof(struct radv_trace_data, descriptor_sets);
-   va_layouts = radv_buffer_get_va(device->trace_bo) + offsetof(struct radv_trace_data, descriptor_sets_layout);
+   struct radv_trace_point_set data[MAX_SETS] = {0};
+   uint64_t va, va_dyn;
+   va = radv_buffer_get_va(device->trace_bo) + offsetof(struct radv_trace_data, sets);
+   va_dyn = radv_buffer_get_va(device->trace_bo) + offsetof(struct radv_trace_data, dynamic_buffers);
 
    u_foreach_bit (i, descriptors_state->valid) {
       struct radv_descriptor_set *set = descriptors_state->sets[i];
@@ -2353,13 +2352,11 @@ radv_save_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bi
       struct radv_descriptor_set_layout *desc_layout = descriptors_state->descriptor_set_layouts[i];
 
       if (set) {
-         data[i * 2] = (uint64_t)(uintptr_t)set;
-         data[i * 2 + 1] = (uint64_t)(uintptr_t)set >> 32;
+         data[i].set = (uint64_t)(uintptr_t)set;
+         data[i].dynamic_offset_start = descriptors_state->dynamic_descriptors_offsets[i];
       } else if (desc_buff && desc_layout && desc_layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
-         data[i * 2] = (uint64_t)device->trace_descriptor_buffer_current;
-         data[i * 2 + 1] = (uint64_t)device->trace_descriptor_buffer_current >> 32;
-         data_set_layout[i * 2] = (uint64_t)(uintptr_t)desc_layout;
-         data_set_layout[i * 2 + 1] = (uint64_t)(uintptr_t)desc_layout >> 32;
+         data[i].set = (uint64_t)device->trace_descriptor_buffer_current;
+         data[i].layout = (uint64_t)(uintptr_t)desc_layout;
 
          uint32_t size = desc_layout->size;
          radv_cp_dma_copy_memory(cmd_buffer,
@@ -2370,8 +2367,8 @@ radv_save_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bi
       }
    }
 
-   radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va, MAX_SETS * 2, data, false);
-   radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va_layouts, MAX_SETS * 2, data_set_layout, false);
+   radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va, (sizeof(data) + sizeof(uint32_t) - 1) / sizeof(uint32_t), (uint32_t*)data, false);
+   radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va_dyn, MAX_DYNAMIC_BUFFERS * 4, descriptors_state->dynamic_buffers, false);
 }
 
 ALWAYS_INLINE static void

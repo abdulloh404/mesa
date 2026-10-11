@@ -356,6 +356,7 @@ radv_dump_combined_image_sampler_descriptor(enum amd_gfx_level gfx_level, enum r
 static void
 radv_dump_descriptor_buffers(const struct radv_device *device,
                              const uint32_t *descriptor_buffer,
+                             const uint32_t *dynamic_buffers,
                              const struct radv_descriptor_set_layout *layout,
                              unsigned id, FILE *f)
 {
@@ -366,7 +367,15 @@ radv_dump_descriptor_buffers(const struct radv_device *device,
    for (i = 0; i < layout->binding_count; i++) {
       const uint32_t *desc = descriptor_buffer + layout->binding[i].offset / 4;
 
-      fprintf(f, "(set=%u binding=%u offset=0x%x) ", id, i, layout->binding[i].offset);
+      switch (layout->binding[i].type) {
+      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+         fprintf(f, "dynamic(set=%u binding=%u offset=0x%x) ", id, i, 4*layout->binding[i].dynamic_offset_offset);
+         break;
+      default:
+         fprintf(f, "regular(set=%u binding=%u offset=0x%x) ", id, i, layout->binding[i].offset);
+         break;
+      }
 
       switch (layout->binding[i].type) {
       case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
@@ -376,6 +385,13 @@ radv_dump_descriptor_buffers(const struct radv_device *device,
       case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
       case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
          radv_dump_buffer_descriptor(gfx_level, family, desc, true, f);
+         break;
+      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+         if (dynamic_buffers) {
+            const uint32_t *dyn_desc = dynamic_buffers + 4 * layout->binding[i].dynamic_offset_offset;
+            radv_dump_buffer_descriptor(gfx_level, family, dyn_desc, false, f);
+         }
          break;
       case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
       case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
@@ -388,8 +404,6 @@ radv_dump_descriptor_buffers(const struct radv_device *device,
       case VK_DESCRIPTOR_TYPE_SAMPLER:
          radv_dump_sampler_descriptor(gfx_level, family, desc, f);
          break;
-      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
-      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
       case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
       case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
          /* todo */
@@ -404,12 +418,15 @@ radv_dump_descriptor_buffers(const struct radv_device *device,
 }
 
 static void
-radv_dump_descriptor_set(const struct radv_device *device, const struct radv_descriptor_set *set, unsigned id, FILE *f)
+radv_dump_descriptor_set(const struct radv_device *device,
+                         const struct radv_descriptor_set *set,
+                         const uint32_t *dynamic_buffers,
+                         unsigned id, FILE *f)
 {
    if (!set)
       return;
 
-   radv_dump_descriptor_buffers(device, set->header.mapped_ptr, set->header.layout, id, f);
+   radv_dump_descriptor_buffers(device, set->header.mapped_ptr, dynamic_buffers, set->header.layout, id, f);
 }
 
 static void
@@ -418,7 +435,7 @@ radv_dump_descriptor_buffer(const struct radv_device *device, void *descriptor_b
    if (!descriptor_buffer || !layout)
       return;
 
-   radv_dump_descriptor_buffers(device, descriptor_buffer, layout, id, f);
+   radv_dump_descriptor_buffers(device, descriptor_buffer, NULL, layout, id, f);
 }
 
 
@@ -429,14 +446,17 @@ radv_dump_descriptors(struct radv_device *device, FILE *f)
 
    fprintf(f, "Descriptors:\n");
    for (i = 0; i < MAX_SETS; i++) {
-      struct radv_descriptor_set_layout *layout = (struct radv_descriptor_set_layout *)(uintptr_t)device->trace_data->descriptor_sets_layout[i];
+      struct radv_descriptor_set_layout *layout = (struct radv_descriptor_set_layout *)(uintptr_t)device->trace_data->sets[i].layout;
       if (layout && layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
-         uintptr_t offset = (uintptr_t)device->trace_data->descriptor_sets[i];
+         uintptr_t offset = (uintptr_t)device->trace_data->sets[i].set;
          uintptr_t descriptor_buffer = (uintptr_t)device->trace_descriptor_buffer + offset;
          radv_dump_descriptor_buffer(device, (void*)descriptor_buffer, layout, i, f);
       } else {
-         struct radv_descriptor_set *set = (struct radv_descriptor_set *)(uintptr_t)device->trace_data->descriptor_sets[i];
-         radv_dump_descriptor_set(device, set, i, f);
+         struct radv_descriptor_set *set = (struct radv_descriptor_set *)(uintptr_t)device->trace_data->sets[i].set;
+         uint64_t dynamic_offset = device->trace_data->sets[i].dynamic_offset_start;
+         const uint32_t *dyn = (dynamic_offset < MAX_DYNAMIC_BUFFERS) ?
+                                 &device->trace_data->dynamic_buffers[dynamic_offset * 4] : NULL;
+         radv_dump_descriptor_set(device, set, dyn, i, f);
       }
    }
 }
