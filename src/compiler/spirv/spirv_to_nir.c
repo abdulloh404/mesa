@@ -6429,12 +6429,16 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpImageQuerySizeLod:
    case SpvOpImageQuerySize: {
       struct vtn_type *image_type = vtn_get_value_type(b, w[3]);
-      vtn_assert(image_type->base_type == vtn_base_type_image);
-      if (glsl_type_is_image(image_type->glsl_image)) {
-         vtn_handle_image(b, opcode, w, count);
-      } else {
-         vtn_assert(glsl_type_is_texture(image_type->glsl_image));
+      if (image_type->base_type == vtn_base_type_sampled_image) {
          vtn_handle_texture(b, opcode, w, count);
+      } else {
+         vtn_assert(image_type->base_type == vtn_base_type_image);
+         if (glsl_type_is_image(image_type->glsl_image)) {
+            vtn_handle_image(b, opcode, w, count);
+         } else {
+            vtn_assert(glsl_type_is_texture(image_type->glsl_image));
+            vtn_handle_texture(b, opcode, w, count);
+         }
       }
       break;
    }
