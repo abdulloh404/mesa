@@ -106,15 +106,18 @@ read_subroutines(struct blob_reader *metadata, struct gl_shader_program *prog)
 static void
 write_buffer_block(struct blob *metadata, struct gl_uniform_block *b)
 {
-   blob_write_string(metadata, b->name.string);
+   blob_write_string(metadata, b->name.string ?
+                               b->name.string : "");
    blob_write_uint32(metadata, b->NumUniforms);
    blob_write_uint32(metadata, b->Binding);
    blob_write_uint32(metadata, b->UniformBufferSize);
    blob_write_uint32(metadata, b->stageref);
 
    for (unsigned j = 0; j < b->NumUniforms; j++) {
-      blob_write_string(metadata, b->Uniforms[j].Name);
-      blob_write_string(metadata, b->Uniforms[j].IndexName);
+      blob_write_string(metadata, b->Uniforms[j].Name ?
+                                  b->Uniforms[j].Name : "");
+      blob_write_string(metadata, b->Uniforms[j].IndexName ?
+                                  b->Uniforms[j].IndexName : "");
       encode_type_to_blob(metadata, b->Uniforms[j].Type);
       blob_write_uint32(metadata, b->Uniforms[j].Offset);
    }
