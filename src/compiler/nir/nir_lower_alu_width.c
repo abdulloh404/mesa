@@ -227,19 +227,16 @@ lower_alu_instr_width(nir_builder *b, nir_instr *instr, void *_data)
    case name##16:                          \
       return lower_reduction(alu, chan, merge, b, true);
 
+   /* We don't need to scalarize these ops, they're the ones generated to
+    * group up outputs into a value that can be SSAed.
+    */
+   if (nir_op_is_vec(alu->op))
+      return NULL;
+
    switch (alu->op) {
-   case nir_op_vec16:
-   case nir_op_vec8:
-   case nir_op_vec5:
-   case nir_op_vec4:
-   case nir_op_vec3:
-   case nir_op_vec2:
    case nir_op_cube_amd:
    case nir_op_uadd_with_carry_out:
    case nir_op_usub_with_borrow_out:
-      /* We don't need to scalarize these ops, they're the ones generated to
-       * group up outputs into a value that can be SSAed.
-       */
       return NULL;
 
    case nir_op_pack_half_2x16: {
