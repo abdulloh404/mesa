@@ -97,6 +97,10 @@ opt_shrink_store_instr(nir_builder *b, nir_intrinsic_instr *instr, bool shrink_i
    /* Don't trim down to an invalid number of components, though. */
    unsigned last_bit = nir_round_up_components(util_last_bit(write_mask));
 
+   if (b->shader->options->avoid_npot_gt5_vec &&
+       last_bit > 5 && !util_is_power_of_two_nonzero(last_bit))
+      last_bit = util_next_power_of_two(last_bit);
+
    if (last_bit < instr->num_components) {
       nir_def *def = nir_trim_vector(b, instr->src[0].ssa, last_bit);
       nir_src_rewrite(&instr->src[0], def);

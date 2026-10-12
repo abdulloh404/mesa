@@ -225,6 +225,10 @@ create_smaller_vec(nir_builder *b, nir_alu_instr *vec, nir_component_mask_t mask
    if (!nir_num_components_valid(num_components))
       return false;
 
+   if (b->shader->options->avoid_npot_gt5_vec &&
+       num_components > 5 && !util_is_power_of_two_nonzero(num_components))
+      return false;
+
    /* return if no component was removed */
    if (num_components == def->num_components)
       return false;
@@ -353,8 +357,14 @@ opt_shrink_vectors_alu(nir_builder *b, nir_alu_instr *instr)
 
    unsigned rounded = nir_round_up_components(num_components);
    assert(rounded <= def->num_components);
+   if (b->shader->options->avoid_npot_gt5_vec &&
+       rounded > 5 && !util_is_power_of_two_nonzero(rounded))
+      rounded = util_next_power_of_two(rounded);
+
    if (rounded < def->num_components)
       progress = true;
+   else
+      return progress;
 
    /* update dest */
    def->num_components = rounded;
@@ -426,7 +436,7 @@ opt_shrink_vectors_tex(nir_builder *b, nir_tex_instr *tex)
 }
 
 static bool
-opt_shrink_vectors_load_const(nir_load_const_instr *instr)
+opt_shrink_vectors_load_const(nir_builder *b, nir_load_const_instr *instr)
 {
    nir_def *def = &instr->def;
 
@@ -475,8 +485,14 @@ opt_shrink_vectors_load_const(nir_load_const_instr *instr)
 
    unsigned rounded = nir_round_up_components(num_components);
    assert(rounded <= def->num_components);
+   if (b->shader->options->avoid_npot_gt5_vec &&
+       rounded > 5 && !util_is_power_of_two_nonzero(rounded))
+      rounded = util_next_power_of_two(rounded);
+
    if (rounded < def->num_components)
       progress = true;
+   else
+      return progress;
 
    def->num_components = rounded;
 
@@ -598,7 +614,7 @@ opt_shrink_vectors_instr(nir_builder *b, nir_instr *instr, bool shrink_start)
                                           shrink_start);
 
    case nir_instr_type_load_const:
-      return opt_shrink_vectors_load_const(nir_instr_as_load_const(instr));
+      return opt_shrink_vectors_load_const(b, nir_instr_as_load_const(instr));
 
    case nir_instr_type_undef:
       return opt_shrink_vectors_ssa_undef(nir_instr_as_undef(instr));
