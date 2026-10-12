@@ -93,9 +93,9 @@ class Opcode(object):
       assert isinstance(const_expr, str)
       assert len(input_sizes) == len(input_types)
       assert len(input_sizes) == 2 or "associative" not in algebraic_properties
-      assert 0 <= output_size <= 5 or (output_size == 8) or (output_size == 16)
+      assert 0 <= output_size <= 16
       for size in input_sizes:
-         assert 0 <= size <= 5 or (size == 8) or (size == 16)
+         assert 0 <= size <= 16
          if output_size != 0:
             assert size != 0
       self.name = name
@@ -1394,7 +1394,7 @@ dst = (base & ~mask) | ((insert << offset) & mask);
 """)
 
 # Combines the first component of each input to make a vector.
-for i in [2, 3, 4, 5, 8, 16]:
+for i in range(2, 17):
    expr = ""
    for j in range(i):
       swizzle = "xyzwefghijklmnop"[j]
