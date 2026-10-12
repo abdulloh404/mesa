@@ -1096,13 +1096,6 @@ if (!isnormal(dst))
 
 binop("fcopysign_pco", tfloat, "", "bit_size == 64 ? copysign(src0, src1) : copysignf(src0, src1)")
 
-binop_horiz("vec2", 2, tuint, 1, tuint, 1, tuint, """
-dst.x = src0.x;
-dst.y = src1.x;
-""", description = """
-Combines the first component of each input to make a 2-component vector.
-""")
-
 def extract_insert_op(name, ty, expr):
    if name.endswith("16"):
      width = 16
@@ -1367,14 +1360,6 @@ dst.z = msad(src0.x, src >> 16, src2.z);
 dst.w = msad(src0.x, src >> 24, src2.w);
 """)
 
-# Combines the first component of each input to make a 3-component vector.
-
-triop_horiz("vec3", 3, 1, 1, 1, """
-dst.x = src0.x;
-dst.y = src1.x;
-dst.z = src2.x;
-""")
-
 def quadop_horiz(name, output_size, src1_size, src2_size, src3_size,
                  src4_size, const_expr):
    opcode(name, output_size, tuint,
@@ -1408,56 +1393,13 @@ unsigned mask = ((1ull << bits) - 1) << offset;
 dst = (base & ~mask) | ((insert << offset) & mask);
 """)
 
-quadop_horiz("vec4", 4, 1, 1, 1, 1, """
-dst.x = src0.x;
-dst.y = src1.x;
-dst.z = src2.x;
-dst.w = src3.x;
-""")
-
-opcode("vec5", 5, tuint,
-       [1] * 5, [tuint] * 5,
-       False, "", """
-dst.x = src0.x;
-dst.y = src1.x;
-dst.z = src2.x;
-dst.w = src3.x;
-dst.e = src4.x;
-""")
-
-opcode("vec8", 8, tuint,
-       [1] * 8, [tuint] * 8,
-       False, "", """
-dst.x = src0.x;
-dst.y = src1.x;
-dst.z = src2.x;
-dst.w = src3.x;
-dst.e = src4.x;
-dst.f = src5.x;
-dst.g = src6.x;
-dst.h = src7.x;
-""")
-
-opcode("vec16", 16, tuint,
-       [1] * 16, [tuint] * 16,
-       False, "", """
-dst.x = src0.x;
-dst.y = src1.x;
-dst.z = src2.x;
-dst.w = src3.x;
-dst.e = src4.x;
-dst.f = src5.x;
-dst.g = src6.x;
-dst.h = src7.x;
-dst.i = src8.x;
-dst.j = src9.x;
-dst.k = src10.x;
-dst.l = src11.x;
-dst.m = src12.x;
-dst.n = src13.x;
-dst.o = src14.x;
-dst.p = src15.x;
-""")
+# Combines the first component of each input to make a vector.
+for i in [2, 3, 4, 5, 8, 16]:
+   expr = ""
+   for j in range(i):
+      swizzle = "xyzwefghijklmnop"[j]
+      expr += f"dst.{swizzle} = src{j}.x;\n"
+   opcode(f"vec{i}", i, tuint, [1] * i, [tuint] * i, False, "", expr)
 
 # An integer multiply instruction for address calculation.  This is
 # similar to imul, except that the results are undefined in case of
