@@ -3135,10 +3135,7 @@ get_max_format_scale(const struct isl_device *isl_dev,
           phys_lod1_w * surf_fmtl->bpb % max_bpb)
          continue;
 
-      if (x * surf_fmtl->bpb % max_bpb)
-         continue;
-
-      if (info->tile_x_sa * surf_fmtl->bpb % max_bpb)
+      if ((info->tile_x_sa + x) * surf_fmtl->bpb % max_bpb)
          continue;
 
       if (width * surf_fmtl->bpb % max_bpb) {
@@ -3194,7 +3191,7 @@ get_max_format_scale(const struct isl_device *isl_dev,
 static void
 format_scale_copy(const struct isl_device *isl_dev,
                   struct blorp_surface_info *info,
-                  uint32_t *x, uint32_t *width, int scale)
+                  uint32_t *x, uint32_t *y, uint32_t *width, int scale)
 {
    blorp_surf_convert_to_single_slice(isl_dev, info);
 
@@ -3267,7 +3264,14 @@ format_scale_copy(const struct isl_device *isl_dev,
 
    assert(ok);
 
-   info->tile_x_sa /= scale;
+   /* Rather than updating the X/Y offset for the final tiling, fold them into
+    * the copy coordinates and allow the retiling shader to determine it.
+    */
+   *x += info->tile_x_sa;
+   *y += info->tile_y_sa;
+   info->tile_x_sa = 0;
+   info->tile_y_sa = 0;
+
    *x /= scale;
    *width = DIV_ROUND_UP(*width, scale);
 }
@@ -3391,15 +3395,15 @@ blorp_blit_copy(struct blorp_batch *batch,
                            dst_fmtl->bpb * max_fmt_scale_dst);
 
    if (src_fmtl->bpb < copy_fmt_bpb) {
-      format_scale_copy(isl_dev, &params.src, &src_x, &src_width,
+      format_scale_copy(isl_dev, &params.src, &src_x, &src_y, &src_width,
                         copy_fmt_bpb / src_fmtl->bpb);
-      key.need_src_offset = true;
+      key.need_src_offset = false;
    }
 
    if (dst_fmtl->bpb < copy_fmt_bpb) {
-      format_scale_copy(isl_dev, &params.dst, &dst_x, &dst_width,
+      format_scale_copy(isl_dev, &params.dst, &dst_x, &dst_y, &dst_width,
                         copy_fmt_bpb / dst_fmtl->bpb);
-      key.need_dst_offset = true;
+      key.need_dst_offset = false;
    }
 
    assert(src_width == dst_width);
