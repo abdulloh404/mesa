@@ -95,6 +95,14 @@ struct llvmpipe_resource
     */
    void *tex_data;
 
+   /**
+    * Damage region supplied by application merged into one rectangle
+    * converted to llvmpipe's top-left coordinate system, and clamped to the resource bounds.
+    * Variable use_damage to check if damage region restricts rendering.
+    */
+   struct pipe_box damage;
+   bool use_damage;
+
    BITSET_WORD *residency;
 
    /**

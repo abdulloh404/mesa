@@ -820,6 +820,35 @@ lp_setup_set_scissors(struct lp_setup_context *setup,
    setup->dirty |= LP_SETUP_NEW_SCISSOR;
 }
 
+/**
+ * Converts the damage pipe_box into an inclusive u_rect for clipping,
+ * while NULL disables damage clipping.
+ * Compares the new rectangle with existing one so LP_SETUP_NEW_SCISSOR is set
+ * only when the damage state changes.
+ */
+static void
+lp_setup_set_damage(struct lp_setup_context *setup,
+                    const struct pipe_box *damage)
+{
+   struct u_rect rect = {0};
+   const bool use_damage = damage != NULL;
+
+   if (use_damage) {
+      rect.x0 = damage->x;
+      rect.x1 = damage->x + damage->width - 1;
+      rect.y0 = damage->y;
+      rect.y1 = damage->y + damage->height - 1;
+   }
+
+   if (setup->use_damage == use_damage &&
+       (!use_damage || memcmp(&setup->damage, &rect, sizeof(rect)) == 0))
+      return;
+
+   setup->use_damage = use_damage;
+   setup->damage = rect;
+   setup->dirty |= LP_SETUP_NEW_SCISSOR;
+}
+
 
 void
 lp_setup_set_sample_mask(struct lp_setup_context *setup,
@@ -1222,6 +1251,10 @@ try_update_scene_state(struct lp_setup_context *setup)
             u_rect_possible_intersection(&setup->scissors[i],
                                          &setup->draw_regions[i]);
          }
+         if (setup->use_damage) {
+            u_rect_possible_intersection(&setup->damage,
+                                         &setup->draw_regions[i]);
+         }
       }
       if (setup->permit_linear_rasterizer) {
          /* NOTE: this only takes first vp into account. */
@@ -1282,6 +1315,22 @@ lp_setup_update_state(struct lp_setup_context *setup,
       if (lp->setup->dirty) {
          llvmpipe_update_setup(lp);
       }
+
+      /*
+       * Damage can be changed between frames when other rendering state
+       * remains unchanged.
+       * llvmpipe_update_derived() is gated by lp->dirty so it might not be
+       * processed.
+       * Check runs on every draw, while lp_setup_set_damage() avoids
+       * unnecessary state updates when rectangle is unchanged.
+       */
+      const struct pipe_resource *cbuf0 = lp->framebuffer.nr_cbufs > 0 ?
+         lp->framebuffer.cbufs[0].texture : NULL;
+      const struct llvmpipe_resource *lpr =
+         cbuf0 ? llvmpipe_resource_const(cbuf0) : NULL;
+
+      lp_setup_set_damage(setup,
+                          lpr && lpr->use_damage ? &lpr->damage : NULL);
 
       assert(setup->setup.variant);
 
