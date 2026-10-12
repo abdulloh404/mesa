@@ -31,10 +31,28 @@
 
 #define TIMESTAMP_NOT_READY UINT64_MAX
 
-static void radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type,
-                              struct radeon_winsys_bo *src_bo, uint64_t src_offset, uint64_t dst_va,
-                              uint32_t src_stride, uint32_t dst_stride, uint32_t count, uint32_t flags,
-                              uint32_t pipeline_stats_mask, uint32_t avail_offset, bool uses_emulated_queries);
+struct query_shader_params {
+   struct radeon_winsys_bo *src_bo;
+   uint64_t src_offset;
+   uint64_t dst_va;
+   uint32_t dst_stride;
+   uint32_t flags;
+   uint32_t avail_offset;
+   union {
+      struct {
+         uint32_t pipeline_stats_mask;
+         bool uses_emulated_queries;
+      };
+      struct {
+         uint32_t enc_feedback_flags;
+         uint32_t src_stride;
+         bool needs_skip;
+      } vid_enc;
+   };
+};
+
+static void radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, uint32_t count,
+                              const struct query_shader_params *params);
 
 static enum ac_barrier_flags
 get_query_flush_bits(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type)
@@ -184,7 +202,7 @@ radv_emit_event_write(const struct radeon_info *info, struct radv_cmd_stream *cs
 static void
 radv_store_availability(nir_builder *b, nir_def *flags, nir_def *dst_va, nir_def *offset, nir_def *value32)
 {
-   nir_push_if(b, nir_test_mask(b, flags, VK_QUERY_RESULT_WITH_AVAILABILITY_BIT));
+   nir_push_if(b, nir_test_mask(b, flags, VK_QUERY_RESULT_WITH_AVAILABILITY_BIT | VK_QUERY_RESULT_WITH_STATUS_BIT_KHR));
 
    nir_push_if(b, nir_test_mask(b, flags, VK_QUERY_RESULT_64_BIT));
 
@@ -443,8 +461,17 @@ radv_copy_occlusion_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_OCCLUSION, pool->bo, first_query * pool->stride, dst_va, pool->stride,
-                     stride, query_count, flags, 0, 0, false);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = 0,
+      .pipeline_stats_mask = 0,
+      .uses_emulated_queries = false,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_OCCLUSION, query_count, &params);
 }
 
 /**
@@ -853,9 +880,17 @@ radv_copy_pipeline_stat_query_result(struct radv_cmd_buffer *cmd_buffer, struct 
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, pool->bo, first_query * pool->stride, dst_va,
-                     pool->stride, stride, query_count, flags, pool->vk.pipeline_statistics,
-                     pool->availability_offset + 4 * first_query, pool->uses_emulated_queries);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = pool->availability_offset + 4 * first_query,
+      .pipeline_stats_mask = pool->vk.pipeline_statistics,
+      .uses_emulated_queries = pool->uses_emulated_queries,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, query_count, &params);
 }
 
 /**
@@ -1096,8 +1131,17 @@ radv_copy_tfb_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT, pool->bo, first_query * pool->stride,
-                     dst_va, pool->stride, stride, query_count, flags, 0, 0, false);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = 0,
+      .pipeline_stats_mask = 0,
+      .uses_emulated_queries = false,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT, query_count, &params);
 }
 
 /**
@@ -1228,8 +1272,17 @@ radv_copy_timestamp_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TIMESTAMP, pool->bo, first_query * pool->stride, dst_va, pool->stride,
-                     stride, query_count, flags, 0, 0, false);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = 0,
+      .pipeline_stats_mask = 0,
+      .uses_emulated_queries = false,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TIMESTAMP, query_count, &params);
 }
 
 /**
@@ -1509,9 +1562,17 @@ radv_copy_pg_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query_
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, pool->bo, first_query * pool->stride, dst_va,
-                     pool->stride, stride, query_count, flags, 0, 0,
-                     pool->uses_emulated_queries && pdev->info.gfx_level < GFX11);
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = 0,
+      .pipeline_stats_mask = 0,
+      .uses_emulated_queries = pool->uses_emulated_queries && pdev->info.gfx_level < GFX11,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, query_count, &params);
 }
 
 /**
@@ -1629,6 +1690,170 @@ build_ms_prim_gen_query_shader()
    return b.shader;
 }
 
+/**
+ * Video encode feedback query
+ */
+static nir_shader *
+build_video_encode_query_shader()
+{
+   /* the shader this builds is roughly
+    *
+    * push constants {
+    *    uint32_t flags;
+    *    uint32_t dst_stride;
+    *    uint32_t enc_feedback_flags;
+    *    uint32_t avail_offset;
+    *    uint32_t needs_skip_and_src_stride;
+    * };
+    *
+    * location(binding = 0) buffer dst_buf;
+    * location(binding = 1) buffer src_buf;
+    *
+    * void main() {
+    *    uint32_t needs_skip = needs_skip_and_src_stride & 1;
+    *    uint32_t src_stride = needs_skip_and_src_stride & ~1u;
+    *    uint64_t src_offset = src_stride * global_id.x;
+    *    uint64_t dst_offset = dst_stride * global_id.x;
+    *    uint32_t *src_data = &src_buf[src_offset];
+    *    uint32_t elem_count = enc_feedback_flags >> 16;
+    *    uint32_t elem_size = flags & VK_QUERY_RESULT_64_BIT ? 8 : 4;
+    *    bool available = src_buf[src_offset + avail_offset];
+    *    if ((flags & VK_QUERY_RESULT_PARTIAL_BIT) || available) {
+    *       uint32_t dst_idx = 0;
+    *       if (enc_feedback_flags & VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BUFFER_OFFSET_BIT_KHR)
+    *          dst_buf[dst_offset + (dst_idx+=elem_size)] = src_data[5];
+    *       if (enc_feedback_flags & VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BYTES_WRITTEN_BIT_KHR)
+    *          dst_buf[dst_offset + (dst_idx+=elem_size)] = src_data[6] - src_data[8];
+    *       if (enc_feedback_flags & VK_VIDEO_ENCODE_FEEDBACK_AVERAGE_QUANTIZATION_BIT_KHR)
+    *          dst_buf[dst_offset + (dst_idx+=elem_size)] = src_data[qp_avg_ctb_offset];
+    *       if (enc_feedback_flags & VK_VIDEO_ENCODE_FEEDBACK_MIN_QUANTIZATION_BIT_KHR)
+    *          dst_buf[dst_offset + (dst_idx+=elem_size)] = src_data[qp_min_ctb_offset];
+    *       if (enc_feedback_flags & VK_VIDEO_ENCODE_FEEDBACK_MAX_QUANTIZATION_BIT_KHR)
+    *          dst_buf[dst_offset + (dst_idx+=elem_size)] = src_data[qp_max_ctb_offset];
+    *       if (enc_feedback_flags & VK_VIDEO_ENCODE_FEEDBACK_INTRA_PIXELS_BIT_KHR)
+    *          dst_buf[dst_offset + (dst_idx+=elem_size)] = src_data[pix_intra_offset];
+    *       if (enc_feedback_flags & VK_VIDEO_ENCODE_FEEDBACK_INTER_PIXELS_BIT_KHR)
+    *          dst_buf[dst_offset + (dst_idx+=elem_size)] = src_data[pix_inter_offset] +
+    *                                                       (needs_skip ? src_data[pix_skip_offset] : 0);
+    *       if (enc_feedback_flags & VK_VIDEO_ENCODE_FEEDBACK_SKIPPED_PIXELS_BIT_KHR)
+    *          dst_buf[dst_offset + (dst_idx+=elem_size)] = src_data[pix_skip_offset];
+    *       if (enc_feedback_flags & VK_VIDEO_ENCODE_FEEDBACK_PICTURE_PARTITION_COUNT_BIT_KHR)
+    *          dst_buf[dst_offset + (dst_idx+=elem_size)] = src_data[12];
+    *    }
+    *
+    *    if (flags & (VK_QUERY_RESULT_WITH_AVAILABILITY_BIT | VK_QUERY_RESULT_WITH_STATUS_BIT_KHR))
+    *       dst_buf[dst_offset + elem_count * elem_size] = available;
+    * }
+    */
+   nir_builder b = radv_meta_nir_init_shader(MESA_SHADER_COMPUTE, "video_encode_feedback_query");
+   b.shader->info.workgroup_size[0] = 64;
+
+   /* Load resources. */
+   nir_def *addrs = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
+   nir_def *src_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0x3));
+   nir_def *dst_va = nir_pack_64_2x32(&b, nir_channels(&b, addrs, 0xc));
+
+   /* Compute global ID. */
+   nir_def *global_id = radv_meta_nir_get_global_ids(&b, 1);
+
+   /* Load params. */
+   nir_def *params = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 16), .range = 32);
+   nir_def *flags = nir_channel(&b, params, 0);
+   nir_def *dst_stride = nir_channel(&b, params, 1);
+   nir_def *enc_feedback_flags = nir_channel(&b, params, 2);
+   nir_def *avail_offset = nir_channel(&b, params, 3);
+   nir_def *needs_skip_and_src_stride = nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 32), .range = 36);
+   nir_def *needs_skip = nir_iand_imm(&b, needs_skip_and_src_stride, 1);
+   nir_def *src_stride = nir_iand_imm(&b, needs_skip_and_src_stride, ~1u);
+   nir_def *elem_count = nir_ushr_imm(&b, enc_feedback_flags, 16);
+   nir_def *result_is_64bit = nir_test_mask(&b, flags, VK_QUERY_RESULT_64_BIT);
+   nir_def *elem_size = nir_bcsel(&b, result_is_64bit, nir_imm_int(&b, 8), nir_imm_int(&b, 4));
+
+   /* Compute src/dst. */
+   nir_def *input_base = nir_imul(&b, global_id, src_stride);
+   nir_def *output_base = nir_imul(&b, dst_stride, global_id);
+
+   nir_variable *available = nir_local_variable_create(b.impl, glsl_bool_type(), "available");
+   nir_def *ready_offset = nir_u2u64(&b, nir_iadd(&b, input_base, avail_offset));
+   nir_store_var(&b, available,
+                 nir_i2b(&b, nir_load_global(&b, 1, 32, nir_iadd(&b, src_va, ready_offset), .align_mul = 4)), 0x1);
+
+   nir_variable *output_offset = nir_local_variable_create(b.impl, glsl_int_type(), "output_offset");
+   nir_store_var(&b, output_offset, output_base, 0x1);
+
+#define LOAD_SRC32(offset)                                                                                             \
+   nir_load_global(&b, 1, 32, nir_iadd(&b, src_va, nir_u2u64(&b, nir_iadd_imm(&b, input_base, (offset)))),             \
+                   .align_mul = 4)
+
+#define LOAD_STAT(field)                                                                                               \
+   LOAD_SRC32(RADV_ENC_FEEDBACK_PARTITION_SIZE * sizeof(uint32_t) + offsetof(rvcn_encode_stats_type_0_t, field))
+
+#define WRITE_FIELD(value32)                                                                                           \
+   do {                                                                                                                \
+      nir_def *cur = nir_load_var(&b, output_offset);                                                                  \
+      nir_push_if(&b, result_is_64bit);                                                                                \
+      nir_store_global(&b, nir_vec2(&b, (value32), nir_imm_int(&b, 0)), nir_iadd(&b, dst_va, nir_u2u64(&b, cur)),      \
+                       .align_mul = 4);                                                                                \
+      nir_push_else(&b, NULL);                                                                                         \
+      nir_store_global(&b, (value32), nir_iadd(&b, dst_va, nir_u2u64(&b, cur)), .align_mul = 4);                       \
+      nir_pop_if(&b, NULL);                                                                                            \
+      nir_store_var(&b, output_offset, nir_iadd(&b, cur, elem_size), 0x1);                                             \
+   } while (0)
+
+   nir_push_if(&b, nir_ior(&b, nir_test_mask(&b, flags, VK_QUERY_RESULT_PARTIAL_BIT), nir_load_var(&b, available)));
+
+   nir_push_if(&b, nir_test_mask(&b, enc_feedback_flags, VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BUFFER_OFFSET_BIT_KHR));
+   WRITE_FIELD(LOAD_SRC32(5 * sizeof(uint32_t)));
+   nir_pop_if(&b, NULL);
+
+   nir_push_if(&b, nir_test_mask(&b, enc_feedback_flags, VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BYTES_WRITTEN_BIT_KHR));
+   WRITE_FIELD(nir_isub(&b, LOAD_SRC32(6 * sizeof(uint32_t)), LOAD_SRC32(8 * sizeof(uint32_t))));
+   nir_pop_if(&b, NULL);
+
+   nir_push_if(&b, nir_test_mask(&b, enc_feedback_flags, VK_VIDEO_ENCODE_FEEDBACK_AVERAGE_QUANTIZATION_BIT_KHR));
+   WRITE_FIELD(LOAD_STAT(qp_avg_ctb));
+   nir_pop_if(&b, NULL);
+
+   nir_push_if(&b, nir_test_mask(&b, enc_feedback_flags, VK_VIDEO_ENCODE_FEEDBACK_MIN_QUANTIZATION_BIT_KHR));
+   WRITE_FIELD(LOAD_STAT(qp_min_ctb));
+   nir_pop_if(&b, NULL);
+
+   nir_push_if(&b, nir_test_mask(&b, enc_feedback_flags, VK_VIDEO_ENCODE_FEEDBACK_MAX_QUANTIZATION_BIT_KHR));
+   WRITE_FIELD(LOAD_STAT(qp_max_ctb));
+   nir_pop_if(&b, NULL);
+
+   nir_push_if(&b, nir_test_mask(&b, enc_feedback_flags, VK_VIDEO_ENCODE_FEEDBACK_INTRA_PIXELS_BIT_KHR));
+   WRITE_FIELD(LOAD_STAT(pix_intra));
+   nir_pop_if(&b, NULL);
+
+   nir_push_if(&b, nir_test_mask(&b, enc_feedback_flags, VK_VIDEO_ENCODE_FEEDBACK_INTER_PIXELS_BIT_KHR));
+   nir_def *inter = LOAD_STAT(pix_inter);
+   nir_def *skip = LOAD_STAT(pix_skip);
+   nir_def *val = nir_iadd(&b, inter, nir_bcsel(&b, nir_i2b(&b, needs_skip), skip, nir_imm_int(&b, 0)));
+   WRITE_FIELD(val);
+   nir_pop_if(&b, NULL);
+
+   nir_push_if(&b, nir_test_mask(&b, enc_feedback_flags, VK_VIDEO_ENCODE_FEEDBACK_SKIPPED_PIXELS_BIT_KHR));
+   WRITE_FIELD(LOAD_STAT(pix_skip));
+   nir_pop_if(&b, NULL);
+
+   nir_push_if(&b, nir_test_mask(&b, enc_feedback_flags, VK_VIDEO_ENCODE_FEEDBACK_PICTURE_PARTITION_COUNT_BIT_KHR));
+   WRITE_FIELD(LOAD_SRC32(12 * sizeof(uint32_t)));
+   nir_pop_if(&b, NULL);
+
+   nir_pop_if(&b, NULL);
+
+#undef WRITE_FIELD
+#undef LOAD_STAT
+#undef LOAD_SRC32
+
+   /* Write availability/status. */
+   radv_store_availability(&b, flags, dst_va, nir_iadd(&b, output_base, nir_imul(&b, elem_count, elem_size)),
+                           nir_b2i32(&b, nir_load_var(&b, available)));
+
+   return b.shader;
+}
+
 static void
 radv_begin_ms_prim_query(struct radv_cmd_buffer *cmd_buffer, uint64_t va)
 {
@@ -1715,9 +1940,17 @@ radv_copy_ms_prim_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_q
          }
       }
 
-      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, pool->bo, first_query * pool->stride, dst_va,
-                        pool->stride, stride, query_count, flags, 1 << 13, pool->availability_offset + 4 * first_query,
-                        false);
+      struct query_shader_params params = {
+         .src_bo = pool->bo,
+         .src_offset = first_query * pool->stride,
+         .dst_va = dst_va,
+         .dst_stride = stride,
+         .flags = flags,
+         .avail_offset = pool->availability_offset + 4 * first_query,
+         .pipeline_stats_mask = 1 << 13,
+         .uses_emulated_queries = false,
+      };
+      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, query_count, &params);
    } else {
       if (flags & VK_QUERY_RESULT_WAIT_BIT) {
          for (unsigned i = 0; i < query_count; i++) {
@@ -1732,9 +1965,62 @@ radv_copy_ms_prim_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_q
          }
       }
 
-      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT, pool->bo, first_query * pool->stride,
-                        dst_va, pool->stride, stride, query_count, flags, 0, 0, false);
+      struct query_shader_params params = {
+         .src_bo = pool->bo,
+         .src_offset = first_query * pool->stride,
+         .dst_va = dst_va,
+         .dst_stride = stride,
+         .flags = flags,
+         .avail_offset = 0,
+         .pipeline_stats_mask = 0,
+         .uses_emulated_queries = false,
+      };
+      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT, query_count, &params);
    }
+}
+
+static void
+radv_copy_video_encode_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query_pool *pool,
+                                    uint32_t first_query, uint32_t query_count, uint64_t dst_va, uint64_t stride,
+                                    VkQueryResultFlags flags)
+{
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   struct radv_cmd_stream *cs = cmd_buffer->cs;
+
+   if (!pool->bo) {
+      assert(pool->vk.query_type == VK_QUERY_TYPE_RESULT_STATUS_ONLY_KHR);
+      STATIC_ASSERT(VK_QUERY_RESULT_STATUS_NOT_READY_KHR == 0);
+      const uint32_t zero[2] = {0, 0};
+      bool is_64bit = flags & VK_QUERY_RESULT_64_BIT;
+
+      for (unsigned i = 0; i < query_count; i++, dst_va += stride)
+         radv_cs_write_data(device, cs, V_371_MICRO_ENGINE, dst_va, is_64bit ? 2 : 1, zero, false);
+      return;
+   }
+
+   const bool write_memory =
+      pdev->info.video_caps.queue[AMD_IP_VCN_ENC].write_memory == AC_VIDEO_WRITE_MEMORY_SUPPORT_FULL;
+   const uint32_t ready_offset = write_memory ? pool->encode_feedback.status_offset : sizeof(uint32_t);
+
+   /* No need to handle WAIT because it happens on a different queue and should be synced with a
+    * semaphore */
+
+   /* The shader hardcodes the statistics offset. */
+   assert(!pool->encode_feedback.statistics_offset ||
+          pool->encode_feedback.statistics_offset == RADV_ENC_FEEDBACK_PARTITION_SIZE * sizeof(uint32_t));
+   struct query_shader_params params = {
+      .src_bo = pool->bo,
+      .src_offset = first_query * pool->stride,
+      .dst_va = dst_va,
+      .dst_stride = stride,
+      .flags = flags,
+      .avail_offset = ready_offset + first_query * pool->stride,
+      .vid_enc.enc_feedback_flags = pool->vk.encode_feedback_flags,
+      .vid_enc.src_stride = pool->stride,
+      .vid_enc.needs_skip = pool->encode_feedback.needs_skip,
+   };
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR, query_count, &params);
 }
 
 static VkResult
@@ -1782,6 +2068,9 @@ get_pipeline(struct radv_device *device, VkQueryType query_type, VkPipeline *pip
    case VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT:
       key = RADV_META_OBJECT_KEY_QUERY_MESH_PRIMS_GEN;
       break;
+   case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR:
+      key = RADV_META_OBJECT_KEY_QUERY_VIDEO_ENCODE;
+      break;
    default:
       UNREACHABLE("invalid query type");
    }
@@ -1813,6 +2102,9 @@ get_pipeline(struct radv_device *device, VkQueryType query_type, VkPipeline *pip
    case VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT:
       cs = build_ms_prim_gen_query_shader();
       break;
+   case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR:
+      cs = build_video_encode_query_shader();
+      break;
    default:
       UNREACHABLE("invalid query type");
    }
@@ -1840,9 +2132,8 @@ get_pipeline(struct radv_device *device, VkQueryType query_type, VkPipeline *pip
 }
 
 static void
-radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, struct radeon_winsys_bo *src_bo,
-                  uint64_t src_offset, uint64_t dst_va, uint32_t src_stride, uint32_t dst_stride, uint32_t count,
-                  uint32_t flags, uint32_t pipeline_stats_mask, uint32_t avail_offset, bool uses_emulated_queries)
+radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, uint32_t count,
+                  const struct query_shader_params *params)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -1860,18 +2151,28 @@ radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, st
 
    radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
 
-   /* Encode the number of elements for easy access by the shader. */
-   pipeline_stats_mask &= (1 << (radv_get_pipelinestat_query_size(device) / 8)) - 1;
-   pipeline_stats_mask |= util_bitcount(pipeline_stats_mask) << 16;
+   const uint32_t avail_offset = params->avail_offset - params->src_offset;
+   const uint64_t src_va = radv_buffer_get_va(params->src_bo) + params->src_offset;
 
-   avail_offset -= src_offset;
-
-   const uint64_t src_va = radv_buffer_get_va(src_bo) + src_offset;
-
-   const uint32_t push_constants[9] = {
-      src_va,     src_va >> 32,        dst_va,       dst_va >> 32,          flags,
-      dst_stride, pipeline_stats_mask, avail_offset, uses_emulated_queries,
+   uint32_t push_constants[9] = {
+      src_va,        src_va >> 32,       params->dst_va, params->dst_va >> 32,
+      params->flags, params->dst_stride, 0,              avail_offset,         0,
    };
+
+   if (query_type == VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR) {
+      assert(params->vid_enc.enc_feedback_flags <= (1 << 16) - 1);
+      push_constants[6] = params->vid_enc.enc_feedback_flags |
+                          (util_bitcount(params->vid_enc.enc_feedback_flags) << 16);
+      push_constants[8] = params->vid_enc.src_stride | params->vid_enc.needs_skip;
+   } else {
+      /* Encode the number of elements for easy access by the shader. */
+      uint32_t pipeline_stats_mask = params->pipeline_stats_mask;
+      pipeline_stats_mask &= (1 << (radv_get_pipelinestat_query_size(device) / 8)) - 1;
+      pipeline_stats_mask |= util_bitcount(pipeline_stats_mask) << 16;
+
+      push_constants[6] = pipeline_stats_mask;
+      push_constants[8] = params->uses_emulated_queries;
+   }
 
    radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push_constants),
                             &push_constants);
@@ -1879,7 +2180,7 @@ radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, st
    /* Make sure VMEM doesn't read stale data. */
    cmd_buffer->state.flush_bits |= AC_BARRIER_INV_VMEM;
 
-   if (flags & VK_QUERY_RESULT_WAIT_BIT)
+   if (params->flags & VK_QUERY_RESULT_WAIT_BIT)
       cmd_buffer->state.flush_bits |= get_query_flush_bits(cmd_buffer, query_type);
 
    /* Make EOP event writes visible to the shader if they arrived. */
@@ -2517,6 +2818,8 @@ radv_GetQueryPoolResults(VkDevice _device, VkQueryPool queryPool, uint32_t first
                WRITE_DEST(src32[12]);
          }
 
+         dest = (char *)data + util_bitcount(pool->vk.encode_feedback_flags) *
+                ((flags & VK_QUERY_RESULT_64_BIT) ? 8 : 4);
          if (flags & VK_QUERY_RESULT_WITH_STATUS_BIT_KHR)
             WRITE_DEST(available);
 
@@ -2588,7 +2891,8 @@ radv_CmdCopyQueryPoolResultsToMemoryKHR(VkCommandBuffer commandBuffer, VkQueryPo
 
    radv_suspend_conditional_rendering(cmd_buffer);
 
-   radv_cs_add_buffer(device->ws, cs->b, pool->bo);
+   if (pool->bo)
+      radv_cs_add_buffer(device->ws, cs->b, pool->bo);
 
    /* Workaround engines that forget to properly specify WAIT_BIT because some driver implicitly
     * synchronizes before query copy.
@@ -2628,6 +2932,10 @@ radv_CmdCopyQueryPoolResultsToMemoryKHR(VkCommandBuffer commandBuffer, VkQueryPo
       break;
    case VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT:
       radv_copy_ms_prim_query_result(cmd_buffer, pool, firstQuery, queryCount, dst_va, stride, queryResultFlags);
+      break;
+   case VK_QUERY_TYPE_RESULT_STATUS_ONLY_KHR:
+   case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR:
+      radv_copy_video_encode_query_result(cmd_buffer, pool, firstQuery, queryCount, dst_va, stride, queryResultFlags);
       break;
    default:
       UNREACHABLE("trying to get results of unhandled query type");
