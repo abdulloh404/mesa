@@ -56,6 +56,25 @@ is_swizzleless_move(nir_alu_instr *instr)
    return true;
 }
 
+static bool
+lower_extract_vec_to_mov(nir_alu_instr *extract)
+{
+   if (!nir_op_is_extract_vec(extract->op) || !nir_src_is_const(extract->src[1].src))
+      return false;
+
+   unsigned index = nir_src_comp_as_uint(extract->src[1].src, extract->src[1].swizzle[0]);
+   unsigned last = nir_op_infos[extract->op].input_sizes[0] - 1;
+   index = MIN2(index, last);
+
+   nir_scalar selected = nir_scalar_resolved(extract->src[0].src.ssa,
+                                             extract->src[0].swizzle[index]);
+   nir_alu_src_rewrite_scalar(&extract->src[0], selected);
+   nir_instr_clear_src(&extract->instr, &extract->src[1].src);
+   extract->op = nir_op_mov;
+
+   return true;
+}
+
 static void
 merge_vec_and_mov(nir_alu_instr *mov, nir_alu_instr *vec)
 {
@@ -148,10 +167,10 @@ copy_prop_instr(nir_instr *instr)
 
    nir_alu_instr *copy = nir_instr_as_alu(instr);
 
+   bool progress = lower_extract_vec_to_mov(copy);
+
    if (!nir_op_is_vec_or_mov(copy->op))
       return false;
-
-   bool progress = false;
 
    nir_foreach_use_including_if_safe(src, &copy->def) {
       if (!nir_src_is_if(src) && nir_src_use_instr(src)->type == nir_instr_type_alu)
