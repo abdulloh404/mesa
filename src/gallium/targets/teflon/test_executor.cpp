@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 #include <filesystem>
 #include <fstream>
+#include <inttypes.h>
 #include <stdio.h>
 #include <type_traits>
 #include <vector>
@@ -22,6 +23,7 @@
 #include "tflite-ref-ops.h"
 
 #include "util/os_misc.h"
+#include "util/os_time.h"
 
 static float
 randf(float min, float max)
@@ -87,6 +89,15 @@ bool
 cache_is_enabled(void)
 {
    return os_get_option("TEFLON_ENABLE_CACHE");
+}
+
+static unsigned
+invoke_count(void)
+{
+   const char *option = os_get_option("TEFLON_TEST_INVOKES");
+   int count = option ? atoi(option) : 1;
+
+   return count > 0 ? count : 1;
 }
 
 void *
@@ -188,7 +199,15 @@ run_model(TfLiteModel *model, enum executor executor, void ***input, size_t *num
    output_cache << cache_dir << "/" << "output-" << 0 << ".data";
 
    if (executor == EXECUTOR_NPU || !cache_is_enabled() || !std::filesystem::exists(output_cache.str())) {
-      EXPECT_EQ(TfLiteInterpreterInvoke(interpreter), kTfLiteOk);
+      unsigned invokes = executor == EXECUTOR_NPU ? invoke_count() : 1;
+
+      for (unsigned i = 0; i < invokes; i++) {
+         int64_t start = os_time_get_nano();
+
+         EXPECT_EQ(TfLiteInterpreterInvoke(interpreter), kTfLiteOk);
+         printf("invoke %u of %u: %" PRId64 " us\n", i + 1, invokes,
+                (os_time_get_nano() - start) / 1000);
+      }
    }
 
    *num_outputs = TfLiteInterpreterGetOutputTensorCount(interpreter);
