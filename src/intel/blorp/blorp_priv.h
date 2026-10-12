@@ -248,6 +248,12 @@ struct blorp_wm_inputs_indirect {
    uint32_t y_offset;
    int forced_layer_or_z;
 };
+   
+struct blorp_wm_inputs_raw_copy {
+   uint64_t src;
+   uint64_t dst;
+   uint32_t blocks;
+};
 
 struct blorp_wm_inputs
 {
@@ -255,6 +261,7 @@ struct blorp_wm_inputs
       struct blorp_wm_inputs_blit blit;
       struct blorp_wm_inputs_clear clear;
       struct blorp_wm_inputs_indirect indirect;
+      struct blorp_wm_inputs_raw_copy raw_copy;
    };
 
    /* Note: Pad out to an integral number of registers when extending, but

@@ -317,6 +317,11 @@ blorp_copy_memory_to_image_indirect(struct blorp_batch *batch,
                                     int layer_count,
                                     int forced_layer_or_z);
 
+void blorp_raw_copy(struct blorp_batch *batch,
+                    uint64_t srcAddr,
+                    uint64_t dstAddr,
+                    uint64_t size);
+
 void
 blorp_fast_clear(struct blorp_batch *batch,
                  const struct blorp_surf *surf,

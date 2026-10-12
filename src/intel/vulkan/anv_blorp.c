@@ -1231,6 +1231,20 @@ copy_memory(struct anv_device *device,
             struct anv_address dst_addr,
             uint64_t size)
 {
+   /* Optimized path is only implemented on the compute queue when 16-byte
+    * aligned and neither address is protected.
+    */
+   bool is_aligned = (src_addr.offset % 16 == 0) && 
+                     (dst_addr.offset % 16 == 0) && (size % 16 == 0);
+   bool is_compute = (batch->flags & BLORP_BATCH_USE_COMPUTE) != 0;
+   bool is_protected = src_addr.protected || dst_addr.protected;
+
+   if(is_aligned && is_compute && !is_protected) {
+      blorp_raw_copy(batch, anv_address_physical(src_addr),
+                     anv_address_physical(dst_addr), size);
+      return;
+   }
+
    struct blorp_address src = {
       .buffer = src_addr.bo,
       .offset = src_addr.offset,

@@ -166,6 +166,11 @@ struct blorp_blit_prog_key
     * destination.  In this case, we need to add the offset to gl_FragCoord.
     */
    bool need_dst_offset;
+
+   /* True if a copy operation will exceed the total GPU cache size and the
+    * shader's store operation should use a non-default cache policy.
+    */
+   bool big_copy;
 };
 #pragma pack(pop)
 
@@ -3759,4 +3764,129 @@ blorp_buffer_copy(struct blorp_batch *batch,
       src_blorp_surf.addr.offset += surf.size_B;
       dst_blorp_surf.addr.offset += surf.size_B;
    }
+}
+
+static nir_shader *
+blorp_build_raw_copy_shader(struct blorp_context *blorp,
+                            void *mem_ctx,
+                            bool big_copy) {
+   nir_builder b;
+   blorp_nir_init_shader(&b, blorp, mem_ctx, MESA_SHADER_COMPUTE, "blorp_raw_copy_cs");
+   ralloc_steal(mem_ctx, b.shader);
+   nir_shader *nir = b.shader;
+
+   nir->info.name = ralloc_strdup(nir, "BLORP-compute-raw-copy");
+
+   nir->info.workgroup_size[0] = 32;
+   nir->info.workgroup_size[1] = 1;
+   nir->info.workgroup_size[2] = 1;
+
+   nir_function_impl *impl = nir_shader_get_entrypoint(nir);
+   b.cursor = nir_after_impl(impl);
+
+   nir_def *global_id = nir_load_global_invocation_id(&b, 32);
+   nir_def *global_idx = nir_channel(&b, global_id, 0);
+
+   nir_def *push_offset = nir_imm_int(&b, 0);
+
+   nir_variable *v_total_blocks = BLORP_CREATE_NIR_INPUT(b.shader, 
+                                                         raw_copy.blocks,
+                                                         glsl_uint_type());
+   nir_def *total_blocks = nir_load_var(&b, v_total_blocks);
+
+   nir_push_if(&b, nir_ult(&b, global_idx, total_blocks));
+   {
+      nir_variable *v_src_base_addr  = BLORP_CREATE_NIR_INPUT(b.shader,
+                                                              raw_copy.src,
+                                                              glsl_uint64_t_type());
+      nir_variable *v_dst_base_addr = BLORP_CREATE_NIR_INPUT(b.shader,
+                                                             raw_copy.dst,
+                                                             glsl_uint64_t_type());
+
+      nir_def *byte_offset = nir_u2u64(&b, nir_imul_imm(&b, global_idx, 16));
+
+      nir_def *src_physical_ptr = nir_iadd(&b,
+                                           nir_load_var(&b,
+                                                        v_src_base_addr),
+                                           byte_offset);
+      nir_def *dst_physical_ptr = nir_iadd(&b, 
+                                           nir_load_var(&b,
+                                                        v_dst_base_addr),
+                                           byte_offset);
+
+      nir_def *raw_data = nir_load_global(&b, 4, 32, src_physical_ptr,
+                                          .align_mul = 16, 
+                                          .align_offset = 0);
+
+      enum gl_access_qualifier flags = ACCESS_RESTRICT;
+      
+      if(big_copy) {
+         flags |= ACCESS_NON_TEMPORAL;
+      }
+
+      nir_store_global(&b, raw_data, dst_physical_ptr, 
+                       .write_mask = 0xf,
+                       .align_mul = 16, 
+                       .align_offset = 0,
+                       .access = flags);
+   }
+   nir_pop_if(&b, NULL);
+
+   nir_validate_shader(nir, "after generating raw copy");
+
+   return nir;
+}
+
+void blorp_raw_copy(struct blorp_batch *batch,
+                    uint64_t src,
+                    uint64_t dst,
+                    uint64_t size) {
+   assert(batch->flags & BLORP_BATCH_USE_COMPUTE);
+
+   struct blorp_params params;
+   blorp_params_init(&params);
+   params.op = BLORP_OP_COPY;
+   params.shader_type = BLORP_SHADER_TYPE_COPY;
+   params.shader_pipeline = BLORP_SHADER_PIPELINE_COMPUTE;
+
+   struct blorp_blit_prog_key key;
+   BLORP_KEY_INIT(key, BLORP_SHADER_TYPE_COPY,
+                  BLORP_SHADER_PIPELINE_COMPUTE);
+
+   if(batch->blorp->isl_dev->info->verx10 >= 300) {
+      key.big_copy = (size > 8388608 /* 8MB */) ? true : false;
+   }
+
+   if (!batch->blorp->lookup_shader(batch, &key, sizeof(key),
+                                    &params.cs_prog_kernel,
+                                    &params.cs_prog_data)) {
+      void *mem_ctx = ralloc_context(NULL);
+      nir_shader *nir = blorp_build_raw_copy_shader(batch->blorp, mem_ctx,
+                                                    key.big_copy);
+
+      const struct blorp_program p = blorp_compile_cs(batch->blorp,
+                                                      mem_ctx,
+                                                      nir, &key,
+                                                      sizeof(key));
+
+      bool result = batch->blorp->upload_shader(batch, MESA_SHADER_COMPUTE,
+                           &key, sizeof(key),
+                           p.kernel, p.kernel_size,
+                           p.prog_data, p.prog_data_size,
+                           &params.cs_prog_kernel, &params.cs_prog_data);
+      assert(result);
+      ralloc_free(mem_ctx);
+   }
+
+   params.wm_inputs.raw_copy.src = src;
+   params.wm_inputs.raw_copy.dst = dst;
+   uint32_t total_blocks = size / 16;
+   params.wm_inputs.raw_copy.blocks = total_blocks;
+
+   params.x0 = 0;
+   params.x1 = total_blocks;
+   params.y0 = 0;
+   params.y1 = 1;
+
+   batch->blorp->exec(batch, &params);
 }
