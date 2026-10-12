@@ -1025,6 +1025,43 @@ llvmpipe_get_mem_file_size(struct pipe_screen *_screen)
 }
 
 /**
+ * Stores the damage region provided by the application
+ * and combines all supplied rectangles into a bounding rectangle.
+ * Converts the y coordinates to match llvmpipe's coordinate system.
+ * Clips the resulting rectangle to the resource dimensions.
+*/
+static void
+llvmpipe_set_damage_region(struct pipe_screen *pscreen,
+                           struct pipe_resource *pres,
+                           unsigned int nrects,
+                           const struct pipe_box *rects)
+{
+   struct llvmpipe_resource *lpr = llvmpipe_resource(pres);
+
+   if (nrects == 0) {
+      lpr->use_damage = false;
+      return;
+   }
+
+   struct pipe_box damage = rects[0];
+   for (unsigned i = 1; i < nrects; i++)
+      u_box_union_2d(&damage, &damage, &rects[i]);
+
+   damage.y = pres->height0 - (damage.y + damage.height);
+
+   struct pipe_box res_area;
+   u_box_origin_2d(pres->width0, pres->height0, &res_area);
+   u_box_intersect_2d(&damage, &damage, &res_area);
+
+   lpr->damage = damage;
+   /* Don't use damage if damage rect is entire surface */
+   lpr->use_damage = !(damage.x == 0 &&
+                       damage.y == 0 &&
+                       damage.width == pres->width0 &&
+                       damage.height == pres->height0);
+}
+
+/**
  * Create a new pipe_screen object
  */
 struct pipe_screen *
@@ -1086,6 +1123,8 @@ llvmpipe_create_screen(struct sw_winsys *winsys)
    screen->num_threads = debug_get_num_option("LP_NUM_THREADS",
                                               screen->num_threads);
    screen->num_threads = MIN2(screen->num_threads, LP_MAX_THREADS);
+
+   screen->base.set_damage_region = llvmpipe_set_damage_region;
 
    for (unsigned i = 0; i < MESA_SHADER_MESH_STAGES; i++)
       screen->base.nir_options[i] = &gallivm_nir_options;
