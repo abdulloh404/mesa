@@ -195,6 +195,8 @@ static const nir_shader_compiler_options ir3_base_options = {
 
    .lower_convert_alu_types = ir3_nir_lower_convert_alu_types,
    .has_global_offset = true,
+
+   .avoid_npot_gt5_vec = true, /* TODO */
 };
 
 

@@ -157,6 +157,7 @@ nir_options = {
    .discard_is_demote = true,
    .scalarize_ddx = true,
    .io_options = nir_io_dont_use_pos_for_non_fs_varyings | nir_io_mediump_is_32bit,
+   .avoid_npot_gt5_vec = true, /* TODO */
 };
 
 const nir_shader_compiler_options*

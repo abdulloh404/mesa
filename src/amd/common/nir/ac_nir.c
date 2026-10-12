@@ -156,6 +156,8 @@ void ac_nir_set_options(const struct ac_compiler_info *info, bool use_llvm,
 #else
    assert(!use_llvm);
 #endif
+
+   options->avoid_npot_gt5_vec = true; /* TODO */
 }
 
 /* Sleep for the given number of clock cycles. */
@@ -629,6 +631,14 @@ align_load_store_size(enum amd_gfx_level gfx_level, unsigned size, bool uses_sme
       return util_next_power_of_two(size);
 }
 
+static unsigned
+round_up_pot_gt5(unsigned components)
+{
+   if (components <= 5)
+      return components;
+   return util_next_power_of_two64(components);
+}
+
 bool
 ac_nir_can_increase_load_size(uint32_t align_mul, uint32_t align_offset, unsigned old_size,
                               unsigned new_size)
@@ -712,7 +722,7 @@ ac_nir_mem_vectorize_callback(unsigned align_mul, unsigned align_offset, unsigne
 
    /* Align the size to what the hw supports. */
    unsigned unaligned_new_size = num_components * bit_size;
-   unsigned aligned_new_size = nir_round_up_components(num_components) * bit_size;
+   unsigned aligned_new_size = round_up_pot_gt5(num_components) * bit_size;
    aligned_new_size = align_load_store_size(config->gfx_level, aligned_new_size,
                                             uses_smem, is_shared);
 

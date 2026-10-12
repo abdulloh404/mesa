@@ -210,6 +210,8 @@ TEST_F(nir_opt_shrink_vectors_test, opt_shrink_vectors_vec8)
     * vec1 32 ssa_4 = fdot8 ssa_3.abbcdefg ssa_3.abbcdefg
     */
 
+   options.avoid_npot_gt5_vec = true;
+
    nir_const_value v[8] = {
       nir_const_value_for_float(1.0, 32),
       nir_const_value_for_float(1.0, 32),

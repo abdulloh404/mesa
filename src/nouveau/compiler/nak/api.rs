@@ -191,6 +191,7 @@ fn nir_options(dev: &nv_device_info) -> nir_shader_compiler_options {
         max_unroll_iterations: 32,
         max_samples: 8,
         scalarize_ddx: true,
+        .avoid_npot_gt5_vec: true, // TODO
         ..Default::default()
     }
 }

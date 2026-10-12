@@ -2141,6 +2141,8 @@ TEST_F(nir_load_store_vectorize_test, ubo_alignment_const_100)
 
 TEST_F(nir_load_store_vectorize_test, ubo_overfetch_vec6_as_vec8)
 {
+   options.avoid_npot_gt5_vec = true;
+
    create_load(nir_var_mem_ubo, 0, 0, 0x1, 32, 4);
    create_load(nir_var_mem_ubo, 0, 16, 0x2, 32, 2);
 
@@ -2166,6 +2168,8 @@ TEST_F(nir_load_store_vectorize_test, ubo_overfetch_vec6_as_vec8)
 
 TEST_F(nir_load_store_vectorize_test, ubo_overfetch_vec7_as_vec8)
 {
+   options.avoid_npot_gt5_vec = true;
+
    create_load(nir_var_mem_ubo, 0, 0, 0x1, 32, 4);
    create_load(nir_var_mem_ubo, 0, 16, 0x2, 32, 3);
 
@@ -2203,6 +2207,8 @@ TEST_F(nir_load_store_vectorize_test, ubo_overfetch_vec7_as_vec8_disallowed)
 
 TEST_F(nir_load_store_vectorize_test, ubo_overfetch_vec11_as_vec16)
 {
+   options.avoid_npot_gt5_vec = true;
+
    create_load(nir_var_mem_ubo, 0, 0, 0x1, 32, 8);
    create_load(nir_var_mem_ubo, 0, 32, 0x2, 32, 3);
 
@@ -2324,6 +2330,8 @@ TEST_F(nir_load_store_vectorize_test, ubo_vec2_hole2_vec4_disallowed)
 
 TEST_F(nir_load_store_vectorize_test, ubo_vec3_hole1_vec3)
 {
+   options.avoid_npot_gt5_vec = true;
+
    create_load(nir_var_mem_ubo, 0, 0, 0x1, 32, 3);
    create_load(nir_var_mem_ubo, 0, 16, 0x2, 32, 3);
 

@@ -3631,6 +3631,8 @@ nvir_nir_shader_compiler_options(int chipset, uint8_t shader_type)
    if (chipset < NVISA_GV100_CHIPSET)
       op.support_indirect_outputs |= BITFIELD_BIT(MESA_SHADER_FRAGMENT);
 
+   op.avoid_npot_gt5_vec = true; // TODO
+
    return op;
 }
 

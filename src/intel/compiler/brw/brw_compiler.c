@@ -78,6 +78,7 @@ const struct nir_shader_compiler_options brw_scalar_nir_options = {
    .compact_view_index = true,
    .io_options = nir_io_use_frag_result_dual_src_blend,
    .has_find_msb_rev = true,
+   .avoid_npot_gt5_vec = true, /* TODO */
 };
 
 struct brw_compiler *
