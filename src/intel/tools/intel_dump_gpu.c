@@ -72,8 +72,8 @@ static bool capture_only = false;
 static int64_t frame_id = -1;
 static bool capture_finished = false;
 
-#define MAX_FD_COUNT 64
-#define MAX_BO_COUNT 64 * 1024
+#define MAX_FD_COUNT 256
+#define MAX_BO_COUNT 256 * 1024
 
 struct bo {
    uint32_t size;
