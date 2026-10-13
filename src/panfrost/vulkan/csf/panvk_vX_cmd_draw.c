@@ -33,6 +33,7 @@
 #include "panvk_instr.h"
 #include "panvk_priv_bo.h"
 #include "panvk_query_pool.h"
+#include "panvk_queue.h"
 #include "panvk_shader.h"
 #include "panvk_tracepoints.h"
 
@@ -4202,8 +4203,9 @@ panvk_per_arch(cmd_fb_barrier)(struct panvk_cmd_buffer *cmdbuf)
                       cmdbuf->state.gfx.render.layer_count);
 }
 
+/* Flush tiler, and insert vertex to fragment sync */
 static void
-flush_tiling(struct panvk_cmd_buffer *cmdbuf)
+tiler_barrier(struct panvk_cmd_buffer *cmdbuf)
 {
    struct cs_builder *b =
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
@@ -4214,65 +4216,29 @@ flush_tiling(struct panvk_cmd_buffer *cmdbuf)
    /* Flush the tiling operations and signal the internal sync object. */
    cs_finish_tiling(b);
 
-   /* We're relying on PANVK_SUBQUEUE_VERTEX_TILER being the first queue to
-    * skip an ADD operation on the syncobjs pointer. */
-   STATIC_ASSERT(PANVK_SUBQUEUE_VERTEX_TILER == 0);
+   /* vt_end must execute after finish_tiling */
+   cs_next_iter_sb(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER,
+                   cs_scratch_reg_tuple(b, 0, 2));
 
-#if PAN_ARCH >= 11
-   struct cs_index sync_addr = cs_scratch_reg64(b, 0);
-   struct cs_index add_val = cs_scratch_reg64(b, 2);
-
-   cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
-                offsetof(struct panvk_cs_subqueue_context, syncobjs));
-
-   cs_move64_to(b, add_val, 1);
+#if PAN_ARCH > 10
    cs_vt_end(b, cs_defer_indirect());
-   panvk_instr_sync64_add(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER, true,
-                          MALI_CS_SYNC_SCOPE_CSG, add_val, sync_addr,
-                          cs_defer_indirect());
 #else
-   struct cs_index sync_addr = cs_scratch_reg64(b, 0);
-   struct cs_index iter_sb = cs_scratch_reg32(b, 2);
-   struct cs_index cmp_scratch = cs_scratch_reg32(b, 3);
-   struct cs_index add_val = cs_scratch_reg64(b, 4);
+   struct cs_index iter_sb = cs_scratch_reg32(b, 4);
+   struct cs_index cmp_scratch = cs_scratch_reg32(b, 5);
 
-   cs_load_to(b, cs_scratch_reg_tuple(b, 0, 3), cs_subqueue_ctx_reg(b),
-              BITFIELD_MASK(3),
-              offsetof(struct panvk_cs_subqueue_context, syncobjs));
+   cs_load32_to(b, iter_sb, cs_subqueue_ctx_reg(b),
+                offsetof(struct panvk_cs_subqueue_context, iter_sb));
 
-   cs_move64_to(b, add_val, 1);
-
-   cs_match_iter_sb(b, x, iter_sb, cmp_scratch) {
+   cs_match_iter_sb(b, x, iter_sb, cmp_scratch)
+   {
       cs_vt_end(b, cs_defer(SB_WAIT_ITER(x), SB_ID(DEFERRED_SYNC)));
-      panvk_instr_sync64_add(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER, true,
-                             MALI_CS_SYNC_SCOPE_CSG, add_val, sync_addr,
-                             cs_defer(SB_WAIT_ITER(x), SB_ID(DEFERRED_SYNC)));
    }
 #endif
 
-   /* Update the vertex seqno. */
-   ++cmdbuf->state.cs[PANVK_SUBQUEUE_VERTEX_TILER].relative_sync_point;
-}
-
-static void
-wait_finish_tiling(struct panvk_cmd_buffer *cmdbuf)
-{
-   struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_FRAGMENT);
-   struct cs_index vt_sync_addr = cs_scratch_reg64(b, 0);
-   struct cs_index vt_sync_point = cs_scratch_reg64(b, 2);
-   uint64_t rel_vt_sync_point =
-      cmdbuf->state.cs[PANVK_SUBQUEUE_VERTEX_TILER].relative_sync_point;
-
-   cs_load64_to(b, vt_sync_addr, cs_subqueue_ctx_reg(b),
-                offsetof(struct panvk_cs_subqueue_context, syncobjs));
-
-   cs_add_imm64(b, vt_sync_point,
-                cs_progress_seqno_reg(b, PANVK_SUBQUEUE_VERTEX_TILER),
-                rel_vt_sync_point);
-
-   panvk_instr_sync64_wait(cmdbuf, PANVK_SUBQUEUE_FRAGMENT, false,
-                           MALI_CS_CONDITION_GREATER, vt_sync_point,
-                           vt_sync_addr);
+   struct panvk_cs_deps deps = {0};
+   deps.dst[PANVK_SUBQUEUE_FRAGMENT].wait_subqueue_mask =
+      BITFIELD_BIT(PANVK_SUBQUEUE_VERTEX_TILER);
+   panvk_per_arch(emit_barrier)(cmdbuf, deps);
 }
 
 static uint32_t
@@ -4474,14 +4440,11 @@ cs_emit_static_fragment_state(struct cs_builder *b,
 }
 #endif /* PAN_ARCH >= 14 */
 
-static VkResult
-issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
+static void
+setup_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
 {
    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
-   const struct cs_tracing_ctx *tracing_ctx =
-      &cmdbuf->state.cs[PANVK_SUBQUEUE_FRAGMENT].tracing;
    struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_FRAGMENT);
-   bool has_oq_chain = cmdbuf->state.gfx.render.oq.chain != 0;
 
    /* Now initialize the fragment bits. */
    cs_update_frag_ctx(b) {
@@ -4496,6 +4459,56 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
                    pack_32_2x16(fb->tiling_area_px.max_x,
                                 fb->tiling_area_px.max_y));
 #endif
+   }
+
+   /* Update the Tiler OOM context */
+   setup_tiler_oom_ctx(cmdbuf);
+
+   /* Enable the oom handler before waiting for the vertex/tiler work.
+    * At this point, the tiler oom context has been set up with the correct
+    * state for this renderpass, so it's safe to enable. */
+   struct cs_index addr_reg = cs_scratch_reg64(b, 0);
+   struct cs_index length_reg = cs_scratch_reg32(b, 2);
+   uint32_t handler_idx = calc_tiler_oom_handler_idx(cmdbuf);
+   uint64_t handler_addr = dev->tiler_oom.handlers_bo->addr.dev +
+                           handler_idx * dev->tiler_oom.handler_stride;
+   cs_move64_to(b, addr_reg, handler_addr);
+   cs_move32_to(b, length_reg, dev->tiler_oom.handler_stride);
+   cs_set_exception_handler(b, MALI_CS_EXCEPTION_TYPE_TILER_OOM, addr_reg,
+                            length_reg);
+}
+
+static void
+issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
+{
+   struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_FRAGMENT);
+
+   /* Disable the oom handler once the vertex/tiler work has finished.
+    * We need to disable the handler at this point as the vertex/tiler subqueue
+    * might continue on to the next renderpass and hit an out-of-memory
+    * exception prior to the fragment subqueue setting up the tiler oom context
+    * for the next renderpass.
+    * By disabling the handler here, any exception will be left pending until a
+    * new hander is registered, at which point the correct state has been set
+    * up. */
+   struct cs_index addr_reg = cs_scratch_reg64(b, 0);
+   struct cs_index length_reg = cs_scratch_reg32(b, 2);
+   cs_move64_to(b, addr_reg, 0);
+   cs_move32_to(b, length_reg, 0);
+   cs_set_exception_handler(b, MALI_CS_EXCEPTION_TYPE_TILER_OOM, addr_reg,
+                            length_reg);
+
+   /* Applications tend to forget to describe subpass dependencies, especially
+    * when it comes to write -> read dependencies on attachments. The
+    * proprietary driver forces "others" invalidation as a workaround, and this
+    * invalidation even became implicit (done as part of the RUN_FRAGMENT) on
+    * v13+. We don't do that in panvk, but we provide a debug flag to help
+    * identify those issues. */
+   if (PANVK_DEBUG(IMPLICIT_OTHERS_INV)) {
+      cs_flush_caches(b, MALI_CS_FLUSH_MODE_NONE, MALI_CS_FLUSH_MODE_NONE,
+                      MALI_CS_OTHER_FLUSH_MODE_INVALIDATE, length_reg,
+                      cs_defer(SB_IMM_MASK, SB_ID(IMM_FLUSH)));
+      cs_wait_slot(b, SB_ID(IMM_FLUSH));
    }
 
    bool simul_use =
@@ -4514,56 +4527,8 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
     * descriptors are constant (no need to patch them at runtime). */
    bool free_render_descs = simul_use && needs_tiling;
    uint32_t fbd_sz = calc_fbd_size(cmdbuf);
-   uint32_t td_count = 0;
-   if (needs_tiling) {
-      td_count = DIV_ROUND_UP(cmdbuf->state.gfx.render.layer_count,
-                              MAX_LAYERS_PER_TILER_DESC);
-   }
-
-   /* Update the Tiler OOM context */
-   setup_tiler_oom_ctx(cmdbuf);
-
-   /* Enable the oom handler before waiting for the vertex/tiler work.
-    * At this point, the tiler oom context has been set up with the correct
-    * state for this renderpass, so it's safe to enable. */
-   struct cs_index addr_reg = cs_scratch_reg64(b, 0);
-   struct cs_index length_reg = cs_scratch_reg32(b, 2);
-   uint32_t handler_idx = calc_tiler_oom_handler_idx(cmdbuf);
-   uint64_t handler_addr = dev->tiler_oom.handlers_bo->addr.dev +
-                           handler_idx * dev->tiler_oom.handler_stride;
-   cs_move64_to(b, addr_reg, handler_addr);
-   cs_move32_to(b, length_reg, dev->tiler_oom.handler_stride);
-   cs_set_exception_handler(b, MALI_CS_EXCEPTION_TYPE_TILER_OOM, addr_reg,
-                            length_reg);
-
-   /* Wait for the tiling to be done before submitting the fragment job. */
-   wait_finish_tiling(cmdbuf);
-
-   /* Disable the oom handler once the vertex/tiler work has finished.
-    * We need to disable the handler at this point as the vertex/tiler subqueue
-    * might continue on to the next renderpass and hit an out-of-memory
-    * exception prior to the fragment subqueue setting up the tiler oom context
-    * for the next renderpass.
-    * By disabling the handler here, any exception will be left pending until a
-    * new hander is registered, at which point the correct state has been set
-    * up. */
-   cs_move64_to(b, addr_reg, 0);
-   cs_move32_to(b, length_reg, 0);
-   cs_set_exception_handler(b, MALI_CS_EXCEPTION_TYPE_TILER_OOM, addr_reg,
-                            length_reg);
-
-   /* Applications tend to forget to describe subpass dependencies, especially
-    * when it comes to write -> read dependencies on attachments. The
-    * proprietary driver forces "others" invalidation as a workaround, and this
-    * invalidation even became implicit (done as part of the RUN_FRAGMENT) on
-    * v13+. We don't do that in panvk, but we provide a debug flag to help
-    * identify those issues. */
-   if (PANVK_DEBUG(IMPLICIT_OTHERS_INV)) {
-      cs_flush_caches(b, MALI_CS_FLUSH_MODE_NONE, MALI_CS_FLUSH_MODE_NONE,
-                      MALI_CS_OTHER_FLUSH_MODE_INVALIDATE, length_reg,
-                      cs_defer(SB_IMM_MASK, SB_ID(IMM_FLUSH)));
-      cs_wait_slot(b, SB_ID(IMM_FLUSH));
-   }
+   const struct cs_tracing_ctx *tracing_ctx =
+      &cmdbuf->state.cs[PANVK_SUBQUEUE_FRAGMENT].tracing;
 
    struct cs_index fbd_pointer = cs_sr_reg64(b, FRAGMENT, FBD_POINTER);
 
@@ -4605,23 +4570,22 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
    mark_crc_valid_after_fragment(b, cmdbuf);
 #endif
 
-   struct cs_index sync_addr = cs_scratch_reg64(b, 0);
    struct cs_index sb_update_scratch_regs = cs_scratch_reg_tuple(b, 2, 2);
-   struct cs_index add_val = cs_scratch_reg64(b, 4);
-   struct cs_index add_val_lo = cs_scratch_reg32(b, 4);
+   struct cs_index add_val = cs_scratch_reg32(b, 4);
+   struct cs_index release_sz = cs_scratch_reg32(b, 5);
    struct cs_index ringbuf_sync_addr = cs_scratch_reg64(b, 6);
-   struct cs_index release_sz = cs_scratch_reg32(b, 8);
 
-   struct cs_index completed = cs_scratch_reg_tuple(b, 10, 4);
-   struct cs_index completed_top = cs_scratch_reg64(b, 10);
-   struct cs_index completed_bottom = cs_scratch_reg64(b, 12);
+   struct cs_index completed = cs_scratch_reg_tuple(b, 8, 4);
+   struct cs_index completed_top = cs_scratch_reg64(b, 8);
+   struct cs_index completed_bottom = cs_scratch_reg64(b, 10);
+
    struct cs_index cur_tiler = cs_reg64(b, PANVK_CS_REG_TILER_DESC_PTR);
    struct cs_index tiler_count = cs_reg32(b, 60);
-   struct cs_index oq_chain = cs_scratch_reg64(b, 10);
-   struct cs_index oq_chain_lo = cs_scratch_reg32(b, 10);
-   struct cs_index oq_syncobj = cs_scratch_reg64(b, 12);
+   struct cs_index oq_chain = cs_scratch_reg64(b, 8);
+   struct cs_index oq_chain_lo = cs_scratch_reg32(b, 8);
+   struct cs_index oq_syncobj = cs_scratch_reg64(b, 10);
 
-   cs_move64_to(b, add_val, 1);
+   cs_move32_to(b, add_val, 1);
 
    if (free_render_descs) {
       cs_move32_to(b, release_sz, calc_render_descs_size(cmdbuf));
@@ -4630,102 +4594,82 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
                             render.desc_ringbuf.syncobj));
    }
 
+   uint32_t td_count = 0;
+   if (needs_tiling) {
+      td_count = DIV_ROUND_UP(cmdbuf->state.gfx.render.layer_count,
+                              MAX_LAYERS_PER_TILER_DESC);
+   }
    cs_move32_to(b, tiler_count, td_count);
 
-   cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
-                offsetof(struct panvk_cs_subqueue_context, syncobjs));
-   cs_add_imm64(b, sync_addr, sync_addr,
-                PANVK_SUBQUEUE_FRAGMENT * sizeof(struct panvk_cs_sync64));
-
-   cs_iter_sb_update(cmdbuf, PANVK_SUBQUEUE_FRAGMENT, sb_update_scratch_regs,
-                     sb_upd_ctx) {
-      /* We wait on the current iter, but we signal the next one, so that
-       * the next FINISH_FRAGMENT can't start until this one is done (required
-       * to guarantee that used heap chunks won't be released prematurely).
-       * No need to wait for sb_upd_ctx.next_sb, this is taken care of in
-       * the cs_iter_sb_update() preamble.
-       */
-#if PAN_ARCH >= 11
-      const struct cs_async_op async = cs_defer_indirect();
-
-      cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED,
-                   sb_upd_ctx.regs.next_sb);
+   /* We wait on the current iter, but we signal the next one, so that
+    * the next FINISH_FRAGMENT can't start until this one is done (required
+    * to guarantee that used heap chunks won't be released prematurely).
+    * No need to wait for sb_upd_ctx.next_sb, this is taken care of in
+    * the cs_iter_sb_update() preamble.
+    */
+   cs_next_iter_sb(cmdbuf, PANVK_SUBQUEUE_FRAGMENT, sb_update_scratch_regs);
+#if PAN_ARCH > 10
+   struct cs_async_op async = cs_defer_indirect();
 #else
-      struct cs_async_op async =
-         cs_defer(SB_WAIT_ITER(sb_upd_ctx.cur_sb), SB_ITER(sb_upd_ctx.next_sb));
+   /* iter_sb is already waited on by cs_next_iter_sb */
+   struct cs_async_op async = cs_defer(SB_IMM_MASK, SB_ID(DEFERRED_SYNC));
 #endif
 
-      if (td_count == 1) {
+   if (td_count == 1) {
+      cs_load_to(b, completed, cur_tiler, BITFIELD_MASK(4), 40);
+      cs_finish_fragment(b, true, completed_top, completed_bottom, async);
+   } else if (td_count > 1) {
+      cs_while(b, MALI_CS_CONDITION_GREATER, tiler_count) {
          cs_load_to(b, completed, cur_tiler, BITFIELD_MASK(4), 40);
-         cs_finish_fragment(b, true, completed_top, completed_bottom, async);
-      } else if (td_count > 1) {
-         cs_while(b, MALI_CS_CONDITION_GREATER, tiler_count) {
-            cs_load_to(b, completed, cur_tiler, BITFIELD_MASK(4), 40);
-            cs_finish_fragment(b, false, completed_top, completed_bottom,
-                               async);
-            cs_update_frag_ctx(b)
-               cs_add_imm64(b, cur_tiler, cur_tiler, pan_size(TILER_CONTEXT));
-            cs_add_imm32(b, tiler_count, tiler_count, -1);
-         }
-         cs_frag_end(b, async);
+         cs_finish_fragment(b, false, completed_top, completed_bottom, async);
+         cs_update_frag_ctx(b)
+            cs_add_imm64(b, cur_tiler, cur_tiler, pan_size(TILER_CONTEXT));
+         cs_add_imm32(b, tiler_count, tiler_count, -1);
       }
 
-#if PAN_ARCH >= 11
-      cs_set_state_imm32(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED,
-                         SB_ID(DEFERRED_SYNC));
-#else
-      async = cs_defer(SB_WAIT_ITER(sb_upd_ctx.cur_sb), SB_ID(DEFERRED_SYNC));
-#endif
+      /* frag_end must wait on the finish fragment before executing */
+      cs_next_iter_sb(cmdbuf, PANVK_SUBQUEUE_FRAGMENT, sb_update_scratch_regs);
+      cs_frag_end(b, async);
+   }
 
-      if (free_render_descs) {
-         cs_sync32_add(b, true, MALI_CS_SYNC_SCOPE_CSG, release_sz,
-                       ringbuf_sync_addr, async);
+   if (free_render_descs) {
+      cs_sync32_add(b, true, MALI_CS_SYNC_SCOPE_CSG, release_sz,
+                    ringbuf_sync_addr, async);
+   }
+
+   bool has_oq_chain = cmdbuf->state.gfx.render.oq.chain != 0;
+   if (has_oq_chain) {
+      struct cs_index flush_id = oq_chain_lo;
+      cs_move32_to(b, flush_id, 0);
+
+      struct panvk_cache_flush_info flush = {
+         .l2 = MALI_CS_FLUSH_MODE_CLEAN,
+         .lsc = MALI_CS_FLUSH_MODE_CLEAN,
+         .others = MALI_CS_OTHER_FLUSH_MODE_NONE,
+      };
+      struct panvk_cs_deps deps = {0};
+      deps.src[PANVK_SUBQUEUE_FRAGMENT].cache_flush = flush;
+      panvk_per_arch(emit_barrier)(cmdbuf, deps);
+
+      cs_load64_to(b, oq_chain, cs_subqueue_ctx_reg(b),
+                   offsetof(struct panvk_cs_subqueue_context, render.oq_chain));
+
+      /* For WAR dependency on subqueue_context.render.oq_chain. */
+      cs_flush_loads(b);
+
+      /* We use oq_syncobj as a placeholder to reset the oq_chain. */
+      cs_move64_to(b, oq_syncobj, 0);
+      cs_store64(b, oq_syncobj, cs_subqueue_ctx_reg(b),
+                 offsetof(struct panvk_cs_subqueue_context, render.oq_chain));
+
+      cs_single_link_list_for_each_from(b, oq_chain,
+                                        struct panvk_cs_occlusion_query, node) {
+         cs_load64_to(b, oq_syncobj, oq_chain,
+                      offsetof(struct panvk_cs_occlusion_query, syncobj));
+         cs_sync32_set(b, true, MALI_CS_SYNC_SCOPE_CSG, add_val, oq_syncobj,
+                       cs_defer(SB_MASK(DEFERRED_FLUSH), SB_ID(DEFERRED_SYNC)));
       }
-
-      if (has_oq_chain) {
-         struct cs_index flush_id = oq_chain_lo;
-         cs_move32_to(b, flush_id, 0);
-
-#if PAN_ARCH >= 11
-         /* FLUSH_CACHE2 is part of the deferred group so we need to
-          * temporarily set DEFERRED_FLUSH here to use the right scoreboard in
-          * indirect mode */
-         cs_set_state_imm32(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED,
-                            SB_ID(DEFERRED_FLUSH));
-#else
-         async = cs_defer(SB_WAIT_ITER(sb_upd_ctx.cur_sb), SB_ID(DEFERRED_FLUSH));
-#endif
-         cs_flush_caches(b, MALI_CS_FLUSH_MODE_CLEAN, MALI_CS_FLUSH_MODE_CLEAN,
-                         MALI_CS_OTHER_FLUSH_MODE_NONE, flush_id, async);
-#if PAN_ARCH >= 11
-         cs_set_state_imm32(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED,
-                            SB_ID(DEFERRED_SYNC));
-#else
-         async = cs_defer(SB_WAIT_ITER(sb_upd_ctx.cur_sb), SB_ID(DEFERRED_SYNC));
-#endif
-
-         cs_load64_to(b, oq_chain, cs_subqueue_ctx_reg(b),
-                      offsetof(struct panvk_cs_subqueue_context, render.oq_chain));
-
-         /* For WAR dependency on subqueue_context.render.oq_chain. */
-         cs_flush_loads(b);
-
-         /* We use oq_syncobj as a placeholder to reset the oq_chain. */
-         cs_move64_to(b, oq_syncobj, 0);
-         cs_store64(b, oq_syncobj, cs_subqueue_ctx_reg(b),
-                    offsetof(struct panvk_cs_subqueue_context, render.oq_chain));
-
-         cs_single_link_list_for_each_from(b, oq_chain,
-                                           struct panvk_cs_occlusion_query, node) {
-            cs_load64_to(b, oq_syncobj, oq_chain,
-                         offsetof(struct panvk_cs_occlusion_query, syncobj));
-            cs_sync32_set(b, true, MALI_CS_SYNC_SCOPE_CSG, add_val_lo, oq_syncobj,
-                          cs_defer(SB_MASK(DEFERRED_FLUSH), SB_ID(DEFERRED_SYNC)));
-         }
-      }
-
-      panvk_instr_sync64_add(cmdbuf, PANVK_SUBQUEUE_FRAGMENT, true,
-                             MALI_CS_SYNC_SCOPE_CSG, add_val, sync_addr, async);
+      cs_flush_loads(b);
    }
 
    /* Update the ring buffer position. */
@@ -4733,12 +4677,6 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
       cs_render_desc_ringbuf_move_ptr(b, calc_render_descs_size(cmdbuf),
                                       !tracing_ctx->enabled);
    }
-
-   /* Update the frag seqno. */
-   ++cmdbuf->state.cs[PANVK_SUBQUEUE_FRAGMENT].relative_sync_point;
-
-
-   return VK_SUCCESS;
 }
 
 static void
@@ -4837,7 +4775,8 @@ panvk_per_arch(CmdEndRendering2KHR)(
       }
 
       if (cmdbuf->state.gfx.render.fbds.gpu || inherits_render_ctx(cmdbuf)) {
-         flush_tiling(cmdbuf);
+         setup_fragment_jobs(cmdbuf);
+         tiler_barrier(cmdbuf);
          issue_fragment_jobs(cmdbuf);
 
          handle_deferred_queries(cmdbuf);

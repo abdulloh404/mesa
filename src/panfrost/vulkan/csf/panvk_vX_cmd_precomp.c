@@ -22,13 +22,8 @@ panvk_per_arch(dispatch_precomp)(struct panvk_precomp_ctx *ctx,
                                  enum libpan_shaders_program idx, void *data,
                                  size_t data_size)
 {
-   ASSERTED enum panlib_barrier supported_barriers =
-      PANLIB_BARRIER_CSF_SYNC | PANLIB_BARRIER_CSF_WAIT;
+   enum panlib_barrier supported_barriers = PANLIB_BARRIER_CSF_WAIT;
    assert(!(barrier & ~supported_barriers) && "Unsupported barrier flags");
-   assert(!(barrier & PANLIB_BARRIER_CSF_SYNC &&
-            barrier & PANLIB_BARRIER_CSF_WAIT) &&
-          "Cannot use both CSF_SYNC and CSF_WAIT barriers simultaneously");
-
 
    struct panvk_cmd_buffer *cmdbuf = ctx->cmdbuf;
    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
@@ -146,9 +141,6 @@ panvk_per_arch(dispatch_precomp)(struct panvk_precomp_ctx *ctx,
       }
    }
 
-   cs_next_iter_sb(cmdbuf, PANVK_SUBQUEUE_COMPUTE,
-                   cs_scratch_reg_tuple(b, 0, 2));
-
    unsigned task_axis = MALI_TASK_AXIS_X;
    unsigned task_increment = 0;
    if (grid.csf.dynamic_count) {
@@ -168,8 +160,10 @@ panvk_per_arch(dispatch_precomp)(struct panvk_precomp_ctx *ctx,
    cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
                         task_increment, task_axis, PANVK_PRECOMP_RES_SEL);
 
-   if (barrier & PANLIB_BARRIER_CSF_SYNC)
-      panvk_per_arch(cmd_signal_barrier)(cmdbuf, PANVK_CSF_BARRIER_SYNC);
-   else if (barrier & PANLIB_BARRIER_CSF_WAIT)
-      panvk_per_arch(cmd_signal_barrier)(cmdbuf, PANVK_CSF_BARRIER_WAIT);
+   if (barrier & PANLIB_BARRIER_CSF_WAIT) {
+      struct panvk_cs_deps deps = {0};
+      deps.dst[PANVK_SUBQUEUE_COMPUTE].wait_subqueue_mask =
+         BITFIELD_BIT(PANVK_SUBQUEUE_COMPUTE);
+      panvk_per_arch(emit_barrier)(cmdbuf, deps);
+   }
 }
