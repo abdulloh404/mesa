@@ -450,6 +450,15 @@ radv_dump_combined_image_sampler_descriptor(enum amd_gfx_level gfx_level, enum r
 }
 
 static void
+radv_dump_acceleration_structure(enum amd_gfx_level gfx_level, enum radeon_family family,
+                                 const uint32_t *desc, FILE *f)
+{
+   uint64_t va = (uint64_t)desc[0] | ((uint64_t)desc[1] << 32);
+   fprintf(f, COLOR_CYAN "Acceleration structure" COLOR_RESET "\n");
+   fprintf(f, "        va: 0x%016lx" COLOR_RESET "\n", va);
+}
+
+static void
 radv_dump_descriptor_buffers(const struct radv_device *device,
                              const uint32_t *descriptor_buffer,
                              const uint32_t *dynamic_buffers,
@@ -500,8 +509,10 @@ radv_dump_descriptor_buffers(const struct radv_device *device,
       case VK_DESCRIPTOR_TYPE_SAMPLER:
          radv_dump_sampler_descriptor(gfx_level, family, desc, f);
          break;
-      case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
       case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+         radv_dump_acceleration_structure(gfx_level, family, desc, f);
+         break;
+      case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
          /* todo */
          break;
       default:
@@ -599,7 +610,7 @@ radv_dump_resource_descriptor_heap(const struct radv_device *device,
          unsigned fmask_address_hi = gfx_level >= GFX10 ? G_00A004_BASE_ADDRESS_HI(heap[i + 1]) : G_008F14_BASE_ADDRESS_HI(heap[i + 1]);
          if (reference == fmask_address_hi && (heap[i + 3] & swizzle_reference) == swizzle_reference) {
             last_was_image = false;
-            fprintf(f, "  fmask(offset = 0x%" PRIx64 ") ", i);
+            fprintf(f, "  (offset = 0x%" PRIx64 ") ", i * sizeof(uint32_t));
             radv_dump_fmask_descriptor(gfx_level, family, &heap[i], f);
             continue;
          }
@@ -608,15 +619,23 @@ radv_dump_resource_descriptor_heap(const struct radv_device *device,
       unsigned buffer_address_hi = (G_008F04_BASE_ADDRESS_HI(heap[i + 1]) >> 8) & 0xFF;
       if (reference == buffer_address_hi) {
          last_was_image = false;
-         fprintf(f, "  buffer(offset = 0x%" PRIx64 ") ", i);
-         radv_dump_buffer_descriptor(gfx_level, family, &heap[i], false, f);
+
+         if (heap[i + 2]) {
+            /* this word is the size, only buffer has this */
+            fprintf(f, "  (offset = 0x%" PRIx64 ") ", i * sizeof(uint32_t));
+            radv_dump_buffer_descriptor(gfx_level, family, &heap[i], false, f);
+         } else {
+            fprintf(f, "  (offset = 0x%" PRIx64 ") ", i * sizeof(uint32_t));
+            radv_dump_acceleration_structure(gfx_level, family, &heap[i], f);
+         }
+
          continue;
       }
 
       unsigned image_address_hi = gfx_level >= GFX10 ? G_00A004_BASE_ADDRESS_HI(heap[i + 1]) : G_008F14_BASE_ADDRESS_HI(heap[i + 1]);
       if (reference == image_address_hi) {
          last_was_image = true;
-         fprintf(f, "  image(offset = 0x%" PRIx64 ") ", i);
+         fprintf(f, "  (offset = 0x%" PRIx64 ") ", i * sizeof(uint32_t));
          radv_dump_storage_image_descriptor(gfx_level, family, &heap[i], f);
          continue;
       }
