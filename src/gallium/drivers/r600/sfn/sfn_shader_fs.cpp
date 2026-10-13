@@ -61,7 +61,7 @@ FragmentShader::load_input(nir_intrinsic_instr *intr)
       for (unsigned i = 0; i < intr->def.num_components; ++i) {
          ir = new AluInstr(op1_mov,
                            vf.dest(intr->def, i, pin_none),
-                           m_pos_input[i],
+                           m_pos_input[nir_intrinsic_component(intr) + i],
                            AluInstr::write);
          emit_instruction(ir);
       }
@@ -180,7 +180,7 @@ FragmentShader::load_interpolated_input(nir_intrinsic_instr *intr)
    switch (loc) {
    case VARYING_SLOT_POS:
       for (unsigned i = 0; i < intr->def.num_components; ++i)
-         vf.inject_value(intr->def, i, m_pos_input[i]);
+         vf.inject_value(intr->def, i, m_pos_input[nir_intrinsic_component(intr) + i]);
       return true;
    case VARYING_SLOT_FACE:
       return false;
@@ -445,6 +445,7 @@ FragmentShader::scan_input(nir_intrinsic_instr *intr, int index_src_id)
 bool
 FragmentShader::emit_export_pixel(nir_intrinsic_instr& intr)
 {
+   assert(!nir_intrinsic_component(&intr));
    RegisterVec4::Swizzle swizzle;
    auto semantics = nir_intrinsic_io_semantics(&intr);
    unsigned driver_location = nir_intrinsic_base(&intr);
