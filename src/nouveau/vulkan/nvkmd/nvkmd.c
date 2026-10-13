@@ -179,7 +179,10 @@ nvkmd_dev_alloc_va(struct nvkmd_dev *dev,
    if (unlikely(dev->pdev->debug_flags & NVK_DEBUG_VM)) {
       const char *sparse = (flags & NVKMD_VA_SPARSE) ? " sparse" : "";
       fprintf(stderr, "alloc va [0x%" PRIx64 ", 0x%" PRIx64 ")%s\n",
-              (*va_out)->addr, (*va_out)->addr + size_B, sparse);
+              (*va_out)->addr, (*va_out)->addr + (*va_out)->size_B, sparse);
+      if (size_B != (*va_out)->size_B)
+         fprintf(stderr, "alloc va requested size of %lu was aligned to %lu\n",
+                 size_B, (*va_out)->size_B);
    }
 
    return VK_SUCCESS;
