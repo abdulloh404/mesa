@@ -157,6 +157,14 @@ to_90b5_remap_comp_size(uint8_t comp_size)
 static uint32_t
 to_90b5_remap_num_comps(uint8_t num_comps)
 {
+   STATIC_ASSERT(NV90B5_SET_REMAP_COMPONENTS_NUM_SRC_COMPONENTS_ONE ==
+                 NV90B5_SET_REMAP_COMPONENTS_NUM_DST_COMPONENTS_ONE);
+   STATIC_ASSERT(NV90B5_SET_REMAP_COMPONENTS_NUM_SRC_COMPONENTS_TWO ==
+                 NV90B5_SET_REMAP_COMPONENTS_NUM_DST_COMPONENTS_TWO);
+   STATIC_ASSERT(NV90B5_SET_REMAP_COMPONENTS_NUM_SRC_COMPONENTS_THREE ==
+                 NV90B5_SET_REMAP_COMPONENTS_NUM_DST_COMPONENTS_THREE);
+   STATIC_ASSERT(NV90B5_SET_REMAP_COMPONENTS_NUM_SRC_COMPONENTS_FOUR ==
+                 NV90B5_SET_REMAP_COMPONENTS_NUM_DST_COMPONENTS_FOUR);
    static const uint8_t to_90b5[] = {
       [1] = NV90B5_SET_REMAP_COMPONENTS_NUM_SRC_COMPONENTS_ONE,
       [2] = NV90B5_SET_REMAP_COMPONENTS_NUM_SRC_COMPONENTS_TWO,
@@ -210,8 +218,8 @@ nouveau_copy_rect(struct nvk_cmd_buffer *cmd,
          .dst_z = copy->remap.dst[2],
          .dst_w = copy->remap.dst[3],
          .component_size = to_90b5_remap_comp_size(copy->remap.comp_size),
-         .num_src_components = to_90b5_remap_comp_size(num_src_comps),
-         .num_dst_components = to_90b5_remap_comp_size(num_dst_comps),
+         .num_src_components = to_90b5_remap_num_comps(num_src_comps),
+         .num_dst_components = to_90b5_remap_num_comps(num_dst_comps),
       });
    } else {
       /* When component remapping is disabled, dimensions are in units of
