@@ -192,6 +192,100 @@ radv_finish_address_binding_report(struct radv_device *device)
    free(device->addr_binding_tracker);
 }
 
+uint64_t
+radv_extra_data_push_get_va(struct radv_device *device, struct radv_trace_extra_data_node **data_node,
+                            uint64_t size)
+{
+   struct radeon_winsys *ws = device->ws;
+   VkResult result;
+   uint64_t va;
+
+   struct radv_trace_extra_data_node *node = *data_node;
+   struct radv_trace_extra_data_node *prev = NULL;
+
+   while (node && (size > node->bo->size - node->next_offset)) {
+      prev = node;
+      node = node->next;
+      if (node) node->next_offset = 0;
+   }
+
+   if (!node) {
+      node = calloc(1, sizeof(*node));
+
+      uint64_t alloc_size = MAX2(1024 * 1024, size);
+      result = radv_bo_create(device, NULL, alloc_size, 32 /* max descriptor alignment */, RADEON_DOMAIN_VRAM,
+                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_GL2_BYPASS,
+                              RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &node->bo);
+   if (result != VK_SUCCESS)
+         goto fail_bo_create;
+
+      result = ws->buffer_make_resident(ws, node->bo, true);
+   if (result != VK_SUCCESS)
+         goto fail_make_resident;
+
+      node->data = radv_buffer_map(ws, node->bo);
+      if (!node->data)
+         goto fail_map;
+
+      memset(node->data, 0, node->bo->size);
+
+      node->next_offset = 0;
+      node->head = prev ? prev->head : node;
+      if (prev) prev->next = node;
+   }
+
+   va = node->bo->va + node->next_offset;
+   node->next_offset += size;
+   assert(node->next_offset <= node->bo->size);
+   *data_node = node;
+
+   return va;
+
+fail_map:
+   ws->buffer_make_resident(ws, node->bo, false);
+fail_make_resident:
+   radv_bo_destroy(device, NULL, node->bo);
+fail_bo_create:
+   free(node);
+   return 0;
+}
+
+void*
+radv_extra_data_get_cpu_ptr(struct radv_device *device, struct radv_trace_extra_data_node *node,
+                            uint64_t va)
+{
+   assert(va >= node->bo->va);
+   assert(va < node->bo->va + node->bo->size);
+   return (void*)((uintptr_t)va - (uintptr_t)node->bo->va + (uintptr_t)node->data);
+}
+
+void
+radv_extra_data_reset(struct radv_device *device, struct radv_trace_extra_data_node **data_node)
+{
+   if (data_node && *data_node) {
+      *data_node = (*data_node)->head;
+      (*data_node)->next_offset = 0;
+   }
+}
+
+void
+radv_extra_data_destroy(struct radv_device *device, struct radv_trace_extra_data_node *node)
+{
+   struct radeon_winsys *ws = device->ws;
+   if (node) node = node->head;
+   while (node) {
+      struct radv_trace_extra_data_node *next = node->next;
+
+      if (node->bo) {
+         ws->buffer_make_resident(ws, node->bo, false);
+         radv_bo_destroy(device, NULL, node->bo);
+      }
+
+      free(node);
+      node = next;
+   }
+}
+
 bool
 radv_init_trace(struct radv_device *device)
 {
@@ -213,38 +307,6 @@ radv_init_trace(struct radv_device *device)
       return false;
    memset(device->trace_data, 0, sizeof(struct radv_trace_data));
 
-   result = radv_bo_create(device, NULL, 1024 * 1024, 32 /* max descriptor alignment */, RADEON_DOMAIN_VRAM,
-                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_GL2_BYPASS,
-                           RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &device->trace_descriptor_buffer_bo);
-   if (result != VK_SUCCESS)
-      return false;
-
-   result = ws->buffer_make_resident(ws, device->trace_descriptor_buffer_bo, true);
-   if (result != VK_SUCCESS)
-      return false;
-
-   device->trace_descriptor_buffer = radv_buffer_map(ws, device->trace_descriptor_buffer_bo);
-   if (!device->trace_descriptor_buffer)
-      return false;
-   memset(device->trace_descriptor_buffer, 0, device->trace_descriptor_buffer_bo->size);
-   device->trace_descriptor_buffer_current = 0;
-
-   result = radv_bo_create(device, NULL, 1024 * 1024, 32 /* max descriptor alignment */, RADEON_DOMAIN_VRAM,
-                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_GL2_BYPASS,
-                           RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &device->trace_descriptor_heap_bo);
-   if (result != VK_SUCCESS)
-      return false;
-
-   result = ws->buffer_make_resident(ws, device->trace_descriptor_heap_bo, true);
-   if (result != VK_SUCCESS)
-      return false;
-
-   device->trace_descriptor_heap = radv_buffer_map(ws, device->trace_descriptor_heap_bo);
-   if (!device->trace_descriptor_heap)
-      return false;
-   memset(device->trace_descriptor_heap, 0, device->trace_descriptor_heap_bo->size);
-   device->trace_descriptor_heap_current = 0;
-
    if (!radv_init_adress_binding_report(device))
       return false;
 
@@ -264,15 +326,8 @@ radv_finish_trace(struct radv_device *device)
       radv_bo_destroy(device, NULL, device->trace_bo);
    }
 
-   if (unlikely(device->trace_descriptor_buffer_bo)) {
-      ws->buffer_make_resident(ws, device->trace_descriptor_buffer_bo, false);
-      radv_bo_destroy(device, NULL, device->trace_descriptor_buffer_bo);
-   }
-
-   if (unlikely(device->trace_descriptor_heap_bo)) {
-      ws->buffer_make_resident(ws, device->trace_descriptor_heap_bo, false);
-      radv_bo_destroy(device, NULL, device->trace_descriptor_heap_bo);
-   }
+   radv_extra_data_destroy(device, device->trace_descriptor_buffer);
+   radv_extra_data_destroy(device, device->trace_descriptor_heap);
 }
 
 static void
@@ -489,8 +544,7 @@ radv_dump_descriptors(struct radv_device *device, FILE *f)
    for (i = 0; i < MAX_SETS; i++) {
       struct radv_descriptor_set_layout *layout = (struct radv_descriptor_set_layout *)(uintptr_t)device->trace_data->sets[i].layout;
       if (layout && layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
-         uintptr_t offset = (uintptr_t)device->trace_data->sets[i].set;
-         uintptr_t descriptor_buffer = (uintptr_t)device->trace_descriptor_buffer + offset;
+         uintptr_t descriptor_buffer = (uintptr_t)device->trace_data->sets[i].set;
          radv_dump_descriptor_buffer(device, (void*)descriptor_buffer, layout, i, f);
       } else {
          struct radv_descriptor_set *set = (struct radv_descriptor_set *)(uintptr_t)device->trace_data->sets[i].set;
@@ -520,7 +574,10 @@ radv_dump_resource_descriptor_heap(const struct radv_device *device,
    uint64_t word_size = size / sizeof(uint32_t);
    uint64_t buffer_word_size = pdev->vk.properties.bufferDescriptorSize / sizeof(uint32_t);
 
-   uint64_t reference = (device->trace_descriptor_heap_bo->va >> 40) & 0xFF;
+   /* address32_hi is used to match addresses in the descriptor below
+    * e.g. 0x8000_00000000 -> address_32_hi: 0x8000 -> reference: 0x80
+    */
+   uint64_t reference = (device->compiler_info.hw.address32_hi >> (40 - 32)) & 0xFF;
    uint32_t swizzle_reference =
          gfx_level >= GFX10 ? (
             S_00A00C_DST_SEL_X_GFX10(V_008F1C_SQ_SEL_X)
@@ -596,16 +653,14 @@ radv_dump_descriptor_heaps(struct radv_device *device, FILE *f)
       struct radv_trace_point_heap heap = device->trace_data->descriptor_heaps[i];
       if (!heap.original_address) continue;
 
-      uint8_t *address = (uint8_t*)device->trace_descriptor_heap + heap.copied_offset;
-
       switch (i) {
       case RADV_HEAP_RESOURCE:
          fprintf(f, " Resource: 0x%08"PRIx64" - 0x%08"PRIx64"\n", heap.original_address, heap.original_address + heap.size);
-         radv_dump_resource_descriptor_heap(device, (uint32_t*)address, heap.size, f);
+         radv_dump_resource_descriptor_heap(device, (uint32_t*)(uintptr_t)heap.copied_data, heap.size, f);
          break;
       case RADV_HEAP_SAMPLER:
          fprintf(f, " Sampler: 0x%08"PRIx64" - 0x%08"PRIx64"\n", heap.original_address, heap.original_address + heap.size);
-         radv_dump_sampler_descriptor_heap(device, (uint32_t*)address, heap.size, f);
+         radv_dump_sampler_descriptor_heap(device, (uint32_t*)(uintptr_t)heap.copied_data, heap.size, f);
          break;
       default: break;
       }

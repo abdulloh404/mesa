@@ -34,6 +34,17 @@ radv_device_fault_detection_enabled(const struct radv_device *device)
    return RADV_DEBUG(instance, HANG);
 }
 
+uint64_t
+radv_extra_data_push_get_va(struct radv_device *device, struct radv_trace_extra_data_node **node,
+                            uint64_t size);
+void*
+radv_extra_data_get_cpu_ptr(struct radv_device *device, struct radv_trace_extra_data_node *node,
+                            uint64_t va);
+void
+radv_extra_data_reset(struct radv_device *device, struct radv_trace_extra_data_node **data_node);
+void
+radv_extra_data_destroy(struct radv_device *device, struct radv_trace_extra_data_node *node);
+
 struct radv_trace_point_set {
    uint64_t set;
    uint64_t layout;
@@ -41,7 +52,7 @@ struct radv_trace_point_set {
 };
 struct radv_trace_point_heap {
    uint64_t original_address;
-   uint64_t copied_offset;
+   uint64_t copied_data;
    uint64_t size;
 };
 
@@ -57,6 +68,13 @@ struct radv_trace_data {
    struct radv_trace_point_set sets[MAX_SETS];
    uint32_t dynamic_buffers[4 * MAX_DYNAMIC_BUFFERS];
    VkDispatchIndirectCommand indirect_dispatch;
+};
+
+struct radv_trace_extra_data_node {
+   struct radv_trace_extra_data_node *head, *next;
+   struct radeon_winsys_bo *bo;
+   void *data;
+   uint64_t next_offset;
 };
 
 struct radv_address_binding_report {
