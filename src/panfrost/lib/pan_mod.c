@@ -147,8 +147,8 @@ pan_mod_afbc_init_slice_layout(
       }
    } else {
       slayout->offset_B =
-         ALIGN_POT(layout_constraints ? layout_constraints->offset_B : 0,
-                   offset_align_mask + 1);
+         align64(layout_constraints ? layout_constraints->offset_B : 0,
+                 offset_align_mask + 1);
       slayout->afbc.header.row_stride_B = ALIGN_POT(
          pan_afbc_row_stride(props->format, props->modifier, aligned_extent_px.width),
          row_align_mask + 1);
@@ -446,7 +446,7 @@ pan_mod_afrc_init_slice_layout(
    } else {
       /* Align levels to cache-line as a performance improvement for
        * linear/tiled and as a requirement for AFBC */
-      slayout->offset_B = ALIGN_POT(
+      slayout->offset_B = align64(
          layout_constraints ? layout_constraints->offset_B : 0, align_mask + 1);
       slayout->tiled_or_linear.row_stride_B =
          ALIGN_POT(pan_afrc_row_stride(props->format, props->modifier,
@@ -641,7 +641,7 @@ pan_mod_u_tiled_init_slice_layout(
       /* When we can decide of the layout, we want things aligned on at least a
        * cacheline for performance reasons. */
       align_mask = MAX2(align_mask, 63);
-      slayout->offset_B = ALIGN_POT(
+      slayout->offset_B = align64(
          layout_constraints ? layout_constraints->offset_B : 0,
          MAX2(align_mask + 1, pan_image_slice_align(props->modifier)));
       slayout->tiled_or_linear.row_stride_B = ALIGN_POT(
@@ -979,7 +979,7 @@ pan_mod_linear_init_slice_layout(
       /* When we can decide of the layout, we want things aligned on at least a
        * cacheline for performance reasons. */
       align_mask = MAX2(align_mask, 63);
-      slayout->offset_B = ALIGN_POT(
+      slayout->offset_B = align64(
          layout_constraints ? layout_constraints->offset_B : 0,
          MAX2(align_mask + 1, pan_image_slice_align(props->modifier)));
       slayout->tiled_or_linear.row_stride_B =

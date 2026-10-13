@@ -29,7 +29,7 @@ GENX(pan_buffer_texture_emit)(const struct pan_buffer_view *bview,
       .raw = false,
    };
 
-   uint64_t buffer_size = bview->width_el * stride;
+   uint64_t buffer_size = (uint64_t)bview->width_el * stride;
 
    pan_pack(out, BUFFER, cfg) {
       cfg.type = MALI_DESCRIPTOR_TYPE_BUFFER;
