@@ -1115,8 +1115,10 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
 #ifndef _WIN32
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
-   const bool save_hang_report =
+   const bool save_hang_report = RADV_DEBUG(instance, FORCE_SAVE_HANGS) ||
       !(device->vk.enabled_features.deviceFaultVendorBinaryEXT || device->vk.enabled_features.deviceFaultVendorBinary);
+   const bool keep_hang_report_in_memory =
+      device->vk.enabled_features.deviceFaultVendorBinaryEXT || device->vk.enabled_features.deviceFaultVendorBinary;
    struct radv_winsys_gpuvm_fault_info fault_info = {0};
 
    /* Query if a VM fault happened for this GPU hang. */
@@ -1150,14 +1152,7 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
       wave_dump = ac_get_umr_waves(&pdev->info, radv_queue_ring(queue));
 
    for (uint32_t i = 0; i < RADV_DEVICE_FAULT_CHUNK_COUNT; i++) {
-
-      if (save_hang_report) {
-         snprintf(dump_path, sizeof(dump_path), "%s/%s.log", dump_dir, chunks[i].name);
-
-         f = fopen(dump_path, "w+");
-      } else {
-         f = open_memstream(&chunks[i].ptr, &chunks[i].size);
-      }
+      f = open_memstream(&chunks[i].ptr, &chunks[i].size);
 
       if (!f)
          continue;
@@ -1210,13 +1205,25 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
       fclose(f);
    }
 
-   free(dump_dir);
    free(wave_dump);
 
    if (save_hang_report) {
+      for (uint32_t i = 0; i < RADV_DEVICE_FAULT_CHUNK_COUNT; i++) {
+         snprintf(dump_path, sizeof(dump_path), "%s/%s.log", dump_dir, chunks[i].name);
+         f = fopen(dump_path, "w+");
+         fwrite(chunks[i].ptr, 1, chunks[i].size, f);
+         fclose(f);
+      }
+
+      free(dump_dir);
+
       fprintf(stderr, "radv: GPU hang report saved successfully!\n");
-      abort();
-   } else {
+      if (!keep_hang_report_in_memory) {
+         abort();
+      }
+   }
+
+   if (keep_hang_report_in_memory) {
       char *report;
 
       report = ralloc_strdup(NULL, "========== RADV GPU hang report ==========\n");
