@@ -11,6 +11,17 @@
 
 #include "util/bitscan.h"
 
+static uint32_t
+get_sb_mask(struct panvk_cmd_buffer *cmdbuf, enum panvk_subqueue_id subqueue,
+            struct panvk_cs_deps deps)
+{
+   struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
+   bool has_self_wait =
+      (deps.dst[subqueue].wait_subqueue_mask & BITFIELD_BIT(subqueue)) != 0;
+
+   return has_self_wait ? dev->csf.sb.all_iters_mask : 0;
+}
+
 VKAPI_ATTR void VKAPI_CALL
 panvk_per_arch(CmdResetEvent2)(VkCommandBuffer commandBuffer, VkEvent _event,
                                VkPipelineStageFlags2 stageMask)
@@ -33,7 +44,7 @@ panvk_per_arch(CmdResetEvent2)(VkCommandBuffer commandBuffer, VkEvent _event,
 
    for (uint32_t i = 0; i < PANVK_SUBQUEUE_COUNT; i++) {
       struct cs_builder *b = panvk_get_cs_builder(cmdbuf, i);
-      uint32_t sb_mask = deps.src[i].wait_sb_mask;
+      uint32_t sb_mask = get_sb_mask(cmdbuf, i, deps);
       struct cs_index sync_addr = cs_scratch_reg64(b, 0);
       struct cs_index seqno = cs_scratch_reg32(b, 2);
       struct cs_index cmp_scratch = cs_scratch_reg32(b, 3);
@@ -132,7 +143,7 @@ panvk_per_arch(CmdSetEvent2)(VkCommandBuffer commandBuffer, VkEvent _event,
 
    for (uint32_t i = 0; i < PANVK_SUBQUEUE_COUNT; i++) {
       struct cs_builder *b = panvk_get_cs_builder(cmdbuf, i);
-      uint32_t sb_mask = deps.src[i].wait_sb_mask;
+      uint32_t sb_mask = get_sb_mask(cmdbuf, i, deps);
       struct cs_index sync_addr = cs_scratch_reg64(b, 0);
       struct cs_index seqno = cs_scratch_reg32(b, 2);
       struct cs_index cmp_scratch = cs_scratch_reg32(b, 3);
@@ -148,17 +159,17 @@ panvk_per_arch(CmdSetEvent2)(VkCommandBuffer commandBuffer, VkEvent _event,
             struct panvk_cache_flush_info cache_flush = deps.src[i].cache_flush;
 
             if (!panvk_cache_flush_is_nop(&cache_flush)) {
-               /* We rely on r88 being zero since we're in the if (r88 == 0)
+               /* We rely on seqno being zero since we're in the if (seqno == 0)
                 * branch. */
                cs_flush_caches(b, cache_flush.l2, cache_flush.lsc,
                                cache_flush.others, seqno,
                                cs_defer(sb_mask, SB_ID(DEFERRED_FLUSH)));
+               sb_mask |= SB_MASK(DEFERRED_FLUSH);
             }
 
             cs_move32_to(b, seqno, 1);
             cs_sync32_set(b, false, MALI_CS_SYNC_SCOPE_CSG, seqno, sync_addr,
-                          cs_defer(sb_mask | SB_MASK(DEFERRED_FLUSH),
-                                   SB_ID(DEFERRED_SYNC)));
+                          cs_defer(sb_mask, SB_ID(DEFERRED_SYNC)));
          }
       }
    }
@@ -241,7 +252,7 @@ cmd_wait_event(struct panvk_cmd_buffer *cmdbuf, struct panvk_event *event,
       if (other_dst) {
          struct panvk_cs_deps post = {0};
 
-         post.src[exec].wait_sb_mask = SB_MASK(LS);
+         cs_wait_slot(b, SB_ID(LS));
 
          u_foreach_bit(dst, other_dst)
             post.dst[dst].wait_subqueue_mask = BITFIELD_BIT(exec);

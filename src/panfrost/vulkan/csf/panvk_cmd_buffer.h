@@ -231,15 +231,11 @@ struct panvk_cs_deps {
    bool needs_fb_barrier;
 
    struct {
-      uint32_t wait_sb_mask;
       struct panvk_cache_flush_info cache_flush;
    } src[PANVK_SUBQUEUE_COUNT];
 
    struct {
       uint32_t wait_subqueue_mask;
-      bool conditional;
-      enum mali_cs_condition cond;
-      struct cs_index cond_value;
    } dst[PANVK_SUBQUEUE_COUNT];
 
    struct panvk_cs_crc_deps crc;
@@ -332,15 +328,25 @@ enum panvk_cs_regs {
 
    /* On v12+, we have 128 registers so that gives us way more space to work with */
 #if PAN_ARCH >= 12
-   PANVK_CS_REG_SCRATCH_END = 115,
+   PANVK_CS_REG_SCRATCH_END = 113,
 
    /* Driver context. */
+   PANVK_CS_REG_SIGNAL_ITER_SB = 114,
+   PANVK_CS_REG_INFLIGHT_ITER_SBS = 115,
    PANVK_CS_REG_PROGRESS_SEQNO_START = 116,
    PANVK_CS_REG_PROGRESS_SEQNO_END = 121,
    PANVK_CS_REG_SUBQUEUE_CTX_START = 122,
    PANVK_CS_REG_SUBQUEUE_CTX_END = 123,
-#else
+#else /* PAN_ARCH < 12  */
+
+#if PAN_ARCH == 10
    PANVK_CS_REG_SCRATCH_END = 83,
+#else /* PAN_ARCH == 11 */
+   PANVK_CS_REG_SCRATCH_END = 81,
+   /* Driver context. */
+   PANVK_CS_REG_SIGNAL_ITER_SB = 82,
+   PANVK_CS_REG_INFLIGHT_ITER_SBS = 83,
+#endif
 
    /* Driver context. */
    PANVK_CS_REG_PROGRESS_SEQNO_START = 84,
@@ -401,6 +407,21 @@ cs_progress_seqno_reg(struct cs_builder *b, enum panvk_subqueue_id subqueue)
           PANVK_CS_REG_PROGRESS_SEQNO_END);
    return cs_reg64(b, PANVK_CS_REG_PROGRESS_SEQNO_START + (subqueue * 2));
 }
+
+#if PAN_ARCH >= 11
+static inline struct cs_index
+cs_inflight_iter_sbs_reg(struct cs_builder *b)
+{
+   return cs_reg32(b, PANVK_CS_REG_INFLIGHT_ITER_SBS);
+}
+
+static inline struct cs_index
+cs_signal_iter_sb_reg(struct cs_builder *b)
+{
+   return cs_reg32(b, PANVK_CS_REG_SIGNAL_ITER_SB);
+}
+
+#endif
 
 struct panvk_cs_reg_upd_context {
    reg_perm_cb_t reg_perm;
@@ -684,33 +705,64 @@ void panvk_per_arch(cmd_fb_barrier)(struct panvk_cmd_buffer *cmdbuf);
 #if PAN_ARCH >= 11
 struct cs_iter_sb_update_ctx {
    struct cs_builder *b;
-   uint16_t all_iters_mask;
-
-   struct {
-      struct cs_index next_sb;
-      struct cs_index sb_mask;
-   } regs;
 };
+
+static inline void
+cs_iter_sb_initialize(struct panvk_cmd_buffer *cmdbuf,
+                      enum panvk_subqueue_id subqueue,
+                      struct cs_index scratch_regs)
+{
+   struct cs_builder *b = panvk_get_cs_builder(cmdbuf, subqueue);
+   struct cs_index inflight_iter_sbs = cs_inflight_iter_sbs_reg(b);
+   struct cs_index signal_iter_sb = cs_signal_iter_sb_reg(b);
+
+   cs_move32_to(b, inflight_iter_sbs, 0);
+   cs_next_sb_entry(b, signal_iter_sb, MALI_CS_SCOREBOARD_TYPE_ENDPOINT,
+                    MALI_CS_NEXT_SB_ENTRY_FORMAT_INDEX);
+
+   cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_MASK_WAIT, inflight_iter_sbs);
+   cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED, signal_iter_sb);
+
+   struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
+   struct cs_index sb_mask = cs_extract32(b, scratch_regs, 1);
+   cs_move32_to(b, sb_mask, dev->csf.sb.all_iters_mask);
+   cs_bit_clear32(b, sb_mask, sb_mask, signal_iter_sb);
+   cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_MASK_STREAM, sb_mask);
+}
 
 static inline struct cs_iter_sb_update_ctx
 cs_iter_sb_update_start(struct panvk_cmd_buffer *cmdbuf,
                         enum panvk_subqueue_id subqueue,
                         struct cs_index scratch_regs)
 {
-   struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
    struct cs_builder *b = panvk_get_cs_builder(cmdbuf, subqueue);
-   struct cs_index next_sb = cs_extract32(b, scratch_regs, 0);
    struct cs_iter_sb_update_ctx ctx = {
       .b = b,
-      .all_iters_mask = dev->csf.sb.all_iters_mask,
-      .regs = {
-         .next_sb = next_sb,
-         .sb_mask = cs_extract32(b, scratch_regs, 1),
-      },
    };
 
-   cs_next_sb_entry(b, next_sb, MALI_CS_SCOREBOARD_TYPE_ENDPOINT,
+   struct cs_index sb_mask = cs_extract32(b, scratch_regs, 0);
+   struct cs_index inflight_iter_sbs = cs_inflight_iter_sbs_reg(b);
+   struct cs_index signal_iter_sb = cs_signal_iter_sb_reg(b);
+
+   /* Add last signal to inflight mask */
+   cs_bit_set32(b, inflight_iter_sbs, inflight_iter_sbs, signal_iter_sb);
+
+   /* Get next signal sb */
+   cs_next_sb_entry(b, signal_iter_sb, MALI_CS_SCOREBOARD_TYPE_ENDPOINT,
                     MALI_CS_NEXT_SB_ENTRY_FORMAT_INDEX);
+
+   /* New signal sb is not present in inflight mask, remove it */
+   cs_bit_clear32(b, inflight_iter_sbs, inflight_iter_sbs, signal_iter_sb);
+
+   cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_MASK_WAIT, inflight_iter_sbs);
+   cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED, signal_iter_sb);
+
+   /* Calculate mask of iterators, but exclude signal_iter_sb which is not used
+    * yet by any command */
+   struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
+   cs_move32_to(b, sb_mask, dev->csf.sb.all_iters_mask);
+   cs_bit_clear32(b, sb_mask, sb_mask, signal_iter_sb);
+   cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_MASK_STREAM, sb_mask);
 
    return ctx;
 }
@@ -718,23 +770,6 @@ cs_iter_sb_update_start(struct panvk_cmd_buffer *cmdbuf,
 static inline void
 cs_iter_sb_update_end(struct cs_iter_sb_update_ctx *ctx)
 {
-   struct cs_builder *b = ctx->b;
-   struct cs_index next_sb = ctx->regs.next_sb;
-   struct cs_index sb_mask = ctx->regs.sb_mask;
-   uint16_t all_iters_mask = ctx->all_iters_mask;
-
-   /* Setup indirect scoreboard wait mask now for indirect defer */
-   cs_move32_to(b, sb_mask, 0);
-   cs_bit_set32(b, sb_mask, sb_mask, next_sb);
-   cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_MASK_WAIT, sb_mask);
-
-   /* Prevent direct re-use of the current SB to avoid conflict between
-    * wait(current),signal(next) (can't wait on an SB we signal).
-    */
-   cs_move32_to(b, sb_mask, all_iters_mask);
-   cs_bit_clear32(b, sb_mask, sb_mask, next_sb);
-   cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_MASK_STREAM, sb_mask);
-
    ctx->b = NULL;
 }
 
@@ -775,6 +810,13 @@ cs_iter_sb_update_start(struct panvk_cmd_buffer *cmdbuf,
    cs_load32_to(b, next_sb, cs_subqueue_ctx_reg(b),
                 offsetof(struct panvk_cs_subqueue_context, iter_sb));
 
+   struct cs_index iter_sb = next_sb;
+
+   cs_match_iter_sb(b, x, iter_sb, cmp_scratch)
+   {
+      cs_wait_slots(b, SB_WAIT_ITER(x));
+   }
+
    /* Select next scoreboard entry and wrap around if we get past the limit */
    cs_add_imm32(b, next_sb, next_sb, 1);
    cs_add_imm32(b, cmp_scratch, next_sb, -SB_ITER(dev->csf.sb.iter_count));
@@ -788,6 +830,14 @@ cs_iter_sb_update_start(struct panvk_cmd_buffer *cmdbuf,
    cs_flush_stores(b);
 
    return ctx;
+}
+
+static inline void
+cs_iter_sb_initialize(struct panvk_cmd_buffer *cmdbuf,
+                      enum panvk_subqueue_id subqueue,
+                      struct cs_index scratch_regs)
+{
+   cs_iter_sb_update_start(cmdbuf, subqueue, scratch_regs);
 }
 
 static inline void
@@ -817,6 +867,7 @@ cs_iter_sb_update_case_preamble(struct cs_iter_sb_update_ctx *ctx)
 
    cs_wait_slot(b, SB_ITER(ctx->next_sb));
    cs_select_endpoint_sb(b, SB_ITER(ctx->next_sb));
+
    return false;
 }
 
@@ -842,12 +893,6 @@ static inline void
 cs_next_iter_sb(struct panvk_cmd_buffer *cmdbuf,
                 enum panvk_subqueue_id subqueue, struct cs_index scratch_regs)
 {
-   /* Scoreboard transitions on the fragment subqueue is more complex than just
-    * updating the scoreboard slot, so make sure we never hit that path on a
-    * fragment subqueue. See issue_fragment_jobs() for more details.
-    */
-   assert(subqueue != PANVK_SUBQUEUE_FRAGMENT);
-
    cs_iter_sb_update(cmdbuf, subqueue, scratch_regs, _) {
       /* We only want to move to the new scoreboard, so nothing to do here. */
    }
