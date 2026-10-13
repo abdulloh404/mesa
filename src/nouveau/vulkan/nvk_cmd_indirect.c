@@ -1141,7 +1141,7 @@ nvk_CmdExecuteGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
          .constant = CONSTANT_TRUE,
          .flush_data = FLUSH_DATA_TRUE,
       });
-      if (pdev->info.cls_eng3d >= MAXWELL_COMPUTE_B)
+      if (pdev->info.cls_compute >= MAXWELL_COMPUTE_B)
          P_IMMD(p, NVB1C0, INVALIDATE_SKED_CACHES, 0);
       if (pdev->info.cls_eng3d >= HOPPER_A)
          P_IMMD(p, NVC86F, WFI, 0);
