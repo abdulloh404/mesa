@@ -982,6 +982,11 @@ static bool try_legalize_pseudo_post_ra(pco_instr *instr)
    case PCO_OP_ISP_FB:
       return legalize_isp_fb(instr);
 
+   /* No use for this, just discard. */
+   case PCO_OP_NOCLOBBER:
+      pco_instr_delete(instr);
+      return true;
+
    default:
       break;
    }

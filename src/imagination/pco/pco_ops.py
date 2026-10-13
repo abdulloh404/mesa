@@ -573,3 +573,5 @@ O_BREAK = pseudo_op('break', [OM_EXEC_CND])
 O_CONTINUE = pseudo_op('continue', [OM_EXEC_CND])
 
 O_VOTE = pseudo_op('vote', [OM_EXEC_CND, OM_VOTE_OP], 1, 1)
+
+O_NOCLOBBER = pseudo_op('noclobber', [OM_EXEC_CND], 0, 1)
