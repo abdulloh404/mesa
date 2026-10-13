@@ -508,6 +508,14 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    case nir_op_mov:
       result = src[0];
       break;
+   case nir_op_extract_vec2:
+   case nir_op_extract_vec3:
+   case nir_op_extract_vec4:
+   case nir_op_extract_vec5:
+   case nir_op_extract_vec8:
+   case nir_op_extract_vec16:
+      result = LLVMBuildExtractElement(ctx->ac.builder, src[0], src[1], "");
+      break;
    case nir_op_fneg:
       src[0] = ac_to_float(&ctx->ac, src[0]);
       result = LLVMBuildFNeg(ctx->ac.builder, src[0], "");
