@@ -2347,7 +2347,7 @@ PowerVR driver environment variables
 
 .. envvar:: PCO_COLOR
 
-   if set to ``auto`` PCO IR will be colorized if stdout is not a pipe.
+   If set to ``auto`` PCO IR will be colorized if stdout is not a pipe.
    Color is forced off if set to ``off``/``0`` or on if set to ``on``/``1``.
    Defaults to ``auto``.
 
