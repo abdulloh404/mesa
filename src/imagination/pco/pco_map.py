@@ -317,11 +317,6 @@ enum_map(OM_FRED_TYPE.t, F_RED_TYPE, [
    ('cos', 'cos'),
 ])
 
-enum_map(OM_FRED_PART.t, F_RED_PART, [
-   ('a', 'a'),
-   ('b', 'b'),
-])
-
 enum_map(OM_DIM.t, F_DMN, [
    ('1d', '1d'),
    ('2d', '2d'),
@@ -1003,10 +998,24 @@ encode_map(O_FEXP,
    op_ref_maps=[('0', ['w0'], ['s0'])]
 )
 
-encode_map(O_FRED,
+encode_map(O_FRED_A,
    encodings=[
       (I_FRED, [
-         ('red_part', OM_FRED_PART),
+         ('red_part', 'a'),
+         ('iter', ('pco_ref_get_imm', SRC(2))),
+         ('red_type', OM_FRED_TYPE),
+         ('pwen', False),
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
+      ])
+   ],
+   op_ref_maps=[('0', ['w1'], ['s0', ['s3', '_'], 'imm'])]
+)
+
+encode_map(O_FRED_B,
+   encodings=[
+      (I_FRED, [
+         ('red_part', 'b'),
          ('iter', ('pco_ref_get_imm', SRC(2))),
          ('red_type', OM_FRED_TYPE),
          ('pwen', ('!pco_ref_is_null', DEST(2))),
@@ -1014,7 +1023,7 @@ encode_map(O_FRED,
          ('s0abs', (RM_FABS, SRC(0)))
       ])
    ],
-   op_ref_maps=[('0', [['w0', '_'], ['w1', '_'], ['p0', '_']], ['s0', ['s3', '_'], 'imm'])]
+   op_ref_maps=[('0', ['w0', ['w1', '_'], ['p0', '_']], ['s0', 's3', 'imm'])]
 )
 
 encode_map(O_FSINC,
@@ -2086,18 +2095,39 @@ group_map(O_FEXP,
    dests=[('w[0]', ('0', DEST(0)), 'w0')]
 )
 
-group_map(O_FRED,
+group_map(O_FRED_A,
    hdr=(I_IGRP_HDR_MAIN, [
       ('oporg', 'p0'),
       ('olchk', OM_OLCHK),
-      ('w1p', ('!pco_ref_is_null', DEST(1))),
-      ('w0p', ('!pco_ref_is_null', DEST(0))),
+      ('w1p', True),
+      ('w0p', False),
       ('cc', OM_EXEC_CND),
       ('end', OM_END),
       ('atom', OM_ATOM),
       ('rpt', OM_RPT)
    ]),
-   enc_ops=[('0', O_FRED)],
+   enc_ops=[('0', O_FRED_A)],
+   srcs=[
+      ('s[0]', ('0', SRC(0)), 's0'),
+      ('s[3]', ('0', SRC(1)), 's3')
+   ],
+   dests=[
+      ('w[1]', ('0', DEST(0)), 'w1')
+   ]
+)
+
+group_map(O_FRED_B,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'p0'),
+      ('olchk', OM_OLCHK),
+      ('w1p', ('!pco_ref_is_null', DEST(1))),
+      ('w0p', True),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', OM_RPT)
+   ]),
+   enc_ops=[('0', O_FRED_B)],
    srcs=[
       ('s[0]', ('0', SRC(0)), 's0'),
       ('s[3]', ('0', SRC(1)), 's3')

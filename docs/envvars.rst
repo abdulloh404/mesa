@@ -2351,6 +2351,11 @@ PowerVR driver environment variables
    Color is forced off if set to ``off``/``0`` or on if set to ``on``/``1``.
    Defaults to ``auto``.
 
+.. envvar:: PCO_RRED_ROUNDS
+
+   Override the number of range-reduction rounds performed for trigonometric
+   operations. Valid options are 1..8 inclusive, default 1.
+
 .. envvar:: PDSC_DEBUG
 
    A comma-separated list of named flags for the PDS compiler,

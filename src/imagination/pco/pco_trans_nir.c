@@ -3528,76 +3528,6 @@ static pco_instr *trans_min_max(trans_ctx *tctx,
                                .tst_type_main = tst_type_main);
 }
 
-/**
- * \brief Translates a NIR trigonometric op into PCO.
- *
- * \param[in,out] tctx Translation context.
- * \param[in] op The NIR op.
- * \param[in] dest Instruction destination.
- * \param[in] src Instruction source.
- * \return The translated PCO instruction.
- */
-static pco_instr *
-trans_trig(trans_ctx *tctx, nir_op op, pco_ref dest, pco_ref src)
-{
-   assert(pco_ref_get_chans(dest) == 1);
-   assert(pco_ref_get_bits(dest) == 32);
-
-   enum pco_fred_type fred_type;
-   switch (op) {
-   case nir_op_fsin:
-      fred_type = PCO_FRED_TYPE_SIN;
-      break;
-
-   case nir_op_fcos:
-      fred_type = PCO_FRED_TYPE_COS;
-      break;
-
-   /* TODO: arctan, arctanc, sinc, cosc. */
-   default:
-      UNREACHABLE("");
-   }
-
-   pco_ref fred_dest_a = pco_ref_new_ssa32(tctx->func);
-   pco_fred(&tctx->b,
-            pco_ref_null(),
-            fred_dest_a,
-            pco_ref_null(),
-            src,
-            pco_ref_null(),
-            pco_ref_imm8(0),
-            .fred_type = fred_type,
-            .fred_part = PCO_FRED_PART_A);
-
-   pco_ref fred_dest_b = pco_ref_new_ssa32(tctx->func);
-   pco_fred(&tctx->b,
-            fred_dest_b,
-            pco_ref_null(),
-            pco_ref_null(),
-            src,
-            fred_dest_a,
-            pco_ref_imm8(0),
-            .fred_type = fred_type,
-            .fred_part = PCO_FRED_PART_B);
-
-   pco_ref trig_dest = pco_ref_new_ssa32(tctx->func);
-   switch (op) {
-   case nir_op_fsin:
-   case nir_op_fcos:
-      pco_fsinc(&tctx->b, trig_dest, pco_ref_pred(PCO_PRED_P0), fred_dest_b);
-      break;
-
-   default:
-      UNREACHABLE("");
-   }
-
-   return pco_psel_trig(&tctx->b,
-                        dest,
-                        pco_ref_pred(PCO_PRED_P0),
-                        trig_dest,
-                        fred_dest_b);
-}
-
 static pco_instr *
 trans_conv(trans_ctx *tctx, nir_op op, pco_ref dest, pco_ref src)
 {
@@ -3757,8 +3687,11 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       break;
 
    case nir_op_fsin:
+      instr = pco_fsin(&tctx->b, dest, src[0]);
+      break;
+
    case nir_op_fcos:
-      instr = trans_trig(tctx, alu->op, dest, src[0]);
+      instr = pco_fcos(&tctx->b, dest, src[0]);
       break;
 
    case nir_op_isign:

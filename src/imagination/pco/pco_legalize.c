@@ -932,6 +932,52 @@ static bool legalize_isp_fb(pco_instr *instr)
    return true;
 }
 
+static bool legalize_fred(pco_instr *instr)
+{
+   pco_builder b =
+      pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
+
+   assert(pco_instr_get_exec_cnd(instr) == PCO_EXEC_CND_E1_ZX);
+
+   enum pco_fred_type fred_type = pco_instr_get_fred_type(instr);
+
+   pco_ref temp = instr->dest[0];
+   pco_ref fred_result = instr->dest[1];
+   pco_ref src = instr->src[0];
+
+   for (unsigned r = 0; r < pco_rred_rounds; ++r) {
+      const bool not_first = r > 0;
+      const bool not_last = r < (pco_rred_rounds - 1);
+
+      pco_ref pwen = not_last ? pco_ref_pred(PCO_PRED_P0) : pco_ref_null();
+      enum pco_exec_cnd exec_cnd =
+         not_first ? PCO_EXEC_CND_E1_Z1 : PCO_EXEC_CND_E1_ZX;
+      pco_ref temp_src_a = not_first ? temp : pco_ref_null();
+      pco_ref temp_dest_b = not_last ? temp : pco_ref_null();
+
+      pco_fred_a(&b,
+                 temp,
+                 src,
+                 temp_src_a,
+                 pco_ref_imm8(r),
+                 .fred_type = fred_type,
+                 .exec_cnd = exec_cnd);
+
+      pco_fred_b(&b,
+                 fred_result,
+                 temp_dest_b,
+                 pwen,
+                 src,
+                 temp,
+                 pco_ref_imm8(r),
+                 .fred_type = fred_type,
+                 .exec_cnd = exec_cnd);
+   }
+
+   pco_instr_delete(instr);
+   return true;
+}
+
 static bool try_legalize_pseudo_post_ra(pco_instr *instr)
 {
    const struct pco_op_info *info = &pco_op_info[instr->op];
@@ -986,6 +1032,9 @@ static bool try_legalize_pseudo_post_ra(pco_instr *instr)
    case PCO_OP_NOCLOBBER:
       pco_instr_delete(instr);
       return true;
+
+   case PCO_OP_FRED:
+      return legalize_fred(instr);
 
    default:
       break;
@@ -1066,6 +1115,54 @@ static bool legalize_vote(pco_instr *instr)
    return true;
 }
 
+static bool legalize_trig(pco_instr *instr)
+{
+   pco_func *func = instr->parent_func;
+   pco_builder b =
+      pco_builder_create(func, pco_cursor_after_instr(instr));
+
+   enum pco_exec_cnd exec_cnd = pco_instr_get_exec_cnd(instr);
+   assert(exec_cnd == PCO_EXEC_CND_E1_ZX);
+
+   enum pco_fred_type fred_type =
+      instr->op == PCO_OP_FSIN ? PCO_FRED_TYPE_SIN : PCO_FRED_TYPE_COS;
+
+   pco_ref dest = instr->dest[0];
+   pco_ref src = instr->src[0];
+
+   pco_ref fred_result = pco_ref_new_ssa32(func);
+   pco_ref temp = pco_ref_new_ssa32(func);
+
+   pco_fred(&b,
+            temp,
+            fred_result,
+            src,
+            .fred_type = fred_type,
+            .exec_cnd = exec_cnd);
+
+   /* Ensure src, temp don't get clobbered by fred_result in regalloc. */
+   pco_noclobber(&b, src, .exec_cnd = exec_cnd);
+   pco_noclobber(&b, temp, .exec_cnd = exec_cnd);
+
+   pco_ref trig_dest = pco_ref_new_ssa32(func);
+
+   pco_fsinc(&b,
+             trig_dest,
+             pco_ref_pred(PCO_PRED_P0),
+             fred_result,
+             .exec_cnd = exec_cnd);
+
+   pco_psel_trig(&b,
+                 dest,
+                 pco_ref_pred(PCO_PRED_P0),
+                 trig_dest,
+                 fred_result,
+                 .exec_cnd = exec_cnd);
+
+   pco_instr_delete(instr);
+   return true;
+}
+
 static bool try_legalize_pseudo_pre_ra(pco_instr *instr)
 {
    const struct pco_op_info *info = &pco_op_info[instr->op];
@@ -1075,6 +1172,11 @@ static bool try_legalize_pseudo_pre_ra(pco_instr *instr)
    switch (instr->op) {
    case PCO_OP_VOTE:
       return legalize_vote(instr);
+
+   case PCO_OP_FSIN:
+   case PCO_OP_FCOS:
+      /* TODO: Rogue-only.*/
+      return legalize_trig(instr);
 
    default:
       break;

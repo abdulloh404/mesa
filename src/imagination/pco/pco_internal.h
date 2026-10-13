@@ -101,6 +101,8 @@ extern const char *pco_skip_passes;
 
 extern bool pco_color;
 
+extern int64_t pco_rred_rounds;
+
 void pco_debug_init(void);
 
 typedef struct _pco_cf_node pco_cf_node;

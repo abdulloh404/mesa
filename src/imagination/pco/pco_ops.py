@@ -333,11 +333,6 @@ OM_FRED_TYPE = op_mod_enum('fred_type', [
    'cos',
 ])
 
-OM_FRED_PART = op_mod_enum('fred_part', [
-   'a',
-   'b',
-])
-
 OM_MUTEX_OP = op_mod_enum('mutex_op', [
    ('release', 'release'),
    ('release_sleep', 'release.sleep'),
@@ -374,7 +369,8 @@ O_FRSQ = hw_op('frsq', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
 O_FLOG = hw_op('flog', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
 O_FLOGCN = hw_op('flogcn', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
 O_FEXP = hw_op('fexp', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
-O_FRED = hw_op('fred', OM_ALU + [OM_FRED_TYPE, OM_FRED_PART], 3, 3, [[RM_FABS, RM_FNEG]])
+O_FRED_A = hw_op('fred.a', OM_ALU + [OM_FRED_TYPE], 1, 3, [[RM_FABS, RM_FNEG]])
+O_FRED_B = hw_op('fred.b', OM_ALU + [OM_FRED_TYPE], 3, 3, [[RM_FABS, RM_FNEG]])
 O_FSINC = hw_op('fsinc', OM_ALU, 2, 1)
 O_MBYP = hw_op('mbyp', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
 O_FDSX = hw_op('fdsx', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
@@ -575,3 +571,7 @@ O_CONTINUE = pseudo_op('continue', [OM_EXEC_CND])
 O_VOTE = pseudo_op('vote', [OM_EXEC_CND, OM_VOTE_OP], 1, 1)
 
 O_NOCLOBBER = pseudo_op('noclobber', [OM_EXEC_CND], 0, 1)
+
+O_FRED = pseudo_op('fred', OM_ALU + [OM_FRED_TYPE], 2, 1, [[RM_FABS, RM_FNEG]])
+O_FSIN = pseudo_op('fsin', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])
+O_FCOS = pseudo_op('fcos', OM_ALU, 1, 1, [[RM_FABS, RM_FNEG]])

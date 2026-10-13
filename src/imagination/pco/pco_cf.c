@@ -86,9 +86,12 @@ static inline bool body_has_non_preds(struct list_head *body)
       /* Vote is implemented using predicates and control flow. */
       case PCO_OP_VOTE:
 
-      /* alphatst.onezero, isb_fb are implemented using predicates. */
+      /* These ops are implemented using predicates. */
       case PCO_OP_ALPHATST_ONEZERO:
       case PCO_OP_ISP_FB:
+      case PCO_OP_FSIN:
+      case PCO_OP_FCOS:
+      case PCO_OP_FRED:
          return true;
 
       default:
