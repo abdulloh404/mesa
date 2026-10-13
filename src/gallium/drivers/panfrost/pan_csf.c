@@ -1462,6 +1462,7 @@ csf_emit_draw_flags(struct panfrost_context *ctx, enum mesa_prim mode,
       enum mesa_prim reduced_mode = u_reduced_prim(mode);
       bool polygon = reduced_mode == MESA_PRIM_TRIANGLES;
       bool lines = reduced_mode == MESA_PRIM_LINES;
+      bool points = reduced_mode == MESA_PRIM_POINTS;
 
       /*
        * From the Gallium documentation,
@@ -1490,6 +1491,9 @@ csf_emit_draw_flags(struct panfrost_context *ctx, enum mesa_prim mode,
       flags_0->aligned_line_ends = !rast->line_rectangular;
 
       if (lines && rast->line_smooth)
+         flags_0->multisample_enable = true;
+      if (points && rast->point_smooth &&
+          util_framebuffer_get_num_samples(&ctx->pipe_framebuffer) > 1)
          flags_0->multisample_enable = true;
 
       bool has_oq = ctx->occlusion_query && ctx->active_queries;
