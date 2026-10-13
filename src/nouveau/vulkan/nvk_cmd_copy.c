@@ -1001,7 +1001,13 @@ nvk_CmdUpdateMemoryKHR(VkCommandBuffer commandBuffer,
                   NVA040_SET_RENDER_ENABLE_OVERRIDE_MODE_USE_RENDER_ENABLE);
    } else {
       uint64_t data_addr;
-      nvk_cmd_buffer_upload_data(cmd, pData, dataSize, 64, &data_addr);
+      VkResult result;
+
+      result = nvk_cmd_buffer_upload_data(cmd, pData, dataSize, 64, &data_addr);
+      if (unlikely(result != VK_SUCCESS)) {
+         vk_command_buffer_set_error(&cmd->vk, result);
+         return;
+      }
 
       struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);
 
