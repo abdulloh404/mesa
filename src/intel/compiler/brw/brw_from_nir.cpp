@@ -4073,7 +4073,10 @@ brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
 
       signed target = (signed) nir_intrinsic_target(instr);
       if (ntb.s.key->use_efficient_64bit) {
-         /* Refer to the programming notes in HSD 14023691226. */
+         /* From HSD 14023691226, when alpha-to-coverage is enabled :
+          *   - alpha channel should be enabled in RT0 (always the case with write->components = 4 below)
+          *   - source0 alpha should be provided for RT1-7
+          */
          if (!nir_src_is_undef(instr->src[3]) &&
              fs_prog_data->alpha_to_coverage != INTEL_NEVER && target != 0)
             sources[FB_WRITE_LOGICAL_SRC_SRC0_ALPHA] =
