@@ -1939,12 +1939,37 @@ blorp_emit_hiz_op(struct blorp_batch *batch,
 }
 
 static bool
-blorp_uses_bti_rt_writes(const struct blorp_batch *batch, const struct blorp_params *params)
+blorp_uses_bti_rt_writes(const struct blorp_batch *batch,
+                         const struct blorp_params *params)
 {
    if (batch->flags & (BLORP_BATCH_USE_BLITTER | BLORP_BATCH_USE_COMPUTE))
       return false;
 
    /* HIZ clears use WM_HZ ops rather than a clear shader using RT writes. */
+   if (params->hiz_op != ISL_AUX_OP_NONE)
+      return false;
+
+   /* These shaders use direct loads/stores with pointers, but older platforms
+    * still require null RT writes.
+    */
+   if (GFX_VER >= 11 &&
+       (params->op == BLORP_OP_MEM_COPY ||
+        params->op == BLORP_OP_COPY_INDIRECT))
+      return false;
+
+   return true;
+}
+
+/* Do we need to restore binding table pointers? Should happen only on
+ * graphics queues.
+ */
+static bool
+blorp_needs_gfx_btp_restore(const struct blorp_batch *batch,
+                            const struct blorp_params *params)
+{
+   assert((batch->flags & (BLORP_BATCH_USE_BLITTER |
+                           BLORP_BATCH_USE_COMPUTE)) == 0);
+
    return params->hiz_op == ISL_AUX_OP_NONE;
 }
 

@@ -455,7 +455,7 @@ blorp_exec_on_render(struct blorp_batch *batch,
 
    cmd_buffer->state.gfx.vb_dirty = ~0;
    cmd_buffer->state.gfx.dirty |= dirty;
-   if (blorp_uses_bti_rt_writes(batch, params))
+   if (blorp_needs_gfx_btp_restore(batch, params))
       cmd_buffer->state.descriptors_pointers_dirty |= VK_SHADER_STAGE_ALL_GRAPHICS;
    cmd_buffer->state.push_constants_dirty |= VK_SHADER_STAGE_ALL_GRAPHICS;
 }
