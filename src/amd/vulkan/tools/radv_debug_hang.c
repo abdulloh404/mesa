@@ -459,6 +459,11 @@ radv_dump_acceleration_structure(enum amd_gfx_level gfx_level, enum radeon_famil
 }
 
 static void
+radv_dump_descriptors_without_layout(const struct radv_device *device,
+                          const uint32_t *heap, uint64_t size,
+                          FILE *f);
+
+static void
 radv_dump_descriptor_buffers(const struct radv_device *device,
                              const uint32_t *descriptor_buffer,
                              const uint32_t *dynamic_buffers,
@@ -476,6 +481,9 @@ radv_dump_descriptor_buffers(const struct radv_device *device,
       case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
       case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
          fprintf(f, "dynamic(set=%u binding=%u offset=0x%x) ", id, i, 4*layout->binding[i].dynamic_offset_offset);
+         break;
+      case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
+         fprintf(f, "mutable(set=%u binding=%u offset=0x%x) ", id, i, layout->binding[i].offset);
          break;
       default:
          fprintf(f, "regular(set=%u binding=%u offset=0x%x) ", id, i, layout->binding[i].offset);
@@ -513,7 +521,7 @@ radv_dump_descriptor_buffers(const struct radv_device *device,
          radv_dump_acceleration_structure(gfx_level, family, desc, f);
          break;
       case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
-         /* todo */
+         radv_dump_descriptors_without_layout(device, desc, layout->binding[i].size, f);
          break;
       default:
          assert(!"unknown descriptor type");
@@ -568,7 +576,7 @@ radv_dump_descriptors(struct radv_device *device, FILE *f)
 }
 
 static void
-radv_dump_resource_descriptor_heap(const struct radv_device *device,
+radv_dump_descriptors_without_layout(const struct radv_device *device,
                           const uint32_t *heap, uint64_t size,
                           FILE *f)
 {
@@ -675,7 +683,7 @@ radv_dump_descriptor_heaps(struct radv_device *device, FILE *f)
       switch (i) {
       case RADV_HEAP_RESOURCE:
          fprintf(f, " Resource: 0x%08"PRIx64" - 0x%08"PRIx64"\n", heap.original_address, heap.original_address + heap.size);
-         radv_dump_resource_descriptor_heap(device, (uint32_t*)(uintptr_t)heap.copied_data, heap.size, f);
+         radv_dump_descriptors_without_layout(device, (uint32_t*)(uintptr_t)heap.copied_data, heap.size, f);
          break;
       case RADV_HEAP_SAMPLER:
          fprintf(f, " Sampler: 0x%08"PRIx64" - 0x%08"PRIx64"\n", heap.original_address, heap.original_address + heap.size);
