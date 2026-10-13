@@ -1113,7 +1113,7 @@ v3d_nir_lower_vs_early(struct v3d_compile *c)
 
         NIR_PASS(_, c->s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
                  type_size_vec4,
-                 (nir_lower_io_options)0);
+                 nir_lower_io_lower_64bit_to_32_new);
         c->s->info.disable_output_offset_src_constant_folding = true;
 
         /* For geometry stages using the same segment for inputs and outputs
@@ -1156,7 +1156,7 @@ v3d_nir_lower_gs_early(struct v3d_compile *c)
 
         NIR_PASS(_, c->s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
                  type_size_vec4,
-                 (nir_lower_io_options)0);
+                 nir_lower_io_lower_64bit_to_32_new);
         c->s->info.disable_output_offset_src_constant_folding = true;
 
         /* clean up nir_lower_io's deref_var remains and do a constant folding pass
@@ -2053,6 +2053,7 @@ v3d_attempt_compile(struct v3d_compile *c)
 
         const nir_lower_subgroups_options subgroup_opts = {
                 .subgroup_size = V3D_CHANNELS,
+                .lower_shuffle_to_32bit = true,
                 .ballot_components = 1,
                 .ballot_bit_size = 32,
                 .lower_to_scalar = true,
@@ -2066,10 +2067,10 @@ v3d_attempt_compile(struct v3d_compile *c)
         };
         NIR_PASS(_, c->s, nir_lower_subgroups, &subgroup_opts);
 
-        /* nir_lower_subgroups can introduce sub-32-bit ALU ops that escape
-         * the bit_size lowering done in v3d_lower_nir. Re-run bit_size
-         * lowering so the new ops also get widened with proper sign/zero
-         * extension on inputs and the matching narrow on outputs.
+        NIR_PASS(_, c->s, nir_lower_int64);
+
+        /* nir_lower_subgroups and nir_lower_int64 can introduce sub-32-bit ALU
+         * ops that still need the bit-size and algebraic lowerings below.
          */
         NIR_PASS(_, c->s, nir_lower_bit_size, lower_bit_size_cb, c);
 

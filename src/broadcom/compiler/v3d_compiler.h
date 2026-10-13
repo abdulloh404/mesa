@@ -605,8 +605,8 @@ struct v3d_compile {
         void *debug_output_data;
 
         /**
-         * Mapping from nir_register * or nir_def * to array of struct
-         * qreg for the values.
+         * Mapping from NIR defs, including register declarations, to arrays
+         * of qregs for their values.
          */
         struct hash_table *def_ht;
 

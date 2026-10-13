@@ -60,6 +60,34 @@ init_scalar_intrinsic(nir_builder *b,
         return new_intr;
 }
 
+static nir_def *
+emit_scalar_load(nir_builder *b,
+                 nir_intrinsic_instr *intr,
+                 uint32_t component,
+                 nir_def *offset,
+                 int offset_idx,
+                 uint32_t bit_size)
+{
+        nir_def *scalar_offset;
+        nir_intrinsic_instr *new_intr =
+                init_scalar_intrinsic(b, intr, component, offset, bit_size,
+                                      &scalar_offset);
+
+        const nir_intrinsic_info *info = &nir_intrinsic_infos[intr->intrinsic];
+        for (unsigned i = 0; i < info->num_srcs; i++) {
+                if (i == offset_idx) {
+                        new_intr->src[i] = nir_src_for_ssa(scalar_offset);
+                } else {
+                        new_intr->src[i] = intr->src[i];
+                }
+        }
+
+        nir_def_init(&new_intr->instr, &new_intr->def, 1, bit_size);
+        nir_builder_instr_insert(b, &new_intr->instr);
+
+        return &new_intr->def;
+}
+
 static bool
 lower_load_bitsize(nir_builder *b,
                    nir_intrinsic_instr *intr)
@@ -68,9 +96,9 @@ lower_load_bitsize(nir_builder *b,
         if (bit_size == 32)
                 return false;
 
-        /* No need to split if it is already scalar */
         int num_comp = nir_intrinsic_dest_components(intr);
-        if (num_comp <= 1)
+
+        if (num_comp <= 1 && bit_size != 64)
                 return false;
 
         b->cursor = nir_before_instr(&intr->instr);
@@ -81,26 +109,21 @@ lower_load_bitsize(nir_builder *b,
 
         /* Split vector store to multiple scalar loads */
         nir_def *dest_components[16] = { NULL };
-        const nir_intrinsic_info *info = &nir_intrinsic_infos[intr->intrinsic];
         for (int component = 0; component < num_comp; component++) {
-                nir_def *scalar_offset;
-                nir_intrinsic_instr *new_intr =
-                        init_scalar_intrinsic(b, intr, component, offset,
-                                              bit_size, &scalar_offset);
-
-                for (unsigned i = 0; i < info->num_srcs; i++) {
-                        if (i == offset_idx) {
-                                new_intr->src[i] = nir_src_for_ssa(scalar_offset);
-                        } else {
-                                new_intr->src[i] = intr->src[i];
-                        }
+                if (bit_size == 64) {
+                        nir_def *lo =
+                                emit_scalar_load(b, intr, 2 * component,
+                                                 offset, offset_idx, 32);
+                        nir_def *hi =
+                                emit_scalar_load(b, intr, 2 * component + 1,
+                                                 offset, offset_idx, 32);
+                        dest_components[component] =
+                                nir_pack_64_2x32_split(b, lo, hi);
+                } else {
+                        dest_components[component] =
+                                emit_scalar_load(b, intr, component, offset,
+                                                 offset_idx, bit_size);
                 }
-
-                nir_def_init(&new_intr->instr, &new_intr->def, 1,
-                             bit_size);
-                dest_components[component] = &new_intr->def;
-
-                nir_builder_instr_insert(b, &new_intr->instr);
         }
 
         nir_def *new_dst = nir_vec(b, dest_components, num_comp);
