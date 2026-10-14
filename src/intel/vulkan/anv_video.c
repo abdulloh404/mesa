@@ -555,6 +555,12 @@ anv_GetPhysicalDeviceVideoCapabilitiesKHR(VkPhysicalDevice physicalDevice,
       pCapabilities->minBitstreamBufferOffsetAlignment = 4096;
       pCapabilities->minBitstreamBufferSizeAlignment = 4096;
 
+      /* Level 5.1 limits each dimension to sqrt(8 * MaxLumaPs) = 8444. */
+      if (pdevice->info.verx10 >= 200) {
+         pCapabilities->maxCodedExtent.width = 8192;
+         pCapabilities->maxCodedExtent.height = 8192;
+      }
+
       pCapabilities->maxDpbSlots = ANV_VIDEO_H265_MAX_NUM_REF_FRAME;
       pCapabilities->maxActiveReferencePictures = ANV_VIDEO_H265_MAX_NUM_REF_FRAME;
       pCapabilities->pictureAccessGranularity.width = ANV_MAX_H265_CTB_SIZE;
