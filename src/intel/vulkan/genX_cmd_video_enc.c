@@ -49,6 +49,33 @@
 #define ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_NOHEADER_OFFSET 0x28a4
 #define ANV_H265_HCP_IMAGE_STATUS_CONTROL_OFFSET               0x28bc
 
+static inline uint32_t
+anv_vdenc_pipe_mode_select_length(const struct anv_cmd_buffer *cmd)
+{
+#if GFX_VER >= 20
+   if (cmd->device->info->platform == INTEL_PLATFORM_LNL)
+      return GENX(VDENC_PIPE_MODE_SELECT_length) - 1;
+#endif
+   return GENX(VDENC_PIPE_MODE_SELECT_length);
+}
+
+#define anv_vdenc_emit_pipe_mode_select(cmd, name)                          \
+   for (struct GENX(VDENC_PIPE_MODE_SELECT) name =                          \
+           { GENX(VDENC_PIPE_MODE_SELECT_header) },                         \
+        *_cont = (struct GENX(VDENC_PIPE_MODE_SELECT) *)1;                  \
+        _cont != NULL;                                                      \
+        ({                                                                  \
+           uint32_t _dw[GENX(VDENC_PIPE_MODE_SELECT_length)];               \
+           const uint32_t _len = anv_vdenc_pipe_mode_select_length(cmd);    \
+           name.DWordLength =                                               \
+              _len - GENX(VDENC_PIPE_MODE_SELECT_length_bias);              \
+           GENX(VDENC_PIPE_MODE_SELECT_pack)(&(cmd)->batch, _dw, &name);    \
+           void *_dst = anv_batch_emit_dwords(&(cmd)->batch, _len);         \
+           if (_dst)                                                        \
+              memcpy(_dst, _dw, _len * 4);                                  \
+           _cont = NULL;                                                    \
+        }))
+
 static int
 anv_get_max_vmv_range(StdVideoH264LevelIdc level)
 {
@@ -600,7 +627,7 @@ anv_vdenc_emit_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
       vdenc_buf.DSFWDREF0.PictureFields = ANV_VID_PIC(cmd->device, p->ds_fwd_ref[0].bo);
       vdenc_buf.DSFWDREF1.Address = p->ds_fwd_ref[1];
       vdenc_buf.DSFWDREF1.PictureFields = ANV_VID_PIC(cmd->device, p->ds_fwd_ref[1].bo);
-#if GFX_VERx10 == 125
+#if GFX_VERx10 >= 125
       vdenc_buf.DSBWDREF0.Address = p->ds_bwd_ref;
       vdenc_buf.DSBWDREF0.PictureFields = ANV_VID_PIC(cmd->device, p->ds_bwd_ref.bo);
 #endif
@@ -672,7 +699,7 @@ anv_vdenc_emit_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
          ANV_VID_PIC(cmd->device, NULL);
 #endif
 
-#if GFX_VERx10 == 125
+#if GFX_VERx10 >= 125
       vdenc_buf.IntraPredictionRowStoreBuffer.Address =
          (struct anv_address) { NULL, p->ipdl_cache_offset };
       vdenc_buf.IntraPredictionRowStoreBuffer.PictureFields =
@@ -1037,7 +1064,7 @@ anv_h264_emit_vdenc_pipe_mode_select(struct anv_cmd_buffer *cmd,
                                      const VkVideoEncodeInfoKHR *enc_info,
                                      bool brc_enabled)
 {
-   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_MODE_SELECT), vdenc_pipe_mode) {
+   anv_vdenc_emit_pipe_mode_select(cmd, vdenc_pipe_mode) {
       vdenc_pipe_mode.StandardSelect = SS_AVC;
       vdenc_pipe_mode.PAKChromaSubSamplingType = _420;
 #if GFX_VER >= 12
@@ -2795,7 +2822,7 @@ anv_h265_emit_vdenc_pipe_mode_select(struct anv_cmd_buffer *cmd,
    const StdVideoH265SequenceParameterSet *sps = anv_h265_sps(cmd, enc_info);
    const bool is_10bit = anv_h265_is_10bit(sps);
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_MODE_SELECT), vdenc_pipe_mode) {
+   anv_vdenc_emit_pipe_mode_select(cmd, vdenc_pipe_mode) {
       vdenc_pipe_mode.StandardSelect = SS_HEVC;
       vdenc_pipe_mode.FrameStatisticsStreamOutEnable = brc_enabled;
       vdenc_pipe_mode.VDEncPAK_OBJ_CMDStreamOutEnable = brc_enabled && !pak_only;
@@ -2940,7 +2967,7 @@ anv_h265_emit_vdenc_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
       buf.bwd_ref =
             anv_image_dpb_address(bwd_ref_iv, bwd_ref_layer);
 
-#if GFX_VERx10 == 125
+#if GFX_VERx10 >= 125
    const struct anv_image_view *ds_ref_iv[2] = { ref_iv[0], ref_iv[1] };
    uint32_t ds_ref_layer[2] = { ref_layer[0], ref_layer[1] };
 #else
@@ -2962,7 +2989,7 @@ anv_h265_emit_vdenc_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
       buf.ds_fwd_ref_4x[i] = anv_image_ds_4x_address(ds_ref_iv[i], ds_ref_layer[i]);
    }
 
-#if GFX_VERx10 == 125
+#if GFX_VERx10 >= 125
    if (bwd_ref_iv) {
       buf.ds_bwd_ref = anv_image_ds_8x_address(bwd_ref_iv, bwd_ref_layer);
       buf.ds_bwd_ref_4x = anv_image_ds_4x_address(bwd_ref_iv, bwd_ref_layer);
@@ -2982,7 +3009,64 @@ anv_h265_emit_vdenc_cmd1(struct anv_cmd_buffer *cmd,
    if (!batch)
       batch = &cmd->batch;
 
-#if GFX_VERx10 >= 125
+#define CMD1_BYTES(b0, b1, b2, b3) \
+   ((uint32_t)(b0) | (uint32_t)(b1) << 8 | (uint32_t)(b2) << 16 | (uint32_t)(b3) << 24)
+
+#if GFX_VER >= 20
+   bool is_intra =
+      anv_vdenc_h265_picture_type(frame_info->pStdPictureInfo->pic_type) == 0;
+   uint32_t cmd1_qp = anv_h265_slice_qp(cmd, enc_info, 0);
+   unsigned type = is_intra ? 0 : 2;
+
+   /* TODO: Lambda weights for hierarchical B (GopRefDist 4/8). */
+   double weight = is_intra ? 0.60 : 0.65;
+   double num = weight * hevc_vdenc_cmd1_qp_scale[cmd1_qp - 1];
+   uint32_t par0 = MIN2(65535u, (uint32_t)(num * 4 + 0.5));
+   uint32_t par1 = MIN2(65535u, (uint32_t)(sqrt(num) * 4 + 0.5));
+
+   const uint8_t (*p8)[4] = hevc_vdenc_cmd1_par8_15_xe2;
+   const uint8_t *p16 = hevc_vdenc_cmd1_par16_21_xe2[type];
+   const uint8_t *p36 = hevc_vdenc_cmd1_par36_41_xe2[type];
+   const uint8_t *p87 = hevc_vdenc_cmd1_par87_89_xe2[type];
+   const uint8_t *p34 = hevc_vdenc_cmd1_par34_35[type];
+
+   uint32_t v[38] = { 0 };
+   v[0] = CMD1_BYTES(hevc_vdenc_cmd1_par2[0], hevc_vdenc_cmd1_par2[1],
+                     hevc_vdenc_cmd1_par2[2], hevc_vdenc_cmd1_par2[3]);
+   v[1] = CMD1_BYTES(hevc_vdenc_cmd1_par2[4], hevc_vdenc_cmd1_par2[5],
+                     hevc_vdenc_cmd1_par2[6], hevc_vdenc_cmd1_par2[7]);
+   for (unsigned i = 0; i < 3; i++) {
+      v[2 + i] = CMD1_BYTES(hevc_vdenc_cmd1_par3[4 * i], hevc_vdenc_cmd1_par3[4 * i + 1],
+                            hevc_vdenc_cmd1_par3[4 * i + 2], hevc_vdenc_cmd1_par3[4 * i + 3]);
+      v[5 + i] = v[2 + i];
+   }
+   v[8] = CMD1_BYTES(0, 0, 0, HEVC_VDENC_CMD1_PAR95_XE2);
+   v[9] = CMD1_BYTES(p8[0][0], p8[4][0], p8[1][0], p8[5][0]);
+   v[10] = CMD1_BYTES(p8[2][0], p8[6][0], p8[3][0], p8[7][0]);
+   v[11] = CMD1_BYTES(p16[0], p16[1], p16[2], p16[3]);
+   v[12] = CMD1_BYTES(p16[4], p16[5], 4, hevc_vdenc_cmd1_par23_xe2[type]);
+   v[15] = CMD1_BYTES(0, 0, p34[0], p34[1]);
+   v[16] = CMD1_BYTES(p36[0], p36[1], p36[2], p36[3]);
+   v[17] = CMD1_BYTES(p36[4], p36[5], 0, 0);
+   v[18] = CMD1_BYTES(0, 0, 20, 0);
+   v[19] = CMD1_BYTES(12, 12, 12, 12);
+   v[20] = CMD1_BYTES(12, 12, 12, 12);
+   v[21] = par0 | par1 << 16;
+   for (unsigned i = 0; i < 8; i++)
+      v[22 + i] = CMD1_BYTES(0x10, 0x10, 0x10, 0x10);
+   v[30] = CMD1_BYTES(p87[0], p87[1], p87[2], 0);
+   v[32] = CMD1_BYTES(p8[3][1], p8[7][3], p8[7][2], p8[7][1]);
+   v[33] = CMD1_BYTES(p8[6][2], p8[6][1], p8[3][3], p8[3][2]);
+   v[34] = CMD1_BYTES(p8[2][3], p8[2][2], p8[2][1], p8[6][3]);
+   v[35] = CMD1_BYTES(p8[1][1], p8[5][3], p8[5][2], p8[5][1]);
+   v[36] = CMD1_BYTES(p8[4][2], p8[4][1], p8[1][3], p8[1][2]);
+   v[37] = CMD1_BYTES(p8[0][3], p8[0][2], p8[0][1], p8[4][3]);
+
+   anv_batch_emit(batch, GENX(VDENC_CMD1), cmd1) {
+      for (unsigned i = 0; i < ARRAY_SIZE(v); i++)
+         cmd1.Values[i] = v[i];
+   }
+#elif GFX_VERx10 >= 125
    bool is_intra =
       anv_vdenc_h265_picture_type(frame_info->pStdPictureInfo->pic_type) == 0;
    uint32_t cmd1_qp = anv_h265_slice_qp(cmd, enc_info, 0);
@@ -3018,9 +3102,6 @@ anv_h265_emit_vdenc_cmd1(struct anv_cmd_buffer *cmd,
    memcpy(&par[87], hevc_vdenc_cmd1_par87_89_gen125[type],
           sizeof(hevc_vdenc_cmd1_par87_89_gen125[0]));
 
-#define CMD1_BYTES(b0, b1, b2, b3) \
-   ((uint32_t)(b0) | (uint32_t)(b1) << 8 | (uint32_t)(b2) << 16 | (uint32_t)(b3) << 24)
-
    uint32_t v[32] = { 0 };
    v[0] = CMD1_BYTES(hevc_vdenc_cmd1_par2[0], hevc_vdenc_cmd1_par2[1],
                      hevc_vdenc_cmd1_par2[2], hevc_vdenc_cmd1_par2[3]);
@@ -3047,7 +3128,6 @@ anv_h265_emit_vdenc_cmd1(struct anv_cmd_buffer *cmd,
       v[22 + i] = CMD1_BYTES(par[55 + 4 * i], par[56 + 4 * i], par[57 + 4 * i], par[58 + 4 * i]);
    v[30] = CMD1_BYTES(par[87], par[88], par[89], 0);
    v[31] = CMD1_BYTES(par[90], par[91], par[92], 0);
-#undef CMD1_BYTES
 
    anv_batch_emit(batch, GENX(VDENC_CMD1), cmd1) {
       for (unsigned i = 0; i < 32; i++)
@@ -3107,6 +3187,7 @@ anv_h265_emit_vdenc_cmd1(struct anv_cmd_buffer *cmd,
       }
    }
 #endif
+#undef CMD1_BYTES
 }
 
 static void
@@ -3260,19 +3341,29 @@ anv_h265_emit_vdenc_cmd2(struct anv_cmd_buffer *cmd,
       uint32_t num_l0_is0 = pic_type == 0 ? 1 : (ref_lists->num_ref_idx_l0_active_minus1 == 0);
 
       cmd2.Values5  |= hevc_vdenc_cmd2_dw5[pic_type];
-      cmd2.Values7  |= hevc_vdenc_cmd2_dw7[pic_type][num_l0_is0][low_delay][0][1];
-      cmd2.Values9  |= hevc_vdenc_cmd2_dw9[pic_type][target_usage][low_delay][0][1];
       cmd2.Values12 |= hevc_vdenc_cmd2_dw12[target_usage];
       cmd2.Values19 |= 0x98000000;
       cmd2.Values23 |= 0xcccc0000;
-      cmd2.Values53 |= hevc_vdenc_cmd2_dw52[target_usage];
-      cmd2.Values55 |= hevc_vdenc_cmd2_dw54[target_usage][0];
+#if GFX_VER >= 20
+      cmd2.Values7  |= hevc_vdenc_cmd2_dw7[pic_type][num_l0_is0][low_delay][0][0];
+      cmd2.Values8  |= hevc_vdenc_cmd2_dw8_xe2[pic_type][target_usage][low_delay];
+      cmd2.Values9  |= hevc_vdenc_cmd2_dw9_xe2[pic_type][target_usage][low_delay];
+      cmd2.Values52 |= hevc_vdenc_cmd2_dw51_xe2[target_usage];
+      cmd2.Values53 |= hevc_vdenc_cmd2_dw52_xe2[target_usage];
+      cmd2.Values54 |= hevc_vdenc_cmd2_dw53_xe2[target_usage];
+      cmd2.Values55 |= hevc_vdenc_cmd2_dw54_xe2[target_usage];
+#else
+      cmd2.Values7  |= hevc_vdenc_cmd2_dw7[pic_type][num_l0_is0][low_delay][0][1];
+      cmd2.Values8  |= hevc_vdenc_cmd2_dw8_gen125[pic_type][target_usage][low_delay];
+      cmd2.Values9  |= hevc_vdenc_cmd2_dw9[pic_type][target_usage][low_delay][0][1];
       cmd2.Values52 |= hevc_vdenc_cmd2_dw51_gen125[pic_type][target_usage];
+      cmd2.Values53 |= hevc_vdenc_cmd2_dw52[target_usage];
       cmd2.Values54 |= hevc_vdenc_cmd2_dw53_gen125[pic_type][target_usage];
+      cmd2.Values55 |= hevc_vdenc_cmd2_dw54[target_usage][0];
+#endif
 
       /* TODO: palette, current picture reference, and RDOQ are not handled. */
       cmd2.Values2 |= 0x3;
-      cmd2.Values8 |= hevc_vdenc_cmd2_dw8_gen125[pic_type][target_usage][low_delay];
       cmd2.SubPelMode = 3;
       cmd2.MinQp = 10;
       cmd2.Values28 |= 0x07d00fa0;
@@ -3302,12 +3393,14 @@ anv_h265_emit_vdenc_cmd2(struct anv_cmd_buffer *cmd,
       cmd2.AV1L1RefID3 = 1;
 
       if (pic_type == 0) {
+#if GFX_VER < 20
          /* Wa_22011549751 also forces intra frames to low delay B with both
           * reference indices at 0. The dw7/dw9 lookups above assume the same
           * workaround is in effect.
           */
          ref_idx[0] = 0;
          ref_idx[l1_entry] = 0;
+#endif
       } else {
          for (unsigned i = 0;
               i < ref_lists->num_ref_idx_l0_active_minus1 + 1 && i < l1_entry;
@@ -3415,7 +3508,7 @@ anv_h265_emit_vdenc_cmd2(struct anv_cmd_buffer *cmd,
 
       cmd2.FrameWidthInPixelsMinusOne = width_in_pix - 1;
       cmd2.FrameHeightInPixelsMinusOne = height_in_pix - 1;
-#if GFX_VERx10 >= 125
+#if GFX_VERx10 == 125
       /* Wa_22011549751: intra frames are programmed as low delay B. */
       cmd2.PictureType = is_low_delay ? 3 : 2;
 #else
@@ -4497,7 +4590,7 @@ anv_av1_emit_vdenc_pipe_mode_select(struct anv_cmd_buffer *cmd, bool brc)
 {
    const bool is_10bit = anv_av1_is_10bit(anv_av1_seq_hdr(cmd));
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_MODE_SELECT), vdenc_pipe_mode) {
+   anv_vdenc_emit_pipe_mode_select(cmd, vdenc_pipe_mode) {
       vdenc_pipe_mode.FrameStatisticsStreamOutEnable = brc;
       vdenc_pipe_mode.StandardSelect = 3; /* TODO: SS_AV1 */
       vdenc_pipe_mode.BitDepth = is_10bit ? 2 : 0;
