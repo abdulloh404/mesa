@@ -357,6 +357,8 @@ OM_VOTE_OP = op_mod_enum('vote_op', [
    'any',
 ])
 
+OM_FENCED = op_mod('fenced', BaseType.bool)
+
 # Ops.
 
 OM_ALU = [OM_OLCHK, OM_EXEC_CND, OM_END, OM_ATOM, OM_RPT]
@@ -469,10 +471,10 @@ O_WDF = hw_op('wdf', [], 0, 1)
 O_NOP = hw_op('nop', [OM_EXEC_CND, OM_END])
 
 # TODO NEXT: gate usage of OM_F16!
-O_DITR = hw_op('ditr', [OM_EXEC_CND, OM_ITR_MODE, OM_FSAT, OM_SCHED, OM_F16], 1, 3)
-O_DITRP = hw_op('ditrp', [OM_EXEC_CND, OM_ITR_MODE, OM_FSAT, OM_SCHED, OM_F16], 1, 4)
-O_DITRP_WRITE = hw_op('ditrp.write', [OM_EXEC_CND, OM_ITR_MODE, OM_FSAT, OM_SCHED, OM_F16], 1, 4)
-O_DITRP_READ = hw_op('ditrp.read', [OM_EXEC_CND, OM_ITR_MODE, OM_FSAT, OM_SCHED, OM_F16], 1, 3)
+O_DITR = hw_op('ditr', [OM_EXEC_CND, OM_ITR_MODE, OM_FSAT, OM_SCHED, OM_F16, OM_FENCED], 1, 3)
+O_DITRP = hw_op('ditrp', [OM_EXEC_CND, OM_ITR_MODE, OM_FSAT, OM_SCHED, OM_F16, OM_FENCED], 1, 4)
+O_DITRP_WRITE = hw_op('ditrp.write', [OM_EXEC_CND, OM_ITR_MODE, OM_FSAT, OM_SCHED, OM_F16, OM_FENCED], 1, 4)
+O_DITRP_READ = hw_op('ditrp.read', [OM_EXEC_CND, OM_ITR_MODE, OM_FSAT, OM_SCHED, OM_F16, OM_FENCED], 1, 3)
 
 O_CNDST = hw_op('cndst', [OM_EXEC_CND, OM_CND], 2, 2)
 O_CNDEF = hw_op('cndef', [OM_EXEC_CND, OM_CND], 2, 2)
@@ -486,7 +488,7 @@ O_BR_NEXT = hw_op('br.next', [OM_EXEC_CND])
 
 O_BR_SKIP_NEXT = hw_op('br.skip_next', [OM_EXEC_CND, OM_BRANCH_CND])
 
-O_MUTEX = hw_op('mutex', [OM_MUTEX_OP], 0, 1)
+O_MUTEX = hw_op('mutex', [OM_MUTEX_OP, OM_FENCED], 0, 1)
 
 O_SAVL = hw_op('savl', [OM_EXEC_CND], 1, 0)
 

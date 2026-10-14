@@ -17,29 +17,6 @@
 
 #include <stdbool.h>
 
-static inline bool ref_needs_olchk(pco_ref ref)
-{
-   if (!pco_ref_is_reg(ref))
-      return false;
-
-   switch (pco_ref_get_reg_class(ref)) {
-   case PCO_REG_CLASS_PIXOUT:
-      return true;
-
-   case PCO_REG_CLASS_SPEC:
-      return ref.val == PCO_SR_OUTPUT_PART ||
-             (ref.val >= PCO_SR_TILED_LD_COMP0 &&
-              ref.val <= PCO_SR_TILED_ST_COMP3) ||
-             (ref.val >= PCO_SR_TILED_LD_COMP4 &&
-              ref.val <= PCO_SR_TILED_ST_COMP7);
-
-   default:
-      break;
-   }
-
-   return false;
-}
-
 /**
  * \brief Insert a mov to legalize how a hardware register is referenced.
  *
@@ -83,18 +60,10 @@ static void insert_mov_ref(pco_instr **_instr, pco_ref *ref, bool needs_s124)
       pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
 
    enum pco_exec_cnd exec_cnd = pco_instr_get_exec_cnd(instr);
-   pco_instr *mov_instr;
    if (needs_s124)
-      mov_instr = pco_movs1(&b, new_ref, *ref, .exec_cnd = exec_cnd);
+      pco_movs1(&b, new_ref, *ref, .exec_cnd = exec_cnd);
    else
-      mov_instr = pco_mbyp(&b, new_ref, *ref, .exec_cnd = exec_cnd);
-
-   if (pco_instr_has_olchk(instr) && pco_instr_get_olchk(instr) &&
-       ref_needs_olchk(*ref)) {
-      assert(pco_instr_has_olchk(mov_instr));
-      pco_instr_set_olchk(mov_instr, true);
-      pco_instr_set_olchk(instr, false);
-   }
+      pco_mbyp(&b, new_ref, *ref, .exec_cnd = exec_cnd);
 
    *ref = new_ref;
 }
@@ -103,12 +72,11 @@ static void insert_mov_ref(pco_instr **_instr, pco_ref *ref, bool needs_s124)
  * \brief Try to legalize an instruction's hardware source mappings.
  *
  * \param[in,out] instr PCO instr.
- * \param[in] info PCO op info.
  * \return True if progress was made.
  */
-static bool try_legalize_src_mappings(pco_instr *instr,
-                                      const struct pco_op_info *info)
+static bool try_legalize_src_mappings(pco_instr *instr)
 {
+   const struct pco_op_info *info = &pco_op_info[instr->op];
    bool progress = false;
    bool needs_s124;
 
@@ -774,6 +742,33 @@ static bool legalize_flush_dma(pco_instr *instr)
    return true;
 }
 
+/**
+ * \brief Legalize comp pseudo-instructions left after RA.
+ *
+ * \param[in,out] instr PCO instr.
+ * \return True if progress was made.
+ */
+static bool legalize_comp(pco_instr *instr)
+{
+   pco_builder b =
+      pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
+
+   pco_ref dest = instr->dest[0];
+   pco_ref src = instr->src[0];
+
+   unsigned chan = pco_ref_get_imm(instr->src[1]);
+   assert(chan < pco_ref_get_chans(src));
+
+   /* Select the component/channel. */
+   src = pco_ref_chans(src, 1u);
+   src = pco_ref_offset(src, chan);
+
+   pco_mbyp(&b, dest, src);
+
+   pco_instr_delete(instr);
+   return true;
+}
+
 static bool legalize_ld_regbl_dyndest(pco_instr *instr)
 {
    pco_builder b =
@@ -937,12 +932,13 @@ static bool legalize_isp_fb(pco_instr *instr)
    return true;
 }
 
-static bool legalize_pseudo_post_ra(pco_instr *instr)
+static bool try_legalize_pseudo_post_ra(pco_instr *instr)
 {
-   switch (instr->op) {
-   case PCO_OP_FENCE:
-      return legalize_fence(instr);
+   const struct pco_op_info *info = &pco_op_info[instr->op];
+   if (info->type != PCO_OP_TYPE_PSEUDO)
+      return false;
 
+   switch (instr->op) {
    case PCO_OP_FMOV:
       return legalize_fmov(instr);
 
@@ -971,25 +967,8 @@ static bool legalize_pseudo_post_ra(pco_instr *instr)
    case PCO_OP_FLUSH_DMA:
       return legalize_flush_dma(instr);
 
-   case PCO_OP_COMP: {
-      pco_builder b =
-         pco_builder_create(instr->parent_func, pco_cursor_before_instr(instr));
-
-      pco_ref dest = instr->dest[0];
-      pco_ref src = instr->src[0];
-
-      unsigned chan = pco_ref_get_imm(instr->src[1]);
-      assert(chan < pco_ref_get_chans(src));
-
-      /* Select the component/channel. */
-      src = pco_ref_chans(src, 1u);
-      src = pco_ref_offset(src, chan);
-
-      pco_mbyp(&b, dest, src);
-
-      pco_instr_delete(instr);
-      return true;
-   }
+   case PCO_OP_COMP:
+      return legalize_comp(instr);
 
    case PCO_OP_LD_REGBL_DYNDEST:
       return legalize_ld_regbl_dyndest(instr);
@@ -1082,8 +1061,12 @@ static bool legalize_vote(pco_instr *instr)
    return true;
 }
 
-static bool legalize_pseudo_pre_ra(pco_instr *instr)
+static bool try_legalize_pseudo_pre_ra(pco_instr *instr)
 {
+   const struct pco_op_info *info = &pco_op_info[instr->op];
+   if (info->type != PCO_OP_TYPE_PSEUDO)
+      return false;
+
    switch (instr->op) {
    case PCO_OP_VOTE:
       return legalize_vote(instr);
@@ -1095,15 +1078,7 @@ static bool legalize_pseudo_pre_ra(pco_instr *instr)
    return false;
 }
 
-static bool legalize_pseudo(pco_instr *instr, bool pre_ra)
-{
-   return pre_ra ?
-      legalize_pseudo_pre_ra(instr) :
-      legalize_pseudo_post_ra(instr);
-}
-
-static bool try_legalize_large_hwreg_offsets(pco_instr *instr,
-                                             const struct pco_op_info *info)
+static bool try_legalize_large_hwreg_offsets(pco_instr *instr)
 {
    switch (instr->op) {
    /* Skip, will be handled. */
@@ -1218,23 +1193,39 @@ static bool ditr_needs_pre_fence(pco_instr *instr)
  * A post-fence is always inserted.
  *
  * \param[in,out] instr PCO instr.
+ * \param[in,out] fences u_dynarray of fences
  * \return True if progress was made.
  */
-static bool try_legalize_ditr_fence(pco_instr *instr)
+static bool try_legalize_ditr_fence(pco_instr *instr, struct util_dynarray *fences)
 {
-   if (instr->op != PCO_OP_DITR && instr->op != PCO_OP_DITRP)
+   switch (instr->op) {
+   case PCO_OP_DITR:
+   case PCO_OP_DITRP:
+   case PCO_OP_DITRP_WRITE:
+   case PCO_OP_DITRP_READ:
+      break;
+
+   default:
+      return false;
+   }
+
+   if (pco_instr_get_fenced(instr))
       return false;
 
    pco_builder b =
       pco_builder_create(instr->parent_func, pco_cursor_after_instr(instr));
 
    /* Always insert a post-fence to enforce WDF ordering. */
-   pco_fence(&b);
+   pco_instr *fence = pco_fence(&b);
+   util_dynarray_append(fences, fence);
 
    if (ditr_needs_pre_fence(instr)) {
       b.cursor = pco_cursor_before_instr(instr);
-      pco_fence(&b);
+      fence = pco_fence(&b);
+      util_dynarray_append(fences, fence);
    }
+
+   pco_instr_set_fenced(instr, true);
 
    return true;
 }
@@ -1243,15 +1234,30 @@ static bool try_legalize_ditr_fence(pco_instr *instr)
  * \brief Insert fences before mutex release ops if required.
  *
  * \param[in,out] instr PCO instr.
+ * \param[in,out] fences u_dynarray of fences
  * \return True if progress was made.
  */
-static bool try_legalize_mutex_fence(pco_instr *instr)
+static bool try_legalize_mutex_fence(pco_instr *instr, struct util_dynarray *fences)
 {
    if (instr->op != PCO_OP_MUTEX)
       return false;
 
    /* Only on release ops. */
-   if (pco_instr_get_mutex_op(instr) == PCO_MUTEX_OP_LOCK)
+   enum pco_mutex_op mutex_op = pco_instr_get_mutex_op(instr);
+   switch (mutex_op) {
+   case PCO_MUTEX_OP_RELEASE:
+   case PCO_MUTEX_OP_RELEASE_SLEEP:
+   case PCO_MUTEX_OP_RELEASE_WAKEUP:
+      break;
+
+   case PCO_MUTEX_OP_LOCK:
+      return false;
+
+   default:
+      UNREACHABLE("Invalid mutex op.");
+   }
+
+   if (pco_instr_get_fenced(instr))
       return false;
 
    pco_builder b =
@@ -1263,27 +1269,12 @@ static bool try_legalize_mutex_fence(pco_instr *instr)
     * to the runtime cost of a mutex op and the compile-time cost of iterating
     * backwards to find local memory ops.
     */
-   pco_fence(&b);
+   pco_instr *fence = pco_fence(&b);
+   util_dynarray_append(fences, fence);
+
+   pco_instr_set_fenced(instr, true);
 
    return true;
-}
-
-/**
- * \brief Try to legalizes an instruction.
- *
- * \param[in,out] instr PCO instr.
- * \return True if progress was made.
- */
-static bool try_legalize(pco_instr *instr)
-{
-   const struct pco_op_info *info = &pco_op_info[instr->op];
-   bool progress = false;
-
-   progress |= try_legalize_large_hwreg_offsets(instr, info);
-   progress |= try_legalize_mutex_fence(instr);
-   progress |= try_legalize_ditr_fence(instr);
-
-   return progress;
 }
 
 /**
@@ -1300,19 +1291,66 @@ bool pco_pre_ra_legalize(pco_shader *shader)
    assert(!shader->is_grouped);
    assert(!shader->is_legalized);
 
-   const struct pco_op_info *info;
-
    pco_foreach_func_in_shader (func, shader) {
-      pco_foreach_instr_in_func_safe (instr, func) {
-         info = &pco_op_info[instr->op];
-         if (info->type != PCO_OP_TYPE_PSEUDO)
-            progress |= try_legalize_src_mappings(instr, info);
-         else
-            progress |= legalize_pseudo(instr, true);
+      pco_block *block = pco_func_first_block(func);
+      pco_instr *prev_instr = NULL;
+      pco_instr *instr = pco_first_instr(block);
+
+      while (instr) {
+         bool local_progress;
+         local_progress = try_legalize_pseudo_pre_ra(instr);
+         if (local_progress)
+            goto legalize_new_instrs;
+
+         local_progress = try_legalize_src_mappings(instr);
+         if (local_progress)
+            goto legalize_new_instrs;
+
+         prev_instr = instr;
+         instr = pco_next_instr(instr);
+         continue;
+
+legalize_new_instrs:
+         progress = true;
+         instr = prev_instr ? pco_next_instr(prev_instr) :
+                              pco_first_instr(block);
       }
    }
 
    return progress;
+}
+
+static bool try_legalize_olchk(pco_instr *instr)
+{
+   switch (instr->op) {
+   case PCO_OP_ST32_TILED:
+   case PCO_OP_ALPHAF:
+   case PCO_OP_DEPTHF:
+      pco_instr_set_olchk(instr, true);
+      return true;
+
+   default:
+      break;
+   }
+
+   /* Instrs usually have less dests than srcs, so go through them first. */
+   pco_foreach_instr_dest (pdest, instr) {
+      if (!pco_ref_is_pixout(*pdest))
+         continue;
+
+      pco_instr_set_olchk(instr, true);
+      return true;
+   }
+
+   pco_foreach_instr_src (psrc, instr) {
+      if (!pco_ref_is_pixout(*psrc) && !pco_ref_is_tiled_ld_st_comp(*psrc))
+         continue;
+
+      pco_instr_set_olchk(instr, true);
+      return true;
+   }
+
+   return false;
 }
 
 /**
@@ -1323,25 +1361,57 @@ bool pco_pre_ra_legalize(pco_shader *shader)
  */
 bool pco_post_ra_legalize(pco_shader *shader)
 {
-   assert(!shader->is_grouped);
-
+   bool should_legalize_olchk = shader->stage == MESA_SHADER_FRAGMENT &&
+                                !shader->data.fs.uses.olchk_skip;
    bool progress = false;
 
+   /* Fences to lower. */
+   struct util_dynarray fences = UTIL_DYNARRAY_INIT;
+
    pco_foreach_func_in_shader (func, shader) {
-      pco_foreach_instr_in_func_safe (instr, func) {
-         progress |= try_legalize(instr);
+      pco_block *block = pco_func_first_block(func);
+      pco_instr *prev_instr = NULL;
+      pco_instr *instr = pco_first_instr(block);
+
+      while (instr) {
+         bool local_progress;
+
+         local_progress = try_legalize_pseudo_post_ra(instr);
+         if (local_progress)
+            goto legalize_new_instrs;
+
+         local_progress = try_legalize_large_hwreg_offsets(instr);
+         if (local_progress)
+            goto legalize_new_instrs;
+
+         local_progress = try_legalize_mutex_fence(instr, &fences);
+         if (local_progress)
+            goto legalize_new_instrs;
+
+         local_progress = try_legalize_ditr_fence(instr, &fences);
+         if (local_progress)
+            goto legalize_new_instrs;
+
+         if (should_legalize_olchk)
+            progress |= try_legalize_olchk(instr);
+
+         prev_instr = instr;
+         instr = pco_next_instr(instr);
+         continue;
+
+legalize_new_instrs:
+         progress = true;
+         instr = prev_instr ? pco_next_instr(prev_instr) :
+                              pco_first_instr(block);
       }
    }
 
-   const struct pco_op_info *info;
-
-   pco_foreach_func_in_shader (func, shader) {
-      pco_foreach_instr_in_func_safe (instr, func) {
-         info = &pco_op_info[instr->op];
-         if (info->type == PCO_OP_TYPE_PSEUDO)
-            progress |= legalize_pseudo(instr, false);
-      }
+   /* Go back and legalize all of the pseudo-fence instructions. */
+   util_dynarray_foreach (&fences, pco_instr *, _instr) {
+      pco_instr *instr = *_instr;
+      legalize_fence(instr);
    }
+   util_dynarray_fini(&fences);
 
    shader->is_legalized = true;
    return progress;

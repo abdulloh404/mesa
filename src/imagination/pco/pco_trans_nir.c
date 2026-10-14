@@ -33,7 +33,6 @@ typedef struct _trans_ctx {
    mesa_shader_stage stage; /** Shader stage. */
    enum pco_cf_node_flag flag; /** Implementation-defined control-flow flag. */
    bool ftz32b;
-   bool olchk;
 } trans_ctx;
 
 /* Forward declarations. */
@@ -328,7 +327,7 @@ static pco_instr *trans_load_tiled_offset(trans_ctx *tctx,
 
    pco_ref tiled_offset = pco_ref_hwreg(sr_index, PCO_REG_CLASS_SPEC);
 
-   return pco_mov(&tctx->b, dest, tiled_offset, .olchk = tctx->olchk);
+   return pco_mov(&tctx->b, dest, tiled_offset);
 }
 
 static inline pco_instr *build_itr(pco_builder *b,
@@ -690,7 +689,7 @@ trans_store_output_fs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref src)
    if (!tile_buffer) {
       pco_ref dest =
          pco_ref_hwreg(range->start + component, PCO_REG_CLASS_PIXOUT);
-      return pco_mov(&tctx->b, dest, src, .olchk = tctx->olchk);
+      return pco_mov(&tctx->b, dest, src);
    }
 
    unsigned tile_buffer_id = range->start;
@@ -721,7 +720,6 @@ trans_store_output_fs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref src)
                 base_addr[1],
                 tiled_offset,
                 pco_ref_null(),
-                .olchk = tctx->olchk,
                 .s = true);
 
    unsigned chans = pco_ref_get_chans(src);
@@ -754,7 +752,6 @@ trans_store_output_fs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref src)
                          pco_ref_imm8(chans),
                          addr_data,
                          cov_mask,
-                         .olchk = tctx->olchk,
                          .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
 }
 
@@ -776,7 +773,6 @@ static pco_instr *trans_flush_tile_buffer(trans_ctx *tctx,
                 src_addr_hi,
                 tiled_offset,
                 pco_ref_null(),
-                .olchk = tctx->olchk,
                 .s = true);
 
    pco_ref addr = pco_ref_new_ssa_addr(tctx->func);
@@ -923,7 +919,7 @@ trans_load_output_fs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref dest)
    if (!tile_buffer) {
       pco_ref src =
          pco_ref_hwreg(range->start + component, PCO_REG_CLASS_PIXOUT);
-      return pco_mov(&tctx->b, dest, src, .olchk = tctx->olchk);
+      return pco_mov(&tctx->b, dest, src);
    }
 
    unsigned tile_buffer_id = range->start;
@@ -952,7 +948,6 @@ trans_load_output_fs(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref dest)
                 base_addr[1],
                 tiled_offset,
                 pco_ref_null(),
-                .olchk = tctx->olchk,
                 .s = true);
 
    pco_ref addr = pco_ref_new_ssa_addr(tctx->func);
@@ -2239,7 +2234,7 @@ static pco_instr *lower_isp_feedback(trans_ctx *tctx,
 
    pco_ref drc = pco_ref_drc(PCO_DRC_0);
 
-   return pco_isp_fb(&tctx->b, drc, discard_src, depth_src, .olchk = tctx->olchk);
+   return pco_isp_fb(&tctx->b, drc, discard_src, depth_src);
 }
 
 static inline unsigned lookup_reg_bits(nir_intrinsic_instr *intr)
@@ -2586,7 +2581,7 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
       unsigned base = nir_intrinsic_base(intr);
 
       pco_ref dest = pco_ref_hwreg(base, PCO_REG_CLASS_PIXOUT);
-      instr = pco_mov(&tctx->b, dest, src[0], .olchk = tctx->olchk);
+      instr = pco_mov(&tctx->b, dest, src[0]);
       break;
    }
 
@@ -2599,7 +2594,7 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
       assert(tctx->stage == MESA_SHADER_FRAGMENT);
       pco_ref pixout =
          pco_ref_hwreg(nir_intrinsic_base(intr), PCO_REG_CLASS_PIXOUT);
-      return pco_mov(&tctx->b, pixout, pixout, .olchk = tctx->olchk);
+      return pco_mov(&tctx->b, pixout, pixout);
       break;
    }
 
@@ -2816,7 +2811,6 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
                              pco_ref_imm8(chans),
                              src[0],
                              src[1],
-                             .olchk = tctx->olchk,
                              .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
 
       break;
@@ -4495,9 +4489,6 @@ pco_trans_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data, void *mem_ctx)
       .ftz32b =
          nir_is_rounding_mode_rtz(nir->info.float_controls_execution_mode, 32),
    };
-
-   if (shader->stage == MESA_SHADER_FRAGMENT)
-      tctx.olchk = !data->fs.uses.olchk_skip;
 
    nir_foreach_function_with_impl (func, impl, nir) {
       trans_func(&tctx, impl);

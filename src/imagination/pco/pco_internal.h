@@ -1928,6 +1928,36 @@ static inline bool pco_ref_is_sr(pco_ref ref)
 }
 
 /**
+ * \brief Returns whether a reference is a pixel output register.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is a pixel output register.
+ */
+static inline bool pco_ref_is_pixout(pco_ref ref)
+{
+   return pco_ref_is_reg(ref) && ref.reg_class == PCO_REG_CLASS_PIXOUT;
+}
+
+/**
+ * \brief Returns whether a reference is a tiled load/store component.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is a tiled load/store component.
+ */
+static inline bool pco_ref_is_tiled_ld_st_comp(pco_ref ref)
+{
+   if (!pco_ref_is_sr(ref))
+      return false;
+
+   return
+      ref.val == PCO_SR_OUTPUT_PART ||
+      (ref.val >= PCO_SR_TILED_ST_COMP0 && ref.val <= PCO_SR_TILED_ST_COMP3) ||
+      (ref.val >= PCO_SR_TILED_ST_COMP4 && ref.val <= PCO_SR_TILED_ST_COMP7) ||
+      (ref.val >= PCO_SR_TILED_LD_COMP0 && ref.val <= PCO_SR_TILED_LD_COMP3) ||
+      (ref.val >= PCO_SR_TILED_LD_COMP4 && ref.val <= PCO_SR_TILED_LD_COMP7);
+}
+
+/**
  * \brief Returns whether a reference is an indexable hardware register.
  *
  * \param[in] ref PCO reference.
