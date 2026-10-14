@@ -325,9 +325,6 @@ radv_finish_trace(struct radv_device *device)
       ws->buffer_make_resident(ws, device->trace_bo, false);
       radv_bo_destroy(device, NULL, device->trace_bo);
    }
-
-   radv_extra_data_destroy(device, device->trace_descriptor_buffer);
-   radv_extra_data_destroy(device, device->trace_descriptor_heap);
 }
 
 static void

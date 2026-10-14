@@ -539,6 +539,9 @@ struct radv_cmd_buffer {
    struct set vs_prologs;
    struct set ps_epilogs;
 
+   struct radv_trace_extra_data_node *trace_descriptor_buffer;
+   struct radv_trace_extra_data_node *trace_descriptor_heap;
+
    /**
     * Gang state.
     * Used when the command buffer needs work done on a different queue

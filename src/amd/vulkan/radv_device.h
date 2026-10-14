@@ -176,8 +176,6 @@ struct radv_device {
 
    struct radeon_winsys_bo *trace_bo;
    struct radv_trace_data *trace_data;
-   struct radv_trace_extra_data_node *trace_descriptor_buffer;
-   struct radv_trace_extra_data_node *trace_descriptor_heap;
 
    /* Whether to keep shader debug info, for debugging. */
    bool keep_shader_info;

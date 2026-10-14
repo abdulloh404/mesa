@@ -1390,6 +1390,9 @@ radv_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
       }
    }
 
+   radv_extra_data_destroy(device, cmd_buffer->trace_descriptor_buffer);
+   radv_extra_data_destroy(device, cmd_buffer->trace_descriptor_heap);
+
    vk_command_buffer_finish(&cmd_buffer->vk);
    vk_free(&cmd_buffer->vk.pool->alloc, cmd_buffer);
 }
@@ -1508,8 +1511,8 @@ radv_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer, UNUSED VkCommandB
    cmd_buffer->gang.sem.va = 0;
    memset(&cmd_buffer->queue_state, 0, sizeof(cmd_buffer->queue_state));
    memset(&cmd_buffer->state, 0, sizeof(cmd_buffer->state));
-   radv_extra_data_reset(device, &device->trace_descriptor_buffer);
-   radv_extra_data_reset(device, &device->trace_descriptor_heap);
+   radv_extra_data_reset(device, &cmd_buffer->trace_descriptor_buffer);
+   radv_extra_data_reset(device, &cmd_buffer->trace_descriptor_heap);
 
    for (unsigned i = 0; i < ARRAY_SIZE(cmd_buffer->linear_suballocators); i++) {
       if (cmd_buffer->linear_suballocators[i].bo)
@@ -2357,8 +2360,8 @@ radv_save_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bi
          data[i].dynamic_offset_start = descriptors_state->dynamic_descriptors_offsets[i];
       } else if (desc_buff && desc_layout && desc_layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
          uint32_t size = desc_layout->size;
-         uint64_t extra_data_va = radv_extra_data_push_get_va(device, &device->trace_descriptor_buffer, size);
-         void *extra_data_cpu = radv_extra_data_get_cpu_ptr(device, device->trace_descriptor_buffer, extra_data_va);
+         uint64_t extra_data_va = radv_extra_data_push_get_va(device, &cmd_buffer->trace_descriptor_buffer, size);
+         void *extra_data_cpu = radv_extra_data_get_cpu_ptr(device, cmd_buffer->trace_descriptor_buffer, extra_data_va);
 
          data[i].set = (uint64_t)(uintptr_t)extra_data_cpu;
          data[i].layout = (uint64_t)(uintptr_t)desc_layout;
@@ -2381,9 +2384,9 @@ radv_save_descriptor_heaps(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoi
    va = radv_buffer_get_va(device->trace_bo) + offsetof(struct radv_trace_data, descriptor_heaps);
 
    u_foreach_bit (i, descriptors_state->valid_heaps) {
-      uint64_t extra_data_va = radv_extra_data_push_get_va(device, &device->trace_descriptor_heap,
+      uint64_t extra_data_va = radv_extra_data_push_get_va(device, &cmd_buffer->trace_descriptor_heap,
                                                            cmd_buffer->descriptor_heaps_size[i]);
-      void *extra_data_cpu = radv_extra_data_get_cpu_ptr(device, device->trace_descriptor_heap, extra_data_va);
+      void *extra_data_cpu = radv_extra_data_get_cpu_ptr(device, cmd_buffer->trace_descriptor_heap, extra_data_va);
 
       data[i].original_address = cmd_buffer->descriptor_heaps[i];
       data[i].copied_data = (uint64_t)(uintptr_t)extra_data_cpu;

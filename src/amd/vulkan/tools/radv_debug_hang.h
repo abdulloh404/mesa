@@ -34,6 +34,8 @@ radv_device_fault_detection_enabled(const struct radv_device *device)
    return RADV_DEBUG(instance, HANG);
 }
 
+struct radv_trace_extra_data_node;
+
 uint64_t
 radv_extra_data_push_get_va(struct radv_device *device, struct radv_trace_extra_data_node **node,
                             uint64_t size);
