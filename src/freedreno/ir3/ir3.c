@@ -504,7 +504,8 @@ ir3_collect_info(struct ir3_shader_variant *v)
                info->instrs_per_cat[0] += nops_count;
             }
 
-            if (instr->opc == OPC_MOV) {
+            if (instr->opc == OPC_MOV || instr->opc == OPC_SWZ ||
+                instr->opc == OPC_GAT || instr->opc == OPC_SCT) {
                if (instr->cat1.src_type == instr->cat1.dst_type) {
                   info->mov_count += 1 + instr->repeat;
                } else {
@@ -2076,7 +2077,8 @@ ir3_supports_rpt(struct ir3_compiler *compiler, unsigned opc)
    case 0:
       return opc == OPC_NOP;
    case 1:
-      return opc == OPC_MOV || opc == OPC_SWZ || opc == OPC_MOVMSK;
+      return opc == OPC_MOV || opc == OPC_SWZ || opc == OPC_MOVMSK ||
+             opc == OPC_GAT || opc == OPC_SCT;
    case 2:
       if (opc == OPC_BARY_F && !compiler->has_rpt_bary_f)
          return false;

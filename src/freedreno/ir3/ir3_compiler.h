@@ -187,6 +187,9 @@ struct ir3_compiler {
    /* True if the bitwise triops (sh[lr][gm]/andg) are supported. */
    bool has_bitwise_triops;
 
+   /* Whether swz/gat/sct are supported. */
+   bool has_multi_mov;
+
    /* Number of available predicate registers (p0.c) */
    uint32_t num_predicates;
 

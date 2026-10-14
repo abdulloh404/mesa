@@ -51,18 +51,70 @@ get_copy_src(const struct ir3_register *reg, unsigned offset)
 }
 
 static void
-do_xor(struct ir3_instruction *instr, unsigned dst_num, unsigned src1_num,
+do_xor(struct ir3_builder *b, unsigned dst_num, unsigned src1_num,
        unsigned src2_num, unsigned flags)
 {
-   struct ir3_instruction * xor
-      = ir3_instr_create_at(ir3_before_instr(instr), OPC_XOR_B, 1, 2);
+   struct ir3_instruction *xor = ir3_build_instr(b, OPC_XOR_B, 1, 2);
    ir3_dst_create(xor, dst_num, flags);
    ir3_src_create(xor, src1_num, flags);
    ir3_src_create(xor, src2_num, flags);
 }
 
+static type_t
+get_copy_type(unsigned flags)
+{
+   return (flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
+}
+
 static void
-do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
+do_swz(struct ir3_builder *b, unsigned dst1_num, unsigned dst2_num,
+       unsigned src1_num, unsigned src2_num, unsigned flags)
+{
+   struct ir3_instruction *swz = ir3_build_instr(b, OPC_SWZ, 2, 2);
+   ir3_dst_create(swz, dst1_num, flags);
+   ir3_dst_create(swz, dst2_num, flags);
+   ir3_src_create(swz, src1_num, flags);
+   ir3_src_create(swz, src2_num, flags);
+   type_t type = get_copy_type(flags);
+   swz->cat1.dst_type = type;
+   swz->cat1.src_type = type;
+   swz->repeat = 1;
+}
+
+static void
+do_gat(struct ir3_builder *b, unsigned dst_num, unsigned src1_num,
+       unsigned src2_num, unsigned src3_num, unsigned src4_num, unsigned flags)
+{
+   struct ir3_instruction *gat = ir3_build_instr(b, OPC_GAT, 1, 4);
+   ir3_dst_create(gat, dst_num, flags)->wrmask = 0xf;
+   ir3_src_create(gat, src1_num, flags);
+   ir3_src_create(gat, src2_num, flags);
+   ir3_src_create(gat, src3_num, flags);
+   ir3_src_create(gat, src4_num, flags);
+   type_t type = get_copy_type(flags);
+   gat->cat1.src_type = type;
+   gat->cat1.dst_type = type;
+   gat->repeat = 3;
+}
+
+static void
+do_sct(struct ir3_builder *b, unsigned dst1_num, unsigned dst2_num, unsigned
+      dst3_num, unsigned dst4_num, unsigned src_num, unsigned flags)
+{
+   struct ir3_instruction *sct = ir3_build_instr(b, OPC_SCT, 4, 1);
+   ir3_dst_create(sct, dst1_num, flags);
+   ir3_dst_create(sct, dst2_num, flags);
+   ir3_dst_create(sct, dst3_num, flags);
+   ir3_dst_create(sct, dst4_num, flags);
+   ir3_src_create(sct, src_num, flags)->wrmask = 0xf;
+   type_t type = get_copy_type(flags);
+   sct->cat1.src_type = type;
+   sct->cat1.dst_type = type;
+   sct->repeat = 3;
+}
+
+static void
+do_swap(struct ir3_compiler *compiler, struct ir3_builder *b,
         const struct copy_entry *entry)
 {
    assert(!entry->src.flags);
@@ -85,7 +137,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
          physreg_t tmp = entry->dst < 2 ? 2 : 0;
 
          /* Swap src and the temporary */
-         do_swap(compiler, instr,
+         do_swap(compiler, b,
                  &(struct copy_entry){
                     .src = {.reg = entry->src.reg & ~1u},
                     .dst = tmp,
@@ -100,7 +152,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
             tmp + (entry->dst & 1u) : entry->dst;
 
          /* Do the original swap with src replaced with tmp */
-         do_swap(compiler, instr,
+         do_swap(compiler, b,
                  &(struct copy_entry){
                     .src = {.reg = tmp + (entry->src.reg & 1)},
                     .dst = dst,
@@ -108,7 +160,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
                  });
 
          /* Swap src and the temporary back */
-         do_swap(compiler, instr,
+         do_swap(compiler, b,
                  &(struct copy_entry){
                     .src = {.reg = entry->src.reg & ~1u},
                     .dst = tmp,
@@ -121,7 +173,7 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
        * let the case above handle it.
        */
       if (entry->dst >= half_size) {
-         do_swap(compiler, instr,
+         do_swap(compiler, b,
                  &(struct copy_entry){
                     .src = {.reg = entry->dst},
                     .dst = entry->src.reg,
@@ -137,106 +189,44 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
    /* a5xx+ is known to support swz, which enables us to swap two registers
     * in-place. If unsupported we emulate it using the xor trick.
     */
-   if (compiler->gen < 5 || (entry->flags & IR3_REG_SHARED)) {
-      do_xor(instr, dst_num, dst_num, src_num, entry->flags);
-      do_xor(instr, src_num, src_num, dst_num, entry->flags);
-      do_xor(instr, dst_num, dst_num, src_num, entry->flags);
+   if (!compiler->has_multi_mov) {
+      do_xor(b, dst_num, dst_num, src_num, entry->flags);
+      do_xor(b, src_num, src_num, dst_num, entry->flags);
+      do_xor(b, dst_num, dst_num, src_num, entry->flags);
    } else {
-      struct ir3_instruction *swz =
-         ir3_instr_create_at(ir3_before_instr(instr), OPC_SWZ, 2, 2);
-      ir3_dst_create(swz, dst_num, entry->flags);
-      ir3_dst_create(swz, src_num, entry->flags);
-      ir3_src_create(swz, src_num, entry->flags);
-      ir3_src_create(swz, dst_num, entry->flags);
-      swz->cat1.dst_type = (entry->flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
-      swz->cat1.src_type = (entry->flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
-      swz->repeat = 1;
+      do_swz(b, dst_num, src_num, src_num, dst_num, entry->flags);
    }
 }
 
-static void
-do_copy(struct ir3_compiler *compiler, struct ir3_instruction *instr,
+static struct ir3_instruction *
+do_copy(struct ir3_compiler *compiler, struct ir3_builder *b,
         const struct copy_entry *entry)
 {
    if (entry->flags & IR3_REG_HALF) {
-      /* See do_swap() for why this is here. */
-      const unsigned half_size =
+      /* We never generate copies outside of the range of half registers. */
+      ASSERTED const unsigned half_size =
          (entry->flags & IR3_REG_SHARED) ? RA_SHARED_HALF_SIZE : RA_HALF_SIZE;
-      if (entry->dst >= half_size) {
-         /* TODO: is there a hw instruction we can use for this case? */
-         physreg_t tmp = !entry->src.flags && entry->src.reg < 2 ? 2 : 0;
-
-         do_swap(compiler, instr,
-                 &(struct copy_entry){
-                    .src = {.reg = entry->dst & ~1u},
-                    .dst = tmp,
-                    .flags = entry->flags & ~IR3_REG_HALF,
-                 });
-
-         /* Similar to in do_swap(), account for src being swapped with tmp if
-          * src and dst are in the same register.
-          */
-         struct copy_src src = entry->src;
-         if (!src.flags && (src.reg & ~1u) == (entry->dst & ~1u))
-            src.reg = tmp + (src.reg & 1u);
-
-         do_copy(compiler, instr,
-                 &(struct copy_entry){
-                    .src = src,
-                    .dst = tmp + (entry->dst & 1),
-                    .flags = entry->flags,
-                 });
-
-         do_swap(compiler, instr,
-                 &(struct copy_entry){
-                    .src = {.reg = entry->dst & ~1u},
-                    .dst = tmp,
-                    .flags = entry->flags & ~IR3_REG_HALF,
-                 });
-         return;
-      }
-
-      if (!entry->src.flags && entry->src.reg >= half_size) {
-         unsigned src_num = ra_physreg_to_num(entry->src.reg & ~1u,
-                                              entry->flags & ~IR3_REG_HALF);
-         unsigned dst_num = ra_physreg_to_num(entry->dst, entry->flags);
-
-         if (entry->src.reg % 2 == 0) {
-            /* cov.u32u16 dst, src */
-            struct ir3_instruction *cov =
-               ir3_instr_create_at(ir3_before_instr(instr), OPC_MOV, 1, 1);
-            ir3_dst_create(cov, dst_num, entry->flags);
-            ir3_src_create(cov, src_num, entry->flags & ~IR3_REG_HALF);
-            cov->cat1.dst_type = TYPE_U16;
-            cov->cat1.src_type = TYPE_U32;
-         } else {
-            /* shr.b dst, src, (16) */
-            struct ir3_instruction *shr =
-               ir3_instr_create_at(ir3_before_instr(instr), OPC_SHR_B, 1, 2);
-            ir3_dst_create(shr, dst_num, entry->flags);
-            ir3_src_create(shr, src_num, entry->flags & ~IR3_REG_HALF);
-            ir3_src_create(shr, 0, IR3_REG_IMMED)->uim_val = 16;
-         }
-         return;
-      }
+      assert(entry->dst < half_size);
+      assert(entry->src.flags || entry->src.reg < half_size);
    }
 
    unsigned src_num = ra_physreg_to_num(entry->src.reg, entry->flags);
    unsigned dst_num = ra_physreg_to_num(entry->dst, entry->flags);
 
-   struct ir3_instruction *mov =
-      ir3_instr_create_at(ir3_before_instr(instr), OPC_MOV, 1, 1);
+   struct ir3_instruction *mov = ir3_build_instr(b, OPC_MOV, 1, 1);
    ir3_dst_create(mov, dst_num, entry->flags);
    if (entry->src.flags & (IR3_REG_IMMED | IR3_REG_CONST))
       ir3_src_create(mov, INVALID_REG, (entry->flags & IR3_REG_HALF) | entry->src.flags);
    else
       ir3_src_create(mov, src_num, entry->flags);
-   mov->cat1.dst_type = (entry->flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
-   mov->cat1.src_type = (entry->flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
+   type_t type = get_copy_type(entry->flags);
+   mov->cat1.dst_type = type;
+   mov->cat1.src_type = type;
    if (entry->src.flags & IR3_REG_IMMED)
       mov->srcs[0]->uim_val = entry->src.imm;
    else if (entry->src.flags & IR3_REG_CONST)
       mov->srcs[0]->num = entry->src.const_num;
+   return mov;
 }
 
 struct copy_ctx {
@@ -251,6 +241,8 @@ struct copy_ctx {
 
    struct copy_entry entries[RA_MAX_FILE_SIZE];
    unsigned entry_count;
+
+   struct ir3_compiler *compiler;
 };
 
 static bool
@@ -264,35 +256,448 @@ entry_blocked(struct copy_entry *entry, struct copy_ctx *ctx)
    return false;
 }
 
-static void
-split_32bit_copy(struct copy_ctx *ctx, struct copy_entry *entry)
+static unsigned
+num_uses(struct copy_entry **entries, unsigned nentries, physreg_t reg)
 {
-   assert(!entry->done);
-   assert(!(entry->src.flags & (IR3_REG_IMMED | IR3_REG_CONST)));
-   assert(copy_entry_size(entry) == 2);
-   struct copy_entry *new_entry = &ctx->entries[ctx->entry_count++];
+   unsigned uses = 0;
 
-   new_entry->dst = entry->dst + 1;
-   new_entry->src.flags = entry->src.flags;
-   new_entry->src.reg = entry->src.reg + 1;
-   new_entry->done = false;
-   entry->flags |= IR3_REG_HALF;
-   new_entry->flags = entry->flags;
-   ctx->physreg_dst[entry->dst + 1] = new_entry;
+   for (unsigned i = 0; i < nentries; i++) {
+      struct copy_entry *entry = entries[i];
+
+      for (unsigned j = 0; j < copy_entry_size(entry); j++) {
+         if (entry->src.reg + j == reg) {
+            uses++;
+            break;
+         }
+      }
+   }
+
+   return uses;
+}
+
+/* Are these entries blocked when executed in parallel? That is, entries are not
+ * considered blocked if they are only blocked by other entries in the given
+ * list, only if they are blocked by entries not in the list.
+ */
+static bool
+entries_blocked(struct copy_ctx *ctx, struct copy_entry **entries,
+                unsigned nentries)
+{
+   for (unsigned i = 0; i < nentries; i++) {
+      struct copy_entry *entry = entries[i];
+
+      for (unsigned j = 0; j < copy_entry_size(entry); j++) {
+         physreg_t dst = entry->dst + j;
+         unsigned all_uses = ctx->physreg_use_count[dst];
+
+         if (all_uses) {
+            unsigned this_uses = num_uses(entries, nentries, dst);
+            assert(this_uses <= all_uses);
+
+            unsigned external_uses = all_uses - this_uses;
+
+            if (external_uses) {
+               return true;
+            }
+         }
+      }
+   }
+
+   return false;
+}
+
+static void
+mark_done(struct copy_entry *entry, struct copy_ctx *ctx)
+{
+   for (unsigned j = 0; j < copy_entry_size(entry); j++) {
+      if (!entry->src.flags)
+         ctx->physreg_use_count[entry->src.reg + j]--;
+      ctx->physreg_dst[entry->dst + j] = NULL;
+   }
+
+   entry->done = true;
+}
+
+static void
+mark_all_done(struct copy_ctx *ctx, struct copy_entry **entries,
+              unsigned nentries)
+{
+   for (unsigned i = 0; i < nentries; i++) {
+      mark_done(entries[i], ctx);
+   }
+}
+
+static void
+gat_copies(struct copy_ctx *ctx, struct ir3_builder *b,
+           struct copy_entry **entries)
+{
+   unsigned flags = entries[0]->flags;
+   do_gat(b, ra_physreg_to_num(entries[0]->dst, flags),
+          ra_physreg_to_num(entries[0]->src.reg, flags),
+          ra_physreg_to_num(entries[1]->src.reg, flags),
+          ra_physreg_to_num(entries[2]->src.reg, flags),
+          ra_physreg_to_num(entries[3]->src.reg, flags), flags);
+   mark_all_done(ctx, entries, 4);
+}
+
+static void
+sct_copies(struct copy_ctx *ctx, struct ir3_builder *b,
+           struct copy_entry **entries)
+{
+   unsigned flags = entries[0]->flags;
+   do_sct(b, ra_physreg_to_num(entries[0]->dst, flags),
+          ra_physreg_to_num(entries[1]->dst, flags),
+          ra_physreg_to_num(entries[2]->dst, flags),
+          ra_physreg_to_num(entries[3]->dst, flags),
+          ra_physreg_to_num(entries[0]->src.reg, flags), flags);
+   mark_all_done(ctx, entries, 4);
+}
+
+static bool
+gat_sct_compatible(struct copy_entry *prev_entry, struct copy_entry *entry,
+                   bool gat)
+{
+   assert(!prev_entry->src.flags && !entry->src.flags);
+
+   if (prev_entry->flags != entry->flags) {
+      return false;
+   }
+
+   if (gat) {
+      return entry->dst == prev_entry->dst + copy_entry_size(prev_entry);
+   } else {
+      return entry->src.reg ==
+             prev_entry->src.reg + copy_entry_size(prev_entry);
+   }
 }
 
 static int
-cmp_half_last(const void *ptr1, const void *ptr2)
+cmp_multimov_common(const struct copy_entry *cp1, const struct copy_entry *cp2)
+{
+   /* Sort done copies last so we can stop processing once we encounter one. */
+   if (cp1->done != cp2->done) {
+      return cp1->done - cp2->done;
+   }
+
+   /* gat/sct/swz don't support const/imm so sort those last so we can stop
+    * processing copies once we encounter one.
+    */
+   return !!cp1->src.flags - !!cp2->src.flags;
+}
+
+static int
+cmp_gat(const void *ptr1, const void *ptr2)
 {
    const struct copy_entry *cp1 = ptr1;
    const struct copy_entry *cp2 = ptr2;
 
+   int cmp = cmp_multimov_common(cp1, cp2);
+   if (cmp) {
+      return cmp;
+   }
+
+   /* Sort by increasing dst reg. */
+   return cp1->dst - cp2->dst;
+}
+
+static int
+cmp_sct(const void *ptr1, const void *ptr2)
+{
+   const struct copy_entry *cp1 = ptr1;
+   const struct copy_entry *cp2 = ptr2;
+
+   int cmp = cmp_multimov_common(cp1, cp2);
+   if (cmp) {
+      return cmp;
+   }
+
+   /* Sort by increasing src reg. */
+   return cp1->src.reg - cp2->src.reg;
+}
+
+static bool
+try_gat_or_sct_copies(struct copy_ctx *ctx, struct ir3_builder *b, bool gat)
+{
+   if (!ctx->compiler->has_multi_mov) {
+      return false;
+   }
+
+   qsort(ctx->entries, ctx->entry_count, sizeof(*ctx->entries),
+         gat ? cmp_gat : cmp_sct);
+
+   struct copy_entry *entries[4];
+   unsigned n = 0;
+   bool progress = false;
+
+   for (unsigned i = 0; i < ctx->entry_count; i++) {
+      struct copy_entry *entry = &ctx->entries[i];
+
+      /* Done entries and const/imm entries are sorted last so we can stop once
+       * we encounter one.
+       */
+      if (entry->done || entry->src.flags) {
+         break;
+      }
+
+      if (n > 0 && !gat_sct_compatible(entries[n - 1], entry, gat)) {
+         /* Drop all previous entries since they can never be part of a gat/sct
+          * again.
+          */
+         n = 0;
+      }
+
+      entries[n++] = entry;
+
+      if (n == 4) {
+         if (entries_blocked(ctx, entries, 4)) {
+            /* Drop only the first entry; the rest may still be part of a
+             * gat/sct with later entries.
+             */
+            n--;
+            memmove(entries, entries + 1, n * sizeof(entries[0]));
+         } else {
+            if (gat) {
+               gat_copies(ctx, b, entries);
+            } else {
+               sct_copies(ctx, b, entries);
+            }
+
+            progress = true;
+            n = 0;
+         }
+      }
+   }
+
+   return progress;
+}
+
+static bool
+try_gat_copies(struct copy_ctx *ctx, struct ir3_builder *b)
+{
+   return try_gat_or_sct_copies(ctx, b, true);
+}
+
+static bool
+try_sct_copies(struct copy_ctx *ctx, struct ir3_builder *b)
+{
+   return try_gat_or_sct_copies(ctx, b, false);
+}
+
+static void
+swz_copies(struct copy_ctx *ctx, struct ir3_builder *b,
+           struct copy_entry **entries)
+{
+   unsigned flags = entries[0]->flags;
+   do_swz(b, ra_physreg_to_num(entries[0]->dst, flags),
+          ra_physreg_to_num(entries[1]->dst, flags),
+          ra_physreg_to_num(entries[0]->src.reg, flags),
+          ra_physreg_to_num(entries[1]->src.reg, flags), flags);
+   mark_all_done(ctx, entries, 2);
+}
+
+static int
+cmp_swz(const void *ptr1, const void *ptr2)
+{
+   const struct copy_entry *cp1 = ptr1;
+   const struct copy_entry *cp2 = ptr2;
+
+   int cmp = cmp_multimov_common(cp1, cp2);
+   if (cmp) {
+      return cmp;
+   }
+
+   /* Sort by flags (halfness) so that we can stop processing once we encounter
+    * incompatible copies.
+    */
+   return cp1->flags - cp2->flags;
+}
+
+static bool
+try_swz_copies(struct copy_ctx *ctx, struct ir3_builder *b)
+{
+   if (!ctx->compiler->has_multi_mov) {
+      return false;
+   }
+
+   qsort(ctx->entries, ctx->entry_count, sizeof(*ctx->entries), cmp_swz);
+
+   bool progress = false;
+
+   for (unsigned i = 0; i < ctx->entry_count; i++) {
+      struct copy_entry *entries[2] = {&ctx->entries[i], NULL};
+
+      /* Done entries and const/imm entries are sorted last so we can stop once
+       * we encounter one.
+       */
+      if (entries[0]->done || entries[0]->src.flags) {
+         break;
+      }
+
+      for (unsigned j = i + 1; j < ctx->entry_count; j++) {
+         entries[1] = &ctx->entries[j];
+
+         if (entries[1]->done || entries[1]->src.flags ||
+             entries[0]->flags != entries[1]->flags) {
+            break;
+         }
+
+         if (!entries_blocked(ctx, entries, 2)) {
+            swz_copies(ctx, b, entries);
+            progress = true;
+            break;
+         }
+      }
+   }
+
+   return progress;
+}
+
+static unsigned
+get_copy_src_reg_num(const struct copy_entry *entry)
+{
+   assert(!(entry->src.flags & IR3_REG_IMMED));
+
+   if (entry->src.flags & IR3_REG_CONST) {
+      return entry->src.const_num;
+   }
+
+   return ra_physreg_to_num(entry->src.reg, entry->src.flags);
+}
+
+static void
+mov_copies(struct copy_ctx *ctx, struct ir3_builder *b,
+           struct copy_entry **entries, unsigned nentries)
+{
+   assert(nentries >= 1 && nentries <= 4);
+
+   struct ir3_instruction *movs[4];
+
+   for (unsigned i = 0; i < nentries; i++) {
+      assert(!entry_blocked(entries[i], ctx));
+      movs[i] = do_copy(ctx->compiler, b, entries[i]);
+   }
+
+   ir3_instr_create_rpt(movs, nentries);
+   mark_all_done(ctx, entries, nentries);
+}
+
+static int
+cmp_mov(const void *ptr1, const void *ptr2)
+{
+   const struct copy_entry *cp1 = ptr1;
+   const struct copy_entry *cp2 = ptr2;
+
+   /* Sort done copies last so we can stop processing once we encounter one. */
+   if (cp1->done != cp2->done) {
+      return cp1->done - cp2->done;
+   }
+
+   /* Sort by increasing dst reg. */
+   return cp1->dst - cp2->dst;
+}
+
+static bool
+try_mov_copies(struct copy_ctx *ctx, struct ir3_builder *b)
+{
+   qsort(ctx->entries, ctx->entry_count, sizeof(*ctx->entries), cmp_mov);
+
+   bool progress = false;
+   struct copy_entry *entries[4];
+   unsigned n = 0;
+   bool needs_r = false;
+
+   for (unsigned i = 0; i < ctx->entry_count; i++) {
+      struct copy_entry *entry = &ctx->entries[i];
+
+      /* Done entries are sorted last so we can stop once we encounter one. */
+      if (entry->done) {
+         break;
+      }
+
+      if (entry_blocked(entry, ctx)) {
+         if (n > 0) {
+            mov_copies(ctx, b, entries, n);
+            n = 0;
+            progress = true;
+         }
+
+         continue;
+      }
+
+      if (n > 0) {
+         struct copy_entry *first = entries[0];
+         bool can_rpt = entry->flags == first->flags &&
+                        entry->src.flags == first->src.flags &&
+                        entry->dst == first->dst + copy_entry_size(first) * n;
+
+         if (can_rpt) {
+            if (first->src.flags & IR3_REG_IMMED) {
+               can_rpt &= entry->src.imm == first->src.imm;
+            } else {
+               unsigned first_reg = get_copy_src_reg_num(first);
+               unsigned entry_reg = get_copy_src_reg_num(entry);
+               bool equal = entry_reg == first_reg;
+               bool rpted = entry_reg == first_reg + n;
+
+               if (!equal && !rpted) {
+                  can_rpt = false;
+               } else if (n == 1) {
+                  needs_r = rpted;
+               } else if (rpted != needs_r) {
+                  can_rpt = false;
+               }
+            }
+         }
+
+         if (!can_rpt) {
+            mov_copies(ctx, b, entries, n);
+            n = 0;
+            progress = true;
+         }
+      }
+
+      entries[n++] = entry;
+
+      if (n == 4) {
+         mov_copies(ctx, b, entries, 4);
+         n = 0;
+         progress = true;
+      }
+   }
+
+   if (n > 0) {
+      mov_copies(ctx, b, entries, n);
+      progress = true;
+   }
+
+   return progress;
+}
+
+static int
+cmp_resolve_cycles(const void *ptr1, const void *ptr2)
+{
+   const struct copy_entry *cp1 = ptr1;
+   const struct copy_entry *cp2 = ptr2;
+
+   /* Copies from const/imm cannot be part of a cycle but they can be blocked on
+    * a register that is part of a cycle. This can happen with a copy to a half
+    * register whose containing full register is part of a cycle. Handle these
+    * copies last so that the cycle is resolved, and hence the entry unblocked,
+    * once we handle them.
+    */
+   if (!cp1->src.flags != !cp2->src.flags) {
+      return !cp2->src.flags - !cp1->src.flags;
+   }
+
+   /* Swapping half copies whose dst partially overlaps with an outstanding full
+    * copy would require us to split that full copy. Prevent this by handling
+    * half copies last.
+    */
    return !!(cp1->flags & IR3_REG_HALF) - !!(cp2->flags & IR3_REG_HALF);
 }
 
 static void
-_handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
-               struct copy_ctx *ctx)
+_handle_copies(struct ir3_builder *b, struct copy_ctx *ctx)
 {
    /* Set up the bookkeeping */
    memset(ctx->physreg_dst, 0, sizeof(ctx->physreg_dst));
@@ -300,6 +705,13 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
 
    for (unsigned i = 0; i < ctx->entry_count; i++) {
       struct copy_entry *entry = &ctx->entries[i];
+
+      /* Filter-out self copies. */
+      if (!entry->src.flags && entry->dst == entry->src.reg) {
+         entry->done = true;
+         continue;
+      }
+
       for (unsigned j = 0; j < copy_entry_size(entry); j++) {
          if (!entry->src.flags)
             ctx->physreg_use_count[entry->src.reg + j]++;
@@ -319,52 +731,34 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
        * emitting them, continuing this process until every copy is blocked
        * and there are only cycles left.
        *
+       * We start by trying to lower copies to gat/sct as those will result in
+       * the largest code size reduction and might be able to resolve cycles up
+       * to length 4. Then swz for similar reasons and finally (potentially
+       * repeated) mov.
+       *
        * TODO: We should note that src is also available in dst to unblock
        * cycles that src is involved in.
        */
 
-      for (unsigned i = 0; i < ctx->entry_count; i++) {
-         struct copy_entry *entry = &ctx->entries[i];
-         if (!entry->done && !entry_blocked(entry, ctx)) {
-            entry->done = true;
-            progress = true;
-            do_copy(compiler, instr, entry);
-            for (unsigned j = 0; j < copy_entry_size(entry); j++) {
-               if (!entry->src.flags)
-                  ctx->physreg_use_count[entry->src.reg + j]--;
-               ctx->physreg_dst[entry->dst + j] = NULL;
-            }
-         }
-      }
-
-      if (progress)
+      progress |= try_gat_copies(ctx, b);
+      if (progress) {
          continue;
-
-      /* Step 2: Find partially blocked copies and split them. In the
-       * mergedregs case, we can 32-bit copies which are only blocked on one
-       * 16-bit half, and splitting them helps get things moving.
-       *
-       * We can skip splitting copies if the source isn't a register,
-       * however, because it does not unblock anything and therefore doesn't
-       * contribute to making forward progress with step 1. These copies
-       * should still be resolved eventually in step 1 because they can't be
-       * part of a cycle.
-       */
-      for (unsigned i = 0; i < ctx->entry_count; i++) {
-         struct copy_entry *entry = &ctx->entries[i];
-         if (entry->done || entry->flags & IR3_REG_HALF)
-            continue;
-
-         if (((ctx->physreg_use_count[entry->dst] == 0 ||
-               ctx->physreg_use_count[entry->dst + 1] == 0)) &&
-             !(entry->src.flags & (IR3_REG_IMMED | IR3_REG_CONST))) {
-            split_32bit_copy(ctx, entry);
-            progress = true;
-         }
       }
+
+      progress |= try_sct_copies(ctx, b);
+      if (progress) {
+         continue;
+      }
+
+      progress |= try_swz_copies(ctx, b);
+      if (progress) {
+         continue;
+      }
+
+      progress |= try_mov_copies(ctx, b);
    }
 
-   /* Step 3: resolve cycles through swapping.
+   /* Step 2: resolve cycles through swapping.
     *
     * At this point, the transfer graph should consist of only cycles.
     * The reason is that, given any physreg n_1 that's the source of a
@@ -398,29 +792,34 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
     *  |--------------|
     *
     *  and we can keep repeating this until the cycle is empty.
+    *
+    *  Note that there may still be copies from const/imm that are not part of a
+    *  cycle but are blocked by one. We simply handle those last after resolving
+    *  cycles so that they are unblocked.
     */
 
-   /* Swapping half copies whose dst partially overlaps with an outstanding full
-    * copy would require us to split that full copy. Prevent this by handling
-    * half copies last.
-    */
    qsort(ctx->entries, ctx->entry_count, sizeof(ctx->entries[0]),
-         cmp_half_last);
+         cmp_resolve_cycles);
 
    for (unsigned i = 0; i < ctx->entry_count; i++) {
       struct copy_entry *entry = &ctx->entries[i];
       if (entry->done)
          continue;
 
-      assert(!entry->src.flags);
-
-      /* catch trivial copies */
-      if (entry->dst == entry->src.reg) {
-         entry->done = true;
+      if (entry->src.flags) {
+         assert(!entry_blocked(entry, ctx));
+         do_copy(ctx->compiler, b, entry);
+         mark_done(entry, ctx);
          continue;
       }
 
-      do_swap(compiler, instr, entry);
+      /* catch trivial copies */
+      if (entry->dst == entry->src.reg) {
+         mark_done(entry, ctx);
+         continue;
+      }
+
+      do_swap(ctx->compiler, b, entry);
 
       /* Update sources of blocking copies.
        *
@@ -429,22 +828,36 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
        */
       for (unsigned j = 0; j < ctx->entry_count; j++) {
          struct copy_entry *blocking = &ctx->entries[j];
+         if (blocking->done || blocking->src.flags)
+            continue;
          if (blocking->src.reg >= entry->dst &&
              blocking->src.reg < entry->dst + copy_entry_size(entry)) {
+            unsigned old_blocking_reg = blocking->src.reg;
             blocking->src.reg =
                entry->src.reg + (blocking->src.reg - entry->dst);
+
+            /* Update use count of the old and new src. Note that this isn't
+             * strictly necessary for the copy resolving algorithm but we need
+             * it for the !entry_blocked() assert when handling imm/const
+             * copies.
+             */
+            for (unsigned j = 0; j < copy_entry_size(blocking); j++) {
+               ctx->physreg_use_count[old_blocking_reg + j]--;
+               ctx->physreg_use_count[blocking->src.reg + j]++;
+            }
          }
       }
 
-      entry->done = true;
+      mark_done(entry, ctx);
    }
 }
 
 static void
-handle_copies(struct ir3_shader_variant *v, struct ir3_instruction *instr,
+handle_copies(struct ir3_shader_variant *v, struct ir3_cursor cursor,
               struct copy_entry *entries, unsigned entry_count)
 {
-   struct copy_ctx ctx;
+   struct copy_ctx ctx = {.compiler = v->compiler};
+   struct ir3_builder b = ir3_builder_at(cursor);
 
    /* handle shared copies first */
    ctx.entry_count = 0;
@@ -452,7 +865,7 @@ handle_copies(struct ir3_shader_variant *v, struct ir3_instruction *instr,
       if (entries[i].flags & IR3_REG_SHARED)
          ctx.entries[ctx.entry_count++] = entries[i];
    }
-   _handle_copies(v->compiler, instr, &ctx);
+   _handle_copies(&b, &ctx);
 
    if (v->mergedregs) {
       /* Half regs and full regs are in the same file, so handle everything
@@ -463,7 +876,7 @@ handle_copies(struct ir3_shader_variant *v, struct ir3_instruction *instr,
          if (!(entries[i].flags & IR3_REG_SHARED))
             ctx.entries[ctx.entry_count++] = entries[i];
       }
-      _handle_copies(v->compiler, instr, &ctx);
+      _handle_copies(&b, &ctx);
    } else {
       /* There may be both half copies and full copies, so we have to split
        * them up since they don't interfere.
@@ -473,14 +886,14 @@ handle_copies(struct ir3_shader_variant *v, struct ir3_instruction *instr,
          if (entries[i].flags & IR3_REG_HALF)
             ctx.entries[ctx.entry_count++] = entries[i];
       }
-      _handle_copies(v->compiler, instr, &ctx);
+      _handle_copies(&b, &ctx);
 
       ctx.entry_count = 0;
       for (unsigned i = 0; i < entry_count; i++) {
          if (!(entries[i].flags & (IR3_REG_HALF | IR3_REG_SHARED)))
             ctx.entries[ctx.entry_count++] = entries[i];
       }
-      _handle_copies(v->compiler, instr, &ctx);
+      _handle_copies(&b, &ctx);
    }
 }
 
@@ -510,7 +923,7 @@ ir3_lower_copies(struct ir3_shader_variant *v)
                      });
                }
             }
-            handle_copies(v, instr, copies, copies_count);
+            handle_copies(v, ir3_before_instr(instr), copies, copies_count);
             list_del(&instr->node);
          } else if (instr->opc == OPC_META_COLLECT) {
             copies_count = 0;
@@ -528,7 +941,7 @@ ir3_lower_copies(struct ir3_shader_variant *v)
                                });
                }
             }
-            handle_copies(v, instr, copies, copies_count);
+            handle_copies(v, ir3_before_instr(instr), copies, copies_count);
             list_del(&instr->node);
          } else if (instr->opc == OPC_META_SPLIT) {
             copies_count = 0;
@@ -542,7 +955,7 @@ ir3_lower_copies(struct ir3_shader_variant *v)
                                src, instr->split.off * reg_elem_size(dst)),
                             .flags = flags,
                          });
-            handle_copies(v, instr, copies, copies_count);
+            handle_copies(v, ir3_before_instr(instr), copies, copies_count);
             list_del(&instr->node);
          } else if (instr->opc == OPC_META_PHI) {
             list_del(&instr->node);
@@ -567,19 +980,15 @@ ir3_lower_copies(struct ir3_shader_variant *v)
                for (unsigned i = 0; i <= instr->repeat; i++,
                     src_num++, dst_num++) {
                   if (src_num & 1) {
+                     assert(v->compiler->has_multi_mov);
+
                      for (unsigned i = 0; i < 2; i++) {
                         struct ir3_cursor cursor = i == 0
                                                       ? ir3_before_instr(instr)
                                                       : ir3_after_instr(instr);
-                        struct ir3_instruction *swz =
-                           ir3_instr_create_at(cursor, OPC_SWZ, 2, 2);
-                        ir3_dst_create(swz, src_num - 1, IR3_REG_HALF);
-                        ir3_dst_create(swz, src_num, IR3_REG_HALF);
-                        ir3_src_create(swz, src_num, IR3_REG_HALF);
-                        ir3_src_create(swz, src_num - 1, IR3_REG_HALF);
-                        swz->cat1.dst_type = TYPE_U16;
-                        swz->cat1.src_type = TYPE_U16;
-                        swz->repeat = 1;
+                        struct ir3_builder b = ir3_builder_at(cursor);
+                        do_swz(&b, src_num - 1, src_num, src_num, src_num - 1,
+                               IR3_REG_HALF);
                      }
                   }
 
