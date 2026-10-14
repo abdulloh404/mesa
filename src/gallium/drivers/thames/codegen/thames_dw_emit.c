@@ -10,6 +10,7 @@
 
 #include "../thames_l2.h"
 #include "../thames_ml.h"
+#include "../thames_transfer.h"
 #include "thames_codegen.h"
 #include "thames_dw_priv.h"
 #include "thames_emit.h"
@@ -427,6 +428,14 @@ thames_compile_dw(struct thames_subgraph *subgraph,
 
    emitter.buf = kernel;
    emitter.copy_cycle_offset = operation->conv.copy_cycle_offset;
+
+   if (operation->conv.panel.transferred) {
+      thames_transfer_add_panel(subgraph, &operation->conv, operation->conv.coefs_size);
+      thames_transfer_emit_trigger(&emitter, subgraph,
+                                   operation->conv.panel.channel);
+      thames_transfer_emit_wait(&emitter, subgraph, operation->conv.panel.channel,
+                                operation->conv.panel.queued_behind);
+   }
 
    switch (dw_choose_walk(operation)) {
    case DW_WALK_NARROW:

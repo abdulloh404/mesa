@@ -106,6 +106,7 @@ thames_dw_build_coefs(struct thames_subgraph *subgraph, struct thames_operation 
    conv->coefs.bias_offset = thames_allocate_constants(subgraph, bias_size, THAMES_VECTOR_SIZE);
    conv->coefs.scale_offset = thames_allocate_constants(subgraph, operation->ofm.channels, THAMES_VECTOR_SIZE);
    conv->coefs.shift_offset = thames_allocate_constants(subgraph, operation->ofm.channels, THAMES_VECTOR_SIZE);
+   conv->coefs_size = subgraph->constants_size - conv->coefs.weights_offset;
 
    requants = calloc(operation->ofm.channels, sizeof(*requants));
    folded_bias = calloc(operation->ofm.channels, sizeof(*folded_bias));

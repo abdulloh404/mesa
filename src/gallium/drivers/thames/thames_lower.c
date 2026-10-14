@@ -12,6 +12,7 @@
 
 #include "codegen/thames_codegen.h"
 #include "codegen/thames_coefs.h"
+#include "thames_l2.h"
 #include "thames_lower.h"
 
 #define THAMES_TRANSPOSE_BLOCK (THAMES_VECTOR_SIZE * THAMES_VECTOR_SIZE)
@@ -685,6 +686,8 @@ lower_dw(struct thames_subgraph *subgraph,
    operation.scratch_size = calc_tile_scratch_size(subgraph, conv->tile.range.size);
 
    thames_dw_build_coefs(subgraph, &operation, input, output);
+   conv->panel.range.size =
+      ALIGN_POT(conv->coefs_size, THAMES_L2_SLOT_ALIGN);
    conv->panel.range.region = THAMES_REGION_CONSTANTS;
    conv->panel.range.offset = conv->coefs.weights_offset;
 

@@ -269,9 +269,16 @@ find_first_conv(struct thames_subgraph *subgraph)
    return NULL;
 }
 
+static bool
+block_follows_tile(const struct thames_operation *operation)
+{
+   return operation->conv.depthwise;
+}
+
 static unsigned
 append_block_intervals(struct thames_subgraph *subgraph,
-                       struct slot_interval *slots, unsigned count)
+                       struct slot_interval *slots, unsigned count,
+                       bool after_tiles)
 {
    unsigned at = 0;
 
@@ -279,7 +286,7 @@ append_block_intervals(struct thames_subgraph *subgraph,
       return count;
 
    util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
-      const bool block_placed_now = operation->type == THAMES_OPERATION_TYPE_CONV && operation->conv.panel.range.size;
+      const bool block_placed_now = operation->type == THAMES_OPERATION_TYPE_CONV && operation->conv.panel.range.size && block_follows_tile(operation) == after_tiles;
 
       if (block_placed_now) {
          slots[count].address_range = &operation->conv.panel.range;
@@ -442,10 +449,13 @@ place_resident_slots(struct thames_subgraph *subgraph)
       considered[i] =
          thames_tensor_is_host_edge(subgraph, slots[i].tensor);
 
-   count = append_block_intervals(subgraph, slots, count);
+   count = append_block_intervals(subgraph, slots, count, false);
    place_slot_rounds(slots, considered, count, base, arena_size);
 
    count = append_tile_intervals(subgraph, slots, count);
+   place_slot_rounds(slots, considered, count, base, arena_size);
+
+   count = append_block_intervals(subgraph, slots, count, true);
    place_slot_rounds(slots, considered, count, base, arena_size);
 
    free(slots);
@@ -521,6 +531,9 @@ choose_triggered_transfers(struct thames_subgraph *subgraph)
       transfers++;
 
       const unsigned panel = triggered++;
+
+      if (operation->conv.depthwise)
+         continue;
 
       if (transfers < caps->max_transfers &&
           can_walk_tile(subgraph, operation, panel)) {

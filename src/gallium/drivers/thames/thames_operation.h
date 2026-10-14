@@ -128,6 +128,8 @@ struct thames_conv {
 
    unsigned output_plane_pitch;
 
+   unsigned coefs_size;
+
    unsigned taps;
 
    enum conv_walk walk;
