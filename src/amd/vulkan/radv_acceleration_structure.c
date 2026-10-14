@@ -134,7 +134,7 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
    else
       offset += sizeof(struct radv_accel_struct_header);
 
-   if (device->rra_trace.accel_structs) {
+   if (device->rra_trace.accel_struct_vas) {
       accel_struct->geometry_info_offset = offset;
       offset += sizeof(struct radv_accel_struct_geometry_info) * state->build_info->geometryCount;
    }
@@ -1043,7 +1043,7 @@ radv_encode(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct v
    vk_build_stage(radv_init_header, commandBuffer, vk_device, meta, args, states, build_count, RADV_HEADER_BUILD_FLAGS,
                   false);
 
-   if (device->rra_trace.accel_structs) {
+   if (device->rra_trace.accel_struct_vas) {
       for (uint32_t i = 0; i < build_count; i++) {
          struct vk_acceleration_structure_build_state *state = &states[i];
          if (state->config.internal_type == VK_INTERNAL_BUILD_TYPE_UPDATE)

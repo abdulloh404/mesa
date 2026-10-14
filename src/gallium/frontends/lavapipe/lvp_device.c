@@ -25,9 +25,12 @@
 #include "lp_texture_handle.h"
 #include "lvp_conv.h"
 #include "lvp_acceleration_structure.h"
+#include "lvp_gamma_entrypoints.h"
 
 #include "pipe-loader/pipe_loader.h"
 #include "git_sha1.h"
+#include "vk_acceleration_structure_dump.h"
+#include "vk_common_entrypoints.h"
 #include "vk_cmd_enqueue_entrypoints.h"
 #include "vk_sampler.h"
 #include "vk_util.h"
@@ -1588,6 +1591,11 @@ lvp_destroy_physical_device(struct vk_physical_device *device)
    vk_free(&device->instance->alloc, device);
 }
 
+static const struct debug_control trace_options[] = {
+   {"gamma", LVP_TRACE_MODE_GAMMA},
+   {NULL, 0},
+};
+
 static VkResult
 lvp_enumerate_physical_devices(struct vk_instance *vk_instance);
 
@@ -1642,6 +1650,8 @@ VKAPI_ATTR VkResult VKAPI_CALL lvp_CreateInstance(
                          });
 
    //   VG(VALGRIND_CREATE_MEMPOOL(instance, 0, false));
+
+   vk_instance_add_driver_trace_modes(&instance->vk, trace_options);
 
    *pInstance = lvp_instance_to_handle(instance);
 
@@ -1972,6 +1982,18 @@ lvp_queue_finish(struct lvp_queue *queue)
    queue->ctx->destroy(queue->ctx);
 }
 
+static VkResult
+lvp_capture_trace(VkQueue _queue)
+{
+   VK_FROM_HANDLE(lvp_queue, queue, _queue);
+   struct lvp_device *device = lvp_queue_device(queue);
+
+   if (device->vk.physical->instance->trace_mode & LVP_TRACE_MODE_GAMMA)
+      device->gamma.triggered = true;
+
+   return VK_SUCCESS;
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL lvp_CreateDevice(
    VkPhysicalDevice                            physicalDevice,
    const VkDeviceCreateInfo*                   pCreateInfo,
@@ -1997,11 +2019,27 @@ VKAPI_ATTR VkResult VKAPI_CALL lvp_CreateDevice(
    device->print_cmds = debug_get_bool_option("LVP_CMD_DEBUG", false);
 
    struct vk_device_dispatch_table dispatch_table;
+
+   bool overwrite_dispatch_table = true;
+   if (instance->vk.trace_mode & LVP_TRACE_MODE_GAMMA) {
+      vk_device_dispatch_table_from_entrypoints(&device->gamma.dispatch,
+         &lvp_device_entrypoints, true);
+      lvp_add_enqueue_cmd_entrypoints(&device->gamma.dispatch);
+      vk_device_dispatch_table_from_entrypoints(&device->gamma.dispatch,
+         &wsi_device_entrypoints, false);
+      vk_device_dispatch_table_from_entrypoints(
+         &device->gamma.dispatch, &vk_common_device_entrypoints, false);
+
+      vk_device_dispatch_table_from_entrypoints(&dispatch_table, &lvp_gamma_device_entrypoints, true);
+      overwrite_dispatch_table = false;
+   }
+
    vk_device_dispatch_table_from_entrypoints(&dispatch_table,
-      &lvp_device_entrypoints, true);
+      &lvp_device_entrypoints, overwrite_dispatch_table);
    lvp_add_enqueue_cmd_entrypoints(&dispatch_table);
    vk_device_dispatch_table_from_entrypoints(&dispatch_table,
       &wsi_device_entrypoints, false);
+
    VkResult result = vk_device_init(&device->vk,
                                     &physical_device->vk,
                                     &dispatch_table, pCreateInfo,
@@ -2011,6 +2049,10 @@ VKAPI_ATTR VkResult VKAPI_CALL lvp_CreateDevice(
 
    vk_device_enable_threaded_submit(&device->vk);
    device->vk.command_buffer_ops = &lvp_cmd_buffer_ops;
+   device->vk.capture_trace = lvp_capture_trace;
+
+   if (instance->vk.trace_mode & LVP_TRACE_MODE_GAMMA)
+      vk_acceleration_structure_dump_init(&device->gamma.dump);
 
    device->pscreen = physical_device->pscreen;
    device->drv_pscreen = physical_device->drv_pscreen;
@@ -2110,6 +2152,8 @@ VKAPI_ATTR void VKAPI_CALL lvp_DestroyDevice(
    const VkAllocationCallbacks*                pAllocator)
 {
    VK_FROM_HANDLE(lvp_device, device, _device);
+
+   vk_acceleration_structure_dump_finish(&device->gamma.dump, &device->vk);
 
    vk_meta_device_finish(&device->vk, &device->meta);
 

@@ -4,10 +4,14 @@
  */
 
 #include "lvp_acceleration_structure.h"
+#include <stdint.h>
+#include <string.h>
 #include "lvp_entrypoints.h"
 #include "lvp_private.h"
+#include "vk_object.h"
 
 #include "bvh/vk_bvh_defines.h"
+#include "util/gamma_format.h"
 
 static uint32_t
 lvp_get_leaf_node_size(VkGeometryTypeKHR geometry_type)
@@ -42,9 +46,14 @@ lvp_get_as_size_internal(VkGeometryTypeKHR geometry_type, uint32_t leaf_node_cou
 }
 
 static VkDeviceSize
-lvp_get_as_size(VkDevice device, const struct vk_acceleration_structure_build_state *state)
+lvp_get_as_size(VkDevice _device, const struct vk_acceleration_structure_build_state *state)
 {
-   return lvp_get_as_size_internal(vk_get_as_geometry_type(state->build_info), state->leaf_node_count);
+   VK_FROM_HANDLE(vk_device, device, _device);
+   uint32_t geometry_infos_size = 0;
+   if (device->physical->instance->trace_mode & LVP_TRACE_MODE_GAMMA)
+      geometry_infos_size = sizeof(struct gamma_acceleration_structure_geometry_info) * state->build_info->geometryCount;
+
+   return lvp_get_as_size_internal(vk_get_as_geometry_type(state->build_info), state->leaf_node_count) + geometry_infos_size;
 }
 
 static void
@@ -144,7 +153,24 @@ lvp_enqueue_encode(VkCommandBuffer commandBuffer, struct vk_device *device, stru
       cmd->intermediate_as_addr = intermediate_bvh_addr;
       cmd->intermediate_header_addr = intermediate_header_addr;
       cmd->leaf_count = state->leaf_node_count;
+      cmd->type = state->build_info->type;
+      cmd->build_flags = state->build_info->flags;
       cmd->geometry_type = vk_get_as_geometry_type(state->build_info);
+      cmd->geometry_count = state->build_info->geometryCount;
+
+      if (cmd_buffer->vk.base.device->physical->instance->trace_mode & LVP_TRACE_MODE_GAMMA) {
+         cmd->geometry_infos =
+            linear_zalloc_child(cmd_buffer->vk.cmd_queue.ctx, sizeof(struct gamma_acceleration_structure_geometry_info) * state->build_info->geometryCount);
+         if (!entry)
+            return;
+
+         for (uint32_t g = 0; g < state->build_info->geometryCount; g++) {
+            const VkAccelerationStructureGeometryKHR *geometry =
+               state->build_info->pGeometries ? &state->build_info->pGeometries[g] : state->build_info->ppGeometries[g];
+            cmd->geometry_infos[g].geometry_flags = geometry->flags;
+            cmd->geometry_infos[g].primitive_count = state->build_range_infos[g].primitiveCount;
+         }
+      }
 
       list_addtail(&entry->cmd_link, &cmd_buffer->vk.cmd_queue.cmds);
    }
@@ -353,40 +379,53 @@ ret:
 }
 
 void
-lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediate_as_addr,
-              VkDeviceAddress intermediate_header_addr, uint32_t leaf_count,
-              VkGeometryTypeKHR geometry_type)
+lvp_encode_as(struct lvp_cmd_encode_as *encode)
 {
-   const struct vk_ir_header *header = (const void *)(uintptr_t)intermediate_header_addr;
-   const uint8_t *ir_bvh = (const void *)(uintptr_t)intermediate_as_addr;
+   const struct vk_ir_header *header = (const void *)(uintptr_t)encode->intermediate_header_addr;
+   const uint8_t *ir_bvh = (const void *)(uintptr_t)encode->intermediate_as_addr;
 
-   uint8_t *output = (void *)(uintptr_t)vk_acceleration_structure_get_va(dst);
+   uint8_t *output = (void *)(uintptr_t)vk_acceleration_structure_get_va(encode->dst);
    struct lvp_bvh_header *output_header = (void *)output;
 
-   uint32_t ir_leaf_node_size = vk_ir_node_size(geometry_type, 0);
-   uint32_t output_leaf_node_size = lvp_get_leaf_node_size(geometry_type);
+   uint32_t ir_leaf_node_size = vk_ir_node_size(encode->geometry_type, 0);
+   uint32_t output_leaf_node_size = lvp_get_leaf_node_size(encode->geometry_type);
 
-   uint32_t root_offset = leaf_count * ir_leaf_node_size;
+   uint32_t root_offset = encode->leaf_count * ir_leaf_node_size;
    const struct vk_ir_box_node *ir_box_nodes = (const void *)(ir_bvh + root_offset);
 
    output_header->bounds = ir_box_nodes[header->ir_internal_node_count - 1].base.aabb;
 
-   if (geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR)
-      output_header->instance_count = leaf_count;
+   if (encode->geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR)
+      output_header->instance_count = encode->leaf_count;
    else
       output_header->instance_count = 0;
 
    output_header->leaf_nodes_offset = sizeof(struct lvp_bvh_header) + header->ir_internal_node_count * sizeof(struct lvp_bvh_box_node);
 
-   uint32_t bvh_size = lvp_get_as_size_internal(geometry_type, leaf_count);
-   output_header->compacted_size = bvh_size;
+   uint32_t geometry_infos_size = 0;
+   if (encode->dst->base.device->physical->instance->trace_mode & LVP_TRACE_MODE_GAMMA)
+      geometry_infos_size = sizeof(struct gamma_acceleration_structure_geometry_info) * encode->geometry_count;
+
+   uint32_t bvh_size = lvp_get_as_size_internal(encode->geometry_type, encode->leaf_count);
+   output_header->bvh_size = bvh_size;
+   output_header->compacted_size = bvh_size + geometry_infos_size;
    output_header->serialization_size = sizeof(struct lvp_accel_struct_serialization_header) +
                                        sizeof(uint64_t) * output_header->instance_count + bvh_size;
+
+   output_header->type = encode->type;
+   output_header->build_flags = encode->build_flags;
+   output_header->geometry_type = encode->geometry_type;                              
+   output_header->geometry_count = encode->geometry_count;
+
+   if (encode->dst->base.device->physical->instance->trace_mode & LVP_TRACE_MODE_GAMMA) {
+      output_header->geometry_infos_offset = bvh_size;
+      memcpy(output + output_header->geometry_infos_offset, encode->geometry_infos, geometry_infos_size);
+   }
 
    for (uint32_t i = 0; i < header->active_leaf_count; i++) {
       const void *ir_leaf = ir_bvh + i * ir_leaf_node_size;
       void *output_leaf = output + output_header->leaf_nodes_offset + i * output_leaf_node_size;
-      switch (geometry_type) {
+      switch (encode->geometry_type) {
       case VK_GEOMETRY_TYPE_TRIANGLES_KHR: {
          const struct vk_ir_triangle_node *ir_triangle = ir_leaf;
          struct lvp_bvh_triangle_node *output_triangle = output_leaf;
@@ -469,7 +508,7 @@ lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediat
          if (ir_child_offset < root_offset) {
             output_box->children[child_index] =
                output_header->leaf_nodes_offset + (ir_child_offset / ir_leaf_node_size) * output_leaf_node_size;
-            switch (geometry_type) {
+            switch (encode->geometry_type) {
             case VK_GEOMETRY_TYPE_TRIANGLES_KHR:
                output_box->children[child_index] |= lvp_bvh_node_triangle;
                break;
@@ -498,7 +537,7 @@ lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediat
    /* The BVH exceeds the maximum depth supported by the traversal stack,
     * flatten the offending parts of the tree.
     */
-   if (max_node_depth >= (geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ? LVP_MAX_TLAS_DEPTH : LVP_MAX_BLAS_DEPTH))
+   if (max_node_depth >= (encode->geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ? LVP_MAX_TLAS_DEPTH : LVP_MAX_BLAS_DEPTH))
       lvp_flatten_as(header, ir_box_nodes, root_offset, node_depth, output);
 
    free(node_depth);

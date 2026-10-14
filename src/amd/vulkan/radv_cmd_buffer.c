@@ -11,6 +11,7 @@
 #include "radv_cmd_buffer.h"
 #include "meta/radv_meta.h"
 #include "tools/radv_debug_hang.h"
+#include "tools/radv_gamma.h"
 #include "tools/radv_rmv.h"
 #include "tools/radv_rra.h"
 #include "ac_formats.h"
@@ -1314,8 +1315,7 @@ radv_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
 
       radv_destroy_msrtss_transients(cmd_buffer);
 
-      radv_rra_accel_struct_buffers_unref(device, cmd_buffer->accel_struct_buffers);
-      _mesa_set_destroy(cmd_buffer->accel_struct_buffers, NULL);
+      vk_acceleration_structure_dump_handle_destroy_command_buffer(&device->rra_trace.vk, vk_cmd_buffer);
 
       list_for_each_entry_safe (struct radv_cmd_buffer_upload, up, &cmd_buffer->upload.list, list) {
          radv_rmv_log_command_buffer_bo_destroy(device, up->upload_bo);
@@ -1403,7 +1403,8 @@ radv_create_cmd_buffer(struct vk_command_pool *pool, VkCommandBufferLevel level,
       for (unsigned i = 0; i < MAX_BIND_POINTS; i++)
          vk_object_base_init(&device->vk, &cmd_buffer->descriptors[i].push_set.set.base, VK_OBJECT_TYPE_DESCRIPTOR_SET);
 
-      cmd_buffer->accel_struct_buffers = _mesa_pointer_set_create(NULL);
+      vk_acceleration_structure_dump_handle_create_command_buffer(&device->rra_trace.vk, &cmd_buffer->vk);
+
       cmd_buffer->ray_history = UTIL_DYNARRAY_INIT;
       list_inithead(&cmd_buffer->msrtss_transients);
    }
@@ -1461,7 +1462,7 @@ radv_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer, UNUSED VkCommandB
 
    radv_destroy_msrtss_transients(cmd_buffer);
 
-   radv_rra_accel_struct_buffers_unref(device, cmd_buffer->accel_struct_buffers);
+   vk_acceleration_structure_dump_handle_reset_command_buffer(&device->rra_trace.vk, vk_cmd_buffer);
 
    cmd_buffer->push_constant_stages = 0;
    cmd_buffer->gang.flush_bits = 0;

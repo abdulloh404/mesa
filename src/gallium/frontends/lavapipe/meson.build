@@ -24,7 +24,20 @@ lvp_entrypoints = custom_target(
   depend_files : vk_entrypoints_gen_depend_files,
 )
 
+lvp_gamma_entrypoints = custom_target(
+  'lvp_gamma_entrypoints',
+  input : [vk_entrypoints_gen, vk_api_xml],
+  output : ['lvp_gamma_entrypoints.h', 'lvp_gamma_entrypoints.c'],
+  command : [
+    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
+    '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@', '--prefix', 'lvp_gamma',
+    '--beta', with_vulkan_beta.to_string(),
+  ],
+  depend_files : vk_entrypoints_gen_depend_files,
+)
+
 liblvp_files = files(
+  'layers/lvp_gamma_layer.c',
     'nir/lvp_nir_lower_cooperative_matrix.c',
     'nir/lvp_nir_lower_descriptor_heaps.c',
     'nir/lvp_nir_lower_exec_graph.c',
@@ -68,7 +81,7 @@ endif
 
 liblavapipe_st = static_library(
   'lavapipe_st',
-  [liblvp_files, lvp_entrypoints, lvp_drirc, sha1_h],
+  [liblvp_files, lvp_entrypoints, lvp_gamma_entrypoints, lvp_drirc, sha1_h],
   c_args : [ c_msvc_compat_args, lvp_flags, soong_compat_c_args],
   gnu_symbol_visibility : 'hidden',
   include_directories : [ inc_include, inc_src, inc_util, inc_gallium, inc_gallium_aux, inc_llvmpipe ],

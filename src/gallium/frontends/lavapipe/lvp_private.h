@@ -29,6 +29,8 @@
 #include <assert.h>
 #include <stdint.h>
 
+#include "util/gamma_format.h"
+#include "vulkan/vulkan_core.h"
 #include <llvm/Config/llvm-config.h>
 
 #include "util/macros.h"
@@ -64,6 +66,7 @@ typedef uint32_t xcb_window_t;
 
 #include "lvp_entrypoints.h"
 #include "lvp_drirc.h"
+#include "vk_acceleration_structure_dump.h"
 #include "vk_acceleration_structure.h"
 #include "vk_buffer.h"
 #include "vk_buffer_view.h"
@@ -159,6 +162,10 @@ enum lvp_descriptor_heap {
    LVP_DESCRIPTOR_HEAP_COUNT,
 };
 
+enum lvp_trace_mode {
+   LVP_TRACE_MODE_GAMMA = 1 << VK_TRACE_MODE_COUNT,
+};
+
 struct lvp_physical_device {
    struct vk_physical_device vk;
 
@@ -239,6 +246,12 @@ struct lvp_device {
 
    struct util_dynarray shader_destroys;
    simple_mtx_t shader_destroys_lock;
+
+   struct {
+      struct vk_acceleration_structure_dump dump;
+      struct vk_device_dispatch_table dispatch;
+      bool triggered;
+   } gamma;
 };
 
 static inline const struct lvp_physical_device *
@@ -864,18 +877,19 @@ struct lvp_cmd_fill_buffer_addr {
    uint32_t data;
 };
 
-void
-lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediate_as_addr,
-              VkDeviceAddress intermediate_header_addr, uint32_t leaf_count,
-              VkGeometryTypeKHR geometry_type);
-
 struct lvp_cmd_encode_as {
    struct vk_acceleration_structure *dst;
    VkDeviceAddress intermediate_as_addr;
    VkDeviceAddress intermediate_header_addr;
    uint32_t leaf_count;
+   VkAccelerationStructureTypeKHR type;
+   VkBuildAccelerationStructureFlagsKHR build_flags;
    VkGeometryTypeKHR geometry_type;
+   uint32_t geometry_count;
+   struct gamma_acceleration_structure_geometry_info *geometry_infos;
 };
+
+void lvp_encode_as(struct lvp_cmd_encode_as *encode);
 
 enum {
    LVP_CMD_WRITE_BUFFER_CP = VK_CMD_TYPE_COUNT,

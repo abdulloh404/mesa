@@ -13,14 +13,13 @@
 
 #include "util/hash_table.h"
 #include "util/set.h"
-#include "util/simple_mtx.h"
 #include "util/u_dynarray.h"
-#include "util/u_math.h"
 
 #include "bvh/vk_bvh_defines.h"
 
 #include "radv_debug.h"
-#include "radv_gamma.h"
+
+#include "vk_acceleration_structure_dump.h"
 
 #include <vulkan/vulkan.h>
 
@@ -29,21 +28,6 @@
 #include <stdint.h>
 
 struct radv_device;
-
-struct radv_rra_accel_struct_data {
-   VkEvent build_event;
-   uint64_t va;
-   uint64_t size;
-   struct radv_rra_accel_struct_buffer *buffer;
-   VkAccelerationStructureTypeKHR type;
-   bool can_be_tlas;
-   bool is_dead;
-};
-
-struct radv_rra_accel_struct_buffer {
-   struct radv_backed_buffer buffer;
-   uint32_t ref_cnt;
-};
 
 enum radv_rra_ray_history_metadata_type {
    RADV_RRA_COUNTER_INFO = 1,
@@ -107,12 +91,11 @@ struct radv_rra_ray_history_data {
 };
 
 struct radv_rra_trace_data {
-   struct hash_table *accel_structs;
+   struct vk_acceleration_structure_dump vk;
    struct hash_table_u64 *accel_struct_vas;
    simple_mtx_t data_mtx;
    FILE *stats_file;
    bool validate_as;
-   bool copy_after_build;
    bool triggered;
 
    struct util_dynarray ray_history;
@@ -123,26 +106,14 @@ struct radv_rra_trace_data {
    uint32_t ray_history_token_mask;
 };
 
-struct radv_ray_history_header {
-   uint32_t offset;
-   uint32_t dispatch_index;
-   uint32_t submit_base_index;
-};
-
 VkResult radv_rra_trace_init(struct radv_device *device);
 
 void radv_rra_trace_clear_ray_history(VkDevice _device, struct radv_rra_trace_data *data);
-
-void radv_radv_rra_accel_struct_buffer_ref(struct radv_rra_accel_struct_buffer *buffer);
-
-void radv_rra_accel_struct_buffer_unref(struct radv_device *device, struct radv_rra_accel_struct_buffer *buffer);
 
 struct set;
 void radv_rra_accel_struct_buffers_unref(struct radv_device *device, struct set *buffers);
 
 void radv_rra_trace_finish(VkDevice vk_device, struct radv_rra_trace_data *data);
-
-void radv_destroy_rra_accel_struct_data(VkDevice device, struct radv_rra_accel_struct_data *data);
 
 VkResult radv_rra_dump_trace(VkQueue vk_queue, char *filename);
 

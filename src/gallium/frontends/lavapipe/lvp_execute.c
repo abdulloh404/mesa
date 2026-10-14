@@ -5312,9 +5312,7 @@ handle_encode_as(struct vk_cmd_queue_entry *cmd, struct rendering_state *state)
 
    finish_fence(state);
 
-   lvp_encode_as(encode->dst, encode->intermediate_as_addr,
-                 encode->intermediate_header_addr, encode->leaf_count,
-                 encode->geometry_type);
+   lvp_encode_as(encode);
 }
 
 static void
