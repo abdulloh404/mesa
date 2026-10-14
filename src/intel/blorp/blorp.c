@@ -198,10 +198,15 @@ blorp_surface_info_init(struct blorp_batch *batch,
    if (is_dest) {
       if (batch->flags & BLORP_BATCH_USE_COMPUTE)
          view_usage = ISL_SURF_USAGE_STORAGE_BIT;
+      else if (batch->flags & BLORP_BATCH_USE_BLITTER)
+         view_usage = ISL_SURF_USAGE_BLITTER_DST_BIT;
       else
          view_usage = ISL_SURF_USAGE_RENDER_TARGET_BIT;
    } else {
-      view_usage = ISL_SURF_USAGE_TEXTURE_BIT;
+      if (batch->flags & BLORP_BATCH_USE_BLITTER)
+         view_usage = ISL_SURF_USAGE_BLITTER_SRC_BIT;
+      else
+         view_usage = ISL_SURF_USAGE_TEXTURE_BIT;
    }
 
    info->view = (struct isl_view) {

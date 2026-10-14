@@ -1748,7 +1748,9 @@ surf_get_intratile_offset_px(struct blorp_surface_info *info,
 static bool
 surf_uses_z_offset(struct blorp_surface_info *info)
 {
-   return (info->view.usage & ISL_SURF_USAGE_TEXTURE_BIT) &&
+   return (info->view.usage &
+           (ISL_SURF_USAGE_TEXTURE_BIT |
+            ISL_SURF_USAGE_BLITTER_SRC_BIT)) &&
           (info->surf.dim == ISL_SURF_DIM_3D ||
            info->surf.msaa_layout == ISL_MSAA_LAYOUT_ARRAY);
 }
