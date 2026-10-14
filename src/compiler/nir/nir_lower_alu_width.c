@@ -223,7 +223,17 @@ lower_alu_instr_width(nir_builder *b, nir_instr *instr, void *_data)
    case name##2:                           \
    case name##3:                           \
    case name##4:                           \
+   case name##5:                           \
+   case name##6:                           \
+   case name##7:                           \
    case name##8:                           \
+   case name##9:                           \
+   case name##10:                          \
+   case name##11:                          \
+   case name##12:                          \
+   case name##13:                          \
+   case name##14:                          \
+   case name##15:                          \
    case name##16:                          \
       return lower_reduction(alu, chan, merge, b, true);
 
@@ -361,13 +371,33 @@ lower_alu_instr_width(nir_builder *b, nir_instr *instr, void *_data)
    case nir_op_fdot2:
    case nir_op_fdot3:
    case nir_op_fdot4:
+   case nir_op_fdot5:
+   case nir_op_fdot6:
+   case nir_op_fdot7:
    case nir_op_fdot8:
+   case nir_op_fdot9:
+   case nir_op_fdot10:
+   case nir_op_fdot11:
+   case nir_op_fdot12:
+   case nir_op_fdot13:
+   case nir_op_fdot14:
+   case nir_op_fdot15:
    case nir_op_fdot16:
       return lower_fdot(alu, b, false);
    case nir_op_bfdot2:
    case nir_op_bfdot3:
    case nir_op_bfdot4:
+   case nir_op_bfdot5:
+   case nir_op_bfdot6:
+   case nir_op_bfdot7:
    case nir_op_bfdot8:
+   case nir_op_bfdot9:
+   case nir_op_bfdot10:
+   case nir_op_bfdot11:
+   case nir_op_bfdot12:
+   case nir_op_bfdot13:
+   case nir_op_bfdot14:
+   case nir_op_bfdot15:
    case nir_op_bfdot16:
       if (b->shader->options->has_bfdot2_bfadd)
          return lower_bfdot_to_bfdot2_bfadd(b, alu);
