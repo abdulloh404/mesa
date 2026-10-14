@@ -80,8 +80,6 @@ static const nir_shader_compiler_options nir_options = {
    .max_samples = 4,
 
    .io_options = nir_io_vectorizer_ignores_types,
-
-   .avoid_npot_gt5_vec = true, /* TODO */
 };
 
 /**
@@ -491,9 +489,6 @@ static bool should_vectorize_mem_cb(unsigned align_mul,
       return false;
 
    if (!nir_num_components_valid(num_components))
-      return false;
-
-   if (num_components > 5 && !util_is_power_of_two_nonzero(num_components))
       return false;
 
    if (low->intrinsic == nir_intrinsic_load_ubo) {
