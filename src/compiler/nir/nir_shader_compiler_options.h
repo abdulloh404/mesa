@@ -1033,9 +1033,6 @@ typedef struct nir_shader_compiler_options {
     * meet the budget of whichever profile it targets.
     */
    bool has_cl_log2_exp2;
-
-   /** Temporary option for backends which support vec8/vec16 but not vec6/7/9-15. */
-   bool avoid_npot_gt5_vec;
 } nir_shader_compiler_options;
 
 #ifdef __cplusplus

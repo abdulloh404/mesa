@@ -897,10 +897,6 @@ new_bitsize_acceptable(struct vectorize_ctx *ctx, unsigned new_bit_size,
    if (!nir_num_components_valid(new_num_components))
       return false;
 
-   if (ctx->shader->options->avoid_npot_gt5_vec &&
-       new_num_components > 5 && !util_is_power_of_two_nonzero(new_num_components))
-      return false;
-
    unsigned high_offset = get_offset_diff(low, high);
 
    /* This can cause issues when combining store data. */
@@ -2016,14 +2012,6 @@ process_block(nir_function_impl *impl, struct vectorize_ctx *ctx, nir_block *blo
    return progress;
 }
 
-static unsigned
-round_up_pot_gt5(unsigned components)
-{
-   if (components <= 5)
-      return components;
-   return util_next_power_of_two64(components);
-}
-
 bool
 nir_opt_load_store_vectorize(nir_shader *shader, const nir_load_store_vectorize_options *options)
 {
@@ -2041,7 +2029,7 @@ nir_opt_load_store_vectorize(nir_shader *shader, const nir_load_store_vectorize_
     * may supply a callback that allows more control, so they can round
     * up to their next supported load/store vector width instead.
     */
-   ctx->round_up_components = shader->options->avoid_npot_gt5_vec ? round_up_pot_gt5 : nir_round_up_components;
+   ctx->round_up_components = nir_round_up_components;
    if (ctx->options->round_up_components)
       ctx->round_up_components = ctx->options->round_up_components;
 
