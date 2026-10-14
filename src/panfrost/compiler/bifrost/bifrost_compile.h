@@ -167,7 +167,6 @@ bool valhall_can_merge_workgroups(nir_shader *nir);
       .io_options = nir_io_has_intrinsics | nir_io_non_interpolated_as_uint,   \
       /* Valhall (arch >= 9) fp32 FLOG2/FEXP2 meet the CL ULP budget. */       \
       .has_cl_log2_exp2 = arch >= 9,                                           \
-      .avoid_npot_gt5_vec = true, /* TODO */                                   \
    };
 
 DEFINE_OPTIONS(bifrost_nir_options_v6, 6, false);
