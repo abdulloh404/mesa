@@ -4,7 +4,21 @@
     <exclude name="3DSTATE_CLEAR_PARAMS" />
     <exclude name="CLEAR_COLOR" />
     <exclude name="L3ALLOC" />
-  </import>
+    <exclude name="BTL_AUX_TABLE_BASE_ADDR" />
+    <exclude name="BLT_CCS_AUX_INV" />
+    <exclude name="COMP_CTX0_AUX_TABLE_BASE_ADDR" />
+    <exclude name="COMP_CTX0_AUX_INV" />
+    <exclude name="GFX_CCS_AUX_INV" />
+    <exclude name="GFX_AUX_TABLE_BASE_ADDR" />
+    <exclude name="VD0_AUX_TABLE_BASE_ADDR" />
+    <exclude name="VD0_CCS_AUX_INV" />
+    <exclude name="VD1_AUX_TABLE_BASE_ADDR" />
+    <exclude name="VD1_CCS_AUX_INV" />
+    <exclude name="VD2_AUX_TABLE_BASE_ADDR" />
+    <exclude name="VD2_CCS_AUX_INV" />
+    <exclude name="VD3_AUX_TABLE_BASE_ADDR" />
+    <exclude name="VD3_CCS_AUX_INV" />
+ </import>
   <enum name="PREF_SLM_ALLOCATION_SIZE">
     <value name="SLM_ENCODES_0K" value="0" />
     <value name="SLM_ENCODES_16K" value="1" />
