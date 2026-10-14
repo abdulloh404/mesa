@@ -1236,11 +1236,8 @@ blorp_copy_must_use_blit(const struct anv_device *device,
    if (src_addr.protected || dst_addr.protected)
       return true;
 
-   /* The new blorp_mem_copy was made for the newer (non-LSC) platforms. They
-    * have different performance characteristics. Let's keep the older
-    * platforms using the same tried-and-true blorp path they have been using.
-    */
-   if (device->info->verx10 < 125)
+   /* The new blorp_mem_copy doesn't support ELK. */
+   if (device->info->ver < 9)
       return true;
 
    return false;
