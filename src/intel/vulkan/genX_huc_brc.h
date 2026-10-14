@@ -888,15 +888,16 @@ anv_h264_brc_emit_huc_update(struct anv_cmd_buffer *cmd,
 
 #if GFX_VERx10 >= 125
 #define ANV_H265_BRC_SLB_GROUP1_SIZE      64
-#define ANV_H265_BRC_SLB_PIC_STATE_OFFSET 196
-#define ANV_H265_BRC_SLB_CMD2_OFFSET      360
 #define ANV_H265_BRC_SLB_GROUP3_OFFSET    640
 #else
 #define ANV_H265_BRC_SLB_GROUP1_SIZE      40
-#define ANV_H265_BRC_SLB_PIC_STATE_OFFSET 164
-#define ANV_H265_BRC_SLB_CMD2_OFFSET      328
 #define ANV_H265_BRC_SLB_GROUP3_OFFSET    536
 #endif
+
+#define ANV_H265_BRC_SLB_PIC_STATE_OFFSET \
+   (ANV_H265_BRC_SLB_GROUP1_SIZE + GENX(VDENC_CMD1_length) * 4)
+#define ANV_H265_BRC_SLB_CMD2_OFFSET \
+   (ANV_H265_BRC_SLB_PIC_STATE_OFFSET + GENX(HCP_PIC_STATE_length) * 4)
 
 struct anv_huc_hevc_brc_init_dmem {
    uint32_t BRCFunc_U32;
