@@ -627,7 +627,6 @@ v3d_screen_get_compiler_options(struct pipe_screen *pscreen,
                 .force_indirect_unrolling_sampler = true,
                 .scalarize_ddx = true,
                 .max_varying_expression_cost = 4,
-                .avoid_npot_gt5_vec = true, /* TODO */
         };
 
         if (!initialized) {

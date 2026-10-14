@@ -219,7 +219,6 @@ v3dv_pipeline_get_nir_options(const struct v3d_device_info *devinfo)
       .discard_is_demote = true,
       .scalarize_ddx = true,
       .lower_int64_options = (nir_lower_int64_options)~0,
-      .avoid_npot_gt5_vec = true, /* TODO */
    };
 
    if (!initialized) {
