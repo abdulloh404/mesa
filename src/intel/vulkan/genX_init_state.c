@@ -997,7 +997,7 @@ init_copy_video_queue_state(struct anv_queue *queue)
 
    struct anv_batch *batch = &submit->batch;
 
-#if GFX_VER >= 12
+#if GFX_VER == 12
    if (devinfo->has_aux_map) {
       uint64_t reg = GENX(VD0_AUX_TABLE_BASE_ADDR_num);
 
