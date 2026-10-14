@@ -160,20 +160,7 @@ emit_triop(struct ntv_context *ctx, SpvOp op, SpvId type,
 static bool
 alu_op_is_typeless(nir_op op)
 {
-   switch (op) {
-   case nir_op_mov:
-   case nir_op_vec16:
-   case nir_op_vec2:
-   case nir_op_vec3:
-   case nir_op_vec4:
-   case nir_op_vec5:
-   case nir_op_vec8:
-   case nir_op_bcsel:
-      return true;
-   default:
-      break;
-   }
-   return false;
+   return nir_op_is_vec_or_mov(op) || op == nir_op_bcsel;
 }
 
 static nir_alu_type
