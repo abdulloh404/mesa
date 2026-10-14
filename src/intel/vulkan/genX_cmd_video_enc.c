@@ -37,6 +37,18 @@
 #include "genX_huc_brc.h"
 #endif
 
+/* MFC PAK output MMIO register offsets (from the CS MMIO base, used with
+ * MI_STORE_REGISTER_MEM AddCSMMIOStartOffset). DG2 (gen125) inherits the gen12
+ * MFX class and does not remap these, so the same values apply to both
+ * generations. */
+#define ANV_H264_MFC_BITSTREAM_BYTECOUNT_FRAME_OFFSET 0x08A0
+#define ANV_H264_MFC_IMAGE_STATUS_CTRL_OFFSET         0x08B8
+#define ANV_H264_MFC_AVC_NUM_SLICES_OFFSET            0x0954
+
+#define ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_OFFSET          0x28a0
+#define ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_NOHEADER_OFFSET 0x28a4
+#define ANV_H265_HCP_IMAGE_STATUS_CONTROL_OFFSET               0x28bc
+
 static int
 anv_get_max_vmv_range(StdVideoH264LevelIdc level)
 {
@@ -6146,16 +6158,36 @@ emit_query_mi_availability(struct mi_builder *b,
 #if GFX_VER < 11
 #define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x128A0
 #define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1E9A0
-#elif GFX_VER >= 11
-#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C08A0
-#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C28A0
 #endif
+
+void
+genX(video_encode_store_bitstream_size)(struct anv_batch *batch,
+                                        VkVideoCodecOperationFlagsKHR codec,
+                                        struct anv_address dst)
+{
+   const bool h264 = codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR;
+
+   anv_batch_emit(batch, GENX(MI_STORE_REGISTER_MEM), srm) {
+#if GFX_VER >= 11
+      srm.RegisterAddress = h264 ? ANV_H264_MFC_BITSTREAM_BYTECOUNT_FRAME_OFFSET :
+                                   ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_OFFSET;
+      srm.AddCSMMIOStartOffset = true;
+#else
+      srm.RegisterAddress = h264 ? MFC_BITSTREAM_BYTECOUNT_FRAME_REG :
+                                   HCP_BITSTREAM_BYTECOUNT_FRAME_REG;
+#endif
+      srm.MemoryAddress = dst;
+   }
+   anv_batch_emit(batch, GENX(MI_STORE_DATA_IMM), sdi) {
+      sdi.Address = anv_address_add(dst, 4);
+      sdi.ImmediateData = 0;
+   }
+}
 
 static void
 handle_inline_query_end(struct anv_cmd_buffer *cmd_buffer,
                         const VkVideoInlineQueryInfoKHR *inline_query)
 {
-   uint32_t reg_addr;
    struct mi_builder b;
    ANV_FROM_HANDLE(anv_query_pool, pool, inline_query->queryPool);
    if (pool == VK_NULL_HANDLE)
@@ -6169,10 +6201,10 @@ handle_inline_query_end(struct anv_cmd_buffer *cmd_buffer,
    const uint32_t mocs = anv_mocs_for_address(cmd_buffer->device, &query_addr);
    mi_builder_set_mocs(&b, mocs);
 
-   if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
-      reg_addr = MFC_BITSTREAM_BYTECOUNT_FRAME_REG;
-   } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR) {
-      reg_addr = HCP_BITSTREAM_BYTECOUNT_FRAME_REG;
+   if (pool->codec & (VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR |
+                      VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR)) {
+      genX(video_encode_store_bitstream_size)(&cmd_buffer->batch, pool->codec,
+                                              anv_address_add(query_addr, 8));
    } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
       /* AV1 BITSTREAM_BYTECOUNT_TILE is per-tile; the frame total (all tiles)
        * is the running sum accumulated into the encode scratch dword. */
@@ -6180,13 +6212,10 @@ handle_inline_query_end(struct anv_cmd_buffer *cmd_buffer,
       struct anv_address tile_bs_accum =
          ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM);
       mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), mi_mem32(tile_bs_accum));
-      emit_query_mi_availability(&b, query_addr, true);
-      return;
    } else {
       UNREACHABLE("Invalid codec operation");
    }
 
-   mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), mi_reg32(reg_addr));
    emit_query_mi_availability(&b, query_addr, true);
 }
 
