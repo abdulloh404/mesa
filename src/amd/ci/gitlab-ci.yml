@@ -574,3 +574,143 @@ radv-gfx1201-vkd3d-asan:
   timeout: 12m
   variables:
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
+
+############### gpu-ratemeter
+
+# To get more reliable results, gpu-ratemeter jobs should be pinned to a
+# specific DUT to make sure it's always running on the exact same config.
+#
+# List of jobs that are implicitly pinned to the same DUT because there is no
+# duplicates:
+#
+# - Hawaii
+# - Tahiti
+# - Renoir
+# - Navi10
+# - Raphael
+# - Vangogh (using the DV tag)
+#
+# TODO: Add ci-tron support for the other jobs.
+
+radv-tahiti-gpu-ratemeter:
+  timeout: 1h
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .tahiti-test-valve
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 58
+
+radv-hawaii-gpu-ratemeter:
+  timeout: 1h
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .hawaii-test-valve
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 58
+
+radv-polaris10-gpu-ratemeter:
+  timeout: 1h
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .polaris10-test-valve-kws
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__BOOT_CYCLE__RETRIES: 4
+    CI_TRON_TIMEOUT__BOOT_CYCLE__MINUTES: 70
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 58
+
+radv-vega10-gpu-ratemeter:
+  timeout: 1h
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .vega10-test-valve
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 58
+    RADV_EXPERIMENTAL: transfer_queue
+
+# TODO: gpu-ratemeter hangs on Renoir.
+.radv-renoir-gpu-ratemeter:
+  timeout: 1h
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .renoir-test-valve
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 58
+    RADV_EXPERIMENTAL: transfer_queue
+
+radv-navi10-gpu-ratemeter:
+  timeout: 30m
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .navi10-test-valve-kws
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 28
+    RADV_EXPERIMENTAL: transfer_queue
+
+radv-navi21-gpu-ratemeter:
+  timeout: 30m
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .navi21-test-valve
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 28
+    RADV_EXPERIMENTAL: transfer_queue
+
+radv-vangogh-gpu-ratemeter:
+  timeout: 1h
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .vangogh-test-dv-valve
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 58
+    RADV_EXPERIMENTAL: transfer_queue
+
+radv-raphael-gpu-ratemeter:
+  timeout: 30m
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .raphael-test-valve
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 28
+    RADV_EXPERIMENTAL: transfer_queue
+
+radv-navi31-gpu-ratemeter:
+  timeout: 30m
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .navi31-test-valve
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 28
+    RADV_DEBUG: nomeshshader
+    RADV_EXPERIMENTAL: transfer_queue
+
+radv-gfx1201-gpu-ratemeter:
+  timeout: 30m
+  extends:
+    - .ci-tron-test-radv-vk
+    - .gpu-ratemeter-test
+    - .gfx1201-test-valve
+    - .radv-valve-manual-rules
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 28
+    RADV_DEBUG: nomeshshader
+    RADV_EXPERIMENTAL: transfer_queue

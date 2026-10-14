@@ -132,8 +132,11 @@ fi
 ls -1 /install/lib/dri/*_dri.so || true
 
 if [ "$HWCI_FREQ_MAX" = "true" ]; then
-  # Ensure initialization of the DRM device (needed by MSM)
-  head -0 /dev/dri/renderD128
+  # Ensure initialization of the DRM device (needed by MSM) and consider
+  # multi-GPU machines.
+  for render_node in /dev/dri/renderD*; do
+    [ -e "$render_node" ] && head -0 "$render_node" || true
+  done
 
   # Disable GPU frequency scaling
   DEVFREQ_GOVERNOR=$(find /sys/devices -name governor | grep gpu || true)
@@ -150,6 +153,9 @@ if [ "$HWCI_FREQ_MAX" = "true" ]; then
   # Additionally, set the upper limit for CPU scaling frequency to 65% of the
   # maximum permitted, as an additional measure to mitigate thermal throttling.
   /install/common/intel-gpu-freq.sh -s 70% --cpu-set-max 65% -g all -d
+
+  # Force GPU clocks for AMD GPUs.
+  /install/common/amd-gpu-freq.sh -s profile_peak
 fi
 
 # Start a little daemon to capture sysfs records and produce a JSON file
