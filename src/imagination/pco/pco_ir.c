@@ -32,13 +32,13 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
    bool progress;
    do {
       progress = false;
-      PCO_PASS(progress, shader, pco_dce);
+      PCO_PASS(progress, shader, pco_opt_dce);
    } while (progress);
 
    PCO_PASS(_, shader, pco_bool);
    PCO_PASS(_, shader, pco_cf);
 
-   PCO_PASS(_, shader, pco_shrink_vecs);
+   PCO_PASS(_, shader, pco_opt_shrink_vecs);
 
    PCO_PASS(_, shader, pco_const_imms);
    PCO_PASS(_, shader, pco_opt_comp_only_vecs);
@@ -46,7 +46,7 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
 
    do {
       progress = false;
-      PCO_PASS(progress, shader, pco_dce);
+      PCO_PASS(progress, shader, pco_opt_dce);
    } while (progress);
 
    /* TODO: schedule after RA instead as e.g. vecs may no longer be the first

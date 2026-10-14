@@ -1805,13 +1805,11 @@ static_assert(sizeof(pco_smp_flags) == sizeof(uint16_t),
 bool pco_const_imms(pco_shader *shader);
 bool pco_bool(pco_shader *shader);
 bool pco_cf(pco_shader *shader);
-bool pco_dce(pco_shader *shader);
 bool pco_post_ra_legalize(pco_shader *shader);
 bool pco_pre_ra_legalize(pco_shader *shader);
 bool pco_end(pco_shader *shader);
 bool pco_group_instrs(pco_shader *shader);
 bool pco_index(pco_shader *shader, bool skip_ssa);
-bool pco_opt_comp_only_vecs(pco_shader *shader);
 bool pco_nir_compute_instance_check(nir_shader *shader);
 bool pco_nir_link_clip_cull_vars(nir_shader *producer, nir_shader *consumer);
 bool pco_nir_link_multiview(nir_shader *producer,
@@ -1843,9 +1841,11 @@ bool pco_nir_point_size_xfb(nir_shader *shader);
 bool pco_nir_prop_access(nir_shader *shader);
 bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs);
 bool pco_opt(pco_shader *shader);
+bool pco_opt_comp_only_vecs(pco_shader *shader);
+bool pco_opt_dce(pco_shader *shader);
+bool pco_opt_shrink_vecs(pco_shader *shader);
 bool pco_ra(pco_shader *shader);
 bool pco_schedule(pco_shader *shader);
-bool pco_shrink_vecs(pco_shader *shader);
 
 typedef enum {
    pco_nir_lower_null_descriptor_ubo = (1 << 0),

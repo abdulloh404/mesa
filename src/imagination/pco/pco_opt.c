@@ -619,7 +619,7 @@ static inline bool instr_has_side_effects(pco_instr *instr)
  * \param[in,out] shader PCO shader.
  * \return True if the pass made progress.
  */
-bool pco_dce(pco_shader *shader)
+bool pco_opt_dce(pco_shader *shader)
 {
    bool progress = false;
    BITSET_WORD *ssa_used;
@@ -695,7 +695,7 @@ static inline bool only_uncollated_elems(pco_instr *vec)
  * \param[in,out] shader PCO shader.
  * \return True if the pass made progress.
  */
-bool pco_shrink_vecs(pco_shader *shader)
+bool pco_opt_shrink_vecs(pco_shader *shader)
 {
    bool progress = false;
 
