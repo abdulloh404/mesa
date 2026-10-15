@@ -17,16 +17,14 @@ use crate::ffi::StdVideoH264SequenceParameterSet;
 use crate::ffi::VkVideoBeginCodingInfoKHR;
 use crate::ffi::_nvdec_h264_pic_s;
 use crate::ffi::nvk_cmd_buffer;
-use crate::ffi::VK_SUCCESS;
-use crate::nvk_cmd_buffer_push;
 use crate::video::align_u32;
 use crate::video::buffer_address;
+use crate::video::cmd_buffer::CmdBufferExt;
 use crate::video::decode::VideoDecoder;
 use crate::video::picture::Picture;
 use crate::video::picture::PictureKey;
 use crate::video::session::h264_parameters;
 use crate::video::session::session_mems;
-use crate::video::GpuAddr;
 use crate::Result;
 
 /// The type of picture being decoded.
@@ -89,79 +87,6 @@ static EOS_ARRAY: [u8; 16] = [
     0x0, 0x0, 0x1, 0xb, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1, 0xb, 0x0, 0x0, 0x0,
     0x0,
 ];
-
-#[derive(Debug, Clone, Copy)]
-struct GpuBufferAddresses {
-    pic: u64,
-    slice_offsets: u64,
-    mbstatus: u64,
-}
-
-/// Suballocate `size` upload-heap bytes (256-byte aligned) and, if `data` is
-/// given, copy it in. Returns the GPU address of the allocation.
-unsafe fn upload_bytes(
-    cmd: &mut nvk_cmd_buffer,
-    data: Option<(*const u8, usize)>,
-    size: u32,
-) -> Result<u64> {
-    let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-    let mut addr = 0;
-    unsafe {
-        let res = ffi::nvk_cmd_buffer_upload_alloc(
-            cmd, size, 256, &mut addr, &mut ptr,
-        );
-        if res != VK_SUCCESS {
-            return Err(res);
-        }
-        if let Some((src, len)) = data {
-            std::ptr::copy_nonoverlapping(src, ptr.cast::<u8>(), len);
-        }
-    }
-    Ok(addr)
-}
-
-/// Upload the parameters to the GPU.
-fn upload_to_the_gpu(
-    cmd: &mut nvk_cmd_buffer,
-    nvh264: &_nvdec_h264_pic_s,
-    slice_offsets: &[u32; 256],
-) -> Result<GpuBufferAddresses> {
-    let pic_size: u32 = std::mem::size_of::<ffi::nvdec_h264_pic_s>()
-        .try_into()
-        .unwrap();
-    let pic_gpu_addr = unsafe {
-        upload_bytes(
-            cmd,
-            Some((
-                std::ptr::from_ref(nvh264).cast(),
-                pic_size.try_into().unwrap(),
-            )),
-            pic_size,
-        )
-    }?;
-
-    let slice_offsets_size: u32 =
-        std::mem::size_of_val(slice_offsets).try_into().unwrap();
-    let slice_offsets_address = unsafe {
-        upload_bytes(
-            cmd,
-            Some((
-                slice_offsets.as_ptr().cast(),
-                slice_offsets_size.try_into().unwrap(),
-            )),
-            slice_offsets_size,
-        )
-    }?;
-
-    // Just upload this to the GPU for now, we will hook it up later.
-    let mbstatus_address = unsafe { upload_bytes(cmd, None, 4096) }?;
-
-    Ok(GpuBufferAddresses {
-        pic: pic_gpu_addr,
-        slice_offsets: slice_offsets_address,
-        mbstatus: mbstatus_address,
-    })
-}
 
 /// The two's complement bit pattern of `v`, for hardware fields that are
 /// unsigned but hold signed values.
@@ -616,11 +541,10 @@ impl VideoDecoder for Decoder {
         let src_address =
             buffer_address(frame_info.srcBuffer, frame_info.srcBufferOffset);
 
-        let GpuBufferAddresses {
-            pic: pic_gpu_address,
-            slice_offsets: slice_offsets_address,
-            mbstatus: mbstatus_address,
-        } = upload_to_the_gpu(cmd, &nvh264, &slice_offsets)?;
+        let pic_gpu_address = cmd.upload_val(&nvh264)?;
+        let slice_offsets_address = cmd.upload_val(&slice_offsets)?;
+        // Just upload this to the GPU for now, we will hook it up later.
+        let mbstatus_address = cmd.upload_uninit(4096)?;
 
         let mut push = Push::new();
 
@@ -641,7 +565,7 @@ impl VideoDecoder for Decoder {
         });
 
         push.push_mthd(clc5b0::SetDrvPicSetupOffset {
-            offset: GpuAddr(pic_gpu_address).hi8(),
+            offset: pic_gpu_address.hi8(),
         });
 
         push.push_mthd(clc5b0::SetInBufBaseOffset {
@@ -653,7 +577,7 @@ impl VideoDecoder for Decoder {
         });
 
         push.push_mthd(clc5b0::SetSliceOffsetsBufOffset {
-            offset: GpuAddr(slice_offsets_address).hi8(),
+            offset: slice_offsets_address.hi8(),
         });
 
         push.push_mthd(clc5b0::SetColocDataOffset {
@@ -665,7 +589,7 @@ impl VideoDecoder for Decoder {
         });
 
         push.push_mthd(clc5b0::SetNvdecStatusOffset {
-            offset: GpuAddr(mbstatus_address).hi8(),
+            offset: mbstatus_address.hi8(),
         });
 
         for (i, &offset) in luma_base.iter().enumerate() {
@@ -686,7 +610,7 @@ impl VideoDecoder for Decoder {
             awaken: clc5b0::ExecuteAwaken::Disable,
         });
 
-        nvk_cmd_buffer_push(cmd, push);
+        cmd.push(push);
         self.frame_num = self.frame_num.wrapping_add(1);
 
         Ok(())

@@ -3,6 +3,7 @@
 
 use crate::ffi;
 use crate::video::catch_panic;
+use crate::video::cmd_buffer::nv_push_append;
 use crate::Result;
 use nv_push_rs;
 use nvidia_headers::classes::cl906f::mthd as cl906f;
@@ -73,7 +74,7 @@ fn to_session<'a>(cmd_buf: *mut ffi::nvk_cmd_buffer) -> &'a mut SessionData {
 #[unsafe(no_mangle)]
 pub extern "C" fn nvk_push_video_decode_state_init(
     _queue: &mut ffi::nvk_queue,
-    p: *mut ffi::nv_push,
+    p: &mut ffi::nv_push,
 ) -> ffi::VkResult {
     let mut push = nv_push_rs::Push::new();
 
@@ -86,7 +87,7 @@ pub extern "C" fn nvk_push_video_decode_state_init(
         cl906f::SetObject::ADDR,
         set_object.to_bits(),
     );
-    unsafe { crate::nv_push_append_push(p, push) };
+    nv_push_append(p, push);
 
     ffi::VK_SUCCESS
 }

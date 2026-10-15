@@ -8,6 +8,7 @@
 
 use crate::ffi;
 
+mod cmd_buffer;
 pub mod decode;
 mod picture;
 mod session;
