@@ -23,6 +23,7 @@ use crate::ffi::VK_SUCCESS;
 use crate::nvk_cmd_buffer_push;
 use crate::video::align_u32;
 use crate::video::decode::VideoDecoder;
+use crate::video::GpuAddr;
 use crate::Result;
 
 /// The type of picture being decoded.
@@ -189,14 +190,6 @@ fn slot_key(res: &ffi::VkVideoPictureResourceInfoKHR) -> SlotKey {
     }
 }
 
-/// A GPU address in the form the engine's offset methods take: shifted right
-/// by 8, so the low 8 bits have to be zero for the address to survive the
-/// round trip.
-fn addr_hi(addr: u64) -> u32 {
-    assert!(addr & 0xff == 0, "address {addr:#x} is not 256B aligned");
-    (addr >> 8).try_into().unwrap()
-}
-
 /// The two's complement bit pattern of `v`, for hardware fields that are
 /// unsigned but hold signed values.
 #[expect(clippy::as_conversions)]
@@ -212,7 +205,7 @@ fn plane_layer_base(img: *mut nvk_image, plane: u8, layer: u32) -> u32 {
     let base = unsafe { ffi::nvk_image_base_address(img, plane) };
     let array_stride =
         unsafe { (*img).planes[usize::from(plane)].nil.array_stride_B };
-    addr_hi(base + u64::from(layer) * array_stride)
+    GpuAddr(base + u64::from(layer) * array_stride).hi8()
 }
 
 /// Session data stored in opaque `nvk_video_session::rust` pointer.
@@ -721,11 +714,11 @@ impl VideoDecoder for Decoder {
         });
 
         push.push_mthd(clc5b0::SetDrvPicSetupOffset {
-            offset: addr_hi(pic_gpu_address),
+            offset: GpuAddr(pic_gpu_address).hi8(),
         });
 
         push.push_mthd(clc5b0::SetInBufBaseOffset {
-            offset: addr_hi(src_address),
+            offset: GpuAddr(src_address).hi8(),
         });
 
         push.push_mthd(clc5b0::SetPictureIndex {
@@ -733,19 +726,19 @@ impl VideoDecoder for Decoder {
         });
 
         push.push_mthd(clc5b0::SetSliceOffsetsBufOffset {
-            offset: addr_hi(slice_offsets_address),
+            offset: GpuAddr(slice_offsets_address).hi8(),
         });
 
         push.push_mthd(clc5b0::SetColocDataOffset {
-            offset: addr_hi(session.mems[0].addr),
+            offset: GpuAddr(session.mems[0].addr).hi8(),
         });
 
         push.push_mthd(clc5b0::SetHistoryOffset {
-            offset: addr_hi(session.mems[2].addr),
+            offset: GpuAddr(session.mems[2].addr).hi8(),
         });
 
         push.push_mthd(clc5b0::SetNvdecStatusOffset {
-            offset: addr_hi(mbstatus_address),
+            offset: GpuAddr(mbstatus_address).hi8(),
         });
 
         for (i, &offset) in luma_base.iter().enumerate() {
@@ -757,7 +750,7 @@ impl VideoDecoder for Decoder {
         }
 
         push.push_mthd(clc5b0::H264SetMbhistBufOffset {
-            offset: addr_hi(session.mems[1].addr),
+            offset: GpuAddr(session.mems[1].addr).hi8(),
         });
 
         push.push_mthd(clc5b0::Execute {
