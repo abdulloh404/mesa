@@ -9,13 +9,12 @@ use rustc_hash::FxHashSet;
 
 use nv_push_rs::*;
 use nvidia_headers::classes::clc5b0::mthd as clc5b0;
-use nvk_video_vk_rs::TaggedStruct;
+use nvk_video_vk_rs::*;
 
 use crate::ffi;
 use crate::ffi::StdVideoDecodeH264PictureInfo;
 use crate::ffi::StdVideoH264SequenceParameterSet;
 use crate::ffi::VkVideoBeginCodingInfoKHR;
-use crate::ffi::VkVideoReferenceSlotInfoKHR;
 use crate::ffi::_nvdec_h264_pic_s;
 use crate::ffi::nvk_cmd_buffer;
 use crate::ffi::nvk_image;
@@ -231,55 +230,23 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
-    /// Gets the ith slot from the `begin_info`. These slots are the ones the
-    /// application plans to use during the `vkCmdBeginVideoCodingKHR` and
-    /// `vkCmdEndVideoCodingKHR` calls.
-    fn get_ith_planned_slot(
-        begin_info: &VkVideoBeginCodingInfoKHR,
-        i: usize,
-    ) -> (VkVideoReferenceSlotInfoKHR, Option<SlotKey>) {
-        if i >= usize::try_from(begin_info.referenceSlotCount).unwrap() {
-            panic!("Invalid reference slot index {i}");
-        }
-
-        let ref_slot = unsafe { *begin_info.pReferenceSlots.add(i) };
-        let key = unsafe { ref_slot.pPictureResource.as_ref() }.map(slot_key);
-
-        (ref_slot, key)
-    }
-
-    /// Gets the ith slot for the frame currently being decoded. This is a slot
-    /// that is referenced by the current frame.
-    fn get_ith_slot_for_frame(
-        frame_info: &ffi::VkVideoDecodeInfoKHR,
-        i: usize,
-    ) -> (VkVideoReferenceSlotInfoKHR, SlotKey) {
-        if i >= usize::try_from(frame_info.referenceSlotCount).unwrap() {
-            panic!("Invalid reference slot index {i}");
-        }
-
-        let ref_slot = unsafe { *frame_info.pReferenceSlots.add(i) };
-        let key = slot_key(unsafe { &*ref_slot.pPictureResource });
-
-        (ref_slot, key)
-    }
-
     fn remove_invalid_slots(&mut self, begin_info: &VkVideoBeginCodingInfoKHR) {
         // Mark the pictures the application still plans to use, then sweep
         // away everything else, rather than scanning the planned slots once
         // per tracked picture.
-        let slot_count =
-            usize::try_from(begin_info.referenceSlotCount).unwrap();
-        let mut keep =
-            FxHashSet::with_capacity_and_hasher(slot_count, Default::default());
+        let slots = begin_info.reference_slots();
+        let mut keep = FxHashSet::with_capacity_and_hasher(
+            slots.len(),
+            Default::default(),
+        );
 
-        for i in 0..slot_count {
-            let (ref_slot, key) = Self::get_ith_planned_slot(begin_info, i);
-
+        for slot in slots {
             // A NULL pPictureResource with a non-negative slotIndex
             // deactivates the DPB slot, so its picture is not kept.
-            if let (true, Some(key)) = (ref_slot.slotIndex >= 0, key) {
-                keep.insert(key);
+            if let (true, Some(res)) =
+                (slot.slotIndex >= 0, slot.picture_resource())
+            {
+                keep.insert(slot_key(res));
             }
         }
 
@@ -394,9 +361,8 @@ impl Decoder {
         frame_info: &ffi::VkVideoDecodeInfoKHR,
         (luma_base, chroma_base): (&mut [u32; 17], &mut [u32; 17]),
     ) {
-        for i in 0..usize::try_from(frame_info.referenceSlotCount).unwrap() {
-            let (vk_ref_slot, key) =
-                Decoder::get_ith_slot_for_frame(frame_info, i);
+        for vk_ref_slot in frame_info.reference_slots() {
+            let key = slot_key(vk_ref_slot.picture_resource().unwrap());
 
             let img = unsafe { (*key.image_view).vk.image.cast::<nvk_image>() };
 
@@ -405,7 +371,7 @@ impl Decoder {
                 .find::<ffi::VkVideoDecodeH264DpbSlotInfoKHR>()
                 .unwrap();
 
-            let vk_ref_info = unsafe { *dpb_slot.pStdReferenceInfo };
+            let vk_ref_info = dpb_slot.std_reference_info();
 
             let pic_idx = self.get_pic_idx(key, vk_ref_slot.slotIndex);
             let dpb_idx = self.get_dpb_idx(key);
@@ -525,7 +491,7 @@ impl VideoDecoder for Decoder {
             .find::<ffi::VkVideoDecodeH264PictureInfoKHR>()
             .unwrap();
 
-        let std_pic_info = unsafe { *h264_pic_info.pStdPictureInfo };
+        let std_pic_info = h264_pic_info.std_picture_info();
 
         // Use the common helper so that inline session parameters
         // (VK_KHR_video_maintenance2) are honored: it falls back to the
@@ -681,12 +647,10 @@ impl VideoDecoder for Decoder {
         // final entry marking the end of the last slice. Vulkan's pSliceOffsets
         // only has sliceCount entries (the slice starts), so reading index
         // [sliceCount] is out of bounds.
-        let slice_count = usize::try_from(h264_pic_info.sliceCount).unwrap();
+        let src_offsets = h264_pic_info.slice_offsets();
         let mut slice_offsets = [0; 256];
-        for i in 0..slice_count {
-            slice_offsets[i] = unsafe { *h264_pic_info.pSliceOffsets.add(i) };
-        }
-        slice_offsets[slice_count] =
+        slice_offsets[..src_offsets.len()].copy_from_slice(src_offsets);
+        slice_offsets[src_offsets.len()] =
             u32::try_from(frame_info.srcBufferRange).unwrap();
 
         let mut luma_base = [0; 17];
@@ -700,15 +664,13 @@ impl VideoDecoder for Decoder {
 
         let dst_key = slot_key(&frame_info.dstPictureResource);
         let dst_layer = dst_key.layer;
-        let setup_slot_index = if frame_info.pSetupReferenceSlot.is_null() {
-            -1
-        } else {
-            unsafe { (*frame_info.pSetupReferenceSlot).slotIndex }
-        };
+        let setup_slot_index = frame_info
+            .setup_reference_slot()
+            .map_or(-1, |slot| slot.slotIndex);
         let cur_pic_idx = self.set_current_picture_slot(
             dst_key,
             setup_slot_index,
-            &std_pic_info,
+            std_pic_info,
             nvh264.frame_mbs_only_flag == 0,
         );
         nvh264.set_CurrPicIdx(cur_pic_idx);
