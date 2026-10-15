@@ -586,7 +586,8 @@ dri2_query_surface(_EGLDisplay *disp, _EGLSurface *surf, EGLint attribute,
 
 static void
 dri2_x11_add_configs_for_visuals(struct dri2_egl_display *dri2_dpy,
-                                 _EGLDisplay *disp, bool supports_preserved)
+                                 _EGLDisplay *disp, bool supports_preserved,
+                                 bool supports_pixmaps, bool check_present)
 {
    xcb_depth_iterator_t d;
    xcb_visualtype_t *visuals;
@@ -594,8 +595,10 @@ dri2_x11_add_configs_for_visuals(struct dri2_egl_display *dri2_dpy,
 
    d = xcb_screen_allowed_depths_iterator(dri2_dpy->screen);
 
-   surface_type = EGL_WINDOW_BIT | EGL_PIXMAP_BIT | EGL_PBUFFER_BIT;
+   surface_type = EGL_WINDOW_BIT | EGL_PBUFFER_BIT;
 
+   if (supports_pixmaps)
+      surface_type |= EGL_PIXMAP_BIT;
    if (supports_preserved)
       surface_type |= EGL_SWAP_BEHAVIOR_PRESERVED_BIT;
 
@@ -608,6 +611,11 @@ dri2_x11_add_configs_for_visuals(struct dri2_egl_display *dri2_dpy,
 
       for (int i = 0; i < xcb_depth_visuals_length(d.data); i++) {
          if (class_added[visuals[i]._class])
+            continue;
+
+         if (check_present &&
+             !kopperCanPresentXcb(dri2_dpy->dri_screen_render_gpu,
+                                  dri2_dpy->conn, visuals[i].visual_id))
             continue;
 
          class_added[visuals[i]._class] = EGL_TRUE;
@@ -1088,8 +1096,15 @@ static bool
 platform_x11_finalize(_EGLDisplay *disp, bool force_zink)
 {
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+   const bool no_fd = dri2_dpy->fd_render_gpu < 0 &&
+                      !disp->Options.ForceSoftware && !force_zink;
 
    if (!dri2_create_screen(disp))
+      return false;
+
+   if (no_fd &&
+       !kopperCanPresentXcb(dri2_dpy->dri_screen_render_gpu, dri2_dpy->conn,
+                            dri2_dpy->screen->root_visual))
       return false;
 
    if (!dri2_setup_device(disp, disp->Options.ForceSoftware || force_zink)) {
@@ -1109,12 +1124,14 @@ platform_x11_finalize(_EGLDisplay *disp, bool force_zink)
 
       dri2_dpy->swap_available = true;
       dri2_x11_setup_swap_interval(disp);
-      if (dri2_dpy->fd_render_gpu == dri2_dpy->fd_display_gpu)
-         disp->Extensions.KHR_image_pixmap = EGL_TRUE;
-      disp->Extensions.NOK_texture_from_pixmap = EGL_TRUE;
+      if (!no_fd) {
+         if (dri2_dpy->fd_render_gpu == dri2_dpy->fd_display_gpu)
+            disp->Extensions.KHR_image_pixmap = EGL_TRUE;
+         disp->Extensions.NOK_texture_from_pixmap = EGL_TRUE;
+      }
       disp->Extensions.CHROMIUM_sync_control = EGL_TRUE;
 #ifdef HAVE_LIBDRM
-      if (dri2_dpy->multibuffers_available)
+      if (!no_fd && dri2_dpy->multibuffers_available)
          dri2_set_WL_bind_wayland_display(disp);
 #endif
    }
@@ -1122,7 +1139,8 @@ platform_x11_finalize(_EGLDisplay *disp, bool force_zink)
    disp->Extensions.EXT_buffer_age = EGL_TRUE;
    disp->Extensions.EXT_swap_buffers_with_damage = EGL_TRUE;
 
-   dri2_x11_add_configs_for_visuals(dri2_dpy, disp, !dri2_dpy->kopper);
+   dri2_x11_add_configs_for_visuals(dri2_dpy, disp, !dri2_dpy->kopper, !no_fd,
+                                    no_fd);
 
    return true;
 }
