@@ -532,3 +532,14 @@ pan_kmod_perf_dump_sample(
       },
    };
 }
+
+void
+pan_kmod_protm_heap_close(struct pan_kmod_dev *dev);
+
+int
+pan_kmod_protm_heap_open(struct pan_kmod_dev *dev);
+
+struct pan_kmod_bo *
+pan_kmod_protm_heap_bo_alloc(struct pan_kmod_dev *dev,
+                             struct pan_kmod_vm *exclusive_vm, uint64_t size,
+                             uint32_t flags);

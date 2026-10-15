@@ -130,6 +130,9 @@ enum pan_kmod_bo_flags {
     * the KMD to force non-coherent mappings on IO coherent setup.
     */
    PAN_KMOD_BO_FLAG_IO_COHERENT = BITFIELD_BIT(7),
+
+   /* Backed by protected memory. */
+   PAN_KMOD_BO_FLAG_PROTECTED = BITFIELD_BIT(8),
 };
 
 /* Allowed group priority flags. */
@@ -578,6 +581,15 @@ struct pan_kmod_deferred_bo_sync {
    enum pan_kmod_bo_sync_type type;
 };
 
+/* Protected memory heap */
+struct panthor_kmod_protm_heap {
+   /* DMA-heap for allocating protected memory */
+   int fd;
+
+   /* Size of DMA-heap */
+   uint64_t size;
+};
+
 /* Device object. */
 struct pan_kmod_dev {
    /* FD attached to the device. */
@@ -618,6 +630,9 @@ struct pan_kmod_dev {
 
    /* Allocator attached to the device. */
    const struct pan_kmod_allocator *allocator;
+
+   /* Protected memory heap */
+   struct panthor_kmod_protm_heap *protm_heap;
 
    /* User private data. Use pan_kmod_dev_{set,get}_user_priv() to access it. */
    void *user_priv;
@@ -1137,6 +1152,18 @@ pan_kmod_sync_clone(const struct pan_kmod_dev *dev)
    struct util_sync_provider *sync_ops = dev->sync_ops;
 
    return sync_ops->clone(sync_ops);
+}
+
+static inline bool
+pan_kmod_protm_supported(const struct pan_kmod_dev *dev)
+{
+   return dev->props.supported_bo_flags & PAN_KMOD_BO_FLAG_PROTECTED;
+}
+
+static inline uint64_t
+pan_kmod_protm_heap_size(const struct pan_kmod_dev *dev)
+{
+   return dev->protm_heap->size;
 }
 
 #if defined(__cplusplus)

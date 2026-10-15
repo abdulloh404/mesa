@@ -223,6 +223,13 @@ panthor_dev_query_props(struct panthor_kmod_dev *panthor_dev)
    panthor_dev_query_thread_props(panthor_dev);
 }
 
+static void
+panthor_kmod_protm_init(struct panthor_kmod_dev *panthor_dev,
+                        const struct pan_kmod_allocator *allocator)
+{
+   pan_kmod_protm_heap_open(&panthor_dev->base);
+}
+
 static struct pan_kmod_dev *
 panthor_kmod_dev_create(int fd, uint32_t flags,
                         const struct pan_kmod_allocator *allocator)
@@ -342,6 +349,9 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
    if (ret)
       goto err_free_dev;
 
+   if (pan_kmod_driver_version_at_least(&drv_info, 1, 10))
+      panthor_kmod_protm_init(panthor_dev, allocator);
+
    panthor_dev_query_props(panthor_dev);
 
    return &panthor_dev->base;
@@ -356,6 +366,8 @@ panthor_kmod_dev_destroy(struct pan_kmod_dev *dev)
 {
    struct panthor_kmod_dev *panthor_dev =
       container_of(dev, struct panthor_kmod_dev, base);
+
+   pan_kmod_protm_heap_close(dev);
 
    os_munmap(panthor_dev->flush_id, getpagesize());
    pan_kmod_dev_cleanup(dev);
@@ -411,6 +423,9 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
       mesa_loge("panthor_kmod doesn't support PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT");
       return NULL;
    }
+
+   if (unlikely(flags & PAN_KMOD_BO_FLAG_PROTECTED))
+      return pan_kmod_protm_heap_bo_alloc(dev, exclusive_vm, size, flags);
 
    struct panthor_kmod_vm *panthor_vm =
       exclusive_vm ? container_of(exclusive_vm, struct panthor_kmod_vm, base)
