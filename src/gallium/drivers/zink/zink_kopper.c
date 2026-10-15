@@ -1234,6 +1234,24 @@ zink_kopper_is_cpu(const struct pipe_screen *pscreen)
    return screen->is_cpu;
 }
 
+bool
+zink_kopper_can_present_xcb(struct pipe_screen *pscreen,
+                            void *conn, uint32_t visual_id)
+{
+#ifdef VK_USE_PLATFORM_XCB_KHR
+   struct zink_screen *screen = zink_screen(pscreen);
+
+   if (!screen->instance_info->have_KHR_xcb_surface)
+      return false;
+
+   return VKSCR(GetPhysicalDeviceXcbPresentationSupportKHR)(screen->pdev,
+                                                            screen->gfx_queue,
+                                                            conn, visual_id);
+#else
+   return false;
+#endif
+}
+
 void
 zink_kopper_fixup_depth_buffer(struct zink_context *ctx)
 {
