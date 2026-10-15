@@ -219,6 +219,27 @@ libnvk_bindings_rs = static_library(
   rust_abi: 'rust',
 )
 
+nvk_video_vk_rs_gen = custom_target(
+  'nvk_video_vk_rs_gen',
+  input : ['rust/video/vk/gen_accessors.py', vk_api_xml, vk_video_xml],
+  output : 'nvk_video_vk.rs',
+  command : [
+    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--xml', '@INPUT2@',
+    '--out', '@OUTPUT@',
+  ],
+)
+
+libnvk_video_vk_rs = static_library(
+  'nvk_video_vk_rs',
+  structured_sources([
+    nvk_video_vk_rs_gen,
+    files('rust/video/vk/common.rs'),
+  ]),
+  link_with: [libnvk_bindings_rs],
+  gnu_symbol_visibility: 'hidden',
+  rust_abi: 'rust',
+)
+
 libnvk_rs = static_library(
   'nvk_rs',
   files('rust/lib.rs'),
@@ -227,6 +248,7 @@ libnvk_rs = static_library(
   rust_args: nouveau_rust_args,
   link_with: [
     libnvk_bindings_rs,
+    libnvk_video_vk_rs,
   ],
   dependencies: [
     dep_paste,
