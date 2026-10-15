@@ -32,6 +32,8 @@ uint32_t panthor_kmod_get_flush_id(const struct pan_kmod_dev *dev);
 const struct drm_panthor_csif_info *
 panthor_kmod_get_csif_props(const struct pan_kmod_dev *dev);
 
+uint32_t panthor_kmod_protm_suspend_buf_size(const struct pan_kmod_dev *dev);
+
 #if defined(__cplusplus)
 } // extern "C"
 #endif

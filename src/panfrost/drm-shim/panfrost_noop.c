@@ -228,6 +228,17 @@ panthor_ioctl_dev_query(int fd, unsigned long request, void *arg)
 
       return 0;
    }
+   case DRM_PANTHOR_DEV_QUERY_PROTM_INFO: {
+      struct drm_panthor_protm_info *protm_info =
+         (struct drm_panthor_protm_info *)dev_query->pointer;
+
+      /* Default values */
+      protm_info->state = 0;
+      protm_info->fw_protected_sections_size = 0;
+      protm_info->group_protected_suspend_buf_size = 0;
+
+      return 0;
+   }
    default:
       fprintf(stderr, "Unknown DRM_IOCTL_PANTHOR_DEV_QUERY %d\n",
               dev_query->type);
