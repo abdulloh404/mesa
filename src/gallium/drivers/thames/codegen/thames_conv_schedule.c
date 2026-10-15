@@ -260,7 +260,10 @@ thames_conv_schedule(const struct thames_core_info *core_info,
 
    conv->walk = conv_choose_walk(operation);
 
-   conv->taps = conv->window.height * conv->window.width * operation->ifm.channels;
+   if (conv->input_is_nhwc)
+      conv->taps = conv->window.height * THAMES_CONV_MMA_VECTOR;
+   else
+      conv->taps = conv->window.height * conv->window.width * operation->ifm.channels;
 
    conv->input_banks = DIV_ROUND_UP(conv->taps, THAMES_CONV_BANK_ROWS);
    conv->channel_groups = DIV_ROUND_UP(operation->ofm.channels, THAMES_CONV_BANK_ROWS);

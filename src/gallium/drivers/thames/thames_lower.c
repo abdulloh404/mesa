@@ -582,6 +582,23 @@ thames_conv_is_supported(const struct thames_core_info *core_info,
    return true;
 }
 
+static bool
+conv_can_read_nhwc(struct thames_subgraph *subgraph,
+                   const struct pipe_tensor *pinput,
+                   const struct thames_operation *operation)
+{
+   const struct thames_tensor *tensor = thames_find_tensor(subgraph, pinput->index);
+   const unsigned window_row_size = operation->conv.window.width * pinput->dims[3];
+
+   if (tensor->layout != THAMES_LAYOUT_NHWC || tensor->is_external_output)
+      return false;
+
+   if (operation->conv.window.stride_height == 1u && operation->conv.window.stride_width == 1u)
+      return false;
+
+   return window_row_size <= THAMES_CONV_MMA_VECTOR;
+}
+
 static unsigned
 calc_tile_scratch_size(const struct thames_subgraph *subgraph,
                        unsigned tile_demand)
@@ -610,7 +627,12 @@ lower_conv(struct thames_subgraph *subgraph,
 
    copy_conv_shape(&operation, poperation);
 
-   operation.input_idx[0] = thames_lower_ensure_nchw_input(subgraph, pinput);
+   conv->input_is_nhwc = conv_can_read_nhwc(subgraph, pinput, &operation);
+
+   if (conv->input_is_nhwc)
+      operation.input_idx[0] = pinput->index;
+   else
+      operation.input_idx[0] = thames_lower_ensure_nchw_input(subgraph, pinput);
 
    input = thames_find_tensor(subgraph, operation.input_idx[0]);
    output = thames_find_tensor(subgraph, out);

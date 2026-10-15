@@ -231,6 +231,9 @@ build_mma_config(__HWA_CONFIG_REG_v1 *config, const struct thames_conv *conv)
    config->B_BRSTPER = THAMES_CONV_BANK_ROWS;
    config->B_BTYPE = __MMA_B_CONFIG_SIZE8;
 
+   if (conv->input_is_nhwc)
+      config->B_ORDER = __MMA_B_CONFIG_COL;
+
    config->C_ATYPE = __MMA_C_CONFIG_ATYPE_SA;
    config->C_ARF_C7 = 1;
    config->C_BTYPE = __MMA_C_CONFIG_BTYPE_INT8;
@@ -411,6 +414,42 @@ build_strided_activations_template(__SE_TEMPLATE_v2 *template,
 }
 
 static void
+build_strided_nhwc_activations_template(__SE_TEMPLATE_v2 *template,
+                                        const struct thames_operation *operation,
+                                        const struct thames_tensor *input,
+                                        unsigned rows, unsigned blocks,
+                                        unsigned chunk_reach)
+{
+   const unsigned row_pitch = thames_tensor_get_row_pitch(input);
+   const unsigned pixel_step = operation->conv.window.stride_width * operation->ifm.channels;
+
+   template->ICNT0 = THAMES_CONV_MMA_VECTOR;
+   template->ICNT1 = THAMES_CONV_BLOCK_PIXELS;
+   template->DIM1 = pixel_step;
+   template->ICNT2 = operation->conv.window.height;
+   template->DIM2 = row_pitch;
+   template->ICNT3 = blocks;
+   template->DIM3 = THAMES_CONV_BLOCK_PIXELS * pixel_step;
+   template->ICNT4 = rows;
+   template->DIM4 = row_pitch * operation->conv.window.stride_height;
+   template->ICNT5 = 1;
+
+   template->DECDIM1 = __SE_DECDIM_DIM3;
+   template->DECDIM1SD = __SE_DECDIMSD_DIM1;
+   template->DECDIM1_WIDTH = row_pitch;
+   template->DECDIM2 = __SE_DECDIM_DIM4;
+   template->DECDIM2SD = __SE_DECDIMSD_DIM2;
+   template->DECDIM2_WIDTH = chunk_reach;
+
+   template->FILLVAL = __SE_FILLVAL_USER;
+
+   template->ELETYPE = __SE_ELETYPE_8BIT;
+   template->VECLEN = __SE_VECLEN_32ELEMS;
+   template->DIMFMT = __SE_DIMFMT_5D;
+   template->TEMPLATE_FMT = __SE_TEMPLATE_FMT_v2;
+}
+
+static void
 build_strided_store_template(__SA_TEMPLATE_v1 *template,
                              const struct thames_conv *conv,
                              const struct thames_tensor *output, unsigned rows,
@@ -494,7 +533,13 @@ build_strided_chunk_configs(struct thames_subgraph *subgraph,
    configs = alloc_conv_configs(subgraph, chunk);
 
    build_strided_weights_template(&configs->weights_template, conv, rows, output_blocks);
-   build_strided_activations_template(&configs->activations_template, operation, input, rows, output_blocks, chunk_reach);
+
+   if (conv->input_is_nhwc) {
+      build_strided_nhwc_activations_template(&configs->activations_template, operation, input, rows, output_blocks, chunk_reach);
+   } else {
+      build_strided_activations_template(&configs->activations_template, operation, input, rows, output_blocks, chunk_reach);
+   }
+
    build_strided_store_template(&configs->store_template, conv, output, rows, output_blocks);
 
    build_table_template(&configs->bias_table_template, conv, 1u, THAMES_CONV_BANK_ROWS, CONV_BIAS_ROW, __SA_VECLEN_8ELEMS);

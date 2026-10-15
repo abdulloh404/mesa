@@ -504,6 +504,7 @@ thames_compile_conv(struct thames_subgraph *subgraph,
    output = thames_find_tensor(subgraph, operation->output_idx);
 
    assert(input && output);
+   assert(thames_tensor_is_host_edge(subgraph, input) == conv->input_is_nhwc);
    assert(!thames_tensor_is_host_edge(subgraph, output));
 
    thames_conv_build_configs(subgraph, operation, chunks, input, output);

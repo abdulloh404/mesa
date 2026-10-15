@@ -126,6 +126,9 @@ struct conv_configs {
 static inline unsigned
 conv_count_tile_planes(const struct thames_operation *operation)
 {
+   if (operation->conv.input_is_nhwc)
+      return 1u;
+
    return operation->ifm.channels;
 }
 

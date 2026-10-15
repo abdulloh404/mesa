@@ -32,9 +32,13 @@ conv_calc_tap_index(const struct thames_operation *operation, unsigned window_ro
    const struct thames_conv *conv = &operation->conv;
    const unsigned window_area = conv->window.height * conv->window.width;
    const unsigned window_offset = window_row * conv->window.width + window_column;
+   const unsigned row_offset = window_column * operation->ifm.channels + input_channel;
    unsigned tap_index;
 
-   tap_index = input_channel * window_area + window_offset;
+   if (conv->input_is_nhwc)
+      tap_index = window_row * THAMES_CONV_MMA_VECTOR + row_offset;
+   else
+      tap_index = input_channel * window_area + window_offset;
 
    return tap_index;
 }

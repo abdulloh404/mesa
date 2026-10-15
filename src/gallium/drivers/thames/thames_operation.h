@@ -132,6 +132,8 @@ struct thames_conv {
 
    unsigned taps;
 
+   bool input_is_nhwc;
+
    enum conv_walk walk;
 
    unsigned input_banks;
