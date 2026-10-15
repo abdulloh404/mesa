@@ -6,8 +6,11 @@
 
 #![deny(clippy::as_conversions)]
 
+use crate::ffi;
+
 pub mod decode;
 mod picture;
+mod session;
 
 fn align_u32(value: u32, alignment: u32) -> u32 {
     debug_assert!(alignment.is_power_of_two());
@@ -30,6 +33,15 @@ impl GpuAddr {
         );
         (self.0 >> 8).try_into().unwrap()
     }
+}
+
+/// The GPU address of `offset` into `buffer`.
+fn buffer_address(buffer: ffi::VkBuffer, offset: ffi::VkDeviceSize) -> GpuAddr {
+    // SAFETY: the buffers a command names are valid for the call per valid
+    // usage.
+    let buffer = unsafe { &*ffi::nvk_buffer_from_handle(buffer) };
+    // SAFETY: the buffer is valid, see above.
+    GpuAddr(unsafe { ffi::vk_buffer_address(&buffer.vk, offset) })
 }
 
 /// Runs `f` and returns `None` if it panics, so that a panic in the video

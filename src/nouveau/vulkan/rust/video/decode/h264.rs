@@ -20,9 +20,12 @@ use crate::ffi::nvk_cmd_buffer;
 use crate::ffi::VK_SUCCESS;
 use crate::nvk_cmd_buffer_push;
 use crate::video::align_u32;
+use crate::video::buffer_address;
 use crate::video::decode::VideoDecoder;
 use crate::video::picture::Picture;
 use crate::video::picture::PictureKey;
+use crate::video::session::h264_parameters;
+use crate::video::session::session_mems;
 use crate::video::GpuAddr;
 use crate::Result;
 
@@ -444,26 +447,7 @@ impl VideoDecoder for Decoder {
 
         let std_pic_info = h264_pic_info.std_picture_info();
 
-        // Use the common helper so that inline session parameters
-        // (VK_KHR_video_maintenance2) are honored: it falls back to the
-        // session-parameters object when no inline SPS/PPS is supplied, and
-        // tolerates a session created without a parameters object.
-        let mut sps_ptr: *const ffi::StdVideoH264SequenceParameterSet =
-            std::ptr::null();
-        let mut pps_ptr: *const ffi::StdVideoH264PictureParameterSet =
-            std::ptr::null();
-        unsafe {
-            ffi::vk_video_get_h264_parameters(
-                &(*cmd.state.video.vid).vk,
-                cmd.state.video.params,
-                frame_info,
-                h264_pic_info,
-                &mut sps_ptr,
-                &mut pps_ptr,
-            );
-        }
-        let sps = unsafe { *sps_ptr };
-        let pps = unsafe { *pps_ptr };
+        let (sps, pps) = h264_parameters(cmd, frame_info, h264_pic_info);
 
         // I do not know why the size of the coloc buffer is not passed to the hardware.
         let (_coloc_size, mbhist_size, history_size) =
@@ -628,16 +612,9 @@ impl VideoDecoder for Decoder {
         luma_base[cur] = dst_pic.plane_base::<0>().hi8();
         chroma_base[cur] = dst_pic.plane_base::<1>().hi8();
 
-        let session = unsafe { cmd.state.video.vid.as_ref().unwrap() };
-
-        let src_buffer =
-            unsafe { ffi::nvk_buffer_from_handle(frame_info.srcBuffer) };
-        let src_address = unsafe {
-            ffi::vk_buffer_address(
-                &(*src_buffer).vk,
-                frame_info.srcBufferOffset,
-            )
-        };
+        let mems = session_mems(cmd);
+        let src_address =
+            buffer_address(frame_info.srcBuffer, frame_info.srcBufferOffset);
 
         let GpuBufferAddresses {
             pic: pic_gpu_address,
@@ -668,7 +645,7 @@ impl VideoDecoder for Decoder {
         });
 
         push.push_mthd(clc5b0::SetInBufBaseOffset {
-            offset: GpuAddr(src_address).hi8(),
+            offset: src_address.hi8(),
         });
 
         push.push_mthd(clc5b0::SetPictureIndex {
@@ -680,11 +657,11 @@ impl VideoDecoder for Decoder {
         });
 
         push.push_mthd(clc5b0::SetColocDataOffset {
-            offset: GpuAddr(session.mems[0].addr).hi8(),
+            offset: mems[0].hi8(),
         });
 
         push.push_mthd(clc5b0::SetHistoryOffset {
-            offset: GpuAddr(session.mems[2].addr).hi8(),
+            offset: mems[2].hi8(),
         });
 
         push.push_mthd(clc5b0::SetNvdecStatusOffset {
@@ -700,7 +677,7 @@ impl VideoDecoder for Decoder {
         }
 
         push.push_mthd(clc5b0::H264SetMbhistBufOffset {
-            offset: GpuAddr(session.mems[1].addr).hi8(),
+            offset: mems[1].hi8(),
         });
 
         push.push_mthd(clc5b0::Execute {
