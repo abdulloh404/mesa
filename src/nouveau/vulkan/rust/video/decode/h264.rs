@@ -4,6 +4,8 @@
 //! H264 decode implementation. Takes inspiration from the early C version
 //! written by Dave Airlie.
 
+#![forbid(unsafe_code)]
+
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 
