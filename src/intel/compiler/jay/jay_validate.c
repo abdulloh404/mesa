@@ -115,6 +115,9 @@ get_src_words(struct validate_state *validate, jay_inst *I, unsigned s)
       return jay_grf_size_B(shader) / 2;
    }
 
+   if (I->op == JAY_OPCODE_UNZIP)
+      return 2;
+
    if (I->op == JAY_OPCODE_DPAS) {
       const unsigned dpas_exec_size = 8 * reg_unit(shader->devinfo);
       const unsigned grf_size = shader->devinfo->grf_size;
@@ -381,6 +384,15 @@ validate_inst(struct validate_state *validate, jay_inst *I)
          CHECK(jay_is_null(I->src[s]) == is_null);
          CHECK(I->src[s].file == UGPR || is_null);
       }
+   } else if (I->op == JAY_OPCODE_UNZIP) {
+      unsigned width = jay_ugpr_per_grf(shader);
+      CHECK(I->type == JAY_TYPE_U32);
+      CHECK(I->dst.file == UGPR);
+      CHECK(jay_num_regs(I->dst) == width * 2);
+      CHECK(I->src[0].file == GPR);
+      CHECK(jay_num_regs(I->src[0]) == 2);
+      CHECK(jay_unzip_group(I) < shader->dispatch_width / width);
+      CHECK(I->simd_split == 0 && I->simd_offs == 0);
    } else if (I->op == JAY_OPCODE_SLICE_REPACK) {
       const bool unpack = jay_slice_repack_unpack(I);
       const unsigned pf = 1 << jay_slice_repack_factor_log2(I);

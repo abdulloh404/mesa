@@ -202,6 +202,10 @@ propagate_forwards(jay_function *f)
             continue;
 
          if (def->op == JAY_OPCODE_MOV) {
+            /* UNZIP requires a GPR source. */
+            if (I->op == JAY_OPCODE_UNZIP && def->src[0].file != GPR)
+               continue;
+
             /* Default values must have the same file as their dest, do not
              * propagate invalid there.
              *
@@ -372,6 +376,7 @@ propagate_backwards(jay_function *f)
           use->dst.file != J_ADDRESS &&
           jay_num_values(use->dst) == jay_num_values(use->src[0]) &&
           !(I->op == JAY_OPCODE_SEND && I->dst.file != use->dst.file) &&
+          !(I->op == JAY_OPCODE_UNZIP && use->dst.file != UGPR) &&
           (!jay_is_flag(use->dst) || jay_num_isa_srcs(I) < 3)) {
 
          *(flag ? &I->cond_flag : &I->dst) = use->dst;

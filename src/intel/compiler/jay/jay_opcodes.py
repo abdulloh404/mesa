@@ -191,6 +191,9 @@ op('lane_id_8', 0, 'u16', 0, ['unsigned base'])
 # Build a GPR by pasting UGPR ranges.
 op('zip', 4, 'u32', Props.SPLIT_SRC)
 
+# Extract one GRF-sized group of lanes from a GPR into a UGPR range.
+op('unzip', 1, 'u32', Props.SHUFFLE, ['uint8_t group'])
+
 # Sample ID calculation
 op('extract_byte_per_8lanes', 2, 'u16', Props.SPLIT_SRC)
 op('shr_odd_subspans_by_4', 1, 'u16')
