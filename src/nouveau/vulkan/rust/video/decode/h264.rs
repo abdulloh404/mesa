@@ -225,13 +225,13 @@ impl Decoder {
     fn get_ith_planned_slot(
         begin_info: &VkVideoBeginCodingInfoKHR,
         i: usize,
-    ) -> (VkVideoReferenceSlotInfoKHR, SlotKey) {
+    ) -> (VkVideoReferenceSlotInfoKHR, Option<SlotKey>) {
         if i >= begin_info.referenceSlotCount as usize {
             panic!("Invalid reference slot index {i}");
         }
 
         let ref_slot = unsafe { *begin_info.pReferenceSlots.add(i as usize) };
-        let key = slot_key(unsafe { &*ref_slot.pPictureResource });
+        let key = unsafe { ref_slot.pPictureResource.as_ref() }.map(slot_key);
 
         (ref_slot, key)
     }
@@ -265,7 +265,9 @@ impl Decoder {
             let (ref_slot, key) =
                 Self::get_ith_planned_slot(begin_info, i as usize);
 
-            if ref_slot.slotIndex >= 0 {
+            // A NULL pPictureResource with a non-negative slotIndex
+            // deactivates the DPB slot, so its picture is not kept.
+            if let (true, Some(key)) = (ref_slot.slotIndex >= 0, key) {
                 keep.insert(key);
             }
         }
