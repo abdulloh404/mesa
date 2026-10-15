@@ -17,12 +17,12 @@ use crate::ffi::StdVideoH264SequenceParameterSet;
 use crate::ffi::VkVideoBeginCodingInfoKHR;
 use crate::ffi::_nvdec_h264_pic_s;
 use crate::ffi::nvk_cmd_buffer;
-use crate::ffi::nvk_image;
-use crate::ffi::nvk_image_view;
 use crate::ffi::VK_SUCCESS;
 use crate::nvk_cmd_buffer_push;
 use crate::video::align_u32;
 use crate::video::decode::VideoDecoder;
+use crate::video::picture::Picture;
+use crate::video::picture::PictureKey;
 use crate::video::GpuAddr;
 use crate::Result;
 
@@ -160,36 +160,6 @@ fn upload_to_the_gpu(
     })
 }
 
-/// Identifies a DPB picture.
-///
-/// With "separated" DPB each picture has its own image view (always array layer
-/// 0); with "layered" DPB a single array image view backs every picture and the
-/// array layer selects the picture. Keying on the image view alone therefore
-/// collides in the layered case, so the array layer is part of the key. Two
-/// video picture resources only match if they refer to the same image
-/// subresource *and* specify the same coded offset and extent, so those are
-/// part of the key as well.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-struct SlotKey {
-    image_view: *const nvk_image_view,
-    layer: u32,
-    coded_offset: (i32, i32),
-    coded_extent: (u32, u32),
-}
-
-/// Build the [`SlotKey`] for a Vulkan picture resource.
-fn slot_key(res: &ffi::VkVideoPictureResourceInfoKHR) -> SlotKey {
-    let image_view =
-        unsafe { ffi::nvk_image_view_from_handle(res.imageViewBinding) };
-    SlotKey {
-        image_view,
-        layer: unsafe { (*image_view).vk.base_array_layer }
-            + res.baseArrayLayer,
-        coded_offset: (res.codedOffset.x, res.codedOffset.y),
-        coded_extent: (res.codedExtent.width, res.codedExtent.height),
-    }
-}
-
 /// The two's complement bit pattern of `v`, for hardware fields that are
 /// unsigned but hold signed values.
 #[expect(clippy::as_conversions)]
@@ -197,22 +167,11 @@ fn i32_to_bits(v: i32) -> u32 {
     v as u32
 }
 
-/// Address (already shifted right by 8, as the hardware expects) of the given
-/// plane and DPB array layer of an image. For "separated" DPB the layer is 0
-/// and this is just the plane base address; for "layered" DPB the layer selects
-/// the picture within the array image.
-fn plane_layer_base(img: *mut nvk_image, plane: u8, layer: u32) -> u32 {
-    let base = unsafe { ffi::nvk_image_base_address(img, plane) };
-    let array_stride =
-        unsafe { (*img).planes[usize::from(plane)].nil.array_stride_B };
-    GpuAddr(base + u64::from(layer) * array_stride).hi8()
-}
-
 /// Session data stored in opaque `nvk_video_session::rust` pointer.
 #[derive(Default, Debug)]
 pub(crate) struct Decoder {
     /// Data associated with each DPB picture (image view + array layer).
-    slots: FxHashMap<SlotKey, FrameData>,
+    slots: FxHashMap<PictureKey, FrameData>,
     /// A counter for the frame number. Note that the hardware wants a u32.
     frame_num: u32,
     /// The free picture slots, as a bitmask (bit `i` set means slot `i` is
@@ -239,7 +198,7 @@ impl Decoder {
             if let (true, Some(res)) =
                 (slot.slotIndex >= 0, slot.picture_resource())
             {
-                keep.insert(slot_key(res));
+                keep.insert(Picture::new(res).key());
             }
         }
 
@@ -261,8 +220,8 @@ impl Decoder {
     /// Forcibly find a frame. If the frame has not been submitted, it's an
     /// application error.
     fn find_submitted_frame<'a>(
-        slots: &'a mut FxHashMap<SlotKey, FrameData>,
-        key: SlotKey,
+        slots: &'a mut FxHashMap<PictureKey, FrameData>,
+        key: PictureKey,
     ) -> &'a mut FrameData {
         slots.get_mut(&key).expect(
             "Frame data not found. Either this picture was not submitted or invalidated.",
@@ -280,7 +239,7 @@ impl Decoder {
     /// without a DPB slot, and pictures whose slot index is already held by
     /// another live picture (interlaced field decoding hits this), fall back
     /// to the lowest free index.
-    fn get_pic_idx(&mut self, key: SlotKey, slot_index: i32) -> u32 {
+    fn get_pic_idx(&mut self, key: PictureKey, slot_index: i32) -> u32 {
         if let Some(frame_data) = self.slots.get(&key) {
             if let Some(pic_idx) = frame_data.pic_idx {
                 return pic_idx;
@@ -312,7 +271,7 @@ impl Decoder {
 
     /// Get the `dpb_idx` value associated with the given DPB picture or assign
     /// one if needed. This picture *must* have been submitted already.
-    fn get_dpb_idx(&mut self, key: SlotKey) -> u32 {
+    fn get_dpb_idx(&mut self, key: PictureKey) -> u32 {
         let frame_data = Self::find_submitted_frame(&mut self.slots, key);
 
         if let Some(dpb_idx) = frame_data.dpb_idx {
@@ -329,21 +288,21 @@ impl Decoder {
         }
     }
 
-    fn is_field(&mut self, key: SlotKey) -> bool {
+    fn is_field(&mut self, key: PictureKey) -> bool {
         Self::find_submitted_frame(&mut self.slots, key)
             .first_field_or_complementary
     }
 
-    fn set_field(&mut self, key: SlotKey, is_field: bool) {
+    fn set_field(&mut self, key: PictureKey, is_field: bool) {
         Self::find_submitted_frame(&mut self.slots, key)
             .first_field_or_complementary = is_field;
     }
 
-    fn get_picture_type(&mut self, key: SlotKey) -> PictureType {
+    fn get_picture_type(&mut self, key: PictureKey) -> PictureType {
         Self::find_submitted_frame(&mut self.slots, key).picture_ty
     }
 
-    fn set_picture_type(&mut self, key: SlotKey, picture_ty: PictureType) {
+    fn set_picture_type(&mut self, key: PictureKey, picture_ty: PictureType) {
         Self::find_submitted_frame(&mut self.slots, key).picture_ty =
             picture_ty;
     }
@@ -355,9 +314,8 @@ impl Decoder {
         (luma_base, chroma_base): (&mut [u32; 17], &mut [u32; 17]),
     ) {
         for vk_ref_slot in frame_info.reference_slots() {
-            let key = slot_key(vk_ref_slot.picture_resource().unwrap());
-
-            let img = unsafe { (*key.image_view).vk.image.cast::<nvk_image>() };
+            let pic = Picture::new(vk_ref_slot.picture_resource().unwrap());
+            let key = pic.key();
 
             let dpb_slot = vk_ref_slot
                 .chain()
@@ -420,15 +378,15 @@ impl Decoder {
 
             dpb_entry.set_not_existing(vk_ref_info.flags.is_non_existing());
 
-            let pic = usize::try_from(pic_idx).unwrap();
-            luma_base[pic] = plane_layer_base(img, 0, key.layer);
-            chroma_base[pic] = plane_layer_base(img, 1, key.layer);
+            let idx = usize::try_from(pic_idx).unwrap();
+            luma_base[idx] = pic.plane_base::<0>().hi8();
+            chroma_base[idx] = pic.plane_base::<1>().hi8();
         }
     }
 
     fn set_current_picture_slot(
         &mut self,
-        key: SlotKey,
+        key: PictureKey,
         slot_index: i32,
         std_pic_info: &StdVideoDecodeH264PictureInfo,
         interlaced: bool,
@@ -511,13 +469,7 @@ impl VideoDecoder for Decoder {
         let (_coloc_size, mbhist_size, history_size) =
             compute_opaque_buffer_sizes(&sps);
 
-        let dst_iv = unsafe {
-            ffi::nvk_image_view_from_handle(
-                frame_info.dstPictureResource.imageViewBinding,
-            )
-        };
-        let dst_img_ptr = unsafe { *dst_iv }.vk.image.cast::<ffi::nvk_image>();
-        let dst_img = unsafe { &mut *dst_img_ptr };
+        let dst_pic = Picture::new(&frame_info.dstPictureResource);
 
         let mut nvh264 = _nvdec_h264_pic_s::default();
 
@@ -553,8 +505,7 @@ impl VideoDecoder for Decoder {
 
         nvh264.set_tileFormat(1);
 
-        let y_log2 = dst_img.planes[0].nil.levels[0].tiling.y_log2;
-        nvh264.set_gob_height((y_log2 - 1).into());
+        nvh264.set_gob_height((dst_pic.y_log2() - 1).into());
 
         nvh264.entropy_coding_mode_flag =
             pps.flags.entropy_coding_mode_flag().try_into().unwrap();
@@ -579,8 +530,8 @@ impl VideoDecoder for Decoder {
             .unwrap();
         nvh264.transform_8x8_mode_flag =
             pps.flags.transform_8x8_mode_flag().try_into().unwrap();
-        nvh264.pitch_luma = dst_img.planes[0].nil.levels[0].row_stride_B;
-        nvh264.pitch_chroma = dst_img.planes[1].nil.levels[0].row_stride_B;
+        nvh264.pitch_luma = dst_pic.pitch::<0>();
+        nvh264.pitch_chroma = dst_pic.pitch::<1>();
         nvh264.luma_bot_offset =
             u32::try_from(nvh264.PicWidthInMbs).unwrap() * 16;
         assert!(nvh264.pitch_chroma % 2 == 0);
@@ -655,8 +606,7 @@ impl VideoDecoder for Decoder {
             (&mut luma_base, &mut chroma_base),
         );
 
-        let dst_key = slot_key(&frame_info.dstPictureResource);
-        let dst_layer = dst_key.layer;
+        let dst_key = dst_pic.key();
         let setup_slot_index = frame_info
             .setup_reference_slot()
             .map_or(-1, |slot| slot.slotIndex);
@@ -675,8 +625,8 @@ impl VideoDecoder for Decoder {
         );
 
         let cur = usize::try_from(cur_pic_idx).unwrap();
-        luma_base[cur] = plane_layer_base(dst_img_ptr, 0, dst_layer);
-        chroma_base[cur] = plane_layer_base(dst_img_ptr, 1, dst_layer);
+        luma_base[cur] = dst_pic.plane_base::<0>().hi8();
+        chroma_base[cur] = dst_pic.plane_base::<1>().hi8();
 
         let session = unsafe { cmd.state.video.vid.as_ref().unwrap() };
 

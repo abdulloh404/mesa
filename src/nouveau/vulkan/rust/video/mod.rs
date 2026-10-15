@@ -7,6 +7,7 @@
 #![deny(clippy::as_conversions)]
 
 pub mod decode;
+mod picture;
 
 fn align_u32(value: u32, alignment: u32) -> u32 {
     debug_assert!(alignment.is_power_of_two());
