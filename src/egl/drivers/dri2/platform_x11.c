@@ -1240,6 +1240,8 @@ dri2_initialize_x11(_EGLDisplay *disp)
    const char *driver = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
    const bool zink_without_dri3 = !driver || !strcmp(driver, "zink");
 
+   bool wsi_only = false;
+
    /*
     * Every hardware driver_name is set using strdup. Doing the same in
     * here will allow is to simply free the memory at dri2_terminate().
@@ -1260,8 +1262,11 @@ dri2_initialize_x11(_EGLDisplay *disp)
     * this case.  The user is allowed to override this with LIBGL_KOPPER_DRI2.
     */
    if (disp->Options.Zink && !disp->Options.ForceSoftware &&
-       !force_zink && !dri2_dpy->multibuffers_available)
-      return EGL_FALSE;
+       !force_zink && !dri2_dpy->multibuffers_available) {
+      if (x11_dri3_is_supported(dri2_dpy->conn) || !zink_without_dri3)
+         return EGL_FALSE;
+      wsi_only = true;
+   }
 #endif
 
    bool status = true;
@@ -1270,7 +1275,7 @@ dri2_initialize_x11(_EGLDisplay *disp)
    /* If LIBGL_KOPPER_DRI2 is enabled, skip the X11 render device checks.
     * We're going to enable Zink anyway.
     */
-   if (!force_zink)
+   if (!force_zink && !wsi_only)
       status = dri3_x11_connect(dri2_dpy, quiet_dri3);
 #endif
 
@@ -1285,6 +1290,9 @@ dri2_initialize_x11(_EGLDisplay *disp)
 
    if (dri2_dpy->kopper)
       return dri2_initialize_x11_kopper(disp, force_zink);
+
+   if (wsi_only)
+      return EGL_FALSE;
 
    if (disp->Options.ForceSoftware)
       return dri2_initialize_x11_swrast(disp);
