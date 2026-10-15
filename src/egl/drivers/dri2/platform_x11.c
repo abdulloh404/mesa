@@ -1107,7 +1107,8 @@ platform_x11_finalize(_EGLDisplay *disp, bool force_zink)
                             dri2_dpy->screen->root_visual))
       return false;
 
-   if (!dri2_setup_device(disp, disp->Options.ForceSoftware || force_zink)) {
+   if (!dri2_setup_device(disp, disp->Options.ForceSoftware || force_zink ||
+                                dri2_dpy->fd_render_gpu < 0)) {
       _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
       return false;
    }
@@ -1233,6 +1234,12 @@ dri2_initialize_x11(_EGLDisplay *disp)
       !disp->Options.ForceSoftware ||
       debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false);
 
+   /* Without a DRI3 device, only use Zink if the user did not pick another
+    * driver.
+    */
+   const char *driver = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
+   const bool zink_without_dri3 = !driver || !strcmp(driver, "zink");
+
    /*
     * Every hardware driver_name is set using strdup. Doing the same in
     * here will allow is to simply free the memory at dri2_terminate().
@@ -1257,21 +1264,24 @@ dri2_initialize_x11(_EGLDisplay *disp)
       return EGL_FALSE;
 #endif
 
+   bool status = true;
+
 #ifdef HAVE_LIBDRM
    /* If LIBGL_KOPPER_DRI2 is enabled, skip the X11 render device checks.
     * We're going to enable Zink anyway.
     */
-   if (!force_zink) {
-      bool status = dri3_x11_connect(dri2_dpy, quiet_dri3);
-      /* the status here is ignored for zink-with-kopper and swrast,
-       * otherwise return whatever error/fallback status as failure
-       */
-      if (!status && !dri2_dpy->kopper && !disp->Options.ForceSoftware)
-         return EGL_FALSE;
-   }
+   if (!force_zink)
+      status = dri3_x11_connect(dri2_dpy, quiet_dri3);
 #endif
 
    dri2_detect_swrast_kopper(disp);
+
+   /* the status here is ignored for zink-with-kopper and swrast,
+    * otherwise return whatever error/fallback status as failure
+    */
+   if (!status && !(dri2_dpy->kopper && zink_without_dri3) &&
+       !disp->Options.ForceSoftware)
+      return EGL_FALSE;
 
    if (dri2_dpy->kopper)
       return dri2_initialize_x11_kopper(disp, force_zink);
