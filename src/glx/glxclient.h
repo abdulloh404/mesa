@@ -643,6 +643,7 @@ struct glx_display
 
    __glxHashTable *dri2Hash;
    bool has_multibuffer;
+   bool zink_wsi_only;
 #endif
 #ifdef GLX_USE_WINDOWSGL
    __GLXDRIdisplay *windowsdriDisplay;
