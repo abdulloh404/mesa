@@ -19,8 +19,49 @@
 #include "ac_surface.h"
 #include "radv_amdgpu_bo.h"
 #include "radv_amdgpu_cs.h"
+#include <dirent.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#ifdef MAJOR_IN_SYSMACROS
+#include <sys/sysmacros.h>
+#endif
 #include "radv_amdgpu_winsys_public.h"
 #include "vk_drm_syncobj.h"
+
+static unsigned
+radv_amdgpu_num_xcc(int fd)
+{
+   struct stat st;
+   if (fstat(fd, &st))
+      return 0;
+   DIR *dir = opendir("/sys/class/kfd/kfd/topology/nodes");
+   if (!dir)
+      return 0;
+   unsigned result = 0;
+   struct dirent *entry;
+   while ((entry = readdir(dir))) {
+      char path[512], key[128];
+      unsigned long long value;
+      snprintf(path, sizeof(path), "/sys/class/kfd/kfd/topology/nodes/%s/properties", entry->d_name);
+      FILE *file = fopen(path, "r");
+      if (!file)
+         continue;
+      unsigned render_minor = 0, num_xcc = 0;
+      while (fscanf(file, "%127s %llu", key, &value) == 2) {
+         if (!strcmp(key, "drm_render_minor"))
+            render_minor = value;
+         else if (!strcmp(key, "num_xcc"))
+            num_xcc = value;
+      }
+      fclose(file);
+      if (render_minor == minor(st.st_rdev)) {
+         result = num_xcc;
+         break;
+      }
+   }
+   closedir(dir);
+   return result;
+}
 
 static uint64_t
 radv_amdgpu_winsys_query_value(struct radeon_winsys *rws, enum radeon_value_id value)
@@ -252,6 +293,16 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const BITSET_W
    memcpy(&ws->info, info, sizeof(ws->info));
 
    ws->chain_ib = !BITSET_TEST(debug_flags, RADV_DEBUG_NO_IB_CHAINING);
+   ws->base.native_xcc = info->family == CHIP_GFX940 &&
+                         debug_get_bool_option("RADV_MI300_DRM_XCC", false);
+   if (ws->base.native_xcc) {
+      ws->chain_ib = false;
+      ws->base.num_xcc = radv_amdgpu_num_xcc(ws->fd);
+      if (ws->base.num_xcc != 8) {
+         result = VK_ERROR_INITIALIZATION_FAILED;
+         goto winsys_fail;
+      }
+   }
    ws->debug_all_bos = BITSET_TEST(debug_flags, RADV_DEBUG_ALL_BOS);
    ws->debug_log_bos = BITSET_TEST(debug_flags, RADV_DEBUG_HANG);
    ws->dump_ibs = BITSET_TEST(debug_flags, RADV_DEBUG_DUMP_IBS);

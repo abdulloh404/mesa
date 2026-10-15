@@ -1455,7 +1455,14 @@ visit_load_per_vertex_input(isel_context* ctx, nir_intrinsic_instr* instr)
 ac_hw_cache_flags
 get_cache_flags(isel_context* ctx, unsigned access, enum ac_access_type type)
 {
-   return ac_get_hw_cache_flags(ctx->program->gfx_level, (gl_access_qualifier)access, type);
+   ac_hw_cache_flags cache =
+      ac_get_hw_cache_flags(ctx->program->gfx_level, (gl_access_qualifier)access, type);
+   if (ctx->options->family == CHIP_GFX940 && !(access & ACCESS_SMEM_AMD) &&
+       (access & (ACCESS_COHERENT | ACCESS_VOLATILE)) && type != ac_access_type_atomic) {
+      cache.value &= ~ac_glc;
+      cache.value |= ac_dlc;
+   }
+   return cache;
 }
 
 ac_hw_cache_flags
@@ -3638,6 +3645,30 @@ get_replicated_constant(nir_def* def, unsigned stride, uint32_t* constant)
 void
 visit_cmat_muladd(isel_context* ctx, nir_intrinsic_instr* instr)
 {
+   if (ctx->program->gfx_level == GFX9) {
+      enum glsl_base_type type = nir_intrinsic_src_base_type(instr);
+      assert(type == GLSL_TYPE_FLOAT16 || type == GLSL_TYPE_FLOAT);
+      assert(!nir_intrinsic_neg_lo_amd(instr) && !nir_intrinsic_neg_hi_amd(instr));
+      assert(instr->def.bit_size == 32 && instr->def.num_components == 4);
+      Builder bld(ctx->program, ctx->block);
+      Temp dst = get_ssa_temp(ctx, &instr->def);
+      Temp A = as_vgpr(ctx, get_ssa_temp(ctx, instr->src[0].ssa));
+      Temp B = as_vgpr(ctx, get_ssa_temp(ctx, instr->src[1].ssa));
+      Temp C = as_vgpr(ctx, get_ssa_temp(ctx, instr->src[2].ssa));
+      if (type == GLSL_TYPE_FLOAT16) {
+         bld.vop3p(aco_opcode::v_mfma_f32_16x16x16_f16, Definition(dst), A, B, C, 0, 0);
+      } else {
+         for (unsigned i = 0; i < 4; i++) {
+            Temp a = emit_extract_vector(ctx, A, i, v1);
+            Temp b = emit_extract_vector(ctx, B, i, v1);
+            Temp result = i == 3 ? dst : bld.tmp(v4);
+            bld.vop3p(aco_opcode::v_mfma_f32_16x16x4_f32, Definition(result), a, b, C, 0, 0);
+            C = result;
+         }
+      }
+      emit_split_vector(ctx, dst, instr->def.num_components);
+      return;
+   }
    aco_opcode opcode = aco_opcode::num_opcodes;
 
    bitarray8 neg_lo = nir_intrinsic_neg_lo_amd(instr);

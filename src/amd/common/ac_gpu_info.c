@@ -250,7 +250,8 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
       out->max_waves_per_simd = 16;
    else if (info->gfx_level == GFX10)
       out->max_waves_per_simd = 20;
-   else if (info->family >= CHIP_POLARIS10 && info->family <= CHIP_VEGAM)
+   else if ((info->family >= CHIP_POLARIS10 && info->family <= CHIP_VEGAM) ||
+            (info->gfx_level == GFX9 && info->family >= CHIP_MI200))
       out->max_waves_per_simd = 8;
    else
       out->max_waves_per_simd = 10;
@@ -282,7 +283,7 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
       /* The Gfx10 VGPR count is in Wave32, so divide it by 2 for Wave64.
        * Gfx6-9 numbers are in Wave64. CDNA also includes Accumulation VGPRs.
        */
-      if (info->gfx_level >= GFX10 || (info->gfx_level == GFX9 && info->family >= CHIP_MI100))
+      if (info->gfx_level >= GFX10 || (info->gfx_level == GFX9 && info->family == CHIP_MI100))
          out->num_physical_wave64_vgprs_per_simd = device_info->num_shader_visible_vgprs / 2;
       else
          out->num_physical_wave64_vgprs_per_simd = device_info->num_shader_visible_vgprs;
@@ -290,7 +291,7 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
       if (info->family == CHIP_NAVI31 || info->family == CHIP_NAVI32 ||
           info->family == CHIP_STRIX_HALO || info->gfx_level == GFX12) {
          out->num_physical_wave64_vgprs_per_simd = 768;
-      } else if (info->gfx_level >= GFX10) {
+      } else if (info->gfx_level >= GFX10 || (info->gfx_level == GFX9 && info->family >= CHIP_MI200)) {
          out->num_physical_wave64_vgprs_per_simd = 512;
       } else {
          out->num_physical_wave64_vgprs_per_simd = 256;

@@ -1694,6 +1694,9 @@ validate_ra(Program* program)
             if (op.regClass().is_subdword() &&
                 !validate_subdword_operand(program->gfx_level, instr, i))
                err |= ra_fail(program, loc, Location(), "Operand %d not aligned correctly", i);
+            if (program->dev.needs_aligned_vgprs && !instr->isPseudo() &&
+                op.regClass().type() == RegType::vgpr && op.size() > 1 && op.physReg().reg() % 2)
+               err |= ra_fail(program, loc, Location(), "Operand %d not aligned correctly", i);
             if (op.isVectorAligned() &&
                 op.physReg().advance(op.bytes()) != instr->operands[i + 1].physReg())
                err |= ra_fail(
@@ -1729,6 +1732,9 @@ validate_ra(Program* program)
                err |= ra_fail(program, loc, Location(),
                               "Definition %d fixed to vcc but needs_vcc=false", i);
             if (def.regClass().is_subdword() && !validate_subdword_definition(program, instr, i))
+               err |= ra_fail(program, loc, Location(), "Definition %d not aligned correctly", i);
+            if (program->dev.needs_aligned_vgprs && !instr->isPseudo() &&
+                def.regClass().type() == RegType::vgpr && def.size() > 1 && def.physReg().reg() % 2)
                err |= ra_fail(program, loc, Location(), "Definition %d not aligned correctly", i);
             if (!assignments[def.tempId()].firstloc.block)
                assignments[def.tempId()].firstloc = loc;

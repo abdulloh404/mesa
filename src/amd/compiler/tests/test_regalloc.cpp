@@ -1788,3 +1788,32 @@ BEGIN_TEST(regalloc.dot2c_inline)
       finish_ra_test(ra_test_policy());
    }
 END_TEST
+
+BEGIN_TEST(regalloc.cdna_odd_tuple_compaction)
+   //>> v2: %_:v[#_-#_] = p_unit_test
+   for (unsigned size : {3u, 5u, 7u}) {
+      std::string variant = std::to_string(size);
+      if (!setup_cs("", GFX9, CHIP_GFX940, variant.c_str()))
+         continue;
+      std::vector<Temp> live;
+      const unsigned count = 240 / (size + 1);
+      for (unsigned i = 0; i < count; i++)
+         live.push_back(bld.pseudo(aco_opcode::p_unit_test,
+                                  bld.def(RegClass(RegType::vgpr, size), PhysReg(256 + i * (size + 1)))));
+      Temp value = bld.pseudo(aco_opcode::p_unit_test, bld.def(v2));
+      writeout(0, value);
+      for (Temp temp : live)
+         bld.pseudo(aco_opcode::p_unit_test, temp);
+      finish_ra_test(ra_test_policy{.use_compact_relocate = true});
+      for (const Block& block : program->blocks) {
+         for (const auto& instr : block.instructions) {
+            for (const Definition& def : instr->definitions) {
+               if (def.regClass().type() == RegType::vgpr && def.size() > 1 && def.physReg().reg() % 2)
+                  fail_test("unaligned tuple definition");
+               if (def.regClass().type() == RegType::vgpr && def.physReg().reg() + def.size() > 512)
+                  fail_test("tuple exceeds VGPR bounds");
+            }
+         }
+      }
+   }
+END_TEST

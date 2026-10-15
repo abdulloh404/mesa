@@ -82,6 +82,7 @@ struct UpwardsCursor {
 };
 
 struct MoveState {
+   bool aligned_vgprs = false;
    monotonic_buffer_resource m;
    RegisterDemand max_registers;
 
@@ -178,7 +179,7 @@ MoveState::downwards_init(int current_idx, bool improved_rar_)
    }
 
    DownwardsCursor cursor(current_idx);
-   RegisterDemand temp = get_temp_registers(block->instructions[cursor.insert_idx - 1].get());
+   RegisterDemand temp = get_temp_registers(block->instructions[cursor.insert_idx - 1].get(), aligned_vgprs);
    cursor.insert_demand = block->instructions[cursor.insert_idx - 1]->register_demand - temp;
 
    cursor.verify_invariants(block);
@@ -229,12 +230,12 @@ MoveState::downwards_move(DownwardsCursor& cursor)
    RegisterDemand register_pressure = cursor.total_demand;
    assert(cursor.insert_idx_clause == (cursor.insert_idx - 1));
    register_pressure.update(block->instructions[cursor.insert_idx_clause]->register_demand);
-   const RegisterDemand candidate_diff = get_live_changes(candidate.get());
+   const RegisterDemand candidate_diff = get_live_changes(candidate.get(), aligned_vgprs);
    if (RegisterDemand(register_pressure - candidate_diff).exceeds(max_registers))
       return move_fail_pressure;
 
    /* New demand for the moved instruction */
-   const RegisterDemand temp = get_temp_registers(candidate.get());
+   const RegisterDemand temp = get_temp_registers(candidate.get(), aligned_vgprs);
    const RegisterDemand insert_demand = cursor.insert_demand;
    const RegisterDemand new_demand = insert_demand + temp;
    if (new_demand.exceeds(max_registers))
@@ -303,20 +304,20 @@ MoveState::downwards_move_clause(DownwardsCursor& cursor)
    assert(clause_size > 0);
 
    instr = block->instructions[clause_begin_idx].get();
-   RegisterDemand clause_begin_demand = instr->register_demand - get_temp_registers(instr);
+   RegisterDemand clause_begin_demand = instr->register_demand - get_temp_registers(instr, aligned_vgprs);
    instr = block->instructions[clause_end_idx].get();
-   RegisterDemand clause_end_demand = instr->register_demand - get_temp_registers(instr);
+   RegisterDemand clause_end_demand = instr->register_demand - get_temp_registers(instr, aligned_vgprs);
    instr = block->instructions[insert_idx].get();
-   RegisterDemand insert_demand = instr->register_demand - get_temp_registers(instr);
+   RegisterDemand insert_demand = instr->register_demand - get_temp_registers(instr, aligned_vgprs);
 
    /* RegisterDemand changes caused by the clause. */
    RegisterDemand clause_diff = clause_end_demand - clause_begin_demand;
    /* RegisterDemand changes caused by the instructions being moved over. */
-   RegisterDemand insert_diff = insert_demand - clause_end_demand + rar_dep;
+   RegisterDemand insert_diff = insert_demand - clause_end_demand + get_reg_demand(rar_dep, aligned_vgprs);
 
    /* Check the new demand of the instructions being moved over. If we somehow split total_demand
     * into before and after rar_dep, we could make this more accurate. */
-   if (RegisterDemand(cursor.total_demand - clause_diff + rar_dep).exceeds(max_registers))
+   if (RegisterDemand(cursor.total_demand - clause_diff + get_reg_demand(rar_dep, aligned_vgprs)).exceeds(max_registers))
       return move_fail_pressure;
 
    /* Check max demand for the moved clause instructions. */
@@ -332,32 +333,32 @@ MoveState::downwards_move_clause(DownwardsCursor& cursor)
       for (int i = clause_end_idx; i > clause_begin_idx; i--) {
          /* Subtract the RAR temp from any clause instruction after the kill. */
          instr = block->instructions[i].get();
-         instr->register_demand -= rar_dep;
+         instr->register_demand -= get_reg_demand(rar_dep, aligned_vgprs);
 
          bool first = true;
          for (Operand& op : instr->operands) {
             if (op.isTemp() && op.getTemp() == rar_dep) {
                if (first)
-                  instr->register_demand -= get_temp_registers(instr);
+                  instr->register_demand -= get_temp_registers(instr, aligned_vgprs);
                op.setKill(true);
                op.setFirstKill(first);
                first = false;
             }
          }
          if (first == false) {
-            instr->register_demand += get_temp_registers(instr);
+            instr->register_demand += get_temp_registers(instr, aligned_vgprs);
             break;
          }
       }
 
       rar_index = cursor.insert_idx + rar_dependencies[rar_dep.id()];
       Instruction* rar_instr = block->instructions[rar_index].get();
-      rar_instr->register_demand -= get_temp_registers(rar_instr);
+      rar_instr->register_demand -= get_temp_registers(rar_instr, aligned_vgprs);
       for (Operand& op : rar_instr->operands) {
          if (op.isTemp() && op.getTemp() == rar_dep && !op.isCopyKill())
             op.setKill(false);
       }
-      rar_instr->register_demand += get_temp_registers(rar_instr) + rar_dep;
+      rar_instr->register_demand += get_temp_registers(rar_instr, aligned_vgprs) + get_reg_demand(rar_dep, aligned_vgprs);
    }
 
    /* Update register demand. */
@@ -368,7 +369,7 @@ MoveState::downwards_move_clause(DownwardsCursor& cursor)
    for (int i = rar_index + 1; i <= insert_idx; i++) {
       /* Add the RAR temp to instructions after the original kill. */
       block->instructions[i]->register_demand -= clause_diff;
-      block->instructions[i]->register_demand += rar_dep;
+      block->instructions[i]->register_demand += get_reg_demand(rar_dep, aligned_vgprs);
    }
 
    /* Move the clause before the memory instruction. */
@@ -449,7 +450,7 @@ MoveState::upwards_update_insert_idx(UpwardsCursor& cursor)
 {
    cursor.insert_idx = cursor.source_idx;
    cursor.total_demand = block->instructions[cursor.insert_idx]->register_demand;
-   const RegisterDemand temp = get_temp_registers(block->instructions[cursor.insert_idx - 1].get());
+   const RegisterDemand temp = get_temp_registers(block->instructions[cursor.insert_idx - 1].get(), aligned_vgprs);
    cursor.insert_demand = block->instructions[cursor.insert_idx - 1]->register_demand - temp;
 }
 
@@ -472,8 +473,8 @@ MoveState::upwards_move(UpwardsCursor& cursor)
 
    /* check if register pressure is low enough: the diff is negative if register pressure is
     * decreased */
-   const RegisterDemand candidate_diff = get_live_changes(instr.get());
-   const RegisterDemand temp = get_temp_registers(instr.get());
+   const RegisterDemand candidate_diff = get_live_changes(instr.get(), aligned_vgprs);
+   const RegisterDemand temp = get_temp_registers(instr.get(), aligned_vgprs);
    if (RegisterDemand(cursor.total_demand + candidate_diff).exceeds(max_registers))
       return move_fail_pressure;
    const RegisterDemand new_demand = cursor.insert_demand + candidate_diff + temp;
@@ -1420,6 +1421,7 @@ schedule_program(Program* program)
    sched_ctx ctx;
    ctx.gfx_level = program->gfx_level;
    ctx.program = program;
+   ctx.mv.aligned_vgprs = program->dev.needs_aligned_vgprs;
    ctx.mv.depends_on.resize(program->peekAllocationId());
 
    const int wave_factor = program->gfx_level >= GFX10 ? 2 : 1;

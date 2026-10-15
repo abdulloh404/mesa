@@ -37,6 +37,8 @@ struct NOP_ctx_gfx6 {
       salu_wr_m0_then_moverel = MAX2(salu_wr_m0_then_moverel, other.salu_wr_m0_then_moverel);
       setreg_then_getsetreg = MAX2(setreg_then_getsetreg, other.setreg_then_getsetreg);
       vmem_store_then_wr_data |= other.vmem_store_then_wr_data;
+      dst_sel_then_valu |= other.dst_sel_then_valu;
+      trans_then_valu |= other.trans_then_valu;
       smem_clause |= other.smem_clause;
       smem_write |= other.smem_write;
       for (unsigned i = 0; i < BITSET_WORDS(128); i++) {
@@ -50,6 +52,8 @@ struct NOP_ctx_gfx6 {
       return set_vskip_mode_then_vector == other.set_vskip_mode_then_vector &&
              valu_wr_vcc_then_div_fmas == other.valu_wr_vcc_then_div_fmas &&
              vmem_store_then_wr_data == other.vmem_store_then_wr_data &&
+             dst_sel_then_valu == other.dst_sel_then_valu &&
+             trans_then_valu == other.trans_then_valu &&
              salu_wr_m0_then_gds_msg_ttrace == other.salu_wr_m0_then_gds_msg_ttrace &&
              valu_wr_exec_then_dpp == other.valu_wr_exec_then_dpp &&
              salu_wr_m0_then_lds == other.salu_wr_m0_then_lds &&
@@ -84,6 +88,10 @@ struct NOP_ctx_gfx6 {
          setreg_then_getsetreg = 0;
 
       vmem_store_then_wr_data.reset();
+      if (amount) {
+         dst_sel_then_valu.reset();
+         trans_then_valu.reset();
+      }
    }
 
    /* setting MODE.vskip and then any vector op requires 2 wait states */
@@ -111,6 +119,8 @@ struct NOP_ctx_gfx6 {
    /* some memory instructions writing >64bit followed by a instructions
     * writing the VGPRs holding the writedata requires 1 wait state */
    std::bitset<256> vmem_store_then_wr_data;
+   std::bitset<256> dst_sel_then_valu;
+   std::bitset<256> trans_then_valu;
 
    /* we break up SMEM clauses that contain stores or overwrite an
     * operand/definition of another instruction in the clause */
@@ -443,6 +453,98 @@ handle_raw_hazard(State& state, int* NOPs, int min_states, Operand op)
    *NOPs = MAX2(*NOPs, global.nops_needed);
 }
 
+static bool
+is_cdna_dot(const Instruction *instr)
+{
+   switch (instr->opcode) {
+   case aco_opcode::v_dot2_f32_f16:
+   case aco_opcode::v_dot2_i32_i16:
+   case aco_opcode::v_dot2_u32_u16:
+   case aco_opcode::v_dot4_i32_i8:
+   case aco_opcode::v_dot4_u32_u8:
+   case aco_opcode::v_dot8_i32_i4:
+   case aco_opcode::v_dot8_u32_u4:
+   case aco_opcode::v_dot2c_f32_f16:
+   case aco_opcode::v_dot4c_i32_i8: return true;
+   default: return false;
+   }
+}
+
+static unsigned
+cdna_mfma_passes(const Instruction *instr)
+{
+   switch (instr->opcode) {
+   case aco_opcode::v_mfma_f32_16x16x16_f16: return 4;
+   case aco_opcode::v_mfma_f32_16x16x4_f32: return 8;
+   default: UNREACHABLE("unsupported CDNA MFMA instruction");
+   }
+}
+
+struct CDNAHazardState {
+   Instruction *instr;
+   int nops;
+};
+
+static bool
+handle_cdna_hazard(CDNAHazardState& state, unsigned& elapsed, aco_ptr<Instruction>& prev)
+{
+   Instruction *instr = state.instr;
+   bool mfma = instr_info.classes[(int)instr->opcode] == instr_class::wmma;
+   bool prev_mfma = instr_info.classes[(int)prev->opcode] == instr_class::wmma;
+   bool prev_dot = is_cdna_dot(prev.get());
+   unsigned passes = prev_mfma ? cdna_mfma_passes(prev.get()) : 0;
+   unsigned wait = 0;
+
+   for (unsigned index = 0; index < instr->operands.size(); index++) {
+      Operand op = instr->operands[index];
+      if (op.isConstant() || op.isUndefined())
+         continue;
+      for (Definition def : prev->definitions) {
+         if (!regs_intersect(op.physReg(), op.size(), def.physReg(), def.size()))
+            continue;
+         if (prev_mfma) {
+            if (!mfma || instr->opcode != prev->opcode || index != 2 ||
+                op.physReg() != def.physReg() || op.size() != def.size())
+               wait = MAX2(wait, passes + 3);
+         } else if (prev_dot) {
+            if (instr->opcode != prev->opcode || index != 2)
+               wait = MAX2(wait, 3);
+         } else if (mfma && prev->isVALU() && op.regClass().type() == RegType::vgpr) {
+            wait = MAX2(wait, 2);
+         }
+      }
+   }
+
+   for (Definition def : instr->definitions) {
+      if (def.regClass().type() != RegType::vgpr)
+         continue;
+      for (Definition prev_def : prev->definitions) {
+         if (!regs_intersect(def.physReg(), def.size(), prev_def.physReg(), prev_def.size()))
+            continue;
+         if (prev_mfma && !mfma)
+            wait = MAX2(wait, passes + 3);
+         else if (prev_dot && instr->opcode != prev->opcode)
+            wait = MAX2(wait, 3);
+      }
+      if (prev_mfma && !mfma) {
+         Operand acc = prev->operands[2];
+         if (!acc.isConstant() && !acc.isUndefined() &&
+             regs_intersect(def.physReg(), def.size(), acc.physReg(), acc.size()))
+            wait = MAX2(wait, passes - 1);
+      }
+   }
+
+   if (mfma && prev->isVALU()) {
+      for (Definition def : prev->definitions) {
+         if (regs_intersect(def.physReg(), def.size(), exec, 2))
+            wait = MAX2(wait, 4);
+      }
+   }
+   state.nops = MAX2(state.nops, (int)wait - (int)elapsed);
+   elapsed += get_wait_states(prev);
+   return elapsed >= 19;
+}
+
 static auto handle_valu_then_read_hazard = handle_raw_hazard<true, true, false>;
 static auto handle_vintrp_then_read_hazard = handle_raw_hazard<false, true, false>;
 static auto handle_valu_salu_then_read_hazard = handle_raw_hazard<true, true, true>;
@@ -520,6 +622,14 @@ handle_instruction_gfx6(State& state, NOP_ctx_gfx6& ctx, aco_ptr<Instruction>& i
    /* check hazards */
    int NOPs = 0;
 
+   if (state.program->dev.has_cdna_forwarding_hazards &&
+       (instr->isVALU() || instr->isVMEM() || instr->isFlatLike() || instr->isDS() || instr->isEXP())) {
+      CDNAHazardState hazard = {instr.get(), 0};
+      unsigned elapsed = 0;
+      search_backwards<CDNAHazardState, unsigned, nullptr, handle_cdna_hazard>(state, hazard, elapsed);
+      NOPs = MAX2(NOPs, hazard.nops);
+   }
+
    if (instr->isSMEM()) {
       if (state.program->gfx_level == GFX6) {
          /* A read of an SGPR by SMRD instruction requires 4 wait states
@@ -561,6 +671,38 @@ handle_instruction_gfx6(State& state, NOP_ctx_gfx6& ctx, aco_ptr<Instruction>& i
    } else if (instr->isDS() && instr->ds().gds) {
       NOPs = MAX2(NOPs, ctx.salu_wr_m0_then_gds_msg_ttrace);
    } else if (instr->isVALU() || instr->isVINTRP()) {
+      if (state.program->dev.has_cdna_forwarding_hazards) {
+         for (Operand op : instr->operands) {
+            if (!op.isConstant() && !op.isUndefined() && op.regClass().type() == RegType::sgpr)
+               handle_valu_then_read_hazard(state, &NOPs, 2, op);
+         }
+         if (instr->opcode == aco_opcode::v_readfirstlane_b32 ||
+             instr->opcode == aco_opcode::v_readlane_b32 ||
+             instr->opcode == aco_opcode::v_readlane_b32_e64)
+            handle_valu_then_read_hazard(state, &NOPs, 1, instr->operands[0]);
+         if (instr->opcode == aco_opcode::v_readfirstlane_b32 ||
+             instr->opcode == aco_opcode::v_readlane_b32 ||
+             instr->opcode == aco_opcode::v_readlane_b32_e64 ||
+             instr->opcode == aco_opcode::v_writelane_b32 ||
+             instr->opcode == aco_opcode::v_writelane_b32_e64)
+            handle_valu_then_read_hazard(state, &NOPs, 4, Operand(exec, s2));
+         for (Operand op : instr->operands) {
+            if (op.isConstant() || op.isUndefined() || op.regClass().type() != RegType::vgpr)
+               continue;
+            for (unsigned i = 0; i < op.size(); i++) {
+               unsigned reg = (op.physReg() & 0xff) + i;
+               if (ctx.dst_sel_then_valu[reg] ||
+                   (!instr->isTrans() && ctx.trans_then_valu[reg]))
+                  NOPs = MAX2(NOPs, 1);
+            }
+         }
+         for (Definition def : instr->definitions) {
+            if (def.regClass().type() != RegType::vgpr)
+               continue;
+            for (unsigned i = 0; i < def.size(); i++)
+               NOPs = MAX2(NOPs, ctx.dst_sel_then_valu[(def.physReg() & 0xff) + i]);
+         }
+      }
       if (instr->isDPP()) {
          NOPs = MAX2(NOPs, ctx.valu_wr_exec_then_dpp);
          handle_valu_then_read_hazard(state, &NOPs, 2, instr->operands[0]);
@@ -619,11 +761,13 @@ handle_instruction_gfx6(State& state, NOP_ctx_gfx6& ctx, aco_ptr<Instruction>& i
    ctx.add_wait_states(NOPs + get_wait_states(instr));
 
    // TODO: try to schedule the NOP-causing instruction up to reduce the number of stall cycles
-   if (NOPs) {
+   for (unsigned remaining = NOPs; remaining;) {
       /* create NOP */
       aco_ptr<Instruction> nop{create_instruction(aco_opcode::s_nop, Format::SOPP, 0, 0)};
-      nop->salu().imm = NOPs - 1;
+      unsigned cycles = MIN2(remaining, 16);
+      nop->salu().imm = cycles - 1;
       new_instructions.emplace_back(std::move(nop));
+      remaining -= cycles;
    }
 
    /* update information to check for later hazards */
@@ -656,6 +800,22 @@ handle_instruction_gfx6(State& state, NOP_ctx_gfx6& ctx, aco_ptr<Instruction>& i
          }
       }
    } else if (instr->isVALU()) {
+      if (state.program->dev.has_cdna_forwarding_hazards) {
+         bool dst_sel = (instr->isSDWA() && instr->sdwa().dst_sel.size() != 4) ||
+                        (instr->isVOP3() && instr->valu().opsel[3]) ||
+                        instr->opcode == aco_opcode::v_fma_mixlo_f16 ||
+                        instr->opcode == aco_opcode::v_fma_mixhi_f16;
+         for (Definition def : instr->definitions) {
+            if (def.regClass().type() != RegType::vgpr)
+               continue;
+            for (unsigned i = 0; i < def.size(); i++) {
+               unsigned reg = (def.physReg() & 0xff) + i;
+               ctx.dst_sel_then_valu[reg] = dst_sel;
+               ctx.trans_then_valu[reg] = instr->isTrans();
+
+            }
+         }
+      }
       for (Definition def : instr->definitions) {
          if (def.regClass().type() == RegType::sgpr) {
             if (def.physReg() == vcc || def.physReg() == vcc_hi) {

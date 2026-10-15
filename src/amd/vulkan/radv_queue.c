@@ -499,7 +499,7 @@ radv_emit_compute_scratch(struct radv_device *device, struct radv_cmd_stream *cs
 
    radeon_begin(cs);
 
-   if (gpu_info->gfx_level >= GFX11) {
+   if (gpu_info->has_scratch_base_registers) {
       assert(!device->compiler_info.key.mitigate_smem_oob);
 
       radeon_set_sh_reg_seq(R_00B840_COMPUTE_DISPATCH_SCRATCH_BASE_LO, 2);
@@ -645,6 +645,9 @@ radv_emit_compute(struct radv_device *device, struct radv_cmd_stream *cs, bool i
    };
 
    ac_init_compute_preamble_state(&preamble_state, pm4);
+
+   if (device->ws->native_xcc)
+      ac_pm4_set_reg(pm4, R_00B89C_COMPUTE_TG_CHUNK_SIZE, 1);
 
    ac_pm4_set_reg(pm4, R_00B810_COMPUTE_START_X, 0);
    ac_pm4_set_reg(pm4, R_00B814_COMPUTE_START_Y, 0);
@@ -882,8 +885,8 @@ radv_update_preamble_cs(struct radv_queue_state *queue, struct radv_device *devi
    const uint32_t compute_queue_scratch_size =
       queue->ring_info.compute_scratch_size_per_wave * queue->ring_info.compute_scratch_waves;
    if (compute_scratch_size > compute_queue_scratch_size) {
-      result = radv_bo_create(device, NULL, compute_scratch_size, 4096, RADEON_DOMAIN_VRAM, ring_bo_flags_tmz,
-                              RADV_BO_PRIORITY_SCRATCH, 0, true, &compute_scratch_bo);
+      result = radv_bo_create(device, NULL, (uint64_t)compute_scratch_size * MAX2(device->ws->num_xcc, 1), 4096,
+                              RADEON_DOMAIN_VRAM, ring_bo_flags_tmz, RADV_BO_PRIORITY_SCRATCH, 0, true, &compute_scratch_bo);
       if (result != VK_SUCCESS)
          goto fail;
       radv_rmv_log_command_buffer_bo_create(device, compute_scratch_bo, 0, 0, compute_scratch_size);

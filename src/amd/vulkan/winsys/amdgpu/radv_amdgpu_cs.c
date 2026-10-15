@@ -49,6 +49,7 @@ struct radv_amdgpu_cs_ib_info {
    int64_t flags;
    uint64_t ib_mc_address;
    uint32_t size;
+   const uint32_t *cpu;
    enum amd_ip_type ip_type;
 };
 
@@ -101,6 +102,8 @@ radeon_emit_unchecked(struct ac_cmdbuf *cs, uint32_t value)
 {
    cs->buf[cs->cdw++] = value;
 }
+
+static void radv_xcc_cleanup(struct radv_amdgpu_ctx *ctx, bool wait);
 
 static uint32_t radv_amdgpu_ctx_queue_syncobj(struct radv_amdgpu_ctx *ctx, unsigned ip, unsigned ring);
 
@@ -164,6 +167,9 @@ radv_amdgpu_cs_ib_to_info(struct radv_amdgpu_cs *cs, struct radv_amdgpu_ib ib)
       .ip_type = cs->hw_ip,
       .ib_mc_address = ib.va,
       .size = ib.cdw,
+      .cpu = cs->ws->info.family == CHIP_GFX940 && radv_amdgpu_winsys_bo(ib.bo)->cpu_map
+                ? (const uint32_t *)((char *)radv_amdgpu_winsys_bo(ib.bo)->cpu_map + ib.va - ib.bo->va)
+                : NULL,
    };
    return info;
 }
@@ -228,7 +234,8 @@ radv_amdgpu_cs_bo_create(struct radv_amdgpu_cs *cs, uint32_t ib_size)
 
    /* Avoid memcpy from VRAM when a secondary cmdbuf can't always rely on IB2. */
    const bool can_always_use_ib2 = cs->ws->info.gfx_level >= GFX8 && cs->hw_ip == AMD_IP_GFX;
-   const bool avoid_vram = cs->is_secondary && !can_always_use_ib2;
+   const bool avoid_vram = (ws->native_xcc && cs->hw_ip == AMD_IP_COMPUTE) ||
+                           (cs->is_secondary && !can_always_use_ib2);
    const enum radeon_bo_domain domain = avoid_vram ? RADEON_DOMAIN_GTT : radv_amdgpu_cs_domain(ws);
    const enum radeon_bo_flag gtt_wc_flag = avoid_vram ? 0 : RADEON_FLAG_GTT_WC;
    /* Bypass GL2 because command buffers are read only once and it's better for latency. */
@@ -1571,6 +1578,7 @@ radv_amdgpu_ctx_create(struct radeon_winsys *_ws, enum radeon_ctx_priority prior
       goto fail_alloc;
    }
 
+   simple_mtx_init(&ctx->xcc_mutex, mtx_plain);
    *rctx = (struct radeon_winsys_ctx *)ctx;
    return VK_SUCCESS;
 
@@ -1585,6 +1593,9 @@ static void
 radv_amdgpu_ctx_destroy(struct radeon_winsys_ctx *rwctx)
 {
    struct radv_amdgpu_ctx *ctx = (struct radv_amdgpu_ctx *)rwctx;
+
+   radv_xcc_cleanup(ctx, true);
+   simple_mtx_destroy(&ctx->xcc_mutex);
 
    for (unsigned ip = 0; ip <= AMDGPU_HW_IP_NUM; ++ip) {
       for (unsigned ring = 0; ring < MAX_RINGS_PER_TYPE; ++ring) {
@@ -1742,6 +1753,8 @@ radv_amdgpu_cs_has_user_fence(struct radv_amdgpu_cs_request *request)
           request->ip_type != AMDGPU_HW_IP_VCN_ENC && request->ip_type != AMDGPU_HW_IP_VCN_JPEG;
 }
 
+#include "radv_amdgpu_xcc.h"
+
 static VkResult
 radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *request,
                       struct radv_winsys_sem_info *sem_info)
@@ -1758,7 +1771,6 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
    bool has_user_fence = radv_amdgpu_cs_has_user_fence(request);
    uint32_t queue_syncobj = radv_amdgpu_ctx_queue_syncobj(ctx, request->ip_type, request->ring);
    bool *queue_syncobj_wait = &ctx->queue_syncobj_wait[request->ip_type][request->ring];
-
    if (!queue_syncobj)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
@@ -1873,7 +1885,10 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
       if (r == -ENOMEM)
          os_time_sleep(1000);
 
-      r = ac_drm_cs_submit_raw2(ctx->ws->dev, ctx->ctx_handle, 0, num_chunks, chunks, &request->seq_no);
+      if (ctx->ws->base.native_xcc && request->ip_type == AMD_IP_COMPUTE)
+         r = radv_xcc_submit(ctx, request, num_chunks, chunks);
+      else
+         r = ac_drm_cs_submit_raw2(ctx->ws->dev, ctx->ctx_handle, 0, num_chunks, chunks, &request->seq_no);
    } while (r == -ENOMEM && os_time_get_nano() < abs_timeout_ns);
 
    if (r) {

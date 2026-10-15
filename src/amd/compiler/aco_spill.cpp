@@ -353,7 +353,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
 
          /* keep live-through variables spilled */
          ctx.spills_entry[block_idx][spilled.first] = spilled.second;
-         spilled_registers += spilled.first;
+         spilled_registers += get_reg_demand(spilled.first, ctx.program->dev.needs_aligned_vgprs);
       }
       if (!ctx.loop.empty()) {
          /* If this is a nested loop, keep variables from the outer loop spilled. */
@@ -363,7 +363,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
              */
             if (live_in.count(spilled.first.id()) &&
                 ctx.spills_entry[block_idx].insert(spilled).second) {
-               spilled_registers += spilled.first;
+               spilled_registers += get_reg_demand(spilled.first, ctx.program->dev.needs_aligned_vgprs);
             }
          }
       }
@@ -400,9 +400,9 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
          }
 
          ctx.add_to_spills(to_spill, ctx.spills_entry[block_idx]);
-         spilled_registers += to_spill;
-         loop_demand -= to_spill;
-         spills_needed -= to_spill;
+         spilled_registers += get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
+         loop_demand -= get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
+         spills_needed -= get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
       }
 
       /* create new loop_info */
@@ -436,8 +436,8 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
          }
          assert(to_spill != Temp());
          ctx.add_to_spills(to_spill, ctx.spills_entry[block_idx]);
-         spilled_registers += to_spill;
-         spills_needed -= to_spill;
+         spilled_registers += get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
+         spills_needed -= get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
       }
 
       return spilled_registers;
@@ -452,7 +452,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
             continue;
 
          if (live_in.count(pair.first.id())) {
-            spilled_registers += pair.first;
+            spilled_registers += get_reg_demand(pair.first, ctx.program->dev.needs_aligned_vgprs);
             ctx.spills_entry[block_idx].emplace(pair);
          }
       }
@@ -466,7 +466,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
             continue;
 
          if (live_in.count(pair.first.id())) {
-            spilled_registers += pair.first;
+            spilled_registers += get_reg_demand(pair.first, ctx.program->dev.needs_aligned_vgprs);
             ctx.spills_entry[block_idx].emplace(pair);
          }
       }
@@ -510,7 +510,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
       if (spill) {
          ctx.spills_entry[block_idx][var] = spill_id;
          partial_spills.erase(var);
-         spilled_registers += var;
+         spilled_registers += get_reg_demand(var, ctx.program->dev.needs_aligned_vgprs);
       } else {
          partial_spills[var] = partial_spill;
       }
@@ -541,7 +541,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
       if (is_all_spilled && !is_all_undef) {
          /* The phi is spilled at all predecessors. Keep it spilled. */
          ctx.add_to_spills(phi->definitions[0].getTemp(), ctx.spills_entry[block_idx]);
-         spilled_registers += phi->definitions[0].getTemp();
+         spilled_registers += get_reg_demand(phi->definitions[0].getTemp(), ctx.program->dev.needs_aligned_vgprs);
          partial_spills.erase(phi->definitions[0].getTemp());
       } else {
          /* Phis might increase the register pressure. */
@@ -578,8 +578,8 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
       assert(to_spill != Temp());
       ctx.add_to_spills(to_spill, ctx.spills_entry[block_idx]);
       partial_spills.erase(to_spill);
-      spilled_registers += to_spill;
-      spills_needed -= to_spill;
+      spilled_registers += get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
+      spills_needed -= get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
    }
 
    return spilled_registers;
@@ -943,7 +943,7 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
             ctx.renames[block_idx][old_tmp] = new_tmp;
             reloads[old_tmp] = std::make_pair(new_tmp, current_spills[old_tmp]);
             current_spills.erase(old_tmp);
-            spilled_registers -= new_tmp;
+            spilled_registers -= get_reg_demand(new_tmp, ctx.program->dev.needs_aligned_vgprs);
          }
          call_spills.clear();
       }
@@ -965,7 +965,7 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
          ctx.renames[block_idx][op.getTemp()] = new_tmp;
          reloads[op.getTemp()] = std::make_pair(new_tmp, current_spills[op.getTemp()]);
          current_spills.erase(op.getTemp());
-         spilled_registers -= new_tmp;
+         spilled_registers -= get_reg_demand(new_tmp, ctx.program->dev.needs_aligned_vgprs);
       }
 
       /* check if register demand is low enough during and after the current instruction */
@@ -1031,18 +1031,18 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
                       */
                      if (op.size() > 1) {
                         RegisterDemand before = new_demand - spilled_registers;
-                        before -= get_temp_registers(instr.get()) - get_live_changes(instr.get());
-                        if ((before + op.getTemp()).exceeds(ctx.target_pressure)) {
+                        before -= get_temp_registers(instr.get(), ctx.program->dev.needs_aligned_vgprs) - get_live_changes(instr.get(), ctx.program->dev.needs_aligned_vgprs);
+                        if ((before + get_reg_demand(op.getTemp(), ctx.program->dev.needs_aligned_vgprs)).exceeds(ctx.target_pressure)) {
                            can_spill = false;
                            break;
                         }
                      }
 
                      if (!live_changes)
-                        live_changes = get_temp_reg_changes(instr.get());
+                        live_changes = get_temp_reg_changes(instr.get(), ctx.program->dev.needs_aligned_vgprs);
 
                      /* Don't spill operands if killing operands won't help with register pressure */
-                     if (!instr->isCall() && !op.isClobbered() && RegisterDemand(op.getTemp()).exceeds(*live_changes)) {
+                     if (!instr->isCall() && !op.isClobbered() && get_reg_demand(op.getTemp(), ctx.program->dev.needs_aligned_vgprs).exceeds(*live_changes)) {
                         can_spill = false;
                         break;
                      }
@@ -1083,12 +1083,12 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
                 * stop when we spilled every operand we can.
                 */
                if (!spill_is_clobbered)
-                  *live_changes -= to_spill;
+                  *live_changes -= get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
             }
 
             if (avoid_respill) {
                current_spills[to_spill] = respill_slot;
-               spilled_registers += to_spill;
+               spilled_registers += get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
                continue;
             }
 
@@ -1100,7 +1100,7 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
             for (std::pair<const Temp, std::pair<Temp, uint32_t>>& pair : reloads)
                ctx.add_interference(spill_id, pair.second.second);
 
-            spilled_registers += to_spill;
+            spilled_registers += get_reg_demand(to_spill, ctx.program->dev.needs_aligned_vgprs);
 
             /* rename if necessary */
             if (ctx.renames[block_idx].count(to_spill)) {

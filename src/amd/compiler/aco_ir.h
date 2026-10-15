@@ -1125,6 +1125,21 @@ struct RegisterDemand {
    }
 };
 
+inline unsigned
+get_reg_demand_size(RegClass rc, bool aligned_vgprs)
+{
+   return aligned_vgprs && rc.type() == RegType::vgpr && !rc.is_linear_vgpr() && rc.size() > 1
+             ? align(rc.size(), 2) : rc.size();
+}
+
+inline RegisterDemand
+get_reg_demand(Temp temp, bool aligned_vgprs)
+{
+   RegisterDemand demand;
+   demand[temp.type()] = get_reg_demand_size(temp.regClass(), aligned_vgprs);
+   return demand;
+}
+
 struct ABI {
    struct GPRRange {
       uint16_t sgpr;
@@ -2302,6 +2317,10 @@ struct DeviceInfo {
    bool has_mad32 = false;
    bool fused_mad_mix = false;
    bool xnack_enabled = false;
+   bool has_cdna_forwarding_hazards = false;
+   bool has_cdna_cache_controls = false;
+   bool has_architected_flat_scratch = false;
+   bool needs_aligned_vgprs = false;
    bool sram_ecc_enabled = false;
    bool has_point_sample_accel = false;
    bool has_gfx6_mrt_export_bug = false;
@@ -2552,9 +2571,9 @@ void _aco_err(Program* program, const char* file, unsigned line, const char* fmt
 aco::small_vec<uint32_t, 2> get_tied_defs(Instruction* instr);
 
 /* utilities for dealing with register demand */
-RegisterDemand get_live_changes(Instruction* instr);
-RegisterDemand get_temp_registers(Instruction* instr);
-RegisterDemand get_temp_reg_changes(Instruction* instr);
+RegisterDemand get_live_changes(Instruction* instr, bool aligned_vgprs = false);
+RegisterDemand get_temp_registers(Instruction* instr, bool aligned_vgprs = false);
+RegisterDemand get_temp_reg_changes(Instruction* instr, bool aligned_vgprs = false);
 
 /* adjust num_waves for workgroup size and LDS limits */
 uint16_t max_suitable_waves(Program* program, uint16_t waves);

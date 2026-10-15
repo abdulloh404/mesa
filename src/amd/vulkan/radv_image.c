@@ -1752,15 +1752,20 @@ VKAPI_ATTR VkResult VKAPI_CALL
 radv_CreateImage(VkDevice _device, const VkImageCreateInfo *pCreateInfo, const VkAllocationCallbacks *pAllocator,
                  VkImage *pImage)
 {
+   VK_FROM_HANDLE(radv_device, device, _device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   if (!pdev->info.has_image_opcodes) {
+      *pImage = VK_NULL_HANDLE;
+      return vk_errorf(device, VK_ERROR_UNKNOWN, "Images are not supported on this device");
+   }
+
 #if DETECT_OS_ANDROID
    const VkNativeBufferANDROID *gralloc_info = vk_find_struct_const(pCreateInfo->pNext, NATIVE_BUFFER_ANDROID);
 
    if (gralloc_info)
       return radv_image_from_gralloc(_device, pCreateInfo, gralloc_info, pAllocator, pImage);
 #endif
-
-   VK_FROM_HANDLE(radv_device, device, _device);
-   const struct radv_physical_device *pdev = radv_device_physical(device);
 
    if (wsi_common_is_swapchain_image(pCreateInfo))
       return wsi_common_create_swapchain_image(pdev->vk.wsi_device, pCreateInfo, pImage);

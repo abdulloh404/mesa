@@ -792,7 +792,7 @@ add_startpgm(struct isel_context* ctx, bool is_callee)
    }
 
    /* epilog has no scratch */
-   if (ctx->args->scratch_offset.used) {
+   if (ctx->args->scratch_offset.used && !ctx->program->dev.has_architected_flat_scratch) {
       if (ctx->program->gfx_level < GFX9) {
          /* Stash these in the program so that they can be accessed later when
           * handling spilling.

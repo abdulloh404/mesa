@@ -571,7 +571,8 @@ emit_mubuf_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instr
    if (ctx.gfx_level <= GFX10_3)
       encoding |= (mubuf.offen ? 1 : 0) << 12;
    if (ctx.gfx_level == GFX8 || ctx.gfx_level == GFX9) {
-      assert(!dlc); /* Device-level coherent is not supported on GFX9 and lower */
+      assert(!dlc || ctx.program->dev.has_cdna_cache_controls);
+      encoding |= (dlc ? 1 : 0) << 15;
       encoding |= (slc ? 1 : 0) << 17;
    } else if (ctx.gfx_level >= GFX11) {
       encoding |= (slc ? 1 : 0) << 12;
@@ -649,7 +650,7 @@ emit_mtbuf_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instr
    bool dlc = mtbuf.cache.value & ac_dlc;
    uint32_t img_format = ac_get_tbuffer_format(ctx.gfx_level, mtbuf.dfmt, mtbuf.nfmt);
    assert(img_format <= 0x7F);
-   assert(!dlc || ctx.gfx_level >= GFX10);
+   assert(!dlc || ctx.gfx_level >= GFX10 || ctx.program->dev.has_cdna_cache_controls);
 
    uint32_t encoding = (0b111010 << 26);
    encoding |= (img_format << 19); /* Handles both the GFX10 FORMAT and the old NFMT+DFMT */
@@ -683,6 +684,8 @@ emit_mtbuf_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instr
    } else {
       encoding |= (mtbuf.tfe ? 1 : 0) << 23;
       encoding |= (slc ? 1 : 0) << 22;
+      if (ctx.program->dev.has_cdna_cache_controls)
+         encoding |= (dlc ? 1 : 0) << 21;
       if (ctx.gfx_level >= GFX10)
          encoding |= (((opcode & 0x08) >> 3) << 21); /* MSB of 4-bit OPCODE */
    }
@@ -909,11 +912,15 @@ emit_flatlike_instruction(asm_context& ctx, std::vector<uint32_t>& out, const In
    else if (instr->isGlobal())
       encoding |= 2 << (ctx.gfx_level >= GFX11 ? 16 : 14);
    encoding |= flat.lds ? 1 << 13 : 0;
+   if (ctx.gfx_level == GFX9 && ctx.program->dev.has_architected_flat_scratch && instr->isScratch())
+      encoding |= !instr->operands[0].isUndefined() ? 1 << 13 : 0;
    encoding |= glc ? 1 << (ctx.gfx_level >= GFX11 ? 14 : 16) : 0;
    encoding |= slc ? 1 << (ctx.gfx_level >= GFX11 ? 15 : 17) : 0;
    if (ctx.gfx_level >= GFX10) {
       assert(!flat.nv);
       encoding |= dlc ? 1 << (ctx.gfx_level >= GFX11 ? 13 : 12) : 0;
+   } else if (ctx.program->dev.has_cdna_cache_controls) {
+      encoding |= dlc ? 1 << 25 : 0;
    } else {
       assert(!dlc);
    }

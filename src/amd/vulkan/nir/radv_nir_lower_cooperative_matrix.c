@@ -55,7 +55,7 @@ radv_nir_cmat_bits(struct glsl_cmat_description desc)
 static unsigned
 radv_nir_cmat_length(struct glsl_cmat_description desc, const lower_cmat_params *params)
 {
-   if (params->gfx_level >= GFX11_7) {
+   if (params->gfx_level == GFX9 || params->gfx_level >= GFX11_7) {
       assert(desc.cols == 16 && desc.rows == 16);
       return 256 / params->wave_size;
    } else if (desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
@@ -68,7 +68,7 @@ radv_nir_cmat_length(struct glsl_cmat_description desc, const lower_cmat_params 
 static unsigned
 radv_nir_cmat_length_mul(struct glsl_cmat_description desc, const lower_cmat_params *params)
 {
-   if (params->gfx_level >= GFX11_7 || desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
+   if (params->gfx_level == GFX9 || params->gfx_level >= GFX11_7 || desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
       return 1;
    } else {
       /* For  GFX11 C matrices we have 1 VGPR per element even if the element type is
@@ -143,13 +143,23 @@ radv_nir_translate_matrix_type(const struct glsl_type *orig_type, struct hash_ta
       return orig_type;
 }
 
+static bool
+radv_nir_cmat_interleaved_input(struct glsl_cmat_description desc, const lower_cmat_params *params)
+{
+   return params->gfx_level == GFX9 && desc.use != GLSL_CMAT_USE_ACCUMULATOR &&
+          radv_nir_cmat_bits(desc) == 32;
+}
+
 static nir_def *
 radv_get_base_row(nir_builder *b, struct glsl_cmat_description desc, const lower_cmat_params *params,
                   nir_def *local_idx)
 {
    nir_def *base_row;
 
-   if (params->gfx_level >= GFX11_7) {
+   if (params->gfx_level == GFX9) {
+      base_row = nir_imul_imm(b, nir_udiv_imm(b, local_idx, 16),
+                             radv_nir_cmat_interleaved_input(desc, params) ? 1 : 4);
+   } else if (params->gfx_level >= GFX11_7) {
       base_row = nir_udiv_imm(b, local_idx, 16);
 
       if (params->wave_size == 64) {
@@ -352,7 +362,7 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
                vars[i] = nir_undef(b, 1, radv_nir_cmat_bits(desc));
       }
    } else {
-      if (params->gfx_level < GFX11_7 && desc.use != GLSL_CMAT_USE_ACCUMULATOR)
+      if (params->gfx_level != GFX9 && params->gfx_level < GFX11_7 && desc.use != GLSL_CMAT_USE_ACCUMULATOR)
          nir_push_if(b, nir_ilt_imm(b, local_idx, 16));
 
       nir_def *src = radv_nir_load_cmat(b, params, &cmat_deref->def);
@@ -372,7 +382,7 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
    if (layout == GLSL_MATRIX_LAYOUT_COLUMN_MAJOR)
       align_mul = MIN2(16, radv_nir_cmat_bits(desc) * desc.rows / 8);
 
-   if (params->gfx_level >= GFX11_7)
+   if (params->gfx_level == GFX9 || params->gfx_level >= GFX11_7)
       align_mul /= params->wave_size / 16;
    else if (desc.use == GLSL_CMAT_USE_ACCUMULATOR)
       align_mul = 0;
@@ -382,8 +392,8 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
       nir_def *row_offset;
       uint32_t row_iter;
 
-      if (params->gfx_level >= GFX11_7) {
-         row_iter = i;
+      if (params->gfx_level == GFX9 || params->gfx_level >= GFX11_7) {
+         row_iter = i * (radv_nir_cmat_interleaved_input(desc, params) ? 4 : 1);
       } else {
          row_iter = i * lanes_per_iter / 16;
       }
@@ -436,7 +446,7 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
       }
 
       nir_store_deref(b, cmat_deref, mat, nir_component_mask(mat->num_components));
-   } else if (params->gfx_level < GFX11_7 && desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
+   } else if (params->gfx_level != GFX9 && params->gfx_level < GFX11_7 && desc.use != GLSL_CMAT_USE_ACCUMULATOR) {
       nir_pop_if(b, NULL);
    }
    nir_instr_remove(&intr->instr);
@@ -572,7 +582,8 @@ lower_cmat_muladd(nir_builder *b, nir_intrinsic_instr *intr, const lower_cmat_pa
       glsl_apply_signedness_to_base_type(b_desc.element_type, cmat_signed_mask & NIR_CMAT_B_SIGNED);
 
    nir_def *ret = nir_cmat_muladd_amd(b, A, B, C, .saturate = nir_intrinsic_saturate(intr),
-                                      .src_base_type = a_element_type, .src_base_type2 = b_element_type);
+                                      .src_base_type = a_element_type, .src_base_type2 = b_element_type,
+                                      .fp_math_ctrl = nir_intrinsic_fp_math_ctrl(intr));
 
    nir_deref_instr *dst_deref = nir_src_as_deref(intr->src[0]);
    nir_store_deref(b, dst_deref, ret, nir_component_mask(ret->num_components));
@@ -616,6 +627,38 @@ convert_base_type(nir_builder *b, nir_def *src, enum glsl_base_type src_type, en
                                       nir_get_nir_type_for_glsl_base_type(dst_type), nir_rounding_mode_undef);
 
    return nir_build_alu1(b, op, src);
+}
+
+static nir_def *
+convert_cdna_layout(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use,
+                    enum glsl_cmat_use dst_use, unsigned dst_bits)
+{
+   bool src_interleaved = src_use != GLSL_CMAT_USE_ACCUMULATOR && src->bit_size == 32;
+   bool dst_interleaved = dst_use != GLSL_CMAT_USE_ACCUMULATOR && dst_bits == 32;
+   if ((src_use == GLSL_CMAT_USE_A) == (dst_use == GLSL_CMAT_USE_A) &&
+       src_interleaved == dst_interleaved)
+      return src;
+
+   nir_def *lane = nir_load_subgroup_invocation(b);
+   nir_def *inner = nir_iand_imm(b, lane, 15);
+   nir_def *group = nir_ushr_imm(b, lane, 4);
+   nir_def *result[4];
+   for (unsigned i = 0; i < 4; i++) {
+      nir_def *axis = dst_interleaved ? nir_iadd_imm(b, group, i * 4)
+                                      : nir_iadd_imm(b, nir_imul_imm(b, group, 4), i);
+      nir_def *row = dst_use == GLSL_CMAT_USE_A ? inner : axis;
+      nir_def *col = dst_use == GLSL_CMAT_USE_A ? axis : inner;
+      nir_def *src_axis = src_use == GLSL_CMAT_USE_A ? col : row;
+      nir_def *src_inner = src_use == GLSL_CMAT_USE_A ? row : col;
+      nir_def *src_group = src_interleaved ? nir_iand_imm(b, src_axis, 3) : nir_ushr_imm(b, src_axis, 2);
+      nir_def *src_component = src_interleaved ? nir_ushr_imm(b, src_axis, 2) : nir_iand_imm(b, src_axis, 3);
+      nir_def *src_lane = nir_iadd(b, nir_imul_imm(b, src_group, 16), src_inner);
+      nir_def *components[4];
+      for (unsigned j = 0; j < 4; j++)
+         components[j] = nir_shuffle(b, nir_channel(b, src, j), src_lane);
+      result[i] = nir_vector_extract(b, nir_vec(b, components, 4), src_component);
+   }
+   return nir_vec(b, result, 4);
 }
 
 static nir_def *
@@ -837,12 +880,14 @@ lower_cmat_convert_transpose(nir_builder *b, nir_intrinsic_instr *intr, const lo
       src = nir_vec(b, components, src->num_components / scale);
    }
 
-   if (radv_nir_cmat_bits(src_desc) <= radv_nir_cmat_bits(dst_desc))
+   if (params->gfx_level == GFX9)
+      src = convert_cdna_layout(b, src, src_use, dst_use, radv_nir_cmat_bits(dst_desc));
+   else if (radv_nir_cmat_bits(src_desc) <= radv_nir_cmat_bits(dst_desc))
       src = convert_use(b, src, src_use, dst_use, params);
 
    nir_def *ret = convert_base_type(b, src, src_element_type, dst_element_type, sat);
 
-   if (radv_nir_cmat_bits(src_desc) > radv_nir_cmat_bits(dst_desc))
+   if (params->gfx_level != GFX9 && radv_nir_cmat_bits(src_desc) > radv_nir_cmat_bits(dst_desc))
       ret = convert_use(b, ret, src_use, dst_use, params);
 
    if (dst_mul > src_mul) {
@@ -1482,6 +1527,9 @@ opt_cmat(nir_builder *b, nir_intrinsic_instr *intrin, void *data)
 {
    enum amd_gfx_level gfx_level = *(enum amd_gfx_level *)data;
 
+   if (gfx_level == GFX9)
+      return false;
+
    if (intrin->intrinsic != nir_intrinsic_cmat_muladd_amd)
       return false;
 
@@ -1507,4 +1555,139 @@ bool
 radv_nir_opt_cooperative_matrix(nir_shader *shader, enum amd_gfx_level gfx_level)
 {
    return nir_shader_intrinsics_pass(shader, opt_cmat, nir_metadata_control_flow, &gfx_level);
+}
+
+static bool
+cmat_block_inside_loop(nir_block *block, nir_loop *loop)
+{
+   for (nir_cf_node *node = &block->cf_node; node; node = node->parent) {
+      if (node == &loop->cf_node)
+         return true;
+   }
+   return false;
+}
+
+static bool
+reassociate_cmat_phi(nir_builder *b, nir_loop *loop, nir_phi_instr *phi)
+{
+   if (phi->def.bit_size != 32 || nir_loop_has_continue_construct(loop))
+      return false;
+
+   nir_block *entry = nir_cf_node_as_block(nir_cf_node_prev(&loop->cf_node));
+   nir_block *latch = nir_loop_last_block(loop);
+   nir_block *exit = nir_cf_node_as_block(nir_cf_node_next(&loop->cf_node));
+   nir_phi_src *initial = NULL, *back = NULL;
+   unsigned sources = 0;
+   nir_foreach_phi_src(src, phi) {
+      sources++;
+      if (src->pred == entry)
+         initial = src;
+      else if (src->pred == latch)
+         back = src;
+   }
+   if (sources != 2 || !initial || !back)
+      return false;
+
+   nir_def *seed = initial->src.ssa;
+   bool constant_seed = true;
+   for (unsigned i = 0; i < seed->num_components; i++)
+      constant_seed &= nir_scalar_is_const(nir_scalar_resolved(seed, i));
+   if (constant_seed)
+      return false;
+   if (cmat_block_inside_loop(nir_def_instr(seed)->block, loop) ||
+       !nir_block_dominates(nir_def_instr(seed)->block, entry))
+      return false;
+
+   nir_src *consumer = &back->src;
+   nir_def *value = back->src.ssa;
+   unsigned operations = 0;
+   while (value != &phi->def) {
+      if (nir_def_instr(value)->type != nir_instr_type_intrinsic)
+         return false;
+      nir_intrinsic_instr *intr = nir_instr_as_intrinsic(nir_def_instr(value));
+      if (intr->intrinsic != nir_intrinsic_cmat_muladd_amd ||
+          nir_intrinsic_fp_math_ctrl(intr) != nir_fp_fast_math ||
+          nir_intrinsic_saturate(intr) || nir_intrinsic_neg_lo_amd(intr) ||
+          nir_intrinsic_neg_hi_amd(intr) || value->bit_size != 32 ||
+          value->num_components != phi->def.num_components ||
+          (nir_intrinsic_src_base_type(intr) != GLSL_TYPE_FLOAT &&
+           nir_intrinsic_src_base_type(intr) != GLSL_TYPE_FLOAT16) ||
+          (nir_intrinsic_src_base_type2(intr) != GLSL_TYPE_FLOAT &&
+           nir_intrinsic_src_base_type2(intr) != GLSL_TYPE_FLOAT16) ||
+          !cmat_block_inside_loop(intr->instr.block, loop) ||
+          !nir_block_dominates(intr->instr.block, latch))
+         return false;
+      nir_foreach_use_including_if(use, value) {
+         if (use != consumer)
+            return false;
+      }
+      operations++;
+      consumer = &intr->src[2];
+      value = consumer->ssa;
+   }
+   if (!operations)
+      return false;
+
+   unsigned external_uses = 0;
+   nir_foreach_use_including_if(use, &phi->def) {
+      if (use == consumer)
+         continue;
+      if (nir_src_is_if(use))
+         return false;
+      nir_instr *instr = nir_src_use_instr(use);
+      if (cmat_block_inside_loop(instr->block, loop) ||
+          instr->type == nir_instr_type_phi || !nir_block_dominates(exit, instr->block))
+         return false;
+      external_uses++;
+   }
+   if (!external_uses)
+      return false;
+
+   b->cursor = nir_before_cf_node(&loop->cf_node);
+   nir_def *zero = nir_imm_zero(b, phi->def.num_components, 32);
+   nir_def *not_executed = nir_imm_false(b);
+   nir_def *executed = nir_imm_true(b);
+   nir_phi_instr *ran = nir_phi_instr_create(b->shader);
+   nir_def_init(&ran->instr, &ran->def, 1, 1);
+   nir_phi_instr_add_src(ran, entry, not_executed);
+   nir_phi_instr_add_src(ran, latch, executed);
+   nir_instr_insert(nir_before_instr(&phi->instr), &ran->instr);
+   nir_src_rewrite(&initial->src, zero);
+
+   b->cursor = nir_after_phis(exit);
+   nir_def *sum = nir_fadd(b, &phi->def, seed);
+   nir_def *result = nir_bcsel(b, &ran->def, sum, seed);
+   nir_foreach_use_safe(use, &phi->def) {
+      nir_instr *instr = nir_src_use_instr(use);
+      if (!cmat_block_inside_loop(instr->block, loop) && instr != nir_def_instr(sum))
+         nir_src_rewrite(use, result);
+   }
+   return true;
+}
+
+bool
+radv_nir_reassociate_cmat_accumulators(nir_shader *shader)
+{
+   bool progress = false;
+   nir_foreach_function_impl(impl, shader) {
+      if (!impl->structured)
+         continue;
+      nir_metadata_require(impl, nir_metadata_control_flow);
+      nir_builder b = nir_builder_create(impl);
+      bool impl_progress = false;
+      nir_foreach_block(block, impl) {
+         if (block->cf_node.parent->type != nir_cf_node_loop)
+            continue;
+         nir_loop *loop = nir_cf_node_as_loop(block->cf_node.parent);
+         if (block != nir_loop_first_block(loop))
+            continue;
+         nir_foreach_instr_safe(instr, block) {
+            if (instr->type != nir_instr_type_phi)
+               break;
+            impl_progress |= reassociate_cmat_phi(&b, loop, nir_instr_as_phi(instr));
+         }
+      }
+      progress |= nir_progress(impl_progress, impl, nir_metadata_control_flow);
+   }
+   return progress;
 }
