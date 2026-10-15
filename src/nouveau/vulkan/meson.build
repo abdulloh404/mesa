@@ -10,13 +10,6 @@ prog_cbindgen = find_program(
   version : '>= 0.25'
 )
 
-dep_paste = dependency(
-  'paste',
-  version: '>= 1.0.14',
-  fallback: ['paste', 'dep_paste'],
-  required: true,
-)
-
 nvk_files = files(
   'nvk_acceleration_structure.c',
   'nvk_buffer.c',
@@ -251,7 +244,6 @@ libnvk_rs = static_library(
     libnvk_video_vk_rs,
   ],
   dependencies: [
-    dep_paste,
     dep_rustc_hash,
     idep_nv_push_rs,
     idep_nvidia_headers_rs,

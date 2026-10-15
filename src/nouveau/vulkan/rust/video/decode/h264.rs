@@ -9,6 +9,7 @@ use rustc_hash::FxHashSet;
 
 use nv_push_rs::*;
 use nvidia_headers::classes::clc5b0::mthd as clc5b0;
+use nvk_video_vk_rs::TaggedStruct;
 
 use crate::ffi;
 use crate::ffi::StdVideoDecodeH264PictureInfo;
@@ -21,7 +22,6 @@ use crate::ffi::nvk_image;
 use crate::ffi::nvk_image_view;
 use crate::ffi::VK_SUCCESS;
 use crate::nvk_cmd_buffer_push;
-use crate::util::vk_find_struct_const;
 use crate::video::align_u32;
 use crate::video::decode::VideoDecoder;
 use crate::Result;
@@ -400,11 +400,10 @@ impl Decoder {
 
             let img = unsafe { (*key.image_view).vk.image.cast::<nvk_image>() };
 
-            let dpb_slot = vk_find_struct_const!(
-                vk_ref_slot.pNext,
-                VIDEO_DECODE_H264_DPB_SLOT_INFO,
-                KHR
-            );
+            let dpb_slot = vk_ref_slot
+                .chain()
+                .find::<ffi::VkVideoDecodeH264DpbSlotInfoKHR>()
+                .unwrap();
 
             let vk_ref_info = unsafe { *dpb_slot.pStdReferenceInfo };
 
@@ -521,11 +520,10 @@ impl VideoDecoder for Decoder {
         cmd: &mut nvk_cmd_buffer,
         frame_info: &ffi::VkVideoDecodeInfoKHR,
     ) -> Result {
-        let h264_pic_info = vk_find_struct_const!(
-            frame_info.pNext,
-            VIDEO_DECODE_H264_PICTURE_INFO,
-            KHR
-        );
+        let h264_pic_info = frame_info
+            .chain()
+            .find::<ffi::VkVideoDecodeH264PictureInfoKHR>()
+            .unwrap();
 
         let std_pic_info = unsafe { *h264_pic_info.pStdPictureInfo };
 
@@ -542,7 +540,7 @@ impl VideoDecoder for Decoder {
                 &(*cmd.state.video.vid).vk,
                 cmd.state.video.params,
                 frame_info,
-                &h264_pic_info,
+                h264_pic_info,
                 &mut sps_ptr,
                 &mut pps_ptr,
             );

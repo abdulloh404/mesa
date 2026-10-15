@@ -11,7 +11,6 @@ mod ffi {
 pub(crate) type VkError = ffi::VkResult;
 pub(crate) type Result<T = ()> = core::result::Result<T, VkError>;
 
-mod util;
 mod video;
 
 unsafe fn nv_push_append_push(p: *mut ffi::nv_push, push: Push) {
