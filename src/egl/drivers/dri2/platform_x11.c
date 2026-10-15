@@ -1226,6 +1226,13 @@ dri2_initialize_x11(_EGLDisplay *disp)
    const bool force_zink =
       disp->Options.Zink && debug_get_bool_option("LIBGL_KOPPER_DRI2", false);
 
+   /* Only warn about a missing DRI3 device when EGL falls back to software
+    * rendering that the user did not ask for.
+    */
+   const bool quiet_dri3 =
+      !disp->Options.ForceSoftware ||
+      debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false);
+
    /*
     * Every hardware driver_name is set using strdup. Doing the same in
     * here will allow is to simply free the memory at dri2_terminate().
@@ -1255,7 +1262,7 @@ dri2_initialize_x11(_EGLDisplay *disp)
     * We're going to enable Zink anyway.
     */
    if (!force_zink) {
-      bool status = dri3_x11_connect(dri2_dpy, disp->Options.ForceSoftware);
+      bool status = dri3_x11_connect(dri2_dpy, quiet_dri3);
       /* the status here is ignored for zink-with-kopper and swrast,
        * otherwise return whatever error/fallback status as failure
        */
