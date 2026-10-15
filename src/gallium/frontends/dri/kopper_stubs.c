@@ -34,6 +34,12 @@ kopperGetSyncValues(struct dri_drawable *drawable, int64_t target_msc, int64_t d
    return 0;
 }
 
+bool
+kopperCanPresentXcb(struct dri_screen *screen, void *conn, uint32_t visual_id)
+{
+   return false;
+}
+
 struct pipe_screen *
 kopper_init_screen(struct dri_screen *screen, bool driver_name_is_inferred)
 {

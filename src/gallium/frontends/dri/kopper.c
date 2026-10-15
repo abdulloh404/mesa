@@ -565,6 +565,13 @@ kopperQuerySurfaceSize(struct dri_drawable *drawable, int *width, int *height)
    *height = drawable->h;
 }
 
+bool
+kopperCanPresentXcb(struct dri_screen *screen, void *conn, uint32_t visual_id)
+{
+   return zink_kopper_can_present_xcb(kopper_get_zink_screen(screen->base.screen),
+                                      conn, visual_id);
+}
+
 int
 kopperGetSyncValues(struct dri_drawable *drawable, int64_t target_msc, int64_t divisor,
                     int64_t remainder, int64_t *ust, int64_t *msc, int64_t *sbc)
