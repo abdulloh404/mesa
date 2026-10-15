@@ -1485,7 +1485,9 @@ lower_load_ssbo_descriptor(nir_builder *b, nir_intrinsic_instr *intrin,
                               ROOT_DESC_DYNAMIC_BUFFERS_BASE_ADDR_HI));
    {
       nir_def *desc_root_comps[4];
-      nir_def *index = nir_iadd(b, base_lo, offset);
+      uint8_t binding_stride = sizeof(struct nvk_buffer_address);
+      nir_def *index =
+         nir_iadd(b, base_lo, nir_udiv_imm(b, offset, binding_stride));
       for (unsigned i = 0; i < 4; i++) {
          desc_root_comps[i] = load_root_table_array(b, 1, 32,
                                                     dynamic_buffers[i],
