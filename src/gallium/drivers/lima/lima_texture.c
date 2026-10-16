@@ -69,6 +69,7 @@ lima_texture_desc_set_res(struct lima_context *ctx, struct LIMA_TEXTURE_DESCRIPT
 
    desc->texel_format = lima_format_get_texel(prsc->format);
    desc->swap_rb = lima_format_get_texel_swap_rb(prsc->format);
+   desc->reverse_component_order = lima_format_get_texel_reverse(prsc->format);
 
    if (lima_res->tiled)
       desc->layout = LIMA_TEXTURE_LAYOUT_TILED;
@@ -242,11 +243,30 @@ lima_update_tex_desc(struct lima_context *ctx, struct lima_sampler_state *sample
       // they will be dropped by the shader.
       if (util_format_is_red_green(texture->base.format))
          border_color[3] = border_color[1];
-
-      desc.border_red = border_color[0];
-      desc.border_green = border_color[1];
-      desc.border_blue = border_color[2];
-      desc.border_alpha = border_color[3];
+      
+      if (util_format_is_unorm(texture->base.format)) {
+         desc.border_red = float_to_ushort(border_color[0]);
+         desc.border_green = float_to_ushort(border_color[1]);
+         desc.border_blue = float_to_ushort(border_color[2]);
+         desc.border_alpha = float_to_ushort(border_color[3]);
+      }
+      else if (util_format_is_snorm(texture->base.format)) {
+         desc.has_signed_components = true;
+         desc.range = LIMA_TEXTURE_RANGE_SNORM;
+         desc.border_red = (border_color[0] + 1.0f) * UINT16_MAX / 2.0f;
+         desc.border_green = (border_color[1] + 1.0f) * UINT16_MAX / 2.0f;
+         desc.border_blue = (border_color[2] + 1.0f) * UINT16_MAX / 2.0f;
+         desc.border_alpha = (border_color[3] + 1.0f) * UINT16_MAX / 2.0f;
+      }
+      else if (util_format_is_float16(texture->base.format)) {
+         desc.border_red = _mesa_float_to_half(border_color[0]);
+         desc.border_green = _mesa_float_to_half(border_color[1]);
+         desc.border_blue = _mesa_float_to_half(border_color[2]);
+         desc.border_alpha = _mesa_float_to_half(border_color[3]);
+      }
+      else {
+         assert(0);
+      }
 
       if (desc.min_img_filter_nearest && desc.mag_img_filter_nearest &&
           desc.mipfilter == 0 &&
