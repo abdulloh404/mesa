@@ -117,7 +117,7 @@ pub extern "C" fn nvk_CmdBeginVideoCodingKHR(
     let cmd = unsafe { &mut *ffi::nvk_cmd_buffer_from_handle(commandBuffer) };
     cmd.state.video = unsafe {
         ffi::nvk_video_state {
-            vid: ffi::nvk_video_session_from_handle(pBeginInfo.videoSession),
+            vid: ffi::vk_video_session_from_handle(pBeginInfo.videoSession),
             params: ffi::vk_video_session_parameters_from_handle(
                 pBeginInfo.videoSessionParameters,
             ),

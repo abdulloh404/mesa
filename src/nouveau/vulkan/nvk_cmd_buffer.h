@@ -225,7 +225,7 @@ struct nvk_compute_state {
 };
 
 struct nvk_video_state {
-   struct nvk_video_session *vid;
+   struct vk_video_session *vid;
    struct vk_video_session_parameters *params;
 };
 

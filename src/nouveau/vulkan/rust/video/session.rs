@@ -22,15 +22,20 @@ use crate::Result;
 pub(crate) struct Session {
     vk: ffi::vk_video_session,
     /// The coloc, mbhist and history memory, in bind index order.
-    mems: [ffi::nvk_vid_mem; 3],
+    mems: [Mem; 3],
     decoder: Decoder,
 }
 
-// The memory queries in C reach `mems` through struct nvk_video_session.
-const _: () = assert!(
-    std::mem::offset_of!(Session, mems)
-        == std::mem::offset_of!(ffi::nvk_video_session, mems)
-);
+/// A memory binding of a session.
+///
+/// `size_B` and `align_B` are set at creation and do not change, and `addr`
+/// is 0 until the application binds memory.
+#[derive(Debug, Clone, Copy)]
+struct Mem {
+    size_B: u64,
+    align_B: u32,
+    addr: u64,
+}
 
 fn create_video_session(
     dev: &ffi::nvk_device,
@@ -60,7 +65,7 @@ fn create_video_session(
         unsafe { ffi::vk_video_session_finish(&raw mut (*vid).vk) };
         return Err(ffi::VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR);
     };
-    let mems = decoder.mem_sizes(vk).map(|size| ffi::nvk_vid_mem {
+    let mems = decoder.mem_sizes(vk).map(|size| Mem {
         size_B: size.into(),
         align_B: 256,
         addr: 0,
@@ -72,9 +77,9 @@ fn create_video_session(
         (&raw mut (*vid).mems).write(mems);
         (&raw mut (*vid).decoder).write(decoder);
     }
-    let vid = alloc.into_raw().as_ptr().cast();
-    // SAFETY: the session starts with the fields of nvk_video_session.
-    Ok(unsafe { ffi::nvk_video_session_to_handle(vid) })
+    let vid = alloc.into_raw().as_ptr();
+    // SAFETY: `vk` was initialized above.
+    Ok(unsafe { ffi::vk_video_session_to_handle(&raw mut (*vid).vk) })
 }
 
 #[unsafe(no_mangle)]
@@ -110,7 +115,7 @@ pub extern "C" fn nvk_DestroyVideoSessionKHR(
     let (dev, vid) = unsafe {
         (
             &*ffi::nvk_device_from_handle(device),
-            ffi::nvk_video_session_from_handle(videoSession).cast::<Session>(),
+            ffi::vk_video_session_from_handle(videoSession).cast::<Session>(),
         )
     };
     let Some(vid) = NonNull::new(vid) else {
@@ -137,7 +142,7 @@ pub extern "C" fn nvk_GetVideoSessionMemoryRequirementsKHR(
     // memory sizes do not change after creation.
     let (pdev, mems) = unsafe {
         let dev = ffi::nvk_device_from_handle(device);
-        let vid = ffi::nvk_video_session_from_handle(videoSession);
+        let vid = ffi::vk_video_session_from_handle(videoSession);
         (
             &*ffi::nvk_device_physical(dev),
             &(*vid.cast::<Session>()).mems,
@@ -193,7 +198,7 @@ pub extern "C" fn nvk_BindVideoSessionMemoryKHR(
     // call, and the bind infos are `videoSessionBindMemoryCount` valid
     // structs.
     let (mems, infos) = unsafe {
-        let vid = ffi::nvk_video_session_from_handle(videoSession);
+        let vid = ffi::vk_video_session_from_handle(videoSession);
         (
             &mut (*vid.cast::<Session>()).mems,
             slice_from_vk(pBindSessionMemoryInfos, videoSessionBindMemoryCount),

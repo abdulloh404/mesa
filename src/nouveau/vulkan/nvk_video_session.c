@@ -2,7 +2,7 @@
  * Copyright © 2023 Collabora, Ltd. and Red Hat Inc.
  * SPDX-License-Identifier: MIT
  */
-#include "nvk_video_session.h"
+#include "vk_video.h"
 
 #include "vk_alloc.h"
 #include "nvk_device.h"
