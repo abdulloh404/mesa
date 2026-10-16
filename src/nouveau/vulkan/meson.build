@@ -187,6 +187,8 @@ nvk_bindings_rs_gen = rust.bindgen(
     '--allowlist-function', '.*vk_find.*|.*vk_video.*|nvk.*',
     '--allowlist-function', 'vk_buffer_address',
     '--allowlist-function', '__vk_command_buffer_set_error',
+    '--allowlist-function', 'vk_zalloc2',
+    '--allowlist-function', 'vk_free2',
     '--allowlist-var', '.*SUBC.*',
   ],
   include_directories : include_directories('.'),
