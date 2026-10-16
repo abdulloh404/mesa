@@ -4,6 +4,7 @@
 use std::marker::PhantomData;
 
 use nvk_bindings_rs::VkBaseInStructure;
+use nvk_bindings_rs::VkBaseOutStructure;
 use nvk_bindings_rs::VkResult;
 use nvk_bindings_rs::VkStructureType;
 use nvk_bindings_rs::VK_INCOMPLETE;
@@ -24,6 +25,17 @@ pub unsafe trait TaggedStruct: Sized {
         // SAFETY: Self starts with the sType/pNext header.
         let next = unsafe { (*base).pNext };
         Chain {
+            next,
+            _base: PhantomData,
+        }
+    }
+
+    /// The `pNext` chain of this struct, for filling the structs in it.
+    fn chain_mut(&mut self) -> ChainMut<'_, Self> {
+        let base = std::ptr::from_mut(self).cast::<VkBaseOutStructure>();
+        // SAFETY: Self starts with the sType/pNext header.
+        let next = unsafe { (*base).pNext };
+        ChainMut {
             next,
             _base: PhantomData,
         }
@@ -51,6 +63,35 @@ impl<'a, B> Chain<'a, B> {
             if node.sType == T::STYPE {
                 // SAFETY: the sType says this struct is a T.
                 return Some(unsafe { &*cur.cast::<T>() });
+            }
+            cur = node.pNext;
+        }
+        None
+    }
+}
+
+/// The `pNext` chain of a struct of type `B` that the driver fills.
+///
+/// The structs in the chain are separate from `B` and from each other, and
+/// at most one of them is borrowed at a time: [`ChainMut::find_mut`]
+/// consumes the chain.
+pub struct ChainMut<'a, B> {
+    next: *mut VkBaseOutStructure,
+    _base: PhantomData<&'a mut B>,
+}
+
+impl<'a, B> ChainMut<'a, B> {
+    /// The first struct of type `T` in the chain.
+    pub fn find_mut<T: TaggedStruct + Extends<B>>(self) -> Option<&'a mut T> {
+        let mut cur = self.next;
+        while !cur.is_null() {
+            // SAFETY: every struct in the chain of a valid struct is valid
+            // for as long as the struct at its head.
+            let node = unsafe { &*cur };
+            if node.sType == T::STYPE {
+                // SAFETY: the sType says this struct is a T, and consuming
+                // the chain keeps this the only reference into it.
+                return Some(unsafe { &mut *cur.cast::<T>() });
             }
             cur = node.pNext;
         }

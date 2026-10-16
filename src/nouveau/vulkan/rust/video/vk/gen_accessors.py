@@ -15,10 +15,15 @@ from mako.template import Template
 
 STRUCTS = [
     'VkVideoBeginCodingInfoKHR',
+    'VkVideoCapabilitiesKHR',
+    'VkVideoDecodeCapabilitiesKHR',
+    'VkVideoDecodeH264CapabilitiesKHR',
     'VkVideoDecodeH264DpbSlotInfoKHR',
     'VkVideoDecodeH264PictureInfoKHR',
+    'VkVideoDecodeH264ProfileInfoKHR',
     'VkVideoDecodeInfoKHR',
     'VkVideoPictureResourceInfoKHR',
+    'VkVideoProfileInfoKHR',
     'VkVideoReferenceSlotInfoKHR',
 ]
 
