@@ -7,6 +7,13 @@
 #ifndef AC_MSGPACK_H
 #define AC_MSGPACK_H
 
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct ac_msgpack {
    uint8_t *mem;
    uint32_t mem_size;
@@ -21,5 +28,10 @@ void ac_msgpack_add_fixmap_op(struct ac_msgpack *msgpack, uint32_t n);
 void ac_msgpack_add_fixarray_op(struct ac_msgpack *msgpack, uint32_t n);
 void ac_msgpack_add_fixstr(struct ac_msgpack *msgpack, const char *str);
 void ac_msgpack_add_uint(struct ac_msgpack *msgpack, uint64_t val);
+void ac_msgpack_add_bool(struct ac_msgpack *msgpack, bool val);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
