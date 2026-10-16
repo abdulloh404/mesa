@@ -2910,7 +2910,7 @@ radv_shader_get_code(struct radv_device *device, const struct radv_shader *shade
          .rx_ptr = dest_ptr,
       };
 
-      if (!ac_rtld_upload(&info)) {
+      if (ac_rtld_upload(&info) < 0) {
          ac_rtld_close(&rtld_binary);
          return false;
       }
@@ -3264,6 +3264,7 @@ radv_shader_create_uncached(struct radv_device *device, const struct radv_shader
 
    if (binary->type == RADV_BINARY_TYPE_RTLD) {
 #if !defined(USE_LIBELF)
+      result = VK_ERROR_UNKNOWN;
       goto out;
 #else
       const struct radv_physical_device *pdev = radv_device_physical(device);
