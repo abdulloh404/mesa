@@ -1136,8 +1136,10 @@ panvk_GetPhysicalDeviceFormatProperties2(VkPhysicalDevice physicalDevice,
                pFormatProperties->formatProperties.optimalTilingFeatures;
             if (!(caps & PAN_MOD_FORMAT_CAP_DEPTH_STENCIL))
                mod_features &= ~VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
-            if (!(caps & PAN_MOD_FORMAT_CAP_STORAGE_IMAGE))
+            if (!(caps & PAN_MOD_FORMAT_CAP_STORAGE_IMAGE)) {
                mod_features &= ~VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+               mod_features &= ~VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT;
+            }
 
             vk_outarray_append_typed(VkDrmFormatModifierPropertiesEXT, &out,
                                        mod_props)
