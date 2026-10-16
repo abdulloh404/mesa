@@ -237,6 +237,12 @@ lima_update_tex_desc(struct lima_context *ctx, struct lima_sampler_state *sample
                util_format_linear_to_srgb_float(border_color[i]);
       }
 
+      // Because we emulate RG textures with their LA counterparts, we need
+      // to swizzle the border here. We can ignore the G/B components, as 
+      // they will be dropped by the shader.
+      if (util_format_is_red_green(texture->base.format))
+         border_color[3] = border_color[1];
+
       desc.border_red = border_color[0];
       desc.border_green = border_color[1];
       desc.border_blue = border_color[2];
