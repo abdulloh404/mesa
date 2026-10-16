@@ -13,8 +13,46 @@ use nvidia_headers::Mthd;
 
 mod h264;
 
+/// The decoder state of a session, for the codec the session was created
+/// for.
+pub(crate) enum Decoder {
+    H264(h264::Decoder),
+}
+
+impl Decoder {
+    /// The decoder for a session with the codec operation `op`.
+    fn new(op: ffi::VkVideoCodecOperationFlagsKHR) -> Self {
+        match op {
+            ffi::VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR => {
+                Decoder::H264(h264::Decoder::default())
+            }
+            _ => panic!("unsupported video codec operation {op:#x}"),
+        }
+    }
+
+    fn begin(
+        &mut self,
+        cmd: &mut ffi::nvk_cmd_buffer,
+        begin_info: &ffi::VkVideoBeginCodingInfoKHR,
+    ) {
+        match self {
+            Decoder::H264(d) => d.begin(cmd, begin_info),
+        }
+    }
+
+    fn decode(
+        &mut self,
+        cmd: &mut ffi::nvk_cmd_buffer,
+        frame_info: &ffi::VkVideoDecodeInfoKHR,
+    ) -> Result {
+        match self {
+            Decoder::H264(d) => d.decode(cmd, frame_info),
+        }
+    }
+}
+
 struct SessionData {
-    decoder: Box<dyn VideoDecoder>,
+    decoder: Decoder,
 }
 
 pub(crate) trait VideoDecoder {
@@ -37,7 +75,7 @@ pub extern "C" fn nvk_video_create_video_session(
     vid: &mut ffi::nvk_video_session,
 ) {
     vid.rust = Box::into_raw(Box::new(SessionData {
-        decoder: Box::new(h264::Decoder::default()),
+        decoder: Decoder::new(vid.vk.op),
     }))
     .cast();
 }
