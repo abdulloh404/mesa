@@ -116,6 +116,9 @@ struct cs_builder_conf {
 
    /* SB slot used for load/store instructions. */
    uint8_t ls_sb_slot;
+
+   /* Bitmask of available SB slots. */
+   uint16_t avail_sb_slots;
 };
 
 /* The CS is formed of one or more CS chunks linked with JUMP instructions.

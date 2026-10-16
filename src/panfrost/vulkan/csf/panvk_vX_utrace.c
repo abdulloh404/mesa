@@ -280,6 +280,7 @@ panvk_per_arch(utrace_clone_init_builder)(struct cs_builder *b,
       .ls_sb_slot = SB_ID(LS),
       .alloc_buffer = alloc_clone_cs_buffer,
       .cookie = ctx,
+      .avail_sb_slots = dev->csf.sb.all_mask,
    };
    /* Pass an empty root buffer so the builder allocates every CS chunk,
     * including the first, through alloc_clone_cs_buffer(). */

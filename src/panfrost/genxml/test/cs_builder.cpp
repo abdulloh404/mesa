@@ -26,6 +26,7 @@ CsBuilderTest::CsBuilderTest()
    struct cs_builder_conf conf = {
       .nr_registers = 96,
       .nr_kernel_registers = 4,
+      .avail_sb_slots = 0xff,
    };
    struct cs_buffer buffer = {
       .cpu = output,

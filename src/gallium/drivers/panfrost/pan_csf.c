@@ -292,6 +292,7 @@ csf_oom_handler_init(struct panfrost_context *ctx)
       .nr_kernel_registers = MAX2(csif_info->unpreserved_cs_reg_count, 4),
       .reg_perm = (dev->debug & PAN_DBG_CS) ? csf_reg_perm_cb : NULL,
       .ls_sb_slot = 0,
+      .avail_sb_slots = (uint16_t)BITFIELD_MASK(csif_info->scoreboard_slot_count),
    };
    cs_builder_init(&b, &conf, queue);
 
@@ -491,6 +492,7 @@ GENX(csf_init_batch)(struct panfrost_batch *batch)
       .cookie = batch,
       .reg_perm = (dev->debug & PAN_DBG_CS) ? csf_reg_perm_cb : NULL,
       .ls_sb_slot = 0,
+      .avail_sb_slots = (uint16_t)BITFIELD_MASK(csif_info->scoreboard_slot_count),
    };
 
    /* Setup the queue builder. Render batches need compute enabled for XFB. */
@@ -2051,6 +2053,7 @@ GENX(csf_init_context)(struct panfrost_context *ctx)
       .nr_registers = csif_info->cs_reg_count,
       .nr_kernel_registers = MAX2(csif_info->unpreserved_cs_reg_count, 4),
       .ls_sb_slot = 0,
+      .avail_sb_slots = (uint16_t)BITFIELD_MASK(csif_info->scoreboard_slot_count),
    };
    struct cs_builder b;
    cs_builder_init(&b, &bconf, init_buffer);

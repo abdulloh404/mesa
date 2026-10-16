@@ -860,6 +860,7 @@ init_cs_builders(struct panvk_cmd_buffer *cmdbuf)
          .alloc_buffer = alloc_cs_buffer,
          .cookie = cmdbuf,
          .ls_sb_slot = SB_ID(LS),
+         .avail_sb_slots = dev->csf.sb.all_mask,
       };
 
       if (PANVK_DEBUG(CS)) {

@@ -410,6 +410,7 @@ init_subqueue(struct panvk_gpu_queue *queue, enum panvk_subqueue_id subqueue)
       .nr_registers = csif_info->cs_reg_count,
       .nr_kernel_registers = MAX2(csif_info->unpreserved_cs_reg_count, 4),
       .ls_sb_slot = SB_ID(LS),
+      .avail_sb_slots = dev->csf.sb.all_mask,
    };
 
    cs_builder_init(&b, &conf, root_cs);
@@ -488,6 +489,7 @@ init_subqueue(struct panvk_gpu_queue *queue, enum panvk_subqueue_id subqueue)
       .nr_registers = csif_info->cs_reg_count,
       .nr_kernel_registers = MAX2(csif_info->unpreserved_cs_reg_count, 4),
       .ls_sb_slot = SB_ID(LS),
+      .avail_sb_slots = dev->csf.sb.all_mask,
    };
 
    assert(panvk_priv_mem_dev_addr(queue->tiler_heap.desc) != 0);

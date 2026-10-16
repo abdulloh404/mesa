@@ -191,6 +191,7 @@ generate_tiler_oom_handler(struct panvk_device *dev,
       .nr_kernel_registers = MAX2(csif_info->unpreserved_cs_reg_count, 4),
       .reg_perm = tiler_oom_reg_perm_cb,
       .ls_sb_slot = SB_ID(LS),
+      .avail_sb_slots = dev->csf.sb.all_mask,
    };
    cs_builder_init(&b, &conf, handler_mem);
 
