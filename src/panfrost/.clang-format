@@ -42,6 +42,7 @@ ForEachMacros: [
   'bi_foreach_ssa_src_rev',
   'bi_foreach_successor',
   'cs_case',
+  'cs_cond_prot_region',
   'cs_default',
   'cs_else',
   'cs_emit',

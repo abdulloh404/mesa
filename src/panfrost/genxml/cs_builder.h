@@ -221,6 +221,7 @@ struct cs_builder {
       /* Linked list of cs_maybe that were emitted inside the current stack */
       struct cs_maybe *pending_maybes;
       unsigned last_load_ip_target;
+      bool is_protm_region;
    } blocks;
 
    /* Move immediate instruction at the end of the last CS chunk that needs to
@@ -759,12 +760,65 @@ cs_end(struct cs_builder *b)
    memset(&b->cur_chunk, 0, sizeof(b->cur_chunk));
 }
 
+static inline bool
+cs_ins_allowed_in_protm(enum mali_cs_opcode opcode)
+{
+   switch (opcode) {
+   case MALI_CS_OPCODE_NOP:
+   case MALI_CS_OPCODE_MOVE48:
+   case MALI_CS_OPCODE_MOVE32:
+#if PAN_ARCH < 13
+   case MALI_CS_OPCODE_ADD_IMMEDIATE32:
+   case MALI_CS_OPCODE_ADD_IMMEDIATE64:
+   case MALI_CS_OPCODE_COMPARE_SELECT32:
+#else
+   case MALI_CS_OPCODE_ARITH_IMM32:
+   case MALI_CS_OPCODE_ARITH_IMM64:
+#endif
+   case MALI_CS_OPCODE_BRANCH:
+   case MALI_CS_OPCODE_CALL:
+   case MALI_CS_OPCODE_FLUSH_CACHE2:
+   case MALI_CS_OPCODE_LOAD_MULTIPLE:
+   case MALI_CS_OPCODE_STORE_MULTIPLE:
+   case MALI_CS_OPCODE_STORE_STATE:
+   case MALI_CS_OPCODE_RUN_COMPUTE:
+   case MALI_CS_OPCODE_RUN_COMPUTE_INDIRECT:
+#if PAN_ARCH >= 14
+   case MALI_CS_OPCODE_RUN_FRAGMENT2:
+#else
+   case MALI_CS_OPCODE_RUN_FRAGMENT:
+#endif
+   case MALI_CS_OPCODE_SET_SB_ENTRY:
+   case MALI_CS_OPCODE_WAIT:
+      return true;
+   default:
+      return false;
+   }
+}
+
+static inline void *
+cs_alloc_ins_checked(struct cs_builder *b, enum mali_cs_opcode opcode)
+{
+   assert(!b->blocks.is_protm_region || cs_ins_allowed_in_protm(opcode));
+   return cs_alloc_ins(b);
+}
+
+#define cs_opcode_from_type(T)                                                 \
+({                                                                             \
+   struct MALI_CS_##T _ins = {                                                 \
+      MALI_CS_##T##_header                                                     \
+   };                                                                          \
+   _ins.opcode;                                                                \
+})
+
 /*
  * Helper to emit a new instruction into the command queue. The allocation needs
  * to be separated out being pan_pack can evaluate its argument multiple times,
  * yet cs_alloc has side effects.
  */
-#define cs_emit(b, T, cfg) pan_cast_and_pack(cs_alloc_ins(b), CS_##T, cfg)
+#define cs_emit(b, T, cfg)                                                     \
+   pan_cast_and_pack(cs_alloc_ins_checked(b, cs_opcode_from_type(T)), CS_##T,  \
+                     cfg)
 
 /* Asynchronous operations take a mask of scoreboard slots to wait on
  * before executing the instruction, and signal a scoreboard slot when
@@ -2338,14 +2392,6 @@ cs_store_state(struct cs_builder *b, struct cs_index address, int offset,
 }
 
 static inline void
-cs_prot_region(struct cs_builder *b, unsigned size)
-{
-   cs_emit(b, PROT_REGION, I) {
-      I.size = size;
-   }
-}
-
-static inline void
 cs_run_compute_indirect(struct cs_builder *b, unsigned wg_per_task,
                         struct cs_shader_res_sel res_sel)
 {
@@ -2760,11 +2806,80 @@ cs_function_end(struct cs_builder *b,
         __tmp != NULL;                                                         \
         cs_function_end(__b, __function), __tmp = NULL)
 
+struct cs_prot_region {
+   struct cs_block block;
+   uint32_t instr_idx;
+};
+
+static inline struct cs_prot_region *
+cs_prot_region_start(struct cs_builder *b, struct cs_prot_region *protr)
+{
+   /* Wait before entering a protected region. */
+   cs_flush_stores(b);
+   cs_flush_loads(b);
+   cs_wait_slots(b, b->conf.avail_sb_slots);
+   cs_block_start(b, &protr->block);
+   b->blocks.is_protm_region = true;
+
+   /* Save and reserve the spot where we need to patch PROT_REGION */
+   protr->instr_idx = util_dynarray_num_elements(&b->blocks.instrs, uint64_t);
+   if (!util_dynarray_grow(&b->blocks.instrs, uint64_t, 1))
+      return NULL;
+
+   return protr;
+}
+
+static inline void
+cs_prot_region_end(struct cs_builder *b, struct cs_prot_region *protr)
+{
+   uint32_t end_idx;
+   uint32_t size;
+   uint64_t *instr_ptr;
+
+   /* Wait before exiting a protected region. */
+   cs_flush_stores(b);
+   cs_flush_loads(b);
+   cs_wait_slots(b, b->conf.avail_sb_slots);
+
+   /* Count the number of instructions added inside this prot region */
+   end_idx = util_dynarray_num_elements(&b->blocks.instrs, uint64_t);
+   size = end_idx - protr->instr_idx - 1;
+
+   /* Patch in the CS_PROT_REGION instruction with correct size */
+   instr_ptr =
+      util_dynarray_element(&b->blocks.instrs, uint64_t, protr->instr_idx);
+   pan_cast_and_pack(instr_ptr, CS_PROT_REGION, I) {
+      I.size = size * sizeof(uint64_t);
+   }
+
+   cs_block_end(b, &protr->block);
+   b->blocks.is_protm_region = false;
+}
+
+#define cs_cond_prot_region(__b, __cond)                                       \
+   for (struct cs_prot_region __protr_storage,                                 \
+        *__once = &__protr_storage,                                            \
+        *__protr = (__cond) ? cs_prot_region_start(__b, &__protr_storage)      \
+                            : NULL;                                            \
+        __once != NULL;                                                        \
+        (__cond) ? cs_prot_region_end(__b, __protr) : (void)0, __once = NULL)
+
 struct cs_tracing_ctx {
    bool enabled;
    struct cs_index ctx_reg;
    unsigned tracebuf_addr_offset;
 };
+
+static inline bool
+cs_can_trace(struct cs_builder *b, const struct cs_tracing_ctx *ctx)
+{
+   /* We currently also disable tracing if called from within a protm region.
+    * Technically it is possible to trace these RUN_XXX as well, but it
+    * would require the preamble to be emitted outside of the prot region.
+    * This would require some non-trivial redesign.
+    */
+   return ctx->enabled && !b->blocks.is_protm_region;
+}
 
 static inline void
 cs_trace_preamble(struct cs_builder *b, const struct cs_tracing_ctx *ctx,
@@ -2846,7 +2961,7 @@ cs_trace_run_fragment(struct cs_builder *b, const struct cs_tracing_ctx *ctx,
                       struct cs_index scratch_regs, bool enable_tem,
                       enum mali_tile_render_order tile_order)
 {
-   if (likely(!ctx->enabled)) {
+   if (likely(!cs_can_trace(b, ctx))) {
       cs_run_fragment(b, enable_tem, tile_order);
       return;
    }
@@ -2894,7 +3009,7 @@ cs_trace_run_fullscreen(struct cs_builder *b, const struct cs_tracing_ctx *ctx,
                         struct cs_index scratch_regs, uint32_t flags_override,
                         struct cs_index dcd)
 {
-   if (likely(!ctx->enabled)) {
+   if (likely(!cs_can_trace(b, ctx))) {
       cs_run_fullscreen(b, flags_override, dcd);
       return;
    }
@@ -2946,7 +3061,7 @@ cs_trace_run_idvs2(struct cs_builder *b, const struct cs_tracing_ctx *ctx,
                    bool malloc_enable, struct cs_index draw_id,
                    enum mali_idvs_shading_mode vertex_shading_mode)
 {
-   if (likely(!ctx->enabled)) {
+   if (likely(!cs_can_trace(b, ctx))) {
       cs_run_idvs2(b, flags_override, malloc_enable, draw_id,
                    vertex_shading_mode);
       return;
@@ -2988,7 +3103,7 @@ cs_trace_run_idvs(struct cs_builder *b, const struct cs_tracing_ctx *ctx,
                   bool malloc_enable, struct cs_shader_res_sel varying_sel,
                   struct cs_shader_res_sel frag_sel, struct cs_index draw_id)
 {
-   if (likely(!ctx->enabled)) {
+   if (likely(!cs_can_trace(b, ctx))) {
       cs_run_idvs(b, flags_override, malloc_enable, varying_sel, frag_sel,
                   draw_id);
       return;
@@ -3030,7 +3145,7 @@ cs_trace_run_compute(struct cs_builder *b, const struct cs_tracing_ctx *ctx,
                      enum mali_task_axis task_axis,
                      struct cs_shader_res_sel res_sel)
 {
-   if (likely(!ctx->enabled)) {
+   if (likely(!cs_can_trace(b, ctx))) {
       cs_run_compute(b, task_increment, task_axis, res_sel);
       return;
    }
@@ -3061,7 +3176,7 @@ cs_trace_run_compute_indirect(struct cs_builder *b,
                               unsigned wg_per_task,
                               struct cs_shader_res_sel res_sel)
 {
-   if (likely(!ctx->enabled)) {
+   if (likely(!cs_can_trace(b, ctx))) {
       cs_run_compute_indirect(b, wg_per_task, res_sel);
       return;
    }
