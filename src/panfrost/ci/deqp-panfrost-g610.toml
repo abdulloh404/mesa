@@ -19,7 +19,7 @@ deqp_args = [
 ]
 include = [ "builtin_functions.precision" ]
 
-# B
+# D
 [[deqp]]
 deqp = "/deqp-gles/modules/gles3/deqp-gles3"
 caselists = ["/deqp-gles/mustpass/gles3-main.txt"]
@@ -29,9 +29,10 @@ deqp_args = [
     "--deqp-gl-config-name=rgba8888d24s8ms0",
 ]
 include = [ "builtin_functions.precision" ]
-prefix = "nocrc-"
+prefix = "stage-"
 [deqp.env]
-PAN_MESA_DEBUG = "nocrc"
+PAN_AFBC_MIN16 = "1"
+PAN_FORCE_STAGING = "1"
 
 [[deqp]]
 deqp = "/deqp-gles/modules/gles31/deqp-gles31"
@@ -42,9 +43,10 @@ deqp_args = [
     "--deqp-gl-config-name=rgba8888d24s8ms0",
 ]
 include = [ "builtin_functions.precision" ]
-prefix = "nocrc-"
+prefix = "stage-"
 [deqp.env]
-PAN_MESA_DEBUG = "nocrc"
+PAN_AFBC_MIN16 = "1"
+PAN_FORCE_STAGING = "1"
 
 # C
 [[deqp]]

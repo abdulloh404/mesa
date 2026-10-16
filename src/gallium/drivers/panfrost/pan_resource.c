@@ -1580,7 +1580,8 @@ panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
 
    /* We don't have s/w routines for AFBC/AFRC, so use a staging texture */
    if (drm_is_afbc(rsrc->modifier) ||
-       drm_is_afrc(rsrc->modifier)) {
+       drm_is_afrc(rsrc->modifier) ||
+       (os_get_option("PAN_FORCE_STAGING") && resource->target != PIPE_BUFFER)) {
       struct panfrost_resource *staging =
          pan_alloc_staging(ctx, rsrc, level, box);
       assert(staging);
