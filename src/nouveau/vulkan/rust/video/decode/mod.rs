@@ -4,6 +4,7 @@
 use crate::ffi;
 use crate::video::catch_panic;
 use crate::video::cmd_buffer::nv_push_append;
+use crate::video::cmd_buffer::CmdBufferExt;
 use crate::Result;
 use nv_push_rs;
 use nvidia_headers::classes::cl906f::mthd as cl906f;
@@ -100,32 +101,63 @@ pub extern "C" fn nvk_cmd_buffer_begin_video_decode(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn nvk_video_cmd_begin_video_coding_khr(
-    cmd: &mut ffi::nvk_cmd_buffer,
-    begin_info: &ffi::VkVideoBeginCodingInfoKHR,
-) -> ffi::VkResult {
-    catch_panic(|| {
+pub extern "C" fn nvk_CmdBeginVideoCodingKHR(
+    commandBuffer: ffi::VkCommandBuffer,
+    pBeginInfo: &ffi::VkVideoBeginCodingInfoKHR,
+) {
+    // SAFETY: the command buffer is valid and externally synchronized for
+    // the call, and the session and parameters handles of a valid begin info
+    // name valid objects, or none for the parameters.
+    let cmd = unsafe { &mut *ffi::nvk_cmd_buffer_from_handle(commandBuffer) };
+    cmd.state.video = unsafe {
+        ffi::nvk_video_state {
+            vid: ffi::nvk_video_session_from_handle(pBeginInfo.videoSession),
+            params: ffi::vk_video_session_parameters_from_handle(
+                pBeginInfo.videoSessionParameters,
+            ),
+        }
+    };
+
+    let result = catch_panic(|| {
         let session = to_session(cmd);
 
-        session.decoder.begin(cmd, &begin_info);
-        ffi::VK_SUCCESS
-    })
-    .unwrap_or(ffi::VK_ERROR_UNKNOWN)
+        session.decoder.begin(cmd, pBeginInfo);
+    });
+    if result.is_none() {
+        cmd.set_error(ffi::VK_ERROR_UNKNOWN);
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn nvk_video_cmd_decode_video_khr(
-    cmd: &mut ffi::nvk_cmd_buffer,
-    frame_info: &ffi::VkVideoDecodeInfoKHR,
-) -> ffi::VkResult {
-    catch_panic(|| {
+pub extern "C" fn nvk_CmdControlVideoCodingKHR(
+    _commandBuffer: ffi::VkCommandBuffer,
+    _pCodingControlInfo: &ffi::VkVideoCodingControlInfoKHR,
+) {
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nvk_CmdEndVideoCodingKHR(
+    _commandBuffer: ffi::VkCommandBuffer,
+    _pEndCodingInfo: &ffi::VkVideoEndCodingInfoKHR,
+) {
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nvk_CmdDecodeVideoKHR(
+    commandBuffer: ffi::VkCommandBuffer,
+    pDecodeInfo: &ffi::VkVideoDecodeInfoKHR,
+) {
+    // SAFETY: the command buffer is valid and externally synchronized for
+    // the call.
+    let cmd = unsafe { &mut *ffi::nvk_cmd_buffer_from_handle(commandBuffer) };
+
+    let result = catch_panic(|| {
         let session = to_session(cmd);
 
-        session
-            .decoder
-            .decode(cmd, &frame_info)
-            .err()
-            .unwrap_or(ffi::VK_SUCCESS)
+        session.decoder.decode(cmd, pDecodeInfo)
     })
-    .unwrap_or(ffi::VK_ERROR_UNKNOWN)
+    .unwrap_or(Err(ffi::VK_ERROR_UNKNOWN));
+    if let Err(error) = result {
+        cmd.set_error(error);
+    }
 }

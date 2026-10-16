@@ -9,6 +9,7 @@ use nv_push_rs::Push;
 use crate::ffi;
 use crate::video::GpuAddr;
 use crate::Result;
+use crate::VkError;
 
 /// Appends `push` to `p`. The caller reserves `push.len()` dwords first.
 pub(crate) fn nv_push_append(p: &mut ffi::nv_push, push: Push) {
@@ -60,7 +61,7 @@ impl Upload<'_> {
     }
 }
 
-/// Upload and push helpers on the command buffer of a video command.
+/// Upload, push and error helpers on the command buffer of a video command.
 pub(crate) trait CmdBufferExt {
     /// Suballocates `len` bytes of upload heap.
     fn upload(&mut self, len: u32) -> Result<Upload<'_>>;
@@ -80,6 +81,10 @@ pub(crate) trait CmdBufferExt {
 
     /// Appends `push` to the command buffer.
     fn push(&mut self, push: Push);
+
+    /// Records `error` as the command buffer's error, as
+    /// `vk_command_buffer_set_error()` does.
+    fn set_error(&mut self, error: VkError);
 }
 
 impl CmdBufferExt for ffi::nvk_cmd_buffer {
@@ -111,5 +116,18 @@ impl CmdBufferExt for ffi::nvk_cmd_buffer {
         // SAFETY: nvk_cmd_buffer_push() returns the command buffer's push,
         // with `push.len()` dwords reserved.
         nv_push_append(unsafe { &mut *p }, push);
+    }
+
+    fn set_error(&mut self, error: VkError) {
+        // SAFETY: the command buffer is externally synchronized for the call,
+        // and the file name is NUL-terminated.
+        unsafe {
+            ffi::__vk_command_buffer_set_error(
+                &mut self.vk,
+                error,
+                concat!(file!(), "\0").as_ptr().cast(),
+                line!().try_into().unwrap(),
+            )
+        };
     }
 }
