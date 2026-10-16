@@ -12,57 +12,6 @@
 #include "nvk_entrypoints.h"
 
 VKAPI_ATTR VkResult VKAPI_CALL
-nvk_GetVideoSessionMemoryRequirementsKHR(VkDevice _device,
-   VkVideoSessionKHR videoSession,
-   uint32_t *pMemoryRequirementsCount,
-   VkVideoSessionMemoryRequirementsKHR *pMemoryRequirements)
-{
-   VK_FROM_HANDLE(nvk_device, dev, _device);
-   VK_FROM_HANDLE(nvk_video_session, vid, videoSession);
-   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
-   const uint32_t memory_type_bits = BITFIELD_MASK(pdev->mem_type_count);
-
-   VK_OUTARRAY_MAKE_TYPED(VkVideoSessionMemoryRequirementsKHR, out,
-                          pMemoryRequirements, pMemoryRequirementsCount);
-
-   for (unsigned i = 0; i < ARRAY_SIZE(vid->mems); i++) {
-      if (vid->mems[i].size_B == 0)
-         continue;
-
-      vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, m) {
-         m->memoryBindIndex = i;
-         m->memoryRequirements.size = vid->mems[i].size_B;
-         m->memoryRequirements.alignment = vid->mems[i].align_B;
-         m->memoryRequirements.memoryTypeBits = memory_type_bits;
-      }
-   }
-
-   return vk_outarray_status(&out);
-}
-
-VKAPI_ATTR VkResult VKAPI_CALL
-nvk_BindVideoSessionMemoryKHR(VkDevice _device,
-   VkVideoSessionKHR videoSession,
-   uint32_t videoSessionBindMemoryCount,
-   const VkBindVideoSessionMemoryInfoKHR *pBindSessionMemoryInfos)
-{
-   VK_FROM_HANDLE(nvk_video_session, vid, videoSession);
-
-   for (unsigned i = 0; i < videoSessionBindMemoryCount; i++) {
-      const VkBindVideoSessionMemoryInfoKHR *info = &pBindSessionMemoryInfos[i];
-      VK_FROM_HANDLE(nvk_device_memory, mem, info->memory);
-
-      assert(info->memoryBindIndex < ARRAY_SIZE(vid->mems));
-      if (info->memoryBindIndex >= ARRAY_SIZE(vid->mems))
-         continue;
-
-      vid->mems[info->memoryBindIndex].addr =
-         mem->mem->va->addr + info->memoryOffset;
-   }
-   return VK_SUCCESS;
-}
-
-VKAPI_ATTR VkResult VKAPI_CALL
 nvk_GetPhysicalDeviceVideoCapabilitiesKHR(VkPhysicalDevice physicalDevice,
                                           const VkVideoProfileInfoKHR *pVideoProfile,
                                           VkVideoCapabilitiesKHR *pCapabilities)

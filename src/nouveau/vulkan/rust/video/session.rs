@@ -3,6 +3,9 @@
 
 use std::ptr::NonNull;
 
+use nvk_video_vk_rs::slice_from_vk;
+use nvk_video_vk_rs::OutArray;
+
 use crate::ffi;
 use crate::video::alloc::Alloc;
 use crate::video::catch_panic;
@@ -121,6 +124,94 @@ pub extern "C" fn nvk_DestroyVideoSessionKHR(
         ffi::vk_video_session_finish(&raw mut (*vid.as_ptr()).vk);
         drop(Alloc::from_raw(dev, pAllocator, vid));
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nvk_GetVideoSessionMemoryRequirementsKHR(
+    device: ffi::VkDevice,
+    videoSession: ffi::VkVideoSessionKHR,
+    pMemoryRequirementsCount: &mut u32,
+    pMemoryRequirements: *mut ffi::VkVideoSessionMemoryRequirementsKHR,
+) -> ffi::VkResult {
+    // SAFETY: the device and the session are valid for the call, and the
+    // memory sizes do not change after creation.
+    let (pdev, mems) = unsafe {
+        let dev = ffi::nvk_device_from_handle(device);
+        let vid = ffi::nvk_video_session_from_handle(videoSession);
+        (
+            &*ffi::nvk_device_physical(dev),
+            &(*vid.cast::<Session>()).mems,
+        )
+    };
+    let mem_type_bits =
+        u32::try_from((1_u64 << pdev.mem_type_count) - 1).unwrap();
+
+    catch_panic(|| {
+        // SAFETY: the count is valid, and the array is NULL or holds
+        // `*pMemoryRequirementsCount` elements, per the valid usage.
+        let mut out = unsafe {
+            OutArray::new(pMemoryRequirementsCount, pMemoryRequirements)
+        };
+        for (i, mem) in mems.iter().enumerate() {
+            if mem.size_B == 0 {
+                continue;
+            }
+            out.append(|m| {
+                m.memoryBindIndex = i.try_into().unwrap();
+                m.memoryRequirements.size = mem.size_B;
+                m.memoryRequirements.alignment = mem.align_B.into();
+                m.memoryRequirements.memoryTypeBits = mem_type_bits;
+            });
+        }
+        out.status()
+    })
+    .unwrap_or(ffi::VK_ERROR_UNKNOWN)
+}
+
+/// The GPU address of `offset` into `memory`.
+fn memory_address(
+    memory: ffi::VkDeviceMemory,
+    offset: ffi::VkDeviceSize,
+) -> GpuAddr {
+    // SAFETY: the memory object is valid for the call, and its BO and VA
+    // live as long as it does.
+    let addr = unsafe {
+        let mem = &*ffi::nvk_device_memory_from_handle(memory);
+        (*(*mem.mem).va).addr
+    };
+    GpuAddr(addr + offset)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nvk_BindVideoSessionMemoryKHR(
+    _device: ffi::VkDevice,
+    videoSession: ffi::VkVideoSessionKHR,
+    videoSessionBindMemoryCount: u32,
+    pBindSessionMemoryInfos: *const ffi::VkBindVideoSessionMemoryInfoKHR,
+) -> ffi::VkResult {
+    // SAFETY: the session is valid and externally synchronized for the
+    // call, and the bind infos are `videoSessionBindMemoryCount` valid
+    // structs.
+    let (mems, infos) = unsafe {
+        let vid = ffi::nvk_video_session_from_handle(videoSession);
+        (
+            &mut (*vid.cast::<Session>()).mems,
+            slice_from_vk(pBindSessionMemoryInfos, videoSessionBindMemoryCount),
+        )
+    };
+
+    catch_panic(|| {
+        for info in infos {
+            let idx = usize::try_from(info.memoryBindIndex).unwrap();
+            debug_assert!(idx < mems.len());
+            let Some(mem) = mems.get_mut(idx) else {
+                continue;
+            };
+            mem.addr = memory_address(info.memory, info.memoryOffset).0;
+        }
+        ffi::VK_SUCCESS
+    })
+    .unwrap_or(ffi::VK_ERROR_UNKNOWN)
 }
 
 /// The video session bound to `cmd`, valid while `cmd` records.

@@ -4,7 +4,10 @@
 use std::marker::PhantomData;
 
 use nvk_bindings_rs::VkBaseInStructure;
+use nvk_bindings_rs::VkResult;
 use nvk_bindings_rs::VkStructureType;
+use nvk_bindings_rs::VK_INCOMPLETE;
+use nvk_bindings_rs::VK_SUCCESS;
 
 /// A Vulkan struct that starts with an `sType`/`pNext` header.
 ///
@@ -70,4 +73,61 @@ pub unsafe fn slice_from_vk<'a, T>(ptr: *const T, count: u32) -> &'a [T] {
     assert!(!ptr.is_null());
     // SAFETY: per this function's contract.
     unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
+/// The count and array of a Vulkan query that returns an array, as
+/// `vk_outarray` does in C.
+///
+/// `*count` is the number of elements filled so far, and never exceeds the
+/// capacity the application passed. With a NULL array, nothing is written
+/// and `*count` counts every element appended.
+pub struct OutArray<'a, T> {
+    data: Option<&'a mut [T]>,
+    count: &'a mut u32,
+    wanted: u32,
+}
+
+impl<'a, T> OutArray<'a, T> {
+    /// # Safety
+    ///
+    /// When `data` is not NULL, it must point to `*count` valid `T`s that
+    /// stay valid for `'a`.
+    pub unsafe fn new(count: &'a mut u32, data: *mut T) -> Self {
+        let data = if data.is_null() {
+            None
+        } else {
+            let len = usize::try_from(*count).unwrap();
+            // SAFETY: per this function's contract.
+            Some(unsafe { std::slice::from_raw_parts_mut(data, len) })
+        };
+        *count = 0;
+        Self {
+            data,
+            count,
+            wanted: 0,
+        }
+    }
+
+    /// Appends an element, set by `f`, if there is room for it.
+    pub fn append(&mut self, f: impl FnOnce(&mut T)) {
+        self.wanted += 1;
+        let Some(data) = &mut self.data else {
+            *self.count += 1;
+            return;
+        };
+        if let Some(elem) = data.get_mut(usize::try_from(*self.count).unwrap())
+        {
+            f(elem);
+            *self.count += 1;
+        }
+    }
+
+    /// `VK_INCOMPLETE` if some elements did not fit, else `VK_SUCCESS`.
+    pub fn status(&self) -> VkResult {
+        if *self.count < self.wanted {
+            VK_INCOMPLETE
+        } else {
+            VK_SUCCESS
+        }
+    }
 }
