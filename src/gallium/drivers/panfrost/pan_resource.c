@@ -614,6 +614,8 @@ panfrost_should_afbc(struct panfrost_device *dev,
    /* For one tile, AFBC is a loss compared to u-interleaved */
    if (pres->base.width0 <= 16 && pres->base.height0 <= 16)
       return false;
+   if (os_get_option("PAN_AFBC_MIN16") && (pres->base.width0 < 16 || pres->base.height0 < 16))
+      return false;
 
    /* AFBC headers point to their tile with a 32-bit offset, so we can't
     * have a body size that's bigger than UINT32_MAX. */
