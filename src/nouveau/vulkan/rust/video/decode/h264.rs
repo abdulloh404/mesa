@@ -69,13 +69,23 @@ struct FrameData {
 ///
 /// coloc and mbhist are multiples of 256 bytes, and history of 512 bytes.
 #[derive(Debug, Clone, Copy)]
-struct MemSizes {
+pub(crate) struct MemSizes {
     coloc: u32,
     mbhist: u32,
     history: u32,
 }
 
 impl MemSizes {
+    /// The worst case for session `vk`: pictures of its largest coded
+    /// extent, with every reference picture in the DPB.
+    pub(crate) fn for_session(vk: &ffi::vk_video_session) -> Self {
+        Self::new(
+            vk.max_coded.width / 16,
+            vk.max_coded.height / 16,
+            vk.max_active_ref_pics + 1,
+        )
+    }
+
     /// The sizes for pictures of `width_in_mbs` by `height_in_map_units`,
     /// with `refs_plus_current` pictures in the DPB, counting the one being
     /// decoded.
@@ -96,16 +106,15 @@ impl MemSizes {
         }
     }
 
-    #[expect(dead_code)]
-    fn coloc(&self) -> u32 {
+    pub(crate) fn coloc(&self) -> u32 {
         self.coloc
     }
 
-    fn mbhist(&self) -> u32 {
+    pub(crate) fn mbhist(&self) -> u32 {
         self.mbhist
     }
 
-    fn history(&self) -> u32 {
+    pub(crate) fn history(&self) -> u32 {
         self.history
     }
 }
@@ -122,7 +131,7 @@ fn i32_to_bits(v: i32) -> u32 {
     v as u32
 }
 
-/// Session data stored in opaque `nvk_video_session::rust` pointer.
+/// The H.264 decoder state of a session.
 #[derive(Default, Debug)]
 pub(crate) struct Decoder {
     /// Data associated with each DPB picture (image view + array layer).

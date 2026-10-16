@@ -17,6 +17,7 @@ struct nvk_vid_mem {
    uint64_t addr;
 };
 
+/** The start of the Session object in rust/video/session.rs */
 struct nvk_video_session {
    /** The parent object */
    struct vk_video_session vk;
@@ -26,8 +27,6 @@ struct nvk_video_session {
     * from codec parameters.
     */
    struct nvk_vid_mem mems[3];
-   /** Opaque pointer to data managed by the Rust side. */
-   void *rust;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(nvk_video_session, vk.base, VkVideoSessionKHR,

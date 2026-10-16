@@ -1,9 +1,6 @@
 // Copyright © 2026 Collabora, Ltd.
 // SPDX-License-Identifier: MIT
 
-// Unused until the session object moves to Rust.
-#![expect(dead_code)]
-
 use std::ptr::NonNull;
 
 use crate::ffi;
