@@ -15,7 +15,6 @@ use nvk_video_vk_rs::*;
 
 use crate::ffi;
 use crate::ffi::StdVideoDecodeH264PictureInfo;
-use crate::ffi::StdVideoH264SequenceParameterSet;
 use crate::ffi::VkVideoBeginCodingInfoKHR;
 use crate::ffi::_nvdec_h264_pic_s;
 use crate::ffi::nvk_cmd_buffer;
@@ -66,23 +65,49 @@ struct FrameData {
     picture_ty: PictureType,
 }
 
-fn compute_opaque_buffer_sizes(
-    sps: &StdVideoH264SequenceParameterSet,
-) -> (u32, u32, u32) {
-    let pic_height_in_map_units = sps.pic_height_in_map_units_minus1 + 1;
-    let pic_width_in_mbs = sps.pic_width_in_mbs_minus1 + 1;
-    let max_num_ref_frames = sps.max_num_ref_frames + 1;
+/// The sizes of the session's coloc, mbhist and history buffers, in bytes.
+///
+/// coloc and mbhist are multiples of 256 bytes, and history of 512 bytes.
+#[derive(Debug, Clone, Copy)]
+struct MemSizes {
+    coloc: u32,
+    mbhist: u32,
+    history: u32,
+}
 
-    let mut coloc_size = align_u32(
-        align_u32(pic_height_in_map_units, 2) * pic_width_in_mbs * 64 - 63,
-        0x100,
-    );
-    coloc_size *= u32::from(max_num_ref_frames);
+impl MemSizes {
+    /// The sizes for pictures of `width_in_mbs` by `height_in_map_units`,
+    /// with `refs_plus_current` pictures in the DPB, counting the one being
+    /// decoded.
+    fn new(
+        width_in_mbs: u32,
+        height_in_map_units: u32,
+        refs_plus_current: u32,
+    ) -> Self {
+        let coloc = align_u32(
+            align_u32(height_in_map_units, 2) * width_in_mbs * 64 - 63,
+            0x100,
+        ) * refs_plus_current;
 
-    let mbhist_size = align_u32(pic_width_in_mbs * 104, 0x100);
-    let history_size = align_u32(pic_width_in_mbs * 0x300, 0x200);
+        Self {
+            coloc,
+            mbhist: align_u32(width_in_mbs * 104, 0x100),
+            history: align_u32(width_in_mbs * 0x300, 0x200),
+        }
+    }
 
-    (coloc_size, mbhist_size, history_size)
+    #[expect(dead_code)]
+    fn coloc(&self) -> u32 {
+        self.coloc
+    }
+
+    fn mbhist(&self) -> u32 {
+        self.mbhist
+    }
+
+    fn history(&self) -> u32 {
+        self.history
+    }
 }
 
 static EOS_ARRAY: [u8; 16] = [
@@ -377,8 +402,11 @@ impl VideoDecoder for Decoder {
         let (sps, pps) = h264_parameters(cmd, frame_info, h264_pic_info);
 
         // I do not know why the size of the coloc buffer is not passed to the hardware.
-        let (_coloc_size, mbhist_size, history_size) =
-            compute_opaque_buffer_sizes(&sps);
+        let mem_sizes = MemSizes::new(
+            sps.pic_width_in_mbs_minus1 + 1,
+            sps.pic_height_in_map_units_minus1 + 1,
+            u32::from(sps.max_num_ref_frames) + 1,
+        );
 
         let dst_pic = Picture::new(&frame_info.dstPictureResource);
 
@@ -395,7 +423,7 @@ impl VideoDecoder for Decoder {
         nvh264.stream_len = u32::try_from(frame_info.srcBufferRange).unwrap()
             + u32::try_from(std::mem::size_of_val(&EOS_ARRAY)).unwrap();
 
-        nvh264.mbhist_buffer_size = mbhist_size;
+        nvh264.mbhist_buffer_size = mem_sizes.mbhist();
         nvh264.log2_max_pic_order_cnt_lsb_minus4 =
             sps.log2_max_pic_order_cnt_lsb_minus4.into();
         nvh264.delta_pic_order_always_zero_flag = sps
@@ -448,8 +476,8 @@ impl VideoDecoder for Decoder {
         assert!(nvh264.pitch_chroma % 2 == 0);
         nvh264.chroma_bot_offset = nvh264.pitch_chroma / 2;
 
-        assert!(history_size & 0xff == 0);
-        nvh264.HistBufferSize = history_size >> 8;
+        assert!(mem_sizes.history() & 0xff == 0);
+        nvh264.HistBufferSize = mem_sizes.history() >> 8;
 
         let is_field = std_pic_info.flags.field_pic_flag() != 0;
         let mbaff_frame_flag = sps.flags.mb_adaptive_frame_field_flag() != 0;
