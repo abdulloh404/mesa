@@ -753,14 +753,11 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
 
    /* Extend lifetimes of vars in loops. */
    pco_foreach_loop_in_func (loop, func) {
-      pco_block *prologue_block =
-         pco_cf_node_as_block(pco_cf_node_head(&loop->prologue));
+      pco_block *prologue_block = pco_entry_block(&loop->cf_node);
+      pco_block *epilogue_block = pco_exit_block(&loop->cf_node);
 
-      pco_block *epilogue_block =
-         pco_cf_node_as_block(pco_cf_node_tail(&loop->epilogue));
-
-      unsigned loop_start_index = pco_first_instr(prologue_block)->index;
-      unsigned loop_end_index = pco_last_instr(epilogue_block)->index;
+      unsigned loop_start_index = pco_last_instr(prologue_block)->index;
+      unsigned loop_end_index = pco_first_instr(epilogue_block)->index;
 
       /* If a var is defined before a loop and stops being used during it,
        * extend its lifetime to the end of the loop.
