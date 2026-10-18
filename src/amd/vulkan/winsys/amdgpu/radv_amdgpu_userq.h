@@ -47,10 +47,14 @@ struct radv_amdgpu_userq {
       struct radv_amdgpu_userq_compute_data compute_data;
       struct radv_amdgpu_userq_sdma_data sdma_data;
    };
+
+   /* Used in userq job log thread to print debug data. */
+   int queue_index;
+   char name[8];
 };
 
 bool radv_amdgpu_userq_init(struct radeon_winsys *ws, struct radv_amdgpu_userq *userq, enum amd_ip_type ip_type,
-                            uint32_t amdgpu_priority);
+                            uint32_t amdgpu_priority, int queue_index);
 void radv_amdgpu_userq_deinit(struct radeon_winsys *ws, struct radv_amdgpu_userq *userq);
 
 #ifdef __cplusplus

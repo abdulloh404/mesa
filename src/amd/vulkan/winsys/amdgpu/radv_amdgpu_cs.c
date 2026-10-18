@@ -13,6 +13,7 @@
 
 #include "util/detect_os.h"
 #include "util/hash_table.h"
+#include "util/log.h"
 #include "util/os_time.h"
 #include "util/stack_array.h"
 #include "util/u_memory.h"
@@ -1535,6 +1536,49 @@ radv_amdgpu_winsys_cs_annotate(struct ac_cmdbuf *_cs, const char *annotation)
    }
 }
 
+static void *
+userq_log_thread(void *data)
+{
+   struct radv_amdgpu_ctx *ctx = data;
+   struct radv_amdgpu_userq *userq;
+
+   while (ctx->userq_log) {
+      os_time_sleep(1000 * 700);
+      for (unsigned i = 0; i < AMDGPU_HW_IP_NUM; i++) {
+         for (unsigned j = 0; j < MAX_RINGS_PER_TYPE; j++) {
+            userq = &ctx->userq[i][j];
+            if (userq->base.userq_handle) {
+               uint64_t last_submitted_job = *userq->base.wptr_bo_map;
+               uint64_t last_completed_job = ac_userq_dw_to_native_unit(&userq->base, *userq->base.user_fence_ptr);
+               uint64_t last_write_data_pkt_dbg_count = *userq->base.write_data_pkt_dbg_count_ptr;
+
+               if (userq->base.last_submitted_job != last_submitted_job ||
+                   userq->base.last_completed_job != last_completed_job ||
+                   userq->base.last_write_data_pkt_dbg_count != last_write_data_pkt_dbg_count) {
+                  mesa_logi("radv_amdgpu: uq_log: %s,%d:  submitted_job=%llx  completed_job=%llx"
+                            " write_data_pkt_dbg_count=%llx\n",
+                            userq->name, userq->queue_index, (long long)last_submitted_job,
+                            (long long)last_completed_job, (long long)last_write_data_pkt_dbg_count);
+                  userq->base.last_submitted_job = last_submitted_job;
+                  userq->base.last_completed_job = last_completed_job;
+                  userq->base.last_write_data_pkt_dbg_count = last_write_data_pkt_dbg_count;
+               }
+            }
+         }
+      }
+   }
+
+   return NULL;
+}
+
+static void
+amdgpu_userq_start_log_thread(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_ctx *ctx)
+{
+   ctx->userq_log = ws->userq_log;
+   if (ctx->userq_log)
+      pthread_create(&ctx->userq_log_thread, NULL, userq_log_thread, ctx);
+}
+
 static VkResult
 radv_amdgpu_ctx_create(struct radeon_winsys *_ws, enum radeon_ctx_priority priority, struct radeon_winsys_ctx **rctx)
 {
@@ -1598,6 +1642,7 @@ radv_amdgpu_ctx_userq_ctx_create(struct radeon_winsys *_ws, struct radeon_winsys
    }
 
    *rctx = (struct radeon_winsys_ctx *)ctx;
+   amdgpu_userq_start_log_thread(ws, ctx);
    return VK_SUCCESS;
 
    FREE(ctx);
@@ -1608,6 +1653,11 @@ static void
 radv_amdgpu_ctx_destroy(struct radeon_winsys_ctx *rwctx)
 {
    struct radv_amdgpu_ctx *ctx = (struct radv_amdgpu_ctx *)rwctx;
+
+   if (ctx->userq_log) {
+      ctx->userq_log = false;
+      pthread_join(ctx->userq_log_thread, NULL);
+   }
 
    for (unsigned ip = 0; ip <= AMDGPU_HW_IP_NUM; ++ip) {
       for (unsigned ring = 0; ring < MAX_RINGS_PER_TYPE; ++ring) {
@@ -1732,7 +1782,7 @@ radv_amdgpu_ctx_userq_create(struct radeon_winsys_ctx *rwctx, enum amd_ip_type i
 
    assert(ctx->ws->info.userq_ip_mask & BITFIELD_BIT(ip_type));
    return radv_amdgpu_userq_init(&ctx->ws->base, &ctx->userq[ip_type][queue_index], ip_type,
-                                 radeon_to_amdgpu_priority(priority));
+                                 radeon_to_amdgpu_priority(priority), queue_index);
 }
 
 static void *
@@ -1927,7 +1977,19 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
       result = VK_ERROR_DEVICE_LOST;
    }
 
-   ac_add_userq_packets(&ctx->ws->info, false, &userq->base, userq_wait_data.num_fences, fence_info,
+   if (ctx->ws->userq_log) {
+      for (unsigned i = 0; i < userq_wait_data.num_fences; i++) {
+         /* The uq_va memory is allocated in kernel from a memory chunk. This memory chunk is
+          * mapped to same address for all process/apps. Once uq_va is guess mapped to a
+          * given queue, cross process/queue fence dependency can be analyzed.
+          */
+         mesa_logi("radv_amdgpu: uq_log: %s,%d:  num_wait_fences=%d  uq_va=%llx  job=%llx\n", userq->name,
+                   userq->queue_index, userq_wait_data.num_fences, (long long)fence_info[i].va,
+                   (long long)fence_info[i].value);
+      }
+   }
+
+   ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->base, userq_wait_data.num_fences, fence_info,
                         request->number_of_ibs, request->ibs);
    struct drm_amdgpu_userq_signal userq_signal_data = {
       .queue_id = userq->base.userq_handle,
@@ -1963,6 +2025,10 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
       fprintf(stderr, "radv/amdgpu: userq signal fence ioctl failed\n");
       result = VK_ERROR_DEVICE_LOST;
    }
+
+   if (ctx->ws->userq_log)
+      mesa_logi("amdgpu: uq_log: %s,%d:  submitted_job=%llx\n", userq->name, userq->queue_index,
+                (long long)*userq->base.wptr_bo_map);
 
    request->seq_no = userq->base.user_fence_seq_num;
    return result;

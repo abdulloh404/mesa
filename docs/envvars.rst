@@ -1635,6 +1635,8 @@ RADV driver environment variables
       between devices
    ``noheap``
       disable VK_EXT_descriptor_heap
+   ``userqlog``
+      Print submitted, completed... job info logs for userqueues.
 
 .. envvar:: RADV_QUEUE_DISABLE
 

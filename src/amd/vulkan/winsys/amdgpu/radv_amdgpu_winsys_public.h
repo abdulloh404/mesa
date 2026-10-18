@@ -33,6 +33,7 @@ struct radv_amdgpu_winsys_options {
    bool debug_vm;
    bool dump_ibs;
    bool dump_bo_history;
+   bool userq_log;
 
    /* Memory placement */
    bool gtt_spill;

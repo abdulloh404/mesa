@@ -78,6 +78,8 @@ struct radv_amdgpu_winsys {
       struct radeon_winsys_bo *bo;
       simple_mtx_t lock;
    } null_prt_bug;
+
+   bool userq_log;
 };
 
 static inline struct radv_amdgpu_winsys *

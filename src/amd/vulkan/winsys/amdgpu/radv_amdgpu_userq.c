@@ -106,7 +106,7 @@ amdgpu_to_userq_priority(uint32_t amdgpu_priority)
 
 bool
 radv_amdgpu_userq_init(struct radeon_winsys *_ws, struct radv_amdgpu_userq *userq, enum amd_ip_type ip_type,
-                       uint32_t amdgpu_priority)
+                       uint32_t amdgpu_priority, int queue_index)
 {
    struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
 
@@ -122,6 +122,7 @@ radv_amdgpu_userq_init(struct radeon_winsys *_ws, struct radv_amdgpu_userq *user
    uint32_t userq_handle = 0;
 
    userq->base.ip_type = ip_type;
+   userq->queue_index = queue_index;
    if (!radv_amdgpu_userq_ring_init(ws, userq))
       goto fail;
 
@@ -144,6 +145,7 @@ radv_amdgpu_userq_init(struct radeon_winsys *_ws, struct radv_amdgpu_userq *user
       gfx_mqd.shadow_va = userq->gfx_data.shadow_bo->va;
       gfx_mqd.csa_va = userq->gfx_data.csa_bo->va;
       mqd = &gfx_mqd;
+      strcpy(userq->name, "gfx");
       break;
    case AMD_IP_COMPUTE:
       hw_ip_type = AMDGPU_HW_IP_COMPUTE;
@@ -155,6 +157,7 @@ radv_amdgpu_userq_init(struct radeon_winsys *_ws, struct radv_amdgpu_userq *user
 
       compute_mqd.eop_va = userq->compute_data.eop_bo->va;
       mqd = &compute_mqd;
+      strcpy(userq->name, "comp");
       break;
    case AMD_IP_SDMA:
       hw_ip_type = AMDGPU_HW_IP_DMA;
@@ -166,9 +169,11 @@ radv_amdgpu_userq_init(struct radeon_winsys *_ws, struct radv_amdgpu_userq *user
 
       sdma_mqd.csa_va = userq->sdma_data.csa_bo->va;
       mqd = &sdma_mqd;
+      strcpy(userq->name, "sdma");
       break;
    default:
       fprintf(stderr, "amdgpu: userq unsupported for ip = %d\n", userq->base.ip_type);
+      strcpy(userq->name, "na");
       goto fail;
    }
 
