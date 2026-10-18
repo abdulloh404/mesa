@@ -1583,6 +1583,34 @@ fail_create:
    return result;
 }
 
+static VkResult
+radv_amdgpu_ctx_userq_ctx_create(struct radeon_winsys *_ws, struct radeon_winsys_ctx **rctx)
+{
+   struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
+   struct radv_amdgpu_ctx *ctx = CALLOC_STRUCT(radv_amdgpu_ctx);
+   VkResult result;
+
+   if (!ctx)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+
+   ctx->ws = ws;
+
+   assert(AMDGPU_HW_IP_NUM * MAX_RINGS_PER_TYPE * 4 * sizeof(uint64_t) <= 4096);
+   result = ws->base.buffer_create(&ws->base, 4096, 8, RADEON_DOMAIN_GTT,
+                                   RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING, RADV_BO_PRIORITY_CS, 0,
+                                   &ctx->fence_bo);
+   if (result != VK_SUCCESS) {
+      FREE(ctx);
+      return result;
+   }
+
+   *rctx = (struct radeon_winsys_ctx *)ctx;
+   return VK_SUCCESS;
+
+   FREE(ctx);
+   return result;
+}
+
 static void
 radv_amdgpu_ctx_destroy(struct radeon_winsys_ctx *rwctx)
 {
@@ -1592,11 +1620,15 @@ radv_amdgpu_ctx_destroy(struct radeon_winsys_ctx *rwctx)
       for (unsigned ring = 0; ring < MAX_RINGS_PER_TYPE; ++ring) {
          if (ctx->queue_syncobj[ip][ring])
             ac_drm_cs_destroy_syncobj(ctx->ws->dev, ctx->queue_syncobj[ip][ring]);
+
+         if (ctx->userq[ip][ring].base.userq_handle)
+            radv_amdgpu_userq_deinit(&ctx->ws->base, &ctx->userq[ip][ring]);
       }
    }
 
    ctx->ws->base.buffer_destroy(&ctx->ws->base, ctx->fence_bo);
-   ac_drm_cs_ctx_free(ctx->ws->dev, ctx->ctx_handle);
+   if (ctx->ctx_handle)
+      ac_drm_cs_ctx_free(ctx->ws->dev, ctx->ctx_handle);
    FREE(ctx);
 }
 
@@ -1676,6 +1708,17 @@ radv_amdgpu_ctx_set_pstate(struct radeon_winsys_ctx *rwctx, enum radeon_ctx_psta
    }
 
    return 0;
+}
+
+static bool
+radv_amdgpu_ctx_userq_create(struct radeon_winsys_ctx *rwctx, enum amd_ip_type ip_type,
+                             enum radeon_ctx_priority priority, int queue_index)
+{
+   struct radv_amdgpu_ctx *ctx = (struct radv_amdgpu_ctx *)rwctx;
+
+   assert(ctx->ws->info.userq_ip_mask & BITFIELD_BIT(ip_type));
+   return radv_amdgpu_userq_init(&ctx->ws->base, &ctx->userq[ip_type][queue_index], ip_type,
+                                 radeon_to_amdgpu_priority(priority));
 }
 
 static void *
@@ -1915,9 +1958,11 @@ void
 radv_amdgpu_cs_init_functions(struct radv_amdgpu_winsys *ws)
 {
    ws->base.ctx_create = radv_amdgpu_ctx_create;
+   ws->base.ctx_userq_ctx_create = radv_amdgpu_ctx_userq_ctx_create;
    ws->base.ctx_destroy = radv_amdgpu_ctx_destroy;
    ws->base.ctx_wait_idle = radv_amdgpu_ctx_wait_idle;
    ws->base.ctx_set_pstate = radv_amdgpu_ctx_set_pstate;
+   ws->base.ctx_userq_create = radv_amdgpu_ctx_userq_create;
    ws->base.cs_domain = radv_amdgpu_cs_domain;
    ws->base.cs_create = radv_amdgpu_cs_create;
    ws->base.cs_destroy = radv_amdgpu_cs_destroy;
