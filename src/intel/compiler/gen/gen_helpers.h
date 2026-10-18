@@ -62,6 +62,30 @@ gen_inst_uip_src_index(gen_opcode op)
 }
 bool gen_has_branch_ctrl(gen_opcode opcode);
 
+static inline unsigned
+gen_dpas_src_size_bytes(unsigned grf_size, unsigned exec_size,
+                        unsigned rcount, unsigned sdepth,
+                        unsigned src0_type_size, unsigned src_index)
+{
+   switch (src_index) {
+   case 0:
+      assert(src0_type_size == 2 || src0_type_size == 4);
+      return rcount * exec_size * src0_type_size;
+   case 1:
+      return sdepth * grf_size;
+   case 2:
+      /* This is simpler than the formula described in the Bspec, but it
+       * covers all of the cases that we support. Each inner sdepth
+       * iteration of the DPAS consumes a single dword for int8, uint8,
+       * float16, or bfloat16 types. This is independent of reg_unit.
+       */
+      return rcount * sdepth * 4;
+   default:
+      assert(!"Invalid DPAS source index");
+      return 0;
+   }
+}
+
 static inline bool
 gen_type_is_float(gen_reg_type t)
 {
