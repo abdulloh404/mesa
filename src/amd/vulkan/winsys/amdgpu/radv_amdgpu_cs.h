@@ -36,6 +36,8 @@ struct radv_amdgpu_ctx {
    bool queue_syncobj_wait[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
 
    struct radv_amdgpu_userq userq[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
+   pthread_t userq_log_thread;
+   bool userq_log;
 };
 
 static inline struct radv_amdgpu_ctx *
