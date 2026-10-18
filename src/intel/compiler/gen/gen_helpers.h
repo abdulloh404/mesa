@@ -10,6 +10,7 @@
 #include "gen_enums.h"
 #include "gen_types.h"
 #include "util/bitpack_helpers.h"
+#include "util/bitscan.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -910,22 +911,140 @@ gen_is_lsc_translated_sfid(const struct intel_device_info *devinfo, gen_sfid sfi
    }
 }
 
+static inline int
+gen_sampler_64bit_response_components(uint64_t desc)
+{
+   const unsigned op = gen_64bit_msg_desc_get_opcode(desc);
+   switch (op) {
+   case GEN_SAMPLER_MESSAGE_SAMPLE_GATHER4:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_B:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_GATHER4_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_B:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_I:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_I_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L_C:
+      return 4;
+
+   case GEN_SAMPLER_MESSAGE_SAMPLE:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_BIAS:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_LOD:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_COMPARE:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_DERIVS:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_LD:
+   case GEN_SAMPLER_MESSAGE_LOD:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_RESINFO:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_LZ:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_C_LZ:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_LD_LZ:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_LD2DMS_W:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_LD_MCS:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_LD2DMS:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_LD2DSS:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_PO:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_PO_BIAS:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_PO_LOD:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_PO_COMPARE:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_PO_DERIVS:
+   case GEN_XE3_SAMPLER_MESSAGE_SAMPLE_PO_BIAS_COMPARE:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_PO_LOD_COMPARE:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_PO_D_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_PO_LZ:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_PO_C_LZ:
+      return util_bitcount(GET_BITS_64(desc, 10, 7));
+
+   default:
+      return -1;
+   }
+}
+
 /*
- * Destination-register length field (rlen) from the generic message
- * descriptor, in reg_unit-scaled form (i.e. matching what .send mnemonics
- * print as ':N'). Returns -1 when the descriptor is indirect.
+ * Destination-register response length in physical GRFs, matching the ':N'
+ * suffix on printed SEND operands. SENDG lengths are derived from the message,
+ * with a null SENDG destination having length zero. Returns -1 when the
+ * response length cannot be determined.
  */
 static inline int
 gen_inst_send_dst_len(const struct intel_device_info *devinfo, const gen_inst *inst)
 {
    if (inst->opcode == GEN_OP_SENDG || inst->opcode == GEN_OP_SENDGC) {
-      if (gen_is_lsc_translated_sfid(devinfo, inst->send.sfid)) {
-         enum lsc_data_size data_size = gen_lsc_64bit_msg_desc_get_data_size(inst->send.combined_desc);
-         uint32_t data_size_bytes = lsc_data_size_register_bytes(data_size);
+      if (!inst->dst.indirect && inst->dst.file == GEN_ARF &&
+          inst->dst.nr == GEN_ARF_NULL)
+         return 0;
 
-         return DIV_ROUND_UP(data_size_bytes * inst->exec_size, devinfo->grf_size);
+      if (gen_is_lsc_translated_sfid(devinfo, inst->send.sfid)) {
+         const uint64_t desc = inst->send.combined_desc;
+         const enum lsc_opcode op = (enum lsc_opcode)gen_64bit_msg_desc_get_opcode(desc);
+
+         if (op == LSC_OP_FENCE)
+            return 1;
+         if (lsc_opcode_is_store(op))
+            return 0;
+         if (op != LSC_OP_LOAD && !lsc_opcode_has_cmask(op) &&
+             !lsc_opcode_is_atomic(op))
+            return -1;
+
+         const enum lsc_data_size data_size = gen_lsc_64bit_msg_desc_get_data_size(desc);
+         if (data_size > LSC_DATA_SIZE_D16BF32)
+            return -1;
+
+         unsigned values = 1;
+         if (lsc_opcode_has_cmask(op)) {
+            values = util_bitcount(gen_lsc_64bit_msg_desc_get_num_channels_or_cmaks(desc, true));
+         } else if (!lsc_opcode_is_atomic(op)) {
+            values = lsc_vector_length((enum lsc_vect_size)
+               gen_lsc_64bit_msg_desc_get_num_channels_or_cmaks(desc, false));
+         }
+         if (!values)
+            return -1;
+
+         /* TODO: Handle transpose better. */
+         return DIV_ROUND_UP(lsc_data_size_register_bytes(data_size) *
+                             inst->exec_size * values, devinfo->grf_size);
       }
 
+      if (inst->send.sfid == GEN_SFID_RAY_TRACE_ACCELERATOR) {
+         const uint64_t desc = inst->send.combined_desc;
+         /* Trace-ray messages have family 0 in desc[5:4].  A synchronous
+          * trace writes one dword per lane to its completion destination.
+          * Other RT opcodes have different response layouts.
+          */
+         if (gen_64bit_msg_desc_get_opcode(desc) == GFX35_OP_TRACE_RAY_SYNC)
+            return DIV_ROUND_UP(inst->exec_size * sizeof(uint32_t),
+                                devinfo->grf_size);
+         return -1;
+      }
+
+      if (inst->send.sfid == GEN_SFID_SAMPLER) {
+         const uint64_t desc = inst->send.combined_desc;
+         /* Backed/feedback messages have response layouts we don't model. */
+         if (GET_BITS_64(desc, 6, 6) || GET_BITS_64(desc, 21, 21))
+            return -1;
+
+         const int components = gen_sampler_64bit_response_components(desc);
+         if (components <= 0)
+            return -1;
+
+         const unsigned bytes_per_value = GET_BITS_64(desc, 15, 15) ? 2 : 4;
+         const unsigned component_len = DIV_ROUND_UP(bytes_per_value *
+                                                       inst->exec_size,
+                                                       devinfo->grf_size);
+         /* Sparse residency occupies one additional physical GRF. */
+         return components * component_len + GET_BITS_64(desc, 20, 20);
+      }
+
+      /* TODO: Other SFIDs need message-specific response-length rules. */
       return -1;
    }
 
