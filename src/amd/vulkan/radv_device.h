@@ -147,6 +147,7 @@ struct radv_device {
 
    struct radeon_winsys_ctx *hw_ctx[RADV_NUM_HW_CTX];
    struct radeon_winsys_ctx *hw_vcn_enc_ctx;
+   struct radeon_winsys_ctx *hw_userq_ctx;
 
    struct radv_meta_state meta_state;
 
