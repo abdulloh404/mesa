@@ -258,6 +258,7 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    ws->debug_all_bos = options->debug_all_bos;
    ws->debug_log_bos = options->debug_log_bos;
    ws->dump_ibs = options->dump_ibs;
+   ws->userq_log = options->userq_log;
 
    if (ac_drm_cs_create_syncobj2(ws->dev, 0, &ws->vm_timeline_syncobj)) {
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
