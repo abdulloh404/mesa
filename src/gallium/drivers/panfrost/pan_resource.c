@@ -1609,6 +1609,8 @@ pan_debug_check_staging(struct panfrost_context *ctx,
 
    const uint8_t *staging_ptr = staging->bo->ptr.cpu;
    unsigned mismatches = 0;
+   unsigned shift_left = 0, shift_right = 0, other = 0;
+   int first_x = -1, last_x = -1;
    unsigned total = box->width * box->height * box->depth;
 
    for (int z = 0; z < box->depth; z++) {
@@ -1619,6 +1621,18 @@ pan_debug_check_staging(struct panfrost_context *ctx,
                          (size_t)x * bpp;
 
             if (memcmp(staging_ptr + off, ref + off, bpp) != 0) {
+               if (first_x == -1)
+                  first_x = x;
+               last_x = x;
+
+               if (x > 0 && memcmp(staging_ptr + off, ref + off - bpp, bpp) == 0)
+                  shift_left++;
+               else if (x + 1 < box->width &&
+                        memcmp(staging_ptr + off, ref + off + bpp, bpp) == 0)
+                  shift_right++;
+               else
+                  other++;
+
                if (mismatches < 8) {
                   uint32_t got = 0, exp = 0, prev = 0, next = 0;
                   unsigned copy_sz = MIN2(bpp, sizeof(uint32_t));
@@ -1646,12 +1660,13 @@ pan_debug_check_staging(struct panfrost_context *ctx,
    if (mismatches > 0) {
       fprintf(stderr,
               "STGDBG: SUMMARY fmt=%s %ux%u lvl=%u box=(%d,%d,%d %dx%dx%d) "
-              "mismatch=%u/%u\n",
+              "mismatch=%u/%u first=%d last=%d L=%u R=%u other=%u\n",
               util_format_name(rsrc->base.format),
               rsrc->base.width0, rsrc->base.height0,
               transfer->base.level,
               box->x, box->y, box->z, box->width, box->height, box->depth,
-              mismatches, total);
+              mismatches, total,
+              first_x, last_x, shift_left, shift_right, other);
    }
 
    free(ref);
