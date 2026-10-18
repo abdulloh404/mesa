@@ -1557,7 +1557,8 @@ pan_debug_check_staging(struct panfrost_context *ctx,
        drm_is_afrc(rsrc->modifier))
       return;
 
-   if (rsrc->modifier != DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED) {
+   if (rsrc->modifier != DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED &&
+       rsrc->modifier != DRM_FORMAT_MOD_LINEAR) {
       fprintf(stderr, "STGDBG: skip mod=0x%llx\n",
               (unsigned long long)rsrc->modifier);
       return;
@@ -1570,20 +1571,43 @@ pan_debug_check_staging(struct panfrost_context *ctx,
       return;
 
    const struct pipe_box *box = &transfer->base.box;
-   size_t ref_size = (size_t)transfer->base.layer_stride * box->depth;
-   uint8_t *ref = malloc(ref_size);
-   if (!ref)
-      return;
-
-   transfer->map = ref;
-   panfrost_load_tiled_images(transfer, rsrc);
-   transfer->map = NULL;
-
-   const uint8_t *staging_ptr = staging->bo->ptr.cpu;
    unsigned bpp = util_format_get_blocksize(rsrc->base.format);
    unsigned stride = transfer->base.stride;
    unsigned layer_stride = transfer->base.layer_stride;
 
+   size_t ref_size = (size_t)layer_stride * box->depth;
+   uint8_t *ref = malloc(ref_size);
+   if (!ref)
+      return;
+
+   if (rsrc->modifier == DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED) {
+      transfer->map = ref;
+      panfrost_load_tiled_images(transfer, rsrc);
+      transfer->map = NULL;
+   } else {
+      unsigned level = transfer->base.level;
+      const struct pan_image_slice_layout *slice =
+         &rsrc->plane.layout.slices[level];
+      unsigned src_row = slice->tiled_or_linear.row_stride_B;
+      unsigned src_layer =
+         rsrc->image.props.dim == MALI_TEXTURE_DIMENSION_3D
+            ? slice->tiled_or_linear.surface_stride_B
+            : rsrc->plane.layout.array_stride_B;
+      const uint8_t *src_base = rsrc->bo->ptr.cpu + slice->offset_B;
+
+      for (int z = 0; z < box->depth; z++) {
+         for (int y = 0; y < box->height; y++) {
+            uint8_t *dst = ref + (size_t)z * layer_stride + (size_t)y * stride;
+            const uint8_t *src = src_base +
+                                 (size_t)(box->z + z) * src_layer +
+                                 (size_t)(box->y + y) * src_row +
+                                 (size_t)box->x * bpp;
+            memcpy(dst, src, (size_t)box->width * bpp);
+         }
+      }
+   }
+
+   const uint8_t *staging_ptr = staging->bo->ptr.cpu;
    unsigned mismatches = 0;
    unsigned total = box->width * box->height * box->depth;
 
