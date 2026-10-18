@@ -1611,6 +1611,10 @@ pan_debug_check_staging(struct panfrost_context *ctx,
    unsigned mismatches = 0;
    unsigned shift_left = 0, shift_right = 0, other = 0;
    int first_x = -1, last_x = -1;
+   int first_at[65];
+   memset(first_at, 0xff, sizeof(first_at));
+   unsigned count_at[65] = {0};
+   unsigned not_found = 0;
    unsigned total = box->width * box->height * box->depth;
 
    for (int z = 0; z < box->depth; z++) {
@@ -1632,6 +1636,20 @@ pan_debug_check_staging(struct panfrost_context *ctx,
                   shift_right++;
                else
                   other++;
+
+               bool found = false;
+               for (int d = 1; d <= 64 && d <= x; d++) {
+                  if (memcmp(staging_ptr + off,
+                             ref + off - (size_t)d * bpp, bpp) == 0) {
+                     count_at[d]++;
+                     if (first_at[d] == -1)
+                        first_at[d] = x;
+                     found = true;
+                     break;
+                  }
+               }
+               if (!found)
+                  not_found++;
 
                if (mismatches < 8) {
                   uint32_t got = 0, exp = 0, prev = 0, next = 0;
@@ -1667,6 +1685,13 @@ pan_debug_check_staging(struct panfrost_context *ctx,
               box->x, box->y, box->z, box->width, box->height, box->depth,
               mismatches, total,
               first_x, last_x, shift_left, shift_right, other);
+
+      fprintf(stderr, "STGDBG: SHIFTS");
+      for (int d = 1; d <= 64; d++) {
+         if (first_at[d] != -1)
+            fprintf(stderr, " %d:%d:%u", d, first_at[d], count_at[d]);
+      }
+      fprintf(stderr, " nf=%u\n", not_found);
    }
 
    free(ref);
