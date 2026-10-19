@@ -26,6 +26,9 @@ struct radv_descriptor_set_binding_layout {
    uint32_t array_size;
 
    uint32_t offset;
+   /* Byte offset and stride in the ELF descriptor table. */
+   uint32_t elf_offset;
+   uint32_t elf_stride;
    uint16_t dynamic_offset_offset;
 
    uint16_t dynamic_offset_count;
@@ -58,6 +61,9 @@ struct radv_descriptor_set_layout {
    /* Total size of the descriptor set with room for all array entries */
    uint32_t size;
 
+   /* Total size of the ELF descriptor table. */
+   uint32_t elf_size;
+
    /* Shader stages affected by this descriptor set */
    uint16_t dynamic_shader_stages;
 
@@ -66,6 +72,7 @@ struct radv_descriptor_set_layout {
 
    bool has_immutable_samplers;
    bool has_variable_descriptors;
+   bool elf_compatible;
 
    uint32_t ycbcr_sampler_offsets_offset;
 
@@ -86,10 +93,17 @@ struct radv_descriptor_set_header {
    struct radv_descriptor_set_layout *layout;
    uint32_t offset;
    uint32_t size;
+   uint32_t allocation_size;
+   /* Size of the ELF descriptor table. */
+   uint32_t elf_size;
 
    struct radeon_winsys_bo *bo;
    uint64_t va;
+   /* GPU address of the ELF descriptor table. */
+   uint64_t elf_va;
    uint32_t *mapped_ptr;
+   /* CPU mapping of the ELF descriptor table. */
+   uint32_t *elf_mapped_ptr;
    struct radv_descriptor_range *dynamic_descriptors;
 };
 
@@ -126,6 +140,13 @@ void radv_cmd_update_descriptor_sets(struct radv_device *device, struct radv_cmd
                                      VkDescriptorSet overrideSet, uint32_t descriptorWriteCount,
                                      const VkWriteDescriptorSet *pDescriptorWrites, uint32_t descriptorCopyCount,
                                      const VkCopyDescriptorSet *pDescriptorCopies);
+
+void radv_copy_elf_ycbcr_descriptors(uint8_t *dst, const uint8_t *src, unsigned plane_count, unsigned plane_stride);
+
+void radv_descriptor_set_sync_elf_range(struct radv_device *device, struct radv_descriptor_set *set,
+                                        unsigned binding_index, unsigned first_element, unsigned element_count);
+void radv_descriptor_set_sync_elf_inline_range(struct radv_descriptor_set *set, unsigned binding_index,
+                                               unsigned byte_offset, unsigned byte_count);
 
 void radv_descriptor_set_destroy(struct radv_device *device, struct radv_descriptor_pool *pool,
                                  struct radv_descriptor_set *set);

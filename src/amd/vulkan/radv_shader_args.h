@@ -12,6 +12,7 @@
 #include "ac_shader_args.h"
 #include "amd_family.h"
 #include "radv_constants.h"
+#include "radv_elf_pipeline_layout.h"
 
 enum radv_ud_index {
    AC_UD_SCRATCH_RING_OFFSETS = 0,
@@ -101,6 +102,14 @@ struct radv_userdata_locations {
    uint32_t descriptor_heaps_enabled;
 };
 
+struct radv_elf_dynamic_binding {
+   uint8_t set;
+   uint8_t binding;
+   uint8_t array_index;
+   /* Dynamic buffer SRD (4 dwords) passed inline in user SGPRs. */
+   struct ac_arg user_data[4];
+};
+
 struct radv_shader_args {
    struct ac_shader_args ac;
 
@@ -117,6 +126,22 @@ struct radv_shader_args {
 
    /* Compute shaders */
    struct ac_arg cs_state;
+
+   /* ELF user SGPRs:
+    *   first user SGPR = 32-bit GlobalTable pointer (.user_data_reg_map = 0x10000000)
+    *   NGG: 8 system SGPRs first, so GlobalTable is physical s8 / USER_DATA_GS_0
+    *   Global table: 16-byte SRDs, graphics scratch at slot 0, compute scratch at slot 1
+    */
+   struct ac_arg elf_global_table;
+   /* GPU VA of the entry-indexed spill table. */
+   struct ac_arg elf_spill_table;
+   /* Which layout entries stay in user SGPRs vs the spill table. */
+   struct radv_elf_user_data_mapping elf_user_data_mapping;
+   /* Virtual user-data entry for each user-SGPR slot; UINT16_MAX means unmapped. */
+   uint16_t user_sgpr_entry[RADV_ELF_USER_DATA_COUNT];
+   /* Dynamic descriptors which fit directly in user SGPRs. */
+   struct radv_elf_dynamic_binding elf_dynamic_bindings[MAX_DYNAMIC_BUFFERS];
+   uint8_t num_elf_dynamic_bindings;
 
    /* NGG */
    struct ac_arg ngg_state;

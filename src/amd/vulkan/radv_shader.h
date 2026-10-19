@@ -19,6 +19,7 @@
 #include "ac_shader_util.h"
 #include "amd_family.h"
 #include "radv_constants.h"
+#include "radv_elf_pipeline_layout.h"
 #include "radv_shader_args.h"
 #include "radv_shader_info.h"
 #include "vk_nir_lower_descriptor_heaps.h"
@@ -274,6 +275,8 @@ struct radv_shader_layout {
    bool use_dynamic_descriptors;
 
    bool independent_sets;
+
+   const struct radv_elf_user_data_layout *elf_user_data_layout;
 
    const VkShaderDescriptorSetAndBindingMappingInfoEXT *mapping;
 };

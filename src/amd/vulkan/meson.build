@@ -190,6 +190,8 @@ libradv_files = files(
   'radv_pipeline_graphics.c',
   'radv_pipeline_layout.c',
   'radv_pipeline_layout.h',
+  'radv_elf_pipeline_layout.c',
+  'radv_elf_pipeline_layout.h',
   'radv_pipeline_rt.c',
   'radv_pipeline_rt.h',
   'radv_queue.c',

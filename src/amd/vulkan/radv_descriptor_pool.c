@@ -145,6 +145,11 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
       bo_size += 16 * MIN2(num_16byte_descriptors, pCreateInfo->maxSets);
    }
 
+   /* An ELF-capable set stores its descriptor data for the ELF ABI after the descriptor data in the same BO.
+    */
+   if (device->compiler_info.key.use_elf)
+      bo_size *= 2;
+
    if (!(pCreateInfo->flags & VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT)) {
       size += pCreateInfo->maxSets * sizeof(struct radv_descriptor_set);
       size += sizeof(struct radv_descriptor_range) * range_count;

@@ -111,6 +111,8 @@ radv_CreateDescriptorUpdateTemplate(VkDevice _device, const VkDescriptorUpdateTe
                                                         .src_stride = entry->stride,
                                                         .dst_offset = dst_offset,
                                                         .dst_stride = dst_stride,
+                                                        .dst_binding = entry->dstBinding,
+                                                        .dst_array_element = entry->dstArrayElement,
                                                         .has_sampler = !binding_layout->immutable_samplers_offset,
                                                         .has_ycbcr_sampler = binding_layout->has_ycbcr_sampler,
                                                         .immutable_samplers = immutable_samplers};
@@ -150,6 +152,8 @@ radv_update_descriptor_set_with_template_impl(struct radv_device *device, struct
 
       if (templ->entry[i].descriptor_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
          memcpy((uint8_t *)pDst, pSrc, templ->entry[i].descriptor_count);
+         radv_descriptor_set_sync_elf_inline_range(set, templ->entry[i].dst_binding, templ->entry[i].dst_array_element,
+                                                   templ->entry[i].descriptor_count);
          continue;
       }
 
@@ -217,6 +221,9 @@ radv_update_descriptor_set_with_template_impl(struct radv_device *device, struct
          pSrc += templ->entry[i].src_stride;
          pDst += templ->entry[i].dst_stride;
       }
+
+      radv_descriptor_set_sync_elf_range(device, set, templ->entry[i].dst_binding, templ->entry[i].dst_array_element,
+                                         templ->entry[i].descriptor_count);
    }
 }
 

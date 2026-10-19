@@ -55,6 +55,29 @@ typedef struct {
 
 typedef void(aco_callback)(void** priv_ptr, const aco_callback_params* params);
 
+/* ELF user-data mapping ABI values:
+ * https://llvm.org/docs/AMDGPUUsage.html#amdgpu-amdpal-code-object-user-data-section
+ */
+enum {
+   ACO_ELF_OSABI = 65,
+   ACO_ELF_ABIVERSION = 0,
+   ACO_ELF_USER_DATA_COUNT = 32,
+   ACO_ELF_MAX_STAGES = 2,
+   ACO_ELF_MAX_PS_INPUTS = 32,
+   ACO_ELF_USER_DATA_INVALID = 0xffffffffu,
+   ACO_ELF_USER_DATA_GLOBAL_TABLE = 0x10000000u,
+   ACO_ELF_USER_DATA_PER_SHADER_TABLE = 0x10000001u,
+   ACO_ELF_USER_DATA_SPILL_TABLE = 0x10000002u,
+   ACO_ELF_USER_DATA_BASE_VERTEX = 0x10000003u,
+   ACO_ELF_USER_DATA_BASE_INSTANCE = 0x10000004u,
+   ACO_ELF_USER_DATA_DRAW_INDEX = 0x10000005u,
+   ACO_ELF_USER_DATA_WORKGROUP = 0x10000006u,
+   ACO_ELF_USER_DATA_ESGS_LDS_SIZE = 0x1000000Au,
+   ACO_ELF_USER_DATA_VIEW_ID = 0x1000000Bu,
+   ACO_ELF_USER_DATA_STREAMOUT_TABLE = 0x1000000Cu,
+   ACO_ELF_USER_DATA_VERTEX_BUFFER_TABLE = 0x1000000Fu,
+};
+
 /* Note that this doesn't include the aco_symbol list or any debug info. */
 size_t aco_create_elf(const struct ac_compiler_info* compiler_info,
                       const aco_callback_params* params, size_t size_before, size_t size_after,

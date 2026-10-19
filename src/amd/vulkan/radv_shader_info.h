@@ -76,6 +76,41 @@ struct gfx10_ngg_info {
    bool max_vert_out_per_gs_instance;
 };
 
+struct radv_elf_dynamic_runtime {
+   uint16_t entry;
+   uint16_t dynamic_offset_index;
+};
+
+struct radv_elf_static_binding_runtime {
+   uint8_t set;
+   bool combined_image_sampler;
+   bool has_ycbcr_sampler;
+   uint16_t array_size;
+   uint32_t offset;
+   uint32_t size;
+   uint32_t elf_offset;
+   uint32_t elf_stride;
+};
+
+struct radv_elf_runtime {
+   bool enabled;
+   bool writes_memory;
+   uint8_t user_sgprs;
+   uint8_t spill_table_sgpr;
+   uint16_t spill_threshold;
+   uint16_t user_data_limit;
+   uint16_t push_constant_base;
+   uint16_t push_constant_count;
+   uint16_t combined_image_sampler_offset;
+   uint16_t set_ptr_entry[MAX_SETS];
+   uint32_t set_table_size[MAX_SETS];
+   uint32_t user_data_reg_map[RADV_ELF_USER_DATA_COUNT];
+   uint8_t num_dynamic_bindings;
+   struct radv_elf_dynamic_runtime dynamic_bindings[MAX_DYNAMIC_BUFFERS];
+   uint8_t num_static_bindings;
+   struct radv_elf_static_binding_runtime static_bindings[RADV_ELF_MAX_STATIC_BINDINGS];
+};
+
 struct radv_shader_info {
    uint32_t workgroup_size;
    uint32_t nir_shared_size;
@@ -89,6 +124,7 @@ struct radv_shader_info {
    uint64_t gs_inputs_read;      /* Mask of GS inputs read (only used by linked ES) */
 
    struct radv_userdata_locations user_sgprs_locs;
+   struct radv_elf_runtime elf;
    struct radv_vs_output_info outinfo;
 
    uint8_t wave_size;

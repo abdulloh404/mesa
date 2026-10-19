@@ -18,6 +18,7 @@
 #include "util/os_time.h"
 #include "util/u_atomic.h"
 #include "radv_device.h"
+#include "radv_elf_pipeline_layout.h"
 #include "radv_entrypoints.h"
 #include "radv_formats.h"
 #include "radv_physical_device.h"
