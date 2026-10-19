@@ -10,6 +10,9 @@
  */
 
 #include "radv_shader_args.h"
+#include "aco_interface.h"
+#include "radv_descriptor_set.h"
+#include "radv_elf_pipeline_layout.h"
 #include "radv_shader.h"
 
 #include "util/memstream.h"
@@ -17,6 +20,8 @@
 #if AMD_LLVM_AVAILABLE
 #include "ac_llvm_util.h"
 #endif
+
+#include <string.h>
 
 struct user_sgpr_info {
    uint64_t inline_push_constant_mask;
@@ -997,6 +1002,309 @@ radv_gather_shader_args_debug_info(struct radv_shader_args_state *state, struct 
    free(data);
 }
 
+static void
+radv_elf_map_user_sgpr(struct radv_shader_args *args, unsigned sgpr, unsigned size, uint16_t entry)
+{
+   for (unsigned i = 0; i < size && sgpr + i < RADV_ELF_USER_DATA_COUNT; i++)
+      args->user_sgpr_entry[sgpr + i] = entry + i;
+}
+
+static unsigned
+elf_user_sgpr(const struct radv_shader_args *args, unsigned sgpr0, struct ac_arg arg)
+{
+   return args->ac.args[arg.arg_index].offset - sgpr0;
+}
+
+static void
+declare_elf_layout_user_sgprs(const struct radv_shader_stage *stage, struct radv_shader_args_state *state)
+{
+   struct radv_shader_args *args = state->args;
+   const struct radv_shader_info *info = &stage->info;
+   const struct radv_elf_user_data_layout *layout = stage->layout.elf_user_data_layout;
+
+   unsigned dense_idx = 0;
+   u_foreach_bit64 (push, info->inline_push_constant_mask) {
+      if (args->elf_user_data_mapping.spilled_push_constants & BITFIELD64_BIT(push))
+         continue;
+      if (dense_idx >= AC_MAX_INLINE_PUSH_CONSTS) {
+         args->elf_user_data_mapping.spilled_push_constants |= BITFIELD64_BIT(push);
+         continue;
+      }
+      unsigned sgpr = args->num_user_sgprs;
+      RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_VALUE, ac.inline_push_consts, dense_idx, AC_UD_INLINE_PUSH_CONSTANTS);
+      radv_elf_map_user_sgpr(args, sgpr, 1, layout->push_constant_base + push);
+      args->ac.inline_push_const_mask |= BITFIELD64_BIT(push);
+      dense_idx++;
+   }
+
+   for (unsigned set = 0; set < stage->layout.num_sets; set++) {
+      const struct radv_descriptor_set_layout *set_layout = stage->layout.set[set].layout;
+      if (!(info->desc_set_used_mask & BITFIELD_BIT(set)) || !set_layout)
+         continue;
+
+      for (unsigned binding = 0; binding < set_layout->binding_count && binding < RADV_ELF_MAX_BINDINGS; binding++) {
+         const struct radv_descriptor_set_binding_layout *b = &set_layout->binding[binding];
+         if (!vk_descriptor_type_is_dynamic(b->type))
+            continue;
+         if (args->elf_user_data_mapping.spilled_dynamic_bindings[set] & BITFIELD64_BIT(binding))
+            continue;
+
+         for (unsigned elem = 0; elem < b->array_size; elem++) {
+            if (args->num_elf_dynamic_bindings >= MAX_DYNAMIC_BUFFERS)
+               break;
+            struct radv_elf_dynamic_binding *dynamic = &args->elf_dynamic_bindings[args->num_elf_dynamic_bindings++];
+            dynamic->set = set;
+            dynamic->binding = binding;
+            dynamic->array_index = elem;
+            unsigned sgpr = args->num_user_sgprs;
+            for (unsigned i = 0; i < RADV_ELF_DYNAMIC_DESC_DWORDS; i++) {
+               ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, &dynamic->user_data[i]);
+               args->num_user_sgprs++;
+            }
+            radv_elf_map_user_sgpr(args, sgpr, RADV_ELF_DYNAMIC_DESC_DWORDS,
+                                   layout->set[set].dynamic_entry[binding] + elem * RADV_ELF_DYNAMIC_DESC_DWORDS);
+         }
+      }
+
+      if (layout->set[set].set_ptr_entry != RADV_ELF_USER_DATA_INVALID &&
+          !(args->elf_user_data_mapping.spilled_set_ptrs & BITFIELD_BIT(set))) {
+         unsigned sgpr = args->num_user_sgprs;
+         RADV_ADD_ARRAY_ARG(state, AC_ARG_SGPR, 1, AC_ARG_CONST_ADDR, descriptors, set);
+         args->user_sgprs_locs.descriptor_sets[set] = (struct radv_userdata_info){.sgpr_idx = sgpr, .num_sgprs = 1};
+         args->user_sgprs_locs.descriptor_sets_enabled |= BITFIELD_BIT(set);
+         args->num_user_sgprs++;
+         radv_elf_map_user_sgpr(args, sgpr, 1, layout->set[set].set_ptr_entry);
+      }
+   }
+
+   if (radv_elf_uses_spill(&args->elf_user_data_mapping)) {
+      args->elf_user_data_mapping.spill_table_sgpr = args->num_user_sgprs;
+      ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_CONST_ADDR, &args->elf_spill_table);
+      args->num_user_sgprs++;
+   }
+}
+
+static void
+declare_elf_ngg_hw_sgprs(struct radv_shader_args_state *state, enum amd_gfx_level gfx_level)
+{
+   assert(gfx_level >= GFX11);
+
+   /* NGG reserves s0-s7 for hardware inputs; user data begins at s8. */
+   RADV_ADD_NULL_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE);
+   RADV_ADD_NULL_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE);
+   RADV_ADD_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE, ac.gs_tg_info);
+   RADV_ADD_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE, ac.merged_wave_info);
+   RADV_ADD_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE, ac.tess_offchip_offset);
+   RADV_ADD_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE, ac.gs_attr_offset);
+   RADV_ADD_NULL_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE);
+   RADV_ADD_NULL_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE);
+
+   const struct ac_shader_args *args = &state->args->ac;
+   assert(args->args[args->gs_tg_info.arg_index].offset == 2);
+   assert(args->args[args->merged_wave_info.arg_index].offset == 3);
+   assert(args->args[args->tess_offchip_offset.arg_index].offset == 4);
+   assert(args->args[args->gs_attr_offset.arg_index].offset == 5);
+}
+
+static void
+declare_elf_ngg_vgprs(struct radv_shader_args_state *state, enum amd_gfx_level gfx_level,
+                      const struct radv_shader_info *info)
+{
+   if (gfx_level >= GFX12) {
+      RADV_ADD_ARRAY_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.gs_vtx_offset, 0);
+      RADV_ADD_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.gs_prim_id);
+      RADV_ADD_ARRAY_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.gs_vtx_offset, 1);
+   } else {
+      RADV_ADD_ARRAY_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.gs_vtx_offset, 0);
+      RADV_ADD_ARRAY_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.gs_vtx_offset, 1);
+      RADV_ADD_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.gs_prim_id);
+      RADV_ADD_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.gs_invocation_id);
+      RADV_ADD_ARRAY_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.gs_vtx_offset, 2);
+   }
+
+   declare_vs_input_vgprs(state, gfx_level, info, false);
+
+   const struct ac_shader_args *args = &state->args->ac;
+   assert(args->args[args->gs_vtx_offset[0].arg_index].offset == 0);
+   assert(args->args[args->gs_prim_id.arg_index].offset == (gfx_level >= GFX12 ? 1 : 2));
+   assert(args->args[args->gs_vtx_offset[1].arg_index].offset == (gfx_level >= GFX12 ? 2 : 1));
+   assert(args->args[args->vertex_id.arg_index].offset == (gfx_level >= GFX12 ? 3 : 5));
+   assert(args->args[args->instance_id.arg_index].offset == (gfx_level >= GFX12 ? 4 : 8));
+   if (gfx_level < GFX12) {
+      assert(args->args[args->gs_invocation_id.arg_index].offset == 3);
+      assert(args->args[args->gs_vtx_offset[2].arg_index].offset == 4);
+   }
+}
+
+static void
+radv_elf_fill_runtime(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage, unsigned sgpr0)
+{
+   struct radv_shader_args *args = &stage->args;
+   const struct radv_shader_info *info = &stage->info;
+   const struct radv_elf_user_data_layout *layout = stage->layout.elf_user_data_layout;
+   struct radv_elf_runtime *runtime = &stage->info.elf;
+
+   memset(runtime, 0, sizeof(*runtime));
+   runtime->enabled = true;
+   runtime->writes_memory = stage->nir->info.writes_memory;
+   runtime->user_sgprs = args->num_user_sgprs;
+   runtime->spill_table_sgpr =
+      args->elf_user_data_mapping.spill_table_sgpr < 0 ? UINT8_MAX : args->elf_user_data_mapping.spill_table_sgpr;
+   runtime->spill_threshold = args->elf_user_data_mapping.spill_threshold;
+   runtime->user_data_limit = args->elf_user_data_mapping.user_data_limit;
+   runtime->push_constant_base = layout->push_constant_base;
+   runtime->push_constant_count = layout->push_constant_count;
+   runtime->combined_image_sampler_offset = compiler_info->combined_image_sampler_offset;
+
+   for (unsigned i = 0; i < MAX_SETS; i++) {
+      runtime->set_ptr_entry[i] = layout->set[i].set_ptr_entry;
+      runtime->set_table_size[i] = layout->set[i].table_size;
+   }
+
+   for (unsigned i = 0; i < RADV_ELF_USER_DATA_COUNT; i++)
+      runtime->user_data_reg_map[i] =
+         args->user_sgpr_entry[i] == RADV_ELF_USER_DATA_INVALID ? ACO_ELF_USER_DATA_INVALID : args->user_sgpr_entry[i];
+
+   runtime->user_data_reg_map[elf_user_sgpr(args, sgpr0, args->elf_global_table)] = ACO_ELF_USER_DATA_GLOBAL_TABLE;
+   if (args->elf_spill_table.used)
+      runtime->user_data_reg_map[elf_user_sgpr(args, sgpr0, args->elf_spill_table)] = ACO_ELF_USER_DATA_SPILL_TABLE;
+   if (args->ac.num_work_groups.used)
+      runtime->user_data_reg_map[elf_user_sgpr(args, sgpr0, args->ac.num_work_groups)] = ACO_ELF_USER_DATA_WORKGROUP;
+   if (args->ac.vertex_buffers.used)
+      runtime->user_data_reg_map[elf_user_sgpr(args, sgpr0, args->ac.vertex_buffers)] =
+         ACO_ELF_USER_DATA_VERTEX_BUFFER_TABLE;
+   if (args->ac.base_vertex.used)
+      runtime->user_data_reg_map[elf_user_sgpr(args, sgpr0, args->ac.base_vertex)] = ACO_ELF_USER_DATA_BASE_VERTEX;
+   if (args->ac.start_instance.used)
+      runtime->user_data_reg_map[elf_user_sgpr(args, sgpr0, args->ac.start_instance)] = ACO_ELF_USER_DATA_BASE_INSTANCE;
+   if (args->ac.draw_id.used)
+      runtime->user_data_reg_map[elf_user_sgpr(args, sgpr0, args->ac.draw_id)] = ACO_ELF_USER_DATA_DRAW_INDEX;
+   if (args->ac.view_index.used)
+      runtime->user_data_reg_map[elf_user_sgpr(args, sgpr0, args->ac.view_index)] = ACO_ELF_USER_DATA_VIEW_ID;
+
+   for (unsigned set = 0; set < stage->layout.num_sets; set++) {
+      const struct radv_descriptor_set_layout *set_layout = stage->layout.set[set].layout;
+      if (!(info->desc_set_used_mask & BITFIELD_BIT(set)) || !set_layout)
+         continue;
+      for (unsigned binding = 0; binding < set_layout->binding_count; binding++) {
+         const struct radv_descriptor_set_binding_layout *b = &set_layout->binding[binding];
+         if (!vk_descriptor_type_is_dynamic(b->type) && b->size &&
+             runtime->num_static_bindings < RADV_ELF_MAX_STATIC_BINDINGS) {
+            runtime->static_bindings[runtime->num_static_bindings++] = (struct radv_elf_static_binding_runtime){
+               .set = set,
+               .combined_image_sampler = b->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+               .has_ycbcr_sampler = b->has_ycbcr_sampler,
+               .array_size = b->array_size,
+               .offset = b->offset,
+               .size = b->size,
+               .elf_offset = layout->set[set].binding_offset[binding],
+               .elf_stride = layout->set[set].binding_stride[binding],
+            };
+         }
+         if (!vk_descriptor_type_is_dynamic(b->type))
+            continue;
+         for (unsigned elem = 0; elem < b->array_size && runtime->num_dynamic_bindings < MAX_DYNAMIC_BUFFERS; elem++) {
+            runtime->dynamic_bindings[runtime->num_dynamic_bindings++] = (struct radv_elf_dynamic_runtime){
+               .entry = layout->set[set].dynamic_entry[binding] + elem * RADV_ELF_DYNAMIC_DESC_DWORDS,
+               .dynamic_offset_index = stage->layout.set[set].dynamic_offset_start + b->dynamic_offset_offset + elem,
+            };
+         }
+      }
+   }
+}
+
+static void
+radv_declare_elf_args(const struct radv_compiler_info *compiler_info, const struct radv_graphics_state_key *gfx_state,
+                      struct radv_shader_stage *stage, struct radv_shader_args_state *state)
+{
+   struct radv_shader_args *args = state->args;
+   const struct radv_shader_info *info = &stage->info;
+   const struct radv_elf_user_data_layout *layout = stage->layout.elf_user_data_layout;
+   const enum amd_gfx_level gfx_level = compiler_info->ac->gfx_level;
+   const mesa_shader_stage shader_stage = stage->stage;
+   const bool ngg_vs = shader_stage == MESA_SHADER_VERTEX && info->is_ngg;
+   const bool is_cs = shader_stage == MESA_SHADER_COMPUTE;
+   const bool is_fs = shader_stage == MESA_SHADER_FRAGMENT;
+
+   radv_init_shader_args(compiler_info, state, shader_stage);
+   memset(args->user_sgpr_entry, 0xff, sizeof(args->user_sgpr_entry));
+
+   if (ngg_vs)
+      declare_elf_ngg_hw_sgprs(state, gfx_level);
+
+   const unsigned sgpr0 = args->ac.num_sgprs_used;
+   assert(!ngg_vs || sgpr0 == 8);
+
+   ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, &args->elf_global_table);
+   args->num_user_sgprs++;
+
+   if (shader_stage == MESA_SHADER_VERTEX)
+      declare_vs_specific_input_sgprs(state, info);
+
+   if (is_cs && info->cs.uses_grid_size)
+      RADV_ADD_UD_ARG(state, 2, AC_ARG_CONST_ADDR, ac.num_work_groups, AC_UD_CS_GRID_SIZE);
+
+   assert(!is_cs || !radv_cs_needs_state_sgpr(info, compiler_info));
+
+   if (info->uses_view_index)
+      RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.view_index, AC_UD_VIEW_INDEX);
+
+   assert(!is_fs || !info->ps.has_epilog);
+   assert(!is_fs || !gfx_state || !radv_ps_needs_state_sgpr(info, gfx_state));
+
+   if (ngg_vs) {
+      bool has_shader_query = info->has_prim_query || info->has_xfb_query;
+      bool ngg_needs_state_sgpr = (gfx_state && gfx_state->dynamic_provoking_vtx_mode) || has_shader_query ||
+                                  info->vs.dynamic_num_verts_per_prim;
+      assert(!ngg_needs_state_sgpr && !has_shader_query && !info->force_vrs_per_vertex);
+   }
+
+   radv_elf_determine_spill(layout, info, &stage->layout, args->num_user_sgprs, radv_elf_max_user_sgprs(shader_stage),
+                            &args->elf_user_data_mapping);
+
+   declare_elf_layout_user_sgprs(stage, state);
+
+   bool pad = info->wave_size == 32 &&
+              (compiler_info->debug.family == CHIP_NAVI31 || compiler_info->debug.family == CHIP_NAVI33) &&
+              (is_cs || is_fs);
+   unsigned hw_user_sgprs = pad ? MAX2(RADV_ELF_CS_USER_SGPRS, args->num_user_sgprs) : args->num_user_sgprs;
+   while (args->ac.num_sgprs_used < sgpr0 + hw_user_sgprs)
+      RADV_ADD_NULL_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE);
+   args->num_user_sgprs = hw_user_sgprs;
+
+   if (is_cs) {
+      if (gfx_level < GFX12) {
+         for (unsigned i = 0; i < 3; i++) {
+            if (info->cs.uses_block_id[i])
+               RADV_ADD_ARRAY_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE, ac.workgroup_ids, i);
+         }
+      } else {
+         for (unsigned i = 0; i < 3; i++)
+            args->ac.workgroup_ids[i].used = info->cs.uses_block_id[i];
+      }
+
+      if (info->cs.uses_local_invocation_idx)
+         RADV_ADD_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE, ac.tg_size);
+
+      if (compiler_info->ac->local_invocation_ids_packed) {
+         RADV_ADD_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.local_invocation_ids_packed);
+      } else {
+         RADV_ADD_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.local_invocation_id_x);
+         RADV_ADD_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.local_invocation_id_y);
+         RADV_ADD_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.local_invocation_id_z);
+      }
+   } else if (is_fs) {
+      RADV_ADD_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE, ac.prim_mask);
+      if (info->ps.load_provoking_vtx)
+         RADV_ADD_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE, ac.load_provoking_vtx);
+      declare_ps_input_vgprs(state, info);
+   } else if (ngg_vs) {
+      declare_elf_ngg_vgprs(state, gfx_level, info);
+   }
+
+   radv_elf_fill_runtime(compiler_info, stage, sgpr0);
+}
+
 void
 radv_declare_shader_args(const struct radv_compiler_info *compiler_info,
                          const struct radv_graphics_state_key *gfx_state, struct radv_shader_stage *stage,
@@ -1008,6 +1316,18 @@ radv_declare_shader_args(const struct radv_compiler_info *compiler_info,
    struct radv_shader_args_state state = {
       .args = args,
    };
+
+   if (stage->info.elf.enabled) {
+      state.gather_debug_info = stage->key.keep_shader_arg_info;
+      if (state.gather_debug_info)
+         state.ctx = ralloc_context(NULL);
+      state.gather_debug_info &= !!state.ctx;
+      radv_declare_elf_args(compiler_info, gfx_state, stage, &state);
+      if (state.gather_debug_info)
+         radv_gather_shader_args_debug_info(&state, debug);
+      ralloc_free(state.ctx);
+      return;
+   }
 
    struct user_sgpr_info user_sgpr_info = {0};
 

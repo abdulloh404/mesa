@@ -26,8 +26,35 @@ typedef struct {
 } lower_abi_state;
 
 static nir_def *
+load_elf_global_table_srd(nir_builder *b, unsigned slot, lower_abi_state *s)
+{
+   nir_def *global_table_lo = ac_nir_load_arg(b, &s->args->ac, s->args->elf_global_table);
+   nir_def *global_table = nir_pack_64_2x32_split(b, global_table_lo, nir_imm_int(b, s->address32_hi));
+
+   return ac_nir_load_smem(b, 4, global_table, nir_imm_int(b, slot * 16u), 4, ACCESS_CAN_SPECULATE);
+}
+
+static nir_def *
 load_ring(nir_builder *b, unsigned ring, lower_abi_state *s)
 {
+   if (s->args->elf_global_table.used) {
+      unsigned global_table_slot;
+
+      switch (ring) {
+      case RING_SCRATCH:
+         global_table_slot = b->shader->info.stage == MESA_SHADER_COMPUTE ? RADV_ELF_GLOBAL_TABLE_COMPUTE_SCRATCH_SLOT
+                                                                          : RADV_ELF_GLOBAL_TABLE_GFX_SCRATCH_SLOT;
+         break;
+      case RING_PS_ATTR:
+         global_table_slot = RADV_ELF_GLOBAL_TABLE_VERTEX_ATTR_SLOT;
+         break;
+      default:
+         UNREACHABLE("unsupported ELF GlobalTable shader ring");
+      }
+
+      return load_elf_global_table_srd(b, global_table_slot, s);
+   }
+
    struct ac_arg arg =
       b->shader->info.stage == MESA_SHADER_TASK ? s->args->task_ring_offsets : s->args->ac.ring_offsets;
 
@@ -114,10 +141,14 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 
       if (s->gfx_level >= GFX13) {
          nir_def *dword3 = nir_channel(b, replacement, 3);
+         if (s->args->elf_global_table.used)
+            dword3 = nir_iand_imm(b, dword3, C_008F0C_STRIDE);
          dword3 = nir_ior_imm(b, dword3, S_008F0C_STRIDE(16 * total_num_params));
          replacement = nir_vector_insert_imm(b, replacement, dword3, 3);
       } else {
          nir_def *dword1 = nir_channel(b, replacement, 1);
+         if (s->args->elf_global_table.used)
+            dword1 = nir_iand_imm(b, dword1, C_008F04_STRIDE);
          dword1 = nir_ior_imm(b, dword1, S_008F04_STRIDE(16 * total_num_params));
          replacement = nir_vector_insert_imm(b, replacement, dword1, 1);
       }
@@ -281,6 +312,33 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       }
       break;
    case nir_intrinsic_load_sample_positions_amd: {
+      if (s->args->elf_global_table.used) {
+         nir_def *desc = load_elf_global_table_srd(b, RADV_ELF_GLOBAL_TABLE_SAMPLE_POS_SLOT, s);
+         nir_def *sample_id = nir_umin(b, intrin->src[0].ssa, nir_imm_int(b, 15));
+         nir_def *pattern_index;
+
+         nir_const_value *const_num_samples = nir_src_as_const_value(intrin->src[1]);
+         if (const_num_samples) {
+            pattern_index = nir_imm_int(b, util_logbase2(const_num_samples->u32));
+         } else {
+            pattern_index = nir_ufind_msb(b, intrin->src[1].ssa);
+         }
+
+         /* The ELF sample-position palette has 16 patterns of 16 entries.
+          * Each entry is a 16-byte {x, y, reserved, reserved} record and x/y
+          * are relative to the pixel center. The NIR intrinsic returns
+          * coordinates in [0, 1], so add the center after loading the palette.
+          */
+         nir_def *entry = nir_iadd(b, nir_imul_imm(b, pattern_index, RADV_ELF_SAMPLE_POS_MAX_SAMPLES), sample_id);
+         nir_def *offset = nir_imul_imm(b, entry, RADV_ELF_SAMPLE_POS_ENTRY_SIZE);
+         nir_def *zero = nir_imm_int(b, 0);
+         replacement =
+            nir_load_buffer_amd(b, 2, 32, desc, offset, zero, zero, .align_mul = RADV_ELF_SAMPLE_POS_ENTRY_SIZE,
+                                .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_SPECULATE | ACCESS_CAN_REORDER);
+         replacement = nir_fadd_imm(b, replacement, 0.5f);
+         break;
+      }
+
       uint32_t sample_pos_offset = (RING_PS_SAMPLE_POSITIONS * 16) - 8;
 
       nir_def *ring_offsets = ac_nir_load_arg(b, &s->args->ac, s->args->ac.ring_offsets);
