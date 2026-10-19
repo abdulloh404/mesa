@@ -41,6 +41,10 @@
 #include "prog_parameter.h"
 #include "main/samplerobj.h"
 #include "main/framebuffer.h"
+#include "util/bitscan.h"
+#include "util/u_atomic.h"
+#include "util/hash_table.h"
+#include "util/simple_mtx.h"
 
 
 #define ONE_DIV_SQRT_LN2 (1.201122408786449815)
@@ -947,6 +951,39 @@ _mesa_program_state_flags(const gl_state_index16 state[STATE_LENGTH])
    }
 }
 
+/* State vars whose value only depends on the state behind their
+ * _mesa_program_state_flags(), so they can be kept until those flags change.
+ * Derived lighting values are excluded: they also change with _NEW_MODELVIEW.
+ */
+static bool
+state_var_is_cacheable(const gl_state_index16 state[STATE_LENGTH])
+{
+   switch (state[0]) {
+   case STATE_MODELVIEW_MATRIX:
+   case STATE_MODELVIEW_MATRIX_INVERSE:
+   case STATE_MODELVIEW_MATRIX_TRANSPOSE:
+   case STATE_MODELVIEW_MATRIX_INVTRANS:
+   case STATE_PROJECTION_MATRIX:
+   case STATE_PROJECTION_MATRIX_INVERSE:
+   case STATE_PROJECTION_MATRIX_TRANSPOSE:
+   case STATE_PROJECTION_MATRIX_INVTRANS:
+   case STATE_MVP_MATRIX:
+   case STATE_MVP_MATRIX_INVERSE:
+   case STATE_MVP_MATRIX_TRANSPOSE:
+   case STATE_MVP_MATRIX_INVTRANS:
+   case STATE_TEXTURE_MATRIX:
+   case STATE_TEXTURE_MATRIX_INVERSE:
+   case STATE_TEXTURE_MATRIX_TRANSPOSE:
+   case STATE_TEXTURE_MATRIX_INVTRANS:
+   case STATE_LIGHT:
+   case STATE_LIGHT_ARRAY:
+   case STATE_CLIPPLANE:
+      return true;
+   default:
+      return false;
+   }
+}
+
 
 static void
 append(char *dst, const char *src)
@@ -1400,18 +1437,196 @@ _mesa_load_state_parameters(struct gl_context *ctx,
    }
 }
 
+/* Live contexts by StateCacheId, so the caches of removed contexts can be
+ * reused.
+ */
+static simple_mtx_t state_cache_mtx = SIMPLE_MTX_INITIALIZER;
+static struct hash_table_u64 *state_cache_contexts;
+static uint64_t state_cache_next_id;
+/* starts at 1, so a StateCachesFullAt of 0 never matches */
+static uint32_t state_cache_removals = 1;
+
+uint64_t
+_mesa_add_state_cache_context(void)
+{
+   simple_mtx_lock(&state_cache_mtx);
+   if (!state_cache_contexts)
+      state_cache_contexts = _mesa_hash_table_u64_create(NULL);
+   uint64_t id = ++state_cache_next_id;
+   _mesa_hash_table_u64_insert(state_cache_contexts, id, (void *)1);
+   simple_mtx_unlock(&state_cache_mtx);
+   return id;
+}
+
+void
+_mesa_remove_state_cache_context(uint64_t id)
+{
+   simple_mtx_lock(&state_cache_mtx);
+   if (!state_cache_contexts) {
+      simple_mtx_unlock(&state_cache_mtx);
+      return;
+   }
+   _mesa_hash_table_u64_remove(state_cache_contexts, id);
+   if (!_mesa_hash_table_u64_num_entries(state_cache_contexts)) {
+      _mesa_hash_table_u64_destroy(state_cache_contexts);
+      state_cache_contexts = NULL;
+   }
+   p_atomic_inc(&state_cache_removals);
+   simple_mtx_unlock(&state_cache_mtx);
+}
+
+static bool
+state_cache_context_alive(uint64_t id)
+{
+   simple_mtx_lock(&state_cache_mtx);
+   bool alive = state_cache_contexts &&
+                _mesa_hash_table_u64_search(state_cache_contexts, id);
+   simple_mtx_unlock(&state_cache_mtx);
+   return alive;
+}
+
+/* Only lists with all state vars after the uniforms and constants get
+ * caches, so the cached values are a single range.
+ */
+static bool
+state_cacheable(struct gl_program_parameter_list *paramList)
+{
+   uint32_t cacheable = p_atomic_read(&paramList->StateCacheable);
+   if (cacheable)
+      return cacheable == 1;
+
+   cacheable = 1;
+   for (unsigned i = paramList->FirstStateVarIndex; i < paramList->NumParameters; i++) {
+      if (paramList->Parameters[i].Type != PROGRAM_STATE_VAR)
+         cacheable = 2;
+   }
+   p_atomic_set(&paramList->StateCacheable, cacheable);
+   return cacheable == 1;
+}
+
+/* Set up a newly claimed cache. */
+static void
+init_state_cache(struct gl_program_parameter_list *paramList,
+                 struct gl_state_cache *cache)
+{
+   int first = paramList->FirstStateVarIndex;
+
+   /* fetch_state writes whole vec4s, so leave room for a partial last one */
+   unsigned num_values = paramList->NumParameterValues + 4;
+   unsigned num_vars = paramList->LastStateVarIndex - first + 1;
+   cache->Values = calloc(num_values + num_vars, sizeof(gl_constant_value));
+   if (!cache->Values)
+      return;
+   cache->Flags = (GLbitfield *)(cache->Values + num_values);
+
+   for (int i = first; i <= paramList->LastStateVarIndex; i++) {
+      const gl_state_index16 *state = paramList->Parameters[i].StateIndexes;
+      GLbitfield flags = state_var_is_cacheable(state) ? _mesa_program_state_flags(state) : 0;
+
+      cache->Flags[i - first] = flags;
+      cache->AllFlags |= flags;
+      cache->FetchAlways |= !flags;
+   }
+}
+
+/* Return this context's state cache, claiming a free one or one of a
+ * removed context if it has none.
+ */
+static struct gl_state_cache *
+get_state_cache(struct gl_context *ctx,
+                struct gl_program_parameter_list *paramList)
+{
+   if (!state_cacheable(paramList))
+      return NULL;
+
+   /* caches are only released all at once, so the free ones come last */
+   for (unsigned i = 0; i < MAX_STATE_CACHES; i++) {
+      struct gl_state_cache *cache = &paramList->StateCaches[i];
+      uint64_t owner = p_atomic_read(&cache->ContextId);
+      if (owner == ctx->StateCacheId)
+         return cache->Values ? cache : NULL;
+
+      if (!owner && p_atomic_cmpxchg(&cache->ContextId, 0, ctx->StateCacheId) == 0) {
+         init_state_cache(paramList, cache);
+         return cache->Values ? cache : NULL;
+      }
+   }
+
+   /* all taken, and no context was removed since then */
+   uint32_t removals = p_atomic_read(&state_cache_removals);
+   if (p_atomic_read(&paramList->StateCachesFullAt) == removals)
+      return NULL;
+
+   for (unsigned i = 0; i < MAX_STATE_CACHES; i++) {
+      struct gl_state_cache *cache = &paramList->StateCaches[i];
+      uint64_t owner = p_atomic_read(&cache->ContextId);
+      if (!owner || state_cache_context_alive(owner) ||
+          p_atomic_cmpxchg(&cache->ContextId, owner, ctx->StateCacheId) != owner)
+         continue;
+
+      cache->Serial = 0;
+      return cache->Values ? cache : NULL;
+   }
+
+   p_atomic_set(&paramList->StateCachesFullAt, removals);
+   return NULL;
+}
+
 void
 _mesa_upload_state_parameters(struct gl_context *ctx,
                               struct gl_program_parameter_list *paramList,
                               uint32_t *dst)
 {
+   int first = paramList->FirstStateVarIndex;
    int last = paramList->LastStateVarIndex;
+   struct gl_state_cache *cache = get_state_cache(ctx, paramList);
 
-   for (int i = paramList->FirstStateVarIndex; i <= last; i++) {
-      unsigned pvo = paramList->Parameters[i].ValueOffset;
-      fetch_state(ctx, paramList->Parameters[i].StateIndexes,
-                  (gl_constant_value*)(dst + pvo));
+   if (!cache) {
+      for (int i = first; i <= last; i++) {
+         unsigned pvo = paramList->Parameters[i].ValueOffset;
+         fetch_state(ctx, paramList->Parameters[i].StateIndexes,
+                     (gl_constant_value*)(dst + pvo));
+      }
+      return;
    }
+
+   /* the state flags set since the last upload */
+   GLbitfield changed = 0;
+   if (!cache->Serial) {
+      changed = ~0u;
+   } else if (cache->Serial != ctx->StateSerial) {
+      u_foreach_bit(i, cache->AllFlags) {
+         if (ctx->StateFlagSerials[i] > cache->Serial)
+            changed |= BITFIELD_BIT(i);
+      }
+   }
+
+   /* only fetch the state vars that may have changed */
+   for (int i = first; i <= last && (changed || cache->FetchAlways); i++) {
+      GLbitfield flags = cache->Flags[i - first];
+      if (flags && !(flags & changed))
+         continue;
+
+      gl_constant_value *value = cache->Values + paramList->Parameters[i].ValueOffset;
+
+      /* fetch_state writes whole vec4s, which can overwrite the start of the
+       * next state var; keep its cached values, since it may be skipped
+       */
+      unsigned size = paramList->Parameters[i].Size;
+      unsigned tail = align(size, 4) - size;
+      gl_constant_value saved[3];
+      for (unsigned j = 0; j < tail; j++)
+         saved[j] = value[size + j];
+      fetch_state(ctx, paramList->Parameters[i].StateIndexes, value);
+      for (unsigned j = 0; j < tail; j++)
+         value[size + j] = saved[j];
+   }
+
+   cache->Serial = ctx->StateSerial;
+
+   unsigned start = paramList->Parameters[first].ValueOffset;
+   memcpy(dst + start, cache->Values + start,
+          (paramList->NumParameterValues - start) * sizeof(gl_constant_value));
 }
 
 /* Merge consecutive state vars into one for the state vars that allow
@@ -1739,5 +1954,6 @@ _mesa_optimize_state_parameters(struct gl_constants *consts,
       }
    }
 
+   _mesa_reset_state_cache(list);
    _mesa_recompute_parameter_bounds(list);
 }

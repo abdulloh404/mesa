@@ -3588,6 +3588,15 @@ struct gl_context
 
    GLenum16 RenderMode;      /**< either GL_RENDER, GL_SELECT, GL_FEEDBACK */
    GLbitfield NewState;      /**< bitwise-or of _NEW_* flags */
+
+   /**
+    * Process-unique context id and, per _NEW_* flag, the serial of the last
+    * state update that set it; used to skip reloading unchanged state vars.
+    */
+   uint64_t StateCacheId;
+   uint64_t StateSerial;
+   uint64_t StateFlagSerials[32];
+
    GLbitfield PopAttribState; /**< Updated state since glPushAttrib */
    st_state_bitset NewDriverState;  /**< bitwise-or of flags from DriverFlags */
 

@@ -33,6 +33,7 @@
 
 #include "util/glheader.h"
 #include "mtypes.h"
+#include "util/bitscan.h"
 #include "arrayobj.h"
 #include "context.h"
 #include "debug.h"
@@ -539,6 +540,21 @@ update_fixed_func_program_usage(struct gl_context *ctx)
 }
 
 
+/* Record which _NEW_* flags this state update sets, for
+ * _mesa_upload_state_parameters().
+ */
+static void
+update_state_serials(struct gl_context *ctx, GLbitfield new_state)
+{
+   if (!new_state)
+      return;
+
+   uint64_t serial = ++ctx->StateSerial;
+   u_foreach_bit(i, new_state)
+      ctx->StateFlagSerials[i] = serial;
+}
+
+
 /**
  * Compute derived GL state.
  * If __struct gl_contextRec::NewState is non-zero then this function \b must
@@ -646,6 +662,7 @@ _mesa_update_state_locked( struct gl_context *ctx )
     * Also, this is where the driver can invalidate the state of any
     * active modules (such as swrast_setup, swrast, tnl, etc).
     */
+   update_state_serials(ctx, ctx->NewState | new_state);
    st_invalidate_state(ctx);
    ctx->NewState = 0;
 }
@@ -675,6 +692,7 @@ _mesa_update_clear_state( struct gl_context *ctx )
       _mesa_update_framebuffer(ctx, ctx->ReadBuffer, ctx->DrawBuffer);
 
       st_invalidate_buffers(st_context(ctx));
+      update_state_serials(ctx, _NEW_BUFFERS);
       ctx->NewState &= ~_NEW_BUFFERS;
    }
 }
