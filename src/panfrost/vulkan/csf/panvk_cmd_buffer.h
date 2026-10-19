@@ -537,7 +537,6 @@ panvk_cs_reg_whitelist(cmdbuf_regs, {PANVK_CS_REG_RUN_IDVS_SR_START,
 struct panvk_tls_state {
    struct pan_ptr desc;
    struct pan_tls_info info;
-   unsigned max_wg_count;
 };
 
 struct panvk_cond_render_state {
