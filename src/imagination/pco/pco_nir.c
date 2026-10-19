@@ -599,6 +599,7 @@ static bool check_mem_writes(nir_builder *b,
 void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 {
    bool internal = nir->info.internal;
+   bool pco_internal = internal && nir->info.name[0] != 'v';
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT)
       nir_shader_intrinsics_pass(nir, check_mem_writes, nir_metadata_all, NULL);
@@ -606,7 +607,7 @@ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
    if (nir->info.stage == MESA_SHADER_COMPUTE && !internal)
       NIR_PASS(_, nir, pco_nir_compute_instance_check);
 
-   if (internal)
+   if (pco_internal)
       NIR_PASS(_, nir, nir_lower_returns);
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
@@ -695,7 +696,7 @@ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 
    pco_nir_opt(ctx, nir, data, true);
 
-   if (!internal) {
+   if (!pco_internal) {
       /* TODO: test with different size_threshold values. */
       NIR_PASS(_,
                nir,
@@ -1045,7 +1046,7 @@ nir_remove_non_entrypoints_or_preamble(nir_shader *nir)
 void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 {
    bool internal = nir->info.internal;
-
+   bool pco_internal = internal && nir->info.name[0] != 'v';
 
    if (nir->info.stage == MESA_SHADER_VERTEX && nir->xfb_info)
       pco_nir_link_clip_cull_vars(nir, NULL);
@@ -1170,14 +1171,14 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
    NIR_PASS(_, nir, nir_opt_dce);
    NIR_PASS(_, nir, nir_opt_constant_folding);
 
-   if (nir->info.stage == MESA_SHADER_FRAGMENT && !internal)
+   if (nir->info.stage == MESA_SHADER_FRAGMENT && !pco_internal)
       NIR_PASS(_, nir, nir_lower_helper_writes, true);
 
    /* Internal shaders will be using invalid32 types at this stage. */
-   if (!internal)
+   if (!pco_internal)
       NIR_PASS(_, nir, nir_unlower_io_to_vars, true);
 
-   if (nir->info.stage == MESA_SHADER_VERTEX && !internal)
+   if (nir->info.stage == MESA_SHADER_VERTEX && !pco_internal)
       pco_nir_lower_clip_cull_vars(nir);
 
    NIR_PASS(_, nir, pco_nir_lower_images, data, ctx);
@@ -1192,7 +1193,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
    NIR_PASS(_, nir, pco_nir_lower_tex, data, ctx);
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
-      if (!internal)
+      if (!pco_internal)
          NIR_PASS(_, nir, pco_nir_lower_alpha_to_coverage);
 
       NIR_PASS(_, nir, nir_lower_blend, &data->fs.blend_opts);
@@ -1203,7 +1204,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
       };
       NIR_PASS(_, nir, nir_opt_peephole_select, &peep_opts);
       NIR_PASS(_, nir, pco_nir_lower_interpolation, &data->fs);
-      if (!internal)
+      if (!pco_internal)
          NIR_PASS(_, nir, pco_nir_lower_sample_mask_out);
       NIR_PASS(_, nir, pco_nir_pfo, &data->fs);
       NIR_PASS(_, nir, nir_lower_is_helper_invocation);
@@ -1353,7 +1354,7 @@ remat_load_const(nir_builder *b, nir_instr *instr, UNUSED void *cb_data)
  */
 void pco_postprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 {
-   bool internal = nir->info.internal;
+   bool pco_internal = nir->info.internal && nir->info.name[0] != 'v';
 
    nir_move_options move_options = nir_move_const_undef | nir_move_copies |
                                    nir_move_comparisons | nir_move_alu;
@@ -1400,7 +1401,7 @@ void pco_postprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 
    NIR_PASS(_, nir, nir_trivialize_registers);
 
-   if (!internal) {
+   if (!pco_internal) {
       nir_shader_instructions_pass(nir,
                                    remat_load_const,
                                    nir_metadata_none,

@@ -816,6 +816,8 @@ static bool lower_color_write_enable(nir_builder *b,
  */
 bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
 {
+   bool not_pco_internal = !shader->info.internal || shader->info.name[0] == 'v';
+
    assert(shader->info.stage == MESA_SHADER_FRAGMENT);
 
    nir_builder b = nir_builder_create(nir_shader_get_entrypoint(shader));
@@ -834,7 +836,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
    /* TODO: instead of doing multiple passes, probably better to just cache all
     * the stores
     */
-   if (!shader->info.internal) {
+   if (not_pco_internal) {
       progress |= nir_shader_intrinsics_pass(shader,
                                              lower_alpha_to_one,
                                              nir_metadata_control_flow,
@@ -856,7 +858,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
    /* TODO: Move this check and others to outside the pass to align with
     * rest of the codebase.
     */
-   if (!shader->info.internal)
+   if (not_pco_internal)
       progress |= lower_isp_fb(&b, &state);
 
    if (shader->info.fs.early_fragment_tests)
@@ -864,7 +866,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
 
    progress |= sink_outputs(shader, &state);
 
-   if (!shader->info.internal)
+   if (not_pco_internal)
       progress |= z_replicate(shader, &state);
 
    util_dynarray_fini(&state.stores);
