@@ -77,6 +77,23 @@ unsigned intel_nir_split_conversions_cb(const nir_instr *instr, void *data);
 
 bool intel_nir_lower_printf(nir_shader *nir);
 
+/* Both offsets initially point past this header and are buffer-relative.
+ * Records before completed_offset are complete and never modified.
+ */
+struct intel_shader_abort_header {
+   uint32_t reservation_offset;
+   uint32_t completed_offset;
+};
+
+/* API records contain a 64-bit length followed by the payload, with
+ * each record starting on an 8-byte boundary.
+ */
+struct intel_shader_abort_record {
+   uint64_t message_size;
+};
+
+bool intel_nir_lower_abort(nir_shader *nir, unsigned buffer_size);
+
 #ifdef __cplusplus
 }
 #endif
