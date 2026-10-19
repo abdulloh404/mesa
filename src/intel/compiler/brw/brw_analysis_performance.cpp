@@ -155,9 +155,12 @@ namespace {
           * Treat it as double-precision.
           */
          if ((inst->opcode == BRW_OPCODE_MUL || inst->opcode == BRW_OPCODE_MAD) &&
-             !brw_type_is_float(tx) && brw_type_size_bytes(tx) == 4 &&
-             brw_type_size_bytes(inst->src[0].type) == brw_type_size_bytes(inst->src[1].type))
-            tx = brw_int_type(8, tx == BRW_TYPE_D);
+             !brw_type_is_float(tx) && brw_type_size_bytes(tx) == 4) {
+            const bool mad = inst->opcode == BRW_OPCODE_MAD;
+            if (brw_type_size_bytes(inst->src[mad ? 1 : 0].type) == 4 &&
+                brw_type_size_bytes(inst->src[mad ? 2 : 1].type) == 4)
+               tx = brw_int_type(8, tx == BRW_TYPE_D);
+         }
 
          const brw_dpas_inst *dpas = inst->as_dpas();
          rcount = dpas ? dpas->rcount : 0;
