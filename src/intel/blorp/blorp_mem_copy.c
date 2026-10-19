@@ -338,6 +338,16 @@ blorp_mem_copy(struct blorp_batch *batch,
    int divisor =
       mem2mem_cl_shader_version_get_divisor(key.cl_shader_version);
    uint32_t invocations = DIV_ROUND_UP(size, divisor);
+
+   /* These shaders are special: they try to access things in an aligned way,
+    * so they may need an extra invocation. We can't just increment
+    * 'invocations' since we need to avoid overflow for the maximum buffer
+    * size.
+    */
+   if (key.cl_shader_version == MEM2MEM_SHADER_UNALIGNED_8 ||
+       key.cl_shader_version == MEM2MEM_SHADER_UNALIGNED_16)
+      invocations = DIV_ROUND_UP(size + (dst_addr % 8), divisor);
+
    if (is_compute || invocations < max_img_dimension) {
       params.x1 = invocations;
       params.y1 = 1;

@@ -104,26 +104,102 @@ blorp_copy_mem2mem_shader_semi_aligned_uint(
    }
 }
 
-/* OpenCL's vload/vstore family of functions are guaranteed to work even when
- * access is unaligned. For Intel, on newer platforms there are no alignment
- * requirements for scalar ugm stores (up to 64bits), so just use them.
+/* This shader tries to do aligned access for the cases where the pointers and
+ * size are unaligned.
+ *
+ * Due to the misalignment, we read an extra ulong from the src for every
+ * shader invocaton, because we'll have to take bits from that extra ulong.
+ * Whether we'll need to read the extra bytes from before or after pos_ulongs
+ * depends on the which one is bigger: src_offset or dst_offset.
+ *
+ * For the very first and very last shader invocations, we don't want to read
+ * or write outside the desired area: even if it's safe to read those regions,
+ * we don't want to write to them (even the same values we just read) as other
+ * shaders may be using them. Just do byte-by-byte access for these cases:
+ * it's only 2 shader invocations anyway.
+ *
+ * Here's an example for when src_offset is 1, dst_offset is 3, the copy size
+ * is 18 and width is 8. The memory layout below is aligned:
+ *
+ * mem: 00 01 02 03 04 05 06 07 . 08 09 0A 0B 0C 0D 0E 0F . 10 11 12 13 14 15
+ * src: -- 00 01 02 03 04 05 06 . 07 08 09 0A 0B 0C 0D 0E . 0F 10 11 -- -- --
+ * dst: -- -- -- 00 01 02 03 04 . 05 06 07 08 09 0A 0B 0C . 0D 0E 0F 10 11 --
+ *
+ * When global_id is 1, we have to write the second ulong from the aligned
+ * pointers, so we'll have:
+ *
+ * src_data[0] = XX 00 01 02 03 04 05 06 (0x06050403020100XX)
+ * src_data[1] = 07 08 09 0A 0B 0C 0D 0E (0x0E0D0C0B0A090807)
+ * dst_data    = 05 06 07 08 09 0A 0B 0C (0x0C0B0A0908070605)
+ * shift = ((1 - 3) % 8) * 8 = 6 * 8 = 48
+ * dst_data = 0x0506 | 0x0C0B0A0908070000
  */
-#define BLORP_COPY_MEM2MEM_SHADER_UNALIGNED_IMPL(width)       \
-void                                                          \
-blorp_copy_mem2mem_shader_unaligned_##width(                  \
-   global const uchar *src,                                   \
-   global uchar *dst,                                         \
-   ulong size,                                                \
-   uint global_id)                                            \
-{                                                             \
-   uint pos = global_id * width;                              \
-   if (pos + width - 1 < size) {                              \
-      for (int i = 0; i < width; i += 8)                      \
-         vstore8(vload8(0, src + pos + i), 0, dst + pos + i); \
-   } else {                                                   \
-      for (ulong i = pos; i < size; i++)                      \
-         dst[i] = src[i];                                     \
-   }                                                          \
+#define BLORP_COPY_MEM2MEM_SHADER_UNALIGNED_IMPL(width)                      \
+void                                                                         \
+blorp_copy_mem2mem_shader_unaligned_##width(                                 \
+   global const uchar *src_unaligned,                                        \
+   global uchar *dst_unaligned,                                              \
+   ulong size,                                                               \
+   uint global_id)                                                           \
+{                                                                            \
+   const uint words = width / 8;                                             \
+                                                                             \
+   uint pos_ulongs = global_id * words;                                      \
+   ulong pos_bytes = (ulong)global_id * width;                               \
+                                                                             \
+   uint src_offset = (ulong)src_unaligned % 8;                               \
+   uint dst_offset = (ulong)dst_unaligned % 8;                               \
+                                                                             \
+   global const ulong *src =                                                 \
+      (global const ulong *)((ulong)src_unaligned - src_offset);             \
+   global ulong *dst = (global ulong *)((ulong)dst_unaligned - dst_offset);  \
+                                                                             \
+   ulong src_data[words + 1];                                                \
+   ulong dst_data[words];                                                    \
+                                                                             \
+   bool first_invocation = pos_bytes == 0;                                   \
+                                                                             \
+   if (!first_invocation &&                                                  \
+       (pos_bytes + (width - 1 - dst_offset) < size)) {                      \
+                                                                             \
+      /* If src_offset is smaller, we'll need to read before pos_ulongs. If  \
+       * it's bigger, after. If it's the same, we can get away without       \
+       * reading the extra ulong.                                            \
+       */                                                                    \
+      uint src_pos = pos_ulongs - (src_offset < dst_offset);                 \
+      /* We're hoping the compiler will unrol these loops since 'words' is a \
+       * compile-time constant.                                              \
+       */                                                                    \
+      for (uint w = 0; w < words; w++)                                       \
+         src_data[w] = src[src_pos + w];                                     \
+      if (src_offset != dst_offset)                                          \
+         src_data[words] = src[src_pos + words];                             \
+                                                                             \
+      uint shift = ((src_offset - dst_offset) % 8) * 8;                      \
+      if (shift == 0) {                                                      \
+         for (uint w = 0; w < words; w++)                                    \
+            dst_data[w] = src_data[w];                                       \
+      } else {                                                               \
+         for (uint w = 0; w < words; w++)                                    \
+            dst_data[w] = (src_data[w] >> shift) |                           \
+                          (src_data[w + 1] << (64 - shift));                 \
+      }                                                                      \
+                                                                             \
+      for (uint w = 0; w < words; w++)                                       \
+         dst[pos_ulongs + w] = dst_data[w];                                  \
+                                                                             \
+   } else {                                                                  \
+      ulong start, end;                                                      \
+      if (first_invocation) {                                                \
+         start = 0;                                                          \
+         end = min((ulong)(width - dst_offset), size);                       \
+      } else {                                                               \
+         start = pos_bytes - dst_offset;                                     \
+         end = size;                                                         \
+      }                                                                      \
+      for (ulong i = start; i < end; i++)                                    \
+         dst_unaligned[i] = src_unaligned[i];                                \
+   }                                                                         \
 }
 
 BLORP_COPY_MEM2MEM_SHADER_UNALIGNED_IMPL(8)
