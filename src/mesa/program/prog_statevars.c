@@ -838,13 +838,18 @@ _mesa_program_state_flags(const gl_state_index16 state[STATE_LENGTH])
    case STATE_LIGHT_ARRAY:
    case STATE_LIGHT_ATTENUATION_ARRAY:
    case STATE_LIGHTMODEL_AMBIENT:
+      return _NEW_LIGHT_CONSTANTS;
+
+   /* computed by _mesa_update_tnl_spaces() */
    case STATE_LIGHT_SPOT_DIR_NORMALIZED:
    case STATE_LIGHT_POSITION:
    case STATE_LIGHT_POSITION_ARRAY:
    case STATE_LIGHT_POSITION_NORMALIZED:
    case STATE_LIGHT_POSITION_NORMALIZED_ARRAY:
    case STATE_LIGHT_HALF_VECTOR:
-      return _NEW_LIGHT_CONSTANTS;
+   case STATE_NORMAL_SCALE_EYESPACE:
+   case STATE_NORMAL_SCALE:
+      return _NEW_LIGHT_CONSTANTS | _NEW_MODELVIEW | _NEW_TNL_SPACES;
 
    case STATE_TEXGEN:
       return _NEW_TEXTURE_STATE;
@@ -868,8 +873,6 @@ _mesa_program_state_flags(const gl_state_index16 state[STATE_LENGTH])
    case STATE_MODELVIEW_MATRIX_INVERSE:
    case STATE_MODELVIEW_MATRIX_TRANSPOSE:
    case STATE_MODELVIEW_MATRIX_INVTRANS:
-   case STATE_NORMAL_SCALE_EYESPACE:
-   case STATE_NORMAL_SCALE:
       return _NEW_MODELVIEW;
 
    case STATE_PROJECTION_MATRIX:
@@ -953,7 +956,6 @@ _mesa_program_state_flags(const gl_state_index16 state[STATE_LENGTH])
 
 /* State vars whose value only depends on the state behind their
  * _mesa_program_state_flags(), so they can be kept until those flags change.
- * Derived lighting values are excluded: they also change with _NEW_MODELVIEW.
  */
 static bool
 state_var_is_cacheable(const gl_state_index16 state[STATE_LENGTH])
@@ -975,8 +977,24 @@ state_var_is_cacheable(const gl_state_index16 state[STATE_LENGTH])
    case STATE_TEXTURE_MATRIX_INVERSE:
    case STATE_TEXTURE_MATRIX_TRANSPOSE:
    case STATE_TEXTURE_MATRIX_INVTRANS:
+   case STATE_MATERIAL:
+   case STATE_LIGHTPROD:
+   case STATE_LIGHTPROD_ARRAY_FRONT:
+   case STATE_LIGHTPROD_ARRAY_BACK:
+   case STATE_LIGHTPROD_ARRAY_TWOSIDE:
+   case STATE_LIGHTMODEL_SCENECOLOR:
    case STATE_LIGHT:
    case STATE_LIGHT_ARRAY:
+   case STATE_LIGHT_ATTENUATION_ARRAY:
+   case STATE_LIGHTMODEL_AMBIENT:
+   case STATE_LIGHT_SPOT_DIR_NORMALIZED:
+   case STATE_LIGHT_POSITION:
+   case STATE_LIGHT_POSITION_ARRAY:
+   case STATE_LIGHT_POSITION_NORMALIZED:
+   case STATE_LIGHT_POSITION_NORMALIZED_ARRAY:
+   case STATE_LIGHT_HALF_VECTOR:
+   case STATE_NORMAL_SCALE_EYESPACE:
+   case STATE_NORMAL_SCALE:
    case STATE_CLIPPLANE:
       return true;
    default:
