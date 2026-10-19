@@ -73,6 +73,19 @@ clear_unused_for_read(struct util_dynarray *unused_writes, nir_deref_instr *src)
 }
 
 static bool
+deref_has_large_array(nir_deref_instr *deref)
+{
+   unsigned limit = 1u << 12;
+   for (nir_deref_instr *d = deref; d; d = nir_deref_instr_parent(d)) {
+      if (glsl_type_is_array(d->type) &&
+          glsl_get_length(d->type) > limit)
+         return true;
+   }
+
+   return false;
+}
+
+static bool
 update_unused_writes(struct util_dynarray *unused_writes,
                      nir_intrinsic_instr *intrin,
                      nir_deref_instr *dst, nir_component_mask_t mask)
@@ -84,6 +97,9 @@ update_unused_writes(struct util_dynarray *unused_writes,
     * arrays).
     */
    assert(glsl_type_is_vector_or_scalar(dst->type));
+
+   if (deref_has_large_array(dst))
+      return false;
 
    /* Find writes that are unused and can be removed. */
    util_dynarray_foreach_reverse(unused_writes, struct write_entry, entry) {

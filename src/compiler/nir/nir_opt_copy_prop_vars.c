@@ -1059,6 +1059,19 @@ dump_copy_entries(struct copies *copies)
    printf("\n");
 }
 
+static bool
+deref_has_large_array(nir_deref_instr *deref)
+{
+   unsigned limit = 1u << 12;
+   for (nir_deref_instr *d = deref; d; d = nir_deref_instr_parent(d)) {
+      if (glsl_type_is_array(d->type) &&
+          glsl_get_length(d->type) > limit)
+         return true;
+   }
+
+   return false;
+}
+
 static void
 copy_prop_vars_block(struct copy_prop_var_state *state,
                      nir_builder *b, nir_block *block,
@@ -1129,6 +1142,9 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
             break;
 
          nir_deref_and_path src = { nir_src_as_deref(intrin->src[0]), NULL };
+
+         if (deref_has_large_array(src.instr))
+            break;
 
          /* If this is a load from a read-only mode, then all this pass would
           * do is combine redundant loads and CSE should be more efficient for
@@ -1260,7 +1276,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
             }
          }
 
-         if (nir_intrinsic_access(intrin) & ACCESS_VOLATILE) {
+         if (nir_intrinsic_access(intrin) & ACCESS_VOLATILE ||
+             deref_has_large_array(dst.instr)) {
             unsigned wrmask = nir_intrinsic_write_mask(intrin);
             kill_aliases(state, copies, &dst, wrmask);
             break;
@@ -1334,7 +1351,9 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          unsigned full_mask = (1 << num_components) - 1;
 
          if ((nir_intrinsic_src_access(intrin) & ACCESS_VOLATILE) ||
-             (nir_intrinsic_dst_access(intrin) & ACCESS_VOLATILE)) {
+             (nir_intrinsic_dst_access(intrin) & ACCESS_VOLATILE) ||
+             deref_has_large_array(src.instr) ||
+             deref_has_large_array(dst.instr)) {
             kill_aliases(state, copies, &dst, full_mask);
             break;
          }
