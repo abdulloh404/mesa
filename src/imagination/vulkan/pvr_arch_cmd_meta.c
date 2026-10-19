@@ -57,6 +57,7 @@ static void pvr_meta_gfx_start(struct pvr_cmd_buffer *cmdbuf,
    save_ctx->scissor_array = cmdbuf->scissor_array;
    save_ctx->scissor_words = cmdbuf->scissor_words;
    cmdbuf->scissor_array = UTIL_DYNARRAY_INIT;
+   cmdbuf->in_meta = true;
 }
 
 static void pvr_meta_gfx_end(struct pvr_cmd_buffer *cmdbuf,
@@ -76,6 +77,8 @@ static void pvr_meta_gfx_end(struct pvr_cmd_buffer *cmdbuf,
    cmdbuf->state.dirty.index_buffer_binding = true;
    cmdbuf->state.dirty.vertex_descriptors = true;
    cmdbuf->state.dirty.fragment_descriptors = true;
+
+   cmdbuf->in_meta = false;
 }
 
 /* device may be useful if we implement a more sophisticated strategy,

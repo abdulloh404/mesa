@@ -614,6 +614,9 @@ struct pvr_cmd_buffer {
 
    /* U-trace integration */
    struct u_trace trace;
+
+   /* flag to indicate inside vk_meta call */
+   bool in_meta;
 };
 
 VK_DEFINE_HANDLE_CASTS(pvr_cmd_buffer,

@@ -7123,7 +7123,7 @@ pvr_setup_isp_faces_and_control(struct pvr_cmd_buffer *const cmd_buffer,
          ispctl.visreg = cmd_buffer->state.vis_reg;
       }
 
-      ispctl.scenable = !rasterizer_discard;
+      ispctl.scenable = !rasterizer_discard && !cmd_buffer->in_meta;
 
       ppp_state->isp.control_struct = ispctl;
    }
