@@ -27,6 +27,8 @@
 #include "aco_interface.h"
 #include "vk_shader_module.h"
 
+#include <stdlib.h>
+
 bool
 radv_pipeline_skip_shaders_cache(const struct radv_device *device, const struct radv_pipeline *pipeline)
 {
@@ -73,6 +75,7 @@ radv_pipeline_destroy(struct radv_device *device, struct radv_pipeline *pipeline
    }
 
    radv_rmv_log_resource_destroy(device, (uint64_t)radv_pipeline_to_handle(pipeline));
+   free(pipeline->elf_data);
    vk_object_base_finish(&pipeline->base);
    vk_free2(&device->vk.alloc, allocator, pipeline);
 }

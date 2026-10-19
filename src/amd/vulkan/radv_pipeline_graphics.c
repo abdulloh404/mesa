@@ -3213,6 +3213,7 @@ static VkResult
 radv_graphics_pipeline_init(struct radv_graphics_pipeline *pipeline, struct radv_device *device,
                             struct vk_pipeline_cache *cache, const VkGraphicsPipelineCreateInfo *pCreateInfo)
 {
+   const struct radv_instance *instance = radv_physical_device_instance(radv_device_physical(device));
    bool fast_linking_enabled = radv_is_fast_linking_enabled(pCreateInfo);
    struct radv_graphics_pipeline_state gfx_state;
    VkResult result = VK_SUCCESS;
@@ -3274,6 +3275,19 @@ radv_graphics_pipeline_init(struct radv_graphics_pipeline *pipeline, struct radv
       vk_find_struct_const(pCreateInfo->pNext, GRAPHICS_PIPELINE_CREATE_INFO_RADV);
    if (radv_info) {
       radv_pipeline_init_extra(pipeline, radv_info, &gfx_state.vk);
+   }
+
+   struct radv_shader *elf_shaders[] = {
+      pipeline->base.shaders[MESA_SHADER_VERTEX],
+      pipeline->base.shaders[MESA_SHADER_FRAGMENT],
+   };
+   if ((instance->experimental_flags & RADV_EXPERIMENTAL_ELF_EXPORT) && elf_shaders[0] &&
+       elf_shaders[0]->elf_data && elf_shaders[1] && elf_shaders[1]->elf_data) {
+      const struct radv_graphics_state_key elf_gfx_state = radv_generate_graphics_state_key(
+         &device->compiler_info, &gfx_state.vk, ALL_GRAPHICS_LIB_FLAGS, pipeline->custom_blend_mode);
+      if (!radv_create_combined_elf(&device->compiler_info, &elf_gfx_state, elf_shaders, ARRAY_SIZE(elf_shaders),
+                                    &pipeline->base.elf_data, &pipeline->base.elf_size))
+         result = VK_ERROR_OUT_OF_HOST_MEMORY;
    }
 
    radv_graphics_pipeline_state_finish(device, &gfx_state);

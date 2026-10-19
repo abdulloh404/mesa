@@ -4022,6 +4022,81 @@ radv_fill_elf_metadata(aco_elf_metadata *meta, char *isa_name, size_t isa_name_s
    }
 }
 
+bool
+radv_create_combined_elf(const struct radv_compiler_info *compiler_info,
+                         const struct radv_graphics_state_key *gfx_state, struct radv_shader *const *shaders,
+                         unsigned shader_count, void **out_elf, uint32_t *out_size)
+{
+   if (!shader_count || shader_count > ACO_ELF_MAX_STAGES)
+      return false;
+
+   struct aco_elf_input elf_input;
+   aco_elf_begin(&elf_input);
+   struct ac_rtld_binary binaries[ACO_ELF_MAX_STAGES] = {0};
+   char isa_names[ACO_ELF_MAX_STAGES][64];
+   unsigned opened = 0;
+   bool result = false;
+
+   for (unsigned i = 0; i < shader_count; i++) {
+      struct radv_shader *shader = shaders[i];
+      if (!shader || !shader->elf_data)
+         goto out;
+
+      const char *elf_data = shader->elf_data;
+      size_t elf_size = shader->elf_size;
+      const struct ac_rtld_open_info open_info = {
+         .gfx_level = compiler_info->ac->gfx_level,
+         .shader_type = shader->info.stage,
+         .wave_size = shader->info.wave_size,
+         .num_parts = 1,
+         .elf_ptrs = &elf_data,
+         .elf_sizes = &elf_size,
+      };
+      if (!ac_rtld_open(&binaries[i], open_info))
+         goto out;
+      opened++;
+
+      const char *text;
+      size_t text_size;
+      if (!ac_rtld_get_section_by_name(&binaries[i], ".text", &text, &text_size) || text_size % 4)
+         goto out;
+
+      aco_elf_metadata meta;
+      radv_fill_elf_metadata(&meta, isa_names[i], sizeof(isa_names[i]), compiler_info, &shader->info, &shader->config,
+                             shader->hash);
+      const struct radv_vs_output_info *vs_out = NULL;
+      if (shader->info.stage == MESA_SHADER_FRAGMENT) {
+         for (unsigned j = 0; j < shader_count; j++) {
+            if (shaders[j] && shaders[j]->info.stage == MESA_SHADER_VERTEX)
+               vs_out = &shaders[j]->info.outinfo;
+         }
+      }
+      radv_fill_elf_graphics(&meta.gfx, compiler_info, gfx_state, &shader->info, &shader->config, vs_out);
+      const aco_elf_code code = {
+         .config = shader->config,
+         .wave_size = shader->info.wave_size,
+         .code = (const uint32_t *)text,
+         .code_dw = text_size / 4,
+         .exec_size = shader->exec_size,
+      };
+      if (!aco_elf_add_shader(&elf_input, &code, &meta))
+         goto out;
+   }
+
+   void *elf = NULL;
+   size_t elf_size = aco_elf_finalize(&elf_input, &elf);
+   if (!elf_size || !elf)
+      goto out;
+   *out_elf = elf;
+   *out_size = elf_size;
+   result = true;
+
+out:
+   for (unsigned i = 0; i < opened; i++)
+      ac_rtld_close(&binaries[i]);
+   return result;
+}
+
 static void
 radv_aco_build_shader_binary_elf(void **bin, const aco_callback_params *params)
 {
