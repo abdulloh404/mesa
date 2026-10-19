@@ -54,6 +54,9 @@
 #include "ac_llvm_util.h"
 #endif
 
+#include <stdio.h>
+#include <string.h>
+
 static void
 get_nir_options_for_stage(struct radv_compiler_info *compiler_info, mesa_shader_stage stage)
 {
@@ -1667,8 +1670,17 @@ static bool
 radv_open_rtld_binary(enum amd_gfx_level gfx_level, const struct radv_shader_binary *binary,
                       struct ac_rtld_binary *rtld_binary)
 {
-   const char *elf_data = (const char *)((struct radv_shader_binary_rtld *)binary)->data;
-   size_t elf_size = ((struct radv_shader_binary_rtld *)binary)->elf_size;
+   const char *elf_data;
+   size_t elf_size;
+   if (binary->type == RADV_BINARY_TYPE_ELF) {
+      const struct radv_shader_binary_elf *bin = (const struct radv_shader_binary_elf *)binary;
+      elf_data = (const char *)bin->data;
+      elf_size = bin->elf_size;
+   } else {
+      const struct radv_shader_binary_rtld *bin = (const struct radv_shader_binary_rtld *)binary;
+      elf_data = (const char *)bin->data;
+      elf_size = bin->elf_size;
+   }
 
    struct ac_rtld_open_info open_info = {
       .gfx_level = gfx_level,
@@ -2422,6 +2434,8 @@ radv_postprocess_binary_config(const struct radv_compiler_info *compiler_info, s
 
       ac_rtld_close(&rtld_binary);
 #endif
+   } else if (binary->type == RADV_BINARY_TYPE_ELF) {
+      exec_size = ((const struct radv_shader_binary_elf *)binary)->exec_size;
    } else {
       struct radv_shader_binary_legacy *bin = (struct radv_shader_binary_legacy *)binary;
 
@@ -2894,7 +2908,7 @@ radv_shader_binary_get_layout(struct radv_shader_binary_legacy *binary)
 bool
 radv_shader_get_code(struct radv_device *device, const struct radv_shader *shader, void *dest_ptr)
 {
-   if (shader->binary->type == RADV_BINARY_TYPE_RTLD) {
+   if (shader->binary->type == RADV_BINARY_TYPE_RTLD || shader->binary->type == RADV_BINARY_TYPE_ELF) {
 #if !defined(USE_LIBELF)
       return false;
 #else
@@ -3210,6 +3224,30 @@ radv_parse_binary_debug_info(const struct radv_compiler_info *compiler_info, con
 
       ac_rtld_close(&rtld_binary);
 #endif
+   } else if (binary->type == RADV_BINARY_TYPE_ELF) {
+      const struct radv_shader_binary_elf *bin = (const struct radv_shader_binary_elf *)binary;
+      const uint8_t *ptr = bin->data + bin->elf_size;
+      char *ir = (char *)ptr;
+      ptr += bin->ir_size;
+      char *disasm = (char *)ptr;
+      ptr += bin->disasm_size;
+      const void *stats = ptr;
+      ptr += bin->stats_size;
+      const void *debug_info = ptr;
+
+      if (bin->stats_size) {
+         dbg.statistics = calloc(bin->stats_size, 1);
+         memcpy(dbg.statistics, stats, bin->stats_size);
+      }
+
+      dbg.ir_string = bin->ir_size ? ir : NULL;
+      dbg.disasm_string = bin->disasm_size ? disasm : NULL;
+
+      if (bin->debug_info_size) {
+         dbg.debug_info = malloc(bin->debug_info_size);
+         memcpy(dbg.debug_info, debug_info, bin->debug_info_size);
+         dbg.debug_info_count = bin->debug_info_size / sizeof(struct ac_shader_debug_info);
+      }
    } else {
       struct radv_shader_binary_legacy *bin = (struct radv_shader_binary_legacy *)binary;
       struct radv_shader_binary_layout layout = radv_shader_binary_get_layout(bin);
@@ -3262,7 +3300,7 @@ radv_shader_create_uncached(struct radv_device *device, const struct radv_shader
    if (dbg)
       shader->dbg = *dbg;
 
-   if (binary->type == RADV_BINARY_TYPE_RTLD) {
+   if (binary->type == RADV_BINARY_TYPE_RTLD || binary->type == RADV_BINARY_TYPE_ELF) {
 #if !defined(USE_LIBELF)
       result = VK_ERROR_UNKNOWN;
       goto out;
@@ -3274,13 +3312,26 @@ radv_shader_create_uncached(struct radv_device *device, const struct radv_shader
          goto out;
       }
       shader->code_size = rtld_binary.rx_size;
-      shader->exec_size = rtld_binary.exec_size;
+      shader->exec_size = binary->type == RADV_BINARY_TYPE_ELF
+                             ? ((const struct radv_shader_binary_elf *)binary)->exec_size
+                             : rtld_binary.exec_size;
       ac_rtld_close(&rtld_binary);
 #endif
    } else {
       struct radv_shader_binary_legacy *bin = (struct radv_shader_binary_legacy *)binary;
       shader->code_size = bin->code_size;
       shader->exec_size = bin->exec_size;
+   }
+
+   if (binary->type == RADV_BINARY_TYPE_ELF) {
+      const struct radv_shader_binary_elf *bin = (const struct radv_shader_binary_elf *)binary;
+      shader->elf_data = malloc(bin->elf_size);
+      if (!shader->elf_data) {
+         result = VK_ERROR_OUT_OF_HOST_MEMORY;
+         goto out;
+      }
+      memcpy(shader->elf_data, bin->data, bin->elf_size);
+      shader->elf_size = bin->elf_size;
    }
 
    if (replay_block) {
@@ -3573,23 +3624,477 @@ radv_aco_build_shader_binary(void **bin, const aco_callback_params *params)
 }
 
 struct build_binary_elf_args {
-   const struct ac_compiler_info *compiler_info;
-   struct radv_shader_binary_rtld *binary;
+   const struct radv_compiler_info *compiler_info;
+   const struct radv_shader_stage *stage;
+   const struct radv_graphics_state_key *gfx_state;
+   struct radv_shader_binary_elf *binary;
 };
+
+static uint32_t
+radv_elf_e_flags(const struct radv_compiler_info *compiler_info)
+{
+   switch (compiler_info->ac->gfx_level) {
+   case GFX11:
+      switch (compiler_info->debug.family) {
+      case CHIP_NAVI32:
+         return 0x046;
+      case CHIP_NAVI33:
+         return 0x047;
+      case CHIP_PHOENIX:
+      case CHIP_PHOENIX2:
+         return 0x044;
+      default:
+         return 0x041;
+      }
+   case GFX11_5:
+      switch (compiler_info->debug.family) {
+      case CHIP_STRIX_HALO:
+         return 0x04a;
+      case CHIP_KRACKAN1:
+         return 0x055;
+      case CHIP_GFX1153:
+      case CHIP_GFX1156:
+         return 0x058;
+      default:
+         return 0x043;
+      }
+   case GFX11_7:
+      return compiler_info->debug.family == CHIP_GFX1171 ? 0x05e : 0x05d;
+   case GFX12:
+      return compiler_info->debug.family == CHIP_GFX1201 ? 0x04e : 0x048;
+   default:
+      return 0;
+   }
+}
+
+static const char *
+radv_elf_gs_out_prim(const struct radv_graphics_state_key *gfx_state, const struct radv_shader_info *info)
+{
+   uint8_t topology = gfx_state ? gfx_state->ia.topology : 0xff;
+   switch (topology) {
+   case V_008958_DI_PT_POINTLIST:
+   case V_008958_DI_PT_PATCH:
+      return "PointList";
+   case V_008958_DI_PT_LINELIST:
+   case V_008958_DI_PT_LINESTRIP:
+   case V_008958_DI_PT_LINELIST_ADJ:
+   case V_008958_DI_PT_LINESTRIP_ADJ:
+      return "LineStrip";
+   case V_008958_DI_PT_RECTLIST:
+      return "Rect2d";
+   case V_008958_DI_PT_TRILIST:
+   case V_008958_DI_PT_TRISTRIP:
+   case V_008958_DI_PT_TRIFAN:
+   case V_008958_DI_PT_TRILIST_ADJ:
+   case V_008958_DI_PT_TRISTRIP_ADJ:
+      return "TriStrip";
+   default:
+      if (info->gs.vertices_in <= 1)
+         return "PointList";
+      if (info->gs.vertices_in == 2)
+         return "LineStrip";
+      return "TriStrip";
+   }
+}
+
+enum radv_elf_ps_in_type {
+   radv_elf_ps_in_interpolated,
+   radv_elf_ps_in_flat,
+   radv_elf_ps_in_explicit,
+   radv_elf_ps_in_explicit_strict,
+   radv_elf_ps_in_interpolated_fp16,
+   radv_elf_ps_in_interpolated_fp16_hi,
+   radv_elf_ps_in_per_prim_gfx103,
+   radv_elf_ps_in_per_prim_gfx11,
+};
+
+static uint32_t
+radv_elf_offset_to_ps_input(const uint32_t offset, const enum radv_elf_ps_in_type type)
+{
+   if (offset == AC_EXP_PARAM_UNDEFINED) {
+      /* The input is UNDEFINED, use zero. */
+      return S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(0);
+   } else if (offset >= AC_EXP_PARAM_DEFAULT_VAL_0000 && offset <= AC_EXP_PARAM_DEFAULT_VAL_1111) {
+      /* The input is a DEFAULT_VAL constant. */
+      return S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(offset - AC_EXP_PARAM_DEFAULT_VAL_0000);
+   }
+
+   assert(offset <= AC_EXP_PARAM_OFFSET_31);
+   uint32_t ps_input_cntl = S_028644_OFFSET(offset);
+
+   switch (type) {
+   case radv_elf_ps_in_explicit_strict:
+      /* Rotate parameter cache contents to strict vertex order. */
+      ps_input_cntl |= S_028644_ROTATE_PC_PTR(1);
+      FALLTHROUGH;
+   case radv_elf_ps_in_explicit:
+      /* Force parameter cache to be read in passthrough mode. */
+      ps_input_cntl |= S_028644_OFFSET(1 << 5);
+      FALLTHROUGH;
+   case radv_elf_ps_in_flat:
+      ps_input_cntl |= S_028644_FLAT_SHADE(1);
+      break;
+   case radv_elf_ps_in_interpolated_fp16_hi:
+      ps_input_cntl |= S_028644_ATTR1_VALID(1);
+      FALLTHROUGH;
+   case radv_elf_ps_in_interpolated_fp16:
+      /* These must be set even if only the high 16 bits are used. */
+      ps_input_cntl |= S_028644_FP16_INTERP_MODE(1) | S_028644_ATTR0_VALID(1);
+      break;
+   case radv_elf_ps_in_per_prim_gfx11:
+      ps_input_cntl |= S_028644_PRIM_ATTR(1);
+      break;
+   case radv_elf_ps_in_interpolated:
+   case radv_elf_ps_in_per_prim_gfx103:
+      break;
+   }
+
+   return ps_input_cntl;
+}
+
+static void
+radv_elf_input_mask_to_ps_inputs(const struct radv_vs_output_info *outinfo, const struct radv_shader_info *ps,
+                        uint32_t input_mask, uint32_t *ps_input_cntl, unsigned *ps_offset,
+                        const enum radv_elf_ps_in_type default_type)
+{
+   u_foreach_bit (i, input_mask) {
+      const unsigned vs_offset = outinfo->vs_output_param_offset[VARYING_SLOT_VAR0 + i];
+      enum radv_elf_ps_in_type type = default_type;
+
+      if (ps->ps.explicit_shaded_mask & BITFIELD_BIT(*ps_offset))
+         type = radv_elf_ps_in_explicit;
+      else if (ps->ps.explicit_strict_shaded_mask & BITFIELD_BIT(*ps_offset))
+         type = radv_elf_ps_in_explicit_strict;
+      else if (ps->ps.float16_hi_shaded_mask & BITFIELD_BIT(*ps_offset))
+         type = radv_elf_ps_in_interpolated_fp16_hi;
+      else if (ps->ps.float16_shaded_mask & BITFIELD_BIT(*ps_offset))
+         type = radv_elf_ps_in_interpolated_fp16;
+      else if (ps->ps.float32_shaded_mask & BITFIELD_BIT(*ps_offset))
+         type = radv_elf_ps_in_interpolated;
+
+      ps_input_cntl[*ps_offset] = radv_elf_offset_to_ps_input(vs_offset, type);
+      ++(*ps_offset);
+   }
+}
+
+static unsigned
+radv_elf_get_ps_input_cntl(enum amd_gfx_level gfx_level, const struct radv_vs_output_info *outinfo,
+                       const struct radv_shader_info *ps, uint32_t ps_input_cntl[32], unsigned *num_per_primitive)
+{
+   const bool gfx11plus = gfx_level >= GFX11;
+   const enum radv_elf_ps_in_type per_prim = gfx11plus ? radv_elf_ps_in_per_prim_gfx11 : radv_elf_ps_in_per_prim_gfx103;
+   unsigned num_per_primitive_params = 0;
+   unsigned ps_offset = 0;
+
+   if (ps->ps.has_pcoord)
+      ps_input_cntl[ps_offset++] = S_028644_PT_SPRITE_TEX(1) | S_028644_OFFSET(0x20);
+
+   if (ps->ps.input_clips_culls_mask & 0x0f)
+      ps_input_cntl[ps_offset++] =
+         radv_elf_offset_to_ps_input(outinfo->vs_output_param_offset[VARYING_SLOT_CLIP_DIST0], radv_elf_ps_in_interpolated);
+
+   if (ps->ps.input_clips_culls_mask & 0xf0)
+      ps_input_cntl[ps_offset++] =
+         radv_elf_offset_to_ps_input(outinfo->vs_output_param_offset[VARYING_SLOT_CLIP_DIST1], radv_elf_ps_in_interpolated);
+
+   radv_elf_input_mask_to_ps_inputs(outinfo, ps, ps->ps.input_mask, ps_input_cntl, &ps_offset, radv_elf_ps_in_flat);
+
+   /* Potentially per-primitive PS inputs */
+   if (ps->ps.viewport_index_input) {
+      num_per_primitive_params += !!outinfo->writes_viewport_index_per_primitive;
+      const enum radv_elf_ps_in_type t = outinfo->writes_viewport_index_per_primitive ? per_prim : radv_elf_ps_in_flat;
+      ps_input_cntl[ps_offset++] = radv_elf_offset_to_ps_input(outinfo->vs_output_param_offset[VARYING_SLOT_VIEWPORT], t);
+   }
+   if (ps->ps.prim_id_input) {
+      num_per_primitive_params += !!outinfo->export_prim_id_per_primitive;
+      const enum radv_elf_ps_in_type t = outinfo->export_prim_id_per_primitive ? per_prim : radv_elf_ps_in_flat;
+      ps_input_cntl[ps_offset++] = radv_elf_offset_to_ps_input(outinfo->vs_output_param_offset[VARYING_SLOT_PRIMITIVE_ID], t);
+   }
+
+   /* Per-primitive PS inputs: the HW needs these to be last. */
+   num_per_primitive_params += util_bitcount(ps->ps.input_per_primitive_mask);
+   radv_elf_input_mask_to_ps_inputs(outinfo, ps, ps->ps.input_per_primitive_mask, ps_input_cntl, &ps_offset, per_prim);
+
+   /* Only GFX10.3+ support per-primitive params */
+   assert(gfx_level >= GFX10_3 || num_per_primitive_params == 0);
+
+   *num_per_primitive = num_per_primitive_params;
+   return ps_offset;
+}
+
+static void
+radv_elf_fill_ps_inputs(aco_elf_graphics_registers *gr, const struct radv_shader_info *ps,
+                        const struct radv_vs_output_info *outinfo, enum amd_gfx_level gfx_level)
+{
+   if (outinfo) {
+      unsigned num_per_primitive;
+      gr->num_ps_inputs = radv_elf_get_ps_input_cntl(gfx_level, outinfo, ps, gr->ps_input_cntl, &num_per_primitive);
+      gr->num_interps = ps->ps.num_inputs;
+      if (gfx_level == GFX10_3) {
+         gr->num_interps -= num_per_primitive;
+         gr->num_prim_interp = num_per_primitive;
+      }
+      return;
+   }
+
+   unsigned n = 0;
+
+   if (ps->ps.has_pcoord)
+      gr->ps_input_cntl[n++] = S_028644_PT_SPRITE_TEX(1) | S_028644_OFFSET(0x20);
+
+   u_foreach_bit (i, ps->ps.input_mask) {
+      uint32_t cntl = S_028644_OFFSET(n);
+      if (!(ps->ps.float32_shaded_mask & BITFIELD_BIT(n))) {
+         if (ps->ps.explicit_shaded_mask & BITFIELD_BIT(n) || ps->ps.explicit_strict_shaded_mask & BITFIELD_BIT(n))
+            cntl |= S_028644_FLAT_SHADE(1) | S_028644_OFFSET(1 << 5);
+         else if (ps->ps.float16_shaded_mask & BITFIELD_BIT(n) || ps->ps.float16_hi_shaded_mask & BITFIELD_BIT(n))
+            cntl |= S_028644_FP16_INTERP_MODE(1) | S_028644_ATTR0_VALID(1);
+         else
+            cntl |= S_028644_FLAT_SHADE(1);
+      }
+      if (n < ACO_ELF_MAX_PS_INPUTS)
+         gr->ps_input_cntl[n] = cntl;
+      n++;
+      if (n >= ACO_ELF_MAX_PS_INPUTS)
+         break;
+   }
+
+   if (!n)
+      gr->ps_input_cntl[n++] = 0;
+
+   gr->num_ps_inputs = n;
+   gr->num_interps = MAX2(ps->ps.num_inputs, n);
+}
+
+static void
+radv_fill_elf_graphics(aco_elf_graphics_registers *gr, const struct radv_compiler_info *compiler_info,
+                       const struct radv_graphics_state_key *gfx_state, const struct radv_shader_info *info,
+                       const struct ac_shader_config *config, const struct radv_vs_output_info *vs_outinfo)
+{
+   const enum amd_gfx_level gfx_level = compiler_info->ac->gfx_level;
+   unsigned clip_dist_mask = 0, cull_dist_mask = 0;
+   unsigned num_pos_exports = 1;
+
+   memset(gr, 0, sizeof(*gr));
+
+   if (info->stage == MESA_SHADER_VERTEX && info->is_ngg) {
+      num_pos_exports = radv_get_num_pos_exports(info, &clip_dist_mask, &cull_dist_mask);
+      const bool misc_vec_ena = info->outinfo.writes_pointsize || info->outinfo.writes_layer ||
+                                info->outinfo.writes_viewport_index || info->outinfo.writes_primitive_shading_rate;
+      const unsigned total_mask = clip_dist_mask | cull_dist_mask;
+      const uint32_t nparams = MAX2(info->outinfo.param_exports, 1);
+
+      gr->has_vs = true;
+      gr->gs_vgpr_comp_cnt = config ? G_00B228_GS_VGPR_COMP_CNT(config->rsrc1) : 0;
+      gr->es_vgpr_comp_cnt = config ? G_00B22C_ES_VGPR_COMP_CNT(config->rsrc2) : 0;
+      gr->vgt_gs_max_vert_out = MAX2(info->gs.vertices_out, 1);
+      gr->es_verts_per_subgroup = info->ngg_info.hw_max_esverts;
+      gr->gs_prims_per_subgroup = info->ngg_info.max_gsprims;
+      gr->gs_inst_prims_per_subgrp = MAX2(info->ngg_info.max_gsprims, 1);
+      gr->max_verts_per_subgroup = MAX2(info->ngg_info.max_out_verts, 1);
+      gr->prim_amp_factor = MAX2(info->ngg_info.prim_amp_factor, 1);
+      gr->threads_per_subgroup = 256;
+      gr->spi_shader_idx_format =
+         (info->outinfo.writes_layer_per_primitive || info->outinfo.writes_viewport_index_per_primitive ||
+          info->outinfo.writes_primitive_shading_rate_per_primitive)
+            ? 2
+            : 1;
+      for (unsigned i = 0; i < 5; i++)
+         gr->spi_shader_pos_format[i] = i < num_pos_exports ? 4 : 0;
+      gr->vs_export_count = nparams - 1;
+      gr->prim_export_count = info->outinfo.prim_param_exports;
+      gr->no_pc_export = info->outinfo.param_exports == 0 && info->outinfo.prim_param_exports == 0;
+      gr->es_stage_en = 2;
+      gr->gs_stage_en = false;
+      gr->vs_stage_en = 0;
+      gr->max_primgroup_in_wave = 2;
+      gr->primgen_en = true;
+      gr->primgen_passthru_en = info->is_ngg_passthrough;
+      gr->primgen_passthru_no_msg = info->is_ngg_passthrough && compiler_info->ac->has_ngg_passthru_no_msg;
+      gr->ngg_wave_id_en = info->ngg_wave_id_en;
+      gr->gs_out_prim_type = radv_elf_gs_out_prim(gfx_state, info);
+      gr->vgt_primitive_id_en = info->outinfo.export_prim_id || info->uses_prim_id;
+      gr->ngg_disable_provok_reuse = info->stage == MESA_SHADER_VERTEX && info->outinfo.export_prim_id;
+      gr->use_vtx_point_size = info->outinfo.writes_pointsize;
+      gr->use_vtx_render_target_indx = info->outinfo.writes_layer;
+      gr->use_vtx_viewport_indx = info->outinfo.writes_viewport_index;
+      gr->use_vtx_vrs_rate = info->outinfo.writes_primitive_shading_rate;
+      gr->vs_out_misc_vec_ena = misc_vec_ena;
+      gr->vs_out_misc_side_bus_ena = misc_vec_ena || (gfx_level >= GFX10_3 && num_pos_exports > 1);
+      gr->vs_out_cc_dist0_vec_ena = (total_mask & 0x0f) != 0;
+      gr->vs_out_cc_dist1_vec_ena = (total_mask & 0xf0) != 0;
+      gr->clip_dist_ena = clip_dist_mask;
+      gr->cull_dist_ena = total_mask;
+      gr->rasterizer_kill = gfx_state && gfx_state->rs.rasterizer_discard;
+   }
+
+   if (info->stage == MESA_SHADER_FRAGMENT) {
+      unsigned conservative_z_export = 0;
+      if (info->ps.depth_layout == FRAG_DEPTH_LAYOUT_GREATER)
+         conservative_z_export = 2;
+      else if (info->ps.depth_layout == FRAG_DEPTH_LAYOUT_LESS)
+         conservative_z_export = 1;
+
+      gr->has_ps = true;
+      gr->spi_ps_input_ena = config ? config->spi_ps_input_ena : info->ps.spi_ps_input_ena;
+      gr->spi_ps_input_addr = config ? config->spi_ps_input_addr : info->ps.spi_ps_input_addr;
+      gr->param_gen = gfx_level == GFX11 && !info->ps.num_inputs && config && config->lds_size;
+      gr->spi_shader_z_format = ac_get_spi_shader_z_format(
+         info->ps.writes_z, info->ps.writes_stencil, info->ps.writes_sample_mask, info->ps.writes_mrt0_alpha_to_mrtz);
+      gr->spi_shader_col_format = info->ps.spi_shader_col_format;
+      gr->cb_shader_mask =
+         info->ps.cb_shader_mask ? info->ps.cb_shader_mask : ac_get_cb_shader_mask(info->ps.spi_shader_col_format);
+      gr->z_order = info->ps.early_fragment_test || !info->ps.writes_memory ? 1 : 0;
+      gr->conservative_z_export = conservative_z_export;
+      gr->z_export_enable = info->ps.writes_z;
+      gr->stencil_test_val_export_enable = info->ps.writes_stencil;
+      gr->kill_enable = info->ps.can_discard;
+      gr->mask_export_enable = info->ps.writes_sample_mask;
+      gr->exec_on_hier_fail = info->ps.writes_memory;
+      gr->exec_on_noop = info->ps.writes_memory;
+      gr->alpha_to_mask_disable = true;
+      gr->depth_before_shader = info->ps.early_fragment_test;
+      gr->primitive_ordered_pixel_shader = info->ps.pops;
+      gr->pre_shader_depth_coverage_enable = info->ps.post_depth_coverage;
+      gr->ps_iter_sample = info->ps.uses_sample_shading;
+      gr->ps_load_provoking_vtx = info->ps.load_provoking_vtx;
+      gr->baryc_front_face_all_bits = true;
+      gr->baryc_pos_float_location = 0;
+      radv_elf_fill_ps_inputs(gr, info, vs_outinfo, gfx_level);
+   }
+}
+
+static void
+radv_fill_elf_metadata(aco_elf_metadata *meta, char *isa_name, size_t isa_name_size,
+                       const struct radv_compiler_info *compiler_info, const struct radv_shader_info *info,
+                       const struct ac_shader_config *config, const void *hash)
+{
+   const char *gpu = ac_get_llvm_processor_name(compiler_info->debug.family);
+   snprintf(isa_name, isa_name_size, "amdgcn-amd-amdpal--%s", gpu && gpu[0] ? gpu : "unknown");
+   memset(meta, 0, sizeof(*meta));
+   meta->e_flags = radv_elf_e_flags(compiler_info);
+   meta->isa_name = isa_name;
+   if (hash) {
+      memcpy(meta->pipeline_hash, hash, sizeof(meta->pipeline_hash));
+      memcpy(meta->shader_hash, hash, sizeof(meta->shader_hash));
+   }
+   meta->user_data_limit = info->elf.user_data_limit;
+   meta->spill_threshold = info->elf.spill_threshold;
+   meta->user_sgprs = info->elf.user_sgprs;
+   memcpy(meta->user_data_reg_map, info->elf.user_data_reg_map, sizeof(meta->user_data_reg_map));
+   memcpy(meta->threadgroup_dims, info->cs.block_size, sizeof(meta->threadgroup_dims));
+   meta->sgpr_limit = compiler_info->ac->max_sgpr_alloc;
+   meta->vgpr_limit = compiler_info->ac->max_vgpr_alloc;
+   meta->compute = info->stage == MESA_SHADER_COMPUTE;
+   meta->tgid_x_en = info->cs.uses_block_id[0];
+   meta->tgid_y_en = info->cs.uses_block_id[1];
+   meta->tgid_z_en = info->cs.uses_block_id[2];
+   meta->tg_size_en = info->cs.uses_local_invocation_idx;
+   meta->tidig_comp_cnt = info->cs.uses_thread_id[2] ? 2 : info->cs.uses_thread_id[1] ? 1 : 0;
+   meta->mem_ordered = config->mem_ordered;
+   meta->scratch_en = config->scratch_bytes_per_wave > 0;
+   meta->forward_progress = true;
+   meta->uses_uavs = info->desc_set_used_mask != 0 || info->elf.writes_memory;
+   meta->writes_uavs = info->elf.writes_memory;
+   meta->writes_depth = info->ps.writes_z;
+   meta->uses_prim_id = info->uses_prim_id;
+   meta->image_op = info->uses_sampler;
+
+   switch (info->stage) {
+   case MESA_SHADER_VERTEX:
+      meta->pipeline_type = info->is_ngg ? "Ngg" : "VsPs";
+      meta->api_shader = ".vertex";
+      meta->hw_stage = info->is_ngg ? ".gs" : ".vs";
+      meta->entry_symbol = info->is_ngg ? "_amdgpu_gs_main" : "_amdgpu_vs_main";
+      break;
+   case MESA_SHADER_FRAGMENT:
+      meta->pipeline_type = "Ngg";
+      meta->api_shader = ".pixel";
+      meta->hw_stage = ".ps";
+      meta->entry_symbol = "_amdgpu_ps_main";
+      break;
+   default:
+      meta->pipeline_type = "Cs";
+      meta->api_shader = ".compute";
+      meta->hw_stage = ".cs";
+      meta->entry_symbol = "_amdgpu_cs_main";
+      break;
+   }
+}
 
 static void
 radv_aco_build_shader_binary_elf(void **bin, const aco_callback_params *params)
 {
    struct build_binary_elf_args *args = (struct build_binary_elf_args *)bin;
+   struct radv_shader_binary_elf header = {
+      .base =
+         {
+            .type = RADV_BINARY_TYPE_ELF,
+            .config = params->config,
+            .info = args->stage->info,
+         },
+      .exec_size = params->exec_size,
+   };
+   if (!radv_postprocess_binary_config(args->compiler_info, &header.base, &args->stage->args))
+      return;
 
-   size_t size = aco_create_elf(args->compiler_info, params, sizeof(struct radv_shader_binary_rtld), params->ir_size,
-                                (void **)&args->binary);
+   aco_elf_metadata meta;
+   char isa_name[64];
+   radv_fill_elf_metadata(&meta, isa_name, sizeof(isa_name), args->compiler_info, &header.base.info,
+                          &header.base.config, args->stage->shader_blake3);
+   if (header.base.info.stage != MESA_SHADER_COMPUTE)
+      radv_fill_elf_graphics(&meta.gfx, args->compiler_info, args->gfx_state, &header.base.info, &header.base.config,
+                             NULL);
 
-   args->binary->base.type = RADV_BINARY_TYPE_RTLD;
-   args->binary->base.total_size = sizeof(struct radv_shader_binary_rtld) + size + params->ir_size;
-   args->binary->elf_size = size;
-   args->binary->llvm_ir_size = params->ir_size;
-   memcpy(args->binary->data + args->binary->elf_size, params->ir_str, params->ir_size);
+   aco_elf_code code = {
+      .config = header.base.config,
+      .wave_size = params->wave_size,
+      .code = params->code,
+      .code_dw = params->code_dw,
+      .exec_size = params->exec_size,
+   };
+   struct aco_elf_input elf_input;
+   aco_elf_begin(&elf_input);
+   if (!aco_elf_add_shader(&elf_input, &code, &meta))
+      return;
+
+   void *elf = NULL;
+   size_t elf_size = aco_elf_finalize(&elf_input, &elf);
+   if (!elf_size || !elf)
+      return;
+
+   header.elf_size = elf_size;
+   header.ir_size = params->ir_size;
+   header.disasm_size = params->disasm_size;
+   header.stats_size = params->stats ? sizeof(struct amd_stats) : 0;
+   header.debug_info_size = params->debug_info_count * sizeof(struct ac_shader_debug_info);
+   header.base.total_size =
+      sizeof(header) + elf_size + header.ir_size + header.disasm_size + header.stats_size + header.debug_info_size;
+   args->binary = calloc(1, header.base.total_size);
+   if (!args->binary) {
+      free(elf);
+      return;
+   }
+
+   *args->binary = header;
+   uint8_t *ptr = args->binary->data;
+   memcpy(ptr, elf, elf_size);
+   free(elf);
+   ptr += elf_size;
+   if (header.ir_size) {
+      memcpy(ptr, params->ir_str, header.ir_size);
+      ptr += header.ir_size;
+   }
+   if (header.disasm_size) {
+      memcpy(ptr, params->disasm_str, header.disasm_size);
+      ptr += header.disasm_size;
+   }
+   if (header.stats_size) {
+      amd_stats_serialize(ptr, params->stats);
+      ptr += header.stats_size;
+   }
+   if (header.debug_info_size)
+      memcpy(ptr, params->debug_info, header.debug_info_size);
 }
 
 #if RADV_LLVM_BACKEND
@@ -3682,12 +4187,20 @@ radv_shader_nir_to_asm(const struct radv_compiler_info *compiler_info, struct ra
       radv_aco_fill_compiler_options(&ac_opts, compiler_info, &pl_stage->key, gfx_state, wgp_mode, dump_shader);
       radv_aco_convert_shader_info(&ac_info, info, args, compiler_info);
 
-      if (compiler_info->key.use_elf) {
-         struct build_binary_elf_args elf;
-         elf.compiler_info = compiler_info->ac;
+      if (pl_stage->info.elf.enabled) {
+         struct build_binary_elf_args elf = {
+            .compiler_info = compiler_info,
+            .stage = pl_stage,
+            .gfx_state = gfx_state,
+         };
+
          aco_compile_shader(&ac_opts, &ac_info, shader_count, shaders, &args->ac, &radv_aco_build_shader_binary_elf,
                             (void **)&elf);
-         binary = &elf.binary->base;
+         if (!elf.binary)
+         /* TODO: Handle ELF build failures in callers and propagate pipeline creation errors.
+          */
+            return NULL;
+         return &elf.binary->base;
       } else {
          aco_compile_shader(&ac_opts, &ac_info, shader_count, shaders, &args->ac, &radv_aco_build_shader_binary,
                             (void **)&binary);

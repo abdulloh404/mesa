@@ -70,6 +70,7 @@ radv_shader_destroy(struct vk_device *_device, struct vk_pipeline_cache_object *
    free(shader->dbg.nir_string);
    free(shader->dbg.args_string);
    free(shader->binary);
+   free(shader->elf_data);
 
    vk_pipeline_cache_object_finish(&shader->base);
    free(shader);
@@ -81,8 +82,27 @@ radv_shader_deserialize(struct radv_device *device, const void *key_data, size_t
    const struct radv_shader_binary *binary;
 
    binary = blob_read_bytes(blob, sizeof(struct radv_shader_binary));
-   if (!binary)
+   if (!binary || binary->total_size < sizeof(*binary))
       return NULL;
+   if (!blob_read_bytes(blob, binary->total_size - sizeof(*binary)))
+      return NULL;
+
+   if (binary->type == RADV_BINARY_TYPE_ELF) {
+      if (binary->total_size < sizeof(struct radv_shader_binary_elf))
+         return NULL;
+      const struct radv_shader_binary_elf *elf = (const struct radv_shader_binary_elf *)binary;
+      const uint64_t size = sizeof(*elf) + (uint64_t)elf->elf_size + elf->ir_size + elf->disasm_size + elf->stats_size +
+                            elf->debug_info_size;
+      if (size != binary->total_size || !elf->elf_size ||
+          (elf->stats_size && elf->stats_size != sizeof(struct amd_stats)) ||
+          elf->debug_info_size % sizeof(struct ac_shader_debug_info))
+         return NULL;
+      if ((elf->ir_size && elf->data[elf->elf_size + elf->ir_size - 1]) ||
+          (elf->disasm_size && elf->data[elf->elf_size + elf->ir_size + elf->disasm_size - 1]))
+         return NULL;
+   } else if (binary->type != RADV_BINARY_TYPE_LEGACY && binary->type != RADV_BINARY_TYPE_RTLD) {
+      return NULL;
+   }
 
    struct radv_shader *shader;
    radv_shader_create_uncached(device, binary, false, NULL, NULL, &shader);
@@ -91,7 +111,6 @@ radv_shader_deserialize(struct radv_device *device, const void *key_data, size_t
 
    assert(key_size == sizeof(shader->hash));
    memcpy(shader->hash, key_data, key_size);
-   blob_skip_bytes(blob, binary->total_size - sizeof(struct radv_shader_binary));
 
    /* serialize_binary() has a fast path for when this debug information doesn't exist. */
    if (blob->current != blob->end) {

@@ -2725,6 +2725,13 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
 
    radv_fill_shader_info(compiler_info, RADV_PIPELINE_GRAPHICS, gfx_state, stages, active_nir_stages);
 
+   {
+      const bool use_elf =
+         radv_elf_graphics_pipeline_supported(compiler_info, stages, active_nir_stages, gfx_state, is_internal);
+      radv_foreach_stage (i, active_nir_stages)
+         stages[i].info.elf.enabled = use_elf;
+   }
+
    /* Remove the primitive shading rate output if VRS flat shading overrides it. */
    radv_foreach_stage (i, active_nir_stages) {
       if (!radv_is_last_vgt_stage(&stages[i]))

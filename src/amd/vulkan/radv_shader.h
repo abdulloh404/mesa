@@ -340,7 +340,7 @@ struct radv_vs_prolog_key {
    mesa_shader_stage next_stage;
 };
 
-enum radv_shader_binary_type { RADV_BINARY_TYPE_LEGACY, RADV_BINARY_TYPE_RTLD };
+enum radv_shader_binary_type { RADV_BINARY_TYPE_LEGACY, RADV_BINARY_TYPE_RTLD, RADV_BINARY_TYPE_ELF };
 
 struct radv_shader_binary {
    uint32_t type; /* enum radv_shader_binary_type */
@@ -376,6 +376,19 @@ struct radv_shader_binary_rtld {
    unsigned llvm_ir_size;
    uint8_t data[0];
 };
+
+struct radv_shader_binary_elf {
+   struct radv_shader_binary base;
+   uint32_t exec_size;
+   uint32_t elf_size;
+   uint32_t ir_size;
+   uint32_t disasm_size;
+   uint32_t stats_size;
+   uint32_t debug_info_size;
+   uint8_t data[0];
+};
+static_assert(sizeof(struct radv_shader_binary_elf) == offsetof(struct radv_shader_binary_elf, data),
+              "Unexpected padding");
 
 struct radv_shader_part_binary {
    struct {
@@ -477,6 +490,10 @@ struct radv_shader {
    uint32_t max_waves;
 
    blake3_hash hash;
+
+   /* Exported ELF blob. */
+   void *elf_data;
+   uint32_t elf_size;
 
    struct radv_shader_debug_info dbg;
 

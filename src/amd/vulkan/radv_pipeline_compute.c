@@ -15,6 +15,7 @@
 #include "util/mesa-blake3.h"
 #include "util/os_time.h"
 #include "util/u_atomic.h"
+#include "radv_elf_pipeline_layout.h"
 #include "radv_pipeline_binary.h"
 #include "radv_pipeline_cache.h"
 #include "radv_shader.h"
@@ -92,6 +93,8 @@ radv_compile_cs(const struct radv_compiler_info *compiler_info, struct radv_shad
    radv_nir_shader_info_init(cs_stage->stage, MESA_SHADER_NONE, &cs_stage->info);
    radv_nir_shader_info_pass(compiler_info, cs_stage->nir, &cs_stage->layout, &cs_stage->key, NULL,
                              RADV_PIPELINE_COMPUTE, false, &cs_stage->info);
+
+   cs_stage->info.elf.enabled = radv_elf_common_supported(compiler_info, cs_stage, is_internal);
 
    radv_declare_shader_args(compiler_info, NULL, cs_stage, MESA_SHADER_NONE, dbg);
 
