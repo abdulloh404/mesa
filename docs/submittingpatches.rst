@@ -49,26 +49,10 @@ that code change came from, whether they wrote it themselves, used an
 includes making sure that the code change can be submitted under the
 MIT license that Mesa uses.
 
-This extends through the use of the tool you are using to submit your
-contributions. It is not allowed to use autonomously acting tools to
-submit any contributions, that is every contributions needs explicit
-oversight and your review. This includes interactions with GitLab issues
-or MRs in any autonomous way through such tools. It will be decided by the
-community and maintainers which and how such tooling will be used within
-the Mesa project and might be made available for other contributors to use
-through our GitLab instance. Do not under any circumstances wire up any
-review bot or similar tools.
-
 The submitter needs to understand what code they are changing,
 what the change does, and justify that change in the commit messages.
 Using coding assistants or "AI" or other tools does not grant additional
 privileges or reduce our expectations.
-
-"AI" shouldn't be used to generate code comments, commit messages, and
-Gitlab comments. Every contributor should communicate with the community
-directly without other people or tools in the middle. We want contributors
-to develop and practice their own communication and technical writing.
-Those skills deteriorate if they are not used.
 
 Consequentially, contributors can use "AI" for research etc., but all text
 should be their own words. They should get to know the community through
@@ -87,16 +71,16 @@ process of coming up with the code, except in the following cases:
   still recommended (but not required) to disclose the tool used,
   eg. "AI", "sed", "cocinelle", etc. in order to ease the review process.
 
-We suggest the following scheme to disclose the level "AI" tooling was
+We require the following scheme to disclose the level "AI" tooling was
 involved:
 
-- ``Assisted-by: TOOL (OPTIONAL: MODEL)`` for when "AI" was involved in making
+- ``Assisted-by: LLM`` for when "AI" was involved in making
   decisions or also generated parts of the code.
-- ``Generated-by: TOOL (OPTIONAL: MODEL)`` for when almost all the code was
+- ``Generated-by: LLM`` for when almost all the code was
   generated through "AI".
 
-Do not use the ``Co-authored-by`` tag as this one is reserved for human
-co-authors.
+Do not advertise the model. Do not use the ``Co-authored-by`` tag as
+this one is reserved for human co-authors.
 
 If you don't know programming (and don't want to learn), but you are
 interested in the Mesa project, there are plenty of other ways to
