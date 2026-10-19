@@ -88,6 +88,8 @@ struct nv_device_info {
    bool has_zcull_info;
 };
 
+uint8_t nv_device_info_sm_for_chipset(uint16_t chipset);
+
 static inline void
 nv_device_uuid(const struct nv_device_info *info, uint8_t *uuid, size_t len, bool vm_bind)
 {
