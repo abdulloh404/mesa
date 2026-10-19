@@ -345,6 +345,227 @@ static int si_video_get_param(struct pipe_screen *screen, enum pipe_video_profil
    return 0;
 }
 
+enum si_vid_chroma_format {
+   SI_VID_CHROMA_400 = 1 << 0,
+   SI_VID_CHROMA_420 = 1 << 1,
+   SI_VID_CHROMA_422 = 1 << 2,
+   SI_VID_CHROMA_440 = 1 << 3,
+   SI_VID_CHROMA_444 = 1 << 4,
+};
+
+enum si_vid_bit_depth {
+   SI_VID_BIT_DEPTH_8  = 1 << 0,
+   SI_VID_BIT_DEPTH_10 = 1 << 1,
+   SI_VID_BIT_DEPTH_12 = 1 << 2,
+};
+
+struct si_vid_format_info {
+   unsigned chroma;
+   unsigned bit_depth;
+};
+
+/*
+ * Return the logical sample depth and chroma subsampling of a video
+ * surface format.
+ *
+ * Do not derive the sample depth from the format's storage channel size.
+ * P010 and P012 both use 16-bit storage containers despite carrying
+ * 10-bit and 12-bit samples, respectively.
+ */
+static bool
+si_vid_get_format_info(enum pipe_format format,
+                       struct si_vid_format_info *info)
+{
+   switch (format) {
+   case PIPE_FORMAT_NV12:
+      info->chroma = SI_VID_CHROMA_420;
+      info->bit_depth = SI_VID_BIT_DEPTH_8;
+      return true;
+
+   case PIPE_FORMAT_P010:
+      info->chroma = SI_VID_CHROMA_420;
+      info->bit_depth = SI_VID_BIT_DEPTH_10;
+      return true;
+
+   case PIPE_FORMAT_P012:
+      info->chroma = SI_VID_CHROMA_420;
+      info->bit_depth = SI_VID_BIT_DEPTH_12;
+      return true;
+
+   case PIPE_FORMAT_Y8_400_UNORM:
+      info->chroma = SI_VID_CHROMA_400;
+      info->bit_depth = SI_VID_BIT_DEPTH_8;
+      return true;
+
+   case PIPE_FORMAT_U8Y8V8Y8_422_UNORM:
+   case PIPE_FORMAT_Y8U8Y8V8_422_UNORM:
+      info->chroma = SI_VID_CHROMA_422;
+      info->bit_depth = SI_VID_BIT_DEPTH_8;
+      return true;
+
+   case PIPE_FORMAT_Y8_U8_V8_440_UNORM:
+      info->chroma = SI_VID_CHROMA_440;
+      info->bit_depth = SI_VID_BIT_DEPTH_8;
+      return true;
+
+   case PIPE_FORMAT_Y8_U8_V8_444_UNORM:
+      info->chroma = SI_VID_CHROMA_444;
+      info->bit_depth = SI_VID_BIT_DEPTH_8;
+      return true;
+
+   default:
+      return false;
+   }
+}
+
+static bool
+si_vid_profile_supports_format(enum pipe_video_profile profile,
+                               enum pipe_format format)
+{
+   struct si_vid_format_info info;
+   unsigned chroma = 0;
+   unsigned bit_depth = 0;
+
+   if (!si_vid_get_format_info(format, &info))
+      return false;
+
+   switch (profile) {
+   case PIPE_VIDEO_PROFILE_UNKNOWN:
+      /*
+       * UNKNOWN is used for profile-independent operations. It is
+       * normally handled before reaching this helper.
+       */
+      return true;
+
+   case PIPE_VIDEO_PROFILE_MPEG1:
+   case PIPE_VIDEO_PROFILE_MPEG2_SIMPLE:
+   case PIPE_VIDEO_PROFILE_MPEG2_MAIN:
+   case PIPE_VIDEO_PROFILE_VC1_SIMPLE:
+   case PIPE_VIDEO_PROFILE_VC1_MAIN:
+   case PIPE_VIDEO_PROFILE_VC1_ADVANCED:
+   case PIPE_VIDEO_PROFILE_MPEG4_AVC_BASELINE:
+   case PIPE_VIDEO_PROFILE_MPEG4_AVC_CONSTRAINED_BASELINE:
+   case PIPE_VIDEO_PROFILE_MPEG4_AVC_MAIN:
+   case PIPE_VIDEO_PROFILE_MPEG4_AVC_EXTENDED:
+   case PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH:
+   case PIPE_VIDEO_PROFILE_HEVC_MAIN:
+   case PIPE_VIDEO_PROFILE_HEVC_MAIN_STILL:
+   case PIPE_VIDEO_PROFILE_VP9_PROFILE0:
+      chroma = SI_VID_CHROMA_420;
+      bit_depth = SI_VID_BIT_DEPTH_8;
+      break;
+
+   case PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH10:
+   case PIPE_VIDEO_PROFILE_HEVC_MAIN_10:
+      chroma = SI_VID_CHROMA_420;
+      bit_depth = SI_VID_BIT_DEPTH_8 |
+                  SI_VID_BIT_DEPTH_10;
+      break;
+
+   case PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH422:
+   case PIPE_VIDEO_PROFILE_HEVC_MAIN10_422:
+      chroma = SI_VID_CHROMA_420 |
+               SI_VID_CHROMA_422;
+      bit_depth = SI_VID_BIT_DEPTH_8 |
+                  SI_VID_BIT_DEPTH_10;
+      break;
+
+   case PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH444:
+      chroma = SI_VID_CHROMA_400 |
+               SI_VID_CHROMA_420 |
+               SI_VID_CHROMA_422 |
+               SI_VID_CHROMA_444;
+      bit_depth = SI_VID_BIT_DEPTH_8 |
+                  SI_VID_BIT_DEPTH_10 |
+                  SI_VID_BIT_DEPTH_12;
+      break;
+
+   case PIPE_VIDEO_PROFILE_HEVC_MAIN_12:
+      chroma = SI_VID_CHROMA_420;
+      bit_depth = SI_VID_BIT_DEPTH_8 |
+                  SI_VID_BIT_DEPTH_10 |
+                  SI_VID_BIT_DEPTH_12;
+      break;
+
+   case PIPE_VIDEO_PROFILE_HEVC_MAIN10_444:
+      chroma = SI_VID_CHROMA_400 |
+               SI_VID_CHROMA_420 |
+               SI_VID_CHROMA_422 |
+               SI_VID_CHROMA_444;
+      bit_depth = SI_VID_BIT_DEPTH_8 |
+                  SI_VID_BIT_DEPTH_10;
+      break;
+
+   case PIPE_VIDEO_PROFILE_HEVC_MAIN_422:
+      chroma = SI_VID_CHROMA_420 |
+               SI_VID_CHROMA_422;
+      bit_depth = SI_VID_BIT_DEPTH_8;
+      break;
+
+   case PIPE_VIDEO_PROFILE_HEVC_MAIN_444:
+      chroma = SI_VID_CHROMA_400 |
+               SI_VID_CHROMA_420 |
+               SI_VID_CHROMA_422 |
+               SI_VID_CHROMA_444;
+      bit_depth = SI_VID_BIT_DEPTH_8;
+      break;
+
+   case PIPE_VIDEO_PROFILE_JPEG_BASELINE:
+      chroma = SI_VID_CHROMA_400 |
+               SI_VID_CHROMA_420 |
+               SI_VID_CHROMA_422 |
+               SI_VID_CHROMA_440 |
+               SI_VID_CHROMA_444;
+      bit_depth = SI_VID_BIT_DEPTH_8;
+      break;
+
+   case PIPE_VIDEO_PROFILE_VP9_PROFILE2:
+      chroma = SI_VID_CHROMA_420;
+      bit_depth = SI_VID_BIT_DEPTH_10 |
+                  SI_VID_BIT_DEPTH_12;
+      break;
+
+   case PIPE_VIDEO_PROFILE_AV1_MAIN:
+      chroma = SI_VID_CHROMA_400 |
+               SI_VID_CHROMA_420;
+      bit_depth = SI_VID_BIT_DEPTH_8 |
+                  SI_VID_BIT_DEPTH_10;
+      break;
+
+   case PIPE_VIDEO_PROFILE_AV1_PROFILE2:
+      /*
+       * AV1 Professional profile restrictions depend on both sample
+       * depth and chroma subsampling:
+       *
+       *  - 8/10-bit non-monochrome content uses 4:2:2.
+       *  - 12-bit content can use 4:2:0, 4:2:2, or 4:4:4.
+       *  - monochrome content is also permitted.
+       *
+       * Test these combinations explicitly instead of constructing
+       * the cross-product of independent masks.
+       */
+      if (info.chroma == SI_VID_CHROMA_400)
+         return true;
+
+      if (info.bit_depth == SI_VID_BIT_DEPTH_8 ||
+          info.bit_depth == SI_VID_BIT_DEPTH_10)
+         return info.chroma == SI_VID_CHROMA_422;
+
+      if (info.bit_depth == SI_VID_BIT_DEPTH_12)
+         return info.chroma == SI_VID_CHROMA_420 ||
+                info.chroma == SI_VID_CHROMA_422 ||
+                info.chroma == SI_VID_CHROMA_444;
+
+      return false;
+
+   case PIPE_VIDEO_PROFILE_MAX:
+   default:
+      return false;
+   }
+
+   return (chroma & info.chroma) && (bit_depth & info.bit_depth);
+}
+
 static bool si_vid_is_format_supported(struct pipe_screen *screen, enum pipe_format format,
                                        enum pipe_video_profile profile,
                                        enum pipe_video_entrypoint entrypoint)
@@ -374,8 +595,12 @@ static bool si_vid_is_format_supported(struct pipe_screen *screen, enum pipe_for
    if (entrypoint == PIPE_VIDEO_ENTRYPOINT_BITSTREAM && codec < AC_VIDEO_CODEC_DEC_MAX) {
       struct ac_video_dec_codec_caps *caps = &sscreen->info.video_caps.dec[codec];
 
-      if (caps->supported)
+      if (caps->supported) {
          formats.value = caps->formats.value;
+
+         if (!si_vid_profile_supports_format(profile, format))
+            return false;
+	  }
    }
 
    switch (format) {
