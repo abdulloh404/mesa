@@ -548,12 +548,12 @@ static uint8_t fp16_lowering_supported(enum OpenCLstd_Entrypoints opcode)
    }
 }
 
-static nir_def *
-handle_clc_fn(struct vtn_builder *b, enum OpenCLstd_Entrypoints opcode,
-              int num_srcs,
-              nir_def **srcs,
-              struct vtn_type **src_types,
-              const struct vtn_type *dest_type)
+nir_def *
+vtn_handle_clc_fn(struct vtn_builder *b, enum OpenCLstd_Entrypoints opcode,
+                  int num_srcs,
+                  nir_def **srcs,
+                  struct vtn_type **src_types,
+                  const struct vtn_type *dest_type)
 {
    const char *name = remap_clc_opcode(opcode);
    if (!name)
@@ -723,7 +723,7 @@ handle_special(struct vtn_builder *b, uint32_t opcode,
       break;
    }
 
-   nir_def *ret = handle_clc_fn(b, opcode, num_srcs, srcs, src_types, dest_type);
+   nir_def *ret = vtn_handle_clc_fn(b, opcode, num_srcs, srcs, src_types, dest_type);
    if (!ret)
       vtn_fail("No NIR equivalent");
 

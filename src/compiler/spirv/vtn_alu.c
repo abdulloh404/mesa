@@ -6,6 +6,7 @@
 #include <math.h>
 #include "vtn_private.h"
 #include "spirv_info.h"
+#include "OpenCL.std.h"
 
 /*
  * Normally, column vectors in SPIR-V correspond to a single NIR SSA
@@ -749,7 +750,8 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
                const uint32_t *w, unsigned count)
 {
    struct vtn_value *dest_val = vtn_untyped_value(b, w[2]);
-   const struct glsl_type *dest_type = vtn_get_type(b, w[1])->type;
+   const struct vtn_type *dest_type_vtn = vtn_get_type(b, w[1]);
+   const struct glsl_type *dest_type = dest_type_vtn->type;
 
    vtn_handle_fp_fast_math(b, dest_val, vtn_untyped_value(b, w[3]));
 
@@ -764,8 +766,10 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
    /* Collect the various SSA sources */
    const unsigned num_inputs = count - 3;
    struct vtn_ssa_value *vtn_src[4] = { NULL, };
+   struct vtn_type *src_types[4] = { NULL, };
    for (unsigned i = 0; i < num_inputs; i++) {
       vtn_src[i] = vtn_ssa_value(b, w[i + 3]);
+      src_types[i] = vtn_untyped_value(b, w[i + 3])->type;
       if (mediump_16bit)
          vtn_src[i] = vtn_mediump_downconvert_value(b, vtn_src[i]);
    }
@@ -787,6 +791,20 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
    for (unsigned i = 0; i < num_inputs; i++) {
       vtn_assert(glsl_type_is_vector_or_scalar(vtn_src[i]->type));
       src[i] = vtn_src[i]->def;
+   }
+
+   if (b->entry_point_stage == MESA_SHADER_KERNEL) {
+      switch (opcode) {
+      case SpvOpFmaKHR:
+         /* TODO: libclc doesn't have a 64 bit sw fma implementation */
+         if (nir_has_ffma(b->shader, src[0]->bit_size) || src[0]->bit_size == 64)
+            break;
+         dest->def = vtn_handle_clc_fn(b, OpenCLstd_Fma, num_inputs, src, src_types, dest_type_vtn);
+         vtn_push_ssa_value(b, w[2], dest);
+         return;
+      default:
+         break;
+      }
    }
 
    switch (opcode) {

@@ -29,6 +29,7 @@ extern uint32_t mesa_spirv_debug;
 
 struct vtn_builder;
 struct vtn_decoration;
+enum OpenCLstd_Entrypoints;
 
 /* setjmp/longjmp is broken on MinGW: https://sourceforge.net/p/mingw-w64/bugs/406/ */
 #if defined(__MINGW32__) && !defined(_UCRT)
@@ -1149,4 +1150,8 @@ struct vtn_ssa_value *vtn_composite_copy_logical(struct vtn_builder *b, struct v
                                                  struct vtn_type* dest_type);
 nir_def *vtn_vector_construct(struct vtn_builder *b, unsigned num_components,
                               unsigned num_srcs, nir_def **srcs);
+nir_def *vtn_handle_clc_fn(struct vtn_builder *b, enum OpenCLstd_Entrypoints opcode,
+                           int num_srcs, nir_def **srcs, struct vtn_type **src_types,
+                           const struct vtn_type *dest_type);
+
 #endif /* _VTN_PRIVATE_H_ */
