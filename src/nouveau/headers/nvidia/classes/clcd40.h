@@ -1,0 +1,4 @@
+#ifndef _cl_blackwell_inline_to_memory_a_h_
+#define _cl_blackwell_inline_to_memory_a_h_
+#define BLACKWELL_INLINE_TO_MEMORY_A 0xCD40
+#endif
