@@ -333,20 +333,25 @@ static void r600_memory_barrier(struct pipe_context *ctx, unsigned flags)
 		return;
 
 	if (flags & (PIPE_BARRIER_VERTEX_BUFFER |
-		     PIPE_BARRIER_SHADER_BUFFER |
-		     PIPE_BARRIER_STREAMOUT_BUFFER)) {
+		     PIPE_BARRIER_SHADER_BUFFER)) {
 		rctx->b.flags |= R600_CONTEXT_INV_VERTEX_CACHE|
 			R600_CONTEXT_INV_TEX_CACHE;
 	}
 
-	if (flags & (PIPE_BARRIER_FRAMEBUFFER |
-		     PIPE_BARRIER_IMAGE))
+	if (rctx->b.gfx_level == CAYMAN &&
+	    (flags & PIPE_BARRIER_STREAMOUT_BUFFER))
+		rctx->b.flags |= R600_CONTEXT_FLUSH_AND_INV_CB;
+	else if (flags & (PIPE_BARRIER_FRAMEBUFFER |
+		     PIPE_BARRIER_IMAGE |
+		     PIPE_BARRIER_STREAMOUT_BUFFER))
 		rctx->b.flags |= R600_CONTEXT_FLUSH_AND_INV;
 
 	if (flags & (PIPE_BARRIER_INDEX_BUFFER |
 		     PIPE_BARRIER_UPDATE_BUFFER |
 		     PIPE_BARRIER_CONSTANT_BUFFER |
-		     PIPE_BARRIER_TEXTURE))
+		     PIPE_BARRIER_TEXTURE |
+		     PIPE_BARRIER_INDIRECT_BUFFER |
+		     PIPE_BARRIER_VERTEX_BUFFER))
 		rctx->b.flags |= R600_CONTEXT_FLUSH_AND_INV_CB;
 
 	rctx->b.flags |= R600_CONTEXT_WAIT_3D_IDLE;
