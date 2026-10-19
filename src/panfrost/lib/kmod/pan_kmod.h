@@ -659,9 +659,13 @@ pan_kmod_dev_get_user_priv(struct pan_kmod_dev *dev)
    return dev->user_priv;
 }
 
-struct pan_kmod_bo *pan_kmod_bo_alloc(struct pan_kmod_dev *dev,
-                                      struct pan_kmod_vm *exclusive_vm,
-                                      uint64_t size, uint32_t flags);
+static inline struct pan_kmod_bo *
+pan_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
+                  uint64_t size, uint32_t flags)
+{
+   return dev->ops->bo_alloc(dev, exclusive_vm, size, flags);
+}
+
 
 static inline struct pan_kmod_bo *
 pan_kmod_bo_get(struct pan_kmod_bo *bo)

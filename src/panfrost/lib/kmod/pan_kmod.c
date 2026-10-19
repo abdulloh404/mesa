@@ -99,34 +99,6 @@ pan_kmod_dev_destroy(struct pan_kmod_dev *dev)
    dev->ops->dev_destroy(dev);
 }
 
-struct pan_kmod_bo *
-pan_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
-                  uint64_t size, uint32_t flags)
-{
-   struct pan_kmod_bo *bo;
-
-   bo = dev->ops->bo_alloc(dev, exclusive_vm, size, flags);
-   if (!bo)
-      return NULL;
-
-   /* We intentionally don't take the lock when filling the sparse array,
-    * because we just created the BO, and haven't exported it yet, so
-    * there's no risk of imports racing with our BO insertion.
-    */
-   struct pan_kmod_bo **slot =
-      util_sparse_array_get(&dev->handle_to_bo.array, bo->handle);
-
-   if (!slot) {
-      mesa_loge("failed to allocate slot in the handle_to_bo array");
-      bo->dev->ops->bo_free(bo);
-      return NULL;
-   }
-
-   assert(*slot == NULL);
-   *slot = bo;
-   return bo;
-}
-
 void
 pan_kmod_bo_put(struct pan_kmod_bo *bo)
 {
@@ -147,14 +119,8 @@ pan_kmod_bo_put(struct pan_kmod_bo *bo)
    /* If some import took a ref on this BO while we were trying to acquire the
     * lock, skip the destruction.
     */
-   if (!p_atomic_read(&bo->refcnt)) {
-      struct pan_kmod_bo **slot = (struct pan_kmod_bo **)util_sparse_array_get(
-         &dev->handle_to_bo.array, bo->handle);
-
-      assert(slot);
-      *slot = NULL;
+   if (!p_atomic_read(&bo->refcnt))
       bo->dev->ops->bo_free(bo);
-   }
 
    simple_mtx_unlock(&dev->handle_to_bo.lock);
 }

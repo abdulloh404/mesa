@@ -448,8 +448,15 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
 
    bo->sync.read_point = bo->sync.write_point = 0;
 
-   pan_kmod_bo_init(&bo->base, dev, exclusive_vm, req.size, flags, req.handle);
+   ret = pan_kmod_bo_init(&bo->base, dev, exclusive_vm, req.size, flags, req.handle);
+   if (ret)
+      goto err_free_syncobj;
+
    return &bo->base;
+
+err_free_syncobj:
+   if (!exclusive_vm)
+      drmSyncobjDestroy(dev->fd, bo->sync.handle);
 
 err_destroy_bo:
    drmCloseBufferHandle(dev->fd, req.handle);
@@ -518,8 +525,14 @@ panthor_kmod_bo_import_handle(struct pan_kmod_dev *dev, uint32_t handle,
       goto err_free_bo;
    }
 
-   pan_kmod_bo_init(&panthor_bo->base, dev, NULL, size, flags, handle);
+   ret = pan_kmod_bo_init(&panthor_bo->base, dev, NULL, size, flags, handle);
+   if (ret)
+      goto err_free_syncobj;
+
    return &panthor_bo->base;
+
+err_free_syncobj:
+   drmSyncobjDestroy(dev->fd, panthor_bo->sync.handle);
 
 err_free_bo:
    pan_kmod_dev_free(dev, panthor_bo);
@@ -555,7 +568,7 @@ panthor_kmod_bo_import(struct pan_kmod_dev *dev, int fd)
       if (!bo)
          goto err_close_handle;
 
-      *slot = bo;
+      assert(*slot == bo);
    }
 
    return bo;

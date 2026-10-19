@@ -172,7 +172,7 @@ pan_kmod_dev_free(const struct pan_kmod_dev *dev, void *data)
    return pan_kmod_free(dev->allocator, data);
 }
 
-static inline void
+static inline int
 pan_kmod_bo_init(struct pan_kmod_bo *bo, struct pan_kmod_dev *dev,
                  struct pan_kmod_vm *exclusive_vm, uint64_t size, uint32_t flags,
                  uint32_t handle)
@@ -190,6 +190,22 @@ pan_kmod_bo_init(struct pan_kmod_bo *bo, struct pan_kmod_dev *dev,
    bo->flags = flags;
    bo->handle = handle;
    p_atomic_set(&bo->refcnt, 1);
+
+   /* We intentionally don't take the lock when filling the sparse array,
+    * because we just created the BO, and haven't exported it yet, so
+    * there's no risk of imports racing with our BO insertion.
+    */
+   struct pan_kmod_bo **slot =
+      util_sparse_array_get(&dev->handle_to_bo.array, bo->handle);
+
+   if (!slot) {
+      mesa_loge("failed to allocate slot in the handle_to_bo array");
+      return -1;
+   }
+
+   assert(*slot == NULL);
+   *slot = bo;
+   return 0;
 }
 
 void pan_kmod_flush_bo_map_syncs_locked(struct pan_kmod_dev *dev);
@@ -197,13 +213,22 @@ void pan_kmod_flush_bo_map_syncs_locked(struct pan_kmod_dev *dev);
 static inline void
 pan_kmod_bo_cleanup(struct pan_kmod_bo *bo)
 {
-   if (bo->has_pending_deferred_syncs) {
-      struct pan_kmod_dev *dev = bo->dev;
+   struct pan_kmod_dev *dev = bo->dev;
 
+   if (bo->has_pending_deferred_syncs) {
       simple_mtx_lock(&dev->pending_bo_syncs.lock);
       pan_kmod_flush_bo_map_syncs_locked(dev);
       simple_mtx_unlock(&dev->pending_bo_syncs.lock);
    }
+
+   /* dev->ops->bo_free() is called with the handle_to_bo.lock held. */
+   simple_mtx_assert_locked(&dev->handle_to_bo.lock);
+
+   struct pan_kmod_bo **slot = (struct pan_kmod_bo **)util_sparse_array_get(
+      &dev->handle_to_bo.array, bo->handle);
+
+   assert(slot);
+   *slot = NULL;
 }
 
 static inline void
