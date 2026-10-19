@@ -497,7 +497,8 @@ radv_dump_vertex_descriptors(const struct radv_device *device, const struct radv
    if (!vs)
       return;
 
-   uint32_t count = util_bitcount(vs->info.vs.vb_desc_usage_mask);
+   uint32_t count = vs->info.elf.enabled ? util_last_bit(vs->info.vs.vb_desc_usage_mask)
+                                         : util_bitcount(vs->info.vs.vb_desc_usage_mask);
    uint32_t *vb_ptr = (uint32_t *)(uintptr_t)device->trace_data->vertex_descriptors;
 
    if (!count)

@@ -875,6 +875,13 @@ radv_get_user_sgpr_loc(const struct radv_shader *shader, int idx)
 uint32_t radv_get_user_sgpr(const struct radv_shader *shader, int idx);
 
 static inline bool
+radv_shader_load_grid_size_from_user_sgpr(const struct radv_shader *shader)
+{
+   const struct radv_userdata_info *loc = radv_get_user_sgpr_info(shader, AC_UD_CS_GRID_SIZE);
+   return loc->num_sgprs >= 3;
+}
+
+static inline bool
 radv_shader_need_indirect_descriptors(const struct radv_shader *shader)
 {
    const struct radv_userdata_info *loc = radv_get_user_sgpr_info(shader, AC_UD_INDIRECT_DESCRIPTORS);

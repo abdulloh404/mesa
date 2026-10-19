@@ -33,6 +33,7 @@ struct radv_queue_ring_info {
    bool gds;
    bool gds_oa;
    bool sample_positions;
+   bool elf_global_table;
 };
 
 enum radv_queue_family {
@@ -53,6 +54,7 @@ struct radv_queue_state {
 
    struct radeon_winsys_bo *scratch_bo;
    struct radeon_winsys_bo *descriptor_bo;
+   struct radeon_winsys_bo *elf_global_table_bo;
    struct radeon_winsys_bo *compute_scratch_bo;
    struct radeon_winsys_bo *esgs_ring_bo;
    struct radeon_winsys_bo *gsvs_ring_bo;
