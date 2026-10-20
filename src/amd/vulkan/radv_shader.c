@@ -330,7 +330,9 @@ radv_optimize_nir_algebraic(nir_shader *nir, bool opt_offsets, bool opt_mqsad, b
    opt_reassoc &= nir->info.stage != MESA_SHADER_VERTEX || nir->info.next_stage == MESA_SHADER_FRAGMENT;
 
    if (opt_reassoc) {
-      nir_reassociate_options opts = nir_reassociate_cse_heuristic;
+      nir_reassociate_options opts = nir_reassociate_cse_heuristic | nir_reassociate_scalar_int_math;
+      if (gfx_level >= GFX11_5)
+         opts |= nir_reassociate_scalar_float_math;
       /* TODO: try to closer match nir_opt_reassociate_loop without the compile time cost */
       NIR_PASS(_, nir, nir_opt_reassociate, opts);
 
