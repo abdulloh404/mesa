@@ -29,6 +29,7 @@
 #include "util/cnd_monotonic.h"
 #include "util/timespec.h"
 #include "util/u_thread.h"
+#include "vk_dxgi.h"
 #include "vk_format.h"
 #include "vk_instance.h"
 #include "vk_physical_device.h"
@@ -1058,35 +1059,6 @@ fail:
    return result;
 }
 
-static IDXGIFactory4 *
-dxgi_get_factory(bool debug)
-{
-   HMODULE dxgi_mod = LoadLibraryA("DXGI.DLL");
-   if (!dxgi_mod) {
-      return NULL;
-   }
-
-   typedef HRESULT(WINAPI *PFN_CREATE_DXGI_FACTORY2)(UINT flags, REFIID riid, void **ppFactory);
-   PFN_CREATE_DXGI_FACTORY2 CreateDXGIFactory2;
-
-   CreateDXGIFactory2 = (PFN_CREATE_DXGI_FACTORY2)GetProcAddress(dxgi_mod, "CreateDXGIFactory2");
-   if (!CreateDXGIFactory2) {
-      return NULL;
-   }
-
-   UINT flags = 0;
-   if (debug)
-      flags |= DXGI_CREATE_FACTORY_DEBUG;
-
-   IDXGIFactory4 *factory;
-   HRESULT hr = CreateDXGIFactory2(flags, IID_PPV_ARGS(&factory));
-   if (FAILED(hr)) {
-      return NULL;
-   }
-
-   return factory;
-}
-
 static IDCompositionDevice *
 dcomp_get_device()
 {
@@ -1132,7 +1104,7 @@ wsi_win32_init_wsi(struct wsi_device *wsi_device,
    wsi->wsi = wsi_device;
 
    if (!wsi_device->sw) {
-      wsi->dxgi.factory = dxgi_get_factory(WSI_DEBUG & WSI_DEBUG_DXGI);
+      wsi->dxgi.factory = vk_dxgi_get_factory(WSI_DEBUG & WSI_DEBUG_DXGI);
       if (!wsi->dxgi.factory) {
          vk_free(alloc, wsi);
          result = VK_ERROR_INITIALIZATION_FAILED;

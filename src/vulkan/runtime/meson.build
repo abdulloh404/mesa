@@ -68,11 +68,15 @@ if with_platform_android
   vulkan_lite_runtime_deps += [dep_android, idep_u_gralloc]
 endif
 
+if host_machine.system() == 'windows'
+  vulkan_lite_runtime_files += files('vk_dxgi.cpp')
+endif
+
 if with_vulkan_dx
-  if host_machine.system() == 'windows'
-    vulkan_lite_runtime_files += files('vk_dxgi.cpp')
-  endif
   vulkan_lite_runtime_files += files('vk_dxcore.cpp')
+endif
+
+if with_vulkan_dx or host_machine.system() == 'windows'
   vulkan_dx_runtime_deps += dep_dxheaders
 endif
 
