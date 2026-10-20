@@ -1021,35 +1021,14 @@ emit_alu(struct ir3_context *ctx, nir_alu_instr *alu)
    }
 
    case nir_op_bit_count: {
-      if (ctx->compiler->gen < 5 ||
-          (src[0].rpts[0]->dsts[0]->flags & IR3_REG_HALF)) {
-         dst = ir3_CBITS_B_rpt(b, dst_sz, src[0], 0);
-         break;
+      if (ctx->compiler->gen >= 5) {
+         /* 32-bit bit_count should have been lowered by
+          * ir3_nir_lower_32b_bit_count.
+          */
+         compile_assert(ctx, src[0].rpts[0]->dsts[0]->flags & IR3_REG_HALF);
       }
 
-      // We need to do this 16b at a time on a5xx+a6xx.  Once half-precision
-      // support is in place, this should probably move to a NIR lowering pass:
-      struct ir3_instruction_rpt hi, lo;
-
-      hi = ir3_COV_rpt(
-         b, dst_sz,
-         ir3_SHR_B_rpt(b, dst_sz, src[0], 0,
-                       create_immed_shared_rpt(b, dst_sz, 16, use_shared), 0),
-         TYPE_U32, TYPE_U16);
-      lo = ir3_COV_rpt(b, dst_sz, src[0], TYPE_U32, TYPE_U16);
-
-      hi = ir3_CBITS_B_rpt(b, dst_sz, hi, 0);
-      lo = ir3_CBITS_B_rpt(b, dst_sz, lo, 0);
-
-      // TODO maybe the builders should default to making dst half-precision
-      // if the src's were half precision, to make this less awkward.. otoh
-      // we should probably just do this lowering in NIR.
-      set_dst_flags(hi.rpts, dst_sz, IR3_REG_HALF);
-      set_dst_flags(lo.rpts, dst_sz, IR3_REG_HALF);
-
-      dst = ir3_ADD_S_rpt(b, dst_sz, hi, 0, lo, 0);
-      set_dst_flags(dst.rpts, dst_sz, IR3_REG_HALF);
-      dst = ir3_COV_rpt(b, dst_sz, dst, TYPE_U16, TYPE_U32);
+      dst = ir3_CBITS_B_rpt(b, dst_sz, src[0], 0);
       break;
    }
    case nir_op_ufind_msb_rev:

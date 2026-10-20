@@ -1466,6 +1466,36 @@ ir3_nir_set_threadsize(struct ir3_shader_variant *v, const nir_shader *s)
    }
 }
 
+static bool
+lower_32b_bit_count(nir_builder *b, nir_alu_instr *alu, void *data)
+{
+   if (alu->op != nir_op_bit_count || nir_src_bit_size(alu->src[0].src) != 32) {
+      return false;
+   }
+
+   b->cursor = nir_after_instr(&alu->instr);
+   nir_def *bits = nir_ssa_for_alu_src(b, alu, 0);
+   nir_def *lo = nir_unpack_32_2x16_split_x(b, bits);
+   nir_def *hi = nir_unpack_32_2x16_split_y(b, bits);
+   nir_def *lo_count = nir_bit_count(b, lo);
+   nir_def *hi_count = nir_bit_count(b, hi);
+   nir_def *count = nir_iadd(b, lo_count, hi_count);
+   nir_def_replace(&alu->def, count);
+   return true;
+}
+
+static bool
+ir3_nir_lower_32b_bit_count(nir_shader *nir, struct ir3_shader_variant *v)
+{
+   /* a5xx+ only supports 16-bit bit_count. */
+   if (v->compiler->gen < 5) {
+      return false;
+   }
+
+   return nir_shader_alu_pass(nir, lower_32b_bit_count,
+                              nir_metadata_control_flow, NULL);
+}
+
 void
 ir3_nir_lower_variant(struct ir3_shader_variant *so,
                       const struct ir3_shader_nir_options *options,
@@ -1592,6 +1622,7 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
    progress |= OPT(s, ir3_nir_lower_64b_image);
    progress |= OPT(s, nir_lower_int64);
    progress |= OPT(s, nir_lower_64bit_phis);
+   progress |= OPT(s, ir3_nir_lower_32b_bit_count, so);
 
    progress |= OPT(s, ir3_nir_opt_subgroups, so);
 
