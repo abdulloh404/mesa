@@ -79,10 +79,72 @@ atexit_handler(void)
 }
 
 static void
+signal_remaining_jobs(struct util_queue *queue)
+{
+   /* count slots instead of comparing indices, which can't see a full ring */
+   for (int n = 0, i = queue->read_idx; n < queue->num_queued;
+        n++, i = (i + 1) % queue->max_jobs) {
+      if (queue->jobs[i].job) {
+         if (queue->jobs[i].fence)
+            util_queue_fence_signal(queue->jobs[i].fence);
+         queue->total_jobs_size -= queue->jobs[i].job_size;
+         queue->jobs[i].job = NULL;
+      }
+   }
+   queue->read_idx = queue->write_idx;
+   queue->num_queued = 0;
+}
+
+#if DETECT_OS_POSIX
+/* hold every queue lock across fork so the child gets consistent job state */
+static void
+atfork_prepare(void)
+{
+   struct util_queue *iter;
+
+   mtx_lock(&exit_mutex);
+   LIST_FOR_EACH_ENTRY(iter, &queue_list, head)
+      mtx_lock(&iter->lock);
+}
+
+static void
+atfork_parent(void)
+{
+   struct util_queue *iter;
+
+   LIST_FOR_EACH_ENTRY(iter, &queue_list, head)
+      mtx_unlock(&iter->lock);
+   mtx_unlock(&exit_mutex);
+}
+
+/* forked children lack the queue threads, so drop them and reset their locks;
+ * jobs still queued are never run, but their fences are signaled
+ */
+static void
+atfork_child(void)
+{
+   struct util_queue *iter;
+
+   mtx_init(&exit_mutex, mtx_plain);
+   LIST_FOR_EACH_ENTRY(iter, &queue_list, head) {
+      simple_mtx_init(&iter->finish_lock, mtx_plain);
+      mtx_init(&iter->lock, mtx_plain);
+      cnd_init(&iter->has_queued_cond);
+      cnd_init(&iter->has_space_cond);
+      iter->num_threads = 0;
+      signal_remaining_jobs(iter);
+   }
+}
+#endif
+
+static void
 global_init(void)
 {
    mtx_init(&exit_mutex, mtx_plain);
    atexit(atexit_handler);
+#if DETECT_OS_POSIX
+   pthread_atfork(atfork_prepare, atfork_parent, atfork_child);
+#endif
 }
 
 static void
@@ -305,18 +367,8 @@ util_queue_thread_func(void *input)
 
    /* signal remaining jobs if all threads are being terminated */
    mtx_lock(&queue->lock);
-   if (queue->num_threads == 0) {
-      for (unsigned i = queue->read_idx; i != queue->write_idx;
-           i = (i + 1) % queue->max_jobs) {
-         if (queue->jobs[i].job) {
-            if (queue->jobs[i].fence)
-               util_queue_fence_signal(queue->jobs[i].fence);
-            queue->jobs[i].job = NULL;
-         }
-      }
-      queue->read_idx = queue->write_idx;
-      queue->num_queued = 0;
-   }
+   if (queue->num_threads == 0)
+      signal_remaining_jobs(queue);
    mtx_unlock(&queue->lock);
    return 0;
 }
