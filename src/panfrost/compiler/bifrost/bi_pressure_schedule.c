@@ -236,7 +236,7 @@ pressure_schedule_block(bi_context *ctx, bi_block *block, struct sched_ctx *s)
    bi_foreach_instr_in_block_rev(block, I) {
       pressure += calculate_pressure_delta(I, s->live);
       orig_max_pressure = MAX2(pressure, orig_max_pressure);
-      bi_liveness_ins_update_ssa(s->live, I);
+      bi_liveness_ins_update_ssa(s->live, NULL, I);
       nr_ins++;
    }
 
@@ -256,7 +256,7 @@ pressure_schedule_block(bi_context *ctx, bi_block *block, struct sched_ctx *s)
       dag_prune_head(s->dag, &node->dag);
 
       schedule[nr_ins++] = node;
-      bi_liveness_ins_update_ssa(s->live, node->instr);
+      bi_liveness_ins_update_ssa(s->live, NULL, node->instr);
    }
 
    /* Bail if it looks like it's worse */
