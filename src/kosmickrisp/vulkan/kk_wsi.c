@@ -90,26 +90,42 @@ kk_encode_drawable_present(VkCommandBuffer vk_cmd, void *drawable)
    cmd->drawable = drawable;
 }
 
+static struct vk_queue *kk_get_blit_queue(VkDevice device);
+
 static void *
 kk_get_mtl4_command_queue(VkDevice device)
 {
-   VK_FROM_HANDLE(kk_device, dev, device);
-   if (dev->has_queue) {
-      return dev->queue.mtl_handle;
-   }
+   struct vk_queue *vk_queue = kk_get_blit_queue(device);
+   if (!vk_queue)
+      return NULL;
 
-   return NULL;
+   return container_of(vk_queue, struct kk_queue, vk)->mtl_handle;
 }
 
 static struct vk_queue *
 kk_get_blit_queue(VkDevice device)
 {
-   /* We only have one queue, so just return that one. */
    VK_FROM_HANDLE(kk_device, dev, device);
    if (!dev->has_queue)
       return NULL;
 
-   return &dev->queue.vk;
+   /* WSI gets its own queue so waitForDrawable never stalls the app. */
+   simple_mtx_lock(&dev->blit_queue_mutex);
+   if (!dev->has_blit_queue) {
+      const VkDeviceQueueCreateInfo queue_info = {
+         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+         .queueFamilyIndex = 0,
+         .queueCount = 1,
+      };
+      VkResult result = kk_queue_init(dev, &dev->blit_queue, &queue_info, 0);
+      if (result == VK_SUCCESS)
+         dev->has_blit_queue = true;
+      else
+         mesa_logw("kk: failed to create the WSI queue");
+   }
+   simple_mtx_unlock(&dev->blit_queue_mutex);
+
+   return dev->has_blit_queue ? &dev->blit_queue.vk : &dev->queue.vk;
 }
 
 VkResult
