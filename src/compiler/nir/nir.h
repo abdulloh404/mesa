@@ -53,6 +53,7 @@
 
 #ifndef NDEBUG
 #include "util/u_debug.h"
+#include "util/os_time.h"
 #endif /* NDEBUG */
 
 #include "nir_opcodes.h"
@@ -97,6 +98,7 @@ extern bool nir_debug_print_shader[MESA_SHADER_KERNEL + 1];
 #define NIR_DEBUG_INVALIDATE_METADATA    (1u << 23)
 #define NIR_DEBUG_PRINT_STRUCT_DECLS     (1u << 24)
 #define NIR_DEBUG_PROGRESS_VALIDATION    (1u << 25)
+#define NIR_DEBUG_TRACE_PASS_TIME        (1u << 26)
 
 #define NIR_DEBUG_PRINT (NIR_DEBUG_PRINT_VS |  \
                          NIR_DEBUG_PRINT_TCS | \
@@ -5465,7 +5467,13 @@ extern simple_mtx_t nir_print_lock;
    }                                                                                     \
    static const char *when = "after " #pass " in " __FILE__ ":" NIR_STRINGIZE(__LINE__); \
    struct blob blob_before = nir_validate_progress_setup(nir);                           \
+   UNUSED int64_t start_time = 0;                                                        \
+   UNUSED int64_t end_time = 0;                                                          \
+   if (NIR_DEBUG(TRACE_PASS_TIME))                                                       \
+      start_time = os_time_get_nano();                                                   \
    if (pass(nir, ##__VA_ARGS__)) {                                                       \
+      if (NIR_DEBUG(TRACE_PASS_TIME))                                                    \
+         end_time = os_time_get_nano();                                                  \
       nir_validate_shader(nir, when);                                                    \
       UNUSED bool _;                                                                     \
       progress = true;                                                                   \
@@ -5477,6 +5485,8 @@ extern simple_mtx_t nir_print_lock;
       nir_metadata_check_validation_flag(nir);                                           \
       nir_validate_progress_finish(nir, &blob_before, true, when);                       \
    } else {                                                                              \
+      if (NIR_DEBUG(TRACE_PASS_TIME))                                                    \
+         end_time = os_time_get_nano();                                                  \
       if (NIR_DEBUG(EXTENDED_VALIDATION))                                                \
          nir_validate_shader(nir, when);                                                 \
       nir_validate_progress_finish(nir, &blob_before, false, when);                      \
@@ -5484,6 +5494,10 @@ extern simple_mtx_t nir_print_lock;
    if (should_print_nir(nir) && --(nir)->nir_pass_depth == 0) {                          \
       simple_mtx_unlock(&nir_print_lock);                                                \
       (nir)->nir_pass_recursed = false;                                                  \
+   }                                                                                     \
+   if (NIR_DEBUG(TRACE_PASS_TIME)) {                                                     \
+      int64_t elapsed = end_time - start_time;                                           \
+      fprintf(stderr, #pass " took %f seconds\n", elapsed / 1e9f);                       \
    }                                                                                     \
 })
 
