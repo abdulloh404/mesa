@@ -1711,7 +1711,7 @@ vectorize_sorted_entries(struct vectorize_ctx *ctx, nir_function_impl *impl,
          unsigned low_size = get_bit_size(low) / 8u * low->num_components;
          bool separate = diff > max_hole + low_size;
          if (separate)
-            continue;
+            break;
 
          if (try_vectorize(impl, ctx, low, high, first, second)) {
             low = low->is_store ? second : first;
