@@ -444,6 +444,18 @@ empty. The return code corresponds to the number of MRs in the queue, so when
 it returns ``0``, one can, for example, start the ``crnm`` tool on a certain
 pipeline.
 
+Retrying infrastructure failures
+--------------------------------
+
+You can use ``bin/ci/ci_retry.sh`` to retry the jobs of a pipeline that failed
+on a runner system failure or a network error, before Marge gives up on the
+MR. It watches a single pipeline, given by its URL, or follows Marge from
+one MR's pipeline to the next with ``--follow-marge``, and
+``--current-marge`` prints the MR Marge is processing. Other failures are only
+logged, and no job is ever canceled or started. It needs a GitLab token with
+the ``api`` scope, as described in the `crnm <#running-specific-ci-jobs>`__
+section.
+
 Conformance Tests
 -----------------
 
