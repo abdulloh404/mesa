@@ -90,6 +90,19 @@ struct nv_device_info {
 
 uint8_t nv_device_info_sm_for_chipset(uint16_t chipset);
 
+struct nv_device_info_chip {
+   uint16_t chipset;
+   uint32_t nova_chipid;
+   uint8_t sm;
+   uint16_t cls_eng3d;
+   uint16_t cls_compute;
+   uint16_t cls_copy;
+   uint16_t cls_m2mf;
+};
+
+const struct nv_device_info_chip *
+nv_device_info_chip_for_nova_chipid(uint32_t chipid);
+
 static inline void
 nv_device_uuid(const struct nv_device_info *info, uint8_t *uuid, size_t len, bool vm_bind)
 {
