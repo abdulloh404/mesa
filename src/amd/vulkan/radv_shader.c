@@ -330,6 +330,9 @@ radv_optimize_nir_algebraic(nir_shader *nir, bool opt_offsets, bool opt_mqsad, b
    opt_reassoc &= nir->info.stage != MESA_SHADER_VERTEX || nir->info.next_stage == MESA_SHADER_FRAGMENT;
 
    if (opt_reassoc) {
+      /* TODO: try to closer match nir_opt_reassociate_loop without the compile time cost */
+      NIR_PASS(_, nir, nir_opt_reassociate, 0);
+
       NIR_PASS(_, nir, nir_opt_reassociate_for_fma);
    }
 
