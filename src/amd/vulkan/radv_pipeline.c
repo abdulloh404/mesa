@@ -551,7 +551,7 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
 
    radv_optimize_nir_algebraic(
       stage->nir, io_to_mem || lowered_ngg || stage->stage == MESA_SHADER_COMPUTE || stage->stage == MESA_SHADER_TASK,
-      gfx_level >= GFX8, gfx_level);
+      gfx_level >= GFX8, true, gfx_level);
 
    if (stage->nir->info.cs.has_cooperative_matrix)
       NIR_PASS(_, stage->nir, radv_nir_opt_cooperative_matrix, gfx_level);
