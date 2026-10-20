@@ -87,10 +87,10 @@ def test_ci_timeout(fake_pipeline):
 
 
 def test_marge_bot_user_id():
-    with patch("ci_post_gantt.Gitlab") as MockGitlab:
+    with patch("ci_post_gantt.get_gitlab") as MockGetGitlab:
         mock_gitlab_instance = MagicMock(spec=Gitlab)
         mock_gitlab_instance.users = MagicMock()
-        MockGitlab.return_value = mock_gitlab_instance
+        MockGetGitlab.return_value = mock_gitlab_instance
 
         marge_bot_user_id = 12345
         ci_post_gantt.main("fake_token", None, marge_bot_user_id)
@@ -111,7 +111,7 @@ def test_project_ids():
     event_2.created_at = (current_time - timedelta(days=2)).isoformat()
     event_2.note = {"body": f"Event for project {project_id_2}"}
 
-    with patch("ci_post_gantt.Gitlab") as MockGitlab:
+    with patch("ci_post_gantt.get_gitlab") as MockGetGitlab:
         mock_user = MagicMock()
         mock_user.events = MagicMock()
         mock_user.events.list.return_value = [event_1, event_2]
@@ -119,7 +119,7 @@ def test_project_ids():
         mock_gitlab_instance = MagicMock(spec=Gitlab)
         mock_gitlab_instance.users = MagicMock()
         mock_gitlab_instance.users.get.return_value = mock_user
-        MockGitlab.return_value = mock_gitlab_instance
+        MockGetGitlab.return_value = mock_gitlab_instance
 
         last_event_date = (current_time - timedelta(days=3)).isoformat()
 
@@ -171,7 +171,7 @@ def test_add_gantt_after_pipeline_message():
     event_with_summary.created_at = (current_time - timedelta(days=1)).isoformat()
     event_with_summary.note = {"body": summary_message}
 
-    with patch("ci_post_gantt.Gitlab") as MockGitlab, patch(
+    with patch("ci_post_gantt.get_gitlab") as MockGetGitlab, patch(
         "ci_post_gantt.get_gitlab_pipeline_from_url", return_value=None
     ) as mock_get_gitlab_pipeline_from_url:
 
@@ -188,7 +188,7 @@ def test_add_gantt_after_pipeline_message():
         mock_gitlab_instance = MagicMock(spec=Gitlab)
         mock_gitlab_instance.users = MagicMock()
         mock_gitlab_instance.users.get.return_value = mock_user
-        MockGitlab.return_value = mock_gitlab_instance
+        MockGetGitlab.return_value = mock_gitlab_instance
 
         last_event_date = (current_time - timedelta(days=3)).isoformat()
         ci_post_gantt.main("fake_token", last_event_date, 12345)

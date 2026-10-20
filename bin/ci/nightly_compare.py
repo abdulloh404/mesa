@@ -17,8 +17,7 @@ import requests
 import io
 from tabulate import tabulate
 
-import gitlab
-from gitlab_common import read_token
+from gitlab_common import get_gitlab, read_token
 from rich import print
 
 
@@ -100,10 +99,7 @@ def parse_args() -> None:
 if __name__ == "__main__":
     args = parse_args()
     token = read_token(args.token)
-    gl = gitlab.Gitlab(
-        url="https://gitlab.freedesktop.org",
-        private_token=token,
-    )
+    gl = get_gitlab(token)
 
     project = gl.projects.get("mesa/mesa")
 

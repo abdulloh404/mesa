@@ -13,9 +13,9 @@ from typing import Dict, List
 
 import plotly.express as px
 import plotly.graph_objs as go
-from gitlab import Gitlab, base
+from gitlab import base
 from gitlab.v4.objects import ProjectPipeline
-from gitlab_common import (GITLAB_URL, get_gitlab_pipeline_from_url,
+from gitlab_common import (get_gitlab, get_gitlab_pipeline_from_url,
                            get_token_from_default_dir, pretty_duration,
                            read_token)
 
@@ -162,7 +162,7 @@ def main(
         token = get_token_from_default_dir()
 
     token = read_token(token)
-    gl = Gitlab(url=GITLAB_URL, private_token=token, retry_transient_errors=True)
+    gl = get_gitlab(token)
 
     pipeline, _ = get_gitlab_pipeline_from_url(gl, pipeline_url)
     fig: go.Figure = generate_gantt_chart(pipeline, ci_timeout)

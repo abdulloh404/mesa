@@ -19,8 +19,13 @@ from typing import Optional
 from gitlab import Gitlab
 from gitlab.v4.objects.projects import Project
 from gitlab.v4.objects.pipelines import ProjectPipeline
+from requests import Session
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 GITLAB_URL = "https://gitlab.freedesktop.org"
+# seconds to wait for a connection or for data before retrying
+GITLAB_TIMEOUT = 30
 TOKEN_DIR = Path(os.environ.get("XDG_CONFIG_HOME", "")
                  if os.environ.get("XDG_CONFIG_HOME", None)
                  else Path.home() / ".config")
@@ -89,6 +94,22 @@ def get_gitlab_pipeline_from_url(gl: Gitlab, pipeline_url: str, server_url: str 
     cur_project = gl.projects.get(namespace_with_project)
     pipe = cur_project.pipelines.get(pipeline_id)
     return pipe, cur_project
+
+
+def get_gitlab(token: str | None, server_url: str = GITLAB_URL) -> Gitlab:
+    """
+    GitLab client that retries transient errors, including stalled requests.
+    python-gitlab sets no request timeout by default, so a stalled read hangs
+    forever, and it only retries connection errors
+    """
+    session = Session()
+    # unlike the requests default (read=False), this turns a read timeout of an
+    # idempotent request into a connection error, which python-gitlab retries
+    adapter = HTTPAdapter(max_retries=Retry(total=0))
+    for prefix in "http://", "https://":
+        session.mount(prefix, adapter)
+    return Gitlab(url=server_url, private_token=token, retry_transient_errors=True,
+                  timeout=GITLAB_TIMEOUT, session=session)
 
 
 def get_gitlab_project(glab: Gitlab, name: str) -> Project:

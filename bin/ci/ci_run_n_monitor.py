@@ -29,6 +29,7 @@ import gitlab.v4.objects
 from gitlab_common import (
     GITLAB_URL,
     TOKEN_DIR,
+    get_gitlab,
     get_server_and_project_from_url,
     get_gitlab_pipeline_from_url,
     get_gitlab_project,
@@ -843,9 +844,7 @@ def main() -> None:
             server_url = args.server
             project_name = args.project
 
-        gl = gitlab.Gitlab(url=server_url,
-                           private_token=token,
-                           retry_transient_errors=True)
+        gl = get_gitlab(token, server_url)
 
         REV: str = args.rev
 

@@ -22,7 +22,7 @@ import gitlab
 from gitlab.base import RESTObjectList
 from gitlab.exceptions import GitlabAuthenticationError
 from gitlab.v4.objects import Project, ProjectMergeRequest
-from gitlab_common import get_token_from_default_dir, read_token, pretty_duration
+from gitlab_common import get_gitlab, get_token_from_default_dir, read_token, pretty_duration
 from rich.console import Console
 
 REFRESH_WAIT = 30
@@ -163,10 +163,6 @@ def get_merge_queue(project: Project) -> MargeQueue:
     return queue
 
 
-def __get_gitlab_object(token: str) -> gitlab.Gitlab:
-    return gitlab.Gitlab(url="https://gitlab.freedesktop.org", private_token=token, retry_transient_errors=True)
-
-
 def __get_gitlab_project(gl: gitlab.Gitlab) -> Project:
     return gl.projects.get("mesa/mesa")
 
@@ -191,7 +187,7 @@ def link2print(url: str, text: str, text_pad: int = 0) -> str:
 def main():
     args = parse_args()
     token = read_token(args.token)
-    gl = __get_gitlab_object(token)
+    gl = get_gitlab(token)
 
     project = __get_gitlab_project(gl)
 

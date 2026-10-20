@@ -20,8 +20,7 @@ from ruamel.yaml import YAML
 from subprocess import check_output
 from tomledit import Document
 
-import gitlab
-from gitlab_common import (get_gitlab_project, read_token, wait_for_pipeline,
+from gitlab_common import (get_gitlab, get_gitlab_project, read_token, wait_for_pipeline,
                            get_gitlab_pipeline_from_url, TOKEN_DIR, get_token_from_default_dir)
 from rich import print
 
@@ -195,7 +194,7 @@ if __name__ == "__main__":
 
         token = read_token(args.token)
 
-        gl = gitlab.Gitlab(url="https://gitlab.freedesktop.org", private_token=token)
+        gl = get_gitlab(token)
 
         cur_project = get_gitlab_project(gl, "mesa")
 
