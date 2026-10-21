@@ -212,7 +212,7 @@ static void pvr_init_rendering_info(struct vk_meta_rendering_info *rendering_inf
    unsigned nr_samples = state->render_pass_info.sample_count;
 
    *rendering_info = (struct vk_meta_rendering_info){
-      .samples = nr_samples ? nr_samples : 1,
+      .samples = nr_samples,
       .view_mask = sub_cmd->gfx.view_mask,
       .depth_attachment_format = state->depth_format,
    };
@@ -221,7 +221,6 @@ static void pvr_init_rendering_info(struct vk_meta_rendering_info *rendering_inf
       struct pvr_dynamic_render_info *dr_info = state->render_pass_info.dr_info;
 
       rendering_info->color_attachment_count = dr_info->color_attachment_count;
-
       for (uint32_t i = 0; i < rendering_info->color_attachment_count; i++) {
          unsigned idx = dr_info->color_attachments[i].index_color;
          rendering_info->color_attachment_formats[i] =
@@ -244,6 +243,7 @@ static void pvr_init_rendering_info(struct vk_meta_rendering_info *rendering_inf
       struct pvr_render_subpass *sub_pass = &pass->subpasses[hw_pass->index];
 
       rendering_info->color_attachment_count = sub_pass->color_count;
+      rendering_info->samples = sub_pass->sample_count;
 
       for (uint32_t i = 0; i < rendering_info->color_attachment_count; i++) {
          unsigned idx = sub_pass->color_attachments[i];
@@ -254,6 +254,8 @@ static void pvr_init_rendering_info(struct vk_meta_rendering_info *rendering_inf
             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
       }
    }
+   if (rendering_info->samples == 0)
+      rendering_info->samples = 1;
 }
 
 void PVR_PER_ARCH(CmdClearAttachments)(VkCommandBuffer commandBuffer,
