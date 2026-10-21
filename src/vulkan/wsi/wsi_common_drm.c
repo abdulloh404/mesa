@@ -954,6 +954,23 @@ wsi_drm_consumer_compatible(const struct wsi_device *wsi,
    return params->compositor_is_platform && wsi->is_platform;
 }
 
+static bool
+wsi_drm_consumer_only_linear(const struct wsi_drm_image_params *params)
+{
+   for (uint32_t l = 0; l < params->num_modifier_lists; l++) {
+      if (params->num_modifiers[l] == 0)
+         continue;
+
+      for (uint32_t i = 0; i < params->num_modifiers[l]; i++) {
+         if (params->modifiers[l][i] != DRM_FORMAT_MOD_LINEAR)
+            return false;
+      }
+      return true;
+   }
+
+   return false;
+}
+
 bool
 wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
                                 const struct wsi_drm_image_params *params)
@@ -969,6 +986,14 @@ wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
     */
    if (params->num_modifier_lists == 0)
       return !(params->same_gpu && wsi->supports_scanout);
+
+   /* A non-LINEAR modifier both sides support is used directly, whatever
+    * the cost of LINEAR. Only when the consumer accepts LINEAR alone does
+    * the driver choose between rendering LINEAR and rendering tiled plus a
+    * blit.
+    */
+   if (wsi_drm_consumer_only_linear(params))
+      return wsi->prefer_blit_over_linear;
 
    return false;
 }

@@ -94,6 +94,19 @@ struct wsi_device {
     */
    bool supports_scanout;
 
+   /* When the consumer is compatible but only offers LINEAR, choose
+    * between rendering LINEAR directly and rendering tiled plus a
+    * PRIME blit to LINEAR.
+    *
+    * true  - prefer the blit; tiled render + blit is cheaper than a
+    *         LINEAR render target (typical of immediate-mode GPUs).
+    * false - prefer rendering LINEAR directly; the blit adds more
+    *         overhead than the LINEAR penalty (typical of tilers).
+    *
+    * Defaults to true after wsi_device_init().  Tilers clear it.
+    */
+   bool prefer_blit_over_linear;
+
    bool supports_protected[VK_ICD_WSI_PLATFORM_MAX];
 
    bool supports_modifiers;
