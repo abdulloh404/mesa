@@ -18,6 +18,8 @@
 
 #include "util/u_debug.h"
 #include "util/ralloc.h"
+#include "util/os_file.h"
+#include "gen/gen.h"
 
 /* Returns a conditional modifier that negates the condition. */
 enum brw_conditional_mod
@@ -150,6 +152,113 @@ void brw_dump_shader_bin(void *assembly, int start_offset, int end_offset,
    }
 
    close(fd);
+}
+
+/**
+ * Load an encoded shader binary from an override file and replace the output.
+ *
+ * @param devinfo Device information
+ * @param mem_ctx Memory context for allocations
+ * @param output Pointer to output buffer (will be reallocated)
+ * @param output_size Pointer to output buffer size (will be updated)
+ * @param start_offset Offset into output buffer where shader starts
+ * @param old_binary_size Size of existing shader binary
+ * @param read_path Directory containing override .bin files
+ * @param identifier BLAKE3 hash string for override file name
+ * @param new_binary_size Output: size of loaded override binary
+ * @return true if override was successfully loaded and validated
+ */
+bool
+brw_try_override_encoded_shader_binary(const struct intel_device_info *devinfo,
+                                       void *mem_ctx,
+                                       uint8_t **output,
+                                       int *output_size,
+                                       int start_offset,
+                                       int old_binary_size,
+                                       const char *read_path,
+                                       const char *identifier,
+                                       int *new_binary_size)
+{
+   assert(read_path != NULL);
+   assert(start_offset >= 0);
+   assert(old_binary_size >= 0);
+   assert(output != NULL && *output != NULL);
+   assert(output_size != NULL);
+   assert(new_binary_size != NULL);
+   assert(old_binary_size <= INT_MAX - start_offset);
+   assert(start_offset + old_binary_size == *output_size);
+
+   if (old_binary_size > INT_MAX - start_offset ||
+       start_offset + old_binary_size != *output_size)
+      return false;
+
+   void *tmp_ctx = ralloc_context(NULL);
+   char *name = ralloc_asprintf(tmp_ctx, "%s/%s.bin", read_path, identifier);
+
+   size_t size = 0;
+   char *override_data = os_read_file(name, &size);
+   if (override_data == NULL) {
+      ralloc_free(tmp_ctx);
+      return false;
+   }
+
+   bool success = false;
+
+   do {
+      if (size == 0 || size > INT_MAX || size % sizeof(uint64_t) != 0)
+         break;
+
+      const int override_binary_size = (int)size;
+
+      gen_scan_raw_layout_params layout = {
+         .raw_bytes = override_data,
+         .raw_bytes_size = override_binary_size,
+         .num_insts = override_binary_size / (int)sizeof(uint64_t),
+      };
+      if (!gen_scan_raw_layout(&layout) ||
+          layout.end_offset != override_binary_size ||
+          layout.num_insts == 0)
+         break;
+
+      gen_decode_params decode_params = {
+         .devinfo = devinfo,
+         .raw_bytes = override_data,
+         .raw_bytes_size = override_binary_size,
+         .mem_ctx = tmp_ctx,
+      };
+      if (!gen_decode(&decode_params) ||
+          decode_params.num_insts != layout.num_insts)
+         break;
+
+      gen_validate_params validate_params = {
+         .devinfo = devinfo,
+         .insts = decode_params.insts,
+         .num_insts = decode_params.num_insts,
+         .mem_ctx = tmp_ctx,
+      };
+      if (!gen_validate(&validate_params))
+         break;
+
+      if (override_binary_size > INT_MAX - start_offset)
+         break;
+
+      const int new_output_size = start_offset + override_binary_size;
+      uint8_t *new_output =
+         (uint8_t *)reralloc_array_size(mem_ctx, *output, 1,
+                                        new_output_size);
+      assert(new_output != NULL);
+
+      memcpy(new_output + start_offset, override_data, override_binary_size);
+
+      *output = new_output;
+      *output_size = new_output_size;
+      *new_binary_size = override_binary_size;
+      success = true;
+   } while (false);
+
+   free(override_data);
+   ralloc_free(tmp_ctx);
+   return success;
 }
 
 static const struct opcode_desc opcode_descs[] = {

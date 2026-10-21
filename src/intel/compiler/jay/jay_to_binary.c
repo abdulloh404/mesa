@@ -8,10 +8,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "compiler/brw/brw_eu.h"
 #include "compiler/gen/gen.h"
 #include "compiler/gen/gen_enums.h"
 #include "compiler/gen/gen_helpers.h"
 #include "dev/intel_debug.h"
+#include "util/mesa-blake3.h"
 #include "util/macros.h"
 #include "util/u_dynarray.h"
 #include "util/u_math.h"
@@ -20,6 +22,9 @@
 #include "jay_ir.h"
 #include "jay_opcodes.h"
 #include "jay_private.h"
+
+DEBUG_GET_ONCE_OPTION(shader_bin_override_path, "INTEL_SHADER_ASM_READ_PATH",
+                      NULL);
 
 static inline gen_reg_type
 to_gen_reg_type(enum jay_type type)
@@ -748,7 +753,7 @@ jay_to_binary(jay_shader *s,
    }
 
    const unsigned max_code_size = total_gen_insts * GEN_INST_BYTES;
-   const unsigned output_capacity =
+   unsigned output_capacity =
       const_data_size > 0 ? align(max_code_size, 32) + const_data_size :
                             max_code_size;
 
@@ -837,6 +842,63 @@ jay_to_binary(jay_shader *s,
    code_size = enc_params.raw_bytes_size;
    jc.output_size = code_size;
 
+   bool dump_shader_bin = brw_should_dump_shader_bin();
+   unsigned char blake3[BLAKE3_KEY_LEN + 1];
+   char blake3buf[BLAKE3_HEX_LEN];
+   const char *override_path = debug_get_option_shader_bin_override_path();
+
+   if (unlikely(dump_shader_bin || override_path != NULL || debug)) {
+      _mesa_blake3_compute(jc.output, code_size, blake3);
+      _mesa_blake3_format(blake3buf, blake3);
+   }
+
+   if (dump_shader_bin)
+      brw_dump_shader_bin(jc.output, 0, code_size, blake3buf);
+
+   if (override_path != NULL &&
+       brw_try_override_encoded_shader_binary(jc.devinfo, bin,
+                                             &jc.output, &jc.output_size,
+                                             0, code_size,
+                                             override_path, blake3buf,
+                                             &code_size)) {
+      output_capacity = MAX2(output_capacity, (unsigned)jc.output_size);
+      bin->overridden = true;
+      fprintf(stderr, "Successfully overrode shader with blake3 %s\n", blake3buf);
+      
+      /* Print the loaded override binary to stderr */
+      fprintf(stderr, "\n=== Loaded Override Shader ===\n");
+      
+      void *tmp_ctx = ralloc_context(NULL);
+      gen_decode_params decode_params = {
+         .devinfo = jc.devinfo,
+         .raw_bytes = jc.output,
+         .raw_bytes_size = jc.output_size,
+         .mem_ctx = tmp_ctx,
+      };
+      
+      if (gen_decode(&decode_params)) {
+         fprintf(stderr, "Instructions:\n");
+         for (unsigned i = 0; i < decode_params.num_insts; i++) {
+            gen_print_inst(jc.devinfo, stderr, &decode_params.insts[i], 0);
+            fprintf(stderr, "\n");
+         }
+      }
+      
+      ralloc_free(tmp_ctx);
+      fprintf(stderr, "=== End Override Shader ===\n\n");
+      
+      /* Dump the loaded override binary for inspection via INTEL_SHADER_BIN_DUMP_PATH */
+      if (brw_should_dump_shader_bin()) {
+         char override_marker[128];
+         snprintf(override_marker, sizeof(override_marker), "%s_loaded_override", blake3buf);
+         brw_dump_shader_bin(jc.output, 0, jc.output_size, override_marker);
+      }
+      
+      if (debug) {
+         fprintf(stderr, "Skipping disassembly and statistics output for this shader.\n\n");
+      }
+   }
+
    /* Update reloc offsets to use the actual encoded offsets, which
     * will account for instruction compaction.
     */
@@ -852,7 +914,7 @@ jay_to_binary(jay_shader *s,
       reloc->offset = inst_offsets[inst_idx];
    }
 
-   if (debug || s->archiver) {
+   if ((debug || s->archiver) && !bin->overridden) {
       gen_print_params print_params = {
          .devinfo = jc.devinfo,
          .insts = jc.insts,
@@ -882,7 +944,12 @@ jay_to_binary(jay_shader *s,
    assert(prog_data->const_data_size == 0);
    if (const_data_size > 0) {
       unsigned offset = align(jc.output_size, 32);
-      assert(offset + const_data_size <= output_capacity);
+      unsigned needed_size = offset + const_data_size;
+      if (needed_size > output_capacity) {
+         jc.output = reralloc_array_size(bin, jc.output, 1, needed_size);
+         assert(jc.output != NULL);
+         output_capacity = needed_size;
+      }
       memcpy(jc.output + offset, const_data, const_data_size);
       jc.output_size = offset + const_data_size;
       prog_data->const_data_size = const_data_size;
@@ -893,6 +960,7 @@ jay_to_binary(jay_shader *s,
    prog_data->num_relocs = num_relocs;
 
    bin->kernel = (const uint32_t *) jc.output;
+   bin->code_size = code_size;
    bin->size = jc.output_size;
 
    ralloc_free(mem_ctx);

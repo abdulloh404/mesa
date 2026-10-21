@@ -14,6 +14,7 @@
 #include "compiler/list.h"
 #include "intel/dev/intel_debug.h"
 #include "mda/debug_archiver.h"
+#include "util/mesa-blake3.h"
 #include "util/bitscan.h"
 #include "util/bitset.h"
 #include "util/lut.h"
@@ -5039,17 +5040,26 @@ jay_compile_simd(const struct intel_device_info *devinfo,
    struct genisa_stats *stats = &bin->stats[0];
 
    jay_gather_stats(s, stats);
-   stats->code_size = bin->size;
+   stats->code_size = bin->code_size;
    stats->workgroup_memory_size = nir->info.shared_size;
 
-   if (debug) {
-      if (nir->info.label) {
-         printf("%s - ", nir->info.label);
-      }
+   if (debug && !bin->overridden) {
+      unsigned char blake3[BLAKE3_KEY_LEN + 1];
+      char blake3buf[BLAKE3_HEX_LEN];
+      _mesa_blake3_compute(bin->kernel, bin->code_size, blake3);
+      _mesa_blake3_format(blake3buf, blake3);
 
-      const char *shader_name =
-         ralloc_asprintf(s, "%s SIMD%u", _mesa_shader_stage_to_abbrev(s->stage),
-                         s->dispatch_width);
+      const char *shader_name = ralloc_asprintf(
+         s, "%s %s shader %s",
+         nir->info.label ? nir->info.label : "unnamed",
+         _mesa_shader_stage_to_string(s->stage),
+         nir->info.name);
+      fprintf(stdout, "Native code for %s (src_hash 0x%016" PRIx64 ") (blake3 %s)\n",
+              shader_name, prog_data->base.source_hash, blake3buf);
+
+      shader_name = ralloc_asprintf(s, "%s SIMD%u",
+                                    _mesa_shader_stage_to_abbrev(s->stage),
+                                    s->dispatch_width);
       genisa_stats_fprintf(stderr, shader_name, stats);
    }
 
@@ -5199,12 +5209,15 @@ jay_compile(const struct intel_device_info *devinfo,
       }
    }
 
+   unsigned total_code_size = total_bin_size;
+
    if (orig_nir->constant_data_size > 0) {
       total_bin_size = align(total_bin_size, 32) + orig_nir->constant_data_size;
    }
 
    struct jay_shader_bin *bin = rzalloc(mem_ctx, struct jay_shader_bin);
    bin->kernel = rzalloc_size(mem_ctx, total_bin_size);
+   bin->code_size = total_code_size;
    bin->size = total_bin_size;
    prog_data->base.program_size = total_bin_size;
    prog_data->base.grf_used = 0;

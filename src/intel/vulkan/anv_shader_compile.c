@@ -2197,7 +2197,8 @@ anv_shader_compile_jay(const struct intel_device_info *devinfo, void *mem_ctx,
    struct jay_shader_bin *final_bin = rzalloc(mem_ctx, struct jay_shader_bin);
 
    final_bin->kernel = (uint32_t *)combined_bin;
-   final_bin->size = total_bin_size;
+   final_bin->code_size = resume_sbt_offset;  /* code ends before SBT */
+   final_bin->size = total_bin_size;          /* total including SBT */
    main_bin = final_bin;
 
    return main_bin;
