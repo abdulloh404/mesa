@@ -39,14 +39,20 @@ fn supported_mods(
     }
 }
 
+fn is_unsupported_imm_src(model: &dyn Model, op: &Op, src: &Src) -> bool {
+    let Some(imm64) = src.resolve_imm(op.src_type(src)) else {
+        // Not an immediate source
+        return false;
+    };
+    if let Ok(imm32) = u32::try_from(imm64) {
+        !model.op_src_supports_imm32(op, src, imm32)
+    } else {
+        true
+    }
+}
+
 fn any_imm_srcs(model: &dyn Model, instr: &Instr) -> bool {
-    instr.srcs().iter().any(|src| {
-        if let SrcRef::Imm32(imm) = src.src_ref {
-            !model.op_src_supports_imm32(&instr.op, src, imm.into())
-        } else {
-            false
-        }
-    })
+    instr.srcs().iter().any(|src| is_unsupported_imm_src(model, &instr.op, src))
 }
 
 #[derive(Default)]
@@ -112,18 +118,12 @@ struct ScRepl<'a> {
 }
 
 fn try_as_small_const<'a>(
-    src: &Src,
+    imm64: u64,
     src_type: DataType,
     sc_table: &'a SmallConstantTable,
     mods: &[SrcMod],
     swizzles: &[Swizzle],
 ) -> Option<ScRepl<'a>> {
-    if src.src_ref == SrcRef::Zero {
-        return None;
-    }
-    let Some(imm_read) = src.resolve_imm(src_type) else {
-        return None;
-    };
     for swz in swizzles {
         for m in mods {
             for sc in sc_table {
@@ -131,7 +131,7 @@ fn try_as_small_const<'a>(
                     .swizzle(*swz)
                     .modify(*m)
                     .resolve_imm(src_type)
-                    .is_some_and(|v| v == imm_read)
+                    .is_some_and(|v| v == imm64)
                 {
                     return Some(ScRepl {
                         sc,
@@ -147,22 +147,39 @@ fn try_as_small_const<'a>(
 }
 
 fn find_lowerable_srcs<'a>(
+    model: &dyn Model,
     instr: &Instr,
     swizzles: &[Vec<Swizzle>],
     mods: &[Vec<SrcMod>],
     sc_table: &'a SmallConstantTable,
-) -> SmallVec<(usize, ScRepl<'a>)> {
+) -> SmallVec<(usize, Option<ScRepl<'a>>)> {
     let mut result: SmallVec<_> = Default::default();
 
     for (idx, (src, src_type)) in instr.srcs_types().enumerate() {
+        if src.src_ref == SrcRef::Zero {
+            continue;
+        }
+
+        let Some(imm64) = src.resolve_imm(src_type) else {
+            continue;
+        };
+
+        if let Ok(imm32) = u32::try_from(imm64) {
+            if model.op_src_supports_imm32(&instr.op, src, imm32) {
+                // Add it to the list so it gets counted but it's not a
+                // SmallConstant
+                result.push((idx, None));
+            }
+        }
+
         if let Some(repl) = try_as_small_const(
-            src,
+            imm64,
             src_type,
             sc_table,
             &mods[idx],
             &swizzles[idx],
         ) {
-            result.push((idx, repl));
+            result.push((idx, Some(repl)));
         }
     }
 
@@ -198,7 +215,7 @@ fn lower_instr(instr: &mut Instr, model: &dyn Model, ctx: &mut VecCtx) {
         }
 
         p.apply(instr);
-        let r = find_lowerable_srcs(instr, &ctx.swizzles, &ctx.mods, sc_table);
+        let r = find_lowerable_srcs(model, instr, &ctx.swizzles, &ctx.mods, sc_table);
         p.unapply(instr);
 
         if r.len() > replacements.len() {
@@ -210,6 +227,10 @@ fn lower_instr(instr: &mut Instr, model: &dyn Model, ctx: &mut VecCtx) {
     permutation.apply(instr);
 
     for (target_idx, repl) in replacements {
+        let Some(repl) = repl else {
+            continue;
+        };
+
         let src = &mut instr.srcs_mut()[target_idx];
         src.swizzle = repl.swizzle;
         src.src_mod = repl.src_mod;
