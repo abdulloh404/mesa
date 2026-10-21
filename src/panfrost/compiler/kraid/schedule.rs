@@ -286,6 +286,13 @@ fn pressure_schedule_block(
 impl Shader<'_> {
     pub fn schedule_for_pressure(&mut self) {
         let live = Liveness::for_shader(self);
+
+        // There's no point in scheduling if we're already under the smallest
+        // pressure limit.
+        if live.max_live_bytes().reg <= 32 * 4 {
+            return;
+        }
+
         for (bi, block) in self.blocks.iter_mut().enumerate() {
             pressure_schedule_block(
                 self.model,
