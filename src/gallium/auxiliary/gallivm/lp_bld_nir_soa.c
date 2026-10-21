@@ -3013,16 +3013,22 @@ assign_ssa_dest(struct lp_build_nir_soa_context *bld, const nir_def *ssa,
       nir_instr_debug_info *debug_info =
          nir_instr_get_debug_info((void *) nir_def_instr(ssa));
 
-      /* Use "ssa_%u" because GDB cannot handle "%%%u" */
-      char name[16];
-      snprintf(name, sizeof(name), "ssa_%u", ssa->index);
+      /* Prefer variable name from NIR debug info over generic ssa_N */
+      const char *var_name;
+      char name_buf[16];
+      if (debug_info->variable_name) {
+         var_name = debug_info->variable_name;
+      } else {
+         snprintf(name_buf, sizeof(name_buf), "ssa_%u", ssa->index);
+         var_name = name_buf;
+      }
 
       LLVMTypeRef type = LLVMTypeOf(vals[0]);
       if (ssa->num_components > 1)
          type = LLVMArrayType(type, ssa->num_components);
 
       LLVMBuilderRef first_builder = lp_create_builder_at_entry(gallivm);
-      LLVMValueRef var = LLVMBuildAlloca(first_builder, type, name);
+      LLVMValueRef var = LLVMBuildAlloca(first_builder, type, var_name);
       LLVMBuildStore(first_builder, LLVMConstNull(type), var);
       LLVMDisposeBuilder(first_builder);
 
@@ -3032,14 +3038,21 @@ assign_ssa_dest(struct lp_build_nir_soa_context *bld, const nir_def *ssa,
          LLVMBuildStore(builder, vals[0], var);
 
       LLVMMetadataRef di_type = lp_bld_debug_info_type(gallivm, type);
+
+      /* Use nir_line (NIR printer output line) for debug locations when
+       * available, falling back to the SPIR-V/GLSL source line.
+       */
+      uint32_t line = debug_info->nir_line ? debug_info->nir_line : debug_info->line;
+      uint32_t column = debug_info->nir_line ? 1 : debug_info->column;
+
       LLVMMetadataRef di_var = LLVMDIBuilderCreateAutoVariable(
-         gallivm->di_builder, gallivm->di_function, name, strlen(name),
-         gallivm->file, debug_info->line, di_type, true, LLVMDIFlagZero, 0);
+         gallivm->di_builder, gallivm->di_function, var_name, strlen(var_name),
+         gallivm->file, line, di_type, true, LLVMDIFlagZero, 0);
 
       LLVMMetadataRef di_expr = LLVMDIBuilderCreateExpression(gallivm->di_builder, NULL, 0);
 
       LLVMMetadataRef di_loc = LLVMDIBuilderCreateDebugLocation(
-         gallivm->context, debug_info->line, debug_info->column, gallivm->di_function, NULL);
+         gallivm->context, line, column, gallivm->di_function, NULL);
 
 #if LLVM_VERSION_MAJOR >= 19
       LLVMDIBuilderInsertDeclareRecordAtEnd(gallivm->di_builder, var, di_var, di_expr, di_loc,
@@ -3060,7 +3073,16 @@ assign_ssa_dest(struct lp_build_nir_soa_context *bld, const nir_def *ssa,
 
    for (uint32_t c = 0; c < ssa->num_components; c++) {
       char name[64];
-      sprintf(name, "ssa_%u", ssa->index);
+      if (nir_def_instr(ssa)->has_debug_info) {
+         nir_instr_debug_info *di =
+            nir_instr_get_debug_info((void *) nir_def_instr(ssa));
+         if (di->variable_name)
+            snprintf(name, sizeof(name), "%s", di->variable_name);
+         else
+            snprintf(name, sizeof(name), "ssa_%u", ssa->index);
+      } else {
+         snprintf(name, sizeof(name), "ssa_%u", ssa->index);
+      }
       LLVMSetValueName(vals[c], name);
 
       if (lp_value_is_divergent(vals[c])) {

@@ -257,6 +257,16 @@ clone_debug_info(clone_state *state, nir_instr *ninstr, const nir_instr *instr)
    ndebug_info->filename = clone_string(state, debug_info->filename);
    ndebug_info->variable_name = clone_string(state, debug_info->variable_name);
 
+   /* Clone variable type and access chain. variable_type is a pointer into
+    * the shared glsl_type singletons, so no deep copy is needed.
+    */
+   ndebug_info->variable_type = debug_info->variable_type;
+   ndebug_info->access_chain_length = debug_info->access_chain_length;
+   if (debug_info->access_chain_length > 0) {
+      size_t chain_size = debug_info->access_chain_length * sizeof(int16_t);
+      ndebug_info->access_chain = ralloc_memdup(state->ns, debug_info->access_chain, chain_size);
+   }
+
    ndebug_info->line = debug_info->line;
    ndebug_info->column = debug_info->column;
    ndebug_info->spirv_offset = debug_info->spirv_offset;

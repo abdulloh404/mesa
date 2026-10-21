@@ -135,6 +135,67 @@ count_digits(unsigned n)
    return n ? (unsigned)floor(log10(n)) + 1u : 1u;
 }
 
+/* Forward declaration — defined later in the file */
+static const char *comp_mask_string(unsigned num_components);
+
+/**
+ * Print rich variable debug info: type-qualified access chain.
+ * Output format: "(type)name.field[idx].field" or "(type)name[?].field" for
+ * dynamic indices.
+ *
+ * Example: "(struct Light[4])lights[2].color"
+ */
+static void
+print_def_debug_info(nir_def *def, print_state *state)
+{
+   nir_instr_debug_info *debug_info = nir_instr_get_debug_info(nir_def_instr(def));
+   FILE *fp = state->fp;
+
+   if (!debug_info->variable_name)
+      return;
+
+   /* If we have type info, print the full type-qualified form */
+   if (debug_info->variable_type) {
+      fprintf(fp, ".(%s)%s", glsl_get_type_name(debug_info->variable_type),
+              debug_info->variable_name);
+
+      /* Walk the access chain alongside the type */
+      const struct glsl_type *type = debug_info->variable_type;
+      for (uint16_t i = 0; i < debug_info->access_chain_length; i++) {
+         int16_t idx = debug_info->access_chain[i];
+
+         if (glsl_type_is_struct_or_ifc(type)) {
+            const char *field_name = glsl_get_struct_elem_name(type, idx);
+            fprintf(fp, ".%s", field_name ? field_name : "???");
+            type = glsl_get_struct_field(type, idx);
+         } else if (glsl_type_is_array(type) || glsl_type_is_matrix(type)) {
+            if (idx >= 0)
+               fprintf(fp, "[%d]", idx);
+            else
+               fprintf(fp, "[?]");
+            type = glsl_get_array_element(type);
+         } else if (glsl_type_is_vector_or_scalar(type)) {
+            /* Scalar/vector component access */
+            unsigned num_comp = glsl_get_vector_elements(type);
+            if (idx >= 0 && idx < (int16_t)num_comp) {
+               const char *comps = comp_mask_string(num_comp);
+               fprintf(fp, ".%c", comps[idx]);
+            } else {
+               fprintf(fp, "[%d]", idx);
+            }
+            break; /* Component access is always the last level */
+         } else {
+            /* Opaque or unexpected type — just print the raw index */
+            fprintf(fp, "[%d]", idx);
+            break;
+         }
+      }
+   } else {
+      /* Fallback: just print the variable name (legacy behavior) */
+      fprintf(fp, ".%s", debug_info->variable_name);
+   }
+}
+
 static void
 print_def(nir_def *def, print_state *state)
 {
@@ -149,11 +210,8 @@ print_def(nir_def *def, print_state *state)
            def->bit_size, sizes[def->num_components],
            padding, "", state->def_prefix, def->index);
 
-   if (nir_def_instr(def)->has_debug_info) {
-      nir_instr_debug_info *debug_info = nir_instr_get_debug_info(nir_def_instr(def));
-      if (debug_info->variable_name)
-         fprintf(fp, ".%s", debug_info->variable_name);
-   }
+   if (nir_def_instr(def)->has_debug_info)
+      print_def_debug_info(def, state);
 }
 
 static unsigned

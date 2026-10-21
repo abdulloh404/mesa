@@ -168,7 +168,7 @@ nir_opt_generate_bfi_instr(nir_builder *b,
       bfi = nir_bfi(b, mask_vec, insert_vec, base_vec);
    }
 
-   nir_def_replace(&alu->def, bfi);
+   nir_def_replace_keep_debug_info(&alu->def, bfi);
    return true;
 }
 

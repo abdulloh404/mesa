@@ -67,6 +67,7 @@ merge_vec_and_mov(nir_alu_instr *mov, nir_alu_instr *vec)
       new_vec->src[i] = vec->src[mov->src[0].swizzle[i]];
 
    nir_def *new = nir_builder_alu_instr_finish_and_insert(&b, new_vec);
+   nir_instr_copy_variable_debug_info(&mov->instr, nir_def_instr(new));
    nir_def_rewrite_uses(&mov->def, new);
 
    /* If we remove "mov" and it's the next instruction in the

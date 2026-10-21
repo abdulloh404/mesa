@@ -1158,6 +1158,7 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
             if (vec_index >= vec_comps) {
                b->cursor = nir_instr_remove(instr);
                nir_def *u = nir_undef(b, 1, intrin->def.bit_size);
+               nir_instr_copy_variable_debug_info(&intrin->instr, nir_def_instr(u));
                nir_def_rewrite_uses(&intrin->def, u);
                state->progress = true;
                break;
@@ -1182,9 +1183,13 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
                    * We need to be careful when rewriting uses so we don't
                    * rewrite the vecN itself.
                    */
+                  nir_instr_copy_variable_debug_info(&intrin->instr,
+                                                     nir_def_instr(value.ssa.def[0]));
                   nir_def_rewrite_uses_after(&intrin->def,
                                              value.ssa.def[0]);
                } else {
+                  nir_instr_copy_variable_debug_info(&intrin->instr,
+                                                     nir_def_instr(value.ssa.def[0]));
                   nir_def_rewrite_uses(&intrin->def,
                                        value.ssa.def[0]);
                }

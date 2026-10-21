@@ -3283,6 +3283,27 @@ typedef struct nir_instr_debug_info {
     */
    char *variable_name;
 
+   /* The GLSL type of the source variable. Together with access_chain, this
+    * allows reconstructing the full path from the variable root to this
+    * particular def (e.g., "lights[2].color"). The type is used to interpret
+    * the access chain entries: struct types use field indices, array types
+    * use element indices.
+    * NULL if no variable info is available (variable_name may still be set
+    * independently by passes that only know the name).
+    */
+   const struct glsl_type *variable_type;
+
+   /* Access chain describing the path from the variable root to this def.
+    * Each entry is interpreted according to the corresponding level of
+    * variable_type:
+    *   - For struct types: the entry is a field index (>= 0).
+    *   - For array/matrix types: non-negative values are constant indices;
+    *     -1 indicates a dynamic (non-constant) index.
+    * NULL if access_chain_length == 0.
+    */
+   uint16_t access_chain_length;
+   int16_t *access_chain;
+
    /* The nir_instr has to be the last field since it has a varying size. */
    nir_instr instr;
 } nir_instr_debug_info;
@@ -5033,6 +5054,34 @@ nir_instr_get_gc_pointer(nir_instr *instr)
    return instr;
 }
 
+/**
+ * Copy variable debug info from one instruction to another.
+ * Does NOT overwrite if the destination already has variable info.
+ * This is the correct behavior for optimization passes: the first
+ * variable info attached to a def wins (closer to the source).
+ */
+static inline void
+nir_instr_copy_variable_debug_info(nir_instr *old_instr, nir_instr *new_instr)
+{
+   if (likely(!old_instr->has_debug_info || !new_instr->has_debug_info))
+      return;
+
+   nir_instr_debug_info *old_debug = nir_instr_get_debug_info(old_instr);
+   nir_instr_debug_info *new_debug = nir_instr_get_debug_info(new_instr);
+
+   /* Don't overwrite existing variable info */
+   if (new_debug->variable_name)
+      return;
+
+   if (!old_debug->variable_name)
+      return;
+
+   new_debug->variable_name = old_debug->variable_name;
+   new_debug->variable_type = old_debug->variable_type;
+   new_debug->access_chain_length = old_debug->access_chain_length;
+   new_debug->access_chain = old_debug->access_chain;
+}
+
 typedef bool (*nir_foreach_def_cb)(nir_def *def, void *state);
 typedef bool (*nir_foreach_src_cb)(nir_src *src, void *state);
 static inline bool nir_foreach_src(nir_instr *instr, nir_foreach_src_cb cb, void *state);
@@ -5134,6 +5183,18 @@ nir_def_replace(nir_def *def, nir_def *new_ssa)
 {
    nir_def_rewrite_uses(def, new_ssa);
    nir_instr_remove_v(nir_def_instr(def));
+}
+
+/**
+ * Like nir_def_replace, but copies variable debug info from the old
+ * instruction to the replacement before removing the old instruction.
+ */
+static inline void
+nir_def_replace_keep_debug_info(nir_def *def, nir_def *new_ssa)
+{
+   nir_instr_copy_variable_debug_info(nir_def_instr(def), nir_def_instr(new_ssa));
+   nir_def_rewrite_uses(def, new_ssa);
+   nir_instr_remove(nir_def_instr(def));
 }
 
 nir_component_mask_t nir_src_components_read(const nir_src *src);
@@ -7325,6 +7386,8 @@ typedef struct nir_opt_load_skip_helpers_options {
 } nir_opt_load_skip_helpers_options;
 
 bool nir_opt_load_skip_helpers(nir_shader *shader, nir_opt_load_skip_helpers_options *options);
+
+bool nir_propagate_variable_info(nir_shader *shader);
 
 void nir_sweep(nir_shader *shader);
 

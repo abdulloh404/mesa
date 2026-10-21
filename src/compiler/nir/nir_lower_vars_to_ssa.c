@@ -600,14 +600,68 @@ deref_vec_component(nir_deref_instr *deref)
    }
 }
 
+/**
+ * Walk a deref chain and build a variable debug info record for the given def.
+ * This captures the variable name, type, and access chain (the path from the
+ * variable root to this particular component/element).
+ */
 static ALWAYS_INLINE void
-nir_def_set_name(nir_shader *shader, nir_def *def, char *name)
+nir_def_set_variable_info(nir_shader *shader, nir_def *def,
+                          nir_deref_instr *deref)
 {
-   if (!name || likely(!shader->has_debug_info))
+   if (likely(!shader->has_debug_info))
+      return;
+
+   nir_variable *var = nir_deref_instr_get_variable(deref);
+   if (!var || !var->name)
       return;
 
    nir_instr_debug_info *debug_info = nir_instr_get_debug_info(nir_def_instr(def));
-   debug_info->variable_name = ralloc_strdup(shader, name);
+   debug_info->variable_name = ralloc_strdup(shader, var->name);
+   debug_info->variable_type = var->type;
+
+   /* Count the depth of the deref chain (excluding the root var deref) */
+   uint16_t chain_length = 0;
+   for (nir_deref_instr *d = deref;
+        d->deref_type != nir_deref_type_var;
+        d = nir_deref_instr_parent(d)) {
+      if (d->deref_type == nir_deref_type_cast)
+         return; /* Can't represent casts in the access chain */
+      chain_length++;
+   }
+
+   if (chain_length == 0)
+      return;
+
+   debug_info->access_chain_length = chain_length;
+   debug_info->access_chain = ralloc_array(shader, int16_t, chain_length);
+
+   /* Walk the chain again, filling in from the leaf end.
+    * We fill in reverse (leaf = last entry) then the array naturally
+    * ends up in root-to-leaf order.
+    */
+   uint16_t idx = chain_length;
+   for (nir_deref_instr *d = deref;
+        d->deref_type != nir_deref_type_var;
+        d = nir_deref_instr_parent(d)) {
+      idx--;
+      switch (d->deref_type) {
+      case nir_deref_type_struct:
+         debug_info->access_chain[idx] = (int16_t)d->strct.index;
+         break;
+      case nir_deref_type_array:
+         if (nir_src_is_const(d->arr.index))
+            debug_info->access_chain[idx] = (int16_t)nir_src_as_uint(d->arr.index);
+         else
+            debug_info->access_chain[idx] = -1; /* dynamic index */
+         break;
+      case nir_deref_type_array_wildcard:
+         debug_info->access_chain[idx] = -1;
+         break;
+      default:
+         UNREACHABLE("Unexpected deref type in access chain");
+      }
+   }
 }
 
 /* Performs variable renaming
@@ -648,7 +702,7 @@ rename_variables(struct lower_variables_state *state)
             nir_def *val =
                nir_phi_builder_value_get_block_def(node->pb_value, block);
 
-            nir_def_set_name(state->shader, val, nir_deref_instr_get_variable(deref)->name);
+            nir_def_set_variable_info(state->shader, val, deref);
 
             /* As tempting as it is to just rewrite the uses of our load
              * instruction with the value we got out of the phi builder, we
@@ -669,7 +723,7 @@ rename_variables(struct lower_variables_state *state)
             b.cursor = nir_before_instr(&intrin->instr);
             val = nir_mov(&b, val);
 
-            nir_def_set_name(state->shader, val, nir_deref_instr_get_variable(deref)->name);
+            nir_def_set_variable_info(state->shader, val, deref);
 
             assert(val->bit_size == intrin->def.bit_size);
 
@@ -681,7 +735,7 @@ rename_variables(struct lower_variables_state *state)
                b.cursor = nir_before_instr(&intrin->instr);
                val = nir_vector_extract(&b, val, comp);
 
-               nir_def_set_name(state->shader, val, nir_deref_instr_get_variable(deref)->name);
+               nir_def_set_variable_info(state->shader, val, deref);
             }
 
             nir_def_replace(&intrin->def, val);
@@ -705,7 +759,7 @@ rename_variables(struct lower_variables_state *state)
             if (!node->lower_to_ssa)
                continue;
 
-            nir_def_set_name(state->shader, value, nir_deref_instr_get_variable(deref)->name);
+            nir_def_set_variable_info(state->shader, value, deref);
 
             assert(intrin->num_components ==
                    glsl_get_vector_elements(deref->type));
@@ -749,7 +803,7 @@ rename_variables(struct lower_variables_state *state)
                new_def = nir_vec_scalars(&b, srcs, intrin->num_components);
             }
 
-            nir_def_set_name(state->shader, new_def, nir_deref_instr_get_variable(deref)->name);
+            nir_def_set_variable_info(state->shader, new_def, deref);
 
             nir_phi_builder_value_set_block_def(node->pb_value, block, new_def);
             nir_instr_remove(&intrin->instr);

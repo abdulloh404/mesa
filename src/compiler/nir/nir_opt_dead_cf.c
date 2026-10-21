@@ -97,7 +97,7 @@ opt_constant_if(nir_if *if_stmt, bool condition)
          }
 
          assert(def);
-         nir_def_replace(&phi->def, def);
+         nir_def_replace_keep_debug_info(&phi->def, def);
       }
    }
 

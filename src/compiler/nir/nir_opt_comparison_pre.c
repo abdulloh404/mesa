@@ -214,6 +214,9 @@ rewrite_compare_instruction(nir_builder *bld, nir_alu_instr *orig_cmp,
 
    nir_builder_instr_insert(bld, &mov_cmp->instr);
 
+   nir_instr_copy_variable_debug_info(&orig_cmp->instr, &mov_cmp->instr);
+   nir_instr_copy_variable_debug_info(&orig_add->instr, &mov_add->instr);
+
    nir_def_rewrite_uses(&orig_cmp->def,
                         &mov_cmp->def);
    nir_def_rewrite_uses(&orig_add->def,

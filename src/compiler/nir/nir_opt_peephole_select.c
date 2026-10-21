@@ -593,6 +593,7 @@ nir_opt_peephole_select_block(nir_block *block, nir_shader *shader,
       nir_def_init(&sel->instr, &sel->def,
                    phi->def.num_components, phi->def.bit_size);
 
+      nir_instr_copy_variable_debug_info(&phi->instr, &sel->instr);
       nir_def_rewrite_uses(&phi->def,
                            &sel->def);
 

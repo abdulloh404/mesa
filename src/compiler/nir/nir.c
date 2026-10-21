@@ -2361,6 +2361,12 @@ nir_function_impl_lower_instructions(nir_function_impl *impl,
          if (nir_def_block(new_def) != instr->block)
             preserved = nir_metadata_none;
 
+         /* Propagate variable debug info from the original instruction to
+          * its replacement. This ensures that optimization passes using this
+          * framework (e.g., constant folding) don't lose variable names.
+          */
+         nir_instr_copy_variable_debug_info(instr, nir_def_instr(new_def));
+
          list_for_each_entry_safe(nir_src, use_src, &old_uses, use_link)
             nir_src_rewrite(use_src, new_def);
 
@@ -4131,4 +4137,35 @@ nir_def_instr_noninline(const nir_def *def)
 {
    /* Wrapper for Rust bindgen */
    return nir_def_instr_const(def);
+}
+
+bool
+nir_propagate_variable_info(nir_shader *shader)
+{
+   if (!shader->has_debug_info)
+      return false;
+
+   bool progress = false;
+
+   nir_foreach_function_impl(impl, shader) {
+      nir_foreach_block_reverse(block, impl) {
+         nir_foreach_instr_reverse(instr, block) {
+            nir_def *def = nir_instr_def(instr);
+            if (!def || !instr->has_debug_info)
+               continue;
+
+            nir_instr_debug_info *debug_info = nir_instr_get_debug_info(instr);
+            if (!debug_info->variable_name)
+               continue;
+
+            nir_foreach_use(use, def) {
+               nir_instr *use_instr = nir_src_parent_instr(use);
+               nir_instr_copy_variable_debug_info(instr, use_instr);
+            }
+            progress = true;
+         }
+      }
+   }
+
+   return progress;
 }

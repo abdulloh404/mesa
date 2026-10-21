@@ -54,6 +54,7 @@ opt_undef_csel(nir_builder *b, nir_alu_instr *instr)
       b->cursor = nir_instr_remove(&instr->instr);
       nir_def *mov = nir_mov_alu(b, instr->src[i == 1 ? 2 : 1],
                                  instr->def.num_components);
+      nir_instr_copy_variable_debug_info(&instr->instr, nir_def_instr(mov));
       nir_def_rewrite_uses(&instr->def, mov);
 
       return true;
@@ -104,7 +105,7 @@ opt_undef_vecN(nir_builder *b, nir_alu_instr *alu)
    b->cursor = nir_before_instr(&alu->instr);
    nir_def *undef = nir_undef(b, alu->def.num_components,
                               alu->def.bit_size);
-   nir_def_replace(&alu->def, undef);
+   nir_def_replace_keep_debug_info(&alu->def, undef);
 
    return true;
 }
@@ -276,7 +277,7 @@ replace_ssa_undef(nir_builder *b, nir_instr *instr, void *data)
    if (undef->def.num_components > 1)
       replacement = nir_replicate(b, replacement, undef->def.num_components);
 
-   nir_def_replace(&undef->def, replacement);
+   nir_def_replace_keep_debug_info(&undef->def, replacement);
    return true;
 }
 

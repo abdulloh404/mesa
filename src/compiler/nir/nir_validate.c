@@ -234,6 +234,31 @@ validate_alu_src(nir_alu_instr *instr, unsigned index, validate_state *state)
 }
 
 static void
+validate_variable_debug_info(nir_def *def, validate_state *state)
+{
+   if (!nir_def_instr(def)->has_debug_info)
+      return;
+
+   nir_instr_debug_info *debug_info = nir_instr_get_debug_info(nir_def_instr(def));
+
+   /* variable_type without variable_name is invalid.
+    * variable_name alone (without type) is allowed.
+    */
+   if (debug_info->variable_type)
+      validate_assert(state, debug_info->variable_name);
+
+   /* access_chain_length and access_chain must both be set or both be zero/NULL */
+   if (debug_info->access_chain_length > 0)
+      validate_assert(state, debug_info->access_chain != NULL);
+   if (debug_info->access_chain)
+      validate_assert(state, debug_info->access_chain_length > 0);
+
+   /* access_chain requires variable_type to be interpretable */
+   if (debug_info->access_chain_length > 0)
+      validate_assert(state, debug_info->variable_type != NULL);
+}
+
+static void
 validate_def(nir_def *def, validate_state *state)
 {
    validate_assert(state, def->index < state->impl->ssa_alloc);
@@ -250,6 +275,8 @@ validate_def(nir_def *def, validate_state *state)
       /* Check that nir_src's are unique */
       tag_src(src, state);
    }
+
+   validate_variable_debug_info(def, state);
 }
 
 static void

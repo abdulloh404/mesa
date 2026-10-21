@@ -1694,7 +1694,7 @@ read_cmat_call(read_ctx *ctx)
 
 enum nir_serialize_debug_info_flags {
    NIR_SERIALIZE_FILENAME = 1 << 0,
-   NIR_SERIALIZE_VARIABLE_NAME = 1 << 1,
+   NIR_SERIALIZE_VARIABLE_INFO = 1 << 1,
 };
 
 static void
@@ -1712,13 +1712,26 @@ write_debug_info(write_ctx *ctx, const nir_instr *instr)
    if (debug_info->filename)
       flags |= NIR_SERIALIZE_FILENAME;
    if (debug_info->variable_name)
-      flags |= NIR_SERIALIZE_VARIABLE_NAME;
+      flags |= NIR_SERIALIZE_VARIABLE_INFO;
    blob_write_uint8(ctx->blob, flags);
 
    if (debug_info->filename)
       blob_write_string(ctx->blob, debug_info->filename);
-   if (debug_info->variable_name)
+
+   if (debug_info->variable_name) {
       blob_write_string(ctx->blob, debug_info->variable_name);
+
+      /* Write variable type (may be NULL even with variable_name set) */
+      bool has_type = debug_info->variable_type != NULL;
+      blob_write_uint8(ctx->blob, has_type);
+      if (has_type)
+         encode_type_to_blob(ctx->blob, debug_info->variable_type);
+
+      /* Write access chain */
+      blob_write_uint16(ctx->blob, debug_info->access_chain_length);
+      for (unsigned i = 0; i < debug_info->access_chain_length; i++)
+         blob_write_uint16(ctx->blob, (uint16_t)debug_info->access_chain[i]);
+   }
 }
 
 static void
@@ -1746,7 +1759,7 @@ read_debug_info(read_ctx *ctx, nir_instr_debug_info *debug_info)
       }
    }
 
-   if (flags & NIR_SERIALIZE_VARIABLE_NAME) {
+   if (flags & NIR_SERIALIZE_VARIABLE_INFO) {
       const char *variable_name = blob_read_string(ctx->blob);
 
       struct hash_entry *entry = _mesa_hash_table_search(&ctx->strings, variable_name);
@@ -1755,6 +1768,20 @@ read_debug_info(read_ctx *ctx, nir_instr_debug_info *debug_info)
       } else {
          debug_info->variable_name = ralloc_strdup(ctx->nir, variable_name);
          _mesa_hash_table_insert(&ctx->strings, variable_name, debug_info->variable_name);
+      }
+
+      /* Read variable type */
+      bool has_type = blob_read_uint8(ctx->blob);
+      if (has_type)
+         debug_info->variable_type = decode_type_from_blob(ctx->blob);
+
+      /* Read access chain */
+      debug_info->access_chain_length = blob_read_uint16(ctx->blob);
+      if (debug_info->access_chain_length > 0) {
+         debug_info->access_chain = ralloc_array(ctx->nir, int16_t,
+                                                 debug_info->access_chain_length);
+         for (unsigned i = 0; i < debug_info->access_chain_length; i++)
+            debug_info->access_chain[i] = (int16_t)blob_read_uint16(ctx->blob);
       }
    }
 }

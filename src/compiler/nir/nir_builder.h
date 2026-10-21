@@ -2027,22 +2027,22 @@ nir_load_deref(nir_builder *build, nir_deref_instr *deref)
    return nir_load_deref_with_access(build, deref, (enum gl_access_qualifier)0);
 }
 
-static inline void
+static inline nir_intrinsic_instr *
 nir_store_deref_with_access(nir_builder *build, nir_deref_instr *deref,
                             nir_def *value, unsigned writemask,
                             enum gl_access_qualifier access)
 {
    writemask &= (1u << value->num_components) - 1u;
-   nir_build_store_deref(build, &deref->def, value, writemask, access);
+   return nir_build_store_deref(build, &deref->def, value, writemask, access);
 }
 
 #undef nir_store_deref
-static inline void
+static inline nir_intrinsic_instr *
 nir_store_deref(nir_builder *build, nir_deref_instr *deref,
                 nir_def *value, unsigned writemask)
 {
-   nir_store_deref_with_access(build, deref, value, writemask,
-                               (enum gl_access_qualifier)0);
+   return nir_store_deref_with_access(build, deref, value, writemask,
+                                      (enum gl_access_qualifier)0);
 }
 
 static inline nir_def *

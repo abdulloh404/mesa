@@ -356,6 +356,12 @@ lvp_shader_optimize(nir_shader *nir)
    NIR_PASS(_, nir, nir_lower_var_copies);
    NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
    NIR_PASS(_, nir, nir_opt_dce);
+
+   /* Propagate variable debug info from defs to their uses, so that
+    * the LLVM JIT compiler can use meaningful names.
+    */
+   nir_propagate_variable_info(nir);
+
    nir_sweep(nir);
 }
 
