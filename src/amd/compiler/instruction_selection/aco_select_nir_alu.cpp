@@ -2121,6 +2121,24 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
       emit_idot_instruction(ctx, instr, aco_opcode::v_dot2_u32_u16, dst, true);
       break;
    }
+   case nir_op_bfmul:
+   case nir_op_bffma: {
+      assert(ctx->program->gfx_level >= GFX13);
+      Temp src0 = as_vgpr(ctx, get_alu_src(ctx, instr->src[0]));
+      Temp src1 = as_vgpr(ctx, get_alu_src(ctx, instr->src[1]));
+      Operand src2 = Operand::zero();
+      bool neg_src2 = true;
+
+      if (instr->op == nir_op_bffma) {
+         src2 = Operand(get_alu_src(ctx, instr->src[2]));
+         neg_src2 = false;
+      }
+
+      Instruction* vop3p =
+         bld.vop3p(aco_opcode::v_fma_mixlo_bf16, Definition(dst), src0, src1, src2, 0x0, 0x7);
+      vop3p->valu().neg[2] = neg_src2;
+      break;
+   }
    case nir_op_bfdot2_fadd: {
       Temp src0 = as_vgpr(ctx, get_alu_src_vop3p(ctx, instr->src[0]));
       Temp src1 = as_vgpr(ctx, get_alu_src_vop3p(ctx, instr->src[1]));
