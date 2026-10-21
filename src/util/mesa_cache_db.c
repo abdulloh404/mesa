@@ -891,6 +891,12 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
    if (mesa_db_uuid_changed(db) && !mesa_db_reload(db))
       goto fail_fatal;
 
+   if (!mesa_db_update_index(db))
+      goto fail_fatal;
+
+   if (_mesa_hash_table_u64_search(db->index_db, hash))
+      goto fail;
+
    if (!mesa_db_seek_end(db->cache.file))
       goto fail_fatal;
 
@@ -898,15 +904,6 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
       if (!mesa_db_compact(db, MAX2(blob_size, mesa_cache_db_eviction_size(db)),
                            NULL))
          goto fail_fatal;
-   } else {
-      if (!mesa_db_update_index(db))
-         goto fail_fatal;
-   }
-
-   hash_entry = _mesa_hash_table_u64_search(db->index_db, hash);
-   if (hash_entry) {
-      hash_entry = NULL;
-      goto fail;
    }
 
    if (!mesa_db_seek_end(db->cache.file) ||

@@ -746,6 +746,70 @@ protected:
    }
 };
 
+#if defined(ENABLE_SHADER_CACHE) && !DETECT_OS_WINDOWS
+class CacheDatabase : public ::testing::Test {
+protected:
+   char path[64] = "./cache-db-test-XXXXXX";
+   struct mesa_cache_db db = {};
+   bool opened = false;
+   const char blob[4096] = {42};
+
+   void SetUp() override {
+      ASSERT_NE(mkdtemp(path), nullptr);
+      opened = mesa_cache_db_open(&db, path);
+      ASSERT_TRUE(opened);
+      mesa_cache_db_set_size_limit(&db, 1024 * 1024);
+   }
+
+   void TearDown() override {
+      if (opened)
+         mesa_cache_db_close(&db);
+      EXPECT_EQ(rmrf_local(path), 0);
+   }
+
+   void put(unsigned char id) {
+      cache_key key = {id};
+      ASSERT_TRUE(mesa_cache_db_entry_write(&db, key, blob, sizeof(blob)));
+   }
+
+   void check(struct mesa_cache_db *cache, unsigned char id, bool present) {
+      cache_key key = {id};
+      size_t size = 0;
+      void *data = mesa_cache_db_read_entry(cache, key, &size);
+      EXPECT_EQ(data != nullptr, present);
+      if (data) {
+         EXPECT_EQ(size, sizeof(blob));
+         if (size == sizeof(blob)) {
+            EXPECT_EQ(memcmp(data, blob, size), 0);
+         }
+      }
+      free(data);
+   }
+};
+
+TEST_F(CacheDatabase, DuplicateWriteDoesNotEvict)
+{
+   mesa_cache_db_set_size_limit(&db, 3 * (sizeof(blob) + mesa_cache_db_file_entry_size()));
+   put(1);
+   put(2);
+
+   /* The writer must also detect entries appended by another instance. */
+   struct mesa_cache_db other = {};
+   ASSERT_TRUE(mesa_cache_db_open(&other, path));
+   mesa_cache_db_set_size_limit(&other, 3 * (sizeof(blob) + mesa_cache_db_file_entry_size()));
+   cache_key key = {3};
+   EXPECT_TRUE(mesa_cache_db_entry_write(&other, key, blob, sizeof(blob)));
+   mesa_cache_db_close(&other);
+
+   uint64_t uuid = db.uuid;
+   EXPECT_FALSE(mesa_cache_db_entry_write(&db, key, blob, sizeof(blob)));
+   EXPECT_EQ(db.uuid, uuid);
+   for (unsigned char id = 1; id <= 3; id++)
+      check(&db, id, true);
+}
+
+#endif
+
 TEST_F(Cache, MultiFile)
 {
    const char *driver_id;
