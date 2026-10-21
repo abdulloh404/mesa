@@ -1,5 +1,6 @@
 /*
  * Copyright © 2015 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -156,7 +157,8 @@ wsi_dri3_open(xcb_connection_t *conn,
  */
 static bool
 wsi_x11_check_dri3_compatible(const struct wsi_device *wsi_dev,
-                              xcb_connection_t *conn)
+                              xcb_connection_t *conn,
+                              bool *compositor_is_platform)
 {
    xcb_screen_iterator_t screen_iter =
       xcb_setup_roots_iterator(xcb_get_setup(conn));
@@ -165,11 +167,14 @@ wsi_x11_check_dri3_compatible(const struct wsi_device *wsi_dev,
    /* Open the DRI3 device from the X server. If we do not retrieve one we
     * assume our local device is compatible.
     */
+   *compositor_is_platform = false;
+
    int dri3_fd = wsi_dri3_open(conn, screen->root, None);
    if (dri3_fd == -1)
       return true;
 
    bool match = wsi_dev->can_present_on_device(wsi_dev->pdevice, dri3_fd);
+   *compositor_is_platform = wsi_drm_fd_bus_is_platform(dri3_fd);
 
    close(dri3_fd);
 
@@ -2930,11 +2935,14 @@ wsi_x11_swapchain_query_dri3_modifiers_changed(struct x11_swapchain *chain)
    uint32_t bit_depth = geometry->depth;
    free(geometry);
 
+   bool compositor_is_platform;
    drm_image_params = (struct wsi_drm_image_params){
       .base.image_type = WSI_IMAGE_TYPE_DRM,
-      .same_gpu = wsi_x11_check_dri3_compatible(wsi_device, chain->conn),
+      .same_gpu = wsi_x11_check_dri3_compatible(wsi_device, chain->conn,
+                                                &compositor_is_platform),
       .explicit_sync = chain->base.image_info.explicit_sync,
    };
+   drm_image_params.compositor_is_platform = compositor_is_platform;
 
    /* This is called from a thread, so we must not use an allocation callback from user.
     * From spec:
@@ -3209,9 +3217,13 @@ x11_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
       image_params = &cpu_image_params.base;
    } else {
 #ifdef HAVE_X11_DRM
+      bool compositor_is_platform;
+      bool same_gpu = wsi_x11_check_dri3_compatible(wsi_device, conn,
+                                                    &compositor_is_platform);
       drm_image_params = (struct wsi_drm_image_params) {
          .base.image_type = WSI_IMAGE_TYPE_DRM,
-         .same_gpu = wsi_x11_check_dri3_compatible(wsi_device, conn),
+         .same_gpu = same_gpu,
+         .compositor_is_platform = compositor_is_platform,
          .explicit_sync =
 #ifdef HAVE_DRI3_EXPLICIT_SYNC
             wsi_conn->has_dri3_explicit_sync &&

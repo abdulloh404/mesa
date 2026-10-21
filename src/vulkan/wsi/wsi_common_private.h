@@ -1,5 +1,6 @@
 /*
  * Copyright © 2017 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -27,6 +28,8 @@
 #include "util/perf/cpu_trace.h"
 #include "vk_object.h"
 #include "vk_sync.h"
+
+#include <sys/types.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -65,6 +68,8 @@ struct wsi_drm_image_params {
    struct wsi_base_image_params base;
 
    bool same_gpu;
+   /* The consumer sits on the platform bus. */
+   bool compositor_is_platform;
    /* See wsi_image_info.explicit_sync. */
    bool explicit_sync;
 
@@ -378,6 +383,15 @@ wsi_select_memory_type(const struct wsi_device *wsi,
 uint32_t
 wsi_select_device_memory_type(const struct wsi_device *wsi,
                               uint32_t type_bits);
+
+bool
+wsi_drm_devid_bus_is_platform(dev_t devid);
+
+bool
+wsi_drm_fd_bus_is_platform(int fd);
+
+bool
+wsi_drm_device_is_platform(const struct wsi_device *wsi);
 
 bool
 wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,

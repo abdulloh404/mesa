@@ -1,5 +1,6 @@
 /*
  * Copyright © 2017 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -38,6 +39,7 @@
 #include "util/libsync.h"
 
 #include <errno.h>
+#include <sys/sysmacros.h>
 #include <time.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -549,6 +551,40 @@ wsi_device_matches_drm_fd(VkPhysicalDevice physicalDevice, int drm_fd)
    drmFreeDevice(&fd_device);
 
    return match;
+}
+
+bool
+wsi_drm_devid_bus_is_platform(dev_t devid)
+{
+   drmDevicePtr device;
+   if (drmGetDeviceFromDevId(devid, 0, &device) != 0)
+      return false;
+
+   bool platform = (device->bustype == DRM_BUS_PLATFORM);
+   drmFreeDevice(&device);
+   return platform;
+}
+
+bool
+wsi_drm_fd_bus_is_platform(int fd)
+{
+   drmDevicePtr device;
+   if (drmGetDevice2(fd, 0, &device) != 0)
+      return false;
+
+   bool platform = (device->bustype == DRM_BUS_PLATFORM);
+   drmFreeDevice(&device);
+   return platform;
+}
+
+bool
+wsi_drm_device_is_platform(const struct wsi_device *wsi)
+{
+   if (!wsi->drm_info.hasRender)
+      return false;
+
+   return wsi_drm_devid_bus_is_platform(makedev(wsi->drm_info.renderMajor,
+                                                wsi->drm_info.renderMinor));
 }
 
 static uint32_t

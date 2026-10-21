@@ -1,5 +1,6 @@
 /*
  * Copyright © 2015 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -139,6 +140,7 @@ struct wsi_wl_display {
 
    dev_t main_device;
    bool same_gpu;
+   bool main_device_is_platform;
 
    clockid_t presentation_clock_id;
 
@@ -1682,6 +1684,11 @@ wsi_wl_display_init(struct wsi_wayland *wsi_wl,
                 major(display->main_device) == wsi_wl->wsi->drm_info.primaryMajor &&
                 minor(display->main_device) == wsi_wl->wsi->drm_info.primaryMinor);
          }
+
+#ifdef HAVE_LIBDRM
+         display->main_device_is_platform =
+            wsi_drm_devid_bus_is_platform(display->main_device);
+#endif
    }
 
    /* Round-trip again to get formats, modifiers and color properties */
@@ -3874,6 +3881,7 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
       drm_image_params = (struct wsi_drm_image_params) {
          .base.image_type = WSI_IMAGE_TYPE_DRM,
          .same_gpu = wsi_wl_surface->display->same_gpu,
+         .compositor_is_platform = wsi_wl_surface->display->main_device_is_platform,
          .explicit_sync = wsi_wl_use_explicit_sync(wsi_wl_surface->display, wsi_device),
       };
       /* Use explicit DRM format modifiers when both the server and the driver
