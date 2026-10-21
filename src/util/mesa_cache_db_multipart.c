@@ -9,6 +9,7 @@
 #include "detect_os.h"
 #include "string.h"
 #include "mesa_cache_db_multipart.h"
+#include "u_atomic.h"
 #include "u_debug.h"
 
 bool
@@ -69,9 +70,7 @@ mesa_cache_db_multipart_init_part_locked(struct mesa_cache_db_multipart *db,
    /* remove old pre multi-part cache */
    mesa_db_wipe_path(db->cache_path);
 
-   __sync_synchronize();
-
-   db->parts[part] = db_part;
+   p_atomic_set(&db->parts[part], db_part);
 
 free_path:
    free(part_path);
@@ -86,7 +85,7 @@ mesa_cache_db_multipart_init_part(struct mesa_cache_db_multipart *db,
 {
    bool ret;
 
-   if (db->parts[part])
+   if (p_atomic_read(&db->parts[part]))
       return true;
 
    simple_mtx_lock(&db->lock);
