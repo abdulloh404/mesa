@@ -801,6 +801,7 @@ get_gfx11_true16_mask(aco_opcode op)
    case aco_opcode::v_cvt_pk_f32_fp8:
    case aco_opcode::v_cvt_pk_f32_bf8:
    case aco_opcode::v_cvt_f32_f16:
+   case aco_opcode::v_cvt_f32_bf16:
    case aco_opcode::v_cvt_i32_i16:
    case aco_opcode::v_cvt_u32_u16: return 0x1;
    case aco_opcode::v_cmp_class_f16:

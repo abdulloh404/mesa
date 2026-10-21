@@ -1752,3 +1752,20 @@ BEGIN_TEST(assembler.gfx11_7)
 
    finish_assembler_test();
 END_TEST
+
+BEGIN_TEST(assembler.cvt_bf16)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      //~gfx13>> v_cvt_f32_bf16_e32 v0, v1.l ; 7e00e501
+      bld.vop1(aco_opcode::v_cvt_f32_bf16, Definition(PhysReg(256), v1),
+               Operand(PhysReg(257), v2b));
+
+      //~gfx13! v_cvt_pk_bf16_f32 v0, v1, v2 ; d76e0000 02020501
+      bld.vop3(aco_opcode::v_cvt_pk_bf16_f32, Definition(PhysReg(256), v1),
+               Operand(PhysReg(257), v1), Operand(PhysReg(258), v1));
+
+      finish_assembler_test();
+   }
+END_TEST

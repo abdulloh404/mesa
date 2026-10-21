@@ -1125,6 +1125,7 @@ VOP1 = {
    ("v_cvt_f32_bf8",              dst(noMods(F32)), src(BF8), op(gfx11_7=0x6d)),
    ("v_cvt_pk_f32_fp8",           dst(PkF32), src(PkF8), op(gfx11_7=0x6e)),
    ("v_cvt_pk_f32_bf8",           dst(PkF32), src(PkBF8), op(gfx11_7=0x6f)),
+   ("v_cvt_f32_bf16",             dst(noMods(F32)), src(BF16), op(gfx13=0x072)),
 }
 for (name, defs, ops, num, cls) in default_class(VOP1, InstrClass.Valu32):
    insn(name, num, Format.VOP1, cls, definitions = defs, operands = ops)
@@ -1482,6 +1483,7 @@ VOP3 = {
    ("v_cvt_pk_bf8_f32",        dst(PkBF8), src(F32, F32), op(gfx11_7=0x36a, gfx13=0x37b)),
    ("v_cvt_sr_fp8_f32",        dst(F8), src(F32, U32), op(gfx11_7=0x36b, gfx13=0x337)),
    ("v_cvt_sr_bf8_f32",        dst(BF8), src(F32, U32), op(gfx11_7=0x36c, gfx13=0x338)),
+   ("v_cvt_pk_bf16_f32",       dst(PkBF16), src(F32, F32), op(gfx13=0x36e)),
 }
 for (name, defs, ops, num, cls) in default_class(VOP3, InstrClass.Valu32):
    insn(name, num, Format.VOP3, cls, definitions = defs, operands = ops)
