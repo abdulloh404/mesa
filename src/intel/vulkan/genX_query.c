@@ -1002,17 +1002,28 @@ VkResult genX(GetQueryPoolResults)(
          cpu_write_query_result(pData, flags, idx, result);
          break;
       case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR: {
-         if (!write_results)
-            break;
-
-         /*
-          * Slot 0 : Availability.
-          * Slot 1 : Bitstream bytes written.
-          */
          const uint64_t *slot = query_slot(pool, firstQuery + i);
-         /* Set 0 as offset. */
-         cpu_write_query_result(pData, flags, idx++, 0);
-         cpu_write_query_result(pData, flags, idx++, slot[1]);
+         uint32_t feedback = pool->vk.encode_feedback_flags;
+         while (feedback) {
+            uint32_t bit = u_bit_scan(&feedback);
+            if (write_results) {
+               uint64_t result;
+               switch (BITFIELD_BIT(bit)) {
+               case VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BUFFER_OFFSET_BIT_KHR:
+                  /* Set 0 always. */
+                  result = 0;
+                  break;
+               case VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BYTES_WRITTEN_BIT_KHR:
+                  /* slot[0] is for availability */
+                  result = slot[1];
+                  break;
+               default:
+                  UNREACHABLE("Invalid encode feedback flag");
+               }
+               cpu_write_query_result(pData, flags, idx, result);
+            }
+            idx++;
+         }
          break;
       }
 
