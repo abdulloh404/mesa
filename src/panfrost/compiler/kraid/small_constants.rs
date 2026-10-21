@@ -39,11 +39,14 @@ fn supported_mods(
     }
 }
 
-fn any_imm_srcs(instr: &Instr) -> bool {
-    instr
-        .srcs()
-        .iter()
-        .any(|src| matches!(src.src_ref, SrcRef::Imm32(_)))
+fn any_imm_srcs(model: &dyn Model, instr: &Instr) -> bool {
+    instr.srcs().iter().any(|src| {
+        if let SrcRef::Imm32(imm) = src.src_ref {
+            !model.op_src_supports_imm32(&instr.op, src, imm.into())
+        } else {
+            false
+        }
+    })
 }
 
 #[derive(Default)]
@@ -225,7 +228,7 @@ impl Shader<'_> {
 
         for b in self.blocks.iter_mut() {
             for instr in b.instrs.iter_mut() {
-                if !any_imm_srcs(instr) {
+                if !any_imm_srcs(self.model, instr) {
                     continue;
                 }
                 lower_instr(instr, self.model, &mut vec_ctx);
