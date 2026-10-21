@@ -18,6 +18,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 
+#include "c11/time.h"
 #include "crc32.h"
 #include "disk_cache.h"
 #include "hash_table.h"
@@ -157,6 +158,17 @@ static uint64_t to_mesa_cache_db_hash(const uint8_t *cache_key_160bit)
       hash |= ((uint64_t)cache_key_160bit[i]) << i * 8;
 
    return hash;
+}
+
+static uint64_t
+mesa_db_access_time(void)
+{
+   /* Persist wall time so entries remain comparable across reboots. Existing
+    * uptime-based timestamps naturally sort before newly accessed entries.
+    */
+   struct timespec ts = {0};
+   timespec_get(&ts, TIME_UTC);
+   return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
 
 static uint64_t
@@ -821,7 +833,7 @@ mesa_cache_db_read_entry(struct mesa_cache_db *db,
        index_entry.size != hash_entry->size)
       goto fail_fatal;
 
-   index_entry.last_access_time = os_time_get_nano();
+   index_entry.last_access_time = mesa_db_access_time();
    hash_entry->last_access_time = index_entry.last_access_time;
 
    if (!mesa_db_seek(db->index.file, hash_entry->index_db_file_offset) ||
@@ -907,7 +919,7 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
 
    index_entry.hash = hash;
    index_entry.size = blob_size;
-   index_entry.last_access_time = os_time_get_nano();
+   index_entry.last_access_time = mesa_db_access_time();
    index_entry.cache_db_file_offset = ftell(db->cache.file);
 
    hash_entry = ralloc(db->mem_ctx, struct mesa_index_db_hash_entry);
@@ -1059,8 +1071,9 @@ mesa_cache_db_eviction_score(struct mesa_cache_db *db)
    util_qsort_r(entries, num_entries, sizeof(*entries),
                 entry_sort_lru, db);
 
+   uint64_t now = mesa_db_access_time();
    for (i = 0; eviction_size > 0 && i < num_entries; i++) {
-      uint64_t entry_age = os_time_get_nano() - entries[i]->last_access_time;
+      uint64_t entry_age = now - MIN2(now, entries[i]->last_access_time);
       unsigned entry_size = blob_file_size(entries[i]->size);
 
       /* Eviction score is a sum of weighted cache entry sizes,
