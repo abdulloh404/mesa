@@ -231,7 +231,8 @@ mesa_db_write_header(struct mesa_cache_db_file *db_file,
          return false;
    }
 
-   fflush(db_file->file);
+   if (fflush(db_file->file))
+      return false;
 
    return true;
 }
@@ -656,8 +657,8 @@ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
       }
    }
 
-   fflush(compacted_cache);
-   fflush(compacted_index);
+   if (fflush(compacted_cache) || fflush(compacted_index))
+      goto cleanup;
 
    /* Cut off the the freed space left after compaction */
    if (!mesa_db_truncate(db->cache.file, ftell(compacted_cache)) ||
@@ -823,7 +824,8 @@ mesa_cache_db_read_entry(struct mesa_cache_db *db,
        !mesa_db_write(db->index.file, &index_entry))
       goto fail_fatal;
 
-   fflush(db->index.file);
+   if (fflush(db->index.file))
+      goto fail_fatal;
 
    mesa_db_unlock(db);
 
@@ -918,8 +920,8 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
        !mesa_db_write(db->index.file, &index_entry))
       goto fail_fatal;
 
-   fflush(db->cache.file);
-   fflush(db->index.file);
+   if (fflush(db->cache.file) || fflush(db->index.file))
+      goto fail_fatal;
 
    db->index.offset = ftell(db->index.file);
 
