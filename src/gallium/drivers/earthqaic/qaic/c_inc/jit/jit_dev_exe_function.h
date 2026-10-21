@@ -32,6 +32,7 @@ typedef struct AicJitEntryPointConfig {
   uint32_t numCores;
   uint32_t threadID;
   uint32_t numThreads;
+  uint32_t workgroupID;
 } AicJitEntryPointConfig;
 
 // Func should return 0 for success and positive non-zero value for any error.

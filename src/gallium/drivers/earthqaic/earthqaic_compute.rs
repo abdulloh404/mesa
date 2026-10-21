@@ -305,24 +305,7 @@ pub unsafe extern "C" fn earthqaic_launch_grid(
         .expect("Could not write constant buffer");
     entries.push((*shader).constant_buffer);
 
-    // Allocate space for the work item ID (int)
-    // This will need to be updated each iteration
-    let wg_id_addr = jitdev
-        .alloc(4, 8)
-        .expect("Couldnt allocate space for work ID");
-    let wg_id_buf = JitBuffer {
-        addr: wg_id_addr,
-        size: 4,
-    };
-    entries.push(wg_id_buf);
-
     for i in 0..num_groups {
-        let wg_id_bytes = i.to_le_bytes().to_vec();
-        assert!(wg_id_bytes.len() == 4);
-        jitdev
-            .write_buffer(wg_id_addr, &wg_id_bytes, 4)
-            .expect("Could not write work group ID");
-
         if let Err(e) = jitdev.execute_operator(
             (*shader).operator_buf.addr,
             &entries,
@@ -330,6 +313,7 @@ pub unsafe extern "C" fn earthqaic_launch_grid(
             (*shader).exe_name.clone(),
             THREAD_BITMAP_PER_NSP,
             nsp_count,
+            i,
         ) {
             eqaic_eprintln!("launch_grid: execute_operator failed: {}", e);
             return;

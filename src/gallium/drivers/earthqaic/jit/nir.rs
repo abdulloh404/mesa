@@ -687,6 +687,16 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
     let mut struct_fields = [i32_ty, arr0_ty];
     LLVMStructSetBody(struct_ty, struct_fields.as_mut_ptr(), 2, 0);
 
+    let entry_cfg_name = cstr("struct.AicJitEntryPointConfig");
+    let entry_cfg_ty = LLVMStructCreateNamed(context, entry_cfg_name.as_ptr());
+    let mut entry_cfg_fields = [i32_ty, i32_ty, i32_ty, i32_ty, i32_ty];
+    LLVMStructSetBody(
+        entry_cfg_ty,
+        entry_cfg_fields.as_mut_ptr(),
+        entry_cfg_fields.len() as u32,
+        0,
+    );
+
     let mut harness_param_tys = [ptr_ty, ptr_ty];
     let harness_fn_ty = LLVMFunctionType(i32_ty, harness_param_tys.as_mut_ptr(), 2, 0);
 
@@ -701,10 +711,8 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
     let entry_cfg = LLVMGetParam(harness, 0);
     let ptr_array = LLVMGetParam(harness, 1);
 
-    let entry_cfg_addr = LLVMBuildAlloca(builder, ptr_ty, cstr("entryConfig.addr").as_ptr());
     let ptr_array_addr = LLVMBuildAlloca(builder, ptr_ty, cstr("pointerArray.addr").as_ptr());
 
-    LLVMBuildStore(builder, entry_cfg, entry_cfg_addr);
     LLVMBuildStore(builder, ptr_array, ptr_array_addr);
 
     // helper for computing pointerArray->pointers[n]
@@ -739,8 +747,7 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
     let kernel_types = &build_context.kernel_param_types;
 
     // Determine the number of total JIT buffers sent to the device.
-    // Count every global buffer referenced, plus the constant buffer,
-    // plus the workgroup information buffer.
+    // Count every global buffer referenced, plus the constant buffer.
     //
     // Cannot rely purely on the ordering of input parameters: the
     // kernel may never use the constant buffer, for example.
@@ -755,8 +762,8 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
             num_jit_buffers += 1;
         }
     }
-    // In addition to global buffers, include constant and workgroup buffers.
-    num_jit_buffers += 2;
+    // In addition to global buffers, include constant buffer.
+    num_jit_buffers += 1;
 
     // Vector to hold the LLVMValueRef for each parameter to pass
     let mut call_args = Vec::new();
@@ -779,15 +786,11 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
     // account for types of varying size, e.g., u64 being 8B while u32 is only 4.
     let mut cb_offset = 0;
 
-    // All data buffers are passed sequentially first, followed by the constant
-    // buffer, and finally by the workgroup ID.
-    let cb_ptr = get_ptr(num_jit_buffers - 2);
+    let cb_ptr = get_ptr(num_jit_buffers - 1);
 
     // Keep track of the current data buffer
     let mut data_ptr_idx = 0;
 
-    // Dont automatically parse the final value.
-    // That is reserved for work group information and will be added at the end.
     for param_type in &kernel_types[..kernel_types.len() - 1] {
         // Assuming u64 types are pointers.
         // Since pointers cannot be stored properly in the constant buffer,
@@ -833,86 +836,23 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
         }
     }
 
-    // Calculate and append the final global pointer
-    // global_id = wg_id * (num_cores * threads_per_nsp) + core_id * threads_per_nsp + thread_id
-    // so each thread within each NSP processes a distinct element per execute_operator call.
-    let ptr = get_ptr(num_jit_buffers - 1);
-    let wg_id = LLVMBuildLoad2(builder, i32_ty, ptr, cstr("wg_id").as_ptr());
+    let get_entry_cfg_field = |idx: u64, name: &str| -> LLVMValueRef {
+        let gep = LLVMBuildInBoundsGEP2(
+            builder,
+            entry_cfg_ty,
+            entry_cfg,
+            [zero, LLVMConstInt(i32_ty, idx, 0)].as_ptr() as *mut _,
+            2,
+            cstr("").as_ptr(),
+        );
+        LLVMBuildLoad2(builder, i32_ty, gep, cstr(name).as_ptr())
+    };
 
-    // Load core_id from entryConfig at byte offset 0
-    // From AicJitEntryPointConfig:
-    // (core_id=0, num_cores=4, thread_id=8, num_treads=12)
-    let core_id_gep = LLVMBuildInBoundsGEP2(
-        builder,
-        i8_ty,
-        entry_cfg,
-        [LLVMConstInt(i32_ty, 0, 0)].as_ptr() as *mut _,
-        1,
-        cstr("core_id_ptr").as_ptr(),
-    );
-    let core_id_ptr = LLVMBuildBitCast(
-        builder,
-        core_id_gep,
-        LLVMPointerType(i32_ty, 0),
-        cstr("core_id_casted").as_ptr(),
-    );
-    let core_id = LLVMBuildLoad2(builder, i32_ty, core_id_ptr, cstr("core_id").as_ptr());
-
-    // Load num_cores from entryConfig at byte offset 4
-    let num_cores_gep = LLVMBuildInBoundsGEP2(
-        builder,
-        i8_ty,
-        entry_cfg,
-        [LLVMConstInt(i32_ty, 4, 0)].as_ptr() as *mut _,
-        1,
-        cstr("num_cores_ptr").as_ptr(),
-    );
-    let num_cores_ptr = LLVMBuildBitCast(
-        builder,
-        num_cores_gep,
-        LLVMPointerType(i32_ty, 0),
-        cstr("num_cores_casted").as_ptr(),
-    );
-    let num_cores = LLVMBuildLoad2(builder, i32_ty, num_cores_ptr, cstr("num_cores").as_ptr());
-
-    // Load thread_id from entryConfig at byte offset 8
-    let thread_id_gep = LLVMBuildInBoundsGEP2(
-        builder,
-        i8_ty,
-        entry_cfg,
-        [LLVMConstInt(i32_ty, 8, 0)].as_ptr() as *mut _,
-        1,
-        cstr("thread_id_ptr").as_ptr(),
-    );
-    let thread_id_ptr = LLVMBuildBitCast(
-        builder,
-        thread_id_gep,
-        LLVMPointerType(i32_ty, 0),
-        cstr("thread_id_casted").as_ptr(),
-    );
-    let thread_id = LLVMBuildLoad2(builder, i32_ty, thread_id_ptr, cstr("thread_id").as_ptr());
-
-    // Load threads_per_nsp from entryConfig at byte offset 12
-    let threads_per_nsp_gep = LLVMBuildInBoundsGEP2(
-        builder,
-        i8_ty,
-        entry_cfg,
-        [LLVMConstInt(i32_ty, 12, 0)].as_ptr() as *mut _,
-        1,
-        cstr("threads_per_nsp_gep").as_ptr(),
-    );
-    let threads_per_nsp_ptr = LLVMBuildBitCast(
-        builder,
-        threads_per_nsp_gep,
-        LLVMPointerType(i32_ty, 0),
-        cstr("threads_per_nsp_ptr").as_ptr(),
-    );
-    let threads_per_nsp = LLVMBuildLoad2(
-        builder,
-        i32_ty,
-        threads_per_nsp_ptr,
-        cstr("threads_per_nsp").as_ptr(),
-    );
+    let core_id = get_entry_cfg_field(0, "core_id");
+    let num_cores = get_entry_cfg_field(1, "num_cores");
+    let thread_id = get_entry_cfg_field(2, "thread_id");
+    let threads_per_nsp = get_entry_cfg_field(3, "threads_per_nsp");
+    let wg_id = get_entry_cfg_field(4, "workgroup_id");
 
     // TODO: Explore if there is a better way to get all these in single batch..
 

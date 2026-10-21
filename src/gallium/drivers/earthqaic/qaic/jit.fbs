@@ -137,6 +137,7 @@ table AicCmdDispatch {
     threadBitmap: uint;
     numCores: uint;
     argList: [AicParameter];
+    workgroupID: uint;
 }
 union AicCmdUnion {
     AicCmdDispatch,

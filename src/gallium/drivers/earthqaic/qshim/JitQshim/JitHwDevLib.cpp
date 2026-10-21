@@ -150,6 +150,7 @@ static uint32_t hostPid = 1;
 static bool isHostPidSet = false;
 static uint32_t g_numCores = 0;
 static uint32_t g_numThreads = 0;
+static uint32_t g_workgroupID = 0;
 
 /* Ring buffer index */
 static uint32_t ringBufferIdx = 0;
@@ -1131,7 +1132,8 @@ void dispatchWorkerThreads(int32_t tid, AICExecContext *qctx) {
   AicJitEntryPointConfig entryConfig = {.coreID = qctx->virtualNSPId,
                                         .numCores = g_numCores,
                                         .threadID = (uint32_t)tid,
-                                        .numThreads = g_numThreads};
+                                        .numThreads = g_numThreads,
+                                        .workgroupID = g_workgroupID};
   entryPointFunc = (AicJitDevExeFunction)entryPointFuncAddr;
   entryPointFunc(&entryConfig, listParamPtr);
   retVal = g_qurtHvxSet(QURT_HVX_RELEASE_CONTEXT);
@@ -1179,6 +1181,8 @@ processAicCommandDispatch(AICExecContext *qctx, uint32_t commandID,
     g_numCores = AicJit_AicCmdDispatch_numCores(aicCmdDispatch);
     LOG_DEBUG(qctx->logFuncPtr, "AicCmdDispatch: numCores: %d", g_numCores);
   }
+
+  g_workgroupID = AicJit_AicCmdDispatch_workgroupID(aicCmdDispatch);
 
   /* Calculate the entry point function address */
   if (exeIndex >= numLibAicDevExes) {
