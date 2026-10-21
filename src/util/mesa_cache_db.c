@@ -272,7 +272,7 @@ mesa_db_index_entry_valid(struct mesa_index_db_file_entry *entry)
 static bool
 mesa_db_cache_entry_valid(struct mesa_cache_db_file_entry *entry)
 {
-   return entry->size && entry->crc;
+   return entry->size;
 }
 
 static bool
