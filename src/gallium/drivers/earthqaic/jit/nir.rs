@@ -662,10 +662,6 @@ unsafe fn build_kernel(nir: *mut nir_shader, build_context: &mut BuildContext) {
 // Generate the harness function
 // The JIT interface expects its entry point to have the following type:
 //      (AicJitEntryPointConfig *, AicJitPointerArray *) -> uint32_t
-// Before invoking the compute kernel, the harness must interpret each buffer in
-// the pointer array as inputs to the compute kernel.
-// In this example, the first two buffers represent float arrays, the third buffer
-// holds the count constant, and the last buffer holds the work index.
 unsafe fn build_harness(build_context: &mut BuildContext) {
     let context = build_context.context;
     let module = build_context.module;
@@ -689,7 +685,7 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
 
     let entry_cfg_name = cstr("struct.AicJitEntryPointConfig");
     let entry_cfg_ty = LLVMStructCreateNamed(context, entry_cfg_name.as_ptr());
-    let mut entry_cfg_fields = [i32_ty, i32_ty, i32_ty, i32_ty, i32_ty];
+    let mut entry_cfg_fields = [i32_ty, i32_ty, i32_ty, i32_ty, i32_ty, i32_ty];
     LLVMStructSetBody(
         entry_cfg_ty,
         entry_cfg_fields.as_mut_ptr(),
@@ -715,9 +711,8 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
 
     LLVMBuildStore(builder, ptr_array, ptr_array_addr);
 
-    // helper for computing pointerArray->pointers[n]
     let zero = LLVMConstInt(i32_ty, 0, 0);
-    let get_ptr = |idx: i32| -> LLVMValueRef {
+    let get_ptr = |idx: LLVMValueRef| -> LLVMValueRef {
         let base = LLVMBuildLoad2(builder, ptr_ty, ptr_array_addr, cstr("").as_ptr());
 
         let gep1 = LLVMBuildInBoundsGEP2(
@@ -733,7 +728,7 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
             builder,
             arr0_ty,
             gep1,
-            [zero, LLVMConstInt(i32_ty, idx as u64, 0)].as_ptr() as *mut _,
+            [zero, idx].as_ptr() as *mut _,
             2,
             cstr("").as_ptr(),
         );
@@ -741,36 +736,42 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
         LLVMBuildLoad2(builder, ptr_ty, gep2, cstr("").as_ptr())
     };
 
-    // From here, generate casts of AicJitPointer's to desired type for each kernel parameter.
+    let get_entry_cfg_field = |idx: u64, name: &str| -> LLVMValueRef {
+        let gep = LLVMBuildInBoundsGEP2(
+            builder,
+            entry_cfg_ty,
+            entry_cfg,
+            [zero, LLVMConstInt(i32_ty, idx, 0)].as_ptr() as *mut _,
+            2,
+            cstr("").as_ptr(),
+        );
+        LLVMBuildLoad2(builder, i32_ty, gep, cstr(name).as_ptr())
+    };
 
-    // TODO: figure out how to use LLVMGetParamTypes for this
     let kernel_types = &build_context.kernel_param_types;
+    let user_kernel_types = &kernel_types[..kernel_types.len() - 1];
+    let num_global_buffers = user_kernel_types
+        .iter()
+        .filter(|param_type| **param_type == u64_ty)
+        .count();
 
-    // Determine the number of total JIT buffers sent to the device.
-    // Count every global buffer referenced, plus the constant buffer.
-    //
-    // Cannot rely purely on the ordering of input parameters: the
-    // kernel may never use the constant buffer, for example.
-    //
-    // TODO: find an easier way to determine the total number of jit buffers
-    // to be sent to the device.
-    let mut num_jit_buffers = 0;
-    for param_type in kernel_types {
-        // Assuming u64s are pointers to global memory, i.e., memory
-        // buffers backed by a jit buffer
-        if *param_type == u64_ty {
-            num_jit_buffers += 1;
-        }
-    }
-    // In addition to global buffers, include constant buffer.
-    num_jit_buffers += 1;
+    let constant_buffer_count = if num_global_buffers != 0 {
+        Some(get_entry_cfg_field(5, "constant_buffer_count"))
+    } else {
+        None
+    };
 
-    // Vector to hold the LLVMValueRef for each parameter to pass
+    let cb_ptr = if user_kernel_types
+        .iter()
+        .any(|param_type| *param_type != u64_ty)
+    {
+        Some(get_ptr(zero))
+    } else {
+        None
+    };
+
     let mut call_args = Vec::new();
 
-    // After the global buffers are passed, the constant buffer is passed.
-    // Kernel parameters are contained in this constant buffer.
-    //
     // Theoretically, all kernel parameter values should be passed in the constant
     // buffer, including pointers to global buffers. However, since the JitDevice
     // retains physical address handles for memory objects that are remapped by the
@@ -786,12 +787,9 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
     // account for types of varying size, e.g., u64 being 8B while u32 is only 4.
     let mut cb_offset = 0;
 
-    let cb_ptr = get_ptr(num_jit_buffers - 1);
-
-    // Keep track of the current data buffer
     let mut data_ptr_idx = 0;
 
-    for param_type in &kernel_types[..kernel_types.len() - 1] {
+    for param_type in user_kernel_types {
         // Assuming u64 types are pointers.
         // Since pointers cannot be stored properly in the constant buffer,
         // we must take the address of the JIT pointer, i.e.,
@@ -803,7 +801,13 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
         // can be handled normally by indexing straight into the constant buffer
         // like the other types beflow. This is definitely the proper method!!
         if *param_type == u64_ty {
-            let data_ptr = get_ptr(data_ptr_idx);
+            let ptr_index = LLVMBuildAdd(
+                builder,
+                constant_buffer_count.unwrap(),
+                LLVMConstInt(i32_ty, data_ptr_idx, 0),
+                cstr("").as_ptr(),
+            );
+            let data_ptr = get_ptr(ptr_index);
             let val = LLVMBuildPtrToInt(builder, data_ptr, u64_ty, cstr("").as_ptr());
             call_args.push(val);
             cb_offset += 8;
@@ -818,7 +822,7 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
             let cb_gep = LLVMBuildInBoundsGEP2(
                 builder,
                 i8_ty,
-                cb_ptr,
+                cb_ptr.unwrap(),
                 [LLVMConstInt(i8_ty, cb_offset, 0)].as_ptr() as *mut _,
                 1,
                 cstr("").as_ptr(),
@@ -835,18 +839,6 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
             eqaic_eprintln!("Unsupported kernel parameter!");
         }
     }
-
-    let get_entry_cfg_field = |idx: u64, name: &str| -> LLVMValueRef {
-        let gep = LLVMBuildInBoundsGEP2(
-            builder,
-            entry_cfg_ty,
-            entry_cfg,
-            [zero, LLVMConstInt(i32_ty, idx, 0)].as_ptr() as *mut _,
-            2,
-            cstr("").as_ptr(),
-        );
-        LLVMBuildLoad2(builder, i32_ty, gep, cstr(name).as_ptr())
-    };
 
     let core_id = get_entry_cfg_field(0, "core_id");
     let num_cores = get_entry_cfg_field(1, "num_cores");

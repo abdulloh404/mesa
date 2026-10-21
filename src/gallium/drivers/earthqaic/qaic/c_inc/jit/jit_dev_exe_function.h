@@ -26,6 +26,8 @@ typedef struct AicJitPointerArray {
 // is executed.
 // numThreads is the number of worker threads executing the
 // dispatch command in a core. The value is most likely the same for all cores.
+// constantBufferCount tells how many buffers in AicJitPointerArray.pointers are
+// constant buffers. For gallium drivers, expect the value to be 0 or 1.
 
 typedef struct AicJitEntryPointConfig {
   uint32_t coreID;
@@ -33,6 +35,7 @@ typedef struct AicJitEntryPointConfig {
   uint32_t threadID;
   uint32_t numThreads;
   uint32_t workgroupID;
+  uint32_t constantBufferCount;
 } AicJitEntryPointConfig;
 
 // Func should return 0 for success and positive non-zero value for any error.

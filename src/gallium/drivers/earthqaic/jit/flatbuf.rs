@@ -389,6 +389,7 @@ pub fn encode_execute_request(
     thread_bitmap: u32,
     num_cores: u32,
     workgroup_id: u32,
+    constant_buffer_count: u32,
 ) -> AicCommandSetRequest {
     let resp_size = 0x100000;
     let mut request = AicCommandSetRequest {
@@ -501,6 +502,7 @@ pub fn encode_execute_request(
             numCores: num_cores,
             argList: Some(arg_list),
             workgroupID: workgroup_id,
+            constantBufferCount: constant_buffer_count,
         },
     );
 

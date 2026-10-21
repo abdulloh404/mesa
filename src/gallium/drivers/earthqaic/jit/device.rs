@@ -304,6 +304,7 @@ impl JitDevice {
         thread_bitmap: u32,
         num_cores: u32,
         workgroup_id: u32,
+        constant_buffer_count: u32,
     ) -> Result<AicCommandSetResponseHeader, JitError> {
         self.check_addr(operator_addr, "execute_operator");
         let cmdset_idx = self.ncmds;
@@ -317,6 +318,7 @@ impl JitDevice {
             thread_bitmap,
             num_cores,
             workgroup_id,
+            constant_buffer_count,
         );
 
         let netref = unsafe { &(*(self).network) };
