@@ -292,6 +292,8 @@ mesa_db_update_index(struct mesa_cache_db *db)
    file_length = ftell(db->index.file);
    if (file_length < db->index.offset)
       return false;
+   if (file_length == db->index.offset)
+      return true;
 
    if (!mesa_db_seek(db->index.file, db->index.offset))
       return false;
@@ -302,6 +304,8 @@ mesa_db_update_index(struct mesa_cache_db *db)
 
    new_index_size = new_entries * sizeof(*index_entries);
    index_entries = malloc(new_index_size);
+   if (!index_entries)
+      return false;
    if (!mesa_db_read_data(db->index.file, index_entries, new_index_size))
       goto error;
 
