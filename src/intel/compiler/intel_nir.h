@@ -79,6 +79,15 @@ unsigned intel_nir_split_conversions_cb(const nir_instr *instr, void *data);
 
 bool intel_nir_lower_printf(nir_shader *nir);
 
+static inline bool
+intel_cvec_layout_is_tiled(nir_cvec_matrix_layout layout, nir_cvec_type type)
+{
+   return (layout == NIR_CVEC_MATRIX_LAYOUT_INFERENCING_OPTIMAL ||
+           layout == NIR_CVEC_MATRIX_LAYOUT_TRAINING_OPTIMAL) &&
+          (type == NIR_CVEC_TYPE_SINT8 ||
+           type == NIR_CVEC_TYPE_FLOAT16);
+}
+
 #ifdef __cplusplus
 }
 #endif

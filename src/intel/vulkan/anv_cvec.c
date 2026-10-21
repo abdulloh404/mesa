@@ -16,6 +16,7 @@
 #include "anv_private.h"
 #include "anv_internal_kernels.h"
 
+#include "compiler/intel_nir.h"
 #include "util/float8.h"
 #include "util/half_float.h"
 
@@ -43,9 +44,37 @@ anv_cvec_component_size(VkComponentTypeKHR type)
    }
 }
 
+#define ASSERT_LAYOUT_MATCH(name)                                             \
+   static_assert((unsigned)VK_COOPERATIVE_VECTOR_MATRIX_LAYOUT_##name##_NV == \
+                 (unsigned)NIR_CVEC_MATRIX_LAYOUT_##name, "must match")
+ASSERT_LAYOUT_MATCH(ROW_MAJOR);
+ASSERT_LAYOUT_MATCH(COLUMN_MAJOR);
+ASSERT_LAYOUT_MATCH(INFERENCING_OPTIMAL);
+ASSERT_LAYOUT_MATCH(TRAINING_OPTIMAL);
+#undef ASSERT_LAYOUT_MATCH
+
+#define ASSERT_TYPE_MATCH(vk_name, nir_name)                 \
+   static_assert((unsigned)VK_COMPONENT_TYPE_##vk_name ==    \
+                 (unsigned)NIR_CVEC_TYPE_##nir_name, "must match")
+ASSERT_TYPE_MATCH(FLOAT16_KHR, FLOAT16);
+ASSERT_TYPE_MATCH(FLOAT32_KHR, FLOAT32);
+ASSERT_TYPE_MATCH(SINT8_KHR, SINT8);
+ASSERT_TYPE_MATCH(SINT32_KHR, SINT32);
+ASSERT_TYPE_MATCH(FLOAT_E4M3_NV, FLOAT_E4M3);
+ASSERT_TYPE_MATCH(FLOAT_E5M2_NV, FLOAT_E5M2);
+#undef ASSERT_TYPE_MATCH
+
+static bool
+anv_cvec_layout_is_tiled(VkCooperativeVectorMatrixLayoutNV layout,
+                         VkComponentTypeKHR type)
+{
+   return intel_cvec_layout_is_tiled((nir_cvec_matrix_layout)layout,
+                                     (nir_cvec_type)type);
+}
+
 /* Stride between consecutive rows (row-major) or columns (column-major),
  * in bytes.  The stride parameters are ignored for the optimal layouts,
- * which are tightly packed row-major.
+ * which are tightly packed row-major when untiled.
  */
 static uint64_t
 anv_cvec_layout_stride(VkCooperativeVectorMatrixLayoutNV layout, size_t stride,
@@ -65,11 +94,21 @@ anv_cvec_layout_stride(VkCooperativeVectorMatrixLayoutNV layout, size_t stride,
 
 static bool
 anv_cvec_matrix_size(VkCooperativeVectorMatrixLayoutNV layout, size_t stride,
-                     uint32_t rows, uint32_t cols, size_t elem_size,
+                     uint32_t rows, uint32_t cols, VkComponentTypeKHR type,
                      size_t *out_size)
 {
    if (rows == 0 || cols == 0) {
       *out_size = 0;
+      return true;
+   }
+
+   const size_t elem_size = anv_cvec_component_size(type);
+   if (anv_cvec_layout_is_tiled(layout, type)) {
+      uint64_t size;
+      if (!intel_cvec_matrix_size(rows, cols, elem_size, &size) ||
+          size > SIZE_MAX)
+         return false;
+      *out_size = size;
       return true;
    }
 
@@ -103,8 +142,12 @@ anv_cvec_matrix_size(VkCooperativeVectorMatrixLayoutNV layout, size_t stride,
 
 static size_t
 anv_cvec_elem_offset(VkCooperativeVectorMatrixLayoutNV layout, size_t stride,
-                     uint32_t row, uint32_t col, size_t elem_size)
+                     uint32_t row, uint32_t col, uint32_t cols,
+                     VkComponentTypeKHR type)
 {
+   const size_t elem_size = anv_cvec_component_size(type);
+   if (anv_cvec_layout_is_tiled(layout, type))
+      return intel_cvec_element_offset(row, col, cols, elem_size);
    if (anv_cvec_layout_is_row_major(layout))
       return row * stride + col * elem_size;
    else
@@ -201,9 +244,13 @@ anv_cvec_prepare_convert(const VkConvertCooperativeVectorMatrixInfoNV *info,
        ANV_CVEC_CONVERT_SRC_TYPE_SHIFT) |
       (anv_cvec_convert_type(info->dstComponentType) <<
        ANV_CVEC_CONVERT_DST_TYPE_SHIFT);
-   if (anv_cvec_layout_is_row_major(info->srcLayout))
+   if (anv_cvec_layout_is_tiled(info->srcLayout, info->srcComponentType))
+      flags |= ANV_CVEC_CONVERT_SRC_TILED;
+   else if (anv_cvec_layout_is_row_major(info->srcLayout))
       flags |= ANV_CVEC_CONVERT_SRC_ROW_MAJOR;
-   if (anv_cvec_layout_is_row_major(info->dstLayout))
+   if (anv_cvec_layout_is_tiled(info->dstLayout, info->dstComponentType))
+      flags |= ANV_CVEC_CONVERT_DST_TILED;
+   else if (anv_cvec_layout_is_row_major(info->dstLayout))
       flags |= ANV_CVEC_CONVERT_DST_ROW_MAJOR;
 
    *params = (struct anv_cvec_convert_params) {
@@ -215,7 +262,16 @@ anv_cvec_prepare_convert(const VkConvertCooperativeVectorMatrixInfoNV *info,
       .src_addr   = info->srcData.deviceAddress,
       .dst_addr   = info->dstData.deviceAddress,
    };
-   *elem_count = (uint64_t)info->numRows * info->numColumns;
+
+   if (flags & ANV_CVEC_CONVERT_DST_TILED) {
+      uint64_t size;
+      if (!intel_cvec_matrix_size(info->numRows, info->numColumns,
+                                  dst_elem_size, &size))
+         return false;
+      *elem_count = size / dst_elem_size;
+   } else {
+      *elem_count = (uint64_t)info->numRows * info->numColumns;
+   }
    return true;
 }
 
@@ -230,7 +286,7 @@ VkResult anv_ConvertCooperativeVectorMatrixNV(
 
    size_t dst_size;
    if (!anv_cvec_matrix_size(pInfo->dstLayout, pInfo->dstStride,
-                             rows, cols, dst_elem_size, &dst_size))
+                             rows, cols, pInfo->dstComponentType, &dst_size))
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    /* Size query. */
@@ -254,14 +310,17 @@ VkResult anv_ConvertCooperativeVectorMatrixNV(
    const char *src = pInfo->srcData.hostAddress;
    char *dst = pInfo->dstData.hostAddress;
 
+   if (anv_cvec_layout_is_tiled(pInfo->dstLayout, pInfo->dstComponentType))
+      memset(dst, 0, dst_size);
+
    for (uint32_t r = 0; r < rows; r++) {
       for (uint32_t c = 0; c < cols; c++) {
-         const char *s = src +
-            anv_cvec_elem_offset(pInfo->srcLayout, src_stride, r, c,
-                                 src_elem_size);
          char *d = dst +
-            anv_cvec_elem_offset(pInfo->dstLayout, dst_stride, r, c,
-                                 dst_elem_size);
+            anv_cvec_elem_offset(pInfo->dstLayout, dst_stride, r, c, cols,
+                                 pInfo->dstComponentType);
+         const char *s = src +
+            anv_cvec_elem_offset(pInfo->srcLayout, src_stride, r, c, cols,
+                                 pInfo->srcComponentType);
 
          if (pInfo->srcComponentType == pInfo->dstComponentType)
             memcpy(d, s, src_elem_size);

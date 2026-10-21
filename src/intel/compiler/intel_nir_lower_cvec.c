@@ -12,6 +12,7 @@
  */
 
 #include "intel_nir.h"
+#include "intel_shader.h"
 #include "compiler/nir/nir_builder.h"
 #include "compiler/nir/nir_deref.h"
 #include "compiler/nir/nir_worklist.h"
@@ -289,6 +290,7 @@ struct matmul_info {
    enum glsl_matrix_layout layout;
    unsigned M;
    unsigned K;
+   bool tiled_matrix;
    bool saturate;
    bool input_signed;
    bool result_signed;
@@ -413,27 +415,35 @@ static nir_def *
 build_a_operand(nir_builder *b, const struct matmul_info *mm,
                 unsigned mt, unsigned kt)
 {
+   nir_def *offset = mm->matrix_offset;
+   if (mm->tiled_matrix) {
+      offset = nir_iadd_imm(b, nir_u2u64(b, offset),
+                           intel_cvec_tile_offset(mt, kt, mm->K,
+                                                  cvec_type_size_B(mm->matrix_interp)));
+   }
+
    nir_intrinsic_instr *load;
    if (mm->matrix_raw_ptr != NULL) {
       load = nir_intrinsic_instr_create(
          b->shader, nir_intrinsic_load_cvec_tile_global_intel);
-      nir_def *base = nir_iadd(b, mm->matrix_raw_ptr,
-                               nir_u2u64(b, mm->matrix_offset));
+      nir_def *base = nir_iadd(b, mm->matrix_raw_ptr, nir_u2u64(b, offset));
       load->src[0] = nir_src_for_ssa(base);
       load->src[1] = nir_src_for_ssa(nir_u2u64(b, mm->stride));
    } else {
       load = nir_intrinsic_instr_create(
          b->shader, nir_intrinsic_load_cvec_tile_deref_intel);
       load->src[0] = nir_src_for_ssa(&mm->matrix_cast32->def);
-      load->src[1] = nir_src_for_ssa(mm->matrix_offset);
+      load->src[1] = nir_src_for_ssa(offset);
       load->src[2] = nir_src_for_ssa(mm->stride);
    }
    nir_intrinsic_set_matrix_interpretation(load, mm->matrix_interp);
    nir_intrinsic_set_matrix_layout(load, mm->layout);
-   nir_intrinsic_set_matmul_m(load, mm->M);
-   nir_intrinsic_set_matmul_k(load, mm->K);
-   nir_intrinsic_set_tile_m(load, mt);
-   nir_intrinsic_set_tile_k(load, kt);
+   nir_intrinsic_set_matmul_m(load, mm->tiled_matrix ?
+                                       INTEL_CVEC_TILE_ROWS : mm->M);
+   nir_intrinsic_set_matmul_k(load, mm->tiled_matrix ?
+                                       matmul_k_tile_width(mm) : mm->K);
+   nir_intrinsic_set_tile_m(load, mm->tiled_matrix ? 0 : mt);
+   nir_intrinsic_set_tile_k(load, mm->tiled_matrix ? 0 : kt);
    /* Valid Vulkan cooperative-vector matrix operations guarantee 64-byte
     * alignment for Matrix + MatrixOffset (VUID 10097).  Record the effective
     * tile origin contract so late message selection need not rediscover it
@@ -747,14 +757,16 @@ lower_cvec_matmul(nir_builder *b, nir_intrinsic_instr *intrin,
 {
    const bool has_bias = intrin->intrinsic == nir_intrinsic_cvec_matmuladd;
 
+   const nir_cvec_matrix_layout cvec_layout =
+      nir_intrinsic_cvec_matrix_layout(intrin);
+
    struct matmul_info mm = {
       .dst = cvec_array_info(b, state, nir_src_as_deref(intrin->src[0])),
       .input = cvec_array_info(b, state, nir_src_as_deref(intrin->src[1])),
       .matrix_offset = intrin->src[3].ssa,
       .input_interp = nir_intrinsic_input_interpretation(intrin),
       .matrix_interp = nir_intrinsic_matrix_interpretation(intrin),
-      .layout = cvec_matrix_layout(
-         nir_intrinsic_cvec_matrix_layout(intrin)),
+      .layout = cvec_matrix_layout(cvec_layout),
       .K = nir_intrinsic_matmul_k(intrin),
       .saturate = nir_intrinsic_saturate(intrin),
       .access = nir_intrinsic_access(intrin),
@@ -792,8 +804,12 @@ lower_cvec_matmul(nir_builder *b, nir_intrinsic_instr *intrin,
          mm.bias_raw_ptr = intrin->src[4].ssa;
    }
 
+   mm.tiled_matrix = intel_cvec_layout_is_tiled(cvec_layout, mm.matrix_interp);
+
    nir_src stride_src = intrin->src[has_bias ? 6 : 4];
-   if (nir_src_is_const(stride_src) && nir_src_as_uint(stride_src) == 0) {
+   if (mm.tiled_matrix) {
+      mm.stride = nir_imm_int(b, INTEL_CVEC_TILE_ROW_BYTES);
+   } else if (nir_src_is_const(stride_src) && nir_src_as_uint(stride_src) == 0) {
       const unsigned major =
          mm.layout == GLSL_MATRIX_LAYOUT_ROW_MAJOR ? mm.K : mm.M;
       mm.stride = nir_imm_int(b, major * cvec_type_size_B(mm.matrix_interp));

@@ -46,6 +46,8 @@ enum anv_cvec_convert_type {
 #define ANV_CVEC_CONVERT_DST_TYPE_SHIFT (4)
 #define ANV_CVEC_CONVERT_SRC_ROW_MAJOR  BITFIELD_BIT(8)
 #define ANV_CVEC_CONVERT_DST_ROW_MAJOR  BITFIELD_BIT(9)
+#define ANV_CVEC_CONVERT_SRC_TILED      BITFIELD_BIT(10)
+#define ANV_CVEC_CONVERT_DST_TILED      BITFIELD_BIT(11)
 
 /**
  * Flags for generated_draws.cl
