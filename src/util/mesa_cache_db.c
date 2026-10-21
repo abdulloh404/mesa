@@ -25,6 +25,7 @@
 #include "mesa_cache_db.h"
 #include "os_time.h"
 #include "ralloc.h"
+#include "rand_xor.h"
 #include "u_debug.h"
 #include "u_qsort.h"
 
@@ -161,11 +162,10 @@ static uint64_t to_mesa_cache_db_hash(const uint8_t *cache_key_160bit)
 static uint64_t
 mesa_db_generate_uuid(void)
 {
-   /* This simple UUID implementation is sufficient for our needs
-    * because UUID is updated rarely. It's nice to make UUID meaningful
-    * and incremental by adding the timestamp to it, which also prevents
-    * the potential collisions. */
-   return ((os_time_get() / 1000000) << 32) | rand();
+   uint64_t seed[2];
+   s_rand_xorshift128plus(seed, true);
+   uint64_t uuid = rand_xorshift128plus(seed);
+   return uuid ? uuid : 1;
 }
 
 static bool
@@ -665,8 +665,12 @@ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
        !mesa_db_truncate(db->index.file, ftell(compacted_index)))
       goto cleanup;
 
-   /* Set the new UUID to let all cache readers know that the cache was changed */
-   db->uuid = mesa_db_generate_uuid();
+   /* Compaction holds the file locks, so advance the current generation to
+    * invalidate every reader, including processes with identical PRNG state.
+    * Zero is reserved for an invalid database.
+    */
+   if (++db->uuid == 0)
+      db->uuid = 1;
 
    if (!mesa_db_write_header(&db->cache, db->uuid, false) ||
        !mesa_db_write_header(&db->index, db->uuid, false))
