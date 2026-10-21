@@ -20,6 +20,7 @@
 #include "vk_pipeline.h"
 #include "vk_render_pass.h"
 #include "vk_util.h"
+#include "vk_nir_lower_descriptor_heaps.h"
 
 #include "common/freedreno_guardband.h"
 #include "ir3/ir3_nir.h"
@@ -57,6 +58,9 @@ static unsigned
 tu6_load_state_size(struct tu_pipeline *pipeline,
                     struct tu_pipeline_layout *layout)
 {
+   if (!layout)
+      return 0;
+
    const unsigned load_state_size = 4;
    unsigned size = 0;
    for (unsigned i = 0; i < layout->num_sets; i++) {
@@ -320,16 +324,16 @@ tu_blend_state_is_dual_src(const struct vk_color_blend_state *cb)
 }
 
 enum ir3_push_consts_type
-tu_push_consts_type(const struct tu_pipeline_layout *layout,
+tu_push_consts_type(const struct tu_push_constant_range *range,
                     const struct ir3_compiler *compiler)
 {
-   if (!layout->push_constant_size)
+   if (!range->dwords)
       return IR3_PUSH_CONSTS_NONE;
 
    if (TU_DEBUG(PUSH_CONSTS_PER_STAGE))
       return IR3_PUSH_CONSTS_PER_STAGE;
 
-   if (tu6_shared_constants_enable(layout, compiler)) {
+   if (tu6_shared_constants_enable(range, compiler)) {
       return IR3_PUSH_CONSTS_SHARED;
    } else {
       if (compiler->gen >= 7) {
@@ -1804,6 +1808,8 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
          tu_shader_key_robustness(&keys[stage], &rs);
          if (builder->create_flags & VK_PIPELINE_CREATE_2_VIEW_INDEX_FROM_DEVICE_INDEX_BIT_KHR)
             keys[stage].lower_view_index_to_device_index = true;
+         if (builder->create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT)
+            keys[stage].descriptor_heap = true;
       }
    }
 
@@ -2272,8 +2278,6 @@ tu_pipeline_builder_parse_layout(struct tu_pipeline_builder *builder,
          for (unsigned j = 0; j < library->num_sets; j++) {
             builder->layout.set[j].layout = library->layouts[j];
          }
-
-         builder->layout.push_constant_size = library->push_constant_size;
       }
 
       tu_pipeline_layout_init(&builder->layout);
@@ -2288,7 +2292,6 @@ tu_pipeline_builder_parse_layout(struct tu_pipeline_builder *builder,
          if (library->layouts[i])
             vk_descriptor_set_layout_ref(&library->layouts[i]->vk);
       }
-      library->push_constant_size = builder->layout.push_constant_size;
    }
 }
 
@@ -2360,7 +2363,19 @@ tu_emit_program_state(struct tu_cs *sub_cs,
          &shaders[i]->const_state.push_consts;
       if (push_consts->type == IR3_PUSH_CONSTS_SHARED ||
           push_consts->type == IR3_PUSH_CONSTS_SHARED_PREAMBLE) {
-         prog->shared_consts = *push_consts;
+         if (prog->shared_consts.dwords != 0) {
+            /* Combine the ranges. */
+            unsigned lo = MIN2(prog->shared_consts.lo_dwords,
+                               push_consts->lo_dwords);
+            unsigned dwords =
+               MAX2(prog->shared_consts.lo_dwords +
+                    prog->shared_consts.dwords,
+                    push_consts->lo_dwords + push_consts->dwords) - lo;
+            prog->shared_consts.lo_dwords = lo;
+            prog->shared_consts.dwords = dwords;
+         } else {
+            prog->shared_consts = *push_consts;
+         }
       }
 
       if (variants[i]->info.uses_ray_intersection)
@@ -5002,6 +5017,7 @@ tu_compute_pipeline_create(VkDevice device,
    tu_shader_key_subgroup_size(&key, allow_varying_subgroup_size,
                                require_full_subgroups, subgroup_info,
                                dev);
+   key.descriptor_heap = flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
 
    struct vk_pipeline_robustness_state rs;
    vk_pipeline_robustness_state_fill(&dev->vk.robustness_state, &rs, pCreateInfo->pNext, stage_info->pNext);
@@ -5040,18 +5056,21 @@ tu_compute_pipeline_create(VkDevice device,
       }
 
       struct ir3_shader_key ir3_key = {};
+      struct vk_sampler_state_array embedded_samplers = {};
 
       nir_shader *nir = tu_spirv_to_nir(dev, pipeline_mem_ctx, flags,
-                                        stage_info, &key, MESA_SHADER_COMPUTE);
+                                        stage_info, &key, &embedded_samplers,
+                                        MESA_SHADER_COMPUTE);
 
       nir_initial_disasm = executable_info ?
          nir_shader_as_str(nir, pipeline->base.executables_mem_ctx) : NULL;
 
       struct tu_shader_info info = {};
       tu_lower_nir(dev, nir, &key, &ir3_key, &info);
-      result = tu_shader_create(dev, &shader, nir, &key, &info, &ir3_key,
+      result = tu_shader_create(dev, &shader, nir, &embedded_samplers, &key, &info, &ir3_key,
                                 pipeline_blake3, sizeof(pipeline_blake3), layout,
                                 executable_info);
+      vk_sampler_state_array_finish(&embedded_samplers);
       if (!shader) {
          goto fail;
       }

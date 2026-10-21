@@ -1047,6 +1047,14 @@ tu_CreateImage(VkDevice _device,
                 sizeof(client_address));
       }
 
+      const VkOpaqueCaptureDataCreateInfoEXT *replay_info_2 =
+         vk_find_struct_const(pCreateInfo->pNext,
+                              OPAQUE_CAPTURE_DATA_CREATE_INFO_EXT);
+      if (replay_info_2 && replay_info_2->pData) {
+         flags |= TU_SPARSE_VMA_REPLAYABLE;
+         memcpy(&client_address, replay_info_2->pData->address, sizeof(client_address));
+      }
+
       result = tu_sparse_vma_init(device, &image->vk.base, &image->vma,
                                   &image->iova, flags, image->total_size, 0,
                                   client_address);
@@ -1616,6 +1624,26 @@ tu_GetImageOpaqueCaptureDescriptorDataEXT(VkDevice device,
    } else {
       memset(pData, 0, sizeof(image->iova));
    }
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+tu_GetImageOpaqueCaptureDataEXT(VkDevice device, uint32_t imageCount, const VkImage *pImages,
+                                VkHostAddressRangeEXT *pDatas)
+{
+   for (uint32_t i = 0; i < imageCount; i++) {
+      VK_FROM_HANDLE(tu_image, image, pImages[i]);
+
+      if (image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) {
+         /* Save the image iova so that when replaying sparse images have a
+          * consistent iova and therefore consistent descriptor contents.
+          */
+         memcpy(pDatas[i].address, &image->iova, sizeof(image->iova));
+      } else {
+         memset(pDatas[i].address, 0, sizeof(image->iova));
+      }
+   }
+
    return VK_SUCCESS;
 }
 
