@@ -107,6 +107,13 @@ struct wsi_device {
     */
    bool prefer_blit_over_linear;
 
+   /* vk_wsi_prime_blit driconf override. */
+   enum wsi_prime_blit_mode {
+      WSI_PRIME_BLIT_DEFAULT = 0,
+      WSI_PRIME_BLIT_SKIP = 1,
+      WSI_PRIME_BLIT_FORCE = 2,
+   } prime_blit_mode;
+
    bool supports_protected[VK_ICD_WSI_PLATFORM_MAX];
 
    bool supports_modifiers;

@@ -978,6 +978,9 @@ wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
    if (WSI_DEBUG & WSI_DEBUG_BUFFER)
       return true;
 
+   if (wsi->prime_blit_mode == WSI_PRIME_BLIT_FORCE)
+      return true;
+
    if (!wsi_drm_consumer_compatible(wsi, params))
       return true;
 
@@ -986,6 +989,9 @@ wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
     */
    if (params->num_modifier_lists == 0)
       return !(params->same_gpu && wsi->supports_scanout);
+
+   if (wsi->prime_blit_mode == WSI_PRIME_BLIT_SKIP)
+      return false;
 
    /* A non-LINEAR modifier both sides support is used directly, whatever
     * the cost of LINEAR. Only when the consumer accepts LINEAR alone does

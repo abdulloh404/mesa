@@ -318,6 +318,11 @@ wsi_device_init(struct wsi_device *wsi,
             driQueryOptionb(dri_options, "vk_wsi_disable_unordered_submits");
       }
 
+      if (driCheckOption(dri_options, "vk_wsi_prime_blit", DRI_INT)) {
+         wsi->prime_blit_mode =
+            driQueryOptioni(dri_options, "vk_wsi_prime_blit");
+      }
+
    }
 
    /* can_present_on_device is a function pointer used to determine if images

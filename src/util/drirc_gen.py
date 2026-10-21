@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Valve Corporation
+# Copyright (C) 2026 NXP
 # SPDX-License-Identifier: MIT
 
 # Generates the C header and source files for parsing a driver's list of
@@ -393,6 +394,8 @@ def add_common_vk_wsi_options(debug_options, performance_options, defaults=None)
           "Force VkSwapchainCreateInfoKHR::imageExtent to be VkSurfaceCapabilities2KHR::currentExtent"),
         B("vk_wsi_disable_unordered_submits", defaults.get("vk_wsi_disable_unordered_submits", False),
           "Disable unordered WSI submits to workaround application synchronization bugs"),
+        I("vk_wsi_prime_blit", defaults.get("vk_wsi_prime_blit", 0), 0, 2,
+          "Override the driver preference for the PRIME blit (0 = driver default, 1 = skip the blit whenever the display device is compatible, 2 = always blit)"),
         B("vk_x11_ignore_suboptimal", defaults.get("vk_x11_ignore_suboptimal", False),
           "Force the X11 WSI to never report VK_SUBOPTIMAL_KHR"),
     ])
