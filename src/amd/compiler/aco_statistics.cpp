@@ -132,9 +132,13 @@ is_dual_issue_capable(const Program& program, const Instruction& instr)
    case aco_opcode::v_dot2c_f32_f16: return true;
    case aco_opcode::v_fma_mix_f32:
    case aco_opcode::v_fma_mixlo_f16:
-   case aco_opcode::v_fma_mixhi_f16: {
+   case aco_opcode::v_fma_mixhi_f16:
+   case aco_opcode::v_fma_mix_f32_bf16:
+   case aco_opcode::v_fma_mixlo_bf16:
+   case aco_opcode::v_fma_mixhi_bf16: {
       /* dst and acc type must match */
-      if (instr.valu().opsel_hi[2] == (instr.opcode == aco_opcode::v_fma_mix_f32))
+      if (instr.valu().opsel_hi[2] == (instr.opcode == aco_opcode::v_fma_mix_f32 ||
+                                       instr.opcode == aco_opcode::v_fma_mix_f32_bf16))
          return false;
 
       /* If all operands are vgprs, two must be the same. */

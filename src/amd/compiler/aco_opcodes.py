@@ -1272,6 +1272,9 @@ VOPP = {
    ("v_swmmac_f32_16x16x32_fp8_bf8", dst(), src(), op(gfx11_7=0x58), InstrClass.WMMA),
    ("v_swmmac_f32_16x16x32_bf8_fp8", dst(), src(), op(gfx11_7=0x59), InstrClass.WMMA),
    ("v_swmmac_f32_16x16x32_bf8_bf8", dst(), src(), op(gfx11_7=0x5a), InstrClass.WMMA),
+   ("v_fma_mix_f32_bf16", dst(F32), src(F32, F32, F32), op(gfx13=0x3d)),
+   ("v_fma_mixlo_bf16",   dst(BF16), src(F32, F32, F32), op(gfx13=0x3e)),
+   ("v_fma_mixhi_bf16",   dst(BF16), src(F32, F32, F32), op(gfx13=0x3f)),
 }
 for (name, defs, ops, num, cls) in default_class(VOPP, InstrClass.Valu32):
    insn(name, num, Format.VOP3P, cls, definitions = defs, operands = ops)

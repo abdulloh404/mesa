@@ -797,6 +797,9 @@ add_subdword_definition(Program* program, aco_ptr<Instruction>& instr, PhysReg r
       } else if (instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz) {
          instr->opcode = aco_opcode::p_v_fma_mixhi_f16_rtz;
          return;
+      } else if (instr->opcode == aco_opcode::v_fma_mixlo_bf16) {
+         instr->opcode = aco_opcode::v_fma_mixhi_bf16;
+         return;
       }
 
       if (convert_bitwise_to_16bit(instr.get())) {
