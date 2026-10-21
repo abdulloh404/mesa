@@ -2538,3 +2538,130 @@ BEGIN_TEST(optimizer.cndmask_invert_cond)
 
    finish_opt_test();
 END_TEST
+
+BEGIN_TEST(optimize.mad_mix.bf16.modifiers)
+   //>> v1: %a:v[0], v2b: %a16:v[1][0:16] = p_startpgm
+   if (!setup_cs("v1 v2b", GFX13))
+      return;
+
+   program->blocks[0].fp_mode.round32 = fp_round_ne;
+   program->blocks[0].fp_mode.must_flush_denorms32 = false;
+
+   Temp a = inputs[0];
+   Temp a16 = inputs[1];
+
+   //! v1: %res0 = v_fma_mix_f32_bf16 %a, lo(%a16), neg(0)
+   //! p_unit_test 0, %res0
+   writeout(0, fmul(a, bf2f32(a16)));
+
+   //! v1: %res1 = v_fma_mix_f32_bf16 1.0, lo(%a16), %a
+   //! p_unit_test 1, %res1
+   writeout(1, fadd(a, bf2f32(a16)));
+
+   //! v1: %res2 = v_fma_mix_f32_bf16 -%a, lo(%a16), neg(0)
+   //! p_unit_test 2, %res2
+   writeout(2, fmul(fneg(a), bf2f32(a16)));
+
+   //! v1: %res3 = v_fma_mix_f32_bf16 %a, -|lo(%a16)|, neg(0)
+   //! p_unit_test 3, %res3
+   writeout(3, fmul(a, fneg(fabs(bf2f32(a16)))));
+
+   //! v1: %res4 = v_fma_mix_f32_bf16 %a, hi(%a), neg(0)
+   //! p_unit_test 4, %res4
+   writeout(4, fmul(a, bf2f32(ext_ushort(a, 1))));
+
+   //>> BB1
+   //! /* logical preds: BB0, / linear preds: BB0, / kind: */
+   program->next_fp_mode.round32 = fp_round_ne;
+   program->next_fp_mode.must_flush_denorms32 = true;
+   bld.reset(program->create_and_insert_block());
+   program->blocks[1].linear_preds.push_back(0);
+   program->blocks[1].logical_preds.push_back(0);
+
+   /* The bf16 mix merge will not happen if shader requires denorm flush. */
+   //! v1: %res5_cvt = v_cvt_f32_bf16 %a16
+   //! v1: %res5 = v_mul_f32 %a, %res5_cvt
+   //! p_unit_test 5, %res5
+   writeout(5, fmul(a, bf2f32(a16)));
+
+   //>> BB2
+   //! /* logical preds: BB1, / linear preds: BB1, / kind: uniform, */
+   program->next_fp_mode.round32 = fp_round_tz;
+   program->next_fp_mode.must_flush_denorms32 = false;
+   bld.reset(program->create_and_insert_block());
+   program->blocks[2].linear_preds.push_back(1);
+   program->blocks[2].logical_preds.push_back(1);
+
+   /* The bf16 mix merge will not happen if round32 is toward zero. */
+   //! v1: %res6_cvt = v_cvt_f32_bf16 %a16
+   //! v1: %res6 = v_mul_f32 %a, %res6_cvt
+   //! p_unit_test 6, %res6
+   writeout(6, fmul(a, bf2f32(a16)));
+
+   finish_opt_test();
+END_TEST
+
+BEGIN_TEST(optimize.mad_mix.bf16.two_literals)
+   //>> v2b: %a16:v[0][0:16] = p_startpgm
+   if (!setup_cs("v2b", GFX13))
+      return;
+
+   program->blocks[0].fp_mode.round32 = fp_round_ne;
+   program->blocks[0].fp_mode.must_flush_denorms32 = false;
+   program->blocks[0].fp_mode.denorm16_64 = fp_denorm_flush;
+
+   Temp a16 = inputs[0];
+   Temp c15 = bld.copy(bld.def(v1), Operand::c32(fui(1.5f)));
+   Temp c30 = bld.copy(bld.def(v1), Operand::c32(fui(3.0f)));
+
+   //! v1: %res0 = v_fma_mix_f32_bf16 lo(%a16), lo(0x40403fc0), hi(0x40403fc0)
+   //! p_unit_test 0, %res0
+   writeout(0, fma(bf2f32(a16), c15, c30));
+
+   /* Has a literal which can't be represented as bf16. */
+   //! v1: %c03 = p_parallelcopy 0x3e99999a
+   //! v1: %res1 = v_fma_mix_f32_bf16 lo(%a16), 0x40400000, %c03
+   //! p_unit_test 1, %res1
+   c30 = bld.copy(bld.def(v1), Operand::c32(fui(3.0f)));
+   Temp c03 = bld.copy(bld.def(v1), Operand::c32(fui(0.3f)));
+   writeout(1, fma(bf2f32(a16), c30, c03));
+
+   /* v_fma_mix_f32_bf16 always keeps the denormal. */
+   //! v1: %res2 = v_fma_mix_f32_bf16 lo(%a16), lo(0x13fc0), hi(0x13fc0)
+   //! p_unit_test 2, %res2
+   c15 = bld.copy(bld.def(v1), Operand::c32(fui(1.5f)));
+   Temp denorm = bld.copy(bld.def(v1), Operand::c32(0x00010000u));
+   writeout(2, fma(bf2f32(a16), c15, denorm));
+
+   finish_opt_test();
+END_TEST
+
+BEGIN_TEST(optimize.mad_mix.bf16.opt_acc)
+   //>> v2b: %a16:v[0][0:16], v2b: %b16:v[1][0:16], v1: %c:v[2] = p_startpgm
+   if (!setup_cs("v2b v2b v1", GFX13))
+      return;
+
+   Temp a16 = inputs[0];
+   Temp b16 = inputs[1];
+   Temp c = inputs[2];
+
+   //! v2b: %res0 = v_fma_mixlo_bf16 1.0, %c, lo(%b16)
+   //! p_unit_test 0, %res0
+   writeout(0, bld.vop3p(aco_opcode::v_fma_mixlo_bf16, bld.def(v2b), Operand::c32(0x3f800000u),
+                         Operand(b16), Operand(c), 0x0, 0x2));
+
+   //! v2b: %res1 = v_fma_mixlo_bf16 lo(%a16), lo(%b16), hi(0x40400000)
+   //! p_unit_test 1, %res1
+   Temp c30 = bld.copy(bld.def(v1), Operand::c32(fui(3.0f)));
+   writeout(1, bld.vop3p(aco_opcode::v_fma_mixlo_bf16, bld.def(v2b), Operand(a16), Operand(b16),
+                         Operand(c30), 0x0, 0x3));
+
+   /* Has a literal which can't be represented as bf16. */
+   //! v2b: %res2 = v_fma_mixlo_bf16 lo(%a16), lo(%b16), 0x3e99999a
+   //! p_unit_test 2, %res2
+   Temp c03 = bld.copy(bld.def(v1), Operand::c32(fui(0.3f)));
+   writeout(2, bld.vop3p(aco_opcode::v_fma_mixlo_bf16, bld.def(v2b), Operand(a16), Operand(b16),
+                         Operand(c03), 0x0, 0x3));
+
+   finish_opt_test();
+END_TEST

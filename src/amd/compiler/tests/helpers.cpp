@@ -531,6 +531,12 @@ f2f32(Temp src, Builder b)
 }
 
 Temp
+bf2f32(Temp src, Builder b)
+{
+   return b.vop1(aco_opcode::v_cvt_f32_bf16, b.def(v1), src);
+}
+
+Temp
 f2f16(Temp src, Builder b)
 {
    return b.vop1(aco_opcode::v_cvt_f16_f32, b.def(v2b), src);
