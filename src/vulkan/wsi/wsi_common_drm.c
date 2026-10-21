@@ -942,6 +942,18 @@ wsi_configure_prime_image(UNUSED const struct wsi_swapchain *chain,
    return VK_SUCCESS;
 }
 
+/* Whether the consumer can access the memory we render to. */
+static bool
+wsi_drm_consumer_compatible(const struct wsi_device *wsi,
+                            const struct wsi_drm_image_params *params)
+{
+   if (params->same_gpu)
+      return true;
+
+   /* Two platform devices are assumed to share system memory. */
+   return params->compositor_is_platform && wsi->is_platform;
+}
+
 bool
 wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
                                 const struct wsi_drm_image_params *params)
@@ -949,13 +961,16 @@ wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
    if (WSI_DEBUG & WSI_DEBUG_BUFFER)
       return true;
 
-   if (!params->same_gpu)
+   if (!wsi_drm_consumer_compatible(wsi, params))
       return true;
 
-   if (params->num_modifier_lists > 0 || wsi->supports_scanout)
-      return false;
+   /* Without explicit modifiers the layout is implicit, which only the same
+    * device understands, and only through the legacy scanout flag.
+    */
+   if (params->num_modifier_lists == 0)
+      return !(params->same_gpu && wsi->supports_scanout);
 
-   return true;
+   return false;
 }
 
 VkResult
