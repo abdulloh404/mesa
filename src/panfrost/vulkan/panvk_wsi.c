@@ -56,6 +56,7 @@ panvk_wsi_init(struct panvk_physical_device *physical_device)
       return result;
 
    physical_device->wsi_device.supports_modifiers = true;
+   physical_device->wsi_device.prefer_blit_over_linear = false;
    physical_device->wsi_device.can_present_on_device =
       panvk_can_present_on_device;
 
