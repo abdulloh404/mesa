@@ -1206,6 +1206,8 @@ ac_nir_opt_vectorize_cb(const nir_instr *instr, const void *data)
    case nir_op_e4m3fn2f:
    case nir_op_e5m22f:
       return 2;
+   case nir_op_f2bf:
+      return gfx_level >= GFX13 ? 2 : 1;
    default:
       break;
    }

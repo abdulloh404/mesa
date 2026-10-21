@@ -2763,6 +2763,28 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
                                             : aco_opcode::p_v_cvt_f16_f32_rtni,
                Definition(dst), Operand(get_alu_src(ctx, instr->src[0])));
       break;
+   case nir_op_bf2f:
+      assert(ctx->program->gfx_level >= GFX13);
+      bld.vop1(aco_opcode::v_cvt_f32_bf16, Definition(dst), get_alu_src(ctx, instr->src[0]));
+      break;
+   case nir_op_f2bf: {
+      assert(ctx->program->gfx_level >= GFX13);
+      Operand src[2];
+      if (instr->def.num_components == 2) {
+         Temp pk_src = get_ssa_temp(ctx, instr->src[0].src.ssa);
+         RegClass rc = RegClass(pk_src.regClass().type(), 1);
+         for (unsigned i = 0; i < 2; i++)
+            src[i] = Operand(emit_extract_vector(ctx, pk_src, instr->src[0].swizzle[i], rc));
+      } else {
+         assert(instr->def.num_components == 1);
+         src[0] = Operand(get_alu_src(ctx, instr->src[0]));
+         src[1] = Operand::c32(0);
+      }
+      bld.vop3(aco_opcode::v_cvt_pk_bf16_f32, Definition(dst), src[0], src[1]);
+      if (instr->def.num_components == 2)
+         emit_split_vector(ctx, dst, 2);
+      break;
+   }
    case nir_op_f2f32: {
       if (dst.regClass() == s1) {
          assert(instr->src[0].src.ssa->bit_size == 16);
