@@ -260,8 +260,15 @@ util_idalloc_sparse_alloc(struct util_idalloc_sparse *buf)
 
    for (unsigned i = 0; i < ARRAY_SIZE(buf->segment); i++) {
       if (buf->segment[i].lowest_free_idx <
-          UTIL_IDALLOC_MAX_ELEMS_PER_SEGMENT(buf))
-         return max_ids * i + util_idalloc_alloc(&buf->segment[i]);
+          UTIL_IDALLOC_MAX_ELEMS_PER_SEGMENT(buf)) {
+         unsigned id = util_idalloc_alloc(&buf->segment[i]);
+
+         if (id < max_ids)
+            return max_ids * i + id;
+
+         /* the segment grew past its size, so the id belongs to the next one */
+         util_idalloc_free(&buf->segment[i], id);
+      }
    }
 
    fprintf(stderr, "mesa: util_idalloc_sparse_alloc: "
