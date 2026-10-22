@@ -1,0 +1,28 @@
+.gfxstream-codegen-rules:
+  rules:
+    - !reference [.never-post-merge-rules, rules]
+    - !reference [.no_scheduled_pipelines-rules, rules]
+    - !reference [.no_downstream_pipeline-rules, rules]
+    # pre-merge: must succeed if changing gfxstream, skip if not
+    - if: &is-merge-attempt $GITLAB_USER_LOGIN == "marge-bot" && $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: &gfxstream_files
+        - src/gfxstream/**/*
+      when: on_success
+      allow_failure: false
+    - if: *is-merge-attempt
+      when: never
+    - if: &is-merge-request $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        *gfxstream_files
+      when: manual
+      allow_failure: false
+    - if: *is-merge-request
+      when: never
+    # non-pre-merge: run but only advisory
+    - if: $CI_PROJECT_NAMESPACE == "mesa"
+      changes: *gfxstream_files
+      allow_failure: true
+    - if: $CI_PROJECT_NAMESPACE == "mesa"
+      when: never
+    - when: manual
+      allow_failure: true

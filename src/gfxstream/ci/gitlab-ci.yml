@@ -1,0 +1,21 @@
+include:
+  - local: 'src/gfxstream/ci/gitlab-ci-inc.yml'
+
+gfxstream-codegen:
+  # Cancel job if a newer commit is pushed to the same branch
+  interruptible: true
+  stage: code-validation
+  extends:
+    - .use-debian/x86_64_build
+    - .gfxstream-codegen-rules
+    - .no-auto-retry
+  tags:
+    - placeholder-job
+  variables:
+    GIT_STRATEGY: fetch
+  timeout: 10m
+  script:
+    - export PATH="/usr/lib/llvm-${LLVM_VERSION}/bin:$PATH"
+    - clang-format --version
+    - ./src/gfxstream/codegen/generate-gfxstream-vulkan.sh
+    - git diff --color=always --exit-code
