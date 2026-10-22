@@ -884,13 +884,13 @@ lvp_CopyMemoryToImageEXT(VkDevice _device, const VkCopyMemoryToImageInfoEXT *pCo
 
          const struct vk_image_buffer_layout buffer_layout = vk_memory_to_image_copy_layout(&image->vk, copy);
          lvp_image_copy_depth_box(dst_data, dst_format,
-                        xfer->stride,
-                        xfer->layer_stride,
-                        0, 0, 0,
-                        copy->imageExtent.width,
-                        copy->imageExtent.height,
-                        box.depth,
-                        src_data, src_format, buffer_layout.row_stride_B, buffer_layout.image_stride_B, 0, 0, 0);
+                         xfer->stride,
+                         xfer->layer_stride,
+                         0, 0, 0,
+                         copy->imageExtent.width,
+                         copy->imageExtent.height,
+                         box.depth,
+                         src_data, src_format, buffer_layout.row_stride_B, buffer_layout.image_stride_B, 0, 0, 0);
          pipe_texture_unmap(device->queue[0].ctx, xfer);
       } else {
          device->queue[0].ctx->texture_subdata(device->queue[0].ctx, image->planes[plane].bo, copy->imageSubresource.mipLevel, 0,
