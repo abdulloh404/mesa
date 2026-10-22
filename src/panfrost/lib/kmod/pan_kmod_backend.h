@@ -288,6 +288,8 @@ struct pan_kmod_perf_sample_layout {
    uint32_t consolidated_sample_size;
    uint32_t section_count;
    const struct pan_kmod_perf_sample_section *sections;
+   /* Optional header before each block of counter values. */
+   uint32_t hw_blk_header_sz;
 };
 
 struct pan_kmod_perf_consolidated_sample {
@@ -305,7 +307,7 @@ struct pan_kmod_perf_dumped_sample {
 static inline int
 pan_kmod_perf_sample_layout_init(struct pan_kmod_dev *dev,
                                  struct pan_kmod_perf_sample_layout *layout,
-                                 uint32_t hw_blk_cnt)
+                                 uint32_t hw_blk_cnt, uint32_t hw_blk_header_sz)
 {
    *layout = (struct pan_kmod_perf_sample_layout){
       .sections = pan_kmod_dev_alloc(dev, hw_blk_cnt * sizeof(*layout->sections)),
@@ -313,6 +315,8 @@ pan_kmod_perf_sample_layout_init(struct pan_kmod_dev *dev,
 
    if (!layout->sections)
       return -1;
+
+   layout->hw_blk_header_sz = hw_blk_header_sz;
 
    return 0;
 }
@@ -332,7 +336,8 @@ pan_kmod_perf_sample_layout_add_section(
    uint32_t *hw_sample_offset)
 {
    uint32_t counters_per_block = pan_query_perf_counter_per_block(&dev->props);
-   uint32_t hw_blk_sz = counters_per_block * sizeof(uint32_t);
+   uint32_t hw_blk_sz =
+      layout->hw_blk_header_sz + counters_per_block * sizeof(uint32_t);
    uint32_t consolidated_blk_sz = counters_per_block * sizeof(uint64_t);
    struct pan_kmod_perf_sample_section *sections =
       (struct pan_kmod_perf_sample_section *)layout->sections;
@@ -343,7 +348,7 @@ pan_kmod_perf_sample_layout_add_section(
    sections[layout->section_count++] = (struct pan_kmod_perf_sample_section){
       .block.type = blk_type,
       .block.index = blk_idx,
-      .hw_sample_offset = *hw_sample_offset,
+      .hw_sample_offset = *hw_sample_offset + layout->hw_blk_header_sz,
       .consolidated_sample_offset = layout->consolidated_sample_size,
    };
 
@@ -354,17 +359,18 @@ pan_kmod_perf_sample_layout_add_section(
 static inline void
 pan_kmod_perf_sample_layout_add_shader_core_sections(
    struct pan_kmod_dev *dev, struct pan_kmod_perf_sample_layout *layout,
-   uint32_t *hw_sample_offset)
+   uint32_t *hw_sample_offset, bool hw_packed)
 {
    uint32_t arch = pan_arch(dev->props.gpu_id);
    bool supports_virtual_sc = arch >= 14;
    uint64_t shader_present = dev->props.shader_present;
    uint32_t counters_per_block = pan_query_perf_counter_per_block(&dev->props);
-   uint32_t hw_blk_sz = counters_per_block * sizeof(uint32_t);
+   uint32_t hw_blk_sz =
+      layout->hw_blk_header_sz + counters_per_block * sizeof(uint32_t);
 
    for (uint32_t phys_sc = 0, virt_sc = 0; phys_sc < 64; phys_sc++) {
       if (!(shader_present & BITFIELD64_BIT(phys_sc))) {
-         if (!supports_virtual_sc)
+         if (!supports_virtual_sc && !hw_packed)
             *hw_sample_offset += hw_blk_sz;
 
          continue;
