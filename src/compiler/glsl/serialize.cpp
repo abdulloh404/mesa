@@ -886,8 +886,15 @@ write_program_resource_data(struct blob *metadata,
    case GL_UNIFORM_BLOCK:
    case GL_SHADER_STORAGE_BLOCK: {
       unsigned i;
-      string_to_uint_map_get(blk_idx_map, &i,
-                             ((gl_uniform_block *)res->Data)->name.string);
+      if (prog->data->spirv) {
+         gl_uniform_block *blk = (gl_uniform_block *)res->Data;
+         gl_uniform_block *base = res->Type == GL_UNIFORM_BLOCK ?
+            prog->data->UniformBlocks : prog->data->ShaderStorageBlocks;
+         i = blk - base;
+      } else {
+         string_to_uint_map_get(blk_idx_map, &i,
+                                ((gl_uniform_block *)res->Data)->name.string);
+      }
       blob_write_uint32(metadata, i);
       break;
    }
@@ -906,8 +913,12 @@ write_program_resource_data(struct blob *metadata,
          blob_write_uint32(metadata, uniform_not_remapped);
 
          unsigned i;
-         string_to_uint_map_get(uniform_idx_map, &i,
-                                ((gl_uniform_storage *)res->Data)->name.string);
+         if (prog->data->spirv) {
+            i = (gl_uniform_storage *)res->Data - prog->data->UniformStorage;
+         } else {
+            string_to_uint_map_get(uniform_idx_map, &i,
+                                   ((gl_uniform_storage *)res->Data)->name.string);
+         }
          blob_write_uint32(metadata, i);
       } else {
          blob_write_uint32(metadata, uniform_remapped);
@@ -1050,19 +1061,21 @@ write_program_resource_list(struct blob *metadata,
    struct string_to_uint_map *ubo_idx_map = string_to_uint_map_ctor();
    struct string_to_uint_map *ssbo_idx_map = string_to_uint_map_ctor();
 
-   for (unsigned i = 0; i < prog->data->NumUniformBlocks; i++) {
-      string_to_uint_map_put(ubo_idx_map, i,
-                             prog->data->UniformBlocks[i].name.string);
-   }
+   if (!prog->data->spirv) {
+      for (unsigned i = 0; i < prog->data->NumUniformBlocks; i++) {
+         string_to_uint_map_put(ubo_idx_map, i,
+                                prog->data->UniformBlocks[i].name.string);
+      }
 
-   for (unsigned i = 0; i < prog->data->NumShaderStorageBlocks; i++) {
-      string_to_uint_map_put(ssbo_idx_map, i,
-                             prog->data->ShaderStorageBlocks[i].name.string);
-   }
+      for (unsigned i = 0; i < prog->data->NumShaderStorageBlocks; i++) {
+         string_to_uint_map_put(ssbo_idx_map, i,
+                                prog->data->ShaderStorageBlocks[i].name.string);
+      }
 
-   for (unsigned i = 0; i < prog->data->NumUniformStorage; i++) {
-      string_to_uint_map_put(uniform_idx_map, i,
-                             prog->data->UniformStorage[i].name.string);
+      for (unsigned i = 0; i < prog->data->NumUniformStorage; i++) {
+         string_to_uint_map_put(uniform_idx_map, i,
+                                prog->data->UniformStorage[i].name.string);
+      }
    }
 
    for (unsigned i = 0; i < prog->data->NumProgramResourceList; i++) {
