@@ -800,9 +800,12 @@ panfrost_flush_batch(struct panfrost_batch *batch, const char *reason)
 void
 panfrost_flush_all_batches(struct panfrost_context *ctx, const char *reason)
 {
-   assert(reason);
-   PAN_TRACE_SCOPE(PAN_TRACE_GL_JOB, "%s reason=\"%s\"", __func__, reason);
-   perf_debug(ctx, "Flushing everything due to: %s", reason);
+   /* Only the explicit Gallium flush is meant to have a NULL reason to avoid
+    * spamming the debug context. */
+   PAN_TRACE_SCOPE(PAN_TRACE_GL_JOB, "%s reason=\"%s\"", __func__,
+                   reason ?: "Gallium flush");
+   if (reason)
+      perf_debug(ctx, "Flushing everything due to: %s", reason);
 
    struct panfrost_batch *batch = panfrost_get_compute_batch(ctx);
    if (batch)

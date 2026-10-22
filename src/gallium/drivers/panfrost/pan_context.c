@@ -65,7 +65,7 @@ panfrost_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence,
    struct panfrost_device *dev = pan_device(pipe->screen);
 
    /* Submit all pending jobs */
-   panfrost_flush_all_batches(ctx, "Gallium flush");
+   panfrost_flush_all_batches(ctx, NULL);
 
    if (fence) {
       struct pipe_fence_handle *f = panfrost_fence_create(ctx);
