@@ -2492,9 +2492,15 @@ wsi_common_queue_present(const struct wsi_device *wsi,
             continue;
       } else {
          MESA_TRACE_SCOPE("throttle");
-         results[i] = wsi->WaitForFences(vk_device_to_handle(dev),
-                                         1, &swapchain->fences[image_index],
-                                         true, ~0ull);
+         /* Use the cheap GetFenceStatus to possibly avoid
+          * vk_device_check_status() */
+         results[i] = wsi->GetFenceStatus(vk_device_to_handle(dev),
+                                          swapchain->fences[image_index]);
+         if (results[i] == VK_NOT_READY) {
+            results[i] = wsi->WaitForFences(vk_device_to_handle(dev),
+                                            1, &swapchain->fences[image_index],
+                                            true, ~0ull);
+         }
          if (results[i] != VK_SUCCESS)
             continue;
 
