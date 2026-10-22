@@ -44,6 +44,7 @@
 #include "compiler/shader_enums.h"
 #include "pipe/p_screen.h"
 #include "pipe/p_state.h"
+#include "util/format/u_format.h"
 #include "cso_cache/cso_context.h"
 #include "nir.h"
 #include "nir/nir_lower_blend.h"
@@ -869,6 +870,23 @@ lvp_image_aspects_to_plane(ASSERTED const struct lvp_image *image,
    case VK_IMAGE_ASPECT_PLANE_2_BIT: return 2;
    default: return 0;
    }
+}
+
+/* return the pipe format for the aspect */
+static inline enum pipe_format
+lvp_image_aspect_format(enum pipe_format plane_format,
+                        VkImageAspectFlags aspects)
+{
+   if (!util_format_is_depth_or_stencil(plane_format))
+      return plane_format;
+
+   if (aspects == VK_IMAGE_ASPECT_DEPTH_BIT)
+      return util_format_get_depth_only(plane_format);
+
+   if (aspects == VK_IMAGE_ASPECT_STENCIL_BIT)
+      return PIPE_FORMAT_S8_UINT;
+
+   return plane_format;
 }
 
 void

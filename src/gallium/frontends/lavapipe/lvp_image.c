@@ -870,7 +870,9 @@ lvp_CopyMemoryToImageEXT(VkDevice _device, const VkCopyMemoryToImageInfoEXT *pCo
 
       unsigned stride = util_format_get_stride(image->planes[plane].bo->format, copy->memoryRowLength ? copy->memoryRowLength : box.width);
       unsigned layer_stride = util_format_get_2d_size(image->planes[plane].bo->format, stride, copy->memoryImageHeight ? copy->memoryImageHeight : box.height);
-      if (vk_format_is_depth_or_stencil(image->vk.format) && image->vk.aspects != aspects) {
+      enum pipe_format dst_format = image->planes[plane].bo->format;
+      enum pipe_format src_format = lvp_image_aspect_format(dst_format, aspects);
+      if (src_format != dst_format) {
          struct pipe_transfer *xfer;
          const uint8_t *src_data = copy->pHostPointer;
          uint8_t *dst_data = device->queue[0].ctx->texture_map(device->queue[0].ctx,
@@ -880,8 +882,6 @@ lvp_CopyMemoryToImageEXT(VkDevice _device, const VkCopyMemoryToImageInfoEXT *pCo
                                                       &box,
                                                       &xfer);
 
-         enum pipe_format dst_format = image->planes[plane].bo->format;
-         enum pipe_format src_format = aspects == VK_IMAGE_ASPECT_DEPTH_BIT ? util_format_get_depth_only(dst_format) : PIPE_FORMAT_S8_UINT;
          const struct vk_image_buffer_layout buffer_layout = vk_memory_to_image_copy_layout(&image->vk, copy);
          lvp_image_copy_depth_box(dst_data, dst_format,
                         xfer->stride,

@@ -2431,14 +2431,8 @@ static void handle_copy_image_to_buffer2(struct vk_cmd_queue_entry *cmd,
                                            &dst_t);
 
       enum pipe_format src_format = src_image->planes[plane].bo->format;
-      enum pipe_format dst_format = src_format;
-      if (util_format_is_depth_or_stencil(src_format)) {
-         if (region->imageSubresource.aspectMask == VK_IMAGE_ASPECT_DEPTH_BIT) {
-            dst_format = util_format_get_depth_only(src_format);
-         } else if (region->imageSubresource.aspectMask == VK_IMAGE_ASPECT_STENCIL_BIT) {
-            dst_format = PIPE_FORMAT_S8_UINT;
-         }
-      }
+      enum pipe_format dst_format =
+         lvp_image_aspect_format(src_format, region->imageSubresource.aspectMask);
 
       const struct vk_image_buffer_layout buffer_layout =
          vk_image_buffer_copy_layout(&src_image->vk, &copycmd->pRegions[i]);
@@ -2676,14 +2670,8 @@ static void handle_copy_buffer_to_image(struct vk_cmd_queue_entry *cmd,
                                            &dst_t);
 
       enum pipe_format dst_format = dst_image->planes[plane].bo->format;
-      enum pipe_format src_format = dst_format;
-      if (util_format_is_depth_or_stencil(dst_format)) {
-         if (region->imageSubresource.aspectMask == VK_IMAGE_ASPECT_DEPTH_BIT) {
-            src_format = util_format_get_depth_only(dst_image->planes[plane].bo->format);
-         } else if (region->imageSubresource.aspectMask == VK_IMAGE_ASPECT_STENCIL_BIT) {
-            src_format = PIPE_FORMAT_S8_UINT;
-         }
-      }
+      enum pipe_format src_format =
+         lvp_image_aspect_format(dst_format, region->imageSubresource.aspectMask);
 
       const struct vk_image_buffer_layout buffer_layout =
          vk_image_buffer_copy_layout(&dst_image->vk, &copycmd->pRegions[i]);
