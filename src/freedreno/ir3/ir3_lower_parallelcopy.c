@@ -265,6 +265,18 @@ entry_blocked(struct copy_entry *entry, struct copy_ctx *ctx)
 }
 
 static void
+mark_done(struct copy_entry *entry, struct copy_ctx *ctx)
+{
+   for (unsigned j = 0; j < copy_entry_size(entry); j++) {
+      if (!entry->src.flags)
+         ctx->physreg_use_count[entry->src.reg + j]--;
+      ctx->physreg_dst[entry->dst + j] = NULL;
+   }
+
+   entry->done = true;
+}
+
+static void
 split_32bit_copy(struct copy_ctx *ctx, struct copy_entry *entry)
 {
    assert(!entry->done);
@@ -326,14 +338,9 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
       for (unsigned i = 0; i < ctx->entry_count; i++) {
          struct copy_entry *entry = &ctx->entries[i];
          if (!entry->done && !entry_blocked(entry, ctx)) {
-            entry->done = true;
             progress = true;
             do_copy(compiler, instr, entry);
-            for (unsigned j = 0; j < copy_entry_size(entry); j++) {
-               if (!entry->src.flags)
-                  ctx->physreg_use_count[entry->src.reg + j]--;
-               ctx->physreg_dst[entry->dst + j] = NULL;
-            }
+            mark_done(entry, ctx);
          }
       }
 
