@@ -625,6 +625,12 @@ option(
 )
 
 option(
+  'libdeflate',
+  type : 'feature',
+  description : 'Use libdeflate for faster CRC32 checksums.'
+)
+
+option(
    'display-info',
    type : 'feature',
    description : 'Use libdisplay-info to build driver.'

@@ -303,6 +303,7 @@ subdir('format')
 files_mesa_util += files_mesa_format
 
 deps_for_libmesa_util = [
+  dep_libdeflate,
   dep_zlib,
   dep_clock,
   dep_thread,

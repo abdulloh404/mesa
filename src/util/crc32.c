@@ -33,12 +33,15 @@
  */
 
 
-#ifdef HAVE_ZLIB
+#ifdef HAVE_LIBDEFLATE
+#include <libdeflate.h>
+#elif defined(HAVE_ZLIB)
 #include <zlib.h>
 #endif
 #include "crc32.h"
 
 
+#ifndef HAVE_LIBDEFLATE
 static const uint32_t
 util_crc32_table[256] = {
    0x00000000, 0x77073096, 0xee0e612c, 0x990951ba,
@@ -106,7 +109,7 @@ util_crc32_table[256] = {
    0xb3667a2e, 0xc4614ab8, 0x5d681b02, 0x2a6f2b94,
    0xb40bbe37, 0xc30c8ea1, 0x5a05df1b, 0x2d02ef8d
 };
-
+#endif
 
 /**
  * @sa http://www.w3.org/TR/PNG/#D-CRCAppendix
@@ -114,6 +117,10 @@ util_crc32_table[256] = {
 uint32_t
 util_hash_crc32(const void *data, size_t size)
 {
+#ifdef HAVE_LIBDEFLATE
+   /* Mesa stores the CRC without the final complement. */
+   return ~libdeflate_crc32(0, data, size);
+#else
    const uint8_t *p = data;
    uint32_t crc = 0xffffffff;
 
@@ -131,4 +138,5 @@ util_hash_crc32(const void *data, size_t size)
       crc = util_crc32_table[(crc ^ *p++) & 0xff] ^ (crc >> 8);
 
    return crc;
+#endif
 }
