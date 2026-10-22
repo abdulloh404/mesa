@@ -845,10 +845,15 @@ v3d_resource_create_with_modifiers(struct pipe_screen *pscreen,
                 should_tile = false;
 #endif
 
-        /* If using the old-school SCANOUT flag, we don't know what the screen
-         * might support other than linear. Just force linear.
+        /* If using the old-school SCANOUT flag with no explicit modifier list,
+         * we don't know what the screen might support other than linear, so
+         * force linear. Likewise when allocating through renderonly, whose
+         * display side requires linear. When an explicit modifier list is
+         * provided (and we're not renderonly) it already reflects what the
+         * consumer supports, so honor it instead of overriding to linear.
          */
-        if (tmpl->bind & PIPE_BIND_SCANOUT)
+        if ((tmpl->bind & PIPE_BIND_SCANOUT) &&
+            (screen->ro || (count == 1 && modifiers[0] == DRM_FORMAT_MOD_INVALID)))
                 should_tile = false;
 
         /* No user-specified modifier; determine our own. */
