@@ -246,8 +246,8 @@ struct copy_ctx {
     */
    unsigned physreg_use_count[RA_MAX_FILE_SIZE];
 
-   /* For each physreg, the pending copy_entry that uses it as a dest. */
-   struct copy_entry *physreg_dst[RA_MAX_FILE_SIZE];
+   /* For each physreg, whether it is the dst of a pending copy_entry. */
+   bool physreg_dst[RA_MAX_FILE_SIZE];
 
    struct copy_entry entries[RA_MAX_FILE_SIZE];
    unsigned entry_count;
@@ -270,7 +270,7 @@ mark_done(struct copy_entry *entry, struct copy_ctx *ctx)
    for (unsigned j = 0; j < copy_entry_size(entry); j++) {
       if (!entry->src.flags)
          ctx->physreg_use_count[entry->src.reg + j]--;
-      ctx->physreg_dst[entry->dst + j] = NULL;
+      ctx->physreg_dst[entry->dst + j] = false;
    }
 
    entry->done = true;
@@ -318,7 +318,7 @@ _handle_copies(struct ir3_compiler *compiler, struct ir3_instruction *instr,
 
          /* Copies should not have overlapping destinations. */
          assert(!ctx->physreg_dst[entry->dst + j]);
-         ctx->physreg_dst[entry->dst + j] = entry;
+         ctx->physreg_dst[entry->dst + j] = true;
       }
    }
 
