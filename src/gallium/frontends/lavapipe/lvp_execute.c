@@ -2832,7 +2832,7 @@ static void handle_copy_image(struct vk_cmd_queue_entry *cmd,
             dst_data = llvmpipe_transfer_map_ms(state->drv_pctx,
                                                 dst_image->planes[dst_plane].bo,
                                                 region->dstSubresource.mipLevel,
-                                                PIPE_MAP_WRITE, s,
+                                                PIPE_MAP_READ | PIPE_MAP_WRITE, s,
                                                 &dst_box,
                                                 &dst_t);
             lvp_image_copy_depth_box(dst_data, dst_format,

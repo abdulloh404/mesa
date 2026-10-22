@@ -876,7 +876,7 @@ lvp_CopyMemoryToImageEXT(VkDevice _device, const VkCopyMemoryToImageInfoEXT *pCo
          uint8_t *dst_data = device->queue[0].ctx->texture_map(device->queue[0].ctx,
                                                       image->planes[plane].bo,
                                                       copy->imageSubresource.mipLevel,
-                                                      0,
+                                                      PIPE_MAP_READ | PIPE_MAP_WRITE,
                                                       &box,
                                                       &xfer);
 
