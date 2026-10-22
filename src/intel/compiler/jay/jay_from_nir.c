@@ -121,6 +121,7 @@ struct nir_to_jay_state {
    BITSET_WORD *zero_inactive;
 
    bool efficient_64bit;
+   bool converged_blocks_all_active;
 
    /* We cache ballot(true), ctz(ballot(true)), and 4*ctz(ballot(true)) within a
     * block. If we had competent backend CSE - or emitted uniformize in NIR and
@@ -311,6 +312,30 @@ jay_base_type_for_nir(nir_alu_type nir_type)
    default:             UNREACHABLE("invalid NIR type");
    }
    /* clang-format on */
+}
+
+/* Whether converged blocks are guaranteed to execute with all dispatch lanes
+ * active.
+ */
+static bool
+jay_nir_converged_blocks_all_active(nir_function_impl *impl,
+                                    unsigned dispatch_width)
+{
+   if (!impl->structured)
+      return false;
+
+   const nir_shader *nir = impl->function->shader;
+   unsigned local_size = nir_static_workgroup_size(nir);
+   if (nir->info.workgroup_size_variable || !local_size ||
+       local_size % dispatch_width)
+      return false;
+
+   /* Reconverged control flow does not restore lanes that exited earlier. */
+   nir_foreach_block(block, impl) {
+      if (nir_block_ends_in_return_or_halt(block))
+         return false;
+   }
+   return true;
 }
 
 static enum jay_file
@@ -2652,13 +2677,20 @@ jay_emit_dpas(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       const unsigned groups = b->shader->dispatch_width / native_width;
       assert(groups == 1 || groups == 2);
 
+      /* Only stage the result if there can be inactive lanes. */
+      const bool needs_tmp =
+         groups > 1 || intr->instr.block->divergent ||
+         !nj->converged_blocks_all_active;
+
       assert(A.file == UGPR);
       assert(dst.file == GPR && jay_num_values(dst) == rcount);
 
       jay_def tmp[2] = {};
 
       for (unsigned i = 0; i < groups; i++) {
-         tmp[i] = jay_alloc_def(b, UGPR, 32, rcount * native_width);
+         tmp[i] = needs_tmp ?
+                     jay_alloc_def(b, UGPR, 32, rcount * native_width) :
+                     dst;
 
          jay_def group_acc = gather_dpas_operand(b, acc, i);
          jay_def group_B = gather_dpas_operand(b, B, i);
@@ -2667,13 +2699,15 @@ jay_emit_dpas(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
                   acc_type, src_type)->saturate = saturate;
       }
 
-      jay_foreach_comp(dst, c) {
-         unsigned offs = c * native_width;
-         jay_def lo = jay_extract_range(tmp[0], offs, native_width);
-         jay_def hi =
-            groups == 1 ? jay_null() :
-                          jay_extract_range(tmp[1], offs, native_width);
-         jay_ZIP(b, jay_extract(dst, c), lo, hi, jay_null(), jay_null());
+      if (needs_tmp) {
+         jay_foreach_comp(dst, c) {
+            unsigned offs = c * native_width;
+            jay_def lo = jay_extract_range(tmp[0], offs, native_width);
+            jay_def hi =
+               groups == 1 ? jay_null() :
+                             jay_extract_range(tmp[1], offs, native_width);
+            jay_ZIP(b, jay_extract(dst, c), lo, hi, jay_null(), jay_null());
+         }
       }
    }
 
@@ -5370,6 +5404,8 @@ jay_from_nir_function(const struct intel_device_info *devinfo,
       .weight = 1.0,
       .devinfo = devinfo,
       .bld = (jay_builder){ .shader = s, .func = f },
+      .converged_blocks_all_active =
+         jay_nir_converged_blocks_all_active(impl, s->dispatch_width),
       .fs_per_primitive_offsets = fs_perprim->per_primitive_offsets
    };
 
