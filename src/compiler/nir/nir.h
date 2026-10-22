@@ -5699,7 +5699,8 @@ bool nir_propagate_invariant(nir_shader *shader, bool invariant_prim);
 
 void nir_lower_var_copy_instr(nir_intrinsic_instr *copy, nir_shader *shader);
 void nir_lower_deref_copy_instr(nir_builder *b,
-                                nir_intrinsic_instr *copy);
+                                nir_intrinsic_instr *copy,
+                                unsigned max_component_slots);
 bool nir_lower_var_copies(nir_shader *shader);
 
 bool nir_opt_memcpy(nir_shader *shader);

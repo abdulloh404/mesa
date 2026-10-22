@@ -561,7 +561,7 @@ lower_copies_to_load_store(struct deref_node *node,
    set_foreach(&node->copies, copy_entry) {
       nir_intrinsic_instr *copy = (void *)copy_entry->key;
 
-      nir_lower_deref_copy_instr(&b, copy);
+      nir_lower_deref_copy_instr(&b, copy, UINT_MAX);
 
       for (unsigned i = 0; i < 2; ++i) {
          nir_deref_instr *arg_deref = nir_src_as_deref(copy->src[i]);
