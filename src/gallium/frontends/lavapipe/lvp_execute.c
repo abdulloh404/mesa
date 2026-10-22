@@ -2732,34 +2732,6 @@ static void handle_copy_buffer_to_image(struct vk_cmd_queue_entry *cmd,
    }
 }
 
-static enum pipe_format
-find_depth_format(VkFormat format, VkImageAspectFlagBits aspect)
-{
-   if (aspect == VK_IMAGE_ASPECT_DEPTH_BIT) {
-      switch (format) {
-      case VK_FORMAT_D32_SFLOAT:
-      case VK_FORMAT_D32_SFLOAT_S8_UINT:
-      case VK_FORMAT_D24_UNORM_S8_UINT:
-         return PIPE_FORMAT_Z32_FLOAT;
-      case VK_FORMAT_D16_UNORM:
-      case VK_FORMAT_D16_UNORM_S8_UINT:
-         return PIPE_FORMAT_Z16_UNORM;
-      default:
-         UNREACHABLE("unsupported format/aspect combo");
-      }
-   }
-   assert(aspect == VK_IMAGE_ASPECT_STENCIL_BIT);
-   switch (format) {
-   case VK_FORMAT_D32_SFLOAT_S8_UINT:
-   case VK_FORMAT_D24_UNORM_S8_UINT:
-   case VK_FORMAT_D16_UNORM_S8_UINT:
-   case VK_FORMAT_S8_UINT:
-      return PIPE_FORMAT_S8_UINT;
-   default:
-      UNREACHABLE("unsupported format/aspect combo");
-   }
-}
-
 static void handle_copy_image(struct vk_cmd_queue_entry *cmd,
                               struct rendering_state *state)
 {
@@ -2799,14 +2771,33 @@ static void handle_copy_image(struct vk_cmd_queue_entry *cmd,
                       region->dstSubresource.baseArrayLayer;
       enum pipe_format src_format = src_image->planes[src_plane].bo->format,
                        dst_format = dst_image->planes[dst_plane].bo->format;
-      /* special-casing for maintenance8 zs<->color copies */
-      if (util_format_is_depth_or_stencil(src_format) !=
-          util_format_is_depth_or_stencil(dst_format) &&
-          util_format_get_blocksize(src_format) != util_format_get_blocksize(dst_format)) {
-         if (util_format_is_depth_or_stencil(src_image->planes[src_plane].bo->format))
-            dst_format = find_depth_format(src_image->vk.format, region->srcSubresource.aspectMask);
-         else
-            src_format = find_depth_format(dst_image->vk.format, region->dstSubresource.aspectMask);
+      /* the formats the selected aspects are copied as */
+      enum pipe_format src_asp_format = lvp_image_aspect_format(src_format, src_aspects);
+      enum pipe_format dst_asp_format = lvp_image_aspect_format(dst_format, dst_aspects);
+      bool src_zs = util_format_is_depth_or_stencil(src_format);
+      bool dst_zs = util_format_is_depth_or_stencil(dst_format);
+
+      enum pipe_format conv_src_format = src_format,
+                       conv_dst_format = dst_format;
+      if (src_zs && dst_zs) {
+         /* depth/stencil <-> depth/stencil: convert between the formats */
+      } else if (src_zs) {
+         /* extract the copied aspect into the color image */
+         conv_dst_format = src_asp_format;
+      } else if (dst_zs) {
+         /* repack the color data into the copied aspect */
+         conv_src_format = dst_asp_format;
+      }
+
+      /* any ds<->color or ds copy with an aspect/format change needs to use the ds paths. */
+      bool depth_copy = src_format != dst_format &&
+         ((src_zs && src_asp_format != src_format) ||
+          (dst_zs && dst_asp_format != dst_format) ||
+          (src_zs && dst_zs)) &&
+         /* the conversion must not change the texel size of either image */
+         util_format_get_blocksize(conv_src_format) == util_format_get_blocksize(src_format) &&
+         util_format_get_blocksize(conv_dst_format) == util_format_get_blocksize(dst_format);
+      if (depth_copy) {
          unsigned samples = util_res_sample_count(src_image->planes[src_plane].bo);
          for (unsigned s = 0; s < samples; s++) {
             struct pipe_transfer *src_t, *dst_t;
@@ -2823,13 +2814,13 @@ static void handle_copy_image(struct vk_cmd_queue_entry *cmd,
                                                 PIPE_MAP_READ | PIPE_MAP_WRITE, s,
                                                 &dst_box,
                                                 &dst_t);
-            lvp_image_copy_depth_box(dst_data, dst_format,
+            lvp_image_copy_depth_box(dst_data, conv_dst_format,
                            dst_t->stride, dst_t->layer_stride,
                            0, 0, 0,
                            region->extent.width,
                            region->extent.height,
                            dst_box.depth,
-                           src_data, src_format,
+                           src_data, conv_src_format,
                            src_t->stride, src_t->layer_stride,
                            0, 0, 0);
             state->drv_pctx->texture_unmap(state->drv_pctx, src_t);
