@@ -35,6 +35,8 @@ unsigned pan_query_core_id_range(const struct pan_kmod_dev_props *props);
 
 unsigned pan_query_perf_counter_per_block(const struct pan_kmod_dev_props *props);
 
+unsigned pan_query_perf_counter_size(const struct pan_kmod_dev_props *props);
+
 bool pan_query_afbc(const struct pan_kmod_dev_props *props);
 
 bool pan_query_afrc(const struct pan_kmod_dev_props *props);

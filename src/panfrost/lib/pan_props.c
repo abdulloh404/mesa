@@ -171,3 +171,9 @@ unsigned pan_query_perf_counter_per_block(const struct pan_kmod_dev_props *props
 {
    return pan_arch(props->gpu_id) <= 10 ? 64 : 128;
 }
+
+unsigned
+pan_query_perf_counter_size(const struct pan_kmod_dev_props *props)
+{
+   return pan_arch(props->gpu_id) < 10 ? sizeof(uint32_t) : sizeof(uint64_t);
+}

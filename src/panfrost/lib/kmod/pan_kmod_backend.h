@@ -337,7 +337,7 @@ pan_kmod_perf_sample_layout_add_section(
 {
    uint32_t counters_per_block = pan_query_perf_counter_per_block(&dev->props);
    uint32_t hw_blk_sz =
-      layout->hw_blk_header_sz + counters_per_block * sizeof(uint32_t);
+      layout->hw_blk_header_sz + counters_per_block * pan_query_perf_counter_size(&dev->props);
    uint32_t consolidated_blk_sz = counters_per_block * sizeof(uint64_t);
    struct pan_kmod_perf_sample_section *sections =
       (struct pan_kmod_perf_sample_section *)layout->sections;
@@ -366,7 +366,7 @@ pan_kmod_perf_sample_layout_add_shader_core_sections(
    uint64_t shader_present = dev->props.shader_present;
    uint32_t counters_per_block = pan_query_perf_counter_per_block(&dev->props);
    uint32_t hw_blk_sz =
-      layout->hw_blk_header_sz + counters_per_block * sizeof(uint32_t);
+      layout->hw_blk_header_sz + counters_per_block * pan_query_perf_counter_size(&dev->props);
 
    for (uint32_t phys_sc = 0, virt_sc = 0; phys_sc < 64; phys_sc++) {
       if (!(shader_present & BITFIELD64_BIT(phys_sc))) {
@@ -439,6 +439,52 @@ pan_kmod_perf_dumped_sample_cleanup(
 {
    if (dumped_sample->data)
       pan_kmod_dev_free(dev, dumped_sample->data);
+}
+
+static inline void
+pan_kmod_perf_consolidate_sample64(
+   struct pan_kmod_dev *dev, const struct pan_kmod_perf_sample_layout *layout,
+   void *hw_sample,
+   struct pan_kmod_perf_consolidated_sample *consolidated_sample)
+{
+   uint32_t counters_per_block = pan_query_perf_counter_per_block(&dev->props);
+
+   /* First we update the consolidated sample. */
+   for (uint32_t s = 0; s < layout->section_count; s++) {
+      const struct pan_kmod_perf_sample_section *section = &layout->sections[s];
+      uint64_t *out =
+         consolidated_sample->data + section->consolidated_sample_offset;
+      uint64_t *in = hw_sample + section->hw_sample_offset;
+      uint64_t gpu_ts = in[0] | (in[1] << 32);
+      uint32_t en_mask = in[2];
+
+      /* Update sample time span. */
+      if (en_mask && gpu_ts) {
+         if (!consolidated_sample->time_span.start_gpu_ts ||
+             consolidated_sample->time_span.start_gpu_ts > gpu_ts)
+            consolidated_sample->time_span.start_gpu_ts = gpu_ts;
+
+         if (consolidated_sample->time_span.end_gpu_ts < gpu_ts)
+            consolidated_sample->time_span.end_gpu_ts = gpu_ts;
+      }
+
+      /* Reset the TIMESTAMP to make sure we don't read stale data next time. */
+      in[0] = 0;
+      in[1] = 0;
+
+      /* Reset PERFCNT_EN to acknowledge the processining of this sample. */
+      in[2] = 0;
+
+      /* Accumulate all the counters starting at offset 4. */
+      for (uint32_t c = 4; c < counters_per_block; c += 4) {
+         if ((en_mask & BITFIELD_BIT(c / 4))) {
+            out[c] += in[c];
+            out[c + 1] += in[c + 1];
+            out[c + 2] += in[c + 2];
+            out[c + 3] += in[c + 3];
+         }
+      }
+   }
 }
 
 static inline void
