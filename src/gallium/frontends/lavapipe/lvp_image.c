@@ -975,11 +975,28 @@ lvp_CopyImageToMemoryEXT(VkDevice _device, const VkCopyImageToMemoryInfoEXT *pCo
       if (!data)
          return VK_ERROR_MEMORY_MAP_FAILED;
 
-      unsigned stride = util_format_get_stride(image->planes[plane].bo->format, copy->memoryRowLength ? copy->memoryRowLength : box.width);
-      unsigned layer_stride = util_format_get_2d_size(image->planes[plane].bo->format, stride, copy->memoryImageHeight ? copy->memoryImageHeight : box.height);
-      util_copy_box(copy->pHostPointer, image->planes[plane].bo->format, stride, layer_stride,
-                    /* offsets are all zero because texture_map handles the offset */
-                    0, 0, 0, box.width, box.height, box.depth, data, xfer->stride, xfer->layer_stride, 0, 0, 0);
+      enum pipe_format plane_format = image->planes[plane].bo->format;
+      enum pipe_format asp_format = lvp_image_aspect_format(plane_format, aspects);
+      if (asp_format != plane_format) {
+         /* copying a single depth/stencil aspect: the host memory is laid
+          * out as the aspect format, extract it from the packed texels */
+         const struct vk_image_buffer_layout layout =
+            vk_image_to_memory_copy_layout(&image->vk, copy);
+         lvp_image_copy_depth_box(copy->pHostPointer, asp_format,
+                                  layout.row_stride_B, layout.image_stride_B,
+                                  0, 0, 0,
+                                  copy->imageExtent.width,
+                                  copy->imageExtent.height,
+                                  box.depth,
+                                  data, plane_format,
+                                  xfer->stride, xfer->layer_stride, 0, 0, 0);
+      } else {
+         unsigned stride = util_format_get_stride(plane_format, copy->memoryRowLength ? copy->memoryRowLength : box.width);
+         unsigned layer_stride = util_format_get_2d_size(plane_format, stride, copy->memoryImageHeight ? copy->memoryImageHeight : box.height);
+         util_copy_box(copy->pHostPointer, plane_format, stride, layer_stride,
+                       /* offsets are all zero because texture_map handles the offset */
+                       0, 0, 0, box.width, box.height, box.depth, data, xfer->stride, xfer->layer_stride, 0, 0, 0);
+      }
       pipe_texture_unmap(device->queue[0].ctx, xfer);
    }
    return VK_SUCCESS;
