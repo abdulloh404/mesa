@@ -47,7 +47,9 @@ struct blorp_blit_prog_key
    /* Tiling properties of the original image and the surface state. */
    struct swiz_info {
       uint8_t samples;
+      uint8_t fmt_bpb;
       enum isl_msaa_layout layout;
+      enum isl_surf_dim dim;
       enum isl_tiling tiling;
    } src, dst, tex, rt;
 
@@ -447,97 +449,6 @@ blorp_blit_txf_ms_mcs(nir_builder *b, struct blorp_builder *bb, nir_def *pos)
    tex->sampler_dim = GLSL_SAMPLER_DIM_MS;
 
    return &tex->def;
-}
-
-/**
- * Emit code to compensate for the difference between Y and W tiling.
- *
- * This code modifies the X and Y coordinates according to the formula:
- *
- *   (X', Y', S') = detile(W-MAJOR, tile(Y-MAJOR, X, Y, S))
- *
- * (See blorp_build_nir_shader).
- */
-static inline nir_def *
-blorp_nir_retile_y_to_w(nir_builder *b, nir_def *pos)
-{
-   nir_def *x_Y = nir_channel(b, pos, 0);
-   nir_def *y_Y = nir_channel(b, pos, 1);
-   nir_def *z_Y = nir_channel(b, pos, 2);
-
-   /* Given X and Y coordinates that describe an address using Y tiling,
-    * translate to the X and Y coordinates that describe the same address
-    * using W tiling.
-    *
-    * If we break down the low order bits of X and Y, using a
-    * single letter to represent each low-order bit:
-    *
-    *   X = A << 7 | 0bBCDEFGH
-    *   Y = J << 5 | 0bKLMNP                                       (1)
-    *
-    * Then we can apply the Y tiling formula to see the memory offset being
-    * addressed:
-    *
-    *   offset = (J * tile_pitch + A) << 12 | 0bBCDKLMNPEFGH       (2)
-    *
-    * If we apply the W detiling formula to this memory location, that the
-    * corresponding X' and Y' coordinates are:
-    *
-    *   X' = A << 6 | 0bBCDPFH                                     (3)
-    *   Y' = J << 6 | 0bKLMNEG
-    *
-    * Combining (1) and (3), we see that to transform (X, Y) to (X', Y'),
-    * we need to make the following computation:
-    *
-    *   X' = (X & ~0b1011) >> 1 | (Y & 0b1) << 2 | X & 0b1         (4)
-    *   Y' = (Y & ~0b1) << 1 | (X & 0b1000) >> 2 | (X & 0b10) >> 1
-    */
-   nir_def *x_W = nir_imm_int(b, 0);
-   x_W = nir_mask_shift_or(b, x_W, x_Y, 0xfffffff4, -1);
-   x_W = nir_mask_shift_or(b, x_W, y_Y, 0x1, 2);
-   x_W = nir_mask_shift_or(b, x_W, x_Y, 0x1, 0);
-
-   nir_def *y_W = nir_imm_int(b, 0);
-   y_W = nir_mask_shift_or(b, y_W, y_Y, 0xfffffffe, 1);
-   y_W = nir_mask_shift_or(b, y_W, x_Y, 0x8, -2);
-   y_W = nir_mask_shift_or(b, y_W, x_Y, 0x2, -1);
-
-   return nir_vec4(b, x_W, y_W, z_Y, nir_imm_int(b, 0));
-}
-
-/**
- * Emit code to compensate for the difference between Y and W tiling.
- *
- * This code modifies the X and Y coordinates according to the formula:
- *
- *   (X', Y', S') = detile(Y-MAJOR, tile(W-MAJOR, X, Y, S))
- *
- * (See blorp_build_nir_shader).
- */
-static inline nir_def *
-blorp_nir_retile_w_to_y(nir_builder *b, nir_def *pos)
-{
-   nir_def *x_W = nir_channel(b, pos, 0);
-   nir_def *y_W = nir_channel(b, pos, 1);
-   nir_def *z_W = nir_channel(b, pos, 2);
-
-   /* Applying the same logic as above, but in reverse, we obtain the
-    * formulas:
-    *
-    * X' = (X & ~0b101) << 1 | (Y & 0b10) << 2 | (Y & 0b1) << 1 | X & 0b1
-    * Y' = (Y & ~0b11) >> 1 | (X & 0b100) >> 2
-    */
-   nir_def *x_Y = nir_imm_int(b, 0);
-   x_Y = nir_mask_shift_or(b, x_Y, x_W, 0xfffffffa, 1);
-   x_Y = nir_mask_shift_or(b, x_Y, y_W, 0x2, 2);
-   x_Y = nir_mask_shift_or(b, x_Y, y_W, 0x1, 1);
-   x_Y = nir_mask_shift_or(b, x_Y, x_W, 0x1, 0);
-
-   nir_def *y_Y = nir_imm_int(b, 0);
-   y_Y = nir_mask_shift_or(b, y_Y, y_W, 0xfffffffc, -1);
-   y_Y = nir_mask_shift_or(b, y_Y, x_W, 0x4, -2);
-
-   return nir_vec4(b, x_Y, y_Y, z_W, nir_imm_int(b, 0));
 }
 
 /**
@@ -1212,8 +1123,157 @@ store_swiz_info(struct swiz_info *info,
                 const struct isl_surf *surf)
 {
    info->samples = surf->samples;
+   info->fmt_bpb = isl_format_get_layout(surf->format)->bpb;
    info->layout = surf->msaa_layout;
+   info->dim = surf->dim;
    info->tiling = surf->tiling;
+}
+
+static void
+init_swiz_px(uint8_t dst[16],
+             const struct swiz_info *info,
+             uint32_t new_format_bpb)
+{
+   struct isl_tile_info tile_info;
+   isl_tiling_get_info(info->tiling, info->dim, info->layout,
+                       info->fmt_bpb, info->samples, &tile_info);
+
+   /* Initialize the swizzle to the fourth bit of the sample count in a 16x
+    * MSAA image. As asserted below, we don't support such images.
+    */
+   memset(dst, ISL_ADDR_SWIZ_S(3), 16);
+
+   const int fmt_bs_order = util_logbase2(new_format_bpb / 8);
+   for (int s = fmt_bs_order; s < tile_info.swiz_count; s++) {
+      uint8_t swiz = tile_info.swiz[s];
+      assert(swiz >= fmt_bs_order && swiz < ISL_ADDR_SWIZ_S(3));
+
+      if (ISL_ADDR_SWIZ_COMPONENT(swiz) == 0) {
+         /* Store the U components in terms of pixels rather than bytes. */
+         swiz -= fmt_bs_order;
+      }
+
+      dst[s - fmt_bs_order] = swiz;
+   }
+}
+
+/* Apply an ISL address swizzle to a vector, returning a scalar.
+ *
+ * The components of vec must not go past swiz_extent.
+ */
+static nir_def *
+apply_swizzle(nir_builder *b, uint8_t *swizzle, int swiz_count, int max_shift,
+              nir_def *vec, const isl_tile_extent *swiz_extent)
+{
+   nir_def *scalar = nir_imm_int(b, 0);
+
+   /* Populate the bits in the scalar with the bits from each channel which
+    * are shifted by the same amount.
+    */
+   for (int c = 0; c < vec->num_components; c++) {
+      for (int shl = -max_shift + 1; shl < max_shift; shl++) {
+
+         /* Create a mask of bits with the same shift amount. */
+         uint16_t mask = 0;
+         assert(max_shift <= sizeof(mask) * 8);
+         for (int s = 0; s < swiz_count; s++) {
+            if (c == ISL_ADDR_SWIZ_COMPONENT(swizzle[s])) {
+               int i = ISL_ADDR_SWIZ_INDEX(swizzle[s]);
+               if (shl == s - i) {
+                  mask |= 1 << i;
+               }
+            }
+         }
+
+         if (mask) {
+            nir_def *chan = nir_channel(b, vec, c);
+            /* As noted in the comment above this function, vec will not
+             * exceed the bounds of swiz_extent. So, we sign-extend the mask
+             * to allow for instruction compaction. This will simply bring in
+             * the upper zero bits for the bitwise operation. From the TGL
+             * PRM, "ImmValue2 Compact Instruction Field":
+             *
+             *    For signed integer types if bits [31:11] ([15:12] for 16b
+             *    type) are all zero's or all one's, then bits [11:0] can be
+             *    compacted as immediate value.
+             */
+            uint32_t extended_mask =
+               util_sign_extend(mask, swiz_extent->values[c]);
+            scalar = nir_mask_shift_or(b, scalar, chan, extended_mask, shl);
+         }
+      }
+   }
+
+   return scalar;
+}
+
+/* Given X, Y, and Z/S coordinates that describe an address using the tiling
+ * indicated by pos_swiz_info, translate to the X, Y, and Z/S coordinates that
+ * describe the same address using the tiling indicated by new_swiz_info.
+ */
+static inline nir_def *
+blorp_nir_retile(nir_builder *b, nir_def *pos,
+                 const struct swiz_info *pos_swiz_info,
+                 const struct swiz_info *new_swiz_info,
+                 uint32_t fmt_bpb)
+{
+   uint8_t pos_swizzle[16], new_swizzle[16];
+   init_swiz_px(pos_swizzle, pos_swiz_info, fmt_bpb);
+   init_swiz_px(new_swizzle, new_swiz_info, fmt_bpb);
+   if (!memcmp(pos_swizzle, new_swizzle, 16))
+      return pos;
+
+   /* Create coordinate swizzle elements with an invalid value. */
+   uint8_t coord_comp_swiz[4][14];
+   memset(coord_comp_swiz, ISL_ADDR_SWIZ_S(3), sizeof(coord_comp_swiz));
+
+   /* Populate the component swizzle indices which contribute to the intratile
+    * coordinates.
+    */
+   int coord_comp_indices[4] = {};
+   for (int s = 0; s < ARRAY_SIZE(new_swizzle); s++) {
+      const int i = ISL_ADDR_SWIZ_INDEX(new_swizzle[s]);
+      const int c = ISL_ADDR_SWIZ_COMPONENT(new_swizzle[s]);
+      assert(c < ARRAY_SIZE(coord_comp_swiz));
+      assert(i < ARRAY_SIZE(coord_comp_swiz[0]));
+      coord_comp_swiz[c][i] = pos_swizzle[s];
+      coord_comp_indices[c] += new_swizzle[s] < ISL_ADDR_SWIZ_S(3);
+   }
+
+   const isl_tile_extent pos_tl_constants_px =
+      isl_swizzle_get_tile_coefficients(pos_swizzle, 16, 1);
+   const isl_tile_extent new_tl_constants_px =
+      isl_swizzle_get_tile_coefficients(new_swizzle, 16, 1);
+
+   /* Populate the component swizzle indices which contribute to selecting the
+    * tile index.
+    */
+   for (int c = 0; c < 2; c++) {
+      const int max_dim =
+         MAX2(new_tl_constants_px.values[c], pos_tl_constants_px.values[c]);
+      for (int i = 0; i + max_dim < ARRAY_SIZE(coord_comp_swiz[0]); i++) {
+         coord_comp_swiz[c][i + new_tl_constants_px.values[c]] =
+            (c << 4) | (i + pos_tl_constants_px.values[c]);
+         coord_comp_indices[c]++;
+      }
+   }
+
+   /* apply_swizzle() expects an extent for the coordinates. Treat the 2D
+    * array as 1D to compute this.
+    */
+   const isl_tile_extent coord_extent =
+      isl_swizzle_get_tile_coefficients((uint8_t *)coord_comp_swiz,
+                                        sizeof(coord_comp_swiz), 1);
+
+   /* Create a new position vector by applying the coordinate component
+    * swizzles to the original position vector.
+    */
+   nir_def *new_pos[4];
+   for (int i = 0; i < ARRAY_SIZE(new_pos); i++) {
+      new_pos[i] = apply_swizzle(b, coord_comp_swiz[i], coord_comp_indices[i],
+                                 14, pos, &coord_extent);
+   }
+   return nir_vec(b, new_pos, ARRAY_SIZE(new_pos));
 }
 
 /**
@@ -1431,9 +1491,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
                                       key->rt.layout);
       /* Now (X, Y, S) = detile(rt_tiling, offset) */
       if (key->rt.tiling != key->dst.tiling) {
-         assert(key->rt.tiling == ISL_TILING_Y0);
-         assert(key->dst.tiling == ISL_TILING_W);
-         dst_pos = blorp_nir_retile_y_to_w(&b, dst_pos);
+         dst_pos = blorp_nir_retile(&b, dst_pos, &key->rt, &key->dst,
+                                    key->rt.fmt_bpb);
       }
       /* Now (X, Y, S) = detile(rt_tiling, offset) */
       dst_pos = blorp_nir_decode_msaa(&b, dst_pos, key->dst.samples,
@@ -1504,9 +1563,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
                                          key->src.layout);
          /* Now (X, Y, S) = detile(src_tiling, offset) */
          if (key->tex.tiling != key->src.tiling) {
-            assert(key->src.tiling == ISL_TILING_W);
-            assert(key->tex.tiling == ISL_TILING_Y0);
-            src_pos = blorp_nir_retile_w_to_y(&b, src_pos);
+            src_pos = blorp_nir_retile(&b, src_pos, &key->src, &key->tex,
+                                       key->tex.fmt_bpb);
          }
          /* Now (X, Y, S) = detile(tex_tiling, offset) */
          src_pos = blorp_nir_decode_msaa(&b, src_pos, key->tex.samples,
