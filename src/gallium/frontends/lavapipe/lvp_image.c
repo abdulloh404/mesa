@@ -1255,14 +1255,28 @@ copy_depth_rect(uint8_t * dst,
          abort();
       }
    } else if (dst_format == PIPE_FORMAT_Z24X8_UNORM) {
-      util_format_z24_unorm_s8_uint_unpack_z24(dst, dst_stride,
-                                               src, src_stride,
-                                               width, height);
+      if (src_format == PIPE_FORMAT_Z24_UNORM_S8_UINT) {
+         util_format_z24_unorm_s8_uint_unpack_z24(dst, dst_stride,
+                                                  src, src_stride,
+                                                  width, height);
+      } else if (src_format == PIPE_FORMAT_Z32_FLOAT) {
+         util_format_z24x8_unorm_pack_z_float(dst, dst_stride,
+                                              (const float *)src, src_stride,
+                                              width, height);
+      } else {
+         abort();
+      }
    } else if (dst_format == PIPE_FORMAT_Z32_FLOAT) {
       if (src_format == PIPE_FORMAT_Z32_FLOAT_S8X24_UINT) {
          util_format_z32_float_s8x24_uint_unpack_z_float((float *)dst, dst_stride,
                                                          src, src_stride,
                                                          width, height);
+      } else if (src_format == PIPE_FORMAT_Z24_UNORM_S8_UINT ||
+                 src_format == PIPE_FORMAT_Z24X8_UNORM) {
+         /* both formats store the depth in the low 24 bits of the texel */
+         util_format_z24_unorm_s8_uint_unpack_z_float((float *)dst, dst_stride,
+                                                      src, src_stride,
+                                                      width, height);
       } else {
          abort();
       }
@@ -1286,8 +1300,23 @@ copy_depth_rect(uint8_t * dst,
          util_format_z24_unorm_s8_uint_pack_z24(dst, dst_stride,
                                                 src, src_stride,
                                                 width, height);
+      else if (src_format == PIPE_FORMAT_Z32_FLOAT) {
+         /* convert float depth to unorm24, preserving the stencil bits */
+         uint32_t *tmp = malloc(width * height * sizeof(uint32_t));
+         if (!tmp)
+            return;
+         util_format_z24x8_unorm_pack_z_float((uint8_t *)tmp, width * sizeof(uint32_t),
+                                              (const float *)src, src_stride,
+                                              width, height);
+         util_format_z24_unorm_s8_uint_pack_z24(dst, dst_stride,
+                                                (const uint8_t *)tmp, width * sizeof(uint32_t),
+                                                width, height);
+         free(tmp);
+      }
       else
          abort();
+   } else {
+      abort();
    }
 }
 
