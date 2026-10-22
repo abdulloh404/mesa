@@ -744,7 +744,8 @@ panfrost_should_adapt_layout(struct pipe_screen *pscreen,
     * the conversion cost for mipmapped and 3D textures is bigger.
     */
    if (!(pres->base.bind & PIPE_BIND_SAMPLER_VIEW) || !panfrost_is_2d(pres) ||
-       pres->base.last_level != 0 || pres->base.nr_samples > 1)
+       pres->base.last_level != 0 || pres->base.nr_samples > 1 ||
+       (pan_device(pscreen)->debug & PAN_DBG_NO_ADAPTIVE))
       return false;
 
    /* Layouts are converted with a blit, which the format must allow as a
