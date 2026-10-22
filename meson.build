@@ -1789,6 +1789,14 @@ if host_machine.system() != 'windows'
   endif
 endif
 
+if cc.has_function('getexecpath', prefix: '#include <unistd.h>')
+   pre_args += '-DHAVE_GETEXECPATH'
+endif
+
+if cc.has_function('getprogname', prefix: '#include <stdlib.h>')
+   pre_args += '-DHAVE_GETPROGNAME'
+endif
+
 if cc.has_member('struct dirent', 'd_type', prefix: '''#include <sys/types.h>
    #include <dirent.h>''')
    pre_args += '-DHAVE_DIRENT_D_TYPE'

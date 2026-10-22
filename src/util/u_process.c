@@ -101,23 +101,6 @@ __getProgramName()
 {
    return strdup(program_invocation_short_name);
 }
-#elif defined(__FreeBSD__) || defined(__DragonFly__) || defined(__APPLE__) || DETECT_OS_ANDROID || defined(__NetBSD__)
-#if defined(__NetBSD__)
-#    include <sys/param.h>
-#endif
-#if defined(__NetBSD_Version__) && (__NetBSD_Version__ < 106000100)
-#define GET_PROGRAM_NAME_NOT_AVAILABLE
-#else /* !(defined(__NetBSD_Version__) && (__NetBSD_Version__ < 106000100)) */
-static char *
-__getProgramName()
-{
-   const char *program_name = getprogname();
-   if (program_name) {
-      return strdup(program_name);
-   }
-   return NULL;
-}
-#endif /* defined(__NetBSD_Version__) && (__NetBSD_Version__ < 106000100) */
 #elif defined(__sun)
 /* Solaris has getexecname() which returns the full path - return just
    the basename to match BSD getprogname() */
@@ -163,13 +146,23 @@ __getProgramName()
    get_image_info(B_CURRENT_TEAM, &info);
    return strdup(info.name);
 }
+#elif defined(HAVE_GETPROGNAME)
+static char *
+__getProgramName()
+{
+   const char *program_name = getprogname();
+   if (program_name) {
+      return strdup(program_name);
+   }
+   return NULL;
+}
 #else
 #define GET_PROGRAM_NAME_NOT_AVAILABLE
 #endif
 
 #if defined(GET_PROGRAM_NAME_NOT_AVAILABLE)
-#if defined(__OpenBSD__) || defined(__NetBSD__) || defined(__UCLIBC__) || DETECT_OS_ANDROID
-/* This is a hack. It's said to work on OpenBSD, NetBSD and GNU.
+#if defined(__UCLIBC__)
+/* This is a hack. It's said to work on GNU.
  * Rogelio M.Serrano Jr. reported it's also working with UCLIBC. It's
  * used as a last resort, if there is no documented facility available. */
 static char *
@@ -236,6 +229,10 @@ util_get_process_exec_path(char* process_path, size_t len)
    process_path[len - 1] = '\0';
 
    return len;
+#elif defined(HAVE_GETEXECPATH)
+   int result = getexecpath(process_path, len);
+
+   return (result == 0) ? strlen(process_path) : 0;
 #elif DETECT_OS_POSIX
    ssize_t r;
 
