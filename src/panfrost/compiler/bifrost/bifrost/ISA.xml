@@ -261,6 +261,33 @@
     </mod>
   </ins>
 
+  <!-- Scheduler lowered to *ATOM_POST.i64 dest0/+ATOM_CX dest1. -->
+  <!-- We can set message="none" here because ATOM_CX does not issue a message
+       when paired with ATOM_POST. -->
+  <ins name="ATOM_POST_CX.i64" pseudo="true" dests="2" message="none" unit="add">
+    <src start="0"/>
+    <src start="3"/>
+    <src start="6"/> <!-- ATOM_CX scr0 -->
+    <src start="9"/> <!-- ATOM_CX src1 -->
+    <mod name="atom_opc" start="12" size="4">
+      <opt>aaddu</opt>
+      <opt>aadds</opt>
+      <opt>aadd</opt>
+      <reserved/>
+      <reserved/>
+      <reserved/>
+      <reserved/>
+      <reserved/>
+      <opt>asmin</opt>
+      <opt>asmax</opt>
+      <opt>aumin</opt>
+      <opt>aumax</opt>
+      <opt>aand</opt>
+      <opt>aor</opt>
+      <opt>axor</opt>
+    </mod>
+  </ins>
+
   <ins name="ATOM_POST.i64" mask="0x7ffc00" exact="0x6ee000" unit="fma">
     <src start="0" mask="0xfb"/>
     <src start="3" mask="0xfb"/>
@@ -283,7 +310,34 @@
     </mod>
   </ins>
 
-  <ins name="ATOM_PRE.i64" mask="0x7fe000" exact="0x6ec000" unit="fma">
+  <!-- Scheduler lowered to *ATOM_PRE.i64/+ATOM_CX. -->
+  <!-- We can set message="none" here because ATOM_CX does not issue a message
+  when paired with ATOM_PRE. In fact, this is necessary for valid placement
+  of ATOM_PRE in the penultimate tuple of a clause. -->
+  <ins name="ATOM_PRE_CX.i64" pseudo="true" message="none" unit="add">
+    <src start="0"/>
+    <src start="3"/>
+    <src start="6"/>
+    <mod name="atom_opc" start="9" size="4">
+      <opt>aaddu</opt>
+      <opt>aadds</opt>
+      <opt>aadd</opt>
+      <reserved/>
+      <reserved/>
+      <reserved/>
+      <reserved/>
+      <reserved/>
+      <opt>asmin</opt>
+      <opt>asmax</opt>
+      <opt>aumin</opt>
+      <opt>aumax</opt>
+      <opt>aand</opt>
+      <opt>aor</opt>
+      <opt>axor</opt>
+    </mod>
+  </ins>
+
+  <ins name="ATOM_PRE.i64" mask="0x7fe000" exact="0x6ec000" dests="0" unit="fma">
     <src start="0" mask="0xfb"/>
     <src start="3" mask="0xfb"/>
     <src start="6"/>
@@ -8293,6 +8347,34 @@
   <ins name="ATOM_RETURN.i32" pseudo="true" staging="rw=sr_count" message="atomic" unit="add">
     <src start="0"/>
     <src start="3"/>
+    <mod name="atom_opc" start="9" size="5">
+      <reserved/>
+      <reserved/>
+      <opt>aadd</opt>
+      <reserved/>
+      <reserved/>
+      <reserved/>
+      <reserved/>
+      <reserved/>
+      <opt>asmin</opt>
+      <opt>asmax</opt>
+      <opt>aumin</opt>
+      <opt>aumax</opt>
+      <opt>aand</opt>
+      <opt>aor</opt>
+      <opt>axor</opt>
+      <opt>axchg</opt> <!-- For Valhall -->
+      <opt>acmpxchg</opt> <!-- For Valhall -->
+    </mod>
+    <!-- not actually encoded, but used for IR -->
+    <immediate name="sr_count" size="4" pseudo="true"/>
+  </ins>
+
+  <!-- Scheduler lowered to *ATOM_C_RETURN.i64/+ATOM_CX. -->
+  <ins name="ATOM_RETURN_CX.i64" pseudo="true" staging="rw=sr_count" message="atomic" unit="add">
+    <src start="0"/>
+    <src start="3"/>
+    <src start="6"/>
     <mod name="atom_opc" start="9" size="5">
       <reserved/>
       <reserved/>

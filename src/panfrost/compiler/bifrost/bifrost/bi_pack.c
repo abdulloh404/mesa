@@ -333,7 +333,14 @@ bi_pack_tuple(bi_clause *clause, bi_tuple *tuple, bi_tuple *prev,
          assert(add->src[0].type == BI_INDEX_REGISTER);
          clause->staging_register = add->src[0].value;
 
-         if (sr_write)
+         /* When paired with an ATOM_C* instruction, ATOM_CX can have a dest
+          * register that is within the set of staging registers but offset
+          * from the base staging register.
+          * When paired with ATOM_PRE.i64 or ATOM_POST.i64, ATOM_CX can have
+          * null passed for the base staging register and a non-null dest
+          * register.
+	  */
+         if (sr_write && add->op != BI_OPCODE_ATOM_CX)
             assert(bi_is_equiv(add->src[0], add->dest[0]));
       } else if (sr_write) {
          assert(add->dest[0].type == BI_INDEX_REGISTER);

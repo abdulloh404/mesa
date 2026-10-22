@@ -69,6 +69,8 @@ bi_count_read_registers(const bi_instr *ins, unsigned s)
    /* ATOM reads 1 but writes 2. Exception for ACMPXCHG */
    if (s == 0 && ins->op == BI_OPCODE_ATOM_RETURN_I32)
       return (ins->atom_opc == BI_ATOM_OPC_ACMPXCHG) ? 2 : 1;
+   else if (s == 0 && ins->op == BI_OPCODE_ATOM_RETURN_CX_I64)
+      return 1;
    else if (s == 0 && ins->op == BI_OPCODE_ATOM_RETURN_I64)
       return (ins->atom_opc == BI_ATOM_OPC_ACMPXCHG) ? 4 : 2;
    else if (s == 0 && bi_get_opcode_props(ins)->sr_read)
@@ -88,6 +90,8 @@ bi_count_write_registers(const bi_instr *ins, unsigned d)
 {
    if (d == 0 && bi_get_opcode_props(ins)->sr_write) {
       switch (ins->op) {
+      case BI_OPCODE_ATOM_CX:
+         return 1;
       case BI_OPCODE_TEXC:
       case BI_OPCODE_TEXC_DUAL:
          if (ins->sr_count_2)
@@ -116,7 +120,7 @@ bi_count_write_registers(const bi_instr *ins, unsigned d)
          return 1;
       case BI_OPCODE_ATOM_POST_I64:
          /* Reads 4 but writes 2 */
-         return 2;
+         return 1;
 
       case BI_OPCODE_ATOM1_RETURN_I32:
       case BI_OPCODE_ATOM1_RETURN_I64:
@@ -189,6 +193,8 @@ bi_side_effects(const bi_instr *I)
    switch (I->op) {
    case BI_OPCODE_DISCARD_F32:
    case BI_OPCODE_DISCARD_B32:
+   case BI_OPCODE_ATOM_C_RETURN_I64:
+   case BI_OPCODE_ATOM_PRE_CX_I64:
       return true;
    default:
       break;
