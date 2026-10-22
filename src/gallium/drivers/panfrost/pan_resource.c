@@ -2010,6 +2010,13 @@ pan_resource_modifier_adapt(struct panfrost_context *ctx,
       prsrc->adaptive_layout.nr_roundtrips++;
    }
 
+   if (prsrc->modifier != mod)
+      util_debug_message(&ctx->base.debug, PERF_INFO,
+                         "%s: rsrc=%p, roundtrips=%u, sz=%ux%u, mod=0x%"PRIx64", fmt=%s",
+                         str, prsrc, prsrc->adaptive_layout.nr_roundtrips,
+                         prsrc->base.width0, prsrc->base.height0, mod,
+                         util_format_short_name(prsrc->base.format));
+
    if (convert) {
       /* Conversions only happen from pan_resource_update(), where the
        * batches they queue don't count as accesses. */
