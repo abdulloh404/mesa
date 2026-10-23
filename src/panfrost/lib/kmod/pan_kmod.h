@@ -545,8 +545,8 @@ struct pan_kmod_ops {
    int (*perf_disable)(struct pan_kmod_perf_session *session);
 
    /* Sample perf counters. */
-   void (*perf_dump)(struct pan_kmod_perf_session *session,
-                     struct mali_perf_dump_info *info);
+   int (*perf_dump)(struct pan_kmod_perf_session *session,
+                    struct mali_perf_dump_info *info);
 
    /* Destroy a perf session. */
    void (*perf_destroy)(struct pan_kmod_perf_session *session);
@@ -1025,11 +1025,11 @@ pan_kmod_perf_disable(struct pan_kmod_perf_session *session)
    return session->dev->ops->perf_disable(session);
 }
 
-static inline void
+static inline int
 pan_kmod_perf_dump(struct pan_kmod_perf_session *session,
                    struct mali_perf_dump_info *info)
 {
-   session->dev->ops->perf_dump(session, info);
+   return session->dev->ops->perf_dump(session, info);
 }
 
 static inline void

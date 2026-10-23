@@ -133,6 +133,5 @@ pan_perf_disable(struct pan_perf *perf)
 int
 pan_perf_dump(struct pan_perf *perf)
 {
-   pan_kmod_perf_dump(perf->session, &perf->dump_info);
-   return 0;
+   return pan_kmod_perf_dump(perf->session, &perf->dump_info);
 }

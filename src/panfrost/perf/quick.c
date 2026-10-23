@@ -38,7 +38,9 @@ main(void)
 
    sleep(1);
 
-   pan_perf_dump(perf);
+   ret = pan_perf_dump(perf);
+   if (ret)
+      fprintf(stderr, "pan_perf_dump failed: %d\n", ret);
 
    for (const struct mali_perf_counter *ctr = perf->info->counters; ctr->name;
         ctr++) {
