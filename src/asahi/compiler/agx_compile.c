@@ -3590,6 +3590,10 @@ agx_preprocess_nir(nir_shader *nir)
    if (!nir)
       return;
 
+   nir_lower_constant_to_temp(nir);
+   NIR_PASS(_, nir, nir_lower_variable_initializers,
+            nir_var_shader_temp | nir_var_function_temp);
+
    NIR_PASS(_, nir, nir_lower_vars_to_ssa);
 
    /* Lower large arrays to scratch and small arrays to csel */

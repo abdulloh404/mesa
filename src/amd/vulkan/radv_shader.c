@@ -891,6 +891,10 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
     */
    NIR_PASS(_, nir, nir_opt_large_constants, glsl_get_natural_size_align_bytes, 16);
 
+   nir_lower_constant_to_temp(nir);
+   NIR_PASS(_, nir, nir_lower_variable_initializers,
+            nir_var_shader_temp | nir_var_function_temp);
+
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_global | nir_var_mem_constant, nir_address_format_64bit_global);
 
    /* Lower primitive shading rate to match HW requirements. */

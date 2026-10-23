@@ -423,6 +423,10 @@ nvk_lower_nir(struct nvk_device *dev, nir_shader *nir,
       };
    }
 
+   nir_lower_constant_to_temp(nir);
+   NIR_PASS(_, nir, nir_lower_variable_initializers,
+            nir_var_shader_temp | nir_var_function_temp);
+
    NIR_PASS(_, nir, nir_lower_load_const_to_scalar);
 
    nir_opt_access_options opt_access_options = {

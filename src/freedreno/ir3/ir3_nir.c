@@ -1576,6 +1576,11 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
     */
    progress |= OPT(s, nir_opt_large_constants, glsl_get_vec4_size_align_bytes,
                    32 /* bytes */);
+
+   nir_lower_constant_to_temp(s);
+   progress |= OPT(s, nir_lower_variable_initializers,
+                   nir_var_shader_temp | nir_var_function_temp);
+
    progress |= OPT(s, ir3_nir_lower_load_constant, so);
 
    /* Lower large temporaries to scratch, which in Qualcomm terms is private

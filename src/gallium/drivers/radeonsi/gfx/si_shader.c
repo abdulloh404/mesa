@@ -949,6 +949,10 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
     */
    NIR_PASS(progress, nir, nir_opt_large_constants, glsl_get_natural_size_align_bytes, 16);
 
+   nir_lower_constant_to_temp(nir);
+   NIR_PASS(progress, nir, nir_lower_variable_initializers,
+            nir_var_shader_temp | nir_var_function_temp);
+
    /* Lower all other indirect indexing to if-else ladders or scratch. */
    progress |= ac_nir_lower_indirect_derefs(nir);
 

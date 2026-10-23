@@ -657,6 +657,12 @@ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 
    NIR_PASS(_, nir, pco_nir_lower_subgroups);
 
+   nir_lower_constant_to_temp(nir);
+   NIR_PASS(_,
+            nir,
+            nir_lower_variable_initializers,
+            nir_var_shader_temp | nir_var_function_temp);
+
    NIR_PASS(_,
             nir,
             nir_lower_io_vars_to_temporaries,

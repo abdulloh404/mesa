@@ -2712,6 +2712,10 @@ brw_preprocess_nir(const struct brw_compiler *compiler, nir_shader *nir,
     */
    OPT(nir_opt_large_constants, NULL, 32);
 
+   nir_lower_constant_to_temp(nir);
+   NIR_PASS(_, nir, nir_lower_variable_initializers,
+            nir_var_shader_temp | nir_var_function_temp);
+
    OPT(nir_lower_load_const_to_scalar);
 
    OPT(nir_lower_system_values);

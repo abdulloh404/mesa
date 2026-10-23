@@ -323,6 +323,8 @@ _mesa_spirv_to_nir(struct gl_context *ctx,
    /* Pick off the single entrypoint that we want */
    nir_remove_non_entrypoints(nir);
 
+   nir_lower_constant_to_temp(nir);
+
    /* Now that we've deleted all but the main function, we can go ahead and
     * lower the rest of the constant initializers.  We do this here so that
     * nir_remove_dead_variables and split_per_member_structs below see the
