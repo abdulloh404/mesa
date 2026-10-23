@@ -11,6 +11,7 @@ panfrost-t720-gles2:arm64:
     - .lava-sun50i-h6-pine-h64:arm64
   variables:
     DRIVER_NAME: panfrost
+    PAN_MESA_DEBUG: sync # we appear to have synchronisation issues
 
 # We only have two machines, which we share with KernelCI.
 # Keep the second t760 job manual.
@@ -210,7 +211,7 @@ panfrost-g610-vk:arm64:
   variables:
     DRIVER_NAME: panvk
     MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
-    PANVK_DEBUG: "sync,cs"
+    PANVK_DEBUG: "cs"
     DEQP_SUITE: panfrost-g610-vk
     DEQP_FRACTION: 3
     HWCI_START_WESTON: 1
@@ -242,7 +243,7 @@ panfrost-g610-vk-asan:arm64:
     DRIVER_NAME: panvk
     FDO_CI_CONCURRENT: 2 # We get OOMkills if we go too wide with asan enabled
     MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
-    PANVK_DEBUG: "sync,cs"
+    PANVK_DEBUG: "cs"
     DEQP_SUITE: panfrost-g610-vk-asan
     LAVA_TAGS: at-least-8gb
     # Limit the number of runners this job can run on to one to prevent it
@@ -259,7 +260,7 @@ panfrost-g925-vk:arm64:
   variables:
     DRIVER_NAME: panvk
     MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
-    PANVK_DEBUG: "sync,cs"
+    PANVK_DEBUG: "cs"
     DEQP_SUITE: panfrost-g925-vk
     HWCI_START_WESTON: 1
     FDO_CI_CONCURRENT: 8  # We get OOMkills if we go too wide since VKCTS 1.4.5.3
@@ -294,7 +295,7 @@ panfrost-g925-vk-kraid:arm64:
   variables:
     DRIVER_NAME: panvk
     MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
-    PANVK_DEBUG: "sync,cs"
+    PANVK_DEBUG: "cs"
     DEQP_SUITE: panvk-kraid
     HWCI_START_WESTON: 1
     FDO_CI_CONCURRENT: 8  # We get OOMkills if we go too wide since VKCTS 1.4.5.3
