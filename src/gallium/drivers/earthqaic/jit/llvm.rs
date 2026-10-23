@@ -3,16 +3,107 @@
  * SPDX-License-Identifier: MIT
  */
 
+use std::ffi::{c_char, CStr};
+use std::ptr;
+use std::sync::Once;
+
 use llvm_sys::core::{
     LLVMContextCreate, LLVMContextDispose, LLVMCreateBuilderInContext, LLVMDisposeBuilder,
-    LLVMDisposeModule,
+    LLVMDisposeMessage, LLVMDisposeModule, LLVMSetTarget,
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMModuleRef};
+use llvm_sys::target::{
+    LLVMInitializeHexagonAsmPrinter, LLVMInitializeHexagonTarget, LLVMInitializeHexagonTargetInfo,
+    LLVMInitializeHexagonTargetMC,
+};
+use llvm_sys::target_machine::{
+    LLVMCodeGenOptLevel, LLVMCodeModel, LLVMCreateTargetMachine, LLVMDisposeTargetMachine,
+    LLVMGetTargetFromTriple, LLVMRelocMode, LLVMTargetMachineRef,
+};
 
 use crate::earthqaic_compute::EarthqaicComputeShader;
 use crate::earthqaic_ml::EarthqaicMLSubgraph;
+use crate::jit::error::JitError;
 use crate::jit::nir::lower_nir;
 use crate::jit::subgraph_llvm::lower_subgraph;
+
+const HEXAGON_TRIPLE: &[u8] = b"hexagon\0";
+const HEXAGON_ISA: &[u8] = b"hexagonv68\0";
+const HEXAGON_FEATURES: &[u8] = b"+hvxv68,+hvx-ieee-fp\0";
+
+pub(super) unsafe fn llvm_error_message(error: *mut c_char, fallback: &str) -> String {
+    if error.is_null() {
+        return fallback.to_string();
+    }
+
+    let message = unsafe { CStr::from_ptr(error) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { LLVMDisposeMessage(error) };
+    message
+}
+
+pub(super) struct LlvmTargetMachine(LLVMTargetMachineRef);
+
+impl LlvmTargetMachine {
+    pub(super) fn new() -> Result<Self, JitError> {
+        static INITIALIZE_HEXAGON: Once = Once::new();
+        INITIALIZE_HEXAGON.call_once(|| unsafe {
+            LLVMInitializeHexagonTargetInfo();
+            LLVMInitializeHexagonTarget();
+            LLVMInitializeHexagonTargetMC();
+            LLVMInitializeHexagonAsmPrinter();
+        });
+
+        let mut target = ptr::null_mut();
+        let mut error = ptr::null_mut();
+        let get_target = unsafe {
+            LLVMGetTargetFromTriple(
+                HEXAGON_TRIPLE.as_ptr() as *const c_char,
+                &mut target,
+                &mut error,
+            )
+        };
+        if get_target != 0 {
+            return Err(JitError::CompileError(unsafe {
+                llvm_error_message(error, "Failed to get Hexagon LLVM target")
+            }));
+        }
+
+        let target_machine = unsafe {
+            LLVMCreateTargetMachine(
+                target,
+                HEXAGON_TRIPLE.as_ptr() as *const c_char,
+                HEXAGON_ISA.as_ptr() as *const c_char,
+                HEXAGON_FEATURES.as_ptr() as *const c_char,
+                LLVMCodeGenOptLevel::LLVMCodeGenLevelDefault,
+                LLVMRelocMode::LLVMRelocPIC,
+                LLVMCodeModel::LLVMCodeModelDefault,
+            )
+        };
+        if target_machine.is_null() {
+            return Err(JitError::CompileError(
+                "Failed to create Hexagon LLVM target machine".to_string(),
+            ));
+        }
+
+        Ok(Self(target_machine))
+    }
+
+    pub(super) fn raw(&self) -> LLVMTargetMachineRef {
+        self.0
+    }
+
+    pub(super) unsafe fn set_module_target(&self, module: LLVMModuleRef) {
+        LLVMSetTarget(module, HEXAGON_TRIPLE.as_ptr() as *const c_char);
+    }
+}
+
+impl Drop for LlvmTargetMachine {
+    fn drop(&mut self) {
+        unsafe { LLVMDisposeTargetMachine(self.0) };
+    }
+}
 
 pub(super) struct LlvmContext(LLVMContextRef);
 
