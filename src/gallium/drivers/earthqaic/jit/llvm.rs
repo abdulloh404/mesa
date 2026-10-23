@@ -13,12 +13,13 @@ use llvm_sys::core::{
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMModuleRef};
 use llvm_sys::target::{
-    LLVMInitializeHexagonAsmPrinter, LLVMInitializeHexagonTarget, LLVMInitializeHexagonTargetInfo,
-    LLVMInitializeHexagonTargetMC,
+    LLVMDisposeTargetData, LLVMInitializeHexagonAsmPrinter, LLVMInitializeHexagonTarget,
+    LLVMInitializeHexagonTargetInfo, LLVMInitializeHexagonTargetMC, LLVMSetModuleDataLayout,
+    LLVMTargetDataRef,
 };
 use llvm_sys::target_machine::{
-    LLVMCodeGenOptLevel, LLVMCodeModel, LLVMCreateTargetMachine, LLVMDisposeTargetMachine,
-    LLVMGetTargetFromTriple, LLVMRelocMode, LLVMTargetMachineRef,
+    LLVMCodeGenOptLevel, LLVMCodeModel, LLVMCreateTargetDataLayout, LLVMCreateTargetMachine,
+    LLVMDisposeTargetMachine, LLVMGetTargetFromTriple, LLVMRelocMode, LLVMTargetMachineRef,
 };
 
 use crate::earthqaic_compute::EarthqaicComputeShader;
@@ -102,6 +103,31 @@ impl LlvmTargetMachine {
 impl Drop for LlvmTargetMachine {
     fn drop(&mut self) {
         unsafe { LLVMDisposeTargetMachine(self.0) };
+    }
+}
+
+pub(super) struct LlvmTargetData(LLVMTargetDataRef);
+
+impl LlvmTargetData {
+    pub(super) fn new(target_machine: &LlvmTargetMachine) -> Result<Self, JitError> {
+        let target_data = unsafe { LLVMCreateTargetDataLayout(target_machine.raw()) };
+        if target_data.is_null() {
+            return Err(JitError::CompileError(
+                "Failed to create Hexagon LLVM target data".to_string(),
+            ));
+        }
+
+        Ok(Self(target_data))
+    }
+
+    pub(super) unsafe fn set_module_layout(&self, module: LLVMModuleRef) {
+        unsafe { LLVMSetModuleDataLayout(module, self.0) };
+    }
+}
+
+impl Drop for LlvmTargetData {
+    fn drop(&mut self) {
+        unsafe { LLVMDisposeTargetData(self.0) };
     }
 }
 
