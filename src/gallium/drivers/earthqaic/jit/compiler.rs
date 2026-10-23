@@ -67,7 +67,6 @@ unsafe fn build_llvm_for_hexagon(
     obj_file: &str,
 ) -> Result<(), JitError> {
     let mut error = std::ptr::null_mut();
-    unsafe { target_machine.set_module_target(module) };
 
     // Emit object
     let output_file = CString::new(obj_file).expect("object output path contains a NUL byte");

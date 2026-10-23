@@ -18,7 +18,7 @@ pub unsafe fn lower_subgraph(
 ) -> LLVMModuleRef {
     let module_name = CString::new("teflon_subgraph").unwrap();
     let context_ref = context.raw();
-    let module = LLVMModuleCreateWithNameInContext(module_name.as_ptr(), context_ref);
+    let module = context.create_module(&module_name);
     let llvm_builder = LlvmBuilder::new(context);
     let builder = llvm_builder.raw();
 

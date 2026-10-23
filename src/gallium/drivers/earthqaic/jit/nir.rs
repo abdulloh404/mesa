@@ -910,7 +910,7 @@ pub unsafe fn lower_nir(context: &LlvmContext, nir: *mut nir_shader) -> LLVMModu
         CString::new(CStr::from_ptr(entry_name_ptr).to_bytes()).unwrap()
     };
     let context_ref = context.raw();
-    let module = LLVMModuleCreateWithNameInContext(module_name.as_ptr(), context_ref);
+    let module = context.create_module(&module_name);
     let llvm_builder = LlvmBuilder::new(context);
     let builder = llvm_builder.raw();
     let mut build_context = BuildContext {

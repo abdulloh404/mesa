@@ -9,7 +9,7 @@ use std::sync::Once;
 
 use llvm_sys::core::{
     LLVMContextCreate, LLVMContextDispose, LLVMCreateBuilderInContext, LLVMDisposeBuilder,
-    LLVMDisposeMessage, LLVMDisposeModule, LLVMSetTarget,
+    LLVMDisposeMessage, LLVMDisposeModule, LLVMModuleCreateWithNameInContext, LLVMSetTarget,
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMModuleRef};
 use llvm_sys::target::{
@@ -133,12 +133,14 @@ impl Drop for LlvmTargetData {
 
 pub(super) struct LlvmContext {
     raw: LLVMContextRef,
+    target_data: LlvmTargetData,
     target_machine: LlvmTargetMachine,
 }
 
 impl LlvmContext {
     pub(super) fn new() -> Result<Self, JitError> {
         let target_machine = LlvmTargetMachine::new()?;
+        let target_data = LlvmTargetData::new(&target_machine)?;
         let raw = unsafe { LLVMContextCreate() };
         if raw.is_null() {
             return Err(JitError::CompileError(
@@ -148,6 +150,7 @@ impl LlvmContext {
 
         Ok(Self {
             raw,
+            target_data,
             target_machine,
         })
     }
@@ -158,6 +161,13 @@ impl LlvmContext {
 
     pub(super) fn target_machine(&self) -> &LlvmTargetMachine {
         &self.target_machine
+    }
+
+    pub(super) fn create_module(&self, name: &CStr) -> LLVMModuleRef {
+        let module = unsafe { LLVMModuleCreateWithNameInContext(name.as_ptr(), self.raw) };
+        unsafe { self.target_machine.set_module_target(module) };
+        unsafe { self.target_data.set_module_layout(module) };
+        module
     }
 
     pub(super) fn create_subgraph_module(&self, subgraph: &EarthqaicMLSubgraph) -> LlvmModule<'_> {
