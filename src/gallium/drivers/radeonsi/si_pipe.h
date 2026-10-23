@@ -403,6 +403,9 @@ struct si_zs_surface_info {
    struct ac_ds_surface ds;
 
    uint8_t db_format_index : 3;
+
+   /* GFX13: cap DB_RENDER_CONTROL.MAX_ALLOWED_TILES_IN_WAVE for this depth surface. */
+   bool gfx13_force_max_allowed_tiles_in_wave;
 };
 
 struct si_mmio_counter {

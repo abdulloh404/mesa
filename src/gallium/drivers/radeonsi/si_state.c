@@ -1752,6 +1752,11 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
    if (sctx->gfx_level >= GFX13) {
       db_render_control |= S_028000_DEPTH_CLEAR_ENABLE(sctx->db_depth_clear) |
                            S_028000_STENCIL_CLEAR_ENABLE(sctx->db_stencil_clear);
+
+      /* GFX13 requires MAX_ALLOWED_TILES_IN_WAVE as 13 for Z32+S8 with 8xAA. */
+      if (sctx->framebuffer.state.zsbuf.texture &&
+          sctx->framebuffer.zs.gfx13_force_max_allowed_tiles_in_wave)
+         db_render_control |= S_028000_MAX_ALLOWED_TILES_IN_WAVE(13);
    } else if (sctx->gfx_level >= GFX12) {
       assert(!sctx->dbcb_depth_copy_enabled && !sctx->dbcb_stencil_copy_enabled);
       assert(!sctx->db_flush_depth_inplace && !sctx->db_flush_stencil_inplace);
@@ -2463,6 +2468,12 @@ static void si_init_depth_surface(struct si_context *sctx)
    };
 
    ac_init_ds_surface(&sctx->screen->info, &ds_state, &zs->ds);
+
+   /* GFX13 requires MAX_ALLOWED_TILES_IN_WAVE as 13 for Z32+S8 with 8xAA. */
+   zs->gfx13_force_max_allowed_tiles_in_wave = sctx->gfx_level >= GFX13 &&
+                                      ds_state.num_samples == 8 &&
+                                      format == V_028040_Z_32_FLOAT &&
+                                      tex->surface.has_stencil;
 }
 
 static void si_dec_framebuffer_counters(const struct pipe_framebuffer_state *state)
@@ -2520,6 +2531,8 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
       ((struct si_texture *)sctx->framebuffer.state.zsbuf.texture)->surface.has_stencil;
    uint8_t old_db_format_index = old_has_zsbuf ? sctx->framebuffer.zs.db_format_index : -1;
    bool old_gfx12_has_hiz = sctx->framebuffer.gfx12_has_hiz;
+   bool old_max_tiles_in_wave =
+      old_has_zsbuf && sctx->framebuffer.zs.gfx13_force_max_allowed_tiles_in_wave;
    int i;
 
    /* Reject zero-sized framebuffers due to a hw bug on GFX6 that occurs
@@ -2720,6 +2733,10 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
       si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
       si_mark_atom_dirty(sctx, &sctx->atoms.s.sample_locations);
    }
+
+   if ((!!sctx->framebuffer.state.zsbuf.texture &&
+        sctx->framebuffer.zs.gfx13_force_max_allowed_tiles_in_wave) != old_max_tiles_in_wave)
+      si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
 
    si_ps_key_update_framebuffer(sctx);
    si_ps_key_update_framebuffer_blend_dsa_rasterizer(sctx);
