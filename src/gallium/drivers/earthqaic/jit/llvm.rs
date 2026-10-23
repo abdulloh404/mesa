@@ -131,15 +131,33 @@ impl Drop for LlvmTargetData {
     }
 }
 
-pub(super) struct LlvmContext(LLVMContextRef);
+pub(super) struct LlvmContext {
+    raw: LLVMContextRef,
+    target_machine: LlvmTargetMachine,
+}
 
 impl LlvmContext {
-    pub(super) fn new() -> Self {
-        Self(unsafe { LLVMContextCreate() })
+    pub(super) fn new() -> Result<Self, JitError> {
+        let target_machine = LlvmTargetMachine::new()?;
+        let raw = unsafe { LLVMContextCreate() };
+        if raw.is_null() {
+            return Err(JitError::CompileError(
+                "Failed to create LLVM context".to_string(),
+            ));
+        }
+
+        Ok(Self {
+            raw,
+            target_machine,
+        })
     }
 
     pub(super) fn raw(&self) -> LLVMContextRef {
-        self.0
+        self.raw
+    }
+
+    pub(super) fn target_machine(&self) -> &LlvmTargetMachine {
+        &self.target_machine
     }
 
     pub(super) fn create_subgraph_module(&self, subgraph: &EarthqaicMLSubgraph) -> LlvmModule<'_> {
@@ -156,7 +174,7 @@ impl LlvmContext {
 
 impl Drop for LlvmContext {
     fn drop(&mut self) {
-        unsafe { LLVMContextDispose(self.0) };
+        unsafe { LLVMContextDispose(self.raw) };
     }
 }
 
@@ -199,6 +217,10 @@ impl<'context> LlvmModule<'context> {
 
     pub(super) fn raw(&self) -> LLVMModuleRef {
         self.raw
+    }
+
+    pub(super) fn target_machine(&self) -> &LlvmTargetMachine {
+        self._context.target_machine()
     }
 }
 

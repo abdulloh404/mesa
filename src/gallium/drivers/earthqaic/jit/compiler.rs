@@ -61,8 +61,11 @@ pub fn link_to_so(objs: &[&str], shared: &str) -> Result<(), JitError> {
     Ok(())
 }
 
-unsafe fn build_llvm_for_hexagon(module: LLVMModuleRef, obj_file: &str) -> Result<(), JitError> {
-    let target_machine = LlvmTargetMachine::new()?;
+unsafe fn build_llvm_for_hexagon(
+    module: LLVMModuleRef,
+    target_machine: &LlvmTargetMachine,
+    obj_file: &str,
+) -> Result<(), JitError> {
     let mut error = std::ptr::null_mut();
     unsafe { target_machine.set_module_target(module) };
 
@@ -151,6 +154,7 @@ fn make_temp_file(suffix: &str) -> Result<TempFile, JitError> {
 impl LlvmModule<'_> {
     fn build_and_link(self, extra_objs: &[String]) -> Result<(Vec<u8>, String), JitError> {
         let module_ref = self.raw();
+        let target_machine = self.target_machine();
         let mut verify_error = ptr::null_mut();
         let verify = unsafe {
             LLVMVerifyModule(
@@ -168,7 +172,7 @@ impl LlvmModule<'_> {
             Ok(file) => file,
             Err(e) => return Err(e),
         };
-        unsafe { build_llvm_for_hexagon(module_ref, &o_file.path) }?;
+        unsafe { build_llvm_for_hexagon(module_ref, target_machine, &o_file.path) }?;
 
         let so_file = make_temp_file(".so")?;
         let exe_name = std::path::Path::new(&so_file.path)
@@ -195,13 +199,13 @@ impl LlvmModule<'_> {
 pub fn compile_subgraph(subgraph: &EarthqaicMLSubgraph) -> Result<(Vec<u8>, String), JitError> {
     let tfl_ops_file = format!("{}/tensor_ops.o", driver_dir());
     let hexagon_lib_file = format!("{}/libhexagon.a", driver_dir());
-    let context = LlvmContext::new();
+    let context = LlvmContext::new()?;
     let module = context.create_subgraph_module(subgraph);
     module.build_and_link(&[tfl_ops_file, hexagon_lib_file])
 }
 
 pub fn compile_nir(shader: &EarthqaicComputeShader) -> Result<(Vec<u8>, String), JitError> {
-    let context = LlvmContext::new();
+    let context = LlvmContext::new()?;
     let module = context.create_nir_module(shader);
     module.build_and_link(&[])
 }
