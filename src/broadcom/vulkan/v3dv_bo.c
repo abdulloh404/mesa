@@ -306,6 +306,8 @@ v3dv_bo_alloc(struct v3dv_device *device,
               uint64_t obj_handle,
               uint32_t flags)
 {
+   assert(!(flags & DRM_V3D_BO_WB_MMAP) || !is_private);
+
    struct v3dv_bo *bo;
 
    const uint32_t page_align = 4096; /* Always allocate full pages */

@@ -2375,9 +2375,13 @@ device_alloc(struct v3dv_device *device,
    /* Our kernel interface is 32-bit */
    assert(size <= UINT32_MAX);
 
+   const uint32_t flags =
+      mem->type->propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT ?
+         DRM_V3D_BO_WB_MMAP : 0;
+
    mem->bo = v3dv_bo_alloc(device, size, "device_alloc", false,
                            VK_OBJECT_TYPE_DEVICE_MEMORY,
-                           vk_object_to_u64_handle(&mem->vk.base), 0);
+                           vk_object_to_u64_handle(&mem->vk.base), flags);
    if (!mem->bo)
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
