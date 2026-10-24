@@ -13,6 +13,7 @@
 #include "kk_device.h"
 #include "kk_format.h"
 #include "kk_instance.h"
+#include "kk_nir_lower_per_vertex.h"
 #include "kk_nir_lower_vbo.h"
 #include "kk_physical_device.h"
 #include "kk_sampler.h"
@@ -109,8 +110,32 @@ has_static_depth_stencil_state(const struct vk_graphics_pipeline_state *state)
       BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_DS_STENCIL_WRITE_MASK));
 }
 
+static bool
+kk_state_strip_fan_or_adjacency(const struct vk_graphics_pipeline_state *state)
+{
+   VkPrimitiveTopology topology = state->ia->primitive_topology;
+   return BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_IA_PRIMITIVE_TOPOLOGY) ||
+          topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP ||
+          topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN ||
+          topology == VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY ||
+          topology == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY ||
+          topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY ||
+          topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY;
+}
+
+static bool
+kk_state_provoking_last(const struct vk_graphics_pipeline_state *state)
+{
+   return !state->rs ||
+          BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_RS_PROVOKING_VERTEX) ||
+          state->rs->provoking_vertex ==
+             VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT;
+}
+
 struct kk_vs_key {
    bool is_points;
+   bool strip_fan_or_adjacency;
+   bool provoking_last;
    struct vk_vertex_input_state vi;
 };
 
@@ -121,6 +146,8 @@ kk_populate_vs_key(struct kk_vs_key *key,
    memset(key, 0, sizeof(*key));
    key->is_points =
       (state->ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST);
+   key->strip_fan_or_adjacency = kk_state_strip_fan_or_adjacency(state);
+   key->provoking_last = kk_state_provoking_last(state);
    key->vi = *state->vi;
 }
 
@@ -501,6 +528,43 @@ lower_subpass_dim(nir_builder *b, nir_tex_instr *tex, UNUSED void *_data)
    return true;
 }
 
+static bool
+fs_reads_flat_inputs(nir_shader *nir)
+{
+   nir_foreach_shader_in_variable(var, nir) {
+      if (var->data.interpolation == INTERP_MODE_FLAT && !var->data.per_vertex)
+         return true;
+   }
+   return false;
+}
+
+static bool
+interpolates_off_center(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_load_interpolated_input)
+      return false;
+   nir_intrinsic_instr *bary = nir_src_as_intrinsic(intr->src[0]);
+   if (bary->intrinsic != nir_intrinsic_load_barycentric_pixel)
+      *(bool *)data = true;
+   return false;
+}
+
+/* Metal merges triangles sharing vertices, which also affects inputs
+ * evaluated at sample, centroid or offset positions on shared edges. */
+static bool
+fs_needs_unmerged_triangles(nir_shader *nir)
+{
+   if (nir->info.fs.needs_full_quad_helper_invocations ||
+       nir->info.fs.needs_coarse_quad_helper_invocations ||
+       nir->info.fs.uses_sample_shading)
+      return true;
+
+   bool off_center = false;
+   nir_shader_intrinsics_pass(nir, interpolates_off_center, nir_metadata_all,
+                              &off_center);
+   return off_center;
+}
+
 static void
 kk_lower_fs(struct kk_device *dev, nir_shader *nir,
             const struct vk_graphics_pipeline_state *state)
@@ -579,8 +643,7 @@ kk_lower_fs(struct kk_device *dev, nir_shader *nir,
    }
    /* Check https://github.com/KhronosGroup/Vulkan-Portability/issues/54 for
     * explanation on why we need this. */
-   else if (nir->info.fs.needs_full_quad_helper_invocations ||
-            nir->info.fs.needs_coarse_quad_helper_invocations) {
+   else if (fs_needs_unmerged_triangles(nir)) {
       struct kk_physical_device *pdev = kk_device_physical(dev);
 
       /* Metal by default merges triangles which results in incorrect edges, see
@@ -899,14 +962,16 @@ gather_vs_inputs(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 }
 
 static bool
-fs_uses_flat_varying(nir_shader *nir)
+fs_uses_flat_varying(nir_shader *nir, uint64_t ignored_locations)
 {
    nir_foreach_function_impl(impl, nir) {
       nir_foreach_block_safe(block, impl) {
          nir_foreach_instr_safe(instr, block) {
             if (instr->type == nir_instr_type_intrinsic) {
                nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
-               if (intr->intrinsic == nir_intrinsic_load_input)
+               if (intr->intrinsic == nir_intrinsic_load_input &&
+                   !(ignored_locations &
+                     BITFIELD64_BIT(nir_intrinsic_io_semantics(intr).location)))
                   return true;
             }
          }
@@ -931,7 +996,7 @@ gather_shader_info(struct kk_shader *shader, nir_shader *nir,
        * which is not a valid Metal layout */
       if (nir->info.fs.depth_layout == FRAG_DEPTH_LAYOUT_NONE)
          nir->info.fs.depth_layout = FRAG_DEPTH_LAYOUT_ANY;
-      shader->info.fs.uses_flat_varyings = fs_uses_flat_varying(nir);
+      shader->info.fs.uses_flat_varyings = fs_uses_flat_varying(nir, 0);
    } else if (nir->info.stage == MESA_SHADER_COMPUTE) {
       shader->info.cs.local_size.x = nir->info.workgroup_size[0];
       shader->info.cs.local_size.y = nir->info.workgroup_size[1];
@@ -966,6 +1031,12 @@ modify_nir_info(nir_shader *nir)
                    SYSTEM_VALUE_BARYCENTRIC_LINEAR_CENTROID);
       BITSET_CLEAR(nir->info.system_values_read,
                    SYSTEM_VALUE_BARYCENTRIC_LINEAR_SAMPLE);
+
+      /* Perspective [[barycentric_coord]] returns wrong values unless
+       * [[position]] is also declared. */
+      if (BITSET_TEST(nir->info.system_values_read,
+                      SYSTEM_VALUE_BARYCENTRIC_PERSP_COORD))
+         BITSET_SET(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD);
    }
 }
 
@@ -1058,6 +1129,7 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
                   struct kk_shader *prev_stage,
                   const struct vk_pipeline_robustness_state *robustness,
                   const struct vk_graphics_pipeline_state *state,
+                  const struct kk_per_vertex_map *per_vertex_map,
                   const VkAllocationCallbacks *pAllocator,
                   struct kk_shader **shader_out, bool apply_wa19)
 {
@@ -1077,6 +1149,23 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
    }
 
    gather_shader_info(shader, nir, state);
+   if (stage == MESA_SHADER_FRAGMENT && per_vertex_map &&
+       per_vertex_map->active) {
+      /* The emulated per-vertex values and flat values are identical for all
+       * vertices of a primitive, so they don't depend on the provoking
+       * vertex. */
+      uint64_t emulated = per_vertex_map->flat_locations;
+      u_foreach_bit64(location, per_vertex_map->locations) {
+         for (unsigned v = 0u; v < 3u; ++v)
+            emulated |= BITFIELD64_BIT(per_vertex_map->slot[location][v]);
+      }
+      if (per_vertex_map->buffer_slot)
+         emulated |= BITFIELD64_BIT(per_vertex_map->buffer_slot);
+      shader->info.fs.emulates_per_vertex_inputs = true;
+      shader->info.fs.per_vertex_uses_heap =
+         per_vertex_map->buffer && per_vertex_map->locations;
+      shader->info.fs.uses_flat_varyings = fs_uses_flat_varying(nir, emulated);
+   }
 
    unsigned num_cull_distances =
       prev_stage ? prev_stage->info.num_cull_distances : 0;
@@ -1105,11 +1194,18 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
          memset(&nir->info.cs, 0, sizeof(nir->info.cs));
          nir->xfb_info = NULL;
          NIR_PASS(_, nir, poly_nir_lower_sw_vs);
-      } else
+      } else {
          /* Metal's instance_id contains base_instance. When the emulation path
           * is taken, since we launch compute, they correctly get translated.
           * For the non-emulated path we need to subtract base_instance... */
          NIR_PASS(_, nir, msl_nir_lower_instance_id);
+
+         bool progress = false;
+         NIR_PASS(progress, nir, kk_nir_lower_vs_per_vertex_outputs,
+                  per_vertex_map);
+         if (progress)
+            shader->info.uses_per_draw_data = true;
+      }
    } else if (stage == MESA_SHADER_TESS_CTRL) {
       /* TODO_KOSMICKRISP: Poly lowering breaks with vectorized I/O less than
        * 32-bit, which we support. Lower TCS inputs & outputs to scalar. */
@@ -1152,6 +1248,12 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
          nir->info.stage = MESA_SHADER_COMPUTE;
          memset(&nir->info.cs, 0, sizeof(nir->info.cs));
          nir->xfb_info = NULL;
+      } else {
+         bool progress = false;
+         NIR_PASS(progress, nir, kk_nir_lower_vs_per_vertex_outputs,
+                  per_vertex_map);
+         if (progress)
+            shader->info.uses_per_draw_data = true;
       }
    } else if (stage == MESA_SHADER_GEOMETRY) {
       /* TODO_KOSMICKRISP: Poly lowering breaks with vectorized I/O less than
@@ -1181,6 +1283,12 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
 
       kk_lower_hw_vs(nir, state, shader->info.gs.mode == MESA_PRIM_POINTS);
       msl_nir_lower_clip_cull_distance(nir, 0);
+
+      bool progress = false;
+      NIR_PASS(progress, nir, kk_nir_lower_vs_per_vertex_outputs,
+               per_vertex_map);
+      if (progress)
+         shader->info.uses_per_draw_data = true;
       /* Descriptors were lowered with the GS, this lowers the system values
        * the hardware vertex lowering added */
       NIR_PASS(_, nir, kk_nir_lower_descriptors, robustness, 0, NULL);
@@ -1216,8 +1324,8 @@ kk_compile_nir_shader(struct kk_device *dev, nir_shader *nir,
 
    struct kk_shader *shader = NULL;
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
-   VkResult result =
-      kk_compile_shader(dev, nir, NULL, &rs_none, NULL, alloc, &shader, false);
+   VkResult result = kk_compile_shader(dev, nir, NULL, &rs_none, NULL, NULL,
+                                       alloc, &shader, false);
    if (result != VK_SUCCESS)
       return result;
 
@@ -1719,6 +1827,31 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
    nir_shader *nir_shaders[shader_count + 1u];
    struct kk_shader *shaders[shader_count + 1u];
 
+   /* Barycentrics of strips, fans and adjacency primitives, including the
+    * strips a GS outputs, need the emulated draw path so their vertex order
+    * follows the provoking vertex mode like PerVertexKHR inputs. So do flat
+    * inputs with last-vertex provoking: the unroll that emulates it rotates the
+    * primitives, which reorders native barycentrics.
+    */
+   bool force_per_vertex = false;
+   if (state && state->ia &&
+       infos[shader_count - 1u].stage == MESA_SHADER_FRAGMENT) {
+      nir_shader *fs = infos[shader_count - 1u].nir;
+      enum kk_barycentric_usage usage = kk_nir_barycentric_usage(fs);
+      /* A GS outputs points, line strips or triangle strips */
+      nir_shader *gs = shader_count >= 2u && infos[shader_count - 2u].stage ==
+                                                MESA_SHADER_GEOMETRY
+                          ? infos[shader_count - 2u].nir
+                          : NULL;
+      bool reordered = gs ? gs->info.gs.output_primitive != MESA_PRIM_POINTS
+                          : kk_state_strip_fan_or_adjacency(state);
+      bool provoking_last = kk_state_provoking_last(state);
+      force_per_vertex =
+         usage == KK_BARYCENTRIC_EXACT ||
+         (usage == KK_BARYCENTRIC_PIXEL &&
+          (reordered || (provoking_last && fs_reads_flat_inputs(fs))));
+   }
+
    /* Lower shaders, notably lowering IO. This is a prerequisite for intershader
     * optimization. */
    const struct vk_pipeline_robustness_state *vertex_robustness = &rs_none;
@@ -1771,11 +1904,30 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
    nir_opt_varyings_bulk(nir_shaders, total_shaders, true, UINT32_MAX,
                          UINT32_MAX, nir_opts, NULL, NULL);
 
+   struct kk_per_vertex_map per_vertex_map = {0};
+   if (state && total_shaders >= 2u &&
+       nir_shaders[total_shaders - 1u]->info.stage == MESA_SHADER_FRAGMENT &&
+       (nir_shaders[total_shaders - 2u]->info.stage == MESA_SHADER_VERTEX ||
+        nir_shaders[total_shaders - 2u]->info.stage == MESA_SHADER_TESS_EVAL ||
+        nir_shaders[total_shaders - 2u]->info.stage == MESA_SHADER_GEOMETRY))
+      NIR_PASS(
+         _, nir_shaders[total_shaders - 1u], kk_nir_lower_fs_per_vertex_inputs,
+         nir_shaders[total_shaders - 2u], force_per_vertex,
+         state->ms ? state->ms->rasterization_samples : 1u, &per_vertex_map);
+
+   if (per_vertex_map.out_of_slots) {
+      for (uint32_t i = 0; i < total_shaders; i++)
+         ralloc_free(nir_shaders[i]);
+      memset(shaders_out, 0, shader_count * sizeof(*shaders_out));
+      return vk_errorf(dev, VK_ERROR_UNKNOWN,
+                       "Out of varying slots for barycentric emulation");
+   }
+
    for (uint32_t i = 0; i < total_shaders; i++) {
       struct kk_shader *prev_stage = i > 0 ? shaders[i - 1] : NULL;
-      result =
-         kk_compile_shader(dev, nir_shaders[i], prev_stage, vertex_robustness,
-                           state, pAllocator, &shaders[i], apply_wa19);
+      result = kk_compile_shader(dev, nir_shaders[i], prev_stage,
+                                 vertex_robustness, state, &per_vertex_map,
+                                 pAllocator, &shaders[i], apply_wa19);
 
       if (result != VK_SUCCESS) {
          /* Clean up all the shaders before this point */

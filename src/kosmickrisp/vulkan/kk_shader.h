@@ -105,6 +105,9 @@ struct kk_shader_info {
 
       struct {
          bool uses_flat_varyings;
+         bool emulates_per_vertex_inputs;
+         /* PerVertexKHR values go through a heap buffer */
+         bool per_vertex_uses_heap;
       } fs;
 
       struct {

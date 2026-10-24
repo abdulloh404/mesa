@@ -1714,8 +1714,12 @@ kk_set_unrolled_draw(struct kk_cmd_buffer *cmd, struct kk_draw_command *data,
 
 /* Unrolling will always be done through indirect rendering, so if this is
  * called from non-indirect calls, we will fake it. */
+/* With emulate_flatshade_last, last-vertex provoking triangles are rotated so
+ * the provoking vertex comes first. The PerVertexKHR emulation needs the
+ * Vulkan vertex order instead and handles the provoking vertex itself. */
 static bool
-kk_unroll_geometry(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
+kk_unroll_geometry(struct kk_cmd_buffer *cmd, struct kk_draw_command *data,
+                   bool emulate_flatshade_last)
 {
    if (unlikely(!kk_convert_to_indirect_draw(cmd, data)))
       return false;
@@ -1742,6 +1746,7 @@ kk_unroll_geometry(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
       .in_el_size_B = data->index_buffer_el_size_B,
       .out_el_size_B = 4u,
       .flatshade_first = data->flatshade_first,
+      .emulate_flatshade_last = emulate_flatshade_last,
       .mode = data->prim,
    };
 
@@ -1763,7 +1768,8 @@ kk_unroll_geometry(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
 /* Metal has no adjacency topologies, so draws without a GS draw the lines or
  * triangles they rasterize instead. */
 static bool
-kk_unroll_adjacency(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
+kk_unroll_adjacency(struct kk_cmd_buffer *cmd, struct kk_draw_command *data,
+                    bool emulate_flatshade_last)
 {
    if (unlikely(!kk_convert_to_indirect_draw(cmd, data)))
       return false;
@@ -1784,6 +1790,7 @@ kk_unroll_adjacency(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
                        : 0u,
       .in_el_size_B = data->index_buffer_el_size_B,
       .flatshade_first = data->flatshade_first,
+      .emulate_flatshade_last = emulate_flatshade_last,
       .mode = data->prim,
    };
 
@@ -2132,17 +2139,33 @@ kk_upload_per_draw_data(struct kk_cmd_buffer *cmd, uint32_t upload_mask,
       if (tess_args.gpu) {
          kk_upload_tess_params(cmd, tess_args.cpu, draw);
       }
+
+      struct kk_shader *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
+      if (!geom && fs && fs->info.fs.emulates_per_vertex_inputs) {
+         struct kk_device *dev = kk_cmd_buffer_device(cmd);
+         struct kk_per_draw_data *pd = &gfx->per_draw_data;
+         pd->per_vertex_indirect_addr = gfx->tess.out_draws_addr;
+         pd->per_vertex_index_addr = dev->heap->gpu + sizeof(struct poly_heap);
+         pd->per_vertex_index_size = 4u;
+         pd->per_vertex_index_count =
+            (dev->heap->size_B - sizeof(struct poly_heap)) / 4u;
+         pd->per_vertex_first_vertex = 0u;
+         pd->per_vertex_base_vertex = 0;
+         pd->per_vertex_topology = gfx->tess.prim;
+         pd->per_vertex_heap =
+            fs->info.fs.per_vertex_uses_heap ? kk_heap(cmd) : 0u;
+      }
    }
 
    if (geom) {
       gfx->per_draw_data.geometry_params =
          kk_upload_geometry_params(cmd, draw, gs_restart);
-
-      const struct vk_dynamic_graphics_state *dyn =
-         &cmd->vk.dynamic_graphics_state;
-      gfx->per_draw_data.provoking_last =
-         dyn->rs.provoking_vertex == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT;
    }
+
+   /* Read by GS and the PerVertexKHR emulation */
+   gfx->per_draw_data.provoking_last =
+      cmd->vk.dynamic_graphics_state.rs.provoking_vertex ==
+      VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT;
 
    struct kk_ptr shader_data_gpu =
       kk_pool_upload(cmd, &gfx->per_draw_data, sizeof(gfx->per_draw_data), 8u);
@@ -2413,8 +2436,13 @@ build_draw_data(struct kk_cmd_buffer *cmd, struct kk_draw_command *data,
    struct kk_draw_data draw = {
       .index.gpu = data->index_buffer,
       .index.el_size_B = data->index_buffer_el_size_B,
-      .primitive_type =
-         emulated ? 0u : mesa_prim_to_mtl_primitive_type(data->prim),
+      /* Fans only get here with the PerVertexKHR emulation, which draws them
+       * as triangle lists. */
+      .primitive_type = emulated ? 0u
+                                 : mesa_prim_to_mtl_primitive_type(
+                                      data->prim == MESA_PRIM_TRIANGLE_FAN
+                                         ? MESA_PRIM_TRIANGLES
+                                         : data->prim),
    };
 
    if (data->indirect) {
@@ -2443,6 +2471,235 @@ build_draw_data(struct kk_cmd_buffer *cmd, struct kk_draw_command *data,
    return draw;
 }
 
+/* Largest index buffer, in elements, an identity index buffer is made for. */
+#define KK_PER_VERTEX_MAX_IDENTITY (1u << 20)
+
+/* Indirect lists can be drawn from their own command. */
+static bool
+per_vertex_draws_raw_indirect(const struct kk_draw_command *data)
+{
+   if (data->prim != MESA_PRIM_POINTS && data->prim != MESA_PRIM_LINES &&
+       data->prim != MESA_PRIM_TRIANGLES)
+      return false;
+   return !data->indexed ||
+          data->index_buffer.range / data->index_buffer_el_size_B <=
+             KK_PER_VERTEX_MAX_IDENTITY;
+}
+
+/* Index buffer 0, 1, 2, ... with at least count elements, cached for the
+ * command buffer. */
+static struct kk_addr_range
+kk_per_vertex_identity(struct kk_cmd_buffer *cmd, uint32_t count)
+{
+   struct kk_graphics_state *gfx = &cmd->state.gfx;
+   count = MAX2(count, 1u);
+   if (gfx->index.identity.range < count * sizeof(uint32_t)) {
+      struct kk_ptr ptr =
+         kk_pool_alloc(cmd, count * sizeof(uint32_t), sizeof(uint32_t));
+      if (unlikely(!ptr.gpu))
+         return gfx->index.identity;
+      uint32_t *indices = ptr.cpu;
+      for (uint32_t i = 0u; i < count; i++)
+         indices[i] = i;
+      gfx->index.identity = (struct kk_addr_range){
+         .addr = ptr.gpu,
+         .range = count * sizeof(uint32_t),
+      };
+   }
+   return gfx->index.identity;
+}
+
+/* Indexed draws are issued as non-indexed so every triangle corner gets its
+ * own vertex shader invocation. The vertex shader reads the index buffer.
+ * Indirect lists keep their command: indexed ones read an identity index
+ * buffer instead of the application's. */
+static void
+kk_prepare_per_vertex_draw(struct kk_cmd_buffer *cmd,
+                           const struct kk_draw_command *data, uint32_t draw_id,
+                           uint64_t converted_draws, struct kk_draw_data *draw)
+{
+   struct kk_per_draw_data *per_draw = &cmd->state.gfx.per_draw_data;
+   struct kk_shader *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
+   per_draw->per_vertex_heap =
+      fs->info.fs.per_vertex_uses_heap ? kk_heap(cmd) : 0u;
+   per_draw->per_vertex_topology = data->prim;
+   per_draw->per_vertex_indirect_addr = 0u;
+   per_draw->per_vertex_raw_indirect = 0u;
+
+   if (kk_grid_is_indirect(draw->grid)) {
+      per_draw->per_vertex_indirect_addr =
+         data->indirect_command.addr + draw_id * data->indirect_command.stride;
+      per_draw->per_vertex_index_addr = 0u;
+      per_draw->per_vertex_index_count = 0u;
+      if (draw->index.el_size_B) {
+         struct kk_addr_range index_range =
+            kk_sanitize_index_range(cmd, draw->index.gpu);
+         per_draw->per_vertex_index_addr = index_range.addr;
+         per_draw->per_vertex_index_count =
+            index_range.range / draw->index.el_size_B;
+      }
+      per_draw->per_vertex_index_size = draw->index.el_size_B;
+      per_draw->per_vertex_first_vertex = 0u;
+      per_draw->per_vertex_base_vertex = 0;
+      if (per_vertex_draws_raw_indirect(data)) {
+         per_draw->per_vertex_raw_indirect = 1u;
+         if (draw->index.el_size_B) {
+            struct kk_addr_range identity =
+               kk_per_vertex_identity(cmd, per_draw->per_vertex_index_count);
+            draw->index.gpu = identity;
+            draw->index.el_size_B = 4u;
+         }
+         return;
+      }
+      draw->grid = kk_grid_indirect(converted_draws +
+                                    draw_id * sizeof(VkDrawIndirectCommand));
+      draw->index.el_size_B = 0u;
+      draw->vertex_offset = 0u;
+      draw->primitive_type = mesa_prim_to_mtl_primitive_type(
+         data->prim == MESA_PRIM_TRIANGLE_FAN ||
+               data->prim == MESA_PRIM_TRIANGLE_STRIP
+            ? MESA_PRIM_TRIANGLES
+         : data->prim == MESA_PRIM_LINE_STRIP ? MESA_PRIM_LINES
+                                              : data->prim);
+      return;
+   }
+
+   /* Issue an equivalent list with one vertex per primitive vertex. */
+   uint32_t count = draw->grid.size.x;
+   enum mesa_prim list_prim;
+   uint32_t prims, prim_vertices;
+   switch (data->prim) {
+   case MESA_PRIM_POINTS:
+      list_prim = MESA_PRIM_POINTS;
+      prim_vertices = 1u;
+      prims = count;
+      break;
+   case MESA_PRIM_LINES:
+      list_prim = MESA_PRIM_LINES;
+      prim_vertices = 2u;
+      prims = count / 2u;
+      break;
+   case MESA_PRIM_LINE_STRIP:
+      list_prim = MESA_PRIM_LINES;
+      prim_vertices = 2u;
+      prims = count >= 2u ? count - 1u : 0u;
+      break;
+   case MESA_PRIM_TRIANGLES:
+      list_prim = MESA_PRIM_TRIANGLES;
+      prim_vertices = 3u;
+      prims = count / 3u;
+      break;
+   default:
+      list_prim = MESA_PRIM_TRIANGLES;
+      prim_vertices = 3u;
+      prims = count >= 3u ? count - 2u : 0u;
+      break;
+   }
+   draw->grid.size.x = prims * prim_vertices;
+   draw->primitive_type = mesa_prim_to_mtl_primitive_type(list_prim);
+
+   if (draw->index.el_size_B) {
+      struct kk_addr_range index_range =
+         kk_sanitize_index_range(cmd, draw->index.gpu);
+      per_draw->per_vertex_index_addr = index_range.addr;
+      per_draw->per_vertex_index_size = draw->index.el_size_B;
+      per_draw->per_vertex_index_count =
+         index_range.range / draw->index.el_size_B;
+      per_draw->per_vertex_first_vertex = 0u;
+      per_draw->per_vertex_base_vertex = (int32_t)draw->vertex_offset;
+      draw->index.el_size_B = 0u;
+      draw->vertex_offset = 0u;
+   } else {
+      per_draw->per_vertex_index_addr = 0u;
+      per_draw->per_vertex_index_size = 0u;
+      per_draw->per_vertex_index_count = 0u;
+      per_draw->per_vertex_first_vertex = draw->vertex_offset;
+      per_draw->per_vertex_base_vertex = 0;
+      draw->vertex_offset = 0u;
+   }
+}
+
+/* The PerVertexKHR emulation of a GS runs on its rasterization VS. That draw
+ * is set up like an application draw of the GS output topology: restarts
+ * between output strips are unrolled to lists, then each primitive corner
+ * gets its own vertex shader invocation. The per-draw data is uploaded again
+ * for the rasterization draw. */
+static bool
+kk_prepare_gs_per_vertex_draw(struct kk_cmd_buffer *cmd,
+                              const struct kk_draw_command *data,
+                              struct kk_draw_data *rast)
+{
+   struct kk_shader *gs = cmd->state.shaders[MESA_SHADER_GEOMETRY];
+   struct kk_draw_command gs_draw = {
+      .prim = gs->info.gs.mode,
+      .index_buffer = rast->index.gpu,
+      .index_buffer_el_size_B = rast->index.el_size_B,
+      .indexed = rast->index.el_size_B != 0u,
+      .flatshade_first = data->flatshade_first,
+      .draw_count = 1u,
+   };
+   gs_draw.restart = gs_draw.indexed && gs_draw.prim != MESA_PRIM_POINTS;
+   gs_draw.restart_index =
+      rast->index.el_size_B == sizeof(uint16_t) ? UINT16_MAX : UINT32_MAX;
+
+   if (kk_grid_is_indirect(rast->grid)) {
+      gs_draw.indirect = true;
+      gs_draw.indirect_command.addr = rast->grid.addr;
+      gs_draw.indirect_command.stride =
+         gs_draw.indexed ? sizeof(VkDrawIndexedIndirectCommand)
+                         : sizeof(VkDrawIndirectCommand);
+   } else if (gs_draw.indexed) {
+      gs_draw.indexed_draws[0] = (VkDrawIndexedIndirectCommand){
+         .indexCount = rast->grid.size.x,
+         .instanceCount = rast->grid.size.y,
+         .vertexOffset = (int32_t)rast->vertex_offset,
+         .firstInstance = rast->grid.size.z,
+      };
+   } else {
+      gs_draw.draws[0] = (VkDrawIndirectCommand){
+         .vertexCount = rast->grid.size.x,
+         .instanceCount = rast->grid.size.y,
+         .firstVertex = rast->vertex_offset,
+         .firstInstance = rast->grid.size.z,
+      };
+   }
+
+   if (gs_draw.restart && !kk_unroll_geometry(cmd, &gs_draw, false))
+      return false;
+
+   struct kk_draw_data draw = *rast;
+   if (gs_draw.indirect) {
+      draw.grid = kk_grid_indirect(gs_draw.indirect_command.addr);
+      draw.index.gpu = gs_draw.index_buffer;
+      draw.index.el_size_B = gs_draw.index_buffer_el_size_B;
+      draw.vertex_offset = 0u;
+   }
+
+   uint64_t converted_draws = 0u;
+   if (gs_draw.indirect && !per_vertex_draws_raw_indirect(&gs_draw)) {
+      struct kk_ptr out = kk_pool_alloc(cmd, sizeof(VkDrawIndirectCommand), 4u);
+      if (unlikely(!out.gpu))
+         return false;
+      libkk_per_vertex_draw(cmd, kk_grid_1d(1u), true, out.gpu,
+                            gs_draw.indirect_command.addr,
+                            gs_draw.indirect_command.stride / sizeof(uint32_t),
+                            gs_draw.indexed, gs_draw.prim);
+      converted_draws = out.gpu;
+   }
+
+   kk_prepare_per_vertex_draw(cmd, &gs_draw, 0u, converted_draws, &draw);
+
+   struct kk_ptr per_draw =
+      kk_pool_upload(cmd, &cmd->state.gfx.per_draw_data,
+                     sizeof(cmd->state.gfx.per_draw_data), 8u);
+   if (unlikely(!per_draw.gpu))
+      return false;
+   mtl_set_address(cmd->argument_table, per_draw.gpu, 2u);
+
+   *rast = draw;
+   return true;
+}
+
 static void
 kk_draw(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
 {
@@ -2463,11 +2720,20 @@ kk_draw(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
 
    bool tess = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
    bool geom = cmd->state.shaders[MESA_SHADER_GEOMETRY];
-   bool fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
+   struct kk_shader *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
+
+   bool emulates_per_vertex = fs && fs->info.fs.emulates_per_vertex_inputs;
+   bool per_vertex = !tess && !geom && emulates_per_vertex;
+   bool per_vertex_tess = tess && !geom && emulates_per_vertex;
+   bool per_vertex_gs = geom && emulates_per_vertex;
+   /* Whether the per-vertex emulation of a plain VS needs compute work. */
+   bool per_vertex_compute =
+      per_vertex && ((data->indexed && data->restart) ||
+                     (data->indirect && !per_vertex_draws_raw_indirect(data)));
 
    bool draw_requires_unroll = requires_unroll(cmd, data);
    if (draw_requires_unroll || mesa_prim_has_adjacency(data->prim) || tess ||
-       geom) {
+       geom || per_vertex_compute) {
       /* Do a barrier here because the vertex shader is now executed as a
        * compute shader or relies on work that comes from a compute shader.
        * We want to avoid emitting MTL_STAGE_DISPATCH for regular
@@ -2495,16 +2761,41 @@ kk_draw(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
       }
    }
 
-   /* Unroll geometry. Skip draw if we fail. */
-   if (draw_requires_unroll && !kk_unroll_geometry(cmd, data))
+   /* Unroll geometry. Skip draw if we fail. The per-vertex emulation issues
+    * its own lists. */
+   if (!per_vertex && draw_requires_unroll &&
+       !kk_unroll_geometry(cmd, data, true))
       return;
 
-   if (!geom && mesa_prim_has_adjacency(data->prim) &&
-       !kk_unroll_adjacency(cmd, data))
+   /* Primitive restart: split into a triangle list on the GPU, keeping the
+    * Vulkan vertex order, then emulate on the list. */
+   if (per_vertex && data->indexed && data->restart &&
+       !kk_unroll_geometry(cmd, data, false))
       return;
+
+   /* Rotate the rewritten primitives only when flat inputs need the last
+    * vertex first, like kk_unroll_geometry. The per-vertex emulation handles
+    * last-vertex provoking itself and keeps the Vulkan corner order. */
+   if (!geom && mesa_prim_has_adjacency(data->prim) &&
+       !kk_unroll_adjacency(
+          cmd, data, !per_vertex && requires_unroll_flatshade(cmd, data)))
+      return;
+
+   uint64_t per_vertex_draws = 0u;
+   if (per_vertex && data->indirect && !per_vertex_draws_raw_indirect(data)) {
+      struct kk_ptr out = kk_pool_alloc(
+         cmd, data->draw_count * sizeof(VkDrawIndirectCommand), 4u);
+      if (unlikely(!out.gpu))
+         return;
+      libkk_per_vertex_draw(cmd, kk_grid_1d(data->draw_count), true, out.gpu,
+                            data->indirect_command.addr,
+                            data->indirect_command.stride / sizeof(uint32_t),
+                            data->indexed, data->prim);
+      per_vertex_draws = out.gpu;
+   }
 
    if (draw_requires_unroll || mesa_prim_has_adjacency(data->prim) ||
-       draw_was_predicated) {
+       draw_was_predicated || per_vertex_compute) {
       /* Make the unrolled geometry or the indirect command visible to the
        * vertex stage. Do this even when TESS/GS is active because that might
        * execute as a Metal VS. */
@@ -2534,6 +2825,9 @@ kk_draw(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
    for (uint32_t i = 0; i < data->draw_count; i++) {
       struct kk_draw_data draw_data = build_draw_data(cmd, data, i);
 
+      if (per_vertex)
+         kk_prepare_per_vertex_draw(cmd, data, i, per_vertex_draws, &draw_data);
+
       if (data->upload_mask)
          kk_upload_per_draw_data(cmd, data->upload_mask, i, &draw_data,
                                  gs_restart);
@@ -2542,6 +2836,31 @@ kk_draw(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
          draw_data = kk_launch_tess(cmd, draw_data);
       if (geom)
          draw_data = kk_launch_gs_prerast(cmd, data, draw_data, gs_restart);
+      if (per_vertex_gs) {
+         /* The unroll and conversion kernels read what the GS prerast wrote. */
+         mtl_barrier_after_encoder_stages(
+            cs_get_compute(cmd), MTL_STAGE_DISPATCH, MTL_STAGE_DISPATCH,
+            MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
+         if (!kk_prepare_gs_per_vertex_draw(cmd, data, &draw_data))
+            continue;
+      }
+
+      if (per_vertex_tess && kk_grid_is_indirect(draw_data.grid)) {
+         struct kk_ptr out =
+            kk_pool_alloc(cmd, sizeof(VkDrawIndirectCommand), 4u);
+         if (unlikely(!out.gpu))
+            continue;
+         /* The conversion kernel reads the draw the tessellator wrote. */
+         mtl_barrier_after_encoder_stages(
+            cs_get_compute(cmd), MTL_STAGE_DISPATCH, MTL_STAGE_DISPATCH,
+            MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
+         libkk_per_vertex_draw(
+            cmd, kk_grid_1d(1u), true, out.gpu, draw_data.grid.addr,
+            sizeof(VkDrawIndexedIndirectCommand) / sizeof(uint32_t), 1u,
+            cmd->state.gfx.tess.prim);
+         draw_data.grid = kk_grid_indirect(out.gpu);
+         draw_data.index.el_size_B = 0u;
+      }
 
       if (tess || geom) {
          mtl_compute_encoder *enc = cs_get_compute(cmd);
