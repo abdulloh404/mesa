@@ -357,23 +357,40 @@ unsafe fn add_alu_instr(inst: *mut nir_alu_instr, build_context: &mut BuildConte
             );
             llvm_var_map.insert(dest.index, result);
         }
-        nir_op_nir_op_ishl => {
-            let src1_ref = llvm_var_map
+        nir_op_nir_op_ishl | nir_op_nir_op_ishr | nir_op_nir_op_ushr => {
+            let src1_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
-            let src2_ref = llvm_var_map
+            let src2_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 1))
                 .unwrap();
+            let shift_mask = LLVMConstInt(
+                LLVMTypeOf(src2_ref),
+                dest.bit_size.saturating_sub(1) as u64,
+                0,
+            );
+            let masked_shift =
+                LLVMBuildAnd(builder, src2_ref, shift_mask, cstr("shift_mask").as_ptr());
+            let shift = build_int_cast(
+                builder,
+                context,
+                masked_shift,
+                dest.bit_size,
+                false,
+                "shift_width",
+            );
+            let result = match (*inst).op {
+                nir_op_nir_op_ishl => LLVMBuildShl(builder, src1_ref, shift, cstr("ishl").as_ptr()),
+                nir_op_nir_op_ishr => {
+                    LLVMBuildAShr(builder, src1_ref, shift, cstr("ishr").as_ptr())
+                }
+                nir_op_nir_op_ushr => {
+                    LLVMBuildLShr(builder, src1_ref, shift, cstr("ushr").as_ptr())
+                }
+                _ => unreachable!(),
+            };
 
-            // TODO: hardcoding
-            let i64_ty = LLVMInt64TypeInContext(context);
-            let name = cstr("ext");
-            let src2_64 = LLVMBuildZExt(builder, *src2_ref, i64_ty, name.as_ptr());
-
-            let name = cstr("ishl");
-            let shl = LLVMBuildShl(builder, *src1_ref, src2_64, name.as_ptr());
-
-            llvm_var_map.insert(dest.index, shl);
+            llvm_var_map.insert(dest.index, result);
         }
         nir_op_nir_op_fmul => {
             let src1_ref = llvm_var_map
