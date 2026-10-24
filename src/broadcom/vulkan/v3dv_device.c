@@ -49,6 +49,7 @@
 #include "git_sha1.h"
 
 #include "util/build_id.h"
+#include "util/cache_ops.h"
 #include "util/disk_cache.h"
 #include "v3dv_drirc.h"
 #include "util/os_file.h"
@@ -2788,12 +2789,55 @@ v3dv_UnmapMemory2KHR(VkDevice _device,
    return VK_SUCCESS;
 }
 
+static VkResult
+sync_memory_ranges(struct v3dv_device *device, uint32_t memoryRangeCount,
+                   const VkMappedMemoryRange *pMemoryRanges,
+                   enum v3dv_bo_sync_type type)
+{
+   bool has_wb = false;
+
+   for (uint32_t i = 0; i < memoryRangeCount; i++) {
+      const VkMappedMemoryRange *r = &pMemoryRanges[i];
+      if (r->size == 0)
+         continue;
+
+      V3DV_FROM_HANDLE(v3dv_device_memory, memory, r->memory);
+
+      VkDeviceSize size = r->size == VK_WHOLE_SIZE ?
+                                     memory->map_end - r->offset : r->size;
+      VkResult result = v3dv_queue_bo_map_sync(
+         device, memory->bo, r->offset, (char *)memory->bo->map + r->offset,
+         size, type);
+
+      if (result != VK_SUCCESS)
+         return result;
+
+      has_wb |= memory->bo->flags & DRM_V3D_BO_WB_MMAP;
+   }
+
+   /* The submit thread cannot complete cache ops issued by this thread. */
+   if (has_wb && util_has_cache_ops()) {
+      if (type == V3DV_BO_SYNC_CPU_CACHE_FLUSH)
+         util_post_flush_fence();
+      else
+         util_post_flush_inval_fence();
+   }
+
+   return VK_SUCCESS;
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL
 v3dv_FlushMappedMemoryRanges(VkDevice _device,
                              uint32_t memoryRangeCount,
                              const VkMappedMemoryRange *pMemoryRanges)
 {
-   return VK_SUCCESS;
+   V3DV_FROM_HANDLE(v3dv_device, device, _device);
+   VkResult result =
+      sync_memory_ranges(device, memoryRangeCount, pMemoryRanges,
+                         V3DV_BO_SYNC_CPU_CACHE_FLUSH);
+   if (result == VK_SUCCESS)
+      result = v3dv_flush_bo_map_syncs(device);
+   return result;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -2801,7 +2845,15 @@ v3dv_InvalidateMappedMemoryRanges(VkDevice _device,
                                   uint32_t memoryRangeCount,
                                   const VkMappedMemoryRange *pMemoryRanges)
 {
-   return VK_SUCCESS;
+   V3DV_FROM_HANDLE(v3dv_device, device, _device);
+   VkResult result =
+      sync_memory_ranges(device, memoryRangeCount, pMemoryRanges,
+                         V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+
+   if (result == VK_SUCCESS)
+      result = v3dv_flush_bo_map_syncs(device);
+
+   return result;
 }
 
 static void
