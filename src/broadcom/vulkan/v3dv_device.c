@@ -3140,9 +3140,13 @@ v3dv_buffer_init(struct v3dv_device *device,
 }
 
 static void
-get_buffer_memory_requirements(struct v3dv_buffer *buffer,
+get_buffer_memory_requirements(struct v3dv_device *device,
+                               struct v3dv_buffer *buffer,
                                VkMemoryRequirements2 *pMemoryRequirements)
 {
+   uint32_t memory_type_bits =
+      (1u << device->pdevice->memory.memoryTypeCount) - 1;
+
    /* UBO and SSBO may be read using ldunifa, which prefetches the next 4
     * bytes after a read. If the buffer's size is exactly a multiple of a page
     * size and the shader reads the last 4 bytes with ldunifa the prefetching
@@ -3158,7 +3162,7 @@ get_buffer_memory_requirements(struct v3dv_buffer *buffer,
     * V3D_TFU_READAHEAD padding.
     */
    pMemoryRequirements->memoryRequirements = (VkMemoryRequirements) {
-      .memoryTypeBits = 0x1,
+      .memoryTypeBits = memory_type_bits,
       .alignment = buffer->alignment,
       .size = align64(buffer->size + V3D_TFU_READAHEAD_SIZE, buffer->alignment),
    };
@@ -3180,12 +3184,13 @@ get_buffer_memory_requirements(struct v3dv_buffer *buffer,
 }
 
 VKAPI_ATTR void VKAPI_CALL
-v3dv_GetBufferMemoryRequirements2(VkDevice device,
+v3dv_GetBufferMemoryRequirements2(VkDevice _device,
                                   const VkBufferMemoryRequirementsInfo2 *pInfo,
                                   VkMemoryRequirements2 *pMemoryRequirements)
 {
+   V3DV_FROM_HANDLE(v3dv_device, device, _device);
    V3DV_FROM_HANDLE(v3dv_buffer, buffer, pInfo->buffer);
-   get_buffer_memory_requirements(buffer, pMemoryRequirements);
+   get_buffer_memory_requirements(device, buffer, pMemoryRequirements);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -3198,7 +3203,7 @@ v3dv_GetDeviceBufferMemoryRequirements(
 
    struct v3dv_buffer buffer = { 0 };
    v3dv_buffer_init(device, pInfo->pCreateInfo, &buffer, V3D_NON_COHERENT_ATOM_SIZE);
-   get_buffer_memory_requirements(&buffer, pMemoryRequirements);
+   get_buffer_memory_requirements(device, &buffer, pMemoryRequirements);
 }
 
 void
