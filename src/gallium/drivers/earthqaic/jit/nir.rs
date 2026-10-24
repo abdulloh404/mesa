@@ -120,7 +120,6 @@ unsafe fn add_intrinsic_instr(inst: *mut nir_intrinsic_instr, build_context: &mu
     let kernel = build_context.kernel;
 
     let i32_ty = LLVMInt32TypeInContext(context);
-    let float_ty = LLVMFloatTypeInContext(context);
 
     let dest = (*inst).def;
     let src_ptr = (*inst).src.as_ptr() as *const nir_src;
@@ -163,16 +162,24 @@ unsafe fn add_intrinsic_instr(inst: *mut nir_intrinsic_instr, build_context: &mu
             let input_param = LLVMGetParam(kernel, 0);
             llvm_var_map.insert(dest.index, input_param);
         }
-        // Currently assuming all global values are floats!!
-        // TODO: maybe the dest object has some type information?
-        nir_intrinsic_op_nir_intrinsic_load_global => {
+        nir_intrinsic_op_nir_intrinsic_load_global
+        | nir_intrinsic_op_nir_intrinsic_load_global_constant => {
             let src_ssa_index = (*(*src_ptr).ssa).index;
             let src_ref = llvm_var_map.get(&src_ssa_index).unwrap();
-            let ptr_name = cstr("fptr");
-            let float_ptr_ty = LLVMPointerType(float_ty, 0);
-            let ptr = LLVMBuildIntToPtr(builder, *src_ref, float_ptr_ty, ptr_name.as_ptr());
-            let val_name = cstr("fval");
-            let val = LLVMBuildLoad2(builder, float_ty, ptr, val_name.as_ptr());
+            let Some(value_ty) = llvm_int_type(context, dest.bit_size) else {
+                eqaic_eprintln!(
+                    "Global loads with bit size {} are not supported",
+                    dest.bit_size
+                );
+                let poison = LLVMGetPoison(i32_ty);
+                llvm_var_map.insert(dest.index, poison);
+                return;
+            };
+            let ptr_name = cstr("global_ptr");
+            let value_ptr_ty = LLVMPointerType(value_ty, 0);
+            let ptr = LLVMBuildIntToPtr(builder, *src_ref, value_ptr_ty, ptr_name.as_ptr());
+            let val_name = cstr("global_value");
+            let val = LLVMBuildLoad2(builder, value_ty, ptr, val_name.as_ptr());
             llvm_var_map.insert(dest.index, val);
         }
         nir_intrinsic_op_nir_intrinsic_store_global => {
