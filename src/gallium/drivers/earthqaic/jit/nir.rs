@@ -49,6 +49,15 @@ unsafe fn llvm_int_type(context: LLVMContextRef, bit_size: u8) -> Option<LLVMTyp
     }
 }
 
+unsafe fn llvm_float_type(context: LLVMContextRef, bit_size: u8) -> Option<LLVMTypeRef> {
+    match bit_size {
+        16 => Some(LLVMHalfTypeInContext(context)),
+        32 => Some(LLVMFloatTypeInContext(context)),
+        64 => Some(LLVMDoubleTypeInContext(context)),
+        _ => None,
+    }
+}
+
 unsafe fn add_constant_load(inst: *mut nir_load_const_instr, build_context: &mut BuildContext) {
     let context = build_context.context;
     let llvm_var_map = &mut build_context.llvm_var_map;
@@ -239,6 +248,20 @@ unsafe fn build_int_cast(
 
     // Truncates, sign/zero-extends, or returns value unchanged if the widths match.
     LLVMBuildIntCast2(builder, value, dest_ty, signed as LLVMBool, name.as_ptr())
+}
+
+unsafe fn as_float_value(
+    builder: LLVMBuilderRef,
+    context: LLVMContextRef,
+    value: LLVMValueRef,
+    bit_size: u8,
+) -> LLVMValueRef {
+    let float_ty = llvm_float_type(context, bit_size).unwrap();
+    if LLVMTypeOf(value) == float_ty {
+        value
+    } else {
+        LLVMBuildBitCast(builder, value, float_ty, cstr("as_float").as_ptr())
+    }
 }
 
 // NIR defines integer division and remainder by zero as zero.  LLVM integer
@@ -592,57 +615,66 @@ unsafe fn add_alu_instr(inst: *mut nir_alu_instr, build_context: &mut BuildConte
             llvm_var_map.insert(dest.index, result);
         }
         nir_op_nir_op_fmul => {
-            let src1_ref = llvm_var_map
+            let src1_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
-            let src2_ref = llvm_var_map
+            let src2_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 1))
                 .unwrap();
+            let src1_ref = as_float_value(builder, context, src1_ref, dest.bit_size);
+            let src2_ref = as_float_value(builder, context, src2_ref, dest.bit_size);
 
             let name = cstr("fmul");
-            let product = LLVMBuildFMul(builder, *src1_ref, *src2_ref, name.as_ptr());
+            let product = LLVMBuildFMul(builder, src1_ref, src2_ref, name.as_ptr());
 
             llvm_var_map.insert(dest.index, product);
         }
         nir_op_nir_op_fadd => {
-            let src1_ref = llvm_var_map
+            let src1_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
-            let src2_ref = llvm_var_map
+            let src2_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 1))
                 .unwrap();
+            let src1_ref = as_float_value(builder, context, src1_ref, dest.bit_size);
+            let src2_ref = as_float_value(builder, context, src2_ref, dest.bit_size);
             let name = cstr("fadd");
-            let sum = LLVMBuildFAdd(builder, *src1_ref, *src2_ref, name.as_ptr());
+            let sum = LLVMBuildFAdd(builder, src1_ref, src2_ref, name.as_ptr());
             llvm_var_map.insert(dest.index, sum);
         }
         nir_op_nir_op_fsub => {
-            let src1_ref = llvm_var_map
+            let src1_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
-            let src2_ref = llvm_var_map
+            let src2_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 1))
                 .unwrap();
+            let src1_ref = as_float_value(builder, context, src1_ref, dest.bit_size);
+            let src2_ref = as_float_value(builder, context, src2_ref, dest.bit_size);
             let name = cstr("fsub");
-            let diff = LLVMBuildFSub(builder, *src1_ref, *src2_ref, name.as_ptr());
+            let diff = LLVMBuildFSub(builder, src1_ref, src2_ref, name.as_ptr());
             llvm_var_map.insert(dest.index, diff);
         }
         nir_op_nir_op_fdiv => {
-            let src1_ref = llvm_var_map
+            let src1_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
-            let src2_ref = llvm_var_map
+            let src2_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 1))
                 .unwrap();
+            let src1_ref = as_float_value(builder, context, src1_ref, dest.bit_size);
+            let src2_ref = as_float_value(builder, context, src2_ref, dest.bit_size);
             let name = cstr("fdiv");
-            let quot = LLVMBuildFDiv(builder, *src1_ref, *src2_ref, name.as_ptr());
+            let quot = LLVMBuildFDiv(builder, src1_ref, src2_ref, name.as_ptr());
             llvm_var_map.insert(dest.index, quot);
         }
         nir_op_nir_op_fneg => {
-            let src1_ref = llvm_var_map
+            let src1_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
+            let src1_ref = as_float_value(builder, context, src1_ref, dest.bit_size);
             let name = cstr("fneg");
-            let neg = LLVMBuildFNeg(builder, *src1_ref, name.as_ptr());
+            let neg = LLVMBuildFNeg(builder, src1_ref, name.as_ptr());
             llvm_var_map.insert(dest.index, neg);
         }
         nir_op_nir_op_u2u8 | nir_op_nir_op_u2u16 | nir_op_nir_op_u2u32 | nir_op_nir_op_u2u64 => {
