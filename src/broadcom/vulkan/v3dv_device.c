@@ -2370,14 +2370,11 @@ v3dv_DestroyDevice(VkDevice _device,
 static VkResult
 device_alloc(struct v3dv_device *device,
              struct v3dv_device_memory *mem,
-             VkDeviceSize size)
+             VkDeviceSize size,
+             uint32_t flags)
 {
    /* Our kernel interface is 32-bit */
    assert(size <= UINT32_MAX);
-
-   const uint32_t flags =
-      mem->type->propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT ?
-         DRM_V3D_BO_WB_MMAP : 0;
 
    mem->bo = v3dv_bo_alloc(device, size, "device_alloc", false,
                            VK_OBJECT_TYPE_DEVICE_MEMORY,
@@ -2520,7 +2517,7 @@ device_alloc_for_wsi(struct v3dv_device *device,
     * and import them into v3d.
     */
 #if USE_V3D_SIMULATOR
-      return device_alloc(device, mem, size);
+      return device_alloc(device, mem, size, 0);
 #else
    VkResult result;
    struct v3dv_physical_device *pdevice = device->pdevice;
@@ -2714,7 +2711,14 @@ v3dv_AllocateMemory(VkDevice _device,
       result = VK_ERROR_FEATURE_NOT_PRESENT;
 #endif
    } else {
-      result = device_alloc(device, mem, alloc_size);
+      /* Exportable BOs stay write-combined because the kernel rejects
+       * exporting WB BOs, and WSI allocations use the branch above.
+       */
+      const bool wb =
+         (mem->type->propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) &&
+         !mem->vk.export_handle_types;
+      result = device_alloc(device, mem, alloc_size,
+                            wb ? DRM_V3D_BO_WB_MMAP : 0);
    }
 
    if (result != VK_SUCCESS) {
@@ -3446,12 +3450,10 @@ v3dv_GetMemoryFdPropertiesKHR(VkDevice _device,
                               VkMemoryFdPropertiesKHR *pMemoryFdProperties)
 {
    V3DV_FROM_HANDLE(v3dv_device, device, _device);
-   struct v3dv_physical_device *pdevice = device->pdevice;
 
    switch (handleType) {
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT:
-      pMemoryFdProperties->memoryTypeBits =
-         (1 << pdevice->memory.memoryTypeCount) - 1;
+      pMemoryFdProperties->memoryTypeBits = 0x1;
       return VK_SUCCESS;
    default:
       return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
