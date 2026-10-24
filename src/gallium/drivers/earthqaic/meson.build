@@ -37,6 +37,7 @@ _compiler_bindgen_args = [
   '--allowlist-type', 'renderonly',
   '--allowlist-function', 'drmIoctl',
   '--allowlist-function', 'nir_block_cf_tree_next',
+  '--allowlist-function', 'nir_const_value_as_uint',
   '--allowlist-function', 'nir_index_blocks',
   '--allowlist-function', 'nir_index_ssa_defs',
   '--allowlist-function', 'nir_print_shader_stdout',

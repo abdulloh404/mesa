@@ -31,11 +31,20 @@ fn cstr(name: &str) -> CString {
     CString::new(name).unwrap()
 }
 
+unsafe fn llvm_int_type(context: LLVMContextRef, bit_size: u8) -> Option<LLVMTypeRef> {
+    match bit_size {
+        1 => Some(LLVMInt1TypeInContext(context)),
+        8 => Some(LLVMInt8TypeInContext(context)),
+        16 => Some(LLVMInt16TypeInContext(context)),
+        32 => Some(LLVMInt32TypeInContext(context)),
+        64 => Some(LLVMInt64TypeInContext(context)),
+        _ => None,
+    }
+}
+
 unsafe fn add_constant_load(inst: *mut nir_load_const_instr, build_context: &mut BuildContext) {
     let context = build_context.context;
     let llvm_var_map = &mut build_context.llvm_var_map;
-
-    let i32_ty = LLVMInt32TypeInContext(context);
 
     let dest = (*inst).def;
     let value_ptr = (*inst).value.as_ptr() as *const nir_const_value;
@@ -43,14 +52,31 @@ unsafe fn add_constant_load(inst: *mut nir_load_const_instr, build_context: &mut
     let num_components = (*inst).def.num_components;
     let bit_size = (*inst).def.bit_size;
 
-    // TODO: determine the union type for this properly!
-    // Now, we are assuming there is a single i32 component
-    assert!(num_components == 1);
-    assert!(bit_size == 32);
-    let value = (*value_ptr).i32_;
+    if num_components != 1 {
+        eqaic_eprintln!(
+            "Vector constants with {} components are not supported",
+            num_components
+        );
+        let poison = LLVMGetPoison(LLVMInt32TypeInContext(context));
+        llvm_var_map.insert(dest.index, poison);
+        return;
+    }
 
-    // Casting i32 to u64, maybe set sign extend param?
-    let var = LLVMConstInt(i32_ty, value as u64, 0);
+    let Some(llvm_ty) = llvm_int_type(context, bit_size) else {
+        eqaic_eprintln!(
+            "Integer constants with bit size {} are not supported",
+            bit_size
+        );
+        let poison = LLVMGetPoison(LLVMInt32TypeInContext(context));
+        llvm_var_map.insert(dest.index, poison);
+        return;
+    };
+    // bit_size was validated by llvm_int_type above.
+    let value = nir_const_value_as_uint(*value_ptr, bit_size.into());
+
+    // LLVMConstInt consumes an unsigned bit pattern. Signedness is supplied by
+    // the operation using the constant, not by the constant itself.
+    let var = LLVMConstInt(llvm_ty, value, 0);
     llvm_var_map.insert(dest.index, var);
 }
 
