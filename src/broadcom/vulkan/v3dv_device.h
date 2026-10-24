@@ -37,6 +37,7 @@
 #include "vk_sync_timeline.h"
 #include "common/v3d_device_info.h"
 #include "wsi_common.h"
+#include "util/simple_mtx.h"
 #include "util/sparse_array.h"
 #include "v3dv_drirc.h"
 
@@ -242,6 +243,11 @@ struct v3dv_device {
     * against concurrent access from multiple queues.
     */
    mtx_t queue_mutex;
+
+   struct {
+      struct util_dynarray array;
+      simple_mtx_t lock;
+   } pending_bo_syncs;
 
    /* The last active perfmon ID to prevent mixing of counter results when a
     * job is submitted with a different perfmon id.

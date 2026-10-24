@@ -192,6 +192,7 @@ v3dv_bo_init(struct v3dv_bo *bo,
    bo->size = size;
    bo->offset = offset;
    bo->flags = 0;
+   bo->has_pending_deferred_syncs = false;
    bo->map = NULL;
    bo->map_size = 0;
    bo->name = name;
@@ -441,6 +442,8 @@ void
 v3dv_bo_cache_init(struct v3dv_device *device)
 {
    mtx_init(&device->bo_cache.lock, mtx_plain);
+   simple_mtx_init(&device->pending_bo_syncs.lock, mtx_plain);
+   util_dynarray_init(&device->pending_bo_syncs.array, NULL);
 
    device->bo_size = 0;
    device->bo_count = 0;
@@ -478,6 +481,8 @@ v3dv_bo_cache_destroy(struct v3dv_device *device)
       bo_dump_stats(device);
    }
 
+   util_dynarray_fini(&device->pending_bo_syncs.array);
+   simple_mtx_destroy(&device->pending_bo_syncs.lock);
    mtx_destroy(&device->bo_cache.lock);
 }
 

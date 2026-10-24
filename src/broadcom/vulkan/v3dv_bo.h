@@ -41,6 +41,7 @@ struct v3dv_bo {
    uint32_t size;
    uint32_t offset;
    uint32_t flags;
+   bool has_pending_deferred_syncs;
 
    uint32_t map_size;
    void *map;
@@ -92,6 +93,18 @@ struct v3dv_bo {
    uint64_t report_obj_handle;
 };
 
+enum v3dv_bo_sync_type {
+   V3DV_BO_SYNC_CPU_CACHE_FLUSH,
+   V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE,
+};
+
+struct v3dv_deferred_bo_sync {
+   struct v3dv_bo *bo;
+   uint64_t start;
+   uint64_t size;
+   enum v3dv_bo_sync_type type;
+};
+
 void v3dv_bo_init(struct v3dv_bo *bo, uint32_t handle, uint32_t size, uint32_t offset, const char *name, uint64_t report_id, VkObjectType obj_type, uint64_t obj_handle, bool is_private);
 void v3dv_bo_init_import(struct v3dv_bo *bo, uint32_t handle, uint32_t size, uint32_t offset, VkObjectType obj_type, uint64_t obj_handle, bool is_private);
 
@@ -100,6 +113,9 @@ struct v3dv_bo *v3dv_bo_alloc(struct v3dv_device *device, uint32_t size, const c
 bool v3dv_bo_free(struct v3dv_device *device, struct v3dv_bo *bo, uint64_t mem_report_obj_handle);
 
 bool v3dv_bo_wait(struct v3dv_device *device, struct v3dv_bo *bo, uint64_t timeout_ns);
+
+VkResult v3dv_queue_bo_map_sync(struct v3dv_device *device, struct v3dv_bo *bo, uint64_t bo_offset, void *cpu_ptr, uint64_t range, enum v3dv_bo_sync_type type);
+VkResult v3dv_flush_bo_map_syncs(struct v3dv_device *device);
 
 bool v3dv_bo_map_unsynchronized(struct v3dv_device *device, struct v3dv_bo *bo, uint32_t size);
 
