@@ -18,9 +18,16 @@ struct BuildContext {
     module: LLVMModuleRef,
     builder: LLVMBuilderRef,
     kernel: LLVMValueRef,
-    kernel_param_types: Vec<LLVMTypeRef>,
+    kernel_params: Vec<KernelParamDesc>,
     llvm_var_map: HashMap<u32, LLVMValueRef>,
     llvm_block_map: HashMap<u32, LLVMBasicBlockRef>,
+}
+
+#[derive(Clone, Copy)]
+struct KernelParamDesc {
+    ssa_index: u32,
+    llvm_ty: LLVMTypeRef,
+    input_offset: u64,
 }
 
 // LLVM's C API requires a non-null, nul-terminated name for most builder
@@ -105,11 +112,7 @@ unsafe fn print_intrinsic_instr(inst: *mut nir_intrinsic_instr) {
     eqaic_debugln!("{}", inst_str);
 }
 
-unsafe fn add_intrinsic_instr(
-    inst: *mut nir_intrinsic_instr,
-    build_context: &mut BuildContext,
-    cur_param: &mut u32,
-) {
+unsafe fn add_intrinsic_instr(inst: *mut nir_intrinsic_instr, build_context: &mut BuildContext) {
     let module = build_context.module;
     let context = build_context.context;
     let builder = build_context.builder;
@@ -138,11 +141,7 @@ unsafe fn add_intrinsic_instr(
     // Thus, the value of 3 must come from the first kernel parameter, implying 4 must be 0.
     match (*inst).intrinsic {
         nir_intrinsic_op_nir_intrinsic_load_kernel_input => {
-            // TODO: actually load kernel params properly with load_const
-            // intrinsic instead of using cur_param
-            let input_param = LLVMGetParam(kernel, *cur_param);
-            llvm_var_map.insert(dest.index, input_param);
-            *cur_param += 1;
+            let _ = llvm_var_map.get(&dest.index).unwrap();
         }
         nir_intrinsic_op_nir_intrinsic_load_workgroup_size => {
             let var = LLVMConstInt(i32_ty, 0, 0);
@@ -456,7 +455,6 @@ unsafe fn add_block(block: *mut nir_block, build_context: &mut BuildContext) {
     };
     LLVMPositionBuilderAtEnd(builder, llvm_block);
 
-    let mut cur_param = 1;
     let mut inst_node = (*block).instr_list.head_sentinel.next;
     while !(*inst_node).next.is_null() {
         let inst = inst_node as *mut nir_instr;
@@ -480,7 +478,7 @@ unsafe fn add_block(block: *mut nir_block, build_context: &mut BuildContext) {
             }
             nir_instr_type_nir_instr_type_intrinsic => {
                 let typed_instr = inst as *mut nir_instr as *mut nir_intrinsic_instr;
-                add_intrinsic_instr(typed_instr, build_context, &mut cur_param);
+                add_intrinsic_instr(typed_instr, build_context);
             }
             nir_instr_type_nir_instr_type_load_const => {
                 let typed_instr = inst as *mut nir_instr as *mut nir_load_const_instr;
@@ -504,6 +502,65 @@ unsafe fn add_block(block: *mut nir_block, build_context: &mut BuildContext) {
             ),
         }
         inst_node = (*inst_node).next;
+    }
+}
+
+impl BuildContext {
+    unsafe fn collect_kernel_params(
+        &mut self,
+        func_impl: *mut nir_function_impl,
+    ) -> Result<(), JitError> {
+        let context = self.context;
+        let mut block = (*func_impl).body.head_sentinel.next as *mut nir_block;
+
+        while !block.is_null() {
+            let mut inst_node = (*block).instr_list.head_sentinel.next;
+            while !(*inst_node).next.is_null() {
+                let inst = inst_node as *mut nir_instr;
+                inst_node = (*inst_node).next;
+
+                if (*inst).type_ != nir_instr_type_nir_instr_type_intrinsic {
+                    continue;
+                }
+                let intrinsic = inst as *mut nir_intrinsic_instr;
+                if (*intrinsic).intrinsic != nir_intrinsic_op_nir_intrinsic_load_kernel_input {
+                    continue;
+                }
+
+                let dest = (*intrinsic).def;
+                if dest.num_components != 1 {
+                    return Err(JitError::CompileError(format!(
+                        "Kernel inputs with {} components are not supported",
+                        dest.num_components
+                    )));
+                }
+
+                let Some(llvm_ty) = llvm_int_type(context, dest.bit_size) else {
+                    return Err(JitError::CompileError(format!(
+                        "Kernel inputs with bit size {} are not supported",
+                        dest.bit_size
+                    )));
+                };
+
+                let offset_src = *(*intrinsic).src.as_ptr();
+                if !nir_src_is_const(offset_src) {
+                    return Err(JitError::CompileError(
+                        "Dynamically indexed kernel inputs are not supported".to_string(),
+                    ));
+                }
+
+                let input_offset =
+                    nir_intrinsic_base(intrinsic) as u64 + nir_src_as_uint(offset_src);
+                self.kernel_params.push(KernelParamDesc {
+                    ssa_index: dest.index,
+                    llvm_ty,
+                    input_offset,
+                });
+            }
+            block = nir_block_cf_tree_next(block);
+        }
+
+        Ok(())
     }
 }
 
@@ -570,10 +627,7 @@ unsafe fn build_kernel(nir: *mut nir_shader, build_context: &mut BuildContext) {
     let builder = build_context.builder;
 
     let void_ty = LLVMVoidTypeInContext(context);
-    let i8_ty = LLVMInt8TypeInContext(context);
-    let i16_ty = LLVMInt16TypeInContext(context);
     let i32_ty = LLVMInt32TypeInContext(context);
-    let u64_ty = LLVMInt64TypeInContext(context);
 
     // Bagin parsing compute kernel
     let func_impl = nir_shader_get_entrypoint(nir);
@@ -582,35 +636,16 @@ unsafe fn build_kernel(nir: *mut nir_shader, build_context: &mut BuildContext) {
     nir_index_ssa_defs(func_impl);
     nir_index_blocks(func_impl);
 
-    // Get kernel input parameters
+    build_context.collect_kernel_params(func_impl)?;
     // The generated kernel receives the invocation ID before its user inputs.
-    let mut kernel_param_tys = vec![i32_ty];
-
-    // Should check for mode, but all params are marked as uniform and not inputs
-    let _input_mode: nir_variable_mode = nir_variable_mode_nir_var_shader_in;
-    let mut var_node = (*nir).variables.head_sentinel.next;
-    while !(*var_node).next.is_null() {
-        let var = var_node as *mut nir_variable;
-        let type_: glsl_base_type = (*((*var).type_)).base_type();
-        match type_ {
-            glsl_base_type_GLSL_TYPE_UINT8 => {
-                kernel_param_tys.push(i8_ty);
-            }
-            glsl_base_type_GLSL_TYPE_UINT16 => {
-                kernel_param_tys.push(i16_ty);
-            }
-            glsl_base_type_GLSL_TYPE_UINT => {
-                kernel_param_tys.push(i32_ty);
-            }
-            glsl_base_type_GLSL_TYPE_UINT64 => {
-                kernel_param_tys.push(u64_ty);
-            }
-            _ => {
-                eqaic_eprintln!("Unimplemented glsl type: {}", type_);
-            }
-        }
-        var_node = (*var_node).next;
-    }
+    let mut kernel_param_tys = Vec::with_capacity(build_context.kernel_params.len() + 1);
+    kernel_param_tys.push(i32_ty);
+    kernel_param_tys.extend(
+        build_context
+            .kernel_params
+            .iter()
+            .map(|param| param.llvm_ty),
+    );
     // TODO: currently assume kernel output is void (for now)
     let kernel_fn_ty = LLVMFunctionType(
         void_ty,
@@ -621,8 +656,12 @@ unsafe fn build_kernel(nir: *mut nir_shader, build_context: &mut BuildContext) {
     let kernel_name = cstr("kernel");
     let kernel = LLVMAddFunction(module, kernel_name.as_ptr(), kernel_fn_ty);
     build_context.kernel = kernel;
-    build_context.kernel_param_types = kernel_param_tys;
-
+    for (param_idx, param) in build_context.kernel_params.iter().enumerate() {
+        let input_param = LLVMGetParam(kernel, param_idx as u32 + 1);
+        build_context
+            .llvm_var_map
+            .insert(param.ssa_index, input_param);
+    }
     let mut block = (*func_impl).body.head_sentinel.next as *mut nir_block;
     while !block.is_null() {
         let block_id = (*block).index;
@@ -770,11 +809,10 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
         LLVMBuildLoad2(builder, i32_ty, gep, cstr(name).as_ptr())
     };
 
-    let kernel_types = &build_context.kernel_param_types;
-    let user_kernel_types = &kernel_types[1..];
-    let num_global_buffers = user_kernel_types
+    let num_global_buffers = build_context
+        .kernel_params
         .iter()
-        .filter(|param_type| **param_type == u64_ty)
+        .filter(|param| param.llvm_ty == u64_ty)
         .count();
 
     let constant_buffer_count = if num_global_buffers != 0 {
@@ -783,9 +821,10 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
         None
     };
 
-    let cb_ptr = if user_kernel_types
+    let cb_ptr = if build_context
+        .kernel_params
         .iter()
-        .any(|param_type| *param_type != u64_ty)
+        .any(|param| param.llvm_ty != u64_ty)
     {
         Some(get_ptr(zero))
     } else {
@@ -804,14 +843,10 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
     // To do so, we assume that any u64 kernel parameter type is a pointer to global
     // memory.
     //
-    // For every kernel parameter, we maintain an offset into the constant buffer
-    // based on all of the types we have seen up to this point. This allows us to
-    // account for types of varying size, e.g., u64 being 8B while u32 is only 4.
-    let mut cb_offset = 0;
-
     let mut data_ptr_idx = 0;
 
-    for param_type in user_kernel_types {
+    for param in &build_context.kernel_params {
+        let param_type = param.llvm_ty;
         // Assuming u64 types are pointers.
         // Since pointers cannot be stored properly in the constant buffer,
         // we must take the address of the JIT pointer, i.e.,
@@ -822,7 +857,7 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
         // during set_global_bindings, this logic can be dropped, and u64 values
         // can be handled normally by indexing straight into the constant buffer
         // like the other types beflow. This is definitely the proper method!!
-        if *param_type == u64_ty {
+        if param_type == u64_ty {
             let ptr_index = LLVMBuildAdd(
                 builder,
                 constant_buffer_count.unwrap(),
@@ -832,7 +867,6 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
             let data_ptr = get_ptr(ptr_index);
             let val = LLVMBuildPtrToInt(builder, data_ptr, u64_ty, cstr("").as_ptr());
             call_args.push(val);
-            cb_offset += 8;
             data_ptr_idx += 1;
         }
         // Non pointer type, must retrieve value from the constant buffer.
@@ -840,21 +874,19 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
         // a byte offset. Therefore, we must first perform a GEP to get an i8 pointer,
         // then cast this pointer to a pointer of the desired type before we can
         // finally dereference and load the value
-        else if *param_type == i32_ty || *param_type == i8_ty || *param_type == i16_ty {
+        else if param_type == i32_ty || param_type == i8_ty || param_type == i16_ty {
             let cb_gep = LLVMBuildInBoundsGEP2(
                 builder,
                 i8_ty,
                 cb_ptr.unwrap(),
-                [LLVMConstInt(i8_ty, cb_offset, 0)].as_ptr() as *mut _,
+                [LLVMConstInt(i32_ty, param.input_offset, 0)].as_ptr() as *mut _,
                 1,
                 cstr("").as_ptr(),
             );
-            let ptr_cast_type = LLVMPointerType(*param_type, 0);
+            let ptr_cast_type = LLVMPointerType(param_type, 0);
             let casted_ptr = LLVMBuildBitCast(builder, cb_gep, ptr_cast_type, cstr("").as_ptr());
-            let val = LLVMBuildLoad2(builder, *param_type, casted_ptr, cstr("").as_ptr());
+            let val = LLVMBuildLoad2(builder, param_type, casted_ptr, cstr("").as_ptr());
             call_args.push(val);
-
-            cb_offset += (LLVMGetIntTypeWidth(*param_type) / 8) as u64;
         }
         // TODO: handle other types
         else {
@@ -899,7 +931,7 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
 
     // The invocation ID is the first generated-kernel argument.
     call_args.insert(0, global_id);
-    assert!(call_args.len() == kernel_types.len());
+    assert_eq!(call_args.len(), build_context.kernel_params.len() + 1);
 
     let kernel_fn_ty = LLVMGlobalGetValueType(kernel);
     LLVMBuildCall2(
@@ -932,7 +964,7 @@ pub unsafe fn lower_nir(context: &LlvmContext, nir: *mut nir_shader) -> LLVMModu
         context: context_ref,
         builder: builder,
         kernel: std::ptr::null_mut(),
-        kernel_param_types: Vec::new(),
+        kernel_params: Vec::new(),
         llvm_var_map: HashMap::new(),
         llvm_block_map: HashMap::new(),
     };
