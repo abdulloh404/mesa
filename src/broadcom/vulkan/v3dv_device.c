@@ -1605,6 +1605,8 @@ create_physical_device(struct v3dv_instance *instance,
 
    device->has_tfu_ccol = v3d_has_feature(device,
                                           DRM_V3D_PARAM_SUPPORTS_TFU_CCOL);
+   device->has_wb_mmap = v3d_has_feature(device,
+                                         DRM_V3D_PARAM_SUPPORTS_WB_MMAP);
 
    result = init_uuids(device);
    if (result != VK_SUCCESS)
@@ -1636,6 +1638,16 @@ create_physical_device(struct v3dv_instance *instance,
       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
       VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
    mem->memoryTypes[V3DV_MEMORY_HOST_COHERENT].heapIndex = 0;
+
+   if (device->has_wb_mmap && !V3D_DBG(NO_WB_MMAP)) {
+      mem->memoryTypes[V3DV_MEMORY_HOST_CACHED].propertyFlags =
+         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+         VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+
+      mem->memoryTypes[V3DV_MEMORY_HOST_CACHED].heapIndex = 0;
+      mem->memoryTypeCount++;
+   }
 
    device->merge_jobs = !V3D_DBG(NO_MERGE_JOBS);
 

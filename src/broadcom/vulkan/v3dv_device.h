@@ -98,6 +98,7 @@ struct v3dv_physical_device {
    struct v3d_perfcntrs *perfcntr;
 
    bool has_tfu_ccol;
+   bool has_wb_mmap;
 
 #if USE_V3D_SIMULATOR
    struct v3d_simulator_file *sim_file;
