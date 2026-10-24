@@ -106,6 +106,7 @@ static const struct debug_named_value debug_control[] = {
         { "sync", V3D_DEBUG_SYNC,
           "Sync wait for each job to complete after submission." },
         { "soft_blend", V3D_DEBUG_SOFT_BLEND, "Force fallback to software blending" },
+        { "no_wb_mmap", V3D_DEBUG_NO_WB_MMAP, "Disable BO WB mmap" },
         DEBUG_NAMED_VALUE_END
 };
 
