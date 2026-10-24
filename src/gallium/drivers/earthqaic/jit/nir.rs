@@ -226,6 +226,21 @@ unsafe fn get_alu_src_ssa_index(src_ptr: *const nir_alu_src, idx: usize) -> u32 
     (*ssa).index
 }
 
+unsafe fn build_int_cast(
+    builder: LLVMBuilderRef,
+    context: LLVMContextRef,
+    value: LLVMValueRef,
+    dest_width: u8,
+    signed: bool,
+    name: &str,
+) -> LLVMValueRef {
+    let dest_ty = llvm_int_type(context, dest_width).unwrap();
+    let name = cstr(name);
+
+    // Truncates, sign/zero-extends, or returns value unchanged if the widths match.
+    LLVMBuildIntCast2(builder, value, dest_ty, signed as LLVMBool, name.as_ptr())
+}
+
 unsafe fn print_alu_instr(inst: *mut nir_alu_instr) {
     let dest = (*inst).def;
     let src_ptr = (*inst).src.as_ptr() as *const nir_alu_src;
@@ -305,16 +320,19 @@ unsafe fn add_alu_instr(inst: *mut nir_alu_instr, build_context: &mut BuildConte
 
             llvm_var_map.insert(dest.index, cmp);
         }
-        nir_op_nir_op_i2i64 => {
-            let src1_ref = llvm_var_map
+        nir_op_nir_op_i2i8 | nir_op_nir_op_i2i16 | nir_op_nir_op_i2i32 | nir_op_nir_op_i2i64 => {
+            let src_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
-            let i64_ty = LLVMInt64TypeInContext(context);
-
-            let name = cstr("i2i64");
-            let v64 = LLVMBuildZExt(builder, *src1_ref, i64_ty, name.as_ptr());
-
-            llvm_var_map.insert(dest.index, v64);
+            let result = build_int_cast(
+                builder,
+                context,
+                src_ref,
+                dest.bit_size,
+                true,
+                "signed_cast",
+            );
+            llvm_var_map.insert(dest.index, result);
         }
         nir_op_nir_op_ishl => {
             let src1_ref = llvm_var_map
@@ -388,46 +406,32 @@ unsafe fn add_alu_instr(inst: *mut nir_alu_instr, build_context: &mut BuildConte
             let neg = LLVMBuildFNeg(builder, *src1_ref, name.as_ptr());
             llvm_var_map.insert(dest.index, neg);
         }
-        // unsigned integer cast to i32 (well u32, but keeping the semantics)
-        // so works both ways; u64 -> i32 or u8 -> i32
-        nir_op_nir_op_u2u32 => {
-            let src_ref = llvm_var_map
+        nir_op_nir_op_u2u8 | nir_op_nir_op_u2u16 | nir_op_nir_op_u2u32 | nir_op_nir_op_u2u64 => {
+            let src_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
-            let src_ty = LLVMTypeOf(*src_ref);
-            let src_width = LLVMGetIntTypeWidth(src_ty);
-            // if greater; truncate
-            let result = if src_width > 32 {
-                let name = cstr("u2u32");
-                LLVMBuildTrunc(builder, *src_ref, i32_ty, name.as_ptr())
-            // if smaller; zero extend
-            } else if src_width < 32 {
-                let name = cstr("u2u32");
-                LLVMBuildZExt(builder, *src_ref, i32_ty, name.as_ptr())
-            } else {
-                *src_ref
-            };
+            let result = build_int_cast(
+                builder,
+                context,
+                src_ref,
+                dest.bit_size,
+                false,
+                "unsigned_cast",
+            );
             llvm_var_map.insert(dest.index, result);
         }
-        // unsigned integer cast to u64; u32 -> u64 or u8 -> u64
-        nir_op_nir_op_u2u64 => {
-            let src_ref = llvm_var_map
+        nir_op_nir_op_b2i8 | nir_op_nir_op_b2i16 | nir_op_nir_op_b2i32 | nir_op_nir_op_b2i64 => {
+            let src_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
-            let i64_ty = LLVMInt64TypeInContext(context);
-            let src_ty = LLVMTypeOf(*src_ref);
-            let src_width = LLVMGetIntTypeWidth(src_ty);
-            // if greater; truncate
-            let result = if src_width > 64 {
-                let name = cstr("u2u64");
-                LLVMBuildTrunc(builder, *src_ref, i64_ty, name.as_ptr())
-            // if smaller; zero extend
-            } else if src_width < 64 {
-                let name = cstr("u2u64");
-                LLVMBuildZExt(builder, *src_ref, i64_ty, name.as_ptr())
-            } else {
-                *src_ref
-            };
+            let result = build_int_cast(
+                builder,
+                context,
+                src_ref,
+                dest.bit_size,
+                false,
+                "bool_to_int",
+            );
             llvm_var_map.insert(dest.index, result);
         }
         _ => {
