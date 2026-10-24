@@ -190,9 +190,10 @@ unsafe fn add_intrinsic_instr(inst: *mut nir_intrinsic_instr, build_context: &mu
             let src2_ssa_index = (*(*src_ptr.wrapping_add(1)).ssa).index;
             let src2_ref = llvm_var_map.get(&src2_ssa_index).unwrap();
 
-            let ptr_name = cstr("fptr");
-            let float_ptr_ty = LLVMPointerType(float_ty, 0);
-            let ptr = LLVMBuildIntToPtr(builder, *src2_ref, float_ptr_ty, ptr_name.as_ptr());
+            let value_ty = LLVMTypeOf(*src1_ref);
+            let ptr_name = cstr("global_ptr");
+            let value_ptr_ty = LLVMPointerType(value_ty, 0);
+            let ptr = LLVMBuildIntToPtr(builder, *src2_ref, value_ptr_ty, ptr_name.as_ptr());
             LLVMBuildStore(builder, *src1_ref, ptr);
         }
         _ => {
