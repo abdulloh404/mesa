@@ -485,21 +485,29 @@ unsafe fn add_alu_instr(inst: *mut nir_alu_instr, build_context: &mut BuildConte
             let result = LLVMBuildNot(builder, src_ref, cstr("inot").as_ptr());
             llvm_var_map.insert(dest.index, result);
         }
-        nir_op_nir_op_ult => {
-            let src1_ref = llvm_var_map
+        nir_op_nir_op_ieq | nir_op_nir_op_ine | nir_op_nir_op_ilt | nir_op_nir_op_ige
+        | nir_op_nir_op_ult | nir_op_nir_op_uge => {
+            let src1_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
                 .unwrap();
-            let src2_ref = llvm_var_map
+            let src2_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 1))
                 .unwrap();
-
-            let name = cstr("cmp");
+            let predicate = match (*inst).op {
+                nir_op_nir_op_ieq => LLVMIntPredicate::LLVMIntEQ,
+                nir_op_nir_op_ine => LLVMIntPredicate::LLVMIntNE,
+                nir_op_nir_op_ilt => LLVMIntPredicate::LLVMIntSLT,
+                nir_op_nir_op_ige => LLVMIntPredicate::LLVMIntSGE,
+                nir_op_nir_op_ult => LLVMIntPredicate::LLVMIntULT,
+                nir_op_nir_op_uge => LLVMIntPredicate::LLVMIntUGE,
+                _ => unreachable!(),
+            };
             let cmp = LLVMBuildICmp(
                 builder,
-                LLVMIntPredicate::LLVMIntULT,
-                *src1_ref,
-                *src2_ref,
-                name.as_ptr(),
+                predicate,
+                src1_ref,
+                src2_ref,
+                cstr("icmp").as_ptr(),
             );
 
             llvm_var_map.insert(dest.index, cmp);
