@@ -301,6 +301,29 @@ unsafe fn add_alu_instr(inst: *mut nir_alu_instr, build_context: &mut BuildConte
 
             llvm_var_map.insert(dest.index, sum);
         }
+        nir_op_nir_op_iand | nir_op_nir_op_ior | nir_op_nir_op_ixor => {
+            let src1_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 0))
+                .unwrap();
+            let src2_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 1))
+                .unwrap();
+            let name = cstr("bitwise");
+            let result = match (*inst).op {
+                nir_op_nir_op_iand => LLVMBuildAnd(builder, src1_ref, src2_ref, name.as_ptr()),
+                nir_op_nir_op_ior => LLVMBuildOr(builder, src1_ref, src2_ref, name.as_ptr()),
+                nir_op_nir_op_ixor => LLVMBuildXor(builder, src1_ref, src2_ref, name.as_ptr()),
+                _ => unreachable!(),
+            };
+            llvm_var_map.insert(dest.index, result);
+        }
+        nir_op_nir_op_inot => {
+            let src_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 0))
+                .unwrap();
+            let result = LLVMBuildNot(builder, src_ref, cstr("inot").as_ptr());
+            llvm_var_map.insert(dest.index, result);
+        }
         nir_op_nir_op_ult => {
             let src1_ref = llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
