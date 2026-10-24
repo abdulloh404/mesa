@@ -28,11 +28,16 @@
 #include <sys/mman.h>
 
 #include "util/perf/cpu_trace.h"
+#include "util/cache_ops.h"
+#include "util/stack_array.h"
 
 /* Discarded to use a V3D_DEBUG for this, as it would mean adding a run-time
  * check for most of the calls
  */
 static const bool dump_stats = false;
+
+/* Arbitrary limit on the number of pending sync operations. */
+#define MAX_PENDING_SYNC_OPS 4096
 
 static void
 bo_dump_stats(struct v3dv_device *device)
@@ -111,6 +116,59 @@ bo_from_cache(struct v3dv_device *device, uint32_t size, const char *name)
    }
    mtx_unlock(&cache->lock);
    return bo;
+}
+
+static void
+v3dv_clear_bo_map_syncs_locked(struct v3dv_device *device)
+{
+   util_dynarray_foreach(&device->pending_bo_syncs.array,
+                         struct v3dv_deferred_bo_sync, sync) {
+      sync->bo->has_pending_deferred_syncs = false;
+   }
+
+   util_dynarray_clear(&device->pending_bo_syncs.array);
+}
+
+static VkResult
+v3dv_flush_bo_map_syncs_locked(struct v3dv_device *device)
+{
+   STACK_ARRAY(struct drm_v3d_bo_sync_op, sync_ops,
+               util_dynarray_num_elements(&device->pending_bo_syncs.array,
+                                          struct v3dv_deferred_bo_sync));
+   if (!sync_ops)
+      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   uint32_t count = 0;
+   util_dynarray_foreach(&device->pending_bo_syncs.array,
+                         struct v3dv_deferred_bo_sync, sync) {
+      sync_ops[count++] = (struct drm_v3d_bo_sync_op) {
+         .handle = sync->bo->handle,
+         .type = sync->type == V3DV_BO_SYNC_CPU_CACHE_FLUSH
+                    ? DRM_V3D_BO_SYNC_CPU_CACHE_FLUSH
+                    : DRM_V3D_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE,
+         .offset = sync->start,
+         .size = sync->size,
+      };
+   }
+
+   struct drm_v3d_sync_bo sync_bo = {
+      .ops = (uintptr_t)sync_ops,
+      .op_count = count,
+   };
+   int ret = v3d_ioctl(device->fd, DRM_IOCTL_V3D_SYNC_BO, &sync_bo);
+   int err = ret ? errno : 0;
+
+   if (ret)
+      mesa_loge("DRM_IOCTL_V3D_SYNC_BO failed (err=%d)", err);
+
+   STACK_ARRAY_FINISH(sync_ops);
+   v3dv_clear_bo_map_syncs_locked(device);
+
+   if (ret)
+      return vk_device_set_lost(&device->vk, "BO cache sync failed: %s",
+                                strerror(err));
+
+   return VK_SUCCESS;
 }
 
 static bool
@@ -370,6 +428,90 @@ v3dv_bo_wait(struct v3dv_device *device,
    return v3d_ioctl(device->fd, DRM_IOCTL_V3D_WAIT_BO, &wait) == 0;
 }
 
+VkResult
+v3dv_flush_bo_map_syncs(struct v3dv_device *device)
+{
+   /* sync_memory_ranges() finishes userspace cache ops. */
+   if (util_has_cache_ops())
+      return VK_SUCCESS;
+
+   VkResult result = VK_SUCCESS;
+
+   simple_mtx_lock(&device->pending_bo_syncs.lock);
+   if (util_dynarray_num_elements(&device->pending_bo_syncs.array,
+                                  struct v3dv_deferred_bo_sync)) {
+      result = v3dv_flush_bo_map_syncs_locked(device);
+   } else if (vk_device_is_lost(&device->vk)) {
+      result = VK_ERROR_DEVICE_LOST;
+   }
+   simple_mtx_unlock(&device->pending_bo_syncs.lock);
+
+   return result;
+}
+
+VkResult
+v3dv_queue_bo_map_sync(struct v3dv_device *device,
+                       struct v3dv_bo *bo,
+                       uint64_t bo_offset,
+                       void *cpu_ptr,
+                       uint64_t range,
+                       enum v3dv_bo_sync_type type)
+{
+   /* Nothing to do if the BO is not mapped cacheable or range is empty. */
+   if (!(bo->flags & DRM_V3D_BO_WB_MMAP) || range == 0)
+      return VK_SUCCESS;
+
+   /* If we have userspace cache flushing, use them instead of doing it
+    * through the kernel.
+    */
+   if (util_has_cache_ops()) {
+      util_pre_flush_fence();
+
+      if (type == V3DV_BO_SYNC_CPU_CACHE_FLUSH)
+         util_flush_range_no_fence(cpu_ptr, range);
+      else
+         util_flush_inval_range_no_fence(cpu_ptr, range);
+
+      return VK_SUCCESS;
+   }
+
+   simple_mtx_lock(&device->pending_bo_syncs.lock);
+
+   VkResult result = VK_SUCCESS;
+   if (util_dynarray_num_elements(&device->pending_bo_syncs.array,
+                                  struct v3dv_deferred_bo_sync) >= MAX_PENDING_SYNC_OPS) {
+      result = v3dv_flush_bo_map_syncs_locked(device);
+      if (result != VK_SUCCESS)
+         goto out;
+   }
+
+   uint64_t granularity = util_has_cache_ops() ? util_cache_granularity() : 64;
+   uint64_t start = bo_offset & ~(granularity - 1);
+   uint64_t end = ALIGN_POT(bo_offset + range, granularity);
+
+   struct v3dv_deferred_bo_sync new_sync = {
+      .bo = bo,
+      .start = start,
+      .size = end - start,
+      .type = type,
+   };
+
+   struct v3dv_deferred_bo_sync *sync =
+      util_dynarray_grow(&device->pending_bo_syncs.array,
+                         struct v3dv_deferred_bo_sync, 1);
+   if (!sync) {
+      result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+      goto out;
+   }
+
+   *sync = new_sync;
+   bo->has_pending_deferred_syncs = true;
+
+out:
+   simple_mtx_unlock(&device->pending_bo_syncs.lock);
+   return result;
+}
+
 bool
 v3dv_bo_map(struct v3dv_device *device, struct v3dv_bo *bo, uint32_t size)
 {
@@ -473,6 +615,7 @@ v3dv_bo_cache_init(struct v3dv_device *device)
 void
 v3dv_bo_cache_destroy(struct v3dv_device *device)
 {
+   v3dv_flush_bo_map_syncs(device);
    bo_cache_free_all(device, true);
    vk_free(&device->vk.alloc, device->bo_cache.size_list);
 
