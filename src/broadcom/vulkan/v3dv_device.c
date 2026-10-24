@@ -2767,6 +2767,8 @@ v3dv_MapMemory2KHR(VkDevice _device,
    if (result != VK_SUCCESS)
       return vk_error(device, result);
 
+   mem->map_end = offset +
+                  vk_device_memory_range(&mem->vk, offset, pMemoryMapInfo->size);
    *ppData = ((uint8_t *) mem->bo->map) + offset;
    return VK_SUCCESS;
 }
@@ -2782,6 +2784,7 @@ v3dv_UnmapMemory2KHR(VkDevice _device,
       return VK_SUCCESS;
 
    device_unmap(device, mem);
+   mem->map_end = 0;
    return VK_SUCCESS;
 }
 
