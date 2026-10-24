@@ -210,6 +210,7 @@ static void pvr_init_rendering_info(struct vk_meta_rendering_info *rendering_inf
    const struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
    struct pvr_sub_cmd *sub_cmd = state->current_sub_cmd;
    unsigned nr_samples = state->render_pass_info.sample_count;
+   unsigned attachment_count = 0;
 
    *rendering_info = (struct vk_meta_rendering_info){
       .samples = nr_samples,
@@ -220,15 +221,15 @@ static void pvr_init_rendering_info(struct vk_meta_rendering_info *rendering_inf
    if (sub_cmd->is_dynamic_render) {
       struct pvr_dynamic_render_info *dr_info = state->render_pass_info.dr_info;
 
-      rendering_info->color_attachment_count = dr_info->color_attachment_count;
-      for (uint32_t i = 0; i < rendering_info->color_attachment_count; i++) {
+      for (uint32_t i = 0; i < dr_info->color_attachment_count; i++) {
          unsigned idx = dr_info->color_attachments[i].index_color;
-         rendering_info->color_attachment_formats[i] =
+         if (idx < 0) continue;
+         rendering_info->color_attachment_formats[attachment_count] =
             dr_info->attachments[idx].vk_format;
-
-         rendering_info->color_attachment_write_masks[i] =
+         rendering_info->color_attachment_write_masks[attachment_count] =
             VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+         attachment_count++;
       }
    } else {
       const struct pvr_render_pass *pass =
@@ -245,15 +246,18 @@ static void pvr_init_rendering_info(struct vk_meta_rendering_info *rendering_inf
       rendering_info->color_attachment_count = sub_pass->color_count;
       rendering_info->samples = sub_pass->sample_count;
 
-      for (uint32_t i = 0; i < rendering_info->color_attachment_count; i++) {
-         unsigned idx = sub_pass->color_attachments[i];
-         rendering_info->color_attachment_formats[i] =
+      for (uint32_t i = 0; i < sub_pass->color_count; i++) {
+         int idx = sub_pass->color_attachments[i];
+         if (idx < 0) continue;
+         rendering_info->color_attachment_formats[attachment_count] =
             pass->attachments[idx].vk_format;
-         rendering_info->color_attachment_write_masks[i] =
+         rendering_info->color_attachment_write_masks[attachment_count] =
             VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+         attachment_count++;
       }
    }
+   rendering_info->color_attachment_count = attachment_count;
    if (rendering_info->samples == 0)
       rendering_info->samples = 1;
 }
