@@ -284,6 +284,8 @@ XXX do this once swapinterval is hooked up
             drawable->textures[statts[i]] = kopper_get_pixmap_buffer(drawable, format);
             if (drawable->textures[statts[i]])
                dri_image_fence_sync(ctx, drawable->image);
+            else
+               mesa_logw("Failed to import pixmap buffer");
          }
 #endif
          if (!drawable->textures[statts[i]])
