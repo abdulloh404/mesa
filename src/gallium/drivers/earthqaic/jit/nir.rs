@@ -241,6 +241,139 @@ unsafe fn build_int_cast(
     LLVMBuildIntCast2(builder, value, dest_ty, signed as LLVMBool, name.as_ptr())
 }
 
+// NIR defines integer division and remainder by zero as zero.  LLVM integer
+// div/rem instructions do not have that behavior, so replace invalid divisors
+// before emitting them and retain a predicate to select the NIR result later.
+unsafe fn build_safe_divisor(
+    builder: LLVMBuilderRef,
+    lhs: LLVMValueRef,
+    rhs: LLVMValueRef,
+    signed: bool,
+) -> (LLVMValueRef, LLVMValueRef) {
+    let ty = LLVMTypeOf(lhs);
+    let zero = LLVMConstNull(ty);
+    let one = LLVMConstInt(ty, 1, 0);
+    let rhs_is_zero = LLVMBuildICmp(
+        builder,
+        LLVMIntPredicate::LLVMIntEQ,
+        rhs,
+        zero,
+        cstr("div_by_zero").as_ptr(),
+    );
+    let invalid = if signed {
+        let width = LLVMGetIntTypeWidth(ty);
+        let signed_min = LLVMConstInt(ty, 1u64 << (width - 1), 0);
+        let minus_one = LLVMConstAllOnes(ty);
+        let lhs_is_min = LLVMBuildICmp(
+            builder,
+            LLVMIntPredicate::LLVMIntEQ,
+            lhs,
+            signed_min,
+            cstr("").as_ptr(),
+        );
+        let rhs_is_minus_one = LLVMBuildICmp(
+            builder,
+            LLVMIntPredicate::LLVMIntEQ,
+            rhs,
+            minus_one,
+            cstr("").as_ptr(),
+        );
+        let overflow = LLVMBuildAnd(
+            builder,
+            lhs_is_min,
+            rhs_is_minus_one,
+            cstr("div_overflow").as_ptr(),
+        );
+        LLVMBuildOr(
+            builder,
+            rhs_is_zero,
+            overflow,
+            cstr("invalid_divrem").as_ptr(),
+        )
+    } else {
+        rhs_is_zero
+    };
+
+    let safe_rhs = LLVMBuildSelect(builder, invalid, one, rhs, cstr("safe_divisor").as_ptr());
+    (invalid, safe_rhs)
+}
+
+// NIR imod has the sign of its divisor, unlike LLVM's signed remainder.
+unsafe fn build_imod(
+    builder: LLVMBuilderRef,
+    lhs: LLVMValueRef,
+    safe_rhs: LLVMValueRef,
+    raw_remainder: LLVMValueRef,
+) -> LLVMValueRef {
+    let zero = LLVMConstNull(LLVMTypeOf(lhs));
+    let rem_is_zero = LLVMBuildICmp(
+        builder,
+        LLVMIntPredicate::LLVMIntEQ,
+        raw_remainder,
+        zero,
+        cstr("").as_ptr(),
+    );
+    let lhs_nonnegative = LLVMBuildICmp(
+        builder,
+        LLVMIntPredicate::LLVMIntSGE,
+        lhs,
+        zero,
+        cstr("").as_ptr(),
+    );
+    let rhs_nonnegative = LLVMBuildICmp(
+        builder,
+        LLVMIntPredicate::LLVMIntSGE,
+        safe_rhs,
+        zero,
+        cstr("").as_ptr(),
+    );
+    let same_sign = LLVMBuildICmp(
+        builder,
+        LLVMIntPredicate::LLVMIntEQ,
+        lhs_nonnegative,
+        rhs_nonnegative,
+        cstr("").as_ptr(),
+    );
+    let keep_remainder = LLVMBuildOr(builder, rem_is_zero, same_sign, cstr("").as_ptr());
+    let adjusted = LLVMBuildAdd(builder, raw_remainder, safe_rhs, cstr("").as_ptr());
+    LLVMBuildSelect(
+        builder,
+        keep_remainder,
+        raw_remainder,
+        adjusted,
+        cstr("imod").as_ptr(),
+    )
+}
+
+unsafe fn build_divrem(
+    builder: LLVMBuilderRef,
+    lhs: LLVMValueRef,
+    rhs: LLVMValueRef,
+    op: nir_op,
+) -> LLVMValueRef {
+    let ty = LLVMTypeOf(lhs);
+    let zero = LLVMConstNull(ty);
+    let signed = op == nir_op_nir_op_idiv || op == nir_op_nir_op_irem || op == nir_op_nir_op_imod;
+    let (invalid, safe_rhs) = build_safe_divisor(builder, lhs, rhs, signed);
+    let raw = match op {
+        nir_op_nir_op_idiv => LLVMBuildSDiv(builder, lhs, safe_rhs, cstr("idiv").as_ptr()),
+        nir_op_nir_op_udiv => LLVMBuildUDiv(builder, lhs, safe_rhs, cstr("udiv").as_ptr()),
+        nir_op_nir_op_irem | nir_op_nir_op_imod => {
+            LLVMBuildSRem(builder, lhs, safe_rhs, cstr("irem").as_ptr())
+        }
+        nir_op_nir_op_umod => LLVMBuildURem(builder, lhs, safe_rhs, cstr("umod").as_ptr()),
+        _ => unreachable!(),
+    };
+
+    let value = if op == nir_op_nir_op_imod {
+        build_imod(builder, lhs, safe_rhs, raw)
+    } else {
+        raw
+    };
+
+    LLVMBuildSelect(builder, invalid, zero, value, cstr("divrem").as_ptr())
+}
+
 unsafe fn print_alu_instr(inst: *mut nir_alu_instr) {
     let dest = (*inst).def;
     let src_ptr = (*inst).src.as_ptr() as *const nir_alu_src;
@@ -300,6 +433,34 @@ unsafe fn add_alu_instr(inst: *mut nir_alu_instr, build_context: &mut BuildConte
             let sum = LLVMBuildAdd(builder, *src1_ref, *src2_ref, name.as_ptr());
 
             llvm_var_map.insert(dest.index, sum);
+        }
+        nir_op_nir_op_isub => {
+            let src1_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 0))
+                .unwrap();
+            let src2_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 1))
+                .unwrap();
+            let result = LLVMBuildSub(builder, src1_ref, src2_ref, cstr("isub").as_ptr());
+            llvm_var_map.insert(dest.index, result);
+        }
+        nir_op_nir_op_ineg => {
+            let src_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 0))
+                .unwrap();
+            let result = LLVMBuildNeg(builder, src_ref, cstr("ineg").as_ptr());
+            llvm_var_map.insert(dest.index, result);
+        }
+        nir_op_nir_op_idiv | nir_op_nir_op_udiv | nir_op_nir_op_irem | nir_op_nir_op_imod
+        | nir_op_nir_op_umod => {
+            let src1_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 0))
+                .unwrap();
+            let src2_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 1))
+                .unwrap();
+            let result = build_divrem(builder, src1_ref, src2_ref, (*inst).op);
+            llvm_var_map.insert(dest.index, result);
         }
         nir_op_nir_op_iand | nir_op_nir_op_ior | nir_op_nir_op_ixor => {
             let src1_ref = *llvm_var_map
