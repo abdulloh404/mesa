@@ -512,6 +512,36 @@ unsafe fn add_alu_instr(inst: *mut nir_alu_instr, build_context: &mut BuildConte
 
             llvm_var_map.insert(dest.index, cmp);
         }
+        nir_op_nir_op_bcsel | nir_op_nir_op_b32csel => {
+            let cond_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 0))
+                .unwrap();
+            let true_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 1))
+                .unwrap();
+            let false_ref = *llvm_var_map
+                .get(&get_alu_src_ssa_index(src_ptr, 2))
+                .unwrap();
+            let condition = if LLVMGetIntTypeWidth(LLVMTypeOf(cond_ref)) == 1 {
+                cond_ref
+            } else {
+                LLVMBuildICmp(
+                    builder,
+                    LLVMIntPredicate::LLVMIntNE,
+                    cond_ref,
+                    LLVMConstNull(LLVMTypeOf(cond_ref)),
+                    cstr("select_condition").as_ptr(),
+                )
+            };
+            let result = LLVMBuildSelect(
+                builder,
+                condition,
+                true_ref,
+                false_ref,
+                cstr("bcsel").as_ptr(),
+            );
+            llvm_var_map.insert(dest.index, result);
+        }
         nir_op_nir_op_i2i8 | nir_op_nir_op_i2i16 | nir_op_nir_op_i2i32 | nir_op_nir_op_i2i64 => {
             let src_ref = *llvm_var_map
                 .get(&get_alu_src_ssa_index(src_ptr, 0))
