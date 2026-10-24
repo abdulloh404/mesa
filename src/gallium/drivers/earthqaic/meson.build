@@ -40,6 +40,7 @@ _compiler_bindgen_args = [
   '--allowlist-function', 'nir_const_value_as_uint',
   '--allowlist-function', 'nir_index_blocks',
   '--allowlist-function', 'nir_index_ssa_defs',
+  '--allowlist-function', 'nir_intrinsic_align',
   '--allowlist-function', 'nir_intrinsic_base',
   '--allowlist-function', 'nir_print_shader_stdout',
   '--allowlist-function', 'nir_shader_get_entrypoint',

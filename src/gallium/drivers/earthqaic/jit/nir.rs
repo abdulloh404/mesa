@@ -189,6 +189,7 @@ unsafe fn add_intrinsic_instr(inst: *mut nir_intrinsic_instr, build_context: &mu
             let ptr = LLVMBuildIntToPtr(builder, *src_ref, value_ptr_ty, ptr_name.as_ptr());
             let val_name = cstr("global_value");
             let val = LLVMBuildLoad2(builder, value_ty, ptr, val_name.as_ptr());
+            LLVMSetAlignment(val, nir_intrinsic_align(inst));
             llvm_var_map.insert(dest.index, val);
         }
         nir_intrinsic_op_nir_intrinsic_store_global => {
@@ -203,7 +204,8 @@ unsafe fn add_intrinsic_instr(inst: *mut nir_intrinsic_instr, build_context: &mu
             let ptr_name = cstr("global_ptr");
             let value_ptr_ty = LLVMPointerType(value_ty, 0);
             let ptr = LLVMBuildIntToPtr(builder, *src2_ref, value_ptr_ty, ptr_name.as_ptr());
-            LLVMBuildStore(builder, *src1_ref, ptr);
+            let store = LLVMBuildStore(builder, *src1_ref, ptr);
+            LLVMSetAlignment(store, nir_intrinsic_align(inst));
         }
         _ => {
             eqaic_eprintln!("NIR intrinsic {} not supported", (*inst).intrinsic);
