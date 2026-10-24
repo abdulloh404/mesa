@@ -123,6 +123,8 @@ pub unsafe extern "C" fn earthqaic_get_compute_state_info(
 ) {
     let _estate = data as *mut EarthqaicComputeShader;
     (*info).max_threads = 1;
+    (*info).preferred_simd_size = 1;
+    (*info).simd_sizes = 1;
 }
 
 pub unsafe extern "C" fn earthqaic_get_compute_state_subgroup_size(
