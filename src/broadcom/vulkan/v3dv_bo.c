@@ -180,6 +180,17 @@ bo_free(struct v3dv_device *device,
 
    assert(p_atomic_read(&bo->refcnt) == 0);
 
+   if (!util_has_cache_ops() && (bo->flags & DRM_V3D_BO_WB_MMAP)) {
+      /* Another thread may be flushing the pending BOs. */
+      simple_mtx_lock(&device->pending_bo_syncs.lock);
+      if (bo->has_pending_deferred_syncs &&
+          v3dv_flush_bo_map_syncs_locked(device) == VK_ERROR_OUT_OF_HOST_MEMORY) {
+         vk_device_set_lost(&device->vk, "BO cache sync failed during free");
+         v3dv_clear_bo_map_syncs_locked(device);
+      }
+      simple_mtx_unlock(&device->pending_bo_syncs.lock);
+   }
+
    if (bo->map)
       v3dv_bo_unmap(device, bo);
 
