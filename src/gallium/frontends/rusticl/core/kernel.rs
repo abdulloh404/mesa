@@ -676,6 +676,40 @@ fn opt_nir(nir: &mut NirShader, dev: &Device, has_explicit_types: bool) {
         if nir_options.max_unroll_iterations != 0 {
             progress |= nir_pass!(nir, nir_opt_loop_unroll);
         }
+
+        // OpenCL C is compiled at -O0 (see clc_helpers.cpp), so loop unrolling
+        // and scalarization of small private arrays is left entirely to NIR.
+        // When a kernel indexes a function_temp array with a loop induction
+        // variable (e.g. a hand-rolled bubble sort over `int arr[4]`),
+        // nir_lower_vars_to_ssa cannot promote the array to SSA while the
+        // index is non-constant, which also keeps nir_opt_loop_unroll from
+        // making progress. The array then gets spilled to scratch memory,
+        // turning a few register ops into dozens of private-memory accesses.
+        //
+        // Lower indirect derefs on *small* function_temp arrays to if/else
+        // trees so the accesses become constant-indexed. The next fixed-point
+        // iteration can then SSA-promote them and fully unroll the surrounding
+        // loops. The length is capped so that genuinely large private arrays
+        // (e.g. the lookup tables in basic/vload_private) are left as scratch
+        // instead of exploding into a huge if-else ladder.
+        //
+        // Note the Panfrost backend (bifrost_nir.c) already runs the same
+        // lowering with the same threshold, but only after the loops have
+        // collapsed to scratch, which is too late to re-enable unrolling.
+        // Doing it here, next to nir_opt_loop_unroll, breaks the
+        // unroll/vars_to_ssa deadlock while the loops are still intact.
+        //
+        // The threshold matches the function_temp cap the Panfrost backend
+        // already uses for Mali (bifrost_nir.c): arrays larger than this are
+        // cheaper to keep in scratch than to expand into a MUX ladder.
+        const MAX_LOWER_PRIVATE_ARRAY_LEN: u32 = 8;
+        progress |= nir_pass!(
+            nir,
+            nir_lower_indirect_derefs_to_if_else_trees,
+            nir_variable_mode::nir_var_function_temp,
+            MAX_LOWER_PRIVATE_ARRAY_LEN,
+        );
+
         nir.sweep_mem();
         progress
     } {}
