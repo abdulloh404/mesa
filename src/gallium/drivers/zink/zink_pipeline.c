@@ -38,6 +38,207 @@
 
 #define GFX_INPUT_MESH 32
 
+static void populate_vertex_input_state(VkPipelineVertexInputStateCreateInfo *vertex_input_state,
+					struct zink_gfx_pipeline_state *state,
+					struct zink_screen *screen,
+					const uint8_t *binding_map,
+					bool needs_vi)
+{
+   struct zink_vertex_elements_hw_state *element_state = state->element_state;
+
+   memset(vertex_input_state, 0, sizeof(*vertex_input_state));
+
+   if (needs_vi) {
+      vertex_input_state->sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+      vertex_input_state->pVertexBindingDescriptions = element_state->b.bindings;
+      vertex_input_state->vertexBindingDescriptionCount = element_state->num_bindings;
+      vertex_input_state->pVertexAttributeDescriptions = element_state->attribs;
+      vertex_input_state->vertexAttributeDescriptionCount = element_state->num_attribs;
+
+      if (!screen->info.have_EXT_extended_dynamic_state || !state->uses_dynamic_stride) {
+         for (int i = 0; i < element_state->num_bindings; ++i) {
+            const unsigned buffer_id = binding_map[i];
+            VkVertexInputBindingDescription *binding = &element_state->b.bindings[i];
+            binding->stride = state->vertex_strides[buffer_id];
+         }
+      }
+   }
+}
+
+static void populate_vdiv_state(VkPipelineVertexInputStateCreateInfo *vertex_input_state,
+				VkPipelineVertexInputDivisorStateCreateInfoEXT *vdiv_state,
+				struct zink_vertex_elements_hw_state *element_state)
+{
+   memset(vdiv_state, 0, sizeof(*vdiv_state));
+
+   vertex_input_state->pNext = vdiv_state;
+   vdiv_state->sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_DIVISOR_STATE_CREATE_INFO_EXT;
+   vdiv_state->vertexBindingDivisorCount = element_state->b.divisors_present;
+   vdiv_state->pVertexBindingDivisors = element_state->b.divisors;
+}
+
+static void populate_primitive_state(VkPipelineInputAssemblyStateCreateInfo *primitive_state,
+				     VkPrimitiveTopology *primitive_topology,
+				     struct zink_gfx_pipeline_state *state,
+				     struct zink_screen *screen,
+				     bool needs_mesh)
+{
+   memset(&primitive_state, 0, sizeof(primitive_state));
+
+   primitive_state->sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+   primitive_state->topology = *primitive_topology;
+
+   if (needs_mesh) {
+      switch (*primitive_topology) {
+      case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:
+      case VK_PRIMITIVE_TOPOLOGY_LINE_LIST:
+      case VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY:
+      case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST:
+      case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY:
+         if (screen->info.have_EXT_primitive_topology_list_restart) {
+            primitive_state->primitiveRestartEnable = state->dyn_state2.primitive_restart ? VK_TRUE : VK_FALSE;
+            break;
+         }
+         FALLTHROUGH;
+      case VK_PRIMITIVE_TOPOLOGY_PATCH_LIST:
+         if (state->dyn_state2.primitive_restart)
+            mesa_loge("zink: restart_index set with unsupported primitive topology %s\n", vk_PrimitiveTopology_to_str(*primitive_topology));
+         primitive_state->primitiveRestartEnable = VK_FALSE;
+         break;
+      default:
+         primitive_state->primitiveRestartEnable = state->dyn_state2.primitive_restart ? VK_TRUE : VK_FALSE;
+      }
+   }
+}
+
+static void populate_blend_state(VkPipelineColorBlendStateCreateInfo *blend_state,
+                                 struct zink_gfx_pipeline_state *state)
+{
+   memset(blend_state, 0, sizeof(*blend_state));
+
+   blend_state->sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+   if (state->rast_attachment_order)
+      blend_state->flags |= VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT;
+   if (state->blend_state) {
+      blend_state->pAttachments = state->blend_state->attachments;
+      blend_state->attachmentCount = state->rendering_info.colorAttachmentCount;
+      blend_state->logicOpEnable = state->blend_state->logicop_enable;
+      blend_state->logicOp = state->blend_state->logicop_func;
+   }
+}
+
+static void populate_ms_state(VkPipelineMultisampleStateCreateInfo *ms_state,
+			      struct zink_gfx_pipeline_state *state,
+			      struct zink_screen *screen,
+			      bool pipeline)
+{
+   memset(&ms_state, 0, sizeof(ms_state));
+
+   ms_state->sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+   if (state->force_persample_interp) {
+      ms_state->sampleShadingEnable = VK_TRUE;
+      ms_state->minSampleShading = 1.0;
+   } else if (state->min_samples > 0) {
+      ms_state->sampleShadingEnable = VK_TRUE;
+      ms_state->minSampleShading = MIN2((float)(state->rast_samples + 1) / (state->min_samples + 1), 1.0f);
+   }
+
+   if (pipeline) {
+      ms_state->rasterizationSamples = state->rast_samples + 1;
+      if (state->blend_state) {
+         ms_state->alphaToCoverageEnable = state->blend_state->alpha_to_coverage;
+         if (state->blend_state->alpha_to_one && !screen->info.feats.features.alphaToOne) {
+            static bool warned = false;
+            warn_missing_feature(warned, "alphaToOne");
+         }
+         ms_state->alphaToOneEnable = state->blend_state->alpha_to_one;
+      }
+      /* "If pSampleMask is NULL, it is treated as if the mask has all bits set to 1."
+       * - Chapter 27. Rasterization
+       *
+       * thus it never makes sense to leave this as NULL since gallium will provide correct
+       * data here as long as sample_mask is initialized on context creation
+       */
+      ms_state->pSampleMask = &state->sample_mask;
+   }
+}
+
+static void populate_viewport_state(VkPipelineViewportStateCreateInfo *viewport_state,
+                                    struct zink_gfx_pipeline_state *state,
+				    bool have_EXT_extended_dynamic_state,
+				    bool have_EXT_depth_clip_control)
+{
+   memset(viewport_state, 0, sizeof(*viewport_state));
+
+   VkPipelineViewportDepthClipControlCreateInfoEXT clip = {
+      VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT,
+      NULL,
+      VK_TRUE
+   };
+   viewport_state->sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+   viewport_state->viewportCount = have_EXT_extended_dynamic_state ? 0 : state->dyn_state1.num_viewports;
+   viewport_state->pViewports = NULL;
+   viewport_state->scissorCount = have_EXT_extended_dynamic_state ? 0 : state->dyn_state1.num_viewports;
+   viewport_state->pScissors = NULL;
+   if (have_EXT_depth_clip_control && !state->dyn_state3.clip_halfz)
+      viewport_state->pNext = &clip;
+}
+
+static void populate_rast_state(VkPipelineRasterizationStateCreateInfo *rast_state,
+				VkPipelineRasterizationDepthClipStateCreateInfoEXT *depth_clip_state,
+				struct zink_rasterizer_hw_state *hw_rast_state,
+				struct zink_gfx_pipeline_state *state,
+				struct zink_screen *screen)
+{
+   memset(rast_state, 0, sizeof(*rast_state));
+   rast_state->sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+   rast_state->depthBiasEnable = VK_TRUE;
+
+   if (hw_rast_state && state) {
+      rast_state->depthClampEnable = hw_rast_state->depth_clamp;
+      rast_state->rasterizerDiscardEnable = state->dyn_state2.rasterizer_discard;
+      rast_state->polygonMode = hw_rast_state->polygon_mode;
+      rast_state->cullMode = state->dyn_state1.cull_mode;
+      rast_state->frontFace = state->dyn_state1.front_face;
+
+      rast_state->depthBiasConstantFactor = 0.0;
+      rast_state->depthBiasClamp = 0.0;
+      rast_state->depthBiasSlopeFactor = 0.0;
+      rast_state->lineWidth = 1.0f;
+   }
+
+   if (depth_clip_state) {
+      memset(depth_clip_state, 0, sizeof(*depth_clip_state));
+      depth_clip_state->sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_DEPTH_CLIP_STATE_CREATE_INFO_EXT;
+      depth_clip_state->depthClipEnable = hw_rast_state->depth_clip;
+      if (screen->info.have_EXT_depth_clip_enable) {
+         depth_clip_state->pNext = rast_state->pNext;
+         rast_state->pNext = depth_clip_state;
+      } else {
+         static bool warned = false;
+         warn_missing_feature(warned, "VK_EXT_depth_clip_enable");
+      }
+   }
+}
+
+static void populate_depth_stencil_state(VkPipelineDepthStencilStateCreateInfo *depth_stencil_state,
+					 struct zink_gfx_pipeline_state *state)
+{
+   memset(depth_stencil_state, 0, sizeof(*depth_stencil_state));
+   depth_stencil_state->sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+   if (state) {
+      depth_stencil_state->depthTestEnable = state->dyn_state1.depth_stencil_alpha_state->depth_test;
+      depth_stencil_state->depthCompareOp = state->dyn_state1.depth_stencil_alpha_state->depth_compare_op;
+      depth_stencil_state->depthBoundsTestEnable = state->dyn_state1.depth_stencil_alpha_state->depth_bounds_test;
+      depth_stencil_state->minDepthBounds = state->dyn_state1.depth_stencil_alpha_state->min_depth_bounds;
+      depth_stencil_state->maxDepthBounds = state->dyn_state1.depth_stencil_alpha_state->max_depth_bounds;
+      depth_stencil_state->stencilTestEnable = state->dyn_state1.depth_stencil_alpha_state->stencil_test;
+      depth_stencil_state->front = state->dyn_state1.depth_stencil_alpha_state->stencil_front;
+      depth_stencil_state->back = state->dyn_state1.depth_stencil_alpha_state->stencil_back;
+      depth_stencil_state->depthWriteEnable = state->dyn_state1.depth_stencil_alpha_state->depth_write;
+   }
+}
+
 VkPipeline
 zink_create_gfx_pipeline(struct zink_screen *screen,
                          struct zink_gfx_program *prog,
@@ -51,30 +252,12 @@ zink_create_gfx_pipeline(struct zink_screen *screen,
    VkPipelineVertexInputStateCreateInfo vertex_input_state;
    bool is_mesh = !prog->shaders[MESA_SHADER_VERTEX];
    bool needs_vi = !screen->info.have_EXT_vertex_input_dynamic_state && !is_mesh;
-   if (needs_vi) {
-      memset(&vertex_input_state, 0, sizeof(vertex_input_state));
-      vertex_input_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-      vertex_input_state.pVertexBindingDescriptions = state->element_state->b.bindings;
-      vertex_input_state.vertexBindingDescriptionCount = state->element_state->num_bindings;
-      vertex_input_state.pVertexAttributeDescriptions = state->element_state->attribs;
-      vertex_input_state.vertexAttributeDescriptionCount = state->element_state->num_attribs;
-      if (!screen->info.have_EXT_extended_dynamic_state || !state->uses_dynamic_stride) {
-         for (int i = 0; i < state->element_state->num_bindings; ++i) {
-            const unsigned buffer_id = binding_map[i];
-            VkVertexInputBindingDescription *binding = &state->element_state->b.bindings[i];
-            binding->stride = state->vertex_strides[buffer_id];
-         }
-      }
-   }
+
+   populate_vertex_input_state(&vertex_input_state, state, screen, binding_map, needs_vi);
 
    VkPipelineVertexInputDivisorStateCreateInfoEXT vdiv_state;
-   if (needs_vi && state->element_state->b.divisors_present) {
-       memset(&vdiv_state, 0, sizeof(vdiv_state));
-       vertex_input_state.pNext = &vdiv_state;
-       vdiv_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_DIVISOR_STATE_CREATE_INFO_EXT;
-       vdiv_state.vertexBindingDivisorCount = state->element_state->b.divisors_present;
-       vdiv_state.pVertexBindingDivisors = state->element_state->b.divisors;
-   }
+   if (needs_vi && state->element_state->b.divisors_present)
+      populate_vdiv_state(&vertex_input_state, &vdiv_state, state->element_state);
 
    VkPipelineInputAssemblyStateCreateInfo primitive_state = {0};
    primitive_state.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -101,17 +284,8 @@ zink_create_gfx_pipeline(struct zink_screen *screen,
       }
    }
 
-   VkPipelineColorBlendStateCreateInfo blend_state = {0};
-   blend_state.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-   if (state->blend_state) {
-      unsigned num_attachments = state->rendering_info.colorAttachmentCount;
-      blend_state.pAttachments = state->blend_state->attachments;
-      blend_state.attachmentCount = num_attachments;
-      blend_state.logicOpEnable = state->blend_state->logicop_enable;
-      blend_state.logicOp = state->blend_state->logicop_func;
-   }
-   if (state->rast_attachment_order)
-      blend_state.flags |= VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT;
+   VkPipelineColorBlendStateCreateInfo blend_state;
+   populate_blend_state(&blend_state, state);
 
    VkPipelineMultisampleStateCreateInfo ms_state = {0};
    ms_state.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
@@ -139,45 +313,14 @@ zink_create_gfx_pipeline(struct zink_screen *screen,
       ms_state.minSampleShading = MIN2((float)(state->rast_samples + 1) / (state->min_samples + 1), 1.0f);
    }
 
-   VkPipelineViewportStateCreateInfo viewport_state = {0};
-   VkPipelineViewportDepthClipControlCreateInfoEXT clip = {
-      VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT,
-      NULL,
-      VK_TRUE
-   };
-   viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-   viewport_state.viewportCount = screen->info.have_EXT_extended_dynamic_state ? 0 : state->dyn_state1.num_viewports;
-   viewport_state.pViewports = NULL;
-   viewport_state.scissorCount = screen->info.have_EXT_extended_dynamic_state ? 0 : state->dyn_state1.num_viewports;
-   viewport_state.pScissors = NULL;
-   if (screen->info.have_EXT_depth_clip_control && !hw_rast_state->clip_halfz)
-      viewport_state.pNext = &clip;
+   VkPipelineViewportStateCreateInfo viewport_state;
+   populate_viewport_state(&viewport_state, state,
+                           screen->info.have_EXT_extended_dynamic_state,
+                           screen->info.have_EXT_depth_clip_control);
 
-   VkPipelineRasterizationStateCreateInfo rast_state = {0};
-   rast_state.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-
-   rast_state.depthClampEnable = hw_rast_state->depth_clamp;
-   rast_state.rasterizerDiscardEnable = state->dyn_state2.rasterizer_discard;
-   rast_state.polygonMode = hw_rast_state->polygon_mode;
-   rast_state.cullMode = state->dyn_state1.cull_mode;
-   rast_state.frontFace = state->dyn_state1.front_face;
-
-   rast_state.depthBiasEnable = VK_TRUE;
-   rast_state.depthBiasConstantFactor = 0.0;
-   rast_state.depthBiasClamp = 0.0;
-   rast_state.depthBiasSlopeFactor = 0.0;
-   rast_state.lineWidth = 1.0f;
-
-   VkPipelineRasterizationDepthClipStateCreateInfoEXT depth_clip_state = {0};
-   depth_clip_state.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_DEPTH_CLIP_STATE_CREATE_INFO_EXT;
-   depth_clip_state.depthClipEnable = hw_rast_state->depth_clip;
-   if (screen->info.have_EXT_depth_clip_enable) {
-      depth_clip_state.pNext = rast_state.pNext;
-      rast_state.pNext = &depth_clip_state;
-   } else {
-      static bool warned = false;
-      warn_missing_feature(warned, "VK_EXT_depth_clip_enable");
-   }
+   VkPipelineRasterizationStateCreateInfo rast_state;
+   VkPipelineRasterizationDepthClipStateCreateInfoEXT depth_clip_state;
+   populate_rast_state(&rast_state, &depth_clip_state, hw_rast_state, state, screen);
 
    VkPipelineRasterizationProvokingVertexStateCreateInfoEXT pv_state;
    pv_state.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_PROVOKING_VERTEX_STATE_CREATE_INFO_EXT;
@@ -189,17 +332,8 @@ zink_create_gfx_pipeline(struct zink_screen *screen,
       rast_state.pNext = &pv_state;
    }
 
-   VkPipelineDepthStencilStateCreateInfo depth_stencil_state = {0};
-   depth_stencil_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-   depth_stencil_state.depthTestEnable = state->dyn_state1.depth_stencil_alpha_state->depth_test;
-   depth_stencil_state.depthCompareOp = state->dyn_state1.depth_stencil_alpha_state->depth_compare_op;
-   depth_stencil_state.depthBoundsTestEnable = state->dyn_state1.depth_stencil_alpha_state->depth_bounds_test;
-   depth_stencil_state.minDepthBounds = state->dyn_state1.depth_stencil_alpha_state->min_depth_bounds;
-   depth_stencil_state.maxDepthBounds = state->dyn_state1.depth_stencil_alpha_state->max_depth_bounds;
-   depth_stencil_state.stencilTestEnable = state->dyn_state1.depth_stencil_alpha_state->stencil_test;
-   depth_stencil_state.front = state->dyn_state1.depth_stencil_alpha_state->stencil_front;
-   depth_stencil_state.back = state->dyn_state1.depth_stencil_alpha_state->stencil_back;
-   depth_stencil_state.depthWriteEnable = state->dyn_state1.depth_stencil_alpha_state->depth_write;
+   VkPipelineDepthStencilStateCreateInfo depth_stencil_state;
+   populate_depth_stencil_state(&depth_stencil_state, state);
 
    VkDynamicState dynamicStateEnables[80] = {
       VK_DYNAMIC_STATE_LINE_WIDTH,
@@ -522,10 +656,8 @@ zink_create_gfx_pipeline_output(struct zink_screen *screen, struct zink_gfx_pipe
       VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT,
    };
 
-   VkPipelineColorBlendStateCreateInfo blend_state = {0};
-   blend_state.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-   if (state->rast_attachment_order)
-      blend_state.flags |= VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT;
+   VkPipelineColorBlendStateCreateInfo blend_state;
+   populate_blend_state(&blend_state, state);
 
    VkPipelineMultisampleStateCreateInfo ms_state = {0};
    ms_state.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
@@ -565,11 +697,6 @@ zink_create_gfx_pipeline_output(struct zink_screen *screen, struct zink_gfx_pipe
       }
    } else {
       if (state->blend_state) {
-         blend_state.pAttachments = state->blend_state->attachments;
-         blend_state.attachmentCount = state->rendering_info.colorAttachmentCount;
-         blend_state.logicOpEnable = state->blend_state->logicop_enable;
-         blend_state.logicOp = state->blend_state->logicop_func;
-
          ms_state.alphaToCoverageEnable = state->blend_state->alpha_to_coverage;
          if (state->blend_state->alpha_to_one && !screen->info.feats.features.alphaToOne) {
             static bool warned = false;
@@ -640,6 +767,7 @@ zink_create_gfx_pipeline_input(struct zink_screen *screen,
                                const uint8_t *binding_map,
                                VkPrimitiveTopology primitive_topology)
 {
+   bool needs_vi = !screen->info.have_EXT_vertex_input_dynamic_state || !state->uses_dynamic_stride;
    VkGraphicsPipelineLibraryCreateInfoEXT gplci = {
       VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT,
       NULL,
@@ -647,30 +775,11 @@ zink_create_gfx_pipeline_input(struct zink_screen *screen,
    };
 
    VkPipelineVertexInputStateCreateInfo vertex_input_state;
-   memset(&vertex_input_state, 0, sizeof(vertex_input_state));
-   vertex_input_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-   if (!screen->info.have_EXT_vertex_input_dynamic_state || !state->uses_dynamic_stride) {
-      vertex_input_state.pVertexBindingDescriptions = state->element_state->b.bindings;
-      vertex_input_state.vertexBindingDescriptionCount = state->element_state->num_bindings;
-      vertex_input_state.pVertexAttributeDescriptions = state->element_state->attribs;
-      vertex_input_state.vertexAttributeDescriptionCount = state->element_state->num_attribs;
-      if (!state->uses_dynamic_stride) {
-         for (int i = 0; i < state->element_state->num_bindings; ++i) {
-            const unsigned buffer_id = binding_map[i];
-            VkVertexInputBindingDescription *binding = &state->element_state->b.bindings[i];
-            binding->stride = state->vertex_strides[buffer_id];
-         }
-      }
-   }
+   populate_vertex_input_state(&vertex_input_state, state, screen, binding_map, needs_vi);
 
    VkPipelineVertexInputDivisorStateCreateInfoEXT vdiv_state;
-   if (!screen->info.have_EXT_vertex_input_dynamic_state && state->element_state->b.divisors_present) {
-       memset(&vdiv_state, 0, sizeof(vdiv_state));
-       vertex_input_state.pNext = &vdiv_state;
-       vdiv_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_DIVISOR_STATE_CREATE_INFO_EXT;
-       vdiv_state.vertexBindingDivisorCount = state->element_state->b.divisors_present;
-       vdiv_state.pVertexBindingDivisors = state->element_state->b.divisors;
-   }
+   if (!screen->info.have_EXT_vertex_input_dynamic_state && state->element_state->b.divisors_present)
+      populate_vdiv_state(&vertex_input_state, &vdiv_state, state->element_state);
 
    VkPipelineInputAssemblyStateCreateInfo primitive_state = {0};
    primitive_state.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -763,18 +872,13 @@ create_gfx_pipeline_library(struct zink_screen *screen, struct zink_shader_objec
       gplci.flags |= VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
 
    VkPipelineViewportStateCreateInfo viewport_state = {0};
-   viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-   viewport_state.viewportCount = 0;
-   viewport_state.pViewports = NULL;
-   viewport_state.scissorCount = 0;
-   viewport_state.pScissors = NULL;
+   populate_viewport_state(&viewport_state, NULL, false, false);
 
    VkPipelineRasterizationStateCreateInfo rast_state = {0};
-   rast_state.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-   rast_state.depthBiasEnable = VK_TRUE;
+   populate_rast_state(&rast_state, NULL, NULL, NULL, screen);
 
-   VkPipelineDepthStencilStateCreateInfo depth_stencil_state = {0};
-   depth_stencil_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+   VkPipelineDepthStencilStateCreateInfo depth_stencil_state;
+   populate_depth_stencil_state(&depth_stencil_state, NULL);
 
    VkDynamicState dynamicStateEnables[64] = {
       VK_DYNAMIC_STATE_LINE_WIDTH,
@@ -944,68 +1048,83 @@ zink_create_gfx_pipeline_combined(struct zink_screen *screen, struct zink_gfx_pr
    return pipeline;
 }
 
+static struct zink_gfx_input_key *
+zink_find_or_create_input_generic(struct zink_context *ctx, VkPrimitiveTopology vkmode, bool dynamic)
+{
+   uint32_t hash = hash_gfx_input(&ctx->gfx_pipeline_state.input);
+   if (dynamic)
+      hash = hash_gfx_input_dynamic(&ctx->gfx_pipeline_state.input);
+
+   struct set_entry *he = _mesa_set_search_pre_hashed(&ctx->gfx_inputs, hash, &ctx->gfx_pipeline_state.input);
+
+   if (!he) {
+      struct zink_gfx_input_key *ikey = rzalloc(ctx, struct zink_gfx_input_key);
+      if (dynamic) {
+         if (ctx->gfx_pipeline_state.uses_dynamic_stride) {
+            memcpy(ikey, &ctx->gfx_pipeline_state.input,
+		   offsetof(struct zink_gfx_input_key, vertex_buffers_enabled_mask));
+            ikey->element_state = ctx->gfx_pipeline_state.element_state;
+         } else {
+            memcpy(ikey, &ctx->gfx_pipeline_state.input,
+		   offsetof(struct zink_gfx_input_key, pipeline));
+         }
+         ikey->pipeline = zink_create_gfx_pipeline_input(zink_screen(ctx->base.screen),
+							 &ctx->gfx_pipeline_state,
+							 ikey->element_state->binding_map, vkmode);
+      } else {
+         ikey->idx = ctx->gfx_pipeline_state.idx;
+         ikey->pipeline = zink_create_gfx_pipeline_input(zink_screen(ctx->base.screen),
+							 &ctx->gfx_pipeline_state, NULL, vkmode);
+      }
+      he = _mesa_set_add_pre_hashed(&ctx->gfx_inputs, hash, ikey);
+   }
+   return (struct zink_gfx_input_key *)he->key;
+}
 
 /* vertex input pipeline library states with dynamic vertex input: only the topology matters */
 struct zink_gfx_input_key *
 zink_find_or_create_input_dynamic(struct zink_context *ctx, VkPrimitiveTopology vkmode)
 {
-   uint32_t hash = hash_gfx_input_dynamic(&ctx->gfx_pipeline_state.input);
-   struct set_entry *he = _mesa_set_search_pre_hashed(&ctx->gfx_inputs, hash, &ctx->gfx_pipeline_state.input);
-   if (!he) {
-      struct zink_gfx_input_key *ikey = rzalloc(ctx, struct zink_gfx_input_key);
-      ikey->idx = ctx->gfx_pipeline_state.idx;
-      ikey->pipeline = zink_create_gfx_pipeline_input(zink_screen(ctx->base.screen), &ctx->gfx_pipeline_state, NULL, vkmode);
-      he = _mesa_set_add_pre_hashed(&ctx->gfx_inputs, hash, ikey);
-   }
-   return (struct zink_gfx_input_key *)he->key;
+   return zink_find_or_create_input_generic(ctx, vkmode, true);
 }
 
 /* vertex input pipeline library states without dynamic vertex input: everything is hashed */
 struct zink_gfx_input_key *
 zink_find_or_create_input(struct zink_context *ctx, VkPrimitiveTopology vkmode)
 {
-   uint32_t hash = hash_gfx_input(&ctx->gfx_pipeline_state.input);
-   struct set_entry *he = _mesa_set_search_pre_hashed(&ctx->gfx_inputs, hash, &ctx->gfx_pipeline_state.input);
+   return zink_find_or_create_input_generic(ctx, vkmode, false);
+}
+
+static struct zink_gfx_output_key *zink_find_or_create_output_generic(struct zink_context *ctx, bool ds3)
+{
+   uint32_t hash = hash_gfx_output(&ctx->gfx_pipeline_state);
+   if (ds3)
+      hash = hash_gfx_output_ds3(&ctx->gfx_pipeline_state);
+
+   struct set_entry *he = _mesa_set_search_pre_hashed(&ctx->gfx_outputs, hash, &ctx->gfx_pipeline_state);
+
    if (!he) {
-      struct zink_gfx_input_key *ikey = rzalloc(ctx, struct zink_gfx_input_key);
-      if (ctx->gfx_pipeline_state.uses_dynamic_stride) {
-         memcpy(ikey, &ctx->gfx_pipeline_state.input, offsetof(struct zink_gfx_input_key, vertex_buffers_enabled_mask));
-         ikey->element_state = ctx->gfx_pipeline_state.element_state;
-      } else {
-         memcpy(ikey, &ctx->gfx_pipeline_state.input, offsetof(struct zink_gfx_input_key, pipeline));
-      }
-      ikey->pipeline = zink_create_gfx_pipeline_input(zink_screen(ctx->base.screen), &ctx->gfx_pipeline_state, ikey->element_state->binding_map, vkmode);
-      he = _mesa_set_add_pre_hashed(&ctx->gfx_inputs, hash, ikey);
+      struct zink_gfx_output_key *okey = rzalloc(ctx, struct zink_gfx_output_key);
+      if (ds3)
+         memcpy(okey, &ctx->gfx_pipeline_state, sizeof(uint32_t));
+      else
+         memcpy(okey, &ctx->gfx_pipeline_state, offsetof(struct zink_gfx_output_key, pipeline));
+
+      okey->pipeline = zink_create_gfx_pipeline_output(zink_screen(ctx->base.screen), &ctx->gfx_pipeline_state);
+      he = _mesa_set_add_pre_hashed(&ctx->gfx_outputs, hash, okey);
    }
-   return (struct zink_gfx_input_key*)he->key;
+
+   return (struct zink_gfx_output_key *)he->key;
 }
 
 /* fragment output pipeline library states with dynamic state3 */
-struct zink_gfx_output_key *
-zink_find_or_create_output_ds3(struct zink_context *ctx)
+struct zink_gfx_output_key *zink_find_or_create_output_ds3(struct zink_context *ctx)
 {
-   uint32_t hash = hash_gfx_output_ds3(&ctx->gfx_pipeline_state);
-   struct set_entry *he = _mesa_set_search_pre_hashed(&ctx->gfx_outputs, hash, &ctx->gfx_pipeline_state);
-   if (!he) {
-      struct zink_gfx_output_key *okey = rzalloc(ctx, struct zink_gfx_output_key);
-      memcpy(okey, &ctx->gfx_pipeline_state, sizeof(uint32_t));
-      okey->pipeline = zink_create_gfx_pipeline_output(zink_screen(ctx->base.screen), &ctx->gfx_pipeline_state);
-      he = _mesa_set_add_pre_hashed(&ctx->gfx_outputs, hash, okey);
-   }
-   return (struct zink_gfx_output_key*)he->key;
+   return zink_find_or_create_output_generic(ctx, true);
 }
 
 /* fragment output pipeline library states without dynamic state3 */
-struct zink_gfx_output_key *
-zink_find_or_create_output(struct zink_context *ctx)
+struct zink_gfx_output_key *zink_find_or_create_output(struct zink_context *ctx)
 {
-   uint32_t hash = hash_gfx_output(&ctx->gfx_pipeline_state);
-   struct set_entry *he = _mesa_set_search_pre_hashed(&ctx->gfx_outputs, hash, &ctx->gfx_pipeline_state);
-   if (!he) {
-      struct zink_gfx_output_key *okey = rzalloc(ctx, struct zink_gfx_output_key);
-      memcpy(okey, &ctx->gfx_pipeline_state, offsetof(struct zink_gfx_output_key, pipeline));
-      okey->pipeline = zink_create_gfx_pipeline_output(zink_screen(ctx->base.screen), &ctx->gfx_pipeline_state);
-      he = _mesa_set_add_pre_hashed(&ctx->gfx_outputs, hash, okey);
-   }
-   return (struct zink_gfx_output_key*)he->key;
+   return zink_find_or_create_output_generic(ctx, false);
 }
