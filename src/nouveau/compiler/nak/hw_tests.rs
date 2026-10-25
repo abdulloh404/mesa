@@ -6,7 +6,9 @@ use crate::hw_runner::{Context, PushBuilder, RunConfig, Runner, BO, CB0};
 use crate::ir::*;
 
 use acorn::Acorn;
-use compiler::bindings::MESA_SHADER_COMPUTE;
+use compiler::bindings::{
+    _mesa_double_to_float, _mesa_double_to_float_rtz, MESA_SHADER_COMPUTE,
+};
 use compiler::cfg::CFGBuilder;
 use nak_bindings::*;
 use nvidia_headers::classes::{
@@ -2148,6 +2150,219 @@ fn test_op_f2i_immediate_nan() {
     // TODO: Make the expected result depend on the QMD setting for
     //       `FP32_F2I_NAN_BEHAVIOR`
     assert!([0, 0x80000000].contains(&data[0]));
+}
+
+const PDIV_FACTORS: [(FMulFactor, f32); 7] = [
+    (FMulFactor::D8, 0.125),
+    (FMulFactor::D4, 0.25),
+    (FMulFactor::D2, 0.5),
+    (FMulFactor::M1, 1.0),
+    (FMulFactor::M2, 2.0),
+    (FMulFactor::M4, 4.0),
+    (FMulFactor::M8, 8.0),
+];
+
+const PDIV_RND_MODES: [FRndMode; 2] = [
+    FRndMode::NearestEven,
+    FRndMode::Zero,
+    //FRndMode::NegInf, // never emmited
+    //FRndMode::PosInf,
+];
+
+fn pdiv_test_values() -> Vec<f32> {
+    let mut test_values: Vec<f32> = vec![
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        2.0,
+        -2.0,
+        0.5,
+        -0.5,
+        0.125,
+        0.25,
+        f32::MIN_POSITIVE,
+        f32::from_bits(0x0040_0000), // MIN_POSITIVE/2    2^-127 (subnormal)
+        f32::from_bits(0x0001_0000), // MIN_POSITIVE/128  2^-133 (subnormal)
+        f32::from_bits(0x7f7f_ffff), // MAX
+        f32::from_bits(0xff7f_ffff), // -MAX
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,                    // 0x7fc0_0000
+        f32::from_bits(0x7eff_ffff), // MAX/2
+        f32::from_bits(0x7e7f_ffff), // MAX/4
+        f32::from_bits(0x0100_0000), // MIN_POSITIVE*2    2^-125
+        f32::from_bits(0x0180_0000), // MIN_POSITIVE*4    2^-124
+        // Tests to fill the mantissa with 1s in the product
+        18631.0_f32 * 2f32.powi(-74),
+        1801.0_f32 * 2f32.powi(-74),
+        18631.0_f32 * 2f32.powi(52),
+        1801.0_f32 * 2f32.powi(51),
+        18631.0_f32 * 2f32.powi(-75),
+        1801.0_f32 * 2f32.powi(-75),
+        f32::from_bits(0x01ffffff),
+        // Products with almost all 1s in the mantissa, to test ftz rounding
+        2731.0_f32 * 2f32.powi(-74),
+        24573.0_f32 * 2f32.powi(-75),
+        37.0_f32 * 2f32.powi(-74),
+        1813753.0_f32 * 2f32.powi(-75),
+    ];
+
+    for exp in [0, 1, 2, 3, 252, 253, 254] {
+        for mantissa in [0x000000, 0x400000, 0x7FFFFF] {
+            let bits = (exp << 23) | mantissa;
+            test_values.push(f32::from_bits(bits));
+            test_values.push(f32::from_bits(bits | 0x80000000));
+        }
+    }
+
+    for i in 0..23 {
+        test_values.push(f32::from_bits(1 << i));
+        test_values.push(f32::from_bits((1 << i) | 0x80000000));
+    }
+
+    let mut rng = Acorn::new();
+    for _ in 0..200 {
+        test_values.push(f32::from_bits(rng.get_u32()));
+    }
+
+    test_values
+}
+
+// [a, b, pdiv, separate, intermediate]
+fn pdiv_test_pairs(test_values: &[f32]) -> Vec<[u32; 3]> {
+    test_values
+        .iter()
+        .flat_map(|&a_val| {
+            test_values
+                .iter()
+                .map(move |&b_val| [a_val.to_bits(), b_val.to_bits(), 0])
+        })
+        .collect()
+}
+
+// Mesa rounding
+fn round_to_f32(exact: f64, rnd_mode: FRndMode) -> f32 {
+    match rnd_mode {
+        FRndMode::NearestEven => unsafe { _mesa_double_to_float(exact) },
+        FRndMode::Zero => unsafe { _mesa_double_to_float_rtz(exact) },
+        _ => unreachable!("nir only emits RTE/RTZ"),
+    }
+}
+
+fn flush_to_zero(x: f32) -> f32 {
+    if x.is_subnormal() {
+        0.0f32.copysign(x)
+    } else {
+        x
+    }
+}
+
+// This test proves that the post multipler on FMUL operates with infinite
+// precision, that is, FMUL over its three operands is considered a fused
+// operation for all purposes.
+#[test]
+fn test_fmul_pdiv_model() {
+    let run = &RunSingleton::get();
+    if run.sm.sm() < 50 {
+        return;
+    }
+
+    let test_values = pdiv_test_values();
+    let pairs = pdiv_test_pairs(&test_values);
+
+    for (factor, scale) in PDIV_FACTORS {
+        for rnd_mode in PDIV_RND_MODES {
+            for ftz in [false, true] {
+                for saturate in [false, true] {
+                    let dnz = false;
+
+                    let mut b = TestShaderBuilder::new(&run.sm);
+
+                    let a_val: Src = b.ld_test_data(0, MemType::B32).into();
+                    let b_val: Src = b.ld_test_data(4, MemType::B32).into();
+
+                    let pdiv_result = b.alloc_ssa(RegFile::GPR);
+                    b.push_op(OpFMul {
+                        dst: pdiv_result.into(),
+                        srcs: [a_val, b_val],
+                        src0_factor: factor,
+                        saturate,
+                        rnd_mode,
+                        ftz,
+                        dnz,
+                    });
+
+                    b.st_test_data(8, MemType::B32, pdiv_result.into());
+
+                    let bin = b.compile();
+
+                    let mut data = pairs.clone();
+
+                    run.run.run(&bin, &mut data).unwrap();
+
+                    for [a_bits, b_bits, pdiv] in data {
+                        let mut a_fp = f32::from_bits(a_bits);
+                        let mut b_fp = f32::from_bits(b_bits);
+                        let pdiv_fp = f32::from_bits(pdiv);
+
+                        if ftz {
+                            a_fp = flush_to_zero(a_fp);
+                            b_fp = flush_to_zero(b_fp);
+                        }
+                        let exact =
+                            (a_fp as f64) * (b_fp as f64) * (scale as f64);
+
+                        let mut folded = round_to_f32(exact, rnd_mode);
+                        if ftz {
+                            folded = flush_to_zero(folded);
+                        }
+
+                        if saturate {
+                            folded = if folded.is_nan() {
+                                0.0
+                            } else {
+                                folded.clamp(0.0, 1.0)
+                            };
+                            if folded == -0.0 {
+                                folded = 0.0;
+                            }
+                        }
+
+                        if pdiv == folded.to_bits() {
+                            continue;
+                        }
+                        if folded.is_nan() && pdiv_fp.is_nan() {
+                            continue;
+                        }
+
+                        // Rules around denormal handling are pretty relaxed
+                        // actually. Whenever the infinite precise value is
+                        // smaller than the smallest normal and not 0.0 it may
+                        // be considered a denormal, even if rounding gives a
+                        // normal result.
+                        if ftz
+                            && pdiv_fp == 0.0
+                            && folded.abs() == f32::MIN_POSITIVE
+                            && exact.abs() < f32::MIN_POSITIVE.into()
+                            && exact != 0.0
+                        {
+                            continue;
+                        }
+
+                        let rnd = if rnd_mode == FRndMode::NearestEven {
+                            String::new()
+                        } else {
+                            rnd_mode.to_string()
+                        };
+                        let flush = if ftz { ".ftz" } else { "" };
+                        let sat = if saturate { ".sat" } else { "" };
+                        panic!("fmul{factor}{rnd}{flush}{sat} a = {a_fp} (0x{a_bits:08x}) b = {b_fp} (0x{b_bits:08x}) pdiv = {pdiv_fp} (0x{pdiv:08x}) folded = {folded} (0x{:08x})", folded.to_bits())
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]

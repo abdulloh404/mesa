@@ -72,6 +72,7 @@ _compiler_bindgen_args = [
   '--allowlist-function', '_mesa_shader_stage_to_string',
   '--allowlist-function', '_mesa_.*half.*',
   '--allowlist-function', '_mesa_.*float16.*',
+  '--allowlist-function', '_mesa_double_to_float.*',
   '--allowlist-function', 'nir_.*',
   '--allowlist-function', 'compiler_rs.*',
   '--allowlist-function', 'u_memstream.*',
