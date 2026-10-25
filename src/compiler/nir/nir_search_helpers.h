@@ -632,7 +632,7 @@ is_only_used_by_fmul(const nir_alu_instr *instr)
       if (user_alu->op == nir_op_fneg || user_alu->op == nir_op_fabs) {
          if (!is_only_used_by_fmul(user_alu))
             return false;
-      } else if (user_alu->op != nir_op_fmul) {
+      } else if (user_alu->op != nir_op_fmul && user_alu->op != nir_op_fmulz) {
          return false;
       }
    }
