@@ -322,13 +322,16 @@ radv_amdgpu_ctx_is_priority_permitted(ac_drm_device *dev, enum radeon_ctx_priori
 }
 
 VkResult
-radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat, struct radeon_winsys_info *info)
+radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat,
+                              struct radeon_info *info, struct vk_sync_type *syncobj_sync_type,
+                              uint32_t *global_priority_mask)
 {
    uint32_t drm_major, drm_minor, r;
    VkResult result = VK_SUCCESS;
    ac_drm_device *dev;
 
    memset(info, 0, sizeof(*info));
+   *global_priority_mask = 0;
 
    r = ac_drm_device_initialize(fd, is_virtio, &drm_major, &drm_minor, &dev);
    if (r) {
@@ -336,11 +339,11 @@ radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat, struct 
       return VK_ERROR_INCOMPATIBLE_DRIVER;
    }
 
-   info->base.drm_major = drm_major;
-   info->base.drm_minor = drm_minor;
-   info->base.is_virtio = is_virtio;
+   info->drm_major = drm_major;
+   info->drm_minor = drm_minor;
+   info->is_virtio = is_virtio;
 
-   if (!ac_query_gpu_info(fd, dev, &info->base, true, cache_compat)) {
+   if (!ac_query_gpu_info(fd, dev, info, true, cache_compat)) {
       result = VK_ERROR_INCOMPATIBLE_DRIVER;
       goto fail;
    }
@@ -355,19 +358,19 @@ radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat, struct 
     * resolved.
     */
    for (enum amd_ip_type ip_type = AMD_IP_UVD; ip_type <= AMD_IP_VCN_ENC; ip_type++)
-      info->base.max_submitted_ibs[ip_type] = 1;
+      info->max_submitted_ibs[ip_type] = 1;
 
-   info->base.ip[AMD_IP_SDMA].num_queues = MIN2(info->base.ip[AMD_IP_SDMA].num_queues, MAX_RINGS_PER_TYPE);
-   info->base.ip[AMD_IP_COMPUTE].num_queues = MIN2(info->base.ip[AMD_IP_COMPUTE].num_queues, MAX_RINGS_PER_TYPE);
+   info->ip[AMD_IP_SDMA].num_queues = MIN2(info->ip[AMD_IP_SDMA].num_queues, MAX_RINGS_PER_TYPE);
+   info->ip[AMD_IP_COMPUTE].num_queues = MIN2(info->ip[AMD_IP_COMPUTE].num_queues, MAX_RINGS_PER_TYPE);
 
-   info->syncobj_sync_type = vk_drm_syncobj_get_type_from_provider(ac_drm_device_get_sync_provider(dev));
+   *syncobj_sync_type = vk_drm_syncobj_get_type_from_provider(ac_drm_device_get_sync_provider(dev));
 
    /* Determine which context priorities are supported. */
    for (uint32_t p = RADEON_CTX_PRIORITY_LOW; p <= RADEON_CTX_PRIORITY_REALTIME; p++) {
       if (radv_amdgpu_ctx_is_priority_permitted(dev, p) != VK_SUCCESS)
          continue;
 
-      info->global_priority_mask |= BITFIELD_BIT(p);
+      *global_priority_mask |= BITFIELD_BIT(p);
    }
 
 fail:
