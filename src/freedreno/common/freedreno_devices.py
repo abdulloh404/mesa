@@ -1616,7 +1616,12 @@ add_gpus([
         GPUId(chip_id=0xffff44070041, name="Adreno (TM) X2-90"),
     ], A6xxGPUInfo(
         CHIP.A8XX,
-        [a7xx_base, a7xx_gen3, a8xx_base, a8xx_gen2, a8xx_vpc_cache_lg],
+        [a7xx_base, a7xx_gen3, a8xx_base, a8xx_gen2, a8xx_vpc_cache_lg,
+         # A THREE_QUARTER sysmem depth cache can hang the GPU on X2-90
+         GPUProps(
+            sysmem_ccu_depth_cache_fraction = CCUColorCacheFraction.FULL.value,
+            sysmem_per_ccu_depth_cache_size = 256 * 1024,
+         )],
         num_ccu = 8,
         num_slices = 4,
         tile_align_w = 64,
