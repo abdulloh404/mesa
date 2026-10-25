@@ -12,6 +12,7 @@
 #include "util/u_memory.h"
 #include "util/u_string.h"
 
+#include "fd3_context.h"
 #include "fd3_format.h"
 #include "fd3_texture.h"
 
@@ -200,11 +201,63 @@ fd3_sampler_view_create(struct pipe_context *pctx, struct pipe_resource *prsc,
    return &so->base;
 }
 
+static void
+fd3_set_sampler_views(struct pipe_context *pctx, mesa_shader_stage shader,
+                      unsigned start, unsigned nr,
+                      unsigned unbind_num_trailing_slots,
+                      struct pipe_sampler_view **views)
+{
+   struct fd_context *ctx = fd_context(pctx);
+   struct fd3_context *fd3_ctx = fd3_context(ctx);
+   uint16_t *sampler_swizzles;
+   unsigned i;
+
+   if (shader == MESA_SHADER_FRAGMENT)
+      sampler_swizzles = fd3_ctx->fsampler_swizzles;
+   else
+      sampler_swizzles = fd3_ctx->vsampler_swizzles;
+
+   for (i = 0; i < nr; i++) {
+      if (views[i]) {
+         struct fd3_pipe_sampler_view *view = fd3_pipe_sampler_view(views[i]);
+         sampler_swizzles[start + i] = (view->texconst0 >> 4) & 0xfff;
+
+         const struct util_format_description *desc =
+            util_format_description(view->base.format);
+         int c = util_format_get_first_non_void_channel(desc->format);
+         if (c >= 0 && desc->channel[c].pure_integer) {
+            switch (desc->channel[c].size) {
+            case 8:
+               sampler_swizzles[start + i] |= 0x1000;
+               break;
+            case 16:
+               sampler_swizzles[start + i] |= 0x2000;
+               break;
+            case 32:
+               sampler_swizzles[start + i] |= 0x3000;
+               break;
+            case 10:
+               sampler_swizzles[start + i] |= 0x4000;
+               break;
+            default:
+               assert(0);
+            }
+         }
+      }
+   }
+
+   fd_set_sampler_views(pctx, shader, start, nr, unbind_num_trailing_slots,
+                        views);
+
+   for (i = 0; i < unbind_num_trailing_slots; i++)
+      sampler_swizzles[start + nr + i] = 0x688;
+}
+
 void
 fd3_texture_init(struct pipe_context *pctx)
 {
    pctx->create_sampler_state = fd3_sampler_state_create;
    pctx->bind_sampler_states = fd_sampler_states_bind;
    pctx->create_sampler_view = fd3_sampler_view_create;
-   pctx->set_sampler_views = fd_set_sampler_views;
+   pctx->set_sampler_views = fd3_set_sampler_views;
 }

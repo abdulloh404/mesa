@@ -4043,8 +4043,11 @@ emit_tex(struct ir3_context *ctx, nir_tex_instr *tex)
    }
 
    bool tg4_swizzle_fixup = false;
-   if (tex->op == nir_texop_tg4 && ctx->compiler->gen == 4 &&
-         ctx->sampler_swizzles[tex->texture_index] != 0x688 /* rgba */) {
+   /* a3xx returns texels as (i0j0, i0j1, i1j0, i1j1) even for rgba. */
+   bool tg4_reorder = tex->op == nir_texop_tg4 && ctx->compiler->gen == 3;
+   if (tex->op == nir_texop_tg4 &&
+       (ctx->compiler->gen == 3 || ctx->compiler->gen == 4) &&
+       ctx->sampler_swizzles[tex->texture_index] != 0x688 /* rgba */) {
       uint16_t swizzles = ctx->sampler_swizzles[tex->texture_index];
       uint16_t swizzle = (swizzles >> (tex->component * 3)) & 7;
       if (swizzle > 3) {
@@ -4135,6 +4138,14 @@ emit_tex(struct ir3_context *ctx, nir_tex_instr *tex)
             }
          }
       }
+
+      if (ctx->compiler->gen == 3) {
+         struct ir3_instruction *t[4] = { dst[0], dst[1], dst[2], dst[3] };
+         dst[0] = t[1];
+         dst[1] = t[3];
+         dst[2] = t[2];
+         dst[3] = t[0];
+      }
    } else if ((ctx->astc_srgb & (1 << tex->texture_index)) &&
        tex->op != nir_texop_tg4 && /* leave out tg4, unless it's on alpha? */
        !nir_tex_instr_is_query(tex)) {
@@ -4157,6 +4168,13 @@ emit_tex(struct ir3_context *ctx, nir_tex_instr *tex)
    } else {
       /* normal (non-workaround) case: */
       ir3_split_dest(b, dst, sam, 0, ncomp);
+      if (tg4_reorder) {
+         struct ir3_instruction *t[4] = { dst[0], dst[1], dst[2], dst[3] };
+         dst[0] = t[1];
+         dst[1] = t[3];
+         dst[2] = t[2];
+         dst[3] = t[0];
+      }
    }
 
    /* GETLOD returns results in 4.8 fixed point */
@@ -6228,7 +6246,8 @@ ir3_compile_shader_nir(struct ir3_compiler *compiler,
    if (ctx->astc_srgb)
       fixup_astc_srgb(ctx);
 
-   if (ctx->compiler->gen == 4 && ctx->s->info.uses_texture_gather)
+   if ((ctx->compiler->gen == 3 || ctx->compiler->gen == 4) &&
+       ctx->s->info.uses_texture_gather)
       fixup_tg4(ctx);
 
    if (IR3_QUIRK(ctx->compiler, QCTDD13523866_dummy_alu))

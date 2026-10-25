@@ -20,6 +20,7 @@
 #include "fd3_emit.h"
 #include "fd3_format.h"
 #include "fd3_program.h"
+#include "fd3_texture.h"
 #include "fd3_zsa.h"
 
 static inline uint32_t
@@ -150,6 +151,23 @@ fd3_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *info,
 
    if (fd3_needs_manual_clipping(ir3_get_shader(ctx->prog.vs), ctx->rasterizer))
       emit.key.key.ucp_enables = ctx->rasterizer->clip_plane_enable;
+
+   /* Check if we actually need the tg4 workarounds */
+   struct fd3_context *fd3_ctx = fd3_context(ctx);
+   if (ir3_get_shader_info(emit.key.vs)->uses_texture_gather) {
+      emit.key.key.has_per_samp = true;
+      memcpy(emit.key.key.vsampler_swizzles, fd3_ctx->vsampler_swizzles,
+             sizeof(emit.key.key.vsampler_swizzles));
+      emit.key.key.vgather_border =
+         fd3_gather_border_mask(&ctx->tex[MESA_SHADER_VERTEX]);
+   }
+   if (ir3_get_shader_info(emit.key.fs)->uses_texture_gather) {
+      emit.key.key.has_per_samp = true;
+      memcpy(emit.key.key.fsampler_swizzles, fd3_ctx->fsampler_swizzles,
+             sizeof(emit.key.key.fsampler_swizzles));
+      emit.key.key.fgather_border =
+         fd3_gather_border_mask(&ctx->tex[MESA_SHADER_FRAGMENT]);
+   }
 
    ir3_fixup_shader_state(&ctx->base, &emit.key.key);
 

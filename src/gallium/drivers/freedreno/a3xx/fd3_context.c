@@ -63,6 +63,11 @@ fd3_context_create(struct pipe_screen *pscreen, void *priv,
    fd3_ctx->base.screen = fd_screen(pscreen);
    fd3_ctx->base.last.key = &fd3_ctx->last_key;
 
+   for (int i = 0; i < 16; i++) {
+      fd3_ctx->vsampler_swizzles[i] = 0x688;
+      fd3_ctx->fsampler_swizzles[i] = 0x688;
+   }
+
    pctx->destroy = fd3_context_destroy;
    pctx->create_blend_state = fd3_blend_state_create;
    pctx->create_rasterizer_state = fd3_rasterizer_state_create;

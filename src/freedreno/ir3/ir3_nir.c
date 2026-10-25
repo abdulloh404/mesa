@@ -1527,7 +1527,107 @@ ir3_nir_lower_draw_id(nir_shader *shader)
                                      nir_metadata_control_flow, NULL);
 }
 
-void
+/* a3xx GATHER4 with CLAMP_TO_BORDER returns one channel. Sample the four texels at lod 0. */
+static bool
+lower_a3xx_tg4_border(nir_builder *b, nir_tex_instr *tex, void *data)
+{
+   const struct ir3_shader_variant *so = data;
+   static const int corner[4][2] = {
+      { 0, 1 },
+      { 1, 1 },
+      { 1, 0 },
+      { 0, 0 },
+   };
+
+   if (tex->op != nir_texop_tg4 || tex->is_shadow)
+      return false;
+   if (tex->sampler_dim != GLSL_SAMPLER_DIM_2D || tex->sampler_index >= 16)
+      return false;
+   if (nir_tex_instr_src_index(tex, nir_tex_src_projector) >= 0)
+      return false;
+
+   uint16_t border = so->type == MESA_SHADER_VERTEX ? so->key.vgather_border
+                                                    : so->key.fgather_border;
+   if (!(border & (1u << tex->sampler_index)))
+      return false;
+
+   int coord_idx = nir_tex_instr_src_index(tex, nir_tex_src_coord);
+   if (coord_idx < 0)
+      return false;
+
+   b->cursor = nir_before_instr(&tex->instr);
+   nir_def *coord = tex->src[coord_idx].src.ssa;
+   unsigned bits = coord->bit_size;
+
+   unsigned txs_comps = tex->is_array ? 3 : 2;
+   nir_tex_instr *txs = nir_tex_instr_create(b->shader, 1);
+   txs->op = nir_texop_txs;
+   txs->sampler_dim = tex->sampler_dim;
+   txs->is_array = tex->is_array;
+   txs->texture_index = tex->texture_index;
+   txs->sampler_index = tex->sampler_index;
+   txs->dest_type = nir_type_uint32;
+   /* Sources are linked when the instruction is inserted. */
+   txs->src[0] = nir_tex_src_for_ssa(nir_tex_src_lod, nir_imm_int(b, 0));
+   nir_def_init(&txs->instr, &txs->def, txs_comps, 32);
+   nir_builder_instr_insert(b, &txs->instr);
+
+   nir_def *fsize = nir_u2fN(b, nir_channels(b, &txs->def, 0x3), bits);
+   nir_def *base = nir_ffloor(b, nir_fadd(b, nir_fmul(b, nir_trim_vector(b, coord, 2), fsize),
+                                          nir_imm_floatN_t(b, -0.5f, bits)));
+   int off_idx = nir_tex_instr_src_index(tex, nir_tex_src_offset);
+   nir_def *user_off = off_idx >= 0 ? tex->src[off_idx].src.ssa : NULL;
+   nir_def *comps[4];
+
+   for (unsigned i = 0; i < 4; i++) {
+      nir_def *ij = nir_fadd(b, base,
+                             nir_vec2(b, nir_imm_floatN_t(b, corner[i][0], bits),
+                                      nir_imm_floatN_t(b, corner[i][1], bits)));
+      if (user_off)
+         ij = nir_fadd(b, ij, nir_i2fN(b, user_off, bits));
+      nir_def *center = nir_fdiv(b, nir_fadd(b, ij, nir_imm_floatN_t(b, 0.5f, bits)), fsize);
+      if (tex->is_array) {
+         center = nir_vec3(b, nir_channel(b, center, 0), nir_channel(b, center, 1),
+                           nir_channel(b, coord, tex->coord_components - 1));
+      }
+
+      unsigned nsrc = 2;
+      for (unsigned s = 0; s < tex->num_srcs; s++) {
+         nir_tex_src_type t = tex->src[s].src_type;
+         if (t != nir_tex_src_coord && t != nir_tex_src_offset && t != nir_tex_src_lod)
+            nsrc++;
+      }
+      nir_tex_instr *txl = nir_tex_instr_create(b->shader, nsrc);
+      txl->op = nir_texop_txl;
+      txl->sampler_dim = tex->sampler_dim;
+      txl->dest_type = tex->dest_type;
+      txl->coord_components = center->num_components;
+      txl->is_array = tex->is_array;
+      txl->texture_index = tex->texture_index;
+      txl->sampler_index = tex->sampler_index;
+      txl->can_speculate = tex->can_speculate;
+      unsigned n = 0;
+      for (unsigned s = 0; s < tex->num_srcs; s++) {
+         nir_tex_src_type t = tex->src[s].src_type;
+         if (t == nir_tex_src_coord || t == nir_tex_src_offset || t == nir_tex_src_lod)
+            continue;
+         txl->src[n] = nir_tex_src_for_ssa(t, tex->src[s].src.ssa);
+         n++;
+      }
+      txl->src[n++] = nir_tex_src_for_ssa(nir_tex_src_coord, center);
+      txl->src[n++] = nir_tex_src_for_ssa(nir_tex_src_lod,
+                                          nir_imm_floatN_t(b, 0.0f, 32));
+      nir_def_init(&txl->instr, &txl->def, 4, tex->def.bit_size);
+      nir_builder_instr_insert(b, &txl->instr);
+      comps[i] = nir_channel(b, &txl->def, tex->component);
+   }
+
+   nir_def_rewrite_uses(&tex->def, nir_vec(b, comps, 4));
+   nir_instr_remove(&tex->instr);
+   return true;
+}
+
+bool
 ir3_nir_lower_variant(struct ir3_shader_variant *so,
                       const struct ir3_shader_nir_options *options,
                       nir_shader *s)
@@ -1543,6 +1643,12 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
    ir3_nir_set_threadsize(so, s);
 
    bool progress = false;
+
+   if (so->compiler->gen == 3 &&
+       (so->key.fgather_border || so->key.vgather_border)) {
+      progress |= nir_shader_tex_pass(s, lower_a3xx_tg4_border,
+                                      nir_metadata_control_flow, so);
+   }
 
    progress |= OPT(s, nir_lower_io_to_scalar, nir_var_mem_ssbo,
                    ir3_nir_should_scalarize_mem, so->compiler);

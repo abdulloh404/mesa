@@ -43,6 +43,23 @@ fd3_pipe_sampler_view(struct pipe_sampler_view *pview)
 unsigned fd3_get_const_idx(struct fd_context *ctx,
                            struct fd_texture_stateobj *tex, unsigned samp_id);
 
+static inline uint16_t
+fd3_gather_border_mask(const struct fd_texture_stateobj *tex)
+{
+   uint16_t mask = 0;
+   unsigned n = tex->num_samplers > 16 ? 16 : tex->num_samplers;
+
+   for (unsigned i = 0; i < n; i++) {
+      const struct pipe_sampler_state *s = tex->samplers[i];
+
+      if (s && (s->wrap_s == PIPE_TEX_WRAP_CLAMP_TO_BORDER ||
+                s->wrap_t == PIPE_TEX_WRAP_CLAMP_TO_BORDER ||
+                s->wrap_r == PIPE_TEX_WRAP_CLAMP_TO_BORDER))
+         mask |= (uint16_t)1 << i;
+   }
+   return mask;
+}
+
 void fd3_texture_init(struct pipe_context *pctx);
 
 #endif /* FD3_TEXTURE_H_ */

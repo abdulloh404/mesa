@@ -436,6 +436,9 @@ struct ir3_shader_key {
    /* per-component (3-bit) swizzles of each sampler (a4xx tg4): */
    uint16_t vsampler_swizzles[16];
    uint16_t fsampler_swizzles[16];
+
+   /* a3xx samplers using CLAMP_TO_BORDER. Gather of those is four samples. */
+   uint16_t vgather_border, fgather_border;
 };
 
 static inline unsigned
@@ -487,6 +490,7 @@ ir3_shader_key_changes_fs(struct ir3_shader_key *key,
    if (last_key->has_per_samp || key->has_per_samp) {
       if ((last_key->fsamples != key->fsamples) ||
           (last_key->fastc_srgb != key->fastc_srgb) ||
+          (last_key->fgather_border != key->fgather_border) ||
           memcmp(last_key->fsampler_swizzles, key->fsampler_swizzles,
                 sizeof(key->fsampler_swizzles)))
          return true;
@@ -512,6 +516,7 @@ ir3_shader_key_changes_vs(struct ir3_shader_key *key,
    if (last_key->has_per_samp || key->has_per_samp) {
       if ((last_key->vsamples != key->vsamples) ||
           (last_key->vastc_srgb != key->vastc_srgb) ||
+          (last_key->vgather_border != key->vgather_border) ||
           memcmp(last_key->vsampler_swizzles, key->vsampler_swizzles,
                 sizeof(key->vsampler_swizzles)))
          return true;
