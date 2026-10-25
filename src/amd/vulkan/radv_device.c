@@ -1406,7 +1406,7 @@ radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amd
 
    *options = (struct radv_amdgpu_winsys_options){
       .is_virtio =
-         pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU_VPIPE || pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO,
+         pdev->device_type == RADV_DEVICE_AMDGPU_VPIPE || pdev->device_type == RADV_DEVICE_VIRTIO,
       .vm_pad_1page = radv_use_vm_pad_1page(pdev),
       .debug_all_bos = RADV_DEBUG(instance, ALL_BOS),
       .debug_log_bos = RADV_DEBUG(instance, HANG),
@@ -1418,21 +1418,17 @@ radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amd
       .cs_domain_mode = radv_get_cs_domain_mode(pdev),
    };
 }
-#endif
 
 static VkResult
-radv_create_winsys(struct radv_device *device)
+radv_create_winsys_drm(struct radv_device *device)
 {
-#ifdef _WIN32
-   return VK_ERROR_INCOMPATIBLE_DRIVER;
-#else
    const struct radv_physical_device *pdev = radv_device_physical(device);
    drmDevicePtr drm_device;
    VkResult result;
    int fd = -1;
    int r;
 
-   if (pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU || pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO) {
+   if (pdev->device_type == RADV_DEVICE_AMDGPU || pdev->device_type == RADV_DEVICE_VIRTIO) {
       r = drmGetDeviceFromDevId(pdev->render_devid, 0, &drm_device);
       if (r)
          return VK_ERROR_INITIALIZATION_FAILED;
@@ -1454,7 +1450,23 @@ radv_create_winsys(struct radv_device *device)
       close(fd);
 
    return result;
+}
 #endif
+
+static VkResult
+radv_create_winsys(struct radv_device *device)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   switch (pdev->device_type) {
+#ifndef _WIN32
+   case RADV_DEVICE_AMDGPU:
+   case RADV_DEVICE_AMDGPU_VPIPE:
+   case RADV_DEVICE_VIRTIO:
+      return radv_create_winsys_drm(device);
+#endif
+   default:
+      return VK_ERROR_INCOMPATIBLE_DRIVER;
+   }
 }
 
 static void
