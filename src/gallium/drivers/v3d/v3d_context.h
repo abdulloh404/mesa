@@ -318,6 +318,7 @@ struct v3d_streamout_stateobj {
 struct v3d_ssbo_stateobj {
         struct pipe_shader_buffer sb[PIPE_MAX_SHADER_BUFFERS];
         BITSET_DECLARE(enabled_mask, PIPE_MAX_SHADER_BUFFERS);
+        BITSET_DECLARE(writable_mask, PIPE_MAX_SHADER_BUFFERS);
 };
 
 /* Hash table key for v3d->jobs */
@@ -340,6 +341,13 @@ struct v3d_image_view {
         struct pipe_resource *tex_state;
         uint32_t tex_state_offset;
 };
+
+static inline bool
+v3d_image_view_is_written(const struct v3d_image_view *view)
+{
+        return view->base.access & view->base.shader_access &
+               PIPE_IMAGE_ACCESS_WRITE;
+}
 
 struct v3d_shaderimg_stateobj {
         struct v3d_image_view si[PIPE_MAX_SHADER_IMAGES];

@@ -1206,12 +1206,10 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                 v3d->sync_on_last_compute_job = false;
         }
 
-        /* Mark SSBOs and images as being written.  We don't actually know
-         * which ones are read vs written, so just assume the worst.
-         */
+        /* Mark SSBOs and images as writable. */
         for (int s = 0; s < MESA_SHADER_COMPUTE; s++) {
                 unsigned i;
-                BITSET_FOREACH_SET(i, v3d->ssbo[s].enabled_mask,
+                BITSET_FOREACH_SET(i, v3d->ssbo[s].writable_mask,
                                    PIPE_MAX_SHADER_BUFFERS) {
                         v3d_job_add_write_resource(job,
                                                    v3d->ssbo[s].sb[i].buffer);
@@ -1221,8 +1219,11 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
 
                 BITSET_FOREACH_SET(i, v3d->shaderimg[s].enabled_mask,
                                    PIPE_MAX_SHADER_IMAGES) {
-                        v3d_job_add_write_resource(job,
-                                                   v3d->shaderimg[s].si[i].base.resource);
+                        if (!v3d_image_view_is_written(&v3d->shaderimg[s].si[i]))
+                                continue;
+
+                        v3d_job_add_write_resource(
+                                job, v3d->shaderimg[s].si[i].base.resource);
                         struct v3d_resource *rsc= v3d_resource(v3d->shaderimg[s].si[i].base.resource);
                         rsc->graphics_written = true;
                 }
@@ -1607,10 +1608,7 @@ v3d_launch_grid(struct pipe_context *pctx, const struct pipe_grid_info *info)
 
         v3d_job_free(v3d, job);
 
-        /* Mark SSBOs as being written.. we don't actually know which ones are
-         * read vs written, so just assume the worst
-         */
-        BITSET_FOREACH_SET(i, v3d->ssbo[MESA_SHADER_COMPUTE].enabled_mask,
+        BITSET_FOREACH_SET(i, v3d->ssbo[MESA_SHADER_COMPUTE].writable_mask,
                            PIPE_MAX_SHADER_BUFFERS) {
                 struct v3d_resource *rsc = v3d_resource(
                         v3d->ssbo[MESA_SHADER_COMPUTE].sb[i].buffer);
@@ -1621,6 +1619,10 @@ v3d_launch_grid(struct pipe_context *pctx, const struct pipe_grid_info *info)
         BITSET_FOREACH_SET(i,
                            v3d->shaderimg[MESA_SHADER_COMPUTE].enabled_mask,
                            PIPE_MAX_SHADER_IMAGES) {
+                if (!v3d_image_view_is_written(
+                            &v3d->shaderimg[MESA_SHADER_COMPUTE].si[i]))
+                        continue;
+
                 struct v3d_resource *rsc = v3d_resource(
                         v3d->shaderimg[MESA_SHADER_COMPUTE].si[i].base.resource);
                 rsc->writes++;

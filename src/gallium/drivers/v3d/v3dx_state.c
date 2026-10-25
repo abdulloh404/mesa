@@ -1383,19 +1383,24 @@ v3d_set_shader_buffers(struct pipe_context *pctx,
                         unsigned n = i + start;
                         struct pipe_shader_buffer *buf = &so->sb[n];
 
-                        if ((buf->buffer == buffers[i].buffer) &&
-                            (buf->buffer_offset == buffers[i].buffer_offset) &&
-                            (buf->buffer_size == buffers[i].buffer_size))
-                                continue;
+                        if ((buf->buffer != buffers[i].buffer) ||
+                            (buf->buffer_offset != buffers[i].buffer_offset) ||
+                            (buf->buffer_size != buffers[i].buffer_size)) {
+                                buf->buffer_offset = buffers[i].buffer_offset;
+                                buf->buffer_size = buffers[i].buffer_size;
+                                pipe_resource_reference(&buf->buffer,
+                                                        buffers[i].buffer);
 
-                        buf->buffer_offset = buffers[i].buffer_offset;
-                        buf->buffer_size = buffers[i].buffer_size;
-                        pipe_resource_reference(&buf->buffer, buffers[i].buffer);
+                                if (buf->buffer)
+                                        BITSET_SET(so->enabled_mask, n);
+                                else
+                                        BITSET_CLEAR(so->enabled_mask, n);
+                        }
 
-                        if (buf->buffer)
-                                BITSET_SET(so->enabled_mask, n);
+                        if (buf->buffer && (writable_bitmask & (1u << i)))
+                                BITSET_SET(so->writable_mask, n);
                         else
-                                BITSET_CLEAR(so->enabled_mask, n);
+                                BITSET_CLEAR(so->writable_mask, n);
                 }
         } else {
                 for (unsigned i = 0; i < count; i++) {
@@ -1406,6 +1411,7 @@ v3d_set_shader_buffers(struct pipe_context *pctx,
                 }
 
                 BITSET_CLEAR_RANGE(so->enabled_mask, start, start + count);
+                BITSET_CLEAR_RANGE(so->writable_mask, start, start + count);
         }
 
         v3d->dirty |= V3D_DIRTY_SSBO;
@@ -1469,6 +1475,8 @@ v3d_set_shader_images(struct pipe_context *pctx,
                         if ((iview->base.resource == images[i].resource) &&
                             (iview->base.format == images[i].format) &&
                             (iview->base.access == images[i].access) &&
+                            (iview->base.shader_access ==
+                             images[i].shader_access) &&
                             !memcmp(&iview->base.u, &images[i].u,
                                     sizeof(iview->base.u)))
                                 continue;
