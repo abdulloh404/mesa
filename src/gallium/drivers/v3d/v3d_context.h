@@ -386,6 +386,13 @@ struct v3d_job {
 
         struct drm_v3d_submit_cl submit;
 
+        /* Merged sync-file dependency for vertex texture reads. */
+        int vertex_texture_fence_fd;
+        bool vertex_texture_reads;
+        bool vertex_texture_sync_fallback;
+        struct set *vertex_texture_fences;
+        struct set *write_bos;
+
         /**
          * Set of all BOs referenced by the job.  This will be used for making
          * the list of BOs that the kernel will need to have paged in to
@@ -588,6 +595,12 @@ struct v3d_job {
         struct v3d_job_key key;
 };
 
+struct v3d_write_fence {
+        int fd;
+        int32_t refcount;
+        bool signaled;
+};
+
 struct v3d_context {
         struct pipe_context base;
 
@@ -608,6 +621,12 @@ struct v3d_context {
          * being read from.
          */
         struct hash_table *write_jobs;
+
+        /* Last submitted GPU write fence for each BO (keyed by BO pointer). */
+        struct hash_table *write_fences;
+        bool write_fence_tracking;
+        bool write_fence_untracked;
+        unsigned write_fence_prune_counter;
 
         struct slab_child_pool transfer_pool;
         struct blitter_context *blitter;
@@ -841,6 +860,15 @@ struct v3d_cl_reloc v3d_write_uniforms(struct v3d_context *v3d,
 
 void v3d_flush(struct pipe_context *pctx);
 void v3d_job_init(struct v3d_context *v3d);
+void v3d_write_fences_fini(struct v3d_context *v3d);
+struct v3d_write_fence *v3d_write_fence_create(struct v3d_context *v3d);
+void v3d_write_fence_unref(struct v3d_write_fence *fence);
+void v3d_write_fence_track_bo(struct v3d_context *v3d,
+                              struct v3d_write_fence *fence,
+                              struct v3d_bo *bo);
+void v3d_job_add_vertex_texture_fence(struct v3d_context *v3d,
+                                      struct v3d_job *job,
+                                      struct pipe_resource *prsc);
 struct v3d_job *v3d_job_create(struct v3d_context *v3d);
 void v3d_job_free(struct v3d_context *v3d, struct v3d_job *job);
 struct v3d_job *v3d_get_job(struct v3d_context *v3d,

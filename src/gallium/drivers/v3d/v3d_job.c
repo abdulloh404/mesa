@@ -28,6 +28,8 @@
 
 #include <xf86drm.h>
 #include <libsync.h>
+#include <unistd.h>
+#include <stdlib.h>
 #include "v3d_context.h"
 /* The OQ/semaphore packets are the same across V3D versions. */
 #define V3D_VERSION 42
@@ -37,7 +39,322 @@
 #include "util/perf/cpu_trace.h"
 #include "util/ralloc.h"
 #include "util/set.h"
+#include "util/u_atomic.h"
 #include "broadcom/clif/clif_dump.h"
+
+static void
+v3d_write_fence_ref(struct v3d_write_fence *fence)
+{
+        p_atomic_inc(&fence->refcount);
+}
+
+void
+v3d_write_fence_unref(struct v3d_write_fence *fence)
+{
+        if (!fence || !p_atomic_dec_zero(&fence->refcount))
+                return;
+
+        close(fence->fd);
+        free(fence);
+}
+
+static bool
+v3d_write_fence_is_signaled(struct v3d_write_fence *fence)
+{
+        if (!fence->signaled && sync_wait(fence->fd, 0) == 0)
+                fence->signaled = true;
+
+        return fence->signaled;
+}
+
+static void
+v3d_write_fence_remove(struct v3d_context *v3d, struct v3d_bo *bo)
+{
+        struct hash_entry *entry = _mesa_hash_table_search(v3d->write_fences, bo);
+        if (!entry)
+                return;
+
+        struct v3d_write_fence *fence = entry->data;
+        _mesa_hash_table_remove(v3d->write_fences, entry);
+        v3d_write_fence_unref(fence);
+        v3d_bo_unreference(&bo);
+}
+
+// We don't know when fences are signaled, this is a comprimise to prune them after 32 writes
+static void
+v3d_write_fences_prune(struct v3d_context *v3d)
+{
+        if (++v3d->write_fence_prune_counter < 32)
+                return;
+
+        v3d->write_fence_prune_counter = 0;
+        struct v3d_bo **signaled_bos = NULL;
+        unsigned count = 0, capacity = 0;
+        hash_table_foreach(v3d->write_fences, entry) {
+                struct v3d_write_fence *fence = entry->data;
+                if (!v3d_write_fence_is_signaled(fence))
+                        continue;
+
+                if (count == capacity) {
+                        unsigned new_capacity = capacity ? capacity * 2 : 16;
+                        struct v3d_bo **new_bos = realloc(
+                                signaled_bos,
+                                new_capacity * sizeof(*new_bos));
+                        if (!new_bos)
+                                break;
+                        signaled_bos = new_bos;
+                        capacity = new_capacity;
+                }
+                signaled_bos[count++] = (struct v3d_bo *)entry->key;
+        }
+        for (unsigned i = 0; i < count; i++)
+                v3d_write_fence_remove(v3d, signaled_bos[i]);
+        free(signaled_bos);
+}
+
+struct v3d_write_fence *
+v3d_write_fence_create(struct v3d_context *v3d)
+{
+        if (!v3d->write_fence_tracking)
+                return NULL;
+
+        v3d_write_fences_prune(v3d);
+
+        int fd = -1;
+        if (drmSyncobjExportSyncFile(v3d->fd, v3d->out_sync, &fd) || fd < 0)
+                return NULL;
+
+        struct v3d_write_fence *fence = calloc(1, sizeof(*fence));
+        if (!fence) {
+                close(fd);
+                return NULL;
+        }
+
+        fence->fd = fd;
+        p_atomic_set(&fence->refcount, 1);
+        return fence;
+}
+
+void
+v3d_write_fence_track_bo(struct v3d_context *v3d,
+                         struct v3d_write_fence *fence,
+                         struct v3d_bo *bo)
+{
+        if (!bo)
+                return;
+
+        if (!fence) {
+                if (v3d->write_fence_tracking)
+                        v3d->write_fence_untracked = true;
+                return;
+        }
+
+        struct hash_entry *entry = _mesa_hash_table_search(v3d->write_fences, bo);
+        if (entry) {
+                if (entry->data == fence)
+                        return;
+                v3d_write_fence_unref(entry->data);
+                v3d_write_fence_ref(fence);
+                entry->data = fence;
+                return;
+        }
+
+        v3d_bo_reference(bo);
+        if (!_mesa_hash_table_insert(v3d->write_fences, bo, fence)) {
+                v3d_bo_unreference(&bo);
+                v3d->write_fence_untracked = true;
+                return;
+        }
+        v3d_write_fence_ref(fence);
+}
+
+static void
+v3d_job_track_write_fences(struct v3d_context *v3d, struct v3d_job *job)
+{
+        if (!v3d->write_fence_tracking)
+                return;
+
+        struct v3d_write_fence *fence = v3d_write_fence_create(v3d);
+
+        if (job->write_bos) {
+                set_foreach(job->write_bos, entry)
+                        v3d_write_fence_track_bo(v3d, fence,
+                                                 (struct v3d_bo *)entry->key);
+        }
+
+        for (int i = 0; i < job->nr_cbufs; i++) {
+                if ((job->store & (PIPE_CLEAR_COLOR0 << i)) &&
+                    job->cbufs[i].texture)
+                        v3d_write_fence_track_bo(v3d, fence,
+                                v3d_resource(job->cbufs[i].texture)->bo);
+        }
+        if (job->zsbuf.texture) {
+                struct v3d_resource *rsc = v3d_resource(job->zsbuf.texture);
+                if (job->store & PIPE_CLEAR_DEPTH)
+                        v3d_write_fence_track_bo(v3d, fence, rsc->bo);
+                if (job->store & PIPE_CLEAR_STENCIL) {
+                        if (rsc->separate_stencil)
+                                v3d_write_fence_track_bo(v3d, fence,
+                                        rsc->separate_stencil->bo);
+                        else
+                                v3d_write_fence_track_bo(v3d, fence, rsc->bo);
+                }
+        }
+        if (job->dbuf.texture && job->store)
+                v3d_write_fence_track_bo(v3d, fence,
+                        v3d_resource(job->dbuf.texture)->bo);
+
+        v3d_write_fence_unref(fence);
+}
+
+void
+v3d_job_add_vertex_texture_fence(struct v3d_context *v3d,
+                                 struct v3d_job *job,
+                                 struct pipe_resource *prsc)
+{
+        job->vertex_texture_reads = true;
+
+        if (unlikely(!v3d->write_fence_tracking)) {
+                v3d->write_fence_tracking = true;
+                v3d->write_fence_untracked = true;
+        }
+
+        if (job->vertex_texture_sync_fallback)
+                return;
+
+        struct v3d_bo *bo = v3d_resource(prsc)->bo;
+        if (!bo)
+                return;
+
+        struct hash_entry *entry = _mesa_hash_table_search(v3d->write_fences, bo);
+        if (!entry)
+                return;
+
+        struct v3d_write_fence *fence = entry->data;
+        if (v3d_write_fence_is_signaled(fence))
+                return;
+
+        if (!job->vertex_texture_fences) {
+                job->vertex_texture_fences = _mesa_pointer_set_create(job);
+                if (!job->vertex_texture_fences) {
+                        job->vertex_texture_sync_fallback = true;
+                        return;
+                }
+        }
+
+        bool found;
+        if (!_mesa_set_search_or_add(job->vertex_texture_fences, fence,
+                                     &found)) {
+                job->vertex_texture_sync_fallback = true;
+                return;
+        }
+        if (found)
+                return;
+        v3d_write_fence_ref(fence);
+
+        if (job->vertex_texture_fence_fd < 0) {
+                job->vertex_texture_fence_fd = dup(fence->fd);
+                if (job->vertex_texture_fence_fd < 0)
+                        job->vertex_texture_sync_fallback = true;
+                return;
+        }
+
+        int merged = sync_merge("v3d-vertex-texture", job->vertex_texture_fence_fd,
+                                fence->fd);
+        if (merged < 0) {
+                job->vertex_texture_sync_fallback = true;
+                return;
+        }
+        close(job->vertex_texture_fence_fd);
+        job->vertex_texture_fence_fd = merged;
+}
+
+void
+v3d_write_fences_fini(struct v3d_context *v3d)
+{
+        if (!v3d->write_fences)
+                return;
+
+        hash_table_foreach(v3d->write_fences, entry) {
+                struct v3d_bo *bo = (struct v3d_bo *)entry->key;
+                v3d_write_fence_unref(entry->data);
+                v3d_bo_unreference(&bo);
+        }
+        _mesa_hash_table_destroy(v3d->write_fences, NULL);
+        v3d->write_fences = NULL;
+}
+
+static void
+v3d_job_wait_for_last_job_in_bcl(struct v3d_context *v3d, struct v3d_job *job)
+{
+        if (!job->submit.in_sync_bcl) {
+                job->submit.in_sync_bcl = v3d->out_sync;
+                return;
+        }
+
+        if (job->submit.in_sync_bcl == v3d->out_sync)
+                return;
+
+        if (drmSyncobjWait(v3d->fd, &v3d->out_sync, 1, INT64_MAX,
+                           DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL, NULL)) {
+                mesa_loge("Failed to wait for V3D vertex texture writers.");
+        }
+}
+
+static uint32_t
+v3d_job_prepare_vertex_texture_sync(struct v3d_context *v3d,
+                                    struct v3d_job *job)
+{
+        if (!job->vertex_texture_reads ||
+            job->submit.in_sync_bcl == v3d->out_sync)
+                return 0;
+
+        if (job->vertex_texture_sync_fallback || v3d->write_fence_untracked) {
+                v3d_job_wait_for_last_job_in_bcl(v3d, job);
+                return 0;
+        }
+
+        if (job->vertex_texture_fence_fd < 0)
+                return 0;
+
+        int fence_fd = job->vertex_texture_fence_fd;
+        int merged_fd = -1;
+        if (job->submit.in_sync_bcl) {
+                int dependency_fd = -1;
+                if (drmSyncobjExportSyncFile(v3d->fd,
+                                             job->submit.in_sync_bcl,
+                                             &dependency_fd) ||
+                    dependency_fd < 0) {
+                        v3d_job_wait_for_last_job_in_bcl(v3d, job);
+                        return 0;
+                }
+
+                merged_fd = sync_merge("v3d-bcl-dependencies", fence_fd,
+                                       dependency_fd);
+                close(dependency_fd);
+                if (merged_fd < 0) {
+                        v3d_job_wait_for_last_job_in_bcl(v3d, job);
+                        return 0;
+                }
+                fence_fd = merged_fd;
+        }
+
+        uint32_t syncobj = 0;
+        if (drmSyncobjCreate(v3d->fd, 0, &syncobj) ||
+            drmSyncobjImportSyncFile(v3d->fd, syncobj, fence_fd)) {
+                if (syncobj)
+                        drmSyncobjDestroy(v3d->fd, syncobj);
+                syncobj = 0;
+                v3d_job_wait_for_last_job_in_bcl(v3d, job);
+        } else {
+                job->submit.in_sync_bcl = syncobj;
+        }
+
+        if (merged_fd >= 0)
+                close(merged_fd);
+
+        return syncobj;
+}
 
 void
 v3d_job_free(struct v3d_context *v3d, struct v3d_job *job)
@@ -80,6 +397,21 @@ v3d_job_free(struct v3d_context *v3d, struct v3d_job *job)
         if (job->dbuf.texture)
                 pipe_resource_reference(&job->dbuf.texture, NULL);
 
+        if (job->vertex_texture_fence_fd >= 0)
+                close(job->vertex_texture_fence_fd);
+
+        if (job->vertex_texture_fences) {
+                set_foreach(job->vertex_texture_fences, entry)
+                        v3d_write_fence_unref((struct v3d_write_fence *)entry->key);
+        }
+
+        if (job->write_bos) {
+                set_foreach(job->write_bos, entry) {
+                        struct v3d_bo *bo = (struct v3d_bo *)entry->key;
+                        v3d_bo_unreference(&bo);
+                }
+        }
+
         if (v3d->job == job)
                 v3d->job = NULL;
 
@@ -98,6 +430,7 @@ v3d_job_create(struct v3d_context *v3d)
         struct v3d_job *job = rzalloc(v3d, struct v3d_job);
 
         job->v3d = v3d;
+        job->vertex_texture_fence_fd = -1;
 
         v3d_init_cl(job, &job->bcl);
         v3d_init_cl(job, &job->rcl);
@@ -151,6 +484,22 @@ v3d_job_add_write_resource(struct v3d_job *job, struct pipe_resource *prsc)
 
         _mesa_set_add(job->write_prscs, prsc);
         _mesa_hash_table_insert(v3d->write_jobs, prsc, job);
+
+        struct v3d_bo *bo = v3d_resource(prsc)->bo;
+        if (!bo)
+                return;
+
+        if (!job->write_bos)
+                job->write_bos = _mesa_pointer_set_create(job);
+
+        bool found = false;
+        if (!job->write_bos ||
+            !_mesa_set_search_or_add(job->write_bos, bo, &found)) {
+                v3d->write_fence_untracked = true;
+                return;
+        }
+        if (!found)
+                v3d_bo_reference(bo);
 }
 
 void
@@ -709,12 +1058,17 @@ v3d_job_submit(struct v3d_context *v3d, struct v3d_job *job)
         v3d_clif_dump(v3d, job);
 
         if (!V3D_DBG(NORAST)) {
+                uint32_t texture_syncobj =
+                        v3d_job_prepare_vertex_texture_sync(v3d, job);
                 int ret;
                 ret = v3d_ioctl(v3d->fd, DRM_IOCTL_V3D_SUBMIT_CL, &job->submit);
                 if (ret) {
                         mesa_loge_once("Draw call returned %s.  Expect corruption.",
                                        strerror(errno));
                 } else {
+                        if (job->submit.in_sync_bcl == v3d->out_sync)
+                                v3d->write_fence_untracked = false;
+                        v3d_job_track_write_fences(v3d, job);
                         if (v3d->active_perfmon)
                                 v3d->active_perfmon->job_submitted = true;
                         if (V3D_DBG(SYNC)) {
@@ -722,6 +1076,8 @@ v3d_job_submit(struct v3d_context *v3d, struct v3d_job *job)
                                                DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL, NULL);
                         }
                 }
+                if (texture_syncobj)
+                        drmSyncobjDestroy(v3d->fd, texture_syncobj);
 
                 /* If we are submitting a job in the middle of transform
                  * feedback or there is a primitives generated query with a
@@ -759,4 +1115,7 @@ v3d_job_init(struct v3d_context *v3d)
         v3d->write_jobs = _mesa_hash_table_create(v3d,
                                                   _mesa_hash_pointer,
                                                   _mesa_key_pointer_equal);
+        v3d->write_fences = _mesa_hash_table_create(v3d,
+                                                    _mesa_hash_pointer,
+                                                    _mesa_key_pointer_equal);
 }
