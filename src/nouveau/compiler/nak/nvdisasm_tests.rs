@@ -1757,6 +1757,7 @@ pub fn test_float_ops() {
                             rnd_mode,
                             ftz,
                             dnz: false,
+                            src0_factor: FMulFactor::M1,
                         };
                         let disasm = format!(
                             "fmul{ftz_str}{rnd_mode_str}{saturate_str} {dst}, {srcs_str};"
@@ -1802,6 +1803,7 @@ pub fn test_float_ops() {
                                 rnd_mode,
                                 ftz,
                                 dnz: false,
+                                src0_factor: FMulFactor::M1,
                             };
                             let disasm = format!(
                             "ufmul{ftz_str}{rnd_mode_str}{saturate_str} {dst}, {srcs_str};"
@@ -1828,6 +1830,45 @@ pub fn test_float_ops() {
                     }
                 }
             }
+        }
+
+        c.check(sm);
+    }
+}
+
+#[test]
+pub fn test_fmul_pdiv() {
+    let r0 = RegRef::new(RegFile::GPR, 0, 1);
+    let r1 = RegRef::new(RegFile::GPR, 1, 1);
+    let r2 = RegRef::new(RegFile::GPR, 2, 1);
+
+    let factors = [
+        FMulFactor::D8,
+        FMulFactor::D4,
+        FMulFactor::D2,
+        FMulFactor::M1,
+        FMulFactor::M2,
+        FMulFactor::M4,
+        FMulFactor::M8,
+    ];
+
+    for &sm in sm_list() {
+        let mut c = DisasmCheck::new();
+
+        for &factor in &factors {
+            let expected = format!("fmul{factor} r0, r1, r2;");
+            c.push(
+                OpFMul {
+                    dst: Dst::Reg(r0),
+                    srcs: [SrcRef::Reg(r1).into(), SrcRef::Reg(r2).into()],
+                    src0_factor: factor,
+                    saturate: false,
+                    rnd_mode: FRndMode::NearestEven,
+                    ftz: false,
+                    dnz: false,
+                },
+                expected,
+            );
         }
 
         c.check(sm);

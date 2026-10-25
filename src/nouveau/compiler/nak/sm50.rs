@@ -645,11 +645,13 @@ impl SM50Op for OpFMul {
         swap_srcs_if_not_reg(src0, src1, GPR);
         b.copy_alu_src_if_not_reg(src0, GPR, SrcType::F32);
 
-        if src1.as_imm_not_f20().is_some()
-            && self.rnd_mode != FRndMode::NearestEven
-        {
-            // Hardware cannot encode long-immediate + rounding mode
-            b.copy_alu_src(src1, GPR, SrcType::F32);
+        if src1.as_imm_not_f20().is_some() {
+            if self.rnd_mode != FRndMode::NearestEven
+                || self.src0_factor != FMulFactor::M1
+            {
+                // Cannot encode long-immediate and rounding mode or PDIV scale
+                b.copy_alu_src(src1, GPR, SrcType::F32);
+            }
         }
     }
 
@@ -664,6 +666,10 @@ impl SM50Op for OpFMul {
 
         if let Some(mut imm32) = self.srcs[1].as_imm_not_f20() {
             e.set_opcode(0x1e00);
+            assert!(
+                self.src0_factor == FMulFactor::M1,
+                "FMUL with long immediate cannot encode PDIV scale"
+            );
 
             e.set_bit(53, self.ftz);
             e.set_bit(54, self.dnz);
@@ -693,7 +699,16 @@ impl SM50Op for OpFMul {
             }
 
             e.set_rnd_mode(39..41, self.rnd_mode);
-            e.set_field(41..44, 0x0_u8); // TODO: PDIV
+            let pdiv = match self.src0_factor {
+                FMulFactor::M1 => 0_u8,
+                FMulFactor::D2 => 1,
+                FMulFactor::D4 => 2,
+                FMulFactor::D8 => 3,
+                FMulFactor::M8 => 4,
+                FMulFactor::M4 => 5,
+                FMulFactor::M2 => 6,
+            };
+            e.set_field(41..44, pdiv);
             e.set_bit(44, self.ftz);
             e.set_bit(45, self.dnz);
             e.set_bit(48, fneg);

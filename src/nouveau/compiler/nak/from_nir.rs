@@ -1250,6 +1250,7 @@ impl<'a> ShaderFromNir<'a> {
                         },
                         ftz: self.float_ctl[ftype].ftz,
                         dnz: false,
+                        src0_factor: FMulFactor::M1,
                     });
                 } else if alu.def.bit_size() == 16 {
                     assert!(
@@ -1286,6 +1287,7 @@ impl<'a> ShaderFromNir<'a> {
                     // anyway so only set one of the two bits.
                     ftz: false,
                     dnz: true,
+                    src0_factor: FMulFactor::M1,
                 });
                 dst.into()
             }

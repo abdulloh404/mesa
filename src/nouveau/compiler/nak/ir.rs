@@ -2866,6 +2866,50 @@ impl DisplayOp for OpFMnMx {
 }
 impl_display_for_op!(OpFMnMx);
 
+#[derive(Clone, Copy, PartialEq, Default)]
+#[repr(u32)]
+pub enum FMulFactor {
+    M8 = 0x41000000,
+    M4 = 0x40800000,
+    M2 = 0x40000000,
+    #[default]
+    M1 = 0x3f800000,
+    D2 = 0x3f000000,
+    D4 = 0x3e800000,
+    D8 = 0x3e000000,
+}
+
+impl TryFrom<f32> for FMulFactor {
+    type Error = String;
+
+    fn try_from(value: f32) -> Result<Self, Self::Error> {
+        Ok(match value {
+            8.0_f32 => Self::M8,
+            4.0_f32 => Self::M4,
+            2.0_f32 => Self::M2,
+            1.0_f32 => Self::M1,
+            0.5_f32 => Self::D2,
+            0.25_f32 => Self::D4,
+            0.125_f32 => Self::D8,
+            _ => return Err(format!("unsupported FMul factor: {value}")),
+        })
+    }
+}
+
+impl fmt::Display for FMulFactor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::M8 => write!(f, ".m8"),
+            Self::M4 => write!(f, ".m4"),
+            Self::M2 => write!(f, ".m2"),
+            Self::M1 => write!(f, ""),
+            Self::D2 => write!(f, ".d2"),
+            Self::D4 => write!(f, ".d4"),
+            Self::D8 => write!(f, ".d8"),
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(SrcsAsSlice, DstsAsSlice)]
 pub struct OpFMul {
@@ -2874,6 +2918,8 @@ pub struct OpFMul {
 
     #[src_type(F32)]
     pub srcs: [Src; 2],
+
+    pub src0_factor: FMulFactor,
 
     pub saturate: bool,
     pub rnd_mode: FRndMode,
@@ -2884,7 +2930,7 @@ pub struct OpFMul {
 impl DisplayOp for OpFMul {
     fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let sat = if self.saturate { ".sat" } else { "" };
-        write!(f, "fmul{sat}")?;
+        write!(f, "fmul{sat}{}", self.src0_factor)?;
         if self.rnd_mode != FRndMode::NearestEven {
             write!(f, "{}", self.rnd_mode)?;
         }
