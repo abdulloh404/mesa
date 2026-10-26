@@ -1804,7 +1804,11 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       uniform &= !urb;
    }
 
-   bool transpose = false;
+   const bool uniform_block =
+      intr->intrinsic == nir_intrinsic_load_ubo_uniform_block_intel ||
+      intr->intrinsic == nir_intrinsic_load_ssbo_uniform_block_intel;
+
+   bool transpose = uniform_block;
 
    if (!uniform) {
       offset = jay_as_gpr(b, offset);
@@ -1854,6 +1858,7 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 
    unsigned nr = ndata->num_components;
    uint64_t desc = 0;
+   jay_def header = jay_null();
    unsigned exec_size = uniform ? 8 : b->shader->dispatch_width;
 
    if (tgm) {
@@ -1868,6 +1873,20 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          desc =
             brw_dp_typed_surface_rw_desc(devinfo, exec_size, 0, nr, !has_dest);
       }
+   } else if (uniform_block) {
+      assert(uniform && ndata->bit_size == 32);
+      assert(nir_intrinsic_align(intr) >= 4);
+      nr = brw_uniform_block_size(devinfo, nr);
+      assert(nr <= 32);
+      sfid = ubo ? GEN_SFID_HDC_READ_ONLY : GEN_SFID_HDC0;
+      exec_size = nr > 8 ? 16 : 8;
+      desc = brw_dp_oword_block_rw_desc(devinfo, false, nr, false);
+
+      jay_def fields[16];
+      for (unsigned i = 0; i < ARRAY_SIZE(fields); ++i)
+         fields[i] = jay_imm(0);
+      fields[2] = base_offset ? jay_ADD_u32(b, offset, base_offset) : offset;
+      header = build_msg_header(nj, fields);
    } else if (ndata->bit_size <= 32 &&
               ((intr->intrinsic == nir_intrinsic_load_ubo &&
                 !intel_indirect_ubos_use_sampler(devinfo)) ||
@@ -1908,8 +1927,7 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       } else if (transpose) {
          /* Transpose writes whole GRFs, so round up */
          tmp = jay_alloc_def(b, UGPR, 32,
-                             ALIGN_POT(jay_num_values(dst),
-                                       jay_ugpr_per_grf(b->shader)));
+                             ALIGN_POT(nr, jay_ugpr_per_grf(b->shader)));
       } else {
          /* Without transpose we write at GRF granularity. Pad out. */
          unsigned size = jay_size_to_bits(dst.size);
@@ -1970,12 +1988,14 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 
    enum jay_type data_type = jay_type(JAY_TYPE_U, MAX2(ndata->bit_size, 32));
    jay_SEND(b, .sfid = sfid, .msg_desc = desc, .desc = desc_indirect,
-            .ex_desc = ex_desc_indirect, .srcs = srcs,
-            .nr_srcs = jay_is_null(data) ? 1 : 2, .dst = tmp, .type = data_type,
+            .ex_desc = ex_desc_indirect, .header = header, .srcs = srcs,
+            .nr_srcs = uniform_block ? 0 : jay_is_null(data) ? 1 : 2,
+            .dst = tmp, .type = data_type,
             .src_type = { offset_type, data_type }, .uniform = uniform,
             .pure = nir_intrinsic_can_reorder(intr),
             .bindless = surf_type == LSC_ADDR_SURFTYPE_BSS,
-            .skip_helpers = skip_helpers, .simd_width = exec_size);
+            .skip_helpers = skip_helpers, .simd_width = exec_size,
+            .explicit_simd_width = uniform_block ? exec_size : 0);
 
    if (has_dest && !jay_defs_equivalent(tmp, dst)) {
       unsigned src_stride = transpose ? 1 : jay_ugpr_per_grf(b->shader);
