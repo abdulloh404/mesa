@@ -36,6 +36,10 @@ struct pan_compile_inputs {
    unsigned arch;
    const struct pan_model *model;
    bool is_blend, is_blit;
+   bool skip_atest;
+   uint64_t preserved_regs;
+   /* 32-bit FAU word holding the address to jump to at the end, 0 if none */
+   uint16_t next_shader_fau;
    bool no_idvs;
    uint32_t view_mask;
 
@@ -51,6 +55,10 @@ struct pan_compile_inputs {
 
    /* Varying layout in memory, if known */
    const struct pan_varying_layout *varying_layout;
+
+   /* Size of the gl_ClipDistance array written by the VS. Zero disables clip
+    * distance lowering. */
+   uint8_t clip_distance_array_size;
 
    /* Settings to move constants into the FAU. */
    struct {
@@ -498,6 +506,9 @@ struct pan_shader_info {
           * used by the varying shader
           */
          uint64_t secondary_preload;
+
+         /* Size of the gl_ClipDistance array written by the shader */
+         uint8_t clip_distance_array_size;
       } vs;
 
       struct {

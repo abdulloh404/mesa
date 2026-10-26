@@ -137,6 +137,7 @@ impl<'a> ShaderFromNir<'a> {
             info: ShaderInfo {
                 tls_size: nir.scratch_size,
                 is_blend: inputs.is_blend,
+                preserved_regs: inputs.preserved_regs,
                 ..ShaderInfo::default()
             },
             constant_pool_label: None,

@@ -9,6 +9,7 @@
 #include "compiler/nir/nir_builder.h"
 #include "panfrost/compiler/pan_compiler.h"
 #include "panfrost/compiler/pan_nir.h"
+#include "panfrost/compiler/pan_nir_prolog.h"
 #include "util/perf/cpu_trace.h"
 
 #include "panfrost/model/pan_model.h"
@@ -859,7 +860,8 @@ bifrost_postprocess_nir(nir_shader *nir,
       const bool emit_zs =
          nir->info.outputs_written & (BITFIELD_BIT(FRAG_RESULT_DEPTH) |
                                       BITFIELD_BIT(FRAG_RESULT_STENCIL));
-      const bool skip_atest = inputs->is_blit && !emit_zs;
+      const bool skip_atest =
+         inputs->skip_atest || (inputs->is_blit && !emit_zs);
       NIR_PASS(_, nir, pan_nir_lower_fs_outputs, skip_atest,
                inputs->fragcolor_nr_cbufs);
    } else if (nir->info.stage == MESA_SHADER_VERTEX) {
@@ -882,6 +884,9 @@ bifrost_postprocess_nir(nir_shader *nir,
       /* Needs to run after lower_vs_atomics as it inserts operations between
        * ssbo_atomic and store_output */
       NIR_PASS(_, nir, pan_nir_lower_noperspective_vs);
+      info->vs.clip_distance_array_size = inputs->clip_distance_array_size;
+      NIR_PASS(_, nir, pan_nir_lower_clip_distance_vs,
+               inputs->clip_distance_array_size);
       NIR_PASS(_, nir, pan_nir_lower_vs_inputs);
       NIR_PASS(_, nir, pan_nir_lower_vs_outputs, gpu_arch,
                inputs->varying_layout, info->vs.idvs,

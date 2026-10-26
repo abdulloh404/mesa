@@ -42,6 +42,7 @@
 #include "compiler/bifrost/bifrost_compile.h"
 #include "compiler/pan_compiler.h"
 #include "compiler/pan_nir.h"
+#include "compiler/pan_nir_prolog.h"
 #include "pan_shader.h"
 
 #include "vk_log.h"
@@ -758,6 +759,9 @@ lower_load_push_consts(nir_shader *nir, struct panvk_shader_variant *shader)
             16);
 
       shader_use_sysval(shader, graphics, blend.constants);
+#if PAN_ARCH >= 10
+      shader_use_sysval(shader, graphics, fs_prolog_next);
+#endif
    }
 
    progress = false;
@@ -1166,10 +1170,10 @@ panvk_compile_nir(struct panvk_device *dev, nir_shader *nir,
 
 #if PAN_ARCH >= 9
 static enum mali_flush_to_zero_mode
-shader_ftz_mode(struct panvk_shader_variant *shader)
+shader_ftz_mode(const struct pan_shader_info *info)
 {
-   if (shader->info.ftz_fp32) {
-      if (shader->info.ftz_fp16)
+   if (info->ftz_fp32) {
+      if (info->ftz_fp16)
          return MALI_FLUSH_TO_ZERO_MODE_ALWAYS;
       else
          return MALI_FLUSH_TO_ZERO_MODE_DX11;
@@ -1177,9 +1181,24 @@ shader_ftz_mode(struct panvk_shader_variant *shader)
       /* We don't have a "flush FP16, preserve FP32" mode, but APIs
        * should not be able to generate that.
        */
-      assert(!shader->info.ftz_fp16 && !shader->info.ftz_fp32);
+      assert(!info->ftz_fp16 && !info->ftz_fp32);
       return MALI_FLUSH_TO_ZERO_MODE_PRESERVE_SUBNORMALS;
    }
+}
+
+void
+panvk_per_arch(prepare_fs_spd)(const struct pan_shader_info *info,
+                               uint64_t binary, unsigned work_reg_count,
+                               uint64_t preload,
+                               struct MALI_SHADER_PROGRAM *cfg)
+{
+   cfg->stage = MALI_SHADER_STAGE_FRAGMENT;
+   cfg->fragment_coverage_bitmask_type = MALI_COVERAGE_BITMASK_TYPE_GL;
+   cfg->register_allocation = pan_register_allocation(work_reg_count);
+   cfg->binary = binary;
+   cfg->preload.r48_r63 = preload >> 48;
+   cfg->requires_helper_threads = info->contains_barrier;
+   cfg->flush_to_zero_mode = shader_ftz_mode(info);
 }
 #endif
 
@@ -1237,23 +1256,18 @@ panvk_shader_upload(struct panvk_device *dev,
          return panvk_error(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 
       panvk_priv_mem_write_desc(shader->spd, 0, SHADER_PROGRAM, cfg) {
-         cfg.stage = pan_shader_stage(&shader->info);
-
-         if (cfg.stage == MALI_SHADER_STAGE_FRAGMENT)
-            cfg.fragment_coverage_bitmask_type = MALI_COVERAGE_BITMASK_TYPE_GL;
-#if PAN_ARCH < 12
-         else if (cfg.stage == MALI_SHADER_STAGE_VERTEX)
-            cfg.vertex_warp_limit = MALI_WARP_LIMIT_HALF;
-#endif
-
-         cfg.register_allocation =
-            pan_register_allocation(shader->info.work_reg_count);
-         cfg.binary = panvk_shader_variant_get_dev_addr(shader);
-         cfg.preload.r48_r63 = (shader->info.preload >> 48);
-         cfg.flush_to_zero_mode = shader_ftz_mode(shader);
-
-         if (cfg.stage == MALI_SHADER_STAGE_FRAGMENT)
-            cfg.requires_helper_threads = shader->info.contains_barrier;
+         if (shader->info.stage == MESA_SHADER_FRAGMENT) {
+            panvk_per_arch(prepare_fs_spd)(
+               &shader->info, panvk_shader_variant_get_dev_addr(shader),
+               shader->info.work_reg_count, shader->info.preload, &cfg);
+         } else {
+            cfg.stage = pan_shader_stage(&shader->info);
+            cfg.register_allocation =
+               pan_register_allocation(shader->info.work_reg_count);
+            cfg.binary = panvk_shader_variant_get_dev_addr(shader);
+            cfg.preload.r48_r63 = (shader->info.preload >> 48);
+            cfg.flush_to_zero_mode = shader_ftz_mode(&shader->info);
+         }
       }
    } else {
 #if PAN_ARCH >= 12
@@ -1269,7 +1283,7 @@ panvk_shader_upload(struct panvk_device *dev,
             pan_register_allocation(shader->info.work_reg_count);
          cfg.binary = panvk_shader_variant_get_dev_addr(shader);
          cfg.preload.r48_r63 = (shader->info.preload >> 48);
-         cfg.flush_to_zero_mode = shader_ftz_mode(shader);
+         cfg.flush_to_zero_mode = shader_ftz_mode(&shader->info);
       }
 
       shader->spds.all_triangles =
@@ -1285,7 +1299,7 @@ panvk_shader_upload(struct panvk_device *dev,
          cfg.binary = panvk_shader_variant_get_dev_addr(shader) +
                       shader->info.vs.no_psiz_offset;
          cfg.preload.r48_r63 = (shader->info.preload >> 48);
-         cfg.flush_to_zero_mode = shader_ftz_mode(shader);
+         cfg.flush_to_zero_mode = shader_ftz_mode(&shader->info);
       }
 #else
       shader->spds.pos_points =
@@ -1301,7 +1315,7 @@ panvk_shader_upload(struct panvk_device *dev,
             pan_register_allocation(shader->info.work_reg_count);
          cfg.binary = panvk_shader_variant_get_dev_addr(shader);
          cfg.preload.r48_r63 = (shader->info.preload >> 48);
-         cfg.flush_to_zero_mode = shader_ftz_mode(shader);
+         cfg.flush_to_zero_mode = shader_ftz_mode(&shader->info);
       }
 
       shader->spds.pos_triangles =
@@ -1318,7 +1332,7 @@ panvk_shader_upload(struct panvk_device *dev,
          cfg.binary = panvk_shader_variant_get_dev_addr(shader) +
                       shader->info.vs.no_psiz_offset;
          cfg.preload.r48_r63 = (shader->info.preload >> 48);
-         cfg.flush_to_zero_mode = shader_ftz_mode(shader);
+         cfg.flush_to_zero_mode = shader_ftz_mode(&shader->info);
       }
 
       if (shader->info.vs.secondary_enable) {
@@ -1336,7 +1350,7 @@ panvk_shader_upload(struct panvk_device *dev,
             cfg.binary = panvk_shader_variant_get_dev_addr(shader) +
                          shader->info.vs.secondary_offset;
             cfg.preload.r48_r63 = (shader->info.vs.secondary_preload >> 48);
-            cfg.flush_to_zero_mode = shader_ftz_mode(shader);
+            cfg.flush_to_zero_mode = shader_ftz_mode(&shader->info);
          }
       }
 #endif
@@ -1347,8 +1361,13 @@ panvk_shader_upload(struct panvk_device *dev,
 }
 
 static void
-panvk_shader_variant_destroy(struct panvk_shader_variant *shader)
+panvk_shader_variant_destroy(struct panvk_device *dev,
+                             struct panvk_shader_variant *shader)
 {
+   if (shader->bin_ptr && shader->info.stage == MESA_SHADER_FRAGMENT)
+      panvk_linked_shader_cache_invalidate(&dev->linked_shader_cache,
+                                           shader->bin_ptr);
+
    free((void *)shader->asm_str);
    ralloc_free((void *)shader->nir_str);
 
@@ -1384,12 +1403,12 @@ static void
 panvk_shader_destroy(struct vk_device *vk_dev, struct vk_shader *vk_shader,
                      const VkAllocationCallbacks *pAllocator)
 {
+   struct panvk_device *dev = to_panvk_device(vk_dev);
    struct panvk_shader *shader =
       container_of(vk_shader, struct panvk_shader, vk);
 
-   panvk_shader_foreach_variant(shader, variant) {
-      panvk_shader_variant_destroy(variant);
-   }
+   panvk_shader_foreach_variant(shader, variant)
+      panvk_shader_variant_destroy(dev, variant);
 
 #if PAN_ARCH < 9
    panvk_pool_free_mem(&shader->desc_info.others.map);
@@ -1500,6 +1519,8 @@ panvk_compile_shader(struct panvk_device *dev,
             inputs.varying_layout = &varying_layout;
          }
 
+         inputs.clip_distance_array_size = nir->info.clip_distance_array_size;
+
          variant->own_bin = true;
 
          result = panvk_compile_nir(dev, nir, info->flags, &inputs, state,
@@ -1550,6 +1571,8 @@ panvk_compile_shader(struct panvk_device *dev,
 
       nir_assign_io_var_locations(nir, nir_var_shader_out);
       panvk_lower_nir_io(nir);
+
+      NIR_PASS(_, nir, pan_nir_lower_clip_distance_fs);
 
       /* Lower FS outputs now so that we can lower load_blend_descriptor_pan
        * to a driver-provided FAU instead of using the blend descriptors
@@ -2376,7 +2399,7 @@ emit_varying_attrs(struct panvk_pool *desc_pool,
             gl_varying_slot loc = slot->location;
 
             enum pipe_format pfmt = PIPE_FORMAT_NONE;
-            bool is_hw = loc < VARYING_SLOT_VAR0;
+            bool is_hw = (BITFIELD64_BIT(loc) & PAN_HARDWARE_VARYING_BITS) != 0;
             bool is_present = is_hw || bit_sizes[loc] != 0;
 
             if (is_present && !is_hw) {
@@ -2453,7 +2476,7 @@ panvk_per_arch(link_shaders)(struct panvk_pool *desc_pool,
 
       const gl_varying_slot pos = fs_var->location;
       /* Skip special varyings. */
-      if (pos < VARYING_SLOT_VAR0)
+      if (BITFIELD64_BIT(pos) & PAN_HARDWARE_VARYING_BITS)
          continue;
 
       /* Special buffers are handled explicitly before this loop, everything
