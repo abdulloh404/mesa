@@ -1522,7 +1522,12 @@ fill_masks(struct intel_device_info *devinfo)
 void
 intel_device_info_update_cs_workgroup_threads(struct intel_device_info *devinfo)
 {
-   if (devinfo->verx10 >= 300) {
+   if (devinfo->verx10 >= 350) {
+      /* Bspec 73592 (r77799)
+       * GFX35+ introduces some new restrictions in HSD 14022274275.
+       */
+      devinfo->max_cs_workgroup_threads = MIN2(devinfo->max_cs_threads, 16);
+   }else if (devinfo->verx10 >= 300) {
       /* BSpec 56590 (r65834)
        * PTL+ introduces compute workgroup limits that depend on SIMD
        * width and GRF usage. Conservatively limit the workgroup thread
