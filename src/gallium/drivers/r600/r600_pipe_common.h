@@ -604,6 +604,7 @@ struct r600_common_context {
 
 	struct evergreen_framebuffer    framebuffer;
 	struct r600_pre_eg_cbzs         *r600_pre_eg_cbzs;
+	bool                            r600_pre_eg_gs_draw_called;
 
 	/* Copy one resource to another using async DMA. */
 	void (*dma_copy)(struct pipe_context *ctx,

@@ -3040,6 +3040,11 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 			rctx->b.flags |= R600_CONTEXT_PS_PARTIAL_FLUSH;
 			r600_mark_atom_dirty(rctx, &rctx->cb_misc_state.atom);
 		}
+		if (rctx->gs_shader) {
+			if (rctx->b.r600_pre_eg_gs_draw_called)
+				rctx->b.flags |= R600_CONTEXT_PS_PARTIAL_FLUSH|R600_CONTEXT_INV_VERTEX_CACHE;
+			rctx->b.r600_pre_eg_gs_draw_called = true;
+		}
 		indirect_parameters.enabled = false;
 	} else {
 		multi_draw_loop = r600_draw_parameters(rctx,
