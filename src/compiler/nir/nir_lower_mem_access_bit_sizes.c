@@ -232,27 +232,32 @@ lower_mem_load(nir_builder *b, nir_intrinsic_instr *intrin,
             nir_intrinsic_set_base(load, base_aligned);
          }
 
-         if (nir_intrinsic_has_range_base(load)) {
-            /* TODO: Calculate a smaller range if needed. */
-            nir_intrinsic_set_range_base(load, 0);
-            nir_intrinsic_set_range(load, ~0);
-         } else if (nir_intrinsic_has_range(load)) {
-            assert(nir_intrinsic_has_base(load));
+         if (nir_intrinsic_has_range(load)) {
+            const bool has_range_base = nir_intrinsic_has_range_base(load);
+            const unsigned unknown_range = has_range_base ? UINT32_MAX : 0;
             const uint64_t orig_range = nir_intrinsic_range(load);
             const uint32_t requested_bytes_read =
                requested.num_components * (requested.bit_size / 8);
             const uint64_t align_mask_u64 = align_mask;
+            uint64_t range_base = has_range_base ? nir_intrinsic_range_base(load)
+                                                 : base_unaligned;
+            range_base += chunk_start;
 
             /* Maximum value of offset_src */
             const uint64_t max_orig_offset = orig_range - bytes_read;
 
             /* Mirror the calculation above */
             const uint64_t max_new_offset =
-               (max_orig_offset + chunk_start + base_unaligned) & ~align_mask_u64;
+               (max_orig_offset + range_base) & ~align_mask_u64;
 
-            uint64_t new_range = max_new_offset + requested_bytes_read;
-            if (orig_range == 0 || new_range > UINT32_MAX)
-               new_range = 0;
+            uint64_t new_range_base = has_range_base ? range_base & ~align_mask_u64 : 0;
+            uint64_t new_range = max_new_offset + requested_bytes_read - new_range_base;
+            if (orig_range == unknown_range || new_range_base + new_range > UINT32_MAX) {
+               new_range = unknown_range;
+               new_range_base = 0;
+            }
+            if (has_range_base)
+               nir_intrinsic_set_range_base(load, new_range_base);
             nir_intrinsic_set_range(load, new_range);
          }
 
