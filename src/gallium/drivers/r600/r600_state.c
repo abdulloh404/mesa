@@ -662,6 +662,66 @@ texture_buffer_sampler_view(struct pipe_context *ctx,
 	return &view->base;
 }
 
+static enum pipe_format
+r600_srgb_replace(struct pipe_context *const ctx,
+		  struct pipe_resource *const texture,
+		  const enum pipe_format format,
+		  const unsigned first_level,
+		  const unsigned last_level,
+		  const unsigned first_layer,
+		  const unsigned last_layer,
+		  struct pipe_resource **const replace_resource)
+{
+	struct r600_texture texture_src = *r600_as_texture(texture);
+
+	texture_src.resource.b.b.format = PIPE_FORMAT_R8G8B8A8_UNORM;
+
+	struct pipe_resource *replacement = r600_texture_create(ctx->screen,
+								&texture_src.resource.b.b);
+
+	switch (format) {
+	case PIPE_FORMAT_R8_SRGB:
+		texture_src.resource.b.b.format = PIPE_FORMAT_R8_UNORM;
+		break;
+	case PIPE_FORMAT_R8G8_SRGB:
+		texture_src.resource.b.b.format = PIPE_FORMAT_R8G8_UNORM;
+		break;
+	default:
+		assert(0);
+		break;
+	}
+
+	struct pipe_box box;
+
+	switch (texture_src.resource.b.b.target) {
+	case PIPE_TEXTURE_3D:
+		for (unsigned level = first_level; level <= last_level; level++) {
+			u_box_3d(0, 0, 0,
+				 u_minify(texture_src.resource.b.b.width0, level),
+				 u_minify(texture_src.resource.b.b.height0, level),
+				 util_num_layers(&texture_src.resource.b.b, level),
+				 &box);
+			ctx->resource_copy_region(ctx, replacement, level, 0, 0, 0,
+						  &texture_src.resource.b.b, level, &box);
+		}
+		break;
+	default:
+		for (unsigned level = first_level; level <= last_level; level++) {
+			u_box_3d(0, 0, first_layer,
+				 u_minify(texture_src.resource.b.b.width0, level),
+				 u_minify(texture_src.resource.b.b.height0, level),
+				 last_layer - first_layer + 1, &box);
+			ctx->resource_copy_region(ctx, replacement, level, 0, 0, first_layer,
+						  &texture_src.resource.b.b, level, &box);
+		}
+		break;
+	}
+
+	replacement->format = PIPE_FORMAT_R8G8B8A8_SRGB;
+	*replace_resource = replacement;
+	return replacement->format;
+}
+
 struct pipe_sampler_view *
 r600_create_sampler_view_custom(struct pipe_context *ctx,
 				struct pipe_resource *texture,
@@ -698,9 +758,24 @@ r600_create_sampler_view_custom(struct pipe_context *ctx,
 	if (UTIL_ARCH_BIG_ENDIAN)
 		do_endian_swap = !tmp->db_compatible;
 
-	format = r600_translate_texformat(ctx->screen, state->format,
-					  swizzle,
-					  &word4, &yuv_format, do_endian_swap);
+	if (unlikely(state->format == PIPE_FORMAT_R8_SRGB ||
+		     state->format == PIPE_FORMAT_R8G8_SRGB)) {
+		const enum pipe_format new_format = r600_srgb_replace(ctx, texture, state->format,
+								      state->u.tex.first_level,
+								      state->u.tex.last_level,
+								      state->u.tex.first_layer,
+								      state->u.tex.last_layer,
+								      &view->replace_resource);
+		format = r600_translate_texformat(ctx->screen, new_format,
+						  swizzle,
+						  &word4, &yuv_format, do_endian_swap);
+		tmp = r600_as_texture(view->replace_resource);
+	} else {
+		format = r600_translate_texformat(ctx->screen, state->format,
+						  swizzle,
+						  &word4, &yuv_format, do_endian_swap);
+	}
+
 	assert(format != ~0);
 	if (format == ~0) {
 		FREE(view);

@@ -3891,6 +3891,9 @@ uint32_t r600_translate_texformat(struct pipe_screen *screen,
 				goto out_word4;
 			case 2:
 				result = FMT_8_8;
+				if (rscreen->b.gfx_level < EVERGREEN &&
+				    format != PIPE_FORMAT_L8A8_SRGB)
+					is_srgb_valid = true;
 				goto out_word4;
 			case 4:
 				result = FMT_8_8_8_8;
