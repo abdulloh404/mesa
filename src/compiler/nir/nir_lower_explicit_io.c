@@ -2257,10 +2257,11 @@ write_constant(void *dst, size_t dst_size,
       const unsigned stride = glsl_get_explicit_stride(type);
       assert(stride > 0);
       const struct glsl_type *elem_type = glsl_get_array_element(type);
+      const unsigned elem_size = glsl_get_explicit_size(elem_type, false);
       for (unsigned i = 0; i < array_len; i++) {
          unsigned elem_offset = i * stride;
-         assert(elem_offset < dst_size);
-         write_constant((char *)dst + elem_offset, dst_size - elem_offset,
+         assert(elem_offset + elem_size <= dst_size);
+         write_constant((char *)dst + elem_offset, elem_size,
                         c->elements[i], elem_type);
       }
    } else {
@@ -2268,9 +2269,10 @@ write_constant(void *dst, size_t dst_size,
       const unsigned num_fields = glsl_get_length(type);
       for (unsigned i = 0; i < num_fields; i++) {
          const int field_offset = glsl_get_struct_field_offset(type, i);
-         assert(field_offset >= 0 && field_offset < dst_size);
          const struct glsl_type *field_type = glsl_get_struct_field(type, i);
-         write_constant((char *)dst + field_offset, dst_size - field_offset,
+         const unsigned field_size = glsl_get_explicit_size(field_type, false);
+         assert(field_offset >= 0 && field_offset + field_size <= dst_size);
+         write_constant((char *)dst + field_offset, field_size,
                         c->elements[i], field_type);
       }
    }
@@ -2289,9 +2291,10 @@ nir_gather_explicit_io_initializers(nir_shader *shader,
 
    nir_foreach_variable_with_modes(var, shader, mode) {
       assert(var->data.driver_location < dst_size);
+      unsigned var_size = glsl_get_explicit_size(var->type, false);
+      assert(var->data.driver_location + var_size <= dst_size);
       write_constant((char *)dst + var->data.driver_location,
-                     dst_size - var->data.driver_location,
-                     var->constant_initializer, var->type);
+                     var_size, var->constant_initializer, var->type);
    }
 }
 
