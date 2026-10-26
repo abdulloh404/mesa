@@ -3034,13 +3034,14 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		r600_mark_atom_dirty(rctx, &rctx->vgt_state.atom);
 	}
 
-	/* Workaround for hardware deadlock on certain R600 ASICs: write into a CB register. */
-	if (rctx->b.gfx_level == R600) {
-		rctx->b.flags |= R600_CONTEXT_PS_PARTIAL_FLUSH;
-		r600_mark_atom_dirty(rctx, &rctx->cb_misc_state.atom);
-	}
-
-	if (rctx->b.gfx_level >= EVERGREEN) {
+	if (rctx->b.gfx_level < EVERGREEN) {
+		/* Workaround for hardware deadlock on certain R600 ASICs: write into a CB register. */
+		if (rctx->b.gfx_level == R600) {
+			rctx->b.flags |= R600_CONTEXT_PS_PARTIAL_FLUSH;
+			r600_mark_atom_dirty(rctx, &rctx->cb_misc_state.atom);
+		}
+		indirect_parameters.enabled = false;
+	} else {
 		multi_draw_loop = r600_draw_parameters(rctx,
 						       info,
 						       indirect,
@@ -3059,8 +3060,6 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 					      indirect,
 					      &indirect_parameters,
 					      &cs_space);
-	} else {
-		indirect_parameters.enabled = false;
 	}
 
 	/* Emit states. */
