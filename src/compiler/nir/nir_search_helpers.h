@@ -257,6 +257,15 @@ is_ult_32(UNUSED const nir_search_state *state, const nir_alu_instr *instr,
    return is_ult(instr, src, num_components, swizzle, 32);
 }
 
+static inline bool
+is_not_high_bit(UNUSED const nir_search_state *state, const nir_alu_instr *instr,
+                unsigned src, unsigned num_components,
+                const uint8_t *swizzle)
+{
+   uint64_t limit = BITFIELD64_BIT(instr->src[src].src.ssa->bit_size - 1);
+   return is_ult(instr, src, num_components, swizzle, limit);
+}
+
 /** Is value unsigned less than 0xfffc07fc? */
 static inline bool
 is_ult_0xfffc07fc(UNUSED const nir_search_state *state, const nir_alu_instr *instr,
