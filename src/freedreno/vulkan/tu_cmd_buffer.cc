@@ -7032,14 +7032,18 @@ tu_emit_subpass_custom_resolve(struct tu_cmd_buffer *cmd)
     * framebuffer space in the custom resolve subpass when not in the binning
     * pass because we are writing directly to the user-visible attachment. We
     * already aren't relying on the window scissor whenever FDM is enabled,
-    * but it can get in the way if FDM offset is being used because it is
-    * specified in rendering space, so the origin is shifted to the right and
-    * down compared to the framebuffer-space bin coordinates and part of the
-    * bin gets incorrectly clipped. Just disable it here by setting it to the
-    * entire framebuffer. Add an extra tile size for when we are in the
-    * binning pass and still using rendering space.
+    * but it can get in the way because it is specified in rendering space,
+    * so parts of the bin get incorrectly clipped:
+    *  - With FDM offset, the origin is shifted to the right and down
+    *    compared to the framebuffer-space bin coordinates.
+    *  - A merged bin that spans several tiles in framebuffer space, while it
+    *    fits one tile when scaled down in rendering space.
+    *  - A subsampled bin shifted over in subsampled space.
+    * Just disable it here by setting it to the entire framebuffer. Add an
+    * extra tile size for when we are in the binning pass and still using
+    * rendering space.
     */
-   if (tu_enable_fdm_offset(cmd)) {
+   if (cmd->state.fdm_enabled) {
       tu6_emit_window_scissor<CHIP>(cs, 0, 0,
                                     fb->width + tiling->tile0.width - 1,
                                     fb->height + tiling->tile0.height - 1);
