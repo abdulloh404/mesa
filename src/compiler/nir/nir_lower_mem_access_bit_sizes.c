@@ -28,7 +28,7 @@
 
 static nir_intrinsic_instr *
 dup_mem_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
-                  nir_io_offset offset,
+                  nir_io_offset offset, int64_t range_offset,
                   unsigned align_mul, unsigned align_offset,
                   nir_def *data,
                   unsigned num_components, unsigned bit_size)
@@ -57,6 +57,34 @@ dup_mem_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
 
    nir_set_io_offset(dup, offset);
    nir_intrinsic_set_align(dup, align_mul, align_offset);
+
+   const bool has_range_base = nir_intrinsic_has_range_base(dup);
+   if (nir_intrinsic_has_range(dup)) {
+      const unsigned unknown_range = has_range_base ? UINT32_MAX : 0;
+      const uint64_t orig_range = nir_intrinsic_range(dup);
+      const uint32_t requested_bytes_read = num_components * (bit_size / 8);
+      const uint64_t align_mask_u64 = has_range_base ? nir_intrinsic_align(dup) - 1 : 0;
+      int64_t range_base = has_range_base ? nir_intrinsic_range_base(dup) : 0;
+      range_base += range_offset;
+
+      /* Maximum value of offset_src */
+      const unsigned bytes_read = intrin->def.num_components * (intrin->def.bit_size / 8);
+      const uint64_t max_orig_offset = orig_range - bytes_read;
+
+      /* Apply the load's offset adjustment and alignment to the original upper bound. */
+      const uint64_t max_new_offset = (max_orig_offset + range_base) & ~align_mask_u64;
+
+      uint64_t new_range_base = has_range_base ? range_base & ~align_mask_u64 : 0;
+      uint64_t new_range = max_new_offset + requested_bytes_read - new_range_base;
+      if (range_base < 0 || nir_intrinsic_has_offset_shift(intrin) ||
+          orig_range == unknown_range || new_range_base + new_range > UINT32_MAX) {
+         new_range = unknown_range;
+         new_range_base = 0;
+      }
+      if (has_range_base)
+         nir_intrinsic_set_range_base(dup, new_range_base);
+      nir_intrinsic_set_range(dup, new_range);
+   }
 
    if (info->has_dest) {
       nir_def_init(&dup->instr, &dup->def, num_components, bit_size);
@@ -223,42 +251,13 @@ lower_mem_load(nir_builder *b, nir_intrinsic_instr *intrin,
          };
 
          nir_intrinsic_instr *load =
-            dup_mem_intrinsic(b, intrin, aligned_offset,
+            dup_mem_intrinsic(b, intrin, aligned_offset, chunk_start + base_unaligned,
                               requested.align, 0, NULL,
                               requested.num_components, requested.bit_size);
 
          if (base_unaligned) {
             uint32_t base_aligned = base - base_unaligned;
             nir_intrinsic_set_base(load, base_aligned);
-         }
-
-         if (nir_intrinsic_has_range(load)) {
-            const bool has_range_base = nir_intrinsic_has_range_base(load);
-            const unsigned unknown_range = has_range_base ? UINT32_MAX : 0;
-            const uint64_t orig_range = nir_intrinsic_range(load);
-            const uint32_t requested_bytes_read =
-               requested.num_components * (requested.bit_size / 8);
-            const uint64_t align_mask_u64 = align_mask;
-            uint64_t range_base = has_range_base ? nir_intrinsic_range_base(load)
-                                                 : base_unaligned;
-            range_base += chunk_start;
-
-            /* Maximum value of offset_src */
-            const uint64_t max_orig_offset = orig_range - bytes_read;
-
-            /* Mirror the calculation above */
-            const uint64_t max_new_offset =
-               (max_orig_offset + range_base) & ~align_mask_u64;
-
-            uint64_t new_range_base = has_range_base ? range_base & ~align_mask_u64 : 0;
-            uint64_t new_range = max_new_offset + requested_bytes_read - new_range_base;
-            if (orig_range == unknown_range || new_range_base + new_range > UINT32_MAX) {
-               new_range = unknown_range;
-               new_range_base = 0;
-            }
-            if (has_range_base)
-               nir_intrinsic_set_range_base(load, new_range_base);
-            nir_intrinsic_set_range(load, new_range);
          }
 
          unsigned max_pad = requested.align - chunk_align;
@@ -298,7 +297,7 @@ lower_mem_load(nir_builder *b, nir_intrinsic_instr *intrin,
             (chunk_align_offset - delta) % align_mul;
 
          nir_intrinsic_instr *load =
-            dup_mem_intrinsic(b, intrin, load_offset,
+            dup_mem_intrinsic(b, intrin, load_offset, (int64_t)chunk_start - delta,
                               align_mul, load_align_offset, NULL,
                               requested.num_components, requested.bit_size);
 
@@ -325,7 +324,7 @@ lower_mem_load(nir_builder *b, nir_intrinsic_instr *intrin,
          nir_io_offset chunk_offset =
             nir_io_offset_iadd(b, intrin, chunk_start);
          nir_intrinsic_instr *load =
-            dup_mem_intrinsic(b, intrin, chunk_offset,
+            dup_mem_intrinsic(b, intrin, chunk_offset, chunk_start,
                               align_mul, chunk_align_offset, NULL,
                               requested.num_components, requested.bit_size);
 
@@ -513,7 +512,7 @@ lower_mem_store(nir_builder *b, nir_intrinsic_instr *intrin,
 
          nir_io_offset chunk_offset =
             nir_io_offset_iadd(b, intrin, chunk_start);
-         dup_mem_intrinsic(b, intrin, chunk_offset,
+         dup_mem_intrinsic(b, intrin, chunk_offset, chunk_start,
                            align_mul, chunk_align_offset, packed,
                            requested.num_components, requested.bit_size);
       }
