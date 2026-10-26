@@ -404,8 +404,7 @@ calc_coef4(struct gallivm_state *gallivm,
    /* Calculate a0 - the attribute value at the origin
     */
    LLVMValueRef dadx_x0    = LLVMBuildFMul(b, dadx, x0_center, "dadx_x0");
-   LLVMValueRef dady_y0    = LLVMBuildFMul(b, dady, y0_center, "dady_y0");
-   LLVMValueRef attr_v0    = LLVMBuildFAdd(b, dadx_x0, dady_y0, "attr_v0");
+   LLVMValueRef attr_v0    = lp_build_fmuladd(b, dady, y0_center, dadx_x0);
    attr_0                  = LLVMBuildFSub(b, a0, attr_v0, "attr_0");
 
    out[0] = attr_0;
