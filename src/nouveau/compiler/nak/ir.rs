@@ -596,6 +596,13 @@ impl SrcRef {
         }
     }
 
+    pub fn is_immediate(&self) -> bool {
+        match self {
+            SrcRef::Imm32(_) => true,
+            _ => false,
+        }
+    }
+
     pub fn is_carry(&self) -> bool {
         match self {
             SrcRef::SSA(ssa) => ssa.file() == RegFile::Carry,
@@ -687,6 +694,15 @@ impl SrcRef {
             SrcRef::SSA(ssa) => ssa.deref_mut(),
         }
         .iter_mut()
+    }
+
+    pub fn is_plop3_sign(&self) -> bool {
+        match self {
+            SrcRef::CBuf(_) => true,
+            SrcRef::Reg(reg) => reg.is_gpr(),
+            SrcRef::SSA(ssa) => ssa.is_gpr(),
+            _ => false,
+        }
     }
 }
 
@@ -1146,6 +1162,14 @@ impl Src {
 
     pub fn is_predicate(&self) -> bool {
         self.src_ref.is_predicate()
+    }
+
+    pub fn is_immediate(&self) -> bool {
+        self.src_ref.is_immediate()
+    }
+
+    pub fn is_plop3_sign(&self) -> bool {
+        self.src_ref.is_plop3_sign()
     }
 
     pub fn is_zero(&self) -> bool {
@@ -5296,10 +5320,19 @@ impl DisplayOp for OpPLop3 {
     }
 
     fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fn format_src(src: &Src) -> String {
+            let sign = if src.is_plop3_sign() { ".sign" } else { "" };
+            format!("{src}{sign}")
+        }
+
         write!(
             f,
             "plop3 {} {} {} {} {}",
-            self.srcs[0], self.srcs[1], self.srcs[2], self.ops[0], self.ops[1],
+            format_src(&self.srcs[0]),
+            format_src(&self.srcs[1]),
+            format_src(&self.srcs[2]),
+            self.ops[0],
+            self.ops[1],
         )
     }
 }
