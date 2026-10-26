@@ -5926,6 +5926,12 @@ bool
 nir_lower_vars_to_explicit_types(nir_shader *shader,
                                  nir_variable_mode modes,
                                  glsl_type_size_align_func type_info);
+
+void
+nir_write_constant_data(void *dst, size_t dst_size,
+                        const nir_constant *c, const struct glsl_type *type,
+                        glsl_type_size_align_func size_align);
+
 void
 nir_gather_explicit_io_initializers(nir_shader *shader,
                                     void *dst, size_t dst_size,

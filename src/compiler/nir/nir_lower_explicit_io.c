@@ -1,5 +1,6 @@
 /*
  * Copyright © 2014 Intel Corporation
+ * Copyright © 2026 Arm Ltd.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -2218,9 +2219,10 @@ nir_lower_vars_to_explicit_types(nir_shader *shader,
    return progress;
 }
 
-static void
-write_constant(void *dst, size_t dst_size,
-               const nir_constant *c, const struct glsl_type *type)
+void
+nir_write_constant_data(void *dst, size_t dst_size,
+                        const nir_constant *c, const struct glsl_type *type,
+                        glsl_type_size_align_func size_align)
 {
    if (c->is_null_constant) {
       memset(dst, 0, dst_size);
@@ -2254,26 +2256,47 @@ write_constant(void *dst, size_t dst_size,
       }
    } else if (glsl_type_is_array_or_matrix(type)) {
       const unsigned array_len = glsl_get_length(type);
-      const unsigned stride = glsl_get_explicit_stride(type);
-      assert(stride > 0);
       const struct glsl_type *elem_type = glsl_get_array_element(type);
-      const unsigned elem_size = glsl_get_explicit_size(elem_type, false);
+
+      unsigned stride, elem_size;
+      if (size_align) {
+         unsigned elem_align;
+         size_align(elem_type, &elem_size, &elem_align);
+         stride = ALIGN_POT(elem_size, elem_align);
+      } else {
+         elem_size = glsl_get_explicit_size(elem_type, false);
+         stride = glsl_get_explicit_stride(type);
+      }
+
+      assert(stride > 0);
       for (unsigned i = 0; i < array_len; i++) {
          unsigned elem_offset = i * stride;
          assert(elem_offset + elem_size <= dst_size);
-         write_constant((char *)dst + elem_offset, elem_size,
-                        c->elements[i], elem_type);
+         nir_write_constant_data((char *)dst + elem_offset, elem_size,
+                                 c->elements[i], elem_type, size_align);
       }
    } else {
       assert(glsl_type_is_struct_or_ifc(type));
       const unsigned num_fields = glsl_get_length(type);
+      unsigned field_offset = 0;
       for (unsigned i = 0; i < num_fields; i++) {
-         const int field_offset = glsl_get_struct_field_offset(type, i);
          const struct glsl_type *field_type = glsl_get_struct_field(type, i);
-         const unsigned field_size = glsl_get_explicit_size(field_type, false);
+
+         unsigned field_size;
+         if (size_align) {
+            unsigned field_align;
+            size_align(field_type, &field_size, &field_align);
+            field_offset = ALIGN_POT(field_offset, field_align);
+         } else {
+            field_size = glsl_get_explicit_size(field_type, false);
+            field_offset = glsl_get_struct_field_offset(type, i);
+         }
+
          assert(field_offset >= 0 && field_offset + field_size <= dst_size);
-         write_constant((char *)dst + field_offset, field_size,
-                        c->elements[i], field_type);
+         nir_write_constant_data((char *)dst + field_offset, field_size,
+                                 c->elements[i], field_type, size_align);
+
+         field_offset += field_size;
       }
    }
 }
@@ -2293,8 +2316,9 @@ nir_gather_explicit_io_initializers(nir_shader *shader,
       assert(var->data.driver_location < dst_size);
       unsigned var_size = glsl_get_explicit_size(var->type, false);
       assert(var->data.driver_location + var_size <= dst_size);
-      write_constant((char *)dst + var->data.driver_location,
-                     var_size, var->constant_initializer, var->type);
+      nir_write_constant_data((char *)dst + var->data.driver_location,
+                              var_size, var->constant_initializer, var->type,
+                              NULL);
    }
 }
 
