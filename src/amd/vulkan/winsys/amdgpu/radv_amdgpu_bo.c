@@ -168,7 +168,9 @@ radv_amdgpu_virtual_bo_bind_low_null_prt(struct radv_amdgpu_winsys *ws, struct r
                                          uint64_t bo_offset, uint64_t bo_size, uint32_t ops)
 {
    const uint64_t low_va = radv_amdgpu_virtual_bo_get_low_addr(ws, bo);
-   struct radv_amdgpu_winsys_bo *const wa_bo = radv_amdgpu_winsys_bo(ws->null_prt_bug.bo);
+   struct radv_amdgpu_winsys_bo *const wa_bo = (bo->flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)
+                                                  ? radv_amdgpu_winsys_bo(ws->null_prt_bug.wr_bo)
+                                                  : radv_amdgpu_winsys_bo(ws->null_prt_bug.bo);
 
    return radv_amdgpu_virtual_bo_bind_prt_wa_bo(ws, bo, wa_bo, low_va, 0, bo_offset, bo_size, ops);
 }
@@ -182,7 +184,7 @@ radv_amdgpu_virtual_bo_init_mapping(struct radv_amdgpu_winsys *ws, struct radv_a
    if (r)
       return r;
 
-   if (bo->flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY) {
+   if (bo->flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
       /* Bind the "LOW" address space to the zero-initialized BO when it's allocated to emulate
        * residency.
        */
@@ -201,7 +203,7 @@ radv_amdgpu_virtual_bo_clear_mapping(struct radv_amdgpu_winsys *ws, struct radv_
    if (r)
       return r;
 
-   if (bo->flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY) {
+   if (bo->flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
       /* Clear the "LOW" address space mapping when it's released. */
       const uint64_t low_va = radv_amdgpu_virtual_bo_get_low_addr(ws, bo);
 
@@ -222,7 +224,7 @@ radv_amdgpu_virtual_bo_map(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_win
    if (r)
       return r;
 
-   if (parent->flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY) {
+   if (parent->flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
       /* Bind the "LOW" address space to the same BO. */
       const uint64_t low_va = radv_amdgpu_virtual_bo_get_low_addr(ws, parent);
 
@@ -246,7 +248,7 @@ radv_amdgpu_virtual_bo_unmap(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_w
    if (r)
       return r;
 
-   if (parent->flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY) {
+   if (parent->flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
       /* Re-bind the "LOW" address space to the zero-initialized BO when it's unmapped to emulate
        * residency.
        */
@@ -449,6 +451,37 @@ radv_amdgpu_init_null_prt_bo(struct radv_amdgpu_winsys *ws)
 }
 
 static VkResult
+radv_amdgpu_init_null_prt_wr_bo(struct radv_amdgpu_winsys *ws)
+{
+   VkResult result = VK_SUCCESS;
+
+   if (p_atomic_read(&ws->null_prt_bug.wr_bo))
+      return result;
+
+   simple_mtx_lock(&ws->null_prt_bug.lock);
+   if (!ws->null_prt_bug.wr_bo) {
+      struct radeon_winsys_bo *bo;
+
+      /* Create a 8MiB writeable BO that will be used to map partially resident sparse buffers
+       * at creation or when explicitly unmapped.
+       */
+      result = ws->base.buffer_create(
+         &ws->base, 8 * 1024 * 1024 /* 8MiB */, 4096, RADEON_DOMAIN_VRAM,
+         RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_PREFER_LOCAL_BO,
+         RADV_BO_PRIORITY_VIRTUAL, 0, &bo);
+      if (result != VK_SUCCESS) {
+         simple_mtx_unlock(&ws->null_prt_bug.lock);
+         return result;
+      }
+
+      p_atomic_set(&ws->null_prt_bug.wr_bo, bo);
+   }
+   simple_mtx_unlock(&ws->null_prt_bug.lock);
+
+   return result;
+}
+
+static VkResult
 radv_amdgpu_winsys_virtual_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned alignment,
                                      enum radeon_bo_flag flags, uint64_t replay_address,
                                      struct radeon_winsys_bo **out_bo)
@@ -475,7 +508,7 @@ radv_amdgpu_winsys_virtual_bo_create(struct radeon_winsys *_ws, uint64_t size, u
 
    assert(!replay_address || (flags & RADEON_FLAG_REPLAYABLE));
 
-   if (flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY)
+   if (flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE))
       replay_address &= ~(1ull << ws->info.address_prt_wa_control_bit);
 
    const uint64_t va_flags = AMDGPU_VA_RANGE_HIGH | (flags & RADEON_FLAG_32BIT ? AMDGPU_VA_RANGE_32_BIT : 0) |
@@ -499,6 +532,14 @@ radv_amdgpu_winsys_virtual_bo_create(struct radeon_winsys *_ws, uint64_t size, u
       result = radv_amdgpu_init_null_prt_bo(ws);
       if (result != VK_SUCCESS) {
          fprintf(stderr, "radv/amdgpu: Failed to allocate the BO for the NULL PRT workaround.\n");
+         goto error_ranges_alloc;
+      }
+
+      bo->base.va |= 1ull << ws->info.address_prt_wa_control_bit;
+   } else if (flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE) {
+      result = radv_amdgpu_init_null_prt_wr_bo(ws);
+      if (result != VK_SUCCESS) {
+         fprintf(stderr, "radv/amdgpu: Failed to allocate the write BO for the NULL PRT workaround.\n");
          goto error_ranges_alloc;
       }
 

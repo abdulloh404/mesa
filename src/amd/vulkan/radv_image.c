@@ -1529,6 +1529,10 @@ radv_image_create(VkDevice _device, const struct radv_image_create_info *create_
       image->alignment = MAX2(image->alignment, 4096);
       image->size = align64(image->size, image->alignment);
 
+      if ((image->vk.create_flags & VK_IMAGE_CREATE_2_SPARSE_RESIDENCY_BIT_KHR) &&
+          pdev->info.has_sparse_render_vmfault_bug)
+         flags |= RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE;
+
       result = radv_bo_create(device, &image->vk.base, image->size, image->alignment, 0, flags,
                               RADV_BO_PRIORITY_VIRTUAL, replay_address, true, &image->bindings[0].bo);
       if (result != VK_SUCCESS) {
