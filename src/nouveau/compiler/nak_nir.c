@@ -1863,6 +1863,7 @@ nak_postprocess_nir(nir_shader *nir,
 
    if (nak->sm >= 73) {
       OPT(nir, nak_nir_mark_lcssa_invariants);
+      OPT(nir, nir_opt_remove_phis);
       if (OPT(nir, nak_nir_lower_non_uniform_ldcx, nak)) {
          OPT(nir, nir_opt_copy_prop);
          OPT(nir, nir_opt_dce);
