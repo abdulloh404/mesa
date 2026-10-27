@@ -282,6 +282,7 @@ struct dri2_egl_display {
    char *device_name;
    dev_t display_device_dev;
    bool is_render_node;
+   bool device_advertised;
    clockid_t presentation_clock_id;
 #endif
 
