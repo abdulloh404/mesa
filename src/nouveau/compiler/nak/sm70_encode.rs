@@ -2654,34 +2654,30 @@ impl SM70Op for OpPLop3 {
     }
 
     fn encode(&self, e: &mut SM70Encoder<'_>) {
-        if self.is_uniform() {
-            e.set_opcode(0x89c);
-
-            e.set_upred_src(68..71, 71, &self.srcs[2]);
-            e.set_upred_src(77..80, 80, &self.srcs[1]);
-            e.set_upred_src(87..90, 90, &self.srcs[0]);
+        let uniform_opcode_bit = if self.is_uniform() { 0x80 } else { 0x0 };
+        let pred_file = if self.is_uniform() {
+            RegFile::UPred
         } else {
-            e.set_opcode(0x81c);
+            RegFile::Pred
+        };
 
-            if self.srcs[2]
-                .src_ref
-                .as_reg()
-                .is_some_and(|r| r.is_uniform())
-            {
-                e.set_upred_src(68..71, 71, &self.srcs[2]);
-                e.set_bit(67, true);
-            } else {
-                e.set_pred_src(68..71, 71, &self.srcs[2]);
-            }
-            e.set_pred_src(77..80, 80, &self.srcs[1]);
-            e.set_pred_src(87..90, 90, &self.srcs[0]);
-        }
+        e.set_opcode(0x81c | uniform_opcode_bit);
         e.set_field(16..24, self.ops[1].lut);
+
+        if !self.is_uniform() && self.srcs[2].is_uniform() {
+            e.set_bit(67, true);
+            e.set_upred_src(68..71, 71, &self.srcs[2]);
+        } else {
+            e.set_pred_src_file(68..71, 71, &self.srcs[2], pred_file);
+        }
+
         e.set_field(64..67, self.ops[0].lut & 0x7);
         e.set_field(72..77, self.ops[0].lut >> 3);
+        e.set_pred_src_file(77..80, 80, &self.srcs[1], pred_file);
 
         e.set_pred_dst(81..84, &self.dsts[0]);
         e.set_pred_dst(84..87, &self.dsts[1]);
+        e.set_pred_src_file(87..90, 90, &self.srcs[0], pred_file);
     }
 }
 
