@@ -1252,6 +1252,23 @@ zink_kopper_can_present_xcb(struct pipe_screen *pscreen,
 #endif
 }
 
+bool
+zink_kopper_can_present_wayland(struct pipe_screen *pscreen, void *display)
+{
+#ifdef VK_USE_PLATFORM_WAYLAND_KHR
+   struct zink_screen *screen = zink_screen(pscreen);
+
+   if (!screen->instance_info->have_KHR_wayland_surface)
+      return false;
+
+   return VKSCR(GetPhysicalDeviceWaylandPresentationSupportKHR)(screen->pdev,
+                                                                screen->gfx_queue,
+                                                                display);
+#else
+   return false;
+#endif
+}
+
 void
 zink_kopper_fixup_depth_buffer(struct zink_context *ctx)
 {

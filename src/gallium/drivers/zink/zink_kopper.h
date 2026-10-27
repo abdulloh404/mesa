@@ -190,6 +190,8 @@ zink_kopper_is_cpu(const struct pipe_screen *pscreen);
 bool
 zink_kopper_can_present_xcb(struct pipe_screen *pscreen,
                             void *conn, uint32_t visual_id);
+bool
+zink_kopper_can_present_wayland(struct pipe_screen *pscreen, void *display);
 void
 zink_kopper_fixup_depth_buffer(struct zink_context *ctx);
 bool
