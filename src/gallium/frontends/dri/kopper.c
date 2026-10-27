@@ -572,6 +572,13 @@ kopperCanPresentXcb(struct dri_screen *screen, void *conn, uint32_t visual_id)
                                       conn, visual_id);
 }
 
+bool
+kopperCanPresentWayland(struct dri_screen *screen, void *display)
+{
+   return zink_kopper_can_present_wayland(kopper_get_zink_screen(screen->base.screen),
+                                          display);
+}
+
 int
 kopperGetSyncValues(struct dri_drawable *drawable, int64_t target_msc, int64_t divisor,
                     int64_t remainder, int64_t *ust, int64_t *msc, int64_t *sbc)

@@ -120,6 +120,8 @@ PUBLIC void
 kopperQuerySurfaceSize(struct dri_drawable *drawable, int *width, int *height);
 PUBLIC bool
 kopperCanPresentXcb(struct dri_screen *screen, void *conn, uint32_t visual_id);
+PUBLIC bool
+kopperCanPresentWayland(struct dri_screen *screen, void *display);
 
 PUBLIC void
 driswCopySubBuffer(struct dri_drawable *drawable, int x, int y, int w, int h);
