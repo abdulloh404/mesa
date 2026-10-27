@@ -122,11 +122,11 @@ unsafe fn add_intrinsic_instr(
     let dest = (*inst).def;
     let src_ptr = (*inst).src.as_ptr() as *const nir_src;
 
-    // Since we are passing get_global_id as the final kernel parameter:
+    // Since we are passing get_global_id as the first kernel parameter:
     //
     // load_workgroup_size is going to load const 0 into dest
     // load_workgroup_id is going to load const 0 into dest
-    // load_loacl_invocation_id is going to load the final kernel parameter into dest
+    // load_local_invocation_id is going to load the first kernel parameter into dest
     //
     // i = get_global_id(0) expands to:
     //   1 = load_workgroup_size()
@@ -135,7 +135,7 @@ unsafe fn add_intrinsic_instr(
     //   4 = imul(2, 1)
     //   5 = add(3, 4) <-- 5 represents i
     //
-    // Thus, the value of 3 must come from the kernel parameters, implying 4 must be 0.
+    // Thus, the value of 3 must come from the first kernel parameter, implying 4 must be 0.
     match (*inst).intrinsic {
         nir_intrinsic_op_nir_intrinsic_load_kernel_input => {
             // TODO: actually load kernel params properly with load_const
@@ -157,13 +157,11 @@ unsafe fn add_intrinsic_instr(
             llvm_var_map.insert(dest.index, var);
         }
         nir_intrinsic_op_nir_intrinsic_load_local_invocation_id => {
-            let num_params = LLVMCountParams(kernel);
-            let input_param = LLVMGetParam(kernel, num_params - 1);
+            let input_param = LLVMGetParam(kernel, 0);
             llvm_var_map.insert(dest.index, input_param);
         }
         nir_intrinsic_op_nir_intrinsic_load_global_invocation_index => {
-            let num_params = LLVMCountParams(kernel);
-            let input_param = LLVMGetParam(kernel, num_params - 1);
+            let input_param = LLVMGetParam(kernel, 0);
             llvm_var_map.insert(dest.index, input_param);
         }
         // Currently assuming all global values are floats!!
@@ -458,7 +456,7 @@ unsafe fn add_block(block: *mut nir_block, build_context: &mut BuildContext) {
     };
     LLVMPositionBuilderAtEnd(builder, llvm_block);
 
-    let mut cur_param = 0;
+    let mut cur_param = 1;
     let mut inst_node = (*block).instr_list.head_sentinel.next;
     while !(*inst_node).next.is_null() {
         let inst = inst_node as *mut nir_instr;
@@ -585,7 +583,8 @@ unsafe fn build_kernel(nir: *mut nir_shader, build_context: &mut BuildContext) {
     nir_index_blocks(func_impl);
 
     // Get kernel input parameters
-    let mut kernel_param_tys = Vec::new();
+    // The generated kernel receives the invocation ID before its user inputs.
+    let mut kernel_param_tys = vec![i32_ty];
 
     // Should check for mode, but all params are marked as uniform and not inputs
     let _input_mode: nir_variable_mode = nir_variable_mode_nir_var_shader_in;
@@ -612,9 +611,6 @@ unsafe fn build_kernel(nir: *mut nir_shader, build_context: &mut BuildContext) {
         }
         var_node = (*var_node).next;
     }
-    // Manually add additional field to track work item id
-    kernel_param_tys.push(i32_ty);
-
     // TODO: currently assume kernel output is void (for now)
     let kernel_fn_ty = LLVMFunctionType(
         void_ty,
@@ -775,7 +771,7 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
     };
 
     let kernel_types = &build_context.kernel_param_types;
-    let user_kernel_types = &kernel_types[..kernel_types.len() - 1];
+    let user_kernel_types = &kernel_types[1..];
     let num_global_buffers = user_kernel_types
         .iter()
         .filter(|param_type| **param_type == u64_ty)
@@ -901,8 +897,8 @@ unsafe fn build_harness(build_context: &mut BuildContext) {
     // global_id = wg_base + thread_offset
     let global_id = LLVMBuildAdd(builder, wg_base, thread_offset, cstr("global_id").as_ptr());
 
-    // push global_id
-    call_args.push(global_id);
+    // The invocation ID is the first generated-kernel argument.
+    call_args.insert(0, global_id);
     assert!(call_args.len() == kernel_types.len());
 
     let kernel_fn_ty = LLVMGlobalGetValueType(kernel);
