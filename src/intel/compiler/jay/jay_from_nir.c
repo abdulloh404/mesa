@@ -1808,6 +1808,13 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       intr->intrinsic == nir_intrinsic_load_ubo_uniform_block_intel ||
       intr->intrinsic == nir_intrinsic_load_ssbo_uniform_block_intel;
 
+   const bool ssbo_atomic =
+      intr->intrinsic == nir_intrinsic_ssbo_atomic ||
+      intr->intrinsic == nir_intrinsic_ssbo_atomic_swap;
+
+   if (ssbo_atomic)
+      uniform = false;
+
    bool transpose = uniform_block;
 
    if (!uniform) {
@@ -1857,6 +1864,11 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    assert(base_offset == 0 || !tgm);
 
    unsigned nr = ndata->num_components;
+
+   const bool atomic_response =
+      lsc_opcode_is_atomic(op) && has_dest &&
+      !nir_def_is_unused(&intr->def);
+
    uint64_t desc = 0;
    jay_def header = jay_null();
    unsigned exec_size = uniform ? 8 : b->shader->dispatch_width;
@@ -1887,6 +1899,21 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          fields[i] = jay_imm(0);
       fields[2] = base_offset ? jay_ADD_u32(b, offset, base_offset) : offset;
       header = build_msg_header(nj, fields);
+   } else if (ssbo_atomic && ndata->bit_size == 32) {
+      assert(nr == 1);
+
+      exec_size = MIN2(exec_size, 16);
+      sfid = GEN_SFID_HDC1;
+
+      const unsigned aop = brw_lsc_op_to_legacy_atomic(op);
+
+      if (lsc_opcode_is_atomic_float(op)) {
+         desc = brw_dp_untyped_atomic_float_desc(
+            devinfo, exec_size, aop, atomic_response);
+      } else {
+         desc = brw_dp_untyped_atomic_desc(
+            devinfo, exec_size, aop, atomic_response);
+      }
    } else if (ndata->bit_size <= 32 &&
               ((intr->intrinsic == nir_intrinsic_load_ubo &&
                 !intel_indirect_ubos_use_sampler(devinfo)) ||
