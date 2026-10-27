@@ -264,6 +264,9 @@ struct v3dv_job {
    /* If this is a CL job, whether we should sync before binning */
    bool needs_bcl_sync;
 
+   /* Local reads depend on attachment writes kept in this job's tile buffer. */
+   bool has_local_read;
+
    /* If we have emitted a (default) point size packet in this job */
    bool emitted_default_point_size;
 

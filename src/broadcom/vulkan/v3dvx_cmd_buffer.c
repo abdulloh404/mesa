@@ -2295,7 +2295,8 @@ v3dX(cmd_buffer_execute_inside_pass)(struct v3dv_cmd_buffer *primary,
              * branch?
              */
             primary_job = primary->state.job;
-            if (!primary_job || secondary_job->serialize ||
+            if (!primary_job || primary_job->has_local_read ||
+                secondary_job->serialize ||
                 pending_barrier.dst_mask) {
                const bool needs_bcl_barrier =
                   secondary_job->needs_bcl_sync ||
@@ -2347,6 +2348,7 @@ v3dX(cmd_buffer_execute_inside_pass)(struct v3dv_cmd_buffer *primary,
                secondary_job->uses_buffer_device_address;
             primary_job->draw_count += secondary_job->draw_count;
             merge_secondary_ez_state(primary, primary_job, secondary_job);
+            primary_job->has_local_read |= secondary_job->has_local_read;
          } else {
             /* This is a regular job (CPU or GPU), so just finish the current
              * primary job (if any) and then add the secondary job to the

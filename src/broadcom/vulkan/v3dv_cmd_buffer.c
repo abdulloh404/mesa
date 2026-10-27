@@ -1784,7 +1784,8 @@ v3dv_cmd_buffer_subpass_resume(struct v3dv_cmd_buffer *cmd_buffer,
    assert(subpass_idx < cmd_buffer->state.pass->subpass_count);
 
    struct v3dv_job *job;
-   if (cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
+   if (cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY ||
+       !(cmd_buffer->usage_flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT)) {
       job = cmd_buffer_subpass_create_job(cmd_buffer, subpass_idx,
                                           V3DV_JOB_TYPE_GPU_CL, false);
    } else {
@@ -2035,7 +2036,16 @@ v3dv_CmdExecuteCommands(VkCommandBuffer commandBuffer,
 {
    V3DV_FROM_HANDLE(v3dv_cmd_buffer, primary, commandBuffer);
 
+   if (primary->state.job && primary->state.job->has_local_read)
+      v3dv_cmd_buffer_finish_job(primary);
+
    if (primary->state.pass != NULL) {
+      if (!primary->state.job &&
+          !v3dv_cmd_buffer_subpass_resume(primary,
+                                          primary->state.subpass_idx)) {
+         return;
+      }
+
       v3d_X((&primary->device->devinfo), cmd_buffer_execute_inside_pass)
          (primary, commandBufferCount, pCommandBuffers);
    } else {
@@ -2893,6 +2903,14 @@ v3dv_cmd_buffer_emit_pre_draw(struct v3dv_cmd_buffer *cmd_buffer,
    assert(cmd_buffer->state.gfx.pipeline);
    assert(!(cmd_buffer->state.gfx.pipeline->active_stages & VK_SHADER_STAGE_COMPUTE_BIT));
 
+   /* Keep tile writes until a later draw needs a texture input. */
+   if (cmd_buffer->state.job && cmd_buffer->state.job->has_local_read) {
+      const struct v3dv_descriptor_maps *maps =
+         cmd_buffer->state.gfx.pipeline->shared_data->maps[BROADCOM_SHADER_FRAGMENT];
+      if (maps->texture_map.num_desc)
+         v3dv_cmd_buffer_finish_job(cmd_buffer);
+   }
+
    /* If we emitted a pipeline barrier right before this draw we won't have
     * an active job. In that case, create a new job continuing the current
     * subpass.
@@ -3327,7 +3345,7 @@ handle_barrier(VkPipelineStageFlags2 srcStageMask, VkAccessFlags2 srcAccessMask,
 }
 
 static bool
-is_tlb_input_barrier_scope(const struct v3dv_subpass *subpass,
+is_tlb_input_barrier_scope(const struct v3dv_subpass *subpass, bool is_dynamic,
                            const VkPipelineStageFlags2 srcStageMask,
                            const VkAccessFlags2 srcAccessMask,
                            const VkPipelineStageFlags2 dstStageMask,
@@ -3335,11 +3353,12 @@ is_tlb_input_barrier_scope(const struct v3dv_subpass *subpass,
 {
    VkPipelineStageFlags2 allowedStages = 0;
    VkAccessFlags2 allowedAccess = 0;
-   if (subpass->has_tlb_color_input_self_dependency) {
+   if (is_dynamic || subpass->has_tlb_color_input_self_dependency) {
       allowedStages |= VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
       allowedAccess |= VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
    }
-   if (subpass->has_tlb_depth_stencil_input_self_dependency) {
+   /* Dynamic local reads stay on-chip, so allow attachment self-dependencies. */
+   if (is_dynamic || subpass->has_tlb_depth_stencil_input_self_dependency) {
       allowedStages |= VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
       allowedAccess |= VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -3351,8 +3370,8 @@ is_tlb_input_barrier_scope(const struct v3dv_subpass *subpass,
           !(dstAccessMask & ~VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT);
 }
 
-/* In Vulkan, vkCmdPipelineBarrier inside a render pass is only allowed
- * for subpass self-dependencies.
+/* Barriers inside rendering require a subpass self-dependency or
+ * VK_KHR_dynamic_rendering_local_read.
  */
 static bool
 is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
@@ -3362,12 +3381,22 @@ is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
    if (!state->pass || !state->job)
       return false;
 
-   /* Buffer memory barriers are not allowed inside a render pass instance. */
-   assert(info->bufferMemoryBarrierCount == 0);
+   const bool is_dynamic = state->pass == &state->dynamic_pass;
+   if (is_dynamic) {
+      /* The TLB lock orders framebuffer-local attachment accesses.
+       * It does not provide availability or visibility for buffer memory.
+       */
+      if (info->bufferMemoryBarrierCount)
+         return false;
+   } else {
+      /* Buffer barriers are not allowed with a render pass object. */
+      assert(info->bufferMemoryBarrierCount == 0);
+   }
 
    const struct v3dv_subpass *subpass =
       &state->pass->subpasses[state->subpass_idx];
-   if (!subpass->has_tlb_color_input_self_dependency &&
+   if (!is_dynamic &&
+       !subpass->has_tlb_color_input_self_dependency &&
        !subpass->has_tlb_depth_stencil_input_self_dependency) {
       return false;
    }
@@ -3381,8 +3410,8 @@ is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
     * Fallback unless the subpass memory barrier safe bit is set,
     * indicating that the covered attachment access can use TLB path.
     */
-   if (info->memoryBarrierCount > 0 &&
-       !subpass->is_tlb_color_memory_barrier_safe) {
+   if (!is_dynamic && info->memoryBarrierCount > 0 &&
+       !subpass->is_tlb_color_memory_barrier_safe){
       return false;
    }
 
@@ -3394,7 +3423,7 @@ is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
       if (barrier->pNext != NULL)
          return false;
 
-      if (!is_tlb_input_barrier_scope(subpass,
+      if (!is_tlb_input_barrier_scope(subpass, is_dynamic,
                                       barrier->srcStageMask,
                                       barrier->srcAccessMask,
                                       barrier->dstStageMask,
@@ -3425,17 +3454,17 @@ is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
          return false;
       }
 
-      if ((aspects & VK_IMAGE_ASPECT_COLOR_BIT) &&
+      if (!is_dynamic && (aspects & VK_IMAGE_ASPECT_COLOR_BIT) &&
           !subpass->has_tlb_color_input_self_dependency) {
          return false;
       }
 
-      if ((aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) &&
+      if (!is_dynamic && (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) &&
           !subpass->has_tlb_depth_stencil_input_self_dependency) {
          return false;
       }
 
-      if (!is_tlb_input_barrier_scope(subpass,
+      if (!is_tlb_input_barrier_scope(subpass, is_dynamic,
                                       barrier->srcStageMask,
                                       barrier->srcAccessMask,
                                       barrier->dstStageMask,
@@ -3443,6 +3472,11 @@ is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
          return false;
       }
    }
+   if (is_dynamic) {
+      state->job->has_local_read = true;
+      return true;
+   }
+
    /* If a barrier's scope is limited to attachment write to input-reads,
     * it must target an attachment used as both an input and a writable
     * attachment. The self-dependency is framebuffer-local, and the input
@@ -4674,8 +4708,10 @@ v3dv_CmdEndRenderingKHR(VkCommandBuffer commandBuffer)
     * we would accumulate these jobs during the suspend/resume chain and emit
     * them all after the last job in the chain.
     */
-   if (state->suspending && cmd_buffer_has_pending_jobs(cmd_buffer))
+   if (state->suspending &&
+      (cmd_buffer_has_pending_jobs(cmd_buffer) || (state->job && state->job->has_local_read))) {
       v3dv_cmd_buffer_finish_job(cmd_buffer);
+   }
 
    /* If we don't have a job and we are suspending we will need to create one
     * so we can link to a follow-up resume job. Because would be starting a new

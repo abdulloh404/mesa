@@ -28,6 +28,9 @@
 
 struct v3dv_device;
 struct v3dv_image_view;
+struct vk_render_pass_state;
+struct vk_input_attachment_location_state;
+struct vk_color_attachment_location_state;
 
 typedef uint32_t v3dv_subpass_attachment;
 
@@ -44,7 +47,10 @@ struct v3dv_subpass {
    bool resolve_depth, resolve_stencil;
 
    /* UINT8_MAX disables TLB access for an input attachment. */
+   uint32_t tlb_input_attachment_count;
    uint8_t tlb_input_attachment_location[MAX_INPUT_ATTACHMENTS];
+   /* Shader output location -> color attachment slot in the tile buffer. */
+   uint8_t color_attachment_map[V3D_MAX_DRAW_BUFFERS];
    bool has_tlb_color_input_self_dependency;
    bool has_tlb_depth_stencil_input_self_dependency;
    bool is_tlb_color_memory_barrier_safe;
@@ -168,6 +174,12 @@ struct v3dv_frame_tiling {
    uint32_t frame_width_in_supertiles;
    uint32_t frame_height_in_supertiles;
 };
+
+void v3dv_subpass_set_dynamic_mappings(
+   struct v3dv_subpass *subpass,
+   struct vk_render_pass_state *rendering,
+   struct vk_input_attachment_location_state *inputs,
+   struct vk_color_attachment_location_state *outputs);
 
 bool v3dv_subpass_area_is_tile_aligned(struct v3dv_device *device,
                                        const VkRect2D *area,

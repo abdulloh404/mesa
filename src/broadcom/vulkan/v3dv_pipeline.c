@@ -312,19 +312,24 @@ lower_tlb_input_attachment_instr(nir_builder *b, nir_tex_instr *tex, void *data)
     * needs to figure out the index of the attachments implicitly.
     */
    /* FIXME: Handle constant texture offsets before lower_tex_src. */
-   if (!tex->input_attachment_index ||
-       nir_tex_instr_src_index(tex, nir_tex_src_texture_offset) >= 0) {
+   if (nir_tex_instr_src_index(tex, nir_tex_src_texture_offset) >= 0)
       return false;
-   }
 
    const struct v3dv_subpass *subpass = data;
-   if (tex->texture_index >= subpass->input_count ||
-       tex->texture_index >= MAX_INPUT_ATTACHMENTS) {
-      return false;
+   uint32_t location = UINT8_MAX;
+   if (tex->input_attachment_index) {
+      const uint32_t input_attachment_index = tex->texture_index;
+      if (input_attachment_index >= subpass->tlb_input_attachment_count ||
+          input_attachment_index >= MAX_INPUT_ATTACHMENTS) {
+         return false;
+      }
+      location = subpass->tlb_input_attachment_location[input_attachment_index];
+   } else if (tex->input_attachment_depth) {
+      location = FRAG_RESULT_DEPTH;
+   } else if (tex->input_attachment_stencil) {
+      location = FRAG_RESULT_STENCIL;
    }
 
-   uint32_t location =
-      subpass->tlb_input_attachment_location[tex->texture_index];
    if (location == UINT8_MAX)
       return false;
 
@@ -1026,11 +1031,48 @@ v3d_nir_lower_point_coord(nir_shader *s)
                                        nir_metadata_control_flow, NULL);
 }
 
+/* VkRenderingAttachmentLocationInfoKHR assigns a fragment output location
+ * to each color attachment. color_attachment_map reverses this mapping so
+ * shader outputs use the corresponding tile buffer slots.
+ *
+ * VkRenderingInputAttachmentIndexInfoKHR assigns shader input indices to
+ * attachments. lower_tlb_input_attachments() handles that mapping separately.
+ *
+ * Vulkan requires the mappings set by vkCmdSetRenderingAttachmentLocationsKHR
+ * and vkCmdSetRenderingInputAttachmentIndicesKHR to match the bound pipeline.
+ * We can therefore remap once when compiling each pipeline.
+ */
 static void
-lower_fs_io(nir_shader *nir)
+setup_dynamic_rendering_locations(nir_shader *nir,
+                                  const uint8_t *color_attachment_map)
+{
+   nir_foreach_shader_out_variable(var, nir) {
+      if (var->data.location < FRAG_RESULT_DATA0)
+         continue;
+
+      uint32_t location = var->data.location - FRAG_RESULT_DATA0;
+      if (location >= V3D_MAX_DRAW_BUFFERS ||
+          color_attachment_map[location] == UINT8_MAX) {
+         var->data.mode = nir_var_shader_temp;
+      } else {
+         var->data.location = FRAG_RESULT_DATA0 + color_attachment_map[location];
+      }
+   }
+
+   NIR_PASS(_, nir, nir_fixup_deref_modes);
+   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_shader_temp, NULL);
+   nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
+}
+
+static void
+lower_fs_io(nir_shader *nir, const uint8_t *color_attachment_map)
 {
    /* Our backend doesn't handle array fragment shader outputs */
    NIR_PASS(_, nir, nir_lower_io_array_vars_to_elements_no_indirects, false);
+
+   if (color_attachment_map)
+      setup_dynamic_rendering_locations(nir, color_attachment_map);
+
    NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_shader_out, NULL);
 
    nir_assign_io_var_locations(nir, nir_var_shader_in);
@@ -2082,7 +2124,8 @@ static void
 pipeline_populate_graphics_key(struct v3dv_pipeline *pipeline,
                                struct v3dv_pipeline_key *key,
                                const VkGraphicsPipelineCreateInfo *pCreateInfo,
-                               const struct vk_graphics_pipeline_state *state)
+                               const struct vk_graphics_pipeline_state *state,
+                               const struct v3dv_subpass *subpass)
 {
    struct v3dv_device *device = pipeline->device;
    assert(device);
@@ -2118,17 +2161,11 @@ pipeline_populate_graphics_key(struct v3dv_pipeline *pipeline,
 
    key->software_blend = pipeline->blend.use_software;
 
-   struct v3dv_render_pass *pass =
-      v3dv_render_pass_from_handle(pCreateInfo->renderPass);
-   if (pass) {
-      const struct v3dv_subpass *subpass = &pass->subpasses[pCreateInfo->subpass];
-      memcpy(key->tlb_input_attachment_location,
-             subpass->tlb_input_attachment_location,
-             sizeof(key->tlb_input_attachment_location));
-   } else {
-      memset(key->tlb_input_attachment_location, UINT8_MAX,
-             sizeof(key->tlb_input_attachment_location));
-   }
+   key->tlb_input_attachment_count = subpass->tlb_input_attachment_count;
+   memcpy(key->tlb_input_attachment_location, subpass->tlb_input_attachment_location,
+          sizeof(key->tlb_input_attachment_location));
+   memcpy(key->color_attachment_map, subpass->color_attachment_map,
+          sizeof(key->color_attachment_map));
 
    struct vk_render_pass_state *ri = &pipeline->rendering_info;
    for (uint32_t i = 0; i < ri->color_attachment_count; i++) {
@@ -2654,15 +2691,28 @@ pipeline_compile_graphics(struct v3dv_pipeline *pipeline,
          return vk_result;
    }
 
+   V3DV_FROM_HANDLE(v3dv_render_pass, pass, pCreateInfo->renderPass);
+   struct v3dv_subpass dynamic_subpass = { 0 };
+   struct v3dv_subpass *subpass;
+   if (pass) {
+      subpass = &pass->subpasses[pCreateInfo->subpass];
+   } else {
+      v3dv_subpass_set_dynamic_mappings(&dynamic_subpass, &pipeline->rendering_info,
+                                       (struct vk_input_attachment_location_state *) state->ial,
+                                       (struct vk_color_attachment_location_state *) state->cal);
+      subpass = &dynamic_subpass;
+   }
+
    /* First we try to get the variants from the pipeline cache (unless we are
     * required to capture internal representations, since in that case we need
     * compile).
     */
    bool needs_executable_info =
       pipeline->flags & VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
+
    if (!needs_executable_info) {
       struct v3dv_pipeline_key pipeline_key;
-      pipeline_populate_graphics_key(pipeline, &pipeline_key, pCreateInfo, state);
+      pipeline_populate_graphics_key(pipeline, &pipeline_key, pCreateInfo, state, subpass);
       pipeline_hash_graphics(pipeline, &pipeline_key, pipeline->blake3);
 
       bool cache_hit = false;
@@ -2737,13 +2787,9 @@ pipeline_compile_graphics(struct v3dv_pipeline *pipeline,
       link_shaders(p_stage_vs->nir, p_stage_fs->nir);
    }
 
-   V3DV_FROM_HANDLE(v3dv_render_pass, pass, pCreateInfo->renderPass);
-   if (pass) {
-      struct v3dv_subpass *subpass = &pass->subpasses[pCreateInfo->subpass];
-      NIR_PASS(_, p_stage_fs->nir, lower_tlb_input_attachments, subpass);
-   }
+   NIR_PASS(_, p_stage_fs->nir, lower_tlb_input_attachments, subpass);
    pipeline_lower_nir(pipeline, p_stage_fs, pipeline->layout);
-   lower_fs_io(p_stage_fs->nir);
+   lower_fs_io(p_stage_fs->nir, !pass ? subpass->color_attachment_map : NULL);
 
    if (p_stage_gs) {
       pipeline_lower_nir(pipeline, p_stage_gs, pipeline->layout);
