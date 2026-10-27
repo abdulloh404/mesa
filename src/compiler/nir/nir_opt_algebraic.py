@@ -877,10 +877,22 @@ optimizations.extend([
    (('flt',  '#c(is_finite)', ('~fadd(is_used_once)', a, '#b(is_finite)')), ('flt', ('fadd', c, ('fneg', b)), a)),
    (('fge',  '#c(is_finite)', ('~fadd(is_used_once)', a, '#b(is_finite)')), ('fge', ('fadd', c, ('fneg', b)), a)),
 
+   (('flt(nnan,ninf)', ('fadd', a, ('fneg', b)), 0.0), ('flt', a, b)),
+   (('fge(nnan,ninf)', ('fadd', a, ('fneg', b)), 0.0), ('fge', a, b)),
+   (('feq(nnan,ninf)', ('fadd', a, ('fneg', b)), 0.0), ('feq', a, b)),
+   (('fneu(nnan,ninf)', ('fadd', a, ('fneg', b)), 0.0), ('fneu', a, b)),
+   (('flt(nnan,ninf)', 0.0, ('fadd', a, ('fneg', b))), ('flt', b, a)),
+   (('fge(nnan,ninf)', 0.0, ('fadd', a, ('fneg', b))), ('fge', b, a)),
+   (('feq(nnan,ninf)', 0.0, ('fadd', a, ('fneg', b))), ('feq', a, b)),
+   (('fneu(nnan,ninf)', 0.0, ('fadd', a, ('fneg', b))), ('fneu', a, b)),
 
    # Cannot remove the addition from ilt or ige due to overflow.
    (('ieq', ('iadd', a, b), a), ('ieq', b, 0)),
    (('ine', ('iadd', a, b), a), ('ine', b, 0)),
+   (('ieq', ('iadd', a, ('ineg', b)), 0), ('ieq', a, b)),
+   (('ine', ('iadd', a, ('ineg', b)), 0), ('ine', a, b)),
+   (('ieq', ('iadd', a, b), 0), ('ieq', a, ('ineg', b))),
+   (('ine', ('iadd', a, b), 0), ('ine', a, ('ineg', b))),
 
    (('ieq', 'a@1', False), ('inot', a)),
    (('ieq', 'a@1', True), a),
@@ -3839,6 +3851,20 @@ late_optimizations.extend([
    (('iadd', a, ('ineg', 'b')), ('isub', 'a', 'b'), 'options->has_isub || options->lower_ineg'),
    (('ineg', a), ('isub', 0, a), 'options->lower_ineg'),
    (('iabs', a), ('imax', a, ('ineg', a)), 'options->lower_iabs'),
+
+   (('flt(nnan,ninf)', ('fsub', a, b), 0.0), ('flt', a, b), 'options->has_fsub'),
+   (('fge(nnan,ninf)', ('fsub', a, b), 0.0), ('fge', a, b), 'options->has_fsub'),
+   (('feq(nnan,ninf)', ('fsub', a, b), 0.0), ('feq', a, b), 'options->has_fsub'),
+   (('fneu(nnan,ninf)', ('fsub', a, b), 0.0), ('fneu', a, b), 'options->has_fsub'),
+   (('flt(nnan,ninf)', 0.0, ('fsub', a, b)), ('flt', b, a), 'options->has_fsub'),
+   (('fge(nnan,ninf)', 0.0, ('fsub', a, b)), ('fge', b, a), 'options->has_fsub'),
+   (('feq(nnan,ninf)', 0.0, ('fsub', a, b)), ('feq', a, b), 'options->has_fsub'),
+   (('fneu(nnan,ninf)', 0.0, ('fsub', a, b)), ('fneu', a, b), 'options->has_fsub'),
+
+   (('ieq', ('isub', a, b), 0), ('ieq', a, b), 'options->has_isub || options->lower_ineg'),
+   (('ine', ('isub', a, b), 0), ('ine', a, b), 'options->has_isub || options->lower_ineg'),
+   (('ieq', 0, ('isub', a, b)), ('ieq', a, b), 'options->has_isub || options->lower_ineg'),
+   (('ine', 0, ('isub', a, b)), ('ine', a, b), 'options->has_isub || options->lower_ineg'),
 ])
 
 for s in [8, 16, 32, 64]:
