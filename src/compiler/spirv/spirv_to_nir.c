@@ -1,5 +1,6 @@
 /*
  * Copyright © 2015 Intel Corporation
+ * Copyright © 2026 Arm Ltd.
  * SPDX-License-Identifier: MIT
  *
  * File originally authored by: Faith Ekstrand <faith@gfxstrand.net>
@@ -4753,7 +4754,23 @@ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
    case SpvOpCopyLogical: {
       struct vtn_type *dest_type = vtn_get_value_type(b, w[2]);
       vtn_assert(vtn_types_compatible(b, vtn_get_value_type(b, w[3]), dest_type));
-      ssa = vtn_composite_copy_logical(b, vtn_ssa_value(b, w[3]), dest_type);
+      struct vtn_value *src = vtn_untyped_value(b, w[3]);
+
+      if (src->value_type == vtn_value_type_constant) {
+         struct vtn_value *dst = vtn_untyped_value(b, w[2]);
+         vtn_fail_if(dst->value_type != vtn_value_type_invalid,
+                     "SPIR-V id %u has already been written by another instruction",
+                     w[2]);
+
+         struct vtn_value src_copy = *src;
+         src_copy.name = dst->name;
+         src_copy.decoration = dst->decoration;
+         src_copy.type = dst->type;
+         *dst = src_copy;
+         return;
+      } else
+         ssa = vtn_composite_copy_logical(b, vtn_ssa_value(b, w[3]), dest_type);
+
       break;
    }
    case SpvOpCopyObject:
