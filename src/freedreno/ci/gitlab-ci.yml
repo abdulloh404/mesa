@@ -5,12 +5,22 @@ a200-gl:
   extends:
     - .ci-tron-arm32-test-gl
     - .a200
-    - .lumag-freedreno-manual-rules
-  timeout: 180m
+    - .lumag-freedreno-rules
+  timeout: 30m
   parallel: 3
   variables:
-    CI_TRON_TIMEOUT__OVERALL__MINUTES: 180
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 25
     DEQP_SUITE: freedreno-a200
+    DEQP_FRACTION: 5
+
+a200-gl-full:
+  extends:
+    - a200-gl
+    - .lumag-freedreno-manual-rules
+  timeout: 90m
+  variables:
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 90
+    DEQP_FRACTION: 1
 
 a306-gl:
   extends:
