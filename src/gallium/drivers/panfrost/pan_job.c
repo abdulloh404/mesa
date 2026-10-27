@@ -480,9 +480,6 @@ panfrost_batch_get_scratchpad(struct panfrost_batch *batch,
       batch->scratchpad =
          panfrost_batch_create_bo(batch, size, PAN_BO_INVISIBLE,
                                   MESA_SHADER_VERTEX, "Thread local storage");
-
-      if (batch->scratchpad)
-         panfrost_batch_add_bo(batch, batch->scratchpad);
    }
 
    return batch->scratchpad;
