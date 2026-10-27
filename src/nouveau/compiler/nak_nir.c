@@ -1799,10 +1799,8 @@ nak_postprocess_nir(nir_shader *nir,
    };
    OPT(nir, nir_opt_offsets, &nak_offset_options);
    if (nak->sm >= 73) {
-      OPT(nir, nak_nir_opt_uniform_address);
-      /* TODO: as we eliminate u2u64s we could fold more offsets in, however
-       * This would require us to verify it doesn't overflow, which we can't. */
-      /* OPT(nir, nir_opt_offsets, &nak_offset_options); */
+      if (OPT(nir, nak_nir_opt_uniform_address))
+         OPT(nir, nir_opt_offsets, &nak_offset_options);
    }
 
    /* Should run after nir_opt_offsets, because nir_opt_algebraic will move

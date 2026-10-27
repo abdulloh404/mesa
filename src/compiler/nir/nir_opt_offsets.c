@@ -189,15 +189,18 @@ try_fold_load_store_nv(nir_builder *b,
 {
    unsigned offset_bits = nir_get_io_base_size_nv(intrin);
    int offset_idx = nir_get_io_offset_src_number(intrin);
+   int uniform_offset_id = nir_get_io_uniform_offset_src_number(intrin);
+   nir_src *uniform_src = nir_get_io_uniform_offset_src(intrin);
+
+   bool uniform_offset_not_const = uniform_src && !nir_src_is_const(*uniform_src);
 
    assert(offset_idx >= 0);
    nir_src src = intrin->src[offset_idx];
-   nir_src *uniform_src = nir_get_io_uniform_offset_src(intrin);
 
    int32_t min = 0;
    uint32_t max = BITFIELD_MASK(offset_bits);
 
-   if (!nir_src_is_const(src) || (uniform_src && !nir_src_is_const(*uniform_src))) {
+   if (!nir_src_is_const(src) || uniform_offset_not_const) {
       max >>= 1;
       min = ~max;
    }
@@ -211,12 +214,29 @@ try_fold_load_store_nv(nir_builder *b,
       return false;
    }
 
-   /* We don't try to fold the offset for the uniform source on purpose,
-    * because we rely on running nir_opt_offsets before moving in the uniform
-    * source. However, we might run this pass again _after_ that, because we
-    * can eliminate a u2u64 on the _non uniform_ source and therefore might be
-    * able to fold in more constants into base. */
-   return try_fold_load_store(b, intrin, state, offset_idx, min, max, false);
+   bool result = false;
+   /* If the non uniform sources of a global load/store is 32 bit, we need to
+    * check for unsigned wraps first. uniform_src is 64 only for global memory
+    * operations.
+    */
+   if (uniform_src && uniform_src->ssa->bit_size == 64 && src.ssa->bit_size == 32) {
+      /* We set min to 0 so we treat is as an unsigned offset and we only allow
+       * this if the base we have is positive or 0. We could be a bit smarter
+       * than this, but it's not worth it.
+       */
+      if (nir_intrinsic_base(intrin) >= 0)
+         result |= try_fold_load_store(b, intrin, state, offset_idx, 0, max, true);
+   } else {
+      assert(!uniform_src || src.ssa->bit_size == uniform_src->ssa->bit_size);
+      result |= try_fold_load_store(b, intrin, state, offset_idx, min, max, false);
+   }
+
+   if (uniform_src) {
+      assert(src.ssa->bit_size <= uniform_src->ssa->bit_size);
+      result |= try_fold_load_store(b, intrin, state, uniform_offset_id, min, max, false);
+   }
+
+   return result;
 }
 
 static bool

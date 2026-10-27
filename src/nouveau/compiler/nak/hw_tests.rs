@@ -2843,3 +2843,116 @@ fn test_qmd_hw_decrement_dependence() -> io::Result<()> {
 
     Ok(())
 }
+
+fn test_ld_st_offsets_overflow() -> io::Result<()> {
+    let run = &RunSingleton::get();
+    let dev = run.run.device();
+
+    if run.sm.sm() < 73 {
+        return Ok(());
+    }
+
+    let bo_size = 0x2_00000000;
+    let bo = BO::new(dev.clone(), bo_size)?;
+
+    let mut b = TestShaderBuilder::new(&run.sm);
+
+    let addr: Src = b.ld_test_data(0, MemType::B64).into();
+    let offset: Src = b.ld_test_data(8, MemType::B64).into();
+
+    // The bo address + 0x200 but uniform
+    let uaddr = b.alloc_ssa_vec(RegFile::UGPR, 2);
+    b.push_op(OpR2UR {
+        src: addr.as_ssa().unwrap()[0].into(),
+        dst: uaddr[0].into(),
+    });
+    b.push_op(OpR2UR {
+        src: addr.as_ssa().unwrap()[1].into(),
+        dst: uaddr[1].into(),
+    });
+
+    let access = MemAccess {
+        mem_type: MemType::B32,
+        order: MemOrder::Strong(MemScope::System),
+        space: MemSpace::Global(MemAddrType::A64),
+        eviction_priority: MemEvictionPriority::Normal,
+    };
+
+    let addr_offset = b.iadd64(addr, offset.clone(), 0.into());
+
+    let value = b.copy(0x80.into());
+    // bo + 0x200 + 0xffffffff_fffffffc - 4 -> bo + 0x1fc -> 0x7e index
+    b.push_op(OpSt {
+        access: access.clone(),
+        addr: addr_offset.clone().into(),
+        data: value.into(),
+        offset: -4,
+        stride: OffsetStride::X1,
+        uniform_addr: 0.into(),
+    });
+
+    // bo + 0x200 + 0xffffffff_fffffffc + 4 -> bo + 0x200 -> 0x80 index
+    let value = b.copy(0x100.into());
+    b.push_op(OpSt {
+        access: access.clone(),
+        addr: addr_offset.clone().into(),
+        data: value.into(),
+        offset: 4,
+        stride: OffsetStride::X1,
+        uniform_addr: 0.into(),
+    });
+
+    // bo + 0x200 + 0xffffffff_fffffffc + 8 -> bo + 0x204 -> 0x81 index
+    let value = b.copy(0x200.into());
+    b.push_op(OpSt {
+        access: access.clone(),
+        addr: offset.clone().into(),
+        data: value.into(),
+        offset: 8,
+        stride: OffsetStride::X1,
+        uniform_addr: uaddr.clone().into(),
+    });
+
+    // bo + 0x200 + 0xfffffffc - 0x200 -> bo + 0xfffffffc -> 0x3fff_ffff index
+    let value = b.copy(0x400.into());
+    b.push_op(OpSt {
+        access: access.clone(),
+        // We use only the lower 32 bits of the offset turning the -4
+        // into +0xfffffffc
+        addr: offset.as_ssa().unwrap()[0].into(),
+        data: value.into(),
+        offset: -0x200,
+        stride: OffsetStride::X1,
+        uniform_addr: uaddr.clone().into(),
+    });
+
+    // bo + 0x200 + 0xfffffffc + 0x200 -> bo + 0x1_0000_03fc -> 0x4000_00ff index
+    let value = b.copy(0x800.into());
+    b.push_op(OpSt {
+        access: access.clone(),
+        // We use only the lower 32 bits of the offset turning the -4
+        // into +0xfffffffc
+        addr: offset.as_ssa().unwrap()[0].into(),
+        data: value.into(),
+        offset: 0x200,
+        stride: OffsetStride::X1,
+        uniform_addr: uaddr.clone().into(),
+    });
+
+    let bin = b.compile();
+
+    let mut data = vec![[bo.addr + 0x200, 0xffffffff_fffffffcu64]];
+    run.run.run(&bin, &mut data)?;
+
+    let bo_slice = unsafe {
+        std::slice::from_raw_parts::<u32>(bo.map.cast(), (bo_size / 4) as usize)
+    };
+
+    assert_eq!(bo_slice[0x7e], 0x80);
+    assert_eq!(bo_slice[0x80], 0x100);
+    assert_eq!(bo_slice[0x81], 0x200);
+    assert_eq!(bo_slice[0x3fff_ffff], 0x400);
+    assert_eq!(bo_slice[0x4000_00ff], 0x800);
+
+    Ok(())
+}
