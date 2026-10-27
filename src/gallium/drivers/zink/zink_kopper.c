@@ -287,7 +287,11 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
    util_queue_fence_init(&cswap->present_fence);
    simple_mtx_init(&cswap->lock, mtx_plain);
 
-   bool has_alpha = cdt->info.has_alpha && (cdt->caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+   /* use inherit on Windows because otherwise some drivers may trigger DwmEnableBlurBehindWindow to force transparency */
+   VkCompositeAlphaFlagBitsKHR alpha_flag = cdt->type == KOPPER_WIN32 ? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR :
+                                                                        VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+
+   bool has_alpha = cdt->info.has_alpha && (cdt->caps.supportedCompositeAlpha & alpha_flag);
    if (cdt->swapchain) {
       cswap->scci = cdt->swapchain->scci;
       cswap->scci.oldSwapchain = cdt->swapchain->swapchain;
@@ -314,7 +318,7 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
       cswap->scci.queueFamilyIndexCount = 0;
       cswap->scci.pQueueFamilyIndices = NULL;
       cswap->scci.compositeAlpha = has_alpha && !cdt->info.present_opaque
-                                   ? VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR
+                                   ? alpha_flag
                                    : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
       cswap->scci.clipped = VK_TRUE;
    }
