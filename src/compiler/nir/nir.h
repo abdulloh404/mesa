@@ -4435,8 +4435,6 @@ typedef struct nir_shader {
    u_printf_info *printf_info;
 
    bool has_debug_info;
-   uint32_t nir_pass_depth;
-   bool nir_pass_recursed;
 } nir_shader;
 
 #define nir_foreach_function(func, shader) \
@@ -5452,14 +5450,16 @@ should_print_nir(UNUSED nir_shader *shader)
 #define NIR_STRINGIZE(x)       NIR_STRINGIZE_INNER(x)
 
 extern simple_mtx_t nir_print_lock;
+extern thread_local uint32_t nir_pass_depth;
+extern thread_local bool nir_pass_recursed;
 
 #define NIR_PASS(progress, nir, pass, ...) _PASS(pass, nir, {                            \
    nir_metadata_set_validation_flag(nir);                                                \
    if (should_print_nir(nir)) {                                                          \
-      if ((nir)->nir_pass_depth++ == 0) {                                                \
+      if (nir_pass_depth++ == 0) {                                                       \
          simple_mtx_lock(&nir_print_lock);                                               \
       } else {                                                                           \
-         (nir)->nir_pass_recursed = true;                                                \
+         nir_pass_recursed = true;                                                       \
       }                                                                                  \
       printf("%s\n", #pass);                                                             \
    }                                                                                     \
@@ -5470,7 +5470,7 @@ extern simple_mtx_t nir_print_lock;
       UNUSED bool _;                                                                     \
       progress = true;                                                                   \
       if (should_print_nir(nir)) {                                                       \
-         if ((nir)->nir_pass_recursed)                                                   \
+         if (nir_pass_recursed)                                                          \
             printf("%s (finished)\n", #pass);                                            \
          nir_print_shader_dbg(nir, stdout);                                              \
       }                                                                                  \
@@ -5481,9 +5481,9 @@ extern simple_mtx_t nir_print_lock;
          nir_validate_shader(nir, when);                                                 \
       nir_validate_progress_finish(nir, &blob_before, false, when);                      \
    }                                                                                     \
-   if (should_print_nir(nir) && --(nir)->nir_pass_depth == 0) {                          \
+   if (should_print_nir(nir) && --nir_pass_depth == 0) {                                 \
       simple_mtx_unlock(&nir_print_lock);                                                \
-      (nir)->nir_pass_recursed = false;                                                  \
+      nir_pass_recursed = false;                                                         \
    }                                                                                     \
 })
 

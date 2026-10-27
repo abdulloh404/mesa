@@ -38,6 +38,8 @@
 #include "nir_builder.h"
 
 simple_mtx_t nir_print_lock = SIMPLE_MTX_INITIALIZER;
+thread_local uint32_t nir_pass_depth = 0;
+thread_local bool nir_pass_recursed = false;
 
 static void
 print_indentation(unsigned levels, FILE *fp)
