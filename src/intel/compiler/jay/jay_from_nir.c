@@ -1812,7 +1812,7 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       intr->intrinsic == nir_intrinsic_ssbo_atomic ||
       intr->intrinsic == nir_intrinsic_ssbo_atomic_swap;
 
-   if (ssbo_atomic)
+   if ((a64 && lsc_opcode_is_atomic(op)) || ssbo_atomic)
       uniform = false;
 
    bool transpose = uniform_block;
@@ -1899,6 +1899,27 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          fields[i] = jay_imm(0);
       fields[2] = base_offset ? jay_ADD_u32(b, offset, base_offset) : offset;
       header = build_msg_header(nj, fields);
+   } else if (a64) {
+      sfid = GEN_SFID_HDC1;
+
+      if (lsc_opcode_is_atomic(op)) {
+         assert(nr == 1);
+         const unsigned aop = brw_lsc_op_to_legacy_atomic(op);
+         exec_size = 8;
+         if (lsc_opcode_is_atomic_float(op)) {
+            assert(ndata->bit_size == 32);
+            desc = brw_dp_a64_untyped_atomic_float_desc(
+               devinfo, exec_size, ndata->bit_size,
+               aop, atomic_response);
+         } else {
+            assert(ndata->bit_size == 32 || ndata->bit_size == 64);
+            desc = brw_dp_a64_untyped_atomic_desc(
+               devinfo, exec_size, ndata->bit_size,
+               aop, atomic_response);
+         }
+      } else {
+         UNREACHABLE("todo: hdc A64 messages");
+      }
    } else if (ssbo_atomic && ndata->bit_size == 32) {
       assert(nr == 1);
 
@@ -2003,7 +2024,8 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          b->shader->spills++;
       }
    } else if (surf_type == LSC_ADDR_SURFTYPE_FLAT) {
-      UNREACHABLE("todo");
+      assert(base_offset == 0);
+      /* A64 descriptors already encode the stateless BTI. */
    } else if (surf_type == LSC_ADDR_SURFTYPE_BSS) {
       ex_desc_indirect = bti_indirect;
       desc |= GEN_BTI_BINDLESS;
