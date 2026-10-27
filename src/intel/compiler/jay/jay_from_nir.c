@@ -1808,6 +1808,10 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       intr->intrinsic == nir_intrinsic_load_ubo_uniform_block_intel ||
       intr->intrinsic == nir_intrinsic_load_ssbo_uniform_block_intel;
 
+   const bool global_rw =
+      intr->intrinsic == nir_intrinsic_load_global ||
+      intr->intrinsic == nir_intrinsic_store_global;
+
    const bool ssbo_atomic =
       intr->intrinsic == nir_intrinsic_ssbo_atomic ||
       intr->intrinsic == nir_intrinsic_ssbo_atomic_swap;
@@ -1869,6 +1873,12 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       lsc_opcode_is_atomic(op) && has_dest &&
       !nir_def_is_unused(&intr->def);
 
+   const unsigned alignment =
+      nir_intrinsic_has_align(intr) ? nir_intrinsic_align(intr) : 0;
+
+   const bool byte_scattered =
+      ndata->bit_size < 32 || (alignment != 0 && alignment < 4);
+
    uint64_t desc = 0;
    jay_def header = jay_null();
    unsigned exec_size = uniform ? 8 : b->shader->dispatch_width;
@@ -1917,6 +1927,18 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
                devinfo, exec_size, ndata->bit_size,
                aop, atomic_response);
          }
+      } else if (global_rw && ndata->bit_size <= 32) {
+         exec_size = MIN2(exec_size, 16);
+
+         if (byte_scattered) {
+            assert(nr == 1);
+            desc = brw_dp_a64_byte_scattered_rw_desc(
+               devinfo, exec_size, ndata->bit_size, !has_dest);
+         } else {
+            assert(nr <= 4);
+            desc = brw_dp_a64_untyped_surface_rw_desc(
+               devinfo, exec_size, nr, !has_dest);
+         }
       } else {
          UNREACHABLE("todo: hdc A64 messages");
       }
@@ -1940,8 +1962,6 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
                 !intel_indirect_ubos_use_sampler(devinfo)) ||
                intr->intrinsic == nir_intrinsic_load_ssbo ||
                intr->intrinsic == nir_intrinsic_store_ssbo)) {
-      const bool byte_scattered =
-         ndata->bit_size < 32 || nir_intrinsic_align(intr) < 4;
       exec_size = MIN2(exec_size, 16);
       if (byte_scattered) {
          assert(nr == 1);
