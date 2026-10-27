@@ -1,5 +1,6 @@
 /*
  * Copyright © 2018 Intel Corporation
+ * Copyright © 2026 Arm Ltd.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -773,6 +774,41 @@ opt_large_constants_impl(nir_function_impl *impl,
    return nir_progress(true, impl, nir_metadata_control_flow);
 }
 
+struct constant_load_state {
+   glsl_type_size_align_func size_align;
+   unsigned threshold;
+};
+
+static bool
+lower_constant_load(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+   struct constant_load_state *state = data;
+
+   if (intr->intrinsic != nir_intrinsic_load_deref)
+      return false;
+
+   nir_deref_instr *deref = nir_src_as_deref(intr->src[0]);
+   if (!nir_deref_mode_is(deref, nir_var_mem_constant))
+      return false;
+
+   nir_variable *var = nir_deref_instr_get_variable(deref);
+   if (!var || !var->constant_initializer)
+      return false;
+
+   unsigned var_size, var_align;
+   state->size_align(var->type, &var_size, &var_align);
+
+   if (var_size <= state->threshold)
+      return false;
+
+   b->cursor = nir_after_instr(&intr->instr);
+   nir_def *val = build_constant_load(b, deref, state->size_align);
+   nir_def_replace(&intr->def, val);
+   nir_deref_instr_remove_if_unused(deref);
+
+   return true;
+}
+
 /** Lower large constant variables to shader constant data
  *
  * This pass looks for large (type_size(var->type) > threshold) variables
@@ -791,6 +827,39 @@ nir_opt_large_constants(nir_shader *shader,
       size_align = glsl_get_natural_size_align_bytes;
 
    bool progress = false;
+   nir_foreach_variable_with_modes(var, shader, nir_var_mem_constant) {
+      if (!var->constant_initializer)
+         continue;
+
+      unsigned var_size, var_align;
+      size_align(var->type, &var_size, &var_align);
+
+      if (var_size <= threshold)
+         continue;
+
+      var->data.location = ALIGN_POT(shader->constant_data_size, var_align);
+      const unsigned old_constant_data_size = shader->constant_data_size;
+      shader->constant_data_size = var->data.location + var_size;
+
+      shader->constant_data = rerzalloc_size(shader, shader->constant_data,
+                                             old_constant_data_size,
+                                             shader->constant_data_size);
+
+      nir_write_constant_data((char *)shader->constant_data + var->data.location,
+                              var_size, var->constant_initializer, var->type,
+                              size_align);
+      progress = true;
+   }
+
+   if (progress) {
+      struct constant_load_state state = {
+         .size_align = size_align,
+         .threshold = threshold,
+      };
+      nir_shader_intrinsics_pass(shader, lower_constant_load,
+                                 nir_metadata_control_flow, &state);
+      nir_remove_dead_variables(shader, nir_var_mem_constant, NULL);
+   }
 
    nir_foreach_function_impl(impl, shader)
       progress |= opt_large_constants_impl(impl, size_align, threshold);

@@ -931,7 +931,7 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
       NIR_PASS(progress, nir, nir_opt_move_to_top, nir_move_to_top_input_loads_simple);
 
    /* Remove dead temps before we lower indirect indexing. */
-   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
+   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp | nir_var_mem_constant, NULL);
 
    /* Lower indirect indexing last.
     *

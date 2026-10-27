@@ -237,7 +237,8 @@ radv_optimize_nir(struct nir_shader *shader, bool optimize_conservatively)
 
    NIR_PASS(progress, shader, nir_opt_shrink_vectors, true);
    NIR_PASS(progress, shader, nir_remove_dead_variables,
-            nir_var_function_temp | nir_var_shader_in | nir_var_shader_out | nir_var_mem_shared, NULL);
+            nir_var_function_temp | nir_var_shader_in | nir_var_shader_out |
+            nir_var_mem_shared | nir_var_mem_constant, NULL);
 
    if (shader->info.stage == MESA_SHADER_FRAGMENT && shader->info.fs.uses_discard)
       NIR_PASS(progress, shader, nir_opt_move_discards_to_top);
@@ -813,6 +814,9 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
 
       NIR_PASS(_, nir, nir_opt_memcpy);
       NIR_PASS(_, nir, nir_opt_deref);
+   } else {
+      /* without this, nir_opt_large_constants might collect unused constants */
+      NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_mem_constant, NULL);
    }
 
    /* We call nir_lower_var_copies() after the first radv_optimize_nir()
@@ -881,13 +885,13 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
       }
    }
 
-   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_global | nir_var_mem_constant, nir_address_format_64bit_global);
-
    /* Lower large variables that are always constant with load_constant
     * intrinsics, which get turned into PC-relative loads from a data
     * section next to the shader.
     */
    NIR_PASS(_, nir, nir_opt_large_constants, glsl_get_natural_size_align_bytes, 16);
+
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_global | nir_var_mem_constant, nir_address_format_64bit_global);
 
    /* Lower primitive shading rate to match HW requirements. */
    if ((nir->info.stage == MESA_SHADER_VERTEX || nir->info.stage == MESA_SHADER_GEOMETRY ||

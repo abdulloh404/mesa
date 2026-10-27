@@ -766,7 +766,8 @@ elk_nir_optimize(nir_shader *nir, bool is_scalar,
    /* Workaround Gfxbench unused local sampler variable which will trigger an
     * assert in the opt_large_constants pass.
     */
-   OPT(nir_remove_dead_variables, nir_var_function_temp, NULL);
+   OPT(nir_remove_dead_variables,
+       nir_var_function_temp | nir_var_mem_constant, NULL);
 }
 
 static unsigned

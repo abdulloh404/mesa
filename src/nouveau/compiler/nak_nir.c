@@ -242,7 +242,8 @@ nak_optimize_nir(nir_shader *nir, const struct nak_compiler *nak)
    } while (progress);
    OPT(nir, nir_lower_undef_to_zero, NULL);
 
-   OPT(nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
+   OPT(nir, nir_remove_dead_variables,
+       nir_var_function_temp | nir_var_mem_constant, NULL);
 
    _mesa_set_destroy(skip, NULL);
 }

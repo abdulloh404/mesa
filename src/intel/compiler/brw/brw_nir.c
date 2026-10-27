@@ -2351,7 +2351,8 @@ brw_nir_optimize(brw_pass_tracker *pt, bool run_code_motion)
    } while (pt->progress);
 
    OPT(nir_opt_shrink_stores, true);
-   OPT(nir_remove_dead_variables, nir_var_function_temp, NULL);
+   OPT(nir_remove_dead_variables,
+       nir_var_function_temp | nir_var_mem_constant, NULL);
 }
 
 static unsigned

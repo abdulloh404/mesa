@@ -2235,7 +2235,8 @@ msl_preprocess_nir(struct nir_shader *nir)
    NIR_PASS(_, nir, nir_lower_frexp);
 
    NIR_PASS(_, nir, nir_lower_vars_to_ssa);
-   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
+   NIR_PASS(_, nir, nir_remove_dead_variables,
+            nir_var_function_temp | nir_var_mem_constant, NULL);
 
    /* SPIR-V passes a combined image/sampler to a function by value: it packs
     * the image and sampler derefs into a vec2 stored through a function_temp.

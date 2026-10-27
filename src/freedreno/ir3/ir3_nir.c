@@ -836,7 +836,8 @@ ir3_finalize_nir(struct ir3_compiler *compiler,
    if (progress)
       ir3_optimize_loop(compiler, &optimize_options, s);
 
-   OPT(s, nir_remove_dead_variables, nir_var_function_temp, NULL);
+   OPT(s, nir_remove_dead_variables,
+       nir_var_function_temp | nir_var_mem_constant, NULL);
 
    if (ir3_shader_debug & IR3_DBG_DISASM) {
       mesa_logi("----------------------");

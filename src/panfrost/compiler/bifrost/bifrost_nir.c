@@ -304,7 +304,8 @@ bi_optimize_loop(nir_shader *nir, unsigned arch, bool allow_copies)
 
    NIR_PASS(_, nir, nir_lower_undef_to_zero, NULL);
 
-   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
+   NIR_PASS(_, nir, nir_remove_dead_variables,
+            nir_var_function_temp | nir_var_mem_constant, NULL);
 }
 
 static void
