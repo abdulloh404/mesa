@@ -2316,6 +2316,29 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
    tu_cs_emit_regs(cs, A6XX_TPL1_GFX_BORDER_COLOR_BASE(.qword = dev->global_bo->iova + gb_offset(bcolor_builtin)));
    tu_cs_emit_regs(cs, A6XX_TPL1_CS_BORDER_COLOR_BASE(.qword = dev->global_bo->iova + gb_offset(bcolor_builtin)));
 
+   /* Disable shader stages: */
+   with_crb (cs, 18) {
+      /* We normally wouldn't need to clear SP_xS_CONST_CONFIG, unless
+       * the first draw is r3d:
+       */
+      crb.add(SP_VS_CONST_CONFIG(CHIP));
+      crb.add(SP_HS_CONST_CONFIG(CHIP));
+      crb.add(SP_DS_CONST_CONFIG(CHIP));
+      crb.add(SP_GS_CONST_CONFIG(CHIP));
+      crb.add(SP_PS_CONST_CONFIG(CHIP));
+      crb.add(SP_CS_CONST_CONFIG(CHIP));
+
+      /* It seems like we need to write _something_ to SP_xS_BASE in order
+       * to "latch" the updates to other related SP_xS_* regs
+       */
+      crb.add(A6XX_SP_VS_BASE());
+      crb.add(A6XX_SP_HS_BASE());
+      crb.add(A6XX_SP_DS_BASE());
+      crb.add(A6XX_SP_GS_BASE());
+      crb.add(A6XX_SP_PS_BASE());
+      crb.add(A6XX_SP_CS_BASE());
+   }
+
    /* BR-only registers */
    /* non-ctx regs programmed by KMD (and blocked from UMD) on gen8+ */
    if (CHIP < A8XX) {
