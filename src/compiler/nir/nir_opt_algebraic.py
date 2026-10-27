@@ -1085,6 +1085,10 @@ optimizations.extend([
    (('ige', ('ixor(is_used_once)', a, '#b(is_not_high_bit)'), 0), ('ige', a, 0)),
    (('ige', ('ior(is_used_once)', a, '#b(is_not_high_bit)'), 0), ('ige', a, 0)),
 
+   (('ior', ('ilt', a, b), ('ige', a, b)), True),
+   (('ixor', ('ilt', a, b), ('ige', a, b)), True),
+   (('iand', ('ilt', a, b), ('ige', a, b)), False),
+
    (('fmin', a, ('fneg', a)), ('fneg', ('fabs', a))),
    (('imin', a, ('ineg', a)), ('ineg', ('iabs', a))),
    (('fmin', a, ('fneg', ('fabs', a))), ('fneg', ('fabs', a))),
