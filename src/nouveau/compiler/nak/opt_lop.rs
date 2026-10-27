@@ -230,6 +230,12 @@ impl LopPass {
         fn replace_unused(op: &mut OpPLop3) {
             // Replace unused sources with PT
             for (i, src) in op.srcs.iter_mut().enumerate() {
+                if let Some(imm) = src.as_u32(SrcType::ALU) {
+                    let b = imm >> 31 != 0;
+                    op.ops[0].fix_src(i, b);
+                    op.ops[1].fix_src(i, b);
+                }
+
                 if let Some(b) = src_as_bool(src) {
                     op.ops[0].fix_src(i, b);
                     op.ops[1].fix_src(i, b);
