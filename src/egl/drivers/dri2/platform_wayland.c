@@ -2724,52 +2724,16 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
    return true;
 }
 
-static EGLBoolean
-dri2_initialize_wayland_drm(_EGLDisplay *disp)
+static bool
+dri2_wl_select_render_device(struct dri2_egl_display *dri2_dpy)
 {
-   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
    drmDevicePtr render_dev, preferred_dev, tranche_dev;
 
-   if (dri2_wl_formats_init(&dri2_dpy->formats) < 0)
-      goto cleanup;
-
-   if (disp->PlatformDisplay == NULL) {
-      dri2_dpy->wl_dpy = wl_display_connect(NULL);
-      if (dri2_dpy->wl_dpy == NULL)
-         goto cleanup;
-      dri2_dpy->own_device = true;
-   } else {
-      dri2_dpy->wl_dpy = disp->PlatformDisplay;
-   }
-
-   dri2_dpy->wl_queue = wl_display_create_queue_with_name(dri2_dpy->wl_dpy,
-                                                          "mesa egl display queue");
-
-   dri2_dpy->wl_dpy_wrapper = wl_proxy_create_wrapper(dri2_dpy->wl_dpy);
-   if (dri2_dpy->wl_dpy_wrapper == NULL)
-      goto cleanup;
-
-   wl_proxy_set_queue((struct wl_proxy *)dri2_dpy->wl_dpy_wrapper,
-                      dri2_dpy->wl_queue);
-
-   if (dri2_dpy->own_device)
-      wl_display_dispatch_pending(dri2_dpy->wl_dpy);
-
-   dri2_dpy->wl_registry = wl_display_get_registry(dri2_dpy->wl_dpy_wrapper);
-   wl_registry_add_listener(dri2_dpy->wl_registry, &registry_listener_drm,
-                            dri2_dpy);
-
-   if (roundtrip(dri2_dpy) < 0)
-      goto cleanup;
-
-   if (!dri2_initialize_wayland_drm_extensions(dri2_dpy))
-      goto cleanup;
-
    if (drmGetDevice2(dri2_dpy->fd_render_gpu, 0, &render_dev) != 0)
-      goto cleanup;
+      return false;
    if (drmGetDevice2(dri2_dpy->fd_render_gpu, 0, &preferred_dev) != 0) {
       drmFreeDevice(&render_dev);
-      goto cleanup;
+      return false;
    };
 
    if (loader_get_user_preferred_device(render_dev, &preferred_dev))
@@ -2808,6 +2772,52 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
    }
    drmFreeDevice(&render_dev);
    drmFreeDevice(&preferred_dev);
+
+   return true;
+}
+
+static EGLBoolean
+dri2_initialize_wayland_drm(_EGLDisplay *disp)
+{
+   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+
+   if (dri2_wl_formats_init(&dri2_dpy->formats) < 0)
+      goto cleanup;
+
+   if (disp->PlatformDisplay == NULL) {
+      dri2_dpy->wl_dpy = wl_display_connect(NULL);
+      if (dri2_dpy->wl_dpy == NULL)
+         goto cleanup;
+      dri2_dpy->own_device = true;
+   } else {
+      dri2_dpy->wl_dpy = disp->PlatformDisplay;
+   }
+
+   dri2_dpy->wl_queue = wl_display_create_queue_with_name(dri2_dpy->wl_dpy,
+                                                          "mesa egl display queue");
+
+   dri2_dpy->wl_dpy_wrapper = wl_proxy_create_wrapper(dri2_dpy->wl_dpy);
+   if (dri2_dpy->wl_dpy_wrapper == NULL)
+      goto cleanup;
+
+   wl_proxy_set_queue((struct wl_proxy *)dri2_dpy->wl_dpy_wrapper,
+                      dri2_dpy->wl_queue);
+
+   if (dri2_dpy->own_device)
+      wl_display_dispatch_pending(dri2_dpy->wl_dpy);
+
+   dri2_dpy->wl_registry = wl_display_get_registry(dri2_dpy->wl_dpy_wrapper);
+   wl_registry_add_listener(dri2_dpy->wl_registry, &registry_listener_drm,
+                            dri2_dpy);
+
+   if (roundtrip(dri2_dpy) < 0)
+      goto cleanup;
+
+   if (!dri2_initialize_wayland_drm_extensions(dri2_dpy))
+      goto cleanup;
+
+   if (!dri2_wl_select_render_device(dri2_dpy))
+      goto cleanup;
 
    if (dri2_dpy->fd_render_gpu != dri2_dpy->fd_display_gpu) {
       free(dri2_dpy->device_name);
