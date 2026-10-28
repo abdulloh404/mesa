@@ -1214,14 +1214,23 @@ allocate_bo(struct zink_screen *screen, const struct pipe_resource *templ,
    bool export_memory = ((templ->bind & ZINK_BIND_VIDEO) && templ->target != PIPE_BUFFER) ||
                         ((templ->bind & PIPE_BIND_SHARED) && alloc_info->shared) ||
                         (templ->bind & ZINK_BIND_DMABUF);
+   bool dmabuf_import = false;
+#if defined(ZINK_USE_DMABUF) && !defined(_WIN32)
+   dmabuf_import = alloc_info->whandle &&
+                   alloc_info->external == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+#endif
+   /* NVIDIA samples zeros when an imported dma-buf also requests export. */
+   bool no_export_memory = screen->driver_workarounds.no_export_memory_on_import && dmabuf_import;
 
    VkExportMemoryAllocateInfo emai;
    if (export_memory) {
-      emai.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
-      emai.handleTypes = alloc_info->export_types;
+      if (!no_export_memory) {
+         emai.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
+         emai.handleTypes = alloc_info->export_types;
 
-      emai.pNext = mai.pNext;
-      mai.pNext = &emai;
+         emai.pNext = mai.pNext;
+         mai.pNext = &emai;
+      }
       obj->exportable = true;
       obj->exportable_dmabuf = !!(alloc_info->export_types & VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
    }
@@ -1237,6 +1246,13 @@ allocate_bo(struct zink_screen *screen, const struct pipe_resource *templ,
    if (alloc_info->whandle) {
       imfi.pNext = NULL;
       imfi.handleType = alloc_info->external;
+      if (no_export_memory) {
+         obj->handle = os_dupfd_cloexec(alloc_info->whandle->handle);
+         if (obj->handle < 0) {
+            mesa_loge("ZINK: failed to dup dmabuf fd: %s\n", strerror(errno));
+            return roc_fail_and_cleanup_object;
+         }
+      }
       imfi.fd = os_dupfd_cloexec(alloc_info->whandle->handle);
       if (imfi.fd < 0) {
          mesa_loge("ZINK: failed to dup dmabuf fd: %s\n", strerror(errno));
@@ -2508,15 +2524,23 @@ zink_resource_get_handle(struct pipe_screen *pscreen,
          if ((res->base.b.bind & ZINK_BIND_VIDEO) && !obj->exportable_dmabuf)
             return false;
 
-         VkMemoryGetFdInfoKHR fd_info = {0};
          int fd;
-         fd_info.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
-         fd_info.memory = zink_bo_get_mem(obj->bo);
-         fd_info.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
-         VkResult result = VKSCR(GetMemoryFdKHR)(screen->dev, &fd_info, &fd);
-         if (result != VK_SUCCESS) {
-            mesa_loge("ZINK: vkGetMemoryFdKHR failed");
-            return false;
+         if (screen->driver_workarounds.no_export_memory_on_import && obj->handle >= 0) {
+            fd = os_dupfd_cloexec(obj->handle);
+            if (fd < 0) {
+               mesa_loge("ZINK: failed to dup dmabuf fd: %s\n", strerror(errno));
+               return false;
+            }
+         } else {
+            VkMemoryGetFdInfoKHR fd_info = {0};
+            fd_info.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
+            fd_info.memory = zink_bo_get_mem(obj->bo);
+            fd_info.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+            VkResult result = VKSCR(GetMemoryFdKHR)(screen->dev, &fd_info, &fd);
+            if (result != VK_SUCCESS) {
+               mesa_loge("ZINK: vkGetMemoryFdKHR failed");
+               return false;
+            }
          }
          if (whandle->type == WINSYS_HANDLE_TYPE_KMS) {
             uint32_t h;
