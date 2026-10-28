@@ -5367,15 +5367,10 @@ anv_cmd_buffer_blorp_uses_compute(const struct anv_cmd_buffer *cmd_buffer)
 }
 
 static inline enum anv_pipe_bits
-anv_cmd_buffer_shader_query_sync_bits(const struct anv_cmd_buffer *cmd_buffer)
+anv_cmd_buffer_shader_query_sync_bits_for(const struct anv_cmd_buffer *cmd_buffer,
+                                          bool op_uses_compute)
 {
    const struct anv_device *device = cmd_buffer->device;
-   /* Xe2+ always uses the 3D pipeline for clearing
-    *
-    * Pre-Xe2, the clearing writes are in compute if we're in gpgpu mode on
-    * the render engine or on the compute engine.
-    */
-   const bool op_uses_compute = anv_cmd_buffer_blorp_uses_compute(cmd_buffer);
 
    enum anv_pipe_bits bits = ANV_PIPE_CS_STALL_BIT;
    if (op_uses_compute) {
@@ -5390,6 +5385,18 @@ anv_cmd_buffer_shader_query_sync_bits(const struct anv_cmd_buffer *cmd_buffer)
       bits |= op_uses_compute ? ANV_PIPE_DATA_CACHE_FLUSH_BIT : ANV_PIPE_TILE_CACHE_FLUSH_BIT;
 
    return bits;
+}
+
+static inline enum anv_pipe_bits
+anv_cmd_buffer_shader_query_sync_bits(const struct anv_cmd_buffer *cmd_buffer)
+{
+   /* Xe2+ always uses the 3D pipeline for clearing
+    *
+    * Pre-Xe2, the clearing writes are in compute if we're in gpgpu mode on
+    * the render engine or on the compute engine.
+    */
+   return anv_cmd_buffer_shader_query_sync_bits_for(
+      cmd_buffer, anv_cmd_buffer_blorp_uses_compute(cmd_buffer));
 }
 
 void
