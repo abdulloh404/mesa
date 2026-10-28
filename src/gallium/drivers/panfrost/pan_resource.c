@@ -555,10 +555,6 @@ panfrost_should_afbc(struct panfrost_device *dev,
    if (!dev->has_afbc)
       return false;
 
-   /* AFBC<-->staging is expensive */
-   if (pres->base.usage == PIPE_USAGE_STREAM)
-      return false;
-
    /* If constant (non-data-dependent) format is requested, don't AFBC: */
    if (pres->base.bind & PIPE_BIND_CONST_BW)
       return false;
@@ -683,10 +679,8 @@ panfrost_should_tile(struct panfrost_device *dev,
    if (MIN2(pres->base.width0, pres->base.height0) < 2)
       return false;
 
-   bool can_tile = (pres->base.target != PIPE_BUFFER) &&
-                   ((pres->base.bind & ~valid_binding) == 0);
-
-   return can_tile && (pres->base.usage != PIPE_USAGE_STREAM);
+   return (pres->base.target != PIPE_BUFFER) &&
+          ((pres->base.bind & ~valid_binding) == 0);
 }
 
 static bool
@@ -702,10 +696,6 @@ panfrost_should_afrc(struct panfrost_device *dev,
 
    /* AFRC support is optional */
    if (!dev->has_afrc)
-      return false;
-
-   /* AFRC<-->staging is expensive */
-   if (pres->base.usage == PIPE_USAGE_STREAM)
       return false;
 
    /* Only a small selection of formats are AFRC'able */
@@ -846,6 +836,8 @@ panfrost_resource_try_setup(struct pipe_screen *screen,
       pres->modifier = modifier;
       pres->modifier_constant = true;
    } else if (pres->base.bind & PIPE_BIND_LINEAR ||
+              pres->base.usage == PIPE_USAGE_STREAM ||
+              pres->base.usage == PIPE_USAGE_STAGING ||
               dev->debug & PAN_DBG_LINEAR) {
       /* Linear layout. */
       pres->modifier = DRM_FORMAT_MOD_LINEAR;
