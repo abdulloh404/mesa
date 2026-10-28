@@ -38,7 +38,7 @@
 
 #include "pipebuffer/pb_buffer.h"
 #include "util/cnd_monotonic.h"
-#include "pipebuffer/pb_cache.h"
+#include "util/pb_cache.h"
 #include "util/pb_slab.h"
 
 #include "util/blob.h"

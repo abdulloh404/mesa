@@ -36,6 +36,10 @@
 #include "util/list.h"
 #include "util/u_thread.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /**
  * Statically inserted into the driver-specific buffer structure.
  */
@@ -87,5 +91,9 @@ void pb_cache_init(struct pb_cache *mgr, unsigned num_heaps,
                    void (*destroy_buffer)(void *winsys, void *buf),
                    bool (*can_reclaim)(void *winsys, void *buf));
 void pb_cache_deinit(struct pb_cache *mgr);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

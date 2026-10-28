@@ -42,7 +42,7 @@
 
 #include "pb_buffer.h"
 #include "pb_bufmgr.h"
-#include "pb_cache.h"
+#include "util/pb_cache.h"
 
 
 /**

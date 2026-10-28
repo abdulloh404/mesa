@@ -9,7 +9,7 @@
 #define AMDGPU_WINSYS_H
 
 #include "pipebuffer/pb_buffer.h"
-#include "pipebuffer/pb_cache.h"
+#include "util/pb_cache.h"
 #include "util/pb_slab.h"
 #include "winsys/radeon_winsys.h"
 #include "util/simple_mtx.h"
