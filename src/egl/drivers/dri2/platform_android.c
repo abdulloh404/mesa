@@ -144,6 +144,7 @@ droid_window_dequeue_buffer(struct dri2_egl_surface *dri2_surf)
                                    &fence_fd))
       return EGL_FALSE;
 
+   AHardwareBuffer_acquire(ANativeWindowBuffer_getHardwareBuffer(dri2_surf->buffer));
    close_in_fence_fd(dri2_surf);
 
    validate_fence_fd(fence_fd);
@@ -198,6 +199,7 @@ droid_window_enqueue_buffer(struct _egl_display *disp,
    dri2_surf->out_fence_fd = -1;
    ANativeWindow_queueBuffer(dri2_surf->window, dri2_surf->buffer, fence_fd);
 
+   AHardwareBuffer_release(ANativeWindowBuffer_getHardwareBuffer(dri2_surf->buffer));
    dri2_surf->buffer = NULL;
    dri2_surf->back = NULL;
 
@@ -218,6 +220,8 @@ droid_window_cancel_buffer(struct dri2_egl_surface *dri2_surf)
    dri2_surf->out_fence_fd = -1;
    ret = ANativeWindow_cancelBuffer(dri2_surf->window, dri2_surf->buffer,
                                     fence_fd);
+
+   AHardwareBuffer_release(ANativeWindowBuffer_getHardwareBuffer(dri2_surf->buffer));
    dri2_surf->buffer = NULL;
    if (ret < 0) {
       _eglLog(_EGL_WARNING, "ANativeWindow_cancelBuffer failed");
