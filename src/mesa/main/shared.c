@@ -48,6 +48,7 @@
 
 #include "util/hash_table.h"
 #include "util/set.h"
+#include "util/u_atomic.h"
 #include "util/u_memory.h"
 #include "util/u_process.h"
 #include "util/u_threaded_context.h"
@@ -475,6 +476,7 @@ _mesa_reference_shared_state(struct gl_context *ctx,
       /* reference new state */
       simple_mtx_lock(&state->Mutex);
       state->RefCount++;
+      p_atomic_inc(&state->Joins);
       *ptr = state;
       simple_mtx_unlock(&state->Mutex);
    }

@@ -246,6 +246,8 @@ void GLAPIENTRY
 _mesa_marshal_BindBuffer(GLenum target, GLuint buffer)
 {
    GET_CURRENT_CONTEXT(ctx);
+
+   _mesa_glthread_reserve_buffer_name(ctx, buffer);
    _mesa_glthread_BindBuffer(ctx, target, buffer);
 
    struct glthread_state *glthread = &ctx->GLThread;
@@ -307,6 +309,12 @@ _mesa_glthread_DeleteBuffers(struct gl_context *ctx, GLsizei n,
    for (unsigned i = 0; i < n; i++) {
       GLuint id = buffers[i];
 
+      if (!id)
+         continue;
+
+      if (glthread->ReservedBufferNames[id % 32] == id)
+         glthread->ReservedBufferNames[id % 32] = 0;
+
       if (id == glthread->CurrentArrayBufferName)
          _mesa_glthread_BindBuffer(ctx, GL_ARRAY_BUFFER, 0);
       if (id == glthread->CurrentVAO->CurrentElementBufferName)
@@ -318,6 +326,44 @@ _mesa_glthread_DeleteBuffers(struct gl_context *ctx, GLsizei n,
       if (id == glthread->CurrentPixelUnpackBufferName)
          _mesa_glthread_BindBuffer(ctx, GL_PIXEL_UNPACK_BUFFER, 0);
    }
+}
+
+/**
+ * Remember reserved names. The cache is only valid while no other context
+ * can delete them, so it is dropped once one has joined the share group, and
+ * only filled again while the context is alone.
+ */
+static void
+cache_reserved_buffer_names(struct gl_context *ctx, GLsizei n,
+                            const GLuint *buffers)
+{
+   struct glthread_state *glthread = &ctx->GLThread;
+   /* Read Joins first, so that a context that joins after the RefCount check
+    * also changes the value that the cache is stamped with.
+    */
+   unsigned joins = p_atomic_read(&ctx->Shared->Joins);
+
+   if (p_atomic_read(&ctx->Shared->RefCount) != 1)
+      return;
+
+   if (glthread->ReservedBufferNamesJoins != joins) {
+      memset(glthread->ReservedBufferNames, 0,
+             sizeof(glthread->ReservedBufferNames));
+      glthread->ReservedBufferNamesJoins = joins;
+   }
+
+   for (unsigned i = 0; i < n; i++)
+      glthread->ReservedBufferNames[buffers[i] % 32] = buffers[i];
+}
+
+/**
+ * Reserve a buffer name that a queued call is about to use.
+ */
+void
+_mesa_glthread_reserve_buffer_name_slow(struct gl_context *ctx, GLuint buffer)
+{
+   _mesa_reserve_buffer_name(ctx, buffer);
+   cache_reserved_buffer_names(ctx, 1, &buffer);
 }
 
 /* BufferData: marshalled asynchronously */
@@ -442,6 +488,9 @@ void GLAPIENTRY
 _mesa_marshal_NamedBufferDataEXT(GLuint buffer, GLsizeiptr size,
                                  const GLvoid *data, GLenum usage)
 {
+   GET_CURRENT_CONTEXT(ctx);
+
+   _mesa_glthread_reserve_buffer_name(ctx, buffer);
    _mesa_marshal_BufferData_merged(buffer, size, data, usage, true, true,
                                    "NamedBufferDataEXT");
 }
@@ -580,6 +629,9 @@ void GLAPIENTRY
 _mesa_marshal_NamedBufferSubDataEXT(GLuint buffer, GLintptr offset,
                                     GLsizeiptr size, const GLvoid * data)
 {
+   GET_CURRENT_CONTEXT(ctx);
+
+   _mesa_glthread_reserve_buffer_name(ctx, buffer);
    _mesa_marshal_BufferSubData_merged(buffer, offset, size, data, true,
                                       true, "NamedBufferSubDataEXT");
 }

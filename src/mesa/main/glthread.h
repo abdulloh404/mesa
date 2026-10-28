@@ -298,6 +298,15 @@ struct glthread_state
    struct marshal_cmd_BindBuffer *LastBindBuffer1;
    struct marshal_cmd_BindBuffer *LastBindBuffer2;
 
+   /**
+    * Buffer names known to be reserved, indexed by name % 32. Valid while
+    * Shared->Joins is ReservedBufferNamesJoins, which means that no other
+    * context has joined the share group since they were reserved and could
+    * have deleted them. Only filled while the context is alone.
+    */
+   GLuint ReservedBufferNames[32];
+   unsigned ReservedBufferNamesJoins;
+
    /** Global mutex update info. */
    unsigned GlobalLockUpdateBatchCounter;
    bool LockGlobalMutexes;
@@ -344,6 +353,8 @@ void _mesa_glthread_execute_list(struct gl_context *ctx, GLuint list);
 
 void _mesa_glthread_DeleteBuffers(struct gl_context *ctx, GLsizei n,
                                   const GLuint *buffers);
+void _mesa_glthread_reserve_buffer_name_slow(struct gl_context *ctx,
+                                             GLuint buffer);
 
 void _mesa_glthread_BindVertexArray(struct gl_context *ctx, GLuint id);
 void _mesa_glthread_DeleteVertexArrays(struct gl_context *ctx,

@@ -88,6 +88,24 @@ struct marshal_cmd_DrawElementsUserBufPacked
    struct gl_buffer_object *index_buffer;
 };
 
+/**
+ * A compatibility context creates a buffer when it sees a name that wasn't
+ * generated. glGenBuffers doesn't wait for glthread, so a queued use of such
+ * a name has to reserve it first, or glGenBuffers could return it.
+ *
+ * Core contexts can't do this: binding a name that wasn't generated is an
+ * error there, so every valid name was already reserved by glGenBuffers.
+ */
+static inline void
+_mesa_glthread_reserve_buffer_name(struct gl_context *ctx, GLuint buffer)
+{
+   if (buffer && !_mesa_is_desktop_gl_core(ctx) &&
+       (ctx->GLThread.ReservedBufferNames[buffer % 32] != buffer ||
+        ctx->GLThread.ReservedBufferNamesJoins !=
+           p_atomic_read(&ctx->Shared->Joins)))
+      _mesa_glthread_reserve_buffer_name_slow(ctx, buffer);
+}
+
 static inline void *
 _mesa_glthread_allocate_command(struct gl_context *ctx,
                                 uint16_t cmd_id,

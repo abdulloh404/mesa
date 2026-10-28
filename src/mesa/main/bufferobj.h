@@ -229,4 +229,7 @@ _mesa_ClearBufferSubData_sw(struct gl_context *ctx,
                             GLsizeiptr clearValueSize,
                             struct gl_buffer_object *bufObj);
 
+void
+_mesa_reserve_buffer_name(struct gl_context *ctx, GLuint buffer);
+
 #endif

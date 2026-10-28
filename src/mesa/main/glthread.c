@@ -295,6 +295,10 @@ void _mesa_glthread_enable(struct gl_context *ctx)
        ctx->GLThread.DebugOutputSynchronous)
       return;
 
+   /* Buffers were created and deleted without glthread tracking them. */
+   memset(ctx->GLThread.ReservedBufferNames, 0,
+          sizeof(ctx->GLThread.ReservedBufferNames));
+
    ctx->GLThread.enabled = true;
    ctx->GLApi = ctx->MarshalExec;
 

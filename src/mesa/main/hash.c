@@ -244,3 +244,25 @@ _mesa_HashFindFreeKeys(struct _mesa_HashTable *table, GLuint* keys, GLuint numKe
 
    return true;
 }
+
+/**
+ * Reserve a key that nobody generated, like a key that is used for the first
+ * time, so that it isn't allocated until it is freed. An entry that is already
+ * set is left alone.
+ */
+void
+_mesa_HashReserveKeyIfFree(struct _mesa_HashTable *table, GLuint key,
+                           void *data)
+{
+   assert(key);
+
+   simple_mtx_lock(&table->IdMutex);
+   if (!util_idalloc_sparse_is_set(&table->id_alloc, key)) {
+      void **entry = util_sparse_array_get(&table->array, key);
+
+      if (!*entry)
+         *entry = data;
+      util_idalloc_sparse_reserve(&table->id_alloc, key);
+   }
+   simple_mtx_unlock(&table->IdMutex);
+}

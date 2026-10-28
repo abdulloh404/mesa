@@ -2128,6 +2128,18 @@ _mesa_GenBuffers_no_error(GLsizei n, GLuint *buffers)
 }
 
 
+/**
+ * Reserve a name that glthread saw used without glGenBuffers while the call
+ * that creates the buffer is still queued, so that glGenBuffers doesn't
+ * return it.
+ */
+void
+_mesa_reserve_buffer_name(struct gl_context *ctx, GLuint buffer)
+{
+   _mesa_HashReserveKeyIfFree(&ctx->Shared->BufferObjects, buffer,
+                              &DummyBufferObject);
+}
+
 void GLAPIENTRY
 _mesa_GenBuffers(GLsizei n, GLuint *buffers)
 {

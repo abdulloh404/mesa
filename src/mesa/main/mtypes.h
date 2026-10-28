@@ -2436,6 +2436,7 @@ struct gl_shared_state
 {
    simple_mtx_t Mutex;		   /**< for thread safety */
    GLint RefCount;			   /**< Reference count */
+   unsigned Joins;			   /**< Number of references ever taken */
    bool DisplayListsAffectGLThread;
 
    struct list_head Contexts;   /**< gl_context objects */

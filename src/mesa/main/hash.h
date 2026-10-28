@@ -87,6 +87,10 @@ _mesa_HashWalkLocked(struct _mesa_HashTable *table,
 GLuint
 _mesa_HashFindFreeKeyBlock(struct _mesa_HashTable *table, GLuint numKeys);
 
+void
+_mesa_HashReserveKeyIfFree(struct _mesa_HashTable *table, GLuint key,
+                           void *data);
+
 bool
 _mesa_HashFindFreeKeys(struct _mesa_HashTable *table, GLuint* keys,
                        GLuint numKeys);
