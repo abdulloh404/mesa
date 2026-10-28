@@ -117,27 +117,47 @@ gamma_acceleration_structure::load(FILE *file, uint32_t chunk_size)
    fread(data, data_size, 1, file);
 }
 
+static const gamma_mat4 basis_transforms[] = {
+   {.elements = {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}},  /* x -> -y, y -> x, z -> z */
+   {.elements = {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}}, /* x -> -x, y -> -y, z -> z */
+   {.elements = {1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1}},  /* x -> x, y -> z, z -> -y */
+   {.elements = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}},  /* x -> y, y -> -x, z -> z */
+   {.elements = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}},   /* x -> x, y -> y, z -> z */
+   {.elements = {1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1}},  /* x -> x, y -> -z, z -> y */
+};
+
 void
 gamma_acceleration_structure::init_camera()
 {
-   gamma_vec3 center = {
+   gamma_vec4 center = {
       .x = (aabb.max.x + aabb.min.x) / 2,
       .y = (aabb.max.y + aabb.min.y) / 2,
       .z = (aabb.max.z + aabb.min.z) / 2,
+      .w = 1,
    };
+   center = gamma_mat4::mul_vec4(basis_transforms[view->up_axis], center);
+
    gamma_vec3 extent = {
       .x = aabb.max.x - aabb.min.x,
       .y = aabb.max.y - aabb.min.y,
       .z = aabb.max.z - aabb.min.z,
    };
-   float max_extent = fmax(fmax(extent.x, extent.y), extent.z);
+   float distance = sqrt(gamma_vec3::dot(extent, extent));
 
-   ui.camera_position = center;
-   ui.camera_position.x -= max_extent;
-   ui.camera_position.y -= max_extent;
-   ui.camera_position.z -= max_extent;
    ui.camera_theta = M_PI / 4;
    ui.camera_phi = M_PI / 4;
+
+   gamma_vec3 camera_z = {
+      .x = cos(ui.camera_phi) * sin(ui.camera_theta),
+      .y = cos(ui.camera_theta),
+      .z = sin(ui.camera_phi) * sin(ui.camera_theta),
+   };
+   ui.camera_position = {
+      .x = center.x - distance * camera_z.x,
+      .y = center.y - distance * camera_z.y,
+      .z = center.z - distance * camera_z.z,
+   };
+   ui.camera_pivot_valid = false;
 }
 
 void
@@ -226,15 +246,6 @@ static const std::map<uint32_t, const char *> visualization_colors = {
 static const std::map<uint32_t, const char *> camera_types = {
    {gamma_camera_type_first_person, "first person"},
    {gamma_camera_type_pivot, "pivot"},
-};
-
-static const gamma_mat4 basis_transforms[] = {
-   {.elements = {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}},  /* x -> -y, y -> x, z -> z */
-   {.elements = {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}}, /* x -> -x, y -> -y, z -> z */
-   {.elements = {1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1}},  /* x -> x, y -> z, z -> -y */
-   {.elements = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}},  /* x -> y, y -> -x, z -> z */
-   {.elements = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}},   /* x -> x, y -> y, z -> z */
-   {.elements = {1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1}},  /* x -> x, y -> -z, z -> y */
 };
 
 struct gamma_basis_guizmo_axis_description {
@@ -352,8 +363,9 @@ gamma_file_view::begin()
 
    if (ImGui::BeginCombo("up axis", axis_names[up_axis])) {
       for (uint32_t i = 0; i < ARRAY_SIZE(axis_names); i++) {
-         if (ImGui::Selectable(axis_names[i]))
+         if (ImGui::Selectable(axis_names[i])) {
             up_axis = i;
+         }
       }
       ImGui::EndCombo();
    }
@@ -384,6 +396,11 @@ gamma_file_view::begin()
       ImGui::SliderFloat("fov", &ui.focused_acceleration_structure->ui.camera_fov, 0, 179);
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
          ImGui::SetTooltip("Field of view in degrees");
+
+      if (ImGui::Button("center view"))
+         ui.focused_acceleration_structure->init_camera();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+         ImGui::SetTooltip("Frame the whole acceleration structure");
 
       ImGui::SeparatorText("visualization");
 
