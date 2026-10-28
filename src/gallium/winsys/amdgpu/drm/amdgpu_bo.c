@@ -1548,18 +1548,28 @@ no_slab:
            * keep the allocation but make the structure bigger.
            */
           if (flags & RADEON_FLAG_WINSYS_SLAB_BACKING && bo->type == AMDGPU_BO_REAL_REUSABLE) {
-             const unsigned orig_size = sizeof(struct amdgpu_bo_real_reusable);
-             const unsigned new_size = sizeof(struct amdgpu_bo_real_reusable_slab);
-             struct amdgpu_winsys_bo *new_bo =
-                (struct amdgpu_winsys_bo*)REALLOC(bo, orig_size, new_size);
+             struct amdgpu_bo_real_reusable_slab *new_bo =
+                CALLOC_STRUCT(amdgpu_bo_real_reusable_slab);
 
              if (!new_bo) {
                 amdgpu_winsys_bo_reference(aws, &bo, NULL);
                 return NULL;
              }
 
-             memset((uint8_t*)new_bo + orig_size, 0, new_size - orig_size);
-             bo = new_bo;
+             if (aws->debug_all_bos)
+                simple_mtx_lock(&aws->global_bo_list_lock);
+
+             memcpy(new_bo, bo, sizeof(struct amdgpu_bo_real_reusable));
+
+             if (aws->debug_all_bos) {
+                list_replace(&get_real_bo(bo)->global_list_item, &new_bo->b.b.global_list_item);
+
+                simple_mtx_unlock(&aws->global_bo_list_lock);
+             }
+
+             FREE(bo);
+
+             bo = &new_bo->b.b.b;
              bo->type = AMDGPU_BO_REAL_REUSABLE_SLAB;
           }
           return &bo->base;
