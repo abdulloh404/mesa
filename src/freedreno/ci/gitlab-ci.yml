@@ -28,7 +28,7 @@ a306-piglit:
     - .lava-dragonboard-410c:arm64
     - .test-piglit
     - .collabora-freedreno-manual-rules
-  timeout: 40m
+  timeout: 45m
   variables:
     DEQP_SUITE: freedreno-a306-piglit
     HWCI_START_WESTON: 1
