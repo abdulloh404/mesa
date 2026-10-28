@@ -299,7 +299,7 @@ fd3_program_emit(struct fd_ringbuffer *ring, struct fd3_emit *emit, int nr,
       OUT_RING(ring, A3XX_SP_FS_CTRL_REG1_CONSTLENGTH(fp->constlen) |
                         A3XX_SP_FS_CTRL_REG1_INITIALOUTSTANDING(fp->sysval_in) |
                         A3XX_SP_FS_CTRL_REG1_CONSTMAXID(COND(fp->constlen != 0, fp->constlen - 1)) |
-                        A3XX_SP_FS_CTRL_REG1_HALFPRECVAROFFSET(63));
+                        A3XX_SP_FS_CTRL_REG1_HALFPRECVAROFFSET(fp->total_in));
 
       OUT_PKT0(ring, REG_A3XX_SP_FS_OBJ_OFFSET_REG, 2);
       OUT_RING(ring, A3XX_SP_FS_OBJ_OFFSET_REG_CONSTOBJECTOFFSET(
