@@ -1609,9 +1609,12 @@ _eglWaitClientCommon(void)
 
    disp = _eglLockDisplay(ctx->Resource.Display);
 
-   /* let bad current context imply bad current surface */
+   /* a destroyed current surface implies bad current surface, but a NULL
+    * DrawSurface (surfaceless context) is valid and must succeed
+    */
    if (_eglGetContextHandle(ctx) == EGL_NO_CONTEXT ||
-       _eglGetSurfaceHandle(ctx->DrawSurface) == EGL_NO_SURFACE)
+       (ctx->DrawSurface &&
+        _eglGetSurfaceHandle(ctx->DrawSurface) == EGL_NO_SURFACE))
       RETURN_EGL_ERROR(disp, EGL_BAD_CURRENT_SURFACE, EGL_FALSE);
 
    /* a valid current context implies an initialized current display */
@@ -1654,9 +1657,11 @@ eglWaitNative(EGLint engine)
 
    disp = _eglLockDisplay(ctx->Resource.Display);
 
-   /* let bad current context imply bad current surface */
+   /* let bad current context imply bad current surface; a NULL DrawSurface
+    * (surfaceless context) is valid and must not fail here */
    if (_eglGetContextHandle(ctx) == EGL_NO_CONTEXT ||
-       _eglGetSurfaceHandle(ctx->DrawSurface) == EGL_NO_SURFACE)
+       (ctx->DrawSurface &&
+        _eglGetSurfaceHandle(ctx->DrawSurface) == EGL_NO_SURFACE))
       RETURN_EGL_ERROR(disp, EGL_BAD_CURRENT_SURFACE, EGL_FALSE);
 
    /* a valid current context implies an initialized current display */
