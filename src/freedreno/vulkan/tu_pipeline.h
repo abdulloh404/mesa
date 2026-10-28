@@ -334,6 +334,37 @@ tu_fill_render_pass_state(struct vk_render_pass_state *rp,
                           const struct tu_render_pass *pass,
                           const struct tu_subpass *subpass);
 
+struct tu_shader *
+tu_pipeline_cache_lookup(struct vk_pipeline_cache *cache,
+                         const void *key_data, size_t key_size,
+                         bool *application_cache_hit);
+
+struct tu_nir_shaders *
+tu_nir_cache_lookup(struct vk_pipeline_cache *cache,
+                    const void *key_data, size_t key_size,
+                    bool *application_cache_hit);
+
+/*
+ * Computes the 32-byte BLAKE3 key of a graphics pipeline create info without
+ * compiling it. It is the same hash pipeline creation uses, so the key matches
+ * the cache entries that compilation produces. If active_stages is not NULL, it
+ * receives the shader stages that belong to the pipeline's (library) state,
+ * i.e. the stages that are actually compiled.
+ */
+VkResult
+tu_generate_graphics_pipeline_key(struct tu_device *device,
+                                  const VkGraphicsPipelineCreateInfo *pCreateInfo,
+                                  unsigned char *key,
+                                  VkShaderStageFlags *active_stages);
+
+/*
+ * Generates the master 32-byte BLAKE3 key for a compute pipeline creation info.
+ */
+VkResult
+tu_generate_compute_pipeline_key(struct tu_device *device,
+                                 const VkComputePipelineCreateInfo *pCreateInfo,
+                                 unsigned char *key);
+
 /*
  * Derives the 32-byte cache key of one shader stage by hashing the pipeline
  * BLAKE3 hash together with the stage. Shader compilation and the cache lookups

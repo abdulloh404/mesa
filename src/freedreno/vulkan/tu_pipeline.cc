@@ -8,6 +8,7 @@
  */
 
 #include "tu_pipeline.h"
+#include "tu_pipeline_binary.h"
 
 #include "nir/nir.h"
 #include "nir/nir_builder.h"
@@ -19,6 +20,7 @@
 #include "vk_nir.h"
 #include "vk_pipeline.h"
 #include "vk_render_pass.h"
+#include "vk_shader_module.h"
 #include "vk_util.h"
 
 #include "common/freedreno_guardband.h"
@@ -1534,6 +1536,13 @@ tu_append_executable(struct tu_pipeline *pipeline,
    util_dynarray_append(&pipeline->executables, exe);
 }
 
+/*
+ * Hashes a single shader stage for pipeline key and cache lookup.
+ * NOTE: When creating pipelines using VK_KHR_pipeline_binary, the stage create info
+ * may not contain inline SPIR-V or valid module handles. This function delegates to
+ * vk_pipeline_hash_shader_stage when module/code/identifier is present, and otherwise
+ * hashes stage metadata without dereferencing null module pointers.
+ */
 static void
 tu_hash_stage(blake3_hasher *ctx,
               VkPipelineCreateFlags2KHR pipeline_flags,
@@ -1548,10 +1557,29 @@ tu_hash_stage(blake3_hasher *ctx,
       nir_serialize(&blob, nir, true);
       _mesa_blake3_update(ctx, blob.data, blob.size);
       blob_finish(&blob);
-   } else {
-      unsigned char stage_hash[BLAKE3_KEY_LEN];
-      vk_pipeline_hash_shader_stage(pipeline_flags, stage, NULL, stage_hash);
-      _mesa_blake3_update(ctx, stage_hash, sizeof(stage_hash));
+   } else if (stage) {
+      /* These flags don't change the compiled shaders, so leave them out of
+       * the key: captured and regular pipelines then share cache entries.
+       */
+      VkPipelineCreateFlags2KHR hash_flags =
+         pipeline_flags & ~(VK_PIPELINE_CREATE_2_CAPTURE_DATA_BIT_KHR |
+                            VK_PIPELINE_CREATE_2_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT_KHR);
+      const VkShaderModuleCreateInfo *minfo =
+         vk_find_struct_const(stage->pNext, SHADER_MODULE_CREATE_INFO);
+      const VkPipelineShaderStageModuleIdentifierCreateInfoEXT *iinfo =
+         vk_find_struct_const(stage->pNext, PIPELINE_SHADER_STAGE_MODULE_IDENTIFIER_CREATE_INFO_EXT);
+
+      if (stage->module != VK_NULL_HANDLE || minfo || iinfo) {
+         unsigned char stage_hash[BLAKE3_KEY_LEN];
+         vk_pipeline_hash_shader_stage(hash_flags, stage, NULL, stage_hash);
+         _mesa_blake3_update(ctx, stage_hash, sizeof(stage_hash));
+      } else {
+         _mesa_blake3_update(ctx, &hash_flags, sizeof(hash_flags));
+         _mesa_blake3_update(ctx, &stage->flags, sizeof(stage->flags));
+         _mesa_blake3_update(ctx, &stage->stage, sizeof(stage->stage));
+         if (stage->pName)
+            _mesa_blake3_update(ctx, stage->pName, strlen(stage->pName));
+      }
    }
    _mesa_blake3_update(ctx, key, sizeof(*key));
 }
@@ -1604,7 +1632,7 @@ tu_hash_compute(unsigned char *hash,
    _mesa_blake3_final(&ctx, hash);
 }
 
-static struct tu_shader *
+struct tu_shader *
 tu_pipeline_cache_lookup(struct vk_pipeline_cache *cache,
                          const void *key_data, size_t key_size,
                          bool *application_cache_hit)
@@ -1718,7 +1746,7 @@ tu_nir_shaders_deserialize(struct vk_pipeline_cache *cache,
    return &shaders->base;
 }
 
-static struct tu_nir_shaders *
+struct tu_nir_shaders *
 tu_nir_cache_lookup(struct vk_pipeline_cache *cache,
                     const void *key_data, size_t key_size,
                     bool *application_cache_hit)
@@ -1966,6 +1994,7 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
    nir_shader *post_link_nir[ARRAY_SIZE(nir)] = { NULL };
    char *nir_initial_disasm[ARRAY_SIZE(stage_infos)] = { NULL };
    bool cache_hit = false;
+   const VkPipelineBinaryInfoKHR *bin_info = NULL;
    struct tu_shader_key keys[ARRAY_SIZE(stage_infos)] = { };
    struct tu_nir_shaders *nir_shaders = NULL;
 
@@ -1979,7 +2008,43 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
    unsigned char nir_blake3[BLAKE3_KEY_LEN];
    tu_pipeline_nir_key(pipeline_blake3, nir_blake3);
 
-   if (!executable_info) {
+   /*
+    * Check if the application provided precompiled binaries via VkPipelineBinaryInfoKHR.
+    * If present, deserialize the compiled tu_shader objects via vk_pipeline_cache,
+    * bypassing NIR optimization, instruction scheduling, and IR3 compilation.
+    */
+   bin_info =
+      vk_find_struct_const(builder->create_info->pNext, PIPELINE_BINARY_INFO_KHR);
+
+   if (bin_info && bin_info->binaryCount > 0) {
+      cache_hit = tu_pipeline_binary_deserialize(builder->cache, bin_info,
+                                                 shaders, &nir_shaders);
+      for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
+           stage < ARRAY_SIZE(nir); stage = (mesa_shader_stage) (stage + 1)) {
+         if ((stage_infos[stage] || nir[stage]) && !shaders[stage]) {
+            cache_hit = false;
+            break;
+         }
+      }
+      if (cache_hit && retain_nir && !nir_shaders)
+         cache_hit = false;
+
+      if (!cache_hit) {
+         for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
+              stage < ARRAY_SIZE(shaders); stage = (mesa_shader_stage) (stage + 1)) {
+            if (shaders[stage]) {
+               vk_pipeline_cache_object_unref(&builder->device->vk,
+                                              &shaders[stage]->base);
+               shaders[stage] = NULL;
+            }
+         }
+         if (nir_shaders) {
+            vk_pipeline_cache_object_unref(&builder->device->vk,
+                                           &nir_shaders->base);
+            nir_shaders = NULL;
+         }
+      }
+   } else if (!executable_info) {
       cache_hit = true;
       bool application_cache_hit = true;
 
@@ -2300,7 +2365,7 @@ tu_pipeline_builder_parse_layout(struct tu_pipeline_builder *builder,
       tu_pipeline_layout_init(&builder->layout);
    }
 
-   if (pipeline->type == TU_PIPELINE_GRAPHICS_LIB) {
+   if (pipeline && pipeline->type == TU_PIPELINE_GRAPHICS_LIB) {
       struct tu_graphics_lib_pipeline *library =
          tu_pipeline_to_graphics_lib(pipeline);
       library->num_sets = builder->layout.num_sets;
@@ -5059,7 +5124,23 @@ tu_compute_pipeline_create(VkDevice device,
 
    bool application_cache_hit = false;
 
-   if (!executable_info) {
+   /*
+    * Check if precompiled compute binaries are chained in VkPipelineBinaryInfoKHR.
+    * If provided, deserialize the tu_shader object via vk_pipeline_cache and skip
+    * compute compilation.
+    */
+   const VkPipelineBinaryInfoKHR *bin_info =
+      vk_find_struct_const(pCreateInfo->pNext, PIPELINE_BINARY_INFO_KHR);
+
+   if (bin_info && bin_info->binaryCount > 0) {
+      struct tu_shader *stage_shaders[MESA_SHADER_STAGES] = { NULL };
+      tu_pipeline_binary_deserialize(cache, bin_info, stage_shaders, NULL);
+      shader = stage_shaders[MESA_SHADER_COMPUTE];
+      for (unsigned i = 0; i < ARRAY_SIZE(stage_shaders); i++) {
+         if (i != MESA_SHADER_COMPUTE && stage_shaders[i])
+            vk_pipeline_cache_object_unref(&dev->vk, &stage_shaders[i]->base);
+      }
+   } else if (!executable_info) {
       shader =
          tu_pipeline_cache_lookup(cache, pipeline_blake3, sizeof(pipeline_blake3),
                                   &application_cache_hit);
@@ -5083,6 +5164,10 @@ tu_compute_pipeline_create(VkDevice device,
 
       nir_shader *nir = tu_spirv_to_nir(dev, pipeline_mem_ctx, flags,
                                         stage_info, &key, MESA_SHADER_COMPUTE);
+      if (!nir) {
+         result = VK_ERROR_OUT_OF_HOST_MEMORY;
+         goto fail;
+      }
 
       nir_initial_disasm = executable_info ?
          nir_shader_as_str(nir, pipeline->base.executables_mem_ctx) : NULL;
@@ -5362,4 +5447,86 @@ tu_GetPipelineExecutableInternalRepresentationsKHR(
    }
 
    return incomplete_text ? VK_INCOMPLETE : vk_outarray_status(&out);
+}
+
+/*
+ * tu_generate_graphics_pipeline_key: Constructs the deterministic 32-byte BLAKE3 key
+ * for a graphics pipeline create info without performing full pipeline compilation.
+ * Reuses the builder stage key and layout preparation helpers to guarantee identical
+ * hashes between key queries and pipeline compilation.
+ */
+VkResult
+tu_generate_graphics_pipeline_key(struct tu_device *device,
+                                  const VkGraphicsPipelineCreateInfo *pCreateInfo,
+                                  unsigned char *key,
+                                  VkShaderStageFlags *active_stages)
+{
+   struct tu_pipeline_builder builder;
+   tu_pipeline_builder_init_graphics(&builder, device, device->mem_cache,
+                                     pCreateInfo,
+                                     vk_graphics_pipeline_create_flags(pCreateInfo),
+                                     NULL);
+
+   const VkPipelineLibraryCreateInfoKHR *library_info =
+      vk_find_struct_const(pCreateInfo->pNext, PIPELINE_LIBRARY_CREATE_INFO_KHR);
+   if (library_info) {
+      assert(library_info->libraryCount <= MAX_LIBRARIES);
+      builder.num_libraries = library_info->libraryCount;
+      for (unsigned i = 0; i < library_info->libraryCount; i++) {
+         VK_FROM_HANDLE(tu_pipeline, library, library_info->pLibraries[i]);
+         builder.libraries[i] = tu_pipeline_to_graphics_lib(library);
+         vk_graphics_pipeline_state_merge(&builder.graphics_state,
+                                          &builder.libraries[i]->graphics_state);
+      }
+   }
+
+   VkShaderStageFlags stages = 0;
+   for (unsigned i = 0; i < pCreateInfo->stageCount; i++) {
+      VkShaderStageFlagBits stage = pCreateInfo->pStages[i].stage;
+      if (!(vk_shader_stage_to_pipeline_library_flags(stage) & builder.state))
+         continue;
+      stages |= stage;
+   }
+   builder.active_stages = stages;
+
+   tu_pipeline_builder_parse_layout(&builder, NULL);
+
+   const VkPipelineShaderStageCreateInfo *stage_infos[MESA_SHADER_STAGES] = {
+      NULL
+   };
+   nir_shader *nir[MESA_SHADER_STAGES] = { NULL };
+   struct tu_shader_key keys[MESA_SHADER_STAGES] = { };
+
+   tu_pipeline_builder_prepare_shader_stages(&builder, stage_infos, nir, keys);
+
+   tu_hash_shaders(key, builder.create_flags, stage_infos, nir,
+                   &builder.layout, keys, builder.state);
+
+   if (active_stages)
+      *active_stages = stages;
+
+   tu_pipeline_builder_finish(&builder);
+   return VK_SUCCESS;
+}
+
+/*
+ * tu_generate_compute_pipeline_key: Constructs the deterministic 32-byte BLAKE3 key
+ * for a compute pipeline create info without compiling shaders.
+ */
+VkResult
+tu_generate_compute_pipeline_key(struct tu_device *device,
+                                 const VkComputePipelineCreateInfo *pCreateInfo,
+                                 unsigned char *key)
+{
+   struct tu_shader_key shader_key = { };
+   tu_compute_init_shader_key(device, pCreateInfo, &shader_key);
+
+   VK_FROM_HANDLE(tu_pipeline_layout, layout, pCreateInfo->layout);
+
+   VkPipelineCreateFlags2KHR flags =
+      vk_compute_pipeline_create_flags(pCreateInfo);
+
+   tu_hash_compute(key, flags, &pCreateInfo->stage, layout, &shader_key);
+
+   return VK_SUCCESS;
 }

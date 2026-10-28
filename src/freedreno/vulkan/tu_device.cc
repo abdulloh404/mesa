@@ -265,6 +265,7 @@ get_device_extensions(const struct tu_physical_device *device,
       .KHR_map_memory2 = true,
       .KHR_multiview = true,
       .KHR_performance_query = (TU_DEBUG(PERFC) || TU_DEBUG(PERFCRAW)) && device->is_perf_cntr_selectable,
+      .KHR_pipeline_binary = true,
       .KHR_pipeline_executable_properties = true,
       .KHR_pipeline_library = true,
 #ifdef TU_USE_WSI_PLATFORM
@@ -643,6 +644,9 @@ tu_get_features(struct tu_physical_device *pdevice,
    /* VK_KHR_performance_query */
    features->performanceCounterQueryPools = true;
    features->performanceCounterMultipleQueryPools = false;
+
+   /* VK_KHR_pipeline_binary */
+   features->pipelineBinaries = true;
 
    /* VK_KHR_pipeline_executable_properties */
    features->pipelineExecutableInfo = true;
