@@ -147,7 +147,7 @@ fd_hw_end_query(struct fd_context *ctx, struct fd_query *q) assert_dt
 
    DBG("%p", q);
 
-   if (batch && (ctx->active_queries || hq->provider->always))
+   if (batch && hq->period)
       pause_query(batch, hq, batch->draw);
 
    fd_context_dirty(ctx, FD_DIRTY_QUERY);
