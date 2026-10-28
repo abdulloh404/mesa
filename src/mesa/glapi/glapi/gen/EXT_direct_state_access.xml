@@ -935,7 +935,8 @@
       <param name="params" type="GLint *" />
    </function>
 
-   <function name="FlushMappedNamedBufferRangeEXT">
+   <function name="FlushMappedNamedBufferRangeEXT"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="buffer" type="GLuint" />
       <param name="offset" type="GLintptr" />
       <param name="length" type="GLsizeiptr" />
@@ -1084,7 +1085,8 @@
       <param name="height" type="GLsizei" />
    </function>
 
-   <function name="NamedCopyBufferSubDataEXT" deprecated="3.1">
+   <function name="NamedCopyBufferSubDataEXT" deprecated="3.1"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, readBuffer); _mesa_glthread_reserve_buffer_name(ctx, writeBuffer);">
       <param name="readBuffer" type="GLuint" />
       <param name="writeBuffer" type="GLuint" />
       <param name="readOffset" type="GLintptr" />
@@ -1093,7 +1095,8 @@
    </function>
 
    <function name="VertexArrayVertexOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_POS, MESA_PACK_VFORMAT(type, size, 0, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_POS, MESA_PACK_VFORMAT(type, size, 0, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="size" type="GLint" />
@@ -1103,7 +1106,8 @@
    </function>
 
    <function name="VertexArrayColorOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_COLOR0, MESA_PACK_VFORMAT(type, size, 1, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_COLOR0, MESA_PACK_VFORMAT(type, size, 1, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="size" type="GLint" />
@@ -1113,7 +1117,8 @@
    </function>
 
    <function name="VertexArrayEdgeFlagOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_EDGEFLAG, MESA_PACK_VFORMAT(GL_UNSIGNED_BYTE, 1, 0, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_EDGEFLAG, MESA_PACK_VFORMAT(GL_UNSIGNED_BYTE, 1, 0, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="stride" type="GLsizei" />
@@ -1121,7 +1126,8 @@
    </function>
 
    <function name="VertexArrayIndexOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_COLOR_INDEX, MESA_PACK_VFORMAT(type, 1, 0, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_COLOR_INDEX, MESA_PACK_VFORMAT(type, 1, 0, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="type" type="GLenum" />
@@ -1130,7 +1136,8 @@
    </function>
 
    <function name="VertexArrayNormalOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_NORMAL, MESA_PACK_VFORMAT(type, 3, 1, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_NORMAL, MESA_PACK_VFORMAT(type, 3, 1, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="type" type="GLenum" />
@@ -1139,7 +1146,8 @@
    </function>
 
    <function name="VertexArrayTexCoordOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_TEX(ctx->GLThread.ClientActiveTexture), MESA_PACK_VFORMAT(type, size, 0, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_TEX(ctx->GLThread.ClientActiveTexture), MESA_PACK_VFORMAT(type, size, 0, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="size" type="GLint" />
@@ -1149,7 +1157,8 @@
    </function>
 
    <function name="VertexArrayMultiTexCoordOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_TEX(texunit - GL_TEXTURE0), MESA_PACK_VFORMAT(type, size, 0, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_TEX(texunit - GL_TEXTURE0), MESA_PACK_VFORMAT(type, size, 0, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="texunit" type="GLenum" />
@@ -1160,7 +1169,8 @@
    </function>
 
    <function name="VertexArrayFogCoordOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_FOG, MESA_PACK_VFORMAT(type, 1, 0, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_FOG, MESA_PACK_VFORMAT(type, 1, 0, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="type" type="GLenum" />
@@ -1169,7 +1179,8 @@
    </function>
 
    <function name="VertexArraySecondaryColorOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_COLOR1, MESA_PACK_VFORMAT(type, size, 1, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_COLOR1, MESA_PACK_VFORMAT(type, size, 1, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="size" type="GLint" />
@@ -1179,7 +1190,8 @@
    </function>
 
    <function name="VertexArrayVertexAttribOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_GENERIC(index), MESA_PACK_VFORMAT(type, size, normalized, 0, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_GENERIC(index), MESA_PACK_VFORMAT(type, size, normalized, 0, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="index" type="GLuint" />
@@ -1191,7 +1203,8 @@
    </function>
 
    <function name="VertexArrayVertexAttribIOffsetEXT" deprecated="3.1"
-             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_GENERIC(index), MESA_PACK_VFORMAT(type, size, 0, 1, 0), stride, offset);">
+             marshal_call_after="_mesa_glthread_DSAAttribPointer(ctx, vaobj, buffer, VERT_ATTRIB_GENERIC(index), MESA_PACK_VFORMAT(type, size, 0, 1, 0), stride, offset);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="buffer" type="GLuint" />
       <param name="index" type="GLuint" />

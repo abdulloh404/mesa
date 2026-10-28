@@ -13,7 +13,8 @@
     </function>
 
     <!-- Only with GL_EXT_direct_state_access -->
-    <function name="NamedBufferPageCommitmentEXT">
+    <function name="NamedBufferPageCommitmentEXT"
+              marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
         <param name="buffer" type="GLuint"/>
         <param name="offset" type="GLintptr"/>
         <param name="size" type="GLsizeiptr"/>

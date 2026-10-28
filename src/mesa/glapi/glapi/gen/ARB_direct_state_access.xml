@@ -612,7 +612,8 @@
    </function>
 
    <function name="VertexArrayVertexBuffer" no_error="true"
-             marshal_call_after="if (COMPAT) _mesa_glthread_DSAVertexBuffer(ctx, vaobj, bindingindex, buffer, offset, stride);">
+             marshal_call_after="if (COMPAT) _mesa_glthread_DSAVertexBuffer(ctx, vaobj, bindingindex, buffer, offset, stride);"
+             marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
       <param name="vaobj" type="GLuint" />
       <param name="bindingindex" type="GLuint" />
       <param name="buffer" type="GLuint" />

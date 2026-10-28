@@ -213,7 +213,8 @@
   <function name="EndTransformFeedback" es2="3.0" no_error="true" exec="dlist">
   </function>
 
-  <function name="BindBufferRange" es2="3.0" no_error="true">
+  <function name="BindBufferRange" es2="3.0" no_error="true"
+            marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
     <param name="target" type="GLenum"/>
     <param name="index" type="GLuint"/>
     <param name="buffer" type="GLuint"/>
@@ -221,7 +222,8 @@
     <param name="size" type="GLsizeiptr"/>
   </function>
 
-  <function name="BindBufferBase" es2="3.0">
+  <function name="BindBufferBase" es2="3.0"
+            marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
     <param name="target" type="GLenum"/>
     <param name="index" type="GLuint"/>
     <param name="buffer" type="GLuint"/>

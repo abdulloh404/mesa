@@ -32,7 +32,8 @@
     <param name="size" type="GLsizeiptr"/>
   </function>
 
-  <function name="BindBufferOffsetEXT" no_error="true">
+  <function name="BindBufferOffsetEXT" no_error="true"
+            marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
     <param name="target" type="GLenum"/>
     <param name="index" type="GLuint"/>
     <param name="buffer" type="GLuint"/>
