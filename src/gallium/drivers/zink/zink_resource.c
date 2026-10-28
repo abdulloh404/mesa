@@ -239,11 +239,11 @@ zink_destroy_resource_object(struct zink_screen *screen, struct zink_resource_ob
       zink_kopper_displaytarget_destroy(screen, obj->dt);
    } else if (!obj->is_aux) {
       VKSCR(DestroyImage)(screen->dev, obj->image, NULL);
-   } else {
+   }
 #if defined(ZINK_USE_DMABUF) && !defined(_WIN32)
+   if (obj->handle >= 0)
       close(obj->handle);
 #endif
-   }
 
    if (obj->dt) {
       FREE(obj->bo); //this is a dummy struct
@@ -1918,6 +1918,7 @@ resource_object_create(struct zink_screen *screen, const struct pipe_resource *t
    /* figure out aux plane count */
    if (whandle && whandle->plane >= util_format_get_num_planes(whandle->format))
       obj->is_aux = true;
+   obj->handle = -1;
    struct pipe_resource *pnext = templ->next;
    for (obj->plane_count = 1; pnext; obj->plane_count++, pnext = pnext->next) {
       struct zink_resource *next = zink_resource(pnext);
@@ -1974,6 +1975,10 @@ resource_object_create(struct zink_screen *screen, const struct pipe_resource *t
          VKSCR(DestroyImage)(screen->dev, obj->image, NULL);
       FALLTHROUGH;
    case roc_fail_and_free_object:
+#if defined(ZINK_USE_DMABUF) && !defined(_WIN32)
+      if (obj->handle >= 0)
+         close(obj->handle);
+#endif
       if (obj->clientptr_heap)
          pipe_clientptr_heap_reference(&screen->base, &obj->clientptr_heap, NULL);
       FREE_CL(obj);
