@@ -1945,9 +1945,13 @@ pan_resource_modifier_legalize(struct panfrost_context *ctx,
    /* Can't write to AFBC-P resources */
    if (write && drm_is_afbc(rsrc->modifier) &&
        (rsrc->modifier & AFBC_FORMAT_MOD_SPARSE) == 0) {
-      pan_resource_modifier_convert(
-         ctx, rsrc, rsrc->modifier | AFBC_FORMAT_MOD_SPARSE, !discard,
-         "Legalizing resource to allow writing");
+      uint64_t modifier = rsrc->modifier | AFBC_FORMAT_MOD_SPARSE;
+      util_debug_message(&ctx->base.debug, PERF_INFO,
+                         "AFBC-P demotion: rsrc=%p, sz=%ux%u, mod=0x%"PRIx64", fmt=%s",
+                         rsrc, rsrc->base.width0, rsrc->base.height0,
+                         modifier, util_format_short_name(rsrc->base.format));
+      pan_resource_modifier_convert(ctx, rsrc, modifier, !discard,
+                                    "AFBC-P demotion");
    }
 }
 
@@ -2214,12 +2218,18 @@ pan_resource_afbcp_commit(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
+   uint64_t modifier = prsrc->modifier & ~AFBC_FORMAT_MOD_SPARSE;
+   assert(!panfrost_is_emulated_mod(modifier));
+
    mesa_logd("AFBC-P prsrc=%p: Commit (reads=%u bo_size=%zu ratio=%.2f)",
              prsrc, prsrc->afbcp->nr_consecutive_reads,
              panfrost_bo_size(prsrc->bo), prsrc->afbcp->ratio);
+   util_debug_message(&ctx->base.debug, PERF_INFO,
+                      "AFBC-P promotion: rsrc=%p, sz=%ux%u, mod=0x%"PRIx64", fmt=%s, ratio=%.2f",
+                      prsrc, prsrc->base.width0, prsrc->base.height0,
+                      modifier, util_format_short_name(prsrc->base.format),
+                      prsrc->afbcp->ratio);
 
-   uint64_t modifier = prsrc->modifier & ~AFBC_FORMAT_MOD_SPARSE;
-   assert(!panfrost_is_emulated_mod(modifier));
    prsrc->image.props.modifier = modifier;
    prsrc->modifier = modifier;
 
