@@ -36,8 +36,8 @@
 #include "util/u_math.h"
 #include <stdlib.h>
 
-ASSERTED static bool
-util_idalloc_exists(struct util_idalloc *buf, unsigned id)
+bool
+util_idalloc_exists(const struct util_idalloc *buf, unsigned id)
 {
    return id / 32 < buf->num_set_elements &&
           buf->data[id / 32] & BITFIELD_BIT(id % 32);
@@ -315,4 +315,12 @@ util_idalloc_sparse_reserve(struct util_idalloc_sparse *buf, unsigned id)
 {
    unsigned max_ids = UTIL_IDALLOC_MAX_IDS_PER_SEGMENT(buf);
    util_idalloc_reserve(&buf->segment[id / max_ids], id % max_ids);
+}
+
+bool
+util_idalloc_sparse_is_set(const struct util_idalloc_sparse *buf, unsigned id)
+{
+   unsigned max_ids = UTIL_IDALLOC_MAX_IDS_PER_SEGMENT(buf);
+
+   return util_idalloc_exists(&buf->segment[id / max_ids], id % max_ids);
 }

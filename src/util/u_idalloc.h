@@ -69,6 +69,9 @@ util_idalloc_free(struct util_idalloc *buf, unsigned id);
 void
 util_idalloc_reserve(struct util_idalloc *buf, unsigned id);
 
+bool
+util_idalloc_exists(const struct util_idalloc *buf, unsigned id);
+
 #define util_idalloc_foreach(buf, id) \
    for (uint32_t _i = 0, id, _count = (buf)->num_set_elements, \
          _mask = _count ? (buf)->data[0] : 0; \
@@ -143,6 +146,9 @@ util_idalloc_sparse_free(struct util_idalloc_sparse *buf, unsigned id);
 
 void
 util_idalloc_sparse_reserve(struct util_idalloc_sparse *buf, unsigned id);
+
+bool
+util_idalloc_sparse_is_set(const struct util_idalloc_sparse *buf, unsigned id);
 
 /* This allows freeing IDs while iterating, excluding ID=0 (segment 0 only). */
 #define util_idalloc_sparse_foreach_no_zero_safe(buf, id) \
