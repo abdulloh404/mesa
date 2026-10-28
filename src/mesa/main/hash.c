@@ -246,6 +246,22 @@ _mesa_HashFindFreeKeys(struct _mesa_HashTable *table, GLuint* keys, GLuint numKe
 }
 
 /**
+ * Allocate keys and point their entries at data without taking the hash
+ * table mutex, so it doesn't wait for a thread that holds it for long.
+ */
+void
+_mesa_HashAllocKeysWithData(struct _mesa_HashTable *table, GLuint *keys,
+                            GLuint numKeys, void *data)
+{
+   simple_mtx_lock(&table->IdMutex);
+   for (int i = 0; i < numKeys; i++) {
+      keys[i] = util_idalloc_sparse_alloc(&table->id_alloc);
+      *(void**)util_sparse_array_get(&table->array, keys[i]) = data;
+   }
+   simple_mtx_unlock(&table->IdMutex);
+}
+
+/**
  * Reserve a key that nobody generated, like a key that is used for the first
  * time, so that it isn't allocated until it is freed. An entry that is already
  * set is left alone.

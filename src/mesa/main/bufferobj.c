@@ -2129,6 +2129,19 @@ _mesa_GenBuffers_no_error(GLsizei n, GLuint *buffers)
 
 
 /**
+ * The part of glGenBuffers that glthread runs in the application thread:
+ * reserve n names without the BufferObjects mutex, which the GL thread holds
+ * for a whole batch. _mesa_release_zombie_buffers does the rest later in the
+ * GL thread.
+ */
+void
+_mesa_reserve_buffer_names(struct gl_context *ctx, GLsizei n, GLuint *buffers)
+{
+   _mesa_HashAllocKeysWithData(&ctx->Shared->BufferObjects, buffers, n,
+                               &DummyBufferObject);
+}
+
+/**
  * Reserve a name that glthread saw used without glGenBuffers while the call
  * that creates the buffer is still queued, so that glGenBuffers doesn't
  * return it.
@@ -2138,6 +2151,20 @@ _mesa_reserve_buffer_name(struct gl_context *ctx, GLuint buffer)
 {
    _mesa_HashReserveKeyIfFree(&ctx->Shared->BufferObjects, buffer,
                               &DummyBufferObject);
+}
+
+/**
+ * The part of glGenBuffers that needs the context's own thread, see
+ * _mesa_reserve_buffer_names.
+ */
+void
+_mesa_release_zombie_buffers(struct gl_context *ctx)
+{
+   _mesa_HashLockMaybeLocked(&ctx->Shared->BufferObjects,
+                             ctx->BufferObjectsLocked);
+   unreference_zombie_buffers_for_ctx(ctx);
+   _mesa_HashUnlockMaybeLocked(&ctx->Shared->BufferObjects,
+                               ctx->BufferObjectsLocked);
 }
 
 void GLAPIENTRY

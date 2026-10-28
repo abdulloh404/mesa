@@ -5120,7 +5120,7 @@
         <glx ignore="true"/>
     </function>
 
-    <function name="GenBuffers" es1="1.1" es2="2.0" no_error="true">
+    <function name="GenBuffers" es1="1.1" es2="2.0" no_error="true" marshal="custom">
         <param name="n" type="GLsizei" counter="true"/>
         <param name="buffer" type="GLuint *" output="true" count="n"/>
         <glx ignore="true"/>

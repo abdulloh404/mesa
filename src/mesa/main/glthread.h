@@ -307,6 +307,12 @@ struct glthread_state
    GLuint ReservedBufferNames[32];
    unsigned ReservedBufferNamesJoins;
 
+   /** Names passed to glDeleteBuffers since the last sync, which may or may
+    * not have been deleted by the GL thread yet.
+    */
+   GLuint DeletedBufferNames[16];
+   unsigned NumDeletedBufferNames; /**< ARRAY_SIZE + 1 means too many */
+
    /** Global mutex update info. */
    unsigned GlobalLockUpdateBatchCounter;
    bool LockGlobalMutexes;
@@ -353,6 +359,8 @@ void _mesa_glthread_execute_list(struct gl_context *ctx, GLuint list);
 
 void _mesa_glthread_DeleteBuffers(struct gl_context *ctx, GLsizei n,
                                   const GLuint *buffers);
+void _mesa_glthread_GenBuffers(struct gl_context *ctx, GLsizei n,
+                               const GLuint *buffers);
 void _mesa_glthread_reserve_buffer_name_slow(struct gl_context *ctx,
                                              GLuint buffer);
 

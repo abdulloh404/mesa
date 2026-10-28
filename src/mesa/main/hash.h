@@ -88,6 +88,10 @@ GLuint
 _mesa_HashFindFreeKeyBlock(struct _mesa_HashTable *table, GLuint numKeys);
 
 void
+_mesa_HashAllocKeysWithData(struct _mesa_HashTable *table, GLuint *keys,
+                            GLuint numKeys, void *data);
+
+void
 _mesa_HashReserveKeyIfFree(struct _mesa_HashTable *table, GLuint key,
                            void *data);
 

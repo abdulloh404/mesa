@@ -432,6 +432,9 @@ _mesa_glthread_finish(struct gl_context *ctx)
       synced = true;
    }
 
+   /* Every queued glDeleteBuffers has run. */
+   glthread->NumDeletedBufferNames = 0;
+
    if (synced)
       p_atomic_inc(&glthread->stats.num_syncs);
 }

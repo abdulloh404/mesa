@@ -315,6 +315,13 @@ _mesa_glthread_DeleteBuffers(struct gl_context *ctx, GLsizei n,
       if (glthread->ReservedBufferNames[id % 32] == id)
          glthread->ReservedBufferNames[id % 32] = 0;
 
+      if (glthread->NumDeletedBufferNames <
+          ARRAY_SIZE(glthread->DeletedBufferNames))
+         glthread->DeletedBufferNames[glthread->NumDeletedBufferNames++] = id;
+      else
+         glthread->NumDeletedBufferNames =
+            ARRAY_SIZE(glthread->DeletedBufferNames) + 1;
+
       if (id == glthread->CurrentArrayBufferName)
          _mesa_glthread_BindBuffer(ctx, GL_ARRAY_BUFFER, 0);
       if (id == glthread->CurrentVAO->CurrentElementBufferName)
@@ -326,6 +333,26 @@ _mesa_glthread_DeleteBuffers(struct gl_context *ctx, GLsizei n,
       if (id == glthread->CurrentPixelUnpackBufferName)
          _mesa_glthread_BindBuffer(ctx, GL_PIXEL_UNPACK_BUFFER, 0);
    }
+}
+
+/**
+ * Whether one of the names may have been deleted by a queued glDeleteBuffers.
+ */
+static bool
+any_buffer_name_deleted(struct glthread_state *glthread, GLsizei n,
+                        const GLuint *buffers)
+{
+   if (glthread->NumDeletedBufferNames >
+       ARRAY_SIZE(glthread->DeletedBufferNames))
+      return true;
+
+   for (unsigned i = 0; i < glthread->NumDeletedBufferNames; i++) {
+      for (unsigned j = 0; j < n; j++) {
+         if (glthread->DeletedBufferNames[i] == buffers[j])
+            return true;
+      }
+   }
+   return false;
 }
 
 /**
@@ -362,6 +389,13 @@ cache_reserved_buffer_names(struct gl_context *ctx, GLsizei n,
 void
 _mesa_glthread_reserve_buffer_name_slow(struct gl_context *ctx, GLuint buffer)
 {
+   /* A queued glDeleteBuffers frees the name when the GL thread runs it,
+    * which would drop a reservation made before it. Make the reservation
+    * after the deletion.
+    */
+   if (any_buffer_name_deleted(&ctx->GLThread, 1, &buffer))
+      _mesa_glthread_finish_before(ctx, "reserve buffer name");
+
    _mesa_reserve_buffer_name(ctx, buffer);
    cache_reserved_buffer_names(ctx, 1, &buffer);
 }
@@ -634,4 +668,60 @@ _mesa_marshal_NamedBufferSubDataEXT(GLuint buffer, GLintptr offset,
    _mesa_glthread_reserve_buffer_name(ctx, buffer);
    _mesa_marshal_BufferSubData_merged(buffer, offset, size, data, true,
                                       true, "NamedBufferSubDataEXT");
+}
+
+/**
+ * Called after glGenBuffers reserved names. A queued glDeleteBuffers of a name
+ * that was free frees the new reservation if it runs after the name is handed
+ * out again, so wait for it and reserve the names again.
+ */
+void
+_mesa_glthread_GenBuffers(struct gl_context *ctx, GLsizei n,
+                          const GLuint *buffers)
+{
+   if (any_buffer_name_deleted(&ctx->GLThread, n, buffers)) {
+      _mesa_glthread_finish_before(ctx, "GenBuffers");
+      for (unsigned i = 0; i < n; i++)
+         _mesa_reserve_buffer_name(ctx, buffers[i]);
+   }
+
+   cache_reserved_buffer_names(ctx, n, buffers);
+}
+
+struct marshal_cmd_GenBuffers
+{
+   struct marshal_cmd_base cmd_base;
+};
+
+uint32_t
+_mesa_unmarshal_GenBuffers(struct gl_context *ctx,
+                           const struct marshal_cmd_GenBuffers *restrict cmd)
+{
+   _mesa_release_zombie_buffers(ctx);
+   return align(sizeof(struct marshal_cmd_GenBuffers), 8) / 8;
+}
+
+void GLAPIENTRY
+_mesa_marshal_GenBuffers(GLsizei n, GLuint *buffers)
+{
+   GET_CURRENT_CONTEXT(ctx);
+
+   /* glGenBuffers only reserves names, which doesn't need to wait for the GL
+    * thread. The errors and the dispatch tables for glBegin/glEnd and lost
+    * contexts are left to the synchronous path.
+    */
+   if (n < 0 || ctx->GLThread.inside_begin_end ||
+       ctx->Dispatch.Current == ctx->Dispatch.ContextLost) {
+      _mesa_glthread_finish_before(ctx, "GenBuffers");
+      CALL_GenBuffers(ctx->Dispatch.Current, (n, buffers));
+      return;
+   }
+
+   if (!buffers || !n)
+      return;
+
+   _mesa_reserve_buffer_names(ctx, n, buffers);
+   _mesa_glthread_GenBuffers(ctx, n, buffers);
+   _mesa_glthread_allocate_command(ctx, DISPATCH_CMD_GenBuffers,
+                                   sizeof(struct marshal_cmd_GenBuffers));
 }
