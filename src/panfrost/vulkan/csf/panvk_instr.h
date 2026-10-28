@@ -18,6 +18,8 @@ enum panvk_instr_work_type {
    PANVK_INSTR_WORK_TYPE_SYNC64_ADD,
    PANVK_INSTR_WORK_TYPE_SYNC32_WAIT,
    PANVK_INSTR_WORK_TYPE_SYNC64_WAIT,
+   PANVK_INSTR_WORK_TYPE_SHARED_SB_DEC,
+   PANVK_INSTR_WORK_TYPE_SHARED_SB_INC,
 };
 
 struct panvk_instr_end_args {
@@ -64,6 +66,11 @@ struct panvk_instr_end_args {
          struct cs_index val_regs;
          enum mali_cs_condition cond;
       } sync;
+
+      struct {
+         uint16_t sb_mask;
+         uint8_t shared_entry;
+      } shared_sb;
    };
 };
 

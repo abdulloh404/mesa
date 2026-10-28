@@ -46,6 +46,8 @@ get_stage_name(enum panvk_utrace_perfetto_stage stage)
       CASE(FLUSH_CACHE);
       CASE(SYNC_ADD);
       CASE(SYNC_WAIT);
+      CASE(SHARED_SB_INC);
+      CASE(SHARED_SB_DEC);
 #undef CASE
    default:
       UNREACHABLE("bad stage");
@@ -278,6 +280,8 @@ PANVK_UTRACE_PERFETTO_PROCESS_EVENT(sync32_add, SYNC_ADD)
 PANVK_UTRACE_PERFETTO_PROCESS_EVENT(sync64_add, SYNC_ADD)
 PANVK_UTRACE_PERFETTO_PROCESS_EVENT(sync32_wait, SYNC_WAIT)
 PANVK_UTRACE_PERFETTO_PROCESS_EVENT(sync64_wait, SYNC_WAIT)
+PANVK_UTRACE_PERFETTO_PROCESS_EVENT(shared_sb_inc, SHARED_SB_INC)
+PANVK_UTRACE_PERFETTO_PROCESS_EVENT(shared_sb_dec, SHARED_SB_DEC)
 
 static uint32_t
 get_gpu_clock_id(void)

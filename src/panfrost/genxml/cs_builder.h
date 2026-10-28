@@ -37,6 +37,7 @@ extern "C" {
 #define CS_MAX_SB_COUNT 8
 #else
 #define CS_MAX_SB_COUNT 16
+#define CS_MAX_SHARED_SB_COUNT 16
 #endif
 
 /*
@@ -963,6 +964,35 @@ cs_wait_ls(struct cs_builder *b)
 {
    cs_wait_slot(b, b->conf.ls_sb_slot);
 }
+
+#if PAN_ARCH >= 11
+static inline void
+cs_shared_sb_inc(struct cs_builder *b, unsigned shared_entry,
+                 struct cs_async_op async)
+{
+   /* shared_sb_inc only support indirect for now as the
+    * wait mask is ignored otherwise. This might not be expected by the caller.
+    * All HW with shared_sb_inc has full indirect support with set_state
+    * anyways. */
+   assert(async.indirect);
+   assert(shared_entry < CS_MAX_SHARED_SB_COUNT);
+
+   cs_emit(b, SHARED_SB_INC, I) {
+      I.shared_entry = shared_entry;
+      I.defer_mode = MALI_CS_SHARED_SB_INCREMENT_DEFER_MODE_DEFER_INDIRECT;
+   }
+}
+
+static inline void
+cs_shared_sb_dec(struct cs_builder *b, unsigned shared_entry)
+{
+   assert(shared_entry < CS_MAX_SHARED_SB_COUNT);
+
+   cs_emit(b, SHARED_SB_DEC, I) {
+      I.shared_entry = shared_entry;
+   }
+}
+#endif // PAN_ARCH >= 11
 
 static inline void
 cs_flush_load_to(struct cs_builder *b, struct cs_index to, uint16_t mask)
