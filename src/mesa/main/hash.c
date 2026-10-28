@@ -173,8 +173,36 @@ _mesa_HashWalkLocked(struct _mesa_HashTable *table,
 {
    assert(callback);
 
-   util_idalloc_sparse_foreach_no_zero_safe(&table->id_alloc, id) {
-      callback(*(void**)util_sparse_array_get(&table->array, id), userData);
+   /* IdMutex can't be held across the callbacks, which may remove entries,
+    * so read the id bitmap one word at a time under it.
+    */
+   struct util_idalloc_sparse *ids = &table->id_alloc;
+   const uint32_t ids_per_segment = UTIL_IDALLOC_MAX_IDS_PER_SEGMENT(ids);
+
+   for (uint32_t s = 0; s < ARRAY_SIZE(ids->segment); s++) {
+      const struct util_idalloc *seg = &ids->segment[s];
+
+      for (uint32_t i = 0;; i++) {
+         simple_mtx_lock(&table->IdMutex);
+         uint32_t mask = 0;
+         bool done = i >= seg->num_set_elements;
+         if (!done)
+            mask = seg->data[i] & (s == 0 && i == 0 ? ~0x1 : ~0);
+         simple_mtx_unlock(&table->IdMutex);
+         if (done)
+            break;
+
+         u_foreach_bit(bit, mask) {
+            uint32_t id = s * ids_per_segment + i * 32 + bit;
+
+            simple_mtx_lock(&table->IdMutex);
+            bool set = util_idalloc_sparse_is_set(ids, id);
+            simple_mtx_unlock(&table->IdMutex);
+            if (set)
+               callback(*(void**)util_sparse_array_get(&table->array, id),
+                        userData);
+         }
+      }
    }
 }
 
