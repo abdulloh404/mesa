@@ -221,8 +221,6 @@ spec@arb_framebuffer_object@framebuffer-blit-levels read stencil,Fail
 spec@arb_seamless_cube_map@arb_seamless_cubemap,Fail
 spec@arb_texture_buffer_object@minmax,Fail
 spec@arb_texture_rectangle@1-1-linear-texture,Fail
-spec@arb_texture_rg@fbo-alphatest-formats,Fail
-spec@arb_texture_rg@fbo-alphatest-formats@GL_R8,Fail
 spec@arb_texture_storage@texture-storage@cube array texture,Fail
 spec@arb_transform_feedback2@change objects while paused,Fail
 spec@arb_transform_feedback2@change objects while paused (gles3),Fail
@@ -398,35 +396,12 @@ spec@arb_color_buffer_float@gl_rgba8_snorm-render-fog,Fail
 spec@arb_color_buffer_float@gl_rgba8_snorm-render-sanity,Fail
 spec@arb_color_buffer_float@gl_rgba8_snorm-render-sanity-fog,Fail
 spec@ext_framebuffer_object@fbo-blending-snorm,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_INTENSITY8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_INTENSITY_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_LUMINANCE8_ALPHA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_LUMINANCE8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_LUMINANCE_ALPHA_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_LUMINANCE_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RED_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RG8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGB8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGBA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGBA_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGB_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RG_SNORM,Fail
 
 # No F32 blend / alphatest
 spec@arb_color_buffer_float@gl_rgba32f-render,Fail
 spec@arb_color_buffer_float@gl_rgba32f-render-fog,Fail
 spec@arb_color_buffer_float@gl_rgba32f-render-sanity,Fail
 spec@arb_color_buffer_float@gl_rgba32f-render-sanity-fog,Fail
-spec@arb_texture_float@fbo-alphatest-formats,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_INTENSITY32F_ARB,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_LUMINANCE32F_ARB,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_LUMINANCE_ALPHA32F_ARB,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_RGB32F,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_RGBA32F,Fail
-spec@arb_texture_rg@fbo-alphatest-formats-float,Fail
-spec@arb_texture_rg@fbo-alphatest-formats-float@GL_R32F,Fail
-spec@arb_texture_rg@fbo-alphatest-formats-float@GL_RG32F,Fail
 
 # No linear interpolation for F32
 

@@ -407,6 +407,7 @@ fd_init_screen_caps(struct fd_screen *screen)
    caps->invalidate_buffer = true;
    caps->glsl_tess_levels_as_inputs = true;
    caps->texture_mirror_clamp_to_edge = !is_a3xx(screen);
+   caps->alpha_test = !is_a3xx(screen);
    caps->gl_spirv = true;
    caps->cl_gl_sharing = true;
    caps->fbfetch_coherent = true;
