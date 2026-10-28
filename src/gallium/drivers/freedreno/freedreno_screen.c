@@ -745,7 +745,10 @@ fd_init_screen_caps(struct fd_screen *screen)
     * MESA_SHADER_TESS_CTRL is left as default, because that mask is the
     * per-patch built-ins rather than fixed-function outputs.
     */
-   if (!is_a5xx(screen)) {
+   if (is_a3xx(screen) || is_a4xx(screen)) {
+      caps->ignored_output_varyings[MESA_SHADER_VERTEX] =
+         VARYING_BIT_POS | VARYING_BIT_PSIZ;
+   } else if (!is_a5xx(screen)) {
       caps->ignored_output_varyings[MESA_SHADER_VERTEX] =
          caps->ignored_output_varyings[MESA_SHADER_TESS_EVAL] =
             caps->ignored_output_varyings[MESA_SHADER_GEOMETRY] =
