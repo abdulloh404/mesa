@@ -845,7 +845,8 @@ panfrost_resource_try_setup(struct pipe_screen *screen,
       /* User provided modifier. */
       pres->modifier = modifier;
       pres->modifier_constant = true;
-   } else if (dev->debug & PAN_DBG_LINEAR) {
+   } else if (pres->base.bind & PIPE_BIND_LINEAR ||
+              dev->debug & PAN_DBG_LINEAR) {
       /* Linear layout. */
       pres->modifier = DRM_FORMAT_MOD_LINEAR;
       pres->modifier_constant = true;
