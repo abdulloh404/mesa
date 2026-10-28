@@ -20,41 +20,23 @@ spec@arb_tessellation_shader
 # Timeouts sometimes
 spec@ext_image_dma_buf_import@ext_image_dma_buf_import-refcount-multithread
 
-# 1.5 minutes
-spec@!opengl 1.2@tex3d-maxsize
-
-# ~1 minute
-glx@glx-multithread-texture
-spec@!opengl 1.1@draw-sync
-spec@arb_uniform_buffer_object@execution@shared-struct-array-array-array-struct
-spec@arb_uniform_buffer_object@execution@std140-struct-array-array-array-struct
-spec@glsl-1.30@execution@texelfetch fs sampler2d 1x281-501x281
-spec@glsl-1.30@execution@texelfetch fs sampler2darray 98x1x9-98x129x9
-spec@glsl-1.30@execution@texelfetch fs sampler2darray 1x129x9-98x129x9
-
 # If we let these tests run in parallel with other piglit tests, we end up
 # intermittent GL_OUT_OF_MEMORY errors in innocent tests.
 arb_texture_buffer_object@max-size
 fbo-maxsize
 max-texture-size
 copypixels-draw-sync
+spec@!opengl 1.2@tex3d-maxsize
 
 # This OOMs on its own
 spec@!opengl 1.0@gl-1.0-beginend-coverage
 
 # Hangchecks
 tex-miplevel-selection
+shaders@glsl-uniform-interstage-limits@subdivide 5- statechanges
 
 # Unsupported legacy gl features
 .*edgeflag.*
 spec@.*line.*stipple.*
 # uses edgeflags:
 shaders@point-vertex-id.*
-
-# Times out
-glx@glx-visuals-depth
-glx@glx-visuals-stencil
-shaders@glsl-uniform-interstage-limits@subdivide 5- statechanges
-spec@arb_point_parameters@arb_point_parameters-point-attenuation
-spec@glsl-1.30@execution@texelfetch fs sampler2d 281x1-281x281
-spec@ext_texture_lod_bias@lodbias
