@@ -326,7 +326,8 @@ static void amdgpu_bo_destroy_or_cache(struct radeon_winsys *rws, struct pb_buff
    assert(is_real_bo(bo)); /* slab buffers have a separate vtbl */
 
    if (bo->type >= AMDGPU_BO_REAL_REUSABLE)
-      pb_cache_add_buffer(&aws->bo_cache, &((struct amdgpu_bo_real_reusable*)bo)->cache_entry);
+      pb_cache_add_buffer(&aws->bo_cache, &((struct amdgpu_bo_real_reusable*)bo)->cache_entry, _buf->size,
+                          _buf->alignment_log2, _buf->usage);
    else
       amdgpu_bo_destroy(aws, _buf);
 }
@@ -597,7 +598,7 @@ static struct amdgpu_winsys_bo *amdgpu_create_bo(struct amdgpu_winsys *aws,
          return NULL;
 
       bo = &new_bo->b;
-      pb_cache_init_entry(&aws->bo_cache, &new_bo->cache_entry, &bo->b.base, heap);
+      pb_cache_init_entry(&aws->bo_cache, &new_bo->cache_entry, heap);
       bo->b.type = slab_backing ? AMDGPU_BO_REAL_REUSABLE_SLAB : AMDGPU_BO_REAL_REUSABLE;
    } else {
       bo = CALLOC_STRUCT(amdgpu_bo_real);
@@ -1523,6 +1524,8 @@ no_slab:
        bo = (struct amdgpu_winsys_bo*)
             pb_cache_reclaim_buffer(&aws->bo_cache, size, alignment, 0, heap);
        if (bo) {
+          pipe_reference_init(&bo->base.reference, 1);
+
           /* If the buffer is amdgpu_bo_real_reusable, but we need amdgpu_bo_real_reusable_slab,
            * keep the allocation but make the structure bigger.
            */

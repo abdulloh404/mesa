@@ -27,6 +27,7 @@
  **************************************************************************/
 
 #include "pb_cache.h"
+#include "util/u_math.h"
 #include "util/u_memory.h"
 #include "util/os_time.h"
 
@@ -53,10 +54,10 @@ time_get_ms(struct pb_cache *mgr)
    return os_time_get() / 1000 - mgr->msecs_base_time;
 }
 
-static struct pb_buffer_lean *
+static void *
 get_buffer(struct pb_cache *mgr, struct pb_cache_entry *entry)
 {
-   return (struct pb_buffer_lean*)((char*)entry - mgr->offsetof_pb_cache_entry);
+   return (char*)entry - mgr->offsetof_pb_cache_entry;
 }
 
 /**
@@ -65,16 +66,13 @@ get_buffer(struct pb_cache *mgr, struct pb_cache_entry *entry)
 static void
 destroy_buffer_locked(struct pb_cache *mgr, struct pb_cache_entry *entry)
 {
-   struct pb_buffer_lean *buf = get_buffer(mgr, entry);
-
-   assert(!pipe_is_referenced(&buf->reference));
    if (list_is_linked(&entry->head)) {
       list_del(&entry->head);
       assert(mgr->num_buffers);
       --mgr->num_buffers;
-      mgr->cache_size -= buf->size;
+      mgr->cache_size -= entry->size;
    }
-   mgr->destroy_buffer(mgr->winsys, buf);
+   mgr->destroy_buffer(mgr->winsys, get_buffer(mgr, entry));
 }
 
 /**
@@ -108,14 +106,20 @@ release_expired_buffers_locked(struct pb_cache *mgr, struct list_head *cache,
  * being released.
  */
 void
-pb_cache_add_buffer(struct pb_cache *mgr, struct pb_cache_entry *entry)
+pb_cache_add_buffer(struct pb_cache *mgr, struct pb_cache_entry *entry,
+                    uint64_t size, unsigned alignment_log2, unsigned usage)
 {
    struct list_head *cache = &mgr->buckets[entry->bucket_index];
-   struct pb_buffer_lean *buf = get_buffer(mgr, entry);
    unsigned i;
 
+   assert(alignment_log2 <= UINT8_MAX);
+   assert(usage <= UINT16_MAX);
+
+   entry->size = size;
+   entry->alignment_log2 = alignment_log2;
+   entry->usage = usage;
+
    simple_mtx_lock(&mgr->mutex);
-   assert(!pipe_is_referenced(&buf->reference));
 
    unsigned current_time_ms = time_get_ms(mgr);
 
@@ -123,8 +127,8 @@ pb_cache_add_buffer(struct pb_cache *mgr, struct pb_cache_entry *entry)
       release_expired_buffers_locked(mgr, &mgr->buckets[i], current_time_ms);
 
    /* Directly release any buffer that exceeds the limit. */
-   if (mgr->cache_size + buf->size > mgr->max_cache_size) {
-      mgr->destroy_buffer(mgr->winsys, buf);
+   if (mgr->cache_size + entry->size > mgr->max_cache_size) {
+      mgr->destroy_buffer(mgr->winsys, get_buffer(mgr, entry));
       simple_mtx_unlock(&mgr->mutex);
       return;
    }
@@ -132,7 +136,7 @@ pb_cache_add_buffer(struct pb_cache *mgr, struct pb_cache_entry *entry)
    entry->start_ms = time_get_ms(mgr);
    list_addtail(&entry->head, cache);
    ++mgr->num_buffers;
-   mgr->cache_size += buf->size;
+   mgr->cache_size += entry->size;
    simple_mtx_unlock(&mgr->mutex);
 }
 
@@ -143,33 +147,33 @@ pb_cache_add_buffer(struct pb_cache *mgr, struct pb_cache_entry *entry)
  */
 static int
 pb_cache_is_buffer_compat(struct pb_cache *mgr, struct pb_cache_entry *entry,
-                          pb_size size, unsigned alignment, unsigned usage)
+                          uint64_t size, unsigned alignment, unsigned usage)
 {
-   struct pb_buffer_lean *buf = get_buffer(mgr, entry);
+   const unsigned entry_alignment = 1u << entry->alignment_log2;
 
-   if (!pb_check_usage(usage, buf->usage))
+   if ((usage & entry->usage) != usage)
       return 0;
 
    /* be lenient with size */
-   if (buf->size < size ||
-       buf->size > (unsigned) (mgr->size_factor * size))
+   if (entry->size < size ||
+       entry->size > (unsigned) (mgr->size_factor * size))
       return 0;
 
    if (usage & mgr->bypass_usage)
       return 0;
 
-   if (!pb_check_alignment(alignment, 1u << buf->alignment_log2))
+   if (alignment && (alignment > entry_alignment || entry_alignment % alignment != 0))
       return 0;
 
-   return mgr->can_reclaim(mgr->winsys, buf) ? 1 : -1;
+   return mgr->can_reclaim(mgr->winsys, get_buffer(mgr, entry)) ? 1 : -1;
 }
 
 /**
  * Find a compatible buffer in the cache, return it, and remove it
- * from the cache.
+ * from the cache. The caller must set the buffer's reference count to 1.
  */
-struct pb_buffer_lean *
-pb_cache_reclaim_buffer(struct pb_cache *mgr, pb_size size,
+void *
+pb_cache_reclaim_buffer(struct pb_cache *mgr, uint64_t size,
                         unsigned alignment, unsigned usage,
                         unsigned bucket_index)
 {
@@ -229,15 +233,11 @@ pb_cache_reclaim_buffer(struct pb_cache *mgr, pb_size size,
 
    /* found a compatible buffer, return it */
    if (entry) {
-      struct pb_buffer_lean *buf = get_buffer(mgr, entry);
-
-      mgr->cache_size -= buf->size;
+      mgr->cache_size -= entry->size;
       list_del(&entry->head);
       --mgr->num_buffers;
       simple_mtx_unlock(&mgr->mutex);
-      /* Increase refcount */
-      pipe_reference_init(&buf->reference, 1);
-      return buf;
+      return get_buffer(mgr, entry);
    }
 
    simple_mtx_unlock(&mgr->mutex);
@@ -275,9 +275,10 @@ pb_cache_release_all_buffers(struct pb_cache *mgr)
 
 void
 pb_cache_init_entry(struct pb_cache *mgr, struct pb_cache_entry *entry,
-                    struct pb_buffer_lean *buf, unsigned bucket_index)
+                    unsigned bucket_index)
 {
    assert(bucket_index < mgr->num_heaps);
+   assert(bucket_index <= UINT8_MAX);
 
    memset(entry, 0, sizeof(*entry));
    entry->bucket_index = bucket_index;
@@ -307,8 +308,8 @@ pb_cache_init(struct pb_cache *mgr, unsigned num_heaps,
               unsigned usecs, float size_factor,
               unsigned bypass_usage, uint64_t maximum_cache_size,
               unsigned offsetof_pb_cache_entry, void *winsys,
-              void (*destroy_buffer)(void *winsys, struct pb_buffer_lean *buf),
-              bool (*can_reclaim)(void *winsys, struct pb_buffer_lean *buf))
+              void (*destroy_buffer)(void *winsys, void *buf),
+              bool (*can_reclaim)(void *winsys, void *buf))
 {
    unsigned i;
 

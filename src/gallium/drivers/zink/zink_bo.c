@@ -232,7 +232,8 @@ bo_destroy_or_cache(struct zink_screen *screen, struct zink_bo *bo)
    bo->writes.u = NULL;
 
    if (bo->u.real.use_reusable_pool && p_atomic_read_relaxed(&screen->base.num_contexts))
-      pb_cache_add_buffer(&screen->pb.bo_cache, bo->cache_entry);
+      pb_cache_add_buffer(&screen->pb.bo_cache, bo->cache_entry, bo->base.size, bo->base.alignment_log2,
+                          bo->base.usage);
    else
       bo_destroy(screen, bo);
 }
@@ -308,7 +309,7 @@ bo_create_internal(struct zink_screen *screen,
 
    if (init_pb_cache) {
       bo->u.real.use_reusable_pool = true;
-      pb_cache_init_entry(&screen->pb.bo_cache, bo->cache_entry, &bo->base, mem_type_idx);
+      pb_cache_init_entry(&screen->pb.bo_cache, bo->cache_entry, mem_type_idx);
    } else {
 #ifdef ZINK_USE_DMABUF
       list_inithead(&bo->u.real.exports);
@@ -667,6 +668,7 @@ no_slab:
             pb_cache_reclaim_buffer(&screen->pb.bo_cache, size, alignment, 0, mem_type_idx);
        assert(!bo || bo->base.placement == mem_type_idx);
        if (bo) {
+          pipe_reference_init(&bo->base.reference, 1);
           memset(&bo->reads, 0, sizeof(bo->reads));
           memset(&bo->writes, 0, sizeof(bo->writes));
 

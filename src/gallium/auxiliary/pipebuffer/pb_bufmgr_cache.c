@@ -94,7 +94,7 @@ pb_cache_manager_remove_buffer(struct pb_buffer *pb_buf)
  * Actually destroy the buffer.
  */
 static void
-_pb_cache_buffer_destroy(void *winsys, struct pb_buffer_lean *pb_buf)
+_pb_cache_buffer_destroy(void *winsys, void *pb_buf)
 {
    struct pb_cache_buffer *buf = pb_cache_buffer((struct pb_buffer*)pb_buf);
 
@@ -116,7 +116,8 @@ pb_cache_buffer_destroy(void *winsys, struct pb_buffer *_buf)
       return;
    }
 
-   pb_cache_add_buffer(&mgr->cache, &buf->cache_entry);
+   pb_cache_add_buffer(&mgr->cache, &buf->cache_entry, buf->base.base.size, buf->base.base.alignment_log2,
+                       buf->base.base.usage);
 }
 
 
@@ -178,7 +179,7 @@ pb_cache_buffer_vtbl = {
 
 
 static bool
-pb_cache_can_reclaim_buffer(void *winsys, struct pb_buffer_lean *_buf)
+pb_cache_can_reclaim_buffer(void *winsys, void *_buf)
 {
    struct pb_cache_buffer *buf = pb_cache_buffer((struct pb_buffer*)_buf);
 
@@ -212,8 +213,10 @@ pb_cache_manager_create_buffer(struct pb_manager *_mgr,
    buf = (struct pb_cache_buffer *)
          pb_cache_reclaim_buffer(&mgr->cache, aligned_size, desc->alignment,
                                  desc->usage, 0);
-   if (buf)
+   if (buf) {
+      pipe_reference_init(&buf->base.base.reference, 1);
       return &buf->base;
+   }
 
    /* create a new one */
    buf = CALLOC_STRUCT(pb_cache_buffer);
@@ -244,7 +247,7 @@ pb_cache_manager_create_buffer(struct pb_manager *_mgr,
    
    buf->base.vtbl = &pb_cache_buffer_vtbl;
    buf->mgr = mgr;
-   pb_cache_init_entry(&mgr->cache, &buf->cache_entry, &buf->base.base, 0);
+   pb_cache_init_entry(&mgr->cache, &buf->cache_entry, 0);
    
    return &buf->base;
 }

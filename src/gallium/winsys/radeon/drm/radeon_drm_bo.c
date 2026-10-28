@@ -463,7 +463,7 @@ static void radeon_bo_destroy_or_cache(void *winsys, struct pb_buffer_lean *_buf
    assert(bo->handle && "must not be called for slab entries");
 
    if (bo->u.real.use_reusable_pool)
-      pb_cache_add_buffer(&rws->bo_cache, &bo->u.real.cache_entry);
+      pb_cache_add_buffer(&rws->bo_cache, &bo->u.real.cache_entry, _buf->size, _buf->alignment_log2, _buf->usage);
    else
       radeon_bo_destroy(NULL, _buf);
 }
@@ -711,8 +711,7 @@ static struct radeon_bo *radeon_create_bo(struct radeon_drm_winsys *rws,
    (void) mtx_init(&bo->u.real.map_mutex, mtx_plain);
 
    if (heap >= 0) {
-      pb_cache_init_entry(&rws->bo_cache, &bo->u.real.cache_entry, &bo->base,
-                          heap);
+      pb_cache_init_entry(&rws->bo_cache, &bo->u.real.cache_entry, heap);
    }
 
    if (rws->info.r600_has_virtual_memory) {
@@ -1090,8 +1089,10 @@ radeon_winsys_bo_create(struct radeon_winsys *rws,
 
       bo = radeon_bo((struct pb_buffer_lean*)pb_cache_reclaim_buffer(&ws->bo_cache, size,
                                                                 alignment, 0, heap));
-      if (bo)
+      if (bo) {
+         pipe_reference_init(&bo->base.reference, 1);
          return &bo->base;
+      }
    }
 
    bo = radeon_create_bo(ws, size, alignment, domain, flags, heap);
