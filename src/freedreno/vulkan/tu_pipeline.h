@@ -334,4 +334,37 @@ tu_fill_render_pass_state(struct vk_render_pass_state *rp,
                           const struct tu_render_pass *pass,
                           const struct tu_subpass *subpass);
 
+/*
+ * Derives the 32-byte cache key of one shader stage by hashing the pipeline
+ * BLAKE3 hash together with the stage. Shader compilation and the cache lookups
+ * both use this helper, so they always compute the same key.
+ */
+static inline void
+tu_pipeline_stage_key(const unsigned char *pipeline_blake3,
+                      mesa_shader_stage stage,
+                      unsigned char *stage_key)
+{
+   struct mesa_blake3 ctx;
+   _mesa_blake3_init(&ctx);
+   _mesa_blake3_update(&ctx, pipeline_blake3, BLAKE3_KEY_LEN);
+   _mesa_blake3_update(&ctx, &stage, sizeof(stage));
+   _mesa_blake3_final(&ctx, stage_key);
+}
+
+/*
+ * Same as tu_pipeline_stage_key(), for the NIR that graphics pipeline libraries
+ * keep for link-time optimization, with the tag 'N' in place of the stage.
+ */
+static inline void
+tu_pipeline_nir_key(const unsigned char *pipeline_blake3,
+                    unsigned char *nir_key)
+{
+   struct mesa_blake3 ctx;
+   _mesa_blake3_init(&ctx);
+   _mesa_blake3_update(&ctx, pipeline_blake3, BLAKE3_KEY_LEN);
+   const char nir_tag = 'N';
+   _mesa_blake3_update(&ctx, &nir_tag, 1);
+   _mesa_blake3_final(&ctx, nir_key);
+}
+
 #endif /* TU_PIPELINE_H */

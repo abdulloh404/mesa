@@ -1963,24 +1963,22 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
    tu_hash_shaders(pipeline_blake3, builder->create_flags, stage_infos, nir,
                    &builder->layout, keys, builder->state);
 
-   unsigned char nir_blake3[BLAKE3_KEY_LEN + 1];
-   memcpy(nir_blake3, pipeline_blake3, sizeof(pipeline_blake3));
-   nir_blake3[BLAKE3_KEY_LEN] = 'N';
+   unsigned char nir_blake3[BLAKE3_KEY_LEN];
+   tu_pipeline_nir_key(pipeline_blake3, nir_blake3);
 
    if (!executable_info) {
       cache_hit = true;
       bool application_cache_hit = true;
 
-      unsigned char shader_blake3[BLAKE3_KEY_LEN + 1];
-      memcpy(shader_blake3, pipeline_blake3, sizeof(pipeline_blake3));
+      unsigned char shader_blake3[BLAKE3_KEY_LEN];
 
       for (mesa_shader_stage stage = MESA_SHADER_VERTEX; stage < ARRAY_SIZE(nir);
            stage = static_cast<mesa_shader_stage>(stage + 1)) {
          if (stage_infos[stage] || nir[stage]) {
             bool shader_application_cache_hit;
-            shader_blake3[BLAKE3_KEY_LEN] = static_cast<unsigned char>(stage);
+            tu_pipeline_stage_key(pipeline_blake3, stage, shader_blake3);
             shaders[stage] =
-               tu_pipeline_cache_lookup(builder->cache, &shader_blake3,
+               tu_pipeline_cache_lookup(builder->cache, shader_blake3,
                                         sizeof(shader_blake3),
                                         &shader_application_cache_hit);
             if (!shaders[stage]) {
@@ -2000,7 +1998,7 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
            VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT)) {
          bool nir_application_cache_hit = false;
          nir_shaders =
-            tu_nir_cache_lookup(builder->cache, &nir_blake3,
+            tu_nir_cache_lookup(builder->cache, nir_blake3,
                                 sizeof(nir_blake3),
                                 &nir_application_cache_hit);
 

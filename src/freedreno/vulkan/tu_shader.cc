@@ -4061,9 +4061,8 @@ tu_compile_shaders(struct tu_device *device,
 
       int64_t stage_start = os_time_get_nano();
 
-      unsigned char shader_blake3[BLAKE3_KEY_LEN + 1];
-      memcpy(shader_blake3, pipeline_blake3, BLAKE3_KEY_LEN);
-      shader_blake3[BLAKE3_KEY_LEN] = static_cast<unsigned char>(stage);
+      unsigned char shader_blake3[BLAKE3_KEY_LEN];
+      tu_pipeline_stage_key(pipeline_blake3, stage, shader_blake3);
 
       result = tu_shader_create(device,
                                 &shaders[stage], nir[stage], &keys[stage],
