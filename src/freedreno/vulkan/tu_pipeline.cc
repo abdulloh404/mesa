@@ -1741,32 +1741,13 @@ tu_nir_cache_insert(struct vk_pipeline_cache *cache,
    return container_of(object, struct tu_nir_shaders, base);
 }
 
-static VkResult
-tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
-                                    struct tu_pipeline *pipeline)
+static bool
+tu_pipeline_builder_prepare_shader_stages(
+   struct tu_pipeline_builder *builder,
+   const VkPipelineShaderStageCreateInfo *stage_infos[MESA_SHADER_STAGES],
+   nir_shader *nir[MESA_SHADER_STAGES],
+   struct tu_shader_key keys[MESA_SHADER_STAGES])
 {
-   VkResult result = VK_SUCCESS;
-   const VkPipelineShaderStageCreateInfo *stage_infos[MESA_SHADER_STAGES] = {
-      NULL
-   };
-   VkPipelineCreationFeedback pipeline_feedback = {
-      .flags = VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT,
-   };
-   VkPipelineCreationFeedback stage_feedbacks[MESA_SHADER_STAGES] = { 0 };
-
-   const bool executable_info =
-      builder->create_flags &
-      VK_PIPELINE_CREATE_2_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
-
-   bool retain_nir =
-      builder->create_flags &
-      VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT;
-
-   int64_t pipeline_start = os_time_get_nano();
-
-   const VkPipelineCreationFeedbackCreateInfo *creation_feedback =
-      vk_find_struct_const(builder->create_info->pNext, PIPELINE_CREATION_FEEDBACK_CREATE_INFO);
-
    bool must_compile = false;
    for (uint32_t i = 0; i < builder->create_info->stageCount; i++) {
       if (!(builder->active_stages & builder->create_info->pStages[i].stage))
@@ -1778,16 +1759,8 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
       must_compile = true;
    }
 
-   /* Forward declare everything due to the goto usage */
-   nir_shader *nir[ARRAY_SIZE(stage_infos)] = { NULL };
-   struct tu_shader *shaders[ARRAY_SIZE(stage_infos)] = { NULL };
-   nir_shader *post_link_nir[ARRAY_SIZE(nir)] = { NULL };
-   char *nir_initial_disasm[ARRAY_SIZE(stage_infos)] = { NULL };
-   bool cache_hit = false;
-
-   struct tu_shader_key keys[ARRAY_SIZE(stage_infos)] = { };
    for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
-        stage < ARRAY_SIZE(keys); stage = static_cast<mesa_shader_stage>(stage + 1)) {
+        stage < MESA_SHADER_STAGES; stage = static_cast<mesa_shader_stage>(stage + 1)) {
       keys[stage].version =
          builder->device->instance->drirc.misc.override_graphics_shader_version;
 
@@ -1893,9 +1866,8 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
       }
    }
 
-   struct tu_nir_shaders *nir_shaders = NULL;
    if (!must_compile)
-      goto done;
+      return false;
 
    if (builder->state &
        VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT) {
@@ -1958,6 +1930,47 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
       keys[MESA_SHADER_FRAGMENT].force_sample_interp =
          !builder->rasterizer_discard && msaa_info && msaa_info->sampleShadingEnable;
    }
+
+   return true;
+}
+
+static VkResult
+tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
+                                    struct tu_pipeline *pipeline)
+{
+   VkResult result = VK_SUCCESS;
+   const VkPipelineShaderStageCreateInfo *stage_infos[MESA_SHADER_STAGES] = {
+      NULL
+   };
+   VkPipelineCreationFeedback pipeline_feedback = {
+      .flags = VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT,
+   };
+   VkPipelineCreationFeedback stage_feedbacks[MESA_SHADER_STAGES] = { 0 };
+
+   const bool executable_info =
+      builder->create_flags &
+      VK_PIPELINE_CREATE_2_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
+
+   bool retain_nir =
+      builder->create_flags &
+      VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT;
+
+   int64_t pipeline_start = os_time_get_nano();
+
+   const VkPipelineCreationFeedbackCreateInfo *creation_feedback =
+      vk_find_struct_const(builder->create_info->pNext, PIPELINE_CREATION_FEEDBACK_CREATE_INFO);
+
+   /* Forward declare everything due to the goto usage */
+   nir_shader *nir[ARRAY_SIZE(stage_infos)] = { NULL };
+   struct tu_shader *shaders[ARRAY_SIZE(stage_infos)] = { NULL };
+   nir_shader *post_link_nir[ARRAY_SIZE(nir)] = { NULL };
+   char *nir_initial_disasm[ARRAY_SIZE(stage_infos)] = { NULL };
+   bool cache_hit = false;
+   struct tu_shader_key keys[ARRAY_SIZE(stage_infos)] = { };
+   struct tu_nir_shaders *nir_shaders = NULL;
+
+   if (!tu_pipeline_builder_prepare_shader_stages(builder, stage_infos, nir, keys))
+      goto done;
 
    unsigned char pipeline_blake3[BLAKE3_KEY_LEN];
    tu_hash_shaders(pipeline_blake3, builder->create_flags, stage_infos, nir,
@@ -4965,6 +4978,31 @@ tu_CreateGraphicsPipelines(VkDevice device,
 }
 TU_GENX(tu_CreateGraphicsPipelines);
 
+static void
+tu_compute_init_shader_key(struct tu_device *dev,
+                           const VkComputePipelineCreateInfo *pCreateInfo,
+                           struct tu_shader_key *key)
+{
+   const VkPipelineShaderStageCreateInfo *stage_info = &pCreateInfo->stage;
+   key->version = dev->instance->drirc.misc.override_compute_shader_version;
+   bool allow_varying_subgroup_size =
+      (stage_info->flags &
+       VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT_EXT);
+   bool require_full_subgroups =
+      stage_info->flags &
+      VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT_EXT;
+   const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *subgroup_info =
+      vk_find_struct_const(stage_info,
+                           PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO);
+   tu_shader_key_subgroup_size(key, allow_varying_subgroup_size,
+                               require_full_subgroups, subgroup_info,
+                               dev);
+
+   struct vk_pipeline_robustness_state rs;
+   vk_pipeline_robustness_state_fill(&dev->vk.robustness_state, &rs, pCreateInfo->pNext, stage_info->pNext);
+   tu_shader_key_robustness(key, &rs);
+}
+
 template <chip CHIP>
 static VkResult
 tu_compute_pipeline_create(VkDevice device,
@@ -5007,23 +5045,7 @@ tu_compute_pipeline_create(VkDevice device,
    pipeline->base.active_stages = VK_SHADER_STAGE_COMPUTE_BIT;
 
    struct tu_shader_key key = { };
-   key.version = dev->instance->drirc.misc.override_compute_shader_version;
-   bool allow_varying_subgroup_size =
-      (stage_info->flags &
-       VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT_EXT);
-   bool require_full_subgroups =
-      stage_info->flags &
-      VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT_EXT;
-   const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *subgroup_info =
-      vk_find_struct_const(stage_info,
-                           PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO);
-   tu_shader_key_subgroup_size(&key, allow_varying_subgroup_size,
-                               require_full_subgroups, subgroup_info,
-                               dev);
-
-   struct vk_pipeline_robustness_state rs;
-   vk_pipeline_robustness_state_fill(&dev->vk.robustness_state, &rs, pCreateInfo->pNext, stage_info->pNext);
-   tu_shader_key_robustness(&key, &rs);
+   tu_compute_init_shader_key(dev, pCreateInfo, &key);
 
    void *pipeline_mem_ctx = ralloc_context(NULL);
 
