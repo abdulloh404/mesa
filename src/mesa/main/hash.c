@@ -53,6 +53,7 @@ _mesa_InitHashTable(struct _mesa_HashTable *table)
    /* Mark ID = 0 as used, so that we don't return it. */
    util_idalloc_sparse_reserve(&table->id_alloc, 0);
    simple_mtx_init(&table->Mutex, mtx_plain);
+   simple_mtx_init(&table->IdMutex, mtx_plain);
 }
 
 /**
@@ -84,6 +85,7 @@ _mesa_DeinitHashTable(struct _mesa_HashTable *table,
    util_idalloc_sparse_fini(&table->id_alloc);
    util_sparse_array_finish(&table->array);
    simple_mtx_destroy(&table->Mutex);
+   simple_mtx_destroy(&table->IdMutex);
 }
 
 /**
@@ -101,9 +103,16 @@ void
 _mesa_HashInsertLocked(struct _mesa_HashTable *table, GLuint key, void *data)
 {
    assert(key);
-   *(void**)util_sparse_array_get(&table->array, key) = data;
 
+   /* Reserve the id before writing the entry. A concurrent id allocation that
+    * writes a placeholder entry could otherwise take the id in between and
+    * overwrite the new entry.
+    */
+   simple_mtx_lock(&table->IdMutex);
    util_idalloc_sparse_reserve(&table->id_alloc, key);
+   simple_mtx_unlock(&table->IdMutex);
+
+   *(void**)util_sparse_array_get(&table->array, key) = data;
 }
 
 /**
@@ -137,7 +146,9 @@ _mesa_HashRemoveLocked(struct _mesa_HashTable *table, GLuint key)
    assert(key);
    *(void**)util_sparse_array_get(&table->array, key) = NULL;
 
+   simple_mtx_lock(&table->IdMutex);
    util_idalloc_sparse_free(&table->id_alloc, key);
+   simple_mtx_unlock(&table->IdMutex);
 }
 
 void
@@ -188,14 +199,20 @@ _mesa_HashWalk(struct _mesa_HashTable *table,
 GLuint
 _mesa_HashFindFreeKeyBlock(struct _mesa_HashTable *table, GLuint numKeys)
 {
-   return util_idalloc_sparse_alloc_range(&table->id_alloc, numKeys);
+   simple_mtx_lock(&table->IdMutex);
+   GLuint first = util_idalloc_sparse_alloc_range(&table->id_alloc, numKeys);
+   simple_mtx_unlock(&table->IdMutex);
+
+   return first;
 }
 
 bool
 _mesa_HashFindFreeKeys(struct _mesa_HashTable *table, GLuint* keys, GLuint numKeys)
 {
+   simple_mtx_lock(&table->IdMutex);
    for (int i = 0; i < numKeys; i++)
       keys[i] = util_idalloc_sparse_alloc(&table->id_alloc);
+   simple_mtx_unlock(&table->IdMutex);
 
    return true;
 }

@@ -48,6 +48,10 @@ struct _mesa_HashTable {
    struct util_sparse_array array;
    struct util_idalloc_sparse id_alloc;
    simple_mtx_t Mutex;
+   /* Protects id_alloc alone, so that ids can be allocated without waiting
+    * for the users of Mutex (glthread holds it for a whole batch).
+    */
+   simple_mtx_t IdMutex;
 };
 
 void
