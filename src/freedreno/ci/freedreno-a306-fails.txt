@@ -412,22 +412,6 @@ spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGBA8_SNORM,Fail
 spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGBA_SNORM,Fail
 spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGB_SNORM,Fail
 spec@ext_texture_snorm@fbo-alphatest-formats@GL_RG_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_ALPHA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_ALPHA_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_INTENSITY8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_INTENSITY_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_LUMINANCE8_ALPHA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_LUMINANCE8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_LUMINANCE_ALPHA_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_LUMINANCE_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RED_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RG8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RGB8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RGBA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RGBA_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RGB_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RG_SNORM,Fail
 
 # No F32 blend / alphatest
 spec@arb_color_buffer_float@gl_rgba32f-render,Fail
@@ -440,19 +424,9 @@ spec@arb_texture_float@fbo-alphatest-formats@GL_LUMINANCE32F_ARB,Fail
 spec@arb_texture_float@fbo-alphatest-formats@GL_LUMINANCE_ALPHA32F_ARB,Fail
 spec@arb_texture_float@fbo-alphatest-formats@GL_RGB32F,Fail
 spec@arb_texture_float@fbo-alphatest-formats@GL_RGBA32F,Fail
-spec@arb_texture_float@fbo-blending-formats,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_ALPHA32F_ARB,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_INTENSITY32F_ARB,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_LUMINANCE32F_ARB,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_LUMINANCE_ALPHA32F_ARB,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_RGB32F,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_RGBA32F,Fail
 spec@arb_texture_rg@fbo-alphatest-formats-float,Fail
 spec@arb_texture_rg@fbo-alphatest-formats-float@GL_R32F,Fail
 spec@arb_texture_rg@fbo-alphatest-formats-float@GL_RG32F,Fail
-spec@arb_texture_rg@fbo-blending-formats-float,Fail
-spec@arb_texture_rg@fbo-blending-formats-float@GL_R32F,Fail
-spec@arb_texture_rg@fbo-blending-formats-float@GL_RG32F,Fail
 
 # No linear interpolation for F32
 

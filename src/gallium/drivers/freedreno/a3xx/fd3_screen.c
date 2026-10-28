@@ -52,7 +52,10 @@ fd3_screen_is_format_supported(struct pipe_screen *pscreen,
        (fd3_pipe2tex(format) != TFMT_NONE)) {
       retval |= usage & (PIPE_BIND_RENDER_TARGET | PIPE_BIND_DISPLAY_TARGET |
                          PIPE_BIND_SCANOUT | PIPE_BIND_SHARED);
-      if (!util_format_is_pure_integer(format))
+      if (!util_format_is_pure_integer(format) &&
+          !util_format_is_snorm(format) &&
+          !(util_format_is_float(format) &&
+            util_format_get_max_channel_size(format) == 32))
          retval |= usage & PIPE_BIND_BLENDABLE;
    }
 
