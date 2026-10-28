@@ -88,7 +88,9 @@ dEQP-GLES3.functional.shaders.derivate.fwidth.nicest.fbo_float.vec4_highp,Fail
 dEQP-GLES3.functional.state_query.rbo.renderbuffer_component_size_color,Fail
 dEQP-GLES3.functional.texture.mipmap.cube.max_level.linear_nearest,Fail
 
+glx@glx_arb_sync_control@waitformsc,Fail
 shaders@glsl-predication-on-large-array,Fail
+spec@arb_map_buffer_alignment@arb_map_buffer_alignment-map-invalidate-range,Fail
 spec@arb_shading_language_packing@execution@built-in-functions@fs-packunorm2x16,Fail
 spec@arb_shading_language_packing@execution@built-in-functions@fs-packunorm4x8,Fail
 spec@arb_shading_language_packing@execution@built-in-functions@fs-unpacksnorm4x8,Fail
@@ -221,7 +223,6 @@ spec@arb_framebuffer_object@framebuffer-blit-levels read stencil,Fail
 spec@arb_seamless_cube_map@arb_seamless_cubemap,Fail
 spec@arb_texture_buffer_object@minmax,Fail
 spec@arb_texture_rectangle@1-1-linear-texture,Fail
-spec@arb_texture_storage@texture-storage@cube array texture,Fail
 spec@arb_transform_feedback2@change objects while paused,Fail
 spec@arb_transform_feedback2@change objects while paused (gles3),Fail
 spec@arb_transform_feedback3@gl_nextbuffer-gl_nextbuffer,Fail
