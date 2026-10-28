@@ -44,8 +44,6 @@ spec@!opengl 1.0@gl-1.0-beginend-coverage
 
 # Hangchecks
 tex-miplevel-selection
-spec@arb_direct_state_access@transformfeedback-bufferrange
-spec@arb_direct_state_access@transformfeedback-bufferbase
 
 # Unsupported legacy gl features
 .*edgeflag.*
@@ -60,4 +58,3 @@ shaders@glsl-uniform-interstage-limits@subdivide 5- statechanges
 spec@arb_point_parameters@arb_point_parameters-point-attenuation
 spec@glsl-1.30@execution@texelfetch fs sampler2d 281x1-281x281
 spec@ext_texture_lod_bias@lodbias
-

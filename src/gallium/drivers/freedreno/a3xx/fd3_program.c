@@ -138,6 +138,8 @@ fd3_program_emit(struct fd_ringbuffer *ring, struct fd3_emit *emit, int nr,
    constmode = ((vp->constlen + fp->constlen) > 256) ? 1 : 0;
 
    pos_regid = ir3_find_output_regid(vp, VARYING_SLOT_POS);
+   if (pos_regid == regid(63, 0))
+      pos_regid = regid(0, 0);
    posz_regid = ir3_find_output_regid(fp, FRAG_RESULT_DEPTH);
    psize_regid = ir3_find_output_regid(vp, VARYING_SLOT_PSIZ);
    if (fp->color0_mrt) {
