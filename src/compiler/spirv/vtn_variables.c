@@ -1088,7 +1088,12 @@ vtn_get_builtin_location(struct vtn_builder *b,
       set_mode_system_value(b, mode);
       break;
    case SpvBuiltInSubgroupSize:
-   /* TODO once we support non uniform work groups we have to fix this */
+      if (b->options->environment == NIR_SPIRV_OPENCL)
+         *location = SYSTEM_VALUE_SUBGROUP_NUM_INVOCATIONS;
+      else
+         *location = SYSTEM_VALUE_SUBGROUP_SIZE;
+      set_mode_system_value(b, mode);
+      break;
    case SpvBuiltInSubgroupMaxSize:
       *location = SYSTEM_VALUE_SUBGROUP_SIZE;
       set_mode_system_value(b, mode);
