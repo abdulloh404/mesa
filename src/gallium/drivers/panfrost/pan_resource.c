@@ -1315,7 +1315,7 @@ pan_alloc_staging(struct panfrost_context *ctx, struct panfrost_resource *rsc,
       tmpl.depth0 = box->depth;
    }
    tmpl.last_level = 0;
-   tmpl.bind |= PIPE_BIND_LINEAR;
+   tmpl.usage = PIPE_USAGE_STAGING;
    tmpl.bind &= ~PAN_BIND_SHARED_MASK;
    tmpl.compression_rate = PIPE_COMPRESSION_FIXED_RATE_NONE;
 
