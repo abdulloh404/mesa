@@ -1211,8 +1211,12 @@ allocate_bo(struct zink_screen *screen, const struct pipe_resource *templ,
       mai.pNext = &ded_alloc_info;
    }
 
+   bool export_memory = ((templ->bind & ZINK_BIND_VIDEO) && templ->target != PIPE_BUFFER) ||
+                        ((templ->bind & PIPE_BIND_SHARED) && alloc_info->shared) ||
+                        (templ->bind & ZINK_BIND_DMABUF);
+
    VkExportMemoryAllocateInfo emai;
-   if (((templ->bind & ZINK_BIND_VIDEO) && templ->target != PIPE_BUFFER) || ((templ->bind & PIPE_BIND_SHARED) && alloc_info->shared) || (templ->bind & ZINK_BIND_DMABUF)) {
+   if (export_memory) {
       emai.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
       emai.handleTypes = alloc_info->export_types;
 
