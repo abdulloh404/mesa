@@ -2504,6 +2504,7 @@ nir_intrinsic_from_system_value(gl_system_value val)
    case SYSTEM_VALUE_AMPLIFICATION_ID_KK:
       return nir_intrinsic_load_amplification_id_kk;
    case SYSTEM_VALUE_SUBGROUP_SIZE:
+   case SYSTEM_VALUE_SUBGROUP_NUM_INVOCATIONS:
       return nir_intrinsic_load_subgroup_size;
    case SYSTEM_VALUE_SUBGROUP_INVOCATION:
       return nir_intrinsic_load_subgroup_invocation;
