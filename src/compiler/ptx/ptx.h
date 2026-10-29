@@ -10,6 +10,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "compiler/nir/nir_defines.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -48,6 +50,23 @@ bool ptx_entry_max_threads(const struct ptx_module *mod, unsigned entry, uint32_
 size_t ptx_module_data_size(const struct ptx_module *mod);
 void ptx_module_write_data(const struct ptx_module *mod, void *dst);
 
+enum ptx_hw_feature {
+   PTX_HW_DOT4_8BIT = 1u << 0,
+   PTX_HW_DOT2_16BIT = 1u << 1,
+   PTX_HW_PACKED_FP16 = 1u << 2,
+   PTX_HW_FP8 = 1u << 3,
+   PTX_HW_FLOAT_ATOMICS = 1u << 4,
+};
+
+struct ptx_to_nir_options {
+   uint32_t hw_features;
+   unsigned subgroup_size;
+   /* Shared memory requested at launch, placed after the kernel's static allocation. */
+   unsigned dynamic_shared_bytes;
+   /* Stop after instruction emission to only check that the entry is supported. */
+   bool probe;
+};
+
 enum ptx_debug_flags {
    PTX_DEBUG_PTX = 1 << 0,
    PTX_DEBUG_NIR = 1 << 1,
@@ -56,6 +75,11 @@ enum ptx_debug_flags {
 
 uint64_t ptx_debug_flags(void);
 
+uint32_t ptx_hw_features_from_string(const char *str);
+const char *ptx_hw_feature_names(void);
+
+nir_shader *ptx_to_nir(const struct ptx_module *mod, const char *entry_point_name,
+                       const struct ptx_to_nir_options *options, const nir_shader_compiler_options *nir_options);
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,1143 @@
+/*
+ * Copyright © 2026 Mesa contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "compiler/glsl_types.h"
+#include "util/log.h"
+#include "util/ralloc.h"
+
+#include "ptx_private.h"
+
+struct local_reg {
+   nir_variable *var;
+   enum ptx_type type;
+};
+
+struct reg_key {
+   const char *name;
+   unsigned index;
+};
+
+struct address {
+   nir_def *addr;
+   int64_t base;
+};
+
+bool
+ptx_fail(struct ptx_builder *pb, const struct ptx_instr *instr, const char *fmt, ...)
+{
+   if (!pb->failed) {
+      char msg[256];
+      va_list ap;
+      va_start(ap, fmt);
+      vsnprintf(msg, sizeof(msg), fmt, ap);
+      va_end(ap);
+      if (!instr)
+         instr = pb->cur_instr;
+      if (instr)
+         mesa_loge("ptx: %u:%u: %s: %s", instr->line, instr->col, instr->opcode, msg);
+      else
+         mesa_loge("ptx: %s", msg);
+   }
+   pb->failed = true;
+   return false;
+}
+
+enum ptx_type
+ptx_instr_type(const struct ptx_instr *instr, unsigned nth)
+{
+   for (unsigned i = 0; i < instr->num_mods; i++) {
+      enum ptx_type t = ptx_type_from_name(instr->mods[i]);
+      if (t == PTX_TYPE_NONE)
+         continue;
+      if (nth == 0)
+         return t;
+      nth--;
+   }
+   return PTX_TYPE_NONE;
+}
+
+bool
+ptx_instr_has_mod(const struct ptx_instr *instr, const char *mod)
+{
+   for (unsigned i = 0; i < instr->num_mods; i++)
+      if (strcmp(instr->mods[i], mod) == 0)
+         return true;
+   return false;
+}
+
+static uint32_t
+reg_key_hash(const void *data)
+{
+   const struct reg_key *key = data;
+   return _mesa_hash_data_with_seed(key->name, strlen(key->name), key->index);
+}
+
+static bool
+reg_key_equal(const void *a, const void *b)
+{
+   const struct reg_key *ka = a, *kb = b;
+   return ka->index == kb->index && strcmp(ka->name, kb->name) == 0;
+}
+
+struct hash_table *
+ptx_reg_table_create(void *mem_ctx)
+{
+   return _mesa_hash_table_create(mem_ctx, reg_key_hash, reg_key_equal);
+}
+
+void *
+ptx_reg_table_search(struct hash_table *ht, const struct ptx_operand *reg)
+{
+   struct reg_key key = {reg->name, reg->index};
+   struct hash_entry *he = _mesa_hash_table_search(ht, &key);
+   return he ? he->data : NULL;
+}
+
+void
+ptx_reg_table_insert(struct hash_table *ht, const struct ptx_operand *reg, void *data)
+{
+   struct reg_key *key = ralloc(ht, struct reg_key);
+   key->name = reg->name;
+   key->index = reg->index;
+   _mesa_hash_table_insert(ht, key, data);
+}
+
+static const struct ptx_reg_decl *
+find_reg_decl(struct ptx_builder *pb, const struct ptx_operand *reg)
+{
+   for (unsigned i = 0; i < pb->entry->num_regs; i++) {
+      const struct ptx_reg_decl *d = &pb->entry->regs[i];
+      if (strcmp(d->prefix, reg->name) != 0)
+         continue;
+      if (d->count == 0 || reg->index < d->count)
+         return d;
+   }
+   return NULL;
+}
+
+static const glsl_type *
+reg_glsl_type(enum ptx_type type)
+{
+   if (type == PTX_TYPE_PRED)
+      return glsl_bool_type();
+   return glsl_uintN_t_type(ptx_type_bits(type));
+}
+
+static struct local_reg *
+get_reg(struct ptx_builder *pb, const struct ptx_operand *op)
+{
+   struct local_reg *reg = ptx_reg_table_search(pb->regs, op);
+   if (reg)
+      return reg;
+
+   const struct ptx_reg_decl *decl = find_reg_decl(pb, op);
+   if (!decl) {
+      ptx_fail(pb, NULL, "undeclared register %s%u", op->name, op->index);
+      return NULL;
+   }
+
+   char name[64];
+   snprintf(name, sizeof(name), "%s%u", op->name, op->index);
+   reg = rzalloc(pb->mem_ctx, struct local_reg);
+   reg->type = decl->type;
+   reg->var = nir_local_variable_create(pb->b.impl, reg_glsl_type(decl->type), name);
+   ptx_reg_table_insert(pb->regs, op, reg);
+   return reg;
+}
+
+nir_def *
+ptx_warp_lane(struct ptx_builder *pb)
+{
+   return nir_iand_imm(&pb->b, nir_load_subgroup_invocation(&pb->b), PTX_WARP_SIZE - 1);
+}
+
+nir_def *
+ptx_warp_base(struct ptx_builder *pb)
+{
+   return nir_iand_imm(&pb->b, nir_load_subgroup_invocation(&pb->b), ~(PTX_WARP_SIZE - 1));
+}
+
+static nir_def *
+load_special(struct ptx_builder *pb, const char *name)
+{
+   nir_builder *b = &pb->b;
+   const char *dot = strrchr(name, '.');
+   int comp = -1;
+   size_t base_len = strlen(name);
+   if (dot && dot[1] >= 'x' && dot[1] <= 'z' && dot[2] == '\0') {
+      comp = dot[1] - 'x';
+      base_len = dot - name;
+   }
+
+   nir_def *vec = NULL;
+   if (strncmp(name, "%tid", base_len) == 0 && base_len == 4)
+      vec = nir_load_local_invocation_id(b);
+   else if (strncmp(name, "%ntid", base_len) == 0 && base_len == 5)
+      vec = nir_load_workgroup_size(b);
+   else if (strncmp(name, "%ctaid", base_len) == 0 && base_len == 6)
+      vec = nir_load_workgroup_id(b);
+   else if (strncmp(name, "%nctaid", base_len) == 0 && base_len == 7)
+      vec = nir_load_num_workgroups(b);
+   else if (strcmp(name, "%laneid") == 0)
+      return ptx_warp_lane(pb);
+   else if (strcmp(name, "%warpsize") == 0)
+      return nir_imm_int(b, PTX_WARP_SIZE);
+
+   if (!vec) {
+      ptx_fail(pb, NULL, "unsupported special register %s", name);
+      return NULL;
+   }
+   if (comp < 0) {
+      ptx_fail(pb, NULL, "special register %s needs a component", name);
+      return NULL;
+   }
+   return nir_channel(b, vec, comp);
+}
+
+static nir_def *
+module_var_address(struct ptx_builder *pb, const struct ptx_var_decl *var, int64_t offset)
+{
+   nir_builder *b = &pb->b;
+   return nir_iadd_imm(b, nir_ptx_module_data_base(b), (int64_t)var->offset + offset);
+}
+
+/* Unsized shared arrays are the dynamic shared memory, placed after the static allocation. */
+static uint32_t
+var_offset(struct ptx_builder *pb, const struct ptx_var_decl *var)
+{
+   if (var->space == PTX_SPACE_SHARED && var->array_len == 0)
+      return ALIGN_POT(pb->entry->shared_size, MAX2(var->align, 1));
+   return var->offset;
+}
+
+static const struct ptx_var_decl *
+find_var(struct ptx_builder *pb, const char *name)
+{
+   for (unsigned i = 0; i < pb->entry->num_vars; i++)
+      if (strcmp(pb->entry->vars[i].name, name) == 0)
+         return &pb->entry->vars[i];
+   for (unsigned i = 0; i < pb->mod->num_globals; i++)
+      if (strcmp(pb->mod->globals[i].name, name) == 0)
+         return &pb->mod->globals[i];
+   return NULL;
+}
+
+static int
+find_param(struct ptx_builder *pb, const char *name)
+{
+   for (unsigned i = 0; i < pb->entry->num_params; i++)
+      if (strcmp(pb->entry->params[i].info.name, name) == 0)
+         return (int)i;
+   return -1;
+}
+
+static nir_def *
+load_imm(struct ptx_builder *pb, const struct ptx_operand *op, enum ptx_type type)
+{
+   nir_builder *b = &pb->b;
+   unsigned bits = ptx_type_bits(type);
+   if (!bits)
+      bits = op->imm.is_f64 ? 64 : 32;
+   uint64_t imm = op->imm.bits;
+   if (op->imm.is_f64 && bits == 32) {
+      double d;
+      memcpy(&d, &imm, sizeof(d));
+      float f = (float)d;
+      uint32_t u;
+      memcpy(&u, &f, sizeof(u));
+      imm = u;
+   } else if (op->imm.is_f32 && bits == 64) {
+      uint32_t u = (uint32_t)imm;
+      float f;
+      memcpy(&f, &u, sizeof(f));
+      double d = f;
+      memcpy(&imm, &d, sizeof(imm));
+   }
+   if (type == PTX_TYPE_PRED)
+      return nir_imm_bool(b, imm != 0);
+   return nir_imm_intN_t(b, imm, bits);
+}
+
+static nir_def *
+load_ident(struct ptx_builder *pb, const struct ptx_operand *op, enum ptx_type type)
+{
+   nir_builder *b = &pb->b;
+   unsigned bits = ptx_type_bits(type);
+   if (strcmp(op->name, "WARP_SZ") == 0)
+      return nir_imm_intN_t(b, PTX_WARP_SIZE, bits ? bits : 32);
+   int param = find_param(pb, op->name);
+   if (param >= 0)
+      return nir_imm_intN_t(b, pb->entry->params[param].info.offset, bits ? bits : 64);
+   const struct ptx_var_decl *var = find_var(pb, op->name);
+   if (!var) {
+      ptx_fail(pb, NULL, "unknown identifier %s", op->name);
+      return NULL;
+   }
+   if (var->space == PTX_SPACE_GLOBAL) {
+      nir_def *def = module_var_address(pb, var, 0);
+      return bits && bits != 64 ? nir_u2uN(b, def, bits) : def;
+   }
+   return nir_imm_intN_t(b, var_offset(pb, var), bits ? bits : 32);
+}
+
+nir_def *
+ptx_load_operand(struct ptx_builder *pb, const struct ptx_operand *op, enum ptx_type type)
+{
+   nir_builder *b = &pb->b;
+   nir_def *def = NULL;
+
+   switch (op->kind) {
+   case PTX_OPERAND_REG: {
+      struct local_reg *reg = get_reg(pb, op);
+      if (!reg)
+         return NULL;
+      def = nir_load_var(b, reg->var);
+      break;
+   }
+   case PTX_OPERAND_IMM:
+      def = load_imm(pb, op, type);
+      break;
+   case PTX_OPERAND_SPECIAL:
+      def = load_special(pb, op->name);
+      break;
+   case PTX_OPERAND_IDENT:
+      def = load_ident(pb, op, type);
+      break;
+   case PTX_OPERAND_VEC: {
+      nir_def *elems[NIR_MAX_VEC_COMPONENTS];
+      if (op->vec.num > NIR_MAX_VEC_COMPONENTS) {
+         ptx_fail(pb, NULL, "vector operand too wide");
+         return NULL;
+      }
+      for (unsigned i = 0; i < op->vec.num; i++) {
+         elems[i] = ptx_load_operand(pb, &op->vec.elems[i], type);
+         if (!elems[i])
+            return NULL;
+      }
+      def = nir_vec(b, elems, op->vec.num);
+      break;
+   }
+   default:
+      ptx_fail(pb, NULL, "unsupported operand kind");
+      return NULL;
+   }
+
+   if (def && op->negate) {
+      if (type == PTX_TYPE_PRED || def->bit_size == 1)
+         def = nir_inot(b, def);
+      else
+         def = ptx_type_is_float(type) ? nir_fneg(b, def) : nir_ineg(b, def);
+   }
+   return def;
+}
+
+static nir_def *
+load_base_reg(struct ptx_builder *pb, const struct ptx_operand *addr)
+{
+   struct ptx_operand reg = ptx_addr_base_reg(addr);
+   return ptx_load_operand(pb, &reg, PTX_TYPE_NONE);
+}
+
+void
+ptx_store_reg(struct ptx_builder *pb, const struct ptx_operand *dst, nir_def *val)
+{
+   nir_builder *b = &pb->b;
+
+   if (dst->kind == PTX_OPERAND_VEC) {
+      if (val->num_components != dst->vec.num) {
+         ptx_fail(pb, NULL, "vector destination width mismatch");
+         return;
+      }
+      for (unsigned i = 0; i < dst->vec.num; i++)
+         ptx_store_reg(pb, &dst->vec.elems[i], nir_channel(b, val, i));
+      return;
+   }
+
+   if (dst->kind != PTX_OPERAND_REG) {
+      ptx_fail(pb, NULL, "destination is not a register");
+      return;
+   }
+
+   struct local_reg *reg = get_reg(pb, dst);
+   if (!reg)
+      return;
+
+   unsigned want = reg->type == PTX_TYPE_PRED ? 1 : ptx_type_bits(reg->type);
+   if (val->num_components != 1) {
+      ptx_fail(pb, NULL, "scalar register written with a vector");
+      return;
+   }
+   if (val->bit_size != want) {
+      if (want == 1)
+         val = nir_i2b(b, val);
+      else if (val->bit_size == 1)
+         val = nir_b2iN(b, val, want);
+      else
+         val = nir_u2uN(b, val, want);
+   }
+   nir_store_var(b, reg->var, val, 0x1);
+}
+
+static unsigned
+dst_reg_bits(struct ptx_builder *pb, const struct ptx_operand *dst)
+{
+   const struct ptx_operand *op = dst->kind == PTX_OPERAND_VEC && dst->vec.num ? &dst->vec.elems[0] : dst;
+   if (op->kind != PTX_OPERAND_REG)
+      return 0;
+   struct local_reg *reg = get_reg(pb, op);
+   return reg ? ptx_type_bits(reg->type) : 0;
+}
+
+static enum ptx_space
+ld_st_space(const struct ptx_instr *instr)
+{
+   if (ptx_instr_has_mod(instr, ".global"))
+      return PTX_SPACE_GLOBAL;
+   if (ptx_instr_has_mod(instr, ".shared"))
+      return PTX_SPACE_SHARED;
+   if (ptx_instr_has_mod(instr, ".local"))
+      return PTX_SPACE_LOCAL;
+   if (ptx_instr_has_mod(instr, ".const"))
+      return PTX_SPACE_CONST;
+   if (ptx_instr_has_mod(instr, ".param"))
+      return PTX_SPACE_PARAM;
+   return PTX_SPACE_GENERIC;
+}
+
+static unsigned
+ld_st_vec(const struct ptx_instr *instr)
+{
+   if (ptx_instr_has_mod(instr, ".v2"))
+      return 2;
+   if (ptx_instr_has_mod(instr, ".v4"))
+      return 4;
+   return 1;
+}
+
+static const glsl_type *
+param_glsl_type(const struct ptx_param *param)
+{
+   if (param->array_len > 1 || param->type == PTX_TYPE_B8)
+      return glsl_array_type(glsl_uint8_t_type(), param->info.size, 1);
+   unsigned bits = ptx_type_bits(param->type);
+   if (param->vec > 1)
+      return glsl_vector_type(glsl_get_base_type(glsl_uintN_t_type(bits)), param->vec);
+   return glsl_uintN_t_type(bits);
+}
+
+static nir_variable *
+get_param_var(struct ptx_builder *pb, unsigned idx)
+{
+   if (!pb->params[idx]) {
+      const struct ptx_param *param = &pb->entry->params[idx];
+      nir_variable *var =
+         nir_variable_create(pb->b.shader, nir_var_uniform, param_glsl_type(param), param->info.name);
+      var->data.driver_location = param->info.offset;
+      pb->params[idx] = var;
+   }
+   return pb->params[idx];
+}
+
+static bool
+emit_ld_param(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   nir_builder *b = &pb->b;
+   if (instr->num_ops != 2 || instr->ops[1].kind != PTX_OPERAND_ADDR || instr->ops[1].addr.num_coords)
+      return ptx_fail(pb, instr, "unsupported ld.param form");
+
+   const struct ptx_operand *addr = &instr->ops[1];
+   enum ptx_type type = ptx_instr_type(instr, 0);
+   unsigned bits = ptx_type_bits(type);
+   if (!bits || type == PTX_TYPE_PRED)
+      return ptx_fail(pb, instr, "unsupported ld.param type");
+   unsigned vec = ld_st_vec(instr);
+
+   if (!addr->addr.base_name) {
+      nir_def *base = load_base_reg(pb, addr);
+      if (!base)
+         return false;
+      nir_def *offset = nir_iadd_imm(b, nir_u2u32(b, base), addr->addr.offset);
+      nir_def *val = nir_load_kernel_input(b, vec, bits, offset, .align_mul = bits / 8);
+      ptx_store_reg(pb, &instr->ops[0], val);
+      return !pb->failed;
+   }
+
+   int idx = find_param(pb, addr->addr.base_name);
+   if (idx < 0)
+      return ptx_fail(pb, instr, "unknown parameter %s", addr->addr.base_name);
+
+   const struct ptx_param *param = &pb->entry->params[idx];
+   nir_variable *var = get_param_var(pb, idx);
+   nir_deref_instr *deref = nir_build_deref_var(b, var);
+   nir_def *val;
+   const glsl_type *load_type =
+      vec > 1 ? glsl_vector_type(glsl_get_base_type(glsl_uintN_t_type(bits)), vec) : glsl_uintN_t_type(bits);
+
+   if (glsl_type_is_array(var->type)) {
+      if (addr->addr.offset < 0 || addr->addr.offset + bits / 8 * vec > param->info.size)
+         return ptx_fail(pb, instr, "ld.param offset out of range");
+      deref = nir_build_deref_array_imm(b, deref, addr->addr.offset);
+      deref = nir_build_deref_cast(b, &deref->def, nir_var_uniform, load_type, 0);
+      val = nir_load_deref(b, deref);
+   } else {
+      if (addr->addr.offset != 0)
+         return ptx_fail(pb, instr, "ld.param offset on scalar parameter");
+      if (glsl_get_bit_size(var->type) != bits || glsl_get_vector_elements(var->type) != vec)
+         return ptx_fail(pb, instr, "ld.param type does not match the parameter");
+      val = nir_load_deref(b, deref);
+   }
+
+   ptx_store_reg(pb, &instr->ops[0], val);
+   return !pb->failed;
+}
+
+static bool
+emit_mov(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   nir_builder *b = &pb->b;
+   if (instr->num_ops != 2)
+      return ptx_fail(pb, instr, "expected two operands");
+
+   enum ptx_type type = ptx_instr_type(instr, 0);
+   unsigned bits = ptx_type_bits(type);
+   const struct ptx_operand *dst = &instr->ops[0];
+   const struct ptx_operand *src = &instr->ops[1];
+
+   if (src->kind == PTX_OPERAND_VEC) {
+      unsigned n = src->vec.num;
+      if (!bits || bits % n != 0)
+         return ptx_fail(pb, instr, "cannot pack %u registers into %u bits", n, bits);
+      unsigned elem_bits = bits / n;
+      nir_def *elems[4];
+      if (n > ARRAY_SIZE(elems))
+         return ptx_fail(pb, instr, "unsupported pack width");
+      for (unsigned i = 0; i < n; i++) {
+         elems[i] = ptx_load_operand(pb, &src->vec.elems[i], PTX_TYPE_NONE);
+         if (!elems[i])
+            return false;
+         elems[i] = nir_u2uN(b, elems[i], elem_bits);
+      }
+      nir_def *packed;
+      if (bits == 64 && n == 2)
+         packed = nir_pack_64_2x32_split(b, elems[0], elems[1]);
+      else if (bits == 64 && n == 4)
+         packed = nir_pack_64_4x16(b, nir_vec(b, elems, 4));
+      else if (bits == 32 && n == 2)
+         packed = nir_pack_32_2x16_split(b, elems[0], elems[1]);
+      else
+         return ptx_fail(pb, instr, "unsupported pack shape");
+      ptx_store_reg(pb, dst, packed);
+      return !pb->failed;
+   }
+
+   if (dst->kind == PTX_OPERAND_VEC) {
+      unsigned n = dst->vec.num;
+      if (!bits || bits % n != 0)
+         return ptx_fail(pb, instr, "cannot unpack %u bits into %u registers", bits, n);
+      nir_def *val = ptx_load_operand(pb, src, type);
+      if (!val)
+         return false;
+      nir_def *parts[4];
+      if (bits == 64 && n == 2) {
+         parts[0] = nir_unpack_64_2x32_split_x(b, val);
+         parts[1] = nir_unpack_64_2x32_split_y(b, val);
+      } else if (bits == 64 && n == 4) {
+         nir_def *v = nir_unpack_64_4x16(b, val);
+         for (unsigned i = 0; i < 4; i++)
+            parts[i] = nir_channel(b, v, i);
+      } else if (bits == 32 && n == 2) {
+         parts[0] = nir_unpack_32_2x16_split_x(b, val);
+         parts[1] = nir_unpack_32_2x16_split_y(b, val);
+      } else {
+         return ptx_fail(pb, instr, "unsupported unpack shape");
+      }
+      for (unsigned i = 0; i < n; i++)
+         ptx_store_reg(pb, &dst->vec.elems[i], parts[i]);
+      return !pb->failed;
+   }
+
+   nir_def *val = ptx_load_operand(pb, src, type);
+   if (!val)
+      return false;
+   ptx_store_reg(pb, dst, val);
+   return !pb->failed;
+}
+
+static bool
+compute_address(struct ptx_builder *pb, const struct ptx_instr *instr, const struct ptx_operand *op,
+                enum ptx_space space, struct address *out)
+{
+   nir_builder *b = &pb->b;
+   if (op->kind != PTX_OPERAND_ADDR || op->addr.num_coords)
+      return ptx_fail(pb, instr, "expected a memory address operand");
+
+   bool is_global = space == PTX_SPACE_GLOBAL || space == PTX_SPACE_GENERIC;
+   unsigned addr_bits = is_global ? 64 : 32;
+
+   if (op->addr.base_name) {
+      const struct ptx_var_decl *var = find_var(pb, op->addr.base_name);
+      if (!var)
+         return ptx_fail(pb, instr, "unknown variable %s", op->addr.base_name);
+      if (var->space == PTX_SPACE_GLOBAL && is_global) {
+         out->addr = module_var_address(pb, var, op->addr.offset);
+         out->base = 0;
+         return true;
+      }
+      if (is_global || var->space != space)
+         return ptx_fail(pb, instr, "unsupported: addressing variable %s in this state space", op->addr.base_name);
+      out->addr = nir_imm_intN_t(b, 0, addr_bits);
+      out->base = (int64_t)var_offset(pb, var) + op->addr.offset;
+      return true;
+   }
+
+   nir_def *base = load_base_reg(pb, op);
+   if (!base)
+      return false;
+   base = nir_u2uN(b, base, addr_bits);
+
+   if (is_global) {
+      out->addr = nir_iadd_imm(b, base, op->addr.offset);
+      out->base = 0;
+   } else {
+      out->addr = base;
+      out->base = op->addr.offset;
+   }
+   return true;
+}
+
+static bool
+emit_ld_const(struct ptx_builder *pb, const struct ptx_instr *instr, const struct ptx_var_decl *var)
+{
+   nir_builder *b = &pb->b;
+   const struct ptx_operand *op = &instr->ops[1];
+   enum ptx_type type = ptx_instr_type(instr, 0);
+   unsigned bits = ptx_type_bits(type);
+   unsigned vec = ld_st_vec(instr);
+   nir_def *addr;
+   if (var) {
+      addr = module_var_address(pb, var, op->addr.offset);
+   } else {
+      nir_def *base = load_base_reg(pb, op);
+      if (!base)
+         return false;
+      addr = nir_iadd(b, nir_ptx_module_data_base(b), nir_iadd_imm(b, nir_u2u64(b, base), op->addr.offset));
+   }
+   nir_def *val = nir_build_load_global_constant(b, vec, bits, addr, .align_mul = MIN2(bits / 8, 4));
+   ptx_store_reg(pb, &instr->ops[0], val);
+   return !pb->failed;
+}
+
+/* Cache qualifiers: streaming, last-use and no-allocate hints become non-temporal
+ * accesses, ld.volatile and .cv stay volatile. */
+
+static const struct ptx_var_decl *
+const_var_for_address(struct ptx_builder *pb, const struct ptx_operand *op)
+{
+   if (op->kind != PTX_OPERAND_ADDR || !op->addr.base_name)
+      return NULL;
+   const struct ptx_var_decl *var = find_var(pb, op->addr.base_name);
+   if (var && (var->space == PTX_SPACE_CONST || var->space == PTX_SPACE_GLOBAL))
+      return var;
+   return NULL;
+}
+
+static bool
+emit_ld(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   nir_builder *b = &pb->b;
+   enum ptx_space space = ld_st_space(instr);
+   if (space == PTX_SPACE_PARAM)
+      return emit_ld_param(pb, instr);
+
+   enum ptx_type type = ptx_instr_type(instr, 0);
+   unsigned bits = ptx_type_bits(type);
+   if (!bits || type == PTX_TYPE_PRED)
+      return ptx_fail(pb, instr, "unsupported load type");
+   if (instr->num_ops != 2)
+      return ptx_fail(pb, instr, "expected two operands");
+
+   const struct ptx_var_decl *cvar = const_var_for_address(pb, &instr->ops[1]);
+   if (space == PTX_SPACE_CONST || cvar) {
+      if (space != PTX_SPACE_CONST && space != PTX_SPACE_GLOBAL && space != PTX_SPACE_GENERIC)
+         return ptx_fail(pb, instr, "variable %s is not in this state space", cvar->name);
+      if (instr->ops[1].kind != PTX_OPERAND_ADDR || instr->ops[1].addr.num_coords)
+         return ptx_fail(pb, instr, "expected a memory address operand");
+      return emit_ld_const(pb, instr, cvar);
+   }
+
+   unsigned vec = ld_st_vec(instr);
+   struct address a;
+   if (!compute_address(pb, instr, &instr->ops[1], space, &a))
+      return false;
+
+   unsigned align = bits / 8 * vec;
+   nir_def *val;
+   switch (space) {
+   case PTX_SPACE_GLOBAL:
+   case PTX_SPACE_GENERIC:
+      val = nir_build_load_global(b, vec, bits, a.addr, .align_mul = align);
+      break;
+   case PTX_SPACE_SHARED:
+      val = nir_load_shared(b, vec, bits, nir_iadd_imm(b, a.addr, a.base), .align_mul = align);
+      break;
+   case PTX_SPACE_LOCAL:
+      val = nir_load_scratch(b, vec, bits, nir_iadd_imm(b, a.addr, a.base), .align_mul = align);
+      break;
+   default:
+      return ptx_fail(pb, instr, "unsupported state space");
+   }
+
+   if (ptx_type_is_signed(type)) {
+      unsigned reg_bits = dst_reg_bits(pb, &instr->ops[0]);
+      if (reg_bits > bits)
+         val = nir_i2iN(b, val, reg_bits);
+   }
+   ptx_store_reg(pb, &instr->ops[0], val);
+   return !pb->failed;
+}
+
+static bool
+emit_st(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   nir_builder *b = &pb->b;
+   enum ptx_space space = ld_st_space(instr);
+   if (space == PTX_SPACE_CONST || space == PTX_SPACE_PARAM)
+      return ptx_fail(pb, instr, "unsupported store state space");
+   enum ptx_type type = ptx_instr_type(instr, 0);
+   unsigned bits = ptx_type_bits(type);
+   if (!bits || type == PTX_TYPE_PRED)
+      return ptx_fail(pb, instr, "unsupported store type");
+   if (instr->num_ops != 2)
+      return ptx_fail(pb, instr, "expected two operands");
+
+   unsigned vec = ld_st_vec(instr);
+   struct address a;
+   if (!compute_address(pb, instr, &instr->ops[0], space, &a))
+      return false;
+
+   nir_def *val = ptx_load_operand(pb, &instr->ops[1], type);
+   if (!val)
+      return false;
+   if (val->num_components != vec)
+      return ptx_fail(pb, instr, "store width mismatch");
+   if (val->bit_size != bits)
+      val = nir_u2uN(b, val, bits);
+
+   unsigned align = bits / 8 * vec;
+   unsigned mask = BITFIELD_MASK(vec);
+   switch (space) {
+   case PTX_SPACE_GLOBAL:
+   case PTX_SPACE_GENERIC:
+      nir_build_store_global(b, val, a.addr, .write_mask = mask, .align_mul = align);
+      break;
+   case PTX_SPACE_SHARED:
+      nir_store_shared(b, val, nir_iadd_imm(b, a.addr, a.base), .write_mask = mask, .align_mul = align);
+      break;
+   case PTX_SPACE_LOCAL:
+      nir_store_scratch(b, val, nir_iadd_imm(b, a.addr, a.base), .write_mask = mask, .align_mul = align);
+      break;
+   default:
+      return ptx_fail(pb, instr, "unsupported state space");
+   }
+   return !pb->failed;
+}
+
+nir_block *
+ptx_new_block(struct ptx_builder *pb)
+{
+   nir_function_impl *impl = pb->b.impl;
+   nir_block *block = nir_block_create(impl);
+   exec_list_push_tail(&impl->body, &block->cf_node.node);
+   block->cf_node.parent = &impl->cf_node;
+   return block;
+}
+
+static void
+switch_block(struct ptx_builder *pb, nir_block *block)
+{
+   pb->b.cursor = nir_after_block(block);
+}
+
+static bool
+atom_op(const struct ptx_instr *instr, enum ptx_type type, nir_atomic_op *out)
+{
+   bool is_float = ptx_type_is_float(type);
+   bool is_signed = ptx_type_is_signed(type);
+   if (ptx_instr_has_mod(instr, ".add"))
+      *out = is_float ? nir_atomic_op_fadd : nir_atomic_op_iadd;
+   else if (ptx_instr_has_mod(instr, ".min"))
+      *out = is_float ? nir_atomic_op_fmin : is_signed ? nir_atomic_op_imin : nir_atomic_op_umin;
+   else if (ptx_instr_has_mod(instr, ".max"))
+      *out = is_float ? nir_atomic_op_fmax : is_signed ? nir_atomic_op_imax : nir_atomic_op_umax;
+   else if (ptx_instr_has_mod(instr, ".and"))
+      *out = nir_atomic_op_iand;
+   else if (ptx_instr_has_mod(instr, ".or"))
+      *out = nir_atomic_op_ior;
+   else if (ptx_instr_has_mod(instr, ".xor"))
+      *out = nir_atomic_op_ixor;
+   else if (ptx_instr_has_mod(instr, ".exch"))
+      *out = nir_atomic_op_xchg;
+   else if (ptx_instr_has_mod(instr, ".cas"))
+      *out = nir_atomic_op_cmpxchg;
+   else if (ptx_instr_has_mod(instr, ".inc"))
+      *out = nir_atomic_op_inc_wrap;
+   else if (ptx_instr_has_mod(instr, ".dec"))
+      *out = nir_atomic_op_dec_wrap;
+   else
+      return false;
+   return true;
+}
+
+static nir_def *
+build_atomic(struct ptx_builder *pb, enum ptx_space space, const struct address *a, unsigned bits, nir_atomic_op op,
+             nir_def *data, nir_def *cmp)
+{
+   nir_builder *b = &pb->b;
+   bool shared = space == PTX_SPACE_SHARED;
+   if (op == nir_atomic_op_cmpxchg) {
+      return shared ? nir_shared_atomic_swap(b, bits, a->addr, cmp, data, .base = a->base, .atomic_op = op)
+                    : nir_global_atomic_swap(b, bits, a->addr, cmp, data, .atomic_op = op);
+   }
+   return shared ? nir_shared_atomic(b, bits, a->addr, data, .base = a->base, .atomic_op = op)
+                 : nir_global_atomic(b, bits, a->addr, data, .atomic_op = op);
+}
+
+static nir_def *
+build_float_atomic_cas_loop(struct ptx_builder *pb, enum ptx_space space, const struct address *a, nir_atomic_op op,
+                            nir_def *data)
+{
+   nir_builder *b = &pb->b;
+   unsigned bits = data->bit_size;
+   nir_def *addr = a->addr;
+   if (space == PTX_SPACE_SHARED)
+      addr = nir_iadd_imm(b, addr, a->base);
+   struct address at = {.addr = addr, .base = 0};
+
+   nir_def *initial = space == PTX_SPACE_SHARED ? nir_load_shared(b, 1, bits, addr, .align_mul = bits / 8)
+                                                : nir_build_load_global(b, 1, bits, addr, .align_mul = bits / 8);
+
+   nir_block *loop = ptx_new_block(pb);
+   nir_block *after = ptx_new_block(pb);
+   nir_block *pre = nir_cursor_current_block(b->cursor);
+   nir_goto(b, loop);
+   switch_block(pb, loop);
+
+   nir_phi_instr *phi = nir_phi_instr_create(b->shader);
+   nir_def_init(&phi->instr, &phi->def, 1, bits);
+   nir_def *old = &phi->def;
+
+   nir_def *updated;
+   switch (op) {
+   case nir_atomic_op_fadd:
+      updated = nir_fadd(b, old, data);
+      break;
+   case nir_atomic_op_fmin:
+      updated = nir_fmin(b, old, data);
+      break;
+   default:
+      updated = nir_fmax(b, old, data);
+      break;
+   }
+   nir_def *seen = build_atomic(pb, space, &at, bits, nir_atomic_op_cmpxchg, updated, old);
+   nir_block *tail = nir_cursor_current_block(b->cursor);
+   nir_goto_if(b, after, nir_ine(b, seen, old), loop);
+   nir_phi_instr_add_src(phi, pre, initial);
+   nir_phi_instr_add_src(phi, tail, seen);
+   nir_instr_insert(nir_before_block(loop), &phi->instr);
+   switch_block(pb, after);
+   return old;
+}
+
+static bool
+emit_atomic(struct ptx_builder *pb, const struct ptx_instr *instr, bool has_dst)
+{
+   enum ptx_space space = ld_st_space(instr);
+   if (space != PTX_SPACE_GLOBAL && space != PTX_SPACE_GENERIC && space != PTX_SPACE_SHARED)
+      return ptx_fail(pb, instr, "unsupported atomic state space");
+   enum ptx_type type = ptx_instr_type(instr, 0);
+   unsigned bits = ptx_type_bits(type);
+   if (bits != 32 && bits != 64)
+      return ptx_fail(pb, instr, "unsupported atomic type");
+
+   nir_atomic_op op;
+   if (!atom_op(instr, type, &op))
+      return ptx_fail(pb, instr, "unsupported atomic operation");
+
+   unsigned first = has_dst ? 1 : 0;
+   bool is_cas = op == nir_atomic_op_cmpxchg;
+   if (instr->num_ops != first + (is_cas ? 3u : 2u))
+      return ptx_fail(pb, instr, "unexpected operand count");
+
+   struct address a;
+   if (!compute_address(pb, instr, &instr->ops[first], space, &a))
+      return false;
+   nir_def *data = ptx_load_operand(pb, &instr->ops[first + 1], type);
+   if (!data)
+      return false;
+   nir_def *cmp = NULL;
+   if (is_cas) {
+      cmp = data;
+      data = ptx_load_operand(pb, &instr->ops[first + 2], type);
+      if (!data)
+         return false;
+   }
+
+   nir_def *old;
+   bool float_op = op == nir_atomic_op_fadd || op == nir_atomic_op_fmin || op == nir_atomic_op_fmax;
+   if (float_op && !(pb->opts->hw_features & PTX_HW_FLOAT_ATOMICS))
+      old = build_float_atomic_cas_loop(pb, space, &a, op, data);
+   else
+      old = build_atomic(pb, space, &a, bits, op, data, cmp);
+
+   if (has_dst)
+      ptx_store_reg(pb, &instr->ops[0], old);
+   return !pb->failed;
+}
+
+static bool
+emit_atom(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   return emit_atomic(pb, instr, true);
+}
+
+static bool
+emit_red(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   return emit_atomic(pb, instr, false);
+}
+
+static bool
+emit_bar(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   if (ptx_instr_has_mod(instr, ".warp"))
+      return true;
+   if (!ptx_instr_has_mod(instr, ".sync") || instr->num_ops != 1 || instr->ops[0].kind != PTX_OPERAND_IMM ||
+       instr->ops[0].imm.bits != 0)
+      return ptx_fail(pb, instr, "unsupported barrier form");
+   nir_barrier(&pb->b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+               .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared | nir_var_mem_global);
+   return true;
+}
+
+static bool
+emit_membar(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   mesa_scope scope = ptx_instr_has_mod(instr, ".cta") ? SCOPE_WORKGROUP : SCOPE_DEVICE;
+   nir_barrier(&pb->b, .execution_scope = SCOPE_NONE, .memory_scope = scope, .memory_semantics = NIR_MEMORY_ACQ_REL,
+               .memory_modes = nir_var_mem_shared | nir_var_mem_global);
+   return true;
+}
+
+/* Generic addresses are global addresses, so the conversion is a register copy. */
+static bool
+emit_cvta(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   if (instr->num_ops != 2)
+      return ptx_fail(pb, instr, "expected two operands");
+   if (!ptx_instr_has_mod(instr, ".global"))
+      return ptx_fail(pb, instr, "only global <-> generic conversions are supported");
+
+   enum ptx_type type = ptx_instr_type(instr, 0);
+   if (ptx_type_bits(type) != pb->mod->address_size)
+      return ptx_fail(pb, instr, "address size mismatch");
+
+   nir_def *val = ptx_load_operand(pb, &instr->ops[1], type);
+   if (!val)
+      return false;
+   ptx_store_reg(pb, &instr->ops[0], val);
+   return !pb->failed;
+}
+
+static const struct {
+   const char *name;
+   ptx_emit_fn emit;
+} instr_table[] = {
+   {"mov", emit_mov},
+   {"cvta", emit_cvta},
+   {"ld", emit_ld},
+   {"st", emit_st},
+   {"atom", emit_atom},
+   {"red", emit_red},
+   {"bar", emit_bar},
+   {"barrier", emit_bar},
+   {"membar", emit_membar},
+   {"fence", emit_membar},
+};
+
+static bool
+emit_instr(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   ptx_emit_fn emit = ptx_alu_emitter(instr->opcode);
+   for (unsigned i = 0; !emit && i < ARRAY_SIZE(instr_table); i++)
+      if (strcmp(instr_table[i].name, instr->opcode) == 0)
+         emit = instr_table[i].emit;
+   if (!emit)
+      return ptx_fail(pb, instr, "unsupported opcode");
+   return emit(pb, instr);
+}
+
+static nir_block *
+label_block(struct ptx_builder *pb, const struct ptx_instr *instr, const char *name)
+{
+   struct hash_entry *he = _mesa_hash_table_search(pb->labels, name);
+   if (!he) {
+      ptx_fail(pb, instr, "undefined label %s", name);
+      return NULL;
+   }
+   return he->data;
+}
+
+/* Jumps to target when the guard holds and returns the fallthrough block, now current. */
+static nir_block *
+branch_on_guard(struct ptx_builder *pb, const struct ptx_instr *instr, nir_block *target)
+{
+   nir_def *cond = ptx_load_operand(pb, instr->guard, PTX_TYPE_PRED);
+   if (!cond)
+      return NULL;
+   nir_block *fallthrough = ptx_new_block(pb);
+   nir_goto_if(&pb->b, target, cond, fallthrough);
+   switch_block(pb, fallthrough);
+   return fallthrough;
+}
+
+static bool
+emit_entry(struct ptx_builder *pb)
+{
+   const struct ptx_entry *entry = pb->entry;
+   nir_function_impl *impl = pb->b.impl;
+   nir_block *exit_block = impl->end_block;
+
+   impl->structured = false;
+
+   for (unsigned i = 0; i < entry->num_items; i++) {
+      if (!entry->items[i].is_label)
+         continue;
+      if (_mesa_hash_table_search(pb->labels, entry->items[i].label))
+         return ptx_fail(pb, NULL, "duplicate label %s", entry->items[i].label);
+      _mesa_hash_table_insert(pb->labels, entry->items[i].label, ptx_new_block(pb));
+   }
+
+   nir_block *cur = nir_start_block(impl);
+   switch_block(pb, cur);
+
+   for (unsigned i = 0; i < entry->num_items; i++) {
+      const struct ptx_block_item *item = &entry->items[i];
+
+      if (item->is_label) {
+         nir_block *target = label_block(pb, NULL, item->label);
+         if (!nir_block_ends_in_jump(cur))
+            nir_goto(&pb->b, target);
+         cur = target;
+         switch_block(pb, cur);
+         continue;
+      }
+
+      if (nir_block_ends_in_jump(cur)) {
+         cur = ptx_new_block(pb);
+         switch_block(pb, cur);
+      }
+
+      const struct ptx_instr *instr = &item->instr;
+      pb->cur_instr = instr;
+      bool is_bra = strcmp(instr->opcode, "bra") == 0;
+      bool is_ret = strcmp(instr->opcode, "ret") == 0 || strcmp(instr->opcode, "exit") == 0 ||
+                    strcmp(instr->opcode, "trap") == 0;
+
+      nir_block *target = NULL;
+      if (is_bra) {
+         if (instr->num_ops != 1 || instr->ops[0].kind != PTX_OPERAND_IDENT)
+            return ptx_fail(pb, instr, "expected a label");
+         target = label_block(pb, instr, instr->ops[0].name);
+         if (!target)
+            return false;
+      } else if (is_ret) {
+         target = exit_block;
+      }
+
+      if (!instr->guard) {
+         if (target) {
+            nir_goto(&pb->b, target);
+            continue;
+         }
+         if (!emit_instr(pb, instr))
+            return false;
+         cur = nir_cursor_current_block(pb->b.cursor);
+         continue;
+      }
+
+      bool guarded_instr = !target;
+      if (guarded_instr)
+         target = ptx_new_block(pb);
+      nir_block *fallthrough = branch_on_guard(pb, instr, target);
+      if (!fallthrough)
+         return false;
+      if (guarded_instr) {
+         switch_block(pb, target);
+         if (!emit_instr(pb, instr))
+            return false;
+         nir_goto(&pb->b, fallthrough);
+         switch_block(pb, fallthrough);
+      }
+      cur = fallthrough;
+   }
+
+   if (!nir_block_ends_in_jump(cur))
+      nir_goto(&pb->b, exit_block);
+
+   return !pb->failed;
+}
+
+nir_shader *
+ptx_to_nir(const struct ptx_module *mod, const char *entry_point_name, const struct ptx_to_nir_options *options,
+           const nir_shader_compiler_options *nir_options)
+{
+   int idx = ptx_module_find_entry(mod, entry_point_name);
+   if (idx < 0) {
+      mesa_loge("ptx: entry point %s not found", entry_point_name);
+      return NULL;
+   }
+
+   struct ptx_builder pb = {0};
+   pb.mem_ctx = ralloc_context(NULL);
+   pb.mod = mod;
+   pb.entry = &mod->entries[idx];
+   pb.opts = options;
+   pb.b = nir_builder_init_simple_shader(MESA_SHADER_KERNEL, nir_options, "%s", entry_point_name);
+   pb.b.fp_math_ctrl = nir_fp_preserve_sz_inf_nan | nir_fp_no_reassoc;
+   pb.regs = ptx_reg_table_create(pb.mem_ctx);
+   pb.labels = _mesa_hash_table_create(pb.mem_ctx, _mesa_hash_string, _mesa_key_string_equal);
+   pb.params = rzalloc_array(pb.mem_ctx, nir_variable *, MAX2(pb.entry->num_params, 1));
+
+   nir_shader *shader = pb.b.shader;
+   shader->info.workgroup_size_variable = true;
+   shader->info.cs.ptr_size = mod->address_size ? mod->address_size : 64;
+   shader->info.shared_size = pb.entry->shared_size + options->dynamic_shared_bytes;
+   shader->scratch_size = pb.entry->local_size;
+   shader->num_uniforms = pb.entry->params_size;
+
+   bool ok = emit_entry(&pb) && !pb.failed;
+   ralloc_free(pb.mem_ctx);
+
+   if (!ok) {
+      ralloc_free(shader);
+      return NULL;
+   }
+
+   if (options->probe)
+      return shader;
+   nir_lower_goto_ifs(shader);
+   nir_lower_vars_to_ssa(shader);
+   nir_remove_dead_variables(shader, nir_var_function_temp, NULL);
+   nir_validate_shader(shader, "after ptx_to_nir");
+
+   if (ptx_debug_flags() & PTX_DEBUG_NIR)
+      nir_print_shader(shader, stderr);
+
+   return shader;
+}

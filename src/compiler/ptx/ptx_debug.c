@@ -24,3 +24,35 @@ ptx_debug_flags(void)
 {
    return debug_get_option_ptx_debug();
 }
+
+static const struct debug_control ptx_hw_feature_options[] = {
+   {"dot4", PTX_HW_DOT4_8BIT},
+   {"dot2", PTX_HW_DOT2_16BIT},
+   {"fp16x2", PTX_HW_PACKED_FP16},
+   {"fp8", PTX_HW_FP8},
+   {"float_atomics", PTX_HW_FLOAT_ATOMICS},
+   {NULL, 0},
+};
+
+uint32_t
+ptx_hw_features_from_string(const char *str)
+{
+   if (!str)
+      return 0;
+   if (strcmp(str, "all") == 0)
+      return ~0u;
+   return parse_debug_string(str, ptx_hw_feature_options);
+}
+
+const char *
+ptx_hw_feature_names(void)
+{
+   static char names[256];
+   if (!names[0]) {
+      size_t n = 0;
+      for (unsigned i = 0; ptx_hw_feature_options[i].string; i++)
+         n += snprintf(names + n, sizeof(names) - n, "%s,", ptx_hw_feature_options[i].string);
+      snprintf(names + n, sizeof(names) - n, "all");
+   }
+   return names;
+}

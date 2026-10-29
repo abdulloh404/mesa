@@ -6,6 +6,9 @@
 #ifndef PTX_PRIVATE_H
 #define PTX_PRIVATE_H
 
+#include "nir_builder.h"
+#include "util/hash_table.h"
+
 #include "ptx.h"
 
 #ifdef __cplusplus
@@ -16,6 +19,8 @@ extern "C" {
 #define PTX_FATBIN_KIND_PTX  1
 #define PTX_FATBIN_FLAG_LZ4  0x2000u
 #define PTX_FATBIN_FLAG_ZSTD 0x8000u
+
+#define PTX_WARP_SIZE         32
 
 enum ptx_token_type {
    PTX_TOK_EOF,
@@ -192,6 +197,42 @@ struct ptx_module {
    struct ptx_entry *entries;
    unsigned num_entries;
 };
+
+struct ptx_builder {
+   nir_builder b;
+   void *mem_ctx;
+   const struct ptx_module *mod;
+   const struct ptx_entry *entry;
+   const struct ptx_to_nir_options *opts;
+   struct hash_table *regs;
+   nir_variable **params;
+   struct hash_table *labels;
+   const struct ptx_instr *cur_instr;
+   bool failed;
+};
+
+typedef bool (*ptx_emit_fn)(struct ptx_builder *pb, const struct ptx_instr *instr);
+
+static inline struct ptx_operand
+ptx_addr_base_reg(const struct ptx_operand *addr)
+{
+   return (struct ptx_operand){.kind = PTX_OPERAND_REG, .name = addr->addr.base_reg, .index = addr->index};
+}
+
+bool ptx_fail(struct ptx_builder *pb, const struct ptx_instr *instr, const char *fmt, ...) PRINTFLIKE(3, 4);
+enum ptx_type ptx_instr_type(const struct ptx_instr *instr, unsigned nth);
+bool ptx_instr_has_mod(const struct ptx_instr *instr, const char *mod);
+nir_def *ptx_load_operand(struct ptx_builder *pb, const struct ptx_operand *op, enum ptx_type type);
+void ptx_store_reg(struct ptx_builder *pb, const struct ptx_operand *dst, nir_def *val);
+nir_block *ptx_new_block(struct ptx_builder *pb);
+nir_def *ptx_warp_lane(struct ptx_builder *pb);
+nir_def *ptx_warp_base(struct ptx_builder *pb);
+struct hash_table *ptx_reg_table_create(void *mem_ctx);
+void *ptx_reg_table_search(struct hash_table *ht, const struct ptx_operand *reg);
+void ptx_reg_table_insert(struct hash_table *ht, const struct ptx_operand *reg, void *data);
+
+ptx_emit_fn ptx_alu_emitter(const char *opcode);
+nir_def *ptx_fp8_to_f32(struct ptx_builder *pb, enum ptx_type type, nir_def *byte);
 
 #ifdef __cplusplus
 }

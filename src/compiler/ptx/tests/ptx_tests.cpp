@@ -15,6 +15,11 @@
 #include <lz4.h>
 #endif
 
+#include "compiler/glsl_types.h"
+#include "nir.h"
+#include "nir_builder.h"
+
+#include "demo_ptx.h"
 #include "ptx.h"
 #include "ptx_private.h"
 
@@ -235,6 +240,7 @@ TEST(fatbin, truncated_container)
    Extracted r = extract(fat.data(), fat.size());
    EXPECT_EQ(r.status, PTX_FATBIN_CORRUPT);
 }
+
 namespace {
 
 struct Tok {
@@ -604,7 +610,852 @@ namespace {
 
 static const char kHeader[] = ".version 8.0\n.target sm_80\n.address_size 64\n";
 
+static const char kDemoParams[] =
+   ".param .u64 k_param_0, .param .u64 k_param_1, .param .u32 k_param_2, .param .u32 k_param_3";
+
+static std::string
+entry_src(const char *params, const char *body)
+{
+   return std::string(kHeader) + ".visible .entry k(" + params + ")\n{\n" +
+          ".reg .pred %p<8>;\n.reg .b16 %rs<8>;\n.reg .b32 %r<64>;\n.reg .b64 %rd<32>;\n.reg .f32 %f<64>;\n.reg .f64 %fd<32>;\n" +
+          body + "\n}\n";
+}
+
+struct Shader {
+   struct ptx_module *mod;
+   nir_shader *nir;
+   nir_shader_compiler_options opts;
+
+   Shader(const std::string &src, const char *entry = "k", uint32_t hw_features = 0)
+   {
+      glsl_type_singleton_init_or_ref();
+      memset(&opts, 0, sizeof(opts));
+      mod = ptx_module_parse(src.c_str(), src.size());
+      nir = NULL;
+      if (mod) {
+         struct ptx_to_nir_options o = {};
+         o.hw_features = hw_features;
+         nir = ptx_to_nir(mod, entry, &o, &opts);
+         if (nir)
+            nir_validate_shader(nir, "ptx_tests");
+      }
+   }
+
+   ~Shader()
+   {
+      if (nir)
+         ralloc_free(nir);
+      if (mod)
+         ptx_module_destroy(mod);
+      glsl_type_singleton_decref();
+   }
+};
+
+static unsigned
+count_intrinsics(nir_shader *nir, nir_intrinsic_op op)
+{
+   unsigned n = 0;
+   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_intrinsic && nir_instr_as_intrinsic(instr)->intrinsic == op)
+            n++;
+      }
+   }
+   return n;
+}
+
+static unsigned
+count_alu(nir_shader *nir, nir_op op)
+{
+   unsigned n = 0;
+   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_alu && nir_instr_as_alu(instr)->op == op)
+            n++;
+      }
+   }
+   return n;
+}
+
+static unsigned
+count_uniform_vars(nir_shader *nir, std::vector<unsigned> *locs = NULL)
+{
+   unsigned n = 0;
+   nir_foreach_variable_with_modes(var, nir, nir_var_uniform) {
+      n++;
+      if (locs)
+         locs->push_back(var->data.driver_location);
+   }
+   return n;
+}
+
 } // namespace
+
+TEST(to_nir, empty_entry_validates)
+{
+   Shader s(entry_src("", "ret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(s.nir->info.stage, MESA_SHADER_KERNEL);
+   EXPECT_STREQ(s.nir->info.name, "k");
+}
+
+TEST(to_nir, params_become_uniforms)
+{
+   Shader s(entry_src(kDemoParams, "ld.param.b64 %rd1, [k_param_0];\nld.param.b32 %r3, [k_param_2];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   std::vector<unsigned> locs;
+   EXPECT_EQ(count_uniform_vars(s.nir, &locs), 2u);
+   ASSERT_EQ(locs.size(), 2u);
+   EXPECT_EQ(locs[0] + locs[1], 16u);
+   EXPECT_EQ(s.nir->num_uniforms, 32u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_deref), 2u);
+}
+
+TEST(to_nir, struct_param_offset_load)
+{
+   Shader s(entry_src(".param .align 8 .b8 p[16]", "ld.param.u32 %r1, [p+12];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   bool found = false;
+   nir_foreach_block(block, nir_shader_get_entrypoint(s.nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+         nir_intrinsic_instr *load = nir_instr_as_intrinsic(instr);
+         if (load->intrinsic != nir_intrinsic_load_deref)
+            continue;
+         nir_deref_instr *deref = nir_src_as_deref(load->src[0]);
+         while (deref && deref->deref_type != nir_deref_type_array)
+            deref = nir_deref_instr_parent(deref);
+         ASSERT_NE(deref, nullptr);
+         EXPECT_EQ(nir_src_as_uint(deref->arr.index), 12u);
+         EXPECT_EQ(nir_deref_instr_get_variable(deref)->data.mode, nir_var_uniform);
+         found = true;
+      }
+   }
+   EXPECT_TRUE(found);
+}
+
+TEST(to_nir, special_regs)
+{
+   Shader s(entry_src("", "mov.u32 %r1, %tid.x;\nmov.u32 %r2, %ntid.y;\nmov.u32 %r3, %ctaid.z;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_local_invocation_id), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_workgroup_size), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_workgroup_id), 1u);
+   EXPECT_TRUE(s.nir->info.workgroup_size_variable);
+}
+
+TEST(to_nir, mov_imm_f32_and_f64)
+{
+   Shader s(entry_src("", "mov.b32 %r1, 0f3F800000;\nmov.b64 %rd1, 0d3FF0000000000000;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   bool saw32 = false, saw64 = false;
+   nir_foreach_block(block, nir_shader_get_entrypoint(s.nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_load_const)
+            continue;
+         nir_load_const_instr *lc = nir_instr_as_load_const(instr);
+         if (lc->def.bit_size == 32 && lc->value[0].u32 == 0x3F800000u)
+            saw32 = true;
+         if (lc->def.bit_size == 64 && lc->value[0].u64 == 0x3FF0000000000000ull)
+            saw64 = true;
+      }
+   }
+   EXPECT_TRUE(saw32);
+   EXPECT_TRUE(saw64);
+}
+
+TEST(to_nir, mov_pack_unpack)
+{
+   Shader s(entry_src("", "mov.b64 %rd1, {%r1, %r2};\nmov.b64 {%r3, %r4}, %rd1;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_pack_64_2x32_split), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_unpack_64_2x32_split_x), 1u);
+}
+
+TEST(to_nir, unknown_opcode_fails)
+{
+   Shader s(entry_src("", "frobnicate.f32 %f1, %f2;\nret;"));
+   EXPECT_EQ(s.nir, nullptr);
+}
+
+TEST(to_nir, missing_entry_fails)
+{
+   Shader s(entry_src("", "ret;"), "nope");
+   EXPECT_EQ(s.nir, nullptr);
+}
+
+namespace {
+
+static std::string
+demo_without(std::initializer_list<const char *> needles)
+{
+   std::string out;
+   std::string src(kDemoPtx);
+   size_t pos = 0;
+   while (pos < src.size()) {
+      size_t nl = src.find('\n', pos);
+      if (nl == std::string::npos)
+         nl = src.size();
+      std::string line = src.substr(pos, nl - pos);
+      bool drop = false;
+      for (const char *n : needles)
+         if (line.find(n) != std::string::npos)
+            drop = true;
+      if (!drop)
+         out += line + "\n";
+      pos = nl + 1;
+   }
+   return out;
+}
+
+static nir_alu_instr *
+find_alu(nir_shader *nir, nir_op op)
+{
+   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_alu && nir_instr_as_alu(instr)->op == op)
+            return nir_instr_as_alu(instr);
+      }
+   }
+   return NULL;
+}
+
+} // namespace
+
+TEST(alu, float_arith)
+{
+   Shader s(entry_src("", "add.f32 %f1, %f2, %f3;\nsub.f32 %f4, %f1, %f3;\nmul.f32 %f5, %f4, %f2;\nfma.rn.f32 %f6, %f5, %f2, %f3;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fadd), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fsub), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fmul), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ffma), 1u);
+}
+
+TEST(alu, int_arith)
+{
+   Shader s(entry_src("", "add.s32 %r1, %r2, %r3;\nmad.lo.s32 %r4, %r1, %r2, %r3;\nmul.wide.s32 %rd1, %r1, %r2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_iadd), 2u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_imul), 2u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_i2i64), 2u);
+}
+
+TEST(alu, div_exact_flag)
+{
+   Shader s(entry_src("", "div.rn.f32 %f1, %f2, %f3;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_alu_instr *div = find_alu(s.nir, nir_op_fdiv);
+   ASSERT_NE(div, nullptr);
+   EXPECT_EQ(div->fp_math_ctrl & nir_fp_exact, (uint32_t)nir_fp_exact);
+   EXPECT_TRUE(nir_alu_instr_is_signed_zero_inf_nan_preserve(div));
+
+   Shader t(entry_src("", "div.full.f32 %f1, %f2, %f3;\nret;"));
+   ASSERT_NE(t.nir, nullptr);
+   div = find_alu(t.nir, nir_op_fdiv);
+   ASSERT_NE(div, nullptr);
+   EXPECT_NE(div->fp_math_ctrl & nir_fp_exact, (uint32_t)nir_fp_exact);
+   EXPECT_TRUE(nir_alu_instr_is_signed_zero_inf_nan_preserve(div));
+}
+
+TEST(alu, f64_ops)
+{
+   Shader s(entry_src("", "cvt.f64.f32 %fd1, %f1;\nsub.f64 %fd2, %fd1, %fd3;\nfma.rn.f64 %fd4, %fd2, %fd1, %fd3;\ncvt.rn.f32.f64 %f2, %fd4;\ncvt.sat.f64.f64 %fd5, %fd4;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2f64), 1u);
+   nir_alu_instr *sub = find_alu(s.nir, nir_op_fsub);
+   ASSERT_NE(sub, nullptr);
+   EXPECT_EQ(sub->def.bit_size, 64u);
+   nir_alu_instr *fma = find_alu(s.nir, nir_op_ffma);
+   ASSERT_NE(fma, nullptr);
+   EXPECT_EQ(fma->def.bit_size, 64u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2f32), 1u);
+   nir_alu_instr *sat = find_alu(s.nir, nir_op_fsat);
+   ASSERT_NE(sat, nullptr);
+   EXPECT_EQ(sat->def.bit_size, 64u);
+}
+
+TEST(alu, min_max_signedness)
+{
+   Shader s(entry_src("", "min.f64 %fd1, %fd2, %fd3;\nmax.u32 %r1, %r2, %r3;\nmin.s32 %r4, %r5, %r6;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fmin), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_umax), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_imin), 1u);
+}
+
+TEST(alu, setp_variants)
+{
+   Shader s(entry_src("", "setp.ge.u32 %p1, %r1, %r2;\nsetp.lt.f32 %p2, %f1, %f2;\nsetp.ltu.f32 %p3, %f1, %f2;\nsetp.ne.and.u32 %p4, %r1, %r2, %p1;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_uge), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_flt), 2u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_funord), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ior), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ine), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_iand), 1u);
+}
+
+TEST(alu, setp_two_dests)
+{
+   Shader s(entry_src("", "setp.eq.s32 %p1|%p2, %r1, %r2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ieq), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_inot), 1u);
+}
+
+TEST(alu, or_pred_and_selp)
+{
+   Shader s(entry_src("", "or.pred %p3, %p1, %p2;\nselp.b32 %r1, %r2, %r3, %p3;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_alu_instr *ior = find_alu(s.nir, nir_op_ior);
+   ASSERT_NE(ior, nullptr);
+   EXPECT_EQ(ior->def.bit_size, 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_bcsel), 1u);
+}
+
+TEST(alu, cvt_int_float)
+{
+   Shader s(entry_src("", "cvt.rn.f32.u32 %f1, %r1;\ncvt.rzi.s32.f32 %r2, %f1;\ncvt.rni.u32.f32 %r3, %f1;\ncvt.u64.u32 %rd1, %r1;\ncvt.s64.s32 %rd2, %r2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_u2f32), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2i32), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fround_even), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2u32), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_u2u64), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_i2i64), 1u);
+}
+
+TEST(alu, shifts_and_logic)
+{
+   Shader s(entry_src("", "shr.s32 %r1, %r2, %r3;\nshr.u32 %r4, %r2, %r3;\nshl.b32 %r5, %r2, %r3;\nand.b32 %r6, %r1, %r2;\nor.b32 %r7, %r1, %r2;\nxor.b32 %r8, %r1, %r2;\nnot.b32 %r9, %r1;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ishr), 2u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ushr), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ishl), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_iand), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ior), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ixor), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_inot), 1u);
+}
+
+TEST(alu, approx_math)
+{
+   Shader s(entry_src("", "rsqrt.approx.f32 %f1, %f2;\nsin.approx.f32 %f3, %f2;\nlg2.approx.f32 %f4, %f2;\nex2.approx.f32 %f5, %f2;\nsqrt.rn.f32 %f6, %f2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_frsq), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fsin), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_flog2), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fexp2), 1u);
+   nir_alu_instr *sqrt = find_alu(s.nir, nir_op_fsqrt);
+   ASSERT_NE(sqrt, nullptr);
+   EXPECT_TRUE(nir_alu_instr_is_exact(sqrt));
+}
+
+TEST(alu, rz_rounding_rejected_for_fma)
+{
+   Shader s(entry_src("", "fma.rz.f32 %f1, %f2, %f3, %f4;\nret;"));
+   EXPECT_EQ(s.nir, nullptr);
+}
+
+TEST(alu, demo_body_compiles)
+{
+   Shader s(demo_without({"tex.", "sust.", "bra ", "$L__"}), "add_frog_to_image");
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_GT(count_alu(s.nir, nir_op_ffma), 40u);
+}
+
+namespace {
+
+static void
+count_cf(struct exec_list *list, unsigned *ifs, unsigned *loops)
+{
+   foreach_list_typed(nir_cf_node, node, node, list) {
+      if (node->type == nir_cf_node_if) {
+         (*ifs)++;
+         nir_if *nif = nir_cf_node_as_if(node);
+         count_cf(&nif->then_list, ifs, loops);
+         count_cf(&nif->else_list, ifs, loops);
+      } else if (node->type == nir_cf_node_loop) {
+         (*loops)++;
+         count_cf(&nir_cf_node_as_loop(node)->body, ifs, loops);
+      }
+   }
+}
+
+static void
+count_structure(nir_shader *nir, unsigned *ifs, unsigned *loops)
+{
+   *ifs = 0;
+   *loops = 0;
+   count_cf(&nir_shader_get_entrypoint(nir)->body, ifs, loops);
+}
+
+} // namespace
+
+TEST(cf, forward_branch_skips)
+{
+   Shader s(entry_src("", "setp.ge.u32 %p1, %r1, %r2;\n@%p1 bra $L;\nadd.f32 %f1, %f2, %f3;\n$L:\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   unsigned ifs, loops;
+   count_structure(s.nir, &ifs, &loops);
+   EXPECT_EQ(ifs, 1u);
+   EXPECT_EQ(loops, 0u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fadd), 1u);
+}
+
+TEST(cf, backward_branch_is_loop)
+{
+   Shader s(entry_src("", "mov.u32 %r1, 0;\n$L:\nadd.u32 %r1, %r1, 1;\nsetp.lt.u32 %p1, %r1, 10;\n@%p1 bra $L;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   unsigned ifs, loops;
+   count_structure(s.nir, &ifs, &loops);
+   EXPECT_EQ(loops, 1u);
+}
+
+TEST(cf, guarded_instruction)
+{
+   Shader s(entry_src("", "@%p1 add.f32 %f1, %f2, %f3;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   unsigned ifs, loops;
+   count_structure(s.nir, &ifs, &loops);
+   EXPECT_EQ(ifs, 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fadd), 1u);
+}
+
+TEST(cf, negated_guard)
+{
+   Shader s(entry_src("", "@!%p1 bra $L;\nadd.f32 %f1, %f2, %f3;\n$L:\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   unsigned ifs, loops;
+   count_structure(s.nir, &ifs, &loops);
+   EXPECT_EQ(ifs, 1u);
+}
+
+TEST(cf, early_ret)
+{
+   Shader s(entry_src("", "@%p1 ret;\nadd.f32 %f1, %f2, %f3;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fadd), 1u);
+}
+
+TEST(cf, undefined_label_fails)
+{
+   Shader s(entry_src("", "bra $nope;\nret;"));
+   EXPECT_EQ(s.nir, nullptr);
+}
+
+TEST(cf, demo_body_with_branch)
+{
+   Shader s(demo_without({"tex.", "sust."}), "add_frog_to_image");
+   ASSERT_NE(s.nir, nullptr);
+   unsigned ifs, loops;
+   count_structure(s.nir, &ifs, &loops);
+   EXPECT_EQ(ifs, 1u);
+   EXPECT_EQ(loops, 0u);
+}
+
+namespace {
+
+static nir_intrinsic_instr *
+find_intrinsic(nir_shader *nir, nir_intrinsic_op op, unsigned nth = 0)
+{
+   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_intrinsic && nir_instr_as_intrinsic(instr)->intrinsic == op) {
+            if (nth == 0)
+               return nir_instr_as_intrinsic(instr);
+            nth--;
+         }
+      }
+   }
+   return NULL;
+}
+
+} // namespace
+
+TEST(mem, global_load_store)
+{
+   Shader s(entry_src("", "ld.global.f32 %f1, [%rd1+4];\nst.global.f32 [%rd2], %f1;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_global), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_store_global), 1u);
+   nir_intrinsic_instr *load = find_intrinsic(s.nir, nir_intrinsic_load_global);
+   ASSERT_NE(load, nullptr);
+   nir_scalar addr = nir_scalar_resolved(load->src[0].ssa, 0);
+   ASSERT_TRUE(nir_scalar_is_alu(addr));
+   EXPECT_EQ(nir_scalar_alu_op(addr), nir_op_iadd);
+   nir_scalar off = nir_scalar_chase_alu_src(addr, 1);
+   ASSERT_TRUE(nir_scalar_is_const(off));
+   EXPECT_EQ(nir_scalar_as_uint(off), 4u);
+}
+
+TEST(mem, vector_global_load)
+{
+   Shader s(entry_src("", "ld.global.v4.f32 {%f1, %f2, %f3, %f4}, [%rd1];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_intrinsic_instr *load = find_intrinsic(s.nir, nir_intrinsic_load_global);
+   ASSERT_NE(load, nullptr);
+   EXPECT_EQ(load->num_components, 4u);
+}
+
+TEST(mem, shared_named)
+{
+   Shader s(entry_src("", ".shared .align 4 .b8 buf[16];\nst.shared.u32 [buf+8], %r1;\nld.shared.u32 %r2, [buf];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_intrinsic_instr *st = find_intrinsic(s.nir, nir_intrinsic_store_shared);
+   ASSERT_NE(st, nullptr);
+   EXPECT_EQ(nir_intrinsic_base(st), 0);
+   nir_scalar addr = nir_scalar_resolved(st->src[1].ssa, 0);
+   ASSERT_TRUE(nir_scalar_is_alu(addr));
+   EXPECT_EQ(nir_scalar_alu_op(addr), nir_op_iadd);
+   nir_scalar off = nir_scalar_chase_alu_src(addr, 1);
+   ASSERT_TRUE(nir_scalar_is_const(off));
+   EXPECT_EQ(nir_scalar_as_uint(off), 8u);
+   nir_intrinsic_instr *ld = find_intrinsic(s.nir, nir_intrinsic_load_shared);
+   ASSERT_NE(ld, nullptr);
+   EXPECT_EQ(nir_intrinsic_base(ld), 0);
+   EXPECT_EQ(s.nir->info.shared_size, 16u);
+}
+
+TEST(mem, shared_via_reg)
+{
+   Shader s(entry_src("", ".shared .align 4 .b8 buf[16];\nmov.u32 %r1, buf;\nld.shared.u32 %r2, [%r1+4];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_shared), 1u);
+}
+
+TEST(mem, local_scratch)
+{
+   Shader s(entry_src("", ".local .align 8 .b8 depot[32];\nmov.u64 %rd1, depot;\nst.local.u64 [%rd1+8], %rd2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_store_scratch), 1u);
+   EXPECT_EQ(s.nir->scratch_size, 32u);
+}
+
+TEST(mem, bar_sync)
+{
+   Shader s(entry_src("", "bar.sync 0;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_intrinsic_instr *bar = find_intrinsic(s.nir, nir_intrinsic_barrier);
+   ASSERT_NE(bar, nullptr);
+   EXPECT_EQ(nir_intrinsic_execution_scope(bar), SCOPE_WORKGROUP);
+}
+
+TEST(cf, trap_exits)
+{
+   Shader s(entry_src(kDemoParams, "setp.ne.s32 %p0, %r0, 0;\n@%p0 bra $L1;\ntrap;\n$L1:\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+}
+
+TEST(cvta, to_global_is_identity)
+{
+   Shader s(entry_src(kDemoParams, "ld.param.u64 %rd0, [k_param_0];\ncvta.to.global.u64 %rd1, %rd0;\n"
+                                   "cvta.global.u64 %rd2, %rd1;\nst.global.u32 [%rd2], %r0;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_store_global), 1u);
+}
+
+TEST(cvta, shared_rejected)
+{
+   Shader s(entry_src(kDemoParams, "cvta.shared.u64 %rd1, %rd0;\nret;"));
+   EXPECT_EQ(s.nir, nullptr);
+}
+
+TEST(options, hw_feature_parsing)
+{
+   EXPECT_EQ(ptx_hw_features_from_string("fp16x2,fp8"), PTX_HW_PACKED_FP16 | PTX_HW_FP8);
+   EXPECT_EQ(ptx_hw_features_from_string("all"), ~0u);
+   EXPECT_EQ(ptx_hw_features_from_string(NULL), 0u);
+}
+
+TEST(warp, warp_sz_and_laneid_are_32_wide)
+{
+   Shader s(entry_src(kDemoParams, "mov.u32 %r0, WARP_SZ;\nmov.u32 %r1, %laneid;\nmov.u32 %r2, %warpsize;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_subgroup_size), 0u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_subgroup_invocation), 1u);
+}
+
+TEST(atom, global_and_shared_integer)
+{
+   Shader s(entry_src("", "atom.global.add.u32 %r1, [%rd1], %r2;\natom.shared.max.s32 %r3, [%r4], %r2;\n"
+                          "red.global.or.b32 [%rd1+8], %r2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_global_atomic), 2u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_shared_atomic), 1u);
+}
+
+TEST(atom, cas_and_inc)
+{
+   Shader s(entry_src("", "atom.global.cas.b32 %r1, [%rd1], %r2, %r3;\natom.global.inc.u32 %r4, [%rd1], %r2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_global_atomic_swap), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_global_atomic), 1u);
+}
+
+TEST(atom, float_add_native_with_hw_support)
+{
+   Shader s(entry_src("", "atom.shared.add.f32 %f1, [%r4], %f2;\natom.global.add.f32 %f3, [%rd1], %f2;\nret;"), "k",
+            PTX_HW_FLOAT_ATOMICS);
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_shared_atomic), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_global_atomic), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_global_atomic_swap), 0u);
+}
+
+TEST(atom, float_add_emulated_without_hw_support)
+{
+   Shader s(entry_src("", "atom.shared.add.f32 %f1, [%r4], %f2;\natom.global.add.f32 %f3, [%rd1], %f2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_shared_atomic_swap), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_global_atomic_swap), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_global_atomic), 0u);
+}
+
+TEST(parser, nested_scopes_and_pragma)
+{
+   Shader s(entry_src(kDemoParams, ".pragma \"used_bytes_mask 5\";\n{ .reg .b16 %rt<2>;\n"
+                                   "{ cvt.rn.f16.f32 %rt0, %f1;}\n}\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+}
+
+TEST(param, address_in_register)
+{
+   Shader s(entry_src(kDemoParams, "mov.b64 %rd0, k_param_1;\nld.param.u32 %r0, [%rd0+8];\n"
+                                   "ld.param.v2.u32 {%r1, %r2}, [%rd0];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_kernel_input), 2u);
+}
+
+TEST(constmem, const_and_global_initializers_live_in_module_data)
+{
+   std::string src = std::string(kHeader) + ".const .align 16 .b8 weights[8] = {1, 2, 3, 4, 5, 6, 7, 8};\n"
+                     ".global .align 4 .f32 scale = 0f40000000;\n"
+                     ".visible .entry k()\n{\n.reg .b32 %r<8>;\n.reg .f32 %f<2>;\n"
+                     "ld.const.v4.u32 {%r0, %r1, %r2, %r3}, [weights];\nmov.u32 %r4, weights;\n"
+                     "ld.const.u16 %r5, [%r4+4];\nld.global.f32 %f0, [scale];\nret;\n}\n";
+   Shader s(src);
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_global_constant), 3u);
+   EXPECT_GE(count_intrinsics(s.nir, nir_intrinsic_ptx_module_data_base), 1u);
+
+   ASSERT_EQ(ptx_module_data_size(s.mod), 16u);
+   uint8_t data[16];
+   ptx_module_write_data(s.mod, data);
+   EXPECT_EQ(data[0], 1u);
+   EXPECT_EQ(data[7], 8u);
+   float scale;
+   memcpy(&scale, data + 8, 4);
+   EXPECT_EQ(scale, 2.0f);
+}
+
+TEST(f16x2, fma_packed_with_hw_support)
+{
+   Shader s(entry_src(kDemoParams, "fma.rn.f16x2 %r3, %r0, %r1, %r2;\nadd.f16x2 %r4, %r3, %r0;\nret;"), "k",
+            PTX_HW_PACKED_FP16);
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ffma), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2f32), 0u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_pack_32_2x16), 2u);
+}
+
+TEST(f16x2, fma_emulated_in_f32_without_hw_support)
+{
+   Shader s(entry_src(kDemoParams, "fma.rn.f16x2 %r3, %r0, %r1, %r2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2f32), 3u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2f16_rtne), 1u);
+}
+
+static bool
+folded_global_store(nir_shader *nir, uint32_t *out)
+{
+   nir_lower_vars_to_ssa(nir);
+   bool progress;
+   do {
+      progress = false;
+      progress |= nir_opt_copy_prop(nir);
+      progress |= nir_opt_constant_folding(nir);
+      progress |= nir_opt_dce(nir);
+   } while (progress);
+   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+         nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+         if (intrin->intrinsic != nir_intrinsic_store_global || !nir_src_is_const(intrin->src[0]))
+            continue;
+         *out = nir_src_as_uint(intrin->src[0]);
+         return true;
+      }
+   }
+   return false;
+}
+
+TEST(alu, directed_rounding_add_mul)
+{
+   struct {
+      const char *body;
+      uint32_t expected;
+   } cases[] = {
+      {"add.rz.ftz.f32 %f0, 0f3F800000, 0f33C00000;", 0x3f800000u},
+      {"add.rn.f32 %f0, 0f3F800000, 0f33C00000;", 0x3f800001u},
+      {"add.rp.f32 %f0, 0fBF800000, 0fB3C00000;", 0xbf800000u},
+      {"add.rm.f32 %f0, 0fBF800000, 0fB3C00000;", 0xbf800001u},
+      {"mul.rz.f32 %f0, 0f3FC00000, 0f3F800001;", 0x3fc00001u},
+      {"mul.rn.f32 %f0, 0f3FC00000, 0f3F800001;", 0x3fc00002u},
+      {"sub.rm.f32 %f0, 0f3F800000, 0f32800000;", 0x3f7fffffu},
+      {"sub.rn.f32 %f0, 0f3F800000, 0f32800000;", 0x3f800000u},
+   };
+   for (auto &c : cases) {
+      Shader s(entry_src(kDemoParams, (std::string(c.body) + "\nst.global.f32 [%rd0], %f0;\nret;").c_str()));
+      ASSERT_NE(s.nir, nullptr) << c.body;
+      uint32_t v = 0;
+      ASSERT_TRUE(folded_global_store(s.nir, &v)) << c.body;
+      EXPECT_EQ(v, c.expected) << c.body;
+   }
+}
+
+TEST(f16x2, cvt_from_two_f32_packs_first_source_high)
+{
+   Shader s(entry_src(kDemoParams, "cvt.rn.f16x2.f32 %r0, 0f3F800000, 0f40000000;\nst.global.b32 [%rd0], %r0;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   uint32_t v = 0;
+   ASSERT_TRUE(folded_global_store(s.nir, &v));
+   EXPECT_EQ(v, 0x3c004000u);
+}
+
+TEST(fp8, e4m3x2_to_f16x2_software)
+{
+   struct {
+      const char *imm;
+      uint32_t expected;
+   } cases[] = {
+      {"0x4038", 0x40003c00u},
+      {"0x0004", 0x00002000u},
+      {"0x7fff", 0x7e00fe00u},
+      {"0x7e01", 0x5f001800u},
+   };
+   for (auto &c : cases) {
+      Shader s(entry_src(kDemoParams, (std::string("mov.b16 %rs0, ") + c.imm +
+                                       ";\ncvt.rn.f16x2.e4m3x2 %r0, %rs0;\nst.global.b32 [%rd0], %r0;\nret;")
+                                          .c_str()));
+      ASSERT_NE(s.nir, nullptr) << c.imm;
+      uint32_t v = 0;
+      ASSERT_TRUE(folded_global_store(s.nir, &v)) << c.imm;
+      EXPECT_EQ(v, c.expected) << c.imm;
+   }
+}
+
+TEST(fp8, f32_to_e4m3x2_software)
+{
+   struct {
+      const char *body;
+      uint32_t expected;
+   } cases[] = {
+      {"cvt.rn.satfinite.e4m3x2.f32 %rs0, 0f43E00000, 0f3F800000;", 0x7e38u},
+      {"cvt.rn.satfinite.e4m3x2.f32 %rs0, 0f447A0000, 0fBF800000;", 0x7eb8u},
+      {"cvt.rn.satfinite.e4m3x2.f32 %rs0, 0f3F880000, 0f3F980000;", 0x383au},
+      {"cvt.rn.satfinite.e4m3x2.f32 %rs0, 0f3C000000, 0f7FC00000;", 0x047fu},
+   };
+   for (auto &c : cases) {
+      Shader s(entry_src(kDemoParams, (std::string(c.body) + "\nst.global.b16 [%rd0], %rs0;\nret;").c_str()));
+      ASSERT_NE(s.nir, nullptr) << c.body;
+      uint32_t v = 0;
+      ASSERT_TRUE(folded_global_store(s.nir, &v)) << c.body;
+      EXPECT_EQ(v, c.expected) << c.body;
+   }
+}
+
+TEST(fp8, native_ops_with_hw_support)
+{
+   Shader s(entry_src(kDemoParams, "cvt.rn.f16x2.e4m3x2 %r0, %rs0;\ncvt.rn.satfinite.e4m3x2.f32 %rs1, %f0, %f1;\n"
+                                   "cvt.rn.satfinite.e5m2x2.f16x2 %rs2, %r1;\nret;"), "k", PTX_HW_FP8);
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_e4m3fn2f), 2u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2e4m3fn_sat), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2e5m2_sat), 1u);
+}
+
+TEST(f16x2, set_packs_two_masks)
+{
+   Shader s(entry_src(kDemoParams, "set.gt.u32.f16x2 %r2, %r0, %r1;\nset.lt.f16x2.f16x2 %r3, %r0, %r1;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_pack_32_2x16), 2u);
+}
+
+TEST(alu, prmt_generic_and_byte_perm)
+{
+   struct {
+      const char *body;
+      uint32_t expected;
+   } cases[] = {
+      {"prmt.b32 %r0, 0x44332211, 0x88776655, 0x4431;", 0x55554422u},
+      {"prmt.b32 %r0, 0x44332211, 0x88776655, 0x3424;", 0x44553355u},
+      {"prmt.b32 %r0, 0x44332211, 0x88776655, 0xff80;", 0xffff0011u},
+   };
+   for (auto &c : cases) {
+      Shader s(entry_src(kDemoParams, (std::string(c.body) + "\nst.global.b32 [%rd0], %r0;\nret;").c_str()));
+      ASSERT_NE(s.nir, nullptr) << c.body;
+      uint32_t v = 0;
+      ASSERT_TRUE(folded_global_store(s.nir, &v)) << c.body;
+      EXPECT_EQ(v, c.expected) << c.body;
+   }
+}
+
+TEST(alu, dp2a_dp4a)
+{
+   struct {
+      const char *body;
+      uint32_t expected;
+   } cases[] = {
+      {"dp2a.lo.u32.u32 %r0, 0x00030002, 0x00000405, 10;", 10u + 2 * 5 + 3 * 4},
+      {"dp2a.hi.s32.s32 %r0, 0xfffe0002, 0xfe030000, 0;", (uint32_t)(2 * 3 + (-2) * (-2))},
+      {"dp4a.u32.u32 %r0, 0x01020304, 0x01010101, 0;", 10u},
+      {"dp4a.s32.u32 %r0, 0xff020304, 0x01010101, 0;", (uint32_t)(-1 + 2 + 3 + 4)},
+   };
+   for (auto &c : cases) {
+      Shader s(entry_src(kDemoParams, (std::string(c.body) + "\nst.global.b32 [%rd0], %r0;\nret;").c_str()));
+      ASSERT_NE(s.nir, nullptr) << c.body;
+      uint32_t v = 0;
+      ASSERT_TRUE(folded_global_store(s.nir, &v)) << c.body;
+      EXPECT_EQ(v, c.expected) << c.body;
+   }
+   Shader hw(entry_src(kDemoParams, "dp4a.u32.u32 %r0, %r1, %r2, %r3;\ndp2a.lo.s32.s32 %r4, %r1, %r2, %r3;\nret;"), "k",
+             PTX_HW_DOT4_8BIT | PTX_HW_DOT2_16BIT);
+   ASSERT_NE(hw.nir, nullptr);
+   EXPECT_EQ(count_alu(hw.nir, nir_op_udot_4x8_uadd), 1u);
+   EXPECT_EQ(count_alu(hw.nir, nir_op_sdot_2x16_iadd), 1u);
+}
+
+TEST(alu, bfe_and_bfi)
+{
+   Shader s(entry_src(kDemoParams, "bfe.u32 %r1, %r0, 4, 8;\nbfe.s32 %r2, %r0, %r3, %r4;\n"
+                                   "bfi.b32 %r5, %r0, %r1, 8, 16;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ubfe), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ibfe), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_bitfield_insert), 1u);
+}
+
+TEST(parser, scoped_plain_named_registers)
+{
+   Shader s(entry_src(kDemoParams, "{.reg .f16 low;\ncvt.rn.f16.f32 low, %f1;\nmov.b32 %r1, {low,low};}\n"
+                                   "{.reg.b32 f, C;\n.reg.b16 h;\nmov.b16 h, %rs1;\ncvt.f32.f16 f, h;\n"
+                                   "mov.b32 C, 0x3fb8aa3bU;\nmul.f32 f, f, C;\nmov.b32 %r2, f;}\n"
+                                   "{.reg.b32 f;\nmov.b32 f, 7;\nmov.b32 %r3, f;}\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+}
+
+TEST(alu, set_produces_mask_or_one)
+{
+   Shader s(entry_src(kDemoParams, "set.eq.f16.f16 %rs2, %rs0, %rs1;\nset.lt.u32.f32 %r1, %f0, %f1;\n"
+                                   "set.gt.f32.s32 %f2, %r0, %r2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_bcsel), 3u);
+}
 
 TEST(parser, maxntid_is_recorded)
 {
@@ -628,6 +1479,15 @@ TEST(parser, debug_sections_are_skipped)
    Module m(src);
    ASSERT_NE(m.mod, nullptr);
    EXPECT_EQ(ptx_module_num_entries(m.mod), 1u);
+}
+
+TEST(parser, global_initializers)
+{
+   std::string src = std::string(kHeader) + ".global .align 2 .u16 HALF_ONE_HEX = 15360;\n"
+                     ".global .align 4 .f32 NEG = -1.5;\n.global .align 4 .b32 ARR[3] = {1, 2, 3};\n"
+                     ".visible .entry k()\n{\nret;\n}\n";
+   Shader s(src);
+   ASSERT_NE(s.nir, nullptr);
 }
 
 TEST(fatbin, raw_text_with_nul_terminator)
@@ -665,4 +1525,68 @@ TEST(parser, extern_shared_unsized_is_dynamic)
    EXPECT_EQ(m.mod->globals[0].array_len, 0u);
    EXPECT_EQ(m.mod->globals[0].offset, 0u);
    EXPECT_EQ(m.mod->entries[0].shared_size, 8u);
+}
+
+TEST(to_nir, decimal_float_literal_is_converted)
+{
+   Shader s(entry_src("", "mov.f32 %f1, 1.5;\nadd.f64 %fd1, %fd2, 1.5;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   bool saw32 = false, saw64 = false;
+   nir_foreach_block(block, nir_shader_get_entrypoint(s.nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_load_const)
+            continue;
+         nir_load_const_instr *lc = nir_instr_as_load_const(instr);
+         if (lc->def.bit_size == 32 && lc->value[0].u32 == 0x3FC00000u)
+            saw32 = true;
+         if (lc->def.bit_size == 64 && lc->value[0].u64 == 0x3FF8000000000000ull)
+            saw64 = true;
+      }
+   }
+   EXPECT_TRUE(saw32);
+   EXPECT_TRUE(saw64);
+}
+
+TEST(alu, shift_amount_clamps)
+{
+   Shader s(entry_src("", "shl.b32 %r1, %r2, %r3;\nshr.s32 %r4, %r2, %r3;\nshr.u32 %r5, %r2, %r3;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_bcsel), 3u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_uge), 3u);
+}
+
+TEST(alu, setp_ne_is_ordered)
+{
+   Shader s(entry_src("", "setp.ne.f32 %p1, %f1, %f2;\nsetp.neu.f32 %p2, %f1, %f2;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fneo), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_fneu), 1u);
+}
+
+TEST(alu, int_sat_add_sub)
+{
+   Shader s(entry_src("", "add.sat.s32 %r1, %r2, %r3;\nsub.sat.s32 %r4, %r2, %r3;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_iadd_sat), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_isub_sat), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_iadd), 0u);
+}
+
+TEST(mem, signed_load_sign_extends_to_register)
+{
+   Shader s(entry_src("", "ld.global.s32 %rd1, [%rd2];\nld.global.s8 %rd3, [%rd2];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_i2i64), 2u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_u2u64), 0u);
+}
+
+TEST(to_nir, vector_param_loads)
+{
+   Shader s(entry_src(".param .align 8 .b8 p[16], .param .v2 .f32 q",
+                      "ld.param.v2.u32 {%r1, %r2}, [p+8];\nld.param.v2.f32 {%f1, %f2}, [q];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_deref), 2u);
+   nir_intrinsic_instr *ld = find_intrinsic(s.nir, nir_intrinsic_load_deref);
+   ASSERT_NE(ld, nullptr);
+   EXPECT_EQ(ld->num_components, 2u);
 }

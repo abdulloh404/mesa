@@ -8,6 +8,8 @@ files_libptx = files(
   'ptx_lexer.c',
   'ptx_parser.c',
   'ptx_debug.c',
+  'ptx_to_nir.c',
+  'ptx_to_nir_alu.c',
 )
 
 libptx = static_library(
@@ -24,6 +26,17 @@ idep_ptx = declare_dependency(
   dependencies : [idep_nir, idep_mesautil],
   link_with : libptx,
   include_directories : include_directories('.'),
+)
+
+ptx2nir = executable(
+  'ptx2nir',
+  files('ptx2nir.c'),
+  dependencies : [dep_m, idep_ptx, idep_mesautil],
+  include_directories : [inc_include, inc_src],
+  c_args : [c_msvc_compat_args, no_override_init_args],
+  gnu_symbol_visibility : 'hidden',
+  build_by_default : with_tools.contains('nir'),
+  install : with_tools.contains('nir'),
 )
 
 if with_tests
