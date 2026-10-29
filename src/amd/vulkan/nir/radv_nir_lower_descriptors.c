@@ -638,8 +638,19 @@ lower_descriptors_intrin(nir_builder *b, lower_descriptors_state *state, nir_int
 }
 
 static bool
+tex_has_raw_handles(const nir_tex_instr *tex)
+{
+   return nir_tex_instr_src_index(tex, nir_tex_src_texture_handle) >= 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_texture_deref) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_texture_heap_offset) < 0;
+}
+
+static bool
 lower_descriptors_tex(nir_builder *b, lower_descriptors_state *state, nir_tex_instr *tex)
 {
+   if (tex_has_raw_handles(tex))
+      return false;
+
    b->cursor = nir_before_instr(&tex->instr);
 
    nir_deref_instr *texture_deref_instr = NULL;
