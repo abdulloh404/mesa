@@ -703,14 +703,6 @@ void panvk_per_arch(cmd_fb_barrier)(struct panvk_cmd_buffer *cmdbuf);
 #endif
 
 #if PAN_ARCH >= 11
-struct cs_iter_sb_update_ctx {
-   struct cs_builder *b;
-
-   struct {
-      struct cs_index next_sb;
-   } regs;
-};
-
 static inline void
 cs_iter_sb_initialize(struct panvk_cmd_buffer *cmdbuf,
                       enum panvk_subqueue_id subqueue,
@@ -734,18 +726,12 @@ cs_iter_sb_initialize(struct panvk_cmd_buffer *cmdbuf,
    cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_MASK_STREAM, sb_mask);
 }
 
-static inline struct cs_iter_sb_update_ctx
-cs_iter_sb_update_start(struct panvk_cmd_buffer *cmdbuf,
-                        enum panvk_subqueue_id subqueue,
-                        struct cs_index scratch_regs)
+static inline void
+cs_iter_sb_update_func(struct panvk_cmd_buffer *cmdbuf,
+                       enum panvk_subqueue_id subqueue,
+                       struct cs_index scratch_regs)
 {
    struct cs_builder *b = panvk_get_cs_builder(cmdbuf, subqueue);
-   struct cs_iter_sb_update_ctx ctx = {
-      .b = b,
-      .regs = {
-         .next_sb = cs_extract32(b, scratch_regs, 1),
-      }};
-
    struct cs_index sb_mask = cs_extract32(b, scratch_regs, 0);
    struct cs_index inflight_iter_sbs = cs_inflight_iter_sbs_reg(b);
    struct cs_index signal_iter_sb = cs_signal_iter_sb_reg(b);
@@ -769,21 +755,10 @@ cs_iter_sb_update_start(struct panvk_cmd_buffer *cmdbuf,
    cs_move32_to(b, sb_mask, dev->csf.sb.all_iters_mask);
    cs_bit_clear32(b, sb_mask, sb_mask, signal_iter_sb);
    cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_MASK_STREAM, sb_mask);
-
-   cs_move_reg32(b, ctx.regs.next_sb, signal_iter_sb);
-   return ctx;
-}
-
-static inline void
-cs_iter_sb_update_end(struct cs_iter_sb_update_ctx *ctx)
-{
-   ctx->b = NULL;
 }
 
 #define cs_iter_sb_update(__cmdbuf, __subq, __scratch_regs, __upd_ctx)         \
-   for (struct cs_iter_sb_update_ctx __upd_ctx =                               \
-           cs_iter_sb_update_start(__cmdbuf, __subq, __scratch_regs);          \
-        __upd_ctx.b; cs_iter_sb_update_end(&__upd_ctx))
+   cs_iter_sb_update_func(__cmdbuf, __subq, __scratch_regs);
 
 #else
 struct cs_iter_sb_update_ctx {
