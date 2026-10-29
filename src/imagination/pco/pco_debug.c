@@ -84,6 +84,7 @@ static void pco_debug_init_once(void)
 {
    /* Get debug flags. */
    pco_debug = debug_get_option_pco_debug();
+   pco_debug |= PCO_DEBUG_RA_SSA;
    pco_debug_print = debug_get_option_pco_debug_print();
    pco_skip_passes = debug_get_option_pco_skip_passes();
 
