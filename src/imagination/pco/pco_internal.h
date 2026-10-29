@@ -261,6 +261,9 @@ typedef struct _pco_instr {
    unsigned num_srcs;
    pco_ref *src;
 
+   /** True if destinations can be allocated from killed sources */
+   bool can_early_kill;
+
    bool cf; /** If inserted whilst lowering control flow */
 
    union {
