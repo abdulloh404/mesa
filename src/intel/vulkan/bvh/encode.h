@@ -160,30 +160,26 @@ anv_encode_triangle(VOID_REF dst_addr, vk_ir_triangle_node src)
 }
 
 void
-anv_encode_aabb(VOID_REF dst_addr, vk_ir_aabb_node src)
+anv_encode_aabb(VOID_REF dst_addr, vk_ir_aabb_node src,
+                uint32_t leaf_prim, bool leaf_end, bool packed)
 {
    REF(anv_procedural_leaf_node) dst = REF(anv_procedural_leaf_node)(dst_addr);
 
-   uint32_t geometry_id_and_flags = 0;
-   geometry_id_and_flags |= src.geometry_id_and_flags & 0xffffff;
-   /* Geometry opqaue (1-bit) is encoded on 30-bit index */
-   geometry_id_and_flags |= (uint32_t(bool(src.geometry_id_and_flags & VK_GEOMETRY_OPAQUE)) << 30);
+   if (leaf_end) {
+      uint32_t geometry_id_and_flags = 0;
+      geometry_id_and_flags |= src.geometry_id_and_flags & 0xffffff;
+      geometry_id_and_flags |= (uint32_t(bool(src.geometry_id_and_flags & VK_GEOMETRY_OPAQUE)) << 30);
 
-   anv_prim_leaf_desc desc;
-   desc.geometry_id_and_flags = geometry_id_and_flags;
-   /* shaderIndex is typically set to match geomIndex Geom mask is default to
-    * 0xFF
-    */
-   desc.shader_index_and_geom_mask = (0xFF000000 | (geometry_id_and_flags & 0xffffff));
+      anv_prim_leaf_desc desc;
+      desc.geometry_id_and_flags = geometry_id_and_flags;
+      desc.shader_index_and_geom_mask = (0xFF000000 | (geometry_id_and_flags & 0xffffff));
 
-   /* num primitives = 1 */
-   uint32_t dw1 = 1;
-   /* "last" has only 1 bit, and it is set. */
-   dw1 |= (1 << 31);
+      DEREF(dst).leaf_desc = desc;
+      DEREF(dst).DW1 = packed ? (0xFFFFFFF0u | (leaf_prim + 1)) :
+                               (1u | (1u << 31));
+   }
 
-   DEREF(dst).leaf_desc = desc;
-   DEREF(dst).DW1 = dw1;
-   DEREF(dst).primIndex[0] = src.primitive_id;
+   DEREF(dst).primIndex[leaf_prim] = src.primitive_id;
 }
 
 void

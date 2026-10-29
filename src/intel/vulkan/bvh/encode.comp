@@ -90,7 +90,7 @@ encode_leaf_node(uint32_t type, IR_NODE child, uint64_t dst_node, REF(anv_accel_
    }
    case vk_ir_node_aabb: {
       vk_ir_aabb_node src = DEREF(REF(vk_ir_aabb_node)(src_node));
-      anv_encode_aabb(dst_node, src);
+      anv_encode_aabb(dst_node, src, 0, true, false);
       break;
    }
    case vk_ir_node_instance: {
@@ -102,6 +102,39 @@ encode_leaf_node(uint32_t type, IR_NODE child, uint64_t dst_node, REF(anv_accel_
       break;
    }
    }
+}
+
+uint32_t
+aabb_geometry(IR_NODE child)
+{
+   return DEREF(REF(vk_ir_aabb_node)NODE_OFFSET(child)).geometry_id_and_flags & 0x00ffffff;
+}
+
+uint32_t
+count_procedural_leaves(IR_NODE children[6], uint32_t child_count)
+{
+   /* TODO: Drop this once we have update phase supporting packed procedural
+    * geometry.
+    */
+   if (ANV_TEST_BUILD_FLAG_WRITE_LOOKUP_MAPS_FOR_UPDATE && args.parent_child_map != 0)
+      return 0;
+
+   uint32_t leaf_count = 0;
+   uint32_t prev_geometry = 0;
+   for (uint32_t i = 0; i < child_count; ++i) {
+      if (children[i] == VK_BVH_INVALID_NODE || ir_id_to_type(children[i]) != vk_ir_node_aabb) {
+         return 0;
+      }
+
+      uint32_t geometry = aabb_geometry(children[i]);
+      if (i == 0 || geometry != prev_geometry) {
+         leaf_count++;
+      }
+
+      prev_geometry = geometry;
+   }
+
+   return leaf_count;
 }
 
 /* Determine the node_type based on type of its children.
@@ -158,7 +191,7 @@ quantize_bounds(vk_aabb aabb, vec3 base, i8vec3 exp)
 void
 encode_internal_node(uint32_t child, uint32_t child_block_offset_from_internal_node,
                      uint child_count, vk_aabb child_aabb, uint32_t bvh_block_offset,
-                     anv_cluster cluster)
+                     anv_cluster cluster, bool packed, uint8_t packed_child_data)
 {
    if (DEBUG_EXIT_EARLY(child_count))
       return;
@@ -246,6 +279,8 @@ encode_internal_node(uint32_t child, uint32_t child_block_offset_from_internal_n
             block_incr_and_start_prim |= uint8_t(ANV_NODE_TYPE_INVALID) << 2;
             break;
       }
+      if (packed)
+         block_incr_and_start_prim = packed_child_data;
    } else {
       DEREF(dst_node).lower_x[cluster.idx] = uint8_t(0x80);
       DEREF(dst_node).lower_y[cluster.idx] = uint8_t(0);
@@ -413,10 +448,12 @@ main()
       /* Count the number of instance children found. For each one found,
        * it contributes to 2 blocks to dst_node_offset
        */
-      num_blocks_to_add = 0;
-      for (uint32_t i = 0; i < found_child_count; ++i) {
-         uint32_t type = ir_id_to_type(children[i]);
-         num_blocks_to_add += (type == vk_ir_node_instance) ? 2 : 1;
+      num_blocks_to_add = count_procedural_leaves(children, found_child_count);
+      if (num_blocks_to_add == 0) {
+         for (uint32_t i = 0; i < found_child_count; ++i) {
+            uint32_t type = ir_id_to_type(children[i]);
+            num_blocks_to_add += (type == vk_ir_node_instance) ? 2 : 1;
+         }
       }
    }
 
@@ -503,9 +540,43 @@ main()
          vk_aabb child_aabb = {vec3(INFINITY), vec3(-INFINITY)};
          bvh_block_offset = (cluster.idx == idx) ? VK_NULL_BVH_OFFSET
                                                  : bvh_block_offset;
+
+         uint32_t node_child_count = anv_shuffle(cluster, idx, found_child_count);
+         IR_NODE node_children[6];
+         for (uint32_t i = 0; i < 6; i++)
+            node_children[i] = anv_shuffle(cluster, idx, children[i]);
+         bool packed = count_procedural_leaves(node_children, node_child_count) != 0;
+         uint8_t packed_child_data = uint8_t(0);
+
          if (cluster.idx >= 6)
             continue;
-         if (cluster.idx < anv_shuffle(cluster, idx, found_child_count)) {
+
+         /* Encode packed procedural geometries if available */
+         if (packed && cluster.idx < node_child_count) {
+            child = node_children[cluster.idx];
+            uint32_t geometry = aabb_geometry(child);
+            uint32_t leaf_index = 0;
+            uint32_t leaf_first = 0;
+            uint32_t prev_geometry = aabb_geometry(node_children[0]);
+            for (uint32_t i = 1; i <= cluster.idx; i++) {
+               uint32_t geom = aabb_geometry(node_children[i]);
+               if (geom != prev_geometry) {
+                  leaf_index++;
+                  leaf_first = i;
+               }
+               prev_geometry = geom;
+            }
+            uint32_t leaf_prim = cluster.idx - leaf_first;
+            bool leaf_end = cluster.idx + 1 == node_child_count ||
+                            aabb_geometry(node_children[cluster.idx + 1]) != geometry;
+
+            child_block += leaf_index;
+            child_aabb = DEREF(REF(vk_ir_node)NODE_OFFSET(child)).aabb;
+            packed_child_data = uint8_t((leaf_end ? 1 : 0) | (leaf_prim << 2));
+
+            vk_ir_aabb_node src = DEREF(REF(vk_ir_aabb_node)NODE_OFFSET(child));
+            anv_encode_aabb(BLOCK_OFFSET(child_block), src, leaf_prim, leaf_end, true);
+         } else if (cluster.idx < node_child_count) {
             for (uint32_t i = 0; ; i++) {
                child = anv_shuffle(cluster, idx, children[i]);
                if (i == cluster.idx)
@@ -566,8 +637,9 @@ main()
          BLOCK child_block_offset =
             anv_shuffle(cluster, 0, child_block) - internal_node_block;
          encode_internal_node(child, child_block_offset,
-                              anv_shuffle(cluster, idx, found_child_count),
-                              child_aabb, internal_node_block, cluster);
+                              node_child_count,
+                              child_aabb, internal_node_block, cluster,
+                              packed, packed_child_data);
       }
 
       uint32_t is_done = (bvh_block_offset == VK_NULL_BVH_OFFSET) ? 1 : 0;
