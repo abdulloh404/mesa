@@ -116,6 +116,7 @@ lower_if_pred_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
 
    /* Setup the prologue. */
    pco_builder b = pco_builder_create(func, pco_cursor_after_block(entry));
+   b.cf = true;
 
    /* TODO: see if the cond producer can set p0 directly. */
    pco_tstz(&b,
@@ -146,6 +147,7 @@ lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
 
    /* Setup the prologue. */
    pco_builder b = pco_builder_create(func, pco_cursor_after_block(entry));
+   b.cf = true;
    pco_ref emc = pco_emc_ref(func, &b);
 
    /* TODO: see if the cond producer can set p0 directly. */
@@ -170,6 +172,7 @@ lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
    /* Setup the interlogue (if needed). */
    if (has_else) {
       b.cursor = pco_cursor_before_block(else_head);
+      b.cf = false;
 
       pco_cndef(&b,
                 pco_ref_pred(PCO_PRED_PE),
@@ -184,6 +187,7 @@ lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
 
    /* Setup the epilogue. */
    b.cursor = pco_cursor_before_block(exit);
+   b.cf = false;
 
    pco_cndend(&b,
               pco_ref_pred(PCO_PRED_PE),
@@ -235,6 +239,7 @@ static inline void lower_loop(pco_loop *loop, pco_func *func)
 
    /* Setup the prologue. */
    pco_builder b = pco_builder_create(func, pco_cursor_after_block(entry));
+   b.cf = true;
    pco_ref emc = pco_emc_ref(func, &b);
 
    pco_cndst(&b,
@@ -249,6 +254,7 @@ static inline void lower_loop(pco_loop *loop, pco_func *func)
 
    /* Setup the interlogue. */
    b.cursor = pco_cursor_after_block(loop_tail);
+   b.cf = true;
 
    pco_cndend(&b,
               pco_ref_pred(PCO_PRED_PE),
@@ -267,6 +273,7 @@ static inline void lower_loop(pco_loop *loop, pco_func *func)
 
    /* Setup the epilogue. */
    b.cursor = pco_cursor_before_block(exit);
+   b.cf = false;
 
    pco_cndlt(&b,
              pco_ref_pred(PCO_PRED_PE),
@@ -291,6 +298,7 @@ static inline void lower_break_continue(pco_instr *instr,
                                         bool is_continue)
 {
    pco_builder b = pco_builder_create(func, pco_cursor_before_instr(instr));
+   b.cf = true;
    pco_ref emc = pco_emc_ref(func, &b);
    enum pco_exec_cnd exec_cnd = pco_instr_get_exec_cnd(instr);
 

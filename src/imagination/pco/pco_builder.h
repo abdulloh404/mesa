@@ -46,6 +46,8 @@ typedef struct _pco_cursor {
 typedef struct _pco_builder {
    pco_func *func; /** Target function. */
    pco_cursor cursor; /** Current position in the function. */
+
+   bool cf; /** Inserting control flow instructions after the logical block. */
 } pco_builder;
 
 /* Cursor position setters. */
@@ -406,6 +408,8 @@ static inline void pco_builder_insert_instr(pco_builder *b, pco_instr *instr)
 {
    pco_block *block = pco_cursor_block(b->cursor);
    instr->parent_block = block;
+
+   instr->cf = b->cf;
 
    pco_instr *cursor_instr = pco_cursor_instr(b->cursor);
    bool before = pco_cursor_is_before(b->cursor);
