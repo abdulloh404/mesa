@@ -268,7 +268,8 @@ surfaceless_probe_device(_EGLDisplay *disp, bool swrast, bool zink)
       dri2_dpy->is_render_node =
          drmGetNodeTypeFromFd(dri2_dpy->fd_render_gpu) == DRM_NODE_RENDER;
 #endif
-      char *driver_name = loader_get_driver_for_fd(dri2_dpy->fd_render_gpu);
+      char *driver_name = zink ? strdup("zink") :
+         loader_get_driver_for_fd(dri2_dpy->fd_render_gpu);
 
       disp->Device = dev_list;
       if (swrast) {
@@ -340,7 +341,7 @@ surfaceless_probe_device(_EGLDisplay *disp, bool swrast, bool zink)
 }
 
 static bool
-surfaceless_probe_device_sw(_EGLDisplay *disp)
+surfaceless_probe_device_nodrm(_EGLDisplay *disp, const char *driver_name)
 {
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
    struct _egl_device *device = _eglFindDevice(dri2_dpy->fd_render_gpu, true);
@@ -354,7 +355,7 @@ surfaceless_probe_device_sw(_EGLDisplay *disp)
    disp->Device = device;
    assert(disp->Device);
 
-   dri2_dpy->driver_name = strdup(disp->Options.Zink ? "zink" : "swrast");
+   dri2_dpy->driver_name = strdup(driver_name);
    if (!dri2_dpy->driver_name)
       return false;
 
@@ -377,6 +378,22 @@ surfaceless_probe_device_sw(_EGLDisplay *disp)
    return true;
 }
 
+static bool
+surfaceless_probe_device_sw(_EGLDisplay *disp)
+{
+   return surfaceless_probe_device_nodrm(disp, "swrast");
+}
+
+static bool
+surfaceless_probe_device_zink(_EGLDisplay *disp)
+{
+   if (!disp->Options.ForceSoftware &&
+       surfaceless_probe_device(disp, false, true))
+      return true;
+
+   return surfaceless_probe_device_nodrm(disp, "zink");
+}
+
 EGLBoolean
 dri2_initialize_surfaceless(_EGLDisplay *disp)
 {
@@ -384,14 +401,21 @@ dri2_initialize_surfaceless(_EGLDisplay *disp)
    bool driver_loaded = false;
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
 
-   /* When ForceSoftware is false, we try the HW driver.  When ForceSoftware
-    * is true, we try kms_swrast and swrast in order.
-    */
-   driver_loaded = surfaceless_probe_device(disp, disp->Options.ForceSoftware,
-                                            disp->Options.Zink);
-   if (!driver_loaded && disp->Options.ForceSoftware) {
-      _eglLog(_EGL_DEBUG, "Falling back to surfaceless swrast without DRM.");
-      driver_loaded = surfaceless_probe_device_sw(disp);
+   if (disp->Options.Zink) {
+      _eglLog(_EGL_DEBUG, "Using surfaceless zink.");
+      driver_loaded = surfaceless_probe_device_zink(disp);
+   } else {
+      /* When ForceSoftware is false, we try the HW driver.  When
+       * ForceSoftware is true, we try kms_swrast and swrast in order.
+       */
+      driver_loaded = surfaceless_probe_device(disp,
+                                               disp->Options.ForceSoftware,
+                                               false);
+      if (!driver_loaded && disp->Options.ForceSoftware) {
+         _eglLog(_EGL_DEBUG,
+                 "Falling back to surfaceless swrast without DRM.");
+         driver_loaded = surfaceless_probe_device_sw(disp);
+      }
    }
 
    if (!driver_loaded) {
