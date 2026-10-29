@@ -5540,15 +5540,13 @@ select_instruction(opt_ctx& ctx, aco_ptr<Instruction>& instr)
       default: break;
       }
 
-      if (!force_create && util_bitcount(sub_mask) <= 1 && candidate_uses >= lit_uses)
+      if (!force_create && candidate_uses >= lit_uses)
          continue;
       lit_info = candidate;
       lit_uses = candidate_uses;
 
-      if (util_bitcount(sub_mask) > 1) {
-         force_create = true;
+      if (util_bitcount(sub_mask) > 1)
          break;
-      }
    }
    if (!lit_info.operands.size())
       return;
