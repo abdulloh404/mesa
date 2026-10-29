@@ -81,6 +81,21 @@ init_heap(void)
    return (exec_mem != MAP_FAILED);
 }
 
+static void __attribute__((destructor))
+rtasm_exec_fini(void)
+{
+   simple_mtx_lock(&exec_mutex);
+
+   if (exec_heap) {
+      u_mmDestroy(exec_heap);
+      exec_heap = NULL;
+   }
+   if (exec_mem && exec_mem != MAP_FAILED)
+      munmap(exec_mem, EXEC_HEAP_SIZE);
+   exec_mem = NULL;
+
+   simple_mtx_unlock(&exec_mutex);
+}
 
 void *
 rtasm_exec_malloc(size_t size)
