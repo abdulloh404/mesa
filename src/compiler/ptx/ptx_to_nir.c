@@ -934,6 +934,312 @@ emit_membar(struct ptx_builder *pb, const struct ptx_instr *instr)
    return true;
 }
 
+static bool
+geom_from_mods(const struct ptx_instr *instr, enum glsl_sampler_dim *dim, bool *is_array, unsigned *ncoords)
+{
+   static const struct {
+      const char *mod;
+      enum glsl_sampler_dim dim;
+      bool is_array;
+      unsigned ncoords;
+   } table[] = {
+      {".1d", GLSL_SAMPLER_DIM_1D, false, 1},  {".2d", GLSL_SAMPLER_DIM_2D, false, 2},
+      {".3d", GLSL_SAMPLER_DIM_3D, false, 3},  {".a1d", GLSL_SAMPLER_DIM_1D, true, 2},
+      {".a2d", GLSL_SAMPLER_DIM_2D, true, 3},
+   };
+   for (unsigned i = 0; i < ARRAY_SIZE(table); i++) {
+      if (ptx_instr_has_mod(instr, table[i].mod)) {
+         *dim = table[i].dim;
+         *is_array = table[i].is_array;
+         *ncoords = table[i].ncoords;
+         return true;
+      }
+   }
+   return false;
+}
+
+static nir_def *
+load_handle(struct ptx_builder *pb, const struct ptx_instr *instr, const struct ptx_operand *op)
+{
+   if (op->kind != PTX_OPERAND_ADDR || !op->addr.base_reg || op->addr.offset) {
+      ptx_fail(pb, instr, "expected [handle, {coords}]");
+      return NULL;
+   }
+   nir_def *h = load_base_reg(pb, op);
+   if (h && h->bit_size != 64) {
+      ptx_fail(pb, instr, "texture handle must be a 64-bit register");
+      return NULL;
+   }
+   return h;
+}
+
+static nir_def *
+load_coords(struct ptx_builder *pb, const struct ptx_instr *instr, const struct ptx_operand *op, unsigned expected,
+            enum ptx_type type)
+{
+   if (op->addr.num_coords < expected) {
+      ptx_fail(pb, instr, "expected %u coordinates", expected);
+      return NULL;
+   }
+   nir_def *c[4];
+   for (unsigned i = 0; i < expected; i++) {
+      c[i] = ptx_load_operand(pb, &op->addr.coords[i], type);
+      if (!c[i])
+         return NULL;
+   }
+   return nir_vec(&pb->b, c, expected);
+}
+
+static int
+gather_component(const struct ptx_instr *instr)
+{
+   static const char *names[] = {".r", ".g", ".b", ".a"};
+   for (unsigned i = 0; i < ARRAY_SIZE(names); i++)
+      if (ptx_instr_has_mod(instr, names[i]))
+         return i;
+   return -1;
+}
+
+static bool
+emit_tex(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   nir_builder *b = &pb->b;
+   enum glsl_sampler_dim dim;
+   bool is_array;
+   unsigned ncoords;
+   bool gather = strcmp(instr->opcode, "tld4") == 0;
+   int component = gather ? gather_component(instr) : -1;
+   if (gather && (component < 0 || ptx_instr_has_mod(instr, ".level")))
+      return ptx_fail(pb, instr, "unsupported tld4 form");
+   if (!geom_from_mods(instr, &dim, &is_array, &ncoords))
+      return ptx_fail(pb, instr, "unsupported texture geometry");
+   if (!ptx_instr_has_mod(instr, ".v4"))
+      return ptx_fail(pb, instr, "only .v4 texture fetches are supported");
+
+   enum ptx_type dtype = ptx_instr_type(instr, 0);
+   enum ptx_type ctype = ptx_instr_type(instr, 1);
+   if (ctype != PTX_TYPE_F32 && ctype != PTX_TYPE_S32)
+      return ptx_fail(pb, instr, "only .f32 and .s32 texture coordinates are supported");
+   bool fetch = ctype == PTX_TYPE_S32;
+   bool has_level = ptx_instr_has_mod(instr, ".level");
+   if (ptx_instr_has_mod(instr, ".grad"))
+      return ptx_fail(pb, instr, "unsupported: tex.grad");
+   if (instr->num_ops != (has_level ? 3u : 2u) || instr->ops[0].kind != PTX_OPERAND_VEC || instr->ops[0].vec.num != 4)
+      return ptx_fail(pb, instr, "unsupported tex operand form");
+
+   nir_def *handle = load_handle(pb, instr, &instr->ops[1]);
+   if (!handle)
+      return false;
+
+   nir_def *coord;
+   if (is_array) {
+      nir_def *c[4];
+      const struct ptx_operand *addr = &instr->ops[1];
+      if (addr->addr.num_coords < ncoords)
+         return ptx_fail(pb, instr, "expected %u coordinates", ncoords);
+      nir_def *layer = ptx_load_operand(pb, &addr->addr.coords[0], PTX_TYPE_U32);
+      if (!layer)
+         return false;
+      for (unsigned i = 1; i < ncoords; i++) {
+         c[i - 1] = ptx_load_operand(pb, &addr->addr.coords[i], ctype);
+         if (!c[i - 1])
+            return false;
+      }
+      c[ncoords - 1] = fetch ? layer : nir_u2f32(b, layer);
+      coord = nir_vec(b, c, ncoords);
+   } else {
+      coord = load_coords(pb, instr, &instr->ops[1], ncoords, ctype);
+      if (!coord)
+         return false;
+   }
+
+   nir_def *lod;
+   if (has_level) {
+      lod = ptx_load_operand(pb, &instr->ops[2], ctype);
+      if (!lod)
+         return false;
+   } else {
+      lod = fetch ? nir_imm_int(b, 0) : nir_imm_float(b, 0.0f);
+   }
+
+   nir_tex_instr *tex = nir_tex_instr_create(b->shader, fetch || gather ? 3 : 4);
+   tex->op = gather ? nir_texop_tg4 : fetch ? nir_texop_txf : nir_texop_txl;
+   if (gather)
+      tex->component = component;
+   tex->sampler_dim = dim;
+   tex->is_array = is_array;
+   tex->coord_components = ncoords;
+   tex->dest_type = dtype == PTX_TYPE_S32 ? nir_type_int32 : dtype == PTX_TYPE_U32 ? nir_type_uint32 : nir_type_float32;
+   tex->texture_non_uniform = true;
+   tex->sampler_non_uniform = true;
+   unsigned s = 0;
+   tex->src[s++] = nir_tex_src_for_ssa(nir_tex_src_coord, coord);
+   if (!gather)
+      tex->src[s++] = nir_tex_src_for_ssa(nir_tex_src_lod, lod);
+   tex->src[s++] = nir_tex_src_for_ssa(nir_tex_src_texture_handle, handle);
+   if (!fetch)
+      tex->src[s++] = nir_tex_src_for_ssa(nir_tex_src_sampler_handle, handle);
+   nir_def_init(&tex->instr, &tex->def, 4, 32);
+   nir_builder_instr_insert(b, &tex->instr);
+
+   nir_def *result = &tex->def;
+   if (dtype == PTX_TYPE_F16)
+      result = nir_f2f16_rtne(b, result);
+   ptx_store_reg(pb, &instr->ops[0], result);
+   return !pb->failed;
+}
+
+/* Writes the bytes of val across texels of the surface's raw (single-channel) view, which the
+ * driver provides for every texel size from 1 to 16 bytes. */
+static void
+emit_raw_surface_store(struct ptx_builder *pb, nir_def *handle, nir_def *log2_bpp, nir_def *c[4],
+                       enum glsl_sampler_dim dim, bool is_array, nir_def *val, unsigned elem_bits)
+{
+   nir_builder *b = &pb->b;
+   unsigned nbytes = val->num_components * elem_bits / 8;
+   nir_def *words[4];
+   unsigned nwords;
+   if (elem_bits == 16) {
+      nwords = DIV_ROUND_UP(val->num_components, 2);
+      for (unsigned i = 0; i < nwords; i++) {
+         nir_def *lo = nir_u2u32(b, nir_channel(b, val, 2 * i));
+         nir_def *hi = 2 * i + 1 < val->num_components ? nir_u2u32(b, nir_channel(b, val, 2 * i + 1)) : nir_imm_int(b, 0);
+         words[i] = nir_ior(b, lo, nir_ishl_imm(b, hi, 16));
+      }
+   } else {
+      nwords = val->num_components;
+      for (unsigned i = 0; i < nwords; i++)
+         words[i] = nir_channel(b, val, i);
+   }
+
+   nir_def *raw_handle = nir_ptx_surface_raw_handle(b, handle);
+   for (unsigned bpp = 1; bpp <= 16 && bpp <= nbytes; bpp *= 2) {
+      nir_block *then_block = ptx_new_block(pb);
+      nir_block *after = ptx_new_block(pb);
+      nir_goto_if(b, then_block, nir_ieq_imm(b, log2_bpp, util_logbase2(bpp)), after);
+      switch_block(pb, then_block);
+      for (unsigned t = 0; t < nbytes / bpp; t++) {
+         nir_def *texel[4] = {NULL, NULL, NULL, NULL};
+         if (bpp <= 4) {
+            unsigned byte = t * bpp;
+            nir_def *w = words[byte / 4];
+            texel[0] = bpp == 4 ? w : nir_iand_imm(b, nir_ushr_imm(b, w, (byte % 4) * 8), BITFIELD_MASK(bpp * 8));
+         } else {
+            for (unsigned k = 0; k < bpp / 4; k++)
+               texel[k] = words[t * (bpp / 4) + k];
+         }
+         for (unsigned k = 0; k < 4; k++)
+            if (!texel[k])
+               texel[k] = nir_imm_int(b, 0);
+         nir_def *coord = nir_vec4(b, nir_iadd_imm(b, c[0], t), c[1], c[2], c[3]);
+         nir_bindless_image_store(b, raw_handle, coord, nir_imm_int(b, 0), nir_vec(b, texel, 4), nir_imm_int(b, 0),
+                                  .image_dim = dim, .image_array = is_array, .format = PIPE_FORMAT_NONE,
+                                  .access = ACCESS_NON_UNIFORM, .src_type = nir_type_uint32);
+      }
+      nir_goto(b, after);
+      switch_block(pb, after);
+   }
+}
+
+static bool
+emit_surface(struct ptx_builder *pb, const struct ptx_instr *instr, bool is_store)
+{
+   nir_builder *b = &pb->b;
+   enum glsl_sampler_dim dim;
+   bool is_array;
+   unsigned ncoords;
+   bool formatted = ptx_instr_has_mod(instr, ".p");
+   if (!formatted && !ptx_instr_has_mod(instr, ".b"))
+      return ptx_fail(pb, instr, "unsupported surface access mode");
+   if (!geom_from_mods(instr, &dim, &is_array, &ncoords))
+      return ptx_fail(pb, instr, "unsupported surface geometry");
+   unsigned elem_bits = ptx_instr_has_mod(instr, ".b32")   ? 32
+                        : ptx_instr_has_mod(instr, ".b16") ? 16
+                        : ptx_instr_has_mod(instr, ".b8")  ? 8
+                                                           : 0;
+   if (!elem_bits || (formatted && elem_bits != 32) || (elem_bits == 8 && !is_store))
+      return ptx_fail(pb, instr, "unsupported surface element type");
+   unsigned n = ptx_instr_has_mod(instr, ".v4") ? 4 : ptx_instr_has_mod(instr, ".v2") ? 2 : 1;
+   if (instr->num_ops != 2)
+      return ptx_fail(pb, instr, "expected two operands");
+
+   const struct ptx_operand *addr = &instr->ops[is_store ? 0 : 1];
+   const struct ptx_operand *data = &instr->ops[is_store ? 1 : 0];
+   nir_def *handle = load_handle(pb, instr, addr);
+   if (!handle)
+      return false;
+
+   nir_def *c[4] = {NULL, NULL, NULL, NULL};
+   if (addr->addr.num_coords < ncoords)
+      return ptx_fail(pb, instr, "expected %u coordinates", ncoords);
+   for (unsigned i = 0; i < ncoords; i++) {
+      unsigned src_idx = is_array ? (i == ncoords - 1 ? 0 : i + 1) : i;
+      c[i] = ptx_load_operand(pb, &addr->addr.coords[src_idx], PTX_TYPE_S32);
+      if (!c[i])
+         return false;
+   }
+   for (unsigned i = ncoords; i < 4; i++)
+      c[i] = nir_imm_int(b, 0);
+   nir_def *log2_bpp = NULL;
+   if (!formatted) {
+      log2_bpp = nir_ptx_surface_log2_bpp(b, handle);
+      c[0] = nir_ishr(b, c[0], log2_bpp);
+   }
+   nir_def *coord = nir_vec(b, c, 4);
+
+   if (is_store) {
+      nir_def *val = ptx_load_operand(pb, data, elem_bits == 32 ? PTX_TYPE_B32 : PTX_TYPE_B16);
+      if (!val)
+         return false;
+      if (val->num_components != n)
+         return ptx_fail(pb, instr, "expected %u data registers", n);
+      if (!formatted) {
+         if (elem_bits == 8) {
+            nir_def *bytes[4];
+            for (unsigned i = 0; i < n; i++)
+               bytes[i] = nir_iand_imm(b, nir_u2u32(b, nir_channel(b, val, i)), 0xff);
+            nir_def *word = bytes[0];
+            for (unsigned i = 1; i < n; i++)
+               word = nir_ior(b, word, nir_ishl_imm(b, bytes[i], 8 * i));
+            val = word;
+            elem_bits = 8 * n;
+         }
+         emit_raw_surface_store(pb, handle, log2_bpp, c, dim, is_array, val, elem_bits);
+         return !pb->failed;
+      }
+      if (elem_bits == 16)
+         val = nir_f2f32(b, nir_u2u16(b, val));
+      if (n < 4)
+         val = nir_pad_vector_imm_int(b, val, 0, 4);
+      nir_bindless_image_store(b, handle, coord, nir_imm_int(b, 0), val, nir_imm_int(b, 0), .image_dim = dim,
+                               .image_array = is_array, .format = PIPE_FORMAT_NONE, .access = ACCESS_NON_UNIFORM,
+                               .src_type = nir_type_float32);
+      return !pb->failed;
+   }
+
+   nir_def *val = nir_bindless_image_load(b, 4, 32, handle, coord, nir_imm_int(b, 0), nir_imm_int(b, 0),
+                                          .image_dim = dim, .image_array = is_array, .format = PIPE_FORMAT_NONE,
+                                          .access = ACCESS_NON_UNIFORM, .dest_type = nir_type_float32);
+   if (n < 4)
+      val = nir_trim_vector(b, val, n);
+   if (elem_bits == 16)
+      val = nir_f2f16_rtne(b, val);
+   ptx_store_reg(pb, data, val);
+   return !pb->failed;
+}
+
+static bool
+emit_sust(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   return emit_surface(pb, instr, true);
+}
+
+static bool
+emit_suld(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   return emit_surface(pb, instr, false);
+}
+
 static nir_def *
 warp_ballot(struct ptx_builder *pb, nir_def *pred)
 {
@@ -1069,6 +1375,10 @@ static const struct {
    {"barrier", emit_bar},
    {"membar", emit_membar},
    {"fence", emit_membar},
+   {"tex", emit_tex},
+   {"tld4", emit_tex},
+   {"sust", emit_sust},
+   {"suld", emit_suld},
 };
 
 static bool

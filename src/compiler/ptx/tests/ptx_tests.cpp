@@ -651,6 +651,31 @@ struct Shader {
    }
 };
 
+static nir_tex_instr *
+find_tex(nir_shader *nir)
+{
+   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_tex)
+            return nir_instr_as_tex(instr);
+      }
+   }
+   return NULL;
+}
+
+static unsigned
+count_tex(nir_shader *nir)
+{
+   unsigned n = 0;
+   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_tex)
+            n++;
+      }
+   }
+   return n;
+}
+
 static unsigned
 count_intrinsics(nir_shader *nir, nir_intrinsic_op op)
 {
@@ -1415,6 +1440,14 @@ TEST(f16x2, set_packs_two_masks)
    EXPECT_EQ(count_alu(s.nir, nir_op_pack_32_2x16), 2u);
 }
 
+TEST(tex, f16_destination_is_converted)
+{
+   Shader s(entry_src(kDemoParams, "ld.param.u64 %rd0, [k_param_0];\n"
+                                   "tex.base.2d.v4.f16.s32 {%rs0,%rs1,%rs2,%rs3}, [%rd0, {%r0,%r1}];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2f16_rtne), 1u);
+}
+
 TEST(alu, prmt_generic_and_byte_perm)
 {
    struct {
@@ -1486,6 +1519,32 @@ TEST(alu, set_produces_mask_or_one)
    EXPECT_EQ(count_alu(s.nir, nir_op_bcsel), 3u);
 }
 
+TEST(tex, tld4_is_a_gather)
+{
+   Shader s(entry_src(kDemoParams, "ld.param.u64 %rd0, [k_param_0];\n"
+                                   "tld4.g.2d.v4.f32.f32 {%f0,%f1,%f2,%f3}, [%rd0, {%f4,%f5}];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_tex_instr *tex = find_tex(s.nir);
+   ASSERT_NE(tex, nullptr);
+   EXPECT_EQ(tex->op, nir_texop_tg4);
+   EXPECT_EQ(tex->component, 1u);
+}
+
+/* An unformatted store writes its 8 bytes across texels of the raw view: one store per texel
+ * for each possible texel size (8 + 4 + 2 + 1); an unformatted load converts the texel. */
+TEST(surf, unformatted_b16_store_writes_raw_texels)
+{
+   Shader s(entry_src(kDemoParams, "ld.param.u64 %rd0, [k_param_0];\n"
+                                   "sust.b.2d.v4.b16.zero [%rd0, {%r0,%r1}], {%rs0,%rs1,%rs2,%rs3};\n"
+                                   "suld.b.2d.v4.b16.zero {%rs4,%rs5,%rs6,%rs7}, [%rd0, {%r0,%r1}];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_bindless_image_store), 15u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_bindless_image_load), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_ptx_surface_raw_handle), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2f32), 0u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2f16_rtne), 1u);
+}
+
 TEST(parser, maxntid_is_recorded)
 {
    std::string src = std::string(kHeader) + ".visible .entry k()\n.maxntid 128, 2, 1\n.minnctapersm 4\n{\nret;\n}\n"
@@ -1517,6 +1576,119 @@ TEST(parser, global_initializers)
                      ".visible .entry k()\n{\nret;\n}\n";
    Shader s(src);
    ASSERT_NE(s.nir, nullptr);
+}
+
+TEST(tex, integer_coords_use_txf)
+{
+   Shader s(entry_src(kDemoParams, "ld.param.u64 %rd0, [k_param_0];\n"
+                                   "tex.base.2d.v4.f32.s32 {%f0,%f1,%f2,%f3}, [%rd0, {%r0,%r1}];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_tex_instr *tex = find_tex(s.nir);
+   ASSERT_NE(tex, nullptr);
+   EXPECT_EQ(tex->op, nir_texop_txf);
+   EXPECT_LT(nir_tex_instr_src_index(tex, nir_tex_src_sampler_handle), 0);
+}
+
+namespace {
+
+static const char kTexLine[] = "tex.level.2d.v4.f32.f32 {%f1, %f2, %f3, %f4}, [%rd2, {%f5, %f6}], %f7;\n";
+static const char kSustLine[] = "sust.p.2d.v4.b32.trap [%rd1, {%r1, %r2}], {%r3, %r4, %r5, %r6};\n";
+
+} // namespace
+
+TEST(tex, level_2d)
+{
+   Shader s(entry_src("", (std::string(kTexLine) + "ret;").c_str()));
+   ASSERT_NE(s.nir, nullptr);
+   nir_tex_instr *tex = find_tex(s.nir);
+   ASSERT_NE(tex, nullptr);
+   EXPECT_EQ(tex->op, nir_texop_txl);
+   EXPECT_EQ(tex->sampler_dim, GLSL_SAMPLER_DIM_2D);
+   EXPECT_EQ(tex->coord_components, 2u);
+   int th = nir_tex_instr_src_index(tex, nir_tex_src_texture_handle);
+   ASSERT_GE(th, 0);
+   EXPECT_EQ(tex->src[th].src.ssa->bit_size, 64u);
+   EXPECT_GE(nir_tex_instr_src_index(tex, nir_tex_src_sampler_handle), 0);
+   EXPECT_GE(nir_tex_instr_src_index(tex, nir_tex_src_lod), 0);
+   EXPECT_TRUE(tex->texture_non_uniform);
+   EXPECT_TRUE(tex->sampler_non_uniform);
+}
+
+TEST(tex, no_level_uses_lod0)
+{
+   Shader s(entry_src("", "tex.2d.v4.f32.f32 {%f1, %f2, %f3, %f4}, [%rd2, {%f5, %f6}];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_tex_instr *tex = find_tex(s.nir);
+   ASSERT_NE(tex, nullptr);
+   EXPECT_EQ(tex->op, nir_texop_txl);
+   int lod = nir_tex_instr_src_index(tex, nir_tex_src_lod);
+   ASSERT_GE(lod, 0);
+   ASSERT_TRUE(nir_src_is_const(tex->src[lod].src));
+   EXPECT_EQ(nir_src_as_float(tex->src[lod].src), 0.0f);
+}
+
+TEST(tex, array_2d)
+{
+   Shader s(entry_src("", "tex.a2d.v4.f32.f32 {%f1, %f2, %f3, %f4}, [%rd2, {%r0, %f5, %f6, %f7}];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_tex_instr *tex = find_tex(s.nir);
+   ASSERT_NE(tex, nullptr);
+   EXPECT_TRUE(tex->is_array);
+   EXPECT_EQ(tex->coord_components, 3u);
+}
+
+TEST(tex, f16_coords_rejected)
+{
+   Shader s(entry_src("", "tex.2d.v4.f32.f16 {%f1, %f2, %f3, %f4}, [%rd2, {%rs1, %rs2}];\nret;"));
+   EXPECT_EQ(s.nir, nullptr);
+}
+
+TEST(surf, sust_p_2d)
+{
+   Shader s(entry_src("", (std::string(kSustLine) + "ret;").c_str()));
+   ASSERT_NE(s.nir, nullptr);
+   nir_intrinsic_instr *st = find_intrinsic(s.nir, nir_intrinsic_bindless_image_store);
+   ASSERT_NE(st, nullptr);
+   EXPECT_EQ(nir_intrinsic_image_dim(st), GLSL_SAMPLER_DIM_2D);
+   EXPECT_EQ(st->src[0].ssa->bit_size, 64u);
+   EXPECT_EQ(st->src[3].ssa->num_components, 4u);
+   EXPECT_TRUE(nir_intrinsic_access(st) & ACCESS_NON_UNIFORM);
+}
+
+TEST(surf, suld_p_2d)
+{
+   Shader s(entry_src("", "suld.p.2d.v4.b32.trap {%r1, %r2, %r3, %r4}, [%rd1, {%r5, %r6}];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   nir_intrinsic_instr *ld = find_intrinsic(s.nir, nir_intrinsic_bindless_image_load);
+   ASSERT_NE(ld, nullptr);
+   EXPECT_EQ(ld->num_components, 4u);
+}
+
+TEST(surf, scalar_and_v2_formatted)
+{
+   Shader s(entry_src(kDemoParams, "ld.param.u64 %rd0, [k_param_0];\nsust.p.2d.b32.zero [%rd0, {%r0,%r1}], {%f1};\n"
+                                   "suld.p.2d.v2.b32.zero {%f2, %f3}, [%rd0, {%r0,%r1}];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_bindless_image_store), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_bindless_image_load), 1u);
+}
+
+TEST(surf, sust_b8_writes_raw_texels)
+{
+   Shader s(entry_src("", "sust.b.2d.v4.b8.trap [%rd1, {%r1, %r2}], {%r3, %r4, %r5, %r6};\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_bindless_image_store), 7u);
+}
+
+TEST(tex, full_demo_entry)
+{
+   Shader s(kDemoPtx, "add_frog_to_image");
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_tex(s.nir), 1u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_bindless_image_store), 1u);
+   unsigned ifs, loops;
+   count_structure(s.nir, &ifs, &loops);
+   EXPECT_EQ(ifs, 1u);
 }
 
 TEST(fatbin, raw_text_with_nul_terminator)
