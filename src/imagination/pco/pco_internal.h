@@ -1721,6 +1721,7 @@ bool pco_shrink_vecs(pco_shader *shader);
 
 bool pco_ssa_ra(pco_shader *shader);
 bool pco_ssa_spill(pco_shader *shader);
+bool pco_lower_par_copies(pco_shader *shader);
 
 typedef enum {
    pco_nir_lower_null_descriptor_ubo = (1 << 0),
