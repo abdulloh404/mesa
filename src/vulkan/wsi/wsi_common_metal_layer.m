@@ -276,10 +276,18 @@ wsi_metal_layer_acquire_drawable(const CAMetalLayer *metal_layer)
    }
 }
 
-void
-wsi_metal_release_drawable(CAMetalDrawable *drawable_ptr)
+void *
+wsi_metal_retain_nsobj(void *nsobj)
 {
-   [(id<CAMetalDrawable>)drawable_ptr release];
+   NSObject *obj = (NSObject *)nsobj;
+   return [obj retain];
+}
+
+void
+wsi_metal_release_nsobj(void *nsobj)
+{
+   NSObject *obj = (NSObject *)nsobj;
+   [obj release];
 }
 
 void

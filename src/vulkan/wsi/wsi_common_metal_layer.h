@@ -36,8 +36,11 @@ wsi_metal_layer_set_hdr_metadata(const CAMetalLayer *metal_layer,
 CAMetalDrawable *
 wsi_metal_layer_acquire_drawable(const CAMetalLayer *metal_layer);
 
+void *
+wsi_metal_retain_nsobj(void *nsobj);
+
 void
-wsi_metal_release_drawable(CAMetalDrawable *drawable_ptr);
+wsi_metal_release_nsobj(void *nsobj);
 
 void
 wsi_metal_layer_add_presented_handler(CAMetalDrawable *drawable_ptr,
