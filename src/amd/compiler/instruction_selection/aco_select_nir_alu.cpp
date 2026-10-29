@@ -2808,6 +2808,34 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
          emit_split_vector(ctx, dst, 2);
       break;
    }
+   case nir_op_f2e4m3fn_satfn_pk: {
+      Temp pk_src = get_ssa_temp(ctx, instr->src[0].src.ssa);
+      RegClass rc = RegClass(pk_src.regClass().type(), 1);
+      Operand src[2];
+      for (unsigned i = 0; i < 2; i++)
+         src[i] = Operand(emit_extract_vector(ctx, pk_src, instr->src[0].swizzle[i], rc));
+      ctx->program->needs_fp_mode_insertion = true;
+      bld.vop3(aco_opcode::p_v_cvt_pk_fp8_f32_ovfl, Definition(dst), src[0], src[1]);
+      break;
+   }
+   case nir_op_f2e4m3fn_sat_pk:
+   case nir_op_f2e5m2_sat_pk: {
+      Temp pk_src = get_ssa_temp(ctx, instr->src[0].src.ssa);
+      RegClass rc = RegClass(pk_src.regClass().type(), 1);
+      bool e4m3 = instr->op == nir_op_f2e4m3fn_sat_pk;
+      Temp max_float = bld.copy(bld.def(s1), Operand::c32(fui(e4m3 ? 448.0f : 57344.0f)));
+      Operand src[2];
+      for (unsigned i = 0; i < 2; i++) {
+         Temp comp = emit_extract_vector(ctx, pk_src, instr->src[0].swizzle[i], rc);
+         Instruction* clamped =
+            bld.vop3(aco_opcode::v_minimummaximum_f32, bld.def(v1), comp, max_float, max_float);
+         clamped->valu().neg[2] = true;
+         src[i] = Operand(clamped->definitions[0].getTemp());
+      }
+      bld.vop3(e4m3 ? aco_opcode::v_cvt_pk_fp8_f32 : aco_opcode::v_cvt_pk_bf8_f32, Definition(dst), src[0],
+               src[1]);
+      break;
+   }
    case nir_op_e4m3fn2f: {
       if (instr->def.num_components == 2) {
          Temp src = get_alu_src(ctx, instr->src[0], 2);
