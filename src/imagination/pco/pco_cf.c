@@ -26,7 +26,15 @@ pco_ref pco_emc_ref(pco_func *func, pco_builder *b)
 {
    if (pco_ref_is_null(func->emc)) {
       /* Allocate and initialize the emc. */
-      func->emc = pco_ref_new_vreg(func);
+      if (PCO_DEBUG(RA_SSA)) {
+         /* For the SSA register allocator we don't have vregs. We allocate a
+          * fixed register r0 for control flow instead.
+          */
+         func->emc = pco_ref_hwreg(0, PCO_REG_CLASS_TEMP);
+         func->temps = 1;
+      } else {
+         func->emc = pco_ref_new_vreg(func);
+      }
 
       pco_cndst(b,
                 pco_ref_pred(PCO_PRED_PE),
