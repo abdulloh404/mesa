@@ -1205,6 +1205,39 @@ TEST(warp, warp_sz_and_laneid_are_32_wide)
    EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_subgroup_invocation), 1u);
 }
 
+static unsigned
+count_access(nir_shader *nir, nir_intrinsic_op op, enum gl_access_qualifier access)
+{
+   unsigned n = 0;
+   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+         nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+         if (intrin->intrinsic == op && (nir_intrinsic_access(intrin) & access) == access)
+            n++;
+      }
+   }
+   return n;
+}
+
+TEST(mem, cache_qualifiers)
+{
+   Shader s(entry_src(kDemoParams, "ld.param.u64 %rd0, [k_param_0];\n"
+                                   "ld.global.nc.f32 %f0, [%rd0];\n"
+                                   "ld.global.cs.f32 %f1, [%rd0+4];\n"
+                                   "ld.global.L1::no_allocate.f32 %f2, [%rd0+8];\n"
+                                   "ld.volatile.global.f32 %f3, [%rd0+12];\n"
+                                   "add.f32 %f4, %f0, %f1;\nadd.f32 %f5, %f2, %f3;\n"
+                                   "st.global.cs.f32 [%rd0+16], %f4;\nst.global.f32 [%rd0+20], %f5;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_global_constant), 1u);
+   EXPECT_EQ(count_access(s.nir, nir_intrinsic_load_global, ACCESS_NON_TEMPORAL), 2u);
+   EXPECT_EQ(count_access(s.nir, nir_intrinsic_load_global, ACCESS_VOLATILE), 1u);
+   EXPECT_EQ(count_access(s.nir, nir_intrinsic_store_global, ACCESS_NON_TEMPORAL), 1u);
+   EXPECT_EQ(count_access(s.nir, nir_intrinsic_store_global, (enum gl_access_qualifier)0), 2u);
+}
+
 TEST(warp, shfl_down_with_predicate)
 {
    Shader s(entry_src(kDemoParams, "mov.u32 %r1, 31;\nmov.u32 %r2, -1;\n"

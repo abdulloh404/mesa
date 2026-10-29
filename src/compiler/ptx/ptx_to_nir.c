@@ -635,6 +635,18 @@ emit_ld_const(struct ptx_builder *pb, const struct ptx_instr *instr, const struc
 
 /* Cache qualifiers: streaming, last-use and no-allocate hints become non-temporal
  * accesses, ld.volatile and .cv stay volatile. */
+static enum gl_access_qualifier
+cache_access(const struct ptx_instr *instr)
+{
+   static const char *const non_temporal[] = {".cs", ".lu", ".L1::no_allocate", ".L2::evict_first", ".L1::evict_first"};
+   enum gl_access_qualifier access = 0;
+   for (unsigned i = 0; i < ARRAY_SIZE(non_temporal); i++)
+      if (ptx_instr_has_mod(instr, non_temporal[i]))
+         access |= ACCESS_NON_TEMPORAL;
+   if (ptx_instr_has_mod(instr, ".volatile") || ptx_instr_has_mod(instr, ".cv"))
+      access |= ACCESS_VOLATILE;
+   return access;
+}
 
 static const struct ptx_var_decl *
 const_var_for_address(struct ptx_builder *pb, const struct ptx_operand *op)
@@ -677,11 +689,15 @@ emit_ld(struct ptx_builder *pb, const struct ptx_instr *instr)
       return false;
 
    unsigned align = bits / 8 * vec;
+   enum gl_access_qualifier access = cache_access(instr);
    nir_def *val;
    switch (space) {
    case PTX_SPACE_GLOBAL:
    case PTX_SPACE_GENERIC:
-      val = nir_build_load_global(b, vec, bits, a.addr, .align_mul = align);
+      if (ptx_instr_has_mod(instr, ".nc"))
+         val = nir_build_load_global_constant(b, vec, bits, a.addr, .align_mul = align, .access = access);
+      else
+         val = nir_build_load_global(b, vec, bits, a.addr, .align_mul = align, .access = access);
       break;
    case PTX_SPACE_SHARED:
       val = nir_load_shared(b, vec, bits, nir_iadd_imm(b, a.addr, a.base), .align_mul = align);
@@ -731,10 +747,11 @@ emit_st(struct ptx_builder *pb, const struct ptx_instr *instr)
 
    unsigned align = bits / 8 * vec;
    unsigned mask = BITFIELD_MASK(vec);
+   enum gl_access_qualifier access = cache_access(instr);
    switch (space) {
    case PTX_SPACE_GLOBAL:
    case PTX_SPACE_GENERIC:
-      nir_build_store_global(b, val, a.addr, .write_mask = mask, .align_mul = align);
+      nir_build_store_global(b, val, a.addr, .write_mask = mask, .align_mul = align, .access = access);
       break;
    case PTX_SPACE_SHARED:
       nir_store_shared(b, val, nir_iadd_imm(b, a.addr, a.base), .write_mask = mask, .align_mul = align);
