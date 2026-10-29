@@ -26,10 +26,20 @@
 #include "v3dv_common.h"
 #include "v3dv_limits.h"
 
+#define V3DV_SUBPASS_COLOR_BUFFER_BITS  ((1u << V3D_MAX_DRAW_BUFFERS) - 1)
+#define V3DV_SUBPASS_DEPTH_BUFFER_BIT   (1u << V3D_MAX_DRAW_BUFFERS)
+#define V3DV_SUBPASS_STENCIL_BUFFER_BIT (1u << (V3D_MAX_DRAW_BUFFERS + 1))
+
 struct v3dv_device;
 struct v3dv_image_view;
 
 typedef uint32_t v3dv_subpass_attachment;
+
+struct v3dv_subpass_load_store {
+   uint16_t buffers;
+   uint16_t load;
+   uint16_t store;
+};
 
 struct v3dv_subpass {
    uint32_t input_count;
@@ -42,6 +52,9 @@ struct v3dv_subpass {
    v3dv_subpass_attachment ds_attachment;
    v3dv_subpass_attachment ds_resolve_attachment;
    bool resolve_depth, resolve_stencil;
+
+   /* Per-view masks; view 0 is used without multiview. */
+   struct v3dv_subpass_load_store load_store[MAX_MULTIVIEW_VIEW_COUNT];
 
    /* UINT8_MAX disables TLB access for an input attachment. */
    uint8_t tlb_input_attachment_location[MAX_INPUT_ATTACHMENTS];

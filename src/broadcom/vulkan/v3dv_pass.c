@@ -313,6 +313,34 @@ subpass_update_double_buffer_config(
 }
 
 static void
+subpass_update_load_store_config(
+   struct v3dv_subpass *subpass,
+   const struct v3dv_render_pass_attachment *attachment,
+   uint32_t subpass_idx, uint32_t buffer,
+   VkAttachmentLoadOp load_op, VkAttachmentStoreOp store_op,
+   bool multiview)
+{
+   uint32_t view_mask = multiview ? subpass->view_mask : 1;
+   u_foreach_bit(view, view_mask) {
+      struct v3dv_subpass_load_store *config = &subpass->load_store[view];
+      const uint32_t first_subpass = multiview ? attachment->views[view].first_subpass :
+                                                 attachment->first_subpass;
+      const uint32_t last_subpass = multiview ? attachment->views[view].last_subpass :
+                                                attachment->last_subpass;
+
+      config->buffers |= buffer;
+      if (subpass_idx > first_subpass ||
+          load_op == VK_ATTACHMENT_LOAD_OP_LOAD) {
+         config->load |= buffer;
+      }
+      if (subpass_idx < last_subpass ||
+          store_op == VK_ATTACHMENT_STORE_OP_STORE) {
+         config->store |= buffer;
+      }
+   }
+}
+
+static void
 pass_compute_subpass_config(struct v3dv_device *device,
                             struct v3dv_render_pass *pass)
 {
@@ -326,6 +354,7 @@ pass_compute_subpass_config(struct v3dv_device *device,
 
       subpass->max_internal_bpp = V3D_INTERNAL_BPP_32;
       subpass->total_color_bpp = 0;
+      memset(subpass->load_store, 0, sizeof(subpass->load_store));
 
       subpass->double_buffer.aspects = 0;
       subpass->double_buffer.first_subpass = pass->subpass_count;
@@ -354,6 +383,9 @@ pass_compute_subpass_config(struct v3dv_device *device,
          subpass->total_color_bpp += 4 * v3d_internal_bpp_words(internal_bpp);
          subpass->msaa |= desc->samples > VK_SAMPLE_COUNT_1_BIT;
 
+         subpass_update_load_store_config(subpass, attachment, i, 1u << j,
+                                          desc->loadOp, desc->storeOp,
+                                          pass->multiview_enabled);
          subpass_update_double_buffer_config(subpass, attachment,
                                              VK_IMAGE_ASPECT_COLOR_BIT);
       }
@@ -362,9 +394,33 @@ pass_compute_subpass_config(struct v3dv_device *device,
          const struct v3dv_render_pass_attachment *attachment =
             &pass->attachments[subpass->ds_attachment];
          const VkAttachmentDescription2 *desc = &attachment->desc;
+         /* From the Vulkan spec:
+          *
+          *   "When an image view of a depth/stencil image is used as a
+          *   depth/stencil framebuffer attachment, the aspectMask is ignored
+          *   and both depth and stencil image subresources are used."
+          *
+          * So we ignore the aspects from the subresource range of the image
+          * view for the depth/stencil attachment, but we still need to restrict
+          * the to aspects compatible with the render pass and the image.
+          */
+         const VkImageAspectFlags ds_aspects = vk_format_aspects(desc->format);
          subpass->msaa |= desc->samples > VK_SAMPLE_COUNT_1_BIT;
+         if (ds_aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
+            subpass_update_load_store_config(subpass, attachment, i,
+                                             V3DV_SUBPASS_DEPTH_BUFFER_BIT,
+                                             desc->loadOp, desc->storeOp,
+                                             pass->multiview_enabled);
+         }
+         if (ds_aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
+            subpass_update_load_store_config(subpass, attachment, i,
+                                             V3DV_SUBPASS_STENCIL_BUFFER_BIT,
+                                             desc->stencilLoadOp,
+                                             desc->stencilStoreOp,
+                                             pass->multiview_enabled);
+         }
          subpass_update_double_buffer_config(subpass, attachment,
-                                             vk_format_aspects(desc->format));
+                                             ds_aspects);
       }
 
       /* Attachmentless subpasses get their sample mode from the pipeline. */
