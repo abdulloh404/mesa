@@ -1447,6 +1447,7 @@ radv_destroy_device(struct radv_device *device, const VkAllocationCallbacks *pAl
 
    _mesa_hash_table_destroy(device->rt_handles, NULL);
 
+   radv_nvx_device_finish(device);
    radv_device_finish_meta(device);
    radv_device_finish_tools(device);
    radv_device_finish_memory_cache(device);
@@ -1716,6 +1717,10 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
       goto fail;
 
    result = radv_device_init_meta(device);
+   if (result != VK_SUCCESS)
+      goto fail;
+
+   result = radv_nvx_device_init(device);
    if (result != VK_SUCCESS)
       goto fail;
 

@@ -20,6 +20,7 @@
 #include "tools/radv_debug_nir.h"
 #include "tools/radv_rra.h"
 
+#include "radv_nvx.h"
 #include "radv_pipeline.h"
 #include "radv_queue.h"
 #include "radv_radeon_winsys.h"
@@ -148,6 +149,8 @@ struct radv_device {
    struct radeon_winsys_ctx *hw_vcn_enc_ctx;
 
    struct radv_meta_state meta_state;
+
+   struct radv_nvx_state nvx;
 
    struct radv_queue *queues;
    uint32_t queue_count;

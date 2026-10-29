@@ -180,6 +180,8 @@ libradv_files = files(
   'radv_image_view.h',
   'radv_instance.c',
   'radv_instance.h',
+  'radv_nvx.c',
+  'radv_nvx.h',
   'radv_perfcounter.c',
   'radv_physical_device.c',
   'radv_pipeline.c',
@@ -293,7 +295,7 @@ libvulkan_radeon = shared_library(
   ],
   dependencies : [
     dep_llvm, dep_libdrm_amdgpu, dep_thread, dep_elf, dep_dl, dep_m,
-    dep_valgrind, radv_deps, idep_aco,
+    dep_valgrind, radv_deps, idep_aco, idep_ptx,
     idep_mesautil, idep_nir, idep_vulkan_util, idep_vulkan_wsi,
     idep_vulkan_runtime, idep_amd_generated_headers, idep_xmlconfig,
     idep_radv_tracepoints,
