@@ -626,7 +626,8 @@ struct Shader {
    nir_shader *nir;
    nir_shader_compiler_options opts;
 
-   Shader(const std::string &src, const char *entry = "k", uint32_t hw_features = 0)
+   Shader(const std::string &src, const char *entry = "k", uint32_t hw_features = 0,
+          nir_def *(*byte_perm)(nir_builder *, nir_def *, nir_def *, nir_def *) = NULL)
    {
       glsl_type_singleton_init_or_ref();
       memset(&opts, 0, sizeof(opts));
@@ -635,6 +636,7 @@ struct Shader {
       if (mod) {
          struct ptx_to_nir_options o = {};
          o.hw_features = hw_features;
+         o.byte_perm = byte_perm;
          nir = ptx_to_nir(mod, entry, &o, &opts);
          if (nir)
             nir_validate_shader(nir, "ptx_tests");
@@ -1524,6 +1526,12 @@ TEST(mem, cp_async_is_a_synchronous_copy)
    EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_store_shared), 2u);
 }
 
+static nir_def *
+test_byte_perm(nir_builder *b, nir_def *hi, nir_def *lo, nir_def *sel)
+{
+   return nir_ixor(b, hi, lo);
+}
+
 TEST(alu, prmt_generic_and_byte_perm)
 {
    struct {
@@ -1541,6 +1549,10 @@ TEST(alu, prmt_generic_and_byte_perm)
       ASSERT_TRUE(folded_global_store(s.nir, &v)) << c.body;
       EXPECT_EQ(v, c.expected) << c.body;
    }
+   Shader hw(entry_src(kDemoParams, "prmt.b32 %r0, %r1, %r2, 0x4431;\nprmt.b32 %r3, %r1, %r2, 0x8431;\nret;"), "k", 0,
+             test_byte_perm);
+   ASSERT_NE(hw.nir, nullptr);
+   EXPECT_EQ(count_alu(hw.nir, nir_op_ixor), 1u);
 }
 
 TEST(alu, dp2a_dp4a)

@@ -84,6 +84,8 @@ struct ptx_to_nir_options {
    /* Available workgroup shared memory; bounds the mma operand staging buffers. */
    unsigned max_shared_bytes;
    enum ptx_cmat_lane_layout cmat_lane_layout;
+   /* Optional hardware byte permute: the result byte i is byte sel[i] of the 8 bytes of {hi, lo}. */
+   nir_def *(*byte_perm)(nir_builder *b, nir_def *hi, nir_def *lo, nir_def *sel);
    /* Stop after instruction emission to only check that the entry is supported. */
    bool probe;
 };

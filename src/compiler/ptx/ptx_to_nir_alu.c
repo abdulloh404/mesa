@@ -83,6 +83,17 @@ store(struct ptx_builder *pb, const struct ptx_instr *instr, nir_def *val)
 }
 
 static bool
+prmt_selector_is_plain(const struct ptx_operand *op)
+{
+   if (op->kind != PTX_OPERAND_IMM)
+      return false;
+   for (unsigned i = 0; i < 4; i++)
+      if ((op->imm.bits >> (i * 4)) & 0x8)
+         return false;
+   return true;
+}
+
+static bool
 emit_prmt(struct ptx_builder *pb, const struct ptx_instr *instr)
 {
    nir_builder *b = &pb->b;
@@ -93,6 +104,13 @@ emit_prmt(struct ptx_builder *pb, const struct ptx_instr *instr)
    nir_def *src[3];
    if (!load_srcs(pb, instr, 1, 3, PTX_TYPE_B32, src))
       return false;
+
+   if (pb->opts->byte_perm && prmt_selector_is_plain(&instr->ops[3])) {
+      uint32_t sel = 0;
+      for (unsigned i = 0; i < 4; i++)
+         sel |= ((instr->ops[3].imm.bits >> (i * 4)) & 0x7) << (i * 8);
+      return store(pb, instr, pb->opts->byte_perm(b, src[1], src[0], nir_imm_int(b, sel)));
+   }
 
    nir_def *pair = nir_pack_64_2x32_split(b, src[0], src[1]);
    nir_def *result = nir_imm_int(b, 0);
