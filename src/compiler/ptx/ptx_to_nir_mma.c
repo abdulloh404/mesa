@@ -75,6 +75,15 @@ struct mma_unit {
    nir_deref_instr *cm_b[2];
 };
 
+struct ldm_reg {
+   unsigned matrix;
+   bool valid;
+   const struct ptx_instr *producer;
+   unsigned producer_idx;
+   nir_variable *addr;
+   nir_variable *epoch;
+};
+
 struct ptx_mma_state {
    unsigned stage_offset;
    unsigned stage_size;
@@ -89,6 +98,8 @@ struct ptx_mma_state {
    struct hash_table *reg_frags;
    struct mma_frag **link_frag;
    bool *link_start;
+   struct hash_table *ldm_regs;
+   nir_variable *shared_epoch;
    const struct ptx_instr *skip;
    struct {
       unsigned count;
@@ -266,6 +277,12 @@ static bool
 ab_direct(struct ptx_builder *pb, const struct mma_form *f)
 {
    return f->fp8 && pb->opts->cmat_lane_layout == PTX_CMAT_LANES_AMD_GFX12;
+}
+
+static unsigned
+cmat_ab_lane_elems(struct ptx_builder *pb)
+{
+   return pb->opts->cmat_lane_layout == PTX_CMAT_LANES_AMD_GFX12 ? 8 : 16;
 }
 
 static bool
@@ -1092,6 +1109,103 @@ chain_analyze(struct ptx_builder *pb)
    }
 }
 
+static bool
+is_plain_ldmatrix(const struct ptx_instr *instr)
+{
+   return strcmp(instr->opcode, "ldmatrix") == 0 && !ptx_instr_has_mod(instr, ".trans") &&
+          ptx_instr_has_mod(instr, ".m8n8") && ptx_instr_has_mod(instr, ".b16") &&
+          ptx_instr_has_mod(instr, ".shared") && instr->num_ops == 2;
+}
+
+static struct ldm_reg *
+ldm_lookup(struct ptx_builder *pb, const struct ptx_operand *reg, bool create)
+{
+   struct ptx_mma_state *mma = pb->mma;
+   if (!mma->ldm_regs || reg->kind != PTX_OPERAND_REG)
+      return NULL;
+   struct ldm_reg *entry = ptx_reg_table_search(mma->ldm_regs, reg);
+   if (entry || !create)
+      return entry;
+   entry = rzalloc(pb->mem_ctx, struct ldm_reg);
+   entry->valid = true;
+   ptx_reg_table_insert(mma->ldm_regs, reg, entry);
+   return entry;
+}
+
+static void
+ldm_mark_written(struct ptx_builder *pb, const struct ptx_operand *op)
+{
+   switch (op->kind) {
+   case PTX_OPERAND_REG:
+      ldm_lookup(pb, op, true)->valid = false;
+      break;
+   case PTX_OPERAND_VEC:
+      for (unsigned i = 0; i < op->vec.num; i++)
+         ldm_mark_written(pb, &op->vec.elems[i]);
+      break;
+   default:
+      break;
+   }
+}
+
+/* Registers written only by ldmatrix can feed A/B straight from their shared memory rows.
+ * shared_epoch counts instructions that may write shared memory; each ldmatrix destination
+ * records its row address and the epoch, and a use may reload the rows while the epochs
+ * still match. */
+static void
+ldm_analyze(struct ptx_builder *pb)
+{
+   struct ptx_mma_state *mma = pb->mma;
+   const struct ptx_entry *entry = pb->entry;
+   if (pb->opts->cmat_lane_layout == PTX_CMAT_LANES_UNKNOWN)
+      return;
+   bool any = false;
+   for (unsigned i = 0; i < entry->num_items && !any; i++)
+      any = !entry->items[i].is_label && is_plain_ldmatrix(&entry->items[i].instr);
+   if (!any)
+      return;
+   mma->ldm_regs = ptx_reg_table_create(pb->mem_ctx);
+   for (unsigned i = 0; i < entry->num_items; i++) {
+      if (entry->items[i].is_label)
+         continue;
+      const struct ptx_instr *instr = &entry->items[i].instr;
+      if (is_plain_ldmatrix(instr)) {
+         const struct ptx_operand *dst = &instr->ops[0];
+         unsigned num = dst->kind == PTX_OPERAND_VEC ? dst->vec.num : 1;
+         for (unsigned j = 0; j < num; j++) {
+            const struct ptx_operand *reg = num == 1 ? dst : &dst->vec.elems[j];
+            if (reg->kind != PTX_OPERAND_REG)
+               continue;
+            struct ldm_reg *e = ldm_lookup(pb, reg, true);
+            if (!e->producer) {
+               e->producer = instr;
+               e->producer_idx = i;
+               e->matrix = j;
+            } else if (e->matrix != j) {
+               e->valid = false;
+            } else if (e->producer != instr) {
+               e->producer = NULL;
+            }
+         }
+         continue;
+      }
+      if (instr->num_ops > 0)
+         ldm_mark_written(pb, &instr->ops[0]);
+      for (unsigned k = 1; k < instr->num_ops; k++)
+         if (instr->ops[k].second_dst)
+            ldm_mark_written(pb, &instr->ops[k]);
+   }
+   mma->shared_epoch = nir_local_variable_create(pb->b.impl, glsl_uint_type(), "shared_epoch");
+   nir_store_var(&pb->b, mma->shared_epoch, nir_imm_int(&pb->b, 0), 0x1);
+   hash_table_foreach (mma->ldm_regs, he) {
+      struct ldm_reg *e = he->data;
+      if (!e->valid)
+         continue;
+      e->addr = nir_local_variable_create(pb->b.impl, glsl_uint_type(), "ldm_addr");
+      e->epoch = nir_local_variable_create(pb->b.impl, glsl_uint_type(), "ldm_epoch");
+   }
+}
+
 void
 ptx_mma_analyze(struct ptx_builder *pb)
 {
@@ -1168,6 +1282,7 @@ ptx_mma_analyze(struct ptx_builder *pb)
          make_pair(pb, frag, NULL);
    }
    mma->marks = rzalloc_array(pb->mem_ctx, bool, mma->num_pairs);
+   ldm_analyze(pb);
    for (unsigned i = 0; i < mma->num_pairs; i++) {
       struct mma_pair *pair = &mma->pairs[i];
       pair->cmat = nir_local_variable_create(b->impl, cmat_type(acc_base_type(pair->acc_f16), GLSL_CMAT_USE_ACCUMULATOR),
@@ -1214,6 +1329,17 @@ branch_begin(struct ptx_builder *pb, nir_def *cond)
    nir_block *then_block = ptx_new_block(pb);
    nir_block *after = ptx_new_block(pb);
    nir_goto_if(&pb->b, then_block, cond, after);
+   set_cursor(pb, then_block);
+   return after;
+}
+
+static nir_block *
+branch_begin_else(struct ptx_builder *pb, nir_def *cond, nir_block **else_block)
+{
+   nir_block *then_block = ptx_new_block(pb);
+   *else_block = ptx_new_block(pb);
+   nir_block *after = ptx_new_block(pb);
+   nir_goto_if(&pb->b, then_block, cond, *else_block);
    set_cursor(pb, then_block);
    return after;
 }
@@ -1325,12 +1451,27 @@ collect_pairs(struct ptx_builder *pb, const struct ptx_operand *op, bool *marks)
    }
 }
 
+static bool
+may_touch_shared(const struct ptx_instr *instr)
+{
+   static const char *const opcodes[] = {"bar", "barrier", "membar", "fence", "cp", "wmma", "call", "ret", "exit", "trap"};
+   for (unsigned i = 0; i < ARRAY_SIZE(opcodes); i++)
+      if (strcmp(instr->opcode, opcodes[i]) == 0)
+         return true;
+   if (strcmp(instr->opcode, "st") == 0 || strcmp(instr->opcode, "atom") == 0 || strcmp(instr->opcode, "red") == 0)
+      return !ptx_instr_has_mod(instr, ".global") && !ptx_instr_has_mod(instr, ".local") &&
+             !ptx_instr_has_mod(instr, ".param");
+   return false;
+}
+
 void
 ptx_mma_before_instr(struct ptx_builder *pb, const struct ptx_instr *instr)
 {
    struct ptx_mma_state *mma = pb->mma;
    if (!mma)
       return;
+   if (mma->shared_epoch && may_touch_shared(instr))
+      nir_store_var(&pb->b, mma->shared_epoch, nir_iadd_imm(&pb->b, nir_load_var(&pb->b, mma->shared_epoch), 1), 0x1);
    if (!mma->num_pairs || instr == mma->skip)
       return;
    struct mma_pair *pair;
@@ -1382,28 +1523,206 @@ fusable_next(struct ptx_builder *pb, const struct ptx_instr *instr, struct mma_p
 }
 
 static void
+ldm_record_addr(struct ptx_builder *pb, const struct ptx_operand *reg, nir_def *addr)
+{
+   struct ldm_reg *e = ldm_lookup(pb, reg, false);
+   if (e && e->valid) {
+      nir_store_var(&pb->b, e->addr, addr, 0x1);
+      nir_store_var(&pb->b, e->epoch, nir_load_var(&pb->b, pb->mma->shared_epoch), 0x1);
+   }
+}
+
+static bool
+ldm_rows_intact(struct ptx_builder *pb, const struct ldm_reg *e, unsigned use_idx)
+{
+   if (!e->producer || e->producer_idx >= use_idx)
+      return false;
+   const struct ptx_block_item *items = pb->entry->items;
+   for (unsigned i = e->producer_idx + 1; i < use_idx; i++)
+      if (items[i].is_label || may_touch_shared(&items[i].instr))
+         return false;
+   return true;
+}
+
+/* regs[t][r]: PTX fragment registers, r = rowhalf + 2 * kblock for A and r = kblock for B
+ * (tile t); NULL entries read as zero. Returns the condition under which the ldmatrix rows
+ * can be reloaded, or NULL if they cannot; all_static is set when the rows are known intact. */
+static nir_def *
+ldm_fusable(struct ptx_builder *pb, const struct ptx_instr *use, const struct ptx_operand *regs[MMA_TILES][MMA_FRAG_MAX_REGS],
+            struct ldm_reg *e[MMA_TILES][MMA_FRAG_MAX_REGS], bool *all_static)
+{
+   nir_builder *b = &pb->b;
+   unsigned use_idx;
+   if (!instr_index(pb, use, &use_idx))
+      return NULL;
+   *all_static = true;
+   for (unsigned t = 0; t < MMA_TILES; t++)
+      for (unsigned r = 0; r < MMA_FRAG_MAX_REGS; r++) {
+         e[t][r] = NULL;
+         if (!regs[t][r])
+            continue;
+         e[t][r] = ldm_lookup(pb, regs[t][r], false);
+         if (!e[t][r] || !e[t][r]->valid)
+            return NULL;
+         if (!ldm_rows_intact(pb, e[t][r], use_idx))
+            *all_static = false;
+      }
+   if (*all_static)
+      return nir_imm_true(b);
+   nir_def *now = nir_load_var(b, pb->mma->shared_epoch);
+   nir_def *cond = NULL;
+   for (unsigned t = 0; t < MMA_TILES; t++)
+      for (unsigned r = 0; r < MMA_FRAG_MAX_REGS; r++) {
+         if (!e[t][r])
+            continue;
+         nir_def *same = nir_ieq(b, nir_load_var(b, e[t][r]->epoch), now);
+         cond = cond ? nir_iand(b, cond, same) : same;
+      }
+   return cond;
+}
+
+static bool
+ldm_same_producer(struct ldm_reg *e[MMA_TILES][MMA_FRAG_MAX_REGS])
+{
+   const struct ptx_instr *producer = NULL;
+   for (unsigned t = 0; t < MMA_TILES; t++)
+      for (unsigned r = 0; r < MMA_FRAG_MAX_REGS; r++) {
+         if (!e[t][r])
+            continue;
+         if (producer && e[t][r]->producer != producer)
+            return false;
+         producer = e[t][r]->producer;
+      }
+   return true;
+}
+
+static void
+fused_ldm_build(struct ptx_builder *pb, struct ldm_reg *e[MMA_TILES][MMA_FRAG_MAX_REGS], bool is_b,
+                nir_deref_instr *cm)
+{
+   nir_builder *b = &pb->b;
+   const unsigned elems = cmat_ab_lane_elems(pb);
+
+   nir_def *lane = ptx_warp_lane(pb);
+   nir_def *line = nir_iand_imm(b, lane, 15);
+   nir_def *line_hi = nir_ige_imm(b, line, 8);
+   nir_def *line_lo8 = nir_iand_imm(b, lane, 7);
+   nir_cmat_construct(b, &cm->def, nir_imm_intN_t(b, 0, 16));
+   const bool same_producer = ldm_same_producer(e);
+
+   for (unsigned kb = 0; kb < elems / 8; kb++) {
+      nir_def *kblock = elems == 8 ? nir_ushr_imm(b, lane, 4) : nir_imm_int(b, kb);
+      nir_def *kblock_hi = nir_ine_imm(b, kblock, 0);
+      nir_def *addr[2], *mat[2], *present[2];
+      bool identity = true;
+      for (unsigned kh = 0; kh < 2; kh++) {
+         nir_def *a[2], *m[2], *p[2];
+         for (unsigned lh = 0; lh < 2; lh++) {
+            struct ldm_reg *reg = is_b ? e[lh][kh] : e[0][lh + 2 * kh];
+            if (reg) {
+               a[lh] = nir_load_var(b, reg->addr);
+               m[lh] = nir_imm_int(b, reg->matrix);
+               p[lh] = nir_imm_true(b);
+               if (reg->matrix != lh + 2 * kh)
+                  identity = false;
+            } else {
+               a[lh] = nir_imm_int(b, 0);
+               m[lh] = nir_imm_int(b, 0);
+               p[lh] = nir_imm_false(b);
+            }
+         }
+         addr[kh] = nir_bcsel(b, line_hi, a[1], a[0]);
+         mat[kh] = nir_bcsel(b, line_hi, m[1], m[0]);
+         present[kh] = nir_bcsel(b, line_hi, p[1], p[0]);
+      }
+      nir_def *row_addr = nir_bcsel(b, kblock_hi, addr[1], addr[0]);
+      nir_def *matrix = nir_bcsel(b, kblock_hi, mat[1], mat[0]);
+      nir_def *have = nir_bcsel(b, kblock_hi, present[1], present[0]);
+      if (!identity) {
+         nir_def *src_lane = nir_iadd(b, nir_imul_imm(b, matrix, 8), line_lo8);
+         src_lane = nir_iadd(b, src_lane, ptx_warp_base(pb));
+         if (same_producer) {
+            row_addr = nir_shuffle(b, row_addr, src_lane);
+         } else {
+            nir_def *sel = NULL;
+            for (unsigned kh = 0; kh < 2; kh++)
+               for (unsigned lh = 0; lh < 2; lh++) {
+                  struct ldm_reg *reg = is_b ? e[lh][kh] : e[0][lh + 2 * kh];
+                  if (!reg)
+                     continue;
+                  nir_def *v = nir_shuffle(b, nir_load_var(b, reg->addr), src_lane);
+                  nir_def *is_this = nir_iand(b, nir_ieq_imm(b, kblock, kh), lh ? line_hi : nir_inot(b, line_hi));
+                  sel = sel ? nir_bcsel(b, is_this, v, sel) : v;
+               }
+            row_addr = sel;
+         }
+      }
+      nir_def *data = nir_load_shared(b, 4, 32, row_addr, .align_mul = 16);
+      for (unsigned i = 0; i < 8; i++) {
+         nir_def *val = half_of(b, nir_channel(b, data, i / 2), i & 1);
+         val = nir_bcsel(b, have, val, nir_imm_intN_t(b, 0, 16));
+         nir_cmat_insert(b, &cm->def, val, &cm->def, nir_imm_int(b, kb * 8 + i));
+      }
+   }
+}
+
+struct ab_source {
+   nir_def *cond;
+   bool is_static;
+   struct ldm_reg *e[MMA_TILES][MMA_FRAG_MAX_REGS];
+};
+
+static void
+fragment_regs(const struct ptx_operand *op, unsigned first, unsigned count, const struct ptx_operand *out[MMA_FRAG_MAX_REGS])
+{
+   for (unsigned r = 0; r < MMA_FRAG_MAX_REGS; r++)
+      out[r] = r < count && op && op->kind == PTX_OPERAND_VEC && first + r < op->vec.num ? &op->vec.elems[first + r] : NULL;
+}
+
+/* Builds the A (or both B tiles) of a unit into cm, from ldmatrix rows under src->cond and
+ * from the fragment registers otherwise. */
+static void
 build_ab_operand(struct ptx_builder *pb, nir_def *base, unsigned slot, const struct mma_unit *u,
-                 const struct ab_types *types, bool is_b, nir_def **a, nir_def **tile[MMA_TILES],
-                 nir_deref_instr *cm[2])
+                 const struct ab_types *types, bool is_b, struct ab_source *src, nir_def **a,
+                 nir_def **tile[MMA_TILES], nir_deref_instr *cm[2])
 {
    const struct mma_form *f = &u->f;
-   if (ab_direct(pb, f)) {
-      if (is_b) {
-         nir_def *lo[2] = {tile[0] ? tile[0][0] : NULL, tile[0] ? tile[0][1] : NULL};
-         nir_def *hi[2] = {tile[1] ? tile[1][0] : NULL, tile[1] ? tile[1][1] : NULL};
-         direct_ab_fp8(pb, lo, hi, true, types->base, cm);
-      } else {
-         nir_def *lo[2] = {a[0], a[2]}, *hi[2] = {a[1], a[3]};
-         direct_ab_fp8(pb, lo, hi, false, types->base, cm);
-      }
-   } else if (is_b) {
-      for (unsigned t = 0; t < MMA_TILES; t++)
-         stage_b(pb, base, slot, f, tile[t], t);
-      load_ab(pb, base, slot, types, f->k_halves, NULL, cm);
-   } else {
-      stage_a(pb, base, slot, f, a);
-      load_ab(pb, base, slot, types, f->k_halves, cm, NULL);
+   if (src->cond)
+      cm[0] = cmat_ab_temp(pb, types->base, is_b);
+   nir_block *else_block = NULL, *after = NULL;
+   if (src->cond && !src->is_static)
+      after = branch_begin_else(pb, src->cond, &else_block);
+   if (src->cond)
+      fused_ldm_build(pb, src->e, is_b, cm[0]);
+   if (after) {
+      nir_goto(&pb->b, after);
+      set_cursor(pb, else_block);
    }
+   if (!src->cond || !src->is_static) {
+      nir_deref_instr *tmp[2];
+      nir_deref_instr **dst = src->cond ? tmp : cm;
+      if (ab_direct(pb, f)) {
+         if (is_b) {
+            nir_def *lo[2] = {tile[0] ? tile[0][0] : NULL, tile[0] ? tile[0][1] : NULL};
+            nir_def *hi[2] = {tile[1] ? tile[1][0] : NULL, tile[1] ? tile[1][1] : NULL};
+            direct_ab_fp8(pb, lo, hi, true, types->base, dst);
+         } else {
+            nir_def *lo[2] = {a[0], a[2]}, *hi[2] = {a[1], a[3]};
+            direct_ab_fp8(pb, lo, hi, false, types->base, dst);
+         }
+      } else if (is_b) {
+         for (unsigned t = 0; t < MMA_TILES; t++)
+            stage_b(pb, base, slot, f, tile[t], t);
+         load_ab(pb, base, slot, types, f->k_halves, NULL, dst);
+      } else {
+         stage_a(pb, base, slot, f, a);
+         load_ab(pb, base, slot, types, f->k_halves, dst, NULL);
+      }
+      if (src->cond)
+         nir_cmat_copy(&pb->b, &cm[0]->def, &tmp[0]->def);
+   }
+   if (after)
+      branch_end(pb, after);
 }
 
 static bool
@@ -1437,9 +1756,26 @@ stage_unit(struct ptx_builder *pb, nir_def *base, unsigned slot, struct mma_unit
    struct ab_types types;
    if (!ab_operand_types(pb, instr, f, &types))
       return false;
+   struct ab_source src_a = {NULL}, src_b = {NULL};
+   if (!f->fp8 && pb->mma->ldm_regs) {
+      const struct ptx_operand *regs[MMA_TILES][MMA_FRAG_MAX_REGS] = {{NULL}};
+      if (!share_a) {
+         fragment_regs(&instr->ops[1], 0, f->a_regs, regs[0]);
+         src_a.cond = ldm_fusable(pb, instr, regs, src_a.e, &src_a.is_static);
+      }
+      if (is_wmma) {
+         fragment_regs(&instr->ops[2], 0, 2, regs[0]);
+         fragment_regs(&instr->ops[2], 2, 2, regs[1]);
+      } else {
+         unsigned h = single_tile(tiles);
+         fragment_regs(&instr->ops[2], 0, f->b_regs, regs[h]);
+         fragment_regs(u->second ? &u->second->ops[2] : NULL, 0, f->b_regs, regs[1 - h]);
+      }
+      src_b.cond = ldm_fusable(pb, instr, regs, src_b.e, &src_b.is_static);
+   }
    if (!share_a)
-      build_ab_operand(pb, base, slot, u, &types, false, a, tile, u->cm_a);
-   build_ab_operand(pb, base, slot, u, &types, true, a, tile, u->cm_b);
+      build_ab_operand(pb, base, slot, u, &types, false, &src_a, a, tile, u->cm_a);
+   build_ab_operand(pb, base, slot, u, &types, true, &src_b, a, tile, u->cm_b);
    if (share_a)
       for (unsigned h = 0; h < 2; h++)
          u->cm_a[h] = prev->cm_a[h];
@@ -1704,6 +2040,8 @@ ptx_emit_ldmatrix(struct ptx_builder *pb, const struct ptx_instr *instr)
       }
       const struct ptx_operand *reg = num == 1 ? dst : &dst->vec.elems[i];
       ptx_store_reg(pb, reg, val);
+      if (!trans && pb->mma)
+         ldm_record_addr(pb, reg, addr);
    }
    return !pb->failed;
 }
