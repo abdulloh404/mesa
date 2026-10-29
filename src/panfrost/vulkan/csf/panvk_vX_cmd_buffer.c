@@ -537,60 +537,63 @@ panvk_per_arch(add_cs_deps)(struct panvk_cmd_buffer *cmdbuf,
    }
 }
 
-static void
-emit_barrier_insert_waits(struct cs_builder *b, struct panvk_cmd_buffer *cmdbuf,
-                          struct panvk_cs_deps *deps,
-                          enum panvk_subqueue_id src_queue,
-                          struct cs_index tmp_regs)
-{
-   assert(tmp_regs.size == 4);
-   u_foreach_bit(dst_queue, deps->dst[src_queue].wait_subqueue_mask) {
-      assert(src_queue != dst_queue);
-
-      struct panvk_cs_state *cs_state = &cmdbuf->state.cs[dst_queue];
-      struct cs_index sync_addr = cs_reg64(b, tmp_regs.reg);
-      struct cs_index wait_val = cs_reg64(b, tmp_regs.reg + 2);
-
-      cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
-                   offsetof(struct panvk_cs_subqueue_context, syncobjs));
-      cs_add_imm64(b, sync_addr, sync_addr,
-                   sizeof(struct panvk_cs_sync64) * dst_queue);
-
-      cs_add_imm64(b, wait_val, cs_progress_seqno_reg(b, dst_queue),
-                   cs_state->relative_sync_point);
-
-      panvk_instr_sync64_wait(cmdbuf, src_queue, false,
-                              MALI_CS_CONDITION_GREATER, wait_val, sync_addr);
-   }
-}
-
 struct emit_subqueue_sync_info {
    struct panvk_cmd_buffer *cmdbuf;
    struct panvk_cache_flush_info cache_flush;
-   unsigned subqueue;
+   enum panvk_subqueue_id src_subqueue;
+   unsigned dst_subqueues;
    bool has_self_wait;
-   bool is_signal_subqueue;
 };
 
 static bool
 emit_subqueue_sync_info_is_nop(struct emit_subqueue_sync_info *info)
 {
    return panvk_cache_flush_is_nop(&info->cache_flush) &&
-          info->has_self_wait == false && info->is_signal_subqueue == false;
+          info->has_self_wait == false && info->dst_subqueues == 0;
 }
 
-#if PAN_ARCH > 10
+#if PAN_ARCH >= 11
+
+/* Example:
+ *  - 'src' VERTEX_TILER, map 'dst' FRAGMENT to 0 and COMPUTE to 1
+ *  - 'src' FRAGMENT, map 'dst' VERTEX_TILER to 2 and COMPUTE to 3
+ */
+static inline unsigned
+panvk_shared_entry_from_subqueue_ids(enum panvk_subqueue_id src,
+                                     enum panvk_subqueue_id dst)
+{
+   assert(src != dst);
+
+   const unsigned relative_dst = (dst > src) ? dst - 1 : dst;
+
+   const unsigned other_subqueues = PANVK_SUBQUEUE_COUNT - 1;
+   const unsigned shared_entry = (src * other_subqueues) + relative_dst;
+   assert(shared_entry < CS_MAX_SHARED_SB_COUNT);
+   return shared_entry;
+}
+
+static void
+emit_barrier_insert_waits(struct cs_builder *b, struct panvk_cmd_buffer *cmdbuf,
+                          struct panvk_cs_deps *deps,
+                          enum panvk_subqueue_id dst_queue,
+                          struct cs_index tmp_regs)
+{
+   u_foreach_bit(src_queue, deps->dst[dst_queue].wait_subqueue_mask) {
+      unsigned shared_entry =
+         panvk_shared_entry_from_subqueue_ids(src_queue, dst_queue);
+      cs_shared_sb_dec(b, shared_entry);
+   }
+}
+
 static void
 emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
 {
-   struct cs_builder *b = panvk_get_cs_builder(info->cmdbuf, info->subqueue);
-   struct panvk_cs_state *cs_state = &info->cmdbuf->state.cs[info->subqueue];
+   bool is_signal_subqueue = info->dst_subqueues != 0;
+   struct cs_builder *b =
+      panvk_get_cs_builder(info->cmdbuf, info->src_subqueue);
 
    struct cs_index flush_id = cs_scratch_reg32(b, 0);
-   struct cs_index sync_addr = cs_scratch_reg64(b, 0);
-   struct cs_index add_val = cs_scratch_reg64(b, 2);
-   struct cs_index next_iter_scratch = cs_scratch_reg_tuple(b, 4, 2);
-
+   struct cs_index next_iter_scratch = cs_scratch_reg_tuple(b, 1, 2);
    struct cs_index inflight_iter_sbs = cs_inflight_iter_sbs_reg(b);
 
    struct panvk_cache_flush_info cache_flush = info->cache_flush;
@@ -602,16 +605,16 @@ emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
 
       const uint all_sbs = BITFIELD_MASK(CS_MAX_SB_COUNT);
       cs_wait_slots(b, all_sbs);
-   } else if (needs_flush || info->is_signal_subqueue) {
+   } else if (needs_flush || is_signal_subqueue) {
       /* Go to next iter sb, this ensures any flush or sync_add will wait
        * on latest async work */
-      cs_next_iter_sb(info->cmdbuf, info->subqueue, next_iter_scratch);
+      cs_next_iter_sb(info->cmdbuf, info->src_subqueue, next_iter_scratch);
    }
 
    if (needs_flush) {
       cs_move32_to(b, flush_id, 0);
 
-      panvk_per_arch(panvk_instr_begin_work)(info->subqueue, info->cmdbuf,
+      panvk_per_arch(panvk_instr_begin_work)(info->src_subqueue, info->cmdbuf,
                                              PANVK_INSTR_WORK_TYPE_FLUSH_CACHE);
 
       cs_set_state_imm32(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED,
@@ -631,31 +634,41 @@ emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
             .other = cache_flush.others,
          }};
       panvk_per_arch(panvk_instr_end_work_async)(
-         info->subqueue, info->cmdbuf, PANVK_INSTR_WORK_TYPE_FLUSH_CACHE,
+         info->src_subqueue, info->cmdbuf, PANVK_INSTR_WORK_TYPE_FLUSH_CACHE,
          &instr_info_flush,
          cs_defer(SB_MASK(DEFERRED_FLUSH), SB_ID(DEFERRED_SYNC)));
    }
 
-   if (info->is_signal_subqueue) {
+   if (info->dst_subqueues != 0) {
       cs_set_state_imm32(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED,
                          SB_ID(DEFERRED_SYNC));
 
-      cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
-                   offsetof(struct panvk_cs_subqueue_context, syncobjs));
-      if (info->subqueue)
-         cs_add_imm64(b, sync_addr, sync_addr,
-                      sizeof(struct panvk_cs_sync64) * info->subqueue);
+      u_foreach_bit(dst_subqueue, info->dst_subqueues) {
+         panvk_per_arch(panvk_instr_begin_work)(
+            info->src_subqueue, info->cmdbuf,
+            PANVK_INSTR_WORK_TYPE_SHARED_SB_INC);
 
-      cs_move64_to(b, add_val, 1);
-      panvk_instr_sync64_add(info->cmdbuf, info->subqueue, true,
-                             MALI_CS_SYNC_SCOPE_CSG, add_val, sync_addr,
-                             cs_defer_indirect());
+         unsigned shared_entry = panvk_shared_entry_from_subqueue_ids(
+            info->src_subqueue, dst_subqueue);
+         cs_shared_sb_inc(b, shared_entry, cs_defer_indirect());
+
+         /* We must signal something for instr */
+         uint8_t bogus_signal = SB_ID(DEFERRED_FLUSH);
+         struct panvk_instr_end_args instr_info = {
+            .shared_sb =
+               {/* indirect sb mask */
+                .sb_mask = 0xff,
+                .shared_entry = shared_entry},
+         };
+         panvk_per_arch(panvk_instr_end_work_async)(
+            info->src_subqueue, info->cmdbuf,
+            PANVK_INSTR_WORK_TYPE_SHARED_SB_INC, &instr_info,
+            cs_defer(SB_MASK(DEFERRED_SYNC), bogus_signal));
+      }
 
       /* Restore signal state */
       struct cs_index signal_iter_sb = cs_signal_iter_sb_reg(b);
       cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED, signal_iter_sb);
-
-      ++cs_state->relative_sync_point;
    }
 
    if (needs_flush) {
@@ -667,10 +680,41 @@ emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
 #else /* PAN_ARCH == 10 */
 
 static void
+emit_barrier_insert_waits(struct cs_builder *b, struct panvk_cmd_buffer *cmdbuf,
+                          struct panvk_cs_deps *deps,
+                          enum panvk_subqueue_id dst_queue,
+                          struct cs_index tmp_regs)
+{
+   assert(tmp_regs.size == 4);
+   u_foreach_bit(src_queue, deps->dst[dst_queue].wait_subqueue_mask) {
+      assert(src_queue != dst_queue);
+
+      struct panvk_cs_state *cs_state = &cmdbuf->state.cs[src_queue];
+      struct cs_index sync_addr = cs_reg64(b, tmp_regs.reg);
+      struct cs_index wait_val = cs_reg64(b, tmp_regs.reg + 2);
+
+      cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
+                   offsetof(struct panvk_cs_subqueue_context, syncobjs));
+      cs_add_imm64(b, sync_addr, sync_addr,
+                   sizeof(struct panvk_cs_sync64) * dst_queue);
+
+      cs_add_imm64(b, wait_val, cs_progress_seqno_reg(b, dst_queue),
+                   cs_state->relative_sync_point);
+
+      panvk_instr_sync64_wait(cmdbuf, dst_queue, false,
+                              MALI_CS_CONDITION_GREATER, wait_val, sync_addr);
+   }
+}
+
+static void
 emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
 {
-   struct cs_builder *b = panvk_get_cs_builder(info->cmdbuf, info->subqueue);
-   struct panvk_cs_state *cs_state = &info->cmdbuf->state.cs[info->subqueue];
+   bool is_signal_subqueue = info->dst_subqueues != 0;
+
+   struct cs_builder *b =
+      panvk_get_cs_builder(info->cmdbuf, info->src_subqueue);
+   struct panvk_cs_state *cs_state =
+      &info->cmdbuf->state.cs[info->src_subqueue];
 
    struct cs_index flush_id = cs_scratch_reg32(b, 0);
    struct cs_index sync_addr = cs_scratch_reg64(b, 0);
@@ -688,7 +732,7 @@ emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
    } else {
       /* Go to next iter sb, this ensures any flush or sync_add will wait
        * on latest async work */
-      cs_next_iter_sb(info->cmdbuf, info->subqueue, next_iter_scratch);
+      cs_next_iter_sb(info->cmdbuf, info->src_subqueue, next_iter_scratch);
    }
 
    struct panvk_cache_flush_info cache_flush = info->cache_flush;
@@ -696,7 +740,7 @@ emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
    if (needs_flush) {
       cs_move32_to(b, flush_id, 0);
 
-      panvk_per_arch(panvk_instr_begin_work)(info->subqueue, info->cmdbuf,
+      panvk_per_arch(panvk_instr_begin_work)(info->src_subqueue, info->cmdbuf,
                                              PANVK_INSTR_WORK_TYPE_FLUSH_CACHE);
 
       struct panvk_instr_end_args instr_info_flush = {
@@ -713,7 +757,7 @@ emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
                          flush_id, async);
 
          panvk_per_arch(panvk_instr_end_work_async)(
-            info->subqueue, info->cmdbuf, PANVK_INSTR_WORK_TYPE_FLUSH_CACHE,
+            info->src_subqueue, info->cmdbuf, PANVK_INSTR_WORK_TYPE_FLUSH_CACHE,
             &instr_info_flush, async);
       } else {
          cs_match_iter_sb(b, x, iter_sb, cmp_scratch)
@@ -724,17 +768,17 @@ emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
                             cache_flush.others, flush_id, async);
 
             panvk_per_arch(panvk_instr_end_work_async)(
-               info->subqueue, info->cmdbuf, PANVK_INSTR_WORK_TYPE_FLUSH_CACHE,
-               &instr_info_flush, async);
+               info->src_subqueue, info->cmdbuf,
+               PANVK_INSTR_WORK_TYPE_FLUSH_CACHE, &instr_info_flush, async);
          }
       }
    }
 
-   if (info->is_signal_subqueue) {
+   if (is_signal_subqueue) {
       cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
                    offsetof(struct panvk_cs_subqueue_context, syncobjs));
       cs_add_imm64(b, sync_addr, sync_addr,
-                   sizeof(struct panvk_cs_sync64) * info->subqueue);
+                   sizeof(struct panvk_cs_sync64) * info->src_subqueue);
 
       cs_move64_to(b, add_val, 1);
 
@@ -744,14 +788,14 @@ emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
       if (needs_flush || info->has_self_wait) {
          uint32_t wait_mask =
             (needs_flush) ? SB_MASK(DEFERRED_FLUSH) : SB_IMM_MASK;
-         panvk_instr_sync64_add(info->cmdbuf, info->subqueue, true,
+         panvk_instr_sync64_add(info->cmdbuf, info->src_subqueue, true,
                                 MALI_CS_SYNC_SCOPE_CSG, add_val, sync_addr,
                                 cs_defer(wait_mask, SB_ID(DEFERRED_SYNC)));
       } else {
          cs_match_iter_sb(b, x, iter_sb, cmp_scratch)
          {
             panvk_instr_sync64_add(
-               info->cmdbuf, info->subqueue, true, MALI_CS_SYNC_SCOPE_CSG,
+               info->cmdbuf, info->src_subqueue, true, MALI_CS_SYNC_SCOPE_CSG,
                add_val, sync_addr,
                cs_defer(SB_WAIT_ITER(x), SB_ID(DEFERRED_SYNC)));
          }
@@ -770,7 +814,7 @@ static void
 panvk_per_arch(emit_barrier_csf)(struct panvk_cmd_buffer *cmdbuf,
                                  struct panvk_cs_deps deps)
 {
-   uint32_t signal_subqueue_mask = 0;
+   uint32_t signal_subqueue_masks[PANVK_SUBQUEUE_COUNT] = {};
    uint32_t utrace_subqueue_mask = 0;
    bool has_self_wait[PANVK_SUBQUEUE_COUNT];
    for (uint32_t i = 0; i < PANVK_SUBQUEUE_COUNT; i++) {
@@ -784,7 +828,9 @@ panvk_per_arch(emit_barrier_csf)(struct panvk_cmd_buffer *cmdbuf,
       /* no need to perform both types of waits on the same subqueue */
       deps.dst[i].wait_subqueue_mask &= ~BITFIELD_BIT(i);
 
-      signal_subqueue_mask |= deps.dst[i].wait_subqueue_mask;
+      u_foreach_bit(src_queue, deps.dst[i].wait_subqueue_mask) {
+         signal_subqueue_masks[src_queue] |= BITFIELD_BIT(i);
+      }
    }
 
    u_foreach_bit(i, utrace_subqueue_mask)
@@ -795,9 +841,9 @@ panvk_per_arch(emit_barrier_csf)(struct panvk_cmd_buffer *cmdbuf,
       struct emit_subqueue_sync_info info = {
          .cmdbuf = cmdbuf,
          .cache_flush = deps.src[i].cache_flush,
-         .subqueue = i,
+         .src_subqueue = i,
+         .dst_subqueues = signal_subqueue_masks[i],
          .has_self_wait = has_self_wait[i],
-         .is_signal_subqueue = signal_subqueue_mask & BITFIELD_BIT(i),
       };
       if (!emit_subqueue_sync_info_is_nop(&info)) {
          emit_subqueue_syncs(&info);
