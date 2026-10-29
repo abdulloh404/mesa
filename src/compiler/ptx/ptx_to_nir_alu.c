@@ -967,7 +967,11 @@ emit_cvt_packed(struct ptx_builder *pb, const struct ptx_instr *instr, enum ptx_
       }
       if (pb->opts->hw_features & PTX_HW_FP8) {
          nir_def *pair = nir_vec2(b, lo, hi);
-         return store(pb, instr, dst == PTX_TYPE_E4M3X2 ? nir_f2e4m3fn_sat_pk(b, pair) : nir_f2e5m2_sat_pk(b, pair));
+         if (dst != PTX_TYPE_E4M3X2)
+            return store(pb, instr, nir_f2e5m2_sat_pk(b, pair));
+         if (ptx_debug_flags() & PTX_DEBUG_SATFINITE)
+            return store(pb, instr, nir_f2e4m3fn_sat_pk(b, pair));
+         return store(pb, instr, nir_f2e4m3fn_satfn_pk(b, pair));
       }
       nir_def *lo8 = nir_u2u16(b, f32_to_fp8(pb, dst, lo));
       nir_def *hi8 = nir_u2u16(b, f32_to_fp8(pb, dst, hi));

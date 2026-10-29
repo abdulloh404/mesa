@@ -94,6 +94,7 @@ enum ptx_debug_flags {
    PTX_DEBUG_PTX = 1 << 0,
    PTX_DEBUG_NIR = 1 << 1,
    PTX_DEBUG_DUMP = 1 << 2,
+   PTX_DEBUG_SATFINITE = 1 << 3,
 };
 
 uint64_t ptx_debug_flags(void);

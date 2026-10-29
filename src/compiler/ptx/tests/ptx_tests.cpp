@@ -1431,7 +1431,7 @@ TEST(fp8, native_ops_with_hw_support)
                                    "cvt.rn.satfinite.e5m2x2.f16x2 %rs2, %r1;\nret;"), "k", PTX_HW_FP8);
    ASSERT_NE(s.nir, nullptr);
    EXPECT_EQ(count_alu(s.nir, nir_op_e4m3fn2f), 2u);
-   EXPECT_EQ(count_alu(s.nir, nir_op_f2e4m3fn_sat_pk), 1u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_f2e4m3fn_satfn_pk), 1u);
    EXPECT_EQ(count_alu(s.nir, nir_op_f2e5m2_sat_pk), 1u);
 }
 
