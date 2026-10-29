@@ -466,6 +466,21 @@ static inline bool pco_opt_fwd_prop(pco_shader *shader)
    return progress;
 }
 
+static inline void prop_hw_comp_src(pco_ref src, pco_ref repl, pco_ref *psrc)
+{
+   /* Propagate the source. */
+   pco_ref _repl = repl;
+   if (psrc->flr)
+      _repl = pco_ref_flr(_repl);
+   else if (psrc->abs)
+      _repl = pco_ref_abs(_repl);
+
+   _repl.neg ^= psrc->neg;
+
+   /* TODO: types? */
+   *psrc = _repl;
+}
+
 /**
  * \brief Tries to propagate a comp instruction referencing hw registers.
  *
@@ -477,26 +492,33 @@ static inline bool pco_opt_fwd_prop(pco_shader *shader)
 static inline bool try_prop_hw_comp(pco_ref src, pco_ref repl, pco_instr *from)
 {
    bool progress = false;
+   bool can_remove = true;
 
    pco_foreach_instr_in_func_from (instr, from) {
-      pco_foreach_instr_src_ssa (psrc, instr) {
-         if (psrc->val != src.val)
-            continue;
+      if (instr->op == PCO_OP_PHI) {
+         pco_foreach_phi_src_in_instr (phi_src, instr) {
+            if (phi_src->ref.type != PCO_REF_TYPE_SSA ||
+                phi_src->ref.val != src.val) {
+               continue;
+            }
 
-         /* Propagate the source. */
-         pco_ref _repl = repl;
-         if (psrc->flr)
-            _repl = pco_ref_flr(_repl);
-         else if (psrc->abs)
-            _repl = pco_ref_abs(_repl);
+            can_remove = false;
+         }
+      } else {
+         pco_foreach_instr_src_ssa (psrc, instr) {
+            if (psrc->val != src.val)
+               continue;
 
-         _repl.neg ^= psrc->neg;
+            prop_hw_comp_src(src, repl, psrc);
 
-         /* TODO: types? */
-         *psrc = _repl;
-
-         progress = true;
+            progress = true;
+         }
       }
+   }
+
+   if (can_remove) {
+       pco_instr_delete(from);
+       progress |= true;
    }
 
    return progress;
@@ -531,8 +553,6 @@ static inline bool pco_opt_prop_hw_comps(pco_shader *shader)
          repl = pco_ref_offset(repl, offset);
 
          progress |= try_prop_hw_comp(dest, repl, instr);
-
-         pco_instr_delete(instr);
       }
    }
 
@@ -641,6 +661,12 @@ bool pco_dce(pco_shader *shader)
                BITSET_SET(ssa_used, psrc->val);
             else
                BITSET_SET(vreg_used, psrc->val);
+         }
+
+         pco_foreach_phi_src_in_instr(phi_src, instr) {
+            if (pco_ref_is_ssa(phi_src->ref)) {
+               BITSET_SET(ssa_used, phi_src->ref.val);
+            }
          }
       }
 
