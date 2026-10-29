@@ -556,5 +556,6 @@ O_SMP_WRT_DYNIDX = pseudo_op('smp.wrt.dynidx', OM_ALU_RPT1 + [OM_DIM, OM_PROJ, O
 O_BREAK = pseudo_op('break', [OM_EXEC_CND])
 O_CONTINUE = pseudo_op('continue', [OM_EXEC_CND])
 O_PHI = pseudo_op('phi', [], 1, VARIABLE)
+O_PAR_COPY = pseudo_op("par_copy", [OM_EXEC_CND], VARIABLE, VARIABLE)
 
 O_VOTE = pseudo_op('vote', [OM_EXEC_CND, OM_VOTE_OP], 1, 1)
