@@ -10,6 +10,7 @@ files_libptx = files(
   'ptx_debug.c',
   'ptx_to_nir.c',
   'ptx_to_nir_alu.c',
+  'ptx_to_nir_mma.c',
 )
 
 libptx = static_library(

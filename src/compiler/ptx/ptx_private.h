@@ -234,6 +234,12 @@ void ptx_reg_table_insert(struct hash_table *ht, const struct ptx_operand *reg, 
 ptx_emit_fn ptx_alu_emitter(const char *opcode);
 nir_def *ptx_fp8_to_f32(struct ptx_builder *pb, enum ptx_type type, nir_def *byte);
 
+bool ptx_emit_mma(struct ptx_builder *pb, const struct ptx_instr *instr);
+bool ptx_emit_wmma(struct ptx_builder *pb, const struct ptx_instr *instr);
+bool ptx_emit_ldmatrix(struct ptx_builder *pb, const struct ptx_instr *instr);
+bool ptx_emit_cp_async(struct ptx_builder *pb, const struct ptx_instr *instr);
+bool ptx_emit_movmatrix(struct ptx_builder *pb, const struct ptx_instr *instr);
+
 #ifdef __cplusplus
 }
 #endif

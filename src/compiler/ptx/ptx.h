@@ -56,6 +56,8 @@ enum ptx_hw_feature {
    PTX_HW_PACKED_FP16 = 1u << 2,
    PTX_HW_FP8 = 1u << 3,
    PTX_HW_FLOAT_ATOMICS = 1u << 4,
+   PTX_HW_FP8_DOT4 = 1u << 5,
+   PTX_HW_F16_DOT2 = 1u << 6,
 };
 
 struct ptx_to_nir_options {

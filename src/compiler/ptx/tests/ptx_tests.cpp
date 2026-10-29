@@ -1448,6 +1448,82 @@ TEST(tex, f16_destination_is_converted)
    EXPECT_EQ(count_alu(s.nir, nir_op_f2f16_rtne), 1u);
 }
 
+TEST(mma, m16n8k32_fp8_software)
+{
+   Shader s(entry_src(kDemoParams, "mma.sync.aligned.m16n8k32.row.col.f16.e4m3.e4m3.f16 {%r0, %r1}, "
+                                   "{%r2, %r3, %r4, %r5}, {%r6, %r7}, {%r8, %r9};\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_shuffle), 32u);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ffma), 128u);
+}
+
+TEST(mma, m16n8k16_f16_f32acc)
+{
+   Shader s(entry_src(kDemoParams, "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f0, %f1, %f2, %f3}, "
+                                   "{%r2, %r3, %r4, %r5}, {%r6, %r7}, {%f4, %f5, %f6, %f7};\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ffma), 64u);
+}
+
+TEST(mma, dot_product_paths_with_hw_support)
+{
+   Shader fp8(entry_src(kDemoParams, "mma.sync.aligned.m16n8k32.row.col.f16.e4m3.e4m3.f16 {%r0, %r1}, "
+                                     "{%r2, %r3, %r4, %r5}, {%r6, %r7}, {%r8, %r9};\nret;"), "k", PTX_HW_FP8_DOT4);
+   ASSERT_NE(fp8.nir, nullptr);
+   EXPECT_EQ(count_alu(fp8.nir, nir_op_e4m3fn_dot4_fadd), 32u);
+   EXPECT_EQ(count_alu(fp8.nir, nir_op_ffma), 0u);
+   Shader f16(entry_src(kDemoParams, "mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%r0, %r1}, "
+                                     "{%r2, %r3, %r4, %r5}, {%r6, %r7}, {%r8, %r9};\nret;"), "k", PTX_HW_F16_DOT2);
+   ASSERT_NE(f16.nir, nullptr);
+   EXPECT_EQ(count_alu(f16.nir, nir_op_f16dot2_fadd), 32u);
+   EXPECT_EQ(count_alu(f16.nir, nir_op_ffma), 0u);
+}
+
+TEST(mma, movmatrix_transposes_with_two_shuffles)
+{
+   Shader s(entry_src(kDemoParams, "movmatrix.sync.aligned.m8n8.trans.b16 %r1, %r0;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_shuffle), 2u);
+}
+
+TEST(mma, m16n8k8_f16)
+{
+   Shader s(entry_src(kDemoParams, "mma.sync.aligned.m16n8k8.row.col.f16.f16.f16.f16 {%r0, %r1}, {%r2, %r3}, "
+                                   "{%r6}, {%r8, %r9};\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ffma), 32u);
+}
+
+TEST(mma, wmma_m16n16k16_is_two_mma)
+{
+   Shader s(entry_src(kDemoParams, "wmma.mma.sync.aligned.row.col.m16n16k16.f16.f16 {%r0, %r1, %r2, %r3}, "
+                                   "{%r4, %r5, %r6, %r7, %r8, %r9, %r10, %r11}, "
+                                   "{%r12, %r13, %r14, %r15, %r16, %r17, %r18, %r19}, {%r20, %r21, %r22, %r23};\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_alu(s.nir, nir_op_ffma), 128u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_shuffle), 64u);
+}
+
+TEST(mma, ldmatrix_x4_and_trans)
+{
+   Shader s(entry_src(kDemoParams, "ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%r0, %r1, %r2, %r3}, [%r10];\n"
+                                   "ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16 {%r4, %r5}, [%r10+16];\n"
+                                   "ldmatrix.sync.aligned.m8n8.x1.shared.b16 %r6, [%r10];\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_shuffle), 9u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_shared), 9u);
+}
+
+TEST(mem, cp_async_is_a_synchronous_copy)
+{
+   Shader s(entry_src(kDemoParams, "cp.async.cg.shared.global [%r0], [%rd0], 16, %r1;\n"
+                                   "cp.async.ca.shared.global [%r0+16], [%rd0+16], 8;\ncp.async.commit_group;\n"
+                                   "cp.async.wait_group 0;\nbar.warp.sync -1;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_global), 2u);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_store_shared), 2u);
+}
+
 TEST(alu, prmt_generic_and_byte_perm)
 {
    struct {

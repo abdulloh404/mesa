@@ -31,6 +31,8 @@ static const struct debug_control ptx_hw_feature_options[] = {
    {"fp16x2", PTX_HW_PACKED_FP16},
    {"fp8", PTX_HW_FP8},
    {"float_atomics", PTX_HW_FLOAT_ATOMICS},
+   {"fp8_dot4", PTX_HW_FP8_DOT4},
+   {"f16_dot2", PTX_HW_F16_DOT2},
    {NULL, 0},
 };
 
