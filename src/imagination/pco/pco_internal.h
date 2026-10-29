@@ -309,9 +309,20 @@ typedef struct _pco_block {
    struct list_head instrs; /** Instruction/group list. */
    unsigned index; /** Block index. */
 
+   bool unconditional_jumps; /** If the block contains break or continue. */
+   enum pco_exec_cnd exec_cnd; /** Exec condition for the block used for pred ifs */
+   struct util_dynarray preds; /** Predecessor blocks. */
+   unsigned num_succs; /** Number of successors. */
+   pco_block *succs[2]; /** Successor blocks. */
    struct u_sparse_bitset live_in;
    struct u_sparse_bitset live_out;
 } pco_block;
+
+#define pco_block_num_succs(block) \
+   ((block)->num_succs)
+
+#define pco_block_num_preds(block) \
+   (util_dynarray_num_elements(&block->preds, pco_block *))
 
 /** PCO if cf construct. */
 typedef struct _pco_if {
@@ -608,6 +619,14 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
 
 #define pco_foreach_phi_src_in_instr(phi_src, instr) \
    list_for_each_entry (pco_phi_src, phi_src, &(instr)->phi_srcs, link)
+
+#define pco_foreach_block_pred(p, block) \
+   util_dynarray_foreach(&block->preds, pco_block *, p)
+
+#define pco_foreach_block_succ(s, block) \
+   for (pco_block **s = &block->succs[0]; \
+        s < ((&block->succs[0]) + block->num_succs); \
+        s++)
 
 #define pco_foreach_instr_in_func(instr, func) \
    pco_foreach_block_in_func (block, func)     \
@@ -1056,6 +1075,36 @@ static inline pco_block *pco_exit_block(pco_cf_node *cf_node)
    assert(next->type == PCO_CF_NODE_TYPE_BLOCK);
 
    return pco_cf_node_as_block(next);
+}
+
+static inline pco_block *pco_loop_head(pco_loop *loop)
+{
+   pco_cf_node *head = pco_cf_node_head(&loop->body);
+   assert(head->type == PCO_CF_NODE_TYPE_BLOCK);
+   return pco_cf_node_as_block(head);
+}
+
+static inline pco_block *pco_loop_tail(pco_loop *loop)
+{
+   pco_cf_node *tail = pco_cf_node_tail(&loop->body);
+   assert(tail->type == PCO_CF_NODE_TYPE_BLOCK);
+   return pco_cf_node_as_block(tail);
+}
+
+static inline bool pco_block_is_loop_head(pco_block *block)
+{
+   if (block->cf_node.parent->type != PCO_CF_NODE_TYPE_LOOP)
+      return false;
+
+   return block == pco_loop_head(pco_cf_node_as_loop(block->cf_node.parent));
+}
+
+static inline bool pco_block_is_loop_tail(pco_block *block)
+{
+   if (block->cf_node.parent->type != PCO_CF_NODE_TYPE_LOOP)
+      return false;
+
+   return block == pco_loop_tail(pco_cf_node_as_loop(block->cf_node.parent));
 }
 
 /**

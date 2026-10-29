@@ -4268,6 +4268,7 @@ static pco_instr *trans_undef(trans_ctx *tctx, nir_undef_instr *undef)
  */
 static pco_instr *trans_jump(trans_ctx *tctx, nir_jump_instr *jump)
 {
+   pco_cursor_block(tctx->b.cursor)->unconditional_jumps = true;
    switch (jump->type) {
    case nir_jump_break:
       return pco_break(&tctx->b);

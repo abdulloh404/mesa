@@ -13,6 +13,7 @@
 #include "compiler/glsl_types.h"
 #include "nir_serialize.h"
 #include "pco.h"
+#include "pco_common.h"
 #include "pco_internal.h"
 #include "util/blob.h"
 #include "util/hash_table.h"
@@ -183,6 +184,9 @@ pco_block *pco_block_create(pco_func *func)
    block->parent_func = func;
    list_inithead(&block->instrs);
    block->index = func->next_block++;
+   block->exec_cnd = PCO_EXEC_CND_E1_ZX;
+
+   util_dynarray_init(&block->preds, func);
 
    return block;
 }

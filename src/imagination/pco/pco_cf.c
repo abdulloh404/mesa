@@ -22,6 +22,14 @@
 #include <assert.h>
 #include <stdbool.h>
 
+static inline void
+pco_block_add_predecessor(pco_block *block, pco_block *pred)
+{
+   assert(pred->num_succs < 2);
+   util_dynarray_append(&block->preds, pred);
+   pred->succs[pred->num_succs++] = block;
+}
+
 pco_ref pco_emc_ref(pco_func *func, pco_builder *b)
 {
    if (pco_ref_is_null(func->emc)) {
@@ -80,8 +88,7 @@ static inline bool body_has_non_preds(struct list_head *body)
       last_instr = instr;
    }
 
-   assert(last_instr);
-   return last_instr->op == PCO_OP_BR;
+   return last_instr && last_instr->op == PCO_OP_BR;
 }
 
 static inline bool can_pred_exec(pco_if *pif)
@@ -112,6 +119,7 @@ static inline void set_body_exec_cnd(struct list_head *body,
    assert(!list_is_empty(body));
 
    pco_block *block = pco_cf_node_as_block(pco_cf_node_head(body));
+   block->exec_cnd = exec_cnd;
    pco_foreach_instr_in_block (instr, block) {
       pco_instr_set_exec_cnd(instr, exec_cnd);
    }
@@ -121,6 +129,12 @@ static inline void
 lower_if_pred_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
 {
    pco_block *entry = pco_entry_block(&pif->cf_node);
+   pco_block *exit = pco_exit_block(&pif->cf_node);
+
+   pco_block *then_head =
+      pco_cf_node_as_block(pco_cf_node_head(&pif->then_body));
+   pco_block *then_tail =
+      pco_cf_node_as_block(pco_cf_node_tail(&pif->then_body));
 
    /* Setup the prologue. */
    pco_builder b = pco_builder_create(func, pco_cursor_after_block(entry));
@@ -136,9 +150,25 @@ lower_if_pred_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
    set_body_exec_cnd(&pif->then_body,
                      invert_cond ? PCO_EXEC_CND_E1_Z1 : PCO_EXEC_CND_E1_Z0);
 
+   pco_block_add_predecessor(then_head, entry);
+   if (!then_tail->unconditional_jumps)
+      pco_block_add_predecessor(exit, then_tail);
+
    if (has_else) {
       set_body_exec_cnd(&pif->else_body,
                         invert_cond ? PCO_EXEC_CND_E1_Z0 : PCO_EXEC_CND_E1_Z1);
+
+      pco_block *else_head =
+         pco_cf_node_as_block(pco_cf_node_head(&pif->else_body));
+      pco_block *else_tail =
+         pco_cf_node_as_block(pco_cf_node_tail(&pif->else_body));
+
+      pco_block_add_predecessor(else_head, entry);
+
+      if (!else_tail->unconditional_jumps)
+         pco_block_add_predecessor(exit, else_tail);
+   } else {
+      pco_block_add_predecessor(exit, entry);
    }
 }
 
@@ -147,8 +177,15 @@ lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
 {
    pco_block *entry = pco_entry_block(&pif->cf_node);
 
+   pco_block *then_head =
+      pco_cf_node_as_block(pco_cf_node_head(&pif->then_body));
+   pco_block *then_tail =
+      pco_cf_node_as_block(pco_cf_node_tail(&pif->then_body));
+
    pco_block *else_head = has_else ?
       pco_cf_node_as_block(pco_cf_node_head(&pif->else_body)) : NULL;
+   pco_block *else_tail = has_else ?
+      pco_cf_node_as_block(pco_cf_node_tail(&pif->else_body)) : NULL;
 
    pco_block *exit = pco_exit_block(&pif->cf_node);
 
@@ -177,6 +214,10 @@ lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
           has_else ? &else_head->cf_node : &exit->cf_node,
           .branch_cnd = PCO_BRANCH_CND_ALLINST);
 
+   pco_block_add_predecessor(then_head, entry);
+   if (!then_tail->unconditional_jumps)
+      pco_block_add_predecessor(exit, then_tail);
+
    /* Setup the interlogue (if needed). */
    if (has_else) {
       b.cursor = pco_cursor_before_block(else_head);
@@ -191,6 +232,12 @@ lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
                 .cnd = PCO_CND_ALWAYS);
 
       pco_br(&b, &exit->cf_node, .branch_cnd = PCO_BRANCH_CND_ALLINST);
+
+      pco_block_add_predecessor(else_head, entry);
+      if (!else_tail->unconditional_jumps)
+         pco_block_add_predecessor(exit, else_tail);
+   } else {
+      pco_block_add_predecessor(exit, entry);
    }
 
    /* Setup the epilogue. */
@@ -241,6 +288,7 @@ static inline void lower_loop(pco_loop *loop, pco_func *func)
 {
    pco_block *entry = pco_entry_block(&loop->cf_node);
 
+   pco_block *loop_head = pco_cf_node_as_block(pco_cf_node_head(&loop->body));
    pco_block *loop_tail = pco_cf_node_as_block(pco_cf_node_tail(&loop->body));
 
    pco_block *exit = pco_exit_block(&loop->cf_node);
@@ -296,6 +344,10 @@ static inline void lower_loop(pco_loop *loop, pco_func *func)
           pco_cf_node_head(&loop->body),
           .exec_cnd = PCO_EXEC_CND_E1_Z1,
           .branch_cnd = PCO_BRANCH_CND_EXEC_COND);
+
+   pco_block_add_predecessor(loop_head, entry);
+   if (!loop_tail->unconditional_jumps)
+      pco_block_add_predecessor(loop_head, loop_tail);
 }
 
 static inline void lower_break_continue(pco_instr *instr,
@@ -425,6 +477,18 @@ static inline bool pco_lower_cf(pco_func *func)
 
       case PCO_CF_NODE_TYPE_BLOCK: {
          pco_block *block = pco_cf_node_as_block(cf_node);
+
+         struct list_head *parent_list = pco_parent_cf_node_head(cf_node);
+         if (cf_node->link.prev != parent_list) {
+            pco_cf_node *prev_cf_node =
+               list_entry(cf_node->link.prev, pco_cf_node, link);
+
+            if (prev_cf_node->type == PCO_CF_NODE_TYPE_BLOCK) {
+               pco_block_add_predecessor(block,
+                                         pco_cf_node_as_block(prev_cf_node));
+            }
+         }
+
          pco_foreach_instr_in_block_safe (instr, block) {
             if (instr->op != PCO_OP_BREAK && instr->op != PCO_OP_CONTINUE)
                continue;
@@ -448,6 +512,16 @@ static inline bool pco_lower_cf(pco_func *func)
                                  current_loop,
                                  loop_nestings,
                                  instr->op == PCO_OP_CONTINUE);
+
+            if (instr->op == PCO_OP_CONTINUE) {
+               pco_block *loop_head =
+                  pco_cf_node_as_block(pco_cf_node_head(&current_loop->body));
+
+               pco_block_add_predecessor(loop_head, block);
+            } else {
+               pco_block *exit = pco_exit_block(&current_loop->cf_node);
+               pco_block_add_predecessor(exit, block);
+            }
 
             progress = true;
          }
