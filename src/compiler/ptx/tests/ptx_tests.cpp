@@ -1190,7 +1190,7 @@ TEST(cvta, shared_rejected)
 
 TEST(options, hw_feature_parsing)
 {
-   EXPECT_EQ(ptx_hw_features_from_string("fp16x2,fp8"), PTX_HW_PACKED_FP16 | PTX_HW_FP8);
+   EXPECT_EQ(ptx_hw_features_from_string("cmat_f16,fp8"), PTX_HW_CMAT_F16 | PTX_HW_FP8);
    EXPECT_EQ(ptx_hw_features_from_string("all"), ~0u);
    EXPECT_EQ(ptx_hw_features_from_string(NULL), 0u);
 }

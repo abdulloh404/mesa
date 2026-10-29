@@ -6,6 +6,8 @@
 #ifndef PTX_PRIVATE_H
 #define PTX_PRIVATE_H
 
+#include <string.h>
+
 #include "nir_builder.h"
 #include "util/hash_table.h"
 
@@ -21,6 +23,7 @@ extern "C" {
 #define PTX_FATBIN_FLAG_ZSTD 0x8000u
 
 #define PTX_WARP_SIZE         32
+#define PTX_MAX_BLOCK_THREADS 1024
 
 enum ptx_token_type {
    PTX_TOK_EOF,
@@ -198,6 +201,8 @@ struct ptx_module {
    unsigned num_entries;
 };
 
+struct ptx_mma_state;
+
 struct ptx_builder {
    nir_builder b;
    void *mem_ctx;
@@ -209,6 +214,7 @@ struct ptx_builder {
    struct hash_table *labels;
    const struct ptx_instr *cur_instr;
    bool failed;
+   struct ptx_mma_state *mma;
 };
 
 typedef bool (*ptx_emit_fn)(struct ptx_builder *pb, const struct ptx_instr *instr);
@@ -217,6 +223,13 @@ static inline struct ptx_operand
 ptx_addr_base_reg(const struct ptx_operand *addr)
 {
    return (struct ptx_operand){.kind = PTX_OPERAND_REG, .name = addr->addr.base_reg, .index = addr->index};
+}
+
+static inline bool
+ptx_regs_equal(const struct ptx_operand *a, const struct ptx_operand *b)
+{
+   return a->kind == PTX_OPERAND_REG && b->kind == PTX_OPERAND_REG && a->index == b->index &&
+          strcmp(a->name, b->name) == 0;
 }
 
 bool ptx_fail(struct ptx_builder *pb, const struct ptx_instr *instr, const char *fmt, ...) PRINTFLIKE(3, 4);
@@ -234,6 +247,8 @@ void ptx_reg_table_insert(struct hash_table *ht, const struct ptx_operand *reg, 
 ptx_emit_fn ptx_alu_emitter(const char *opcode);
 nir_def *ptx_fp8_to_f32(struct ptx_builder *pb, enum ptx_type type, nir_def *byte);
 
+void ptx_mma_analyze(struct ptx_builder *pb);
+unsigned ptx_mma_shared_end(struct ptx_builder *pb);
 bool ptx_emit_mma(struct ptx_builder *pb, const struct ptx_instr *instr);
 bool ptx_emit_wmma(struct ptx_builder *pb, const struct ptx_instr *instr);
 bool ptx_emit_ldmatrix(struct ptx_builder *pb, const struct ptx_instr *instr);

@@ -1441,6 +1441,9 @@ emit_entry(struct ptx_builder *pb)
 
    nir_block *cur = nir_start_block(impl);
    switch_block(pb, cur);
+   ptx_mma_analyze(pb);
+   if (pb->failed)
+      return false;
 
    for (unsigned i = 0; i < entry->num_items; i++) {
       const struct ptx_block_item *item = &entry->items[i];
@@ -1538,6 +1541,7 @@ ptx_to_nir(const struct ptx_module *mod, const char *entry_point_name, const str
    shader->num_uniforms = pb.entry->params_size;
 
    bool ok = emit_entry(&pb) && !pb.failed;
+   unsigned mma_shared_end = ptx_mma_shared_end(&pb);
    ralloc_free(pb.mem_ctx);
 
    if (!ok) {
@@ -1545,6 +1549,9 @@ ptx_to_nir(const struct ptx_module *mod, const char *entry_point_name, const str
       return NULL;
    }
 
+   shader->info.cs.has_cooperative_matrix = mma_shared_end != 0;
+   if (mma_shared_end)
+      shader->info.shared_size = mma_shared_end;
    if (options->probe)
       return shader;
    nir_lower_goto_ifs(shader);

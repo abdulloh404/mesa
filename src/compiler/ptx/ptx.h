@@ -58,13 +58,19 @@ enum ptx_hw_feature {
    PTX_HW_FLOAT_ATOMICS = 1u << 4,
    PTX_HW_FP8_DOT4 = 1u << 5,
    PTX_HW_F16_DOT2 = 1u << 6,
+   /* 16x16x16 f16 and 16x16x32 fp8 subgroup cooperative matrices (nir_cmat_*). */
+   PTX_HW_CMAT_F16 = 1u << 7,
+   PTX_HW_CMAT_FP8 = 1u << 8,
 };
 
 struct ptx_to_nir_options {
    uint32_t hw_features;
    unsigned subgroup_size;
+   unsigned block_threads;
    /* Shared memory requested at launch, placed after the kernel's static allocation. */
    unsigned dynamic_shared_bytes;
+   /* Available workgroup shared memory; bounds the mma operand staging buffers. */
+   unsigned max_shared_bytes;
    /* Stop after instruction emission to only check that the entry is supported. */
    bool probe;
 };
