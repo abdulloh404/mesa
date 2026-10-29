@@ -299,6 +299,11 @@ void _mesa_glthread_enable(struct gl_context *ctx)
    memset(ctx->GLThread.ReservedBufferNames, 0,
           sizeof(ctx->GLThread.ReservedBufferNames));
 
+   /* Bindings changed without glthread tracking them. */
+   memset(ctx->GLThread.DsaTextureUnits, 0,
+          sizeof(ctx->GLThread.DsaTextureUnits));
+   ctx->GLThread.DsaTextureAnyBound = false;
+
    ctx->GLThread.enabled = true;
    ctx->GLApi = ctx->MarshalExec;
 

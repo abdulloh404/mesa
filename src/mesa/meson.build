@@ -110,6 +110,7 @@ files_libmesa = files(
   'main/glthread_marshal.h',
   'main/glthread_pixels.c',
   'main/glthread_shaderobj.c',
+  'main/glthread_texture.c',
   'main/glthread_varray.c',
   'main/hash.c',
   'main/hash.h',

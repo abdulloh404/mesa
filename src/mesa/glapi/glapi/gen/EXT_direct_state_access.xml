@@ -327,7 +327,8 @@
 
    <!-- OpenGL 1.2.1 -->
 
-  <function name="BindMultiTextureEXT" deprecated="3.1" exec="dlist">
+  <function name="BindMultiTextureEXT" deprecated="3.1" exec="dlist"
+            marshal_call_after="_mesa_glthread_TextureBindingsChanged(ctx);">
       <param name="texunit" type="GLenum" />
       <param name="target" type="GLenum" />
       <param name="texture" type="GLuint" />

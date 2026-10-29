@@ -3380,19 +3380,22 @@
         <glx sop="143" handcode="client" always_array="true"/>
     </function>
 
-    <function name="BindTexture" es1="1.0" es2="2.0" no_error="true" exec="dlist">
+    <function name="BindTexture" es1="1.0" es2="2.0" no_error="true" exec="dlist"
+              marshal_call_after="_mesa_glthread_TextureBindingsChanged(ctx);">
         <param name="target" type="GLenum"/>
         <param name="texture" type="GLuint"/>
         <glx rop="4117"/>
     </function>
 
-    <function name="DeleteTextures" es1="1.0" es2="2.0" no_error="true">
+    <function name="DeleteTextures" es1="1.0" es2="2.0" no_error="true"
+              marshal_call_after="_mesa_glthread_TextureBindingsChanged(ctx);">
         <param name="n" type="GLsizei" counter="true"/>
         <param name="textures" type="const GLuint *" count="n"/>
         <glx sop="144"/>
     </function>
 
-    <function name="GenTextures" es1="1.0" es2="2.0" no_error="true">
+    <function name="GenTextures" es1="1.0" es2="2.0" no_error="true"
+              marshal_call_after="_mesa_glthread_TextureBindingsChanged(ctx);">
         <param name="n" type="GLsizei" counter="true"/>
         <param name="textures" type="GLuint *" output="true" count="n"/>
         <glx sop="145" always_array="true"/>

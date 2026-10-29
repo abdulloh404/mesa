@@ -632,9 +632,25 @@ _mesa_glthread_PushAttrib(struct gl_context *ctx, GLbitfield mask)
       attr->MatrixMode = ctx->GLThread.MatrixMode;
 }
 
+/**
+ * Forget the textures that glBindTextureUnit has bound. Everything that can
+ * change what a unit has bound, or which names are textures, calls this.
+ */
+static inline void
+_mesa_glthread_TextureBindingsChanged(struct gl_context *ctx)
+{
+   if (ctx->GLThread.DsaTextureAnyBound) {
+      memset(ctx->GLThread.DsaTextureUnits, 0,
+             sizeof(ctx->GLThread.DsaTextureUnits));
+      ctx->GLThread.DsaTextureAnyBound = false;
+   }
+}
+
 static inline void
 _mesa_glthread_PopAttrib(struct gl_context *ctx)
 {
+   _mesa_glthread_TextureBindingsChanged(ctx);
+
    if (ctx->GLThread.ListMode == GL_COMPILE)
       return;
 
@@ -803,6 +819,8 @@ _mesa_glthread_wait_for_call(struct gl_context *ctx,
 static inline void
 _mesa_glthread_CallList(struct gl_context *ctx, GLuint list)
 {
+   _mesa_glthread_TextureBindingsChanged(ctx);
+
    if (ctx->GLThread.ListMode == GL_COMPILE)
       return;
 
@@ -828,6 +846,8 @@ static inline void
 _mesa_glthread_CallLists(struct gl_context *ctx, GLsizei n, GLenum type,
                          const GLvoid *lists)
 {
+   _mesa_glthread_TextureBindingsChanged(ctx);
+
    if (ctx->GLThread.ListMode == GL_COMPILE)
       return;
 

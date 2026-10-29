@@ -311,7 +311,8 @@
 
    <!-- Texture object functions -->
 
-   <function name="CreateTextures" no_error="true">
+   <function name="CreateTextures" no_error="true"
+             marshal_call_after="_mesa_glthread_TextureBindingsChanged(ctx);">
       <param name="target" type="GLenum" />
       <param name="n" type="GLsizei" />
       <param name="textures" type="GLuint *" />
@@ -524,7 +525,7 @@
       <param name="texture" type="GLuint" />
    </function>
 
-   <function name="BindTextureUnit" no_error="true">
+   <function name="BindTextureUnit" no_error="true" marshal="custom">
       <param name="unit" type="GLuint" />
       <param name="texture" type="GLuint" />
    </function>

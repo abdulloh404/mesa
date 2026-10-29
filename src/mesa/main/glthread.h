@@ -195,6 +195,11 @@ typedef enum {
    M_NUM_MATRIX_STACKS,
 } gl_matrix_index;
 
+/* Number of texture units for which redundant glBindTextureUnit calls are
+ * dropped.
+ */
+#define GLTHREAD_DSA_TEXTURE_UNITS 32
+
 struct glthread_state
 {
    /** Multithreaded queue. */
@@ -292,6 +297,17 @@ struct glthread_state
    GLuint CurrentDrawFramebuffer;
    GLuint CurrentReadFramebuffer;
    GLuint CurrentProgram;
+
+   /**
+    * Texture and sequence number of the last glBindTextureUnit call per unit
+    * that nothing has invalidated, 0 if unknown. The call is only dropped
+    * once the GL thread has run a call with that sequence number
+    * successfully, which it records in DsaTextureDone.
+    */
+   GLuint DsaTextureUnits[GLTHREAD_DSA_TEXTURE_UNITS];
+   uint32_t DsaTextureSeq[GLTHREAD_DSA_TEXTURE_UNITS];
+   uint32_t DsaTextureDone[GLTHREAD_DSA_TEXTURE_UNITS]; /* GL thread writes */
+   bool DsaTextureAnyBound; /* some DsaTextureUnits entry is not 0 */
 
    /** The last added call of the given function. */
    struct marshal_cmd_CallList *LastCallList;
