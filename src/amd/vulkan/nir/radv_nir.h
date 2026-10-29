@@ -63,6 +63,8 @@ unsigned radv_map_io_driver_location(unsigned semantic);
 
 void radv_nir_lower_io(nir_shader *nir);
 
+bool radv_nir_lower_ptx(nir_shader *nir, bool use_64bit_texturing);
+
 bool radv_nir_lower_io_to_mem(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage);
 
 bool radv_nir_lower_cooperative_matrix(nir_shader *shader, enum amd_gfx_level gfx_level, unsigned wave_size);
