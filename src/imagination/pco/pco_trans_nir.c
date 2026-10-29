@@ -4492,6 +4492,7 @@ static pco_func *trans_func(trans_ctx *tctx, nir_function_impl *impl)
    tctx->flag = PCO_CF_NODE_FLAG_BODY;
    trans_cf_nodes(tctx, &func->cf_node, &func->body, &impl->body);
 
+   trans_phi_srcs(tctx, func);
    ralloc_free(tctx->float_types);
    ralloc_free(tctx->int_types);
    ralloc_free(tctx->indexed_nir_blocks);
