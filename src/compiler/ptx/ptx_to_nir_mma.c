@@ -261,6 +261,33 @@ mma_core(struct ptx_builder *pb, const struct mma_form *f, nir_def **a, nir_def 
    }
 }
 
+/* fp8 A/B operands are built straight from the fragment registers when the lane layout is known. */
+static bool
+ab_direct(struct ptx_builder *pb, const struct mma_form *f)
+{
+   return f->fp8 && pb->opts->cmat_lane_layout == PTX_CMAT_LANES_AMD_GFX12;
+}
+
+static bool
+entry_stages_ab(struct ptx_builder *pb)
+{
+   const struct ptx_entry *entry = pb->entry;
+   for (unsigned i = 0; i < entry->num_items; i++) {
+      if (entry->items[i].is_label)
+         continue;
+      const struct ptx_instr *instr = &entry->items[i].instr;
+      if (strcmp(instr->opcode, "wmma") == 0)
+         return true;
+      if (strcmp(instr->opcode, "mma") != 0)
+         continue;
+      unsigned k = find_shape_k(instr);
+      struct mma_form f;
+      if (!k || !mma_types(pb, instr, k, &f, true) || !ab_direct(pb, &f))
+         return true;
+   }
+   return false;
+}
+
 /* Per-warp shared memory for the matrix paths: a C tile followed by run_max A/B operand slots. */
 static void
 mma_stage_init(struct ptx_builder *pb)
@@ -277,10 +304,11 @@ mma_stage_init(struct ptx_builder *pb)
    if (pb->opts->max_shared_bytes)
       avail = pb->opts->max_shared_bytes > offset ? pb->opts->max_shared_bytes - offset : 0;
    unsigned per_warp = avail / warps;
-   if (per_warp < MMA_STAGE_C_BYTES + MMA_STAGE_SLOT_BYTES)
+   bool stage_ab = entry_stages_ab(pb);
+   if (per_warp < MMA_STAGE_C_BYTES + (stage_ab ? MMA_STAGE_SLOT_BYTES : 0))
       return;
-   mma->stage_slots = MIN2(MMA_RUN_MAX_UNITS, (per_warp - MMA_STAGE_C_BYTES) / MMA_STAGE_SLOT_BYTES);
-   mma->run_max = mma->stage_slots;
+   mma->stage_slots = stage_ab ? MIN2(MMA_RUN_MAX_UNITS, (per_warp - MMA_STAGE_C_BYTES) / MMA_STAGE_SLOT_BYTES) : 0;
+   mma->run_max = stage_ab ? mma->stage_slots : MMA_RUN_MAX_UNITS;
    mma->stage_warp_bytes = MMA_STAGE_C_BYTES + mma->stage_slots * MMA_STAGE_SLOT_BYTES;
    mma->stage_offset = offset;
    mma->stage_size = warps * mma->stage_warp_bytes;
@@ -571,6 +599,41 @@ store_accumulator(struct ptx_builder *pb, const struct ptx_operand *dst, unsigne
    }
 }
 
+/* Build the fp8 A or B matrices of one k32 mma straight from the lanes' fragment
+ * registers. AMD lane L holds row/column (L & 15) and k = 8 * (L >> 4) + 0..7 of
+ * each k16 half; NVIDIA lane 4g+t holds row/column g and k = 4t..4t+3 (regs 0/1 for
+ * k < 16 and rows g / g+8, regs 2/3 for k >= 16). Lanes with (lane & 1) == d keep
+ * their lower-half register and the others take the neighbour's upper-half one, so
+ * one permute serves both row halves. NULL registers read as zero.
+ */
+static void
+direct_ab_fp8(struct ptx_builder *pb, nir_def *lo[2], nir_def *hi[2], bool is_b, enum glsl_base_type base,
+              nir_deref_instr *cm[2])
+{
+   nir_builder *b = &pb->b;
+   nir_def *lane = ptx_warp_lane(pb);
+   nir_def *zero = nir_imm_int(b, 0);
+   nir_def *flip = nir_b2i32(b, nir_ige_imm(b, nir_iand_imm(b, lane, 15), 8));
+   nir_def *odd = nir_i2b(b, nir_iand_imm(b, lane, 1));
+   nir_def *src_base = nir_iadd(b, ptx_warp_base(pb), nir_iadd(b, nir_imul_imm(b, nir_iand_imm(b, lane, 7), 4),
+                                                                 nir_imul_imm(b, nir_ushr_imm(b, lane, 4), 2)));
+   for (unsigned h = 0; h < 2; h++) {
+      cm[h] = cmat_ab_temp(pb, base, is_b);
+      nir_cmat_construct(b, &cm[h]->def, nir_imm_intN_t(b, 0, 8));
+      if (!lo[h] && !hi[h])
+         continue;
+      nir_def *swapped = hi[h] ? nir_shuffle_xor(b, hi[h], nir_imm_int(b, 1)) : zero;
+      for (unsigned d = 0; d < 2; d++) {
+         nir_def *take_lo = d ? odd : nir_inot(b, odd);
+         nir_def *z = nir_bcsel(b, take_lo, lo[h] ? lo[h] : zero, swapped);
+         nir_def *idx = nir_iadd(b, src_base, nir_ixor(b, nir_imm_int(b, d), flip));
+         nir_def *bytes = nir_unpack_32_4x8(b, nir_shuffle(b, z, idx));
+         for (unsigned j = 0; j < 4; j++)
+            nir_cmat_insert(b, &cm[h]->def, nir_channel(b, bytes, j), &cm[h]->def, nir_imm_int(b, d * 4 + j));
+      }
+   }
+}
+
 static bool
 mma_eager(struct ptx_builder *pb, const struct ptx_instr *instr, const struct mma_form *f, nir_def **a, nir_def **bf,
           unsigned n_tiles, nir_def **c, nir_def *out[MMA_TILES][2][2])
@@ -584,10 +647,18 @@ mma_eager(struct ptx_builder *pb, const struct ptx_instr *instr, const struct mm
 
    nir_def *base = mma_stage_base(pb);
    nir_deref_instr *cm_a[2], *cm_b[2];
-   stage_a(pb, base, 0, f, a);
-   for (unsigned tile = 0; tile < n_tiles; tile++)
-      stage_b(pb, base, 0, f, &bf[tile * f->b_regs], tile);
-   load_ab(pb, base, 0, &t, f->k_halves, cm_a, cm_b);
+   if (ab_direct(pb, f)) {
+      nir_def *a_lo[2] = {a[0], a[2]}, *a_hi[2] = {a[1], a[3]};
+      nir_def *b_lo[2] = {bf[0], bf[1]};
+      nir_def *b_hi[2] = {n_tiles == 2 ? bf[f->b_regs] : NULL, n_tiles == 2 ? bf[f->b_regs + 1] : NULL};
+      direct_ab_fp8(pb, a_lo, a_hi, false, t.base, cm_a);
+      direct_ab_fp8(pb, b_lo, b_hi, true, t.base, cm_b);
+   } else {
+      stage_a(pb, base, 0, f, a);
+      for (unsigned tile = 0; tile < n_tiles; tile++)
+         stage_b(pb, base, 0, f, &bf[tile * f->b_regs], tile);
+      load_ab(pb, base, 0, &t, f->k_halves, cm_a, cm_b);
+   }
    nir_deref_instr *cm_acc = cmat_temp(pb, acc_base_type(acc_f16), GLSL_CMAT_USE_ACCUMULATOR, "mma_c");
    nir_cmat_construct(b, &cm_acc->def, nir_imm_intN_t(b, 0, acc_f16 ? 16 : 32));
    for (unsigned h = 0; h < f->k_halves; h++) {
@@ -1316,7 +1387,16 @@ build_ab_operand(struct ptx_builder *pb, nir_def *base, unsigned slot, const str
                  nir_deref_instr *cm[2])
 {
    const struct mma_form *f = &u->f;
-   if (is_b) {
+   if (ab_direct(pb, f)) {
+      if (is_b) {
+         nir_def *lo[2] = {tile[0] ? tile[0][0] : NULL, tile[0] ? tile[0][1] : NULL};
+         nir_def *hi[2] = {tile[1] ? tile[1][0] : NULL, tile[1] ? tile[1][1] : NULL};
+         direct_ab_fp8(pb, lo, hi, true, types->base, cm);
+      } else {
+         nir_def *lo[2] = {a[0], a[2]}, *hi[2] = {a[1], a[3]};
+         direct_ab_fp8(pb, lo, hi, false, types->base, cm);
+      }
+   } else if (is_b) {
       for (unsigned t = 0; t < MMA_TILES; t++)
          stage_b(pb, base, slot, f, tile[t], t);
       load_ab(pb, base, slot, types, f->k_halves, NULL, cm);

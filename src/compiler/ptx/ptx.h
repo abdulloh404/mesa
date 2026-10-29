@@ -63,6 +63,18 @@ enum ptx_hw_feature {
    PTX_HW_CMAT_FP8 = 1u << 8,
 };
 
+/* How the driver's cooperative matrix lowering spreads a 16x16 matrix over the lanes of a
+ * 32-wide subgroup. Known layouts enable building A/B operands and moving f32 accumulators
+ * without a round trip through nir_cmat_load/store. */
+enum ptx_cmat_lane_layout {
+   PTX_CMAT_LANES_UNKNOWN,
+   /* A/B: lane L holds row (or column) L & 15 and all 16 k elements; C/D: lane L holds
+    * column L & 15 and rows 8 * (L >> 4) + i, 8 rows per lane. */
+   PTX_CMAT_LANES_AMD_GFX11,
+   /* A/B: lane L holds row (or column) L & 15 and k = 8 * (L >> 4) + 0..7; C/D as GFX11. */
+   PTX_CMAT_LANES_AMD_GFX12,
+};
+
 struct ptx_to_nir_options {
    uint32_t hw_features;
    unsigned subgroup_size;
@@ -71,6 +83,7 @@ struct ptx_to_nir_options {
    unsigned dynamic_shared_bytes;
    /* Available workgroup shared memory; bounds the mma operand staging buffers. */
    unsigned max_shared_bytes;
+   enum ptx_cmat_lane_layout cmat_lane_layout;
    /* Stop after instruction emission to only check that the entry is supported. */
    bool probe;
 };
