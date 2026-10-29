@@ -521,12 +521,30 @@ acc_base_type(bool acc_f16)
    return acc_f16 ? GLSL_TYPE_FLOAT16 : GLSL_TYPE_FLOAT;
 }
 
+/* f32 accumulator tiles use a lane-oriented shared memory layout on the GFX12 lane
+ * layout (lane L holds column L & 15, rows 8 * (L >> 4) + i). Element (row, col) lives
+ * at dword 128 * q + 4 * (col + 16 * (row >> 3)) + (row & 3) with q = (row >> 2) & 1, so
+ * each lane moves its eight elements with two contiguous 16-byte accesses, and the
+ * fragment-order accesses move a lane's two columns of a row as one 8-byte pair. */
+static bool
+acc_direct(struct ptx_builder *pb, bool acc_f16)
+{
+   return !acc_f16 && pb->opts->cmat_lane_layout == PTX_CMAT_LANES_AMD_GFX12;
+}
+
 /* Dword index of the lane's two f32 elements (cc = 0, 1) of a row: consecutive in fragment
  * order, 4 dwords apart in the lane-oriented layout. */
 static nir_def *
 acc_pair_index(struct ptx_builder *pb, const struct lane_coords *lc, nir_def *grow, unsigned tile, unsigned *stride)
 {
    nir_builder *b = &pb->b;
+   if (acc_direct(pb, false)) {
+      nir_def *q = nir_iand_imm(b, nir_ushr_imm(b, grow, 2), 1);
+      nir_def *col = nir_iadd_imm(b, nir_imul_imm(b, lc->t, 2), tile * 8);
+      nir_def *slot = nir_iadd(b, col, nir_imul_imm(b, nir_ushr_imm(b, grow, 3), 16));
+      *stride = 4;
+      return nir_iadd(b, nir_iadd(b, nir_imul_imm(b, q, 128), nir_imul_imm(b, slot, 4)), nir_iand_imm(b, grow, 3));
+   }
    *stride = 1;
    return nir_iadd_imm(b, nir_iadd(b, nir_imul_imm(b, grow, 16), nir_imul_imm(b, lc->t, 2)), tile * 8);
 }
@@ -551,16 +569,45 @@ readback_pair(struct ptx_builder *pb, nir_def *base, const struct lane_coords *l
    out[1] = stage_load(pb, base, idx, stride);
 }
 
+static nir_deref_instr *
+acc_lane_run(struct ptx_builder *pb, nir_def *base, unsigned quarter)
+{
+   nir_builder *b = &pb->b;
+   nir_def *lane = ptx_warp_lane(pb);
+   nir_def *addr = nir_iadd(b, base, nir_iadd_imm(b, nir_imul_imm(b, lane, 16), quarter * (MMA_STAGE_C_BYTES / 2)));
+   return nir_build_deref_cast_with_alignment(b, addr, nir_var_mem_shared, glsl_vec4_type(), 16, 16, 0);
+}
+
 static void
 acc_store_tile(struct ptx_builder *pb, nir_deref_instr *cm, nir_def *base, bool acc_f16)
 {
-   cmat_store_tile(pb, cm, base, 0, acc_glsl_type(acc_f16), MMA_TILE_DIM);
+   nir_builder *b = &pb->b;
+   if (!acc_direct(pb, acc_f16)) {
+      cmat_store_tile(pb, cm, base, 0, acc_glsl_type(acc_f16), MMA_TILE_DIM);
+      return;
+   }
+   for (unsigned q = 0; q < 2; q++) {
+      nir_def *v[4];
+      for (unsigned i = 0; i < 4; i++)
+         v[i] = nir_cmat_extract(b, 32, &cm->def, nir_imm_int(b, q * 4 + i));
+      nir_store_deref(b, acc_lane_run(pb, base, q), nir_vec(b, v, 4), 0xf);
+   }
 }
 
 static void
 acc_load_tile(struct ptx_builder *pb, nir_deref_instr *cm, nir_def *base, bool acc_f16)
 {
-   cmat_load_tile(pb, cm, base, 0, acc_glsl_type(acc_f16), MMA_TILE_DIM, GLSL_MATRIX_LAYOUT_ROW_MAJOR);
+   nir_builder *b = &pb->b;
+   if (!acc_direct(pb, acc_f16)) {
+      cmat_load_tile(pb, cm, base, 0, acc_glsl_type(acc_f16), MMA_TILE_DIM, GLSL_MATRIX_LAYOUT_ROW_MAJOR);
+      return;
+   }
+   nir_cmat_construct(b, &cm->def, nir_imm_float(b, 0.0f));
+   for (unsigned q = 0; q < 2; q++) {
+      nir_def *v = nir_load_deref(b, acc_lane_run(pb, base, q));
+      for (unsigned i = 0; i < 4; i++)
+         nir_cmat_insert(b, &cm->def, nir_channel(b, v, i), &cm->def, nir_imm_int(b, q * 4 + i));
+   }
 }
 
 static void
