@@ -4408,20 +4408,12 @@ static void trans_if(trans_ctx *tctx,
    pif->cond = pco_ref_nir_src_t(&nif->condition, tctx);
    assert(pco_ref_is_scalar(pif->cond));
 
-   bool has_then = !nir_cf_list_is_empty_block(&nif->then_list);
-   bool has_else = !nir_cf_list_is_empty_block(&nif->else_list);
-   assert(has_then || has_else);
-
    enum pco_cf_node_flag flag = tctx->flag;
-   if (has_then) {
-      tctx->flag = PCO_CF_NODE_FLAG_IF_THEN;
-      trans_cf_nodes(tctx, &pif->cf_node, &pif->then_body, &nif->then_list);
-   }
+   tctx->flag = PCO_CF_NODE_FLAG_IF_THEN;
+   trans_cf_nodes(tctx, &pif->cf_node, &pif->then_body, &nif->then_list);
 
-   if (has_else) {
-      tctx->flag = PCO_CF_NODE_FLAG_IF_ELSE;
-      trans_cf_nodes(tctx, &pif->cf_node, &pif->else_body, &nif->else_list);
-   }
+   tctx->flag = PCO_CF_NODE_FLAG_IF_ELSE;
+   trans_cf_nodes(tctx, &pif->cf_node, &pif->else_body, &nif->else_list);
 
    tctx->flag = flag;
 }
