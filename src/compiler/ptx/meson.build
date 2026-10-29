@@ -5,6 +5,9 @@ files_libptx = files(
   'ptx.h',
   'ptx_private.h',
   'ptx_fatbin.c',
+  'ptx_lexer.c',
+  'ptx_parser.c',
+  'ptx_debug.c',
 )
 
 libptx = static_library(
