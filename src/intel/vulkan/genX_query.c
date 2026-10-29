@@ -2495,11 +2495,9 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
    genX(emit_simple_shader_dispatch)(&state, query_count, push_data_state);
 
    /* The query copy result shader is writing using the dataport, flush
-    * HDC/Data cache depending on the generation. Also stall at pixel
-    * scoreboard in case we're doing the copy with a fragment shader.
+    * HDC/Data cache.
     */
-   cmd_buffer->state.queries.copy_bits |=
-      anv_cmd_buffer_shader_query_sync_bits(cmd_buffer);
+   cmd_buffer->state.queries.copy_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
 
    trace_intel_end_query_copy_shader(&cmd_buffer->trace, query_count);
 }
