@@ -934,6 +934,104 @@ emit_membar(struct ptx_builder *pb, const struct ptx_instr *instr)
    return true;
 }
 
+static nir_def *
+warp_ballot(struct ptx_builder *pb, nir_def *pred)
+{
+   nir_builder *b = &pb->b;
+   unsigned bits = pb->opts->subgroup_size == 32 ? 32 : 64;
+   nir_def *ballot = nir_ballot(b, 1, bits, pred);
+   if (bits == 32)
+      return ballot;
+   return nir_u2u32(b, nir_ushr(b, ballot, ptx_warp_base(pb)));
+}
+
+static bool
+emit_shfl(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   nir_builder *b = &pb->b;
+   bool has_pred = instr->num_ops >= 2 && instr->ops[1].second_dst;
+   unsigned first = has_pred ? 2 : 1;
+   if (instr->num_ops < first + 3)
+      return ptx_fail(pb, instr, "expected a, b and c operands");
+
+   nir_def *a = ptx_load_operand(pb, &instr->ops[first], PTX_TYPE_B32);
+   nir_def *bv = ptx_load_operand(pb, &instr->ops[first + 1], PTX_TYPE_U32);
+   nir_def *c = ptx_load_operand(pb, &instr->ops[first + 2], PTX_TYPE_U32);
+   if (!a || !bv || !c)
+      return false;
+
+   nir_def *lane = ptx_warp_lane(pb);
+   nir_def *bval = nir_iand_imm(b, bv, PTX_WARP_SIZE - 1);
+   nir_def *clamp = nir_iand_imm(b, c, PTX_WARP_SIZE - 1);
+   nir_def *segmask = nir_iand_imm(b, nir_ushr_imm(b, c, 8), PTX_WARP_SIZE - 1);
+   nir_def *min_lane = nir_iand(b, lane, segmask);
+   nir_def *max_lane = nir_ior(b, min_lane, nir_iand(b, clamp, nir_inot(b, segmask)));
+   nir_def *j, *valid;
+
+   if (ptx_instr_has_mod(instr, ".up")) {
+      j = nir_isub(b, lane, bval);
+      valid = nir_ige(b, j, max_lane);
+   } else if (ptx_instr_has_mod(instr, ".down")) {
+      j = nir_iadd(b, lane, bval);
+      valid = nir_ige(b, max_lane, j);
+   } else if (ptx_instr_has_mod(instr, ".bfly")) {
+      j = nir_ixor(b, lane, bval);
+      valid = nir_ige(b, max_lane, j);
+   } else if (ptx_instr_has_mod(instr, ".idx")) {
+      j = nir_ior(b, min_lane, nir_iand(b, bval, nir_inot(b, segmask)));
+      valid = nir_ige(b, max_lane, j);
+   } else {
+      return ptx_fail(pb, instr, "unknown shuffle mode");
+   }
+
+   nir_def *src_lane = nir_iadd(b, ptx_warp_base(pb), nir_bcsel(b, valid, j, lane));
+   ptx_store_reg(pb, &instr->ops[0], nir_shuffle(b, a, src_lane));
+   if (has_pred)
+      ptx_store_reg(pb, &instr->ops[1], valid);
+   return !pb->failed;
+}
+
+static bool
+emit_vote(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   nir_builder *b = &pb->b;
+   if (instr->num_ops < 2)
+      return ptx_fail(pb, instr, "expected a destination and a predicate");
+
+   nir_def *pred = ptx_load_operand(pb, &instr->ops[1], PTX_TYPE_PRED);
+   if (!pred)
+      return false;
+
+   nir_def *r;
+   if (ptx_instr_has_mod(instr, ".ballot")) {
+      r = warp_ballot(pb, pred);
+   } else {
+      nir_def *set = warp_ballot(pb, pred);
+      nir_def *active = warp_ballot(pb, nir_imm_true(b));
+      nir_def *any = nir_ine_imm(b, set, 0);
+      nir_def *all = nir_ieq(b, set, active);
+      if (ptx_instr_has_mod(instr, ".any"))
+         r = any;
+      else if (ptx_instr_has_mod(instr, ".all"))
+         r = all;
+      else if (ptx_instr_has_mod(instr, ".uni"))
+         r = nir_ior(b, all, nir_inot(b, any));
+      else
+         return ptx_fail(pb, instr, "unknown vote mode");
+   }
+   ptx_store_reg(pb, &instr->ops[0], r);
+   return !pb->failed;
+}
+
+static bool
+emit_activemask(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   if (instr->num_ops != 1)
+      return ptx_fail(pb, instr, "expected a destination");
+   ptx_store_reg(pb, &instr->ops[0], warp_ballot(pb, nir_imm_true(&pb->b)));
+   return !pb->failed;
+}
+
 /* Generic addresses are global addresses, so the conversion is a register copy. */
 static bool
 emit_cvta(struct ptx_builder *pb, const struct ptx_instr *instr)
@@ -960,6 +1058,9 @@ static const struct {
 } instr_table[] = {
    {"mov", emit_mov},
    {"cvta", emit_cvta},
+   {"shfl", emit_shfl},
+   {"vote", emit_vote},
+   {"activemask", emit_activemask},
    {"ld", emit_ld},
    {"st", emit_st},
    {"atom", emit_atom},

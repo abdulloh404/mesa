@@ -1178,6 +1178,35 @@ TEST(warp, warp_sz_and_laneid_are_32_wide)
    EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_load_subgroup_invocation), 1u);
 }
 
+TEST(warp, shfl_down_with_predicate)
+{
+   Shader s(entry_src(kDemoParams, "mov.u32 %r1, 31;\nmov.u32 %r2, -1;\n"
+                                   "shfl.sync.down.b32 %r3|%p1, %r0, 16, %r1, %r2;\n"
+                                   "@%p1 st.global.u32 [%rd0], %r3;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_shuffle), 1u);
+}
+
+TEST(warp, shfl_modes)
+{
+   const char *modes[] = {"up", "down", "bfly", "idx"};
+   for (const char *mode : modes) {
+      Shader s(entry_src(kDemoParams, (std::string("shfl.sync.") + mode + ".b32 %r3, %r0, 1, 31, -1;\nret;").c_str()));
+      ASSERT_NE(s.nir, nullptr) << mode;
+      EXPECT_EQ(count_intrinsics(s.nir, nir_intrinsic_shuffle), 1u) << mode;
+   }
+   Shader bad(entry_src(kDemoParams, "shfl.sync.sideways.b32 %r3, %r0, 1, 31, -1;\nret;"));
+   EXPECT_EQ(bad.nir, nullptr);
+}
+
+TEST(warp, vote_ballot_and_predicates)
+{
+   Shader s(entry_src(kDemoParams, "vote.sync.ballot.b32 %r1, %p0, -1;\nvote.sync.any.pred %p1, %p0, -1;\n"
+                                   "vote.sync.all.pred %p2, !%p0, -1;\nvote.uni.pred %p3, %p0;\nret;"));
+   ASSERT_NE(s.nir, nullptr);
+   EXPECT_GE(count_intrinsics(s.nir, nir_intrinsic_ballot), 4u);
+}
+
 TEST(atom, global_and_shared_integer)
 {
    Shader s(entry_src("", "atom.global.add.u32 %r1, [%rd1], %r2;\natom.shared.max.s32 %r3, [%r4], %r2;\n"
