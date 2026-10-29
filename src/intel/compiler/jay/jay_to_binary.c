@@ -716,7 +716,7 @@ struct jay_shader_bin *
 jay_to_binary(jay_shader *s,
               void *const_data,
               size_t const_data_size,
-              bool debug)
+              FILE *debug_print_stream)
 {
    struct jay_shader_bin *bin = rzalloc(s, struct jay_shader_bin);
    void *mem_ctx = ralloc_context(NULL);
@@ -852,7 +852,7 @@ jay_to_binary(jay_shader *s,
       reloc->offset = inst_offsets[inst_idx];
    }
 
-   if (debug || s->archiver) {
+   if (debug_print_stream || s->archiver) {
       gen_print_params print_params = {
          .devinfo = jc.devinfo,
          .insts = jc.insts,
@@ -861,8 +861,8 @@ jay_to_binary(jay_shader *s,
          .raw_bytes_size = code_size,
       };
 
-      if (debug) {
-         print_params.fp = stderr;
+      if (debug_print_stream) {
+         print_params.fp = debug_print_stream;
          gen_print(&print_params);
       }
 

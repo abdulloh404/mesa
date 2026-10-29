@@ -43,6 +43,8 @@
 #include "compiler/nir/nir.h"
 #include "intel_device_info_gen.h"
 
+simple_mtx_t intel_print_lock = SIMPLE_MTX_INITIALIZER;
+
 BITSET_WORD intel_debug[BITSET_WORDS(INTEL_DEBUG_MAX)] = {0};
 
 static const struct debug_control_bitset debug_control[] = {

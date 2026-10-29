@@ -122,7 +122,7 @@ unsigned jay_estimate_cycles(jay_function *f);
 struct jay_shader_bin *jay_to_binary(jay_shader *s,
                                      void *const_data,
                                      size_t const_data_size,
-                                     bool debug);
+                                     FILE *debug_print_stream);
 
 /*
  * Check whether the Early EOT feature is possibly enabled. This feature was
