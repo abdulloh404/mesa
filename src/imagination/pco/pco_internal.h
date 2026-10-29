@@ -531,6 +531,14 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
         cf_node != NULL;                                          \
         cf_node = pco_next_cf_node(cf_node, &cf_node_completed))
 
+#define pco_foreach_cf_node_in_func_structured_rev(cf_node,           \
+                                                   cf_node_completed, \
+                                                   func)              \
+   for (pco_cf_node *cf_node = pco_cf_node_tail(&(func)->body),   \
+                    *cf_node_completed = NULL;                    \
+        cf_node != NULL;                                          \
+        cf_node = pco_prev_cf_node(cf_node, &cf_node_completed))
+
 #define pco_foreach_block_in_func(block, func)                        \
    for (pco_block *block = pco_func_first_block(func); block != NULL; \
         block = pco_next_block(block))
@@ -699,6 +707,10 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
         pdest < &instr->dest[instr->num_dests]; \
         ++pdest)
 
+#define pco_foreach_instr_dest_rev(pdest, instr)         \
+   for (pco_ref *pdest = &instr->dest[instr->num_dests]; \
+        --pdest >= &instr->dest[0];)
+
 #define pco_foreach_instr_dest_from(pdest, instr, pdest_from) \
    for (pco_ref *pdest = pdest_from + 1;                      \
         pdest < &instr->dest[instr->num_dests];               \
@@ -706,6 +718,10 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
 
 #define pco_foreach_instr_dest_ssa(pdest, instr) \
    pco_foreach_instr_dest (pdest, instr)         \
+      if (pco_ref_is_ssa(*pdest))
+
+#define pco_foreach_instr_dest_ssa_rev(pdest, instr) \
+   pco_foreach_instr_dest_rev (pdest, instr)         \
       if (pco_ref_is_ssa(*pdest))
 
 #define pco_foreach_instr_dest_ssa_from(pdest, instr, pdest_from) \
@@ -728,12 +744,20 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
    for (pco_ref *psrc = &instr->src[0]; psrc < &instr->src[instr->num_srcs]; \
         ++psrc)
 
+#define pco_foreach_instr_src_rev(psrc, instr)        \
+   for (pco_ref *psrc = &instr->src[instr->num_srcs]; \
+        --psrc >= &instr->src[0];)
+
 #define pco_foreach_instr_src_from(psrc, instr, psrc_from)                  \
    for (pco_ref *psrc = psrc_from + 1; psrc < &instr->src[instr->num_srcs]; \
         ++psrc)
 
 #define pco_foreach_instr_src_ssa(psrc, instr) \
    pco_foreach_instr_src (psrc, instr)         \
+      if (pco_ref_is_ssa(*psrc))
+
+#define pco_foreach_instr_src_ssa_rev(psrc, instr) \
+   pco_foreach_instr_src_rev (psrc, instr)         \
       if (pco_ref_is_ssa(*psrc))
 
 #define pco_foreach_instr_src_ssa_from(psrc, instr, psrc_from) \
