@@ -1878,6 +1878,11 @@ if dep_zstd.found()
   pre_args += '-DHAVE_ZSTD'
 endif
 
+dep_lz4 = dependency('liblz4', required : get_option('lz4'))
+if dep_lz4.found()
+  pre_args += '-DHAVE_LZ4'
+endif
+
 with_compression = dep_zlib.found() or dep_zstd.found()
 if with_compression
   pre_args += '-DHAVE_COMPRESSION'

@@ -629,6 +629,12 @@ option(
 )
 
 option(
+  'lz4',
+  type : 'feature',
+  description : 'Use LZ4 to decompress PTX in CUDA fatbins.'
+)
+
+option(
    'zlib',
    type : 'feature',
    deprecated: {'true': 'enabled', 'false': 'disabled'},
