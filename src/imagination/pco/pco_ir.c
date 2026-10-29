@@ -57,6 +57,7 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
    if (PCO_DEBUG(RA_SSA)) {
       PCO_PASS(_, shader, pco_liveness);
       PCO_PASS(_, shader, pco_ssa_ra);
+      PCO_PASS(_, shader, pco_lower_par_copies);
    } else {
       PCO_PASS(_, shader, pco_ra);
    }
