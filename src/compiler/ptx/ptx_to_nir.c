@@ -758,10 +758,12 @@ ptx_new_block(struct ptx_builder *pb)
    return block;
 }
 
+/* Continues emission in a new block of the PTX program; staged mma operands do not carry over. */
 static void
 switch_block(struct ptx_builder *pb, nir_block *block)
 {
    pb->b.cursor = nir_after_block(block);
+   ptx_mma_run_reset(pb);
 }
 
 static bool
@@ -1138,6 +1140,7 @@ emit_raw_surface_store(struct ptx_builder *pb, nir_def *handle, nir_def *log2_bp
       }
       nir_goto(b, after);
       switch_block(pb, after);
+      ptx_mma_flow_reset(pb);
    }
 }
 
@@ -1454,6 +1457,7 @@ emit_entry(struct ptx_builder *pb)
             nir_goto(&pb->b, target);
          cur = target;
          switch_block(pb, cur);
+         ptx_mma_flow_reset(pb);
          continue;
       }
 
@@ -1467,6 +1471,13 @@ emit_entry(struct ptx_builder *pb)
       bool is_bra = strcmp(instr->opcode, "bra") == 0;
       bool is_ret = strcmp(instr->opcode, "ret") == 0 || strcmp(instr->opcode, "exit") == 0 ||
                     strcmp(instr->opcode, "trap") == 0;
+
+      if (!is_bra && !is_ret) {
+         ptx_mma_before_instr(pb, instr);
+         if (pb->failed)
+            return false;
+         cur = nir_cursor_current_block(pb->b.cursor);
+      }
 
       nir_block *target = NULL;
       if (is_bra) {

@@ -3,6 +3,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+/* Three paths emit a PTX mma: a dot-product emulation (mma_core), one cooperative matrix
+ * multiply per instruction with the fragments staged through shared memory (mma_eager), and
+ * accumulators kept resident in a cooperative matrix across a chain of instructions
+ * (mma_resident), with A/B built straight from fragment registers or ldmatrix rows. */
+
 #include <string.h>
 
 #include "ptx_private.h"
@@ -33,13 +38,63 @@ struct mma_form {
    enum ptx_type atype, btype, ctype, dtype;
 };
 
+struct mma_frag {
+   const struct ptx_operand *op;
+   unsigned first;
+   unsigned count;
+   bool acc_f16;
+   bool regs_f16;
+   bool eligible;
+   int pair;
+   unsigned tile;
+};
+
+enum mma_residency {
+   MMA_UNKNOWN,
+   MMA_IN_MATRIX,
+   MMA_IN_REGS,
+};
+
+struct mma_pair {
+   struct mma_frag *frag[MMA_TILES];
+   bool acc_f16;
+   bool regs_f16;
+   nir_variable *cmat;
+   nir_variable *in_matrix;
+   /* Static knowledge of in_matrix within straight-line code, reset by ptx_mma_flow_reset. */
+   enum mma_residency known;
+};
+
+struct mma_unit {
+   const struct ptx_instr *instr;
+   const struct ptx_instr *second;
+   struct mma_form f;
+   int pair;
+   bool staged;
+   nir_deref_instr *cm_a[2];
+   nir_deref_instr *cm_b[2];
+};
+
 struct ptx_mma_state {
    unsigned stage_offset;
    unsigned stage_size;
    unsigned stage_slots;
    unsigned stage_warp_bytes;
    unsigned run_max;
+   struct mma_frag *frags;
+   unsigned num_frags;
+   struct mma_pair *pairs;
+   unsigned num_pairs;
+   bool *marks;
+   struct hash_table *reg_frags;
+   struct mma_frag **link_frag;
+   bool *link_start;
    const struct ptx_instr *skip;
+   struct {
+      unsigned count;
+      unsigned next;
+      struct mma_unit units[MMA_RUN_MAX_UNITS];
+   } run;
 };
 
 static unsigned
@@ -432,6 +487,16 @@ acc_pair_index(struct ptx_builder *pb, const struct lane_coords *lc, nir_def *gr
 }
 
 static void
+stage_c_pair(struct ptx_builder *pb, nir_def *base, const struct lane_coords *lc, nir_def *grow, unsigned tile,
+             nir_def *v0, nir_def *v1)
+{
+   unsigned stride;
+   nir_def *idx = acc_pair_index(pb, lc, grow, tile, &stride);
+   stage_store(pb, base, idx, 0, v0);
+   stage_store(pb, base, idx, stride, v1);
+}
+
+static void
 readback_pair(struct ptx_builder *pb, nir_def *base, const struct lane_coords *lc, nir_def *grow, unsigned tile,
               nir_def *out[2])
 {
@@ -445,6 +510,29 @@ static void
 acc_store_tile(struct ptx_builder *pb, nir_deref_instr *cm, nir_def *base, bool acc_f16)
 {
    cmat_store_tile(pb, cm, base, 0, acc_glsl_type(acc_f16), MMA_TILE_DIM);
+}
+
+static void
+acc_load_tile(struct ptx_builder *pb, nir_deref_instr *cm, nir_def *base, bool acc_f16)
+{
+   cmat_load_tile(pb, cm, base, 0, acc_glsl_type(acc_f16), MMA_TILE_DIM, GLSL_MATRIX_LAYOUT_ROW_MAJOR);
+}
+
+static void
+stage_c_tile(struct ptx_builder *pb, nir_def *base, bool acc_f16, nir_def **c, unsigned tile)
+{
+   nir_builder *b = &pb->b;
+   struct lane_coords lc;
+   compute_lane_coords(pb, &lc);
+   for (unsigned rowsel = 0; rowsel < 2; rowsel++) {
+      nir_def *grow = rowsel ? lc.g8 : lc.g;
+      if (acc_f16) {
+         nir_def *idx = nir_iadd(b, nir_imul_imm(b, grow, 8), lc.t);
+         stage_store(pb, base, idx, tile * 4, c ? c[rowsel] : lc.zero);
+      } else {
+         stage_c_pair(pb, base, &lc, grow, tile, c ? c[rowsel * 2] : lc.zero, c ? c[rowsel * 2 + 1] : lc.zero);
+      }
+   }
 }
 
 static void
@@ -549,6 +637,14 @@ operands_equal(const struct ptx_operand *a, const struct ptx_operand *b)
           operand_regs_equal(a, 0, b, 0, a->vec.num);
 }
 
+static struct mma_frag *
+frag_for_reg(struct ptx_builder *pb, const struct ptx_operand *reg)
+{
+   if (!pb->mma->reg_frags || reg->kind != PTX_OPERAND_REG)
+      return NULL;
+   return ptx_reg_table_search(pb->mma->reg_frags, reg);
+}
+
 static bool
 same_mma_form(const struct ptx_instr *a, const struct ptx_instr *b)
 {
@@ -571,6 +667,122 @@ instr_index(struct ptx_builder *pb, const struct ptx_instr *instr, unsigned *idx
    return *idx < pb->entry->num_items;
 }
 
+static bool
+mma_candidate_form(struct ptx_builder *pb, const struct ptx_instr *instr, struct mma_form *f, bool *is_wmma)
+{
+   if (instr->num_ops != 4 || !ptx_instr_has_mod(instr, ".row") || !ptx_instr_has_mod(instr, ".col"))
+      return false;
+   if (strcmp(instr->opcode, "mma") == 0) {
+      unsigned k = find_shape_k(instr);
+      if (!k || !mma_types(pb, instr, k, f, true))
+         return false;
+      *is_wmma = false;
+   } else if (strcmp(instr->opcode, "wmma") == 0) {
+      if (!ptx_instr_has_mod(instr, ".mma") || !ptx_instr_has_mod(instr, ".m16n16k16") || !wmma_types(instr, f))
+         return false;
+      *is_wmma = true;
+   } else {
+      return false;
+   }
+   if (f->ctype != f->dtype || !mma_use_hw(pb, f))
+      return false;
+   unsigned c_regs = (f->ctype == PTX_TYPE_F16 ? 2 : 4) * (*is_wmma ? 2 : 1);
+   return instr->ops[3].kind == PTX_OPERAND_VEC && instr->ops[3].vec.num == c_regs &&
+          instr->ops[0].kind == PTX_OPERAND_VEC && instr->ops[0].vec.num == c_regs;
+}
+
+static bool
+mma_candidate(struct ptx_builder *pb, const struct ptx_instr *instr, struct mma_form *f, bool *is_wmma)
+{
+   return mma_candidate_form(pb, instr, f, is_wmma) && operands_equal(&instr->ops[3], &instr->ops[0]);
+}
+
+static bool
+link_start(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   unsigned idx;
+   return pb->mma->link_start && instr_index(pb, instr, &idx) && pb->mma->link_start[idx];
+}
+
+/* A chained mma consumes the previous one's D as its C; the fragment follows the chain. */
+static void
+link_advance(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   unsigned idx;
+   if (!pb->mma->link_frag || !instr_index(pb, instr, &idx) || !pb->mma->link_frag[idx])
+      return;
+   struct mma_frag *frag = pb->mma->link_frag[idx];
+   frag->op = &instr->ops[0];
+   frag->first = 0;
+}
+
+/* Finds the pair whose accumulator the instruction updates and the tiles (bitmask) it touches. */
+static bool
+resident_lookup(struct ptx_builder *pb, const struct ptx_instr *instr, struct mma_pair **pair, unsigned *tiles)
+{
+   struct ptx_mma_state *mma = pb->mma;
+   if (!mma || !mma->num_pairs)
+      return false;
+   unsigned idx;
+   if (mma->link_frag && instr_index(pb, instr, &idx) && mma->link_frag[idx]) {
+      struct mma_frag *frag = mma->link_frag[idx];
+      if (!frag->eligible || frag->pair < 0)
+         return false;
+      *pair = &mma->pairs[frag->pair];
+      *tiles = 1u << frag->tile;
+      return true;
+   }
+   struct mma_form f;
+   bool is_wmma;
+   if (!mma_candidate(pb, instr, &f, &is_wmma))
+      return false;
+   const struct ptx_operand *c = &instr->ops[3];
+   unsigned per_tile = c->vec.num / (is_wmma ? 2 : 1);
+   int pair_idx = -1;
+   *tiles = 0;
+   for (unsigned h = 0; h < (is_wmma ? 2u : 1u); h++) {
+      struct mma_frag *frag = frag_for_reg(pb, &c->vec.elems[h * per_tile]);
+      if (!frag || !frag->eligible || frag->count != per_tile ||
+          !operand_regs_equal(frag->op, frag->first, c, h * per_tile, per_tile))
+         return false;
+      if (pair_idx >= 0 && frag->pair != pair_idx)
+         return false;
+      pair_idx = frag->pair;
+      *tiles |= 1u << frag->tile;
+   }
+   *pair = &mma->pairs[pair_idx];
+   return true;
+}
+
+static bool
+operand_touches_resident(struct ptx_builder *pb, const struct ptx_operand *op)
+{
+   switch (op->kind) {
+   case PTX_OPERAND_REG: {
+      struct mma_frag *frag = frag_for_reg(pb, op);
+      return frag && frag->eligible;
+   }
+   case PTX_OPERAND_VEC:
+      for (unsigned i = 0; i < op->vec.num; i++)
+         if (operand_touches_resident(pb, &op->vec.elems[i]))
+            return true;
+      return false;
+   case PTX_OPERAND_ADDR: {
+      if (op->addr.base_reg) {
+         struct ptx_operand reg = ptx_addr_base_reg(op);
+         if (operand_touches_resident(pb, &reg))
+            return true;
+      }
+      for (unsigned i = 0; i < op->addr.num_coords; i++)
+         if (operand_touches_resident(pb, &op->addr.coords[i]))
+            return true;
+      return false;
+   }
+   default:
+      return false;
+   }
+}
+
 static const struct ptx_instr *
 eager_pair_next(struct ptx_builder *pb, const struct ptx_instr *instr, unsigned c_regs, unsigned d_regs)
 {
@@ -587,12 +799,232 @@ eager_pair_next(struct ptx_builder *pb, const struct ptx_instr *instr, unsigned 
       return NULL;
    if (regs_overlap(&instr->ops[0], &next->ops[2]) || regs_overlap(&instr->ops[0], &next->ops[3]))
       return NULL;
+   struct mma_pair *pair;
+   unsigned tiles;
+   if (resident_lookup(pb, next, &pair, &tiles))
+      return NULL;
+   if (operand_touches_resident(pb, &next->ops[0]) || operand_touches_resident(pb, &next->ops[2]) ||
+       operand_touches_resident(pb, &next->ops[3]))
+      return NULL;
    return next;
+}
+
+static struct mma_frag *
+find_or_add_frag(struct ptx_builder *pb, const struct ptx_operand *op, unsigned first, unsigned count, bool acc_f16,
+                 bool regs_f16)
+{
+   struct ptx_mma_state *mma = pb->mma;
+   for (unsigned i = 0; i < mma->num_frags; i++) {
+      struct mma_frag *frag = &mma->frags[i];
+      if (frag->count == count && operand_regs_equal(frag->op, frag->first, op, first, count)) {
+         if (frag->acc_f16 != acc_f16 || frag->regs_f16 != regs_f16)
+            frag->eligible = false;
+         return frag;
+      }
+   }
+   struct mma_frag *frag = &mma->frags[mma->num_frags++];
+   frag->op = op;
+   frag->first = first;
+   frag->count = count;
+   frag->acc_f16 = acc_f16;
+   frag->regs_f16 = regs_f16;
+   frag->eligible = true;
+   frag->pair = -1;
+   for (unsigned i = 0; i < count; i++) {
+      const struct ptx_operand *reg = &op->vec.elems[first + i];
+      struct mma_frag *other = frag_for_reg(pb, reg);
+      if (other) {
+         other->eligible = false;
+         frag->eligible = false;
+         continue;
+      }
+      ptx_reg_table_insert(mma->reg_frags, reg, frag);
+   }
+   return frag;
+}
+
+static void
+make_pair(struct ptx_builder *pb, struct mma_frag *f0, struct mma_frag *f1)
+{
+   struct ptx_mma_state *mma = pb->mma;
+   struct mma_pair *pair = &mma->pairs[mma->num_pairs];
+   pair->frag[0] = f0;
+   pair->frag[1] = f1;
+   pair->acc_f16 = f0->acc_f16;
+   pair->regs_f16 = f0->regs_f16;
+   f0->pair = mma->num_pairs;
+   f0->tile = 0;
+   if (f1) {
+      f1->pair = mma->num_pairs;
+      f1->tile = 1;
+   }
+   mma->num_pairs++;
+}
+
+struct reg_du {
+   unsigned defs, uses;
+};
+
+static struct reg_du *
+reg_du_get(struct ptx_builder *pb, struct hash_table *ht, const struct ptx_operand *reg)
+{
+   struct reg_du *du = ptx_reg_table_search(ht, reg);
+   if (du)
+      return du;
+   du = rzalloc(pb->mem_ctx, struct reg_du);
+   ptx_reg_table_insert(ht, reg, du);
+   return du;
+}
+
+static void
+count_regs(struct ptx_builder *pb, struct hash_table *ht, const struct ptx_operand *op, bool is_def, bool is_use)
+{
+   switch (op->kind) {
+   case PTX_OPERAND_REG: {
+      struct reg_du *du = reg_du_get(pb, ht, op);
+      du->defs += is_def;
+      du->uses += is_use;
+      break;
+   }
+   case PTX_OPERAND_VEC:
+      for (unsigned i = 0; i < op->vec.num; i++)
+         count_regs(pb, ht, &op->vec.elems[i], is_def, is_use);
+      break;
+   case PTX_OPERAND_ADDR: {
+      if (op->addr.base_reg) {
+         struct ptx_operand reg = ptx_addr_base_reg(op);
+         reg_du_get(pb, ht, &reg)->uses++;
+      }
+      for (unsigned i = 0; i < op->addr.num_coords; i++)
+         count_regs(pb, ht, &op->addr.coords[i], false, true);
+      break;
+   }
+   default:
+      break;
+   }
+}
+
+static struct hash_table *
+count_entry_regs(struct ptx_builder *pb)
+{
+   static const char *const no_dst[] = {"st", "red", "bra", "brx", "bar", "barrier"};
+   struct hash_table *ht = ptx_reg_table_create(pb->mem_ctx);
+   const struct ptx_entry *entry = pb->entry;
+   for (unsigned i = 0; i < entry->num_items; i++) {
+      if (entry->items[i].is_label)
+         continue;
+      const struct ptx_instr *instr = &entry->items[i].instr;
+      bool call = strcmp(instr->opcode, "call") == 0;
+      bool has_dst = !call;
+      for (unsigned j = 0; j < ARRAY_SIZE(no_dst); j++)
+         if (strcmp(instr->opcode, no_dst[j]) == 0)
+            has_dst = false;
+      for (unsigned k = 0; k < instr->num_ops; k++) {
+         bool is_def = call || (k == 0 && has_dst) || instr->ops[k].second_dst;
+         count_regs(pb, ht, &instr->ops[k], is_def, call || !is_def);
+      }
+   }
+   return ht;
+}
+
+static bool
+straight_between(const struct ptx_entry *entry, unsigned from, unsigned to)
+{
+   static const char *const flow[] = {"bra", "brx", "call", "ret", "exit", "trap"};
+   for (unsigned i = from + 1; i < to; i++) {
+      const struct ptx_block_item *item = &entry->items[i];
+      if (item->is_label || item->instr.guard)
+         return false;
+      for (unsigned j = 0; j < ARRAY_SIZE(flow); j++)
+         if (strcmp(item->instr.opcode, flow[j]) == 0)
+            return false;
+   }
+   return true;
+}
+
+static bool
+frag_claim_regs(struct ptx_builder *pb, struct mma_frag *frag, const struct ptx_operand *op)
+{
+   for (unsigned i = 0; i < op->vec.num; i++) {
+      const struct ptx_operand *reg = &op->vec.elems[i];
+      if (reg->kind != PTX_OPERAND_REG || frag_for_reg(pb, reg))
+         return false;
+      for (unsigned j = 0; j < i; j++)
+         if (ptx_regs_equal(reg, &op->vec.elems[j]))
+            return false;
+   }
+   for (unsigned i = 0; i < op->vec.num; i++)
+      ptx_reg_table_insert(pb->mma->reg_frags, &op->vec.elems[i], frag);
+   frag->op = op;
+   frag->first = 0;
+   frag->count = op->vec.num;
+   return true;
+}
+
+static struct mma_frag *
+chain_head_frag(struct ptx_builder *pb, unsigned prod_idx, const struct ptx_instr *prod, const struct mma_form *f)
+{
+   struct ptx_mma_state *mma = pb->mma;
+   if (mma->link_frag[prod_idx])
+      return mma->link_frag[prod_idx];
+   struct mma_frag *frag = &mma->frags[mma->num_frags];
+   memset(frag, 0, sizeof(*frag));
+   frag->regs_f16 = f->ctype == PTX_TYPE_F16;
+   frag->acc_f16 = frag->regs_f16 && !f->fp8;
+   frag->eligible = true;
+   frag->pair = -1;
+   if (!frag_claim_regs(pb, frag, &prod->ops[0]))
+      return NULL;
+   mma->num_frags++;
+   mma->link_frag[prod_idx] = frag;
+   mma->link_start[prod_idx] = true;
+   return frag;
+}
+
+/* Links d = a * b + c chains where c is the previous mma's d and used nowhere else. */
+static void
+chain_analyze(struct ptx_builder *pb)
+{
+   struct ptx_mma_state *mma = pb->mma;
+   const struct ptx_entry *entry = pb->entry;
+   struct hash_table *du = count_entry_regs(pb);
+   struct hash_table *producers = ptx_reg_table_create(pb->mem_ctx);
+   mma->link_frag = rzalloc_array(pb->mem_ctx, struct mma_frag *, entry->num_items);
+   mma->link_start = rzalloc_array(pb->mem_ctx, bool, entry->num_items);
+   for (unsigned i = 0; i < entry->num_items; i++) {
+      if (entry->items[i].is_label)
+         continue;
+      const struct ptx_instr *instr = &entry->items[i].instr;
+      struct mma_form f;
+      bool is_wmma;
+      if (!mma_candidate_form(pb, instr, &f, &is_wmma) || is_wmma)
+         continue;
+      const struct ptx_operand *d = &instr->ops[0], *c = &instr->ops[3];
+      if (operands_equal(c, d) || c->vec.elems[0].kind != PTX_OPERAND_REG || d->vec.elems[0].kind != PTX_OPERAND_REG)
+         continue;
+      void *producer = ptx_reg_table_search(producers, &c->vec.elems[0]);
+      if (producer) {
+         unsigned j = (uintptr_t)producer - 1;
+         const struct ptx_instr *prod = &entry->items[j].instr;
+         bool ok = same_mma_form(prod, instr) && operands_equal(&prod->ops[0], c) && straight_between(entry, j, i);
+         for (unsigned r = 0; ok && r < c->vec.num; r++) {
+            struct reg_du *rd = reg_du_get(pb, du, &c->vec.elems[r]);
+            ok = rd->defs == 1 && rd->uses == 1;
+         }
+         if (ok) {
+            struct mma_frag *frag = chain_head_frag(pb, j, prod, &f);
+            if (frag && frag_claim_regs(pb, frag, d))
+               mma->link_frag[i] = frag;
+         }
+      }
+      ptx_reg_table_insert(producers, &d->vec.elems[0], (void *)(uintptr_t)(i + 1));
+   }
 }
 
 void
 ptx_mma_analyze(struct ptx_builder *pb)
 {
+   nir_builder *b = &pb->b;
    const struct ptx_entry *entry = pb->entry;
    if (!(pb->opts->hw_features & (PTX_HW_CMAT_F16 | PTX_HW_CMAT_FP8)))
       return;
@@ -608,6 +1040,71 @@ ptx_mma_analyze(struct ptx_builder *pb)
    struct ptx_mma_state *mma = rzalloc(pb->mem_ctx, struct ptx_mma_state);
    pb->mma = mma;
    mma_stage_init(pb);
+
+   mma->frags = rzalloc_array(pb->mem_ctx, struct mma_frag, num_mma * 2);
+   mma->reg_frags = ptx_reg_table_create(pb->mem_ctx);
+   bool *is_wmma = rzalloc_array(pb->mem_ctx, bool, entry->num_items);
+   struct mma_frag **frag_of = rzalloc_array(pb->mem_ctx, struct mma_frag *, entry->num_items * 2);
+
+   for (unsigned i = 0; i < entry->num_items; i++) {
+      if (entry->items[i].is_label)
+         continue;
+      const struct ptx_instr *instr = &entry->items[i].instr;
+      struct mma_form f;
+      if (!mma_candidate(pb, instr, &f, &is_wmma[i]))
+         continue;
+      bool regs_f16 = f.ctype == PTX_TYPE_F16;
+      unsigned tiles = is_wmma[i] ? 2 : 1;
+      unsigned per_tile = instr->ops[3].vec.num / tiles;
+      for (unsigned h = 0; h < tiles; h++)
+         frag_of[i * 2 + h] = find_or_add_frag(pb, &instr->ops[3], h * per_tile, per_tile, regs_f16 && !f.fp8, regs_f16);
+   }
+   chain_analyze(pb);
+   for (unsigned i = 0; i < entry->num_items; i++)
+      if (mma->link_frag[i])
+         frag_of[i * 2] = mma->link_frag[i];
+   if (!mma->num_frags)
+      return;
+
+   mma->pairs = rzalloc_array(pb->mem_ctx, struct mma_pair, mma->num_frags);
+   for (unsigned i = 0; i < entry->num_items; i++) {
+      if (!is_wmma[i] || !frag_of[i * 2])
+         continue;
+      struct mma_frag *f0 = frag_of[i * 2], *f1 = frag_of[i * 2 + 1];
+      if (f0->pair >= 0 || f1->pair >= 0) {
+         if (!(f0->pair >= 0 && f0->pair == f1->pair && f0->tile == 0 && f1->tile == 1)) {
+            f0->eligible = false;
+            f1->eligible = false;
+         }
+         continue;
+      }
+      if (f0->eligible && f1->eligible && f0 != f1)
+         make_pair(pb, f0, f1);
+   }
+   for (unsigned i = 0; i + 1 < entry->num_items; i++) {
+      struct mma_frag *f0 = frag_of[i * 2], *f1 = frag_of[(i + 1) * 2];
+      if (!f0 || !f1 || is_wmma[i] || is_wmma[i + 1] || f0 == f1 || f0->pair >= 0 || f1->pair >= 0 ||
+          !f0->eligible || !f1->eligible || f0->acc_f16 != f1->acc_f16 || f0->regs_f16 != f1->regs_f16)
+         continue;
+      const struct ptx_instr *a = &entry->items[i].instr, *c = &entry->items[i + 1].instr;
+      if (!same_mma_form(a, c) || !operands_equal(&a->ops[1], &c->ops[1]))
+         continue;
+      make_pair(pb, f0, f1);
+   }
+   for (unsigned i = 0; i < mma->num_frags; i++) {
+      struct mma_frag *frag = &mma->frags[i];
+      if (frag->eligible && frag->pair < 0)
+         make_pair(pb, frag, NULL);
+   }
+   mma->marks = rzalloc_array(pb->mem_ctx, bool, mma->num_pairs);
+   for (unsigned i = 0; i < mma->num_pairs; i++) {
+      struct mma_pair *pair = &mma->pairs[i];
+      pair->cmat = nir_local_variable_create(b->impl, cmat_type(acc_base_type(pair->acc_f16), GLSL_CMAT_USE_ACCUMULATOR),
+                                             "mma_acc");
+      pair->in_matrix = nir_local_variable_create(b->impl, glsl_bool_type(), "mma_in_matrix");
+      nir_store_var(b, pair->in_matrix, nir_imm_false(b), 0x1);
+      pair->known = MMA_IN_REGS;
+   }
 }
 
 unsigned
@@ -616,6 +1113,354 @@ ptx_mma_shared_end(struct ptx_builder *pb)
    if (!pb->mma || !pb->mma->stage_size)
       return 0;
    return pb->mma->stage_offset + pb->mma->stage_size;
+}
+
+void
+ptx_mma_run_reset(struct ptx_builder *pb)
+{
+   if (pb->mma)
+      pb->mma->run.count = 0;
+}
+
+void
+ptx_mma_flow_reset(struct ptx_builder *pb)
+{
+   if (!pb->mma)
+      return;
+   for (unsigned i = 0; i < pb->mma->num_pairs; i++)
+      pb->mma->pairs[i].known = MMA_UNKNOWN;
+}
+
+static void
+set_cursor(struct ptx_builder *pb, nir_block *block)
+{
+   pb->b.cursor = nir_after_block(block);
+}
+
+static nir_block *
+branch_begin(struct ptx_builder *pb, nir_def *cond)
+{
+   nir_block *then_block = ptx_new_block(pb);
+   nir_block *after = ptx_new_block(pb);
+   nir_goto_if(&pb->b, then_block, cond, after);
+   set_cursor(pb, then_block);
+   return after;
+}
+
+static void
+branch_end(struct ptx_builder *pb, nir_block *after)
+{
+   nir_goto(&pb->b, after);
+   set_cursor(pb, after);
+}
+
+static void
+materialize(struct ptx_builder *pb, struct mma_pair *pair)
+{
+   nir_builder *b = &pb->b;
+   if (pair->known == MMA_IN_REGS)
+      return;
+   nir_block *after = pair->known == MMA_IN_MATRIX ? NULL : branch_begin(pb, nir_load_var(b, pair->in_matrix));
+   nir_def *base = mma_stage_base(pb);
+   nir_deref_instr *cm = nir_build_deref_var(b, pair->cmat);
+   acc_store_tile(pb, cm, base, pair->acc_f16);
+   for (unsigned h = 0; h < MMA_TILES; h++) {
+      struct mma_frag *frag = pair->frag[h];
+      if (!frag)
+         continue;
+      nir_def *out[2][2];
+      readback_tile(pb, base, pair->acc_f16, h, out);
+      store_accumulator(pb, frag->op, frag->first, pair->regs_f16 ? PTX_TYPE_F16 : PTX_TYPE_F32, out);
+   }
+   nir_store_var(b, pair->in_matrix, nir_imm_false(b), 0x1);
+   if (after)
+      branch_end(pb, after);
+   pair->known = MMA_IN_REGS;
+}
+
+static void
+stage_c_regs(struct ptx_builder *pb, nir_def *base, const struct mma_pair *pair, nir_def **c, unsigned tile)
+{
+   if (pair->regs_f16 && !pair->acc_f16) {
+      nir_def *vals[4];
+      c_values_f32(pb, PTX_TYPE_F16, c, vals);
+      stage_c_tile(pb, base, false, vals, tile);
+   } else {
+      stage_c_tile(pb, base, pair->acc_f16, c, tile);
+   }
+}
+
+static bool
+ensure_matrix(struct ptx_builder *pb, struct mma_pair *pair, const struct ptx_instr *const start[MMA_TILES])
+{
+   nir_builder *b = &pb->b;
+   const bool any_start = start[0] || start[1];
+   if (pair->known == MMA_IN_MATRIX && !any_start)
+      return true;
+   nir_block *after = pair->known == MMA_IN_REGS || any_start
+                         ? NULL
+                         : branch_begin(pb, nir_inot(b, nir_load_var(b, pair->in_matrix)));
+   nir_def *base = mma_stage_base(pb);
+   for (unsigned h = 0; h < MMA_TILES; h++) {
+      struct mma_frag *frag = pair->frag[h];
+      if (!frag) {
+         stage_c_tile(pb, base, pair->acc_f16, NULL, h);
+         continue;
+      }
+      const struct ptx_operand *src = start[h] ? &start[h]->ops[3] : frag->op;
+      unsigned first = start[h] ? 0 : frag->first;
+      nir_def *c[MMA_FRAG_MAX_REGS];
+      for (unsigned i = 0; i < frag->count; i++) {
+         c[i] = ptx_load_operand(pb, &src->vec.elems[first + i], PTX_TYPE_B32);
+         if (!c[i])
+            return false;
+      }
+      stage_c_regs(pb, base, pair, c, h);
+   }
+   nir_deref_instr *cm = nir_build_deref_var(b, pair->cmat);
+   acc_load_tile(pb, cm, base, pair->acc_f16);
+   nir_store_var(b, pair->in_matrix, nir_imm_true(b), 0x1);
+   if (after)
+      branch_end(pb, after);
+   pair->known = MMA_IN_MATRIX;
+   return true;
+}
+
+static void
+collect_pairs(struct ptx_builder *pb, const struct ptx_operand *op, bool *marks)
+{
+   switch (op->kind) {
+   case PTX_OPERAND_REG: {
+      struct mma_frag *frag = frag_for_reg(pb, op);
+      if (frag && frag->eligible)
+         marks[frag->pair] = true;
+      break;
+   }
+   case PTX_OPERAND_VEC:
+      for (unsigned i = 0; i < op->vec.num; i++)
+         collect_pairs(pb, &op->vec.elems[i], marks);
+      break;
+   case PTX_OPERAND_ADDR: {
+      if (op->addr.base_reg) {
+         struct ptx_operand reg = ptx_addr_base_reg(op);
+         collect_pairs(pb, &reg, marks);
+      }
+      for (unsigned i = 0; i < op->addr.num_coords; i++)
+         collect_pairs(pb, &op->addr.coords[i], marks);
+      break;
+   }
+   default:
+      break;
+   }
+}
+
+void
+ptx_mma_before_instr(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   struct ptx_mma_state *mma = pb->mma;
+   if (!mma)
+      return;
+   if (!mma->num_pairs || instr == mma->skip)
+      return;
+   struct mma_pair *pair;
+   unsigned tiles;
+   bool resident = resident_lookup(pb, instr, &pair, &tiles);
+   bool start = resident && link_start(pb, instr);
+   memset(mma->marks, 0, mma->num_pairs * sizeof(*mma->marks));
+   for (unsigned i = 0; i < instr->num_ops; i++) {
+      if (resident && !start && (i == 0 || i == 3))
+         continue;
+      collect_pairs(pb, &instr->ops[i], mma->marks);
+   }
+   for (unsigned i = 0; i < mma->num_pairs; i++)
+      if (mma->marks[i])
+         materialize(pb, &mma->pairs[i]);
+}
+
+static unsigned
+other_tiles(unsigned tiles)
+{
+   return tiles ^ ((1u << MMA_TILES) - 1);
+}
+
+static unsigned
+single_tile(unsigned tiles)
+{
+   return tiles == 2 ? 1 : 0;
+}
+
+static const struct ptx_instr *
+fusable_next(struct ptx_builder *pb, const struct ptx_instr *instr, struct mma_pair *pair, unsigned tiles)
+{
+   unsigned idx;
+   if (tiles == 3 || !pair->frag[1] || !instr_index(pb, instr, &idx) || idx + 1 >= pb->entry->num_items)
+      return NULL;
+   const struct ptx_block_item *item = &pb->entry->items[idx + 1];
+   if (item->is_label || item->instr.guard || !same_mma_form(instr, &item->instr) ||
+       !operands_equal(&instr->ops[1], &item->instr.ops[1]))
+      return NULL;
+   struct mma_pair *next_pair;
+   unsigned next_tiles;
+   if (!resident_lookup(pb, &item->instr, &next_pair, &next_tiles) || next_pair != pair ||
+       next_tiles != other_tiles(tiles))
+      return NULL;
+   if (link_start(pb, instr) != link_start(pb, &item->instr) ||
+       (link_start(pb, &item->instr) && operand_touches_resident(pb, &item->instr.ops[3])))
+      return NULL;
+   return &item->instr;
+}
+
+static void
+build_ab_operand(struct ptx_builder *pb, nir_def *base, unsigned slot, const struct mma_unit *u,
+                 const struct ab_types *types, bool is_b, nir_def **a, nir_def **tile[MMA_TILES],
+                 nir_deref_instr *cm[2])
+{
+   const struct mma_form *f = &u->f;
+   if (is_b) {
+      for (unsigned t = 0; t < MMA_TILES; t++)
+         stage_b(pb, base, slot, f, tile[t], t);
+      load_ab(pb, base, slot, types, f->k_halves, NULL, cm);
+   } else {
+      stage_a(pb, base, slot, f, a);
+      load_ab(pb, base, slot, types, f->k_halves, cm, NULL);
+   }
+}
+
+static bool
+stage_unit(struct ptx_builder *pb, nir_def *base, unsigned slot, struct mma_unit *u, const struct mma_unit *prev)
+{
+   const struct ptx_instr *instr = u->instr;
+   const struct mma_form *f = &u->f;
+   const bool is_wmma = strcmp(instr->opcode, "wmma") == 0;
+   const bool share_a = prev && same_mma_form(prev->instr, instr) && operands_equal(&prev->instr->ops[1], &instr->ops[1]);
+   nir_def *a[MMA_WMMA_REGS], *bf[MMA_WMMA_REGS], *bf2[MMA_FRAG_MAX_REGS];
+   if ((!share_a && !load_fragment(pb, instr, &instr->ops[1], is_wmma ? MMA_WMMA_REGS : f->a_regs, a)) ||
+       !load_fragment(pb, instr, &instr->ops[2], is_wmma ? MMA_WMMA_REGS : f->b_regs, bf))
+      return false;
+   struct mma_pair *pair;
+   unsigned tiles;
+   if (!resident_lookup(pb, instr, &pair, &tiles))
+      return ptx_fail(pb, instr, "accumulator residency lost");
+   nir_def **tile[MMA_TILES] = {NULL, NULL};
+   if (is_wmma) {
+      tile[0] = &bf[0];
+      tile[1] = &bf[2];
+   } else {
+      unsigned h = single_tile(tiles);
+      tile[h] = bf;
+      if (u->second) {
+         if (!load_fragment(pb, u->second, &u->second->ops[2], f->b_regs, bf2))
+            return false;
+         tile[1 - h] = bf2;
+      }
+   }
+   struct ab_types types;
+   if (!ab_operand_types(pb, instr, f, &types))
+      return false;
+   if (!share_a)
+      build_ab_operand(pb, base, slot, u, &types, false, a, tile, u->cm_a);
+   build_ab_operand(pb, base, slot, u, &types, true, a, tile, u->cm_b);
+   if (share_a)
+      for (unsigned h = 0; h < 2; h++)
+         u->cm_a[h] = prev->cm_a[h];
+   return true;
+}
+
+/* Collects the straight-line run of resident mma instructions starting at instr, so that
+ * their operands can share one staging pass. */
+static bool
+mma_run_start(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   struct ptx_mma_state *mma = pb->mma;
+   unsigned idx = 0;
+   bool indexed = instr_index(pb, instr, &idx);
+   unsigned count = 0;
+   const struct ptx_block_item *items = pb->entry->items;
+   unsigned i = idx;
+   while (count < mma->run_max) {
+      const struct ptx_instr *cur = count == 0 ? instr : &items[i].instr;
+      if (count > 0 && (!indexed || i >= pb->entry->num_items || items[i].is_label || cur->guard))
+         break;
+      struct mma_unit *u = &mma->run.units[count];
+      bool is_wmma;
+      if (!mma_candidate_form(pb, cur, &u->f, &is_wmma))
+         break;
+      struct mma_pair *pair;
+      unsigned tiles;
+      if (!resident_lookup(pb, cur, &pair, &tiles))
+         break;
+      if (count > 0 && (operand_touches_resident(pb, &cur->ops[1]) || operand_touches_resident(pb, &cur->ops[2])))
+         break;
+      u->instr = cur;
+      u->second = fusable_next(pb, cur, pair, tiles);
+      u->pair = pair - mma->pairs;
+      if (u->second && operand_touches_resident(pb, &u->second->ops[2]))
+         u->second = NULL;
+      count++;
+      i += u->second ? 2 : 1;
+      if (!indexed)
+         break;
+   }
+   if (!count)
+      return ptx_fail(pb, instr, "cannot stage the matrix multiply");
+
+   for (unsigned r = 0; r < count; r++)
+      mma->run.units[r].staged = false;
+   if (mma->stage_slots) {
+      nir_def *base = mma_stage_base(pb);
+      for (unsigned r = 0; r < count; r++) {
+         if (!stage_unit(pb, base, r, &mma->run.units[r], r ? &mma->run.units[r - 1] : NULL))
+            return false;
+         mma->run.units[r].staged = true;
+      }
+   }
+   mma->run.count = count;
+   mma->run.next = 0;
+   return true;
+}
+
+static bool
+mma_resident(struct ptx_builder *pb, const struct ptx_instr *instr)
+{
+   nir_builder *b = &pb->b;
+   struct ptx_mma_state *mma = pb->mma;
+   if (!mma->run.count || mma->run.next >= mma->run.count || mma->run.units[mma->run.next].instr != instr) {
+      mma->run.count = 0;
+      if (!mma_run_start(pb, instr))
+         return false;
+   }
+   unsigned slot = mma->run.next;
+   struct mma_unit *u = &mma->run.units[mma->run.next++];
+   if (!u->staged) {
+      struct mma_unit *prev = slot ? &mma->run.units[slot - 1] : NULL;
+      if (!stage_unit(pb, mma_stage_base(pb), slot, u, prev && prev->staged ? prev : NULL))
+         return false;
+      u->staged = true;
+   }
+   if (mma->run.next == mma->run.count)
+      mma->run.count = 0;
+   struct mma_pair *pair = &mma->pairs[u->pair];
+   mma->skip = u->second;
+
+   unsigned tiles;
+   struct mma_pair *found;
+   if (!resident_lookup(pb, instr, &found, &tiles) || found != pair)
+      return ptx_fail(pb, instr, "accumulator residency lost");
+   unsigned tile0 = single_tile(tiles);
+   const struct ptx_instr *start[MMA_TILES] = {NULL, NULL};
+   if (link_start(pb, instr))
+      start[tile0] = instr;
+   if (u->second && link_start(pb, u->second))
+      start[1 - tile0] = u->second;
+   if (!ensure_matrix(pb, pair, start))
+      return false;
+   nir_deref_instr *cm = nir_build_deref_var(b, pair->cmat);
+   for (unsigned h = 0; h < u->f.k_halves; h++)
+      nir_cmat_muladd(b, &cm->def, &u->cm_a[h]->def, &u->cm_b[h]->def, &cm->def);
+   link_advance(pb, instr);
+   if (u->second)
+      link_advance(pb, u->second);
+   return !pb->failed;
 }
 
 bool
@@ -636,6 +1481,11 @@ ptx_emit_mma(struct ptx_builder *pb, const struct ptx_instr *instr)
       return false;
    if (instr->num_ops != 4)
       return ptx_fail(pb, instr, "expected four fragments");
+
+   struct mma_pair *pair;
+   unsigned tiles;
+   if (resident_lookup(pb, instr, &pair, &tiles))
+      return mma_resident(pb, instr);
 
    unsigned c_regs = f.ctype == PTX_TYPE_F16 ? 2 : 4;
    unsigned d_regs = f.dtype == PTX_TYPE_F16 ? 2 : 4;
@@ -686,6 +1536,11 @@ ptx_emit_wmma(struct ptx_builder *pb, const struct ptx_instr *instr)
       return ptx_fail(pb, instr, "unsupported wmma types");
    if (instr->num_ops != 4)
       return ptx_fail(pb, instr, "expected four fragments");
+
+   struct mma_pair *pair;
+   unsigned tiles;
+   if (resident_lookup(pb, instr, &pair, &tiles))
+      return mma_resident(pb, instr);
 
    unsigned c_regs = f.ctype == PTX_TYPE_F16 ? 4 : 8;
    unsigned d_regs = f.dtype == PTX_TYPE_F16 ? 4 : 8;

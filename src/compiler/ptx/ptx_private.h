@@ -248,6 +248,9 @@ ptx_emit_fn ptx_alu_emitter(const char *opcode);
 nir_def *ptx_fp8_to_f32(struct ptx_builder *pb, enum ptx_type type, nir_def *byte);
 
 void ptx_mma_analyze(struct ptx_builder *pb);
+void ptx_mma_before_instr(struct ptx_builder *pb, const struct ptx_instr *instr);
+void ptx_mma_flow_reset(struct ptx_builder *pb);
+void ptx_mma_run_reset(struct ptx_builder *pb);
 unsigned ptx_mma_shared_end(struct ptx_builder *pb);
 bool ptx_emit_mma(struct ptx_builder *pb, const struct ptx_instr *instr);
 bool ptx_emit_wmma(struct ptx_builder *pb, const struct ptx_instr *instr);
