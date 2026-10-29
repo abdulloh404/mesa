@@ -13,6 +13,7 @@
 
 #include "ac_surface.h"
 
+#include "util/u_dynarray.h"
 #include "radv_image.h"
 
 union radv_descriptor {
@@ -55,6 +56,8 @@ struct radv_image_view {
     * This has a few differences for cube maps (e.g. type).
     */
    union radv_descriptor storage_descriptor;
+
+   struct util_dynarray nvx_slots;
 
    /* Block-compressed image views on GFX10+. */
    struct ac_surf_nbc_view nbc_view;

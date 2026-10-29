@@ -15,7 +15,10 @@
 #include "radv_cmd_buffer.h"
 #include "radv_device.h"
 #include "radv_entrypoints.h"
+#include "radv_image.h"
+#include "radv_image_view.h"
 #include "radv_physical_device.h"
+#include "radv_sampler.h"
 
 #include "compiler/ptx/ptx.h"
 #include "meta/radv_meta.h"
@@ -25,12 +28,16 @@
 #include "util/u_debug.h"
 #include "util/u_math.h"
 #include "nir_builder.h"
+#include "vk_format.h"
 #include "vk_log.h"
 #include "vk_shader_module.h"
 
 #define CU_LAUNCH_PARAM_END            ((const void *)0x00)
 #define CU_LAUNCH_PARAM_BUFFER_POINTER ((const void *)0x01)
 #define CU_LAUNCH_PARAM_BUFFER_SIZE    ((const void *)0x02)
+
+#define RADV_NVX_SLOT_SIZE sizeof(struct radv_nvx_slot)
+#define RADV_NVX_POOL_SIZE (RADV_NVX_POOL_SLOTS * RADV_NVX_SLOT_SIZE)
 
 static void
 dump_file(const char *dir, const char *name, const void *data, size_t size)
@@ -382,6 +389,28 @@ parse_extras(const VkCuLaunchInfoNVX *info, const void **buffer, size_t *buffer_
    return *buffer != NULL && *buffer_size != 0;
 }
 
+static void
+add_pool_residency(struct radv_cmd_buffer *cmd_buffer)
+{
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   struct radv_nvx_handle_pool *pool = &device->nvx.pool;
+
+   radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, pool->bo);
+
+   mtx_lock(&pool->lock);
+   hash_table_foreach (pool->by_key, he) {
+      const struct radv_nvx_slot_key *key = he->key;
+      if (!key->view)
+         continue;
+      const struct radv_image *image = key->view->image;
+      for (unsigned i = 0; i < ARRAY_SIZE(image->bindings); i++) {
+         if (image->bindings[i].bo)
+            radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, image->bindings[i].bo);
+      }
+   }
+   mtx_unlock(&pool->lock);
+}
+
 VKAPI_ATTR void VKAPI_CALL
 radv_CmdCuLaunchKernelNVX(VkCommandBuffer commandBuffer, const VkCuLaunchInfoNVX *pLaunchInfo)
 {
@@ -439,10 +468,13 @@ radv_CmdCuLaunchKernelNVX(VkCommandBuffer commandBuffer, const VkCuLaunchInfoNVX
 
    const struct radv_nvx_push push = {
       .kernarg_va = kernarg_va,
+      .pool_va = device->nvx.pool.va,
       .module_data_va = func->module->data_va,
    };
    if (func->module->data_bo)
       radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, func->module->data_bo);
+
+   add_pool_residency(cmd_buffer);
 
    const VkMemoryBarrier2 stream_barrier = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
@@ -475,6 +507,273 @@ radv_CmdCuLaunchKernelNVX(VkCommandBuffer commandBuffer, const VkCuLaunchInfoNVX
    radv_CmdPipelineBarrier2(commandBuffer, &stream_dependency);
 }
 
+static uint32_t
+slot_key_hash(const void *data)
+{
+   return _mesa_hash_data(data, sizeof(struct radv_nvx_slot_key));
+}
+
+static bool
+slot_key_equal(const void *a, const void *b)
+{
+   return memcmp(a, b, sizeof(struct radv_nvx_slot_key)) == 0;
+}
+
+static VkResult
+radv_nvx_pool_init(struct radv_device *device, struct radv_nvx_handle_pool *pool)
+{
+   VkResult result = radv_bo_create(device, NULL, RADV_NVX_POOL_SIZE, 4096, RADEON_DOMAIN_VRAM,
+                                    RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                                    RADV_BO_PRIORITY_SHADER, 0, true, &pool->bo);
+   if (result != VK_SUCCESS)
+      return result;
+
+   pool->map = radv_buffer_map(device->ws, pool->bo);
+   if (!pool->map)
+      return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+   memset(pool->map, 0, RADV_NVX_POOL_SIZE);
+   pool->va = radv_buffer_get_va(pool->bo);
+   BITSET_ZERO(pool->used);
+   BITSET_SET(pool->used, 0);
+   pool->by_key = _mesa_hash_table_create(NULL, slot_key_hash, slot_key_equal);
+   mtx_init(&pool->lock, mtx_plain);
+   return VK_SUCCESS;
+}
+
+static void
+radv_nvx_pool_finish(struct radv_device *device, struct radv_nvx_handle_pool *pool)
+{
+   if (pool->by_key) {
+      _mesa_hash_table_destroy(pool->by_key, NULL);
+      mtx_destroy(&pool->lock);
+   }
+   if (pool->bo)
+      radv_bo_destroy(device, NULL, pool->bo);
+   memset(pool, 0, sizeof(*pool));
+}
+
+static void
+slot_write(struct radv_nvx_handle_pool *pool, uint32_t slot, const uint32_t image_desc[8],
+           const uint32_t sampler_desc[4], uint32_t log2_bpp, const uint32_t raw_desc[8])
+{
+   struct radv_nvx_slot *dst = &pool->map[slot];
+   memset(dst, 0, sizeof(*dst));
+   if (image_desc)
+      memcpy(dst->image_desc, image_desc, sizeof(dst->image_desc));
+   if (sampler_desc)
+      memcpy(dst->sampler_desc, sampler_desc, sizeof(dst->sampler_desc));
+   dst->log2_bpp = log2_bpp;
+   if (raw_desc)
+      memcpy(dst->raw_desc, raw_desc, sizeof(dst->raw_desc));
+}
+
+static uint32_t
+find_free_slot(const struct radv_nvx_handle_pool *pool)
+{
+   for (unsigned w = 0; w < BITSET_WORDS(RADV_NVX_POOL_SLOTS); w++) {
+      if (~pool->used[w])
+         return w * BITSET_WORDBITS + ffs(~pool->used[w]) - 1;
+   }
+   return 0;
+}
+
+static VkFormat
+raw_view_format(VkFormat format)
+{
+   if (vk_format_is_depth_or_stencil(format) || vk_format_is_block_compressed(format))
+      return VK_FORMAT_UNDEFINED;
+   switch (vk_format_get_blocksize(format)) {
+   case 1:
+      return VK_FORMAT_R8_UINT;
+   case 2:
+      return VK_FORMAT_R16_UINT;
+   case 4:
+      return VK_FORMAT_R32_UINT;
+   case 8:
+      return VK_FORMAT_R32G32_UINT;
+   case 16:
+      return VK_FORMAT_R32G32B32A32_UINT;
+   default:
+      return VK_FORMAT_UNDEFINED;
+   }
+}
+
+static bool
+raw_storage_desc(struct radv_device *device, struct radv_image_view *iview, uint32_t desc[8])
+{
+   VkFormat format = raw_view_format(iview->vk.format);
+   if (format == VK_FORMAT_UNDEFINED || iview->vk.aspects != VK_IMAGE_ASPECT_COLOR_BIT)
+      return false;
+
+   struct radv_image_view raw;
+   radv_image_view_init(&raw, device,
+                        &(VkImageViewCreateInfo){
+                           .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                           .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
+                           .image = radv_image_to_handle(iview->image),
+                           .viewType = iview->vk.view_type,
+                           .format = format,
+                           .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                                .baseMipLevel = iview->vk.base_mip_level,
+                                                .levelCount = iview->vk.level_count,
+                                                .baseArrayLayer = iview->vk.base_array_layer,
+                                                .layerCount = iview->vk.layer_count},
+                        },
+                        NULL);
+   memcpy(desc, raw.storage_descriptor.plane0_descriptor, 8 * sizeof(uint32_t));
+   radv_image_view_finish(&raw);
+   return true;
+}
+
+/* Returns the slot that holds the descriptors for key, allocating one when needed; slot 0 means failure. */
+static uint32_t
+alloc_slot(struct radv_device *device, const struct radv_nvx_slot_key *key, const uint32_t image_desc[8],
+           const uint32_t sampler_desc[4], const uint32_t raw_desc[8], struct radv_image_view *owner)
+{
+   struct radv_nvx_handle_pool *pool = &device->nvx.pool;
+   uint32_t slot = 0;
+
+   mtx_lock(&pool->lock);
+
+   struct hash_entry *he = _mesa_hash_table_search(pool->by_key, key);
+   if (he) {
+      slot = (uint32_t)(uintptr_t)he->data;
+   } else if ((slot = find_free_slot(pool))) {
+      struct radv_nvx_slot_key *k = malloc(sizeof(*k));
+      if (!k) {
+         slot = 0;
+      } else {
+         BITSET_SET(pool->used, slot);
+         slot_write(pool, slot, image_desc, sampler_desc,
+                    key->view ? util_logbase2(vk_format_get_blocksize(key->view->vk.format)) : 0, raw_desc);
+         memcpy(k, key, sizeof(*k));
+         pool->keys[slot] = k;
+         _mesa_hash_table_insert(pool->by_key, k, (void *)(uintptr_t)slot);
+         if (owner)
+            util_dynarray_append_typed(&owner->nvx_slots, uint32_t, slot);
+      }
+   }
+
+   mtx_unlock(&pool->lock);
+   return slot;
+}
+
+static void
+slot_release_locked(struct radv_nvx_handle_pool *pool, uint32_t slot)
+{
+   struct radv_nvx_slot_key *k = pool->keys[slot];
+   if (k) {
+      _mesa_hash_table_remove_key(pool->by_key, k);
+      free(k);
+      pool->keys[slot] = NULL;
+   }
+   BITSET_CLEAR(pool->used, slot);
+   slot_write(pool, slot, NULL, NULL, 0, NULL);
+}
+
+void
+radv_nvx_release_view_slots(struct radv_device *device, struct radv_image_view *iview)
+{
+   struct radv_nvx_handle_pool *pool = &device->nvx.pool;
+
+   if (!util_dynarray_num_elements(&iview->nvx_slots, uint32_t)) {
+      util_dynarray_fini(&iview->nvx_slots);
+      return;
+   }
+
+   mtx_lock(&pool->lock);
+   util_dynarray_foreach (&iview->nvx_slots, uint32_t, slot)
+      slot_release_locked(pool, *slot);
+   mtx_unlock(&pool->lock);
+   util_dynarray_fini(&iview->nvx_slots);
+}
+
+static uint32_t
+image_view_slot(struct radv_device *device, const VkImageViewHandleInfoNVX *pInfo)
+{
+   VK_FROM_HANDLE(radv_image_view, iview, pInfo->imageView);
+   VK_FROM_HANDLE(radv_sampler, sampler, pInfo->sampler);
+
+   const uint32_t *image_desc = pInfo->descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                   ? iview->storage_descriptor.plane0_descriptor
+                                   : iview->descriptor.plane0_descriptor;
+   const uint32_t *sampler_desc = NULL;
+   if (pInfo->descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && sampler)
+      sampler_desc = sampler->state;
+   else
+      sampler = NULL;
+
+   uint32_t raw_desc[8];
+   const uint32_t *raw = NULL;
+   if (pInfo->descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && raw_storage_desc(device, iview, raw_desc))
+      raw = raw_desc;
+
+   struct radv_nvx_slot_key key;
+   memset(&key, 0, sizeof(key));
+   key.view = iview;
+   key.sampler = sampler;
+   key.type = pInfo->descriptorType;
+
+   return alloc_slot(device, &key, image_desc, sampler_desc, raw, iview);
+}
+
+VKAPI_ATTR uint32_t VKAPI_CALL
+radv_GetImageViewHandleNVX(VkDevice _device, const VkImageViewHandleInfoNVX *pInfo)
+{
+   VK_FROM_HANDLE(radv_device, device, _device);
+   return image_view_slot(device, pInfo);
+}
+
+VKAPI_ATTR uint64_t VKAPI_CALL
+radv_GetImageViewHandle64NVX(VkDevice _device, const VkImageViewHandleInfoNVX *pInfo)
+{
+   VK_FROM_HANDLE(radv_device, device, _device);
+   uint32_t slot = image_view_slot(device, pInfo);
+   return slot ? device->nvx.pool.va + (uint64_t)slot * RADV_NVX_SLOT_SIZE : 0;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+radv_GetImageViewAddressNVX(VkDevice _device, VkImageView imageView, VkImageViewAddressPropertiesNVX *pProperties)
+{
+   VK_FROM_HANDLE(radv_image_view, iview, imageView);
+   const struct radv_image *image = iview->image;
+
+   pProperties->deviceAddress = image->bindings[0].addr;
+   pProperties->size = image->size;
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR uint64_t VKAPI_CALL
+radv_GetDeviceCombinedImageSamplerIndexNVX(VkDevice _device, uint64_t imageViewIndex, uint64_t samplerIndex)
+{
+   VK_FROM_HANDLE(radv_device, device, _device);
+   struct radv_nvx_handle_pool *pool = &device->nvx.pool;
+
+   if (!imageViewIndex || imageViewIndex >= RADV_NVX_POOL_SLOTS || !samplerIndex || samplerIndex >= RADV_NVX_POOL_SLOTS)
+      return 0;
+
+   mtx_lock(&pool->lock);
+   bool valid = BITSET_TEST(pool->used, imageViewIndex) && BITSET_TEST(pool->used, samplerIndex);
+   uint32_t image_desc[8], sampler_desc[4];
+   struct radv_image_view *owner = NULL;
+   if (valid) {
+      memcpy(image_desc, pool->map[imageViewIndex].image_desc, sizeof(image_desc));
+      memcpy(sampler_desc, pool->map[samplerIndex].sampler_desc, sizeof(sampler_desc));
+      const struct radv_nvx_slot_key *key = pool->keys[imageViewIndex];
+      owner = key ? (struct radv_image_view *)key->view : NULL;
+   }
+   mtx_unlock(&pool->lock);
+   if (!valid || !owner)
+      return 0;
+
+   struct radv_nvx_slot_key key;
+   memset(&key, 0, sizeof(key));
+   key.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+   key.image_slot = imageViewIndex;
+   key.sampler_slot = samplerIndex;
+   return alloc_slot(device, &key, image_desc, sampler_desc, NULL, owner);
+}
+
 VkResult
 radv_nvx_device_init(struct radv_device *device)
 {
@@ -494,12 +793,13 @@ radv_nvx_device_init(struct radv_device *device)
    if (result != VK_SUCCESS)
       return result;
 
-   return VK_SUCCESS;
+   return radv_nvx_pool_init(device, &device->nvx.pool);
 }
 
 void
 radv_nvx_device_finish(struct radv_device *device)
 {
+   radv_nvx_pool_finish(device, &device->nvx.pool);
    if (device->nvx.layout)
       radv_DestroyPipelineLayout(radv_device_to_handle(device), device->nvx.layout, NULL);
 }

@@ -716,6 +716,9 @@ radv_hiz_image_view_init(struct radv_image_view *iview, struct radv_device *devi
 void
 radv_image_view_finish(struct radv_image_view *iview)
 {
+   struct radv_device *device = container_of(iview->vk.base.device, struct radv_device, vk);
+
+   radv_nvx_release_view_slots(device, iview);
    vk_image_view_finish(&iview->vk);
 }
 
