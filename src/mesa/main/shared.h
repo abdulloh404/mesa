@@ -25,6 +25,9 @@
 #ifndef SHARED_H
 #define SHARED_H
 
+#include "main/mtypes.h"
+#include "util/u_atomic.h"
+
 struct gl_context;
 
 void
@@ -39,4 +42,13 @@ _mesa_alloc_shared_state(struct gl_context *ctx,
 
 bool
 _mesa_release_pending_resource(struct gl_context *ctx, struct pipe_resource *resource, bool frontend_released);
+
+/* Whether the state has only ever been referenced by one context, so no other
+ * context could have changed its objects.
+ */
+static inline bool
+_mesa_shared_state_single_context(struct gl_shared_state *state)
+{
+   return p_atomic_read(&state->Joins) <= 1;
+}
 #endif
