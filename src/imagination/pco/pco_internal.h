@@ -260,6 +260,8 @@ typedef struct _pco_instr {
    unsigned num_srcs;
    pco_ref *src;
 
+   bool cf; /** If inserted whilst lowering control flow */
+
    union {
       struct list_head phi_srcs;
       pco_cf_node *target_cf_node;
