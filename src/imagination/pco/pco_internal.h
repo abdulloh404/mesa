@@ -1614,6 +1614,14 @@ static inline pco_instr *pco_igrp_prev_instr(pco_instr *instr)
    return NULL;
 }
 
+/* Worklist Helpers */
+#define pco_worklist_push_head(worklist, block) \
+   u_worklist_push_head(worklist, block, index)
+#define pco_worklist_push_tail(worklist, block) \
+   u_worklist_push_tail(worklist, block, index)
+#define pco_worklist_pop_head(worklist) \
+   u_worklist_pop_head(worklist, pco_block, index)
+
 /* Debug printing helpers. */
 static inline bool pco_should_print_nir(nir_shader *nir)
 {
