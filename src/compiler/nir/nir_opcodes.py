@@ -2101,6 +2101,14 @@ unop_numeric_convert("e5m22f", tfloat32, tuint8, "_mesa_e5m2_to_float(src0)")
 unop_numeric_convert("f2e5m2", tuint8, tfloat32, "_mesa_float_to_e5m2(src0)")
 unop_numeric_convert("f2e5m2_sat", tuint8, tfloat32, "_mesa_float_to_e5m2_sat(src0)")
 
+unop_horiz("f2e4m3fn_sat_pk", 1, tuint16, 2, tfloat32,
+           "_mesa_float_to_e4m3fn_sat(src0.x) | (_mesa_float_to_e4m3fn_sat(src0.y) << 8)")
+unop_horiz("f2e5m2_sat_pk", 1, tuint16, 2, tfloat32,
+           "_mesa_float_to_e5m2_sat(src0.x) | (_mesa_float_to_e5m2_sat(src0.y) << 8)")
+# Packed form of f2e4m3fn_satfn: finite overflow saturates, infinities become NaN.
+unop_horiz("f2e4m3fn_satfn_pk", 1, tuint16, 2, tfloat32,
+           "(isinf(src0.x) ? 0x7f : _mesa_float_to_e4m3fn_sat(src0.x)) | ((isinf(src0.y) ? 0x7f : _mesa_float_to_e4m3fn_sat(src0.y)) << 8)")
+
 
 opcode("f16dot2_fadd", 1, tfloat, [2, 2, 1], [tfloat16, tfloat16, tfloat],
        False, _2src_commutative, """
