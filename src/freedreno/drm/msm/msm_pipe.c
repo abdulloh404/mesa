@@ -73,6 +73,17 @@ msm_pipe_get_param(struct fd_pipe *pipe, enum fd_param_id param,
       return query_param(pipe, MSM_PARAM_VA_SIZE, value);
    case FD_UCHE_TRAP_BASE:
       return query_param(pipe, MSM_PARAM_UCHE_TRAP_BASE, value);
+   case FD_TIMESTAMP_MONOTONIC:
+      /* without the param there is no vdso offset to match either */
+      if (!query_param(pipe, MSM_PARAM_TIMESTAMP_MONOTONIC, value))
+         return 0;
+      return query_param(pipe, MSM_PARAM_TIMESTAMP, value);
+   case FD_TIMESTAMP_OFFSET_IOVA: {
+      int ret = query_param(pipe, MSM_PARAM_VDSO_IOVA, value);
+      if (!ret)
+         *value += offsetof(struct drm_msm_vdso, timestamp_offset);
+      return ret;
+   }
    default:
       ERROR_MSG("invalid param id: %d", param);
       return -1;
