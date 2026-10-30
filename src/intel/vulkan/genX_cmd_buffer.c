@@ -5136,13 +5136,6 @@ mask_is_write(const VkAccessFlags2 access,
                     VK_ACCESS_2_OPTICAL_FLOW_WRITE_BIT_NV);
 }
 
-static inline bool
-mask_is_transfer_write(const VkAccessFlags2 access)
-{
-   return access & (VK_ACCESS_2_TRANSFER_WRITE_BIT |
-                    VK_ACCESS_2_MEMORY_WRITE_BIT);
-}
-
 static void
 cmd_buffer_barrier_video(struct anv_cmd_buffer *cmd_buffer,
                          uint32_t n_dep_infos,
@@ -5465,7 +5458,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
 #if GFX_VER < 20
    bool apply_sparse_flushes = false;
 #endif
-   bool flush_query_copies = false;
 
    for (uint32_t d = 0; d < n_dep_infos; d++) {
       const VkDependencyInfo *dep_info = &dep_infos[d];
@@ -5507,11 +5499,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
             cmd_buffer->state.queries.buffer_write_bits |=
                ANV_QUERY_COMPUTE_WRITES_PENDING_BITS;
          }
-
-         if (stage_is_transfer(mem_barrier->srcStageMask) &&
-             mask_is_transfer_write(expanded_src_access) &&
-             cmd_buffer_has_pending_copy_query(cmd_buffer))
-            flush_query_copies = true;
 
 #if GFX_VER < 20
          /* There's no way of knowing if this memory barrier is related to
@@ -5562,11 +5549,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
             cmd_buffer->state.queries.buffer_write_bits |=
                ANV_QUERY_COMPUTE_WRITES_PENDING_BITS;
          }
-
-         if (stage_is_transfer(buf_barrier->srcStageMask) &&
-             mask_is_transfer_write(expanded_src_access) &&
-             cmd_buffer_has_pending_copy_query(cmd_buffer))
-            flush_query_copies = true;
 
 #if GFX_VER < 20
          ANV_FROM_HANDLE(anv_buffer, buffer, buf_barrier->buffer);
@@ -5775,11 +5757,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
                ANV_QUERY_COMPUTE_WRITES_PENDING_BITS;
          }
 
-         if (stage_is_transfer(mem_barrier->srcStageMask) &&
-             mask_is_transfer_write(expanded_src_access) &&
-             cmd_buffer_has_pending_copy_query(cmd_buffer))
-            flush_query_copies = true;
-
 #if GFX_VER < 20
          /* There's no way of knowing if this memory barrier is related to
           * sparse buffers! This is pretty horrible.
@@ -5818,14 +5795,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
       cmd_buffer->state.queries.copy_stages = 0;
    }
 
-   /* Copies from query pools are executed with a shader writing through the
-    * dataport.
-       */
-   if (flush_query_copies) {
-      bits |= (GFX_VER >= 12 ?
-               ANV_PIPE_HDC_PIPELINE_FLUSH_BIT : ANV_PIPE_DATA_CACHE_FLUSH_BIT);
-   }
-
 #if GFX_VER < 20
    /* Our HW implementation of the sparse feature prior to Xe2 lives in the
     * GAM unit (interface between all the GPU caches and external memory).
@@ -5843,17 +5812,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
    if (apply_sparse_flushes)
       bits |= ANV_PIPE_BARRIER_FLUSH_BITS;
 #endif
-
-   /* Copies from query pools are executed with a shader writing through the
-    * dataport.
-    */
-   if (flush_query_copies) {
-      src_stages |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-      dst_stages |= VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
-      bits |= (GFX_VER >= 12 ?
-               ANV_PIPE_HDC_PIPELINE_FLUSH_BIT : ANV_PIPE_DATA_CACHE_FLUSH_BIT);
-   }
 
    if (expanded_dst_flags & VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT) {
       genX(cmd_buffer_flush_generated_draws)(cmd_buffer);
