@@ -553,24 +553,28 @@ panvk_per_arch(add_cs_deps)(struct panvk_cmd_buffer *cmdbuf,
 
 static void
 emit_barrier_insert_waits(struct cs_builder *b, struct panvk_cmd_buffer *cmdbuf,
-                          struct panvk_cs_deps *deps, enum panvk_subqueue_id i,
+                          struct panvk_cs_deps *deps,
+                          enum panvk_subqueue_id dst_queue,
                           struct cs_index tmp_regs)
 {
    assert(tmp_regs.size == 4);
-   u_foreach_bit(j, deps->dst[i].wait_subqueue_mask) {
-      struct panvk_cs_state *cs_state = &cmdbuf->state.cs[j];
+   u_foreach_bit(src_queue, deps->dst[dst_queue].wait_subqueue_mask) {
+      assert(dst_queue != src_queue);
+
+      struct panvk_cs_state *cs_state = &cmdbuf->state.cs[src_queue];
       struct cs_index sync_addr = cs_reg64(b, tmp_regs.reg);
       struct cs_index wait_val = cs_reg64(b, tmp_regs.reg + 2);
 
       cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
                    offsetof(struct panvk_cs_subqueue_context, syncobjs));
-      cs_add_imm64(b, sync_addr, sync_addr, sizeof(struct panvk_cs_sync64) * j);
+      cs_add_imm64(b, sync_addr, sync_addr,
+                   sizeof(struct panvk_cs_sync64) * src_queue);
 
-      cs_add_imm64(b, wait_val, cs_progress_seqno_reg(b, j),
+      cs_add_imm64(b, wait_val, cs_progress_seqno_reg(b, src_queue),
                    cs_state->relative_sync_point);
 
-      panvk_instr_sync64_wait(cmdbuf, i, false, MALI_CS_CONDITION_GREATER,
-                              wait_val, sync_addr);
+      panvk_instr_sync64_wait(cmdbuf, dst_queue, false,
+                              MALI_CS_CONDITION_GREATER, wait_val, sync_addr);
    }
 }
 
