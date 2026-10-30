@@ -4516,6 +4516,11 @@ genX(CmdExecuteCommands)(
                                 "transfer flush prior to secondary buffer");
       container->state.transfer.pipe_bits = 0;
       container->state.transfer.stages = 0;
+      /* Query copies are transfer operations, so when flushing transfer
+       * operations, we can clear the query copies too.
+       */
+      container->state.queries.copy_bits = 0;
+      container->state.queries.copy_stages = 0;
    }
 
    /* Indirect/conditional/xfb loading in secondary might need a CS stall here */
@@ -4860,33 +4865,9 @@ anv_pipe_flush_bits_for_access_flags(struct anv_cmd_buffer *cmd_buffer,
          pipe_bits |= ANV_PIPE_DEPTH_CACHE_FLUSH_BIT;
          break;
       case VK_ACCESS_2_TRANSFER_WRITE_BIT:
-         /* We're transitioning a buffer that was previously used as a
-          * transfer write destination. Generic write operations include color
-          * & depth operations as well as buffer operations like :
-          *     - vkCmdClearColorImage()
-          *     - vkCmdClearDepthStencilImage()
-          *     - vkCmdBlitImage()
-          *     - vkCmdCopy*(), vkCmdUpdate*(), vkCmdFill*()
-          *
-          * Most of these operations are implemented using Blorp which writes
-          * through the render target cache or the depth cache on the graphics
-          * queue. On the compute queue, the writes are done through the data
-          * port.
-          */
-         if (anv_cmd_buffer_is_compute_queue(cmd_buffer)) {
-            pipe_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
-            pipe_bits |= ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT;
-         } else {
-            /* We can use the data port when trying to stay in compute mode on
-             * the RCS, or in some specific shaders such as indirect
-             * buffer-to-buffer copies or ASTC emulation copies.
-             */
-            pipe_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
-            pipe_bits |= ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT;
-            /* Most operations are done through RT/detph writes */
-            pipe_bits |= ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT;
-            pipe_bits |= ANV_PIPE_DEPTH_CACHE_FLUSH_BIT;
-         }
+         pipe_bits |= cmd_buffer->state.transfer.pipe_bits;
+         cmd_buffer->state.transfer.pipe_bits = 0;
+         cmd_buffer->state.queries.copy_bits = 0;
          break;
       case VK_ACCESS_2_MEMORY_WRITE_BIT:
          /* We're transitioning a buffer for generic write operations. Flush
@@ -5829,6 +5810,13 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
    enum anv_pipe_bits bits =
       anv_pipe_flush_bits_for_access_flags(cmd_buffer, expanded_src_flags, src_flags3) |
       anv_pipe_invalidate_bits_for_access_flags(cmd_buffer, expanded_dst_flags, dst_flags3);
+
+   if (src_stages & VK_PIPELINE_STAGE_2_TRANSFER_BIT) {
+      src_stages &= ~VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+      src_stages |= cmd_buffer->state.transfer.stages;
+      cmd_buffer->state.transfer.stages = 0;
+      cmd_buffer->state.queries.copy_stages = 0;
+   }
 
    /* Copies from query pools are executed with a shader writing through the
     * dataport.
