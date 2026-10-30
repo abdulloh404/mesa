@@ -230,109 +230,58 @@ cmd_buffer_render_pass_emit_loads(struct v3dv_cmd_buffer *cmd_buffer,
    const struct v3dv_cmd_buffer_state *state = &cmd_buffer->state;
    const struct v3dv_render_pass *pass = state->pass;
    const struct v3dv_subpass *subpass = &pass->subpasses[state->subpass_idx];
+   const struct v3dv_job *job = state->job;
 
-  assert(!pass->multiview_enabled || layer < MAX_MULTIVIEW_VIEW_COUNT);
+   assert(!pass->multiview_enabled || layer < MAX_MULTIVIEW_VIEW_COUNT);
 
-   for (uint32_t i = 0; i < subpass->color_count; i++) {
-      uint32_t attachment_idx = subpass->color_attachments[i];
+   const uint32_t view = pass->multiview_enabled ? layer : 0;
+   /* Merged jobs load for their first subpass and store for their last. */
+   const struct v3dv_subpass_load_store *first =
+      &pass->subpasses[job->first_subpass].load_store[view];
+   const struct v3dv_subpass_load_store *last = &subpass->load_store[view];
 
-      if (attachment_idx == VK_ATTACHMENT_UNUSED)
-         continue;
-
-      const struct v3dv_render_pass_attachment *attachment =
-         &state->pass->attachments[attachment_idx];
-
-      /* According to the Vulkan spec:
-       *
-       *    "The load operation for each sample in an attachment happens before
-       *     any recorded command which accesses the sample in the first subpass
-       *     where the attachment is used."
-       *
-       * If the load operation is CLEAR, we must only clear once on the first
-       * subpass that uses the attachment (and in that case we don't LOAD).
-       * After that, we always want to load so we don't lose any rendering done
-       * by a previous subpass to the same attachment. We also want to load
-       * if the current job is continuing subpass work started by a previous
-       * job, for the same reason.
-       *
-       * If the render area is not aligned to tile boundaries then we have
-       * tiles which are partially covered by it. In this case, we need to
-       * load the tiles so we can preserve the pixels that are outside the
-       * render area for any such tiles.
-       */
-      uint32_t first_subpass = !pass->multiview_enabled ?
-         attachment->first_subpass :
-         attachment->views[layer].first_subpass;
-
-      uint32_t last_subpass = !pass->multiview_enabled ?
-         attachment->last_subpass :
-         attachment->views[layer].last_subpass;
-
-      bool needs_load =
-         v3dv_cmd_buffer_check_needs_load(state,
-                                          VK_IMAGE_ASPECT_COLOR_BIT,
-                                          first_subpass,
-                                          attachment->desc.loadOp,
-                                          last_subpass,
-                                          attachment->desc.storeOp);
-      if (needs_load) {
-         struct v3dv_image_view *iview =
-            state->attachments[attachment_idx].image_view;
-         cmd_buffer_render_pass_emit_load(cmd_buffer, cl, iview,
-                                          layer, RENDER_TARGET_0 + i);
-      }
+   /* According to the Vulkan spec:
+    *
+    *    "The load operation for each sample in an attachment happens before
+    *     any recorded command which accesses the sample in the first subpass
+    *     where the attachment is used."
+    *
+    * If the load operation is CLEAR, we must only clear once on the first
+    * subpass that uses the attachment (and in that case we don't LOAD).
+    * After that, we always want to load so we don't lose any rendering done
+    * by a previous subpass to the same attachment. We also want to load
+    * if the current job is continuing subpass work started by a previous
+    * job, for the same reason.
+    *
+    * If the render area is not aligned to tile boundaries then we have
+    * tiles which are partially covered by it. In this case, we need to
+    * load the tiles so we can preserve the pixels that are outside the
+    * render area for any such tiles.
+    */
+   uint32_t load_mask = first->load;
+   if (job->is_subpass_continue ||
+      (!state->tile_aligned_render_area && !job->is_subpass_finish)) {
+      load_mask = first->buffers;
+   } else if (!state->tile_aligned_render_area) {
+      load_mask |= last->store;
    }
 
-   uint32_t ds_attachment_idx = subpass->ds_attachment;
-   if (ds_attachment_idx != VK_ATTACHMENT_UNUSED) {
-      const struct v3dv_render_pass_attachment *ds_attachment =
-         &state->pass->attachments[ds_attachment_idx];
+   u_foreach_bit(i, load_mask & V3DV_SUBPASS_COLOR_BUFFER_BITS) {
+      uint32_t attachment_idx = subpass->color_attachments[i];
+      struct v3dv_image_view *iview =
+         state->attachments[attachment_idx].image_view;
+      cmd_buffer_render_pass_emit_load(cmd_buffer, cl, iview,
+                                       layer, RENDER_TARGET_0 + i);
+   }
 
-      const VkImageAspectFlags ds_aspects =
-         vk_format_aspects(ds_attachment->desc.format);
-
-      uint32_t ds_first_subpass = !pass->multiview_enabled ?
-         ds_attachment->first_subpass :
-         ds_attachment->views[layer].first_subpass;
-
-      uint32_t ds_last_subpass = !pass->multiview_enabled ?
-         ds_attachment->last_subpass :
-         ds_attachment->views[layer].last_subpass;
-
-      const bool needs_depth_load =
-         v3dv_cmd_buffer_check_needs_load(state,
-                                          ds_aspects & VK_IMAGE_ASPECT_DEPTH_BIT,
-                                          ds_first_subpass,
-                                          ds_attachment->desc.loadOp,
-                                          ds_last_subpass,
-                                          ds_attachment->desc.storeOp);
-
-      const bool needs_stencil_load =
-         v3dv_cmd_buffer_check_needs_load(state,
-                                          ds_aspects & VK_IMAGE_ASPECT_STENCIL_BIT,
-                                          ds_first_subpass,
-                                          ds_attachment->desc.stencilLoadOp,
-                                          ds_last_subpass,
-                                          ds_attachment->desc.stencilStoreOp);
-
-      if (needs_depth_load || needs_stencil_load) {
-         struct v3dv_image_view *iview =
-            state->attachments[ds_attachment_idx].image_view;
-         /* From the Vulkan spec:
-          *
-          *   "When an image view of a depth/stencil image is used as a
-          *   depth/stencil framebuffer attachment, the aspectMask is ignored
-          *   and both depth and stencil image subresources are used."
-          *
-          * So we ignore the aspects from the subresource range of the image
-          * view for the depth/stencil attachment, but we still need to restrict
-          * the to aspects compatible with the render pass and the image.
-          */
-         const uint32_t zs_buffer =
-            v3dv_zs_buffer(needs_depth_load, needs_stencil_load);
-         cmd_buffer_render_pass_emit_load(cmd_buffer, cl,
-                                          iview, layer, zs_buffer);
-      }
+   bool needs_depth_load = load_mask & V3DV_SUBPASS_DEPTH_BUFFER_BIT;
+   bool needs_stencil_load = load_mask & V3DV_SUBPASS_STENCIL_BUFFER_BIT;
+   if (needs_depth_load || needs_stencil_load) {
+      struct v3dv_image_view *iview =
+         state->attachments[subpass->ds_attachment].image_view;
+      const uint32_t zs_buffer =
+         v3dv_zs_buffer(needs_depth_load, needs_stencil_load);
+      cmd_buffer_render_pass_emit_load(cmd_buffer, cl, iview, layer, zs_buffer);
    }
 
    cl_emit(cl, END_OF_LOADS, end);

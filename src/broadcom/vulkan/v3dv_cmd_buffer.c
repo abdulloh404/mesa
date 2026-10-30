@@ -3474,18 +3474,6 @@ v3dv_cmd_buffer_emit_pipeline_barrier(struct v3dv_cmd_buffer *cmd_buffer,
 
    struct v3dv_barrier_state state = { 0 };
    for (uint32_t i = 0; i < imageBarrierCount; i++) {
-      /* We can safely skip barriers for image layout transitions from UNDEFINED
-       * layout.
-       *
-       * Notice that KHR_synchronization2 allows to specify barriers that don't
-       * involve a layout transition by making oldLayout and newLayout the same,
-       * including UNDEFINED.
-       */
-      if (pImageBarriers[i].oldLayout == VK_IMAGE_LAYOUT_UNDEFINED &&
-          pImageBarriers[i].oldLayout != pImageBarriers[i].newLayout) {
-         continue;
-      }
-
       handle_barrier(pImageBarriers[i].srcStageMask,
                      pImageBarriers[i].srcAccessMask,
                      pImageBarriers[i].dstStageMask,
