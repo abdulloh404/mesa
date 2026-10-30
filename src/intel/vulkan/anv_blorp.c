@@ -2388,7 +2388,7 @@ void anv_CmdClearAttachments(
 
    anv_blorp_batch_finish(&batch);
 
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
+   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_DRAW;
 }
 
 static void
