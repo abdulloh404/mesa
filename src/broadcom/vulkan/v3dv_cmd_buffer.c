@@ -29,6 +29,7 @@
 #include "v3dv_pass.h"
 #include "v3dv_version_dispatch.h"
 #include "vk_format.h"
+#include "vk_synchronization.h"
 #include "util/perf/cpu_trace.h"
 #include "util/u_pack_color.h"
 #include "vk_common_entrypoints.h"
@@ -3340,23 +3341,65 @@ handle_barrier(VkPipelineStageFlags2 srcStageMask, VkAccessFlags2 srcAccessMask,
 }
 
 static bool
-is_tlb_color_input_barrier_scope(const VkPipelineStageFlags2 srcStageMask,
-                                 const VkAccessFlags2 srcAccessMask,
-                                 const VkPipelineStageFlags2 dstStageMask,
-                                 const VkAccessFlags2 dstAccessMask)
+is_tlb_input_barrier_scope(const struct v3dv_subpass *subpass,
+                           VkPipelineStageFlags2 srcStageMask,
+                           VkAccessFlags2 srcAccessMask,
+                           VkPipelineStageFlags2 dstStageMask,
+                           VkAccessFlags2 dstAccessMask)
 {
-   return !(srcStageMask & ~VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT) &&
-          !(srcAccessMask & ~VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT) &&
-          !(dstStageMask & ~VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) &&
-          !(dstAccessMask & ~VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT);
+   const VkPipelineStageFlags2 colorStages =
+      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+   const VkPipelineStageFlags2 dsStages =
+      VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+      VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+   const VkPipelineStageFlags2 allowedStages =
+      colorStages | dsStages | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+   const VkAccessFlags2 allowedAccess =
+      VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+      VK_ACCESS_2_COLOR_ATTACHMENT_READ_NONCOHERENT_BIT_EXT |
+      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+      VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT;
+
+   srcStageMask = vk_expand_src_stage_flags2(srcStageMask);
+   dstStageMask = vk_expand_dst_stage_flags2(dstStageMask);
+   if ((srcStageMask | dstStageMask) & ~allowedStages)
+      return false;
+
+   /* Early D/S updates can run ahead of earlier fragment shader TLB reads
+    * and color writes, even when those accesses use the pixel scoreboard.
+    */
+   if ((dstStageMask & dsStages) &&
+       (srcStageMask & (colorStages | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT))) {
+      return false;
+   }
+
+   if ((srcStageMask & VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) &&
+       !subpass->is_tlb_color_memory_barrier_safe) {
+      return false;
+   }
+
+   if (srcAccessMask & VK_ACCESS_2_MEMORY_READ_BIT)
+      srcAccessMask |= vk_read_access2_for_pipeline_stage_flags2(srcStageMask);
+   if (srcAccessMask & VK_ACCESS_2_MEMORY_WRITE_BIT)
+      srcAccessMask |= vk_write_access2_for_pipeline_stage_flags2(srcStageMask);
+   if (dstAccessMask & VK_ACCESS_2_MEMORY_READ_BIT)
+      dstAccessMask |= vk_read_access2_for_pipeline_stage_flags2(dstStageMask);
+   if (dstAccessMask & VK_ACCESS_2_MEMORY_WRITE_BIT)
+      dstAccessMask |= vk_write_access2_for_pipeline_stage_flags2(dstStageMask);
+
+   const VkAccessFlags2 memoryAccess =
+      VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+   return !((srcAccessMask | dstAccessMask) & ~(allowedAccess | memoryAccess));
 }
 
 /* In Vulkan, vkCmdPipelineBarrier inside a render pass is only allowed
  * for subpass self-dependencies.
  */
 static bool
-is_tlb_color_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
-                           const VkDependencyInfo *info)
+is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
+                     const VkDependencyInfo *info)
 {
    const struct v3dv_cmd_buffer_state *state = &cmd_buffer->state;
    if (!state->pass || !state->job)
@@ -3367,35 +3410,30 @@ is_tlb_color_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
 
    const struct v3dv_subpass *subpass =
       &state->pass->subpasses[state->subpass_idx];
-   if (!subpass->has_tlb_color_input_self_dependency)
-      return false;
-
    if (info->memoryBarrierCount == 0 &&
        info->imageMemoryBarrierCount == 0){
       return false;
    }
 
-   /* A memoryBarrier covers all accesses in its source and destination scopes.
-    * Fallback unless the subpass memory barrier safe bit is set,
-    * indicating that the covered attachment access can use TLB path.
-    */
-   if (info->memoryBarrierCount > 0 &&
-       !subpass->is_tlb_color_memory_barrier_safe){
-      return false;
-   }
-
-   for (uint32_t i=0; i< info->memoryBarrierCount; i++) {
+   for (uint32_t i = 0; i < info->memoryBarrierCount; i++) {
       const VkMemoryBarrier2 *barrier = &info->pMemoryBarriers[i];
+      /* A memory barrier covers all input attachments in its access scopes. */
+      if (((barrier->srcStageMask | barrier->dstStageMask) &
+           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) &&
+          !subpass->is_tlb_color_memory_barrier_safe) {
+         return false;
+      }
       /* VK_KHR_maintainance8 can extent the access scope with pNext chain.
        * Fall back for pNext chains.
        */
       if (barrier->pNext != NULL)
          return false;
 
-      if (!is_tlb_color_input_barrier_scope(barrier->srcStageMask,
-                                            barrier->srcAccessMask,
-                                            barrier->dstStageMask,
-                                            barrier->dstAccessMask)){
+      if (!is_tlb_input_barrier_scope(subpass,
+                                      barrier->srcStageMask,
+                                      barrier->srcAccessMask,
+                                      barrier->dstStageMask,
+                                      barrier->dstAccessMask)) {
          return false;
       }
    }
@@ -3418,19 +3456,22 @@ is_tlb_color_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
       if (barrier->subresourceRange.aspectMask != VK_IMAGE_ASPECT_COLOR_BIT)
          return false;
 
-      if (!is_tlb_color_input_barrier_scope(barrier->srcStageMask,
-                                            barrier->srcAccessMask,
-                                            barrier->dstStageMask,
-                                            barrier->dstAccessMask)) {
+      if (barrier->dstStageMask & VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) {
+         if (!subpass->has_tlb_color_input_self_dependency) {
+            return false;
+         }
+      }
+
+      if (!is_tlb_input_barrier_scope(subpass,
+                                      barrier->srcStageMask,
+                                      barrier->srcAccessMask,
+                                      barrier->dstStageMask,
+                                      barrier->dstAccessMask)) {
          return false;
       }
    }
-   /* If a barrier's scope is limited to color-write to input-reads,
-    * it must target an attachment used as both an input and a color
-    * attachment. The self-dependency is framebuffer-local, and the
-    * input read has already been lowered in the compiler to emit a
-    * TLB load from the corresponding RT, so there is no need to
-    * flush current job.
+   /* These framebuffer-local dependencies are satisfied by ordered attachment
+    * accesses and TLB input reads, so there is no need to flush the current job.
     */
    return true;
 }
@@ -3448,11 +3489,10 @@ v3dv_cmd_buffer_emit_pipeline_barrier(struct v3dv_cmd_buffer *cmd_buffer,
    uint32_t memoryBarrierCount = info->memoryBarrierCount;
    const VkMemoryBarrier2 *pMemoryBarriers = info->pMemoryBarriers;
 
-   /* We can ignore barriers for color TLB subpass self-dependencies.
-    * In these cases we compiled the shader to emit a TLB read and we
-    * don't need to flush the current job for that.
+   /* Attachment ordering and TLB input reads can satisfy framebuffer-local
+    * barriers without flushing the current job.
     */
-   if (is_tlb_color_input_barrier(cmd_buffer, info))
+   if (is_tlb_input_barrier(cmd_buffer, info))
       return;
 
    struct v3dv_barrier_state state = { 0 };
