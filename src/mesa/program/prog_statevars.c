@@ -954,8 +954,7 @@ _mesa_program_state_flags(const gl_state_index16 state[STATE_LENGTH])
 /* The _NEW_* flags that change the value of a state var, for keeping its
  * value in a gl_state_cache until one of them is set; 0 if it has to be
  * fetched on every upload. That is the case for state vars whose value
- * depends on more than the state behind _mesa_program_state_flags(), like
- * derived lighting values, which also change with _NEW_MODELVIEW.
+ * depends on more than the state behind _mesa_program_state_flags().
  */
 static GLbitfield
 state_var_cache_flags(const gl_state_index16 state[STATE_LENGTH])
@@ -977,10 +976,33 @@ state_var_cache_flags(const gl_state_index16 state[STATE_LENGTH])
    case STATE_TEXTURE_MATRIX_INVERSE:
    case STATE_TEXTURE_MATRIX_TRANSPOSE:
    case STATE_TEXTURE_MATRIX_INVTRANS:
+   case STATE_MATERIAL:
+   case STATE_LIGHTPROD:
+   case STATE_LIGHTPROD_ARRAY_FRONT:
+   case STATE_LIGHTPROD_ARRAY_BACK:
+   case STATE_LIGHTPROD_ARRAY_TWOSIDE:
+   case STATE_LIGHTMODEL_SCENECOLOR:
    case STATE_LIGHT:
    case STATE_LIGHT_ARRAY:
+   case STATE_LIGHT_ATTENUATION_ARRAY:
+   case STATE_LIGHTMODEL_AMBIENT:
    case STATE_CLIPPLANE:
       return _mesa_program_state_flags(state);
+
+   /* Computed by _mesa_update_tnl_spaces(), which reruns when the modelview
+    * matrix or the eye space settings change, so their values change with
+    * those too. _mesa_program_state_flags() leaves that out, and adding them
+    * there would make programs upload their state vars more often.
+    */
+   case STATE_LIGHT_SPOT_DIR_NORMALIZED:
+   case STATE_LIGHT_POSITION:
+   case STATE_LIGHT_POSITION_ARRAY:
+   case STATE_LIGHT_POSITION_NORMALIZED:
+   case STATE_LIGHT_POSITION_NORMALIZED_ARRAY:
+   case STATE_LIGHT_HALF_VECTOR:
+   case STATE_NORMAL_SCALE_EYESPACE:
+   case STATE_NORMAL_SCALE:
+      return _mesa_program_state_flags(state) | _NEW_MODELVIEW | _NEW_TNL_SPACES;
    default:
       return 0;
    }
