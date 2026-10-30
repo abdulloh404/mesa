@@ -124,6 +124,39 @@ struct gl_program_parameter
 
 
 /**
+ * The state var values that one context last fetched for a parameter list,
+ * so that uploading them again only has to fetch the ones whose state
+ * changed. Each context needs its own copy, because the state vars are
+ * computed from the state of the context that uploads them, and programs
+ * can be used by several contexts. See _mesa_upload_state_parameters().
+ */
+struct gl_state_cache
+{
+   /** gl_context::UniqueId of the context using this cache, 0 if unclaimed */
+   uint64_t OwnerId;
+
+   /**
+    * gl_context::StateUpdateCount at the last upload by the owner, 0 if
+    * there was none yet. State flags with a higher count were set since.
+    */
+   uint64_t UpdateCount;
+
+   /** The values of all parameters, laid out like ParameterValues. */
+   gl_constant_value *Values;
+
+   /**
+    * For each state var, the _NEW_* flags that make its value change, or 0
+    * if it must be fetched on every upload (or is a constant). Allocated
+    * together with Values, right after it.
+    */
+   GLbitfield *Flags;
+
+   GLbitfield AllFlags;    /**< union of Flags */
+   bool FetchAlways;       /**< some state var has no Flags */
+};
+
+
+/**
  * List of gl_program_parameter instances.
  */
 struct gl_program_parameter_list
@@ -146,6 +179,13 @@ struct gl_program_parameter_list
    int UniformBytes;
    int FirstStateVarIndex;
    int LastStateVarIndex;
+
+   /**
+    * State var cache of the first context that uploaded the state vars.
+    * Not kept in ParameterValues, which is overwritten with the state vars
+    * of every context that uploads them.
+    */
+   struct gl_state_cache StateCache;
 };
 
 
@@ -157,6 +197,9 @@ _mesa_new_parameter_list_sized(unsigned size);
 
 extern void
 _mesa_free_parameter_list(struct gl_program_parameter_list *paramList);
+
+extern void
+_mesa_reset_state_cache(struct gl_program_parameter_list *paramList);
 
 extern void
 _mesa_reserve_parameter_storage(struct gl_program_parameter_list *paramList,

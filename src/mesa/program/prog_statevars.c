@@ -41,6 +41,8 @@
 #include "prog_parameter.h"
 #include "main/samplerobj.h"
 #include "main/framebuffer.h"
+#include "util/bitscan.h"
+#include "util/u_atomic.h"
 
 
 #define ONE_DIV_SQRT_LN2 (1.201122408786449815)
@@ -947,6 +949,41 @@ _mesa_program_state_flags(const gl_state_index16 state[STATE_LENGTH])
    }
 }
 
+/* The _NEW_* flags that change the value of a state var, for keeping its
+ * value in a gl_state_cache until one of them is set; 0 if it has to be
+ * fetched on every upload. That is the case for state vars whose value
+ * depends on more than the state behind _mesa_program_state_flags(), like
+ * derived lighting values, which also change with _NEW_MODELVIEW.
+ */
+static GLbitfield
+state_var_cache_flags(const gl_state_index16 state[STATE_LENGTH])
+{
+   switch (state[0]) {
+   case STATE_MODELVIEW_MATRIX:
+   case STATE_MODELVIEW_MATRIX_INVERSE:
+   case STATE_MODELVIEW_MATRIX_TRANSPOSE:
+   case STATE_MODELVIEW_MATRIX_INVTRANS:
+   case STATE_PROJECTION_MATRIX:
+   case STATE_PROJECTION_MATRIX_INVERSE:
+   case STATE_PROJECTION_MATRIX_TRANSPOSE:
+   case STATE_PROJECTION_MATRIX_INVTRANS:
+   case STATE_MVP_MATRIX:
+   case STATE_MVP_MATRIX_INVERSE:
+   case STATE_MVP_MATRIX_TRANSPOSE:
+   case STATE_MVP_MATRIX_INVTRANS:
+   case STATE_TEXTURE_MATRIX:
+   case STATE_TEXTURE_MATRIX_INVERSE:
+   case STATE_TEXTURE_MATRIX_TRANSPOSE:
+   case STATE_TEXTURE_MATRIX_INVTRANS:
+   case STATE_LIGHT:
+   case STATE_LIGHT_ARRAY:
+   case STATE_CLIPPLANE:
+      return _mesa_program_state_flags(state);
+   default:
+      return 0;
+   }
+}
+
 
 static void
 append(char *dst, const char *src)
@@ -1400,18 +1437,137 @@ _mesa_load_state_parameters(struct gl_context *ctx,
    }
 }
 
+/* Set up a newly claimed cache: allocate it and work out which state flags
+ * each state var depends on. The values are fetched by the first upload.
+ */
+static void
+init_state_cache(struct gl_program_parameter_list *paramList,
+                 struct gl_state_cache *cache)
+{
+   int first = paramList->FirstStateVarIndex;
+
+   /* fetch_state writes whole vec4s, so leave room for a partial last one */
+   unsigned num_values = paramList->NumParameterValues + 4;
+   unsigned num_vars = paramList->LastStateVarIndex - first + 1;
+   cache->Values = calloc(num_values + num_vars, sizeof(gl_constant_value));
+   if (!cache->Values)
+      return;
+   cache->Flags = (GLbitfield *)(cache->Values + num_values);
+
+   for (unsigned i = first; i < paramList->NumParameters; i++) {
+      const struct gl_program_parameter *p = &paramList->Parameters[i];
+
+      /* ARB programs can have constants after state vars, never uniforms */
+      if (p->Type != PROGRAM_STATE_VAR) {
+         assert(p->Type == PROGRAM_CONSTANT);
+         memcpy(cache->Values + p->ValueOffset,
+                paramList->ParameterValues + p->ValueOffset,
+                p->Size * sizeof(gl_constant_value));
+         continue;
+      }
+
+      const gl_state_index16 *state = p->StateIndexes;
+      GLbitfield flags = state_var_cache_flags(state);
+
+      cache->Flags[i - first] = flags;
+      cache->AllFlags |= flags;
+      cache->FetchAlways |= !flags;
+   }
+}
+
+/* Return this context's state cache, claiming it if no context has yet, or
+ * NULL if another context has it (or there is no memory), in which case all
+ * state vars are fetched on every upload.
+ */
+static struct gl_state_cache *
+get_state_cache(struct gl_context *ctx,
+                struct gl_program_parameter_list *paramList)
+{
+   struct gl_state_cache *cache = &paramList->StateCache;
+   uint64_t owner = p_atomic_read(&cache->OwnerId);
+
+   if (owner == ctx->UniqueId)
+      return cache->Values ? cache : NULL;
+
+   if (!owner && p_atomic_cmpxchg(&cache->OwnerId, 0, ctx->UniqueId) == 0) {
+      init_state_cache(paramList, cache);
+      return cache->Values ? cache : NULL;
+   }
+
+   return NULL;
+}
+
+/* Write the values of the state vars to dst, laid out like
+ * paramList->ParameterValues.
+ *
+ * Fetching a state var can mean computing a matrix product or inverse, and
+ * apps that draw a lot with built-in uniforms did it for every state var on
+ * every draw, which was most of the frontend cost. Instead, this keeps the
+ * fetched values in a gl_state_cache of the context, and refetches only the
+ * state vars that depend on a state flag set since that context's last
+ * upload, found with gl_context::StateFlagUpdateCounts. The rest of the
+ * cost is a copy of the values.
+ */
 void
 _mesa_upload_state_parameters(struct gl_context *ctx,
                               struct gl_program_parameter_list *paramList,
                               uint32_t *dst)
 {
+   int first = paramList->FirstStateVarIndex;
    int last = paramList->LastStateVarIndex;
+   struct gl_state_cache *cache = get_state_cache(ctx, paramList);
 
-   for (int i = paramList->FirstStateVarIndex; i <= last; i++) {
-      unsigned pvo = paramList->Parameters[i].ValueOffset;
-      fetch_state(ctx, paramList->Parameters[i].StateIndexes,
-                  (gl_constant_value*)(dst + pvo));
+   if (!cache) {
+      for (int i = first; i <= last; i++) {
+         unsigned pvo = paramList->Parameters[i].ValueOffset;
+         fetch_state(ctx, paramList->Parameters[i].StateIndexes,
+                     (gl_constant_value*)(dst + pvo));
+      }
+      return;
    }
+
+   /* the state flags set since the last upload; all of them if there is
+    * none, as the cache is empty
+    */
+   GLbitfield changed = 0;
+   if (!cache->UpdateCount) {
+      changed = ~0u;
+   } else if (cache->UpdateCount != ctx->StateUpdateCount) {
+      u_foreach_bit(i, cache->AllFlags) {
+         if (ctx->StateFlagUpdateCounts[i] > cache->UpdateCount)
+            changed |= BITFIELD_BIT(i);
+      }
+   }
+
+   /* only fetch the state vars that may have changed */
+   for (int i = first; i <= last && (changed || cache->FetchAlways); i++) {
+      GLbitfield flags = cache->Flags[i - first];
+      if (flags && !(flags & changed))
+         continue;
+
+      gl_constant_value *value = cache->Values + paramList->Parameters[i].ValueOffset;
+
+      /* fetch_state writes whole vec4s, which can overwrite the start of the
+       * next state var; keep its cached values, since it may be skipped
+       */
+      unsigned size = paramList->Parameters[i].Size;
+      unsigned tail = align(size, 4) - size;
+      gl_constant_value saved[3];
+      for (unsigned j = 0; j < tail; j++)
+         saved[j] = value[size + j];
+      fetch_state(ctx, paramList->Parameters[i].StateIndexes, value);
+      for (unsigned j = 0; j < tail; j++)
+         value[size + j] = saved[j];
+   }
+
+   cache->UpdateCount = ctx->StateUpdateCount;
+
+   /* the state vars are contiguous, and the cache has the constants that
+    * may follow them (see init_state_cache)
+    */
+   unsigned start = paramList->Parameters[first].ValueOffset;
+   memcpy(dst + start, cache->Values + start,
+          (paramList->NumParameterValues - start) * sizeof(gl_constant_value));
 }
 
 /* Merge consecutive state vars into one for the state vars that allow
@@ -1739,5 +1895,6 @@ _mesa_optimize_state_parameters(struct gl_constants *consts,
       }
    }
 
+   _mesa_reset_state_cache(list);
    _mesa_recompute_parameter_bounds(list);
 }

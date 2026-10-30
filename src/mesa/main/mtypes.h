@@ -3590,6 +3590,14 @@ struct gl_context
    GLbitfield NewState;      /**< bitwise-or of _NEW_* flags */
 
    /**
+    * Id of this context from a global counter, so no two contexts that are
+    * or were ever created in this process share one. Unlike the address of
+    * the context, it is never reused after the context is destroyed, so it
+    * can safely be stored to remember which context did something.
+    */
+   uint64_t UniqueId;
+
+   /**
     * Counts the state updates of this context that set any _NEW_* flag
     * (see _mesa_update_state_locked()).
     */

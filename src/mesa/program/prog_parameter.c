@@ -180,7 +180,16 @@ _mesa_free_parameter_list(struct gl_program_parameter_list *paramList)
    }
    free(paramList->Parameters);
    align_free(paramList->ParameterValues);
+   _mesa_reset_state_cache(paramList);
    FREE(paramList);
+}
+
+
+void
+_mesa_reset_state_cache(struct gl_program_parameter_list *paramList)
+{
+   free(paramList->StateCache.Values);
+   memset(&paramList->StateCache, 0, sizeof(paramList->StateCache));
 }
 
 
@@ -297,6 +306,7 @@ _mesa_add_parameter(struct gl_program_parameter_list *paramList,
    }
 
    paramList->NumParameters = oldNum + 1;
+   _mesa_reset_state_cache(paramList);
 
    paramList->NumParameterValues = oldValNum + padded_size;
 

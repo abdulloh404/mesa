@@ -77,6 +77,7 @@
 
 
 #include "util/glheader.h"
+#include "util/u_atomic.h"
 #include "util/u_thread.h"
 
 #include "accum.h"
@@ -698,6 +699,9 @@ init_attrib_groups(struct gl_context *ctx)
    ctx->TileRasterOrderIncreasingX = GL_TRUE;
    ctx->TileRasterOrderIncreasingY = GL_TRUE;
    ctx->NewState = _NEW_ALL;
+
+   static uint64_t next_context_id;
+   ctx->UniqueId = p_atomic_inc_return(&next_context_id);
    ST_SET_ALL_STATES(ctx->NewDriverState);
    ctx->ErrorValue = GL_NO_ERROR;
    ctx->ShareGroupReset = false;
