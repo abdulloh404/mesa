@@ -3588,6 +3588,23 @@ struct gl_context
 
    GLenum16 RenderMode;      /**< either GL_RENDER, GL_SELECT, GL_FEEDBACK */
    GLbitfield NewState;      /**< bitwise-or of _NEW_* flags */
+
+   /**
+    * Counts the state updates of this context that set any _NEW_* flag
+    * (see _mesa_update_state_locked()).
+    */
+   uint64_t StateUpdateCount;
+
+   /**
+    * For each _NEW_* flag (indexed by bit position), the value of
+    * StateUpdateCount at the last state update that set the flag. NewState
+    * is cleared by every update, so it can't tell what changed since an
+    * earlier update. Comparing these with the StateUpdateCount stored with
+    * some cached state tells which flags were set after it was cached; see
+    * _mesa_upload_state_parameters().
+    */
+   uint64_t StateFlagUpdateCounts[32];
+
    GLbitfield PopAttribState; /**< Updated state since glPushAttrib */
    st_state_bitset NewDriverState;  /**< bitwise-or of flags from DriverFlags */
 

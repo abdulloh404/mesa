@@ -33,6 +33,7 @@
 
 #include "util/glheader.h"
 #include "mtypes.h"
+#include "util/bitscan.h"
 #include "arrayobj.h"
 #include "context.h"
 #include "debug.h"
@@ -539,6 +540,24 @@ update_fixed_func_program_usage(struct gl_context *ctx)
 }
 
 
+/* Clear the _NEW_* flags that a state update has handled, and remember when
+ * they were set (see gl_context::StateFlagUpdateCounts), so
+ * _mesa_upload_state_parameters() can tell which state vars changed since
+ * it last ran. Costs one increment per update plus one store per flag.
+ */
+static void
+mark_state_updated(struct gl_context *ctx, GLbitfield new_state)
+{
+   ctx->NewState &= ~new_state;
+   if (!new_state)
+      return;
+
+   uint64_t count = ++ctx->StateUpdateCount;
+   u_foreach_bit(i, new_state)
+      ctx->StateFlagUpdateCounts[i] = count;
+}
+
+
 /**
  * Compute derived GL state.
  * If __struct gl_contextRec::NewState is non-zero then this function \b must
@@ -647,7 +666,7 @@ _mesa_update_state_locked( struct gl_context *ctx )
     * active modules (such as swrast_setup, swrast, tnl, etc).
     */
    st_invalidate_state(ctx);
-   ctx->NewState = 0;
+   mark_state_updated(ctx, ctx->NewState | new_state);
 }
 
 
@@ -675,7 +694,7 @@ _mesa_update_clear_state( struct gl_context *ctx )
       _mesa_update_framebuffer(ctx, ctx->ReadBuffer, ctx->DrawBuffer);
 
       st_invalidate_buffers(st_context(ctx));
-      ctx->NewState &= ~_NEW_BUFFERS;
+      mark_state_updated(ctx, _NEW_BUFFERS);
    }
 }
 
