@@ -1121,6 +1121,32 @@ lower_subgroups_instr(nir_builder *b, nir_instr *instr, void *_options)
    const nir_lower_subgroups_options *options = _options;
 
    nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+
+   if (options->lower_boolean_shuffle) {
+      /* Turn shuffle(b2i32(x)) into b2i32(shuffle(x)) first */
+      switch (intrin->intrinsic) {
+      case nir_intrinsic_shuffle:
+      case nir_intrinsic_shuffle_xor:
+      case nir_intrinsic_shuffle_up:
+      case nir_intrinsic_shuffle_down:
+      case nir_intrinsic_read_invocation:
+      case nir_intrinsic_rotate:
+         nir_alu_instr *alu = nir_src_as_alu(intrin->src[0]);
+         if (alu && alu->op == nir_op_b2i32) {
+            nir_def *val = nir_mov_alu(b, alu->src[0],
+                                       alu->src[0].src.ssa->num_components);
+            intrin = nir_instr_as_intrinsic(nir_instr_clone(b->shader, instr));
+            intrin->src[0] = nir_src_for_ssa(val);
+            intrin->def.bit_size = val->bit_size;
+            nir_builder_instr_insert(b, &intrin->instr);
+            return nir_b2i32(b, &intrin->def);
+         }
+         break;
+      default:
+         break;
+      }
+   }
+
    switch (intrin->intrinsic) {
    case nir_intrinsic_vote_any:
    case nir_intrinsic_vote_all:
