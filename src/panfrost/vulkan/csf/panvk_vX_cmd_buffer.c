@@ -211,9 +211,6 @@ finish_queries(struct panvk_cmd_buffer *cmdbuf)
    struct panvk_cs_deps deps = {0};
    deps.dst[signal_queue].wait_subqueue_mask =
       BITFIELD_MASK(PANVK_SUBQUEUE_COUNT) & ~BITFIELD_BIT(signal_queue);
-   deps.dst[signal_queue].conditional = true;
-   deps.dst[signal_queue].cond_value = next;
-   deps.dst[signal_queue].cond = MALI_CS_CONDITION_NEQUAL;
    /* Wait for DEFERRED_SYNC in addition to LS so that we don't overtake the
     * deferred SYNC_ADDs added after frag jobs. */
    u_foreach_bit(i, deps.dst[signal_queue].wait_subqueue_mask)
@@ -647,16 +644,7 @@ emit_barrier_csf(struct panvk_cmd_buffer *cmdbuf, struct panvk_cs_deps deps)
    for (uint32_t i = 0; i < PANVK_SUBQUEUE_COUNT; i++) {
       struct cs_builder *b = panvk_get_cs_builder(cmdbuf, i);
       struct cs_index tmp_regs = cs_scratch_reg_tuple(b, 0, 4);
-
-      if (deps.dst[i].conditional) {
-         assert(deps.dst[i].cond_value.reg >= tmp_regs.reg + tmp_regs.size ||
-                deps.dst[i].cond_value.reg + deps.dst[i].cond_value.size <=
-                   tmp_regs.reg);
-         cs_if(b, deps.dst[i].cond, deps.dst[i].cond_value)
-            emit_barrier_insert_waits(b, cmdbuf, &deps, i, tmp_regs);
-      } else {
-         emit_barrier_insert_waits(b, cmdbuf, &deps, i, tmp_regs);
-      }
+      emit_barrier_insert_waits(b, cmdbuf, &deps, i, tmp_regs);
    }
 
    u_foreach_bit(i, utrace_subqueue_mask) {
