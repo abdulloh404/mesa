@@ -827,7 +827,7 @@ ir3_finalize_nir(struct ir3_compiler *compiler,
 
    OPT(s, ir3_nir_lower_image_processing);
 
-   if (compiler->gen >= 6) {
+   if (compiler->gen >= 5) {
       OPT(s, ir3_nir_lower_shader_clock, compiler);
    }
 
