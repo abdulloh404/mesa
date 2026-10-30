@@ -3341,8 +3341,7 @@ handle_barrier(VkPipelineStageFlags2 srcStageMask, VkAccessFlags2 srcAccessMask,
 }
 
 static bool
-is_tlb_input_barrier_scope(const struct v3dv_subpass *subpass,
-                           VkPipelineStageFlags2 srcStageMask,
+is_tlb_input_barrier_scope(VkPipelineStageFlags2 srcStageMask,
                            VkAccessFlags2 srcAccessMask,
                            VkPipelineStageFlags2 dstStageMask,
                            VkAccessFlags2 dstAccessMask)
@@ -3372,11 +3371,6 @@ is_tlb_input_barrier_scope(const struct v3dv_subpass *subpass,
     */
    if ((dstStageMask & dsStages) &&
        (srcStageMask & (colorStages | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT))) {
-      return false;
-   }
-
-   if ((srcStageMask & VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) &&
-       !subpass->is_tlb_color_memory_barrier_safe) {
       return false;
    }
 
@@ -3429,8 +3423,7 @@ is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
       if (barrier->pNext != NULL)
          return false;
 
-      if (!is_tlb_input_barrier_scope(subpass,
-                                      barrier->srcStageMask,
+      if (!is_tlb_input_barrier_scope(barrier->srcStageMask,
                                       barrier->srcAccessMask,
                                       barrier->dstStageMask,
                                       barrier->dstAccessMask)) {
@@ -3456,14 +3449,7 @@ is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
       if (barrier->subresourceRange.aspectMask != VK_IMAGE_ASPECT_COLOR_BIT)
          return false;
 
-      if (barrier->dstStageMask & VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) {
-         if (!subpass->has_tlb_color_input_self_dependency) {
-            return false;
-         }
-      }
-
-      if (!is_tlb_input_barrier_scope(subpass,
-                                      barrier->srcStageMask,
+      if (!is_tlb_input_barrier_scope(barrier->srcStageMask,
                                       barrier->srcAccessMask,
                                       barrier->dstStageMask,
                                       barrier->dstAccessMask)) {
