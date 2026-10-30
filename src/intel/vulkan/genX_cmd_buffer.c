@@ -4508,6 +4508,15 @@ genX(CmdExecuteCommands)(
       container->state.queries.clear_bits = 0;
       container->state.queries.clear_stages = 0;
    }
+   if (container->state.transfer.pipe_bits) {
+      anv_add_pending_pipe_bits(container,
+                                container->state.transfer.stages,
+                                VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                container->state.transfer.pipe_bits,
+                                "transfer flush prior to secondary buffer");
+      container->state.transfer.pipe_bits = 0;
+      container->state.transfer.stages = 0;
+   }
 
    /* Indirect/conditional/xfb loading in secondary might need a CS stall here */
    if (container->state.mi_indirect_data_needs_cs_stall ||
@@ -4691,6 +4700,9 @@ genX(CmdExecuteCommands)(
 
       container->state.rt.trace_rays_active |=
          secondary->state.rt.trace_rays_active;
+
+      container->state.transfer.stages |= secondary->state.transfer.stages;
+      container->state.transfer.pipe_bits |= secondary->state.transfer.pipe_bits;
 
       /* For each GFX instruction emitted in the secondary, mark it dirty in
        * the container, so it's reemited. Even though Vulkan spec says that

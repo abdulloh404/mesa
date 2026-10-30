@@ -2557,17 +2557,29 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
 
    genX(emit_simple_shader_dispatch)(&state, query_count, push_data_state);
 
-   /* The query copy result shader is writing using the dataport, flush
-    * HDC/Data cache.
-    */
-   cmd_buffer->state.queries.copy_stages |=
+   const VkPipelineStageFlags2 copy_stage =
       copy_kernel->stage == MESA_SHADER_COMPUTE ?
       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT :
       VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+
    cmd_buffer->state.queries.copy_bits |=
       ANV_DEVINFO_HAS_COHERENT_L3_CS(cmd_buffer->device->info) ?
       ANV_PIPE_HDC_PIPELINE_FLUSH_BIT :
       ANV_PIPE_DATA_CACHE_FLUSH_BIT;
+   cmd_buffer->state.queries.copy_stages |= copy_stage;
+
+   /* The query copy result shader is writing using the dataport, flush
+    * HDC/Data cache depending on the generation. Also stall at pixel
+    * scoreboard in case we're doing the copy with a fragment shader.
+    */
+   enum anv_pipe_bits bits =
+      GFX_VERx10 >= 125 ? (ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
+                           ANV_PIPE_HDC_PIPELINE_FLUSH_BIT) :
+      GFX_VERx10 >= 120 ? ANV_PIPE_HDC_PIPELINE_FLUSH_BIT :
+      ANV_PIPE_DATA_CACHE_FLUSH_BIT;
+
+   cmd_buffer->state.transfer.pipe_bits |= bits;
+   cmd_buffer->state.transfer.stages |= copy_stage;
 
    trace_intel_end_query_copy_shader(&cmd_buffer->trace, query_count);
 }

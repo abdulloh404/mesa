@@ -4831,6 +4831,21 @@ struct anv_cmd_state {
       VkPipelineStageFlags2                     copy_stages;
    } queries;
 
+   struct {
+      /**
+       * Flushes needed to be emitted if a pipeline barrier is emitted with
+       * srcAccessMask including VK_ACCESS_TRANSFER_WRITE_BIT.
+       */
+      enum anv_pipe_bits                        pipe_bits;
+
+      /**
+       * Stages involved in the transfer operations (either
+       * VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT or
+       * VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT).
+       */
+      VkPipelineStageFlags2                     stages;
+   } transfer;
+
    /**
     * Tracks whether MI commands accessing indirect data need to emit a CS
     * stall before being executed.
