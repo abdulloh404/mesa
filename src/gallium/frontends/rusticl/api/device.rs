@@ -516,11 +516,6 @@ fn get_host_timer(device_id: cl_device_id, host_timestamp: *mut cl_ulong) -> CLR
 
     let device = Device::ref_from_raw(device_id)?;
 
-    if !device.caps.has_timestamp {
-        // CL_INVALID_OPERATION if the platform associated with device does not support device and host timer synchronization
-        return Err(CL_INVALID_OPERATION);
-    }
-
     // Currently the best clock we have for the host_timestamp
     // SAFETY: Caller is responsible for providing a pointer valid for a write
     // of `size_of::<cl_ulong>()`.

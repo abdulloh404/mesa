@@ -116,18 +116,31 @@ impl Profiler for CPUProfiler {
         ctx: &mut QueueContextWithState,
         work: Option<EventSig>,
     ) -> CLResult<()> {
-        self.set_time(EventTimes::Submit, ctx.dev.screen().get_timestamp());
-        let mut query_start =
-            PipeQueryGen::<{ pipe_query_type::PIPE_QUERY_TIMESTAMP }>::new(ctx.ctx)
-                .ok_or(CL_OUT_OF_HOST_MEMORY)?;
-        if let Some(w) = work {
-            w(cl_ctx, ctx)?;
-        }
-        let mut query_end = PipeQueryGen::<{ pipe_query_type::PIPE_QUERY_TIMESTAMP }>::new(ctx.ctx)
-            .ok_or(CL_OUT_OF_HOST_MEMORY)?;
+        let screen = ctx.dev.screen();
+        self.set_time(EventTimes::Submit, screen.get_timestamp());
 
-        self.set_time(EventTimes::Start, query_start.read_blocked());
-        self.set_time(EventTimes::End, query_end.read_blocked());
+        if screen.caps().query_timestamp {
+            let mut query_start =
+                PipeQueryGen::<{ pipe_query_type::PIPE_QUERY_TIMESTAMP }>::new(ctx.ctx)
+                    .ok_or(CL_OUT_OF_HOST_MEMORY)?;
+            if let Some(w) = work {
+                w(cl_ctx, ctx)?;
+            }
+            let mut query_end =
+                PipeQueryGen::<{ pipe_query_type::PIPE_QUERY_TIMESTAMP }>::new(ctx.ctx)
+                    .ok_or(CL_OUT_OF_HOST_MEMORY)?;
+
+            self.set_time(EventTimes::Start, query_start.read_blocked());
+            self.set_time(EventTimes::End, query_end.read_blocked());
+        } else {
+            ctx.ctx.flush().wait();
+            self.set_time(EventTimes::Start, screen.get_timestamp());
+            if let Some(w) = work {
+                w(cl_ctx, ctx)?;
+            }
+            ctx.ctx.flush().wait();
+            self.set_time(EventTimes::End, screen.get_timestamp());
+        }
 
         Ok(())
     }
@@ -275,7 +288,9 @@ impl Event {
         cleanup: Option<CleanupSig>,
     ) -> CLResult<Arc<Event>> {
         let profiler: Box<dyn Profiler> = if queue.is_profiling_enabled() {
-            if queue.device.screen().caps().query_buffer_object {
+            if queue.device.screen().caps().query_buffer_object
+                && queue.device.screen().caps().query_timestamp
+            {
                 Box::new(GPUProfiler::new(queue.device)?)
             } else {
                 Box::new(CPUProfiler::default())

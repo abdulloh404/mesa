@@ -82,7 +82,6 @@ pub struct DeviceCaps {
     pub has_image_unorm_int_2_101010: bool,
     pub has_images: bool,
     pub has_rw_images: bool,
-    pub has_timestamp: bool,
     pub image_2d_size: u32,
     pub max_read_images: u32,
     pub max_write_images: u32,
@@ -91,7 +90,6 @@ pub struct DeviceCaps {
 
 impl DeviceCaps {
     fn new(screen: &PipeScreen, ctx: &PipeContext) -> Self {
-        let cap_timestamp = screen.caps().query_timestamp;
         let timer_resolution = screen.caps().timer_resolution;
 
         let max_write_images = Self::shader_caps(screen).max_shader_images;
@@ -109,11 +107,14 @@ impl DeviceCaps {
 
         Self {
             has_images: has_images,
-            has_timestamp: cap_timestamp && timer_resolution > 0,
             image_2d_size: if has_images { image_2d_size } else { 0 },
             max_read_images: if has_images { max_read_images } else { 0 },
             max_write_images: if has_images { max_write_images } else { 0 },
-            timer_resolution: timer_resolution,
+            timer_resolution: if timer_resolution > 0 {
+                timer_resolution
+            } else {
+                1
+            },
             has_create_fence_fd: ctx.is_create_fence_fd_supported(),
             ..Default::default()
         }
