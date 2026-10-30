@@ -125,6 +125,15 @@ msm_device_get_gpu_timestamp(struct tu_device *dev, uint64_t *ts)
 }
 
 static int
+msm_device_get_gpu_monotonic_timestamp(struct tu_device *dev, uint64_t *ts)
+{
+   /* without the param there is no timestamp offset to match either */
+   if (!tu_drm_get_param(dev->fd, MSM_PARAM_TIMESTAMP_MONOTONIC, ts))
+      return 0;
+   return tu_drm_get_param(dev->fd, MSM_PARAM_TIMESTAMP, ts);
+}
+
+static int
 msm_device_get_suspend_count(struct tu_device *dev, uint64_t *suspend_count)
 {
    int ret = tu_drm_get_param(dev->fd, MSM_PARAM_SUSPENDS, suspend_count);
@@ -1309,6 +1318,7 @@ static const struct tu_knl msm_knl_funcs = {
       .device_init = msm_device_init,
       .device_finish = msm_device_finish,
       .device_get_gpu_timestamp = msm_device_get_gpu_timestamp,
+      .device_get_gpu_monotonic_timestamp = msm_device_get_gpu_monotonic_timestamp,
       .device_get_suspend_count = msm_device_get_suspend_count,
       .device_check_status = msm_device_check_status,
       .submitqueue_new = msm_submitqueue_new,
@@ -1424,6 +1434,9 @@ tu_knl_drm_msm_load(struct tu_instance *instance,
          tu_drm_get_param_or(fd, MSM_PARAM_MACROTILE_MODE, &val, FDL_MACROTILE_INVALID));
 
    device->uche_trap_base = tu_drm_get_param_or(fd, MSM_PARAM_UCHE_TRAP_BASE, &val, UINT64_C(0x1fffffffff000));
+
+   if (!tu_drm_get_param(fd, MSM_PARAM_VDSO_IOVA, &val))
+      device->timestamp_offset_iova = val + offsetof(struct drm_msm_vdso, timestamp_offset);
 
    device->syncobj_type = vk_drm_syncobj_get_type(fd);
 

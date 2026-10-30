@@ -2134,6 +2134,16 @@ tu_CmdWriteTimestamp2(VkCommandBuffer commandBuffer,
 
    cs->reg_to_mem(query_result_iova(pool, query, uint64_t, 0), CP_ALWAYS_ON_COUNTER(CHIP));
 
+   uint64_t offset_iova = cmd->device->physical_device->timestamp_offset_iova;
+   if (offset_iova) {
+      tu_cs_emit_pkt7(cs, CP_MEM_TO_MEM, 7);
+      tu_cs_emit(cs, CP_MEM_TO_MEM_0_WAIT_FOR_MEM_WRITES |
+                     CP_MEM_TO_MEM_0_DOUBLE);
+      tu_cs_emit_qw(cs, query_result_iova(pool, query, uint64_t, 0));
+      tu_cs_emit_qw(cs, query_result_iova(pool, query, uint64_t, 0));
+      tu_cs_emit_qw(cs, offset_iova);
+   }
+
    /* Only flag availability once the entire renderpass is done, similar to
     * the begin/end path.
     */
