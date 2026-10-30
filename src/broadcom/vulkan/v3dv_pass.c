@@ -52,7 +52,6 @@ subpass_setup_tlb_input_attachments(struct v3dv_subpass *subpass)
    memset(subpass->tlb_input_attachment_location, UINT8_MAX,
           sizeof(subpass->tlb_input_attachment_location));
 
-   bool has_input = false;
    bool all_inputs_use_tlb = true;
 
    for (uint32_t input = 0; input < subpass->input_count; input++) {
@@ -60,7 +59,6 @@ subpass_setup_tlb_input_attachments(struct v3dv_subpass *subpass)
       if (attachment == VK_ATTACHMENT_UNUSED)
          continue;
 
-      has_input = true;
       for (uint32_t rt = 0; rt < subpass->color_count; rt++) {
          if (subpass->color_attachments[rt] != attachment)
             continue;
@@ -75,8 +73,7 @@ subpass_setup_tlb_input_attachments(struct v3dv_subpass *subpass)
    /* The memory barrier requires all input attachment read to
     * use the framebuffer-local TLB path.
     */
-   subpass->is_tlb_color_memory_barrier_safe =
-      has_input && all_inputs_use_tlb;
+   subpass->is_tlb_color_memory_barrier_safe = all_inputs_use_tlb;
 }
 
 static void

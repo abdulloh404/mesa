@@ -3412,8 +3412,8 @@ is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
    for (uint32_t i = 0; i < info->memoryBarrierCount; i++) {
       const VkMemoryBarrier2 *barrier = &info->pMemoryBarriers[i];
       /* A memory barrier covers all input attachments in its access scopes. */
-      if (((barrier->srcStageMask | barrier->dstStageMask) &
-           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) &&
+      if (((barrier->srcAccessMask | barrier->dstAccessMask) &
+           VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT) &&
           !subpass->is_tlb_color_memory_barrier_safe) {
          return false;
       }
@@ -3446,8 +3446,18 @@ is_tlb_input_barrier(struct v3dv_cmd_buffer *cmd_buffer,
       if (barrier->srcQueueFamilyIndex != barrier->dstQueueFamilyIndex)
          return false;
 
-      if (barrier->subresourceRange.aspectMask != VK_IMAGE_ASPECT_COLOR_BIT)
+      const VkImageAspectFlags aspects = barrier->subresourceRange.aspectMask;
+      if (aspects & ~(VK_IMAGE_ASPECT_COLOR_BIT |
+                      VK_IMAGE_ASPECT_DEPTH_BIT |
+                      VK_IMAGE_ASPECT_STENCIL_BIT)) {
          return false;
+      }
+
+      if ((aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) &&
+          ((barrier->srcAccessMask | barrier->dstAccessMask) &
+           VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT)) {
+         return false;
+      }
 
       if (!is_tlb_input_barrier_scope(barrier->srcStageMask,
                                       barrier->srcAccessMask,
