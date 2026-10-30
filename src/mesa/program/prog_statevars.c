@@ -43,6 +43,8 @@
 #include "main/framebuffer.h"
 #include "util/bitscan.h"
 #include "util/u_atomic.h"
+#include "util/hash_table.h"
+#include "util/simple_mtx.h"
 
 
 #define ONE_DIV_SQRT_LN2 (1.201122408786449815)
@@ -1437,6 +1439,64 @@ _mesa_load_state_parameters(struct gl_context *ctx,
    }
 }
 
+/* The contexts that exist, by gl_context::UniqueId, so that a gl_state_cache
+ * of a destroyed context can be told from one of a live context and taken
+ * over. Without that, the caches of a program would stay with the first
+ * contexts to upload it, and apps that create many short-lived contexts
+ * (viewperf creates about 15 that upload once each) would leave the context
+ * that does the drawing without one. The lock is only taken when a context
+ * is created or destroyed, or a context searches for a cache to take over.
+ */
+static simple_mtx_t state_cache_mtx = SIMPLE_MTX_INITIALIZER;
+static struct hash_table_u64 *state_cache_contexts;
+static uint64_t state_cache_next_id;
+
+/* Number of context removals, to tell whether a cache owner can have been
+ * destroyed since a search found them all alive (see
+ * gl_program_parameter_list::StateCachesFullAt). Starts at 1, so a
+ * StateCachesFullAt of 0 never matches.
+ */
+static uint32_t state_cache_removals = 1;
+
+uint64_t
+_mesa_add_state_cache_context(void)
+{
+   simple_mtx_lock(&state_cache_mtx);
+   if (!state_cache_contexts)
+      state_cache_contexts = _mesa_hash_table_u64_create(NULL);
+   uint64_t id = ++state_cache_next_id;
+   _mesa_hash_table_u64_insert(state_cache_contexts, id, (void *)1);
+   simple_mtx_unlock(&state_cache_mtx);
+   return id;
+}
+
+void
+_mesa_remove_state_cache_context(uint64_t id)
+{
+   simple_mtx_lock(&state_cache_mtx);
+   if (!state_cache_contexts) {
+      simple_mtx_unlock(&state_cache_mtx);
+      return;
+   }
+   _mesa_hash_table_u64_remove(state_cache_contexts, id);
+   if (!_mesa_hash_table_u64_num_entries(state_cache_contexts)) {
+      _mesa_hash_table_u64_destroy(state_cache_contexts);
+      state_cache_contexts = NULL;
+   }
+   p_atomic_inc(&state_cache_removals);
+   simple_mtx_unlock(&state_cache_mtx);
+}
+
+static bool
+state_cache_context_alive(uint64_t id)
+{
+   simple_mtx_lock(&state_cache_mtx);
+   bool alive = state_cache_contexts &&
+                _mesa_hash_table_u64_search(state_cache_contexts, id);
+   simple_mtx_unlock(&state_cache_mtx);
+   return alive;
+}
+
 /* Set up a newly claimed cache: allocate it and work out which state flags
  * each state var depends on. The values are fetched by the first upload.
  */
@@ -1475,25 +1535,49 @@ init_state_cache(struct gl_program_parameter_list *paramList,
    }
 }
 
-/* Return this context's state cache, claiming it if no context has yet, or
- * NULL if another context has it (or there is no memory), in which case all
- * state vars are fetched on every upload.
+/* Return this context's state cache, claiming a free one or taking over the
+ * one of a destroyed context if it has none, or NULL if there is no cache to
+ * be had (or no memory), in which case all state vars are fetched on every
+ * upload.
  */
 static struct gl_state_cache *
 get_state_cache(struct gl_context *ctx,
                 struct gl_program_parameter_list *paramList)
 {
-   struct gl_state_cache *cache = &paramList->StateCache;
-   uint64_t owner = p_atomic_read(&cache->OwnerId);
+   /* caches are only released all at once, so the free ones come last */
+   for (unsigned i = 0; i < MAX_STATE_CACHES; i++) {
+      struct gl_state_cache *cache = &paramList->StateCaches[i];
+      uint64_t owner = p_atomic_read(&cache->OwnerId);
+      if (owner == ctx->UniqueId)
+         return cache->Values ? cache : NULL;
 
-   if (owner == ctx->UniqueId)
-      return cache->Values ? cache : NULL;
+      if (!owner && p_atomic_cmpxchg(&cache->OwnerId, 0, ctx->UniqueId) == 0) {
+         init_state_cache(paramList, cache);
+         return cache->Values ? cache : NULL;
+      }
+   }
 
-   if (!owner && p_atomic_cmpxchg(&cache->OwnerId, 0, ctx->UniqueId) == 0) {
-      init_state_cache(paramList, cache);
+   /* All are taken. If no context was removed since the last time that was
+    * found out, none of the owners can be dead, so skip taking the lock to
+    * check; this is the case for every upload by a context without a cache.
+    */
+   uint32_t removals = p_atomic_read(&state_cache_removals);
+   if (p_atomic_read(&paramList->StateCachesFullAt) == removals)
+      return NULL;
+
+   for (unsigned i = 0; i < MAX_STATE_CACHES; i++) {
+      struct gl_state_cache *cache = &paramList->StateCaches[i];
+      uint64_t owner = p_atomic_read(&cache->OwnerId);
+      if (!owner || state_cache_context_alive(owner) ||
+          p_atomic_cmpxchg(&cache->OwnerId, owner, ctx->UniqueId) != owner)
+         continue;
+
+      /* the values are the previous owner's, fetch everything again */
+      cache->UpdateCount = 0;
       return cache->Values ? cache : NULL;
    }
 
+   p_atomic_set(&paramList->StateCachesFullAt, removals);
    return NULL;
 }
 

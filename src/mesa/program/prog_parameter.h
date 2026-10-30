@@ -155,6 +155,14 @@ struct gl_state_cache
    bool FetchAlways;       /**< some state var has no Flags */
 };
 
+/**
+ * Number of contexts that can have a cache for a parameter list at once;
+ * the rest fetch all state vars on every upload. Each cache costs about as
+ * much memory as ParameterValues. The caches of destroyed contexts are
+ * reused, so only contexts that exist at the same time count.
+ */
+#define MAX_STATE_CACHES 4
+
 
 /**
  * List of gl_program_parameter instances.
@@ -181,11 +189,20 @@ struct gl_program_parameter_list
    int LastStateVarIndex;
 
    /**
-    * State var cache of the first context that uploaded the state vars.
-    * Not kept in ParameterValues, which is overwritten with the state vars
-    * of every context that uploads them.
+    * Per-context state var caches. Not kept in ParameterValues, which is
+    * overwritten with the state vars of every context that uploads them.
+    * Filled from the front and only freed all at once, so the unclaimed
+    * ones are always last.
     */
-   struct gl_state_cache StateCache;
+   struct gl_state_cache StateCaches[MAX_STATE_CACHES];
+
+   /**
+    * Value of the global context removal count when a context found all
+    * StateCaches claimed by live contexts, 0 if never. While it is the
+    * current count, no cache can be taken over, so new contexts skip the
+    * search.
+    */
+   uint32_t StateCachesFullAt;
 };
 
 

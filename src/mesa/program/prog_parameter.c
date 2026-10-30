@@ -188,8 +188,12 @@ _mesa_free_parameter_list(struct gl_program_parameter_list *paramList)
 void
 _mesa_reset_state_cache(struct gl_program_parameter_list *paramList)
 {
-   free(paramList->StateCache.Values);
-   memset(&paramList->StateCache, 0, sizeof(paramList->StateCache));
+   for (unsigned i = 0; i < MAX_STATE_CACHES; i++) {
+      struct gl_state_cache *cache = &paramList->StateCaches[i];
+      free(cache->Values);
+      memset(cache, 0, sizeof(*cache));
+   }
+   paramList->StateCachesFullAt = 0;
 }
 
 
