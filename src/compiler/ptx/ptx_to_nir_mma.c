@@ -98,6 +98,8 @@ struct ptx_mma_state {
    struct hash_table *reg_frags;
    struct mma_frag **link_frag;
    bool *link_start;
+   /* Registers whose only definition is a mov of immediate zero. */
+   struct hash_table *zero_regs;
    struct hash_table *ldm_regs;
    nir_variable *shared_epoch;
    const struct ptx_instr *skip;
@@ -1116,6 +1118,26 @@ chain_head_frag(struct ptx_builder *pb, unsigned prod_idx, const struct ptx_inst
    return frag;
 }
 
+static bool
+is_zero_mov(const struct ptx_instr *instr)
+{
+   return strcmp(instr->opcode, "mov") == 0 && !instr->guard && instr->num_ops == 2 &&
+          instr->ops[0].kind == PTX_OPERAND_REG && instr->ops[1].kind == PTX_OPERAND_IMM &&
+          instr->ops[1].imm.bits == 0;
+}
+
+/* True when every register of a fragment operand is a known constant zero. */
+static bool
+operand_is_zero(struct ptx_builder *pb, const struct ptx_operand *op)
+{
+   for (unsigned i = 0; i < op->vec.num; i++) {
+      const struct ptx_operand *reg = &op->vec.elems[i];
+      if (reg->kind != PTX_OPERAND_REG || !ptx_reg_table_search(pb->mma->zero_regs, reg))
+         return false;
+   }
+   return true;
+}
+
 /* Links d = a * b + c chains where c is the previous mma's d and used nowhere else. */
 static void
 chain_analyze(struct ptx_builder *pb)
@@ -1126,10 +1148,13 @@ chain_analyze(struct ptx_builder *pb)
    struct hash_table *producers = ptx_reg_table_create(pb->mem_ctx);
    mma->link_frag = rzalloc_array(pb->mem_ctx, struct mma_frag *, entry->num_items);
    mma->link_start = rzalloc_array(pb->mem_ctx, bool, entry->num_items);
+   mma->zero_regs = ptx_reg_table_create(pb->mem_ctx);
    for (unsigned i = 0; i < entry->num_items; i++) {
       if (entry->items[i].is_label)
          continue;
       const struct ptx_instr *instr = &entry->items[i].instr;
+      if (is_zero_mov(instr) && reg_du_get(pb, du, &instr->ops[0])->defs == 1)
+         ptx_reg_table_insert(mma->zero_regs, &instr->ops[0], mma);
       struct mma_form f;
       bool is_wmma;
       if (!mma_candidate_form(pb, instr, &f, &is_wmma) || is_wmma)
@@ -1444,6 +1469,18 @@ ensure_matrix(struct ptx_builder *pb, struct mma_pair *pair, const struct ptx_in
    nir_block *after = pair->known == MMA_IN_REGS || any_start
                          ? NULL
                          : branch_begin(pb, nir_inot(b, nir_load_var(b, pair->in_matrix)));
+   bool zero_start = any_start;
+   for (unsigned h = 0; zero_start && h < MMA_TILES; h++)
+      zero_start = !pair->frag[h] || (start[h] && operand_is_zero(pb, &start[h]->ops[3]));
+   if (zero_start) {
+      /* Every chain of the pair starts from a constant zero accumulator: no need to
+       * stage registers through shared memory. */
+      nir_deref_instr *cm = nir_build_deref_var(b, pair->cmat);
+      nir_cmat_construct(b, &cm->def, nir_imm_intN_t(b, 0, pair->acc_f16 ? 16 : 32));
+      nir_store_var(b, pair->in_matrix, nir_imm_true(b), 0x1);
+      pair->known = MMA_IN_MATRIX;
+      return true;
+   }
    nir_def *base = mma_stage_base(pb);
    for (unsigned h = 0; h < MMA_TILES; h++) {
       struct mma_frag *frag = pair->frag[h];
