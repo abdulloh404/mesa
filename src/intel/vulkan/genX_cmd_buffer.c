@@ -5072,22 +5072,6 @@ anv_pipe_invalidate_bits_for_access_flags(struct anv_cmd_buffer *cmd_buffer,
 }
 
 static inline bool
-stage_is_shader(const VkPipelineStageFlags2 stage)
-{
-   return (stage & (VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT |
-                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT |
-                    VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
-                    VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT |
-                    VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT));
-}
-
-static inline bool
 stage_is_transfer(const VkPipelineStageFlags2 stage)
 {
    return (stage & (VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT |
@@ -5102,15 +5086,6 @@ stage_is_video(const VkPipelineStageFlags2 stage)
                     VK_PIPELINE_STAGE_2_VIDEO_ENCODE_BIT_KHR |
 #endif
                     VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR));
-}
-
-static inline bool
-mask_is_shader_write(const VkAccessFlags2 access,
-                     const VkAccessFlagBits3KHR access3)
-{
-   return (access & (VK_ACCESS_2_SHADER_WRITE_BIT |
-                     VK_ACCESS_2_MEMORY_WRITE_BIT |
-                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT));
 }
 
 static inline bool
@@ -5402,16 +5377,6 @@ cmd_buffer_barrier_blitter(struct anv_cmd_buffer *cmd_buffer,
 #endif
 }
 
-static inline bool
-cmd_buffer_has_pending_copy_query(struct anv_cmd_buffer *cmd_buffer)
-{
-   /* Query copies are only written with dataport, so we only need to check
-    * that flag.
-    */
-   return (cmd_buffer->state.queries.buffer_write_bits &
-           ANV_QUERY_WRITES_DATA_FLUSH) != 0;
-}
-
 static bool
 img_barrier_has_acquire_unmodified(const VkImageMemoryBarrier2 *img_barrier)
 {
@@ -5489,17 +5454,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
          src_stages |= mem_barrier->srcStageMask;
          dst_stages |= mem_barrier->dstStageMask;
 
-         /* Shader writes to buffers that could then be written by a transfer
-          * command (including queries).
-          */
-         if (stage_is_shader(mem_barrier->srcStageMask) &&
-             mask_is_shader_write(expanded_src_access,
-                                  barrier3 ? barrier3->srcAccessMask3 : 0) &&
-             stage_is_transfer(mem_barrier->dstStageMask)) {
-            cmd_buffer->state.queries.buffer_write_bits |=
-               ANV_QUERY_COMPUTE_WRITES_PENDING_BITS;
-         }
-
 #if GFX_VER < 20
          /* There's no way of knowing if this memory barrier is related to
           * sparse buffers! This is pretty horrible.
@@ -5538,17 +5492,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
 
          src_stages |= buf_barrier->srcStageMask;
          dst_stages |= buf_barrier->dstStageMask;
-
-         /* Shader writes to buffers that could then be written by a transfer
-          * command (including queries).
-          */
-         if (stage_is_shader(buf_barrier->srcStageMask) &&
-             mask_is_shader_write(expanded_src_access,
-                                  barrier3 ? barrier3->srcAccessMask3 : 0) &&
-             stage_is_transfer(buf_barrier->dstStageMask)) {
-            cmd_buffer->state.queries.buffer_write_bits |=
-               ANV_QUERY_COMPUTE_WRITES_PENDING_BITS;
-         }
 
 #if GFX_VER < 20
          ANV_FROM_HANDLE(anv_buffer, buffer, buf_barrier->buffer);
@@ -5745,17 +5688,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
 
          src_stages |= mem_barrier->srcStageMask;
          dst_stages |= mem_barrier->dstStageMask;
-
-         /* Shader writes to buffers that could then be written by a transfer
-          * command (including queries).
-          */
-         if (stage_is_shader(mem_barrier->srcStageMask) &&
-             mask_is_shader_write(expanded_src_access,
-                                  barrier3 ? barrier3->srcAccessMask3 : 0) &&
-             stage_is_transfer(mem_barrier->dstStageMask)) {
-            cmd_buffer->state.queries.buffer_write_bits |=
-               ANV_QUERY_COMPUTE_WRITES_PENDING_BITS;
-         }
 
 #if GFX_VER < 20
          /* There's no way of knowing if this memory barrier is related to

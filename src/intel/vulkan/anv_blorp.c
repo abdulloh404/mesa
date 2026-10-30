@@ -1017,17 +1017,6 @@ void anv_CmdCopyMemoryToImageKHR(
    }
 }
 
-static void
-anv_add_buffer_write_pending_bits(struct anv_cmd_buffer *cmd_buffer,
-                                  const char *reason)
-{
-   if (anv_cmd_buffer_is_blitter_queue(cmd_buffer))
-      return;
-
-   cmd_buffer->state.queries.buffer_write_bits |=
-      anv_cmd_buffer_shader_query_sync_bits(cmd_buffer);
-}
-
 void anv_CmdCopyImageToMemoryKHR(
     VkCommandBuffer                             commandBuffer,
     const VkCopyDeviceMemoryImageInfoKHR*       pCopyMemoryInfo)
@@ -1066,8 +1055,6 @@ void anv_CmdCopyImageToMemoryKHR(
                               region->imageOffset, region->imageExtent,
                               false);
       }
-
-      anv_add_buffer_write_pending_bits(cmd_buffer, "after copy image to buffer");
 
       anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
       anv_blorp_batch_finish(&batch);
@@ -1330,7 +1317,6 @@ anv_cmd_copy_addr(struct anv_cmd_buffer *cmd_buffer,
    bool used_mem_copy = false;
    copy_memory(device, &batch, src_addr, dst_addr, size, &used_mem_copy);
 
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after copy buffer");
    anv_blorp_batch_finish(&batch);
 }
 
@@ -1360,8 +1346,6 @@ void anv_CmdCopyMemoryKHR(
                   &iter_used_mem_copy);
       used_mem_copy |= iter_used_mem_copy;
    }
-
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after copy buffer");
 
    anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, used_mem_copy);
    anv_blorp_batch_finish(&batch);
@@ -1442,7 +1426,6 @@ cmd_buffer_update_addr(struct anv_cmd_buffer *cmd_buffer,
       pData = (void *)pData + copy_size;
    }
 
-   anv_add_buffer_write_pending_bits(cmd_buffer, "update buffer");
    if (is_tranfer_op)
       anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, used_mem_copy);
    anv_blorp_batch_finish(&batch);
@@ -1545,8 +1528,6 @@ anv_cmd_fill_buffer_addr(VkCommandBuffer commandBuffer,
    cmd_buffer_fill_area(cmd_buffer,
                         anv_address_from_u64(cmd_buffer->device->info, dstAddr),
                         fillSize, data, false /* is_tranfer_op */);
-
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after fill buffer");
 }
 
 void anv_CmdFillMemoryKHR(
@@ -1563,8 +1544,6 @@ void anv_CmdFillMemoryKHR(
    cmd_buffer_fill_area(cmd_buffer,
                         anv_address_from_range_flags(*pDstRange, dstFlags),
                         pDstRange->size, data, true /* is_tranfer_op */);
-
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after fill buffer");
 }
 
 static void

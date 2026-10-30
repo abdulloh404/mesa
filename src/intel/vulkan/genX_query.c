@@ -2227,7 +2227,6 @@ copy_query_results_with_cs(struct anv_cmd_buffer *cmd_buffer,
                            VkQueryResultFlags flags)
 {
    enum anv_pipe_bits needed_flushes =
-      cmd_buffer->state.queries.buffer_write_bits |
       cmd_buffer->state.queries.clear_bits;
 
    trace_intel_begin_query_copy_cs(&cmd_buffer->trace);
@@ -2440,6 +2439,7 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
       cmd_buffer->state.queries.copy_stages = 0;
       cmd_buffer->state.queries.copy_bits = 0;
    }
+
 
    /* Occlusion & timestamp queries are written using a PIPE_CONTROL and
     * because we're about to copy values from MI commands, we need to stall

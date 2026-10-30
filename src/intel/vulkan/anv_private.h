@@ -4162,19 +4162,6 @@ enum anv_pipe_bits {
    ANV_PIPE_RT_BTI_CHANGE                    = (1 << 26),
 };
 
-/* These bits track the state of buffer writes for queries. They get cleared
- * based on PIPE_CONTROL emissions.
- */
-enum anv_query_bits {
-   ANV_QUERY_WRITES_RT_FLUSH      = (1 << 0),
-
-   ANV_QUERY_WRITES_TILE_FLUSH    = (1 << 1),
-
-   ANV_QUERY_WRITES_CS_STALL      = (1 << 2),
-
-   ANV_QUERY_WRITES_DATA_FLUSH    = (1 << 3),
-};
-
 /* It's not clear why DG2/Xe2+ doesn't have issues with L3/CS coherency. But
  * it's likely related to performance workaround 14015868140.
  *
@@ -4183,27 +4170,6 @@ enum anv_query_bits {
  */
 #define ANV_DEVINFO_HAS_COHERENT_L3_CS(devinfo) \
    (intel_device_info_is_dg2(devinfo) || (devinfo)->ver >= 20)
-
-/* Things we need to flush before accessing query data using the command
- * streamer.
- *
- * Prior to DG2/Xe2+ experiments show that the command streamer is not
- * coherent with the tile cache so we need to flush it to make any data
- * visible to CS.
- *
- * Otherwise we want to flush the RT cache which is where blorp writes, either
- * for clearing the query buffer or for clearing the destination buffer in
- * vkCopyQueryPoolResults().
- */
-#define ANV_QUERY_RENDER_TARGET_WRITES_PENDING_BITS(devinfo) \
-   (((!ANV_DEVINFO_HAS_COHERENT_L3_CS(devinfo) && \
-      (devinfo)->ver >= 12) ? \
-     ANV_QUERY_WRITES_TILE_FLUSH : 0) | \
-    ANV_QUERY_WRITES_RT_FLUSH | \
-    ANV_QUERY_WRITES_CS_STALL)
-#define ANV_QUERY_COMPUTE_WRITES_PENDING_BITS \
-   (ANV_QUERY_WRITES_DATA_FLUSH | \
-    ANV_QUERY_WRITES_CS_STALL)
 
 #define ANV_PIPE_FLUSH_BITS ( \
    ANV_PIPE_DEPTH_CACHE_FLUSH_BIT | \
@@ -4797,12 +4763,6 @@ struct anv_cmd_state {
    enum anv_shader_binding_mode                 pending_binding_mode;
 
    struct {
-      /**
-       * Tracks synchronization bits that will need to be flushed before doing
-       * work in vkCmdCopyQueryResults.
-       */
-      enum anv_pipe_bits                        buffer_write_bits;
-
       /**
        * Tracks query pool clear synchronization bits that will need to be
        * flushed before doing work in vkCmdQueryBegin*, vkCmdWriteTimestamp*,
