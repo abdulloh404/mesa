@@ -124,7 +124,7 @@ fd_screen_get_timestamp(struct pipe_screen *pscreen)
 
    if (screen->has_timestamp) {
       uint64_t n;
-      fd_pipe_get_param(screen->pipe, FD_TIMESTAMP, &n);
+      fd_pipe_get_param(screen->pipe, FD_TIMESTAMP_MONOTONIC, &n);
       return fd_ticks_to_ns(n);
    } else {
       int64_t cpu_time = os_time_get_nano();
@@ -997,6 +997,9 @@ fd_screen_create(int fd,
 
    if (fd_pipe_get_param(screen->pipe, FD_TIMESTAMP, &val) == 0)
       screen->has_timestamp = true;
+
+   if (fd_pipe_get_param(screen->pipe, FD_TIMESTAMP_OFFSET_IOVA, &val) == 0)
+      screen->timestamp_offset_iova = val;
 
    screen->dev_id = fd_pipe_dev_id(screen->pipe);
 

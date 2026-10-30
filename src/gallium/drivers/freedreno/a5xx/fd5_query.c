@@ -196,7 +196,22 @@ time_elapsed_pause(struct fd_acc_query *aq, struct fd_batch *batch) assert_dt
 static void
 timestamp_pause(struct fd_acc_query *aq, struct fd_batch *batch) assert_dt
 {
-   /* We captured a timestamp in timestamp_resume(), nothing to do here. */
+   struct fd_ringbuffer *ring = batch->draw;
+   uint64_t offset_iova = batch->ctx->screen->timestamp_offset_iova;
+
+   if (!offset_iova)
+      return;
+
+   fd_reset_wfi(batch);
+   fd_wfi(batch, ring);
+
+   /* start += the offset that keeps the counter continuous: */
+   OUT_PKT7(ring, CP_MEM_TO_MEM, 7);
+   OUT_RING(ring, CP_MEM_TO_MEM_0_DOUBLE);
+   OUT_RELOC(ring, query_sample(aq, start)); /* dst */
+   OUT_RELOC(ring, query_sample(aq, start)); /* srcA */
+   OUT_RING(ring, offset_iova); /* srcB */
+   OUT_RING(ring, offset_iova >> 32);
 }
 
 static void

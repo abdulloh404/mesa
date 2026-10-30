@@ -311,10 +311,25 @@ time_elapsed_pause(struct fd_acc_query *aq, struct fd_batch *batch) assert_dt
       .add(CP_MEM_TO_MEM_SRC_C(query_sample(aq, start)));
 }
 
+template <chip CHIP>
 static void
 timestamp_pause(struct fd_acc_query *aq, struct fd_batch *batch)
 {
-   /* We captured a timestamp in timestamp_resume(), nothing to do here. */
+   uint64_t offset_iova = batch->ctx->screen->timestamp_offset_iova;
+
+   if (!offset_iova)
+      return;
+
+   fd_cs cs(batch->draw);
+
+   emit_counter_barrier<CHIP>(cs);
+
+   /* start += the offset that keeps the counter continuous: */
+   fd_pkt7(cs, CP_MEM_TO_MEM, 7)
+      .add(CP_MEM_TO_MEM_0(._double = true))
+      .add(CP_MEM_TO_MEM_DST(query_sample(aq, start)))
+      .add(CP_MEM_TO_MEM_SRC_A(query_sample(aq, start)))
+      .add(CP_MEM_TO_MEM_SRC_B(.qword = offset_iova));
 }
 
 /* timestamp logging for u_trace: */
@@ -402,7 +417,7 @@ static const struct fd_acc_sample_provider timestamp = {
    .always = true,
    .size = sizeof(struct fd6_query_sample),
    .resume = timestamp_resume<CHIP>,
-   .pause = timestamp_pause,
+   .pause = timestamp_pause<CHIP>,
    .result = timestamp_accumulate_result,
    .result_resource = timestamp_result_resource,
 };
@@ -413,7 +428,7 @@ static const struct fd_acc_sample_provider timestamp_raw = {
    .always = true,
    .size = sizeof(struct fd6_query_sample),
    .resume = timestamp_resume<CHIP>,
-   .pause = timestamp_pause,
+   .pause = timestamp_pause<CHIP>,
    .result = timestamp_accumulate_result,
    .result_resource = timestamp_raw_result_resource,
 };
