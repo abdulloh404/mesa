@@ -1728,6 +1728,7 @@ struct zink_screen {
       unsigned max_batch_rps;
       /* intel driver is somehow broken for srgb-compatible dmabufs...but only in mesa CI */
       bool srgb_dmabufs;
+      bool no_export_memory_on_import;
    } driver_workarounds;
 
    VkImageUsageFlags video_output_usage;

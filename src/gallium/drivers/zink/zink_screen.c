@@ -2569,7 +2569,8 @@ zink_create_exportable_semaphore(struct zink_screen *screen)
 static int
 zink_resource_get_dma_buf(struct zink_screen *screen, struct zink_resource *res)
 {
-   if (res->obj->is_aux) {
+   if (res->obj->is_aux ||
+       (screen->driver_workarounds.no_export_memory_on_import && res->obj->handle >= 0)) {
       return os_dupfd_cloexec(res->obj->handle);
    } else {
       VkMemoryGetFdInfoKHR fd_info = {0};
@@ -3226,6 +3227,7 @@ init_driver_workarounds(struct zink_screen *screen)
                                                          screen->info.gpl_props.graphicsPipelineLibraryFastLinking ||
                                                          screen->is_cpu);
    screen->driver_workarounds.broken_l4a4 = zink_driverid(screen) == VK_DRIVER_ID_NVIDIA_PROPRIETARY;
+   screen->driver_workarounds.no_export_memory_on_import = zink_driverid(screen) == VK_DRIVER_ID_NVIDIA_PROPRIETARY;
    if (zink_driverid(screen) == VK_DRIVER_ID_MESA_TURNIP) {
       /* performance */
       screen->info.border_color_feats.customBorderColorWithoutFormat = VK_FALSE;
