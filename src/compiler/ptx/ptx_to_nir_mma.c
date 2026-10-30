@@ -680,7 +680,11 @@ direct_ab_fp8(struct ptx_builder *pb, nir_def *lo[2], nir_def *hi[2], bool is_b,
    nir_def *lane = ptx_warp_lane(pb);
    nir_def *zero = nir_imm_int(b, 0);
    nir_def *flip = nir_b2i32(b, nir_ige_imm(b, nir_iand_imm(b, lane, 15), 8));
-   nir_def *odd = nir_i2b(b, nir_iand_imm(b, lane, 1));
+   /* Two independent parity predicates: bcsel(inot(odd), x, y) is canonicalised to
+    * bcsel(odd, y, x), which moves the DPP-swapped value into the operand v_cndmask
+    * cannot apply DPP to and costs a separate v_mov per register. */
+   nir_def *odd = nir_inverse_ballot_imm(b, 0xaaaaaaaaaaaaaaaaull, pb->opts->subgroup_size);
+   nir_def *even = nir_inverse_ballot_imm(b, 0x5555555555555555ull, pb->opts->subgroup_size);
    nir_def *src_base = nir_iadd(b, ptx_warp_base(pb), nir_iadd(b, nir_imul_imm(b, nir_iand_imm(b, lane, 7), 4),
                                                                  nir_imul_imm(b, nir_ushr_imm(b, lane, 4), 2)));
    for (unsigned h = 0; h < 2; h++) {
@@ -690,7 +694,7 @@ direct_ab_fp8(struct ptx_builder *pb, nir_def *lo[2], nir_def *hi[2], bool is_b,
          continue;
       nir_def *swapped = hi[h] ? nir_shuffle_xor(b, hi[h], nir_imm_int(b, 1)) : zero;
       for (unsigned d = 0; d < 2; d++) {
-         nir_def *take_lo = d ? odd : nir_inot(b, odd);
+         nir_def *take_lo = d ? odd : even;
          nir_def *z = nir_bcsel(b, take_lo, lo[h] ? lo[h] : zero, swapped);
          nir_def *idx = nir_iadd(b, src_base, nir_ixor(b, nir_imm_int(b, d), flip));
          nir_def *bytes = nir_unpack_32_4x8(b, nir_shuffle(b, z, idx));
