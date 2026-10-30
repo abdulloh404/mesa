@@ -184,6 +184,9 @@ struct v3dv_last_job_sync {
 
    /* Array of syncobj to track the last job submitted to a GPU queue. */
    uint32_t syncs[V3DV_QUEUE_COUNT];
+
+   /* Whether the last CL sync includes a TMU cache clean. */
+   bool cl_cache_clean;
 };
 
 struct v3dv_queue {

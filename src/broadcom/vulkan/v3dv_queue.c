@@ -84,6 +84,7 @@ static uint32_t
 gather_in_syncs(struct v3dv_queue *queue,
                 struct v3dv_job *job,
                 enum v3dv_queue_type queue_sync,
+                enum v3d_queue wait_stage,
                 struct vk_sync_wait *waits,
                 unsigned wait_count,
                 struct v3dv_submit_sync_info *sync_info,
@@ -110,6 +111,12 @@ gather_in_syncs(struct v3dv_queue *queue,
    bool sync_cl   = job->serialize & (V3DV_BARRIER_GRAPHICS_BIT |
                                       V3DV_BARRIER_TRANSFER_BIT);
    bool sync_cpu  = job->serialize & V3DV_BARRIER_CPU_BIT;
+
+   /* RCL jobs are already ordered, but a CL cache clean runs on another queue. */
+   if (queue_sync == V3DV_QUEUE_CL && wait_stage == V3D_RENDER &&
+       !queue->last_job_syncs.cl_cache_clean) {
+      sync_cl = false;
+   }
 
    /* first job waits */
    for (uint32_t i = 0; i < n_syncs; i++)
@@ -185,7 +192,8 @@ set_multisync(struct v3d_multisync *ms,
       return false;
 
    uint32_t total_in_syncs = gather_in_syncs(queue, job, in_queue_sync,
-                                       waits, wait_count, sync_info, in_sync_handles);
+                                       wait_stage, waits, wait_count, sync_info,
+                                       in_sync_handles);
    assert(total_in_syncs <= max_in_syncs);
 
    /* We always signal the syncobj from `device->last_job_syncs` related to
@@ -841,6 +849,8 @@ handle_cl_job(struct v3dv_queue *queue,
 
    if (ret)
       return vk_queue_set_lost(&queue->vk, "V3D_SUBMIT_CL failed: %m");
+
+   queue->last_job_syncs.cl_cache_clean = job->tmu_dirty_rcl;
 
    return VK_SUCCESS;
 }
