@@ -795,8 +795,12 @@ struct gl_opaque_uniform_index {
 struct gl_uniform_storage {
    struct gl_resource_name name;
 
-   /* The context that first set any uniform values */
-   struct gl_context *first_set_by;
+   /* gl_context::UniqueId of the last context that flushed vertices
+    * because it was set, 0 if none yet. Setting the same value again in that
+    * context needs no flush, as the driver has seen the value already; in
+    * any other context it does, as that context may not have.
+    */
+   uint64_t last_flushed_by;
 
    /** Type of this uniform data stored.
     *
@@ -883,11 +887,6 @@ struct gl_uniform_storage {
     * This is a shader storage buffer variable, not an uniform.
     */
    bool is_shader_storage;
-
-   /* Set to true if the uniform storage has been updated by more than one
-    * context.
-    */
-   bool unknown_src_ctx;
 
    /**
     * Index within gl_shader_program::AtomicBuffers[] of the atomic
