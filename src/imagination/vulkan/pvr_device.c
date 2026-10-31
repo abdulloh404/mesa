@@ -501,7 +501,19 @@ void pvr_GetImageSparseMemoryRequirements2(
    uint32_t *pSparseMemoryRequirementCount,
    VkSparseImageMemoryRequirements2 *pSparseMemoryRequirements)
 {
-   *pSparseMemoryRequirementCount = 0;
+   VK_FROM_HANDLE(pvr_image, image, pInfo->image);
+   VK_OUTARRAY_MAKE_TYPED(VkSparseImageMemoryRequirements2,
+                          out,
+                          pSparseMemoryRequirements,
+                          pSparseMemoryRequirementCount);
+
+   if (!(image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT))
+      return;
+
+   vk_outarray_append_typed (VkSparseImageMemoryRequirements2, &out, reqs) {
+      pvr_sparse_image_get_memory_requirements(image,
+                                               &reqs->memoryRequirements);
+   }
 }
 
 void pvr_GetDeviceMemoryCommitment(VkDevice device,
@@ -1101,13 +1113,29 @@ void pvr_GetDeviceImageMemoryRequirements(
 }
 
 void pvr_GetDeviceImageSparseMemoryRequirements(
-   VkDevice device,
+   VkDevice _device,
    const VkDeviceImageMemoryRequirements *pInfo,
    uint32_t *pSparseMemoryRequirementCount,
    VkSparseImageMemoryRequirements2 *pSparseMemoryRequirements)
 {
-   /* Sparse images are not yet supported */
-   *pSparseMemoryRequirementCount = 0;
+   VK_FROM_HANDLE(pvr_device, device, _device);
+   struct pvr_image image = { 0 };
+
+   vk_image_init(&device->vk, &image.vk, pInfo->pCreateInfo);
+   pvr_image_init(device, pInfo->pCreateInfo, &image);
+
+   const VkImageSparseMemoryRequirementsInfo2 image_info = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_SPARSE_MEMORY_REQUIREMENTS_INFO_2,
+      .image = pvr_image_to_handle(&image),
+   };
+
+   pvr_GetImageSparseMemoryRequirements2(_device,
+                                         &image_info,
+                                         pSparseMemoryRequirementCount,
+                                         pSparseMemoryRequirements);
+
+   pvr_image_fini(device, &image);
+   vk_image_finish(&image.vk);
 }
 
 void pvr_GetImageMemoryRequirements2(VkDevice _device,
@@ -1140,9 +1168,10 @@ void pvr_GetImageMemoryRequirements2(VkDevice _device,
     * driver setting RGX_CR_TPU_TAG_CEM_4K_FACE_PACKING_EN when setting up
     * render and compute jobs.
     */
-   pMemoryRequirements->memoryRequirements.alignment = image->alignment;
+   pMemoryRequirements->memoryRequirements.alignment =
+      pvr_sparse_image_alignment(image);
    pMemoryRequirements->memoryRequirements.size =
-      align64(image->total_size, image->alignment);
+      pvr_sparse_image_memory_size(image);
    pMemoryRequirements->memoryRequirements.memoryTypeBits = memory_types;
 
    vk_foreach_struct (sType, ext, pMemoryRequirements->pNext) {

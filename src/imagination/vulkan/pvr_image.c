@@ -281,10 +281,11 @@ VkResult pvr_CreateImage(VkDevice _device,
    pvr_image_init(device, pCreateInfo, image);
 
    if (image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) {
+      const VkDeviceSize alignment = pvr_sparse_image_alignment(image);
       VkResult result =
          pvr_sparse_vma_reserve(device,
-                                align64(image->total_size, image->alignment),
-                                image->alignment,
+                                align64(image->total_size, alignment),
+                                alignment,
                                 image->vk.create_flags &
                                    VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT,
                                 &image->vma,
