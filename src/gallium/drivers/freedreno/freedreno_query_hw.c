@@ -130,6 +130,8 @@ fd_hw_begin_query(struct fd_context *ctx, struct fd_query *q) assert_dt
    if (batch && (ctx->active_queries || hq->provider->always))
       resume_query(batch, hq, batch->draw);
 
+   fd_context_dirty(ctx, FD_DIRTY_QUERY);
+
    /* add to active list: */
    assert(list_is_empty(&hq->list));
    list_addtail(&hq->list, &ctx->hw_active_queries);
@@ -145,8 +147,10 @@ fd_hw_end_query(struct fd_context *ctx, struct fd_query *q) assert_dt
 
    DBG("%p", q);
 
-   if (batch && (ctx->active_queries || hq->provider->always))
+   if (batch && hq->period)
       pause_query(batch, hq, batch->draw);
+
+   fd_context_dirty(ctx, FD_DIRTY_QUERY);
 
    /* remove from active list: */
    list_delinit(&hq->list);

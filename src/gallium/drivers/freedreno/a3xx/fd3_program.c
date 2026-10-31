@@ -138,6 +138,8 @@ fd3_program_emit(struct fd_ringbuffer *ring, struct fd3_emit *emit, int nr,
    constmode = ((vp->constlen + fp->constlen) > 256) ? 1 : 0;
 
    pos_regid = ir3_find_output_regid(vp, VARYING_SLOT_POS);
+   if (pos_regid == regid(63, 0))
+      pos_regid = regid(0, 0);
    posz_regid = ir3_find_output_regid(fp, FRAG_RESULT_DEPTH);
    psize_regid = ir3_find_output_regid(vp, VARYING_SLOT_PSIZ);
    if (fp->color0_mrt) {
@@ -297,7 +299,7 @@ fd3_program_emit(struct fd_ringbuffer *ring, struct fd3_emit *emit, int nr,
       OUT_RING(ring, A3XX_SP_FS_CTRL_REG1_CONSTLENGTH(fp->constlen) |
                         A3XX_SP_FS_CTRL_REG1_INITIALOUTSTANDING(fp->sysval_in) |
                         A3XX_SP_FS_CTRL_REG1_CONSTMAXID(COND(fp->constlen != 0, fp->constlen - 1)) |
-                        A3XX_SP_FS_CTRL_REG1_HALFPRECVAROFFSET(63));
+                        A3XX_SP_FS_CTRL_REG1_HALFPRECVAROFFSET(fp->total_in));
 
       OUT_PKT0(ring, REG_A3XX_SP_FS_OBJ_OFFSET_REG, 2);
       OUT_RING(ring, A3XX_SP_FS_OBJ_OFFSET_REG_CONSTOBJECTOFFSET(

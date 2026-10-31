@@ -88,7 +88,9 @@ dEQP-GLES3.functional.shaders.derivate.fwidth.nicest.fbo_float.vec4_highp,Fail
 dEQP-GLES3.functional.state_query.rbo.renderbuffer_component_size_color,Fail
 dEQP-GLES3.functional.texture.mipmap.cube.max_level.linear_nearest,Fail
 
+glx@glx_arb_sync_control@waitformsc,Fail
 shaders@glsl-predication-on-large-array,Fail
+spec@arb_map_buffer_alignment@arb_map_buffer_alignment-map-invalidate-range,Fail
 spec@arb_shading_language_packing@execution@built-in-functions@fs-packunorm2x16,Fail
 spec@arb_shading_language_packing@execution@built-in-functions@fs-packunorm4x8,Fail
 spec@arb_shading_language_packing@execution@built-in-functions@fs-unpacksnorm4x8,Fail
@@ -149,8 +151,6 @@ spec@!opengl 1.1@polygon-mode-offset@config 4: Expected white pixel on right edg
 spec@!opengl 1.1@polygon-mode-offset@config 4: Expected white pixel on top edge,Fail
 spec@!opengl 1.1@polygon-mode-offset@config 5: Expected blue pixel in center,Fail
 spec@!opengl 1.1@polygon-mode-offset@config 6: Expected blue pixel in center,Fail
-spec@!opengl 1.1@texwrap 1d proj bordercolor,Fail
-spec@!opengl 1.1@texwrap 1d proj bordercolor@GL_RGBA8- projected- border color only,Fail
 spec@!opengl 1.4@copy-pixels,Fail
 spec@!opengl 1.4@gl-1.4-polygon-offset,Fail
 spec@!opengl 3.0@bindfragdata-link-error,Fail
@@ -220,13 +220,9 @@ spec@arb_framebuffer_object@fbo-blit-scaled-linear,Fail
 spec@arb_framebuffer_object@fbo-blit-stretch,Fail
 spec@arb_framebuffer_object@framebuffer-blit-levels draw stencil,Fail
 spec@arb_framebuffer_object@framebuffer-blit-levels read stencil,Fail
-spec@arb_occlusion_query@occlusion_query_meta_no_fragments,Crash
 spec@arb_seamless_cube_map@arb_seamless_cubemap,Fail
 spec@arb_texture_buffer_object@minmax,Fail
 spec@arb_texture_rectangle@1-1-linear-texture,Fail
-spec@arb_texture_rg@fbo-alphatest-formats,Fail
-spec@arb_texture_rg@fbo-alphatest-formats@GL_R8,Fail
-spec@arb_texture_storage@texture-storage@cube array texture,Fail
 spec@arb_transform_feedback2@change objects while paused,Fail
 spec@arb_transform_feedback2@change objects while paused (gles3),Fail
 spec@arb_transform_feedback3@gl_nextbuffer-gl_nextbuffer,Fail
@@ -323,45 +319,6 @@ spec@ext_transform_feedback@tessellation triangle_strip monochrome,Fail
 spec@ext_transform_feedback@tessellation triangle_strip smooth,Fail
 spec@ext_transform_feedback@tessellation triangle_strip wireframe,Fail
 spec@glsl-1.10@execution@variable-indexing@vs-output-array-vec2-index-wr-no-unroll,Fail
-spec@glsl-1.10@execution@varying-packing@simple float array,Fail
-spec@glsl-1.10@execution@varying-packing@simple float arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple float separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat2 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat2 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat2 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat2x3 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat2x3 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat2x3 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat2x4 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat2x4 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat2x4 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat3 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat3 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat3 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat3x2 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat3x2 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat3x2 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat3x4 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat3x4 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat3x4 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat4 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat4 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat4 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat4x2 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat4x2 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat4x2 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat4x3 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat4x3 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple mat4x3 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple vec2 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple vec2 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple vec2 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple vec3 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple vec3 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple vec3 separate,Fail
-spec@glsl-1.10@execution@varying-packing@simple vec4 array,Fail
-spec@glsl-1.10@execution@varying-packing@simple vec4 arrays_of_arrays,Fail
-spec@glsl-1.10@execution@varying-packing@simple vec4 separate,Fail
 spec@glsl-1.30@built-in constants,Fail
 spec@glsl-1.30@built-in constants@gl_MaxDrawBuffers,Fail
 spec@glsl-1.30@execution@texelfetch fs sampler1d 1-513,Fail
@@ -375,7 +332,6 @@ spec@glsl-1.40@execution@texturesize@fs-texturesize-usamplerbuffer,Fail
 spec@glsl-1.40@execution@texturesize@vs-texturesize-isamplerbuffer,Fail
 spec@glsl-1.40@execution@texturesize@vs-texturesize-samplerbuffer,Fail
 spec@glsl-1.40@execution@texturesize@vs-texturesize-usamplerbuffer,Fail
-spec@glsl-1.40@execution@tf-no-position,Fail
 spec@glsl-es-3.00@execution@varying-struct-centroid_gles3,Fail
 spec@khr_texture_compression_astc@miptree-gl srgb-fp,Fail
 spec@khr_texture_compression_astc@miptree-gl srgb-fp@sRGB decode full precision,Fail
@@ -402,69 +358,14 @@ spec@arb_color_buffer_float@gl_rgba8_snorm-render-fog,Fail
 spec@arb_color_buffer_float@gl_rgba8_snorm-render-sanity,Fail
 spec@arb_color_buffer_float@gl_rgba8_snorm-render-sanity-fog,Fail
 spec@ext_framebuffer_object@fbo-blending-snorm,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_INTENSITY8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_INTENSITY_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_LUMINANCE8_ALPHA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_LUMINANCE8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_LUMINANCE_ALPHA_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_LUMINANCE_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RED_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RG8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGB8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGBA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGBA_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGB_SNORM,Fail
-spec@ext_texture_snorm@fbo-alphatest-formats@GL_RG_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_ALPHA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_ALPHA_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_INTENSITY8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_INTENSITY_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_LUMINANCE8_ALPHA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_LUMINANCE8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_LUMINANCE_ALPHA_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_LUMINANCE_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RED_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RG8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RGB8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RGBA8_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RGBA_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RGB_SNORM,Fail
-spec@ext_texture_snorm@fbo-blending-formats@GL_RG_SNORM,Fail
 
 # No F32 blend / alphatest
 spec@arb_color_buffer_float@gl_rgba32f-render,Fail
 spec@arb_color_buffer_float@gl_rgba32f-render-fog,Fail
 spec@arb_color_buffer_float@gl_rgba32f-render-sanity,Fail
 spec@arb_color_buffer_float@gl_rgba32f-render-sanity-fog,Fail
-spec@arb_texture_float@fbo-alphatest-formats,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_INTENSITY32F_ARB,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_LUMINANCE32F_ARB,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_LUMINANCE_ALPHA32F_ARB,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_RGB32F,Fail
-spec@arb_texture_float@fbo-alphatest-formats@GL_RGBA32F,Fail
-spec@arb_texture_float@fbo-blending-formats,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_ALPHA32F_ARB,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_INTENSITY32F_ARB,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_LUMINANCE32F_ARB,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_LUMINANCE_ALPHA32F_ARB,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_RGB32F,Fail
-spec@arb_texture_float@fbo-blending-formats@GL_RGBA32F,Fail
-spec@arb_texture_rg@fbo-alphatest-formats-float,Fail
-spec@arb_texture_rg@fbo-alphatest-formats-float@GL_R32F,Fail
-spec@arb_texture_rg@fbo-alphatest-formats-float@GL_RG32F,Fail
-spec@arb_texture_rg@fbo-blending-formats-float,Fail
-spec@arb_texture_rg@fbo-blending-formats-float@GL_R32F,Fail
-spec@arb_texture_rg@fbo-blending-formats-float@GL_RG32F,Fail
 
 # No linear interpolation for F32
-spec@arb_texture_rg@texwrap formats-float,Fail
-spec@arb_texture_rg@texwrap formats-float offset,Fail
-spec@arb_texture_rg@texwrap formats-float offset@GL_R32F- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-float offset@GL_RG32F- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-float@GL_R32F- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-float@GL_RG32F- NPOT,Fail
 
 # MSAA-related failures
 dEQP-GLES3.functional.state_query.integers.max_samples_getfloat,Fail
@@ -483,69 +384,7 @@ spec@ext_transform_feedback2@draw-auto offset,Fail
 
 # new failures since 2023/02/08 (CTS uprevs, regressions etc.)
 spec@!opengl 1.1@teximage-colors gl_alpha16@Exact upload-download of GL_ALPHA16,Fail
-spec@!opengl 1.1@texwrap 1d,Fail
-spec@!opengl 1.1@texwrap 1d proj,Fail
-spec@!opengl 1.1@texwrap 1d proj@GL_RGBA8- NPOT- projected,Fail
-spec@!opengl 1.1@texwrap 1d@GL_RGBA8- NPOT,Fail
-spec@!opengl 1.1@texwrap 2d,Fail
-spec@!opengl 1.1@texwrap 2d offset,Fail
-spec@!opengl 1.1@texwrap 2d offset@GL_RGBA8- NPOT,Fail
-spec@!opengl 1.1@texwrap 2d proj,Fail
-spec@!opengl 1.1@texwrap 2d proj@GL_RGBA8- NPOT- projected,Fail
-spec@!opengl 1.1@texwrap 2d@GL_RGBA8- NPOT,Fail
-spec@!opengl 1.1@texwrap formats,Fail
-spec@!opengl 1.1@texwrap formats offset,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_R3_G3_B2- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGB10- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGB10_A2- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGB12- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGB16- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGB4- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGB5- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGB5_A1- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGB8- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGBA12- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGBA16- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGBA2- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGBA4- NPOT,Fail
-spec@!opengl 1.1@texwrap formats offset@GL_RGBA8- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_R3_G3_B2- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGB10- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGB10_A2- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGB12- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGB16- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGB4- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGB5- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGB5_A1- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGB8- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGBA12- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGBA16- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGBA2- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGBA4- NPOT,Fail
-spec@!opengl 1.1@texwrap formats@GL_RGBA8- NPOT,Fail
-spec@!opengl 1.2@texwrap 3d,Fail
-spec@!opengl 1.2@texwrap 3d proj,Fail
-spec@!opengl 1.2@texwrap 3d proj@GL_RGBA8- NPOT- projected,Fail
-spec@!opengl 1.2@texwrap 3d@GL_RGBA8- NPOT,Fail
 spec@arb_clear_texture@arb_clear_texture-sized-formats,Fail
-spec@arb_depth_buffer_float@texwrap formats,Fail
-spec@arb_depth_buffer_float@texwrap formats offset,Fail
-spec@arb_depth_buffer_float@texwrap formats offset@GL_DEPTH32F_STENCIL8- NPOT,Fail
-spec@arb_depth_buffer_float@texwrap formats offset@GL_DEPTH_COMPONENT32F- NPOT,Fail
-spec@arb_depth_buffer_float@texwrap formats@GL_DEPTH32F_STENCIL8- NPOT,Fail
-spec@arb_depth_buffer_float@texwrap formats@GL_DEPTH_COMPONENT32F- NPOT,Fail
-spec@arb_depth_texture@texwrap formats,Fail
-spec@arb_depth_texture@texwrap formats offset,Fail
-spec@arb_depth_texture@texwrap formats offset@GL_DEPTH_COMPONENT16- NPOT,Fail
-spec@arb_depth_texture@texwrap formats offset@GL_DEPTH_COMPONENT24- NPOT,Fail
-spec@arb_depth_texture@texwrap formats offset@GL_DEPTH_COMPONENT32- NPOT,Fail
-spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT16- NPOT,Fail
-spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT24- NPOT,Fail
-spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT32- NPOT,Fail
-spec@arb_es2_compatibility@texwrap formats,Fail
-spec@arb_es2_compatibility@texwrap formats offset,Fail
-spec@arb_es2_compatibility@texwrap formats offset@GL_RGB565- NPOT,Fail
-spec@arb_es2_compatibility@texwrap formats@GL_RGB565- NPOT,Fail
 spec@arb_internalformat_query2@all internalformat_<x>_size pname checks,Fail
 spec@arb_internalformat_query2@all internalformat_<x>_size pname checks@GL_INTERNALFORMAT_ALPHA_SIZE,Fail
 spec@arb_internalformat_query2@all internalformat_<x>_size pname checks@GL_INTERNALFORMAT_BLUE_SIZE,Fail
@@ -564,149 +403,8 @@ spec@arb_internalformat_query2@max dimensions related pname checks@GL_MAX_DEPTH,
 spec@arb_internalformat_query2@max dimensions related pname checks@GL_MAX_HEIGHT,Fail
 spec@arb_internalformat_query2@max dimensions related pname checks@GL_MAX_LAYERS,Fail
 spec@arb_internalformat_query2@max dimensions related pname checks@GL_MAX_WIDTH,Fail
-spec@arb_occlusion_query@occlusion_query,Fail
-spec@arb_occlusion_query@occlusion_query_conform,Fail
-spec@arb_occlusion_query@occlusion_query_conform@GetObjivAval_multi2,Fail
-spec@arb_texture_compression@texwrap formats,Fail
-spec@arb_texture_compression@texwrap formats@GL_COMPRESSED_ALPHA- NPOT,Fail
-spec@arb_texture_compression_bptc@texwrap formats,Fail
-spec@arb_texture_compression_bptc@texwrap formats@GL_COMPRESSED_RGBA_BPTC_UNORM- NPOT,Fail
-spec@arb_texture_compression_bptc@texwrap formats@GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT- NPOT,Fail
-spec@arb_texture_compression_bptc@texwrap formats@GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT- NPOT,Fail
-spec@arb_texture_compression_bptc@texwrap formats@GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM- NPOT,Fail
-spec@arb_texture_float@texwrap formats,Fail
-spec@arb_texture_float@texwrap formats offset,Fail
-spec@arb_texture_float@texwrap formats offset@GL_ALPHA16F_ARB- NPOT,Fail
-spec@arb_texture_float@texwrap formats@GL_ALPHA16F_ARB- NPOT,Fail
-spec@arb_texture_rg@texwrap formats,Fail
-spec@arb_texture_rg@texwrap formats offset,Fail
-spec@arb_texture_rg@texwrap formats offset@GL_R16- NPOT,Fail
-spec@arb_texture_rg@texwrap formats offset@GL_R8- NPOT,Fail
-spec@arb_texture_rg@texwrap formats offset@GL_RG16- NPOT,Fail
-spec@arb_texture_rg@texwrap formats offset@GL_RG8- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-float offset@GL_R16F- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-float offset@GL_RG16F- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-float@GL_R16F- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-float@GL_RG16F- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int,Fail
-spec@arb_texture_rg@texwrap formats-int offset,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_R16I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_R16UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_R32I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_R32UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_R8I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_R8UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_RG16I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_RG16UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_RG32I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_RG32UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_RG8I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int offset@GL_RG8UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_R16I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_R16UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_R32I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_R32UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_R8I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_R8UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_RG16I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_RG16UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_RG32I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_RG32UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_RG8I- NPOT,Fail
-spec@arb_texture_rg@texwrap formats-int@GL_RG8UI- NPOT,Fail
-spec@arb_texture_rg@texwrap formats@GL_R16- NPOT,Fail
-spec@arb_texture_rg@texwrap formats@GL_R8- NPOT,Fail
-spec@arb_texture_rg@texwrap formats@GL_RG16- NPOT,Fail
-spec@arb_texture_rg@texwrap formats@GL_RG8- NPOT,Fail
-spec@ati_texture_compression_3dc@texwrap formats,Fail
-spec@ati_texture_compression_3dc@texwrap formats@GL_COMPRESSED_LUMINANCE_ALPHA_3DC_ATI- NPOT,Fail
 spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_vyuy,Fail
 spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_yvyu,Fail
-spec@ext_packed_depth_stencil@texwrap formats,Fail
-spec@ext_packed_depth_stencil@texwrap formats offset,Fail
-spec@ext_packed_depth_stencil@texwrap formats offset@GL_DEPTH24_STENCIL8- NPOT,Fail
-spec@ext_packed_depth_stencil@texwrap formats@GL_DEPTH24_STENCIL8- NPOT,Fail
-spec@ext_packed_float@texwrap formats,Fail
-spec@ext_packed_float@texwrap formats offset,Fail
-spec@ext_packed_float@texwrap formats offset@GL_R11F_G11F_B10F- NPOT,Fail
-spec@ext_packed_float@texwrap formats@GL_R11F_G11F_B10F- NPOT,Fail
-spec@ext_texture_compression_rgtc@texwrap formats,Fail
-spec@ext_texture_compression_rgtc@texwrap formats@GL_COMPRESSED_RED_RGTC1- NPOT,Fail
-spec@ext_texture_compression_rgtc@texwrap formats@GL_COMPRESSED_RG_RGTC2- NPOT,Fail
-spec@ext_texture_compression_rgtc@texwrap formats@GL_COMPRESSED_SIGNED_RED_RGTC1- NPOT,Fail
-spec@ext_texture_compression_rgtc@texwrap formats@GL_COMPRESSED_SIGNED_RG_RGTC2- NPOT,Fail
-spec@ext_texture_compression_s3tc@texwrap formats,Fail
-spec@ext_texture_compression_s3tc@texwrap formats@GL_COMPRESSED_RGBA_S3TC_DXT1_EXT- NPOT,Fail
-spec@ext_texture_compression_s3tc@texwrap formats@GL_COMPRESSED_RGBA_S3TC_DXT3_EXT- NPOT,Fail
-spec@ext_texture_compression_s3tc@texwrap formats@GL_COMPRESSED_RGBA_S3TC_DXT5_EXT- NPOT,Fail
-spec@ext_texture_compression_s3tc@texwrap formats@GL_COMPRESSED_RGB_S3TC_DXT1_EXT- NPOT,Fail
-spec@ext_texture_integer@texwrap formats,Fail
-spec@ext_texture_integer@texwrap formats offset,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGB16I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGB16UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGB32I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGB32UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGB8I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGB8UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGBA16I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGBA16UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGBA32I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGBA32UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGBA8I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats offset@GL_RGBA8UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGB16I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGB16UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGB32I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGB32UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGB8I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGB8UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGBA16I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGBA16UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGBA32I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGBA32UI- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGBA8I- NPOT,Fail
-spec@ext_texture_integer@texwrap formats@GL_RGBA8UI- NPOT,Fail
-spec@ext_texture_shared_exponent@texwrap formats,Fail
-spec@ext_texture_shared_exponent@texwrap formats offset,Fail
-spec@ext_texture_shared_exponent@texwrap formats offset@GL_RGB9_E5- NPOT,Fail
-spec@ext_texture_shared_exponent@texwrap formats@GL_RGB9_E5- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats,Fail
-spec@ext_texture_snorm@texwrap formats offset,Fail
-spec@ext_texture_snorm@texwrap formats offset@GL_R16_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats offset@GL_R8_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats offset@GL_RG16_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats offset@GL_RG8_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats offset@GL_RGB16_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats offset@GL_RGB8_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats offset@GL_RGBA16_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats offset@GL_RGBA8_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats@GL_R16_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats@GL_R8_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats@GL_RG16_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats@GL_RG8_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats@GL_RGB16_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats@GL_RGB8_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats@GL_RGBA16_SNORM- NPOT,Fail
-spec@ext_texture_snorm@texwrap formats@GL_RGBA8_SNORM- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats,Fail
-spec@ext_texture_srgb@texwrap formats offset,Fail
-spec@ext_texture_srgb@texwrap formats offset@GL_SLUMINANCE8- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats offset@GL_SLUMINANCE8_ALPHA8- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats offset@GL_SRGB8- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats offset@GL_SRGB8_ALPHA8- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats-s3tc,Fail
-spec@ext_texture_srgb@texwrap formats-s3tc@GL_COMPRESSED_SLUMINANCE- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats-s3tc@GL_COMPRESSED_SLUMINANCE_ALPHA- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats-s3tc@GL_COMPRESSED_SRGB- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats-s3tc@GL_COMPRESSED_SRGB_ALPHA- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats-s3tc@GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats-s3tc@GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats-s3tc@GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats-s3tc@GL_COMPRESSED_SRGB_S3TC_DXT1_EXT- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats@GL_SLUMINANCE8- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats@GL_SLUMINANCE8_ALPHA8- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats@GL_SRGB8- NPOT,Fail
-spec@ext_texture_srgb@texwrap formats@GL_SRGB8_ALPHA8- NPOT,Fail
 spec@nv_copy_image@nv_copy_image-formats@Source: GL_ALPHA16/Destination: GL_ALPHA16,Fail
 
 # Failing after bugfix https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/35014

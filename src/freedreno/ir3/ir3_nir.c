@@ -737,7 +737,8 @@ ir3_finalize_nir(struct ir3_compiler *compiler,
       tex_options.lower_txp = ~0; /* lower all txp */
    } else {
       /* a3xx just needs to avoid sam.p for 3d tex */
-      tex_options.lower_txp = (1 << GLSL_SAMPLER_DIM_3D);
+      tex_options.lower_txp = (1 << GLSL_SAMPLER_DIM_3D) |
+                              (1 << GLSL_SAMPLER_DIM_1D);
    }
 
    if (ir3_shader_debug & IR3_DBG_DISASM) {
