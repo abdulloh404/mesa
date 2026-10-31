@@ -141,6 +141,26 @@ panvk_instr_end_sync64_wait(enum panvk_subqueue_id id,
                          args->sync.cond);
 }
 
+static void
+panvk_instr_end_shared_sb_inc(enum panvk_subqueue_id id,
+                              struct panvk_utrace_cs_info *cs_info,
+                              const struct panvk_instr_end_args *const args)
+{
+   trace_end_shared_sb_inc(&cs_info->cmdbuf->utrace.uts[id], cs_info,
+                           args->shared_sb.sb_mask,
+                           args->shared_sb.shared_entry);
+}
+
+static void
+panvk_instr_end_shared_sb_dec(enum panvk_subqueue_id id,
+                              struct panvk_utrace_cs_info *cs_info,
+                              const struct panvk_instr_end_args *const args)
+{
+   trace_end_shared_sb_dec(&cs_info->cmdbuf->utrace.uts[id], cs_info,
+                           args->shared_sb.sb_mask,
+                           args->shared_sb.shared_entry);
+}
+
 void
 panvk_per_arch(panvk_instr_begin_work)(enum panvk_subqueue_id id,
                                        struct panvk_cmd_buffer *cmdbuf,
@@ -187,6 +207,12 @@ panvk_per_arch(panvk_instr_begin_work)(enum panvk_subqueue_id id,
       break;
    case PANVK_INSTR_WORK_TYPE_SYNC64_WAIT:
       trace_begin_sync64_wait(&cmdbuf->utrace.uts[id], &cs_info);
+      break;
+   case PANVK_INSTR_WORK_TYPE_SHARED_SB_INC:
+      trace_begin_shared_sb_inc(&cmdbuf->utrace.uts[id], &cs_info);
+      break;
+   case PANVK_INSTR_WORK_TYPE_SHARED_SB_DEC:
+      trace_begin_shared_sb_dec(&cmdbuf->utrace.uts[id], &cs_info);
       break;
    default:
       UNREACHABLE("unsupported panvk_instr_work_type");
@@ -248,6 +274,12 @@ panvk_per_arch(panvk_instr_end_work_async)(
       break;
    case PANVK_INSTR_WORK_TYPE_SYNC64_WAIT:
       panvk_instr_end_sync64_wait(id, &cs_info, args);
+      break;
+   case PANVK_INSTR_WORK_TYPE_SHARED_SB_INC:
+      panvk_instr_end_shared_sb_inc(id, &cs_info, args);
+      break;
+   case PANVK_INSTR_WORK_TYPE_SHARED_SB_DEC:
+      panvk_instr_end_shared_sb_dec(id, &cs_info, args);
       break;
    default:
       UNREACHABLE("unsupported panvk_instr_work_type");

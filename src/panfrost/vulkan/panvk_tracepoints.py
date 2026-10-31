@@ -311,6 +311,38 @@ def define_tracepoints():
         ],
     )
 
+    begin_end_tp(
+        'shared_sb_inc',
+        args=[
+            Arg(
+                type='uint16_t',
+                var='sb_mask',
+                c_format='0x%x',
+            ),
+            Arg(
+                type='uint8_t',
+                var='shared_entry',
+                c_format='0x%x',
+            ),
+        ],
+    )
+
+    begin_end_tp(
+        'shared_sb_dec',
+        args=[
+            Arg(
+                type='uint16_t',
+                var='sb_mask',
+                c_format='0x%x',
+            ),
+            Arg(
+                type='uint8_t',
+                var='sync_wait',
+                c_format='0x%x',
+            ),
+        ],
+    )
+
 def generate_code():
     utrace_generate(
         cpath=args.utrace_src,
