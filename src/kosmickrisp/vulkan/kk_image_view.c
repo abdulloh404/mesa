@@ -223,9 +223,10 @@ kk_image_view_init(struct kk_device *dev, struct kk_image_view *view,
          if ((view->vk.usage & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT) &&
              image->vk.samples == VK_SAMPLE_COUNT_1_BIT &&
              view_layout.view_type != VK_IMAGE_VIEW_TYPE_3D) {
-            /* A 2D view of the first layer. Always a view: the image's
-             * texture has no swizzle. 3D views can't be input attachments,
-             * and Metal has no 2D view of a 3D texture.
+            /* Read by pipelines that render one layer (see kk_input_read).
+             * Always a view: the image's texture has no swizzle. 3D views
+             * can't be input attachments, and Metal has no 2D view of a 3D
+             * texture.
              */
             VkImageViewType original_type = view_layout.view_type;
             uint32_t original_len = view_layout.array_len;

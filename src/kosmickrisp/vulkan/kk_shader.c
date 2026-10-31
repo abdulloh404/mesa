@@ -695,7 +695,7 @@ kk_lower_nir(struct kk_device *dev, nir_shader *nir, bool emulated_stage,
              uint32_t set_layout_count,
              struct vk_descriptor_set_layout *const *set_layouts,
              const struct vk_graphics_pipeline_state *state,
-             enum kk_feature_key features)
+             enum kk_feature_key features, enum kk_input_read input_read)
 {
    struct kk_physical_device *pdev = kk_device_physical(dev);
 
@@ -816,7 +816,7 @@ kk_lower_nir(struct kk_device *dev, nir_shader *nir, bool emulated_stage,
     * the lower descriptor pass
     */
    NIR_PASS(_, nir, kk_nir_lower_descriptors, rs, set_layout_count,
-            set_layouts);
+            set_layouts, input_read);
 
    /* KK_WORKAROUND_16 - must be called after kk_nir_lower_descriptors(), which
     * lowers all image intrinsics to be bindless */
@@ -1183,7 +1183,8 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
       msl_nir_lower_clip_cull_distance(nir, 0);
       /* Descriptors were lowered with the GS, this lowers the system values
        * the hardware vertex lowering added */
-      NIR_PASS(_, nir, kk_nir_lower_descriptors, robustness, 0, NULL);
+      NIR_PASS(_, nir, kk_nir_lower_descriptors, robustness, 0, NULL,
+               KK_INPUT_READ_2D);
    }
 
    /* KK_WORKAROUND_19 Only the stage that feeds geometry will be dispatched
@@ -1281,7 +1282,8 @@ get_empty_nir(struct kk_device *dev, mesa_shader_stage stage,
       .null_uniform_buffer_descriptor = false,
       .null_storage_buffer_descriptor = false,
    };
-   kk_lower_nir(dev, nir, false, &no_robustness, 0u, NULL, state, features);
+   kk_lower_nir(dev, nir, false, &no_robustness, 0u, NULL, state, features,
+                KK_INPUT_READ_2D);
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
 
    return nir;
@@ -1719,6 +1721,24 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
    nir_shader *nir_shaders[shader_count + 1u];
    struct kk_shader *shaders[shader_count + 1u];
 
+   /* Whole pipelines are compiled together, so the layers they render are
+    * known: the view mask's, or the ones a pre-rasterization stage picks.
+    */
+   enum kk_input_read input_read = KK_INPUT_READ_2D;
+   uint32_t view_mask = state && state->mv ? state->mv->view_mask : 0u;
+   if (view_mask > 1u) {
+      input_read = KK_INPUT_READ_ARRAY;
+   } else if (!view_mask) {
+      /* The last pre-rasterization stage picks the layer */
+      for (uint32_t i = shader_count; i-- > 0u;) {
+         if (infos[i].stage == MESA_SHADER_FRAGMENT)
+            continue;
+         if (infos[i].nir->info.outputs_written & VARYING_BIT_LAYER)
+            input_read = KK_INPUT_READ_ARRAY;
+         break;
+      }
+   }
+
    /* Lower shaders, notably lowering IO. This is a prerequisite for intershader
     * optimization. */
    const struct vk_pipeline_robustness_state *vertex_robustness = &rs_none;
@@ -1733,7 +1753,8 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
 
       msl_preprocess_nir_workarounds(nir, pdev->settings.disabled_workarounds);
       kk_lower_nir(dev, nir, emulated_stage, info->robustness,
-                   info->set_layout_count, info->set_layouts, state, features);
+                   info->set_layout_count, info->set_layouts, state, features,
+                   input_read);
 
       if (nir->info.stage == MESA_SHADER_VERTEX)
          vertex_robustness = info->robustness;

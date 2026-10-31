@@ -167,11 +167,22 @@ kk_buffer_addr_format(VkPipelineRobustnessBufferBehaviorEXT robustness)
    }
 }
 
+/* How input attachments read as textures are read. They're 2D arrays, and
+ * every single-sample one also has a 2D view of its first layer.
+ */
+enum kk_input_read {
+   /* The pipeline only renders layer 0 */
+   KK_INPUT_READ_2D,
+   /* The pipeline can render other layers */
+   KK_INPUT_READ_ARRAY,
+};
+
 bool
 kk_nir_lower_descriptors(nir_shader *nir,
                          const struct vk_pipeline_robustness_state *rs,
                          uint32_t set_layout_count,
-                         struct vk_descriptor_set_layout *const *set_layouts);
+                         struct vk_descriptor_set_layout *const *set_layouts,
+                         enum kk_input_read input_read);
 
 /* KK_WORKAROUND_18 */
 bool kk_nir_add_device_barrier_workaround(nir_shader *nir);
@@ -186,6 +197,8 @@ bool kk_nir_lower_fs_multiview(nir_shader *nir, uint32_t view_mask);
 
 /* Indicates that the sampler should be overridden to clamp to 0 instead of 1 */
 #define KK_TEXTURE_FLAG_CLAMP_TO_0 (1 << 0)
+/* Input attachment read already turned into its 2D read */
+#define KK_TEXTURE_FLAG_INPUT_SELECTED (1 << 1)
 
 bool kk_nir_lower_custom_border(nir_shader *nir);
 bool kk_nir_lower_image_view_min_lod(nir_shader *nir);

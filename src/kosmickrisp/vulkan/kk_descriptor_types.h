@@ -30,7 +30,8 @@ struct kk_sampled_image_descriptor {
    uint32_t border[4];
 
    /* Single-sample input attachments only: a 2D view of the first layer,
-    * beside the array view in image_gpu_resource_id.
+    * read instead of image_gpu_resource_id by pipelines that render one layer
+    * (see kk_input_read).
     */
    uint64_t input_2d_gpu_resource_id;
    uint64_t pad_to_power_2[2];

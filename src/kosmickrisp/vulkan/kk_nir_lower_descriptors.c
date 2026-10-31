@@ -27,6 +27,7 @@ struct lower_descriptors_ctx {
    const struct kk_descriptor_set_layout *set_layouts[KK_MAX_SETS];
 
    bool clamp_desc_array_bounds;
+   enum kk_input_read input_read;
    nir_address_format ubo_addr_format;
    nir_address_format ssbo_addr_format;
 };
@@ -550,6 +551,10 @@ lower_tex(nir_builder *b, nir_tex_instr *tex,
    {
       unsigned offs =
          offsetof(struct kk_sampled_image_descriptor, image_gpu_resource_id);
+      if ((tex->backend_flags & KK_TEXTURE_FLAG_INPUT_SELECTED) &&
+          !tex->is_array)
+         offs = offsetof(struct kk_sampled_image_descriptor,
+                         input_2d_gpu_resource_id);
 
       nir_def *resource_addr = load_resource_addr(
          b, 1, 64, nir_src_as_deref(nir_src_for_ssa(texture)),
@@ -603,6 +608,35 @@ lower_tex(nir_builder *b, nir_tex_instr *tex,
       nir_tex_instr_add_src(tex, nir_tex_src_max_lod_kk, lod_max);
    }
 
+   return true;
+}
+
+/* Picks each input attachment read as a texture's 2D or array read, see
+ * kk_input_read.
+ */
+static bool
+lower_input_attachment_select(nir_builder *b, nir_tex_instr *tex, void *_data)
+{
+   const struct lower_descriptors_ctx *ctx = _data;
+
+   if (ctx->input_read != KK_INPUT_READ_2D || tex->op != nir_texop_txf ||
+       !tex->is_array || tex->is_shadow ||
+       (tex->backend_flags & KK_TEXTURE_FLAG_INPUT_SELECTED))
+      return false;
+
+   nir_deref_instr *deref = nir_get_tex_deref(tex, nir_tex_src_texture_deref);
+   if (!deref ||
+       glsl_get_sampler_dim(deref->type) != GLSL_SAMPLER_DIM_SUBPASS)
+      return false;
+
+   b->cursor = nir_before_instr(&tex->instr);
+
+   int coord = nir_tex_instr_src_index(tex, nir_tex_src_coord);
+   tex->backend_flags |= KK_TEXTURE_FLAG_INPUT_SELECTED;
+   tex->is_array = false;
+   tex->coord_components = 2;
+   nir_src_rewrite(&tex->src[coord].src,
+                   nir_trim_vector(b, tex->src[coord].src.ssa, 2));
    return true;
 }
 
@@ -778,7 +812,8 @@ bool
 kk_nir_lower_descriptors(nir_shader *nir,
                          const struct vk_pipeline_robustness_state *rs,
                          uint32_t set_layout_count,
-                         struct vk_descriptor_set_layout *const *set_layouts)
+                         struct vk_descriptor_set_layout *const *set_layouts,
+                         enum kk_input_read input_read)
 {
    struct lower_descriptors_ctx ctx = {
       .clamp_desc_array_bounds =
@@ -787,6 +822,7 @@ kk_nir_lower_descriptors(nir_shader *nir,
          rs->uniform_buffers !=
             VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED ||
          rs->images != VK_PIPELINE_ROBUSTNESS_IMAGE_BEHAVIOR_DISABLED,
+      .input_read = input_read,
       .ssbo_addr_format = kk_buffer_addr_format(rs->storage_buffers),
       .ubo_addr_format = kk_buffer_addr_format(rs->uniform_buffers),
    };
@@ -796,6 +832,9 @@ kk_nir_lower_descriptors(nir_shader *nir,
       if (set_layouts[s] != NULL)
          ctx.set_layouts[s] = vk_to_kk_descriptor_set_layout(set_layouts[s]);
    }
+
+   bool pass_input_select = nir_shader_tex_pass(
+      nir, lower_input_attachment_select, nir_metadata_none, &ctx);
 
    /* First lower everything but complex SSBOs, then lower complex SSBOs.
     *
@@ -808,7 +847,7 @@ kk_nir_lower_descriptors(nir_shader *nir,
    bool pass_lower_ssbo = nir_shader_intrinsics_pass(
       nir, lower_ssbo_descriptor, nir_metadata_control_flow, &ctx);
 
-   return pass_lower_descriptors || pass_lower_ssbo;
+   return pass_input_select || pass_lower_descriptors || pass_lower_ssbo;
 }
 
 static bool
