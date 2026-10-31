@@ -7,14 +7,20 @@
 #ifndef PVR_SPARSE_H
 #define PVR_SPARSE_H
 
+#include <stdbool.h>
 #include <vulkan/vulkan.h>
 
 #include "pvr_types.h"
 
 struct pvr_device;
+struct pvr_physical_device;
 struct pvr_winsys_vma;
 struct vk_queue;
 struct vk_queue_submit;
+
+bool pvr_sparse_image_format_supported(
+   const struct pvr_physical_device *pdevice,
+   const VkPhysicalDeviceImageFormatInfo2 *info);
 
 VkResult pvr_sparse_vma_reserve(struct pvr_device *device,
                                 VkDeviceSize size,

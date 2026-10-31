@@ -9,11 +9,14 @@
 
 #include "pvr_buffer.h"
 #include "pvr_device.h"
+#include "pvr_image.h"
+#include "pvr_physical_device.h"
 #include "pvr_sparse.h"
 #include "util/log.h"
 #include "util/u_math.h"
 #include "vk_alloc.h"
 #include "vk_enum_to_str.h"
+#include "vk_format.h"
 #include "vk_log.h"
 #include "vk_queue.h"
 #include "vk_sync.h"
@@ -120,13 +123,48 @@ void pvr_sparse_vma_free(struct pvr_device *device, struct pvr_winsys_vma *vma)
 
    result = pvr_sparse_unmap_range(device, vma->dev_addr, vma->size);
    if (result != VK_SUCCESS) {
-      mesa_loge("Failed to unmap a sparse buffer's address range (%s); "
+      mesa_loge("Failed to unmap a sparse resource's address range (%s); "
                 "leaking the range.",
                 vk_Result_to_str(result));
       return;
    }
 
    device->ws->ops->heap_free(vma);
+}
+
+bool pvr_sparse_image_format_supported(
+   const struct pvr_physical_device *pdevice,
+   const VkPhysicalDeviceImageFormatInfo2 *info)
+{
+   const struct vk_features *features = &pdevice->vk.supported_features;
+   const VkPhysicalDeviceExternalImageFormatInfo *external_info =
+      vk_find_struct_const(info->pNext,
+                           PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO);
+
+   if (!features->sparseBinding)
+      return false;
+
+   /* TODO: Only residency needs this. Linear binding is untested. */
+   if (info->tiling != VK_IMAGE_TILING_OPTIMAL)
+      return false;
+
+   /* TODO: Multi-planar is untested. Residency also needs per-plane reqs. */
+   if (vk_format_get_plane_count(info->format) > 1)
+      return false;
+
+   /* TODO: External memory with sparse is untested. */
+   if (external_info && external_info->handleType)
+      return false;
+
+   if ((info->flags & VK_IMAGE_CREATE_SPARSE_ALIASED_BIT) &&
+       !features->sparseResidencyAliased) {
+      return false;
+   }
+
+   if (info->flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT)
+      return false;
+
+   return true;
 }
 
 typedef vk_outarray(struct pvr_winsys_vm_bind_op) pvr_vm_bind_op_array;
@@ -167,6 +205,15 @@ static void pvr_sparse_fill_buffer_ops(struct pvr_device *device,
       pvr_sparse_fill_op(device, op, buffer->dev_addr, residency, bind);
 }
 
+static void pvr_sparse_fill_image_opaque_ops(struct pvr_device *device,
+                                             pvr_vm_bind_op_array *out,
+                                             const struct pvr_image *image,
+                                             const VkSparseMemoryBind *bind)
+{
+   vk_outarray_append_typed (struct pvr_winsys_vm_bind_op, out, op)
+      pvr_sparse_fill_op(device, op, image->dev_addr, false, bind);
+}
+
 static void pvr_sparse_fill_vm_bind_ops(struct pvr_device *device,
                                         const struct vk_queue_submit *submit,
                                         pvr_vm_bind_op_array *out)
@@ -177,6 +224,15 @@ static void pvr_sparse_fill_vm_bind_ops(struct pvr_device *device,
 
       for (uint32_t j = 0; j < info->bindCount; j++)
          pvr_sparse_fill_buffer_ops(device, out, buffer, &info->pBinds[j]);
+   }
+
+   for (uint32_t i = 0; i < submit->image_opaque_bind_count; i++) {
+      const VkSparseImageOpaqueMemoryBindInfo *info =
+         &submit->image_opaque_binds[i];
+      VK_FROM_HANDLE(pvr_image, image, info->image);
+
+      for (uint32_t j = 0; j < info->bindCount; j++)
+         pvr_sparse_fill_image_opaque_ops(device, out, image, &info->pBinds[j]);
    }
 }
 
@@ -189,7 +245,6 @@ VkResult pvr_sparse_queue_bind(struct vk_queue *vk_queue,
    uint32_t op_count = 0;
    VkResult result;
 
-   assert(!submit->image_opaque_bind_count);
    assert(!submit->image_bind_count);
 
    /* First pass counts, second pass fills. */
