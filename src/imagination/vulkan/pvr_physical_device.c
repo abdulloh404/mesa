@@ -34,6 +34,7 @@
 #include "pvr_entrypoints.h"
 #include "pvr_instance.h"
 #include "pvr_macros.h"
+#include "pvr_sparse.h"
 #include "pvr_winsys.h"
 #include "pvr_wsi.h"
 
@@ -693,6 +694,8 @@ static bool pvr_physical_device_get_properties(
       .maxSamplerAllocationCount = 4000U,
       .bufferImageGranularity = 1U,
       .sparseAddressSpaceSize = sparse_address_space_size,
+      .sparseResidencyStandard2DBlockShape =
+         pvr_sparse_image_residency_supported(pdevice),
       .maxBoundDescriptorSets = 4U,
       .maxPerStageDescriptorSamplers = 16,
       .maxPerStageDescriptorUniformBuffers = 13,
@@ -1278,6 +1281,8 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
    supported_features.sparseBinding = pdevice->ws->features.supports_vm_bind;
    supported_features.sparseResidencyBuffer =
       pdevice->ws->features.supports_vm_bind;
+   supported_features.sparseResidencyImage2D =
+      pvr_sparse_image_residency_supported(pdevice);
 
    if (!pvr_physical_device_get_properties(pdevice, &supported_properties)) {
       result = vk_errorf(instance,

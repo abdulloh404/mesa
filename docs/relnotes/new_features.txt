@@ -26,3 +26,4 @@ VK_EXT_vertex_address_binding_unrestricted on RADV
 VK_EXT_depth_clip_control on dzn
 sparseBinding on pvr
 sparseResidencyBuffer on pvr
+sparseResidencyImage2D on pvr
