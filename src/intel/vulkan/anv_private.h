@@ -5396,7 +5396,7 @@ anv_cmd_buffer_shader_query_sync_bits(const struct anv_cmd_buffer *cmd_buffer)
 
    enum anv_pipe_bits bits = ANV_PIPE_CS_STALL_BIT;
    if (op_uses_compute) {
-      bits |= device->info->ver > 12 ?
+      bits |= device->info->verx10 > 120 ?
          (ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT | ANV_PIPE_HDC_PIPELINE_FLUSH_BIT) :
          ANV_PIPE_DATA_CACHE_FLUSH_BIT;
    } else {
