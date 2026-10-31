@@ -38,7 +38,8 @@ struct kk_image_view {
       bool render_is_view;
 
       /* Input attachment handle. Required since input attachments needs to be
-       * arrays, and sampled may not be */
+       * arrays, and sampled may not be. NULL for linear images, which Metal
+       * can't view as arrays */
       mtl_texture *mtl_handle_input;
 
       /* Single-sample input attachments only: a 2D view of the first layer */

@@ -31,7 +31,8 @@ struct kk_sampled_image_descriptor {
 
    /* Single-sample input attachments only: a 2D view of the first layer,
     * read instead of image_gpu_resource_id by pipelines that render one layer
-    * (see kk_input_read).
+    * (see kk_input_read). Linear images have no array view, so their
+    * image_gpu_resource_id is 0.
     */
    uint64_t input_2d_gpu_resource_id;
    uint64_t pad_to_power_2[2];
