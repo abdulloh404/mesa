@@ -707,9 +707,10 @@ fd_init_screen_caps(struct fd_screen *screen)
    caps->max_texture_anisotropy = 16.0f;
    caps->max_texture_lod_bias = 15.0f;
 
-   if (is_a6xx(screen)) {
+   if (is_a5xx(screen) || is_a6xx(screen))
       caps->shader_clock = true;
 
+   if (is_a6xx(screen)) {
       caps->shader_subgroup_size = screen->info->threadsize_base *
          (screen->info->props.supports_double_threadsize ? 2 : 1);
       caps->shader_subgroup_supported_stages = BITFIELD_BIT(MESA_SHADER_COMPUTE);
@@ -1045,7 +1046,13 @@ fd_screen_create(int fd,
       screen->has_robustness = true;
 
    if (fd_pipe_get_param(screen->pipe, FD_UCHE_TRAP_BASE, &val)) {
-      screen->uche_trap_base = screen->gen >= 6 ? 0x1fffffffff000ull : 0ull;
+      /* the trap base kernels programmed before they reported it */
+      if (screen->gen >= 6)
+         screen->uche_trap_base = 0x1fffffffff000ull;
+      else if (screen->gen == 5)
+         screen->uche_trap_base = 0x1ffffffff0000ull;
+      else
+         screen->uche_trap_base = 0;
    } else {
       screen->uche_trap_base = val;
    }
