@@ -619,7 +619,7 @@ lower_input_attachment_select(nir_builder *b, nir_tex_instr *tex, void *_data)
 {
    const struct lower_descriptors_ctx *ctx = _data;
 
-   if (ctx->input_read != KK_INPUT_READ_2D || tex->op != nir_texop_txf ||
+   if (ctx->input_read == KK_INPUT_READ_ARRAY || tex->op != nir_texop_txf ||
        !tex->is_array || tex->is_shadow ||
        (tex->backend_flags & KK_TEXTURE_FLAG_INPUT_SELECTED))
       return false;
@@ -631,12 +631,38 @@ lower_input_attachment_select(nir_builder *b, nir_tex_instr *tex, void *_data)
 
    b->cursor = nir_before_instr(&tex->instr);
 
-   int coord = nir_tex_instr_src_index(tex, nir_tex_src_coord);
-   tex->backend_flags |= KK_TEXTURE_FLAG_INPUT_SELECTED;
-   tex->is_array = false;
-   tex->coord_components = 2;
-   nir_src_rewrite(&tex->src[coord].src,
-                   nir_trim_vector(b, tex->src[coord].src.ssa, 2));
+   if (ctx->input_read == KK_INPUT_READ_2D) {
+      int coord = nir_tex_instr_src_index(tex, nir_tex_src_coord);
+      tex->backend_flags |= KK_TEXTURE_FLAG_INPUT_SELECTED;
+      tex->is_array = false;
+      tex->coord_components = 2;
+      nir_src_rewrite(&tex->src[coord].src,
+                      nir_trim_vector(b, tex->src[coord].src.ssa, 2));
+      return true;
+   }
+
+   nir_tex_instr *tex_array =
+      nir_instr_as_tex(nir_instr_clone(b->shader, &tex->instr));
+   tex_array->backend_flags |= KK_TEXTURE_FLAG_INPUT_SELECTED;
+
+   nir_tex_instr *tex_2d =
+      nir_instr_as_tex(nir_instr_clone(b->shader, &tex->instr));
+   tex_2d->backend_flags |= KK_TEXTURE_FLAG_INPUT_SELECTED;
+   tex_2d->is_array = false;
+   tex_2d->coord_components = 2;
+   int coord = nir_tex_instr_src_index(tex_2d, nir_tex_src_coord);
+   /* Not inserted yet, so its sources aren't on any use list. */
+   tex_2d->src[coord].src =
+      nir_src_for_ssa(nir_trim_vector(b, tex->src[coord].src.ssa, 2));
+
+   /* Constant by the time the shader is translated, so one side folds away */
+   nir_push_if(b, nir_load_single_layer_fb_kk(b));
+   nir_builder_instr_insert(b, &tex_2d->instr);
+   nir_push_else(b, NULL);
+   nir_builder_instr_insert(b, &tex_array->instr);
+   nir_pop_if(b, NULL);
+
+   nir_def_replace(&tex->def, nir_if_phi(b, &tex_2d->def, &tex_array->def));
    return true;
 }
 

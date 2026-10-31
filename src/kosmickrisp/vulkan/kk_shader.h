@@ -57,6 +57,10 @@ struct kk_shader_info {
    /* Outputs a VS, or a TES followed by a GS, writes for the next stage */
    uint64_t outputs_written;
 
+   /* A fragment shader, and the VS holding its pipeline, has a variant for
+    * single-layer framebuffers (see KK_INPUT_READ_BY_LAYERS) */
+   bool has_fs_single_layer;
+
    union {
       /* Vertex shader is the pipeline, store all relevant data here. */
       struct {
@@ -122,6 +126,9 @@ struct kk_pipeline_handles {
    union {
       struct {
          mtl_render_pipeline_state *render;
+         /* Bound instead of render when the framebuffer has one layer, if
+          * the fragment shader has that variant */
+         mtl_render_pipeline_state *render_single_layer;
          /* VS, TCS, TES and the GS compute pass at most run before the render
           * pipeline. */
          mtl_compute_pipeline_state *pre_render[4];
@@ -146,6 +153,9 @@ struct kk_shader {
    /* Compute pass of a GS. Its rasterization VS is in
     * msl_data[MESA_SHADER_GEOMETRY]. */
    struct msl_compile_data gs_main;
+   /* Fragment shader for single-layer framebuffers, if info.has_fs_single_layer
+    */
+   struct msl_compile_data fs_single_layer;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(kk_shader, vk.base, VkShaderEXT,
@@ -168,13 +178,23 @@ kk_buffer_addr_format(VkPipelineRobustnessBufferBehaviorEXT robustness)
 }
 
 /* How input attachments read as textures are read. They're 2D arrays, and
- * every single-sample one also has a 2D view of its first layer.
+ * every single-sample one also has a 2D view of its first layer. Metal can't
+ * view linear textures as arrays, so a linear image will only have the 2D
+ * view.
  */
 enum kk_input_read {
    /* The pipeline only renders layer 0 */
    KK_INPUT_READ_2D,
-   /* The pipeline can render other layers */
+   /* Views past the first need attachments with more layers than a linear
+    * image has */
    KK_INPUT_READ_ARRAY,
+   /* A pre-rasterization stage picks the layer, or the compile can't tell
+    * which layers are rendered. Never used with a view mask. Only a
+    * single-layer framebuffer can hold a linear image, and only its layer 0
+    * is defined. The fragment shader is compiled both ways and the draw picks
+    * one.
+    */
+   KK_INPUT_READ_BY_LAYERS,
 };
 
 bool
@@ -197,7 +217,7 @@ bool kk_nir_lower_fs_multiview(nir_shader *nir, uint32_t view_mask);
 
 /* Indicates that the sampler should be overridden to clamp to 0 instead of 1 */
 #define KK_TEXTURE_FLAG_CLAMP_TO_0 (1 << 0)
-/* Input attachment read already turned into its 2D read */
+/* Input attachment read already picked as its array or 2D read */
 #define KK_TEXTURE_FLAG_INPUT_SELECTED (1 << 1)
 
 bool kk_nir_lower_custom_border(nir_shader *nir);
