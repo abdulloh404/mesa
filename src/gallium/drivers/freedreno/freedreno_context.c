@@ -769,6 +769,7 @@ fd_context_init_tc(struct pipe_context *pctx, unsigned flags)
          .is_resource_busy = fd_resource_busy,
          .unsynchronized_get_device_reset_status = true,
          .unsynchronized_create_fence_fd = true,
+         .driver_calls_flush_notify = true,
       },
       &ctx->tc);
 

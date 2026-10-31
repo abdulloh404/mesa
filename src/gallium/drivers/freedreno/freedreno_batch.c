@@ -390,6 +390,7 @@ batch_flush(struct fd_batch *batch, bool last_batch)
       fd_pipe_fence_ref(&batch->ctx->last_fence, batch->fence);
 
    fd_gmem_render_tiles(batch);
+   tc_driver_internal_flush_notify(batch->ctx->tc);
 
    assert(batch->reference.count > 0);
 
