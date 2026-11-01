@@ -1863,6 +1863,11 @@ if dep_zlib.found()
   pre_args += '-DHAVE_ZLIB'
 endif
 
+dep_libdeflate = dependency('libdeflate', required : get_option('libdeflate'))
+if dep_libdeflate.found()
+  pre_args += '-DHAVE_LIBDEFLATE'
+endif
+
 if host_machine.system() == 'windows' or with_platform_android
   dep_display_info = null_dep
 else
