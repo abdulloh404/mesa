@@ -293,9 +293,8 @@ anv_i915_device_setup_context(struct anv_device *device,
             &physical_device->queue.families[queueCreateInfo->queueFamilyIndex];
 
          for (uint32_t j = 0; j < queueCreateInfo->queueCount; j++) {
-            engines[engine_count++] = (struct intel_engine_filter) {
-               .engine_class = queue_family->engine_class,
-            };
+            engines[engine_count++] =
+               anv_queue_family_engine_filter(queue_family);
          }
 
          if (pCreateInfo->pQueueCreateInfos[i].flags &

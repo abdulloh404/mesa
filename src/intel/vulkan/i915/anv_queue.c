@@ -58,9 +58,8 @@ anv_i915_create_engine(struct anv_device *device,
       }
    } else if (device->physical->has_vm_control) {
       assert(pCreateInfo->queueFamilyIndex < physical->queue.family_count);
-      const struct intel_engine_filter engine = {
-         .engine_class = queue_family->engine_class,
-      };
+      const struct intel_engine_filter engine =
+         anv_queue_family_engine_filter(queue_family);
       enum intel_gem_create_context_flags flags = 0;
 
       if (pCreateInfo->flags & VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT)
