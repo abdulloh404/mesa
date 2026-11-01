@@ -552,6 +552,10 @@ if not with_opengl and with_glx != 'disabled'
   error('Building GLX without OpenGL is not supported.')
 endif
 
+if not with_gallium and with_glx != 'disabled'
+  error('GLX requires at least one gallium driver.')
+endif
+
 if not (with_dri or with_gallium or with_glx != 'disabled')
   with_gles1 = false
   with_gles2 = false
