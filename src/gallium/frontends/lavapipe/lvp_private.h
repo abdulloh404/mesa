@@ -893,6 +893,9 @@ lvp_shader_optimize(nir_shader *nir);
 void *
 lvp_shader_compile(struct lvp_device *device, struct lvp_shader *shader, nir_shader *nir);
 
+void *
+lvp_create_fs_state(struct pipe_context *ctx, const struct pipe_shader_state *state);
+
 enum vk_cmd_type
 lvp_nv_dgc_token_to_cmd_type(const VkIndirectCommandsLayoutTokenNV *token);
 

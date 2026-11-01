@@ -2049,7 +2049,7 @@ VKAPI_ATTR VkResult VKAPI_CALL lvp_CreateDevice(
    struct pipe_shader_state shstate = {0};
    shstate.type = PIPE_SHADER_IR_NIR;
    shstate.ir.nir = b.shader;
-   device->noop_fs = device->queue[0].ctx->create_fs_state(device->queue[0].ctx, &shstate);
+   device->noop_fs = lvp_create_fs_state(device->queue[0].ctx, &shstate);
    _mesa_hash_table_init(&device->bda, NULL, _mesa_hash_pointer, _mesa_key_pointer_equal);
    simple_mtx_init(&device->bda_lock, mtx_plain);
 

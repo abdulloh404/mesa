@@ -41,6 +41,8 @@
 
 #include "gallivm/lp_bld_debug.h"
 
+#include "lp_state_fs.h"
+
 typedef void (*cso_destroy_func)(struct pipe_context*, void*);
 
 struct lvp_retired_cso {
@@ -758,6 +760,15 @@ lvp_pipeline_xfb_init(struct lvp_pipeline *pipeline)
    lvp_shader_xfb_init(&pipeline->shaders[stage]);
 }
 
+void *
+lvp_create_fs_state(struct pipe_context *ctx, const struct pipe_shader_state *state)
+{
+   struct lp_fragment_shader *shader = ctx->create_fs_state(ctx, state);
+   /* The linear path is completely broken for vulkan. */
+   shader->kind = LP_FS_KIND_GENERAL;
+   return shader;
+}
+
 static void *
 lvp_shader_compile_stage(struct lvp_device *device, struct lvp_shader *shader, nir_shader *nir)
 {
@@ -777,7 +788,7 @@ lvp_shader_compile_stage(struct lvp_device *device, struct lvp_shader *shader, n
 
       switch (nir->info.stage) {
       case MESA_SHADER_FRAGMENT:
-         return ctx->create_fs_state(ctx, &shstate);
+         return lvp_create_fs_state(ctx, &shstate);
       case MESA_SHADER_VERTEX:
          return ctx->create_vs_state(ctx, &shstate);
       case MESA_SHADER_GEOMETRY:
