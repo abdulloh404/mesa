@@ -63,7 +63,7 @@ radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t
 
       simple_mtx_lock(&ws->vm_ioctl_lock);
 
-      uint64_t vm_timeline_point = ++ws->vm_timeline_seq_num;
+      uint64_t vm_timeline_point = p_atomic_add_return(&ws->vm_timeline_seq_num, 1);
 
       r = ac_drm_bo_va_op_raw2(ws->dev, bo_handle, offset, size, addr, flags, ops, ws->vm_timeline_syncobj,
                                vm_timeline_point, 0, 0);
