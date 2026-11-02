@@ -37,7 +37,7 @@ zink_render_fixup_swapchain(struct zink_context *ctx);
 void
 zink_init_zs_attachment(struct zink_context *ctx, struct zink_rt_attrib *rt);
 void
-zink_init_color_attachment(struct zink_context *ctx, unsigned i, struct zink_rt_attrib *rt);
+zink_init_color_attachment(struct zink_context *ctx, unsigned i, struct zink_resource *res, unsigned nr_samples, struct zink_rt_attrib *rt);
 void
 zink_tc_init_zs_attachment(struct zink_context *ctx, const struct tc_renderpass_info *info, struct zink_rt_attrib *rt);
 void

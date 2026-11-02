@@ -144,13 +144,12 @@ zink_tc_init_zs_attachment(struct zink_context *ctx, const struct tc_renderpass_
 }
 
 void
-zink_init_color_attachment(struct zink_context *ctx, unsigned i, struct zink_rt_attrib *rt)
+zink_init_color_attachment(struct zink_context *ctx, unsigned i, struct zink_resource *res, unsigned nr_samples, struct zink_rt_attrib *rt)
 {
    const struct pipe_framebuffer_state *fb = &ctx->fb_state;
-   struct zink_resource *res = zink_resource(fb->cbufs[i].texture);
    if (res) {
       rt->format = ctx->fb_formats[i];
-      rt->samples = MAX3(ctx->fb_state.cbufs[i].nr_samples, ctx->fb_state.cbufs[i].texture->nr_samples, 1);
+      rt->samples = MAX3(nr_samples, res->base.b.nr_samples, 1);
       rt->clear_color = zink_fb_clear_enabled(ctx, i) && !zink_fb_clear_first_needs_explicit(&ctx->fb_clears[i]);
       rt->invalid = !res->valid;
       rt->fbfetch = (ctx->fbfetch_outputs & BITFIELD_BIT(i)) > 0;
