@@ -96,9 +96,16 @@ struct tu_subpass
    struct tu_subpass_barrier start_barrier;
 };
 
+enum tu_yuv_plane_role {
+   TU_YUV_PLANE_NONE = 0,
+   TU_YUV_PLANE_Y,
+   TU_YUV_PLANE_UV,
+};
+
 struct tu_render_pass_attachment
 {
    VkFormat format;
+   enum tu_yuv_plane_role yuv_plane_role;
    VkSampleCountFlagBits samples;
    uint32_t cpp;
    VkImageAspectFlags clear_mask;

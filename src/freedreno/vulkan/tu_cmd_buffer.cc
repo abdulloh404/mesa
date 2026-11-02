@@ -7208,8 +7208,8 @@ tu7_emit_subpass_clear(struct tu_cmd_buffer *cmd, struct tu_resolve_group *resol
    for (uint32_t i = 0; i < cmd->state.pass->attachment_count; ++i) {
       struct tu_render_pass_attachment *att =
          &cmd->state.pass->attachments[i];
-      /* NV12 render targets have no GMEM clear path; apps must fully overwrite. */
-      if (tu6_format_is_yuv_render_target(att->format))
+      if (att->yuv_plane_role == TU_YUV_PLANE_Y ||
+          att->yuv_plane_role == TU_YUV_PLANE_UV)
          continue;
       if (att->clear_mask && att->first_subpass_idx == subpass_idx) {
          if (!emitted_scissor && emit_blit_scissor) {

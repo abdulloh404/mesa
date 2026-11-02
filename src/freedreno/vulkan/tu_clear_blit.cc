@@ -5081,8 +5081,8 @@ tu_emit_clear_gmem_attachment(struct tu_cmd_buffer *cmd,
    const struct tu_render_pass_attachment *att =
       &cmd->state.pass->attachments[attachment];
 
-   /* NV12 render targets have no GMEM clear path; apps must fully overwrite. */
-   if (tu6_format_is_yuv_render_target(att->format))
+   if (att->yuv_plane_role == TU_YUV_PLANE_Y ||
+       att->yuv_plane_role == TU_YUV_PLANE_UV)
       return;
 
    trace_start_gmem_clear(&cmd->rp_trace, cs, cmd, att->format, att->samples);
@@ -5505,9 +5505,8 @@ tu_clear_sysmem_attachment(struct tu_cmd_buffer *cmd,
    if (!attachment->clear_mask)
       return;
 
-   if (tu6_format_is_yuv_render_target(attachment->format)) {
-      /* NV12 RT: no LOAD_OP_CLEAR (no usable 2D dest view; see tu6_emit_mrt).
-       * Apps must fully overwrite the attachment from the fragment shader. */
+   if (attachment->yuv_plane_role == TU_YUV_PLANE_Y ||
+       attachment->yuv_plane_role == TU_YUV_PLANE_UV) {
       return;
    }
 
@@ -5585,7 +5584,8 @@ tu7_generic_clear_attachment(struct tu_cmd_buffer *cmd,
    const struct tu_subpass *subpass = cmd->state.subpass;
 
    /* NV12 render targets have no GMEM clear path; apps must fully overwrite. */
-   if (tu6_format_is_yuv_render_target(att->format))
+   if (att->yuv_plane_role == TU_YUV_PLANE_Y ||
+       att->yuv_plane_role == TU_YUV_PLANE_UV)
       return;
 
    trace_start_generic_clear(&cmd->rp_trace, cs, cmd, att->format,
@@ -6048,7 +6048,7 @@ tu_load_gmem_attachment(struct tu_cmd_buffer *cmd,
    /* NV12 render target: load the Y and UV planes into their two GMEM regions
     * via per-plane BLIT_EVENT_LOAD.
     */
-   if (tu6_format_is_yuv_render_target(attachment->format)) {
+   if (attachment->yuv_plane_role == TU_YUV_PLANE_Y) {
       trace_start_gmem_load(&cmd->rp_trace, cs, cmd, attachment->format, force_load);
       bool cond_exec = cond_exec_allowed && attachment->cond_load_allowed;
       if (cond_exec)
@@ -6060,6 +6060,9 @@ tu_load_gmem_attachment(struct tu_cmd_buffer *cmd,
       trace_end_gmem_load(&cmd->rp_trace, cs);
       return;
    }
+
+   if (attachment->yuv_plane_role == TU_YUV_PLANE_UV)
+      return;
 
    trace_start_gmem_load(&cmd->rp_trace, cs, cmd, attachment->format, force_load);
 
@@ -6508,7 +6511,7 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
    /* NV12 render target: store the Y and UV planes from their two GMEM regions
     * via per-plane BLIT_EVENT_STORE.  Single-sample, non-resolve only.
     */
-   if (tu6_format_is_yuv_render_target(dst->format)) {
+   if (dst->yuv_plane_role == TU_YUV_PLANE_Y) {
       if (!resolve && dst->samples == 1) {
          trace_start_gmem_store(&cmd->rp_trace, cs, cmd, dst->format, true, false);
          tu_emit_blit_nv12<CHIP>(cmd, cs, resolve_group, dst_iview, src,
@@ -6517,6 +6520,9 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
       }
       return;
    }
+
+   if (dst->yuv_plane_role == TU_YUV_PLANE_UV)
+      return;
 
    bool unaligned = tu_attachment_store_unaligned(cmd, a);
    bool mismatched_mutability =
