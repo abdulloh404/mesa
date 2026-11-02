@@ -957,22 +957,27 @@ tu6_emit_mrt(struct tu_cmd_buffer *cmd,
 
       const struct tu_image_view *iview = cmd->state.attachments[a];
 
-      /* NV12 (2-plane 420) render target: a 2-plane YUV COLOR view has no
-       * single HW color format (fdl6_view_init early-returns), so emit the Y
-       * plane as MRT `remapped` and the UV plane as MRT `remapped + 1` and let
-       * the HW auto-split the color write, as freedreno/GL's emit_mrt() does. */
-      bool is_nv12_rt =
-         tu6_format_is_yuv_render_target(iview->image->vk.format) &&
-         iview->vk.aspects == iview->image->vk.aspects;
+      /* NV12 (2-plane 420) render target: zink splits the combined NV12 view
+       * into two per-plane attachments (Y at i, UV at i+1).  Detect this pair
+       * and emit the Y plane as MRT `remapped` and the UV plane as MRT
+       * `remapped + 1`, letting the HW auto-split the color write.
+       */
+      const struct tu_image_view *uv_iview = NULL;
+      if (i + 1 < subpass->color_count) {
+         uint32_t uv_a = subpass->color_attachments[i + 1].attachment;
+         if (uv_a != VK_ATTACHMENT_UNUSED)
+            uv_iview = cmd->state.attachments[uv_a];
+      }
+      bool is_nv12_rt = tu6_is_nv12_rt_pair(iview, uv_iview);
 
       if (is_nv12_rt) {
          const struct fdl_layout *y_layout = &iview->image->layout[0];
-         const struct fdl_layout *uv_layout = &iview->image->layout[1];
+         const struct fdl_layout *uv_layout = &uv_iview->image->layout[1];
          unsigned level = iview->vk.base_mip_level;
          unsigned layer = iview->vk.base_array_layer;
 
          uint64_t y_base_iova = tu_image_plane_iova(iview->image, 0);
-         uint64_t uv_base_iova = tu_image_plane_iova(iview->image, 1);
+         uint64_t uv_base_iova = tu_image_plane_iova(uv_iview->image, 1);
 
          uint64_t y_addr = y_base_iova +
             fdl_surface_offset(y_layout, level, layer);
@@ -1087,30 +1092,11 @@ tu6_emit_mrt(struct tu_cmd_buffer *cmd,
                                           .component_write_mask = 0xf));
          }
 
-         /* Point the UV MRT's SP_PS_OUTPUT_REG at the FS's single
-          * (FRAG_RESULT_DATA0) output regid so the HW writes the same fragment
-          * data to both MRTs. Use uv_remapped (not a hardcoded 1): the UV plane
-          * lives at remapped+1, which is only 1 when the YUV RT is first. */
-         const struct tu_shader *fs_shader =
-            cmd->state.shaders[MESA_SHADER_FRAGMENT];
-         if (fs_shader && fs_shader->variant) {
-            int out_idx = ir3_find_output(fs_shader->variant,
-               (gl_varying_slot)FRAG_RESULT_DATA0);
-            if (out_idx >= 0) {
-               uint32_t out_regid = ir3_get_output_regid(
-                  &fs_shader->variant->outputs[out_idx]);
-               if (VALIDREG(out_regid)) {
-                  crb.add(A6XX_SP_PS_OUTPUT_REG(uv_remapped,
-                     .regid = out_regid & ~HALF_REG_ID,
-                     .half_precision = !!(out_regid & HALF_REG_ID)));
-               }
-            }
-         }
-
          if (remapped == 0)
             mrt0_format = nv12_format;
 
          written |= (1u << remapped) | (1u << uv_remapped);
+         i++;
          continue;
       }
 
@@ -1288,18 +1274,23 @@ tu6_emit_render_cntl<A6XX>(struct tu_cmd_buffer *cmd,
          if (iview->view.ubwc_enabled)
             mrts_ubwc_enable |= 1 << remapped;
 
-         /* NV12 render target: tu6_emit_mrt emits MRTs `remapped` (Y) and
-          * `remapped+1` (UV). fdl6_view_init early-returns for multiplane
-          * views without filling iview->view.ubwc_enabled, so consult the
-          * per-plane layout directly instead.  When either plane is UBWC,
-          * flag its FLAG_MRTS bit so the UBWC resolve path is taken.
+         /* NV12 render target: zink splits the combined view into two
+          * per-plane attachments (Y at i, UV at i+1).  Detect the pair and
+          * flag both planes' UBWC bits from the per-plane layout.
           */
-         if (tu6_format_is_yuv_render_target(iview->image->vk.format) &&
-             iview->vk.aspects == iview->image->vk.aspects) {
+         const struct tu_image_view *uv_iview = NULL;
+         if (i + 1 < subpass->color_count) {
+            uint32_t uv_a = subpass->color_attachments[i + 1].attachment;
+            if (uv_a != VK_ATTACHMENT_UNUSED)
+               uv_iview = cmd->state.attachments[uv_a];
+         }
+         if (tu6_is_nv12_rt_pair(iview, uv_iview)) {
+            mrts_ubwc_enable &= ~(1u << remapped);
             if (iview->image->layout[0].ubwc)
                mrts_ubwc_enable |= 1u << remapped;
             if (iview->image->layout[1].ubwc)
                mrts_ubwc_enable |= 1u << (remapped + 1);
+            i++;
          }
       }
 

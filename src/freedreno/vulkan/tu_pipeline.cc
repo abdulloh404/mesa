@@ -3340,7 +3340,9 @@ tu6_blend_size(struct tu_device *dev,
    unsigned extra = 0;
    for (unsigned i = 0; i < num_rts; i++) {
       if (cal->color_map[i] != MESA_VK_ATTACHMENT_UNUSED &&
-          tu6_format_is_yuv_render_target(rp->color_attachment_formats[i])) {
+          rp->color_attachment_formats[i] == VK_FORMAT_R8_UNORM &&
+          i + 1 < MESA_VK_MAX_COLOR_ATTACHMENTS &&
+          rp->color_attachment_formats[i + 1] == VK_FORMAT_R8G8_UNORM) {
          extra = 10;
          break;
       }
@@ -3480,7 +3482,9 @@ tu6_emit_blend(struct tu_cs *cs,
    for (unsigned i = 0; i < num_rts; i++) {
       if (cal->color_map[i] == MESA_VK_ATTACHMENT_UNUSED)
          continue;
-      if (tu6_format_is_yuv_render_target(rp->color_attachment_formats[i])) {
+      if (rp->color_attachment_formats[i] == VK_FORMAT_R8_UNORM &&
+          i + 1 < MESA_VK_MAX_COLOR_ATTACHMENTS &&
+          rp->color_attachment_formats[i + 1] == VK_FORMAT_R8G8_UNORM) {
          unsigned remapped_idx = cal->color_map[i];
          unsigned uv_idx = remapped_idx + 1;
          tu_cs_emit_regs(cs,
@@ -3492,6 +3496,7 @@ tu6_emit_blend(struct tu_cs *cs,
          }
          tu_cs_emit_regs(cs, A6XX_SP_PS_OUTPUT_MASK(.dword = 0xff));
          tu_cs_emit_regs(cs, A6XX_RB_PS_OUTPUT_MASK(.dword = 0xff));
+         num_remapped_rts = remapped_idx + 1;
          break;
       }
    }

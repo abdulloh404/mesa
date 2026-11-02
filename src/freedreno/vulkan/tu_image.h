@@ -138,6 +138,23 @@ tu6_format_is_yuv_render_target(VkFormat format)
    return format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
 }
 
+/* Detect a Y + UV per-plane view pair from the same NV12 image, as emitted
+ * by zink's per-plane render-target split.  Image-identity based — only
+ * usable where real tu_image_view pointers are available (tu6_emit_mrt,
+ * tu6_emit_render_cntl).  tu6_blend_size/tu6_emit_blend use a separate
+ * format+shader-flag signal because pipeline creation has no image identity.
+ */
+static inline bool
+tu6_is_nv12_rt_pair(const struct tu_image_view *y_iview,
+                    const struct tu_image_view *uv_iview)
+{
+   return y_iview && uv_iview &&
+          y_iview->image == uv_iview->image &&
+          tu6_format_is_yuv_render_target(y_iview->image->vk.format) &&
+          y_iview->vk.aspects == VK_IMAGE_ASPECT_PLANE_0_BIT &&
+          uv_iview->vk.aspects == VK_IMAGE_ASPECT_PLANE_1_BIT;
+}
+
 enum pipe_format tu6_plane_format(VkFormat format, uint32_t plane);
 
 uint32_t tu6_plane_index(VkFormat format, VkImageAspectFlags aspect_mask);
