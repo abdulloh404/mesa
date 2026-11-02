@@ -2067,7 +2067,7 @@ zink_get_format(struct zink_screen *screen, enum pipe_format format)
 {
    if (format == PIPE_FORMAT_A8_UNORM && !screen->driver_workarounds.missing_a8_unorm)
       return VK_FORMAT_A8_UNORM_KHR;
-   else if (!screen->driver_workarounds.broken_l4a4 || format != PIPE_FORMAT_L4A4_UNORM)
+   else
       format = zink_format_get_emulated_alpha(format);
 
    VkFormat ret = vk_format_from_pipe_format(zink_format_emulate_x8(format));
@@ -2098,9 +2098,6 @@ zink_get_format(struct zink_screen *screen, enum pipe_format format)
        (ret == VK_FORMAT_A4R4G4B4_UNORM_PACK16 &&
         !screen->info.format_4444_feats.formatA4R4G4B4))
       return VK_FORMAT_UNDEFINED;
-
-   if (format == PIPE_FORMAT_R4A4_UNORM)
-      return VK_FORMAT_R4G4_UNORM_PACK8;
 
    if (format == PIPE_FORMAT_NV12)
       return VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
@@ -3231,7 +3228,6 @@ init_driver_workarounds(struct zink_screen *screen)
                                                         (!(zink_debug & ZINK_DEBUG_GPL) ||
                                                          screen->info.gpl_props.graphicsPipelineLibraryFastLinking ||
                                                          screen->is_cpu);
-   screen->driver_workarounds.broken_l4a4 = zink_driverid(screen) == VK_DRIVER_ID_NVIDIA_PROPRIETARY;
    /* the NVIDIA GL driver rewrites index buffers, the NVIDIA and NVK Vulkan drivers are slow for list topologies
     * with restart indices */
    screen->driver_workarounds.compact_list_restart = (zink_driverid(screen) == VK_DRIVER_ID_NVIDIA_PROPRIETARY ||

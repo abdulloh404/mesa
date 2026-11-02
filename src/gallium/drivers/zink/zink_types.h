@@ -1714,7 +1714,6 @@ struct zink_screen {
       bool broken_demote;
    } driver_compiler_workarounds;
    struct {
-      bool broken_l4a4;
       bool compact_list_restart;
       bool no_float_linesmooth; //dynamic line mode drops smooth lines for float cbufs, see also no_linesmooth
       /* https://gitlab.khronos.org/vulkan/vulkan/-/issues/3306
