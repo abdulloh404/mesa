@@ -48,6 +48,7 @@ struct blorp_blit_prog_key
    struct swiz_info {
       uint8_t samples;
       enum isl_msaa_layout layout;
+      enum isl_tiling tiling;
    } src, dst, tex, rt;
 
    /* The swizzle to apply to the source in the shader */
@@ -96,17 +97,6 @@ struct blorp_blit_prog_key
 
    /** True if we need to perform UINT -> SINT clamping. */
    bool uint32_to_sint;
-
-   /* True if the source image is W tiled.  If true, the surface state for the
-    * source image must be configured as Y tiled, and tex_samples must be 0.
-    */
-   bool src_tiled_w;
-
-   /* True if the destination image is W tiled.  If true, the surface state
-    * for the render target must be configured as Y tiled, and rt_samples must
-    * be 0.
-    */
-   bool dst_tiled_w;
 
    /* True if the destination is an RGB format.  If true, the surface state
     * for the render target must be configured as red with three times the
@@ -1228,6 +1218,7 @@ store_swiz_info(struct swiz_info *info,
 {
    info->samples = surf->samples;
    info->layout = surf->msaa_layout;
+   info->tiling = surf->tiling;
 }
 
 /**
@@ -1383,7 +1374,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    nir_def *src_pos, *dst_pos, *color;
 
    /* Sanity checks */
-   if (key->dst_tiled_w && key->rt.samples > 1) {
+   if (key->dst.tiling == ISL_TILING_W && key->rt.tiling == ISL_TILING_Y0 &&
+       key->rt.samples > 1) {
       /* If the destination image is W tiled and multisampled, then the thread
        * must be dispatched once per sample, not once per pixel.  This is
        * necessary because after conversion between W and Y tiling, there's no
@@ -1426,10 +1418,6 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       blorp_blit_get_cs_dst_coords(&b, &bb) :
       blorp_blit_get_frag_coords(&b, &bb);
 
-   /* Render target and texture hardware don't support W tiling until Gfx8. */
-   const bool rt_tiled_w = false;
-   const bool tex_tiled_w = devinfo->ver >= 8 && key->src_tiled_w;
-
    /* The address that data will be written to is determined by the
     * coordinates supplied to the WM thread and the tiling and sample count of
     * the render target, according to the formula:
@@ -1441,14 +1429,17 @@ blorp_build_nir_shader(struct blorp_context *blorp,
     * coordinates are wrong and we have to adjust them to compensate for the
     * difference.
     */
-   if (rt_tiled_w != key->dst_tiled_w ||
+   if (key->rt.tiling != key->dst.tiling ||
        key->rt.samples != key->dst.samples ||
        key->rt.layout != key->dst.layout) {
       dst_pos = blorp_nir_encode_msaa(&b, dst_pos, key->rt.samples,
                                       key->rt.layout);
       /* Now (X, Y, S) = detile(rt_tiling, offset) */
-      if (rt_tiled_w != key->dst_tiled_w)
+      if (key->rt.tiling != key->dst.tiling) {
+         assert(key->rt.tiling == ISL_TILING_Y0);
+         assert(key->dst.tiling == ISL_TILING_W);
          dst_pos = blorp_nir_retile_y_to_w(&b, dst_pos);
+      }
       /* Now (X, Y, S) = detile(rt_tiling, offset) */
       dst_pos = blorp_nir_decode_msaa(&b, dst_pos, key->dst.samples,
                                       key->dst.layout);
@@ -1534,14 +1525,17 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        * not the same as the configuration of the texture, then we need to
        * adjust the coordinates to compensate for the difference.
        */
-      if (tex_tiled_w != key->src_tiled_w ||
+      if (key->tex.tiling != key->src.tiling ||
           key->tex.samples != key->src.samples ||
           key->tex.layout != key->src.layout) {
          src_pos = blorp_nir_encode_msaa(&b, src_pos, key->src.samples,
                                          key->src.layout);
          /* Now (X, Y, S) = detile(src_tiling, offset) */
-         if (tex_tiled_w != key->src_tiled_w)
+         if (key->tex.tiling != key->src.tiling) {
+            assert(key->src.tiling == ISL_TILING_W);
+            assert(key->tex.tiling == ISL_TILING_Y0);
             src_pos = blorp_nir_retile_w_to_y(&b, src_pos);
+         }
          /* Now (X, Y, S) = detile(tex_tiling, offset) */
          src_pos = blorp_nir_decode_msaa(&b, src_pos, key->tex.samples,
                                          key->tex.layout);
@@ -1566,8 +1560,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       break;
 
    case BLORP_FILTER_BILINEAR:
-      assert(!key->src_tiled_w);
       assert(!key->need_src_buffer);
+      assert(key->tex.tiling == key->src.tiling);
       assert(key->tex.samples == key->src.samples);
       assert(key->tex.layout == key->src.layout);
 
@@ -1583,8 +1577,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    case BLORP_FILTER_AVERAGE:
    case BLORP_FILTER_MIN_SAMPLE:
    case BLORP_FILTER_MAX_SAMPLE:
-      assert(!key->src_tiled_w);
       assert(!key->need_src_buffer);
+      assert(key->tex.tiling == key->src.tiling);
       assert(key->tex.samples == key->src.samples);
       assert(key->tex.layout == key->src.layout);
 
@@ -2335,7 +2329,6 @@ try_blorp_blit(struct blorp_batch *batch,
       /* Retile the surface to Y-tiled */
       blorp_surf_retile_w_to_y(batch->blorp->isl_dev, &params->dst);
 
-      key->dst_tiled_w = true;
       key->use_kill = true;
       key->need_dst_offset = true;
 
@@ -2362,7 +2355,6 @@ try_blorp_blit(struct blorp_batch *batch,
        */
       blorp_surf_retile_w_to_y(batch->blorp->isl_dev, &params->src);
 
-      key->src_tiled_w = true;
       key->need_src_offset = true;
    }
 
