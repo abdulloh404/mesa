@@ -2459,7 +2459,9 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
    if (needed_flushes) {
       anv_add_pending_pipe_bits(cmd_buffer,
                                 wait_stages,
-                                VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                anv_cmd_buffer_blorp_uses_compute(cmd_buffer) ?
+                                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT :
+                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                                 needed_flushes | ANV_PIPE_END_OF_PIPE_SYNC_BIT,
                                 "CopyQueryPoolResults");
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
