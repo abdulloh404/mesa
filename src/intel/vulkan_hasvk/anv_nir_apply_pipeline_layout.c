@@ -458,9 +458,8 @@ build_buffer_addr_for_res_index(nir_builder *b,
          nir_iadd(b, res.dyn_offset_base, res.array_index);
 
       nir_def *dyn_load =
-         nir_load_push_constant(b, 1, 32, nir_imul_imm(b, dyn_offset_idx, 4),
-                                .base = offsetof(struct anv_push_constants, dynamic_offsets),
-                                .range = MAX_DYNAMIC_BUFFERS * 4);
+         nir_load_push_constant_imm(b, 1, 32,
+                                    offsetof(struct anv_push_constants, dynamic_offsets));
 
       nir_def *dynamic_offset =
          nir_bcsel(b, nir_ieq_imm(b, res.dyn_offset_base, 0xff),
@@ -949,9 +948,8 @@ lower_base_workgroup_id(nir_builder *b, nir_intrinsic_instr *intrin,
    b->cursor = nir_instr_remove(&intrin->instr);
 
    nir_def *base_workgroup_id =
-      nir_load_push_constant(b, 3, 32, nir_imm_int(b, 0),
-                             .base = offsetof(struct anv_push_constants, cs.base_work_group_id),
-                             .range = 3 * sizeof(uint32_t));
+      nir_load_push_constant_imm(b, 3, 32,
+                                 offsetof(struct anv_push_constants, cs.base_work_group_id));
    nir_def_rewrite_uses(&intrin->def, base_workgroup_id);
 
    return true;

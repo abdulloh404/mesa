@@ -381,8 +381,7 @@ lower_ubo_intr(nir_builder *b, nir_intrinsic_instr *load, void *data)
    for (unsigned w = 0; w < range.nr_words; w++) {
       uint32_t fau_word =
          pan_lookup_pushed_ubo(ctx->fau, range.ubo_idx, (range.word + w) * 4);
-      words[w] = nir_load_push_constant(b, 1, 32, nir_imm_int(b, fau_word * 4),
-                                        .align_mul = 4, .align_offset = 0);
+      words[w] = nir_load_push_constant_imm(b, 1, 32, fau_word * 4);
    }
 
    nir_def *val = nir_extract_bits(b, words, range.nr_words, 0,

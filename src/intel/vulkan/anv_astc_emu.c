@@ -81,7 +81,7 @@ astc_emu_init_flush_denorm_shader(nir_builder *b)
    dst_var->data.binding = 1;
 
    nir_def *zero = nir_imm_int(b, 0);
-   nir_def *consts = nir_load_push_constant(b, 4, 32, zero, .range = 16);
+   nir_def *consts = nir_load_push_constant_imm(b, 4, 32, 0);
    nir_def *offset = nir_channels(b, consts, 0x3);
    nir_def *extent = nir_channels(b, consts, 0x3 << 2);
 

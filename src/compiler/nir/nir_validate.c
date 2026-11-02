@@ -635,6 +635,8 @@ validate_intrinsic_instr(nir_intrinsic_instr *instr, validate_state *state)
    }
 
    case nir_intrinsic_load_ubo:
+   case nir_intrinsic_load_constant:
+   case nir_intrinsic_load_push_constant:
       /* Make sure that the creator didn't forget to set the range_base+range. */
       validate_assert(state, nir_intrinsic_range(instr) != 0);
       FALLTHROUGH;
@@ -643,7 +645,6 @@ validate_intrinsic_instr(nir_intrinsic_instr *instr, validate_state *state)
    case nir_intrinsic_load_global:
    case nir_intrinsic_load_global_constant:
    case nir_intrinsic_load_scratch:
-   case nir_intrinsic_load_constant:
       /* These memory load operations must have alignments */
       validate_assert(state,
                       util_is_power_of_two_nonzero(nir_intrinsic_align_mul(instr)));
@@ -660,7 +661,6 @@ validate_intrinsic_instr(nir_intrinsic_instr *instr, validate_state *state)
    case nir_intrinsic_load_per_vertex_output:
    case nir_intrinsic_load_per_view_output:
    case nir_intrinsic_load_per_primitive_output:
-   case nir_intrinsic_load_push_constant:
    case nir_intrinsic_load_attr_pan:
       /* All memory load operations must load at least a byte */
       validate_assert(state, instr->def.bit_size >= 8);

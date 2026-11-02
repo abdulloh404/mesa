@@ -211,8 +211,7 @@ load_push(nir_builder *b, unsigned bit_size, unsigned offset)
 {
    assert(bit_size % 8 == 0);
    assert(offset % (bit_size / 8) == 0);
-   return nir_load_push_constant(b, 1, bit_size, nir_imm_int(b, offset),
-                                 .range = offset + (bit_size / 8));
+   return nir_load_push_constant_imm(b, 1, bit_size, offset);
 }
 
 static nir_def *

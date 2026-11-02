@@ -319,9 +319,9 @@ struct vk_meta_push_data {
 } PACKED;
 
 #define get_push(b, name)                                                      \
-   nir_load_push_constant(                                                     \
+   nir_load_push_constant_imm(                                                 \
       b, 1, sizeof(((struct vk_meta_push_data *)0)->name) * 8,                 \
-      nir_imm_int(b, offsetof(struct vk_meta_push_data, name)))
+      offsetof(struct vk_meta_push_data, name))
 
 struct vk_meta_image_copy_key {
    enum vk_meta_object_key_type key_type;
@@ -467,16 +467,16 @@ build_image_copy_shader(const struct vk_meta_image_copy_key *key)
    texture->data.binding = BINDING_INPUT;
 
    /* Grab the offset vectors */
-   nir_def *src_offset_el = nir_load_push_constant(
+   nir_def *src_offset_el = nir_load_push_constant_imm(
       b, 3, 32,
-      nir_imm_int(b, offsetof(struct vk_meta_push_data, src_offset_el)));
+      offsetof(struct vk_meta_push_data, src_offset_el));
 
-   nir_def *dst_offset_el = nir_load_push_constant(
+   nir_def *dst_offset_el = nir_load_push_constant_imm(
       b, 3, 32,
-      nir_imm_int(b, offsetof(struct vk_meta_push_data, dst_offset_el)));
+      offsetof(struct vk_meta_push_data, dst_offset_el));
 
-   nir_def *grid_2d_el = nir_load_push_constant(
-      b, 2, 32, nir_imm_int(b, offsetof(struct vk_meta_push_data, grid_el)));
+   nir_def *grid_2d_el = nir_load_push_constant_imm(
+      b, 2, 32, offsetof(struct vk_meta_push_data, grid_el));
 
    /* We're done setting up variables, do the copy */
    nir_def *coord = nir_load_global_invocation_id(b, 32);

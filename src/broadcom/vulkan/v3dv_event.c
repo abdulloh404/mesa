@@ -41,10 +41,10 @@ get_set_event_cs(const nir_shader_compiler_options *options)
                                 .desc_type = nir_descriptor_type_storage_buffer);
 
    nir_def *offset =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 0, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 0);
 
    nir_def *value =
-      nir_load_push_constant(&b, 1, 8, nir_imm_int(&b, 0), .base = 4, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 8, 4);
 
    nir_store_ssbo(&b, value, buf, offset,
                   .access = 0, .write_mask = 0x1, .align_mul = 4);
@@ -65,7 +65,7 @@ get_wait_event_cs(const nir_shader_compiler_options *options)
                                 .desc_type = nir_descriptor_type_storage_buffer);
 
    nir_def *offset =
-      nir_load_push_constant(&b, 1, 32, nir_imm_int(&b, 0), .base = 0, .range = 4);
+      nir_load_push_constant_imm(&b, 1, 32, 0);
 
    nir_loop *loop = nir_push_loop(&b);
       nir_def *load =

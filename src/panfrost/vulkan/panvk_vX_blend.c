@@ -40,8 +40,8 @@ lower_load_blend_const(nir_builder *b, nir_instr *instr, UNUSED void *data)
    b->cursor = nir_before_instr(instr);
 
    /* Blend constants are always passed through FAU words 0:3. */
-   nir_def *blend_consts = nir_load_push_constant(
-      b, intr->def.num_components, intr->def.bit_size, nir_imm_int(b, 0));
+   nir_def *blend_consts = nir_load_push_constant_imm(
+      b, intr->def.num_components, intr->def.bit_size, 0);
 
    nir_def_rewrite_uses(&intr->def, blend_consts);
    return true;

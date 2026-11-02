@@ -160,9 +160,9 @@ static nir_def *
 load_sysval_from_push_const(nir_builder *b, unsigned offset, unsigned bit_size,
                             unsigned num_comps)
 {
-   return nir_load_push_constant(
+   return nir_load_push_constant_imm(
       b, num_comps, bit_size,
-      nir_imm_int(b, BIFROST_PRECOMPILED_KERNEL_SYSVALS_OFFSET + offset));
+      BIFROST_PRECOMPILED_KERNEL_SYSVALS_OFFSET + offset);
 }
 
 static bool
@@ -242,9 +242,9 @@ static nir_def *
 load_kernel_input(nir_builder *b, unsigned num_components, unsigned bit_size,
                   unsigned offset_B)
 {
-   return nir_load_push_constant(
+   return nir_load_push_constant_imm(
       b, num_components, bit_size,
-      nir_imm_int(b, BIFROST_PRECOMPILED_KERNEL_ARGS_OFFSET + offset_B));
+      BIFROST_PRECOMPILED_KERNEL_ARGS_OFFSET + offset_B);
 }
 
 /* Always assume default as we generate per gen already */
