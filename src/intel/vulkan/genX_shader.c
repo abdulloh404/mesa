@@ -1199,6 +1199,7 @@ emit_cs_shader(struct anv_batch *batch,
             .PSAsyncThreadLimit                 = pixel_async_compute_thread_limit,
             .ZPassAsyncComputeThreadLimit       = z_pass_async_compute_thread_limit,
             .NP_ZAsyncThrottlesettings          = np_z_async_throttle_settings,
+            .Dynamic_Pref_SLM_increase = bin->info.total_shared ? SLM_SIZE_MAX_FULL : SLM_SIZE_DISABLE,
          },
       };
 
