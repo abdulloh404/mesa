@@ -129,6 +129,8 @@ etna_screen_destroy(struct pipe_screen *pscreen)
    if (screen->dev)
       etna_device_del(screen->dev);
 
+   simple_mtx_destroy(&screen->clock_lock);
+
    FREE(screen);
 }
 
@@ -1020,6 +1022,8 @@ etna_screen_create(struct etna_device *dev, struct etna_gpu *gpu,
 
    if (!screen)
       return NULL;
+
+   simple_mtx_init(&screen->clock_lock, mtx_plain);
 
    if (!gpu)
       gpu = npu;

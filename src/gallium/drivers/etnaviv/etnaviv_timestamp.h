@@ -16,6 +16,8 @@
 
 struct etna_cmd_stream;
 struct etna_context;
+struct etna_screen;
+struct etna_timestamp_ref;
 
 struct etna_timestamp_samples {
    struct pipe_resource *prsc;
@@ -37,5 +39,30 @@ etna_timestamp_samples_emit(struct etna_cmd_stream *stream,
 uint32_t
 etna_timestamp_samples_read(const struct etna_timestamp_samples *samples,
                             uint32_t offset);
+
+struct etna_timestamp_ref *
+etna_timestamp_ref_get(struct etna_context *ctx);
+
+void
+etna_timestamp_ref_reference(struct etna_timestamp_ref **dst,
+                             struct etna_timestamp_ref *src);
+
+struct etna_timestamp_ref *
+etna_timestamp_flush_begin(struct etna_context *ctx);
+
+void
+etna_timestamp_flush_end(struct etna_context *ctx,
+                         struct etna_timestamp_ref *ref, int *fence_fd,
+                         bool keep);
+
+void
+etna_timestamp_pending_release(struct etna_context *ctx);
+
+bool
+etna_timestamp_ref_resolve(struct etna_screen *screen,
+                           struct etna_timestamp_ref *ref, bool wait);
+
+uint64_t
+etna_timestamp_ref_to_ns(const struct etna_timestamp_ref *ref, uint32_t cycles);
 
 #endif
