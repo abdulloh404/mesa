@@ -7314,6 +7314,7 @@ impl_display_for_op!(OpTexDepBar);
 pub struct OpCS2R {
     pub dst: Dst,
     pub idx: u8,
+    pub can_reorder: bool,
 }
 
 impl DisplayOp for OpCS2R {
@@ -7532,6 +7533,7 @@ impl_display_for_op!(OpPixLd);
 pub struct OpS2R {
     pub dst: Dst,
     pub idx: u8,
+    pub can_reorder: bool,
 }
 
 impl DisplayOp for OpS2R {

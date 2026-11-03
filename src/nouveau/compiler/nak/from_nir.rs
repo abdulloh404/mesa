@@ -3404,6 +3404,7 @@ impl<'a> ShaderFromNir<'a> {
                 b.push_op(OpS2R {
                     dst: vtx.into(),
                     idx: NAK_SV_LANE_ID,
+                    can_reorder: true,
                 });
 
                 // This is recorded as a patch output in parse_shader() because
@@ -3526,12 +3527,14 @@ impl<'a> ShaderFromNir<'a> {
                     b.push_op(OpCS2R {
                         dst: dst.clone().into(),
                         idx: idx,
+                        can_reorder: intrin.access() & ACCESS_CAN_REORDER != 0,
                     });
                 } else {
                     debug_assert!(intrin.def.bit_size == 32);
                     b.push_op(OpS2R {
                         dst: dst.clone().into(),
                         idx: idx,
+                        can_reorder: intrin.access() & ACCESS_CAN_REORDER != 0,
                     });
                 }
                 self.set_dst(&intrin.def, dst);

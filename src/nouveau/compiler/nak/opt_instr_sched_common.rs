@@ -209,14 +209,27 @@ pub fn side_effect_type(op: &Op) -> SideEffect {
         Op::Out(_) | Op::OutFinal(_) => SideEffect::Barrier,
 
         // Miscellaneous ops
+        Op::CS2R(op) => {
+            if op.can_reorder {
+                SideEffect::None
+            } else {
+                SideEffect::Barrier
+            }
+        }
+        Op::S2R(op) => {
+            if op.can_reorder {
+                SideEffect::None
+            } else {
+                SideEffect::Barrier
+            }
+        }
+
         Op::Bar(_)
         | Op::TexDepBar(_)
-        | Op::CS2R(_)
         | Op::Isberd(_)
         | Op::Isbewr(_)
         | Op::ViLd(_)
         | Op::Kill(_)
-        | Op::S2R(_)
         | Op::Nanosleep(_) => SideEffect::Barrier,
         Op::PixLd(_) | Op::Vote(_) | Op::Match(_) => SideEffect::None,
         Op::Nop(OpNop { label, .. }) => {
