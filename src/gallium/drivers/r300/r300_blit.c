@@ -490,6 +490,29 @@ static void r300_clear_render_target(struct pipe_context *pipe,
     r300_blitter_end(r300);
 }
 
+/* Binding a different depth target can itself require decompression.
+ * Finish that work before the blitter starts saving and restoring state.
+ */
+static void r300_decompress_depth_before_blit(struct r300_context *r300,
+                                              struct pipe_resource *src,
+                                              struct pipe_resource *dst,
+                                              bool binds_depth)
+{
+    if (!r300->zmask_in_use)
+        return;
+
+    struct pipe_framebuffer_state *fb = r300->fb_state.state;
+    struct pipe_resource *depth = r300->locked_zbuffer ?
+        r300->locked_zbuffer->texture : fb->zsbuf.texture;
+
+    if (binds_depth || depth == src || depth == dst) {
+        if (r300->locked_zbuffer)
+            r300_decompress_zmask_locked(r300);
+        else
+            r300_decompress_zmask(r300);
+    }
+}
+
 /* Clear a region of a depth stencil surface. */
 static void r300_clear_depth_stencil(struct pipe_context *pipe,
                                      struct pipe_surface *dst,
@@ -502,16 +525,9 @@ static void r300_clear_depth_stencil(struct pipe_context *pipe,
 {
     struct r300_context *r300 = r300_context(pipe);
     r300_flush_pending_hyperz(r300);
-    struct pipe_framebuffer_state *fb =
-        (struct pipe_framebuffer_state*)r300->fb_state.state;
 
-    if (r300->zmask_in_use && !r300->locked_zbuffer) {
-        if (fb->zsbuf.texture == dst->texture) {
-            r300_decompress_zmask(r300);
-        }
-    }
+    r300_decompress_depth_before_blit(r300, NULL, dst->texture, true);
 
-    /* XXX Do not decompress ZMask of the currently-set zbuffer. */
     r300_blitter_begin(r300, R300_CLEAR_SURFACE |
                        (render_condition_enabled ? 0 : R300_IGNORE_RENDER_COND));
     util_blitter_clear_depth_stencil(r300->blitter, dst, clear_flags, depth, stencil,
@@ -587,8 +603,6 @@ static void r300_resource_copy_region(struct pipe_context *pipe,
     struct pipe_screen *screen = pipe->screen;
     struct r300_context *r300 = r300_context(pipe);
     r300_flush_pending_hyperz(r300);
-    struct pipe_framebuffer_state *fb =
-        (struct pipe_framebuffer_state*)r300->fb_state.state;
     unsigned src_width0 = r300_resource(src)->tex.width0;
     unsigned src_height0 = r300_resource(src)->tex.height0;
     unsigned dst_width0 = r300_resource(dst)->tex.width0;
@@ -705,13 +719,7 @@ static void r300_resource_copy_region(struct pipe_context *pipe,
         return;
     }
 
-    /* Decompress ZMASK. */
-    if (r300->zmask_in_use && !r300->locked_zbuffer) {
-        if (fb->zsbuf.texture == src ||
-            fb->zsbuf.texture == dst) {
-            r300_decompress_zmask(r300);
-        }
-    }
+    r300_decompress_depth_before_blit(r300, src, dst, false);
 
     dst_view = r300_create_surface_custom(pipe, dst, &dst_templ, dst_width0, dst_height0);
     src_view = r300_create_sampler_view_custom(pipe, src, &src_templ, src_width0, src_height0);
@@ -852,8 +860,6 @@ static void r300_blit(struct pipe_context *pipe,
 {
     struct r300_context *r300 = r300_context(pipe);
     r300_flush_pending_hyperz(r300);
-    struct pipe_framebuffer_state *fb =
-        (struct pipe_framebuffer_state*)r300->fb_state.state;
     struct pipe_blit_info info = *blit;
 
     /* The driver supports sRGB textures but not framebuffers. Blitting
@@ -900,13 +906,9 @@ static void r300_blit(struct pipe_context *pipe,
         }
     }
 
-    /* Decompress ZMASK. */
-    if (r300->zmask_in_use && !r300->locked_zbuffer) {
-        if (fb->zsbuf.texture == info.src.resource ||
-            fb->zsbuf.texture == info.dst.resource) {
-            r300_decompress_zmask(r300);
-        }
-    }
+    r300_decompress_depth_before_blit(r300, info.src.resource,
+                                      info.dst.resource,
+                                      util_format_is_depth_or_stencil(info.dst.format));
 
     r300_blitter_begin(r300, R300_BLIT |
 		       (info.render_condition_enable ? 0 : R300_IGNORE_RENDER_COND));
