@@ -63,9 +63,8 @@ static void r300_flush_and_cleanup(struct r300_context *r300, unsigned flags,
     }
 }
 
-void r300_flush(struct pipe_context *pipe,
-                unsigned flags,
-                struct pipe_fence_handle **fence)
+static void r300_flush_internal(struct pipe_context *pipe, unsigned flags,
+                                struct pipe_fence_handle **fence, bool allow_release)
 {
     struct r300_context *r300 = r300_context(pipe);
 
@@ -91,8 +90,14 @@ void r300_flush(struct pipe_context *pipe,
         if (r300->num_z_clears) {
             r300->hyperz_time_of_last_flush = os_time_get();
             r300->num_z_clears = 0;
-        } else if (r300->hyperz_time_of_last_flush - os_time_get() > 2000000) {
-            /* If there hasn't been a Z clear for 2 seconds, revoke Hyper-Z access. */
+            r300->hyperz_release_pending = false;
+        } else if (!r300->zmask_decompress &&
+                   os_time_get() - r300->hyperz_time_of_last_flush > 2000000) {
+            /* A command-space flush may interrupt a draw or an internal clear. */
+            r300->hyperz_release_pending = !allow_release || r300->blitter->running;
+            if (r300->hyperz_release_pending)
+                return;
+
             r300->hiz_in_use = false;
 
             /* Decompress the Z buffer. */
@@ -108,12 +113,24 @@ void r300_flush(struct pipe_context *pipe,
                 r300_flush_and_cleanup(r300, flags, fence);
             }
 
-            /* Revoke Hyper-Z access, so that some other process can take it. */
+            /* Submit all commands using Hyper-Z before returning access. */
+            r300->rws->cs_sync_flush(&r300->cs);
             r300->rws->cs_request_feature(&r300->cs, RADEON_FID_R300_HYPERZ_ACCESS,
                                           false);
             r300->hyperz_enabled = false;
+            r300->hyperz_release_pending = false;
+
+            /* The next draw must emit the registers with HyperZ disabled. */
+            r300_mark_atom_dirty(r300, &r300->hyperz_state);
+            r300_update_hyperz(r300);
         }
     }
+}
+
+void r300_flush(struct pipe_context *pipe, unsigned flags,
+                struct pipe_fence_handle **fence)
+{
+    r300_flush_internal(pipe, flags, fence, false);
 }
 
 static void r300_flush_wrapped(struct pipe_context *pipe,
@@ -123,7 +140,7 @@ static void r300_flush_wrapped(struct pipe_context *pipe,
     if (flags & PIPE_FLUSH_HINT_FINISH)
         flags &= ~PIPE_FLUSH_ASYNC;
 
-    r300_flush(pipe, flags, fence);
+    r300_flush_internal(pipe, flags, fence, true);
 }
 
 void r300_init_flush_functions(struct r300_context* r300)

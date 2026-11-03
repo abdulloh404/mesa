@@ -273,6 +273,7 @@ static void r300_clear(struct pipe_context* pipe,
      */
 
     struct r300_context* r300 = r300_context(pipe);
+    r300_flush_pending_hyperz(r300);
     struct pipe_framebuffer_state *fb =
         (struct pipe_framebuffer_state*)r300->fb_state.state;
     struct r300_hyperz_state *hyperz =
@@ -480,6 +481,7 @@ static void r300_clear_render_target(struct pipe_context *pipe,
                                      bool render_condition_enabled)
 {
     struct r300_context *r300 = r300_context(pipe);
+    r300_flush_pending_hyperz(r300);
 
     r300_blitter_begin(r300, R300_CLEAR_SURFACE |
                        (render_condition_enabled ? 0 : R300_IGNORE_RENDER_COND));
@@ -499,6 +501,7 @@ static void r300_clear_depth_stencil(struct pipe_context *pipe,
                                      bool render_condition_enabled)
 {
     struct r300_context *r300 = r300_context(pipe);
+    r300_flush_pending_hyperz(r300);
     struct pipe_framebuffer_state *fb =
         (struct pipe_framebuffer_state*)r300->fb_state.state;
 
@@ -583,6 +586,7 @@ static void r300_resource_copy_region(struct pipe_context *pipe,
 {
     struct pipe_screen *screen = pipe->screen;
     struct r300_context *r300 = r300_context(pipe);
+    r300_flush_pending_hyperz(r300);
     struct pipe_framebuffer_state *fb =
         (struct pipe_framebuffer_state*)r300->fb_state.state;
     unsigned src_width0 = r300_resource(src)->tex.width0;
@@ -847,6 +851,7 @@ static void r300_blit(struct pipe_context *pipe,
                       const struct pipe_blit_info *blit)
 {
     struct r300_context *r300 = r300_context(pipe);
+    r300_flush_pending_hyperz(r300);
     struct pipe_framebuffer_state *fb =
         (struct pipe_framebuffer_state*)r300->fb_state.state;
     struct pipe_blit_info info = *blit;

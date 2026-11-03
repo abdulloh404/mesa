@@ -646,6 +646,7 @@ struct r300_context {
     /* Hyper-Z stats. */
     bool hyperz_enabled;     /* Whether it owns Hyper-Z access. */
     int64_t hyperz_time_of_last_flush; /* Time of the last flush with Z clear. */
+    bool hyperz_release_pending;
     unsigned num_z_clears;      /* Since the last flush. */
 
     /* ZMask state. */
@@ -761,11 +762,19 @@ void r300_decompress_zmask_locked(struct r300_context *r300);
 bool r300_is_blit_supported(enum pipe_format format);
 
 /* r300_flush.c */
+/* Finish an idle release deferred by a CS rollover before starting more work. */
+static inline void r300_flush_pending_hyperz(struct r300_context *r300)
+{
+    if (r300->hyperz_release_pending && !r300->blitter->running)
+        r300->context.flush(&r300->context, NULL, 0);
+}
+
 void r300_flush(struct pipe_context *pipe,
                 unsigned flags,
                 struct pipe_fence_handle **fence);
 
 /* r300_hyperz.c */
+void r300_update_hyperz(struct r300_context* r300);
 void r300_update_hyperz_state(struct r300_context* r300);
 
 /* r300_query.c */

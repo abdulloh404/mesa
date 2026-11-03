@@ -114,7 +114,7 @@ static bool r300_hiz_allowed(struct r300_context *r300)
     return true;
 }
 
-static void r300_update_hyperz(struct r300_context* r300)
+void r300_update_hyperz(struct r300_context* r300)
 {
     struct r300_hyperz_state *z =
         (struct r300_hyperz_state*)r300->hyperz_state.state;
