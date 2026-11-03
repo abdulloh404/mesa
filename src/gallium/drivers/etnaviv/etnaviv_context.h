@@ -291,6 +291,8 @@ struct etna_context {
 
    unsigned sampler_companion[MESA_SHADER_STAGES][PIPE_MAX_SAMPLERS / 2];
    uint16_t tex_is_128bit[MESA_SHADER_STAGES];
+
+   struct u_suballocator timestamp_sample_alloc;
 };
 
 static inline struct etna_context *
