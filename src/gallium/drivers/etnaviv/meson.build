@@ -78,6 +78,8 @@ files_etnaviv = files(
   'etnaviv_texture_state.h',
   'etnaviv_tiling.c',
   'etnaviv_tiling.h',
+  'etnaviv_timestamp.c',
+  'etnaviv_timestamp.h',
   'etnaviv_transfer.c',
   'etnaviv_transfer.h',
   'etnaviv_translate.h',

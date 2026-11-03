@@ -127,6 +127,8 @@ etna_context_destroy(struct pipe_context *pctx)
    if (pctx->stream_uploader)
       u_upload_destroy(pctx->stream_uploader);
 
+   u_suballocator_destroy(&ctx->timestamp_sample_alloc);
+
    if (ctx->stream)
       etna_cmd_stream_del(ctx->stream);
 
@@ -896,6 +898,8 @@ etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 
    slab_create_child(&ctx->transfer_pool, &screen->transfer_pool);
    list_inithead(&ctx->active_acc_queries);
+   u_suballocator_init(&ctx->timestamp_sample_alloc, pctx, 4096,
+                       PIPE_BIND_QUERY_BUFFER, PIPE_USAGE_STAGING, 0, false);
 
    if (VIV_FEATURE(ctx->screen, ETNA_FEATURE_HWTFB)) {
       ctx->streamout.context_buffer =
