@@ -281,6 +281,7 @@ static void r300_clear(struct pipe_context* pipe,
     uint32_t width = fb->width;
     uint32_t height = fb->height;
     uint32_t hyperz_dcv = hyperz->zb_depthclearvalue;
+    bool zmask_cleared = false;
 
     if (r300->skip_rendering)
         return;
@@ -322,6 +323,7 @@ static void r300_clear(struct pipe_context* pipe,
                         r300_depth_clear_value(fb->zsbuf.format, depth, stencil);
 
                     r300_mark_atom_dirty(r300, &r300->zmask_clear);
+                    zmask_cleared = true;
                     r300_mark_atom_dirty(r300, &r300->gpu_flush);
                     buffers &= ~PIPE_CLEAR_DEPTHSTENCIL;
                 }
@@ -462,6 +464,19 @@ static void r300_clear(struct pipe_context* pipe,
                     r300_mark_atom_dirty(r300, &r300->texture_cache_inval);
                     break;
                 }
+            }
+        }
+    }
+
+    if ((buffers & PIPE_CLEAR_DEPTHSTENCIL) || zmask_cleared) {
+        struct r300_textures_state *texstate = r300->textures_state.state;
+        for (unsigned s = 0; s < texstate->sampler_view_count; s++) {
+            struct r300_sampler_view *view = texstate->sampler_views[s];
+            if (view && view->base.texture == fb->zsbuf.texture) {
+                r300_mark_atom_dirty(r300, &r300->texture_cache_inval);
+                /* Sampling must also decompress a new fast clear. */
+                r300_mark_atom_dirty(r300, &r300->textures_state);
+                break;
             }
         }
     }

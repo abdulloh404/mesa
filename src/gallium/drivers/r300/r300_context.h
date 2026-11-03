@@ -650,6 +650,7 @@ struct r300_context {
     unsigned num_z_clears;      /* Since the last flush. */
 
     /* ZMask state. */
+    bool depth_textures_pending;
     bool zmask_in_use;       /* Whether ZMASK is enabled. */
     bool zmask_decompress;   /* Whether ZMASK is being decompressed. */
     struct pipe_surface *locked_zbuffer; /* Unbound zbuffer which still has data in ZMASK. */
