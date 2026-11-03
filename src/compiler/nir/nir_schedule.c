@@ -56,6 +56,21 @@
 
 static bool debug;
 
+/* CSR scores the pressure change of one instruction. Following a partial
+ * path can create more live values before its inputs are fully consumed,
+ * so it does not guarantee that pressure will fall.
+ *
+ * Limit candidates to a window in the original instruction order. This
+ * gives CSR a bounded set of nearby instructions to work through while
+ * trying to free registers, instead of continually opening distant paths.
+ * Register-freeing CSR candidates remain unrestricted.
+ */
+#define list_for_each_entry_in_search(type, pos, head, member, limit) \
+   list_for_each_entry(type, pos, head, member)                      \
+      if ((pos)->original_index > (limit))                           \
+         continue;                                                   \
+      else
+
 /**
  * Represents a node in the DDG for a NIR instruction.
  */
@@ -63,6 +78,7 @@ typedef struct {
    struct dag_node dag; /* must be first for our u_dynarray_foreach */
    nir_instr *instr;
    bool partially_evaluated_path;
+   unsigned original_index;
 
    /* Approximate estimate of the delay between starting this instruction and
     * its results being available.
@@ -108,6 +124,9 @@ typedef struct {
     * scheduled.
     */
    int pressure;
+
+   /* Largest original instruction index considered in the current search. */
+   unsigned search_limit;
 
    /* Options specified by the backend */
    const nir_schedule_options *options;
@@ -697,7 +716,8 @@ nir_schedule_choose_instruction_csp(nir_schedule_scoreboard *scoreboard)
    /* Find the leader in the ready (shouldn't-stall) set with the maximum
     * cost.
     */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (scoreboard->time < n->ready_time)
          continue;
 
@@ -715,7 +735,8 @@ nir_schedule_choose_instruction_csp(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Otherwise, choose the leader with the maximum cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (!chosen || chosen->max_delay < n->max_delay)
          chosen = n;
    }
@@ -777,7 +798,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Find a partially evaluated path and try to finish it off */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (n->partially_evaluated_path &&
           (!chosen || chosen->max_delay < n->max_delay)) {
          chosen = n;
@@ -800,7 +822,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
     *
     * XXX: Should this prioritize ready?
     */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (nir_schedule_regs_freed(scoreboard, n) != 0)
          continue;
 
@@ -818,7 +841,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Pick the max delay of the remaining ready set. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (n->ready_time > scoreboard->time)
          continue;
       if (!chosen || chosen->max_delay < n->max_delay)
@@ -834,7 +858,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Pick the max delay of the remaining leaders. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (!chosen || chosen->max_delay < n->max_delay)
          chosen = n;
    }
@@ -1046,7 +1071,16 @@ nir_schedule_mark_node_scheduled(nir_schedule_scoreboard *scoreboard,
 static void
 nir_schedule_instructions(nir_schedule_scoreboard *scoreboard, nir_block *block)
 {
+   unsigned search_size = scoreboard->options->search_size;
+   scoreboard->search_limit = UINT32_MAX;
    while (!list_is_empty(&scoreboard->dag->heads)) {
+      if (search_size) {
+         unsigned first = UINT32_MAX;
+         list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link)
+            first = MIN2(first, n->original_index);
+         scoreboard->search_limit = first + search_size;
+      }
+
       if (debug) {
          fprintf(stderr, "current list:\n");
          dump_state(scoreboard);
@@ -1144,10 +1178,12 @@ nir_schedule_block(nir_schedule_scoreboard *scoreboard, nir_block *block)
 
    scoreboard->dag = dag_create(mem_ctx);
 
+   unsigned index = 0;
    nir_foreach_instr(instr, block) {
       nir_schedule_node *n =
          rzalloc(mem_ctx, nir_schedule_node);
 
+      n->original_index = index++;
       n->instr = instr;
       n->delay = nir_schedule_get_delay(scoreboard, instr);
       dag_init_node(scoreboard->dag, &n->dag);
