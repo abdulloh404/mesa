@@ -651,11 +651,13 @@ emit_subqueue_syncs(struct emit_subqueue_sync_info *info)
                              MALI_CS_SYNC_SCOPE_CSG, add_val, sync_addr,
                              cs_defer_indirect());
 
+      ++cs_state->relative_sync_point;
+   }
+
+   if (needs_flush || info->is_signal_subqueue) {
       /* Restore signal state */
       struct cs_index signal_iter_sb = cs_signal_iter_sb_reg(b);
       cs_set_state(b, MALI_CS_SET_STATE_TYPE_SB_SEL_DEFERRED, signal_iter_sb);
-
-      ++cs_state->relative_sync_point;
    }
 
    if (needs_flush) {

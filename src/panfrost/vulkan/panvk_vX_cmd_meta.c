@@ -903,8 +903,8 @@ panvk_per_arch(CmdCopyMemoryIndirectKHR)(
 
       emit_copy_mem_indirect_wg_count(
          cmdbuf, cmd_addr + offsetof(VkCopyMemoryIndirectCommandKHR, size));
-      panlib_copy_mem_indirect(&ctx, panlib_dynamic_csf(),
-                               PANLIB_BARRIER_CSF_SYNC, cmd_addr);
+      panlib_copy_mem_indirect(&ctx, panlib_dynamic_csf(), PANLIB_BARRIER_NONE,
+                               cmd_addr);
    }
 }
 
