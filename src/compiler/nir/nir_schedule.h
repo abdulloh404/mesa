@@ -81,6 +81,9 @@ typedef struct nir_schedule_options {
    /* Data to pass to the instruction delay callback */
    void *instr_delay_cb_data;
 
+   /* Search window in original instruction order; zero leaves it unrestricted. */
+   unsigned search_size;
+
 } nir_schedule_options;
 
 bool nir_schedule(nir_shader *shader, const nir_schedule_options *options);
