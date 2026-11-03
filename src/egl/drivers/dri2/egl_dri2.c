@@ -1745,7 +1745,12 @@ dri2_wait_client(_EGLDisplay *disp, _EGLContext *ctx)
 {
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
    _EGLSurface *surf = ctx->DrawSurface;
-   struct dri_drawable *dri_drawable = dri2_surface_get_dri_drawable(surf);
+   struct dri_drawable *dri_drawable;
+
+   if (!surf)
+      return EGL_TRUE;
+
+   dri_drawable = dri2_surface_get_dri_drawable(surf);
 
    /* FIXME: If EGL allows frontbuffer rendering for window surfaces,
     * we need to copy fake to real here.*/
