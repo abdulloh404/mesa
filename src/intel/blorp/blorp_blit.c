@@ -251,10 +251,13 @@ blorp_blit_apply_transform(nir_builder *b, nir_def *src_pos,
                            struct blorp_builder *bb)
 {
    nir_def *coord_transform = nir_load_var(b, bb->v_coord_transform);
+   assert(coord_transform->bit_size == 32);
 
    nir_def *offset = nir_channels(b, coord_transform, 0b1010);
+   offset = nir_pad_vector_imm_int(b, offset, 0, src_pos->num_components);
 
    nir_def *mul = nir_channels(b, coord_transform, 0b0101);
+   mul = nir_pad_vector_imm_int(b, mul, fui(1.0f), src_pos->num_components);
 
    return nir_fadd(b, nir_fmul(b, src_pos, mul), offset);
 }
@@ -1479,15 +1482,6 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    }
 
    src_pos = blorp_blit_apply_transform(&b, nir_i2f32(&b, dst_pos), &bb);
-   if (dst_pos->num_components == 3) {
-      /* The sample coordinate is an integer that we want left alone but
-       * blorp_blit_apply_transform() blindly applies the transform to all
-       * three coordinates.  Grab the original sample index.
-       */
-      src_pos = nir_vec3(&b, nir_channel(&b, src_pos, 0),
-                             nir_channel(&b, src_pos, 1),
-                             nir_channel(&b, dst_pos, 2));
-   }
 
    /* If the source image is not multisampled, then we want to fetch sample
     * number 0, because that's the only sample there is.
@@ -1505,14 +1499,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    case BLORP_FILTER_SAMPLE_0:
       assert(!key->need_src_buffer || key->src.samples == 1);
       /* We're going to use texelFetch, so we need integers */
-      if (src_pos->num_components == 2) {
-         src_pos = nir_f2i32(&b, src_pos);
-      } else {
-         assert(src_pos->num_components == 3);
-         src_pos = nir_vec3(&b, nir_channel(&b, nir_f2i32(&b, src_pos), 0),
-                                nir_channel(&b, nir_f2i32(&b, src_pos), 1),
-                                nir_channel(&b, src_pos, 2));
-      }
+      src_pos = nir_f2i32(&b, src_pos);
 
       /* We aren't blending, which means we just want to fetch a single
        * sample from the source surface.  The address that we want to fetch
