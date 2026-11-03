@@ -739,5 +739,11 @@ struct pipe_screen* r300_screen_create(struct radeon_winsys *rws,
 
     (void) mtx_init(&r300screen->cmask_mutex, mtx_plain);
 
+    /* Another context can bind this depth buffer with wide color on R3xx.
+     * Choose a compatible layout before either context can clear it.
+     */
+    if (!r300screen->caps.is_r400 && !r300screen->caps.is_r500)
+        r300screen->caps.z_compress = R300_ZCOMP_4X4;
+
     return &r300screen->screen;
 }
