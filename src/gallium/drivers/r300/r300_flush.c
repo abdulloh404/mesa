@@ -86,8 +86,8 @@ static void r300_flush_cs(struct r300_context *r300, unsigned flags,
 /* Submit any draws using the grant, leaving room for decompression. The
  * caller's fence must cover both the draws and the decompressed depth.
  */
-static void r300_release_hyperz(struct r300_context *r300, unsigned flags,
-                                struct pipe_fence_handle **fence)
+void r300_release_hyperz(struct r300_context *r300, unsigned flags,
+                         struct pipe_fence_handle **fence)
 {
     r300_flush_cs(r300, flags, NULL);
 
@@ -141,6 +141,18 @@ static void r300_flush_wrapped(struct pipe_context *pipe,
                                struct pipe_fence_handle **fence,
                                unsigned flags)
 {
+    struct r300_context *r300 = r300_context(pipe);
+
+    /* Other contexts cannot resolve compressed depth after an application
+     * flush. Write it out before publishing the fence.
+     */
+    if (r300->zmask_in_use) {
+        if (r300->locked_zbuffer)
+            r300_decompress_zmask_locked(r300);
+        else
+            r300_decompress_zmask(r300);
+    }
+
     if (flags & PIPE_FLUSH_HINT_FINISH)
         flags &= ~PIPE_FLUSH_ASYNC;
 

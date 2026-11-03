@@ -769,6 +769,8 @@ static inline void r300_flush_pending_hyperz(struct r300_context *r300)
         r300->context.flush(&r300->context, NULL, 0);
 }
 
+void r300_release_hyperz(struct r300_context *r300, unsigned flags,
+                         struct pipe_fence_handle **fence);
 void r300_flush(struct pipe_context *pipe,
                 unsigned flags,
                 struct pipe_fence_handle **fence);

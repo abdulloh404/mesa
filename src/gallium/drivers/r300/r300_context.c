@@ -60,9 +60,8 @@ static void r300_destroy_context(struct pipe_context* context)
 {
     struct r300_context* r300 = r300_context(context);
 
-    if (r300->cs.priv && r300->hyperz_enabled) {
-        r300->rws->cs_request_feature(&r300->cs, RADEON_FID_R300_HYPERZ_ACCESS, false);
-    }
+    if (r300->cs.priv && r300->hyperz_enabled)
+        r300_release_hyperz(r300, 0, NULL);
     if (r300->cs.priv && r300->cmask_access) {
         r300->rws->cs_request_feature(&r300->cs, RADEON_FID_R300_CMASK_ACCESS, false);
     }
