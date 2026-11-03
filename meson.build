@@ -2702,6 +2702,25 @@ else
   vulkan_manifest_suffix = 'json'
 endif
 
+with_arm_neon_support = false
+if host_machine.cpu_family() == 'arm'
+  if cc.compiles('''
+      int main() {
+        /* taken from src/broadcom/common/v3d_cpu_tiling.h */
+        void *gpu;
+        __asm__ volatile (
+                "vldm %[gpu], {q0, q1, q2, q3}\n"
+                :
+                : [gpu]         "r"(gpu)
+                : "q0", "q1", "q2", "q3");
+        return 0;
+      }''',
+      args : '-mfpu=neon',
+      name : 'ARM neon')
+    with_arm_neon_support = true
+  endif
+endif
+
 subdir('include')
 subdir('bin')
 subdir('src')
