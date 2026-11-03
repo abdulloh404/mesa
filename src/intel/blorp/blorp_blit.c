@@ -198,9 +198,17 @@ blorp_builder_init(struct blorp_builder *bb,
 }
 
 static nir_def *
+blorp_pad_load(nir_builder *build, nir_variable *var, uint64_t imm_val)
+{
+   nir_def *v = nir_load_var(build, var);
+   return nir_pad_vector_imm_int(build, v, imm_val, v->num_components + 1);
+}
+
+static nir_def *
 blorp_blit_get_frag_coords(nir_builder *b, struct blorp_builder *bb)
 {
    nir_def *coord = nir_f2i32(b, nir_build_frag_coord(b, 2));
+   coord = nir_pad_vector_imm_int(b, coord, 0, 4);
 
    /* Account for destination surface intratile offset
     *
@@ -211,21 +219,21 @@ blorp_blit_get_frag_coords(nir_builder *b, struct blorp_builder *bb)
     * intra-tile offset.
     */
    if (bb->key->need_dst_offset)
-      coord = nir_isub(b, coord, nir_load_var(b, bb->v_dst_offset));
+      coord = nir_isub(b, coord, blorp_pad_load(b, bb->v_dst_offset, 0));
 
    if (bb->key->persample_msaa_dispatch) {
       b->shader->info.fs.uses_sample_shading = true;
-      return nir_vec3(b, nir_channel(b, coord, 0), nir_channel(b, coord, 1),
-                      nir_load_sample_id(b));
-   } else {
-      return coord;
+      coord = nir_vector_insert_imm(b, coord, nir_load_sample_id(b), 3);
    }
+
+   return coord;
 }
 
 static nir_def *
 blorp_blit_get_cs_dst_coords(nir_builder *b, struct blorp_builder *bb)
 {
    nir_def *coord = nir_load_global_invocation_id(b, 32);
+   coord = nir_pad_vector_imm_int(b, coord, 0, 4);
 
    /* Account for destination surface intratile offset
     *
@@ -236,10 +244,13 @@ blorp_blit_get_cs_dst_coords(nir_builder *b, struct blorp_builder *bb)
     * intra-tile offset.
     */
    if (bb->key->need_dst_offset)
-      coord = nir_isub(b, coord, nir_load_var(b, bb->v_dst_offset));
+      coord = nir_isub(b, coord, blorp_pad_load(b, bb->v_dst_offset, 0));
 
    assert(bb->blorp->isl_dev->info->ver >= 30 || !bb->key->persample_msaa_dispatch);
-   return nir_trim_vector(b, coord, bb->key->dst.samples > 1 ? 3 : 2);
+   if (bb->key->dst.samples > 1)
+      coord = nir_swizzle(b, coord, (unsigned[4]){0,1,3,2}, 4);
+
+   return coord;
 }
 
 /**
@@ -250,6 +261,12 @@ static nir_def *
 blorp_blit_apply_transform(nir_builder *b, nir_def *src_pos,
                            struct blorp_builder *bb)
 {
+   /* To properly handle 3-D and 2-D array textures, we pull the Z component
+    * from an input.
+    */
+   nir_def *src_z = nir_load_var(b, bb->v_src_z);
+   src_pos = nir_vector_insert_imm(b, src_pos, src_z, 2);
+
    nir_def *coord_transform = nir_load_var(b, bb->v_coord_transform);
    assert(coord_transform->bit_size == 32);
 
@@ -312,20 +329,7 @@ blorp_create_nir_tex_instr(nir_builder *b, struct blorp_builder *bb,
          nir_imm_int(b, BLORP_SAMPLER_INDEX));
    }
 
-   /* To properly handle 3-D and 2-D array textures, we pull the Z component
-    * from an input.  TODO: This is a bit magic; we should probably make this
-    * more explicit in the future.
-    */
-   assert(pos->num_components >= 2);
-   if (op == nir_texop_txf || op == nir_texop_txf_ms ||
-       op == nir_texop_txf_ms_mcs_intel) {
-      pos = nir_vec3(b, nir_channel(b, pos, 0), nir_channel(b, pos, 1),
-                        nir_f2i32(b, nir_load_var(b, bb->v_src_z)));
-   } else {
-      pos = nir_vec3(b, nir_channel(b, pos, 0), nir_channel(b, pos, 1),
-                        nir_load_var(b, bb->v_src_z));
-   }
-
+   pos = nir_trim_vector(b, pos, 3);
    tex->src[src_idx++] = nir_tex_src_for_ssa(
       nir_tex_src_coord,
       tex_needs_16bits(op, bb) ? nir_u2u16(b, pos) : pos);
@@ -340,12 +344,14 @@ blorp_create_nir_tex_instr(nir_builder *b, struct blorp_builder *bb,
 static nir_def *
 blorp_nir_tex(nir_builder *b, struct blorp_builder *bb, nir_def *pos)
 {
-   if (bb->key->need_src_offset)
-      pos = nir_fadd(b, pos, nir_i2f32(b, nir_load_var(b, bb->v_src_offset)));
+   if (bb->key->need_src_offset) {
+      nir_def *src_offset = blorp_pad_load(b, bb->v_src_offset, 0);
+      pos = nir_fadd(b, pos, nir_i2f32(b, src_offset));
+   }
 
    /* If the sampler requires normalized coordinates, we need to compensate. */
    if (bb->key->src_coords_normalized)
-      pos = nir_fmul(b, pos, nir_load_var(b, bb->v_src_inv_size));
+      pos = nir_fmul(b, pos, blorp_pad_load(b, bb->v_src_inv_size, fui(1.0)));
 
    nir_tex_instr *tex = blorp_create_nir_tex_instr(
       b, bb, nir_texop_txl, pos,
@@ -354,7 +360,6 @@ blorp_nir_tex(nir_builder *b, struct blorp_builder *bb, nir_def *pos)
       bb->key->texture_data_type,
       BLORP_TEXTURE_BT_INDEX);
 
-   assert(pos->num_components == 2);
    tex->sampler_dim = GLSL_SAMPLER_DIM_2D;
 
    return &tex->def;
@@ -394,7 +399,7 @@ blorp_nir_txf_buf(nir_builder *b, struct blorp_builder *bb,
    nir_push_else(b, NULL);
    {
       /* Get the offset into the buffer if we're beyond src_buffer_first_row */
-      pos = nir_vec2(b,
+      pos = nir_vec3(b,
                      nir_iadd(b,
                               nir_imul(b,
                                        nir_isub(b,
@@ -402,7 +407,8 @@ blorp_nir_txf_buf(nir_builder *b, struct blorp_builder *bb,
                                                 buf_start),
                                     nir_load_var(b, bb->v_src_buffer_row_pitch)),
                               nir_channel(b, pos, 0)),
-                     nir_imm_int(b, 0));
+                     nir_imm_int(b, 0),
+                     nir_channel(b, pos, 2));
 
       buf = blorp_create_nir_tex_instr(b, bb, nir_texop_txf, pos,
                                        (nir_tex_src) {},
@@ -423,9 +429,7 @@ blorp_nir_txf_ms(nir_builder *b, struct blorp_builder *bb,
       b, bb, nir_texop_txf_ms, pos,
       nir_tex_src_for_ssa(
          nir_tex_src_ms_index,
-         pos->num_components == 2 ?
-         nir_imm_intN_t(b, 0, bit_size) :
-         nir_u2uN(b, nir_channel(b, pos, 2), bit_size)),
+         nir_u2uN(b, nir_channel(b, pos, 3), bit_size)),
       dst_type, BLORP_TEXTURE_BT_INDEX);
 
    tex->sampler_dim = GLSL_SAMPLER_DIM_MS;
@@ -457,9 +461,9 @@ blorp_blit_txf_ms_mcs(nir_builder *b, struct blorp_builder *bb, nir_def *pos)
 static inline nir_def *
 blorp_nir_retile_y_to_w(nir_builder *b, nir_def *pos)
 {
-   assert(pos->num_components == 2);
    nir_def *x_Y = nir_channel(b, pos, 0);
    nir_def *y_Y = nir_channel(b, pos, 1);
+   nir_def *z_Y = nir_channel(b, pos, 2);
 
    /* Given X and Y coordinates that describe an address using Y tiling,
     * translate to the X and Y coordinates that describe the same address
@@ -498,7 +502,7 @@ blorp_nir_retile_y_to_w(nir_builder *b, nir_def *pos)
    y_W = nir_mask_shift_or(b, y_W, x_Y, 0x8, -2);
    y_W = nir_mask_shift_or(b, y_W, x_Y, 0x2, -1);
 
-   return nir_vec2(b, x_W, y_W);
+   return nir_vec4(b, x_W, y_W, z_Y, nir_imm_int(b, 0));
 }
 
 /**
@@ -513,9 +517,9 @@ blorp_nir_retile_y_to_w(nir_builder *b, nir_def *pos)
 static inline nir_def *
 blorp_nir_retile_w_to_y(nir_builder *b, nir_def *pos)
 {
-   assert(pos->num_components == 2);
    nir_def *x_W = nir_channel(b, pos, 0);
    nir_def *y_W = nir_channel(b, pos, 1);
+   nir_def *z_W = nir_channel(b, pos, 2);
 
    /* Applying the same logic as above, but in reverse, we obtain the
     * formulas:
@@ -533,7 +537,7 @@ blorp_nir_retile_w_to_y(nir_builder *b, nir_def *pos)
    y_Y = nir_mask_shift_or(b, y_Y, y_W, 0xfffffffc, -1);
    y_Y = nir_mask_shift_or(b, y_Y, x_W, 0x4, -2);
 
-   return nir_vec2(b, x_Y, y_Y);
+   return nir_vec4(b, x_Y, y_Y, z_W, nir_imm_int(b, 0));
 }
 
 /**
@@ -548,20 +552,16 @@ static inline nir_def *
 blorp_nir_encode_msaa(nir_builder *b, nir_def *pos,
                       unsigned num_samples, enum isl_msaa_layout layout)
 {
-   assert(pos->num_components == 2 || pos->num_components == 3);
-
    switch (layout) {
    case ISL_MSAA_LAYOUT_NONE:
-      assert(pos->num_components == 2);
-      return pos;
    case ISL_MSAA_LAYOUT_ARRAY:
       /* No translation needed */
       return pos;
    case ISL_MSAA_LAYOUT_INTERLEAVED: {
       nir_def *x_in = nir_channel(b, pos, 0);
       nir_def *y_in = nir_channel(b, pos, 1);
-      nir_def *s_in = pos->num_components == 2 ? nir_imm_int(b, 0) :
-                                                     nir_channel(b, pos, 2);
+      nir_def *z_in = nir_channel(b, pos, 2);
+      nir_def *s_in = nir_channel(b, pos, 3);
 
       nir_def *x_out = nir_imm_int(b, 0);
       nir_def *y_out = nir_imm_int(b, 0);
@@ -624,7 +624,7 @@ blorp_nir_encode_msaa(nir_builder *b, nir_def *pos,
          UNREACHABLE("Invalid number of samples for IMS layout");
       }
 
-      return nir_vec2(b, x_out, y_out);
+      return nir_vec4(b, x_out, y_out, z_in, nir_imm_int(b, 0));
    }
 
    default:
@@ -644,21 +644,15 @@ static inline nir_def *
 blorp_nir_decode_msaa(nir_builder *b, nir_def *pos,
                       unsigned num_samples, enum isl_msaa_layout layout)
 {
-   assert(pos->num_components == 2 || pos->num_components == 3);
-
    switch (layout) {
    case ISL_MSAA_LAYOUT_NONE:
-      /* No translation necessary, and S should already be zero. */
-      assert(pos->num_components == 2);
-      return pos;
    case ISL_MSAA_LAYOUT_ARRAY:
       /* No translation necessary. */
       return pos;
    case ISL_MSAA_LAYOUT_INTERLEAVED: {
-      assert(pos->num_components == 2);
-
       nir_def *x_in = nir_channel(b, pos, 0);
       nir_def *y_in = nir_channel(b, pos, 1);
+      nir_def *z_in = nir_channel(b, pos, 2);
 
       nir_def *x_out = nir_imm_int(b, 0);
       nir_def *y_out = nir_imm_int(b, 0);
@@ -724,7 +718,7 @@ blorp_nir_decode_msaa(nir_builder *b, nir_def *pos,
          UNREACHABLE("Invalid number of samples for IMS layout");
       }
 
-      return nir_vec3(b, x_out, y_out, s_out);
+      return nir_vec4(b, x_out, y_out, z_in, s_out);
    }
 
    default:
@@ -833,9 +827,7 @@ blorp_nir_combine_samples(nir_builder *b, struct blorp_builder *bb,
       /* Push sample i onto the stack */
       assert(stack_depth < ARRAY_SIZE(texture_data));
 
-      nir_def *ms_pos = nir_vec3(b, nir_channel(b, pos, 0),
-                                        nir_channel(b, pos, 1),
-                                        nir_imm_int(b, i));
+      nir_def *ms_pos = nir_vector_insert_imm(b, pos, nir_imm_int(b, i), 3);
       texture_data[stack_depth++] = blorp_nir_txf_ms(b, bb, ms_pos, dst_type);
 
       if (i == 0 && isl_aux_usage_has_mcs(tex_aux_usage)) {
@@ -1017,9 +1009,10 @@ blorp_nir_manual_blend_bilinear(nir_builder *b, nir_def *pos,
          sample = nir_bcsel(b, nir_ilt_imm(b, sample, 8),
                             sample_low, sample_high);
       }
-      nir_def *pos_ms = nir_vec3(b, nir_channel(b, sample_coords_int, 0),
-                                        nir_channel(b, sample_coords_int, 1),
-                                        sample);
+      nir_def *pos_ms = nir_vec4(b, nir_channel(b, sample_coords_int, 0),
+                                    nir_channel(b, sample_coords_int, 1),
+                                    nir_channel(b, nir_f2i32(b, pos), 2),
+                                    sample);
       tex_data[i] = blorp_nir_txf_ms(b, bb, pos_ms, bb->key->texture_data_type);
    }
 
@@ -1454,11 +1447,10 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        * component at a time.  We need to save off the component and adjust
        * the destination position.
        */
-      assert(dst_pos->num_components == 2);
       nir_def *dst_x = nir_channel(&b, dst_pos, 0);
       comp = nir_umod_imm(&b, dst_x, 3);
-      dst_pos = nir_vec2(&b, nir_idiv(&b, dst_x, nir_imm_int(&b, 3)),
-                             nir_channel(&b, dst_pos, 1));
+      nir_def *rt_x = nir_idiv(&b, dst_x, nir_imm_int(&b, 3));
+      dst_pos = nir_vector_insert_imm(&b, dst_pos, rt_x, 0);
    }
 
    /* Now (X, Y, S) = decode_msaa(dst_samples, detile(dst_tiling, offset)).
@@ -1482,12 +1474,6 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    }
 
    src_pos = blorp_blit_apply_transform(&b, nir_i2f32(&b, dst_pos), &bb);
-
-   /* If the source image is not multisampled, then we want to fetch sample
-    * number 0, because that's the only sample there is.
-    */
-   if (key->src.samples == 1)
-      src_pos = nir_trim_vector(&b, src_pos, 2);
 
    /* X, Y, and S are now the coordinates of the pixel in the source image
     * that we want to texture from.  Exception: if we are blending, then S is
@@ -1527,8 +1513,10 @@ blorp_build_nir_shader(struct blorp_context *blorp,
                                          key->tex.layout);
       }
 
-      if (key->need_src_offset)
-         src_pos = nir_iadd(&b, src_pos, nir_load_var(&b, bb.v_src_offset));
+      if (key->need_src_offset) {
+         nir_def *src_offset = blorp_pad_load(&b, bb.v_src_offset, 0);
+         src_pos = nir_iadd(&b, src_pos, src_offset);
+      }
 
       /* Now (X, Y, S) = decode_msaa(tex_samples, detile(tex_tiling, offset)).
        *
@@ -1568,11 +1556,6 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       assert(key->tex.samples == key->src.samples);
       assert(key->tex.layout == key->src.layout);
 
-      /* Resolves (effecively) use texelFetch, so we need integers and we
-       * don't care about the sample index if we got one.
-       */
-      src_pos = nir_f2i32(&b, nir_trim_vector(&b, src_pos, 2));
-
       if (devinfo->ver == 6) {
          /* Because gfx6 only supports 4x interleved MSAA, we can do all the
           * blending we need with a single linear-interpolated texture lookup
@@ -1583,11 +1566,12 @@ blorp_build_nir_shader(struct blorp_context *blorp,
           */
          assert(key->src_coords_normalized);
          assert(key->filter == BLORP_FILTER_AVERAGE);
-         src_pos = nir_fadd_imm(&b,
-                                nir_i2f32(&b, src_pos),
-                                0.5f);
+         src_pos = nir_fadd(&b, src_pos, nir_imm_vec3(&b, 0.5f, 0.5f, 0.0f));
          color = blorp_nir_tex(&b, &bb, src_pos);
       } else {
+         /* Resolves (effectively) use texelFetch, so we need integers */
+         src_pos = nir_f2i32(&b, src_pos);
+
          /* Gfx7+ hardware doesn't automatically blend. */
          color = blorp_nir_combine_samples(&b, &bb, src_pos, key->src.samples,
                                            key->tex_aux_usage,
@@ -1647,8 +1631,6 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        * component at a time.  We need to pick off the appropriate component
        * from the source color and write that to destination red.
        */
-      assert(dst_pos->num_components == 2);
-
       nir_def *color_component =
          nir_bcsel(&b, nir_ieq_imm(&b, comp, 0),
                        nir_channel(&b, color, 0),
