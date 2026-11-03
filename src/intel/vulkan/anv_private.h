@@ -4815,10 +4815,15 @@ struct anv_cmd_state {
 
       /**
        * Tracks query pool copy synchronization bits that will need to be
-       * flushed before doing work in vkCmdQueryReset. If a copy operation is
-       * in flight, we need for it complete before resetting the query pool.
+       * flushed before executing another vkCmdCopyQueryResults() with a copy
+       * shader, so that L3 data is not stale.
        */
       enum anv_pipe_bits                        copy_bits;
+
+      /**
+       * Tracks the stages associated with the query copies.
+       */
+      VkPipelineStageFlags2                     copy_stages;
    } queries;
 
    /**

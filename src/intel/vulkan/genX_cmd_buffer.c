@@ -4359,6 +4359,13 @@ end_command_buffer(struct anv_cmd_buffer *cmd_buffer,
                                    ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT,
                                    "end render command buffer L1/L2 flush");
       }
+      if (cmd_buffer->state.queries.copy_bits) {
+         anv_add_pending_pipe_bits(cmd_buffer,
+                                   cmd_buffer->state.queries.copy_stages,
+                                   VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                   cmd_buffer->state.queries.copy_bits,
+                                   "end command buffer query copy flush");
+      }
    }
 
    /* Flush any in-progress CCS/MCS operations in preparation for chaining. */
@@ -4705,6 +4712,9 @@ genX(CmdExecuteCommands)(
 
       if (secondary->state.compute.shader)
          container->state.compute.pipeline_dirty = true;
+
+      container->state.queries.copy_bits |= secondary->state.queries.copy_bits;
+      container->state.queries.copy_stages |= secondary->state.queries.copy_stages;
    }
 
    /* The secondary isn't counted in our VF cache tracking so we need to
