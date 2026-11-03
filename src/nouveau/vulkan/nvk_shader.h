@@ -152,7 +152,7 @@ nvk_ssbo_addr_format(const struct nvk_physical_device *pdev,
 
 bool
 nvk_nir_lower_descriptors(nir_shader *nir,
-                          const struct nvk_physical_device *pdev,
+                          const struct nvk_device *dev,
                           VkShaderCreateFlagsEXT shader_flags,
                           const struct vk_pipeline_robustness_state *rs,
                           uint32_t set_layout_count,

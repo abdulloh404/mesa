@@ -434,7 +434,7 @@ nvk_lower_nir(struct nvk_device *dev, nir_shader *nir,
    if (pdev->info.cls_eng3d < MAXWELL_A)
       NIR_PASS(_, nir, nak_nir_lower_image_addrs, pdev->nak);
 
-   NIR_PASS(_, nir, nvk_nir_lower_descriptors, pdev, shader_flags, rs,
+   NIR_PASS(_, nir, nvk_nir_lower_descriptors, dev, shader_flags, rs,
             set_layout_count, set_layouts, cbuf_map);
 
    if (nvk_use_bindless_cbuf(&pdev->info)) {
