@@ -9725,6 +9725,7 @@ iris_emit_compute_walker2(struct iris_context *ice,
       .PSAsyncThreadLimit = ice->state.pixel_async_compute_thread_limit,
       .ZPassAsyncComputeThreadLimit = ice->state.z_pass_async_compute_thread_limit,
       .NP_ZAsyncThrottlesettings = ice->state.np_z_async_throttle_settings,
+      .Dynamic_Pref_SLM_increase = shader->total_shared ? SLM_SIZE_MAX_FULL : SLM_SIZE_DISABLE,
    };
 
    struct GENX(COMPUTE_WALKER_BODY_2) body = {
