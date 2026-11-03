@@ -28,14 +28,15 @@ static void r300_release_referenced_objects(struct r300_context *r300)
             (struct pipe_framebuffer_state*)r300->fb_state.state;
     struct r300_textures_state *textures =
             (struct r300_textures_state*)r300->textures_state.state;
-    unsigned i;
 
     /* Framebuffer state. */
     r300_framebuffer_init(&r300->context, NULL, r300->fb_cbufs, &r300->fb_zsbuf);
     util_unreference_framebuffer_state(fb);
 
-    /* Textures. */
-    for (i = 0; i < textures->sampler_view_count; i++)
+    /* Include the dummy texture, which can be bound with no application views. */
+    unsigned num_views = MAX2(textures->sampler_view_count,
+                              r300->texkill_sampler != NULL);
+    for (unsigned i = 0; i < num_views; i++)
         pipe_sampler_view_reference(
                 (struct pipe_sampler_view**)&textures->sampler_views[i], NULL);
 
