@@ -1283,7 +1283,7 @@ brw_instruction_scheduler::add_halt_deps(schedule_node *n)
 bool
 brw_instruction_scheduler::is_compressed(const brw_inst *inst)
 {
-   return inst->exec_size == 16;
+   return inst->exec_size > reg_unit(s->compiler->devinfo) * 8;
 }
 
 /* Clears last_grf_write to be ready to start calculating deps for a block
@@ -1818,7 +1818,8 @@ brw_instruction_scheduler::calculate_issue_time(const brw_inst *inst)
 {
    const struct brw_isa_info *isa = &s->compiler->isa;
    const unsigned overhead = s->grf_used && has_bank_conflict(isa, inst) ?
-      DIV_ROUND_UP(inst->dst.component_size(inst->exec_size), REG_SIZE) : 0;
+      DIV_ROUND_UP(inst->dst.component_size(inst->exec_size),
+                   REG_SIZE * reg_unit(s->compiler->devinfo)) : 0;
    if (is_compressed(inst))
       return 4 + overhead;
    else
