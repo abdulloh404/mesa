@@ -4219,6 +4219,10 @@ flush_tiling(struct panvk_cmd_buffer *cmdbuf)
     * skip an ADD operation on the syncobjs pointer. */
    STATIC_ASSERT(PANVK_SUBQUEUE_VERTEX_TILER == 0);
 
+   /* vt_end must execute after finish_tiling */
+   cs_next_iter_sb(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER,
+                   cs_scratch_reg_tuple(b, 0, 2));
+
 #if PAN_ARCH >= 11
    struct cs_index sync_addr = cs_scratch_reg64(b, 0);
    struct cs_index add_val = cs_scratch_reg64(b, 2);

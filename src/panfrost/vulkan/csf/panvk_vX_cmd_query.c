@@ -635,8 +635,12 @@ panvk_copy_timestamp_query_results(struct panvk_cmd_buffer *cmd,
    struct panvk_cs_deps deps = {0};
    deps.dst[PANVK_SUBQUEUE_COMPUTE].wait_subqueue_mask =
       BITFIELD_MASK(PANVK_SUBQUEUE_COUNT) & ~BITFIELD_BIT(PANVK_SUBQUEUE_COMPUTE);
-   u_foreach_bit(i, deps.dst[PANVK_SUBQUEUE_COMPUTE].wait_subqueue_mask)
-      deps.src[i].wait_sb_mask = SB_MASK(LS);
+
+   u_foreach_bit(i, deps.dst[PANVK_SUBQUEUE_COMPUTE].wait_subqueue_mask) {
+      struct cs_builder *b = panvk_get_cs_builder(cmd, i);
+      cs_wait_slot(b, SB_ID(LS));
+   }
+
    panvk_per_arch(emit_barrier)(cmd, deps);
 
    /* Step 2: Copy from the intermediate into the application buffer. */
