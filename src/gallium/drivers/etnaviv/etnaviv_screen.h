@@ -36,6 +36,7 @@
 #include "pipe/p_screen.h"
 #include "renderonly/renderonly.h"
 #include "util/set.h"
+#include "util/simple_mtx.h"
 #include "util/slab.h"
 #include "util/u_dynarray.h"
 #include "util/u_helpers.h"
@@ -46,6 +47,8 @@
 #include "pipe/p_state.h"
 
 struct etna_bo;
+
+#define ETNA_SCREEN_JOB_RECORDS 256
 
 struct etna_screen {
    struct pipe_screen base;
@@ -82,6 +85,11 @@ struct etna_screen {
 
    /* dummy texture descriptor */
    struct etna_reloc dummy_desc_reloc;
+
+   simple_mtx_t clock_lock;
+   bool job_history_started;
+   uint64_t job_last_seq;
+   struct etna_job_record job_records[ETNA_SCREEN_JOB_RECORDS];
 };
 
 static inline bool
