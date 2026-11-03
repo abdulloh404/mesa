@@ -63,11 +63,9 @@ static void r300_flush_and_cleanup(struct r300_context *r300, unsigned flags,
     }
 }
 
-static void r300_flush_internal(struct pipe_context *pipe, unsigned flags,
-                                struct pipe_fence_handle **fence, bool allow_release)
+static void r300_flush_cs(struct r300_context *r300, unsigned flags,
+                          struct pipe_fence_handle **fence)
 {
-    struct r300_context *r300 = r300_context(pipe);
-
     if (r300->dirty_hw) {
         r300_flush_and_cleanup(r300, flags, fence);
     } else {
@@ -83,10 +81,39 @@ static void r300_flush_internal(struct pipe_context *pipe, unsigned flags,
             r300->rws->cs_flush(&r300->cs, flags, NULL);
         }
     }
+}
 
-    /* Update Hyper-Z status. */
+/* Submit any draws using the grant, leaving room for decompression. The
+ * caller's fence must cover both the draws and the decompressed depth.
+ */
+static void r300_release_hyperz(struct r300_context *r300, unsigned flags,
+                                struct pipe_fence_handle **fence)
+{
+    r300_flush_cs(r300, flags, NULL);
+
+    if (r300->locked_zbuffer)
+        r300_decompress_zmask_locked(r300);
+    else
+        r300_decompress_zmask(r300);
+
+    r300_flush_cs(r300, flags, fence);
+    r300->rws->cs_sync_flush(&r300->cs);
+    r300->rws->cs_request_feature(&r300->cs, RADEON_FID_R300_HYPERZ_ACCESS, false);
+    r300->hyperz_enabled = false;
+    r300->hyperz_release_pending = false;
+    r300->hiz_in_use = false;
+
+    /* The next draw must emit the registers with HyperZ disabled. */
+    r300_mark_atom_dirty(r300, &r300->hyperz_state);
+    r300_update_hyperz(r300);
+}
+
+static void r300_flush_internal(struct pipe_context *pipe, unsigned flags,
+                                struct pipe_fence_handle **fence, bool allow_release)
+{
+    struct r300_context *r300 = r300_context(pipe);
+
     if (r300->hyperz_enabled) {
-        /* If there was a Z clear, keep Hyper-Z access. */
         if (r300->num_z_clears) {
             r300->hyperz_time_of_last_flush = os_time_get();
             r300->num_z_clears = 0;
@@ -95,36 +122,13 @@ static void r300_flush_internal(struct pipe_context *pipe, unsigned flags,
                    os_time_get() - r300->hyperz_time_of_last_flush > 2000000) {
             /* A command-space flush may interrupt a draw or an internal clear. */
             r300->hyperz_release_pending = !allow_release || r300->blitter->running;
-            if (r300->hyperz_release_pending)
+            if (!r300->hyperz_release_pending) {
+                r300_release_hyperz(r300, flags, fence);
                 return;
-
-            r300->hiz_in_use = false;
-
-            /* Decompress the Z buffer. */
-            if (r300->zmask_in_use) {
-                if (r300->locked_zbuffer) {
-                    r300_decompress_zmask_locked(r300);
-                } else {
-                    r300_decompress_zmask(r300);
-                }
-
-                if (fence && *fence)
-                    r300->rws->fence_reference(r300->rws, fence, NULL);
-                r300_flush_and_cleanup(r300, flags, fence);
             }
-
-            /* Submit all commands using Hyper-Z before returning access. */
-            r300->rws->cs_sync_flush(&r300->cs);
-            r300->rws->cs_request_feature(&r300->cs, RADEON_FID_R300_HYPERZ_ACCESS,
-                                          false);
-            r300->hyperz_enabled = false;
-            r300->hyperz_release_pending = false;
-
-            /* The next draw must emit the registers with HyperZ disabled. */
-            r300_mark_atom_dirty(r300, &r300->hyperz_state);
-            r300_update_hyperz(r300);
         }
     }
+    r300_flush_cs(r300, flags, fence);
 }
 
 void r300_flush(struct pipe_context *pipe, unsigned flags,
