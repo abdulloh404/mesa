@@ -428,6 +428,11 @@ static void r300_clear(struct pipe_context* pipe,
                                   r300->cmask_clear.state);
             r300->cmask_clear.dirty = false;
         }
+
+        /* A flush must restore all state for the next command buffer even
+         * when this clear was its only operation.
+         */
+        r300->dirty_hw++;
     } else {
         assert(0);
     }
