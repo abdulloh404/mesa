@@ -4204,7 +4204,7 @@ panvk_per_arch(cmd_fb_barrier)(struct panvk_cmd_buffer *cmdbuf)
 }
 
 static void
-flush_tiling(struct panvk_cmd_buffer *cmdbuf)
+tiler_barrier(struct panvk_cmd_buffer *cmdbuf)
 {
    struct cs_builder *b =
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
@@ -4842,7 +4842,7 @@ panvk_per_arch(CmdEndRendering2KHR)(
       }
 
       if (cmdbuf->state.gfx.render.fbds.gpu || inherits_render_ctx(cmdbuf)) {
-         flush_tiling(cmdbuf);
+         tiler_barrier(cmdbuf);
          issue_fragment_jobs(cmdbuf);
 
          handle_deferred_queries(cmdbuf);
