@@ -1,7 +1,7 @@
 // Copyright 2022 Red Hat.
 // SPDX-License-Identifier: MIT
 
-use std::ops::Rem;
+use std::ops::{Range, Rem};
 
 pub fn gcd<T>(mut a: T, mut b: T) -> T
 where
@@ -53,4 +53,27 @@ impl ExactSizeIterator for SetBitIndices<u32> {
     fn len(&self) -> usize {
         self.val.count_ones() as usize
     }
+}
+
+pub fn intersect<T>(a: Range<T>, b: Range<T>) -> Option<Range<T>>
+where
+    T: Ord,
+{
+    if a.start > b.end || b.start > a.end {
+        None
+    } else {
+        Some(Range {
+            start: a.start.max(b.start),
+            end: a.end.min(b.end),
+        })
+    }
+}
+
+#[test]
+fn intersect_test() {
+    assert_eq!(intersect(0..5, 1..3), Some(1..3));
+    assert_eq!(intersect(0..5, 6..8), None);
+    assert_eq!(intersect(2..6, 4..8), Some(4..6));
+    assert_eq!(intersect(2..6, 6..6), Some(6..6));
+    assert_eq!(intersect(200..300, 100..250), Some(200..250));
 }
