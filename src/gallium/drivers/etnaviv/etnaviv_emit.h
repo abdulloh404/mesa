@@ -250,4 +250,16 @@ etna_reserve_emit_space(struct etna_context *ctx);
 void
 etna_emit_state(struct etna_context *ctx);
 
+static inline void
+etna_emit_probe(struct etna_cmd_stream *stream, uint32_t module,
+                uint32_t counter, const struct etna_reloc *reloc)
+{
+   etna_cmd_stream_reserve(stream, 4);
+   etna_set_state_reloc(stream, VIVS_GL_PROBE_ADDRESS, reloc);
+   etna_set_state(stream, VIVS_GL_PROBE_SELECT,
+                  VIVS_GL_PROBE_SELECT_MODULE(module) |
+                  VIVS_GL_PROBE_SELECT_COUNTER(counter) |
+                  VIVS_GL_PROBE_SELECT_CMD(PROBE_CMD_DUMP));
+}
+
 #endif
