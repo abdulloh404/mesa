@@ -2226,6 +2226,9 @@ r300 driver environment variables
       Disable fast color clear
    ``nozmask``
       Disable zbuffer compression
+   ``nozmaskcache``
+      Disable retaining compressed depth buffers across framebuffer switches and
+      flushes
    ``nohiz``
       Disable hierarchical zbuffer
    ``nocmask``

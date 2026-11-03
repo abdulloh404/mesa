@@ -91,14 +91,16 @@ void r300_release_hyperz(struct r300_context *r300, unsigned flags,
 {
     r300_flush_cs(r300, flags, NULL);
 
-    if (r300->locked_zbuffer)
+    if (r300->zmask_pool_enabled)
+        r300_zmask_decompress_resource(r300, NULL);
+    else if (r300->locked_zbuffer)
         r300_decompress_zmask_locked(r300);
     else
         r300_decompress_zmask(r300);
 
     r300_flush_cs(r300, flags, fence);
     r300->rws->cs_sync_flush(&r300->cs);
-    r300->rws->cs_request_feature(&r300->cs, RADEON_FID_R300_HYPERZ_ACCESS, false);
+    r300_request_hyperz(r300, false);
     r300->hyperz_enabled = false;
     r300->hyperz_release_pending = false;
     r300->hiz_in_use = false;
@@ -118,7 +120,7 @@ static void r300_flush_internal(struct pipe_context *pipe, unsigned flags,
             r300->hyperz_time_of_last_flush = os_time_get();
             r300->num_z_clears = 0;
             r300->hyperz_release_pending = false;
-        } else if (!r300->zmask_decompress &&
+        } else if (!r300->zmask_decompress && !r300->zmask_pool_decompressing &&
                    os_time_get() - r300->hyperz_time_of_last_flush > 2000000) {
             /* A command-space flush may interrupt a draw or an internal clear. */
             r300->hyperz_release_pending = !allow_release || r300->blitter->running;
@@ -143,10 +145,10 @@ static void r300_flush_wrapped(struct pipe_context *pipe,
 {
     struct r300_context *r300 = r300_context(pipe);
 
-    /* Other contexts cannot resolve compressed depth after an application
-     * flush. Write it out before publishing the fence.
+    /* Without the ZMASK pool, other contexts cannot resolve compressed depth
+     * after an application flush. Write it out before publishing the fence.
      */
-    if (r300->zmask_in_use) {
+    if (!r300->zmask_pool_enabled && r300->zmask_in_use) {
         if (r300->locked_zbuffer)
             r300_decompress_zmask_locked(r300);
         else

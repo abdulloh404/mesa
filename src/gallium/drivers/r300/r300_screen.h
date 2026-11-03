@@ -12,8 +12,19 @@
 #include "pipe/p_screen.h"
 #include "util/disk_cache.h"
 #include "util/slab.h"
+#include "util/u_atomic.h"
 #include "util/u_thread.h"
 #include <stdio.h>
+
+#define R300_ZMASK_SLOTS 16
+struct r300_zmask_slot {
+    struct pipe_surface *surface;
+    /* Metadata DWORDs; hardware offsets encode these shifted left by 4. */
+    unsigned offset;
+    unsigned size;
+    uint32_t clear_value;
+    bool compressed;
+};
 
 struct r300_screen {
     /* Parent class */
@@ -35,6 +46,14 @@ struct r300_screen {
     /* The MSAA texture with CMASK access; */
     struct pipe_resource *cmask_resource;
     mtx_t cmask_mutex;
+
+    bool zmask_pool_enabled;
+    /* Protect retained surfaces and the owner's HyperZ grant together. */
+    mtx_t zmask_mutex;
+    struct r300_context *zmask_owner;
+    unsigned zmask_serial;
+    unsigned zmask_misses;
+    struct r300_zmask_slot zmask_slots[R300_ZMASK_SLOTS];
 
     struct {
 #define OPT_BOOL(name, dflt, description) bool name : 1;
@@ -103,6 +122,7 @@ r300_hyperz_pipe_count(const struct r300_screen *screen)
 #define DBG_IEEEMATH    (1 << 26)
 #define DBG_FFMATH      (1 << 27)
 #define DBG_DUMMYSH     (1 << 28)
+#define DBG_NO_ZMASK_CACHE (1 << 29)
 /*@}*/
 static inline bool SCREEN_DBG_ON(struct r300_screen * screen, unsigned flags)
 {

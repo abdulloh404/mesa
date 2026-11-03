@@ -31,6 +31,7 @@ static const struct debug_named_value r300_debug_options[] = {
     { "noopt", DBG_NO_OPT, "Disable shader optimizations" },
     { "nocbzb", DBG_NO_CBZB, "Disable fast color clear" },
     { "nozmask", DBG_NO_ZMASK, "Disable zbuffer compression" },
+    { "nozmaskcache", DBG_NO_ZMASK_CACHE, "Disable retaining compressed depth buffers" },
     { "nohiz", DBG_NO_HIZ, "Disable hierarchical zbuffer" },
     { "nocmask", DBG_NO_CMASK, "Disable AA compression and fast AA clear" },
     { "notcl", DBG_NO_TCL, "Disable hardware accelerated Transform/Clip/Lighting (unsupported on big-endian)" },

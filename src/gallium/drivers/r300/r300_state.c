@@ -1154,7 +1154,10 @@ r300_set_framebuffer_state(struct pipe_context* pipe,
         return;
     }
 
-    if (current_state->zsbuf.texture && r300->zmask_in_use && !r300->locked_zbuffer) {
+    if (r300->zmask_pool_enabled) {
+        r300_zmask_update_mode(r300, state);
+        r300_zmask_bind(r300, &state->zsbuf);
+    } else if (current_state->zsbuf.texture && r300->zmask_in_use && !r300->locked_zbuffer) {
         /* There is a zmask in use, what are we gonna do? */
         if (state->zsbuf.texture) {
             if (!pipe_surface_equal(&current_state->zsbuf, &state->zsbuf)) {

@@ -158,6 +158,7 @@ r300_texture_transfer_map(struct pipe_context *ctx,
     enum pipe_format format = tex->b.format;
     char *map;
 
+    r300_zmask_decompress_layers(r300, texture, level, box->z, box->depth);
     referenced_cs =
         r300->rws->cs_is_buffer_referenced(&r300->cs, tex->buf, RADEON_USAGE_READWRITE);
     if (referenced_cs) {

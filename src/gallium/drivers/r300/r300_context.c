@@ -50,6 +50,9 @@ static void r300_release_referenced_objects(struct r300_context *r300)
     /* Manually-created vertex buffers. */
     pipe_vertex_buffer_unreference(&r300->dummy_vb);
     pipe_surface_reference(&r300->locked_zbuffer, NULL, &r300->context, r300_surface_destroy);
+    pipe_surface_reference(&r300->hiz_zbuffer, NULL,
+                           &r300->context, r300_surface_destroy);
+    pipe_resource_reference(&r300->zmask_uncompressed, NULL);
     radeon_bo_reference(r300->rws, &r300->vbo, NULL);
 
     r300->context.delete_depth_stencil_alpha_state(&r300->context,
@@ -518,6 +521,7 @@ struct pipe_context* r300_create_context(struct pipe_screen* screen,
     }
 
     r300->hyperz_time_of_last_flush = os_time_get();
+    r300->zmask_pool_enabled = r300screen->zmask_pool_enabled;
 
     /* Register allocator state */
     rc_init_regalloc_state(&r300->fs_regalloc_state, RC_FRAGMENT_PROGRAM);

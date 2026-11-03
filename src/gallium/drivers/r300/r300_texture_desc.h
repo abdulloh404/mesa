@@ -31,6 +31,10 @@ void r300_texture_desc_init(struct r300_screen *rscreen,
                             struct r300_resource *tex,
                             const struct pipe_resource *base);
 
+void r300_texture_set_zmask_mode(struct r300_screen *screen,
+                                 struct r300_resource *tex,
+                                 unsigned level, bool zcomp8x8);
+
 unsigned r300_texture_get_offset(struct r300_resource *tex,
                                  unsigned level, unsigned layer);
 
