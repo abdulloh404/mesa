@@ -129,6 +129,8 @@ struct tu_knl {
    VkResult (*device_init)(struct tu_device *dev);
    void (*device_finish)(struct tu_device *dev);
    int (*device_get_gpu_timestamp)(struct tu_device *dev, uint64_t *ts);
+   /* optional: the timestamp with timestamp_offset_iova's value added */
+   int (*device_get_gpu_monotonic_timestamp)(struct tu_device *dev, uint64_t *ts);
    int (*device_get_suspend_count)(struct tu_device *dev, uint64_t *suspend_count);
    VkResult (*device_check_status)(struct tu_device *dev);
    int (*submitqueue_new)(struct tu_device *dev, struct tu_queue *queue);
@@ -294,6 +296,10 @@ tu_drm_device_finish(struct tu_device *dev);
 int
 tu_device_get_gpu_timestamp(struct tu_device *dev,
                             uint64_t *ts);
+
+int
+tu_device_get_gpu_monotonic_timestamp(struct tu_device *dev,
+                                      uint64_t *ts);
 
 int
 tu_device_get_suspend_count(struct tu_device *dev,

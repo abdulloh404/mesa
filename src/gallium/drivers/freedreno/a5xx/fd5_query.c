@@ -171,7 +171,7 @@ timestamp_resume(struct fd_acc_query *aq, struct fd_batch *batch) assert_dt
 }
 
 static void
-timestamp_pause(struct fd_acc_query *aq, struct fd_batch *batch) assert_dt
+time_elapsed_pause(struct fd_acc_query *aq, struct fd_batch *batch) assert_dt
 {
    struct fd_ringbuffer *ring = batch->draw;
 
@@ -194,6 +194,27 @@ timestamp_pause(struct fd_acc_query *aq, struct fd_batch *batch) assert_dt
 }
 
 static void
+timestamp_pause(struct fd_acc_query *aq, struct fd_batch *batch) assert_dt
+{
+   struct fd_ringbuffer *ring = batch->draw;
+   uint64_t offset_iova = batch->ctx->screen->timestamp_offset_iova;
+
+   if (!offset_iova)
+      return;
+
+   fd_reset_wfi(batch);
+   fd_wfi(batch, ring);
+
+   /* start += the offset that keeps the counter continuous: */
+   OUT_PKT7(ring, CP_MEM_TO_MEM, 7);
+   OUT_RING(ring, CP_MEM_TO_MEM_0_DOUBLE);
+   OUT_RELOC(ring, query_sample(aq, start)); /* dst */
+   OUT_RELOC(ring, query_sample(aq, start)); /* srcA */
+   OUT_RING(ring, offset_iova); /* srcB */
+   OUT_RING(ring, offset_iova >> 32);
+}
+
+static void
 time_elapsed_accumulate_result(struct fd_acc_query *aq,
                                struct fd_acc_query_sample *s,
                                union pipe_query_result *result)
@@ -208,7 +229,7 @@ timestamp_accumulate_result(struct fd_acc_query *aq,
                             union pipe_query_result *result)
 {
    struct fd5_query_sample *sp = fd5_query_sample(s);
-   result->u64 = fd_ticks_to_ns(sp->result);
+   result->u64 = fd_ticks_to_ns(sp->start);
 }
 
 static const struct fd_acc_sample_provider time_elapsed = {
@@ -216,7 +237,7 @@ static const struct fd_acc_sample_provider time_elapsed = {
    .always = true,
    .size = sizeof(struct fd5_query_sample),
    .resume = timestamp_resume,
-   .pause = timestamp_pause,
+   .pause = time_elapsed_pause,
    .result = time_elapsed_accumulate_result,
 };
 

@@ -76,6 +76,7 @@ virtio_pipe_get_param(struct fd_pipe *pipe, enum fd_param_id param,
       *value = virtio_dev->vdrm->caps.u.msm.max_freq;
       return 0;
    case FD_TIMESTAMP:
+   case FD_TIMESTAMP_MONOTONIC:
       return query_param(pipe, MSM_PARAM_TIMESTAMP, value);
    case FD_NR_PRIORITIES:
       *value = virtio_dev->vdrm->caps.u.msm.priorities;
@@ -90,6 +91,8 @@ virtio_pipe_get_param(struct fd_pipe *pipe, enum fd_param_id param,
       return 0;
    case FD_UCHE_TRAP_BASE:
       return query_param(pipe, MSM_PARAM_UCHE_TRAP_BASE, value);
+   case FD_TIMESTAMP_OFFSET_IOVA:
+      return -1;
    default:
       ERROR_MSG("invalid param id: %d", param);
       return -1;

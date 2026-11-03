@@ -221,7 +221,8 @@ get_device_extensions(const struct tu_physical_device *device,
       .KHR_acceleration_structure = has_raytracing,
       .KHR_bind_memory2 = true,
       .KHR_buffer_device_address = true,
-      .KHR_calibrated_timestamps = device->info->props.has_persistent_counter,
+      .KHR_calibrated_timestamps = device->info->props.has_persistent_counter ||
+         device->timestamp_offset_iova,
       .KHR_compute_shader_derivatives = true,
       .KHR_copy_commands2 = true,
       .KHR_create_renderpass2 = true,
@@ -318,7 +319,8 @@ get_device_extensions(const struct tu_physical_device *device,
       .EXT_attachment_feedback_loop_dynamic_state = true,
       .EXT_attachment_feedback_loop_layout = true,
       .EXT_border_color_swizzle = true,
-      .EXT_calibrated_timestamps = device->info->props.has_persistent_counter,
+      .EXT_calibrated_timestamps = device->info->props.has_persistent_counter ||
+         device->timestamp_offset_iova,
       .EXT_color_write_enable = true,
       .EXT_conditional_rendering = true,
       .EXT_conservative_rasterization = device->info->chip >= 7,
@@ -2790,7 +2792,7 @@ static VkResult
 tu_device_get_timestamp(struct vk_device *vk_device, uint64_t *timestamp)
 {
    struct tu_device *dev = container_of(vk_device, struct tu_device, vk);
-   const int ret = tu_device_get_gpu_timestamp(dev, timestamp);
+   const int ret = tu_device_get_gpu_monotonic_timestamp(dev, timestamp);
    return ret == 0 ? VK_SUCCESS : VK_ERROR_UNKNOWN;
 }
 

@@ -122,6 +122,8 @@ struct tu_physical_device
    struct fd6_gmem_config config_gmem, config_sysmem;
 
    uint64_t uche_trap_base;
+   /* GPU address of the offset to add to GPU timestamps, 0 if none */
+   uint64_t timestamp_offset_iova;
 
    /* Amount of usable descriptor sets, this excludes any reserved set */
    uint32_t usable_sets;
