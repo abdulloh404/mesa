@@ -11,6 +11,11 @@
     <value name="B24" value="6" />
     <value name="B32" value="7" />
   </enum>
+  <enum name="PREF_SLM_SIZE_CTRL">
+    <value name="SLM_SIZE_DISABLE" value="0" />
+    <value name="SLM_SIZE_MAX_FULL" value="1" />
+    <value name="SLM_SIZE_MAX_2X" value="2" />
+  </enum>
   <enum name="SLM_ALLOCATION_SIZE_2" prefix="SLM_ENCODES_2">
     <value name="Encodes 0K" value="0" />
     <value name="Encodes 1K" value="1" />
@@ -110,7 +115,7 @@
       <value name="Max 48" value="7" />
     </field>
     <field name="Preferred SLM Allocation Size" dword="7" bits="3:0" type="PREF_SLM_ALLOCATION_SIZE" />
-    <field name="Dynamic_Pref_SLM_increase" dword="7" bits="11:10" type="uint" />
+    <field name="Dynamic_Pref_SLM_increase" dword="7" bits="11:10" type="PREF_SLM_SIZE_CTRL" />
   </struct>
   <struct name="POSTSYNC_DATA_2" length="5">
     <field name="Dataport Pipeline Flush" dword="0" bits="2:2" type="bool" />
