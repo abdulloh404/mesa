@@ -989,6 +989,7 @@ static void r300_bind_dsa_state(struct pipe_context* pipe,
     struct r300_context* r300 = r300_context(pipe);
 
     if (!state) {
+        r300->dsa_state.state = NULL;
         return;
     }
 
@@ -2240,11 +2241,10 @@ static void r300_bind_vertex_elements_state(struct pipe_context *pipe,
     struct r300_context *r300 = r300_context(pipe);
     struct r300_vertex_element_state *velems = state;
 
+    r300->velems = velems;
     if (!velems) {
         return;
     }
-
-    r300->velems = velems;
 
     if (r300->draw) {
         draw_set_vertex_elements(r300->draw, velems->count, velems->velem);
