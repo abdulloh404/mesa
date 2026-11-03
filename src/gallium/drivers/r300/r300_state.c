@@ -995,7 +995,8 @@ static void r300_bind_dsa_state(struct pipe_context* pipe,
 
     UPDATE_STATE(state, r300->dsa_state);
 
-    r300_mark_atom_dirty(r300, &r300->hyperz_state); /* Will be updated before the emission. */
+    if (r300->hyperz_enabled)
+        r300_mark_atom_dirty(r300, &r300->hyperz_state); /* Will be updated before the emission. */
     r300_dsa_inject_stencilref(r300);
 }
 
