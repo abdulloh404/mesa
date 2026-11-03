@@ -4479,14 +4479,11 @@ cs_emit_static_fragment_state(struct cs_builder *b,
 }
 #endif /* PAN_ARCH >= 14 */
 
-static VkResult
-issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
+static void
+setup_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
 {
    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
-   const struct cs_tracing_ctx *tracing_ctx =
-      &cmdbuf->state.cs[PANVK_SUBQUEUE_FRAGMENT].tracing;
    struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_FRAGMENT);
-   bool has_oq_chain = cmdbuf->state.gfx.render.oq.chain != 0;
 
    /* Now initialize the fragment bits. */
    cs_update_frag_ctx(b) {
@@ -4502,6 +4499,31 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
                                 fb->tiling_area_px.max_y));
 #endif
    }
+
+   /* Update the Tiler OOM context */
+   setup_tiler_oom_ctx(cmdbuf);
+
+   /* Enable the oom handler before waiting for the vertex/tiler work.
+    * At this point, the tiler oom context has been set up with the correct
+    * state for this renderpass, so it's safe to enable. */
+   struct cs_index addr_reg = cs_scratch_reg64(b, 0);
+   struct cs_index length_reg = cs_scratch_reg32(b, 2);
+   uint32_t handler_idx = calc_tiler_oom_handler_idx(cmdbuf);
+   uint64_t handler_addr = dev->tiler_oom.handlers_bo->addr.dev +
+                           handler_idx * dev->tiler_oom.handler_stride;
+   cs_move64_to(b, addr_reg, handler_addr);
+   cs_move32_to(b, length_reg, dev->tiler_oom.handler_stride);
+   cs_set_exception_handler(b, MALI_CS_EXCEPTION_TYPE_TILER_OOM, addr_reg,
+                            length_reg);
+}
+
+static VkResult
+issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
+{
+   const struct cs_tracing_ctx *tracing_ctx =
+      &cmdbuf->state.cs[PANVK_SUBQUEUE_FRAGMENT].tracing;
+   struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_FRAGMENT);
+   bool has_oq_chain = cmdbuf->state.gfx.render.oq.chain != 0;
 
    bool simul_use =
       cmdbuf->flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
@@ -4525,22 +4547,6 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
                               MAX_LAYERS_PER_TILER_DESC);
    }
 
-   /* Update the Tiler OOM context */
-   setup_tiler_oom_ctx(cmdbuf);
-
-   /* Enable the oom handler before waiting for the vertex/tiler work.
-    * At this point, the tiler oom context has been set up with the correct
-    * state for this renderpass, so it's safe to enable. */
-   struct cs_index addr_reg = cs_scratch_reg64(b, 0);
-   struct cs_index length_reg = cs_scratch_reg32(b, 2);
-   uint32_t handler_idx = calc_tiler_oom_handler_idx(cmdbuf);
-   uint64_t handler_addr = dev->tiler_oom.handlers_bo->addr.dev +
-                           handler_idx * dev->tiler_oom.handler_stride;
-   cs_move64_to(b, addr_reg, handler_addr);
-   cs_move32_to(b, length_reg, dev->tiler_oom.handler_stride);
-   cs_set_exception_handler(b, MALI_CS_EXCEPTION_TYPE_TILER_OOM, addr_reg,
-                            length_reg);
-
    /* Wait for the tiling to be done before submitting the fragment job. */
    wait_finish_tiling(cmdbuf);
 
@@ -4552,6 +4558,8 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
     * By disabling the handler here, any exception will be left pending until a
     * new hander is registered, at which point the correct state has been set
     * up. */
+   struct cs_index addr_reg = cs_scratch_reg64(b, 0);
+   struct cs_index length_reg = cs_scratch_reg32(b, 2);
    cs_move64_to(b, addr_reg, 0);
    cs_move32_to(b, length_reg, 0);
    cs_set_exception_handler(b, MALI_CS_EXCEPTION_TYPE_TILER_OOM, addr_reg,
@@ -4842,6 +4850,7 @@ panvk_per_arch(CmdEndRendering2KHR)(
       }
 
       if (cmdbuf->state.gfx.render.fbds.gpu || inherits_render_ctx(cmdbuf)) {
+         setup_fragment_jobs(cmdbuf);
          tiler_barrier(cmdbuf);
          issue_fragment_jobs(cmdbuf);
 
