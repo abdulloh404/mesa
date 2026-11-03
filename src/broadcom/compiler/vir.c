@@ -2120,6 +2120,7 @@ v3d_attempt_compile(struct v3d_compile *c)
                  * shaders to hit 4 threads.
                  */
                 .threshold = c->threads == 4 ? 24 : 48,
+                .locality_range = c->threads == 4 ? 24 : 48,
 
                 /* Vertex shaders share the same memory for inputs and outputs,
                  * fragment and geometry shaders do not.
