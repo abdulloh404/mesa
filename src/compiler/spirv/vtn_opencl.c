@@ -686,8 +686,10 @@ handle_special(struct vtn_builder *b, uint32_t opcode,
          break;
       return nir_ldexp(nb, srcs[0], srcs[1]);
    case OpenCLstd_Fma: {
-      /* FIXME: the software implementation only supports fp32 for now. */
-      if (srcs[0]->bit_size != 64 && !nir_has_ffma(nb->shader, srcs[0]->bit_size))
+      /* Without a native ffma, fp32 uses the libclc software implementation,
+       * and fp16 is emulated by nir_lower_alu.
+       */
+      if (srcs[0]->bit_size == 32 && !nir_has_ffma(nb->shader, 32))
          break;
 
       /* OpenCL FMA is not allowed to be split. */
