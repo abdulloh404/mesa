@@ -1254,7 +1254,7 @@ for s in [16, 32, 64]:
        # The C spec says, "If the value of the integral part cannot be represented
        # by the integer type, the behavior is undefined."  "Undefined" can mean
        # "the conversion doesn't happen at all."
-       (('~i2f{}'.format(s), ('f2i', 'a@{}'.format(s))), ('ftrunc', a)),
+       (('~i2f{}(nsz)'.format(s), ('f2i', 'a@{}'.format(s))), ('ftrunc', a)),
 
        # Ironically, mark these as imprecise because removing the conversions may
        # preserve more precision than doing the conversions (e.g.,
