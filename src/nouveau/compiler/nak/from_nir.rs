@@ -3403,7 +3403,7 @@ impl<'a> ShaderFromNir<'a> {
                 let vtx = b.alloc_ssa(RegFile::GPR);
                 b.push_op(OpS2R {
                     dst: vtx.into(),
-                    idx: 0,
+                    idx: NAK_SV_LANE_ID,
                 });
 
                 // This is recorded as a patch output in parse_shader() because
