@@ -386,8 +386,11 @@ static void r300_setup_hyperz_properties(struct r300_screen *screen,
                                 zmask_blocks_x_per_dw[pipes-1] * zcompsize,
                                 zmask_blocks_y_per_dw[pipes-1] * zcompsize);
 
-            /* Check whether we have enough ZMASK memory. */
+            /* Decompression writes whole 4x4 blocks. Smaller mip levels and
+             * cube faces can share a block, so they must use normal clears.
+             */
             if (util_format_get_blocksizebits(tex->b.format) == 32 &&
+                height >= 4 &&
                 zcomp_numdw <= screen->caps.zmask_ram * pipes) {
                 tex->tex.zmask_dwords[i] = zcomp_numdw;
                 tex->tex.zcomp8x8[i] = zcompsize == 8;
