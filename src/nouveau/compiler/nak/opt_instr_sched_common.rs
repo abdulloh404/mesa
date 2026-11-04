@@ -81,6 +81,15 @@ pub enum SideEffect {
     Barrier,
 }
 
+impl From<MemOrder> for SideEffect {
+    fn from(order: MemOrder) -> Self {
+        match order {
+            MemOrder::Constant => SideEffect::None,
+            MemOrder::Weak | MemOrder::Strong(_) => SideEffect::Memory,
+        }
+    }
+}
+
 pub fn side_effect_type(op: &Op) -> SideEffect {
     match op {
         // Float ALU
@@ -163,16 +172,15 @@ pub fn side_effect_type(op: &Op) -> SideEffect {
         | Op::Txq(_) => SideEffect::None,
 
         // Surface ops
-        Op::SuLd(_)
-        | Op::SuSt(_)
-        | Op::SuAtom(_)
-        | Op::SuLdGa(_)
-        | Op::SuStGa(_) => SideEffect::Memory,
+        Op::SuLd(op) => op.mem_order.into(),
+        Op::SuSt(_) | Op::SuAtom(_) | Op::SuLdGa(_) | Op::SuStGa(_) => {
+            SideEffect::Memory
+        }
 
         // Memory ops
         Op::Ipa(_) | Op::Ldc(_) | Op::Ldcg(_) => SideEffect::None,
-        Op::Ld(_)
-        | Op::Ldsm(_)
+        Op::Ld(op) => op.access.order.into(),
+        Op::Ldsm(_)
         | Op::LdSharedLock(_)
         | Op::St(_)
         | Op::StSCheckUnlock(_)
