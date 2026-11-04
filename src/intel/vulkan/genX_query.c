@@ -2619,6 +2619,9 @@ genX(CmdWriteAccelerationStructuresPropertiesKHR)(
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
 
+   append_query_clear_flush(cmd_buffer, pool,
+                            "CmdWriteAccelerationStructuresPropertiesKHR flush query clears");
+
    /* We need a CS stall for the flushing to complete before we run the MI
     * commands.
     *
