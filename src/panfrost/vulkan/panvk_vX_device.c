@@ -351,15 +351,16 @@ panvk_device_check_status(struct vk_device *vk_dev)
    struct panvk_device *dev = to_panvk_device(vk_dev);
    VkResult result = vk_check_printf_status(&dev->vk, &dev->printf.ctx);
 
+   if (result != VK_SUCCESS)
+      panvk_device_record_device_lost_fault(dev, "GPU abort");
+
    vk_foreach_queue(queue, vk_dev) {
       if (panvk_queue_check_status(queue) != VK_SUCCESS)
          result = VK_ERROR_DEVICE_LOST;
    }
 
-   if (pan_kmod_vm_query_state(dev->kmod.vm) != PAN_KMOD_VM_USABLE) {
-      vk_device_set_lost(&dev->vk, "vm state: not usable");
-      result = VK_ERROR_DEVICE_LOST;
-   }
+   if (pan_kmod_vm_query_state(dev->kmod.vm) != PAN_KMOD_VM_USABLE)
+      result = panvk_device_set_lost(dev, "vm state: not usable");
 
    return result;
 }
@@ -569,6 +570,7 @@ panvk_per_arch(create_device)(struct panvk_physical_device *physical_device,
 #endif
 
    simple_mtx_init(&device->as.lock, mtx_plain);
+   simple_mtx_init(&device->fault.lock, mtx_plain);
 
    panvk_device_init_mempools(device);
 
@@ -714,6 +716,7 @@ err_free_priv_bos:
    pan_kmod_vm_destroy(device->kmod.vm);
    cleanup_va_heaps(device);
    simple_mtx_destroy(&device->as.lock);
+   simple_mtx_destroy(&device->fault.lock);
 
 err_destroy_kdev:
    if (device->debug.decode_ctx)
@@ -763,6 +766,7 @@ panvk_per_arch(destroy_device)(struct panvk_device *device,
    pan_kmod_vm_destroy(device->kmod.vm);
    cleanup_va_heaps(device);
    simple_mtx_destroy(&device->as.lock);
+   simple_mtx_destroy(&device->fault.lock);
 
    if (device->debug.decode_ctx)
       pandecode_destroy_context(device->debug.decode_ctx);

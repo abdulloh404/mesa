@@ -1234,7 +1234,7 @@ panvk_queue_submit_ioctl(struct panvk_queue_submit *submit)
 
    ret = pan_kmod_ioctl(dev->drm_fd, DRM_IOCTL_PANTHOR_GROUP_SUBMIT, &gsubmit);
    if (ret)
-      return vk_queue_set_lost(&queue->vk, "GROUP_SUBMIT: %m");
+      return panvk_queue_set_lost(&queue->vk, "GROUP_SUBMIT: %m");
 
    return VK_SUCCESS;
 }
@@ -1511,7 +1511,9 @@ panvk_per_arch(gpu_queue_check_status)(struct vk_queue *vk_queue)
             /* Check printf buffer one more time before exiting */
             u_printf_with_ctx(stdout, &dev->printf.ctx);
 
-            return vk_queue_set_lost(&queue->vk, "CS_FAULT");
+            return panvk_queue_set_lost(&queue->vk,
+                                        "CS_FAULT on subqueue %u, last_error 0x%x",
+                                        i, subq_ctx->last_error);
          }
       }
    }
@@ -1524,9 +1526,18 @@ panvk_per_arch(gpu_queue_check_status)(struct vk_queue *vk_queue)
    /* Check printf buffer one more time before exiting */
    u_printf_with_ctx(stdout, &dev->printf.ctx);
 
-   vk_queue_set_lost(&queue->vk,
-                     "group state: err=%d, state=0x%x, fatal_queues=0x%x", ret,
-                     state.state, state.fatal_queues);
+   if (!ret && (state.state & DRM_PANTHOR_GROUP_STATE_TIMEDOUT)) {
+      const VkDeviceFaultInfoKHR cause = {
+         .flags = VK_DEVICE_FAULT_FLAG_WATCHDOG_TIMEOUT_KHR,
+         .description = "group timed out",
+      };
+
+      panvk_device_record_fault(dev, PANVK_FAULT_ENTRY_CAUSE, &cause);
+   }
+
+   panvk_queue_set_lost(&queue->vk,
+                        "group state: err=%d, state=0x%x, fatal_queues=0x%x",
+                        ret, state.state, state.fatal_queues);
 
    return VK_ERROR_DEVICE_LOST;
 }

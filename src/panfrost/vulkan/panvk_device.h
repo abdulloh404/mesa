@@ -53,6 +53,18 @@ struct panvk_va_heap {
    uint64_t end;
 };
 
+enum panvk_fault_entry {
+   PANVK_FAULT_ENTRY_CAUSE,
+   PANVK_FAULT_ENTRY_DEVICE_LOST,
+   PANVK_FAULT_ENTRY_COUNT,
+};
+
+struct panvk_fault_report {
+   bool occurred;
+   bool reported;
+   VkDeviceFaultInfoKHR info;
+};
+
 struct panvk_device {
    struct vk_device vk;
 
@@ -134,6 +146,11 @@ struct panvk_device {
       struct u_printf_ctx ctx;
       struct panvk_priv_bo *bo;
    } printf;
+
+   struct {
+      simple_mtx_t lock;
+      struct panvk_fault_report entries[PANVK_FAULT_ENTRY_COUNT];
+   } fault;
 
    union {
       struct {
@@ -280,6 +297,27 @@ VkResult panvk_bind_queue_check_status(struct vk_queue *vk_queue);
 VkResult panvk_queue_vm_bind(struct vk_queue *vk_queue,
                              struct vk_queue_submit *vk_submit,
                              uint32_t syncobj_handle);
+
+void panvk_device_record_fault(struct panvk_device *dev,
+                               enum panvk_fault_entry entry,
+                               const VkDeviceFaultInfoKHR *info);
+
+void panvk_device_record_device_lost_fault(struct panvk_device *dev,
+                                           const char *description);
+
+VkResult PRINTFLIKE(4, 5)
+_panvk_device_set_lost(struct panvk_device *dev, const char *file, int line,
+                       const char *fmt, ...);
+
+#define panvk_device_set_lost(dev, ...)                                       \
+   _panvk_device_set_lost(dev, __FILE__, __LINE__, __VA_ARGS__)
+
+VkResult PRINTFLIKE(4, 5)
+_panvk_queue_set_lost(struct vk_queue *queue, const char *file, int line,
+                      const char *fmt, ...);
+
+#define panvk_queue_set_lost(queue, ...)                                      \
+   _panvk_queue_set_lost(queue, __FILE__, __LINE__, __VA_ARGS__)
 
 #if PAN_ARCH
 VkResult
