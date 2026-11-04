@@ -167,7 +167,7 @@ panvk_query_wait_for_available(struct panvk_device *dev,
          return status;
    }
 
-   return vk_device_set_lost(&dev->vk, "query timeout");
+   return panvk_device_set_lost(dev, "query timeout");
 }
 
 static void

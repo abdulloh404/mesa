@@ -22,6 +22,7 @@
 #include "panvk_buffer.h"
 #include "panvk_cmd_draw.h"
 #include "panvk_descriptor_set_layout.h"
+#include "panvk_device.h"
 #include "panvk_physical_device.h"
 #include "panvk_wsi.h"
 
@@ -58,6 +59,7 @@ panvk_per_arch(get_physical_device_extensions)(
       .KHR_descriptor_update_template = true,
       .KHR_depth_clamp_zero_one = true,
       .KHR_depth_stencil_resolve = true,
+      .KHR_device_fault = true,
       .KHR_device_group = true,
       .KHR_draw_indirect_count = PAN_ARCH >= 10,
       .KHR_driver_properties = true,
@@ -761,6 +763,9 @@ panvk_per_arch(get_physical_device_features)(
       .presentWait2 = true,
 #endif
 
+      /* VK_KHR_device_fault */
+      .deviceFault = true,
+
       /* VK_EXT_device_address_binding_report */
       .reportAddressBinding = true,
 
@@ -1266,6 +1271,9 @@ panvk_per_arch(get_physical_device_properties)(
        * internally by vk_shader
        */
       .shaderBinaryVersion = 0,
+
+      /* VK_KHR_device_fault */
+      .maxDeviceFaultCount = PANVK_FAULT_ENTRY_COUNT,
 
       /* VK_KHR_maintenance7 */
       /* We don't implement VK_KHR_fragment_shading_rate */

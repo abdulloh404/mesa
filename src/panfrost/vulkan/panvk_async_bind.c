@@ -420,7 +420,7 @@ panvk_queue_vm_bind(struct vk_queue *vk_queue,
 
    int ret = panvk_async_bind_do(&submit, vk_submit);
    if (ret)
-      result = vk_queue_set_lost(vk_queue, "GROUP_SUBMIT: %m");
+      result = panvk_queue_set_lost(vk_queue, "GROUP_SUBMIT: %m");
 
    panvk_async_bind_cleanup(&submit);
 
