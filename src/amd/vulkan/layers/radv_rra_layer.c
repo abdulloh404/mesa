@@ -384,12 +384,6 @@ rra_QueueSubmit2KHR(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *p
    if (result != VK_SUCCESS)
       return result;
 
-   if (radv_bvh_stats_file()) {
-      result = radv_dump_bvh_stats(_queue);
-      if (result != VK_SUCCESS)
-         return result;
-   }
-
    if (!device->rra_trace.triggered)
       return result;
 

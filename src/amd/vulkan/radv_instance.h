@@ -195,17 +195,10 @@ const char *radv_get_debug_option_name(int id);
 
 const char *radv_get_perftest_option_name(int id);
 
-static const char *
-radv_bvh_stats_file()
-{
-   return os_get_option_secure("RADV_BVH_STATS_FILE");
-}
-
 static bool
 radv_bvh_dumping_enabled(const struct radv_instance *instance)
 {
-   /* Gathering bvh stats uses a large part of the rra code for dumping bvhs. */
-   return (instance->vk.trace_mode & (RADV_TRACE_MODE_RRA | RADV_TRACE_MODE_GAMMA)) || radv_bvh_stats_file();
+   return instance->vk.trace_mode & (RADV_TRACE_MODE_RRA | RADV_TRACE_MODE_GAMMA);
 }
 
 #endif /* RADV_INSTANCE_H */
