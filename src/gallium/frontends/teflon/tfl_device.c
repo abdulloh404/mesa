@@ -1793,16 +1793,11 @@ tflite_plugin_create_delegate(char **options_keys,
                               void (*report_error)(const char *))
 {
    struct teflon_delegate *delegate = (struct teflon_delegate *)calloc(1, sizeof(*delegate));
-   struct pipe_loader_device **devs;
 
    delegate->base.flags = kTfLiteDelegateFlagsAllowDynamicTensors | kTfLiteDelegateFlagsRequirePropagatedShapes;
    delegate->base.Prepare = &PrepareDelegate;
    delegate->base.CopyFromBufferHandle = &CopyFromBufferHandle;
    delegate->base.FreeBufferHandle = &FreeBufferHandle;
-
-   int n = pipe_loader_probe(NULL, 0, false);
-   devs = (struct pipe_loader_device **)malloc(sizeof(*devs) * n);
-   pipe_loader_probe(devs, n, false);
 
    delegate->dev = find_accel_device();
    if (delegate->dev == NULL)
