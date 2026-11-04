@@ -46,6 +46,7 @@ main(void)
    DEREF(data.dst).copy_dispatch_size[0] = DIV_ROUND_UP(compacted_size, 16 * 64);
    DEREF(data.dst).copy_dispatch_size[1] = 1;
    DEREF(data.dst).copy_dispatch_size[2] = 1;
+   DEREF(data.dst).bvh8 = RADV_TEST_BUILD_FLAG_BVH8 ? 1 : 0;
    DEREF(data.dst).size = size;
    DEREF(data.dst).geometry_type = data.geometry_type;
    DEREF(data.dst).geometry_count = data.geometry_count;

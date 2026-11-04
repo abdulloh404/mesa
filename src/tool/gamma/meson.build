@@ -51,7 +51,7 @@ executable(
 
 executable(
   'gamma_replay',
-  [ 'main_replay.cpp', 'gamma_replayer.cpp' ],
+  [ 'main_replay.cpp', 'gamma_replayer.cpp', 'radv/gamma_stats_radv.cpp' ],
   cpp_args: cpp_msvc_compat_args,
   gnu_symbol_visibility: 'hidden',
   link_with: [gamma_lib],

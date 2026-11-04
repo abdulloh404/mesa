@@ -6,6 +6,10 @@
 #include "gamma_replayer.h"
 #include "vulkan/vulkan_core.h"
 
+#include "radv/gamma_stats_radv.h"
+
+#include <cinttypes>
+
 gamma_acceleration_structure_build::gamma_acceleration_structure_build(gamma_replayer *replayer): replayer(replayer)
 {
 }
@@ -99,7 +103,9 @@ gamma_acceleration_structure_build::load(char *chunk_data, uint32_t chunk_size)
 
    as_storage = gamma_create_backed_buffer(
       (struct gamma_device *)replayer, size_info.accelerationStructureSize, gamma_memory_type_device_local,
-      VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false);
+      VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+      false);
    build_scratch = gamma_create_backed_buffer(
       (struct gamma_device *)replayer, size_info.buildScratchSize, gamma_memory_type_device_local,
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false);
@@ -167,14 +173,21 @@ gamma_acceleration_structure_build::load(char *chunk_data, uint32_t chunk_size)
 void
 gamma_replayer::print_results(const char *dst_name, FILE *dst)
 {
-   fprintf(dst, "Filename,Run,ASIndex,PrimCount,BuildTime,CompactedSize\n");
+   fprintf(dst, "Filename,Run,ASIndex,PrimCount,BuildTime,CompactedSize");
+   if (!results.empty()) {
+      for (const auto &stat : results[0].driver_stats)
+         fprintf(dst, ",%s", stat.first.c_str());
+   }
+   fprintf(dst, "\n");
 
-   for (uint32_t i = 0; i < builds.size(); ++i) {
-      uint32_t run_idx = 0;
-      for (auto &result : results) {
-         fprintf(dst, "%s,%u,%u,%u,%lu,%lu\n", dst_name, run_idx, i, builds[i]->total_prim_count, result[i].build_time,
-                 result[i].compacted_size);
-         run_idx += 1;
+   for (uint32_t i = 0; i < results.size(); i++) {
+      const BenchmarkResult &result = results[i];
+      for (uint32_t run = 0; run < result.build_times.size(); run++) {
+         fprintf(dst, "%s,%u,%u,%u,%" PRIu64 ",%" PRIu64, dst_name, run, i, builds[i]->total_prim_count,
+                 result.build_times[run], result.compacted_size);
+         for (const auto &stat : result.driver_stats)
+            fprintf(dst, ",%f", stat.second);
+         fprintf(dst, "\n");
       }
    }
 }
@@ -229,9 +242,16 @@ gamma_replayer_init(gamma_replayer *replayer)
       return 1;
    }
 
-   VkPhysicalDeviceProperties properties;
-   vkGetPhysicalDeviceProperties(replayer->pdev, &properties);
-   replayer->timestamp_period = properties.limits.timestampPeriod;
+   VkPhysicalDeviceVulkan12Properties vulkan12_properties = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES,
+   };
+   VkPhysicalDeviceProperties2 properties2 = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+      .pNext = &vulkan12_properties,
+   };
+   vkGetPhysicalDeviceProperties2(replayer->pdev, &properties2);
+   replayer->driver = vulkan12_properties.driverID;
+   replayer->timestamp_period = properties2.properties.limits.timestampPeriod;
 
    VkCommandPoolCreateInfo command_pool_info = {
       .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -356,7 +376,7 @@ void
 gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t num_test_runs)
 {
    replayer->results.clear();
-   replayer->results.resize(num_test_runs);
+   replayer->results.resize(replayer->builds.size());
 
    std::vector<gamma_acceleration_structure_build *> permuted_builds;
    std::vector<uint32_t> inv_permutation;
@@ -387,7 +407,7 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
    }
 
    for (uint32_t run = 0; run < num_test_runs; ++run) {
-      replayer->results[run].resize(replayer->builds.size());
+      bool has_driver_stats = replayer->driver == VK_DRIVER_ID_MESA_RADV && !run;
 
       vkResetQueryPool(replayer->device, replayer->time_query_pool, 0, replayer->time_query_count);
       vkResetQueryPool(replayer->device, replayer->size_query_pool, 0, replayer->size_query_count);
@@ -433,13 +453,18 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
                .srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                .dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR,
             };
+            if (has_driver_stats)
+               barrier.dstAccessMask |= VK_ACCESS_TRANSFER_READ_BIT;
             vkCmdPipelineBarrier(replayer->command_buffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                                  VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
             vkCmdWriteTimestamp(replayer->command_buffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, replayer->time_query_pool,
                                 timestamp_index++);
-            replayer->vkCmdWriteAccelerationStructuresPropertiesKHR(
-               replayer->command_buffer, 1, &build->structure, VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR,
-               replayer->size_query_pool, i);
+
+            if (!run) {
+               replayer->vkCmdWriteAccelerationStructuresPropertiesKHR(
+                  replayer->command_buffer, 1, &build->structure,
+                  VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, replayer->size_query_pool, i);
+            }
 
             if (++num_builds_pending > 400) {
                gamma_check_vk_result(vkEndCommandBuffer(replayer->command_buffer));
@@ -465,9 +490,21 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
       gamma_check_vk_result(vkGetQueryPoolResults(replayer->device, replayer->time_query_pool, 0,
                                                   replayer->time_query_count, timestamps.size() * sizeof(uint64_t),
                                                   timestamps.data(), sizeof(uint64_t), VK_QUERY_RESULT_64_BIT));
-      gamma_check_vk_result(vkGetQueryPoolResults(replayer->device, replayer->size_query_pool, 0,
-                                                  replayer->size_query_count, sizes.size() * sizeof(uint64_t),
-                                                  sizes.data(), sizeof(uint64_t), VK_QUERY_RESULT_64_BIT));
+      if (!run) {
+         gamma_check_vk_result(vkGetQueryPoolResults(replayer->device, replayer->size_query_pool, 0,
+                                                     replayer->size_query_count, sizes.size() * sizeof(uint64_t),
+                                                     sizes.data(), sizeof(uint64_t), VK_QUERY_RESULT_64_BIT));
+      }
+
+      std::shared_ptr<gamma_backed_buffer> accel_struct_download = nullptr;
+      if (has_driver_stats) {
+         uint64_t max_size = 1;
+         for (uint64_t size : sizes)
+            max_size = MAX2(max_size, size);
+
+         accel_struct_download = gamma_create_backed_buffer(replayer, max_size, gamma_memory_type_host_visible_cached,
+                                                            VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+      }
 
       timestamp_index = 0;
       /* iterate in the exact same order as timestamps were written */
@@ -479,11 +516,30 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
 
             uint64_t build_time =
                (timestamps[timestamp_index + 1] - timestamps[timestamp_index]) * replayer->timestamp_period;
-            replayer->results[run][inv_permutation[i]] = BenchmarkResult{
-               .build_time = build_time,
-               .compacted_size = sizes[i],
-            };
+            BenchmarkResult &result = replayer->results[inv_permutation[i]];
+            result.build_times.push_back(build_time);
+            if (!run)
+               result.compacted_size = sizes[i];
+
             timestamp_index += 2;
+
+            if (has_driver_stats) {
+               gamma_check_vk_result(vkResetCommandPool(replayer->device, replayer->command_pool, 0));
+               gamma_check_vk_result(vkBeginCommandBuffer(replayer->command_buffer, &begin_info));
+               VkBufferCopy copy = {
+                  .size = sizes[i],
+               };
+               vkCmdCopyBuffer(replayer->command_buffer, build->as_storage->buffer, accel_struct_download->buffer, 1,
+                               &copy);
+               gamma_check_vk_result(vkEndCommandBuffer(replayer->command_buffer));
+               gamma_check_vk_result(vkQueueSubmit(replayer->queue, 1, &submitInfo, VK_NULL_HANDLE));
+               gamma_check_vk_result(vkDeviceWaitIdle(replayer->device));
+
+               if (replayer->driver == VK_DRIVER_ID_MESA_RADV) {
+                  replayer->results[inv_permutation[i]].driver_stats =
+                     gamma_get_bvh_stats_radv(accel_struct_download->map);
+               }
+            }
          }
          if (!blas)
             break;

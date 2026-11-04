@@ -20,37 +20,35 @@ def uncertain_number_to_str(x, u):
    uncertainty_digits = math.floor(u * 10**digits)
    return '{:.{digits}f}({:.0f})'.format(x, uncertainty_digits, digits=digits)
 
-before_times = dict()
-before_sizes = dict()
-after_times = dict()
-after_sizes = dict()
+before = dict()
+after = dict()
 
-with open(sys.argv[1]) as before_file:
-    reader = csv.DictReader(before_file)
-    for row in reader:
-        selector = (os.path.basename(row['Filename']), int(row['ASIndex']))
-        if selector not in before_times:
-            before_times[selector] = []
-        if selector not in before_sizes:
-            before_sizes[selector] = []
-        before_times[selector].append(float(row['BuildTime']))
-        before_sizes[selector].append(float(row['CompactedSize']))
+for (dst, file) in [(before, sys.argv[1]), (after, sys.argv[2])]:
+   with open(file) as file:
+      reader = csv.reader(file, delimiter=',')
+      col_dict = dict()
+      for row in reader:
+         # We assume that the header always starts with Filename
+         if row[0] == 'Filename':
+            for i in range(len(row)):
+               col_dict[row[i]] = i
 
-with open(sys.argv[2]) as after_file:
-    reader = csv.DictReader(after_file)
-    for row in reader:
-        selector = (os.path.basename(row['Filename']), int(row['ASIndex']))
-        if selector not in after_times:
-            after_times[selector] = []
-        if selector not in after_sizes:
-            after_sizes[selector] = []
-        after_times[selector].append(float(row['BuildTime']))
-        after_sizes[selector].append(float(row['CompactedSize']))
+            continue
 
-if not before_times:
+         selector = (os.path.basename(row[col_dict['Filename']]), int(row[col_dict['ASIndex']]))
+         if selector not in dst:
+            dst[selector] = dict()
+            for col_name in col_dict.keys():
+               if col_name not in {'Filename', 'ASIndex', 'Run'}:
+                  dst[selector][col_name] = []
+
+         for stat in dst[selector].keys():
+            dst[selector][stat].append(float(row[col_dict[stat]]))
+
+if not before:
     print("Could not open first measurements file!")
     exit(1)
-if not after_times:
+if not after:
     print("Could not open second measurements file!")
     exit(1)
 
@@ -188,17 +186,6 @@ def compute_mean_stddev(measurements):
    stddev = math.sqrt(sum_sq_deviations / len(measurements))
    return (mean, stddev)
 
-results = Table()
-results.hline()
-results.next_row().vline().add('File name')
-results.add('AS Index')
-results.add('Time change')
-results.add('Size change').vline()
-
-header = dict()
-
-results.hline()
-
 def student_crit(ν):
     student_crits = [
         # val  # ν
@@ -316,8 +303,9 @@ def print_change_uncertainty(before_measurements, after_measurements):
     # pooled variance of the two runs to determine the uncertainty.
     dof = len(before_measurements) + len(after_measurements) - 2
 
-    pooled_variance = (len(before_measurements) - 1) * before[1] + (len(after_measurements) - 1) * after[1];
-    pooled_variance /= dof
+    pooled_variance = (len(before_measurements) - 1) * before[1] + (len(after_measurements) - 1) * after[1]
+    if dof > 0:
+        pooled_variance /= dof
     pooled_variance = math.sqrt(pooled_variance)
 
     change = (after[0] - before[0])
@@ -336,19 +324,28 @@ def print_change_uncertainty(before_measurements, after_measurements):
         else:
             color = COLOR_RED
 
-    results.add(('+' if change >= 0 else '') + uncertain_number_to_str(change_pct, uncertainty_pct) + "%", color=color)
+    if change_pct == 0 and uncertainty_pct == 0:
+        results.add('')
+    else:
+        results.add(('+' if change >= 0 else '') + uncertain_number_to_str(change_pct, uncertainty_pct) + "%", color=color)
 
-for accel_struct in before_times.keys():
-   results.next_row().vline().add(accel_struct[0])
-   results.add(str(accel_struct[1]))
+results = Table()
 
-   accel_struct_before_times = before_times[accel_struct]
-   accel_struct_before_sizes = before_sizes[accel_struct]
-   accel_struct_after_times = after_times[accel_struct]
-   accel_struct_after_sizes = after_sizes[accel_struct]
+print_header = True
+for accel_struct in before.keys():
+   if print_header:
+      print_header = False
+      results.hline()
+      results.next_row().vline().add('File name').vline().add('AS Index').vline()
+      for stat in before[accel_struct].keys():
+         results.add(stat)
+      results.hline()
 
-   print_change_uncertainty(accel_struct_before_times, accel_struct_after_times)
-   print_change_uncertainty(accel_struct_before_sizes, accel_struct_after_sizes)
+   results.next_row().vline().add(accel_struct[0]).vline().add(str(accel_struct[1])).vline()
+
+   for stat in before[accel_struct].keys():
+      print_change_uncertainty(before[accel_struct][stat], after[accel_struct][stat])
+
    results.vline()
 
 results.hline()

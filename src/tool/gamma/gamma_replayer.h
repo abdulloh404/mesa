@@ -5,6 +5,7 @@
  */
 
 #include <filesystem>
+#include <map>
 #include "util/gamma_format.h"
 #include "vulkan/vulkan_core.h"
 #include "gamma_device.h"
@@ -36,8 +37,9 @@ struct gamma_acceleration_structure_build {
 };
 
 struct BenchmarkResult {
-   uint64_t build_time;
+   std::vector<uint64_t> build_times;
    uint64_t compacted_size;
+   std::map<std::string, double> driver_stats;
 };
 
 struct gamma_replayer : gamma_device {
@@ -46,6 +48,7 @@ struct gamma_replayer : gamma_device {
    std::vector<std::unique_ptr<gamma_acceleration_structure_build>> builds;
 
    double timestamp_period;
+   VkDriverId driver;
    VkQueryPool time_query_pool = VK_NULL_HANDLE;
    VkQueryPool size_query_pool = VK_NULL_HANDLE;
    VkCommandPool command_pool = VK_NULL_HANDLE;
@@ -62,7 +65,7 @@ struct gamma_replayer : gamma_device {
    PFN_vkCmdBuildAccelerationStructuresKHR vkCmdBuildAccelerationStructuresKHR;
    PFN_vkCmdWriteAccelerationStructuresPropertiesKHR vkCmdWriteAccelerationStructuresPropertiesKHR;
 
-   std::vector<std::vector<BenchmarkResult>> results;
+   std::vector<BenchmarkResult> results;
 
    void print_results(const char *dst_name, FILE *dst);
 

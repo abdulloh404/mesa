@@ -209,7 +209,7 @@ struct radv_accel_struct_header {
    uint64_t compacted_size;
    uint64_t serialization_size;
    uint32_t copy_dispatch_size[3];
-   uint32_t padding1;
+   uint32_t bvh8;
    uint64_t size;
    uint32_t geometry_type;
    uint32_t geometry_count;
