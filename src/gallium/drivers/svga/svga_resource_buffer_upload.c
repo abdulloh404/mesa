@@ -358,6 +358,7 @@ svga_buffer_add_host_surface(struct svga_buffer *sbuf,
    bufsurf->bind_flags = bind_flags;
    bufsurf->handle = handle;
    bufsurf->key = *key;
+   bufsurf->generation = sbuf->generation;
 
    /* add the surface to the surface list */
    list_add(&bufsurf->list, &sbuf->surfaces);
@@ -381,14 +382,16 @@ svga_buffer_bind_host_surface(struct svga_context *svga,
    assert(bufsurf->handle);
    assert(sbuf->handle);
 
-   /* If we are switching from stream output to other buffer,
-    * make sure to copy the buffer content.
+   /* If we are switching from stream output to other buffer, or the
+    * to-bind surface is out of date, make sure to copy the buffer content.
     */
-   if (sbuf->bind_flags & PIPE_BIND_STREAM_OUTPUT) {
+   if ((sbuf->bind_flags & PIPE_BIND_STREAM_OUTPUT) ||
+       bufsurf->generation != sbuf->generation) {
       SVGA_RETRY(svga, SVGA3D_vgpu10_BufferCopy(svga->swc, sbuf->handle,
                                                 bufsurf->handle,
                                                 0, 0, sbuf->b.width0));
       bufsurf->surface_state = SVGA_SURFACE_STATE_RENDERED;
+      bufsurf->generation = sbuf->generation;
    }
 
    /* Set this surface as the current one */

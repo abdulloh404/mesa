@@ -319,7 +319,7 @@ svga_validate_shader_buffer_resources(struct svga_context *svga,
          }
 
          /* Mark buffer as RENDERED */
-         svga_set_buffer_rendered_to(sbuf->bufsurf);
+         svga_set_buffer_rendered_to(sbuf);
       }
    }
 

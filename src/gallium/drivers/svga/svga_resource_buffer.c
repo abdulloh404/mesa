@@ -362,6 +362,8 @@ svga_buffer_transfer_unmap(struct pipe_context *pipe,
    }
 
    if (transfer->usage & PIPE_MAP_WRITE) {
+      svga_buffer_mark_modified(sbuf);
+
       if (!(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT)) {
          /*
           * Mapped range not flushed explicitly, so flush the whole buffer,

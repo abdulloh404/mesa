@@ -48,6 +48,7 @@ struct svga_buffer_surface
    struct svga_host_surface_cache_key key;
    struct svga_winsys_surface *handle;
    enum svga_surface_state surface_state;
+   unsigned generation;
 };
 
 /**
@@ -105,6 +106,9 @@ struct svga_buffer
 
    /* Current surface structure */
    struct svga_buffer_surface *bufsurf;
+
+   /** Incremented each time the current surface is modified */
+   unsigned generation;
 
    /**
     * Information about ongoing and past map operations.
@@ -326,10 +330,24 @@ svga_buffer_hw_storage_unmap(struct svga_context *svga,
 }
 
 
+/**
+ * Mark the current surface as modified, making any other surfaces of the
+ * buffer stale.
+ */
 static inline void
-svga_set_buffer_rendered_to(struct svga_buffer_surface *bufsurf)
+svga_buffer_mark_modified(struct svga_buffer *sbuf)
 {
-   bufsurf->surface_state = SVGA_SURFACE_STATE_RENDERED;
+   sbuf->generation++;
+   if (sbuf->bufsurf)
+      sbuf->bufsurf->generation = sbuf->generation;
+}
+
+
+static inline void
+svga_set_buffer_rendered_to(struct svga_buffer *sbuf)
+{
+   sbuf->bufsurf->surface_state = SVGA_SURFACE_STATE_RENDERED;
+   svga_buffer_mark_modified(sbuf);
 }
 
 
