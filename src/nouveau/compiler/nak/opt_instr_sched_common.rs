@@ -160,7 +160,7 @@ pub fn side_effect_type(op: &Op) -> SideEffect {
         | Op::Tld4(_)
         | Op::Tmml(_)
         | Op::Txd(_)
-        | Op::Txq(_) => SideEffect::Memory,
+        | Op::Txq(_) => SideEffect::None,
 
         // Surface ops
         Op::SuLd(_)
