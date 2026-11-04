@@ -224,13 +224,10 @@ pub fn side_effect_type(op: &Op) -> SideEffect {
             }
         }
 
-        Op::Bar(_)
-        | Op::TexDepBar(_)
-        | Op::Isberd(_)
-        | Op::Isbewr(_)
-        | Op::ViLd(_)
-        | Op::Kill(_)
-        | Op::Nanosleep(_) => SideEffect::Barrier,
+        Op::Bar(_) | Op::TexDepBar(_) | Op::Kill(_) | Op::Nanosleep(_) => {
+            SideEffect::Barrier
+        }
+        Op::Isberd(_) | Op::Isbewr(_) | Op::ViLd(_) => SideEffect::Memory,
         Op::PixLd(_) | Op::Vote(_) | Op::Match(_) => SideEffect::None,
         Op::Nop(OpNop { label, .. }) => {
             if label.is_none() {
