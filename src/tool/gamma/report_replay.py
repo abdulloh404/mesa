@@ -35,7 +35,7 @@ for (dst, file) in [(before, sys.argv[1]), (after, sys.argv[2])]:
 
             continue
 
-         selector = (os.path.basename(row[col_dict['Filename']]), int(row[col_dict['ASIndex']]))
+         selector = (os.path.basename(os.path.splitext(row[col_dict['Filename']])[0]), int(row[col_dict['ASIndex']]))
          if selector not in dst:
             dst[selector] = dict()
             for col_name in col_dict.keys():
