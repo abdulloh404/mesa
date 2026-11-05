@@ -297,6 +297,10 @@ typedef struct compiler_context {
 
    unsigned quadword_count;
 
+   /* Bundles inserted after scheduling (spilling) get IDs from their own
+    * range, so that they never alias each other or a scheduled bundle. */
+   unsigned inserted_bundle_count;
+
    /* Bitmask of valid metadata */
    unsigned metadata;
 
