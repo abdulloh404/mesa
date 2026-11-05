@@ -37,6 +37,7 @@ struct radv_amdgpu_winsys_options {
    /* Memory placement */
    bool gtt_spill;
    bool always_valid_bos;
+   bool memprio_zero_is_unmap;
    enum radv_amdgpu_cs_domain_mode cs_domain_mode;
 };
 

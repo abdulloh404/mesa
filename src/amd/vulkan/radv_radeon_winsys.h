@@ -238,6 +238,11 @@ struct radeon_winsys {
                              struct radeon_winsys_bo **out_bo);
 
    void (*buffer_destroy)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo);
+
+   /* For debugging / QA only. */
+   void (*buffer_map_gpu)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo);
+   void (*buffer_unmap_gpu)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo);
+
    void *(*buffer_map)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, bool use_fixed_addr, void *fixed_addr);
 
    VkResult (*buffer_from_ptr)(struct radeon_winsys *ws, void *pointer, uint64_t size, unsigned priority,

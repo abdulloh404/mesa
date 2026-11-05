@@ -257,7 +257,7 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    ws->dump_ibs = options->dump_ibs;
 
    if (options->dump_bo_history) {
-      ws->bo_history_logfile = fopen("/tmp/radv_bo_history.log", "w+");
+      ws->bo_history_logfile = fopen("/tmp/radv_bo_history.log", "a");
       if (!ws->bo_history_logfile)
          fprintf(stderr, "radv/amdgpu: Failed to create /tmp/radv_bo_history.log.\n");
    }
@@ -269,6 +269,7 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
 
    ws->gtt_spill = options->gtt_spill;
    ws->always_valid_bos = options->always_valid_bos;
+   ws->memprio_zero_is_unmap = options->memprio_zero_is_unmap;
    ws->cs_domain_mode = options->cs_domain_mode;
    ws->debug_vm = options->debug_vm;
    u_rwlock_init(&ws->global_bo_list.lock);

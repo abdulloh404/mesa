@@ -24,6 +24,8 @@ struct radv_device_memory {
    struct radv_image *image;
    struct radv_buffer *buffer;
    uint32_t heap_index;
+   /* VK_EXT_memory_priority. Only used for debugging / QA here. */
+   float priority;
    uint64_t alloc_size;
    void *map;
 };

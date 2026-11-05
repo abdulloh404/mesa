@@ -162,6 +162,8 @@ def declare_options():
         B("radv_enable_custom_border_on_compute_queue", False,
           "Force enable custom border color on compute queue.",
           c_name="enable_custom_border_on_compute_queue"),
+        B("radv_memprio_zero_is_unmap", False,
+          "Force debug path where memprio = 0.0 is considered unmap to emulate Evict() in D3D12 behavior. Exposes VK_EXT_pageable_device_local_memory in a dummy way.")
     ]
 
     misc_options = [

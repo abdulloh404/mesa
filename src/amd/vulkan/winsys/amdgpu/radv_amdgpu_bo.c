@@ -280,7 +280,7 @@ radv_amdgpu_winsys_bo_virtual_bind(struct radeon_winsys *_ws, struct radeon_wins
 }
 
 static void
-radv_amdgpu_log_bo(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo, bool destroyed)
+radv_amdgpu_log_bo(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo, bool destroyed, bool mapped)
 {
    const uint64_t timestamp = os_time_get_nano();
 
@@ -296,6 +296,7 @@ radv_amdgpu_log_bo(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *
       bo_log->timestamp = timestamp;
       bo_log->is_virtual = bo->base.is_virtual;
       bo_log->destroyed = destroyed;
+      bo_log->mapped = mapped;
 
       u_rwlock_wrlock(&ws->log_bo_list_lock);
       list_addtail(&bo_log->list, &ws->log_bo_list);
@@ -303,9 +304,10 @@ radv_amdgpu_log_bo(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *
    }
 
    if (ws->bo_history_logfile) {
-      fprintf(ws->bo_history_logfile, "timestamp=%llu, VA=%.16llx-%.16llx, destroyed=%d, is_virtual=%d\n",
+      fprintf(ws->bo_history_logfile, "timestamp=%llu, VA=%.16llx-%.16llx, destroyed=%d, is_virtual=%d, mapped=%d\n",
               (long long)timestamp, (long long)radv_amdgpu_canonicalize_va(bo->base.va),
-              (long long)radv_amdgpu_canonicalize_va(bo->base.va + bo->base.size), destroyed, bo->base.is_virtual);
+              (long long)radv_amdgpu_canonicalize_va(bo->base.va + bo->base.size), destroyed, bo->base.is_virtual,
+              mapped);
       fflush(ws->bo_history_logfile);
    }
 }
@@ -364,12 +366,36 @@ radv_amdgpu_winsys_virtual_bo_destroy(struct radeon_winsys *_ws, struct radeon_w
 }
 
 static void
+radv_amdgpu_winsys_bo_map_gpu(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo)
+{
+   struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
+   if (!ws->memprio_zero_is_unmap)
+      return;
+   struct radv_amdgpu_winsys_bo *bo = radv_amdgpu_winsys_bo(_bo);
+   const uint64_t va_size = radv_amdgpu_bo_va_size(bo->base.size, bo->flags);
+   radv_amdgpu_bo_va_op(ws, bo->bo_handle, 0, va_size, bo->base.va, bo->flags, 0, AMDGPU_VA_OP_MAP);
+   radv_amdgpu_log_bo(ws, bo, false, true);
+}
+
+static void
+radv_amdgpu_winsys_bo_unmap_gpu(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo)
+{
+   struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
+   if (!ws->memprio_zero_is_unmap)
+      return;
+   struct radv_amdgpu_winsys_bo *bo = radv_amdgpu_winsys_bo(_bo);
+   const uint64_t va_size = radv_amdgpu_bo_va_size(bo->base.size, bo->flags);
+   radv_amdgpu_bo_va_op(ws, bo->bo_handle, 0, va_size, bo->base.va, 0, 0, AMDGPU_VA_OP_UNMAP);
+   radv_amdgpu_log_bo(ws, bo, false, false);
+}
+
+static void
 radv_amdgpu_winsys_bo_destroy(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo)
 {
    struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
    struct radv_amdgpu_winsys_bo *bo = radv_amdgpu_winsys_bo(_bo);
 
-   radv_amdgpu_log_bo(ws, bo, true);
+   radv_amdgpu_log_bo(ws, bo, true, true);
 
    if (bo->base.is_virtual) {
       radv_amdgpu_winsys_virtual_bo_destroy(_ws, _bo);
@@ -504,7 +530,7 @@ radv_amdgpu_winsys_virtual_bo_create(struct radeon_winsys *_ws, uint64_t size, u
       goto error_ranges_alloc;
    }
 
-   radv_amdgpu_log_bo(ws, bo, false);
+   radv_amdgpu_log_bo(ws, bo, false, true);
 
    *out_bo = (struct radeon_winsys_bo *)bo;
    return VK_SUCCESS;
@@ -647,7 +673,11 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
    r = ac_drm_bo_export(ws->dev, buf_handle, amdgpu_bo_handle_type_kms, &kms_handle);
    assert(!r);
 
-   r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, size, va, flags, 0, AMDGPU_VA_OP_MAP);
+   /* If initial priority is zero, leave it unmapped, which should fault if accessed as-is. */
+   bool initial_mapping = priority || !ws->memprio_zero_is_unmap;
+   if (initial_mapping)
+      r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, size, va, flags, 0, AMDGPU_VA_OP_MAP);
+
    if (r) {
       result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto error_va_map;
@@ -693,7 +723,8 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
 
    if (ws->debug_all_bos)
       radv_amdgpu_global_bo_list_add(ws, bo);
-   radv_amdgpu_log_bo(ws, bo, false);
+
+   radv_amdgpu_log_bo(ws, bo, false, initial_mapping);
 
    *out_bo = (struct radeon_winsys_bo *)bo;
    return VK_SUCCESS;
@@ -840,9 +871,13 @@ radv_amdgpu_winsys_bo_from_ptr(struct radeon_winsys *_ws, void *pointer, uint64_
    ASSERTED int r = ac_drm_bo_export(ws->dev, buf_handle, amdgpu_bo_handle_type_kms, &kms_handle);
    assert(!r);
 
-   if (radv_amdgpu_bo_va_op(ws, kms_handle, 0, size, va, 0, 0, AMDGPU_VA_OP_MAP)) {
-      result = VK_ERROR_UNKNOWN;
-      goto error_va_map;
+   bool initial_mapping = priority || !ws->info.is_virtio;
+
+   if (initial_mapping) {
+      if (radv_amdgpu_bo_va_op(ws, kms_handle, 0, size, va, 0, 0, AMDGPU_VA_OP_MAP)) {
+         result = VK_ERROR_UNKNOWN;
+         goto error_va_map;
+      }
    }
 
    /* Initialize it */
@@ -861,7 +896,7 @@ radv_amdgpu_winsys_bo_from_ptr(struct radeon_winsys *_ws, void *pointer, uint64_
 
    if (ws->debug_all_bos)
       radv_amdgpu_global_bo_list_add(ws, bo);
-   radv_amdgpu_log_bo(ws, bo, false);
+   radv_amdgpu_log_bo(ws, bo, false, initial_mapping);
 
    *out_bo = (struct radeon_winsys_bo *)bo;
    return VK_SUCCESS;
@@ -927,7 +962,10 @@ radv_amdgpu_winsys_bo_from_fd(struct radeon_winsys *_ws, int fd, unsigned priori
       goto error_query;
    }
 
-   r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, result.alloc_size, va, 0, 0, AMDGPU_VA_OP_MAP);
+   bool initial_mapping = priority || !ws->memprio_zero_is_unmap;
+   if (initial_mapping)
+      r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, result.alloc_size, va, 0, 0, AMDGPU_VA_OP_MAP);
+
    if (r) {
       vk_result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto error_va_map;
@@ -964,7 +1002,7 @@ radv_amdgpu_winsys_bo_from_fd(struct radeon_winsys *_ws, int fd, unsigned priori
 
    if (ws->debug_all_bos)
       radv_amdgpu_global_bo_list_add(ws, bo);
-   radv_amdgpu_log_bo(ws, bo, false);
+   radv_amdgpu_log_bo(ws, bo, false, initial_mapping);
 
    *out_bo = (struct radeon_winsys_bo *)bo;
    return VK_SUCCESS;
@@ -1255,10 +1293,10 @@ radv_amdgpu_dump_bo_log(struct radeon_winsys *_ws, FILE *file)
                  (long long)radv_amdgpu_canonicalize_va(bo_log->va + bo_log->size),
                  (long long)radv_amdgpu_canonicalize_va(bo_log->mapped_va));
       } else {
-         fprintf(file, "timestamp=%llu, VA=%.16llx-%.16llx, destroyed=%d, is_virtual=%d\n",
+         fprintf(file, "timestamp=%llu, VA=%.16llx-%.16llx, destroyed=%d, is_virtual=%d, mapped=%d\n",
                  (long long)bo_log->timestamp, (long long)radv_amdgpu_canonicalize_va(bo_log->va),
                  (long long)radv_amdgpu_canonicalize_va(bo_log->va + bo_log->size), bo_log->destroyed,
-                 bo_log->is_virtual);
+                 bo_log->is_virtual, bo_log->mapped);
       }
    }
    u_rwlock_rdunlock(&ws->log_bo_list_lock);
@@ -1327,4 +1365,6 @@ radv_amdgpu_bo_init_functions(struct radv_amdgpu_winsys *ws)
    ws->base.dump_bo_ranges = radv_amdgpu_dump_bo_ranges;
    ws->base.dump_bo_log = radv_amdgpu_dump_bo_log;
    ws->base.bo_wait_for_idle = radv_amdgpu_bo_wait_for_idle;
+   ws->base.buffer_map_gpu = radv_amdgpu_winsys_bo_map_gpu;
+   ws->base.buffer_unmap_gpu = radv_amdgpu_winsys_bo_unmap_gpu;
 }

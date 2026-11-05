@@ -43,6 +43,17 @@ radv_free_memory(struct radv_device *device, const VkAllocationCallbacks *pAlloc
    vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
 }
 
+static void
+radv_set_memory_priority(struct radv_device *device, struct radv_device_memory *mem, float prio)
+{
+   if (prio > 0.0f && mem->priority == 0.0f)
+      device->ws->buffer_map_gpu(device->ws, mem->bo);
+   else if (prio == 0.0f && mem->priority > 0.0f)
+      device->ws->buffer_unmap_gpu(device->ws, mem->bo);
+
+   mem->priority = prio;
+}
+
 VkResult
 radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAllocateInfo,
                   const VkAllocationCallbacks *pAllocator, VkDeviceMemory *pMem, bool is_internal)
@@ -108,14 +119,19 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
    if (priority_ext)
       priority_float = priority_ext->priority;
 
+   mem->priority = priority_float;
+
    uint64_t replay_address = 0;
    const VkMemoryOpaqueCaptureAddressAllocateInfo *replay_info =
       vk_find_struct_const(pAllocateInfo->pNext, MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO);
    if (replay_info && replay_info->opaqueCaptureAddress)
       replay_address = replay_info->opaqueCaptureAddress;
 
+   /* Give priority 0.0 special meaning as its own bucket. Otherwise, space them out. */
    unsigned priority =
-      MIN2(RADV_BO_PRIORITY_APPLICATION_MAX - 1, (int)(priority_float * RADV_BO_PRIORITY_APPLICATION_MAX));
+      MIN2(RADV_BO_PRIORITY_APPLICATION_MAX - 1, (int)(priority_float * (RADV_BO_PRIORITY_APPLICATION_MAX - 1)) + 1);
+   if (priority_float == 0.0f)
+      priority = 0;
 
    if (mem->vk.ahardware_buffer) {
       result = radv_import_ahb_memory(device, mem, priority);
@@ -259,6 +275,14 @@ radv_AllocateMemory(VkDevice _device, const VkMemoryAllocateInfo *pAllocateInfo,
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    return radv_alloc_memory(device, pAllocateInfo, pAllocator, pMem, false);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+radv_SetDeviceMemoryPriorityEXT(VkDevice _device, VkDeviceMemory _mem, float priority)
+{
+   VK_FROM_HANDLE(radv_device, device, _device);
+   VK_FROM_HANDLE(radv_device_memory, mem, _mem);
+   radv_set_memory_priority(device, mem, priority);
 }
 
 VKAPI_ATTR void VKAPI_CALL

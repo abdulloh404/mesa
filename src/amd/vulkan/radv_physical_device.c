@@ -75,6 +75,19 @@ radv_taskmesh_enabled(const struct radv_physical_device *pdev)
           !pdev->info.has_taskmesh_indirect0_bug;
 }
 
+static bool
+radv_memprio_zero_is_unmap_enabled(const struct radv_physical_device *pdev)
+{
+   return driQueryOptionb(&pdev->drirc.options, "radv_memprio_zero_is_unmap");
+}
+
+static bool
+radv_pageable_device_local_memory_enabled(const struct radv_physical_device *pdev)
+{
+   /* Only enabled in a dummy way. */
+   return radv_memprio_zero_is_unmap_enabled(pdev);
+}
+
 bool
 radv_spm_trace_enabled(const struct radv_physical_device *pdev)
 {
@@ -905,6 +918,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_mutable_descriptor_type = true, /* Trivial promotion from VALVE. */
       .EXT_nested_command_buffer = true,
       .EXT_non_seamless_cube_map = true,
+      .EXT_pageable_device_local_memory = radv_pageable_device_local_memory_enabled(pdev),
       .EXT_pci_bus_info = true,
 #ifndef _WIN32
       .EXT_physical_device_drm = true,
@@ -1703,6 +1717,9 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
 
       /* VK_KHR_maintenance12 */
       .maintenance12 = true,
+
+      /* VK_EXT_pageable_device_local_memory */
+      .pageableDeviceLocalMemory = radv_pageable_device_local_memory_enabled(pdev),
    };
 }
 
@@ -2850,6 +2867,8 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
 
    /* PKT3_LOAD_SH_REG_INDEX is supported on GFX8+, but it hangs with compute queues until GFX10.3. */
    pdev->load_grid_size_from_user_sgpr = pdev->info.gfx_level >= GFX10_3;
+
+   pdev->emulate_memprio_zero_as_evict = radv_memprio_zero_is_unmap_enabled(pdev);
 
    /* Determine the number of threads per wave for all stages. */
    pdev->cs_wave_size = 64;
