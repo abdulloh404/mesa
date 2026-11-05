@@ -1530,6 +1530,77 @@ v3d_instr_delay_cb(nir_instr *instr, void *data)
    return 0;
 }
 
+static bool
+v3d_nir_can_rematerialize(nir_instr *instr, void *data)
+{
+        if (instr->type == nir_instr_type_alu) {
+                nir_alu_instr *alu = nir_instr_as_alu(instr);
+
+                /* XXX: can vector? */
+                if (alu->def.num_components != 1)
+                        return false;
+
+                /* XXX: other? */
+                switch (alu->op) {
+                case nir_op_fadd:
+                case nir_op_fsub:
+                case nir_op_fmul:
+                case nir_op_fmax:
+                case nir_op_fmin:
+                case nir_op_fsat:
+                case nir_op_fabs:
+                case nir_op_iadd:
+                case nir_op_ishl:
+                case nir_op_iand:
+                case nir_op_ixor:
+                case nir_op_inot:
+                case nir_op_ishr:
+                case nir_op_ineg:
+                case nir_op_ior:
+                case nir_op_ushr:
+                case nir_op_isub:
+                case nir_op_imin:
+                case nir_op_imax:
+                case nir_op_umin:
+                case nir_op_umax:
+                case nir_op_fneg:
+                case nir_op_i2f32:
+                case nir_op_u2f32:
+                case nir_op_f2i32:
+                case nir_op_f2u32:
+                case nir_op_mov:
+                        break;
+                default:
+                        if (!nir_alu_instr_is_comparison(alu))
+                                return false;
+                        break;
+                }
+
+                for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++) {
+                        if (nir_load_reg_for_def(alu->src[i].src.ssa))
+                                return false;
+                }
+                return true;
+        }
+
+        if (instr->type != nir_instr_type_intrinsic)
+                return false;
+
+        nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+        if (!nir_intrinsic_can_reorder(intr))
+                return false;
+
+        /* Else? */
+        if (intr->intrinsic != nir_intrinsic_load_ubo)
+                return false;
+        /* Only Ubo, but other case can have ?*/
+        for (unsigned i = 0; i < nir_intrinsic_infos[intr->intrinsic].num_srcs; i++) {
+                if (!nir_src_is_const(intr->src[i]))
+                        return false;
+        }
+        return true;
+}
+
 static nir_intrinsic_instr *
 nir_instr_as_constant_ubo_load(nir_instr *inst)
 {
@@ -2137,6 +2208,8 @@ v3d_attempt_compile(struct v3d_compile *c)
 
                 .instr_delay_cb = v3d_instr_delay_cb,
                 .instr_delay_cb_data = c,
+                .can_rematerialize_cb = v3d_nir_can_rematerialize,
+                .can_rematerialize_cb_data = c,
         };
         NIR_PASS(_, c->s, nir_schedule, &schedule_options);
 
