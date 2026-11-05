@@ -28,7 +28,7 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
    uint8_t *weights_out;
 
    input_channels =
-      align(MAX2(input_channels, FEATURE_ATOMIC_SIZE), FEATURE_ATOMIC_SIZE);
+      rkt_weight_channels_padded(input_channels, rkt_is_depthwise(poperation));
 
    output_channels = align(output_channels, 2);
    if (rkt_is_depthwise(poperation))
@@ -72,10 +72,9 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
                          * depthwise input_channel_groups is
                          * 2*WEIGHT_ATOMIC_SIZE, so a group can reach past
                          * input_channels. The counter n lays the taps out one
-                         * after the other, and every geometry measured correct
-                         * advances it by exactly align(input_channels, 16) per
-                         * tap; emitting more than that shifted every tap after
-                         * the first.
+                         * after the other, and advances by exactly
+                         * input_channels, as padded above, per tap; emitting
+                         * more than that shifted every tap after the first.
                          */
                         if (ic < input_channels)
                            weights_out[n++] =

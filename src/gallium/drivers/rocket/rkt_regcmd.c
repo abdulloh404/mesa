@@ -39,6 +39,9 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
       util_dynarray_num_elements(&operation->tasks, struct split_task);
    unsigned output_zero_point = task->output_zero_point;
    unsigned weights_zero_point = task->weights_zero_point;
+   unsigned weight_channels =
+      rkt_weight_channels_padded(operation->input_channels,
+                                 operation->depthwise);
    unsigned offset = output_zero_point - 0x80;
 
    uint32_t con0 = CNA_CBUF_CON0_WEIGHT_BANK(task->weights_banks) |
@@ -86,9 +89,9 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
    EMIT(REG_CNA_DATA_SIZE2, CNA_DATA_SIZE2_DATAOUT_WIDTH(task->output_width));
    EMIT(REG_CNA_DATA_SIZE3, CNA_DATA_SIZE3_DATAOUT_ATOMICS(task->atomic_count));
    EMIT(REG_CNA_WEIGHT_SIZE0, task->weights_width * task->weights_height *
-                                 task->input_channels * task->weights_kernels);
+                                 weight_channels * task->weights_kernels);
    EMIT(REG_CNA_WEIGHT_SIZE1,
-        task->weights_width * task->weights_height * task->input_channels);
+        task->weights_width * task->weights_height * weight_channels);
    EMIT(REG_CNA_WEIGHT_SIZE2,
         CNA_WEIGHT_SIZE2_WEIGHT_WIDTH(task->weights_width) |
            CNA_WEIGHT_SIZE2_WEIGHT_HEIGHT(task->weights_height) |
