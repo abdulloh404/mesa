@@ -534,6 +534,19 @@ fdl6_view_init(struct fdl6_view *view, const struct fdl_layout **layouts,
                       fdl6_texswiz<CHIP>(args, has_z24uint_s8uint);
    }
 
+   if (args->write_a2_mask && texture_format == FMT6_10_10_10_2_UNORM) {
+      unsigned char format_swiz[4], swiz[4];
+      fdl6_format_swiz(args->format, has_z24uint_s8uint, format_swiz);
+      util_format_compose_swizzles(format_swiz, args->swiz, swiz);
+      uint32_t mask = 0;
+      for (unsigned i = 0; i < 4; i++) {
+         if (swiz[i] == PIPE_SWIZZLE_W)
+            mask |= 1u << i;
+      }
+      view->descriptor[FDL6_A2_MASK_DWORD] = mask;
+      view->storage_descriptor[FDL6_A2_MASK_DWORD] = mask;
+   }
+
    enum a6xx_format color_format =
       fd6_color_format(args->format, (enum a6xx_tile_mode)layout->tile_mode);
 

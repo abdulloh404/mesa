@@ -387,9 +387,18 @@ struct fdl_view_args {
    uint32_t filter_center_x;
    uint32_t filter_center_y;
    uint32_t filter_num_phases;
+
+   /* Write the A2 channel mask into the descriptor, see FDL6_A2_MASK_DWORD. */
+   bool write_a2_mask;
 };
 
 #define FDL6_TEX_CONST_DWORDS 16
+
+/* Unused texture descriptor dword. With fdl_view_args::write_a2_mask, for
+ * 10_10_10_2_UNORM it holds the mask of result channels that have the 2-bit
+ * alpha, otherwise it is 0.
+ */
+#define FDL6_A2_MASK_DWORD 15
 
 struct fdl6_view {
    uint64_t base_addr;

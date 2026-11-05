@@ -128,6 +128,8 @@ tu_physical_device_compiler_options_init(struct tu_physical_device *device,
    device->compiler_options.allow_oob_indirect_ubo_loads =
       TU_DRIRC(device, misc.allow_oob_indirect_ubo_loads);
 
+   device->compiler_options.a2_alpha_fixup = TU_DRIRC(device, misc.fix_a2_alpha_precision);
+
    /* Note: IR3_SHADER_DEBUG also affects compilation, but it's not
     * initialized until after compiler creation so we have to add it to the
     * shader hash instead, since the compiler is only created with the logical
