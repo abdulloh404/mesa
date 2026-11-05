@@ -329,7 +329,11 @@ def print_change_uncertainty(before_measurements, after_measurements):
     else:
         results.add(('+' if change >= 0 else '') + uncertain_number_to_str(change_pct, uncertainty_pct) + "%", color=color)
 
+    return before[0], after[0]
+
 results = Table()
+
+totals = dict()
 
 print_header = True
 for accel_struct in before.keys():
@@ -343,11 +347,50 @@ for accel_struct in before.keys():
 
    results.next_row().vline().add(accel_struct[0]).vline().add(str(accel_struct[1])).vline()
 
+   if accel_struct[0] not in totals:
+      totals[accel_struct[0]] = dict()
+      for stat in before[accel_struct].keys():
+         totals[accel_struct[0]][stat] = [0, 0]
+
    for stat in before[accel_struct].keys():
-      print_change_uncertainty(before[accel_struct][stat], after[accel_struct][stat])
+      before_avg, after_avg = print_change_uncertainty(before[accel_struct][stat], after[accel_struct][stat])
+      totals[accel_struct[0]][stat][0] = totals[accel_struct[0]][stat][0] + before_avg
+      totals[accel_struct[0]][stat][1] = totals[accel_struct[0]][stat][1] + after_avg
 
    results.vline()
 
 results.hline()
 
 results.print()
+
+total_results = Table()
+
+print_header = True
+for file in totals.keys():
+   if print_header:
+      print_header = False
+      total_results.hline()
+      total_results.next_row().vline().add('File name').vline()
+      for stat in totals[file].keys():
+         total_results.add(stat)
+      total_results.vline().hline()
+
+   total_results.next_row().vline().add(file).vline()
+
+   for stat in totals[file].keys():
+      if totals[file][stat][1] == totals[file][stat][0]:
+         total_results.add('')
+      else:
+         change = totals[file][stat][1] / totals[file][stat][0] - 1
+         color = ''
+         if change < 0:
+             color = COLOR_GREEN
+         else:
+             color = COLOR_RED
+         total_results.add(f'{'+' if change >= 0 else ''}{change * 100:.1f}%', color=color)
+
+   total_results.vline()
+
+total_results.hline()
+
+total_results.print()
