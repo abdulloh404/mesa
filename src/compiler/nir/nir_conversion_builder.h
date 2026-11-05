@@ -359,6 +359,7 @@ nir_get_clamp_limits(nir_builder *b,
    }
 }
 
+#define nir_clamp_to_type_range(...) MESA_CALL_WITH_LTR_ARGS(_nir_clamp_to_type_range, __VA_ARGS__)
 /**
  * Clamp the value into the widest representatble range of the
  * destination type with cmp + bcsel.
@@ -368,7 +369,7 @@ nir_get_clamp_limits(nir_builder *b,
  * dest_type: The type which determines the range used for comparison
  */
 static inline nir_def *
-nir_clamp_to_type_range(nir_builder *b,
+_nir_clamp_to_type_range(nir_builder *b,
                         nir_def *val, nir_alu_type val_type,
                         nir_def *src, nir_alu_type src_type,
                         nir_alu_type dest_type)

@@ -85,6 +85,7 @@ DEPS=(
     python3-venv
     shellcheck
     u-boot-tools
+    universal-ctags
     wayland-protocols
     xz-utils
     yamllint
