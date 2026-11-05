@@ -31,7 +31,7 @@
  *   - Either there are no writes, or ACCESS_NON_WRITEABLE is set. In either
  *     case there are no writes to the underlying memory.
  *   - ACCESS_VOLATILE is not set.
- *   - fragment shader interlock is not used.
+ *   - The load/store can't be used for inter-shader communication.
  *
  * If these conditions are true, then image and buffer reads may be treated as
  * if they were uniform buffer reads, i.e. they may be arbitrarily moved,
@@ -49,8 +49,11 @@ struct access_state {
    bool buffers_read;
    nir_variable_mode make_available_shader_call_or_gt;
    nir_variable_mode make_visible_shader_call_or_gt;
+   nir_variable_mode make_available;
+   nir_variable_mode make_visible;
+   nir_variable_mode intercmd_acqrel_barriers;
    bool has_calls;
-   bool has_interlock;
+   bool has_atomics;
 };
 
 static void
@@ -85,11 +88,13 @@ gather_intrinsic(struct access_state *state, nir_intrinsic_instr *instr)
    const nir_variable *var;
    bool read, write;
    switch (instr->intrinsic) {
+   case nir_intrinsic_image_deref_atomic:
+   case nir_intrinsic_image_deref_atomic_swap:
+      state->has_atomics = true;
+      FALLTHROUGH;
    case nir_intrinsic_image_deref_load:
    case nir_intrinsic_image_deref_store:
    case nir_intrinsic_image_deref_sparse_load:
-   case nir_intrinsic_image_deref_atomic:
-   case nir_intrinsic_image_deref_atomic_swap:
    case nir_intrinsic_image_deref_samples_identical:
       var = nir_intrinsic_get_var(instr, 0);
       read = instr->intrinsic != nir_intrinsic_image_deref_store;
@@ -117,19 +122,23 @@ gather_intrinsic(struct access_state *state, nir_intrinsic_instr *instr)
            var->data.mode == nir_var_image) &&
           write)
          _mesa_set_add(state->vars_written, var);
+
+      state->has_atomics |= nir_intrinsic_access(instr) & ACCESS_ATOMIC;
       break;
 
+   case nir_intrinsic_bindless_image_atomic:
+   case nir_intrinsic_bindless_image_atomic_swap:
+   case nir_intrinsic_image_heap_atomic:
+   case nir_intrinsic_image_heap_atomic_swap:
+      state->has_atomics = true;
+      FALLTHROUGH;
    case nir_intrinsic_bindless_image_load:
    case nir_intrinsic_bindless_image_store:
    case nir_intrinsic_bindless_image_sparse_load:
-   case nir_intrinsic_bindless_image_atomic:
-   case nir_intrinsic_bindless_image_atomic_swap:
    case nir_intrinsic_bindless_image_samples_identical:
    case nir_intrinsic_image_heap_load:
    case nir_intrinsic_image_heap_store:
    case nir_intrinsic_image_heap_sparse_load:
-   case nir_intrinsic_image_heap_atomic:
-   case nir_intrinsic_image_heap_atomic_swap:
    case nir_intrinsic_image_heap_samples_identical:
       read = instr->intrinsic != nir_intrinsic_bindless_image_store &&
              instr->intrinsic != nir_intrinsic_image_heap_store;
@@ -145,13 +154,17 @@ gather_intrinsic(struct access_state *state, nir_intrinsic_instr *instr)
          state->images_read |= read;
          state->images_written |= write;
       }
+
+      state->has_atomics |= nir_intrinsic_access(instr) & ACCESS_ATOMIC;
       break;
 
+   case nir_intrinsic_deref_atomic:
+   case nir_intrinsic_deref_atomic_swap:
+      state->has_atomics = true;
+      FALLTHROUGH;
    case nir_intrinsic_load_deref:
    case nir_intrinsic_load_deref_transpose_amd:
-   case nir_intrinsic_store_deref:
-   case nir_intrinsic_deref_atomic:
-   case nir_intrinsic_deref_atomic_swap: {
+   case nir_intrinsic_store_deref: {
       nir_deref_instr *deref = nir_src_as_deref(instr->src[0]);
       if (!nir_deref_mode_may_be(deref, nir_var_mem_ssbo | nir_var_mem_global))
          break;
@@ -162,18 +175,34 @@ gather_intrinsic(struct access_state *state, nir_intrinsic_instr *instr)
       gather_buffer_access(state, ssbo ? instr->src[0].ssa : NULL,
                            instr->intrinsic != nir_intrinsic_store_deref,
                            is_write);
+
+      state->has_atomics |= nir_intrinsic_access(instr) & ACCESS_ATOMIC;
       break;
    }
 
-   case nir_intrinsic_barrier:
-      if (nir_intrinsic_memory_scope(instr) >= SCOPE_SHADER_CALL) {
-         nir_variable_mode modes = nir_intrinsic_memory_modes(instr);
-         if (nir_intrinsic_memory_semantics(instr) & NIR_MEMORY_MAKE_AVAILABLE)
+   case nir_intrinsic_barrier: {
+      nir_variable_mode modes = nir_intrinsic_memory_modes(instr);
+      mesa_scope scope = nir_intrinsic_memory_scope(instr);
+      unsigned semantics = nir_intrinsic_memory_semantics(instr);
+
+      if (scope >= SCOPE_SHADER_CALL) {
+         if (semantics & NIR_MEMORY_MAKE_AVAILABLE)
             state->make_available_shader_call_or_gt |= modes;
-         if (nir_intrinsic_memory_semantics(instr) & NIR_MEMORY_MAKE_VISIBLE)
+         if (semantics & NIR_MEMORY_MAKE_VISIBLE)
             state->make_visible_shader_call_or_gt |= modes;
       }
+
+      if (scope > SCOPE_INVOCATION) {
+         if (semantics & NIR_MEMORY_MAKE_AVAILABLE)
+            state->make_available |= modes;
+         if (semantics & NIR_MEMORY_MAKE_VISIBLE)
+            state->make_visible |= modes;
+      }
+
+      if ((semantics & NIR_MEMORY_ACQ_REL) && scope >= SCOPE_QUEUE_FAMILY)
+         state->intercmd_acqrel_barriers |= modes;
       break;
+   }
 
    /* These are what SPIR-V to NIR generates, but they might be lowered later. */
    case nir_intrinsic_trace_ray:
@@ -183,7 +212,7 @@ gather_intrinsic(struct access_state *state, nir_intrinsic_instr *instr)
 
    case nir_intrinsic_begin_invocation_interlock:
    case nir_intrinsic_end_invocation_interlock:
-      state->has_interlock = true;
+      state->has_atomics = true;
       break;
 
    default:
@@ -244,6 +273,28 @@ process_variable(struct access_state *state, nir_variable *var)
 }
 
 static bool
+is_access_intershader(struct access_state *state, nir_variable_mode mode,
+                      nir_intrinsic_instr *instr, bool is_coherent)
+{
+   if (nir_intrinsic_access(instr) & ACCESS_ATOMIC)
+      return true;
+
+   bool is_read = nir_intrinsic_infos[instr->intrinsic].has_dest;
+   /* TODO: track from vtn whether this is a private access. */
+   is_coherent |= (is_read ? state->make_visible : state->make_available) & mode;
+   if (!is_coherent)
+      return false;
+
+   if (state->shader->info.assume_no_data_races) {
+      /* Barriers and atomics are needed in the Vulkan memory model to avoid data races. */
+      if (!(state->intercmd_acqrel_barriers & mode) || !state->has_atomics)
+         return false;
+   }
+
+   return true;
+}
+
+static bool
 update_access(struct access_state *state, nir_intrinsic_instr *instr, nir_variable_mode mode,
               bool is_buffer, bool is_global)
 {
@@ -251,6 +302,7 @@ update_access(struct access_state *state, nir_intrinsic_instr *instr, nir_variab
 
    bool is_memory_readonly = access & ACCESS_NON_WRITEABLE;
    bool is_memory_writeonly = access & ACCESS_NON_READABLE;
+   bool is_coherent = access & ACCESS_COHERENT;
 
    if (instr->intrinsic != nir_intrinsic_bindless_image_load &&
        instr->intrinsic != nir_intrinsic_bindless_image_store &&
@@ -263,6 +315,7 @@ update_access(struct access_state *state, nir_intrinsic_instr *instr, nir_variab
          state->shader, nir_chase_binding(instr->src[0]));
       is_memory_readonly |= var && (var->data.access & ACCESS_NON_WRITEABLE);
       is_memory_writeonly |= var && (var->data.access & ACCESS_NON_READABLE);
+      is_coherent |= var && (var->data.access & ACCESS_COHERENT);
    }
 
    if (!maybe_written_outside_module(state, mode, access)) {
@@ -283,12 +336,8 @@ update_access(struct access_state *state, nir_intrinsic_instr *instr, nir_variab
       access |= ACCESS_NON_WRITEABLE;
    if (is_memory_writeonly)
       access |= ACCESS_NON_READABLE;
-
-   /* With fragment shader interlock, memory not written by this shader can
-    * still be written by overlapping fragment invocations (e.g. from other
-    * draws) and it shouldn't be re-ordered.
-    */
-   if (!(access & ACCESS_VOLATILE) && is_memory_readonly && !state->has_interlock)
+   if (!(access & ACCESS_VOLATILE) && is_memory_readonly &&
+       !is_access_intershader(state, mode, instr, is_coherent))
       access |= ACCESS_CAN_REORDER;
 
    bool progress = nir_intrinsic_access(instr) != access;
