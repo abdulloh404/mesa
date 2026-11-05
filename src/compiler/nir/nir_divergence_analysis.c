@@ -172,7 +172,7 @@ load_may_tear(struct divergence_state *state, nir_intrinsic_instr *instr)
    uint32_t access = nir_intrinsic_access(instr);
    bool atomic_volatile = access & (ACCESS_ATOMIC | ACCESS_VOLATILE);
    return (state->options & nir_divergence_uniform_load_tears) &&
-          !(access & ACCESS_NON_WRITEABLE) &&
+          !(access & ACCESS_CAN_REORDER) &&
           (!state->shader->info.assume_no_data_races || atomic_volatile);
 }
 
