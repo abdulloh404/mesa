@@ -859,7 +859,7 @@ dgc_load_ies_va(struct dgc_cmdbuf *cs, nir_def *stream_addr)
 
    nir_def *offset = nir_imm_int(b, layout->vk.ies_src_offset_B);
    nir_def *ies_index =
-      nir_load_global(b, 1, 32, nir_iadd(b, stream_addr, nir_u2u64(b, offset)), .access = ACCESS_NON_WRITEABLE);
+      nir_load_global(b, 1, 32, nir_iadd(b, stream_addr, nir_u2u64(b, offset)), .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *ies_stride = load_param32(b, ies_stride);
    nir_def *ies_offset = nir_imul(b, ies_index, ies_stride);
 
@@ -1487,7 +1487,7 @@ dgc_emit_draw(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id)
    nir_builder *b = cs->b;
 
    nir_def *draw_data0 = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                         .access = ACCESS_NON_WRITEABLE);
+                                         .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *vertex_count = nir_channel(b, draw_data0, 0);
    nir_def *instance_count = nir_channel(b, draw_data0, 1);
    nir_def *vertex_offset = nir_channel(b, draw_data0, 2);
@@ -1513,10 +1513,10 @@ dgc_emit_draw_indexed(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequ
    nir_builder *b = cs->b;
 
    nir_def *draw_data0 = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                         .access = ACCESS_NON_WRITEABLE);
+                                         .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *draw_data1 =
       nir_load_global(b, 1, 32, nir_iadd_imm(b, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B), 16),
-                      .access = ACCESS_NON_WRITEABLE);
+                      .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *index_count = nir_channel(b, draw_data0, 0);
    nir_def *instance_count = nir_channel(b, draw_data0, 1);
    nir_def *first_index = nir_channel(b, draw_data0, 2);
@@ -1549,7 +1549,7 @@ dgc_emit_draw_with_count(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *s
    nir_def *has_baseinstance = nir_test_mask(b, vtx_base_sgpr, DGC_USES_BASEINSTANCE);
 
    nir_def *draw_data = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                        .access = ACCESS_NON_WRITEABLE);
+                                        .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *va = nir_pack_64_2x32(b, nir_channels(b, draw_data, 0x3));
    nir_def *stride = nir_channel(b, draw_data, 2);
    nir_def *draw_count = nir_umin(b, load_param32(b, max_draw_count), nir_channel(b, draw_data, 3));
@@ -1617,7 +1617,7 @@ dgc_emit_index_buffer(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_variable 
    nir_builder *b = cs->b;
 
    nir_def *data = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.index_src_offset_B),
-                                   .access = ACCESS_NON_WRITEABLE);
+                                   .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
 
    nir_def *index_type = dgc_get_index_type(cs, nir_channel(b, data, 3));
    nir_def *index_size = nir_iand_imm(b, nir_ushr(b, nir_imm_int(b, 0x142), nir_imul_imm(b, index_type, 4)), 0xf);
@@ -1808,7 +1808,7 @@ dgc_alloc_push_constant(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *se
          data = sequence_id;
       } else {
          data = nir_load_global(b, 1, 32, nir_iadd_imm(b, stream_addr, layout->push_constant_offsets[i]),
-                                .access = ACCESS_NON_WRITEABLE);
+                                .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
       }
 
       nir_def *offset = nir_iadd_imm(b, upload_offset_pc, i * 4);
@@ -1851,7 +1851,7 @@ dgc_emit_push_constant_for_stage(struct dgc_cmdbuf *cs, nir_def *stream_addr, ni
                data = sequence_id;
             } else {
                data = nir_load_global(b, 1, 32, nir_iadd_imm(b, stream_addr, layout->push_constant_offsets[i]),
-                                      .access = ACCESS_NON_WRITEABLE);
+                                      .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
             }
 
             /* Determine the inline push constant index by counting the number of bits prior to the
@@ -2071,7 +2071,7 @@ dgc_emit_vertex_buffer(struct dgc_cmdbuf *cs, nir_def *stream_addr)
       {
          nir_def *stream_offset = load_vbo_offset(cs, cur_idx);
          nir_def *stream_data = nir_load_global(b, 4, 32, nir_iadd(b, stream_addr, nir_u2u64(b, stream_offset)),
-                                                .access = ACCESS_NON_WRITEABLE);
+                                                .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
 
          nir_def *va = nir_pack_64_2x32(b, nir_trim_vector(b, stream_data, 2));
          nir_def *size = nir_channel(b, stream_data, 2);
@@ -2209,7 +2209,7 @@ dgc_emit_dispatch(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence
    nir_builder *b = cs->b;
 
    nir_def *dispatch_data = nir_load_global(b, 3, 32, nir_iadd_imm(b, stream_addr, layout->vk.dispatch_src_offset_B),
-                                            .access = ACCESS_NON_WRITEABLE);
+                                            .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *wg_x = nir_channel(b, dispatch_data, 0);
    nir_def *wg_y = nir_channel(b, dispatch_data, 1);
    nir_def *wg_z = nir_channel(b, dispatch_data, 2);
@@ -2315,7 +2315,7 @@ dgc_emit_draw_mesh_tasks_gfx(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_de
    nir_builder *b = cs->b;
 
    nir_def *draw_data = nir_load_global(b, 3, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                        .access = ACCESS_NON_WRITEABLE);
+                                        .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *x = nir_channel(b, draw_data, 0);
    nir_def *y = nir_channel(b, draw_data, 1);
    nir_def *z = nir_channel(b, draw_data, 2);
@@ -2367,7 +2367,7 @@ dgc_emit_draw_mesh_tasks_with_count_gfx(struct dgc_cmdbuf *cs, nir_def *stream_a
       nir_def *has_drawid = nir_test_mask(b, vtx_base_sgpr, DGC_USES_DRAWID);
 
       nir_def *draw_data = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                           .access = ACCESS_NON_WRITEABLE);
+                                           .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
       nir_def *va = nir_pack_64_2x32(b, nir_channels(b, draw_data, 0x3));
       nir_def *stride = nir_channel(b, draw_data, 2);
       nir_def *draw_count = nir_umin(b, load_param32(b, max_draw_count), nir_channel(b, draw_data, 3));
@@ -2484,7 +2484,7 @@ dgc_emit_draw_mesh_tasks_ace(struct dgc_cmdbuf *ace_cs, nir_def *stream_addr)
    nir_builder *b = ace_cs->b;
 
    nir_def *draw_data = nir_load_global(b, 3, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                        .access = ACCESS_NON_WRITEABLE);
+                                        .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *x = nir_channel(b, draw_data, 0);
    nir_def *y = nir_channel(b, draw_data, 1);
    nir_def *z = nir_channel(b, draw_data, 2);
@@ -2508,7 +2508,7 @@ dgc_emit_draw_mesh_tasks_with_count_ace(struct dgc_cmdbuf *ace_cs, nir_def *stre
    nir_builder *b = ace_cs->b;
 
    nir_def *draw_data = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                        .access = ACCESS_NON_WRITEABLE);
+                                        .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *va_lo = nir_channel(b, draw_data, 0);
    nir_def *va_hi = nir_channel(b, draw_data, 1);
    nir_def *stride = nir_channel(b, draw_data, 2);
@@ -2605,7 +2605,7 @@ dgc_emit_ies(struct dgc_cmdbuf *cs)
    nir_builder *b = cs->b;
 
    nir_def *va = nir_iadd_imm(b, cs->ies_va, sizeof(struct radv_compute_pipeline_metadata));
-   nir_def *num_dw = nir_load_global(b, 1, 32, va, .access = ACCESS_NON_WRITEABLE);
+   nir_def *num_dw = nir_load_global(b, 1, 32, va, .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *cs_va = nir_iadd_imm(b, va, 4);
 
    nir_variable *offset = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "offset");
@@ -2618,7 +2618,7 @@ dgc_emit_ies(struct dgc_cmdbuf *cs)
       nir_break_if(b, nir_uge(b, cur_offset, num_dw));
 
       nir_def *data = nir_load_global(b, 1, 32, nir_iadd(b, cs_va, nir_u2u64(b, nir_imul_imm(b, cur_offset, 4))),
-                                      .access = ACCESS_NON_WRITEABLE);
+                                      .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
 
       dgc_cs_begin(cs);
       dgc_cs_emit(data);
@@ -2680,7 +2680,7 @@ dgc_emit_rt(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id)
    nir_def *dispatch_initiator_rt = nir_bcsel(b, is_wave32, nir_imm_int(b, dispatch_initiator | S_00B800_CS_W32_EN(1)),
                                               nir_imm_int(b, dispatch_initiator));
 
-   nir_def *dispatch_data = nir_load_global(b, 3, 32, launch_size_va, .access = ACCESS_NON_WRITEABLE);
+   nir_def *dispatch_data = nir_load_global(b, 3, 32, launch_size_va, .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    nir_def *width = nir_channel(b, dispatch_data, 0);
    nir_def *height = nir_channel(b, dispatch_data, 1);
    nir_def *depth = nir_channel(b, dispatch_data, 2);
@@ -2967,7 +2967,7 @@ build_dgc_prepare_shader(struct radv_device *dev, struct radv_indirect_command_l
 
    nir_push_if(&b, nir_ine_imm(&b, sequence_count_addr, 0));
    {
-      nir_def *cnt = nir_load_global(&b, 1, 32, load_param64(&b, sequence_count_addr), .access = ACCESS_NON_WRITEABLE);
+      nir_def *cnt = nir_load_global(&b, 1, 32, load_param64(&b, sequence_count_addr), .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
 
       /* Must clamp count against the API count explicitly.
        * The workgroup potentially contains more threads than maxSequencesCount from API,
