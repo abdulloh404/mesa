@@ -128,15 +128,23 @@ fill_task(struct rkt_ml_subgraph *subgraph,
    task->output_surface_stride = output_line_stride * task->output_height;
    task->output_surface_stride /= FEATURE_ATOMIC_SIZE;
 
-   if (task->input_channels_real == 1)
+   if (task->input_channels_real == 1) {
       task->input_data_entries = task->input_width * task->input_height;
-   else if (task->input_width == 40 && task->input_channels_real == 40)
-      task->input_data_entries = 40;
-   else
-      task->input_data_entries = DIV_ROUND_UP(
-         task->input_width * 2 *
-            DIV_ROUND_UP(task->input_channels_real, FEATURE_ATOMIC_SIZE),
-         8);
+   } else {
+      unsigned groups =
+         DIV_ROUND_UP(task->input_channels_real, FEATURE_ATOMIC_SIZE);
+      unsigned full_blocks = groups / 4;
+      unsigned tail_groups = groups % 4;
+      unsigned tail_entries;
+
+      if (tail_groups == 3)
+         tail_entries = task->input_width;
+      else
+         tail_entries = DIV_ROUND_UP(task->input_width * tail_groups, 4);
+
+      task->input_data_entries =
+         full_blocks * task->input_width + tail_entries;
+   }
 
    task->weights_width = operation->conv.weights_width;
    task->weights_height = operation->conv.weights_height;
