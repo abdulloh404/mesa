@@ -56,6 +56,15 @@
 
 static bool debug;
 
+/* Prevent pulling distant instructions forward, which can extend live
+ * ranges and increase register pressure across dependency chains.
+ */
+#define list_for_each_entry_in_local(type, pos, head, member, limit) \
+   list_for_each_entry(type, pos, head, member)                      \
+      if ((pos)->original_index > (limit))                           \
+         continue;                                                   \
+      else
+
 /**
  * Represents a node in the DDG for a NIR instruction.
  */
@@ -63,6 +72,7 @@ typedef struct {
    struct dag_node dag; /* must be first for our u_dynarray_foreach */
    nir_instr *instr;
    bool partially_evaluated_path;
+   unsigned original_index;
 
    /* Approximate estimate of the delay between starting this instruction and
     * its results being available.
@@ -81,6 +91,9 @@ typedef struct {
     * any stalls expected.
     */
    uint32_t ready_time;
+
+   /* Scheduled issue time, or UINT32_MAX if not scheduled yet. */
+   uint32_t scheduled_time;
 } nir_schedule_node;
 
 typedef struct {
@@ -108,6 +121,9 @@ typedef struct {
     * scheduled.
     */
    int pressure;
+
+   /* Largest original instruction index currently eligible in this block. */
+   unsigned locality_range;
 
    /* Options specified by the backend */
    const nir_schedule_options *options;
@@ -189,6 +205,262 @@ static int
 nir_schedule_src_pressure(nir_src *src)
 {
    return nir_schedule_def_pressure(src->ssa);
+}
+
+static void
+nir_schedule_mark_node_scheduled(nir_schedule_scoreboard *scoreboard,
+                                 nir_schedule_node *n);
+
+static bool nir_schedule_ssa_def_init_scoreboard(nir_def *def, void *state);
+
+/**
+ * Rewrite sources in other blocks to use a local copy of the producer,
+ * like copy propagation. The callback must allow recomputing the same value.
+ *
+ * The original definition dominates its uses. ALU inputs must be constant
+ * or already live at the use block's entry, so the copy can use them after
+ * the phis without extending their live ranges. Rewriting uses can then
+ * shorten the original result's live range across blocks.
+ *
+ * XXX: Can simplify this block remat?
+ */
+static bool
+nir_schedule_remat_blocks(nir_shader *shader,
+                          const nir_schedule_options *options)
+{
+   bool _progress = false;
+   nir_foreach_function_impl(impl, shader) {
+      bool progress = false;
+      nir_metadata_require(impl, nir_metadata_block_index |
+                                 nir_metadata_live_defs);
+      unsigned original_alloc = impl->ssa_alloc;
+
+      /* Process consumers before producers. */
+      nir_foreach_block_reverse(block, impl) {
+         nir_foreach_instr_reverse_safe(instr, block) {
+            if (!options->can_rematerialize_cb(
+                   instr, options->can_rematerialize_cb_data))
+               continue;
+
+            nir_def *def = nir_instr_def(instr);
+            struct hash_table *copies = _mesa_pointer_hash_table_create(NULL);
+            /* Reuse one copy for all uses in the same block. */
+            nir_foreach_use_including_if_safe(use, def) {
+               nir_block *use_block = nir_src_get_block(use);
+               if (use_block == block)
+                  continue;
+
+               if (instr->type == nir_instr_type_alu) {
+                  nir_alu_instr *alu = nir_instr_as_alu(instr);
+                  bool sources_live = true;
+                  for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++) {
+                     nir_src src = alu->src[i].src;
+                     if (!nir_src_is_const(src) &&
+                         (src.ssa->index >= original_alloc ||
+                          !u_sparse_bitset_test(&use_block->live_in, src.ssa->index)))
+                        sources_live = false;
+                  }
+
+                  if (!sources_live)
+                     continue;
+               }
+
+               struct hash_entry *entry = _mesa_hash_table_search(copies, use_block);
+               nir_instr *copy = entry ? entry->data : NULL;
+               if (!copy) {
+                  copy = nir_instr_clone(shader, instr);
+                  nir_instr_insert(nir_after_phis(use_block), copy);
+                  _mesa_hash_table_insert(copies, use_block, copy);
+               }
+
+               nir_src_rewrite(use, nir_instr_def(copy));
+               progress = true;
+            }
+            _mesa_hash_table_destroy(copies, NULL);
+            if (nir_def_is_unused(def)) {
+               nir_instr_remove(instr);
+               nir_instr_free(instr);
+               progress = true;
+            }
+         }
+      }
+      if (progress)
+         nir_progress(true, impl, nir_metadata_control_flow);
+
+      _progress |= progress;
+   }
+   return _progress;
+}
+
+static uint32_t
+nir_schedule_last_use_time(nir_schedule_scoreboard *scoreboard, nir_def *def)
+{
+   uint32_t end = 0;
+   nir_foreach_use(src, def) {
+      nir_schedule_node *node =
+         nir_schedule_get_node(scoreboard->instr_map, nir_src_use_instr(src));
+      if (node && node->scheduled_time != UINT32_MAX)
+         end = MAX2(end, node->scheduled_time);
+   }
+   return end;
+}
+
+typedef struct {
+   nir_schedule_scoreboard *scoreboard;
+   struct set *sources;
+   uint32_t start;
+   int pressure;
+   int64_t benefit;
+} nir_schedule_remat_cost;
+
+static bool
+nir_schedule_remat_src_cost(nir_src *src, void *data)
+{
+   nir_schedule_remat_cost *cost = data;
+   nir_schedule_scoreboard *scoreboard = cost->scoreboard;
+   if (_mesa_set_search(cost->sources, src->ssa))
+      return true;
+
+   _mesa_set_add(cost->sources, src->ssa);
+   nir_schedule_node *node =
+      nir_schedule_get_node(scoreboard->instr_map, nir_def_instr(src->ssa));
+
+   /* The input must be ready in the copy's slot. */
+   if (node && (node->scheduled_time == UINT32_MAX ||
+                (uint64_t)node->scheduled_time + node->delay > scoreboard->time))
+      return false;
+
+   /* XXX: An if use may be in a block we already passed.
+    * Check whether the input is still live here.
+    */
+   if (nir_schedule_scoreboard_get_src(scoreboard, src)->entries ||
+       nir_def_used_by_if(src->ssa))
+      return true;
+
+   uint32_t start = nir_schedule_last_use_time(scoreboard, src->ssa);
+   if (start < cost->start)
+      return false;
+
+   int pressure = nir_schedule_src_pressure(src);
+   cost->pressure -= pressure;
+   cost->benefit -= (int64_t)pressure * (scoreboard->time - start);
+   return cost->pressure >= 0;
+}
+
+static bool
+nir_schedule_add_remat_src(nir_src *src, void *data)
+{
+   nir_schedule_scoreboard *scoreboard = data;
+   struct set *uses = nir_schedule_scoreboard_get_src(scoreboard, src);
+   if (!uses->entries)
+      _mesa_set_remove_key(scoreboard->live_values, src->ssa);
+
+   _mesa_set_add(uses, nir_src_use_instr(src));
+   return true;
+}
+
+/* Use a predicted wait slot to shorten a result's live range without
+ * delaying the chosen instruction. Check input lifetimes before copying.
+ */
+static void
+nir_schedule_rematerialize(nir_schedule_scoreboard *scoreboard,
+                          nir_schedule_node *chosen)
+{
+   const nir_schedule_options *options = scoreboard->options;
+   uint32_t wait = chosen->ready_time > scoreboard->time ?
+                   chosen->ready_time - scoreboard->time : 0;
+   if (!wait || !options->can_rematerialize_cb)
+      return;
+
+   nir_def *best = NULL;
+   int64_t best_benefit = 0;
+   set_foreach(scoreboard->live_values, entry) {
+      nir_def *def = (nir_def *)entry->key;
+      nir_instr *instr = nir_def_instr(def);
+      nir_schedule_node *node =
+         nir_schedule_get_node(scoreboard->instr_map, instr);
+
+      if (!node || node->scheduled_time == UINT32_MAX)
+         continue;
+
+      if (!options->can_rematerialize_cb(
+             instr, options->can_rematerialize_cb_data))
+         continue;
+
+      if (instr->block != chosen->instr->block || nir_def_used_by_if(def))
+         continue;
+
+      if (MAX2(node->delay, 1) > wait)
+         continue;
+
+      struct set *uses = nir_schedule_scoreboard_get_reg(scoreboard, def);
+      if (!uses->entries)
+         continue;
+
+      bool local = true;
+      set_foreach(uses, use) {
+         nir_block *use_block = ((nir_instr *)use->key)->block;
+         if (use_block != instr->block)
+            local = false;
+      }
+
+      uint32_t start = nir_schedule_last_use_time(scoreboard, def);
+      if (!local || !start || start >= scoreboard->time)
+         continue;
+
+      nir_schedule_remat_cost cost = {
+         .scoreboard = scoreboard,
+         .sources = _mesa_pointer_set_create(NULL),
+         .start = start,
+         .pressure = nir_schedule_def_pressure(def),
+         .benefit = (int64_t)nir_schedule_def_pressure(def) *
+                    (scoreboard->time - start),
+      };
+
+      /* Keep estimated pressure from rising before the copy's slot. */
+      bool valid = nir_foreach_src(instr, nir_schedule_remat_src_cost, &cost);
+      _mesa_set_destroy(cost.sources, NULL);
+
+      if (valid && cost.benefit > best_benefit) {
+         best = def;
+         best_benefit = cost.benefit;
+      }
+   }
+   if (!best)
+      return;
+
+   nir_instr *copy = nir_instr_clone(scoreboard->shader, nir_def_instr(best));
+   nir_instr_def(copy)->divergent = best->divergent;
+   nir_instr_insert(nir_after_block(chosen->instr->block), copy);
+
+   nir_schedule_node *node = rzalloc(scoreboard->instr_map, nir_schedule_node);
+   node->instr = copy;
+   node->delay =
+      nir_schedule_get_node(scoreboard->instr_map, nir_def_instr(best))->delay;
+   node->ready_time = scoreboard->time;
+   node->scheduled_time = UINT32_MAX;
+   dag_init_node(scoreboard->dag, &node->dag);
+   _mesa_hash_table_insert(scoreboard->instr_map, copy, node);
+
+   struct set *uses = nir_schedule_scoreboard_get_reg(scoreboard, best);
+   nir_foreach_use_safe(src, best) {
+      nir_instr *use = nir_src_use_instr(src);
+      nir_schedule_node *user = nir_schedule_get_node(scoreboard->instr_map, use);
+      if (user->scheduled_time != UINT32_MAX)
+         continue;
+
+      _mesa_set_remove_key(uses, use);
+      nir_src_rewrite(src, nir_instr_def(copy));
+      dag_add_edge(&node->dag, &user->dag, 0);
+   }
+
+   assert(!uses->entries);
+   scoreboard->pressure -= nir_schedule_def_pressure(best);
+   nir_foreach_src(copy, nir_schedule_add_remat_src, scoreboard);
+   nir_foreach_def(copy, nir_schedule_ssa_def_init_scoreboard, scoreboard);
+   nir_schedule_mark_node_scheduled(scoreboard, node);
+   nir_progress(true, copy->block->impl, nir_metadata_control_flow |
+                                        nir_metadata_divergence);
 }
 
 /**
@@ -651,7 +923,8 @@ nir_schedule_choose_instruction_fallback(nir_schedule_scoreboard *scoreboard)
    /* Find the leader in the ready (shouldn't-stall) set with the mininum
     * cost.
     */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       if (scoreboard->time < n->ready_time)
          continue;
 
@@ -669,7 +942,8 @@ nir_schedule_choose_instruction_fallback(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Otherwise, choose the leader with the minimum cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       if (!chosen || chosen->max_delay > n->max_delay)
          chosen = n;
    }
@@ -697,7 +971,8 @@ nir_schedule_choose_instruction_csp(nir_schedule_scoreboard *scoreboard)
    /* Find the leader in the ready (shouldn't-stall) set with the maximum
     * cost.
     */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       if (scoreboard->time < n->ready_time)
          continue;
 
@@ -715,7 +990,8 @@ nir_schedule_choose_instruction_csp(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Otherwise, choose the leader with the maximum cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       if (!chosen || chosen->max_delay < n->max_delay)
          chosen = n;
    }
@@ -738,7 +1014,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
    nir_schedule_node *chosen = NULL;
 
    /* Find a ready inst with regs freed and pick the one with max cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       if (n->ready_time > scoreboard->time)
          continue;
 
@@ -759,7 +1036,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Find a leader with regs freed and pick the one with max cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       int regs_freed = nir_schedule_regs_freed(scoreboard, n);
 
       if (regs_freed > 0 && (!chosen || chosen->max_delay < n->max_delay)) {
@@ -777,7 +1055,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Find a partially evaluated path and try to finish it off */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       if (n->partially_evaluated_path &&
           (!chosen || chosen->max_delay < n->max_delay)) {
          chosen = n;
@@ -800,7 +1079,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
     *
     * XXX: Should this prioritize ready?
     */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       if (nir_schedule_regs_freed(scoreboard, n) != 0)
          continue;
 
@@ -818,7 +1098,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Pick the max delay of the remaining ready set. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       if (n->ready_time > scoreboard->time)
          continue;
       if (!chosen || chosen->max_delay < n->max_delay)
@@ -834,7 +1115,8 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Pick the max delay of the remaining leaders. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_local(nir_schedule_node, n, &scoreboard->dag->heads,
+                                dag.link, scoreboard->locality_range) {
       if (!chosen || chosen->max_delay < n->max_delay)
          chosen = n;
    }
@@ -1017,6 +1299,7 @@ static void
 nir_schedule_mark_node_scheduled(nir_schedule_scoreboard *scoreboard,
                                  nir_schedule_node *n)
 {
+   n->scheduled_time = MAX2(n->ready_time, scoreboard->time);
    if (!nir_schedule_mark_reg_intrin_scheduled(n->instr, scoreboard)) {
       nir_foreach_src(n->instr, nir_schedule_mark_src_scheduled, scoreboard);
       nir_foreach_def(n->instr, nir_schedule_mark_def_scheduled, scoreboard);
@@ -1046,7 +1329,16 @@ nir_schedule_mark_node_scheduled(nir_schedule_scoreboard *scoreboard,
 static void
 nir_schedule_instructions(nir_schedule_scoreboard *scoreboard, nir_block *block)
 {
+   unsigned range = scoreboard->options->locality_range;
+   scoreboard->locality_range = UINT32_MAX;
    while (!list_is_empty(&scoreboard->dag->heads)) {
+      if (range) {
+         unsigned first = UINT32_MAX;
+         list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link)
+            first = MIN2(first, n->original_index);
+         scoreboard->locality_range = first + MIN2(range, UINT32_MAX - first);
+      }
+
       if (debug) {
          fprintf(stderr, "current list:\n");
          dump_state(scoreboard);
@@ -1059,6 +1351,8 @@ nir_schedule_instructions(nir_schedule_scoreboard *scoreboard, nir_block *block)
          chosen = nir_schedule_choose_instruction_csp(scoreboard);
       else
          chosen = nir_schedule_choose_instruction_csr(scoreboard);
+
+      nir_schedule_rematerialize(scoreboard, chosen);
 
       /* Now that we've scheduled a new instruction, some of its children may
        * be promoted to the list of instructions ready to be scheduled.
@@ -1144,12 +1438,15 @@ nir_schedule_block(nir_schedule_scoreboard *scoreboard, nir_block *block)
 
    scoreboard->dag = dag_create(mem_ctx);
 
+   unsigned index = 0;
    nir_foreach_instr(instr, block) {
       nir_schedule_node *n =
          rzalloc(mem_ctx, nir_schedule_node);
 
+      n->original_index = index++;
       n->instr = instr;
       n->delay = nir_schedule_get_delay(scoreboard, instr);
+      n->scheduled_time = UINT32_MAX;
       dag_init_node(scoreboard->dag, &n->dag);
 
       _mesa_hash_table_insert(scoreboard->instr_map, instr, n);
@@ -1271,6 +1568,15 @@ bool
 nir_schedule(nir_shader *shader,
              const nir_schedule_options *options)
 {
+   if (options->can_rematerialize_cb &&
+       nir_schedule_remat_blocks(shader, options)) {
+      NIR_PASS(_, shader, nir_opt_shrink_vectors, true);
+      NIR_PASS(_, shader, nir_opt_constant_folding);
+      NIR_PASS(_, shader, nir_opt_copy_prop);
+      NIR_PASS(_, shader, nir_opt_dce);
+      nir_divergence_analysis(shader);
+   }
+
    nir_schedule_scoreboard *scoreboard = nir_schedule_get_scoreboard(shader,
                                                                      options);
 
