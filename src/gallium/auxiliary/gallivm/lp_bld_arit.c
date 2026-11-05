@@ -83,6 +83,45 @@
 
 
 /**
+ * Return the size for intrinsic input to be used as intr_size of
+ * lp_build_intrinsic_binary_anylength for LoongArch SIMD extensions.
+ * If it returns zero, the generic handling should be used.  This
+ * assumes when one input is NaN the other input is allowed as the
+ * output, i.e. nan_behavior cannot be
+ * GALLIVM_NAN_RETURN_NAN_FIRST_NONNAN.
+ */
+static unsigned
+lp_loongarch_fp_minmax_intr_size(const struct lp_type type)
+{
+   unsigned ret = 0;
+
+   if (!DETECT_ARCH_LOONGARCH64 || LLVM_VERSION_MAJOR < 18)
+      return 0;
+
+   /* generic handling is sufficient for integer */
+   if (!type.floating)
+      return 0;
+
+   if (type.length == 1)
+      ret = type.width;
+   else if (util_get_cpu_caps()->has_lasx &&
+            type.length * type.width > 128)
+      ret = 256;
+   else if (util_get_cpu_caps()->has_lsx)
+      ret = 128;
+
+   /* Vector llvm.{min,max}num only works since
+    * https://github.com/llvm/llvm-project/commit/32938ffc710b
+    * so rely on the generic code (compare-select) with earlier LLVM.
+    */
+   if (LLVM_VERSION_MAJOR < 22 && ret > 64)
+      return 0;
+
+   return ret;
+}
+
+
+/**
  * Generate min(a, b)
  * No checks for special case values of a or b = 1 or 0 are done.
  * NaN's are handled according to the behavior specified by the
@@ -96,6 +135,7 @@ lp_build_min_simple(struct lp_build_context *bld,
 {
    const struct lp_type type = bld->type;
    const char *intrinsic = NULL;
+   char intrinsic_buf[32];
    unsigned intr_size = 0;
    LLVMValueRef cond;
 
@@ -162,6 +202,16 @@ lp_build_min_simple(struct lp_build_context *bld,
          } else {
             intrinsic = "llvm.ppc.altivec.vminsw";
          }
+      }
+   } else if (nan_behavior != GALLIVM_NAN_RETURN_NAN_FIRST_NONNAN) {
+      intr_size = lp_loongarch_fp_minmax_intr_size(type);
+      if (intr_size != 0) {
+         LLVMTypeRef tp = bld->elem_type;
+         if (intr_size > 64)
+            tp = LLVMVectorType(tp, intr_size / type.width);
+         lp_format_intrinsic(intrinsic_buf, sizeof intrinsic_buf,
+                             "llvm.minnum", tp);
+         intrinsic = intrinsic_buf;
       }
    }
 
@@ -249,6 +299,7 @@ lp_build_max_simple(struct lp_build_context *bld,
 {
    const struct lp_type type = bld->type;
    const char *intrinsic = NULL;
+   char intrinsic_buf[32];
    unsigned intr_size = 0;
    LLVMValueRef cond;
 
@@ -316,6 +367,16 @@ lp_build_max_simple(struct lp_build_context *bld,
          intrinsic = "llvm.ppc.altivec.vmaxsw";
        }
      }
+   } else if (nan_behavior != GALLIVM_NAN_RETURN_NAN_FIRST_NONNAN) {
+      intr_size = lp_loongarch_fp_minmax_intr_size(type);
+      if (intr_size != 0) {
+         LLVMTypeRef tp = bld->elem_type;
+         if (intr_size > 64)
+            tp = LLVMVectorType(tp, intr_size / type.width);
+         lp_format_intrinsic(intrinsic_buf, sizeof intrinsic_buf,
+                             "llvm.maxnum", tp);
+         intrinsic = intrinsic_buf;
+      }
    }
 
    if (intrinsic) {
