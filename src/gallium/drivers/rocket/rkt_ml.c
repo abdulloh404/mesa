@@ -189,21 +189,21 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
    operation->stride = poperation->conv.stride_x;
 
    operation->input_index = poperation->input_tensors[0]->index;
-   operation->input_width = poperation->input_tensors[0]->dims[1];
-   operation->input_height = poperation->input_tensors[0]->dims[2];
+   operation->input_width = poperation->input_tensors[0]->dims[2];
+   operation->input_height = poperation->input_tensors[0]->dims[1];
    operation->input_channels = poperation->input_tensors[0]->dims[3];
    operation->input_zero_point = poperation->input_tensors[0]->zero_point;
    operation->input_scale = poperation->input_tensors[0]->scale;
 
    operation->output_index = poperation->output_tensors[0]->index;
-   operation->output_width = poperation->output_tensors[0]->dims[1];
-   operation->output_height = poperation->output_tensors[0]->dims[2];
+   operation->output_width = poperation->output_tensors[0]->dims[2];
+   operation->output_height = poperation->output_tensors[0]->dims[1];
    operation->output_channels = poperation->output_tensors[0]->dims[3];
    operation->output_zero_point = poperation->output_tensors[0]->zero_point;
    operation->output_scale = poperation->output_tensors[0]->scale;
 
-   operation->weights_width = poperation->conv.weight_tensor->dims[1];
-   operation->weights_height = poperation->conv.weight_tensor->dims[2];
+   operation->weights_width = poperation->conv.weight_tensor->dims[2];
+   operation->weights_height = poperation->conv.weight_tensor->dims[1];
    operation->weights_zero_point = poperation->conv.weight_tensor->zero_point;
    operation->weights_scale = poperation->conv.weight_tensor->scale;
 
@@ -272,12 +272,12 @@ input_fits(const struct pipe_ml_operation *poperation)
 {
    struct rkt_operation operation = {
       .depthwise = rkt_is_depthwise(poperation),
-      .input_width = poperation->input_tensors[0]->dims[1],
-      .input_height = poperation->input_tensors[0]->dims[2],
+      .input_width = poperation->input_tensors[0]->dims[2],
+      .input_height = poperation->input_tensors[0]->dims[1],
       .input_channels = poperation->input_tensors[0]->dims[3],
       .output_channels = poperation->output_tensors[0]->dims[3],
-      .weights_width = poperation->conv.weight_tensor->dims[1],
-      .weights_height = poperation->conv.weight_tensor->dims[2],
+      .weights_width = poperation->conv.weight_tensor->dims[2],
+      .weights_height = poperation->conv.weight_tensor->dims[1],
    };
 
    return rkt_task_input_fits(&operation);
@@ -533,7 +533,7 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
          unsigned input_height = operation->input_height;
          unsigned zero_point = operation->input_zero_point;
          struct pipe_transfer *transfer_out;
-         uint8_t(*input_in)[input_height][input_channels] = inputs[i];
+         uint8_t(*input_in)[input_width][input_channels] = inputs[i];
          uint8_t *map = pipe_buffer_map(pcontext, &input_tensor->base,
                                         PIPE_MAP_WRITE, &transfer_out);
 
@@ -547,10 +547,10 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
           */
          if (input_channels == 1) {
             unsigned n = 0;
-            for (int x = 0; x < input_width; x++) {
-               for (int y = 0; y < MAX2(input_height, FEATURE_ATOMIC_SIZE); y++) {
-                  if (y < input_height)
-                     map[n++] = input_in[x][y][0];
+            for (int y = 0; y < input_height; y++) {
+               for (int x = 0; x < MAX2(input_width, FEATURE_ATOMIC_SIZE); x++) {
+                  if (x < input_width)
+                     map[n++] = input_in[y][x][0];
                   else
                      map[n++] = zero_point;
                }
@@ -559,12 +559,12 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
             unsigned n = 0;
             for (int u = 0; u < DIV_ROUND_UP(input_channels, FEATURE_ATOMIC_SIZE);
                  u++) {
-               for (int x = 0; x < input_width; x++) {
-                  for (int y = 0; y < input_height; y++) {
+               for (int y = 0; y < input_height; y++) {
+                  for (int x = 0; x < input_width; x++) {
                      for (int c = 0; c < FEATURE_ATOMIC_SIZE; c++) {
                         unsigned input_channel = c + u * FEATURE_ATOMIC_SIZE;
                         if (input_channel < input_channels)
-                           map[n++] = input_in[x][y][input_channel] - 0x80;
+                           map[n++] = input_in[y][x][input_channel] - 0x80;
                         else
                            map[n++] = zero_point - 0x80;
                      }
@@ -707,8 +707,8 @@ rkt_ml_subgraph_read_outputs(struct pipe_context *pcontext,
          rkt_dump_buffer(raw_output, "output", 0, 0, 0, output_tensor->bo_size);
 
       for (int oc = 0; oc < operation->output_channels; oc++) {
-         for (int x = 0; x < operation->output_width; x++) {
-            for (int y = 0; y < operation->output_height; y++) {
+         for (int y = 0; y < operation->output_height; y++) {
+            for (int x = 0; x < operation->output_width; x++) {
                unsigned c = oc % FEATURE_ATOMIC_SIZE;
                unsigned g = oc / FEATURE_ATOMIC_SIZE;
                output_out[y][x][oc] = output_in[g][y][x][c] + 0x80;
