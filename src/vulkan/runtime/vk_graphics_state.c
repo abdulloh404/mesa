@@ -864,21 +864,36 @@ vk_stencil_test_face_state_init(struct vk_stencil_test_face_state *face,
 static void
 vk_depth_stencil_state_init(struct vk_depth_stencil_state *ds,
                             const BITSET_WORD *dynamic,
-                            const VkPipelineDepthStencilStateCreateInfo *ds_info)
+                            const VkPipelineDepthStencilStateCreateInfo *ds_info,
+                            struct vk_render_pass_state *rp)
 {
    *ds = (struct vk_depth_stencil_state) {
       .stencil.write_enable = true,
    };
-   if (!ds_info)
+
+   /* With VK_EXT_dynamic_rendering_unused_attachments, we may have a
+    * render pass with depth/stencil attachments and a pipeline that does
+    * not use them. Infer their corresponding tests to be disabled if that's
+    * the case.
+    */
+   bool has_depth = true;
+   bool has_stencil = true;
+   if (vk_render_pass_state_has_attachment_info(rp)) {
+      has_depth = rp->attachments & MESA_VK_RP_ATTACHMENT_DEPTH_BIT;
+      has_stencil = rp->attachments & MESA_VK_RP_ATTACHMENT_STENCIL_BIT;
+   }
+
+   /* No ds_info or no attachments at all means we ignore the whole thing. */
+   if (!ds_info || !(has_depth || has_stencil))
       return;
 
-   ds->depth.test_enable = ds_info->depthTestEnable;
+   ds->depth.test_enable = ds_info->depthTestEnable && has_depth;
    ds->depth.write_enable = ds_info->depthWriteEnable;
    ds->depth.compare_op = ds_info->depthCompareOp;
    ds->depth.bounds_test.enable = ds_info->depthBoundsTestEnable;
    ds->depth.bounds_test.min = ds_info->minDepthBounds;
    ds->depth.bounds_test.max = ds_info->maxDepthBounds;
-   ds->stencil.test_enable = ds_info->stencilTestEnable;
+   ds->stencil.test_enable = ds_info->stencilTestEnable && has_stencil;
    vk_stencil_test_face_state_init(&ds->stencil.front, &ds_info->front);
    vk_stencil_test_face_state_init(&ds->stencil.back, &ds_info->back);
 }
@@ -1700,8 +1715,15 @@ vk_graphics_pipeline_state_fill(const struct vk_device *device,
       if (info->pMultisampleState != NULL)
          needs |= MESA_VK_GRAPHICS_STATE_MULTISAMPLE_BIT;
 
-      /* Always need D/S state due to VK_EXT_dynamic_rendering_unused_attachments */
-      needs |= MESA_VK_GRAPHICS_STATE_DEPTH_STENCIL_BIT;
+      /* If there's a a pDepthStencilState, add the bit to needs. If the
+       * pipeline declared every bit to be dynamic, it will be filtered out
+       * later in this function anyway.
+       * We may need to ignore it if the pipeline does not use any depth or
+       * stencil attachments, but that will be handled in
+       * vk_depth_stencil_state_init().
+       */
+      if (info->pDepthStencilState != NULL)
+         needs |= MESA_VK_GRAPHICS_STATE_DEPTH_STENCIL_BIT;
 
       needs |= MESA_VK_GRAPHICS_STATE_INPUT_ATTACHMENT_MAP_BIT;
    }
@@ -1847,29 +1869,6 @@ vk_graphics_pipeline_state_fill(const struct vk_device *device,
    const VkRenderingAttachmentLocationInfoKHR *cal_info =
       vk_find_struct_const(info->pNext, RENDERING_ATTACHMENT_LOCATION_INFO_KHR);
 
-   VkPipelineDepthStencilStateCreateInfo custom_ds_info;
-   /* With VK_EXT_dynamic_rendering_unused_attachments, we must explicitly
-    * disable depth and stencil if pDepthStencilState may not be a valid
-    * pointer. Dynamic renderpasses are allowed to have depth/stencil
-    * attachments even when the pipeline have them as VK_FORMAT_UNDEFINED,
-    * in which case pDepthStencilState may not be a valid pointer and we
-    * cannot access it even if depth/stencil state is statically specified
-    * by the pipeline.
-    */
-   if ((needs & MESA_VK_GRAPHICS_STATE_DEPTH_STENCIL_BIT) &&
-       vk_render_pass_state_has_attachment_info(&rp)) {
-      bool has_depth = rp.attachments & MESA_VK_RP_ATTACHMENT_DEPTH_BIT;
-      bool has_stencil = rp.attachments & MESA_VK_RP_ATTACHMENT_STENCIL_BIT;
-
-      if (!has_depth && !has_stencil) {
-         custom_ds_info = (VkPipelineDepthStencilStateCreateInfo){
-            .depthTestEnable = false,
-            .stencilTestEnable = false,
-         };
-         ds_info = &custom_ds_info;
-      }
-   }
-
    /*
     * Finally, fill out all the states
     */
@@ -1883,6 +1882,7 @@ vk_graphics_pipeline_state_fill(const struct vk_device *device,
    /* render pass state is special and we just copy it */
 #define vk_render_pass_state_init(s, d, i) *s = rp
 #define vk_multiview_state_init(s, d, i) vk_multiview_state_init(s, state->mv, driver_mv, info)
+#define vk_depth_stencil_state_init(s, d, i) vk_depth_stencil_state_init(s, d, i, &rp)
 
    FOREACH_STATE_GROUP(INIT_STATE_IF_NEEDED)
 
