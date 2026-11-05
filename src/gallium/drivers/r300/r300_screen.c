@@ -143,6 +143,7 @@ static const nir_shader_compiler_options r500_vs_compiler_options = {
 
 static const nir_shader_compiler_options r500_fs_compiler_options = {
    COMMON_NIR_OPTIONS,
+   .io_options = nir_io_compaction_preserves_fs_input_vectors,
    .lower_fpow = true, /* POW is only in the VS */
    .has_fused_comp_and_csel = true,
 
@@ -171,6 +172,8 @@ static const nir_shader_compiler_options r400_vs_compiler_options = {
 
 static const nir_shader_compiler_options r300_fs_compiler_options = {
    COMMON_NIR_OPTIONS,
+   .io_options = nir_io_compaction_preserves_fs_input_vectors |
+                 nir_io_compaction_aligns_texture_sources,
    .lower_fpow = true, /* POW is only in the VS */
    .lower_sincos = true,
    .has_fused_comp_and_csel = true,
