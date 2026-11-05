@@ -74,6 +74,39 @@ tu_device_get_build_id(blake3_hasher *ctx)
 #endif
 }
 
+/* Driconf <device> matches the kernel with kernel_driver="kgsl|msm|virtio",
+ * the GPU generation with device_version_regexp="^8$", and the GPU with
+ * device="0x44050a31", the low 32 bits of the chip_id without the fuse id.
+ */
+static void
+tu_init_dri_options(struct tu_physical_device *device)
+{
+   struct tu_instance *instance = device->instance;
+
+   char chip_id[11];
+   snprintf(chip_id, sizeof(chip_id), "0x%08x",
+            (uint32_t) device->dev_id.chip_id);
+
+   driConfigFileParseParams params = {
+      .driverName = "turnip",
+      .kernelDriverName = instance->knl->name,
+      .deviceName = chip_id,
+      .deviceVersion = fd_dev_gen(&device->dev_id),
+      .applicationName = instance->vk.app_info.app_name,
+      .applicationVersion = instance->vk.app_info.app_version,
+      .engineName = instance->vk.app_info.engine_name,
+      .engineVersion = instance->vk.app_info.engine_version,
+      .logNonDefaultOptions = TU_DEBUG(STARTUP),
+   };
+
+   turnip_parse_dri_options(&device->drirc, &params);
+
+   if (TU_DEBUG(NO_CONCURRENT_BINNING))
+      device->drirc.perf.allow_concurrent_binning = false;
+   if (TU_DEBUG(FORCE_CONCURRENT_BINNING))
+      device->drirc.perf.allow_concurrent_binning = true;
+}
+
 static void
 tu_physical_device_compiler_options_init(struct tu_physical_device *device,
                                          struct tu_instance *instance)
@@ -83,17 +116,17 @@ tu_physical_device_compiler_options_init(struct tu_physical_device *device,
       if (device->info->props.max_texel_buffer_range_elements < TU_D3D12_MAX_TEXEL_BUFFER_ELEMENTS) {
          assert(fd_dev_gen(&device->dev_id) == 7);
          device->compiler_options.enable_texel_buffer_emulation =
-            instance->drirc.misc.enable_texel_buffer_emulation;
+            TU_DRIRC(device, misc.enable_texel_buffer_emulation);
       }
       if (device->info->props.max_storage_buffer_range_bytes < TU_D3D12_MAX_STORAGE_BUFFER_RANGE_BYTES) {
          assert(fd_dev_gen(&device->dev_id) == 7);
          device->compiler_options.enable_ssbo_emulation =
-            instance->drirc.misc.enable_ssbo_emulation;
+            TU_DRIRC(device, misc.enable_ssbo_emulation);
       }
    }
 
    device->compiler_options.allow_oob_indirect_ubo_loads =
-      device->instance->drirc.misc.allow_oob_indirect_ubo_loads;
+      TU_DRIRC(device, misc.allow_oob_indirect_ubo_loads);
 
    /* Note: IR3_SHADER_DEBUG also affects compilation, but it's not
     * initialized until after compiler creation so we have to add it to the
@@ -419,7 +452,7 @@ get_device_extensions(const struct tu_physical_device *device,
       .ARM_rasterization_order_attachment_access = true,
       .GOOGLE_decorate_string = true,
 #ifdef TU_USE_WSI_PLATFORM
-      .GOOGLE_display_timing = wsi_instance_supports_google_display_timing(&device->instance->vk, &device->instance->drirc.options),
+      .GOOGLE_display_timing = wsi_instance_supports_google_display_timing(&device->instance->vk, &TU_DRIRC(device, options)),
 #endif
       .GOOGLE_hlsl_functionality1 = true,
       .GOOGLE_user_type = true,
@@ -1049,7 +1082,7 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
     * get people confused, but vkd3d-proton cannot emulate it itself so we
     * have to allow it to use our emulation.
     */
-   p->shaderDenormPreserveFloat32 = pdevice->instance->drirc.misc.enable_softfloat32;
+   p->shaderDenormPreserveFloat32 = TU_DRIRC(pdevice, misc.enable_softfloat32);
 
    p->shaderRoundingModeRTEFloat32           = true;
    p->shaderRoundingModeRTZFloat32           = false;
@@ -1322,8 +1355,8 @@ tu_get_properties(struct tu_physical_device *pdevice,
       ((pdevice->info->chip >= 7) ? TU_API_VERSION :
          VK_MAKE_VERSION(1, 3, VK_HEADER_VERSION));
    props->driverVersion = vk_get_driver_version();
-   props->vendorID = pdevice->instance->drirc.debug.force_vk_vendor != 0 ?
-                     pdevice->instance->drirc.debug.force_vk_vendor : 0x5143;
+   props->vendorID = TU_DRIRC(pdevice, debug.force_vk_vendor) != 0 ?
+                     TU_DRIRC(pdevice, debug.force_vk_vendor) : 0x5143;
    props->deviceID = pdevice->dev_id.chip_id;
    props->deviceType = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
 
@@ -1339,8 +1372,8 @@ tu_get_properties(struct tu_physical_device *pdevice,
    props->sparseResidencyNonResidentStrict = true;
 
    snprintf(props->deviceName, sizeof(props->deviceName), "%s",
-            (strlen(pdevice->instance->drirc.debug.force_vk_devicename) > 0) ?
-            pdevice->instance->drirc.debug.force_vk_devicename : pdevice->name);
+            (strlen(TU_DRIRC(pdevice, debug.force_vk_devicename)) > 0) ?
+            TU_DRIRC(pdevice, debug.force_vk_devicename) : pdevice->name);
    memcpy(props->pipelineCacheUUID, pdevice->cache_uuid, VK_UUID_SIZE);
 
    tu_get_physical_device_properties_1_1(pdevice, props);
@@ -1516,7 +1549,7 @@ tu_get_properties(struct tu_physical_device *pdevice,
    props->earlyFragmentMultisampleCoverageAfterSampleCounting = true;
    props->earlyFragmentSampleMaskTestBeforeSampleCounting = true;
    props->depthStencilSwizzleOneSupport =
-      pdevice->info->props.has_z24uint_s8uint && pdevice->instance->drirc.misc.enable_d24s8_border_color_workaround;
+      pdevice->info->props.has_z24uint_s8uint && TU_DRIRC(pdevice, misc.enable_d24s8_border_color_workaround);
    props->polygonModePointSize = true;
    props->nonStrictWideLinesUseParallelogram = false;
    props->nonStrictSinglePixelWideLinesUseParallelogram = false;
@@ -1741,6 +1774,8 @@ tu_physical_device_init(struct tu_physical_device *device,
                                "device name alloc fail");
    }
 
+   tu_init_dri_options(device);
+
    switch (fd_dev_gen(&device->dev_id)) {
    case 6:
    case 7:
@@ -1753,7 +1788,7 @@ tu_physical_device_init(struct tu_physical_device *device,
                                      &device->config_gmem,
                                      &device->config_sysmem);
 
-      if (!instance->drirc.misc.dont_reserve_descriptor_set) {
+      if (!TU_DRIRC(device, misc.dont_reserve_descriptor_set)) {
          device->usable_sets = device->reserved_set_idx = device->info->props.max_sets - 1;
       } else {
          device->usable_sets = device->info->props.max_sets;
@@ -1775,7 +1810,7 @@ tu_physical_device_init(struct tu_physical_device *device,
       goto fail_free_name;
    }
 
-   device->expose_double_threadsize = info.props.supports_double_threadsize && !instance->drirc.misc.restrict_subgroup_size_64;
+   device->expose_double_threadsize = info.props.supports_double_threadsize && !TU_DRIRC(device, misc.restrict_subgroup_size_64);
 
    device->level1_dcache_size = util_cache_granularity();
    device->has_cached_non_coherent_memory =
@@ -1795,7 +1830,7 @@ tu_physical_device_init(struct tu_physical_device *device,
          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
          VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
 
-      if (instance->drirc.misc.override_uncached_as_cache_coherent) {
+      if (TU_DRIRC(device, misc.override_uncached_as_cache_coherent)) {
           /* Retain this memory type index to override later. */
           device->preferred_uncached_as_cached_index = device->memory.type_count;
       }
@@ -1815,7 +1850,7 @@ tu_physical_device_init(struct tu_physical_device *device,
     * types are HOST_VISIBLE. However, certain apps may unconditionally
     * expect us having non-HOST_VISIBLE memory.
     */
-   if (instance->drirc.misc.expose_device_local_only_memory_type) {
+   if (TU_DRIRC(device, misc.expose_device_local_only_memory_type)) {
       device->memory.types[device->memory.type_count] =
          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
       device->memory.type_count++;
@@ -1881,7 +1916,7 @@ tu_physical_device_init(struct tu_physical_device *device,
    }
 
    device->emulate_second_queue = -1;
-   if (instance->drirc.misc.emulate_second_queue) {
+   if (TU_DRIRC(device, misc.emulate_second_queue)) {
       for (unsigned i = 0; i < device->num_queue_families; i++) {
          if (device->queue_families[i].properties->queueFlags &
              VK_QUEUE_GRAPHICS_BIT) {
@@ -1915,6 +1950,8 @@ tu_physical_device_init(struct tu_physical_device *device,
    return VK_SUCCESS;
 
 fail_free_name:
+   driDestroyOptionCache(&device->drirc.options);
+   driDestroyOptionInfo(&device->drirc.available_options);
    vk_free(&instance->vk.alloc, const_cast<char *>(device->name));
    return result;
 }
@@ -1934,6 +1971,8 @@ tu_physical_device_finish(struct tu_physical_device *device)
       close(device->kgsl_dma_fd);
 
    disk_cache_destroy(device->vk.disk_cache);
+   driDestroyOptionCache(&device->drirc.options);
+   driDestroyOptionInfo(&device->drirc.available_options);
    vk_free(&device->instance->vk.alloc, const_cast<char *>(device->name));
 
    vk_physical_device_finish(&device->vk);
@@ -1944,26 +1983,6 @@ tu_destroy_physical_device(struct vk_physical_device *device)
 {
    tu_physical_device_finish(reinterpret_cast<struct tu_physical_device *>(device));
    vk_free(&device->instance->alloc, device);
-}
-
-static void
-tu_init_dri_options(struct tu_instance *instance)
-{
-   driConfigFileParseParams params = {
-      .driverName = "turnip",
-      .applicationName = instance->vk.app_info.app_name,
-      .applicationVersion = instance->vk.app_info.app_version,
-      .engineName = instance->vk.app_info.engine_name,
-      .engineVersion = instance->vk.app_info.engine_version,
-      .logNonDefaultOptions = TU_DEBUG(STARTUP),
-   };
-
-   turnip_parse_dri_options(&instance->drirc, &params);
-
-   if (TU_DEBUG(NO_CONCURRENT_BINNING))
-      instance->drirc.perf.allow_concurrent_binning = false;
-   if (TU_DEBUG(FORCE_CONCURRENT_BINNING))
-      instance->drirc.perf.allow_concurrent_binning = true;
 }
 
 static uint32_t instance_count = 0;
@@ -2015,8 +2034,6 @@ tu_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
 
    VG(VALGRIND_CREATE_MEMPOOL(instance, 0, false));
 
-   tu_init_dri_options(instance);
-
    *pInstance = tu_instance_to_handle(instance);
 
 #ifdef HAVE_PERFETTO
@@ -2038,9 +2055,6 @@ tu_DestroyInstance(VkInstance _instance,
       return;
 
    VG(VALGRIND_DESTROY_MEMPOOL(instance));
-
-   driDestroyOptionCache(&instance->drirc.options);
-   driDestroyOptionInfo(&instance->drirc.available_options);
 
    vk_instance_finish(&instance->vk);
    vk_free(&instance->vk.alloc, instance);
@@ -2134,7 +2148,7 @@ tu_GetPhysicalDeviceQueueFamilyProperties2(
 uint64_t
 tu_get_system_heap_size(struct tu_physical_device *physical_device)
 {
-   float *percent = &physical_device->instance->drirc.misc.heap_memory_percent;
+   float *percent = &physical_device->drirc.misc.heap_memory_percent;
 
    uint64_t available_ram = os_get_gpu_heap_size(*percent, percent);
    assert(available_ram);
@@ -3243,7 +3257,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    device->use_z24uint_s8uint =
       physical_device->info->props.has_z24uint_s8uint &&
       (!border_color_without_format ||
-       !physical_device->instance->drirc.misc.enable_d24s8_border_color_workaround);
+       !TU_DRIRC(physical_device, misc.enable_d24s8_border_color_workaround));
    device->use_lrz = !TU_DEBUG_START(NOLRZ);
 
    tu_gpu_tracepoint_config_variable();
