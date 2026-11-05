@@ -28,7 +28,7 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
    uint8_t *weights_out;
 
    input_channels =
-      align(MAX2(input_channels, FEATURE_ATOMIC_SIZE), FEATURE_ATOMIC_SIZE);
+      rkt_weight_channels_padded(input_channels, rkt_is_depthwise(poperation));
 
    output_channels = align(output_channels, 2);
    if (rkt_is_depthwise(poperation))
@@ -67,7 +67,7 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
                      if (oc >= output_channels_real)
                         weights_out[n++] = 0x0;
                      else if (ic >= input_channels_real) {
-                        if (ic2 < 16 || (input_channels_real % 32) > 16)
+                        if (ic < input_channels)
                            weights_out[n++] =
                               zero_point - 0x80; /* TODO: Why is the blob converting to
                                                     signed? It should be unsigned. */

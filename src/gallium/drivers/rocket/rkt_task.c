@@ -39,9 +39,11 @@ static unsigned
 calc_weights_banks(struct rkt_operation *operation)
 {
    unsigned bpe = sizeof(uint8_t);
+   unsigned weight_channels =
+      rkt_weight_channels_padded(operation->input.channels,
+                                 operation->conv.depthwise);
    unsigned bytes = operation->conv.weights_width *
-                    operation->conv.weights_height *
-                    operation->input.channels * bpe;
+                    operation->conv.weights_height * weight_channels * bpe;
    unsigned entries;
    unsigned banks;
 
