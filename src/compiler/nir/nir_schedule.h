@@ -84,6 +84,11 @@ typedef struct nir_schedule_options {
    /* Maximum original-index lookahead; zero keeps unrestricted scheduling. */
    unsigned locality_range;
 
+   /* Null disable rematerialize the instruction. */
+   bool (*can_rematerialize_cb)(nir_instr *instr, void *user_data);
+
+   void *can_rematerialize_cb_data;
+
 } nir_schedule_options;
 
 bool nir_schedule(nir_shader *shader, const nir_schedule_options *options);
