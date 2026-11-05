@@ -4733,6 +4733,24 @@ visit_load_global(struct lp_build_nir_soa_context *bld,
    res_bld = get_int_bld(bld, true, instr->def.bit_size, lp_value_is_divergent(addr));
 
    if (!lp_value_is_divergent(addr)) {
+      /* gallivm executes code with an empty exec mask rather than skipping
+       * it, so a uniform address here may be garbage (e.g. a null pointer
+       * guarded by an if). If no invocation is active, read from the zero
+       * buffer instead.
+       */
+      if (!mask_vec_is_nz(bld)) {
+         LLVMValueRef exec_mask = mask_vec_with_helpers(bld);
+         LLVMValueRef bitmask = LLVMBuildICmp(builder, LLVMIntNE, exec_mask,
+                                              bld->uint_bld.zero, "");
+         bitmask = LLVMBuildBitCast(builder, bitmask,
+                                    LLVMIntTypeInContext(gallivm->context, bld->uint_bld.type.length), "");
+         LLVMValueRef any_active = LLVMBuildICmp(builder, LLVMIntNE, bitmask,
+                                                 LLVMConstNull(LLVMTypeOf(bitmask)), "any_active");
+         LLVMValueRef zero_addr = LLVMBuildPtrToInt(builder, bld->zero_buffer_ptr,
+                                                    LLVMTypeOf(addr), "");
+         addr = LLVMBuildSelect(builder, any_active, addr, zero_addr, "");
+      }
+
       addr = global_addr_to_ptr(gallivm, addr, instr->def.bit_size);
 
       for (unsigned c = 0; c < instr->def.num_components; c++) {
@@ -6112,7 +6130,7 @@ void lp_build_nir_soa_func(struct gallivm_state *gallivm,
 
    bld.null_qword_ptr = lp_build_alloca(gallivm, bld.uint64_bld.elem_type, "null_qword_ptr");
    bld.noop_store_ptr = lp_build_alloca_undef(gallivm, bld.uint64_bld.elem_type, "noop_store_ptr");
-   bld.zero_buffer_ptr = lp_build_alloca(gallivm, LLVMArrayType(bld.uint64_bld.elem_type, 2), "zero_buffer_ptr");
+   bld.zero_buffer_ptr = lp_build_alloca(gallivm, LLVMArrayType(bld.uint64_bld.elem_type, NIR_MAX_VEC_COMPONENTS), "zero_buffer_ptr");
 
    emit_prologue(&bld);
 
