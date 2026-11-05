@@ -13,8 +13,8 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
                  const struct pipe_ml_operation *poperation)
 {
    struct pipe_context *pcontext = subgraph->context;
-   unsigned weights_width = poperation->conv.weight_tensor->dims[1];
-   unsigned weights_height = poperation->conv.weight_tensor->dims[2];
+   unsigned weights_width = poperation->conv.weight_tensor->dims[2];
+   unsigned weights_height = poperation->conv.weight_tensor->dims[1];
    unsigned input_channels = poperation->input_tensors[0]->dims[3];
    unsigned input_channels_real = poperation->input_tensors[0]->dims[3];
    unsigned output_channels = poperation->output_tensors[0]->dims[3];
@@ -23,7 +23,7 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
    uint8_t zero_point = poperation->conv.weight_tensor->zero_point;
    struct pipe_transfer *transfer_out;
    void *map = poperation->conv.weight_tensor->data;
-   uint8_t(*weights_in)[weights_width][weights_height][input_channels] = map;
+   uint8_t(*weights_in)[weights_height][weights_width][input_channels] = map;
    struct pipe_resource *rsc;
    uint8_t *weights_out;
 
@@ -53,8 +53,8 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
    for (int oc1 = 0; oc1 < DIV_ROUND_UP(output_channels, WEIGHT_ATOMIC_SIZE);
         oc1++) {
       for (int ic1 = 0; ic1 < input_channels_1; ic1++) {
-         for (int x = 0; x < weights_width; x++) {
-            for (int y = 0; y < weights_height; y++) {
+         for (int y = 0; y < weights_height; y++) {
+            for (int x = 0; x < weights_width; x++) {
                for (int oc2 = 0; oc2 < MIN2(output_channels, WEIGHT_ATOMIC_SIZE);
                     oc2++) {
                   for (int ic2 = 0; ic2 < input_channels_2; ic2++) {
@@ -72,7 +72,7 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
                               zero_point - 0x80; /* TODO: Why is the blob converting to
                                                     signed? It should be unsigned. */
                      } else
-                        weights_out[n++] = weights_in[oc][x][y][ic] -
+                        weights_out[n++] = weights_in[oc][y][x][ic] -
                                            0x80; /* TODO: Why is the blob converting to
                                                     signed? It should be unsigned. */
                   }
@@ -99,24 +99,24 @@ calculate_bias_correction(struct rkt_ml_subgraph *subgraph,
 {
    unsigned input_channels = poperation->input_tensors[0]->dims[3];
    unsigned input_zero_point = poperation->input_tensors[0]->zero_point;
-   unsigned weights_width = poperation->conv.weight_tensor->dims[1];
-   unsigned weights_height = poperation->conv.weight_tensor->dims[2];
+   unsigned weights_width = poperation->conv.weight_tensor->dims[2];
+   unsigned weights_height = poperation->conv.weight_tensor->dims[1];
    unsigned weight_zero_point = poperation->conv.weight_tensor->zero_point;
-   uint8_t(*weights)[weights_width][weights_height][input_channels] = map;
+   uint8_t(*weights)[weights_height][weights_width][input_channels] = map;
 
    int32_t correction = 0;
    if (rkt_is_depthwise(poperation)) {
-      for (unsigned x = 0; x < weights_width; x++) {
-         for (unsigned y = 0; y < weights_height; y++) {
-            correction += (weights[0][x][y][oc] - weight_zero_point) *
+      for (unsigned y = 0; y < weights_height; y++) {
+         for (unsigned x = 0; x < weights_width; x++) {
+            correction += (weights[0][y][x][oc] - weight_zero_point) *
                           (input_zero_point - 0x80);
          }
       }
    } else {
-      for (unsigned x = 0; x < weights_width; x++) {
-         for (unsigned y = 0; y < weights_height; y++) {
+      for (unsigned y = 0; y < weights_height; y++) {
+         for (unsigned x = 0; x < weights_width; x++) {
             for (unsigned ic = 0; ic < input_channels; ic++) {
-               correction += (weights[oc][x][y][ic] - weight_zero_point) *
+               correction += (weights[oc][y][x][ic] - weight_zero_point) *
                              (input_zero_point - 0x80);
             }
          }

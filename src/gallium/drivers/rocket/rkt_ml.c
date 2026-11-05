@@ -395,7 +395,7 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
          unsigned input_height = tensor_map->height;
          unsigned zero_point = tensor_map->zero_point;
          struct pipe_transfer *transfer_out;
-         uint8_t(*input_in)[input_height][input_channels] = inputs[i];
+         uint8_t(*input_in)[input_width][input_channels] = inputs[i];
          uint8_t *map = pipe_buffer_map(pcontext, &input_tensor->base,
                                         PIPE_MAP_WRITE, &transfer_out);
 
@@ -411,10 +411,10 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
              operation->type == RKT_OPERATION_TYPE_CONVOLUTION &&
              tensor_map == &operation->input) {
             unsigned n = 0;
-            for (int x = 0; x < input_width; x++) {
-               for (int y = 0; y < MAX2(input_height, FEATURE_ATOMIC_SIZE); y++) {
-                  if (y < input_height)
-                     map[n++] = input_in[x][y][0];
+            for (int y = 0; y < input_height; y++) {
+               for (int x = 0; x < MAX2(input_width, FEATURE_ATOMIC_SIZE); x++) {
+                  if (x < input_width)
+                     map[n++] = input_in[y][x][0];
                   else
                      map[n++] = zero_point;
                }
@@ -423,12 +423,12 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
             unsigned n = 0;
             for (int u = 0; u < DIV_ROUND_UP(input_channels, FEATURE_ATOMIC_SIZE);
                  u++) {
-               for (int x = 0; x < input_width; x++) {
-                  for (int y = 0; y < input_height; y++) {
+               for (int y = 0; y < input_height; y++) {
+                  for (int x = 0; x < input_width; x++) {
                      for (int c = 0; c < FEATURE_ATOMIC_SIZE; c++) {
                         unsigned input_channel = c + u * FEATURE_ATOMIC_SIZE;
                         if (input_channel < input_channels)
-                           map[n++] = input_in[x][y][input_channel] - 0x80;
+                           map[n++] = input_in[y][x][input_channel] - 0x80;
                         else
                            map[n++] = zero_point - 0x80;
                      }
