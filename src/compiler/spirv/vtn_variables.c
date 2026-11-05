@@ -1,5 +1,6 @@
 /*
  * Copyright © 2015 Intel Corporation
+ * Copyright © 2026 Arm Ltd.
  * SPDX-License-Identifier: MIT
  */
 
@@ -3148,8 +3149,36 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
       vtn_get_mem_operands(b, w, count, &idx, &access, &alignment, &scope, NULL);
       dest = vtn_align_pointer(b, dest, alignment);
 
-      struct vtn_ssa_value *src = vtn_ssa_value(b, w[2]);
-      vtn_variable_store(b, src, dest, spv_access_to_gl_access(access));
+      /* Use nir_copy_deref when we can.
+       *
+       * Complicated types like structures, interface blocks and
+       * cooperative matrices also need special treatment. So let's
+       * limit this to arrays of numeric types or booleans for now.
+       */
+      const struct glsl_type *elem_type =
+         glsl_without_array_or_matrix(src_val->type->type);
+      if (src_val->value_type == vtn_value_type_constant &&
+          glsl_type_is_array(src_val->type->type) &&
+          (glsl_type_is_numeric(elem_type) ||
+           glsl_type_is_boolean(elem_type))) {
+         nir_variable *c =
+            nir_variable_create(b->shader, nir_var_mem_constant,
+                                glsl_get_bare_type(src_val->type->type),
+                                NULL);
+         c->constant_initializer =
+            nir_constant_clone(src_val->constant, b->shader);
+
+         nir_deref_instr *src_deref = nir_build_deref_var(&b->nb, c);
+         nir_deref_instr *dest_deref = vtn_pointer_to_deref(b, dest);
+         enum gl_access_qualifier dst_access =
+            dest->access | dest->type->pointed->access |
+            spv_access_to_gl_access(access);
+
+         nir_copy_deref_with_access(&b->nb, dest_deref, src_deref, dst_access, 0);
+      } else {
+         struct vtn_ssa_value *src = vtn_ssa_value(b, w[2]);
+         vtn_variable_store(b, src, dest, spv_access_to_gl_access(access));
+      }
 
       vtn_emit_make_available_barrier(b, access, scope, dest->mode);
       break;

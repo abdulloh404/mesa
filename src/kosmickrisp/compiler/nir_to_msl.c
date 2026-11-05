@@ -2238,7 +2238,8 @@ msl_preprocess_nir(struct nir_shader *nir)
    NIR_PASS(_, nir, nir_lower_frexp);
 
    NIR_PASS(_, nir, nir_lower_vars_to_ssa);
-   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
+   NIR_PASS(_, nir, nir_remove_dead_variables,
+            nir_var_function_temp | nir_var_mem_constant, NULL);
 
    /* SPIR-V passes a combined image/sampler to a function by value: it packs
     * the image and sampler derefs into a vec2 stored through a function_temp.
@@ -2277,8 +2278,13 @@ msl_preprocess_nir(struct nir_shader *nir)
             nir_var_function_temp | nir_var_shader_in | nir_var_shader_out);
    NIR_PASS(_, nir, nir_lower_alu_to_scalar, kk_scalarize_filter, NULL);
 
+   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_mem_constant, NULL);
    NIR_PASS(_, nir, nir_opt_large_constants, glsl_get_natural_size_align_bytes,
             32);
+
+   nir_lower_constant_to_temp(nir);
+   NIR_PASS(_, nir, nir_lower_variable_initializers,
+            nir_var_shader_temp | nir_var_function_temp);
 
    /* If we do 256 here MSL compiler crashes with
     * dEQP-VK.graphicsfuzz.stable-binarysearch-tree-nested-if-and-conditional */

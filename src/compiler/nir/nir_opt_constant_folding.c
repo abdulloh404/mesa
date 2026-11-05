@@ -208,7 +208,7 @@ const_value_for_deref(nir_deref_instr *deref)
 
          uint64_t idx = nir_src_as_uint(p->arr.index);
          if (c->num_elements > 0) {
-            assert(glsl_type_is_array(path.path[i - 1]->type));
+            assert(glsl_type_is_array_or_matrix(path.path[i - 1]->type));
             if (idx >= c->num_elements)
                goto fail;
             c = c->elements[idx];

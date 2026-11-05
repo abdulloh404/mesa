@@ -5705,7 +5705,8 @@ bool nir_propagate_invariant(nir_shader *shader, bool invariant_prim);
 
 void nir_lower_var_copy_instr(nir_intrinsic_instr *copy, nir_shader *shader);
 void nir_lower_deref_copy_instr(nir_builder *b,
-                                nir_intrinsic_instr *copy);
+                                nir_intrinsic_instr *copy,
+                                unsigned max_component_slots);
 bool nir_lower_var_copies(nir_shader *shader);
 
 bool nir_opt_memcpy(nir_shader *shader);
@@ -5931,6 +5932,12 @@ bool
 nir_lower_vars_to_explicit_types(nir_shader *shader,
                                  nir_variable_mode modes,
                                  glsl_type_size_align_func type_info);
+
+void
+nir_write_constant_data(void *dst, size_t dst_size,
+                        const nir_constant *c, const struct glsl_type *type,
+                        glsl_type_size_align_func size_align);
+
 void
 nir_gather_explicit_io_initializers(nir_shader *shader,
                                     void *dst, size_t dst_size,

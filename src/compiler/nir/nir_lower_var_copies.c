@@ -1,5 +1,6 @@
 /*
  * Copyright © 2014 Intel Corporation
+ * Copyright © 2026 Arm Ltd.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -54,7 +55,8 @@ emit_deref_copy_load_store(nir_builder *b,
                            nir_deref_instr *src_deref,
                            nir_deref_instr **src_deref_arr,
                            enum gl_access_qualifier dst_access,
-                           enum gl_access_qualifier src_access)
+                           enum gl_access_qualifier src_access,
+                           unsigned max_component_slots)
 {
    if (dst_deref_arr || src_deref_arr) {
       assert(dst_deref_arr && src_deref_arr);
@@ -72,12 +74,36 @@ emit_deref_copy_load_store(nir_builder *b,
       assert(length == glsl_get_length(dst_deref->type));
       assert(length > 0);
 
-      for (unsigned i = 0; i < length; i++) {
-         emit_deref_copy_load_store(b,
-                                    nir_build_deref_array_imm(b, dst_deref, i),
-                                    dst_deref_arr + 1,
-                                    nir_build_deref_array_imm(b, src_deref, i),
-                                    src_deref_arr + 1, dst_access, src_access);
+      if (glsl_get_component_slots(src_deref->type) <= max_component_slots) {
+         for (unsigned i = 0; i < length; i++) {
+            emit_deref_copy_load_store(b,
+                                       nir_build_deref_array_imm(b, dst_deref, i),
+                                       dst_deref_arr + 1,
+                                       nir_build_deref_array_imm(b, src_deref, i),
+                                       src_deref_arr + 1, dst_access, src_access,
+                                       max_component_slots);
+         }
+      } else {
+         nir_variable *i =
+            nir_local_variable_create(b->impl, glsl_uint_type(),
+                                      NULL);
+         nir_store_var(b, i, nir_imm_int(b, 0), ~0);
+         nir_push_loop(b);
+         {
+            nir_def *index = nir_load_var(b, i);
+            nir_break_if(b, nir_uge_imm(b, index, length));
+
+            emit_deref_copy_load_store(b,
+                                       nir_build_deref_array(b, dst_deref,
+                                                             nir_u2uN(b, index, dst_deref->def.bit_size)),
+                                       dst_deref_arr + 1,
+                                       nir_build_deref_array(b, src_deref,
+                                                             nir_u2uN(b, index, src_deref->def.bit_size)),
+                                       src_deref_arr + 1, dst_access, src_access,
+                                       0);
+            nir_store_var(b, i, nir_iadd_imm(b, index, 1), ~0);
+         }
+         nir_pop_loop(b, NULL);
       }
    } else {
       assert(glsl_get_bare_type(dst_deref->type) ==
@@ -91,7 +117,8 @@ emit_deref_copy_load_store(nir_builder *b,
 }
 
 void
-nir_lower_deref_copy_instr(nir_builder *b, nir_intrinsic_instr *copy)
+nir_lower_deref_copy_instr(nir_builder *b, nir_intrinsic_instr *copy,
+                           unsigned max_component_slots)
 {
    /* Unfortunately, there's just no good way to handle wildcards except to
     * flip the chain around and walk the list from variable to final pointer.
@@ -107,7 +134,8 @@ nir_lower_deref_copy_instr(nir_builder *b, nir_intrinsic_instr *copy)
    emit_deref_copy_load_store(b, dst_path.path[0], &dst_path.path[1],
                               src_path.path[0], &src_path.path[1],
                               nir_intrinsic_dst_access(copy),
-                              nir_intrinsic_src_access(copy));
+                              nir_intrinsic_src_access(copy),
+                              max_component_slots);
 
    nir_deref_path_finish(&dst_path);
    nir_deref_path_finish(&src_path);
@@ -119,7 +147,7 @@ lower_var_copies_instr(nir_builder *b, nir_intrinsic_instr *copy, void *data)
    if (copy->intrinsic != nir_intrinsic_copy_deref)
       return false;
 
-   nir_lower_deref_copy_instr(b, copy);
+   nir_lower_deref_copy_instr(b, copy, 4096);
 
    nir_instr_remove(&copy->instr);
    nir_deref_instr_remove_if_unused(nir_src_as_deref(copy->src[0]));
