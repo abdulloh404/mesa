@@ -798,8 +798,13 @@ fd_get_compiler_options(struct pipe_screen *pscreen,
 {
    struct fd_screen *screen = fd_screen(pscreen);
 
-   if (is_ir3(screen))
-      return ir3_get_compiler_options(screen->compiler);
+   if (is_ir3(screen)) {
+      struct ir3_compiler *compiler = screen->compiler;
+
+      if (shader == MESA_SHADER_COMPUTE && screen->gen == 3)
+         return &compiler->nir_options_compute;
+      return ir3_get_compiler_options(compiler);
+   }
 
    return ir2_get_compiler_options();
 }

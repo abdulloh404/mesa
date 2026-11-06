@@ -465,6 +465,12 @@ ir3_compiler_create(struct fd_device *dev, const struct fd_dev_id *dev_id,
    compiler->nir_options.max_offset_shift = ir3_nir_max_offset_shift;
    compiler->nir_options.cb_data = compiler;
 
+   /* a3xx cannot spill. */
+   if (compiler->gen == 3) {
+      compiler->nir_options_compute = compiler->nir_options;
+      compiler->nir_options_compute.max_unroll_iterations = 1;
+   }
+
    if (!options->disable_cache)
       ir3_disk_cache_init(compiler);
 
