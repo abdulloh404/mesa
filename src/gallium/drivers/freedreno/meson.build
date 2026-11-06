@@ -74,6 +74,8 @@ files_libfreedreno = files(
   'a2xx/ir2_ra.c',
   'a3xx/fd3_blend.c',
   'a3xx/fd3_blend.h',
+  'a3xx/fd3_compute.c',
+  'a3xx/fd3_compute.h',
   'a3xx/fd3_context.c',
   'a3xx/fd3_context.h',
   'a3xx/fd3_draw.c',

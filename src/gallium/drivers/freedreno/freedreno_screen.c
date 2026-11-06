@@ -351,6 +351,10 @@ fd_init_shader_caps(struct fd_screen *screen)
             caps->max_shader_images = MIN2(24, caps->max_sampler_views);
             caps->max_shader_buffers = 24;
          }
+      } else if (is_a3xx(screen)) {
+         if (i == MESA_SHADER_COMPUTE) {
+            caps->max_shader_buffers = caps->max_shader_images = 24;
+         }
       }
    }
 }
@@ -578,7 +582,8 @@ fd_init_screen_caps(struct fd_screen *screen)
       (is_a6xx(screen) && !screen->info->props.is_a702);
 
    caps->shader_buffer_offset_alignment =
-      is_a6xx(screen) ? 64 : (is_a5xx(screen) || is_a4xx(screen) ? 4 : 0);
+      is_a6xx(screen) ? 64 :
+      (is_a5xx(screen) || is_a4xx(screen) || is_a3xx(screen) ? 4 : 0);
 
    if (is_a6xx(screen)) {
       caps->linear_image_pitch_alignment = 64;

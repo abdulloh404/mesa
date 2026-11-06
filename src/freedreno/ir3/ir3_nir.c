@@ -1479,6 +1479,16 @@ ir3_nir_set_threadsize(struct ir3_shader_variant *v, const nir_shader *s)
 
    if (mesa_shader_stage_is_compute(v->type)) {
       struct ir3_compiler *compiler = v->compiler;
+
+      /* On A306, stg in two-quad mode wrote address 0. FOUR_QUADS plus
+       * SUPERTHREADMODE wrote the buffer. Budget the register file for
+       * four quads here; the launch path uses this choice.
+       */
+      if (compiler->gen == 3) {
+         v->shader_options.real_wavesize = IR3_DOUBLE_ONLY;
+         return;
+      }
+
       const shader_info *info = &s->info;
       unsigned threads_per_wg = info->workgroup_size[0] *
                                 info->workgroup_size[1] *
@@ -2219,6 +2229,14 @@ ir3_setup_const_state(nir_shader *nir, struct ir3_shader_variant *v,
    if ((compiler->gen < 5) && (v->stream_output.num_outputs > 0)) {
       const_state->num_driver_params =
          MAX2(const_state->num_driver_params, IR3_DP_VS(vtxcnt_max) + 1);
+   }
+
+   /* Gen 3 compute always owns the driver-param slots, so an unused
+    * workgroup id is a real constant rather than an id past the file.
+    */
+   if (compiler->gen == 3 && mesa_shader_stage_is_compute(v->type)) {
+      const_state->num_driver_params =
+         MAX2(const_state->num_driver_params, IR3_DP_CS(__pad) + 1);
    }
 
    const_state->num_ubos = nir->info.num_ubos;

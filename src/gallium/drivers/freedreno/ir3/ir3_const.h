@@ -525,8 +525,11 @@ ir3_emit_cs_driver_params(const struct ir3_shader_variant *v,
                           const struct pipe_grid_info *info, bool flush_writes)
    assert_dt
 {
-   /* a3xx/a4xx can inject these directly */
-   if (ctx->screen->gen <= 4)
+   /* a4xx programs these ids in HLSQ_CL_CONTROL instead of the const
+    * file. a3xx has already turned an indirect dispatch into a direct
+    * one, so the indirect upload below is not the a3xx path.
+    */
+   if (ctx->screen->gen == 4)
       return;
 
    /* emit compute-shader driver-params: */

@@ -29,7 +29,7 @@ struct fd3_context {
    struct pipe_resource *border_color_buf;
 
    /* samplers swizzles, needed for tg4 workaround: */
-   uint16_t vsampler_swizzles[16], fsampler_swizzles[16];
+   uint16_t vsampler_swizzles[16], fsampler_swizzles[16], csampler_swizzles[16];
 
    /* storage for ctx->last.key: */
    struct ir3_shader_key last_key;

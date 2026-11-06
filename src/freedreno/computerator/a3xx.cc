@@ -39,6 +39,7 @@ a3xx_disassemble(struct kernel *kernel, struct ir3_disasm_options *options)
    ir3_asm_disassemble(to_ir3_kernel(kernel), options);
 }
 
+/* Same preamble as fd3_compute. computerator has no private-memory BO. */
 static void
 a3xx_emit_preamble(struct fd_ringbuffer *ring)
 {
@@ -48,14 +49,19 @@ a3xx_emit_preamble(struct fd_ringbuffer *ring)
 
    /* Addr 0, size 0: the shader does not use ldp/stp. The param matches
     * the one compute sequence that is known to retire on a3xx.
+    * MEMSIZEPERITEM is in 128-byte units.
     */
    OUT_PKT0(ring, REG_A3XX_SP_VS_PVT_MEM_PARAM_REG, 3);
-   OUT_RING(ring, 0x04008001);
+   OUT_RING(ring, A3XX_SP_VS_PVT_MEM_PARAM_REG_MEMSIZEPERITEM(128) |
+                     A3XX_SP_VS_PVT_MEM_PARAM_REG_HWSTACKOFFSET(0x80) |
+                     A3XX_SP_VS_PVT_MEM_PARAM_REG_HWSTACKSIZEPERTHREAD(4));
    OUT_RING(ring, 0);
    OUT_RING(ring, 0);
 
    OUT_PKT0(ring, REG_A3XX_SP_FS_PVT_MEM_PARAM_REG, 3);
-   OUT_RING(ring, 0x04008001);
+   OUT_RING(ring, A3XX_SP_FS_PVT_MEM_PARAM_REG_MEMSIZEPERITEM(128) |
+                     A3XX_SP_FS_PVT_MEM_PARAM_REG_HWSTACKOFFSET(0x80) |
+                     A3XX_SP_FS_PVT_MEM_PARAM_REG_HWSTACKSIZEPERTHREAD(4));
    OUT_RING(ring, 0);
    OUT_RING(ring, 0);
 
@@ -266,29 +272,31 @@ a3xx_emit_grid(struct kernel *kernel, uint32_t grid[3],
    uint32_t wgid = ir3_kernel->info.wgid;
    uint32_t numwg = ir3_kernel->info.numwg;
 
-   /* No invalid encoding: the shader CP_RUN_OPENCL actually runs
-    * programs these as 0. regid 63 is a real index and never retires.
-    * 0 aliases c0.x / r0.x.
-    */
+   /* 0 is c0.x and 63 does not retire, so an unused id sits past constlen. */
+   uint32_t unused = MAX2(v->constlen, 1) * 4;
    if (local_id == INVALID_REG)
       local_id = 0;
    if (wgid == INVALID_REG)
-      wgid = 0;
+      wgid = unused;
    if (numwg == INVALID_REG)
-      numwg = 0;
+      numwg = unused;
 
    OUT_PKT0(ring, REG_A3XX_HLSQ_CL_CONTROL_0_REG, 2);
-   OUT_RING(ring, (wgid & 0xfff) | ((local_id & 0xff) << 24));
-   OUT_RING(ring, 0);
+   OUT_RING(ring, A3XX_HLSQ_CL_CONTROL_0_REG_WGIDCONSTID(wgid) |
+                     A3XX_HLSQ_CL_CONTROL_0_REG_KERNELDIMCONSTID(unused) |
+                     A3XX_HLSQ_CL_CONTROL_0_REG_LOCALIDREGID(local_id));
+   OUT_RING(ring, A3XX_HLSQ_CL_CONTROL_1_REG_BASEIDCONSTID(unused) |
+                     A3XX_HLSQ_CL_CONTROL_1_REG_WORKGROUPSIZECONSTID(unused));
 
    OUT_PKT0(ring, REG_A3XX_HLSQ_CL_KERNEL_CONST_REG, 4);
-   OUT_RING(ring, (numwg & 0xfff) << 12);
+   OUT_RING(ring, A3XX_HLSQ_CL_KERNEL_CONST_REG_BASEIDCONSTID(unused) |
+                     A3XX_HLSQ_CL_KERNEL_CONST_REG_NUMWGCONSTID(numwg));
    OUT_RING(ring, grid[0]); /* HLSQ_CL_KERNEL_GROUP_X */
    OUT_RING(ring, grid[1]);
    OUT_RING(ring, grid[2]);
 
    OUT_PKT0(ring, REG_A3XX_HLSQ_CL_WG_OFFSET_REG, 1);
-   OUT_RING(ring, 0);
+   OUT_RING(ring, A3XX_HLSQ_CL_WG_OFFSET_REG_BASEIDCONSTID(unused));
 
    OUT_PKT3(ring, CP_RUN_OPENCL, 1);
    OUT_RING(ring, 0);

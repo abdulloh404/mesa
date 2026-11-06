@@ -9,6 +9,7 @@
 #include "freedreno_query_hw.h"
 
 #include "fd3_blend.h"
+#include "fd3_compute.h"
 #include "fd3_context.h"
 #include "fd3_draw.h"
 #include "fd3_emit.h"
@@ -66,6 +67,7 @@ fd3_context_create(struct pipe_screen *pscreen, void *priv,
    for (int i = 0; i < 16; i++) {
       fd3_ctx->vsampler_swizzles[i] = 0x688;
       fd3_ctx->fsampler_swizzles[i] = 0x688;
+      fd3_ctx->csampler_swizzles[i] = 0x688;
    }
 
    pctx->destroy = fd3_context_destroy;
@@ -74,6 +76,7 @@ fd3_context_create(struct pipe_screen *pscreen, void *priv,
    pctx->create_depth_stencil_alpha_state = fd3_zsa_state_create;
 
    fd3_draw_init(pctx);
+   fd3_compute_init(pctx);
    fd3_gmem_init(pctx);
    fd3_texture_init(pctx);
    fd3_prog_init(pctx);
