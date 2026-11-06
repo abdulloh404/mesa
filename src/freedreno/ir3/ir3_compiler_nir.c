@@ -1321,6 +1321,20 @@ emit_intrinsic_ssbo_size(struct ir3_context *ctx, nir_intrinsic_instr *intr,
                          struct ir3_instruction **dst)
 {
    struct ir3_builder *b = &ctx->build;
+
+   if (ctx->compiler->gen == 3) {
+      if (!nir_src_is_const(intr->src[0])) {
+         ctx->error = true;
+         dst[0] = create_immed(b, 0);
+         return;
+      }
+      unsigned idx = nir_src_as_uint(intr->src[0]);
+      unsigned cb = ir3_const_reg(ir3_const_state(ctx->so),
+                                  IR3_CONST_ALLOC_SSBO_SIZES, idx);
+      dst[0] = create_uniform_typed(b, cb, TYPE_U32);
+      return;
+   }
+
    struct ir3_instruction *ibo = ir3_ssbo_to_ibo(ctx, intr->src[0]);
    struct ir3_instruction *resinfo = ir3_RESINFO(b, ibo, 0);
    resinfo->cat6.iim_val = 1;

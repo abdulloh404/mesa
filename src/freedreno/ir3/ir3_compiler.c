@@ -434,7 +434,7 @@ ir3_compiler_create(struct fd_device *dev, const struct fd_dev_id *dev_id,
       compiler->nir_options.force_indirect_unrolling = nir_var_all;
    }
 
-   if (compiler->gen >= 5) {
+   if (compiler->gen == 3 || compiler->gen >= 5) {
       /* keep in sync with vk_properties */
       compiler->nir_options.max_workgroup_count[0] =
          compiler->nir_options.max_workgroup_count[1] =

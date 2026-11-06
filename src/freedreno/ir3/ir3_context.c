@@ -42,7 +42,7 @@ ir3_context_init(struct ir3_compiler *compiler, struct ir3_shader *shader,
       if (so->type == MESA_SHADER_VERTEX) {
          ctx->samples = so->key.vsamples;
          memcpy(ctx->sampler_swizzles, so->key.vsampler_swizzles, sizeof(ctx->sampler_swizzles));
-      } else if (so->type == MESA_SHADER_FRAGMENT) {
+      } else if (so->type == MESA_SHADER_FRAGMENT || ir3_shader_compute(so)) {
          ctx->samples = so->key.fsamples;
          memcpy(ctx->sampler_swizzles, so->key.fsampler_swizzles, sizeof(ctx->sampler_swizzles));
       }
@@ -52,6 +52,8 @@ ir3_context_init(struct ir3_compiler *compiler, struct ir3_shader *shader,
       ctx->funcs = &ir3_a6xx_funcs;
    } else if (compiler->gen >= 4) {
       ctx->funcs = &ir3_a4xx_funcs;
+   } else if (compiler->gen == 3) {
+      ctx->funcs = &ir3_a3xx_funcs;
    }
 
    ctx->compiler = compiler;

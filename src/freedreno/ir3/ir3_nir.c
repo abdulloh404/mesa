@@ -2183,6 +2183,14 @@ ir3_setup_const_state(nir_shader *nir, struct ir3_shader_variant *v,
                               v->type);
    }
 
+   if (compiler->gen == 3 && mesa_shader_stage_is_compute(v->type) &&
+       v->num_ssbos > 0) {
+      ir3_const_alloc(&const_state->allocs, IR3_CONST_ALLOC_BINDLESS_BASE_ADDRS,
+                      DIV_ROUND_UP(v->num_ssbos, 4), 1);
+      ir3_const_alloc(&const_state->allocs, IR3_CONST_ALLOC_SSBO_SIZES,
+                      DIV_ROUND_UP(v->num_ssbos, 4), 1);
+   }
+
    if ((v->type == MESA_SHADER_VERTEX) && (compiler->gen < 5) &&
        v->stream_output.num_outputs > 0) {
       ir3_const_reserve_space(&const_state->allocs, IR3_CONST_ALLOC_TFBO,
