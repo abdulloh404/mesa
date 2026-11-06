@@ -781,6 +781,9 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
 
    /* Find a leader with regs freed and pick the one with max cost. */
    list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+      if (scoreboard->time >= n->ready_time)
+         continue;
+
       int regs_freed = nir_schedule_regs_freed(scoreboard, n);
 
       if (regs_freed > 0 && (!chosen || chosen->max_delay < n->max_delay)) {
