@@ -59,7 +59,6 @@ ShaderIO::spi_sid() const
    case VARYING_SLOT_POS:
    case VARYING_SLOT_PSIZ:
    case VARYING_SLOT_EDGE:
-   case VARYING_SLOT_FACE:
    case VARYING_SLOT_CLIP_VERTEX:
       return 0;
    default:

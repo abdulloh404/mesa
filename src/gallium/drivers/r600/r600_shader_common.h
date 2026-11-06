@@ -35,7 +35,10 @@ enum r600_interp_location {
 
 struct r600_shader_io {
 	gl_varying_slot		varying_slot;
-	gl_system_value		system_value; /* Input only */
+	/* Input only.
+	 * `SYSTEM_VALUE_FRONT_FACE` expects `FRONT_FACE_ALL_BITS = 1`.
+	 */
+	gl_system_value		system_value;
 	gl_frag_result		frag_result;
 	unsigned		gpr;
 	int			spi_sid;

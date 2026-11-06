@@ -68,19 +68,6 @@ FragmentShader::load_input(nir_intrinsic_instr *intr)
       return true;
    }
 
-   if (location == VARYING_SLOT_FACE) {
-      static_assert(
-         NIR_FALSE == 0u && static_cast<uint32_t>(NIR_TRUE) == UINT32_C(0xFFFFFFFF),
-         "Assuming that the front face value provided by SPI with `FRONT_FACE_ALL_BITS` "
-         "can be used directly as a 32-bit NIR boolean");
-      auto ir = new AluInstr(op1_mov,
-                             vf.dest(intr->def, 0, pin_none),
-                             m_face_input,
-                             AluInstr::write);
-      emit_instruction(ir);
-      return true;
-   }
-
    return load_input_hw(intr);
 }
 
@@ -158,6 +145,8 @@ FragmentShader::process_stage_intrinsic(nir_intrinsic_instr *intr)
                                     value_factory().zero(),
                                     AluInstr::empty));
       return true;
+   case nir_intrinsic_load_front_face:
+      return emit_simple_mov(intr->def, 0, m_face_input);
    case nir_intrinsic_load_sample_mask_in:
       if (m_apply_sample_mask) {
          return emit_load_sample_mask_in(intr);
@@ -184,8 +173,6 @@ FragmentShader::load_interpolated_input(nir_intrinsic_instr *intr)
       for (unsigned i = 0; i < intr->def.num_components; ++i)
          vf.inject_value(intr->def, i, m_pos_input[i]);
       return true;
-   case VARYING_SLOT_FACE:
-      return false;
    default:;
    }
 
@@ -204,9 +191,13 @@ FragmentShader::do_allocate_reserved_registers()
 
    int face_reg_index = -1;
    if (m_sv_values.test(es_face)) {
-      set_input_gpr(R600_SHADERIO_FACE_LOCATION, next_register);
       face_reg_index = next_register++;
       m_face_input = value_factory().allocate_pinned_register(face_reg_index, 0);
+      sfn_log << SfnLog::io << "Set face register to " << *m_face_input << "\n";
+      ShaderInput input(R600_SHADERIO_FACE_LOCATION);
+      input.set_system_value(SYSTEM_VALUE_FRONT_FACE);
+      input.set_gpr(face_reg_index);
+      add_input(input);
    }
 
    if (m_sv_values.test(es_sample_mask_in)) {
@@ -215,7 +206,7 @@ FragmentShader::do_allocate_reserved_registers()
       m_sample_mask_reg = value_factory().allocate_pinned_register(face_reg_index, 2);
       sfn_log << SfnLog::io << "Set sample mask in register to " << *m_sample_mask_reg
               << "\n";
-      ShaderInput input(R600_SHADERIO_FACE_LOCATION);
+      ShaderInput input(R600_SHADERIO_SAMPLE_MASK_IN_LOCATION);
       input.set_system_value(SYSTEM_VALUE_SAMPLE_MASK_IN);
       input.set_gpr(face_reg_index);
       add_input(input);
@@ -354,13 +345,6 @@ FragmentShader::scan_input(nir_intrinsic_instr *intr, int index_src_id)
                                  R600_INTERP_LOC_CENTER,
                                  false);
       add_input(pos_input);
-      return true;
-   }
-
-   if (location == VARYING_SLOT_FACE) {
-      m_sv_values.set(es_face);
-      ShaderInput face_input(R600_SHADERIO_FACE_LOCATION, location);
-      add_input(face_input);
       return true;
    }
 

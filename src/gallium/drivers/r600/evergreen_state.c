@@ -3874,7 +3874,7 @@ void evergreen_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader
 		   POSITION goes via GPRs from the SC so isn't counted */
 		if (varying_slot == VARYING_SLOT_POS)
 			pos_index = i;
-		else if (varying_slot == VARYING_SLOT_FACE) {
+		else if (rshader->input[i].system_value == SYSTEM_VALUE_FRONT_FACE) {
 			if (face_index == -1)
 				face_index = i;
 		}
