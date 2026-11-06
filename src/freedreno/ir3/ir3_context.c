@@ -76,7 +76,8 @@ ir3_context_init(struct ir3_compiler *compiler, struct ir3_shader *shader,
     */
 
    ctx->s = nir_shader_clone(ctx, shader->nir);
-   ir3_nir_lower_variant(so, &shader->options.nir_options, ctx->s);
+   if (!ir3_nir_lower_variant(so, &shader->options.nir_options, ctx->s))
+      ctx->error = true;
 
    bool progress = false;
    bool needs_late_alg = false;
@@ -152,6 +153,11 @@ ir3_context_init(struct ir3_compiler *compiler, struct ir3_shader *shader,
        */
       NIR_PASS(_, ctx->s, nir_opt_if, 0);
    }
+
+   /* After the last pass that would fold the branch away. */
+   if (compiler->gen == 3 && mesa_shader_stage_is_compute(so->type) &&
+       ctx->s->info.uses_control_barrier)
+      ir3_nir_split_a3xx_atomics(ctx->s);
 
    NIR_PASS(progress, ctx->s, nir_convert_to_lcssa, true, true);
 

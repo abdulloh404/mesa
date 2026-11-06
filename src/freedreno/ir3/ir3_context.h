@@ -139,6 +139,11 @@ struct ir3_context {
     * can bail cleanly and fallback to TGSI compiler f/e
     */
    bool error;
+
+   /* a3xx shared memory base (iova + workgroup slice), without the
+    * per-access byte offset. Emitted in the entry block.
+    */
+   struct ir3_instruction *a3xx_shared_base;
 };
 
 struct ir3_context_funcs {
@@ -170,6 +175,12 @@ struct ir3_context_funcs {
    struct ir3_instruction *(*emit_intrinsic_atomic_global)(
       struct ir3_context *ctx, nir_intrinsic_instr *intr);
 };
+
+void ir3_a3xx_load_shared(struct ir3_context *ctx, nir_intrinsic_instr *intr,
+                          struct ir3_instruction **dst);
+void ir3_a3xx_store_shared(struct ir3_context *ctx, nir_intrinsic_instr *intr);
+struct ir3_instruction *ir3_a3xx_atomic_shared(struct ir3_context *ctx,
+                                               nir_intrinsic_instr *intr);
 
 extern const struct ir3_context_funcs ir3_a3xx_funcs;
 extern const struct ir3_context_funcs ir3_a4xx_funcs;

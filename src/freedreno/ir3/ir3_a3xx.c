@@ -78,15 +78,6 @@ global_addr(struct ir3_context *ctx, nir_intrinsic_instr *intr,
    return ir3_ADD_U(b, addr, 0, byte_off, 0);
 }
 
-static struct ir3_instruction *
-component_offset(struct ir3_builder *b, struct ir3_instruction *byte_offset,
-                 unsigned comp, unsigned comp_bytes)
-{
-   if (!comp)
-      return byte_offset;
-   return ir3_ADD_U(b, byte_offset, 0, create_immed(b, comp * comp_bytes), 0);
-}
-
 /* An address outside the buffer faults and hangs this GPU.
  * u8/u16 ldg/stg use a half register.
  */
@@ -99,15 +90,39 @@ as_half(struct ir3_builder *b, struct ir3_instruction *value)
    return half;
 }
 
+/* Byte offset immediate is 13 bits signed. NIR offsets are unsigned, so
+ * stay inside 12 bits. A larger delta is added to the address register.
+ */
+static struct ir3_instruction *
+ldg_stg_base(struct ir3_builder *b, struct ir3_instruction *addr,
+             unsigned *imm)
+{
+   if (*imm < (1u << 12))
+      return addr;
+
+   addr = ir3_ADD_U(b, addr, 0, create_immed(b, *imm), 0);
+   *imm = 0;
+   return addr;
+}
+
 static void
 emit_ldg(struct ir3_context *ctx, struct ir3_instruction *addr,
-         struct ir3_instruction **dst, unsigned ncomp, unsigned bit_size)
+         unsigned imm, struct ir3_instruction **dst, unsigned ncomp,
+         unsigned bit_size)
 {
    struct ir3_builder *b = &ctx->build;
+   unsigned comp_bytes = bit_size / 8;
+   unsigned last = imm + (ncomp ? (ncomp - 1) * comp_bytes : 0);
+
+   if (last >= (1u << 12)) {
+      addr = ir3_ADD_U(b, addr, 0, create_immed(b, imm), 0);
+      imm = 0;
+   }
 
    for (unsigned i = 0; i < ncomp; i++) {
+      unsigned off = imm + i * comp_bytes;
       struct ir3_instruction *load =
-         ir3_LDG(b, addr, 0, create_immed(b, 0), 0, create_immed(b, 1), 0);
+         ir3_LDG(b, addr, 0, create_immed(b, off), 0, create_immed(b, 1), 0);
       load->cat6.type = type_uint_size(bit_size);
       load->cat6.iim_val = 1;
       load->dsts[0]->wrmask = 1;
@@ -123,15 +138,16 @@ emit_ldg(struct ir3_context *ctx, struct ir3_instruction *addr,
 
 static void
 emit_stg(struct ir3_context *ctx, struct ir3_instruction *addr,
-         struct ir3_instruction *value, unsigned bit_size)
+         unsigned imm, struct ir3_instruction *value, unsigned bit_size)
 {
    struct ir3_builder *b = &ctx->build;
 
    if (bit_size <= 16)
       value = as_half(b, value);
 
+   addr = ldg_stg_base(b, addr, &imm);
    struct ir3_instruction *stg =
-      ir3_STG(b, addr, 0, create_immed(b, 0), 0, value, 0, create_immed(b, 1), 0);
+      ir3_STG(b, addr, 0, create_immed(b, imm), 0, value, 0, create_immed(b, 1), 0);
 
    stg->cat6.type = type_uint_size(bit_size);
    stg->cat6.iim_val = 1;
@@ -159,17 +175,14 @@ emit_intrinsic_load_ssbo(struct ir3_context *ctx, nir_intrinsic_instr *intr,
       return;
    }
 
-   for (unsigned i = 0; i < ncomp; i++) {
-      emit_ldg(ctx, component_offset(b, base, i, comp_bytes), &dst[i], 1,
-               bit_size);
-   }
+   for (unsigned i = 0; i < ncomp; i++)
+      emit_ldg(ctx, base, i * comp_bytes, &dst[i], 1, bit_size);
 }
 
 /* src[] = { value, block_index, byte_offset, dword_offset } */
 static void
 emit_intrinsic_store_ssbo(struct ir3_context *ctx, nir_intrinsic_instr *intr)
 {
-   struct ir3_builder *b = &ctx->build;
    unsigned ncomp = nir_intrinsic_src_components(intr, 0);
    unsigned bit_size = intr->src[0].ssa->bit_size;
    unsigned comp_bytes = bit_size / 8;
@@ -185,8 +198,7 @@ emit_intrinsic_store_ssbo(struct ir3_context *ctx, nir_intrinsic_instr *intr)
    for (unsigned i = 0; i < ncomp; i++) {
       if (!(wrmask & (1u << i)))
          continue;
-      emit_stg(ctx, component_offset(b, base, i, comp_bytes), value[i],
-               bit_size);
+      emit_stg(ctx, base, i * comp_bytes, value[i], bit_size);
    }
 }
 
@@ -194,22 +206,18 @@ static void
 emit_intrinsic_load_global(struct ir3_context *ctx, nir_intrinsic_instr *intr,
                            struct ir3_instruction **dst)
 {
-   struct ir3_builder *b = &ctx->build;
    unsigned ncomp = intr->num_components;
    unsigned comp_bytes = intr->def.bit_size / 8;
    struct ir3_instruction *base =
       global_addr(ctx, intr, ir3_get_src(ctx, &intr->src[0])[0]);
 
-   for (unsigned i = 0; i < ncomp; i++) {
-      emit_ldg(ctx, component_offset(b, base, i, comp_bytes), &dst[i], 1,
-               intr->def.bit_size);
-   }
+   for (unsigned i = 0; i < ncomp; i++)
+      emit_ldg(ctx, base, i * comp_bytes, &dst[i], 1, intr->def.bit_size);
 }
 
 static void
 emit_intrinsic_store_global(struct ir3_context *ctx, nir_intrinsic_instr *intr)
 {
-   struct ir3_builder *b = &ctx->build;
    unsigned ncomp = nir_intrinsic_src_components(intr, 0);
    unsigned bit_size = intr->src[0].ssa->bit_size;
    unsigned comp_bytes = bit_size / 8;
@@ -217,10 +225,8 @@ emit_intrinsic_store_global(struct ir3_context *ctx, nir_intrinsic_instr *intr)
    struct ir3_instruction *base =
       global_addr(ctx, intr, ir3_get_src(ctx, &intr->src[1])[0]);
 
-   for (unsigned i = 0; i < ncomp; i++) {
-      emit_stg(ctx, component_offset(b, base, i, comp_bytes), value[i],
-               bit_size);
-   }
+   for (unsigned i = 0; i < ncomp; i++)
+      emit_stg(ctx, base, i * comp_bytes, value[i], bit_size);
 }
 
 static void
@@ -268,6 +274,19 @@ image_info(struct ir3_context *ctx, nir_src *src, unsigned *cb)
    return true;
 }
 
+/* mull.u is 16x16. A pitch or layer stride of 64 KiB or more needs the
+ * full 32-bit sequence, mull.u plus two madsh.m16.
+ */
+static struct ir3_instruction *
+mul_u32(struct ir3_builder *b, struct ir3_instruction *a,
+        struct ir3_instruction *c)
+{
+   struct ir3_instruction *prod = ir3_MULL_U(b, a, 0, c, 0);
+
+   prod = ir3_MADSH_M16(b, a, 0, c, 0, prod, 0);
+   return ir3_MADSH_M16(b, c, 0, a, 0, prod, 0);
+}
+
 static struct ir3_instruction *
 image_addr(struct ir3_context *ctx, nir_intrinsic_instr *intr,
            struct ir3_instruction *const *coords, unsigned cb)
@@ -279,19 +298,13 @@ image_addr(struct ir3_context *ctx, nir_intrinsic_instr *intr,
    struct ir3_instruction *layer = create_uniform_typed(b, cb + 2, TYPE_U32);
    struct ir3_instruction *cpp = create_uniform_typed(b, cb + 3, TYPE_U32);
    struct ir3_instruction *zero = create_immed(b, 0);
+   /* cpp is at most 16, so a 24-bit product covers the texture. */
    struct ir3_instruction *off = ir3_MAD_U24(b, coords[0], 0, cpp, 0, zero, 0);
 
    if (ncoords > 1)
-      off = ir3_MAD_U24(b, coords[1], 0, pitch, 0, off, 0);
-   /* mull.u is 16x16. A layer stride of 64 KiB or more needs the full
-    * 32-bit sequence, mull.u plus two madsh.m16.
-    */
-   if (ncoords > 2) {
-      struct ir3_instruction *prod = ir3_MULL_U(b, coords[2], 0, layer, 0);
-      prod = ir3_MADSH_M16(b, coords[2], 0, layer, 0, prod, 0);
-      prod = ir3_MADSH_M16(b, layer, 0, coords[2], 0, prod, 0);
-      off = ir3_ADD_U(b, off, 0, prod, 0);
-   }
+      off = ir3_ADD_U(b, off, 0, mul_u32(b, coords[1], pitch), 0);
+   if (ncoords > 2)
+      off = ir3_ADD_U(b, off, 0, mul_u32(b, coords[2], layer), 0);
 
    return ir3_ADD_U(b, base, 0, off, 0);
 }
@@ -331,11 +344,7 @@ emit_image_atomic(struct ir3_context *ctx, nir_atomic_op op,
    }
 }
 
-/* atomic.g is atomic in memory, one address per lane. On A306 a
- * contended atomicAdd to one address returned the invocation count
- * (1, 8, 32, 128, and 385), so it does not broadcast one result the
- * way a shared atomic does. It is not serialized across the quad.
- */
+/* atomic.g returns per lane. It does not broadcast one quad result. */
 static struct ir3_instruction *
 emit_intrinsic_atomic_ssbo(struct ir3_context *ctx, nir_intrinsic_instr *intr)
 {
@@ -830,11 +839,11 @@ emit_intrinsic_load_image(struct ir3_context *ctx, nir_intrinsic_instr *intr,
     * next texel and faults on the last one of a tight row.
     */
    if (span <= 16) {
-      emit_ldg(ctx, addr, &words[0], 1, span <= 8 ? 8 : 16);
+      emit_ldg(ctx, addr, 0, &words[0], 1, span <= 8 ? 8 : 16);
    } else {
       unsigned nwords = MAX2(DIV_ROUND_UP(span, 32), 1);
       for (i = 0; i < nwords; i++)
-         emit_ldg(ctx, component_offset(b, addr, i, 4), &words[i], 1, 32);
+         emit_ldg(ctx, addr, i * 4, &words[i], 1, 32);
    }
 
    for (i = 0; i < intr->def.num_components; i++) {
@@ -877,8 +886,7 @@ emit_intrinsic_store_image(struct ir3_context *ctx, nir_intrinsic_instr *intr)
 
    if (wide) {
       for (unsigned i = 0; i < nchan; i++) {
-         emit_stg(ctx, component_offset(b, addr, i, 4),
-                  pack_channel(b, value[i], ch[i].ch), 32);
+         emit_stg(ctx, addr, i * 4, pack_channel(b, value[i], ch[i].ch), 32);
       }
       return;
    }
@@ -898,8 +906,7 @@ emit_intrinsic_store_image(struct ir3_context *ctx, nir_intrinsic_instr *intr)
             part = ir3_SHL_B(b, part, 0, imm(b, ch[c].shift % 32), 0);
          word = ir3_OR_B(b, word, 0, part, 0);
       }
-      emit_stg(ctx, bits < 32 ? addr : component_offset(b, addr, w, 4), word,
-               bits);
+      emit_stg(ctx, addr, bits < 32 ? 0 : w * 4, word, bits);
    }
 }
 
@@ -959,6 +966,150 @@ emit_intrinsic_atomic_global(struct ir3_context *ctx, nir_intrinsic_instr *intr)
 {
    emit_unsupported(ctx, 0, NULL);
    return create_immed(&ctx->build, 0);
+}
+
+static struct ir3_instruction *
+cs_dp(struct ir3_context *ctx, unsigned dword)
+{
+   unsigned r = ir3_const_reg(ir3_const_state(ctx->so),
+                              IR3_CONST_ALLOC_DRIVER_PARAMS, dword);
+
+   return create_uniform_typed(&ctx->build, r, TYPE_U32);
+}
+
+static bool
+mov_uimm(const struct ir3_instruction *instr, uint32_t *val)
+{
+   if (!instr || instr->opc != OPC_MOV || !instr->srcs_count)
+      return false;
+   if (!(instr->srcs[0]->flags & IR3_REG_IMMED))
+      return false;
+   *val = instr->srcs[0]->uim_val;
+   return true;
+}
+
+/* One workgroup's slice of the global scratch BO, without the access offset.
+ * The slice index is uniform, so one copy in the entry block covers every
+ * access. Per-access offsets are added by the load or store immediate.
+ */
+static struct ir3_instruction *
+shared_group_base(struct ir3_context *ctx)
+{
+   if (ctx->a3xx_shared_base)
+      return ctx->a3xx_shared_base;
+
+   struct ir3_builder saved = ctx->build;
+   if (ctx->block != ctx->in_block)
+      ctx->build = ir3_builder_at(ir3_before_terminator(ctx->in_block));
+
+   struct ir3_builder *b = &ctx->build;
+   struct ir3_instruction *nx = cs_dp(ctx, IR3_DP_CS(num_work_groups_x));
+   struct ir3_instruction *ny = cs_dp(ctx, IR3_DP_CS(num_work_groups_y));
+   struct ir3_instruction *wx = cs_dp(ctx, IR3_DP_CS(workgroup_id_x));
+   struct ir3_instruction *wy = cs_dp(ctx, IR3_DP_CS(workgroup_id_y));
+   struct ir3_instruction *wz = cs_dp(ctx, IR3_DP_CS(workgroup_id_z));
+   struct ir3_instruction *idx = ir3_ADD_U(b, wy, 0, mul_u32(b, ny, wz), 0);
+   struct ir3_instruction *stride =
+      create_immed(b, align(ctx->so->shared_size, 16));
+   unsigned base_reg = ir3_const_reg(ir3_const_state(ctx->so),
+                                     IR3_CONST_ALLOC_GLOBAL, 0);
+   struct ir3_instruction *base = create_uniform_typed(b, base_reg, TYPE_U32);
+
+   idx = ir3_ADD_U(b, wx, 0, mul_u32(b, nx, idx), 0);
+   ctx->a3xx_shared_base =
+      ir3_ADD_U(b, base, 0, mul_u32(b, idx, stride), 0);
+   ctx->build = saved;
+   return ctx->a3xx_shared_base;
+}
+
+/* Address of a shared access. A constant byte offset stays in the ldg/stg
+ * immediate so the group base register is reused.
+ */
+static struct ir3_instruction *
+shared_access_addr(struct ir3_context *ctx, nir_intrinsic_instr *intr,
+                   unsigned src, unsigned *imm)
+{
+   struct ir3_builder *b = &ctx->build;
+   struct ir3_instruction *addr = shared_group_base(ctx);
+   struct ir3_instruction *off = ir3_get_src(ctx, &intr->src[src])[0];
+   unsigned base = nir_intrinsic_base(intr);
+   uint32_t dyn = 0;
+
+   if (mov_uimm(off, &dyn) && base + dyn < (1u << 12)) {
+      *imm = base + dyn;
+      return addr;
+   }
+
+   addr = ir3_ADD_U(b, addr, 0, off, 0);
+   if (base)
+      addr = ir3_ADD_U(b, addr, 0, create_immed(b, base), 0);
+   *imm = 0;
+   return addr;
+}
+
+void
+ir3_a3xx_load_shared(struct ir3_context *ctx, nir_intrinsic_instr *intr,
+                     struct ir3_instruction **dst)
+{
+   unsigned ncomp = intr->num_components;
+   unsigned comp_bytes = intr->def.bit_size / 8;
+   unsigned imm = 0;
+   struct ir3_instruction *addr = shared_access_addr(ctx, intr, 0, &imm);
+
+   for (unsigned i = 0; i < ncomp; i++)
+      emit_ldg(ctx, addr, imm + i * comp_bytes, &dst[i], 1, intr->def.bit_size);
+}
+
+void
+ir3_a3xx_store_shared(struct ir3_context *ctx, nir_intrinsic_instr *intr)
+{
+   unsigned ncomp = nir_intrinsic_src_components(intr, 0);
+   unsigned bit_size = intr->src[0].ssa->bit_size;
+   unsigned wrmask = nir_intrinsic_write_mask(intr);
+   struct ir3_instruction *const *value = ir3_get_src(ctx, &intr->src[0]);
+   unsigned imm = 0;
+   struct ir3_instruction *addr = shared_access_addr(ctx, intr, 1, &imm);
+
+   for (unsigned i = 0; i < ncomp; i++) {
+      if (!(wrmask & (1u << i)))
+         continue;
+      emit_stg(ctx, addr, imm + i * (bit_size / 8), value[i], bit_size);
+   }
+}
+
+struct ir3_instruction *
+ir3_a3xx_atomic_shared(struct ir3_context *ctx, nir_intrinsic_instr *intr)
+{
+   struct ir3_builder *b = &ctx->build;
+   nir_atomic_op op = nir_intrinsic_atomic_op(intr);
+   type_t type = nir_atomic_op_type(op) == nir_type_int ? TYPE_S32 : TYPE_U32;
+   unsigned imm = 0;
+   struct ir3_instruction *addr = shared_access_addr(ctx, intr, 0, &imm);
+   if (imm)
+      addr = ir3_ADD_U(b, addr, 0, create_immed(b, imm), 0);
+   struct ir3_instruction *data = ir3_get_src(ctx, &intr->src[1])[0];
+   struct ir3_instruction *atomic;
+
+   if (op == nir_atomic_op_cmpxchg) {
+      struct ir3_instruction *cmp = ir3_get_src(ctx, &intr->src[2])[0];
+
+      data = ir3_collect(b, cmp, data);
+   }
+
+   atomic = emit_image_atomic(ctx, op, addr, data, &type);
+   if (!atomic) {
+      emit_unsupported(ctx, 0, NULL);
+      return create_immed(b, 0);
+   }
+
+   atomic->cat6.iim_val = 1;
+   atomic->cat6.d = 1;
+   atomic->cat6.type = type;
+   atomic->barrier_class = IR3_BARRIER_BUFFER_W;
+   atomic->barrier_conflict = IR3_BARRIER_BUFFER_R | IR3_BARRIER_BUFFER_W;
+   atomic->dsts[0]->wrmask = 1;
+   array_insert(ctx->block, ctx->block->keeps, atomic);
+   return atomic;
 }
 
 const struct ir3_context_funcs ir3_a3xx_funcs = {

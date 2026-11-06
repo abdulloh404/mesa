@@ -357,7 +357,10 @@ ir3_optimize_loop(struct ir3_compiler *compiler,
       }
       progress |= OPT(s, nir_opt_fp_math_ctrl);
       progress |= OPT(s, nir_opt_algebraic);
-      /* nir_lower_alu only lowers a 32-bit bitfield_reverse. */
+      /* nir_lower_alu only lowers a 32-bit bitfield_reverse. Algebraic
+       * can produce a narrower one, and the lower_bit_size below runs
+       * too late to feed it back into lower_alu.
+       */
       if (compiler->gen == 3)
          progress |= OPT(s, nir_lower_bit_size, ir3_lower_bit_size, NULL);
       progress |= OPT(s, nir_lower_alu);
@@ -1480,10 +1483,7 @@ ir3_nir_set_threadsize(struct ir3_shader_variant *v, const nir_shader *s)
    if (mesa_shader_stage_is_compute(v->type)) {
       struct ir3_compiler *compiler = v->compiler;
 
-      /* On A306, stg in two-quad mode wrote address 0. FOUR_QUADS plus
-       * SUPERTHREADMODE wrote the buffer. Budget the register file for
-       * four quads here; the launch path uses this choice.
-       */
+      /* Two-quad stg on A306 wrote address 0. */
       if (compiler->gen == 3) {
          v->shader_options.real_wavesize = IR3_DOUBLE_ONLY;
          return;
@@ -1638,6 +1638,70 @@ lower_a3xx_tg4_border(nir_builder *b, nir_tex_instr *tex, void *data)
    nir_def_rewrite_uses(&tex->def, nir_vec(b, comps, 4));
    nir_instr_remove(&tex->instr);
    return true;
+}
+
+static bool
+a3xx_atomic_intrinsic(nir_intrinsic_instr *intr)
+{
+   switch (intr->intrinsic) {
+   case nir_intrinsic_image_atomic:
+   case nir_intrinsic_image_atomic_swap:
+   case nir_intrinsic_image_deref_atomic:
+   case nir_intrinsic_image_deref_atomic_swap:
+   case nir_intrinsic_ssbo_atomic:
+   case nir_intrinsic_ssbo_atomic_swap:
+   case nir_intrinsic_ssbo_atomic_ir3:
+   case nir_intrinsic_ssbo_atomic_swap_ir3:
+   case nir_intrinsic_global_atomic:
+   case nir_intrinsic_global_atomic_swap:
+   case nir_intrinsic_shared_atomic:
+   case nir_intrinsic_shared_atomic_swap:
+      return true;
+   default:
+      return false;
+   }
+}
+
+/* Overlapped atomic addresses of one barrier region do not fit in the
+ * registers an a3xx workgroup can keep resident. Each atomic stays in its
+ * own block so the next address is not live yet.
+ */
+void
+ir3_nir_split_a3xx_atomics(nir_shader *s)
+{
+   nir_function_impl *impl = nir_shader_get_entrypoint(s);
+   unsigned n = 0, cap = 0;
+   nir_intrinsic_instr **atomics = NULL;
+
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr (instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+         if (!a3xx_atomic_intrinsic(intr))
+            continue;
+         if (n == cap) {
+            cap = MAX2(cap * 2, 8);
+            atomics = reralloc(NULL, atomics, nir_intrinsic_instr *, cap);
+         }
+         atomics[n++] = intr;
+      }
+   }
+
+   if (!n) {
+      ralloc_free(atomics);
+      return;
+   }
+
+   nir_builder b = nir_builder_create(impl);
+   for (int i = (int)n - 1; i >= 0; i--) {
+      b.cursor = nir_after_instr(&atomics[i]->instr);
+      nir_if *nif = nir_push_if(&b, nir_imm_true(&b));
+      nir_pop_if(&b, nif);
+   }
+
+   ralloc_free(atomics);
+   nir_progress(true, impl, nir_metadata_none);
 }
 
 bool
@@ -1926,6 +1990,7 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
    }
 
    nir_sweep(s);
+   return true;
 }
 
 bool
@@ -2248,6 +2313,11 @@ ir3_setup_const_state(nir_shader *nir, struct ir3_shader_variant *v,
       ir3_alloc_driver_params(&const_state->allocs,
                               &const_state->num_driver_params, compiler,
                               v->type);
+   }
+
+   if (compiler->gen == 3 && mesa_shader_stage_is_compute(v->type) &&
+       nir->info.shared_size) {
+      ir3_const_alloc(&const_state->allocs, IR3_CONST_ALLOC_GLOBAL, 1, 1);
    }
 
    if (compiler->gen == 3 && mesa_shader_stage_is_compute(v->type) &&

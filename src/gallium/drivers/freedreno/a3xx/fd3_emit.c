@@ -307,16 +307,36 @@ fd3_emit_cs_ssbo_sizes(const struct ir3_shader_variant *v,
    FREE(vals);
 }
 
+static void
+fd3_emit_cs_shared_base(const struct ir3_shader_variant *v,
+                        struct fd_ringbuffer *ring, struct fd_bo *shared)
+{
+   const struct ir3_const_state *const_state = ir3_const_state(v);
+
+   if (!shared ||
+       !ir3_const_can_upload(&const_state->allocs, IR3_CONST_ALLOC_GLOBAL,
+                             v->constlen))
+      return;
+
+   uint32_t offset =
+      const_state->allocs.consts[IR3_CONST_ALLOC_GLOBAL].offset_vec4;
+   struct fd_bo *bos[1] = { shared };
+   uint32_t offsets[1] = { 0 };
+
+   fd3_emit_const_ptrs(ring, MESA_SHADER_COMPUTE, offset * 4, 1, bos, offsets);
+}
+
 void
 fd3_emit_cs_consts(const struct ir3_shader_variant *v,
                    struct fd_ringbuffer *ring, struct fd_context *ctx,
-                   const struct pipe_grid_info *info)
+                   const struct pipe_grid_info *info, struct fd_bo *shared)
 {
    /* UBO ranges are CP_LOAD_STATE from the buffer, not a CPU copy.
     * Indirect loads on FD307 wedge unless a WFI precedes them; that
     * WFI is in fd3_emit_const_bo.
     */
    ir3_emit_cs_consts(v, ring, ctx, info);
+   fd3_emit_cs_shared_base(v, ring, shared);
    fd3_emit_image_dims(v, ring, ctx);
    fd3_emit_cs_ssbo_ptrs(v, ring, &ctx->shaderbuf[MESA_SHADER_COMPUTE]);
    fd3_emit_cs_ssbo_sizes(v, ring, ctx);

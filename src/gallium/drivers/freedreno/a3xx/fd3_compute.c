@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <string.h>
+
 #include "pipe/p_state.h"
 #include "util/u_math.h"
 
@@ -11,6 +13,7 @@
 #include "fd3_compute.h"
 #include "fd3_context.h"
 #include "fd3_emit.h"
+#include "fd3_texture.h"
 
 #include "ir3/ir3_shader.h"
 
@@ -143,14 +146,35 @@ cs_program_emit(struct fd_ringbuffer *ring, struct ir3_shader_variant *v)
       OUT_RELOC(ring, v->bo, 0, CP_LOAD_STATE_1_STATE_TYPE(ST_SHADER), 0);
    }
 
-   /* LMSIZE is 4 bits. Graphics leaves it at 1. A zero size disables ldl/stl. */
-   unsigned lmsize = 0;
-   if (v->shared_size)
-      lmsize = CLAMP(DIV_ROUND_UP(v->shared_size, 1024), 1, 15);
-
+   /* LMSIZE 0 disables ldl/stl. */
    OUT_PKT0(ring, REG_A3XX_VPC_ATTR, 2);
-   OUT_RING(ring, A3XX_VPC_ATTR_THRDASSIGN(1) | A3XX_VPC_ATTR_LMSIZE(lmsize));
+   OUT_RING(ring, A3XX_VPC_ATTR_THRDASSIGN(1) | A3XX_VPC_ATTR_LMSIZE(0));
    OUT_RING(ring, 0);
+}
+
+static struct fd_bo *
+a3xx_shared_scratch(struct fd_screen *screen, const struct ir3_shader_variant *v,
+                    const struct pipe_grid_info *info)
+{
+   uint32_t stride = align(v->shared_size, 16);
+   uint64_t nx = info->grid[0] ? info->grid[0] : 1;
+   uint64_t ny = info->grid[1] ? info->grid[1] : 1;
+   uint64_t nz = info->grid[2] ? info->grid[2] : 1;
+   uint64_t bytes = nx * ny * nz * stride;
+   struct fd_bo *bo;
+   void *map;
+
+   if (!v->shared_size || bytes > UINT32_MAX)
+      return NULL;
+
+   bo = fd_bo_new(screen->dev, bytes, 0, "a3xx-shared");
+   if (!bo)
+      return NULL;
+
+   map = fd_bo_map(bo);
+   if (map)
+      memset(map, 0, bytes);
+   return bo;
 }
 
 static void
@@ -169,6 +193,8 @@ fd3_launch_grid(struct fd_context *ctx, const struct pipe_grid_info *info)
       key.has_per_samp = true;
       memcpy(key.fsampler_swizzles, fd3_ctx->csampler_swizzles,
              sizeof(key.fsampler_swizzles));
+      key.fgather_border =
+         fd3_gather_border_mask(&ctx->tex[MESA_SHADER_COMPUTE]);
    }
 
    struct ir3_shader_variant *v =
@@ -176,17 +202,23 @@ fd3_launch_grid(struct fd_context *ctx, const struct pipe_grid_info *info)
    if (!v)
       return;
 
+   struct fd_bo *shared = a3xx_shared_scratch(ctx->screen, v, info);
+
+   if (v->shared_size && !shared) {
+      fd_batch_flush(ctx->batch);
+      return;
+   }
+
    a3xx_emit_preamble(ring, fd3_ctx);
    cs_program_emit(ring, v);
    fd3_emit_cs_textures(ctx, ring, v);
-   fd3_emit_cs_consts(v, ring, ctx, info);
+   fd3_emit_cs_consts(v, ring, ctx, info, shared);
+   if (shared)
+      fd_bo_del(shared);
 
    const unsigned *local_size = info->block;
    const unsigned *num_groups = info->grid;
-   /* Same rule as a4xx Gallium. mesa/st leaves work_dim at 0.
-    * Computerator has no work_dim field and counts leading non-zero
-    * grid dimensions, as a4xx computerator does.
-    */
+   /* mesa/st leaves work_dim at 0. a4xx Gallium uses 3 in that case. */
    const unsigned work_dim = info->work_dim ? info->work_dim : 3;
 
    /* A 7-dword write stops before HLSQ_CL_CONTROL at 0x2211. */
@@ -224,9 +256,7 @@ fd3_launch_grid(struct fd_context *ctx, const struct pipe_grid_info *info)
       base_id = driver_param_base + IR3_DP_CS(base_group_x);
    }
 
-   /* There is no disabled local-id encoding. 63 is a real register and
-    * does not retire, so an absent id is r0.x.
-    */
+   /* 63 does not retire, so an absent local id is r0.x. */
    if (local_id == INVALID_REG)
       local_id = 0;
 

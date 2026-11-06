@@ -87,7 +87,8 @@ void fd3_emit_init(struct pipe_context *pctx);
 
 void fd3_emit_cs_consts(const struct ir3_shader_variant *v,
                         struct fd_ringbuffer *ring, struct fd_context *ctx,
-                        const struct pipe_grid_info *info) assert_dt;
+                        const struct pipe_grid_info *info,
+                        struct fd_bo *shared) assert_dt;
 
 static inline void
 fd3_emit_ib(struct fd_ringbuffer *ring, struct fd_ringbuffer *target)

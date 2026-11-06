@@ -2100,13 +2100,23 @@ emit_intrinsic_barrier(struct ir3_context *ctx, nir_intrinsic_instr *intr)
          }
       }
 
+      if (ctx->compiler->gen == 3 && (modes & nir_var_mem_shared))
+         barrier->cat7.g = true;
+
       barrier->barrier_class = 0;
       barrier->barrier_conflict = 0;
 
       if (modes & nir_var_mem_shared) {
-         barrier->barrier_class |= IR3_BARRIER_SHARED_W;
-         barrier->barrier_conflict |=
-            IR3_BARRIER_SHARED_R | IR3_BARRIER_SHARED_W;
+         /* a3xx shared memory is ldg/stg of a scratch BO. */
+         if (ctx->compiler->gen == 3) {
+            barrier->barrier_class |= IR3_BARRIER_BUFFER_W;
+            barrier->barrier_conflict |=
+               IR3_BARRIER_BUFFER_R | IR3_BARRIER_BUFFER_W;
+         } else {
+            barrier->barrier_class |= IR3_BARRIER_SHARED_W;
+            barrier->barrier_conflict |=
+               IR3_BARRIER_SHARED_R | IR3_BARRIER_SHARED_W;
+         }
       }
 
       if (modes & (nir_var_mem_ssbo | nir_var_mem_global)) {
@@ -2116,9 +2126,16 @@ emit_intrinsic_barrier(struct ir3_context *ctx, nir_intrinsic_instr *intr)
       }
 
       if (modes & nir_var_image) {
-         barrier->barrier_class |= IR3_BARRIER_IMAGE_W;
-         barrier->barrier_conflict |=
-            IR3_BARRIER_IMAGE_W | IR3_BARRIER_IMAGE_R;
+         /* a3xx image access is ldg/stg/atomic.g, same class as SSBOs. */
+         if (ctx->compiler->gen == 3) {
+            barrier->barrier_class |= IR3_BARRIER_BUFFER_W;
+            barrier->barrier_conflict |=
+               IR3_BARRIER_BUFFER_R | IR3_BARRIER_BUFFER_W;
+         } else {
+            barrier->barrier_class |= IR3_BARRIER_IMAGE_W;
+            barrier->barrier_conflict |=
+               IR3_BARRIER_IMAGE_W | IR3_BARRIER_IMAGE_R;
+         }
       }
 
       /* make sure barrier doesn't get DCE'd */
@@ -2958,14 +2975,23 @@ emit_intrinsic(struct ir3_context *ctx, nir_intrinsic_instr *intr)
       dst[0] = ctx->funcs->emit_intrinsic_atomic_ssbo(ctx, intr);
       break;
    case nir_intrinsic_load_shared:
-      emit_intrinsic_load_shared(ctx, intr, dst);
+      if (ctx->compiler->gen == 3)
+         ir3_a3xx_load_shared(ctx, intr, dst);
+      else
+         emit_intrinsic_load_shared(ctx, intr, dst);
       break;
    case nir_intrinsic_store_shared:
-      emit_intrinsic_store_shared(ctx, intr);
+      if (ctx->compiler->gen == 3)
+         ir3_a3xx_store_shared(ctx, intr);
+      else
+         emit_intrinsic_store_shared(ctx, intr);
       break;
    case nir_intrinsic_shared_atomic:
    case nir_intrinsic_shared_atomic_swap:
-      dst[0] = emit_intrinsic_atomic_shared(ctx, intr);
+      if (ctx->compiler->gen == 3)
+         dst[0] = ir3_a3xx_atomic_shared(ctx, intr);
+      else
+         dst[0] = emit_intrinsic_atomic_shared(ctx, intr);
       break;
    case nir_intrinsic_load_scratch:
       emit_intrinsic_load_scratch(ctx, intr, dst);
