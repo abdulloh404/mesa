@@ -134,10 +134,19 @@ fd3_sampler_view_create(struct pipe_context *pctx, struct pipe_resource *prsc,
 {
    struct fd3_pipe_sampler_view *so = CALLOC_STRUCT(fd3_pipe_sampler_view);
    struct fd_resource *rsc = fd_resource(prsc);
+   enum pipe_format format = cso->format;
    unsigned lvl;
 
    if (!so)
       return NULL;
+
+   /* Stencil of z32f_s8 is a separate buffer. The view format stays
+    * X32_S8X24_UINT so emit can find that buffer; the texel is S8.
+    */
+   if (format == PIPE_FORMAT_X32_S8X24_UINT && rsc->stencil) {
+      rsc = rsc->stencil;
+      format = PIPE_FORMAT_S8_UINT;
+   }
 
    so->base = *cso;
    pipe_reference(NULL, &prsc->reference);
@@ -147,13 +156,15 @@ fd3_sampler_view_create(struct pipe_context *pctx, struct pipe_resource *prsc,
 
    so->texconst0 = A3XX_TEX_CONST_0_TILE_MODE(rsc->layout.tile_mode) |
                    A3XX_TEX_CONST_0_TYPE(tex_type(cso->target)) |
-                   A3XX_TEX_CONST_0_FMT(fd3_pipe2tex(cso->format)) |
-                   fd3_tex_swiz(cso->format, cso->swizzle_r, cso->swizzle_g,
+                   A3XX_TEX_CONST_0_FMT(fd3_pipe2tex(format)) |
+                   fd3_tex_swiz(format, cso->swizzle_r, cso->swizzle_g,
                                 cso->swizzle_b, cso->swizzle_a);
 
-   if (cso->target == PIPE_BUFFER || util_format_is_pure_integer(cso->format))
+   /* X24S8 is sampled as 8_8_8_8_UINT but is not a pure integer format. */
+   if (cso->target == PIPE_BUFFER || util_format_is_pure_integer(format) ||
+       format == PIPE_FORMAT_X24S8_UINT)
       so->texconst0 |= A3XX_TEX_CONST_0_NOCONVERT;
-   if (util_format_is_srgb(cso->format))
+   if (util_format_is_srgb(format))
       so->texconst0 |= A3XX_TEX_CONST_0_SRGB;
 
    if (cso->target == PIPE_BUFFER) {
@@ -255,6 +266,8 @@ fd3_set_sampler_views(struct pipe_context *pctx, mesa_shader_stage shader,
 
    if (shader == MESA_SHADER_FRAGMENT)
       sampler_swizzles = fd3_ctx->fsampler_swizzles;
+   else if (shader == MESA_SHADER_COMPUTE)
+      sampler_swizzles = fd3_ctx->csampler_swizzles;
    else
       sampler_swizzles = fd3_ctx->vsampler_swizzles;
 

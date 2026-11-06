@@ -92,6 +92,9 @@ ok_format(enum pipe_format pfmt)
    case PIPE_FORMAT_R8_SINT:
    case PIPE_FORMAT_Z32_FLOAT:
       return false;
+   case PIPE_FORMAT_Z24_UNORM_S8_UINT:
+      /* A tiled z24s8 cannot be mapped. */
+      return false;
    default:
       break;
    }

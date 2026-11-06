@@ -394,6 +394,49 @@ fd_blitter_clear_depth_stencil(struct pipe_context *pctx, struct pipe_surface *p
    fd_blitter_pipe_end(ctx);
 }
 
+/* The 8_8_8_8 fetch used by the stencil fallback returns 0 for odd x. */
+static void
+fd_copy_stencil(struct fd_context *ctx, const struct pipe_blit_info *info)
+   assert_dt
+{
+   struct pipe_context *pctx = &ctx->base;
+   struct pipe_box src_box = info->src.box;
+   struct pipe_box dst_box = info->dst.box;
+   struct pipe_transfer *src_trans = NULL, *dst_trans = NULL;
+   uint8_t *src, *dst;
+   int x, y;
+
+   if (src_box.width <= 0 || src_box.height <= 0)
+      return;
+
+   src = pctx->texture_map(pctx, info->src.resource, info->src.level,
+                            PIPE_MAP_READ, &src_box, &src_trans);
+   dst = pctx->texture_map(pctx, info->dst.resource, info->dst.level,
+                            PIPE_MAP_READ_WRITE, &dst_box, &dst_trans);
+   if (!src || !dst)
+      goto out;
+
+   unsigned depth = MAX2(src_box.depth, 1);
+
+   for (unsigned z = 0; z < depth; z++) {
+      for (y = 0; y < src_box.height; y++) {
+         uint32_t *srow = (uint32_t *)(src + z * src_trans->layer_stride +
+                                       y * src_trans->stride);
+         uint32_t *drow = (uint32_t *)(dst + z * dst_trans->layer_stride +
+                                       y * dst_trans->stride);
+
+         for (x = 0; x < src_box.width; x++)
+            drow[x] = (drow[x] & 0x00ffffffu) | (srow[x] & 0xff000000u);
+      }
+   }
+
+out:
+   if (src)
+      pipe_texture_unmap(pctx, src_trans);
+   if (dst)
+      pipe_texture_unmap(pctx, dst_trans);
+}
+
 static void
 fd_blit_stencil_fallback(struct fd_context *ctx, const struct pipe_blit_info *info)
    assert_dt
@@ -434,7 +477,14 @@ fd_blit(struct pipe_context *pctx, const struct pipe_blit_info *blit_info)
       return true;
 
    if (info.mask & PIPE_MASK_S) {
-      fd_blit_stencil_fallback(ctx, &info);
+      if (ctx->screen->gen == 3 &&
+          util_format_get_blocksize(info.src.resource->format) == 4 &&
+          info.src.box.width > 0 && info.src.box.height > 0 &&
+          info.src.box.width == info.dst.box.width &&
+          info.src.box.height == info.dst.box.height)
+         fd_copy_stencil(ctx, &info);
+      else
+         fd_blit_stencil_fallback(ctx, &info);
       info.mask &= ~PIPE_MASK_S;
       if (!info.mask)
          return true;
