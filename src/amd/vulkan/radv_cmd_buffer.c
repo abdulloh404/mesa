@@ -6417,6 +6417,10 @@ radv_gfx13_emit_db_render_control(struct radv_cmd_buffer *cmd_buffer)
 
    uint32_t db_render_control = render->ds_att.format != VK_FORMAT_UNDEFINED ? cmd_buffer->state.db_render_control : 0;
 
+   /* GFX13 requires MAX_ALLOWED_TILES_IN_WAVE as 13 for D32_SFLOAT_S8_UINT with 8xAA. */
+   if (render->ds_att.format == VK_FORMAT_D32_SFLOAT_S8_UINT && render->ds_samples == 8)
+      db_render_control |= S_028000_MAX_ALLOWED_TILES_IN_WAVE(13);
+
    radeon_begin(cs);
    gfx12_begin_context_regs();
    gfx12_opt_set_context_reg(R_028000_DB_RENDER_CONTROL, AC_TRACKED_DB_RENDER_CONTROL, db_render_control);
