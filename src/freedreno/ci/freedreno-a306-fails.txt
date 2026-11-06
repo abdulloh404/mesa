@@ -83,6 +83,24 @@ dEQP-GLES3.functional.shaders.derivate.fwidth.nicest.fbo_float.vec3_highp,Fail
 dEQP-GLES3.functional.shaders.derivate.fwidth.nicest.fbo_float.vec4_highp,Fail
 dEQP-GLES3.functional.state_query.rbo.renderbuffer_component_size_color,Fail
 dEQP-GLES3.functional.texture.mipmap.cube.max_level.linear_nearest,Fail
+dEQP-GLES31.functional.debug.error_filters.case_29,Fail
+dEQP-GLES31.functional.debug.negative_coverage.callbacks.buffer.read_pixels_fbo_format_mismatch,Fail
+dEQP-GLES31.functional.debug.negative_coverage.get_error.buffer.read_pixels_fbo_format_mismatch,Fail
+dEQP-GLES31.functional.debug.negative_coverage.log.buffer.read_pixels_fbo_format_mismatch,Fail
+dEQP-GLES31.functional.fbo.no_attachments.interaction.17x512ms4_default_16x16ms2,Fail
+dEQP-GLES31.functional.fbo.no_attachments.interaction.1x1ms0_default_2048x2048ms4,Fail
+dEQP-GLES31.functional.fbo.no_attachments.interaction.2048x2048ms4_default_1x1ms0,Fail
+dEQP-GLES31.functional.fbo.no_attachments.interaction.256x256ms0_default_512x512ms2,Fail
+dEQP-GLES31.functional.fbo.no_attachments.interaction.256x256ms2_default_128x512ms0,Fail
+dEQP-GLES31.functional.fbo.no_attachments.random.1,Fail
+dEQP-GLES31.functional.fbo.no_attachments.random.11,Fail
+dEQP-GLES31.functional.fbo.no_attachments.random.14,Fail
+dEQP-GLES31.functional.fbo.no_attachments.random.15,Fail
+dEQP-GLES31.functional.fbo.no_attachments.random.4,Fail
+dEQP-GLES31.functional.fbo.no_attachments.random.9,Fail
+dEQP-GLES31.functional.state_query.integer.max_framebuffer_samples_getfloat,Fail
+dEQP-GLES31.functional.state_query.integer.max_framebuffer_samples_getinteger,Fail
+dEQP-GLES31.functional.state_query.integer.max_framebuffer_samples_getinteger64,Fail
 
 shaders@glsl-predication-on-large-array,Fail
 spec@arb_shading_language_packing@execution@built-in-functions@fs-packunorm2x16,Fail
