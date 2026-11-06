@@ -60,7 +60,7 @@ static bool do_winsys_init(struct amdgpu_winsys *aws,
    aws->ib_caches_flush = options->ib_caches_flush;
 
    for (unsigned i = 0; i < ARRAY_SIZE(aws->queues); i++)
-      simple_mtx_init(&aws->queues[i].userq.lock, mtx_plain);
+      simple_mtx_init(&aws->queues[i].userq.base.lock, mtx_plain);
 
    /* TODO: Enable this once the kernel handles it efficiently. */
    if (!aws->info.userq_ip_mask)
@@ -101,7 +101,7 @@ static void do_winsys_deinit(struct amdgpu_winsys *aws)
          amdgpu_fence_reference(&aws->queues[i].fences[j], NULL);
 
       amdgpu_userq_deinit(aws, &aws->queues[i].userq);
-      simple_mtx_destroy(&aws->queues[i].userq.lock);
+      simple_mtx_destroy(&aws->queues[i].userq.base.lock);
 
       amdgpu_ctx_reference(&aws->queues[i].last_ctx, NULL);
    }

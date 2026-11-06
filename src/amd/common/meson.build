@@ -150,6 +150,8 @@ amd_common_files = files(
   'ac_perfcounter.h',
   'ac_pm4.c',
   'ac_pm4.h',
+  'ac_userq.c',
+  'ac_userq.h',
   'ac_vcn.c',
   'ac_vcn.h',
   'ac_vcn_av1_default.h',
