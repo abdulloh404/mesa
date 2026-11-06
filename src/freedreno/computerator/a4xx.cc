@@ -127,6 +127,9 @@ cs_program_emit(struct fd_ringbuffer *ring, struct kernel *kernel)
    local_invocation_id =
       ir3_find_sysval_regid(v, SYSTEM_VALUE_LOCAL_INVOCATION_ID);
    work_group_id = ir3_kernel->info.wgid;
+   /* An absent @wgid is INVALID_REG. a4xx programs that as c0.x. */
+   if (work_group_id == INVALID_REG)
+      work_group_id = 0;
    num_wg_id = ir3_kernel->info.numwg;
 
    OUT_PKT0(ring, REG_A4XX_HLSQ_CL_CONTROL_0, 2);
