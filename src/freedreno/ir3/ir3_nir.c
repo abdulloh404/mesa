@@ -2020,6 +2020,49 @@ ir3_get_driver_param_info(const nir_shader *shader,
    return true;
 }
 
+static void
+ir3_nir_scan_a3xx_image_dims(struct ir3_compiler *compiler, nir_shader *shader,
+                             struct ir3_const_image_dims *image_dims)
+{
+   if (compiler->gen != 3)
+      return;
+
+   nir_foreach_function (function, shader) {
+      if (!function->impl)
+         continue;
+
+      nir_foreach_block (block, function->impl) {
+         nir_foreach_instr (instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            switch (intr->intrinsic) {
+            case nir_intrinsic_image_atomic:
+            case nir_intrinsic_image_atomic_swap:
+            case nir_intrinsic_image_load:
+            case nir_intrinsic_image_store: {
+               /* a3xx has no image descriptor. Eight dwords hold the iova,
+                * pitch, layer stride, cpp, and the size.
+                */
+               if (!nir_src_is_const(intr->src[0]))
+                  break;
+               unsigned idx = nir_src_as_uint(intr->src[0]);
+               if (image_dims->mask & (1u << idx))
+                  break;
+               image_dims->mask |= (1u << idx);
+               image_dims->off[idx] = image_dims->count;
+               image_dims->count += 8;
+               break;
+            }
+            default:
+               break;
+            }
+         }
+      }
+   }
+}
+
 uint32_t
 ir3_nir_scan_driver_consts(struct ir3_compiler *compiler, nir_shader *shader,
                            const struct ir3_shader_key *key)
@@ -2166,6 +2209,12 @@ ir3_setup_const_state(nir_shader *nir, struct ir3_shader_variant *v,
 
    const_state->num_driver_params =
       ir3_nir_scan_driver_consts(compiler, nir, &v->key);
+
+   ir3_nir_scan_a3xx_image_dims(compiler, nir, &const_state->image_dims);
+   if (compiler->gen == 3 && const_state->image_dims.count > 0) {
+      ir3_const_reserve_space(&const_state->allocs, IR3_CONST_ALLOC_IMAGE_DIMS,
+                              align(const_state->image_dims.count, 4) / 4, 1);
+   }
 
    if ((compiler->gen < 5) && (v->stream_output.num_outputs > 0)) {
       const_state->num_driver_params =

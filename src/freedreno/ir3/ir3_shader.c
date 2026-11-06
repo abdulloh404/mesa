@@ -1104,6 +1104,8 @@ ir3_const_alloc_type_to_string(enum ir3_const_alloc_type type)
       return "primitive_map";
    case IR3_CONST_ALLOC_SSBO_SIZES:
       return "ssbo_sizes";
+   case IR3_CONST_ALLOC_IMAGE_DIMS:
+      return "image_dims";
    default:
       return "unknown";
    }

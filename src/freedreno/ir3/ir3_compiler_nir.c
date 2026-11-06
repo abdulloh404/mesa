@@ -1716,8 +1716,10 @@ emit_intrinsic_load_image(struct ir3_context *ctx, nir_intrinsic_instr *intr,
 {
    /* If the image can be written, must use LDIB to retrieve data, rather than
     * through ISAM (which uses the texture cache and won't get previous writes).
+    * a3xx image access is a byte load of the resource, including readonly loads.
     */
-   if (!(nir_intrinsic_access(intr) & ACCESS_CAN_REORDER)) {
+   if (ctx->compiler->gen == 3 ||
+       !(nir_intrinsic_access(intr) & ACCESS_CAN_REORDER)) {
       ctx->funcs->emit_intrinsic_load_image(ctx, intr, dst);
       return;
    }
