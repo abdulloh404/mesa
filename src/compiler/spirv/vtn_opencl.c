@@ -1317,8 +1317,13 @@ vtn_handle_opencl_instruction(struct vtn_builder *b, SpvOp ext_opcode,
    case OpenCLstd_Shuffle2:
       handle_instr(b, ext_opcode, w + 5, count - 5, w + 1, handle_shuffle2);
       return true;
+   /* round(-0.5 < x < 0) must return -0 (OpenCL SPIR-V Environment, "Edge Case
+    * Behavior"). That needs the float controls of the instruction: the
+    * kernel default preserves signed zeros, so this is dispatched through
+    * handle_alu_instr().
+    */
    case OpenCLstd_Round:
-      handle_instr(b, ext_opcode, w + 5, count - 5, w + 1, handle_round);
+      handle_alu_instr(b, ext_opcode, w + 5, count - 5, w + 1, handle_round);
       return true;
    case OpenCLstd_Printf:
       handle_printf(b, ext_opcode, w + 5, count - 5, w + 1);
