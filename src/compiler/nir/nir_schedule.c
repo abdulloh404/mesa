@@ -670,7 +670,8 @@ nir_schedule_choose_instruction_fallback(nir_schedule_scoreboard *scoreboard)
    /* Find the leader in the ready (shouldn't-stall) set with the mininum
     * cost.
     */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (scoreboard->time < n->ready_time)
          continue;
 
@@ -688,7 +689,8 @@ nir_schedule_choose_instruction_fallback(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Otherwise, choose the leader with the minimum cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (!chosen || chosen->max_delay > n->max_delay)
          chosen = n;
    }
