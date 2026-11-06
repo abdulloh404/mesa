@@ -1365,229 +1365,6 @@ static int amdgpu_cs_submit_ib_kernelq(struct amdgpu_cs *acs,
    return r;
 }
 
-struct cond_exec_skip_count {
-   uint32_t *count_dw_ptr;
-   uint64_t start_wptr;
-};
-
-#define add_dbg_count_write_data_pkt(number) do { \
-   amdgpu_pkt_add_dw(PKT3(PKT3_WRITE_DATA, 4, 0)); \
-   amdgpu_pkt_add_dw(WRITE_DATA_DST_SEL(5) | WRITE_DATA_WR_CONFIRM | WRITE_DATA_CACHE_POLICY(3)); \
-   amdgpu_pkt_add_dw(userq->write_data_pkt_dbg_count_va); \
-   amdgpu_pkt_add_dw(userq->write_data_pkt_dbg_count_va >> 32); \
-   amdgpu_pkt_add_dw(number); \
-   amdgpu_pkt_add_dw((uint64_t)number >> 32); \
-} while (0)
-
-#define add_dbg_count_write_data_pkt_sdma(number) do { \
-   amdgpu_pkt_add_dw(SDMA_PACKET(SDMA_OPCODE_WRITE, SDMA_WRITE_SUB_OPCODE_LINEAR, 0)); \
-   amdgpu_pkt_add_dw(userq->write_data_pkt_dbg_count_va); \
-   amdgpu_pkt_add_dw(userq->write_data_pkt_dbg_count_va >> 32); \
-   amdgpu_pkt_add_dw(1); \
-   amdgpu_pkt_add_dw(number); \
-   amdgpu_pkt_add_dw((uint64_t)number >> 32); \
-} while (0)
-
-static void amdgpu_cs_add_userq_packets(struct amdgpu_winsys *aws,
-                                        struct amdgpu_userq *userq,
-                                        struct amdgpu_cs_context *csc,
-                                        uint64_t num_fences,
-                                        struct drm_amdgpu_userq_fence_info *fence_info)
-{
-   amdgpu_pkt_begin();
-
-   if (userq->ip_type == AMD_IP_GFX || userq->ip_type == AMD_IP_COMPUTE) {
-      struct cond_exec_skip_count *cond_exec_skip_counts = NULL;
-
-      if ((csc->aws->info.gfx_level == GFX11_5 || csc->aws->info.gfx_level == GFX11_7) && userq->ip_type == AMD_IP_GFX) {
-         /* index 0 holds skip count for skipping the entire job. Rest for FENCE_WAIT_MULTI
-          * packet pre-emption going to end of the job.
-          */
-         cond_exec_skip_counts = (struct cond_exec_skip_count*)alloca(
-            sizeof(struct cond_exec_skip_count) * (1 + DIV_ROUND_UP(num_fences, 4)));
-         amdgpu_pkt_add_dw(PKT3(PKT3_COND_EXEC, 3, 0));
-         amdgpu_pkt_add_dw(0);
-         amdgpu_pkt_add_dw(0);
-         amdgpu_pkt_add_dw(0);
-         cond_exec_skip_counts[0].count_dw_ptr = amdgpu_pkt_get_ptr_skip_dw();
-         cond_exec_skip_counts[0].start_wptr = amdgpu_pkt_get_next_wptr();
-      }
-
-      if (aws->userq_log)
-         add_dbg_count_write_data_pkt(1);
-
-      if (num_fences) {
-         unsigned max_num_fences_fwm;
-         unsigned num_fences_in_iter;
-
-         if (csc->aws->info.has_dedicated_vram || csc->aws->info.gfx_level >= GFX12)
-            max_num_fences_fwm = 32;
-         else
-            max_num_fences_fwm = 4;
-
-         for (unsigned i = 0; i < num_fences; i = i + max_num_fences_fwm) {
-            num_fences_in_iter = (i + max_num_fences_fwm > num_fences) ?
-                                    num_fences - i : max_num_fences_fwm;
-            amdgpu_pkt_add_dw(PKT3(PKT3_FENCE_WAIT_MULTI, num_fences_in_iter * 4, 0));
-            amdgpu_pkt_add_dw(S_D10_ENGINE_SEL(1) | S_D10_POLL_INTERVAL(4) | S_D10_PREEMPTABLE(1));
-            for (unsigned j = 0; j < num_fences_in_iter; j++) {
-               amdgpu_pkt_add_dw(fence_info[i + j].va);
-               amdgpu_pkt_add_dw(fence_info[i + j].va >> 32);
-               amdgpu_pkt_add_dw(fence_info[i + j].value);
-               amdgpu_pkt_add_dw(fence_info[i + j].value >> 32);
-            }
-
-            if ((csc->aws->info.gfx_level == GFX11_5 || csc->aws->info.gfx_level == GFX11_7) &&
-                userq->ip_type == AMD_IP_GFX) {
-               amdgpu_pkt_add_dw(PKT3(PKT3_COND_EXEC, 3, 0));
-               amdgpu_pkt_add_dw(0);
-               amdgpu_pkt_add_dw(0);
-               amdgpu_pkt_add_dw(0);
-               cond_exec_skip_counts[1 + i].count_dw_ptr = amdgpu_pkt_get_ptr_skip_dw();
-               cond_exec_skip_counts[1 + i].start_wptr = amdgpu_pkt_get_next_wptr();
-            }
-         }
-      }
-
-      if (aws->userq_log)
-         add_dbg_count_write_data_pkt(2);
-
-      amdgpu_pkt_add_dw(PKT3(PKT3_HDP_FLUSH, 0, 0));
-      amdgpu_pkt_add_dw(0x0);
-
-      if (userq->f32_shadowing_ib_bo) {
-         amdgpu_pkt_add_dw(PKT3(PKT3_INDIRECT_BUFFER, 2, 0));
-         amdgpu_pkt_add_dw(amdgpu_bo_get_va(userq->f32_shadowing_ib_bo));
-         amdgpu_pkt_add_dw(amdgpu_bo_get_va(userq->f32_shadowing_ib_bo) >> 32);
-         amdgpu_pkt_add_dw(userq->f32_shadowing_ib_pm4_dw | S_3F3_INHERIT_VMID_PFP(1));
-      }
-
-      amdgpu_pkt_add_dw(PKT3(PKT3_INDIRECT_BUFFER, 2, 0));
-      amdgpu_pkt_add_dw(csc->chunk_ib[IB_MAIN].va_start);
-      amdgpu_pkt_add_dw(csc->chunk_ib[IB_MAIN].va_start >> 32);
-      if (userq->ip_type == AMD_IP_GFX)
-         amdgpu_pkt_add_dw((csc->chunk_ib[IB_MAIN].ib_bytes / 4) | S_3F3_INHERIT_VMID_PFP(1));
-      else
-         amdgpu_pkt_add_dw((csc->chunk_ib[IB_MAIN].ib_bytes / 4) | S_3F3_VALID(1) |
-                              S_3F3_INHERIT_VMID_MEC(1));
-
-      /* Add 8 for release mem packet and 2 for protected fence signal packet.
-       * Calculcating userq_fence_seq_num this way to match with kernel fence that is
-       * returned in userq_wait iotl.
-       */
-      userq->user_fence_seq_num = __next_wptr + 8 + 2;
-
-      /* add release mem for user fence */
-      amdgpu_pkt_add_dw(PKT3(PKT3_RELEASE_MEM, 6, 0));
-      amdgpu_pkt_add_dw(S_491_EVENT_TYPE(V_028A90_CACHE_FLUSH_AND_INV_TS_EVENT) |
-                           S_491_EVENT_INDEX(5) |
-                           (aws->info.gfx_level >= GFX12 ? 0 : S_491_GLM_WB(1) | S_491_GLM_INV(1)) |
-                           S_491_GL2_WB(1) | S_491_SEQ(1) | S_491_CACHE_POLICY(3));
-      amdgpu_pkt_add_dw(S_030358_DATA_SEL(2));
-      amdgpu_pkt_add_dw(userq->user_fence_va);
-      amdgpu_pkt_add_dw(userq->user_fence_va >> 32);
-      amdgpu_pkt_add_dw(userq->user_fence_seq_num);
-      amdgpu_pkt_add_dw(userq->user_fence_seq_num >> 32);
-      amdgpu_pkt_add_dw(0);
-
-      /* protected signal packet. This is trusted RELEASE_MEM packet.
-       *
-       * Kernel allocates the memory for the protected fence and passes the protected fence address
-       * in MQD (memory queue descriptor - where static and dynamic queue states are stored). This
-       * fence memory is mapped as write, only for VMID 0. This packet writes the ring buffer
-       * monotonic (non-wrapping) read pointer value to the fence address passed in MQD when the
-       * job is completed.
-       *
-       * The protected fence memory is mapped as read only to the user VMID. The
-       * DRM_AMDGPU_USERQ_WAIT ioctl will return read only fence memory address along with protected
-       * fence sequence number to wait which is used in FENCE_WAIT_MULTI packet.
-       *
-       * PKT3_PROTECTED_FENCE_SIGNAL packet should be the last packet before ringing doorbell so
-       * that mesa user fence sequence number matches with protected fence sequence number. This
-       * is helpful in debugging.
-       */
-      amdgpu_pkt_add_dw(PKT3(PKT3_PROTECTED_FENCE_SIGNAL, 0, 0));
-      amdgpu_pkt_add_dw(0);
-
-      if ((csc->aws->info.gfx_level == GFX11_5 || csc->aws->info.gfx_level == GFX11_7) &&
-          userq->ip_type == AMD_IP_GFX) {
-         for (unsigned i = 0; i < 1 + DIV_ROUND_UP(num_fences, 4); i++)
-            *cond_exec_skip_counts[i].count_dw_ptr = (amdgpu_pkt_get_next_wptr() -
-                                                         cond_exec_skip_counts[i].start_wptr) |
-                                                         S_224_EXEC_USERQ_OVERRULE_CMD(1);
-      }
-   } else if (userq->ip_type == AMD_IP_SDMA) {
-      if (aws->userq_log)
-         add_dbg_count_write_data_pkt_sdma(1);
-
-      /* TBD: 64bit fence dependencies support to be added when available */
-      /* FENCE_WAIT_MULTI-equivalent for SDMA packet that can wait on several fences
-       * with one packet, it waits on each dependency fence individually using POLL_REGMEM.
-       */
-      for (unsigned i = 0; i < num_fences; i++) {
-         amdgpu_pkt_add_dw(SDMA_PACKET(SDMA_OPCODE_POLL_REGMEM, 0, 0) |
-                              WAIT_REG_MEM_GREATER_OR_EQUAL << 28 | SDMA_POLL_MEM);
-         amdgpu_pkt_add_dw(fence_info[i].va);
-         amdgpu_pkt_add_dw(fence_info[i].va >> 32);
-         assert(fence_info[i].value < UINT32_MAX);
-         amdgpu_pkt_add_dw((uint32_t)fence_info[i].value);
-         amdgpu_pkt_add_dw(0xffffffff);
-         amdgpu_pkt_add_dw(SDMA_POLL_INTERVAL | SDMA_POLL_RETRY_INDEFINITELY << 16);
-      }
-
-      if (aws->userq_log)
-         add_dbg_count_write_data_pkt_sdma(2);
-
-      /* An IB packet must end on an 8 DW boundary -- the next dword after it
-       * must land on an 8-dword boundary. Our IB packet below is 6 dwords long, 
-       * so pad with x NOPs first, such that (next_wptr + 6 + x) % 8 == 0
-       */
-      for (unsigned i = 0, pad_count = (2 - (uint32_t)amdgpu_pkt_get_next_wptr()) & 7;
-           i < pad_count; i++)
-         amdgpu_pkt_add_dw(SDMA_PACKET(SDMA_OPCODE_NOP, 0, 0));
-
-      /* Indirect Buffer packet
-       */
-      assert((csc->chunk_ib[IB_MAIN].ib_bytes / 4) < (1u << 20));
-      amdgpu_pkt_add_dw(SDMA_PACKET(SDMA_OPCODE_INDIRECT_BUFFER, 0, 0));
-      amdgpu_pkt_add_dw((uint32_t)csc->chunk_ib[IB_MAIN].va_start);
-      amdgpu_pkt_add_dw(csc->chunk_ib[IB_MAIN].va_start >> 32);
-      amdgpu_pkt_add_dw((csc->chunk_ib[IB_MAIN].ib_bytes / 4));
-      amdgpu_pkt_add_dw(amdgpu_bo_get_va(userq->sdma_data.csa_bo));
-      amdgpu_pkt_add_dw(amdgpu_bo_get_va(userq->sdma_data.csa_bo) >> 32);
-
-      /* Add 9 for the two fence packets below (4 dwords each, low + high 32
-       * bits of the sequence number) plus the trailing protected fence
-       * packet (1 dword). Calculating userq_fence_seq_num this way to
-       * match with the kernel fence that is returned in the userq_wait
-       * ioctl.
-       */
-      userq->user_fence_seq_num = __next_wptr + 9;
-
-      /* SDMA release-mem equivalent (Low 32 bits)
-       */
-      assert((userq->user_fence_va & 0x3) == 0);
-      amdgpu_pkt_add_dw(SDMA_PACKET(SDMA_OPCODE_FENCE, 0, SDMA_FENCE_MTYPE_UC));
-      amdgpu_pkt_add_dw(userq->user_fence_va);
-      amdgpu_pkt_add_dw(userq->user_fence_va >> 32);
-      amdgpu_pkt_add_dw((uint32_t)userq->user_fence_seq_num);
-
-      /* High 32 bits of the 64-bit fence sequence number too,
-       */
-      assert(((userq->user_fence_va + 4) & 0x3) == 0);
-      amdgpu_pkt_add_dw(SDMA_PACKET(SDMA_OPCODE_FENCE, 0, SDMA_FENCE_MTYPE_UC));
-      amdgpu_pkt_add_dw(userq->user_fence_va + 4);
-      amdgpu_pkt_add_dw((userq->user_fence_va + 4) >> 32);
-      amdgpu_pkt_add_dw((uint32_t)(userq->user_fence_seq_num >> 32));
-
-      amdgpu_pkt_add_dw(SDMA_PACKET(SDMA_OPCODE_FENCE, SDMA_FENCE_SUB_OPCODE_PROTECTED, 0));
-   } else {
-      mesa_loge("amdgpu: unsupported userq ip submission = %d\n", userq->ip_type);
-   }
-
-   amdgpu_pkt_end();
-}
-
 static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
                                      struct amdgpu_cs *acs,
                                      uint32_t *shared_buf_kms_handles_write,
@@ -1643,7 +1420,7 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
    struct drm_amdgpu_userq_fence_info *fence_info = (struct drm_amdgpu_userq_fence_info*)
       alloca(num_wait_fences * sizeof(struct drm_amdgpu_userq_fence_info));
    struct drm_amdgpu_userq_wait userq_wait_data = {
-      .waitq_id = userq->userq_handle,
+      .waitq_id = userq->base.userq_handle,
       .syncobj_timeline_handles = (uintptr_t)syncobj_dependencies_list,
       .syncobj_timeline_points = (uintptr_t)syncobj_dependencies_points,
       /* Wait for previous reads/writes to complete before writing to these BOs. */
@@ -1681,9 +1458,17 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
    }
 
    simple_mtx_lock(&userq->lock);
-   amdgpu_cs_add_userq_packets(aws, userq, csc, userq_wait_data.num_fences, fence_info);
+
+   struct ac_cs_ib_info ib_info = {
+      .ib_va_address = csc->chunk_ib[IB_MAIN].va_start,
+      .size = csc->chunk_ib[IB_MAIN].ib_bytes / 4,
+      .ip_type = userq->base.ip_type,
+   };
+   ac_add_userq_packets(&aws->info, aws->userq_log, &userq->base, userq_wait_data.num_fences,
+                        fence_info, 1, &ib_info);
+
    struct drm_amdgpu_userq_signal userq_signal_data = {
-      .queue_id = userq->userq_handle,
+      .queue_id = userq->base.userq_handle,
       .syncobj_handles = (uintptr_t)syncobj_signal_list,
       .num_syncobj_handles = num_syncobj_to_signal,
       .bo_read_handles = (uintptr_t)shared_buf_kms_handles_read,
@@ -1700,8 +1485,8 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
     * data, need to ensure that new packets added to user queue ring buffer are updated to.
     * memory. To ensure memory is updated, mfence is used.
     */
-   uint64_t wptr_value = amdgpu_userq_dw_to_native_unit(userq, userq->next_wptr);
-   *userq->wptr_bo_map = wptr_value;
+   uint64_t wptr_value = ac_userq_dw_to_native_unit(&userq->base, userq->base.next_wptr);
+   *userq->base.wptr_bo_map = wptr_value;
    /* Ringing the doorbell will have gpu execute new packets that were added in user queue
     * ring buffer. Before ringing the doorbell needed to ensure that mqd data is updated to
     * memory. To ensure memory is updated, mfence is used.
@@ -1709,15 +1494,15 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
 #if DETECT_CC_GCC && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64)
    asm volatile ("mfence" : : : "memory");
 #endif
-   userq->doorbell_bo_map[userq->doorbell_index] = wptr_value;
+   userq->base.doorbell_bo_map[userq->base.doorbell_index] = wptr_value;
    r = ac_drm_userq_signal(aws->dev, &userq_signal_data);
 
    if (aws->userq_log) {
       mesa_logi("amdgpu: uq_log: %s:  submitted_job=%llx\n", amdgpu_userq_str[acs->queue_index],
-                (long long)*userq->wptr_bo_map);
+                (long long)*userq->base.wptr_bo_map);
    }
 
-   *seq_no = userq->user_fence_seq_num;
+   *seq_no = userq->base.user_fence_seq_num;
    simple_mtx_unlock(&userq->lock);
 
    return r;
@@ -2134,7 +1919,7 @@ static void amdgpu_cs_submit_ib(void *job, void *gdata, int thread_index)
                                        num_shared_buf_read, &seq_no, vm_timeline_point);
          if (!r) {
             /* Success. */
-            amdgpu_fence_submitted(csc->fence, seq_no, userq->user_fence_ptr);
+            amdgpu_fence_submitted(csc->fence, seq_no, userq->base.user_fence_ptr);
          }
       }
    }

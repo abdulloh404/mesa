@@ -810,6 +810,13 @@ struct ac_preamble_state {
    } gfx11;
 };
 
+struct ac_cs_ib_info {
+   int64_t flags;
+   uint64_t ib_va_address;
+   uint32_t size;
+   enum amd_ip_type ip_type;
+};
+
 void
 ac_init_compute_preamble_state(const struct ac_preamble_state *state,
                                struct ac_pm4_state *pm4);
