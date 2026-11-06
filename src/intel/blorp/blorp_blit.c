@@ -3536,14 +3536,14 @@ format_scale_copy(const struct isl_device *isl_dev,
 }
 
 void
-blorp_copy(struct blorp_batch *batch,
-           const struct blorp_surf *src_surf,
-           unsigned src_level, unsigned src_layer,
-           const struct blorp_surf *dst_surf,
-           unsigned dst_level, unsigned dst_layer,
-           uint32_t src_x, uint32_t src_y,
-           uint32_t dst_x, uint32_t dst_y,
-           uint32_t src_width, uint32_t src_height)
+blorp_blit_copy(struct blorp_batch *batch,
+                const struct blorp_surf *src_surf,
+                unsigned src_level, unsigned src_layer,
+                const struct blorp_surf *dst_surf,
+                unsigned dst_level, unsigned dst_layer,
+                uint32_t src_x, uint32_t src_y,
+                uint32_t dst_x, uint32_t dst_y,
+                uint32_t src_width, uint32_t src_height)
 {
    const struct isl_device *isl_dev = batch->blorp->isl_dev;
    const struct intel_device_info *devinfo = isl_dev->info;
@@ -3553,7 +3553,7 @@ blorp_copy(struct blorp_batch *batch,
       return;
 
    blorp_params_init(&params, batch->blorp);
-   params.op = BLORP_OP_COPY;
+   params.op = BLORP_OP_BLIT_COPY;
 
    const bool compute = batch->flags & BLORP_BATCH_USE_COMPUTE;
    if (compute) {
@@ -3573,7 +3573,7 @@ blorp_copy(struct blorp_batch *batch,
                            dst_layer, ISL_FORMAT_UNSUPPORTED, true);
 
    struct blorp_blit_prog_key key;
-   BLORP_KEY_INIT(key, batch->blorp, BLORP_SHADER_TYPE_COPY,
+   BLORP_KEY_INIT(key, batch->blorp, BLORP_SHADER_TYPE_BLIT_COPY,
                   (compute ? BLORP_SHADER_PIPELINE_COMPUTE :
                              BLORP_SHADER_PIPELINE_RENDER));
    key.filter = BLORP_FILTER_NONE;
@@ -3726,10 +3726,10 @@ blorp_copy(struct blorp_batch *batch,
 }
 
 void
-blorp_buffer_copy(struct blorp_batch *batch,
-                  struct blorp_address src,
-                  struct blorp_address dst,
-                  uint64_t size)
+blorp_blit_buffer_copy(struct blorp_batch *batch,
+                       struct blorp_address src,
+                       struct blorp_address dst,
+                       uint64_t size)
 {
    struct isl_surf surf;
    struct blorp_surf src_blorp_surf = {
@@ -3748,11 +3748,11 @@ blorp_buffer_copy(struct blorp_batch *batch,
                         dst_blorp_surf.addr.offset, size, ISL_TILING_LINEAR);
 
       for (int i = 0; i < surf.logical_level0_px.a; i++) {
-         blorp_copy(batch,
-                    &src_blorp_surf, 0, i,
-                    &dst_blorp_surf, 0, i, 0, 0, 0, 0,
-                    surf.logical_level0_px.w,
-                    surf.logical_level0_px.h);
+         blorp_blit_copy(batch,
+                         &src_blorp_surf, 0, i,
+                         &dst_blorp_surf, 0, i, 0, 0, 0, 0,
+                         surf.logical_level0_px.w,
+                         surf.logical_level0_px.h);
       }
 
       size -= surf.size_B;

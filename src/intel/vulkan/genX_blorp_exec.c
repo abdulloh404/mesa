@@ -455,7 +455,7 @@ blorp_exec_on_render(struct blorp_batch *batch,
 
    cmd_buffer->state.gfx.vb_dirty = ~0;
    cmd_buffer->state.gfx.dirty |= dirty;
-   if (blorp_uses_bti_rt_writes(batch, params))
+   if (blorp_needs_gfx_btp_restore(batch, params))
       cmd_buffer->state.descriptors_pointers_dirty |= VK_SHADER_STAGE_ALL_GRAPHICS;
    cmd_buffer->state.push_constants_dirty |= VK_SHADER_STAGE_ALL_GRAPHICS;
 }
@@ -549,7 +549,8 @@ get_color_aux_op(const struct blorp_params *params)
    case BLORP_OP_LINEAR_SURFACE_CLEAR:
    case BLORP_OP_SLOW_COLOR_CLEAR:
    case BLORP_OP_BLIT:
-   case BLORP_OP_COPY:
+   case BLORP_OP_BLIT_COPY:
+   case BLORP_OP_MEM_COPY:
    case BLORP_OP_COPY_INDIRECT:
    case BLORP_OP_COPY_IMAGE_INDIRECT:
       assert(params->fast_clear_op == ISL_AUX_OP_NONE);
