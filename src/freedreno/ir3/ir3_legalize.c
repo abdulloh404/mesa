@@ -213,6 +213,18 @@ apply_sy(struct ir3_legalize_state *state, bool mergedregs)
    state->force_sy = false;
 }
 
+/* a306 retires a GPR write for the whole vec4. Another component of that
+ * vec4 cannot be written until the load or atomic has finished.
+ */
+static void
+mark_a3xx_vec4_sy(struct ir3_legalize_state *state, struct ir3_register *dst)
+{
+   struct ir3_register tmp = *dst;
+   tmp.num &= ~3u;
+   tmp.wrmask = 0xf;
+   regmask_set(&state->needs_sy, &tmp);
+}
+
 static void
 sync_update(struct ir3_legalize_state *state, struct ir3_compiler *compiler,
             struct ir3_instruction *n)
@@ -259,6 +271,8 @@ sync_update(struct ir3_legalize_state *state, struct ir3_compiler *compiler,
    } else if (is_load(n)) {
       if (is_local_mem_load(n))
          regmask_set(&state->needs_ss, n->dsts[0]);
+      else if (compiler->gen == 3)
+         mark_a3xx_vec4_sy(state, n->dsts[0]);
       else
          regmask_set(&state->needs_sy, n->dsts[0]);
    } else if (is_atomic(n->opc)) {
@@ -266,7 +280,11 @@ sync_update(struct ir3_legalize_state *state, struct ir3_compiler *compiler,
          regmask_set(&state->needs_sy, n->srcs[2]);
       } else if (is_global_a3xx_atomic(n->opc) ||
                  is_global_a6xx_atomic(n->opc)) {
-         regmask_set(&state->needs_sy, n->dsts[0]);
+         /* a3xx atomic.g retires the whole vec4. Later gens use one (sy). */
+         if (compiler->gen == 3)
+            mark_a3xx_vec4_sy(state, n->dsts[0]);
+         else
+            regmask_set(&state->needs_sy, n->dsts[0]);
       } else {
          regmask_set(&state->needs_ss, n->dsts[0]);
       }
