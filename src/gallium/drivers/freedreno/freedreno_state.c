@@ -226,6 +226,14 @@ fd_set_shader_images(struct pipe_context *pctx, mesa_shader_stage shader,
 
          if (buf->resource) {
             bool write = buf->access & PIPE_IMAGE_ACCESS_WRITE;
+            struct fd_resource *rsc = fd_resource(buf->resource);
+
+            /* a3xx image ops need a linear byte address. */
+            if (is_a3xx(ctx->screen) && rsc->layout.tile_mode) {
+               fd_resource_uncompress(ctx, rsc, true);
+               if (ctx->refresh_tex_seqno)
+                  ctx->refresh_tex_seqno(ctx, rsc);
+            }
 
             fd_resource_set_usage(buf->resource, FD_DIRTY_IMAGE);
             fd_dirty_shader_resource(ctx, buf->resource, shader,
@@ -233,7 +241,6 @@ fd_set_shader_images(struct pipe_context *pctx, mesa_shader_stage shader,
             so->enabled_mask |= BIT(n);
 
             if (write && (buf->resource->target == PIPE_BUFFER)) {
-               struct fd_resource *rsc = fd_resource(buf->resource);
                util_range_add(&rsc->b.b, &rsc->valid_buffer_range,
                               buf->u.buf.offset,
                               buf->u.buf.offset + buf->u.buf.size);

@@ -385,9 +385,10 @@ emit_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
                         CP_LOAD_STATE_1_EXT_SRC_ADDR(0));
       for (i = 0; i < tex->num_textures; i++) {
          static const struct fd3_pipe_sampler_view dummy_view = {};
-         const struct fd3_pipe_sampler_view *view =
-            tex->textures[i] ? fd3_pipe_sampler_view(tex->textures[i])
-                             : &dummy_view;
+         const struct fd3_pipe_sampler_view *view = &dummy_view;
+
+         if (tex->textures[i])
+            view = fd3_pipe_sampler_view(tex->textures[i]);
          OUT_RING(ring, view->texconst0);
          OUT_RING(ring, view->texconst1);
          OUT_RING(ring,
@@ -398,9 +399,10 @@ emit_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
       for (i = 0; i < v->tg4.count; i++) {
          static const struct fd3_pipe_sampler_view dummy_view = {};
          unsigned idx = v->tg4.orig_idx[i];
-         const struct fd3_pipe_sampler_view *view =
-            tex->textures[idx] ? fd3_pipe_sampler_view(tex->textures[idx])
-                               : &dummy_view;
+         const struct fd3_pipe_sampler_view *view = &dummy_view;
+
+         if (tex->textures[idx])
+            view = fd3_pipe_sampler_view(tex->textures[idx]);
 
          unsigned texconst0 = view->texconst0 & ~(0xfff << 4);
          texconst0 |= A3XX_TEX_CONST_0_SWIZ_X(A3XX_TEX_X) |

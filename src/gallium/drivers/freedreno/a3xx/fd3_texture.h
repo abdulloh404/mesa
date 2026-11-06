@@ -32,7 +32,10 @@ fd3_sampler_stateobj(struct pipe_sampler_state *samp)
 struct fd3_pipe_sampler_view {
    struct pipe_sampler_view base;
    uint32_t texconst0, texconst1, texconst2, texconst3;
+   uint16_t rsc_seqno;
 };
+
+void fd3_sampler_view_update(struct fd3_pipe_sampler_view *so);
 
 static inline struct fd3_pipe_sampler_view *
 fd3_pipe_sampler_view(struct pipe_sampler_view *pview)

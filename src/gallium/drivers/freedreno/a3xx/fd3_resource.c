@@ -7,6 +7,8 @@
 #include "fd3_resource.h"
 #include "fd3_format.h"
 
+#include "util/format/u_format.h"
+
 static uint32_t
 setup_slices(struct fd_resource *rsc, uint32_t alignment,
              enum pipe_format format)

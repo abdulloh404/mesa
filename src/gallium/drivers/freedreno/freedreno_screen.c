@@ -352,9 +352,15 @@ fd_init_shader_caps(struct fd_screen *screen)
             caps->max_shader_buffers = 24;
          }
       } else if (is_a3xx(screen)) {
-         if (i == MESA_SHADER_COMPUTE) {
-            caps->max_shader_buffers = caps->max_shader_images = 24;
-         }
+         /* Fragment images share the compute byte-address path. SSBO
+          * base and size constants are only allocated and uploaded for
+          * compute, so a fragment SSBO would load its address from an
+          * unallocated constant.
+          */
+         if (i == MESA_SHADER_FRAGMENT || i == MESA_SHADER_COMPUTE)
+            caps->max_shader_images = 24;
+         if (i == MESA_SHADER_COMPUTE)
+            caps->max_shader_buffers = 24;
       }
    }
 }

@@ -198,7 +198,48 @@ fd3_sampler_view_create(struct pipe_context *pctx, struct pipe_resource *prsc,
       break;
    }
 
+   so->rsc_seqno = rsc->seqno;
    return &so->base;
+}
+
+/* Image bind replaces a tiled layout with a linear one and bumps
+ * rsc->seqno. texconst was baked at view creation, so refresh it.
+ */
+void
+fd3_sampler_view_update(struct fd3_pipe_sampler_view *so)
+{
+   struct pipe_resource *prsc = so->base.texture;
+
+   if (!prsc || prsc->target == PIPE_BUFFER)
+      return;
+
+   struct fd_resource *rsc = fd_resource(prsc);
+   if (so->base.format == PIPE_FORMAT_X32_S8X24_UINT && rsc->stencil)
+      rsc = rsc->stencil;
+   if (so->rsc_seqno == rsc->seqno)
+      return;
+
+   so->rsc_seqno = rsc->seqno;
+
+   unsigned lvl = fd_sampler_first_level(&so->base);
+   struct fdl_slice *slice = fd_resource_slice(rsc, lvl);
+
+   so->texconst0 = (so->texconst0 & ~3u) |
+                   A3XX_TEX_CONST_0_TILE_MODE(rsc->layout.tile_mode);
+
+   so->texconst1 &= ~(0xfu << 28);
+   so->texconst1 |= A3XX_TEX_CONST_1_PITCHALIGN(rsc->layout.pitchalign - 4);
+
+   so->texconst2 = (so->texconst2 & (3u << 30)) |
+                   A3XX_TEX_CONST_2_PITCH(fd_resource_pitch(rsc, lvl));
+
+   so->texconst3 &= ~0x1ffffu;
+   so->texconst3 |= A3XX_TEX_CONST_3_LAYERSZ1(slice->size0);
+   if (so->base.target == PIPE_TEXTURE_3D) {
+      so->texconst3 &= ~(0xfu << 28);
+      so->texconst3 |= A3XX_TEX_CONST_3_LAYERSZ2(
+         fd_resource_slice(rsc, prsc->last_level)->size0);
+   }
 }
 
 static void
@@ -220,6 +261,8 @@ fd3_set_sampler_views(struct pipe_context *pctx, mesa_shader_stage shader,
    for (i = 0; i < nr; i++) {
       if (views[i]) {
          struct fd3_pipe_sampler_view *view = fd3_pipe_sampler_view(views[i]);
+
+         fd3_sampler_view_update(view);
          sampler_swizzles[start + i] = (view->texconst0 >> 4) & 0xfff;
 
          const struct util_format_description *desc =
@@ -253,6 +296,29 @@ fd3_set_sampler_views(struct pipe_context *pctx, mesa_shader_stage shader,
       sampler_swizzles[start + nr + i] = 0x688;
 }
 
+static void
+fd3_refresh_tex_seqno(struct fd_context *ctx, struct fd_resource *rsc)
+{
+   for (unsigned stage = 0; stage < MESA_SHADER_STAGES; stage++) {
+      struct fd_texture_stateobj *tex = &ctx->tex[stage];
+
+      for (unsigned i = 0; i < tex->num_textures; i++) {
+         struct pipe_sampler_view *pview = tex->textures[i];
+         struct fd3_pipe_sampler_view *so;
+         uint16_t before;
+
+         if (!pview || pview->texture != &rsc->b.b)
+            continue;
+
+         so = fd3_pipe_sampler_view(pview);
+         before = so->rsc_seqno;
+         fd3_sampler_view_update(so);
+         if (so->rsc_seqno != before)
+            fd_context_dirty_shader(ctx, stage, FD_DIRTY_SHADER_TEX);
+      }
+   }
+}
+
 void
 fd3_texture_init(struct pipe_context *pctx)
 {
@@ -260,4 +326,5 @@ fd3_texture_init(struct pipe_context *pctx)
    pctx->bind_sampler_states = fd_sampler_states_bind;
    pctx->create_sampler_view = fd3_sampler_view_create;
    pctx->set_sampler_views = fd3_set_sampler_views;
+   fd_context(pctx)->refresh_tex_seqno = fd3_refresh_tex_seqno;
 }
