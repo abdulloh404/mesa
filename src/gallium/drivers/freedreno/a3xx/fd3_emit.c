@@ -139,7 +139,8 @@ emit_const_ptrs(struct fd_ringbuffer *ring, const struct ir3_shader_variant *v,
 
 static void
 emit_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
-              enum adreno_state_block sb, struct fd_texture_stateobj *tex)
+              enum adreno_state_block sb, struct fd_texture_stateobj *tex,
+              const struct ir3_shader_variant *v)
 {
    static const unsigned tex_off[] = {
       [SB_VERT_TEX] = VERT_TEX_OFF,
@@ -180,12 +181,17 @@ emit_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
    }
 
    if (tex->num_textures > 0) {
+      unsigned num_textures = tex->num_textures + v->tg4.count;
+
+      /* a3xx has 16 texture states. NUM_UNIT itself is wider. */
+      assert(num_textures <= 16);
+
       /* emit texture state: */
-      OUT_PKT3(ring, CP_LOAD_STATE, 2 + (4 * tex->num_textures));
+      OUT_PKT3(ring, CP_LOAD_STATE, 2 + (4 * num_textures));
       OUT_RING(ring, CP_LOAD_STATE_0_DST_OFF(tex_off[sb]) |
                         CP_LOAD_STATE_0_STATE_SRC(SS_DIRECT) |
                         CP_LOAD_STATE_0_STATE_BLOCK(sb) |
-                        CP_LOAD_STATE_0_NUM_UNIT(tex->num_textures));
+                        CP_LOAD_STATE_0_NUM_UNIT(num_textures));
       OUT_RING(ring, CP_LOAD_STATE_1_STATE_TYPE(ST_CONSTANTS) |
                         CP_LOAD_STATE_1_EXT_SRC_ADDR(0));
       for (i = 0; i < tex->num_textures; i++) {
@@ -200,23 +206,105 @@ emit_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
          OUT_RING(ring, view->texconst3);
       }
 
+      for (i = 0; i < v->tg4.count; i++) {
+         static const struct fd3_pipe_sampler_view dummy_view = {};
+         unsigned idx = v->tg4.orig_idx[i];
+         const struct fd3_pipe_sampler_view *view =
+            tex->textures[idx] ? fd3_pipe_sampler_view(tex->textures[idx])
+                               : &dummy_view;
+
+         unsigned texconst0 = view->texconst0 & ~(0xfff << 4);
+         texconst0 |= A3XX_TEX_CONST_0_SWIZ_X(A3XX_TEX_X) |
+                      A3XX_TEX_CONST_0_SWIZ_Y(A3XX_TEX_Y) |
+                      A3XX_TEX_CONST_0_SWIZ_Z(A3XX_TEX_Z) |
+                      A3XX_TEX_CONST_0_SWIZ_W(A3XX_TEX_W);
+
+         /* Remap integer formats as unorm (will be fixed up in shader) */
+         if (view->base.texture &&
+             util_format_is_pure_integer(view->base.format)) {
+            enum a3xx_tex_fmt new_tex_fmt;
+            switch (fd3_pipe2tex(view->base.format)) {
+            case TFMT_8_8_8_8_UINT:
+            case TFMT_8_8_8_8_SINT:
+               new_tex_fmt = TFMT_8_8_8_8_UNORM;
+               break;
+            case TFMT_8_8_8_UINT:
+            case TFMT_8_8_8_SINT:
+               new_tex_fmt = TFMT_8_8_8_UNORM;
+               break;
+            case TFMT_8_8_UINT:
+            case TFMT_8_8_SINT:
+               new_tex_fmt = TFMT_8_8_UNORM;
+               break;
+            case TFMT_8_UINT:
+            case TFMT_8_SINT:
+               new_tex_fmt = TFMT_8_UNORM;
+               break;
+
+            case TFMT_16_16_16_16_UINT:
+            case TFMT_16_16_16_16_SINT:
+               new_tex_fmt = TFMT_16_16_16_16_UNORM;
+               break;
+            case TFMT_16_16_UINT:
+            case TFMT_16_16_SINT:
+               new_tex_fmt = TFMT_16_16_UNORM;
+               break;
+            case TFMT_16_UINT:
+            case TFMT_16_SINT:
+               new_tex_fmt = TFMT_16_UNORM;
+               break;
+
+            case TFMT_32_32_32_32_UINT:
+            case TFMT_32_32_32_32_SINT:
+               new_tex_fmt = TFMT_32_32_32_32_FLOAT;
+               break;
+            case TFMT_32_32_UINT:
+            case TFMT_32_32_SINT:
+               new_tex_fmt = TFMT_32_32_FLOAT;
+               break;
+            case TFMT_32_UINT:
+            case TFMT_32_SINT:
+               new_tex_fmt = TFMT_32_FLOAT;
+               break;
+
+            case TFMT_10_10_10_2_UINT:
+               new_tex_fmt = TFMT_10_10_10_2_UNORM;
+               break;
+
+            default:
+               UNREACHABLE("");
+            }
+
+            texconst0 = pkt_field_set(A3XX_TEX_CONST_0_FMT, texconst0, new_tex_fmt);
+            texconst0 &= ~A3XX_TEX_CONST_0_NOCONVERT;
+         }
+
+         OUT_RING(ring, texconst0);
+         OUT_RING(ring, view->texconst1);
+         OUT_RING(ring, view->texconst2 |
+                           A3XX_TEX_CONST_2_INDX(BASETABLE_SZ * (tex->num_textures + i)));
+         OUT_RING(ring, view->texconst3);
+      }
+
       /* emit mipaddrs: */
-      OUT_PKT3(ring, CP_LOAD_STATE, 2 + (BASETABLE_SZ * tex->num_textures));
+      OUT_PKT3(ring, CP_LOAD_STATE, 2 + (BASETABLE_SZ * num_textures));
       OUT_RING(ring,
                CP_LOAD_STATE_0_DST_OFF(BASETABLE_SZ * tex_off[sb]) |
                   CP_LOAD_STATE_0_STATE_SRC(SS_DIRECT) |
                   CP_LOAD_STATE_0_STATE_BLOCK(mipaddr[sb]) |
-                  CP_LOAD_STATE_0_NUM_UNIT(BASETABLE_SZ * tex->num_textures));
+                  CP_LOAD_STATE_0_NUM_UNIT(BASETABLE_SZ * num_textures));
       OUT_RING(ring, CP_LOAD_STATE_1_STATE_TYPE(ST_CONSTANTS) |
                         CP_LOAD_STATE_1_EXT_SRC_ADDR(0));
-      for (i = 0; i < tex->num_textures; i++) {
+      for (i = 0; i < num_textures; i++) {
          static const struct fd3_pipe_sampler_view dummy_view = {
             .base.target = PIPE_TEXTURE_1D, /* anything !PIPE_BUFFER */
             .base.u.tex.first_level = 1,
          };
+         unsigned idx = i < tex->num_textures ? i :
+            v->tg4.orig_idx[i - tex->num_textures];
          const struct fd3_pipe_sampler_view *view =
-            tex->textures[i] ? fd3_pipe_sampler_view(tex->textures[i])
-                             : &dummy_view;
+            tex->textures[idx] ? fd3_pipe_sampler_view(tex->textures[idx])
+                               : &dummy_view;
          struct fd_resource *rsc = fd_resource(view->base.texture);
          if (rsc && view->base.target == PIPE_BUFFER) {
             OUT_RELOC(ring, rsc->bo, view->base.u.buf.offset, 0, 0);
@@ -834,11 +922,13 @@ fd3_emit_state(struct fd_context *ctx, struct fd_ringbuffer *ring,
    if (dirty & FD_DIRTY_TEX)
       fd_wfi(ctx->batch, ring);
 
-   if (ctx->dirty_shader[MESA_SHADER_VERTEX] & FD_DIRTY_SHADER_TEX)
-      emit_textures(ctx, ring, SB_VERT_TEX, &ctx->tex[MESA_SHADER_VERTEX]);
+   if ((ctx->dirty_shader[MESA_SHADER_VERTEX] & FD_DIRTY_SHADER_TEX) ||
+       ((dirty & FD_DIRTY_PROG) && vp->tg4.count))
+      emit_textures(ctx, ring, SB_VERT_TEX, &ctx->tex[MESA_SHADER_VERTEX], vp);
 
-   if (ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_TEX)
-      emit_textures(ctx, ring, SB_FRAG_TEX, &ctx->tex[MESA_SHADER_FRAGMENT]);
+   if ((ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_TEX) ||
+       ((dirty & FD_DIRTY_PROG) && fp->tg4.count))
+      emit_textures(ctx, ring, SB_FRAG_TEX, &ctx->tex[MESA_SHADER_FRAGMENT], fp);
 }
 
 /* emit setup at begin of new cmdstream buffer (don't rely on previous
