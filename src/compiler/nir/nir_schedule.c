@@ -819,8 +819,6 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
     * open up new opportunities, as otherwise a single-operand instr consuming
     * a value will tend to block finding freeing that value.  This had a
     * massive effect on reducing spilling on V3D.
-    *
-    * XXX: Should this prioritize ready?
     */
    list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
                                  dag.link, scoreboard->search_limit) {
