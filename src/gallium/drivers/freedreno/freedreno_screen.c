@@ -572,7 +572,7 @@ fd_init_screen_caps(struct fd_screen *screen)
       caps->essl_feature_level = 320;
    } else if (is_a3xx(screen)) {
       caps->glsl_feature_level = 140;
-      caps->essl_feature_level = 300;
+      caps->essl_feature_level = 310;
    } else { /* a2xx */
       caps->glsl_feature_level = 120;
       caps->essl_feature_level = 100;
@@ -1072,6 +1072,7 @@ fd_screen_create(int fd,
    }
    screen->chip_id = val;
    screen->gen = fd_dev_gen(screen->dev_id);
+   screen->has_cp_indirect = screen->gen >= 4;
 
    if (fd_pipe_get_param(screen->pipe, FD_NR_PRIORITIES, &val)) {
       DBG("could not get # of rings");

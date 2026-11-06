@@ -76,6 +76,7 @@ struct fd_screen {
    bool has_timestamp;
    bool has_robustness;
    bool has_syncobj;
+   bool has_cp_indirect;
 
    struct {
       /* Conservative LRZ (default true) invalidates LRZ on draws with
