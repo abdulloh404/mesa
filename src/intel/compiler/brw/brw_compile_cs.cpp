@@ -133,6 +133,17 @@ brw_compile_cs(const struct brw_compiler *compiler,
 
    brw_prog_data_init(&prog_data->base, params);
 
+   /* A workgroup needing more SLM than the device has can never launch. */
+   const unsigned max_slm = intel_device_info_get_max_slm_size(devinfo);
+   if (nir->info.shared_size > max_slm) {
+      params->base.error_str =
+         ralloc_asprintf(params->base.mem_ctx,
+                         "Total shared memory (%u bytes) exceeds the device "
+                         "limit (%u bytes)",
+                         nir->info.shared_size, max_slm);
+      return NULL;
+   }
+
    if (!nir->info.workgroup_size_variable) {
       prog_data->local_size[0] = nir->info.workgroup_size[0];
       prog_data->local_size[1] = nir->info.workgroup_size[1];
