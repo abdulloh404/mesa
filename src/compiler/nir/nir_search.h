@@ -166,9 +166,7 @@ struct per_src_filter {
     * NULL if every state maps to 0.
     */
    const uint8_t *filter;
-   /* The size of this source's dimension in per_op_table::table.
-    * If filter != NULL, this is also the length of the filter array.
-    */
+   /* The size of this source's dimension in the logical transition table. */
    unsigned num_filtered_states;
 };
 
@@ -177,10 +175,14 @@ struct per_op_table {
     * transition table. Sources may share the same filter.
     */
    const struct per_src_filter *srcs;
-   /* Transition table, indexed by the filtered state of each source in
-    * row-major order, or NULL if the opcode isn't used by the pass.
+   /* Transition rows, in row-major order. If row_index is NULL, this is the
+    * original dense table. NULL if the opcode isn't used by the pass.
     */
    const uint16_t *table;
+   /* Optional map from the prefix source index to a shared last-source row.
+    * NULL means table contains the original dense rectangular array.
+    */
+   const uint16_t *row_index;
 };
 
 struct transform {

@@ -28,7 +28,7 @@ import sys
 import os
 sys.path.insert(1, os.path.join(sys.path[0], '..'))
 
-from nir_algebraic import SearchAndReplace, AlgebraicPass
+from nir_algebraic import SearchAndReplace, AlgebraicPass, pack_transition_rows
 
 # These tests check that the bitsize validator correctly rejects various
 # different kinds of malformed expressions, and documents what the error
@@ -195,6 +195,22 @@ class OperandFilterTests(unittest.TestCase):
                    for filt, _ in automaton.src_filters[op] if filt is not None}
         self.assertEqual(rendered.count('static const uint8_t test_filter_'), len(filters))
 
+    def test_compressed_transitions(self):
+        automaton = self.automaton
+        for op in automaton.opcodes:
+            src_filters = automaton.src_filters[op]
+            width = src_filters[-1][1]
+            flat, rows = pack_transition_rows(automaton.op_table[op], width)
+            for states in itertools.product(range(len(automaton.states)),
+                                            repeat=len(src_filters)):
+                index = 0
+                for i, ((filt, dimension), state) in enumerate(zip(src_filters, states)):
+                    if i == len(src_filters) - 1 and rows is not None:
+                        index = rows[index]
+                    filtered = filt[state] if filt is not None else 0
+                    index = index * dimension + filtered
+                self.assertEqual(flat[index], self.transition(automaton, op, states))
+
     def test_commutative_aliases_and_conversion(self):
         automaton = self.automaton
         iadd_ineg = self.pattern_indices(self.iadd_ineg)
@@ -231,6 +247,21 @@ class OperandFilterTests(unittest.TestCase):
         state = self.transition(automaton, 'i2i', [neg])
         self.assertIn(self.pattern_indices(self.i2i32_ineg)[0],
                       self.state_pattern_indices(automaton, state))
+
+
+class TableCompressionTests(unittest.TestCase):
+    def test_repeated_rows(self):
+        original = [1, 2, 3, 4] * 3 + [5, 6, 7, 8] * 2
+        flat, index = pack_transition_rows(original, 4)
+        self.assertEqual(index, [0, 0, 0, 1, 1])
+        self.assertEqual([flat[row * 4 + col] for row in index for col in range(4)], original)
+
+    def test_dense_fallback(self):
+        for original, width in [([1, 2, 3, 4], 4),
+                                ([1, 2, 3, 4], 2),
+                                ([1, 1], 1),
+                                ([1, 2, 1, 2], 2)]:
+            self.assertEqual(pack_transition_rows(original, width), (original, None))
 
 
 unittest.main()

@@ -1318,6 +1318,21 @@ class TreeAutomaton(object):
         return arrays
 
 
+def pack_transition_rows(flat, row_size):
+    """Share identical last-source rows only if the payload becomes smaller."""
+    assert row_size > 0 and len(flat) % row_size == 0
+    rows = {}
+    index = []
+    for i in range(0, len(flat), row_size):
+        row = tuple(flat[i:i + row_size])
+        if row not in rows:
+            rows[row] = len(rows)
+        index.append(rows[row])
+    if len(rows) <= 65536 and len(rows) * row_size + len(index) < len(flat):
+        return [value for row in rows for value in row], index
+    return flat, None
+
+
 _algebraic_pass_template = mako.template.Template("""
 #include "nir.h"
 #include "nir_builder.h"
@@ -1397,6 +1412,10 @@ static const uint8_t ${pass_name}_filter_${i}[] = {
 
 static const struct per_op_table ${pass_name}_pass_op_table[nir_num_search_ops] = {
 % for op in automaton.opcodes:
+<%
+row_size = automaton.src_filters[op][-1][1]
+flat, row_index = pack_transition_rows(automaton.op_table[op], row_size)
+%>
    [${get_c_opcode(op)}] = {
       .srcs = (const struct per_src_filter []) {
 % for filt, num_filtered in automaton.src_filters[op]:
@@ -1408,10 +1427,17 @@ static const struct per_op_table ${pass_name}_pass_op_table[nir_num_search_ops] 
 % endfor
       },
       .table = (const uint16_t []) {
-      % for e in automaton.op_table[op]:
+      % for e in flat:
          ${e},
       % endfor
       },
+% if row_index is not None:
+      .row_index = (const uint16_t []) {
+      % for e in row_index:
+         ${e},
+      % endfor
+      },
+% endif
    },
 % endfor
 };
@@ -1858,6 +1884,7 @@ class AlgebraicPass(object):
                                                transform_cond=sorted(
                                                    self.transform_cond.items(), key=lambda kv: kv[1]),
                                                get_c_opcode=get_c_opcode,
+                                               pack_transition_rows=pack_transition_rows,
                                                itertools=itertools,
                                                params=self.params)
 

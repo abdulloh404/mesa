@@ -762,6 +762,17 @@ nir_replace_instr(nir_builder *build, nir_alu_instr *instr,
    return true;
 }
 
+static unsigned
+filtered_state(const struct per_src_filter *src,
+               struct util_dynarray *states, unsigned ssa_index)
+{
+   if (!src->filter)
+      return 0;
+
+   unsigned state = *util_dynarray_element(states, uint16_t, ssa_index);
+   return src->filter[state];
+}
+
 static bool
 nir_algebraic_automaton(nir_instr *instr, struct util_dynarray *states,
                         const struct per_op_table *pass_op_table)
@@ -781,13 +792,22 @@ nir_algebraic_automaton(nir_instr *instr, struct util_dynarray *states,
        * table.
        */
       unsigned index = 0;
-      for (unsigned i = 0; i < nir_op_infos[op].num_inputs; i++) {
+      unsigned last = nir_op_infos[op].num_inputs - 1;
+      for (unsigned i = 0; i < last; i++) {
          const struct per_src_filter *src = &tbl->srcs[i];
          index *= src->num_filtered_states;
-         if (src->filter)
-            index += src->filter[*util_dynarray_element(states, uint16_t,
-                                                        alu->src[i].src.ssa->index)];
+         index += filtered_state(src, states,
+                                 alu->src[i].src.ssa->index);
       }
+      /* Share rows along the last source dimension without changing the
+       * mixed-radix calculation for the preceding source dimensions.
+       */
+      if (tbl->row_index)
+         index = tbl->row_index[index];
+      const struct per_src_filter *src = &tbl->srcs[last];
+      index = index * src->num_filtered_states +
+              filtered_state(src, states,
+                             alu->src[last].src.ssa->index);
 
       uint16_t *state = util_dynarray_element(states, uint16_t,
                                               alu->def.index);
