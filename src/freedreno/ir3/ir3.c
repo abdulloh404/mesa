@@ -204,6 +204,8 @@ ir3_should_double_threadsize(struct ir3_shader_variant *v, unsigned regs_count)
       return true;
    if (ir3_shader_debug & IR3_DBG_THREAD64)
       return false;
+   if (ir3_shader_debug & IR3_DBG_THREAD128)
+      return true;
 
    /* We can't support more than compiler->max_branchstack diverging threads
     * in a wave. Thus, doubling the threadsize is only possible if we don't
@@ -247,23 +249,42 @@ ir3_should_double_threadsize(struct ir3_shader_variant *v, unsigned regs_count)
    }
 }
 
-/* Get the maximum number of waves that could be used even if this shader
- * didn't use any registers.
- */
 unsigned
-ir3_get_reg_independent_max_waves(struct ir3_shader_variant *v,
-                                  bool double_threadsize)
+ir3_calc_branchstack_max_waves(struct ir3_compiler *compiler,
+                               unsigned branchstack, bool reusegprmode)
 {
-   const struct ir3_compiler *compiler = v->compiler;
    unsigned max_waves = compiler->info->max_waves;
 
    /* Compute the limit based on branchstack */
-   if (v->branchstack > 0) {
-      unsigned branchstack = ir3_shader_branchstack_hw(v);
-      unsigned branchstack_max_waves = compiler->branchstack_size /
-                                       branchstack;
+   if (branchstack > 0) {
+      unsigned branchstack_max_waves = compiler->branchstack_size / branchstack;
+
+      if (reusegprmode) {
+         /* In REUSEGPRMODE, the branchstack is reused within groups of 4 waves,
+          * essentially increasing its wave limit by 4x.
+          */
+         branchstack_max_waves *= 4;
+      }
+
       max_waves = MIN2(max_waves, branchstack_max_waves);
    }
+
+   return max_waves;
+}
+
+unsigned
+ir3_get_branchstack_max_waves(struct ir3_shader_variant *v)
+{
+   return ir3_calc_branchstack_max_waves(
+      v->compiler, ir3_shader_branchstack_hw(v), v->reusegprmode);
+}
+
+unsigned
+ir3_get_shared_size_max_waves(struct ir3_shader_variant *v,
+                              bool double_threadsize)
+{
+   const struct ir3_compiler *compiler = v->compiler;
+   unsigned max_waves = compiler->info->max_waves;
 
    /* If this is a compute shader, compute the limit based on shared size */
    if (ir3_shader_compute(v)) {
@@ -275,22 +296,6 @@ ir3_get_reg_independent_max_waves(struct ir3_shader_variant *v,
          unsigned wgs_per_core = compiler->info->cs_shared_mem_size / shared_per_wg;
 
          max_waves = MIN2(max_waves, waves_per_wg * wgs_per_core);
-      }
-
-      /* If we have a compute shader that has a big workgroup, a barrier, and
-       * a branchstack which limits max_waves - this may result in a situation
-       * when we cannot run concurrently all waves of the workgroup, which
-       * would lead to a hang.
-       *
-       * TODO: Could we spill branchstack or is there other way around?
-       * Blob just explodes in such case.
-       */
-      if (v->has_barrier && (max_waves < waves_per_wg)) {
-         mesa_loge(
-            "Compute shader (%s) which has workgroup barrier cannot be used "
-            "because it's impossible to have enough concurrent waves.",
-            v->name);
-         exit(1);
       }
 
       /* Due to round_robin_errata we may be unable to support forward progress
@@ -309,6 +314,19 @@ ir3_get_reg_independent_max_waves(struct ir3_shader_variant *v,
    }
 
    return max_waves;
+}
+
+/* Get the maximum number of waves that could be used even if this shader
+ * didn't use any registers.
+ */
+unsigned
+ir3_get_reg_independent_max_waves(struct ir3_shader_variant *v,
+                                  bool double_threadsize)
+{
+   unsigned branchstack_max_waves = ir3_get_branchstack_max_waves(v);
+   unsigned shared_size_max_waves =
+      ir3_get_shared_size_max_waves(v, double_threadsize);
+   return MIN2(branchstack_max_waves, shared_size_max_waves);
 }
 
 /* Get the maximum number of waves that could be launched limited by reg size.

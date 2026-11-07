@@ -46,6 +46,7 @@ struct block_liveness {
 struct ra_predicates_ctx {
    struct ir3 *ir;
    unsigned num_regs;
+   bool reusegprmode;
    struct ir3_liveness *liveness;
    struct block_liveness *blocks_liveness;
 
@@ -232,6 +233,15 @@ spill(struct ra_predicates_ctx *ctx, struct block_liveness *live,
    live->live_defs[spill_reg].reloaded_def = NULL;
 }
 
+static void
+spill_all(struct ra_predicates_ctx *ctx, struct block_liveness *live)
+{
+   for (unsigned i = 0; i < ctx->num_regs; i++) {
+      live->live_defs[i].def = NULL;
+      live->live_defs[i].reloaded_def = NULL;
+   }
+}
+
 static struct live_def *
 find_live_def(struct ra_predicates_ctx *ctx, struct block_liveness *live,
               struct ir3_register *def)
@@ -308,6 +318,11 @@ ra_block(struct ra_predicates_ctx *ctx, struct ir3_block *block)
    struct block_liveness *live = &ctx->blocks_liveness[block->index];
 
    foreach_instr (instr, &block->instr_list) {
+      if (instr->opc == OPC_BAR && ctx->reusegprmode) {
+         spill_all(ctx, live);
+         continue;
+      }
+
       /* Assign registers to sources based on their defs. */
       foreach_src (src, instr) {
          if (!ra_reg_is_predicate(src))
@@ -521,6 +536,7 @@ ir3_ra_predicates(struct ir3_shader_variant *v)
    struct ra_predicates_ctx *ctx = rzalloc(NULL, struct ra_predicates_ctx);
    ctx->ir = v->ir;
    ctx->num_regs = v->compiler->num_predicates;
+   ctx->reusegprmode = v->reusegprmode;
    ctx->liveness = ir3_calc_liveness_for(ctx, v->ir, ra_reg_is_predicate,
                                          ra_reg_is_predicate);
    ctx->blocks_liveness =

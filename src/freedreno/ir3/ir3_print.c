@@ -90,6 +90,8 @@ print_instr_name(struct log_stream *stream, struct ir3_instruction *instr,
          mesa_log_stream_printf(stream, "(eolm)");
       if (instr->flags & IR3_INSTR_EOGM)
          mesa_log_stream_printf(stream, "(eogm)");
+      if (instr->flags & IR3_INSTR_MARK)
+         mesa_log_stream_printf(stream, "(mark)");
    } else {
       mesa_log_stream_printf(stream, " ");
    }

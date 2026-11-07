@@ -1081,6 +1081,12 @@ unsigned ir3_get_reg_dependent_max_waves(const struct ir3_compiler *compiler,
                                          unsigned reg_count,
                                          bool double_threadsize);
 
+unsigned ir3_calc_branchstack_max_waves(struct ir3_compiler *compiler,
+                                        unsigned branchstack,
+                                        bool reusegprmode);
+unsigned ir3_get_branchstack_max_waves(struct ir3_shader_variant *v);
+unsigned ir3_get_shared_size_max_waves(struct ir3_shader_variant *v,
+                                       bool double_threadsize);
 unsigned ir3_get_reg_independent_max_waves(struct ir3_shader_variant *v,
                                            bool double_threadsize);
 
