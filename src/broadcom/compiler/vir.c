@@ -1433,6 +1433,13 @@ v3d_intrinsic_dependency_cb(nir_intrinsic_instr *intr,
 }
 
 static unsigned
+v3d_const_pressure_cb(const nir_def *def, unsigned pressure, void *data)
+{
+        (void)data;
+        return nir_def_is_const(def) ? 0 : pressure;
+}
+
+static unsigned
 v3d_instr_delay_cb(nir_instr *instr, void *data)
 {
    struct v3d_compile *c = (struct v3d_compile *) data;
@@ -2121,6 +2128,8 @@ v3d_attempt_compile(struct v3d_compile *c)
                  */
                 .threshold = c->threads == 4 ? 24 : 48,
                 .search_size = c->threads == 4 ? 24 : 48,
+                .const_pressure_cb = v3d_const_pressure_cb,
+                .const_pressure_cb_data = c,
 
                 /* Vertex shaders share the same memory for inputs and outputs,
                  * fragment and geometry shaders do not.
