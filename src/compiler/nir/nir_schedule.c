@@ -199,18 +199,23 @@ nir_schedule_reg_pressure(nir_def *reg)
 }
 
 static int
-nir_schedule_def_pressure(nir_def *def)
+nir_schedule_def_pressure(nir_schedule_scoreboard *scoreboard, nir_def *def)
 {
    if (nir_load_reg_for_def(def))
       return 0;
 
-   return def->num_components;
+   unsigned pressure = def->num_components;
+   if (scoreboard->options->const_pressure_cb)
+      pressure = scoreboard->options->const_pressure_cb(
+         def, pressure, scoreboard->options->const_pressure_cb_data);
+
+   return pressure;
 }
 
 static int
-nir_schedule_src_pressure(nir_src *src)
+nir_schedule_src_pressure(nir_schedule_scoreboard *scoreboard, nir_src *src)
 {
-   return nir_schedule_def_pressure(src->ssa);
+   return nir_schedule_def_pressure(scoreboard, src->ssa);
 }
 
 /**
@@ -563,7 +568,7 @@ nir_schedule_regs_freed_src_cb(nir_src *src, void *in_state)
 
    if (remaining_uses->entries == 1 &&
        _mesa_set_search(remaining_uses, nir_src_use_instr(src))) {
-      state->regs_freed += nir_schedule_src_pressure(src);
+      state->regs_freed += nir_schedule_src_pressure(scoreboard, src);
    }
 
    return true;
@@ -574,7 +579,7 @@ nir_schedule_regs_freed_def_cb(nir_def *def, void *in_state)
 {
    nir_schedule_regs_freed_state *state = in_state;
 
-   state->regs_freed -= nir_schedule_def_pressure(def);
+   state->regs_freed -= nir_schedule_def_pressure(state->scoreboard, def);
 
    return true;
 }
@@ -965,7 +970,7 @@ nir_schedule_mark_src_scheduled(nir_src *src, void *state)
    nir_schedule_mark_use(scoreboard,
                          (void *)src->ssa,
                          nir_src_use_instr(src),
-                         nir_schedule_src_pressure(src));
+                         nir_schedule_src_pressure(scoreboard, src));
 
    return true;
 }
@@ -976,7 +981,7 @@ nir_schedule_mark_def_scheduled(nir_def *def, void *state)
    nir_schedule_scoreboard *scoreboard = state;
 
    nir_schedule_mark_use(scoreboard, def, nir_def_instr(def),
-                         nir_schedule_def_pressure(def));
+                         nir_schedule_def_pressure(scoreboard, def));
 
    return true;
 }

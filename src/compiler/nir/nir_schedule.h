@@ -58,6 +58,10 @@ typedef struct nir_schedule_options {
     * will try to reduce register usage.
     */
    int threshold;
+   /* Callback used to adjust pressure when constants may become immediates. */
+   unsigned (*const_pressure_cb)(const nir_def *def, unsigned pressure,
+                                 void *user_data);
+   void *const_pressure_cb_data;
    /* If set, instead of trying to optimise parallelism, the scheduler will try
     * to always minimise register pressure. This can be used as a fallback when
     * register allocation fails so that it can at least try to generate a
