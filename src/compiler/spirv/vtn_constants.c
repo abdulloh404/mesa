@@ -10,6 +10,57 @@
 #include "util/bfloat.h"
 #include "util/float8.h"
 
+static const glsl_type *
+vtn_constant_scalar_type(const struct vtn_type *type)
+{
+   return type->base_type == vtn_base_type_cooperative_vector ?
+      type->component_type->type : type->type;
+}
+
+static unsigned
+vtn_type_bit_size(const struct vtn_type *t)
+{
+   return glsl_get_bit_size(vtn_constant_scalar_type(t));
+}
+
+static unsigned
+vtn_constant_components(const struct vtn_type *type)
+{
+   return type->base_type == vtn_base_type_cooperative_vector ?
+      type->length : glsl_get_vector_elements(type->type);
+}
+
+static nir_const_value
+vtn_constant_get(const struct vtn_value *val, unsigned idx)
+{
+   if (val->type->base_type == vtn_base_type_cooperative_vector)
+      return val->constant->num_elements ?
+         val->constant->elements[idx]->values[0] : val->constant->values[0];
+   return val->constant->values[idx];
+}
+
+static void
+vtn_constant_alloc_cvec_elements(struct vtn_value *val)
+{
+   assert(val->type->base_type == vtn_base_type_cooperative_vector);
+
+   val->constant->num_elements = val->type->length;
+   val->constant->elements =
+      ralloc_array(val->constant, nir_constant *, val->type->length);
+   for (unsigned i = 0; i < val->type->length; i++)
+      val->constant->elements[i] = rzalloc(val->constant, nir_constant);
+}
+
+static void
+vtn_constant_set(struct vtn_value *val, unsigned idx,
+                 nir_const_value value)
+{
+   if (val->type->base_type == vtn_base_type_cooperative_vector)
+      val->constant->elements[idx]->values[0] = value;
+   else
+      val->constant->values[idx] = value;
+}
+
 nir_constant *
 vtn_null_constant(struct vtn_builder *b, struct vtn_type *type)
 {
@@ -148,6 +199,39 @@ handle_workgroup_size_decoration_cb(struct vtn_builder *b,
    b->workgroup_size_builtin = val;
 }
 
+static inline nir_const_value
+vtn_constant_nonnative_float_to_f32(const glsl_type *t, nir_const_value c)
+{
+   if (glsl_type_is_bfloat_16(t))
+      c.f32 = _mesa_bfloat16_bits_to_float(c.u16);
+   else if (glsl_type_is_e4m3fn(t))
+      c.f32 = _mesa_e4m3fn_to_float(c.u8);
+   else if (glsl_type_is_e5m2(t))
+      c.f32 = _mesa_e5m2_to_float(c.u8);
+
+   return c;
+}
+
+static inline nir_const_value
+vtn_constant_f32_to_nonnative_float(const glsl_type *t, nir_const_value c, bool saturate)
+{
+   nir_const_value v;
+   memset(&v, 0, sizeof(v));
+
+   if (glsl_type_is_bfloat_16(t))
+      v.u16 = _mesa_float_to_bfloat16_bits_rte(c.f32);
+   else if (glsl_type_is_e4m3fn(t))
+      v.u8 = saturate ? _mesa_float_to_e4m3fn_sat(c.f32)
+                      : _mesa_float_to_e4m3fn(c.f32);
+   else if (glsl_type_is_e5m2(t))
+      v.u8 = saturate ? _mesa_float_to_e5m2_sat(c.f32)
+                      : _mesa_float_to_e5m2(c.f32);
+   else
+      v = c;
+
+   return v;
+}
+
 static void
 vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
                             const uint32_t *w, unsigned count)
@@ -163,11 +247,11 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
       vtn_assert(src->value_type == vtn_value_type_constant ||
                  src->value_type == vtn_value_type_undef);
 
-      unsigned src_len = glsl_get_vector_elements(src->type->type);
-      unsigned dst_len = glsl_get_vector_elements(val->type->type);
+      unsigned src_len = vtn_constant_components(src->type);
+      unsigned dst_len = vtn_constant_components(val->type);
 
-      unsigned src_bit_size = glsl_get_bit_size(src->type->type);
-      unsigned dst_bit_size = glsl_get_bit_size(val->type->type);
+      unsigned src_bit_size = vtn_type_bit_size(src->type);
+      unsigned dst_bit_size = vtn_type_bit_size(val->type);
 
       vtn_assert(src_len * src_bit_size == dst_len * dst_bit_size);
 
@@ -175,10 +259,13 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
       if (src->value_type == vtn_value_type_undef)
          break;
 
+      if (val->type->base_type == vtn_base_type_cooperative_vector)
+         vtn_constant_alloc_cvec_elements(val);
+
       if (src_bit_size == dst_bit_size) {
          /* This is just a copy */
          for (unsigned i = 0; i < src_len; i++)
-            val->constant->values[i] = src->constant->values[i];
+            vtn_constant_set(val, i, vtn_constant_get(src, i));
       } else {
          /* You can't non-trivially bitcast booleans */
          vtn_assert(src_bit_size >= 8 && dst_bit_size >= 8);
@@ -191,7 +278,7 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
          uint8_t bits[NIR_MAX_VEC_COMPONENTS * sizeof(nir_const_value)];
 
          for (unsigned i = 0; i < src_len; i++) {
-            uint64_t v = nir_const_value_as_int(src->constant->values[i],
+            uint64_t v = nir_const_value_as_int(vtn_constant_get(src, i),
                                                 src_bit_size);
             memcpy(bits + i * src_byte_size, &v, src_byte_size);
          }
@@ -199,8 +286,8 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
          for (unsigned i = 0; i < dst_len; i++) {
             uint64_t v = 0;
             memcpy(&v, bits + i * dst_byte_size, dst_byte_size);
-            val->constant->values[i] =
-               nir_const_value_for_uint(v, dst_bit_size);
+            vtn_constant_set(val, i,
+                  nir_const_value_for_uint(v, dst_bit_size));
          }
       }
       break;
@@ -219,9 +306,9 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
 
       vtn_assert(len0 + len1 < 16);
 
-      unsigned bit_size = glsl_get_bit_size(val->type->type);
-      unsigned bit_size0 = glsl_get_bit_size(v0->type->type);
-      unsigned bit_size1 = glsl_get_bit_size(v1->type->type);
+      unsigned bit_size  = vtn_type_bit_size(val->type);
+      unsigned bit_size0 = vtn_type_bit_size(v0->type);
+      unsigned bit_size1 = vtn_type_bit_size(v1->type);
 
       vtn_assert(bit_size == bit_size0 && bit_size == bit_size1);
       (void)bit_size0; (void)bit_size1;
@@ -232,11 +319,11 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
 
       if (v0->value_type == vtn_value_type_constant) {
          for (unsigned i = 0; i < len0; i++)
-            combined[i] = v0->constant->values[i];
+            combined[i] = vtn_constant_get(v0, i);
       }
       if (v1->value_type == vtn_value_type_constant) {
          for (unsigned i = 0; i < len1; i++)
-            combined[len0 + i] = v1->constant->values[i];
+            combined[len0 + i] = vtn_constant_get(v1, i);
       }
 
       for (unsigned i = 0, j = 0; i < count - 6; i++, j++) {
@@ -245,12 +332,12 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
             /* If component is not used, set the value to a known constant
              * to detect if it is wrongly used.
              */
-            val->constant->values[j] = undef;
+            vtn_constant_set(val, j, undef);
          } else {
             vtn_fail_if(comp >= len0 + len1,
                         "All Component literals must either be FFFFFFFF "
                         "or in [0, N - 1] (inclusive).");
-            val->constant->values[j] = combined[comp];
+            vtn_constant_set(val, j, combined[comp]);
          }
       }
       break;
@@ -299,6 +386,14 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
                break;
 
             case vtn_base_type_cooperative_vector:
+               if ((*c)->num_elements == 0 && opcode == SpvOpCompositeInsert) {
+                  nir_constant *element = rzalloc(*c, nir_constant);
+                  element->values[0] = (*c)->values[0];
+                  (*c)->num_elements = type->length;
+                  (*c)->elements = ralloc_array(*c, nir_constant *, type->length);
+                  for (unsigned j = 0; j < type->length; j++)
+                     (*c)->elements[j] = element;
+               }
                if ((*c)->num_elements)
                   c = &(*c)->elements[w[i]];
                type = type->component_type;
@@ -366,10 +461,11 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
    }
 
    default: {
-      const glsl_type *dst_type = val->type->type;
+      const glsl_type *dst_type = vtn_constant_scalar_type(val->type);
+      const bool cvec = val->type->base_type == vtn_base_type_cooperative_vector;
 
       const bool saturate = vtn_has_decoration(b, val, SpvDecorationSaturatedToLargestFloat8NormalConversionEXT);
-      unsigned num_components = glsl_get_vector_elements(val->type->type);
+      unsigned num_components = cvec ? 1 : glsl_get_vector_elements(dst_type);
 
       vtn_assert(count <= 7);
 
@@ -379,7 +475,7 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
 
       for (unsigned i = 0; i < src_count; i++) {
          src_val[i] = vtn_value(b, w[4 + i], vtn_value_type_constant);
-         src_type[i] = src_val[i]->type->type;
+         src_type[i] = vtn_constant_scalar_type(src_val[i]->type);
       }
 
       const unsigned dst_bit_size =
@@ -419,83 +515,65 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
       }
       };
 
-      unsigned resolved_bit_size = dst_bit_size;
+      if (cvec)
+         vtn_constant_alloc_cvec_elements(val);
 
-      nir_const_value src[3][NIR_MAX_VEC_COMPONENTS];
+      const unsigned elements = cvec ? val->type->length : 1;
+      for (unsigned element = 0; element < elements; element++) {
+         unsigned resolved_bit_size = dst_bit_size;
+         nir_const_value src[3][NIR_MAX_VEC_COMPONENTS];
 
-      for (unsigned i = 0; i < src_count; i++) {
-         /* If this is an unsized source, pull the bit size from the
-          * source; otherwise, we'll use the bit size from the destination.
-          */
-         if (!nir_alu_type_get_type_size(nir_op_infos[op].input_types[i])) {
-            resolved_bit_size = glsl_type_is_nonnative_float(src_type[i]) ?
-               32 : glsl_get_bit_size(src_type[i]);
-         }
-
-         unsigned src_comps = nir_op_infos[op].input_sizes[i] ?
-                              nir_op_infos[op].input_sizes[i] :
-                              num_components;
-
-         unsigned j = swap ? 1 - i : i;
-         for (unsigned c = 0; c < src_comps; c++) {
-            src[j][c] = src_val[i]->constant->values[c];
-            if (glsl_type_is_bfloat_16(src_type[i]))
-               src[j][c].f32 = _mesa_bfloat16_bits_to_float(src[j][c].u16);
-            else if (glsl_type_is_e4m3fn(src_type[i]))
-               src[j][c].f32 = _mesa_e4m3fn_to_float(src[j][c].u8);
-            else if (glsl_type_is_e5m2(src_type[i]))
-               src[j][c].f32 = _mesa_e5m2_to_float(src[j][c].u8);
-         }
-
-         /* Fix up source to respect NIR expected sizes. */
-         switch (op) {
-         case nir_op_ishl:
-         case nir_op_ishr:
-         case nir_op_ushr: {
-            /* Shift amount in NIR ops must be 32-bit. */
-            vtn_assert(!swap);
-            const unsigned shift_idx = 1;
-            const unsigned shift_bit_size = glsl_get_bit_size(src_type[i]);
-            if (i != shift_idx || shift_bit_size == 32)
-               break;
-            for (unsigned c = 0; c < src_comps; c++) {
-               nir_const_value *shift = &src[shift_idx][c];
-               *shift = nir_const_value_for_uint(
-                     nir_const_value_as_uint(*shift, shift_bit_size), 32);
+         for (unsigned i = 0; i < src_count; i++) {
+            /* If this is an unsized source, pull the bit size from the
+             * source; otherwise, we'll use the bit size from the destination.
+             */
+            if (!nir_alu_type_get_type_size(nir_op_infos[op].input_types[i])) {
+               resolved_bit_size = glsl_type_is_nonnative_float(src_type[i]) ?
+                  32 : glsl_get_bit_size(src_type[i]);
             }
-            break;
-         }
-         default:
-            break;
-         }
-      }
 
-      nir_const_value *srcs[3] = {
-         src[0], src[1], src[2],
-      };
-      nir_eval_const_opcode(op, val->constant->values, NULL,
-                            num_components, resolved_bit_size, srcs,
-                            b->shader->info.float_controls_execution_mode);
+            unsigned src_comps = nir_op_infos[op].input_sizes[i] ?
+                                 nir_op_infos[op].input_sizes[i] : num_components;
+            bool cvec_src = src_val[i]->type->base_type == vtn_base_type_cooperative_vector;
+            unsigned j = swap ? 1 - i : i;
+            for (unsigned c = 0; c < src_comps; c++) {
+               unsigned component = cvec && cvec_src ? element : c;
+               src[j][c] = vtn_constant_nonnative_float_to_f32(
+                  src_type[i], vtn_constant_get(src_val[i], component));
+            }
 
-      for (int i = 0; i < num_components; i++) {
-         uint16_t conv;
-         if (glsl_type_is_bfloat_16(dst_type)) {
-            conv = _mesa_float_to_bfloat16_bits_rte(val->constant->values[i].f32);
-         } else if (glsl_type_is_e4m3fn(dst_type)) {
-            if (saturate)
-               conv = _mesa_float_to_e4m3fn_sat(val->constant->values[i].f32);
-            else
-               conv = _mesa_float_to_e4m3fn(val->constant->values[i].f32);
-         } else if (glsl_type_is_e5m2(dst_type)) {
-            if (saturate)
-               conv = _mesa_float_to_e5m2_sat(val->constant->values[i].f32);
-            else
-               conv = _mesa_float_to_e5m2(val->constant->values[i].f32);
-         } else {
-            continue;
+            /* Fix up source to respect NIR expected sizes. */
+            switch (op) {
+            case nir_op_ishl:
+            case nir_op_ishr:
+            case nir_op_ushr: {
+               /* Shift amount in NIR ops must be 32-bit. */
+               vtn_assert(!swap);
+               const unsigned shift_idx = 1;
+               const unsigned shift_bit_size = glsl_get_bit_size(src_type[i]);
+               if (i != shift_idx || shift_bit_size == 32)
+                  break;
+               for (unsigned c = 0; c < src_comps; c++) {
+                  nir_const_value *shift = &src[shift_idx][c];
+                  *shift = nir_const_value_for_uint(
+                        nir_const_value_as_uint(*shift, shift_bit_size), 32);
+               }
+               break;
+            }
+            default:
+               break;
+            }
          }
 
-         val->constant->values[i] = nir_const_value_for_raw_uint(conv, glsl_get_bit_size(dst_type));
+         nir_const_value *srcs[3] = {src[0], src[1], src[2]};
+         nir_const_value dst[NIR_MAX_VEC_COMPONENTS] = {0};
+         nir_eval_const_opcode(op, dst, NULL, num_components, resolved_bit_size, srcs,
+                               b->shader->info.float_controls_execution_mode);
+
+         for (unsigned i = 0; i < num_components; i++) {
+            vtn_constant_set(val, cvec ? element : i,
+               vtn_constant_f32_to_nonnative_float(dst_type, dst[i], saturate));
+         }
       }
 
       break;
