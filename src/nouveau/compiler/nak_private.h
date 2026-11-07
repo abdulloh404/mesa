@@ -457,6 +457,8 @@ bool nak_block_is_divergent(const nir_block *block);
 
 void nak_optimize_nir(nir_shader *nir, const struct nak_compiler *nak);
 
+bool nak_nir_is_only_used_by_logic_op(const nir_alu_instr *instr);
+
 #ifdef __cplusplus
 }
 #endif

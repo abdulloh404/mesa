@@ -1526,6 +1526,31 @@ impl<'a> ShaderFromNir<'a> {
                 });
                 dst.into()
             }
+            // We implement sign comparions with the .sign form of PLOP3. All
+            // known patterns will get normalized to x < 0 or x >= 0.
+            nir_op_ige | nir_op_ilt
+                if self.sm.sm() >= 70
+                    && alu.get_src(1).src.is_zero()
+                    && alu.get_src(1).bit_size() == 32
+                    && unsafe { nak_nir_is_only_used_by_logic_op(alu) } =>
+            {
+                let dst = b.alloc_ssa(RegFile::Pred);
+                b.push_op(OpPLop3 {
+                    dsts: [dst.into(), Dst::None],
+                    srcs: [srcs(0).into(), Src::ZERO, Src::ZERO],
+                    ops: [
+                        LogicOp3::new_lut(&|x, _, _| x),
+                        LogicOp3::new_const(false),
+                    ],
+                });
+                // for the x >= 0 pattern we need to inverse the result.
+                if alu.op == nir_op_ige {
+                    b.lop2(LogicOp2::PassB, true.into(), Src::from(dst).bnot())
+                        .into()
+                } else {
+                    dst.into()
+                }
+            }
             nir_op_ige | nir_op_ilt | nir_op_uge | nir_op_ult => {
                 let x = srcs(0).to_ssa();
                 let y = srcs(1).to_ssa();
