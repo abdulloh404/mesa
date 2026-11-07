@@ -51,6 +51,8 @@ enum radv_packed_token_type {
    radv_packed_token_accel_struct,
    radv_packed_token_trace_ray_hit,
    radv_packed_token_trace_ray_miss,
+   radv_packed_token_trace_ray_hit_gamma,
+   radv_packed_token_trace_ray_miss_gamma,
 };
 
 struct radv_packed_token_header {
@@ -78,6 +80,20 @@ struct radv_packed_trace_ray_token {
    float tmin;
    float direction[3];
    float tmax;
+};
+
+/* Gamma does not need iteration counts because it can compute them. */
+struct radv_packed_trace_ray_end_gamma_token {
+   uint32_t ahit_count : 16;
+   uint32_t isec_count : 16;
+
+   uint32_t primitive_id;
+   uint32_t geometry_id;
+
+   uint32_t instance_id : 24;
+   uint32_t hit_kind : 8;
+
+   float t;
 };
 
 struct radv_packed_trace_ray_end_token {
@@ -180,6 +196,10 @@ radv_ray_history_token_get_data_dword_count(enum radv_packed_token_type type)
       return sizeof(struct radv_packed_trace_ray_end_token) / sizeof(uint32_t);
    case radv_packed_token_trace_ray_miss:
       return offsetof(struct radv_packed_trace_ray_end_token, primitive_id) / sizeof(uint32_t);
+   case radv_packed_token_trace_ray_hit_gamma:
+      return sizeof(struct radv_packed_trace_ray_end_gamma_token) / sizeof(uint32_t);
+   case radv_packed_token_trace_ray_miss_gamma:
+      return offsetof(struct radv_packed_trace_ray_end_gamma_token, primitive_id) / sizeof(uint32_t);
    }
 
    return 0;

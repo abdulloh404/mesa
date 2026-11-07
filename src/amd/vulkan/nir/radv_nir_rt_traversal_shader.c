@@ -697,12 +697,15 @@ radv_build_isec_case(nir_builder *b, nir_def *sbt_idx, struct radv_ray_tracing_g
 
 static void
 radv_build_trace_ray_hit_token(struct radv_ray_history_builder *builder, nir_builder *b, struct traversal_data *data,
-                               nir_def *iteration_instance_count)
+                               nir_def *iteration_instance_count, bool gamma)
 {
-   if (!radv_ray_history_builder_begin_token(builder, b, radv_packed_token_trace_ray_hit))
+   if (!radv_ray_history_builder_begin_token(
+          builder, b, gamma ? radv_packed_token_trace_ray_hit_gamma : radv_packed_token_trace_ray_hit))
       return;
 
-   radv_ray_history_builder_append(builder, iteration_instance_count);
+   if (!gamma)
+      radv_ray_history_builder_append(builder, iteration_instance_count);
+
    radv_ray_history_builder_append(builder, nir_load_var(b, data->trav_vars.ahit_isec_count));
    radv_ray_history_builder_append(builder, nir_load_var(b, data->trav_vars.result.primitive_id));
 
@@ -724,12 +727,15 @@ radv_build_trace_ray_hit_token(struct radv_ray_history_builder *builder, nir_bui
 
 static void
 radv_build_trace_ray_miss_token(struct radv_ray_history_builder *builder, nir_builder *b, struct traversal_data *data,
-                                nir_def *iteration_instance_count)
+                                nir_def *iteration_instance_count, bool gamma)
 {
-   if (!radv_ray_history_builder_begin_token(builder, b, radv_packed_token_trace_ray_miss))
+   if (!radv_ray_history_builder_begin_token(
+          builder, b, gamma ? radv_packed_token_trace_ray_miss_gamma : radv_packed_token_trace_ray_miss))
       return;
 
-   radv_ray_history_builder_append(builder, iteration_instance_count);
+   if (!gamma)
+      radv_ray_history_builder_append(builder, iteration_instance_count);
+
    radv_ray_history_builder_append(builder, nir_load_var(b, data->trav_vars.ahit_isec_count));
 
    radv_ray_history_builder_end_token(builder);
@@ -1217,9 +1223,11 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
    if (compiler_info->rra_trace->ray_history_addr) {
       nir_def *hit = nir_load_var(b, data.trav_vars.result.hit);
       nir_push_if(b, hit);
-      radv_build_trace_ray_hit_token(&ray_history_builder, b, &data, nir_load_var(b, iteration_instance_count));
+      radv_build_trace_ray_hit_token(&ray_history_builder, b, &data, nir_load_var(b, iteration_instance_count), true);
+      radv_build_trace_ray_hit_token(&ray_history_builder, b, &data, nir_load_var(b, iteration_instance_count), false);
       nir_push_else(b, NULL);
-      radv_build_trace_ray_miss_token(&ray_history_builder, b, &data, nir_load_var(b, iteration_instance_count));
+      radv_build_trace_ray_miss_token(&ray_history_builder, b, &data, nir_load_var(b, iteration_instance_count), true);
+      radv_build_trace_ray_miss_token(&ray_history_builder, b, &data, nir_load_var(b, iteration_instance_count), false);
       nir_pop_if(b, NULL);
    }
 

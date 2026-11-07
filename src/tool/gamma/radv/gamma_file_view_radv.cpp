@@ -200,14 +200,18 @@ gamma_file_view_radv::load(FILE *file, const gamma_header *header)
    uint64_t offset_count = 0;
    for (uint32_t offset = 0; offset < data_size;) {
       const radv_packed_token_header *header = (const radv_packed_token_header *)(history_data + offset);
+      uint64_t exec_mask = radv_ray_history_token_get_exec_mask(header);
       if (header->token_type != radv_packed_token_trace_ray && header->token_type != radv_packed_token_iteration &&
-          header->token_type != radv_packed_token_accel_struct)
+          header->token_type != radv_packed_token_accel_struct &&
+          header->token_type != radv_packed_token_trace_ray_hit_gamma &&
+          header->token_type != radv_packed_token_trace_ray_miss_gamma) {
+         offset += radv_ray_history_token_get_stride(header, exec_mask);
          continue;
+      }
 
       if (header->token_type == radv_packed_token_trace_ray)
          ray_history_parser.wave_id_map[header->wave_identifier] = header;
 
-      uint64_t exec_mask = radv_ray_history_token_get_exec_mask(header);
       offset_count += util_bitcount64(exec_mask);
 
       u_foreach_bit64 (invocation, exec_mask) {
@@ -223,11 +227,15 @@ gamma_file_view_radv::load(FILE *file, const gamma_header *header)
 
    for (uint32_t offset = 0; offset < data_size;) {
       const radv_packed_token_header *header = (const radv_packed_token_header *)(history_data + offset);
-      if (header->token_type != radv_packed_token_trace_ray && header->token_type != radv_packed_token_iteration &&
-          header->token_type != radv_packed_token_accel_struct)
-         continue;
-
       uint64_t exec_mask = radv_ray_history_token_get_exec_mask(header);
+      if (header->token_type != radv_packed_token_trace_ray && header->token_type != radv_packed_token_iteration &&
+          header->token_type != radv_packed_token_accel_struct &&
+          header->token_type != radv_packed_token_trace_ray_hit_gamma &&
+          header->token_type != radv_packed_token_trace_ray_miss_gamma) {
+         offset += radv_ray_history_token_get_stride(header, exec_mask);
+         continue;
+      }
+
       u_foreach_bit64 (invocation, exec_mask) {
          uint32_t launch_index = radv_ray_history_token_get_launch_index(&ray_history_parser, header, invocation);
          gamma_invocation_data &invocation_data = dispatch_views[header->dispatch_index]->invocations[launch_index];
@@ -802,23 +810,33 @@ gamma_file_view_radv::run()
    }
    ImGui::BeginChild("traces");
    if (selected_invocation) {
+      radv_packed_trace_ray_token trace_ray;
+      uint32_t trace_ray_index = 0;
       for (uint32_t i = 0; i < selected_invocation->offset_count; i++) {
          const radv_packed_token_header *header =
             (const radv_packed_token_header *)(history_data + selected_invocation->offsets[i]);
-         if (header->token_type != radv_packed_token_trace_ray)
+         if (header->token_type == radv_packed_token_trace_ray) {
+            radv_ray_history_token_get_data(
+               header, radv_ray_history_token_get_invocation(&ray_history_parser, header, selected_launch_index),
+               &trace_ray);
+            trace_ray_index = i;
+            continue;
+         }
+
+         if (header->token_type != radv_packed_token_trace_ray_hit_gamma &&
+             header->token_type != radv_packed_token_trace_ray_miss_gamma)
             continue;
 
-         radv_packed_trace_ray_token trace_ray;
+         radv_packed_trace_ray_end_gamma_token end;
          radv_ray_history_token_get_data(
-            header, radv_ray_history_token_get_invocation(&ray_history_parser, header, selected_launch_index),
-            &trace_ray);
+            header, radv_ray_history_token_get_invocation(&ray_history_parser, header, selected_launch_index), &end);
 
          char tmp[32];
          sprintf(tmp, "trace_ray[%u]", i);
 
          ImGui::Separator();
-         if (ImGui::Selectable(tmp, i == selected_invocation->selected_ray))
-            selected_invocation->selected_ray = i;
+         if (ImGui::Selectable(tmp, trace_ray_index == selected_invocation->selected_ray))
+            selected_invocation->selected_ray = trace_ray_index;
 
          if (ImGui::BeginTable(tmp, 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
             ImGui::TableNextColumnText("accel_struct");
@@ -866,6 +884,29 @@ gamma_file_view_radv::run()
                (trace_ray.flags & SpvRayFlagsCullNoOpaqueKHRMask) ? "CullNoOpaque " : "",
                (trace_ray.flags & SpvRayFlagsSkipTrianglesKHRMask) ? "SkipTriangles " : "",
                (trace_ray.flags & SpvRayFlagsSkipAABBsKHRMask) ? "SkipAABBs " : "");
+
+            ImGui::TableNextColumnText("ahit_count");
+            ImGui::TableNextColumnText("%u", end.ahit_count);
+
+            ImGui::TableNextColumnText("isec_count");
+            ImGui::TableNextColumnText("%u", end.isec_count);
+
+            if (header->token_type == radv_packed_token_trace_ray_hit_gamma) {
+               ImGui::TableNextColumnText("primitive_id");
+               ImGui::TableNextColumnText("%u", end.primitive_id);
+
+               ImGui::TableNextColumnText("geometry_id");
+               ImGui::TableNextColumnText("%u", end.geometry_id);
+
+               ImGui::TableNextColumnText("instance_id");
+               ImGui::TableNextColumnText("%u", end.instance_id);
+
+               ImGui::TableNextColumnText("hit_kind");
+               ImGui::TableNextColumnText("%u", end.hit_kind);
+
+               ImGui::TableNextColumnText("t");
+               ImGui::TableNextColumnText("%f", end.t);
+            }
 
             ImGui::EndTable();
          }

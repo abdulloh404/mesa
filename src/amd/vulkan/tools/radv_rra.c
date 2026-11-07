@@ -498,7 +498,9 @@ radv_rra_trace_init(struct radv_device *device)
    if (radv_physical_device_instance(pdev)->vk.trace_mode & RADV_TRACE_MODE_GAMMA) {
       device->rra_trace.ray_history_token_mask |= BITFIELD_BIT(radv_packed_token_trace_ray) |
                                                   BITFIELD_BIT(radv_packed_token_iteration) |
-                                                  BITFIELD_BIT(radv_packed_token_accel_struct);
+                                                  BITFIELD_BIT(radv_packed_token_accel_struct) |
+                                                  BITFIELD_BIT(radv_packed_token_trace_ray_hit_gamma) |
+                                                  BITFIELD_BIT(radv_packed_token_trace_ray_miss_gamma);
    }
 
    return result;
