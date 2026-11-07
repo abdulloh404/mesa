@@ -19,6 +19,7 @@
 #include "nir_builtin_builder.h"
 #include "nir_intrinsics.h"
 #include "nir_intrinsics_indices.h"
+#include "nir_schedule.h"
 #include "shader_enums.h"
 
 /*
@@ -3968,6 +3969,147 @@ brw_postprocess_nir_opts(brw_pass_tracker *pt)
    }
 }
 
+static unsigned
+brw_nir_sched_delay(nir_instr *instr, void *data)
+{
+   const brw_pass_tracker *pt = data;
+   const struct intel_device_info *devinfo = pt->compiler->devinfo;
+
+   switch (instr->type) {
+   case nir_instr_type_alu:
+      switch (nir_instr_as_alu(instr)->op) {
+      case nir_op_ffma:
+         return 18;
+      case nir_op_frcp:
+      case nir_op_frsq:
+      case nir_op_fsqrt:
+      case nir_op_flog2:
+      case nir_op_fexp2:
+      case nir_op_fsin:
+      case nir_op_fcos:
+         return 16;
+      case nir_op_fpow:
+         return 24;
+      default:
+         return 14;
+      }
+
+   case nir_instr_type_tex:
+      switch (nir_instr_as_tex(instr)->op) {
+      case nir_texop_txs:
+      case nir_texop_query_levels:
+      case nir_texop_texture_samples:
+         return 100;
+      default:
+         return 200;
+      }
+
+   case nir_instr_type_intrinsic:
+      switch (nir_instr_as_intrinsic(instr)->intrinsic) {
+      case nir_intrinsic_decl_reg:
+      case nir_intrinsic_load_reg:
+      case nir_intrinsic_store_reg:
+         return 0;
+
+      case nir_intrinsic_load_ubo:
+      case nir_intrinsic_load_ubo_uniform_block_intel:
+      case nir_intrinsic_load_global_constant_uniform_block_intel:
+      case nir_intrinsic_load_ssbo_block_intel:
+      case nir_intrinsic_store_ssbo_block_intel:
+      case nir_intrinsic_load_ssbo_uniform_block_intel:
+      case nir_intrinsic_load_shared_block_intel:
+      case nir_intrinsic_store_shared_block_intel:
+      case nir_intrinsic_load_shared_uniform_block_intel:
+      case nir_intrinsic_load_global_block_intel:
+      case nir_intrinsic_store_global_block_intel:
+         return devinfo->has_lsc ? 300 : 200;
+
+      case nir_intrinsic_load_ssbo:
+      case nir_intrinsic_load_ssbo_intel:
+      case nir_intrinsic_store_ssbo:
+      case nir_intrinsic_store_ssbo_intel:
+      case nir_intrinsic_load_shared:
+      case nir_intrinsic_store_shared:
+      case nir_intrinsic_load_scratch:
+      case nir_intrinsic_store_scratch:
+      case nir_intrinsic_load_scratch_intel:
+      case nir_intrinsic_store_scratch_intel:
+      case nir_intrinsic_load_global:
+      case nir_intrinsic_store_global:
+      case nir_intrinsic_load_global_intel:
+      case nir_intrinsic_store_global_intel:
+      case nir_intrinsic_load_global_constant:
+      case nir_intrinsic_load_shader_indirect_data_intel:
+         return 300;
+
+      case nir_intrinsic_image_load:
+      case nir_intrinsic_image_store:
+      case nir_intrinsic_bindless_image_load:
+      case nir_intrinsic_bindless_image_store:
+         return devinfo->has_lsc ? 300 : 600;
+
+      case nir_intrinsic_ssbo_atomic:
+      case nir_intrinsic_ssbo_atomic_swap:
+      case nir_intrinsic_shared_atomic:
+      case nir_intrinsic_shared_atomic_swap:
+      case nir_intrinsic_global_atomic:
+      case nir_intrinsic_global_atomic_swap:
+      case nir_intrinsic_image_atomic:
+      case nir_intrinsic_image_atomic_swap:
+      case nir_intrinsic_bindless_image_atomic:
+      case nir_intrinsic_bindless_image_atomic_swap:
+         return devinfo->has_lsc ? 1400 : 14000;
+
+      case nir_intrinsic_load_urb_vec4_intel:
+      case nir_intrinsic_store_urb_vec4_intel:
+      case nir_intrinsic_load_urb_lsc_intel:
+      case nir_intrinsic_store_urb_lsc_intel:
+         return 200;
+
+      case nir_intrinsic_load_barycentric_at_sample:
+      case nir_intrinsic_load_barycentric_at_offset:
+         return 50;
+
+      default:
+         return 14;
+      }
+
+   default:
+      return 1;
+   }
+}
+
+static bool
+brw_nir_sched_intrinsic_dep(nir_intrinsic_instr *intr,
+                            nir_schedule_dependency *dep,
+                            void *data)
+{
+   dep->klass = 0;
+   switch (intr->intrinsic) {
+   case nir_intrinsic_load_shared:
+   case nir_intrinsic_load_shared_block_intel:
+   case nir_intrinsic_load_shared_uniform_block_intel:
+      dep->type = NIR_SCHEDULE_READ_DEPENDENCY;
+      return true;
+
+   case nir_intrinsic_store_shared:
+   case nir_intrinsic_store_shared_block_intel:
+   case nir_intrinsic_shared_atomic:
+   case nir_intrinsic_shared_atomic_swap:
+      dep->type = NIR_SCHEDULE_WRITE_DEPENDENCY;
+      return true;
+
+   case nir_intrinsic_barrier:
+      if (!(nir_intrinsic_memory_modes(intr) & nir_var_mem_shared))
+         return false;
+      dep->type = NIR_SCHEDULE_WRITE_DEPENDENCY;
+      return true;
+
+   default:
+      return false;
+   }
+}
+
 void
 brw_postprocess_nir_out_of_ssa(brw_pass_tracker *pt,
                                bool debug_enabled)
@@ -4033,6 +4175,15 @@ brw_postprocess_nir_out_of_ssa(brw_pass_tracker *pt,
    OPT(nir_opt_rematerialize_compares);
    OPT(nir_opt_dce);
 
+   struct nir_schedule_options sched_option = {
+      .threshold = 64,
+      .search_size = 64,
+      .instr_delay_cb = brw_nir_sched_delay,
+      .intrinsic_cb = brw_nir_sched_intrinsic_dep,
+      .instr_delay_cb_data = pt,
+   };
+
+   nir_schedule(nir, &sched_option);
    nir_trivialize_registers(nir);
 
    nir_sweep(nir);
