@@ -1377,6 +1377,7 @@ radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amd
       .gtt_spill = !(instance->perftest_flags & RADV_PERFTEST_NO_GTT_SPILL),
       .always_valid_bos = !!(instance->perftest_flags & RADV_PERFTEST_LOCAL_BOS),
       .cs_domain_mode = radv_get_cs_domain_mode(pdev),
+      .memprio_zero_is_unmap = pdev->emulate_memprio_zero_as_evict,
    };
 }
 #endif

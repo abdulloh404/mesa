@@ -23,6 +23,7 @@ struct radv_amdgpu_winsys_bo_log {
    uint8_t is_virtual : 1;
    uint8_t destroyed : 1;
    uint8_t virtual_mapping : 1;
+   uint8_t mapped : 1;
 };
 
 struct radv_amdgpu_winsys_bo {

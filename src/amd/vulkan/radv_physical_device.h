@@ -127,6 +127,9 @@ struct radv_physical_device {
    /* Whether to inline the compute dispatch size in user sgprs. */
    bool load_grid_size_from_user_sgpr;
 
+   /* Treats memory priority of 0.0 as unmap. Used for debugging / QA only. */
+   bool emulate_memprio_zero_as_evict;
+
    /* Number of threads per wave. */
    uint8_t ps_wave_size;
    uint8_t cs_wave_size;
