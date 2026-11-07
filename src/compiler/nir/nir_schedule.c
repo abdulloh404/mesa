@@ -201,6 +201,9 @@ nir_schedule_reg_pressure(nir_def *reg)
 static int
 nir_schedule_def_pressure(nir_def *def)
 {
+   if (nir_load_reg_for_def(def))
+      return 0;
+
    return def->num_components;
 }
 
@@ -1320,6 +1323,7 @@ nir_schedule(nir_shader *shader,
 
    nir_foreach_function_impl(impl, shader) {
       nir_foreach_block(block, impl) {
+         /* XXX: This scheduler depends on block traversal order. */
          nir_schedule_block(scoreboard, block);
       }
 
