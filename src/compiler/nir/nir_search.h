@@ -161,11 +161,13 @@ typedef struct {
    int16_t cond_index;
 } nir_search_expression;
 
+#define NIR_SEARCH_FILTER_PAGE_SIZE 32
+
 struct per_src_filter {
-   /* Maps an automaton state to a filtered state index for this source, or
-    * NULL if every state maps to 0.
+   /* Maps pages of automaton states to pages in per_op_table::filter_pages,
+    * or NULL if every state maps to 0. The final page is zero-padded.
     */
-   const uint8_t *filter;
+   const uint16_t *filter;
    /* The size of this source's dimension in the logical transition table. */
    unsigned num_filtered_states;
 };
@@ -179,6 +181,8 @@ struct per_op_table {
     * original dense table. NULL if the opcode isn't used by the pass.
     */
    const uint16_t *table;
+   /* Shared uint8_t pages for all source filters in the pass. */
+   const uint8_t *filter_pages;
    /* Optional map from the prefix source index to a shared last-source row.
     * NULL means table contains the original dense rectangular array.
     */

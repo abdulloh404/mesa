@@ -763,14 +763,16 @@ nir_replace_instr(nir_builder *build, nir_alu_instr *instr,
 }
 
 static unsigned
-filtered_state(const struct per_src_filter *src,
+filtered_state(const struct per_src_filter *src, const uint8_t *pages,
                struct util_dynarray *states, unsigned ssa_index)
 {
    if (!src->filter)
       return 0;
 
    unsigned state = *util_dynarray_element(states, uint16_t, ssa_index);
-   return src->filter[state];
+   unsigned page = src->filter[state / NIR_SEARCH_FILTER_PAGE_SIZE];
+   return pages[page * NIR_SEARCH_FILTER_PAGE_SIZE +
+                state % NIR_SEARCH_FILTER_PAGE_SIZE];
 }
 
 static bool
@@ -796,7 +798,7 @@ nir_algebraic_automaton(nir_instr *instr, struct util_dynarray *states,
       for (unsigned i = 0; i < last; i++) {
          const struct per_src_filter *src = &tbl->srcs[i];
          index *= src->num_filtered_states;
-         index += filtered_state(src, states,
+         index += filtered_state(src, tbl->filter_pages, states,
                                  alu->src[i].src.ssa->index);
       }
       /* Share rows along the last source dimension without changing the
@@ -806,7 +808,7 @@ nir_algebraic_automaton(nir_instr *instr, struct util_dynarray *states,
          index = tbl->row_index[index];
       const struct per_src_filter *src = &tbl->srcs[last];
       index = index * src->num_filtered_states +
-              filtered_state(src, states,
+              filtered_state(src, tbl->filter_pages, states,
                              alu->src[last].src.ssa->index);
 
       uint16_t *state = util_dynarray_element(states, uint16_t,

@@ -28,7 +28,8 @@ import sys
 import os
 sys.path.insert(1, os.path.join(sys.path[0], '..'))
 
-from nir_algebraic import SearchAndReplace, AlgebraicPass, pack_transition_rows
+from nir_algebraic import (SearchAndReplace, AlgebraicPass, pack_filter_pages,
+                          pack_transition_rows, FILTER_PAGE_SIZE)
 
 # These tests check that the bitsize validator correctly rejects various
 # different kinds of malformed expressions, and documents what the error
@@ -193,10 +194,13 @@ class OperandFilterTests(unittest.TestCase):
         # commutative filters. Zero-only filters use NULL instead.
         filters = {tuple(filt) for op in automaton.opcodes
                    for filt, _ in automaton.src_filters[op] if filt is not None}
-        self.assertEqual(rendered.count('static const uint8_t test_filter_'), len(filters))
+        self.assertEqual(rendered.count('static const uint16_t test_filter_'), len(filters))
+        self.assertIn('static const uint8_t test_filter_pages[]', rendered)
 
     def test_compressed_transitions(self):
         automaton = self.automaton
+        filters = automaton.filter_arrays()
+        pages, indices = pack_filter_pages(filters)
         for op in automaton.opcodes:
             src_filters = automaton.src_filters[op]
             width = src_filters[-1][1]
@@ -207,7 +211,10 @@ class OperandFilterTests(unittest.TestCase):
                 for i, ((filt, dimension), state) in enumerate(zip(src_filters, states)):
                     if i == len(src_filters) - 1 and rows is not None:
                         index = rows[index]
-                    filtered = filt[state] if filt is not None else 0
+                    filtered = 0
+                    if filt is not None:
+                        page = indices[filters.index(tuple(filt))][state // FILTER_PAGE_SIZE]
+                        filtered = pages[page * FILTER_PAGE_SIZE + state % FILTER_PAGE_SIZE]
                     index = index * dimension + filtered
                 self.assertEqual(flat[index], self.transition(automaton, op, states))
 
@@ -262,6 +269,23 @@ class TableCompressionTests(unittest.TestCase):
                                 ([1, 1], 1),
                                 ([1, 2, 1, 2], 2)]:
             self.assertEqual(pack_transition_rows(original, width), (original, None))
+
+    def test_shared_pages_and_partial_page(self):
+        filters = [tuple(range(32)) + (0,) * 32 + (1, 2, 3),
+                   (0,) * 32 + tuple(range(32)) + (1, 2, 3)]
+        pages, indices = pack_filter_pages(filters)
+        self.assertEqual(len(pages), 3 * FILTER_PAGE_SIZE)
+        for filt, index in zip(filters, indices):
+            restored = [pages[index[i // 32] * 32 + i % 32] for i in range(len(filt))]
+            self.assertEqual(restored, list(filt))
+        self.assertEqual(pages[-29:], [0] * 29)
+        self.assertEqual(pack_filter_pages([]), ([], []))
+
+    def test_page_indices_larger_than_uint8(self):
+        filters = [tuple([i // 256, i % 256] + [0] * 30) for i in range(257)]
+        pages, indices = pack_filter_pages(filters)
+        self.assertEqual(indices[-1], [256])
+        self.assertEqual(pages[256 * 32:256 * 32 + 2], [1, 0])
 
 
 unittest.main()

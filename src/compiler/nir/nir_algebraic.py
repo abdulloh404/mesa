@@ -1025,9 +1025,10 @@ class TreeAutomaton(object):
     classical NFA to DFA construction. At the moment, it only matches opcodes
     and constants (without checking the actual value), leaving more detailed
     checking to the search function which actually checks the leaves. The
-    automaton acts as a quick filter for the search function, requiring only n
-    + 1 table lookups for each n-source operation. The implementation is based
-    on the theory described in "Tree Automatons: Two Taxonomies and a Toolkit."
+    automaton acts as a quick filter for the search function, using paged
+    source filters and optionally shared transition rows. The implementation
+    is based on the theory described in "Tree Automatons: Two Taxonomies and
+    a Toolkit."
     In the language of that reference, this is a frontier-to-root deterministic
     automaton using symbol and operand-position filtering. Filtering reduces
     both the time taken to generate the tables and the size of the tables.
@@ -1318,6 +1319,26 @@ class TreeAutomaton(object):
         return arrays
 
 
+FILTER_PAGE_SIZE = 32
+
+
+def pack_filter_pages(filters):
+    """Share fixed-size pages across the distinct filters of a pass."""
+    pages = {}
+    indices = []
+    for filt in filters:
+        index = []
+        for i in range(0, len(filt), FILTER_PAGE_SIZE):
+            page = tuple(filt[i:i + FILTER_PAGE_SIZE])
+            page += (0,) * (FILTER_PAGE_SIZE - len(page))
+            if page not in pages:
+                pages[page] = len(pages)
+            index.append(pages[page])
+        indices.append(index)
+    assert len(pages) <= 65536, "Algebraic filter page index exceeds uint16_t"
+    return [value for page in pages for value in page], indices
+
+
 def pack_transition_rows(flat, row_size):
     """Share identical last-source rows only if the payload becomes smaller."""
     assert row_size > 0 and len(flat) % row_size == 0
@@ -1401,10 +1422,23 @@ static const struct transform ${pass_name}_transforms[] = {
 % endfor
 };
 
-<% filter_arrays = automaton.filter_arrays() %>
-% for i, filt in enumerate(filter_arrays):
-static const uint8_t ${pass_name}_filter_${i}[] = {
-% for e in filt:
+<%
+filter_arrays = automaton.filter_arrays()
+filter_pages, filter_indices = pack_filter_pages(filter_arrays)
+%>
+#if NIR_SEARCH_FILTER_PAGE_SIZE != ${FILTER_PAGE_SIZE}
+#error Algebraic generator and filter lookup disagree on page size
+#endif
+% if filter_pages:
+static const uint8_t ${pass_name}_filter_pages[] = {
+% for e in filter_pages:
+   ${e},
+% endfor
+};
+% endif
+% for i, index in enumerate(filter_indices):
+static const uint16_t ${pass_name}_filter_${i}[] = {
+% for e in index:
    ${e},
 % endfor
 };
@@ -1417,6 +1451,9 @@ row_size = automaton.src_filters[op][-1][1]
 flat, row_index = pack_transition_rows(automaton.op_table[op], row_size)
 %>
    [${get_c_opcode(op)}] = {
+% if filter_pages:
+      .filter_pages = ${pass_name}_filter_pages,
+% endif
       .srcs = (const struct per_src_filter []) {
 % for filt, num_filtered in automaton.src_filters[op]:
 % if filt is None:
@@ -1884,7 +1921,9 @@ class AlgebraicPass(object):
                                                transform_cond=sorted(
                                                    self.transform_cond.items(), key=lambda kv: kv[1]),
                                                get_c_opcode=get_c_opcode,
+                                               pack_filter_pages=pack_filter_pages,
                                                pack_transition_rows=pack_transition_rows,
+                                               FILTER_PAGE_SIZE=FILTER_PAGE_SIZE,
                                                itertools=itertools,
                                                params=self.params)
 
