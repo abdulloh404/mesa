@@ -509,7 +509,7 @@ nir_schedule_calculate_deps(nir_deps_state *state, nir_schedule_node *n)
       break;
 
    case nir_instr_type_phi:
-      UNREACHABLE("nir_schedule() should be called after lowering from SSA");
+      /* Phis are fixed at block entry, outside the scheduling DAG. */
       break;
 
    case nir_instr_type_intrinsic:
@@ -528,6 +528,9 @@ calculate_forward_deps(nir_schedule_scoreboard *scoreboard, nir_block *block)
    };
 
    nir_foreach_instr(instr, block) {
+      if (instr->type == nir_instr_type_phi)
+         continue;
+
       nir_schedule_node *node = nir_schedule_get_node(scoreboard->instr_map,
                                                       instr);
       nir_schedule_calculate_deps(&state, node);
@@ -546,6 +549,9 @@ calculate_reverse_deps(nir_schedule_scoreboard *scoreboard, nir_block *block)
    };
 
    nir_foreach_instr_reverse(instr, block) {
+      if (instr->type == nir_instr_type_phi)
+         continue;
+
       nir_schedule_node *node = nir_schedule_get_node(scoreboard->instr_map,
                                                       instr);
       nir_schedule_calculate_deps(&state, node);
@@ -1191,6 +1197,15 @@ nir_schedule_block(nir_schedule_scoreboard *scoreboard, nir_block *block)
 
    unsigned index = 0;
    nir_foreach_instr(instr, block) {
+      if (instr->type == nir_instr_type_phi) {
+         /* Phi inputs are selected on incoming edges. Keep each phi at
+          * block entry and account for its sources and result.
+          */
+         nir_foreach_src(instr, nir_schedule_mark_src_scheduled, scoreboard);
+         nir_foreach_def(instr, nir_schedule_mark_def_scheduled, scoreboard);
+         continue;
+      }
+
       nir_schedule_node *n =
          rzalloc(mem_ctx, nir_schedule_node);
 
