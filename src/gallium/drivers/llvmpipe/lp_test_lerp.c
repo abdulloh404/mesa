@@ -207,7 +207,7 @@ test_all(unsigned verbose, FILE *fp)
       ((uint16_t[]){0, 83, 86, 0xffff}));
    test_lerp_type(uint32_t, "%u", ((struct lp_type){
       .width = 32, .length = 4, .norm = 1,
-   }), LP_BLD_LERP_PRESCALED_WEIGHTS, 1 << 31,
+   }), LP_BLD_LERP_PRESCALED_WEIGHTS, 1u << 31,
       ((uint32_t[]){0, 83, 86, 0xffffffff}),
       ((uint32_t[]){0, 84, 85, 0xffffffff}),
       ((uint32_t[]){0, 83, 86, 0xffffffff}));
@@ -231,7 +231,7 @@ test_all(unsigned verbose, FILE *fp)
       ((uint16_t[]){0, 84, 85, 0xffff}));
    test_lerp_type(uint32_t, "%u", ((struct lp_type){
       .width = 32, .length = 4, .norm = 1,
-   }), 0, 1 << 31,
+   }), 0, 1u << 31,
       ((uint32_t[]){0, 83, 86, 0xffffffff}),
       ((uint32_t[]){0, 84, 85, 0xffffffff}),
       ((uint32_t[]){0, 84, 85, 0xffffffff}));

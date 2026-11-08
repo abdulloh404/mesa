@@ -478,7 +478,7 @@ bool rvce_is_fw_version_supported(struct r600_common_screen *rscreen)
 	case FW_52_8_3:
 		return true;
 	default:
-		if ((rscreen->info.vce_fw_version & (0xff << 24)) == FW_53)
+		if ((rscreen->info.vce_fw_version & (0xffu << 24)) == FW_53)
 			return true;
 		else
 			return false;

@@ -119,7 +119,7 @@ _mesa_marshal_GetIntegerv(GLenum pname, GLint *p)
       *p = (ctx->GLThread.CurrentVAO->UserEnabled & (1 << VERT_ATTRIB_COLOR_INDEX)) != 0;
       return;
    case GL_EDGE_FLAG_ARRAY:
-      *p = (ctx->GLThread.CurrentVAO->UserEnabled & (1 << VERT_ATTRIB_EDGEFLAG)) != 0;
+      *p = (ctx->GLThread.CurrentVAO->UserEnabled & (1u << VERT_ATTRIB_EDGEFLAG)) != 0;
       return;
    case GL_TEXTURE_COORD_ARRAY:
       *p = (ctx->GLThread.CurrentVAO->UserEnabled &

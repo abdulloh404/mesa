@@ -251,7 +251,7 @@ nvc0_vtgp_gen_header(struct nvc0_program *vp, struct nv50_ir_prog_info_out *info
          vp->hdr[10] |= 1 << 30;
          break;
       case SYSTEM_VALUE_VERTEX_ID:
-         vp->hdr[10] |= 1 << 31;
+         vp->hdr[10] |= 1u << 31;
          break;
       case SYSTEM_VALUE_TESS_COORD:
          /* We don't have the mask, nor the slots populated. While this could

@@ -137,7 +137,7 @@
 
 #define PRED_OP(x) ((x) << 16)
 
-#define PREDICATION_CONTINUE (1 << 31)
+#define PREDICATION_CONTINUE (1u << 31)
 
 #define PREDICATION_HINT_WAIT (0 << 12)
 #define PREDICATION_HINT_NOWAIT_DRAW (1 << 12)
@@ -168,7 +168,7 @@
  * 5. DST_ADDR_HI [7:0]
  * 6. COMMAND [29:22] | BYTE_COUNT [20:0]
  */
-#define PKT3_CP_DMA_CP_SYNC       (1 << 31)
+#define PKT3_CP_DMA_CP_SYNC       (1u << 31)
 /* COMMAND */
 #define PKT3_CP_DMA_CMD_SRC_SWAP(x) ((x) << 23)
 /* 0 - none
@@ -3790,7 +3790,7 @@
 #define   S_0802C_INSTANCE_INDEX(x)					  (((x) & 0xffff) << 0)
 #define   S_0802C_SE_INDEX(x)						  (((x) & 0x3fff) << 16)
 #define   S_0802C_INSTANCE_BROADCAST_WRITES(x)		  (((x) & 0x1) << 30)
-#define   S_0802C_SE_BROADCAST_WRITES(x)			  (((x) & 0x1) << 31)
+#define   S_0802C_SE_BROADCAST_WRITES(x)			  (((unsigned)(x) & 0x1) << 31)
 
 #define CM_R_028AA8_IA_MULTI_VGT_PARAM                0x028AA8
 #define   S_028AA8_PRIMGROUP_SIZE(x)                   (((unsigned)(x) & 0xFFFF) << 0)

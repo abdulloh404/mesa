@@ -97,7 +97,7 @@ emit_decl(struct svga_shader_emitter *emit,
    dcl.dst = reg;
    dcl.usage = usage;
    dcl.index = index;
-   dcl.values[0] |= 1<<31;
+   dcl.values[0] |= 1u<<31;
 
    return (emit_instruction(emit, opcode) &&
            svga_shader_emit_dwords(emit, dcl.values, ARRAY_SIZE(dcl.values)));
@@ -391,7 +391,7 @@ vs30_input(struct svga_shader_emitter *emit,
 
    dcl.usage = usage;
    dcl.index = index;
-   dcl.values[0] |= 1<<31;
+   dcl.values[0] |= 1u<<31;
 
    return (emit_instruction(emit, opcode) &&
            svga_shader_emit_dwords(emit, dcl.values, ARRAY_SIZE(dcl.values)));
@@ -449,7 +449,7 @@ vs30_output(struct svga_shader_emitter *emit,
    dcl.dst = dst_register(SVGA3DREG_OUTPUT, emit->vs30_output_count++);
    dcl.usage = usage;
    dcl.index = index;
-   dcl.values[0] |= 1<<31;
+   dcl.values[0] |= 1u<<31;
 
    if (semantic.Name == TGSI_SEMANTIC_POSITION) {
       assert(idx == 0);
@@ -532,7 +532,7 @@ ps30_sampler(struct svga_shader_emitter *emit,
 
    dcl.dst = dst_register(SVGA3DREG_SAMPLER, idx);
    dcl.type = svga_tgsi_sampler_type(emit, idx);
-   dcl.values[0] |= 1<<31;
+   dcl.values[0] |= 1u<<31;
 
    return (emit_instruction(emit, opcode) &&
            svga_shader_emit_dwords(emit, dcl.values, ARRAY_SIZE(dcl.values)));

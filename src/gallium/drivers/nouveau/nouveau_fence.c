@@ -192,7 +192,7 @@ _nouveau_fence_update(struct nouveau_screen *screen, bool flushed)
    }
 }
 
-#define NOUVEAU_FENCE_MAX_SPINS (1 << 31)
+#define NOUVEAU_FENCE_MAX_SPINS (1u << 31)
 
 static bool
 _nouveau_fence_signalled(struct nouveau_fence *fence)

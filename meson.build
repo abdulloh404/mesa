@@ -1433,6 +1433,7 @@ else
     '-Qunused-arguments',
     '-fno-common',
     '-Wno-unknown-pragmas',
+    '-Wshift-overflow=2',
     # Clang
     '-Wno-microsoft-enum-value',
     '-Wno-unused-function',
@@ -1454,6 +1455,7 @@ else
     # For now we disable this optimization.
     '-flifetime-dse=1',
     '-Wno-unknown-pragmas',
+    '-Wshift-overflow=2',
     # Clang
     '-Wno-microsoft-enum-value',
   ]

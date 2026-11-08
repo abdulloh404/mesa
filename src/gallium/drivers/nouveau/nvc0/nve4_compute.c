@@ -76,9 +76,9 @@ nve4_screen_compute_setup(struct nvc0_screen *screen,
     */
    if (obj_class < GV100_COMPUTE_CLASS) {
       BEGIN_NVC0(push, NVE4_CP(LOCAL_BASE), 1);
-      PUSH_DATA (push, 0xff << 24);
+      PUSH_DATA (push, 0xffu << 24);
       BEGIN_NVC0(push, NVE4_CP(SHARED_BASE), 1);
-      PUSH_DATA (push, 0xfe << 24);
+      PUSH_DATA (push, 0xfeu << 24);
 
       BEGIN_NVC0(push, NVE4_CP(CODE_ADDRESS_HIGH), 2);
       PUSH_DATAh(push, screen->text->offset);

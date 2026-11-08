@@ -49,7 +49,7 @@ nvc0_screen_compute_setup(struct nvc0_screen *screen,
    PUSH_DATA (push, 0);
    BEGIN_NIC0(push, NVC0_CP(GLOBAL_BASE), 0x100);
    for (i = 0; i <= 0xff; i++)
-      PUSH_DATA (push, (0xc << 28) | (i << 16) | i);
+      PUSH_DATA (push, (0xcu << 28) | (i << 16) | i);
    BEGIN_NVC0(push, SUBC_CP(0x02c4), 1);
    PUSH_DATA (push, 1);
 
@@ -63,13 +63,13 @@ nvc0_screen_compute_setup(struct nvc0_screen *screen,
    BEGIN_NVC0(push, NVC0_CP(WARP_TEMP_ALLOC), 1);
    PUSH_DATA (push, 0);
    BEGIN_NVC0(push, NVC0_CP(LOCAL_BASE), 1);
-   PUSH_DATA (push, 0xff << 24);
+   PUSH_DATA (push, 0xffu << 24);
 
    /* shared memory setup */
    BEGIN_NVC0(push, NVC0_CP(CACHE_SPLIT), 1);
    PUSH_DATA (push, NVC0_COMPUTE_CACHE_SPLIT_48K_SHARED_16K_L1);
    BEGIN_NVC0(push, NVC0_CP(SHARED_BASE), 1);
-   PUSH_DATA (push, 0xfe << 24);
+   PUSH_DATA (push, 0xfeu << 24);
    BEGIN_NVC0(push, NVC0_CP(SHARED_SIZE), 1);
    PUSH_DATA (push, 0);
 
