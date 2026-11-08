@@ -4,9 +4,30 @@
  * SPDX-License-Identifier: MIT
  */
 #include "gamma_replayer.h"
+#include "radv/gamma_stats_radv.h"
+#include "shaders/gamma_shader_interface.h"
+#include "util/u_math.h"
 #include "vulkan/vulkan_core.h"
 
-#include "radv/gamma_stats_radv.h"
+static const uint32_t rgen_spirv[] = {
+#include "shaders/trace_rays_rgen.spv.h"
+};
+
+static const uint32_t ahit_spirv[] = {
+#include "shaders/trace_rays_rahit.spv.h"
+};
+
+static const uint32_t isec_spirv[] = {
+#include "shaders/trace_rays_rint.spv.h"
+};
+
+static const uint32_t chit_spirv[] = {
+#include "shaders/trace_rays_rchit.spv.h"
+};
+
+static const uint32_t miss_spirv[] = {
+#include "shaders/trace_rays_rmiss.spv.h"
+};
 
 #include <cinttypes>
 
@@ -170,6 +191,67 @@ gamma_acceleration_structure_build::load(char *chunk_data, uint32_t chunk_size)
    }
 }
 
+gamma_trace_rays::gamma_trace_rays(gamma_replayer *replayer): replayer(replayer)
+{
+}
+
+void
+gamma_trace_rays::load(const char *chunk_data, uint32_t chunk_size)
+{
+   memcpy(&info_header, chunk_data, sizeof(info_header));
+   chunk_data += sizeof(info_header);
+
+   base_indices = gamma_create_backed_buffer(
+      replayer, info_header.invocation_count * 2 * sizeof(uint32_t), gamma_memory_type_device_local,
+      VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false);
+   uint32_t *base_indices_upload = (uint32_t *)replayer->upload_memory(base_indices);
+
+   const char *data = chunk_data;
+   uint32_t base_index = 0;
+   for (uint32_t i = 0; i < info_header.invocation_count; i++) {
+      const gamma_trace_rays_invocation_info_header *invocartion_info =
+         (const gamma_trace_rays_invocation_info_header *)data;
+
+      base_indices_upload[i * 2 + 0] = base_index;
+      base_indices_upload[i * 2 + 1] = invocartion_info->ray_count;
+
+      base_index += invocartion_info->ray_count;
+      data +=
+         sizeof(gamma_trace_rays_invocation_info_header) + invocartion_info->ray_count * sizeof(gamma_trace_ray_info);
+   }
+
+   trace_ray_infos = gamma_create_backed_buffer(
+      replayer, base_index * sizeof(gamma_trace_ray_shader_info), gamma_memory_type_device_local,
+      VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false);
+   gamma_trace_ray_shader_info *trace_ray_infos_upload =
+      (gamma_trace_ray_shader_info *)replayer->upload_memory(trace_ray_infos);
+
+   data = chunk_data;
+   base_index = 0;
+   for (uint32_t i = 0; i < info_header.invocation_count; i++) {
+      const gamma_trace_rays_invocation_info_header *invocartion_info =
+         (const gamma_trace_rays_invocation_info_header *)data;
+      data += sizeof(gamma_trace_rays_invocation_info_header);
+      for (uint32_t j = 0; j < invocartion_info->ray_count; j++) {
+         const gamma_trace_ray_info *trace_ray_info = (const gamma_trace_ray_info *)data;
+         data += sizeof(gamma_trace_ray_info);
+
+         trace_ray_infos_upload[base_index].accel_struct =
+            replayer->builds[trace_ray_info->accel_struct]->as_storage->address;
+         trace_ray_infos_upload[base_index].origin = {trace_ray_info->origin[0], trace_ray_info->origin[1],
+                                                      trace_ray_info->origin[2]};
+         trace_ray_infos_upload[base_index].tmin = trace_ray_info->tmin;
+         trace_ray_infos_upload[base_index].direction = {trace_ray_info->direction[0], trace_ray_info->direction[1],
+                                                         trace_ray_info->direction[2]};
+         trace_ray_infos_upload[base_index].tmax = trace_ray_info->tmax;
+         trace_ray_infos_upload[base_index].flags_cull_mask = trace_ray_info->flags | (trace_ray_info->cull_mask << 16);
+         trace_ray_infos_upload[base_index].t = trace_ray_info->t;
+
+         base_index++;
+      }
+   }
+}
+
 void
 gamma_replayer::print_results(const char *dst_name, FILE *dst)
 {
@@ -195,8 +277,13 @@ gamma_replayer::print_results(const char *dst_name, FILE *dst)
 static bool
 replay_pdev_supported(VkInstance instance, VkPhysicalDevice pdev)
 {
+   VkPhysicalDeviceRayTracingPipelineFeaturesKHR ray_tracing_pipeline_features = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR,
+   };
+
    VkPhysicalDeviceAccelerationStructureFeaturesKHR as_features = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR,
+      .pNext = &ray_tracing_pipeline_features,
    };
 
    VkPhysicalDeviceVulkan12Features features12 = {
@@ -210,7 +297,8 @@ replay_pdev_supported(VkInstance instance, VkPhysicalDevice pdev)
    };
    vkGetPhysicalDeviceFeatures2(pdev, &features2);
 
-   if (!as_features.accelerationStructure || !features12.hostQueryReset)
+   if (!as_features.accelerationStructure || !features12.hostQueryReset || !features12.scalarBlockLayout ||
+       !features2.features.shaderInt64 || !ray_tracing_pipeline_features.rayTracingPipeline)
       return false;
    return true;
 }
@@ -221,29 +309,49 @@ gamma_replayer_init(gamma_replayer *replayer)
    const char *device_exts[] = {
       VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
       VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
+      VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,
+   };
+
+   VkPhysicalDeviceRayTracingPipelineFeaturesKHR ray_tracing_pipeline_features = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR,
+      .rayTracingPipeline = true,
    };
 
    VkPhysicalDeviceAccelerationStructureFeaturesKHR accel_struct_features = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR,
-      .pNext = NULL,
+      .pNext = &ray_tracing_pipeline_features,
       .accelerationStructure = true,
    };
 
    VkPhysicalDeviceVulkan12Features vk12Features = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
       .pNext = &accel_struct_features,
+      .scalarBlockLayout = true,
       .hostQueryReset = true,
       .bufferDeviceAddress = true,
    };
 
+   VkPhysicalDeviceFeatures2 features2 = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+      .pNext = &vk12Features,
+      .features =
+         {
+            .shaderInt64 = true,
+         },
+   };
+
    if (gamma_device_init(replayer, replay_pdev_supported, 0, nullptr, ARRAY_SIZE(device_exts), device_exts, nullptr,
-                         &vk12Features)) {
+                         &features2)) {
       fprintf(stderr, "gamma: Failed to initialize base Vulkan structures\n");
       return 1;
    }
 
+   VkPhysicalDeviceRayTracingPipelinePropertiesKHR ray_tracing_pipeline_properties = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR,
+   };
    VkPhysicalDeviceVulkan12Properties vulkan12_properties = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES,
+      .pNext = &ray_tracing_pipeline_properties,
    };
    VkPhysicalDeviceProperties2 properties2 = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
@@ -266,6 +374,13 @@ gamma_replayer_init(gamma_replayer *replayer)
    };
    gamma_check_vk_result(vkAllocateCommandBuffers(replayer->device, &cmdbuf_alloc_info, &replayer->command_buffer));
 
+   PFN_vkCreateRayTracingPipelinesKHR vkCreateRayTracingPipelinesKHR =
+      (PFN_vkCreateRayTracingPipelinesKHR)vkGetDeviceProcAddr(replayer->device, "vkCreateRayTracingPipelinesKHR");
+   PFN_vkGetRayTracingShaderGroupHandlesKHR vkGetRayTracingShaderGroupHandlesKHR =
+      (PFN_vkGetRayTracingShaderGroupHandlesKHR)vkGetDeviceProcAddr(replayer->device,
+                                                                    "vkGetRayTracingShaderGroupHandlesKHR");
+   replayer->vkCmdTraceRaysKHR = (PFN_vkCmdTraceRaysKHR)vkGetDeviceProcAddr(replayer->device, "vkCmdTraceRaysKHR");
+
    replayer->vkCreateAccelerationStructureKHR =
       (PFN_vkCreateAccelerationStructureKHR)vkGetDeviceProcAddr(replayer->device, "vkCreateAccelerationStructureKHR");
    replayer->vkDestroyAccelerationStructureKHR =
@@ -277,6 +392,203 @@ gamma_replayer_init(gamma_replayer *replayer)
    replayer->vkCmdWriteAccelerationStructuresPropertiesKHR =
       (PFN_vkCmdWriteAccelerationStructuresPropertiesKHR)vkGetDeviceProcAddr(
          replayer->device, "vkCmdWriteAccelerationStructuresPropertiesKHR");
+
+   VkPushConstantRange push_constant_range = {
+      .stageFlags = VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_ANY_HIT_BIT_KHR |
+                    VK_SHADER_STAGE_INTERSECTION_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR |
+                    VK_SHADER_STAGE_MISS_BIT_KHR,
+      .size = sizeof(gamma_trace_rays_push_constants),
+   };
+
+   VkPipelineLayoutCreateInfo layout_create_info = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+      .pushConstantRangeCount = 1,
+      .pPushConstantRanges = &push_constant_range,
+   };
+   gamma_check_vk_result(
+      vkCreatePipelineLayout(replayer->device, &layout_create_info, nullptr, &replayer->pipeline_layout));
+
+   VkShaderModule rgen_module, ahit_module, isec_module, chit_module, miss_module;
+
+   VkShaderModuleCreateInfo rgen_module_create_info = {
+      .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+      .codeSize = sizeof(rgen_spirv),
+      .pCode = rgen_spirv,
+   };
+   gamma_check_vk_result(vkCreateShaderModule(replayer->device, &rgen_module_create_info, nullptr, &rgen_module));
+
+   VkShaderModuleCreateInfo ahit_create_info = {
+      .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+      .codeSize = sizeof(ahit_spirv),
+      .pCode = ahit_spirv,
+   };
+   gamma_check_vk_result(vkCreateShaderModule(replayer->device, &ahit_create_info, nullptr, &ahit_module));
+
+   VkShaderModuleCreateInfo isec_create_info = {
+      .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+      .codeSize = sizeof(isec_spirv),
+      .pCode = isec_spirv,
+   };
+   gamma_check_vk_result(vkCreateShaderModule(replayer->device, &isec_create_info, nullptr, &isec_module));
+
+   VkShaderModuleCreateInfo chit_create_info = {
+      .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+      .codeSize = sizeof(chit_spirv),
+      .pCode = chit_spirv,
+   };
+   gamma_check_vk_result(vkCreateShaderModule(replayer->device, &chit_create_info, nullptr, &chit_module));
+
+   VkShaderModuleCreateInfo miss_create_info = {
+      .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+      .codeSize = sizeof(miss_spirv),
+      .pCode = miss_spirv,
+   };
+   gamma_check_vk_result(vkCreateShaderModule(replayer->device, &miss_create_info, nullptr, &miss_module));
+
+   VkPipelineShaderStageCreateInfo stage_create_infos[] = {
+      {
+         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage = VK_SHADER_STAGE_RAYGEN_BIT_KHR,
+         .module = rgen_module,
+         .pName = "main",
+      },
+      {
+         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage = VK_SHADER_STAGE_ANY_HIT_BIT_KHR,
+         .module = ahit_module,
+         .pName = "main",
+      },
+      {
+         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage = VK_SHADER_STAGE_INTERSECTION_BIT_KHR,
+         .module = isec_module,
+         .pName = "main",
+      },
+      {
+         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage = VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR,
+         .module = chit_module,
+         .pName = "main",
+      },
+      {
+         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage = VK_SHADER_STAGE_MISS_BIT_KHR,
+         .module = miss_module,
+         .pName = "main",
+      },
+   };
+
+   VkRayTracingShaderGroupCreateInfoKHR group_create_infos[] = {
+      {
+         .sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR,
+         .type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR,
+         .generalShader = 0, /* rgen */
+         .closestHitShader = VK_SHADER_UNUSED_KHR,
+         .anyHitShader = VK_SHADER_UNUSED_KHR,
+         .intersectionShader = VK_SHADER_UNUSED_KHR,
+      },
+      {
+         .sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR,
+         .type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR,
+         .generalShader = 4, /* miss */
+         .closestHitShader = VK_SHADER_UNUSED_KHR,
+         .anyHitShader = VK_SHADER_UNUSED_KHR,
+         .intersectionShader = VK_SHADER_UNUSED_KHR,
+      },
+      {
+         .sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR,
+         .type = VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR,
+         .generalShader = VK_SHADER_UNUSED_KHR,
+         .closestHitShader = 3,
+         .anyHitShader = 1,
+         .intersectionShader = VK_SHADER_UNUSED_KHR,
+      },
+      {
+         .sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR,
+         .type = VK_RAY_TRACING_SHADER_GROUP_TYPE_PROCEDURAL_HIT_GROUP_KHR,
+         .generalShader = VK_SHADER_UNUSED_KHR,
+         .closestHitShader = 3,
+         .anyHitShader = VK_SHADER_UNUSED_KHR,
+         .intersectionShader = 2,
+      },
+   };
+
+   VkRayTracingPipelineCreateInfoKHR pipeline_create_info = {
+      .sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR,
+      .stageCount = ARRAY_SIZE(stage_create_infos),
+      .pStages = stage_create_infos,
+      .groupCount = ARRAY_SIZE(group_create_infos),
+      .pGroups = group_create_infos,
+      .maxPipelineRayRecursionDepth = 1,
+      .layout = replayer->pipeline_layout,
+   };
+
+   gamma_check_vk_result(vkCreateRayTracingPipelinesKHR(replayer->device, VK_NULL_HANDLE, VK_NULL_HANDLE, 1,
+                                                        &pipeline_create_info, nullptr, &replayer->pipeline));
+
+   uint32_t shader_group_stride = align(ray_tracing_pipeline_properties.shaderGroupHandleSize,
+                                        ray_tracing_pipeline_properties.shaderGroupHandleAlignment);
+   uint32_t sbt_size = 0;
+   /* rgen SBT */
+   sbt_size += shader_group_stride;
+   sbt_size = align(sbt_size, ray_tracing_pipeline_properties.shaderGroupBaseAlignment);
+   /* miss SBT */
+   uint32_t miss_sbt_offset = sbt_size;
+   sbt_size += shader_group_stride;
+   sbt_size = align(sbt_size, ray_tracing_pipeline_properties.shaderGroupBaseAlignment);
+   /* hit SBT */
+   uint32_t hit_sbt_offset = sbt_size;
+   sbt_size += shader_group_stride * 2;
+
+   void *shader_group_handles =
+      malloc(ARRAY_SIZE(group_create_infos) * ray_tracing_pipeline_properties.shaderGroupHandleSize);
+
+   gamma_check_vk_result(vkGetRayTracingShaderGroupHandlesKHR(
+      replayer->device, replayer->pipeline, 0, ARRAY_SIZE(group_create_infos),
+      ARRAY_SIZE(group_create_infos) * ray_tracing_pipeline_properties.shaderGroupHandleSize, shader_group_handles));
+
+   replayer->sbt =
+      gamma_create_backed_buffer(replayer, sbt_size, gamma_memory_type_device_local,
+                                 VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+                                    VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR,
+                                 false);
+
+   char *sbt_map = (char *)replayer->upload_memory(replayer->sbt);
+
+   char *dst_sbt = sbt_map;
+   char *src_sbt = (char *)shader_group_handles;
+
+   /* copy rgen SBT */
+   memcpy(dst_sbt, src_sbt, ray_tracing_pipeline_properties.shaderGroupHandleSize);
+   src_sbt += ray_tracing_pipeline_properties.shaderGroupHandleSize;
+
+   /* copy miss SBT */
+   dst_sbt = sbt_map + miss_sbt_offset;
+   memcpy(dst_sbt, src_sbt, ray_tracing_pipeline_properties.shaderGroupHandleSize);
+   src_sbt += ray_tracing_pipeline_properties.shaderGroupHandleSize;
+
+   /* copy hit SBT */
+   dst_sbt = sbt_map + hit_sbt_offset;
+   memcpy(dst_sbt, src_sbt, ray_tracing_pipeline_properties.shaderGroupHandleSize);
+   src_sbt += ray_tracing_pipeline_properties.shaderGroupHandleSize;
+   dst_sbt += shader_group_stride;
+   memcpy(dst_sbt, src_sbt, ray_tracing_pipeline_properties.shaderGroupHandleSize);
+
+   replayer->rgen_sbt = {
+      .deviceAddress = replayer->sbt->address,
+      .stride = ray_tracing_pipeline_properties.shaderGroupHandleSize,
+      .size = ray_tracing_pipeline_properties.shaderGroupHandleSize,
+   };
+   replayer->miss_sbt = {
+      .deviceAddress = replayer->sbt->address + miss_sbt_offset,
+      .stride = shader_group_stride,
+      .size = ray_tracing_pipeline_properties.shaderGroupHandleSize,
+   };
+   replayer->hit_sbt = {
+      .deviceAddress = replayer->sbt->address + hit_sbt_offset,
+      .stride = shader_group_stride,
+      .size = shader_group_stride + ray_tracing_pipeline_properties.shaderGroupHandleSize,
+   };
 
    return 0;
 }
@@ -311,6 +623,13 @@ gamma_replayer::load(FILE *file)
          build->load(chunk_data, chunk_header.size);
          free(chunk_data);
          builds.push_back(std::move(build));
+      } else if (chunk_header.type == gamma_chunk_type_trace_rays_info) {
+         std::unique_ptr<gamma_trace_rays> trace = std::make_unique<gamma_trace_rays>(this);
+         char *chunk_data = (char *)malloc(chunk_header.size);
+         fread(chunk_data, 1, chunk_header.size, file);
+         trace->load(chunk_data, chunk_header.size);
+         free(chunk_data);
+         traces.push_back(std::move(trace));
       } else {
          fprintf(stderr, "gamma: Invalid gamma_chunk_type\n");
          return;
@@ -498,6 +817,45 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
 
       std::shared_ptr<gamma_backed_buffer> accel_struct_download = nullptr;
       if (has_driver_stats) {
+         if (!replayer->traces.empty()) {
+            std::shared_ptr<gamma_backed_buffer> hashes = gamma_create_backed_buffer(
+               replayer, replayer->traces.size() * sizeof(uint32_t), gamma_memory_type_host_visible_cached,
+               VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, true);
+
+            gamma_check_vk_result(vkResetCommandPool(replayer->device, replayer->command_pool, 0));
+            gamma_check_vk_result(vkBeginCommandBuffer(replayer->command_buffer, &begin_info));
+
+            VkMemoryBarrier barrier = {
+               .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+               .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+               .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+            };
+            vkCmdPipelineBarrier(replayer->command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+
+            vkCmdBindPipeline(replayer->command_buffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, replayer->pipeline);
+            for (uint32_t i = 0; i < replayer->traces.size(); i++) {
+               gamma_trace_rays_push_constants consts = {
+                  .base_indices = replayer->traces[i]->base_indices->address,
+                  .trace_infos = replayer->traces[i]->trace_ray_infos->address,
+                  .hash_addr = hashes->address + i * sizeof(uint32_t),
+               };
+               vkCmdPushConstants(replayer->command_buffer, replayer->pipeline_layout,
+                                  VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_ANY_HIT_BIT_KHR |
+                                     VK_SHADER_STAGE_INTERSECTION_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR |
+                                     VK_SHADER_STAGE_MISS_BIT_KHR,
+                                  0, sizeof(consts), &consts);
+
+               replayer->vkCmdTraceRaysKHR(replayer->command_buffer, &replayer->rgen_sbt, &replayer->miss_sbt,
+                                           &replayer->hit_sbt, &replayer->hit_sbt,
+                                           replayer->traces[i]->info_header.invocation_count, 1, 1);
+            }
+
+            gamma_check_vk_result(vkEndCommandBuffer(replayer->command_buffer));
+            gamma_check_vk_result(vkQueueSubmit(replayer->queue, 1, &submitInfo, VK_NULL_HANDLE));
+            gamma_check_vk_result(vkDeviceWaitIdle(replayer->device));
+         }
+
          uint64_t max_size = 1;
          for (uint64_t size : sizes)
             max_size = MAX2(max_size, size);

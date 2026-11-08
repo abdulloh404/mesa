@@ -120,6 +120,9 @@ struct gamma_file_view_radv : public gamma_file_view {
 
    virtual void run() override;
 
+   virtual uint32_t get_additional_build_info_chunk_count() override;
+   virtual void write_additional_build_info_chunks(FILE *out) override;
+
    /* bvh4 */
    void bvh4_traverse(gamma_acceleration_structure_radv *acceleration_structure, gamma_ray ray, uint32_t id,
                       float *tmax, const std::unordered_set<uint32_t> &path, bool select);

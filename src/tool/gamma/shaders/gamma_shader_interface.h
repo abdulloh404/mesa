@@ -32,10 +32,48 @@ struct gamma_push_constants {
 
 #define GAMMA_RENDERER_FLAG_COLOR_MASK ((1u << GAMMA_RENDERER_COLOR_BIT_COUNT) - 1)
 
+struct gamma_trace_ray_shader_info {
+   uint64_t accel_struct;
+   vec3 origin;
+   float tmin;
+   vec3 direction;
+   float tmax;
+   uint32_t flags_cull_mask;
+   float t;
+   /* 8-byte alignment */
+};
+
+struct gamma_trace_rays_push_constants {
+   uint64_t base_indices;
+   uint64_t trace_infos;
+   uint64_t hash_addr;
+};
+
 #ifdef VULKAN
+#ifdef GAMMA_USA_BDA
+
+#define TYPE(type, align)                                                                                              \
+   layout(buffer_reference, buffer_reference_align = align, scalar) buffer type##_ref                                  \
+   {                                                                                                                   \
+      type value;                                                                                                      \
+   };
+
+#define REF(type)  type##_ref
+#define DEREF(var) var.value
+
+#define SIZEOF(type) uint32_t(uint64_t(REF(type)(uint64_t(0)) + 1))
+
+#define INDEX(type, ptr, index) REF(type)(uint64_t(ptr) + (index) * SIZEOF(type))
+
+TYPE(uint32_t, 4)
+TYPE(gamma_trace_ray_shader_info, 8)
+
+#endif
 #else
+
 #undef mat4
 #undef vec3
+
 #endif
 
 #endif

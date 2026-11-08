@@ -543,7 +543,8 @@ gamma_export_file_cb(void *userdata, const char *const *filelist, int filter)
    struct gamma_header file_header = {
       .version = 0,
       .driver = gamma_driver_radv,
-      .chunk_count = app->selected_file->acceleration_structures.size(),
+      .chunk_count = app->selected_file->acceleration_structures.size() +
+                     app->selected_file->get_additional_build_info_chunk_count(),
    };
    fwrite(&file_header, 1, sizeof(file_header), dst_file);
 
@@ -578,6 +579,9 @@ gamma_export_file_cb(void *userdata, const char *const *filelist, int filter)
 
    fwrite(build_info_data, 1, build_info_size, dst_file);
    free(build_info_data);
+
+   app->selected_file->write_additional_build_info_chunks(dst_file);
+
    fclose(dst_file);
 }
 

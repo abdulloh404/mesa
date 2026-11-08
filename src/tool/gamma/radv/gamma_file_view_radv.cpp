@@ -16,6 +16,7 @@
 #include <memory>
 #include <stdint.h>
 #include <vector>
+#include <unordered_map>
 
 #include "imgui_internal.h"
 
@@ -977,6 +978,118 @@ gamma_file_view_radv::run()
    ImGui::End();
 
    end();
+}
+
+uint32_t
+gamma_file_view_radv::get_additional_build_info_chunk_count()
+{
+   return dispatch_count;
+}
+
+void
+gamma_file_view_radv::write_additional_build_info_chunks(FILE *out)
+{
+   std::unordered_map<uint64_t, uint32_t> addr_to_id;
+
+   for (uint32_t dispatch_index = 0; dispatch_index < dispatch_count; dispatch_index++) {
+      std::shared_ptr<gamma_dispatch_view> dispatch = dispatch_views[dispatch_index];
+
+      uint32_t trace_ray_count = 0;
+      for (const gamma_invocation_data &invocation : dispatch->invocations) {
+         for (uint32_t i = 0; i < invocation.offset_count; i++) {
+            const radv_packed_token_header *header =
+               (const radv_packed_token_header *)(history_data + invocation.offsets[i]);
+            if (header->token_type == radv_packed_token_trace_ray)
+               trace_ray_count++;
+         }
+      }
+
+      gamma_chunk_header chunk_header = {
+         .type = gamma_chunk_type_trace_rays_info,
+         .size = sizeof(gamma_trace_rays_info_header) +
+                 dispatch->invocations.size() * sizeof(gamma_trace_rays_invocation_info_header) +
+                 trace_ray_count * sizeof(gamma_trace_ray_info),
+      };
+      fwrite(&chunk_header, sizeof(chunk_header), 1, out);
+
+      uint8_t *data = (uint8_t *)malloc(chunk_header.size);
+      uint8_t *dst = data;
+#define GAMMA_APPEND(dst, src)                                                                                         \
+   do {                                                                                                                \
+      memcpy(dst, &src, sizeof(src));                                                                                  \
+      dst += sizeof(src);                                                                                              \
+   } while (false)
+
+      gamma_trace_rays_info_header trace_rays_info_header = {
+         .invocation_count = dispatch->invocation_count,
+      };
+      GAMMA_APPEND(dst, trace_rays_info_header);
+
+      for (uint32_t invocation_index = 0; invocation_index < dispatch->invocations.size(); invocation_index++) {
+         const gamma_invocation_data &invocation = dispatch->invocations[invocation_index];
+         trace_ray_count = 0;
+         for (uint32_t i = 0; i < invocation.offset_count; i++) {
+            const radv_packed_token_header *header =
+               (const radv_packed_token_header *)(history_data + invocation.offsets[i]);
+            if (header->token_type == radv_packed_token_trace_ray)
+               trace_ray_count++;
+         }
+
+         gamma_trace_rays_invocation_info_header trace_rays_invocation_info_header = {
+            .ray_count = trace_ray_count,
+         };
+         GAMMA_APPEND(dst, trace_rays_invocation_info_header);
+
+         radv_packed_trace_ray_token trace_ray;
+         for (uint32_t i = 0; i < invocation.offset_count; i++) {
+            const radv_packed_token_header *header =
+               (const radv_packed_token_header *)(history_data + invocation.offsets[i]);
+            if (header->token_type == radv_packed_token_trace_ray) {
+               radv_ray_history_token_get_data(
+                  header, radv_ray_history_token_get_invocation(&ray_history_parser, header, invocation_index),
+                  &trace_ray);
+               continue;
+            }
+
+            if (header->token_type != radv_packed_token_trace_ray_hit_gamma &&
+                header->token_type != radv_packed_token_trace_ray_miss_gamma)
+               continue;
+
+            radv_packed_trace_ray_end_gamma_token end;
+            radv_ray_history_token_get_data(
+               header, radv_ray_history_token_get_invocation(&ray_history_parser, header, invocation_index), &end);
+
+            uint64_t accel_struct_addr = radv_packed_trace_ray_token_get_accel_struct_addr(&trace_ray);
+            auto id = addr_to_id.find(accel_struct_addr);
+            if (id == addr_to_id.end()) {
+               addr_to_id[accel_struct_addr] = this->addr_to_id(accel_struct_addr);
+               id = addr_to_id.find(accel_struct_addr);
+            }
+
+            gamma_trace_ray_info trace_ray_info = {
+               .accel_struct = id->second,
+               .origin = {trace_ray.origin[0], trace_ray.origin[1], trace_ray.origin[2]},
+               .tmin = trace_ray.tmin,
+               .direction = {trace_ray.direction[0], trace_ray.direction[1], trace_ray.direction[2]},
+               .tmax = trace_ray.tmax,
+               .flags = trace_ray.flags,
+               .cull_mask = trace_ray.cull_mask,
+               .t = trace_ray.tmax,
+            };
+
+            if (header->token_type == radv_packed_token_trace_ray_hit_gamma)
+               trace_ray_info.t = end.t;
+
+            GAMMA_APPEND(dst, trace_ray_info);
+         };
+      }
+
+      assert(dst == data + chunk_header.size);
+      fwrite(data, chunk_header.size, 1, out);
+      free(data);
+   }
+
+#undef GAMMA_APPEND
 }
 
 std::unique_ptr<gamma_file_view>
