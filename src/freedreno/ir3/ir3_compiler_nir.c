@@ -3279,6 +3279,11 @@ emit_intrinsic(struct ir3_context *ctx, nir_intrinsic_instr *intr)
       struct ir3_instruction *invocation = ir3_get_src(ctx, nir_invocation)[0];
 
       if (!nir_src_is_const(*nir_invocation)) {
+         /* movs hangs the GPU when the lanes' a0.x values differ */
+         if (nir_src_is_divergent(nir_invocation)) {
+            invocation = ir3_READ_FIRST_MACRO(b, invocation, 0);
+            invocation->dsts[0]->flags |= IR3_REG_SHARED;
+         }
          invocation = ir3_get_addr0(ctx, invocation, 1);
       }
 
