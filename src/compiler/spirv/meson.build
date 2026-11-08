@@ -108,6 +108,7 @@ if with_tests and not with_nir_headers_only
         'tests/control_flow_tests.cpp',
         'tests/non_semantic.cpp',
         'tests/workarounds.cpp',
+        'tests/image_query.cpp',
       ),
       c_args : [c_msvc_compat_args, no_override_init_args],
       gnu_symbol_visibility : 'hidden',
