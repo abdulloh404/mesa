@@ -51,8 +51,9 @@ struct minmax_cache_entry {
 
 
 static uint32_t
-vbo_minmax_cache_hash(const struct minmax_cache_key *key)
+vbo_minmax_cache_hash(const void *key_void_ptr)
 {
+   const struct minmax_cache_key *key = (const struct minmax_cache_key *)key_void_ptr;
    return _mesa_hash_data(key, sizeof(*key));
 }
 

@@ -193,8 +193,9 @@ one_time_fini(void)
  */
 
 static void
-one_time_init(const char *extensions_override)
+one_time_init(const void *extensions_override_void_ptr)
 {
+   const char *extensions_override = (const char *)extensions_override_void_ptr;
    GLuint i;
 
    STATIC_ASSERT(sizeof(GLbyte) == 1);

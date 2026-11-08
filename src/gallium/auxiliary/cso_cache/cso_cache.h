@@ -171,7 +171,7 @@ void
 cso_set_maximum_cache_size(struct cso_cache *sc, int number);
 
 void
-cso_delete_state(struct pipe_context *pipe, void *state,
+cso_delete_state(void *pipe_void_ptr, void *state,
                  enum cso_cache_type type);
 
 

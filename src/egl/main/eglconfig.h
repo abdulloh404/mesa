@@ -191,7 +191,7 @@ extern EGLBoolean
 _eglValidateConfig(const _EGLConfig *conf, EGLBoolean for_matching);
 
 extern EGLBoolean
-_eglMatchConfig(const _EGLConfig *conf, const _EGLConfig *criteria);
+_eglMatchConfig(void *conf_void_ptr, void *criteria_void_ptr);
 
 extern EGLBoolean
 _eglParseConfigAttribList(_EGLConfig *conf, _EGLDisplay *disp,

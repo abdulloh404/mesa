@@ -38,9 +38,10 @@
 
 /* Default delete callback. It can also be used by custom callbacks. */
 void
-cso_delete_state(struct pipe_context *pipe, void *state,
+cso_delete_state(void *pipe_void_ptr, void *state,
                  enum cso_cache_type type)
 {
+   struct pipe_context *pipe = (struct pipe_context *)pipe_void_ptr;
    switch (type) {
    case CSO_BLEND:
       pipe->delete_blend_state(pipe, ((struct cso_blend*)state)->data);

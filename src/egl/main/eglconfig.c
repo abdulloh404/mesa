@@ -433,8 +433,10 @@ _eglValidateConfig(const _EGLConfig *conf, EGLBoolean for_matching)
  * EGL_MATCH_NATIVE_PIXMAP) are ignored.
  */
 EGLBoolean
-_eglMatchConfig(const _EGLConfig *conf, const _EGLConfig *criteria)
+_eglMatchConfig(void *conf_void_ptr, void *criteria_void_ptr)
 {
+   const _EGLConfig *conf = (const _EGLConfig *)conf_void_ptr;
+   const _EGLConfig *criteria = (const _EGLConfig *)criteria_void_ptr;
    EGLint attr, val, i;
    EGLBoolean matched = EGL_TRUE;
 
@@ -710,9 +712,7 @@ _eglSortConfigs(const _EGLConfig **configs, EGLint count,
  */
 static EGLBoolean
 _eglFilterConfigArray(_EGLArray *array, EGLConfig *configs, EGLint config_size,
-                      EGLint *num_configs,
-                      EGLBoolean (*match)(const _EGLConfig *,
-                                          const _EGLConfig *),
+                      EGLint *num_configs, _EGLArrayForEach match,
                       EGLint (*compare)(const _EGLConfig *, const _EGLConfig *,
                                         void *),
                       void *priv_data)
