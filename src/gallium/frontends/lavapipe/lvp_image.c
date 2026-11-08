@@ -24,6 +24,7 @@
 #include "lvp_private.h"
 #include "lp_texture_handle.h"
 #include "util/format/u_format.h"
+#include "util/u_math.h"
 #include "util/u_inlines.h"
 #include "util/u_surface.h"
 #include "pipe/p_state.h"
@@ -1317,5 +1318,63 @@ lvp_image_copy_depth_box(uint8_t *dst,
 
       dst += dst_slice_stride;
       src += src_slice_stride;
+   }
+}
+
+/* Copy only the depth or only the stencil aspect between two boxes of the
+ * same packed depth/stencil format, leaving the destination's other aspect
+ * untouched.
+ */
+void
+lvp_image_copy_depth_stencil_aspect_box(uint8_t *dst,
+                                        unsigned dst_stride, uint64_t dst_slice_stride,
+                                        const uint8_t *src,
+                                        unsigned src_stride, uint64_t src_slice_stride,
+                                        enum pipe_format format,
+                                        VkImageAspectFlags aspect,
+                                        unsigned width, unsigned height, unsigned depth)
+{
+   assert(aspect == VK_IMAGE_ASPECT_DEPTH_BIT ||
+          aspect == VK_IMAGE_ASPECT_STENCIL_BIT);
+
+   for (unsigned z = 0; z < depth; ++z) {
+      uint8_t *dst_row = dst + z * dst_slice_stride;
+      const uint8_t *src_row = src + z * src_slice_stride;
+
+      for (unsigned y = 0; y < height; ++y) {
+         switch (format) {
+         case PIPE_FORMAT_Z32_FLOAT_S8X24_UINT: {
+            /* Bytes 0-3 hold the float depth, bytes 4-7 the stencil (low byte). */
+            uint64_t *restrict d = (uint64_t *)dst_row;
+            const uint64_t *restrict s = (const uint64_t *)src_row;
+            uint64_t mask = aspect == VK_IMAGE_ASPECT_DEPTH_BIT ?
+                            0x00000000ffffffffull : 0xffffffff00000000ull;
+            for (unsigned x = 0; x < width; ++x) {
+               uint64_t dv = util_le64_to_cpu(d[x]);
+               uint64_t sv = util_le64_to_cpu(s[x]);
+               d[x] = util_cpu_to_le64((dv & ~mask) | (sv & mask));
+            }
+            break;
+         }
+         case PIPE_FORMAT_Z24_UNORM_S8_UINT: {
+            /* Depth in the low 24 bits, stencil in the top 8. */
+            uint32_t *restrict d = (uint32_t *)dst_row;
+            const uint32_t *restrict s = (const uint32_t *)src_row;
+            uint32_t mask = aspect == VK_IMAGE_ASPECT_DEPTH_BIT ?
+                            0x00ffffff : 0xff000000;
+            for (unsigned x = 0; x < width; ++x) {
+               uint32_t dv = util_le32_to_cpu(d[x]);
+               uint32_t sv = util_le32_to_cpu(s[x]);
+               d[x] = util_cpu_to_le32((dv & ~mask) | (sv & mask));
+            }
+            break;
+         }
+         default:
+            UNREACHABLE("unsupported depth/stencil format");
+         }
+
+         dst_row += dst_stride;
+         src_row += src_stride;
+      }
    }
 }

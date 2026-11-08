@@ -2820,10 +2820,48 @@ static void handle_copy_image(struct vk_cmd_queue_entry *cmd,
                       region->dstSubresource.baseArrayLayer;
       enum pipe_format src_format = src_image->planes[src_plane].bo->format,
                        dst_format = dst_image->planes[dst_plane].bo->format;
-      /* special-casing for maintenance8 zs<->color copies */
-      if (util_format_is_depth_or_stencil(src_format) !=
-          util_format_is_depth_or_stencil(dst_format) &&
-          util_format_get_blocksize(src_format) != util_format_get_blocksize(dst_format)) {
+      /* copy only the requested aspect's bits so the destination's other aspect is kept.*/
+      if (util_format_is_depth_and_stencil(src_format) &&
+          src_format == dst_format &&
+          (src_aspects == VK_IMAGE_ASPECT_DEPTH_BIT ||
+           src_aspects == VK_IMAGE_ASPECT_STENCIL_BIT)) {
+    
+         struct pipe_box dst_map_box = dst_box;
+         dst_map_box.z = dstz;
+         dst_map_box.depth = src_box.depth;
+         unsigned samples = util_res_sample_count(src_image->planes[src_plane].bo);
+         for (unsigned s = 0; s < samples; s++) {
+            struct pipe_transfer *src_t, *dst_t;
+            void *src_data, *dst_data;
+            src_data = llvmpipe_transfer_map_ms(state->drv_pctx,
+                                                src_image->planes[src_plane].bo,
+                                                region->srcSubresource.mipLevel,
+                                                PIPE_MAP_READ, s,
+                                                &src_box,
+                                                &src_t);
+            dst_data = llvmpipe_transfer_map_ms(state->drv_pctx,
+                                                dst_image->planes[dst_plane].bo,
+                                                region->dstSubresource.mipLevel,
+                                                /* keep the other aspect */
+                                                PIPE_MAP_READ | PIPE_MAP_WRITE, s,
+                                                &dst_map_box,
+                                                &dst_t);
+            lvp_image_copy_depth_stencil_aspect_box(dst_data,
+                                                    dst_t->stride, dst_t->layer_stride,
+                                                    src_data,
+                                                    src_t->stride, src_t->layer_stride,
+                                                    src_format,
+                                                    src_aspects,
+                                                    region->extent.width,
+                                                    region->extent.height,
+                                                    src_box.depth);
+            state->drv_pctx->texture_unmap(state->drv_pctx, src_t);
+            state->drv_pctx->texture_unmap(state->drv_pctx, dst_t);
+         }
+      } else if (util_format_is_depth_or_stencil(src_format) !=
+                 util_format_is_depth_or_stencil(dst_format) &&
+                 util_format_get_blocksize(src_format) != util_format_get_blocksize(dst_format)) {
+         /* special-casing for maintenance8 zs<->color copies */
          if (util_format_is_depth_or_stencil(src_image->planes[src_plane].bo->format))
             dst_format = find_depth_format(src_image->vk.format, region->srcSubresource.aspectMask);
          else

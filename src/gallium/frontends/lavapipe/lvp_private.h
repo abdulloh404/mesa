@@ -968,6 +968,15 @@ lvp_image_copy_depth_box(uint8_t *dst,
                unsigned src_x, unsigned src_y, unsigned src_z);
 
 void
+lvp_image_copy_depth_stencil_aspect_box(uint8_t *dst,
+                                        unsigned dst_stride, uint64_t dst_slice_stride,
+                                        const uint8_t *src,
+                                        unsigned src_stride, uint64_t src_slice_stride,
+                                        enum pipe_format format,
+                                        VkImageAspectFlags aspect,
+                                        unsigned width, unsigned height, unsigned depth);
+
+void
 lvp_unpack_texcompress(uint8_t *dst_row,
                        unsigned dst_stride,
                        const uint8_t *src_row,
