@@ -62,7 +62,18 @@ translate_image(struct fd5_image *img, struct pipe_image_view *pimg)
    if (img->type == A5XX_TEX_CUBE)
       img->type = A5XX_TEX_2D;
 
-   if (prsc->target == PIPE_BUFFER) {
+   if (pimg->access & PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER) {
+      img->buffer = false;
+      img->type = A5XX_TEX_2D;
+      img->cpp = util_format_get_blocksize(format);
+      img->offset = pimg->u.tex2d_from_buf.offset * img->cpp;
+      img->pitch = pimg->u.tex2d_from_buf.row_stride * img->cpp;
+      img->pitchalign = 0;
+      img->array_pitch = 0;
+      img->width = pimg->u.tex2d_from_buf.width;
+      img->height = pimg->u.tex2d_from_buf.height;
+      img->depth = 1;
+   } else if (prsc->target == PIPE_BUFFER) {
       img->buffer = true;
       img->offset = pimg->u.buf.offset;
       img->cpp = util_format_get_blocksize(format);
