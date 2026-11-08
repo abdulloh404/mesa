@@ -215,5 +215,7 @@ gamma_get_bvh_stats_radv(const void *data)
       result["SAH"] = stats.sah;
    }
 
+   result["IterationCount"] = header->iteration_count;
+
    return result;
 }

@@ -219,10 +219,10 @@ struct radv_accel_struct_header {
    uint32_t leaf_node_offsets_offset;
    uint32_t build_flags;
    uint32_t type;
+   uint32_t iteration_count;
    /* Padd the struct to a multiple of 8 bytes so member offsets match between C and GLSL if radv_accel_struct_header is
     * nested.
     */
-   uint32_t padding2;
 };
 
 struct radv_accel_struct_header_gfx12 {

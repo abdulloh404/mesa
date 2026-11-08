@@ -594,7 +594,8 @@ struct radv_compiler_info {
       uint32_t nir_debug_info : 1;
       uint32_t use_elf : 1;
       uint32_t msrtss : 1;
-      uint32_t padding : 24;
+      uint32_t gather_ray_tracing_iteration_counts : 1;
+      uint32_t padding : 23;
 
       int32_t force_aniso;
 

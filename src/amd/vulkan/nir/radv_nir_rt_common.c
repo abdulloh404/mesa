@@ -834,7 +834,8 @@ build_bvh_base(nir_builder *b, const struct radv_compiler_info *compiler_info, n
 
 static void
 build_instance_exit(nir_builder *b, const struct radv_compiler_info *compiler_info,
-                    const struct radv_ray_traversal_args *args, nir_def *stack_instance_exit, nir_def *ptr_flags)
+                    const struct radv_ray_traversal_args *args, nir_def *stack_instance_exit, nir_def *ptr_flags,
+                    nir_variable *accel_struct)
 {
    nir_def *root_instance_exit = nir_iand(
       b, nir_ieq_imm(b, nir_load_deref(b, args->vars.current_node), RADV_BVH_INVALID_NODE),
@@ -859,6 +860,9 @@ build_instance_exit(nir_builder *b, const struct radv_compiler_info *compiler_in
       nir_store_deref(b, args->vars.dir, args->dir, 7);
       nir_store_deref(b, args->vars.inv_dir, nir_frcp(b, args->dir), 7);
 
+      if (compiler_info->key.gather_ray_tracing_iteration_counts)
+         nir_store_var(b, accel_struct, args->accel_struct, 0x1);
+
       radv_build_accel_struct_token(args->ray_history_builder, b, compiler_info, root_bvh_base);
    }
    nir_pop_if(b, NULL);
@@ -873,6 +877,10 @@ radv_build_ray_traversal(const struct radv_compiler_info *compiler_info, nir_bui
    nir_variable *intrinsic_result = nir_local_variable_create(b->impl, glsl_uvec4_type(), "intrinsic_result");
    nir_variable *last_visited_node = nir_local_variable_create(b->impl, glsl_uint_type(), "last_visited_node");
    nir_variable *test_tmax = nir_local_variable_create(b->impl, glsl_float_type(), "test_tmax");
+
+   nir_variable *accel_struct = nir_local_variable_create(b->impl, glsl_uint64_t_type(), "accel_struct");
+   if (args->accel_struct)
+      nir_store_var(b, accel_struct, args->accel_struct, 0x1);
 
    struct radv_ray_flags ray_flags = {
       .force_opaque = radv_test_flag(b, args, SpvRayFlagsOpaqueKHRMask, true),
@@ -909,7 +917,7 @@ radv_build_ray_traversal(const struct radv_compiler_info *compiler_info, nir_bui
          nir_pop_if(b, NULL);
          build_instance_exit(b, compiler_info, args,
                              nir_ilt(b, nir_load_deref(b, args->vars.stack), nir_load_deref(b, args->vars.top_stack)),
-                             ptr_flags);
+                             ptr_flags, accel_struct);
       }
 
       nir_store_var(b, test_tmax, nir_load_deref(b, args->vars.tmax), 0x1);
@@ -927,7 +935,8 @@ radv_build_ray_traversal(const struct radv_compiler_info *compiler_info, nir_bui
             nir_pop_if(b, NULL);
             build_instance_exit(
                b, compiler_info, args,
-               nir_ige(b, nir_load_deref(b, args->vars.top_stack), nir_load_deref(b, args->vars.stack)), ptr_flags);
+               nir_ige(b, nir_load_deref(b, args->vars.top_stack), nir_load_deref(b, args->vars.stack)), ptr_flags,
+               accel_struct);
          }
 
          nir_def *overflow_cond =
@@ -992,6 +1001,13 @@ radv_build_ray_traversal(const struct radv_compiler_info *compiler_info, nir_bui
          nir_store_deref(b, args->vars.previous_node, nir_imm_int(b, RADV_BVH_INVALID_NODE), 0x1);
       }
       nir_pop_if(b, NULL);
+
+      if (compiler_info->key.gather_ray_tracing_iteration_counts) {
+         nir_global_atomic(
+            b, 32,
+            nir_iadd_imm(b, nir_load_var(b, accel_struct), offsetof(struct radv_accel_struct_header, iteration_count)),
+            nir_imm_int(b, 1), .atomic_op = nir_atomic_op_iadd);
+      }
 
       nir_def *bvh_node = nir_load_deref(b, args->vars.current_node);
       radv_build_iteration_token(args->ray_history_builder, b, bvh_node);
@@ -1073,6 +1089,15 @@ radv_build_ray_traversal(const struct radv_compiler_info *compiler_info, nir_bui
                instance_pointer = nir_pack_64_2x32(b, instance_pointer);
                nir_store_deref(b, args->vars.bvh_base,
                                build_bvh_base(b, compiler_info, instance_pointer, ptr_flags, false), 0x1);
+
+               if (compiler_info->key.gather_ray_tracing_iteration_counts) {
+                  nir_def *bvh_offset = nir_load_global(
+                     b, 1, 32, nir_iadd_imm(b, instance_node_addr, offsetof(struct radv_bvh_instance_node, bvh_offset)),
+                     .align_mul = 4, .align_offset = 0);
+                  nir_def *blas = build_node_to_addr(compiler_info, b, instance_pointer, false);
+                  blas = nir_isub(b, blas, nir_u2u64(b, bvh_offset));
+                  nir_store_var(b, accel_struct, blas, 0x1);
+               }
 
                radv_build_accel_struct_token(args->ray_history_builder, b, compiler_info, instance_pointer);
 
@@ -1209,6 +1234,10 @@ radv_build_ray_traversal_gfx12(const struct radv_compiler_info *compiler_info, n
    nir_variable *last_visited_node = nir_local_variable_create(b->impl, glsl_uint_type(), "last_visited_node");
    nir_variable *test_tmax = nir_local_variable_create(b->impl, glsl_float_type(), "test_tmax");
 
+   nir_variable *accel_struct = nir_local_variable_create(b->impl, glsl_uint64_t_type(), "accel_struct");
+   if (args->accel_struct)
+      nir_store_var(b, accel_struct, args->accel_struct, 0x1);
+
    struct radv_ray_flags ray_flags = {
       .force_opaque = radv_test_flag(b, args, SpvRayFlagsOpaqueKHRMask, true),
       .force_not_opaque = radv_test_flag(b, args, SpvRayFlagsNoOpaqueKHRMask, true),
@@ -1239,7 +1268,8 @@ radv_build_ray_traversal_gfx12(const struct radv_compiler_info *compiler_info, n
          }
          nir_pop_if(b, NULL);
          build_instance_exit(b, compiler_info, args,
-                             nir_test_mask(b, nir_load_deref(b, args->vars.stack), RADV_BVH_STACK_FLAG_TLAS_POP), NULL);
+                             nir_test_mask(b, nir_load_deref(b, args->vars.stack), RADV_BVH_STACK_FLAG_TLAS_POP), NULL,
+                             accel_struct);
       }
 
       nir_store_var(b, test_tmax, nir_load_deref(b, args->vars.tmax), 0x1);
@@ -1257,7 +1287,8 @@ radv_build_ray_traversal_gfx12(const struct radv_compiler_info *compiler_info, n
             nir_pop_if(b, NULL);
             build_instance_exit(
                b, compiler_info, args,
-               nir_ige(b, nir_load_deref(b, args->vars.top_stack), nir_load_deref(b, args->vars.stack)), NULL);
+               nir_ige(b, nir_load_deref(b, args->vars.top_stack), nir_load_deref(b, args->vars.stack)), NULL,
+               accel_struct);
          }
 
          nir_def *overflow_cond =
@@ -1325,6 +1356,13 @@ radv_build_ray_traversal_gfx12(const struct radv_compiler_info *compiler_info, n
       }
       nir_pop_if(b, NULL);
 
+      if (compiler_info->key.gather_ray_tracing_iteration_counts) {
+         nir_global_atomic(
+            b, 32,
+            nir_iadd_imm(b, nir_load_var(b, accel_struct), offsetof(struct radv_accel_struct_header, iteration_count)),
+            nir_imm_int(b, 1), .atomic_op = nir_atomic_op_iadd);
+      }
+
       nir_def *bvh_node = nir_load_deref(b, args->vars.current_node);
       radv_build_iteration_token(args->ray_history_builder, b, bvh_node);
 
@@ -1378,6 +1416,19 @@ radv_build_ray_traversal_gfx12(const struct radv_compiler_info *compiler_info, n
                nir_store_deref(b, args->vars.top_stack, nir_load_deref(b, args->vars.stack), 1);
                nir_def *new_bvh_base = nir_pack_64_2x32(b, nir_channels(b, result, 0x3 << 2));
                nir_store_deref(b, args->vars.bvh_base, new_bvh_base, 1);
+
+               if (compiler_info->key.gather_ray_tracing_iteration_counts) {
+                  nir_def *bvh_offset =
+                     nir_load_global(b, 1, 32,
+                                     nir_iadd_imm(b, instance_node_addr,
+                                                  sizeof(struct radv_gfx12_instance_node) +
+                                                     offsetof(struct radv_gfx12_instance_node_user_data, bvh_offset)),
+                                     .align_mul = 4, .align_offset = 0);
+                  nir_def *blas = build_node_to_addr(compiler_info, b, new_bvh_base, false);
+                  blas = nir_isub(b, blas, nir_u2u64(b, bvh_offset));
+                  nir_store_var(b, accel_struct, blas, 0x1);
+               }
+
                radv_build_accel_struct_token(args->ray_history_builder, b, compiler_info, new_bvh_base);
 
                /* Push the instance root node onto the stack */

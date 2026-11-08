@@ -1185,6 +1185,7 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
    radv_ray_history_builder_init(&ray_history_builder, compiler_info->rra_trace);
 
    struct radv_ray_traversal_args args = {
+      .accel_struct = params->accel_struct,
       .root_bvh_base = root_bvh_base,
       .flags = params->cull_mask_and_flags,
       .cull_mask = params->cull_mask_and_flags,

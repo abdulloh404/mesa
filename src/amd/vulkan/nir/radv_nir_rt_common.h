@@ -131,6 +131,7 @@ struct radv_ray_traversal_vars {
 struct radv_ray_history_builder;
 
 struct radv_ray_traversal_args {
+   nir_def *accel_struct;
    nir_def *root_bvh_base;
    nir_def *flags;
    nir_def *cull_mask;
