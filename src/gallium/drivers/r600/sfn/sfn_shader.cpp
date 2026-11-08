@@ -148,14 +148,6 @@ Shader::Shader(const char *type_id, struct dynamic_offset dynamic_offset):
    start_new_block(0);
 }
 
-void
-Shader::set_input_gpr(int driver_lcation, int gpr)
-{
-   auto i = m_inputs.find(driver_lcation);
-   assert(i != m_inputs.end());
-   i->second.set_gpr(gpr);
-}
-
 bool
 Shader::add_info_from_string(std::istream& is)
 {

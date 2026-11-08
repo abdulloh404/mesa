@@ -36,6 +36,7 @@ enum r600_interp_location {
 struct r600_shader_io {
 	gl_varying_slot		varying_slot;
 	/* Input only.
+	 * `SYSTEM_VALUE_FRAG_COORD_XY/Z/W_RCP` are represented by one `FRAG_COORD` input.
 	 * `SYSTEM_VALUE_FRONT_FACE` expects `FRONT_FACE_ALL_BITS = 1`.
 	 */
 	gl_system_value		system_value;

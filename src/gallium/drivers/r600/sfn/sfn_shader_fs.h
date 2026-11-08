@@ -14,7 +14,7 @@ namespace r600 {
 class FragmentShader : public Shader {
 public:
    FragmentShader(const r600_shader_key& key);
-   bool load_input(nir_intrinsic_instr *intr) override;
+
    bool store_output(nir_intrinsic_instr *intr) override;
 
    bool process_stage_intrinsic(nir_intrinsic_instr *intr) override;
@@ -22,14 +22,11 @@ public:
 protected:
    static const int s_max_interpolators = 6;
    bool interpolators_used(int i) const { return m_interpolators_used.test(i); }
+   virtual bool load_interpolated_input(nir_intrinsic_instr *intr) = 0;
 
 private:
-   bool load_interpolated_input(nir_intrinsic_instr *intr);
-
    virtual int allocate_interpolators_or_inputs() = 0;
-   virtual bool load_input_hw(nir_intrinsic_instr *intr) = 0;
    virtual bool process_stage_intrinsic_hw(nir_intrinsic_instr *intr) = 0;
-   virtual bool load_interpolated_input_hw(nir_intrinsic_instr *intr) = 0;
 
    bool do_scan_instruction(nir_instr *instr) override;
    int do_allocate_reserved_registers() override;
@@ -75,11 +72,14 @@ class FragmentShaderR600 : public FragmentShader {
 public:
    using FragmentShader::FragmentShader;
 
+   bool load_input(nir_intrinsic_instr *intr) override;
+
+protected:
+   bool load_interpolated_input(nir_intrinsic_instr *intr) override;
+
 private:
    int allocate_interpolators_or_inputs() override;
-   bool load_input_hw(nir_intrinsic_instr *intr) override;
    bool process_stage_intrinsic_hw(nir_intrinsic_instr *intr) override;
-   bool load_interpolated_input_hw(nir_intrinsic_instr *intr) override;
 
    IOMap<RegisterVec4> m_interpolated_inputs;
 };
@@ -87,6 +87,11 @@ private:
 class FragmentShaderEG : public FragmentShader {
 public:
    using FragmentShader::FragmentShader;
+
+   bool load_input(nir_intrinsic_instr *intr) override;
+
+protected:
+   bool load_interpolated_input(nir_intrinsic_instr *intr) override;
 
 private:
    class Interpolator {
@@ -104,9 +109,7 @@ private:
    };
 
    int allocate_interpolators_or_inputs() override;
-   bool load_input_hw(nir_intrinsic_instr *intr) override;
    bool process_stage_intrinsic_hw(nir_intrinsic_instr *intr) override;
-   bool load_interpolated_input_hw(nir_intrinsic_instr *intr) override;
 
    bool load_barycentric_pixel(nir_intrinsic_instr *intr);
    bool load_barycentric_at_sample(nir_intrinsic_instr *instr);

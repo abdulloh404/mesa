@@ -181,8 +181,6 @@ public:
 
    inline unsigned input_count(const int location) { return m_inputs.count(location); }
 
-   void set_input_gpr(int driver_lcation, int gpr);
-
    InputIterator find_input(int location) { return m_inputs.find(location); }
 
    InputIterator input_not_found() { return m_inputs.end(); }
