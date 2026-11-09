@@ -55,6 +55,14 @@ algebraic_lowering = [
         ('lea_nv', a, b, s), 'nak->sm >= 70'),
     (('iadd', 'a@64', ('ishl', 'b@64', '#s@32')),
         ('lea_nv', a, b, s), 'nak->sm >= 70'),
+
+    (('iadd@64', 'a(is_convergent)', ('u2u64', 'b@32(is_convergent)')), ('umad_2x32_64', b, 1, a), 'nak->sm >= 70'),
+    (('iadd@64', 'a(is_convergent)', ('i2i64', 'b@32(is_convergent)')), ('imad_2x32_64', b, 1, a), 'nak->sm >= 70'),
+    # For divergent variants we make sure we don't end up with a const buffer
+    # source as we can't encode them in one go and it's likely to become more
+    # expensive than the usual 2 iadd3 pattern we are using otherwise.
+    (('iadd@64', 'a(is_divergent_non_ldc_ldx)', ('u2u64', 'b@32(is_divergent_non_ldc_ldx)')), ('umad_2x32_64', b, 1, a), 'nak->sm >= 70'),
+    (('iadd@64', 'a(is_divergent_non_ldc_ldx)', ('i2i64', 'b@32(is_divergent_non_ldc_ldx)')), ('imad_2x32_64', b, 1, a), 'nak->sm >= 70'),
 ]
 
 for f2f16 in ['f2f16', 'f2f16_rtz', 'f2f16_rtne']:
@@ -97,6 +105,11 @@ for op in ['fcos_normalized_2_pi', 'fexp2', 'flog2', 'frcp', 'frsq', 'fsin_norma
             (('f2f32(contract)', (op + '(is_used_once)', (f2f16, 'a@32'))), (op, a)),
     ]
 
+# We have a dedicated imad_2x32_64
+int64_opts = [
+    (('iadd@64', ('imul(is_only_used_by_iadd)', a, b), c), ('imad', a, b, c), 'nak->sm >= 70'),
+]
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', required=True, help='Output file.')
@@ -112,6 +125,12 @@ def main():
             f.write(nir_algebraic.AlgebraicPass(
                 "nak_nir_lower_algebraic_late",
                 algebraic_lowering,
+                [
+                    ("const struct nak_compiler *", "nak"),
+                ]).render())
+            f.write(nir_algebraic.AlgebraicPass(
+                "nak_nir_opt_int64",
+                int64_opts,
                 [
                     ("const struct nak_compiler *", "nak"),
                 ]).render())
