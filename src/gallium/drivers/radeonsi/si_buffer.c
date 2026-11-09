@@ -637,8 +637,10 @@ static struct pipe_resource *si_buffer_create(struct pipe_screen *screen,
    return &buf->b.b;
 }
 
-struct pipe_resource *pipe_aligned_buffer_create(struct pipe_screen *screen, unsigned flags,
-                                                 unsigned usage, unsigned size, unsigned alignment)
+static struct pipe_resource *
+si_aligned_buffer_create_clientptr(struct pipe_screen *screen, unsigned flags, unsigned usage,
+                                   unsigned size, unsigned alignment,
+                                   struct pipe_clientptr_heap *clientptr_heap)
 {
    struct pipe_resource buffer;
 
@@ -647,12 +649,19 @@ struct pipe_resource *pipe_aligned_buffer_create(struct pipe_screen *screen, uns
    buffer.format = PIPE_FORMAT_R8_UNORM;
    buffer.bind = 0;
    buffer.usage = usage;
-   buffer.flags = flags;
+   buffer.flags = flags | (clientptr_heap ? PIPE_RESOURCE_FLAG_MAP_CLIENT_POINTER : 0);
    buffer.width0 = size;
    buffer.height0 = 1;
    buffer.depth0 = 1;
    buffer.array_size = 1;
+   buffer.clientptr_heap = clientptr_heap;
    return si_buffer_create(screen, &buffer, alignment);
+}
+
+struct pipe_resource *pipe_aligned_buffer_create(struct pipe_screen *screen, unsigned flags,
+                                                 unsigned usage, unsigned size, unsigned alignment)
+{
+   return si_aligned_buffer_create_clientptr(screen, flags, usage, size, alignment, NULL);
 }
 
 struct si_resource *si_aligned_buffer_create(struct pipe_screen *screen, unsigned flags,
