@@ -109,6 +109,10 @@ si_res_print_flags(enum radeon_bo_flag flags) {
  */
 #define RADEON_MAP_TEMPORARY (PIPE_MAP_DRV_PRV << 0)
 
+/* Internal flag set on map_clientptr_range indicating whether unmap
+ * should flush the staging buffer contents */
+#define RADEON_MAP_FLUSH_CLIENT_POINTER (PIPE_MAP_DRV_PRV << 1)
+
 #define RADEON_SPARSE_PAGE_SIZE (64 * 1024)
 
 enum radeon_value_id
@@ -569,7 +573,7 @@ struct radeon_winsys {
     */
    bool (*buffer_map_clientptr)(struct radeon_winsys *rws, struct pb_buffer_lean *buf,
                                 struct pipe_clientptr_range *new_clientptr_range,
-                                uint8_t **ptr, uint32_t *range_size);
+                                uint8_t **ptr, size_t *range_size);
 
    /**
     * Unmap a buffer object from a client pointer address range.

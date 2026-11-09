@@ -2267,7 +2267,7 @@ static bool amdgpu_do_map_clientptr(struct radeon_winsys *rws,
 
 static bool amdgpu_bo_map_clientptr(struct radeon_winsys *rws, struct pb_buffer_lean *buf,
                                     struct pipe_clientptr_range *new_clientptr_range,
-                                    uint8_t **ptr, uint32_t *range_size)
+                                    uint8_t **ptr, size_t *range_size)
 {
    struct amdgpu_winsys_bo *bo = amdgpu_winsys_bo(buf);
    struct amdgpu_bo_real *real;
@@ -2309,7 +2309,8 @@ static bool amdgpu_bo_map_clientptr(struct radeon_winsys *rws, struct pb_buffer_
       ret = true;
    } else if (!new_clientptr_range || new_clientptr_range->size != real->b.base.size) {
       *ptr = NULL;
-      *range_size = real->b.base.size;
+      assert(real->b.base.size < SIZE_MAX);
+      *range_size = (size_t) real->b.base.size;
       ret = true;
    } else if (!(clientptr_range = CALLOC_STRUCT(amdgpu_clientptr_range))) {
       ret = false;

@@ -12,6 +12,7 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <sys/mman.h>
 
 bool si_cs_is_buffer_referenced(struct si_context *sctx, struct pb_buffer_lean *buf,
                                 unsigned usage)
@@ -340,10 +341,13 @@ static void si_invalidate_resource(struct pipe_context *ctx, struct pipe_resourc
 static void *si_buffer_get_transfer(struct pipe_context *ctx, struct pipe_resource *resource,
                                     unsigned usage, const struct pipe_box *box,
                                     struct pipe_transfer **ptransfer, void *data,
-                                    struct si_resource *staging, unsigned offset)
+                                    struct si_resource *staging, unsigned offset,
+                                    struct u_upload_transfer *clientptr_upload)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_transfer *transfer;
+
+   assert(!!(usage & PIPE_MAP_CLIENT_POINTER) == (data == PIPE_TRANSFER_CLIENT_POINTER));
 
    if (usage & PIPE_MAP_THREAD_SAFE)
       transfer = calloc(1, sizeof(*transfer));
@@ -352,14 +356,18 @@ static void *si_buffer_get_transfer(struct pipe_context *ctx, struct pipe_resour
    else
       transfer = slab_zalloc(&sctx->pool_transfers);
 
-   if (!transfer)
+   if (!transfer) {
+      u_upload_transfer_reference(&clientptr_upload, NULL);
+      si_resource_reference(&staging, NULL);
       return NULL;
+   }
 
    pipe_resource_reference(&transfer->b.b.resource, resource);
    transfer->b.b.usage = usage;
    transfer->b.b.box = *box;
    transfer->b.b.offset = offset;
    transfer->staging = staging;
+   transfer->clientptr_upload = clientptr_upload;
    *ptransfer = &transfer->b.b;
    return data;
 }
@@ -447,6 +455,7 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
          /* Do a wait-free write-only transfer using a temporary buffer. */
          struct pipe_context *upload_ctx;
          struct si_resource *staging = NULL;
+         struct u_upload_transfer *clientptr_upload = NULL;
          unsigned offset;
 
          /* If we are not called from the driver thread, we have
@@ -470,10 +479,10 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
                }
             }
 
-            u_upload_alloc_ref(upload_ctx->clientptr_uploader, 0,
-                               box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
-                               sctx->screen->info.tcc_cache_line_size, &offset,
-                               (struct pipe_resource **)&staging, (void **)&data);
+            u_upload_alloc_clientptr_ref(upload_ctx->clientptr_uploader,
+                                         box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
+                                         sctx->screen->info.tcc_cache_line_size, &offset,
+                                         (struct pipe_resource **)&staging, &clientptr_upload);
          } else {
             u_upload_alloc_ref(upload_ctx->stream_uploader, 0,
                                box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
@@ -482,9 +491,12 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
          }
 
          if (staging) {
-            data += box->x % SI_MAP_BUFFER_ALIGNMENT;
+            data = (usage & PIPE_MAP_CLIENT_POINTER) ?
+               PIPE_TRANSFER_CLIENT_POINTER :
+               data + box->x % SI_MAP_BUFFER_ALIGNMENT;
+
             return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, staging,
-                                          offset);
+                                          offset, clientptr_upload);
          } else if (buf->flags & RADEON_FLAG_SPARSE) {
             return NULL;
          }
@@ -520,9 +532,10 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
             si_resource_reference(&staging, NULL);
             return NULL;
          }
-         data += box->x % SI_MAP_BUFFER_ALIGNMENT;
+         if (data != PIPE_TRANSFER_CLIENT_POINTER)
+            data += box->x % SI_MAP_BUFFER_ALIGNMENT;
 
-         return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, staging, 0);
+         return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, staging, 0, NULL);
       } else if (buf->flags & RADEON_FLAG_SPARSE) {
          return NULL;
       }
@@ -532,9 +545,10 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
    if (!data) {
       return NULL;
    }
-   data += box->x;
+   if (data != PIPE_TRANSFER_CLIENT_POINTER)
+      data += box->x;
 
-   return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, NULL, 0);
+   return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, NULL, 0, NULL);
 }
 
 static void si_buffer_do_flush_region(struct pipe_context *ctx, struct pipe_transfer *transfer,
@@ -576,12 +590,23 @@ static void si_buffer_transfer_unmap(struct pipe_context *ctx, struct pipe_trans
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_transfer *stransfer = (struct si_transfer *)transfer;
 
-   if (transfer->usage & PIPE_MAP_WRITE && !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT))
+   if (transfer->usage & PIPE_MAP_WRITE && !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT) &&
+      (!(transfer->usage & PIPE_MAP_CLIENT_POINTER) || (transfer->usage & RADEON_MAP_FLUSH_CLIENT_POINTER)))
       si_buffer_do_flush_region(ctx, transfer, &transfer->box);
 
    if (transfer->usage & (PIPE_MAP_ONCE | RADEON_MAP_TEMPORARY) &&
+       !(transfer->usage & PIPE_MAP_CLIENT_POINTER) &&
        !stransfer->staging)
       sctx->ws->buffer_unmap(sctx->ws, si_resource(stransfer->b.b.resource)->buf);
+
+   if (stransfer->clientptr_upload) {
+      struct si_transfer *upload_transfer =
+         (struct si_transfer *) u_upload_transfer_reference(&stransfer->clientptr_upload, NULL);
+      if (upload_transfer) {
+         assert(!upload_transfer->b.cpu_storage_mapped && !upload_transfer->staging);
+         pipe_buffer_unmap(ctx, &upload_transfer->b.b);
+      }
+   }
 
    si_resource_reference(&stransfer->staging, NULL);
    assert(stransfer->b.staging == NULL); /* for threaded context only */
@@ -967,6 +992,80 @@ static void si_clientptr_heap_destroy(struct pipe_screen *screen,
    FREE(clientptr_heap);
 }
 
+static void *si_transfer_map_clientptr_range(struct pipe_context *ctx,
+                                             struct pipe_transfer *transfer,
+                                             struct pipe_clientptr_range *clientptr_range,
+                                             size_t *size)
+{
+   struct si_context *sctx = (struct si_context *)ctx;
+   struct si_transfer *stransfer = (struct si_transfer *)transfer;
+
+   assert(transfer->usage & PIPE_MAP_CLIENT_POINTER);
+
+   if (stransfer->clientptr_upload) {
+      uint8_t *ptr = si_transfer_map_clientptr_range(ctx, stransfer->clientptr_upload->ptrans,
+                                                     clientptr_range, size);
+      if (!ptr)
+         return NULL;
+
+      transfer->usage |= RADEON_MAP_FLUSH_CLIENT_POINTER;
+      return ptr + transfer->offset + transfer->box.x % SI_MAP_BUFFER_ALIGNMENT;
+   } else {
+      struct si_resource *res = stransfer->staging ? stransfer->staging :
+                                                     si_resource(transfer->resource);
+      unsigned offset = stransfer->staging ?
+                        transfer->offset + transfer->box.x % SI_MAP_BUFFER_ALIGNMENT :
+                        transfer->box.x;
+      uint8_t *ptr = NULL;
+      size_t range_size = 0;
+
+      assert(res->b.b.flags & PIPE_RESOURCE_FLAG_MAP_CLIENT_POINTER);
+      assert(res->b.b.clientptr_heap);
+
+      if (!sctx->ws->buffer_map_clientptr(sctx->ws, res->buf, clientptr_range, &ptr,
+                                          &range_size))
+         return NULL;
+
+      if (!ptr) {
+         *size = range_size;
+         return NULL;
+      }
+
+      transfer->usage |= RADEON_MAP_FLUSH_CLIENT_POINTER;
+      return ptr + offset;
+   }
+}
+
+static void si_transfer_unmap_clientptr_range(struct pipe_context *ctx,
+                                              struct pipe_transfer *transfer)
+{
+   struct si_context *sctx = (struct si_context *)ctx;
+   struct si_transfer *stransfer = (struct si_transfer *)transfer;
+   struct si_resource *res = stransfer->staging ? stransfer->staging :
+                                                  si_resource(transfer->resource);
+
+   assert(res->b.b.clientptr_heap);
+
+   if (stransfer->clientptr_upload) {
+      si_transfer_unmap_clientptr_range(ctx, stransfer->clientptr_upload->ptrans);
+   } else {
+      sctx->ws->buffer_unmap_clientptr(sctx->ws, res->buf);
+   }
+}
+
+static bool si_clientptr_range_reclaim(struct pipe_screen *screen,
+                                       struct pipe_clientptr_heap *pclientptr_heap,
+                                       bool release_all, struct pipe_clientptr_range *range)
+{
+   struct si_screen *sscreen = si_screen(screen);
+   struct si_clientptr_heap *clientptr_heap = si_clientptr_heap(pclientptr_heap);
+
+   if (tc_clientptr_reclaim(&clientptr_heap->b, release_all, range))
+      return true;
+
+   return sscreen->ws->clientptr_reclaim(sscreen->ws, clientptr_heap->ws_heap, release_all, range);
+}
+
 void si_init_screen_buffer_functions(struct si_screen *sscreen)
 {
    sscreen->b.resource_create = si_resource_create;
@@ -981,6 +1080,7 @@ void si_init_screen_buffer_functions(struct si_screen *sscreen)
    if (0) {
       sscreen->b.clientptr_heap_create = si_clientptr_heap_create;
       sscreen->b.clientptr_heap_destroy = si_clientptr_heap_destroy;
+      sscreen->b.clientptr_range_reclaim = si_clientptr_range_reclaim;
    }
 }
 
@@ -993,6 +1093,8 @@ void si_init_buffer_functions(struct si_context *sctx)
    sctx->b.texture_subdata = u_default_texture_subdata;
    sctx->b.buffer_subdata = si_buffer_subdata;
    sctx->b.resource_commit = si_resource_commit;
+   sctx->b.transfer_map_clientptr_range = si_transfer_map_clientptr_range;
+   sctx->b.transfer_unmap_clientptr_range = si_transfer_unmap_clientptr_range;
    /* Default implementation, may be overriden from
     * si_init_blit_functions.
     */

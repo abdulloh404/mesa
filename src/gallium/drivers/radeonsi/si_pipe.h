@@ -311,6 +311,7 @@ struct si_resource {
 struct si_transfer {
    struct threaded_transfer b;
    struct si_resource *staging;
+   struct u_upload_transfer *clientptr_upload;
 };
 
 struct si_clientptr_heap {
