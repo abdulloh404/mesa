@@ -170,6 +170,8 @@ gamma_app_init(gamma_app *app)
 
    app->max_multi_draw_count = multi_draw_properties.maxMultiDrawCount;
 
+   app->max_image_size = properties2.properties.limits.maxImageDimension2D;
+
    app->vkCmdDrawMultiEXT = (PFN_vkCmdDrawMultiEXT)vkGetDeviceProcAddr(app->device, "vkCmdDrawMultiEXT");
 
    VkDescriptorPoolSize pool_sizes[] = {

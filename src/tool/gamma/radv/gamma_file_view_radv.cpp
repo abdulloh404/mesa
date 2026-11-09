@@ -625,7 +625,9 @@ gamma_file_view_radv::run()
       if (ImGui::IsWindowFocused())
          selected_dispatch = dispatch_view;
 
-      if (memcmp(&dispatch_view->ui.settings, &dispatch_view->ui.prev_settings, sizeof(dispatch_view->ui.settings))) {
+      if (memcmp(&dispatch_view->ui.settings, &dispatch_view->ui.prev_settings, sizeof(dispatch_view->ui.settings)) &&
+          dispatch_view->ui.settings.width <= app->max_image_size &&
+          dispatch_view->ui.settings.height <= app->max_image_size) {
          std::shared_ptr<ImTextureData> texture_data = std::make_shared<ImTextureData>();
          texture_data->Create(ImTextureFormat_RGBA32, dispatch_view->ui.settings.width,
                               dispatch_view->ui.settings.height);
