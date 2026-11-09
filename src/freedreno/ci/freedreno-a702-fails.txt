@@ -129,10 +129,6 @@ SPIRV new,Fail
 SPIRV new@op_neg_half,Fail
 SPIRV new@op_spec_constant_half_simple,Fail
 
-Atomics,Fail
-Atomics@atomic_and,Fail
-Atomics@atomic_or,Fail
-
 # CTS bug - https://gerrit.khronos.org/c/vk-gl-cts/+/21783
 dEQP-VK.renderpasses.dynamic_rendering.complete_secondary_cmd_buff.fragment_density_map.1_view.render.density_formula.1_sample.static_subsampled_4_4,Fail
 dEQP-VK.renderpasses.dynamic_rendering.complete_secondary_cmd_buff.fragment_density_map.1_view.render_copy.density_formula.1_sample.static_subsampled_4_4,Fail
