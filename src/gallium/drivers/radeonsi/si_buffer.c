@@ -150,7 +150,8 @@ bool si_alloc_resource(struct si_screen *sscreen, struct si_resource *res)
 
    /* Allocate a new resource. */
    new_buf = sscreen->ws->buffer_create(sscreen->ws, res->bo_size, 1 << res->bo_alignment_log2,
-                                        res->domains, res->flags, NULL);
+                                        res->domains, res->flags, res->b.b.clientptr_heap ?
+                                        si_clientptr_heap(res->b.b.clientptr_heap)->ws_heap : NULL);
    if (!new_buf) {
       return false;
    }
@@ -219,6 +220,7 @@ static void si_resource_destroy(struct pipe_screen *screen, struct pipe_resource
       util_range_destroy(&buffer->valid_buffer_range);
       radeon_bo_reference(((struct si_screen*)screen)->ws, &buffer->buf, NULL);
       util_idalloc_mt_free(&sscreen->buffer_ids, buffer->b.buffer_id_unique);
+      pipe_clientptr_heap_reference(screen, &buf->clientptr_heap, NULL);
       FREE_CL(buffer);
    } else if (buf->flags & SI_RESOURCE_AUX_PLANE) {
       struct si_auxiliary_texture *tex = (struct si_auxiliary_texture *)buf;
@@ -600,6 +602,8 @@ static struct si_resource *si_alloc_buffer_struct(struct pipe_screen *screen,
    buf->b.b.next = NULL;
    pipe_reference_init(&buf->b.b.reference, 1);
    buf->b.b.screen = screen;
+   buf->b.b.clientptr_heap = NULL;
+   pipe_clientptr_heap_reference(screen, &buf->b.b.clientptr_heap, templ->clientptr_heap);
 
    threaded_resource_init(&buf->b.b, allow_cpu_storage);
 
@@ -662,6 +666,9 @@ static struct pipe_resource *si_buffer_from_user_memory(struct pipe_screen *scre
                                                         void *user_memory)
 {
    if (templ->target != PIPE_BUFFER)
+      return NULL;
+
+   if (templ->clientptr_heap)
       return NULL;
 
    struct si_screen *sscreen = (struct si_screen *)screen;
@@ -892,6 +899,39 @@ static bool si_resource_assign_vma(struct pipe_screen *screen,
    return ret;
 }
 
+static struct pipe_clientptr_heap *si_clientptr_heap_create(struct pipe_screen *screen)
+{
+   struct si_screen *sscreen = si_screen(screen);
+   struct si_clientptr_heap *obj = CALLOC_STRUCT(si_clientptr_heap);
+
+   if (!obj)
+      return NULL;
+
+   obj->ws_heap = sscreen->ws->clientptr_heap_create(sscreen->ws);
+   if (!obj->ws_heap) {
+      mesa_loge("radeonsi: clientptr_heap_create failed.");
+      FREE(obj);
+      return NULL;
+   }
+
+   tc_clientptr_heap_init(&obj->b);
+   pipe_reference_init(&obj->b.b.reference, 1);
+
+   return &obj->b.b;
+}
+
+static void si_clientptr_heap_destroy(struct pipe_screen *screen,
+                                      struct pipe_clientptr_heap *pclientptr_heap)
+{
+   struct si_screen *sscreen = si_screen(screen);
+   struct si_clientptr_heap *clientptr_heap = si_clientptr_heap(pclientptr_heap);
+
+   tc_clientptr_heap_deinit(&clientptr_heap->b);
+   sscreen->ws->clientptr_heap_destroy(sscreen->ws, clientptr_heap->ws_heap);
+
+   FREE(clientptr_heap);
+}
+
 void si_init_screen_buffer_functions(struct si_screen *sscreen)
 {
    sscreen->b.resource_create = si_resource_create;
@@ -902,6 +942,10 @@ void si_init_screen_buffer_functions(struct si_screen *sscreen)
       sscreen->b.alloc_vm = si_alloc_vm;
       sscreen->b.free_vm = si_free_vm;
       sscreen->b.resource_assign_vma = si_resource_assign_vma;
+   }
+   if (0) {
+      sscreen->b.clientptr_heap_create = si_clientptr_heap_create;
+      sscreen->b.clientptr_heap_destroy = si_clientptr_heap_destroy;
    }
 }
 
