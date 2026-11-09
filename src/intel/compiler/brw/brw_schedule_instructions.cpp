@@ -79,10 +79,19 @@ public:
    int address_read_count;
    int address_read_cap;
 
+   /**
+    * For an instruction writing the address register, how many address
+    * register reads depend on the value it writes (pre-register-allocation).
+    */
+   int address_reader_count;
+
    /* Temporary data used during the scheduling process. */
    struct {
       int parent_count;
       int unblocked_time;
+
+      /** Reads of the value this node writes to the address register left. */
+      int address_readers_left;
 
       /**
        * Which iteration of pushing groups of children onto the candidates list
@@ -103,6 +112,7 @@ reset_node_tmp(schedule_node *n)
    n->tmp.parent_count = n->initial_parent_count;
    n->tmp.unblocked_time = n->initial_unblocked_time;
    n->tmp.cand_generation = 0;
+   n->tmp.address_readers_left = n->address_reader_count;
 }
 
 /**
@@ -617,6 +627,7 @@ public:
    bool is_compressed(const brw_inst *inst);
    bool register_needs_barrier(const brw_reg &reg);
    bool address_register_interfere(const schedule_node *n);
+   void release_address_register(const schedule_node *write);
    schedule_node *choose_instruction_to_schedule();
    int calculate_issue_time(const brw_inst *inst);
 
@@ -1094,6 +1105,8 @@ brw_instruction_scheduler::add_address_dep(schedule_node *before, schedule_node 
    assert(before && after);
 
    add_dep(before, after, before->latency);
+
+   before->address_reader_count++;
 
    if (after->address_read_cap <= after->address_read_count) {
       after->address_read_cap = MAX2(2 * after->address_read_cap, 1);
@@ -1703,6 +1716,17 @@ brw_instruction_scheduler::address_register_interfere(const schedule_node *n)
    return false;
 }
 
+void
+brw_instruction_scheduler::release_address_register(const schedule_node *write)
+{
+   for (unsigned byte = 0; byte < write->inst->size_written; byte += 2) {
+      const unsigned slot = write->inst->dst.address_slot(byte);
+      assert(slot < ARRAY_SIZE(current.address_register));
+      if (current.address_register[slot] == write->inst->dst.nr)
+         current.address_register[slot] = 0;
+   }
+}
+
 schedule_node *
 brw_instruction_scheduler::choose_instruction_to_schedule()
 {
@@ -1868,9 +1892,25 @@ brw_instruction_scheduler::update_children(schedule_node *chosen)
             current.address_register[chosen->inst->src[i].address_slot(byte)] = 0;
          }
       }
+
+      /* Once the last read of a value is scheduled, release every part of
+       * the address register it was written to, including parts no
+       * instruction reads.
+       */
+      for (int i = 0; i < chosen->address_read_count; i++) {
+         schedule_node *write = chosen->address_read[i];
+         if (--write->tmp.address_readers_left == 0)
+            release_address_register(write);
+      }
    }
 
-   if (chosen->inst->dst.is_address()) {
+   /* A value written to the address register and never read (its reader was
+    * eliminated) must not hold the register: nothing would release it, and
+    * every later address register write would wait on it forever, leaving
+    * choose_instruction_to_schedule() without a candidate.
+    */
+   if (chosen->inst->dst.is_address() &&
+       (post_reg_alloc || chosen->tmp.address_readers_left > 0)) {
       for (unsigned byte = 0; byte < chosen->inst->size_written; byte += 2) {
          assert(chosen->inst->dst.address_slot(byte) <
                 ARRAY_SIZE(current.address_register));
