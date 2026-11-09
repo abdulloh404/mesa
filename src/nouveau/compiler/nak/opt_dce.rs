@@ -58,7 +58,8 @@ impl DeadCodePass {
     }
 
     fn is_instr_live(&self, instr: &Instr) -> bool {
-        if instr.pred.is_false() {
+        // We want to rely on NIR to DCE control flow.
+        if instr.pred.is_false() && !instr.is_branch() {
             return false;
         }
 

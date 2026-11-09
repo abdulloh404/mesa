@@ -24,6 +24,32 @@
 #define LOOP_OPT_NOT_IDEMPOTENT(...) \
    _OPT(NIR_LOOP_PASS_NOT_IDEMPOTENT, skip, ##__VA_ARGS__)
 
+bool
+nak_nir_is_only_used_by_logic_op(const nir_alu_instr *instr)
+{
+   nir_foreach_use_including_if(src, &instr->def) {
+      if (nir_src_is_if(src))
+         return false;
+
+      const nir_instr *const user_instr = nir_src_use_instr(src);
+      if (user_instr->type != nir_instr_type_alu)
+         return false;
+
+      const nir_alu_instr *const user_alu = nir_instr_as_alu(user_instr);
+      assert(instr != user_alu);
+
+      if (user_alu->op == nir_op_inot) {
+         if (!nak_nir_is_only_used_by_logic_op(user_alu))
+            return false;
+      } else if (user_alu->op != nir_op_iand && user_alu->op != nir_op_ior
+         && user_alu->op != nir_op_ixor
+         && user_alu->op != nir_op_ieq && user_alu->op != nir_op_ine)
+         return false;
+   }
+
+   return true;
+}
+
 nir_def *
 nak_nir_load_sysval(nir_builder *b, enum nak_sv idx,
                     enum gl_access_qualifier access)

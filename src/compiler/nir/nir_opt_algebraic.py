@@ -1079,6 +1079,16 @@ for s in [8, 16, 32, 64]:
     ])
 
 optimizations.extend([
+   # These comparison only care about the high bit.
+   (('ilt', ('ixor(is_used_once)', a, '#b(is_not_high_bit)'), 0), ('ilt', a, 0)),
+   (('ilt', ('ior(is_used_once)', a, '#b(is_not_high_bit)'), 0), ('ilt', a, 0)),
+   (('ige', ('ixor(is_used_once)', a, '#b(is_not_high_bit)'), 0), ('ige', a, 0)),
+   (('ige', ('ior(is_used_once)', a, '#b(is_not_high_bit)'), 0), ('ige', a, 0)),
+
+   (('ior', ('ilt', a, b), ('ige', a, b)), True),
+   (('ixor', ('ilt', a, b), ('ige', a, b)), True),
+   (('iand', ('ilt', a, b), ('ige', a, b)), False),
+
    (('fmin', a, ('fneg', a)), ('fneg', ('fabs', a))),
    (('imin', a, ('ineg', a)), ('ineg', ('iabs', a))),
    (('fmin', a, ('fneg', ('fabs', a))), ('fneg', ('fabs', a))),

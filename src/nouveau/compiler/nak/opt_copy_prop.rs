@@ -668,6 +668,12 @@ impl<'a> CopyPropPass<'a> {
                         );
                     } else {
                         for s in 0..3 {
+                            // A Plop3 with a non predicate source is not a
+                            // trivial copy and needs to be handled differently
+                            if !lop.srcs[s].is_predicate() {
+                                continue;
+                            }
+
                             if op.lut == LogicOp3::SRC_MASKS[s] {
                                 self.add_copy(
                                     bi,

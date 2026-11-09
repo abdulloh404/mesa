@@ -55,6 +55,14 @@ algebraic_lowering = [
         ('lea_nv', a, b, s), 'nak->sm >= 70'),
     (('iadd', 'a@64', ('ishl', 'b@64', '#s@32')),
         ('lea_nv', a, b, s), 'nak->sm >= 70'),
+
+    # Encoding a 0 is cheaper than any other immediate, so normalize towards 0
+    (('uge', 'a@32', 0x80000000), ('ilt', a, 0)),
+    (('ult', 'a@32', 0x80000000), ('ige', a, 0)),
+    (('ige', -1, 'a@32'), ('ilt', a, 0)),
+    (('ilt', -1, 'a@32'), ('ige', a, 0)),
+    (('ult', 0x7fffffff, 'a@32'), ('ilt', a, 0)),
+    (('uge', 0x7fffffff, 'a@32'), ('ige', a, 0)),
 ]
 
 for f2f16 in ['f2f16', 'f2f16_rtz', 'f2f16_rtne']:

@@ -2631,57 +2631,174 @@ impl SM70Op for OpPLop3 {
             }
         }
 
-        if !self.is_uniform() {
+        let is_uniform = self.is_uniform();
+        let preds = self.srcs.iter().filter(|src| src.is_predicate()).count();
+        let [src0, src1, src2] = &mut self.srcs;
+
+        // If we have 2 predicates, the non predicate source needs to be in slot 1
+        // If we have 1 predicate, the predicate source needs to be in slot 0
+        if preds == 2 && !src0.is_predicate() {
+            std::mem::swap(src1, src0);
+            for lop in &mut self.ops {
+                *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(y, x, z));
+            }
+        } else if preds == 2 && !src2.is_predicate() {
+            std::mem::swap(src1, src2);
+            for lop in &mut self.ops {
+                *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(x, z, y));
+            }
+        } else if preds == 1 && src1.is_predicate() {
+            std::mem::swap(src0, src1);
+            for lop in &mut self.ops {
+                *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(y, x, z));
+            }
+        } else if preds == 1 && src2.is_predicate() {
+            std::mem::swap(src0, src2);
+            for lop in &mut self.ops {
+                *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(z, y, x));
+            }
+        }
+
+        if !is_uniform {
             // The warp form of plop3 allows a single uniform predicate in
             // src2. If we have a uniform predicate anywhere, try to move it
             // there.
-            let [src0, src1, src2] = &mut self.srcs;
-            if src_is_upred_reg(src0) && !src_is_upred_reg(src2) {
-                std::mem::swap(src0, src2);
-                for lop in &mut self.ops {
-                    *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(z, y, x))
+            if preds == 3 {
+                if src_is_upred_reg(src0) && !src_is_upred_reg(src2) {
+                    std::mem::swap(src0, src2);
+                    for lop in &mut self.ops {
+                        *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(z, y, x))
+                    }
                 }
-            }
-            if src_is_upred_reg(src1) && !src_is_upred_reg(src2) {
-                std::mem::swap(src1, src2);
-                for lop in &mut self.ops {
-                    *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(x, z, y))
+                if src_is_upred_reg(src1) && !src_is_upred_reg(src2) {
+                    std::mem::swap(src1, src2);
+                    for lop in &mut self.ops {
+                        *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(x, z, y))
+                    }
                 }
+                b.copy_src_if_upred(src1);
             }
-            b.copy_src_if_upred(src0);
-            b.copy_src_if_upred(src1);
+
+            // Only do this if we have 2, not 3 predicates.
+            if preds == 2 {
+                b.copy_src_if_upred(src2);
+            }
+
+            if preds >= 1 {
+                b.copy_src_if_upred(src0);
+            }
+
+            // We can only have a special source in slot 1
+            if preds <= 1 {
+                if swap_srcs_if_not_reg(src2, src1, RegFile::GPR) {
+                    for lop in &mut self.ops {
+                        *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(x, z, y));
+                    }
+                }
+                b.copy_alu_src_if_not_reg(src2, RegFile::GPR, SrcType::ALU);
+            }
+
+            if preds == 0 {
+                if swap_srcs_if_not_reg(src0, src1, RegFile::GPR) {
+                    for lop in &mut self.ops {
+                        *lop = LogicOp3::new_lut(&|x, y, z| lop.eval(y, x, z));
+                    }
+                }
+                b.copy_alu_src_if_not_reg(src0, RegFile::GPR, SrcType::ALU);
+            }
         }
     }
 
     fn encode(&self, e: &mut SM70Encoder<'_>) {
-        if self.is_uniform() {
-            e.set_opcode(0x89c);
+        // The encoding is a bit of a mess, but those are all the variants.
+        // Non predicate sources select the sign bit.
+        // 0x01d P  R|CB|UR P
+        // 0x01e P  R|CB|UR R
+        // 0x01f R  R|CB|UR R
+        // 0x09d UP UR      UP
+        // 0x09e UP UR      UR
+        // 0x09f UR UR      UR
+        // 0x81c P  P       P|UP
+        // 0x89c UP UP      UP
+        //
+        // To do the encoding we are filling in all non predicate sources via
+        // the encode helpers and then handle predicates and everything else.
 
-            e.set_upred_src(68..71, 71, &self.srcs[2]);
-            e.set_upred_src(77..80, 80, &self.srcs[1]);
-            e.set_upred_src(87..90, 90, &self.srcs[0]);
+        assert!(!self.srcs[0].is_immediate());
+        assert!(!self.srcs[1].is_immediate());
+        assert!(!self.srcs[2].is_immediate());
+
+        let uniform_opcode_bit = if self.is_uniform() { 0x80 } else { 0x0 };
+        let preds = self.srcs.iter().filter(|src| src.is_predicate()).count();
+        let pred_file = if self.is_uniform() {
+            RegFile::UPred
         } else {
-            e.set_opcode(0x81c);
-
-            if self.srcs[2]
-                .src_ref
-                .as_reg()
-                .is_some_and(|r| r.is_uniform())
-            {
-                e.set_upred_src(68..71, 71, &self.srcs[2]);
-                e.set_bit(67, true);
+            RegFile::Pred
+        };
+        let encode_alu = |e: &mut SM70Encoder<'_>,
+                          mut opcode: u16,
+                          src0: Option<&Src>,
+                          src1: Option<&Src>,
+                          src2: Option<&Src>| {
+            opcode |= uniform_opcode_bit;
+            if self.is_uniform() {
+                e.encode_ualu(opcode, None, src0, src1, src2);
             } else {
-                e.set_pred_src(68..71, 71, &self.srcs[2]);
+                e.encode_alu(opcode, None, src0, src1, src2);
             }
-            e.set_pred_src(77..80, 80, &self.srcs[1]);
-            e.set_pred_src(87..90, 90, &self.srcs[0]);
-        }
+        };
+
+        if preds == 0 {
+            encode_alu(
+                e,
+                0x01f,
+                Some(&self.srcs[0]),
+                Some(&self.srcs[1]),
+                Some(&self.srcs[2]),
+            );
+        } else if preds == 1 {
+            encode_alu(
+                e,
+                0x01e,
+                None,
+                Some(&self.srcs[1]),
+                Some(&self.srcs[2]),
+            );
+        } else if preds == 2 {
+            encode_alu(e, 0x01d, None, Some(&self.srcs[1]), None);
+        } else {
+            assert_eq!(preds, 3);
+            e.set_opcode(0x81c | uniform_opcode_bit);
+        };
+
         e.set_field(16..24, self.ops[1].lut);
-        e.set_field(64..67, self.ops[0].lut & 0x7);
-        e.set_field(72..77, self.ops[0].lut >> 3);
+
+        if preds >= 3 {
+            e.set_field(64..67, self.ops[0].lut & 0x7);
+        }
+
+        if preds >= 2 {
+            if !self.is_uniform() && self.srcs[2].is_upred_reg() {
+                assert_eq!(preds, 3);
+                e.set_bit(67, true);
+                e.set_upred_src(68..71, 71, &self.srcs[2]);
+            } else {
+                e.set_pred_src_file(68..71, 71, &self.srcs[2], pred_file);
+            }
+        }
+
+        if preds >= 3 {
+            e.set_field(72..77, self.ops[0].lut >> 3);
+            e.set_pred_src_file(77..80, 80, &self.srcs[1], pred_file);
+        } else {
+            e.set_field(72..80, self.ops[0].lut);
+        }
 
         e.set_pred_dst(81..84, &self.dsts[0]);
         e.set_pred_dst(84..87, &self.dsts[1]);
+        if preds >= 1 {
+            e.set_pred_src_file(87..90, 90, &self.srcs[0], pred_file);
+        }
     }
 }
 

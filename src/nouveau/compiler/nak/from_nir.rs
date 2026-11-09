@@ -1526,6 +1526,31 @@ impl<'a> ShaderFromNir<'a> {
                 });
                 dst.into()
             }
+            // We implement sign comparions with the .sign form of PLOP3. All
+            // known patterns will get normalized to x < 0 or x >= 0.
+            nir_op_ige | nir_op_ilt
+                if self.sm.sm() >= 70
+                    && alu.get_src(1).src.is_zero()
+                    && alu.get_src(1).bit_size() == 32
+                    && unsafe { nak_nir_is_only_used_by_logic_op(alu) } =>
+            {
+                let dst = b.alloc_ssa(RegFile::Pred);
+                b.push_op(OpPLop3 {
+                    dsts: [dst.into(), Dst::None],
+                    srcs: [srcs(0).into(), Src::ZERO, Src::ZERO],
+                    ops: [
+                        LogicOp3::new_lut(&|x, _, _| x),
+                        LogicOp3::new_const(false),
+                    ],
+                });
+                // for the x >= 0 pattern we need to inverse the result.
+                if alu.op == nir_op_ige {
+                    b.lop2(LogicOp2::PassB, true.into(), Src::from(dst).bnot())
+                        .into()
+                } else {
+                    dst.into()
+                }
+            }
             nir_op_ige | nir_op_ilt | nir_op_uge | nir_op_ult => {
                 let x = srcs(0).to_ssa();
                 let y = srcs(1).to_ssa();
@@ -1797,6 +1822,48 @@ impl<'a> ShaderFromNir<'a> {
                     assert!(alu.def.bit_size() == 32);
                     b.sel(ovf_lo.into(), u32::MAX.into(), sum_lo.into()).into()
                 }
+            }
+            nir_op_iadd_sat | nir_op_isub_sat => {
+                assert!(alu.def.bit_size() == 32);
+                assert!(self.sm.sm() >= 70);
+
+                let x = srcs(0);
+                let y = srcs(1);
+                let underflow = b.alloc_ssa(RegFile::Pred);
+                let overflow = b.alloc_ssa(RegFile::Pred);
+
+                let sum = if alu.op == nir_op_isub_sat {
+                    b.iadd(x.clone(), y.clone().ineg(), 0.into())
+                } else {
+                    b.iadd(x.clone(), y.clone(), 0.into())
+                };
+
+                b.push_op(OpPLop3 {
+                    dsts: [overflow.into(), underflow.into()],
+                    srcs: [x, y, sum.into()],
+                    ops: if alu.op == nir_op_iadd_sat {
+                        [
+                            // overflow if a and b are positive and d is negative
+                            LogicOp3::new_lut(&|a, b, d| !a & !b & d),
+                            // underflow if a and b are negative and d is positive
+                            LogicOp3::new_lut(&|a, b, d| a & b & !d),
+                        ]
+                    } else {
+                        [
+                            // overflow if a is positive and b and d are negative
+                            LogicOp3::new_lut(&|a, b, d| !a & b & d),
+                            // underflow if a is negative and b and d are positive
+                            LogicOp3::new_lut(&|a, b, d| a & !b & !d),
+                        ]
+                    },
+                });
+                let tmp = b.sel(
+                    overflow.into(),
+                    (i32::MAX as u32).into(),
+                    sum.into(),
+                );
+                b.sel(underflow.into(), (i32::MIN as u32).into(), tmp.into())
+                    .into()
             }
             nir_op_usub_sat => {
                 let x = srcs(0).to_ssa();

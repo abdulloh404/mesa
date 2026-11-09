@@ -227,21 +227,35 @@ impl LopPass {
         self.dedup_srcs(&mut op.ops[0], &op.srcs);
         self.dedup_srcs(&mut op.ops[1], &op.srcs);
 
-        // Replace unused sources with PT
-        for (i, src) in op.srcs.iter_mut().enumerate() {
-            if let Some(b) = src_as_bool(src) {
-                op.ops[0].fix_src(i, b);
-                op.ops[1].fix_src(i, b);
-            }
+        fn replace_unused(op: &mut OpPLop3) {
+            // Replace unused sources with PT
+            for (i, src) in op.srcs.iter_mut().enumerate() {
+                if let Some(imm) = src.as_u32(SrcType::ALU) {
+                    let b = imm >> 31 != 0;
+                    op.ops[0].fix_src(i, b);
+                    op.ops[1].fix_src(i, b);
+                }
 
-            if !op.ops[0].src_used(i) && !op.ops[1].src_used(i) {
-                *src = SrcRef::True.into();
+                if let Some(b) = src_as_bool(src) {
+                    op.ops[0].fix_src(i, b);
+                    op.ops[1].fix_src(i, b);
+                }
+
+                if !op.ops[0].src_used(i) && !op.ops[1].src_used(i) {
+                    *src = SrcRef::True.into();
+                }
             }
         }
+
+        // Get rid of unused sources.
+        replace_unused(op);
 
         for i in 0..3 {
             self.try_prop_to_src(&mut op.ops, &mut op.srcs, i);
         }
+
+        // We might have moved more constants in, so clean them up.
+        replace_unused(op);
 
         for i in 0..2 {
             if let Dst::SSA(ssa) = &op.dsts[i] {

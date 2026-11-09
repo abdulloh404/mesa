@@ -110,6 +110,9 @@ fn disassemble_instrs(instrs: Vec<Instr>, sm: u8) -> Vec<String> {
                 .into();
             line.make_ascii_lowercase();
 
+            // Somehow this happens with PLOP3:
+            line = line.replace("] [", "][");
+
             // Remove possible scheduling infos present as seen on CUDA 12.8.xx
             if let Some(pos) = line.find('?') {
                 line = line[0..pos].trim().into();
@@ -962,11 +965,7 @@ pub fn test_sgxt() {
 
 #[test]
 pub fn test_plop3() {
-    let p0 = RegRef::new(RegFile::Pred, 0, 1);
-    let p1 = RegRef::new(RegFile::Pred, 1, 1);
-    let p2 = RegRef::new(RegFile::Pred, 2, 1);
-    let p3 = RegRef::new(RegFile::Pred, 3, 1);
-    let p4 = RegRef::new(RegFile::Pred, 4, 1);
+    use RegFile::*;
 
     let src_mods = [SrcMod::None, SrcMod::BNot];
 
@@ -979,32 +978,98 @@ pub fn test_plop3() {
         for a_mod in src_mods {
             for b_mod in src_mods {
                 for c_mod in src_mods {
-                    for lut_bit in 0..16 {
-                        let lut = 1 << lut_bit;
-                        let lut0 = (lut >> 0) as u8;
-                        let lut1 = (lut >> 8) as u8;
+                    for files in [
+                        (Pred, Pred, Pred, Pred),
+                        (Pred, Pred, Pred, UPred),
+                        (Pred, Pred, GPR, Pred),
+                        (Pred, Pred, GPR, GPR),
+                        (Pred, GPR, GPR, GPR),
+                        (UPred, UPred, UPred, UPred),
+                        (UPred, UPred, UGPR, UPred),
+                        (UPred, UPred, UGPR, UGPR),
+                        (UPred, UGPR, UGPR, UGPR),
+                    ] {
+                        let src1_srcs: Vec<Src> = if files.2 == GPR {
+                            let mut srcs = vec![
+                                RegRef::new(GPR, 3, 1).into(),
+                                RegRef::new(UGPR, 3, 1).into(),
+                            ];
 
-                        let mut instr = OpPLop3 {
-                            dsts: [p0.into(), p1.into()],
-                            ops: [
-                                LogicOp3 { lut: lut0 },
-                                LogicOp3 { lut: lut1 },
-                            ],
-                            srcs: [p2.into(), p3.into(), p4.into()],
+                            if sm < 100 {
+                                srcs.push(
+                                    CBufRef {
+                                        buf: CBuf::Binding(0x12),
+                                        offset: 0x1234,
+                                    }
+                                    .into(),
+                                );
+                                srcs.push(
+                                    CBufRef {
+                                        buf: CBuf::BindlessUGPR(RegRef::new(
+                                            UGPR, 6, 1,
+                                        )),
+                                        offset: 0x1234,
+                                    }
+                                    .into(),
+                                );
+                            }
+
+                            srcs
+                        } else {
+                            vec![RegRef::new(files.2, 3, 1).into()]
                         };
-                        instr.srcs[0].src_mod = a_mod;
-                        instr.srcs[1].src_mod = b_mod;
-                        instr.srcs[2].src_mod = c_mod;
 
-                        let disasm = format!(
-                            "plop3.lut p0, p1, {}, {}, {}, {:#x}, {:#x};",
-                            instr.srcs[0],
-                            instr.srcs[1],
-                            instr.srcs[2],
-                            lut0,
-                            lut1,
-                        );
-                        c.push(instr, disasm);
+                        for src1 in src1_srcs {
+                            let p0 = RegRef::new(files.0, 0, 1);
+                            let p1 = RegRef::new(files.0, 1, 1);
+                            let src0 = RegRef::new(files.1, 2, 1);
+                            let src2 = RegRef::new(files.3, 4, 1);
+
+                            for lut_bit in 0..16 {
+                                let lut = 1 << lut_bit;
+                                let lut0 = (lut >> 0) as u8;
+                                let lut1 = (lut >> 8) as u8;
+
+                                let mut instr = OpPLop3 {
+                                    dsts: [p0.into(), p1.into()],
+                                    ops: [
+                                        LogicOp3 { lut: lut0 },
+                                        LogicOp3 { lut: lut1 },
+                                    ],
+                                    srcs: [
+                                        src0.into(),
+                                        src1.clone(),
+                                        src2.into(),
+                                    ],
+                                };
+
+                                let mods = [a_mod, b_mod, c_mod];
+                                let mut sign = ["", "", ""];
+                                for s in 0..=2 {
+                                    if instr.srcs[s].is_predicate() {
+                                        instr.srcs[s].src_mod = mods[s];
+                                    } else {
+                                        sign[s] = ".sign";
+                                    }
+                                }
+
+                                let plop3 = if files.0 == UPred {
+                                    "uplop3"
+                                } else {
+                                    "plop3"
+                                };
+                                let disasm = format!(
+                                    "{plop3}.lut {p0}, {p1}, {}{}, {}{}, {}{}, {lut0:#x}, {lut1:#x};",
+                                    instr.srcs[0],
+                                    sign[0],
+                                    instr.srcs[1],
+                                    sign[1],
+                                    instr.srcs[2],
+                                    sign[2],
+                                );
+                                c.push(instr, disasm);
+                            }
+                        }
                     }
                 }
             }

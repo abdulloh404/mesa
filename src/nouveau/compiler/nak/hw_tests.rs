@@ -955,6 +955,54 @@ fn test_op_lop3() {
     }
 }
 
+/// Verifies that PLOP3 selects the high bit of non predicate sources and that
+/// they translate to predicates without inverting the value.
+#[test]
+fn test_op_plop3_sign() {
+    let run = RunSingleton::get();
+    if run.sm.sm() < 70 {
+        return;
+    }
+
+    for lut in 0..255 {
+        let mut b = TestShaderBuilder::new(&run.sm);
+        let invocations = 100;
+
+        let x = Src::from(b.ld_test_data(0, MemType::B32)[0]);
+        let y = Src::from(b.ld_test_data(4, MemType::B32)[0]);
+        let z = Src::from(b.ld_test_data(8, MemType::B32)[0]);
+
+        let pred = b.alloc_ssa(RegFile::Pred);
+        let lut = LogicOp3 { lut };
+        b.push_op(OpPLop3 {
+            dsts: [pred.into(), Dst::None],
+            srcs: [x.into(), y.into(), z.into()],
+            ops: [lut, LogicOp3::new_const(false)],
+        });
+        let dst = b.sel(pred.into(), 1.into(), 0.into());
+        b.st_test_data(12, MemType::B32, dst.into());
+
+        let bin = b.compile();
+
+        let mut a = Acorn::new();
+        let mut data: Vec<[u32; 4]> = Vec::new();
+        for _ in 0..invocations {
+            data.push([a.get_u32(), a.get_u32(), a.get_u32(), 0]);
+        }
+
+        run.run.run(&bin, &mut data).unwrap();
+
+        for d in &data {
+            let x = (d[0] >> 31) == 1;
+            let y = (d[1] >> 31) == 1;
+            let z = (d[2] >> 31) == 1;
+            let res = d[3] == 1;
+
+            assert_eq!(lut.eval(x, y, z), res);
+        }
+    }
+}
+
 #[test]
 fn test_op_popc() {
     let src_mods = [SrcMod::None, SrcMod::BNot];
