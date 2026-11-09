@@ -445,192 +445,6 @@ blorp_blit_txf_ms_mcs(nir_builder *b, struct blorp_builder *bb, nir_def *pos)
 }
 
 /**
- * Emit code to compensate for the difference between MSAA and non-MSAA
- * surfaces.
- *
- * This code modifies the X and Y coordinates according to the formula:
- *
- *   (X', Y', S') = encode_msaa(num_samples, IMS, X, Y, S)
- */
-static inline nir_def *
-blorp_nir_encode_msaa(nir_builder *b, nir_def *pos,
-                      unsigned num_samples, enum isl_msaa_layout layout)
-{
-   switch (layout) {
-   case ISL_MSAA_LAYOUT_NONE:
-   case ISL_MSAA_LAYOUT_ARRAY:
-      /* No translation needed */
-      return pos;
-   case ISL_MSAA_LAYOUT_INTERLEAVED: {
-      nir_def *x_in = nir_channel(b, pos, 0);
-      nir_def *y_in = nir_channel(b, pos, 1);
-      nir_def *z_in = nir_channel(b, pos, 2);
-      nir_def *s_in = nir_channel(b, pos, 3);
-
-      nir_def *x_out = nir_imm_int(b, 0);
-      nir_def *y_out = nir_imm_int(b, 0);
-      switch (num_samples) {
-      case 2:
-      case 4:
-         /* encode_msaa(2, IMS, X, Y, S) = (X', Y', 0)
-          *   where X' = (X & ~0b1) << 1 | (S & 0b1) << 1 | (X & 0b1)
-          *         Y' = Y
-          *
-          * encode_msaa(4, IMS, X, Y, S) = (X', Y', 0)
-          *   where X' = (X & ~0b1) << 1 | (S & 0b1) << 1 | (X & 0b1)
-          *         Y' = (Y & ~0b1) << 1 | (S & 0b10) | (Y & 0b1)
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffffe, 1);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x1, 1);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         if (num_samples == 2) {
-            y_out = y_in;
-         } else {
-            y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffe, 1);
-            y_out = nir_mask_shift_or(b, y_out, s_in, 0x2, 0);
-            y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         }
-         break;
-
-      case 8:
-         /* encode_msaa(8, IMS, X, Y, S) = (X', Y', 0)
-          *   where X' = (X & ~0b1) << 2 | (S & 0b100) | (S & 0b1) << 1
-          *              | (X & 0b1)
-          *         Y' = (Y & ~0b1) << 1 | (S & 0b10) | (Y & 0b1)
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffffe, 2);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x4, 0);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x1, 1);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffe, 1);
-         y_out = nir_mask_shift_or(b, y_out, s_in, 0x2, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         break;
-
-      case 16:
-         /* encode_msaa(16, IMS, X, Y, S) = (X', Y', 0)
-          *   where X' = (X & ~0b1) << 2 | (S & 0b100) | (S & 0b1) << 1
-          *              | (X & 0b1)
-          *         Y' = (Y & ~0b1) << 2 | (S & 0b1000) >> 1 (S & 0b10)
-          *              | (Y & 0b1)
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffffe, 2);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x4, 0);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x1, 1);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffe, 2);
-         y_out = nir_mask_shift_or(b, y_out, s_in, 0x8, -1);
-         y_out = nir_mask_shift_or(b, y_out, s_in, 0x2, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         break;
-
-      default:
-         UNREACHABLE("Invalid number of samples for IMS layout");
-      }
-
-      return nir_vec4(b, x_out, y_out, z_in, nir_imm_int(b, 0));
-   }
-
-   default:
-      UNREACHABLE("Invalid MSAA layout");
-   }
-}
-
-/**
- * Emit code to compensate for the difference between MSAA and non-MSAA
- * surfaces.
- *
- * This code modifies the X and Y coordinates according to the formula:
- *
- *   (X', Y', S) = decode_msaa(num_samples, IMS, X, Y, S)
- */
-static inline nir_def *
-blorp_nir_decode_msaa(nir_builder *b, nir_def *pos,
-                      unsigned num_samples, enum isl_msaa_layout layout)
-{
-   switch (layout) {
-   case ISL_MSAA_LAYOUT_NONE:
-   case ISL_MSAA_LAYOUT_ARRAY:
-      /* No translation necessary. */
-      return pos;
-   case ISL_MSAA_LAYOUT_INTERLEAVED: {
-      nir_def *x_in = nir_channel(b, pos, 0);
-      nir_def *y_in = nir_channel(b, pos, 1);
-      nir_def *z_in = nir_channel(b, pos, 2);
-
-      nir_def *x_out = nir_imm_int(b, 0);
-      nir_def *y_out = nir_imm_int(b, 0);
-      nir_def *s_out = nir_imm_int(b, 0);
-      switch (num_samples) {
-      case 2:
-      case 4:
-         /* decode_msaa(2, IMS, X, Y, 0) = (X', Y', S)
-          *   where X' = (X & ~0b11) >> 1 | (X & 0b1)
-          *         S = (X & 0b10) >> 1
-          *
-          * decode_msaa(4, IMS, X, Y, 0) = (X', Y', S)
-          *   where X' = (X & ~0b11) >> 1 | (X & 0b1)
-          *         Y' = (Y & ~0b11) >> 1 | (Y & 0b1)
-          *         S = (Y & 0b10) | (X & 0b10) >> 1
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffffc, -1);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         if (num_samples == 2) {
-            y_out = y_in;
-            s_out = nir_mask_shift_or(b, s_out, x_in, 0x2, -1);
-         } else {
-            y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffc, -1);
-            y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-            s_out = nir_mask_shift_or(b, s_out, x_in, 0x2, -1);
-            s_out = nir_mask_shift_or(b, s_out, y_in, 0x2, 0);
-         }
-         break;
-
-      case 8:
-         /* decode_msaa(8, IMS, X, Y, 0) = (X', Y', S)
-          *   where X' = (X & ~0b111) >> 2 | (X & 0b1)
-          *         Y' = (Y & ~0b11) >> 1 | (Y & 0b1)
-          *         S = (X & 0b100) | (Y & 0b10) | (X & 0b10) >> 1
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffff8, -2);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffc, -1);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         s_out = nir_mask_shift_or(b, s_out, x_in, 0x4, 0);
-         s_out = nir_mask_shift_or(b, s_out, y_in, 0x2, 0);
-         s_out = nir_mask_shift_or(b, s_out, x_in, 0x2, -1);
-         break;
-
-      case 16:
-         /* decode_msaa(16, IMS, X, Y, 0) = (X', Y', S)
-          *   where X' = (X & ~0b111) >> 2 | (X & 0b1)
-          *         Y' = (Y & ~0b111) >> 2 | (Y & 0b1)
-          *         S = (Y & 0b100) << 1 | (X & 0b100) |
-          *             (Y & 0b10) | (X & 0b10) >> 1
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffff8, -2);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffff8, -2);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         s_out = nir_mask_shift_or(b, s_out, y_in, 0x4, 1);
-         s_out = nir_mask_shift_or(b, s_out, x_in, 0x4, 0);
-         s_out = nir_mask_shift_or(b, s_out, y_in, 0x2, 0);
-         s_out = nir_mask_shift_or(b, s_out, x_in, 0x2, -1);
-         break;
-
-      default:
-         UNREACHABLE("Invalid number of samples for IMS layout");
-      }
-
-      return nir_vec4(b, x_out, y_out, z_in, s_out);
-   }
-
-   default:
-      UNREACHABLE("Invalid MSAA layout");
-   }
-}
-
-/**
  * Count the number of trailing 1 bits in the given value.  For example:
  *
  * count_trailing_one_bits(0) == 0
@@ -1146,6 +960,24 @@ init_swiz_px(uint8_t dst[16],
          swiz -= fmt_bs_order;
       }
 
+      if (info->layout == ISL_MSAA_LAYOUT_INTERLEAVED) {
+         if (info->samples >= 8 && ISL_ADDR_SWIZ_COMPONENT(swiz) == 0 &&
+             ISL_ADDR_SWIZ_INDEX(swiz) >= 2) {
+            /* Replace U(2) with S(2) and shift the remaining U's by 1. */
+            swiz = swiz == ISL_ADDR_SWIZ_U(2) ? ISL_ADDR_SWIZ_S(2) : swiz - 1;
+         }
+         if (info->samples >= 4 && ISL_ADDR_SWIZ_COMPONENT(swiz) == 1 &&
+             ISL_ADDR_SWIZ_INDEX(swiz) >= 1) {
+            /* Replace V(1) with S(1) and shift the remaining V's by 1. */
+            swiz = swiz == ISL_ADDR_SWIZ_V(1) ? ISL_ADDR_SWIZ_S(1) : swiz - 1;
+         }
+         if (info->samples >= 2 && ISL_ADDR_SWIZ_COMPONENT(swiz) == 0 &&
+             ISL_ADDR_SWIZ_INDEX(swiz) >= 1) {
+            /* Replace U(1) with S(0) and shift the remaining U's by 1. */
+            swiz = swiz == ISL_ADDR_SWIZ_U(1) ? ISL_ADDR_SWIZ_S(0) : swiz - 1;
+         }
+      }
+
       dst[s - fmt_bs_order] = swiz;
    }
 }
@@ -1476,33 +1308,30 @@ blorp_build_nir_shader(struct blorp_context *blorp,
     * the same as the configuration of the render target, then these
     * coordinates are wrong and we have to adjust them to compensate for the
     * difference.
+    *
+    * Retiling will replace components which are not represented by the
+    * swizzle with zero. This is not a problem for the Z component because we
+    * flatten the source to a single level/layer/tile when retiling. This is
+    * also not a problem for the S component because only IMS surfaces are
+    * retiled. So, the component will be reflected in the swizzle.
     */
-   if (key->rt.tiling != key->dst.tiling ||
-       key->rt.samples != key->dst.samples ||
-       key->rt.layout != key->dst.layout) {
-      dst_pos = blorp_nir_encode_msaa(&b, dst_pos, key->rt.samples,
-                                      key->rt.layout);
-      /* Now (X, Y, S) = detile(rt_tiling, offset) */
-      if (key->rt.tiling != key->dst.tiling) {
+   nir_def *comp = NULL;
+   if (memcmp(&key->dst, &key->rt, sizeof(key->rt))) {
+      if (key->dst.fmt_bpb % 3 == 0) {
+         assert(key->dst.fmt_bpb == 3 * key->rt.fmt_bpb);
+         /* The destination image is bound as a red texture three times as
+          * wide as the actual image.  Our shader is effectively running one
+          * color component at a time.  We need to save off the component and
+          * adjust the destination position.
+          */
+         nir_def *dst_x = nir_channel(&b, dst_pos, 0);
+         comp = nir_umod_imm(&b, dst_x, 3);
+         nir_def *rt_x = nir_idiv(&b, dst_x, nir_imm_int(&b, 3));
+         dst_pos = nir_vector_insert_imm(&b, dst_pos, rt_x, 0);
+      } else {
          dst_pos = blorp_nir_retile(&b, dst_pos, &key->rt, &key->dst,
                                     key->rt.fmt_bpb);
       }
-      /* Now (X, Y, S) = detile(rt_tiling, offset) */
-      dst_pos = blorp_nir_decode_msaa(&b, dst_pos, key->dst.samples,
-                                      key->dst.layout);
-   }
-
-   nir_def *comp = NULL;
-   if (key->dst.fmt_bpb % 3 == 0) {
-      /* The destination image is bound as a red texture three times as wide
-       * as the actual image.  Our shader is effectively running one color
-       * component at a time.  We need to save off the component and adjust
-       * the destination position.
-       */
-      nir_def *dst_x = nir_channel(&b, dst_pos, 0);
-      comp = nir_umod_imm(&b, dst_x, 3);
-      nir_def *rt_x = nir_idiv(&b, dst_x, nir_imm_int(&b, 3));
-      dst_pos = nir_vector_insert_imm(&b, dst_pos, rt_x, 0);
    }
 
    /* Now (X, Y, S) = decode_msaa(dst_samples, detile(dst_tiling, offset)).
@@ -1548,20 +1377,17 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        * If the actual tiling and sample count of the source surface are
        * not the same as the configuration of the texture, then we need to
        * adjust the coordinates to compensate for the difference.
+       *
+       * Retiling will replace components which are not represented by the
+       * swizzle with zero. This is not a problem for the Z component because
+       * we flatten the source to a single level/layer/tile when retiling.
+       * This is also not a problem for the S component because only IMS
+       * surfaces are retiled. So, the component will be reflected in the
+       * swizzle.
        */
-      if (key->tex.tiling != key->src.tiling ||
-          key->tex.samples != key->src.samples ||
-          key->tex.layout != key->src.layout) {
-         src_pos = blorp_nir_encode_msaa(&b, src_pos, key->src.samples,
-                                         key->src.layout);
-         /* Now (X, Y, S) = detile(src_tiling, offset) */
-         if (key->tex.tiling != key->src.tiling) {
-            src_pos = blorp_nir_retile(&b, src_pos, &key->src, &key->tex,
-                                       key->tex.fmt_bpb);
-         }
-         /* Now (X, Y, S) = detile(tex_tiling, offset) */
-         src_pos = blorp_nir_decode_msaa(&b, src_pos, key->tex.samples,
-                                         key->tex.layout);
+      if (memcmp(&key->src, &key->tex, sizeof(key->tex))) {
+         src_pos = blorp_nir_retile(&b, src_pos, &key->src, &key->tex,
+                                    key->tex.fmt_bpb);
       }
 
       if (key->need_src_offset) {
