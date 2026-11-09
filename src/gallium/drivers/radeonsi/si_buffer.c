@@ -364,6 +364,11 @@ static void *si_buffer_get_transfer(struct pipe_context *ctx, struct pipe_resour
    return data;
 }
 
+static struct pipe_resource *
+si_aligned_buffer_create_clientptr(struct pipe_screen *screen, unsigned flags, unsigned usage,
+                                   unsigned size, unsigned alignment,
+                                   struct pipe_clientptr_heap *clientptr_heap);
+
 static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resource *resource,
                                     unsigned level, unsigned usage, const struct pipe_box *box,
                                     struct pipe_transfer **ptransfer)
@@ -453,10 +458,28 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
          else
             upload_ctx = &sctx->b;
 
-         u_upload_alloc_ref(upload_ctx->stream_uploader, 0,
-                            box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
-                            sctx->screen->info.tcc_cache_line_size, &offset,
-                            (struct pipe_resource **)&staging, (void **)&data);
+         if (usage & PIPE_MAP_CLIENT_POINTER) {
+            if (!upload_ctx->clientptr_uploader) {
+               upload_ctx->clientptr_uploader =
+                  u_upload_clone_clientptr(upload_ctx, upload_ctx->stream_uploader,
+                                           resource->clientptr_heap);
+
+               if (!upload_ctx->clientptr_uploader) {
+                  mesa_loge("radeonsi: client-pointer upload manager allocation failed");
+                  return NULL;
+               }
+            }
+
+            u_upload_alloc_ref(upload_ctx->clientptr_uploader, 0,
+                               box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
+                               sctx->screen->info.tcc_cache_line_size, &offset,
+                               (struct pipe_resource **)&staging, (void **)&data);
+         } else {
+            u_upload_alloc_ref(upload_ctx->stream_uploader, 0,
+                               box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
+                               sctx->screen->info.tcc_cache_line_size, &offset,
+                               (struct pipe_resource **)&staging, (void **)&data);
+         }
 
          if (staging) {
             data += box->x % SI_MAP_BUFFER_ALIGNMENT;
@@ -477,10 +500,12 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
       struct si_resource *staging;
 
       assert(!(usage & (TC_TRANSFER_MAP_THREADED_UNSYNC | PIPE_MAP_THREAD_SAFE)));
-      staging = si_aligned_buffer_create(ctx->screen,
+      staging = si_resource(si_aligned_buffer_create_clientptr(ctx->screen,
                                          SI_RESOURCE_FLAG_GL2_BYPASS | SI_RESOURCE_FLAG_DRIVER_INTERNAL,
                                          PIPE_USAGE_STAGING,
-                                         box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT), 256);
+                                         box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT), 256,
+                                         usage & PIPE_MAP_CLIENT_POINTER ?
+                                            resource->clientptr_heap : NULL));
       if (staging) {
          /* Copy the VRAM buffer to the staging buffer. */
          si_barrier_before_simple_buffer_op(sctx, 0, &staging->b.b, resource);

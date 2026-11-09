@@ -34,6 +34,8 @@ static void si_destroy_context(struct pipe_context *context)
       u_upload_destroy(sctx->b.stream_uploader);
    if (sctx->b.const_uploader && sctx->b.const_uploader != sctx->b.stream_uploader)
       u_upload_destroy(sctx->b.const_uploader);
+   if (sctx->b.clientptr_uploader)
+      u_upload_destroy(sctx->b.clientptr_uploader);
    if (sctx->cached_gtt_allocator)
       u_upload_destroy(sctx->cached_gtt_allocator);
 
