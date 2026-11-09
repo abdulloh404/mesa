@@ -1250,6 +1250,7 @@ impl<'a> ShaderFromNir<'a> {
                         },
                         ftz: self.float_ctl[ftype].ftz,
                         dnz: false,
+                        src0_factor: FMulFactor::M1,
                     });
                 } else if alu.def.bit_size() == 16 {
                     assert!(
@@ -1272,10 +1273,41 @@ impl<'a> ShaderFromNir<'a> {
                 }
                 dst
             }
-            nir_op_fmulz => {
+            nir_op_fmul3_nv => {
+                let dst = b.alloc_ssa_vec(RegFile::GPR, 1);
+                let factor = alu
+                    .get_src(2)
+                    .comp_as_uint(0)
+                    .expect("fmul3_nv only with constants supported")
+                    as u32;
+                b.push_op(OpFMul {
+                    dst: dst.clone().into(),
+                    srcs: [srcs(0), srcs(1)],
+                    saturate: self.try_saturate_alu_dst(&alu.def),
+                    rnd_mode: self.float_ctl[FloatType::F32].rnd_mode,
+                    ftz: self.float_ctl[FloatType::F32].ftz,
+                    dnz: false,
+                    src0_factor: FMulFactor::try_from(f32::from_bits(factor))
+                        .unwrap(),
+                });
+                dst
+            }
+            nir_op_fmulz | nir_op_fmulz3_nv => {
                 assert!(alu.def.bit_size() == 32);
                 // DNZ implies FTZ so we need FTZ set or this is invalid
                 assert!(self.float_ctl.fp32.ftz);
+                let factor = if alu.op == nir_op_fmulz {
+                    FMulFactor::M1
+                } else {
+                    FMulFactor::try_from(f32::from_bits(
+                        alu.get_src(2)
+                            .comp_as_uint(0)
+                            .expect("fmul3_nv only with constants supported")
+                            as u32,
+                    ))
+                    .unwrap()
+                };
+
                 let dst = b.alloc_ssa(RegFile::GPR);
                 b.push_op(OpFMul {
                     dst: dst.into(),
@@ -1286,6 +1318,7 @@ impl<'a> ShaderFromNir<'a> {
                     // anyway so only set one of the two bits.
                     ftz: false,
                     dnz: true,
+                    src0_factor: factor,
                 });
                 dst.into()
             }

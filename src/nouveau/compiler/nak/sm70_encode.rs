@@ -991,7 +991,18 @@ impl SM70Op for OpFMul {
         e.set_bit(77, self.saturate);
         e.set_rnd_mode(78..80, self.rnd_mode);
         e.set_bit(80, self.ftz);
-        e.set_field(84..87, 0x4_u8); // TODO: PDIV
+        e.set_field(
+            84..87,
+            match self.src0_factor {
+                FMulFactor::D8 => 1_u8,
+                FMulFactor::D4 => 2_u8,
+                FMulFactor::D2 => 3_u8,
+                FMulFactor::M1 => 4_u8,
+                FMulFactor::M2 => 5_u8,
+                FMulFactor::M4 => 6_u8,
+                FMulFactor::M8 => 7_u8,
+            },
+        );
     }
 }
 
