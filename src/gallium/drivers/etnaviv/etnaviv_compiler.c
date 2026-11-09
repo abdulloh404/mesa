@@ -37,6 +37,8 @@ etna_compiler_create(const struct etna_core_info *info)
    bool has_sin_cos_sqrt = etna_core_has_feature(info, ETNA_FEATURE_HAS_SQRT_TRIG);
 
    compiler->options = (nir_shader_compiler_options) {
+      .io_options = nir_io_compaction_preserves_fs_input_vectors |
+                    nir_io_compaction_aligns_texture_sources,
       .has_texture_scaling = true,
       .lower_fpow = true,
       .lower_fround_even = true,
