@@ -1077,7 +1077,7 @@ void si_init_screen_buffer_functions(struct si_screen *sscreen)
       sscreen->b.free_vm = si_free_vm;
       sscreen->b.resource_assign_vma = si_resource_assign_vma;
    }
-   if (0) {
+   if (sscreen->ws->clientptr_heap_create) {
       sscreen->b.clientptr_heap_create = si_clientptr_heap_create;
       sscreen->b.clientptr_heap_destroy = si_clientptr_heap_destroy;
       sscreen->b.clientptr_range_reclaim = si_clientptr_range_reclaim;
