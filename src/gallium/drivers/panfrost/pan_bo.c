@@ -562,15 +562,14 @@ panfrost_bo_from_kmod_bo(struct panfrost_device *dev,
 }
 
 const char *
-panfrost_bo_replace_label(struct panfrost_bo *bo, const char *label,
-                          bool set_kernel_label)
+panfrost_bo_replace_label(struct panfrost_bo *bo, const char *label)
 {
    simple_mtx_lock(&bo->lock);
    const char *old_label = bo->label;
 
    bo->label = label;
 
-   if (set_kernel_label)
+   if (bo->dev->debug & PAN_DBG_LABEL)
       pan_kmod_set_bo_label(bo->dev->kmod.dev, bo->kmod_bo, label);
 
    simple_mtx_unlock(&bo->lock);
