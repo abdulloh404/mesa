@@ -440,7 +440,7 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
           force_discard_range ||
           !si_is_buffer_idle(sctx, buf, RADEON_USAGE_READWRITE)) {
          /* Do a wait-free write-only transfer using a temporary buffer. */
-         struct u_upload_mgr *uploader;
+         struct pipe_context *upload_ctx;
          struct si_resource *staging = NULL;
          unsigned offset;
 
@@ -449,13 +449,14 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
           * local to the calling thread.
           */
          if (usage & TC_TRANSFER_MAP_THREADED_UNSYNC)
-            uploader = sctx->tc->base.stream_uploader;
+            upload_ctx = &sctx->tc->base;
          else
-            uploader = sctx->b.stream_uploader;
+            upload_ctx = &sctx->b;
 
-         u_upload_alloc_ref(uploader, 0, box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
-                        sctx->screen->info.tcc_cache_line_size, &offset,
-                        (struct pipe_resource **)&staging, (void **)&data);
+         u_upload_alloc_ref(upload_ctx->stream_uploader, 0,
+                            box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
+                            sctx->screen->info.tcc_cache_line_size, &offset,
+                            (struct pipe_resource **)&staging, (void **)&data);
 
          if (staging) {
             data += box->x % SI_MAP_BUFFER_ALIGNMENT;
