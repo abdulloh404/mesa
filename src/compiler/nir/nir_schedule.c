@@ -1064,6 +1064,8 @@ nir_schedule_mark_node_scheduled(nir_schedule_scoreboard *scoreboard,
       nir_foreach_def(n->instr, nir_schedule_mark_def_scheduled, scoreboard);
    }
 
+   scoreboard->time = MAX2(n->ready_time, scoreboard->time);
+
    util_dynarray_foreach(&n->dag.edges, struct dag_edge, edge) {
       nir_schedule_node *child = (nir_schedule_node *)edge->child;
 
@@ -1081,7 +1083,6 @@ nir_schedule_mark_node_scheduled(nir_schedule_scoreboard *scoreboard,
 
    dag_prune_head(scoreboard->dag, &n->dag);
 
-   scoreboard->time = MAX2(n->ready_time, scoreboard->time);
    scoreboard->time++;
 }
 
