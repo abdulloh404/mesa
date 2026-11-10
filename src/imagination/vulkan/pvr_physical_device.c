@@ -1276,6 +1276,8 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
                                               &supported_features);
 
    supported_features.sparseBinding = pdevice->ws->features.supports_vm_bind;
+   supported_features.sparseResidencyBuffer =
+      pdevice->ws->features.supports_vm_bind;
 
    if (!pvr_physical_device_get_properties(pdevice, &supported_properties)) {
       result = vk_errorf(instance,

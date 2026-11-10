@@ -25,3 +25,4 @@ cl_arm_memory_import_dma_buf on rusticl
 VK_EXT_vertex_address_binding_unrestricted on RADV
 VK_EXT_depth_clip_control on dzn
 sparseBinding on pvr
+sparseResidencyBuffer on pvr
