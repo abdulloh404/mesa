@@ -34,6 +34,7 @@
 #include "pvr_entrypoints.h"
 #include "pvr_instance.h"
 #include "pvr_macros.h"
+#include "pvr_sparse.h"
 #include "pvr_winsys.h"
 #include "pvr_wsi.h"
 
@@ -662,6 +663,14 @@ static bool pvr_physical_device_get_properties(
    const uint32_t line_sub_pixel_precision_bits =
       PVR_HAS_FEATURE(dev_info, simple_internal_parameter_format) ? 4U : 8U;
 
+   VkDeviceSize sparse_address_space_size = 0U;
+   if (pdevice->ws->features.supports_vm_bind) {
+      struct pvr_winsys_heaps heaps;
+
+      pdevice->ws->ops->get_heaps_info(pdevice->ws, &heaps);
+      sparse_address_space_size = heaps.general_heap->size;
+   }
+
    *properties = (struct vk_properties){
       /* Vulkan 1.0 */
       .apiVersion = get_api_version(),
@@ -684,7 +693,9 @@ static bool pvr_physical_device_get_properties(
       .maxMemoryAllocationCount = 4096U,
       .maxSamplerAllocationCount = 4000U,
       .bufferImageGranularity = 1U,
-      .sparseAddressSpaceSize = 0U, /* Requires sparseBinding */
+      .sparseAddressSpaceSize = sparse_address_space_size,
+      .sparseResidencyStandard2DBlockShape =
+         pvr_sparse_image_residency_supported(pdevice),
       .maxBoundDescriptorSets = 4U,
       .maxPerStageDescriptorSamplers = 16,
       .maxPerStageDescriptorUniformBuffers = 13,
@@ -1266,6 +1277,15 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
    pvr_physical_device_get_supported_extensions(&supported_extensions, instance);
    pvr_physical_device_get_supported_features(&pdevice->dev_info,
                                               &supported_features);
+
+   supported_features.sparseBinding = pdevice->ws->features.supports_vm_bind;
+   supported_features.sparseResidencyBuffer =
+      pdevice->ws->features.supports_vm_bind;
+   supported_features.sparseResidencyImage2D =
+      pvr_sparse_image_residency_supported(pdevice);
+   supported_features.sparseResidencyAliased =
+      pdevice->ws->features.supports_vm_bind;
+
    if (!pvr_physical_device_get_properties(pdevice, &supported_properties)) {
       result = vk_errorf(instance,
                          VK_ERROR_INITIALIZATION_FAILED,
@@ -1360,6 +1380,8 @@ void pvr_GetPhysicalDeviceQueueFamilyProperties2(
    uint32_t *pQueueFamilyPropertyCount,
    VkQueueFamilyProperties2 *pQueueFamilyProperties)
 {
+   VK_FROM_HANDLE(pvr_physical_device, pdevice, physicalDevice);
+
    VK_OUTARRAY_MAKE_TYPED(VkQueueFamilyProperties2,
                           out,
                           pQueueFamilyProperties,
@@ -1367,6 +1389,11 @@ void pvr_GetPhysicalDeviceQueueFamilyProperties2(
 
    vk_outarray_append_typed (VkQueueFamilyProperties2, &out, p) {
       p->queueFamilyProperties = pvr_queue_family_properties;
+
+      if (pdevice->vk.supported_features.sparseBinding) {
+         p->queueFamilyProperties.queueFlags |=
+            VK_QUEUE_SPARSE_BINDING_BIT;
+      }
 
       vk_foreach_struct (sType, ext, p->pNext) {
          switch (sType) {
