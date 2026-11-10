@@ -104,8 +104,8 @@ typedef struct {
 
    nir_shader *shader;
 
-   /* Mapping from nir_def * to a struct set of
-    * instructions remaining to be scheduled using the register.
+   /* Mapping from nir_def * to a struct set of instructions and ifs
+    * remaining to be scheduled using the register.
     */
    struct hash_table *remaining_uses;
 
@@ -935,7 +935,7 @@ dump_state(nir_schedule_scoreboard *scoreboard)
 static void
 nir_schedule_mark_use(nir_schedule_scoreboard *scoreboard,
                       void *reg_or_def,
-                      nir_instr *reg_or_def_parent,
+                      void *reg_or_def_parent,
                       int pressure)
 {
    /* Make the value live if it's the first time it's been used. */
@@ -1359,7 +1359,9 @@ nir_schedule_ssa_def_init_scoreboard(nir_def *def, void *state)
       _mesa_set_add(def_uses, nir_src_use_instr(src));
    }
 
-   /* XXX: Handle if uses */
+   nir_foreach_if_use(src, def) {
+      _mesa_set_add(def_uses, nir_src_use_if(src));
+   }
 
    return true;
 }
@@ -1384,11 +1386,6 @@ nir_schedule_get_scoreboard(nir_shader *shader,
             nir_foreach_def(instr, nir_schedule_ssa_def_init_scoreboard,
                             scoreboard);
          }
-
-         /* XXX: We're ignoring if uses, which may prioritize scheduling other
-          * uses of the if src even when it doesn't help.  That's not many
-          * values, though, so meh.
-          */
       }
    }
 
@@ -1407,15 +1404,17 @@ nir_schedule_validate_uses(nir_schedule_scoreboard *scoreboard)
    hash_table_foreach(scoreboard->remaining_uses, entry) {
       struct set *remaining_uses = entry->data;
 
-      set_foreach(remaining_uses, instr_entry) {
-         if (!any_uses) {
-            fprintf(stderr, "Tracked uses remain after scheduling.  "
-                            "Affected instructions: \n");
-            any_uses = true;
-         }
-         nir_print_instr(instr_entry->key, stderr);
-         fprintf(stderr, "\n");
+      if (remaining_uses->entries == 0)
+         continue;
+
+      if (!any_uses) {
+         fprintf(stderr, "Tracked uses remain after scheduling.  "
+                         "Affected definitions: \n");
+         any_uses = true;
       }
+      const nir_def *def = entry->key;
+      nir_print_instr(nir_def_instr(def), stderr);
+      fprintf(stderr, "\n");
    }
 
    assert(!any_uses);
@@ -1455,6 +1454,13 @@ nir_schedule(nir_shader *shader,
       nir_foreach_block(block, impl) {
          /* XXX: This scheduler depends on block traversal order. */
          nir_schedule_block(scoreboard, block);
+
+         nir_if *nif = nir_block_get_following_if(block);
+         if (nif) {
+            nir_schedule_mark_use(scoreboard, nif->condition.ssa, nif,
+                                  nir_schedule_src_pressure(scoreboard,
+                                                            &nif->condition));
+         }
       }
 
       nir_progress(true, impl, nir_metadata_control_flow | nir_metadata_divergence | nir_metadata_live_defs);
