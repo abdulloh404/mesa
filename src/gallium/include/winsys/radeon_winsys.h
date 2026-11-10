@@ -1016,7 +1016,7 @@ struct amdgpu_winsys_options {
    bool is_virtio;
    bool check_vm;
    bool reserve_vmid;
-   bool userq_job_log;
+   bool userq_log;
    bool noop_cs;
    bool ib_caches_flush;
    bool dump_bo_history;
