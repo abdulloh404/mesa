@@ -45,20 +45,20 @@ struct blorp_blit_prog_key
    enum isl_aux_usage tex_aux_usage;
 
    /* Actual number of samples per pixel in the source image. */
-   unsigned src_samples;
+   uint8_t src_samples;
 
    /* Actual number of samples per pixel in the destination image. */
-   unsigned dst_samples;
+   uint8_t dst_samples;
 
    /* Number of samples per pixel that have been configured in the surface
     * state for texturing from.
     */
-   unsigned tex_samples;
+   uint8_t tex_samples;
 
    /* Number of samples per pixel that have been configured in the render
     * target.
     */
-   unsigned rt_samples;
+   uint8_t rt_samples;
 
    /* Actual MSAA layout used by the source image. */
    enum isl_msaa_layout src_layout;
