@@ -126,7 +126,7 @@ amdgpu_userq_dw_to_native_unit(const struct amdgpu_userq *userq, uint64_t value)
 }
 
 void
-amdgpu_userq_start_job_log_thread(struct amdgpu_winsys *aws);
+amdgpu_userq_start_log_thread(struct amdgpu_winsys *aws);
 
 bool
 amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum amd_ip_type ip_type,

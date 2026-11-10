@@ -1413,7 +1413,7 @@ static void amdgpu_cs_add_userq_packets(struct amdgpu_winsys *aws,
          cond_exec_skip_counts[0].start_wptr = amdgpu_pkt_get_next_wptr();
       }
 
-      if (aws->userq_job_log)
+      if (aws->userq_log)
          add_dbg_count_write_data_pkt(1);
 
       if (num_fences) {
@@ -1449,7 +1449,7 @@ static void amdgpu_cs_add_userq_packets(struct amdgpu_winsys *aws,
          }
       }
 
-      if (aws->userq_job_log)
+      if (aws->userq_log)
          add_dbg_count_write_data_pkt(2);
 
       amdgpu_pkt_add_dw(PKT3(PKT3_HDP_FLUSH, 0, 0));
@@ -1517,7 +1517,7 @@ static void amdgpu_cs_add_userq_packets(struct amdgpu_winsys *aws,
                                                          S_224_EXEC_USERQ_OVERRULE_CMD(1);
       }
    } else if (userq->ip_type == AMD_IP_SDMA) {
-      if (aws->userq_job_log)
+      if (aws->userq_log)
          add_dbg_count_write_data_pkt_sdma(1);
 
       /* TBD: 64bit fence dependencies support to be added when available */
@@ -1535,7 +1535,7 @@ static void amdgpu_cs_add_userq_packets(struct amdgpu_winsys *aws,
          amdgpu_pkt_add_dw(SDMA_POLL_INTERVAL | SDMA_POLL_RETRY_INDEFINITELY << 16);
       }
 
-      if (aws->userq_job_log)
+      if (aws->userq_log)
          add_dbg_count_write_data_pkt_sdma(2);
 
       /* An IB packet must end on an 8 DW boundary -- the next dword after it
@@ -1668,7 +1668,7 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
    if (r)
       mesa_loge("amdgpu: getting wait fences failed\n");
 
-   if (aws->userq_job_log) {
+   if (aws->userq_log) {
       for (unsigned i = 0; i < userq_wait_data.num_fences; i++) {
          /* The uq_va memory is allocated in kernel from a memory chunk. This memory chunk is
           * mapped to same address for all process/apps. Once uq_va is guess mapped to a
@@ -1712,7 +1712,7 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
    userq->doorbell_bo_map[userq->doorbell_index] = wptr_value;
    r = ac_drm_userq_signal(aws->dev, &userq_signal_data);
 
-   if (aws->userq_job_log) {
+   if (aws->userq_log) {
       mesa_logi("amdgpu: uq_log: %s:  submitted_job=%llx\n", amdgpu_userq_str[acs->queue_index],
                 (long long)*userq->wptr_bo_map);
    }

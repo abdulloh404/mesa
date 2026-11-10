@@ -81,12 +81,12 @@ amdgpu_userq_ring_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq,
 }
 
 static void *
-userq_job_log_thread(void *data)
+userq_log_thread(void *data)
 {
    struct amdgpu_winsys *aws = data;
    struct amdgpu_userq *userq;
 
-   while (aws->userq_job_log) {
+   while (aws->userq_log) {
       os_time_sleep(1000 * 700);
       for (unsigned i = 0; i < AMDGPU_MAX_QUEUES; i++) {
          userq = &aws->queues[i].userq;
@@ -114,9 +114,9 @@ userq_job_log_thread(void *data)
 }
 
 void
-amdgpu_userq_start_job_log_thread(struct amdgpu_winsys *aws)
+amdgpu_userq_start_log_thread(struct amdgpu_winsys *aws)
 {
-   pthread_create(&aws->userq_job_log_thread, NULL, userq_job_log_thread, aws);
+   pthread_create(&aws->userq_log_thread, NULL, userq_log_thread, aws);
 }
 
 void
