@@ -988,6 +988,47 @@ init_swiz_px(uint8_t dst[16],
    }
 }
 
+static void
+common_subtile_B_to_px(const struct swiz_info *swiz_info_1,
+                       const struct swiz_info *swiz_info_2,
+                       uint32_t fmt_bpb,
+                       struct isl_extent4d *sub_tl_px_1,
+                       struct isl_extent4d *sub_tl_px_2)
+{
+   uint8_t addr_swiz_1[16], addr_swiz_2[16];
+   init_swiz_px(addr_swiz_1, swiz_info_1, fmt_bpb);
+   init_swiz_px(addr_swiz_2, swiz_info_2, fmt_bpb);
+
+   /* Compare the most significant swizzle bits to determine the
+    * smallest common subtile between the two swizzles.
+    */
+   int subtile_bits = 16;
+   while (subtile_bits) {
+      if (ISL_ADDR_SWIZ_COMPONENT(addr_swiz_1[subtile_bits - 1]) ==
+          ISL_ADDR_SWIZ_COMPONENT(addr_swiz_2[subtile_bits - 1])) {
+         subtile_bits--;
+      } else {
+         break;
+      }
+   }
+
+   const isl_tile_extent sub_tl_constants_px_1 =
+      isl_swizzle_get_tile_coefficients(addr_swiz_1, subtile_bits, 1);
+   const isl_tile_extent sub_tl_constants_px_2 =
+      isl_swizzle_get_tile_coefficients(addr_swiz_2, subtile_bits, 1);
+
+   *sub_tl_px_1 =
+      isl_extent4d(1 << sub_tl_constants_px_1.w,
+                   1 << sub_tl_constants_px_1.h,
+                   1 << sub_tl_constants_px_1.d,
+                   1 << sub_tl_constants_px_1.a);
+   *sub_tl_px_2 =
+      isl_extent4d(1 << sub_tl_constants_px_2.w,
+                   1 << sub_tl_constants_px_2.h,
+                   1 << sub_tl_constants_px_2.d,
+                   1 << sub_tl_constants_px_2.a);
+}
+
 /* Apply an ISL address swizzle to a vector, returning a scalar.
  *
  * The components of vec must not go past swiz_extent.
@@ -1331,6 +1372,9 @@ blorp_build_nir_shader(struct blorp_context *blorp,
           */
          nir_def *dst_x = nir_udiv_imm(&b, nir_channel(&b, rt_pos, 0), 3);
          dst_pos = nir_vector_insert_imm(&b, rt_pos, dst_x, 0);
+      } else if (key->dst_usage == ISL_SURF_USAGE_STORAGE_BIT) {
+         rt_pos = blorp_nir_retile(&b, dst_pos, &key->dst, &key->rt,
+                                   key->rt.fmt_bpb);
       } else {
          dst_pos = blorp_nir_retile(&b, rt_pos, &key->rt, &key->dst,
                                     key->rt.fmt_bpb);
@@ -2100,95 +2144,11 @@ try_blorp_blit(struct blorp_batch *batch,
       key->need_dst_offset = true;
    }
 
-   if (devinfo->ver > 6 &&
-       !isl_surf_usage_is_depth_or_stencil(key->dst_usage) &&
-       params->dst.surf.msaa_layout == ISL_MSAA_LAYOUT_INTERLEAVED) {
-      assert(params->dst.surf.samples > 1);
-
-      /* We must expand the rectangle we send through the rendering pipeline,
-       * to account for the fact that we are mapping the destination region as
-       * single-sampled when it is in fact multisampled.  We must also align
-       * it to a multiple of the multisampling pattern, because the
-       * differences between multisampled and single-sampled surface formats
-       * will mean that pixels are scrambled within the multisampling pattern.
-       * TODO: what if this makes the coordinates too large?
-       *
-       * Note: this only works if the destination surface uses the IMS layout.
-       * If it's UMS, then we have no choice but to set up the rendering
-       * pipeline as multisampled.
-       */
-      struct isl_extent2d px_size_sa =
-         isl_get_interleaved_msaa_px_size_sa(params->dst.surf.samples);
-      params->x0 = ROUND_DOWN_TO(params->x0, 2) * px_size_sa.width;
-      params->y0 = ROUND_DOWN_TO(params->y0, 2) * px_size_sa.height;
-      params->x1 = align(params->x1, 2) * px_size_sa.width;
-      params->y1 = align(params->y1, 2) * px_size_sa.height;
-
-      blorp_surf_fake_interleaved_msaa(batch->blorp->isl_dev, &params->dst);
-
-      key->use_kill = true;
-      key->need_dst_offset = true;
-   }
-
    if (params->dst.surf.tiling == ISL_TILING_W &&
        key->dst_usage != ISL_SURF_USAGE_STENCIL_BIT) {
-      /* We must modify the rectangle we send through the rendering pipeline
-       * (and the size and x/y offset of the destination surface), to account
-       * for the fact that we are mapping it as Y-tiled when it is in fact
-       * W-tiled.
-       *
-       * Both Y tiling and W tiling can be understood as organizations of
-       * 32-byte sub-tiles; within each 32-byte sub-tile, the layout of pixels
-       * is different, but the layout of the 32-byte sub-tiles within the 4k
-       * tile is the same (8 sub-tiles across by 16 sub-tiles down, in
-       * column-major order).  In Y tiling, the sub-tiles are 16 bytes wide
-       * and 2 rows high; in W tiling, they are 8 bytes wide and 4 rows high.
-       *
-       * Therefore, to account for the layout differences within the 32-byte
-       * sub-tiles, we must expand the rectangle so the X coordinates of its
-       * edges are multiples of 8 (the W sub-tile width), and its Y
-       * coordinates of its edges are multiples of 4 (the W sub-tile height).
-       * Then we need to scale the X and Y coordinates of the rectangle to
-       * account for the differences in aspect ratio between the Y and W
-       * sub-tiles.  We need to modify the layer width and height similarly.
-       *
-       * A correction needs to be applied when MSAA is in use: since
-       * INTEL_MSAA_LAYOUT_IMS uses an interleaving pattern whose height is 4,
-       * we need to align the Y coordinates to multiples of 8, so that when
-       * they are divided by two they are still multiples of 4.
-       *
-       * Note: Since the x/y offset of the surface will be applied using the
-       * SURFACE_STATE command packet, it will be invisible to the swizzling
-       * code in the shader; therefore it needs to be in a multiple of the
-       * 32-byte sub-tile size.  Fortunately it is, since the sub-tile is 8
-       * pixels wide and 4 pixels high (when viewed as a W-tiled stencil
-       * buffer), and the miplevel alignment used for stencil buffers is 8
-       * pixels horizontally and either 4 or 8 pixels vertically (see
-       * intel_horizontal_texture_alignment_unit() and
-       * intel_vertical_texture_alignment_unit()).
-       *
-       * Note: Also, since the SURFACE_STATE command packet can only apply
-       * offsets that are multiples of 4 pixels horizontally and 2 pixels
-       * vertically, it is important that the offsets will be multiples of
-       * these sizes after they are converted into Y-tiled coordinates.
-       * Fortunately they will be, since we know from above that the offsets
-       * are a multiple of the 32-byte sub-tile size, and in Y-tiled
-       * coordinates the sub-tile is 16 pixels wide and 2 pixels high.
-       *
-       * TODO: what if this makes the coordinates (or the texture size) too
-       * large?
-       */
-      const unsigned x_align = 8;
-      const unsigned y_align = params->dst.surf.samples != 0 ? 8 : 4;
-      params->x0 = ROUND_DOWN_TO(params->x0, x_align) * 2;
-      params->y0 = ROUND_DOWN_TO(params->y0, y_align) / 2;
-      params->x1 = align(params->x1, x_align) * 2;
-      params->y1 = align(params->y1, y_align) / 2;
-
       /* Retile the surface to Y-tiled */
       blorp_surf_retile_w_to_y(batch->blorp->isl_dev, &params->dst);
 
-      key->use_kill = true;
       key->need_dst_offset = true;
 
       if (key->base.shader_pipeline == BLORP_SHADER_PIPELINE_RENDER &&
@@ -2220,6 +2180,26 @@ try_blorp_blit(struct blorp_batch *batch,
    /* Store the SURFACE_STATE properties. */
    store_swiz_info(&key->tex, &params->src.surf);
    store_swiz_info(&key->rt, &params->dst.surf);
+
+   if (memcmp(&key->dst, &key->rt, sizeof(key->rt)) &&
+       (key->dst_usage != ISL_SURF_USAGE_STORAGE_BIT)) {
+      /* Align the coordinates and potentially discard any pixels which fall
+       * outside of the original.
+       */
+      struct isl_extent4d dst_sub_tl_px, rt_sub_tl_px;
+      common_subtile_B_to_px(&key->dst, &key->rt, key->rt.fmt_bpb,
+                             &dst_sub_tl_px, &rt_sub_tl_px);
+
+      key->use_kill = (params->x0 % dst_sub_tl_px.w) ||
+                      (params->y0 % dst_sub_tl_px.h) ||
+                      (params->x1 % dst_sub_tl_px.w) ||
+                      (params->y1 % dst_sub_tl_px.h);
+
+      params->x0 = params->x0 / dst_sub_tl_px.w * rt_sub_tl_px.w;
+      params->y0 = params->y0 / dst_sub_tl_px.h * rt_sub_tl_px.h;
+      params->x1 = DIV_ROUND_UP(params->x1, dst_sub_tl_px.w) * rt_sub_tl_px.w;
+      params->y1 = DIV_ROUND_UP(params->y1, dst_sub_tl_px.h) * rt_sub_tl_px.h;
+   }
 
    if (params->src.surf.samples > 0 && params->dst.surf.samples > 1) {
       /* We are blitting from a multisample buffer to a multisample buffer, so
