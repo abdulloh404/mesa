@@ -20,8 +20,10 @@ lower_alu = [
    # we reduced the code by one instruction and potentially one instruction
    # group, if c is used, the we still may need one instruction group less.
 
-   (('inot', ('flt', 'a(is_a_number)', 'b(is_a_number)')), ('fge', 'a', 'b')),
-   (('inot', ('fge', 'a(is_a_number)', 'b(is_a_number)')), ('flt', 'a', 'b')),
+   # Inverting a float comparison changes its result for NaN, so the sources
+   # must be proven not to be NaN, see nir_opt_algebraic.py.
+   (('inot', ('flt', 'a(is_proven_a_number)', 'b(is_proven_a_number)')), ('fge', 'a', 'b')),
+   (('inot', ('fge', 'a(is_proven_a_number)', 'b(is_proven_a_number)')), ('flt', 'a', 'b')),
 
    (('inot', ('fneu', 'a', 'b')), ('feq', 'a', 'b')),
    (('inot', ('feq', 'a', 'b')), ('fneu', 'a', 'b')),
