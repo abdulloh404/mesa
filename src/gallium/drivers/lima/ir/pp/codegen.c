@@ -605,12 +605,16 @@ static void ppir_codegen_encode_combine(ppir_node *node, void *code)
       f->vector.dest = index >> 2;
       f->vector.mask = dest->write_mask << dest_shift;
 
-      ppir_src *src = alu->src;
+      /* arg0 = scalar, arg1 = vector */
+      int scl = ppir_combine_mul_scalar_src(node);
+      assert(scl >= 0);
+
+      ppir_src *src = alu->src + scl;
       f->scalar.arg0_src = get_scl_reg_index(src, 0);
       f->scalar.arg0_absolute = src->absolute;
       f->scalar.arg0_negate = src->negate;
 
-      src = alu->src + 1;
+      src = alu->src + 1 - scl;
       index = ppir_target_get_src_reg_index(src);
       f->vector.arg1_source = index >> 2;
       f->vector.arg1_swizzle = encode_swizzle(src->swizzle, index & 0x3, dest_shift);

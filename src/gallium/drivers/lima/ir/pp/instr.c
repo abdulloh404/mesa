@@ -57,6 +57,36 @@ void ppir_instr_add_dep(ppir_instr *succ, ppir_instr *pred)
    list_addtail(&dep->succ_link, &pred->succ_list);
 }
 
+/* Combiner: arg0 (scalar) * arg1 (vector), no shift field.
+ * Return the scalar source index, or -1.
+ */
+int ppir_combine_mul_scalar_src(ppir_node *node)
+{
+   if (node->op != ppir_op_mul)
+      return -1;
+
+   ppir_alu_node *alu = ppir_node_to_alu(node);
+   if (alu->num_src != 2 || alu->shift)
+      return -1;
+
+   for (int i = 0; i < 2; i++) {
+      ppir_src *scl = alu->src + i, *vec = alu->src + 1 - i;
+
+      if (scl->swizzle[0] != scl->swizzle[1] ||
+          scl->swizzle[0] != scl->swizzle[2] ||
+          scl->swizzle[0] != scl->swizzle[3])
+         continue;
+
+      /* No modifiers on vector source on combiner */
+      if (vec->negate || vec->absolute)
+         continue;
+
+      return i;
+   }
+
+   return -1;
+}
+
 void ppir_instr_insert_mul_node(ppir_node *add, ppir_node *mul)
 {
    ppir_instr *instr = add->instr;
@@ -343,22 +373,20 @@ bool ppir_instr_insert_node(ppir_instr *instr, ppir_node *node)
             if (instr->slots[PPIR_INSTR_SLOT_BRANCH])
                continue;
 
-            if (!ppir_target_is_scalar(dest))
-               continue;
             /* Combiner doesn't have pipeline destination */
             if (dest->type == ppir_target_pipeline)
                continue;
 
-            /* No modifiers on vector output */
-            if (node->op == ppir_op_mul && dest->modifier != ppir_outmod_none)
-               continue;
+            if (node->op == ppir_op_mul) {
+               /* No modifiers on vector output */
+               if (dest->modifier != ppir_outmod_none)
+                  continue;
 
-            /* No modifiers on vector source on combiner */
-            if (ppir_node_get_src_num(node) == 2) {
-               ppir_src *src = ppir_node_get_src(node, 1);
-               if (src->negate || src->absolute)
+               if (ppir_combine_mul_scalar_src(node) < 0)
                   continue;
             }
+            else if (!ppir_target_is_scalar(dest))
+               continue;
          }
 
          if (pos == PPIR_INSTR_SLOT_ALU_SCL_MUL ||

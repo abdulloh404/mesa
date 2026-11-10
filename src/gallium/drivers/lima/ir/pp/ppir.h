@@ -744,6 +744,7 @@ static bool ppir_src_swizzle_is_identity(ppir_src *src)
 
 ppir_instr *ppir_instr_create(ppir_block *block);
 bool ppir_instr_insert_node(ppir_instr *instr, ppir_node *node);
+int ppir_combine_mul_scalar_src(ppir_node *node);
 void ppir_instr_add_dep(ppir_instr *succ, ppir_instr *pred);
 void ppir_instr_print_list(ppir_compiler *comp);
 void ppir_instr_print_dep(ppir_compiler *comp);
