@@ -38,6 +38,7 @@
 #include "pvr_formats.h"
 #include "pvr_macros.h"
 #include "pvr_physical_device.h"
+#include "pvr_sparse.h"
 
 #include "util/bitpack_helpers.h"
 #include "util/bitscan.h"
@@ -617,6 +618,15 @@ pvr_get_image_format_properties(struct pvr_physical_device *pdevice,
       goto err_unsupported_format;
    }
 
+   if ((info->flags &
+        (VK_IMAGE_CREATE_SPARSE_BINDING_BIT |
+         VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT |
+         VK_IMAGE_CREATE_SPARSE_ALIASED_BIT)) &&
+       !pvr_sparse_image_format_supported(pdevice, info)) {
+      result = vk_error(pdevice, VK_ERROR_FORMAT_NOT_SUPPORTED);
+      goto err_unsupported_format;
+   }
+
    if (tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
       const VkPhysicalDeviceImageDrmFormatModifierInfoEXT *drm_format_mod_info =
          vk_find_struct_const(info->pNext,
@@ -885,28 +895,44 @@ VkResult pvr_GetPhysicalDeviceImageFormatProperties2(
    return VK_SUCCESS;
 }
 
-void pvr_GetPhysicalDeviceSparseImageFormatProperties(
-   VkPhysicalDevice physicalDevice,
-   VkFormat format,
-   VkImageType type,
-   VkSampleCountFlagBits samples,
-   VkImageUsageFlags usage,
-   VkImageTiling tiling,
-   uint32_t *pNumProperties,
-   VkSparseImageFormatProperties *pProperties)
-{
-   /* Sparse images are not yet supported. */
-   *pNumProperties = 0;
-}
-
 void pvr_GetPhysicalDeviceSparseImageFormatProperties2(
    VkPhysicalDevice physicalDevice,
    const VkPhysicalDeviceSparseImageFormatInfo2 *pFormatInfo,
    uint32_t *pPropertyCount,
    VkSparseImageFormatProperties2 *pProperties)
 {
-   /* Sparse images are not yet supported. */
-   *pPropertyCount = 0;
+   VK_FROM_HANDLE(pvr_physical_device, pdevice, physicalDevice);
+   VK_OUTARRAY_MAKE_TYPED(VkSparseImageFormatProperties2,
+                          out,
+                          pProperties,
+                          pPropertyCount);
+   const VkPhysicalDeviceImageFormatInfo2 info = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
+      .format = pFormatInfo->format,
+      .type = pFormatInfo->type,
+      .tiling = pFormatInfo->tiling,
+      .usage = vk_sparse_image_format_info_2_usage(pFormatInfo),
+      .flags = VK_IMAGE_CREATE_SPARSE_BINDING_BIT |
+               VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT,
+   };
+   VkImageFormatProperties format_props;
+
+   /* TODO: Multisampled sparse residency is not supported. */
+   if (pFormatInfo->samples != VK_SAMPLE_COUNT_1_BIT)
+      return;
+
+   if (pvr_get_image_format_properties(pdevice, &info, &format_props) !=
+       VK_SUCCESS) {
+      return;
+   }
+
+   vk_outarray_append_typed (VkSparseImageFormatProperties2, &out, props) {
+      props->properties = (VkSparseImageFormatProperties){
+         .aspectMask = vk_format_aspects(pFormatInfo->format),
+         .imageGranularity =
+            pvr_sparse_image_block_extent(pFormatInfo->format),
+      };
+   }
 }
 
 void pvr_GetPhysicalDeviceExternalBufferProperties(
