@@ -6,21 +6,6 @@
 void nv30_resource_screen_init(struct pipe_screen *);
 void nv30_resource_init(struct pipe_context *);
 
-struct nv30_surface {
-   struct pipe_surface base;
-   uint32_t offset;
-   uint32_t pitch;
-   uint32_t width;
-   uint16_t height;
-   uint16_t depth;
-};
-
-static inline struct nv30_surface *
-nv30_surface(struct pipe_surface *ps)
-{
-   return (struct nv30_surface *)ps;
-}
-
 struct nv30_miptree_level {
    uint32_t offset;
    uint32_t pitch;
@@ -43,6 +28,9 @@ nv30_miptree(struct pipe_resource *pt)
 {
    return (struct nv30_miptree *)pt;
 }
+
+uint32_t nv30_layer_offset(struct pipe_resource *pt, unsigned level, unsigned layer);
+uint32_t nv30_layer_pitch(struct pipe_resource *pt, struct pipe_surface *surf);
 
 struct pipe_resource *
 nv30_miptree_create(struct pipe_screen *, const struct pipe_resource *);

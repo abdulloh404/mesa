@@ -145,8 +145,8 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
                          bool render_condition_enabled)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
-   struct nv30_surface *sf = nv30_surface(ps);
-   struct nv30_miptree *mt = nv30_miptree(ps->texture);
+   struct pipe_resource *texture = ps->texture;
+   struct nv30_miptree *mt = nv30_miptree(texture);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format;
@@ -159,8 +159,8 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
 
    if (nv30_miptree(ps->texture)->swizzled) {
       rt_format |= NV30_3D_RT_FORMAT_TYPE_SWIZZLED;
-      rt_format |= util_logbase2(sf->width) << 16;
-      rt_format |= util_logbase2(sf->height) << 24;
+      rt_format |= util_logbase2(u_minify(texture->width0, ps->level)) << 16;
+      rt_format |= util_logbase2(u_minify(texture->height0, ps->level)) << 24;
    } else {
       rt_format |= NV30_3D_RT_FORMAT_TYPE_LINEAR;
    }
@@ -172,15 +172,19 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    BEGIN_NV04(push, NV30_3D(RT_ENABLE), 1);
    PUSH_DATA (push, NV30_3D_RT_ENABLE_COLOR0);
    BEGIN_NV04(push, NV30_3D(RT_HORIZ), 3);
-   PUSH_DATA (push, sf->width << 16);
-   PUSH_DATA (push, sf->height << 16);
+   PUSH_DATA (push, u_minify(texture->width0, ps->level) << 16);
+   PUSH_DATA (push, u_minify(texture->height0, ps->level) << 16);
    PUSH_DATA (push, rt_format);
    BEGIN_NV04(push, NV30_3D(COLOR0_PITCH), 2);
+
+   uint32_t pitch = nv30_layer_pitch(texture, ps);
    if (eng3d->oclass < NV40_3D_CLASS)
-      PUSH_DATA (push, (sf->pitch << 16) | sf->pitch);
+      PUSH_DATA (push, (pitch << 16) | pitch);
    else
-      PUSH_DATA (push, sf->pitch);
-   PUSH_RELOC(push, mt->base.bo, sf->offset, NOUVEAU_BO_LOW, 0, 0);
+      PUSH_DATA (push, pitch);
+
+   uint32_t offset = nv30_layer_offset(texture, ps->level, ps->first_layer);
+   PUSH_RELOC(push, mt->base.bo, offset, NOUVEAU_BO_LOW, 0, 0);
    BEGIN_NV04(push, NV30_3D(SCISSOR_HORIZ), 2);
    PUSH_DATA (push, (w << 16) | x);
    PUSH_DATA (push, (h << 16) | y);
@@ -203,8 +207,8 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
                          bool render_condition_enabled)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
-   struct nv30_surface *sf = nv30_surface(ps);
-   struct nv30_miptree *mt = nv30_miptree(ps->texture);
+   struct pipe_resource *texture = ps->texture;
+   struct nv30_miptree *mt = nv30_miptree(texture);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format, mode = 0;
@@ -215,10 +219,10 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    else
       rt_format |= NV30_3D_RT_FORMAT_COLOR_R5G6B5;
 
-   if (nv30_miptree(ps->texture)->swizzled) {
+   if (nv30_miptree(texture)->swizzled) {
       rt_format |= NV30_3D_RT_FORMAT_TYPE_SWIZZLED;
-      rt_format |= util_logbase2(sf->width) << 16;
-      rt_format |= util_logbase2(sf->height) << 24;
+      rt_format |= util_logbase2(u_minify(texture->width0, ps->level)) << 16;
+      rt_format |= util_logbase2(u_minify(texture->height0, ps->level)) << 24;
    } else {
       rt_format |= NV30_3D_RT_FORMAT_TYPE_LINEAR;
    }
@@ -235,18 +239,23 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    BEGIN_NV04(push, NV30_3D(RT_ENABLE), 1);
    PUSH_DATA (push, 0);
    BEGIN_NV04(push, NV30_3D(RT_HORIZ), 3);
-   PUSH_DATA (push, sf->width << 16);
-   PUSH_DATA (push, sf->height << 16);
+   PUSH_DATA (push, u_minify(texture->width0, ps->level) << 16);
+   PUSH_DATA (push, u_minify(texture->height0, ps->level) << 16);
    PUSH_DATA (push, rt_format);
+
+   uint32_t pitch = nv30_layer_pitch(texture, ps);
+
    if (eng3d->oclass < NV40_3D_CLASS) {
       BEGIN_NV04(push, NV30_3D(COLOR0_PITCH), 1);
-      PUSH_DATA (push, (sf->pitch << 16) | sf->pitch);
+      PUSH_DATA (push, (pitch << 16) | pitch);
    } else {
       BEGIN_NV04(push, NV40_3D(ZETA_PITCH), 1);
-      PUSH_DATA (push, sf->pitch);
+      PUSH_DATA (push, pitch);
    }
    BEGIN_NV04(push, NV30_3D(ZETA_OFFSET), 1);
-   PUSH_RELOC(push, mt->base.bo, sf->offset, NOUVEAU_BO_LOW, 0, 0);
+
+   uint32_t offset = nv30_layer_offset(texture, ps->level, ps->first_layer);
+   PUSH_RELOC(push, mt->base.bo, offset, NOUVEAU_BO_LOW, 0, 0);
    BEGIN_NV04(push, NV30_3D(SCISSOR_HORIZ), 2);
    PUSH_DATA (push, (w << 16) | x);
    PUSH_DATA (push, (h << 16) | y);

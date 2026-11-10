@@ -35,8 +35,8 @@
 #include "nv30/nv30_transfer.h"
 #include "nv30/nv30_winsys.h"
 
-static inline unsigned
-layer_offset(struct pipe_resource *pt, unsigned level, unsigned layer)
+uint32_t
+nv30_layer_offset(struct pipe_resource *pt, unsigned level, unsigned layer)
 {
    struct nv30_miptree *mt = nv30_miptree(pt);
    struct nv30_miptree_level *lvl = &mt->level[level];
@@ -45,6 +45,21 @@ layer_offset(struct pipe_resource *pt, unsigned level, unsigned layer)
       return (layer * mt->layer_size) + lvl->offset;
 
    return lvl->offset + (layer * lvl->zslice_size);
+}
+
+uint32_t
+nv30_layer_pitch(struct pipe_resource *pt, struct pipe_surface *surf)
+{
+    uint32_t pitch = 0;
+    struct nv30_miptree *mt = nv30_miptree(pt);
+    struct nv30_miptree_level *lvl = &mt->level[surf->level];
+
+    if (mt->swizzled)
+        pitch = 4096; /* random, just something the hw won't reject.. */
+    else
+        pitch = lvl->pitch;
+
+    return pitch;
 }
 
 bool
@@ -117,7 +132,7 @@ define_rect(struct pipe_resource *pt, unsigned level, unsigned z,
 
    rect->bo     = mt->base.bo;
    rect->domain = NOUVEAU_BO_VRAM;
-   rect->offset = layer_offset(pt, level, z);
+   rect->offset = nv30_layer_offset(pt, level, z);
    rect->cpp    = util_format_get_blocksize(pt->format);
 
    rect->x0     = util_format_get_nblocksx(pt->format, x) << mt->ms_x;
@@ -546,30 +561,17 @@ nv30_miptree_surface_new(struct pipe_context *pipe,
                          struct pipe_resource *pt,
                          const struct pipe_surface *tmpl)
 {
-   struct nv30_miptree *mt = nv30_miptree(pt); /* guaranteed */
-   struct nv30_surface *ns;
    struct pipe_surface *ps;
-   struct nv30_miptree_level *lvl = &mt->level[tmpl->level];
 
-   ns = CALLOC_STRUCT(nv30_surface);
-   if (!ns)
+   ps = CALLOC_STRUCT(pipe_surface);
+   if (!ps)
       return NULL;
-   ps = &ns->base;
 
    pipe_resource_reference(&ps->texture, pt);
    ps->format = tmpl->format;
    ps->level = tmpl->level;
    ps->first_layer = tmpl->first_layer;
    ps->last_layer = tmpl->last_layer;
-
-   ns->width = u_minify(pt->width0, ps->level);
-   ns->height = u_minify(pt->height0, ps->level);
-   ns->depth = ps->last_layer - ps->first_layer + 1;
-   ns->offset = layer_offset(pt, ps->level, ps->first_layer);
-   if (mt->swizzled)
-      ns->pitch = 4096; /* random, just something the hw won't reject.. */
-   else
-      ns->pitch = lvl->pitch;
 
    return ps;
 }
