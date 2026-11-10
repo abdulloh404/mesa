@@ -4,8 +4,8 @@
 libradeon_noop_drm_shim = shared_library(
   'radeon_noop_drm_shim',
   'radeon_noop_drm_shim.c',
-  include_directories: [inc_include, inc_src, inc_amd],
-  dependencies: dep_drm_shim,
+  include_directories : [inc_include, inc_src, inc_amd],
+  dependencies : dep_drm_shim,
   gnu_symbol_visibility : 'hidden',
   install : true,
 )
@@ -13,23 +13,23 @@ libradeon_noop_drm_shim = shared_library(
 libamdgpu_noop_drm_shim = shared_library(
   'amdgpu_noop_drm_shim',
   ['amdgpu_noop_drm_shim.c', '../common/amdgpu_devices.c'],
-  include_directories: [inc_include, inc_src, inc_amd],
-  dependencies: dep_drm_shim,
+  include_directories : [inc_include, inc_src, inc_amd],
+  dependencies : dep_drm_shim,
   install : true,
 )
 
 amdgpu_dump = executable(
   'amdgpu_dump_states',
   'amdgpu_dump_states.c',
-  include_directories: [inc_include, inc_src, inc_amd],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [dep_libdrm],
-  install: false,
+  include_directories : [inc_include, inc_src, inc_amd],
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [dep_libdrm],
+  install : false,
 )
 
 executable(
   'amdgpu_list_devices',
   ['amdgpu_list_devices.c', '../common/amdgpu_devices.c'],
-  include_directories: [inc_include, inc_src, inc_amd],
-  install: true,
+  include_directories : [inc_include, inc_src, inc_amd],
+  install : true,
 )

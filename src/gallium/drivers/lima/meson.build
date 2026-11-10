@@ -14,7 +14,6 @@ files_lima = files(
   'ir/gp/regalloc.c',
   'ir/gp/disasm.c',
   'ir/gp/optimize.c',
-
   'ir/pp/ppir.h',
   'ir/pp/nir.c',
   'ir/pp/node.c',
@@ -29,16 +28,13 @@ files_lima = files(
   'ir/pp/disasm.c',
   'ir/pp/opt.c',
   'ir/pp/compact.c',
-
   'ir/lima_nir_duplicate.c',
   'ir/lima_nir_lower_uniform_to_scalar.c',
   'ir/lima_nir_split_load_input.c',
   'ir/lima_nir_split_loads.c',
   'ir/lima_nir_lower_txp.c',
   'ir/lima_nir_lower_framebuffer.c',
-
   'ir/lima_ir.h',
-
   'lima_screen.c',
   'lima_screen.h',
   'lima_context.c',
@@ -75,7 +71,10 @@ lima_nir_algebraic_c = custom_target(
   input : 'ir/lima_nir_algebraic.py',
   output : 'lima_nir_algebraic.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,
@@ -85,11 +84,9 @@ subdir('genxml')
 
 liblima = static_library(
   'lima',
-  files_lima, lima_nir_algebraic_c,
-  include_directories : [
-    inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_gallium_drivers,
-    inc_panfrost
-  ],
+  files_lima,
+  lima_nir_algebraic_c,
+  include_directories : [inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_gallium_drivers, inc_panfrost],
   dependencies : [dep_libdrm, idep_nir_headers, idep_mesautil, idep_lima_pack],
 )
 
@@ -105,7 +102,11 @@ lima_disasm = executable(
     'standalone/lima_disasm.c',
   ),
   include_directories : [
-    inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_gallium_drivers,
+    inc_src,
+    inc_include,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_gallium_drivers,
   ],
   dependencies : [
     idep_mesautil,

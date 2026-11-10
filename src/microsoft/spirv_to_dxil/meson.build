@@ -20,8 +20,8 @@ libspirv_to_dxil = both_libraries(
 )
 
 idep_libspirv_to_dxil = declare_dependency(
-   link_with : libspirv_to_dxil.get_static_lib(),
-   include_directories : include_directories('.')
+  link_with : libspirv_to_dxil.get_static_lib(),
+  include_directories : include_directories('.'),
 )
 
 spirv_to_dxil = executable(

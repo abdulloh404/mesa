@@ -21,7 +21,8 @@
 
 fs = import('fs')
 
-mf_cpp_args = cc.get_supported_arguments([
+mf_cpp_args = cc.get_supported_arguments(
+  [
     '/we4267',
     '/we4996',
     '/we4146',
@@ -42,9 +43,10 @@ mf_cpp_args = cc.get_supported_arguments([
     '/we4020',
     '/we4024',
     '/we4189',
-])
+  ],
+)
 if get_option('mediafoundation-store-dll')
-  mf_cpp_args += '-DBUILD_FOR_MSDK' # Can use #if BUILD_FOR_MSDK in .cpp code
+  mf_cpp_args += '-DBUILD_FOR_MSDK'  # Can use #if BUILD_FOR_MSDK in .cpp code
 endif
 
 # InputQPSettings::step was renamed to ::steps in BR (Bromine) SDK
@@ -110,7 +112,9 @@ endforeach
 mediafoundation_wpp_rsp = configure_file(
   input : meson.current_source_dir() + '/wppconfig/wpp_args.rsp.template',
   output : 'mediafoundation_wpp_args.rsp',
-  configuration : {'WPP_ARGS' : mediafoundation_wpp_args}
+  configuration : {
+    'WPP_ARGS' : mediafoundation_wpp_args,
+  },
 )
 
 mft_codecs = get_option('mediafoundation-codecs')
@@ -131,7 +135,9 @@ foreach mf_codec_target : all_mft_codecs
   foreach c : all_mft_codecs
     cpp_args += '-DMFT_CODEC_@0@=@1@'.format(c.to_upper(), (c == mf_codec_target).to_int())
   endforeach
-  mf_codecs_cpp_args += {mf_codec_target : cpp_args}
+  mf_codecs_cpp_args += {
+    mf_codec_target : cpp_args,
+  }
 endforeach
 
 mediafoundation_wpp_preprocess = custom_target(
@@ -141,7 +147,13 @@ mediafoundation_wpp_preprocess = custom_target(
   build_always_stale : true,
   input : mediafoundation_files,
   output : 'mediafoundation_wpp_preprocess.dummy.h',
-  command : ['tracewpp', '-cfgdir:@CURRENT_SOURCE_DIR@/wppconfig/rev1', '-scan:@CURRENT_SOURCE_DIR@/wpptrace.h', '-odir:@OUTDIR@', '@' + fs.relative_to(mediafoundation_wpp_rsp, 'a:\\')]
+  command : [
+    'tracewpp',
+    '-cfgdir:@CURRENT_SOURCE_DIR@/wppconfig/rev1',
+    '-scan:@CURRENT_SOURCE_DIR@/wpptrace.h',
+    '-odir:@OUTDIR@',
+    '@' + fs.relative_to(mediafoundation_wpp_rsp, 'a:\\'),
+  ],
 )
 
 mediafoundation_st = {}
@@ -152,11 +164,13 @@ foreach codec : mft_codecs
     mediafoundation_wpp_preprocess,
     gnu_symbol_visibility : 'hidden',
     cpp_args : mf_codecs_cpp_args[codec],
-    override_options: ['cpp_std=c++20'],
+    override_options : ['cpp_std=c++20'],
     include_directories : [inc_include, inc_src, inc_gallium, inc_gallium_aux],
     dependencies : [idep_mesautil, dep_dxheaders],
   )
-  mediafoundation_st += {codec : lib}
+  mediafoundation_st += {
+    codec : lib,
+  }
 endforeach
 
 if with_gallium_mediafoundation_test

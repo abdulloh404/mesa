@@ -14,8 +14,12 @@ libkk_spv = custom_target(
   input : libkk_shader_files,
   output : 'libkk.spv',
   command : [
-    prog_mesa_clc, '-o', '@OUTPUT@', '--depfile', '@DEPFILE@',
-    libkk_shader_files, '--',
+    prog_mesa_clc,
+    '-o',
+    '@OUTPUT@',
+    '--depfile', '@DEPFILE@',
+    libkk_shader_files,
+    '--',
     '-I' + join_paths(meson.project_source_root(), 'include'),
     '-I' + join_paths(meson.project_source_root(), 'src/compiler/libcl'),
     '-I' + join_paths(meson.project_source_root(), 'src/poly/cl'),
@@ -23,7 +27,7 @@ libkk_spv = custom_target(
     '-I' + join_paths(meson.current_source_dir(), '../../'),
     '-I' + join_paths(meson.current_source_dir(), 'shaders'),
     cl_args,
-    ],
+  ],
   depfile : 'libkk_shaders.h.d',
 )
 
@@ -41,7 +45,7 @@ idep_libkk = declare_dependency(
 libkk_shaders = custom_target(
   input : libkk_spv,
   output : ['libkk_shaders.h', 'libkk_shaders.c'],
-  command : [prog_kk_clc, libkk_spv, '@OUTPUT0@', '@OUTPUT1@']
+  command : [prog_kk_clc, libkk_spv, '@OUTPUT0@', '@OUTPUT1@'],
 )
 
 # TODO_KOSMICKRISP We can get rid of this library once we remove the generated entrypoints for the trampoline

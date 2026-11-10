@@ -47,9 +47,16 @@ wsi_entrypoints = custom_target(
   input : [vk_entrypoints_gen, vk_api_xml],
   output : ['wsi_common_entrypoints.h', 'wsi_common_entrypoints.c'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
-    '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@', '--prefix', 'wsi',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--proto',
+    '--weak',
+    '--out-h', '@OUTPUT0@',
+    '--out-c', '@OUTPUT1@',
+    '--prefix', 'wsi',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_entrypoints_gen_depend_files,
 )
@@ -59,11 +66,17 @@ libvulkan_wsi = static_library(
   [files_vulkan_wsi, wsi_entrypoints],
   include_directories : [inc_include, inc_src],
   dependencies : [
-    vulkan_wsi_deps, dep_libdrm, dep_libudev, idep_vulkan_util_headers,
-    idep_vulkan_runtime_headers, idep_xmlconfig, idep_mesautil, platform_deps,
-    idep_blake3
+    vulkan_wsi_deps,
+    dep_libdrm,
+    dep_libudev,
+    idep_vulkan_util_headers,
+    idep_vulkan_runtime_headers,
+    idep_xmlconfig,
+    idep_mesautil,
+    platform_deps,
+    idep_blake3,
   ],
-  link_with: links_vulkan_wsi,
+  link_with : links_vulkan_wsi,
   gnu_symbol_visibility : 'hidden',
   build_by_default : false,
 )
@@ -71,7 +84,7 @@ libvulkan_wsi = static_library(
 idep_vulkan_wsi_headers = declare_dependency(
   sources : wsi_entrypoints[0],
   dependencies : idep_vulkan_wsi_defines,
-  include_directories : include_directories('.')
+  include_directories : include_directories('.'),
 )
 
 # This is likely a bug in the Meson VS backend, as MSVC with ninja works fine.
@@ -80,15 +93,13 @@ idep_vulkan_wsi_headers = declare_dependency(
 if get_option('backend').startswith('vs')
   idep_vulkan_wsi = declare_dependency(
     link_with : libvulkan_wsi,
-    dependencies : idep_vulkan_wsi_headers
+    dependencies : idep_vulkan_wsi_headers,
   )
 else
   idep_vulkan_wsi = declare_dependency(
     # Instruct users of this library to link with --whole-archive.  Otherwise,
     # our weak function overloads may not resolve properly.
     link_whole : libvulkan_wsi,
-    dependencies : [
-      idep_vulkan_wsi_headers, dep_libudev
-    ]
+    dependencies : [idep_vulkan_wsi_headers, dep_libudev],
   )
 endif

@@ -33,7 +33,10 @@ midgard_nir_algebraic_c = custom_target(
   input : 'midgard_nir_algebraic.py',
   output : 'midgard_nir_algebraic.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,
@@ -52,11 +55,11 @@ libpanfrost_midgard = static_library(
   'panfrost_midgard',
   [libpanfrost_midgard_files, midgard_nir_algebraic_c],
   include_directories : [inc_include, inc_src],
-  dependencies: [
-   idep_nir,
-   idep_mesautil,
+  dependencies : [
+    idep_nir,
+    idep_mesautil,
   ],
-  link_with: [libpanfrost_midgard_disasm],
+  link_with : [libpanfrost_midgard_disasm],
   c_args : [no_override_init_args, soong_compat_c_args],
   gnu_symbol_visibility : 'hidden',
   build_by_default : false,

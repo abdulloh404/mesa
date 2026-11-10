@@ -67,8 +67,11 @@ files_libvc4 = files(
 vc4_c_args = []
 
 vc4_deps = [
-  dep_simpenrose, dep_libdrm, dep_valgrind,
-  idep_nir_headers, idep_mesautil,
+  dep_simpenrose,
+  dep_libdrm,
+  dep_valgrind,
+  idep_nir_headers,
+  idep_mesautil,
 ]
 
 libvc4_neon = []
@@ -76,9 +79,7 @@ if host_machine.cpu_family() == 'arm'
   libvc4_neon = static_library(
     'vc4_neon',
     'vc4_tiling_lt.c',
-    include_directories : [
-      inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_broadcom
-    ],
+    include_directories : [inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_broadcom],
     c_args : ['-mfpu=neon', '-DV3D_BUILD_NEON'],
     dependencies : vc4_deps,
   )
@@ -92,10 +93,14 @@ libvc4 = static_library(
   'vc4',
   [files_libvc4, v3d_xml_pack],
   include_directories : [
-    inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_broadcom,
+    inc_src,
+    inc_include,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_broadcom,
     inc_gallium_drivers,
   ],
-  link_with: libvc4_neon,
+  link_with : libvc4_neon,
   c_args : [vc4_c_args],
   gnu_symbol_visibility : 'hidden',
   dependencies : vc4_deps,

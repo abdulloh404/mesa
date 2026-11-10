@@ -92,12 +92,17 @@ files_etnaviv = files(
 
 libetnaviv = static_library(
   'etnaviv',
-  files_etnaviv, etnaviv_enums_h,
+  files_etnaviv,
+  etnaviv_enums_h,
   gnu_symbol_visibility : 'hidden',
   include_directories : [
-    inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_etnaviv,
+    inc_include,
+    inc_src,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_etnaviv,
   ],
-  link_with: [libetnaviv_drm, libetnaviv_encode, libetnaviv_layout],
+  link_with : [libetnaviv_drm, libetnaviv_encode, libetnaviv_layout],
   dependencies : [dep_libdrm, idep_nir_headers, idep_mesautil, idep_libetnaviv_decode, idep_etna_common],
 )
 

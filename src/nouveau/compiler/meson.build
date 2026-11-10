@@ -3,16 +3,18 @@
 
 subdir('latencies')
 
-dep_paste = dependency('paste',
+dep_paste = dependency(
+  'paste',
   version : '>= 1.0.14',
   fallback : ['paste-1-rs', 'dep_paste'],
   required : true,
 )
 
-dep_rustc_hash = dependency('rustc-hash',
-  version: '>= 2.0',
-  fallback: ['rustc-hash-2-rs', 'dep_rustc_hash'],
-  required: true,
+dep_rustc_hash = dependency(
+  'rustc-hash',
+  version : '>= 2.0',
+  fallback : ['rustc-hash-2-rs', 'dep_rustc_hash'],
+  required : true,
 )
 
 libnak_c_files = files(
@@ -133,14 +135,20 @@ if with_tests and get_option('b_sanitize') == 'none' and not with_platform_andro
     dependencies : [
       dep_libdrm,
       idep_nouveau_ws,
-      idep_compiler.partial_dependency(link_args : true, links : true),
-      idep_mesautil.partial_dependency(link_args : true, links : true),
+      idep_compiler.partial_dependency(
+        link_args : true,
+        links : true,
+      ),
+      idep_mesautil.partial_dependency(
+        link_args : true,
+        links : true,
+      ),
       idep_nv_push_rs,
       idep_acorn_rs,
     ],
     # This is needed to ensure we link against glibc
     # See also https://gitlab.freedesktop.org/mesa/mesa/-/issues/11632
-    rust_args: ['-C', 'default-linker-libraries'],
+    rust_args : ['-C', 'default-linker-libraries'],
   )
 endif
 
@@ -149,8 +157,10 @@ nak_nir_algebraic_c = custom_target(
   input : 'nak_nir_algebraic.py',
   output : 'nak_nir_algebraic.c',
   command : [
-    prog_python, '@INPUT@',
-    '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
     '--out', '@OUTPUT@',
   ],
   depend_files : nir_algebraic_depends,

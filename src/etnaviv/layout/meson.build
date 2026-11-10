@@ -4,11 +4,9 @@
 prog_format_table = files('eil_format_table.c.py')
 eil_format_table_c = custom_target(
   'eil_format_table.c',
-  input: files(
-    'eil_format_table.yaml'
-  ),
-  output: 'eil_format_table.c',
-  command: [prog_python, prog_format_table, '--yaml', '@INPUT@', '--out', '@OUTPUT@'],
+  input : files('eil_format_table.yaml'),
+  output : 'eil_format_table.c',
+  command : [prog_python, prog_format_table, '--yaml', '@INPUT@', '--out', '@OUTPUT@'],
 )
 
 layout_files = [
@@ -20,10 +18,10 @@ layout_files = [
 libetnaviv_layout = static_library(
   'libetnaviv_layout',
   layout_files,
-  include_directories: [
+  include_directories : [
     inc_etnaviv,
   ],
-  dependencies: idep_mesautil,
+  dependencies : idep_mesautil,
   c_args : [no_override_init_args],
   gnu_symbol_visibility : 'hidden',
   build_by_default : false,
@@ -39,10 +37,10 @@ if with_tests
       ),
       c_args : [c_msvc_compat_args, no_override_init_args],
       gnu_symbol_visibility : 'hidden',
-      include_directories: [
+      include_directories : [
         inc_etnaviv,
       ],
-      dependencies: [idep_gtest, idep_mesautil],
+      dependencies : [idep_gtest, idep_mesautil],
       link_with : [libetnaviv_layout],
     ),
     suite : ['etnaviv'],

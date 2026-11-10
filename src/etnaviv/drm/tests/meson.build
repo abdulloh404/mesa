@@ -17,7 +17,7 @@ etnaviv_cmd_stream_test = executable(
     idep_mesautil,
   ],
   link_with : libetnaviv_drm,
-  install: false,
+  install : false,
 )
 
 etnaviv_bo_cache_test = executable(
@@ -36,5 +36,5 @@ etnaviv_bo_cache_test = executable(
     idep_mesautil,
   ],
   link_with : libetnaviv_drm,
-  install: false,
+  install : false,
 )

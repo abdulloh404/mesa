@@ -3,20 +3,24 @@
 
 si_tracepoints = custom_target(
   'si_tracepoints.[ch]',
-  input: 'si_tracepoints.py',
-  output: ['si_tracepoints.c', 'si_tracepoints_perfetto.h', 'si_tracepoints.h'],
-  command: [
-    prog_python, '@INPUT@',
-    '-p', join_paths(dir_source_root, 'src/util/perf/'),
-    '-C', '@OUTPUT0@',
+  input : 'si_tracepoints.py',
+  output : ['si_tracepoints.c', 'si_tracepoints_perfetto.h', 'si_tracepoints.h'],
+  command : [
+    prog_python,
+    '@INPUT@',
+    '-p',
+    join_paths(dir_source_root, 'src/util/perf/'),
+    '-C',
+    '@OUTPUT0@',
     '--perfetto-hdr', '@OUTPUT1@',
-    '-H', '@OUTPUT2@'
+    '-H',
+    '@OUTPUT2@',
   ],
-  depend_files: u_trace_py,
+  depend_files : u_trace_py,
 )
 
 idep_si_tracepoints = declare_dependency(
-  sources: si_tracepoints,
+  sources : si_tracepoints,
 )
 
 files_libradeonsi = files(
@@ -81,10 +85,27 @@ files_libradeonsi = files(
   'mm/si_vpe.h',
 )
 
-radeonsi_include_dirs = [inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_amd_common,
-                         inc_gallium_drivers, inc_compiler, inc_amd, inc_amd_vpe, inc_virtio_gpu]
-radeonsi_deps = [dep_clock, dep_libdrm, idep_nir_headers, idep_amd_generated_headers,
-                 idep_mesautil, idep_u_tracepoints, idep_si_tracepoints]
+radeonsi_include_dirs = [
+  inc_src,
+  inc_include,
+  inc_gallium,
+  inc_gallium_aux,
+  inc_amd_common,
+  inc_gallium_drivers,
+  inc_compiler,
+  inc_amd,
+  inc_amd_vpe,
+  inc_virtio_gpu,
+]
+radeonsi_deps = [
+  dep_clock,
+  dep_libdrm,
+  idep_nir_headers,
+  idep_amd_generated_headers,
+  idep_mesautil,
+  idep_u_tracepoints,
+  idep_si_tracepoints,
+]
 
 if with_gfx_compute
   radeonsi_deps += [idep_aco]
@@ -114,7 +135,7 @@ endif
 
 radeonsi_gfx_libs = []
 if with_gfx_compute
-  files_libradeonsi+= files(
+  files_libradeonsi += files(
     'gfx/si_blit.c',
     'gfx/si_cp_reg_shadowing.c',
     'gfx/si_compute_blit.c',
@@ -189,7 +210,13 @@ libradeonsi = static_library(
 driver_radeonsi = declare_dependency(
   compile_args : ['-DGALLIUM_RADEONSI'] + libradeonsi_cflags,
   link_with : radeonsi_gfx_libs + [
-    libradeonsi, libradeonwinsys, libamdgpuwinsys, amd_common_libs, libvpe, libgm, liblanczos
+    libradeonsi,
+    libradeonwinsys,
+    libamdgpuwinsys,
+    amd_common_libs,
+    libvpe,
+    libgm,
+    liblanczos,
   ],
   dependencies : idep_nir,
 )

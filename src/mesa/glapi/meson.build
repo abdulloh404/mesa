@@ -139,7 +139,6 @@ glapi_xml_py_deps = files(
   'glapi/gen/OVR_multiview_multisampled_render_to_texture.xml',
   'glapi/gen/OVR_multiview.xml',
   'glapi/registry/gl.xml',
-
   # Python files
   'glapi/gen/apiexec.py',
   'glapi/gen/gl_XML.py',
@@ -150,7 +149,6 @@ glapi_xml_py_deps = files(
   'glapi/gen/static_data.py',
   'glapi/gen/typeexpr.py',
   'new/genCommon.py',
-
   # Symbols
   '../../glx/libgl-symbols.txt',
 )

@@ -6,7 +6,7 @@ libbroadcom_perfcntrs_files = files(
 )
 
 files_per_version = files(
-    'v3dx_counter.c',
+  'v3dx_counter.c',
 )
 
 per_version_libs = []
@@ -15,12 +15,14 @@ foreach ver : v3d_versions
     'v3d-perfcntrs-v' + ver,
     [files_per_version, v3d_xml_pack],
     include_directories : [
-      inc_src, inc_include, inc_broadcom,
+      inc_src,
+      inc_include,
+      inc_broadcom,
     ],
     c_args : [v3d_simulator_arg, '-DV3D_VERSION=' + ver],
-    gnu_symbol_visibility: 'hidden',
+    gnu_symbol_visibility : 'hidden',
     dependencies : [dep_v3d_hw, dep_libdrm, dep_valgrind, idep_mesautil],
-)
+  )
 endforeach
 
 libbroadcom_perfcntrs = static_library(
@@ -35,10 +37,10 @@ libbroadcom_perfcntrs = static_library(
 )
 
 idep_broadcom_perfcntrs = declare_dependency(
-  link_with: [
+  link_with : [
     libbroadcom_perfcntrs,
   ],
-  include_directories: [
+  include_directories : [
     inc_src,
   ],
 )

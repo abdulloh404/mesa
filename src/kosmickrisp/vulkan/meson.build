@@ -46,7 +46,7 @@ libkk_device_cmd_dispatch_table = static_library(
 idep_kk_device_dispatch_table = declare_dependency(
   # Instruct users of this library to link with --whole-archive.  Otherwise,
   # our weak function overloads may not resolve properly.
-  link_whole : [libkk_device_dispatch_table, libkk_device_cmd_dispatch_table]
+  link_whole : [libkk_device_dispatch_table, libkk_device_cmd_dispatch_table],
 )
 
 kk_files = files(
@@ -132,9 +132,16 @@ kk_entrypoints = custom_target(
   input : [vk_entrypoints_gen, vk_api_xml],
   output : ['kk_entrypoints.h', 'kk_entrypoints.c'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
-    '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@', '--prefix', 'kk',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--proto',
+    '--weak',
+    '--out-h', '@OUTPUT0@',
+    '--out-c', '@OUTPUT1@',
+    '--prefix', 'kk',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_entrypoints_gen_depend_files,
 )
@@ -176,8 +183,8 @@ libkk = static_library(
 # "-Wl,-undefined,dynamic_lookup" required, otherwise, linker will complain about undefined symbols
 libvulkan_kosmickrisp = shared_library(
   'vulkan_kosmickrisp',
-  link_whole: [libkk],
-  link_args: [ld_args_build_id, '-Wl,-undefined,dynamic_lookup'],
+  link_whole : [libkk],
+  link_args : [ld_args_build_id, '-Wl,-undefined,dynamic_lookup'],
   gnu_symbol_visibility : 'hidden',
   install : true,
 )
@@ -189,10 +196,14 @@ kosmickrisp_mesa_icd = custom_target(
   input : [vk_icd_gen, vk_api_xml],
   output : 'kosmickrisp_mesa_icd.' + vulkan_manifest_suffix,
   command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--icd-lib-path', vulkan_icd_lib_path,
-    '--icd-filename', icd_file_name,
+    prog_python,
+    '@INPUT0@',
+    '--api-version', '1.4',
+    '--xml', '@INPUT1@',
+    '--icd-lib-path',
+    vulkan_icd_lib_path,
+    '--icd-filename',
+    icd_file_name,
     '--out', '@OUTPUT@',
   ],
   build_by_default : true,
@@ -206,10 +217,14 @@ kosmickrisp_icd = custom_target(
   input : [vk_icd_gen, vk_api_xml],
   output : 'kosmickrisp_mesa_devenv_icd.@0@.json'.format(host_machine.cpu()),
   command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--icd-lib-path', meson.current_build_dir(),
-    '--icd-filename', icd_file_name,
+    prog_python,
+    '@INPUT0@',
+    '--api-version', '1.4',
+    '--xml', '@INPUT1@',
+    '--icd-lib-path',
+    meson.current_build_dir(),
+    '--icd-filename',
+    icd_file_name,
     '--out', '@OUTPUT@',
   ],
   build_by_default : true,

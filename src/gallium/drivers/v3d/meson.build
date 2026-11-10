@@ -45,13 +45,17 @@ foreach ver : v3d_versions
     'v3d-v' + ver,
     [files_per_version, v3d_xml_pack],
     include_directories : [
-      inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_broadcom,
+      inc_src,
+      inc_include,
+      inc_gallium,
+      inc_gallium_aux,
+      inc_broadcom,
       inc_gallium_drivers,
     ],
     c_args : [v3d_args, '-DV3D_VERSION=' + ver],
     gnu_symbol_visibility : 'hidden',
     dependencies : [dep_v3d_hw, dep_libdrm, dep_valgrind, idep_nir_headers, idep_mesautil],
-)
+  )
 
 endforeach
 
@@ -62,17 +66,24 @@ libv3d = static_library(
     v3d_xml_pack,
   ],
   include_directories : [
-    inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_broadcom,
+    inc_src,
+    inc_include,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_broadcom,
     inc_gallium_drivers,
   ],
   c_args : [v3d_args],
   cpp_args : [v3d_args],
   gnu_symbol_visibility : 'hidden',
   dependencies : [
-    dep_v3d_hw, dep_libdrm, dep_valgrind,
-    idep_nir_headers, idep_mesautil,
+    dep_v3d_hw,
+    dep_libdrm,
+    dep_valgrind,
+    idep_nir_headers,
+    idep_mesautil,
   ],
-  link_with: [per_version_libs],
+  link_with : [per_version_libs],
 )
 
 driver_v3d = declare_dependency(

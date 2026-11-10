@@ -277,7 +277,10 @@ if with_gfx_compute
     input : 'draw/draw_nir_lower_opcodes.py',
     output : 'draw_nir_lower_opcodes.c',
     command : [
-      prog_python, '@INPUT@', '-p', dir_compiler_nir,
+      prog_python,
+      '@INPUT@',
+      '-p',
+      dir_compiler_nir,
     ],
     capture : true,
     depend_files : nir_algebraic_depends,
@@ -383,15 +386,22 @@ if draw_with_llvm
     input : 'gallivm/lp_bld_nir_no_integer_algebraic.py',
     output : 'lp_bld_nir_no_integer_algebraic.c',
     command : [
-      prog_python, '@INPUT@', '-p', dir_compiler_nir,
+      prog_python,
+      '@INPUT@',
+      '-p',
+      dir_compiler_nir,
     ],
     capture : true,
     depend_files : nir_algebraic_depends,
   )
   if llvm_with_orcjit
-    files_libgallium += files('gallivm/lp_bld_init_orc.cpp',)
+    files_libgallium += files(
+      'gallivm/lp_bld_init_orc.cpp',
+    )
   else
-    files_libgallium += files('gallivm/lp_bld_init.c',)
+    files_libgallium += files(
+      'gallivm/lp_bld_init.c',
+    )
   endif
 endif
 
@@ -437,7 +447,10 @@ if with_platform_x11
   links_libgalliumvlwinsys += libloader_x11
   if with_dri_platform == 'drm' or with_dri_platform == 'pseudo-drm'
     vlwinsys_deps += [
-      dep_xcb_sync, dep_xcb_present, dep_xshmfence, dep_xcb_xfixes,
+      dep_xcb_sync,
+      dep_xcb_present,
+      dep_xshmfence,
+      dep_xcb_xfixes,
       dep_xcb_dri3,
     ]
     files_libgalliumvlwinsys += files('vl/vl_winsys_dri3.c')
@@ -454,40 +467,46 @@ endif
 prog_enums2names = files('driver_trace/enums2names.py')
 files_libgallium += custom_target(
   'tr_util.[ch]',
-  input: ['../include/pipe/p_defines.h', '../include/pipe/p_video_enums.h', '../../util/blend.h'],
-  output: ['tr_util.c', 'tr_util.h'],
-  command: [prog_python, prog_enums2names, '@INPUT@', '-C', '@OUTPUT0@', '-H', '@OUTPUT1@'],
-  depend_files: prog_enums2names,
+  input : ['../include/pipe/p_defines.h', '../include/pipe/p_video_enums.h', '../../util/blend.h'],
+  output : ['tr_util.c', 'tr_util.h'],
+  command : [prog_python, prog_enums2names, '@INPUT@', '-C', '@OUTPUT0@', '-H', '@OUTPUT1@'],
+  depend_files : prog_enums2names,
 )
 
 files_libgallium += custom_target(
   'u_tracepoints.c',
-  input: 'util/u_tracepoints.py',
-  output: 'u_tracepoints.c',
-  command: [
-    prog_python, '@INPUT@',
-    '-p', join_paths(dir_source_root, 'src/util/perf/'),
-    '-C', '@OUTPUT@',
+  input : 'util/u_tracepoints.py',
+  output : 'u_tracepoints.c',
+  command : [
+    prog_python,
+    '@INPUT@',
+    '-p',
+    join_paths(dir_source_root, 'src/util/perf/'),
+    '-C',
+    '@OUTPUT@',
   ],
-  depend_files: u_trace_py,
+  depend_files : u_trace_py,
 )
 
 files_u_tracepoints = custom_target(
   'u_tracepoints.h',
-  input: 'util/u_tracepoints.py',
-  output: 'u_tracepoints.h',
-  command: [
-    prog_python, '@INPUT@',
-    '-p', join_paths(dir_source_root, 'src/util/perf/'),
-    '-H', '@OUTPUT@',
+  input : 'util/u_tracepoints.py',
+  output : 'u_tracepoints.h',
+  command : [
+    prog_python,
+    '@INPUT@',
+    '-p',
+    join_paths(dir_source_root, 'src/util/perf/'),
+    '-H',
+    '@OUTPUT@',
   ],
-  depend_files: u_trace_py,
+  depend_files : u_trace_py,
 )
 
 files_libgallium += files_u_tracepoints
 
 idep_u_tracepoints = declare_dependency(
-  sources: files_u_tracepoints,
+  sources : files_u_tracepoints,
 )
 
 u_indices_gen_c = custom_target(
@@ -508,29 +527,36 @@ libgallium_extra_c_args = []
 libgallium = static_library(
   'gallium',
   [files_libgallium, u_indices_gen_c, u_unfilled_gen_c],
-  include_directories : [
-    inc_loader, inc_gallium, inc_src, inc_include, include_directories('util')
-  ],
+  include_directories : [inc_loader, inc_gallium, inc_src, inc_include, include_directories('util')],
   c_args : [c_msvc_compat_args, libgallium_extra_c_args],
   cpp_args : [cpp_msvc_compat_args],
   gnu_symbol_visibility : 'hidden',
   dependencies : [
-    dep_libdrm, dep_llvm, dep_dl, dep_m, dep_thread, dep_lmsensors, dep_ws2_32,
-    idep_nir, idep_nir_headers, idep_mesautil,
+    dep_libdrm,
+    dep_llvm,
+    dep_dl,
+    dep_m,
+    dep_thread,
+    dep_lmsensors,
+    dep_ws2_32,
+    idep_nir,
+    idep_nir_headers,
+    idep_mesautil,
   ],
-  build_by_default : false
+  build_by_default : false,
 )
 
 if with_tests
-  test('gallium-aux',
+  test(
+    'gallium-aux',
     executable(
       'gallium-aux',
       'util/u_surface_test.cpp',
       include_directories : [inc_include, inc_src, inc_gallium, inc_gallium_aux],
-      link_with: libgallium,
+      link_with : libgallium,
       dependencies : [idep_gtest, idep_mesautil],
     ),
-    suite: 'gallium',
+    suite : 'gallium',
     protocol : 'gtest',
   )
 endif
@@ -541,7 +567,7 @@ _libgalliumvl_stub = static_library(
   c_args : [c_msvc_compat_args],
   cpp_args : [cpp_msvc_compat_args],
   gnu_symbol_visibility : 'hidden',
-  include_directories: [inc_gallium, inc_include, inc_src],
+  include_directories : [inc_gallium, inc_include, inc_src],
   dependencies : idep_mesautil,
   build_by_default : false,
 )

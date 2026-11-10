@@ -85,7 +85,7 @@ foreach cl : nv_classes
     endif
 
     if prev_cl.substring(-2) == cl.substring(-2)
-      prev_cl_h = 'nvidia/classes/'+prev_cl+'.h'
+      prev_cl_h = 'nvidia/classes/' + prev_cl + '.h'
       prev_cl_args = ['--prev-in-h', '@INPUT2@']
     endif
   endforeach
@@ -93,16 +93,22 @@ foreach cl : nv_classes
   flat_nv_classes = flat_nv_classes + cl + ' '
   cl_generated += custom_target(
     cl + '.h',
-    input : ['class_parser.py', 'nvidia/classes/'+cl+'.h', prev_cl_h, 'util.py'],
-    output : ['nv_push_'+cl+'.h', 'nv_push_'+cl+'.c'],
-    command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@', prev_cl_args,
-               '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@'],
+    input : ['class_parser.py', 'nvidia/classes/' + cl + '.h', prev_cl_h, 'util.py'],
+    output : ['nv_push_' + cl + '.h', 'nv_push_' + cl + '.c'],
+    command : [
+      prog_python,
+      '@INPUT0@',
+      '--in-h', '@INPUT1@',
+      prev_cl_args,
+      '--out-h', '@OUTPUT0@',
+      '--out-c', '@OUTPUT1@',
+    ],
   )
 endforeach
 
 nv_push_class_dump_h = custom_target(
   'nv_push_class_dump.h',
-  input : ['nv_push_class_dump_h.py', 'nvidia/classes/'+cl+'.h', 'util.py'],
+  input : ['nv_push_class_dump_h.py', 'nvidia/classes/' + cl + '.h', 'util.py'],
   output : ['nv_push_class_dump.h'],
   command : [prog_python, '@INPUT0@', '--classes', flat_nv_classes, '--out-h', '@OUTPUT0@'],
 )
@@ -124,7 +130,7 @@ idep_nvidia_headers = declare_dependency(
 executable(
   'nv_push_dump',
   'nv_push_dump.c',
-  dependencies : [ idep_mesautil, idep_nvidia_headers ],
+  dependencies : [idep_mesautil, idep_nvidia_headers],
   build_by_default : with_tools.contains('nouveau'),
   install : with_tools.contains('nouveau'),
 )
@@ -138,10 +144,9 @@ if with_nouveau_vk
   foreach cl : nv_classes
     cl_rs_generated += custom_target(
       'nvh_classes_' + cl + '.rs',
-      input : ['class_parser.py', 'nvidia/classes/'+cl+'.h', 'util.py'],
-      output : ['nvh_classes_'+cl+'.rs'],
-      command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@',
-                 '--out-rs', '@OUTPUT0@'],
+      input : ['class_parser.py', 'nvidia/classes/' + cl + '.h', 'util.py'],
+      output : ['nvh_classes_' + cl + '.rs'],
+      command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@', '--out-rs', '@OUTPUT0@'],
     )
 
     prev_cl_h = []
@@ -152,36 +157,33 @@ if with_nouveau_vk
       endif
 
       if prev_cl.substring(-2) == cl.substring(-2)
-        prev_cl_h = 'nvidia/classes/'+prev_cl+'.h'
+        prev_cl_h = 'nvidia/classes/' + prev_cl + '.h'
         prev_cl_args = ['--prev-in-h', '@INPUT2@']
       endif
     endforeach
 
     cl_rs_generated += custom_target(
       'nvh_' + cl + '_mthd.rs',
-      input : ['class_parser.py', 'nvidia/classes/'+cl+'.h', prev_cl_h, 'util.py'],
-      output : ['nvh_classes_'+cl+'_mthd.rs'],
-      command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@',
-                 prev_cl_args, '--out-rs-mthd', '@OUTPUT0@'],
+      input : ['class_parser.py', 'nvidia/classes/' + cl + '.h', prev_cl_h, 'util.py'],
+      output : ['nvh_classes_' + cl + '_mthd.rs'],
+      command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@', prev_cl_args, '--out-rs-mthd', '@OUTPUT0@'],
     )
 
-    if cl.endswith('c0') and fs.is_file('nvidia/classes/'+cl+'qmd.h')
+    if cl.endswith('c0') and fs.is_file('nvidia/classes/' + cl + 'qmd.h')
       cl_rs_generated += custom_target(
         'nvh_classes_' + cl + '_qmd.rs',
-        input : ['struct_parser.py', 'nvidia/classes/'+cl+'qmd.h', 'util.py'],
-        output : ['nvh_classes_'+cl+'_qmd.rs'],
-        command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@',
-                   '--out-rs', '@OUTPUT0@']
+        input : ['struct_parser.py', 'nvidia/classes/' + cl + 'qmd.h', 'util.py'],
+        output : ['nvh_classes_' + cl + '_qmd.rs'],
+        command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@', '--out-rs', '@OUTPUT0@'],
       )
     endif
 
     if cl.endswith('97')
       cl_rs_generated += custom_target(
         'nvh_classes_' + cl + '_tex.rs',
-        input : ['struct_parser.py', 'nvidia/classes/'+cl+'tex.h', 'util.py'],
-        output : ['nvh_classes_'+cl+'_tex.rs'],
-        command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@',
-                   '--out-rs', '@OUTPUT0@']
+        input : ['struct_parser.py', 'nvidia/classes/' + cl + 'tex.h', 'util.py'],
+        output : ['nvh_classes_' + cl + '_tex.rs'],
+        command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@', '--out-rs', '@OUTPUT0@'],
       )
     endif
 
@@ -189,8 +191,7 @@ if with_nouveau_vk
       cl_rs_generated += custom_target(
         input : ['struct_parser.py', f'nvidia/classes/@cl@sph.h', 'util.py'],
         output : [f'nvh_classes_@cl@_sph.rs'],
-        command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@',
-                   '--out-rs', '@OUTPUT0@']
+        command : [prog_python, '@INPUT0@', '--in-h', '@INPUT1@', '--out-rs', '@OUTPUT0@'],
       )
     endif
   endforeach
@@ -199,8 +200,8 @@ if with_nouveau_vk
     family = fs.parent(family_gen)
     gen = fs.name(family_gen)
     cl_rs_generated += rust.bindgen(
-      input : ['nvidia/hwref/'+family+'/'+gen+'/dev_mmu.h'],
-      output : 'nvh_hwref_'+gen+'_mmu.rs',
+      input : ['nvidia/hwref/' + family + '/' + gen + '/dev_mmu.h'],
+      output : 'nvh_hwref_' + gen + '_mmu.rs',
       args : ['--allowlist-var', 'NV_MMU_.*'],
     )
   endforeach
@@ -209,8 +210,7 @@ if with_nouveau_vk
     'lib.rs',
     input : ['lib_rs_gen.py', 'util.py'],
     output : ['lib.rs'],
-    command : [prog_python, '@INPUT0@', '--out-rs', '@OUTPUT0@',
-               cl_rs_generated]
+    command : [prog_python, '@INPUT0@', '--out-rs', '@OUTPUT0@', cl_rs_generated],
   )
 
   _nvidia_headers_rs = static_library(
@@ -227,10 +227,10 @@ if with_nouveau_vk
   _libnv_push_rs = static_library(
     'nv_push_rs',
     files('nv_push_rs/lib.rs'),
-    gnu_symbol_visibility: 'hidden',
-    rust_abi: 'rust',
+    gnu_symbol_visibility : 'hidden',
+    rust_abi : 'rust',
     rust_args : rust_global_args,
-    dependencies: [idep_nvidia_headers_rs],
+    dependencies : [idep_nvidia_headers_rs],
   )
 
   idep_nv_push_rs = declare_dependency(

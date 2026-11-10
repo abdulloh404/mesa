@@ -166,9 +166,8 @@ genX_bits_h = custom_target(
   'genX_bits.h',
   input : ['gen_bits_header.py', gen_xml_files, gen_xml_rt_files],
   output : 'genX_bits.h',
-  command : [prog_python, '@INPUT@', '-o', '@OUTPUT@',
-             '--include-symbols', ','.join(genX_bits_included_symbols)],
-  depend_files: gen_pack_header_deps
+  command : [prog_python, '@INPUT@', '-o', '@OUTPUT@', '--include-symbols', ','.join(genX_bits_included_symbols)],
+  depend_files : gen_pack_header_deps,
 )
 
 gen_xml_pack = []
@@ -180,7 +179,7 @@ foreach f : gen_xml_files + gen_xml_rt_files
     output : _name,
     command : [prog_python, '@INPUT@', '--engines=render,blitter,compute', '--pack'],
     capture : true,
-    depend_files: gen_pack_header_deps
+    depend_files : gen_pack_header_deps,
   )
 endforeach
 
@@ -193,7 +192,7 @@ foreach f : gen_xml_files
     output : _name,
     command : [prog_python, '@INPUT@', '--engines=video', '--pack'],
     capture : true,
-    depend_files: gen_pack_header_deps
+    depend_files : gen_pack_header_deps,
   )
 endforeach
 
@@ -259,11 +258,19 @@ foreach f : gen_xml_files + gen_xml_rt_files
     _name,
     input : ['gen_pack_header.py', f],
     output : _name,
-    command : [prog_python, '@INPUT@', '--engines=render,blitter,compute',
-               '--opencl', '--pack', '--repack', '--unpack',
-               '--include-symbols', ','.join(genX_cl_pack_symbols)],
+    command : [
+      prog_python,
+      '@INPUT@',
+      '--engines=render,blitter,compute',
+      '--opencl',
+      '--pack',
+      '--repack',
+      '--unpack',
+      '--include-symbols',
+      ','.join(genX_cl_pack_symbols),
+    ],
     capture : true,
-    depend_files: gen_pack_header_deps
+    depend_files : gen_pack_header_deps,
   )
 endforeach
 
@@ -272,7 +279,7 @@ gen_pack_header_py = files('gen_pack_header.py')
 idep_genxml = declare_dependency(
   include_directories : include_directories('.'),
   dependencies : idep_mesautil,
-  sources : [gen_xml_pack, gen_xml_video_pack, gen_cl_xml_pack, genX_bits_h, genX_xml_h]
+  sources : [gen_xml_pack, gen_xml_video_pack, gen_cl_xml_pack, genX_bits_h, genX_xml_h],
 )
 
 gen_xml_test_files = ['../decoder/tests/gentest.xml']

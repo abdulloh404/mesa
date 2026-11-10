@@ -29,9 +29,7 @@ libetnaviv_drm = static_library(
     idep_mesautil,
     idep_etna_common,
   ],
-  link_with : [
-    libetnaviv_hwdb
-  ],
+  link_with : [libetnaviv_hwdb],
   build_by_default : false,
 )
 

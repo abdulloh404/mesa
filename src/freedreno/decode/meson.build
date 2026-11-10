@@ -38,24 +38,24 @@ libfreedreno_cffdec = static_library(
     cffdump_desc_handler_h,
     freedreno_pm4_xml_header_file,
   ],
-  include_directories: [
+  include_directories : [
     inc_freedreno,
     inc_freedreno_rnn,
     inc_include,
     inc_src,
   ],
-  c_args : [ no_override_init_args, soong_compat_c_args ],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [
+  c_args : [no_override_init_args, soong_compat_c_args],
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [
     dep_lua,
   ],
-  link_with: [
+  link_with : [
     libfreedreno_rnn,
     libfreedreno_ir2,  # for disasm_a2xx
     libfreedreno_ir3,  # for disasm_a3xx
     _libmesa_util,
   ],
-  build_by_default: false,
+  build_by_default : false,
 )
 
 libfreedreno_io = static_library(
@@ -64,13 +64,13 @@ libfreedreno_io = static_library(
     'io.c',
     'io.h',
   ],
-  include_directories: [],
+  include_directories : [],
   c_args : [no_override_init_args, soong_compat_c_args],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [
     dep_libarchive,
   ],
-  build_by_default: false,
+  build_by_default : false,
 )
 
 foreach kmd : freedreno_kmds
@@ -103,20 +103,20 @@ foreach kmd : freedreno_kmds
       'replay.c',
       freedreno_pm4_xml_header_file,
     ],
-    include_directories: [
+    include_directories : [
       inc_freedreno,
       inc_include,
       inc_src,
     ],
     c_args : [no_override_init_args, soong_compat_c_args, replay_flags],
-    gnu_symbol_visibility: 'hidden',
-    dependencies: replay_deps,
-    link_with: [
+    gnu_symbol_visibility : 'hidden',
+    dependencies : replay_deps,
+    link_with : [
       libfreedreno_cffdec,
       libfreedreno_io,
     ],
-    build_by_default: with_tools.contains('freedreno'),
-    install: install_fd_decode_tools,
+    build_by_default : with_tools.contains('freedreno'),
+    install : install_fd_decode_tools,
   )
 endforeach
 
@@ -126,23 +126,23 @@ rddecompiler = executable(
     'rddecompiler.c',
     freedreno_xml_header_files,
   ],
-  include_directories: [
+  include_directories : [
     inc_freedreno,
     inc_freedreno_rnn,
     inc_include,
     inc_src,
   ],
   c_args : [no_override_init_args, soong_compat_c_args],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [
     dep_libdrm,
   ],
-  link_with: [
+  link_with : [
     libfreedreno_cffdec,
     libfreedreno_io,
   ],
-  build_by_default: with_tools.contains('freedreno'),
-  install: install_fd_decode_tools,
+  build_by_default : with_tools.contains('freedreno'),
+  install : install_fd_decode_tools,
 )
 
 generate_rd = executable(
@@ -151,19 +151,19 @@ generate_rd = executable(
     'generate-rd.cc',
     freedreno_xml_header_files,
   ],
-  include_directories: [
+  include_directories : [
     inc_freedreno,
     inc_freedreno_rnn,
     inc_include,
     inc_src,
   ],
-  link_with: [
+  link_with : [
     libfreedreno_cffdec,
   ],
   dependencies : [
     idep_nir,
   ],
-  install: install_fd_decode_tools,
+  install : install_fd_decode_tools,
 )
 
 if is_disabler(rddecompiler)
@@ -176,23 +176,23 @@ cffdump = executable(
     'cffdump.c',
     freedreno_pm4_xml_header_file,
   ],
-  include_directories: [
+  include_directories : [
     inc_freedreno,
     inc_freedreno_rnn,
     inc_include,
     inc_src,
   ],
   c_args : [no_override_init_args, soong_compat_c_args],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [
     dep_lua,
   ],
-  link_with: [
+  link_with : [
     libfreedreno_cffdec,
     libfreedreno_io,
   ],
-  build_by_default: with_tools.contains('freedreno'),
-  install: install_fd_decode_tools,
+  build_by_default : with_tools.contains('freedreno'),
+  install : install_fd_decode_tools,
 )
 
 crashdec = executable(
@@ -205,21 +205,21 @@ crashdec = executable(
     'crashdec-prefetch.c',
     freedreno_pm4_xml_header_file,
   ],
-  include_directories: [
+  include_directories : [
     inc_freedreno,
     inc_freedreno_rnn,
     inc_include,
     inc_src,
   ],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [
     dep_lua,
   ],
-  link_with: [
+  link_with : [
     libfreedreno_cffdec,
   ],
-  build_by_default: with_tools.contains('freedreno'),
-  install: install_fd_decode_tools,
+  build_by_default : with_tools.contains('freedreno'),
+  install : install_fd_decode_tools,
 )
 
 if with_tests
@@ -238,20 +238,22 @@ if with_tests
     # Test a lua script to ensure we don't break scripting API
     ['shadow', ['--script', files('scripts/parse-submits.lua')]],
   ]
-  foreach cffdump_test: cffdump_tests
+  foreach cffdump_test : cffdump_tests
     name = cffdump_test[0]
     args = cffdump_test[1]
 
-    log = custom_target(name + '.log',
-      output: name + '.log',
-      command: [cffdump, '--unit-test', args, files('../tests/traces/' + name + '.rd.gz')],
-      capture: true,
+    log = custom_target(
+      name + '.log',
+      output : name + '.log',
+      command : [cffdump, '--unit-test', args, files('../tests/traces/' + name + '.rd.gz')],
+      capture : true,
     )
-    test('cffdump-' + name,
+    test(
+      'cffdump-' + name,
       diff,
-      args: ['-u', files('../tests/reference/' + name + '.log'), log],
-      suite: 'freedreno',
-      workdir: dir_source_root
+      args : ['-u', files('../tests/reference/' + name + '.log'), log],
+      suite : 'freedreno',
+      workdir : dir_source_root,
     )
 
   endforeach
@@ -263,38 +265,38 @@ endif
 
 dumpregs = executable(
   'dumpregs',
-  [ 'dumpregs.c' ],
-  include_directories: [
+  ['dumpregs.c'],
+  include_directories : [
     inc_freedreno,
     inc_freedreno_rnn,
     inc_include,
     inc_src,
   ],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [],
-  link_with: [
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [],
+  link_with : [
     libfreedreno_cffdec,
   ],
-  build_by_default: with_tools.contains('freedreno'),
-  install: false,
+  build_by_default : with_tools.contains('freedreno'),
+  install : false,
 )
 
 checkregs = executable(
   'checkregs',
-  [ 'checkregs.c' ],
-  include_directories: [
+  ['checkregs.c'],
+  include_directories : [
     inc_freedreno,
     inc_freedreno_rnn,
     inc_include,
     inc_src,
   ],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [],
-  link_with: [
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [],
+  link_with : [
     libfreedreno_cffdec,
   ],
-  build_by_default: with_tools.contains('freedreno'),
-  install: false,
+  build_by_default : with_tools.contains('freedreno'),
+  install : false,
 )
 
 if with_tests
@@ -303,30 +305,35 @@ if with_tests
     ['crash_prefetch', ['-sf']],
     ['crash_mempool', ['-sf']],
   ]
-  foreach crashdec_test: crashdec_tests
+  foreach crashdec_test : crashdec_tests
     name = crashdec_test[0]
     args = crashdec_test[1]
 
-    log = custom_target(name + '.log',
-      output: name + '.log',
-      command: [crashdec, args, files('../tests/traces/' + name + '.devcore')],
-      capture: true,
-      env: {'GALLIUM_DUMP_CPU': 'false'},
+    log = custom_target(
+      name + '.log',
+      output : name + '.log',
+      command : [crashdec, args, files('../tests/traces/' + name + '.devcore')],
+      capture : true,
+      env : {
+        'GALLIUM_DUMP_CPU' : 'false',
+      },
     )
 
-    test('crashdec-' + name,
+    test(
+      'crashdec-' + name,
       diff,
-      args: ['-u', files('../tests/reference/' + name + '.log'), log],
-      suite: 'freedreno',
-      workdir: dir_source_root
+      args : ['-u', files('../tests/reference/' + name + '.log'), log],
+      suite : 'freedreno',
+      workdir : dir_source_root,
     )
   endforeach
   foreach gen : ['a6xx', 'a7xx', 'a8xx']
-    test('checkregs-' + gen,
+    test(
+      'checkregs-' + gen,
       checkregs,
-      args: gen,
-      suite: 'freedreno',
-      workdir: dir_source_root,
+      args : gen,
+      suite : 'freedreno',
+      workdir : dir_source_root,
     )
   endforeach
 endif
@@ -334,40 +341,40 @@ endif
 pgmdump = executable(
   'pgmdump',
   'pgmdump.c',
-  include_directories: [
+  include_directories : [
     inc_freedreno,
     inc_include,
     inc_src,
   ],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [],
-  link_with: [
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [],
+  link_with : [
     libfreedreno_cffdec,
     libfreedreno_io,
     libfreedreno_ir2,  # for disasm_a2xx
     libfreedreno_ir3,  # for disasm_a3xx
   ],
-  build_by_default: with_tools.contains('freedreno'),
-  install: false,
+  build_by_default : with_tools.contains('freedreno'),
+  install : false,
 )
 pgmdump2 = executable(
   'pgmdump2',
   'pgmdump2.c',
-  include_directories: [
+  include_directories : [
     inc_freedreno,
     inc_include,
     inc_src,
   ],
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [],
-  link_with: [
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [],
+  link_with : [
     libfreedreno_cffdec,
     libfreedreno_io,
     libfreedreno_ir2,  # for disasm_a2xx
     libfreedreno_ir3,  # for disasm_a3xx
   ],
-  build_by_default: with_tools.contains('freedreno'),
-  install: false,
+  build_by_default : with_tools.contains('freedreno'),
+  install : false,
 )
 
 if is_disabler(pgmdump)

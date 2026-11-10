@@ -17,7 +17,7 @@ _nak_lat_sm100_files = [
 ]
 
 _nak_lat_sms = {
-  'sm100': _nak_lat_sm100_files,
+  'sm100' : _nak_lat_sm100_files,
 }
 
 _lat_rs_gen = files('lat_rs_gen.py')
@@ -30,12 +30,17 @@ foreach sm, csvs : _nak_lat_sms
   endforeach
 
   _lat_rs_generated += custom_target(
-    sm+'.rs',
+    sm + '.rs',
     input : [_lat_rs_gen, csv_files],
-    output : [sm+'.rs'],
+    output : [sm + '.rs'],
     command : [
-      prog_python, '@INPUT@', '-p', nouveau_util_py_path,
-      '--out-rs', '@OUTPUT0@', '--sm', sm,
+      prog_python,
+      '@INPUT@',
+      '-p',
+      nouveau_util_py_path,
+      '--out-rs', '@OUTPUT0@',
+      '--sm',
+      sm,
     ],
     depend_files : nouveau_util_py,
   )
@@ -45,10 +50,7 @@ _nak_latencies_lib_rs = custom_target(
   'lib.rs',
   input : ['lib_rs_gen.py', _lat_rs_generated, nouveau_util_py],
   output : ['lib.rs'],
-  command : [
-    prog_python, '@INPUT0@', '-p', nouveau_util_py_path,
-    '--out-rs', '@OUTPUT0@', _nak_lat_sms.keys()
-  ],
+  command : [prog_python, '@INPUT0@', '-p', nouveau_util_py_path, '--out-rs', '@OUTPUT0@', _nak_lat_sms.keys()],
 )
 
 libnak_latencies_rs = static_library(

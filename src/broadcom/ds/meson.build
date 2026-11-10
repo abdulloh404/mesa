@@ -5,32 +5,32 @@
 
 pps_broadcom_lib = static_library(
   'broadcom-dds',
-  sources: [
+  sources : [
     'v3d_pps_driver.cc',
     'v3d_pps_driver.h',
   ],
-  include_directories: [
+  include_directories : [
     inc_tool,
     inc_broadcom,
     inc_include,
   ],
-  dependencies: [
+  dependencies : [
     dep_libdrm,
     dep_perfetto,
     idep_broadcom_perfcntrs,
   ],
-  c_args: [no_override_init_args],
+  c_args : [no_override_init_args],
 )
 
 pps_broadcom_dep = declare_dependency(
-  link_with: [
+  link_with : [
     pps_broadcom_lib,
     libbroadcom_v3d,
   ],
-  include_directories: [
+  include_directories : [
     inc_tool,
   ],
-  compile_args: [
+  compile_args : [
     '-DPPS_V3D',
   ],
 )

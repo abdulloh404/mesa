@@ -22,10 +22,11 @@ v3d_libs += libbroadcom_qpu
 test(
   'qpu_disasm',
   executable(
-    'qpu_disasm', 'tests/qpu_disasm.c',
-    link_with: libbroadcom_qpu,
+    'qpu_disasm',
+    'tests/qpu_disasm.c',
+    link_with : libbroadcom_qpu,
     dependencies : idep_mesautil,
-    include_directories: [inc_include, inc_src]
+    include_directories : [inc_include, inc_src],
   ),
   suite : ['broadcom'],
 )

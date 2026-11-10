@@ -1,0 +1,5 @@
+use_editor_config=true
+wide_colon = true
+group_arg_value=true
+max_line_length=120
+kwargs_force_multiline=true

@@ -4,7 +4,10 @@
 
 
 if get_option('precomp-compiler') == 'system'
-  prog_panfrost_compile = find_program('panfrost_compile', native : true)
+  prog_panfrost_compile = find_program(
+    'panfrost_compile',
+    native : true,
+  )
 else
   prog_panfrost_compile = executable(
     'panfrost_compile',

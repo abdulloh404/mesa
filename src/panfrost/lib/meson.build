@@ -17,7 +17,7 @@ foreach ver : pixel_format_versions
     c_args : ['-DPAN_ARCH=' + ver],
     gnu_symbol_visibility : 'hidden',
     dependencies : [deps_for_libpanfrost, dep_valgrind],
-)
+  )
 endforeach
 
 libpanfrost_per_arch = []
@@ -43,7 +43,6 @@ endforeach
 
 libpanfrost_lib_files = files(
   'pan_encoder.h',
-
   'pan_blend.c',
   'pan_clear.c',
   'pan_earlyzs.c',
@@ -63,15 +62,15 @@ libpanfrost_lib = static_library(
   include_directories : [inc_include, inc_src, inc_panfrost],
   c_args : [no_override_init_args, soong_compat_c_args],
   gnu_symbol_visibility : 'hidden',
-  dependencies: [dep_libdrm, idep_nir, idep_mesautil, libpanfrost_model_dep],
+  dependencies : [dep_libdrm, idep_nir, idep_mesautil, libpanfrost_model_dep],
   build_by_default : false,
-  link_with: [libpanfrost_pixel_format, libpanfrost_per_arch, libpankmod_lib],
+  link_with : [libpanfrost_pixel_format, libpanfrost_per_arch, libpankmod_lib],
 )
 
 libpanfrost_dep = declare_dependency(
-  link_with: [libpanfrost_lib, libpanfrost_decode, libpanfrost_pixel_format, libpanfrost_per_arch],
-  include_directories: [inc_include, inc_src, inc_panfrost],
-  dependencies: [deps_for_libpanfrost, libpankmod_dep, idep_nir],
+  link_with : [libpanfrost_lib, libpanfrost_decode, libpanfrost_pixel_format, libpanfrost_per_arch],
+  include_directories : [inc_include, inc_src, inc_panfrost],
+  dependencies : [deps_for_libpanfrost, libpankmod_dep, idep_nir],
 )
 
 if with_tests
@@ -83,7 +82,7 @@ if with_tests
       c_args : [c_msvc_compat_args, no_override_init_args],
       gnu_symbol_visibility : 'hidden',
       include_directories : [inc_include, inc_src],
-      dependencies: [libpanfrost_dep],
+      dependencies : [libpanfrost_dep],
     ),
     suite : ['panfrost'],
   )
@@ -96,7 +95,7 @@ if with_tests
       c_args : [c_msvc_compat_args, no_override_init_args],
       gnu_symbol_visibility : 'hidden',
       include_directories : [inc_include, inc_src],
-      dependencies: [libpanfrost_dep],
+      dependencies : [libpanfrost_dep],
     ),
     suite : ['panfrost'],
   )
@@ -109,7 +108,7 @@ if with_tests
       c_args : [c_msvc_compat_args, no_override_init_args],
       gnu_symbol_visibility : 'hidden',
       include_directories : [inc_include, inc_src],
-      dependencies: [libpanfrost_dep],
+      dependencies : [libpanfrost_dep],
     ),
     suite : ['panfrost'],
   )
@@ -125,7 +124,7 @@ if with_tests
       cpp_args : cpp_msvc_compat_args,
       gnu_symbol_visibility : 'hidden',
       include_directories : [inc_include, inc_src, inc_panfrost],
-      dependencies: [idep_gtest, libpanfrost_dep],
+      dependencies : [idep_gtest, libpanfrost_dep],
     ),
     suite : ['panfrost'],
     protocol : 'gtest',

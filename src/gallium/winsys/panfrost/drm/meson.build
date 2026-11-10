@@ -3,8 +3,11 @@
 
 c_args = []
 inc_dirs = [
-    inc_src, inc_include,
-    inc_gallium, inc_gallium_aux, inc_gallium_drivers,
+  inc_src,
+  inc_include,
+  inc_gallium,
+  inc_gallium_aux,
+  inc_gallium_drivers,
 ]
 
 if with_panfrost_vdrm
@@ -17,6 +20,6 @@ libpanfrostwinsys = static_library(
   files('panfrost_drm_winsys.c'),
   include_directories : inc_dirs,
   gnu_symbol_visibility : 'hidden',
-  dependencies: [dep_libdrm, idep_mesautil],
-  c_args : c_args
+  dependencies : [dep_libdrm, idep_mesautil],
+  c_args : c_args,
 )

@@ -46,15 +46,12 @@ else
   )
 endif
 
-mtl_bridge_dependencies = [
-  idep_vulkan_lite_runtime_headers,
-  idep_vulkan_util
-]
+mtl_bridge_dependencies = [idep_vulkan_lite_runtime_headers, idep_vulkan_util]
 
 if host_machine.system() == 'darwin'
   mtl_bridge_dependencies += dependency(
     'appleframeworks',
-    modules : ['Foundation']
+    modules : ['Foundation'],
   )
 endif
 
@@ -63,9 +60,9 @@ libmtl_bridge = static_library(
   [mtl_bridge_files],
   include_directories : [include_directories('../vulkan/'), inc_include, inc_src],
   dependencies : mtl_bridge_dependencies,
-  gnu_symbol_visibility: 'hidden',
-  build_by_default: false,
-  objc_args: ['-Wno-unguarded-availability-new'],
+  gnu_symbol_visibility : 'hidden',
+  build_by_default : false,
+  objc_args : ['-Wno-unguarded-availability-new'],
 )
 
 idep_mtl_bridge = declare_dependency(

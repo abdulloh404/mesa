@@ -66,13 +66,21 @@ foreach v : ['80', '90', '110', '120', '125', '200', '300', '350']
     include_directories : [inc_include, inc_src, inc_mesa, inc_gallium, inc_gallium_aux, inc_intel],
     c_args : [
       intel_common_args,
-      no_override_init_args, sse2_args,
+      no_override_init_args,
+      sse2_args,
       '-DGFX_VERx10=@0@'.format(v),
     ],
     gnu_symbol_visibility : 'hidden',
-    dependencies : [dep_libdrm, dep_valgrind, idep_genxml, idep_nir_headers,
-                    idep_intel_driver_ds_headers, idep_intel_shaders,
-                    idep_intel_blorp, idep_mesautil],
+    dependencies : [
+      dep_libdrm,
+      dep_valgrind,
+      idep_genxml,
+      idep_nir_headers,
+      idep_intel_driver_ds_headers,
+      idep_intel_shaders,
+      idep_intel_blorp,
+      idep_mesautil,
+    ],
   )
 endforeach
 
@@ -80,24 +88,36 @@ libiris = static_library(
   'iris',
   [files_libiris, gen_xml_pack, sha1_h],
   include_directories : [
-    inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_intel,
+    inc_src,
+    inc_include,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_intel,
     inc_gallium_drivers,
     # these should not be necessary, but main/macros.h...
-    inc_mesa
+    inc_mesa,
   ],
   c_args : [intel_common_args, sse2_args],
   cpp_args : [intel_common_args, sse2_args],
   gnu_symbol_visibility : 'hidden',
-  dependencies : [dep_libdrm, dep_valgrind, idep_genxml, idep_nir_headers,
-                  idep_libintel_common, idep_intel_driver_ds, idep_intel_dev,
-                  idep_intel_blorp_elk, idep_intel_decoder_elk,
-                  idep_intel_blorp, idep_intel_decoder_gen,
-                  idep_intel_compiler_elk, idep_intel_compiler_brw,
-                  idep_intel_compiler_jay, idep_mesautil],
-  link_with : [
-    iris_per_hw_ver_libs, libisl,
-    libintel_perf
+  dependencies : [
+    dep_libdrm,
+    dep_valgrind,
+    idep_genxml,
+    idep_nir_headers,
+    idep_libintel_common,
+    idep_intel_driver_ds,
+    idep_intel_dev,
+    idep_intel_blorp_elk,
+    idep_intel_decoder_elk,
+    idep_intel_blorp,
+    idep_intel_decoder_gen,
+    idep_intel_compiler_elk,
+    idep_intel_compiler_brw,
+    idep_intel_compiler_jay,
+    idep_mesautil,
   ],
+  link_with : [iris_per_hw_ver_libs, libisl, libintel_perf],
 )
 
 driver_iris = declare_dependency(

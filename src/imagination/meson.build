@@ -5,11 +5,13 @@ imagination_c_args = cc.get_supported_arguments(
   '-Werror=pointer-arith',
 )
 
-inc_imagination = include_directories([
-  '.',
-  'common',
-  'include',
-])
+inc_imagination = include_directories(
+  [
+    '.',
+    'common',
+    'include',
+  ],
+)
 
 subdir('csbgen')
 

@@ -12,11 +12,13 @@ vklayer_intel_nullhw = shared_library(
   dependencies : [idep_vulkan_util, idep_mesautil, vulkan_wsi_deps, dep_dl],
   include_directories : [inc_include, inc_src],
   link_args : cc.get_supported_link_arguments(['-Wl,-Bsymbolic-functions', '-Wl,-z,relro']),
-  install : true
+  install : true,
 )
 
 configure_file(
-  configuration : {'library_path' : 'libVkLayer_INTEL_nullhw.so'},
+  configuration : {
+    'library_path' : 'libVkLayer_INTEL_nullhw.so',
+  },
   input : 'VkLayer_INTEL_nullhw.json.in',
   output : '@BASENAME@',
   install : true,
@@ -25,7 +27,9 @@ configure_file(
 )
 
 configure_file(
-  configuration : {'library_path' : vklayer_intel_nullhw.full_path()},
+  configuration : {
+    'library_path' : vklayer_intel_nullhw.full_path(),
+  },
   input : 'VkLayer_INTEL_nullhw.json.in',
   output : '@PLAINNAME@_dev.json',
 )

@@ -11,15 +11,12 @@ vulkan_profiles_hpp = custom_target(
   command : [
     prog_python,
     '@INPUT0@',
-
     # The program awkwardly demands the input folder and file name as
     # different arguments, so cut off the trailing file name using '/..'
     '--input', '@INPUT1@/..',
     '--input-filenames', 'VP_ZINK_requirements.json',
-
     # Output is similar, but the file name is implicit
     '--output-library-inc', '@OUTPUT@/..',
-
     '--registry', '@INPUT2@',
     '--config', 'debug',
   ],
@@ -27,9 +24,10 @@ vulkan_profiles_hpp = custom_target(
 
 vulkan_dep = dependency('vulkan')
 
-executable('zink_check_requirements',
+executable(
+  'zink_check_requirements',
   [vulkan_profiles_hpp, 'zink_check_requirements.cpp'],
-  dependencies: [
+  dependencies : [
     vulkan_dep,
   ],
   include_directories : [inc_include],

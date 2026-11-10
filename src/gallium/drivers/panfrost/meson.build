@@ -37,30 +37,31 @@ panfrost_includes = [
   include_directories('.'),
 ]
 
-compile_args_panfrost = [
-  '-DGALLIUM_PANFROST',
-  '-Wno-pointer-arith'
-]
+compile_args_panfrost = ['-DGALLIUM_PANFROST', '-Wno-pointer-arith']
 
 panfrost_tracepoints = custom_target(
   'panfrost_tracepoints.[ch]',
-  input: 'panfrost_tracepoints.py',
-  output: ['panfrost_tracepoints.c', 'panfrost_tracepoints.h',
-           'panfrost_tracepoints_perfetto.h'],
-  command: [
-    prog_python, '@INPUT@',
-    '-p', join_paths(dir_source_root, 'src/util/perf/'),
-    '-C', '@OUTPUT0@',
-    '-H', '@OUTPUT1@',
-    '-P', '@OUTPUT2@',
+  input : 'panfrost_tracepoints.py',
+  output : ['panfrost_tracepoints.c', 'panfrost_tracepoints.h', 'panfrost_tracepoints_perfetto.h'],
+  command : [
+    prog_python,
+    '@INPUT@',
+    '-p',
+    join_paths(dir_source_root, 'src/util/perf/'),
+    '-C',
+    '@OUTPUT0@',
+    '-H',
+    '@OUTPUT1@',
+    '-P',
+    '@OUTPUT2@',
   ],
-  depend_files: u_trace_py,
+  depend_files : u_trace_py,
 )
 
 files_panfrost += panfrost_tracepoints
 
 idep_panfrost_tracepoints = declare_dependency(
-  sources: panfrost_tracepoints,
+  sources : panfrost_tracepoints,
 )
 
 panfrost_deps = [
@@ -72,11 +73,13 @@ panfrost_deps = [
   idep_u_tracepoints,
 ]
 
-panfrost_cpp_args = cpp.get_supported_arguments([
-  '-fno-exceptions',
-  '-fno-rtti',
-  '-Wno-c99-designator',
-])
+panfrost_cpp_args = cpp.get_supported_arguments(
+  [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-Wno-c99-designator',
+  ],
+)
 
 if with_perfetto
   panfrost_deps += dep_perfetto
@@ -109,28 +112,42 @@ foreach ver : panfrost_versions
   endif
 
   libpanfrost_versions += static_library(
-    'panfrost-v' + ver, files_panfrost_vx,
+    'panfrost-v' + ver,
+    files_panfrost_vx,
     include_directories : panfrost_includes,
     c_args : ['-DPAN_ARCH=' + ver],
     gnu_symbol_visibility : 'hidden',
-    dependencies : [idep_pan_packers, idep_nir, dep_libdrm, idep_mesautil,
-                    idep_libpan_vx, idep_u_tracepoints,
-                    idep_panfrost_tracepoints],
-)
+    dependencies : [
+      idep_pan_packers,
+      idep_nir,
+      dep_libdrm,
+      idep_mesautil,
+      idep_libpan_vx,
+      idep_u_tracepoints,
+      idep_panfrost_tracepoints,
+    ],
+  )
 endforeach
 
 libpanfrost = static_library(
   'panfrost',
   files_panfrost,
-  dependencies: panfrost_deps,
+  dependencies : panfrost_deps,
   include_directories : panfrost_includes,
   c_args : [c_msvc_compat_args, compile_args_panfrost],
   cpp_args : [panfrost_cpp_args],
   gnu_symbol_visibility : 'hidden',
-  link_with: [libpanfrost_versions],
+  link_with : [libpanfrost_versions],
 )
 
 driver_panfrost = declare_dependency(
   compile_args : compile_args_panfrost,
-  link_with : [libpanfrost, libpanfrostwinsys, libpanfrost_shared, libpanfrost_compiler, libpanfrost_decode, libpanfrost_lib],
+  link_with : [
+    libpanfrost,
+    libpanfrostwinsys,
+    libpanfrost_shared,
+    libpanfrost_compiler,
+    libpanfrost_decode,
+    libpanfrost_lib,
+  ],
 )

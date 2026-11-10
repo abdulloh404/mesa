@@ -31,18 +31,14 @@ zink_device_info = custom_target(
   'zink_device_info.c',
   input : ['zink_device_info.py'],
   output : ['zink_device_info.h', 'zink_device_info.c'],
-  command : [
-    prog_python, '@INPUT@', '@OUTPUT@', vk_api_xml
-  ]
+  command : [prog_python, '@INPUT@', '@OUTPUT@', vk_api_xml],
 )
 
 zink_instance = custom_target(
   'zink_instance.c',
   input : ['zink_instance.py'],
   output : ['zink_instance.h', 'zink_instance.c'],
-  command : [
-    prog_python, '@INPUT@', '@OUTPUT@', vk_api_xml
-  ]
+  command : [prog_python, '@INPUT@', '@OUTPUT@', vk_api_xml],
 )
 
 zink_nir_algebraic_c = custom_target(
@@ -50,7 +46,10 @@ zink_nir_algebraic_c = custom_target(
   input : 'nir_to_spirv/zink_nir_algebraic.py',
   output : 'zink_nir_algebraic.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,
@@ -81,8 +80,8 @@ if host_machine.system() == 'darwin'
     zink_c_args += '-DHAVE_MOLTENVK'
   endif
 
-  zink_c_args += ['-x','objective-c'] # Put compiler into objective-C mode to allow for MacOS types, like IOSurface and CAMetalLayer
-  zink_c_args += ['-iframework' , 'Foundation']
+  zink_c_args += ['-x', 'objective-c']  # Put compiler into objective-C mode to allow for MacOS types, like IOSurface and CAMetalLayer
+  zink_c_args += ['-iframework', 'Foundation']
 
   # zink dlopen()s the Vulkan loader (libvulkan.1.dylib) via a bare
   # "@rpath/..." path at runtime (see VK_LIBNAME in zink_screen.c).  This linker
@@ -102,11 +101,18 @@ libzink = static_library(
   gnu_symbol_visibility : 'hidden',
   include_directories : [inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_vulkan_util, inc_zink_vk],
   link_args : [ld_args_build_id],
-  dependencies: [
-    idep_nir_headers, idep_mesautil, idep_vulkan_util_headers, idep_vtn,
-    idep_vulkan_wsi_defines, idep_vulkan_util, dep_libdrm, vulkan_wsi_deps, idep_ntv,
+  dependencies : [
+    idep_nir_headers,
+    idep_mesautil,
+    idep_vulkan_util_headers,
+    idep_vtn,
+    idep_vulkan_wsi_defines,
+    idep_vulkan_util,
+    dep_libdrm,
+    vulkan_wsi_deps,
+    idep_ntv,
   ],
-  c_args: zink_c_args,
+  c_args : zink_c_args,
 )
 
 zink_deps = [libzink]

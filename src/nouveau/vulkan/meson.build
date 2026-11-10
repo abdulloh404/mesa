@@ -7,14 +7,14 @@ prog_cbindgen = find_program(
   'cbindgen',
   required : true,
   native : true,
-  version : '>= 0.25'
+  version : '>= 0.25',
 )
 
 dep_paste = dependency(
   'paste',
-  version: '>= 1.0.14',
-  fallback: ['paste', 'dep_paste'],
-  required: true,
+  version : '>= 1.0.14',
+  fallback : ['paste', 'dep_paste'],
+  required : true,
 )
 
 nvk_files = files(
@@ -110,9 +110,16 @@ nvk_entrypoints = custom_target(
   input : [vk_entrypoints_gen, vk_api_xml],
   output : ['nvk_entrypoints.h', 'nvk_entrypoints.c'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
-    '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@', '--prefix', 'nvk',
-    '--beta', with_vulkan_beta.to_string(),
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--proto',
+    '--weak',
+    '--out-h', '@OUTPUT0@',
+    '--out-c', '@OUTPUT1@',
+    '--prefix', 'nvk',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_entrypoints_gen_depend_files,
 )
@@ -121,7 +128,12 @@ nvkcl_spv = custom_target(
   input : [nvkcl_files, libnvidia_headers],
   output : 'nvkcl.spv',
   command : [
-    prog_mesa_clc, '-o', '@OUTPUT@', '--depfile', '@DEPFILE@', nvkcl_files, '--',
+    prog_mesa_clc,
+    '-o',
+    '@OUTPUT@',
+    '--depfile', '@DEPFILE@',
+    nvkcl_files,
+    '--',
     '-I' + join_paths(meson.project_source_root(), 'src/compiler/libcl'),
     '-I' + join_paths(meson.current_source_dir(), '.'),
     '-I' + join_paths(meson.project_source_root(), 'src'),
@@ -129,7 +141,7 @@ nvkcl_spv = custom_target(
     '-I' + join_paths(meson.project_source_root(), 'src/nouveau/headers/nvidia/classes'),
     '-I' + join_paths(meson.project_build_root(), 'src/nouveau/headers'),
     cl_args,
-    ],
+  ],
   depfile : 'nvkcl.spv.d',
 )
 
@@ -141,11 +153,13 @@ nvkcl = custom_target(
 
 nvk_drirc = custom_target(
   'nvk_drirc',
-  input  : [files('nvk_drirc_gen.py'), drirc_gen, '00-nvk-defaults.conf'],
+  input : [files('nvk_drirc_gen.py'), drirc_gen, '00-nvk-defaults.conf'],
   output : ['nvk_drirc.c', 'nvk_drirc.h'],
   command : [
-    prog_python, '@INPUT0@',
-    '--import-path', join_paths(dir_source_root, 'src/util'),
+    prog_python,
+    '@INPUT0@',
+    '--import-path',
+    join_paths(dir_source_root, 'src/util'),
     '--drirc-src', '@OUTPUT0@',
     '--drirc-hdr', '@OUTPUT1@',
     '--validate', '@INPUT2@',
@@ -179,13 +193,13 @@ nvk_include_directories = [
 ]
 
 nvk_bindings_rs_gen = rust.bindgen(
-  input: ['rust/bindings.h', nvk_drirc[1]],
-  output: 'nvk_bindings.rs',
+  input : ['rust/bindings.h', nvk_drirc[1]],
+  output : 'nvk_bindings.rs',
   output_inline_wrapper : 'nvk_inline_wrappers.c',
-  c_args: [
+  c_args : [
     pre_args,
   ],
-  args: [
+  args : [
     bindgen_output_args,
     '--no-prepend-enum-name',
     '--with-derive-default',
@@ -213,20 +227,20 @@ libnvk_bindings_rs = static_library(
   'nvk_bindings_rs',
   nvk_bindings_rs_gen[0],
   link_with : [libnvk_bindings_rs_extern],
-  gnu_symbol_visibility: 'hidden',
-  rust_abi: 'rust',
+  gnu_symbol_visibility : 'hidden',
+  rust_abi : 'rust',
 )
 
 libnvk_rs = static_library(
   'nvk_rs',
   files('rust/lib.rs'),
-  gnu_symbol_visibility: 'hidden',
-  rust_abi: 'c',
-  rust_args: nouveau_rust_args,
-  link_with: [
+  gnu_symbol_visibility : 'hidden',
+  rust_abi : 'c',
+  rust_args : nouveau_rust_args,
+  link_with : [
     libnvk_bindings_rs,
   ],
-  dependencies: [
+  dependencies : [
     dep_paste,
     dep_rustc_hash,
     idep_nv_push_rs,
@@ -244,8 +258,8 @@ if with_tests and get_option('b_sanitize') == 'none' and not with_platform_andro
     suite : ['nouveau'],
     # This is needed to ensure we link against glibc
     # See also https://gitlab.freedesktop.org/mesa/mesa/-/issues/11632
-    rust_args: ['-C', 'default-linker-libraries'],
-    link_with: [
+    rust_args : ['-C', 'default-linker-libraries'],
+    link_with : [
       _libacorn_rs,
     ],
   )
@@ -256,9 +270,14 @@ nvk_rust_h = custom_target(
   input : [files('rust/cbindgen.toml'), 'rust/lib.rs'],
   output : ['nvk_rust.h'],
   command : [
-    prog_cbindgen, '-q', '--config', '@INPUT0@', '--lang', 'c',
-    '--output', '@OUTPUT0@', '--depfile', '@DEPFILE@',
-    '--', '@INPUT1@',
+    prog_cbindgen,
+    '-q',
+    '--config', '@INPUT0@',
+    '--lang', 'c',
+    '--output', '@OUTPUT0@',
+    '--depfile', '@DEPFILE@',
+    '--',
+    '@INPUT1@',
   ],
   depfile : 'nvk_rust.h.d',
 )
@@ -295,7 +314,7 @@ libnvk = static_library(
 libvulkan_nouveau = shared_library(
   'vulkan_nouveau',
   link_whole : [libnvk],
-  link_args: [ld_args_build_id, ld_args_bsymbolic, ld_args_gc_sections],
+  link_args : [ld_args_build_id, ld_args_bsymbolic, ld_args_gc_sections],
   gnu_symbol_visibility : 'hidden',
   install : true,
 )
@@ -307,11 +326,16 @@ nouveau_icd = custom_target(
   input : [vk_icd_gen, vk_api_xml],
   output : 'nouveau_icd.' + vulkan_manifest_suffix,
   command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--sizeof-pointer', sizeof_pointer,
-    '--icd-lib-path', vulkan_icd_lib_path,
-    '--icd-filename', icd_file_name,
+    prog_python,
+    '@INPUT0@',
+    '--api-version', '1.4',
+    '--xml', '@INPUT1@',
+    '--sizeof-pointer',
+    sizeof_pointer,
+    '--icd-lib-path',
+    vulkan_icd_lib_path,
+    '--icd-filename',
+    icd_file_name,
     '--out', '@OUTPUT@',
   ],
   build_by_default : true,
@@ -326,11 +350,16 @@ _dev_icd = custom_target(
   input : [vk_icd_gen, vk_api_xml],
   output : _dev_icdname,
   command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--sizeof-pointer', sizeof_pointer,
-    '--icd-lib-path', meson.current_build_dir(),
-    '--icd-filename', icd_file_name,
+    prog_python,
+    '@INPUT0@',
+    '--api-version', '1.4',
+    '--xml', '@INPUT1@',
+    '--sizeof-pointer',
+    sizeof_pointer,
+    '--icd-lib-path',
+    meson.current_build_dir(),
+    '--icd-filename',
+    icd_file_name,
     '--out', '@OUTPUT@',
   ],
   build_by_default : true,

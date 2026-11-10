@@ -81,10 +81,7 @@ elif with_dri_platform == 'windows'
     libwindowsdri,
     libwindowsglx,
   ]
-  extra_deps_libgl = [
-    meson.get_compiler('c').find_library('gdi32'),
-    meson.get_compiler('c').find_library('opengl32')
-  ]
+  extra_deps_libgl = [meson.get_compiler('c').find_library('gdi32'), meson.get_compiler('c').find_library('opengl32')]
   extra_ld_args_libgl += ['-Wl,--disable-stdcall-fixup']
 endif
 
@@ -118,7 +115,11 @@ if with_apitrace and not with_glvnd
     input : [apitrace_gen_py, 'libgl-symbols.txt'],
     output : 'apitrace_glx_rename.h',
     command : [
-      prog_python, '@INPUT0@', apitrace_source_dir, 'rename', '--glx',
+      prog_python,
+      '@INPUT0@',
+      apitrace_source_dir,
+      'rename',
+      '--glx',
       '--symbols', '@INPUT1@',
     ],
     capture : true,
@@ -128,8 +129,15 @@ if with_apitrace and not with_glvnd
     input : [apitrace_gen_py, 'libgl-symbols.txt'],
     output : 'apitrace_glx_wrap.cpp',
     command : [
-      prog_python, '@INPUT0@', apitrace_source_dir, 'wrap', '--glx',
-      '--symbols', '@INPUT1@', '--gl-aliases', '--mesa-xml', apitrace_mesa_xml,
+      prog_python,
+      '@INPUT0@',
+      apitrace_source_dir,
+      'wrap',
+      '--glx',
+      '--symbols', '@INPUT1@',
+      '--gl-aliases',
+      '--mesa-xml',
+      apitrace_mesa_xml,
     ],
     capture : true,
   )
@@ -149,7 +157,10 @@ if with_apitrace and not with_glvnd
     input : [apitrace_gen_py, 'libgl-symbols.txt'],
     output : 'apitrace_glx.version',
     command : [
-      prog_python, '@INPUT0@', apitrace_source_dir, 'version',
+      prog_python,
+      '@INPUT0@',
+      apitrace_source_dir,
+      'version',
       '--symbols', '@INPUT1@',
     ],
     capture : true,
@@ -161,17 +172,30 @@ endif
 libglx = static_library(
   'glx',
   [files_libglx, glx_generated, main_dispatch_h],
-  include_directories : [inc_include, inc_src, inc_glapi, inc_loader, inc_loader_x11,
-                         inc_gallium, inc_mesa, inc_st_dri, inc_gallium_aux],
+  include_directories : [
+    inc_include,
+    inc_src,
+    inc_glapi,
+    inc_loader,
+    inc_loader_x11,
+    inc_gallium,
+    inc_mesa,
+    inc_st_dri,
+    inc_gallium_aux,
+  ],
   gnu_symbol_visibility : 'hidden',
   c_args : c_args_libglx,
-  link_with : [
-    libloader, libloader_x11,
-    extra_libs_libglx, glx_gallium_link
-  ],
+  link_with : [libloader, libloader_x11, extra_libs_libglx, glx_gallium_link],
   dependencies : [
-    idep_mesautil, idep_xmlconfig,
-    dep_libdrm, dep_glproto, dep_x11, dep_xext, dep_glvnd, dep_xxf86vm, dep_xshmfence,
+    idep_mesautil,
+    idep_xmlconfig,
+    dep_libdrm,
+    dep_glproto,
+    dep_x11,
+    dep_xext,
+    dep_glvnd,
+    dep_xxf86vm,
+    dep_xshmfence,
     dep_xcb_present,
   ],
 )
@@ -187,8 +211,18 @@ libgl = shared_library(
   link_depends : link_depends_libgl_apitrace,
   link_args : [ld_args_bsymbolic, ld_args_gc_sections, ld_args_apitrace, extra_ld_args_libgl],
   dependencies : [
-    dep_libdrm, dep_dl, dep_m, dep_thread, dep_x11, dep_xcb_glx, dep_xcb,
-    dep_x11_xcb, dep_xext, dep_xxf86vm, dep_xcb_shm, extra_deps_libgl,
+    dep_libdrm,
+    dep_dl,
+    dep_m,
+    dep_thread,
+    dep_x11,
+    dep_xcb_glx,
+    dep_xcb,
+    dep_x11_xcb,
+    dep_xext,
+    dep_xxf86vm,
+    dep_xcb_shm,
+    extra_deps_libgl,
   ],
   version : gl_lib_version,
   darwin_versions : '4.0.0',
@@ -214,8 +248,10 @@ if with_symbols_check
     'libGL-ABI-check',
     symbols_check,
     args : [
-      '--lib', libgl,
-      '--symbols-file', files(libgl_symbols_file),
+      '--lib',
+      libgl,
+      '--symbols-file',
+      files(libgl_symbols_file),
       symbols_check_args,
     ],
     suite : ['glx'],

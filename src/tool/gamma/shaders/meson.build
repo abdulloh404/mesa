@@ -13,14 +13,20 @@ shaders = [
   ],
 ]
 
-shader_includes = files(
-)
+shader_includes = files()
 
 spv_shaders = []
 foreach s : shaders
   command = [
-    prog_glslang, '-V', '--target-env', 'spirv1.5',
-    '-x', '-o', '@OUTPUT@', '@INPUT@', glslang_depfile, glslang_quiet,
+    prog_glslang,
+    '-V',
+    '--target-env', 'spirv1.5',
+    '-x',
+    '-o',
+    '@OUTPUT@',
+    '@INPUT@',
+    glslang_depfile,
+    glslang_quiet,
   ]
 
   _spv_name = '@0@.spv.h'.format(s[1])
@@ -30,6 +36,6 @@ foreach s : shaders
     output : _spv_name,
     command : command,
     depfile : f'@_spv_name@.d',
-    depend_files: shader_includes
+    depend_files : shader_includes,
   )
 endforeach

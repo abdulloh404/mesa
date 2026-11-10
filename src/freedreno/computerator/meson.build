@@ -11,12 +11,14 @@ computerator_files = [
   ir3_parser[1],
 ]
 
-computerator_cpp_args = cpp.get_supported_arguments([
-  '-Wno-array-bounds',
-  '-Wno-c++11-narrowing',
-  '-Wno-narrowing',
-  '-Wno-sign-compare',
-])
+computerator_cpp_args = cpp.get_supported_arguments(
+  [
+    '-Wno-array-bounds',
+    '-Wno-c++11-narrowing',
+    '-Wno-narrowing',
+    '-Wno-sign-compare',
+  ],
+)
 
 computerator = executable(
   'computerator',

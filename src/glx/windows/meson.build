@@ -4,13 +4,13 @@
 # protocol defines for the Windows-DRI server extension
 
 files_windowsdriproto = files(
- 'windowsdriconst.h',
- 'windowsdristr.h',
- )
+  'windowsdriconst.h',
+  'windowsdristr.h',
+)
 
 install_headers(
   files_windowsdriproto,
-  subdir: 'X11/extensions',
+  subdir : 'X11/extensions',
 )
 
 pkg.generate(
@@ -28,8 +28,8 @@ files_libwindowsdri = files(
 libwindowsdri = static_library(
   'driwindows',
   [files_libwindowsdri, files_windowsdriproto],
-  dependencies: dep_xext,
-  build_by_default: false,
+  dependencies : dep_xext,
+  build_by_default : false,
 )
 
 # library for native GL on windows
@@ -45,7 +45,7 @@ files_libwindowsglx = files(
 libwindowsglx = static_library(
   'glxwindows',
   [files_libwindowsglx, files_windowsdriproto],
-  include_directories: [inc_include, inc_src, inc_glapi],
+  include_directories : [inc_include, inc_src, inc_glapi],
   gnu_symbol_visibility : 'hidden',
-  build_by_default: false,
+  build_by_default : false,
 )

@@ -8,13 +8,15 @@ isa_depend_files = [
 
 etnaviv_isa = custom_target(
   'etnaviv-isa',
-  input: ['etnaviv.xml'],
-  output: ['etnaviv-isa.c', 'etnaviv-isa.h'],
-  command: [
-    prog_isaspec_decode, '--xml', '@INPUT@',
-    '--out-c', '@OUTPUT0@', '--out-h', '@OUTPUT1@',
+  input : ['etnaviv.xml'],
+  output : ['etnaviv-isa.c', 'etnaviv-isa.h'],
+  command : [
+    prog_isaspec_decode,
+    '--xml', '@INPUT@',
+    '--out-c', '@OUTPUT0@',
+    '--out-h', '@OUTPUT1@',
   ],
-  depend_files: isa_depend_files,
+  depend_files : isa_depend_files,
 )
 
 decode_files = [
@@ -25,33 +27,29 @@ decode_files = [
 _libetnaviv_decode = static_library(
   'etnaviv_decode',
   decode_files,
-  dependencies: [idep_mesautil, idep_isaspec_decode],
-  link_with: [libisaspec],
-  include_directories: [
+  dependencies : [idep_mesautil, idep_isaspec_decode],
+  link_with : [libisaspec],
+  include_directories : [
     inc_include,
     inc_src,
   ],
-  gnu_symbol_visibility: 'hidden',
+  gnu_symbol_visibility : 'hidden',
 )
 
 idep_libetnaviv_decode = declare_dependency(
-  include_directories : [
-    include_directories('.'),
-    inc_include,
-    inc_src
-  ],
+  include_directories : [include_directories('.'), inc_include, inc_src],
   link_with : _libetnaviv_decode,
-  dependencies: [idep_isaspec_decode],
+  dependencies : [idep_isaspec_decode],
   sources : [etnaviv_isa],
 )
 
 prog_enums_h = files('enums.h.py')
 etnaviv_enums_h = custom_target(
   'enums.h',
-  input: 'etnaviv.xml',
-  output: 'enums.h',
-  command: [prog_python, prog_enums_h, '--xml', '@INPUT@', '--output', '@OUTPUT@'],
-  depend_files: [isa_depend_files, prog_enums_h],
+  input : 'etnaviv.xml',
+  output : 'enums.h',
+  command : [prog_python, prog_enums_h, '--xml', '@INPUT@', '--output', '@OUTPUT@'],
+  depend_files : [isa_depend_files, prog_enums_h],
 )
 
 idep_etnaviv_enums_h = declare_dependency(
@@ -61,12 +59,10 @@ idep_etnaviv_enums_h = declare_dependency(
 
 encode_h = custom_target(
   'encode.h',
-  input: ['etnaviv.xml'],
-  output: 'encode.h',
-  command: [
-    prog_isaspec_encode, '--xml', '@INPUT@', '--out-h', '@OUTPUT@'
-  ],
-  depend_files: isa_depend_files,
+  input : ['etnaviv.xml'],
+  output : 'encode.h',
+  command : [prog_isaspec_encode, '--xml', '@INPUT@', '--out-h', '@OUTPUT@'],
+  depend_files : isa_depend_files,
 )
 
 encode_files = [
@@ -78,8 +74,8 @@ encode_files = [
 libetnaviv_encode = static_library(
   'etnaviv_encode',
   encode_files,
-  gnu_symbol_visibility: 'hidden',
-  include_directories: [
+  gnu_symbol_visibility : 'hidden',
+  include_directories : [
     inc_src,
   ],
 )
@@ -87,17 +83,17 @@ libetnaviv_encode = static_library(
 disasm = executable(
   'etnaviv-disasm',
   ['disasm.c'],
-  dependencies: idep_libetnaviv_decode,
-  build_by_default: with_tools.contains('etnaviv'),
-  include_directories: [
+  dependencies : idep_libetnaviv_decode,
+  build_by_default : with_tools.contains('etnaviv'),
+  include_directories : [
     inc_src,
   ],
-  install: false,
+  install : false,
 )
 
 if with_tools.contains('etnaviv')
   isa_bindings_rs = rust.bindgen(
-    input : [ 'bindings.h', etnaviv_enums_h ],
+    input : ['bindings.h', etnaviv_enums_h],
     output : 'isa_bindings.rs',
     include_directories : [inc_src],
     args : [
@@ -119,34 +115,39 @@ if with_tools.contains('etnaviv')
     rust_abi : 'rust',
   )
 
-  dep_indexmap = dependency('indexmap',
+  dep_indexmap = dependency(
+    'indexmap',
     version : '>= 2.2.6',
     fallback : ['indexmap-2-rs', 'dep_indexmap'],
     required : true,
   )
 
-  dep_roxmltree = dependency('roxmltree',
+  dep_roxmltree = dependency(
+    'roxmltree',
     version : '>= 0.20.roxmltree',
     fallback : ['roxmltree-0.20-rs', 'dep_roxmltree'],
     required : true,
   )
 
-  dep_syn = dependency('syn',
+  dep_syn = dependency(
+    'syn',
     version : '>= 2.0.15',
     fallback : ['syn-2-rs', 'dep_syn'],
     required : true,
   )
 
-  dep_pest_generator = dependency('pest_generator',
-    version: '>= 2.7.6',
-    fallback: ['pest_generator-2-rs', 'dep_pest_generator'],
-    required: true,
+  dep_pest_generator = dependency(
+    'pest_generator',
+    version : '>= 2.7.6',
+    fallback : ['pest_generator-2-rs', 'dep_pest_generator'],
+    required : true,
   )
 
-  dep_pest = dependency('pest',
-    version: '>= 2.7.6',
-    fallback: ['pest-2-rs', 'dep_pest'],
-    required: true,
+  dep_pest = dependency(
+    'pest',
+    version : '>= 2.7.6',
+    fallback : ['pest-2-rs', 'dep_pest'],
+    required : true,
   )
 
   _libetnaviv_isa_proc_rs = rust.proc_macro(
@@ -167,25 +168,21 @@ if with_tools.contains('etnaviv')
     gnu_symbol_visibility : 'hidden',
     rust_abi : 'c',
     rust_args : rust_global_args,
-    dependencies: [
+    dependencies : [
       dep_indexmap,
       dep_roxmltree,
       dep_pest,
       idep_compiler_rs,
     ],
-    link_with: [_libetnaviv_isa_bindings_gen, _libetnaviv_isa_proc_rs],
+    link_with : [_libetnaviv_isa_bindings_gen, _libetnaviv_isa_proc_rs],
   )
 
   etnaviv_assembler = executable(
     'etnaviv-assembler',
     ['assembler.c'],
-    gnu_symbol_visibility: 'hidden',
-    dependencies: [
-      idep_nir,
-      idep_libetnaviv_decode,
-      idep_etnaviv_enums_h
-    ],
-    link_with: [libetnaviv_encode, libetnaviv_isa_rs],
+    gnu_symbol_visibility : 'hidden',
+    dependencies : [idep_nir, idep_libetnaviv_decode, idep_etnaviv_enums_h],
+    link_with : [libetnaviv_encode, libetnaviv_isa_rs],
   )
 else
   pre_args += '-DHAVE_ETNAVIV_NO_PEST'

@@ -8,8 +8,13 @@ if with_apitrace and not with_glvnd and with_glx == 'dri'
     input : [apitrace_gen_py, 'gl_and_es_API.xml', '../../../../glx/libgl-symbols.txt'],
     output : 'apitrace_gl_aliases.txt',
     command : [
-      prog_python, '@INPUT0@', apitrace_source_dir, 'aliases', '--glx',
-      '--mesa-xml', '@INPUT1@', '--symbols', '@INPUT2@',
+      prog_python,
+      '@INPUT0@',
+      apitrace_source_dir,
+      'aliases',
+      '--glx',
+      '--mesa-xml', '@INPUT1@',
+      '--symbols', '@INPUT2@',
     ],
     capture : true,
   )
@@ -21,8 +26,12 @@ glapi_mapi_tmp_h = custom_target(
   input : ['../../mapi_abi.py', 'gl_and_es_API.xml', '../../../../glx/libgl-symbols.txt'],
   output : 'glapi_mapi_tmp.h',
   command : [
-    prog_python, '@INPUT0@', '--printer', 'glapi', '--gl_symbols', '@INPUT2@',
-    glapi_mapi_skip_aliases, '@INPUT1@',
+    prog_python,
+    '@INPUT0@',
+    '--printer', 'glapi',
+    '--gl_symbols', '@INPUT2@',
+    glapi_mapi_skip_aliases,
+    '@INPUT1@',
   ],
   depend_files : glapi_xml_py_deps,
   capture : true,
@@ -109,7 +118,9 @@ main_dispatch_h = custom_target(
   capture : true,
 )
 
-idep_dispatch_h = declare_dependency(sources : [main_dispatch_h])
+idep_dispatch_h = declare_dependency(
+  sources : [main_dispatch_h],
+)
 
 main_marshal_generated_h = custom_target(
   'marshal_generated.h',
@@ -163,8 +174,10 @@ foreach x : [['indirect.c', 'proto'], ['indirect.h', 'init_h'], ['indirect_init.
   )
 endforeach
 
-foreach x : [['indirect_size.h', ['-m', 'size_h', '--header-tag', '_INDIRECT_SIZE_H_']],
-             ['indirect_size.c', ['-m', 'size_c']]]
+foreach x : [
+  ['indirect_size.h', ['-m', 'size_h', '--header-tag', '_INDIRECT_SIZE_H_']],
+  ['indirect_size.c', ['-m', 'size_c']],
+]
   glx_generated += custom_target(
     x[0],
     input : ['glX_proto_size.py', 'gl_API.xml'],

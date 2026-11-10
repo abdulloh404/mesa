@@ -79,6 +79,14 @@ lint-test:
     - .gitlab-ci/run-shellcheck.sh
     - section_end shellcheck
     - .gitlab-ci/run-pytest.sh
+    - |
+      meson format --recursive --inplace
+      if ! git diff --exit-code --color=always
+      then
+        echo "---"
+        echo "Please don't forget to run \`meson format --recursive --inplace\`"
+        exit 1
+      fi
   rules:
     - !reference [.never-post-merge-rules, rules]
     - !reference [.no_scheduled_pipelines-rules, rules]
@@ -94,6 +102,7 @@ lint-test:
         - src/**/ci/*.toml
         - .gitlab-ci/lava/tests/**/*
         - bin/ci/**/*
+        - ./**/meson.build
       when: on_success
     # direct pushes that bypassed the CI
     - if: $CI_PROJECT_NAMESPACE == "mesa" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH

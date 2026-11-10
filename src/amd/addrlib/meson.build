@@ -69,9 +69,15 @@ else
 endif
 
 cpp_args_addrlib += cpp.get_supported_arguments(
-  ['-Wno-unused-variable', '-Wno-unused-local-typedefs',
-   '-Wno-unused-but-set-variable', '-Wno-maybe-uninitialized',
-   '-Wno-self-assign', '/wd4189', '-Wno-uninitialized']
+  [
+    '-Wno-unused-variable',
+    '-Wno-unused-local-typedefs',
+    '-Wno-unused-but-set-variable',
+    '-Wno-maybe-uninitialized',
+    '-Wno-self-assign',
+    '/wd4189',
+    '-Wno-uninitialized',
+  ],
 )
 
 libamdgpu_addrlib = static_library(
@@ -79,10 +85,18 @@ libamdgpu_addrlib = static_library(
   files_addrlib,
   include_directories : [
     include_directories(
-      'inc', 'src', 'src/core', 'src/chip/gfx9', 'src/chip/r800',
-      'src/chip/gfx10', 'src/chip/gfx11', 'src/chip/gfx12',
+      'inc',
+      'src',
+      'src/core',
+      'src/chip/gfx9',
+      'src/chip/r800',
+      'src/chip/gfx10',
+      'src/chip/gfx11',
+      'src/chip/gfx12',
     ),
-    inc_amd_common, inc_include, inc_src
+    inc_amd_common,
+    inc_include,
+    inc_src,
   ],
   cpp_args : cpp_args_addrlib,
   gnu_symbol_visibility : 'hidden',

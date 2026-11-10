@@ -36,7 +36,11 @@ libgbm = shared_library(
 
 if with_tests
   abi_check = executable('gbm_abi_check', 'main/gbm_abi_check.c')
-  test('gbm-abi-check', abi_check, suite : ['gbm'])
+  test(
+    'gbm-abi-check',
+    abi_check,
+    suite : ['gbm'],
+  )
 endif
 
 install_headers('main/gbm.h', 'main/gbm_backend_abi.h')
@@ -56,8 +60,10 @@ if with_symbols_check
     'gbm-symbols-check',
     symbols_check,
     args : [
-      '--lib', libgbm,
-      '--symbols-file', files('gbm-symbols.txt'),
+      '--lib',
+      libgbm,
+      '--symbols-file',
+      files('gbm-symbols.txt'),
       symbols_check_args,
     ],
     suite : ['gbm'],

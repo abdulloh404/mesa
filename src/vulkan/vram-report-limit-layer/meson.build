@@ -28,16 +28,16 @@ vklayer_mesa_vram_report_limit = shared_library(
   vklayer_files,
   c_args : no_override_init_args,
   gnu_symbol_visibility : 'hidden',
-  dependencies : [
-    idep_vulkan_util, idep_mesautil
-  ],
+  dependencies : [idep_vulkan_util, idep_mesautil],
   include_directories : [inc_include, inc_util, inc_src],
   link_args : cc.get_supported_link_arguments(['-Wl,-Bsymbolic-functions', '-Wl,-z,relro']),
-  install : true
+  install : true,
 )
 
 configure_file(
-  configuration : {'library_path' : 'libVkLayer_MESA_vram_report_limit.so'},
+  configuration : {
+    'library_path' : 'libVkLayer_MESA_vram_report_limit.so',
+  },
   input : 'VkLayer_MESA_vram_report_limit.json.in',
   output : '@BASENAME@',
   install : true,
@@ -46,7 +46,9 @@ configure_file(
 )
 
 configure_file(
-  configuration : {'library_path' : vklayer_mesa_vram_report_limit.full_path()},
+  configuration : {
+    'library_path' : vklayer_mesa_vram_report_limit.full_path(),
+  },
   input : 'VkLayer_MESA_vram_report_limit.json.in',
   output : '@PLAINNAME@_dev.json',
 )

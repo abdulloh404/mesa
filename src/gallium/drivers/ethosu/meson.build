@@ -34,5 +34,5 @@ libethosu = static_library(
 
 driver_ethosu = declare_dependency(
   compile_args : '-DGALLIUM_ETHOSU',
-  link_with : [libethosuwinsys, libethosu]
+  link_with : [libethosuwinsys, libethosu],
 )

@@ -21,7 +21,7 @@
 
 dxcore_lib = cpp.find_library('dxcore')
 
-mediafoundation_link_args = ['runtimeobject.lib','mfplat.lib','mfuuid.lib','d3d12.lib','dxgi.lib']
+mediafoundation_link_args = ['runtimeobject.lib', 'mfplat.lib', 'mfuuid.lib', 'd3d12.lib', 'dxgi.lib']
 mediafoundation_link_depends = []
 
 if with_ld_version_script
@@ -30,8 +30,12 @@ if with_ld_version_script
 endif
 
 link_with_libmediafoundation_gallium = [
-  libgalliumvlwinsys, libgallium,
-  libpipe_loader_static, libws_null, libwsw, libwsgdi
+  libgalliumvlwinsys,
+  libgallium,
+  libpipe_loader_static,
+  libws_null,
+  libwsw,
+  libwsgdi,
 ]
 
 winmod = import('windows')
@@ -53,21 +57,27 @@ foreach codec : mft_codecs
   mediafoundation_rc_conf_data.set('VER_PATCH', patch_version)
   mediafoundation_rc_conf_data.set('VER_BUILD', build_version)
 
-  mediafoundation_rc_conf_data.set('CompanyName',       '"Microsoft Corporation"')
-  mediafoundation_rc_conf_data.set('FileDescription',   '"Media Foundation DX12 Encoder MFT"')
-  mediafoundation_rc_conf_data.set('FileVersion',       '@0@.@1@.@2@.@3@'.format(major_version, minor_version, patch_version, build_version))
-  mediafoundation_rc_conf_data.set('InternalName',      '"@0@"'.format(gallium_mf_name))
-  mediafoundation_rc_conf_data.set('OriginalFilename',  '"@0@"'.format(gallium_mf_name))
-  mediafoundation_rc_conf_data.set('ProductName',       '"Media Foundation Encoder MFT"')
-  mediafoundation_rc_conf_data.set('ProductVersion',    '@0@.@1@.@2@.@3@'.format(major_version, minor_version, patch_version, build_version))
+  mediafoundation_rc_conf_data.set('CompanyName', '"Microsoft Corporation"')
+  mediafoundation_rc_conf_data.set('FileDescription', '"Media Foundation DX12 Encoder MFT"')
+  mediafoundation_rc_conf_data.set(
+    'FileVersion',
+    '@0@.@1@.@2@.@3@'.format(major_version, minor_version, patch_version, build_version),
+  )
+  mediafoundation_rc_conf_data.set('InternalName', '"@0@"'.format(gallium_mf_name))
+  mediafoundation_rc_conf_data.set('OriginalFilename', '"@0@"'.format(gallium_mf_name))
+  mediafoundation_rc_conf_data.set('ProductName', '"Media Foundation Encoder MFT"')
+  mediafoundation_rc_conf_data.set(
+    'ProductVersion',
+    '@0@.@1@.@2@.@3@'.format(major_version, minor_version, patch_version, build_version),
+  )
 
   rc_file = configure_file(
-    configuration: mediafoundation_rc_conf_data,
-    input: 'mediafoundation.rc.in',
-    output: 'mediafoundation_@0@.rc'.format(codec),
+    configuration : mediafoundation_rc_conf_data,
+    input : 'mediafoundation.rc.in',
+    output : 'mediafoundation_@0@.rc'.format(codec),
   )
   rc_target = winmod.compile_resources(rc_file)
-  
+
   libmediafoundation_gallium = shared_library(
     gallium_mf_name,
     'target.c',
@@ -75,9 +85,16 @@ foreach codec : mft_codecs
     link_args : [mediafoundation_link_args, ld_args_gc_sections, ld_args_build_id],
     vs_module_defs : 'dx12enchmft.def',
     cpp_args : mf_codecs_cpp_args[codec],
-    override_options: ['cpp_std=c++20'],
+    override_options : ['cpp_std=c++20'],
     include_directories : [
-      inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_util, inc_gallium_winsys, inc_gallium_drivers, inc_gallium_winsys_sw
+      inc_include,
+      inc_src,
+      inc_gallium,
+      inc_gallium_aux,
+      inc_util,
+      inc_gallium_winsys,
+      inc_gallium_drivers,
+      inc_gallium_winsys_sw,
     ],
     link_whole : [mediafoundation_st[codec]],
     link_with : link_with_libmediafoundation_gallium,
@@ -88,7 +105,7 @@ foreach codec : mft_codecs
     install : true,
     name_suffix : 'dll',
     name_prefix : '',  # otherwise mingw will create libXXX.dll
-    objects: [rc_target]
+    objects : [rc_target],
   )
 
   if with_gallium_mediafoundation_test
@@ -98,11 +115,11 @@ foreach codec : mft_codecs
       executable(
         gallium_mf_test_name,
         link_args : [mediafoundation_link_args, ld_args_gc_sections, ld_args_build_id, 'strmiids.lib'],
-        link_whole: [mediafoundation_st[codec], mediafoundation_test_st[codec]],
+        link_whole : [mediafoundation_st[codec], mediafoundation_test_st[codec]],
         link_with : link_with_libmediafoundation_gallium,
         dependencies : [idep_gtest, driver_d3d12, idep_mesautil, dxcore_lib, dep_dxheaders],
       ),
-      protocol: 'gtest'
+      protocol : 'gtest',
     )
   endif
 endforeach

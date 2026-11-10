@@ -14,7 +14,6 @@ amd_register_files = [
   '../registers/gfx11.json',
   '../registers/gfx115.json',
   '../registers/gfx12.json',
-
   # Manually written:
   '../registers/pkt3.json',
   '../registers/gfx10-rsrc.json',
@@ -27,7 +26,6 @@ amd_packet_files = [
   # The python script expects parameters in this order.
   '../packets/cp_pm4_table_data_gfx11.json',
   '../packets/pm4_it_opcodes_gfx11.h',
-
   '../packets/cp_pm4_table_data_gfx12.json',
   '../packets/pm4_it_opcodes_gfx12.h',
 ]
@@ -46,9 +44,11 @@ foreach gen : ['gfx11', 'gfx12']
 
   amd_ib_parsers += custom_target(
     'amd_cp_print_packet_' + gen + '.c',
-    input : ['../packets/parse_cp_pm4_table_data_json.py',
-             '../packets/cp_pm4_table_data_' + gen + '.json',
-             '../packets/pm4_it_opcodes_' + gen + '.h'],
+    input : [
+      '../packets/parse_cp_pm4_table_data_json.py',
+      '../packets/cp_pm4_table_data_' + gen + '.json',
+      '../packets/pm4_it_opcodes_' + gen + '.h',
+    ],
     output : 'amd_cp_print_packet_' + gen + '.c',
     command : [prog_python, '@INPUT@', gen, 'print_c'],
     capture : true,
@@ -56,9 +56,11 @@ foreach gen : ['gfx11', 'gfx12']
 
   amd_ib_parsers += custom_target(
     'amd_cp_print_packet_' + gen + '.h',
-    input : ['../packets/parse_cp_pm4_table_data_json.py',
-             '../packets/cp_pm4_table_data_' + gen + '.json',
-             '../packets/pm4_it_opcodes_' + gen + '.h'],
+    input : [
+      '../packets/parse_cp_pm4_table_data_json.py',
+      '../packets/cp_pm4_table_data_' + gen + '.json',
+      '../packets/pm4_it_opcodes_' + gen + '.h',
+    ],
     output : 'amd_cp_print_packet_' + gen + '.h',
     command : [prog_python, '@INPUT@', gen, 'print_h'],
     capture : true,
@@ -85,12 +87,14 @@ gfx10_format_table_c = custom_target(
   'gfx10_format_table.c',
   input : files(
     'gfx10_format_table.py',
-    '../../util/format/u_format.yaml', '../registers/gfx10-rsrc.json', '../registers/gfx11-rsrc.json'
+    '../../util/format/u_format.yaml',
+    '../registers/gfx10-rsrc.json',
+    '../registers/gfx11-rsrc.json',
   ),
   output : 'gfx10_format_table.c',
   command : [prog_python, '@INPUT@'],
   capture : true,
-  depend_files : ['../registers/regdb.py']
+  depend_files : ['../registers/regdb.py'],
 )
 
 amd_common_files = files(
@@ -209,7 +213,7 @@ if not with_platform_windows
   )
 endif
 
-link_with = [ libamdgpu_addrlib ]
+link_with = [libamdgpu_addrlib]
 c_args = ['-DADDR_FASTCALL=']
 if with_amdgpu_virtio
   c_args += ['-DHAVE_AMDGPU_VIRTIO', '-DENABLE_DRM_AMDGPU']
@@ -218,7 +222,8 @@ if with_amdgpu_virtio
     'virtio/amdgpu_virtio_bo.c',
     'virtio/amdgpu_virtio_device.c',
     'virtio/amdgpu_virtio_private.h',
-    'virtio/amdgpu_virtio_proto.h')
+    'virtio/amdgpu_virtio_proto.h',
+  )
   link_with += libvdrm
 endif
 
@@ -231,44 +236,63 @@ if dep_elf.found()
 endif
 
 idep_amd_generated_headers = declare_dependency(
-  sources : [amdgfxregs_h, sid_tables_h, amd_packet_headers]
+  sources : [amdgfxregs_h, sid_tables_h, amd_packet_headers],
 )
 
 libamd_common = static_library(
   'amd_common',
   [amd_common_files, gfx10_format_table_c],
   include_directories : [
-    inc_include, inc_src, inc_amd, inc_virtio_gpu,
+    inc_include,
+    inc_src,
+    inc_amd,
+    inc_virtio_gpu,
   ],
-  dependencies : [dep_llvm.partial_dependency(compile_args: true, includes: true)] + [
-    dep_thread, dep_elf, dep_libdrm_amdgpu, dep_valgrind, dep_zstd,
-    idep_mesautil, idep_nir_headers, idep_nir, idep_amd_generated_headers
+  dependencies : [
+    dep_llvm.partial_dependency(
+      compile_args : true,
+      includes : true,
+    ),
+  ] + [
+    dep_thread,
+    dep_elf,
+    dep_libdrm_amdgpu,
+    dep_valgrind,
+    dep_zstd,
+    idep_mesautil,
+    idep_nir_headers,
+    idep_nir,
+    idep_amd_generated_headers,
   ],
-  link_with: [ link_with ],
+  link_with : [link_with],
   gnu_symbol_visibility : 'hidden',
-  c_args : c_args
+  c_args : c_args,
 )
 
 executable(
   'ac_ib_parser',
   ['ac_ib_parser.c'],
-  link_with: [libamd_common],
+  link_with : [libamd_common],
   include_directories : [
-    inc_amd, inc_include, inc_src,
+    inc_amd,
+    inc_include,
+    inc_src,
   ],
   dependencies : [idep_amd_generated_headers, idep_mesautil, idep_nir_headers],
-  build_by_default: with_tools.contains('amd')
+  build_by_default : with_tools.contains('amd'),
 )
 
 executable(
   'ac_print_tiling_layouts',
   ['tools/ac_print_tiling_layouts.c', 'amdgpu_devices.c'],
-  link_with: [libamd_common],
+  link_with : [libamd_common],
   include_directories : [
-    inc_amd, inc_include, inc_src,
+    inc_amd,
+    inc_include,
+    inc_src,
   ],
   dependencies : [idep_amd_generated_headers, idep_mesautil, idep_nir_headers],
-  build_by_default: with_tools.contains('amd')
+  build_by_default : with_tools.contains('amd'),
 )
 
 if with_tests and not with_platform_windows
@@ -277,14 +301,16 @@ if with_tests and not with_platform_windows
     executable(
       'ac_surface_modifier_test',
       ['ac_surface_modifier_test.c', 'amdgpu_devices.c'],
-      link_with: [libamd_common, libamdgpu_addrlib],
+      link_with : [libamd_common, libamdgpu_addrlib],
       include_directories : [
-        inc_amd, inc_include, inc_src,
+        inc_amd,
+        inc_include,
+        inc_src,
       ],
       c_args : cpp_args_addrlib,
-      dependencies: [idep_amd_generated_headers, dep_libdrm_amdgpu, idep_mesautil],
+      dependencies : [idep_amd_generated_headers, dep_libdrm_amdgpu, idep_mesautil],
     ),
-    suite: ['amd']
+    suite : ['amd'],
   )
 
   # Limit this to only a few architectures for the Gitlab CI.
@@ -294,14 +320,16 @@ if with_tests and not with_platform_windows
       executable(
         'ac_surface_meta_address_test',
         ['ac_surface_meta_address_test.c', 'amdgpu_devices.c'],
-        link_with: [libamd_common, libamdgpu_addrlib],
+        link_with : [libamd_common, libamdgpu_addrlib],
         include_directories : [
-          inc_amd, inc_include, inc_src,
+          inc_amd,
+          inc_include,
+          inc_src,
         ],
         c_args : cpp_args_addrlib,
-        dependencies: [idep_amd_generated_headers, dep_libdrm_amdgpu, idep_mesautil, dep_openmp],
+        dependencies : [idep_amd_generated_headers, dep_libdrm_amdgpu, idep_mesautil, dep_openmp],
       ),
-      suite: ['amd']
+      suite : ['amd'],
     )
   endif
 endif
@@ -317,10 +345,8 @@ if with_tests
       ),
       cpp_args : [cpp_msvc_compat_args],
       gnu_symbol_visibility : 'hidden',
-      link_with: [libamd_common],
-      include_directories : [
-        inc_amd, inc_include, inc_src, inc_amd_common
-      ],
+      link_with : [libamd_common],
+      include_directories : [inc_amd, inc_include, inc_src, inc_amd_common],
       dependencies : [dep_thread, idep_gtest, idep_nir, idep_mesautil],
     ),
     suite : ['amd'],

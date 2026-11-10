@@ -2,13 +2,18 @@
 # Copyright © 2019 Collabora
 # SPDX-License-Identifier: MIT
 
-inc_panfrost = include_directories([
-   '.', 'shared', 'compiler', 'lib', 'libpan', 'model',
-])
+inc_panfrost = include_directories(
+  [
+    '.',
+    'shared',
+    'compiler',
+    'lib',
+    'libpan',
+    'model',
+  ],
+)
 
-compile_args_panfrost = [
-  '-Wno-pointer-arith'
-]
+compile_args_panfrost = ['-Wno-pointer-arith']
 
 if with_panfrost_rust
   panfrost_rust_args = [
@@ -35,8 +40,8 @@ subdir('shared')
 subdir('model')
 
 if with_any_panfrost
-   subdir('genxml')
-   subdir('lib')
+  subdir('genxml')
+  subdir('lib')
 endif
 
 subdir('compiler')
@@ -46,8 +51,8 @@ if with_any_panfrost
 endif
 
 if with_gallium_panfrost or with_panfrost_vk
-   subdir('libpan')
-   subdir('perf')
+  subdir('libpan')
+  subdir('perf')
 endif
 
 if with_panfrost_disassemble
@@ -62,7 +67,7 @@ if with_panfrost_disassemble
       inc_include,
       inc_src,
       inc_panfrost,
-   ],
+    ],
     dependencies : [
       idep_nir,
       idep_mesautil,
@@ -72,7 +77,7 @@ if with_panfrost_disassemble
     link_with : [
       libpanfrost_compiler,
     ],
-    build_by_default : with_tools.contains('panfrost')
+    build_by_default : with_tools.contains('panfrost'),
   )
 endif
 
@@ -89,5 +94,5 @@ if with_tools.contains('drm-shim')
 endif
 
 if with_tools.contains('panfrost')
-   subdir('tools')
+  subdir('tools')
 endif

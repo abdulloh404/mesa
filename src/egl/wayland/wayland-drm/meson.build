@@ -3,7 +3,11 @@
 
 inc_wayland_drm = include_directories('.')
 
-_wl_drm = mod_wl.scan_xml('wayland-drm.xml', server : true, include_core_only : false)
+_wl_drm = mod_wl.scan_xml(
+  'wayland-drm.xml',
+  server : true,
+  include_core_only : false,
+)
 wayland_drm_protocol_c = _wl_drm[0]
 wayland_drm_client_protocol_h = _wl_drm[1]
 wayland_drm_server_protocol_h = _wl_drm[2]

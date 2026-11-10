@@ -10,12 +10,12 @@ endif
 intel_tracepoint_files = custom_target(
   'intel_tracepoints.[ch]',
   input : 'intel_tracepoints.py',
-  output : ['intel_tracepoints.h',
-            'intel_tracepoints_perfetto.h',
-            'intel_tracepoints.c'],
+  output : ['intel_tracepoints.h', 'intel_tracepoints_perfetto.h', 'intel_tracepoints.c'],
   command : [
-    prog_python, '@INPUT@',
-    '-p', join_paths(dir_source_root, 'src/util/perf/'),
+    prog_python,
+    '@INPUT@',
+    '-p',
+    join_paths(dir_source_root, 'src/util/perf/'),
     '--utrace-hdr', '@OUTPUT0@',
     '--perfetto-hdr', '@OUTPUT1@',
     '--utrace-src', '@OUTPUT2@',
@@ -35,7 +35,7 @@ endif
 
 idep_intel_driver_ds_headers = declare_dependency(
   sources : intel_tracepoint_files[0],
-  dependencies: [idep_intel_dev_wa, idep_intel_dev_info_gen],
+  dependencies : [idep_intel_dev_wa, idep_intel_dev_info_gen],
   include_directories : [inc_include, inc_intel],
 )
 
@@ -62,18 +62,18 @@ if with_perfetto and (with_datasources.contains('intel') or with_datasources.con
 
   pps_intel_lib = static_library(
     'pps-intel',
-    sources: pps_intel_sources,
-    include_directories: [inc_tool, inc_src, inc_include, inc_intel],
-    link_with: [libintel_perf, libintel_common],
-    dependencies: [dep_perfetto, dep_libdrm, idep_mesautil, idep_intel_dev],
+    sources : pps_intel_sources,
+    include_directories : [inc_tool, inc_src, inc_include, inc_intel],
+    link_with : [libintel_perf, libintel_common],
+    dependencies : [dep_perfetto, dep_libdrm, idep_mesautil, idep_intel_dev],
   )
 
   compile_args_pps_intel = ['-DPPS_INTEL']
 
   pps_intel_dep = declare_dependency(
-    link_with: pps_intel_lib,
-    include_directories: [inc_tool, inc_include],
-    compile_args: compile_args_pps_intel,
+    link_with : pps_intel_lib,
+    include_directories : [inc_tool, inc_include],
+    compile_args : compile_args_pps_intel,
   )
 
   pps_datasources += pps_intel_dep

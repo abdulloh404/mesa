@@ -39,8 +39,13 @@ if with_apitrace
     input : apitrace_gen_py,
     output : 'wgl_apitrace_wrap.cpp',
     command : [
-      prog_python, '@INPUT@', apitrace_source_dir, 'wrap', '--wgl',
-      '--real-prefix', 'stw_', '--wrap-prefix', 'stw_apitrace_',
+      prog_python,
+      '@INPUT@',
+      apitrace_source_dir,
+      'wrap',
+      '--wgl',
+      '--real-prefix', 'stw_',
+      '--wrap-prefix', 'stw_apitrace_',
       '--include', 'stw_apitrace.h',
     ],
     capture : true,
@@ -59,10 +64,14 @@ libwgl = static_library(
   'wgl',
   files_libwgl,
   c_args : [
-    '-D_GDI32_',             # prevent wgl* being declared __declspec(dllimport)
+    '-D_GDI32_',  # prevent wgl* being declared __declspec(dllimport)
   ],
   include_directories : [
-    inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_mesa,
+    inc_include,
+    inc_src,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_mesa,
   ],
   link_whole : libwgl_apitrace,
   dependencies : _wgl_deps,

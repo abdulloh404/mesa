@@ -13,8 +13,11 @@ pco_usclib_spv = custom_target(
   output : 'pco_usclib.spv',
   command : [
     prog_mesa_clc,
-    '-o', '@OUTPUT@', '--depfile', '@DEPFILE@',
-    pco_usclib_shader_files, '--',
+    '-o',
+    '@OUTPUT@',
+    '--depfile', '@DEPFILE@',
+    pco_usclib_shader_files,
+    '--',
     '-I' + join_paths(meson.project_source_root(), 'include'),
     '-I' + join_paths(meson.project_source_root(), 'src/compiler/libcl'),
     '-I' + join_paths(meson.current_source_dir(), '.'),

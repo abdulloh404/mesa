@@ -9,7 +9,11 @@ va_link_args = []
 va_link_depends = []
 va_drivers = []
 
-va_sym = configure_file(input : 'va.sym.in', output : 'va.sym', configuration : sym_config)
+va_sym = configure_file(
+  input : 'va.sym.in',
+  output : 'va.sym',
+  configuration : sym_config,
+)
 
 if with_ld_version_script
   va_link_args += ['-Wl,--version-script', join_paths(meson.current_build_dir(), 'va.sym')]
@@ -21,8 +25,14 @@ if with_ld_dynamic_list
 endif
 
 link_with_libva_gallium = [
-  libgalliumvlwinsys, libgalliumvl, libgallium,
-  libpipe_loader_static, libws_null, libwsw, libswdri, libswkmsdri,
+  libgalliumvlwinsys,
+  libgalliumvl,
+  libgallium,
+  libpipe_loader_static,
+  libws_null,
+  libwsw,
+  libswdri,
+  libswkmsdri,
 ]
 
 devenv.set('LIBVA_DRIVERS_PATH', meson.current_build_dir())
@@ -31,16 +41,16 @@ if host_machine.system() == 'windows'
   link_with_libva_gallium += [libwsgdi]
 
   vaon12_def_input = configure_file(
-    configuration: {
-      '__vaDriverInit_X_Y': '__vaDriverInit_@0@_@1@'.format(libva_version[0], libva_version[1]) + '@4'
+    configuration : {
+      '__vaDriverInit_X_Y' : '__vaDriverInit_@0@_@1@'.format(libva_version[0], libva_version[1]) + '@4',
     },
-    input: 'vaon12.def.in',
-    output: 'vaon12.def.in',
+    input : 'vaon12.def.in',
+    output : 'vaon12.def.in',
   )
 
   vaon12_def = custom_target(
     'vaon12.def',
-    input: vaon12_def_input,
+    input : vaon12_def_input,
     output : 'vaon12.def',
     command : gen_vs_module_defs_normal_command,
   )
@@ -51,7 +61,14 @@ if host_machine.system() == 'windows'
     link_args : [va_link_args, ld_args_gc_sections, ld_args_build_id],
     vs_module_defs : vaon12_def,
     include_directories : [
-      inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_util, inc_gallium_winsys, inc_gallium_drivers, inc_gallium_winsys_sw
+      inc_include,
+      inc_src,
+      inc_gallium,
+      inc_gallium_aux,
+      inc_util,
+      inc_gallium_winsys,
+      inc_gallium_drivers,
+      inc_gallium_winsys_sw,
     ],
     link_whole : [libva_st],
     link_with : link_with_libva_gallium,
@@ -68,12 +85,24 @@ else
     gnu_symbol_visibility : 'hidden',
     link_args : [va_link_args, ld_args_gc_sections, ld_args_build_id],
     include_directories : [
-      inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_util, inc_gallium_winsys, inc_gallium_drivers,
+      inc_include,
+      inc_src,
+      inc_gallium,
+      inc_gallium_aux,
+      inc_util,
+      inc_gallium_winsys,
+      inc_gallium_drivers,
     ],
     link_whole : [libva_st],
     link_with : link_with_libva_gallium,
     dependencies : [
-      dep_libdrm, driver_r600, driver_radeonsi, driver_nouveau, driver_d3d12, driver_virgl, driver_zink,
+      dep_libdrm,
+      driver_r600,
+      driver_radeonsi,
+      driver_nouveau,
+      driver_d3d12,
+      driver_virgl,
+      driver_zink,
       idep_mesautil,
     ],
     link_depends : va_link_depends,
@@ -82,12 +111,14 @@ else
     name_suffix : libname_suffix,
   )
 
-  foreach d : [[with_gallium_r600, 'r600'],
-              [with_gallium_radeonsi, 'radeonsi'],
-              [with_gallium_nouveau, 'nouveau'],
-              [with_gallium_virgl, 'virtio_gpu'],
-              [with_gallium_zink, 'zink'],
-              [with_gallium_d3d12_video, 'd3d12']]
+  foreach d : [
+    [with_gallium_r600, 'r600'],
+    [with_gallium_radeonsi, 'radeonsi'],
+    [with_gallium_nouveau, 'nouveau'],
+    [with_gallium_virgl, 'virtio_gpu'],
+    [with_gallium_zink, 'zink'],
+    [with_gallium_d3d12_video, 'd3d12'],
+  ]
     if d[0]
       name = '@0@_drv_video.so'.format(d[1])
       va_drivers += name

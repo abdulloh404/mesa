@@ -63,8 +63,8 @@ libasahi_lib = static_library(
   include_directories : [inc_asahi, inc_virtio_gpu, inc_virtio_vdrm],
   c_args : [no_override_init_args, '-Wno-c2x-extensions'],
   gnu_symbol_visibility : 'hidden',
-  link_with: [libasahi_decode, libvdrm, libpoly_nir],
-  dependencies: [dep_libdrm, dep_valgrind, idep_nir, idep_mesautil, idep_libagx, idep_libpoly],
+  link_with : [libasahi_decode, libvdrm, libpoly_nir],
+  dependencies : [dep_libdrm, dep_valgrind, idep_nir, idep_mesautil, idep_libagx, idep_libpoly],
   build_by_default : false,
 )
 
@@ -79,7 +79,7 @@ if with_tests
       ),
       c_args : [c_msvc_compat_args, no_override_init_args],
       gnu_symbol_visibility : 'hidden',
-      dependencies: [idep_gtest, idep_agx_pack, idep_mesautil],
+      dependencies : [idep_gtest, idep_agx_pack, idep_mesautil],
       link_with : [libasahi_lib, libasahi_layout],
     ),
     suite : ['asahi'],
@@ -96,6 +96,6 @@ if dep_iokit.found()
     c_args : [no_override_init_args, '-Wno-missing-prototypes'],
     gnu_symbol_visibility : 'hidden',
     build_by_default : with_tools.contains('asahi'),
-    link_with: libasahi_decode,
+    link_with : libasahi_decode,
   )
 endif

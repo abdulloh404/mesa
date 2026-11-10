@@ -34,10 +34,10 @@ if with_tests
     args : files('test/cases.txt'),
   )
 
- test(
+  test(
     'agx2_python_disasm',
     prog_python,
     args : files('test-disasm.py', 'test/cases.txt'),
-    suite : ['asahi']
+    suite : ['asahi'],
   )
 endif

@@ -69,13 +69,11 @@ rusticl_files = files(
 rusticl_args = [
   # we error on all clippy warnings unless they are disabled
   '-Dclippy::all',
-
   rust_global_args,
   rust_2024_lint_args,
-
   # Should be ran manually before moving to the 2024 edition
   # '-Dtail_expr_drop_order',
-
+  
   # we want to add asserts in control flow
   '-Aclippy::assertions_on_constants',
   # warns on Arc<_> as keys
@@ -96,7 +94,8 @@ endif
 rusticl_drivers_enable = get_option('gallium-rusticl-enable-drivers')
 foreach driver : rusticl_drivers_enable
   rusticl_args += [
-    '--cfg', 'rusticl_enable_' + driver,
+    '--cfg',
+    'rusticl_enable_' + driver,
   ]
 endforeach
 
@@ -211,7 +210,7 @@ rusticl_llvm_bindings_rs = rust.bindgen(
     '--allowlist-function', 'clang::getClangFullVersion',
     '--allowlist-function', 'llvm::LLVMContext::LLVMContext',
     '--allowlist-function', 'llvm::writeSpirv',
-    '--allowlist-var', 'LLVM_VERSION_.*'
+    '--allowlist-var', 'LLVM_VERSION_.*',
   ],
 )
 
@@ -225,7 +224,7 @@ rusticl_llvm_gen = static_library(
 rusticl_libc_bindings_rs = rust.bindgen(
   input : 'rusticl_libc_bindings.h',
   output : 'rusticl_libc_bindings.rs',
-  dependencies: [
+  dependencies : [
     dep_valgrind,
   ],
   c_args : [
@@ -234,13 +233,13 @@ rusticl_libc_bindings_rs = rust.bindgen(
   ],
   args : [
     rusticl_bindgen_args,
-    '--allowlist-function',     'close',
-    '--allowlist-function',     'dlsym',
-    '--allowlist-function',     'free',
-    '--allowlist-function',     'malloc',
-    '--allowlist-var',          'SEEK_END',
-    '--allowlist-function',     'lseek',
-  ]
+    '--allowlist-function', 'close',
+    '--allowlist-function', 'dlsym',
+    '--allowlist-function', 'free',
+    '--allowlist-function', 'malloc',
+    '--allowlist-var', 'SEEK_END',
+    '--allowlist-function', 'lseek',
+  ],
 )
 
 _idep_mesa_bindings = declare_dependency(
@@ -257,7 +256,7 @@ rusticl_mesa_bindings = rust.bindgen(
     inc_include,
     inc_src,
   ],
-  dependencies: [
+  dependencies : [
     _idep_mesa_bindings,
     idep_nir_headers,
     dep_valgrind,
@@ -268,88 +267,78 @@ rusticl_mesa_bindings = rust.bindgen(
   ],
   args : [
     rusticl_bindgen_args,
-
     # we want that for mesa
     '--use-array-pointers-in-arguments',
-
     # mesa utils
-    '--allowlist-function',     'blob_.*',
-    '--allowlist-function',     'disk_cache_.*',
-    '--allowlist-type',         'float_controls',
-    '--allowlist-function',     'mesa_.*',
-    '--allowlist-var',          'OS_.*',
-    '--allowlist-function',     'rz?alloc_.*',
-    '--allowlist-var',          'BLAKE3_.*',
-    '--allowlist-function',     '_mesa_blake3_.*',
-    '--allowlist-function',     'u_.*',
-    '--allowlist-function',     'util_format_.*',
-    '--allowlist-function',     'util_queue_.*',
-    '--allowlist-function',     'util_vma_.*',
-    '--allowlist-function',     'util_get_cpu_caps',
-    '--allowlist-function',     'util_perfetto_thread_flush',
-    '--no-copy',                'util_vma_heap', # it's a linked list
-    '--no-copy',                'util_queue',
-    '--no-copy',                'util_queue_fence',
-
+    '--allowlist-function', 'blob_.*',
+    '--allowlist-function', 'disk_cache_.*',
+    '--allowlist-type', 'float_controls',
+    '--allowlist-function', 'mesa_.*',
+    '--allowlist-var', 'OS_.*',
+    '--allowlist-function', 'rz?alloc_.*',
+    '--allowlist-var', 'BLAKE3_.*',
+    '--allowlist-function', '_mesa_blake3_.*',
+    '--allowlist-function', 'u_.*',
+    '--allowlist-function', 'util_format_.*',
+    '--allowlist-function', 'util_queue_.*',
+    '--allowlist-function', 'util_vma_.*',
+    '--allowlist-function', 'util_get_cpu_caps',
+    '--allowlist-function', 'util_perfetto_thread_flush',
+    '--no-copy', 'util_vma_heap',  # it's a linked list
+    '--no-copy', 'util_queue',
+    '--no-copy', 'util_queue_fence',
     # CL API
-    '--allowlist-type',         'cl_sampler_.*_mode',
+    '--allowlist-type', 'cl_sampler_.*_mode',
     '--constified-enum-module', 'cl_sampler_.*_mode',
-
     # clc
-    '--allowlist-function',     'clc_.*',
-    '--allowlist-type',         'clc_kernel_arg_access_qualifier',
-    '--bitfield-enum',          'clc_kernel_arg_access_qualifier',
-    '--allowlist-type',         'clc_kernel_arg_type_qualifier',
-    '--bitfield-enum',          'clc_kernel_arg_type_qualifier',
-
+    '--allowlist-function', 'clc_.*',
+    '--allowlist-type', 'clc_kernel_arg_access_qualifier',
+    '--bitfield-enum', 'clc_kernel_arg_access_qualifier',
+    '--allowlist-type', 'clc_kernel_arg_type_qualifier',
+    '--bitfield-enum', 'clc_kernel_arg_type_qualifier',
     # gl
-    '--allowlist-type',         'gl_access_qualifier',
-    '--bitfield-enum',          'gl_access_qualifier',
-    '--allowlist-function',     'glsl_.*',
-
+    '--allowlist-type', 'gl_access_qualifier',
+    '--bitfield-enum', 'gl_access_qualifier',
+    '--allowlist-function', 'glsl_.*',
     # nir and spirv
-    '--allowlist-function',     'nir_.*',
-    '--allowlist-var',          'nir_debug',
-    '--allowlist-var',          'NIR_DEBUG_.*',
-    '--bitfield-enum',          'nir_float_muladd_support',
-    '--bitfield-enum',          'nir_lower_doubles_options',
-    '--bitfield-enum',          'nir_lower_int64_options',
-    '--bitfield-enum',          'nir_opt_if_options',
-    '--bitfield-enum',          'nir_variable_mode',
-    '--bitfield-enum',          'float_controls',
-    '--allowlist-function',     'should_.*_nir',
-    '--allowlist-function',     'spirv_.*',
-
+    '--allowlist-function', 'nir_.*',
+    '--allowlist-var', 'nir_debug',
+    '--allowlist-var', 'NIR_DEBUG_.*',
+    '--bitfield-enum', 'nir_float_muladd_support',
+    '--bitfield-enum', 'nir_lower_doubles_options',
+    '--bitfield-enum', 'nir_lower_int64_options',
+    '--bitfield-enum', 'nir_opt_if_options',
+    '--bitfield-enum', 'nir_variable_mode',
+    '--bitfield-enum', 'float_controls',
+    '--allowlist-function', 'should_.*_nir',
+    '--allowlist-function', 'spirv_.*',
     # gallium
-    '--allowlist-function',     'pipe_.*',
-    '--allowlist-var',          'PIPE_.*',
-    '--allowlist-type',         'pipe_endian',
-    '--bitfield-enum',          'pipe_map_flags',
-    '--bitfield-enum',          'pipe_query_flags',
-    '--allowlist-type',         'pipe_query_type',
+    '--allowlist-function', 'pipe_.*',
+    '--allowlist-var', 'PIPE_.*',
+    '--allowlist-type', 'pipe_endian',
+    '--bitfield-enum', 'pipe_map_flags',
+    '--bitfield-enum', 'pipe_query_flags',
+    '--allowlist-type', 'pipe_query_type',
     '--constified-enum-module', 'pipe_query_type',
-    '--allowlist-type',         'pipe_resource_usage',
-    '--bitfield-enum',          'pipe_resource_usage',
-    '--allowlist-type',         'pipe_tex_filter',
+    '--allowlist-type', 'pipe_resource_usage',
+    '--bitfield-enum', 'pipe_resource_usage',
+    '--allowlist-type', 'pipe_tex_filter',
     '--constified-enum-module', 'pipe_tex_filter',
-    '--allowlist-type',         'pipe_tex_wrap',
+    '--allowlist-type', 'pipe_tex_wrap',
     '--constified-enum-module', 'pipe_tex_wrap',
-    '--allowlist-type',         'pipe_swizzle',
+    '--allowlist-type', 'pipe_swizzle',
     '--constified-enum-module', 'pipe_swizzle',
-    '--blocklist-function',     'pipe_shader_state_from_tgsi',
-
+    '--blocklist-function', 'pipe_shader_state_from_tgsi',
     # rusticl C functions
-    '--allowlist-function',     'rusticl_.*',
-    '--allowlist-function',     'std(err|out)_ptr',
-
+    '--allowlist-function', 'rusticl_.*',
+    '--allowlist-function', 'std(err|out)_ptr',
     # libc
-    '--allowlist-function',     'mmap',
-    '--allowlist-function',     'munmap',
-    '--allowlist-var',          'MAP_.*',
-    '--allowlist-var',          'PROT_.*',
-
+    '--allowlist-function', 'mmap',
+    '--allowlist-function', 'munmap',
+    '--allowlist-var', 'MAP_.*',
+    '--allowlist-var', 'PROT_.*',
     # winsys
-    '--allowlist-var',          'WINSYS_HANDLE_TYPE_.*',
+    '--allowlist-var', 'WINSYS_HANDLE_TYPE_.*',
   ],
 )
 
@@ -378,7 +367,7 @@ rusticl_c = static_library(
     cl_c_args,
     cc.get_supported_arguments('-Wno-missing-prototypes'),
   ],
-  dependencies: [
+  dependencies : [
     idep_nir_headers,
     dep_valgrind,
   ],
@@ -388,10 +377,10 @@ libmesa_rust_gen = static_library(
   'mesa_rust_gen',
   rusticl_mesa_bindings[0],
   gnu_symbol_visibility : 'hidden',
-  link_with: [
+  link_with : [
     libgallium,
   ],
-  dependencies: [
+  dependencies : [
     idep_mesaclc,
   ],
   rust_abi : 'rust',
@@ -427,7 +416,7 @@ libmesa_rust = static_library(
     libmesa_rust_gen,
     libmesa_rust_util,
     rusticl_c,
-  ]
+  ],
 )
 
 rusticl_proc_macros = rust.proc_macro(
@@ -470,15 +459,45 @@ if meson.version().version_compare('>= 1.9.0') and with_tests
     rust_args : rust_global_args,
   )
 
-  rust.test('rusticl_opencl_gen_test', rusticl_opencl_gen, suite : ['rusticl'])
-  rust.test('rusticl_llvm_gen_test', rusticl_llvm_gen, suite : ['rusticl'])
-  rust.test('rusticl_proc_macros_test', rusticl_proc_macros, suite : ['rusticl'])
-  rust.test('libc_rust_gen_test', libc_rust_gen, suite : ['rusticl'])
-  rust.test('libmesa_rust_gen_test', libmesa_rust_gen, suite : ['rusticl'])
-  rust.test('libmesa_rust_util_test', libmesa_rust_util, suite : ['rusticl'])
-  rust.test('libmesa_rust_test', libmesa_rust, suite : ['rusticl'])
+  rust.test(
+    'rusticl_opencl_gen_test',
+    rusticl_opencl_gen,
+    suite : ['rusticl'],
+  )
+  rust.test(
+    'rusticl_llvm_gen_test',
+    rusticl_llvm_gen,
+    suite : ['rusticl'],
+  )
+  rust.test(
+    'rusticl_proc_macros_test',
+    rusticl_proc_macros,
+    suite : ['rusticl'],
+  )
+  rust.test(
+    'libc_rust_gen_test',
+    libc_rust_gen,
+    suite : ['rusticl'],
+  )
+  rust.test(
+    'libmesa_rust_gen_test',
+    libmesa_rust_gen,
+    suite : ['rusticl'],
+  )
+  rust.test(
+    'libmesa_rust_util_test',
+    libmesa_rust_util,
+    suite : ['rusticl'],
+  )
+  rust.test(
+    'libmesa_rust_test',
+    libmesa_rust,
+    suite : ['rusticl'],
+  )
 
-  rust.test('rusticl_test', librusticl,
+  rust.test(
+    'rusticl_test',
+    librusticl,
     link_with : [
       librusticl_test,
     ],

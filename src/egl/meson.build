@@ -53,19 +53,20 @@ files_egl = files(
 # option
 gen_args = []
 if with_wayland_bind_display
-    gen_args += [ '--bind-wl-display' ]
+  gen_args += ['--bind-wl-display']
 endif
 
 g_egldispatchstubs = custom_target(
-  input : [
-    'generate/gen_egl_dispatch.py',
-    'generate/egl.xml', 'generate/egl_other.xml'
-  ],
+  input : ['generate/gen_egl_dispatch.py', 'generate/egl.xml', 'generate/egl_other.xml'],
   output : ['g_egldispatchstubs.c', 'g_egldispatchstubs.h'],
   command : [
-    prog_python, '@INPUT0@', gen_args,
-   '--source', '@OUTPUT0@', '--header', '@OUTPUT1@',
-   '@INPUT1@', '@INPUT2@'
+    prog_python,
+    '@INPUT0@',
+    gen_args,
+    '--source', '@OUTPUT0@',
+    '--header', '@OUTPUT1@',
+    '@INPUT1@',
+    '@INPUT2@',
   ],
   depend_files : ['generate/eglFunctionList.py', glapi_xml_py_deps],
 )
@@ -114,9 +115,7 @@ if with_dri
       files_egl += [wayland_drm_client_protocol_h]
       link_for_egl += [libwayland_drm]
       incs_for_egl += include_directories('wayland/wayland-drm')
-      c_args_for_egl += [
-        '-DHAVE_BIND_WL_DISPLAY'
-      ]
+      c_args_for_egl += ['-DHAVE_BIND_WL_DISPLAY']
     endif
   endif
   if with_platform_android
@@ -136,9 +135,7 @@ elif with_platform_haiku
   link_for_egl += [libmesa, libgallium, libswhgl, libsthgl, libglapi]
   deps_for_egl += [cpp.find_library('be'), driver_swrast]
 elif with_platform_windows
-  c_args_for_egl += [
-    '-DEGLAPI=', '-DPUBLIC='
-  ]
+  c_args_for_egl += ['-DEGLAPI=', '-DPUBLIC=']
   files_egl += files('drivers/wgl/egl_wgl.c')
   files_egl += main_dispatch_h
   incs_for_egl += [inc_wgl, inc_gallium, inc_gallium_aux, inc_mesa]
@@ -168,21 +165,17 @@ endif
 
 if with_ld_version_script
   if with_glvnd
-    link_args_for_egl += [
-      '-Wl,--version-script', join_paths(meson.current_source_dir(), 'egl-glvnd.sym')
-    ]
+    link_args_for_egl += ['-Wl,--version-script', join_paths(meson.current_source_dir(), 'egl-glvnd.sym')]
     link_deps_for_egl += files('egl-glvnd.sym')
   else
-    link_args_for_egl += [
-      '-Wl,--version-script', join_paths(meson.current_source_dir(), 'egl.sym')
-    ]
+    link_args_for_egl += ['-Wl,--version-script', join_paths(meson.current_source_dir(), 'egl.sym')]
     link_deps_for_egl += files('egl.sym')
   endif
 endif
 
 egl_def = custom_target(
   'egl.def',
-  input: 'main/egl.def.in',
+  input : 'main/egl.def.in',
   output : 'egl.def',
   command : gen_vs_module_defs_normal_command,
 )
@@ -198,7 +191,11 @@ if with_apitrace and not with_glvnd
     input : [apitrace_gen_py, 'egl-symbols.txt'],
     output : 'apitrace_egl_rename.h',
     command : [
-      prog_python, '@INPUT0@', apitrace_source_dir, 'rename', '--egl',
+      prog_python,
+      '@INPUT0@',
+      apitrace_source_dir,
+      'rename',
+      '--egl',
       '--symbols', '@INPUT1@',
     ],
     capture : true,
@@ -208,7 +205,11 @@ if with_apitrace and not with_glvnd
     input : [apitrace_gen_py, 'egl-symbols.txt'],
     output : 'apitrace_egl_wrap.cpp',
     command : [
-      prog_python, '@INPUT0@', apitrace_source_dir, 'wrap', '--egl',
+      prog_python,
+      '@INPUT0@',
+      apitrace_source_dir,
+      'wrap',
+      '--egl',
       '--symbols', '@INPUT1@',
     ],
     capture : true,
@@ -244,23 +245,27 @@ libegl = shared_library(
   version : egl_lib_version,
   soversion : egl_lib_soversion,
   name_prefix : host_machine.system() == 'windows' ? 'lib' : [],  # always use lib, but avoid warnings on !windows
-  vs_module_defs : egl_def
+  vs_module_defs : egl_def,
 )
 
 if with_glvnd
   configure_file(
-    configuration: {'library_path' : 'libEGL_@0@.so.0'.format(glvnd_vendor_name)},
+    configuration : {
+      'library_path' : 'libEGL_@0@.so.0'.format(glvnd_vendor_name),
+    },
     input : 'main/50_mesa.json',
-    output: '50_@0@.json'.format(glvnd_vendor_name),
+    output : '50_@0@.json'.format(glvnd_vendor_name),
     install : true,
     install_tag : 'runtime',
-    install_dir : join_paths(get_option('datadir'), 'glvnd', 'egl_vendor.d')
+    install_dir : join_paths(get_option('datadir'), 'glvnd', 'egl_vendor.d'),
   )
 
   devenv_glvnd_egl_json_file = configure_file(
-    configuration: {'library_path' : libegl.full_path()},
+    configuration : {
+      'library_path' : libegl.full_path(),
+    },
     input : 'main/50_mesa.json',
-    output: 'devenv_glvnd_egl.json',
+    output : 'devenv_glvnd_egl.json',
   )
   devenv.set('__EGL_VENDOR_LIBRARY_FILENAMES', devenv_glvnd_egl_json_file.full_path())
 else
@@ -269,7 +274,7 @@ else
     description : 'Mesa EGL Library',
     version : meson.project_version(),
     libraries : libegl,
-    libraries_private: gl_priv_libs,
+    libraries_private : gl_priv_libs,
     requires_private : gl_priv_reqs,
     extra_cflags : gl_pkgconfig_c_flags,
   )
@@ -281,16 +286,20 @@ if with_symbols_check
   else
     egl_symbols = files('egl-symbols.txt')
   endif
-  test('egl-symbols-check',
+  test(
+    'egl-symbols-check',
     symbols_check,
     args : [
-      '--lib', libegl,
-      '--symbols-file', egl_symbols,
+      '--lib',
+      libegl,
+      '--symbols-file',
+      egl_symbols,
       symbols_check_args,
     ],
     suite : ['egl'],
   )
-  test('egl-entrypoint-check',
+  test(
+    'egl-entrypoint-check',
     prog_python,
     args : files('egl-entrypoint-check.py', 'main/eglentrypoint.h'),
     suite : ['egl'],

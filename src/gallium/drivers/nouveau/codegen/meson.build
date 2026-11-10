@@ -50,13 +50,16 @@ libnouveau_codegen = static_library(
   'nouveau_codegen',
   files_libnouveau_codegen,
   include_directories : [
-    inc_src, inc_include, inc_gallium, inc_gallium_aux,
+    inc_src,
+    inc_include,
+    inc_gallium,
+    inc_gallium_aux,
   ],
   gnu_symbol_visibility : 'hidden',
   dependencies : [dep_libdrm, idep_mesautil, idep_nir_headers],
 )
 
 idep_nouveau_codegen = declare_dependency(
-  sources : [ 'nv50_ir_driver.h' ],
+  sources : ['nv50_ir_driver.h'],
   include_directories : include_directories('.'),
 )

@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: MIT
 
 if get_option('precomp-compiler') == 'system'
-  prog_asahi_clc = find_program('asahi_clc', native : true)
+  prog_asahi_clc = find_program(
+    'asahi_clc',
+    native : true,
+  )
 else
   prog_asahi_clc = executable(
     'asahi_clc',

@@ -3,7 +3,8 @@
 
 libd3d12_compiler_args = []
 
-libd3d12_compiler_args += cc.get_supported_arguments([
+libd3d12_compiler_args += cc.get_supported_arguments(
+  [
     '/we4267',
     '/we4996',
     '/we4146',
@@ -24,7 +25,8 @@ libd3d12_compiler_args += cc.get_supported_arguments([
     '/we4020',
     '/we4024',
     '/we4189',
-  ])
+  ],
+)
 
 _with_gallium_d3d12_graphics = get_option('gallium-d3d12-graphics')
 with_gallium_d3d12_graphics = false
@@ -84,57 +86,57 @@ if with_gallium_d3d12_video
     'd3d12_video_proc.cpp',
   ]
 
-if _codecs.contains('h264dec')
-  files_libd3d12 += [
-    'd3d12_video_dec_h264.cpp',
-  ]
-endif
+  if _codecs.contains('h264dec')
+    files_libd3d12 += [
+      'd3d12_video_dec_h264.cpp',
+    ]
+  endif
 
-if _codecs.contains('h265dec')
-  files_libd3d12 += [
-    'd3d12_video_dec_hevc.cpp',
-  ]
-endif
+  if _codecs.contains('h265dec')
+    files_libd3d12 += [
+      'd3d12_video_dec_hevc.cpp',
+    ]
+  endif
 
-if _codecs.contains('av1dec')
-  files_libd3d12 += [
-    'd3d12_video_dec_av1.cpp',
-  ]
-endif
+  if _codecs.contains('av1dec')
+    files_libd3d12 += [
+      'd3d12_video_dec_av1.cpp',
+    ]
+  endif
 
-if _codecs.contains('vp9dec')
-  files_libd3d12 += [
-    'd3d12_video_dec_vp9.cpp',
-  ]
-endif
+  if _codecs.contains('vp9dec')
+    files_libd3d12 += [
+      'd3d12_video_dec_vp9.cpp',
+    ]
+  endif
 
-if _codecs.contains('h264enc')
-  files_libd3d12 += [
-    'd3d12_video_enc_h264.cpp',
-    'd3d12_video_encoder_references_manager_h264.cpp',
-    'd3d12_video_encoder_nalu_writer_h264.cpp',
-    'd3d12_video_encoder_bitstream_builder_h264.cpp',
-  ]
-endif
+  if _codecs.contains('h264enc')
+    files_libd3d12 += [
+      'd3d12_video_enc_h264.cpp',
+      'd3d12_video_encoder_references_manager_h264.cpp',
+      'd3d12_video_encoder_nalu_writer_h264.cpp',
+      'd3d12_video_encoder_bitstream_builder_h264.cpp',
+    ]
+  endif
 
-if _codecs.contains('h265enc')
-  files_libd3d12 += [
-    'd3d12_video_enc_hevc.cpp',
-    'd3d12_video_encoder_bitstream_builder_hevc.cpp',
-    'd3d12_video_encoder_nalu_writer_hevc.cpp',
-    'd3d12_video_encoder_references_manager_hevc.cpp',
-  ]
-endif
+  if _codecs.contains('h265enc')
+    files_libd3d12 += [
+      'd3d12_video_enc_hevc.cpp',
+      'd3d12_video_encoder_bitstream_builder_hevc.cpp',
+      'd3d12_video_encoder_nalu_writer_hevc.cpp',
+      'd3d12_video_encoder_references_manager_hevc.cpp',
+    ]
+  endif
 
-if _codecs.contains('av1enc')
-  files_libd3d12 += [
-    'd3d12_video_enc_av1.cpp',
-    'd3d12_video_encoder_references_manager_av1.cpp',
-    'd3d12_video_encoder_bitstream_builder_av1.cpp',
-  ]
-endif
+  if _codecs.contains('av1enc')
+    files_libd3d12 += [
+      'd3d12_video_enc_av1.cpp',
+      'd3d12_video_encoder_references_manager_av1.cpp',
+      'd3d12_video_encoder_bitstream_builder_av1.cpp',
+    ]
+  endif
 
-endif # with_gallium_d3d12_video
+endif  # with_gallium_d3d12_video
 
 is_xbox = target_machine.system().startswith('Gaming.Xbox')
 if host_machine.system() == 'windows'
@@ -158,9 +160,9 @@ libd3d12 = static_library(
   [files_libd3d12, sha1_h],
   gnu_symbol_visibility : 'hidden',
   include_directories : [inc_include, inc_src, inc_gallium, inc_gallium_aux],
-  dependencies: libd3d12_deps,
-  c_args: libd3d12_compiler_args,
-  cpp_args: libd3d12_compiler_args,
+  dependencies : libd3d12_deps,
+  c_args : libd3d12_compiler_args,
+  cpp_args : libd3d12_compiler_args,
 )
 
 driver_d3d12 = declare_dependency(

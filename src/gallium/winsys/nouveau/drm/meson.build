@@ -19,9 +19,7 @@ libnouveauwinsys = static_library(
     inc_gallium_aux,
     inc_gallium_drivers,
   ],
-  c_args: [
-    cc.get_supported_arguments('-Wno-gnu-variable-sized-type-not-at-end')
-  ],
+  c_args : [cc.get_supported_arguments('-Wno-gnu-variable-sized-type-not-at-end')],
   gnu_symbol_visibility : 'hidden',
   dependencies : [dep_libdrm, idep_mesautil, idep_nvidia_headers],
 )

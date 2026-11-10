@@ -138,7 +138,7 @@ files_r600 = files(
   'sfn/sfn_valuefactory.h',
   'sfn/sfn_virtualvalues.cpp',
   'sfn/sfn_virtualvalues.h',
-  )
+)
 
 egd_tables_h = custom_target(
   'egd_tables.h',
@@ -153,7 +153,10 @@ sfn_nir_algebraic_c = custom_target(
   input : 'sfn/sfn_nir_algebraic.py',
   output : 'sfn_nir_algebraic.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,
@@ -162,22 +165,28 @@ sfn_nir_algebraic_c = custom_target(
 r600_c_args = []
 
 r600_cpp_args = []
-if cpp.has_type('std::pmr::monotonic_buffer_resource',
-                 prefix : '#include <memory_resource>')
-   r600_cpp_args += '-DHAVE_MEMORY_RESOURCE'
+if cpp.has_type(
+  'std::pmr::monotonic_buffer_resource',
+  prefix : '#include <memory_resource>',
+)
+  r600_cpp_args += '-DHAVE_MEMORY_RESOURCE'
 endif
 
 libr600 = static_library(
   'r600',
   [files_r600, egd_tables_h, sfn_nir_algebraic_c, sha1_h],
   c_args : [r600_c_args, '-Wstrict-overflow=0'],
-  cpp_args: r600_cpp_args,
+  cpp_args : r600_cpp_args,
   gnu_symbol_visibility : 'hidden',
   include_directories : [
-    inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_amd_common,
+    inc_src,
+    inc_include,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_amd_common,
     inc_gallium_drivers,
   ],
-  dependencies: [idep_nir, idep_nir_headers, idep_mesautil],
+  dependencies : [idep_nir, idep_nir_headers, idep_mesautil],
 )
 
 driver_r600 = declare_dependency(

@@ -2,11 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 # [version, cle XML file]
-v3d_versions = [
-  [21, 'vc4_packet.xml'],
-  [42, 'v3d_packet.xml'],
-  [71, 'v3d_packet.xml']
-]
+v3d_versions = [[21, 'vc4_packet.xml'], [42, 'v3d_packet.xml'], [71, 'v3d_packet.xml']]
 
 v3d_xml_files = []
 v3d_xml_pack = []

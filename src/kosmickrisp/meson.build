@@ -10,9 +10,9 @@ subdir('libkk')
 subdir('vulkan')
 
 executable(
-    'kosmicomp',
-    files('kosmicomp.c'),
-    dependencies : [idep_nir, idep_vtn, idep_vulkan_runtime_headers, idep_vulkan_util_headers],
-    link_with: [libkk],
-    link_args: ['-Wl,-undefined,dynamic_lookup'],
+  'kosmicomp',
+  files('kosmicomp.c'),
+  dependencies : [idep_nir, idep_vtn, idep_vulkan_runtime_headers, idep_vulkan_util_headers],
+  link_with : [libkk],
+  link_args : ['-Wl,-undefined,dynamic_lookup'],
 )

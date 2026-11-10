@@ -29,7 +29,10 @@ libpowervr_pdsc = static_library(
 )
 
 if get_option('precomp-compiler') == 'system'
-  prog_pdsc_precomp = find_program('pdsc_precomp', native : true)
+  prog_pdsc_precomp = find_program(
+    'pdsc_precomp',
+    native : true,
+  )
 else
   prog_pdsc_precomp = executable(
     'pdsc_precomp',
@@ -74,6 +77,6 @@ libpowervr_pdsc_precomp = static_library(
   include_directories : [inc_imagination],
   c_args : [no_override_init_args],
   gnu_symbol_visibility : 'hidden',
-  dependencies: [idep_mesautil],
+  dependencies : [idep_mesautil],
   install : false,
 )

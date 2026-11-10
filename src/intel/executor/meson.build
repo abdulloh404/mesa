@@ -14,23 +14,23 @@ executor_includes = [
 
 executor_manual_h = custom_target(
   'executor_manual.h',
-  input: 'executor.1',
-  output: 'executor_manual.h',
-  command: [prog_python, files_xxd, '@INPUT@', '@OUTPUT@', '--name', 'executor_manual'],
+  input : 'executor.1',
+  output : 'executor_manual.h',
+  command : [prog_python, files_xxd, '@INPUT@', '@OUTPUT@', '--name', 'executor_manual'],
 )
 
 executor_hw_libs = []
-foreach v: ['90', '110', '120', '125', '200', '300', '350']
+foreach v : ['90', '110', '120', '125', '200', '300', '350']
   executor_hw_libs += static_library(
     'executor_hw_ver@0@'.format(v),
     ['executor_genx.c', gen_xml_pack],
-    include_directories: [executor_includes],
-    c_args: [
+    include_directories : [executor_includes],
+    c_args : [
       executor_flags,
       '-DGFX_VERx10=@0@'.format(v),
     ],
-    gnu_symbol_visibility: 'hidden',
-    dependencies: [
+    gnu_symbol_visibility : 'hidden',
+    dependencies : [
       dep_valgrind,
       idep_genxml,
       idep_intel_dev,
@@ -48,7 +48,7 @@ executor = executable(
     # TODO: Move slice.h into a proper common place.
     '../mda/slice.c',
   ],
-  dependencies: [
+  dependencies : [
     dep_libdrm,
     dep_lua,
     dep_valgrind,
@@ -59,9 +59,9 @@ executor = executable(
     idep_intel_perf,
     idep_libintel_common,
   ],
-  include_directories: [executor_includes],
-  link_with: [executor_hw_libs],
-  c_args: [executor_flags],
-  gnu_symbol_visibility: 'hidden',
-  install: true
+  include_directories : [executor_includes],
+  link_with : [executor_hw_libs],
+  c_args : [executor_flags],
+  gnu_symbol_visibility : 'hidden',
+  install : true,
 )

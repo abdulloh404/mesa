@@ -7,7 +7,7 @@
 
 with_vulkan_icd_dir = get_option('vulkan-icd-dir')
 if with_vulkan_icd_dir == ''
-    with_vulkan_icd_dir = join_paths(get_option('datadir'), 'vulkan/icd.d')
+  with_vulkan_icd_dir = join_paths(get_option('datadir'), 'vulkan/icd.d')
 endif
 
 #===============#
@@ -19,7 +19,7 @@ gfxstream_guest_args = cpp_msvc_compat_args + soong_compat_cpp_args + ['-D_FILE_
 non_linux_systems = ['darwin', 'fuchsia', 'windows']
 
 if host_machine.system() not in non_linux_systems and not with_platform_android and not with_gfxstream_emulated_android
-    gfxstream_guest_args += '-DLINUX_GUEST_BUILD'
+  gfxstream_guest_args += '-DLINUX_GUEST_BUILD'
 endif
 
 # Include the gfxstream private VkStructureType definitions
@@ -46,28 +46,28 @@ gfxstream_guest_args += '-DVK_GRAPHICS_VERSION_1_4'
 gfxstream_guest_args += '-DVK_COMPUTE_VERSION_1_4'
 
 if with_gfxstream_emulated_android
-    gfxstream_guest_args += '-DEND2END_TESTS'
+  gfxstream_guest_args += '-DEND2END_TESTS'
 endif
 
 if with_platform_android
-    gfxstream_guest_args += '-DGFXSTREAM_ENABLE_GUEST_GOLDFISH'
+  gfxstream_guest_args += '-DGFXSTREAM_ENABLE_GUEST_GOLDFISH'
 endif
 
 #====================================#
 #   Standard deps                    #
 #====================================#
 gfxstream_deps = [
-    dep_libdrm,
-    idep_mesautil,
-    idep_vulkan_wsi_headers,
-    idep_vulkan_lite_runtime,
-    idep_vulkan_util_headers,
-    idep_vulkan_wsi,
-    dep_valgrind,
+  dep_libdrm,
+  idep_mesautil,
+  idep_vulkan_wsi_headers,
+  idep_vulkan_lite_runtime,
+  idep_vulkan_util_headers,
+  idep_vulkan_wsi,
+  dep_valgrind,
 ]
 
 if with_perfetto
-    gfxstream_deps += dep_perfetto
+  gfxstream_deps += dep_perfetto
 endif
 
 #====================================#
@@ -82,25 +82,25 @@ dep_android_aemu_qemupipe = null_dep
 dep_android_aemu_ringbuffer = null_dep
 dep_android_aemu_rc_encoder = null_dep
 if with_platform_android or with_gfxstream_emulated_android
-    gfxstream_guest_args += '-DVK_USE_PLATFORM_ANDROID_KHR'
-    dep_android_base = dependency('android-base')
-    dep_android_arect = dependency('android-arect')
-    dep_android_aemu_base = dependency('android-aemu-base')
-    dep_android_aemu_gl_codec = dependency('android-aemu-gl-codec')
-    dep_android_aemu_qemupipe = dependency('android-aemu-qemupipe')
-    dep_android_aemu_ringbuffer = dependency('android-aemu-ringbuffer')
-    dep_android_aemu_rc_encoder = dependency('android-aemu-rc-encoder')
+  gfxstream_guest_args += '-DVK_USE_PLATFORM_ANDROID_KHR'
+  dep_android_base = dependency('android-base')
+  dep_android_arect = dependency('android-arect')
+  dep_android_aemu_base = dependency('android-aemu-base')
+  dep_android_aemu_gl_codec = dependency('android-aemu-gl-codec')
+  dep_android_aemu_qemupipe = dependency('android-aemu-qemupipe')
+  dep_android_aemu_ringbuffer = dependency('android-aemu-ringbuffer')
+  dep_android_aemu_rc_encoder = dependency('android-aemu-rc-encoder')
 
-    gfxstream_deps += dep_android
-    gfxstream_deps += [
-        dep_android_base,
-        dep_android_arect,
-        dep_android_aemu_base,
-        dep_android_aemu_gl_codec,
-        dep_android_aemu_ringbuffer,
-        dep_android_aemu_rc_encoder,
-        dep_android_aemu_qemupipe,
-    ]
+  gfxstream_deps += dep_android
+  gfxstream_deps += [
+    dep_android_base,
+    dep_android_arect,
+    dep_android_aemu_base,
+    dep_android_aemu_gl_codec,
+    dep_android_aemu_ringbuffer,
+    dep_android_aemu_rc_encoder,
+    dep_android_aemu_qemupipe,
+  ]
 endif
 
 #===============#
@@ -118,7 +118,7 @@ subdir('GoldfishAddressSpace')
 subdir('connection-manager')
 
 if with_platform_android or with_gfxstream_emulated_android
-    subdir('android')
+  subdir('android')
 endif
 
 subdir('vulkan_enc')

@@ -15,6 +15,6 @@ libpoly_nir = static_library(
   include_directories : [inc_poly],
   c_args : [no_override_init_args, '-Wno-c2x-extensions'],
   gnu_symbol_visibility : 'hidden',
-  dependencies: [idep_nir, idep_mesautil, idep_libpoly],
+  dependencies : [idep_nir, idep_mesautil, idep_libpoly],
   build_by_default : false,
 )

@@ -22,7 +22,7 @@ shared_library(
   dependencies : [deps_gbm_dri, dep_dl, dep_gbm, dep_libdrm, idep_mesautil, idep_xmlconfig],
   gnu_symbol_visibility : 'hidden',
   install : true,
-  install_dir: join_paths(get_option('libdir'), 'gbm'),
+  install_dir : join_paths(get_option('libdir'), 'gbm'),
   name_prefix : '',
 )
 

@@ -10,8 +10,7 @@ _libmesaclc_c_args = []
 _libmesaclc_cpp_args = ['-DLLVM_LIB_DIR="@0@"'.format(llvm_libdir)]
 _libmesaclc_sources = []
 
-if not _shared_llvm or \
-    get_option('mesa-clc-bundle-headers') == 'enabled'
+if not _shared_llvm or get_option('mesa-clc-bundle-headers') == 'enabled'
   # LLVM 16 moved clang header path from using full version to only major version
   if dep_llvm.version().version_compare('< 16')
     # Prior to LLVM 16, this path used a full version
@@ -43,14 +42,20 @@ endif
 if dep_clc.found()
   files_libmesaclc += 'nir_load_libclc.c'
 
-  _basedir = dep_clc.get_variable(pkgconfig : 'libexecdir')
+  _basedir = dep_clc.get_variable(
+    pkgconfig : 'libexecdir',
+  )
 
   _static_libclc = get_option('static-libclc')
   if _static_libclc.length() > 0
     if _static_libclc.contains('all')
       _static_libclc = ['spirv', 'spirv64']
     endif
-    prog_zstd = find_program('zstd', required : false, native : true)
+    prog_zstd = find_program(
+      'zstd',
+      required : false,
+      native : true,
+    )
     _zstd_static_libclc = dep_zstd.found() and prog_zstd.found()
     if _zstd_static_libclc
       _libmesaclc_c_args += '-DHAVE_STATIC_LIBCLC_ZSTD'
@@ -70,8 +75,13 @@ if dep_clc.found()
       files_libmesaclc += custom_target(
         '@0@.h'.format(f),
         command : [
-          prog_python, files_xxd, '-b', '@INPUT@', '@OUTPUT@',
-          '-n', 'libclc_@0@_mesa3d_spv'.format(s),
+          prog_python,
+          files_xxd,
+          '-b',
+          '@INPUT@',
+          '@OUTPUT@',
+          '-n',
+          'libclc_@0@_mesa3d_spv'.format(s),
         ],
         input : [_libclc_file],
         output : '@0@.h'.format(f),
@@ -105,12 +115,20 @@ endif
 _libmesaclc = static_library(
   'libmesaclc',
   files_libmesaclc,
-  sources: _libmesaclc_sources,
+  sources : _libmesaclc_sources,
   include_directories : [inc_include, inc_src, inc_spirv],
   c_args : _libmesaclc_c_args,
   cpp_args : [_libmesaclc_cpp_args, _libmesaclc_c_args],
-  dependencies: [idep_nir, dep_clang, dep_llvm, dep_llvmspirvlib,
-                 idep_mesautil, dep_spirv_tools, idep_vtn, dep_version]
+  dependencies : [
+    idep_nir,
+    dep_clang,
+    dep_llvm,
+    dep_llvmspirvlib,
+    idep_mesautil,
+    dep_spirv_tools,
+    idep_vtn,
+    dep_version,
+  ],
 )
 
 _idep_mesaclc_link_args = []
@@ -124,8 +142,7 @@ idep_mesaclc = declare_dependency(
   link_args : _idep_mesaclc_link_args,
 )
 
-if get_option('mesa-clc') != 'system' and (with_driver_using_cl or \
-                                           get_option('install-mesa-clc'))
+if get_option('mesa-clc') != 'system' and (with_driver_using_cl or get_option('install-mesa-clc'))
   prog_mesa_clc = executable(
     'mesa_clc',
     ['mesa_clc.c'],
