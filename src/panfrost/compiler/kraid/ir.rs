@@ -24,6 +24,7 @@ use mesa_util::enum_as_u8::*;
 use mesa_util_proc::EnumAsU8;
 
 use std::fmt;
+use std::hash::Hash;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::{Deref, DerefMut, Range};
 
@@ -163,10 +164,20 @@ pub struct FAURef {
 
 impl PartialEq for FAURef {
     fn eq(&self, other: &FAURef) -> bool {
-        // special is intentionally missing
+        // special and imm32 are intentionally missing
         self.page.eq(&other.page)
             && self.idx.eq(&other.idx)
             && self.load64.eq(&other.load64)
+    }
+}
+
+impl Eq for FAURef {}
+
+impl Hash for FAURef {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.page.hash(state);
+        self.idx.hash(state);
+        self.load64.hash(state);
     }
 }
 

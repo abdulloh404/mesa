@@ -253,7 +253,7 @@ impl LocalNextUseIter {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RematValue {
     Imm32(u32, Swizzle),
     FAU(FAURef, Swizzle),

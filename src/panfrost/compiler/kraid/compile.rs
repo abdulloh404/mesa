@@ -299,7 +299,6 @@ pub extern "C" fn kraid_compile_nir(
     let mut s = Shader::from_nir(model.as_ref(), nir, stage);
     s.run_pass("after translation from NIR", |_| {});
 
-    pass!(s.remat_constants());
     pass!(s.widen_alu_ops());
     pass!(s.legalize_src_swizzles());
 
@@ -321,6 +320,8 @@ pub extern "C" fn kraid_compile_nir(
     pass!(s.opt_exec_units());
     pass!(s.legalize_early());
     pass!(s.schedule_for_pressure());
+    pass!(s.opt_cse_const());
+    pass!(s.opt_dce());
     pass!(s.legalize_late());
     // Shader::assign_registers() uses pass!() internally
     s.assign_registers();
