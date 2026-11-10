@@ -587,8 +587,11 @@ static bool
 nir_schedule_regs_freed_def_cb(nir_def *def, void *in_state)
 {
    nir_schedule_regs_freed_state *state = in_state;
+   struct set *remaining_uses =
+      nir_schedule_scoreboard_get_reg(state->scoreboard, def);
 
-   state->regs_freed -= nir_schedule_def_pressure(state->scoreboard, def);
+   if (remaining_uses->entries > 1)
+      state->regs_freed -= nir_schedule_def_pressure(state->scoreboard, def);
 
    return true;
 }
