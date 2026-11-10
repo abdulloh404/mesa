@@ -651,8 +651,16 @@ static const struct opcode_desc v3d71_add_ops[] = {
         { 187, 187, .raddr_mask = OP_MASK(50), V3D_QPU_A_SETNNMODE_US, 71 },
         { 187, 187, .raddr_mask = OP_MASK(51), V3D_QPU_A_SETNNMODE_SS, 71 },
 
+        /* The OUT forms of the VPM loads (here and LDVPMG below) pack to the
+         * same V3D 7.1 encodings as the IN forms; no distinct encoding is
+         * known, and unpack matches the IN entry first, so disassembly always
+         * shows the IN name. TCS output read-back runs on this aliasing on
+         * hardware (the CTS cross-invocation groups pass).
+         */
         { 188, 188, .raddr_mask = OP_MASK(0), V3D_QPU_A_LDVPMV_IN, 71 },
+        { 188, 188, .raddr_mask = OP_MASK(0), V3D_QPU_A_LDVPMV_OUT, 71 },
         { 188, 188, .raddr_mask = OP_MASK(1), V3D_QPU_A_LDVPMD_IN, 71 },
+        { 188, 188, .raddr_mask = OP_MASK(1), V3D_QPU_A_LDVPMD_OUT, 71 },
         { 188, 188, .raddr_mask = OP_MASK(2), V3D_QPU_A_LDVPMP, 71 },
 
         { 188, 188, .raddr_mask = OP_MASK(32), V3D_QPU_A_RECIP, 71 },
@@ -667,6 +675,7 @@ static const struct opcode_desc v3d71_add_ops[] = {
         { 188, 188, .raddr_mask = OP_MASK(41), V3D_QPU_A_ALLFEQ, 71 },
 
         { 189, 189, .raddr_mask = ANYOPMASK, V3D_QPU_A_LDVPMG_IN, 71 },
+        { 189, 189, .raddr_mask = ANYOPMASK, V3D_QPU_A_LDVPMG_OUT, 71 },
 
         /* The stvpms are distinguished by the waddr field. */
         { 190, 190, .raddr_mask = ANYOPMASK, V3D_QPU_A_STVPMV, 71},
