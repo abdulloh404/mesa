@@ -130,6 +130,9 @@ struct tu_render_pass_attachment
    bool cond_load_allowed;
    bool cond_store_allowed;
 
+   VkImageAspectFlags assume_input_attachment_feedback;
+   bool load_via_unresolve;
+
    int32_t gmem_offset_stencil[TU_GMEM_LAYOUT_COUNT];
 
    /* The subpass id in which the attachment will be used first/last. */
