@@ -8420,10 +8420,8 @@ tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 }
 
 static uint32_t
-fs_params_offset(struct tu_cmd_buffer *cmd)
+fs_params_offset(const struct tu_program_descriptor_linkage *link)
 {
-   const struct tu_program_descriptor_linkage *link =
-      &cmd->state.program.link[MESA_SHADER_FRAGMENT];
    const struct ir3_const_state *const_state = &link->const_state;
 
    if (const_state->num_driver_params <= IR3_DP_FS_DYNAMIC)
@@ -8439,10 +8437,8 @@ fs_params_offset(struct tu_cmd_buffer *cmd)
 }
 
 static uint32_t
-fs_params_size(struct tu_cmd_buffer *cmd)
+fs_params_size(const struct tu_program_descriptor_linkage *link)
 {
-   const struct tu_program_descriptor_linkage *link =
-      &cmd->state.program.link[MESA_SHADER_FRAGMENT];
    const struct ir3_const_state *const_state = &link->const_state;
 
    return DIV_ROUND_UP(const_state->num_driver_params - IR3_DP_FS_DYNAMIC, 4);
@@ -8565,19 +8561,16 @@ tu_emit_fdm_params(struct tu_cmd_buffer *cmd,
    }
 }
 
-static void
-tu6_emit_fs_params(struct tu_cmd_buffer *cmd)
+static struct tu_draw_state
+tu6_emit_fs_params(struct tu_cmd_buffer *cmd, struct tu_shader *fs,
+                   const struct tu_program_descriptor_linkage *link)
 {
-   uint32_t offset = fs_params_offset(cmd);
+   uint32_t offset = fs_params_offset(link);
 
-   if (offset == 0) {
-      cmd->state.fs_params = (struct tu_draw_state) {};
-      return;
-   }
+   if (offset == 0)
+      return {};
 
-   struct tu_shader *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
-
-   unsigned num_units = fs_params_size(cmd);
+   unsigned num_units = fs_params_size(link);
 
    if (fs->fs.has_fdm)
       tu_cs_set_writeable(&cmd->sub_cs, true);
@@ -8587,7 +8580,7 @@ tu6_emit_fs_params(struct tu_cmd_buffer *cmd)
    if (result != VK_SUCCESS) {
       tu_cs_set_writeable(&cmd->sub_cs, false);
       vk_command_buffer_set_error(&cmd->vk, result);
-      return;
+      return {};
    }
 
    tu_cs_emit_pkt7(&cs, CP_LOAD_STATE6_FRAG, 3 + 4 * num_units);
@@ -8601,22 +8594,19 @@ tu6_emit_fs_params(struct tu_cmd_buffer *cmd)
 
    tu_emit_fdm_params(cmd, &cs, fs, num_units);
 
-   cmd->state.fs_params = tu_cs_end_draw_state(&cmd->sub_cs, &cs);
+   struct tu_draw_state result_state = tu_cs_end_draw_state(&cmd->sub_cs, &cs);
 
    if (fs->fs.has_fdm)
       tu_cs_set_writeable(&cmd->sub_cs, false);
+   return result_state;
 }
 
-static void
-tu7_emit_fs_params(struct tu_cmd_buffer *cmd)
+static struct tu_draw_state
+tu7_emit_fs_params(struct tu_cmd_buffer *cmd, struct tu_shader *fs)
 {
-   struct tu_shader *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
-
    int ubo_offset = fs->const_state.fdm_ubo.idx;
-   if (ubo_offset < 0) {
-      cmd->state.fs_params = (struct tu_draw_state) {};
-      return;
-   }
+   if (ubo_offset < 0)
+      return {};
 
    unsigned num_units = DIV_ROUND_UP(fs->const_state.fdm_ubo.size, 4);
 
@@ -8629,7 +8619,7 @@ tu7_emit_fs_params(struct tu_cmd_buffer *cmd)
    if (result != VK_SUCCESS) {
       tu_cs_set_writeable(&cmd->sub_cs, false);
       vk_command_buffer_set_error(&cmd->vk, result);
-      return;
+      return {};
    }
 
    tu_emit_fdm_params(cmd, &cs, fs, num_units);
@@ -8642,7 +8632,7 @@ tu7_emit_fs_params(struct tu_cmd_buffer *cmd)
    result = tu_cs_begin_sub_stream(&cmd->sub_cs, 6, &cs);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd->vk, result);
-      return;
+      return {};
    }
 
    tu_cs_emit_pkt7(&cs, CP_LOAD_STATE6_FRAG, 5);
@@ -8658,16 +8648,23 @@ tu7_emit_fs_params(struct tu_cmd_buffer *cmd)
                  fdm_ubo.iova |
                  static_cast<uint64_t>(A6XX_UBO_1_SIZE(num_units)) << 32);
 
-   cmd->state.fs_params = tu_cs_end_draw_state(&cmd->sub_cs, &cs);
+   return tu_cs_end_draw_state(&cmd->sub_cs, &cs);
+}
+
+struct tu_draw_state
+tu_emit_fs_params(struct tu_cmd_buffer *cmd, struct tu_shader *fs,
+                  const struct tu_program_descriptor_linkage *link)
+{
+   if (cmd->device->compiler->info->props.load_shader_consts_via_preamble)
+      return tu7_emit_fs_params(cmd, fs);
+   return tu6_emit_fs_params(cmd, fs, link);
 }
 
 static void
 tu_emit_fs_params(struct tu_cmd_buffer *cmd)
 {
-   if (cmd->device->compiler->info->props.load_shader_consts_via_preamble)
-      tu7_emit_fs_params(cmd);
-   else
-      tu6_emit_fs_params(cmd);
+   cmd->state.fs_params = tu_emit_fs_params(cmd, cmd->state.shaders[MESA_SHADER_FRAGMENT],
+      &cmd->state.program.link[MESA_SHADER_FRAGMENT]);
 }
 
 template<chip CHIP>

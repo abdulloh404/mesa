@@ -884,6 +884,10 @@ tu_draw_initiator_from_state(VkPrimitiveTopology topology, unsigned patch_contro
 uint32_t
 tu_vs_params_offset(const struct tu_program_descriptor_linkage *link);
 
+struct tu_draw_state
+tu_emit_fs_params(struct tu_cmd_buffer *cmd, struct tu_shader *fs,
+                  const struct tu_program_descriptor_linkage *link);
+
 uint32_t
 tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel);
 
