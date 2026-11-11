@@ -775,6 +775,55 @@ nir_schedule_choose_instruction_csp(nir_schedule_scoreboard *scoreboard)
    return chosen;
 }
 
+/* Classes of CSR candidates, in order of preference. */
+enum nir_schedule_csr_class {
+   /* Frees registers. */
+   NIR_SCHEDULE_CSR_FREES,
+
+   /* Continues consuming a value that some other instruction already started
+    * consuming, so that it can eventually be freed (see the partial path
+    * discussion at the top of the file).
+    */
+   NIR_SCHEDULE_CSR_PARTIAL,
+
+   /* Contra the paper, prefer a leader with no effect on used regs over one
+    * that increases pressure.  This may open up new opportunities, as
+    * otherwise a single-operand instr consuming a value will tend to block
+    * finding freeing that value.  This had a massive effect on reducing
+    * spilling on V3D.
+    */
+   NIR_SCHEDULE_CSR_NOOP,
+
+   /* Increases register pressure. */
+   NIR_SCHEDULE_CSR_GROWS,
+};
+
+typedef struct {
+   nir_schedule_node *n;
+   enum nir_schedule_csr_class cls;
+   int regs_freed;
+   bool ready;
+} nir_schedule_csr_candidate;
+
+/**
+ * Returns whether a is a better CSR candidate than b.
+ *
+ * Candidates are ranked by class first, and then by max_delay.  For
+ * candidates that free registers or increase pressure, those that can execute
+ * without stalls are preferred before looking at max_delay.
+ */
+static bool
+nir_schedule_csr_better(const nir_schedule_csr_candidate *a,
+                        const nir_schedule_csr_candidate *b)
+{
+   if (a->cls != b->cls)
+      return a->cls < b->cls;
+   if ((a->cls == NIR_SCHEDULE_CSR_FREES || a->cls == NIR_SCHEDULE_CSR_GROWS) &&
+       a->ready != b->ready)
+      return a->ready;
+   return a->n->max_delay > b->n->max_delay;
+}
+
 /**
  * Chooses an instruction to schedule using the Goodman/Hsu (1988) CSR (Code
  * Scheduling for Register pressure) heuristic.
@@ -784,134 +833,69 @@ nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
 {
    if (scoreboard->stats)
       scoreboard->stats->csr_count++;
-   nir_schedule_node *chosen = NULL;
+   nir_schedule_csr_candidate best = { .n = NULL };
 
-   /* Find a ready inst with regs freed and pick the one with max cost. */
    list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
-      if (n->ready_time > scoreboard->time)
+      nir_schedule_csr_candidate c = {
+         .n = n,
+         .regs_freed = nir_schedule_regs_freed(scoreboard, n),
+         .ready = n->ready_time <= scoreboard->time,
+      };
+
+      if (c.regs_freed <= 0 && n->original_index > scoreboard->search_limit)
          continue;
 
-      int regs_freed = nir_schedule_regs_freed(scoreboard, n);
+      if (c.regs_freed > 0)
+         c.cls = NIR_SCHEDULE_CSR_FREES;
+      else if (n->partially_evaluated_path)
+         c.cls = NIR_SCHEDULE_CSR_PARTIAL;
+      else if (c.regs_freed == 0)
+         c.cls = NIR_SCHEDULE_CSR_NOOP;
+      else
+         c.cls = NIR_SCHEDULE_CSR_GROWS;
 
-      if (regs_freed > 0 && (!chosen || chosen->max_delay < n->max_delay)) {
-         chosen = n;
-      }
-   }
-   if (chosen) {
-      if (scoreboard->stats)
-         scoreboard->stats->csr_strategy.ready_reg_freed++;
-      if (debug) {
-         fprintf(stderr, "chose (freed+ready):    ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
-      }
-
-      return chosen;
+      if (!best.n || nir_schedule_csr_better(&c, &best))
+         best = c;
    }
 
-   /* Find a leader with regs freed and pick the one with max cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
-      if (scoreboard->time >= n->ready_time)
-         continue;
-
-      int regs_freed = nir_schedule_regs_freed(scoreboard, n);
-
-      if (regs_freed > 0 && (!chosen || chosen->max_delay < n->max_delay)) {
-         chosen = n;
-      }
-   }
-   if (chosen) {
-      if (scoreboard->stats)
-         scoreboard->stats->csr_strategy.leader_reg_freed++;
-      if (debug) {
-         fprintf(stderr, "chose (regs freed):     ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
-      }
-
-      return chosen;
-   }
-
-   /* Find a partially evaluated path and try to finish it off */
-   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
-                                 dag.link, scoreboard->search_limit) {
-      if (n->partially_evaluated_path &&
-          (!chosen || chosen->max_delay < n->max_delay)) {
-         chosen = n;
-      }
-   }
-   if (chosen) {
-      if (scoreboard->stats)
+   if (scoreboard->stats) {
+      switch (best.cls) {
+      case NIR_SCHEDULE_CSR_FREES:
+         if (best.ready)
+            scoreboard->stats->csr_strategy.ready_reg_freed++;
+         else
+            scoreboard->stats->csr_strategy.leader_reg_freed++;
+         break;
+      case NIR_SCHEDULE_CSR_PARTIAL:
          scoreboard->stats->csr_strategy.partial_path++;
-      if (debug) {
-         fprintf(stderr, "chose (partial path):   ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
-      }
-
-      return chosen;
-   }
-
-   /* Contra the paper, pick a leader with no effect on used regs.  This may
-    * open up new opportunities, as otherwise a single-operand instr consuming
-    * a value will tend to block finding freeing that value.  This had a
-    * massive effect on reducing spilling on V3D.
-    */
-   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
-                                 dag.link, scoreboard->search_limit) {
-      if (nir_schedule_regs_freed(scoreboard, n) != 0)
-         continue;
-
-      if (!chosen || chosen->max_delay < n->max_delay)
-         chosen = n;
-   }
-   if (chosen) {
-      if (scoreboard->stats)
+         break;
+      case NIR_SCHEDULE_CSR_NOOP:
          scoreboard->stats->csr_strategy.stall++;
-      if (debug) {
-         fprintf(stderr, "chose (regs no-op):     ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
+         break;
+      case NIR_SCHEDULE_CSR_GROWS:
+         if (best.ready)
+            scoreboard->stats->csr_strategy.anything_in_ready++;
+         else
+            scoreboard->stats->csr_strategy.anything_in_leader++;
+         break;
       }
-
-      return chosen;
    }
 
-   /* Pick the max delay of the remaining ready set. */
-   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
-                                 dag.link, scoreboard->search_limit) {
-      if (n->ready_time > scoreboard->time)
-         continue;
-      if (!chosen || chosen->max_delay < n->max_delay)
-         chosen = n;
-   }
-   if (chosen) {
-      if (scoreboard->stats)
-         scoreboard->stats->csr_strategy.anything_in_ready++;
-      if (debug) {
-         fprintf(stderr, "chose (ready max delay):   ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
-      }
-      return chosen;
-   }
-
-   /* Pick the max delay of the remaining leaders. */
-   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
-                                 dag.link, scoreboard->search_limit) {
-      if (!chosen || chosen->max_delay < n->max_delay)
-         chosen = n;
-   }
-
-   if (scoreboard->stats)
-      scoreboard->stats->csr_strategy.anything_in_leader++;
    if (debug) {
-      fprintf(stderr, "chose (max delay):         ");
-      nir_print_instr(chosen->instr, stderr);
+      static const char *const class_names[] = {
+         [NIR_SCHEDULE_CSR_FREES] = "freed",
+         [NIR_SCHEDULE_CSR_PARTIAL] = "partial path",
+         [NIR_SCHEDULE_CSR_NOOP] = "regs no-op",
+         [NIR_SCHEDULE_CSR_GROWS] = "regs grow",
+      };
+      fprintf(stderr, "chose (%s, freed %d%s): ",
+              class_names[best.cls], best.regs_freed,
+              best.ready ? ", ready" : "");
+      nir_print_instr(best.n->instr, stderr);
       fprintf(stderr, "\n");
    }
 
-   return chosen;
+   return best.n;
 }
 
 static void
