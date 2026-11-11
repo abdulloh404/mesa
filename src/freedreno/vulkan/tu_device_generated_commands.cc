@@ -117,6 +117,117 @@ tu_GetGeneratedCommandsMemoryRequirementsEXT(VkDevice _device,
    };
 }
 
+static void
+tu_ies_release_pipeline(struct tu_device *device, struct tu_indirect_execution_set *set, unsigned index)
+{
+   struct tu_pipeline *pipeline = set->pipelines[index];
+   if (!pipeline)
+      return;
+
+   for (unsigned i = 0; i < ARRAY_SIZE(pipeline->shaders); i++) {
+      if (pipeline->shaders[i])
+         vk_pipeline_cache_object_unref(&device->vk, &pipeline->shaders[i]->base);
+   }
+
+   if (pipeline->bo.bo)
+      tu_bo_finish(device, pipeline->bo.bo);
+
+   set->pipelines[index] = NULL;
+}
+
+static void
+tu_ies_set_pipeline(struct tu_device *device, struct tu_indirect_execution_set *set, unsigned index,
+                    VkPipeline _pipeline)
+{
+   VK_FROM_HANDLE(tu_pipeline, pipeline, _pipeline);
+
+   assert(index < set->capacity);
+   tu_ies_release_pipeline(device, set, index);
+
+   struct tu_pipeline *copy = &set->storage[index];
+   *copy = *pipeline;
+
+   /* Not owned by the copy. */
+   copy->base = {};
+   copy->cs = {};
+   copy->executables_mem_ctx = NULL;
+   copy->executables = {};
+
+   for (unsigned i = 0; i < ARRAY_SIZE(copy->shaders); i++) {
+      if (copy->shaders[i])
+         vk_pipeline_cache_object_ref(&copy->shaders[i]->base);
+   }
+   if (copy->bo.bo)
+      tu_bo_get_ref(copy->bo.bo);
+
+   set->pipelines[index] = copy;
+   set->pipeline_count = MAX2(set->pipeline_count, index + 1);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+tu_CreateIndirectExecutionSetEXT(VkDevice _device,
+                                 const VkIndirectExecutionSetCreateInfoEXT *info,
+                                 const VkAllocationCallbacks *alloc,
+                                 VkIndirectExecutionSetEXT *out)
+{
+   VK_FROM_HANDLE(tu_device, device, _device);
+
+   if (info->type != VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT)
+      return vk_error(device, VK_ERROR_FEATURE_NOT_PRESENT);
+
+   const VkIndirectExecutionSetPipelineInfoEXT *pipeline_info = info->info.pPipelineInfo;
+   VK_MULTIALLOC(ma);
+   VK_MULTIALLOC_DECL_SIZE(&ma, struct tu_indirect_execution_set, set,
+                           sizeof(struct tu_indirect_execution_set) +
+                           pipeline_info->maxPipelineCount * sizeof(struct tu_pipeline *));
+   VK_MULTIALLOC_DECL(&ma, struct tu_pipeline, storage, pipeline_info->maxPipelineCount);
+   if (!vk_object_multizalloc(&device->vk, &ma, alloc, VK_OBJECT_TYPE_INDIRECT_EXECUTION_SET_EXT))
+      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   set->capacity = pipeline_info->maxPipelineCount;
+   set->storage = storage;
+   tu_ies_set_pipeline(device, set, 0, pipeline_info->initialPipeline);
+
+   *out = tu_indirect_execution_set_to_handle(set);
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL
+tu_DestroyIndirectExecutionSetEXT(VkDevice _device, VkIndirectExecutionSetEXT _set, const VkAllocationCallbacks *alloc)
+{
+   VK_FROM_HANDLE(tu_device, device, _device);
+   VK_FROM_HANDLE(tu_indirect_execution_set, set, _set);
+
+   if (!set)
+      return;
+
+   for (unsigned i = 0; i < set->pipeline_count; i++)
+      tu_ies_release_pipeline(device, set, i);
+   vk_object_free(&device->vk, alloc, set);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+tu_UpdateIndirectExecutionSetPipelineEXT(VkDevice _device,
+                                         VkIndirectExecutionSetEXT _set,
+                                         uint32_t count,
+                                         const VkWriteIndirectExecutionSetPipelineEXT *writes)
+{
+   VK_FROM_HANDLE(tu_device, device, _device);
+   VK_FROM_HANDLE(tu_indirect_execution_set, set, _set);
+
+   for (unsigned i = 0; i < count; i++)
+      tu_ies_set_pipeline(device, set, writes[i].index, writes[i].pipeline);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+tu_UpdateIndirectExecutionSetShaderEXT(VkDevice device,
+                                       VkIndirectExecutionSetEXT set,
+                                       uint32_t count,
+                                       const VkWriteIndirectExecutionSetShaderEXT *writes)
+{
+   UNREACHABLE("Indirect shader binding is not supported");
+}
+
 struct tu_dgc_shader_state {
    const struct tu_program_state *program;
    struct tu_shader *const *shaders;

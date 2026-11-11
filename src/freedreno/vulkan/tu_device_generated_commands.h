@@ -157,6 +157,24 @@ VK_DEFINE_NONDISP_HANDLE_CASTS(tu_indirect_command_layout,
                                VkIndirectCommandsLayoutEXT,
                                VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_EXT)
 
+struct tu_indirect_execution_set {
+   struct vk_object_base base;
+   uint32_t capacity;
+   uint32_t pipeline_count;
+   /* The application may destroy a pipeline while it is still in the set, so
+    * keep a copy of each one (struct tu_pipeline only) holding references to
+    * its shaders and BO.
+    */
+   struct tu_pipeline *storage;
+   /* Points into storage, NULL for unset entries. */
+   struct tu_pipeline *pipelines[];
+};
+
+VK_DEFINE_NONDISP_HANDLE_CASTS(tu_indirect_execution_set,
+                               base,
+                               VkIndirectExecutionSetEXT,
+                               VK_OBJECT_TYPE_INDIRECT_EXECUTION_SET_EXT)
+
 struct tu_dgc_template {
    struct tu_cs cs;
    uint64_t iova;
