@@ -525,8 +525,11 @@ gamma_open_file_cb(void *userdata, const char *const *filelist, int filter)
             break;
          }
       }
-      if (!already_opened)
-         app->open_files.push_back(gamma_create_file_view(app, filelist[i]));
+      if (!already_opened) {
+         std::unique_ptr<gamma_file_view> view = gamma_create_file_view(app, filelist[i]);
+         if (view)
+            app->open_files.push_back(std::move(view));
+      }
    }
 }
 
