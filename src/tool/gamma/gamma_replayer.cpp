@@ -793,6 +793,8 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
 
                gamma_check_vk_result(vkResetCommandPool(replayer->device, replayer->command_pool, 0));
                gamma_check_vk_result(vkBeginCommandBuffer(replayer->command_buffer, &begin_info));
+
+               num_builds_pending = 0;
             }
          }
          if (!blas)
