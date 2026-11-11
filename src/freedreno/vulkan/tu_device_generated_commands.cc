@@ -107,7 +107,7 @@ tu_GetGeneratedCommandsMemoryRequirementsEXT(VkDevice _device,
    VK_FROM_HANDLE(tu_indirect_command_layout, commands, info->indirectCommandsLayout);
 
    uint32_t strides[TU_DGC_MAX_BUFFERS];
-   tu_dgc_get_buffer_strides(&commands->vk, strides);
+   tu_dgc_get_buffer_strides(device->physical_device->info, &commands->vk, strides);
    tu_dgc_get_preprocess_layout(info->maxSequenceCount, strides, &layout);
 
    requirements->memoryRequirements = VkMemoryRequirements {
@@ -244,6 +244,18 @@ tu_dgc_prepare_graphics_state(struct tu_cmd_buffer *cmd, const struct tu_dgc_sha
       state->draw_initiator &= ~CP_DRAW_INDX_OFFSET_0_INDEX_SIZE__MASK;
 
    state->vs_params = tu_vs_params_offset(cmd);
+
+   /* Split draws need draw_id_offset from the driver params UBO. */
+   const struct ir3_const_state *ir_state = shaders->shaders[MESA_SHADER_VERTEX]->variant->const_state;
+   if (tu_dgc_splits_draws(cmd->device->physical_device->info, layout) && state->vs_params &&
+       cmd->device->compiler->options.lower_draw_id && ir_state->driver_params_ubo.idx >= 0 &&
+       ir_state->driver_params_ubo.size) {
+      assert(cmd->device->physical_device->info->props.load_shader_consts_via_preamble);
+      state->vs_params_ubo_control = CP_LOAD_STATE6_0_DST_OFF(ir_state->driver_params_ubo.idx) |
+         CP_LOAD_STATE6_0_STATE_TYPE(ST6_UBO) | CP_LOAD_STATE6_0_STATE_SRC(SS6_DIRECT) |
+         CP_LOAD_STATE6_0_STATE_BLOCK(SB6_VS_SHADER) | CP_LOAD_STATE6_0_NUM_UNIT(1);
+      state->vs_params_ubo_size = A6XX_UBO_1_SIZE(DIV_ROUND_UP(ir_state->driver_params_ubo.size, 4));
+   }
 }
 
 static void
@@ -414,6 +426,7 @@ tu_dgc_dispatch_preprocess(struct tu_cmd_buffer *cmd,
       .src_indirect_addr = info->indirectAddress,
       .sequences_per_ib = memory->sequences_per_ib,
       .max_sequence_count = info->maxSequenceCount,
+      .max_draw_count = info->maxDrawCount,
    };
 
    struct tu_cs *cs = cmd->state.pass ? &cmd->draw_cs : &cmd->cs;
@@ -473,7 +486,7 @@ tu_dgc_preprocess(struct tu_cmd_buffer *cmd, struct tu_cmd_buffer *state, const 
 
    struct tu_dgc_preprocess_layout memory;
    uint32_t strides[TU_DGC_MAX_BUFFERS];
-   tu_dgc_get_buffer_strides(&layout->vk, strides);
+   tu_dgc_get_buffer_strides(cmd->device->physical_device->info, &layout->vk, strides);
    tu_dgc_get_preprocess_layout(info->maxSequenceCount, strides, &memory);
 
    struct tu_dgc_preprocess_data preprocess = {};

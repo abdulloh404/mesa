@@ -1230,7 +1230,7 @@ tu_get_properties(struct tu_physical_device *pdevice,
    props->supportedIndirectCommandsShaderStagesPipelineBinding = 0;
    props->supportedIndirectCommandsShaderStagesShaderBinding = 0;
    props->deviceGeneratedCommandsTransformFeedback = true;
-   props->deviceGeneratedCommandsMultiDrawIndirectCount = false;
+   props->deviceGeneratedCommandsMultiDrawIndirectCount = true;
 
    props->maxMemoryAllocationCount = UINT32_MAX;
    props->maxSamplerAllocationCount = 64 * 1024;

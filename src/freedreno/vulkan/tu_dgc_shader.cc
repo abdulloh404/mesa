@@ -113,11 +113,11 @@ template <chip CHIP> class tu_dgc_shader_builder {
    void pad_main()
    {
       /* The largest sequence with the NOP header. Graphics: the CONST and VB
-       * draw states, PC_RESTART_INDEX and an indexed CP_DRAW_INDIRECT_MULTI.
-       * Compute: the constants IB with its NOP, CP_LOAD_STATE6 of the driver
-       * params UBO, SP_CS_NDRANGE_0/7 and CP_EXEC_CS_INDIRECT.
+       * draw states, PC_RESTART_INDEX and an indexed CP_DRAW_INDIRECT_MULTI
+       * with a count. Compute: the constants IB with its NOP, CP_LOAD_STATE6
+       * of the driver params UBO, SP_CS_NDRANGE_0/7 and CP_EXEC_CS_INDIRECT.
        */
-      static_assert(4 + 4 + 2 + 10 + 1 <= TU_DGC_MAIN_DWORDS);
+      static_assert(4 + 4 + 2 + 12 + 1 <= TU_DGC_MAIN_DWORDS);
       static_assert(5 + 6 + 2 * 2 + 5 + 1 <= TU_DGC_MAIN_DWORDS);
 
       nir_def *used = nir_load_var(&b, output_offsets[TU_DGC_MAIN]);
@@ -127,7 +127,7 @@ template <chip CHIP> class tu_dgc_shader_builder {
 
    unsigned slot_dwords(tu_dgc_buffer buffer)
    {
-      return tu_dgc_buffer_stride(layout, buffer);
+      return tu_dgc_buffer_stride(device->physical_device->info, layout, buffer);
    }
 
    nir_def *imm(uint32_t value)
@@ -546,6 +546,103 @@ template <chip CHIP> class tu_dgc_shader_builder {
       return nir_bcsel(&b, is_uint16, imm(UINT16_MAX), uint32_or_uint8);
    }
 
+   /* The draws already have the layout CP_DRAW_INDIRECT_MULTI expects, so let
+    * the CP read them and the count straight from the input stream.
+    */
+   void emit_draw_count_params()
+   {
+      nir_def *token = load_global(sequence_src_addr, layout->draw_src_offset_B,
+                                   dword_sizeof(VkDrawIndirectCountIndirectCommandEXT));
+
+      emit_dwords(TU_DGC_MAIN, { nir_channel(&b, token, 0), nir_channel(&b, token, 1) });
+      emit_address(TU_DGC_MAIN, draw_count_address());
+      emit_dwords(TU_DGC_MAIN, nir_channel(&b, token,
+         offsetof(VkDrawIndirectCountIndirectCommandEXT, stride) / sizeof(uint32_t)));
+   }
+
+   nir_def *draw_count_address()
+   {
+      return nir_iadd_imm(&b, sequence_src_addr,
+         layout->draw_src_offset_B + offsetof(VkDrawIndirectCountIndirectCommandEXT, commandCount));
+   }
+
+   /* On A8XX gl_DrawID is the draw ID of the packet plus draw_id_offset.
+    * Write VS driver params with the draw_id_offset of the packet's first
+    * draw into its part of the PARAMS slot and point the driver params UBO at
+    * them. Like in tu6_emit_vs_params(), the UBO load is a draw state.
+    */
+   void emit_split_draw_params(unsigned packet, nir_def *first_draw)
+   {
+      nir_def *control = load_pipeline(vs_params_ubo_control);
+      emit_if(nir_ine_imm(&b, control, 0), [&] {
+         nir_def *packet_addr = nir_iadd_imm(&b, sequence_dst_addr[TU_DGC_PARAMS],
+                                             packet * TU_DGC_DRAW_SPLIT_PARAMS_DWORDS * sizeof(uint32_t));
+         nir_def *params_addr = nir_iadd_imm(&b, packet_addr, TU_DGC_DRAW_SPLIT_PARAMS_OFFSET * sizeof(uint32_t));
+         nir_def *params_words = nir_unpack_64_2x32(&b, params_addr);
+
+         store_global(packet_addr, imm(0),
+                      nir_vec4(&b, imm(pm4_pkt7_hdr(CP_LOAD_STATE6_GEOM, TU_DGC_DRAW_SPLIT_UBO_LOAD_DWORDS - 1)),
+                               control, imm(0), imm(0)));
+         store_global(packet_addr, imm(4 * sizeof(uint32_t)),
+                      nir_vec2(&b, nir_channel(&b, params_words, 0),
+                               nir_ior(&b, nir_channel(&b, params_words, 1), load_pipeline(vs_params_ubo_size))));
+
+         /* The first vec4 is written by CP_DRAW_INDIRECT_MULTI. There is no
+          * view index since DGC doesn't support sw multiview, and Vulkan
+          * shaders don't use the other params.
+          */
+         static_assert(IR3_DP_VS(draw_id_offset) == 6);
+         store_global(params_addr, imm(0), nir_imm_zero(&b, 4, 32));
+         store_global(params_addr, imm(4 * sizeof(uint32_t)), nir_vec4(&b, imm(0), imm(0), first_draw, imm(0)));
+
+         emit_pkt7(CP_SET_DRAW_STATE, 3,
+                   { imm(CP_SET_DRAW_STATE__0_COUNT(TU_DGC_DRAW_SPLIT_UBO_LOAD_DWORDS) | CP_SET_DRAW_STATE__0_SYSMEM |
+                         CP_SET_DRAW_STATE__0_GMEM | CP_SET_DRAW_STATE__0_BINNING |
+                         CP_SET_DRAW_STATE__0_GROUP_ID(TU_DRAW_STATE_VS_PARAMS)) });
+         emit_address(TU_DGC_MAIN, packet_addr);
+      });
+   }
+
+   /* On A8XX CP_DRAW_INDIRECT_MULTI faults if max draw count * stride is more
+    * than it can fetch, see tu_indirect_draw_max_count(). We know the real
+    * count and stride here, so give each packet exactly the draws it executes
+    * instead of the application's maxDrawCount, splitting large counts into
+    * up to TU_DGC_DRAW_SPLIT_PACKETS packets. Draws beyond that are dropped,
+    * which beats faulting.
+    */
+   template <typename F>
+   void emit_split_draws(nir_def *initiator, nir_def *draw_control, unsigned payload_dwords, F emit_index_buffer)
+   {
+      nir_def *token = load_global(sequence_src_addr, layout->draw_src_offset_B,
+                                   dword_sizeof(VkDrawIndirectCountIndirectCommandEXT));
+      nir_def *address = nir_pack_64_2x32(&b, nir_channels(&b, token, 0x3));
+      nir_def *stride = nir_channel(&b, token, offsetof(VkDrawIndirectCountIndirectCommandEXT, stride) / 4);
+      nir_def *command_count = nir_channel(&b, token, offsetof(VkDrawIndirectCountIndirectCommandEXT, commandCount) / 4);
+      nir_def *count = nir_umin(&b, command_count, load_arg(max_draw_count));
+
+      const uint32_t max_fetch_size = ((1 << 20) - 1) * 4;
+      nir_def *limit = nir_bcsel(&b, nir_ieq_imm(&b, stride, 0), imm(UINT32_MAX),
+                                 nir_umax(&b, nir_udiv(&b, imm(max_fetch_size), stride), imm(1)));
+      nir_def *last_packet = nir_bcsel(&b, nir_ieq_imm(&b, count, 0), imm(0),
+                                       nir_udiv(&b, nir_iadd_imm(&b, count, -1), limit));
+
+      for (unsigned packet = 0; packet < TU_DGC_DRAW_SPLIT_PACKETS; packet++) {
+         emit_if(nir_uge_imm(&b, last_packet, packet), [&] {
+            /* The packet exists, so first_draw is less than count. */
+            nir_def *first_draw = nir_imul_imm(&b, limit, packet);
+            nir_def *draw_count = nir_umin(&b, nir_isub(&b, count, first_draw), limit);
+
+            emit_split_draw_params(packet, first_draw);
+            emit_pkt7(CP_DRAW_INDIRECT_MULTI, payload_dwords, { initiator, draw_control, draw_count });
+            emit_index_buffer();
+            nir_def *offset = nir_imul(&b, nir_u2u64(&b, first_draw), nir_u2u64(&b, stride));
+            emit_address(TU_DGC_MAIN, nir_iadd(&b, address, offset));
+            emit_address(TU_DGC_MAIN, draw_count_address());
+            emit_dwords(TU_DGC_MAIN, stride);
+         });
+      }
+   }
+
    void emit_graphics()
    {
       emit_vertex_buffers();
@@ -576,18 +673,27 @@ template <chip CHIP> class tu_dgc_shader_builder {
       };
 
       nir_def *params_offset = nir_ishl_imm(&b, load_pipeline(vs_params), A6XX_CP_DRAW_INDIRECT_MULTI_1_DST_OFF__SHIFT);
-      a6xx_draw_indirect_opcode opcode = indexed ? INDIRECT_OP_INDEXED : INDIRECT_OP_NORMAL;
+      a6xx_draw_indirect_opcode opcode = layout->draw_count ?
+         (indexed ? INDIRECT_OP_INDIRECT_COUNT_INDEXED : INDIRECT_OP_INDIRECT_COUNT) :
+         (indexed ? INDIRECT_OP_INDEXED : INDIRECT_OP_NORMAL);
       nir_def *draw_control = nir_ior_imm(&b, params_offset, A6XX_CP_DRAW_INDIRECT_MULTI_1_OPCODE(opcode));
-      unsigned payload_dwords = 3 + (indexed ? 3 : 0) + 3;
+      unsigned payload_dwords = 3 + (indexed ? 3 : 0) + (layout->draw_count ? 5 : 3);
 
-      emit_pkt7(CP_DRAW_INDIRECT_MULTI, payload_dwords, { initiator, draw_control, imm(1) });
+      if (tu_dgc_splits_draws(device->physical_device->info, layout)) {
+         emit_split_draws(initiator, draw_control, payload_dwords, emit_index_buffer);
+         return;
+      }
+
+      nir_def *max_draw_count = layout->draw_count ? load_arg(max_draw_count) : imm(1);
+      emit_pkt7(CP_DRAW_INDIRECT_MULTI, payload_dwords, { initiator, draw_control, max_draw_count });
       emit_index_buffer();
-
-      /* The token already is a Vk*IndirectCommand, let the CP read the draw
-       * straight from the input stream.
-       */
-      emit_address(TU_DGC_MAIN, nir_iadd_imm(&b, sequence_src_addr, layout->draw_src_offset_B));
-      emit_dwords(TU_DGC_MAIN, imm(0));
+      if (layout->draw_count) {
+         emit_draw_count_params();
+      } else {
+         /* Single draw, the token already is a Vk*IndirectCommand. */
+         emit_address(TU_DGC_MAIN, nir_iadd_imm(&b, sequence_src_addr, layout->draw_src_offset_B));
+         emit_dwords(TU_DGC_MAIN, imm(0));
+      }
    }
 
    void emit_compute_driver_params()

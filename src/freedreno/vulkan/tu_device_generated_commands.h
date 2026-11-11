@@ -32,8 +32,8 @@ enum tu_dgc_buffer : uint32_t {
    TU_DGC_CONSTS = 1,
    /* Vertex buffer draw state, only with vertex buffer tokens. */
    TU_DGC_VB = 2,
-   /* Compute driver params, which CP_EXEC_CS_INDIRECT also reads the
-    * workgroup counts from.
+   /* Dispatches: compute driver params, which CP_EXEC_CS_INDIRECT also reads
+    * the workgroup counts from. Split draws: VS driver params of each packet.
     */
    TU_DGC_PARAMS = 3,
    TU_DGC_MAX_BUFFERS,
@@ -44,6 +44,24 @@ enum tu_dgc_buffer : uint32_t {
 #define TU_DGC_CONSTS_DWORDS 640
 #define TU_DGC_VB_DWORDS 192
 #define TU_DGC_PARAMS_DWORDS 16
+
+/* On A8XX a single CP_DRAW_INDIRECT_MULTI can fetch at most ~4MB of draw
+ * records, see tu_indirect_draw_max_count(), so the preprocess shader splits
+ * a draw count token into up to TU_DGC_DRAW_SPLIT_PACKETS packets.
+ *
+ * Each packet needs its own VS driver params with the draw_id_offset of its
+ * first draw. They live in the PARAMS slot, TU_DGC_DRAW_SPLIT_PARAMS_DWORDS
+ * per packet: a CP_LOAD_STATE6 of the driver params UBO followed by the
+ * params at TU_DGC_DRAW_SPLIT_PARAMS_OFFSET.
+ */
+#define TU_DGC_DRAW_SPLIT_PACKETS 4
+#define TU_DGC_DRAW_SPLIT_PARAMS_DWORDS 16
+#define TU_DGC_DRAW_SPLIT_PARAMS_OFFSET 8
+#define TU_DGC_DRAW_SPLIT_UBO_LOAD_DWORDS 6
+/* CP_SET_DRAW_STATE for the params and an indexed CP_DRAW_INDIRECT_MULTI. */
+#define TU_DGC_DRAW_SPLIT_PACKET_MAIN_DWORDS (4 + 12)
+/* TU_DGC_MAIN_DWORDS already has space for one CP_DRAW_INDIRECT_MULTI. */
+#define TU_DGC_DRAW_SPLIT_MAIN_DWORDS (TU_DGC_DRAW_SPLIT_PACKETS * TU_DGC_DRAW_SPLIT_PACKET_MAIN_DWORDS - 12)
 
 #define TU_DGC_MAX_TOKENS 128
 
@@ -72,6 +90,7 @@ struct tu_dgc_args {
    uint32_t sequences_per_ib;
    uint32_t max_sequence_count;
    uint32_t ib_sequence_offset;
+   uint32_t max_draw_count;
 };
 
 static_assert(TU_DGC_CONSTS_DWORDS >=
@@ -106,6 +125,11 @@ struct tu_dgc_pipeline_state {
    uint32_t exec_local_size;
    uint32_t driver_params_control;
    uint32_t driver_params_ubo_size;
+   /* CP_LOAD_STATE6 dwords for the VS driver params UBO of split draws, zero
+    * if the VS doesn't use the UBO.
+    */
+   uint32_t vs_params_ubo_control;
+   uint32_t vs_params_ubo_size;
    uint32_t subgroup_size;
    uint32_t subgroup_id_shift;
 };
@@ -119,6 +143,8 @@ struct tu_dgc_state {
 static_assert(sizeof(struct tu_dgc_state) <= MAX_UNIFORM_BUFFER_RANGE);
 static_assert(TU_DGC_CONSTS_DWORDS * sizeof(uint32_t) <= MAX_UNIFORM_BUFFER_RANGE);
 static_assert(sizeof(struct ir3_driver_params_cs) <= TU_DGC_PARAMS_DWORDS * sizeof(uint32_t));
+static_assert(TU_DGC_DRAW_SPLIT_UBO_LOAD_DWORDS <= TU_DGC_DRAW_SPLIT_PARAMS_OFFSET);
+static_assert(TU_DGC_DRAW_SPLIT_PARAMS_OFFSET + 8 <= TU_DGC_DRAW_SPLIT_PARAMS_DWORDS);
 
 struct tu_indirect_command_layout {
    struct vk_indirect_command_layout vk;
@@ -153,29 +179,41 @@ static constexpr tu_dgc_buffer tu_dgc_buffers[] = {
 };
 static_assert(ARRAY_SIZE(tu_dgc_buffers) == TU_DGC_MAX_BUFFERS);
 
+/* Whether the layout may split a draw count token into several packets. */
+static inline bool
+tu_dgc_splits_draws(const struct fd_dev_info *info, const struct vk_indirect_command_layout *layout)
+{
+   return info->chip >= A8XX && layout->draw_count;
+}
+
 /* Per-sequence slot size of the given buffer, in dwords. */
 static inline uint32_t
-tu_dgc_buffer_stride(const struct vk_indirect_command_layout *layout, tu_dgc_buffer buffer)
+tu_dgc_buffer_stride(const struct fd_dev_info *info, const struct vk_indirect_command_layout *layout,
+                     tu_dgc_buffer buffer)
 {
+   bool split = tu_dgc_splits_draws(info, layout);
    switch (buffer) {
    case TU_DGC_MAIN:
-      return TU_DGC_MAIN_DWORDS;
+      return TU_DGC_MAIN_DWORDS + (split ? TU_DGC_DRAW_SPLIT_MAIN_DWORDS : 0);
    case TU_DGC_CONSTS:
       return TU_DGC_CONSTS_DWORDS;
    case TU_DGC_VB:
       return layout->n_vb_layouts ? TU_DGC_VB_DWORDS : 0;
    case TU_DGC_PARAMS:
-      return (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_DISPATCH)) ? TU_DGC_PARAMS_DWORDS : 0;
+      if (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_DISPATCH))
+         return TU_DGC_PARAMS_DWORDS;
+      return split ? TU_DGC_DRAW_SPLIT_PACKETS * TU_DGC_DRAW_SPLIT_PARAMS_DWORDS : 0;
    default:
       UNREACHABLE("Invalid DGC buffer");
    }
 }
 
 static inline void
-tu_dgc_get_buffer_strides(const struct vk_indirect_command_layout *layout, uint32_t strides[TU_DGC_MAX_BUFFERS])
+tu_dgc_get_buffer_strides(const struct fd_dev_info *info, const struct vk_indirect_command_layout *layout,
+                          uint32_t strides[TU_DGC_MAX_BUFFERS])
 {
    for (tu_dgc_buffer buffer : tu_dgc_buffers)
-      strides[buffer] = tu_dgc_buffer_stride(layout, buffer);
+      strides[buffer] = tu_dgc_buffer_stride(info, layout, buffer);
 }
 
 void
