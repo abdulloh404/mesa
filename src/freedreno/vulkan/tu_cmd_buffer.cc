@@ -4804,7 +4804,7 @@ tu6_emit_descriptor_sets(struct tu_cmd_buffer *cmd,
       sp_bindless_base_reg = __SP_CS_BINDLESS_BASE_DESCRIPTOR<CHIP>(0, {}).reg;
       hlsq_bindless_base_reg = REG_A6XX_HLSQ_CS_BINDLESS_BASE(0);
 
-      cs = &cmd->cs;
+      cs = cmd->state.pass ? &cmd->draw_cs : &cmd->cs;
    }
 
    if (descriptors_state->max_sets_bound > 0) {
@@ -10124,7 +10124,11 @@ tu_dispatch(struct tu_cmd_buffer *cmd,
        (info->blocks[0] == 0 || info->blocks[1] == 0 || info->blocks[2] == 0))
       return;
 
-   struct tu_cs *cs = &cmd->cs;
+   /* Dispatch inside a render pass only happens when
+    * CmdExecuteGeneratedCommandsEXT() runs the DGC preprocess shader.
+    */
+   struct tu_cs *cs = cmd->state.pass ? &cmd->draw_cs : &cmd->cs;
+   struct u_trace *trace = cmd->state.pass ? &cmd->rp_trace : &cmd->trace;
    struct tu_shader *shader = cmd->state.shaders[MESA_SHADER_COMPUTE];
 
    bool emit_instrlen_workaround =
@@ -10135,7 +10139,7 @@ tu_dispatch(struct tu_cmd_buffer *cmd,
     * could be overwritten by reg stomping in a renderpass or blit.
     */
    if (cmd->device->dbg_renderpass_stomp_cs) {
-      tu_cs_emit_state_ib(&cmd->cs, shader->state);
+      tu_cs_emit_state_ib(cs, shader->state);
       cmd->state.dirty |= TU_CMD_DIRTY_COMPUTE_DESC_SETS;
    }
 
@@ -10164,7 +10168,10 @@ tu_dispatch(struct tu_cmd_buffer *cmd,
    /* TODO: We could probably flush less if we add a compute_flush_bits
     * bitfield.
     */
-   tu_emit_cache_flush<CHIP>(cmd);
+   if (cmd->state.pass)
+      tu_emit_cache_flush_renderpass<CHIP>(cmd);
+   else
+      tu_emit_cache_flush<CHIP>(cmd);
 
    /* note: no reason to have this in a separate IB */
    tu_cs_emit_state_ib(cs, tu_emit_consts<CHIP>(cmd, true));
@@ -10178,7 +10185,8 @@ tu_dispatch(struct tu_cmd_buffer *cmd,
 
    cmd->state.dirty &= ~TU_CMD_DIRTY_COMPUTE_DESC_SETS;
 
-   tu_set_render_mode<CHIP>(cs, {RM6_COMPUTE});
+   if (!cmd->state.pass)
+      tu_set_render_mode<CHIP>(cs, {RM6_COMPUTE});
 
    const uint16_t *local_size = shader->variant->local_size;
    const uint32_t *num_groups = info->blocks;
@@ -10326,7 +10334,7 @@ tu_dispatch(struct tu_cmd_buffer *cmd,
    }
 
    if (info->indirect) {
-      trace_start_compute_indirect(&cmd->trace, cs, cmd, info->unaligned,
+      trace_start_compute_indirect(trace, cs, cmd, info->unaligned,
                                    const_cast<char *>(shader->variant->blake3_str));
 
       if (info->unaligned) {
@@ -10343,13 +10351,13 @@ tu_dispatch(struct tu_cmd_buffer *cmd,
 
       }
 
-      trace_end_compute_indirect(&cmd->trace, cs,
+      trace_end_compute_indirect(trace, cs,
                                  (struct u_trace_address) {
                                     .bo = NULL,
                                     .offset = info->indirect,
                                  });
    } else {
-      trace_start_compute(&cmd->trace, cs, cmd, info->indirect != 0,
+      trace_start_compute(trace, cs, cmd, info->indirect != 0,
                           info->unaligned, local_size[0], local_size[1],
                           local_size[2], info->blocks[0], info->blocks[1],
                           info->blocks[2], const_cast<char *>(shader->variant->blake3_str));
@@ -10371,7 +10379,7 @@ tu_dispatch(struct tu_cmd_buffer *cmd,
          tu_cs_emit(cs, CP_EXEC_CS_3_NGROUPS_Z(info->blocks[2]));
       }
 
-      trace_end_compute(&cmd->trace, cs);
+      trace_end_compute(trace, cs);
    }
 
    /* For the workaround above, because it's using the "wrong" context for
