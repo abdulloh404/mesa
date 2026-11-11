@@ -407,6 +407,8 @@ ir3_compiler_create(struct fd_device *dev, const struct fd_dev_id *dev_id,
       compiler->nir_options.lower_bit_count = true;
       compiler->nir_options.lower_bitfield_reverse = true;
       compiler->nir_options.lower_find_lsb = true;
+      /* Coverage is not a per-lane mask. */
+      compiler->nir_options.lower_helper_invocation = false;
    }
 
    if (compiler->gen >= 6) {

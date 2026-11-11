@@ -754,6 +754,18 @@ ir3_nir_min_lod_workaround(nir_shader *shader)
       nir_metadata_control_flow, NULL);
 }
 
+static bool
+lower_a3xx_helper_invocation(nir_builder *b, nir_intrinsic_instr *intr,
+                             void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_load_helper_invocation)
+      return false;
+
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_def_replace(&intr->def, nir_imm_false(b));
+   return true;
+}
+
 void
 ir3_finalize_nir(struct ir3_compiler *compiler,
                  const struct ir3_shader_nir_options *options,
@@ -838,6 +850,9 @@ ir3_finalize_nir(struct ir3_compiler *compiler,
    }
 
    OPT(s, nir_lower_is_helper_invocation);
+   if (compiler->gen == 3)
+      OPT(s, nir_shader_intrinsics_pass, lower_a3xx_helper_invocation,
+          nir_metadata_control_flow, NULL);
    OPT(s, nir_opt_combine_barriers, NULL, NULL);
 
    struct ir3_optimize_options optimize_options = {};
