@@ -31,6 +31,7 @@
 #include "util/simple_mtx.h"
 
 #include "compiler/shader_enums.h"
+#include "compiler/nir/nir_defines.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -114,6 +115,7 @@ struct vk_meta_device {
    bool use_stencil_export;
 
    bool use_rect_list_pipeline;
+   nir_address_format phys_ssbo_addr_format;
 
    struct {
       /* Optimal workgroup size for each possible chunk size. This should be
