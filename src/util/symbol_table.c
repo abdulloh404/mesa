@@ -22,7 +22,6 @@
  */
 
 
-#include "main/errors.h"
 #include "symbol_table.h"
 #include "util/hash_table.h"
 #include "util/u_string.h"
@@ -73,7 +72,7 @@ struct scope_level {
 /**
  *
  */
-struct _mesa_symbol_table {
+struct u_symbol_table {
     /** Hash table containing all symbols in the symbol table. */
     struct hash_table *ht;
 
@@ -87,7 +86,7 @@ struct _mesa_symbol_table {
 };
 
 void
-_mesa_symbol_table_pop_scope(struct _mesa_symbol_table *table)
+u_symbol_table_pop_scope(struct u_symbol_table *table)
 {
     struct scope_level *const scope = table->current_scope;
     struct symbol *sym = scope->symbols;
@@ -114,14 +113,12 @@ _mesa_symbol_table_pop_scope(struct _mesa_symbol_table *table)
 
 
 void
-_mesa_symbol_table_push_scope(struct _mesa_symbol_table *table)
+u_symbol_table_push_scope(struct u_symbol_table *table)
 {
     struct scope_level *const scope = linear_zalloc(table->linalloc,
                                                     struct scope_level);
-    if (scope == NULL) {
-       _mesa_error_no_memory(__func__);
+    if (scope == NULL)
        return;
-    }
 
     scope->next = table->current_scope;
     table->current_scope = scope;
@@ -130,7 +127,7 @@ _mesa_symbol_table_push_scope(struct _mesa_symbol_table *table)
 
 
 static struct symbol *
-find_symbol(struct _mesa_symbol_table *table, const char *name)
+find_symbol(struct u_symbol_table *table, const char *name)
 {
    struct hash_entry *entry = _mesa_hash_table_search(table->ht, name);
    return entry ? (struct symbol *) entry->data : NULL;
@@ -146,7 +143,7 @@ find_symbol(struct _mesa_symbol_table *table, const char *name)
  * scope.  A negative number if the symbol does not exist.
  */
 int
-_mesa_symbol_table_symbol_scope(struct _mesa_symbol_table *table,
+u_symbol_table_symbol_scope(struct u_symbol_table *table,
                                 const char *name)
 {
    struct symbol *const sym = find_symbol(table, name);
@@ -161,7 +158,7 @@ _mesa_symbol_table_symbol_scope(struct _mesa_symbol_table *table,
 
 
 void *
-_mesa_symbol_table_find_symbol(struct _mesa_symbol_table *table,
+u_symbol_table_find_symbol(struct u_symbol_table *table,
                                const char *name)
 {
    struct symbol *const sym = find_symbol(table, name);
@@ -173,7 +170,7 @@ _mesa_symbol_table_find_symbol(struct _mesa_symbol_table *table,
 
 
 int
-_mesa_symbol_table_add_symbol(struct _mesa_symbol_table *table,
+u_symbol_table_add_symbol(struct u_symbol_table *table,
                               const char *name, void *declaration)
 {
    struct symbol *new_sym;
@@ -186,10 +183,8 @@ _mesa_symbol_table_add_symbol(struct _mesa_symbol_table *table,
 
    new_sym = linear_zalloc_child(table->linalloc,
                                  sizeof(*sym) + (sym ? 0 : (strlen(name) + 1)));
-   if (new_sym == NULL) {
-      _mesa_error_no_memory(__func__);
+   if (new_sym == NULL)
       return -1;
-   }
 
    if (sym) {
       /* Store link to symbol in outer scope with the same name */
@@ -214,7 +209,7 @@ _mesa_symbol_table_add_symbol(struct _mesa_symbol_table *table,
 }
 
 int
-_mesa_symbol_table_replace_symbol(struct _mesa_symbol_table *table,
+u_symbol_table_replace_symbol(struct u_symbol_table *table,
                                   const char *name,
                                   void *declaration)
 {
@@ -228,17 +223,17 @@ _mesa_symbol_table_replace_symbol(struct _mesa_symbol_table *table,
     return 0;
 }
 
-struct _mesa_symbol_table *
-_mesa_symbol_table_ctor(void)
+struct u_symbol_table *
+u_symbol_table_ctor(void)
 {
-    struct _mesa_symbol_table *table = calloc(1, sizeof(*table));
+    struct u_symbol_table *table = calloc(1, sizeof(*table));
 
     if (table != NULL) {
        table->ht = _mesa_hash_table_create(NULL, _mesa_hash_string,
                                            _mesa_key_string_equal);
        table->linalloc = linear_context(ralloc_context(NULL));
 
-       _mesa_symbol_table_push_scope(table);
+       u_symbol_table_push_scope(table);
     }
 
     return table;
@@ -246,10 +241,10 @@ _mesa_symbol_table_ctor(void)
 
 
 void
-_mesa_symbol_table_dtor(struct _mesa_symbol_table *table)
+u_symbol_table_dtor(struct u_symbol_table *table)
 {
    /* Free all the scopes and symbols left in the table.  This is like repeated
-    * _mesa_symbol_table_pop_scope(), but not maintining the hash table as we
+    * u_symbol_table_pop_scope(), but not maintining the hash table as we
     * blow it all away.
     */
    while (table->current_scope) {

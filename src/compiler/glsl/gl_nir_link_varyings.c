@@ -867,7 +867,7 @@ gl_nir_cross_validate_outputs_to_inputs(const struct gl_constants *consts,
                                         struct gl_linked_shader *producer,
                                         struct gl_linked_shader *consumer)
 {
-   struct _mesa_symbol_table *table = _mesa_symbol_table_ctor();
+   struct u_symbol_table *table = u_symbol_table_ctor();
    struct explicit_location_info output_explicit_locations[MAX_VARYING][4] = {0};
    struct explicit_location_info input_explicit_locations[MAX_VARYING][4] = {0};
 
@@ -878,7 +878,7 @@ gl_nir_cross_validate_outputs_to_inputs(const struct gl_constants *consts,
           || var->data.location < VARYING_SLOT_VAR0) {
          /* Interface block validation is handled elsewhere */
          if (!var->interface_type || is_gl_identifier(var->name))
-            _mesa_symbol_table_add_symbol(table, var->name, var);
+            u_symbol_table_add_symbol(table, var->name, var);
 
       } else {
          /* User-defined varyings with explicit locations are handled
@@ -903,20 +903,20 @@ gl_nir_cross_validate_outputs_to_inputs(const struct gl_constants *consts,
    nir_foreach_variable_with_modes(input, consumer->Program->nir, nir_var_shader_in) {
       if (strcmp(input->name, "gl_Color") == 0 && input->data.used) {
          const nir_variable *front_color =
-            (nir_variable *) _mesa_symbol_table_find_symbol(table, "gl_FrontColor");
+            (nir_variable *) u_symbol_table_find_symbol(table, "gl_FrontColor");
 
          const nir_variable *back_color =
-            (nir_variable *) _mesa_symbol_table_find_symbol(table, "gl_BackColor");
+            (nir_variable *) u_symbol_table_find_symbol(table, "gl_BackColor");
 
          cross_validate_front_and_back_color(consts, prog, input,
                                              front_color, back_color,
                                              consumer->Stage, producer->Stage);
       } else if (strcmp(input->name, "gl_SecondaryColor") == 0 && input->data.used) {
          const nir_variable *front_color =
-            (nir_variable *) _mesa_symbol_table_find_symbol(table, "gl_FrontSecondaryColor");
+            (nir_variable *) u_symbol_table_find_symbol(table, "gl_FrontSecondaryColor");
 
          const nir_variable *back_color =
-            (nir_variable *) _mesa_symbol_table_find_symbol(table, "gl_BackSecondaryColor");
+            (nir_variable *) u_symbol_table_find_symbol(table, "gl_BackSecondaryColor");
 
          cross_validate_front_and_back_color(consts, prog, input,
                                              front_color, back_color,
@@ -983,7 +983,7 @@ gl_nir_cross_validate_outputs_to_inputs(const struct gl_constants *consts,
                continue;
 
             output = (nir_variable *)
-               _mesa_symbol_table_find_symbol(table, input->name);
+               u_symbol_table_find_symbol(table, input->name);
          }
 
          if (output != NULL) {
@@ -1013,7 +1013,7 @@ gl_nir_cross_validate_outputs_to_inputs(const struct gl_constants *consts,
    }
 
  out:
-   _mesa_symbol_table_dtor(table);
+   u_symbol_table_dtor(table);
 }
 
 /*

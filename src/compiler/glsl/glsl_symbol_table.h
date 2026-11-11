@@ -34,9 +34,9 @@ class symbol_table_entry;
 struct glsl_type;
 
 /**
- * Facade class for _mesa_symbol_table
+ * Facade class for u_symbol_table
  *
- * Wraps the existing \c _mesa_symbol_table data structure to enforce some
+ * Wraps the existing \c u_symbol_table data structure to enforce some
  * type safe and some symbol table invariants.
  */
 struct glsl_symbol_table {
@@ -96,7 +96,7 @@ struct glsl_symbol_table {
 private:
    symbol_table_entry *get_entry(const char *name);
 
-   struct _mesa_symbol_table *table;
+   struct u_symbol_table *table;
    void *mem_ctx;
    linear_ctx *linalloc;
 };

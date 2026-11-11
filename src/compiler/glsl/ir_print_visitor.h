@@ -85,7 +85,7 @@ private:
 
    /** A mapping from ir_variable * -> unique printable names. */
    hash_table *printable_names;
-   _mesa_symbol_table *symbols;
+   u_symbol_table *symbols;
 
    void *mem_ctx;
    FILE *f;
