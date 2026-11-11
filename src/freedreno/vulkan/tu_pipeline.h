@@ -294,6 +294,21 @@ VkOffset2D tu_fdm_per_bin_offset(VkExtent2D frag_area, VkRect2D bin,
 template <chip CHIP>
 uint32_t tu_emit_draw_state(struct tu_cmd_buffer *cmd);
 
+struct tu_graphics_shader_state {
+   struct tu_draw_state vertex_input;
+   struct tu_draw_state rasterization;
+   struct tu_draw_state fragment_shading_rate;
+   bool disable_fs;
+};
+
+template <chip CHIP>
+VkResult tu_build_graphics_pipeline_state(struct tu_cmd_buffer *cmd, const struct tu_pipeline *pipeline,
+                                          struct tu_graphics_shader_state *out);
+
+template <chip CHIP>
+struct tu_draw_state tu_emit_patch_control_points(struct tu_cmd_buffer *cmd,
+   struct tu_shader *const *shaders, const struct tu_program_state *program, uint32_t patch_control_points);
+
 struct tu_pvtmem_config {
    uint64_t iova;
    uint32_t per_fiber_size;
