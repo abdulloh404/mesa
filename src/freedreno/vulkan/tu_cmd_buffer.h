@@ -877,6 +877,11 @@ tu_emit_consts(struct tu_cs *cs,
                struct tu_consts_layout *layout);
 
 uint32_t
+tu_draw_initiator_from_state(VkPrimitiveTopology topology, unsigned patch_control_points,
+                             struct tu_shader *const *shaders, enum a4xx_index_size index_size,
+                             enum pc_di_src_sel src_sel);
+
+uint32_t
 tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel);
 
 uint32_t

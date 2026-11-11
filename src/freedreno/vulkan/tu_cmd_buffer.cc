@@ -8997,25 +8997,26 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
 }
 
 uint32_t
-tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel)
+tu_draw_initiator_from_state(VkPrimitiveTopology topology, unsigned patch_control_points,
+                             struct tu_shader *const *shaders, enum a4xx_index_size index_size,
+                             enum pc_di_src_sel src_sel)
 {
    enum pc_di_primtype primtype =
-      tu6_primtype(static_cast<VkPrimitiveTopology>(cmd->vk.dynamic_graphics_state.ia.primitive_topology));
+      tu6_primtype(topology);
 
    if (primtype == DI_PT_PATCHES0)
-      primtype = static_cast<enum pc_di_primtype>(primtype +
-                                        cmd->vk.dynamic_graphics_state.ts.patch_control_points);
+      primtype = static_cast<pc_di_primtype>(primtype + patch_control_points);
 
    uint32_t initiator =
       CP_DRAW_INDX_OFFSET_0_PRIM_TYPE(primtype) |
       CP_DRAW_INDX_OFFSET_0_SOURCE_SELECT(src_sel) |
-      CP_DRAW_INDX_OFFSET_0_INDEX_SIZE(static_cast<enum a4xx_index_size>(cmd->state.index_size)) |
+      CP_DRAW_INDX_OFFSET_0_INDEX_SIZE(index_size) |
       CP_DRAW_INDX_OFFSET_0_VIS_CULL(USE_VISIBILITY);
 
-   if (cmd->state.shaders[MESA_SHADER_GEOMETRY]->variant)
+   if (shaders[MESA_SHADER_GEOMETRY]->variant)
       initiator |= CP_DRAW_INDX_OFFSET_0_GS_ENABLE;
 
-   const struct tu_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
+   const struct tu_shader *tes = shaders[MESA_SHADER_TESS_EVAL];
    if (tes->variant) {
       switch (tes->variant->key.tessellation) {
       case IR3_TESS_TRIANGLES:
@@ -9035,6 +9036,14 @@ tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel)
    return initiator;
 }
 
+uint32_t
+tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel)
+{
+   return tu_draw_initiator_from_state(
+      static_cast<VkPrimitiveTopology>(cmd->vk.dynamic_graphics_state.ia.primitive_topology),
+      cmd->vk.dynamic_graphics_state.ts.patch_control_points, cmd->state.shaders,
+      static_cast<a4xx_index_size>(cmd->state.index_size), src_sel);
+}
 
 uint32_t
 tu_vs_params_offset(struct tu_cmd_buffer *cmd)
