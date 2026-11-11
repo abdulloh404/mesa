@@ -632,7 +632,7 @@ gamma_replayer::load(FILE *file)
          traces.push_back(std::move(trace));
       } else {
          fprintf(stderr, "gamma: Invalid gamma_chunk_type\n");
-         return;
+         exit(1);
       }
    }
 
