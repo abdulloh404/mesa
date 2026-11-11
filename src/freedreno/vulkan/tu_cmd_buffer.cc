@@ -8435,9 +8435,25 @@ template <chip CHIP>
 static void
 tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 {
-   tu6_build_depth_plane_z_mode<CHIP>(cmd, cs, cmd->state.shaders[MESA_SHADER_FRAGMENT],
-                                    cmd->state.lrz.enabled, cmd->state.lrz.force_late_z, cmd->state.disable_fs);
+   if (!cmd->state.dgc_ies)
+      tu6_build_depth_plane_z_mode<CHIP>(cmd, cs, cmd->state.shaders[MESA_SHADER_FRAGMENT],
+                                       cmd->state.lrz.enabled, cmd->state.lrz.force_late_z, cmd->state.disable_fs);
 }
+
+/* With an IES each sequence selects its own FS, so DGC emits the depth plane
+ * mode along with the program of each pipeline instead of in the
+ * LRZ_AND_DEPTH_PLANE draw state. tu6_calculate_lrz_state() disables LRZ if
+ * any FS of the set writes depth.
+ */
+template <chip CHIP>
+void
+tu_dgc_emit_depth_plane(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
+                        const struct tu_shader *fs, bool disable_fs)
+{
+   bool force_late_z = fs->variant->writes_pos && !fs->variant->fs.early_fragment_tests;
+   tu6_build_depth_plane_z_mode<CHIP>(cmd, cs, fs, false, force_late_z, disable_fs);
+}
+TU_GENX(tu_dgc_emit_depth_plane);
 
 static uint32_t
 fs_params_offset(const struct tu_program_descriptor_linkage *link)
@@ -8882,6 +8898,8 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
       tu6_update_simplified_stencil_state(cmd);
       tu6_emit_lrz<CHIP>(cmd, &cs);
       tu6_build_depth_plane_z_mode<CHIP>(cmd, &cs);
+      tu_cs_sanity_check(&cs);
+      cmd->state.lrz_and_depth_plane_state.size = cs.cur - cs.start;
    }
 
    if (BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty,

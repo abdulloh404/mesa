@@ -10,6 +10,7 @@
 #include "tu_clear_blit.h"
 #include "tu_cmd_buffer.h"
 #include "tu_cs.h"
+#include "tu_device_generated_commands.h"
 #include "tu_image.h"
 #include "tu_tracepoints.h"
 
@@ -1298,6 +1299,21 @@ tu6_calculate_lrz_state(struct tu_cmd_buffer *cmd,
    VkCompareOp depth_compare_op =
       cmd->vk.dynamic_graphics_state.ds.depth.compare_op;
 
+   uint32_t lrz_status = fs->fs.lrz.status;
+   bool ies_writes_depth = false;
+   if (cmd->state.dgc_ies) {
+      for (unsigned i = 0; i < cmd->state.dgc_ies->pipeline_count; i++) {
+         const struct tu_pipeline *pipeline = cmd->state.dgc_ies->pipelines[i];
+         if (!pipeline)
+            continue;
+
+         const struct tu_shader *shader = pipeline->shaders[MESA_SHADER_FRAGMENT];
+         lrz_status |= shader->fs.lrz.status;
+         ies_writes_depth |= shader->variant->writes_pos && !shader->variant->fs.early_fragment_tests;
+         tu_lrz_disable_stencil_tagging_for_feedback_loop(cmd, shader);
+      }
+   }
+
    struct __GRAS_LRZ_CNTL gras_lrz_cntl = { 0 };
 
    cmd->state.lrz.force_late_z =
@@ -1328,7 +1344,7 @@ tu6_calculate_lrz_state(struct tu_cmd_buffer *cmd,
    gras_lrz_cntl.enable = true;
    gras_lrz_cntl.lrz_write =
       z_write_enable &&
-      !(fs->fs.lrz.status & TU_LRZ_FORCE_DISABLE_WRITE) &&
+      !(lrz_status & TU_LRZ_FORCE_DISABLE_WRITE) &&
       !cmd->vk.dynamic_graphics_state.ms.alpha_to_coverage_enable;
    gras_lrz_cntl.z_write_enable = z_write_enable;
    gras_lrz_cntl.z_bounds_enable = z_bounds_enable;
@@ -1349,7 +1365,7 @@ tu6_calculate_lrz_state(struct tu_cmd_buffer *cmd,
     * fragment tests.  We have to skip LRZ testing and updating, but as long as
     * the depth direction stayed the same we can continue with LRZ testing later.
     */
-   bool disable_lrz_due_to_fs = fs->fs.lrz.status & TU_LRZ_FORCE_DISABLE_LRZ;
+   bool disable_lrz_due_to_fs = (lrz_status & TU_LRZ_FORCE_DISABLE_LRZ) || ies_writes_depth;
 
    /* Specifying depth write direction in shader may help us. E.g.
     * If depth test is GREATER and FS specifies FRAG_DEPTH_LAYOUT_LESS

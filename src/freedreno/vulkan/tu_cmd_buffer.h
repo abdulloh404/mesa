@@ -498,6 +498,7 @@ struct tu_cmd_state
    struct tu_shader *shaders[MESA_SHADER_STAGES];
 
    struct tu_program_state program;
+   const struct tu_indirect_execution_set *dgc_ies;
 
    struct tu_render_pass_state rp;
 
@@ -893,6 +894,11 @@ tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel);
 
 uint32_t
 tu_vs_params_offset(struct tu_cmd_buffer *cmd);
+
+template <chip CHIP>
+void
+tu_dgc_emit_depth_plane(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
+                        const struct tu_shader *fs, bool disable_fs);
 
 template <chip CHIP>
 void
