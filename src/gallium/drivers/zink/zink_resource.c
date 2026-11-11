@@ -47,6 +47,7 @@
 #include "util/u_memory.h"
 #include "util/u_upload_mgr.h"
 #include "util/os_file.h"
+#include "util/stack_array.h"
 #include "frontend/winsys_handle.h"
 
 #if !defined(__APPLE__)
@@ -1899,7 +1900,7 @@ setup_image_pnext(struct zink_screen *screen, const struct pipe_resource *templ,
       } else if (ici->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
          s->idfmlci.sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT;
          s->idfmlci.pNext = ici->pNext;
-         if (templ->bind & ZINK_BIND_VIDEO) {
+         if ((templ->bind & ZINK_BIND_VIDEO) || !modifiers_count) {
             s->mod = mod;
             s->idfmlci.drmFormatModifierCount = 1;
             s->idfmlci.pDrmFormatModifiers = &s->mod;
@@ -2055,9 +2056,20 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
          mesa_loge("zink: refusing to create possibly-srgb dmabuf due to missing driver support: %s not supported!", util_format_name(srgb));
          return roc_fail_and_free_object;
    }
+   /* the driver picks from this list itself, so every entry has to be valid for this image */
+   STACK_ARRAY(uint64_t, valid_modifiers, modifiers_count);
+   if (!valid_modifiers)
+      return roc_fail_and_free_object;
+   int valid_modifiers_count = 0;
+   if (ici.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT && !alloc_info->whandle) {
+      for (int i = 0; i < modifiers_count; i++) {
+         if (check_ici(screen, &ici, modifiers[i]))
+            valid_modifiers[valid_modifiers_count++] = modifiers[i];
+      }
+   }
    struct image_pnext_state pnext_state;
    setup_image_pnext(screen, templ, obj, alloc_info, &ici, mod, winsys_modifier,
-                     modifiers, modifiers_count, &pnext_state);
+                     valid_modifiers, valid_modifiers_count, &pnext_state);
 
    if (linear)
       *linear = ici.tiling == VK_IMAGE_TILING_LINEAR;
@@ -2072,6 +2084,7 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
       obj->plane_offsets[alloc_info->whandle->plane] = alloc_info->whandle->offset;
       obj->plane_strides[alloc_info->whandle->plane] = alloc_info->whandle->stride;
       obj->handle = os_dupfd_cloexec(alloc_info->whandle->handle);
+      STACK_ARRAY_FINISH(valid_modifiers);
       if (obj->handle < 0) {
          mesa_loge("ZINK: failed to dup dmabuf fd: %s\n", strerror(errno));
          return roc_fail_and_free_object;
@@ -2091,6 +2104,7 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
    }
 
    VkResult result = VKSCR(CreateImage)(screen->dev, &ici, NULL, &obj->image);
+   STACK_ARRAY_FINISH(valid_modifiers);
    if (result != VK_SUCCESS) {
       mesa_loge("ZINK: vkCreateImage failed (%s)", vk_Result_to_str(result));
       return roc_fail_and_free_object;
