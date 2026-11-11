@@ -848,6 +848,28 @@ template <chip CHIP>
 void
 tu_emit_cache_flush(struct tu_cmd_buffer *cmd_buffer);
 
+/* Where tu_emit_consts() put the data that DGC has to patch per sequence. */
+struct tu_consts_layout {
+   struct {
+      const struct tu_push_constant_range *range;
+      uint32_t *data;
+   } shared, per_stage[MESA_SHADER_COMPUTE + 1];
+   /* Address dwords of the inline uniforms UBO and of the bindless base
+    * addresses UBO, NULL if the UBO data isn't in the constants.
+    */
+   uint32_t *ubos[MESA_SHADER_COMPUTE + 1][2];
+};
+
+template <chip CHIP>
+void
+tu_emit_consts(struct tu_cs *cs,
+               const struct tu_program_state *program,
+               struct tu_shader *const *shaders,
+               uint32_t *push_constants,
+               struct tu_descriptor_state *descriptors,
+               bool compute,
+               struct tu_consts_layout *layout);
+
 template <chip CHIP>
 void tu_emit_cache_flush_renderpass(struct tu_cmd_buffer *cmd_buffer);
 

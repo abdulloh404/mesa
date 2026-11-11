@@ -7785,7 +7785,7 @@ tu6_user_consts_size(const struct tu_const_state *const_state,
    return dwords;
 }
 
-static void
+static uint32_t *
 tu6_emit_per_stage_push_consts(struct tu_cs *cs,
                                const struct tu_const_state *const_state,
                                const struct ir3_const_state *ir_const_state,
@@ -7809,10 +7809,13 @@ tu6_emit_per_stage_push_consts(struct tu_cs *cs,
       tu_cs_emit(cs, 0);
       tu_cs_emit(cs, 0);
 
+      uint32_t *data = cs->cur;
       unsigned lo = const_state->push_consts.lo_dwords;
       for (unsigned i = 0; i < num_units; i++)
          tu_cs_emit(cs, push_constants[i + lo]);
+      return data;
    }
+   return NULL;
 }
 
 static void
@@ -7853,7 +7856,7 @@ tu6_emit_inline_ubo(struct tu_cs *cs,
    }
 }
 
-static void
+static uint32_t *
 tu7_emit_inline_ubo(struct tu_cs *cs,
                     const struct tu_const_state *const_state,
                     const struct ir3_const_state *ir_const_state,
@@ -7865,7 +7868,7 @@ tu7_emit_inline_ubo(struct tu_cs *cs,
    unsigned offset = const_state->inline_uniforms_ubo.idx;
 
    if (offset == -1)
-      return;
+      return NULL;
 
    for (unsigned i = 0; i < const_state->num_inline_ubos; i++) {
       const struct tu_inline_ubo *ubo = &const_state->ubos[i];
@@ -7887,10 +7890,12 @@ tu7_emit_inline_ubo(struct tu_cs *cs,
    tu_cs_emit(cs, CP_LOAD_STATE6_1_EXT_SRC_ADDR(0));
    tu_cs_emit(cs, CP_LOAD_STATE6_2_EXT_SRC_ADDR_HI(0));
    int size_vec4s = DIV_ROUND_UP(const_state->num_inline_ubos * 2, 4);
+   uint32_t *descriptor = cs->cur;
    tu_cs_emit_qw(cs, iova | (static_cast<uint64_t>(A6XX_UBO_1_SIZE(size_vec4s)) << 32));
+   return descriptor;
 }
 
-static void
+static uint32_t *
 tu_emit_inline_ubo(struct tu_cs *cs,
                    const struct tu_const_state *const_state,
                    const struct ir3_const_state *ir_const_state,
@@ -7899,16 +7904,17 @@ tu_emit_inline_ubo(struct tu_cs *cs,
                    struct tu_descriptor_state *descriptors)
 {
    if (!const_state->num_inline_ubos)
-      return;
+      return NULL;
 
    if (cs->device->physical_device->info->props.load_inline_uniforms_via_preamble_ldgk) {
-      tu7_emit_inline_ubo(cs, const_state, ir_const_state, constlen, type, descriptors);
+      return tu7_emit_inline_ubo(cs, const_state, ir_const_state, constlen, type, descriptors);
    } else {
       tu6_emit_inline_ubo(cs, const_state, constlen, type, descriptors);
+      return NULL;
    }
 }
 
-static void
+static uint32_t *
 tu6_emit_shared_consts(struct tu_cs *cs,
                        const struct tu_push_constant_range *shared_consts,
                        uint32_t *push_constants,
@@ -7931,13 +7937,16 @@ tu6_emit_shared_consts(struct tu_cs *cs,
       tu_cs_emit(cs, 0);
       tu_cs_emit(cs, 0);
 
+      uint32_t *data = cs->cur;
       for (unsigned i = 0; i < num_units; i++)
          tu_cs_emit(cs, push_constants[i + offset]);
+      return data;
    }
+   return NULL;
 }
 
 template <chip CHIP>
-static void
+static uint32_t *
 tu7_emit_shared_preamble_consts(
    struct tu_cs *cs,
    const struct tu_push_constant_range *shared_consts,
@@ -7945,8 +7954,10 @@ tu7_emit_shared_preamble_consts(
 {
    tu_cs_emit_pkt4(cs, SP_SHARED_CONSTANT_GFX_REG(CHIP, shared_consts->lo_dwords).reg,
                    shared_consts->dwords);
+   uint32_t *data = cs->cur;
    tu_cs_emit_array(cs, push_constants + shared_consts->lo_dwords,
                     shared_consts->dwords);
+   return data;
 }
 
 static uint32_t
@@ -8025,7 +8036,7 @@ tu6_emit_bindless_base_addresses(struct tu_cs *cs,
       tu_cs_emit(cs, 0);
 }
 
-static void
+static uint32_t *
 tu7_emit_bindless_base_addresses(struct tu_cs *cs,
                                  const struct tu_const_state *const_state,
                                  mesa_shader_stage type,
@@ -8034,7 +8045,7 @@ tu7_emit_bindless_base_addresses(struct tu_cs *cs,
    uint64_t addresses[MAX_SETS] = {0};
    int ubo_offset = const_state->bindless_base_addrs_ubo.idx;
    if (ubo_offset < 0)
-      return;
+      return NULL;
 
    fill_bindless_base_addresses(const_state, descriptors, addresses);
 
@@ -8052,10 +8063,12 @@ tu7_emit_bindless_base_addresses(struct tu_cs *cs,
             CP_LOAD_STATE6_0_NUM_UNIT(1));
    tu_cs_emit(cs, CP_LOAD_STATE6_1_EXT_SRC_ADDR(0));
    tu_cs_emit(cs, CP_LOAD_STATE6_2_EXT_SRC_ADDR_HI(0));
+   uint32_t *descriptor = cs->cur;
    tu_cs_emit_qw(cs, iova | (static_cast<uint64_t>(A6XX_UBO_1_SIZE(size_vec4s)) << 32));
+   return descriptor;
 }
 
-static void
+static uint32_t *
 tu_emit_bindless_base_addresses(struct tu_cs *cs,
                                 const struct tu_const_state *const_state,
                                 const struct ir3_const_state *ir_const_state,
@@ -8063,15 +8076,70 @@ tu_emit_bindless_base_addresses(struct tu_cs *cs,
                                 struct tu_descriptor_state *descriptors)
 {
    if (!const_state->num_bindless_base_addresses)
-      return;
+      return NULL;
 
    if (cs->device->physical_device->info->props.load_shader_consts_via_preamble) {
-      tu7_emit_bindless_base_addresses(cs, const_state, type, descriptors);
+      return tu7_emit_bindless_base_addresses(cs, const_state, type, descriptors);
    } else {
       tu6_emit_bindless_base_addresses(cs, const_state, ir_const_state, type,
                                        descriptors);
+      return NULL;
    }
 }
+
+template <chip CHIP>
+void
+tu_emit_consts(struct tu_cs *cs,
+               const struct tu_program_state *program,
+               struct tu_shader *const *shaders,
+               uint32_t *push_constants,
+               struct tu_descriptor_state *descriptors,
+               bool compute,
+               struct tu_consts_layout *layout)
+{
+   const struct tu_push_constant_range *shared_consts =
+      compute ? &shaders[MESA_SHADER_COMPUTE]->const_state.push_consts :
+      &program->shared_consts;
+
+   uint32_t *data = NULL;
+   if (shared_consts->type == IR3_PUSH_CONSTS_SHARED) {
+      data = tu6_emit_shared_consts(cs, shared_consts, push_constants, compute);
+   } else if (shared_consts->type == IR3_PUSH_CONSTS_SHARED_PREAMBLE) {
+      data = tu7_emit_shared_preamble_consts<CHIP>(cs, shared_consts, push_constants);
+   }
+
+   if (layout && data)
+      layout->shared = { shared_consts, data };
+
+   unsigned first_stage = compute ? MESA_SHADER_COMPUTE : MESA_SHADER_VERTEX;
+   unsigned last_stage = compute ? MESA_SHADER_COMPUTE : MESA_SHADER_FRAGMENT;
+   for (unsigned type = first_stage; type <= last_stage; type++) {
+      mesa_shader_stage stage = (mesa_shader_stage) type;
+      const struct tu_const_state *const_state =
+         compute ? &shaders[stage]->const_state : &program->link[stage].tu_const_state;
+      const struct ir3_const_state *ir_const_state =
+         compute ? shaders[stage]->variant->const_state : &program->link[stage].const_state;
+      unsigned constlen =
+         compute ? shaders[stage]->variant->constlen : program->link[stage].constlen;
+
+      data = tu6_emit_per_stage_push_consts(cs, const_state, ir_const_state,
+                                            stage, push_constants);
+      uint32_t *inline_ubo =
+         tu_emit_inline_ubo(cs, const_state, ir_const_state, constlen, stage,
+                            descriptors);
+      uint32_t *bindless_base =
+         tu_emit_bindless_base_addresses(cs, const_state, ir_const_state,
+                                         stage, descriptors);
+
+      if (layout) {
+         if (data)
+            layout->per_stage[stage] = { &const_state->push_consts, data };
+         layout->ubos[stage][0] = inline_ubo;
+         layout->ubos[stage][1] = bindless_base;
+      }
+   }
+}
+TU_GENX(tu_emit_consts);
 
 template <chip CHIP>
 static struct tu_draw_state
@@ -8090,47 +8158,11 @@ tu_emit_consts(struct tu_cmd_buffer *cmd, bool compute)
    struct tu_cs cs;
    tu_cs_begin_sub_stream(&cmd->sub_cs, dwords, &cs);
 
-   if (shared_consts->type == IR3_PUSH_CONSTS_SHARED) {
-      tu6_emit_shared_consts(&cs, shared_consts, cmd->push_constants, compute);
-   } else if (shared_consts->type == IR3_PUSH_CONSTS_SHARED_PREAMBLE) {
-      tu7_emit_shared_preamble_consts<CHIP>(&cs, shared_consts, cmd->push_constants);
-   }
-
-   if (compute) {
-      tu6_emit_per_stage_push_consts(
-         &cs, &cmd->state.shaders[MESA_SHADER_COMPUTE]->const_state,
-         cmd->state.shaders[MESA_SHADER_COMPUTE]->variant->const_state,
-         MESA_SHADER_COMPUTE, cmd->push_constants);
-      tu_emit_inline_ubo(
-         &cs, &cmd->state.shaders[MESA_SHADER_COMPUTE]->const_state,
-         cmd->state.shaders[MESA_SHADER_COMPUTE]->variant->const_state,
-         cmd->state.shaders[MESA_SHADER_COMPUTE]->variant->constlen,
-         MESA_SHADER_COMPUTE,
-         tu_get_descriptors_state(cmd, VK_PIPELINE_BIND_POINT_COMPUTE));
-      tu_emit_bindless_base_addresses(
-         &cs, &cmd->state.shaders[MESA_SHADER_COMPUTE]->const_state,
-         cmd->state.shaders[MESA_SHADER_COMPUTE]->variant->const_state,
-         MESA_SHADER_COMPUTE,
-         tu_get_descriptors_state(cmd, VK_PIPELINE_BIND_POINT_COMPUTE));
-   } else {
-      struct tu_descriptor_state *descriptors =
-         tu_get_descriptors_state(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
-      for (uint32_t type = MESA_SHADER_VERTEX; type <= MESA_SHADER_FRAGMENT; type++) {
-         const struct tu_program_descriptor_linkage *link =
-            &cmd->state.program.link[type];
-         tu6_emit_per_stage_push_consts(&cs, &link->tu_const_state,
-                                        &link->const_state,
-                                        static_cast<mesa_shader_stage>(type),
-                                        cmd->push_constants);
-         tu_emit_inline_ubo(&cs, &link->tu_const_state,
-                            &link->const_state, link->constlen,
-                            static_cast<mesa_shader_stage>(type), descriptors);
-         tu_emit_bindless_base_addresses(&cs, &link->tu_const_state,
-                                         &link->const_state,
-                                         static_cast<mesa_shader_stage>(type),
-                                         descriptors);
-      }
-   }
+   tu_emit_consts<CHIP>(&cs, &cmd->state.program, cmd->state.shaders,
+                        cmd->push_constants,
+                        tu_get_descriptors_state(cmd, compute ? VK_PIPELINE_BIND_POINT_COMPUTE :
+                                                                VK_PIPELINE_BIND_POINT_GRAPHICS),
+                        compute, NULL);
 
    return tu_cs_end_draw_state(&cmd->sub_cs, &cs);
 }
