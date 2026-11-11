@@ -318,6 +318,7 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
    if (result != VK_SUCCESS)
       goto fail_mem_cache;
 
+   simple_mtx_init(&dev->ts_heaps.lock, mtx_plain);
    result = kk_query_table_init(dev, &dev->occlusion_queries,
                                 KK_MAX_OCCLUSION_QUERIES);
    if (result != VK_SUCCESS)
@@ -381,6 +382,11 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
    kk_device_finish_meta(dev);
    kk_device_finish_lib(dev);
    kk_query_table_finish(dev, &dev->occlusion_queries);
+   for (unsigned i = 0; i < dev->ts_heaps.count; i++) {
+      util_vma_heap_finish(&dev->ts_heaps.vma[i]);
+      mtl_release(dev->ts_heaps.heaps[i]);
+   }
+   simple_mtx_destroy(&dev->ts_heaps.lock);
    kk_destroy_sampler_heap(dev, &dev->samplers);
 
    /* Geometry heap */
