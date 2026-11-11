@@ -134,7 +134,7 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
          goto fail;
    } else {
       const struct radv_physical_device *pdev = radv_device_physical(device);
-      uint64_t alloc_size = align64(pAllocateInfo->allocationSize, 4096);
+      uint64_t alloc_size = align64(pAllocateInfo->allocationSize, pdev->info.max_alignment);
       uint32_t heap_index;
 
       heap_index = pdev->memory_properties.memoryTypes[pAllocateInfo->memoryTypeIndex].heapIndex;
