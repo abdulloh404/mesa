@@ -1077,6 +1077,18 @@ int ac_drm_free_userqueue(ac_drm_device *dev, uint32_t queue_id)
    return drm_ioctl_write_read(dev->fd, DRM_AMDGPU_USERQ, &userq, sizeof(userq));
 }
 
+int ac_drm_gang_userqueue(ac_drm_device *dev, uint32_t leader_queue_id, uint32_t follower_queue_id)
+{
+   union drm_amdgpu_userq userq;
+
+   memset(&userq, 0, sizeof(userq));
+   userq.in_cg.op = AMDGPU_USERQ_OP_CREATE_GANG;
+   userq.in_cg.leader_queue_id = leader_queue_id;
+   userq.in_cg.follower_queue_id = follower_queue_id;
+
+   return drm_ioctl_write_read(dev->fd, DRM_AMDGPU_USERQ, &userq, sizeof(userq));
+}
+
 int ac_drm_userq_signal(ac_drm_device *dev, struct drm_amdgpu_userq_signal *signal_data)
 {
    return drm_ioctl_write_read(dev->fd, DRM_AMDGPU_USERQ_SIGNAL,
