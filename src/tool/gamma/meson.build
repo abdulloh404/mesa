@@ -13,6 +13,8 @@ dep_sdl3 = dependency('sdl3')
 
 dep_vulkan = dependency('vulkan')
 
+dep_vulkan_memory_allocator = dependency('VulkanMemoryAllocator')
+
 gamma_includes = [
   inc_include,
   inc_src,
@@ -28,7 +30,7 @@ gamma_lib = static_library(
   cpp_args: [cpp_msvc_compat_args],
   link_with: [],
   include_directories: gamma_includes,
-  dependencies: [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan],
+  dependencies: [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan, dep_vulkan_memory_allocator],
 )
 
 executable(
@@ -46,7 +48,7 @@ executable(
   gnu_symbol_visibility: 'hidden',
   link_with: [gamma_lib],
   include_directories: gamma_includes,
-  dependencies: [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan],
+  dependencies: [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan, dep_vulkan_memory_allocator],
 )
 
 executable(
@@ -56,5 +58,5 @@ executable(
   gnu_symbol_visibility: 'hidden',
   link_with: [gamma_lib],
   include_directories: gamma_includes,
-  dependencies: [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan],
+  dependencies: [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan, dep_vulkan_memory_allocator],
 )
