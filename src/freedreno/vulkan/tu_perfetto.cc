@@ -66,6 +66,8 @@ static const struct {
    [BLIT_STAGE_ID]           = { "Blit", "Performing a Blit operation" },
    [DRAW_STAGE_ID]           = { "Draw", "Performing a graphics-pipeline draw" },
    [COMPUTE_STAGE_ID]        = { "Compute", "Compute job" },
+   [DGC_PREPROCESS_STAGE_ID] = { "DGC Preprocess" },
+   [DGC_EXECUTE_STAGE_ID]    = { "DGC Execute" },
    [CLEAR_SYSMEM_STAGE_ID]   = { "Clear Sysmem", "" },
    [CLEAR_GMEM_STAGE_ID]     = { "Clear GMEM", "Per-tile (GMEM) clear" },
    [GENERIC_CLEAR_STAGE_ID]  = { "Clear Sysmem/Gmem", ""},
@@ -873,6 +875,8 @@ CREATE_EVENT_CALLBACK(draw_ib_sysmem, BYPASS_STAGE_ID)
 CREATE_EVENT_CALLBACK(draw, DRAW_STAGE_ID)
 CREATE_EVENT_CALLBACK(compute, COMPUTE_STAGE_ID)
 CREATE_EVENT_CALLBACK(compute_indirect, COMPUTE_STAGE_ID)
+CREATE_EVENT_CALLBACK(dgc_preprocess, DGC_PREPROCESS_STAGE_ID)
+CREATE_EVENT_CALLBACK(dgc_execute, DGC_EXECUTE_STAGE_ID)
 CREATE_EVENT_CALLBACK(generic_clear, GENERIC_CLEAR_STAGE_ID)
 CREATE_EVENT_CALLBACK(gmem_clear, CLEAR_GMEM_STAGE_ID)
 CREATE_EVENT_CALLBACK(sysmem_clear, CLEAR_SYSMEM_STAGE_ID)

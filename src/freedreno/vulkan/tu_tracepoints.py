@@ -290,6 +290,19 @@ begin_end_tp('compute_indirect',
                                       is_indirect=True, c_format="%ux%ux%u",
                                       fields=['x', 'y', 'z'])])
 
+begin_end_tp('dgc_preprocess',
+    toggle_name='dgc',
+    args=[Arg(type='uint32_t', var='max_sequence_count', c_format='%u'),
+          Arg(type='uint32_t', var='chunk_count', c_format='%u'),
+          Arg(type='uint32_t', var='token_count', c_format='%u')])
+
+begin_end_tp('dgc_execute',
+    toggle_name='dgc',
+    args=[Arg(type='uint8_t', var='compute', c_format='%u'),
+          Arg(type='uint8_t', var='indexed', c_format='%u'),
+          Arg(type='uint8_t', var='is_preprocessed', c_format='%u'),
+          Arg(type='uint32_t', var='max_sequence_count', c_format='%u')])
+
 # Performance warnings
 
 singular_tp('warning_slow_clear_lrz', toggle_name='perf_warnings')
