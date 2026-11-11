@@ -817,6 +817,7 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
       }
 
       std::shared_ptr<gamma_backed_buffer> accel_struct_download = nullptr;
+      uint64_t max_size = 1;
       if (has_driver_stats) {
          if (!replayer->traces.empty()) {
             std::shared_ptr<gamma_backed_buffer> hashes = gamma_create_backed_buffer(
@@ -857,12 +858,14 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
             gamma_check_vk_result(vkDeviceWaitIdle(replayer->device));
          }
 
-         uint64_t max_size = 1;
+#define GAMMA_AS_DOWNLOAD_BATCH_SIZE 32
+
          for (uint64_t size : sizes)
             max_size = MAX2(max_size, size);
 
-         accel_struct_download = gamma_create_backed_buffer(replayer, max_size, gamma_memory_type_host_visible_cached,
-                                                            VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+         accel_struct_download =
+            gamma_create_backed_buffer(replayer, max_size * GAMMA_AS_DOWNLOAD_BATCH_SIZE,
+                                       gamma_memory_type_host_visible_cached, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
       }
 
       timestamp_index = 0;
@@ -881,27 +884,46 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
                result.compacted_size = sizes[i];
 
             timestamp_index += 2;
+         }
+         if (!blas)
+            break;
+      }
 
-            if (has_driver_stats) {
-               gamma_check_vk_result(vkResetCommandPool(replayer->device, replayer->command_pool, 0));
-               gamma_check_vk_result(vkBeginCommandBuffer(replayer->command_buffer, &begin_info));
-               VkBufferCopy copy = {
-                  .size = sizes[i],
-               };
-               vkCmdCopyBuffer(replayer->command_buffer, build->as_storage->buffer, accel_struct_download->buffer, 1,
-                               &copy);
+      if (has_driver_stats) {
+         uint32_t last_index = 0;
+
+         gamma_check_vk_result(vkResetCommandPool(replayer->device, replayer->command_pool, 0));
+         gamma_check_vk_result(vkBeginCommandBuffer(replayer->command_buffer, &begin_info));
+
+         for (unsigned i = 0; i < permuted_builds.size(); ++i) {
+            auto build = permuted_builds[i];
+
+            VkBufferCopy copy = {
+               .dstOffset = (i - last_index) * max_size,
+               .size = sizes[i],
+            };
+            vkCmdCopyBuffer(replayer->command_buffer, build->as_storage->buffer, accel_struct_download->buffer, 1,
+                            &copy);
+
+            if (i - last_index + 1 >= GAMMA_AS_DOWNLOAD_BATCH_SIZE || i == permuted_builds.size() - 1) {
                gamma_check_vk_result(vkEndCommandBuffer(replayer->command_buffer));
                gamma_check_vk_result(vkQueueSubmit(replayer->queue, 1, &submitInfo, VK_NULL_HANDLE));
                gamma_check_vk_result(vkDeviceWaitIdle(replayer->device));
 
-               if (replayer->driver == VK_DRIVER_ID_MESA_RADV) {
-                  replayer->results[inv_permutation[i]].driver_stats =
-                     gamma_get_bvh_stats_radv(accel_struct_download->map);
+               uint32_t first_index = last_index;
+               for (; last_index <= i; last_index++) {
+                  const uint8_t *data = (uint8_t *)accel_struct_download->map;
+                  data += (last_index - first_index) * max_size;
+                  if (replayer->driver == VK_DRIVER_ID_MESA_RADV)
+                     replayer->results[inv_permutation[last_index]].driver_stats = gamma_get_bvh_stats_radv(data);
+               }
+
+               if (i != permuted_builds.size() - 1) {
+                  gamma_check_vk_result(vkResetCommandPool(replayer->device, replayer->command_pool, 0));
+                  gamma_check_vk_result(vkBeginCommandBuffer(replayer->command_buffer, &begin_info));
                }
             }
          }
-         if (!blas)
-            break;
       }
    }
 }
