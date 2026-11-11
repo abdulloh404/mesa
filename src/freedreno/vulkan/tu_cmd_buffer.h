@@ -902,6 +902,14 @@ tu6_emit_descriptor_sets(struct tu_cmd_buffer *cmd,
 template <chip CHIP>
 void tu_prepare_generated_draw(struct tu_cmd_buffer *cmd, bool indexed);
 
+/* Emit the driver params of the given VS for a generated draw, only the ones
+ * CP_DRAW_INDIRECT_MULTI doesn't write.
+ */
+struct tu_draw_state
+tu_emit_generated_draw_vs_params(struct tu_cmd_buffer *cmd,
+                                 const struct tu_program_descriptor_linkage *link,
+                                 const struct tu_shader *vs);
+
 struct tu_set_render_mode {
    enum a6xx_marker mode;
    bool uses_gmem;

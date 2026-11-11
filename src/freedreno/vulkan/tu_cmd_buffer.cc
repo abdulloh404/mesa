@@ -9327,6 +9327,24 @@ tu6_emit_vs_params(struct tu_cmd_buffer *cmd,
    }
 }
 
+struct tu_draw_state
+tu_emit_generated_draw_vs_params(struct tu_cmd_buffer *cmd,
+                                 const struct tu_program_descriptor_linkage *link,
+                                 const struct tu_shader *vs)
+{
+   const uint32_t view_index =
+      cmd->state.sw_multiview ? cmd->state.sw_view_index : 0;
+   struct ir3_driver_params_vs params =
+      tu6_build_driver_params_vs(0, 0, 0, view_index, 0);
+
+   struct tu_draw_state state = {};
+   bool need_ubo;
+   if (!tu_vs_params_offset(link) ||
+       !tu6_build_vs_params(cmd, link, vs, &params, true, &state, &need_ubo))
+      return (struct tu_draw_state) {};
+   return state;
+}
+
 template <chip CHIP>
 static void
 tu6_emit_empty_vs_params(struct tu_cmd_buffer *cmd)
