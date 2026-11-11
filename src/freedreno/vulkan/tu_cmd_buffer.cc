@@ -9046,10 +9046,8 @@ tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel)
 }
 
 uint32_t
-tu_vs_params_offset(struct tu_cmd_buffer *cmd)
+tu_vs_params_offset(const struct tu_program_descriptor_linkage *link)
 {
-   const struct tu_program_descriptor_linkage *link =
-      &cmd->state.program.link[MESA_SHADER_VERTEX];
    const struct ir3_const_state *const_state = &link->const_state;
 
    uint32_t param_offset =
@@ -9095,11 +9093,10 @@ tu6_build_driver_params_vs(uint32_t draw_id,
 }
 
 static void
-tu6_get_driver_params_ubo_info(struct tu_cmd_buffer *cmd,
+tu6_get_driver_params_ubo_info(const struct tu_shader *vs,
                                int32_t *driver_params_ubo_idx,
                                uint32_t *driver_params_size_vec4)
 {
-   const struct tu_shader *vs = cmd->state.shaders[MESA_SHADER_VERTEX];
    const struct ir3_shader_variant *variant = vs->variant;
    const struct ir3_const_state *const_state = variant->const_state;
 
@@ -9160,6 +9157,96 @@ tu6_emit_driver_params_consts(struct tu_cs *cs,
    tu_cs_emit_qw(cs, consts_iova);
 }
 
+uint32_t
+tu_vs_params_offset(struct tu_cmd_buffer *cmd)
+{
+   return tu_vs_params_offset(&cmd->state.program.link[MESA_SHADER_VERTEX]);
+}
+
+/* Build the draw state that loads the driver params of a VS.
+ * CP_DRAW_INDIRECT_MULTI writes the first vec4 of the params itself, so
+ * indirect draws don't emit the VFD registers, nor the consts when they are
+ * loaded via preamble.
+ */
+static bool
+tu6_build_vs_params(struct tu_cmd_buffer *cmd,
+                    const struct tu_program_descriptor_linkage *link,
+                    const struct tu_shader *vs,
+                    const struct ir3_driver_params_vs *params,
+                    bool indirect,
+                    struct tu_draw_state *state,
+                    bool *need_ubo_out)
+{
+   uint32_t offset = tu_vs_params_offset(link);
+
+   const bool lower_draw_id = cmd->device->compiler->options.lower_draw_id;
+   const bool load_shader_consts_via_preamble =
+      cmd->device->physical_device->info->props.load_shader_consts_via_preamble;
+   const unsigned num_vec4 = (cmd->state.sw_multiview || lower_draw_id) ? 2 : 1;
+
+   uint64_t iova = 0;
+   int32_t driver_params_ubo_idx = -1;
+   uint32_t driver_params_size_vec4 = 0;
+   bool need_ubo = load_shader_consts_via_preamble;
+   const bool need_consts = !load_shader_consts_via_preamble || !indirect;
+
+   if (offset) {
+      if (need_ubo) {
+         tu6_get_driver_params_ubo_info(vs, &driver_params_ubo_idx,
+                                        &driver_params_size_vec4);
+         need_ubo = driver_params_ubo_idx >= 0 && driver_params_size_vec4 > 0;
+      }
+
+      if (need_ubo || need_consts) {
+         if (!tu6_allocate_driver_params_vs(cmd, params, &iova)) {
+            return false;
+         }
+      }
+   }
+
+   uint32_t vs_params_size = 0;
+   if (!indirect)
+      vs_params_size += 3; /* VFD regs (3) */
+   if (offset) {
+      if (need_consts)
+         vs_params_size += 4; /* CONSTS packet (4) */
+      if (need_ubo)
+         vs_params_size += 6; /* UBO packet (6) */
+   }
+
+   struct tu_cs cs;
+   VkResult result = tu_cs_begin_sub_stream(&cmd->sub_cs, vs_params_size, &cs);
+   if (result != VK_SUCCESS) {
+      vk_command_buffer_set_error(&cmd->vk, result);
+      return false;
+   }
+
+   if (!indirect) {
+      tu_cs_emit_regs(&cs,
+                      A6XX_VFD_INDEX_OFFSET(params->vtxid_base),
+                      A6XX_VFD_INSTANCE_START_OFFSET(params->instid_base));
+   }
+
+   /* It is implemented as INDIRECT load even on a750+ because with UBO
+    * lowering it would be tricky to get const offset for to use in multidraw,
+    * also we would need to ensure the offset is not 0.
+    */
+   if (offset) {
+      if (need_ubo) {
+         tu6_emit_driver_params_ubo(&cs, iova,
+                             driver_params_ubo_idx, driver_params_size_vec4);
+      }
+      if (need_consts)
+         tu6_emit_driver_params_consts(&cs, offset,
+                                       need_ubo ? 1 : num_vec4, iova);
+   }
+
+   struct tu_cs_entry entry = tu_cs_end_sub_stream(&cmd->sub_cs, &cs);
+   *state = (struct tu_draw_state) {entry.bo->iova + entry.offset, entry.size / 4};
+   *need_ubo_out = offset && need_ubo;
+   return true;
+}
+
 static void
 tu6_emit_vs_params(struct tu_cmd_buffer *cmd,
                    struct tu_cs *indirect_draw_cs,
@@ -9171,10 +9258,6 @@ tu6_emit_vs_params(struct tu_cmd_buffer *cmd,
 {
    uint32_t offset = tu_vs_params_offset(cmd);
 
-   const bool lower_draw_id = cmd->device->compiler->options.lower_draw_id;
-   const bool load_shader_consts_via_preamble =
-      cmd->device->physical_device->info->props.load_shader_consts_via_preamble;
-
    /* When emulating multiview in software the current view index is passed to
     * the VS as a driver param, see tu_sw_multiview_draw(). It lives in the
     * second vec4 so that CP_DRAW_INDIRECT_MULTI, which overwrites the first
@@ -9182,7 +9265,6 @@ tu6_emit_vs_params(struct tu_cmd_buffer *cmd,
     */
    const bool sw_multiview = cmd->state.sw_multiview;
    const uint32_t view_index = sw_multiview ? cmd->state.sw_view_index : 0;
-   const unsigned num_vec4 = (sw_multiview || lower_draw_id) ? 2 : 1;
 
    /* Beside re-emitting params when they are changed, we should re-emit
     * them after constants are invalidated via SP_UPDATE_CNTL or after we
@@ -9204,62 +9286,11 @@ tu6_emit_vs_params(struct tu_cmd_buffer *cmd,
    struct ir3_driver_params_vs params = tu6_build_driver_params_vs(
       draw_id, vertex_offset, first_instance, view_index, draw_id_offset);
 
-   uint64_t iova = 0;
-   int32_t driver_params_ubo_idx = -1;
-   uint32_t driver_params_size_vec4 = 0;
-   bool need_ubo = load_shader_consts_via_preamble;
-   const bool need_consts = !load_shader_consts_via_preamble || !indirect;
-
-   if (offset) {
-      if (need_ubo) {
-         tu6_get_driver_params_ubo_info(cmd, &driver_params_ubo_idx,
-                                        &driver_params_size_vec4);
-         need_ubo = driver_params_ubo_idx >= 0 && driver_params_size_vec4 > 0;
-      }
-
-      if (need_ubo || need_consts) {
-         if (!tu6_allocate_driver_params_vs(cmd, &params, &iova)) {
-            return;
-         }
-      }
-   }
-
-   uint32_t vs_params_size = 0;
-   if (!indirect)
-      vs_params_size += 3; /* VFD regs (3) */
-   if (offset) {
-      if (need_consts)
-         vs_params_size += 4; /* CONSTS packet (4) */
-      if (need_ubo)
-         vs_params_size += 6; /* UBO packet (6) */
-   }
-
-   struct tu_cs cs;
-   VkResult result = tu_cs_begin_sub_stream(&cmd->sub_cs, vs_params_size, &cs);
-   if (result != VK_SUCCESS) {
-      vk_command_buffer_set_error(&cmd->vk, result);
+   bool need_ubo;
+   if (!tu6_build_vs_params(cmd, &cmd->state.program.link[MESA_SHADER_VERTEX],
+                            cmd->state.shaders[MESA_SHADER_VERTEX], &params,
+                            indirect, &cmd->state.vs_params, &need_ubo))
       return;
-   }
-
-   if (!indirect) {
-      tu_cs_emit_regs(&cs,
-                      A6XX_VFD_INDEX_OFFSET(vertex_offset),
-                      A6XX_VFD_INSTANCE_START_OFFSET(first_instance));
-   }
-
-   /* It is implemented as INDIRECT load even on a750+ because with UBO
-    * lowering it would be tricky to get const offset for to use in multidraw,
-    * also we would need to ensure the offset is not 0.
-    */
-   if (offset) {
-      if (need_ubo) {
-         tu6_emit_driver_params_ubo(&cs, iova,
-                             driver_params_ubo_idx, driver_params_size_vec4);
-      }
-      if (need_consts)
-         tu6_emit_driver_params_consts(&cs, offset,
-                                       need_ubo ? 1 : num_vec4, iova);
-   }
 
    cmd->state.last_vs_params.vertex_offset = vertex_offset;
    cmd->state.last_vs_params.first_instance = first_instance;
@@ -9269,9 +9300,6 @@ tu6_emit_vs_params(struct tu_cmd_buffer *cmd,
    cmd->state.last_vs_params.sw_multiview = sw_multiview;
    cmd->state.last_vs_params.indirect = indirect;
    cmd->state.last_vs_params.empty = false;
-
-   struct tu_cs_entry entry = tu_cs_end_sub_stream(&cmd->sub_cs, &cs);
-   cmd->state.vs_params = (struct tu_draw_state) {entry.bo->iova + entry.offset, entry.size / 4};
 
    cmd->state.dirty |= TU_CMD_DIRTY_VS_PARAMS;
 

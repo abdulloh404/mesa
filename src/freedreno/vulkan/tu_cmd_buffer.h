@@ -882,6 +882,9 @@ tu_draw_initiator_from_state(VkPrimitiveTopology topology, unsigned patch_contro
                              enum pc_di_src_sel src_sel);
 
 uint32_t
+tu_vs_params_offset(const struct tu_program_descriptor_linkage *link);
+
+uint32_t
 tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel);
 
 uint32_t
