@@ -1408,6 +1408,14 @@ use_hw_binning(struct tu_cmd_buffer *cmd)
       return true;
    }
 
+   /* DGC preprocessing in a render pass runs only in the binning pass, see
+    * tu_dgc_preprocess().
+    */
+   if (cmd->state.rp.has_dgc_preprocess) {
+      assert(vsc->binning_possible);
+      return true;
+   }
+
    return vsc->binning_possible && vsc->binning_useful;
 }
 
@@ -1469,6 +1477,13 @@ use_sysmem_rendering(struct tu_cmd_buffer *cmd,
        !vsc->binning_possible) {
       cmd->state.rp.force_render_mode_reason =
          "QUERY_TYPE_PRIMITIVES_GENERATED is incompatible with non-hw binning GMEM rendering";
+      return true;
+   }
+
+   /* DGC preprocessing requires hw binning in GMEM, see use_hw_binning. */
+   if (cmd->state.rp.has_dgc_preprocess && !vsc->binning_possible) {
+      cmd->state.rp.force_render_mode_reason =
+         "DGC preprocessing is incompatible with non-hw binning GMEM rendering";
       return true;
    }
 
@@ -3473,6 +3488,8 @@ tu7_emit_concurrent_binning_gmem(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
 
    tu7_cb_disable_reason(disable_cb, cmd,
       "xfb/prim-gen/prim-counters/vtx-stats query is running");
+   disable_cb |= tu7_cb_disable_reason(cmd->state.rp.has_dgc_preprocess, cmd,
+                                       "DGC preprocessing");
    tu7_cb_disable_reason(!use_hw_binning, cmd, "hw binning disabled");
 
    if (!tu7_emit_concurrent_binning_start(cmd, cs, disable_cb || !use_hw_binning))
@@ -6334,6 +6351,14 @@ tu_render_pass_state_merge(struct tu_cmd_buffer *cmd, const struct tu_render_pas
    struct tu_render_pass_state *dst = &cmd->state.rp;
    dst->xfb_used |= src->xfb_used;
    dst->has_tess |= src->has_tess;
+   /* Preprocess buffer ranges are tracked per command buffer, so we can't
+    * tell whether the ranges of the two overlap.
+    */
+   if (dst->has_dgc_preprocess && src->has_dgc_preprocess) {
+      dst->disable_gmem = true;
+      dst->force_render_mode_reason = "DGC preprocessing in multiple command buffers";
+   }
+   dst->has_dgc_preprocess |= src->has_dgc_preprocess;
    dst->has_prim_generated_query_in_rp |= src->has_prim_generated_query_in_rp;
    dst->has_vtx_stats_query_in_rp |= src->has_vtx_stats_query_in_rp;
    dst->has_zpass_done_sample_count_write_in_rp |= src->has_zpass_done_sample_count_write_in_rp;
