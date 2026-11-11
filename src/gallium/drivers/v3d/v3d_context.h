@@ -103,6 +103,8 @@ void v3d_job_add_bo(struct v3d_job *job, struct v3d_bo *bo);
 #define V3D_DIRTY_COMPILED_TES        (1ull << 50)
 #define V3D_DIRTY_TCS_INPUTS          (1ull << 51)
 #define V3D_DIRTY_TES_INPUTS          (1ull << 52)
+#define V3D_DIRTY_TCSTEX              (1ull << 53)
+#define V3D_DIRTY_TESTEX              (1ull << 54)
 
 #define V3D_MAX_FS_INPUTS 64
 
