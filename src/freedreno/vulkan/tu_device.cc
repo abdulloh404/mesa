@@ -1227,7 +1227,8 @@ tu_get_properties(struct tu_physical_device *pdevice,
       VK_INDIRECT_COMMANDS_INPUT_MODE_DXGI_INDEX_BUFFER_EXT;
    props->supportedIndirectCommandsShaderStages = VK_SHADER_STAGE_ALL_GRAPHICS |
       VK_SHADER_STAGE_COMPUTE_BIT;
-   props->supportedIndirectCommandsShaderStagesPipelineBinding = 0;
+   props->supportedIndirectCommandsShaderStagesPipelineBinding =
+      VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_COMPUTE_BIT;
    props->supportedIndirectCommandsShaderStagesShaderBinding = 0;
    props->deviceGeneratedCommandsTransformFeedback = true;
    props->deviceGeneratedCommandsMultiDrawIndirectCount = true;

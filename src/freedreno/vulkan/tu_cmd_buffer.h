@@ -889,12 +889,6 @@ struct tu_draw_state
 tu_emit_fs_params(struct tu_cmd_buffer *cmd, struct tu_shader *fs,
                   const struct tu_program_descriptor_linkage *link);
 
-uint32_t
-tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel);
-
-uint32_t
-tu_vs_params_offset(struct tu_cmd_buffer *cmd);
-
 template <chip CHIP>
 void
 tu_dgc_emit_depth_plane(struct tu_cmd_buffer *cmd, struct tu_cs *cs,

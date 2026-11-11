@@ -41,6 +41,8 @@ enum tu_dgc_buffer : uint32_t {
 
 /* Slot sizes in dwords. */
 #define TU_DGC_MAIN_DWORDS 64
+#define TU_DGC_PIPELINE_COMMAND_DWORDS 64
+#define TU_DGC_PIPELINE_MAIN_DWORDS (TU_DGC_MAIN_DWORDS + TU_DGC_PIPELINE_COMMAND_DWORDS)
 #define TU_DGC_CONSTS_DWORDS 640
 #define TU_DGC_VB_DWORDS 192
 #define TU_DGC_PARAMS_DWORDS 16
@@ -87,6 +89,7 @@ struct tu_dgc_args {
    uint64_t src_indirect_addr;
    uint64_t dst_buffer_addr[TU_DGC_MAX_BUFFERS];
    uint64_t trampoline_addr;
+   uint64_t pipeline_states_addr;
    uint32_t sequences_per_ib;
    uint32_t max_sequence_count;
    uint32_t ib_sequence_offset;
@@ -132,6 +135,10 @@ struct tu_dgc_pipeline_state {
    uint32_t vs_params_ubo_size;
    uint32_t subgroup_size;
    uint32_t subgroup_id_shift;
+   uint32_t const_address[2];
+   uint32_t program_address[2];
+   uint32_t program_dwords;
+   uint32_t compute_end_commands[2];
 };
 
 struct tu_dgc_state {
@@ -212,7 +219,8 @@ tu_dgc_buffer_stride(const struct fd_dev_info *info, const struct vk_indirect_co
    bool split = tu_dgc_splits_draws(info, layout);
    switch (buffer) {
    case TU_DGC_MAIN:
-      return TU_DGC_MAIN_DWORDS + (split ? TU_DGC_DRAW_SPLIT_MAIN_DWORDS : 0);
+      return ((layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES)) ? TU_DGC_PIPELINE_MAIN_DWORDS : TU_DGC_MAIN_DWORDS) +
+             (split ? TU_DGC_DRAW_SPLIT_MAIN_DWORDS : 0);
    case TU_DGC_CONSTS:
       return TU_DGC_CONSTS_DWORDS;
    case TU_DGC_VB:

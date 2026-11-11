@@ -44,6 +44,8 @@ template <chip CHIP> class tu_dgc_shader_builder {
    nir_def *sequence_index;
    nir_def *chunk_sequence_index;
    nir_def *sequence_src_addr;
+   nir_def *pipeline_state_addr;
+   nir_def *constants_src_addr;
    nir_def *sequence_dst_addr[TU_DGC_MAX_BUFFERS];
    /* Dwords written to each slot: output_offsets is the runtime value,
     * max_dwords is the CPU-side upper bound over all branches.
@@ -79,6 +81,7 @@ template <chip CHIP> class tu_dgc_shader_builder {
 
       emit_if(nir_ult(&b, chunk_sequence_index, nir_umin(&b, remaining, capacity)), [&] {
          init_sequence_addresses(base);
+         emit_pipeline_commands();
          emit_constants();
          if (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_DISPATCH))
             emit_compute();
@@ -105,6 +108,41 @@ template <chip CHIP> class tu_dgc_shader_builder {
             sizeof(tu_dgc_args::dst_buffer_addr[0]) * 8);
          sequence_dst_addr[buffer] = nir_iadd(&b, base_addr, offset_bytes);
       }
+
+      if (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES)) {
+         nir_def *index = load_global(sequence_src_addr, layout->ies_src_offset_B);
+         nir_def *offset_bytes = nir_imul_imm(&b, nir_u2u64(&b, index), sizeof(struct tu_dgc_pipeline_state));
+         pipeline_state_addr = nir_iadd(&b, load_arg(pipeline_states_addr), offset_bytes);
+         constants_src_addr = nir_pack_64_2x32(&b, load_pipeline(const_address));
+      }
+   }
+
+   /* Copy the program packets of the selected pipeline to the start of the
+    * MAIN slot.
+    */
+   void emit_pipeline_commands()
+   {
+      if (!(layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES)))
+         return;
+
+      nir_def *address = nir_pack_64_2x32(&b, load_pipeline(program_address));
+      nir_def *size = load_pipeline(program_dwords);
+      nir_def *vectors = nir_ushr_imm(&b, size, 2);
+
+      emit_loop(imm(0), vectors, 1, [&](nir_def *i) {
+         nir_def *offset_bytes = nir_ishl_imm(&b, i, 4);
+         nir_def *source_addr = offset_address(address, offset_bytes);
+         store_global(sequence_dst_addr[TU_DGC_MAIN], offset_bytes, load_global(source_addr, 0, 4));
+      });
+
+      emit_loop(nir_ishl_imm(&b, vectors, 2), size, 1, [&](nir_def *i) {
+         nir_def *offset_bytes = nir_ishl_imm(&b, i, 2);
+         nir_def *source_addr = offset_address(address, offset_bytes);
+         store_global(sequence_dst_addr[TU_DGC_MAIN], offset_bytes, load_global(source_addr, 0));
+      });
+
+      nir_store_var(&b, output_offsets[TU_DGC_MAIN], size, 1);
+      max_dwords[TU_DGC_MAIN] += TU_DGC_PIPELINE_COMMAND_DWORDS;
    }
 
    /* Pad the rest of the slot with a NOP. The static asserts account for the
@@ -112,13 +150,15 @@ template <chip CHIP> class tu_dgc_shader_builder {
     */
    void pad_main()
    {
-      /* The largest sequence with the NOP header. Graphics: the CONST and VB
-       * draw states, PC_RESTART_INDEX and an indexed CP_DRAW_INDIRECT_MULTI
-       * with a count. Compute: the constants IB with its NOP, CP_LOAD_STATE6
-       * of the driver params UBO, SP_CS_NDRANGE_0/7 and CP_EXEC_CS_INDIRECT.
+      /* The largest sequence, without the pipeline commands and with the
+       * NOP header. Graphics: the CONST and VB draw states, PC_RESTART_INDEX
+       * and an indexed CP_DRAW_INDIRECT_MULTI with a count. Compute: the
+       * constants IB with its NOP, CP_LOAD_STATE6 of the driver params UBO,
+       * SP_CS_NDRANGE_0/7, CP_EXEC_CS_INDIRECT and compute_end_commands.
        */
       static_assert(4 + 4 + 2 + 12 + 1 <= TU_DGC_MAIN_DWORDS);
-      static_assert(5 + 6 + 2 * 2 + 5 + 1 <= TU_DGC_MAIN_DWORDS);
+      static_assert(5 + 6 + 2 * 2 + 5 + ARRAY_SIZE(tu_dgc_pipeline_state::compute_end_commands) + 1 <=
+                    TU_DGC_MAIN_DWORDS);
 
       nir_def *used = nir_load_var(&b, output_offsets[TU_DGC_MAIN]);
       nir_def *padding = nir_isub(&b, imm(slot_dwords(TU_DGC_MAIN)), used);
@@ -156,8 +196,11 @@ template <chip CHIP> class tu_dgc_shader_builder {
                           .range_base = offset, .range = count * 4);
    }
 
+   /* With an IES each sequence selects its own pipeline state. */
    nir_def *load_pipeline_at(unsigned offset, unsigned count = 1)
    {
+      if (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES))
+         return load_global(pipeline_state_addr, offset, count);
       return load_state_at(offsetof(struct tu_dgc_state, pipeline) + offset, count);
    }
 
@@ -395,6 +438,9 @@ template <chip CHIP> class tu_dgc_shader_builder {
 
    nir_def *load_constants_at(nir_def *offset_bytes, unsigned count)
    {
+      if (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES))
+         return load_global(offset_address(constants_src_addr, offset_bytes), 0, count);
+
       return nir_load_ubo(&b, count, 32, constants_ubo, offset_bytes,
                           .align_mul = count * sizeof(uint32_t), .align_offset = 0,
                           .range_base = 0, .range = TU_DGC_CONSTS_DWORDS * sizeof(uint32_t));
@@ -758,6 +804,9 @@ template <chip CHIP> class tu_dgc_shader_builder {
       emit_pkt7(CP_EXEC_CS_INDIRECT, 4, { imm(0) });
       emit_address(TU_DGC_MAIN, sequence_dst_addr[TU_DGC_PARAMS]);
       emit_dwords(TU_DGC_MAIN, load_pipeline(exec_local_size));
+
+      if (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES))
+         emit_dwords(TU_DGC_MAIN, load_pipeline(compute_end_commands));
    }
 };
 

@@ -229,6 +229,8 @@ tu_UpdateIndirectExecutionSetShaderEXT(VkDevice device,
 }
 
 struct tu_dgc_shader_state {
+   const struct tu_pipeline *pipeline;
+   struct tu_draw_state load_state;
    const struct tu_program_state *program;
    struct tu_shader *const *shaders;
 };
@@ -350,11 +352,14 @@ tu_dgc_prepare_graphics_state(struct tu_cmd_buffer *cmd, const struct tu_dgc_sha
 {
    bool indexed = layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_DRAW_INDEXED);
 
-   state->draw_initiator = tu_draw_initiator(cmd, indexed ? DI_SRC_SEL_DMA : DI_SRC_SEL_AUTO_INDEX);
+   state->draw_initiator = tu_draw_initiator_from_state(
+      static_cast<VkPrimitiveTopology>(cmd->vk.dynamic_graphics_state.ia.primitive_topology),
+      cmd->vk.dynamic_graphics_state.ts.patch_control_points, shaders->shaders,
+      static_cast<a4xx_index_size>(cmd->state.index_size), indexed ? DI_SRC_SEL_DMA : DI_SRC_SEL_AUTO_INDEX);
    if (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_IB))
       state->draw_initiator &= ~CP_DRAW_INDX_OFFSET_0_INDEX_SIZE__MASK;
 
-   state->vs_params = tu_vs_params_offset(cmd);
+   state->vs_params = tu_vs_params_offset(&shaders->program->link[MESA_SHADER_VERTEX]);
 
    /* Split draws need draw_id_offset from the driver params UBO. */
    const struct ir3_const_state *ir_state = shaders->shaders[MESA_SHADER_VERTEX]->variant->const_state;
@@ -388,6 +393,7 @@ tu_dgc_prepare_common_state(struct tu_cmd_buffer *cmd, const struct vk_indirect_
 }
 
 struct tu_dgc_preprocess_data {
+   struct tu_cs_memory pipelines;
    struct tu_cs_memory state;
    struct tu_draw_state constants;
    struct tu_descriptor_set descriptor_set;
@@ -451,6 +457,147 @@ tu_dgc_prepare_descriptors(struct tu_cmd_buffer *cmd, VkPipelineLayout pipeline_
 }
 
 template <chip CHIP>
+static void
+tu_dgc_emit_graphics_program(struct tu_cmd_buffer *cmd, const struct tu_dgc_shader_state *shaders,
+                             struct tu_cs *cs)
+{
+   const struct tu_program_state *program = shaders->program;
+   struct tu_graphics_shader_state shader_state = {};
+   VkResult result = tu_build_graphics_pipeline_state<CHIP>(cmd, shaders->pipeline, &shader_state);
+   if (result != VK_SUCCESS) {
+      vk_command_buffer_set_error(&cmd->vk, result);
+      return;
+   }
+
+   const struct tu_pipeline *pipeline = shaders->pipeline;
+   struct tu_draw_state patch_control_points =
+      pipeline->set_state_mask & BITFIELD_BIT(TU_DYNAMIC_STATE_PATCH_CONTROL_POINTS) ?
+      pipeline->dynamic_state[TU_DYNAMIC_STATE_PATCH_CONTROL_POINTS] :
+      tu_emit_patch_control_points<CHIP>(cmd, shaders->shaders, program,
+         cmd->vk.dynamic_graphics_state.ts.patch_control_points);
+
+   struct tu_draw_state fs_params = tu_emit_fs_params(cmd, shaders->shaders[MESA_SHADER_FRAGMENT],
+      &program->link[MESA_SHADER_FRAGMENT]);
+
+   struct tu_dgc_program_group {
+      unsigned id;
+      struct tu_draw_state state;
+   } groups[] = {
+      { TU_DRAW_STATE_PROGRAM_CONFIG, program->config_state },
+      { TU_DRAW_STATE_VS, program->vs_state },
+      { TU_DRAW_STATE_VS_BINNING, program->vs_binning_state },
+      { TU_DRAW_STATE_HS, program->hs_state },
+      { TU_DRAW_STATE_DS, program->ds_state },
+      { TU_DRAW_STATE_GS, program->gs_state },
+      { TU_DRAW_STATE_GS_BINNING, program->gs_binning_state },
+      { TU_DRAW_STATE_FS, program->fs_state },
+      { TU_DRAW_STATE_VPC, program->vpc_state },
+      { TU_DRAW_STATE_DESC_SETS_LOAD, shaders->load_state },
+      { TU_DRAW_STATE_DYNAMIC + TU_DYNAMIC_STATE_PATCH_CONTROL_POINTS, patch_control_points },
+      { TU_DRAW_STATE_DYNAMIC + TU_DYNAMIC_STATE_VERTEX_INPUT, shader_state.vertex_input },
+      { TU_DRAW_STATE_DYNAMIC + TU_DYNAMIC_STATE_RAST, shader_state.rasterization },
+      { TU_DRAW_STATE_FS_PARAMS, fs_params },
+      { TU_DRAW_STATE_VS_PARAMS, tu_emit_generated_draw_vs_params(cmd, &program->link[MESA_SHADER_VERTEX],
+                                                                  shaders->shaders[MESA_SHADER_VERTEX]) },
+   };
+
+   /* The preprocess shader copies the program into the MAIN slot of each
+    * sequence, which reserves TU_DGC_PIPELINE_COMMAND_DWORDS for it. The
+    * worst case is CP_SET_DRAW_STATE with all the groups and FSR,
+    * GRAS_SU/RB_DEPTH_PLANE_CNTL, PC_DS_PARAM and CP_SET_MARKER.
+    */
+   static_assert(1 + (ARRAY_SIZE(groups) + 1) * 3 + 2 * 2 + 2 + 2 <= TU_DGC_PIPELINE_COMMAND_DWORDS);
+
+   bool shading_rate = cmd->device->physical_device->info->props.has_attachment_shading_rate;
+   tu_cs_emit_pkt7(cs, CP_SET_DRAW_STATE, (ARRAY_SIZE(groups) + shading_rate) * 3);
+   for (const tu_dgc_program_group &group : groups)
+      tu_cs_emit_draw_state(cs, group.id, group.state);
+   if (shading_rate)
+      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_DYNAMIC + TU_DYNAMIC_STATE_A7XX_FRAGMENT_SHADING_RATE,
+                           shader_state.fragment_shading_rate);
+
+   tu_dgc_emit_depth_plane<CHIP>(cmd, cs, shaders->shaders[MESA_SHADER_FRAGMENT], shader_state.disable_fs);
+
+   const struct tu_shader *tes = shaders->shaders[MESA_SHADER_TESS_EVAL];
+   if (tes->variant) {
+      bool upper_left = cmd->vk.dynamic_graphics_state.ts.domain_origin ==
+                        VK_TESSELLATION_DOMAIN_ORIGIN_UPPER_LEFT;
+      tu_cs_emit_regs(cs, PC_DS_PARAM(CHIP, .spacing = tes->tes.tess_spacing,
+         .output = upper_left ? tes->tes.tess_output_upper_left : tes->tes.tess_output_lower_left));
+   }
+
+   if (FD_QUIRK(cmd->device->physical_device->info, QCTDD10497382_rt_workaround) && program->uses_ray_intersection)
+      tu_set_render_mode<CHIP>(cs, { .shader_uses_rt = true });
+}
+
+template <chip CHIP>
+static void
+tu_dgc_emit_compute_program(struct tu_cmd_buffer *cmd, const struct tu_dgc_shader_state *shaders,
+                            struct tu_cs *cs, struct tu_dgc_pipeline_state *data)
+{
+   struct tu_shader *shader = shaders->shaders[MESA_SHADER_COMPUTE];
+
+   /* The worst case is two CP_INDIRECT_BUFFERs, SP_PS_INSTR_SIZE, an event
+    * and CP_SET_MARKER, see tu_dgc_emit_graphics_program().
+    */
+   static_assert(2 * 4 + 2 + 4 + 2 <= TU_DGC_PIPELINE_COMMAND_DWORDS);
+
+   tu_cs_emit_state_ib(cs, shader->state);
+   tu_cs_emit_state_ib(cs, shaders->load_state);
+
+   bool instrlen_workaround = shader->variant->instrlen >
+      cmd->device->physical_device->info->props.instr_cache_size;
+   if (instrlen_workaround) {
+      tu_cs_emit_regs(cs, A6XX_SP_PS_INSTR_SIZE(shader->variant->instrlen));
+      tu_emit_event_write<CHIP>(cmd, cs, FD_LABEL);
+   }
+
+   if (FD_QUIRK(cmd->device->physical_device->info, QCTDD10497382_rt_workaround) && shader->variant->info.uses_ray_intersection)
+      tu_set_render_mode<CHIP>(cs, { .shader_uses_rt = true });
+
+   struct tu_cs end_cs;
+   tu_cs_init_external(&end_cs, cmd->device, data->compute_end_commands,
+                       data->compute_end_commands + ARRAY_SIZE(data->compute_end_commands), 0, false);
+   tu_cs_begin(&end_cs);
+   tu_cs_reserve_space(&end_cs, ARRAY_SIZE(data->compute_end_commands));
+   if (instrlen_workaround)
+      tu_emit_event_write<CHIP>(cmd, &end_cs, FD_LABEL);
+   else {
+      tu_cs_emit_pkt7(&end_cs, CP_NOP, ARRAY_SIZE(data->compute_end_commands) - 1);
+      tu_cs_emit(&end_cs, 0);
+   }
+
+   tu_cs_sanity_check(&end_cs);
+   assert(end_cs.cur == end_cs.end);
+}
+
+template <chip CHIP>
+static VkResult
+tu_dgc_prepare_program(struct tu_cmd_buffer *cmd,
+                        const struct tu_dgc_shader_state *shaders,
+                        const struct vk_indirect_command_layout *layout,
+                        struct tu_dgc_pipeline_state *data)
+{
+   struct tu_cs cs;
+   struct tu_draw_state program = tu_cs_draw_state(&cmd->sub_cs, &cs, TU_DGC_PIPELINE_COMMAND_DWORDS);
+   if (cs.status != VK_SUCCESS)
+      return cs.status;
+
+   if (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_DISPATCH))
+      tu_dgc_emit_compute_program<CHIP>(cmd, shaders, &cs, data);
+   else
+      tu_dgc_emit_graphics_program<CHIP>(cmd, shaders, &cs);
+
+   tu_cs_sanity_check(&cs);
+   data->program_address[0] = program.iova;
+   data->program_address[1] = program.iova >> 32;
+   data->program_dwords = cs.cur - cs.start;
+   assert(data->program_dwords <= TU_DGC_PIPELINE_COMMAND_DWORDS);
+
+   return cmd->vk.record_result;
+}
+
+template <chip CHIP>
 static VkResult
 tu_dgc_prepare_pipeline_state(struct tu_cmd_buffer *cmd, struct tu_cmd_buffer *state,
                                const struct tu_dgc_shader_state *shaders,
@@ -478,6 +625,8 @@ tu_dgc_prepare_pipeline_state(struct tu_cmd_buffer *cmd, struct tu_cmd_buffer *s
    tu_cs_sanity_check(&templ.cs);
 
    templ.state.const_dwords = tu_dgc_template_size(&templ);
+   templ.state.const_address[0] = constants.iova;
+   templ.state.const_address[1] = constants.iova >> 32;
    *constants_out = { .iova = constants.iova, .size = templ.state.const_dwords,
                      .writeable = constants.writeable };
 
@@ -487,6 +636,14 @@ tu_dgc_prepare_pipeline_state(struct tu_cmd_buffer *cmd, struct tu_cmd_buffer *s
       tu_dgc_prepare_graphics_state(state, shaders, layout, &templ.state);
 
    *data = templ.state;
+
+   if (shaders->pipeline) {
+      /* Layouts with an IES are always preprocessed at execution, see
+       * tu_CmdPreprocessGeneratedCommandsEXT().
+       */
+      assert(state == cmd);
+      return tu_dgc_prepare_program<CHIP>(cmd, shaders, layout, data);
+   }
 
    return VK_SUCCESS;
 }
@@ -502,14 +659,50 @@ tu_dgc_prepare_state(struct tu_cmd_buffer *cmd, struct tu_cmd_buffer *state,
    if (!(layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_DISPATCH)))
       tu_dgc_prepare_common_state(state, layout, &common);
 
-   const struct tu_dgc_shader_state shaders = {
-      .program = &state->state.program,
-      .shaders = state->state.shaders,
-   };
-   VkResult result = tu_dgc_prepare_pipeline_state<CHIP>(cmd, state, &shaders, layout,
-                                                        &common.pipeline, &preprocess->constants);
-   if (result != VK_SUCCESS)
-      return result;
+   VkResult result;
+   if (layout->dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES)) {
+      VK_FROM_HANDLE(tu_indirect_execution_set, set, info->indirectExecutionSet);
+      assert(set && !layout->is_shaders);
+
+      unsigned table_dwords = set->pipeline_count * dword_sizeof(struct tu_dgc_pipeline_state);
+      result = tu_cs_alloc(&cmd->sub_cs, DIV_ROUND_UP(table_dwords, 16), 16, &preprocess->pipelines);
+      if (result != VK_SUCCESS)
+         return result;
+
+      struct tu_dgc_pipeline_state *table =
+         reinterpret_cast<tu_dgc_pipeline_state *>(preprocess->pipelines.map);
+      memset(table, 0, set->pipeline_count * sizeof(*table));
+
+      for (unsigned index = 0; index < set->pipeline_count; index++) {
+         const struct tu_pipeline *pipeline = set->pipelines[index];
+         if (!pipeline)
+            continue;
+
+         const struct tu_dgc_shader_state shaders = {
+            .pipeline = pipeline,
+            .load_state = pipeline->load_state,
+            .program = &pipeline->program,
+            .shaders = pipeline->shaders,
+         };
+
+         struct tu_draw_state constants;
+         result = tu_dgc_prepare_pipeline_state<CHIP>(cmd, state, &shaders, layout, &table[index], &constants);
+         if (result != VK_SUCCESS)
+            return result;
+
+         if (index == 0)
+            preprocess->constants = constants;
+      }
+   } else {
+      const struct tu_dgc_shader_state shaders = {
+         .program = &state->state.program,
+         .shaders = state->state.shaders,
+      };
+      result = tu_dgc_prepare_pipeline_state<CHIP>(cmd, state, &shaders, layout,
+                                                  &common.pipeline, &preprocess->constants);
+      if (result != VK_SUCCESS)
+         return result;
+   }
 
    unsigned state_dwords = dword_sizeof(struct tu_dgc_state);
    result = tu_cs_alloc(&cmd->sub_cs, DIV_ROUND_UP(state_dwords + 1, 16), 16, &preprocess->state);
@@ -535,6 +728,7 @@ tu_dgc_dispatch_preprocess(struct tu_cmd_buffer *cmd,
    struct tu_dgc_args args = {
       .sequence_count_addr = info->sequenceCountAddress ? info->sequenceCountAddress : preprocess->sequence_count_address,
       .src_indirect_addr = info->indirectAddress,
+      .pipeline_states_addr = preprocess->pipelines.iova,
       .sequences_per_ib = memory->sequences_per_ib,
       .max_sequence_count = info->maxSequenceCount,
       .max_draw_count = info->maxDrawCount,
@@ -686,6 +880,15 @@ tu_CmdPreprocessGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(tu_cmd_buffer, state, stateCommandBuffer);
+   VK_FROM_HANDLE(tu_indirect_command_layout, layout, info->indirectCommandsLayout);
+
+   /* With an IES we emit commands for each pipeline in the set. They live in
+    * sub_cs of this command buffer and depend on state that may be different
+    * at execution (render pass, active queries), so preprocess at execution
+    * instead.
+    */
+   if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES))
+      return;
 
    tu_dgc_preprocess<CHIP>(cmd, state, info);
 }
@@ -702,8 +905,10 @@ tu_CmdExecuteGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
 
    bool compute = layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DISPATCH);
    bool indexed = layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DRAW_INDEXED);
+   bool bind_pipeline = layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES);
 
-   if (!isPreprocessed)
+   /* See tu_CmdPreprocessGeneratedCommandsEXT() for IES. */
+   if (!isPreprocessed || bind_pipeline)
       tu_dgc_preprocess<CHIP>(cmd, cmd, info);
 
    if (vk_command_buffer_has_error(&cmd->vk))
@@ -715,13 +920,15 @@ tu_CmdExecuteGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
    bool emit_instrlen_workaround = false;
    if (compute) {
       struct tu_shader *shader = cmd->state.shaders[MESA_SHADER_COMPUTE];
-      emit_instrlen_workaround = shader->variant->instrlen > cmd->device->physical_device->info->props.instr_cache_size;
+      emit_instrlen_workaround = !bind_pipeline && shader->variant->instrlen > cmd->device->physical_device->info->props.instr_cache_size;
 
-      tu_cs_emit_state_ib(cs, shader->state);
+      if (!bind_pipeline)
+         tu_cs_emit_state_ib(cs, shader->state);
 
       if (cmd->state.dirty & TU_CMD_DIRTY_COMPUTE_DESC_SETS) {
          tu6_emit_descriptor_sets<CHIP>(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
-         tu_cs_emit_state_ib(cs, cmd->state.compute_load_state);
+         if (!bind_pipeline)
+            tu_cs_emit_state_ib(cs, cmd->state.compute_load_state);
       }
       cmd->state.dirty &= ~TU_CMD_DIRTY_COMPUTE_DESC_SETS;
 
@@ -732,7 +939,7 @@ tu_CmdExecuteGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
          tu_emit_event_write<CHIP>(cmd, cs, FD_LABEL);
       }
 
-      if (FD_QUIRK(cmd->device->physical_device->info, QCTDD10497382_rt_workaround) && shader->variant->info.uses_ray_intersection)
+      if (!bind_pipeline && FD_QUIRK(cmd->device->physical_device->info, QCTDD10497382_rt_workaround) && shader->variant->info.uses_ray_intersection)
          tu_set_render_mode<CHIP>(cs, { .shader_uses_rt = true });
 
       tu_emit_cache_flush<CHIP>(cmd);
@@ -740,6 +947,11 @@ tu_CmdExecuteGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
       if (cmd->state.prim_counters_running || cmd->inherited_pipeline_statistics) {
          cmd->state.rp.disable_gmem = true;
          cmd->state.rp.force_render_mode_reason = "DGC primitive counters";
+      }
+
+      if (bind_pipeline) {
+         cmd->state.dgc_ies = tu_indirect_execution_set_from_handle(info->indirectExecutionSet);
+         cmd->state.dirty |= TU_CMD_DIRTY_LRZ;
       }
 
       tu_prepare_generated_draw<CHIP>(cmd, indexed);
@@ -778,6 +990,9 @@ tu_CmdExecuteGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
    if (!compute)
       trace_end_draw(&cmd->rp_trace, cs);
 
+   cmd->state.dgc_ies = NULL;
+   if (bind_pipeline)
+      cmd->state.dirty |= TU_CMD_DIRTY_LRZ | TU_CMD_DIRTY_COMPUTE_DESC_SETS;
    cmd->state.dirty |= TU_CMD_DIRTY_SHADER_CONSTS | TU_CMD_DIRTY_VERTEX_BUFFERS | TU_CMD_DIRTY_DRAW_STATE;
 }
 TU_GENX(tu_CmdExecuteGeneratedCommandsEXT);

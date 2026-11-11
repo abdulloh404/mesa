@@ -9071,7 +9071,7 @@ tu_draw_initiator_from_state(VkPrimitiveTopology topology, unsigned patch_contro
    return initiator;
 }
 
-uint32_t
+static uint32_t
 tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel)
 {
    return tu_draw_initiator_from_state(
@@ -9192,7 +9192,7 @@ tu6_emit_driver_params_consts(struct tu_cs *cs,
    tu_cs_emit_qw(cs, consts_iova);
 }
 
-uint32_t
+static uint32_t
 tu_vs_params_offset(struct tu_cmd_buffer *cmd)
 {
    return tu_vs_params_offset(&cmd->state.program.link[MESA_SHADER_VERTEX]);
