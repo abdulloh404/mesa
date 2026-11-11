@@ -278,6 +278,12 @@ v3d_shader_precompile(struct v3d_context *v3d,
                                                                  i);
                 }
                 v3d_get_compiled_shader(v3d, &key.base, sizeof(key), so);
+        } else if (s->info.stage == MESA_SHADER_TESS_CTRL ||
+                   s->info.stage == MESA_SHADER_TESS_EVAL) {
+                /* The keys depend on the neighbouring stages, so they
+                 * can only be compiled at draw time.
+                 */
+                return;
         } else {
                 assert(s->info.stage == MESA_SHADER_COMPUTE);
                 struct v3d_key key = { 0 };
@@ -1173,6 +1179,235 @@ v3d_update_compiled_gs(struct v3d_context *v3d, enum mesa_prim prim_mode)
         }
 }
 
+/* Adds the per-vertex TCS outputs that the TCS itself reads back, since those
+ * must be kept in the VPM even if the TES does not consume them.
+ */
+static void
+v3d_add_tcs_read_back_outputs(struct v3d_tcs_key *key, nir_shader *nir)
+{
+        nir_foreach_variable_with_modes(var, nir, nir_var_shader_out) {
+                if (var->data.patch || var->data.location < VARYING_SLOT_VAR0)
+                        continue;
+                if (!(nir->info.outputs_read &
+                      BITFIELD64_BIT(var->data.location)))
+                        continue;
+
+                const struct glsl_type *type = var->type;
+                if (glsl_type_is_array(type))
+                        type = glsl_get_array_element(type);
+
+                unsigned slots = glsl_count_attribute_slots(type, false);
+                unsigned comps =
+                        slots ? glsl_get_component_slots(type) / slots : 0;
+
+                for (unsigned s = 0; s < slots; s++) {
+                        for (unsigned i = 0; i < comps; i++) {
+                                unsigned location = var->data.location + s;
+                                unsigned component =
+                                        var->data.location_frac + i;
+
+                                bool present = false;
+                                for (unsigned j = 0;
+                                     j < key->num_used_outputs; j++) {
+                                        if (v3d_slot_get_slot(key->used_outputs[j]) == location &&
+                                            v3d_slot_get_component(key->used_outputs[j]) == component) {
+                                                present = true;
+                                                break;
+                                        }
+                                }
+                                if (present)
+                                        continue;
+
+                                if (key->num_used_outputs >=
+                                    ARRAY_SIZE(key->used_outputs))
+                                        return;
+
+                                key->used_outputs[key->num_used_outputs++] =
+                                        v3d_slot_from_slot_and_component(location,
+                                                                         component);
+                        }
+                }
+        }
+}
+
+static void
+v3d_update_compiled_tes(struct v3d_context *v3d)
+{
+        struct v3d_tes_key local_key;
+        struct v3d_tes_key *key = &local_key;
+
+        if (!(v3d->dirty & (V3D_DIRTY_TESTEX |
+                            V3D_DIRTY_UNCOMPILED_TES |
+                            V3D_DIRTY_UNCOMPILED_GS |
+                            V3D_DIRTY_RASTERIZER |
+                            (v3d->prog.bind_gs ? V3D_DIRTY_GS_INPUTS :
+                                                 V3D_DIRTY_FS_INPUTS)))) {
+                return;
+        }
+
+        if (!v3d->prog.bind_tes) {
+                v3d->prog.tes = NULL;
+                v3d->prog.tes_bin = NULL;
+                return;
+        }
+
+        struct v3d_uncompiled_shader *uncompiled = v3d->prog.bind_tes;
+        nir_shader *s = uncompiled->base.ir.nir;
+        struct v3d_compiled_shader *old_tes = v3d->prog.tes;
+        struct v3d_compiled_shader *old_tes_bin = v3d->prog.tes_bin;
+
+        memset(key, 0, sizeof(*key));
+        v3d_setup_shared_key(v3d, &key->base,
+                             &v3d->tex[MESA_SHADER_TESS_EVAL]);
+        key->base.is_last_geometry_stage = !v3d->prog.bind_gs;
+
+        if (!v3d->prog.bind_gs) {
+                key->num_used_outputs = v3d->prog.fs->prog_data.fs->num_inputs;
+                STATIC_ASSERT(sizeof(key->used_outputs) ==
+                              sizeof(v3d->prog.fs->prog_data.fs->input_slots));
+                memcpy(key->used_outputs, v3d->prog.fs->prog_data.fs->input_slots,
+                       sizeof(key->used_outputs));
+        } else {
+                key->num_used_outputs = v3d->prog.gs->prog_data.gs->num_inputs;
+                STATIC_ASSERT(sizeof(key->used_outputs) ==
+                              sizeof(v3d->prog.gs->prog_data.gs->input_slots));
+                memcpy(key->used_outputs, v3d->prog.gs->prog_data.gs->input_slots,
+                       sizeof(key->used_outputs));
+        }
+
+        key->per_vertex_point_size =
+                s->info.tess.point_mode &&
+                v3d->rasterizer->base.point_size_per_vertex;
+
+        struct v3d_compiled_shader *tes =
+                v3d_get_compiled_shader(v3d, &key->base, sizeof(*key),
+                                        uncompiled);
+        if (tes != v3d->prog.tes) {
+                v3d->prog.tes = tes;
+                v3d->dirty |= V3D_DIRTY_COMPILED_TES;
+        }
+
+        key->is_coord = true;
+
+        if (!v3d->prog.bind_gs) {
+                if (uncompiled->num_tf_outputs > 0) {
+                        memcpy(key->used_outputs, uncompiled->tf_outputs,
+                               sizeof(*key->used_outputs) *
+                               uncompiled->num_tf_outputs);
+                }
+                if (uncompiled->num_tf_outputs < key->num_used_outputs) {
+                        uint32_t tail_bytes =
+                                sizeof(*key->used_outputs) *
+                                (key->num_used_outputs -
+                                 uncompiled->num_tf_outputs);
+                        memset(&key->used_outputs[uncompiled->num_tf_outputs],
+                               0, tail_bytes);
+                }
+                key->num_used_outputs = uncompiled->num_tf_outputs;
+        } else {
+                key->num_used_outputs =
+                        v3d->prog.gs_bin->prog_data.gs->num_inputs;
+                STATIC_ASSERT(sizeof(key->used_outputs) ==
+                              sizeof(v3d->prog.gs_bin->prog_data.gs->input_slots));
+                memcpy(key->used_outputs,
+                       v3d->prog.gs_bin->prog_data.gs->input_slots,
+                       sizeof(key->used_outputs));
+        }
+
+        struct v3d_compiled_shader *tes_bin =
+                v3d_get_compiled_shader(v3d, &key->base, sizeof(*key),
+                                        uncompiled);
+        if (tes_bin != v3d->prog.tes_bin) {
+                v3d->prog.tes_bin = tes_bin;
+                v3d->dirty |= V3D_DIRTY_COMPILED_TES_BIN;
+        }
+
+        /* The TCS keys are built from the TES inputs. */
+        if ((old_tes &&
+             memcmp(old_tes->prog_data.tes->input_slots,
+                    tes->prog_data.tes->input_slots,
+                    sizeof(tes->prog_data.tes->input_slots))) ||
+            (old_tes_bin &&
+             memcmp(old_tes_bin->prog_data.tes->input_slots,
+                    tes_bin->prog_data.tes->input_slots,
+                    sizeof(tes_bin->prog_data.tes->input_slots)))) {
+                v3d->dirty |= V3D_DIRTY_TES_INPUTS;
+        }
+}
+
+static void
+v3d_update_compiled_tcs(struct v3d_context *v3d)
+{
+        struct v3d_tcs_key local_key;
+        struct v3d_tcs_key *key = &local_key;
+
+        if (!(v3d->dirty & (V3D_DIRTY_TCSTEX |
+                            V3D_DIRTY_UNCOMPILED_TCS |
+                            V3D_DIRTY_UNCOMPILED_TES |
+                            V3D_DIRTY_TES_INPUTS))) {
+                return;
+        }
+
+        if (!v3d->prog.bind_tcs || !v3d->prog.bind_tes) {
+                v3d->prog.tcs = NULL;
+                v3d->prog.tcs_bin = NULL;
+                return;
+        }
+
+        struct v3d_uncompiled_shader *uncompiled = v3d->prog.bind_tcs;
+        nir_shader *s = uncompiled->base.ir.nir;
+        struct v3d_compiled_shader *old_tcs = v3d->prog.tcs;
+        struct v3d_compiled_shader *old_tcs_bin = v3d->prog.tcs_bin;
+
+        memset(key, 0, sizeof(*key));
+        v3d_setup_shared_key(v3d, &key->base,
+                             &v3d->tex[MESA_SHADER_TESS_CTRL]);
+        key->base.is_last_geometry_stage = false;
+
+        key->num_used_outputs = v3d->prog.tes->prog_data.tes->num_inputs;
+        STATIC_ASSERT(sizeof(key->used_outputs) ==
+                      sizeof(v3d->prog.tes->prog_data.tes->input_slots));
+        memcpy(key->used_outputs, v3d->prog.tes->prog_data.tes->input_slots,
+               sizeof(key->used_outputs));
+        v3d_add_tcs_read_back_outputs(key, s);
+
+        struct v3d_compiled_shader *tcs =
+                v3d_get_compiled_shader(v3d, &key->base, sizeof(*key),
+                                        uncompiled);
+        if (tcs != v3d->prog.tcs) {
+                v3d->prog.tcs = tcs;
+                v3d->dirty |= V3D_DIRTY_COMPILED_TCS;
+        }
+
+        key->is_coord = true;
+        key->num_used_outputs = v3d->prog.tes_bin->prog_data.tes->num_inputs;
+        STATIC_ASSERT(sizeof(key->used_outputs) ==
+                      sizeof(v3d->prog.tes_bin->prog_data.tes->input_slots));
+        memcpy(key->used_outputs, v3d->prog.tes_bin->prog_data.tes->input_slots,
+               sizeof(key->used_outputs));
+        v3d_add_tcs_read_back_outputs(key, s);
+
+        struct v3d_compiled_shader *tcs_bin =
+                v3d_get_compiled_shader(v3d, &key->base, sizeof(*key),
+                                        uncompiled);
+        if (tcs_bin != v3d->prog.tcs_bin) {
+                v3d->prog.tcs_bin = tcs_bin;
+                v3d->dirty |= V3D_DIRTY_COMPILED_TCS_BIN;
+        }
+
+        /* The VS keys are built from the TCS inputs. */
+        if ((old_tcs &&
+             memcmp(old_tcs->prog_data.tcs->input_slots,
+                    tcs->prog_data.tcs->input_slots,
+                    sizeof(tcs->prog_data.tcs->input_slots))) ||
+            (old_tcs_bin &&
+             memcmp(old_tcs_bin->prog_data.tcs->input_slots,
+                    tcs_bin->prog_data.tcs->input_slots,
+                    sizeof(tcs_bin->prog_data.tcs->input_slots)))) {
+                v3d->dirty |= V3D_DIRTY_TCS_INPUTS;
+        }
+}
+
 static void
 v3d_update_compiled_vs(struct v3d_context *v3d, enum mesa_prim prim_mode)
 {
@@ -1182,18 +1417,28 @@ v3d_update_compiled_vs(struct v3d_context *v3d, enum mesa_prim prim_mode)
         if (!(v3d->dirty & (V3D_DIRTY_VERTTEX |
                             V3D_DIRTY_VTXSTATE |
                             V3D_DIRTY_UNCOMPILED_VS |
-                            (v3d->prog.bind_gs ? 0 : V3D_DIRTY_RASTERIZER) |
-                            (v3d->prog.bind_gs ? 0 : V3D_DIRTY_PRIM_MODE) |
-                            (v3d->prog.bind_gs ? V3D_DIRTY_GS_INPUTS :
+                            ((v3d->prog.bind_gs || v3d->prog.bind_tes) ?
+                             0 : V3D_DIRTY_RASTERIZER) |
+                            ((v3d->prog.bind_gs || v3d->prog.bind_tes) ?
+                             0 : V3D_DIRTY_PRIM_MODE) |
+                            (v3d->prog.bind_tes ? V3D_DIRTY_TCS_INPUTS :
+                             v3d->prog.bind_gs ? V3D_DIRTY_GS_INPUTS :
                                                  V3D_DIRTY_FS_INPUTS)))) {
                 return;
         }
 
         memset(key, 0, sizeof(*key));
         v3d_setup_shared_key(v3d, &key->base, &v3d->tex[MESA_SHADER_VERTEX]);
-        key->base.is_last_geometry_stage = !v3d->prog.bind_gs;
+        key->base.is_last_geometry_stage =
+                !v3d->prog.bind_gs && !v3d->prog.bind_tes;
 
-        if (!v3d->prog.bind_gs) {
+        if (v3d->prog.bind_tes) {
+            key->num_used_outputs = v3d->prog.tcs->prog_data.tcs->num_inputs;
+            STATIC_ASSERT(sizeof(key->used_outputs) ==
+                          sizeof(v3d->prog.tcs->prog_data.tcs->input_slots));
+            memcpy(key->used_outputs, v3d->prog.tcs->prog_data.tcs->input_slots,
+                   sizeof(key->used_outputs));
+        } else if (!v3d->prog.bind_gs) {
             key->num_used_outputs = v3d->prog.fs->prog_data.fs->num_inputs;
             STATIC_ASSERT(sizeof(key->used_outputs) ==
                           sizeof(v3d->prog.fs->prog_data.fs->input_slots));
@@ -1251,7 +1496,15 @@ v3d_update_compiled_vs(struct v3d_context *v3d, enum mesa_prim prim_mode)
          * could be required in later geometry stages to compute
          * gl_Position or TF outputs.
          */
-        if (!v3d->prog.bind_gs) {
+        if (v3d->prog.bind_tes) {
+                key->num_used_outputs =
+                        v3d->prog.tcs_bin->prog_data.tcs->num_inputs;
+                STATIC_ASSERT(sizeof(key->used_outputs) ==
+                              sizeof(v3d->prog.tcs_bin->prog_data.tcs->input_slots));
+                memcpy(key->used_outputs,
+                       v3d->prog.tcs_bin->prog_data.tcs->input_slots,
+                       sizeof(key->used_outputs));
+        } else if (!v3d->prog.bind_gs) {
                 if (shader_state->num_tf_outputs > 0) {
                         memcpy(key->used_outputs, shader_state->tf_outputs,
                                sizeof(*key->used_outputs) *
@@ -1288,6 +1541,8 @@ v3d_update_compiled_shaders(struct v3d_context *v3d, enum mesa_prim prim_mode)
 {
         v3d_update_compiled_fs(v3d, prim_mode);
         v3d_update_compiled_gs(v3d, prim_mode);
+        v3d_update_compiled_tes(v3d);
+        v3d_update_compiled_tcs(v3d);
         v3d_update_compiled_vs(v3d, prim_mode);
 }
 
@@ -1406,6 +1661,14 @@ v3d_shader_state_delete(struct pipe_context *pctx, void *hwcso)
                         v3d->prog.vs = NULL;
                 if (v3d->prog.cs == shader)
                         v3d->prog.cs = NULL;
+                if (v3d->prog.tcs == shader)
+                        v3d->prog.tcs = NULL;
+                if (v3d->prog.tcs_bin == shader)
+                        v3d->prog.tcs_bin = NULL;
+                if (v3d->prog.tes == shader)
+                        v3d->prog.tes = NULL;
+                if (v3d->prog.tes_bin == shader)
+                        v3d->prog.tes_bin = NULL;
                 if (v3d->prog.compute == shader)
                         v3d->prog.compute = NULL;
 
