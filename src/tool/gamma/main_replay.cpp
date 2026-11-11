@@ -55,13 +55,13 @@ error_args:
       return 1;
    }
 
-   gamma_replayer replayer = gamma_replayer();
-   if (gamma_replayer_init(&replayer)) {
+   gamma_replayer *replayer = new gamma_replayer();
+   if (gamma_replayer_init(replayer)) {
       fprintf(stderr, "gamma: Failed to initialize replayer.\n");
       return 1;
    }
 
-   replayer.export_csv = out;
+   replayer->export_csv = out;
 
    FILE *f = fopen(in, "rb");
    if (!f) {
@@ -74,16 +74,16 @@ error_args:
       return 1;
    }
 
-   replayer.load(f);
+   replayer->load(f);
    fclose(f);
 
-   if (replayer.builds.empty()) {
+   if (replayer->builds.empty()) {
       fprintf(stderr, "gamma: No acceleration structure build info found in %s.\n", in);
       return 1;
    }
 
-   gamma_replayer_run(&replayer, permute_seed, num_test_runs);
+   gamma_replayer_run(replayer, permute_seed, num_test_runs);
 
-   replayer.print_results(in, outfile);
+   replayer->print_results(in, outfile);
    fclose(outfile);
 }
