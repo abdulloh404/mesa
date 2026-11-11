@@ -69,7 +69,9 @@ enum pco_debug {
    PCO_DEBUG_GLOBAL_SHMEM = BITFIELD64_BIT(5),
    PCO_DEBUG_RA_FORCE_SPILL = BITFIELD64_BIT(6),
    PCO_DEBUG_RA_SKIP_OPT = BITFIELD64_BIT(7),
-   PCO_DEBUG_NO_DMA_CACHE = BITFIELD64_BIT(8),
+   PCO_DEBUG_RA_SSA = BITFIELD_BIT(8),
+   PCO_DEBUG_RA_DEMAND = BITFIELD_BIT(9),
+   PCO_DEBUG_NO_DMA_CACHE = BITFIELD64_BIT(10),
 };
 
 extern uint64_t pco_debug;
@@ -142,7 +144,8 @@ typedef struct PACKED _pco_ref {
    enum pco_ref_type type : 3; /** Reference type. */
    enum pco_reg_class reg_class : 4; /** Register class. */
 
-   unsigned _pad : 1;
+   /** Indicates this is the last reference to an SSA index */
+   unsigned kill : 1;
 } pco_ref;
 static_assert(sizeof(pco_ref) == 8, "sizeof(pco_ref) != 8");
 
@@ -258,9 +261,18 @@ typedef struct _pco_instr {
    unsigned num_srcs;
    pco_ref *src;
 
+   /** True if destinations can be allocated from killed sources */
+   bool can_early_kill;
+
+   bool cf; /** If inserted whilst lowering control flow */
+
    union {
       struct list_head phi_srcs;
       pco_cf_node *target_cf_node;
+      /* Special case to allow for deferred phi src initialisation after all
+       * control flow nodes are translated.
+       */
+      nir_phi_instr *nir_phi;
    };
 
    /** Instruction flags/modifiers. */
@@ -284,10 +296,6 @@ enum pco_cf_node_flag {
 
    PCO_CF_NODE_FLAG_IF_THEN,
    PCO_CF_NODE_FLAG_IF_ELSE,
-
-   PCO_CF_NODE_FLAG_PROLOGUE,
-   PCO_CF_NODE_FLAG_INTERLOGUE,
-   PCO_CF_NODE_FLAG_EPILOGUE,
 };
 
 /** PCO control-flow node. */
@@ -304,7 +312,21 @@ typedef struct _pco_block {
    pco_func *parent_func; /** Parent function. */
    struct list_head instrs; /** Instruction/group list. */
    unsigned index; /** Block index. */
+
+   bool unconditional_jumps; /** If the block contains break or continue. */
+   enum pco_exec_cnd exec_cnd; /** Exec condition for the block used for pred ifs */
+   struct util_dynarray preds; /** Predecessor blocks. */
+   unsigned num_succs; /** Number of successors. */
+   pco_block *succs[2]; /** Successor blocks. */
+   struct u_sparse_bitset live_in;
+   struct u_sparse_bitset live_out;
 } pco_block;
+
+#define pco_block_num_succs(block) \
+   ((block)->num_succs)
+
+#define pco_block_num_preds(block) \
+   (util_dynarray_num_elements(&block->preds, pco_block *))
 
 /** PCO if cf construct. */
 typedef struct _pco_if {
@@ -312,11 +334,8 @@ typedef struct _pco_if {
    pco_func *parent_func; /** Parent function. */
    pco_ref cond; /** If condition. */
    bool pred_exec; /** Whether this if construct uses predicated execution. */
-   struct list_head prologue; /** List of pco_cf_nodes for if prologue. */
    struct list_head then_body; /** List of pco_cf_nodes for if body. */
-   struct list_head interlogue; /** List of pco_cf_nodes for if interlogue. */
    struct list_head else_body; /** List of pco_cf_nodes for else body. */
-   struct list_head epilogue; /** List of pco_cf_nodes for if epilogue. */
    unsigned index; /** If index. */
 } pco_if;
 
@@ -324,10 +343,7 @@ typedef struct _pco_if {
 typedef struct _pco_loop {
    pco_cf_node cf_node; /** CF node. */
    pco_func *parent_func; /** Parent function. */
-   struct list_head prologue; /** List of pco_cf_nodes for loop prologue. */
    struct list_head body; /** List of pco_cf_nodes for loop body. */
-   struct list_head interlogue; /** List of pco_cf_nodes for loop interlogue. */
-   struct list_head epilogue; /** List of pco_cf_nodes for loop epilogue. */
    unsigned index; /** Loop index. */
 } pco_loop;
 
@@ -495,35 +511,20 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
 #define pco_foreach_func_in_shader_rev(func, shader) \
    list_for_each_entry_rev (pco_func, func, &(shader)->funcs, link)
 
-#define pco_foreach_cf_node_in_if_prologue(cf_node, _if) \
-   list_for_each_entry (pco_cf_node, cf_node, &(_if)->prologue, link)
-
 #define pco_foreach_cf_node_in_if_then(cf_node, _if) \
    list_for_each_entry (pco_cf_node, cf_node, &(_if)->then_body, link)
-
-#define pco_foreach_cf_node_in_if_interlogue(cf_node, _if) \
-   list_for_each_entry (pco_cf_node, cf_node, &(_if)->interlogue, link)
 
 #define pco_foreach_cf_node_in_if_else(cf_node, _if) \
    list_for_each_entry (pco_cf_node, cf_node, &(_if)->else_body, link)
 
-#define pco_foreach_cf_node_in_if_epilogue(cf_node, _if) \
-   list_for_each_entry (pco_cf_node, cf_node, &(_if)->epilogue, link)
-
-#define pco_foreach_cf_node_in_loop_prologue(cf_node, loop) \
-   list_for_each_entry (pco_cf_node, cf_node, &(loop)->prologue, link)
-
 #define pco_foreach_cf_node_in_loop(cf_node, loop) \
    list_for_each_entry (pco_cf_node, cf_node, &(loop)->body, link)
 
-#define pco_foreach_cf_node_in_loop_interlogue(cf_node, loop) \
-   list_for_each_entry (pco_cf_node, cf_node, &(loop)->interlogue, link)
-
-#define pco_foreach_cf_node_in_loop_epilogue(cf_node, loop) \
-   list_for_each_entry (pco_cf_node, cf_node, &(loop)->epilogue, link)
-
 #define pco_foreach_cf_node_in_func(cf_node, func) \
    list_for_each_entry (pco_cf_node, cf_node, &(func)->body, link)
+
+#define pco_foreach_cf_node_in_func_rev(cf_node, func) \
+   list_for_each_entry_rev (pco_cf_node, cf_node, &(func)->body, link)
 
 #define pco_foreach_cf_node_in_func_structured(cf_node,           \
                                                cf_node_completed, \
@@ -532,6 +533,14 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
                     *cf_node_completed = NULL;                    \
         cf_node != NULL;                                          \
         cf_node = pco_next_cf_node(cf_node, &cf_node_completed))
+
+#define pco_foreach_cf_node_in_func_structured_rev(cf_node,           \
+                                                   cf_node_completed, \
+                                                   func)              \
+   for (pco_cf_node *cf_node = pco_cf_node_tail(&(func)->body),   \
+                    *cf_node_completed = NULL;                    \
+        cf_node != NULL;                                          \
+        cf_node = pco_prev_cf_node(cf_node, &cf_node_completed))
 
 #define pco_foreach_block_in_func(block, func)                        \
    for (pco_block *block = pco_func_first_block(func); block != NULL; \
@@ -623,6 +632,14 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
 #define pco_foreach_phi_src_in_instr(phi_src, instr) \
    list_for_each_entry (pco_phi_src, phi_src, &(instr)->phi_srcs, link)
 
+#define pco_foreach_block_pred(p, block) \
+   util_dynarray_foreach(&block->preds, pco_block *, p)
+
+#define pco_foreach_block_succ(s, block) \
+   for (pco_block **s = &block->succs[0]; \
+        s < ((&block->succs[0]) + block->num_succs); \
+        s++)
+
 #define pco_foreach_instr_in_func(instr, func) \
    pco_foreach_block_in_func (block, func)     \
       pco_foreach_instr_in_block (instr, block)
@@ -693,6 +710,10 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
         pdest < &instr->dest[instr->num_dests]; \
         ++pdest)
 
+#define pco_foreach_instr_dest_rev(pdest, instr)         \
+   for (pco_ref *pdest = &instr->dest[instr->num_dests]; \
+        --pdest >= &instr->dest[0];)
+
 #define pco_foreach_instr_dest_from(pdest, instr, pdest_from) \
    for (pco_ref *pdest = pdest_from + 1;                      \
         pdest < &instr->dest[instr->num_dests];               \
@@ -700,6 +721,10 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
 
 #define pco_foreach_instr_dest_ssa(pdest, instr) \
    pco_foreach_instr_dest (pdest, instr)         \
+      if (pco_ref_is_ssa(*pdest))
+
+#define pco_foreach_instr_dest_ssa_rev(pdest, instr) \
+   pco_foreach_instr_dest_rev (pdest, instr)         \
       if (pco_ref_is_ssa(*pdest))
 
 #define pco_foreach_instr_dest_ssa_from(pdest, instr, pdest_from) \
@@ -722,12 +747,20 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
    for (pco_ref *psrc = &instr->src[0]; psrc < &instr->src[instr->num_srcs]; \
         ++psrc)
 
+#define pco_foreach_instr_src_rev(psrc, instr)        \
+   for (pco_ref *psrc = &instr->src[instr->num_srcs]; \
+        --psrc >= &instr->src[0];)
+
 #define pco_foreach_instr_src_from(psrc, instr, psrc_from)                  \
    for (pco_ref *psrc = psrc_from + 1; psrc < &instr->src[instr->num_srcs]; \
         ++psrc)
 
 #define pco_foreach_instr_src_ssa(psrc, instr) \
    pco_foreach_instr_src (psrc, instr)         \
+      if (pco_ref_is_ssa(*psrc))
+
+#define pco_foreach_instr_src_ssa_rev(psrc, instr) \
+   pco_foreach_instr_src_rev (psrc, instr)         \
       if (pco_ref_is_ssa(*psrc))
 
 #define pco_foreach_instr_src_ssa_from(psrc, instr, psrc_from) \
@@ -861,20 +894,11 @@ static inline pco_cf_node *pco_last_func_cf_node(pco_func *func)
  */
 static inline pco_cf_node *pco_first_if_cf_node(pco_if *pif)
 {
-   if (!list_is_empty(&pif->prologue))
-      return pco_cf_node_head(&pif->prologue);
-
    if (!list_is_empty(&pif->then_body))
       return pco_cf_node_head(&pif->then_body);
 
-   if (!list_is_empty(&pif->interlogue))
-      return pco_cf_node_head(&pif->interlogue);
-
    if (!list_is_empty(&pif->else_body))
       return pco_cf_node_head(&pif->else_body);
-
-   if (!list_is_empty(&pif->epilogue))
-      return pco_cf_node_head(&pif->epilogue);
 
    UNREACHABLE("Empty if.");
 }
@@ -887,20 +911,11 @@ static inline pco_cf_node *pco_first_if_cf_node(pco_if *pif)
  */
 static inline pco_cf_node *pco_last_if_cf_node(pco_if *pif)
 {
-   if (!list_is_empty(&pif->epilogue))
-      return pco_cf_node_tail(&pif->epilogue);
-
    if (!list_is_empty(&pif->else_body))
       return pco_cf_node_tail(&pif->else_body);
 
-   if (!list_is_empty(&pif->interlogue))
-      return pco_cf_node_tail(&pif->interlogue);
-
    if (!list_is_empty(&pif->then_body))
       return pco_cf_node_tail(&pif->then_body);
-
-   if (!list_is_empty(&pif->prologue))
-      return pco_cf_node_tail(&pif->prologue);
 
    UNREACHABLE("Empty if.");
 }
@@ -916,31 +931,13 @@ static inline pco_cf_node *pco_next_if_cf_node(pco_cf_node *cf_node)
    pco_if *pif = pco_cf_node_as_if(cf_node->parent);
 
    switch (cf_node->flag) {
-   case PCO_CF_NODE_FLAG_PROLOGUE:
-      if (!list_is_empty(&pif->then_body))
-         return pco_cf_node_head(&pif->then_body);
-
-      FALLTHROUGH;
-
    case PCO_CF_NODE_FLAG_IF_THEN:
-      if (!list_is_empty(&pif->interlogue))
-         return pco_cf_node_head(&pif->interlogue);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_INTERLOGUE:
       if (!list_is_empty(&pif->else_body))
          return pco_cf_node_head(&pif->else_body);
 
       FALLTHROUGH;
 
    case PCO_CF_NODE_FLAG_IF_ELSE:
-      if (!list_is_empty(&pif->epilogue))
-         return pco_cf_node_head(&pif->epilogue);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_EPILOGUE:
       return NULL;
 
    default:
@@ -961,31 +958,13 @@ static inline pco_cf_node *pco_prev_if_cf_node(pco_cf_node *cf_node)
    pco_if *pif = pco_cf_node_as_if(cf_node->parent);
 
    switch (cf_node->flag) {
-   case PCO_CF_NODE_FLAG_EPILOGUE:
-      if (!list_is_empty(&pif->else_body))
-         return pco_cf_node_tail(&pif->else_body);
-
-      FALLTHROUGH;
-
    case PCO_CF_NODE_FLAG_IF_ELSE:
-      if (!list_is_empty(&pif->interlogue))
-         return pco_cf_node_tail(&pif->interlogue);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_INTERLOGUE:
       if (!list_is_empty(&pif->then_body))
          return pco_cf_node_tail(&pif->then_body);
 
       FALLTHROUGH;
 
    case PCO_CF_NODE_FLAG_IF_THEN:
-      if (!list_is_empty(&pif->prologue))
-         return pco_cf_node_tail(&pif->prologue);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_PROLOGUE:
       return NULL;
 
    default:
@@ -1003,17 +982,8 @@ static inline pco_cf_node *pco_prev_if_cf_node(pco_cf_node *cf_node)
  */
 static inline pco_cf_node *pco_first_loop_cf_node(pco_loop *loop)
 {
-   if (!list_is_empty(&loop->prologue))
-      return pco_cf_node_head(&loop->prologue);
-
    if (!list_is_empty(&loop->body))
       return pco_cf_node_head(&loop->body);
-
-   if (!list_is_empty(&loop->interlogue))
-      return pco_cf_node_head(&loop->interlogue);
-
-   if (!list_is_empty(&loop->epilogue))
-      return pco_cf_node_head(&loop->epilogue);
 
    UNREACHABLE("Empty loop.");
 }
@@ -1026,17 +996,8 @@ static inline pco_cf_node *pco_first_loop_cf_node(pco_loop *loop)
  */
 static inline pco_cf_node *pco_last_loop_cf_node(pco_loop *loop)
 {
-   if (!list_is_empty(&loop->epilogue))
-      return pco_cf_node_tail(&loop->epilogue);
-
-   if (!list_is_empty(&loop->interlogue))
-      return pco_cf_node_tail(&loop->interlogue);
-
    if (!list_is_empty(&loop->body))
       return pco_cf_node_tail(&loop->body);
-
-   if (!list_is_empty(&loop->prologue))
-      return pco_cf_node_tail(&loop->prologue);
 
    UNREACHABLE("Empty loop.");
 }
@@ -1049,35 +1010,8 @@ static inline pco_cf_node *pco_last_loop_cf_node(pco_loop *loop)
  */
 static inline pco_cf_node *pco_next_loop_cf_node(pco_cf_node *cf_node)
 {
-   pco_loop *loop = pco_cf_node_as_loop(cf_node->parent);
-
-   switch (cf_node->flag) {
-   case PCO_CF_NODE_FLAG_PROLOGUE:
-      if (!list_is_empty(&loop->body))
-         return pco_cf_node_head(&loop->body);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_BODY:
-      if (!list_is_empty(&loop->interlogue))
-         return pco_cf_node_head(&loop->interlogue);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_INTERLOGUE:
-      if (!list_is_empty(&loop->epilogue))
-         return pco_cf_node_head(&loop->epilogue);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_EPILOGUE:
-      return NULL;
-
-   default:
-      break;
-   }
-
-   UNREACHABLE("");
+   assert(cf_node->flag == PCO_CF_NODE_FLAG_BODY);
+   return NULL;
 }
 
 /**
@@ -1088,35 +1022,8 @@ static inline pco_cf_node *pco_next_loop_cf_node(pco_cf_node *cf_node)
  */
 static inline pco_cf_node *pco_prev_loop_cf_node(pco_cf_node *cf_node)
 {
-   pco_loop *loop = pco_cf_node_as_loop(cf_node->parent);
-
-   switch (cf_node->flag) {
-   case PCO_CF_NODE_FLAG_EPILOGUE:
-      if (!list_is_empty(&loop->interlogue))
-         return pco_cf_node_tail(&loop->interlogue);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_INTERLOGUE:
-      if (!list_is_empty(&loop->body))
-         return pco_cf_node_tail(&loop->body);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_BODY:
-      if (!list_is_empty(&loop->prologue))
-         return pco_cf_node_tail(&loop->prologue);
-
-      FALLTHROUGH;
-
-   case PCO_CF_NODE_FLAG_PROLOGUE:
-      return NULL;
-
-   default:
-      break;
-   }
-
-   UNREACHABLE("");
+   assert(cf_node->flag == PCO_CF_NODE_FLAG_BODY);
+   return NULL;
 }
 
 static inline struct list_head *pco_parent_if_head(pco_cf_node *cf_node)
@@ -1124,16 +1031,10 @@ static inline struct list_head *pco_parent_if_head(pco_cf_node *cf_node)
    pco_if *parent = pco_cf_node_as_if(cf_node->parent);
 
    switch (cf_node->flag) {
-   case PCO_CF_NODE_FLAG_PROLOGUE:
-      return &parent->prologue;
    case PCO_CF_NODE_FLAG_IF_THEN:
       return &parent->then_body;
-   case PCO_CF_NODE_FLAG_INTERLOGUE:
-      return &parent->interlogue;
    case PCO_CF_NODE_FLAG_IF_ELSE:
       return &parent->else_body;
-   case PCO_CF_NODE_FLAG_EPILOGUE:
-      return &parent->epilogue;
    default:
       UNREACHABLE("");
    }
@@ -1143,14 +1044,8 @@ static inline struct list_head *pco_parent_loop_head(pco_cf_node *cf_node)
 {
    pco_loop *parent = pco_cf_node_as_loop(cf_node->parent);
    switch (cf_node->flag) {
-   case PCO_CF_NODE_FLAG_PROLOGUE:
-      return &parent->prologue;
    case PCO_CF_NODE_FLAG_BODY:
       return &parent->body;
-   case PCO_CF_NODE_FLAG_INTERLOGUE:
-      return &parent->interlogue;
-   case PCO_CF_NODE_FLAG_EPILOGUE:
-      return &parent->epilogue;
    default:
       UNREACHABLE("");
    }
@@ -1180,6 +1075,64 @@ static inline struct list_head *pco_parent_cf_node_head(pco_cf_node *cf_node)
    default:
       UNREACHABLE("");
    }
+}
+
+/* before a loop or an if there must be a block */
+static inline pco_block *pco_entry_block(pco_cf_node *cf_node)
+{
+   assert(cf_node->type == PCO_CF_NODE_TYPE_IF ||
+          cf_node->type == PCO_CF_NODE_TYPE_LOOP);
+
+   assert(pco_parent_cf_node_head(cf_node) != cf_node->link.prev);
+
+   pco_cf_node *prev = list_entry(cf_node->link.prev, pco_cf_node, link);
+   assert(prev->type == PCO_CF_NODE_TYPE_BLOCK);
+
+   return pco_cf_node_as_block(prev);
+}
+
+/* After a loop or an if there must be a block. */
+static inline pco_block *pco_exit_block(pco_cf_node *cf_node)
+{
+   assert(cf_node->type == PCO_CF_NODE_TYPE_IF ||
+          cf_node->type == PCO_CF_NODE_TYPE_LOOP);
+
+   assert(pco_parent_cf_node_head(cf_node) != cf_node->link.next);
+
+   pco_cf_node *next = list_entry(cf_node->link.next, pco_cf_node, link);
+   assert(next->type == PCO_CF_NODE_TYPE_BLOCK);
+
+   return pco_cf_node_as_block(next);
+}
+
+static inline pco_block *pco_loop_head(pco_loop *loop)
+{
+   pco_cf_node *head = pco_cf_node_head(&loop->body);
+   assert(head->type == PCO_CF_NODE_TYPE_BLOCK);
+   return pco_cf_node_as_block(head);
+}
+
+static inline pco_block *pco_loop_tail(pco_loop *loop)
+{
+   pco_cf_node *tail = pco_cf_node_tail(&loop->body);
+   assert(tail->type == PCO_CF_NODE_TYPE_BLOCK);
+   return pco_cf_node_as_block(tail);
+}
+
+static inline bool pco_block_is_loop_head(pco_block *block)
+{
+   if (block->cf_node.parent->type != PCO_CF_NODE_TYPE_LOOP)
+      return false;
+
+   return block == pco_loop_head(pco_cf_node_as_loop(block->cf_node.parent));
+}
+
+static inline bool pco_block_is_loop_tail(pco_block *block)
+{
+   if (block->cf_node.parent->type != PCO_CF_NODE_TYPE_LOOP)
+      return false;
+
+   return block == pco_loop_tail(pco_cf_node_as_loop(block->cf_node.parent));
 }
 
 /**
@@ -1689,6 +1642,14 @@ static inline pco_instr *pco_igrp_prev_instr(pco_instr *instr)
    return NULL;
 }
 
+/* Worklist Helpers */
+#define pco_worklist_push_head(worklist, block) \
+   u_worklist_push_head(worklist, block, index)
+#define pco_worklist_push_tail(worklist, block) \
+   u_worklist_push_tail(worklist, block, index)
+#define pco_worklist_pop_head(worklist) \
+   u_worklist_pop_head(worklist, pco_block, index)
+
 /* Debug printing helpers. */
 static inline bool pco_should_print_nir(nir_shader *nir)
 {
@@ -1811,6 +1772,7 @@ bool pco_end(pco_shader *shader);
 bool pco_group_instrs(pco_shader *shader);
 bool pco_index(pco_shader *shader, bool skip_ssa);
 bool pco_opt_comp_only_vecs(pco_shader *shader);
+bool pco_liveness(pco_shader *shader);
 bool pco_nir_compute_instance_check(nir_shader *shader);
 bool pco_nir_link_clip_cull_vars(nir_shader *producer, nir_shader *consumer);
 bool pco_nir_link_multiview(nir_shader *producer,
@@ -1843,6 +1805,10 @@ bool pco_opt(pco_shader *shader);
 bool pco_ra(pco_shader *shader);
 bool pco_schedule(pco_shader *shader);
 bool pco_shrink_vecs(pco_shader *shader);
+
+bool pco_ssa_ra(pco_shader *shader);
+bool pco_ssa_spill(pco_shader *shader);
+bool pco_lower_par_copies(pco_shader *shader);
 
 typedef enum {
    pco_nir_lower_null_descriptor_ubo = (1 << 0),
@@ -2448,6 +2414,7 @@ static inline pco_ref pco_ref_vreg(unsigned index)
  */
 static inline pco_ref pco_ref_new_vreg(pco_func *func)
 {
+   assert(!PCO_DEBUG(RA_SSA));
    return pco_ref_vreg(func->next_vreg++);
 }
 

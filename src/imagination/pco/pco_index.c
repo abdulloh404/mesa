@@ -79,6 +79,11 @@ bool pco_index(pco_shader *shader, bool skip_ssa)
             pco_foreach_instr_src_ssa (psrc, instr) {
                psrc->val = ssa_idx_map[psrc->val];
             }
+            pco_foreach_phi_src_in_instr (phi_src, instr) {
+               pco_ref *psrc = &phi_src->ref;
+               if (pco_ref_is_ssa(*psrc))
+                  psrc->val = ssa_idx_map[psrc->val];
+            }
          }
       }
 

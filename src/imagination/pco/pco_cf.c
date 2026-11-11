@@ -22,11 +22,27 @@
 #include <assert.h>
 #include <stdbool.h>
 
+static inline void
+pco_block_add_predecessor(pco_block *block, pco_block *pred)
+{
+   assert(pred->num_succs < 2);
+   util_dynarray_append(&block->preds, pred);
+   pred->succs[pred->num_succs++] = block;
+}
+
 pco_ref pco_emc_ref(pco_func *func, pco_builder *b)
 {
    if (pco_ref_is_null(func->emc)) {
       /* Allocate and initialize the emc. */
-      func->emc = pco_ref_new_vreg(func);
+      if (PCO_DEBUG(RA_SSA)) {
+         /* For the SSA register allocator we don't have vregs. We allocate a
+          * fixed register r0 for control flow instead.
+          */
+         func->emc = pco_ref_hwreg(0, PCO_REG_CLASS_TEMP);
+         func->temps = 1;
+      } else {
+         func->emc = pco_ref_new_vreg(func);
+      }
 
       pco_cndst(b,
                 pco_ref_pred(PCO_PRED_PE),
@@ -38,23 +54,6 @@ pco_ref pco_emc_ref(pco_func *func, pco_builder *b)
    }
 
    return func->emc;
-}
-
-static inline pco_block *cf_section_create(pco_func *func,
-                                           pco_cf_node *parent_cf_node,
-                                           struct list_head *cf_node_list,
-                                           enum pco_cf_node_flag flag)
-{
-   assert(flag == PCO_CF_NODE_FLAG_PROLOGUE ||
-          flag == PCO_CF_NODE_FLAG_INTERLOGUE ||
-          flag == PCO_CF_NODE_FLAG_EPILOGUE);
-
-   pco_block *block = pco_block_create(func);
-   block->cf_node.parent = parent_cf_node;
-   block->cf_node.flag = flag;
-   list_addtail(&block->cf_node.link, cf_node_list);
-
-   return block;
 }
 
 static inline bool body_has_non_preds(struct list_head *body)
@@ -89,8 +88,7 @@ static inline bool body_has_non_preds(struct list_head *body)
       last_instr = instr;
    }
 
-   assert(last_instr);
-   return last_instr->op == PCO_OP_BR;
+   return last_instr && last_instr->op == PCO_OP_BR;
 }
 
 static inline bool can_pred_exec(pco_if *pif)
@@ -121,6 +119,7 @@ static inline void set_body_exec_cnd(struct list_head *body,
    assert(!list_is_empty(body));
 
    pco_block *block = pco_cf_node_as_block(pco_cf_node_head(body));
+   block->exec_cnd = exec_cnd;
    pco_foreach_instr_in_block (instr, block) {
       pco_instr_set_exec_cnd(instr, exec_cnd);
    }
@@ -129,13 +128,17 @@ static inline void set_body_exec_cnd(struct list_head *body,
 static inline void
 lower_if_pred_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
 {
-   pco_block *prologue = cf_section_create(func,
-                                           &pif->cf_node,
-                                           &pif->prologue,
-                                           PCO_CF_NODE_FLAG_PROLOGUE);
+   pco_block *entry = pco_entry_block(&pif->cf_node);
+   pco_block *exit = pco_exit_block(&pif->cf_node);
+
+   pco_block *then_head =
+      pco_cf_node_as_block(pco_cf_node_head(&pif->then_body));
+   pco_block *then_tail =
+      pco_cf_node_as_block(pco_cf_node_tail(&pif->then_body));
 
    /* Setup the prologue. */
-   pco_builder b = pco_builder_create(func, pco_cursor_after_block(prologue));
+   pco_builder b = pco_builder_create(func, pco_cursor_after_block(entry));
+   b.cf = true;
 
    /* TODO: see if the cond producer can set p0 directly. */
    pco_tstz(&b,
@@ -147,34 +150,49 @@ lower_if_pred_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
    set_body_exec_cnd(&pif->then_body,
                      invert_cond ? PCO_EXEC_CND_E1_Z1 : PCO_EXEC_CND_E1_Z0);
 
+   pco_block_add_predecessor(then_head, entry);
+   if (!then_tail->unconditional_jumps)
+      pco_block_add_predecessor(exit, then_tail);
+
    if (has_else) {
       set_body_exec_cnd(&pif->else_body,
                         invert_cond ? PCO_EXEC_CND_E1_Z0 : PCO_EXEC_CND_E1_Z1);
+
+      pco_block *else_head =
+         pco_cf_node_as_block(pco_cf_node_head(&pif->else_body));
+      pco_block *else_tail =
+         pco_cf_node_as_block(pco_cf_node_tail(&pif->else_body));
+
+      pco_block_add_predecessor(else_head, entry);
+
+      if (!else_tail->unconditional_jumps)
+         pco_block_add_predecessor(exit, else_tail);
+   } else {
+      pco_block_add_predecessor(exit, entry);
    }
 }
 
 static inline void
 lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
 {
-   pco_block *prologue = cf_section_create(func,
-                                           &pif->cf_node,
-                                           &pif->prologue,
-                                           PCO_CF_NODE_FLAG_PROLOGUE);
+   pco_block *entry = pco_entry_block(&pif->cf_node);
 
-   pco_block *interlogue = has_else
-                              ? cf_section_create(func,
-                                                  &pif->cf_node,
-                                                  &pif->interlogue,
-                                                  PCO_CF_NODE_FLAG_INTERLOGUE)
-                              : NULL;
+   pco_block *then_head =
+      pco_cf_node_as_block(pco_cf_node_head(&pif->then_body));
+   pco_block *then_tail =
+      pco_cf_node_as_block(pco_cf_node_tail(&pif->then_body));
 
-   pco_block *epilogue = cf_section_create(func,
-                                           &pif->cf_node,
-                                           &pif->epilogue,
-                                           PCO_CF_NODE_FLAG_EPILOGUE);
+   pco_block *else_head = has_else ?
+      pco_cf_node_as_block(pco_cf_node_head(&pif->else_body)) : NULL;
+   pco_block *else_tail = has_else ?
+      pco_cf_node_as_block(pco_cf_node_tail(&pif->else_body)) : NULL;
+
+   pco_block *exit = pco_exit_block(&pif->cf_node);
+
 
    /* Setup the prologue. */
-   pco_builder b = pco_builder_create(func, pco_cursor_after_block(prologue));
+   pco_builder b = pco_builder_create(func, pco_cursor_after_block(entry));
+   b.cf = true;
    pco_ref emc = pco_emc_ref(func, &b);
 
    /* TODO: see if the cond producer can set p0 directly. */
@@ -193,12 +211,17 @@ lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
              .cnd = invert_cond ? PCO_CND_P0_TRUE : PCO_CND_P0_FALSE);
 
    pco_br(&b,
-          has_else ? &interlogue->cf_node : &epilogue->cf_node,
+          has_else ? &else_head->cf_node : &exit->cf_node,
           .branch_cnd = PCO_BRANCH_CND_ALLINST);
+
+   pco_block_add_predecessor(then_head, entry);
+   if (!then_tail->unconditional_jumps)
+      pco_block_add_predecessor(exit, then_tail);
 
    /* Setup the interlogue (if needed). */
    if (has_else) {
-      b.cursor = pco_cursor_after_block(interlogue);
+      b.cursor = pco_cursor_before_block(else_head);
+      b.cf = false;
 
       pco_cndef(&b,
                 pco_ref_pred(PCO_PRED_PE),
@@ -208,11 +231,18 @@ lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
                 .exec_cnd = PCO_EXEC_CND_EX_ZX,
                 .cnd = PCO_CND_ALWAYS);
 
-      pco_br(&b, &epilogue->cf_node, .branch_cnd = PCO_BRANCH_CND_ALLINST);
+      pco_br(&b, &exit->cf_node, .branch_cnd = PCO_BRANCH_CND_ALLINST);
+
+      pco_block_add_predecessor(else_head, entry);
+      if (!else_tail->unconditional_jumps)
+         pco_block_add_predecessor(exit, else_tail);
+   } else {
+      pco_block_add_predecessor(exit, entry);
    }
 
    /* Setup the epilogue. */
-   b.cursor = pco_cursor_after_block(epilogue);
+   b.cursor = pco_cursor_before_block(exit);
+   b.cf = false;
 
    pco_cndend(&b,
               pco_ref_pred(PCO_PRED_PE),
@@ -220,14 +250,12 @@ lower_if_cond_exec(pco_if *pif, pco_func *func, bool has_else, bool invert_cond)
               emc,
               pco_ref_imm8(1),
               .exec_cnd = PCO_EXEC_CND_EX_ZX);
+
 }
 
 static inline void lower_if(pco_if *pif, pco_func *func)
 {
    assert(!pco_ref_is_null(pif->cond));
-   assert(list_is_empty(&pif->prologue));
-   assert(list_is_empty(&pif->interlogue));
-   assert(list_is_empty(&pif->epilogue));
 
    bool has_then = !list_is_empty(&pif->then_body);
    bool has_else = !list_is_empty(&pif->else_body);
@@ -258,27 +286,16 @@ static inline void lower_if(pco_if *pif, pco_func *func)
 
 static inline void lower_loop(pco_loop *loop, pco_func *func)
 {
-   assert(list_is_empty(&loop->prologue));
-   assert(list_is_empty(&loop->interlogue));
-   assert(list_is_empty(&loop->epilogue));
+   pco_block *entry = pco_entry_block(&loop->cf_node);
 
-   pco_block *prologue = cf_section_create(func,
-                                           &loop->cf_node,
-                                           &loop->prologue,
-                                           PCO_CF_NODE_FLAG_PROLOGUE);
+   pco_block *loop_head = pco_cf_node_as_block(pco_cf_node_head(&loop->body));
+   pco_block *loop_tail = pco_cf_node_as_block(pco_cf_node_tail(&loop->body));
 
-   pco_block *interlogue = cf_section_create(func,
-                                             &loop->cf_node,
-                                             &loop->interlogue,
-                                             PCO_CF_NODE_FLAG_INTERLOGUE);
-
-   pco_block *epilogue = cf_section_create(func,
-                                           &loop->cf_node,
-                                           &loop->epilogue,
-                                           PCO_CF_NODE_FLAG_EPILOGUE);
+   pco_block *exit = pco_exit_block(&loop->cf_node);
 
    /* Setup the prologue. */
-   pco_builder b = pco_builder_create(func, pco_cursor_after_block(prologue));
+   pco_builder b = pco_builder_create(func, pco_cursor_after_block(entry));
+   b.cf = true;
    pco_ref emc = pco_emc_ref(func, &b);
 
    pco_cndst(&b,
@@ -289,10 +306,11 @@ static inline void lower_loop(pco_loop *loop, pco_func *func)
              .exec_cnd = PCO_EXEC_CND_EX_ZX,
              .cnd = PCO_CND_ALWAYS);
 
-   pco_br(&b, &epilogue->cf_node, .branch_cnd = PCO_BRANCH_CND_ALLINST);
+   pco_br(&b, &exit->cf_node, .branch_cnd = PCO_BRANCH_CND_ALLINST);
 
    /* Setup the interlogue. */
-   b.cursor = pco_cursor_after_block(interlogue);
+   b.cursor = pco_cursor_after_block(loop_tail);
+   b.cf = true;
 
    pco_cndend(&b,
               pco_ref_pred(PCO_PRED_PE),
@@ -310,7 +328,8 @@ static inline void lower_loop(pco_loop *loop, pco_func *func)
              .cnd = PCO_CND_ALWAYS);
 
    /* Setup the epilogue. */
-   b.cursor = pco_cursor_after_block(epilogue);
+   b.cursor = pco_cursor_before_block(exit);
+   b.cf = false;
 
    pco_cndlt(&b,
              pco_ref_pred(PCO_PRED_PE),
@@ -325,6 +344,10 @@ static inline void lower_loop(pco_loop *loop, pco_func *func)
           pco_cf_node_head(&loop->body),
           .exec_cnd = PCO_EXEC_CND_E1_Z1,
           .branch_cnd = PCO_BRANCH_CND_EXEC_COND);
+
+   pco_block_add_predecessor(loop_head, entry);
+   if (!loop_tail->unconditional_jumps)
+      pco_block_add_predecessor(loop_head, loop_tail);
 }
 
 static inline void lower_break_continue(pco_instr *instr,
@@ -335,6 +358,7 @@ static inline void lower_break_continue(pco_instr *instr,
                                         bool is_continue)
 {
    pco_builder b = pco_builder_create(func, pco_cursor_before_instr(instr));
+   b.cf = true;
    pco_ref emc = pco_emc_ref(func, &b);
    enum pco_exec_cnd exec_cnd = pco_instr_get_exec_cnd(instr);
 
@@ -453,6 +477,18 @@ static inline bool pco_lower_cf(pco_func *func)
 
       case PCO_CF_NODE_TYPE_BLOCK: {
          pco_block *block = pco_cf_node_as_block(cf_node);
+
+         struct list_head *parent_list = pco_parent_cf_node_head(cf_node);
+         if (cf_node->link.prev != parent_list) {
+            pco_cf_node *prev_cf_node =
+               list_entry(cf_node->link.prev, pco_cf_node, link);
+
+            if (prev_cf_node->type == PCO_CF_NODE_TYPE_BLOCK) {
+               pco_block_add_predecessor(block,
+                                         pco_cf_node_as_block(prev_cf_node));
+            }
+         }
+
          pco_foreach_instr_in_block_safe (instr, block) {
             if (instr->op != PCO_OP_BREAK && instr->op != PCO_OP_CONTINUE)
                continue;
@@ -476,6 +512,16 @@ static inline bool pco_lower_cf(pco_func *func)
                                  current_loop,
                                  loop_nestings,
                                  instr->op == PCO_OP_CONTINUE);
+
+            if (instr->op == PCO_OP_CONTINUE) {
+               pco_block *loop_head =
+                  pco_cf_node_as_block(pco_cf_node_head(&current_loop->body));
+
+               pco_block_add_predecessor(loop_head, block);
+            } else {
+               pco_block *exit = pco_exit_block(&current_loop->cf_node);
+               pco_block_add_predecessor(exit, block);
+            }
 
             progress = true;
          }

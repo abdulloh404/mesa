@@ -207,6 +207,8 @@ static void pco_print_ref_mods(pco_print_state *state, pco_ref ref)
       pco_printf(state, ".abs");
    if (ref.neg)
       pco_printf(state, ".neg");
+   if (ref.kill)
+      pco_printf(state, ".kill");
 
    u_foreach_bit (e, ref.elem) {
       pco_printf(state, ".e%u", e);
@@ -975,22 +977,6 @@ static void pco_print_if(pco_print_state *state, pco_if *pif)
 
    pco_printf(state, " {\n");
 
-   if (!list_is_empty(&pif->prologue)) {
-      pco_printfi(state, "/* if ");
-      pco_print_if_name(state, pif);
-      pco_printf(state, " prologue start */\n");
-
-      ++state->indent;
-      pco_foreach_cf_node_in_if_prologue (cf_node, pif) {
-         _pco_print_cf_node(state, cf_node);
-      }
-      --state->indent;
-
-      pco_printfi(state, "/* if ");
-      pco_print_if_name(state, pif);
-      pco_printf(state, " prologue end */\n");
-   }
-
    if (!list_is_empty(&pif->then_body)) {
       ++state->indent;
       pco_foreach_cf_node_in_if_then (cf_node, pif) {
@@ -1002,45 +988,11 @@ static void pco_print_if(pco_print_state *state, pco_if *pif)
    if (!list_is_empty(&pif->else_body)) {
       pco_printfi(state, "} else {\n");
 
-      if (!list_is_empty(&pif->interlogue)) {
-         pco_printfi(state, "/* if ");
-         pco_print_if_name(state, pif);
-         pco_printf(state, " interlogue start */\n");
-
-         ++state->indent;
-         pco_foreach_cf_node_in_if_interlogue (cf_node, pif) {
-            _pco_print_cf_node(state, cf_node);
-         }
-         --state->indent;
-
-         pco_printfi(state, "/* if ");
-         pco_print_if_name(state, pif);
-         pco_printf(state, " interlogue end */\n");
-      }
-
       ++state->indent;
       pco_foreach_cf_node_in_if_else (cf_node, pif) {
          _pco_print_cf_node(state, cf_node);
       }
       --state->indent;
-   } else {
-      assert(list_is_empty(&pif->interlogue));
-   }
-
-   if (!list_is_empty(&pif->epilogue)) {
-      pco_printfi(state, "/* if ");
-      pco_print_if_name(state, pif);
-      pco_printf(state, " epilogue start */\n");
-
-      ++state->indent;
-      pco_foreach_cf_node_in_if_epilogue (cf_node, pif) {
-         _pco_print_cf_node(state, cf_node);
-      }
-      --state->indent;
-
-      pco_printfi(state, "/* if ");
-      pco_print_if_name(state, pif);
-      pco_printf(state, " epilogue end */\n");
    }
 
    pco_printfi(state, "}\n");
@@ -1069,60 +1021,12 @@ static void pco_print_loop(pco_print_state *state, pco_loop *loop)
    pco_print_loop_name(state, loop);
    pco_printf(state, " {\n");
 
-   if (!list_is_empty(&loop->prologue)) {
-      pco_printfi(state, "/* loop ");
-      pco_print_loop_name(state, loop);
-      pco_printf(state, " prologue start */\n");
-
-      ++state->indent;
-      pco_foreach_cf_node_in_loop_prologue (cf_node, loop) {
-         _pco_print_cf_node(state, cf_node);
-      }
-      --state->indent;
-
-      pco_printfi(state, "/* loop ");
-      pco_print_loop_name(state, loop);
-      pco_printf(state, " prologue end */\n");
-   }
-
    if (!list_is_empty(&loop->body)) {
       ++state->indent;
       pco_foreach_cf_node_in_loop (cf_node, loop) {
          _pco_print_cf_node(state, cf_node);
       }
       --state->indent;
-   }
-
-   if (!list_is_empty(&loop->interlogue)) {
-      pco_printfi(state, "/* loop ");
-      pco_print_loop_name(state, loop);
-      pco_printf(state, " interlogue start */\n");
-
-      ++state->indent;
-      pco_foreach_cf_node_in_loop_interlogue (cf_node, loop) {
-         _pco_print_cf_node(state, cf_node);
-      }
-      --state->indent;
-
-      pco_printfi(state, "/* loop ");
-      pco_print_loop_name(state, loop);
-      pco_printf(state, " interlogue end */\n");
-   }
-
-   if (!list_is_empty(&loop->epilogue)) {
-      pco_printfi(state, "/* loop ");
-      pco_print_loop_name(state, loop);
-      pco_printf(state, " epilogue start */\n");
-
-      ++state->indent;
-      pco_foreach_cf_node_in_loop_epilogue (cf_node, loop) {
-         _pco_print_cf_node(state, cf_node);
-      }
-      --state->indent;
-
-      pco_printfi(state, "/* loop ");
-      pco_print_loop_name(state, loop);
-      pco_printf(state, " epilogue end */\n");
    }
 
    pco_printfi(state, "}\n");

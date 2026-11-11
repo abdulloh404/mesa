@@ -13,6 +13,7 @@
 #include "compiler/glsl_types.h"
 #include "nir_serialize.h"
 #include "pco.h"
+#include "pco_common.h"
 #include "pco_internal.h"
 #include "util/blob.h"
 #include "util/hash_table.h"
@@ -183,6 +184,9 @@ pco_block *pco_block_create(pco_func *func)
    block->parent_func = func;
    list_inithead(&block->instrs);
    block->index = func->next_block++;
+   block->exec_cnd = PCO_EXEC_CND_E1_ZX;
+
+   util_dynarray_init(&block->preds, func);
 
    return block;
 }
@@ -199,11 +203,8 @@ pco_if *pco_if_create(pco_func *func)
 
    init_cf_node(&pif->cf_node, PCO_CF_NODE_TYPE_IF);
    pif->parent_func = func;
-   list_inithead(&pif->prologue);
    list_inithead(&pif->then_body);
-   list_inithead(&pif->interlogue);
    list_inithead(&pif->else_body);
-   list_inithead(&pif->epilogue);
    pif->index = func->next_if++;
 
    return pif;
@@ -221,10 +222,7 @@ pco_loop *pco_loop_create(pco_func *func)
 
    init_cf_node(&loop->cf_node, PCO_CF_NODE_TYPE_LOOP);
    loop->parent_func = func;
-   list_inithead(&loop->prologue);
    list_inithead(&loop->body);
-   list_inithead(&loop->interlogue);
-   list_inithead(&loop->epilogue);
    loop->index = func->next_loop++;
 
    return loop;

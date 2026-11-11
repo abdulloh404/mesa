@@ -37,6 +37,7 @@ typedef struct _trans_ctx {
 
    BITSET_WORD *float_types; /** NIR SSA float vars. */
    BITSET_WORD *int_types; /** NIR SSA int vars. */
+   pco_block **indexed_nir_blocks;
 } trans_ctx;
 
 /* Forward declarations. */
@@ -3036,6 +3037,7 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
    case nir_intrinsic_decl_reg:
    case nir_intrinsic_load_reg:
    case nir_intrinsic_store_reg:
+      assert(!PCO_DEBUG(RA_SSA));
       instr = trans_reg_intr(tctx, intr, dest, src[0], src[1]);
       break;
 
@@ -4296,6 +4298,7 @@ static pco_instr *trans_undef(trans_ctx *tctx, nir_undef_instr *undef)
  */
 static pco_instr *trans_jump(trans_ctx *tctx, nir_jump_instr *jump)
 {
+   pco_cursor_block(tctx->b.cursor)->unconditional_jumps = true;
    switch (jump->type) {
    case nir_jump_break:
       return pco_break(&tctx->b);
@@ -4308,6 +4311,44 @@ static pco_instr *trans_jump(trans_ctx *tctx, nir_jump_instr *jump)
    }
 
    UNREACHABLE("");
+}
+
+/**
+ * \brief Translates a NIR phi instruction into PCO.
+ *
+ * \param[in] tctx Translation context.
+ * \param[in] phi The NIR phi instruction.
+ * \return The PCO instruction.
+ */
+static pco_instr *trans_phi(trans_ctx *tctx, nir_phi_instr *phi)
+{
+   pco_instr *I = pco_phi(&tctx->b, pco_ref_nir_def_t(&phi->def, tctx), 0, 0);
+   I->nir_phi = phi;
+   return I;
+}
+
+/**
+ * \brief Fills out the sources of a phi instruction
+ */
+static bool trans_phi_srcs(trans_ctx *tctx, pco_func *func)
+{
+   pco_foreach_instr_in_func(instr, func) {
+      if (instr->op != PCO_OP_PHI || instr->num_srcs)
+         continue;
+
+      nir_phi_instr *phi = instr->nir_phi;
+      instr->nir_phi = NULL;
+      list_inithead(&instr->phi_srcs);
+
+      nir_foreach_phi_src(src, phi) {
+         pco_block *pred = tctx->indexed_nir_blocks[src->pred->index];
+         pco_phi_src *phi_srcs = ralloc(func, pco_phi_src);
+         list_addtail(&phi_srcs->link, &instr->phi_srcs);
+         phi_srcs->pred = pred;
+         phi_srcs->ref = pco_ref_nir_src_t(&src->src, tctx);
+      }
+   }
+   return false;
 }
 
 /**
@@ -4335,6 +4376,9 @@ static pco_instr *trans_instr(trans_ctx *tctx, nir_instr *ninstr)
    case nir_instr_type_undef:
       return trans_undef(tctx, nir_instr_as_undef(ninstr));
 
+   case nir_instr_type_phi:
+      return trans_phi(tctx, nir_instr_as_phi(ninstr));
+
    default:
       break;
    }
@@ -4361,6 +4405,8 @@ static pco_block *trans_block(trans_ctx *tctx,
    block->cf_node.flag = tctx->flag;
    block->cf_node.parent = parent_cf_node;
    list_addtail(&block->cf_node.link, cf_node_list);
+
+   tctx->indexed_nir_blocks[nblock->index] = block;
 
    tctx->b = pco_builder_create(tctx->func, pco_cursor_after_block(block));
 
@@ -4393,20 +4439,12 @@ static void trans_if(trans_ctx *tctx,
    pif->cond = pco_ref_nir_src_t(&nif->condition, tctx);
    assert(pco_ref_is_scalar(pif->cond));
 
-   bool has_then = !nir_cf_list_is_empty_block(&nif->then_list);
-   bool has_else = !nir_cf_list_is_empty_block(&nif->else_list);
-   assert(has_then || has_else);
-
    enum pco_cf_node_flag flag = tctx->flag;
-   if (has_then) {
-      tctx->flag = PCO_CF_NODE_FLAG_IF_THEN;
-      trans_cf_nodes(tctx, &pif->cf_node, &pif->then_body, &nif->then_list);
-   }
+   tctx->flag = PCO_CF_NODE_FLAG_IF_THEN;
+   trans_cf_nodes(tctx, &pif->cf_node, &pif->then_body, &nif->then_list);
 
-   if (has_else) {
-      tctx->flag = PCO_CF_NODE_FLAG_IF_ELSE;
-      trans_cf_nodes(tctx, &pif->cf_node, &pif->else_body, &nif->else_list);
-   }
+   tctx->flag = PCO_CF_NODE_FLAG_IF_ELSE;
+   trans_cf_nodes(tctx, &pif->cf_node, &pif->else_body, &nif->else_list);
 
    tctx->flag = flag;
 }
@@ -4472,11 +4510,15 @@ static pco_func *trans_func(trans_ctx *tctx, nir_function_impl *impl)
    tctx->int_types = BITSET_RZALLOC(NULL, impl->ssa_alloc);
    nir_gather_types(impl, tctx->float_types, tctx->int_types);
 
+   tctx->indexed_nir_blocks = rzalloc_array(func, pco_block *, impl->num_blocks);
+
    tctx->flag = PCO_CF_NODE_FLAG_BODY;
    trans_cf_nodes(tctx, &func->cf_node, &func->body, &impl->body);
 
+   trans_phi_srcs(tctx, func);
    ralloc_free(tctx->float_types);
    ralloc_free(tctx->int_types);
+   ralloc_free(tctx->indexed_nir_blocks);
 
    return func;
 }

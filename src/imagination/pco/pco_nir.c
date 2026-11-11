@@ -76,7 +76,8 @@ static const nir_shader_compiler_options nir_options = {
 
    .lower_helper_invocation = true,
 
-   .max_unroll_iterations = 16,
+   // .max_unroll_iterations = 16,
+   .max_unroll_iterations = 0,
    .max_samples = 4,
 
    .io_options = nir_io_vectorizer_ignores_types,
@@ -1191,6 +1192,7 @@ remat_load_const(nir_builder *b, nir_instr *instr, UNUSED void *cb_data)
 
    nir_foreach_use_safe (src, &nconst->def) {
       nir_instr *use_instr = nir_src_use_instr(src);
+
       b->cursor = nir_before_instr(use_instr);
 
       nir_def *remat_const = nir_build_imm(b,
@@ -1249,7 +1251,9 @@ void pco_postprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
                        nir_metadata_control_flow,
                        NULL);
 
-   NIR_PASS(_, nir, nir_convert_from_ssa, true, false);
+   if (!PCO_DEBUG(RA_SSA))
+      NIR_PASS(_, nir, nir_convert_from_ssa, true, false);
+
    NIR_PASS(_, nir, nir_opt_copy_prop);
    NIR_PASS(_, nir, nir_move_vec_src_uses_to_dest, false);
    NIR_PASS(_, nir, nir_opt_dce);
@@ -1259,13 +1263,16 @@ void pco_postprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
    if (progress)
       NIR_PASS(_, nir, nir_opt_dce);
 
-   NIR_PASS(_, nir, nir_trivialize_registers);
+   if (!PCO_DEBUG(RA_SSA))
+      NIR_PASS(_, nir, nir_trivialize_registers);
+   else
+      NIR_PASS(_, nir, nir_lower_reg_intrinsics_to_ssa);
 
    if (!internal) {
-      nir_shader_instructions_pass(nir,
-                                   remat_load_const,
-                                   nir_metadata_none,
-                                   NULL);
+      // nir_shader_instructions_pass(nir,
+      //                              remat_load_const,
+      //                              nir_metadata_none,
+      //                              NULL);
    }
 
    /* Re-index everything. */

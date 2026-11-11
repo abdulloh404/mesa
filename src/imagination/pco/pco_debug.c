@@ -41,6 +41,9 @@ static const struct debug_named_value pco_debug_options[] = {
    { "ra_skip_opt",
      PCO_DEBUG_RA_SKIP_OPT,
      "Skip attempting to allocate temps with the optimal amount during RA." },
+   { "ra_ssa", PCO_DEBUG_RA_SSA, "Use the new SSA based register allocator" },
+   { "ra_demand", PCO_DEBUG_RA_DEMAND,
+     "Limit the number of registers to exactly the demand" },
    { "no_dma_cache", PCO_DEBUG_NO_DMA_CACHE, "Disable DMA cache." },
    DEBUG_NAMED_VALUE_END,
 };
@@ -81,6 +84,7 @@ static void pco_debug_init_once(void)
 {
    /* Get debug flags. */
    pco_debug = debug_get_option_pco_debug();
+   pco_debug |= PCO_DEBUG_RA_SSA;
    pco_debug_print = debug_get_option_pco_debug_print();
    pco_skip_passes = debug_get_option_pco_skip_passes();
 
