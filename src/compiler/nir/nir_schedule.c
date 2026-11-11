@@ -568,12 +568,50 @@ typedef struct {
    int regs_freed;
 } nir_schedule_regs_freed_state;
 
+typedef struct {
+   nir_def *def;
+   nir_src *first;
+} nir_schedule_first_src_state;
+
+static bool
+nir_schedule_first_src_cb(nir_src *src, void *in_state)
+{
+   nir_schedule_first_src_state *state = in_state;
+
+   if (src->ssa == state->def) {
+      state->first = src;
+      return false;
+   }
+
+   return true;
+}
+
+/**
+ * Returns whether src is the first source of its instruction reading its
+ * value, so that an instruction reading the same value several times only
+ * accounts for it once.
+ */
+static bool
+nir_schedule_is_first_src_for_def(nir_src *src)
+{
+   nir_schedule_first_src_state state = {
+      .def = src->ssa,
+   };
+
+   nir_foreach_src(nir_src_use_instr(src), nir_schedule_first_src_cb, &state);
+
+   return state.first == src;
+}
+
 static bool
 nir_schedule_regs_freed_src_cb(nir_src *src, void *in_state)
 {
    nir_schedule_regs_freed_state *state = in_state;
    nir_schedule_scoreboard *scoreboard = state->scoreboard;
    struct set *remaining_uses = nir_schedule_scoreboard_get_src(scoreboard, src);
+
+   if (!nir_schedule_is_first_src_for_def(src))
+      return true;
 
    if (remaining_uses->entries == 1 &&
        _mesa_set_search(remaining_uses, nir_src_use_instr(src))) {
