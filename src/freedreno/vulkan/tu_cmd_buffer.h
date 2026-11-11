@@ -881,6 +881,9 @@ void
 tu6_emit_descriptor_sets(struct tu_cmd_buffer *cmd,
                          VkPipelineBindPoint bind_point);
 
+template <chip CHIP>
+void tu_prepare_generated_draw(struct tu_cmd_buffer *cmd, bool indexed);
+
 struct tu_set_render_mode {
    enum a6xx_marker mode;
    bool uses_gmem;

@@ -9467,6 +9467,22 @@ tu_indirect_draw_max_count(uint32_t stride)
 }
 
 template <chip CHIP>
+void
+tu_prepare_generated_draw(struct tu_cmd_buffer *cmd, bool indexed)
+{
+   tu6_emit_empty_vs_params<CHIP>(cmd);
+   draw_wfm(cmd);
+   tu6_draw_common<CHIP>(cmd, &cmd->draw_cs, indexed, 0);
+
+   /* CP_DRAW_INDIRECT_MULTI doesn't write draw_id_offset and the view index,
+    * load them like the other indirect draws do.
+    */
+   if (tu_vs_params_offset(cmd))
+      tu6_emit_vs_params(cmd, &cmd->draw_cs, 0, 0, 0, 0, /* indirect = */ true);
+}
+TU_GENX(tu_prepare_generated_draw);
+
+template <chip CHIP>
 VKAPI_ATTR void VKAPI_CALL
 tu_CmdDrawIndirect(VkCommandBuffer commandBuffer,
                    VkBuffer _buffer,
