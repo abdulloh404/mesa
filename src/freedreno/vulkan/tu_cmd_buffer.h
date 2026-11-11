@@ -724,6 +724,11 @@ struct tu_cmd_buffer
 
    struct util_dynarray cb_control_points;
 
+   /* Preprocess buffer ranges written by DGC preprocessing in the current
+    * render pass, see tu_dgc_track_preprocess_range().
+    */
+   struct util_dynarray dgc_preprocess_ranges;
+
    VkCommandBufferUsageFlags usage_flags;
 
    VkQueryPipelineStatisticFlags inherited_pipeline_statistics;
