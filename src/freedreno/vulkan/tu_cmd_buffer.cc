@@ -8245,20 +8245,19 @@ tu6_stencil_written_based_on_depth_test(
  * what works out to be no-op writes.  Simplify what they give us into flags
  * that LRZ can use.
  */
-static void
-tu6_update_simplified_stencil_state(struct tu_cmd_buffer *cmd)
-{
-   const struct vk_depth_stencil_state *ds =
-      &cmd->vk.dynamic_graphics_state.ds;
-   bool stencil_test_enable = ds->stencil.test_enable;
+struct tu_stencil_write_state {
+   bool front_write;
+   bool back_write;
+   bool written_on_depth_fail;
+   bool written_based_on_depth_test;
+};
 
-   if (!stencil_test_enable) {
-      cmd->state.stencil_front_write = false;
-      cmd->state.stencil_back_write = false;
-      cmd->state.stencil_written_on_depth_fail = false;
-      cmd->state.stencil_written_based_on_depth_test = false;
-      return;
-   }
+static struct tu_stencil_write_state
+tu6_simplify_stencil_state(const struct vk_depth_stencil_state *ds)
+{
+   struct tu_stencil_write_state state = {};
+   if (!ds->stencil.test_enable)
+      return state;
 
    bool stencil_front_writemask = ds->stencil.front.write_mask;
    bool stencil_back_writemask = ds->stencil.back.write_mask;
@@ -8280,20 +8279,31 @@ tu6_update_simplified_stencil_state(struct tu_cmd_buffer *cmd)
       back_fail_op != VK_STENCIL_OP_KEEP ||
       back_depth_fail_op != VK_STENCIL_OP_KEEP;
 
-   cmd->state.stencil_front_write =
+   state.front_write =
       stencil_front_op_writes && stencil_front_writemask;
-   cmd->state.stencil_back_write =
+   state.back_write =
       stencil_back_op_writes && stencil_back_writemask;
-   cmd->state.stencil_written_on_depth_fail =
-      (cmd->state.stencil_front_write &&
+   state.written_on_depth_fail =
+      (state.front_write &&
        tu6_stencil_written_on_depth_fail(&ds->stencil.front)) ||
-      (cmd->state.stencil_back_write &&
+      (state.back_write &&
        tu6_stencil_written_on_depth_fail(&ds->stencil.back));
-   cmd->state.stencil_written_based_on_depth_test =
-      (cmd->state.stencil_front_write &&
+   state.written_based_on_depth_test =
+      (state.front_write &&
        tu6_stencil_written_based_on_depth_test(&ds->stencil.front)) ||
-      (cmd->state.stencil_back_write &&
+      (state.back_write &&
        tu6_stencil_written_based_on_depth_test(&ds->stencil.back));
+   return state;
+}
+
+static void
+tu6_update_simplified_stencil_state(struct tu_cmd_buffer *cmd)
+{
+   const struct tu_stencil_write_state state = tu6_simplify_stencil_state(&cmd->vk.dynamic_graphics_state.ds);
+   cmd->state.stencil_front_write = state.front_write;
+   cmd->state.stencil_back_write = state.back_write;
+   cmd->state.stencil_written_on_depth_fail = state.written_on_depth_fail;
+   cmd->state.stencil_written_based_on_depth_test = state.written_based_on_depth_test;
 }
 
 static bool
@@ -8330,15 +8340,17 @@ tu_fs_reads_dynamic_ds_input_attachment(struct tu_cmd_buffer *cmd,
 
 template <chip CHIP>
 static void
-tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
+                            const struct tu_shader *fs, bool lrz_enabled,
+                            bool force_late_z, bool disable_fs)
 {
    enum a6xx_ztest_mode zmode = A6XX_EARLY_Z;
    bool depth_test_enable = cmd->vk.dynamic_graphics_state.ds.depth.test_enable;
    bool stencil_test_enable = cmd->vk.dynamic_graphics_state.ds.stencil.test_enable;
    bool ds_test_enable = depth_test_enable || stencil_test_enable;
    bool depth_write = tu6_writes_depth(cmd, depth_test_enable);
-   bool stencil_write = tu6_writes_stencil(cmd);
-   const struct tu_shader *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
+   const struct tu_stencil_write_state stencil = tu6_simplify_stencil_state(&cmd->vk.dynamic_graphics_state.ds);
+   bool stencil_write = stencil.front_write || stencil.back_write;
    const struct tu_render_pass *pass = cmd->state.pass;
    const struct tu_subpass *subpass = cmd->state.subpass;
 
@@ -8367,7 +8379,7 @@ tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    /* If there is explicit depth direction in FS writing gl_FragDepth
     * may be compatible with LRZ test.
     */
-   if (cmd->state.lrz.enabled && fs->variant->writes_pos &&
+   if (lrz_enabled && fs->variant->writes_pos &&
        zmode == A6XX_EARLY_Z) {
       zmode = A6XX_EARLY_Z_LATE_Z;
    }
@@ -8392,7 +8404,7 @@ tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    }
 
    if (zmode == A6XX_EARLY_Z_LATE_Z &&
-       (cmd->state.stencil_written_on_depth_fail || fs->fs.sample_shading ||
+       (stencil.written_on_depth_fail || fs->fs.sample_shading ||
         !vk_format_has_depth(depth_format) || !ds_test_enable)) {
       zmode = A6XX_LATE_Z;
    }
@@ -8404,7 +8416,7 @@ tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 
    if ((stencil_test_enable && depth_format == VK_FORMAT_S8_UINT) ||
        (ds_test_enable &&
-        (fs->fs.lrz.force_late_z || cmd->state.lrz.force_late_z)))
+        (fs->fs.lrz.force_late_z || force_late_z)))
       zmode = A6XX_LATE_Z;
 
    /* User defined early tests take precedence above all else */
@@ -8412,11 +8424,19 @@ tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
       zmode = A6XX_EARLY_Z;
 
    /* FS bypass requires early Z */
-   if (cmd->state.disable_fs)
+   if (disable_fs)
       zmode = A6XX_EARLY_Z;
 
    tu_cs_emit_regs(cs, GRAS_SU_DEPTH_PLANE_CNTL(CHIP, .z_mode = zmode));
    tu_cs_emit_regs(cs, A6XX_RB_DEPTH_PLANE_CNTL(.z_mode = zmode));
+}
+
+template <chip CHIP>
+static void
+tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+{
+   tu6_build_depth_plane_z_mode<CHIP>(cmd, cs, cmd->state.shaders[MESA_SHADER_FRAGMENT],
+                                    cmd->state.lrz.enabled, cmd->state.lrz.force_late_z, cmd->state.disable_fs);
 }
 
 static uint32_t
