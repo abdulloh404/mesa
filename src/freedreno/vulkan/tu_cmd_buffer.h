@@ -871,6 +871,20 @@ tu_emit_consts(struct tu_cs *cs,
                struct tu_consts_layout *layout);
 
 template <chip CHIP>
+void
+tu6_emit_descriptor_sets(struct tu_cmd_buffer *cmd,
+                         VkPipelineBindPoint bind_point);
+
+struct tu_set_render_mode {
+   enum a6xx_marker mode;
+   bool uses_gmem;
+   bool shader_uses_rt;
+};
+
+template <chip CHIP>
+void tu_set_render_mode(struct tu_cs *cs, struct tu_set_render_mode args);
+
+template <chip CHIP>
 void tu_emit_cache_flush_renderpass(struct tu_cmd_buffer *cmd_buffer);
 
 template <chip CHIP>

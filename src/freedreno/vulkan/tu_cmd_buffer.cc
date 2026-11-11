@@ -308,15 +308,9 @@ tu_emit_vsc(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    }
 }
 
-struct tu_set_render_mode {
-   enum a6xx_marker mode;
-   bool uses_gmem;
-   bool shader_uses_rt;
-};
-
 template <chip CHIP>
-static void
-tu_set_render_mode(struct tu_cs *cs, tu_set_render_mode args)
+void
+tu_set_render_mode(struct tu_cs *cs, struct tu_set_render_mode args)
 {
    tu_cs_emit_pkt7(cs, CP_SET_MARKER, 1);
    if (CHIP >= A8XX) {
@@ -328,6 +322,8 @@ tu_set_render_mode(struct tu_cs *cs, tu_set_render_mode args)
                      COND(args.shader_uses_rt, A6XX_CP_SET_MARKER_0_SHADER_USES_RT));
    }
 }
+
+TU_GENX(tu_set_render_mode);
 
 /* This workaround, copied from the blob, seems to ensure that the BVH node
  * cache is invalidated so that we don't read stale values when multiple BVHs
@@ -4769,7 +4765,7 @@ tu_CmdBindIndexBuffer2KHR(VkCommandBuffer commandBuffer,
 TU_GENX(tu_CmdBindIndexBuffer2KHR);
 
 template <chip CHIP>
-static void
+void
 tu6_emit_descriptor_sets(struct tu_cmd_buffer *cmd,
                          VkPipelineBindPoint bind_point)
 {
@@ -4847,6 +4843,7 @@ tu6_emit_descriptor_sets(struct tu_cmd_buffer *cmd,
       }
    }
 }
+TU_GENX(tu6_emit_descriptor_sets);
 
 /* We lazily emit the draw state for desciptor sets at draw time, so that we can
  * batch together multiple tu_CmdBindDescriptorSets() calls.  ANGLE and zink
