@@ -870,6 +870,12 @@ tu_emit_consts(struct tu_cs *cs,
                bool compute,
                struct tu_consts_layout *layout);
 
+uint32_t
+tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel);
+
+uint32_t
+tu_vs_params_offset(struct tu_cmd_buffer *cmd);
+
 template <chip CHIP>
 void
 tu6_emit_descriptor_sets(struct tu_cmd_buffer *cmd,

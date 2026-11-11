@@ -8969,7 +8969,7 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
    return VK_SUCCESS;
 }
 
-static uint32_t
+uint32_t
 tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel)
 {
    enum pc_di_primtype primtype =
@@ -9009,8 +9009,8 @@ tu_draw_initiator(struct tu_cmd_buffer *cmd, enum pc_di_src_sel src_sel)
 }
 
 
-static uint32_t
-vs_params_offset(struct tu_cmd_buffer *cmd)
+uint32_t
+tu_vs_params_offset(struct tu_cmd_buffer *cmd)
 {
    const struct tu_program_descriptor_linkage *link =
       &cmd->state.program.link[MESA_SHADER_VERTEX];
@@ -9133,7 +9133,7 @@ tu6_emit_vs_params(struct tu_cmd_buffer *cmd,
                    uint32_t draw_id_offset = 0,
                    bool indirect = false)
 {
-   uint32_t offset = vs_params_offset(cmd);
+   uint32_t offset = tu_vs_params_offset(cmd);
 
    const bool lower_draw_id = cmd->device->compiler->options.lower_draw_id;
    const bool load_shader_consts_via_preamble =
@@ -9250,7 +9250,7 @@ template <chip CHIP>
 static void
 tu6_emit_empty_vs_params(struct tu_cmd_buffer *cmd)
 {
-   if (cmd->state.sw_multiview && vs_params_offset(cmd)) {
+   if (cmd->state.sw_multiview && tu_vs_params_offset(cmd)) {
       /* We still have to upload the view index of the current replay. Skip the
        * VFD registers though: CP_DRAW_INDIRECT_MULTI sources VFD_INDEX_OFFSET
        * and VFD_INSTANCE_START_OFFSET from the indirect buffer, and a draw
@@ -9485,7 +9485,7 @@ tu_CmdDrawIndirect(VkCommandBuffer commandBuffer,
 
    tu6_draw_common<CHIP>(cmd, cs, false, 0);
 
-   const uint32_t dst_off = vs_params_offset(cmd);
+   const uint32_t dst_off = tu_vs_params_offset(cmd);
    const uint32_t limit = tu_indirect_draw_max_count<CHIP>(stride);
    uint32_t remaining = drawCount;
    uint64_t indirect_va = vk_buffer_address(&buf->vk, offset);
@@ -9532,7 +9532,7 @@ tu_CmdDrawIndexedIndirect(VkCommandBuffer commandBuffer,
 
    tu6_draw_common<CHIP>(cmd, cs, true, 0);
 
-   const uint32_t dst_off = vs_params_offset(cmd);
+   const uint32_t dst_off = tu_vs_params_offset(cmd);
    const uint32_t limit = tu_indirect_draw_max_count<CHIP>(stride);
    uint32_t remaining = drawCount;
    uint64_t indirect_va = vk_buffer_address(&buf->vk, offset);
@@ -9688,7 +9688,7 @@ tu_CmdDrawIndirectCount(VkCommandBuffer commandBuffer,
 
    tu6_draw_common<CHIP>(cmd, cs, false, 0);
 
-   const uint32_t dst_off = vs_params_offset(cmd);
+   const uint32_t dst_off = tu_vs_params_offset(cmd);
    const uint32_t limit = tu_indirect_draw_max_count<CHIP>(stride);
    const uint64_t indirect_va = vk_buffer_address(&buf->vk, offset);
    const uint64_t count_va = vk_buffer_address(&count_buf->vk, countBufferOffset);
@@ -9738,7 +9738,7 @@ tu_CmdDrawIndexedIndirectCount(VkCommandBuffer commandBuffer,
 
    tu6_draw_common<CHIP>(cmd, cs, true, 0);
 
-   const uint32_t dst_off = vs_params_offset(cmd);
+   const uint32_t dst_off = tu_vs_params_offset(cmd);
    const uint32_t limit = tu_indirect_draw_max_count<CHIP>(stride);
    const uint64_t indirect_va = vk_buffer_address(&buf->vk, offset);
    const uint64_t count_va = vk_buffer_address(&count_buf->vk, countBufferOffset);
