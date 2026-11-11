@@ -325,7 +325,10 @@ get_nop_packet(struct radv_amdgpu_cs *cs)
    case AMDGPU_HW_IP_VCN_DEC:
       return 0x81FF;
    case AMDGPU_HW_IP_VCN_ENC:
-      return 0; /* NOPs are illegal in encode, so don't pad */
+   case AMDGPU_HW_IP_NVE_DEC:
+   case AMDGPU_HW_IP_NVE_JPEG:
+   case AMDGPU_HW_IP_NVE_ENC:
+      return 0; /* NOPs are illegal for these IPs, so don't pad */
    default:
       UNREACHABLE("Unknown IP type");
    }
@@ -499,8 +502,8 @@ radv_amdgpu_winsys_cs_pad(struct ac_cmdbuf *_cs, unsigned leave_dw_space)
    struct radv_amdgpu_cs *cs = radv_amdgpu_cs(_cs);
    const enum amd_ip_type ip_type = cs->hw_ip;
 
-   /* Don't pad on VCN encode/unified as no NOPs */
-   if (ip_type == AMDGPU_HW_IP_VCN_ENC)
+   /* Don't pad if no NOPs */
+   if (!get_nop_packet(cs))
       return;
 
    /* Don't add padding to 0 length UVD due to kernel. */
@@ -1805,7 +1808,9 @@ radv_amdgpu_cs_has_user_fence(struct radv_amdgpu_cs_request *request)
 {
    return request->ip_type != AMDGPU_HW_IP_UVD && request->ip_type != AMDGPU_HW_IP_VCE &&
           request->ip_type != AMDGPU_HW_IP_UVD_ENC && request->ip_type != AMDGPU_HW_IP_VCN_DEC &&
-          request->ip_type != AMDGPU_HW_IP_VCN_ENC && request->ip_type != AMDGPU_HW_IP_VCN_JPEG;
+          request->ip_type != AMDGPU_HW_IP_VCN_ENC && request->ip_type != AMDGPU_HW_IP_VCN_JPEG &&
+          request->ip_type != AMDGPU_HW_IP_NVE_DEC && request->ip_type != AMDGPU_HW_IP_NVE_JPEG &&
+          request->ip_type != AMDGPU_HW_IP_NVE_ENC;
 }
 
 static VkResult
@@ -1851,7 +1856,8 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
 
       ib = &request->ibs[i];
       assert(ib->ib_mc_address && ib->ib_mc_address % ctx->ws->info.ip[ib->ip_type].ib_alignment == 0);
-      assert(ib->size);
+      /* NVE doesn't support padding but can take a zero length IB */
+      assert(ib->size || (ib->ip_type >= AMD_IP_NVE && ib->ip_type <= AMD_IP_NVE_VPP_ML));
 
       chunk_data[i].ib_data._pad = 0;
       chunk_data[i].ib_data.va_start = ib->ib_mc_address;
