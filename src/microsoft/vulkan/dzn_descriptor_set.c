@@ -22,6 +22,7 @@
  */
 
 #include "dzn_private.h"
+#include "dzn_null_desc.h"
 
 #include "vk_alloc.h"
 #include "vk_descriptors.h"
@@ -449,7 +450,7 @@ dzn_descriptor_set_layout_create(struct dzn_device *device,
    return VK_SUCCESS;
 }
 
-static uint32_t
+uint32_t
 dzn_descriptor_set_layout_get_heap_offset(const struct dzn_descriptor_set_layout *layout,
                                           uint32_t b,
                                           D3D12_DESCRIPTOR_HEAP_TYPE type,
@@ -1096,6 +1097,35 @@ dzn_descriptor_heap_write_buffer_desc(struct dzn_device *device,
    }
 }
 
+void
+dzn_descriptor_heap_write_null_desc(struct dzn_device *device,
+                                    struct dzn_descriptor_heap *heap,
+                                    uint32_t desc_offset,
+                                    bool writeable,
+                                    VkDescriptorType type)
+{
+   D3D12_CPU_DESCRIPTOR_HANDLE view_handle =
+      dzn_descriptor_heap_get_cpu_handle(heap, desc_offset);
+
+   struct dzn_null_desc desc;
+   dzn_null_desc_init(&desc, writeable, type);
+
+   switch (desc.kind) {
+   case DZN_NULL_DESC_CBV:
+      desc.cbv.BufferLocation =
+         ID3D12Resource_GetGPUVirtualAddress(device->dev_refs.buf) +
+         DZN_DEVICE_REFS_ALL_ZEROS_OFFSET;
+      ID3D12Device1_CreateConstantBufferView(device->dev, &desc.cbv, view_handle);
+      break;
+   case DZN_NULL_DESC_SRV:
+      ID3D12Device1_CreateShaderResourceView(device->dev, NULL, &desc.srv, view_handle);
+      break;
+   case DZN_NULL_DESC_UAV:
+      ID3D12Device1_CreateUnorderedAccessView(device->dev, NULL, NULL, &desc.uav, view_handle);
+      break;
+   }
+}
+
 static void
 dzn_bindless_descriptor_set_write_sampler_desc(volatile struct dxil_spirv_bindless_entry *map,
                                                uint32_t desc_offset,
@@ -1538,6 +1568,17 @@ dzn_descriptor_set_write_image_view_desc(struct dzn_device *device,
                                                 false, cube_as_2darray,
                                                 iview);
    }
+
+   /* Clear null image bits when a real image descriptor is written */
+   if (!device->bindless && set->null_image_bitmap &&
+       (desc_type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
+        desc_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
+        desc_type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+        desc_type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) {
+      set->null_image_bitmap[heap_offset / 32] &= ~(1u << (heap_offset % 32));
+      if (alt_heap_offset != ~0)
+         set->null_image_bitmap[alt_heap_offset / 32] &= ~(1u << (alt_heap_offset % 32));
+   }
 }
 
 static void
@@ -1663,6 +1704,95 @@ dzn_descriptor_set_ptr_write_buffer_desc(struct dzn_device *device,
    dzn_descriptor_set_write_buffer_desc(device, desc_type, set, heap_offset, alt_heap_offset, bdesc);
 }
 
+static void
+dzn_descriptor_set_write_null_desc(struct dzn_device *device,
+                                   VkDescriptorType desc_type,
+                                   struct dzn_descriptor_set *set,
+                                   uint32_t heap_offset,
+                                   uint32_t alt_heap_offset)
+{
+   D3D12_DESCRIPTOR_HEAP_TYPE type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+
+   if (heap_offset == ~0)
+      return;
+
+   if (device->bindless) {
+      volatile struct dxil_spirv_bindless_entry *entry =
+         &set->pool->bindless.map[set->heap_offsets[0] + heap_offset];
+      if (desc_type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ||
+          desc_type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
+         entry->buffer_idx = 0;
+         entry->buffer_offset = 0;
+      } else {
+         entry->texture_idx = 0;
+      }
+      return;
+   }
+
+   bool writable = desc_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
+                   desc_type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER ||
+                   desc_type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+
+   dzn_descriptor_heap_write_null_desc(device, &set->pool->heaps[type],
+                                       set->heap_offsets[type] + heap_offset,
+                                       writable, desc_type);
+
+   if (alt_heap_offset != ~0) {
+      dzn_descriptor_heap_write_null_desc(device, &set->pool->heaps[type],
+                                          set->heap_offsets[type] + alt_heap_offset,
+                                          false, desc_type);
+   }
+
+   /* Track null image slots so draw-time fixup can write dimension-correct null descriptors */
+   if (!device->bindless && set->null_image_bitmap &&
+       (desc_type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
+        desc_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
+        desc_type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+        desc_type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) {
+      set->null_image_bitmap[heap_offset / 32] |= (1u << (heap_offset % 32));
+      if (alt_heap_offset != ~0)
+         set->null_image_bitmap[alt_heap_offset / 32] |= (1u << (alt_heap_offset % 32));
+   }
+}
+
+static void
+dzn_descriptor_set_ptr_write_null_desc(struct dzn_device *device,
+                                       VkDescriptorType desc_type,
+                                       struct dzn_descriptor_set *set,
+                                       const struct dzn_descriptor_set_ptr *ptr)
+{
+   D3D12_DESCRIPTOR_HEAP_TYPE type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+   uint32_t heap_offset =
+      dzn_descriptor_set_ptr_get_heap_offset(set->layout, type, ptr, false, device->bindless);
+   uint32_t alt_heap_offset =
+      dzn_descriptor_set_ptr_get_heap_offset(set->layout, type, ptr, true, device->bindless);
+
+   dzn_descriptor_set_write_null_desc(device, desc_type, set, heap_offset, alt_heap_offset);
+}
+
+static void
+dzn_descriptor_set_write_null_dynamic_buffer_desc(struct dzn_descriptor_set *set,
+                                                  uint32_t dynamic_buffer_idx,
+                                                  VkDescriptorType type)
+{
+   if (dynamic_buffer_idx == ~0)
+      return;
+
+   assert(dynamic_buffer_idx < set->layout->dynamic_buffers.count);
+   set->dynamic_buffers[dynamic_buffer_idx] = (struct dzn_buffer_desc){ .type = type };
+}
+
+static void
+dzn_descriptor_set_ptr_write_null_dynamic_buffer_desc(struct dzn_descriptor_set *set,
+                                                      const struct dzn_descriptor_set_ptr *ptr,
+                                                      VkDescriptorType type)
+{
+   uint32_t dynamic_buffer_idx =
+      dzn_descriptor_set_ptr_get_buffer_idx(set->layout, ptr);
+
+   dzn_descriptor_set_write_null_dynamic_buffer_desc(set, dynamic_buffer_idx, type);
+}
+
 static VkResult
 dzn_descriptor_set_init(struct dzn_descriptor_set *set,
                         struct dzn_device *device,
@@ -1683,6 +1813,22 @@ dzn_descriptor_set_init(struct dzn_descriptor_set *set,
             set->heap_offsets[type] = align(set->heap_offsets[type], 2);
          set->heap_sizes[type] = layout->range_desc_count[type] + variable_descriptor_count[type];
          set->pool->free_offset[type] = set->heap_offsets[type] + set->heap_sizes[type];
+      }
+   }
+
+   /* Allocate (or zero) the null image bitmap for non-bindless mode */
+   if (!device->bindless) {
+      uint32_t srv_uav_size = set->heap_sizes[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV];
+      if (srv_uav_size > 0) {
+         uint32_t words = DIV_ROUND_UP(srv_uav_size, 32);
+         if (!set->null_image_bitmap) {
+            set->null_image_bitmap = vk_zalloc(&pool->alloc,
+                                               words * sizeof(uint32_t),
+                                               sizeof(uint32_t),
+                                               VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+         } else {
+            memset(set->null_image_bitmap, 0, words * sizeof(uint32_t));
+         }
       }
    }
 
@@ -1714,6 +1860,10 @@ dzn_descriptor_set_init(struct dzn_descriptor_set *set,
 static void
 dzn_descriptor_set_finish(struct dzn_descriptor_set *set)
 {
+   if (set->null_image_bitmap) {
+      vk_free(&set->pool->alloc, set->null_image_bitmap);
+      set->null_image_bitmap = NULL;
+   }
    vk_object_base_finish(&set->base);
    set->pool = NULL;
    set->layout = NULL;
@@ -1735,6 +1885,14 @@ dzn_descriptor_pool_destroy(struct dzn_descriptor_pool *pool,
       dzn_foreach_pool_type(type) {
          if (pool->desc_count[type])
             dzn_descriptor_heap_finish(&pool->heaps[type]);
+      }
+   }
+
+   /* Free null_image_bitmaps for any sets not yet explicitly freed/reset */
+   for (uint32_t s = 0; s < pool->set_count; s++) {
+      if (pool->sets[s].null_image_bitmap) {
+         vk_free(&pool->alloc, pool->sets[s].null_image_bitmap);
+         pool->sets[s].null_image_bitmap = NULL;
       }
    }
 
@@ -2156,6 +2314,8 @@ dzn_descriptor_set_write(struct dzn_device *device,
          if (iview)
             dzn_descriptor_set_ptr_write_image_view_desc(device, pDescriptorWrite->descriptorType,
                                                          set, &ptr, cube_as_2darray, iview);
+         else
+            dzn_descriptor_set_ptr_write_null_desc(device, pDescriptorWrite->descriptorType, set, &ptr);
 
          d++;
       }
@@ -2173,6 +2333,8 @@ dzn_descriptor_set_write(struct dzn_device *device,
          if (iview)
             dzn_descriptor_set_ptr_write_image_view_desc(device, pDescriptorWrite->descriptorType,
                                                          set, &ptr, cube_as_2darray, iview);
+         else
+            dzn_descriptor_set_ptr_write_null_desc(device, pDescriptorWrite->descriptorType, set, &ptr);
 
          d++;
       }
@@ -2191,6 +2353,8 @@ dzn_descriptor_set_write(struct dzn_device *device,
 
          if (desc.buffer)
             dzn_descriptor_set_ptr_write_buffer_desc(device, pDescriptorWrite->descriptorType, set, &ptr, &desc);
+         else
+            dzn_descriptor_set_ptr_write_null_desc(device, pDescriptorWrite->descriptorType, set, &ptr);
 
          d++;
       }
@@ -2210,6 +2374,8 @@ dzn_descriptor_set_write(struct dzn_device *device,
 
          if (desc.buffer)
             dzn_descriptor_set_ptr_write_dynamic_buffer_desc(device, set, &ptr, &desc);
+         else
+            dzn_descriptor_set_ptr_write_null_dynamic_buffer_desc(set, &ptr, pDescriptorWrite->descriptorType);
 
          d++;
       }
@@ -2225,6 +2391,8 @@ dzn_descriptor_set_write(struct dzn_device *device,
          if (bview)
             dzn_descriptor_set_ptr_write_buffer_view_desc(device, pDescriptorWrite->descriptorType,
                                                           set, &ptr, bview);
+         else
+            dzn_descriptor_set_ptr_write_null_desc(device, pDescriptorWrite->descriptorType, set, &ptr);
 
          d++;
       }
@@ -2320,6 +2488,39 @@ dzn_descriptor_set_copy(struct dzn_device *device,
                                         &src_set->pool->heaps[type],
                                         src_heap_offset,
                                         count, type);
+            }
+         }
+
+         /* Sync null_image_bitmap bits for image descriptor types */
+         if (!device->bindless && src_set->null_image_bitmap && dst_set->null_image_bitmap &&
+             (src_type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
+              src_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
+              src_type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+              src_type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) {
+            D3D12_DESCRIPTOR_HEAP_TYPE t = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+            uint32_t src_rel =
+               dzn_descriptor_set_ptr_get_heap_offset(src_set->layout, t, &src_ptr, false, false);
+            uint32_t dst_rel =
+               dzn_descriptor_set_ptr_get_heap_offset(dst_set->layout, t, &dst_ptr, false, false);
+            for (uint32_t j = 0; j < count; j++) {
+               uint32_t s = src_rel + j, d = dst_rel + j;
+               uint32_t bit = (src_set->null_image_bitmap[s / 32] >> (s % 32)) & 1u;
+               dst_set->null_image_bitmap[d / 32] =
+                  (dst_set->null_image_bitmap[d / 32] & ~(1u << (d % 32))) | (bit << (d % 32));
+            }
+            if (src_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) {
+               uint32_t src_alt =
+                  dzn_descriptor_set_ptr_get_heap_offset(src_set->layout, t, &src_ptr, true, false);
+               uint32_t dst_alt =
+                  dzn_descriptor_set_ptr_get_heap_offset(dst_set->layout, t, &dst_ptr, true, false);
+               if (src_alt != ~0 && dst_alt != ~0) {
+                  for (uint32_t j = 0; j < count; j++) {
+                     uint32_t s = src_alt + j, d = dst_alt + j;
+                     uint32_t bit = (src_set->null_image_bitmap[s / 32] >> (s % 32)) & 1u;
+                     dst_set->null_image_bitmap[d / 32] =
+                        (dst_set->null_image_bitmap[d / 32] & ~(1u << (d % 32))) | (bit << (d % 32));
+                  }
+               }
             }
          }
       }
@@ -2535,6 +2736,9 @@ dzn_UpdateDescriptorSetWithTemplate(VkDevice _device,
                dzn_descriptor_set_write_image_view_desc(device, entry->type, set,
                                                         entry->heap_offsets.cbv_srv_uav + d, ~0,
                                                         cube_as_2darray, iview);
+            else
+               dzn_descriptor_set_write_null_desc(device, entry->type, set,
+                                                  entry->heap_offsets.cbv_srv_uav + d, ~0);
          }
          break;
 
@@ -2554,6 +2758,9 @@ dzn_UpdateDescriptorSetWithTemplate(VkDevice _device,
                dzn_descriptor_set_write_image_view_desc(device, entry->type, set,
                                                         heap_offset, alt_heap_offset,
                                                         cube_as_2darray, iview);
+            else
+               dzn_descriptor_set_write_null_desc(device, entry->type, set,
+                                                  heap_offset, alt_heap_offset);
          }
          break;
       case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
@@ -2575,6 +2782,9 @@ dzn_UpdateDescriptorSetWithTemplate(VkDevice _device,
             if (desc.buffer)
                dzn_descriptor_set_write_buffer_desc(device, entry->type, set, heap_offset,
                                                     alt_heap_offset, &desc);
+            else
+               dzn_descriptor_set_write_null_desc(device, entry->type, set,
+                                                  heap_offset, alt_heap_offset);
          }
          break;
 
@@ -2593,6 +2803,8 @@ dzn_UpdateDescriptorSetWithTemplate(VkDevice _device,
 
             if (desc.buffer)
                dzn_descriptor_set_write_dynamic_buffer_desc(device, set, dyn_buf_idx, &desc);
+            else
+               dzn_descriptor_set_write_null_dynamic_buffer_desc(set, dyn_buf_idx, entry->type);
          }
          break;
 
@@ -2609,6 +2821,9 @@ dzn_UpdateDescriptorSetWithTemplate(VkDevice _device,
 
             if (bview)
                dzn_descriptor_set_write_buffer_view_desc(device, entry->type, set, heap_offset, alt_heap_offset, bview);
+            else
+               dzn_descriptor_set_write_null_desc(device, entry->type, set,
+                                                  heap_offset, alt_heap_offset);
          }
          break;
 

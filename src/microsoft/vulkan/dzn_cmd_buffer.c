@@ -22,6 +22,7 @@
  */
 
 #include "dzn_private.h"
+#include "dzn_null_desc.h"
 
 #include "vk_alloc.h"
 #include "vk_debug_report.h"
@@ -937,7 +938,7 @@ dzn_cmd_buffer_collect_queries(struct dzn_cmd_buffer *cmdbuf,
     * for views other than the first one. */
    BITSET_WORD *zero =
       util_dynarray_element(&state->zero, BITSET_WORD, 0);
-   const uint32_t step = DZN_QUERY_REFS_SECTION_SIZE / sizeof(uint64_t);
+   const uint32_t step = DZN_DEVICE_REFS_SECTION_SIZE / sizeof(uint64_t);
 
    for (start = first_query, end = first_query,
         __bitset_next_range(&start, &end, zero, nbits_zero);
@@ -951,8 +952,8 @@ dzn_cmd_buffer_collect_queries(struct dzn_cmd_buffer *cmdbuf,
          ID3D12GraphicsCommandList1_CopyBufferRegion(cmdbuf->cmdlist,
                                                      qpool->resolve_buffer,
                                                      dzn_query_pool_get_result_offset(qpool, start + i),
-                                                     device->queries.refs,
-                                                     DZN_QUERY_REFS_ALL_ZEROS_OFFSET,
+                                                     device->dev_refs.buf,
+                                                     DZN_DEVICE_REFS_ALL_ZEROS_OFFSET,
                                                      qpool->query_size * sub_count);
       }
    }
@@ -993,7 +994,7 @@ dzn_cmd_buffer_collect_queries(struct dzn_cmd_buffer *cmdbuf,
            __bitset_next_range(&start, &end, bitset, nbits);
            start < nbits;
            __bitset_next_range(&start, &end, bitset, nbits)) {
-         uint32_t step = DZN_QUERY_REFS_SECTION_SIZE / sizeof(uint64_t);
+         uint32_t step = DZN_DEVICE_REFS_SECTION_SIZE / sizeof(uint64_t);
          uint32_t count = end - start;
 
          for (unsigned i = 0; i < count; i += step) {
@@ -1002,8 +1003,8 @@ dzn_cmd_buffer_collect_queries(struct dzn_cmd_buffer *cmdbuf,
             ID3D12GraphicsCommandList1_CopyBufferRegion(cmdbuf->cmdlist,
                                                         qpool->collect_buffer,
                                                         dzn_query_pool_get_availability_offset(qpool, start + i),
-                                                        device->queries.refs,
-                                                        DZN_QUERY_REFS_ALL_ONES_OFFSET,
+                                                        device->dev_refs.buf,
+                                                        DZN_DEVICE_REFS_ALL_ONES_OFFSET,
                                                         sizeof(uint64_t) * sub_count);
          }
 
@@ -3312,12 +3313,23 @@ dzn_cmd_buffer_update_heaps(struct dzn_cmd_buffer *cmdbuf, uint32_t bindpoint)
                uint32_t dynamic_buffer_count = pipeline->sets[s].dynamic_buffer_count;
                for (uint32_t o = 0; o < dynamic_buffer_count; o++) {
                   struct dzn_buffer_desc bdesc = set->dynamic_buffers[o];
-                  if (!bdesc.buffer)
-                     continue;
-                  bdesc.offset += desc_state->sets[s].dynamic_offsets[o];
-
                   bool primary_is_writable = bdesc.type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
                   uint32_t desc_heap_offset = pipeline->sets[s].dynamic_buffer_heap_offsets[o].primary;
+
+                  if (!bdesc.buffer) {
+                     dzn_descriptor_heap_write_null_desc(device, dst_heap,
+                                                         dst_heap_offset + set_heap_offset + desc_heap_offset,
+                                                         primary_is_writable, bdesc.type);
+                     if (pipeline->sets[s].dynamic_buffer_heap_offsets[o].alt != ~0) {
+                        desc_heap_offset = pipeline->sets[s].dynamic_buffer_heap_offsets[o].alt;
+                        dzn_descriptor_heap_write_null_desc(device, dst_heap,
+                                                            dst_heap_offset + set_heap_offset + desc_heap_offset,
+                                                            false, bdesc.type);
+                     }
+                     continue;
+                  }
+                  bdesc.offset += desc_state->sets[s].dynamic_offsets[o];
+
                   dzn_descriptor_heap_write_buffer_desc(device, dst_heap,
                                                         dst_heap_offset + set_heap_offset + desc_heap_offset,
                                                         primary_is_writable, &bdesc);
@@ -3328,6 +3340,58 @@ dzn_cmd_buffer_update_heaps(struct dzn_cmd_buffer *cmdbuf, uint32_t bindpoint)
                      dzn_descriptor_heap_write_buffer_desc(device, dst_heap,
                                                            dst_heap_offset + set_heap_offset + desc_heap_offset,
                                                            false, &bdesc);
+                  }
+               }
+
+               /* Fix null image descriptors with dimension-correct null views.
+                * pipeline->image_bindings has the D3D12 dimension per binding (from NIR).
+                * set->null_image_bitmap tracks which heap slots have null images. */
+               if (set->null_image_bitmap && pipeline->image_binding_count) {
+                  for (uint32_t i = 0; i < pipeline->image_binding_count; i++) {
+                     const struct dzn_pipeline_image_binding *ib = &pipeline->image_bindings[i];
+                     if (ib->set != s)
+                        continue;
+
+                     bool writable = (ib->uav_dim != D3D12_UAV_DIMENSION_UNKNOWN);
+                     for (uint32_t j = 0; j < ib->count; j++) {
+                        uint32_t slot = ib->heap_offset_in_set + j;
+                        if (slot >= set->heap_sizes[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV])
+                           continue;
+                        if (!(set->null_image_bitmap[slot / 32] & (1u << (slot % 32))))
+                           continue;
+
+                        struct dzn_null_desc null_desc;
+                        D3D12_CPU_DESCRIPTOR_HANDLE handle =
+                           dzn_descriptor_heap_get_cpu_handle(dst_heap,
+                              dst_heap_offset + set_heap_offset + slot);
+                        if (writable) {
+                           dzn_null_desc_init_image(&null_desc, true,
+                                                    ib->srv_dim, ib->uav_dim);
+                           ID3D12Device1_CreateUnorderedAccessView(device->dev,
+                              NULL, NULL, &null_desc.uav, handle);
+                        } else {
+                           dzn_null_desc_init_image(&null_desc, false,
+                                                    ib->srv_dim, ib->uav_dim);
+                           ID3D12Device1_CreateShaderResourceView(device->dev,
+                              NULL, &null_desc.srv, handle);
+                        }
+
+                        /* Fix the alt slot (SRV copy of STORAGE_IMAGE) if present */
+                        if (ib->alt_heap_offset_in_set != ~0) {
+                           uint32_t alt_slot = ib->alt_heap_offset_in_set + j;
+                           if (alt_slot < set->heap_sizes[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV] &&
+                               (set->null_image_bitmap[alt_slot / 32] & (1u << (alt_slot % 32)))) {
+                              D3D12_CPU_DESCRIPTOR_HANDLE alt_handle =
+                                 dzn_descriptor_heap_get_cpu_handle(dst_heap,
+                                    dst_heap_offset + set_heap_offset + alt_slot);
+                              dzn_null_desc_init_image(&null_desc, false,
+                                                       ib->srv_dim,
+                                                       D3D12_UAV_DIMENSION_UNKNOWN);
+                              ID3D12Device1_CreateShaderResourceView(device->dev,
+                                 NULL, &null_desc.srv, alt_handle);
+                           }
+                        }
+                     }
                   }
                }
             }
@@ -3411,6 +3475,11 @@ dzn_cmd_buffer_update_heaps(struct dzn_cmd_buffer *cmdbuf, uint32_t bindpoint)
             for (uint32_t o = 0; o < dynamic_buffer_count; o++) {
                const struct dzn_buffer_desc *bdesc = &set->dynamic_buffers[o];
                volatile struct dxil_spirv_bindless_entry *map_entry = &map[pipeline->sets[s].dynamic_buffer_heap_offsets[o].primary];
+               if (!bdesc->buffer) {
+                  map_entry->buffer_idx = 0;
+                  map_entry->buffer_offset = 0;
+                  continue;
+               }
                struct dzn_buffer_desc bdesc_updated = *bdesc;
                bdesc_updated.offset += cmdbuf->state.bindpoint[bindpoint].desc_state.sets[s].dynamic_offsets[o];
                dzn_buffer_get_bindless_buffer_descriptor(device, &bdesc_updated, map_entry);
@@ -5702,25 +5771,25 @@ dzn_CmdResetQueryPool(VkCommandBuffer commandBuffer,
    if (!state)
       return;
 
-   uint32_t q_step = DZN_QUERY_REFS_SECTION_SIZE / sizeof(uint64_t);
+   uint32_t q_step = DZN_DEVICE_REFS_SECTION_SIZE / sizeof(uint64_t);
 
    for (uint32_t q = 0; q < queryCount; q += q_step) {
       uint32_t q_count = MIN2(queryCount - q, q_step);
 
       ID3D12GraphicsCommandList1_CopyBufferRegion(cmdbuf->cmdlist, qpool->collect_buffer,
                                         dzn_query_pool_get_availability_offset(qpool, firstQuery + q),
-                                        device->queries.refs,
-                                        DZN_QUERY_REFS_ALL_ZEROS_OFFSET,
+                                        device->dev_refs.buf,
+                                        DZN_DEVICE_REFS_ALL_ZEROS_OFFSET,
                                         q_count * sizeof(uint64_t));
    }
 
-   q_step = DZN_QUERY_REFS_SECTION_SIZE / qpool->query_size;
+   q_step = DZN_DEVICE_REFS_SECTION_SIZE / qpool->query_size;
 
    for (uint32_t q = 0; q < queryCount; q += q_step) {
       ID3D12GraphicsCommandList1_CopyBufferRegion(cmdbuf->cmdlist, qpool->collect_buffer,
                                         dzn_query_pool_get_result_offset(qpool, firstQuery + q),
-                                        device->queries.refs,
-                                        DZN_QUERY_REFS_ALL_ZEROS_OFFSET,
+                                        device->dev_refs.buf,
+                                        DZN_DEVICE_REFS_ALL_ZEROS_OFFSET,
                                         qpool->query_size);
    }
 
