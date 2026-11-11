@@ -162,7 +162,10 @@ gamma_acceleration_structure_build::load(char *chunk_data, uint32_t chunk_size)
    if (prim_data_size == 0)
       return;
 
-   prim_data = malloc(prim_data_size);
+   if (build_info.type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)
+      prim_data = replayer->upload_memory(prim_data_buffer);
+   else
+      prim_data = malloc(prim_data_size);
 
    geom_iter = geom_data;
    prim_data_size = 0;
@@ -660,10 +663,8 @@ gamma_replayer::load(FILE *file)
 void
 gamma_replayer::populate(gamma_acceleration_structure_build *build)
 {
-   void *prim_data_ptr = upload_memory(build->prim_data_buffer);
-   if (build->build_info.type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR) {
-      memcpy(prim_data_ptr, build->prim_data, build->prim_data_size);
-   } else {
+   if (build->build_info.type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR) {
+      void *prim_data_ptr = upload_memory(build->prim_data_buffer);
       for (size_t instance_offset = 0; instance_offset < build->prim_data_size;
            instance_offset += sizeof(VkAccelerationStructureInstanceKHR)) {
          VkAccelerationStructureInstanceKHR instance;
