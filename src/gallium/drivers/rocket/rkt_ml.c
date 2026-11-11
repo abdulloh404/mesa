@@ -97,6 +97,40 @@ calc_raw_output_size(struct rkt_operation *operation)
           output_channels_1 * output_channels_2;
 }
 
+static uint64_t
+buffer_address(struct rkt_ml_subgraph *subgraph,
+               const struct rkt_operation *operation,
+               const struct rkt_reloc *reloc)
+{
+   switch (reloc->target) {
+   case RKT_RELOC_TENSOR:
+      return rkt_get_tensor(subgraph, reloc->tensor)->phys_addr;
+   case RKT_RELOC_WEIGHTS:
+      return rkt_resource(operation->weights)->phys_addr;
+   case RKT_RELOC_BIASES:
+      return rkt_resource(operation->biases)->phys_addr;
+   case RKT_RELOC_REGCMD:
+      return rkt_resource(operation->regcmd)->phys_addr;
+   }
+
+   UNREACHABLE("Invalid buffer");
+}
+
+/* Writes the address of each buffer into the registers that refer to it. */
+static void
+resolve_relocs(struct rkt_ml_subgraph *subgraph,
+               const struct rkt_operation *operation,
+               struct util_dynarray *regs, struct util_dynarray *relocs)
+{
+   util_dynarray_foreach (relocs, struct rkt_reloc, reloc) {
+      uint64_t *reg = util_dynarray_element(regs, uint64_t, reloc->index);
+      uint32_t address =
+         buffer_address(subgraph, operation, reloc) + reloc->offset;
+
+      *reg |= (uint64_t)address << 16;
+   }
+}
+
 static void
 compile_operation(struct rkt_ml_subgraph *subgraph,
                   struct rkt_operation *operation)
@@ -104,15 +138,18 @@ compile_operation(struct rkt_ml_subgraph *subgraph,
    struct pipe_context *pcontext = subgraph->context;
    unsigned regcfg_total_size = 0;
    struct util_dynarray *regcfgs;
+   struct util_dynarray *relocs;
    struct pipe_transfer *transfer = NULL;
    unsigned num_tasks =
       util_dynarray_num_elements(&operation->tasks, struct split_task);
 
    regcfgs = calloc(num_tasks, sizeof(struct util_dynarray));
+   relocs = calloc(num_tasks, sizeof(struct util_dynarray));
 
    for (int i = 0; i < num_tasks; i++) {
       regcfgs[i] = UTIL_DYNARRAY_INIT;
-      rkt_fill_regcmd(subgraph, operation, &regcfgs[i], i);
+      relocs[i] = UTIL_DYNARRAY_INIT;
+      rkt_fill_regcmd(operation, &regcfgs[i], &relocs[i], i);
 
       unsigned size =
          util_dynarray_num_elements(&regcfgs[i], uint64_t) * sizeof(uint64_t);
@@ -134,14 +171,15 @@ compile_operation(struct rkt_ml_subgraph *subgraph,
          /* Patch next address and amount of regs to fetch, positions are relative
           * to end */
          unsigned reg_count = util_dynarray_num_elements(&regcfgs[i], uint64_t);
-         uint64_t *next_address_reg =
-            util_dynarray_element(&regcfgs[i], uint64_t, reg_count - 4);
          uint64_t *reg_count_reg =
             util_dynarray_element(&regcfgs[i], uint64_t, reg_count - 3);
 
-         uint64_t addr = rkt_resource(operation->regcmd)->phys_addr +
-                         regcmd_offset + align(size * sizeof(uint64_t), 64);
-         *next_address_reg |= addr << 16;
+         struct rkt_reloc next_address = {
+            .index = reg_count - 4,
+            .target = RKT_RELOC_REGCMD,
+            .offset = regcmd_offset + align(size * sizeof(uint64_t), 64),
+         };
+         util_dynarray_append(&relocs[i], next_address);
 
          unsigned regs_to_fetch =
             util_dynarray_num_elements(&regcfgs[i + 1], uint64_t);
@@ -150,13 +188,15 @@ compile_operation(struct rkt_ml_subgraph *subgraph,
          *reg_count_reg |= regs_to_fetch << 16;
       }
 
+      resolve_relocs(subgraph, operation, &regcfgs[i], &relocs[i]);
+      util_dynarray_fini(&relocs[i]);
+
       memcpy(regcmd + regcmd_offset, util_dynarray_begin(&regcfgs[i]),
              size * sizeof(uint64_t));
       util_dynarray_fini(&regcfgs[i]);
 
       task->regcfg_amount = size;
-      task->regcfg_addr =
-         rkt_resource(operation->regcmd)->phys_addr + regcmd_offset;
+      task->regcfg_offset = regcmd_offset;
 
       if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS))
          rkt_dump_buffer(regcmd, "regcmd", 0, i, regcmd_offset,
@@ -172,6 +212,7 @@ compile_operation(struct rkt_ml_subgraph *subgraph,
    }
 
    free(regcfgs);
+   free(relocs);
 }
 
 static void
@@ -699,7 +740,8 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
          struct drm_rocket_task *tasks = calloc(num_tasks, sizeof(*tasks));
          unsigned task_count = 0;
          util_dynarray_foreach (&operation->tasks, struct split_task, task) {
-            tasks[task_count].regcmd = task->regcfg_addr;
+            tasks[task_count].regcmd =
+               rkt_resource(operation->regcmd)->phys_addr + task->regcfg_offset;
             tasks[task_count].regcmd_count = task->regcfg_amount;
             task_count++;
          }
@@ -723,7 +765,8 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
             out_bo_handles[0] = output_handle;
 
             struct drm_rocket_task *ktask = calloc(1, sizeof(*ktask));
-            ktask->regcmd = task->regcfg_addr;
+            ktask->regcmd =
+               rkt_resource(operation->regcmd)->phys_addr + task->regcfg_offset;
             ktask->regcmd_count = task->regcfg_amount;
 
             struct drm_rocket_job job = {0};

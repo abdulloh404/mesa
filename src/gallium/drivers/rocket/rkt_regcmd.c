@@ -28,10 +28,31 @@ emit(struct util_dynarray *regs, uint32_t reg, uint32_t value)
 
 #define EMIT(offset, value) emit(regs, offset, value);
 
+/* Emits a register that holds the address of a buffer plus an offset. The
+ * address is left as zero and recorded in relocs, to be resolved later. */
 static void
-fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
-                  const struct rkt_operation *operation,
-                  struct util_dynarray *regs, unsigned task_num)
+emit_address(struct util_dynarray *regs, struct util_dynarray *relocs,
+             uint32_t reg, enum rkt_reloc_target target, unsigned tensor,
+             uint32_t offset)
+{
+   struct rkt_reloc reloc = {
+      .index = util_dynarray_num_elements(regs, uint64_t),
+      .target = target,
+      .tensor = tensor,
+      .offset = offset,
+   };
+
+   util_dynarray_append(relocs, reloc);
+   emit(regs, reg, 0);
+}
+
+#define EMIT_ADDR(reg, target, tensor, offset)                                \
+   emit_address(regs, relocs, reg, target, tensor, offset);
+
+static void
+fill_first_regcmd(const struct rkt_operation *operation,
+                  struct util_dynarray *regs, struct util_dynarray *relocs,
+                  unsigned task_num)
 {
    struct split_task *task =
       util_dynarray_element(&operation->tasks, struct split_task, task_num);
@@ -135,9 +156,8 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
    EMIT(REG_CNA_FC_CON1, 0);
    EMIT(REG_CNA_PAD_CON0, CNA_PAD_CON0_PAD_LEFT(task->pad_left) |
                              CNA_PAD_CON0_PAD_TOP(task->pad_top));
-   EMIT(REG_CNA_FEATURE_DATA_ADDR,
-        rkt_get_tensor(subgraph, operation->input_index)->phys_addr +
-           task->input_offset);
+   EMIT_ADDR(REG_CNA_FEATURE_DATA_ADDR, RKT_RELOC_TENSOR,
+             operation->input_index, task->input_offset);
    EMIT(REG_CNA_FC_CON2, 0);
    EMIT(REG_CNA_DMA_CON0,
         CNA_DMA_CON0_WEIGHT_BURST_LEN(15) | CNA_DMA_CON0_DATA_BURST_LEN(15));
@@ -152,7 +172,7 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
         CNA_FC_DATA_SIZE1_DMA_CHANNEL(task->input_channels));
    EMIT(REG_CNA_DCOMP_CTRL, 0);
    EMIT(REG_CNA_DCOMP_REGNUM, 0);
-   EMIT(REG_CNA_DCOMP_ADDR0, rkt_resource(operation->weights)->phys_addr);
+   EMIT_ADDR(REG_CNA_DCOMP_ADDR0, RKT_RELOC_WEIGHTS, 0, 0);
    EMIT(REG_CNA_DCOMP_AMOUNT0, 0);
    EMIT(REG_CNA_DCOMP_AMOUNT1, 0);
    EMIT(REG_CNA_DCOMP_AMOUNT2, 0);
@@ -211,9 +231,8 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
                 DPU_DATA_FORMAT_BN_MUL_SHIFT_VALUE_NEG(BN_MUL_SHIFT)
            : 0);
    EMIT(REG_DPU_OFFSET_PEND, 0);
-   EMIT(REG_DPU_DST_BASE_ADDR,
-        rkt_get_tensor(subgraph, operation->output_index)->phys_addr +
-           task->output_offset);
+   EMIT_ADDR(REG_DPU_DST_BASE_ADDR, RKT_RELOC_TENSOR,
+             operation->output_index, task->output_offset);
    EMIT(REG_DPU_DST_SURF_STRIDE,
         DPU_DST_SURF_STRIDE_DST_SURF_STRIDE(task->output_surface_stride));
    EMIT(REG_DPU_DATA_CUBE_WIDTH,
@@ -373,9 +392,8 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
         DPU_RDMA_RDMA_DATA_CUBE_CHANNEL_CHANNEL(task->output_channels - 1));
 
    if (operation->add_tensor != -1) {
-      EMIT(REG_DPU_RDMA_RDMA_SRC_BASE_ADDR,
-           rkt_get_tensor(subgraph, operation->add_tensor)->phys_addr +
-              task->output_offset);
+      EMIT_ADDR(REG_DPU_RDMA_RDMA_SRC_BASE_ADDR, RKT_RELOC_TENSOR,
+                operation->add_tensor, task->output_offset);
    } else {
       EMIT(REG_DPU_RDMA_RDMA_SRC_BASE_ADDR, 0);
    }
@@ -384,15 +402,13 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
    EMIT(REG_DPU_RDMA_RDMA_BRDMA_CFG,
         DPU_RDMA_RDMA_BRDMA_CFG_BRDMA_DATA_USE(operation->per_channel ? 0x5
                                                                       : 0x1));
-   EMIT(REG_DPU_RDMA_RDMA_BS_BASE_ADDR,
-        rkt_resource(operation->biases)->phys_addr);
+   EMIT_ADDR(REG_DPU_RDMA_RDMA_BS_BASE_ADDR, RKT_RELOC_BIASES, 0, 0);
    /* Bit 2 fetches the BN multipliers */
    if (operation->per_channel) {
       EMIT(REG_DPU_RDMA_RDMA_NRDMA_CFG,
            DPU_RDMA_RDMA_NRDMA_CFG_NRDMA_DATA_USE(0x4));
-      EMIT(REG_DPU_RDMA_RDMA_BN_BASE_ADDR,
-           rkt_resource(operation->biases)->phys_addr +
-              rkt_bn_muls_offset(task->output_channels_real));
+      EMIT_ADDR(REG_DPU_RDMA_RDMA_BN_BASE_ADDR, RKT_RELOC_BIASES, 0,
+                rkt_bn_muls_offset(task->output_channels_real));
    } else {
       EMIT(REG_DPU_RDMA_RDMA_NRDMA_CFG, 0);
       EMIT(REG_DPU_RDMA_RDMA_BN_BASE_ADDR, 0);
@@ -407,9 +423,8 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
               DPU_RDMA_RDMA_ERDMA_CFG_ERDMA_DATA_SIZE(1));
       unsigned ew_base_offset =
          operation->output_width * operation->output_height * ATOMIC_K_SIZE;
-      EMIT(REG_DPU_RDMA_RDMA_EW_BASE_ADDR,
-           rkt_get_tensor(subgraph, operation->add_tensor)->phys_addr +
-              task->output_offset + ew_base_offset);
+      EMIT_ADDR(REG_DPU_RDMA_RDMA_EW_BASE_ADDR, RKT_RELOC_TENSOR,
+                operation->add_tensor, task->output_offset + ew_base_offset);
       EMIT(REG_DPU_RDMA_RDMA_EW_SURF_STRIDE,
            DPU_RDMA_RDMA_EW_SURF_STRIDE_EW_SURF_STRIDE(ew_stride));
    } else {
@@ -478,13 +493,13 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
 }
 
 void
-rkt_fill_regcmd(struct rkt_ml_subgraph *subgraph,
-                const struct rkt_operation *operation,
-                struct util_dynarray *regs, unsigned task_num)
+rkt_fill_regcmd(const struct rkt_operation *operation,
+                struct util_dynarray *regs, struct util_dynarray *relocs,
+                unsigned task_num)
 {
    /*
     * TODO: We should only need to set all the registers on the regcmd for the first
     * task in an operation, but for now set them all to be sure.
     */
-   fill_first_regcmd(subgraph, operation, regs, task_num);
+   fill_first_regcmd(operation, regs, relocs, task_num);
 }

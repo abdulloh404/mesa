@@ -77,6 +77,23 @@ rkt_bn_muls_offset(unsigned output_channels)
                 BN_MULS_ALIGN);
 }
 
+/* What an address in the register commands refers to */
+enum rkt_reloc_target {
+   RKT_RELOC_TENSOR,
+   RKT_RELOC_WEIGHTS,
+   RKT_RELOC_BIASES,
+   RKT_RELOC_REGCMD,
+};
+
+/* An address in the register commands, expressed as an offset into a buffer.
+ * It is resolved once the address of the buffer is known. */
+struct rkt_reloc {
+   unsigned index; /* Of the register command within its task */
+   enum rkt_reloc_target target;
+   unsigned tensor; /* Only for RKT_RELOC_TENSOR */
+   uint32_t offset;
+};
+
 struct split_task {
    unsigned num;
 
@@ -127,7 +144,7 @@ struct split_task {
    unsigned surfaces_per_row;
 
    unsigned regcfg_amount;
-   uint32_t regcfg_addr;
+   uint32_t regcfg_offset; /* Into the regcmd buffer of the operation */
 };
 
 struct rkt_operation {
