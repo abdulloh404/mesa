@@ -95,6 +95,14 @@ void v3d_job_add_bo(struct v3d_job *job, struct v3d_bo *bo);
 #define V3D_DIRTY_CENTROID_FLAGS      (1ull << 42)
 #define V3D_DIRTY_NOPERSPECTIVE_FLAGS (1ull << 43)
 #define V3D_DIRTY_SSBO                (1ull << 44)
+#define V3D_DIRTY_UNCOMPILED_TCS      (1ull << 45)
+#define V3D_DIRTY_UNCOMPILED_TES      (1ull << 46)
+#define V3D_DIRTY_COMPILED_TCS_BIN    (1ull << 47)
+#define V3D_DIRTY_COMPILED_TCS        (1ull << 48)
+#define V3D_DIRTY_COMPILED_TES_BIN    (1ull << 49)
+#define V3D_DIRTY_COMPILED_TES        (1ull << 50)
+#define V3D_DIRTY_TCS_INPUTS          (1ull << 51)
+#define V3D_DIRTY_TES_INPUTS          (1ull << 52)
 
 #define V3D_MAX_FS_INPUTS 64
 
@@ -256,6 +264,8 @@ struct v3d_compiled_shader {
         union {
                 struct v3d_prog_data *base;
                 struct v3d_vs_prog_data *vs;
+                struct v3d_tcs_prog_data *tcs;
+                struct v3d_tes_prog_data *tes;
                 struct v3d_gs_prog_data *gs;
                 struct v3d_fs_prog_data *fs;
                 struct v3d_compute_prog_data *compute;
@@ -270,8 +280,10 @@ struct v3d_compiled_shader {
 };
 
 struct v3d_program_stateobj {
-        struct v3d_uncompiled_shader *bind_vs, *bind_gs, *bind_fs, *bind_compute;
-        struct v3d_compiled_shader *cs, *vs, *gs_bin, *gs, *fs, *compute;
+        struct v3d_uncompiled_shader *bind_vs, *bind_tcs, *bind_tes, *bind_gs,
+                                     *bind_fs, *bind_compute;
+        struct v3d_compiled_shader *cs, *vs, *tcs_bin, *tcs, *tes_bin, *tes,
+                                   *gs_bin, *gs, *fs, *compute;
 
         struct hash_table *cache[MESA_SHADER_STAGES];
 

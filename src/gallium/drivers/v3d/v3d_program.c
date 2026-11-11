@@ -647,6 +647,8 @@ v3d_uncompiled_shader_create(struct pipe_context *pctx,
         }
 
         if (s->info.stage != MESA_SHADER_VERTEX &&
+            s->info.stage != MESA_SHADER_TESS_CTRL &&
+            s->info.stage != MESA_SHADER_TESS_EVAL &&
             s->info.stage != MESA_SHADER_GEOMETRY) {
                 NIR_PASS(_, s, nir_lower_io,
                          nir_var_shader_in | nir_var_shader_out,
@@ -1432,6 +1434,22 @@ v3d_gp_state_bind(struct pipe_context *pctx, void *hwcso)
 }
 
 static void
+v3d_tcp_state_bind(struct pipe_context *pctx, void *hwcso)
+{
+        struct v3d_context *v3d = v3d_context(pctx);
+        v3d->prog.bind_tcs = hwcso;
+        v3d->dirty |= V3D_DIRTY_UNCOMPILED_TCS;
+}
+
+static void
+v3d_tep_state_bind(struct pipe_context *pctx, void *hwcso)
+{
+        struct v3d_context *v3d = v3d_context(pctx);
+        v3d->prog.bind_tes = hwcso;
+        v3d->dirty |= V3D_DIRTY_UNCOMPILED_TES;
+}
+
+static void
 v3d_vp_state_bind(struct pipe_context *pctx, void *hwcso)
 {
         struct v3d_context *v3d = v3d_context(pctx);
@@ -1472,6 +1490,30 @@ v3d_get_compute_state_info(struct pipe_context *pctx,
         info->private_memory = 0;
 }
 
+static uint32_t
+tcs_cache_hash(const void *key)
+{
+        return cache_hash(key, sizeof(struct v3d_tcs_key));
+}
+
+static bool
+tcs_cache_compare(const void *key1, const void *key2)
+{
+        return cache_compare(key1, key2, sizeof(struct v3d_tcs_key));
+}
+
+static uint32_t
+tes_cache_hash(const void *key)
+{
+        return cache_hash(key, sizeof(struct v3d_tes_key));
+}
+
+static bool
+tes_cache_compare(const void *key1, const void *key2)
+{
+        return cache_compare(key1, key2, sizeof(struct v3d_tes_key));
+}
+
 void
 v3d_program_init(struct pipe_context *pctx)
 {
@@ -1483,11 +1525,18 @@ v3d_program_init(struct pipe_context *pctx)
         pctx->create_gs_state = v3d_shader_state_create;
         pctx->delete_gs_state = v3d_shader_state_delete;
 
+        pctx->create_tcs_state = v3d_shader_state_create;
+        pctx->delete_tcs_state = v3d_shader_state_delete;
+        pctx->create_tes_state = v3d_shader_state_create;
+        pctx->delete_tes_state = v3d_shader_state_delete;
+
         pctx->create_fs_state = v3d_shader_state_create;
         pctx->delete_fs_state = v3d_shader_state_delete;
 
         pctx->bind_fs_state = v3d_fp_state_bind;
         pctx->bind_gs_state = v3d_gp_state_bind;
+        pctx->bind_tcs_state = v3d_tcp_state_bind;
+        pctx->bind_tes_state = v3d_tep_state_bind;
         pctx->bind_vs_state = v3d_vp_state_bind;
 
         if (v3d->screen->has_csd) {
@@ -1501,6 +1550,10 @@ v3d_program_init(struct pipe_context *pctx)
                 _mesa_hash_table_create(pctx, vs_cache_hash, vs_cache_compare);
         v3d->prog.cache[MESA_SHADER_GEOMETRY] =
                 _mesa_hash_table_create(pctx, gs_cache_hash, gs_cache_compare);
+        v3d->prog.cache[MESA_SHADER_TESS_CTRL] =
+                _mesa_hash_table_create(pctx, tcs_cache_hash, tcs_cache_compare);
+        v3d->prog.cache[MESA_SHADER_TESS_EVAL] =
+                _mesa_hash_table_create(pctx, tes_cache_hash, tes_cache_compare);
         v3d->prog.cache[MESA_SHADER_FRAGMENT] =
                 _mesa_hash_table_create(pctx, fs_cache_hash, fs_cache_compare);
         v3d->prog.cache[MESA_SHADER_COMPUTE] =
