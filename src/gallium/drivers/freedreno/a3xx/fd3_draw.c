@@ -77,6 +77,27 @@ draw_impl(struct fd_context *ctx, struct fd_ringbuffer *ring,
                 emit->draw, index_offset);
 }
 
+static unsigned
+fd3_instance_chunk(struct fd_context *ctx, unsigned start, bool *instanced)
+{
+   unsigned chunk = 256;
+
+   *instanced = false;
+   if (!ctx->vtx.vtx)
+      return chunk;
+
+   for (unsigned i = 0; i < ctx->vtx.vtx->num_elements; i++) {
+      unsigned d = ctx->vtx.vtx->pipe[i].instance_divisor;
+
+      if (!d)
+         continue;
+      *instanced = true;
+      if (d > 1 && ((start % d) || (chunk % d)))
+         chunk = 1;
+   }
+   return chunk;
+}
+
 static bool
 fd3_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *info,
              unsigned drawid_offset,
@@ -84,6 +105,29 @@ fd3_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *info,
              const struct pipe_draw_start_count_bias *draw,
              unsigned index_offset) in_dt
 {
+   bool instanced = false;
+   unsigned chunk = 256;
+
+   if (info->instance_count > 1)
+      chunk = fd3_instance_chunk(ctx, info->start_instance, &instanced);
+
+   if (info->instance_count > 1 && info->instance_count > chunk) {
+      struct pipe_draw_info sub = *info;
+      bool ok = true;
+
+      for (unsigned base = 0; base < info->instance_count;) {
+         unsigned n = MIN2(chunk, info->instance_count - base);
+
+         sub.instance_count = n;
+         sub.start_instance = info->start_instance + base;
+         if (!fd3_draw_vbo(ctx, &sub, drawid_offset, indirect, draw,
+                          index_offset))
+            ok = false;
+         base += n;
+      }
+      return ok;
+   }
+
    struct fd3_emit emit = {
       .debug = &ctx->debug,
       .vtx = &ctx->vtx,
@@ -110,6 +154,11 @@ fd3_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *info,
    ir3_fixup_shader_state(&ctx->base, &emit.key.key);
 
    unsigned dirty = ctx->dirty;
+
+   if (info->instance_count <= 1)
+      fd3_instance_chunk(ctx, info->start_instance, &instanced);
+   if (instanced)
+      dirty |= FD_DIRTY_VTXBUF | FD_DIRTY_VTXSTATE;
 
    emit.prog = fd3_program_state(
       ir3_cache_lookup(ctx->shader_cache, &emit.key, &ctx->debug));

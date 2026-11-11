@@ -25,10 +25,6 @@ dEQP-GLES3.functional.clipping.line.wide_line_clip_viewport_corner,Fail
 dEQP-GLES3.functional.clipping.point.wide_point_clip,Fail
 dEQP-GLES3.functional.clipping.point.wide_point_clip_viewport_center,Fail
 dEQP-GLES3.functional.clipping.point.wide_point_clip_viewport_corner,Fail
-dEQP-GLES3.functional.draw.instancing.draw_arrays_instanced_grid_100x100,Fail
-dEQP-GLES3.functional.draw.instancing.draw_arrays_instanced_grid_32x32,Fail
-dEQP-GLES3.functional.draw.instancing.draw_elements_instanced_grid_100x100,Fail
-dEQP-GLES3.functional.draw.instancing.draw_elements_instanced_grid_32x32,Fail
 dEQP-GLES3.functional.draw.random.124,Fail
 dEQP-GLES3.functional.draw_buffers_indexed.random.max_implementation_draw_buffers.3,Fail
 dEQP-GLES3.functional.draw_buffers_indexed.random.max_implementation_draw_buffers.6,Fail

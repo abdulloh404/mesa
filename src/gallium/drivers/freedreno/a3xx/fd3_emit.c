@@ -414,6 +414,19 @@ fd3_emit_vertex_bufs(struct fd_ringbuffer *ring, struct fd3_emit *emit)
          bool isint = util_format_is_pure_integer(pfmt);
          uint32_t off = vb->buffer_offset + elem->src_offset;
          uint32_t fs = util_format_get_blocksize(pfmt);
+         /* VFD_INSTANCEID_OFFSET is not applied to this fetch, and an
+          * address past the BO faults.
+          */
+         if (elem->instance_divisor && rsc) {
+            uint64_t add =
+               ((uint64_t)emit->info->start_instance /
+                MAX2(1u, elem->instance_divisor)) *
+               elem->src_stride;
+            uint32_t limit = fd_bo_size(rsc->bo);
+
+            if ((uint64_t)off + add < limit)
+               off += add;
+         }
 
          assert(fmt != VFMT_NONE);
 
