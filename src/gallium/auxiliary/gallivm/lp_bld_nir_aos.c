@@ -231,7 +231,7 @@ emit_store_reg(struct lp_build_nir_aos_context *bld,
 static void
 emit_load_ubo(struct lp_build_nir_aos_context *bld,
               unsigned nc,
-              LLVMValueRef offset,
+              unsigned byte_offset,
               LLVMValueRef result[NIR_MAX_VEC_COMPONENTS])
 {
    LLVMBuilderRef builder = bld->base.gallivm->builder;
@@ -240,10 +240,7 @@ emit_load_ubo(struct lp_build_nir_aos_context *bld,
    LLVMValueRef res;
 
    res = bld->base.undef;
-   offset = LLVMBuildExtractElement(builder, offset,
-                                    lp_build_const_int32(gallivm, 0), "");
-   assert(LLVMIsConstant(offset));
-   unsigned offset_val = LLVMConstIntGetZExtValue(offset) >> 2;
+   unsigned offset_val = byte_offset >> 2;
    for (unsigned chan = 0; chan < nc; ++chan) {
       LLVMValueRef this_offset = lp_build_const_int32(gallivm,
                                                       offset_val + chan);
@@ -654,8 +651,10 @@ visit_load_ubo(struct lp_build_nir_aos_context *bld,
                nir_intrinsic_instr *instr,
                LLVMValueRef result[NIR_MAX_VEC_COMPONENTS])
 {
-   LLVMValueRef offset = get_src(bld, instr->src[1]);
-   emit_load_ubo(bld, instr->def.num_components, offset, result);
+   assert(nir_src_is_const(instr->src[1]));
+   unsigned byte_offset = nir_src_as_uint(instr->src[1]);
+
+   emit_load_ubo(bld, instr->def.num_components, byte_offset, result);
 }
 
 static void

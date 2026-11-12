@@ -248,6 +248,9 @@ llvmpipe_nir_fn_is_linear_compat(const struct nir_shader *shader,
                   nir_def_as_load_const(intrin->src[0].ssa);
                if (load->value[0].u32 != 0 || load->def.num_components > 1)
                   return false;
+
+               if (!nir_src_is_const(intrin->src[1]))
+                  return false;
             } else if (intrin->intrinsic == nir_intrinsic_store_deref) {
                /*
                 * Assume the store destination is the FS output color.
