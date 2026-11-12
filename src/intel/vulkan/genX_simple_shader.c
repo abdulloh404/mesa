@@ -696,6 +696,10 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
                .RegistersPerThread =
                   intel_register_blocks(devinfo, bin->info.grf_used),
 #endif
+#if GFX_VER >= 35
+               .Dynamic_Pref_SLM_increase =
+                  bin->info.total_shared ? SLM_SIZE_MAX_FULL : SLM_SIZE_DISABLE,
+#endif
             },
             .EmitInlineParameter            = true,
             .InlineData                     = {

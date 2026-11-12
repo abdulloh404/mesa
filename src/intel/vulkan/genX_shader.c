@@ -1321,6 +1321,11 @@ emit_cs_shader(struct anv_batch *batch,
 #endif
 
          .NumberofThreadsinGPGPUThreadGroup = dispatch.threads,
+
+#if GFX_VER >= 35
+         .Dynamic_Pref_SLM_increase =
+            cs_prog_data->base.total_shared ? SLM_SIZE_MAX_FULL : SLM_SIZE_DISABLE,
+#endif
       };
       GENX(INTERFACE_DESCRIPTOR_DATA_pack)(batch,
                                            shader->cs.gfx9.idd,
