@@ -277,7 +277,7 @@ protected:
       NIR_PASS(_, b2->shader, nir_opt_cse);
    }
 
-   nir_opt_varyings_progress opt_varyings()
+   nir_opt_varyings_progress opt_varyings(unsigned max_fs_inputs = 0)
    {
       optimize();
 
@@ -289,7 +289,7 @@ protected:
       }
 
       nir_opt_varyings_progress progress =
-         nir_opt_varyings(b1->shader, b2->shader, true, 4096, 15, true);
+         nir_opt_varyings(b1->shader, b2->shader, true, 4096, 15, max_fs_inputs, true);
       nir_validate_shader(b1->shader, "validate producer shader");
       nir_validate_shader(b2->shader, "validate consumer shader");
 

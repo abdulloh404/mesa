@@ -1713,7 +1713,8 @@ gl_nir_lower_optimize_varyings(const struct gl_constants *consts,
    nir_opt_varyings_progress progress[MESA_SHADER_MESH_STAGES] = {0};
 
    nir_opt_varyings_bulk(shaders, num_shaders, spirv, max_uniform_comps,
-                         max_ubos, optimize_varyings_opts, NULL, progress);
+                         max_ubos, consts->MaxVarying,
+                         optimize_varyings_opts, NULL, progress);
 
    if (raster_pos_nir) {
       /* Compaction can move the components of an output around, such as

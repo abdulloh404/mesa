@@ -705,6 +705,8 @@ struct scalar_slot {
 struct linkage_info {
    struct scalar_slot slot[NUM_SCALAR_SLOTS];
 
+   unsigned max_fs_inputs;
+
    bool spirv;
    bool can_move_uniforms;
    bool can_move_ubos;
@@ -5979,9 +5981,11 @@ free_linkage(struct linkage_info *linkage)
 static void
 init_linkage(nir_shader *producer, nir_shader *consumer, bool spirv,
              unsigned max_uniform_components, unsigned max_ubos_per_stage,
+             unsigned max_fs_inputs,
              struct linkage_info *linkage, nir_opt_varyings_progress *progress)
 {
    *linkage = (struct linkage_info){
+      .max_fs_inputs = max_fs_inputs,
       .spirv = spirv,
       .can_mix_convergent_flat_with_interpolated =
          consumer->info.stage == MESA_SHADER_FRAGMENT &&
@@ -6040,7 +6044,7 @@ init_linkage(nir_shader *producer, nir_shader *consumer, bool spirv,
    if (regather_linkage) {
       free_linkage(linkage);
       init_linkage(producer, consumer, spirv, max_uniform_components,
-                   max_ubos_per_stage, linkage, progress);
+                   max_ubos_per_stage, max_fs_inputs, linkage, progress);
       return;
    }
 
@@ -6054,7 +6058,7 @@ print_shader_linkage(nir_shader *producer, nir_shader *consumer)
    struct linkage_info *linkage = MALLOC_STRUCT(linkage_info);
    nir_opt_varyings_progress progress = 0;
 
-   init_linkage(producer, consumer, false, 0, 0, linkage, &progress);
+   init_linkage(producer, consumer, false, 0, 0, 0, linkage, &progress);
    print_linkage(linkage);
    free_linkage(linkage);
    FREE(linkage);
@@ -6067,6 +6071,7 @@ print_shader_linkage(nir_shader *producer, nir_shader *consumer)
 nir_opt_varyings_progress
 nir_opt_varyings(nir_shader *producer, nir_shader *consumer, bool spirv,
                  unsigned max_uniform_components, unsigned max_ubos_per_stage,
+                 unsigned max_fs_inputs,
                  bool debug_no_algebraic /* don't set to true, only for nir_tests */)
 {
    /* Task -> Mesh I/O uses payload variables and not varying slots,
@@ -6099,7 +6104,7 @@ nir_opt_varyings(nir_shader *producer, nir_shader *consumer, bool spirv,
 
    /* This also removes dead varyings. */
    init_linkage(producer, consumer, spirv, max_uniform_components,
-                max_ubos_per_stage, linkage, &progress);
+                max_ubos_per_stage, max_fs_inputs, linkage, &progress);
 
    /* Part 1: Run optimizations that only remove varyings. (they can move
     * instructions between shaders)
@@ -6136,8 +6141,7 @@ nir_opt_varyings(nir_shader *producer, nir_shader *consumer, bool spirv,
 
    /* Re-gather linkage info after optimizations. */
    init_linkage(producer, consumer, spirv, max_uniform_components,
-                max_ubos_per_stage, linkage, &progress);
-
+                max_ubos_per_stage, max_fs_inputs, linkage, &progress);
 
    link_no_signed_zero(linkage, &progress);
 
@@ -6215,11 +6219,12 @@ nir_varying_var_mask(nir_shader *nir)
 static nir_opt_varyings_progress
 optimize_varyings(nir_shader *producer, nir_shader *consumer, bool spirv,
                   unsigned max_uniform_comps, unsigned max_ubos,
+                  unsigned max_fs_inputs,
                   void (*optimize)(nir_shader *, void *), void *optimize_data)
 {
    nir_opt_varyings_progress progress =
       nir_opt_varyings(producer, consumer, spirv, max_uniform_comps,
-                       max_ubos, false);
+                       max_ubos, max_fs_inputs, false);
 
    if (progress & nir_progress_producer)
       optimize(producer, optimize_data);
@@ -6242,6 +6247,7 @@ optimize_varyings(nir_shader *producer, nir_shader *consumer, bool spirv,
 void
 nir_opt_varyings_bulk(nir_shader **shaders, uint32_t num_shaders, bool spirv,
                       unsigned max_uniform_comps, unsigned max_ubos,
+                      unsigned max_fs_inputs,
                       void (*optimize)(nir_shader *, void *),
                       void *optimize_data,
                       nir_opt_varyings_progress *pair_progress)
@@ -6317,8 +6323,8 @@ nir_opt_varyings_bulk(nir_shader **shaders, uint32_t num_shaders, bool spirv,
    for (unsigned i = 0; i < num_shaders - 1; i++) {
       nir_opt_varyings_progress progress =
          optimize_varyings(shaders[i], shaders[i + 1], spirv,
-                           max_uniform_comps, max_ubos, optimize,
-                           optimize_data);
+                           max_uniform_comps, max_ubos, max_fs_inputs,
+                           optimize, optimize_data);
 
       if (pair_progress)
          pair_progress[i] |= progress;
@@ -6332,8 +6338,8 @@ nir_opt_varyings_bulk(nir_shader **shaders, uint32_t num_shaders, bool spirv,
    for (unsigned i = highest_changed_producer; i > 0; i--) {
       nir_opt_varyings_progress progress =
          optimize_varyings(shaders[i - 1], shaders[i], spirv,
-                           max_uniform_comps, max_ubos, optimize,
-                           optimize_data);
+                           max_uniform_comps, max_ubos, max_fs_inputs,
+                           optimize, optimize_data);
 
       if (pair_progress)
          pair_progress[i - 1] |= progress;
