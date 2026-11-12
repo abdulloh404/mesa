@@ -384,35 +384,57 @@ build_a_matrix(nir_builder *b, const struct dp_entry *ent0, nir_def *loc,
                             nir_imm_int(b, nir_intrinsic_base(load_a0) +
                                         ent0->a_comp * 4));
 
-   /* Calculate subgroup offset based on the subgroup ID.  Note that
-    * because the A matrix is expected to have \c XEHP_SYSTOLIC_DEPTH
-    * columns which is half the expected subgroup size on Xe2+, we can
-    * fetch two rows per component of the vectorized load as long as
-    * we're okay with getting the rows of the result permuted as below:
-    *
-    *   X@GRF0:  r_0 r_4
-    *   Y@GRF1:  r_1 r_5
-    *   Z@GRF2:  r_2 r_6
-    *   W@GRF3:  r_3 r_7
-    */
-   assert(XEHP_SYSTOLIC_WIDTH(devinfo) == 2 * XEHP_SYSTOLIC_DEPTH);
    nir_def *subgroup_id = nir_load_subgroup_invocation(b);
-   nir_def *subgroup_offset =
-      nir_iadd(b, nir_imul(b, nir_iand(b, subgroup_id, nir_imm_int(b, 0x7)),
-                           nir_imm_int(b, delta)),
-               nir_imul(b, nir_ushr(b, subgroup_id, nir_imm_int(b, 3)),
-                        nir_imm_int(b, XEHP_SYSTOLIC_CHANNEL_BITS / 8 * n / 2)));
-   nir_def *addr = nir_iadd(b, base, subgroup_offset);
 
-   /* Perform the vectorized SSBO load. */
-   nir_def *load_a = nir_load_ssbo_intel(b, n / 2, XEHP_SYSTOLIC_CHANNEL_BITS,
-                                         load_a0->src[0].ssa, addr,
-                                         .access = nir_intrinsic_access(load_a0),
-                                         .align_mul = nir_intrinsic_align_mul(load_a0),
-                                         .align_offset = nir_intrinsic_align_offset(load_a0),
-                                         .base = 0);
+   if (devinfo->ver >= 20) {
+      /* Calculate subgroup offset based on the subgroup ID.  Note that
+       * because the A matrix is expected to have \c XEHP_SYSTOLIC_DEPTH
+       * columns which is half the expected subgroup size on Xe2+, we can
+       * fetch two rows per component of the vectorized load as long as
+       * we're okay with getting the rows of the result permuted as below:
+       *
+       *   X@GRF0:  r_0 r_4
+       *   Y@GRF1:  r_1 r_5
+       *   Z@GRF2:  r_2 r_6
+       *   W@GRF3:  r_3 r_7
+       */
+      assert(XEHP_SYSTOLIC_WIDTH(devinfo) == 2 * XEHP_SYSTOLIC_DEPTH);
+      nir_def *subgroup_offset =
+         nir_iadd(b, nir_imul(b, nir_iand(b, subgroup_id, nir_imm_int(b, 0x7)),
+                              nir_imm_int(b, delta)),
+                  nir_imul(b, nir_ushr(b, subgroup_id, nir_imm_int(b, 3)),
+                           nir_imm_int(b, XEHP_SYSTOLIC_CHANNEL_BITS / 8 * n / 2)));
+      nir_def *addr = nir_iadd(b, base, subgroup_offset);
 
-   return build_matrix(b, load_a, n / 2, "mat_a");
+      /* Perform the vectorized SSBO load. */
+      nir_def *load_a = nir_load_ssbo_intel(b, n / 2, XEHP_SYSTOLIC_CHANNEL_BITS,
+                                            load_a0->src[0].ssa, addr,
+                                            .access = nir_intrinsic_access(load_a0),
+                                            .align_mul = nir_intrinsic_align_mul(load_a0),
+                                            .align_offset = nir_intrinsic_align_offset(load_a0),
+                                            .base = 0);
+
+      return build_matrix(b, load_a, n / 2, "mat_a");
+   } else {
+      /* On XeHP / DG2, XEHP_SYSTOLIC_WIDTH == XEHP_SYSTOLIC_DEPTH == 8.
+       * The subgroup size matches the matrix depth (8). Each lane in the
+       * subgroup loads the corresponding component of each row directly,
+       * with no row interleaving needed.
+       */
+      assert(XEHP_SYSTOLIC_WIDTH(devinfo) == XEHP_SYSTOLIC_DEPTH);
+      nir_def *subgroup_offset =
+         nir_imul(b, subgroup_id, nir_imm_int(b, delta));
+      nir_def *addr = nir_iadd(b, base, subgroup_offset);
+
+      nir_def *load_a = nir_load_ssbo_intel(b, n, XEHP_SYSTOLIC_CHANNEL_BITS,
+                                            load_a0->src[0].ssa, addr,
+                                            .access = nir_intrinsic_access(load_a0),
+                                            .align_mul = nir_intrinsic_align_mul(load_a0),
+                                            .align_offset = nir_intrinsic_align_offset(load_a0),
+                                            .base = 0);
+
+      return build_matrix(b, load_a, n, "mat_a");
+   }
 }
 
 /**
@@ -428,9 +450,12 @@ build_a_matrix(nir_builder *b, const struct dp_entry *ent0, nir_def *loc,
  * build_a_matrix() for additional details.
  */
 static unsigned
-permuted_a_matrix_row(unsigned n, unsigned i)
+permuted_a_matrix_row(const struct intel_device_info *devinfo,
+                      unsigned n, unsigned i)
 {
-   return 2 * (i % (n / 2)) + (i >= n / 2);
+   if (devinfo->ver >= 20)
+      return 2 * (i % (n / 2)) + (i >= n / 2);
+   return i;
 }
 
 /**
@@ -466,7 +491,8 @@ build_b_matrix(nir_builder *b, const struct dp_entry *ent0, nir_def *loc,
  */
 static nir_deref_instr *
 build_acc_matrix(nir_builder *b, const struct dp_entry *ent0,
-                 const struct dp_entry *ent1, nir_def *loc, unsigned n)
+                 const struct dp_entry *ent1, nir_def *loc, unsigned n,
+                 const struct intel_device_info *devinfo)
 {
    nir_def *defs_d[NIR_MAX_VEC_COMPONENTS];
    unsigned i = 0;
@@ -485,7 +511,7 @@ build_acc_matrix(nir_builder *b, const struct dp_entry *ent0,
        * permutation applied to the rows of the A matrix (see
        * build_a_matrix() for the rationale).
        */
-      defs_d[permuted_a_matrix_row(n, i)] = def;
+      defs_d[permuted_a_matrix_row(devinfo, n, i)] = def;
       i++;
 
       if (ent == ent1)
@@ -502,7 +528,8 @@ build_acc_matrix(nir_builder *b, const struct dp_entry *ent0,
 static void
 rewrite_scalar_results_with_matrix(nir_builder *b, const struct dp_entry *ent0,
                                    const struct dp_entry *ent1,
-                                   nir_deref_instr *deref_e, unsigned n)
+                                   nir_deref_instr *deref_e, unsigned n,
+                                   const struct intel_device_info *devinfo)
 {
     unsigned i = 0;
     for (const struct dp_entry *ent = ent0;;
@@ -513,7 +540,7 @@ rewrite_scalar_results_with_matrix(nir_builder *b, const struct dp_entry *ent0,
         * build_a_matrix() for the rationale.
         */
        nir_def *chan = nir_channel(b, nir_load_deref(b, deref_e),
-                                   permuted_a_matrix_row(n, i));
+                                   permuted_a_matrix_row(devinfo, n, i));
 
        /* Replace uses of the original scalar result. */
        nir_def_rewrite_uses_after_instr(ent->last, chan, nir_def_instr(ent->last));
@@ -559,6 +586,13 @@ emit_dpas(const struct intel_device_info *devinfo,
    if (n == 1)
       return false;
 
+   /* On Xe2+, n must be even because of 2-row packing into 16-wide load. */
+   if (devinfo->ver >= 20 && (n % 2 != 0)) {
+      n--;
+      if (n < 2)
+         return false;
+   }
+
    /* Find the correct location for the vectorized instruction. */
    nir_def *loc = find_sequence_location(ent0, ent1);
    if (has_interfering_memory_operations(ent0, loc))
@@ -568,7 +602,7 @@ emit_dpas(const struct intel_device_info *devinfo,
 
    /* Collect accumulator matrix inputs. */
    nir_deref_instr *deref_d =
-      build_acc_matrix(&b, ent0, ent1, loc, n);
+      build_acc_matrix(&b, ent0, ent1, loc, n, devinfo);
    if (!deref_d)
       return false;
 
@@ -601,7 +635,7 @@ emit_dpas(const struct intel_device_info *devinfo,
    /* Replace the original scalar results with channels from the
     * matrix product.
     */
-   rewrite_scalar_results_with_matrix(&b, ent0, ent1, deref_e, n);
+   rewrite_scalar_results_with_matrix(&b, ent0, ent1, deref_e, n, devinfo);
 
    return true;
 }
@@ -847,10 +881,9 @@ bool
 brw_nir_opt_systolic_vectorize(nir_shader *shader,
                                const struct intel_device_info *devinfo)
 {
-   if (devinfo->ver < 20 ||
+   if (!devinfo->has_systolic ||
        shader->info.min_subgroup_size > XEHP_SYSTOLIC_WIDTH(devinfo) ||
        shader->info.max_subgroup_size < XEHP_SYSTOLIC_WIDTH(devinfo)) {
-      /* XXX - Enable pre-Xe2. */
       return false;
    }
 
