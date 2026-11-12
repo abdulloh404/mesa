@@ -244,7 +244,10 @@ radv_amdgpu_virtual_bo_unmap(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_w
 {
    int r;
 
-   r = radv_amdgpu_bo_va_op(ws, 0, 0, size, parent->base.va + offset, 0, AMDGPU_VM_PAGE_PRT, AMDGPU_VA_OP_REPLACE);
+   if (parent->flags & RADEON_FLAG_SPARSE_RESIDENCY)
+      r = radv_amdgpu_bo_va_op(ws, 0, 0, size, parent->base.va + offset, 0, AMDGPU_VM_PAGE_PRT, AMDGPU_VA_OP_REPLACE);
+   else
+      r = radv_amdgpu_bo_va_op(ws, 0, 0, size, parent->base.va + offset, 0, 0, AMDGPU_VA_OP_UNMAP);
    if (r)
       return r;
 
@@ -547,11 +550,14 @@ radv_amdgpu_winsys_virtual_bo_create(struct radeon_winsys *_ws, uint64_t size, u
    }
 
    /* Reserve a PRT VA region. */
-   r = radv_amdgpu_virtual_bo_init_mapping(ws, bo, size);
-   if (r) {
-      fprintf(stderr, "radv/amdgpu: Failed to reserve a PRT VA region (%d).\n", r);
-      result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
-      goto error_ranges_alloc;
+   if (flags & RADEON_FLAG_SPARSE_RESIDENCY) {
+      r = radv_amdgpu_virtual_bo_init_mapping(ws, bo, size);
+
+      if (r) {
+         fprintf(stderr, "radv/amdgpu: Failed to reserve a PRT VA region (%d).\n", r);
+         result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+         goto error_ranges_alloc;
+      }
    }
 
    radv_amdgpu_log_bo(ws, bo, false);
