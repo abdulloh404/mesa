@@ -74,6 +74,7 @@ struct cond_exec_skip_count {
 
 void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_userq *userq,
                           uint16_t num_fences, struct drm_amdgpu_userq_fence_info *fence_info,
+                          struct drm_amdgpu_userq_fence_info *follower_fence_info,
                           uint32_t number_of_ibs, struct ac_cs_ib_info *ib_infos)
 {
    ac_pkt_begin();
@@ -148,6 +149,9 @@ void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_us
       }
 
       for (unsigned i = 0; i < number_of_ibs; i++) {
+         if (ib_infos[i].ip_type != userq->ip_type)
+            continue;
+
          ac_pkt_add_dw(PKT3(PKT3_INDIRECT_BUFFER, 2, 0));
          ac_pkt_add_dw(ib_infos[i].ib_va_address);
          ac_pkt_add_dw(ib_infos[i].ib_va_address >> 32);
@@ -155,6 +159,19 @@ void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_us
             ac_pkt_add_dw(ib_infos[i].size | S_3F3_INHERIT_VMID_PFP(1));
          else
             ac_pkt_add_dw(ib_infos[i].size | S_3F3_VALID(1) | S_3F3_INHERIT_VMID_MEC(1));
+      }
+
+      if (follower_fence_info) {
+         ac_pkt_add_dw(PKT3(PKT3_WAIT_REG_MEM64, 7, 0));
+         ac_pkt_add_dw(WAIT_REG_MEM_MEM_SPACE(1) | WAIT_REG_MEM_GREATER_OR_EQUAL |
+                       WAIT_REG_MEM_PFP);
+         ac_pkt_add_dw(follower_fence_info->va);
+         ac_pkt_add_dw(follower_fence_info->va >> 32);
+         ac_pkt_add_dw(follower_fence_info->value);
+         ac_pkt_add_dw(follower_fence_info->value >> 32);
+         ac_pkt_add_dw(0xffffffff); /* mask low */
+         ac_pkt_add_dw(0xffffffff); /* mask high */
+         ac_pkt_add_dw(4); /* poll interval */
       }
 
       /* Add 8 for release mem packet and 2 for protected fence signal packet.
@@ -205,8 +222,8 @@ void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_us
       if (userq_log)
          add_dbg_count_write_data_pkt_sdma(1);
 
-      /* TBD: 64bit fence dependencies support to be added when available */
-      /* FENCE_WAIT_MULTI-equivalent for SDMA packet that can wait on several fences
+      /* TBD: 64bit fence dependencies support to be added when available
+       * FENCE_WAIT_MULTI-equivalent for SDMA packet that can wait on several fences
        * with one packet, it waits on each dependency fence individually using POLL_REGMEM.
        */
       for (unsigned i = 0; i < num_fences; i++) {
@@ -225,6 +242,9 @@ void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_us
 
       /* Indirect Buffer packet */
       for (unsigned i = 0; i < number_of_ibs; i++) {
+         if (ib_infos[i].ip_type != userq->ip_type)
+            continue;
+
          /* Each six-DWORD IB packet must end on an eight-DWORD boundary. */
          unsigned pad = (2 - (uint32_t)ac_pkt_get_next_wptr()) & 7;
          while (pad--)
@@ -237,6 +257,21 @@ void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_us
          ac_pkt_add_dw(ib_infos[i].size);
          ac_pkt_add_dw(userq->sdma_csa_va);
          ac_pkt_add_dw(userq->sdma_csa_va >> 32);
+      }
+
+      if (follower_fence_info) {
+         /* TBD: 64bit fence dependencies support to be added when available
+          * FENCE_WAIT_MULTI-equivalent for SDMA packet that can wait on several fences
+          * with one packet, it waits on each dependency fence individually using POLL_REGMEM.
+          */
+         ac_pkt_add_dw(SDMA_PACKET(SDMA_OPCODE_POLL_REGMEM, 0, 0) |
+                       WAIT_REG_MEM_GREATER_OR_EQUAL << 28 | SDMA_POLL_MEM);
+         ac_pkt_add_dw(follower_fence_info->va);
+         ac_pkt_add_dw(follower_fence_info->va >> 32);
+         assert(follower_fence_info->value < UINT32_MAX);
+         ac_pkt_add_dw((uint32_t)follower_fence_info->value);
+         ac_pkt_add_dw(0xffffffff);
+         ac_pkt_add_dw(SDMA_POLL_INTERVAL | SDMA_POLL_RETRY_INDEFINITELY << 16);
       }
 
       /* Add 9 for the two fence packets below (4 dwords each, low + high 32

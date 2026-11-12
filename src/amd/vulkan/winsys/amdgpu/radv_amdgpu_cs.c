@@ -2020,7 +2020,7 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
       return VK_ERROR_DEVICE_LOST;
    }
 
-   ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->base, userq_wait_data.num_fences, fence_info,
+   ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->base, userq_wait_data.num_fences, fence_info, NULL,
                         request->number_of_ibs, request->ibs);
 
    syncobj_signal_list[num_syncobj_to_signal - 1] = userq->job_timeline_syncobj;

@@ -1465,7 +1465,7 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
       .ip_type = userq->base.ip_type,
    };
    ac_add_userq_packets(&aws->info, aws->userq_log, &userq->base, userq_wait_data.num_fences,
-                        fence_info, 1, &ib_info);
+                        fence_info, NULL, 1, &ib_info);
 
    struct drm_amdgpu_userq_signal userq_signal_data = {
       .queue_id = userq->base.userq_handle,
