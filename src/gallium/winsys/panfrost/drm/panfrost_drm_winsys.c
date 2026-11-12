@@ -141,7 +141,8 @@ bool
 panfrost_drm_probe_nctx(int fd, const struct virgl_renderer_capset_drm *caps)
 {
 #ifdef HAVE_PANFROST_VDRM
-   if (caps->context_type != VIRTGPU_DRM_CONTEXT_PANFROST)
+   if (caps->context_type != VIRTGPU_DRM_CONTEXT_PANFROST &&
+       caps->context_type != VIRTGPU_DRM_CONTEXT_PANTHOR)
       return false;
 
    if (debug_get_bool_option("PANFROST_VDRM_DISABLE", false))
