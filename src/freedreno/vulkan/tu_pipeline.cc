@@ -1295,6 +1295,28 @@ tu6_emit_patch_control_points(struct tu_cs *cs,
 }
 
 template <chip CHIP>
+struct tu_draw_state
+tu_emit_patch_control_points(struct tu_cmd_buffer *cmd, struct tu_shader *const *shaders,
+                             const struct tu_program_state *program, uint32_t patch_control_points)
+{
+   struct tu_cs cs;
+   unsigned size = tu6_patch_control_points_size<CHIP>(cmd->device, shaders[MESA_SHADER_VERTEX],
+      shaders[MESA_SHADER_TESS_CTRL], shaders[MESA_SHADER_TESS_EVAL], program, patch_control_points);
+   struct tu_draw_state state = tu_cs_draw_state(&cmd->sub_cs, &cs, size);
+   if (cs.status != VK_SUCCESS) {
+      vk_command_buffer_set_error(&cmd->vk, cs.status);
+      return {};
+   }
+
+   tu6_emit_patch_control_points<CHIP>(&cs, shaders[MESA_SHADER_VERTEX], shaders[MESA_SHADER_TESS_CTRL],
+      shaders[MESA_SHADER_TESS_EVAL], program, patch_control_points);
+   tu_cs_sanity_check(&cs);
+   state.size = cs.cur - cs.start;
+   return state;
+}
+TU_GENX(tu_emit_patch_control_points);
+
+template <chip CHIP>
 static void
 tu6_emit_geom_tess_consts(struct tu_cs *cs,
                           const struct ir3_shader_variant *vs,
@@ -3855,7 +3877,8 @@ tu6_fragment_shading_rate_size(struct tu_device *dev,
                                const vk_fragment_shading_rate_state *fsr,
                                bool enable_att_fsr,
                                bool enable_prim_fsr,
-                               bool fs_reads_fsr)
+                               bool fs_reads_fsr,
+                               bool sample_shading)
 {
    return 6;
 }
@@ -3866,7 +3889,8 @@ tu6_emit_fragment_shading_rate(struct tu_cs *cs,
                                const vk_fragment_shading_rate_state *fsr,
                                bool enable_att_fsr,
                                bool enable_prim_fsr,
-                               bool fs_reads_fsr)
+                               bool fs_reads_fsr,
+                               bool sample_shading)
 {
    /* gl_ShadingRateEXT don't read 1x1 value with null config, so
     * if it is read - we have to emit the config.
@@ -3878,8 +3902,17 @@ tu6_emit_fragment_shading_rate(struct tu_cs *cs,
       return;
    }
 
-   uint32_t frag_width = fsr->fragment_size.width;
-   uint32_t frag_height = fsr->fragment_size.height;
+   /* From "Combining the Fragment Shading Rates":
+    *   If any of the following conditions are met, [final rate] is set to {1,1} by the implementation:
+    *   - If Sample Shading is enabled.
+    *   ...
+    */
+   uint32_t frag_width = sample_shading ? 1 : fsr->fragment_size.width;
+   uint32_t frag_height = sample_shading ? 1 : fsr->fragment_size.height;
+   if (sample_shading) {
+      enable_att_fsr = false;
+      enable_prim_fsr = false;
+   }
 
    bool enable_draw_fsr = true;
    if (enable_att_fsr) {
@@ -4142,7 +4175,8 @@ tu_pipeline_builder_emit_state(struct tu_pipeline_builder *builder,
                       builder->graphics_state.fsr,
                       has_fsr_att,
                       pipeline->program.writes_shading_rate,
-                      pipeline->program.reads_shading_rate);
+                      pipeline->program.reads_shading_rate,
+                      pipeline->shaders[MESA_SHADER_FRAGMENT]->fs.sample_shading);
    }
 #undef DRAW_STATE
 #undef DRAW_STATE_COND
@@ -4346,11 +4380,12 @@ tu_emit_draw_state(struct tu_cmd_buffer *cmd)
    if (cmd->device->physical_device->info->props.has_attachment_shading_rate) {
       DRAW_STATE_COND(fragment_shading_rate,
                TU_DYNAMIC_STATE_A7XX_FRAGMENT_SHADING_RATE,
-               cmd->state.dirty & (TU_CMD_DIRTY_SUBPASS | TU_CMD_DIRTY_SHADING_RATE),
+               cmd->state.dirty & (TU_CMD_DIRTY_SUBPASS | TU_CMD_DIRTY_SHADING_RATE | TU_CMD_DIRTY_FS),
                &cmd->vk.dynamic_graphics_state.fsr,
                cmd->state.subpass->fsr_attachment != VK_ATTACHMENT_UNUSED,
                cmd->state.program.writes_shading_rate,
-               cmd->state.program.reads_shading_rate);
+               cmd->state.program.reads_shading_rate,
+               cmd->state.shaders[MESA_SHADER_FRAGMENT]->fs.sample_shading);
    }
    /* For SW multiview (no HW multiview), don't enable HW multiview
     * registers -- the driver handles multiview via draw duplication.
@@ -4404,6 +4439,83 @@ tu_emit_draw_state(struct tu_cmd_buffer *cmd)
    return dirty_draw_states;
 }
 TU_GENX(tu_emit_draw_state);
+
+template <typename Emit>
+static VkResult
+tu_build_graphics_draw_state(struct tu_cmd_buffer *cmd, unsigned size, Emit emit,
+                             struct tu_draw_state *draw_state)
+{
+   struct tu_cs cs;
+   *draw_state = tu_cs_draw_state(&cmd->sub_cs, &cs, size);
+   if (cs.status != VK_SUCCESS)
+      return cs.status;
+
+   emit(&cs);
+   tu_cs_sanity_check(&cs);
+   draw_state->size = cs.cur - cs.start;
+   return VK_SUCCESS;
+}
+
+template <chip CHIP>
+VkResult
+tu_build_graphics_pipeline_state(struct tu_cmd_buffer *cmd,
+                                 const struct tu_pipeline *pipeline,
+                                 struct tu_graphics_shader_state *out)
+{
+   const struct vk_dynamic_graphics_state *dynamic = &cmd->vk.dynamic_graphics_state;
+   const struct tu_program_state *program = &pipeline->program;
+   const struct tu_shader *vs = pipeline->shaders[MESA_SHADER_VERTEX];
+   const struct tu_shader *fs = pipeline->shaders[MESA_SHADER_FRAGMENT];
+
+   unsigned size;
+   VkResult result = VK_SUCCESS;
+   if (pipeline->set_state_mask & BITFIELD_BIT(TU_DYNAMIC_STATE_VERTEX_INPUT)) {
+      out->vertex_input = pipeline->dynamic_state[TU_DYNAMIC_STATE_VERTEX_INPUT];
+   } else {
+      size = tu6_vertex_input_size<CHIP>(cmd->device, dynamic->vi, vs->variant->attr_in);
+      result = tu_build_graphics_draw_state(cmd, size, [&](struct tu_cs *cs) {
+         tu6_emit_vertex_input<CHIP>(cs, dynamic->vi, vs->variant->attr_in);
+      }, &out->vertex_input);
+   }
+   if (result != VK_SUCCESS)
+      return result;
+
+   out->disable_fs = pipeline->disable_fs.valid ? pipeline->disable_fs.disable_fs :
+      tu_calc_disable_fs(&dynamic->cb, &cmd->state.vk_rp, dynamic->ms.alpha_to_coverage_enable, fs,
+                         cmd->state.occlusion_query_may_be_running);
+
+   bool multiview = cmd->state.vk_mv.view_mask != 0 &&
+      cmd->device->physical_device->info->props.has_hw_multiview;
+
+   if (pipeline->set_state_mask & BITFIELD_BIT(TU_DYNAMIC_STATE_RAST)) {
+      out->rasterization = pipeline->dynamic_state[TU_DYNAMIC_STATE_RAST];
+   } else {
+      size = tu6_rast_size<CHIP>(cmd->device, &dynamic->rs, &dynamic->vp, multiview,
+                               program->per_view_viewport, out->disable_fs, fs->fs.has_fdm);
+      result = tu_build_graphics_draw_state(cmd, size, [&](struct tu_cs *cs) {
+         tu6_emit_rast<CHIP>(cs, &dynamic->rs, &dynamic->vp, multiview, program->per_view_viewport,
+                            out->disable_fs, fs->fs.has_fdm);
+      }, &out->rasterization);
+   }
+   if (result != VK_SUCCESS)
+      return result;
+
+   if (cmd->device->physical_device->info->props.has_attachment_shading_rate) {
+      bool attachment = cmd->state.subpass->fsr_attachment != VK_ATTACHMENT_UNUSED;
+      if (pipeline->set_state_mask & BITFIELD_BIT(TU_DYNAMIC_STATE_A7XX_FRAGMENT_SHADING_RATE)) {
+         out->fragment_shading_rate = pipeline->dynamic_state[TU_DYNAMIC_STATE_A7XX_FRAGMENT_SHADING_RATE];
+      } else {
+         size = tu6_fragment_shading_rate_size<CHIP>(cmd->device, &dynamic->fsr, attachment,
+            program->writes_shading_rate, program->reads_shading_rate, fs->fs.sample_shading);
+         result = tu_build_graphics_draw_state(cmd, size, [&](struct tu_cs *cs) {
+            tu6_emit_fragment_shading_rate<CHIP>(cs, &dynamic->fsr, attachment,
+               program->writes_shading_rate, program->reads_shading_rate, fs->fs.sample_shading);
+         }, &out->fragment_shading_rate);
+      }
+   }
+   return result;
+}
+TU_GENX(tu_build_graphics_pipeline_state);
 
 static void
 tu_pipeline_builder_parse_depth_stencil(

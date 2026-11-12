@@ -320,6 +320,7 @@ struct tu_render_pass_state
 {
    bool xfb_used;
    bool has_tess;
+   bool has_dgc_preprocess;
    bool has_prim_generated_query_in_rp;
    bool has_vtx_stats_query_in_rp;
    bool has_zpass_done_sample_count_write_in_rp;
@@ -497,6 +498,7 @@ struct tu_cmd_state
    struct tu_shader *shaders[MESA_SHADER_STAGES];
 
    struct tu_program_state program;
+   const struct tu_indirect_execution_set *dgc_ies;
 
    struct tu_render_pass_state rp;
 
@@ -723,6 +725,11 @@ struct tu_cmd_buffer
 
    struct util_dynarray cb_control_points;
 
+   /* Preprocess buffer ranges written by DGC preprocessing in the current
+    * render pass, see tu_dgc_track_preprocess_range().
+    */
+   struct util_dynarray dgc_preprocess_ranges;
+
    VkCommandBufferUsageFlags usage_flags;
 
    VkQueryPipelineStatisticFlags inherited_pipeline_statistics;
@@ -847,6 +854,70 @@ VkResult tu_cmd_buffer_begin(struct tu_cmd_buffer *cmd_buffer,
 template <chip CHIP>
 void
 tu_emit_cache_flush(struct tu_cmd_buffer *cmd_buffer);
+
+/* Where tu_emit_consts() put the data that DGC has to patch per sequence. */
+struct tu_consts_layout {
+   struct {
+      const struct tu_push_constant_range *range;
+      uint32_t *data;
+   } shared, per_stage[MESA_SHADER_COMPUTE + 1];
+   /* Address dwords of the inline uniforms UBO and of the bindless base
+    * addresses UBO, NULL if the UBO data isn't in the constants.
+    */
+   uint32_t *ubos[MESA_SHADER_COMPUTE + 1][2];
+};
+
+template <chip CHIP>
+void
+tu_emit_consts(struct tu_cs *cs,
+               const struct tu_program_state *program,
+               struct tu_shader *const *shaders,
+               uint32_t *push_constants,
+               struct tu_descriptor_state *descriptors,
+               bool compute,
+               struct tu_consts_layout *layout);
+
+uint32_t
+tu_draw_initiator_from_state(VkPrimitiveTopology topology, unsigned patch_control_points,
+                             struct tu_shader *const *shaders, enum a4xx_index_size index_size,
+                             enum pc_di_src_sel src_sel);
+
+uint32_t
+tu_vs_params_offset(const struct tu_program_descriptor_linkage *link);
+
+struct tu_draw_state
+tu_emit_fs_params(struct tu_cmd_buffer *cmd, struct tu_shader *fs,
+                  const struct tu_program_descriptor_linkage *link);
+
+template <chip CHIP>
+void
+tu_dgc_emit_depth_plane(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
+                        const struct tu_shader *fs, bool disable_fs);
+
+template <chip CHIP>
+void
+tu6_emit_descriptor_sets(struct tu_cmd_buffer *cmd,
+                         VkPipelineBindPoint bind_point);
+
+template <chip CHIP>
+void tu_prepare_generated_draw(struct tu_cmd_buffer *cmd, bool indexed);
+
+/* Emit the driver params of the given VS for a generated draw, only the ones
+ * CP_DRAW_INDIRECT_MULTI doesn't write.
+ */
+struct tu_draw_state
+tu_emit_generated_draw_vs_params(struct tu_cmd_buffer *cmd,
+                                 const struct tu_program_descriptor_linkage *link,
+                                 const struct tu_shader *vs);
+
+struct tu_set_render_mode {
+   enum a6xx_marker mode;
+   bool uses_gmem;
+   bool shader_uses_rt;
+};
+
+template <chip CHIP>
+void tu_set_render_mode(struct tu_cs *cs, struct tu_set_render_mode args);
 
 template <chip CHIP>
 void tu_emit_cache_flush_renderpass(struct tu_cmd_buffer *cmd_buffer);

@@ -42,6 +42,8 @@ libtu_files = files(
   'tu_cs_breadcrumbs.cc',
   'tu_cs.cc',
   'tu_device.cc',
+  'tu_device_generated_commands.cc',
+  'tu_dgc_shader.cc',
   'tu_descriptor_set.cc',
   'tu_dynamic_rendering.cc',
   'tu_event.cc',
