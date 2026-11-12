@@ -30,11 +30,12 @@
 #endif
 #include <unistd.h>
 #include <fcntl.h>
+#else
+#include <process.h>
 #endif
 
-#include <time.h>
-
 #include "rand_xor.h"
+#include "os_time.h"
 
 /* Super fast random number generator.
  *
@@ -84,6 +85,13 @@ s_rand_xorshift128plus(uint64_t seed[2], bool randomised_seed)
    }
 #endif
 
-   seed[0] = 0x3bffb83978e24f88;
-   seed[1] = time(NULL);
+   /* Avoid identical fallback seeds for calls within the same second or
+    * in different processes, including after fork().
+    */
+#if DETECT_OS_WINDOWS
+   seed[0] = 0x3bffb83978e24f88 ^ (uint64_t)_getpid();
+#else
+   seed[0] = 0x3bffb83978e24f88 ^ (uint64_t)getpid();
+#endif
+   seed[1] = os_time_get_nano();
 }

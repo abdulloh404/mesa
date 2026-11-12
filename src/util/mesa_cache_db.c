@@ -18,6 +18,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 
+#include "c11/time.h"
 #include "crc32.h"
 #include "disk_cache.h"
 #include "hash_table.h"
@@ -25,6 +26,7 @@
 #include "mesa_cache_db.h"
 #include "os_time.h"
 #include "ralloc.h"
+#include "rand_xor.h"
 #include "u_debug.h"
 #include "u_qsort.h"
 
@@ -159,13 +161,23 @@ static uint64_t to_mesa_cache_db_hash(const uint8_t *cache_key_160bit)
 }
 
 static uint64_t
+mesa_db_access_time(void)
+{
+   /* Persist wall time so entries remain comparable across reboots. Existing
+    * uptime-based timestamps naturally sort before newly accessed entries.
+    */
+   struct timespec ts = {0};
+   timespec_get(&ts, TIME_UTC);
+   return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+static uint64_t
 mesa_db_generate_uuid(void)
 {
-   /* This simple UUID implementation is sufficient for our needs
-    * because UUID is updated rarely. It's nice to make UUID meaningful
-    * and incremental by adding the timestamp to it, which also prevents
-    * the potential collisions. */
-   return ((os_time_get() / 1000000) << 32) | rand();
+   uint64_t seed[2];
+   s_rand_xorshift128plus(seed, true);
+   uint64_t uuid = rand_xorshift128plus(seed);
+   return uuid ? uuid : 1;
 }
 
 static bool
@@ -231,7 +243,8 @@ mesa_db_write_header(struct mesa_cache_db_file *db_file,
          return false;
    }
 
-   fflush(db_file->file);
+   if (fflush(db_file->file))
+      return false;
 
    return true;
 }
@@ -272,7 +285,7 @@ mesa_db_index_entry_valid(struct mesa_index_db_file_entry *entry)
 static bool
 mesa_db_cache_entry_valid(struct mesa_cache_db_file_entry *entry)
 {
-   return entry->size && entry->crc;
+   return entry->size;
 }
 
 static bool
@@ -292,6 +305,8 @@ mesa_db_update_index(struct mesa_cache_db *db)
    file_length = ftell(db->index.file);
    if (file_length < db->index.offset)
       return false;
+   if (file_length == db->index.offset)
+      return true;
 
    if (!mesa_db_seek(db->index.file, db->index.offset))
       return false;
@@ -302,6 +317,8 @@ mesa_db_update_index(struct mesa_cache_db *db)
 
    new_index_size = new_entries * sizeof(*index_entries);
    index_entries = malloc(new_index_size);
+   if (!index_entries)
+      return false;
    if (!mesa_db_read_data(db->index.file, index_entries, new_index_size))
       goto error;
 
@@ -382,7 +399,9 @@ mesa_db_load(struct mesa_cache_db *db, bool reload)
     * recreate them.
     */
    if (!mesa_db_update_index(db)) {
-      mesa_db_recreate_files(db);
+      mesa_db_hash_table_reset(db);
+      if (!mesa_db_recreate_files(db))
+         goto fail;
       db->index.offset = ftell(db->index.file);
 
       if (!mesa_db_update_index(db))
@@ -650,16 +669,20 @@ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
       }
    }
 
-   fflush(compacted_cache);
-   fflush(compacted_index);
+   if (fflush(compacted_cache) || fflush(compacted_index))
+      goto cleanup;
 
    /* Cut off the the freed space left after compaction */
    if (!mesa_db_truncate(db->cache.file, ftell(compacted_cache)) ||
        !mesa_db_truncate(db->index.file, ftell(compacted_index)))
       goto cleanup;
 
-   /* Set the new UUID to let all cache readers know that the cache was changed */
-   db->uuid = mesa_db_generate_uuid();
+   /* Compaction holds the file locks, so advance the current generation to
+    * invalidate every reader, including processes with identical PRNG state.
+    * Zero is reserved for an invalid database.
+    */
+   if (++db->uuid == 0)
+      db->uuid = 1;
 
    if (!mesa_db_write_header(&db->cache, db->uuid, false) ||
        !mesa_db_write_header(&db->index, db->uuid, false))
@@ -810,14 +833,15 @@ mesa_cache_db_read_entry(struct mesa_cache_db *db,
        index_entry.size != hash_entry->size)
       goto fail_fatal;
 
-   index_entry.last_access_time = os_time_get_nano();
+   index_entry.last_access_time = mesa_db_access_time();
    hash_entry->last_access_time = index_entry.last_access_time;
 
    if (!mesa_db_seek(db->index.file, hash_entry->index_db_file_offset) ||
        !mesa_db_write(db->index.file, &index_entry))
       goto fail_fatal;
 
-   fflush(db->index.file);
+   if (fflush(db->index.file))
+      goto fail_fatal;
 
    mesa_db_unlock(db);
 
@@ -867,6 +891,12 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
    if (mesa_db_uuid_changed(db) && !mesa_db_reload(db))
       goto fail_fatal;
 
+   if (!mesa_db_update_index(db))
+      goto fail_fatal;
+
+   if (_mesa_hash_table_u64_search(db->index_db, hash))
+      goto fail;
+
    if (!mesa_db_seek_end(db->cache.file))
       goto fail_fatal;
 
@@ -874,15 +904,6 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
       if (!mesa_db_compact(db, MAX2(blob_size, mesa_cache_db_eviction_size(db)),
                            NULL))
          goto fail_fatal;
-   } else {
-      if (!mesa_db_update_index(db))
-         goto fail_fatal;
-   }
-
-   hash_entry = _mesa_hash_table_u64_search(db->index_db, hash);
-   if (hash_entry) {
-      hash_entry = NULL;
-      goto fail;
    }
 
    if (!mesa_db_seek_end(db->cache.file) ||
@@ -895,7 +916,7 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
 
    index_entry.hash = hash;
    index_entry.size = blob_size;
-   index_entry.last_access_time = os_time_get_nano();
+   index_entry.last_access_time = mesa_db_access_time();
    index_entry.cache_db_file_offset = ftell(db->cache.file);
 
    hash_entry = ralloc(db->mem_ctx, struct mesa_index_db_hash_entry);
@@ -912,8 +933,8 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
        !mesa_db_write(db->index.file, &index_entry))
       goto fail_fatal;
 
-   fflush(db->cache.file);
-   fflush(db->index.file);
+   if (fflush(db->cache.file) || fflush(db->index.file))
+      goto fail_fatal;
 
    db->index.offset = ftell(db->index.file);
 
@@ -1047,8 +1068,9 @@ mesa_cache_db_eviction_score(struct mesa_cache_db *db)
    util_qsort_r(entries, num_entries, sizeof(*entries),
                 entry_sort_lru, db);
 
+   uint64_t now = mesa_db_access_time();
    for (i = 0; eviction_size > 0 && i < num_entries; i++) {
-      uint64_t entry_age = os_time_get_nano() - entries[i]->last_access_time;
+      uint64_t entry_age = now - MIN2(now, entries[i]->last_access_time);
       unsigned entry_size = blob_file_size(entries[i]->size);
 
       /* Eviction score is a sum of weighted cache entry sizes,
