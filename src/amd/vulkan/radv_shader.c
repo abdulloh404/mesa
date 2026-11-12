@@ -1407,15 +1407,26 @@ radv_init_shader_upload_queue(struct radv_device *device)
    if (!device->shader_use_invisible_vram)
       return VK_SUCCESS;
 
+   struct radv_physical_device *pdev = radv_device_physical(device);
    VkDevice vk_device = radv_device_to_handle(device);
    struct radeon_winsys *ws = device->ws;
 
    const struct vk_device_dispatch_table *disp = &device->vk.dispatch_table;
    VkResult result = VK_SUCCESS;
 
-   result = ws->ctx_create(ws, RADEON_CTX_PRIORITY_MEDIUM, &device->shader_upload_hw_ctx);
-   if (result != VK_SUCCESS)
-      return result;
+   if (pdev->info.userq_ip_mask & BITFIELD_BIT(AMD_IP_SDMA)) {
+      result = ws->ctx_userq_ctx_create(ws, &device->shader_upload_hw_ctx);
+      if (result != VK_SUCCESS)
+         return result;
+
+      if (!ws->ctx_userq_create(device->shader_upload_hw_ctx, AMD_IP_SDMA, RADEON_CTX_PRIORITY_MEDIUM, 0))
+         return VK_ERROR_INITIALIZATION_FAILED;
+   } else {
+      result = ws->ctx_create(ws, RADEON_CTX_PRIORITY_MEDIUM, &device->shader_upload_hw_ctx);
+      if (result != VK_SUCCESS)
+         return result;
+   }
+
    mtx_init(&device->shader_upload_hw_ctx_mutex, mtx_plain);
 
    mtx_init(&device->shader_dma_submission_list_mutex, mtx_plain);
