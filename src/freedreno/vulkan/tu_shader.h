@@ -177,6 +177,13 @@ tu_nir_lower_ray_queries(nir_shader *nir);
 bool
 tu_nir_lower_demote_samples(nir_shader *nir);
 
+nir_def *
+tu_build_desc_set_base(nir_builder *b,
+                       nir_intrinsic_instr *bindless,
+                       struct tu_shader *shader,
+                       bool load_shader_consts_via_preamble,
+                       const struct ir3_const_allocations *const_allocs);
+
 nir_shader *
 tu_spirv_to_nir(struct tu_device *dev,
                 void *mem_ctx,

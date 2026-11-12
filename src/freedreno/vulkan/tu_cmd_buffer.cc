@@ -557,7 +557,7 @@ tu_emit_cache_flush(struct tu_cmd_buffer *cmd_buffer)
 
    if ((flushes & TU_CMD_FLAG_WAIT_FOR_BR) && CHIP >= A7XX &&
        !(cmd_buffer->state.pass && cmd_buffer->state.renderpass_cb_disabled) &&
-       cmd_buffer->device->instance->drirc.perf.allow_concurrent_binning) {
+       TU_DRIRC(cmd_buffer->device, perf.allow_concurrent_binning)) {
       trace_start_concurrent_binning_barrier(&cmd_buffer->trace, cs, cmd_buffer);
 
       /* Wait-for-BR when repeated a lot of times per frame can add up
@@ -2224,7 +2224,7 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
             break;
          case REG_A7XX_SP_CHICKEN_BITS_2:
             if (phys_dev->info->props.has_independent_icache_miss &&
-                dev->instance->drirc.perf.independent_icache_miss)
+                TU_DRIRC(dev, perf.independent_icache_miss))
                value |= A7XX_SP_CHICKEN_BITS_2_INDEPENDENT_ICACHE_MISS;
             break;
       }
@@ -2299,7 +2299,7 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
    }
 
    tu_cs_emit_regs(cs, TPL1_MODE_CNTL(CHIP, .isammode = ISAMMODE_GL,
-                                            .texcoordroundmode = dev->instance->drirc.misc.use_tex_coord_round_nearest_even_mode
+                                            .texcoordroundmode = TU_DRIRC(dev, misc.use_tex_coord_round_nearest_even_mode)
                                                ? COORD_ROUND_NEAREST_EVEN
                                                : COORD_TRUNCATE,
                                             .nearestmipsnap = CLAMP_ROUND_TRUNCATE,
@@ -3222,7 +3222,7 @@ tu7_emit_concurrent_binning_start(struct tu_cmd_buffer *cmd,
           cmd->state.lrz.image_view &&
           !fdl6_lrz_fc_fully_covered(&cmd->state.lrz.image_view->image->lrz_layout),
           cmd, "partial LRZ fast clear") ||
-       tu7_cb_disable_reason(!cmd->device->instance->drirc.perf.allow_concurrent_binning, cmd,
+       tu7_cb_disable_reason(!TU_DRIRC(cmd->device, perf.allow_concurrent_binning), cmd,
                              "globally disabled")) {
      tu_cs_emit_pkt7(cs, CP_THREAD_CONTROL, 1);
      tu_cs_emit(cs, CP_THREAD_CONTROL_0_THREAD(CP_SET_THREAD_BR) |
@@ -3671,7 +3671,7 @@ tu6_tile_render_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
                                        ? LRZ_FEEDBACK_EARLY_Z_LATE_Z
                                        : LRZ_FEEDBACK_NONE,
                                  .cons_vis_in_binning = pass->has_fdm &&
-                                    !cmd->device->instance->drirc.misc.disable_conservative_fdm_binning,
+                                    !TU_DRIRC(cmd->device, misc.disable_conservative_fdm_binning),
                               });
 
       tu6_emit_render_cntl<CHIP>(cmd, cmd->state.subpass, cs, true);
@@ -4894,7 +4894,9 @@ tu_bind_descriptor_sets(struct tu_cmd_buffer *cmd,
       descriptors_state->set_iova[idx] = set ?
          (set->va | BINDLESS_DESCRIPTOR_64B) : 0;
 
-      if (cmd->device->physical_device->compiler_options.enable_ssbo_emulation)
+      /* Compute consts are emitted on every dispatch. */
+      if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS &&
+          cmd->state.gfx_shaders_use_bindless_base_addrs)
          cmd->state.dirty |= TU_CMD_DIRTY_SHADER_CONSTS;
 
       if (!set)
@@ -5070,7 +5072,9 @@ tu_set_descriptor_buffer_offsets(
           info->pOffsets[i]) |
          BINDLESS_DESCRIPTOR_64B;
 
-      if (cmd->device->physical_device->compiler_options.enable_ssbo_emulation ||
+      /* Compute consts are emitted on every dispatch. */
+      if ((bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS &&
+           cmd->state.gfx_shaders_use_bindless_base_addrs) ||
           set_layout->has_inline_uniforms)
          cmd->state.dirty |= TU_CMD_DIRTY_SHADER_CONSTS;
    }
@@ -5644,6 +5648,12 @@ tu_CmdBindPipeline(VkCommandBuffer commandBuffer,
    tu_bind_tes(cmd, pipeline->shaders[MESA_SHADER_TESS_EVAL]);
    tu_bind_gs(cmd, pipeline->shaders[MESA_SHADER_GEOMETRY]);
    tu_bind_fs(cmd, pipeline->shaders[MESA_SHADER_FRAGMENT]);
+
+   cmd->state.gfx_shaders_use_bindless_base_addrs = false;
+   for (unsigned i = MESA_SHADER_VERTEX; i <= MESA_SHADER_FRAGMENT; i++) {
+      if (cmd->state.shaders[i]->const_state.num_bindless_base_addresses)
+         cmd->state.gfx_shaders_use_bindless_base_addrs = true;
+   }
 
    /* We precompile static state and count it as dynamic, so we have to
     * manually clear bitset that tells which dynamic state is set, in order to

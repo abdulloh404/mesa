@@ -95,6 +95,8 @@ struct tu_physical_device
 
    struct tu_instance *instance;
 
+   struct turnip_drirc drirc;
+
    const char *name;
    uint8_t driver_uuid[VK_UUID_SIZE];
    uint8_t device_uuid[VK_UUID_SIZE];
@@ -167,7 +169,8 @@ struct tu_physical_device
       bool allow_oob_indirect_ubo_loads : 1;
       bool no_multi_pos : 1;
       bool compute_round_robin : 1;
-      uint32_t padding : 27;
+      bool a2_alpha_fixup : 1;
+      uint32_t padding : 26;
    } compiler_options;
 
    struct {
@@ -208,8 +211,6 @@ struct tu_knl;
 struct tu_instance
 {
    struct vk_instance vk;
-
-   struct turnip_drirc drirc;
 
    const struct tu_knl *knl;
 
@@ -506,6 +507,23 @@ struct tu_device
    uint64_t next_image_id;
 };
 VK_DEFINE_HANDLE_CASTS(tu_device, vk.base, VkDevice, VK_OBJECT_TYPE_DEVICE)
+
+static inline const struct turnip_drirc *
+tu_drirc(const struct tu_physical_device *pdevice)
+{
+   return &pdevice->drirc;
+}
+
+static inline const struct turnip_drirc *
+tu_drirc(const struct tu_device *device)
+{
+   return &device->physical_device->drirc;
+}
+
+/* Reads a driconf option, e.g. TU_DRIRC(device, misc.disable_conservative_lrz).
+ * Takes a tu_device or a tu_physical_device.
+ */
+#define TU_DRIRC(dev, option) (tu_drirc(dev)->option)
 
 template <chip_range_support>
 struct TU_TESS;

@@ -123,6 +123,12 @@ def declare_options():
           "Emulate SSBOs to allow a higher limit for elements that is in line with what some D3D12 games expect",
           c_name="enable_ssbo_emulation"),
 
+        # Workaround for A8XX on KGSL, which does not set b20 of
+        # TPL1_DBG_ECO_CNTL and b25 of TPL1_DBG_ECO_CNTL1.
+        B("tu_fix_a2_alpha_precision", False,
+          "Fix the low precision of the 2-bit alpha of A2B10G10R10_UNORM textures when the shader converts it back to an integer",
+          c_name="fix_a2_alpha_precision"),
+
         B("tu_disable_conservative_fdm_binning", False,
           "Don't enable conservative rasterization during binning of a renderpass with FDM, for non-identity FDM tiles may result in tiny see-through gaps in the geometry in places with dense geometry. Improves performance up to 4% on A7XX.",
           c_name="disable_conservative_fdm_binning"),

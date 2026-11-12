@@ -1789,7 +1789,7 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
    for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
         stage < ARRAY_SIZE(keys); stage = static_cast<mesa_shader_stage>(stage + 1)) {
       keys[stage].version =
-         builder->device->instance->drirc.misc.override_graphics_shader_version;
+         TU_DRIRC(builder->device, misc.override_graphics_shader_version);
 
       const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *subgroup_info = NULL;
       if (stage_infos[stage])
@@ -1863,7 +1863,7 @@ tu_pipeline_builder_compile_shaders(struct tu_pipeline_builder *builder,
       keys[MESA_SHADER_FRAGMENT].custom_resolve =
          builder->graphics_state.rp->custom_resolve;
 
-      if (builder->device->physical_device->instance->drirc.misc.emulate_alpha_to_coverage) {
+      if (TU_DRIRC(builder->device, misc.emulate_alpha_to_coverage)) {
          keys[MESA_SHADER_FRAGMENT].emulate_alpha_to_coverage = true;
 
          /* Don't emulate if we know it won't be enabled. */
@@ -3328,7 +3328,7 @@ tu6_emit_blend(struct tu_cs *cs,
 {
    bool rop_reads_dst = cb->logic_op_enable && tu_logic_op_reads_dst(static_cast<VkLogicOp>(cb->logic_op));
    enum a3xx_rop_code rop = tu6_rop(static_cast<VkLogicOp>(cb->logic_op));
-   if (cs->device->physical_device->instance->drirc.misc.emulate_alpha_to_coverage)
+   if (TU_DRIRC(cs->device, misc.emulate_alpha_to_coverage))
       alpha_to_coverage_enable = false;
 
    uint32_t blend_enable_mask = 0;
@@ -3483,7 +3483,7 @@ template <chip CHIP>
 bool
 tu_binning_conservative_rast(struct tu_device *dev, bool fdm)
 {
-   return CHIP == A7XX && fdm && !dev->instance->drirc.misc.disable_conservative_fdm_binning;
+   return CHIP == A7XX && fdm && !TU_DRIRC(dev, misc.disable_conservative_fdm_binning);
 }
 
 template <chip CHIP>
@@ -5006,7 +5006,7 @@ tu_compute_pipeline_create(VkDevice device,
    pipeline->base.active_stages = VK_SHADER_STAGE_COMPUTE_BIT;
 
    struct tu_shader_key key = { };
-   key.version = dev->instance->drirc.misc.override_compute_shader_version;
+   key.version = TU_DRIRC(dev, misc.override_compute_shader_version);
    bool allow_varying_subgroup_size =
       (stage_info->flags &
        VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT_EXT);

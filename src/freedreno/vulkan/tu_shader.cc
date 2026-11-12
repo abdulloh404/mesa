@@ -22,6 +22,7 @@
 #include "tu_descriptor_set.h"
 #include "tu_device.h"
 #include "tu_lrz.h"
+#include "tu_nir_a2_alpha_workaround.h"
 #include "tu_pipeline.h"
 #include "tu_rmv.h"
 #include "tu_sampler.h"
@@ -1618,7 +1619,8 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
 
    ir3_const_alloc(const_allocs, IR3_CONST_ALLOC_INLINE_UNIFORM_ADDRS, ldgk_consts, 1);
 
-   if (dev->physical_device->compiler_options.enable_ssbo_emulation) {
+   if (dev->physical_device->compiler_options.enable_ssbo_emulation ||
+       (dev->physical_device->compiler_options.a2_alpha_fixup && tu_nir_has_a2_alpha_sites(shader))) {
       const_state->num_bindless_base_addresses = layout->num_sets;
       const_state->bindless_base_const_offset_vec4 = const_allocs->max_const_offset_vec4;
 
@@ -1888,8 +1890,8 @@ get_ssbo_bindless(nir_intrinsic_instr *intr)
    return bindless;
 }
 
-static nir_def *
-build_ssbo_global_addr(nir_builder *b,
+nir_def *
+tu_build_desc_set_base(nir_builder *b,
                        nir_intrinsic_instr *bindless,
                        struct tu_shader *shader,
                        bool load_shader_consts_via_preamble,
@@ -1911,13 +1913,24 @@ build_ssbo_global_addr(nir_builder *b,
          nir_load_const_ir3(b, 2, 32, nir_imm_int(b, 0), .base = dword_base);
    }
 
+   return nir_pack_64_2x32(b, set_base);
+}
+
+static nir_def *
+build_ssbo_global_addr(nir_builder *b,
+                       nir_intrinsic_instr *bindless,
+                       struct tu_shader *shader,
+                       bool load_shader_consts_via_preamble,
+                       const struct ir3_const_allocations *const_allocs)
+{
+   nir_def *set_base = tu_build_desc_set_base(b, bindless, shader, load_shader_consts_via_preamble, const_allocs);
+
    nir_def *descriptor_offset = nir_iadd_imm(
       b, nir_imul_imm(b, bindless->src[0].ssa, FDL6_TEX_CONST_DWORDS * 4),
       11 * 4);
    nir_def *descriptor_words = nir_load_global_offset(
-      b, 2, 32, nir_pack_64_2x32(b, set_base), descriptor_offset,
-      .access = static_cast<enum gl_access_qualifier>(
-         ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER | ACCESS_CAN_SPECULATE),
+      b, 2, 32, set_base, descriptor_offset,
+      .access = static_cast<enum gl_access_qualifier>(ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER | ACCESS_CAN_SPECULATE),
       .align_mul = 4, .align_offset = 0);
 
    return nir_pack_64_2x32(b, descriptor_words);
@@ -3759,6 +3772,12 @@ tu_shader_create(struct tu_device *dev,
             dev->compiler->info->props.load_shader_consts_via_preamble,
       };
       NIR_PASS(_, nir, tu_nir_lower_ssbo_address_size, &lower_ssbo_state);
+   }
+
+   /* Run after finalize, so the matched code is final. */
+   if (dev->physical_device->compiler_options.a2_alpha_fixup && shader->const_state.num_bindless_base_addresses) {
+      NIR_PASS(_, nir, tu_nir_lower_a2_alpha, shader, dev->compiler->info->props.load_shader_consts_via_preamble,
+               &const_allocs);
    }
 
    const struct ir3_shader_options options = {
