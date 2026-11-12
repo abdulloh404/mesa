@@ -41,6 +41,8 @@
 
 const struct pan_kmod_ops panthor_kmod_ops;
 
+struct panthor_kmod_dev;
+
 /* Objects used to track VAs returned through async unmaps. */
 struct panthor_kmod_va_collect {
    struct list_head node;
@@ -98,6 +100,11 @@ struct panthor_kmod_vm {
    } sync;
 };
 
+struct panthor_kmod_ops {
+   int (*ioctl)(const struct panthor_kmod_dev *dev,
+                unsigned long cmd, void *args);
+};
+
 struct panthor_kmod_dev {
    struct pan_kmod_dev base;
 
@@ -112,6 +119,9 @@ struct panthor_kmod_dev {
       struct drm_panthor_timestamp_info timestamp;
       struct drm_panthor_group_priorities_info group_priorities;
    } props;
+
+   /* Panthor operations */
+   struct panthor_kmod_ops ops;
 };
 
 struct panthor_kmod_bo {
@@ -127,6 +137,25 @@ struct panthor_kmod_bo {
       uint64_t write_point;
    } sync;
 };
+
+/* Public panthor kmod ioctl helper */
+int
+panthor_kmod_ioctl_notrace(const struct pan_kmod_dev *dev, unsigned long cmd,
+                           void *args)
+{
+   struct panthor_kmod_dev *panthor_dev = pan_dev_to_panthor_dev(dev);
+
+   return panthor_dev->ops.ioctl(panthor_dev, cmd, args);
+}
+
+
+/* Panthor Native ioctl kmod function */
+static int
+panthor_kmod_native_ioctl(const struct panthor_kmod_dev *dev,
+                          unsigned long cmd, void *args)
+{
+    return drmIoctl(dev->base.fd, cmd, args);
+}
 
 static uint32_t
 to_kmod_group_allow_priority_flags(uint32_t panthor_flags)
@@ -237,7 +266,6 @@ static int
 panthor_kmod_dev_info_query(struct panthor_kmod_dev *panthor_dev,
                             const struct pan_kmod_driver *drv_info)
 {
-   int fd = panthor_dev->base.fd;
    /* Cache GPU and CSIF information. */
    struct drm_panthor_dev_query query = {
       .type = DRM_PANTHOR_DEV_QUERY_GPU_INFO,
@@ -245,7 +273,8 @@ panthor_kmod_dev_info_query(struct panthor_kmod_dev *panthor_dev,
       .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.gpu,
    };
 
-   int ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+   int ret = panthor_kmod_ioctl(&panthor_dev->base,
+                                DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
    if (ret) {
       mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
       return -1;
@@ -257,7 +286,8 @@ panthor_kmod_dev_info_query(struct panthor_kmod_dev *panthor_dev,
       .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.csif,
    };
 
-   ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+   ret = panthor_kmod_ioctl(&panthor_dev->base,
+                            DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
    if (ret) {
       mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
       return -1;
@@ -270,7 +300,8 @@ panthor_kmod_dev_info_query(struct panthor_kmod_dev *panthor_dev,
          .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.mmu,
       };
 
-      ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+      ret = panthor_kmod_ioctl(&panthor_dev->base,
+                               DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
       if (ret) {
          mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
          return -1;
@@ -286,7 +317,8 @@ panthor_kmod_dev_info_query(struct panthor_kmod_dev *panthor_dev,
          .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.timestamp,
       };
 
-      ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+      ret = panthor_kmod_ioctl(&panthor_dev->base,
+                               DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
       if (ret) {
          mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
          return -1;
@@ -300,7 +332,8 @@ panthor_kmod_dev_info_query(struct panthor_kmod_dev *panthor_dev,
          .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.group_priorities,
       };
 
-      ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+      ret = panthor_kmod_ioctl(&panthor_dev->base,
+                               DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
       if (ret) {
          mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
          return -1;
@@ -327,9 +360,9 @@ panthor_kmod_dev_set_user_mmio_offset(struct panthor_kmod_dev *panthor_dev,
          .offset = DRM_PANTHOR_USER_MMIO_OFFSET,
       };
 
-      int ret = pan_kmod_ioctl(panthor_dev->base.fd,
-                               DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET,
-                               &user_mmio_offset);
+      int ret = panthor_kmod_ioctl(&panthor_dev->base,
+                                   DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET,
+                                   &user_mmio_offset);
       if (ret) {
          mesa_loge("DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET, failed (err=%d)", errno);
          return -1;
@@ -357,6 +390,9 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
 
    // Idealy FD should be set only by pan_kmod_dev_init, but we need it now.
    panthor_dev->base.fd = fd;
+   panthor_dev->ops = (struct panthor_kmod_ops) {
+      .ioctl = panthor_kmod_native_ioctl,
+   };
 
    if (panthor_kmod_dev_info_query(panthor_dev, &drv_info))
       goto err_free_dev;
@@ -458,7 +494,7 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
       .exclusive_vm_id = panthor_vm ? panthor_vm->base.handle : 0,
    };
 
-   int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_BO_CREATE, &req);
+   int ret = panthor_kmod_ioctl(dev, DRM_IOCTL_PANTHOR_BO_CREATE, &req);
    if (ret) {
       mesa_loge("DRM_IOCTL_PANTHOR_BO_CREATE failed (err=%d)", errno);
       goto err_free_bo;
@@ -515,7 +551,7 @@ panthor_kmod_init_imported_bo(struct pan_kmod_dev *dev,
          .handle = handle,
       };
 
-      ret = drmIoctl(dev->fd, DRM_IOCTL_PANTHOR_BO_QUERY_INFO, &args);
+      int ret = panthor_kmod_ioctl(dev, DRM_IOCTL_PANTHOR_BO_QUERY_INFO, &args);
       if (ret) {
          mesa_loge("PANTHOR_BO_QUERY_INFO failed (err=%d)", errno);
          return ret;
@@ -679,8 +715,8 @@ static off_t
 panthor_kmod_bo_get_mmap_offset(struct pan_kmod_bo *bo)
 {
    struct drm_panthor_bo_mmap_offset req = {.handle = bo->handle};
-   int ret = pan_kmod_ioctl(bo->dev->fd, DRM_IOCTL_PANTHOR_BO_MMAP_OFFSET,
-                            &req);
+   int ret = panthor_kmod_ioctl(bo->dev, DRM_IOCTL_PANTHOR_BO_MMAP_OFFSET,
+                                &req);
 
    if (ret) {
       mesa_loge("DRM_IOCTL_PANTHOR_BO_MMAP_OFFSET failed (err=%d)", errno);
@@ -793,7 +829,7 @@ panthor_kmod_flush_bo_map_syncs(struct pan_kmod_dev *dev)
    struct drm_panthor_bo_sync req = {
       .ops = DRM_PANTHOR_OBJ_ARRAY(panthor_count, panthor_ops),
    };
-   int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_BO_SYNC, &req);
+   int ret = panthor_kmod_ioctl(dev, DRM_IOCTL_PANTHOR_BO_SYNC, &req);
    if (ret)
       mesa_loge("DRM_IOCTL_PANTHOR_BO_SYNC failed (err=%d)", errno);
 
@@ -974,7 +1010,7 @@ panthor_kmod_vm_create(struct pan_kmod_dev *dev, uint32_t flags,
       .user_va_range = user_va_start + user_va_range,
    };
 
-   if (pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_VM_CREATE, &req)) {
+   if (panthor_kmod_ioctl(dev, DRM_IOCTL_PANTHOR_VM_CREATE, &req)) {
       mesa_loge("DRM_IOCTL_PANTHOR_VM_CREATE failed (err=%d)", errno);
       goto err_destroy_sync;
    }
@@ -1042,7 +1078,7 @@ panthor_kmod_vm_destroy(struct pan_kmod_vm *vm)
 {
    struct panthor_kmod_vm *panthor_vm = pan_vm_to_panthor_vm(vm);
    struct drm_panthor_vm_destroy req = {.id = vm->handle};
-   int ret = pan_kmod_ioctl(vm->dev->fd, DRM_IOCTL_PANTHOR_VM_DESTROY, &req);
+   int ret = panthor_kmod_ioctl(vm->dev, DRM_IOCTL_PANTHOR_VM_DESTROY, &req);
    if (ret)
       mesa_loge("DRM_IOCTL_PANTHOR_VM_DESTROY failed (err=%d)", errno);
 
@@ -1343,7 +1379,7 @@ panthor_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
     * operations require at least one sync object, otherwise the kernel
     * rejects the VM_BIND ioctl.
     */
-   ret = pan_kmod_ioctl(vm->dev->fd, DRM_IOCTL_PANTHOR_VM_BIND, &req);
+   ret = panthor_kmod_ioctl(vm->dev, DRM_IOCTL_PANTHOR_VM_BIND, &req);
    if (ret)
       mesa_loge("DRM_IOCTL_PANTHOR_VM_BIND failed (err=%d)", errno);
 
@@ -1399,8 +1435,8 @@ static enum pan_kmod_vm_state
 panthor_kmod_vm_query_state(struct pan_kmod_vm *vm)
 {
    struct drm_panthor_vm_get_state query = {.vm_id = vm->handle};
-   int ret = pan_kmod_ioctl(vm->dev->fd, DRM_IOCTL_PANTHOR_VM_GET_STATE,
-                            &query);
+   int ret = panthor_kmod_ioctl(vm->dev, DRM_IOCTL_PANTHOR_VM_GET_STATE,
+                                &query);
 
    if (ret || query.state == DRM_PANTHOR_VM_STATE_UNUSABLE)
       return PAN_KMOD_VM_FAULTY;
@@ -1476,7 +1512,7 @@ panthor_kmod_query_timestamp(const struct pan_kmod_dev *dev)
       .pointer = (uint64_t)(uintptr_t)&timestamp_info,
    };
 
-   int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+   int ret = panthor_kmod_ioctl(dev, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
    if (ret) {
       mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
       return 0;
@@ -1504,7 +1540,7 @@ panthor_kmod_bo_label(struct pan_kmod_dev *dev, struct pan_kmod_bo *bo, const ch
       .label = (uint64_t)(uintptr_t)label,
    };
 
-   int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_BO_SET_LABEL, &set_label);
+   int ret = panthor_kmod_ioctl(dev, DRM_IOCTL_PANTHOR_BO_SET_LABEL, &set_label);
    if (ret)
       mesa_loge("DRM_IOCTL_PANTHOR_BO_SET_LABEL failed (err=%d)", errno);
 }
