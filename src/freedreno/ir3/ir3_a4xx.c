@@ -199,21 +199,58 @@ emit_intrinsic_atomic_ssbo(struct ir3_context *ctx, nir_intrinsic_instr *intr)
    return atomic;
 }
 
+/* Location of an image's descriptor consts (images follow the SSBOs in the UAV
+ * slots).  A dynamically-indexed image array reads them a0-relative, with the
+ * whole base in a0 since it's beyond the reach of the relative-const offset
+ * field.
+ */
+struct image_consts {
+   unsigned cb;
+   struct ir3_instruction *addr;
+};
+
+static struct image_consts
+get_image_consts(struct ir3_context *ctx, nir_src src)
+{
+   struct ir3_builder *b = &ctx->build;
+   unsigned slot = ctx->s->info.num_ssbos;
+
+   if (nir_src_is_const(src)) {
+      return (struct image_consts){
+         .cb = A4XX_SSBO_CB_BASE(slot + nir_src_as_uint(src)),
+      };
+   }
+
+   struct ir3_instruction *vec4 =
+      ir3_ADD_U(b, ir3_get_src(ctx, &src)[0], 0,
+                create_immed(b, A4XX_SSBO_CB_BASE(slot) / 4), 0);
+   return (struct image_consts){
+      .addr = ir3_get_addr0(ctx, vec4, 4),
+   };
+}
+
+static struct ir3_instruction *
+image_const(struct ir3_builder *b, struct image_consts consts, unsigned comp)
+{
+   if (consts.addr)
+      return create_uniform_indirect(b, consts.cb + comp, TYPE_U32,
+                                     consts.addr);
+   return create_uniform(b, consts.cb + comp);
+}
+
 static struct ir3_instruction *
 get_image_offset(struct ir3_context *ctx, const nir_intrinsic_instr *instr,
                  struct ir3_instruction *const *coords, bool byteoff)
 {
    struct ir3_builder *b = &ctx->build;
    struct ir3_instruction *offset;
-   unsigned index = nir_src_as_uint(instr->src[0]);
    unsigned ncoords = ir3_get_image_coords(instr, NULL);
 
    /* to calculate the byte offset (yes, uggg) we need (up to) three
     * const values to know the bytes per pixel, and y and z stride, which
-    * the image's descriptor provides (images follow the SSBOs in the UAV
-    * slots):
+    * the image's descriptor provides:
     */
-   unsigned cb = A4XX_SSBO_CB_BASE(ctx->s->info.num_ssbos + index);
+   struct image_consts image = get_image_consts(ctx, instr->src[0]);
 
    /* offset = layer * array_pitch, where the layer is .z, or .y for 1D
     * arrays:
@@ -227,7 +264,7 @@ get_image_offset(struct ir3_context *ctx, const nir_intrinsic_instr *instr,
    bool is_1d = nir_intrinsic_image_dim(instr) == GLSL_SAMPLER_DIM_1D;
    unsigned layer_coord = is_1d ? 1 : 2;
    if (ncoords > layer_coord) {
-      struct ir3_instruction *array_pitch = create_uniform(b, cb + 2);
+      struct ir3_instruction *array_pitch = image_const(b, image, 2);
       offset = ir3_MULL_U(b, coords[layer_coord], 0, array_pitch, 0);
       offset = ir3_MADSH_M16(b, coords[layer_coord], 0, array_pitch, 0,
                              offset, 0);
@@ -239,7 +276,7 @@ get_image_offset(struct ir3_context *ctx, const nir_intrinsic_instr *instr,
       /* offset += coords.y * row_pitch: The row pitch is at most 16384 * 16
        * bytes, so this fits in mad.s24.
        */
-      struct ir3_instruction *row_pitch = create_uniform(b, cb + 1);
+      struct ir3_instruction *row_pitch = image_const(b, image, 1);
       if (offset)
          offset = ir3_MAD_S24(b, row_pitch, 0, coords[1], 0, offset, 0);
       else
@@ -247,7 +284,7 @@ get_image_offset(struct ir3_context *ctx, const nir_intrinsic_instr *instr,
    }
 
    /* offset += coords.x * bytes_per_pixel: */
-   struct ir3_instruction *cpp = create_uniform(b, cb + 3);
+   struct ir3_instruction *cpp = image_const(b, image, 3);
    if (offset)
       offset = ir3_MAD_S24(b, coords[0], 0, cpp, 0, offset, 0);
    else
@@ -255,7 +292,7 @@ get_image_offset(struct ir3_context *ctx, const nir_intrinsic_instr *instr,
 
    /* a4xx: must add in the base address: */
    if (ctx->compiler->gen == 4)
-      offset = ir3_ADD_U(b, offset, 0, create_uniform(b, cb + 0), 0);
+      offset = ir3_ADD_U(b, offset, 0, image_const(b, image, 0), 0);
 
    if (!byteoff) {
       /* Some cases, like atomics, seem to use dword offset instead
