@@ -2241,16 +2241,31 @@ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
    COPY_IF_SET(TS_PATCH_CONTROL_POINTS, ts.patch_control_points);
    COPY_IF_SET(TS_DOMAIN_ORIGIN, ts.domain_origin);
 
-   COPY_IF_SET(VP_VIEWPORT_COUNT, vp.viewport_count);
+   /* Drivers may only emit active viewports/scissors up to the previous count,
+    * so mark the array dirty if the count increases even when memcmp matches.
+    */
    if (IS_SET_IN_SRC(VP_VIEWPORTS)) {
       assert(IS_SET_IN_SRC(VP_VIEWPORT_COUNT));
       COPY_ARRAY(VP_VIEWPORTS, vp.viewports, src->vp.viewport_count);
    }
+   if (IS_SET_IN_SRC(VP_VIEWPORT_COUNT)) {
+      if (dst->vp.viewport_count < src->vp.viewport_count &&
+          BITSET_TEST(dst->set, MESA_VK_DYNAMIC_VP_VIEWPORTS))
+         BITSET_SET(dst->dirty, MESA_VK_DYNAMIC_VP_VIEWPORTS);
 
-   COPY_IF_SET(VP_SCISSOR_COUNT, vp.scissor_count);
+      COPY_MEMBER(VP_VIEWPORT_COUNT, vp.viewport_count);
+   }
+
    if (IS_SET_IN_SRC(VP_SCISSORS)) {
       assert(IS_SET_IN_SRC(VP_SCISSOR_COUNT));
       COPY_ARRAY(VP_SCISSORS, vp.scissors, src->vp.scissor_count);
+   }
+   if (IS_SET_IN_SRC(VP_SCISSOR_COUNT)) {
+      if (dst->vp.scissor_count < src->vp.scissor_count &&
+          BITSET_TEST(dst->set, MESA_VK_DYNAMIC_VP_SCISSORS))
+         BITSET_SET(dst->dirty, MESA_VK_DYNAMIC_VP_SCISSORS);
+
+      COPY_MEMBER(VP_SCISSOR_COUNT, vp.scissor_count);
    }
 
    COPY_IF_SET(VP_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE,
@@ -2610,6 +2625,9 @@ vk_common_CmdSetViewportWithCount(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(vk_command_buffer, cmd, commandBuffer);
    struct vk_dynamic_graphics_state *dyn = &cmd->dynamic_graphics_state;
 
+   if (dyn->vp.viewport_count < viewportCount)
+      BITSET_SET(dyn->dirty, MESA_VK_DYNAMIC_VP_VIEWPORTS);
+
    SET_DYN_VALUE(dyn, VP_VIEWPORT_COUNT, vp.viewport_count, viewportCount);
    SET_DYN_ARRAY(dyn, VP_VIEWPORTS, vp.viewports, 0, viewportCount, pViewports);
 }
@@ -2634,6 +2652,9 @@ vk_common_CmdSetScissorWithCount(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(vk_command_buffer, cmd, commandBuffer);
    struct vk_dynamic_graphics_state *dyn = &cmd->dynamic_graphics_state;
+
+   if (dyn->vp.scissor_count < scissorCount)
+      BITSET_SET(dyn->dirty, MESA_VK_DYNAMIC_VP_SCISSORS);
 
    SET_DYN_VALUE(dyn, VP_SCISSOR_COUNT, vp.scissor_count, scissorCount);
    SET_DYN_ARRAY(dyn, VP_SCISSORS, vp.scissors, 0, scissorCount, pScissors);
