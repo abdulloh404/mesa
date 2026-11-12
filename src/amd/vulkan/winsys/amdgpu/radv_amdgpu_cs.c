@@ -1990,7 +1990,7 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
    }
 
    ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->base, userq_wait_data.num_fences, fence_info,
-                        request->number_of_ibs, request->ibs);
+                        NULL, request->number_of_ibs, request->ibs);
    struct drm_amdgpu_userq_signal userq_signal_data = {
       .queue_id = userq->base.userq_handle,
       .syncobj_handles = (uintptr_t)syncobj_signal_list,

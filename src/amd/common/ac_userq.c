@@ -74,6 +74,7 @@ struct cond_exec_skip_count {
 
 void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_userq *userq,
                           uint64_t num_fences, struct drm_amdgpu_userq_fence_info *fence_info,
+                          struct drm_amdgpu_userq_fence_info *follower_fence_info,
                           uint32_t number_of_ibs, struct ac_cs_ib_info *ib_infos)
 {
    ac_pkt_begin();
@@ -148,6 +149,9 @@ void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_us
       }
 
       for (unsigned i = 0; i < number_of_ibs; i++) {
+         if (ib_infos[i].ip_type != userq->ip_type)
+            continue;
+
          ac_pkt_add_dw(PKT3(PKT3_INDIRECT_BUFFER, 2, 0));
          ac_pkt_add_dw(ib_infos[i].ib_va_address);
          ac_pkt_add_dw(ib_infos[i].ib_va_address >> 32);
@@ -155,6 +159,19 @@ void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_us
             ac_pkt_add_dw(ib_infos[i].size | S_3F3_INHERIT_VMID_PFP(1));
          else
             ac_pkt_add_dw(ib_infos[i].size | S_3F3_VALID(1) | S_3F3_INHERIT_VMID_MEC(1));
+      }
+
+      if (follower_fence_info) {
+         ac_pkt_add_dw(PKT3(PKT3_WAIT_REG_MEM64, 7, 0));
+         ac_pkt_add_dw(WAIT_REG_MEM_MEM_SPACE(1) | WAIT_REG_MEM_GREATER_OR_EQUAL |
+                       WAIT_REG_MEM_PFP);
+         ac_pkt_add_dw(follower_fence_info->va);
+         ac_pkt_add_dw(follower_fence_info->va >> 32);
+         ac_pkt_add_dw(follower_fence_info->value);
+         ac_pkt_add_dw(follower_fence_info->value >> 32);
+         ac_pkt_add_dw(0xffffffff); /* mask low */
+         ac_pkt_add_dw(0xffffffff); /* mask high */
+         ac_pkt_add_dw(4); /* poll interval */
       }
 
       /* Add 8 for release mem packet and 2 for protected fence signal packet.

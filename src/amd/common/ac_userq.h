@@ -101,6 +101,7 @@ void ac_userq_ring_init(struct ac_userq *userq, uint64_t gtt_bo_va, uint64_t vra
 
 void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_userq *userq,
                           uint64_t num_fences, struct drm_amdgpu_userq_fence_info *fence_info,
+                          struct drm_amdgpu_userq_fence_info *follower_fence_info,
                           uint32_t number_of_ibs, struct ac_cs_ib_info *ib_infos);
 
 #ifdef __cplusplus
