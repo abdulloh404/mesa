@@ -140,20 +140,19 @@ radv_amdgpu_virtual_bo_get_low_addr(struct radv_amdgpu_winsys *ws, struct radv_a
 }
 
 static int
-radv_amdgpu_virtual_bo_bind_low_null_prt(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo,
-                                         uint64_t bo_offset, uint64_t bo_size, uint32_t ops)
+radv_amdgpu_virtual_bo_bind_prt_wa_bo(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo,
+                                      struct radv_amdgpu_winsys_bo *wa_bo, uint64_t base_va, uint32_t bo_flags,
+                                      uint64_t bo_offset, uint64_t bo_size, uint32_t ops)
 {
-   const uint64_t low_va = radv_amdgpu_virtual_bo_get_low_addr(ws, bo);
    uint64_t offset = 0;
 
    assert(util_is_aligned(bo_offset, 4096) && util_is_aligned(bo_size, 4096));
 
    while (bo_size > 0) {
-      const uint64_t chunk_size = MIN2(bo_size, ws->null_prt_bug.bo->size);
+      const uint64_t chunk_size = MIN2(bo_size, wa_bo->base.size);
       int r;
 
-      r = radv_amdgpu_bo_va_op(ws, radv_amdgpu_winsys_bo(ws->null_prt_bug.bo)->bo_handle, 0, chunk_size,
-                               low_va + bo_offset + offset, 0, 0, ops);
+      r = radv_amdgpu_bo_va_op(ws, wa_bo->bo_handle, 0, chunk_size, base_va + bo_offset + offset, bo_flags, 0, ops);
       if (r)
          return r;
 
@@ -162,6 +161,16 @@ radv_amdgpu_virtual_bo_bind_low_null_prt(struct radv_amdgpu_winsys *ws, struct r
    }
 
    return 0;
+}
+
+static int
+radv_amdgpu_virtual_bo_bind_low_null_prt(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo,
+                                         uint64_t bo_offset, uint64_t bo_size, uint32_t ops)
+{
+   const uint64_t low_va = radv_amdgpu_virtual_bo_get_low_addr(ws, bo);
+   struct radv_amdgpu_winsys_bo *const wa_bo = radv_amdgpu_winsys_bo(ws->null_prt_bug.bo);
+
+   return radv_amdgpu_virtual_bo_bind_prt_wa_bo(ws, bo, wa_bo, low_va, 0, bo_offset, bo_size, ops);
 }
 
 static int
