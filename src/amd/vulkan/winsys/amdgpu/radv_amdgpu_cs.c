@@ -136,6 +136,9 @@ struct radv_amdgpu_cs_request {
     * The returned sequence number for the command submission
     */
    uint64_t seq_no;
+
+   /* For userqueue indicates there is ganged IBs present. */
+   bool is_ganged_ibs;
 };
 
 static VkResult radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *request,
@@ -1060,6 +1063,7 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
       .num_handles = num_handles,
       .ibs = ibs,
       .number_of_ibs = 0, /* set below */
+      .is_ganged_ibs = false,
    };
 
    for (unsigned cs_idx = 0, cs_ib_idx = 0; cs_idx < cs_count;) {
@@ -1142,6 +1146,9 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
          assert(num_submitted_ibs < ib_array_size);
          ibs[num_submitted_ibs++] = ib;
          ibs_per_ip[cs->hw_ip]++;
+
+         if (ib.ip_type != request.ip_type)
+            request.is_ganged_ibs = true;
       }
 
       assert(num_submitted_ibs > preamble_count);
@@ -1563,6 +1570,24 @@ userq_log_thread(void *data)
                   userq->base.last_completed_job = last_completed_job;
                   userq->base.last_write_data_pkt_dbg_count = last_write_data_pkt_dbg_count;
                }
+
+               if (userq->follower) {
+                  last_submitted_job = *userq->follower->base.wptr_bo_map;
+                  last_completed_job = *userq->follower->base.user_fence_ptr;
+                  last_write_data_pkt_dbg_count = *userq->follower->base.write_data_pkt_dbg_count_ptr;
+
+                  if (userq->follower->base.last_submitted_job != last_submitted_job ||
+                      userq->follower->base.last_completed_job != last_completed_job ||
+                      userq->follower->base.last_write_data_pkt_dbg_count != last_write_data_pkt_dbg_count) {
+                     mesa_logi("radv_amdgpu: uq_log: %s,%d:  submitted_job=%llx  completed_job=%llx"
+                               " write_data_pkt_dbg_count=%llx\n",
+                               userq->follower->name, userq->follower->queue_index, (long long)last_submitted_job,
+                               (long long)last_completed_job, (long long)last_write_data_pkt_dbg_count);
+                     userq->follower->base.last_submitted_job = last_submitted_job;
+                     userq->follower->base.last_completed_job = last_completed_job;
+                     userq->follower->base.last_write_data_pkt_dbg_count = last_write_data_pkt_dbg_count;
+                  }
+               }
             }
          }
       }
@@ -1664,8 +1689,14 @@ radv_amdgpu_ctx_destroy(struct radeon_winsys_ctx *rwctx)
          if (ctx->queue_syncobj[ip][ring])
             ac_drm_cs_destroy_syncobj(ctx->ws->dev, ctx->queue_syncobj[ip][ring]);
 
-         if (ctx->userq[ip][ring].base.userq_handle)
+         if (ctx->userq[ip][ring].base.userq_handle) {
             radv_amdgpu_userq_deinit(&ctx->ws->base, &ctx->userq[ip][ring]);
+
+            if (ctx->userq[ip][ring].follower) {
+               radv_amdgpu_userq_deinit(&ctx->ws->base, ctx->userq[ip][ring].follower);
+               FREE(ctx->userq[ip][ring].follower);
+            }
+         }
       }
    }
 
@@ -1861,6 +1892,23 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
    VkResult result = VK_SUCCESS;
    int r;
 
+   /* Once two queues are ganged, they are ganged for life */
+   if (request->is_ganged_ibs && !userq->follower) {
+      struct radv_amdgpu_userq *follower = calloc(1, sizeof(struct radv_amdgpu_userq));
+
+      r = radv_amdgpu_userq_init(&ctx->ws->base, follower, AMD_IP_COMPUTE, userq->base.priority, 0xff);
+      if (!r) {
+         FREE(follower);
+         return VK_ERROR_INITIALIZATION_FAILED;
+      }
+
+      userq->follower = follower;
+
+      r = ac_drm_gang_userqueue(ctx->ws->dev, userq->base.userq_handle, userq->follower->base.userq_handle);
+      if (!r)
+         return VK_ERROR_INITIALIZATION_FAILED;
+   }
+
    /* Syncobj dependencies. */
    unsigned num_syncobj_dependencies = 0;
    uint32_t *syncobj_dependencies_list = NULL;
@@ -1989,8 +2037,20 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
       }
    }
 
+   struct drm_amdgpu_userq_fence_info *follower_fence_info = NULL;
+   if (request->is_ganged_ibs) {
+      follower_fence_info = alloca(sizeof(struct drm_amdgpu_userq_fence_info));
+
+      ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->follower->base, userq_wait_data.num_fences,
+                           fence_info, NULL, request->number_of_ibs, request->ibs);
+
+      follower_fence_info->va = userq->follower->base.user_fence_va;
+      follower_fence_info->value = userq->follower->base.user_fence_seq_num;
+   }
+
    ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->base, userq_wait_data.num_fences, fence_info,
-                        NULL, request->number_of_ibs, request->ibs);
+                        follower_fence_info, request->number_of_ibs, request->ibs);
+
    struct drm_amdgpu_userq_signal userq_signal_data = {
       .queue_id = userq->base.userq_handle,
       .syncobj_handles = (uintptr_t)syncobj_signal_list,
@@ -2009,6 +2069,9 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
     * data, need to ensure that new packets added to user queue ring buffer are updated to.
     * memory. To ensure memory is updated, mfence is used.
     */
+   if (request->is_ganged_ibs)
+      *userq->follower->base.wptr_bo_map = userq->follower->base.next_wptr;
+
    uint64_t wptr_value = ac_userq_dw_to_native_unit(&userq->base, userq->base.next_wptr);
    *userq->base.wptr_bo_map = wptr_value;
    /* Ringing the doorbell will have gpu execute new packets that were added in user queue
@@ -2018,6 +2081,8 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
 #if DETECT_CC_GCC && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64)
    __asm__ __volatile__("mfence" : : : "memory");
 #endif
+   if (request->is_ganged_ibs)
+      userq->follower->base.doorbell_bo_map[userq->follower->base.doorbell_index] = userq->follower->base.next_wptr;
    userq->base.doorbell_bo_map[userq->base.doorbell_index] = wptr_value;
 
    r = ac_drm_userq_signal(ctx->ws->dev, &userq_signal_data);
@@ -2026,6 +2091,9 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
       result = VK_ERROR_DEVICE_LOST;
    }
 
+   if (ctx->ws->userq_log && request->is_ganged_ibs)
+      mesa_logi("amdgpu: uq_log: %s,%d:  submitted_job=%llx\n", userq->follower->name, userq->follower->queue_index,
+                (long long)*userq->follower->base.wptr_bo_map);
    if (ctx->ws->userq_log)
       mesa_logi("amdgpu: uq_log: %s,%d:  submitted_job=%llx\n", userq->name, userq->queue_index,
                 (long long)*userq->base.wptr_bo_map);

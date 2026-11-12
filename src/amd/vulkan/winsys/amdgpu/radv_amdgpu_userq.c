@@ -196,7 +196,7 @@ radv_amdgpu_userq_init(struct radeon_winsys *_ws, struct radv_amdgpu_userq *user
    }
 
    uint64_t ring_va = userq->gtt_bo->va;
-   unsigned priority = amdgpu_to_userq_priority(amdgpu_priority);
+   userq->base.priority = amdgpu_to_userq_priority(amdgpu_priority);
    struct radv_amdgpu_winsys_bo *doorbell_bo = radv_amdgpu_winsys_bo(userq->doorbell_bo);
 
    switch (userq->base.ip_type) {
@@ -214,11 +214,11 @@ radv_amdgpu_userq_init(struct radeon_winsys *_ws, struct radv_amdgpu_userq *user
 
    while (1) {
       r = ac_drm_create_userqueue(ws->dev, hw_ip_type, doorbell_bo->bo_handle, userq->base.doorbell_index, ring_va,
-                                  AC_USERQ_RING_SIZE, userq->wptr_bo->va, userq->base.rptr_va, mqd, priority,
-                                  &userq_handle);
-      if (r == -EACCES && priority == AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_HIGH) {
+                                  AC_USERQ_RING_SIZE, userq->wptr_bo->va, userq->base.rptr_va, mqd,
+                                  userq->base.priority, &userq_handle);
+      if (r == -EACCES && userq->base.priority == AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_HIGH) {
          /* Try again with a lower priority. */
-         priority = AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_NORMAL_HIGH;
+         userq->base.priority = AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_NORMAL_HIGH;
          continue;
       }
       break;

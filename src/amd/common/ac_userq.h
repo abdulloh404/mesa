@@ -87,6 +87,11 @@ struct ac_userq {
     */
    uint64_t f32_shadowing_ib_va;
    uint32_t f32_shadowing_ib_pm4_dw;
+
+   /* Priority variable is kept here so that when creating compute queue for gang submission
+    * priority saved here can be used.
+    */
+   unsigned priority;
 };
 
 /* SDMA wptr/doorbell value are byte-based, GFX/compute are dword-based;
