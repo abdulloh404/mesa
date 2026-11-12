@@ -352,6 +352,7 @@ panvk_MapMemory2KHR(VkDevice _device, const VkMemoryMapInfoKHR *pMemoryMapInfo,
 
    assert(!host_addr || addr == host_addr);
    mem->addr.host = addr;
+   mem->addr.map_end = offset + size;
    *ppData = (char *)addr + offset;
 
    return VK_SUCCESS;
@@ -393,9 +394,12 @@ sync_memory_ranges(struct panvk_device *device, uint32_t memoryRangeCount,
 
       VK_FROM_HANDLE(panvk_device_memory, memory, r->memory);
 
+      VkDeviceSize size = r->size == VK_WHOLE_SIZE ?
+                          memory->addr.map_end - r->offset :
+                          r->size;
       pan_kmod_queue_bo_map_sync(
          memory->bo, r->offset, (char *)memory->addr.host + r->offset,
-         vk_device_memory_range(&memory->vk, r->offset, r->size), type);
+         size, type);
    }
 
    return VK_SUCCESS;
