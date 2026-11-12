@@ -1508,6 +1508,9 @@ radv_image_create(VkDevice _device, const struct radv_image_create_info *create_
    if (image->vk.create_flags & VK_IMAGE_CREATE_2_SPARSE_BINDING_BIT_KHR) {
       enum radeon_bo_flag flags = RADEON_FLAG_VIRTUAL;
 
+      if (image->vk.create_flags & VK_IMAGE_CREATE_2_SPARSE_RESIDENCY_BIT_KHR)
+         flags |= RADEON_FLAG_SPARSE_RESIDENCY;
+
       if (image->vk.create_flags & VK_IMAGE_CREATE_2_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT) {
          flags |= RADEON_FLAG_REPLAYABLE;
 
