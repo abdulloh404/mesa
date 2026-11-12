@@ -48,6 +48,12 @@ struct radv_amdgpu_userq {
       struct radv_amdgpu_userq_sdma_data sdma_data;
    };
 
+   /* For gang submission the follower job has to be submittion in its own queue. Both
+    * the queues are tied together using AMDGPU_USERQ_OP_CREATE_GANG operation in Kernel.
+    * The follower's job has to be submitted first and then master's job.
+    */
+   struct radv_amdgpu_userq *follower;
+
    /* Used in userq job log thread to print debug data. */
    int queue_index;
    char name[8];
