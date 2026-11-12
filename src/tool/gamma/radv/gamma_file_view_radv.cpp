@@ -195,77 +195,79 @@ gamma_file_view_radv::load(FILE *file, const gamma_header *header)
       dispatch_views.push_back(dispatch_view);
    }
 
-   uint64_t data_size = ray_history_data_size - sizeof(radv_gamma_ray_history_header) -
-                        sizeof(radv_gamma_dispatch_info) * dispatch_count - sizeof(radv_ray_history_header);
+   if (dispatch_count) {
+      uint64_t data_size = ray_history_data_size - sizeof(radv_gamma_ray_history_header) -
+                           sizeof(radv_gamma_dispatch_info) * dispatch_count - sizeof(radv_ray_history_header);
 
-   uint64_t offset_count = 0;
-   for (uint32_t offset = 0; offset < data_size;) {
-      const radv_packed_token_header *header = (const radv_packed_token_header *)(history_data + offset);
-      uint64_t exec_mask = radv_ray_history_token_get_exec_mask(header);
-      if (header->token_type != radv_packed_token_trace_ray && header->token_type != radv_packed_token_iteration &&
-          header->token_type != radv_packed_token_accel_struct &&
-          header->token_type != radv_packed_token_trace_ray_hit_gamma &&
-          header->token_type != radv_packed_token_trace_ray_miss_gamma) {
-         offset += radv_ray_history_token_get_stride(header, exec_mask);
-         continue;
-      }
-
-      if (header->token_type == radv_packed_token_trace_ray) {
-         assert(!ray_history_parser.wave_id_map[header->wave_identifier]);
-         ray_history_parser.wave_id_map[header->wave_identifier] = header;
-      }
-
-      offset_count += util_bitcount64(exec_mask);
-
-      u_foreach_bit64 (invocation, exec_mask) {
-         uint32_t launch_index = radv_ray_history_token_get_launch_index(&ray_history_parser, header, invocation);
-         dispatch_views[header->dispatch_index]->invocations[launch_index].offset_count++;
-      }
-
-      offset += radv_ray_history_token_get_stride(header, exec_mask);
-   }
-
-   ray_history_offsets = (uint32_t *)malloc(offset_count * sizeof(uint32_t));
-   uint32_t *offsets = ray_history_offsets;
-
-   for (uint32_t offset = 0; offset < data_size;) {
-      const radv_packed_token_header *header = (const radv_packed_token_header *)(history_data + offset);
-      uint64_t exec_mask = radv_ray_history_token_get_exec_mask(header);
-      if (header->token_type != radv_packed_token_trace_ray && header->token_type != radv_packed_token_iteration &&
-          header->token_type != radv_packed_token_accel_struct &&
-          header->token_type != radv_packed_token_trace_ray_hit_gamma &&
-          header->token_type != radv_packed_token_trace_ray_miss_gamma) {
-         offset += radv_ray_history_token_get_stride(header, exec_mask);
-         continue;
-      }
-
-      u_foreach_bit64 (invocation, exec_mask) {
-         uint32_t launch_index = radv_ray_history_token_get_launch_index(&ray_history_parser, header, invocation);
-         gamma_invocation_data &invocation_data = dispatch_views[header->dispatch_index]->invocations[launch_index];
-
-         if (!invocation_data.offsets) {
-            invocation_data.offsets = offsets;
-            offsets += invocation_data.offset_count;
-            invocation_data.offset_count = 0;
+      uint64_t offset_count = 0;
+      for (uint32_t offset = 0; offset < data_size;) {
+         const radv_packed_token_header *header = (const radv_packed_token_header *)(history_data + offset);
+         uint64_t exec_mask = radv_ray_history_token_get_exec_mask(header);
+         if (header->token_type != radv_packed_token_trace_ray && header->token_type != radv_packed_token_iteration &&
+             header->token_type != radv_packed_token_accel_struct &&
+             header->token_type != radv_packed_token_trace_ray_hit_gamma &&
+             header->token_type != radv_packed_token_trace_ray_miss_gamma) {
+            offset += radv_ray_history_token_get_stride(header, exec_mask);
+            continue;
          }
 
-         invocation_data.offsets[invocation_data.offset_count++] = offset;
-
-         if (header->token_type == radv_packed_token_iteration) {
-            radv_packed_iteration_token token;
-            radv_ray_history_token_get_data(header, invocation, &token);
-
-            uint32_t node_type = token.node_id & 0xf;
-            if (node_type == radv_bvh_node_box32)
-               invocation_data.box_iteration_count++;
-            else if (node_type == radv_bvh_node_instance)
-               invocation_data.instance_iteration_count++;
-            else
-               invocation_data.primitive_iteration_count++;
+         if (header->token_type == radv_packed_token_trace_ray) {
+            assert(!ray_history_parser.wave_id_map[header->wave_identifier]);
+            ray_history_parser.wave_id_map[header->wave_identifier] = header;
          }
+
+         offset_count += util_bitcount64(exec_mask);
+
+         u_foreach_bit64 (invocation, exec_mask) {
+            uint32_t launch_index = radv_ray_history_token_get_launch_index(&ray_history_parser, header, invocation);
+            dispatch_views[header->dispatch_index]->invocations[launch_index].offset_count++;
+         }
+
+         offset += radv_ray_history_token_get_stride(header, exec_mask);
       }
 
-      offset += radv_ray_history_token_get_stride(header, exec_mask);
+      ray_history_offsets = (uint32_t *)malloc(offset_count * sizeof(uint32_t));
+      uint32_t *offsets = ray_history_offsets;
+
+      for (uint32_t offset = 0; offset < data_size;) {
+         const radv_packed_token_header *header = (const radv_packed_token_header *)(history_data + offset);
+         uint64_t exec_mask = radv_ray_history_token_get_exec_mask(header);
+         if (header->token_type != radv_packed_token_trace_ray && header->token_type != radv_packed_token_iteration &&
+             header->token_type != radv_packed_token_accel_struct &&
+             header->token_type != radv_packed_token_trace_ray_hit_gamma &&
+             header->token_type != radv_packed_token_trace_ray_miss_gamma) {
+            offset += radv_ray_history_token_get_stride(header, exec_mask);
+            continue;
+         }
+
+         u_foreach_bit64 (invocation, exec_mask) {
+            uint32_t launch_index = radv_ray_history_token_get_launch_index(&ray_history_parser, header, invocation);
+            gamma_invocation_data &invocation_data = dispatch_views[header->dispatch_index]->invocations[launch_index];
+
+            if (!invocation_data.offsets) {
+               invocation_data.offsets = offsets;
+               offsets += invocation_data.offset_count;
+               invocation_data.offset_count = 0;
+            }
+
+            invocation_data.offsets[invocation_data.offset_count++] = offset;
+
+            if (header->token_type == radv_packed_token_iteration) {
+               radv_packed_iteration_token token;
+               radv_ray_history_token_get_data(header, invocation, &token);
+
+               uint32_t node_type = token.node_id & 0xf;
+               if (node_type == radv_bvh_node_box32)
+                  invocation_data.box_iteration_count++;
+               else if (node_type == radv_bvh_node_instance)
+                  invocation_data.instance_iteration_count++;
+               else
+                  invocation_data.primitive_iteration_count++;
+            }
+         }
+
+         offset += radv_ray_history_token_get_stride(header, exec_mask);
+      }
    }
 
    for (uint32_t i = 0; i < dispatch_count; i++) {
@@ -309,7 +311,8 @@ gamma_file_view_radv::load_driver_specific(FILE *file, const gamma_chunk_header 
    history_data += sizeof(radv_ray_history_header);
    dispatch_count = gamma_history_header->dispatch_count;
 
-   radv_ray_history_parser_init(&ray_history_parser, history_header);
+   if (dispatch_count)
+      radv_ray_history_parser_init(&ray_history_parser, history_header);
 }
 
 void
