@@ -665,11 +665,6 @@ def parse_args() -> argparse.Namespace:
         help="Exit after printing target jobs and dependencies",
     )
     flowctrl_group.add_argument(
-        "--force-manual", action="store_true",
-        help="Deprecated argument; manual jobs are always force-enabled"
-    )
-
-    flowctrl_group.add_argument(
         "--no-job-log",
         action="store_true",
         help="When there is only one target job, inhibit the job trace output in the console.",
