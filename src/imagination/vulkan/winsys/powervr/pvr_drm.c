@@ -178,7 +178,9 @@ static VkResult pvr_drm_get_fw_info(struct pvr_drm_winsys *drm_ws,
                          VK_ERROR_INITIALIZATION_FAILED);
       if (result != VK_SUCCESS)
          return result;
-   }
+   } else if (getenv("PVR_USE_META"))
+      /* PVR_USE_META pretty much requires gs_rta, so assume fw 1.1 */
+      query_fw_info.minor_version = 1;
 
    assert(PVR_FW_VERSION_VALID(query_fw_info.major_version,
                                query_fw_info.minor_version));
