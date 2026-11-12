@@ -511,7 +511,19 @@ radv_amdgpu_winsys_virtual_bo_create(struct radeon_winsys *_ws, uint64_t size, u
 
    assert(!replay_address || (flags & RADEON_FLAG_REPLAYABLE));
 
-   if (flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE))
+   /* Prefer using the VA from the HIGH virtual address space when:
+    * - Emulated sparse residency for SMEM:
+    *   use HIGH VA by default, use LOW VA for SMEM (ie. UBO loads)
+    * - Emulated sparse residency for images:
+    *   use HIGH VA by default, use LOW VA when rendering to the image
+    * - Sparse residency on GFX6-8 (not emulated):
+    *   use HIGH VA always in order to allow a narrower PRT aperture
+    */
+   const bool prefer_hi_va =
+      (flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) ||
+      (ws->info.gfx_level <= GFX8 && (flags & RADEON_FLAG_SPARSE_RESIDENCY));
+
+   if (prefer_hi_va)
       replay_address &= ~(1ull << ws->info.address_prt_wa_control_bit);
 
    const uint64_t va_flags = AMDGPU_VA_RANGE_HIGH | (flags & RADEON_FLAG_32BIT ? AMDGPU_VA_RANGE_32_BIT : 0) |
@@ -531,22 +543,21 @@ radv_amdgpu_winsys_virtual_bo_create(struct radeon_winsys *_ws, uint64_t size, u
    bo->base.is_virtual = true;
    bo->flags = flags;
 
+   if (prefer_hi_va)
+      bo->base.va |= 1ull << ws->info.address_prt_wa_control_bit;
+
    if (flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY) {
       result = radv_amdgpu_init_null_prt_bo(ws);
       if (result != VK_SUCCESS) {
          fprintf(stderr, "radv/amdgpu: Failed to allocate the BO for the NULL PRT workaround.\n");
          goto error_ranges_alloc;
       }
-
-      bo->base.va |= 1ull << ws->info.address_prt_wa_control_bit;
    } else if (flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE) {
       result = radv_amdgpu_init_null_prt_wr_bo(ws);
       if (result != VK_SUCCESS) {
          fprintf(stderr, "radv/amdgpu: Failed to allocate the write BO for the NULL PRT workaround.\n");
          goto error_ranges_alloc;
       }
-
-      bo->base.va |= 1ull << ws->info.address_prt_wa_control_bit;
    }
 
    /* Reserve a PRT VA region. */
