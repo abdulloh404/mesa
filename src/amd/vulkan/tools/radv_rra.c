@@ -1288,15 +1288,16 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
    struct gamma_header header = {
       .version = 0,
       .driver = gamma_driver_radv,
-      .chunk_count = struct_count + !!dispatch_count + 1,
    };
-   fwrite(&header, sizeof(header), 1, file);
+   long header_position = ftell(file);
+   fseek(file, sizeof(header), SEEK_CUR);
 
    struct gamma_chunk_header trace_info_chunk_header = {
       .type = RADV_GAMMA_CHUNK_TYPE(trace_info),
       .size = sizeof(struct radv_gamma_trace_info),
    };
    fwrite(&trace_info_chunk_header, sizeof(trace_info_chunk_header), 1, file);
+   header.chunk_count++;
 
    struct radv_gamma_trace_info trace_info = {
       .bvh8 = radv_use_bvh8(pdev),
@@ -1309,6 +1310,7 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
       if (!mapped_data)
          continue;
 
+      header.chunk_count++;
       gamma_dump_acceleration_structure(pdev, (void *)hash_entries[i]->key, data, mapped_data,
                                         device->rra_trace.accel_struct_vas, used_blas, device->rra_trace.validate_as,
                                         file);
@@ -1340,6 +1342,7 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
                  dispatch_count * sizeof(struct radv_gamma_dispatch_info) + history_size,
       };
       fwrite(&history_chunk_header, sizeof(history_chunk_header), 1, file);
+      header.chunk_count++;
 
       struct radv_gamma_ray_history_header gamma_history_header = {
          .dispatch_count = dispatch_count,
@@ -1367,6 +1370,9 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
       history_header->offset = 1;
       history_header->wave_id = 0;
    }
+
+   fseek(file, header_position, SEEK_SET);
+   fwrite(&header, sizeof(header), 1, file);
 
    result = VK_SUCCESS;
 cleanup:
