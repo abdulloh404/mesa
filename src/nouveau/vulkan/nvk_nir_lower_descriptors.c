@@ -759,10 +759,10 @@ load_descriptor(nir_builder *b, unsigned num_components, unsigned bit_size,
                            .align_offset = desc_align_offset);
       } else {
          nir_def *set_addr = load_descriptor_set_addr(b, set, ctx);
-         return nir_load_global_constant_offset(b, num_components, bit_size,
-                                                set_addr, desc_ubo_offset,
-                                                .align_mul = desc_align_mul,
-                                                .align_offset = desc_align_offset);
+         set_addr = nir_iadd(b, set_addr, nir_u2u64(b, desc_ubo_offset));
+         return nir_ldc_global_nv(b, num_components, bit_size, set_addr, nir_imm_bool(b, false),
+                                  .align_mul = desc_align_mul,
+                                  .align_offset = desc_align_offset);
       }
    }
    }
@@ -1501,17 +1501,17 @@ lower_load_ssbo_descriptor(nir_builder *b, nir_intrinsic_instr *intrin,
    }
    nir_push_else(b, NULL);
    {
+      nir_def *pred;
+      base = nir_iadd(b, base, nir_u2u64(b, offset));
       if (size != NULL) {
-         desc_global = nir_load_global_constant_bounded(b, 4, 32, base,
-                                                        offset, size,
-                                                        .align_mul = 16,
-                                                        .align_offset = 0);
+         /* TODO: use UCLEA */
+         pred = nir_uge(b, offset, nir_isub_sat(b, size, nir_imm_int(b, 3)));
       } else {
-         desc_global = nir_load_global_constant_offset(b, 4, 32, base,
-                                                       offset,
-                                                       .align_mul = 16,
-                                                       .align_offset = 0);
+         pred = nir_imm_bool(b, false);
       }
+      desc_global = nir_ldc_global_nv(b, 4, 32, base, pred,
+                                      .align_mul = 16,
+                                      .align_offset = 0);
    }
    nir_pop_if(b, NULL);
    nir_def *desc = nir_if_phi(b, desc_root, desc_global);

@@ -1065,7 +1065,8 @@ nak_mem_vectorize_cb(unsigned align_mul, unsigned align_offset,
 
    unsigned max_bytes = 128u / 8u;
    if (low->intrinsic == nir_intrinsic_ldc_nv ||
-       low->intrinsic == nir_intrinsic_ldcx_nv)
+       low->intrinsic == nir_intrinsic_ldcx_nv ||
+       low->intrinsic == nir_intrinsic_ldc_global_nv)
       max_bytes = 64u / 8u;
 
    unsigned byte_load = num_components * (bit_size / 8);
@@ -1094,7 +1095,8 @@ nak_mem_access_size_align(nir_intrinsic_op intrin,
    unsigned chunk_bytes = MIN3(bytes_pow2, align, 16);
    assert(util_is_power_of_two_nonzero(chunk_bytes));
    if (intrin == nir_intrinsic_ldc_nv ||
-       intrin == nir_intrinsic_ldcx_nv)
+       intrin == nir_intrinsic_ldcx_nv ||
+       intrin == nir_intrinsic_ldc_global_nv)
       chunk_bytes = MIN2(chunk_bytes, 8);
 
    if ((intrin == nir_intrinsic_ldc_nv ||
@@ -1450,6 +1452,50 @@ nak_nir_opt_uniform_address(nir_shader *nir)
    );
 }
 
+static bool
+nak_nir_lower_non_uniform_impl(struct nir_builder *b,
+                               nir_intrinsic_instr *intr, void *data)
+{
+   switch (intr->intrinsic) {
+   case nir_intrinsic_ldc_global_nv: {
+      assert(nir_intrinsic_base(intr) == 0);
+
+      nir_def *addr = intr->src[0].ssa;
+      nir_def *pred = intr->src[1].ssa;
+
+      if (!nir_def_is_divergent_at_use_block(addr, intr->instr.block) &&
+          !pred->divergent && !nak_block_is_divergent(intr->instr.block))
+         return false;
+
+      b->cursor = nir_before_instr(&intr->instr);
+      nir_def *uaddr = nir_imm_zero(b, 1, addr->bit_size);
+      pred = nir_inot(b, pred);
+      nir_def *res = nir_load_global_nv(b, intr->def.num_components,
+                                        intr->def.bit_size, addr, uaddr, pred,
+                                        .access = ACCESS_CAN_REORDER,
+                                        .align_mul = nir_intrinsic_align_mul(intr),
+                                        .align_offset = nir_intrinsic_align_offset(intr));
+      nir_def_replace(&intr->def, res);
+      return true;
+   }
+   default:
+      return false;
+   }
+}
+
+static bool
+nak_nir_lower_non_uniform(nir_shader *nir)
+{
+   if (nak_debug_no_ugpr())
+      return false;
+   nir_divergence_analysis(nir);
+   return nir_shader_intrinsics_pass(
+      nir,
+      nak_nir_lower_non_uniform_impl,
+      nir_metadata_control_flow,
+      NULL
+   );
+}
 
 static bool
 nak_nir_opt_offset_shift_nv_impl(struct nir_builder *b,
@@ -1798,6 +1844,9 @@ nak_postprocess_nir(nir_shader *nir,
       .max_offset_cb = nak_nir_max_imm_offset,
       .cb_data = nak,
    };
+   if (nak->sm >= 73) {
+      OPT(nir, nak_nir_lower_non_uniform);
+   }
    OPT(nir, nir_opt_offsets, &nak_offset_options);
    if (nak->sm >= 73) {
       OPT(nir, nak_nir_opt_uniform_address);
