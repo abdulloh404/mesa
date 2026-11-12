@@ -240,13 +240,26 @@ typedef enum {
     */
    nir_io_non_interpolated_as_uint = BITFIELD_BIT(14),
 
-   /* Options affecting the GLSL compiler or Gallium are below. */
-
    /**
     * Lower load_deref/store_deref to load_input/store_output/etc. intrinsics.
-    * This is only affects GLSL compilation and Gallium.
+    * This only affects GLSL compilation and Gallium.
     */
    nir_io_has_intrinsics = BITFIELD_BIT(15),
+
+   /**
+    * Prefer keeping 32-bit fragment inputs used together in the same vec4.
+    * This requires a nonzero max_fs_inputs in nir_opt_varyings.
+    * Use scalar packing if any inputs are 16-bit.
+    * Color inputs are packed separately.
+    */
+   nir_io_compaction_preserves_fs_input_vectors = BITFIELD_BIT(16),
+
+   /**
+    * With vector input compaction, prefer texture coordinates at component 0,
+    * a 2D shadow comparator at component 2, and bias, LOD or projector at
+    * component 3, for hardware without texture source swizzles.
+    */
+   nir_io_compaction_aligns_texture_sources = BITFIELD_BIT(17),
 } nir_io_options;
 
 typedef enum {

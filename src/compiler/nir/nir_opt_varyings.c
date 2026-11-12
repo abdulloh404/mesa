@@ -429,6 +429,12 @@
  *      the same vec4. This allows reducing memory for outputs by ignoring
  *      the trailing outputs that the next shader stage doesn't read.
  *
+ *    Drivers can optionally keep 32-bit FS inputs used together by ALU or
+ *    texture instructions in the same vec4. Larger vectors are assigned first,
+ *    with texture sources breaking ties. If keeping a group together at its
+ *    preferred alignment would exceed the fragment input limit, pack its
+ *    components individually so they can fill the remaining holes.
+ *
  *    In the end, we should end up with these groups for FS:
  *    * 32-bit interpolated (always FP32) on separate vec4s
  *    * 16-bit interpolated (always FP16) on separate vec4s
@@ -519,6 +525,7 @@
  */
 
 #include "util/hash_table.h"
+#include "util/u_dynarray.h"
 #include "util/u_math.h"
 #include "util/u_memory.h"
 #include "nir.h"
@@ -705,6 +712,7 @@ struct scalar_slot {
 struct linkage_info {
    struct scalar_slot slot[NUM_SCALAR_SLOTS];
 
+   struct util_dynarray fs_input_groups;
    unsigned max_fs_inputs;
 
    bool spirv;
@@ -5132,6 +5140,264 @@ relocate_slot(struct linkage_info *linkage, struct scalar_slot *slot,
    }
 }
 
+struct fs_input_group {
+   /* Scalar linkage slots, indexed by their preferred vector components. */
+   uint16_t slot[4];
+   uint8_t mask; /* Occupied components, e.g. xyw for a projected 2D texture. */
+
+   /* Component alignment: 2 for vec2, 4 for vec3/vec4 or fixed texture sources. */
+   uint8_t alignment;
+   bool texture;
+};
+
+static bool
+add_fs_input_group_component(struct fs_input_group *group, unsigned component,
+                             nir_scalar scalar)
+{
+   /* Bail out if multiple components want the same slot, like projected
+    * lookup with a bias.
+    */
+   if (group->mask & BITFIELD_BIT(component))
+      return false;
+
+   scalar = nir_scalar_chase_movs(scalar);
+   if (nir_def_instr(scalar.def)->type != nir_instr_type_intrinsic)
+      return false;
+
+   nir_intrinsic_instr *intr = nir_def_as_intrinsic(scalar.def);
+   if (intr->intrinsic != nir_intrinsic_load_input &&
+       intr->intrinsic != nir_intrinsic_load_interpolated_input)
+      return false;
+
+   if (!nir_src_is_const(*nir_get_io_offset_src(intr)))
+      return false;
+
+   unsigned slot = intr_get_scalar_16bit_slot(intr);
+
+   /* Get rid of the duplicates within the group from identical swizzles. */
+   u_foreach_bit(c, group->mask) {
+      if (group->slot[c] == slot)
+         return false;
+   }
+
+   group->slot[component] = slot;
+   group->mask |= BITFIELD_BIT(component);
+
+   return true;
+}
+
+static void
+add_fs_input_group(struct linkage_info *linkage, struct fs_input_group group)
+{
+   if (!group.mask)
+      return;
+
+   if (!group.alignment) {
+      /* Leave any 1-component groups for the scalar packing. */
+      if (util_bitcount(group.mask) < 2)
+         return;
+
+      /* vec4/vec3 always start at x, vec2 can start at x or z. */
+      group.alignment = util_next_power_of_two(util_last_bit(group.mask));
+   }
+
+   util_dynarray_append(&linkage->fs_input_groups, group);
+}
+
+static int
+compare_fs_input_groups(const void *a, const void *b)
+{
+   const struct fs_input_group *ga = a, *gb = b;
+   int num_comps_a = util_bitcount(ga->mask);
+   int num_comps_b = util_bitcount(gb->mask);
+
+   /* Place larger groups first, preferring texture sources on a tie. */
+   if (num_comps_a != num_comps_b)
+      return num_comps_b - num_comps_a;
+
+   if (ga->texture != gb->texture)
+      return gb->texture - ga->texture;
+
+   /* Use the original slots as a deterministic tie-breaker. */
+   for (unsigned i = 0; i < 4; i++) {
+      if (ga->slot[i] != gb->slot[i])
+         return (int)ga->slot[i] - (int)gb->slot[i];
+   }
+
+   return 0;
+}
+
+static void
+gather_fs_input_groups(struct linkage_info *linkage)
+{
+   nir_shader *shader = linkage->consumer_builder.shader;
+
+   assert(linkage->max_fs_inputs);
+
+   util_dynarray_init(&linkage->fs_input_groups,
+                      ralloc_parent_of_linear_context(linkage->linear_mem_ctx));
+
+   /* Look for alu and tex instruction which are using multiple scalarized inputs
+    * together and use this to find better input grouping.
+    */
+   nir_foreach_block(block, linkage->consumer_builder.impl) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_intrinsic) {
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+
+            /* Use scalar packing for the whole shader if any input is 16-bit. */
+            if (nir_is_input_load(intr) && intr->def.bit_size != 32) {
+               util_dynarray_clear(&linkage->fs_input_groups);
+               return;
+            }
+         } else if (instr->type == nir_instr_type_tex) {
+            nir_tex_instr *tex = nir_instr_as_tex(instr);
+            int coord = nir_tex_instr_src_index(tex, nir_tex_src_coord);
+
+            if (coord < 0)
+               continue;
+
+            struct fs_input_group group = {
+               .slot = { UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX },
+               .texture = true,
+            };
+
+            for (unsigned i = 0; i < tex->coord_components; i++) {
+               nir_scalar scalar = nir_get_scalar(tex->src[coord].src.ssa, i);
+               add_fs_input_group_component(&group, i, scalar);
+            }
+
+            /* This is for HW that either cannot swizzle tex srcs at all or
+             * needs them aligned.
+             */
+            if (shader->options->io_options &
+                nir_io_compaction_aligns_texture_sources) {
+               /* Start coordinates at x. Put other direct inputs in the channels
+                * used by texture instructions without source swizzles.
+                */
+               group.alignment = 4;
+
+               for (unsigned i = 0; i < tex->num_srcs; i++) {
+                  unsigned comp;
+
+                  switch (tex->src[i].src_type) {
+                  case nir_tex_src_comparator:
+                     comp = 2;
+                     break;
+                  case nir_tex_src_bias:
+                  case nir_tex_src_lod:
+                  case nir_tex_src_projector:
+                     comp = 3;
+                     break;
+                  default:
+                     continue;
+                  }
+
+                  add_fs_input_group_component(&group, comp,
+                                               nir_get_scalar(tex->src[i].src.ssa, 0));
+               }
+            }
+
+            add_fs_input_group(linkage, group);
+         } else if (instr->type == nir_instr_type_alu) {
+            nir_alu_instr *alu = nir_instr_as_alu(instr);
+            unsigned num_srcs = nir_op_infos[alu->op].num_inputs;
+
+            for (unsigned i = 0; i < num_srcs; i++) {
+               nir_alu_src *src = &alu->src[i];
+               unsigned components = nir_ssa_alu_instr_src_components(alu, i);
+
+               if (components < 2 || components > 4)
+                  continue;
+
+               struct fs_input_group group = {
+                  .slot = { UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX },
+               };
+
+               /* ALU sources can swizzle. Pack distinct inputs consecutively
+                * even if some operand channels come from other instructions.
+                */
+               unsigned count = 0;
+               for (unsigned c = 0; c < components; c++) {
+                  nir_scalar scalar = nir_get_scalar(src->src.ssa, src->swizzle[c]);
+                  if (add_fs_input_group_component(&group, count, scalar))
+                     count++;
+               }
+
+               add_fs_input_group(linkage, group);
+            }
+         }
+      }
+   }
+
+   if (linkage->fs_input_groups.size) {
+      qsort(linkage->fs_input_groups.data,
+            util_dynarray_num_elements(&linkage->fs_input_groups, struct fs_input_group),
+            sizeof(struct fs_input_group), compare_fs_input_groups);
+   }
+}
+
+static void
+fs_assign_input_groups(struct linkage_info *linkage, BITSET_WORD *assigned_mask,
+                       uint8_t *assigned_fs_vec4_type, BITSET_WORD *input_mask,
+                       enum fs_vec4_type fs_vec4_type,
+                       nir_opt_varyings_progress *progress)
+{
+   if (!linkage->fs_input_groups.size)
+      return;
+
+   unsigned max_slot = VARYING_SLOT_VAR0 + MIN2(linkage->max_fs_inputs, MAX_VARYING);
+
+   util_dynarray_foreach(&linkage->fs_input_groups, struct fs_input_group, group) {
+      /* Duplicates are handled here, if input belongs in multiple groups, its only
+       * assigned to the first one and the remaining inputs are handled as scalars.
+       * Colors are also packed via the scalar path.
+       */
+      bool eligible = true;
+      u_foreach_bit(c, group->mask) {
+         eligible &= BITSET_TEST(input_mask, group->slot[c]) &&
+                     !is_interpolated_color(linkage, group->slot[c]);
+      }
+
+      if (!eligible)
+         continue;
+
+      /* Iterate over the available varying slots and leave the inputs for scalar
+       * packing if no aligned location fits.
+       */
+      for (unsigned slot_index = VARYING_SLOT_VAR0 * 8; slot_index < max_slot * 8;
+           slot_index += group->alignment * 2) {
+         enum fs_vec4_type type = assigned_fs_vec4_type[vec4_slot(slot_index)];
+
+         /* Check that the slot is compatible. */
+         if (type != FS_VEC4_TYPE_NONE && type != fs_vec4_type)
+            continue;
+
+         /* Check if the group fits into the slot. */
+         bool fits = true;
+         u_foreach_bit(c, group->mask)
+            fits &= !BITSET_TEST(assigned_mask, slot_index + c * 2);
+
+         if (!fits)
+            continue;
+
+         /* Relocate the group to this slot. */
+         u_foreach_bit(c, group->mask) {
+            unsigned old_slot = group->slot[c];
+            unsigned new_slot = slot_index + c * 2;
+
+            relocate_slot(linkage, &linkage->slot[old_slot], old_slot, new_slot,
+                          fs_vec4_type, false, progress);
+            BITSET_SET_RANGE_INSIDE_WORD(assigned_mask, new_slot, new_slot + 1);
+            BITSET_CLEAR(input_mask, old_slot);
+         }
+
+         assigned_fs_vec4_type[vec4_slot(slot_index)] = fs_vec4_type;
+         break;
+      }
+   }
+}
+
 /**
  * A helper function for compact_varyings(). Assign new slot indices for
  * existing slots of a certain vec4 type (FLAT, FP16, or FP32). Skip already-
@@ -5168,6 +5434,11 @@ fs_assign_slots(struct linkage_info *linkage,
    } else {
       slot_index = VARYING_SLOT_VAR0 * 8; /* starting slot */
       max_slot = VARYING_SLOT_MAX;
+   }
+
+   if (!assign_colors && !convergent && fs_vec4_type != FS_VEC4_TYPE_NONE) {
+      fs_assign_input_groups(linkage, assigned_mask, assigned_fs_vec4_type,
+                             input_mask, fs_vec4_type, progress);
    }
 
    /* Assign new slot indices for scalar slots. */
@@ -5551,6 +5822,13 @@ compact_varyings(struct linkage_info *linkage,
 {
    unsigned slot_size_16bit = linkage->can_compact_to_higher_16 ? 1 : 2;
    if (linkage->consumer_stage == MESA_SHADER_FRAGMENT) {
+      /* Code motion can change which inputs the FS reads together. Gather
+       * the groups now, before relocation changes the IO semantics.
+       */
+      if (linkage->consumer_builder.shader->options->io_options &
+          nir_io_compaction_preserves_fs_input_vectors)
+         gather_fs_input_groups(linkage);
+
       /* These arrays are used to track which scalar slots we've already
        * assigned. We can fill unused components of indirectly-indexed slots,
        * but only if the vec4 slot type (FLAT, FP16, or FP32) is the same.
@@ -6067,6 +6345,9 @@ print_shader_linkage(nir_shader *producer, nir_shader *consumer)
 /**
  * Run lots of optimizations on varyings. See the description at the beginning
  * of this file.
+ *
+ * max_fs_inputs is the limit on generic vec4 inputs. It must be nonzero when
+ * nir_io_compaction_preserves_fs_input_vectors is set for the fragment shader.
  */
 nir_opt_varyings_progress
 nir_opt_varyings(nir_shader *producer, nir_shader *consumer, bool spirv,
