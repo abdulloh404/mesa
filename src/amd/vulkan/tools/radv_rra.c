@@ -1184,7 +1184,9 @@ gamma_dump_acceleration_structure(const struct radv_physical_device *pdev,
 {
    struct radv_accel_struct_header *radv_header = (struct radv_accel_struct_header *)data;
 
-   const char *name = vk_object_base_name(&accel_struct->base);
+   const char *name = "unknown acceleration structure";
+   if (!accel_struct_data->is_dead)
+      name = vk_object_base_name(&accel_struct->base);
 
    uint64_t bvh_size = radv_header->compacted_size - radv_header->bvh_offset;
    uint64_t geometry_info_size =
@@ -1197,7 +1199,7 @@ gamma_dump_acceleration_structure(const struct radv_physical_device *pdev,
    fwrite(&chunk_header, sizeof(chunk_header), 1, output);
 
    struct gamma_acceleration_structure_header header = {
-      .address = vk_acceleration_structure_get_va(accel_struct),
+      .address = accel_struct_data->va,
       .allocated_size = accel_struct_data->size,
       .compacted_size = radv_header->compacted_size,
       .type = radv_header->type,
