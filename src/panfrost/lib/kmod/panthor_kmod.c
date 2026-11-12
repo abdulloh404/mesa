@@ -233,6 +233,112 @@ panthor_dev_query_props(struct panthor_kmod_dev *panthor_dev)
    props->supports_madvise = false;
 }
 
+static int
+panthor_kmod_dev_info_query(struct panthor_kmod_dev *panthor_dev,
+                            const struct pan_kmod_driver *drv_info)
+{
+   int fd = panthor_dev->base.fd;
+   /* Cache GPU and CSIF information. */
+   struct drm_panthor_dev_query query = {
+      .type = DRM_PANTHOR_DEV_QUERY_GPU_INFO,
+      .size = sizeof(panthor_dev->props.gpu),
+      .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.gpu,
+   };
+
+   int ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+   if (ret) {
+      mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+      return -1;
+   }
+
+   query = (struct drm_panthor_dev_query){
+      .type = DRM_PANTHOR_DEV_QUERY_CSIF_INFO,
+      .size = sizeof(panthor_dev->props.csif),
+      .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.csif,
+   };
+
+   ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+   if (ret) {
+      mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+      return -1;
+   }
+
+   if (pan_kmod_driver_version_at_least(drv_info, 1, 9)) {
+      query = (struct drm_panthor_dev_query){
+         .type = DRM_PANTHOR_DEV_QUERY_MMU_INFO,
+         .size = sizeof(panthor_dev->props.mmu),
+         .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.mmu,
+      };
+
+      ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+      if (ret) {
+         mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+         return -1;
+      }
+   } else {
+      panthor_dev->props.mmu.page_size_bitmap = PAN_PGSIZE_4K | PAN_PGSIZE_2M;
+   }
+
+   if (pan_kmod_driver_version_at_least(drv_info, 1, 1)) {
+      query = (struct drm_panthor_dev_query){
+         .type = DRM_PANTHOR_DEV_QUERY_TIMESTAMP_INFO,
+         .size = sizeof(panthor_dev->props.timestamp),
+         .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.timestamp,
+      };
+
+      ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+      if (ret) {
+         mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+         return -1;
+      }
+   }
+
+   if (pan_kmod_driver_version_at_least(drv_info, 1, 2)) {
+      query = (struct drm_panthor_dev_query){
+         .type = DRM_PANTHOR_DEV_QUERY_GROUP_PRIORITIES_INFO,
+         .size = sizeof(panthor_dev->props.group_priorities),
+         .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.group_priorities,
+      };
+
+      ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+      if (ret) {
+         mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+         return -1;
+      }
+   } else {
+      /* If the query isn't available, Panthor always allow LOW and MEDIUM
+       * priority */
+      panthor_dev->props.group_priorities.allowed_mask |=
+         BITFIELD_BIT(PANTHOR_GROUP_PRIORITY_MEDIUM);
+      panthor_dev->props.group_priorities.allowed_mask |=
+         BITFIELD_BIT(PANTHOR_GROUP_PRIORITY_LOW);
+   }
+
+   return 0;
+}
+
+static int
+panthor_kmod_dev_set_user_mmio_offset(struct panthor_kmod_dev *panthor_dev,
+                                      const struct pan_kmod_driver *drv_info)
+{
+   /* Map the LATEST_FLUSH_ID register at device creation time. */
+   if (pan_kmod_driver_version_at_least(drv_info, 1, 5)) {
+      struct drm_panthor_set_user_mmio_offset user_mmio_offset = {
+         .offset = DRM_PANTHOR_USER_MMIO_OFFSET,
+      };
+
+      int ret = pan_kmod_ioctl(panthor_dev->base.fd,
+                               DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET,
+                               &user_mmio_offset);
+      if (ret) {
+         mesa_loge("DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET, failed (err=%d)", errno);
+         return -1;
+      }
+   }
+
+   return 0;
+}
+
 static struct pan_kmod_dev *
 panthor_kmod_dev_create(int fd, uint32_t flags,
                         const struct pan_kmod_allocator *allocator)
@@ -249,73 +355,14 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
       return NULL;
    }
 
-   /* Cache GPU and CSIF information. */
-   struct drm_panthor_dev_query query = {
-      .type = DRM_PANTHOR_DEV_QUERY_GPU_INFO,
-      .size = sizeof(panthor_dev->props.gpu),
-      .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.gpu,
-   };
+   // Idealy FD should be set only by pan_kmod_dev_init, but we need it now.
+   panthor_dev->base.fd = fd;
 
-   int ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
-   if (ret) {
-      mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+   if (panthor_kmod_dev_info_query(panthor_dev, &drv_info))
       goto err_free_dev;
-   }
 
-   query = (struct drm_panthor_dev_query){
-      .type = DRM_PANTHOR_DEV_QUERY_CSIF_INFO,
-      .size = sizeof(panthor_dev->props.csif),
-      .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.csif,
-   };
-
-   ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
-   if (ret) {
-      mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+   if (panthor_kmod_dev_set_user_mmio_offset(panthor_dev, &drv_info))
       goto err_free_dev;
-   }
-
-   if (pan_kmod_driver_version_at_least(&drv_info, 1, 9)) {
-      query = (struct drm_panthor_dev_query){
-         .type = DRM_PANTHOR_DEV_QUERY_MMU_INFO,
-         .size = sizeof(panthor_dev->props.mmu),
-         .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.mmu,
-      };
-
-      ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
-      if (ret) {
-         mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
-         goto err_free_dev;
-      }
-   } else {
-      panthor_dev->props.mmu.page_size_bitmap = PAN_PGSIZE_4K | PAN_PGSIZE_2M;
-   }
-
-   if (pan_kmod_driver_version_at_least(&drv_info, 1, 1)) {
-      query = (struct drm_panthor_dev_query){
-         .type = DRM_PANTHOR_DEV_QUERY_TIMESTAMP_INFO,
-         .size = sizeof(panthor_dev->props.timestamp),
-         .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.timestamp,
-      };
-
-      ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
-      if (ret) {
-         mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
-         goto err_free_dev;
-      }
-   }
-
-   /* Map the LATEST_FLUSH_ID register at device creation time. */
-   if (pan_kmod_driver_version_at_least(&drv_info, 1, 5)) {
-      struct drm_panthor_set_user_mmio_offset user_mmio_offset = {
-         .offset = DRM_PANTHOR_USER_MMIO_OFFSET,
-      };
-
-      ret = drmIoctl(fd, DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET, &user_mmio_offset);
-      if (ret) {
-         mesa_loge("DRM_IOCTL_PANTHOR_SET_USER_MMIO_OFFSET, failed (err=%d)", errno);
-         goto err_free_dev;
-      }
-   }
 
    panthor_dev->flush_id = os_mmap(0, getpagesize(), PROT_READ, MAP_SHARED, fd,
                                    DRM_PANTHOR_USER_FLUSH_ID_MMIO_OFFSET);
@@ -324,31 +371,8 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
       goto err_free_dev;
    }
 
-   if (pan_kmod_driver_version_at_least(&drv_info, 1, 2)) {
-      query = (struct drm_panthor_dev_query){
-         .type = DRM_PANTHOR_DEV_QUERY_GROUP_PRIORITIES_INFO,
-         .size = sizeof(panthor_dev->props.group_priorities),
-         .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.group_priorities,
-      };
-
-      ret = pan_kmod_ioctl(fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
-      if (ret) {
-         mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
-         goto err_free_dev;
-      }
-   } else {
-      /* If the query isn't available, Panthor always allow LOW and MEDIUM
-       * priority */
-      panthor_dev->props.group_priorities.allowed_mask |=
-         BITFIELD_BIT(PANTHOR_GROUP_PRIORITY_MEDIUM);
-      panthor_dev->props.group_priorities.allowed_mask |=
-         BITFIELD_BIT(PANTHOR_GROUP_PRIORITY_LOW);
-   }
-
-   assert(!ret);
-
-   ret = pan_kmod_dev_init(&panthor_dev->base, fd, flags, &drv_info, allocator,
-                           &panthor_kmod_ops, util_sync_provider_drm(fd));
+   int ret = pan_kmod_dev_init(&panthor_dev->base, fd, flags, &drv_info, allocator,
+                               &panthor_kmod_ops, util_sync_provider_drm(fd));
    if (ret)
       goto err_free_dev;
 
