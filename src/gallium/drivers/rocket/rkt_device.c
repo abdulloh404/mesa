@@ -5,6 +5,7 @@
 
 #include "rkt_device.h"
 #include "rkt_ml.h"
+#include "rkt_public.h"
 
 #include "drm-uapi/rocket_accel.h"
 
@@ -224,6 +225,14 @@ rkt_get_ml_device(struct pipe_screen *pscreen)
    return &rkt_screen(pscreen)->ml_device.base;
 }
 
+static void
+set_device_callbacks(struct rkt_ml_device *device)
+{
+   device->base.ml_operation_supported = rkt_ml_operation_supported;
+   device->base.ml_subgraph_create = rkt_ml_subgraph_create;
+   device->base.ml_subgraph_destroy = rkt_ml_subgraph_destroy;
+}
+
 struct pipe_screen *
 rkt_screen_create(int fd,
                   const struct pipe_screen_config *config,
@@ -248,10 +257,35 @@ rkt_screen_create(int fd,
    screen->resource_create = rkt_resource_create;
    screen->resource_destroy = rkt_resource_destroy;
 
-   rkt_screen->ml_device.base.ml_operation_supported = rkt_ml_operation_supported;
-   rkt_screen->ml_device.base.ml_subgraph_create = rkt_ml_subgraph_create;
-   rkt_screen->ml_device.base.ml_subgraph_destroy = rkt_ml_subgraph_destroy;
+   rkt_screen->ml_device.base.id = "rocket-" RKT_ML_DEVICE_SPEC;
+   set_device_callbacks(&rkt_screen->ml_device);
    screen->get_ml_device = rkt_get_ml_device;
 
    return screen;
+}
+
+static void
+rkt_ml_device_destroy(struct pipe_ml_device *pdevice)
+{
+   ralloc_free(pdevice);
+}
+
+struct pipe_ml_device *
+rkt_ml_device_create(const char *spec)
+{
+   struct rkt_ml_device *device;
+
+   if (strcmp(spec, RKT_ML_DEVICE_SPEC) != 0)
+      return NULL;
+
+   rocket_debug = debug_get_option_rocket_debug();
+
+   device = rzalloc(NULL, struct rkt_ml_device);
+   if (!device)
+      return NULL;
+
+   set_device_callbacks(device);
+   device->base.ml_device_destroy = rkt_ml_device_destroy;
+
+   return &device->base;
 }
