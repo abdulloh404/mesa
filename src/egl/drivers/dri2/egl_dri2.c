@@ -850,8 +850,17 @@ dri2_setup_device(_EGLDisplay *disp, EGLBoolean software)
    _EGLDevice *dev;
    int render_fd;
 
-   /* If we're not software, we need a DRM node FD */
-   assert(software || dri2_dpy->fd_render_gpu >= 0);
+   /* When running on platforms without accessible DRM render nodes
+    * (e.g. Android KGSL or sandboxed environments), gracefully handle
+    * fd_render_gpu < 0 rather than aborting via assert(). */
+   if (!software && dri2_dpy->fd_render_gpu < 0) {
+      if (disp->Options.Zink || dri2_dpy->kopper) {
+         software = true;
+      } else {
+         _eglLog(_EGL_WARNING, "DRI2: no render node available");
+         return EGL_FALSE;
+      }
+   }
 
    /* fd_render_gpu is what we got from WSI, so might actually be a lie and
     * not a render node... */
