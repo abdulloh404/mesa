@@ -106,7 +106,42 @@ struct kk_device {
    util_once_flag heap_init_once;
 
    bool gpu_capture_active;
+
+   /* Indirect-count draws run from indirect command buffers (ICBs) that a
+    * rasterizer-disabled vertex shader fills inside the render pass, see
+    * kk_draw_icb() */
+   struct {
+      bool enabled;
+      mtl_render_pipeline_state *gen_vs;
+   } icb;
 };
+
+/* Arguments of the ICB generator.  The layout must match
+ * kk_icb_gen_args_msl in kk_device_lib.c, which nothing checks. */
+struct kk_icb_gen_args {
+   uint64_t icb_id;          /* MTLResourceID of the ICB */
+   uint64_t count_addr;      /* draw count */
+   uint64_t indirect_addr;   /* indirect draw commands */
+   uint64_t range_addr;      /* MTLIndirectCommandBufferExecutionRange out */
+   uint64_t index_addr;      /* index buffer, or 0 if not indexed */
+   uint64_t root_addr;       /* root argument table */
+   uint64_t sampler_addr;    /* sampler argument table */
+   uint64_t per_draw_static; /* per-draw data if it doesn't vary by draw */
+   uint64_t per_draw_out;    /* per-draw data array, one per draw */
+   uint64_t per_draw_tmpl;   /* per-draw data the array is built from */
+   uint64_t cond_addr;       /* conditional rendering predicate, or 0 */
+   uint32_t max_draws;
+   uint32_t in_stride_el;     /* indirect command stride in uint32s */
+   uint32_t index_el_size_B;  /* 2, 4, or 0 if not indexed */
+   uint32_t prim_type;        /* MTLPrimitiveType */
+   uint32_t per_draw_size_el; /* per-draw data size in uint32s, or 0 */
+   uint32_t cond_inverted;
+};
+
+static_assert(sizeof(struct kk_icb_gen_args) == 112,
+              "kk_icb_gen_args must match kk_icb_gen_args_msl");
+static_assert(offsetof(struct kk_icb_gen_args, max_draws) == 88,
+              "kk_icb_gen_args must match kk_icb_gen_args_msl");
 
 VK_DEFINE_HANDLE_CASTS(kk_device, vk.base, VkDevice, VK_OBJECT_TYPE_DEVICE)
 

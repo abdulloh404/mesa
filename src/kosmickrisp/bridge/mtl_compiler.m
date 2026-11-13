@@ -113,6 +113,19 @@ mtl_new_render_pipeline_descriptor()
 }
 
 void
+mtl_render_pipeline_descriptor_set_support_icb(
+   mtl_render_pipeline_descriptor *descriptor, bool support)
+{
+   @autoreleasepool {
+      MTL4RenderPipelineDescriptor *desc =
+         (MTL4RenderPipelineDescriptor *)descriptor;
+      desc.supportIndirectCommandBuffers =
+         support ? MTL4IndirectCommandBufferSupportStateEnabled
+                 : MTL4IndirectCommandBufferSupportStateDisabled;
+   }
+}
+
+void
 mtl_render_pipeline_descriptor_set_vertex_shader(mtl_render_pipeline_descriptor *descriptor,
                                                  mtl_function_descriptor *shader)
 {

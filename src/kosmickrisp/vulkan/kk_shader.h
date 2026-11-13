@@ -47,6 +47,18 @@ kk_tess_info_merge(struct kk_tess_info a, struct kk_tess_info b)
    return out;
 }
 
+/* Whether a render pipeline also supports indirect command buffers (ICBs),
+ * else why not.  With ICB support, macOS 27.2 fails dEQP-VK multisample,
+ * input attachment and custom resolve cases for multisampled pipelines,
+ * linear interpolation cases for no-perspective inputs, and a custom resolve
+ * case for fragment shaders that read the sample ID. */
+enum kk_icb_support {
+   KK_ICB_SUPPORTED = 0,
+   KK_ICB_NO_MULTISAMPLE,
+   KK_ICB_NO_NOPERSPECTIVE,
+   KK_ICB_NO_SAMPLE_ID,
+};
+
 struct kk_shader_info {
    mesa_shader_stage stage;
    bool uses_per_draw_data;
@@ -90,6 +102,12 @@ struct kk_shader_info {
          bool has_ds;
          bool has_depth_write;
          bool has_stencil_test;
+
+         /* enum kk_icb_support of the fragment shader */
+         uint8_t fs_icb_support;
+
+         /* Vertex inputs use robustBufferAccess2 behavior */
+         bool robust2_vertex_inputs;
       } vs;
 
       struct {
@@ -105,6 +123,8 @@ struct kk_shader_info {
 
       struct {
          bool uses_flat_varyings;
+         /* enum kk_icb_support */
+         uint8_t icb_support;
       } fs;
 
       struct {
@@ -127,6 +147,8 @@ struct kk_pipeline_handles {
          mtl_compute_pipeline_state *pre_render[4];
          mtl_depth_stencil_state *ds_handle;
          uint32_t pre_render_count;
+         /* enum kk_icb_support of render */
+         uint8_t icb_support;
       } gfx;
       mtl_compute_pipeline_state *cs;
    };

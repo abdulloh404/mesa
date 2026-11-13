@@ -43,6 +43,7 @@ typedef void mtl_render_pass_attachment_descriptor;
 typedef void mtl_residency_set;
 typedef void mtl_allocation;
 typedef void mtl_compiler;
+typedef void mtl_indirect_command_buffer;
 typedef void mtl_argument_table_descriptor;
 typedef void mtl_argument_table;
 typedef void mtl_commit_options;

@@ -374,7 +374,9 @@ vk_pipeline_stages_to_mtl_stages(VkPipelineStageFlagBits2 stages, bool is_src,
       } else if (stage == VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT) {
          result |= MTL_STAGE_DISPATCH | MTL_STAGE_VERTEX;
       } else if (stage == VK_PIPELINE_STAGE_2_CONDITIONAL_RENDERING_BIT_EXT) {
-         result |= MTL_STAGE_DISPATCH;
+         /* Compute kernels evaluate the predicate, for indirect-count draws
+          * from an indirect command buffer the vertex stage does. */
+         result |= MTL_STAGE_DISPATCH | MTL_STAGE_VERTEX;
       } else if (stage == VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT) {
          result |= MTL_STAGE_MESH;
       } else if (stage == VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT) {
