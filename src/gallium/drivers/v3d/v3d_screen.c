@@ -22,6 +22,7 @@
  * IN THE SOFTWARE.
  */
 
+#include <stdlib.h>
 #include "common/v3d_device_info.h"
 #include "common/v3d_limits.h"
 #include "util/os_misc.h"
@@ -126,6 +127,12 @@ v3d_init_shader_caps(struct v3d_screen *screen)
                 case MESA_SHADER_FRAGMENT:
                 case MESA_SHADER_GEOMETRY:
                         break;
+                case MESA_SHADER_TESS_CTRL:
+                case MESA_SHADER_TESS_EVAL:
+                        /* Experimental: only with V3D_ENABLE_TESS=1. */
+                        if (!getenv("V3D_ENABLE_TESS"))
+                                continue;
+                        break;
                 case MESA_SHADER_COMPUTE:
                         if (!screen->has_csd)
                                 continue;
@@ -142,6 +149,10 @@ v3d_init_shader_caps(struct v3d_screen *screen)
 
                 switch (i) {
                 case MESA_SHADER_VERTEX:
+                        caps->max_inputs = V3D_MAX_VS_INPUTS / 4;
+                        break;
+                case MESA_SHADER_TESS_CTRL:
+                case MESA_SHADER_TESS_EVAL:
                         caps->max_inputs = V3D_MAX_VS_INPUTS / 4;
                         break;
                 case MESA_SHADER_GEOMETRY:
@@ -171,7 +182,10 @@ v3d_init_shader_caps(struct v3d_screen *screen)
 
                 caps->max_shader_buffers =
                         screen->has_cache_flush &&
-                        (i != MESA_SHADER_VERTEX && i != MESA_SHADER_GEOMETRY) ?
+                        (i != MESA_SHADER_VERTEX &&
+                         i != MESA_SHADER_TESS_CTRL &&
+                         i != MESA_SHADER_TESS_EVAL &&
+                         i != MESA_SHADER_GEOMETRY) ?
                         PIPE_MAX_SHADER_BUFFERS : 0;
 
                 caps->max_shader_images =
