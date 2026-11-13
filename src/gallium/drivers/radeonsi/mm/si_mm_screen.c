@@ -11,6 +11,7 @@
 #include "radeon_uvd_enc.h"
 #include "util/u_video.h"
 #include "vl/vl_video_buffer.h"
+#include "ac_mmlib.h"
 
 static const struct debug_named_value radeonsi_multimedia_debug_options[] = {
    /* Multimedia options: */
@@ -476,6 +477,10 @@ bool si_init_mm_screen(struct si_screen *sscreen)
    sscreen->multimedia_debug_flags =
       debug_get_flags_option("AMD_DEBUG", radeonsi_multimedia_debug_options, 0);
 
+   sscreen->mmlib = ac_mmlib_create(&sscreen->info);
+   if (!sscreen->mmlib)
+      return false;
+
    for (uint32_t i = 0; i < AMD_NUM_IP_TYPES; i++) {
       if (sscreen->info.video_caps.queue[i].supported) {
          sscreen->b.get_video_param = si_video_get_param;
@@ -486,4 +491,10 @@ bool si_init_mm_screen(struct si_screen *sscreen)
    }
 
    return false;
+}
+
+void si_fini_mm_screen(struct si_screen *sscreen)
+{
+   if (sscreen->mmlib)
+      ac_mmlib_destroy(sscreen->mmlib);
 }

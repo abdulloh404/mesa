@@ -191,6 +191,7 @@ void si_destroy_screen(struct pipe_screen *pscreen)
    }
 
    si_fini_gfx_screen(sscreen);
+   si_fini_mm_screen(sscreen);
 
    simple_mtx_destroy(&sscreen->print_ib_mutex);
 
