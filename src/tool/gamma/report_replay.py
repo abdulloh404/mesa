@@ -294,7 +294,7 @@ def student_crit(ν):
         return student_crits[len(student_crits) - 1]
     return student_crits[ν]
 
-def print_change_uncertainty(before_measurements, after_measurements):
+def print_change_uncertainty(before_measurements, after_measurements, append):
     before = compute_mean_stddev(before_measurements)
     after = compute_mean_stddev(after_measurements)
 
@@ -324,16 +324,19 @@ def print_change_uncertainty(before_measurements, after_measurements):
         else:
             color = COLOR_RED
 
-    if change_pct == 0 and uncertainty_pct == 0:
-        results.add('')
-    else:
-        results.add(('+' if change >= 0 else '') + uncertain_number_to_str(change_pct, uncertainty_pct) + "%", color=color)
+    if append:
+        if change_pct == 0 and uncertainty_pct == 0:
+            results.add('')
+        else:
+            results.add(('+' if change >= 0 else '') + uncertain_number_to_str(change_pct, uncertainty_pct) + "%", color=color)
 
     return before[0], after[0]
 
 results = Table()
 
 totals = dict()
+
+any_affected = False
 
 print_header = True
 for accel_struct in before.keys():
@@ -345,7 +348,19 @@ for accel_struct in before.keys():
          results.add(stat)
       results.hline()
 
-   results.next_row().vline().add(accel_struct[0]).vline().add(str(accel_struct[1])).vline()
+   affected = False
+   for stat in before[accel_struct].keys():
+      if stat == 'BuildTime':
+         continue
+
+      before_avg = compute_mean_stddev(before[accel_struct][stat])
+      after_avg = compute_mean_stddev(after[accel_struct][stat])
+      if before_avg[0] != after_avg[0]:
+         affected = True
+
+   if affected:
+      any_affected = True
+      results.next_row().vline().add(accel_struct[0]).vline().add(str(accel_struct[1])).vline()
 
    if accel_struct[0] not in totals:
       totals[accel_struct[0]] = dict()
@@ -353,15 +368,17 @@ for accel_struct in before.keys():
          totals[accel_struct[0]][stat] = [0, 0]
 
    for stat in before[accel_struct].keys():
-      before_avg, after_avg = print_change_uncertainty(before[accel_struct][stat], after[accel_struct][stat])
+      before_avg, after_avg = print_change_uncertainty(before[accel_struct][stat], after[accel_struct][stat], affected)
       totals[accel_struct[0]][stat][0] = totals[accel_struct[0]][stat][0] + before_avg
       totals[accel_struct[0]][stat][1] = totals[accel_struct[0]][stat][1] + after_avg
 
-   results.vline()
+   if affected:
+      results.vline()
 
 results.hline()
 
-results.print()
+if any_affected:
+   results.print()
 
 total_results = Table()
 
