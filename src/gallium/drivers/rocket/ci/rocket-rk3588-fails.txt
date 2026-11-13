@@ -1,8 +1,6 @@
 teflon/inception_v1.0032,Fail
 teflon/inception_v1.0075,Fail
 teflon/inception_v1.whole,Fail
-teflon/ssdlite_mobiledet.0086,Fail
-teflon/ssdlite_mobiledet.0087,Fail
 teflon/ssdlite_mobiledet.whole,Fail
 teflon/movenet_lightning.0085,Fail
 teflon/movenet_thunder.0085,Fail

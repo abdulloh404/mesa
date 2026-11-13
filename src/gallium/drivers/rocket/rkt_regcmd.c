@@ -282,17 +282,15 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
       EMIT(REG_CNA_CVT_CON5, 0);
    }
 
+   int8_t pad_value = task->input_zero_point - 0x80;
    int32_t pad_con1;
-   if (task->weights_width >= 3 && task->input_zero_point == 0x0)
-      pad_con1 = 0xffff8080;
+   if (operation->conv.depthwise)
+      pad_con1 = (int16_t)((uint8_t)pad_value * 0x0101);
    else
-      pad_con1 = task->input_zero_point - 0x80;
+      pad_con1 = pad_value;
 
    if (operation->conv.addition_input || operation->input2.index != -1)
       pad_con1 = 0xffffff80;
-
-   if (operation->conv.depthwise && task->input_zero_point == 0x8b)
-      pad_con1 = 0x0b0b;
 
    EMIT(REG_CNA_PAD_CON1, pad_con1);
 
