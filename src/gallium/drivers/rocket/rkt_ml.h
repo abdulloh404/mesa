@@ -88,7 +88,7 @@ enum rkt_reloc_target {
 /* An address in the register commands, expressed as an offset into a buffer.
  * It is resolved once the address of the buffer is known. */
 struct rkt_reloc {
-   unsigned index; /* Of the register command within its task */
+   unsigned index; /* Of the register command within the regcmd buffer */
    enum rkt_reloc_target target;
    unsigned tensor; /* Only for RKT_RELOC_TENSOR */
    uint32_t offset;
@@ -148,6 +148,15 @@ struct split_task {
 };
 
 struct rkt_operation {
+   /* Compiled data, uploaded to the BOs below before the first submission */
+   uint8_t *regcmd_data;
+   unsigned regcmd_size;
+   struct util_dynarray relocs; /* rkt_reloc */
+   uint8_t *weights_data;
+   unsigned weights_size;
+   uint8_t *biases_data;
+   unsigned biases_size;
+
    struct pipe_resource *regcmd;
    struct pipe_resource *weights;
    struct pipe_resource *biases;
@@ -194,9 +203,10 @@ struct rkt_operation {
 struct rkt_ml_subgraph {
    struct pipe_ml_subgraph base;
 
-   struct pipe_context *context;
-   struct util_dynarray operations; /* rkt_operation */
-   struct util_dynarray tensors;    /* pipe_resource* */
+   struct pipe_context *context;      /* Set once the BOs have been created */
+   struct util_dynarray operations;   /* rkt_operation */
+   struct util_dynarray tensors;      /* pipe_resource* */
+   struct util_dynarray tensor_sizes; /* unsigned */
 };
 
 bool

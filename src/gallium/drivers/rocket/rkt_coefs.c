@@ -8,11 +8,9 @@
 #include "rkt_coefs.h"
 #include "rkt_ml.h"
 
-struct pipe_resource *
-rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
-                 const struct pipe_ml_operation *poperation)
+uint8_t *
+rkt_fill_weights(const struct pipe_ml_operation *poperation, unsigned *size)
 {
-   struct pipe_context *pcontext = subgraph->context;
    unsigned weights_width = poperation->conv.weight_tensor->dims[2];
    unsigned weights_height = poperation->conv.weight_tensor->dims[1];
    unsigned input_channels = poperation->input_tensors[0]->dims[3];
@@ -22,10 +20,8 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
    unsigned weights_size;
    int zero_point = rkt_zero_point(poperation->conv.weight_tensor);
    uint8_t offset = rkt_sign_offset(poperation->conv.weight_tensor->is_signed);
-   struct pipe_transfer *transfer_out;
    void *map = poperation->conv.weight_tensor->data;
    uint8_t(*weights_in)[weights_height][weights_width][input_channels] = map;
-   struct pipe_resource *rsc;
    uint8_t *weights_out;
 
    input_channels =
@@ -38,9 +34,7 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
    weights_size = weights_width * weights_height * output_channels *
                   align(input_channels, WEIGHT_ATOMIC_SIZE) * 2;
 
-   rsc =
-      pipe_buffer_create(pcontext->screen, 0, PIPE_USAGE_DEFAULT, weights_size);
-   weights_out = pipe_buffer_map(pcontext, rsc, PIPE_MAP_WRITE, &transfer_out);
+   weights_out = calloc(1, weights_size);
 
    unsigned input_channel_groups = WEIGHT_ATOMIC_SIZE;
    if (rkt_is_depthwise(poperation))
@@ -93,14 +87,13 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
       rkt_dump_buffer(weights_out, "weights", 0, task++, 0, weights_size);
    }
 
-   pipe_buffer_unmap(pcontext, transfer_out);
+   *size = weights_size;
 
-   return rsc;
+   return weights_out;
 }
 
 static int32_t
-calculate_bias_correction(struct rkt_ml_subgraph *subgraph,
-                          const struct pipe_ml_operation *poperation,
+calculate_bias_correction(const struct pipe_ml_operation *poperation,
                           unsigned oc, void *map)
 {
    unsigned input_channels = poperation->input_tensors[0]->dims[3];
@@ -178,32 +171,25 @@ pack_per_channel(void *map, const int32_t *biases,
    }
 }
 
-struct pipe_resource *
-rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
-                const struct pipe_ml_operation *poperation,
-                unsigned *truncate_bits)
+uint8_t *
+rkt_fill_biases(const struct pipe_ml_operation *poperation,
+                unsigned *truncate_bits, unsigned *size)
 {
-   struct pipe_context *pcontext = subgraph->context;
    unsigned output_channels = poperation->output_tensors[0]->dims[3];
    unsigned weights_size = poperation->conv.weight_tensor->dims[1];
-   struct pipe_transfer *transfer_out;
    int32_t *biases_in = (int32_t *)poperation->conv.bias_tensor->data;
    void *weights = poperation->conv.weight_tensor->data;
    bool per_channel = poperation->conv.weight_tensor->scales != NULL;
-   struct pipe_resource *rsc;
    uint32_t *biases;
-   unsigned size;
    void *map;
 
    if (per_channel)
-      size = rkt_bn_muls_offset(output_channels) +
-             output_channels * sizeof(int16_t);
+      *size = rkt_bn_muls_offset(output_channels) +
+              output_channels * sizeof(int16_t);
    else
-      size = output_channels * sizeof(uint32_t);
+      *size = output_channels * sizeof(uint32_t);
 
-   rsc = pipe_buffer_create(pcontext->screen, 0, PIPE_USAGE_DEFAULT, size);
-   map = pipe_buffer_map(pcontext, rsc, PIPE_MAP_WRITE, &transfer_out);
-   memset(map, 0, size);
+   map = calloc(1, *size);
    biases = per_channel ? calloc(output_channels, sizeof(*biases)) : map;
 
    // DBG("weight_scale %x\n",
@@ -245,7 +231,7 @@ rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
    while (retry) {
       for (int oc = 0; oc < output_channels; oc++) {
          int32_t corr =
-            calculate_bias_correction(subgraph, poperation, oc, weights);
+            calculate_bias_correction(poperation, oc, weights);
          biases[oc] = (biases_in[oc] - corr) / (1 << *truncate_bits);
 
          int64_t max_val =
@@ -273,10 +259,8 @@ rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
 
    if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS)) {
       static int task = 0;
-      rkt_dump_buffer(map, "biases", 0, task++, 0, size);
+      rkt_dump_buffer(map, "biases", 0, task++, 0, *size);
    }
 
-   pipe_buffer_unmap(pcontext, transfer_out);
-
-   return rsc;
+   return map;
 }

@@ -37,24 +37,19 @@ rkt_dump_buffer(const uint8_t *ptr, char *name, int operation_nr,
 }
 
 static void
-create_tensor(struct rkt_ml_subgraph *subgraph, unsigned idx,
-              unsigned size)
+set_tensor_size(struct rkt_ml_subgraph *subgraph, unsigned idx,
+                unsigned size)
 {
-   struct pipe_context *context = subgraph->context;
-   struct pipe_resource **tensors = util_dynarray_begin(&subgraph->tensors);
+   unsigned *sizes = util_dynarray_begin(&subgraph->tensor_sizes);
 
-   assert(idx < util_dynarray_num_elements(&subgraph->tensors,
-                                           struct pipe_resource *));
+   assert(idx < util_dynarray_num_elements(&subgraph->tensor_sizes, unsigned));
 
-   struct pipe_resource *res = tensors[idx];
-
-   if (res != NULL) {
-      assert(size == pipe_buffer_size(res));
+   if (sizes[idx] != 0) {
+      assert(size == sizes[idx]);
       return;
    }
 
-   res = pipe_buffer_create(context->screen, 0, PIPE_USAGE_DEFAULT, size);
-   tensors[idx] = res;
+   sizes[idx] = size;
 }
 
 struct rkt_resource *
@@ -118,28 +113,24 @@ buffer_address(struct rkt_ml_subgraph *subgraph,
 
 /* Writes the address of each buffer into the registers that refer to it. */
 static void
-resolve_relocs(struct rkt_ml_subgraph *subgraph,
-               const struct rkt_operation *operation,
-               struct util_dynarray *regs, struct util_dynarray *relocs)
+resolve_relocs(struct rkt_ml_subgraph *subgraph, struct rkt_operation *operation)
 {
-   util_dynarray_foreach (relocs, struct rkt_reloc, reloc) {
-      uint64_t *reg = util_dynarray_element(regs, uint64_t, reloc->index);
+   uint64_t *regs = (uint64_t *)operation->regcmd_data;
+
+   util_dynarray_foreach (&operation->relocs, struct rkt_reloc, reloc) {
       uint32_t address =
          buffer_address(subgraph, operation, reloc) + reloc->offset;
 
-      *reg |= (uint64_t)address << 16;
+      regs[reloc->index] |= (uint64_t)address << 16;
    }
 }
 
 static void
-compile_operation(struct rkt_ml_subgraph *subgraph,
-                  struct rkt_operation *operation)
+compile_operation(struct rkt_operation *operation)
 {
-   struct pipe_context *pcontext = subgraph->context;
    unsigned regcfg_total_size = 0;
    struct util_dynarray *regcfgs;
    struct util_dynarray *relocs;
-   struct pipe_transfer *transfer = NULL;
    unsigned num_tasks =
       util_dynarray_num_elements(&operation->tasks, struct split_task);
 
@@ -156,10 +147,9 @@ compile_operation(struct rkt_ml_subgraph *subgraph,
       regcfg_total_size += align(size, 64);
    }
 
-   operation->regcmd = pipe_buffer_create(pcontext->screen, 0,
-                                          PIPE_USAGE_DEFAULT, regcfg_total_size);
-   uint8_t *regcmd =
-      pipe_buffer_map(pcontext, operation->regcmd, PIPE_MAP_WRITE, &transfer);
+   uint8_t *regcmd = calloc(1, regcfg_total_size);
+   operation->regcmd_data = regcmd;
+   operation->regcmd_size = regcfg_total_size;
 
    unsigned regcmd_offset = 0;
    for (int i = 0; i < num_tasks; i++) {
@@ -188,7 +178,10 @@ compile_operation(struct rkt_ml_subgraph *subgraph,
          *reg_count_reg |= regs_to_fetch << 16;
       }
 
-      resolve_relocs(subgraph, operation, &regcfgs[i], &relocs[i]);
+      util_dynarray_foreach (&relocs[i], struct rkt_reloc, reloc) {
+         reloc->index += regcmd_offset / sizeof(uint64_t);
+         util_dynarray_append(&operation->relocs, *reloc);
+      }
       util_dynarray_fini(&relocs[i]);
 
       memcpy(regcmd + regcmd_offset, util_dynarray_begin(&regcfgs[i]),
@@ -198,14 +191,8 @@ compile_operation(struct rkt_ml_subgraph *subgraph,
       task->regcfg_amount = size;
       task->regcfg_offset = regcmd_offset;
 
-      if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS))
-         rkt_dump_buffer(regcmd, "regcmd", 0, i, regcmd_offset,
-                         (size + 4) * sizeof(uint64_t));
-
       regcmd_offset += align(size * sizeof(uint64_t), 64);
    }
-
-   pipe_buffer_unmap(pcontext, transfer);
 
    for (int i = 0; i < num_tasks; i++) {
       util_dynarray_fini(&regcfgs[i]);
@@ -216,11 +203,11 @@ compile_operation(struct rkt_ml_subgraph *subgraph,
 }
 
 static void
-lower_convolution(struct rkt_ml_subgraph *subgraph,
-                  const struct pipe_ml_operation *poperation,
+lower_convolution(const struct pipe_ml_operation *poperation,
                   struct rkt_operation *operation)
 {
    operation->tasks = UTIL_DYNARRAY_INIT;
+   operation->relocs = UTIL_DYNARRAY_INIT;
 
    operation->depthwise = rkt_is_depthwise(poperation);
    operation->relu = poperation->conv.relu;
@@ -251,9 +238,11 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
    operation->weights_scale = rkt_max_weights_scale(poperation);
    operation->per_channel = poperation->conv.weight_tensor->scales != NULL;
 
-   operation->weights = rkt_fill_weights(subgraph, poperation);
-   operation->biases =
-      rkt_fill_biases(subgraph, poperation, &operation->truncate_bits);
+   operation->weights_data =
+      rkt_fill_weights(poperation, &operation->weights_size);
+   operation->biases_data =
+      rkt_fill_biases(poperation, &operation->truncate_bits,
+                      &operation->biases_size);
 }
 
 static struct rkt_operation *
@@ -473,25 +462,23 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
                        const struct pipe_ml_operation *poperations,
                        unsigned count)
 {
-   struct rkt_screen *screen = rkt_ml_device_screen(pdevice);
-   struct rkt_ml_device *dev = rkt_ml_device(pdevice);
    struct rkt_ml_subgraph *subgraph;
    unsigned tensor_count;
 
-   if (!dev->context)
-      dev->context = screen->pscreen.context_create(&screen->pscreen, NULL, 0);
-
    subgraph = calloc(1, sizeof(*subgraph));
    subgraph->base.device = pdevice;
-   subgraph->context = dev->context;
 
    tensor_count = count_tensors(poperations, count);
    subgraph->tensors = UTIL_DYNARRAY_INIT;
+   subgraph->tensor_sizes = UTIL_DYNARRAY_INIT;
    subgraph->operations = UTIL_DYNARRAY_INIT;
    if (!util_dynarray_resize(&subgraph->tensors, struct pipe_resource *,
-                             tensor_count))
+                             tensor_count) ||
+       !util_dynarray_resize(&subgraph->tensor_sizes, unsigned, tensor_count))
       return NULL;
    memset(util_dynarray_begin(&subgraph->tensors), 0, subgraph->tensors.size);
+   memset(util_dynarray_begin(&subgraph->tensor_sizes), 0,
+          subgraph->tensor_sizes.size);
 
    /* Lower */
    for (int i = 0; i < count; i++) {
@@ -500,7 +487,7 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
 
       switch (poperations[i].type) {
       case PIPE_ML_OPERATION_TYPE_CONVOLUTION:
-         lower_convolution(subgraph, &poperations[i], &operation);
+         lower_convolution(&poperations[i], &operation);
          util_dynarray_append(&subgraph->operations, operation);
          break;
       case PIPE_ML_OPERATION_TYPE_POOLING: {
@@ -553,7 +540,7 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
          conv.conv.dilation_width_factor = 1;
          conv.conv.dilation_height_factor = 1;
 
-         lower_convolution(subgraph, &conv, &operation);
+         lower_convolution(&conv, &operation);
          util_dynarray_append(&subgraph->operations, operation);
 
          free(weights);
@@ -605,15 +592,16 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
       }
    }
 
-   /* Create input and output tensors */
+   /* Size the input and output tensors */
    util_dynarray_foreach (&subgraph->operations, struct rkt_operation,
                           operation) {
-      create_tensor(subgraph, operation->input_index,
-                    calc_raw_input_size(operation));
+      set_tensor_size(subgraph, operation->input_index,
+                      calc_raw_input_size(operation));
 
-      if (rkt_get_tensor(subgraph, operation->output_index) == NULL) {
-         create_tensor(subgraph, operation->output_index,
-                       calc_raw_output_size(operation));
+      if (*util_dynarray_element(&subgraph->tensor_sizes, unsigned,
+                                 operation->output_index) == 0) {
+         set_tensor_size(subgraph, operation->output_index,
+                         calc_raw_output_size(operation));
       }
    }
 
@@ -621,10 +609,91 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
    util_dynarray_foreach (&subgraph->operations, struct rkt_operation,
                           operation) {
       rkt_split_tasks(subgraph, operation);
-      compile_operation(subgraph, operation);
+      compile_operation(operation);
    }
 
    return &subgraph->base;
+}
+
+static struct pipe_resource *
+upload_buffer(struct pipe_context *pcontext, const uint8_t *data, unsigned size)
+{
+   struct pipe_transfer *transfer = NULL;
+   struct pipe_resource *rsc =
+      pipe_buffer_create(pcontext->screen, 0, PIPE_USAGE_DEFAULT, size);
+   uint8_t *map = pipe_buffer_map(pcontext, rsc, PIPE_MAP_WRITE, &transfer);
+
+   memcpy(map, data, size);
+   pipe_buffer_unmap(pcontext, transfer);
+
+   return rsc;
+}
+
+static void
+create_tensor(struct rkt_ml_subgraph *subgraph, struct pipe_context *pcontext,
+              unsigned idx)
+{
+   struct pipe_resource **tensors = util_dynarray_begin(&subgraph->tensors);
+   unsigned *sizes = util_dynarray_begin(&subgraph->tensor_sizes);
+
+   if (tensors[idx] == NULL)
+      tensors[idx] = pipe_buffer_create(pcontext->screen, 0, PIPE_USAGE_DEFAULT,
+                                        sizes[idx]);
+}
+
+/*
+ * Creates the BOs of the subgraph and uploads the compiled data to them, once
+ * the addresses that the register commands refer to are known.
+ */
+static void
+prepare_for_submission(struct rkt_ml_subgraph *subgraph,
+                       struct pipe_context *pcontext)
+{
+   subgraph->context = pcontext;
+
+   util_dynarray_foreach (&subgraph->operations, struct rkt_operation,
+                          operation) {
+      operation->weights = upload_buffer(pcontext, operation->weights_data,
+                                         operation->weights_size);
+      operation->biases = upload_buffer(pcontext, operation->biases_data,
+                                        operation->biases_size);
+   }
+
+   util_dynarray_foreach (&subgraph->operations, struct rkt_operation,
+                          operation) {
+      create_tensor(subgraph, pcontext, operation->input_index);
+      create_tensor(subgraph, pcontext, operation->output_index);
+   }
+
+   util_dynarray_foreach (&subgraph->operations, struct rkt_operation,
+                          operation) {
+      struct pipe_transfer *transfer = NULL;
+
+      operation->regcmd = pipe_buffer_create(
+         pcontext->screen, 0, PIPE_USAGE_DEFAULT, operation->regcmd_size);
+
+      resolve_relocs(subgraph, operation);
+
+      uint8_t *regcmd =
+         pipe_buffer_map(pcontext, operation->regcmd, PIPE_MAP_WRITE, &transfer);
+      memcpy(regcmd, operation->regcmd_data, operation->regcmd_size);
+
+      if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS)) {
+         unsigned i = 0;
+         util_dynarray_foreach (&operation->tasks, struct split_task, task)
+            rkt_dump_buffer(regcmd, "regcmd", 0, i++, task->regcfg_offset,
+                            (task->regcfg_amount + 4) * sizeof(uint64_t));
+      }
+
+      pipe_buffer_unmap(pcontext, transfer);
+
+      free(operation->weights_data);
+      free(operation->biases_data);
+      free(operation->regcmd_data);
+      operation->weights_data = NULL;
+      operation->biases_data = NULL;
+      operation->regcmd_data = NULL;
+   }
 }
 
 void
@@ -636,6 +705,9 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
    struct rkt_screen *screen = rkt_screen(pcontext->screen);
    struct rkt_ml_subgraph *subgraph = (struct rkt_ml_subgraph *)(psubgraph);
    int ret;
+
+   if (!subgraph->context)
+      prepare_for_submission(subgraph, pcontext);
 
    DBG("Processing input\n");
 
@@ -858,6 +930,10 @@ static void
 free_operation(struct rkt_operation *operation)
 {
    util_dynarray_fini(&operation->tasks);
+   util_dynarray_fini(&operation->relocs);
+   free(operation->regcmd_data);
+   free(operation->weights_data);
+   free(operation->biases_data);
    pipe_resource_reference(&operation->regcmd, NULL);
    pipe_resource_reference(&operation->weights, NULL);
    pipe_resource_reference(&operation->biases, NULL);
@@ -877,6 +953,7 @@ rkt_ml_subgraph_destroy(struct pipe_ml_device *pdevice,
       if (tensor)
          pipe_resource_reference(tensor, NULL);
    util_dynarray_fini(&subgraph->tensors);
+   util_dynarray_fini(&subgraph->tensor_sizes);
 
    free(subgraph);
 }
