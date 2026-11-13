@@ -1536,6 +1536,23 @@ v3d_update_compiled_vs(struct v3d_context *v3d, enum mesa_prim prim_mode)
         }
 }
 
+/* The primitive type that reaches the rasterizer: for patch draws it is
+ * determined by the bound tessellation evaluation shader.
+ */
+enum mesa_prim
+v3d_effective_prim(struct v3d_context *v3d, enum mesa_prim mode)
+{
+        if (mode != MESA_PRIM_PATCHES || !v3d->prog.bind_tes)
+                return mode;
+
+        const nir_shader *s = v3d->prog.bind_tes->base.ir.nir;
+        if (s->info.tess.point_mode)
+                return MESA_PRIM_POINTS;
+        if (s->info.tess._primitive_mode == TESS_PRIMITIVE_ISOLINES)
+                return MESA_PRIM_LINE_STRIP;
+        return MESA_PRIM_TRIANGLES;
+}
+
 void
 v3d_update_compiled_shaders(struct v3d_context *v3d, enum mesa_prim prim_mode)
 {
