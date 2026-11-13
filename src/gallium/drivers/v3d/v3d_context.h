@@ -105,6 +105,7 @@ void v3d_job_add_bo(struct v3d_job *job, struct v3d_bo *bo);
 #define V3D_DIRTY_TES_INPUTS          (1ull << 52)
 #define V3D_DIRTY_TCSTEX              (1ull << 53)
 #define V3D_DIRTY_TESTEX              (1ull << 54)
+#define V3D_DIRTY_PATCH_VERTICES      (1ull << 55)
 
 #define V3D_MAX_FS_INPUTS 64
 
@@ -730,6 +731,9 @@ struct v3d_context {
         struct v3d_shaderimg_stateobj shaderimg[MESA_SHADER_STAGES];
         struct v3d_constbuf_stateobj constbuf[MESA_SHADER_STAGES];
         struct v3d_texture_stateobj tex[MESA_SHADER_STAGES];
+
+        /* Number of vertices per patch (glPatchParameteri). */
+        uint8_t patch_vertices;
         struct v3d_vertexbuf_stateobj vertexbuf;
         struct v3d_streamout_stateobj streamout;
         struct v3d_bo *current_oq;
