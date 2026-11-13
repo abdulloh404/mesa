@@ -999,6 +999,38 @@ kk_nir_lower_vertex_id_zero_base(struct nir_shader *nir)
    return progress;
 }
 
+static bool
+lower_single_sample(nir_builder *b, nir_intrinsic_instr *intr,
+                    UNUSED void *data)
+{
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_def *value;
+   switch (intr->intrinsic) {
+   case nir_intrinsic_load_sample_id:
+      value = nir_imm_int(b, 0);
+      break;
+   case nir_intrinsic_load_sample_pos:
+   case nir_intrinsic_load_sample_pos_from_id:
+      value = nir_imm_vec2(b, 0.5f, 0.5f);
+      break;
+   default:
+      return false;
+   }
+   nir_def_replace(&intr->def, value);
+   return true;
+}
+
+/* With a single sample, the sample ID is always 0 and the sample position is
+ * the pixel center.  Folding them avoids declaring Metal's [[sample_id]]
+ * input, which makes the fragment shader run per sample.  The
+ * system_values_read bits are recomputed by modify_nir_info. */
+static bool
+kk_nir_lower_single_sample(nir_shader *nir)
+{
+   return nir_shader_intrinsics_pass(nir, lower_single_sample,
+                                     nir_metadata_control_flow, NULL);
+}
+
 /* Consumes nir */
 static void
 kk_compile_msl(struct kk_physical_device *pdev, nir_shader *nir,
@@ -1007,12 +1039,23 @@ kk_compile_msl(struct kk_physical_device *pdev, nir_shader *nir,
 {
    NIR_PASS(_, nir, kk_nir_lower_poly);
 
+   const bool single_sample = nir->info.stage == MESA_SHADER_FRAGMENT &&
+                              state && state->ms &&
+                              state->ms->rasterization_samples == 1u;
+   if (single_sample)
+      NIR_PASS(_, nir, kk_nir_lower_single_sample);
+
    msl_optimize_nir(nir);
    modify_nir_info(nir);
+
+   /* No later pass may bring the sample ID back. */
+   assert(!single_sample ||
+          !BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID));
 
    struct nir_to_msl_options translate_options = {
       .mem_ctx = NULL,
       .disabled_workarounds = pdev->settings.disabled_workarounds,
+      .single_sample = single_sample,
    };
 
    if (!apply_wa19)

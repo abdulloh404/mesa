@@ -2414,7 +2414,8 @@ msl_gather_info(struct nir_to_msl_ctx *ctx, struct nir_to_msl_options *options)
          /* Metal's sample mask has all the bits when we only care about the bit
           * the fragment was generated for. This is why we need to compute it
           * using sample id. */
-         if (BITSET_TEST(ctx->shader->info.system_values_read,
+         if (!options->single_sample &&
+             BITSET_TEST(ctx->shader->info.system_values_read,
                          SYSTEM_VALUE_SAMPLE_MASK_IN))
             BITSET_SET(ctx->shader->info.system_values_read,
                        SYSTEM_VALUE_SAMPLE_ID);
