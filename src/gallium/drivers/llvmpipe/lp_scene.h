@@ -69,6 +69,8 @@ struct lp_rast_state;
  */
 #define LP_SCENE_MAX_RESOURCE_SIZE (64*1024*1024)
 
+#define LP_RAST_CLIP_BLOCK_MAX_BYTES 16
+
 
 /* switch to a non-pointer value for this:
  */
@@ -130,6 +132,9 @@ struct lp_scene_surface {
    unsigned nr_samples;
    unsigned base_layer;
    unsigned layer_count;
+   unsigned width;
+   unsigned height;
+   bool clip_blocks;
 };
 
 
@@ -159,6 +164,8 @@ struct lp_scene {
 
    /* The amount of layers in the fb (minimum of all attachments) */
    unsigned fb_max_layer;
+
+   unsigned clip_blocks_mask;
 
    /* fixed point sample positions. */
    int32_t fixed_sample_pos[LP_MAX_SAMPLES][2];

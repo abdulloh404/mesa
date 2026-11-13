@@ -106,6 +106,9 @@ shade_quads(struct lp_rasterizer_task *task,
    /* Propagate non-interpolated raster state */
    lp_rast_task_init_thread_data(&task->thread_data, inputs);
 
+   struct lp_rast_clipped_blocks clip;
+   lp_rast_clip_color_blocks(scene, 1, x, y, cbufs, strides, &clip);
+
    /* run shader on 4x4 block */
    BEGIN_JIT_CALL(state, task);
    const unsigned fn_index = mask == 0xffff ? RAST_WHOLE : RAST_EDGE_TEST;
@@ -122,6 +125,8 @@ shade_quads(struct lp_rasterizer_task *task,
                                    &task->thread_data,
                                    strides, 0, 0, 0);
    END_JIT_CALL();
+
+   lp_rast_unclip_color_blocks(scene, &clip);
 }
 
 

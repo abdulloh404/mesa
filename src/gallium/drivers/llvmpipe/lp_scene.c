@@ -164,6 +164,7 @@ init_scene_texture(struct lp_scene_surface *ssurf, struct pipe_surface *psurf)
       ssurf->sample_stride = 0;
       ssurf->nr_samples = 0;
       ssurf->map = NULL;
+      ssurf->clip_blocks = false;
       return;
    }
 
@@ -182,6 +183,11 @@ init_scene_texture(struct lp_scene_surface *ssurf, struct pipe_surface *psurf)
    ssurf->nr_samples = util_res_sample_count(psurf->texture);
    ssurf->base_layer = psurf->first_layer;
    ssurf->layer_count = psurf->last_layer - psurf->first_layer + 1;
+   ssurf->width = u_minify(psurf->texture->width0, psurf->level);
+   ssurf->height = u_minify(psurf->texture->height0, psurf->level);
+   ssurf->clip_blocks = llvmpipe_resource(psurf->texture)->external_layout &&
+                        ssurf->nr_samples <= 1 &&
+                        ssurf->format_bytes <= LP_RAST_CLIP_BLOCK_MAX_BYTES;
 }
 
 
@@ -190,9 +196,12 @@ lp_scene_begin_rasterization(struct lp_scene *scene)
 {
    //LP_DBG(DEBUG_RAST, "%s\n", __func__);
 
+   scene->clip_blocks_mask = 0;
    for (unsigned i = 0; i < scene->fb.nr_cbufs; i++) {
       struct pipe_surface *cbuf = &scene->fb.cbufs[i];
       init_scene_texture(&scene->cbufs[i], cbuf->texture ? cbuf : NULL);
+      if (scene->cbufs[i].clip_blocks)
+         scene->clip_blocks_mask |= 1u << i;
    }
 
    struct pipe_surface *zsbuf = &scene->fb.zsbuf;

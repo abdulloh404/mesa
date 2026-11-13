@@ -226,6 +226,72 @@ lp_rast_get_depth_block_pointer(struct lp_rasterizer_task *task,
 }
 
 
+struct lp_rast_clipped_blocks {
+   alignas(64) uint8_t data[PIPE_MAX_COLOR_BUFS][4 * 4 * LP_RAST_CLIP_BLOCK_MAX_BYTES];
+   uint8_t *dst[PIPE_MAX_COLOR_BUFS];
+   unsigned dst_stride[PIPE_MAX_COLOR_BUFS];
+   unsigned row_bytes[PIPE_MAX_COLOR_BUFS];
+   unsigned rows[PIPE_MAX_COLOR_BUFS];
+   unsigned mask;
+};
+
+static inline unsigned
+lp_rast_clipped_block_stride(unsigned format_bytes)
+{
+   return align(4 * format_bytes, 16);
+}
+
+static inline void
+lp_rast_clip_color_blocks(const struct lp_scene *scene,
+                          unsigned nr_cbufs,
+                          unsigned x, unsigned y,
+                          uint8_t **color,
+                          unsigned *stride,
+                          struct lp_rast_clipped_blocks *clip)
+{
+   clip->mask = 0;
+   if (likely(!scene->clip_blocks_mask))
+      return;
+
+   u_foreach_bit(i, scene->clip_blocks_mask & BITFIELD_MASK(nr_cbufs)) {
+      const struct lp_scene_surface *cbuf = &scene->cbufs[i];
+      if (!color[i] || (x + 4 <= cbuf->width && y + 4 <= cbuf->height))
+         continue;
+
+      const unsigned cols = x < cbuf->width ? MIN2(4, cbuf->width - x) : 0;
+      const unsigned rows = y < cbuf->height ? MIN2(4, cbuf->height - y) : 0;
+      const unsigned block_stride =
+         lp_rast_clipped_block_stride(cbuf->format_bytes);
+
+      clip->dst[i] = color[i];
+      clip->dst_stride[i] = stride[i];
+      clip->row_bytes[i] = cols * cbuf->format_bytes;
+      clip->rows[i] = rows;
+      memset(clip->data[i], 0, sizeof(clip->data[i]));
+      for (unsigned r = 0; r < rows; r++)
+         memcpy(clip->data[i] + r * block_stride,
+                color[i] + r * stride[i], clip->row_bytes[i]);
+
+      color[i] = clip->data[i];
+      stride[i] = block_stride;
+      clip->mask |= 1u << i;
+   }
+}
+
+static inline void
+lp_rast_unclip_color_blocks(const struct lp_scene *scene,
+                            const struct lp_rast_clipped_blocks *clip)
+{
+   u_foreach_bit(i, clip->mask) {
+      const unsigned block_stride =
+         lp_rast_clipped_block_stride(scene->cbufs[i].format_bytes);
+      for (unsigned r = 0; r < clip->rows[i]; r++)
+         memcpy(clip->dst[i] + r * clip->dst_stride[i],
+                clip->data[i] + r * block_stride, clip->row_bytes[i]);
+   }
+}
+
+
 /**
  * Shade all pixels in a 4x4 block.  The fragment code omits the
  * triangle in/out tests.
@@ -281,6 +347,10 @@ lp_rast_shade_quads_all(struct lp_rasterizer_task *task,
       task->thread_data.raster_state.viewport_index = inputs->viewport_index;
       task->thread_data.raster_state.view_index = inputs->view_index;
 
+      struct lp_rast_clipped_blocks clip;
+      lp_rast_clip_color_blocks(scene, scene->fb.nr_cbufs, x, y,
+                                color, stride, &clip);
+
       /* run shader on 4x4 block */
       BEGIN_JIT_CALL(state, task);
       variant->jit_function[RAST_WHOLE](&state->jit_context,
@@ -299,6 +369,8 @@ lp_rast_shade_quads_all(struct lp_rasterizer_task *task,
                                         sample_stride,
                                         depth_sample_stride);
       END_JIT_CALL();
+
+      lp_rast_unclip_color_blocks(scene, &clip);
    }
 }
 

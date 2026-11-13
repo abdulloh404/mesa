@@ -117,6 +117,7 @@ struct llvmpipe_resource
    bool backable;
    struct pipe_memory_object *imported_memory;
    bool dmabuf;
+   bool external_layout;
 #if MESA_DEBUG
    struct list_head list;
 #endif
