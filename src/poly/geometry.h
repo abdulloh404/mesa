@@ -19,6 +19,15 @@
 #define POLY_MAX_SO_BUFFERS     4
 #define POLY_MAX_VERTEX_STREAMS 4
 
+/* The per-instance vertex count is padded with extra SW VS invocations up to
+ * the next multiple of POLY_SW_VS_INSTANCE_ALIGN. This can be needed for
+ * hardware with instance ID uniformity requirements. The padded vertex count
+ * applies only to the SW VS dispatch, not to the GS.
+ */
+#ifndef POLY_SW_VS_INSTANCE_ALIGN
+#define POLY_SW_VS_INSTANCE_ALIGN 1
+#endif
+
 enum poly_gs_shape {
    /* Indexed, where indices are encoded as:
     *
@@ -208,8 +217,8 @@ poly_vertex_params_set_draw(struct poly_vertex_params *p,
                             uint32_t vertex_count, uint32_t instance_count)
 {
    /* Invoke VS as (vertices, instances) */
-   p->verts_per_instance = vertex_count;
-   p->grid[0] = vertex_count;
+   p->verts_per_instance = align(vertex_count, POLY_SW_VS_INSTANCE_ALIGN);
+   p->grid[0] = p->verts_per_instance;
    p->grid[1] = instance_count;
 }
 
@@ -376,8 +385,11 @@ poly_tcs_in_offs_el(uint vtx, gl_varying_slot location,
 }
 
 static inline uint
-poly_tcs_in_size(uint32_t vertices_in_patch, uint64_t crosslane_vs_out_mask)
+poly_tcs_in_size(uint32_t vertex_count, uint32_t instance_count,
+                 uint64_t crosslane_vs_out_mask)
 {
+   uint32_t vertices_in_patch =
+      align(vertex_count, POLY_SW_VS_INSTANCE_ALIGN) * instance_count;
    return vertices_in_patch * util_bitcount64(crosslane_vs_out_mask) * 16;
 }
 
@@ -637,7 +649,7 @@ poly_gs_setup_indirect_inner(uint64_t index_buffer, uint vertex_count,
 
    /* We need to allocate VS and GS count buffers, do so now */
    uint vertex_buffer_size =
-      poly_tcs_in_size(vertex_count * instance_count, vs_outputs);
+      poly_tcs_in_size(vertex_count, instance_count, vs_outputs);
 
    if (is_prefix_summing) {
       p->count_buffer = poly_heap_alloc(

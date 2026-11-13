@@ -39,7 +39,7 @@
 #include "util/u_printf.h"
 #include "pan_props.h"
 #include "pan_samples.h"
-#include "poly/geometry.h"
+#include "libpan/geometry.h"
 
 static void *
 panvk_kmod_zalloc(const struct pan_kmod_allocator *allocator, size_t size,

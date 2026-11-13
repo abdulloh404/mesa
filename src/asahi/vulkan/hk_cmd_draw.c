@@ -1090,7 +1090,7 @@ hk_upload_vertex_params(struct hk_cmd_buffer *cmd, struct agx_draw draw)
       if (!indirect) {
          uint32_t verts = draw.b.count[0], instances = draw.b.count[1];
          unsigned vb_size =
-            poly_tcs_in_size(verts * instances, vs->b.info.outputs);
+            poly_tcs_in_size(verts, instances, vs->b.info.outputs);
 
          /* Allocate if there are any outputs, or use the null sink to trap
           * reads if there aren't. Those reads are undefined but should not

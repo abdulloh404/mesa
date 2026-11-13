@@ -31,7 +31,6 @@
 #include "nir_builder.h"
 #include "nir_conversion_builder.h"
 #include "nir_deref.h"
-#include "poly/nir/poly_nir.h"
 
 #include "shader_enums.h"
 #include "vk_graphics_state.h"
@@ -44,6 +43,9 @@
 #include "compiler/pan_compiler.h"
 #include "compiler/pan_nir.h"
 #include "pan_shader.h"
+
+#include "libpan/geometry.h"
+#include "poly/nir/poly_nir.h"
 
 #include "vk_log.h"
 #include "vk_pipeline.h"

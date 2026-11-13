@@ -12,7 +12,8 @@
 
 #include "pan_desc.h"
 #include "pan_util.h"
-#include "poly/geometry.h"
+
+#include "libpan/geometry.h"
 
 #include "vk_android.h"
 #include "vk_render_pass.h"

@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "libpan/geometry.h"
 #include "poly/cl/restart.h"
-#include "poly/geometry.h"
 
 #if PAN_ARCH >= 10
 KERNEL(16)

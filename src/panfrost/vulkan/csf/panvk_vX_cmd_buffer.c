@@ -36,8 +36,9 @@
 #include "pan_props.h"
 #include "pan_samples.h"
 
+#include "libpan/geometry.h"
+
 #include "util/bitscan.h"
-#include "poly/geometry.h"
 #include "vk_descriptor_update_template.h"
 #include "vk_format.h"
 #include "vk_synchronization.h"

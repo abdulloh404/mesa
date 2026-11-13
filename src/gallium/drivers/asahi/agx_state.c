@@ -3995,7 +3995,7 @@ agx_batch_geometry_params(struct agx_batch *batch, uint64_t input_index_buffer,
                                     gsi->max_indices, draw->count,
                                     info->instance_count);
 
-      unsigned vb_size = poly_tcs_in_size(draw->count * info->instance_count,
+      unsigned vb_size = poly_tcs_in_size(draw->count, info->instance_count,
                                           batch->uniforms.vertex_outputs);
       unsigned size = params.input_primitives * params.count_buffer_stride;
 
@@ -4620,7 +4620,7 @@ agx_draw_patches(struct agx_context *ctx, const struct pipe_draw_info *info,
       params.out_draws = blob.gpu + draw_offs;
       params.counts = blob.gpu + count_offs;
 
-      unsigned vb_size = poly_tcs_in_size(draws->count * info->instance_count,
+      unsigned vb_size = poly_tcs_in_size(draws->count, info->instance_count,
                                           batch->uniforms.vertex_outputs);
       vp.output_buffer = agx_pool_alloc_aligned(&batch->pool, vb_size, 4).gpu;
 

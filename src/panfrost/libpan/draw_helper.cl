@@ -8,9 +8,9 @@
 #include "compiler/shader_enums.h"
 #include "genxml/gen_macros.h"
 #include "lib/pan_encoder.h"
+#include "libpan/geometry.h"
 #include "poly/cl/restart.h"
 #include "draw_helper.h"
-#include "poly/geometry.h"
 
 #if PAN_ARCH >= 10
 
