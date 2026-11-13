@@ -39,6 +39,8 @@ v3d_key_size(mesa_shader_stage stage)
         static const int key_size[] = {
                 [MESA_SHADER_VERTEX] = sizeof(struct v3d_vs_key),
                 [MESA_SHADER_GEOMETRY] = sizeof(struct v3d_gs_key),
+                [MESA_SHADER_TESS_CTRL] = sizeof(struct v3d_tcs_key),
+                [MESA_SHADER_TESS_EVAL] = sizeof(struct v3d_tes_key),
                 [MESA_SHADER_FRAGMENT] = sizeof(struct v3d_fs_key),
                 [MESA_SHADER_COMPUTE] = sizeof(struct v3d_key),
         };
