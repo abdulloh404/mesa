@@ -1422,6 +1422,8 @@ v3d_update_compiled_vs(struct v3d_context *v3d, enum mesa_prim prim_mode)
         if (!(v3d->dirty & (V3D_DIRTY_VERTTEX |
                             V3D_DIRTY_VTXSTATE |
                             V3D_DIRTY_UNCOMPILED_VS |
+                            V3D_DIRTY_UNCOMPILED_TCS |
+                            V3D_DIRTY_UNCOMPILED_TES |
                             ((v3d->prog.bind_gs || has_tess) ?
                              0 : V3D_DIRTY_RASTERIZER) |
                             ((v3d->prog.bind_gs || has_tess) ?
