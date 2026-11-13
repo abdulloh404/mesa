@@ -30,7 +30,7 @@ endif
 if with_platform_windows
   files_vulkan_wsi += files('wsi_common_win32.cpp')
   platform_deps += dep_dxheaders
-else
+elif host_machine.system() != 'fuchsia'
   files_vulkan_wsi += files('wsi_common_headless.c')
 endif
 
