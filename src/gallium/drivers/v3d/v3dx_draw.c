@@ -1463,10 +1463,19 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
         struct v3d_context *v3d = v3d_context(pctx);
         const enum mesa_prim eff_mode = v3d_effective_prim(v3d, info->mode);
 
-        if (!indirect &&
-            !info->primitive_restart &&
-            !u_trim_pipe_prim(info->mode, (unsigned*)&draws[0].count))
+        if (!indirect && info->mode == MESA_PRIM_PATCHES) {
+                /* The primitive table has no notion of patch size: drop
+                 * the incomplete trailing patch here instead.
+                 */
+                unsigned *count = (unsigned *)&draws[0].count;
+                *count -= *count % MAX2(v3d->patch_vertices, 1);
+                if (!*count)
+                        return;
+        } else if (!indirect &&
+                   !info->primitive_restart &&
+                   !u_trim_pipe_prim(info->mode, (unsigned*)&draws[0].count)) {
                 return;
+        }
 
         if (!v3d_render_condition_check(v3d))
                 return;
