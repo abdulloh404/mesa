@@ -3164,10 +3164,9 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
          * Indirect indexing is lowered by the GLSL compiler based on
          * support_indirect_inputs.
          */
-        unsigned offset =
-                nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
-
-        if (c->s->info.stage == MESA_SHADER_VERTEX) {
+        if (c->s->info.stage == MESA_SHADER_VERTEX ||
+            c->s->info.stage == MESA_SHADER_GEOMETRY) {
+                unsigned offset = nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
                /* Emit the LDVPM directly now, rather than at the top
                 * of the shader like we did for V3D 3.x (which needs
                 * vpmsetup when not just taking the next offset).
@@ -3210,12 +3209,8 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
                       ntq_store_def(c, &instr->def, i,
                                     vir_LDVPMV_IN(c, vpm_offset));
                 }
-        /* FIXME: I don't know if load_input can reach here for GS.
-         * If it can, it may need a GS-specific path.
-         */
         } else if (c->s->info.stage == MESA_SHADER_TESS_CTRL ||
-                   c->s->info.stage == MESA_SHADER_TESS_EVAL ||
-                   c->s->info.stage == MESA_SHADER_GEOMETRY) {
+                   c->s->info.stage == MESA_SHADER_TESS_EVAL) {
 
                unsigned location =
                        nir_intrinsic_io_semantics(instr).location;
@@ -3246,6 +3241,7 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
                }
 
 
+               unsigned offset = nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
                int index = offset * 4 + start_comp;
                for (int i = 0; i < instr->num_components; i++) {
                       struct qreg vpm_offset = vir_uniform_ui(c, index++);
@@ -3253,6 +3249,7 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
                                     vir_LDVPMV_IN(c, vpm_offset));
                }
         } else {
+                unsigned offset = nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
                 for (int i = 0; i < instr->num_components; i++) {
                         int comp = nir_intrinsic_component(instr) + i;
                         struct qreg input = c->inputs[offset * 4 + comp];
