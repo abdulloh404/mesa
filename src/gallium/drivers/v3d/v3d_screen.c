@@ -375,6 +375,12 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         caps->max_geometry_total_output_components = 1024;
         /* MAX_GEOMETRY_TOTAL_OUTPUT_COMPONENTS / 4 */
         caps->max_geometry_output_vertices = 256;
+
+        /* Tessellation (experimental, only with V3D_ENABLE_TESS=1).
+         * Unit is vec4 slots: 30 gives the GL minimum of 120 components.
+         */
+        if (getenv("V3D_ENABLE_TESS"))
+                caps->max_shader_patch_varyings = 30;
         caps->max_gs_invocations = 32;
 
         caps->supported_prim_modes =
