@@ -139,6 +139,7 @@ rkt_create_context(struct pipe_screen *screen,
    pctx->buffer_subdata = u_default_buffer_subdata;
    pctx->clear_buffer = u_default_clear_buffer;
 
+   pctx->ml_subgraph_deserialize = rkt_ml_subgraph_deserialize;
    pctx->ml_subgraph_invoke = rkt_ml_subgraph_invoke;
    pctx->ml_subgraph_read_output = rkt_ml_subgraph_read_outputs;
 
@@ -230,6 +231,7 @@ set_device_callbacks(struct rkt_ml_device *device)
 {
    device->base.ml_operation_supported = rkt_ml_operation_supported;
    device->base.ml_subgraph_create = rkt_ml_subgraph_create;
+   device->base.ml_subgraph_serialize = rkt_ml_subgraph_serialize;
    device->base.ml_subgraph_destroy = rkt_ml_subgraph_destroy;
 }
 

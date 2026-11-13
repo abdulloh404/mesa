@@ -4,6 +4,7 @@
  */
 
 #include "pipe/p_state.h"
+#include "util/blob.h"
 #include "util/macros.h"
 #include "util/u_dynarray.h"
 #include "util/u_inlines.h"
@@ -610,6 +611,173 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
                           operation) {
       rkt_split_tasks(subgraph, operation);
       compile_operation(operation);
+   }
+
+   return &subgraph->base;
+}
+
+/*
+ * Serialized subgraphs hold what is needed to submit them: the compiled data
+ * and the few parameters that convert the inputs and outputs.
+ */
+
+static void
+write_buffer(struct blob *blob, const uint8_t *data, unsigned size)
+{
+   blob_write_uint32(blob, size);
+   blob_write_bytes(blob, data, size);
+}
+
+static uint8_t *
+read_buffer(struct blob_reader *reader, unsigned *size)
+{
+   *size = blob_read_uint32(reader);
+
+   const void *data = blob_read_bytes(reader, *size);
+   if (!data)
+      return NULL;
+
+   uint8_t *copy = malloc(*size);
+   memcpy(copy, data, *size);
+
+   return copy;
+}
+
+uint8_t *
+rkt_ml_subgraph_serialize(struct pipe_ml_device *pdevice,
+                          struct pipe_ml_subgraph *psubgraph, size_t *size)
+{
+   struct rkt_ml_subgraph *subgraph = (struct rkt_ml_subgraph *)(psubgraph);
+   struct blob blob;
+   void *buffer;
+
+   blob_init(&blob);
+
+   blob_write_uint32(
+      &blob, util_dynarray_num_elements(&subgraph->tensor_sizes, unsigned));
+   util_dynarray_foreach (&subgraph->tensor_sizes, unsigned, tensor_size)
+      blob_write_uint32(&blob, *tensor_size);
+
+   blob_write_uint32(&blob, util_dynarray_num_elements(&subgraph->operations,
+                                                       struct rkt_operation));
+   util_dynarray_foreach (&subgraph->operations, struct rkt_operation,
+                          operation) {
+      blob_write_uint32(&blob, operation->input_index);
+      blob_write_uint32(&blob, operation->input_width);
+      blob_write_uint32(&blob, operation->input_height);
+      blob_write_uint32(&blob, operation->input_channels);
+      blob_write_uint32(&blob, operation->input_zero_point);
+      blob_write_uint32(&blob, operation->output_index);
+      blob_write_uint32(&blob, operation->output_width);
+      blob_write_uint32(&blob, operation->output_height);
+      blob_write_uint32(&blob, operation->output_channels);
+      blob_write_uint32(&blob, operation->add_tensor);
+      blob_write_uint32(&blob, operation->addition_input);
+      blob_write_uint32(&blob, operation->reuse_weights_cbuf);
+
+      blob_write_uint32(&blob, util_dynarray_num_elements(&operation->tasks,
+                                                          struct split_task));
+      util_dynarray_foreach (&operation->tasks, struct split_task, task) {
+         blob_write_uint32(&blob, task->regcfg_offset);
+         blob_write_uint32(&blob, task->regcfg_amount);
+      }
+
+      blob_write_uint32(&blob, util_dynarray_num_elements(&operation->relocs,
+                                                          struct rkt_reloc));
+      util_dynarray_foreach (&operation->relocs, struct rkt_reloc, reloc) {
+         blob_write_uint32(&blob, reloc->index);
+         blob_write_uint32(&blob, reloc->target);
+         blob_write_uint32(&blob, reloc->tensor);
+         blob_write_uint32(&blob, reloc->offset);
+      }
+
+      write_buffer(&blob, operation->regcmd_data, operation->regcmd_size);
+      write_buffer(&blob, operation->weights_data, operation->weights_size);
+      write_buffer(&blob, operation->biases_data, operation->biases_size);
+   }
+
+   blob_finish_get_buffer(&blob, &buffer, size);
+
+   return buffer;
+}
+
+struct pipe_ml_subgraph *
+rkt_ml_subgraph_deserialize(struct pipe_context *pcontext, const uint8_t *data,
+                            size_t size)
+{
+   struct pipe_ml_device *pdevice =
+      pcontext->screen->get_ml_device(pcontext->screen);
+   struct rkt_ml_subgraph *subgraph;
+   struct blob_reader reader;
+
+   blob_reader_init(&reader, data, size);
+
+   subgraph = calloc(1, sizeof(*subgraph));
+   subgraph->base.device = pdevice;
+   subgraph->tensors = UTIL_DYNARRAY_INIT;
+   subgraph->tensor_sizes = UTIL_DYNARRAY_INIT;
+   subgraph->operations = UTIL_DYNARRAY_INIT;
+
+   unsigned tensor_count = blob_read_uint32(&reader);
+   for (unsigned i = 0; i < tensor_count && !reader.overrun; i++) {
+      unsigned tensor_size = blob_read_uint32(&reader);
+      struct pipe_resource *tensor = NULL;
+
+      util_dynarray_append(&subgraph->tensor_sizes, tensor_size);
+      util_dynarray_append(&subgraph->tensors, tensor);
+   }
+
+   unsigned operation_count = blob_read_uint32(&reader);
+   for (unsigned i = 0; i < operation_count && !reader.overrun; i++) {
+      struct rkt_operation operation = {0};
+
+      operation.tasks = UTIL_DYNARRAY_INIT;
+      operation.relocs = UTIL_DYNARRAY_INIT;
+
+      operation.input_index = blob_read_uint32(&reader);
+      operation.input_width = blob_read_uint32(&reader);
+      operation.input_height = blob_read_uint32(&reader);
+      operation.input_channels = blob_read_uint32(&reader);
+      operation.input_zero_point = blob_read_uint32(&reader);
+      operation.output_index = blob_read_uint32(&reader);
+      operation.output_width = blob_read_uint32(&reader);
+      operation.output_height = blob_read_uint32(&reader);
+      operation.output_channels = blob_read_uint32(&reader);
+      operation.add_tensor = blob_read_uint32(&reader);
+      operation.addition_input = blob_read_uint32(&reader);
+      operation.reuse_weights_cbuf = blob_read_uint32(&reader);
+
+      unsigned task_count = blob_read_uint32(&reader);
+      for (unsigned j = 0; j < task_count && !reader.overrun; j++) {
+         struct split_task task = {0};
+
+         task.regcfg_offset = blob_read_uint32(&reader);
+         task.regcfg_amount = blob_read_uint32(&reader);
+         util_dynarray_append(&operation.tasks, task);
+      }
+
+      unsigned reloc_count = blob_read_uint32(&reader);
+      for (unsigned j = 0; j < reloc_count && !reader.overrun; j++) {
+         struct rkt_reloc reloc = {0};
+
+         reloc.index = blob_read_uint32(&reader);
+         reloc.target = blob_read_uint32(&reader);
+         reloc.tensor = blob_read_uint32(&reader);
+         reloc.offset = blob_read_uint32(&reader);
+         util_dynarray_append(&operation.relocs, reloc);
+      }
+
+      operation.regcmd_data = read_buffer(&reader, &operation.regcmd_size);
+      operation.weights_data = read_buffer(&reader, &operation.weights_size);
+      operation.biases_data = read_buffer(&reader, &operation.biases_size);
+
+      util_dynarray_append(&subgraph->operations, operation);
+   }
+
+   /* The data has to be read exactly */
+   if (reader.overrun || reader.current != reader.end) {
+      rkt_ml_subgraph_destroy(pdevice, &subgraph->base);
+      return NULL;
    }
 
    return &subgraph->base;
