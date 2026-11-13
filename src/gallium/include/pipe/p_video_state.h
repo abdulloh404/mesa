@@ -794,6 +794,7 @@ struct pipe_h264_enc_seq_param
    unsigned profile_idc;
    unsigned enc_constraint_set_flags;
    unsigned level_idc;
+   unsigned chroma_format_idc;
    unsigned bit_depth_luma_minus8;
    unsigned bit_depth_chroma_minus8;
    unsigned enc_frame_crop_left_offset;

@@ -619,7 +619,8 @@ static void parseEncSpsParamsH264(vlVaContext *context, struct vl_rbsp *rbsp)
        profile_idc == 128 || profile_idc == 138 || profile_idc == 139 ||
        profile_idc == 134 || profile_idc == 135) {
 
-      if (vl_rbsp_ue(rbsp) == 3) /* chroma_format_idc */
+      context->desc.h264enc.seq.chroma_format_idc = vl_rbsp_ue(rbsp);
+      if (context->desc.h264enc.seq.chroma_format_idc == 3)
          vl_rbsp_u(rbsp, 1); /* separate_colour_plane_flag */
 
       context->desc.h264enc.seq.bit_depth_luma_minus8 = vl_rbsp_ue(rbsp);
@@ -630,6 +631,8 @@ static void parseEncSpsParamsH264(vlVaContext *context, struct vl_rbsp *rbsp)
          debug_error("SPS scaling matrix not supported");
          return;
       }
+   } else {
+      context->desc.h264enc.seq.chroma_format_idc = 1;
    }
 
    context->desc.h264enc.seq.log2_max_frame_num_minus4 = vl_rbsp_ue(rbsp);
