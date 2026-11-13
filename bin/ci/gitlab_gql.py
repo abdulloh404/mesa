@@ -351,7 +351,7 @@ def filter_dag(dag: Dag, job_filter: callable) -> Dag:
 
 def print_dag(dag: Dag, indentation: int = 0, color: str = "") -> None:
     for job, data in sorted(dag.items()):
-        print(f"{color}{' '*indentation}{job}:")
+        print(f"{color}{' '*indentation}{job} ({len(data['needs'])}):")
         print_formatted_list(list(data['needs']), indentation=indentation+8, color=color)
 
 

@@ -737,7 +737,7 @@ def print_detected_jobs(
         print(f"{color}Running {len(job_list)} {kind} jobs:")
         print_formatted_list(job_list, indentation=8, color=color)
 
-    print("[yellow]Detected target job and its dependencies:")
+    print(f"[yellow]Detected {len(target_dep_dag)} target job and its dependencies:")
     print_dag(target_dep_dag, indentation=8, color="[yellow]")
     print_job_set("[magenta]", "dependency", dependency_jobs)
     print_job_set("[blue]", "target", target_jobs)
@@ -786,6 +786,7 @@ def find_dependencies(
 
     dependency_jobs = set(chain.from_iterable(d["needs"] for d in target_dep_dag.values()))
     target_jobs = set(target_dep_dag.keys())
+    print(f"Pipeline with {len(dag)} jobs")
     print_detected_jobs(target_dep_dag, dependency_jobs, target_jobs)
     return target_jobs.union(dependency_jobs)
 
