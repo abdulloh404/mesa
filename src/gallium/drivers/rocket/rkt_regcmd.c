@@ -178,17 +178,13 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
       EMIT(REG_CNA_CVT_CON5, 0);
    }
 
-   int32_t pad_con1;
-   if (task->weights_width >= 3 && task->input_zero_point == 0x0)
-      pad_con1 = 0xffff8080;
-   else
-      pad_con1 = task->input_zero_point - 0x80;
+   /* As in 0xffff8080 and 0x0b0b, the pad value seems to be needed in both
+    * bytes of the low 16 bits, with their sign extended into the rest */
+   int32_t pad_con1 =
+      (int16_t)((uint8_t)(task->input_zero_point - 0x80) * 0x0101);
 
    if (operation->addition_input || operation->add_tensor != -1)
       pad_con1 = 0xffffff80;
-
-   if (operation->depthwise && task->input_zero_point == 0x8b)
-      pad_con1 = 0x0b0b;
 
    EMIT(REG_CNA_PAD_CON1, pad_con1);
 
