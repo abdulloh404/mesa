@@ -360,7 +360,7 @@ build_matrix(nir_builder *b, nir_def *rows, unsigned n, const char *name)
  * approach can be made to work for UBOs or other kinds of memory
  * objects.
  */
-static nir_deref_instr *
+static nir_def *
 build_a_matrix(nir_builder *b, const struct dp_entry *ent0, nir_def *loc,
                unsigned n, const struct intel_device_info *devinfo)
 {
@@ -412,7 +412,7 @@ build_a_matrix(nir_builder *b, const struct dp_entry *ent0, nir_def *loc,
                                          .align_offset = nir_intrinsic_align_offset(load_a0),
                                          .base = 0);
 
-   return build_matrix(b, load_a, n / 2, "mat_a");
+   return load_a;
 }
 
 /**
@@ -445,7 +445,7 @@ permuted_a_matrix_row(unsigned n, unsigned i)
  * values precisely, beyond being concatenated as a matrix.  Arbitrary
  * divergent values are expected.
  */
-static nir_deref_instr *
+static nir_def *
 build_b_matrix(nir_builder *b, const struct dp_entry *ent0, nir_def *loc,
                unsigned m)
 {
@@ -458,13 +458,13 @@ build_b_matrix(nir_builder *b, const struct dp_entry *ent0, nir_def *loc,
        defs_b[i] = nir_channel(b, ent0->key.b[i], ent0->key.b_comp[i]);
     }
 
-    return build_matrix(b, nir_vec(b, defs_b, m), m, "mat_b");
+    return nir_vec(b, defs_b, m);
 }
 
 /**
  * Helper function to collect the accumulator (D) matrix operand.
  */
-static nir_deref_instr *
+static nir_def *
 build_acc_matrix(nir_builder *b, const struct dp_entry *ent0,
                  const struct dp_entry *ent1, nir_def *loc, unsigned n)
 {
@@ -492,7 +492,7 @@ build_acc_matrix(nir_builder *b, const struct dp_entry *ent0,
          break;
    }
 
-   return build_matrix(b, nir_vec(b, defs_d, n), n, "mat_d");
+   return nir_vec(b, defs_d, n);
 }
 
 /**
@@ -567,20 +567,24 @@ emit_dpas(const struct intel_device_info *devinfo,
    nir_builder b = nir_builder_at(nir_after_instr(nir_def_instr(loc)));
 
    /* Collect accumulator matrix inputs. */
-   nir_deref_instr *deref_d =
+   nir_def *def_d =
       build_acc_matrix(&b, ent0, ent1, loc, n);
-   if (!deref_d)
+   if (!def_d)
       return false;
 
    /* Construct the A matrix. */
-   nir_deref_instr *deref_a = build_a_matrix(&b, ent0, loc, n, devinfo);
-   if (!deref_a)
+   nir_def *def_a = build_a_matrix(&b, ent0, loc, n, devinfo);
+   if (!def_a)
       return false;
 
    /* Construct the B matrix. */
-   nir_deref_instr *deref_b = build_b_matrix(&b, ent0, loc, m);
-   if (!deref_b)
+   nir_def *def_b = build_b_matrix(&b, ent0, loc, m);
+   if (!def_b)
       return false;
+
+   nir_deref_instr *deref_d = build_matrix(&b, def_d, n, "mat_d");
+   nir_deref_instr *deref_a = build_matrix(&b, def_a, n / 2, "mat_a");
+   nir_deref_instr *deref_b = build_matrix(&b, def_b, m, "mat_b");
 
    /* Emit the DPAS instruction that multiplies matrices A and B and
     * adds them to D.
