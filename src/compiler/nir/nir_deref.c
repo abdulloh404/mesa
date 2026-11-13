@@ -1268,6 +1268,26 @@ opt_deref_ptr_as_array(nir_builder *b, nir_deref_instr *deref)
       return true;
    }
 
+   if (parent->deref_type == nir_deref_type_cast &&
+       nir_src_is_const(deref->arr.index)) {
+      nir_deref_instr *vec = nir_deref_instr_parent(parent);
+      int64_t k = nir_src_as_int(deref->arr.index);
+
+      if (vec && glsl_type_is_vector(vec->type) &&
+          parent->type == glsl_get_array_element(vec->type) &&
+          !glsl_get_explicit_stride(vec->type) &&
+          (parent->cast.ptr_stride == 0 ||
+           parent->cast.ptr_stride == glsl_get_bit_size(parent->type) / 8) &&
+          nir_deref_mode_must_be(vec, nir_var_function_temp |
+                                      nir_var_shader_temp) &&
+          k >= 0 && k < glsl_get_vector_elements(vec->type)) {
+         b->cursor = nir_before_instr(&deref->instr);
+         nir_deref_instr *comp = nir_build_deref_array_imm(b, vec, k);
+         nir_def_replace(&deref->def, &comp->def);
+         return true;
+      }
+   }
+
    if (parent->deref_type != nir_deref_type_array &&
        parent->deref_type != nir_deref_type_ptr_as_array)
       return false;
