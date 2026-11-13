@@ -177,11 +177,11 @@ static int si_dec_init_decoder(struct si_video_dec *vid, struct ac_video_dec_ses
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
    int ret = 0;
 
-   vid->dec = ac_create_video_decoder(&sscreen->info, param);
+   vid->dec = ac_create_video_decoder(sscreen->mmlib, &sscreen->info, param);
    if (!vid->dec)
       return -EINVAL;
 
-   vid->dpb_size = ac_video_dec_dpb_size(&sscreen->info, param);
+   vid->dpb_size = ac_video_dec_dpb_size(sscreen->mmlib, &sscreen->info, param);
 
    if (sscreen->info.ip[vid->dec->ip_type].num_instances > 1) {
       struct si_context *sctx = (struct si_context *)vid->base.context;
@@ -463,7 +463,7 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
 
    uint32_t width = vid->base.width;
    uint32_t height = vid->base.height;
-   ac_video_dec_dpb_extent(&si_screen(vid->screen)->info, &vid->dec->param, &width, &height);
+   ac_video_dec_dpb_extent(sscreen->mmlib, &sscreen->info, &vid->dec->param, &width, &height);
 
    if (cmd->tier == AC_VIDEO_DEC_TIER1) {
       struct si_resource *resize_dpb = NULL;

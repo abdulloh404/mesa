@@ -280,7 +280,7 @@ radv_CreateVideoSessionKHR(VkDevice _device, const VkVideoSessionCreateInfoKHR *
          UNREACHABLE("Invalid chroma bit depth");
       }
 
-      vid->dec = ac_create_video_decoder(&pdev->info, &session_param);
+      vid->dec = ac_create_video_decoder(pdev->mmlib, &pdev->info, &session_param);
       if (!vid->dec)
          return VK_ERROR_INITIALIZATION_FAILED;
    }
@@ -2109,6 +2109,6 @@ radv_video_get_uvd_dpb_image(struct radv_physical_device *pdev, const struct VkV
       default:
          UNREACHABLE("Invalid operation");
       }
-      image->size = MAX2(image->size, ac_video_dec_dpb_size(&pdev->info, &param));
+      image->size = MAX2(image->size, ac_video_dec_dpb_size(pdev->mmlib, &pdev->info, &param));
    }
 }

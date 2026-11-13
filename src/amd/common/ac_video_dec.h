@@ -10,6 +10,8 @@
 #include "ac_video.h"
 #include "ac_gpu_info.h"
 
+struct ac_mmlib;
+
 #define AC_VIDEO_DEC_MAX_REFS 17
 
 enum ac_video_dec_protected_content {
@@ -636,10 +638,11 @@ struct ac_video_dec {
    int (*build_decode_cmd)(struct ac_video_dec *dec, struct ac_video_dec_decode_cmd *cmd);
 };
 
-uint32_t ac_video_dec_dpb_size(const struct radeon_info *info, struct ac_video_dec_session_param *param);
-void ac_video_dec_dpb_extent(const struct radeon_info *info,
+uint32_t ac_video_dec_dpb_size(struct ac_mmlib *mmlib, const struct radeon_info *info,
+                               struct ac_video_dec_session_param *param);
+void ac_video_dec_dpb_extent(struct ac_mmlib *mmlib, const struct radeon_info *info,
                              struct ac_video_dec_session_param *param,
                              uint32_t *width, uint32_t *height);
-struct ac_video_dec *ac_create_video_decoder(const struct radeon_info *info, struct ac_video_dec_session_param *param);
-
+struct ac_video_dec *ac_create_video_decoder(struct ac_mmlib *mmlib, const struct radeon_info *info,
+                                             struct ac_video_dec_session_param *param);
 #endif
