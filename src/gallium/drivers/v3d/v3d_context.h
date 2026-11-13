@@ -872,6 +872,8 @@ void v3d_flush_jobs_reading_resource(struct v3d_context *v3d,
                                      struct pipe_resource *prsc,
                                      enum v3d_flush_cond flush_cond,
                                      bool is_compute_pipeline);
+enum mesa_prim v3d_effective_prim(struct v3d_context *v3d,
+                                  enum mesa_prim mode);
 void v3d_update_compiled_shaders(struct v3d_context *v3d, enum mesa_prim prim_mode);
 void v3d_update_compiled_compute(struct v3d_context *v3d);
 

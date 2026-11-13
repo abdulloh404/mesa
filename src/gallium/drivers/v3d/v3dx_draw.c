@@ -485,7 +485,7 @@ emit_shader_state_record(struct v3d_context *v3d,
                 cl_emit(&job->indirect, GL_SHADER_STATE_RECORD_DRAW_INDEX, shader) {
                         shader.enable_clipping = true;
                         shader.point_size_in_shaded_vertex_data =
-                                (info->mode == MESA_PRIM_POINTS &&
+                                (v3d->prim_mode == MESA_PRIM_POINTS &&
                                  v3d->rasterizer->base.point_size_per_vertex);
                         shader.fragment_shader_does_z_writes =
                                 v3d->prog.fs->prog_data.fs->writes_z;
@@ -562,7 +562,7 @@ emit_shader_state_record(struct v3d_context *v3d,
                 shader.enable_clipping = true;
                 /* V3D_DIRTY_PRIM_MODE | V3D_DIRTY_RASTERIZER */
                 shader.point_size_in_shaded_vertex_data =
-                        (info->mode == MESA_PRIM_POINTS &&
+                        (v3d->prim_mode == MESA_PRIM_POINTS &&
                          v3d->rasterizer->base.point_size_per_vertex);
 
                 /* Must be set if the shader modifies Z, discards, or modifies
@@ -1136,6 +1136,7 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
            return;
 
         struct v3d_context *v3d = v3d_context(pctx);
+        const enum mesa_prim eff_mode = v3d_effective_prim(v3d, info->mode);
 
         if (!indirect &&
             !info->primitive_restart &&
@@ -1176,7 +1177,7 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
          * glDrawTransformFeedback() later.
          */
         if (v3d->streamout.num_targets > 0 &&
-            u_base_prim_type(info->mode) != u_base_prim_type(v3d->prim_mode)) {
+            u_base_prim_type(eff_mode) != u_base_prim_type(v3d->prim_mode)) {
                 v3d_update_primitive_counters(v3d);
         }
 
@@ -1235,13 +1236,13 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
          */
         v3d_cl_ensure_space_with_branch(&job->bcl, 256 /* XXX */);
 
-        if (v3d->prim_mode != info->mode) {
-                v3d->prim_mode = info->mode;
+        if (v3d->prim_mode != eff_mode) {
+                v3d->prim_mode = eff_mode;
                 v3d->dirty |= V3D_DIRTY_PRIM_MODE;
         }
 
         v3d_start_draw(v3d);
-        v3d_update_compiled_shaders(v3d, info->mode);
+        v3d_update_compiled_shaders(v3d, eff_mode);
         if (!v3d_check_compiled_shaders(v3d))
                 return;
         v3d_update_job_ez(v3d, job);
@@ -1294,10 +1295,12 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
 
         v3d->prim_restart = info->primitive_restart;
 
-        if (!v3d->prog.gs && !v3d->prim_restart)
+        if (!v3d->prog.gs && !v3d->prog.bind_tes && !v3d->prim_restart)
                 v3d_update_primitives_generated_counter(v3d, info, &draws[0]);
 
-        uint32_t hw_prim_type = v3d_hw_prim_type(info->mode);
+        uint32_t hw_prim_type = v3d->prog.bind_tes ?
+                v3d_hw_prim_type_patches(v3d->patch_vertices) :
+                v3d_hw_prim_type(info->mode);
         if (info->index_size) {
                 uint32_t index_size = info->index_size;
                 uint32_t offset = draws[0].start * index_size;
