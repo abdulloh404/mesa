@@ -1490,13 +1490,6 @@ v3d_instr_delay_cb(nir_instr *instr, void *data)
       }
    }
 
-   /* We should not use very large delays for TMU instructions. Typically,
-    * thread switches will be sufficient to hide all or most of the latency,
-    * so we typically only need a little bit of extra room. If we over-estimate
-    * the latency here we may end up unnecessarily delaying the critical path in
-    * the shader, which would have a negative effect in performance, so here
-    * we are trying to strike a balance based on empirical testing.
-    */
    case nir_instr_type_intrinsic: {
       nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
       if (!c->disable_general_tmu_sched) {
@@ -1509,10 +1502,10 @@ v3d_instr_delay_cb(nir_instr *instr, void *data)
          case nir_intrinsic_load_scratch:
          case nir_intrinsic_load_shared:
          case nir_intrinsic_image_load:
-            return 3;
+            return 50;
          case nir_intrinsic_load_ubo:
             if (nir_src_is_divergent(&intr->src[1]))
-               return 3;
+               return 50;
             FALLTHROUGH;
          default:
             return 1;
@@ -1531,7 +1524,7 @@ v3d_instr_delay_cb(nir_instr *instr, void *data)
    }
 
    case nir_instr_type_tex:
-      return 5;
+      return 50;
    }
 
    return 0;
