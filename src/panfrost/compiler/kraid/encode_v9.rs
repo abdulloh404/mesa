@@ -70,6 +70,10 @@ trait V9Instr: Opcode {
         false
     }
 
+    fn src_force_align(&self, _src: &Src) -> Option<ForcedAlign> {
+        None
+    }
+
     fn encode(&self, encoder: V9Encoder<'_>) -> EncodedInstr;
 }
 
@@ -337,8 +341,19 @@ impl V9Encoder<'_> {
         }
     }
 
-    fn encode_op_src(&self, op: &impl Opcode, src: &Src) -> v9::EncodedSrc {
-        self.encode_typed_src(src, op.src_type(src))
+    fn encode_op_src(&self, op: &impl V9Instr, src: &Src) -> v9::EncodedSrc {
+        let swizzle = if let Some(align) = op.src_force_align(src) {
+            align.validate(src).expect("Invalid force-aligned src");
+            Swizzle::NONE
+        } else {
+            src.swizzle
+        };
+
+        self.encode_typed_src(src, op.src_type(src), swizzle)
+    }
+
+    fn encode_op_src_zero(&self) -> v9::EncodedSrc {
+        self.encode_typed_src(&Src::zero(32), DataType::I32, Swizzle::NONE)
     }
 
     fn encode_src_ref(&self, src: &SrcRef, last_use: bool) -> u8 {
@@ -371,6 +386,7 @@ impl V9Encoder<'_> {
         &self,
         src: &Src,
         src_type: DataType,
+        src_swizzle: Swizzle,
     ) -> v9::EncodedSrc {
         let encoded = self.encode_src_ref(&src.src_ref, src.last_use);
 
@@ -379,7 +395,7 @@ impl V9Encoder<'_> {
         }
 
         let swizzle_widen =
-            AsmSwizzleWiden::from_swizzle(src_type, src.swizzle)
+            AsmSwizzleWiden::from_swizzle(src_type, src_swizzle)
                 .expect("Invalid swizzle");
 
         // Sanity check our source modifiers first
@@ -2447,7 +2463,7 @@ impl V9Instr for OpLdVarBufFlat {
                     sr_dst: e.encode_op_sr_write(self, &self.dst),
                     sample_position: v9::SamplePosition::None,
                     update: UpdateMode::None,
-                    src0: e.encode_typed_src(&Src::from(0u32), DataType::I32),
+                    src0: e.encode_op_src_zero(),
                     offset: offset.try_into().unwrap(),
                 })
             } else {
@@ -2458,7 +2474,7 @@ impl V9Instr for OpLdVarBufFlat {
                     sr_dst: e.encode_op_sr_write(self, &self.dst),
                     sample_position: v9::SamplePosition::None,
                     update: UpdateMode::None,
-                    src0: e.encode_typed_src(&Src::from(0u32), DataType::I32),
+                    src0: e.encode_op_src_zero(),
                     src1: e.encode_op_src(self, &self.offset),
                 })
             }
@@ -2697,7 +2713,11 @@ impl V9Instr for OpMkVecV2I8I16 {
             // This one is weird.  It's labled i16 in ops.rs because that's
             // really what it is but we need to use v2i8 to get it to encode
             // correctly.
-            src2: Some(e.encode_typed_src(&self.accum, DataType::V2I8)),
+            src2: Some(e.encode_typed_src(
+                &self.accum,
+                DataType::V2I8,
+                self.accum.swizzle,
+            )),
         })
     }
 }
@@ -4060,6 +4080,10 @@ pub fn v9_op_src_supports_imm32(
     imm: u32,
 ) -> bool {
     v9_op_match!(op, |op| op.src_supports_imm32(src, arch, imm))
+}
+
+pub fn v9_op_src_force_align(op: &Op, src: &Src) -> Option<ForcedAlign> {
+    v9_op_match!(op, |op| op.src_force_align(src))
 }
 
 pub fn v9_op_src_supports_swizzle(
