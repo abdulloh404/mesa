@@ -263,6 +263,7 @@ struct NOP_ctx_gfx11 {
    RegCounterMap<2> trans_since_wr_by_trans;
 
    /* VALUMaskWriteHazard */
+   std::bitset<128> sgpr_written_by_valu;
    std::bitset<128> sgpr_read_by_valu_as_lanemask;
    std::bitset<128> sgpr_read_by_valu_as_lanemask_then_wr_by_salu;
    std::bitset<128> sgpr_read_by_valu_as_lanemask_then_wr_by_valu;
@@ -287,6 +288,7 @@ struct NOP_ctx_gfx11 {
       vgpr_used_by_ds |= other.vgpr_used_by_ds;
       valu_since_wr_by_trans.join_min(other.valu_since_wr_by_trans);
       trans_since_wr_by_trans.join_min(other.trans_since_wr_by_trans);
+      sgpr_written_by_valu |= other.sgpr_written_by_valu;
       sgpr_read_by_valu_as_lanemask |= other.sgpr_read_by_valu_as_lanemask;
       sgpr_read_by_valu_as_lanemask_then_wr_by_salu |=
          other.sgpr_read_by_valu_as_lanemask_then_wr_by_salu;
@@ -309,6 +311,7 @@ struct NOP_ctx_gfx11 {
              vgpr_used_by_ds == other.vgpr_used_by_ds &&
              valu_since_wr_by_trans == other.valu_since_wr_by_trans &&
              trans_since_wr_by_trans == other.trans_since_wr_by_trans &&
+             sgpr_written_by_valu == other.sgpr_written_by_valu &&
              sgpr_read_by_valu_as_lanemask == other.sgpr_read_by_valu_as_lanemask &&
              sgpr_read_by_valu_as_lanemask_then_wr_by_salu ==
                 other.sgpr_read_by_valu_as_lanemask_then_wr_by_salu &&
@@ -844,7 +847,7 @@ VALU_writes_sgpr(aco_ptr<Instruction>& instr)
 {
    if (instr->isVOPC())
       return true;
-   if (instr->isVOP3() && instr->definitions.size() == 2)
+   if ((instr->isVOP2() || instr->isVOP3()) && instr->definitions.size() == 2)
       return true;
    if (instr->opcode == aco_opcode::v_readfirstlane_b32 ||
        instr->opcode == aco_opcode::v_readlane_b32 ||
@@ -1445,6 +1448,8 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
    }
 
    depctr_wait wait = parse_depctr_wait(instr.get());
+   uint16_t depctr_imm = 0xFFFF;
+
    if (debug_flags & DEBUG_FORCE_WAITDEPS)
       wait = parse_depctr_wait(bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0000));
    else if (instr->isLDSDIR() && state.program->gfx_level >= GFX12)
@@ -1476,14 +1481,14 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
          }
       }
       if (num_trans <= 1 && num_valu <= 5) {
-         bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0fff);
+         depctr_imm &= 0x0fff;
          wait.va_vdst = 0;
       }
    }
 
    if (wait.va_vdst > 0 && state.program->gfx_level < GFX12 &&
        handle_valu_partial_forwarding_hazard(state, instr)) {
-      bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0fff);
+      depctr_imm &= 0x0fff;
       wait.va_vdst = 0;
    }
 
@@ -1493,8 +1498,6 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
        * SALU or VALU.
        */
       if (state.program->wave_size == 64 && (instr->isSALU() || instr->isVALU())) {
-         uint16_t imm = 0xffff;
-
          for (Operand op : instr->operands) {
             if (op.physReg() >= state.program->dev.sgpr_limit)
                continue;
@@ -1504,7 +1507,7 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
 
                /* s_waitcnt_depctr on sa_sdst, implicit wait.sa_sdst=0 is not enough. */
                if (ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_salu[reg]) {
-                  imm &= 0xfffe;
+                  depctr_imm &= 0xfffe;
                   wait.sa_sdst = 0;
                }
 
@@ -1512,18 +1515,15 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
                if (ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu[reg]) {
                   bool is_vcc = reg == vcc || reg == vcc_hi;
                   if (is_vcc && wait.va_vcc > 0) {
-                     imm &= 0xfffd;
+                     depctr_imm &= 0xfffd;
                      wait.va_vcc = 0;
                   } else if (!is_vcc && wait.va_sdst > 0) {
-                     imm &= 0xf1ff;
+                     depctr_imm &= 0xf1ff;
                      wait.va_sdst = 0;
                   }
                }
             }
          }
-
-         if (imm != 0xffff)
-            bld.sopp(aco_opcode::s_waitcnt_depctr, imm);
       }
 
       if (wait.va_vdst == 0) {
@@ -1547,11 +1547,16 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
          ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu[vcc_hi] = false;
       }
 
-      if (state.program->wave_size == 64 && instr->isSALU() &&
-          check_written_regs(instr, ctx.sgpr_read_by_valu_as_lanemask)) {
-         unsigned reg = instr->definitions[0].physReg().reg();
-         for (unsigned i = 0; i < instr->definitions[0].size(); i++)
-            ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_salu[reg + i] = 1;
+      if (state.program->wave_size == 64 && (instr->isSALU() || instr->isSMEM())) {
+         for (Definition def : instr->definitions) {
+            unsigned reg = def.physReg().reg();
+            if (reg <= vcc_hi) {
+               for (unsigned i = 0; i < def.size(); i++) {
+                  if (instr->isSALU() && ctx.sgpr_read_by_valu_as_lanemask[reg + i])
+                     ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_salu[reg + i] = 1;
+               }
+            }
+         }
       }
 
       if (instr->isVALU()) {
@@ -1573,17 +1578,22 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
 
          if (state.program->wave_size == 64) {
             for (Operand& op : instr->operands) {
-               /* This should ignore exec reads */
-               if (!op.isConstant() && op.physReg().reg() < 126)
+               /* A VALU read of a general purpose SGPR which has never been written
+                * by VALU can mitigate the hazard.
+                */
+               if (op.physReg().reg() <= vcc_hi && !ctx.sgpr_written_by_valu[op.physReg()])
                   ctx.sgpr_read_by_valu_as_lanemask.reset();
             }
 
-            if (!instr->definitions.empty() &&
-                instr->definitions.back().getTemp().type() == RegType::sgpr &&
-                check_written_regs(instr, ctx.sgpr_read_by_valu_as_lanemask)) {
+            if (VALU_writes_sgpr(instr)) {
                unsigned reg = instr->definitions.back().physReg().reg();
-               for (unsigned i = 0; i < instr->definitions.back().size(); i++)
-                  ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu[reg + i] = 1;
+               bool used_as_lm = check_written_regs(instr, ctx.sgpr_read_by_valu_as_lanemask);
+
+               for (unsigned i = 0; i < instr->definitions.back().size(); i++) {
+                  ctx.sgpr_written_by_valu[reg + i] = 1;
+                  if (used_as_lm)
+                     ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu[reg + i] = 1;
+               }
             }
 
             switch (instr->opcode) {
@@ -1609,10 +1619,9 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
        */
       if (instr->isVALU() || instr->isSALU()) {
          unsigned expiry_count = instr->isSALU() ? 10 : 11;
-         uint16_t imm = 0xffff;
 
          if (ctx.force_valu_read_sgpr_wait) {
-            imm &= 0xfffe;
+            depctr_imm &= 0xfffe;
             wait.sa_sdst = 0;
             ctx.force_valu_read_sgpr_wait = false;
          }
@@ -1625,7 +1634,7 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
                PhysReg reg = op.physReg().advance(i * 4);
                /* Implicit wait.sa_sdst=0 is not enough. */
                if (ctx.sgpr_read_by_valu_then_wr_by_salu.get(reg) < expiry_count) {
-                  imm &= 0xfffe;
+                  depctr_imm &= 0xfffe;
                   wait.sa_sdst = 0;
                }
                if (instr->isVALU()) {
@@ -1635,19 +1644,16 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
                   if (ctx.sgpr_read_by_valu_then_wr_by_valu[reg]) {
                      bool is_vcc = reg == vcc || reg == vcc_hi;
                      if (is_vcc && wait.va_vcc > 0) {
-                        imm &= 0xfffd;
+                        depctr_imm &= 0xfffd;
                         wait.va_vcc = 0;
                      } else if (!is_vcc && wait.va_sdst > 0) {
-                        imm &= 0xf1ff;
+                        depctr_imm &= 0xf1ff;
                         wait.va_sdst = 0;
                      }
                   }
                }
             }
          }
-
-         if (imm != 0xffff)
-            bld.sopp(aco_opcode::s_waitcnt_depctr, imm);
       }
 
       if (wait.sa_sdst == 0)
@@ -1743,7 +1749,7 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
          if (state.program->gfx_level >= GFX12)
             instr->ldsdir().wait_vsrc = 0;
          else
-            bld.sopp(aco_opcode::s_waitcnt_depctr, 0xffe3);
+            depctr_imm &= 0xffe3;
          ctx.vgpr_used_by_vmem_load.reset();
          ctx.vgpr_used_by_vmem_sample.reset();
          ctx.vgpr_used_by_vmem_bvh.reset();
@@ -1769,6 +1775,11 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
                        instr->definitions[0].bytes());
    } else if (instr->isVALU()) {
       ctx.vgpr_written_by_wmma.reset();
+   }
+
+   /* Emit wait instruction if necessary */
+   if (depctr_imm != 0xFFFF) {
+      bld.sopp(aco_opcode::s_waitcnt_depctr, depctr_imm);
    }
 }
 
@@ -1809,7 +1820,6 @@ resolve_all_gfx11(State& state, NOP_ctx_gfx11& ctx,
    Builder bld(state.program, &new_instructions);
 
    unsigned waitcnt_depctr = 0xffff;
-   bool valu_read_sgpr = false;
 
    /* LdsDirectVALUHazard/VALUPartialForwardingHazard/VALUTransUseHazard */
    bool has_vdst0_since_valu = true;
@@ -1845,10 +1855,6 @@ resolve_all_gfx11(State& state, NOP_ctx_gfx11& ctx,
          waitcnt_depctr &= 0xf1ff;
          ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu.reset();
       }
-      if (ctx.sgpr_read_by_valu_as_lanemask.any()) {
-         valu_read_sgpr = true;
-         ctx.sgpr_read_by_valu_as_lanemask.reset();
-      }
    }
 
    /* VALUReadSGPRHazard */
@@ -1883,16 +1889,6 @@ resolve_all_gfx11(State& state, NOP_ctx_gfx11& ctx,
 
    if (waitcnt_depctr != 0xffff)
       bld.sopp(aco_opcode::s_waitcnt_depctr, waitcnt_depctr);
-
-   if (valu_read_sgpr) {
-      /* This has to be after the s_waitcnt_depctr so that the instruction is not involved in any
-       * other hazards. */
-      bld.vop3(aco_opcode::v_xor3_b32, Definition(PhysReg(256), v1), Operand(PhysReg(256), v1),
-               Operand(PhysReg(0), s1), Operand(PhysReg(0), s1));
-
-      /* workaround possible LdsDirectVALUHazard/VALUPartialForwardingHazard */
-      bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0fff);
-   }
 }
 
 template <typename Ctx>
@@ -2071,6 +2067,10 @@ insert_NOPs(Program* program)
           * TODO: This hypothesis is not yet conclusively proven. More testing is needed.
           */
          initial_ctx.force_valu_read_sgpr_wait = true;
+      } else if (program->gfx_level >= GFX11 && has_previous_part) {
+         /* Assume that every SGPR was previously written by a VALU and used as lanemask. */
+         initial_ctx.sgpr_written_by_valu.flip();
+         initial_ctx.sgpr_read_by_valu_as_lanemask.flip();
       }
 
       mitigate_hazards<NOP_ctx_gfx11, handle_instruction_gfx11, resolve_all_gfx11>(program,
