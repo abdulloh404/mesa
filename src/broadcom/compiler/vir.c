@@ -2190,7 +2190,8 @@ int v3d_shaderdb_dump(struct v3d_compile *c,
         return asprintf(shaderdb_str,
                         "%s shader: %d inst, %d threads, %d loops, "
                         "%d uniforms, %d max-temps, %d:%d spills:fills, "
-                        "%d sfu-stalls, %d inst-and-stalls, %d nops",
+                        "%d sfu-stalls, %d inst-and-stalls, %d nops, "
+                        "%u tmu-pipeline-max",
                         vir_get_stage_name(c),
                         c->qpu_inst_count,
                         c->threads,
@@ -2201,7 +2202,8 @@ int v3d_shaderdb_dump(struct v3d_compile *c,
                         c->fills,
                         c->qpu_inst_stalled_count,
                         c->qpu_inst_count + c->qpu_inst_stalled_count,
-                        c->nop_count);
+                        c->nop_count,
+                        c->tmu.max_pending);
 }
 
 /* This is a list of incremental changes to the compilation strategy

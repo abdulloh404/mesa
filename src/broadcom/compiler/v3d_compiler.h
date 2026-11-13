@@ -630,6 +630,7 @@ struct v3d_compile {
                         uint8_t component_mask;
                 } flush[MAX_TMU_QUEUE_SIZE];
                 uint32_t flush_count;
+                uint32_t max_pending;
                 uint32_t total_count;
         } tmu;
 

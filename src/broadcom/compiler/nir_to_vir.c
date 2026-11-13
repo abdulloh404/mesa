@@ -319,6 +319,7 @@ ntq_add_pending_tmu_flush(struct v3d_compile *c,
         c->tmu.flush[c->tmu.flush_count].def = def;
         c->tmu.flush[c->tmu.flush_count].component_mask = component_mask;
         c->tmu.flush_count++;
+        c->tmu.max_pending = MAX2(c->tmu.max_pending, c->tmu.flush_count);
         c->tmu.total_count++;
 
         if (c->disable_tmu_pipelining)
