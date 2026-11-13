@@ -2540,8 +2540,15 @@ intrinsic("load_tlb_depth_stencil_brcm", dest_comp=1, indices=[BASE, IO_SEMANTIC
 # BASE = sample index
 store("tlb_sample_color_v3d", [1], [BASE, COMPONENT, SRC_TYPE], [])
 
-# FIXME: Temporary V3D intrinsic for TCS per-patch VPM stores.
-# BASE is the VPM row.
+# V3D-specific intrinsic for stores of tessellation control shader
+# per-patch outputs (tessellation levels and user patch varyings).
+#
+# The per-patch data lives in its own column of the VPM, separate from the
+# per-vertex outputs, so the backend needs the row rather than a varying
+# location. The driver lowers per-patch store_output to this form.
+#
+# src[] = { value }
+# BASE = row in the per-patch VPM column
 store("vpm_patch_v3d", [], [BASE])
 
 # V3D-specific intrinsic to load the number of layers attached to
