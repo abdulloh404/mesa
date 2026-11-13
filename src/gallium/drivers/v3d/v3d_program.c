@@ -1777,6 +1777,15 @@ tes_cache_compare(const void *key1, const void *key2)
         return cache_compare(key1, key2, sizeof(struct v3d_tes_key));
 }
 
+static void
+v3d_set_patch_vertices(struct pipe_context *pctx,
+                       uint8_t patch_vertices)
+{
+        struct v3d_context *v3d = v3d_context(pctx);
+        v3d->patch_vertices = patch_vertices;
+        v3d->dirty |= V3D_DIRTY_PATCH_VERTICES;
+}
+
 void
 v3d_program_init(struct pipe_context *pctx)
 {
@@ -1801,6 +1810,8 @@ v3d_program_init(struct pipe_context *pctx)
         pctx->bind_tcs_state = v3d_tcp_state_bind;
         pctx->bind_tes_state = v3d_tep_state_bind;
         pctx->bind_vs_state = v3d_vp_state_bind;
+        pctx->set_patch_vertices = v3d_set_patch_vertices;
+        v3d->patch_vertices = 3;
 
         if (v3d->screen->has_csd) {
                 pctx->create_compute_state = v3d_create_compute_state;
