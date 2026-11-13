@@ -1282,10 +1282,9 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
 
          uint64_t addr = nvk_image_plane_base_address(plane) + level->offset_B;
 
+         uint32_t base_layer = 0;
          if (nil_image->dim == NIL_IMAGE_DIM_3D) {
-            addr += nil_image_level_z_offset_B(nil_image,
-                                               iview->vk.base_mip_level,
-                                               iview->vk.base_array_layer);
+            base_layer = iview->vk.base_array_layer;
             assert(layer_count <= iview->vk.extent.depth);
          } else {
             addr += iview->vk.base_array_layer *
@@ -1322,10 +1321,11 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
                   THIRD_DIMENSION_CONTROL_THIRD_DIMENSION_DEFINES_ARRAY_SIZE,
             });
 
-            P_NV9097_SET_COLOR_TARGET_THIRD_DIMENSION(p, i, layer_count);
+            P_NV9097_SET_COLOR_TARGET_THIRD_DIMENSION(p, i,
+                                                     base_layer + layer_count);
             P_NV9097_SET_COLOR_TARGET_ARRAY_PITCH(p, i,
                nil_image->array_stride_B >> 2);
-            P_NV9097_SET_COLOR_TARGET_LAYER(p, i, 0);
+            P_NV9097_SET_COLOR_TARGET_LAYER(p, i, base_layer);
          } else {
             /* NVIDIA can only render to 2D linear images */
             assert(nil_image->dim == NIL_IMAGE_DIM_2D);
