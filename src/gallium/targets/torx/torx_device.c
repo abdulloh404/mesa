@@ -148,6 +148,10 @@ torx_abi_layout(unsigned *count)
 #include "ethosu/ethosu_public.h"
 #endif
 
+#ifdef GALLIUM_ROCKET
+#include "rocket/rkt_public.h"
+#endif
+
 struct ml_driver_descriptor {
    const char *driver_name;
    struct pipe_ml_device *(*create_device)(const char *spec);
@@ -157,12 +161,15 @@ static const struct ml_driver_descriptor driver_descriptors[] = {
 #ifdef GALLIUM_ETHOSU
    {.driver_name = "ethosu", .create_device = ethosu_ml_device_create},
 #endif
+#ifdef GALLIUM_ROCKET
+   {.driver_name = "rocket", .create_device = rkt_ml_device_create},
+#endif
 };
 
 const struct pipe_ml_device *
 torx_device_probe(void)
 {
-   const char *env = getenv("MESA_ML_DEVICE"); /* DRIVER-GEN-MACS-SRAM, eg. "ethosu-65-256-98304" */
+   const char *env = getenv("MESA_ML_DEVICE"); /* DRIVER-SPEC, eg. "ethosu-65-256-98304" or "rocket-rk3588" */
    char *driver_name = NULL;
    const char *spec = NULL;
    const struct ml_driver_descriptor *dd = NULL;
