@@ -1411,17 +1411,22 @@ v3d_update_compiled_tcs(struct v3d_context *v3d)
 static void
 v3d_update_compiled_vs(struct v3d_context *v3d, enum mesa_prim prim_mode)
 {
+        /* A TES without a TCS is not supported yet: treat it as no
+         * tessellation here and let v3d_check_compiled_shaders reject the
+         * draw instead of dereferencing a missing TCS.
+         */
+        const bool has_tess = v3d->prog.bind_tes && v3d->prog.bind_tcs;
         struct v3d_vs_key local_key;
         struct v3d_vs_key *key = &local_key;
 
         if (!(v3d->dirty & (V3D_DIRTY_VERTTEX |
                             V3D_DIRTY_VTXSTATE |
                             V3D_DIRTY_UNCOMPILED_VS |
-                            ((v3d->prog.bind_gs || v3d->prog.bind_tes) ?
+                            ((v3d->prog.bind_gs || has_tess) ?
                              0 : V3D_DIRTY_RASTERIZER) |
-                            ((v3d->prog.bind_gs || v3d->prog.bind_tes) ?
+                            ((v3d->prog.bind_gs || has_tess) ?
                              0 : V3D_DIRTY_PRIM_MODE) |
-                            (v3d->prog.bind_tes ? V3D_DIRTY_TCS_INPUTS :
+                            (has_tess ? V3D_DIRTY_TCS_INPUTS :
                              v3d->prog.bind_gs ? V3D_DIRTY_GS_INPUTS :
                                                  V3D_DIRTY_FS_INPUTS)))) {
                 return;
@@ -1430,9 +1435,9 @@ v3d_update_compiled_vs(struct v3d_context *v3d, enum mesa_prim prim_mode)
         memset(key, 0, sizeof(*key));
         v3d_setup_shared_key(v3d, &key->base, &v3d->tex[MESA_SHADER_VERTEX]);
         key->base.is_last_geometry_stage =
-                !v3d->prog.bind_gs && !v3d->prog.bind_tes;
+                !v3d->prog.bind_gs && !has_tess;
 
-        if (v3d->prog.bind_tes) {
+        if (has_tess) {
             key->num_used_outputs = v3d->prog.tcs->prog_data.tcs->num_inputs;
             STATIC_ASSERT(sizeof(key->used_outputs) ==
                           sizeof(v3d->prog.tcs->prog_data.tcs->input_slots));
@@ -1496,7 +1501,7 @@ v3d_update_compiled_vs(struct v3d_context *v3d, enum mesa_prim prim_mode)
          * could be required in later geometry stages to compute
          * gl_Position or TF outputs.
          */
-        if (v3d->prog.bind_tes) {
+        if (has_tess) {
                 key->num_used_outputs =
                         v3d->prog.tcs_bin->prog_data.tcs->num_inputs;
                 STATIC_ASSERT(sizeof(key->used_outputs) ==
