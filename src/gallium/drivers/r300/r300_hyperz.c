@@ -154,19 +154,21 @@ static void r300_update_hyperz(struct r300_context* r300)
         return;
     }
 
-    /* Do not set anything if depth and stencil tests are off. */
+    /* Keep compression enabled for dirty depth-cache data, even when depth
+     * and stencil tests are off.
+     */
+    if (r300->zmask_in_use && !r300->locked_zbuffer) {
+        z->zb_bw_cntl |= R300_FAST_FILL_ENABLE |
+                         R300_RD_COMP_ENABLE |
+                         R300_WR_COMP_ENABLE;
+    }
+
+    /* Skip HiZ if depth and stencil tests are off. */
     if (!dsa->dsa.depth_enabled &&
         !dsa->dsa.stencil[0].enabled &&
         !dsa->dsa.stencil[1].enabled) {
         assert(!dsa->dsa.depth_writemask);
         return;
-    }
-
-    /* Zbuffer compression. */
-    if (r300->zmask_in_use && !r300->locked_zbuffer) {
-        z->zb_bw_cntl |= R300_FAST_FILL_ENABLE |
-                         R300_RD_COMP_ENABLE |
-                         R300_WR_COMP_ENABLE;
     }
 
     /* HiZ. */
