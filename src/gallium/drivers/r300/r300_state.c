@@ -1178,6 +1178,9 @@ r300_set_framebuffer_state(struct pipe_context* pipe,
                 unlock_zbuffer = true;
             }
         }
+    } else if (r300->hiz_in_use &&
+               !pipe_surface_equal(&current_state->zsbuf, &state->zsbuf)) {
+        r300->hiz_in_use = false;
     }
     assert(state->zsbuf.texture || (r300->locked_zbuffer && !unlock_zbuffer) || !r300->zmask_in_use);
 
