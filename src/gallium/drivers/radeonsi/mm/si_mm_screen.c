@@ -433,10 +433,14 @@ static bool si_vid_is_format_supported(struct pipe_screen *screen, enum pipe_for
    switch (format) {
    case PIPE_FORMAT_NV12:
       return formats.nv12;
+   case PIPE_FORMAT_NV16:
+      return formats.nv16;
    case PIPE_FORMAT_P010:
       return formats.p010;
    case PIPE_FORMAT_P012:
       return formats.p012;
+   case PIPE_FORMAT_P210:
+      return formats.p210;
    case PIPE_FORMAT_Y8_400_UNORM:
       return formats.y8_400;
    case PIPE_FORMAT_U8Y8V8Y8_422_UNORM:
