@@ -1209,7 +1209,7 @@ anv_cmd_buffer_push_descriptor_sets(struct anv_cmd_buffer *cmd_buffer,
    if (!bind_state)
       return;
    struct anv_push_descriptor_set *push_set = &bind_state->push_descriptor;
-   if (!anv_push_descriptor_set_init(cmd_buffer, push_set, set_layout))
+   if (!anv_push_descriptor_set_init(cmd_buffer, push_set, set_layout, false))
       return;
 
    anv_descriptor_set_write(cmd_buffer->device, &push_set->set,
@@ -1260,7 +1260,10 @@ void anv_CmdPushDescriptorSetWithTemplate2(
    if (!bind_state)
       return;
    struct anv_push_descriptor_set *push_set = &bind_state->push_descriptor;
-   if (!anv_push_descriptor_set_init(cmd_buffer, push_set, set_layout))
+   const bool overwrite_all =
+      anv_descriptor_template_overwrites_set(set_layout, template);
+   if (!anv_push_descriptor_set_init(cmd_buffer, push_set, set_layout,
+                                     overwrite_all))
       return;
 
    anv_descriptor_set_write_template(cmd_buffer->device, &push_set->set,

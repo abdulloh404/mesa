@@ -9,6 +9,8 @@
 
 #define ANV_C_TEST(S, N, C) extern "C" void C(void); TEST(S, N) { C(); }
 
+ANV_C_TEST(DescriptorTemplate, Coverage, descriptor_template_coverage_test);
+
 ANV_C_TEST(StatePool, Regular, state_pool_test);
 ANV_C_TEST(StatePool, FreeListOnly, state_pool_free_list_only_test);
 ANV_C_TEST(StatePool, MaxSizeOverLimit, state_pool_max_size_over_limit);

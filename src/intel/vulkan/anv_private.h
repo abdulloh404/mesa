@@ -3930,9 +3930,15 @@ struct anv_descriptor_pool {
 };
 
 bool
+anv_descriptor_template_overwrites_set(
+   const struct anv_descriptor_set_layout *layout,
+   const struct vk_descriptor_update_template *template);
+
+bool
 anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
                              struct anv_push_descriptor_set *push_set,
-                             struct anv_descriptor_set_layout *layout);
+                             struct anv_descriptor_set_layout *layout,
+                             bool overwrite_all);
 
 void
 anv_push_descriptor_set_finish(struct anv_push_descriptor_set *push_set);

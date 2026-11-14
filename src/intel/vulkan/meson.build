@@ -367,6 +367,7 @@ if with_tests
 
   files_anv_tests = files(
     'tests/anv_tests.cpp',
+    'tests/descriptor_template.c',
 
     'tests/state_pool.c',
     'tests/state_pool_free_list_only.c',

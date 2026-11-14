@@ -1815,13 +1815,42 @@ VkResult anv_FreeDescriptorSets(
    return VK_SUCCESS;
 }
 
+/* Recognize templates which replace every binding in order.  More complex
+ * templates (including split or overlapping writes) retain the old contents.
+ * This deliberately does not infer coverage from the total descriptor count.
+ */
+bool
+anv_descriptor_template_overwrites_set(
+   const struct anv_descriptor_set_layout *layout,
+   const struct vk_descriptor_update_template *template)
+{
+   uint32_t entry = 0;
+   for (uint32_t b = 0; b < layout->binding_count; b++) {
+      const struct anv_descriptor_set_binding_layout *binding = &layout->binding[b];
+      if (binding->array_size == 0)
+         continue;
+
+      if (entry == template->entry_count)
+         return false;
+
+      const struct vk_descriptor_template_entry *e = &template->entries[entry++];
+      if (e->binding != b || e->array_element != 0 ||
+          e->array_count != binding->array_size || e->type != binding->type)
+         return false;
+   }
+
+   return entry == template->entry_count;
+}
+
 bool
 anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
                              struct anv_push_descriptor_set *push_set,
-                             struct anv_descriptor_set_layout *layout)
+                             struct anv_descriptor_set_layout *layout,
+                             bool overwrite_all)
 {
    struct anv_descriptor_set *set = &push_set->set;
    /* Only copy the old descriptor data if needed :
+    *    - not if the update overwrites the entire set
     *    - not if there was no previous layout
     *    - not if the layout is different (descriptor set data becomes
     *      undefined)
@@ -1831,7 +1860,8 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
     * TODO: we could optimizer further, try to keep a copy of the old data on
     *       the host, try to copy only the non newly written bits, ...
     */
-   const bool copy_old_descriptors = set->layout != NULL &&
+   const bool copy_old_descriptors = !overwrite_all &&
+                                     set->layout != NULL &&
                                      set->layout == layout &&
                                      layout->descriptor_count > 1;
 
