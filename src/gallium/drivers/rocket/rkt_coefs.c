@@ -135,6 +135,49 @@ calculate_bias_correction(struct rkt_ml_subgraph *subgraph,
    return correction;
 }
 
+float
+rkt_max_weights_scale(const struct pipe_ml_operation *poperation)
+{
+   const struct pipe_tensor *weight_tensor = poperation->conv.weight_tensor;
+   unsigned output_channels = poperation->output_tensors[0]->dims[3];
+   float scale = weight_tensor->scale;
+
+   if (weight_tensor->scales) {
+      for (unsigned oc = 0; oc < output_channels; oc++)
+         scale = MAX2(scale, weight_tensor->scales[oc]);
+   }
+
+   return scale;
+}
+
+static void
+pack_per_channel(void *map, const int32_t *biases,
+                 const struct pipe_ml_operation *poperation)
+{
+   const float *scales = poperation->conv.weight_tensor->scales;
+   unsigned output_channels = poperation->output_tensors[0]->dims[3];
+   float max_scale = rkt_max_weights_scale(poperation);
+
+   int16_t *bn_muls =
+      (int16_t *)((uint8_t *)map + rkt_bn_muls_offset(output_channels));
+
+   for (unsigned oc = 0; oc < output_channels; oc++) {
+      uint8_t *group = (uint8_t *)map + oc / BS_GROUP * BS_GROUP *
+                                           (sizeof(int32_t) + sizeof(int16_t));
+      int32_t *group_biases = (int32_t *)group;
+      int16_t *group_muls = (int16_t *)(group + BS_GROUP * sizeof(int32_t));
+      /* Channels whose weights are all 0 can have a scale of 0 */
+      float ratio = max_scale > 0 ? scales[oc] / max_scale : 0;
+      int k = ratio > 0 ? CLAMP((int)floorf(-log2f(ratio)), 0, BN_MUL_SHIFT)
+                        : BN_MUL_SHIFT;
+
+      group_biases[oc % BS_GROUP] = biases[oc];
+      group_muls[oc % BS_GROUP] =
+         MIN2(lroundf(ratio * (1 << k) * (1 << BS_MUL_SHIFT)), INT16_MAX);
+      bn_muls[oc] = 1 << (BN_MUL_SHIFT - k);
+   }
+}
+
 struct pipe_resource *
 rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
                 const struct pipe_ml_operation *poperation,
@@ -146,12 +189,22 @@ rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
    struct pipe_transfer *transfer_out;
    int32_t *biases_in = (int32_t *)poperation->conv.bias_tensor->data;
    void *weights = poperation->conv.weight_tensor->data;
+   bool per_channel = poperation->conv.weight_tensor->scales != NULL;
    struct pipe_resource *rsc;
    uint32_t *biases;
+   unsigned size;
+   void *map;
 
-   rsc = pipe_buffer_create(pcontext->screen, 0, PIPE_USAGE_DEFAULT,
-                            output_channels * sizeof(uint32_t));
-   biases = pipe_buffer_map(pcontext, rsc, PIPE_MAP_WRITE, &transfer_out);
+   if (per_channel)
+      size = rkt_bn_muls_offset(output_channels) +
+             output_channels * sizeof(int16_t);
+   else
+      size = output_channels * sizeof(uint32_t);
+
+   rsc = pipe_buffer_create(pcontext->screen, 0, PIPE_USAGE_DEFAULT, size);
+   map = pipe_buffer_map(pcontext, rsc, PIPE_MAP_WRITE, &transfer_out);
+   memset(map, 0, size);
+   biases = per_channel ? calloc(output_channels, sizeof(*biases)) : map;
 
    // DBG("weight_scale %x\n",
    // fui(poperation->conv.weight_tensor->scale));
@@ -213,10 +266,14 @@ rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
       }
    }
 
+   if (per_channel) {
+      pack_per_channel(map, (int32_t *)biases, poperation);
+      free(biases);
+   }
+
    if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS)) {
       static int task = 0;
-      rkt_dump_buffer((uint8_t *)biases, "biases", 0, task++, 0,
-                      output_channels * sizeof(uint32_t));
+      rkt_dump_buffer(map, "biases", 0, task++, 0, size);
    }
 
    pipe_buffer_unmap(pcontext, transfer_out);

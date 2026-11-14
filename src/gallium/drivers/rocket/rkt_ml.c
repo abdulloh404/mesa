@@ -207,7 +207,8 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
    operation->weights_height = poperation->conv.weight_tensor->dims[1];
    operation->weights_zero_point =
       rkt_zero_point(poperation->conv.weight_tensor);
-   operation->weights_scale = poperation->conv.weight_tensor->scale;
+   operation->weights_scale = rkt_max_weights_scale(poperation);
+   operation->per_channel = poperation->conv.weight_tensor->scales != NULL;
 
    operation->weights = rkt_fill_weights(subgraph, poperation);
    operation->biases =
@@ -285,14 +286,39 @@ input_fits(const struct pipe_ml_operation *poperation)
    return rkt_task_input_fits(&operation);
 }
 
+/* A single scale and zero point for the whole tensor */
 static bool
-tensor_quantization_supported(struct pipe_tensor *tensor)
+per_tensor_quantization_supported(struct pipe_tensor *tensor)
 {
-   /*
-    * Per-axis quantization not supported, for details see:
-    * https://ai.google.dev/edge/litert/models/quantization_spec#per-axis_vs_per-tensor
-    */
    return tensor->scales == NULL && tensor->zero_points == NULL;
+}
+
+/*
+ * A scale per channel, applied by the DPU, with a zero point shared by all of
+ * them:
+ * https://ai.google.dev/edge/litert/models/quantization_spec#per-axis_vs_per-tensor
+ */
+static bool
+per_channel_quantization_supported(struct pipe_tensor *tensor,
+                                   unsigned channels)
+{
+   if (!tensor->scales)
+      return false;
+
+   for (unsigned i = 0; i < channels; i++) {
+      if (tensor->zero_points && tensor->zero_points[i] != tensor->zero_point)
+         return false;
+   }
+
+   return true;
+}
+
+/* The weights and biases can have either */
+static bool
+coefs_quantization_supported(struct pipe_tensor *tensor, unsigned channels)
+{
+   return per_tensor_quantization_supported(tensor) ||
+          per_channel_quantization_supported(tensor, channels);
 }
 
 /*
@@ -337,19 +363,20 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
       struct pipe_tensor *weight_tensor = operation->conv.weight_tensor;
       struct pipe_tensor *bias_tensor = operation->conv.bias_tensor;
       struct pipe_tensor *output_tensor = operation->output_tensors[0];
+      unsigned output_channels = output_tensor->dims[3];
 
-      /* Dilation, per-axis quantization, non-8-bit tensors and missing biases
-       * not yet implemented. The driver also stores a single stride
-       * (operation->stride), so a convolution with stride_x != stride_y would
-       * be programmed with the wrong geometry; leave it on the CPU until both
-       * strides are plumbed through. */
+      /* Dilation, non-8-bit tensors and missing biases not yet implemented.
+       * The driver also stores a single stride (operation->stride), so a
+       * convolution with stride_x != stride_y would be programmed with the
+       * wrong geometry; leave it on the CPU until both strides are plumbed
+       * through. */
       if (bias_tensor &&
           input_tensor->type_size == 1 && weight_tensor->type_size == 1 &&
           output_tensor->type_size == 1 &&
-          tensor_quantization_supported(input_tensor) &&
-          tensor_quantization_supported(weight_tensor) &&
-          tensor_quantization_supported(bias_tensor) &&
-          tensor_quantization_supported(output_tensor) &&
+          per_tensor_quantization_supported(input_tensor) &&
+          coefs_quantization_supported(weight_tensor, output_channels) &&
+          coefs_quantization_supported(bias_tensor, output_channels) &&
+          per_tensor_quantization_supported(output_tensor) &&
           operation->conv.stride_x == operation->conv.stride_y &&
           operation->conv.dilation_width_factor == 1 &&
           operation->conv.dilation_height_factor == 1 &&
@@ -381,8 +408,8 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
                   input_tensor->type_size == 1 &&
                   output_tensor->type_size == 1 &&
                   depthwise_supported(input_tensor) &&
-                  tensor_quantization_supported(input_tensor) &&
-                  tensor_quantization_supported(output_tensor) &&
+                  per_tensor_quantization_supported(input_tensor) &&
+                  per_tensor_quantization_supported(output_tensor) &&
                   filter_width == filter_height &&
                   filter_width <= 31 &&
                   filter_width % 2 == 1 &&

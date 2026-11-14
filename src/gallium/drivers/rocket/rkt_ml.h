@@ -46,6 +46,37 @@ rkt_zero_point(const struct pipe_tensor *tensor)
    return tensor->zero_point - rkt_sign_offset(tensor->is_signed);
 }
 
+/*
+ * BS and BN correspond to the X1 and X2 units of NVDLA's SDP, which can read
+ * the operands of their multipliers per channel from memory:
+ * http://nvdla.org/hw/v1/ias/unit_description.html#single-point-data-processor
+ *
+ * With per-channel weight scales, each channel's scale relative to the largest
+ * one, r = 2^-k * m with m in (0.5, 1], is applied by the multipliers of BS
+ * and BN, which read their int16 operands from the biases buffer:
+ *
+ *  - BS: m in units of 2^-BS_MUL_SHIFT. BS reads groups of BS_GROUP output
+ *    channels: BS_GROUP int32 biases followed by BS_GROUP int16 multipliers.
+ *  - BN: the exact power of two 2^-k, in units of 2^-BN_MUL_SHIFT, one int16
+ *    per channel starting at rkt_bn_muls_offset().
+ *
+ * The shift is shared by all channels, so a single multiplier would lose the
+ * precision of small ratios: in units of 2^-BS_MUL_SHIFT, 0.001 becomes 16 and
+ * keeps 4 bits, while 0.512 * 2^-9 is 8389 in BS and exact in BN.
+ */
+#define BS_GROUP      8
+#define BS_MUL_SHIFT  14
+#define BN_MUL_SHIFT  14
+#define BN_MULS_ALIGN 64
+
+static inline unsigned
+rkt_bn_muls_offset(unsigned output_channels)
+{
+   return align(DIV_ROUND_UP(output_channels, BS_GROUP) * BS_GROUP *
+                   (sizeof(int32_t) + sizeof(int16_t)),
+                BN_MULS_ALIGN);
+}
+
 struct split_task {
    unsigned num;
 
@@ -135,7 +166,8 @@ struct rkt_operation {
    unsigned weights_width;
    unsigned weights_height;
    int8_t weights_zero_point;
-   float weights_scale;
+   float weights_scale; /* the largest one, with per-channel scales */
+   bool per_channel;
 
    int add_tensor;
 

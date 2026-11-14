@@ -205,7 +205,11 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
       feat_mode_cfg |= DPU_FEATURE_MODE_CFG_CONV_MODE(3);
 
    EMIT(REG_DPU_FEATURE_MODE_CFG, feat_mode_cfg);
-   EMIT(REG_DPU_DATA_FORMAT, 0);
+   EMIT(REG_DPU_DATA_FORMAT,
+        operation->per_channel
+           ? DPU_DATA_FORMAT_BS_MUL_SHIFT_VALUE_NEG(BS_MUL_SHIFT) |
+                DPU_DATA_FORMAT_BN_MUL_SHIFT_VALUE_NEG(BN_MUL_SHIFT)
+           : 0);
    EMIT(REG_DPU_OFFSET_PEND, 0);
    EMIT(REG_DPU_DST_BASE_ADDR,
         rkt_get_tensor(subgraph, operation->output_index)->phys_addr +
@@ -228,9 +232,13 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
    EMIT(REG_DPU_BS_CFG, DPU_BS_CFG_BS_ALU_ALGO(2) | DPU_BS_CFG_BS_ALU_SRC(1) |
                            DPU_BS_CFG_BS_RELU_BYPASS(
                               !(operation->relu && operation->add_tensor != -1)) |
-                           DPU_BS_CFG_BS_MUL_BYPASS(1));
+                           DPU_BS_CFG_BS_MUL_BYPASS(!operation->per_channel));
    EMIT(REG_DPU_BS_ALU_CFG, 0);
-   EMIT(REG_DPU_BS_MUL_CFG, 0);
+   EMIT(REG_DPU_BS_MUL_CFG,
+        operation->per_channel
+           ? DPU_BS_MUL_CFG_BS_MUL_SHIFT_VALUE(BS_MUL_SHIFT) |
+                DPU_BS_MUL_CFG_BS_MUL_SRC(1)
+           : 0);
    EMIT(REG_DPU_BS_RELUX_CMP_VALUE, 0);
 
    if (operation->depthwise) {
@@ -251,10 +259,16 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
         DPU_WDMA_SIZE_1_HEIGHT_WDMA(task->output_height - 1) |
            DPU_WDMA_SIZE_1_WIDTH_WDMA(task->output_width - 1));
    EMIT(REG_DPU_BN_CFG,
-        DPU_BN_CFG_BN_RELU_BYPASS(1) | DPU_BN_CFG_BN_MUL_BYPASS(1) |
-           DPU_BN_CFG_BN_ALU_BYPASS(1) | DPU_BN_CFG_BN_BYPASS(1));
+        DPU_BN_CFG_BN_RELU_BYPASS(1) |
+           DPU_BN_CFG_BN_MUL_BYPASS(!operation->per_channel) |
+           DPU_BN_CFG_BN_ALU_BYPASS(1) |
+           DPU_BN_CFG_BN_BYPASS(!operation->per_channel));
    EMIT(REG_DPU_BN_ALU_CFG, 0);
-   EMIT(REG_DPU_BN_MUL_CFG, 0);
+   EMIT(REG_DPU_BN_MUL_CFG,
+        operation->per_channel
+           ? DPU_BN_MUL_CFG_BN_MUL_SHIFT_VALUE(BN_MUL_SHIFT) |
+                DPU_BN_MUL_CFG_BN_MUL_SRC(1)
+           : 0);
    EMIT(REG_DPU_BN_RELUX_CMP_VALUE, 0);
 
    if (operation->add_tensor != -1) {
@@ -366,11 +380,23 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
       EMIT(REG_DPU_RDMA_RDMA_SRC_BASE_ADDR, 0);
    }
 
-   EMIT(REG_DPU_RDMA_RDMA_BRDMA_CFG, DPU_RDMA_RDMA_BRDMA_CFG_BRDMA_DATA_USE(1));
+   /* Bit 0 fetches the BS ALU operands (biases), bit 2 the BS multipliers */
+   EMIT(REG_DPU_RDMA_RDMA_BRDMA_CFG,
+        DPU_RDMA_RDMA_BRDMA_CFG_BRDMA_DATA_USE(operation->per_channel ? 0x5
+                                                                      : 0x1));
    EMIT(REG_DPU_RDMA_RDMA_BS_BASE_ADDR,
         rkt_resource(operation->biases)->phys_addr);
-   EMIT(REG_DPU_RDMA_RDMA_NRDMA_CFG, 0);
-   EMIT(REG_DPU_RDMA_RDMA_BN_BASE_ADDR, 0);
+   /* Bit 2 fetches the BN multipliers */
+   if (operation->per_channel) {
+      EMIT(REG_DPU_RDMA_RDMA_NRDMA_CFG,
+           DPU_RDMA_RDMA_NRDMA_CFG_NRDMA_DATA_USE(0x4));
+      EMIT(REG_DPU_RDMA_RDMA_BN_BASE_ADDR,
+           rkt_resource(operation->biases)->phys_addr +
+              rkt_bn_muls_offset(task->output_channels_real));
+   } else {
+      EMIT(REG_DPU_RDMA_RDMA_NRDMA_CFG, 0);
+      EMIT(REG_DPU_RDMA_RDMA_BN_BASE_ADDR, 0);
+   }
 
    unsigned ew_stride =
       MAX2(operation->output_width * operation->output_height, 12);

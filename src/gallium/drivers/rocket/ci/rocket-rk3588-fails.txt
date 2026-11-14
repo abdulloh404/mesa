@@ -32,3 +32,4 @@ teflon/micronet_vww.0054,Crash
 teflon/micronet_vww.0061,Crash
 teflon/micronet_vww.0066,Crash
 teflon/micronet_vww.whole,Crash
+teflon/wav2letter.whole,Fail
