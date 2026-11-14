@@ -12,6 +12,8 @@
 #include "util/bitscan.h"
 #include "util/enum_operators.h"
 
+#include "clc597.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -606,10 +608,10 @@ mme_tu104_read_fifoed(struct mme_builder *b,
                       struct mme_value64 addr,
                       struct mme_value count)
 {
-   mme_mthd(b, 0x0550 /* NVC597_SET_MME_MEM_ADDRESS_A */);
+   mme_mthd(b, NVC597_SET_MME_MEM_ADDRESS_A);
    mme_emit_addr64(b, addr);
 
-   mme_mthd(b, 0x0560 /* NVC597_MME_DMA_READ_FIFOED */);
+   mme_mthd(b, NVC597_MME_DMA_READ_FIFOED);
    mme_emit(b, count);
 
    mme_tu104_load_barrier(b);
