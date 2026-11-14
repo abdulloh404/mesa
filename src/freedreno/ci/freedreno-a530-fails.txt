@@ -189,10 +189,6 @@ spec@arb_shader_image_load_store@qualifiers@rgba8_snorm/permissive layout qualif
 spec@arb_shader_image_load_store@qualifiers@rgba8_snorm/strict layout qualifiers/permissive access qualifiers/permissive binding test,Fail
 spec@arb_shader_image_load_store@qualifiers@rgba8_snorm/strict layout qualifiers/permissive access qualifiers/strict binding test,Fail
 spec@arb_shader_image_load_store@indexing,Crash
-spec@arb_shader_image_load_store@max-size,Fail
-spec@arb_shader_image_load_store@max-size@image1DArray max size test/16384x8x1x1,Fail
-spec@arb_shader_image_load_store@max-size@image2DArray max size test/16384x8x8x1,Fail
-spec@arb_shader_image_load_store@max-size@image2DArray max size test/8x16384x8x1,Fail
 
 spec@!opengl 1.1@polygon-mode-facing,Fail
 spec@!opengl 1.1@polygon-mode-offset,Fail

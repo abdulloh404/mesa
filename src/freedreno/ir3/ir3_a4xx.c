@@ -215,22 +215,43 @@ get_image_offset(struct ir3_context *ctx, const nir_intrinsic_instr *instr,
     */
    unsigned cb = A4XX_SSBO_CB_BASE(ctx->s->info.num_ssbos + index);
 
-   /* offset = coords.x * bytes_per_pixel: */
-   offset = ir3_MUL_S24(b, coords[0], 0, create_uniform(b, cb + 3), 0);
-   if (ncoords > 1) {
-      /* offset += coords.y * y_pitch: (where y_pitch is the layer_size from
-       * .z for 1D arrays.)
+   /* offset = layer * array_pitch, where the layer is .z, or .y for 1D
+    * arrays:
+    *
+    * The array pitch is easily past the 8MB that a mad.s24 operand can hold
+    * (e.g. a 2048x2048 RGBA8 layer, or even a 16384-wide RGBA32F 1D array
+    * layer, which is padded to 32 rows when it has a single level), so do a
+    * 32-bit multiply.  The layer (at most 2048 for 3D or 256 for array layers)
+    * fits in 16 bits, so we can skip the madsh.m16 of its high half.
+    */
+   bool is_1d = nir_intrinsic_image_dim(instr) == GLSL_SAMPLER_DIM_1D;
+   unsigned layer_coord = is_1d ? 1 : 2;
+   if (ncoords > layer_coord) {
+      struct ir3_instruction *array_pitch = create_uniform(b, cb + 2);
+      offset = ir3_MULL_U(b, coords[layer_coord], 0, array_pitch, 0);
+      offset = ir3_MADSH_M16(b, coords[layer_coord], 0, array_pitch, 0,
+                             offset, 0);
+   } else {
+      offset = NULL;
+   }
+
+   if (ncoords > 1 && !is_1d) {
+      /* offset += coords.y * row_pitch: The row pitch is at most 16384 * 16
+       * bytes, so this fits in mad.s24.
        */
-      uint32_t pitch_index =
-         nir_intrinsic_image_dim(instr) == GLSL_SAMPLER_DIM_1D ? 2 : 1;
-      offset =
-         ir3_MAD_S24(b, create_uniform(b, cb + pitch_index), 0, coords[1], 0, offset, 0);
+      struct ir3_instruction *row_pitch = create_uniform(b, cb + 1);
+      if (offset)
+         offset = ir3_MAD_S24(b, row_pitch, 0, coords[1], 0, offset, 0);
+      else
+         offset = ir3_MUL_S24(b, row_pitch, 0, coords[1], 0);
    }
-   if (ncoords > 2) {
-      /* offset += coords.z * z_pitch: */
-      offset =
-         ir3_MAD_S24(b, create_uniform(b, cb + 2), 0, coords[2], 0, offset, 0);
-   }
+
+   /* offset += coords.x * bytes_per_pixel: */
+   struct ir3_instruction *cpp = create_uniform(b, cb + 3);
+   if (offset)
+      offset = ir3_MAD_S24(b, coords[0], 0, cpp, 0, offset, 0);
+   else
+      offset = ir3_MUL_S24(b, coords[0], 0, cpp, 0);
 
    /* a4xx: must add in the base address: */
    if (ctx->compiler->gen == 4)
