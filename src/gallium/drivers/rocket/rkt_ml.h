@@ -19,6 +19,18 @@
 #define WEIGHT_ATOMIC_SIZE    32
 #define ATOMIC_K_SIZE         16
 
+static inline uint8_t
+rkt_sign_offset(bool is_signed)
+{
+   return is_signed ? 0 : 0x80;
+}
+
+static inline int
+rkt_zero_point(const struct pipe_tensor *tensor)
+{
+   return tensor->zero_point - rkt_sign_offset(tensor->is_signed);
+}
+
 struct split_task {
    unsigned num;
 
@@ -40,7 +52,7 @@ struct split_task {
    unsigned input_height;
    unsigned input_channels;
    unsigned input_channels_real;
-   uint8_t input_zero_point;
+   int8_t input_zero_point;
    float input_scale;
    unsigned input_data_entries;
    int input_line_stride;
@@ -51,7 +63,7 @@ struct split_task {
    unsigned output_height;
    unsigned output_channels;
    unsigned output_channels_real;
-   uint8_t output_zero_point;
+   int8_t output_zero_point;
    float output_scale;
    int output_surface_stride;
    unsigned output_offset;
@@ -59,7 +71,7 @@ struct split_task {
    unsigned weights_width;
    unsigned weights_height;
    unsigned weights_kernels;
-   unsigned weights_zero_point;
+   int8_t weights_zero_point;
    float weights_scale;
 
    unsigned input_banks;
@@ -118,7 +130,7 @@ struct rkt_operation {
 
          unsigned weights_width;
          unsigned weights_height;
-         uint8_t weights_zero_point;
+         int8_t weights_zero_point;
          float weights_scale;
       } conv;
       struct {

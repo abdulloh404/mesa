@@ -17,7 +17,7 @@ fill_feature_map(struct rkt_feature_map *map, const struct pipe_tensor *tensor)
    map->width = tensor->dims[1];
    map->height = tensor->dims[2];
    map->channels = tensor->dims[3];
-   map->zero_point = tensor->zero_point;
+   map->zero_point = rkt_zero_point(tensor);
    map->scale = tensor->scale;
 }
 
@@ -42,7 +42,7 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
    operation->conv.weights_width = poperation->conv.weight_tensor->dims[1];
    operation->conv.weights_height = poperation->conv.weight_tensor->dims[2];
    operation->conv.weights_zero_point =
-      poperation->conv.weight_tensor->zero_point;
+      rkt_zero_point(poperation->conv.weight_tensor);
    operation->conv.weights_scale = poperation->conv.weight_tensor->scale;
 
    operation->conv.weights = rkt_fill_weights(subgraph, poperation);
@@ -59,16 +59,16 @@ lower_pooling(struct rkt_ml_subgraph *subgraph,
     * every tap holds the constant weight 1/(fw*fh) -- this is how the
     * vendor blob does it too, and it reuses the tested convolution path
     * (and completes on the DPU, so no PPU or kernel changes). The tap is
-    * stored as 16 in the hardware's signed weight domain (uint8 144 with
-    * zero_point 128) and the 1/(fw*fh*16) factor is folded into the
-    * weight scale; the DPU requantization then yields the average. */
+    * stored as 16 with a zero point of 0, and the 1/(fw*fh*16) factor
+    * is folded into the weight scale; the DPU requantization then
+    * yields the average. */
    unsigned fw = poperation->pooling.filter_width;
    unsigned fh = poperation->pooling.filter_height;
    unsigned channels = poperation->input_tensors[0]->dims[3];
    const uint8_t weight_step = 16;
 
    uint8_t *weights = malloc(fw * fh * channels);
-   memset(weights, 0x80 + weight_step, fw * fh * channels);
+   memset(weights, weight_step, fw * fh * channels);
    int32_t *biases = calloc(channels, sizeof(int32_t));
 
    struct pipe_tensor weight_tensor = {0};
@@ -77,7 +77,8 @@ lower_pooling(struct rkt_ml_subgraph *subgraph,
    weight_tensor.dims[1] = fh;
    weight_tensor.dims[2] = fw;
    weight_tensor.dims[3] = channels;
-   weight_tensor.zero_point = 0x80;
+   weight_tensor.zero_point = 0;
+   weight_tensor.is_signed = true;
    weight_tensor.scale = 1.0f / ((float)(fw * fh) * (float)weight_step);
 
    struct pipe_tensor bias_tensor = {0};
@@ -175,7 +176,8 @@ lower_add(struct rkt_ml_subgraph *subgraph,
 
       producer->output.index = poperation->output_tensors[0]->index;
       producer->output.scale = poperation->output_tensors[0]->scale;
-      producer->output.zero_point = poperation->output_tensors[0]->zero_point;
+      producer->output.zero_point =
+         rkt_zero_point(poperation->output_tensors[0]);
 
       return false;
    }
