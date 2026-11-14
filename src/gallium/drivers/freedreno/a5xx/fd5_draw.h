@@ -37,15 +37,7 @@ fd5_draw(struct fd_batch *batch, struct fd_ringbuffer *ring,
    emit_marker5(ring, 7);
 
    OUT_PKT7(ring, CP_DRAW_INDX_OFFSET, idx_buffer ? 7 : 3);
-   if (vismode == USE_VISIBILITY) {
-      /* leave vis mode blank for now, it will be patched up when
-       * we know if we are binning or not
-       */
-      OUT_RINGP(ring, DRAW4(primtype, src_sel, idx_type, 0),
-                &batch->draw_patches);
-   } else {
-      OUT_RING(ring, DRAW4(primtype, src_sel, idx_type, vismode));
-   }
+   fd4_emit_draw_initiator(batch, ring, primtype, src_sel, idx_type, vismode);
    OUT_RING(ring, instances); /* NumInstances */
    OUT_RING(ring, count);     /* NumIndices */
    if (idx_buffer) {
@@ -81,17 +73,15 @@ fd5_draw_emit(struct fd_batch *batch, struct fd_ringbuffer *ring,
          max_indices = idx->width0 / info->index_size;
 
          OUT_PKT7(ring, CP_DRAW_INDX_INDIRECT, 6);
-         OUT_RINGP(ring,
-                   DRAW4(primtype, DI_SRC_SEL_DMA,
-                         fd4_size2indextype(info->index_size), 0),
-                   &batch->draw_patches);
+         fd4_emit_draw_initiator(batch, ring, primtype, DI_SRC_SEL_DMA,
+                                 fd4_size2indextype(info->index_size), vismode);
          OUT_RELOC(ring, fd_resource(idx)->bo, index_offset, 0, 0);
          OUT_RING(ring, A5XX_CP_DRAW_INDX_INDIRECT_3_MAX_INDICES(max_indices));
          OUT_RELOC(ring, ind->bo, indirect->offset, 0, 0);
       } else {
          OUT_PKT7(ring, CP_DRAW_INDIRECT, 3);
-         OUT_RINGP(ring, DRAW4(primtype, DI_SRC_SEL_AUTO_INDEX, 0, 0),
-                   &batch->draw_patches);
+         fd4_emit_draw_initiator(batch, ring, primtype, DI_SRC_SEL_AUTO_INDEX,
+                                 0, vismode);
          OUT_RELOC(ring, ind->bo, indirect->offset, 0, 0);
       }
 
