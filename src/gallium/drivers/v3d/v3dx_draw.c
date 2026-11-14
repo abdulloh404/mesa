@@ -946,7 +946,7 @@ emit_shader_state_record(struct v3d_context *v3d,
         }
 }
 
-static void
+static bool
 v3d_emit_gl_shader_state(struct v3d_context *v3d,
                          const struct pipe_draw_info *info)
 {
@@ -1054,7 +1054,7 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
          */
 
         struct vpm_config vpm_cfg_bin, vpm_cfg;
-        v3d_compute_vpm_config(&v3d->screen->devinfo,
+        const bool vpm_ok = v3d_compute_vpm_config(&v3d->screen->devinfo,
                                v3d->prog.cs->prog_data.vs,
                                v3d->prog.vs->prog_data.vs,
                                has_tess ? v3d->prog.tcs_bin->prog_data.tcs : NULL,
@@ -1066,6 +1066,11 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
                                has_tess ? v3d->patch_vertices : 0,
                                &vpm_cfg_bin,
                                &vpm_cfg);
+        bool ok = false;
+        if (!vpm_ok) {
+                mesa_loge_once("v3d: no VPM configuration fits this draw%s", has_tess ? " (tessellation)" : "");
+                goto cleanup;
+        }
         if (has_tess) {
                 v3d_tess_apply_vpm_env(&vpm_cfg_bin);
                 v3d_tess_apply_vpm_env(&vpm_cfg);
@@ -1205,6 +1210,8 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
                 }
         }
 
+        ok = true;
+cleanup:
         v3d_bo_unreference(&cs_uniforms.bo);
         v3d_bo_unreference(&vs_uniforms.bo);
         if (gs_uniforms.bo)
@@ -1220,6 +1227,7 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
         if (tes_bin_uniforms.bo)
                 v3d_bo_unreference(&tes_bin_uniforms.bo);
         v3d_bo_unreference(&fs_uniforms.bo);
+        return ok;
 }
 
 /**
@@ -1618,7 +1626,8 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                           (v3d->prog.tes_bin ? v3d->prog.tes_bin->uniform_dirty_bits : 0) |
                           (v3d->prog.tes ? v3d->prog.tes->uniform_dirty_bits : 0) |
                           v3d->prog.fs->uniform_dirty_bits)) {
-                v3d_emit_gl_shader_state(v3d, info);
+                if (!v3d_emit_gl_shader_state(v3d, info))
+                        return;
         }
 
         /* Keep the compute state dirty until the next dispatch. */
