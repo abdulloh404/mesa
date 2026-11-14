@@ -1054,7 +1054,7 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
          */
 
         struct vpm_config vpm_cfg_bin, vpm_cfg;
-        v3d_compute_vpm_config(&v3d->screen->devinfo,
+        const bool vpm_ok = v3d_compute_vpm_config(&v3d->screen->devinfo,
                                v3d->prog.cs->prog_data.vs,
                                v3d->prog.vs->prog_data.vs,
                                has_tess ? v3d->prog.tcs_bin->prog_data.tcs : NULL,
@@ -1066,6 +1066,12 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
                                has_tess ? v3d->patch_vertices : 0,
                                &vpm_cfg_bin,
                                &vpm_cfg);
+        if (!vpm_ok) {
+                mesa_loge("v3d: no VPM configuration fits this draw%s",
+                          has_tess ? " (tessellation)" : "");
+                vpm_cfg_bin = (struct vpm_config){ 0 };
+                vpm_cfg = (struct vpm_config){ 0 };
+        }
         if (has_tess) {
                 v3d_tess_apply_vpm_env(&vpm_cfg_bin);
                 v3d_tess_apply_vpm_env(&vpm_cfg);
