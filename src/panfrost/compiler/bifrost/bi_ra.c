@@ -196,19 +196,27 @@ lcra_count_constraints(struct lcra_state *l, unsigned i)
  * returns whether progress was made. */
 
 static void
-bi_liveness_ins_update_ra(uint8_t *live, bi_instr *ins)
+bi_liveness_ins_update_ra(uint8_t *live, struct set *live_set, bi_instr *ins)
 {
    /* live_in[s] = GEN[s] + (live_out[s] - KILL[s]) */
 
    bi_foreach_dest(ins, d) {
-      live[ins->dest[d].value] &= ~bi_writemask(ins, d);
+      unsigned idx = ins->dest[d].value;
+      uint8_t old_mask = live[idx];
+      live[idx] &= ~bi_writemask(ins, d);
+      if (live_set && old_mask && !live[idx])
+         _mesa_set_remove_key(live_set, &live[idx]);
    }
 
    bi_foreach_ssa_src(ins, src) {
       unsigned count = bi_count_read_registers(ins, src);
       unsigned rmask = BITFIELD_MASK(count);
 
-      live[ins->src[src].value] |= (rmask << ins->src[src].offset);
+      unsigned idx = ins->src[src].value;
+      uint8_t old_mask = live[idx];
+      live[idx] |= (rmask << ins->src[src].offset);
+      if (live_set && !old_mask && live[idx])
+         _mesa_set_add(live_set, &live[idx]);
    }
 }
 
@@ -227,7 +235,7 @@ liveness_block_update(bi_block *blk, unsigned temp_count)
    memcpy(live, blk->live_out, temp_count);
 
    bi_foreach_instr_in_block_rev(blk, ins)
-      bi_liveness_ins_update_ra(live, ins);
+      bi_liveness_ins_update_ra(live, NULL, ins);
 
    /* To figure out progress, diff live_in */
 
@@ -324,6 +332,14 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
                      uint64_t preload_live, unsigned node_count, bool is_blend,
                      bool split_file, unsigned arch)
 {
+   struct set live_set;
+   _mesa_pointer_set_init(&live_set, NULL);
+   for (unsigned i = 0; i < node_count; ++i) {
+      uint8_t r = live[i];
+      if (r)
+         _mesa_set_add(&live_set, &live[i]);
+   }
+
    bool aligned_sr = arch >= 9;
    bi_foreach_instr_in_block_rev(block, ins) {
       /* Mark all registers live after the instruction as
@@ -348,8 +364,9 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
 
          l->affinity[node] &= affinity;
 
-         for (unsigned i = 0; i < node_count; ++i) {
-            uint8_t r = live[i];
+         set_foreach(&live_set, entry) {
+            uint8_t r = *((const uint8_t *)entry->key);
+            unsigned i = ((const uint8_t *)entry->key) - live;
 
             /* Nodes only interfere if they occupy
              * /different values/ at the same time
@@ -418,9 +435,9 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
 
       /* Update live_in */
       preload_live = bi_postra_liveness_ins(preload_live, ins);
-      bi_liveness_ins_update_ra(live, ins);
+      bi_liveness_ins_update_ra(live, &live_set, ins);
    }
-
+   _mesa_set_fini(&live_set, NULL);
    block->reg_live_in = preload_live;
 }
 
@@ -915,7 +932,7 @@ bi_lower_vector(bi_context *ctx, unsigned first_reg)
          if (all_null && !bi_side_effects(ins))
             bi_remove_instruction(ins);
          else
-            bi_liveness_ins_update_ra(live, ins);
+            bi_liveness_ins_update_ra(live, NULL, ins);
       }
 
       ralloc_free(block->live_in);

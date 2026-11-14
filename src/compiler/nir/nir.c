@@ -98,6 +98,8 @@ static const struct debug_named_value nir_debug_control[] = {
      "Print pass_flags for every instruction when pass_flags are non-zero" },
    { "print_struct_decls", NIR_DEBUG_PRINT_STRUCT_DECLS,
      "Print information about members of struct types used by variables" },
+   { "trace_pass_time", NIR_DEBUG_TRACE_PASS_TIME,
+     "Traces and prints time spent inside the pass" },
    DEBUG_NAMED_VALUE_END
 };
 

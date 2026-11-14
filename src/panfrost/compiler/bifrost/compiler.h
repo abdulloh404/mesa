@@ -1708,7 +1708,8 @@ bool bi_opt_constant_fold(bi_context *ctx);
 /* Liveness */
 
 void bi_compute_liveness_ssa(bi_context *ctx);
-void bi_liveness_ins_update_ssa(BITSET_WORD *live, const bi_instr *ins);
+void bi_liveness_ins_update_ssa(BITSET_WORD *live, uint32_t *live_count,
+                                const bi_instr *ins);
 
 unsigned bi_calc_register_demand(bi_context *ctx);
 

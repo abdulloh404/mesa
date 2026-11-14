@@ -9,18 +9,28 @@
 #include "compiler.h"
 
 void
-bi_liveness_ins_update_ssa(BITSET_WORD *live, const bi_instr *I)
+bi_liveness_ins_update_ssa(BITSET_WORD *live, uint32_t *live_count, const bi_instr *I)
 {
-   bi_foreach_dest(I, d)
+   int live_change = 0;
+   bi_foreach_dest(I, d) {
+      if (BITSET_TEST(live, I->dest[d].value))
+         live_change--;
       BITSET_CLEAR(live, I->dest[d].value);
+   }
 
    bi_foreach_ssa_src(I, s) {
       /* If the source is not live after this instruction, but becomes live
        * at this instruction, this is the use that kills the source
        */
-      I->src[s].kill_ssa = !BITSET_TEST(live, I->src[s].value);
+      bool unset = !BITSET_TEST(live, I->src[s].value);
+      if (unset)
+         live_change++;
+      I->src[s].kill_ssa = unset;
       BITSET_SET(live, I->src[s].value);
    }
+
+   if (live_count)
+      *live_count += live_change;
 }
 
 void
@@ -50,6 +60,8 @@ bi_compute_liveness_ssa(bi_context *ctx)
       /* Update its liveness information */
       __bitset_copy(blk->ssa_live_in, blk->ssa_live_out, words);
 
+      uint32_t live_count = __bitset_count(blk->ssa_live_in, words);
+
       bi_foreach_instr_in_block_rev(blk, I) {
          /* Phi nodes are handled separately, so we skip them. As phi nodes are
           * at the beginning and we're iterating backwards, we stop as soon as
@@ -58,9 +70,8 @@ bi_compute_liveness_ssa(bi_context *ctx)
          if (I->op == BI_OPCODE_PHI)
             break;
 
-         blk->ssa_max_live =
-            MAX2(__bitset_count(blk->ssa_live_in, words), blk->ssa_max_live);
-         bi_liveness_ins_update_ssa(blk->ssa_live_in, I);
+         blk->ssa_max_live = MAX2(live_count, blk->ssa_max_live);
+         bi_liveness_ins_update_ssa(blk->ssa_live_in, &live_count, I);
       }
 
       /* Propagate the live in of the successor (blk) to the live out of
