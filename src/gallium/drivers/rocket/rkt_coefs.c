@@ -20,7 +20,8 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
    unsigned output_channels = poperation->output_tensors[0]->dims[3];
    unsigned output_channels_real = poperation->output_tensors[0]->dims[3];
    unsigned weights_size;
-   uint8_t zero_point = poperation->conv.weight_tensor->zero_point;
+   int zero_point = rkt_zero_point(poperation->conv.weight_tensor);
+   uint8_t offset = rkt_sign_offset(poperation->conv.weight_tensor->is_signed);
    struct pipe_transfer *transfer_out;
    void *map = poperation->conv.weight_tensor->data;
    uint8_t(*weights_in)[weights_height][weights_width][input_channels] = map;
@@ -77,13 +78,9 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
                          * more than that shifted every tap after the first.
                          */
                         if (ic < input_channels)
-                           weights_out[n++] =
-                              zero_point - 0x80; /* TODO: Why is the blob converting to
-                                                    signed? It should be unsigned. */
+                           weights_out[n++] = zero_point;
                      } else
-                        weights_out[n++] = weights_in[oc][y][x][ic] -
-                                           0x80; /* TODO: Why is the blob converting to
-                                                    signed? It should be unsigned. */
+                        weights_out[n++] = weights_in[oc][y][x][ic] - offset;
                   }
                }
             }
@@ -107,26 +104,29 @@ calculate_bias_correction(struct rkt_ml_subgraph *subgraph,
                           unsigned oc, void *map)
 {
    unsigned input_channels = poperation->input_tensors[0]->dims[3];
-   unsigned input_zero_point = poperation->input_tensors[0]->zero_point;
+   int input_zero_point = rkt_zero_point(poperation->input_tensors[0]);
    unsigned weights_width = poperation->conv.weight_tensor->dims[2];
    unsigned weights_height = poperation->conv.weight_tensor->dims[1];
-   unsigned weight_zero_point = poperation->conv.weight_tensor->zero_point;
+   int weight_zero_point = rkt_zero_point(poperation->conv.weight_tensor);
+   uint8_t offset = rkt_sign_offset(poperation->conv.weight_tensor->is_signed);
    uint8_t(*weights)[weights_height][weights_width][input_channels] = map;
 
    int32_t correction = 0;
    if (rkt_is_depthwise(poperation)) {
       for (unsigned y = 0; y < weights_height; y++) {
          for (unsigned x = 0; x < weights_width; x++) {
-            correction += (weights[0][y][x][oc] - weight_zero_point) *
-                          (input_zero_point - 0x80);
+            correction +=
+               ((int8_t)(weights[0][y][x][oc] - offset) - weight_zero_point) *
+               input_zero_point;
          }
       }
    } else {
       for (unsigned y = 0; y < weights_height; y++) {
          for (unsigned x = 0; x < weights_width; x++) {
             for (unsigned ic = 0; ic < input_channels; ic++) {
-               correction += (weights[oc][y][x][ic] - weight_zero_point) *
-                             (input_zero_point - 0x80);
+               correction +=
+                  ((int8_t)(weights[oc][y][x][ic] - offset) - weight_zero_point) *
+                  input_zero_point;
             }
          }
       }

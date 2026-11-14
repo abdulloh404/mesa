@@ -37,12 +37,10 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
       util_dynarray_element(&operation->tasks, struct split_task, task_num);
    unsigned num_tasks =
       util_dynarray_num_elements(&operation->tasks, struct split_task);
-   unsigned output_zero_point = task->output_zero_point;
-   unsigned weights_zero_point = task->weights_zero_point;
    unsigned weight_channels =
       rkt_weight_channels_padded(operation->input_channels,
                                  operation->depthwise);
-   unsigned offset = output_zero_point - 0x80;
+   int8_t offset = task->output_zero_point;
 
    uint32_t con0 = CNA_CBUF_CON0_WEIGHT_BANK(task->weights_banks) |
                    CNA_CBUF_CON0_DATA_BANK(task->input_banks);
@@ -180,8 +178,7 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
 
    /* As in 0xffff8080 and 0x0b0b, the pad value seems to be needed in both
     * bytes of the low 16 bits, with their sign extended into the rest */
-   int32_t pad_con1 =
-      (int16_t)((uint8_t)(task->input_zero_point - 0x80) * 0x0101);
+   int32_t pad_con1 = (int16_t)((uint8_t)task->input_zero_point * 0x0101);
 
    if (operation->addition_input || operation->add_tensor != -1)
       pad_con1 = 0xffffff80;
@@ -240,7 +237,7 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
                                  DPU_BS_OW_CFG_SIZE_E_0(1));
    }
 
-   EMIT(REG_DPU_BS_OW_OP, DPU_BS_OW_OP_OW_OP(0x80 - weights_zero_point));
+   EMIT(REG_DPU_BS_OW_OP, DPU_BS_OW_OP_OW_OP(-task->weights_zero_point));
 
    EMIT(REG_DPU_WDMA_SIZE_0,
         DPU_WDMA_SIZE_0_CHANNEL_WDMA(task->output_channels - 1));
