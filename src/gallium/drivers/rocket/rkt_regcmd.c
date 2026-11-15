@@ -220,8 +220,14 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
    EMIT(REG_DPU_DATA_CUBE_CHANNEL,
         DPU_DATA_CUBE_CHANNEL_ORIG_CHANNEL(task->output_channels_real - 1) |
            DPU_DATA_CUBE_CHANNEL_CHANNEL(task->output_channels - 1));
+   /*
+    * ReLU is applied when the output is converted to int8, which a fused
+    * addition comes before, so apply it in BS then.
+    * TODO: Activations with an upper bound, such as relu6, are still lost.
+    */
    EMIT(REG_DPU_BS_CFG, DPU_BS_CFG_BS_ALU_ALGO(2) | DPU_BS_CFG_BS_ALU_SRC(1) |
-                           DPU_BS_CFG_BS_RELU_BYPASS(1) |
+                           DPU_BS_CFG_BS_RELU_BYPASS(
+                              !(operation->relu && operation->add_tensor != -1)) |
                            DPU_BS_CFG_BS_MUL_BYPASS(1));
    EMIT(REG_DPU_BS_ALU_CFG, 0);
    EMIT(REG_DPU_BS_MUL_CFG, 0);

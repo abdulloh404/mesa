@@ -105,6 +105,7 @@ struct rkt_operation {
    struct pipe_resource *biases;
 
    bool depthwise;
+   bool relu;
    bool reuse_weights_cbuf;
    unsigned truncate_bits;
    unsigned padding_top;

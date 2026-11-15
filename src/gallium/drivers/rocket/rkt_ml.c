@@ -182,6 +182,7 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
    operation->tasks = UTIL_DYNARRAY_INIT;
 
    operation->depthwise = rkt_is_depthwise(poperation);
+   operation->relu = poperation->conv.relu;
    operation->padding_top = poperation->conv.padding_top;
    operation->padding_bottom = poperation->conv.padding_bottom;
    operation->padding_left = poperation->conv.padding_left;
