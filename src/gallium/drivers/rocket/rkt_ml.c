@@ -492,26 +492,38 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
          break;
       }
       case PIPE_ML_OPERATION_TYPE_ADD: {
-         /* Fuse tensor addition into convolution*/
+         /*
+          * Additions are only supported fused into an operation that produces
+          * one of their inputs, the one that runs last, so that the other
+          * input is ready.
+          * TODO: Additions with no such operation, e.g. of two graph inputs.
+          */
+         struct pipe_tensor *add_tensor = poperations[i].input_tensors[1];
          struct rkt_operation *input_op_1 =
             find_producer(subgraph, poperations[i].input_tensors[1]->index);
          struct rkt_operation *input_op_2 =
             find_producer(subgraph, poperations[i].input_tensors[0]->index);
 
+         if (input_op_1 && (!input_op_2 || input_op_1 > input_op_2)) {
+            struct rkt_operation *tmp = input_op_1;
+            input_op_1 = input_op_2;
+            input_op_2 = tmp;
+            add_tensor = poperations[i].input_tensors[0];
+         }
+
          assert(input_op_2);
 
          if (input_op_1 == NULL) {
             /* Graph input */
-            input_op_2->add_tensor = poperations[i].input_tensors[1]->index;
+            input_op_2->add_tensor = add_tensor->index;
          } else {
             input_op_1->addition_input = true;
             input_op_2->add_tensor = input_op_1->output_index;
          }
 
          input_op_2->output_index = poperations[i].output_tensors[0]->index;
-         input_op_2->addition_offset =
-            -rkt_zero_point(poperations[i].input_tensors[1]);
-         input_op_2->addition_scale = poperations[i].input_tensors[1]->scale;
+         input_op_2->addition_offset = -rkt_zero_point(add_tensor);
+         input_op_2->addition_scale = add_tensor->scale;
          input_op_2->output_scale = poperations[i].output_tensors[0]->scale;
          input_op_2->output_zero_point =
             rkt_zero_point(poperations[i].output_tensors[0]);
