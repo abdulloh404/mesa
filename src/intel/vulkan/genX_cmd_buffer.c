@@ -4501,10 +4501,12 @@ genX(CmdExecuteCommands)(
     */
    if (container->state.queries.clear_bits) {
       anv_add_pending_pipe_bits(container,
-                                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                container->state.queries.clear_stages,
                                 VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
                                 container->state.queries.clear_bits,
                                 "query clear flush prior to secondary buffer");
+      container->state.queries.clear_bits = 0;
+      container->state.queries.clear_stages = 0;
    }
 
    /* Indirect/conditional/xfb loading in secondary might need a CS stall here */

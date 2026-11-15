@@ -4814,6 +4814,11 @@ struct anv_cmd_state {
       enum anv_pipe_bits                        clear_bits;
 
       /**
+       * Tracks the stages associated with the query clear.
+       */
+      VkPipelineStageFlags2                     clear_stages;
+
+      /**
        * Tracks query pool copy synchronization bits that will need to be
        * flushed before executing another vkCmdCopyQueryResults() with a copy
        * shader, so that L3 data is not stale.
