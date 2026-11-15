@@ -323,6 +323,9 @@ def declare_options(android_version):
         B("anv_always_bindless", False,
           "Forces all descriptor sets to use the internal bindless model",
           c_name="always_bindless"),
+        B("anv_enable_forced_sample_count", False,
+          "Enables forced sample count (rasterization at different sample count from the attachment), incompatible with VRS/Coarse",
+          c_name="enable_forced_sample_count"),
     ]
 
     misc_options = []

@@ -1573,6 +1573,30 @@ update_clip_max_viewport(struct anv_gfx_dynamic_state *hw_state,
                                   dyn->vp.viewport_count - 1 : 0);
 }
 
+static bool
+should_use_forced_sample_count(const struct anv_physical_device *pdevice,
+                               const struct vk_dynamic_graphics_state *dyn,
+                               const struct anv_cmd_graphics_state *gfx)
+{
+   if (!pdevice->drirc.features.enable_forced_sample_count)
+      return false;
+
+   /* Not needed */
+   if (dyn->ms.rasterization_samples <= gfx->samples)
+      return false;
+
+   /* Unsupported */
+   if (gfx->depth_att.iview && dyn->ds.depth.write_enable)
+      return false;
+
+   /* Unsupported */
+   const struct intel_shader_info *info = get_gfx_fs_info(gfx);
+   if (info && info->fs.persample_dispatch)
+      return false;
+
+   return true;
+}
+
 ALWAYS_INLINE static void
 update_clip_raster(struct anv_gfx_dynamic_state *hw_state,
                    const struct anv_device *device,
@@ -1580,6 +1604,7 @@ update_clip_raster(struct anv_gfx_dynamic_state *hw_state,
                    const struct anv_cmd_graphics_state *gfx)
 {
    /* Take dynamic primitive topology in to account with
+    *    3DSTATE_RASTER::ForcedSampleCount
     *    3DSTATE_RASTER::APIMode
     *    3DSTATE_RASTER::DXMultisampleRasterizationEnable
     *    3DSTATE_RASTER::AntialiasingEnable
@@ -1600,6 +1625,31 @@ update_clip_raster(struct anv_gfx_dynamic_state *hw_state,
                           line_mode, dyn->rs.line.width,
                           &api_mode, &msaa_raster_enable);
 
+   const bool use_forced_sample_count =
+      should_use_forced_sample_count(device->physical, dyn, gfx);
+   uint8_t forced_sample_count = FSC_NUMRASTSAMPLES_0;
+
+   if (use_forced_sample_count)
+      switch (dyn->ms.rasterization_samples) {
+      case 1:
+         forced_sample_count = FSC_NUMRASTSAMPLES_1;
+         break;
+      case 2:
+         forced_sample_count = FSC_NUMRASTSAMPLES_2;
+         break;
+      case 4:
+         forced_sample_count = FSC_NUMRASTSAMPLES_4;
+         break;
+      case 8:
+         forced_sample_count = FSC_NUMRASTSAMPLES_8;
+         break;
+      case 16:
+         forced_sample_count = FSC_NUMRASTSAMPLES_16;
+         break;
+      default:
+         UNREACHABLE("rasterization_samples");
+      }
+
    /* From the Browadwell PRM, Volume 2, documentation for 3DSTATE_RASTER,
     * "Antialiasing Enable":
     *
@@ -1614,7 +1664,8 @@ update_clip_raster(struct anv_gfx_dynamic_state *hw_state,
    const bool aa_enable =
       anv_rasterization_aa_mode(dynamic_raster_mode, line_mode) &&
       !gfx->has_uint_rt &&
-      !(GFX_VER >= 12 && gfx->samples > 1);
+      !(GFX_VER >= 12 && gfx->samples > 1) &&
+      !use_forced_sample_count;
 
    const bool depth_clip_enable =
       vk_rasterization_state_depth_clip_enable(&dyn->rs);
@@ -1624,6 +1675,7 @@ update_clip_raster(struct anv_gfx_dynamic_state *hw_state,
 
    SET(CLIP, clip.ViewportXYClipTestEnable, xy_clip_test_enable);
 
+   SET(RASTER, raster.ForcedSampleCount, forced_sample_count);
    SET(RASTER, raster.APIMode, api_mode);
    SET(RASTER, raster.DXMultisampleRasterizationEnable, msaa_raster_enable);
    SET(RASTER, raster.ForceMultisampling, false);
@@ -1676,10 +1728,15 @@ update_clip_non_perspective_barycentrics(struct anv_gfx_dynamic_state *hw_state,
 
 ALWAYS_INLINE static void
 update_multisample(struct anv_gfx_dynamic_state *hw_state,
-                   const struct vk_dynamic_graphics_state *dyn)
+                   const struct anv_device *device,
+                   const struct vk_dynamic_graphics_state *dyn,
+                   const struct anv_cmd_graphics_state *gfx)
 {
-   SET(MULTISAMPLE, ms.NumberofMultisamples,
-                    __builtin_ffs(MAX2(dyn->ms.rasterization_samples, 1)) - 1);
+   const uint8_t number_of_multisamples =
+      should_use_forced_sample_count(device->physical, dyn, gfx) ? 0 :
+      __builtin_ffs(MAX2(dyn->ms.rasterization_samples, 1)) - 1;
+
+   SET(MULTISAMPLE, ms.NumberofMultisamples, number_of_multisamples);
 }
 
 ALWAYS_INLINE static void
@@ -2550,8 +2607,9 @@ cmd_buffer_flush_gfx_runtime_state(struct anv_gfx_dynamic_state *hw_state,
    if (gfx->dirty & ANV_CMD_DIRTY_PS)
       update_clip_non_perspective_barycentrics(hw_state, gfx);
 
-   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_MS_RASTERIZATION_SAMPLES))
-      update_multisample(hw_state, dyn);
+   if ((gfx->dirty & ANV_CMD_DIRTY_RENDER_TARGETS) ||
+       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_MS_RASTERIZATION_SAMPLES))
+      update_multisample(hw_state, device, dyn, gfx);
 
    if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_MS_SAMPLE_MASK))
       update_sample_mask(hw_state, dyn);
@@ -3172,9 +3230,9 @@ cmd_buffer_repack_gfx_state(struct anv_gfx_dynamic_state *hw_state,
           * computations. If we ever set this bit to a different value, they
           * will need to be updated accordingly.
           */
-         raster.ForcedSampleCount = FSC_NUMRASTSAMPLES_0;
          raster.ScissorRectangleEnable = true;
 
+         SET(raster, raster, ForcedSampleCount);
          SET(raster, raster, APIMode);
          SET(raster, raster, DXMultisampleRasterizationEnable);
          SET(raster, raster, ForceMultisampling);

@@ -611,6 +611,7 @@ get_device_extensions(const struct anv_physical_device *device,
       .INTEL_shader_integer_functions2       = true,
       .MESA_image_alignment_control          = true,
       .NV_compute_shader_derivatives         = true,
+      .NV_framebuffer_mixed_samples          = device->drirc.features.enable_forced_sample_count,
       .VALVE_mutable_descriptor_type         = true,
       .KHR_shader_bfloat16                   = device->info.has_bfloat16,
    };
