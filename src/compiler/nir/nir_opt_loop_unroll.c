@@ -965,6 +965,82 @@ stride_unroll_exit_monotone(nir_op op, unsigned iv_src, bool exit_on_true,
    return step > 0 ? increasing : !increasing;
 }
 
+/* A branch inside the loop body whose arms are single blocks of arithmetic
+ * and reorderable buffer loads.  Flattening it puts every unrolled copy's
+ * loads in one block.  A buffer load is a bounds-checked surface access, so
+ * executing it for invocations that would have skipped the branch cannot
+ * fault, and their result is discarded by the select that replaces the phi.
+ */
+static bool
+stride_unroll_if_flattenable(nir_if *nif)
+{
+   if (!exec_list_is_singular(&nif->then_list) ||
+       !exec_list_is_singular(&nif->else_list))
+      return false;
+
+   nir_block *arms[2] = { nir_if_first_then_block(nif),
+                          nir_if_first_else_block(nif) };
+   for (unsigned i = 0; i < 2; i++) {
+      nir_foreach_instr(instr, arms[i]) {
+         switch (instr->type) {
+         case nir_instr_type_alu:
+         case nir_instr_type_load_const:
+         case nir_instr_type_undef:
+            break;
+         case nir_instr_type_intrinsic: {
+            nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+            const bool surface_load =
+               (intrin->intrinsic == nir_intrinsic_load_ssbo ||
+                intrin->intrinsic == nir_intrinsic_load_ubo) &&
+               nir_intrinsic_can_reorder(intrin);
+            const bool push_load =
+               intrin->intrinsic == nir_intrinsic_load_push_constant ||
+               intrin->intrinsic == nir_intrinsic_load_push_data_intel;
+            if (!surface_load && !push_load && !nir_instr_can_speculate(instr))
+               return false;
+            break;
+         }
+         default:
+            return false;
+         }
+      }
+   }
+   return true;
+}
+
+static void
+stride_unroll_flatten_if(nir_if *nif)
+{
+   nir_block *then_blk = nir_if_first_then_block(nif);
+   nir_block *else_blk = nir_if_first_else_block(nif);
+   nir_block *after = nir_cf_node_as_block(nir_cf_node_next(&nif->cf_node));
+
+   nir_block *arms[2] = { then_blk, else_blk };
+   for (unsigned i = 0; i < 2; i++) {
+      nir_foreach_instr_safe(instr, arms[i]) {
+         nir_instr_move(nir_before_cf_node(&nif->cf_node), instr);
+
+         /* A hoisted buffer load now runs where its guard does not hold. */
+         if (instr->type == nir_instr_type_intrinsic) {
+            nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+            if (nir_intrinsic_has_access(intrin))
+               nir_intrinsic_set_access(intrin, nir_intrinsic_access(intrin) |
+                                                ACCESS_IS_SPECULATED);
+         }
+      }
+   }
+
+   nir_builder b = nir_builder_at(nir_before_cf_node(&nif->cf_node));
+   nir_def *cond = nif->condition.ssa;
+   nir_foreach_phi_safe(phi, after) {
+      nir_def *t = nir_phi_get_src_from_block(phi, then_blk)->src.ssa;
+      nir_def *e = nir_phi_get_src_from_block(phi, else_blk)->src.ssa;
+      nir_def_replace(&phi->def, nir_bcsel(&b, cond, t, e));
+   }
+
+   nir_cf_node_remove(&nif->cf_node);
+}
+
 static bool
 stride_unroll_candidate(nir_loop *loop, struct stride_unroll_info *su)
 {
@@ -978,14 +1054,20 @@ stride_unroll_candidate(nir_loop *loop, struct stride_unroll_info *su)
                        loop_terminator_link);
    nir_if *nif = term->nif;
 
-   /* Shape: header block, the terminator if, then one body block. */
+   /* Shape: header block, the terminator if, then a body of blocks and
+    * branches that flatten into one block (see stride_unroll_flatten_if).
+    */
    nir_cf_node *first = &nir_loop_first_block(loop)->cf_node;
    if (first->type != nir_cf_node_block || nir_cf_node_next(first) != &nif->cf_node)
       return false;
    for (nir_cf_node *node = nir_cf_node_next(&nif->cf_node); node;
         node = nir_cf_node_next(node)) {
-      if (node->type != nir_cf_node_block)
+      if (node->type == nir_cf_node_if) {
+         if (!stride_unroll_if_flattenable(nir_cf_node_as_if(node)))
+            return false;
+      } else if (node->type != nir_cf_node_block) {
          return false;
+      }
    }
 
    /* The terminator holds nothing but the break. */
@@ -1091,6 +1173,21 @@ stride_unroll(nir_function_impl *impl, nir_loop *loop,
                        loop_terminator_link);
    nir_if *nif = term->nif;
    nir_alu_instr *cmp = su->cmp;
+
+   /* Flatten the body's branches so it is one block.  Removing a branch
+    * merges the blocks around it, so search again from the terminator.
+    */
+   for (bool flattened = true; flattened;) {
+      flattened = false;
+      for (nir_cf_node *node = nir_cf_node_next(&nif->cf_node); node;
+           node = nir_cf_node_next(node)) {
+         if (node->type == nir_cf_node_if) {
+            stride_unroll_flatten_if(nir_cf_node_as_if(node));
+            flattened = true;
+            break;
+         }
+      }
+   }
 
    loop_prepare_for_unroll(loop);
 
