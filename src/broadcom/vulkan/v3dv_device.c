@@ -1629,7 +1629,6 @@ create_physical_device(struct v3dv_instance *instance,
    mem->memoryHeaps[0].size = compute_heap_size(instance);
    mem->memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
 
-   /* This is the only combination required by the spec */
    mem->memoryTypeCount = 1;
    mem->memoryTypes[0].propertyFlags =
       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
