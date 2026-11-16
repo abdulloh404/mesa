@@ -232,7 +232,8 @@ struct panvk_cmd_graphics_state {
 #endif
 
 #if PAN_ARCH >= 10
-   uint64_t tsd;
+   uint64_t normal_tsd;
+   uint64_t protm_tsd;
 #endif
 
    BITSET_DECLARE(dirty, PANVK_CMD_GRAPHICS_DIRTY_STATE_COUNT);

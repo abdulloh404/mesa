@@ -104,11 +104,13 @@ struct panvk_fb_layer_state {
 #endif /* PAN_ARCH >= 14 */
 
 static inline uint32_t
-get_tiler_oom_handler_idx(bool has_zs_ext, uint32_t rt_count)
+get_tiler_oom_handler_idx(bool protm, bool has_zs_ext, uint32_t rt_count)
 {
    assert(rt_count >= 1 && rt_count <= MAX_RTS);
-   uint32_t idx = has_zs_ext * MAX_RTS + (rt_count - 1);
-   assert(idx < 2 * MAX_RTS);
+   uint32_t idx =
+      (protm * 2 * MAX_RTS) + (has_zs_ext * MAX_RTS) + (rt_count - 1);
+   assert(idx < (protm ? 2 : 1) * 2 * MAX_RTS);
+
    return idx;
 }
 
@@ -537,7 +539,6 @@ panvk_cs_reg_whitelist(cmdbuf_regs, {PANVK_CS_REG_RUN_IDVS_SR_START,
 struct panvk_tls_state {
    struct pan_ptr desc;
    struct pan_tls_info info;
-   unsigned max_wg_count;
 };
 
 struct panvk_cond_render_state {
@@ -553,6 +554,7 @@ struct panvk_cmd_buffer {
    struct panvk_pool cs_pool;
    struct panvk_pool desc_pool;
    struct panvk_pool tls_pool;
+   struct panvk_pool protected_tls_pool;
    struct list_head push_sets;
 
    struct {
@@ -564,7 +566,8 @@ struct panvk_cmd_buffer {
       struct panvk_cmd_compute_state compute;
       struct panvk_push_constant_state push_constants;
       struct panvk_cs_state cs[PANVK_SUBQUEUE_COUNT];
-      struct panvk_tls_state tls;
+      struct panvk_tls_state tls_normal;
+      struct panvk_tls_state tls_protected;
       bool contains_timestamp_queries;
       bool uses_poly_heap;
 

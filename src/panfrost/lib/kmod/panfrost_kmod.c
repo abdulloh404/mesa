@@ -167,7 +167,10 @@ panfrost_kmod_bo_import_handle(struct pan_kmod_dev *dev, uint32_t handle,
        */
    }
 
-   pan_kmod_bo_init(&panfrost_bo->base, dev, NULL, size, flags, handle);
+   ret = pan_kmod_bo_init(&panfrost_bo->base, dev, NULL, size, flags, handle);
+   if (ret)
+      goto err_free_bo;
+
    return &panfrost_bo->base;
 
 err_free_bo:
@@ -456,9 +459,16 @@ panfrost_kmod_bo_alloc(struct pan_kmod_dev *dev,
       goto err_free_bo;
    }
 
-   pan_kmod_bo_init(&bo->base, dev, exclusive_vm, req.size, flags, req.handle);
+   ret = pan_kmod_bo_init(&bo->base, dev, exclusive_vm, req.size, flags,
+                          req.handle);
+   if (ret)
+      goto err_close_handle;
+
    bo->offset = req.offset;
    return &bo->base;
+
+err_close_handle:
+   drmCloseBufferHandle(dev->fd, req.handle);
 
 err_free_bo:
    pan_kmod_dev_free(dev, bo);
@@ -504,7 +514,7 @@ panfrost_kmod_bo_import(struct pan_kmod_dev *dev, int fd)
         if (!bo)
             goto err_close_handle;
 
-        *slot = bo;
+        assert(*slot == bo);
     }
 
     return bo;
@@ -1253,14 +1263,20 @@ panfrost_vdrm_bo_import(struct pan_kmod_dev *dev, uint32_t handle, size_t size)
                                     .res_id = vdrm_bo->res_id);
    if (ret || rsp->ret) {
       mesa_loge("DRM_IOCTL_PANFROST_GET_BO_OFFSET failed: %m\n");
-      free(vdrm_bo);
-      return NULL;
+      goto err_free_vdrm_bo;
    }
 
    vdrm_bo->panfrost_bo.offset = rsp->offset;
-   pan_kmod_bo_init(&vdrm_bo->panfrost_bo.base, dev, NULL, size, 0, handle);
+   ret =
+      pan_kmod_bo_init(&vdrm_bo->panfrost_bo.base, dev, NULL, size, 0, handle);
+   if (ret)
+      goto err_free_vdrm_bo;
 
    return &vdrm_bo->panfrost_bo.base;
+
+err_free_vdrm_bo:
+   free(vdrm_bo);
+   return NULL;
 }
 
 static inline int
@@ -1346,17 +1362,22 @@ panfrost_vdrm_bo_alloc(struct pan_kmod_dev *dev,
    int ret = PANFROST_VDRM_SEND_REQ(dev, GET_BO_OFFSET, get_bo_offset, rsp,
                                     .res_id = vdrm_bo->res_id);
    if (ret && rsp->ret) {
-      panfrost_vdrm_bo_free(&vdrm_bo->panfrost_bo.base);
-      return NULL;
-   }
+      goto err_free_vdrm_bo;
 
-   pan_kmod_bo_init(&vdrm_bo->panfrost_bo.base, dev, exclusive_vm, size,
-                    flags, handle);
+   ret = pan_kmod_bo_init(&vdrm_bo->panfrost_bo.base, dev, exclusive_vm, size,
+                          flags, handle);
+   if (ret)
+      goto err_free_vdrm_bo;
+
    vdrm_bo->res_id = vdrm_handle_to_res_id(vdrm, handle);
    vdrm_bo->blob_id = blob_id;
    vdrm_bo->panfrost_bo.offset = rsp->offset;
 
    return &vdrm_bo->panfrost_bo.base;
+
+err_free_vdrm_bo:
+   panfrost_vdrm_bo_free(&vdrm_bo->panfrost_bo.base);
+   return NULL;
 }
 
 static inline int

@@ -1,10 +1,13 @@
 /*
  * Copyright © 2023 Collabora, Ltd.
+ * Copyright © 2026 Arm Ltd.
  * SPDX-License-Identifier: MIT
  */
 
 #include <string.h>
 #include <xf86drm.h>
+#include <linux/dma-heap.h>
+#include <sys/ioctl.h>
 
 #include "util/cache_ops.h"
 #include "util/u_memory.h"
@@ -99,31 +102,123 @@ pan_kmod_dev_destroy(struct pan_kmod_dev *dev)
    dev->ops->dev_destroy(dev);
 }
 
+void
+pan_kmod_protm_heap_close(struct pan_kmod_dev *dev)
+{
+   if (dev->protm_heap) {
+      if (dev->protm_heap->fd >= 0)
+         close(dev->protm_heap->fd);
+
+      pan_kmod_free(dev->allocator, dev->protm_heap);
+      dev->protm_heap = NULL;
+   }
+}
+
+int
+pan_kmod_protm_heap_open(struct pan_kmod_dev *dev)
+{
+   assert(!dev->protm_heap);
+
+   dev->protm_heap = pan_kmod_alloc(dev->allocator,
+                                    sizeof(struct panthor_kmod_protm_heap));
+   if (!dev->protm_heap)
+      return -1;
+
+   dev->protm_heap->fd = -1;
+
+   /* Determine size of protected heap */
+
+   uint64_t size =
+      debug_get_num_option("PAN_MESA_PROTECTED_HEAP_SIZE", 128 * 1024 * 1024);
+
+   /* Find and open a suitable DMA heap for protected memory */
+
+   const char *default_heaps[] = {
+      "/dev/dma_heap/protected",
+      "/dev/dma_heap/system_secure"
+   };
+   int fd;
+
+   const char *heap_str = debug_get_option("PAN_MESA_PROTECTED_HEAP_PATH", NULL);
+   if (heap_str) {
+      fd = open(heap_str, O_RDWR);
+      if (fd < 0) {
+         mesa_loge("failed to open protected memory heap %s", heap_str);
+         goto out_close;
+      }
+   } else {
+      for (int i = 0; i < ARRAY_SIZE(default_heaps); i++) {
+         fd = open(default_heaps[i], O_RDWR);
+         if (fd >= 0)
+            break;
+      }
+   }
+
+   if (fd < 0) {
+      mesa_logi("no protected memory heap found");
+      goto out_close;
+   }
+
+   /* All ok */
+
+   dev->protm_heap->fd = fd;
+   dev->protm_heap->size = size;
+
+   return 0;
+
+out_close:
+   pan_kmod_protm_heap_close(dev);
+   return -1;
+}
+
+#define VALID_PROTECTED_FLAGS (PAN_KMOD_BO_FLAG_NO_MMAP | \
+                               PAN_KMOD_BO_FLAG_GPU_UNCACHED | \
+                               PAN_KMOD_BO_FLAG_IO_COHERENT | \
+                               PAN_KMOD_BO_FLAG_PROTECTED)
+#define MANDATORY_PROTECTED_FLAGS (PAN_KMOD_BO_FLAG_NO_MMAP | \
+                                   PAN_KMOD_BO_FLAG_PROTECTED)
+
 struct pan_kmod_bo *
-pan_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
-                  uint64_t size, uint32_t flags)
+pan_kmod_protm_heap_bo_alloc(struct pan_kmod_dev *dev,
+                             struct pan_kmod_vm *exclusive_vm, uint64_t size,
+                             uint32_t flags)
 {
    struct pan_kmod_bo *bo;
 
-   bo = dev->ops->bo_alloc(dev, exclusive_vm, size, flags);
-   if (!bo)
-      return NULL;
-
-   /* We intentionally don't take the lock when filling the sparse array,
-    * because we just created the BO, and haven't exported it yet, so
-    * there's no risk of imports racing with our BO insertion.
-    */
-   struct pan_kmod_bo **slot =
-      util_sparse_array_get(&dev->handle_to_bo.array, bo->handle);
-
-   if (!slot) {
-      mesa_loge("failed to allocate slot in the handle_to_bo array");
-      bo->dev->ops->bo_free(bo);
+   if ((flags & MANDATORY_PROTECTED_FLAGS) != MANDATORY_PROTECTED_FLAGS) {
+      mesa_loge("missing mandatory flag(s) for protected memory alloc (0x%" PRIx32 ")",
+                flags);
       return NULL;
    }
 
-   assert(*slot == NULL);
-   *slot = bo;
+   if (flags & ~VALID_PROTECTED_FLAGS) {
+      mesa_loge("unsupported flag(s) for protected memory alloc (0x%" PRIx32 ")",
+                flags);
+      return NULL;
+   }
+
+   if (!dev->protm_heap) {
+      mesa_loge("protected memory heap not available");
+      return NULL;
+   }
+
+   struct dma_heap_allocation_data heap_data = {
+      .len = size,
+      .fd_flags = O_RDWR | O_CLOEXEC,
+   };
+
+   int ret = ioctl(dev->protm_heap->fd, DMA_HEAP_IOCTL_ALLOC, &heap_data);
+   if (ret) {
+      mesa_loge("failed to allocate protected memory");
+      return NULL;
+   }
+
+   bo = pan_kmod_bo_import(dev, heap_data.fd);
+   close(heap_data.fd);
+
+   if (bo)
+      bo->flags |= PAN_KMOD_BO_FLAG_NO_MMAP | PAN_KMOD_BO_FLAG_PROTECTED;
+
    return bo;
 }
 
@@ -147,14 +242,8 @@ pan_kmod_bo_put(struct pan_kmod_bo *bo)
    /* If some import took a ref on this BO while we were trying to acquire the
     * lock, skip the destruction.
     */
-   if (!p_atomic_read(&bo->refcnt)) {
-      struct pan_kmod_bo **slot = (struct pan_kmod_bo **)util_sparse_array_get(
-         &dev->handle_to_bo.array, bo->handle);
-
-      assert(slot);
-      *slot = NULL;
+   if (!p_atomic_read(&bo->refcnt))
       bo->dev->ops->bo_free(bo);
-   }
 
    simple_mtx_unlock(&dev->handle_to_bo.lock);
 }

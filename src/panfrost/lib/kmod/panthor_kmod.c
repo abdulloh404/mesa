@@ -102,6 +102,7 @@ struct panthor_kmod_dev {
       struct drm_panthor_mmu_info mmu;
       struct drm_panthor_timestamp_info timestamp;
       struct drm_panthor_group_priorities_info group_priorities;
+      struct drm_panthor_protm_info protm;
    } props;
 };
 
@@ -213,6 +214,9 @@ panthor_dev_query_props(struct panthor_kmod_dev *panthor_dev)
    if (pan_kmod_driver_version_at_least(&panthor_dev->base.driver, 1, 9))
       props->supported_vm_op_flags |= PAN_KMOD_VM_OP_OP_MAP_SPARSE;
 
+   if (panthor_dev->props.protm.state & DRM_PANTHOR_PROTM_INITIALIZED)
+      props->supported_bo_flags |= PAN_KMOD_BO_FLAG_PROTECTED;
+
    static_assert(sizeof(props->texture_features) ==
                     sizeof(panthor_dev->props.gpu.texture_features),
                  "Mismatch in texture_features array size");
@@ -221,6 +225,83 @@ panthor_dev_query_props(struct panthor_kmod_dev *panthor_dev)
           sizeof(props->texture_features));
 
    panthor_dev_query_thread_props(panthor_dev);
+}
+
+static int
+panthor_kmod_protm_query_state(struct panthor_kmod_dev *panthor_dev)
+{
+   struct drm_panthor_dev_query query = (struct drm_panthor_dev_query){
+      .type = DRM_PANTHOR_DEV_QUERY_PROTM_INFO,
+      .size = sizeof(panthor_dev->props.protm),
+      .pointer = (uint64_t)(uintptr_t)&panthor_dev->props.protm,
+   };
+
+   int ret =
+      pan_kmod_ioctl(panthor_dev->base.fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+   if (ret) {
+      mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+      return -1;
+   }
+
+   return 0;
+}
+
+static int
+panthor_kmod_protm_init_device(struct panthor_kmod_dev *panthor_dev)
+{
+   if (panthor_kmod_protm_query_state(panthor_dev))
+      return -1;
+
+   if (panthor_dev->props.protm.state & DRM_PANTHOR_PROTM_INITIALIZED)
+      return 0;
+
+   uint64_t size = panthor_dev->props.protm.fw_protected_sections_size;
+   if (!size)
+      return -1;
+
+   struct pan_kmod_bo *bo =
+      pan_kmod_bo_alloc(&panthor_dev->base, NULL, size,
+                        PAN_KMOD_BO_FLAG_PROTECTED | PAN_KMOD_BO_FLAG_NO_MMAP);
+   if (!bo)
+      return -1;
+
+   struct drm_panthor_protm_init protm_init = {
+      .fw_protected_sections_bo_handle = bo->handle,
+   };
+
+   int ret = pan_kmod_ioctl(panthor_dev->base.fd, DRM_IOCTL_PANTHOR_PROTM_INIT,
+                            &protm_init);
+
+   /* We allocated this mem on behalf of the kernel driver, we do not need it */
+   pan_kmod_bo_put(bo);
+
+   if (ret)
+      return -1;
+
+   /* Do another query to confirm that protm is initialized */
+   if (panthor_kmod_protm_query_state(panthor_dev))
+      return -1;
+
+   if (panthor_dev->props.protm.state & DRM_PANTHOR_PROTM_INITIALIZED)
+      return 0;
+
+   return -1;
+}
+
+static void
+panthor_kmod_protm_init(struct panthor_kmod_dev *panthor_dev,
+                        const struct pan_kmod_allocator *allocator)
+{
+   if (pan_kmod_protm_heap_open(&panthor_dev->base))
+      return;
+
+   if (panthor_kmod_protm_init_device(panthor_dev))
+      goto out_close;
+
+   return;
+
+out_close:
+   pan_kmod_protm_heap_close(&panthor_dev->base);
 }
 
 static struct pan_kmod_dev *
@@ -342,6 +423,9 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
    if (ret)
       goto err_free_dev;
 
+   if (pan_kmod_driver_version_at_least(&drv_info, 1, 10))
+      panthor_kmod_protm_init(panthor_dev, allocator);
+
    panthor_dev_query_props(panthor_dev);
 
    return &panthor_dev->base;
@@ -356,6 +440,8 @@ panthor_kmod_dev_destroy(struct pan_kmod_dev *dev)
 {
    struct panthor_kmod_dev *panthor_dev =
       container_of(dev, struct panthor_kmod_dev, base);
+
+   pan_kmod_protm_heap_close(dev);
 
    os_munmap(panthor_dev->flush_id, getpagesize());
    pan_kmod_dev_cleanup(dev);
@@ -412,6 +498,9 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
       return NULL;
    }
 
+   if (unlikely(flags & PAN_KMOD_BO_FLAG_PROTECTED))
+      return pan_kmod_protm_heap_bo_alloc(dev, exclusive_vm, size, flags);
+
    struct panthor_kmod_vm *panthor_vm =
       exclusive_vm ? container_of(exclusive_vm, struct panthor_kmod_vm, base)
                    : NULL;
@@ -448,8 +537,15 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
 
    bo->sync.read_point = bo->sync.write_point = 0;
 
-   pan_kmod_bo_init(&bo->base, dev, exclusive_vm, req.size, flags, req.handle);
+   ret = pan_kmod_bo_init(&bo->base, dev, exclusive_vm, req.size, flags, req.handle);
+   if (ret)
+      goto err_free_syncobj;
+
    return &bo->base;
+
+err_free_syncobj:
+   if (!exclusive_vm)
+      drmSyncobjDestroy(dev->fd, bo->sync.handle);
 
 err_destroy_bo:
    drmCloseBufferHandle(dev->fd, req.handle);
@@ -518,8 +614,14 @@ panthor_kmod_bo_import_handle(struct pan_kmod_dev *dev, uint32_t handle,
       goto err_free_bo;
    }
 
-   pan_kmod_bo_init(&panthor_bo->base, dev, NULL, size, flags, handle);
+   ret = pan_kmod_bo_init(&panthor_bo->base, dev, NULL, size, flags, handle);
+   if (ret)
+      goto err_free_syncobj;
+
    return &panthor_bo->base;
+
+err_free_syncobj:
+   drmSyncobjDestroy(dev->fd, panthor_bo->sync.handle);
 
 err_free_bo:
    pan_kmod_dev_free(dev, panthor_bo);
@@ -555,7 +657,7 @@ panthor_kmod_bo_import(struct pan_kmod_dev *dev, int fd)
       if (!bo)
          goto err_close_handle;
 
-      *slot = bo;
+      assert(*slot == bo);
    }
 
    return bo;
@@ -1478,6 +1580,15 @@ panthor_kmod_bo_label(struct pan_kmod_dev *dev, struct pan_kmod_bo *bo, const ch
    int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_BO_SET_LABEL, &set_label);
    if (ret)
       mesa_loge("DRM_IOCTL_PANTHOR_BO_SET_LABEL failed (err=%d)", errno);
+}
+
+uint32_t
+panthor_kmod_protm_suspend_buf_size(const struct pan_kmod_dev *dev)
+{
+   struct panthor_kmod_dev *panthor_dev =
+      container_of(dev, struct panthor_kmod_dev, base);
+
+   return panthor_dev->props.protm.group_protected_suspend_buf_size;
 }
 
 const struct pan_kmod_ops panthor_kmod_ops = {

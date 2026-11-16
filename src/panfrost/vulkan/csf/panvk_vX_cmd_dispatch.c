@@ -143,6 +143,7 @@ panvk_per_arch(cmd_dispatch_prepare_tls)(
 {
    struct panvk_physical_device *phys_dev =
       to_panvk_physical_device(cmdbuf->vk.base.device->physical);
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
    struct pan_ptr tsd = panvk_cmd_alloc_desc(cmdbuf, LOCAL_STORAGE);
    if (!tsd.gpu)
@@ -168,18 +169,40 @@ panvk_per_arch(cmd_dispatch_prepare_tls)(
        * instance count) might differ significantly between dispatch commands,
        * rather than track a single maximum size, we might want to consider
        * multiple allocations for different size buckets. */
-      tlsinfo.wls.ptr =
-         panvk_cmd_alloc_dev_mem(cmdbuf, tls, wls_total_size, 4096).gpu;
+
+      if (protm) {
+         tlsinfo.wls.ptr =
+            panvk_cmd_alloc_dev_mem(cmdbuf, protected_tls,
+                                    wls_total_size, 4096).gpu;
+      } else {
+         tlsinfo.wls.ptr =
+            panvk_cmd_alloc_dev_mem(cmdbuf, tls,
+                                    wls_total_size, 4096).gpu;
+      }
+
       if (!tlsinfo.wls.ptr)
          return 0;
    }
 
-   cmdbuf->state.tls.info.tls.size =
-      MAX2(cs->info.tls_size, cmdbuf->state.tls.info.tls.size);
+   if (protm) {
+      cmdbuf->state.tls_protected.info.tls.size =
+         MAX2(cs->info.tls_size, cmdbuf->state.tls_protected.info.tls.size);
+   } else {
+      cmdbuf->state.tls_normal.info.tls.size =
+         MAX2(cs->info.tls_size, cmdbuf->state.tls_normal.info.tls.size);
+   }
 
-   if (!cmdbuf->state.tls.desc.gpu) {
-      cmdbuf->state.tls.desc = panvk_cmd_alloc_desc(cmdbuf, LOCAL_STORAGE);
-      if (!cmdbuf->state.tls.desc.gpu)
+   if (!cmdbuf->state.tls_normal.desc.gpu) {
+      cmdbuf->state.tls_normal.desc =
+         panvk_cmd_alloc_desc(cmdbuf, LOCAL_STORAGE);
+      if (!cmdbuf->state.tls_normal.desc.gpu)
+         return 0;
+   }
+
+   if (protm && !cmdbuf->state.tls_protected.desc.gpu) {
+      cmdbuf->state.tls_protected.desc =
+         panvk_cmd_alloc_desc(cmdbuf, LOCAL_STORAGE);
+      if (!cmdbuf->state.tls_protected.desc.gpu)
          return 0;
    }
 
@@ -207,6 +230,7 @@ panvk_per_arch(cmd_dispatch_shader)(
       info->direct.wg_count.z,
    };
    bool indirect = info->indirect.buffer_dev_addr != 0;
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
    /* Only used for indirect dispatch */
    unsigned wg_per_task = 0;
@@ -315,17 +339,21 @@ panvk_per_arch(cmd_dispatch_shader)(
           * but this is somewhat offset by run_compute being a native
           * instruction. */
          unsigned task_axis = MALI_TASK_AXIS_X;
-         cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
-                              wg_per_task, task_axis,
-                              PANVK_COMPUTE_RES_SEL);
+
+         cs_cond_prot_region(b, protm) {
+            cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
+                                 wg_per_task, task_axis, PANVK_COMPUTE_RES_SEL);
+         }
       } else {
          unsigned task_axis = MALI_TASK_AXIS_X;
          unsigned task_increment = 0;
          panvk_per_arch(calculate_task_axis_and_increment)(
             cs, phys_dev, &dim, &task_axis, &task_increment);
-         cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
-                              task_increment, task_axis,
-                              PANVK_COMPUTE_RES_SEL);
+         cs_cond_prot_region(b, protm) {
+            cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
+                                 task_increment, task_axis,
+                                 PANVK_COMPUTE_RES_SEL);
+         }
       }
    }
 
@@ -340,6 +368,7 @@ cmd_dispatch(struct panvk_cmd_buffer *cmdbuf, struct panvk_dispatch_info *info)
    const struct panvk_shader_variant *cs =
       panvk_shader_only_variant(cmdbuf->state.compute.shader);
    VkResult result;
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
    /* If there's no compute shader, we can skip the dispatch. */
    if (!panvk_priv_mem_check_alloc(cs->spd))
@@ -397,7 +426,10 @@ cmd_dispatch(struct panvk_cmd_buffer *cmdbuf, struct panvk_dispatch_info *info)
 
    /* Copy the global TLS pointer and size to the per-job TSD. */
    if (cs->info.tls_size) {
-      cs_move64_to(b, cs_scratch_reg64(b, 0), cmdbuf->state.tls.desc.gpu);
+      cs_move64_to(b, cs_scratch_reg64(b, 0),
+                   protm ?
+                     cmdbuf->state.tls_protected.desc.gpu :
+                     cmdbuf->state.tls_normal.desc.gpu);
       cs_load32_to(b, cs_scratch_reg32(b, 4), cs_scratch_reg64(b, 0), 0);
       cs_load64_to(b, cs_scratch_reg64(b, 2), cs_scratch_reg64(b, 0), 8);
       cs_move64_to(b, cs_scratch_reg64(b, 0), tsd);

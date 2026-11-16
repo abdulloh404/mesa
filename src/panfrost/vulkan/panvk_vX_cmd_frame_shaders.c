@@ -608,6 +608,7 @@ cmd_emit_dcd(struct panvk_cmd_buffer *cmdbuf,
              unsigned dcd_idx,
              struct mali_draw_packed **dcds)
 {
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
    struct panvk_internal_shader *shader = NULL;
 
@@ -752,12 +753,14 @@ cmd_emit_dcd(struct panvk_cmd_buffer *cmdbuf,
       cfg.fragment_shader = panvk_priv_mem_dev_addr(shader->spd);
       cfg.fragment_fau.pointer = faus.gpu;
       cfg.fragment_fau.count = sizeof(struct panvk_fb_sysvals) / FAU_WORD_SIZE;
-      cfg.thread_storage = cmdbuf->state.gfx.tsd;
+      cfg.thread_storage =
+         protm ? cmdbuf->state.gfx.protm_tsd : cmdbuf->state.gfx.normal_tsd;
 #else
       cfg.maximum_z = 1.0;
       cfg.shader.resources = res_table.gpu | res_table_size;
       cfg.shader.shader = panvk_priv_mem_dev_addr(shader->spd);
-      cfg.shader.thread_storage = cmdbuf->state.gfx.tsd;
+      cfg.shader.thread_storage =
+         protm ? cmdbuf->state.gfx.protm_tsd : cmdbuf->state.gfx.normal_tsd;
       cfg.shader.fau_count = sizeof(struct panvk_fb_sysvals) / FAU_WORD_SIZE;
       cfg.shader.fau = faus.gpu;
 #endif

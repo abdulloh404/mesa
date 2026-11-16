@@ -86,6 +86,8 @@ struct panvk_gpu_queue {
    struct panvk_desc_ringbuf render_desc_ringbuf;
    struct panvk_priv_mem syncobjs;
 
+   struct pan_kmod_bo *protm_suspend_buf;
+
    struct {
       struct vk_sync *sync;
       uint64_t next_value;
