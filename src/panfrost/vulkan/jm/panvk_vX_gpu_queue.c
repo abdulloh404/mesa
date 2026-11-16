@@ -30,6 +30,7 @@
 #include "kmod/pan_kmod.h"
 
 #include "drm-uapi/panfrost_drm.h"
+#include "kmod/panfrost_kmod.h"
 
 static void
 panvk_queue_submit_batch(struct panvk_gpu_queue *queue,
@@ -78,7 +79,8 @@ panvk_queue_submit_batch(struct panvk_gpu_queue *queue,
          .jc = batch->vtc_jc.first_job,
       };
 
-      ret = pan_kmod_ioctl(dev->drm_fd, DRM_IOCTL_PANFROST_SUBMIT, &submit);
+      ret = panfrost_kmod_ioctl(dev->kmod.dev, DRM_IOCTL_PANFROST_SUBMIT,
+                                &submit);
       assert(!ret);
 
       if (PANVK_DEBUG(TRACE) || PANVK_DEBUG(SYNC)) {
@@ -122,7 +124,8 @@ panvk_queue_submit_batch(struct panvk_gpu_queue *queue,
          submit.in_sync_count = nr_in_fences;
       }
 
-      ret = pan_kmod_ioctl(dev->drm_fd, DRM_IOCTL_PANFROST_SUBMIT, &submit);
+      ret = panfrost_kmod_ioctl(dev->kmod.dev, DRM_IOCTL_PANFROST_SUBMIT,
+                                &submit);
       assert(!ret);
       if (PANVK_DEBUG(TRACE) || PANVK_DEBUG(SYNC)) {
          ret = pan_kmod_sync_wait(dev->kmod.dev, &submit.out_sync, 1,
