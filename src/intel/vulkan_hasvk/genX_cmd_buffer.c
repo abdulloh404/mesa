@@ -1619,6 +1619,15 @@ genX(CmdExecuteCommands)(
    primary->state.gfx.push_constant_stages = 0;
    vk_dynamic_graphics_state_dirty_all(&primary->vk.dynamic_graphics_state);
 
+   primary->state.gfx.dirty |= ANV_CMD_DIRTY_PIPELINE |
+                               ANV_CMD_DIRTY_INDEX_BUFFER |
+                               ANV_CMD_DIRTY_RENDER_TARGETS |
+                               ANV_CMD_DIRTY_XFB_ENABLE;
+   primary->state.gfx.vb_dirty = ~0;
+   primary->state.compute.pipeline_dirty = true;
+   primary->state.push_constants_dirty |= VK_SHADER_STAGE_ALL_GRAPHICS |
+                                          VK_SHADER_STAGE_COMPUTE_BIT;
+
    /* Each of the secondary command buffers will use its own state base
     * address.  We need to re-emit state base address for the primary after
     * all of the secondaries are done.
