@@ -836,10 +836,10 @@ static bool r600_fence_finish(struct pipe_screen *screen,
 		return true;
 
 	/* Flush the gfx IB if it hasn't been flushed yet. */
-	if (rctx &&
-	    rfence->gfx_unflushed.ctx == rctx &&
-	    rfence->gfx_unflushed.ib_index == rctx->num_gfx_cs_flushes) {
-		rctx->gfx.flush(rctx, timeout ? 0 : PIPE_FLUSH_ASYNC, NULL);
+	if (rfence->gfx_unflushed.ctx &&
+	    rfence->gfx_unflushed.ib_index == rfence->gfx_unflushed.ctx->num_gfx_cs_flushes) {
+		rfence->gfx_unflushed.ctx->gfx.flush(rfence->gfx_unflushed.ctx,
+						     timeout ? 0 : PIPE_FLUSH_ASYNC, NULL);
 		rfence->gfx_unflushed.ctx = NULL;
 
 		if (!timeout)
