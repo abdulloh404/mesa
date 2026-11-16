@@ -3262,6 +3262,27 @@ get_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
             .shift = nir_mem_access_shift_method_scalar,
          };
       }
+
+      /* The same for a short run of bytes at a runtime offset of unknown
+       * alignment, such as a row of 8-bit pixels in a stencil: one load of
+       * the dwords that cover it instead of one byte-scattered message per
+       * byte (after mesa!21695).  Limited to where it measured faster:
+       * Gfx12 HDC, 2-5 bytes, so at most two dwords.  SSBO surfaces are
+       * bounds-checked with sizes padded to a dword, so the aligned-down
+       * dword is in bounds and the over-fetched bytes are discarded.
+       */
+      if (intrin == nir_intrinsic_load_ssbo && align < 4 && !offset_is_const &&
+          devinfo->ver == 12 && !devinfo->has_lsc &&
+          bit_size == 8 && bytes >= 2 && bytes <= 5) {
+         assert(util_is_power_of_two_nonzero(align_mul));
+         const unsigned pad = align_mul < 4 ? 4 - align_mul : align_offset % 4;
+         return (nir_mem_access_size_align) {
+            .bit_size = 32,
+            .num_components = DIV_ROUND_UP(bytes + pad, 4),
+            .align = 4,
+            .shift = nir_mem_access_shift_method_scalar,
+         };
+      }
       break;
 
    case nir_intrinsic_load_task_payload:
