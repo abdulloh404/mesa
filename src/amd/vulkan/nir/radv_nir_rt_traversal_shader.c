@@ -1249,7 +1249,7 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
    {
       bvh_offset = nir_load_global(
          b, 1, 32, nir_iadd_imm(b, params->accel_struct, offsetof(struct radv_accel_struct_header, bvh_offset)),
-         .access = ACCESS_NON_WRITEABLE);
+         .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
       nir_store_var(b, data.trav_vars.current_node, nir_imm_int(b, RADV_BVH_ROOT_NODE), 0x1);
    }
    nir_push_else(b, NULL);

@@ -779,7 +779,7 @@ radv_meta_nir_build_clear_htile_mask_shader(bool mask_zbase_conditionally, bool 
       masked_clear_value1 = nir_iand_imm(&b, masked_clear_value0, ~(ac_htile_dword){.zs.zbase = ~0}.dword);
 
       select_value0 =
-         nir_load_global(&b, 1, 32, value_select_cond_va, .access = ACCESS_NON_WRITEABLE | ACCESS_RESTRICT);
+         nir_load_global(&b, 1, 32, value_select_cond_va, .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
       select_value0 = nir_ieq_imm(&b, select_value0, 0);
    }
 

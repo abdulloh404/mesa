@@ -1102,10 +1102,16 @@ enum gl_access_qualifier
     */
    ACCESS_VOLATILE      = (1 << 2),
 
-   /* The memory used by the access/variable is not read. */
+   /*
+    * The memory used by the access/variable is not read by this stage within
+    * this command.
+    */
    ACCESS_NON_READABLE  = (1 << 3),
 
-   /* The memory used by the access/variable is not written. */
+   /*
+    * The memory used by the access/variable is not written by this stage
+    * within this command.
+    */
    ACCESS_NON_WRITEABLE = (1 << 4),
 
    /**
@@ -1136,10 +1142,15 @@ enum gl_access_qualifier
     */
    ACCESS_NON_UNIFORM   = (1 << 5),
 
-   /* This has the same semantics as NIR_INTRINSIC_CAN_REORDER, only to be
+   /*
+    * This has the same semantics as NIR_INTRINSIC_CAN_REORDER, only to be
     * used with loads. In other words, it means that the load can be
-    * arbitrarily reordered, or combined with other loads to the same address.
-    * It is implied by ACCESS_NON_WRITEABLE and a lack of ACCESS_VOLATILE.
+    * arbitrarily reordered, or combined with other loads to the same address,
+    * and the memory can be assumed to not change.
+    *
+    * It is implied by ACCESS_NON_WRITEABLE and a lack of ACCESS_VOLATILE if
+    * the memory cannot be accessed by a different stage/command without a
+    * barrier command.
     */
    ACCESS_CAN_REORDER = (1 << 6),
 

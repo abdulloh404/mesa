@@ -167,7 +167,7 @@ visit_load_vulkan_descriptor(nir_builder *b, lower_descriptors_state *state, nir
    if (nir_intrinsic_desc_type(intrin) == nir_descriptor_type_acceleration_structure) {
       nir_def *addr = convert_pointer_to_64_bit(
          b, state, nir_iadd(b, nir_channel(b, intrin->src[0].ssa, 0), nir_channel(b, intrin->src[0].ssa, 1)));
-      nir_def *desc = nir_load_global(b, 1, 64, addr, .access = ACCESS_NON_WRITEABLE);
+      nir_def *desc = nir_load_global(b, 1, 64, addr, .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
 
       nir_def_rewrite_uses(&intrin->def, desc);
    } else {
@@ -418,7 +418,7 @@ lower_load_heap_descriptor(nir_builder *b, lower_descriptors_state *state, nir_i
 
    if (resource_type == nir_resource_type_acceleration_structure) {
       nir_def *addr = convert_pointer_to_64_bit(b, state, nir_iadd(b, heap_ptr, intrin->src[0].ssa));
-      desc = nir_build_load_global(b, 1, 64, addr, .access = ACCESS_NON_WRITEABLE);
+      desc = nir_build_load_global(b, 1, 64, addr, .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
    } else {
       desc = nir_vec3(b, heap_ptr, intrin->src[0].ssa, nir_imm_int(b, 0));
    }
@@ -433,7 +433,7 @@ lower_load_resource_heap_data(nir_builder *b, lower_descriptors_state *state, ni
    nir_def *addr = convert_pointer_to_64_bit(b, state, nir_iadd(b, heap_ptr, intrin->src[0].ssa));
 
    nir_def *data = nir_build_load_global(b, intrin->def.num_components, intrin->def.bit_size, addr,
-                                         .access = ACCESS_NON_WRITEABLE, .align_mul = nir_intrinsic_align_mul(intrin),
+                                         .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER, .align_mul = nir_intrinsic_align_mul(intrin),
                                          .align_offset = nir_intrinsic_align_offset(intrin));
 
    nir_def_replace(&intrin->def, data);
