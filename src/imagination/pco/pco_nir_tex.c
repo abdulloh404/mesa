@@ -1051,9 +1051,6 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
    }
 
    if (write_data) {
-      assert(intr->num_components == 4);
-      assert(write_data->num_components == 4);
-
       if (format != PIPE_FORMAT_NONE) {
          const struct util_format_description *desc =
             util_format_description(format);
