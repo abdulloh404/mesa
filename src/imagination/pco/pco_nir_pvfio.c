@@ -451,7 +451,7 @@ static bool lower_pfo(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
    switch (intr->intrinsic) {
    case nir_intrinsic_store_output: {
       nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
-      if (sem.location >= FRAG_RESULT_DATA0)
+      if (sem.location >= FRAG_RESULT_DATA0 || sem.location == FRAG_RESULT_STENCIL)
          return lower_pfo_store(b, intr, state);
 
       if (sem.location == FRAG_RESULT_DEPTH) {
