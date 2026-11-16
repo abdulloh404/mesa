@@ -192,6 +192,13 @@ brw_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo)
 
    nir_options->has_bitfield_select = devinfo->verx10 >= 125;
 
+   /* Gfx12 HDC parts keep few loads in flight per thread when a short loop
+    * runs one iteration at a time; a convolution loop with an unknown tap
+    * count runs 1.4-2x faster unrolled by 4.
+    */
+   nir_options->stride_unroll_factor =
+      devinfo->ver == 12 && !devinfo->has_lsc ? 4 : 0;
+
    /* jay (>=xe2) shouldn't have this; brw (<=xe1) should */
    nir_options->avoid_ternary_with_two_constants = devinfo->ver < 20;
 

@@ -785,6 +785,13 @@ typedef struct nir_shader_compiler_options {
    unsigned max_unroll_iterations_aggressive;
    unsigned max_unroll_iterations_fp64;
 
+   /**
+    * Unroll factor for loops whose trip count is unknown at compile time but
+    * whose exit test is a monotone comparison of a linear induction variable
+    * (nir_opt_loop_unroll's stride unrolling).  0 or 1 disables it.
+    */
+   unsigned stride_unroll_factor;
+
    /** Register pressure a loop can be under before nir_opt_gcm stops moving
     * instructions out of it for free.
     *

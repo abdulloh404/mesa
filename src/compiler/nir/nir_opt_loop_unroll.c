@@ -818,6 +818,342 @@ partial_unroll(nir_function_impl *impl, nir_loop *loop, unsigned trip_count)
    _mesa_hash_table_destroy(remap_table, NULL);
 }
 
+
+/* Stride unrolling.
+ *
+ * A loop whose trip count is unknown at compile time but whose single exit
+ * test is a monotone comparison of a linear integer induction variable
+ * against a loop-invariant value, for example
+ *
+ *    for (int x = px - r; x <= px + r; x++)
+ *       acc += src[clamp(x, 0, w - 1)] * k[i++];
+ *
+ * is split into a fast loop that runs `factor` iterations per trip behind
+ * one test (does iteration `factor - 1` of this trip still not exit?),
+ * followed by the original loop, which runs the remaining iterations:
+ *
+ *    loop {
+ *       ...header...
+ *       if (exit(iv + (factor - 1) * step) || iv would overflow) break;
+ *       ...body... ...header... ...body... (factor copies)
+ *    }
+ *    loop { original }
+ *
+ * Each trip of the fast loop then carries `factor` independent memory loads
+ * in one basic block, which the backend can keep in flight together, and
+ * adjacent loads (a filter's weights) vectorize.  Because the exit test is
+ * monotone in the direction the induction variable moves, iterations before
+ * the tested one cannot exit either, so every invocation executes exactly
+ * the iterations it executed before, in the same order.
+ */
+
+struct stride_unroll_info {
+   nir_alu_instr *cmp;
+   unsigned iv_src;
+   unsigned iv_comp;
+   unsigned limit_comp;
+   int64_t step;
+   bool exit_on_true;
+};
+
+static bool
+def_is_outside_loop(nir_def *def, nir_loop *loop)
+{
+   if (nir_def_instr(def)->type == nir_instr_type_load_const)
+      return true;
+
+   for (nir_cf_node *node = &nir_def_block(def)->cf_node; node;
+        node = node->parent) {
+      if (node == &loop->cf_node)
+         return false;
+   }
+   return true;
+}
+
+static bool
+stride_unroll_instr_ok(nir_instr *instr, bool *has_load)
+{
+   switch (instr->type) {
+   case nir_instr_type_alu: {
+      /* 64-bit arithmetic is lowered to many 32-bit instructions later on
+       * hardware without it, so the body is far larger than it looks here
+       * and four copies of it spill (int64 subgroup tests: 13x the fills).
+       */
+      nir_alu_instr *alu = nir_instr_as_alu(instr);
+      if (alu->def.bit_size == 64)
+         return false;
+      for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++) {
+         if (nir_src_bit_size(alu->src[i].src) == 64)
+            return false;
+      }
+      return true;
+   }
+   case nir_instr_type_load_const:
+   case nir_instr_type_undef:
+   case nir_instr_type_deref:
+   case nir_instr_type_phi:
+      return true;
+
+   case nir_instr_type_tex: {
+      nir_tex_instr *tex = nir_instr_as_tex(instr);
+      if (nir_tex_instr_has_implicit_derivative(tex))
+         return false;
+      *has_load = true;
+      return true;
+   }
+
+   case nir_instr_type_intrinsic: {
+      nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+      switch (intrin->intrinsic) {
+      case nir_intrinsic_load_ssbo:
+      case nir_intrinsic_load_ubo:
+      case nir_intrinsic_load_global:
+      case nir_intrinsic_load_global_constant:
+      case nir_intrinsic_load_shared:
+      case nir_intrinsic_load_deref:
+      case nir_intrinsic_image_load:
+      case nir_intrinsic_image_deref_load:
+      case nir_intrinsic_bindless_image_load:
+         *has_load = true;
+         return true;
+      case nir_intrinsic_load_push_constant:
+      case nir_intrinsic_load_push_data_intel:
+      case nir_intrinsic_vulkan_resource_index:
+      case nir_intrinsic_vulkan_resource_reindex:
+      case nir_intrinsic_load_vulkan_descriptor:
+      case nir_intrinsic_store_ssbo:
+      case nir_intrinsic_store_global:
+      case nir_intrinsic_store_shared:
+      case nir_intrinsic_store_deref:
+         return true;
+      default:
+         return false;
+      }
+   }
+
+   default:
+      return false;
+   }
+}
+
+/* Is the exit test, as a function of the tested induction value x, monotone
+ * non-decreasing in the direction the induction variable moves?
+ */
+static bool
+stride_unroll_exit_monotone(nir_op op, unsigned iv_src, bool exit_on_true,
+                            int64_t step)
+{
+   bool increasing;
+   switch (op) {
+   case nir_op_ilt:
+   case nir_op_ult:
+      /* x < L falls with x; L < x rises with x */
+      increasing = iv_src == 1;
+      break;
+   case nir_op_ige:
+   case nir_op_uge:
+      /* x >= L rises with x; L >= x falls with x */
+      increasing = iv_src == 0;
+      break;
+   default:
+      return false;
+   }
+
+   if (!exit_on_true)
+      increasing = !increasing;
+
+   return step > 0 ? increasing : !increasing;
+}
+
+static bool
+stride_unroll_candidate(nir_loop *loop, struct stride_unroll_info *su)
+{
+   nir_loop_info *li = loop->info;
+   if (li->complex_loop || li->limiting_terminator ||
+       !list_is_singular(&li->loop_terminator_list))
+      return false;
+
+   nir_loop_terminator *term =
+      list_first_entry(&li->loop_terminator_list, nir_loop_terminator,
+                       loop_terminator_link);
+   nir_if *nif = term->nif;
+
+   /* Shape: header block, the terminator if, then one body block. */
+   nir_cf_node *first = &nir_loop_first_block(loop)->cf_node;
+   if (first->type != nir_cf_node_block || nir_cf_node_next(first) != &nif->cf_node)
+      return false;
+   for (nir_cf_node *node = nir_cf_node_next(&nif->cf_node); node;
+        node = nir_cf_node_next(node)) {
+      if (node->type != nir_cf_node_block)
+         return false;
+   }
+
+   /* The terminator holds nothing but the break. */
+   if (!exec_list_is_singular(&nif->then_list) ||
+       !exec_list_is_singular(&nif->else_list))
+      return false;
+   nir_block *then_blk = nir_if_first_then_block(nif);
+   nir_block *else_blk = nir_if_first_else_block(nif);
+   nir_block *break_blk = term->continue_from_then ? else_blk : then_blk;
+   nir_block *cont_blk = term->continue_from_then ? then_blk : else_blk;
+   if (!exec_list_is_empty(&cont_blk->instr_list) ||
+       nir_block_first_instr(break_blk) != nir_block_last_instr(break_blk) ||
+       !nir_block_ends_in_break(break_blk))
+      return false;
+
+   /* The exit condition: an integer comparison, possibly negated. */
+   su->exit_on_true = !term->continue_from_then;
+   nir_scalar cond = nir_get_scalar(nif->condition.ssa, 0);
+   if (!nir_scalar_is_alu(cond))
+      return false;
+   if (nir_scalar_alu_op(cond) == nir_op_inot) {
+      cond = nir_scalar_chase_alu_src(cond, 0);
+      su->exit_on_true = !su->exit_on_true;
+      if (!nir_scalar_is_alu(cond))
+         return false;
+   }
+   nir_op op = nir_scalar_alu_op(cond);
+   if (op != nir_op_ilt && op != nir_op_ige && op != nir_op_ult &&
+       op != nir_op_uge)
+      return false;
+   su->cmp = nir_def_as_alu(cond.def);
+   if (su->cmp->def.num_components != 1 || su->cmp->src[0].src.ssa->bit_size != 32)
+      return false;
+
+   /* One side is a basic induction variable (its phi or its update), the
+    * other is invariant in the loop.
+    */
+   nir_loop_induction_variable *iv = NULL;
+   for (unsigned s = 0; s < 2 && !iv; s++) {
+      struct hash_entry *e =
+         _mesa_hash_table_search(li->induction_vars, su->cmp->src[s].src.ssa);
+      if (e && def_is_outside_loop(su->cmp->src[!s].src.ssa, loop)) {
+         iv = e->data;
+         su->iv_src = s;
+      }
+   }
+   if (!iv || iv->basis->num_components != 1)
+      return false;
+   su->iv_comp = su->cmp->src[su->iv_src].swizzle[0];
+   su->limit_comp = su->cmp->src[!su->iv_src].swizzle[0];
+
+   nir_alu_instr *update = nir_def_as_alu(iv->def);
+   if (update->op != nir_op_iadd || update->def.num_components != 1)
+      return false;
+   unsigned basis_src = update->src[0].src.ssa == iv->basis ? 0 : 1;
+   if (update->src[basis_src].src.ssa != iv->basis ||
+       !nir_src_is_const(update->src[!basis_src].src))
+      return false;
+   su->step = nir_src_comp_as_int(update->src[!basis_src].src,
+                                  update->src[!basis_src].swizzle[0]);
+   if (su->step == 0 || su->step > 1024 || su->step < -1024)
+      return false;
+
+   if (!stride_unroll_exit_monotone(op, su->iv_src, su->exit_on_true, su->step))
+      return false;
+
+   /* A short body of plain arithmetic and memory access, with no
+    * operations whose result depends on which other invocations are
+    * still in the loop, and at least one load whose latency the
+    * unrolled copies can overlap.
+    */
+   bool has_load = false;
+   unsigned count = 0;
+   nir_foreach_block_in_cf_node(block, &loop->cf_node) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_jump)
+            continue;
+         if (!stride_unroll_instr_ok(instr, &has_load))
+            return false;
+         if (instr->type != nir_instr_type_phi &&
+             instr->type != nir_instr_type_load_const &&
+             instr->type != nir_instr_type_deref)
+            count++;
+      }
+   }
+
+   return has_load && count <= 48;
+}
+
+static nir_def *
+stride_unroll_remap(struct hash_table *remap, nir_def *def)
+{
+   struct hash_entry *e = _mesa_hash_table_search(remap, def);
+   return e ? e->data : def;
+}
+
+static void
+stride_unroll(nir_function_impl *impl, nir_loop *loop,
+              const struct stride_unroll_info *su, unsigned factor)
+{
+   nir_loop_terminator *term =
+      list_first_entry(&loop->info->loop_terminator_list, nir_loop_terminator,
+                       loop_terminator_link);
+   nir_if *nif = term->nif;
+   nir_alu_instr *cmp = su->cmp;
+
+   loop_prepare_for_unroll(loop);
+
+   nir_cf_list lp_header, lp_body;
+   nir_cf_extract(&lp_header, nir_before_block(nir_loop_first_block(loop)),
+                  nir_before_cf_node(&nif->cf_node));
+   nir_cf_extract(&lp_body, nir_after_cf_node(&nif->cf_node),
+                  nir_after_block(nir_loop_last_block(loop)));
+
+   nir_loop *fast = nir_loop_create(impl);
+   nir_cf_node_insert(nir_before_cf_node(&loop->cf_node), &fast->cf_node);
+   fast->partially_unrolled = true;
+   loop->partially_unrolled = true;
+
+   struct hash_table *remap = _mesa_pointer_hash_table_create(NULL);
+
+   nir_cf_list_clone_and_reinsert(&lp_header, loop->cf_node.parent,
+                                  nir_after_cf_list(&fast->body), remap);
+
+   nir_builder b = nir_builder_at(nir_after_cf_list(&fast->body));
+   nir_def *iv = nir_channel(&b, stride_unroll_remap(remap, cmp->src[su->iv_src].src.ssa),
+                             su->iv_comp);
+   nir_def *limit = nir_channel(&b, stride_unroll_remap(remap, cmp->src[!su->iv_src].src.ssa),
+                                su->limit_comp);
+
+   const int64_t adv = su->step * (int64_t)(factor - 1);
+   nir_def *last = nir_iadd_imm(&b, iv, adv);
+   nir_def *test = su->iv_src == 0 ? nir_build_alu2(&b, cmp->op, last, limit)
+                                   : nir_build_alu2(&b, cmp->op, limit, last);
+   nir_def *exit_last = su->exit_on_true ? test : nir_inot(&b, test);
+
+   /* The tested value must not wrap between this iteration and the last
+    * one of the trip; near the ends of the range the original loop runs.
+    */
+   const bool is_signed = cmp->op == nir_op_ilt || cmp->op == nir_op_ige;
+   nir_def *safe;
+   if (is_signed) {
+      safe = adv > 0 ? nir_ige(&b, nir_imm_int(&b, (int32_t)(INT32_MAX - adv)), iv)
+                     : nir_ige(&b, iv, nir_imm_int(&b, (int32_t)(INT32_MIN - adv)));
+   } else {
+      safe = adv > 0 ? nir_uge(&b, nir_imm_int(&b, (uint32_t)(UINT32_MAX - adv)), iv)
+                     : nir_uge(&b, iv, nir_imm_int(&b, (uint32_t)(-adv)));
+   }
+   nir_push_if(&b, nir_ior(&b, exit_last, nir_inot(&b, safe)));
+   nir_jump(&b, nir_jump_break);
+   nir_pop_if(&b, NULL);
+
+   for (unsigned i = 0; i < factor; i++) {
+      if (i > 0) {
+         nir_cf_list_clone_and_reinsert(&lp_header, loop->cf_node.parent,
+                                        nir_after_cf_list(&fast->body), remap);
+      }
+      nir_cf_list_clone_and_reinsert(&lp_body, loop->cf_node.parent,
+                                     nir_after_cf_list(&fast->body), remap);
+   }
+
+   /* The original loop runs whatever iterations remain. */
+   nir_cf_reinsert(&lp_header, nir_before_cf_node(&nif->cf_node));
+   nir_cf_reinsert(&lp_body, nir_after_cf_node(&nif->cf_node));
+
+   _mesa_hash_table_destroy(remap, NULL);
+}
+
 static bool
 is_indirect_load(nir_instr *instr)
 {
@@ -1084,6 +1420,20 @@ process_loops(nir_function_impl *impl, nir_cf_node *cf_node, bool *has_nested_lo
              loop->info->guessed_trip_count &&
              check_unrolling_restrictions(impl->function->shader, loop)) {
             partial_unroll(impl, loop, loop->info->guessed_trip_count);
+            progress = true;
+         }
+
+         /* A trip count unknown at compile time with a monotone exit test:
+          * split into a stride-unrolled fast loop and a remainder loop.
+          */
+         const unsigned stride_factor =
+            impl->function->shader->options->stride_unroll_factor;
+         struct stride_unroll_info su = { 0 };
+         if (!progress && !has_nested_loop && stride_factor > 1 &&
+             !loop->partially_unrolled && !loop->info->guessed_trip_count &&
+             loop->control != nir_loop_control_dont_unroll &&
+             stride_unroll_candidate(loop, &su)) {
+            stride_unroll(impl, loop, &su, stride_factor);
             progress = true;
          }
       }
