@@ -990,6 +990,85 @@ class ResourceTracker {
 
     std::optional<const VkPhysicalDeviceMemoryProperties> mCachedPhysicalDeviceMemoryProps;
 
+    struct ImageFormatPropsCacheKey {
+        static constexpr uint32_t kMaxCachedViewFormats = 8;
+        static constexpr uint32_t kInExternal = 1u << 0;
+        static constexpr uint32_t kInFormatList = 1u << 1;
+        static constexpr uint32_t kInStencilUsage = 1u << 2;
+        static constexpr uint32_t kInImageViewType = 1u << 3;
+        static constexpr uint32_t kOutExternal = 1u << 0;
+        static constexpr uint32_t kOutYcbcr = 1u << 1;
+        static constexpr uint32_t kOutFilterCubic = 1u << 2;
+
+        VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        VkImageType type = VK_IMAGE_TYPE_2D;
+        VkImageTiling tiling = VK_IMAGE_TILING_OPTIMAL;
+        VkImageUsageFlags usage = 0;
+        VkImageCreateFlags flags = 0;
+        uint32_t inPNextMask = 0;
+        uint32_t outPNextMask = 0;
+        VkExternalMemoryHandleTypeFlagBits externalHandleType =
+            static_cast<VkExternalMemoryHandleTypeFlagBits>(0);
+        VkImageUsageFlags stencilUsage = 0;
+        VkImageViewType imageViewType = VK_IMAGE_VIEW_TYPE_2D;
+        uint32_t viewFormatCount = 0;
+        VkFormat viewFormats[kMaxCachedViewFormats] = {};
+
+        bool operator==(const ImageFormatPropsCacheKey& o) const {
+            if (physicalDevice != o.physicalDevice || format != o.format || type != o.type ||
+                tiling != o.tiling || usage != o.usage || flags != o.flags ||
+                inPNextMask != o.inPNextMask || outPNextMask != o.outPNextMask ||
+                externalHandleType != o.externalHandleType || stencilUsage != o.stencilUsage ||
+                imageViewType != o.imageViewType || viewFormatCount != o.viewFormatCount) {
+                return false;
+            }
+            for (uint32_t i = 0; i < viewFormatCount; ++i) {
+                if (viewFormats[i] != o.viewFormats[i]) return false;
+            }
+            return true;
+        }
+    };
+
+    struct ImageFormatPropsCacheKeyHash {
+        size_t operator()(const ImageFormatPropsCacheKey& k) const {
+            auto mix = [](size_t h, uint64_t v) -> size_t {
+                h ^= std::hash<uint64_t>{}(v) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+                return h;
+            };
+            size_t h = 0;
+            h = mix(h, reinterpret_cast<uintptr_t>(k.physicalDevice));
+            h = mix(h, (static_cast<uint64_t>(static_cast<uint32_t>(k.format)) << 32) |
+                           static_cast<uint32_t>(k.type));
+            h = mix(h, (static_cast<uint64_t>(static_cast<uint32_t>(k.tiling)) << 32) | k.usage);
+            h = mix(h, (static_cast<uint64_t>(k.flags) << 32) | k.inPNextMask);
+            h = mix(h, (static_cast<uint64_t>(k.outPNextMask) << 32) |
+                           static_cast<uint32_t>(k.externalHandleType));
+            h = mix(h, (static_cast<uint64_t>(k.stencilUsage) << 32) |
+                           static_cast<uint32_t>(k.imageViewType));
+            h = mix(h, k.viewFormatCount);
+            for (uint32_t i = 0; i < k.viewFormatCount; ++i) {
+                h = mix(h, static_cast<uint32_t>(k.viewFormats[i]));
+            }
+            return h;
+        }
+    };
+
+    struct ImageFormatPropsCacheValue {
+        VkResult result = VK_SUCCESS;
+        VkImageFormatProperties imageFormatProperties = {};
+        VkExternalMemoryProperties externalMemoryProperties = {};
+        uint32_t combinedImageSamplerDescriptorCount = 0;
+        VkBool32 filterCubic = VK_FALSE;
+        VkBool32 filterCubicMinmax = VK_FALSE;
+    };
+
+    static constexpr size_t kMaxImageFormatPropsCacheEntries = 4096;
+    std::mutex mImageFormatPropsCacheLock;
+    std::unordered_map<ImageFormatPropsCacheKey, ImageFormatPropsCacheValue,
+                       ImageFormatPropsCacheKeyHash>
+        mImageFormatPropsCache;
+
     struct GfxStreamVkFeatureInfo mFeatureInfo = {};
 
 #if DETECT_OS_ANDROID

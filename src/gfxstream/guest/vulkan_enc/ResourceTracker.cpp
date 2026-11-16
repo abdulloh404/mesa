@@ -1149,12 +1149,16 @@ void ResourceTracker::ensureSyncDeviceFd() {
 }
 
 void ResourceTracker::unregister_VkInstance(VkInstance instance) {
-    std::lock_guard<std::recursive_mutex> lock(mLock);
+    {
+        std::lock_guard<std::recursive_mutex> lock(mLock);
 
-    auto it = info_VkInstance.find(instance);
-    if (it == info_VkInstance.end()) return;
-    auto info = it->second;
-    info_VkInstance.erase(instance);
+        auto it = info_VkInstance.find(instance);
+        if (it == info_VkInstance.end()) return;
+        auto info = it->second;
+        info_VkInstance.erase(instance);
+    }
+    std::lock_guard<std::mutex> cacheLock(mImageFormatPropsCacheLock);
+    mImageFormatPropsCache.clear();
 }
 
 void ResourceTracker::unregister_VkDevice(VkDevice device) {
@@ -7925,6 +7929,180 @@ VkResult ResourceTracker::on_vkGetPhysicalDeviceImageFormatProperties2(
     VkEncoder* enc = (VkEncoder*)context;
     (void)input_result;
 
+    ImageFormatPropsCacheKey cacheKey = {};
+    bool cacheable = (pImageFormatInfo != nullptr && pImageFormatProperties != nullptr);
+    VkExternalImageFormatProperties* cachedOutExt = nullptr;
+    VkSamplerYcbcrConversionImageFormatProperties* cachedOutYcbcr = nullptr;
+    VkFilterCubicImageViewImageFormatPropertiesEXT* cachedOutCubic = nullptr;
+
+    if (cacheable) {
+        cacheKey.physicalDevice = physicalDevice;
+        cacheKey.format = pImageFormatInfo->format;
+        cacheKey.type = pImageFormatInfo->type;
+        cacheKey.tiling = pImageFormatInfo->tiling;
+        cacheKey.usage = pImageFormatInfo->usage;
+        cacheKey.flags = pImageFormatInfo->flags;
+
+        for (const VkBaseInStructure* p =
+                 reinterpret_cast<const VkBaseInStructure*>(pImageFormatInfo->pNext);
+             p != nullptr; p = p->pNext) {
+            switch (p->sType) {
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO: {
+                    if (cacheKey.inPNextMask & ImageFormatPropsCacheKey::kInExternal) {
+                        cacheable = false;
+                        break;
+                    }
+                    cacheKey.inPNextMask |= ImageFormatPropsCacheKey::kInExternal;
+                    cacheKey.externalHandleType =
+                        reinterpret_cast<const VkPhysicalDeviceExternalImageFormatInfo*>(p)
+                            ->handleType;
+                    break;
+                }
+                case VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO: {
+                    if (cacheKey.inPNextMask & ImageFormatPropsCacheKey::kInFormatList) {
+                        cacheable = false;
+                        break;
+                    }
+                    const auto* listInfo = reinterpret_cast<const VkImageFormatListCreateInfo*>(p);
+                    if (listInfo->viewFormatCount >
+                            ImageFormatPropsCacheKey::kMaxCachedViewFormats ||
+                        (listInfo->viewFormatCount > 0 && !listInfo->pViewFormats)) {
+                        cacheable = false;
+                        break;
+                    }
+                    cacheKey.inPNextMask |= ImageFormatPropsCacheKey::kInFormatList;
+                    cacheKey.viewFormatCount = listInfo->viewFormatCount;
+                    for (uint32_t i = 0; i < listInfo->viewFormatCount; ++i) {
+                        cacheKey.viewFormats[i] = listInfo->pViewFormats[i];
+                    }
+                    std::sort(cacheKey.viewFormats,
+                              cacheKey.viewFormats + cacheKey.viewFormatCount);
+                    break;
+                }
+                case VK_STRUCTURE_TYPE_IMAGE_STENCIL_USAGE_CREATE_INFO: {
+                    if (cacheKey.inPNextMask & ImageFormatPropsCacheKey::kInStencilUsage) {
+                        cacheable = false;
+                        break;
+                    }
+                    cacheKey.inPNextMask |= ImageFormatPropsCacheKey::kInStencilUsage;
+                    cacheKey.stencilUsage =
+                        reinterpret_cast<const VkImageStencilUsageCreateInfo*>(p)->stencilUsage;
+                    break;
+                }
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_VIEW_IMAGE_FORMAT_INFO_EXT: {
+                    if (cacheKey.inPNextMask & ImageFormatPropsCacheKey::kInImageViewType) {
+                        cacheable = false;
+                        break;
+                    }
+                    cacheKey.inPNextMask |= ImageFormatPropsCacheKey::kInImageViewType;
+                    cacheKey.imageViewType =
+                        reinterpret_cast<const VkPhysicalDeviceImageViewImageFormatInfoEXT*>(p)
+                            ->imageViewType;
+                    break;
+                }
+                default:
+                    cacheable = false;
+                    break;
+            }
+            if (!cacheable) break;
+        }
+    }
+
+    if (cacheable) {
+        for (VkBaseOutStructure* p =
+                 reinterpret_cast<VkBaseOutStructure*>(pImageFormatProperties->pNext);
+             p != nullptr; p = p->pNext) {
+            switch (p->sType) {
+                case VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES:
+                    if (cacheKey.outPNextMask & ImageFormatPropsCacheKey::kOutExternal) {
+                        cacheable = false;
+                        break;
+                    }
+                    cacheKey.outPNextMask |= ImageFormatPropsCacheKey::kOutExternal;
+                    cachedOutExt = reinterpret_cast<VkExternalImageFormatProperties*>(p);
+                    break;
+                case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_IMAGE_FORMAT_PROPERTIES:
+                    if (cacheKey.outPNextMask & ImageFormatPropsCacheKey::kOutYcbcr) {
+                        cacheable = false;
+                        break;
+                    }
+                    cacheKey.outPNextMask |= ImageFormatPropsCacheKey::kOutYcbcr;
+                    cachedOutYcbcr =
+                        reinterpret_cast<VkSamplerYcbcrConversionImageFormatProperties*>(p);
+                    break;
+                case VK_STRUCTURE_TYPE_FILTER_CUBIC_IMAGE_VIEW_IMAGE_FORMAT_PROPERTIES_EXT:
+                    if (cacheKey.outPNextMask & ImageFormatPropsCacheKey::kOutFilterCubic) {
+                        cacheable = false;
+                        break;
+                    }
+                    cacheKey.outPNextMask |= ImageFormatPropsCacheKey::kOutFilterCubic;
+                    cachedOutCubic =
+                        reinterpret_cast<VkFilterCubicImageViewImageFormatPropertiesEXT*>(p);
+                    break;
+                default:
+                    cacheable = false;
+                    break;
+            }
+            if (!cacheable) break;
+        }
+    }
+
+    if (cacheable) {
+        ImageFormatPropsCacheValue cached;
+        bool hit = false;
+        {
+            std::lock_guard<std::mutex> cacheLock(mImageFormatPropsCacheLock);
+            auto it = mImageFormatPropsCache.find(cacheKey);
+            if (it != mImageFormatPropsCache.end()) {
+                cached = it->second;
+                hit = true;
+            }
+        }
+        if (hit) {
+            if (cached.result == VK_SUCCESS) {
+                pImageFormatProperties->imageFormatProperties = cached.imageFormatProperties;
+                if (cachedOutExt) {
+                    cachedOutExt->externalMemoryProperties = cached.externalMemoryProperties;
+                }
+                if (cachedOutYcbcr) {
+                    cachedOutYcbcr->combinedImageSamplerDescriptorCount =
+                        cached.combinedImageSamplerDescriptorCount;
+                }
+                if (cachedOutCubic) {
+                    cachedOutCubic->filterCubic = cached.filterCubic;
+                    cachedOutCubic->filterCubicMinmax = cached.filterCubicMinmax;
+                }
+            }
+            return cached.result;
+        }
+    }
+
+    auto storeInCache = [&](VkResult res) {
+        if (!cacheable || (res != VK_SUCCESS && res != VK_ERROR_FORMAT_NOT_SUPPORTED)) {
+            return;
+        }
+        ImageFormatPropsCacheValue val = {};
+        val.result = res;
+        if (res == VK_SUCCESS) {
+            val.imageFormatProperties = pImageFormatProperties->imageFormatProperties;
+            if (cachedOutExt) {
+                val.externalMemoryProperties = cachedOutExt->externalMemoryProperties;
+            }
+            if (cachedOutYcbcr) {
+                val.combinedImageSamplerDescriptorCount =
+                    cachedOutYcbcr->combinedImageSamplerDescriptorCount;
+            }
+            if (cachedOutCubic) {
+                val.filterCubic = cachedOutCubic->filterCubic;
+                val.filterCubicMinmax = cachedOutCubic->filterCubicMinmax;
+            }
+        }
+        std::lock_guard<std::mutex> cacheLock(mImageFormatPropsCacheLock);
+        if (mImageFormatPropsCache.size() < kMaxImageFormatPropsCacheEntries) {
+            mImageFormatPropsCache.emplace(cacheKey, val);
+        }
+    };
+
     VkPhysicalDeviceImageFormatInfo2 localImageFormatInfo = *pImageFormatInfo;
 
     uint32_t supportedHandleType = 0;
@@ -8011,13 +8189,17 @@ VkResult ResourceTracker::on_vkGetPhysicalDeviceImageFormatProperties2(
     hostRes = enc->vkGetPhysicalDeviceImageFormatProperties2(
         physicalDevice, &localImageFormatInfo, pImageFormatProperties, true /* do lock */);
 
-    if (hostRes != VK_SUCCESS) return hostRes;
+    if (hostRes != VK_SUCCESS) {
+        storeInCache(hostRes);
+        return hostRes;
+    }
 
 #ifdef LINUX_GUEST_BUILD
     if (isLinuxDmaBufQuery && ext_img_properties &&
         !(ext_img_properties->externalMemoryProperties.externalMemoryFeatures &
           (VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT |
            VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT))) {
+        storeInCache(VK_ERROR_FORMAT_NOT_SUPPORTED);
         return VK_ERROR_FORMAT_NOT_SUPPORTED;
     }
     if (emulatedDrmFmtModPropsList) {
@@ -8070,6 +8252,7 @@ VkResult ResourceTracker::on_vkGetPhysicalDeviceImageFormatProperties2(
         transformImpl_VkExternalMemoryProperties_fromhost(
             &ext_img_properties->externalMemoryProperties, 0);
     }
+    storeInCache(hostRes);
     return hostRes;
 }
 
