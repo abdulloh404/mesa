@@ -13,6 +13,8 @@ and show the job(s) logs.
 """
 
 import argparse
+import json
+import os
 import re
 import sys
 import time
@@ -768,21 +770,50 @@ def find_dependencies(
     Raises:
         SystemExit: If no target jobs are found in the pipeline.
     """
-    gql_instance = GitlabGQL(
-        url=f"{server}/api/graphql",
-        token=token
-    )
-    dag = create_job_needs_dag(
-        gql_instance, {"projectPath": project_path.path_with_namespace, "iid": iid}
-    )
+    def get_find_dependencies_objects():
+        gql_instance = GitlabGQL(
+            url=f"{server}/api/graphql",
+            token=token
+        )
+        dag = create_job_needs_dag(
+            gql_instance, {"projectPath": project_path.path_with_namespace, "iid": iid}
+        )
 
-    target_dep_dag = filter_dag(dag, job_filter)
-    if not target_dep_dag:
-        print("[red]The job(s) were not found in the pipeline.")
+        target_dep_dag = filter_dag(dag, job_filter)
+        if not target_dep_dag:
+            print("[red]The job(s) were not found in the pipeline.")
+            sys.exit(1)
+
+        dependency_jobs = set(chain.from_iterable(d["needs"] for d in target_dep_dag.values()))
+        target_jobs = set(target_dep_dag.keys())
+        return dag, target_dep_dag, dependency_jobs, target_jobs
+
+    # FIXME: There is a spurious bug preparing the lists of targets and dependencies.
+    # The malformed field "needs" (with all the jobs, not only the dependencies) produces
+    # the later trigger of all the jobs in the monitor loop.
+    # As far as launching the same command, the problem is solved; the waste of
+    # double-checking this generation can save a significant amount of resources by
+    # not triggering unwanted jobs.
+    dag, target_dep_dag, dependency_jobs, target_jobs = get_find_dependencies_objects()
+    time.sleep(1)
+    dag_bis, target_dep_dag_bis, dependency_jobs_bis, target_jobs_bis = get_find_dependencies_objects()
+    if len(dependency_jobs) != len(dependency_jobs_bis):
+        print(f"[red]Something wrong creating the direct aciclyc graph!")
+        now = datetime.now().strftime("%Y%m%d_%H%M%M")
+        for dump_name, dump_dict in {
+            "dag": dag,
+            "dag_bis": dag_bis,
+            "target_dep_dag": target_dep_dag,
+            "target_dep_dag_bis": target_dep_dag_bis,
+            "dependency_jobs": dependency_jobs,
+            "dependency_jobs_bis": dependency_jobs_bis,
+            "target_jobs": target_jobs,
+            "target_jobs_bis": target_jobs_bis,
+        }:
+            with os.fdopen(f"{now}_{dump_name}.dump", "w", encoding="utf-8") as f:
+                json.dump(dump_dict, f, indent=2, default=repr, ensure_ascii=False)
         sys.exit(1)
 
-    dependency_jobs = set(chain.from_iterable(d["needs"] for d in target_dep_dag.values()))
-    target_jobs = set(target_dep_dag.keys())
     print_detected_jobs(target_dep_dag, dependency_jobs, target_jobs)
     return target_jobs.union(dependency_jobs)
 
