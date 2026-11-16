@@ -679,6 +679,18 @@ kopperGetDrawableMSC(struct glx_screen *psc, __GLXDRIdrawable *pdraw,
    return kopperGetSyncValues(pdraw->dri_drawable, 0, 0, 0, ust, msc, sbc);
 }
 
+static void
+kopper_filter_configs(struct dri_screen *screen, xcb_connection_t *conn,
+                      struct glx_config *configs)
+{
+   for (struct glx_config *config = configs; config; config = config->next) {
+      config->drawableType &= ~GLX_PIXMAP_BIT;
+
+      if (config->visualID &&
+          !kopperCanPresentXcb(screen, conn, config->visualID))
+         config->drawableType &= ~GLX_WINDOW_BIT;
+   }
+}
 
 struct glx_screen *
 driswCreateScreen(int screen, struct glx_display *priv, enum glx_driver glx_driver, bool driver_name_is_inferred)
@@ -714,9 +726,23 @@ driswCreateScreen(int screen, struct glx_display *priv, enum glx_driver glx_driv
       goto handle_error;
    }
 
+   const bool wsi_only = psc->kopper && priv->zink_wsi_only;
+   if (wsi_only) {
+      xcb_connection_t *conn = XGetXCBConnection(priv->dpy);
+
+      if (!kopperCanPresentXcb(psc->base.frontend_screen, conn,
+                               XVisualIDFromVisual(DefaultVisual(priv->dpy, screen)))) {
+         driDestroyScreen(psc->base.frontend_screen);
+         goto handle_error;
+      }
+
+      kopper_filter_configs(psc->base.frontend_screen, conn, psc->base.configs);
+      kopper_filter_configs(psc->base.frontend_screen, conn, psc->base.visuals);
+   }
+
    psc->base.context_vtable = &drisw_context_vtable;
    psp = &psc->base.driScreen;
-   psc->base.can_EXT_texture_from_pixmap = true;
+   psc->base.can_EXT_texture_from_pixmap = !wsi_only;
    psp->createDrawable = driswCreateDrawable;
    psp->swapBuffers = driswSwapBuffers;
 

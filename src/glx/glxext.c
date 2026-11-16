@@ -996,6 +996,7 @@ __glXInitialize(Display * dpy)
    Bool glx_direct = !debug_get_bool_option("LIBGL_ALWAYS_INDIRECT", false);
 #if !defined(GLX_USE_APPLEGL)
    Bool glx_accel = !debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false);
+   Bool kopper_dri2 = debug_get_bool_option("LIBGL_KOPPER_DRI2", false);
 #endif
 #if defined(GLX_USE_DRM)
    Bool kopper = !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
@@ -1017,8 +1018,16 @@ __glXInitialize(Display * dpy)
     ** (e.g., those called in AllocAndFetchScreenConfigs).
     */
 #if defined(GLX_USE_DRM)
-   if (glx_direct && glx_accel)
-      dpyPriv->has_multibuffer = x11_dri3_has_multibuffer(XGetXCBConnection(dpy));
+   if (glx_direct && glx_accel) {
+      xcb_connection_t *conn = XGetXCBConnection(dpy);
+
+      dpyPriv->has_multibuffer = x11_dri3_has_multibuffer(conn);
+      dpyPriv->zink_wsi_only = kopper && !kopper_dri2 &&
+                               ((glx_driver & GLX_DRIVER_ZINK_YES) ||
+                                (!env && !os_get_option("GALLIUM_DRIVER"))) &&
+                               !dpyPriv->has_multibuffer &&
+                               !x11_dri3_is_supported(conn);
+   }
    if (glx_direct && glx_accel &&
        (!(glx_driver & GLX_DRIVER_ZINK_YES) || !kopper)) {
       /* dri3 is tried as long as this doesn't error; whether modifiers work is not relevant */
@@ -1037,7 +1046,7 @@ __glXInitialize(Display * dpy)
       glx_driver |= GLX_DRIVER_SW;
 
 #if !defined(GLX_USE_APPLEGL)
-   if (!dpyPriv->has_multibuffer && glx_accel && !debug_get_bool_option("LIBGL_KOPPER_DRI2", false)) {
+   if (!dpyPriv->has_multibuffer && glx_accel && !dpyPriv->zink_wsi_only && !kopper_dri2) {
       if (glx_driver & GLX_DRIVER_ZINK_YES) {
          /* only print error if zink was explicitly requested */
          CriticalErrorMessageF("DRI3 not available\n");

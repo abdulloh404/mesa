@@ -586,7 +586,8 @@ dri2_query_surface(_EGLDisplay *disp, _EGLSurface *surf, EGLint attribute,
 
 static void
 dri2_x11_add_configs_for_visuals(struct dri2_egl_display *dri2_dpy,
-                                 _EGLDisplay *disp, bool supports_preserved)
+                                 _EGLDisplay *disp, bool supports_preserved,
+                                 bool supports_pixmaps, bool check_present)
 {
    xcb_depth_iterator_t d;
    xcb_visualtype_t *visuals;
@@ -594,8 +595,10 @@ dri2_x11_add_configs_for_visuals(struct dri2_egl_display *dri2_dpy,
 
    d = xcb_screen_allowed_depths_iterator(dri2_dpy->screen);
 
-   surface_type = EGL_WINDOW_BIT | EGL_PIXMAP_BIT | EGL_PBUFFER_BIT;
+   surface_type = EGL_WINDOW_BIT | EGL_PBUFFER_BIT;
 
+   if (supports_pixmaps)
+      surface_type |= EGL_PIXMAP_BIT;
    if (supports_preserved)
       surface_type |= EGL_SWAP_BEHAVIOR_PRESERVED_BIT;
 
@@ -608,6 +611,11 @@ dri2_x11_add_configs_for_visuals(struct dri2_egl_display *dri2_dpy,
 
       for (int i = 0; i < xcb_depth_visuals_length(d.data); i++) {
          if (class_added[visuals[i]._class])
+            continue;
+
+         if (check_present &&
+             !kopperCanPresentXcb(dri2_dpy->dri_screen_render_gpu,
+                                  dri2_dpy->conn, visuals[i].visual_id))
             continue;
 
          class_added[visuals[i]._class] = EGL_TRUE;
@@ -1088,11 +1096,19 @@ static bool
 platform_x11_finalize(_EGLDisplay *disp, bool force_zink)
 {
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+   const bool no_fd = dri2_dpy->fd_render_gpu < 0 &&
+                      !disp->Options.ForceSoftware && !force_zink;
 
    if (!dri2_create_screen(disp))
       return false;
 
-   if (!dri2_setup_device(disp, disp->Options.ForceSoftware || force_zink)) {
+   if (no_fd &&
+       !kopperCanPresentXcb(dri2_dpy->dri_screen_render_gpu, dri2_dpy->conn,
+                            dri2_dpy->screen->root_visual))
+      return false;
+
+   if (!dri2_setup_device(disp, disp->Options.ForceSoftware || force_zink ||
+                                dri2_dpy->fd_render_gpu < 0)) {
       _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
       return false;
    }
@@ -1109,12 +1125,14 @@ platform_x11_finalize(_EGLDisplay *disp, bool force_zink)
 
       dri2_dpy->swap_available = true;
       dri2_x11_setup_swap_interval(disp);
-      if (dri2_dpy->fd_render_gpu == dri2_dpy->fd_display_gpu)
-         disp->Extensions.KHR_image_pixmap = EGL_TRUE;
-      disp->Extensions.NOK_texture_from_pixmap = EGL_TRUE;
+      if (!no_fd) {
+         if (dri2_dpy->fd_render_gpu == dri2_dpy->fd_display_gpu)
+            disp->Extensions.KHR_image_pixmap = EGL_TRUE;
+         disp->Extensions.NOK_texture_from_pixmap = EGL_TRUE;
+      }
       disp->Extensions.CHROMIUM_sync_control = EGL_TRUE;
 #ifdef HAVE_LIBDRM
-      if (dri2_dpy->multibuffers_available)
+      if (!no_fd && dri2_dpy->multibuffers_available)
          dri2_set_WL_bind_wayland_display(disp);
 #endif
    }
@@ -1122,7 +1140,8 @@ platform_x11_finalize(_EGLDisplay *disp, bool force_zink)
    disp->Extensions.EXT_buffer_age = EGL_TRUE;
    disp->Extensions.EXT_swap_buffers_with_damage = EGL_TRUE;
 
-   dri2_x11_add_configs_for_visuals(dri2_dpy, disp, !dri2_dpy->kopper);
+   dri2_x11_add_configs_for_visuals(dri2_dpy, disp, !dri2_dpy->kopper, !no_fd,
+                                    no_fd);
 
    return true;
 }
@@ -1208,6 +1227,21 @@ dri2_initialize_x11(_EGLDisplay *disp)
    const bool force_zink =
       disp->Options.Zink && debug_get_bool_option("LIBGL_KOPPER_DRI2", false);
 
+   /* Only warn about a missing DRI3 device when EGL falls back to software
+    * rendering that the user did not ask for.
+    */
+   const bool quiet_dri3 =
+      !disp->Options.ForceSoftware ||
+      debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false);
+
+   /* Without a DRI3 device, only use Zink if the user did not pick another
+    * driver.
+    */
+   const char *driver = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
+   const bool zink_without_dri3 = !driver || !strcmp(driver, "zink");
+
+   bool wsi_only = false;
+
    /*
     * Every hardware driver_name is set using strdup. Doing the same in
     * here will allow is to simply free the memory at dri2_terminate().
@@ -1228,28 +1262,37 @@ dri2_initialize_x11(_EGLDisplay *disp)
     * this case.  The user is allowed to override this with LIBGL_KOPPER_DRI2.
     */
    if (disp->Options.Zink && !disp->Options.ForceSoftware &&
-       !force_zink && !dri2_dpy->multibuffers_available)
-      return EGL_FALSE;
+       !force_zink && !dri2_dpy->multibuffers_available) {
+      if (x11_dri3_is_supported(dri2_dpy->conn) || !zink_without_dri3)
+         return EGL_FALSE;
+      wsi_only = true;
+   }
 #endif
+
+   bool status = true;
 
 #ifdef HAVE_LIBDRM
    /* If LIBGL_KOPPER_DRI2 is enabled, skip the X11 render device checks.
     * We're going to enable Zink anyway.
     */
-   if (!force_zink) {
-      bool status = dri3_x11_connect(dri2_dpy, disp->Options.ForceSoftware);
-      /* the status here is ignored for zink-with-kopper and swrast,
-       * otherwise return whatever error/fallback status as failure
-       */
-      if (!status && !dri2_dpy->kopper && !disp->Options.ForceSoftware)
-         return EGL_FALSE;
-   }
+   if (!force_zink && !wsi_only)
+      status = dri3_x11_connect(dri2_dpy, quiet_dri3);
 #endif
 
    dri2_detect_swrast_kopper(disp);
 
+   /* the status here is ignored for zink-with-kopper and swrast,
+    * otherwise return whatever error/fallback status as failure
+    */
+   if (!status && !(dri2_dpy->kopper && zink_without_dri3) &&
+       !disp->Options.ForceSoftware)
+      return EGL_FALSE;
+
    if (dri2_dpy->kopper)
       return dri2_initialize_x11_kopper(disp, force_zink);
+
+   if (wsi_only)
+      return EGL_FALSE;
 
    if (disp->Options.ForceSoftware)
       return dri2_initialize_x11_swrast(disp);

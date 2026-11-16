@@ -95,6 +95,15 @@ x11_dri3_open(xcb_connection_t *conn,
 #endif
 
 bool
+x11_dri3_is_supported(xcb_connection_t *c)
+{
+   const xcb_query_extension_reply_t *extension;
+
+   extension = xcb_get_extension_data(c, &xcb_dri3_id);
+   return extension && extension->present;
+}
+
+bool
 x11_dri3_has_multibuffer(xcb_connection_t *c)
 {
    xcb_dri3_query_version_cookie_t      dri3_cookie;
@@ -107,8 +116,7 @@ x11_dri3_has_multibuffer(xcb_connection_t *c)
    xcb_prefetch_extension_data(c, &xcb_dri3_id);
    xcb_prefetch_extension_data(c, &xcb_present_id);
 
-   extension = xcb_get_extension_data(c, &xcb_dri3_id);
-   if (!(extension && extension->present))
+   if (!x11_dri3_is_supported(c))
       return false;
 
    extension = xcb_get_extension_data(c, &xcb_present_id);

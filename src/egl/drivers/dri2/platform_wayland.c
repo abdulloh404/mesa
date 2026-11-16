@@ -2061,6 +2061,7 @@ drm_handle_device(void *data, struct wl_drm *drm, const char *device)
    struct dri2_egl_display *dri2_dpy = data;
    drm_magic_t magic;
 
+   dri2_dpy->device_advertised = true;
    dri2_dpy->device_name = strdup(device);
    if (!dri2_dpy->device_name)
       return;
@@ -2201,6 +2202,7 @@ dri2_wl_init_display_dev(
    node = loader_get_render_node(dev);
    if (!node)
       return;
+   dri2_dpy->device_advertised = true;
    fd = loader_open_device(node);
    if (fd == -1) {
       free(node);
@@ -2705,10 +2707,7 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
 #ifdef HAVE_BIND_WL_DISPLAY
    /* We couldn't retrieve a render node from the dma-buf feedback (or the
     * feedback was not advertised at all), so we must fallback to wl_drm. */
-   if (dri2_dpy->fd_render_gpu == -1) {
-      /* wl_drm not advertised by compositor, so can't continue */
-      if (dri2_dpy->wl_drm_name == 0)
-         return false;
+   if (dri2_dpy->fd_render_gpu == -1 && dri2_dpy->wl_drm_name != 0) {
       wl_drm_bind(dri2_dpy);
 
       if (dri2_dpy->wl_drm == NULL)
@@ -2724,52 +2723,16 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
    return true;
 }
 
-static EGLBoolean
-dri2_initialize_wayland_drm(_EGLDisplay *disp)
+static bool
+dri2_wl_select_render_device(struct dri2_egl_display *dri2_dpy)
 {
-   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
    drmDevicePtr render_dev, preferred_dev, tranche_dev;
 
-   if (dri2_wl_formats_init(&dri2_dpy->formats) < 0)
-      goto cleanup;
-
-   if (disp->PlatformDisplay == NULL) {
-      dri2_dpy->wl_dpy = wl_display_connect(NULL);
-      if (dri2_dpy->wl_dpy == NULL)
-         goto cleanup;
-      dri2_dpy->own_device = true;
-   } else {
-      dri2_dpy->wl_dpy = disp->PlatformDisplay;
-   }
-
-   dri2_dpy->wl_queue = wl_display_create_queue_with_name(dri2_dpy->wl_dpy,
-                                                          "mesa egl display queue");
-
-   dri2_dpy->wl_dpy_wrapper = wl_proxy_create_wrapper(dri2_dpy->wl_dpy);
-   if (dri2_dpy->wl_dpy_wrapper == NULL)
-      goto cleanup;
-
-   wl_proxy_set_queue((struct wl_proxy *)dri2_dpy->wl_dpy_wrapper,
-                      dri2_dpy->wl_queue);
-
-   if (dri2_dpy->own_device)
-      wl_display_dispatch_pending(dri2_dpy->wl_dpy);
-
-   dri2_dpy->wl_registry = wl_display_get_registry(dri2_dpy->wl_dpy_wrapper);
-   wl_registry_add_listener(dri2_dpy->wl_registry, &registry_listener_drm,
-                            dri2_dpy);
-
-   if (roundtrip(dri2_dpy) < 0)
-      goto cleanup;
-
-   if (!dri2_initialize_wayland_drm_extensions(dri2_dpy))
-      goto cleanup;
-
    if (drmGetDevice2(dri2_dpy->fd_render_gpu, 0, &render_dev) != 0)
-      goto cleanup;
+      return false;
    if (drmGetDevice2(dri2_dpy->fd_render_gpu, 0, &preferred_dev) != 0) {
       drmFreeDevice(&render_dev);
-      goto cleanup;
+      return false;
    };
 
    if (loader_get_user_preferred_device(render_dev, &preferred_dev))
@@ -2809,6 +2772,64 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
    drmFreeDevice(&render_dev);
    drmFreeDevice(&preferred_dev);
 
+   return true;
+}
+
+static EGLBoolean
+dri2_initialize_wayland_drm(_EGLDisplay *disp)
+{
+   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+
+   if (dri2_wl_formats_init(&dri2_dpy->formats) < 0)
+      goto cleanup;
+
+   if (disp->PlatformDisplay == NULL) {
+      dri2_dpy->wl_dpy = wl_display_connect(NULL);
+      if (dri2_dpy->wl_dpy == NULL)
+         goto cleanup;
+      dri2_dpy->own_device = true;
+   } else {
+      dri2_dpy->wl_dpy = disp->PlatformDisplay;
+   }
+
+   dri2_dpy->wl_queue = wl_display_create_queue_with_name(dri2_dpy->wl_dpy,
+                                                          "mesa egl display queue");
+
+   dri2_dpy->wl_dpy_wrapper = wl_proxy_create_wrapper(dri2_dpy->wl_dpy);
+   if (dri2_dpy->wl_dpy_wrapper == NULL)
+      goto cleanup;
+
+   wl_proxy_set_queue((struct wl_proxy *)dri2_dpy->wl_dpy_wrapper,
+                      dri2_dpy->wl_queue);
+
+   if (dri2_dpy->own_device)
+      wl_display_dispatch_pending(dri2_dpy->wl_dpy);
+
+   dri2_dpy->wl_registry = wl_display_get_registry(dri2_dpy->wl_dpy_wrapper);
+   wl_registry_add_listener(dri2_dpy->wl_registry, &registry_listener_drm,
+                            dri2_dpy);
+
+   if (roundtrip(dri2_dpy) < 0)
+      goto cleanup;
+
+   if (!dri2_initialize_wayland_drm_extensions(dri2_dpy))
+      goto cleanup;
+
+   /* Without a render node from the compositor, Zink can still present
+    * through Vulkan.
+    */
+   const char *driver = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
+   const bool no_fd = dri2_dpy->fd_render_gpu < 0;
+
+   if (no_fd && (!disp->Options.Zink || dri2_dpy->device_advertised ||
+                 (driver && strcmp(driver, "zink")) ||
+                 !BITSET_TEST_RANGE(dri2_dpy->formats.formats_bitmap, 0,
+                                    dri2_dpy->formats.num_formats)))
+      goto cleanup;
+
+   if (!no_fd && !dri2_wl_select_render_device(dri2_dpy))
+      goto cleanup;
+
    if (dri2_dpy->fd_render_gpu != dri2_dpy->fd_display_gpu) {
       free(dri2_dpy->device_name);
       dri2_dpy->device_name =
@@ -2838,13 +2859,20 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
 
    dri2_detect_swrast_kopper(disp);
 
+   if (no_fd && !dri2_dpy->kopper)
+      goto cleanup;
+
    dri2_dpy->loader_funcs = dri2_dpy->kopper ? &kopper_loader_funcs
                                              : &dri2_loader_funcs;
 
    if (!dri2_create_screen(disp))
       goto cleanup;
 
-   if (!dri2_setup_device(disp, false)) {
+   if (no_fd && !kopperCanPresentWayland(dri2_dpy->dri_screen_render_gpu,
+                                         dri2_dpy->wl_dpy))
+      goto cleanup;
+
+   if (!dri2_setup_device(disp, no_fd)) {
       _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
       goto cleanup;
    }
