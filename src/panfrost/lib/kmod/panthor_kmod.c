@@ -503,19 +503,13 @@ panthor_kmod_bo_free(struct pan_kmod_bo *bo)
    pan_kmod_dev_free(bo->dev, bo);
 }
 
-static struct pan_kmod_bo *
-panthor_kmod_bo_import_handle(struct pan_kmod_dev *dev, uint32_t handle,
-                              uint64_t size)
+static int
+panthor_kmod_init_imported_bo(struct pan_kmod_dev *dev,
+                              struct panthor_kmod_bo *panthor_bo,
+                              uint32_t handle, uint64_t size)
 {
-   int ret;
-   struct panthor_kmod_bo *panthor_bo =
-      pan_kmod_dev_alloc(dev, sizeof(*panthor_bo));
-   if (!panthor_bo) {
-      mesa_loge("failed to allocate a panthor_kmod_bo object");
-      return NULL;
-   }
-
    uint32_t flags = PAN_KMOD_BO_FLAG_IMPORTED;
+   int ret;
    if (pan_kmod_driver_version_at_least(&dev->driver, 1, 7)) {
       struct drm_panthor_bo_query_info args = {
          .handle = handle,
@@ -524,7 +518,7 @@ panthor_kmod_bo_import_handle(struct pan_kmod_dev *dev, uint32_t handle,
       ret = drmIoctl(dev->fd, DRM_IOCTL_PANTHOR_BO_QUERY_INFO, &args);
       if (ret) {
          mesa_loge("PANTHOR_BO_QUERY_INFO failed (err=%d)", errno);
-         goto err_free_bo;
+         return ret;
       }
 
       /* FIXME: If the BO comes from a different subsystem
@@ -545,10 +539,28 @@ panthor_kmod_bo_import_handle(struct pan_kmod_dev *dev, uint32_t handle,
    ret = drmSyncobjCreate(dev->fd, 0, &panthor_bo->sync.handle);
    if (ret) {
       mesa_loge("drmSyncobjCreate() failed (err=%d)", errno);
-      goto err_free_bo;
+      return ret;
    }
 
    pan_kmod_bo_init(&panthor_bo->base, dev, NULL, size, flags, handle);
+
+   return 0;
+}
+
+static struct pan_kmod_bo *
+panthor_kmod_bo_import_handle(struct pan_kmod_dev *dev, uint32_t handle,
+                              uint64_t size)
+{
+   struct panthor_kmod_bo *panthor_bo =
+      pan_kmod_dev_alloc(dev, sizeof(*panthor_bo));
+   if (!panthor_bo) {
+      mesa_loge("failed to allocate a panthor_kmod_bo object");
+      return NULL;
+   }
+
+   if (panthor_kmod_init_imported_bo(dev, panthor_bo, handle, size))
+      goto err_free_bo;
+
    return &panthor_bo->base;
 
 err_free_bo:
