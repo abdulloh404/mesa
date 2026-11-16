@@ -2256,7 +2256,7 @@ v3dv_CreateDevice(VkPhysicalDevice physicalDevice,
       device->null_bo =
          v3dv_bo_alloc(device, null_bo_size, "null texture data", true,
                        VK_OBJECT_TYPE_DEVICE,
-                       vk_object_to_u64_handle(&device->vk.base));
+                       vk_object_to_u64_handle(&device->vk.base), 0);
       if (!device->null_bo ||
           !v3dv_bo_map(device, device->null_bo,
                        device->null_bo->size)) {
@@ -2376,7 +2376,7 @@ device_alloc(struct v3dv_device *device,
 
    mem->bo = v3dv_bo_alloc(device, size, "device_alloc", false,
                            VK_OBJECT_TYPE_DEVICE_MEMORY,
-                           vk_object_to_u64_handle(&mem->vk.base));
+                           vk_object_to_u64_handle(&mem->vk.base), 0);
    if (!mem->bo)
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 

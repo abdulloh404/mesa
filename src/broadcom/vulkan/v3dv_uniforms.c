@@ -85,7 +85,7 @@ check_push_constants_ubo(struct v3dv_cmd_buffer *cmd_buffer,
       cmd_buffer->push_constants_resource.bo =
          v3dv_bo_alloc(cmd_buffer->device, 4096, "push constants", true,
                        VK_OBJECT_TYPE_COMMAND_BUFFER,
-                       vk_object_to_u64_handle(&cmd_buffer->vk.base));
+                       vk_object_to_u64_handle(&cmd_buffer->vk.base), 0);
 
       v3dv_job_add_bo(cmd_buffer->state.job,
                       cmd_buffer->push_constants_resource.bo);

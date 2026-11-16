@@ -191,6 +191,7 @@ v3dv_bo_init(struct v3dv_bo *bo,
    bo->handle_bit = 1ull << (handle % 64);
    bo->size = size;
    bo->offset = offset;
+   bo->flags = 0;
    bo->map = NULL;
    bo->map_size = 0;
    bo->name = name;
@@ -232,7 +233,8 @@ v3dv_bo_alloc(struct v3dv_device *device,
               const char *name,
               bool is_private,
               VkObjectType obj_type,
-              uint64_t obj_handle)
+              uint64_t obj_handle,
+              uint32_t flags)
 {
    struct v3dv_bo *bo;
 
@@ -261,7 +263,8 @@ v3dv_bo_alloc(struct v3dv_device *device,
    }
 
    struct drm_v3d_create_bo create = {
-      .size = size
+      .size = size,
+      .flags = flags,
    };
 
    int ret;
@@ -299,6 +302,7 @@ retry:
 
    v3dv_bo_init(bo, create.handle, size, create.offset, name,
                 report_id, obj_type, obj_handle, is_private);
+   bo->flags = flags;
 
    device->bo_count++;
    device->bo_size += bo->size;

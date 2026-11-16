@@ -1992,7 +1992,7 @@ v3dv_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
    struct v3dv_bo *src_bo =
       v3dv_bo_alloc(cmd_buffer->device, dataSize, "vkCmdUpdateBuffer", true,
                     VK_OBJECT_TYPE_COMMAND_BUFFER,
-                    vk_object_to_u64_handle(&cmd_buffer->vk.base));
+                    vk_object_to_u64_handle(&cmd_buffer->vk.base), 0);
    if (!src_bo) {
       mesa_loge("Failed to allocate BO for vkCmdUpdateBuffer.\n");
       return;

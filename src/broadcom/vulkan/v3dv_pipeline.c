@@ -1572,7 +1572,7 @@ upload_assembly(struct v3dv_pipeline *pipeline)
                                       total_size + V3D_QPU_PREFETCH_PAD,
                                       "pipeline shader assembly", true,
                                       VK_OBJECT_TYPE_PIPELINE,
-                                      vk_object_to_u64_handle(&pipeline->base));
+                                      vk_object_to_u64_handle(&pipeline->base), 0);
    if (!bo) {
       mesa_loge("Failed to allocate memory for shader");
       return false;
@@ -1701,7 +1701,7 @@ pipeline_check_spill_size(struct v3dv_pipeline *pipeline)
       pipeline->spill.bo =
          v3dv_bo_alloc(device, total_spill_size, "spill", true,
                        VK_OBJECT_TYPE_PIPELINE,
-                       vk_object_to_u64_handle(&pipeline->base));
+                       vk_object_to_u64_handle(&pipeline->base), 0);
       pipeline->spill.size_per_thread = max_spill_size;
    }
 }

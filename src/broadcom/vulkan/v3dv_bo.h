@@ -40,6 +40,7 @@ struct v3dv_bo {
    uint64_t handle_bit;
    uint32_t size;
    uint32_t offset;
+   uint32_t flags;
 
    uint32_t map_size;
    void *map;
@@ -94,7 +95,7 @@ struct v3dv_bo {
 void v3dv_bo_init(struct v3dv_bo *bo, uint32_t handle, uint32_t size, uint32_t offset, const char *name, uint64_t report_id, VkObjectType obj_type, uint64_t obj_handle, bool is_private);
 void v3dv_bo_init_import(struct v3dv_bo *bo, uint32_t handle, uint32_t size, uint32_t offset, VkObjectType obj_type, uint64_t obj_handle, bool is_private);
 
-struct v3dv_bo *v3dv_bo_alloc(struct v3dv_device *device, uint32_t size, const char *name, bool is_private, VkObjectType obj_type, uint64_t obj_handle);
+struct v3dv_bo *v3dv_bo_alloc(struct v3dv_device *device, uint32_t size, const char *name, bool is_private, VkObjectType obj_type, uint64_t obj_handle, uint32_t flags);
 
 bool v3dv_bo_free(struct v3dv_device *device, struct v3dv_bo *bo, uint64_t mem_report_obj_handle);
 

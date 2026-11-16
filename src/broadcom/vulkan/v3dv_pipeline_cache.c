@@ -418,7 +418,7 @@ v3dv_pipeline_shared_data_new(struct v3dv_pipeline_cache *cache,
                                       total_assembly_size + V3D_QPU_PREFETCH_PAD,
                                       "pipeline shader assembly", true,
                                       new_entry->owner_type,
-                                      new_entry->owner_handle);
+                                      new_entry->owner_handle, 0);
    if (!bo) {
       mesa_loge("failed to allocate memory for shaders assembly\n");
       goto fail;
