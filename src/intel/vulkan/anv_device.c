@@ -25,15 +25,17 @@
 #include <inttypes.h>
 #include <stdbool.h>
 #include <fcntl.h>
+
 #include "drm-uapi/drm_fourcc.h"
 #include "drm-uapi/drm.h"
-#include <xf86drm.h>
+
 #include "c11/time.h"
 
 #include "anv_private.h"
 #include "anv_measure.h"
 #include "anv_shader.h"
 #include "anv_slab_bo.h"
+#include "util/detect_os.h"
 #include "util/u_debug.h"
 #include "util/os_file.h"
 #include "util/os_misc.h"
@@ -42,7 +44,9 @@
 #include "vk_common_entrypoints.h"
 #include "vk_util.h"
 #include "vk_deferred_operation.h"
+#if !DETECT_OS_WINDOWS
 #include "vk_drm_syncobj.h"
+#endif
 #include "common/intel_aux_map.h"
 #include "common/intel_common.h"
 #include "common/intel_debug_identifier.h"
@@ -932,7 +936,9 @@ VkResult anv_CreateDevice(
       UNREACHABLE("Missing");
    }
 
+#if !DETECT_OS_WINDOWS
    device->vk.copy_sync_payloads = vk_drm_syncobj_copy_payloads;
+#endif
    device->vk.command_buffer_ops = &anv_cmd_buffer_ops;
 
    if (physical_device->info.is_virtio)
