@@ -38,7 +38,7 @@ _mesa_compute_num_levels(struct gl_context *ctx,
 
 void
 _mesa_prepare_mipmap_levels(struct gl_context *ctx,
-                            struct gl_texture_object *texObj,
+                            struct gl_texture_object *texObj, GLenum target,
                             unsigned baseLevel, unsigned maxLevel);
 
 extern void

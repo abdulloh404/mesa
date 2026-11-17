@@ -90,7 +90,7 @@ st_generate_mipmap(struct gl_context *ctx, GLenum target,
        */
       texObj->Attrib.GenerateMipmap = GL_TRUE;
 
-      _mesa_prepare_mipmap_levels(ctx, texObj, baseLevel, lastLevel);
+      _mesa_prepare_mipmap_levels(ctx, texObj, target, baseLevel, lastLevel);
 
       texObj->Attrib.GenerateMipmap = genSave;
 
@@ -132,7 +132,10 @@ st_generate_mipmap(struct gl_context *ctx, GLenum target,
    /* For fallback formats, we need to update both the compressed and
     * uncompressed images.
     */
-   if (st_compressed_format_fallback(st, _mesa_base_tex_image(texObj)->TexFormat)) {
+   const struct gl_texture_image *baseImage =
+      _mesa_select_tex_image(texObj, target, texObj->Attrib.BaseLevel);
+
+   if (st_compressed_format_fallback(st, baseImage->TexFormat)) {
       _mesa_generate_mipmap(ctx, target, texObj);
       return;
    }
