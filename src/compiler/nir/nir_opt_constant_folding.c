@@ -309,7 +309,11 @@ try_fold_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
       unsigned offset = nir_src_as_uint(intrin->src[0]);
       unsigned base = nir_intrinsic_base(intrin);
       unsigned range = nir_intrinsic_range(intrin);
-      assert(base + range <= b->shader->constant_data_size);
+      assert(base <= b->shader->constant_data_size);
+
+      /* RANGE may be unknown or include unused bytes from a widened load. */
+      const unsigned available = b->shader->constant_data_size - base;
+      range = range ? MIN2(range, available) : available;
 
       nir_def *val;
       if (offset >= range) {
