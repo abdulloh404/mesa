@@ -1827,6 +1827,7 @@ anv_device_alloc_bo(struct anv_device *device,
    return VK_SUCCESS;
 }
 
+#if !DETECT_OS_WINDOWS
 static VkResult
 map_placed_addr_slab(struct anv_device *device,
                      struct anv_bo *bo,
@@ -1866,6 +1867,7 @@ end:
    close(prime_handle);
    return result;
 }
+#endif
 
 VkResult
 anv_device_map_bo(struct anv_device *device,
@@ -1881,8 +1883,10 @@ anv_device_map_bo(struct anv_device *device,
    struct anv_bo *real = anv_bo_get_real(bo);
    uint64_t offset_adjustment = 0;
    if (real != bo) {
+#if !DETECT_OS_WINDOWS
       if (placed_addr)
          return map_placed_addr_slab(device, bo, offset, size, placed_addr, map_out);
+#endif
 
       offset += (bo->offset - real->offset);
 
@@ -1936,6 +1940,9 @@ anv_device_unmap_bo(struct anv_device *device,
 
    VG(VALGRIND_FREELIKE_BLOCK(map, 0));
 
+#if DETECT_OS_WINDOWS
+   /* TODO: vDRM unmap */
+#else
    if (replace) {
       map = mmap(map, map_size, PROT_NONE,
                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
@@ -1946,6 +1953,8 @@ anv_device_unmap_bo(struct anv_device *device,
    } else {
       munmap(map, map_size);
    }
+#endif
+
    return VK_SUCCESS;
 }
 
