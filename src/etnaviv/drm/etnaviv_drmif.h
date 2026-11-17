@@ -153,9 +153,11 @@ struct etna_cmd_stream {
 	uint32_t *buffer;
 	uint32_t offset;	/* in 32-bit words */
 	uint32_t size;		/* in 32-bit words */
+	uint32_t end_reserve;	/* in 32-bit words, kept free at the end */
 };
 
 struct etna_cmd_stream *etna_cmd_stream_new(struct etna_pipe *pipe, uint32_t size,
+		uint32_t end_reserve,
 		void (*reset_notify)(struct etna_cmd_stream *stream, void *priv),
 		void *priv);
 void etna_cmd_stream_del(struct etna_cmd_stream *stream);
@@ -168,7 +170,15 @@ static inline uint32_t etna_cmd_stream_avail(struct etna_cmd_stream *stream)
 {
 	static const uint32_t END_CLEARANCE = 2; /* LINK op code */
 
-	return stream->size - stream->offset - END_CLEARANCE;
+	const uint32_t used = stream->offset + END_CLEARANCE +
+			      stream->end_reserve;
+
+	return used < stream->size ? stream->size - used : 0;
+}
+
+static inline void etna_cmd_stream_use_end_reserve(struct etna_cmd_stream *stream)
+{
+	stream->end_reserve = 0;
 }
 
 void etna_cmd_stream_realloc(struct etna_cmd_stream *stream, size_t n);

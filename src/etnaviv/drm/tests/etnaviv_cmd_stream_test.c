@@ -38,26 +38,26 @@ static void test_avail()
 	printf("testing etna_cmd_stream_avail ... ");
 
 	/* invalid size */
-	stream = etna_cmd_stream_new(NULL, 0, NULL, NULL);
+	stream = etna_cmd_stream_new(NULL, 0, 0, NULL, NULL);
 	assert(stream == NULL);
 
-	stream = etna_cmd_stream_new(NULL, 4, NULL, NULL);
+	stream = etna_cmd_stream_new(NULL, 4, 0, NULL, NULL);
 	assert(stream);
 	assert(etna_cmd_stream_avail(stream) == 2);
 	etna_cmd_stream_del(stream);
 
-	stream = etna_cmd_stream_new(NULL, 20, NULL, NULL);
+	stream = etna_cmd_stream_new(NULL, 20, 0, NULL, NULL);
 	assert(stream);
 	assert(etna_cmd_stream_avail(stream) == 18);
 	etna_cmd_stream_del(stream);
 
 	/* odd number of 32 bit words */
-	stream = etna_cmd_stream_new(NULL, 1, NULL, NULL);
+	stream = etna_cmd_stream_new(NULL, 1, 0, NULL, NULL);
 	assert(stream);
 	assert(etna_cmd_stream_avail(stream) == 0);
 	etna_cmd_stream_del(stream);
 
-	stream = etna_cmd_stream_new(NULL, 23, NULL, NULL);
+	stream = etna_cmd_stream_new(NULL, 23, 0, NULL, NULL);
 	assert(stream);
 	assert(etna_cmd_stream_avail(stream) == 22);
 	etna_cmd_stream_del(stream);
@@ -71,7 +71,7 @@ static void test_emit()
 
 	printf("testing etna_cmd_stream_emit ... ");
 
-	stream = etna_cmd_stream_new(NULL, 6, NULL, NULL);
+	stream = etna_cmd_stream_new(NULL, 6, 0, NULL, NULL);
 	assert(stream);
 	assert(etna_cmd_stream_avail(stream) == 4);
 
@@ -95,7 +95,7 @@ static void test_offset()
 
 	printf("testing etna_cmd_stream_offset ... ");
 
-	stream = etna_cmd_stream_new(NULL, 6, NULL, NULL);
+	stream = etna_cmd_stream_new(NULL, 6, 0, NULL, NULL);
 	assert(etna_cmd_stream_offset(stream) == 0);
 
 	etna_cmd_stream_emit(stream, 0x1);
@@ -113,11 +113,55 @@ static void test_offset()
 	printf("ok\n");
 }
 
+static void test_end_reserve()
+{
+	struct etna_cmd_stream *stream;
+
+	printf("testing etna_cmd_stream end reserve ... ");
+
+	stream = etna_cmd_stream_new(NULL, 20, 8, NULL, NULL);
+	assert(stream);
+	assert(etna_cmd_stream_avail(stream) == 10);
+
+	/* fits without growing the stream */
+	etna_cmd_stream_reserve(stream, 10);
+	assert(stream->size == 20);
+
+	for (unsigned i = 0; i < 10; i++)
+		etna_cmd_stream_emit(stream, i);
+	assert(etna_cmd_stream_avail(stream) == 0);
+
+	/* grows the stream, the reserve stays free */
+	etna_cmd_stream_reserve(stream, 4);
+	assert(stream->size > 20);
+	assert(etna_cmd_stream_avail(stream) >= 4);
+
+	while (etna_cmd_stream_avail(stream))
+		etna_cmd_stream_emit(stream, 0);
+
+	/* the open reserve takes emits without growing the stream */
+	const uint32_t size = stream->size;
+
+	etna_cmd_stream_use_end_reserve(stream);
+	assert(etna_cmd_stream_avail(stream) == 8);
+	etna_cmd_stream_reserve(stream, 8);
+	assert(stream->size == size);
+
+	for (unsigned i = 0; i < 8; i++)
+		etna_cmd_stream_emit(stream, i);
+	assert(etna_cmd_stream_avail(stream) == 0);
+
+	etna_cmd_stream_del(stream);
+
+	printf("ok\n");
+}
+
 int main(int argc, char *argv[])
 {
 	test_avail();
 	test_emit();
 	test_offset();
+	test_end_reserve();
 
 	return 0;
 }

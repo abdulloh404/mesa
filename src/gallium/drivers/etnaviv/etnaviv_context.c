@@ -831,7 +831,7 @@ etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 
    screen = etna_screen(pscreen);
    pipe = (compute_only && screen->pipe_nn) ? screen->pipe_nn : screen->pipe;
-   ctx->stream = etna_cmd_stream_new(pipe, 0x2000,
+   ctx->stream = etna_cmd_stream_new(pipe, 0x2000, 0,
                                      &etna_context_force_flush, pctx);
    if (ctx->stream == NULL)
       goto fail;

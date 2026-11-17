@@ -88,7 +88,7 @@ etna_cmd_stream_priv(struct etna_cmd_stream *stream)
 }
 
 struct etna_cmd_stream *etna_cmd_stream_new(struct etna_pipe *pipe,
-        uint32_t size,
+        uint32_t size, uint32_t end_reserve,
 		void (*force_flush)(struct etna_cmd_stream *stream, void *priv),
 		void *priv)
 {
@@ -115,6 +115,8 @@ struct etna_cmd_stream *etna_cmd_stream_new(struct etna_pipe *pipe,
 	}
 
 	stream->base.size = size;
+	stream->base.end_reserve = end_reserve;
+	stream->end_reserve_size = end_reserve;
 	stream->pipe = pipe;
 	stream->force_flush = force_flush;
 	stream->force_flush_priv = priv;
@@ -265,6 +267,7 @@ void etna_cmd_stream_flush(struct etna_cmd_stream *stream, int in_fence_fd,
 		*out_fence_fd = fence_fd;
 
 	stream->offset = 0;
+	stream->end_reserve = priv->end_reserve_size;
 	priv->submit.nr_bos = 0;
 	priv->submit.nr_relocs = 0;
 	priv->submit.nr_pmrs = 0;
