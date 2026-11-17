@@ -2978,7 +2978,6 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
    }
    case nir_intrinsic_load_constant: {
       unsigned base = nir_intrinsic_base(instr);
-      unsigned range = nir_intrinsic_range(instr);
 
       LLVMValueRef offset = get_src(ctx, instr->src[0]);
       offset = LLVMBuildAdd(ctx->ac.builder, offset, LLVMConstInt(ctx->ac.i32, base, false), "");
@@ -2986,7 +2985,8 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
       /* Clamp the offset to avoid out-of-bound access because global
        * instructions can't handle them.
        */
-      LLVMValueRef size = LLVMConstInt(ctx->ac.i32, base + range, false);
+      LLVMValueRef size = LLVMConstInt(ctx->ac.i32,
+                                       LLVMGetArrayLength(ctx->constant_data.pointee_type), false);
       LLVMValueRef cond = LLVMBuildICmp(ctx->ac.builder, LLVMIntULT, offset, size, "");
       offset = LLVMBuildSelect(ctx->ac.builder, cond, offset, size, "");
 
