@@ -109,6 +109,13 @@ static const nir_shader_compiler_options kk_nir_options = {
    .lower_insert_word = true,
    .lower_insert_byte = true,
    .lower_fmod = true,
+   /* Metal's precise::pow is several times slower than precise::exp2 and
+    * precise::log2. Vulkan defines the precision of pow as inherited from
+    * exp2(y * log2(x)), so lower it to that. Special values follow the same
+    * expression, so pow(0, 0), pow(inf, 0), pow(NaN, 0), pow(1, inf) and
+    * pow(x, y) with x < 0 return NaN.
+    */
+   .lower_fpow = true,
    .discard_is_demote = true,
    .lower_device_index_to_zero = true,
    .lower_pack_64_2x32_split = true,
