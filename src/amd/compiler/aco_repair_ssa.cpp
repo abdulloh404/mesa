@@ -27,7 +27,7 @@ struct repair_state {
    vector<bool> dom_needs_repair;   /* whether a block dominates a block which needs repair */
 
    vector<bool> has_def_block;
-   std::unique_ptr<uint32_t[]> def_blocks;
+   vector<uint32_t> def_blocks;
    std::unordered_map<uint64_t, Temp> renames;
 
    vector<aco_ptr<Instruction>> new_phis;
@@ -218,7 +218,7 @@ repair_ssa(Program* program)
    state.dom_needs_repair.resize(program->blocks.size());
 
    state.has_def_block.resize(program->peekAllocationId());
-   state.def_blocks.reset(new uint32_t[program->peekAllocationId()]);
+   state.def_blocks.resize(program->peekAllocationId());
 
    state.visit_block.resize(program->blocks.size());
    state.temps.resize(program->blocks.size());

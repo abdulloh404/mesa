@@ -60,7 +60,7 @@ visit_load_const(isel_context* ctx, nir_load_const_instr* instr)
 Temp merged_wave_info_to_mask(isel_context* ctx, unsigned i);
 
 void
-get_const_vec(nir_def* vec, nir_const_value* cv[4])
+get_const_vec(nir_def* vec, array<nir_const_value*, 4>& cv)
 {
    nir_alu_instr* vec_instr = nir_def_as_alu_or_null(vec);
    if (!vec_instr || vec_instr->op != nir_op_vec(vec->num_components))
@@ -87,7 +87,7 @@ visit_tex(isel_context* ctx, nir_tex_instr* instr)
                            coord = Temp(), wqm_coord = Temp();
    vector<Temp> coords;
    vector<Temp> derivs;
-   nir_const_value* const_offset[4] = {NULL, NULL, NULL, NULL};
+   array<nir_const_value*, 4> const_offset = {NULL, NULL, NULL, NULL};
 
    for (unsigned i = 0; i < instr->num_srcs; i++) {
       switch (instr->src[i].src_type) {

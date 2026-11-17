@@ -843,15 +843,14 @@ emit_mimg_instruction_gfx12(asm_context& ctx, vector<uint32_t>& out, const Instr
    encoding |= (mimg.dmask & 0xf) << 22;
    out.push_back(encoding);
 
-   uint8_t vaddr[5] = {0, 0, 0, 0, 0};
+   array<uint8_t, 5> vaddr = {0, 0, 0, 0, 0};
    for (unsigned i = 3, k = 0; i < instr->operands.size(); i++) {
       if (instr->operands[i - 1].isVectorAligned())
          continue;
       vaddr[k++] = reg(ctx, instr->operands[i], 8);
    }
    int num_vaddr = instr->operands.size() - 3;
-   for (int i = 0; i < (int)MIN2(instr->operands.back().size() - 1, ARRAY_SIZE(vaddr) - num_vaddr);
-        i++)
+   for (int i = 0; i < (int)MIN2(instr->operands.back().size() - 1, vaddr.size() - num_vaddr); i++)
       vaddr[num_vaddr + i] = reg(ctx, instr->operands.back(), 8) + i + 1;
 
    encoding = 0;

@@ -38,7 +38,7 @@ public:
    int32_t cur_cycle = 0;
    int32_t res_available[(int)BlockCycleEstimator::resource_count] = {0};
    unsigned res_usage[(int)BlockCycleEstimator::resource_count] = {0};
-   int32_t reg_available[512] = {0};
+   array<int32_t, 512> reg_available = {};
    std::deque<int32_t> mem_ops[wait_type_num];
 
    int32_t total_cycles_since_barrier = 0;

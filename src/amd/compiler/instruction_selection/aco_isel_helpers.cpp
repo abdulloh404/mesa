@@ -760,12 +760,12 @@ add_startpgm(struct isel_context* ctx, bool is_callee)
       RegClass type = RegClass(file == AC_ARG_SGPR ? RegType::sgpr : RegType::vgpr, size);
 
       if (file == AC_ARG_SGPR && reg % MIN2(4, util_next_power_of_two(size))) {
-         Temp elems[16];
+         array<Temp, 16> elems;
          for (unsigned j = 0; j < size; j++) {
             elems[j] = ctx->program->allocateTmp(s1);
             startpgm->definitions[arg++] = Definition(elems[j], PhysReg{reg + j});
          }
-         ctx->arg_temps[i] = create_vec_from_array(ctx, elems, size, RegType::sgpr, 4);
+         ctx->arg_temps[i] = create_vec_from_array(ctx, elems.data(), size, RegType::sgpr, 4);
       } else {
          Temp dst = ctx->program->allocateTmp(type);
          Definition def(dst);

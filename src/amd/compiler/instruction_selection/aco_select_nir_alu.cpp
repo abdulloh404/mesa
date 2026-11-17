@@ -2788,7 +2788,7 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
    case nir_op_f2e4m3fn_satfn:
    case nir_op_f2e5m2:
    case nir_op_f2e5m2_sat: {
-      Operand src[2];
+      array<Operand, 2> src;
       if (instr->def.num_components == 2) {
          Temp pk_src = get_ssa_temp(ctx, instr->src[0].src.ssa);
          RegClass rc = RegClass(pk_src.regClass().type(), 1);

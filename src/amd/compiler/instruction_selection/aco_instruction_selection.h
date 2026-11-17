@@ -58,13 +58,13 @@ enum aco_color_output_type {
 };
 
 struct shader_io_state {
-   uint8_t mask[VARYING_SLOT_MAX];
-   Temp temps[VARYING_SLOT_MAX * 4u];
+   array<uint8_t, VARYING_SLOT_MAX> mask;
+   array<Temp, VARYING_SLOT_MAX * 4u> temps;
 
    shader_io_state()
    {
-      memset(mask, 0, sizeof(mask));
-      std::fill_n(temps, VARYING_SLOT_MAX * 4u, Temp(0, RegClass::v1));
+      std::fill_n(mask.data(), VARYING_SLOT_MAX, 0);
+      std::fill_n(temps.data(), VARYING_SLOT_MAX * 4u, Temp(0, RegClass::v1));
    }
 };
 
@@ -154,7 +154,7 @@ struct isel_context {
    nir_signed_range_state* signed_ht;
    nir_fp_analysis_state fp_class_ht;
 
-   Temp arg_temps[AC_MAX_ARGS];
+   array<Temp, AC_MAX_ARGS> arg_temps;
 
    /* tessellation information */
    bool any_tcs_inputs_via_lds = false;

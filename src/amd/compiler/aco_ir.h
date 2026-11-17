@@ -2625,10 +2625,10 @@ struct aco_alu_opcode_info {
    uint8_t num_defs : 2;
    uint8_t input_modifiers : 3;
    uint8_t output_modifiers : 1;
-   aco_type op_types[4];
-   aco_type def_types[3];
-   fixed_reg op_fixed_reg[4];
-   fixed_reg def_fixed_reg[3];
+   array<aco_type, 4> op_types;
+   array<aco_type, 3> def_types;
+   array<fixed_reg, 4> op_fixed_reg;
+   array<fixed_reg, 3> def_fixed_reg;
 
    aco_type get_def_type(unsigned idx) const
    {
