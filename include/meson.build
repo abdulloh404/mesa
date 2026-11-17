@@ -4,6 +4,10 @@
 inc_include = [include_directories('.')]
 inc_winddk = include_directories('winddk', is_system : true)
 
+if with_platform_windows
+  inc_include += [include_directories('drm-stub')]
+endif
+
 # Most things assume that Android headers are in the default include
 # path when compiling for Android so add the stub headers to
 # inc_include when using the stub.
