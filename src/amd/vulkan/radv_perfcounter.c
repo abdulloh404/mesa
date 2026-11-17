@@ -57,6 +57,8 @@ radv_perfcounter_emit_stop(struct radv_cmd_stream *cs)
 /* A counter's value is computed by a small stack program in reverse Polish
  * notation. Operands are pushed by SUM, MAX_END and CONST, and the arithmetic
  * operations pop two values (a, then b on top) and push the result of a op b.
+ * Division by zero yields zero, so that ratios of idle units read as zero
+ * rather than NaN.
  */
 enum radv_pc_op {
    /* Push the sum over all instances of the change of the register in arg. */
@@ -949,7 +951,7 @@ radv_pc_get_result(const struct radv_pc_query_pool *pool, const struct radv_pc_c
          break;
       case RADV_PC_OP_DIV:
          --depth;
-         stack[depth - 1] /= stack[depth];
+         stack[depth - 1] = stack[depth] != 0.0 ? stack[depth - 1] / stack[depth] : 0.0;
          break;
       default:
          UNREACHABLE("unhandled performance counter operation");
