@@ -590,6 +590,7 @@ struct r600_context {
 	struct r600_textures_info	samplers[MESA_SHADER_STAGES];
 
 	struct r600_shader_driver_constants_info driver_consts[MESA_SHADER_STAGES];
+	uint8_t driver_consts_dirty_mask;
 
 	/** Vertex buffers for fetch shaders */
 	struct r600_vertexbuf_state	vertex_buffer_state;
@@ -606,6 +607,10 @@ struct r600_context {
 	struct r600_pipe_shader_selector *tes_shader;
 
 	struct r600_pipe_shader_selector *fixed_func_tcs_shader;
+
+	struct r600_pipe_shader		*last_ps_gpr_shader;
+	struct r600_pipe_shader		*last_vs_gpr_shader;
+	struct r600_pipe_shader		*last_gs_gpr_shader;
 
 	struct r600_rasterizer_state	*rasterizer;
 	bool				alpha_to_one;

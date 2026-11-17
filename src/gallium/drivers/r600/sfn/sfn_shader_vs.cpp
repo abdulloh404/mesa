@@ -488,7 +488,7 @@ VertexShader::load_input(nir_intrinsic_instr *intr)
       if (range_base >= start && range_base < start + array->size()) {
          auto addr = vf.src(intr->src[0], 0);
          for (unsigned i = 0; i < intr->def.num_components; ++i) {
-            auto src = array->element(0, addr, i);
+            auto src = array->element(0, addr, nir_intrinsic_component(intr) + i);
             auto dst = vf.dest(intr->def, i, pin_free);
             emit_instruction(new AluInstr(op1_mov, dst, src, AluInstr::write));
          }
@@ -498,7 +498,7 @@ VertexShader::load_input(nir_intrinsic_instr *intr)
 
    /* We didn't find an array so inject the value and add the register lazily */
    for (unsigned i = 0; i < intr->def.num_components; ++i) {
-      auto src = vf.allocate_pinned_register(range_base, i);
+      auto src = vf.allocate_pinned_register(range_base, nir_intrinsic_component(intr) + i);
       src->set_flag(Register::ssa);
       vf.inject_value(intr->def, i, src);
    }

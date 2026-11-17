@@ -720,9 +720,9 @@ BlockScheduler::try_schedule_alu_trans_slot(AluGroup& group,
    if (free_slots & AluOp::t && !alu_ctx.has_lds_ready) {
       sfn_log << SfnLog::schedule << "Try schedule TRANS channel\n";
       if (!alu_trans_ready.empty())
-         scheduled |= schedule_alu_to_group_trans(group, alu_trans_ready, alu_ctx);
-      if (!alu_vec_ready.empty())
-         scheduled |= schedule_alu_to_group_trans(group, alu_vec_ready, alu_ctx);
+         scheduled = schedule_alu_to_group_trans(group, alu_trans_ready, alu_ctx);
+      if (!scheduled && !alu_vec_ready.empty())
+         scheduled = schedule_alu_to_group_trans(group, alu_vec_ready, alu_ctx);
    }
 
    return scheduled;

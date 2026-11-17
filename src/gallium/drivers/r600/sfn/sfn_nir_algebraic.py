@@ -50,6 +50,28 @@ lower_alu = [
    (('seq', ('fadd', 'a', 'b'), 0.0), ('seq', 'a', ('fneg', 'b'))),
    (('sne', ('fadd', 'a', 'b'), 0.0), ('sne', 'a', ('fneg', 'b'))),
 
+   (('fge', ('fadd', 'a', 'b'), 0.0), ('fge', 'a', ('fneg', 'b'))),
+   (('fge', 0.0, ('fadd', 'a', 'b')), ('fge', ('fneg', 'b'), 'a')),
+   (('feq', ('fadd', 'a', 'b'), 0.0), ('feq', 'a', ('fneg', 'b'))),
+   (('fneu', ('fadd', 'a', 'b'), 0.0), ('fneu', 'a', ('fneg', 'b'))),
+
+   (('slt', ('fsub', 'a', 'b'), 0.0), ('slt', 'a', 'b')),
+   (('sge', ('fsub', 'a', 'b'), 0.0), ('sge', 'a', 'b')),
+   (('seq', ('fsub', 'a', 'b'), 0.0), ('seq', 'a', 'b')),
+   (('sne', ('fsub', 'a', 'b'), 0.0), ('sne', 'a', 'b')),
+
+   (('slt', 0.0, ('fsub', 'a', 'b')), ('slt', 'b', 'a')),
+   (('sge', 0.0, ('fsub', 'a', 'b')), ('sge', 'b', 'a')),
+   (('seq', 0.0, ('fsub', 'a', 'b')), ('seq', 'a', 'b')),
+   (('sne', 0.0, ('fsub', 'a', 'b')), ('sne', 'a', 'b')),
+
+   # Integer inequalities cannot be simplified globally in nir_opt_algebraic
+   # due to signed overflow wrapping, but r600 lowers them here.
+   (('ilt', ('isub', 'a', 'b'), 0), ('ilt', 'a', 'b')),
+   (('ige', ('isub', 'a', 'b'), 0), ('ige', 'a', 'b')),
+   (('ilt', 0, ('isub', 'a', 'b')), ('ilt', 'b', 'a')),
+   (('ige', 0, ('isub', 'a', 'b')), ('ige', 'b', 'a')),
+
    (('fadd_rtne', 'a', 'b'), ('fadd', 'a', 'b')),
 ]
 
