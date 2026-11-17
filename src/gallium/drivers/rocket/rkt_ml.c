@@ -217,6 +217,10 @@ count_tensors(const struct pipe_ml_operation *poperations,
          tensor_count = MAX2(tensor_count, poperation->conv.weight_tensor->index);
          tensor_count = MAX2(tensor_count, poperation->conv.bias_tensor->index);
          break;
+      case PIPE_ML_OPERATION_TYPE_FULLY_CONNECTED:
+         tensor_count = MAX2(tensor_count, poperation->fcon.weight_tensor->index);
+         tensor_count = MAX2(tensor_count, poperation->fcon.bias_tensor->index);
+         break;
       case PIPE_ML_OPERATION_TYPE_ADD:
          tensor_count = MAX2(tensor_count, poperation->input_tensors[1]->index);
          break;
@@ -264,6 +268,57 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
           operation->conv.dilation_height_factor == 1)
          supported = true;
 
+      break;
+   }
+   case PIPE_ML_OPERATION_TYPE_FULLY_CONNECTED: {
+      struct pipe_tensor *input_tensor = operation->input_tensors[0];
+      struct pipe_tensor *weight_tensor = operation->fcon.weight_tensor;
+      struct pipe_tensor *bias_tensor = operation->fcon.bias_tensor;
+      struct pipe_tensor *output_tensor = operation->output_tensors[0];
+
+      if (!input_tensor || !weight_tensor || !bias_tensor || !output_tensor ||
+          !weight_tensor->data || !bias_tensor->data)
+         break;
+
+      if (input_tensor->type_size != 1 || weight_tensor->type_size != 1 ||
+          output_tensor->type_size != 1 ||
+          bias_tensor->type_size != sizeof(int32_t))
+         break;
+
+      /* Only unsigned 8-bit tensors are supported until int8 support lands. */
+      if (input_tensor->is_signed || weight_tensor->is_signed ||
+          output_tensor->is_signed)
+         break;
+
+      /* The backend bypasses the ReLU stage, so only the plain FC can be
+       * lowered without changing the maths. */
+      if (operation->fcon.relu)
+         break;
+
+      if (!tensor_quantization_supported(input_tensor) ||
+          !tensor_quantization_supported(weight_tensor) ||
+          !tensor_quantization_supported(bias_tensor) ||
+          !tensor_quantization_supported(output_tensor))
+         break;
+
+      /* A fully connected layer is a 1x1 convolution only if the input is a
+       * single row of features. A flattened H*W input would need a reshape
+       * first. */
+      if (input_tensor->dims[0] != 1 || input_tensor->dims[1] != 1 ||
+          input_tensor->dims[2] != 1 ||
+          output_tensor->dims[0] != 1 || output_tensor->dims[1] != 1 ||
+          output_tensor->dims[2] != 1 ||
+          weight_tensor->dims[0] != 1 || weight_tensor->dims[1] != 1)
+         break;
+
+      /* Single-channel convolution inputs use a separate 16-wide DMA path. */
+      if (input_tensor->dims[3] <= 1 || !output_tensor->dims[3] ||
+          input_tensor->dims[3] != weight_tensor->dims[3] ||
+          output_tensor->dims[3] != weight_tensor->dims[2] ||
+          bias_tensor->dims[3] != output_tensor->dims[3])
+         break;
+
+      supported = true;
       break;
    }
    case PIPE_ML_OPERATION_TYPE_ADD: {

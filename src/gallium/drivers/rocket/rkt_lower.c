@@ -51,6 +51,39 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
 }
 
 static void
+lower_fully_connected(struct rkt_ml_subgraph *subgraph,
+                      const struct pipe_ml_operation *poperation,
+                      struct rkt_operation *operation)
+{
+   /* A fully connected layer is a 1x1 convolution: the input is a single row
+    * of features and the weights are [output_features, input_features], which
+    * has the same memory layout as a 1x1 convolution's
+    * [output_channels, 1, 1, input_channels]. */
+   struct pipe_tensor weight = *poperation->fcon.weight_tensor;
+   weight.dims[0] = weight.dims[2];
+   weight.dims[1] = 1;
+   weight.dims[2] = 1;
+
+   struct pipe_ml_operation conv = *poperation;
+   conv.type = PIPE_ML_OPERATION_TYPE_CONVOLUTION;
+   conv.conv.weight_tensor = &weight;
+   conv.conv.bias_tensor = poperation->fcon.bias_tensor;
+   conv.conv.stride_x = 1;
+   conv.conv.stride_y = 1;
+   conv.conv.padding_top = 0;
+   conv.conv.padding_bottom = 0;
+   conv.conv.padding_left = 0;
+   conv.conv.padding_right = 0;
+   conv.conv.depthwise = false;
+   conv.conv.pointwise = true;
+   conv.conv.relu = false;
+   conv.conv.dilation_width_factor = 1;
+   conv.conv.dilation_height_factor = 1;
+
+   lower_convolution(subgraph, &conv, operation);
+}
+
+static void
 lower_pooling(struct rkt_ml_subgraph *subgraph,
               const struct pipe_ml_operation *poperation,
               struct rkt_operation *operation)
@@ -202,6 +235,10 @@ rkt_lower_graph(struct rkt_ml_subgraph *subgraph,
       switch (poperations[i].type) {
       case PIPE_ML_OPERATION_TYPE_CONVOLUTION:
          lower_convolution(subgraph, &poperations[i], &operation);
+         util_dynarray_append(&subgraph->operations, operation);
+         break;
+      case PIPE_ML_OPERATION_TYPE_FULLY_CONNECTED:
+         lower_fully_connected(subgraph, &poperations[i], &operation);
          util_dynarray_append(&subgraph->operations, operation);
          break;
       case PIPE_ML_OPERATION_TYPE_POOLING:
