@@ -13,15 +13,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <sys/ioctl.h>
-#include <sys/mman.h>
+#include "util/detect_os.h"
 
 #include "drm-uapi/drm.h"
 #include "drm-uapi/i915_drm.h"
 #include "drm-uapi/virtgpu_drm.h"
-#include <xf86drm.h>
 
+#if !DETECT_OS_WINDOWS
+#include <xf86drm.h>
 #include "util/libsync.h"
+#endif
+
 #include "util/list.h"
 #include "util/log.h"
 #include "util/macros.h"

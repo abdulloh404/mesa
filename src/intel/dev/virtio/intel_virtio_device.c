@@ -64,6 +64,12 @@ intel_virtio_get_pci_device_info(int fd, struct intel_device_info *devinfo)
    return true;
 }
 
+#if DETECT_OS_WINDOWS
+int intel_virtio_init_fd(int fd)
+{
+   UNREACHABLE("intel_virtio_init_fd: stub");
+}
+#else
 static bool is_virtio_fd(int fd)
 {
    drmVersionPtr version = drmGetVersion(fd);
@@ -134,6 +140,7 @@ int intel_virtio_init_fd(int fd)
 
    return 1;
 }
+#endif
 
 void intel_virtio_ref_fd(int fd)
 {
