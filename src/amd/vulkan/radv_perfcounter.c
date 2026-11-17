@@ -55,8 +55,10 @@ radv_perfcounter_emit_stop(struct radv_cmd_stream *cs)
 }
 
 /* A counter's value is computed by a small stack program in reverse Polish
- * notation. Operands are pushed by SUM, MAX_END and CONST, and the arithmetic
- * operations pop two values (a, then b on top) and push the result of a op b.
+ * notation. A value on the stack is either a scalar or a vector with one
+ * element per instance of a hardware block. The arithmetic operations pop
+ * their operands (a, then b on top) and push the result of a op b, element by
+ * element, with a scalar operand applying to every element of the other.
  * Division by zero yields zero, so that ratios of idle units read as zero
  * rather than NaN.
  */
@@ -65,20 +67,32 @@ enum radv_pc_op {
    RADV_PC_OP_SUM,
    /* Push the maximum over all instances of the end value of the register in arg. */
    RADV_PC_OP_MAX_END,
+   /* Push the change of the register in arg as a vector over its instances. */
+   RADV_PC_OP_INST,
    /* Push arg. */
    RADV_PC_OP_CONST,
+   /* Pop a vector and push the sum or the maximum of its elements. */
+   RADV_PC_OP_REDUCE_SUM,
+   RADV_PC_OP_REDUCE_MAX,
    RADV_PC_OP_ADD,
    RADV_PC_OP_SUB,
    RADV_PC_OP_MUL,
    RADV_PC_OP_DIV,
+   RADV_PC_OP_MIN,
+   RADV_PC_OP_MAX,
+   /* Pop a, b and c, and push b where c is not zero and a elsewhere. */
+   RADV_PC_OP_IFNZ,
 };
 
 #define RADV_PC_MAX_STACK 8
+/* The number of vector elements the stack can hold. */
+#define RADV_PC_MAX_ELEMS 512
 
 struct radv_pc_insn {
    enum radv_pc_op op;
-   /* For SUM and MAX_END, the register as CTR(block, selector) in counter
-    * descriptions, and an index into the pool's registers in a query pool.
+   /* For SUM, MAX_END and INST, the register as CTR(block, selector) in
+    * counter descriptions, and an index into the pool's registers in a query
+    * pool.
     */
    uint32_t arg;
 };
@@ -140,16 +154,42 @@ struct radv_perfcounter_desc {
 
 /* Collects the counter descriptions. With descs and insns NULL, only counts them. */
 struct radv_pc_desc_builder {
+   const struct radv_physical_device *pdev;
    struct radv_perfcounter_desc *descs;
    struct radv_pc_insn *insns;
    unsigned num_descs;
    unsigned num_insns;
 };
 
+static unsigned
+radv_pc_op_num_operands(enum radv_pc_op op)
+{
+   switch (op) {
+   case RADV_PC_OP_SUM:
+   case RADV_PC_OP_MAX_END:
+   case RADV_PC_OP_INST:
+   case RADV_PC_OP_CONST:
+      return 0;
+   case RADV_PC_OP_REDUCE_SUM:
+   case RADV_PC_OP_REDUCE_MAX:
+      return 1;
+   case RADV_PC_OP_ADD:
+   case RADV_PC_OP_SUB:
+   case RADV_PC_OP_MUL:
+   case RADV_PC_OP_DIV:
+   case RADV_PC_OP_MIN:
+   case RADV_PC_OP_MAX:
+      return 2;
+   case RADV_PC_OP_IFNZ:
+      return 3;
+   }
+   UNREACHABLE("unhandled performance counter operation");
+}
+
 static bool
 radv_pc_op_reads_reg(enum radv_pc_op op)
 {
-   return op == RADV_PC_OP_SUM || op == RADV_PC_OP_MAX_END;
+   return op == RADV_PC_OP_SUM || op == RADV_PC_OP_MAX_END || op == RADV_PC_OP_INST;
 }
 
 static unsigned
@@ -165,33 +205,60 @@ radv_pc_get_num_scoped_instances(const struct radv_physical_device *pdev, struct
    return num_instances;
 }
 
+/* Checks that a program is well formed, that the hardware has the registers
+ * it reads and that the widths of the operands of each operation agree. This
+ * runs the program on the widths of the values rather than on the values,
+ * mirroring how radv_pc_get_result() lays them out.
+ */
 static bool
-radv_pc_program_is_valid(const struct radv_pc_insn *insns, unsigned num_insns)
+radv_pc_program_is_valid(const struct radv_physical_device *pdev, const struct radv_pc_insn *insns, unsigned num_insns)
 {
-   unsigned depth = 0;
+   unsigned widths[RADV_PC_MAX_STACK];
+   unsigned depth = 0, num_elems = 0;
 
    for (unsigned i = 0; i < num_insns; ++i) {
-      switch (insns[i].op) {
-      case RADV_PC_OP_SUM:
-      case RADV_PC_OP_MAX_END:
-      case RADV_PC_OP_CONST:
-         if (++depth > RADV_PC_MAX_STACK)
-            return false;
-         break;
-      case RADV_PC_OP_ADD:
-      case RADV_PC_OP_SUB:
-      case RADV_PC_OP_MUL:
-      case RADV_PC_OP_DIV:
-         if (depth < 2)
-            return false;
-         --depth;
-         break;
-      default:
+      const struct radv_pc_insn *insn = &insns[i];
+      const unsigned num_operands = radv_pc_op_num_operands(insn->op);
+      unsigned width = 1, operand_elems = 0;
+
+      if (depth < num_operands)
          return false;
+
+      if (radv_pc_op_reads_reg(insn->op)) {
+         struct ac_pc_block *ac_block = ac_pc_get_block(&pdev->ac_perfcounters, G_REG_BLOCK(insn->arg));
+
+         if (!ac_block || S_REG_SEL(insn->arg) >= ac_block->b->selectors)
+            return false;
+
+         if (insn->op == RADV_PC_OP_INST)
+            width = radv_pc_get_num_scoped_instances(pdev, ac_block);
       }
+
+      for (unsigned j = depth - num_operands; j < depth; ++j) {
+         operand_elems += widths[j];
+
+         if (num_operands > 1 && widths[j] != 1) {
+            if (width != 1 && width != widths[j])
+               return false;
+            width = widths[j];
+         }
+      }
+
+      /* The result is computed above the operands before it replaces them. */
+      if (num_elems + width > RADV_PC_MAX_ELEMS)
+         return false;
+
+      depth -= num_operands;
+      num_elems -= operand_elems;
+
+      if (depth == RADV_PC_MAX_STACK)
+         return false;
+
+      widths[depth++] = width;
+      num_elems += width;
    }
 
-   return depth == 1;
+   return depth == 1 && widths[0] == 1;
 }
 
 static void
@@ -199,7 +266,7 @@ radv_add_pc(struct radv_pc_desc_builder *b, VkPerformanceCounterUnitKHR unit, co
             const char *description, enum radv_perfcounter_uuid uuid, const struct radv_pc_insn *insns,
             unsigned num_insns)
 {
-   assert(radv_pc_program_is_valid(insns, num_insns));
+   assert(radv_pc_program_is_valid(b->pdev, insns, num_insns));
 
    if (b->descs) {
       struct radv_perfcounter_desc *desc = &b->descs[b->num_descs];
@@ -227,11 +294,17 @@ radv_add_pc(struct radv_pc_desc_builder *b, VkPerformanceCounterUnitKHR unit, co
 
 #define PC_SUM(reg)     {RADV_PC_OP_SUM, (reg)}
 #define PC_MAX_END(reg) {RADV_PC_OP_MAX_END, (reg)}
+#define PC_INST(reg)    {RADV_PC_OP_INST, (reg)}
 #define PC_CONST(v)     {RADV_PC_OP_CONST, (v)}
+#define PC_REDUCE_SUM   {RADV_PC_OP_REDUCE_SUM, 0}
+#define PC_REDUCE_MAX   {RADV_PC_OP_REDUCE_MAX, 0}
 #define PC_ADD          {RADV_PC_OP_ADD, 0}
 #define PC_SUB          {RADV_PC_OP_SUB, 0}
 #define PC_MUL          {RADV_PC_OP_MUL, 0}
 #define PC_DIV          {RADV_PC_OP_DIV, 0}
+#define PC_MIN          {RADV_PC_OP_MIN, 0}
+#define PC_MAX          {RADV_PC_OP_MAX, 0}
+#define PC_IFNZ         {RADV_PC_OP_IFNZ, 0}
 
 /* 100 * a / b / c */
 #define PC_PERCENT_DIVSCALE(a, b, c) PC_SUM(a), PC_SUM(b), PC_DIV, PC_CONST(c), PC_DIV, PC_CONST(100), PC_MUL
@@ -462,7 +535,7 @@ radv_init_perfcounter_descs(struct radv_physical_device *pdev)
    if (pdev->perfcounters)
       return true;
 
-   struct radv_pc_desc_builder b = {0};
+   struct radv_pc_desc_builder b = {.pdev = pdev};
    radv_query_perfcounter_descs(pdev, &b);
 
    /* The instructions are stored after the descriptions, in the same allocation. */
@@ -471,6 +544,7 @@ radv_init_perfcounter_descs(struct radv_physical_device *pdev)
       return false;
 
    b = (struct radv_pc_desc_builder){
+      .pdev = pdev,
       .descs = descs,
       .insns = (struct radv_pc_insn *)(descs + b.num_descs),
    };
@@ -919,47 +993,97 @@ radv_pc_max_reg(const struct radv_pc_reg_layout *layout, const uint64_t *data)
 }
 
 static double
+radv_pc_apply(enum radv_pc_op op, double a, double b, double c)
+{
+   switch (op) {
+   case RADV_PC_OP_ADD:
+      return a + b;
+   case RADV_PC_OP_SUB:
+      return a - b;
+   case RADV_PC_OP_MUL:
+      return a * b;
+   case RADV_PC_OP_DIV:
+      return b != 0.0 ? a / b : 0.0;
+   case RADV_PC_OP_MIN:
+      return MIN2(a, b);
+   case RADV_PC_OP_MAX:
+      return MAX2(a, b);
+   case RADV_PC_OP_IFNZ:
+      return c != 0.0 ? b : a;
+   default:
+      UNREACHABLE("unhandled performance counter operation");
+   }
+}
+
+static double
 radv_pc_get_result(const struct radv_pc_query_pool *pool, const struct radv_pc_counter *counter, const uint64_t *data)
 {
-   double stack[RADV_PC_MAX_STACK];
+   /* Value i of the stack is elems[start[i]] to elems[start[i + 1] - 1]. */
+   double elems[RADV_PC_MAX_ELEMS];
+   unsigned start[RADV_PC_MAX_STACK + 1] = {0};
    unsigned depth = 0;
 
    for (unsigned i = 0; i < counter->num_insns; ++i) {
       const struct radv_pc_insn *insn = &pool->insns[counter->first_insn + i];
+      const unsigned num_operands = radv_pc_op_num_operands(insn->op);
+      const unsigned first = depth - num_operands;
+      double *result = &elems[start[depth]];
+      unsigned width = 1;
 
       switch (insn->op) {
       case RADV_PC_OP_SUM:
-         stack[depth++] = radv_pc_sum_reg(&pool->reg_layouts[insn->arg], data);
+         result[0] = radv_pc_sum_reg(&pool->reg_layouts[insn->arg], data);
          break;
       case RADV_PC_OP_MAX_END:
-         stack[depth++] = radv_pc_max_reg(&pool->reg_layouts[insn->arg], data);
+         result[0] = radv_pc_max_reg(&pool->reg_layouts[insn->arg], data);
          break;
-      case RADV_PC_OP_CONST:
-         stack[depth++] = insn->arg;
+      case RADV_PC_OP_INST: {
+         const struct radv_pc_reg_layout *layout = &pool->reg_layouts[insn->arg];
+
+         width = layout->num_instances;
+         for (unsigned j = 0; j < width; ++j)
+            result[j] = data[layout->offset + 2 * j + 1] - data[layout->offset + 2 * j];
          break;
-      case RADV_PC_OP_ADD:
-         --depth;
-         stack[depth - 1] += stack[depth];
-         break;
-      case RADV_PC_OP_SUB:
-         --depth;
-         stack[depth - 1] -= stack[depth];
-         break;
-      case RADV_PC_OP_MUL:
-         --depth;
-         stack[depth - 1] *= stack[depth];
-         break;
-      case RADV_PC_OP_DIV:
-         --depth;
-         stack[depth - 1] = stack[depth] != 0.0 ? stack[depth - 1] / stack[depth] : 0.0;
-         break;
-      default:
-         UNREACHABLE("unhandled performance counter operation");
       }
+      case RADV_PC_OP_CONST:
+         result[0] = insn->arg;
+         break;
+      case RADV_PC_OP_REDUCE_SUM:
+         result[0] = 0.0;
+         for (unsigned j = start[first]; j < start[depth]; ++j)
+            result[0] += elems[j];
+         break;
+      case RADV_PC_OP_REDUCE_MAX:
+         result[0] = elems[start[first]];
+         for (unsigned j = start[first] + 1; j < start[depth]; ++j)
+            result[0] = MAX2(result[0], elems[j]);
+         break;
+      default: {
+         double operands[3] = {0};
+
+         for (unsigned j = first; j < depth; ++j)
+            width = MAX2(width, start[j + 1] - start[j]);
+
+         for (unsigned e = 0; e < width; ++e) {
+            for (unsigned j = first; j < depth; ++j) {
+               /* A scalar operand applies to every element. */
+               unsigned index = start[j + 1] - start[j] == 1 ? 0 : e;
+               operands[j - first] = elems[start[j] + index];
+            }
+            result[e] = radv_pc_apply(insn->op, operands[0], operands[1], operands[2]);
+         }
+         break;
+      }
+      }
+
+      /* Replace the operands with the result. */
+      memmove(&elems[start[first]], result, width * sizeof(*result));
+      depth = first + 1;
+      start[depth] = start[first] + width;
    }
 
-   assert(depth == 1);
-   return stack[0];
+   assert(depth == 1 && start[1] == 1);
+   return elems[0];
 }
 
 void
