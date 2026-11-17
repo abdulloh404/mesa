@@ -32,8 +32,11 @@
 
 #include "common/intel_aux_map.h"
 #include "util/anon_file.h"
+#include "util/detect_os.h"
 #include "util/futex.h"
+#if !DETECT_OS_WINDOWS
 #include "util/os_mman.h"
+#endif
 
 #ifdef HAVE_VALGRIND
 #define VG_NOACCESS_READ(__ptr) ({                       \
@@ -132,6 +135,11 @@ anv_state_table_init(struct anv_state_table *table,
     * with pages until we either map and fault on one of them or we use
     * userptr and send a chunk of it off to the GPU.
     */
+#if DETECT_OS_WINDOWS
+   table->map = VirtualAlloc(NULL, BLOCK_POOL_MEMFD_SIZE, MEM_RESERVE, PAGE_READWRITE);
+   if (!table->map)
+      return vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
+#else
    table->fd = os_create_anonymous_file(BLOCK_POOL_MEMFD_SIZE, "state table");
    if (table->fd == -1)
       return vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
@@ -141,6 +149,7 @@ anv_state_table_init(struct anv_state_table *table,
       result = vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
       goto fail_fd;
    }
+#endif
 
    table->state.next = 0;
    table->state.end = 0;
@@ -155,8 +164,10 @@ anv_state_table_init(struct anv_state_table *table,
 
  fail_cleanups:
    u_vector_finish(&table->cleanups);
+#if !DETECT_OS_WINDOWS
  fail_fd:
    close(table->fd);
+#endif
 
    return result;
 }
@@ -164,6 +175,29 @@ anv_state_table_init(struct anv_state_table *table,
 static VkResult
 anv_state_table_expand_range(struct anv_state_table *table, uint32_t size)
 {
+#if DETECT_OS_WINDOWS
+   /* Assert that we only ever grow the pool */
+   assert(size >= table->state.end);
+   assert(size >= table->size);
+
+   /* Make sure that we don't go outside the bounds of the memfd */
+   if (size > BLOCK_POOL_MEMFD_SIZE)
+      return vk_error(table->device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   size = align64(size, 4096);
+   if (size > table->size) {
+      assert(size % 4096 == 0);
+      assert(table->size % 4096 == 0);
+      assert(((uintptr_t)table->map) % 4096 == 0);
+      void *next_page = ((uint8_t *)table->map) + table->size;
+      void *map = VirtualAlloc(next_page, size - table->size, MEM_COMMIT, PAGE_READWRITE);
+      if (map == NULL) {
+         return vk_errorf(table->device, VK_ERROR_OUT_OF_HOST_MEMORY,
+                          "mmap failed: %lx", GetLastError());
+      }
+      table->size = size;
+   }
+#else
    void *map;
    struct anv_state_table_cleanup *cleanup;
 
@@ -198,6 +232,7 @@ anv_state_table_expand_range(struct anv_state_table *table, uint32_t size)
 
    table->map = map;
    table->size = size;
+#endif
 
    return VK_SUCCESS;
 }
@@ -240,6 +275,9 @@ anv_state_table_grow(struct anv_state_table *table)
 void
 anv_state_table_finish(struct anv_state_table *table)
 {
+#if DETECT_OS_WINDOWS
+   VirtualFree(table->map, 0, MEM_RELEASE);
+#else
    struct anv_state_table_cleanup *cleanup;
 
    u_vector_foreach(cleanup, &table->cleanups) {
@@ -250,6 +288,7 @@ anv_state_table_finish(struct anv_state_table *table)
    u_vector_finish(&table->cleanups);
 
    close(table->fd);
+#endif
 }
 
 VkResult
