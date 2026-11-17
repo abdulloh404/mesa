@@ -1588,9 +1588,11 @@ struct pipe_av1_enc_picture_desc
    uint8_t tx_mode;
    uint8_t compound_reference_mode;
    uint32_t order_hint;
+   uint32_t last_order_hint;
    uint8_t superres_scale_denominator;
    uint32_t primary_ref_frame;
    uint8_t refresh_frame_flags;
+   uint32_t last_refresh_frame_flags;
    uint8_t ref_frame_idx[7];
    uint32_t delta_frame_id_minus_1[7];
    uint32_t frame_presentation_time;

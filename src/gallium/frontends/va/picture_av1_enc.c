@@ -285,6 +285,13 @@ VAStatus vlVaHandleVAEncPictureParameterBufferTypeAV1(vlVaDriver *drv, vlVaConte
             vlVaDpbIndex(context, av1->reference_frames[av1->ref_frame_idx[i]]);
    }
 
+   for (unsigned i = 0; i < AV1_MAXNUM_REF_FRAMES; i++) {
+      if (context->desc.av1enc.last_refresh_frame_flags & (1 << i))
+         context->desc.av1enc.ref_order_hint[i] = context->desc.av1enc.last_order_hint;
+   }
+   context->desc.av1enc.last_order_hint = av1->order_hint;
+   context->desc.av1enc.last_refresh_frame_flags = av1->refresh_frame_flags;
+
    for (i = 0; i < PIPE_AV1_REFS_PER_FRAME; i++) {
       uint8_t l0 = (av1->ref_frame_ctrl_l0.value >> (3 * i)) & 0x7;
       uint8_t l1 = (av1->ref_frame_ctrl_l1.value >> (3 * i)) & 0x7;
@@ -293,6 +300,12 @@ VAStatus vlVaHandleVAEncPictureParameterBufferTypeAV1(vlVaDriver *drv, vlVaConte
       if ((l0 && context->desc.av1enc.dpb_ref_frame_idx[l0 - 1] == PIPE_H2645_LIST_REF_INVALID_ENTRY) ||
           (l1 && context->desc.av1enc.dpb_ref_frame_idx[l1 - 1] == PIPE_H2645_LIST_REF_INVALID_ENTRY))
          return VA_STATUS_ERROR_INVALID_PARAMETER;
+
+      if (av1->ref_frame_idx[i] < AV1_MAXNUM_REF_FRAMES &&
+          context->desc.av1enc.dpb_ref_frame_idx[i] != PIPE_H2645_LIST_REF_INVALID_ENTRY) {
+         context->desc.av1enc.ref_order_hint[av1->ref_frame_idx[i]] =
+            context->desc.av1enc.dpb[context->desc.av1enc.dpb_ref_frame_idx[i]].order_hint;
+      }
    }
 
    coded_buf = handle_table_get(drv->htab, av1->coded_buf);
