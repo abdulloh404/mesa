@@ -24,11 +24,14 @@
 #include "util/os_misc.h"
 #include "util/mesa-blake3.h"
 #include "util/os_misc.h"
+#include "util/detect_os.h"
 
+#if !DETECT_OS_WINDOWS
 #include <xf86drm.h>
 #include <fcntl.h>
 #ifdef MAJOR_IN_SYSMACROS
 #include <sys/sysmacros.h>
+#endif
 #endif
 
 #include "vk_android.h"
@@ -3016,46 +3019,15 @@ anv_physical_device_get_parameters(struct anv_physical_device *device)
    }
 }
 
-VkResult
-anv_physical_device_try_create(struct vk_instance *vk_instance,
-                               struct _drmDevice *drm_device,
+static VkResult
+anv_physical_device_try_create(struct anv_instance *instance,
+                               const char *primary_path,
+                               const char *render_path,
+                               int fd, bool is_virtio,
                                struct vk_physical_device **out)
 {
-   struct anv_instance *instance =
-      container_of(vk_instance, struct anv_instance, vk);
-
-   const char *primary_path = drm_device->nodes[DRM_NODE_PRIMARY];
-   const char *path = drm_device->nodes[DRM_NODE_RENDER];
    VkResult result;
-   int fd;
    int master_fd = -1;
-   int ret;
-
-   fd = open(path, O_RDWR | O_CLOEXEC);
-   if (fd < 0) {
-      if (errno == ENOMEM) {
-         return vk_errorf(instance, VK_ERROR_OUT_OF_HOST_MEMORY,
-                          "Unable to open device %s: out of memory", path);
-      }
-      return vk_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,
-                       "Unable to open device %s: %m", path);
-   }
-
-   ret = intel_virtio_init_fd(fd);
-   if (ret < 0) {
-      result = VK_ERROR_INCOMPATIBLE_DRIVER;
-      goto fail_fd;
-   }
-
-   bool is_virtio = ret > 0;
-   if (!is_virtio) {
-      if (!(drm_device->available_nodes & (1 << DRM_NODE_RENDER)) ||
-         drm_device->bustype != DRM_BUS_PCI ||
-         drm_device->deviceinfo.pci->vendor_id != 0x8086) {
-         result = VK_ERROR_INCOMPATIBLE_DRIVER;
-         goto fail_fd;
-      }
-   }
 
    struct intel_device_info devinfo;
    if (!intel_get_device_info_from_fd(fd, &devinfo, 9, -1)) {
@@ -3114,8 +3086,8 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    }
    device->instance = instance;
 
-   assert(strlen(path) < ARRAY_SIZE(device->path));
-   snprintf(device->path, ARRAY_SIZE(device->path), "%s", path);
+   assert(strlen(render_path) < ARRAY_SIZE(device->path));
+   snprintf(device->path, ARRAY_SIZE(device->path), "%s", render_path);
 
    device->info = devinfo;
 
@@ -3164,6 +3136,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    if (result != VK_SUCCESS)
       goto fail_drirc;
 
+#if !DETECT_OS_WINDOWS
    if (is_virtio) {
       struct util_sync_provider *sync = intel_virtio_sync_provider(fd);
       device->sync_syncobj_type = vk_drm_syncobj_get_type_from_provider(sync);
@@ -3172,6 +3145,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    }
 
    assert(vk_sync_type_is_drm_syncobj(&device->sync_syncobj_type));
+#endif
    assert(device->sync_syncobj_type.features & VK_SYNC_FEATURE_TIMELINE);
    assert(device->sync_syncobj_type.features & VK_SYNC_FEATURE_CPU_WAIT);
 
@@ -3288,6 +3262,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
 
    anv_physical_device_init_disk_cache(device);
 
+#ifdef VK_USE_PLATFORM_DISPLAY_KHR
    if (instance->vk.enabled_extensions.KHR_display) {
       master_fd = open(primary_path, O_RDWR | O_CLOEXEC);
       if (master_fd >= 0) {
@@ -3298,6 +3273,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
          }
       }
    }
+#endif
    device->master_fd = master_fd;
 
    device->engine_info = intel_engine_get_info(fd, device->info.kmd_type);
@@ -3308,6 +3284,15 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    anv_physical_device_init_perf(device, fd);
 
    /* Gather major/minor before WSI. */
+#if DETECT_OS_WINDOWS
+   device->has_master = false;
+   device->master_major = 0;
+   device->master_minor = 0;
+
+   device->has_local = false;
+   device->local_major = 0;
+   device->local_minor = 0;
+#else
    struct stat st;
 
    if (stat(primary_path, &st) == 0) {
@@ -3320,7 +3305,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
       device->master_minor = 0;
    }
 
-   if (stat(path, &st) == 0) {
+   if (stat(render_path, &st) == 0) {
       device->has_local = true;
       device->local_major = major(st.st_rdev);
       device->local_minor = minor(st.st_rdev);
@@ -3329,6 +3314,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
       device->local_major = 0;
       device->local_minor = 0;
    }
+#endif
 
    device->has_small_bar = anv_physical_device_has_vram(device) &&
                            device->vram_non_mappable.size != 0;
@@ -3337,8 +3323,13 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    get_features(device, &device->vk.supported_features);
    get_properties(device, &device->vk.properties);
 
+#if DETECT_OS_WINDOWS
+   device->memory.heaps_budget = vk_memory_budget_acquire(0);
+#else
    device->memory.heaps_budget = vk_memory_budget_acquire(
       makedev(device->local_major, device->local_minor));
+#endif
+
    if (!device->memory.heaps_budget) {
       result = vk_error(instance, VK_ERROR_OUT_OF_HOST_MEMORY);
       goto fail_perf;
@@ -3377,6 +3368,41 @@ fail_fd:
       close(master_fd);
    return result;
 }
+
+#if !DETECT_OS_WINDOWS
+VkResult
+anv_physical_device_try_create_for_drm(struct vk_instance *vk_instance,
+                                       struct _drmDevice *drm_device,
+                                       struct vk_physical_device **out)
+{
+   struct anv_instance *instance =
+      container_of(vk_instance, struct anv_instance, vk);
+
+   const char *primary_path = drm_device->nodes[DRM_NODE_PRIMARY];
+   const char *render_path = drm_device->nodes[DRM_NODE_RENDER];
+   VkResult result;
+   int fd;
+   int master_fd = -1;
+   int ret;
+
+   fd = open(path, O_RDWR | O_CLOEXEC);
+   if (fd < 0) {
+      if (errno == ENOMEM) {
+         return vk_errorf(instance, VK_ERROR_OUT_OF_HOST_MEMORY,
+                          "Unable to open device %s: out of memory", path);
+      }
+      return vk_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,
+                       "Unable to open device %s: %m", path);
+   }
+
+   return anv_physical_device_try_create(instance, primary_path, render_path,
+                                         fd, is_virtio, out);
+fail_fd:
+   intel_virtio_unref_fd(fd);
+   close(fd);
+   return result;
+}
+#endif
 
 void
 anv_physical_device_destroy(struct vk_physical_device *vk_device)

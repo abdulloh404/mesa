@@ -4,6 +4,7 @@
 
 #include "anv_private.h"
 #include "anv_api_version.h"
+#include "util/detect_os.h"
 
 static const struct debug_control debug_control[] = {
    { "desc-dirty",                ANV_DEBUG_DESCRIPTOR_DIRTY},
@@ -123,7 +124,9 @@ VkResult anv_CreateInstance(
       return vk_error(NULL, result);
    }
 
-   instance->vk.physical_devices.try_create_for_drm = anv_physical_device_try_create;
+#if !DETECT_OS_WINDOWS
+   instance->vk.physical_devices.try_create_for_drm = anv_physical_device_try_create_for_drm;
+#endif
    instance->vk.physical_devices.destroy = anv_physical_device_destroy;
 
    VG(VALGRIND_CREATE_MEMPOOL(instance, 0, false));
