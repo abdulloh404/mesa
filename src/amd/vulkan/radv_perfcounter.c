@@ -54,29 +54,49 @@ radv_perfcounter_emit_stop(struct radv_cmd_stream *cs)
    radeon_end();
 }
 
-enum radv_perfcounter_op {
+/* A counter's value is computed by a small stack program in reverse Polish
+ * notation. Operands are pushed by SUM, MAX_END and CONST, and the arithmetic
+ * operations pop two values (a, then b on top) and push the result of a op b.
+ */
+enum radv_pc_op {
+   /* Push the sum over all instances of the change of the register in arg. */
    RADV_PC_OP_SUM,
-   RADV_PC_OP_MAX,
-   RADV_PC_OP_RATIO_DIVSCALE,
-   RADV_PC_OP_REVERSE_RATIO, /* (reg1 - reg0) / reg1 */
-   RADV_PC_OP_SUM_WEIGHTED_4,
+   /* Push the maximum over all instances of the end value of the register in arg. */
+   RADV_PC_OP_MAX_END,
+   /* Push arg. */
+   RADV_PC_OP_CONST,
+   RADV_PC_OP_ADD,
+   RADV_PC_OP_SUB,
+   RADV_PC_OP_MUL,
+   RADV_PC_OP_DIV,
+};
+
+#define RADV_PC_MAX_STACK 8
+
+struct radv_pc_insn {
+   enum radv_pc_op op;
+   /* For SUM and MAX_END, the register as CTR(block, selector) in counter
+    * descriptions, and an index into the pool's registers in a query pool.
+    */
+   uint32_t arg;
+};
+
+/* The instructions of each counter in a query pool. */
+struct radv_pc_counter {
+   unsigned first_insn;
+   unsigned num_insns;
+};
+
+/* Where the samples of a register are stored in a query result. */
+struct radv_pc_reg_layout {
+   /* In units of uint64_t. */
+   unsigned offset;
+   unsigned num_instances;
 };
 
 #define S_REG_SEL(x)   ((x) & 0xFFFF)
 #define S_REG_BLOCK(x) ((x) << 16)
 #define G_REG_BLOCK(x) (((x) >> 16) & 0x7FFF)
-
-#define S_REG_OFFSET(x)    ((x) & 0xFFFF)
-#define G_REG_OFFSET(x)    ((x) & 0xFFFF)
-#define S_REG_INSTANCES(x) ((x) << 16)
-#define G_REG_INSTANCES(x) (((x) >> 16) & 0x7FFF)
-#define S_REG_CONSTANT(x)  ((unsigned)(x) << 31)
-#define G_REG_CONSTANT(x)  ((x) >> 31)
-
-struct radv_perfcounter_impl {
-   enum radv_perfcounter_op op;
-   uint32_t regs[8];
-};
 
 /* Only append to this list, never insert into the middle or remove (but can rename).
  *
@@ -105,7 +125,8 @@ enum radv_perfcounter_uuid {
 };
 
 struct radv_perfcounter_desc {
-   struct radv_perfcounter_impl impl;
+   const struct radv_pc_insn *insns;
+   unsigned num_insns;
 
    VkPerformanceCounterUnitKHR unit;
 
@@ -115,22 +136,109 @@ struct radv_perfcounter_desc {
    enum radv_perfcounter_uuid uuid;
 };
 
-#define PC_DESC(arg_op, arg_unit, arg_name, arg_category, arg_description, arg_uuid, ...)                              \
-   (struct radv_perfcounter_desc)                                                                                      \
-   {                                                                                                                   \
-      .impl = {.op = arg_op, .regs = {__VA_ARGS__}}, .unit = VK_PERFORMANCE_COUNTER_UNIT_##arg_unit##_KHR,             \
-      .name = arg_name, .category = arg_category, .description = arg_description, .uuid = RADV_PC_UUID_##arg_uuid      \
+/* Collects the counter descriptions. With descs and insns NULL, only counts them. */
+struct radv_pc_desc_builder {
+   struct radv_perfcounter_desc *descs;
+   struct radv_pc_insn *insns;
+   unsigned num_descs;
+   unsigned num_insns;
+};
+
+static bool
+radv_pc_op_reads_reg(enum radv_pc_op op)
+{
+   return op == RADV_PC_OP_SUM || op == RADV_PC_OP_MAX_END;
+}
+
+static unsigned
+radv_pc_get_num_scoped_instances(const struct radv_physical_device *pdev, struct ac_pc_block *ac_block)
+{
+   unsigned num_instances = ac_block->num_scoped_instances;
+
+   if (ac_block->b->b->flags & AC_PC_BLOCK_SE)
+      num_instances *= pdev->info.max_se;
+   if (ac_block->b->b->distribution == AC_PC_PER_SHADER_ARRAY)
+      num_instances *= pdev->info.max_sa_per_se;
+
+   return num_instances;
+}
+
+static bool
+radv_pc_program_is_valid(const struct radv_pc_insn *insns, unsigned num_insns)
+{
+   unsigned depth = 0;
+
+   for (unsigned i = 0; i < num_insns; ++i) {
+      switch (insns[i].op) {
+      case RADV_PC_OP_SUM:
+      case RADV_PC_OP_MAX_END:
+      case RADV_PC_OP_CONST:
+         if (++depth > RADV_PC_MAX_STACK)
+            return false;
+         break;
+      case RADV_PC_OP_ADD:
+      case RADV_PC_OP_SUB:
+      case RADV_PC_OP_MUL:
+      case RADV_PC_OP_DIV:
+         if (depth < 2)
+            return false;
+         --depth;
+         break;
+      default:
+         return false;
+      }
    }
 
-#define ADD_PC(op, unit, name, category, description, uuid, ...)                                                       \
+   return depth == 1;
+}
+
+static void
+radv_add_pc(struct radv_pc_desc_builder *b, VkPerformanceCounterUnitKHR unit, const char *name, const char *category,
+            const char *description, enum radv_perfcounter_uuid uuid, const struct radv_pc_insn *insns,
+            unsigned num_insns)
+{
+   assert(radv_pc_program_is_valid(insns, num_insns));
+
+   if (b->descs) {
+      struct radv_perfcounter_desc *desc = &b->descs[b->num_descs];
+
+      memcpy(&b->insns[b->num_insns], insns, num_insns * sizeof(*insns));
+      desc->insns = &b->insns[b->num_insns];
+      desc->num_insns = num_insns;
+      desc->unit = unit;
+      snprintf(desc->name, sizeof(desc->name), "%s", name);
+      snprintf(desc->category, sizeof(desc->category), "%s", category);
+      snprintf(desc->description, sizeof(desc->description), "%s", description);
+      desc->uuid = uuid;
+   }
+
+   ++b->num_descs;
+   b->num_insns += num_insns;
+}
+
+#define ADD_PC(unit, name, category, description, uuid, ...)                                                           \
    do {                                                                                                                \
-      if (descs) {                                                                                                     \
-         descs[*count] = PC_DESC((op), unit, name, category, description, uuid, __VA_ARGS__);                          \
-      }                                                                                                                \
-      ++*count;                                                                                                        \
+      const struct radv_pc_insn insns_[] = {__VA_ARGS__};                                                              \
+      radv_add_pc(b, VK_PERFORMANCE_COUNTER_UNIT_##unit##_KHR, name, category, description, RADV_PC_UUID_##uuid,       \
+                  insns_, ARRAY_SIZE(insns_));                                                                         \
    } while (0)
+
+#define PC_SUM(reg)     {RADV_PC_OP_SUM, (reg)}
+#define PC_MAX_END(reg) {RADV_PC_OP_MAX_END, (reg)}
+#define PC_CONST(v)     {RADV_PC_OP_CONST, (v)}
+#define PC_ADD          {RADV_PC_OP_ADD, 0}
+#define PC_SUB          {RADV_PC_OP_SUB, 0}
+#define PC_MUL          {RADV_PC_OP_MUL, 0}
+#define PC_DIV          {RADV_PC_OP_DIV, 0}
+
+/* 100 * a / b / c */
+#define PC_PERCENT_DIVSCALE(a, b, c) PC_SUM(a), PC_SUM(b), PC_DIV, PC_CONST(c), PC_DIV, PC_CONST(100), PC_MUL
+/* 100 * (req - miss) / req */
+#define PC_HIT_PERCENT(miss, req) PC_SUM(req), PC_SUM(miss), PC_SUB, PC_SUM(req), PC_DIV, PC_CONST(100), PC_MUL
+/* reg * bytes */
+#define PC_BYTES(reg, bytes) PC_SUM(reg), PC_CONST(bytes), PC_MUL
+
 #define CTR(block, ctr) (S_REG_BLOCK(block) | S_REG_SEL(ctr))
-#define CONSTANT(v)     (S_REG_CONSTANT(1) | (uint32_t)(v))
 
 enum { GRBM_PERF_SEL_GUI_ACTIVE = CTR(GRBM, 2) };
 
@@ -213,145 +321,136 @@ enum {
    TCP_PERF_SEL_REQ_MISS_GFX11 = CTR(TCP, 0x11),
 };
 
-#define CTR_NUM_SIMD CONSTANT(pdev->info.compiler_info.num_simd_per_compute_unit * pdev->info.num_cu)
+#define NUM_SIMDS (pdev->info.compiler_info.num_simd_per_compute_unit * pdev->info.num_cu)
 
 static void
-radv_query_perfcounter_descs(struct radv_physical_device *pdev, uint32_t *count, struct radv_perfcounter_desc *descs)
+radv_query_perfcounter_descs(const struct radv_physical_device *pdev, struct radv_pc_desc_builder *b)
 {
-   *count = 0;
-
-   ADD_PC(RADV_PC_OP_MAX, CYCLES, "GPU active cycles", "GRBM", "cycles the GPU is active processing a command buffer.",
-          GPU_CYCLES, GRBM_PERF_SEL_GUI_ACTIVE);
+   ADD_PC(CYCLES, "GPU active cycles", "GRBM", "cycles the GPU is active processing a command buffer.", GPU_CYCLES,
+          PC_MAX_END(GRBM_PERF_SEL_GUI_ACTIVE));
 
    if (pdev->info.gfx_level >= GFX12) {
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Waves", "Shaders", "Number of waves executed", SHADER_WAVES,
-             SQ_PERF_SEL_WAVES_GFX12);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "VALU Instructions", "Shaders", "Number of VALU Instructions executed",
-             SHADER_INSTRUCTIONS_VALU, SQ_PERF_SEL_INSTS_VALU_GFX12);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "SALU Instructions", "Shaders", "Number of SALU Instructions executed",
-             SHADER_INSTRUCTIONS_SALU, SQ_PERF_SEL_INSTS_SALU_GFX12);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "VMEM Load Instructions", "Shaders", "Number of VMEM load instructions executed",
-             SHADER_INSTRUCTIONS_VMEM_LOAD, SQ_PERF_SEL_INSTS_TEX_LOAD_GFX12);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "SMEM Load Instructions", "Shaders", "Number of SMEM load instructions executed",
-             SHADER_INSTRUCTIONS_SMEM_LOAD, SQ_PERF_SEL_INSTS_SMEM_GFX12);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "VMEM Store Instructions", "Shaders",
-             "Number of VMEM store instructions executed", SHADER_INSTRUCTIONS_VMEM_STORE,
-             SQ_PERF_SEL_INSTS_TEX_STORE_GFX12);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "LDS Instructions", "Shaders", "Number of LDS Instructions executed",
-             SHADER_INSTRUCTIONS_LDS, SQ_PERF_SEL_INSTS_LDS_GFX12);
+      ADD_PC(GENERIC, "Waves", "Shaders", "Number of waves executed", SHADER_WAVES, PC_SUM(SQ_PERF_SEL_WAVES_GFX12));
+      ADD_PC(GENERIC, "VALU Instructions", "Shaders", "Number of VALU Instructions executed", SHADER_INSTRUCTIONS_VALU,
+             PC_SUM(SQ_PERF_SEL_INSTS_VALU_GFX12));
+      ADD_PC(GENERIC, "SALU Instructions", "Shaders", "Number of SALU Instructions executed", SHADER_INSTRUCTIONS_SALU,
+             PC_SUM(SQ_PERF_SEL_INSTS_SALU_GFX12));
+      ADD_PC(GENERIC, "VMEM Load Instructions", "Shaders", "Number of VMEM load instructions executed",
+             SHADER_INSTRUCTIONS_VMEM_LOAD, PC_SUM(SQ_PERF_SEL_INSTS_TEX_LOAD_GFX12));
+      ADD_PC(GENERIC, "SMEM Load Instructions", "Shaders", "Number of SMEM load instructions executed",
+             SHADER_INSTRUCTIONS_SMEM_LOAD, PC_SUM(SQ_PERF_SEL_INSTS_SMEM_GFX12));
+      ADD_PC(GENERIC, "VMEM Store Instructions", "Shaders", "Number of VMEM store instructions executed",
+             SHADER_INSTRUCTIONS_VMEM_STORE, PC_SUM(SQ_PERF_SEL_INSTS_TEX_STORE_GFX12));
+      ADD_PC(GENERIC, "LDS Instructions", "Shaders", "Number of LDS Instructions executed", SHADER_INSTRUCTIONS_LDS,
+             PC_SUM(SQ_PERF_SEL_INSTS_LDS_GFX12));
 
-      ADD_PC(RADV_PC_OP_RATIO_DIVSCALE, PERCENTAGE, "VALU Busy", "Shader Utilization",
-             "Percentage of time the VALU units are busy", SHADER_VALU_BUSY, SQ_PERF_SEL_INST_CYCLES_VALU_GFX12,
-             CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, CTR_NUM_SIMD);
-      ADD_PC(RADV_PC_OP_RATIO_DIVSCALE, PERCENTAGE, "SALU Busy", "Shader Utilization",
-             "Percentage of time the SALU units are busy", SHADER_SALU_BUSY, SQ_PERF_SEL_INSTS_SALU_GFX12,
-             CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, CTR_NUM_SIMD);
+      ADD_PC(PERCENTAGE, "VALU Busy", "Shader Utilization", "Percentage of time the VALU units are busy",
+             SHADER_VALU_BUSY,
+             PC_PERCENT_DIVSCALE(SQ_PERF_SEL_INST_CYCLES_VALU_GFX12, CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, NUM_SIMDS));
+      ADD_PC(PERCENTAGE, "SALU Busy", "Shader Utilization", "Percentage of time the SALU units are busy",
+             SHADER_SALU_BUSY,
+             PC_PERCENT_DIVSCALE(SQ_PERF_SEL_INSTS_SALU_GFX12, CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, NUM_SIMDS));
    } else if (pdev->info.gfx_level >= GFX11) {
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Waves", "Shaders", "Number of waves executed", SHADER_WAVES,
-             SQ_PERF_SEL_WAVES_GFX11);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "VALU Instructions", "Shaders", "Number of VALU Instructions executed",
-             SHADER_INSTRUCTIONS_VALU, SQ_PERF_SEL_INSTS_VALU_GFX11);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "SALU Instructions", "Shaders", "Number of SALU Instructions executed",
-             SHADER_INSTRUCTIONS_SALU, SQ_PERF_SEL_INSTS_SALU_GFX11);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "VMEM Load Instructions", "Shaders", "Number of VMEM load instructions executed",
-             SHADER_INSTRUCTIONS_VMEM_LOAD, SQ_PERF_SEL_INSTS_TEX_LOAD_GFX11);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "SMEM Load Instructions", "Shaders", "Number of SMEM load instructions executed",
-             SHADER_INSTRUCTIONS_SMEM_LOAD, SQ_PERF_SEL_INSTS_SMEM_GFX11);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "VMEM Store Instructions", "Shaders",
-             "Number of VMEM store instructions executed", SHADER_INSTRUCTIONS_VMEM_STORE,
-             SQ_PERF_SEL_INSTS_TEX_STORE_GFX11);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "LDS Instructions", "Shaders", "Number of LDS Instructions executed",
-             SHADER_INSTRUCTIONS_LDS, SQ_PERF_SEL_INSTS_LDS_GFX11);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "GDS Instructions", "Shaders", "Number of GDS Instructions executed",
-             SHADER_INSTRUCTIONS_GDS, SQ_PERF_SEL_INSTS_GDS_GFX11);
+      ADD_PC(GENERIC, "Waves", "Shaders", "Number of waves executed", SHADER_WAVES, PC_SUM(SQ_PERF_SEL_WAVES_GFX11));
+      ADD_PC(GENERIC, "VALU Instructions", "Shaders", "Number of VALU Instructions executed", SHADER_INSTRUCTIONS_VALU,
+             PC_SUM(SQ_PERF_SEL_INSTS_VALU_GFX11));
+      ADD_PC(GENERIC, "SALU Instructions", "Shaders", "Number of SALU Instructions executed", SHADER_INSTRUCTIONS_SALU,
+             PC_SUM(SQ_PERF_SEL_INSTS_SALU_GFX11));
+      ADD_PC(GENERIC, "VMEM Load Instructions", "Shaders", "Number of VMEM load instructions executed",
+             SHADER_INSTRUCTIONS_VMEM_LOAD, PC_SUM(SQ_PERF_SEL_INSTS_TEX_LOAD_GFX11));
+      ADD_PC(GENERIC, "SMEM Load Instructions", "Shaders", "Number of SMEM load instructions executed",
+             SHADER_INSTRUCTIONS_SMEM_LOAD, PC_SUM(SQ_PERF_SEL_INSTS_SMEM_GFX11));
+      ADD_PC(GENERIC, "VMEM Store Instructions", "Shaders", "Number of VMEM store instructions executed",
+             SHADER_INSTRUCTIONS_VMEM_STORE, PC_SUM(SQ_PERF_SEL_INSTS_TEX_STORE_GFX11));
+      ADD_PC(GENERIC, "LDS Instructions", "Shaders", "Number of LDS Instructions executed", SHADER_INSTRUCTIONS_LDS,
+             PC_SUM(SQ_PERF_SEL_INSTS_LDS_GFX11));
+      ADD_PC(GENERIC, "GDS Instructions", "Shaders", "Number of GDS Instructions executed", SHADER_INSTRUCTIONS_GDS,
+             PC_SUM(SQ_PERF_SEL_INSTS_GDS_GFX11));
 
-      ADD_PC(RADV_PC_OP_RATIO_DIVSCALE, PERCENTAGE, "VALU Busy", "Shader Utilization",
-             "Percentage of time the VALU units are busy", SHADER_VALU_BUSY, SQ_PERF_SEL_INST_CYCLES_VALU_GFX11,
-             CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, CTR_NUM_SIMD);
-      ADD_PC(RADV_PC_OP_RATIO_DIVSCALE, PERCENTAGE, "SALU Busy", "Shader Utilization",
-             "Percentage of time the SALU units are busy", SHADER_SALU_BUSY, SQ_PERF_SEL_INSTS_SALU_GFX11,
-             CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, CTR_NUM_SIMD);
+      ADD_PC(PERCENTAGE, "VALU Busy", "Shader Utilization", "Percentage of time the VALU units are busy",
+             SHADER_VALU_BUSY,
+             PC_PERCENT_DIVSCALE(SQ_PERF_SEL_INST_CYCLES_VALU_GFX11, CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, NUM_SIMDS));
+      ADD_PC(PERCENTAGE, "SALU Busy", "Shader Utilization", "Percentage of time the SALU units are busy",
+             SHADER_SALU_BUSY,
+             PC_PERCENT_DIVSCALE(SQ_PERF_SEL_INSTS_SALU_GFX11, CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, NUM_SIMDS));
    } else {
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Waves", "Shaders", "Number of waves executed", SHADER_WAVES, SQ_PERF_SEL_WAVES);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Instructions", "Shaders", "Number of Instructions executed", SHADER_INSTRUCTIONS,
-             SQ_PERF_SEL_INSTS_ALL_GFX10);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "VALU Instructions", "Shaders", "Number of VALU Instructions executed",
-             SHADER_INSTRUCTIONS_VALU, SQ_PERF_SEL_INSTS_VALU_GFX10);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "SALU Instructions", "Shaders", "Number of SALU Instructions executed",
-             SHADER_INSTRUCTIONS_SALU, SQ_PERF_SEL_INSTS_SALU_GFX10);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "VMEM Load Instructions", "Shaders", "Number of VMEM load instructions executed",
-             SHADER_INSTRUCTIONS_VMEM_LOAD, SQ_PERF_SEL_INSTS_TEX_LOAD_GFX10);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "SMEM Load Instructions", "Shaders", "Number of SMEM load instructions executed",
-             SHADER_INSTRUCTIONS_SMEM_LOAD, SQ_PERF_SEL_INSTS_SMEM_GFX10);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "VMEM Store Instructions", "Shaders",
-             "Number of VMEM store instructions executed", SHADER_INSTRUCTIONS_VMEM_STORE,
-             SQ_PERF_SEL_INSTS_TEX_STORE_GFX10);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "LDS Instructions", "Shaders", "Number of LDS Instructions executed",
-             SHADER_INSTRUCTIONS_LDS, SQ_PERF_SEL_INSTS_LDS_GFX10);
-      ADD_PC(RADV_PC_OP_SUM, GENERIC, "GDS Instructions", "Shaders", "Number of GDS Instructions executed",
-             SHADER_INSTRUCTIONS_GDS, SQ_PERF_SEL_INSTS_GDS_GFX10);
+      ADD_PC(GENERIC, "Waves", "Shaders", "Number of waves executed", SHADER_WAVES, PC_SUM(SQ_PERF_SEL_WAVES));
+      ADD_PC(GENERIC, "Instructions", "Shaders", "Number of Instructions executed", SHADER_INSTRUCTIONS,
+             PC_SUM(SQ_PERF_SEL_INSTS_ALL_GFX10));
+      ADD_PC(GENERIC, "VALU Instructions", "Shaders", "Number of VALU Instructions executed", SHADER_INSTRUCTIONS_VALU,
+             PC_SUM(SQ_PERF_SEL_INSTS_VALU_GFX10));
+      ADD_PC(GENERIC, "SALU Instructions", "Shaders", "Number of SALU Instructions executed", SHADER_INSTRUCTIONS_SALU,
+             PC_SUM(SQ_PERF_SEL_INSTS_SALU_GFX10));
+      ADD_PC(GENERIC, "VMEM Load Instructions", "Shaders", "Number of VMEM load instructions executed",
+             SHADER_INSTRUCTIONS_VMEM_LOAD, PC_SUM(SQ_PERF_SEL_INSTS_TEX_LOAD_GFX10));
+      ADD_PC(GENERIC, "SMEM Load Instructions", "Shaders", "Number of SMEM load instructions executed",
+             SHADER_INSTRUCTIONS_SMEM_LOAD, PC_SUM(SQ_PERF_SEL_INSTS_SMEM_GFX10));
+      ADD_PC(GENERIC, "VMEM Store Instructions", "Shaders", "Number of VMEM store instructions executed",
+             SHADER_INSTRUCTIONS_VMEM_STORE, PC_SUM(SQ_PERF_SEL_INSTS_TEX_STORE_GFX10));
+      ADD_PC(GENERIC, "LDS Instructions", "Shaders", "Number of LDS Instructions executed", SHADER_INSTRUCTIONS_LDS,
+             PC_SUM(SQ_PERF_SEL_INSTS_LDS_GFX10));
+      ADD_PC(GENERIC, "GDS Instructions", "Shaders", "Number of GDS Instructions executed", SHADER_INSTRUCTIONS_GDS,
+             PC_SUM(SQ_PERF_SEL_INSTS_GDS_GFX10));
 
-      ADD_PC(RADV_PC_OP_RATIO_DIVSCALE, PERCENTAGE, "VALU Busy", "Shader Utilization",
-             "Percentage of time the VALU units are busy", SHADER_VALU_BUSY, SQ_PERF_SEL_INST_CYCLES_VALU_GFX10,
-             CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, CTR_NUM_SIMD);
-      ADD_PC(RADV_PC_OP_RATIO_DIVSCALE, PERCENTAGE, "SALU Busy", "Shader Utilization",
-             "Percentage of time the SALU units are busy", SHADER_SALU_BUSY, SQ_PERF_SEL_INSTS_SALU_GFX10,
-             CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, CTR_NUM_SIMD);
+      ADD_PC(PERCENTAGE, "VALU Busy", "Shader Utilization", "Percentage of time the VALU units are busy",
+             SHADER_VALU_BUSY,
+             PC_PERCENT_DIVSCALE(SQ_PERF_SEL_INST_CYCLES_VALU_GFX10, CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, NUM_SIMDS));
+      ADD_PC(PERCENTAGE, "SALU Busy", "Shader Utilization", "Percentage of time the SALU units are busy",
+             SHADER_SALU_BUSY,
+             PC_PERCENT_DIVSCALE(SQ_PERF_SEL_INSTS_SALU_GFX10, CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, NUM_SIMDS));
    }
 
    if (pdev->info.gfx_level >= GFX12) {
-      ADD_PC(RADV_PC_OP_SUM_WEIGHTED_4, BYTES, "VRAM read size", "Memory", "Number of bytes read from VRAM",
-             VRAM_READ_SIZE, GL2C_PERF_SEL_EA_RDREQ_32B_GFX12, CONSTANT(32), GL2C_PERF_SEL_EA_RDREQ_64B_GFX12,
-             CONSTANT(64), GL2C_PERF_SEL_EA_RDREQ_128B_GFX12, CONSTANT(128), GL2C_PERF_SEL_EA_RDREQ_256B_GFX12,
-             CONSTANT(256));
-      ADD_PC(RADV_PC_OP_SUM_WEIGHTED_4, BYTES, "VRAM write size", "Memory", "Number of bytes written to VRAM",
-             VRAM_WRITE_SIZE, GL2C_PERF_SEL_EA_WRREQ_32B_GFX12, CONSTANT(32), GL2C_PERF_SEL_EA_WRREQ_64B_GFX12,
-             CONSTANT(64), GL2C_PERF_SEL_EA_WRREQ_128B_GFX12, CONSTANT(128), GL2C_PERF_SEL_EA_WRREQ_256B_GFX12,
-             CONSTANT(256));
+      ADD_PC(BYTES, "VRAM read size", "Memory", "Number of bytes read from VRAM", VRAM_READ_SIZE,
+             PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_32B_GFX12, 32), PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_64B_GFX12, 64), PC_ADD,
+             PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_128B_GFX12, 128), PC_ADD, PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_256B_GFX12, 256),
+             PC_ADD);
+      ADD_PC(BYTES, "VRAM write size", "Memory", "Number of bytes written to VRAM", VRAM_WRITE_SIZE,
+             PC_BYTES(GL2C_PERF_SEL_EA_WRREQ_32B_GFX12, 32), PC_BYTES(GL2C_PERF_SEL_EA_WRREQ_64B_GFX12, 64), PC_ADD,
+             PC_BYTES(GL2C_PERF_SEL_EA_WRREQ_128B_GFX12, 128), PC_ADD, PC_BYTES(GL2C_PERF_SEL_EA_WRREQ_256B_GFX12, 256),
+             PC_ADD);
    } else if (pdev->info.gfx_level >= GFX10_3) {
-      ADD_PC(RADV_PC_OP_SUM_WEIGHTED_4, BYTES, "VRAM read size", "Memory", "Number of bytes read from VRAM",
-             VRAM_READ_SIZE, GL2C_PERF_SEL_EA_RDREQ_32B_GFX103, CONSTANT(32), GL2C_PERF_SEL_EA_RDREQ_64B_GFX103,
-             CONSTANT(64), GL2C_PERF_SEL_EA_RDREQ_96B_GFX103, CONSTANT(96), GL2C_PERF_SEL_EA_RDREQ_128B_GFX103,
-             CONSTANT(128));
+      ADD_PC(BYTES, "VRAM read size", "Memory", "Number of bytes read from VRAM", VRAM_READ_SIZE,
+             PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_32B_GFX103, 32), PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_64B_GFX103, 64), PC_ADD,
+             PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_96B_GFX103, 96), PC_ADD, PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_128B_GFX103, 128),
+             PC_ADD);
       /* MC_WRREQ counts every write request, including the 64-byte ones that
        * EA_WRREQ_64B also counts, so a 64-byte write only adds 32 bytes on top
        * of MC_WRREQ * 32.
        */
-      ADD_PC(RADV_PC_OP_SUM_WEIGHTED_4, BYTES, "VRAM write size", "Memory", "Number of bytes written to VRAM",
-             VRAM_WRITE_SIZE, GL2C_PERF_SEL_MC_WRREQ_GFX103, CONSTANT(32), GL2C_PERF_SEL_EA_WRREQ_64B_GFX103,
-             CONSTANT(32), CONSTANT(0), CONSTANT(0), CONSTANT(0), CONSTANT(0));
+      ADD_PC(BYTES, "VRAM write size", "Memory", "Number of bytes written to VRAM", VRAM_WRITE_SIZE,
+             PC_BYTES(GL2C_PERF_SEL_MC_WRREQ_GFX103, 32), PC_BYTES(GL2C_PERF_SEL_EA_WRREQ_64B_GFX103, 32), PC_ADD);
    } else {
-      ADD_PC(RADV_PC_OP_SUM_WEIGHTED_4, BYTES, "VRAM read size", "Memory", "Number of bytes read from VRAM",
-             VRAM_READ_SIZE, GL2C_PERF_SEL_EA_RDREQ_32B_GFX101, CONSTANT(32), GL2C_PERF_SEL_EA_RDREQ_64B_GFX101,
-             CONSTANT(64), GL2C_PERF_SEL_EA_RDREQ_96B_GFX101, CONSTANT(96), GL2C_PERF_SEL_EA_RDREQ_128B_GFX101,
-             CONSTANT(128));
+      ADD_PC(BYTES, "VRAM read size", "Memory", "Number of bytes read from VRAM", VRAM_READ_SIZE,
+             PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_32B_GFX101, 32), PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_64B_GFX101, 64), PC_ADD,
+             PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_96B_GFX101, 96), PC_ADD, PC_BYTES(GL2C_PERF_SEL_EA_RDREQ_128B_GFX101, 128),
+             PC_ADD);
       /* See the GFX10.3 case for why EA_WRREQ_64B is weighted by 32. */
-      ADD_PC(RADV_PC_OP_SUM_WEIGHTED_4, BYTES, "VRAM write size", "Memory", "Number of bytes written to VRAM",
-             VRAM_WRITE_SIZE, GL2C_PERF_SEL_MC_WRREQ_GFX101, CONSTANT(32), GL2C_PERF_SEL_EA_WRREQ_64B_GFX101,
-             CONSTANT(32), CONSTANT(0), CONSTANT(0), CONSTANT(0), CONSTANT(0));
+      ADD_PC(BYTES, "VRAM write size", "Memory", "Number of bytes written to VRAM", VRAM_WRITE_SIZE,
+             PC_BYTES(GL2C_PERF_SEL_MC_WRREQ_GFX101, 32), PC_BYTES(GL2C_PERF_SEL_EA_WRREQ_64B_GFX101, 32), PC_ADD);
    }
 
    if (pdev->info.gfx_level >= GFX11) {
-      ADD_PC(RADV_PC_OP_REVERSE_RATIO, PERCENTAGE, "L0 cache hit ratio", "Memory", "Hit ratio of L0 cache",
-             L0_CACHE_HIT_RATIO, TCP_PERF_SEL_REQ_MISS_GFX11, TCP_PERF_SEL_REQ_GFX10);
+      ADD_PC(PERCENTAGE, "L0 cache hit ratio", "Memory", "Hit ratio of L0 cache", L0_CACHE_HIT_RATIO,
+             PC_HIT_PERCENT(TCP_PERF_SEL_REQ_MISS_GFX11, TCP_PERF_SEL_REQ_GFX10));
    } else {
-      ADD_PC(RADV_PC_OP_REVERSE_RATIO, PERCENTAGE, "L0 cache hit ratio", "Memory", "Hit ratio of L0 cache",
-             L0_CACHE_HIT_RATIO, TCP_PERF_SEL_REQ_MISS_GFX10, TCP_PERF_SEL_REQ_GFX10);
+      ADD_PC(PERCENTAGE, "L0 cache hit ratio", "Memory", "Hit ratio of L0 cache", L0_CACHE_HIT_RATIO,
+             PC_HIT_PERCENT(TCP_PERF_SEL_REQ_MISS_GFX10, TCP_PERF_SEL_REQ_GFX10));
    }
 
    if (pdev->info.gfx_level < GFX12)
-      ADD_PC(RADV_PC_OP_REVERSE_RATIO, PERCENTAGE, "L1 cache hit ratio", "Memory", "Hit ratio of L1 cache",
-             L1_CACHE_HIT_RATIO, GL1C_PERF_SEL_REQ_MISS, GL1C_PERF_SEL_REQ);
+      ADD_PC(PERCENTAGE, "L1 cache hit ratio", "Memory", "Hit ratio of L1 cache", L1_CACHE_HIT_RATIO,
+             PC_HIT_PERCENT(GL1C_PERF_SEL_REQ_MISS, GL1C_PERF_SEL_REQ));
 
    if (pdev->info.gfx_level >= GFX12) {
-      ADD_PC(RADV_PC_OP_REVERSE_RATIO, PERCENTAGE, "L2 cache hit ratio", "Memory", "Hit ratio of L2 cache",
-             L2_CACHE_HIT_RATIO, GL2C_PERF_SEL_MISS_GFX12, GL2C_PERF_SEL_REQ);
+      ADD_PC(PERCENTAGE, "L2 cache hit ratio", "Memory", "Hit ratio of L2 cache", L2_CACHE_HIT_RATIO,
+             PC_HIT_PERCENT(GL2C_PERF_SEL_MISS_GFX12, GL2C_PERF_SEL_REQ));
    } else if (pdev->info.gfx_level >= GFX10_3) {
-      ADD_PC(RADV_PC_OP_REVERSE_RATIO, PERCENTAGE, "L2 cache hit ratio", "Memory", "Hit ratio of L2 cache",
-             L2_CACHE_HIT_RATIO, GL2C_PERF_SEL_MISS_GFX103, GL2C_PERF_SEL_REQ);
+      ADD_PC(PERCENTAGE, "L2 cache hit ratio", "Memory", "Hit ratio of L2 cache", L2_CACHE_HIT_RATIO,
+             PC_HIT_PERCENT(GL2C_PERF_SEL_MISS_GFX103, GL2C_PERF_SEL_REQ));
    } else {
-      ADD_PC(RADV_PC_OP_REVERSE_RATIO, PERCENTAGE, "L2 cache hit ratio", "Memory", "Hit ratio of L2 cache",
-             L2_CACHE_HIT_RATIO, GL2C_PERF_SEL_MISS_GFX101, GL2C_PERF_SEL_REQ);
+      ADD_PC(PERCENTAGE, "L2 cache hit ratio", "Memory", "Hit ratio of L2 cache", L2_CACHE_HIT_RATIO,
+             PC_HIT_PERCENT(GL2C_PERF_SEL_MISS_GFX101, GL2C_PERF_SEL_REQ));
    }
 }
 
@@ -361,15 +460,20 @@ radv_init_perfcounter_descs(struct radv_physical_device *pdev)
    if (pdev->perfcounters)
       return true;
 
-   uint32_t count;
-   radv_query_perfcounter_descs(pdev, &count, NULL);
+   struct radv_pc_desc_builder b = {0};
+   radv_query_perfcounter_descs(pdev, &b);
 
-   struct radv_perfcounter_desc *descs = malloc(sizeof(*descs) * count);
+   /* The instructions are stored after the descriptions, in the same allocation. */
+   struct radv_perfcounter_desc *descs = malloc(sizeof(*descs) * b.num_descs + sizeof(*b.insns) * b.num_insns);
    if (!descs)
       return false;
 
-   radv_query_perfcounter_descs(pdev, &count, descs);
-   pdev->num_perfcounters = count;
+   b = (struct radv_pc_desc_builder){
+      .descs = descs,
+      .insns = (struct radv_pc_insn *)(descs + b.num_descs),
+   };
+   radv_query_perfcounter_descs(pdev, &b);
+   pdev->num_perfcounters = b.num_descs;
    pdev->perfcounters = descs;
 
    return true;
@@ -391,46 +495,36 @@ radv_get_counter_registers(const struct radv_physical_device *pdev, uint32_t num
    ASSERTED uint32_t num_counters = pdev->num_perfcounters;
    const struct radv_perfcounter_desc *descs = pdev->perfcounters;
 
-   unsigned full_reg_cnt = num_indices * ARRAY_SIZE(descs->impl.regs);
-   uint32_t *regs = malloc(full_reg_cnt * sizeof(uint32_t));
+   unsigned full_reg_cnt = 0;
+   for (unsigned i = 0; i < num_indices; ++i) {
+      assert(indices[i] < num_counters);
+      full_reg_cnt += descs[indices[i]].num_insns;
+   }
+
+   uint32_t *regs = malloc(MAX2(full_reg_cnt, 1) * sizeof(uint32_t));
    if (!regs)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    unsigned reg_cnt = 0;
    for (unsigned i = 0; i < num_indices; ++i) {
-      uint32_t index = indices[i];
-      assert(index < num_counters);
-      for (unsigned j = 0; j < ARRAY_SIZE(descs[index].impl.regs) && descs[index].impl.regs[j]; ++j) {
-         if (!G_REG_CONSTANT(descs[index].impl.regs[j]))
-            regs[reg_cnt++] = descs[index].impl.regs[j];
+      const struct radv_perfcounter_desc *desc = &descs[indices[i]];
+      for (unsigned j = 0; j < desc->num_insns; ++j) {
+         if (radv_pc_op_reads_reg(desc->insns[j].op))
+            regs[reg_cnt++] = desc->insns[j].arg;
       }
    }
 
    qsort(regs, reg_cnt, sizeof(uint32_t), cmp_uint32_t);
 
    unsigned deduped_reg_cnt = 0;
-   for (unsigned i = 1; i < reg_cnt; ++i) {
-      if (regs[i] != regs[deduped_reg_cnt])
-         regs[++deduped_reg_cnt] = regs[i];
+   for (unsigned i = 0; i < reg_cnt; ++i) {
+      if (i == 0 || regs[i] != regs[deduped_reg_cnt - 1])
+         regs[deduped_reg_cnt++] = regs[i];
    }
-   ++deduped_reg_cnt;
 
    *out_num_regs = deduped_reg_cnt;
    *out_regs = regs;
    return VK_SUCCESS;
-}
-
-static unsigned
-radv_pc_get_num_scoped_instances(const struct radv_physical_device *pdev, struct ac_pc_block *ac_block)
-{
-   unsigned num_instances = ac_block->num_scoped_instances;
-
-   if (ac_block->b->b->flags & AC_PC_BLOCK_SE)
-      num_instances *= pdev->info.max_se;
-   if (ac_block->b->b->distribution == AC_PC_PER_SHADER_ARRAY)
-      num_instances *= pdev->info.max_sa_per_se;
-
-   return num_instances;
 }
 
 static unsigned
@@ -462,6 +556,8 @@ void
 radv_pc_deinit_query_pool(struct radv_pc_query_pool *pool)
 {
    free(pool->counters);
+   free(pool->insns);
+   free(pool->reg_layouts);
    free(pool->pc_regs);
 }
 
@@ -483,17 +579,20 @@ radv_pc_init_query_pool(struct radv_physical_device *pdev, const VkQueryPoolCrea
 
    pool->num_passes = radv_get_num_counter_passes(pdev, pool->num_pc_regs, pool->pc_regs);
 
-   uint32_t *pc_reg_offsets = malloc(pool->num_pc_regs * sizeof(uint32_t));
-   if (!pc_reg_offsets)
+   pool->reg_layouts = malloc(MAX2(pool->num_pc_regs, 1) * sizeof(*pool->reg_layouts));
+   if (!pool->reg_layouts)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    unsigned offset = 0;
    for (unsigned i = 0; i < pool->num_pc_regs; ++i) {
-      enum ac_pc_gpu_block block = pool->pc_regs[i] >> 16;
+      enum ac_pc_gpu_block block = G_REG_BLOCK(pool->pc_regs[i]);
       struct ac_pc_block *ac_block = ac_pc_get_block(&pdev->ac_perfcounters, block);
       unsigned num_scoped_instances = radv_pc_get_num_scoped_instances(pdev, ac_block);
 
-      pc_reg_offsets[i] = S_REG_OFFSET(offset) | S_REG_INSTANCES(num_scoped_instances);
+      pool->reg_layouts[i] = (struct radv_pc_reg_layout){
+         .offset = offset / sizeof(uint64_t),
+         .num_instances = num_scoped_instances,
+      };
       offset += sizeof(uint64_t) * 2 * num_scoped_instances;
    }
 
@@ -501,29 +600,41 @@ radv_pc_init_query_pool(struct radv_physical_device *pdev, const VkQueryPoolCrea
    pool->b.stride = offset + 8 * pool->num_passes;
 
    pool->num_counters = perf_info->counterIndexCount;
-   pool->counters = malloc(pool->num_counters * sizeof(struct radv_perfcounter_impl));
-   if (!pool->counters) {
-      free(pc_reg_offsets);
+   pool->counters = malloc(pool->num_counters * sizeof(*pool->counters));
+   if (!pool->counters)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
-   }
 
+   unsigned num_insns = 0;
+   for (unsigned i = 0; i < pool->num_counters; ++i)
+      num_insns += pdev->perfcounters[perf_info->pCounterIndices[i]].num_insns;
+
+   pool->insns = malloc(MAX2(num_insns, 1) * sizeof(*pool->insns));
+   if (!pool->insns)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+
+   /* Copy the programs of the counters, with registers replaced by their index in pc_regs. */
+   num_insns = 0;
    for (unsigned i = 0; i < pool->num_counters; ++i) {
-      pool->counters[i] = pdev->perfcounters[perf_info->pCounterIndices[i]].impl;
+      const struct radv_perfcounter_desc *desc = &pdev->perfcounters[perf_info->pCounterIndices[i]];
 
-      for (unsigned j = 0; j < ARRAY_SIZE(pool->counters[i].regs); ++j) {
-         uint32_t reg = pool->counters[i].regs[j];
-         if (!reg || G_REG_CONSTANT(reg))
-            continue;
+      pool->counters[i] = (struct radv_pc_counter){
+         .first_insn = num_insns,
+         .num_insns = desc->num_insns,
+      };
 
-         unsigned k;
-         for (k = 0; k < pool->num_pc_regs; ++k)
-            if (pool->pc_regs[k] == reg)
-               break;
-         pool->counters[i].regs[j] = pc_reg_offsets[k];
+      for (unsigned j = 0; j < desc->num_insns; ++j) {
+         struct radv_pc_insn insn = desc->insns[j];
+
+         if (radv_pc_op_reads_reg(insn.op)) {
+            const uint32_t *reg = bsearch(&insn.arg, pool->pc_regs, pool->num_pc_regs, sizeof(uint32_t), cmp_uint32_t);
+            assert(reg);
+            insn.arg = reg - pool->pc_regs;
+         }
+
+         pool->insns[num_insns++] = insn;
       }
    }
 
-   free(pc_reg_offsets);
    return VK_SUCCESS;
 }
 
@@ -784,69 +895,69 @@ radv_pc_end_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_pool 
 }
 
 static uint64_t
-radv_pc_sum_reg(uint32_t reg, const uint64_t *data)
+radv_pc_sum_reg(const struct radv_pc_reg_layout *layout, const uint64_t *data)
 {
-   unsigned instances = G_REG_INSTANCES(reg);
-   unsigned offset = G_REG_OFFSET(reg) / 8;
    uint64_t result = 0;
 
-   if (G_REG_CONSTANT(reg))
-      return reg & 0x7fffffffu;
-
-   for (unsigned i = 0; i < instances; ++i) {
-      result += data[offset + 2 * i + 1] - data[offset + 2 * i];
-   }
+   for (unsigned i = 0; i < layout->num_instances; ++i)
+      result += data[layout->offset + 2 * i + 1] - data[layout->offset + 2 * i];
 
    return result;
 }
 
 static uint64_t
-radv_pc_max_reg(uint32_t reg, const uint64_t *data)
+radv_pc_max_reg(const struct radv_pc_reg_layout *layout, const uint64_t *data)
 {
-   unsigned instances = G_REG_INSTANCES(reg);
-   unsigned offset = G_REG_OFFSET(reg) / 8;
    uint64_t result = 0;
 
-   if (G_REG_CONSTANT(reg))
-      return reg & 0x7fffffffu;
-
-   for (unsigned i = 0; i < instances; ++i) {
-      result = MAX2(result, data[offset + 2 * i + 1]);
-   }
+   for (unsigned i = 0; i < layout->num_instances; ++i)
+      result = MAX2(result, data[layout->offset + 2 * i + 1]);
 
    return result;
 }
 
-static union VkPerformanceCounterResultKHR
-radv_pc_get_result(const struct radv_perfcounter_impl *impl, const uint64_t *data)
+static double
+radv_pc_get_result(const struct radv_pc_query_pool *pool, const struct radv_pc_counter *counter, const uint64_t *data)
 {
-   union VkPerformanceCounterResultKHR result;
+   double stack[RADV_PC_MAX_STACK];
+   unsigned depth = 0;
 
-   switch (impl->op) {
-   case RADV_PC_OP_MAX:
-      result.float64 = radv_pc_max_reg(impl->regs[0], data);
-      break;
-   case RADV_PC_OP_SUM:
-      result.float64 = radv_pc_sum_reg(impl->regs[0], data);
-      break;
-   case RADV_PC_OP_RATIO_DIVSCALE:
-      result.float64 = radv_pc_sum_reg(impl->regs[0], data) / (double)radv_pc_sum_reg(impl->regs[1], data) /
-                       radv_pc_sum_reg(impl->regs[2], data) * 100.0;
-      break;
-   case RADV_PC_OP_REVERSE_RATIO: {
-      double tmp = radv_pc_sum_reg(impl->regs[1], data);
-      result.float64 = (tmp - radv_pc_sum_reg(impl->regs[0], data)) / tmp * 100.0;
-      break;
+   for (unsigned i = 0; i < counter->num_insns; ++i) {
+      const struct radv_pc_insn *insn = &pool->insns[counter->first_insn + i];
+
+      switch (insn->op) {
+      case RADV_PC_OP_SUM:
+         stack[depth++] = radv_pc_sum_reg(&pool->reg_layouts[insn->arg], data);
+         break;
+      case RADV_PC_OP_MAX_END:
+         stack[depth++] = radv_pc_max_reg(&pool->reg_layouts[insn->arg], data);
+         break;
+      case RADV_PC_OP_CONST:
+         stack[depth++] = insn->arg;
+         break;
+      case RADV_PC_OP_ADD:
+         --depth;
+         stack[depth - 1] += stack[depth];
+         break;
+      case RADV_PC_OP_SUB:
+         --depth;
+         stack[depth - 1] -= stack[depth];
+         break;
+      case RADV_PC_OP_MUL:
+         --depth;
+         stack[depth - 1] *= stack[depth];
+         break;
+      case RADV_PC_OP_DIV:
+         --depth;
+         stack[depth - 1] /= stack[depth];
+         break;
+      default:
+         UNREACHABLE("unhandled performance counter operation");
+      }
    }
-   case RADV_PC_OP_SUM_WEIGHTED_4:
-      result.float64 = 0.0;
-      for (unsigned i = 0; i < 4; ++i)
-         result.float64 += radv_pc_sum_reg(impl->regs[2 * i], data) * radv_pc_sum_reg(impl->regs[2 * i + 1], data);
-      break;
-   default:
-      UNREACHABLE("unhandled performance counter operation");
-   }
-   return result;
+
+   assert(depth == 1);
+   return stack[0];
 }
 
 void
@@ -854,9 +965,8 @@ radv_pc_get_results(const struct radv_pc_query_pool *pc_pool, const uint64_t *da
 {
    union VkPerformanceCounterResultKHR *pc_result = out;
 
-   for (unsigned i = 0; i < pc_pool->num_counters; ++i) {
-      pc_result[i] = radv_pc_get_result(pc_pool->counters + i, data);
-   }
+   for (unsigned i = 0; i < pc_pool->num_counters; ++i)
+      pc_result[i].float64 = radv_pc_get_result(pc_pool, &pc_pool->counters[i], data);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL

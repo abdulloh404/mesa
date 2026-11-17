@@ -15,17 +15,23 @@
 
 struct radv_physical_device;
 struct radv_device;
+struct radv_pc_counter;
+struct radv_pc_insn;
+struct radv_pc_reg_layout;
 
 struct radv_pc_query_pool {
    struct radv_query_pool b;
 
+   /* The registers of all counters, sorted and deduplicated. */
    uint32_t *pc_regs;
    unsigned num_pc_regs;
+   struct radv_pc_reg_layout *reg_layouts;
 
    unsigned num_passes;
 
    unsigned num_counters;
-   struct radv_perfcounter_impl *counters;
+   struct radv_pc_counter *counters;
+   struct radv_pc_insn *insns;
 };
 
 void radv_pc_deinit_query_pool(struct radv_pc_query_pool *pool);
