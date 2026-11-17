@@ -149,7 +149,7 @@ struct radv_perfcounter_desc {
    char name[VK_MAX_DESCRIPTION_SIZE];
    char category[VK_MAX_DESCRIPTION_SIZE];
    char description[VK_MAX_DESCRIPTION_SIZE];
-   enum radv_perfcounter_uuid uuid;
+   uint8_t uuid[VK_UUID_SIZE];
 };
 
 /* Collects the counter descriptions. With descs and insns NULL, only counts them. */
@@ -263,7 +263,7 @@ radv_pc_program_is_valid(const struct radv_physical_device *pdev, const struct r
 
 static void
 radv_add_pc(struct radv_pc_desc_builder *b, VkPerformanceCounterUnitKHR unit, const char *name, const char *category,
-            const char *description, enum radv_perfcounter_uuid uuid, const struct radv_pc_insn *insns,
+            const char *description, const uint8_t uuid[VK_UUID_SIZE], const struct radv_pc_insn *insns,
             unsigned num_insns)
 {
    assert(radv_pc_program_is_valid(b->pdev, insns, num_insns));
@@ -278,18 +278,33 @@ radv_add_pc(struct radv_pc_desc_builder *b, VkPerformanceCounterUnitKHR unit, co
       snprintf(desc->name, sizeof(desc->name), "%s", name);
       snprintf(desc->category, sizeof(desc->category), "%s", category);
       snprintf(desc->description, sizeof(desc->description), "%s", description);
-      desc->uuid = uuid;
+      memcpy(desc->uuid, uuid, VK_UUID_SIZE);
    }
 
    ++b->num_descs;
    b->num_insns += num_insns;
 }
 
+/* The UUID of a counter defined by RADV is "RADV", followed by zeros and its
+ * radv_perfcounter_uuid in the last four bytes.
+ */
+static void
+radv_pc_get_uuid(enum radv_perfcounter_uuid id, uint8_t uuid[VK_UUID_SIZE])
+{
+   const uint32_t id32 = id;
+
+   memset(uuid, 0, VK_UUID_SIZE);
+   memcpy(uuid, "RADV", 4);
+   memcpy(&uuid[12], &id32, sizeof(id32));
+}
+
 #define ADD_PC(unit, name, category, description, uuid, ...)                                                           \
    do {                                                                                                                \
       const struct radv_pc_insn insns_[] = {__VA_ARGS__};                                                              \
-      radv_add_pc(b, VK_PERFORMANCE_COUNTER_UNIT_##unit##_KHR, name, category, description, RADV_PC_UUID_##uuid,       \
-                  insns_, ARRAY_SIZE(insns_));                                                                         \
+      uint8_t uuid_[VK_UUID_SIZE];                                                                                     \
+      radv_pc_get_uuid(RADV_PC_UUID_##uuid, uuid_);                                                                    \
+      radv_add_pc(b, VK_PERFORMANCE_COUNTER_UNIT_##unit##_KHR, name, category, description, uuid_, insns_,             \
+                  ARRAY_SIZE(insns_));                                                                                 \
    } while (0)
 
 #define PC_SUM(reg)     {RADV_PC_OP_SUM, (reg)}
@@ -1129,11 +1144,7 @@ radv_EnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(
          pCounters[i].scope = VK_PERFORMANCE_COUNTER_SCOPE_COMMAND_KHR;
          pCounters[i].storage = VK_PERFORMANCE_COUNTER_STORAGE_FLOAT64_KHR;
 
-         memset(&pCounters[i].uuid, 0, sizeof(pCounters[i].uuid));
-         strcpy((char *)&pCounters[i].uuid, "RADV");
-
-         const uint32_t uuid = descs[i].uuid;
-         memcpy(&pCounters[i].uuid[12], &uuid, sizeof(uuid));
+         memcpy(pCounters[i].uuid, descs[i].uuid, sizeof(pCounters[i].uuid));
       }
 
       if (pCounterDescriptions) {
