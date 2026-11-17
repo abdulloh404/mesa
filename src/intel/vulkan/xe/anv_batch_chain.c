@@ -28,6 +28,7 @@
 #include "common/intel_bind_timeline.h"
 #include "common/xe/intel_gem.h"
 #include "perf/intel_perf.h"
+#include "util/detect_os.h"
 
 #include "drm-uapi/xe_drm.h"
 
@@ -37,9 +38,6 @@
 struct drm_xe_sync
 vk_sync_to_drm_xe_sync(struct vk_sync *vk_sync, uint64_t value, bool signal)
 {
-   const struct vk_drm_syncobj *syncobj = vk_sync_as_drm_syncobj(vk_sync);
-   assert(syncobj);
-
    struct drm_xe_sync drm_sync = {
       .type = value ? DRM_XE_SYNC_TYPE_TIMELINE_SYNCOBJ :
                       DRM_XE_SYNC_TYPE_SYNCOBJ,
@@ -47,7 +45,12 @@ vk_sync_to_drm_xe_sync(struct vk_sync *vk_sync, uint64_t value, bool signal)
       .addr = 0, /* init union to 0 before setting .handle */
       .timeline_value = value,
    };
+
+#if !DETECT_OS_WINDOWS
+   const struct vk_drm_syncobj *syncobj = vk_sync_as_drm_syncobj(vk_sync);
+   assert(syncobj);
    drm_sync.handle = syncobj->syncobj;
+#endif
 
    return drm_sync;
 }

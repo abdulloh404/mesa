@@ -20,7 +20,6 @@
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
-
 #include <sys/mman.h>
 
 #include "anv_private.h"
@@ -29,6 +28,8 @@
 
 #include "drm-uapi/i915_drm.h"
 #include "intel/common/i915/intel_gem.h"
+
+#include "util/detect_os.h"
 
 static int
 i915_gem_set_caching(struct anv_device *device,
@@ -189,18 +190,24 @@ i915_gem_mmap_offset(struct anv_device *device, struct anv_bo *bo,
       ptr = intel_virtio_bo_mmap(device->fd, bo->gem_handle,
                                  offset + size, placed_addr);
    else
+#if DETECT_OS_WINDOWS
+      return MAP_FAILED;
+#else
       ptr = mmap(placed_addr, offset + size,
                  PROT_READ | PROT_WRITE,
                  (placed_addr != NULL ? MAP_FIXED : 0) | MAP_SHARED,
                  device->fd, gem_mmap.offset);
+#endif
 
    if (ptr == MAP_FAILED)
       return ptr;
 
    void *ret = ptr + offset;
 
+#if !DETECT_OS_WINDOWS
    if (offset != 0)
       munmap(ptr, offset);
+#endif
 
    return ret;
 }

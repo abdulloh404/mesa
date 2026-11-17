@@ -32,6 +32,8 @@
 #include "drm-uapi/gpu_scheduler.h"
 #include "drm-uapi/xe_drm.h"
 
+#include "util/detect_os.h"
+
 static bool
 is_slab_parent_memory_mapped_placeable(struct anv_device *device,
                                        enum anv_bo_alloc_flags alloc_flags)
@@ -171,18 +173,31 @@ xe_gem_mmap(struct anv_device *device, struct anv_bo *bo, uint64_t offset,
    /* The Kernel uAPI doesn't allow us to map with an offset. To work around,
     * overallocate and then unmap the unneeded region
     */
-   void *ptr = mmap(placed_addr, offset + size, PROT_READ | PROT_WRITE,
-                    (placed_addr != NULL ? MAP_FIXED : 0) | MAP_SHARED,
-                    device->fd, args.offset);
+   void *ptr;
+   if (device->physical->info.is_virtio)
+      ptr = intel_virtio_bo_mmap(device->fd, bo->gem_handle,
+                                 offset + size, placed_addr);
+   else
+#if DETECT_OS_WINDOWS
+      ptr = MAP_FAILED;
+#else
+      ptr = mmap(placed_addr, offset + size, PROT_READ | PROT_WRITE,
+                 (placed_addr != NULL ? MAP_FIXED : 0) | MAP_SHARED,
+                 device->fd, args.offset);
+#endif
+
    if (ptr == MAP_FAILED)
       return ptr;
 
    void *ret = ptr + offset;
 
+#if !DETECT_OS_WINDOWS
    if (offset != 0)
       munmap(ptr, offset);
+#endif
 
    return ret;
+
 }
 
 static inline uint32_t

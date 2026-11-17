@@ -27,6 +27,7 @@
 #include "anv_measure.h"
 
 #include "perf/intel_perf.h"
+#include "util/detect_os.h"
 #include "util/u_debug.h"
 
 #include "drm-uapi/i915_drm.h"
@@ -247,13 +248,18 @@ anv_execbuf_add_sync(struct anv_device *device,
    if ((sync->flags & VK_SYNC_IS_TIMELINE) && value == 0)
       return VK_SUCCESS;
 
+#if DETECT_OS_WINDOWS
+   uint32_t handle = 0;
+#else
    assert(vk_sync_type_is_drm_syncobj(sync->type));
    struct vk_drm_syncobj *syncobj = vk_sync_as_drm_syncobj(sync);
+   uint32_t handle = syncobj->syncobj;
+#endif
 
    if (!(sync->flags & VK_SYNC_IS_TIMELINE))
       value = 0;
 
-   return anv_execbuf_add_syncobj(device, execbuf, syncobj->syncobj,
+   return anv_execbuf_add_syncobj(device, execbuf, handle,
                                   is_signal ? I915_EXEC_FENCE_SIGNAL :
                                               I915_EXEC_FENCE_WAIT,
                                   value);
