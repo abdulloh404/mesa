@@ -61,6 +61,14 @@ RUNNING_STATUSES = frozenset({"created", "pending", "running"})
 
 PROFILES: dict[str, dict] = {
     # a750-vk runs both VKCTS and vkd3d together.
+    "build_images": {
+        "target": [".*"],
+        "include_stage": [
+            "container",
+            "build-.*",
+            "code-validation",
+        ],
+    },
     "uprev_vkd3d": {
         "target": [".*vkd3d.*|a750-vk"],
         "stress": 15,
