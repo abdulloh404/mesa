@@ -766,6 +766,8 @@ struct _mesa_glsl_parse_state {
    bool ARB_tessellation_shader_warn;
    bool ARB_texture_cube_map_array_enable;
    bool ARB_texture_cube_map_array_warn;
+   bool ARB_texture_float_enable;
+   bool ARB_texture_float_warn;
    bool ARB_texture_gather_enable;
    bool ARB_texture_gather_warn;
    bool ARB_texture_multisample_enable;
