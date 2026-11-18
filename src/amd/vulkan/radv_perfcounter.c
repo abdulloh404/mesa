@@ -246,6 +246,10 @@ radv_pc_program_is_valid(const struct radv_physical_device *pdev, const struct r
          if (!ac_block || S_REG_SEL(insn->arg) >= ac_block->b->selectors)
             return false;
 
+         /* Blocks without select registers only have fake counters. */
+         if (!ac_block->b->b->select0 && !ac_block->b->b->num_cfg_counters)
+            return false;
+
          if (insn->op == RADV_PC_OP_INST)
             width = radv_pc_get_num_scoped_instances(pdev, ac_block);
       } else if (insn->op == RADV_PC_OP_TIMESTAMP && insn->arg >= RADV_PC_TIMESTAMP_COUNT) {
@@ -656,6 +660,13 @@ radv_get_counter_registers(const struct radv_physical_device *pdev, uint32_t num
    return VK_SUCCESS;
 }
 
+/* The number of counters of a block that can be sampled at the same time. */
+static unsigned
+radv_pc_block_num_counters(const struct ac_pc_block *block)
+{
+   return block->b->b->num_counters + block->b->b->num_cfg_counters;
+}
+
 static unsigned
 radv_get_num_counter_passes(const struct radv_physical_device *pdev, unsigned num_regs, const uint32_t *regs)
 {
@@ -675,7 +686,7 @@ radv_get_num_counter_passes(const struct radv_physical_device *pdev, unsigned nu
 
       ++block_reg_count;
 
-      passes_needed = MAX2(passes_needed, DIV_ROUND_UP(block_reg_count, ac_block->b->b->num_counters));
+      passes_needed = MAX2(passes_needed, DIV_ROUND_UP(block_reg_count, radv_pc_block_num_counters(ac_block)));
    }
 
    return passes_needed;
@@ -790,20 +801,62 @@ radv_pc_emit_block_instance_read(struct radv_cmd_buffer *cmd_buffer, struct ac_p
    struct ac_pc_block_base *regs = block->b->b;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
-   assert(regs->select0);
+   assert(regs->select0 || regs->num_cfg_counters);
    for (unsigned idx = 0; idx < count; ++idx) {
-      unsigned lo = regs->counters ? regs->counters[idx] : regs->counter0_lo + idx * 8;
+      unsigned lo, hi = 0;
 
-      if (regs->counters_hi) {
+      if (idx < regs->num_counters) {
+         lo = regs->counters ? regs->counters[idx] : regs->counter0_lo + idx * 8;
+         if (regs->counters_hi)
+            hi = regs->counters_hi[idx];
+      } else {
+         /* The config style counters share a single pair of result registers. */
+         radeon_begin(cs);
+         radeon_set_uconfig_perfctr_reg(pdev->info.gfx_level, cs->hw_ip, regs->cfg_cntl,
+                                        S_036814_PERF_COUNTER_SELECT(idx - regs->num_counters));
+         radeon_end();
+         lo = regs->cfg_counter_lo;
+      }
+
+      if (hi) {
          ac_emit_cp_copy_data(cs->b, COPY_DATA_PERF, COPY_DATA_TC_L2, lo >> 2, va, AC_CP_COPY_DATA_WR_CONFIRM, false);
-         ac_emit_cp_copy_data(cs->b, COPY_DATA_PERF, COPY_DATA_TC_L2, regs->counters_hi[idx] >> 2, va + 4,
-                              AC_CP_COPY_DATA_WR_CONFIRM, false);
+         ac_emit_cp_copy_data(cs->b, COPY_DATA_PERF, COPY_DATA_TC_L2, hi >> 2, va + 4, AC_CP_COPY_DATA_WR_CONFIRM,
+                              false);
       } else {
          ac_emit_cp_copy_data(cs->b, COPY_DATA_PERF, COPY_DATA_TC_L2, lo >> 2, va,
                               AC_CP_COPY_DATA_WR_CONFIRM | AC_CP_COPY_DATA_COUNT_SEL, false);
       }
 
       va += sizeof(uint64_t) * 2 * radv_pc_get_num_scoped_instances(pdev, block);
+   }
+}
+
+/* Start, or stop and optionally clear, the config style counters of the blocks that use them. */
+static void
+radv_pc_emit_cfg_counters(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_pool *pool, bool enable, bool clear)
+{
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   struct radv_cmd_stream *cs = cmd_buffer->cs;
+
+   for (unsigned i = 0; i < pool->num_pc_regs;) {
+      enum ac_pc_gpu_block block = G_REG_BLOCK(pool->pc_regs[i]);
+      struct ac_pc_block *ac_block = ac_pc_get_block(&pdev->ac_perfcounters, block);
+      struct ac_pc_block_base *regs = ac_block->b->b;
+
+      unsigned cnt = 1;
+      while (cnt < pool->num_pc_regs - i && block == G_REG_BLOCK(pool->pc_regs[i + cnt]))
+         ++cnt;
+
+      /* Only blocks with more registers than select style counters use their config style counters. */
+      if (regs->num_cfg_counters && cnt > regs->num_counters) {
+         radeon_begin(cs);
+         radeon_set_uconfig_perfctr_reg(pdev->info.gfx_level, cs->hw_ip, regs->cfg_cntl,
+                                        S_036814_ENABLE_ANY(enable) | S_036814_CLEAR_ALL(clear));
+         radeon_end();
+      }
+
+      i += cnt;
    }
 }
 
@@ -895,6 +948,7 @@ radv_pc_stop_and_sample(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query
    ac_pc_emit_instance(cs->b, -1, -1, -1);
    radv_emit_windowed_counters(device, cs, false);
    radv_perfcounter_emit_stop(cs);
+   radv_pc_emit_cfg_counters(cmd_buffer, pool, false, !end);
 
    radv_gfx12_emit_sq_sync_wa(cmd_buffer, !end);
 
@@ -909,7 +963,7 @@ radv_pc_stop_and_sample(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query
       for (unsigned i = 0; i < pool->num_pc_regs;) {
          enum ac_pc_gpu_block block = G_REG_BLOCK(pool->pc_regs[i]);
          struct ac_pc_block *ac_block = ac_pc_get_block(&pdev->ac_perfcounters, block);
-         unsigned offset = ac_block->b->b->num_counters * pass;
+         unsigned offset = radv_pc_block_num_counters(ac_block) * pass;
          unsigned num_scoped_instances = radv_pc_get_num_scoped_instances(pdev, ac_block);
 
          unsigned cnt = 1;
@@ -917,7 +971,7 @@ radv_pc_stop_and_sample(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query
             ++cnt;
 
          if (offset < cnt) {
-            unsigned pass_reg_cnt = MIN2(cnt - offset, ac_block->b->b->num_counters);
+            unsigned pass_reg_cnt = MIN2(cnt - offset, radv_pc_block_num_counters(ac_block));
             radv_pc_sample_block(cmd_buffer, ac_block, pass_reg_cnt,
                                  reg_va + offset * num_scoped_instances * sizeof(uint64_t) * 2);
          }
@@ -960,12 +1014,13 @@ radv_pc_begin_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_poo
 
    cmd_buffer->queue_state.uses_perf_counters = true;
 
+   /* Per sampled register instance, counted twice in the stride: GRBM_GFX_INDEX, RSLT_CNTL, and two COPY_DATA. */
    cdw_max = radeon_check_space(device->ws, cs->b,
                                 256 +                       /* Random one time stuff */
                                    16 * pdev->info.max_se + /* GFX12 SQG timing-race WA */
                                    2 * 28 +                 /* Timestamps */
                                    10 * pool->num_passes +  /* COND_EXECs */
-                                   pool->b.stride / 8 * (5 + 8));
+                                   pool->b.stride / 8 * (5 + 14));
 
    radv_cs_add_buffer(device->ws, cs->b, pool->b.bo);
    radv_cs_add_buffer(device->ws, cs->b, device->perf_counter_bo);
@@ -991,14 +1046,14 @@ radv_pc_begin_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_poo
       for (unsigned i = 0; i < pool->num_pc_regs;) {
          enum ac_pc_gpu_block block = G_REG_BLOCK(pool->pc_regs[i]);
          struct ac_pc_block *ac_block = ac_pc_get_block(&pdev->ac_perfcounters, block);
-         unsigned offset = ac_block->b->b->num_counters * pass;
+         unsigned offset = radv_pc_block_num_counters(ac_block) * pass;
 
          unsigned cnt = 1;
          while (cnt < pool->num_pc_regs - i && block == G_REG_BLOCK(pool->pc_regs[i + cnt]))
             ++cnt;
 
          if (offset < cnt) {
-            unsigned pass_reg_cnt = MIN2(cnt - offset, ac_block->b->b->num_counters);
+            unsigned pass_reg_cnt = MIN2(cnt - offset, radv_pc_block_num_counters(ac_block));
             ac_pc_emit_select(pdev->info.gfx_level, cs->hw_ip, cs->b, ac_block,
                               pass_reg_cnt, pool->pc_regs + i + offset);
          }
@@ -1016,6 +1071,7 @@ radv_pc_begin_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_poo
    radv_pc_stop_and_sample(cmd_buffer, pool, va, false);
    radv_perfcounter_emit_start(cs);
    radv_emit_windowed_counters(device, cs, true);
+   radv_pc_emit_cfg_counters(cmd_buffer, pool, true, false);
 
    radv_pc_write_timestamp(cmd_buffer, pool, va, RADV_PC_TIMESTAMP_BOTTOM_START);
 
@@ -1030,12 +1086,13 @@ radv_pc_end_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_pool 
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    ASSERTED unsigned cdw_max;
 
+   /* Per sampled register instance, counted twice in the stride: GRBM_GFX_INDEX, RSLT_CNTL, and two COPY_DATA. */
    cdw_max = radeon_check_space(device->ws, cs->b,
                                 256 + /* Reserved for things that don't scale with passes/counters */
                                    16 * pdev->info.max_se + /* GFX12 SQG timing-race WA */
                                    28 +                     /* Timestamp */
                                    5 * pool->num_passes +   /* COND_EXECs */
-                                   pool->b.stride / 8 * 8);
+                                   pool->b.stride / 8 * 14);
 
    radv_cs_add_buffer(device->ws, cs->b, pool->b.bo);
    radv_cs_add_buffer(device->ws, cs->b, device->perf_counter_bo);
