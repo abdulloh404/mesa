@@ -33,7 +33,8 @@ import xml.etree.ElementTree as et
 import mako
 from mako.template import Template
 from vk_extensions import Requirements, get_all_required, filter_api, \
-                          extension_order
+                          extension_order, get_all_exts_from_xml, \
+                          ExtensionDepExpr, VkComponentVersion
 
 RENAMED_FEATURES = {
     # See https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/17272#note_1446477 for details
@@ -163,6 +164,22 @@ for (feature_structs, features) in KNOWN_ALIASES:
 def get_renamed_feature(c_type, feature):
     return RENAMED_FEATURES.get((c_type.removeprefix('VkPhysicalDevice'), feature), feature)
 
+
+EXTENSION_NAME_RE = re.compile(r'VK_(?P<ext>[A-Z]+)_(?P<name>.*)')
+def ext_name_to_feature_name(ext_name):
+    m = EXTENSION_NAME_RE.match(ext_name)
+    words = m['name'].split('_')
+    for i in range(1, len(words)):
+        words[i] = words[i].capitalize()
+    name = ''.join(words)
+
+    # Don't prefix EXT or KHR extensions
+    if m['ext'] != 'KHR' and m['ext'] != 'EXT':
+        name += m['ext']
+
+    return name
+
+
 @dataclass
 class FeatureStruct:
     reqs: Requirements
@@ -189,16 +206,50 @@ class FeatureGroup:
     core_ext: str
     features: list[(str, str | None)] = field(default_factory=list)
 
+@dataclass
+class ExtensionDeps:
+    ext_deps: VkComponentVersion | ExtensionDepExpr | str | None
+    features: list[str]
+
+    def c_expr(self, c_version, c_inst_exts, c_dev_features, c_dev_exts, all_exts):
+        def c_expr_recur(dep):
+            if dep is None:
+                return 'true'
+            elif isinstance(dep, ExtensionDepExpr):
+                args = [c_expr_recur(a) for a in dep.args]
+                expr = dep.c_op().join(args)
+                return f'({expr})'
+            elif isinstance(dep, VkComponentVersion):
+                # TODO: Components?
+                return f'{c_version} >= ' + dep.version.c_vk_version()
+            else:
+                # Trim the VK_ off the front
+                ext = dep.removeprefix('VK_')
+                if all_exts[dep].type == 'device':
+                    return f'{c_dev_exts}->{ext}'
+                else:
+                    return f'{c_inst_exts}->{ext}'
+
+        exprs = [c_expr_recur(self.ext_deps)]
+        for f in self.features:
+            exprs.append(f'{c_dev_features}->{f}')
+
+        return ' && '.join(exprs)
+
 TEMPLATE_H = Template(COPYRIGHT + """
 /* This file generated from ${filename}, don't edit directly. */
 #ifndef VK_FEATURES_H
 #define VK_FEATURES_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+struct vk_device_extension_table;
+struct vk_instance_extension_table;
 
 struct vk_features {
 % for group in feature_groups:
@@ -222,6 +273,12 @@ void
 vk_set_physical_device_features_1_0(struct vk_features *all_features,
                                     const VkPhysicalDeviceFeatures *pFeatures);
 
+void
+vk_set_device_extensions_for_features(struct vk_device_extension_table *dev_exts,
+                                      uint32_t vk_version,
+                                      const struct vk_instance_extension_table *inst_exts,
+                                      const struct vk_features *features);
+
 #ifdef __cplusplus
 }
 #endif
@@ -233,6 +290,7 @@ TEMPLATE_C = Template(COPYRIGHT + """
 /* This file generated from ${filename}, don't edit directly. */
 
 #include "vk_common_entrypoints.h"
+#include "vk_extensions.h"
 #include "vk_log.h"
 #include "vk_physical_device.h"
 #include "vk_physical_device_features.h"
@@ -453,6 +511,20 @@ vk_set_physical_device_features_1_0(struct vk_features *all_features,
       all_features->${flag} = true;
 % endfor
 }
+
+void
+vk_set_device_extensions_for_features(struct vk_device_extension_table *dev_exts,
+                                      uint32_t vk_version,
+                                      const struct vk_instance_extension_table *inst_exts,
+                                      const struct vk_features *features)
+{
+    memset(dev_exts, 0, sizeof(*dev_exts));
+% for ext, deps in dev_ext_deps.items():
+
+    dev_exts->${ext.removeprefix('VK_')} =
+        ${deps.c_expr('vk_version', 'inst_exts', 'features', 'dev_exts', extensions)};
+% endfor
+}
 """)
 
 def get_pdev_features(doc):
@@ -603,7 +675,7 @@ def get_feature_structs_from_xml(xml_files, beta, api='vulkan'):
 
     features = OrderedDict()
 
-    vk_1_0_group = FeatureGroup(core_ext='VK_BASE_VERSION_1_0')
+    vk_1_0_group = FeatureGroup(core_ext='VK_VERSION_1_0')
     for flag in pdev_features:
         features[flag] = None
         vk_1_0_group.features.append((flag, None))
@@ -645,7 +717,69 @@ def get_feature_structs_from_xml(xml_files, beta, api='vulkan'):
 
     assert len(diagnostics) == 0, '\n'.join(diagnostics)
 
-    return pdev_features, feature_structs, feature_groups
+    return pdev_features, feature_structs, feature_groups, features
+
+
+def ext_deps_exts(dep):
+    """Return a list of all extensions in the given dependency tree"""
+    if dep is None:
+        return []
+    elif isinstance(dep, ExtensionDepExpr):
+        exts = []
+        for a in dep.args:
+            exts += ext_deps_exts(a)
+        return exts
+    elif isinstance(dep, VkComponentVersion):
+        return []
+    else:
+        return [dep]
+
+
+def get_dev_ext_deps_from_xml(xml_files, beta, feature_groups,
+                              all_features, api='vulkan'):
+    extensions = {}
+    for file in xml_files:
+        for ext in get_all_exts_from_xml(file, beta, api):
+            assert ext.name not in extensions
+            extensions[ext.name] = ext;
+
+    ext_deps = {}
+    def add_ext(ext):
+        # Don't double-add
+        if ext.name in ext_deps:
+            return
+
+        # We only care about device extensions
+        if ext.type != 'device':
+            return
+
+        # Recursively add our dependencies first
+        for dep_ext in ext_deps_exts(ext.deps):
+            assert dep_ext in extensions, f'{dep_ext} is not a Vulkan extension'
+            add_ext(extensions[dep_ext])
+
+        if ext.req_features:
+            req_features = [get_renamed_feature(f.struct, f.name)
+                            for f in ext.req_features]
+        else:
+            f = ext_name_to_feature_name(ext.name)
+            if f not in all_features:
+                feature_groups.append(FeatureGroup(
+                    core_ext=ext.name,
+                    features=[(f, None)]
+                ))
+                all_features[f] = None
+            req_features = [f]
+
+        ext_deps[ext.name] = ExtensionDeps(
+            ext_deps=ext.deps,
+            features=req_features
+        )
+
+    for ext in extensions.values():
+        add_ext(ext)
+
+    return extensions, ext_deps
 
 
 def main():
@@ -659,8 +793,12 @@ def main():
                         required=True, action='append', dest='xml_files')
     args = parser.parse_args()
 
-    pdev_features, feature_structs, feature_groups = \
+    pdev_features, feature_structs, feature_groups, all_features = \
         get_feature_structs_from_xml(args.xml_files, args.beta)
+
+    extensions, dev_ext_deps = \
+        get_dev_ext_deps_from_xml(args.xml_files, args.beta,
+                                  feature_groups, all_features)
 
     environment = {
         'filename': os.path.basename(__file__),
@@ -668,6 +806,8 @@ def main():
         'feature_structs': feature_structs,
         'feature_groups': feature_groups,
         'get_renamed_feature': get_renamed_feature,
+        'extensions': extensions,
+        'dev_ext_deps': dev_ext_deps,
     }
 
     try:

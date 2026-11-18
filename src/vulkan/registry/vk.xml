@@ -23849,7 +23849,7 @@ endif::VK_KHR_internally_synchronized_queues[]
                 <feature name="shaderMeshEnqueue" struct="VkPhysicalDeviceShaderEnqueueFeaturesAMDX" />
             </require>
         </extension>
-        <extension name="VK_EXT_descriptor_heap" number="136" type="device" author="EXT" depends="((VK_KHR_extended_flags,VK_KHR_maintenance5)+(VK_KHR_buffer_device_address,VK_VERSION_1_2),VK_VERSION_1_4)" contact="Tobias Hector @tobski" supported="vulkan" ratified="vulkan">
+        <extension name="VK_EXT_descriptor_heap" number="136" type="device" author="EXT" depends="((VK_KHR_extended_flags,VK_KHR_maintenance5)+(VK_KHR_buffer_device_address,VK_VERSION_1_2)),VK_VERSION_1_4" contact="Tobias Hector @tobski" supported="vulkan" ratified="vulkan">
             <require>
                 <enum value="1" name="VK_EXT_DESCRIPTOR_HEAP_SPEC_VERSION" />
                 <enum value="&quot;VK_EXT_descriptor_heap&quot;" name="VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME" />

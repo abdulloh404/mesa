@@ -61,6 +61,84 @@ class VkVersion:
         return not self.__gt__(other)
 
 @dataclass
+class Feature:
+    name: str
+    struct: str
+
+@dataclass
+class VkComponentVersion:
+    component: str | None
+    version: VkVersion
+
+@dataclass
+class ExtensionDepExpr:
+    op: str | None
+    args: list[VkComponentVersion | ExtensionDepExpr | str]
+
+    def c_op(self):
+        if self.op == ',':
+            return ' || '
+        elif self.op == '+':
+            return ' && '
+        else:
+            assert False, "Invalid extension dependency op"
+
+EXT_DEP_TOKEN_RE = re.compile(r'(?P<token>\w+|,|\+|\(|\))')
+def deps_str_to_tokens(s: str):
+    while s:
+        m = EXT_DEP_TOKEN_RE.prefixmatch(s);
+        assert m is not None, f'Failed to tokenize {s}'
+        s = s[m.end():]
+        yield m['token']
+
+EXT_COMPONENT_VERSION_RE = re.compile(
+    r'VK_((?P<comp>[A-Z]*)_)?VERSION_(?P<major>\d+)_(?P<minor>\d+)'
+)
+assert EXT_COMPONENT_VERSION_RE.match('VK_VERSION_1_0')
+assert EXT_COMPONENT_VERSION_RE.match('VK_BASE_VERSION_1_0')
+
+def parse_ext_dep_tokens(token_iter):
+    expr_op = None
+    children = []
+    while True:
+        try:
+            t = next(token_iter)
+        except StopIteration:
+            break
+
+        if t == '(':
+            children.append(parse_ext_dep_tokens(token_iter))
+        elif t == ')':
+            break
+        elif t == ',' or t == '+':
+            if expr_op:
+                assert expr_op == t
+            else:
+                expr_op = t
+        else:
+            vk_ver = EXT_COMPONENT_VERSION_RE.match(t)
+            if vk_ver:
+                major = vk_ver['major']
+                minor = vk_ver['minor']
+                comp = vk_ver['comp']
+                children.append(VkComponentVersion(
+                    component=vk_ver['comp'],
+                    version=VkVersion(f'{major}.{minor}')
+                ))
+            else:
+                children.append(t)
+
+    if len(children) == 0:
+        return None
+    elif len(children) == 1:
+        return children[0]
+    else:
+        return ExtensionDepExpr(op=expr_op, args=children)
+
+def parse_ext_deps(deps: str):
+    return parse_ext_dep_tokens(deps_str_to_tokens(deps))
+
+@dataclass
 class Extension:
     """Class representing a Vulkan extension."""
     name: str
@@ -70,6 +148,8 @@ class Extension:
     platform: str | None = None
     provisional: bool = False
     supported: list[str] = field(default_factory=list)
+    deps: VkComponentVersion | ExtensionDepExpr | str | None = None
+    req_features: list[str] | None = None
 
     def from_xml(ext_elem):
         name = ext_elem.attrib['name']
@@ -91,6 +171,11 @@ class Extension:
                     version = int(enum_elem.attrib['value'])
         assert version is not None
 
+        if 'depends' in ext_elem.attrib:
+            deps = parse_ext_deps(ext_elem.attrib['depends'])
+        else:
+            deps = None
+
         ext = Extension(
             name=name,
             number=number,
@@ -98,7 +183,8 @@ class Extension:
             type=ext_elem.attrib['type'],
             platform=ext_elem.attrib.get('platform', None),
             provisional=ext_elem.attrib.get('provisional', False),
-            supported=supported
+            supported=supported,
+            deps=deps
         )
 
         return ext
@@ -135,7 +221,7 @@ def get_all_exts_from_xml(xml, beta, api='vulkan'):
 
     xml = et.parse(xml)
 
-    extensions = []
+    extensions = {}
     for ext_elem in xml.findall('.extensions/extension'):
         ext = Extension.from_xml(ext_elem)
         if api not in ext.supported:
@@ -144,9 +230,24 @@ def get_all_exts_from_xml(xml, beta, api='vulkan'):
         if not beta and ext.provisional:
             continue
 
-        extensions.append(ext)
+        assert ext.name not in extensions
+        extensions[ext.name] = ext
 
-    return sorted(extensions, key=lambda ext : extension_order(ext.name))
+    for ext_elem in xml.findall('.extensions/extension'):
+        name = ext_elem.attrib['name']
+        if name not in extensions:
+            continue
+
+        ext = extensions[name]
+        ext.req_features = []
+        for feature in ext_elem.findall('./require/feature'):
+            for name in feature.attrib['name'].split(','):
+                ext.req_features.append(Feature(
+                    name=name,
+                    struct=feature.attrib['struct']
+                ))
+
+    return sorted(extensions.values(), key=lambda ext : extension_order(ext.name))
 
 @dataclass
 class Requirements:
