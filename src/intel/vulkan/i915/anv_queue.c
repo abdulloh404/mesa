@@ -69,7 +69,18 @@ anv_i915_create_engine(struct anv_device *device,
           physical->info.supports_low_latency_hint)
 	      flags |= INTEL_GEM_CREATE_CONTEXT_EXT_LOW_LATENCY_FLAG;
 
-      if (!intel_gem_create_context_engines(device->fd, flags,
+      /* Let the kernel balance the submissions over all of them. */
+      bool created = false;
+      if (queue_family->engine_class == INTEL_ENGINE_CLASS_VIDEO) {
+         created = intel_gem_create_context_engines(
+            device->fd, flags | INTEL_GEM_CREATE_CONTEXT_EXT_LOAD_BALANCE_FLAG,
+            physical->engine_info, 1, &engine,
+            device->vm_id, (uint32_t *)&queue->context_id);
+      }
+
+      /* Bind the queue to a single engine if the kernel can't balance it. */
+      if (!created &&
+          !intel_gem_create_context_engines(device->fd, flags,
                                             physical->engine_info,
                                             1, &engine,
                                             device->vm_id,
