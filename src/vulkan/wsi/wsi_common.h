@@ -211,6 +211,12 @@ struct wsi_device {
     */
    struct vk_queue *(*get_blit_queue)(VkDevice device);
 
+   /*
+    * A driver can implement this callback to override the image usage reported
+    * as supported in surface capabilities.
+    */
+   VkImageUsageFlags (*get_image_usage)(VkPhysicalDevice pdevice);
+
 #define WSI_CB(cb) PFN_vk##cb cb
    WSI_CB(AllocateMemory);
    WSI_CB(AllocateCommandBuffers);
