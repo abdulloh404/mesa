@@ -1758,10 +1758,22 @@ anv_cmd_buffer_bind_shaders(struct vk_command_buffer *vk_cmd_buffer,
          gfx_shaders[stages[i]] = shaders[i];
    }
 
-   if (cs_shader != cmd_buffer->state.compute.shader)
+   if (cs_shader != cmd_buffer->state.compute.shader) {
+      if (ANV_DEBUG(SHADER_SET_CHANGE_STALL) && cs_shader != NULL) {
+         anv_add_pending_pipe_bits(
+            cmd_buffer, 0, 0, ANV_PIPE_CS_STALL_BIT,
+            "shader-set-change-stall: compute shader change");
+      }
       bind_compute_shader(cmd_buffer, cs_shader);
-   if (memcmp(gfx_shaders, cmd_buffer->state.gfx.shaders, sizeof(gfx_shaders)))
+   }
+   if (memcmp(gfx_shaders, cmd_buffer->state.gfx.shaders, sizeof(gfx_shaders))) {
+      if (ANV_DEBUG(SHADER_SET_CHANGE_STALL)) {
+         anv_add_pending_pipe_bits(
+            cmd_buffer, 0, 0, ANV_PIPE_CS_STALL_BIT,
+            "shader-set-change-stall: graphics shader set change");
+      }
       bind_graphics_shaders(cmd_buffer, gfx_shaders);
+   }
 }
 
 struct anv_companion_prev_cmd_buffer_helper

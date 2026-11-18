@@ -375,6 +375,12 @@ blorp_exec_on_render(struct blorp_batch *batch,
    /* Wa_14015814527 */
    genX(apply_task_urb_workaround)(cmd_buffer);
 
+   const bool blorp_runs_shader = params->wm_prog_kernel || params->vs_prog_kernel;
+   if (ANV_DEBUG(SHADER_SET_CHANGE_STALL) && blorp_runs_shader) {
+      anv_add_pending_pipe_bits(cmd_buffer, 0, 0, ANV_PIPE_CS_STALL_BIT,
+                                "shader-set-change-stall: blorp on render");
+   }
+
    /* Apply any outstanding flushes in case pipeline select haven't. */
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
@@ -459,6 +465,11 @@ blorp_exec_on_render(struct blorp_batch *batch,
    if (blorp_uses_bti_rt_writes(batch, params))
       cmd_buffer->state.descriptors_pointers_dirty |= VK_SHADER_STAGE_ALL_GRAPHICS;
    cmd_buffer->state.push_constants_dirty |= VK_SHADER_STAGE_ALL_GRAPHICS;
+
+   if (ANV_DEBUG(SHADER_SET_CHANGE_STALL) && blorp_runs_shader) {
+      anv_add_pending_pipe_bits(cmd_buffer, 0, 0, ANV_PIPE_CS_STALL_BIT,
+                                "shader-set-change-stall: blorp on render end");
+   }
 }
 
 static void
@@ -471,6 +482,11 @@ blorp_exec_on_compute(struct blorp_batch *batch,
    assert(cmd_buffer->queue_family->queueFlags & VK_QUEUE_COMPUTE_BIT);
 
    genX(flush_pipeline_select_gpgpu)(cmd_buffer, false);
+
+   if (ANV_DEBUG(SHADER_SET_CHANGE_STALL)) {
+      anv_add_pending_pipe_bits(cmd_buffer, 0, 0, ANV_PIPE_CS_STALL_BIT,
+                                "shader-set-change-stall: blorp on compute");
+   }
 
    /* Apply any outstanding flushes in case pipeline select haven't. */
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
@@ -485,6 +501,11 @@ blorp_exec_on_compute(struct blorp_batch *batch,
    cmd_buffer->state.compute.pipeline_dirty = true;
 
    genX(cmd_buffer_post_dispatch_wa)(cmd_buffer);
+
+   if (ANV_DEBUG(SHADER_SET_CHANGE_STALL)) {
+      anv_add_pending_pipe_bits(cmd_buffer, 0, 0, ANV_PIPE_CS_STALL_BIT,
+                                "shader-set-change-stall: blorp on compute end");
+   }
 }
 
 static void

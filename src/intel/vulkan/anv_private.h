@@ -1893,6 +1893,7 @@ enum anv_debug {
    ANV_DEBUG_EXPERIMENTAL               = BITFIELD_BIT(11),
    ANV_DEBUG_DGC_DUMP                   = BITFIELD_BIT(12),
    ANV_DEBUG_SKIP_DISK_CACHE            = BITFIELD_BIT(13),
+   ANV_DEBUG_SHADER_SET_CHANGE_STALL    = BITFIELD_BIT(14),
 };
 
 extern enum anv_debug anv_debug;
