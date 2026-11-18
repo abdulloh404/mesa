@@ -19,6 +19,7 @@
 #include "util/lut.h"
 #include "util/macros.h"
 #include "util/ralloc.h"
+#include "util/simple_mtx.h"
 #include "util/u_math.h"
 #include "intel_device_info_gen.h"
 #include "jay.h"
@@ -4986,14 +4987,27 @@ jay_compile_simd(const struct intel_device_info *devinfo,
       INTEL_DEBUG(intel_debug_flag_for_shader_stage(nir->info.stage)) &&
       (!nir->info.internal || NIR_DEBUG(PRINT_INTERNAL));
 
+   char *debug_print_buffer;
+   size_t debug_print_buffer_size;
+
+   FILE *debug_print_stream = NULL;
+
+   /* Buffer up debug print output in-memory so we get clean output
+    * in apps that compile shaders from multiple threads.
+    */
+   if (debug) {
+      debug_print_buffer = malloc(1024);
+      debug_print_buffer_size = 1024;
+      debug_print_stream = open_memstream(&debug_print_buffer, &debug_print_buffer_size);
+   }
+
    bool track_helpers = false;
    jay_process_nir_for_simd(devinfo, params, simd_width, &track_helpers);
 
    if (debug) {
       /* We can't use nir_print_shader since it reindexes SSA defs. */
-      fprintf(stderr, "NIR right before from_nir:\n\n");
-      nir_print_shader_annotated(nir, stderr, NULL);
-      fflush(stderr);
+      fprintf(debug_print_stream, "NIR right before from_nir:\n\n");
+      nir_print_shader_annotated(nir, debug_print_stream, NULL);
    }
 
    jay_shader *s = jay_new_shader(NULL, nir->info.stage);
@@ -5040,8 +5054,8 @@ jay_compile_simd(const struct intel_device_info *devinfo,
    }
 
    if (debug) {
-      fprintf(stderr, "Jay SIMD%u shader:\n\n", simd_width);
-      jay_print(stderr, s);
+      fprintf(debug_print_stream, "Jay SIMD%u shader:\n\n", simd_width);
+      jay_print(debug_print_stream, s);
    }
 
    if (!(jay_debug & JAY_DBG_NOOPT)) {
@@ -5075,7 +5089,7 @@ jay_compile_simd(const struct intel_device_info *devinfo,
     */
    if (bail_if_inefficient && s->num_regs[MEM] > 0) {
       if (debug) {
-         fprintf(stderr,
+         fprintf(debug_print_stream,
                  "Jay SIMD%u shader skipped due to num_regs[MEM] = %u > 0.\n",
                  simd_width, s->num_regs[MEM]);
       }
@@ -5086,8 +5100,8 @@ jay_compile_simd(const struct intel_device_info *devinfo,
    JAY_PASS(s, jay_schedule);
 
    if (debug) {
-      fprintf(stderr, "Jay shader:\n\n");
-      jay_print(stderr, s);
+      fprintf(debug_print_stream, "Jay shader:\n\n");
+      jay_print(debug_print_stream, s);
    }
 
    JAY_PASS(s, jay_register_allocate);
@@ -5159,9 +5173,9 @@ jay_compile_simd(const struct intel_device_info *devinfo,
    }
 
    if (debug) {
-      fprintf(stderr, "Jay shader (post-RA):\n\n");
-      jay_print(stderr, s);
-      jay_print_partition(stderr, s);
+      fprintf(debug_print_stream, "Jay shader (post-RA):\n\n");
+      jay_print(debug_print_stream, s);
+      jay_print_partition(debug_print_stream, s);
    }
 
    if (INTEL_DEBUG(DEBUG_SHADER_HASH)) {
@@ -5172,7 +5186,7 @@ jay_compile_simd(const struct intel_device_info *devinfo,
    }
 
    struct jay_shader_bin *bin =
-      jay_to_binary(s, nir->constant_data, nir->constant_data_size, debug);
+      jay_to_binary(s, nir->constant_data, nir->constant_data_size, debug_print_stream);
    assert(bin->kernel);
    ralloc_steal(params->mem_ctx, bin);
 
@@ -5190,7 +5204,7 @@ jay_compile_simd(const struct intel_device_info *devinfo,
       const char *shader_name =
          ralloc_asprintf(s, "%s SIMD%u", _mesa_shader_stage_to_abbrev(s->stage),
                          s->dispatch_width);
-      genisa_stats_fprintf(stderr, shader_name, stats);
+      genisa_stats_fprintf(debug_print_stream, shader_name, stats);
    }
 
    if (s->stage == MESA_SHADER_FRAGMENT) {
@@ -5226,6 +5240,13 @@ jay_compile_simd(const struct intel_device_info *devinfo,
    prog_data->base.total_scratch =
       MAX2(prog_data->base.total_scratch, stats->scratch_memory_size);
 
+   if (debug) {
+      fflush(debug_print_stream);
+      simple_mtx_lock(&intel_print_lock);
+      fprintf(stderr, "%s", debug_print_buffer);
+      simple_mtx_unlock(&intel_print_lock);
+      fclose(debug_print_stream);
+   }
    ralloc_free(s);
    return bin;
 }

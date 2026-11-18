@@ -30,6 +30,7 @@
 #include "compiler/shader_enums.h"
 #include "util/bitset.h"
 #include "util/macros.h"
+#include "util/simple_mtx.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -40,6 +41,8 @@ extern "C" {
  * Basic INTEL_DEBUG environment variable handling.  This file defines the
  * list of debugging flags, as well as some macros for handling them.
  */
+
+extern simple_mtx_t intel_print_lock;
 
 enum intel_debug_flag {
    DEBUG_TEXTURE = 0,
