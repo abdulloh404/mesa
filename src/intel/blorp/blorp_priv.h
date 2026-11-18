@@ -397,10 +397,10 @@ void blorp_params_init(struct blorp_params *params, struct blorp_context *blorp)
 #pragma pack(push, 1)
 struct blorp_base_key
 {
-   char name[8];
+   char name[7];
+   bool efficient_64bit;
    enum blorp_shader_type shader_type;
    enum blorp_shader_pipeline shader_pipeline;
-   bool efficient_64bit;
 };
 #pragma pack(pop)
 
