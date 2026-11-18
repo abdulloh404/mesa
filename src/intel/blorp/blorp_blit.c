@@ -100,13 +100,6 @@ struct blorp_blit_prog_key
    /** True if we need to perform UINT -> SINT clamping. */
    bool uint32_to_sint;
 
-   /* True if the destination is an RGB format.  If true, the surface state
-    * for the render target must be configured as red with three times the
-    * normal width.  We need to do this because you cannot render to
-    * non-power-of-two formats.
-    */
-   bool dst_rgb;
-
    /* True if the rectangle being sent through the rendering pipeline might be
     * larger than the destination rectangle, so the WM program should kill any
     * pixels that are outside the destination rectangle.
@@ -1500,7 +1493,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    }
 
    nir_def *comp = NULL;
-   if (key->dst_rgb) {
+   if (key->dst.fmt_bpb % 3 == 0) {
       /* The destination image is bound as a red texture three times as wide
        * as the actual image.  Our shader is effectively running one color
        * component at a time.  We need to save off the component and adjust
@@ -1683,7 +1676,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       color = nir_imax(&b, color, nir_imm_int(&b, 0));
    }
 
-   if (key->dst_rgb) {
+   if (key->dst.fmt_bpb % 3 == 0) {
       /* The destination image is bound as a red texture three times as wide
        * as the actual image.  Our shader is effectively running one color
        * component at a time.  We need to pick off the appropriate component
@@ -2267,6 +2260,24 @@ try_blorp_blit(struct blorp_batch *batch,
       }
    }
 
+   if (isl_format_get_layout(params->dst.view.format)->bpb % 3 == 0) {
+      /* We can't render to  RGB formats natively because they aren't a
+       * power-of-two size.  Instead, we fake them by using a red format
+       * with the same channel type and size and emitting shader code to
+       * only write one channel at a time.
+       */
+      params->x0 *= 3;
+      params->x1 *= 3;
+
+      /* If it happens to be sRGB, we need to force a conversion */
+      if (params->dst.view.format == ISL_FORMAT_R8G8B8_UNORM_SRGB)
+         key->dst_format = ISL_FORMAT_R8G8B8_UNORM_SRGB;
+
+      surf_fake_rgb_with_red(batch->blorp->isl_dev, &params->dst);
+
+      key->need_dst_offset = true;
+   }
+
    if (devinfo->ver > 6 &&
        !isl_surf_usage_is_depth_or_stencil(key->dst_usage) &&
        params->dst.surf.msaa_layout == ISL_MSAA_LAYOUT_INTERLEAVED) {
@@ -2412,24 +2423,7 @@ try_blorp_blit(struct blorp_batch *batch,
                          params->src.view.base_level);
    }
 
-   if (isl_format_get_layout(params->dst.view.format)->bpb % 3 == 0) {
-      /* We can't render to  RGB formats natively because they aren't a
-       * power-of-two size.  Instead, we fake them by using a red format
-       * with the same channel type and size and emitting shader code to
-       * only write one channel at a time.
-       */
-      params->x0 *= 3;
-      params->x1 *= 3;
-
-      /* If it happens to be sRGB, we need to force a conversion */
-      if (params->dst.view.format == ISL_FORMAT_R8G8B8_UNORM_SRGB)
-         key->dst_format = ISL_FORMAT_R8G8B8_UNORM_SRGB;
-
-      surf_fake_rgb_with_red(batch->blorp->isl_dev, &params->dst);
-
-      key->dst_rgb = true;
-      key->need_dst_offset = true;
-   } else if (isl_format_is_rgbx(params->dst.view.format)) {
+   if (isl_format_is_rgbx(params->dst.view.format)) {
       /* We can handle RGBX formats easily enough by treating them as RGBA */
       params->dst.view.format =
          isl_format_rgbx_to_rgba(params->dst.view.format);
