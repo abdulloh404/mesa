@@ -987,20 +987,17 @@ v3d_resource_from_memobj(struct pipe_screen *pscreen,
         /* We shouldn't get a scanout buffer here. */
         assert(!(tmpl->bind & PIPE_BIND_SCANOUT));
 
-        /* V3D lays out multisample surfaces in UIF, which we can't infer
-         * from a raw memory object.
-         */
-        if (prsc->nr_samples > 1) {
-                mesa_loge("Attempt to import a multisample memory object");
-                goto fail;
-        }
-
-        /* Imported memory carries no tiling metadata; assume the same
-         * layout we would produce ourselves: UIF, unless a linear
-         * layout is explicitly requested. This matches the OPTIMAL
-         * tiling that v3dv produces by default, as both drivers share
-         * the same layout code. Buffers and 1D/1D_ARRAY textures are
-         * always raster-order, as in resource_create().
+        /* Imported memory carries no tiling metadata; assume the layout
+         * v3d_setup_slices() computes for a tiled resource, unless a
+         * linear layout is explicitly requested. That is UIF for large
+         * levels and UBLINEAR or LT for small ones, and it matches the
+         * OPTIMAL tiling that v3dv produces, as both drivers share the
+         * same layout code. Such a resource must not be converted
+         * later (see v3d_flush_resource()). Buffers and 1D/1D_ARRAY textures
+         * are always raster-order, as in resource_create(). Multisample
+         * resources are always laid out as single-level UIF with
+         * uif_top, which v3d_setup_slices() applies by itself and which
+         * matches what v3dv does for MSAA images.
          */
         rsc->tiled = !(tmpl->bind & PIPE_BIND_LINEAR) &&
                      tmpl->target != PIPE_BUFFER &&
@@ -1012,6 +1009,9 @@ v3d_resource_from_memobj(struct pipe_screen *pscreen,
 
         rsc->internal_format = prsc->format;
 
+        /* v3dv sets uif_top only for MSAA images, and v3d_setup_slices()
+         * already does the same for multisample resources, so pass false.
+         */
         v3d_setup_slices(screen, rsc, 0, false);
         v3d_debug_resource_layout(rsc, "memobj import");
 
