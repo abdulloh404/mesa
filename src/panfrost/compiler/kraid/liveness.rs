@@ -13,6 +13,8 @@ use std::cmp::Ord;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LiveBytes {
     pub reg: u32,
+    // Peak pressure with rematerializable registers removed
+    pub reg_no_remat: u32,
     pub mem: u32,
 }
 
@@ -22,6 +24,7 @@ impl std::ops::Add<LiveBytes> for LiveBytes {
     fn add(self, other: LiveBytes) -> LiveBytes {
         LiveBytes {
             reg: self.reg + other.reg,
+            reg_no_remat: self.reg_no_remat + other.reg_no_remat,
             mem: self.mem + other.mem,
         }
     }
@@ -35,6 +38,7 @@ impl LiveBytes {
     pub fn max(self, other: LiveBytes) -> LiveBytes {
         LiveBytes {
             reg: self.reg.max(other.reg),
+            reg_no_remat: self.reg_no_remat.max(other.reg_no_remat),
             mem: self.mem.max(other.mem),
         }
     }
@@ -400,15 +404,31 @@ impl Liveness {
             max_live: Default::default(),
         };
 
+        let mut is_const = BitSet::new();
+        is_const.reserve(f.ssa_alloc.count() as usize);
+
         for b in f.blocks.iter() {
             let mut bl = BlockLiveness::new();
 
             for (ip, instr) in b.instrs.iter().enumerate() {
+                let can_remat = match &instr.op {
+                    Op::Copy(op) => matches!(
+                        op.src.src_ref,
+                        SrcRef::Zero
+                            | SrcRef::Imm32(_)
+                            | SrcRef::Imm64(_)
+                            | SrcRef::FAU(_)
+                    ),
+                    _ => false,
+                };
                 for ssa in instr.iter_ssa_uses() {
                     bl.add_use(*ssa, ip);
                 }
                 for ssa in instr.iter_ssa_defs() {
                     bl.add_def(*ssa);
+                    if can_remat {
+                        is_const.insert(ssa.idx());
+                    }
                 }
             }
 
@@ -436,18 +456,15 @@ impl Liveness {
         }
         .solve();
 
-        for ((bl, b_live_in), b_live_out) in l
-            .blocks
-            .iter_mut()
-            .zip(live_in.into_iter())
-            .zip(live_out.into_iter())
+        for ((bl, b_live_in), b_live_out) in
+            l.blocks.iter_mut().zip(live_in).zip(live_out)
         {
             bl.live_in = b_live_in;
             bl.live_out = b_live_out;
         }
 
         // Now that we have live sets, compute the max live per-block and
-        // for the whold shader.
+        // for the whole shader.
         let mut block_live_out: Vec<LiveSet> = Vec::new();
         for (bi, bb) in f.blocks.iter().enumerate() {
             let bl = &mut l.blocks[bi];
@@ -464,10 +481,43 @@ impl Liveness {
                     .collect();
             }
 
+            let mut live_const: u32 = live
+                .iter()
+                .filter(|ssa| is_const.contains(ssa.idx()))
+                .map(|x| u32::from(x.bytes()))
+                .sum();
+            let mut const_read = Vec::new();
             for (ip, instr) in bb.instrs.iter().enumerate() {
+                debug_assert!(const_read.is_empty());
+                let mut const_read_bytes = 0u32;
+                for ssa in instr.iter_ssa_uses() {
+                    if is_const.contains(ssa.idx()) && !const_read.contains(ssa)
+                    {
+                        const_read.push(*ssa);
+                        const_read_bytes += u32::from(ssa.bytes());
+                    }
+                }
+
                 let live_at_instr =
                     live.insert_instr_top_down(model, ip, instr, bl);
                 bl.max_live = bl.max_live.max(live_at_instr);
+                debug_assert!(const_read_bytes <= live_const);
+                let evictable = live_const - const_read_bytes;
+                debug_assert!(live_at_instr.reg >= evictable);
+                let instr_no_remat = live_at_instr.reg - evictable;
+                bl.max_live.reg_no_remat =
+                    bl.max_live.reg_no_remat.max(instr_no_remat);
+
+                for ssa in const_read.drain(..) {
+                    if !live.contains(&ssa) {
+                        live_const -= u32::from(ssa.bytes());
+                    }
+                }
+                for ssa in instr.iter_ssa_defs() {
+                    if live.contains(ssa) && is_const.contains(ssa.idx()) {
+                        live_const += u32::from(ssa.bytes());
+                    }
+                }
             }
             l.max_live = l.max_live.max(bl.max_live);
 

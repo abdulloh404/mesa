@@ -2701,11 +2701,28 @@ impl Shader<'_> {
         let mut live = Liveness::for_function(self.entrypoint(), model);
         let max_live = live.max_live_bytes();
         assert_eq!(max_live.mem, 0);
-        if max_live.reg > u32::from(reg_limit) {
-            // If we spill, we have to reduce registers by 2 to make room for
-            // parallel copying memory
-            reg_limit -= 8;
 
+        // TODO: this does not account for v15 threshold changes!
+        assert!(model.arch() < 15);
+        let next_threshold = 32 * 4;
+
+        let mut const_only = false;
+        if max_live.reg > u32::from(reg_limit) {
+            if live.max_live_bytes().reg_no_remat <= u32::from(reg_limit) {
+                const_only = true;
+            } else {
+                // If we spill, we have to reduce registers by 2 to make room
+                // for parallel copying memory
+                reg_limit -= 8;
+            }
+        } else if max_live.reg > next_threshold
+            && live.max_live_bytes().reg_no_remat <= next_threshold
+        {
+            reg_limit = next_threshold as u16;
+            const_only = true;
+        }
+
+        if max_live.reg > u32::from(reg_limit) {
             self.entrypoint_mut()
                 .spill_values(model, live, reg_limit.into());
             if DEBUG.contains(DebugFlags::PRINT) {
@@ -2716,7 +2733,10 @@ impl Shader<'_> {
             pass!(self.repair_ssa());
             pass!(self.opt_dce());
 
-            live = Liveness::for_function(self.entrypoint(), model)
+            live = Liveness::for_function(self.entrypoint(), model);
+            if const_only {
+                debug_assert_eq!(live.max_live_bytes().mem, 0);
+            }
         }
 
         let max_live = live.max_live_bytes();

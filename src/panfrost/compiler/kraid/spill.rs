@@ -589,7 +589,7 @@ fn spill(f: &mut Function, model: &dyn Model, live: Liveness, limit: u32) {
             };
 
             loop_max_pressure[lh_idx] = loop_max_pressure[lh_idx]
-                .max(live.block(b_idx).max_live_bytes().reg);
+                .max(live.block(b_idx).max_live_bytes().reg_no_remat);
 
             let uses = &mut loop_uses[lh_idx];
             for instr in &blocks[b_idx].instrs {
@@ -688,27 +688,41 @@ fn spill(f: &mut Function, model: &dyn Model, live: Liveness, limit: u32) {
                         .s(..);
             }
 
+            // Min of this will be picked first
+            #[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+            struct CandidatePriority {
+                can_remat: bool,
+                used_in_loop: Reverse<bool>,
+                next_use: usize,
+            }
+
             let mut candidates = Vec::new();
             for idx in entry_values.iter() {
                 let used = lu.contains(idx);
-                let nu = next_use_map[idx].0;
                 let in_reg = in_reg.contains(idx);
                 if !used && !in_reg {
                     // Loop doesn't use this and it's not even in a register,
                     // never fill it
                     continue;
                 }
+                let ssa = f.ssa_alloc.lookup_by_idx(idx);
 
-                candidates.push((!used, nu, idx));
+                let prior = CandidatePriority {
+                    can_remat: spill.is_const(&ssa),
+                    used_in_loop: Reverse(used),
+                    next_use: next_use_map[idx].0,
+                };
+
+                candidates.push((prior, idx));
             }
             // Min is last
             candidates.sort_by_key(|x| Reverse(*x));
 
             let mut full = false;
             let mut live = LiveSet::new();
-            while candidates.last().is_some_and(|x| !x.0) {
+            while candidates.last().is_some_and(|x| x.0.used_in_loop.0) {
                 let nu = candidates.pop().unwrap();
-                let ssa = f.ssa_alloc.lookup_by_idx(nu.2);
+                let ssa = f.ssa_alloc.lookup_by_idx(nu.1);
                 if live.bytes().reg + u32::from(ssa.bytes()) > limit {
                     full = true;
                     break;
@@ -724,7 +738,7 @@ fn spill(f: &mut Function, model: &dyn Model, live: Liveness, limit: u32) {
                 let mut live_in_bytes = live.bytes().reg;
                 for idx in entry_values.iter() {
                     let ssa = f.ssa_alloc.lookup_by_idx(idx);
-                    if live.contains(&ssa) {
+                    if live.contains(&ssa) || spill.is_const(&ssa) {
                         continue;
                     }
 
@@ -736,7 +750,7 @@ fn spill(f: &mut Function, model: &dyn Model, live: Liveness, limit: u32) {
                 let loop_pressure = loop_max_pressure[b_idx] - live_in_bytes;
                 let entry_limit = limit.saturating_sub(loop_pressure);
                 while let Some(nu) = candidates.pop() {
-                    let ssa = f.ssa_alloc.lookup_by_idx(nu.2);
+                    let ssa = f.ssa_alloc.lookup_by_idx(nu.1);
                     let ssa_bytes = u32::from(ssa.bytes());
                     if live.bytes().reg + ssa_bytes > entry_limit {
                         break;
@@ -783,6 +797,13 @@ fn spill(f: &mut Function, model: &dyn Model, live: Liveness, limit: u32) {
             live_min &= entry_values.s(..);
             live_max &= entry_values.s(..);
 
+            // Remove rematerializable values from the min set, they're still in
+            // live_max but we should prioritize real SSAs
+            live_min.retain(|idx| {
+                let ssa = f.ssa_alloc.lookup_by_idx(idx);
+                !spill.is_const(&ssa)
+            });
+
             // Now get an initial W
             let mut live = live_out[preds[0]].clone();
             let extra = BitSet::from(live.as_bit_set().s(..) - live_min.s(..));
@@ -795,18 +816,31 @@ fn spill(f: &mut Function, model: &dyn Model, live: Liveness, limit: u32) {
             // registers (from every predecessors).  Add back everything we can
             // afford from the "missing" set (live_max - live_min).  Items used
             // first take precedence
-            let mut heap = BinaryHeap::new();
+            let mut candidates = Vec::new();
+
+            // Min of this will be picked first
+            #[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+            struct CandidatePriority {
+                can_remat: bool,
+                needs_fill: bool,
+                next_use: usize,
+            }
 
             let mut missing = live_max;
             missing -= live_min.s(..);
             for idx in missing.iter() {
-                let next_use = next_use_map[idx].0;
-                let needs_fill = !live_phi.contains(idx);
-                heap.push(Reverse((needs_fill, next_use, idx)));
+                let ssa = f.ssa_alloc.lookup_by_idx(idx);
+                let prior = CandidatePriority {
+                    can_remat: spill.is_const(&ssa),
+                    needs_fill: !live_phi.contains(idx),
+                    next_use: next_use_map[idx].0,
+                };
+                candidates.push((prior, idx));
             }
+            candidates.sort_by_key(|x| Reverse(*x));
 
-            while let Some(Reverse(nu)) = heap.pop() {
-                let ssa = f.ssa_alloc.lookup_by_idx(nu.2);
+            while let Some((_prior, idx)) = candidates.pop() {
+                let ssa = f.ssa_alloc.lookup_by_idx(idx);
                 if live.bytes().reg + u32::from(ssa.bytes()) > limit {
                     break;
                 }
