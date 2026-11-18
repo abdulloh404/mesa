@@ -1021,10 +1021,16 @@ v3d_resource_from_memobj(struct pipe_screen *pscreen,
         v3d_debug_resource_layout(rsc, "memobj import");
 
         if (offset != 0) {
-                if (rsc->tiled) {
-                        mesa_loge("Attempt to import unsupported "
-                                  "memobj offset %llu",
-                                  (unsigned long long)offset);
+                /* v3dv aligns tiled images to 4096 bytes and linear images
+                 * to 64 bytes, so an import can only work if the offset
+                 * has the same alignment.
+                 */
+                uint32_t offset_align = rsc->tiled ? 4096 : 64;
+
+                if (offset % offset_align) {
+                        mesa_loge("Attempt to import memobj with offset %llu "
+                                  "not aligned to %u bytes",
+                                  (unsigned long long)offset, offset_align);
                         goto fail;
                 }
 
