@@ -749,9 +749,14 @@ v3d_setup_slices(struct v3d_screen *screen, struct v3d_resource *rsc,
          * to UIF blocks, if they were preceded by non-UIF-block-aligned LT
          * slices.
          *
-         * We additionally align to 4k, which improves UIF XOR performance.
+         * We additionally align tiled resources to 4k, which improves UIF
+         * XOR performance.  Linear resources are only aligned to 64 bytes,
+         * which is the Texture Base Address alignment requirement, and
+         * matches the layouts computed by v3dv so that memory objects can
+         * be shared between the two drivers.
          */
-        uint32_t page_align_offset = (align(rsc->slices[0].offset, 4096) -
+        uint32_t page_align = rsc->tiled ? 4096 : 64;
+        uint32_t page_align_offset = (align(rsc->slices[0].offset, page_align) -
                                       rsc->slices[0].offset);
         if (page_align_offset) {
                 rsc->size += page_align_offset;
