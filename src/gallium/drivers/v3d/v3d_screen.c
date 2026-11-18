@@ -281,6 +281,7 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         caps->conditional_render_inverted = true;
         caps->cube_map_array = true;
         caps->texture_barrier = true;
+        caps->memobj = true;
         caps->polygon_offset_clamp = true;
         caps->texture_query_lod = true;
         caps->texture_shadow_lod = true;
@@ -389,6 +390,7 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         caps->image_store_formatted = false;
 
         caps->native_fence_fd = true;
+        caps->fence_signal = true;
 
         caps->clip_planes = 0;
         caps->depth_clip_disable = screen->devinfo.ver >= 71;
