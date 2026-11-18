@@ -25,6 +25,11 @@ struct kk_query_report {
    uint64_t value;
 };
 
+/* Timestamp resolves are merged on the assumption that reports are one
+ * uint64_t each, back to back. */
+static_assert(sizeof(struct kk_query_report) == sizeof(uint64_t),
+              "query reports must be 64-bit");
+
 uint16_t *
 kk_pool_index_ptr(const struct kk_query_pool *pool)
 {
@@ -296,8 +301,10 @@ kk_CmdResetQueryPool(VkCommandBuffer commandBuffer, VkQueryPool queryPool,
    /* A prior timestamp write may have a resolve still pending. Land it before
     * the reset zeroes the pool BO, otherwise the deferred resolve would clobber
     * the reset and leave the query spuriously available. */
-   if (util_dynarray_num_elements(&cmd->ts_resolves, struct kk_ts_resolve) > 0)
+   if (util_dynarray_num_elements(&cmd->ts_resolves, struct kk_ts_resolve)) {
       cs_end(cmd);
+      kk_cmd_flush_ts_resolves(cmd);
+   }
 
    emit_zero_queries(cmd, pool, firstQuery, queryCount, false);
 }
@@ -585,8 +592,10 @@ kk_CmdCopyQueryPoolResultsToMemoryKHR(
    /* Timestamp results are resolved into the pool BO on a deferred command
     * buffer; make sure any pending resolve lands before this copy reads it.
     * This also gives VK_QUERY_RESULT_WAIT_BIT its meaning for timestamps. */
-   if (util_dynarray_num_elements(&cmd->ts_resolves, struct kk_ts_resolve) > 0)
+   if (util_dynarray_num_elements(&cmd->ts_resolves, struct kk_ts_resolve)) {
       cs_end(cmd);
+      kk_cmd_flush_ts_resolves(cmd);
+   }
 
    mtl_compute_encoder *encoder = cs_get_compute(cmd);
    /* The resolveCounterHeap runs on the blit stage and it needs to be available

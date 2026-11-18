@@ -221,7 +221,8 @@ struct kk_uploader {
 };
 
 /* A pending resolve of one timestamp counter-heap entry into a query pool BO.
- * Recorded by vkCmdWriteTimestamp2 and flushed on the GPU timeline at cs_end. */
+ * Recorded by vkCmdWriteTimestamp2 and flushed, merged, when the command buffer
+ * ends or before a query reset or copy. */
 struct kk_ts_resolve {
    mtl_counter_heap *heap;
    uint32_t index;
@@ -243,7 +244,7 @@ struct kk_cmd_buffer {
       mtl_render_encoder *render;
       mtl_compute_encoder *compute;
    } metal;
-   /* Pending timestamp resolves (struct kk_ts_resolve), flushed at cs_end. */
+   /* Pending timestamp resolves (struct kk_ts_resolve). */
    struct util_dynarray ts_resolves;
    /* Timestamps already sampled by the current render encoder. (struct
     * kk_ts_stage_entry). */
@@ -315,6 +316,7 @@ kk_get_descriptors_state(struct kk_cmd_buffer *cmd,
 void cs_start_render(struct kk_cmd_buffer *cmd);
 mtl_render_encoder *cs_get_render(struct kk_cmd_buffer *cmd);
 mtl_compute_encoder *cs_get_compute(struct kk_cmd_buffer *cmd);
+void kk_cmd_flush_ts_resolves(struct kk_cmd_buffer *cmd);
 void cs_end(struct kk_cmd_buffer *cmd);
 void kk_cmd_bind_root_to_argument_table(struct kk_cmd_buffer *cmd,
                                         uint64_t addr);
