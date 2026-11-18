@@ -1175,15 +1175,8 @@ tu_get_tess_iova(struct tu_device *dev,
                  uint64_t *tess_factor_iova,
                  uint64_t *tess_param_iova)
 {
-   /* Create the shared tess factor BO the first time tess is used on the device. */
-   if (!dev->tess_bo) {
-      mtx_lock(&dev->mutex);
-      if (!dev->tess_bo) {
-         tu_bo_init_new(dev, NULL, &dev->tess_bo, TU_TESS<CHIP>::BO_SIZE,
-                        TU_BO_ALLOC_INTERNAL_RESOURCE, "tess");
-      }
-      mtx_unlock(&dev->mutex);
-   }
+   /* Allocated at device creation when tessellation is enabled. */
+   assert(dev->tess_bo);
 
    *tess_factor_iova = dev->tess_bo->iova;
    *tess_param_iova = dev->tess_bo->iova + TU_TESS<CHIP>::FACTOR_SIZE;

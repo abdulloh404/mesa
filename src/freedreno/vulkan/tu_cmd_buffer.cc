@@ -2395,6 +2395,9 @@ tu_emit_bin_preamble(struct tu_device *dev, struct tu_cs *cs, bool bv)
 {
    tu6_init_static_regs<CHIP>(dev, cs);
 
+   if (CHIP >= A7XX && dev->tess_bo)
+      tu_cs_emit_regs(cs, PC_TESS_BASE(CHIP, .qword = dev->tess_bo->iova));
+
    if (!bv)
       emit_rb_ccu_cntl<CHIP>(cs, dev, true);
    emit_vpc_attr_buf<CHIP>(cs, dev, true);
