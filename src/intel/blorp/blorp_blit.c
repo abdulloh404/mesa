@@ -1251,7 +1251,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    if (key->base.shader_pipeline == BLORP_SHADER_PIPELINE_COMPUTE)
       assert(key->dst.samples == 1 || devinfo->ver >= 30);
 
-   nir_def *src_pos, *dst_pos, *color;
+   nir_def *src_pos, *dst_pos, *rt_pos, *color;
 
    /* Sanity checks */
    if (key->dst.tiling == ISL_TILING_W && key->rt.tiling == ISL_TILING_Y0 &&
@@ -1294,7 +1294,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    struct blorp_builder bb;
    blorp_builder_init(&bb, &b, key, blorp);
 
-   dst_pos = compute ?
+   dst_pos = rt_pos = compute ?
       blorp_blit_get_cs_dst_coords(&b, &bb) :
       blorp_blit_get_frag_coords(&b, &bb);
 
@@ -1315,21 +1315,18 @@ blorp_build_nir_shader(struct blorp_context *blorp,
     * also not a problem for the S component because only IMS surfaces are
     * retiled. So, the component will be reflected in the swizzle.
     */
-   nir_def *comp = NULL;
    if (memcmp(&key->dst, &key->rt, sizeof(key->rt))) {
       if (key->dst.fmt_bpb % 3 == 0) {
          assert(key->dst.fmt_bpb == 3 * key->rt.fmt_bpb);
          /* The destination image is bound as a red texture three times as
           * wide as the actual image.  Our shader is effectively running one
-          * color component at a time.  We need to save off the component and
-          * adjust the destination position.
+          * color component at a time.  We need to adjust the destination
+          * position.
           */
-         nir_def *dst_x = nir_channel(&b, dst_pos, 0);
-         comp = nir_umod_imm(&b, dst_x, 3);
-         nir_def *rt_x = nir_idiv(&b, dst_x, nir_imm_int(&b, 3));
-         dst_pos = nir_vector_insert_imm(&b, dst_pos, rt_x, 0);
+         nir_def *dst_x = nir_udiv_imm(&b, nir_channel(&b, rt_pos, 0), 3);
+         dst_pos = nir_vector_insert_imm(&b, rt_pos, dst_x, 0);
       } else {
-         dst_pos = blorp_nir_retile(&b, dst_pos, &key->rt, &key->dst,
+         dst_pos = blorp_nir_retile(&b, rt_pos, &key->rt, &key->dst,
                                     key->rt.fmt_bpb);
       }
    }
@@ -1508,6 +1505,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        * component at a time.  We need to pick off the appropriate component
        * from the source color and write that to destination red.
        */
+      nir_def *comp = nir_umod_imm(&b, nir_channel(&b, rt_pos, 0), 3);
+
       nir_def *color_component =
          nir_bcsel(&b, nir_ieq_imm(&b, comp, 0),
                        nir_channel(&b, color, 0),
