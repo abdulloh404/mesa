@@ -29,6 +29,12 @@ struct radv_pc_query_pool {
 
    unsigned num_passes;
 
+   /* Whether the counters use timestamps, and where they are stored in a
+    * query result, in units of uint64_t.
+    */
+   bool uses_timestamps;
+   unsigned timestamp_offset;
+
    unsigned num_counters;
    struct radv_pc_counter *counters;
    struct radv_pc_insn *insns;

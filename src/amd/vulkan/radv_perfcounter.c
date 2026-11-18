@@ -71,6 +71,8 @@ enum radv_pc_op {
    RADV_PC_OP_INST,
    /* Push arg. */
    RADV_PC_OP_CONST,
+   /* Push the GPU timestamp in arg, a radv_pc_timestamp, in ticks. */
+   RADV_PC_OP_TIMESTAMP,
    /* Pop a vector and push the sum or the maximum of its elements. */
    RADV_PC_OP_REDUCE_SUM,
    RADV_PC_OP_REDUCE_MAX,
@@ -82,6 +84,19 @@ enum radv_pc_op {
    RADV_PC_OP_MAX,
    /* Pop a, b and c, and push b where c is not zero and a elsewhere. */
    RADV_PC_OP_IFNZ,
+};
+
+/* The timestamps written around the commands of a query. They follow the
+ * GPUTime counters of AMD's GPU Performance API: TOP_START is written when the
+ * CP reaches the beginning of the query, before waiting for earlier commands,
+ * BOTTOM_START once they are done and the counters start, and END once the
+ * commands of the query are done.
+ */
+enum radv_pc_timestamp {
+   RADV_PC_TIMESTAMP_TOP_START,
+   RADV_PC_TIMESTAMP_BOTTOM_START,
+   RADV_PC_TIMESTAMP_END,
+   RADV_PC_TIMESTAMP_COUNT,
 };
 
 #define RADV_PC_MAX_STACK 8
@@ -169,6 +184,7 @@ radv_pc_op_num_operands(enum radv_pc_op op)
    case RADV_PC_OP_MAX_END:
    case RADV_PC_OP_INST:
    case RADV_PC_OP_CONST:
+   case RADV_PC_OP_TIMESTAMP:
       return 0;
    case RADV_PC_OP_REDUCE_SUM:
    case RADV_PC_OP_REDUCE_MAX:
@@ -232,6 +248,8 @@ radv_pc_program_is_valid(const struct radv_physical_device *pdev, const struct r
 
          if (insn->op == RADV_PC_OP_INST)
             width = radv_pc_get_num_scoped_instances(pdev, ac_block);
+      } else if (insn->op == RADV_PC_OP_TIMESTAMP && insn->arg >= RADV_PC_TIMESTAMP_COUNT) {
+         return false;
       }
 
       for (unsigned j = depth - num_operands; j < depth; ++j) {
@@ -311,6 +329,7 @@ radv_pc_get_uuid(enum radv_perfcounter_uuid id, uint8_t uuid[VK_UUID_SIZE])
 #define PC_MAX_END(reg) {RADV_PC_OP_MAX_END, (reg)}
 #define PC_INST(reg)    {RADV_PC_OP_INST, (reg)}
 #define PC_CONST(v)     {RADV_PC_OP_CONST, (v)}
+#define PC_TIMESTAMP(t) {RADV_PC_OP_TIMESTAMP, RADV_PC_TIMESTAMP_##t}
 #define PC_REDUCE_SUM   {RADV_PC_OP_REDUCE_SUM, 0}
 #define PC_REDUCE_MAX   {RADV_PC_OP_REDUCE_MAX, 0}
 #define PC_ADD          {RADV_PC_OP_ADD, 0}
@@ -412,6 +431,8 @@ enum {
 };
 
 #define NUM_SIMDS (pdev->info.compiler_info.num_simd_per_compute_unit * pdev->info.num_cu)
+/* The frequency of the GPU timestamps in Hz. */
+#define TS_FREQ (pdev->info.clock_crystal_freq * 1000)
 
 static void
 radv_query_perfcounter_descs(const struct radv_physical_device *pdev, struct radv_pc_desc_builder *b)
@@ -687,6 +708,20 @@ radv_pc_init_query_pool(struct radv_physical_device *pdev, const VkQueryPoolCrea
       offset += sizeof(uint64_t) * 2 * num_scoped_instances;
    }
 
+   pool->uses_timestamps = false;
+   for (unsigned i = 0; i < perf_info->counterIndexCount; ++i) {
+      const struct radv_perfcounter_desc *desc = &pdev->perfcounters[perf_info->pCounterIndices[i]];
+
+      for (unsigned j = 0; j < desc->num_insns; ++j) {
+         if (desc->insns[j].op == RADV_PC_OP_TIMESTAMP)
+            pool->uses_timestamps = true;
+      }
+   }
+
+   pool->timestamp_offset = offset / sizeof(uint64_t);
+   if (pool->uses_timestamps)
+      offset += sizeof(uint64_t) * RADV_PC_TIMESTAMP_COUNT;
+
    /* allow an uint32_t per pass to signal completion. */
    pool->b.stride = offset + 8 * pool->num_passes;
 
@@ -886,6 +921,18 @@ radv_pc_stop_and_sample(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query
    ac_pc_emit_instance(cs->b, -1, -1, -1);
 }
 
+static void
+radv_pc_write_timestamp(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_pool *pool, uint64_t va,
+                        enum radv_pc_timestamp timestamp)
+{
+   if (!pool->uses_timestamps)
+      return;
+
+   radv_write_timestamp(cmd_buffer, va + (pool->timestamp_offset + timestamp) * sizeof(uint64_t),
+                        timestamp == RADV_PC_TIMESTAMP_TOP_START ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT
+                                                                 : VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
+}
+
 void
 radv_pc_begin_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_pool *pool, uint64_t va)
 {
@@ -899,11 +946,14 @@ radv_pc_begin_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_poo
    cdw_max = radeon_check_space(device->ws, cs->b,
                                 256 +                       /* Random one time stuff */
                                    16 * pdev->info.max_se + /* GFX12 SQG timing-race WA */
+                                   2 * 28 +                 /* Timestamps */
                                    10 * pool->num_passes +  /* COND_EXECs */
                                    pool->b.stride / 8 * (5 + 8));
 
    radv_cs_add_buffer(device->ws, cs->b, pool->b.bo);
    radv_cs_add_buffer(device->ws, cs->b, device->perf_counter_bo);
+
+   radv_pc_write_timestamp(cmd_buffer, pool, va, RADV_PC_TIMESTAMP_TOP_START);
 
    uint64_t perf_ctr_va = radv_buffer_get_va(device->perf_counter_bo) + PERF_CTR_BO_FENCE_OFFSET;
    ac_emit_cp_write_data_imm(cs->b, V_371_MICRO_ENGINE, perf_ctr_va, 0);
@@ -950,6 +1000,8 @@ radv_pc_begin_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_poo
    radv_perfcounter_emit_start(cs);
    radv_emit_windowed_counters(device, cs, true);
 
+   radv_pc_write_timestamp(cmd_buffer, pool, va, RADV_PC_TIMESTAMP_BOTTOM_START);
+
    assert(cs->b->cdw <= cdw_max);
 }
 
@@ -964,11 +1016,14 @@ radv_pc_end_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_pool 
    cdw_max = radeon_check_space(device->ws, cs->b,
                                 256 + /* Reserved for things that don't scale with passes/counters */
                                    16 * pdev->info.max_se + /* GFX12 SQG timing-race WA */
+                                   28 +                     /* Timestamp */
                                    5 * pool->num_passes +   /* COND_EXECs */
                                    pool->b.stride / 8 * 8);
 
    radv_cs_add_buffer(device->ws, cs->b, pool->b.bo);
    radv_cs_add_buffer(device->ws, cs->b, device->perf_counter_bo);
+
+   radv_pc_write_timestamp(cmd_buffer, pool, va, RADV_PC_TIMESTAMP_END);
 
    uint64_t perf_ctr_va = radv_buffer_get_va(device->perf_counter_bo) + PERF_CTR_BO_FENCE_OFFSET;
    radv_cs_emit_write_event_eop(cs, pdev->info.gfx_level, V_028A90_BOTTOM_OF_PIPE_TS, 0, EOP_DST_SEL_MEM,
@@ -1062,6 +1117,9 @@ radv_pc_get_result(const struct radv_pc_query_pool *pool, const struct radv_pc_c
       }
       case RADV_PC_OP_CONST:
          result[0] = insn->arg;
+         break;
+      case RADV_PC_OP_TIMESTAMP:
+         result[0] = data[pool->timestamp_offset + insn->arg];
          break;
       case RADV_PC_OP_REDUCE_SUM:
          result[0] = 0.0;
