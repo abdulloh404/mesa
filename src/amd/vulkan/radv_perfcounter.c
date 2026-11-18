@@ -431,8 +431,23 @@ enum {
 };
 
 #define NUM_SIMDS (pdev->info.compiler_info.num_simd_per_compute_unit * pdev->info.num_cu)
+#define NUM_CUS   (pdev->info.num_cu)
 /* The frequency of the GPU timestamps in Hz. */
 #define TS_FREQ (pdev->info.clock_crystal_freq * 1000)
+
+/* Adds a counter of AMD's GPU Performance API. Its definitions are written
+ * for one chip of each generation, so skip the counters that read registers
+ * other chips don't have or whose vector operands have different widths.
+ */
+#define ADD_GPA_PC(unit, name, category, description, uuid, ...)                                                       \
+   do {                                                                                                                \
+      const struct radv_pc_insn insns_[] = {__VA_ARGS__};                                                              \
+      if (radv_pc_program_is_valid(b->pdev, insns_, ARRAY_SIZE(insns_)))                                               \
+         radv_add_pc(b, VK_PERFORMANCE_COUNTER_UNIT_##unit##_KHR, name, category, description,                         \
+                     (const uint8_t *)(uuid), insns_, ARRAY_SIZE(insns_));                                             \
+   } while (0)
+
+#include "radv_perfcounter_gpa.h"
 
 static void
 radv_query_perfcounter_descs(const struct radv_physical_device *pdev, struct radv_pc_desc_builder *b)
@@ -563,6 +578,8 @@ radv_query_perfcounter_descs(const struct radv_physical_device *pdev, struct rad
       ADD_PC(PERCENTAGE, "L2 cache hit ratio", "Memory", "Hit ratio of L2 cache", L2_CACHE_HIT_RATIO,
              PC_HIT_PERCENT(GL2C_PERF_SEL_MISS_GFX101, GL2C_PERF_SEL_REQ));
    }
+
+   radv_query_gpa_perfcounter_descs(pdev, b);
 }
 
 static bool
