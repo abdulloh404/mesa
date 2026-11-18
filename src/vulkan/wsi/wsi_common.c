@@ -3693,7 +3693,7 @@ wsi_WaitForPresent2KHR(VkDevice device, VkSwapchainKHR _swapchain,
 }
 
 VkImageUsageFlags
-wsi_caps_get_image_usage(void)
+wsi_caps_get_image_usage(struct wsi_device *device)
 {
    return VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
           VK_IMAGE_USAGE_SAMPLED_BIT |

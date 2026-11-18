@@ -342,7 +342,7 @@ wsi_common_create_swapchain_image(const struct wsi_device *wsi,
                                   VkImage *pImage);
 
 VkImageUsageFlags
-wsi_caps_get_image_usage(void);
+wsi_caps_get_image_usage(struct wsi_device *device);
 
 bool
 wsi_instance_supports_google_display_timing(const struct vk_instance *instance,
