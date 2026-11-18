@@ -100,7 +100,7 @@ v3dX(tfu)(struct pipe_context *pctx,
                         dst->bo->handle,
                         src != dst ? src->bo->handle : 0
                 },
-                .in_sync = v3d->out_sync,
+                .in_sync = v3d_fence_consume_in_sync(v3d),
                 .out_sync = v3d->out_sync,
         };
         uint32_t src_offset = (src->bo->offset +
@@ -283,7 +283,7 @@ v3dX(tfu_sand)(struct pipe_context *pctx,
                         dst->bo->handle,
                         src != dst ? src->bo->handle : 0
                 },
-                .in_sync = v3d->out_sync,
+                .in_sync = v3d_fence_consume_in_sync(v3d),
                 .out_sync = v3d->out_sync,
         };
 
@@ -394,7 +394,7 @@ v3dX(tfu_clear_buffer)(struct pipe_context *pctx,
                         .ioa = rsc->bo->offset + offset,
                         .ios = (height << 16) | width,
                         .bo_handles = { rsc->bo->handle },
-                        .in_sync = v3d->out_sync,
+                        .in_sync = v3d_fence_consume_in_sync(v3d),
                         .out_sync = v3d->out_sync,
                         .v71 = {
                                 .ioc = (V3D71_TFU_IOC_FORMAT_RASTER << V3D71_TFU_IOC_FORMAT_SHIFT) |

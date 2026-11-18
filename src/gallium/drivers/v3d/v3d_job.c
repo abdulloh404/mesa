@@ -652,23 +652,14 @@ v3d_job_submit(struct v3d_context *v3d, struct v3d_job *job)
         if (cl_offset(&job->bcl) > 0)
                 v3d_X(devinfo, bcl_epilogue)(v3d, job);
 
-        if (v3d->in_fence_fd >= 0) {
-                /* pipe_caps.native_fence */
-                if (drmSyncobjImportSyncFile(v3d->fd, v3d->in_syncobj,
-                                             v3d->in_fence_fd)) {
-                   mesa_loge("Failed to import native fence.");
-                } else {
-                   job->submit.in_sync_bcl = v3d->in_syncobj;
-                }
-                close(v3d->in_fence_fd);
-                v3d->in_fence_fd = -1;
-        } else {
-                /* While the RCL will implicitly depend on the last RCL to have
-                 * finished, we also need to block on any previous TFU job we
-                 * may have dispatched.
-                 */
-                job->submit.in_sync_rcl = v3d->out_sync;
-        }
+        /* While the RCL will implicitly depend on the last RCL to have
+         * finished, we also need to block on any previous TFU/CSD job we
+         * may have dispatched, as well as any imported external in_fence_fd.
+         */
+        uint32_t in_sync = v3d_fence_consume_in_sync(v3d);
+        if (in_sync != v3d->out_sync)
+                job->submit.in_sync_bcl = in_sync;
+        job->submit.in_sync_rcl = in_sync;
 
         /* Update the sync object for the last rendering by our context. */
         job->submit.out_sync = v3d->out_sync;

@@ -280,6 +280,36 @@ v3d_fence_get_fd(struct pipe_screen *screen, struct pipe_fence_handle *pfence)
         return fcntl(fence->fd, F_DUPFD_CLOEXEC, 3);
 }
 
+uint32_t
+v3d_fence_consume_in_sync(struct v3d_context *v3d)
+{
+        if (v3d->in_fence_fd < 0)
+                return v3d->out_sync;
+
+        uint32_t in_sync = v3d->out_sync;
+        int out_sync_fd = -1;
+
+        if (drmSyncobjExportSyncFile(v3d->fd, v3d->out_sync, &out_sync_fd)) {
+                mesa_loge("Failed to export out_sync.");
+        } else {
+                if (sync_accumulate("v3d", &v3d->in_fence_fd, out_sync_fd))
+                        mesa_loge("Failed to accumulate fences.");
+                close(out_sync_fd);
+        }
+
+        if (drmSyncobjImportSyncFile(v3d->fd, v3d->in_syncobj,
+                                     v3d->in_fence_fd)) {
+                mesa_loge("Failed to import native fence.");
+        } else {
+                in_sync = v3d->in_syncobj;
+        }
+
+        close(v3d->in_fence_fd);
+        v3d->in_fence_fd = -1;
+
+        return in_sync;
+}
+
 int
 v3d_fence_context_init(struct v3d_context *v3d)
 {
