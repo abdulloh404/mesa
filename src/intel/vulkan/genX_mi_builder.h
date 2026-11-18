@@ -24,6 +24,35 @@
 #define __gen_get_write_fencing_status(b) (&(b)->write_fence_status)
 #include "common/mi_builder.h"
 
+#if GFX_VER >= 11
+/* Reads into a GPR a 32-bit register of the engine executing the batch, given
+ * by its offset from the MMIO base of that engine.
+ *
+ * Engines of the same class have the same registers at a different address
+ * on each instance. The absolute address only reaches the instance it
+ * belongs to, while a queue may run on any instance of its class.
+ */
+static inline struct mi_value
+mi_engine_reg32(struct mi_builder *b, uint32_t offset)
+{
+   struct mi_value gpr = mi_new_gpr(b);
+   /* Clear the upper dword: MI_LOAD_REGISTER_REG only writes the lower one.
+    * mi_store() drops a reference on its destination, so keep ours.
+    */
+   mi_store(b, mi_value_ref(b, gpr), mi_imm(0));
+
+   struct mi_reg_num dst = mi_adjust_reg_num(gpr.reg);
+   mi_builder_emit(b, GENX(MI_LOAD_REGISTER_REG), lrr) {
+      lrr.SourceRegisterAddress = offset;
+      lrr.AddCSMMIOStartOffsetSource = true;
+      lrr.DestinationRegisterAddress = dst.num;
+      lrr.AddCSMMIOStartOffsetDestination = dst.cs;
+   }
+
+   return gpr;
+}
+#endif
+
 /* We reserve this MI ALU register for the purpose of handling predication.
  * Other code which uses the MI ALU should leave it alone.
  */
