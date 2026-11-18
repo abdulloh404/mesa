@@ -402,6 +402,15 @@ ir3_compiler_create(struct fd_device *dev, const struct fd_dev_id *dev_id,
    /* MGEN.B doesn't seem to produce useful results on FD307 */
    compiler->nir_options.has_bfm = compiler->gen >= 4;
 
+   /* cbits.b and bfrev.b do not write their result on a306. */
+   if (compiler->gen == 3) {
+      compiler->nir_options.lower_bit_count = true;
+      compiler->nir_options.lower_bitfield_reverse = true;
+      compiler->nir_options.lower_find_lsb = true;
+      /* Coverage is not a per-lane mask. */
+      compiler->nir_options.lower_helper_invocation = false;
+   }
+
    if (compiler->gen >= 6) {
       compiler->nir_options.force_indirect_unrolling = nir_var_all,
       compiler->nir_options.lower_device_index_to_zero = true;
@@ -427,7 +436,7 @@ ir3_compiler_create(struct fd_device *dev, const struct fd_dev_id *dev_id,
       compiler->nir_options.force_indirect_unrolling = nir_var_all;
    }
 
-   if (compiler->gen >= 5) {
+   if (compiler->gen == 3 || compiler->gen >= 5) {
       /* keep in sync with vk_properties */
       compiler->nir_options.max_workgroup_count[0] =
          compiler->nir_options.max_workgroup_count[1] =
@@ -457,6 +466,12 @@ ir3_compiler_create(struct fd_device *dev, const struct fd_dev_id *dev_id,
    compiler->nir_options.support_indirect_outputs = (uint8_t)BITFIELD_MASK(MESA_SHADER_STAGES);
    compiler->nir_options.max_offset_shift = ir3_nir_max_offset_shift;
    compiler->nir_options.cb_data = compiler;
+
+   /* a3xx cannot spill. */
+   if (compiler->gen == 3) {
+      compiler->nir_options_compute = compiler->nir_options;
+      compiler->nir_options_compute.max_unroll_iterations = 1;
+   }
 
    if (!options->disable_cache)
       ir3_disk_cache_init(compiler);

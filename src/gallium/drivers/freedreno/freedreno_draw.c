@@ -10,6 +10,7 @@
 #include "util/format/u_format.h"
 #include "util/u_draw.h"
 #include "util/u_helpers.h"
+#include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "util/u_prim.h"
 #include "util/u_string.h"
@@ -329,11 +330,12 @@ fd_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
 {
    struct fd_context *ctx = fd_context(pctx);
 
-   /* for debugging problems with indirect draw, it is convenient
-    * to be able to emulate it, to determine if game is feeding us
-    * bogus data:
+   /* No CP_DRAW_IND on this GPU. ES 3.1 still requires the entry
+    * points, so read the counts on the CPU. NOINDR is the same path
+    * for debugging.
     */
-   if (indirect && indirect->buffer && FD_DBG(NOINDR)) {
+   if (indirect && indirect->buffer &&
+       (!ctx->screen->has_cp_indirect || FD_DBG(NOINDR))) {
       /* num_draws is only applicable for direct draws: */
       assert(num_draws == 1);
       util_draw_indirect(pctx, info, drawid_offset, indirect);
@@ -609,6 +611,29 @@ fd_launch_grid(struct pipe_context *pctx,
 
    if (!fd_render_condition_check(pctx))
       return;
+
+   /* No CP_EXEC_CS_INDIRECT on this GPU. The packet is a4xx+. */
+   struct pipe_grid_info direct;
+   if (info->indirect && !ctx->screen->has_cp_indirect) {
+      struct pipe_transfer *xfer = NULL;
+      uint32_t *groups = pipe_buffer_map_range(
+         pctx, info->indirect, info->indirect_offset, 3 * sizeof(uint32_t),
+         PIPE_MAP_READ, &xfer);
+      if (!groups)
+         return;
+
+      direct = *info;
+      direct.indirect = NULL;
+      direct.grid[0] = groups[0];
+      direct.grid[1] = groups[1];
+      direct.grid[2] = groups[2];
+      pipe_buffer_unmap(pctx, xfer);
+
+      if (!direct.grid[0] || !direct.grid[1] || !direct.grid[2])
+         return;
+
+      info = &direct;
+   }
 
    batch = fd_context_batch_nondraw(ctx);
    fd_batch_reference(&save_batch, ctx->batch);

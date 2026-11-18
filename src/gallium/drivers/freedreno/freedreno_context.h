@@ -571,6 +571,11 @@ struct fd_context {
                               struct fd_ringbuffer *ring) dt;
    void (*query_update_batch)(struct fd_batch *batch, bool disable_all) dt;
 
+   /* a3xx bakes tile mode into sampler state. Refresh it when a
+    * resource's layout is replaced.
+    */
+   void (*refresh_tex_seqno)(struct fd_context *ctx, struct fd_resource *rsc);
+
    /* blitter: */
    bool (*blit)(struct fd_context *ctx, const struct pipe_blit_info *info) dt;
    void (*clear_ubwc)(struct fd_batch *batch, struct fd_resource *rsc) dt;

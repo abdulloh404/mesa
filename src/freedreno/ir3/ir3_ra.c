@@ -2746,9 +2746,13 @@ calc_cs_barrier_reg_budget(struct ir3_shader_variant *v,
       ir3_get_waves_per_wg(v, pairs_at_threadsize && double_threadsize) /
       compiler->info->wave_granularity;
 
+   /* 11 vec4 across 8 waves deadlocks a3xx; 8 vec4 does not. */
+   uint32_t reg_size = compiler->reg_size_vec4;
+   if (compiler->gen == 3)
+      reg_size = MIN2(reg_size, 64);
+
    uint32_t vec4_regs_per_thread =
-      compiler->reg_size_vec4 /
-      (wave_pairs_per_wg * (double_threadsize ? 2 : 1));
+      reg_size / (wave_pairs_per_wg * (double_threadsize ? 2 : 1));
    assert(vec4_regs_per_thread > 0);
 
    return vec4_regs_per_thread * RA_FULL_VEC4_SIZE;
@@ -2764,10 +2768,16 @@ ir3_ra_get_reg_file_limits(struct ir3_shader_variant *v)
       .shared_half = RA_SHARED_HALF_SIZE,
    };
 
-   if (v->mergedregs && mesa_shader_stage_is_compute(v->type) &&
-       v->shader->nir->info.uses_control_barrier) {
-      limit_pressure.full =
-         MIN2(limit_pressure.full, calc_cs_barrier_reg_budget(v, true));
+   /* a4xx/a5xx keep the mergedregs-only budget. a3xx is not merged
+    * and forces four quads, so count those waves too.
+    */
+   if (mesa_shader_stage_is_compute(v->type) &&
+       v->shader->nir->info.uses_control_barrier &&
+       (v->mergedregs ||
+        (v->compiler->gen == 3 &&
+         v->shader_options.real_wavesize == IR3_DOUBLE_ONLY))) {
+      limit_pressure.full = MIN2(
+         limit_pressure.full, calc_cs_barrier_reg_budget(v, true));
    }
 
    /* If the user forces a doubled threadsize, we may have to lower the limit
@@ -2852,8 +2862,13 @@ ir3_ra(struct ir3_shader_variant *v)
    unsigned phys_file_size = v->compiler->reg_size_vec4 * RA_FULL_VEC4_SIZE;
 
    if (!v->mergedregs && mesa_shader_stage_is_compute(v->type) &&
-       v->shader->nir->info.uses_control_barrier)
-      phys_file_size = MIN2(phys_file_size, calc_cs_barrier_reg_budget(v, false));
+       v->shader->nir->info.uses_control_barrier) {
+      /* a4xx/a5xx stay on the single-size count. */
+      bool at_threadsize = v->compiler->gen == 3 &&
+         v->shader_options.real_wavesize == IR3_DOUBLE_ONLY;
+      phys_file_size = MIN2(
+         phys_file_size, calc_cs_barrier_reg_budget(v, at_threadsize));
+   }
 
    if (!v->mergedregs &&
        limit_pressure.full + limit_pressure.half > phys_file_size) {

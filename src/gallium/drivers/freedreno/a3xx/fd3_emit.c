@@ -11,7 +11,10 @@
 #include "util/u_helpers.h"
 #include "util/u_memory.h"
 #include "util/u_string.h"
+#include "util/u_upload_mgr.h"
 #include "util/u_viewport.h"
+
+#include <string.h>
 
 #include "freedreno_query_hw.h"
 #include "freedreno_resource.h"
@@ -32,6 +35,7 @@
 static const enum adreno_state_block sb[] = {
    [MESA_SHADER_VERTEX] = SB_VERT_SHADER,
    [MESA_SHADER_FRAGMENT] = SB_FRAG_SHADER,
+   [MESA_SHADER_COMPUTE] = SB_FRAG_SHADER,
 };
 
 /* regid:          base const register
@@ -109,6 +113,7 @@ fd3_emit_const_ptrs(struct fd_ringbuffer *ring, mesa_shader_stage type,
       if (bos[i]) {
          OUT_RELOC(ring, bos[i], offsets[i], 0, 0);
       } else {
+         /* Faulting address so a load from an unbound slot shows up. */
          OUT_RING(ring, 0xbad00000 | (i << 16));
       }
    }
@@ -133,13 +138,218 @@ emit_const_ptrs(struct fd_ringbuffer *ring, const struct ir3_shader_variant *v,
    fd3_emit_const_ptrs(ring, v->type, dst_offset, num, bos, offsets);
 }
 
+static void
+fd3_fill_image_dims(struct pipe_image_view *img, struct fd_bo **bo,
+                    uint32_t *bo_off, uint32_t *vals)
+{
+   struct fd_resource *rsc = fd_resource(img->resource);
+   uint32_t cpp = util_format_get_blocksize(img->format);
+   uint32_t pitch, layer, width, height, depth, byte_off;
+
+   if (img->resource->target == PIPE_BUFFER) {
+      byte_off = img->u.buf.offset;
+      pitch = cpp;
+      layer = 0;
+      width = cpp ? img->u.buf.size / cpp : 0;
+      height = 1;
+      depth = 1;
+   } else {
+      unsigned level = img->u.tex.level;
+      unsigned first = img->u.tex.first_layer;
+      struct fdl_slice *slice = fd_resource_slice(rsc, level);
+
+      byte_off = fd_resource_offset(rsc, level, first);
+      pitch = fd_resource_pitch(rsc, level);
+      layer = rsc->layout.layer_first ? rsc->layout.layer_size : slice->size0;
+      width = u_minify(img->resource->width0, level);
+      height = u_minify(img->resource->height0, level);
+      depth = u_minify(img->resource->depth0, level);
+      if (img->resource->target == PIPE_TEXTURE_1D ||
+          img->resource->target == PIPE_TEXTURE_1D_ARRAY)
+         height = 1;
+      if (img->resource->target == PIPE_TEXTURE_1D_ARRAY ||
+          img->resource->target == PIPE_TEXTURE_2D_ARRAY ||
+          img->resource->target == PIPE_TEXTURE_CUBE ||
+          img->resource->target == PIPE_TEXTURE_CUBE_ARRAY)
+         depth = img->u.tex.last_layer - img->u.tex.first_layer + 1;
+   }
+
+   *bo = rsc->bo;
+   *bo_off = byte_off;
+   vals[1] = pitch;
+   vals[2] = layer;
+   vals[3] = cpp;
+   vals[4] = width;
+   vals[5] = height;
+   vals[6] = depth;
+}
+
+static void
+fd3_emit_cs_ssbo_ptrs(const struct ir3_shader_variant *v,
+                      struct fd_ringbuffer *ring,
+                      struct fd_shaderbuf_stateobj *so)
+{
+   const struct ir3_const_state *const_state = ir3_const_state(v);
+
+   if (!ir3_const_can_upload(&const_state->allocs,
+                             IR3_CONST_ALLOC_BINDLESS_BASE_ADDRS, v->constlen))
+      return;
+
+   uint32_t offset = const_state->allocs
+                        .consts[IR3_CONST_ALLOC_BINDLESS_BASE_ADDRS]
+                        .offset_vec4;
+   unsigned num = v->num_ssbos;
+   struct fd_bo *bos[PIPE_MAX_SHADER_BUFFERS];
+   uint32_t offsets[PIPE_MAX_SHADER_BUFFERS];
+
+   assert(num <= PIPE_MAX_SHADER_BUFFERS);
+
+   for (unsigned i = 0; i < num; i++) {
+      if ((so->enabled_mask & (1u << i)) && so->sb[i].buffer) {
+         bos[i] = fd_resource(so->sb[i].buffer)->bo;
+         offsets[i] = so->sb[i].buffer_offset;
+      } else {
+         bos[i] = NULL;
+         offsets[i] = 0;
+      }
+   }
+
+   fd3_emit_const_ptrs(ring, MESA_SHADER_COMPUTE, offset * 4, num, bos,
+                       offsets);
+}
+
+
+static void
+fd3_emit_image_dims(const struct ir3_shader_variant *v,
+                    struct fd_ringbuffer *ring, struct fd_context *ctx)
+{
+   const struct ir3_const_state *const_state = ir3_const_state(v);
+
+   if (!v || !ir3_const_can_upload(&const_state->allocs,
+                                   IR3_CONST_ALLOC_IMAGE_DIMS, v->constlen))
+      return;
+
+   unsigned count = const_state->image_dims.count;
+   if (!count)
+      return;
+
+   uint32_t ndw = align(count, 4);
+   uint32_t base =
+      const_state->allocs.consts[IR3_CONST_ALLOC_IMAGE_DIMS].offset_vec4 * 4;
+   uint32_t *vals = CALLOC(ndw, sizeof(uint32_t));
+   struct fd_bo **bos = CALLOC(ndw, sizeof(struct fd_bo *));
+   uint32_t *bo_off = CALLOC(ndw, sizeof(uint32_t));
+   struct fd_shaderimg_stateobj *si = &ctx->shaderimg[v->type];
+   unsigned mask = const_state->image_dims.mask;
+
+   while (mask) {
+      unsigned index = u_bit_scan(&mask);
+      unsigned off = const_state->image_dims.off[index];
+      struct pipe_image_view *img = &si->si[index];
+
+      if (off + 7 >= ndw || !(si->enabled_mask & (1u << index)) ||
+          !img->resource)
+         continue;
+
+      fd3_fill_image_dims(img, &bos[off], &bo_off[off], vals + off);
+   }
+
+   OUT_PKT3(ring, CP_LOAD_STATE, 2 + ndw);
+   OUT_RING(ring, CP_LOAD_STATE_0_DST_OFF(base / 2) |
+                     CP_LOAD_STATE_0_STATE_SRC(SS_DIRECT) |
+                     CP_LOAD_STATE_0_STATE_BLOCK(sb[v->type]) |
+                     CP_LOAD_STATE_0_NUM_UNIT(ndw / 2));
+   OUT_RING(ring, CP_LOAD_STATE_1_EXT_SRC_ADDR(0) |
+                     CP_LOAD_STATE_1_STATE_TYPE(ST_CONSTANTS));
+   for (uint32_t i = 0; i < ndw; i++) {
+      if (bos[i])
+         OUT_RELOC(ring, bos[i], bo_off[i], 0, 0);
+      else
+         OUT_RING(ring, vals[i]);
+   }
+
+   FREE(vals);
+   FREE(bos);
+   FREE(bo_off);
+}
+
+static void
+fd3_emit_cs_ssbo_sizes(const struct ir3_shader_variant *v,
+                       struct fd_ringbuffer *ring, struct fd_context *ctx)
+{
+   const struct ir3_const_state *const_state = ir3_const_state(v);
+
+   if (!v->num_ssbos ||
+       !ir3_const_can_upload(&const_state->allocs, IR3_CONST_ALLOC_SSBO_SIZES,
+                             v->constlen))
+      return;
+
+   struct fd_shaderbuf_stateobj *so = &ctx->shaderbuf[MESA_SHADER_COMPUTE];
+   uint32_t base =
+      const_state->allocs.consts[IR3_CONST_ALLOC_SSBO_SIZES].offset_vec4 * 4;
+   uint32_t n = align(v->num_ssbos, 4);
+   uint32_t *vals = CALLOC(n, sizeof(uint32_t));
+
+   if (!vals)
+      return;
+
+   for (unsigned i = 0; i < v->num_ssbos; i++) {
+      if (!(so->enabled_mask & (1u << i)) || !so->sb[i].buffer)
+         continue;
+      uint32_t sz = so->sb[i].buffer_size;
+      if (!sz)
+         sz = fd_bo_size(fd_resource(so->sb[i].buffer)->bo) -
+              so->sb[i].buffer_offset;
+      vals[i] = sz;
+   }
+
+   fd3_emit_const_user(ring, v, base, n, vals);
+   FREE(vals);
+}
+
+static void
+fd3_emit_cs_shared_base(const struct ir3_shader_variant *v,
+                        struct fd_ringbuffer *ring, struct fd_bo *shared)
+{
+   const struct ir3_const_state *const_state = ir3_const_state(v);
+
+   if (!shared ||
+       !ir3_const_can_upload(&const_state->allocs, IR3_CONST_ALLOC_GLOBAL,
+                             v->constlen))
+      return;
+
+   uint32_t offset =
+      const_state->allocs.consts[IR3_CONST_ALLOC_GLOBAL].offset_vec4;
+   struct fd_bo *bos[1] = { shared };
+   uint32_t offsets[1] = { 0 };
+
+   fd3_emit_const_ptrs(ring, MESA_SHADER_COMPUTE, offset * 4, 1, bos, offsets);
+}
+
+void
+fd3_emit_cs_consts(const struct ir3_shader_variant *v,
+                   struct fd_ringbuffer *ring, struct fd_context *ctx,
+                   const struct pipe_grid_info *info, struct fd_bo *shared)
+{
+   /* UBO ranges are CP_LOAD_STATE from the buffer, not a CPU copy.
+    * Indirect loads on FD307 wedge unless a WFI precedes them; that
+    * WFI is in fd3_emit_const_bo.
+    */
+   ir3_emit_cs_consts(v, ring, ctx, info);
+   fd3_emit_cs_shared_base(v, ring, shared);
+   fd3_emit_image_dims(v, ring, ctx);
+   fd3_emit_cs_ssbo_ptrs(v, ring, &ctx->shaderbuf[MESA_SHADER_COMPUTE]);
+   fd3_emit_cs_ssbo_sizes(v, ring, ctx);
+}
+
 #define VERT_TEX_OFF 0
 #define FRAG_TEX_OFF 16
 #define BASETABLE_SZ A3XX_MAX_MIP_LEVELS
 
 static void
 emit_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
-              enum adreno_state_block sb, struct fd_texture_stateobj *tex)
+              enum adreno_state_block sb, struct fd_texture_stateobj *tex,
+              const struct ir3_shader_variant *v)
 {
    static const unsigned tex_off[] = {
       [SB_VERT_TEX] = VERT_TEX_OFF,
@@ -180,19 +390,25 @@ emit_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
    }
 
    if (tex->num_textures > 0) {
+      unsigned num_textures = tex->num_textures + v->tg4.count;
+
+      /* a3xx has 16 texture states. NUM_UNIT itself is wider. */
+      assert(num_textures <= 16);
+
       /* emit texture state: */
-      OUT_PKT3(ring, CP_LOAD_STATE, 2 + (4 * tex->num_textures));
+      OUT_PKT3(ring, CP_LOAD_STATE, 2 + (4 * num_textures));
       OUT_RING(ring, CP_LOAD_STATE_0_DST_OFF(tex_off[sb]) |
                         CP_LOAD_STATE_0_STATE_SRC(SS_DIRECT) |
                         CP_LOAD_STATE_0_STATE_BLOCK(sb) |
-                        CP_LOAD_STATE_0_NUM_UNIT(tex->num_textures));
+                        CP_LOAD_STATE_0_NUM_UNIT(num_textures));
       OUT_RING(ring, CP_LOAD_STATE_1_STATE_TYPE(ST_CONSTANTS) |
                         CP_LOAD_STATE_1_EXT_SRC_ADDR(0));
       for (i = 0; i < tex->num_textures; i++) {
          static const struct fd3_pipe_sampler_view dummy_view = {};
-         const struct fd3_pipe_sampler_view *view =
-            tex->textures[i] ? fd3_pipe_sampler_view(tex->textures[i])
-                             : &dummy_view;
+         const struct fd3_pipe_sampler_view *view = &dummy_view;
+
+         if (tex->textures[i])
+            view = fd3_pipe_sampler_view(tex->textures[i]);
          OUT_RING(ring, view->texconst0);
          OUT_RING(ring, view->texconst1);
          OUT_RING(ring,
@@ -200,24 +416,110 @@ emit_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
          OUT_RING(ring, view->texconst3);
       }
 
+      for (i = 0; i < v->tg4.count; i++) {
+         static const struct fd3_pipe_sampler_view dummy_view = {};
+         unsigned idx = v->tg4.orig_idx[i];
+         const struct fd3_pipe_sampler_view *view = &dummy_view;
+
+         if (tex->textures[idx])
+            view = fd3_pipe_sampler_view(tex->textures[idx]);
+
+         unsigned texconst0 = view->texconst0 & ~(0xfff << 4);
+         texconst0 |= A3XX_TEX_CONST_0_SWIZ_X(A3XX_TEX_X) |
+                      A3XX_TEX_CONST_0_SWIZ_Y(A3XX_TEX_Y) |
+                      A3XX_TEX_CONST_0_SWIZ_Z(A3XX_TEX_Z) |
+                      A3XX_TEX_CONST_0_SWIZ_W(A3XX_TEX_W);
+
+         /* Remap integer formats as unorm (will be fixed up in shader) */
+         if (view->base.texture &&
+             util_format_is_pure_integer(view->base.format)) {
+            enum a3xx_tex_fmt new_tex_fmt;
+            switch (fd3_pipe2tex(view->base.format)) {
+            case TFMT_8_8_8_8_UINT:
+            case TFMT_8_8_8_8_SINT:
+               new_tex_fmt = TFMT_8_8_8_8_UNORM;
+               break;
+            case TFMT_8_8_8_UINT:
+            case TFMT_8_8_8_SINT:
+               new_tex_fmt = TFMT_8_8_8_UNORM;
+               break;
+            case TFMT_8_8_UINT:
+            case TFMT_8_8_SINT:
+               new_tex_fmt = TFMT_8_8_UNORM;
+               break;
+            case TFMT_8_UINT:
+            case TFMT_8_SINT:
+               new_tex_fmt = TFMT_8_UNORM;
+               break;
+
+            case TFMT_16_16_16_16_UINT:
+            case TFMT_16_16_16_16_SINT:
+               new_tex_fmt = TFMT_16_16_16_16_UNORM;
+               break;
+            case TFMT_16_16_UINT:
+            case TFMT_16_16_SINT:
+               new_tex_fmt = TFMT_16_16_UNORM;
+               break;
+            case TFMT_16_UINT:
+            case TFMT_16_SINT:
+               new_tex_fmt = TFMT_16_UNORM;
+               break;
+
+            case TFMT_32_32_32_32_UINT:
+            case TFMT_32_32_32_32_SINT:
+               new_tex_fmt = TFMT_32_32_32_32_FLOAT;
+               break;
+            case TFMT_32_32_UINT:
+            case TFMT_32_32_SINT:
+               new_tex_fmt = TFMT_32_32_FLOAT;
+               break;
+            case TFMT_32_UINT:
+            case TFMT_32_SINT:
+               new_tex_fmt = TFMT_32_FLOAT;
+               break;
+
+            case TFMT_10_10_10_2_UINT:
+               new_tex_fmt = TFMT_10_10_10_2_UNORM;
+               break;
+
+            default:
+               UNREACHABLE("");
+            }
+
+            texconst0 = pkt_field_set(A3XX_TEX_CONST_0_FMT, texconst0, new_tex_fmt);
+            texconst0 &= ~A3XX_TEX_CONST_0_NOCONVERT;
+         }
+
+         OUT_RING(ring, texconst0);
+         OUT_RING(ring, view->texconst1);
+         OUT_RING(ring, view->texconst2 |
+                           A3XX_TEX_CONST_2_INDX(BASETABLE_SZ * (tex->num_textures + i)));
+         OUT_RING(ring, view->texconst3);
+      }
+
       /* emit mipaddrs: */
-      OUT_PKT3(ring, CP_LOAD_STATE, 2 + (BASETABLE_SZ * tex->num_textures));
+      OUT_PKT3(ring, CP_LOAD_STATE, 2 + (BASETABLE_SZ * num_textures));
       OUT_RING(ring,
                CP_LOAD_STATE_0_DST_OFF(BASETABLE_SZ * tex_off[sb]) |
                   CP_LOAD_STATE_0_STATE_SRC(SS_DIRECT) |
                   CP_LOAD_STATE_0_STATE_BLOCK(mipaddr[sb]) |
-                  CP_LOAD_STATE_0_NUM_UNIT(BASETABLE_SZ * tex->num_textures));
+                  CP_LOAD_STATE_0_NUM_UNIT(BASETABLE_SZ * num_textures));
       OUT_RING(ring, CP_LOAD_STATE_1_STATE_TYPE(ST_CONSTANTS) |
                         CP_LOAD_STATE_1_EXT_SRC_ADDR(0));
-      for (i = 0; i < tex->num_textures; i++) {
+      for (i = 0; i < num_textures; i++) {
          static const struct fd3_pipe_sampler_view dummy_view = {
             .base.target = PIPE_TEXTURE_1D, /* anything !PIPE_BUFFER */
             .base.u.tex.first_level = 1,
          };
+         unsigned idx = i < tex->num_textures ? i :
+            v->tg4.orig_idx[i - tex->num_textures];
          const struct fd3_pipe_sampler_view *view =
-            tex->textures[i] ? fd3_pipe_sampler_view(tex->textures[i])
-                             : &dummy_view;
+            tex->textures[idx] ? fd3_pipe_sampler_view(tex->textures[idx])
+                               : &dummy_view;
          struct fd_resource *rsc = fd_resource(view->base.texture);
+         if (rsc && view->base.format == PIPE_FORMAT_X32_S8X24_UINT &&
+             rsc->stencil)
+            rsc = rsc->stencil;
          if (rsc && view->base.target == PIPE_BUFFER) {
             OUT_RELOC(ring, rsc->bo, view->base.u.buf.offset, 0, 0);
             j = 1;
@@ -253,6 +555,14 @@ emit_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
 
       u_upload_unmap(fd3_ctx->border_color_uploader);
    }
+}
+
+void
+fd3_emit_cs_textures(struct fd_context *ctx, struct fd_ringbuffer *ring,
+                     const struct ir3_shader_variant *v)
+{
+   /* Compute shares the fragment sampler. */
+   emit_textures(ctx, ring, SB_FRAG_TEX, &ctx->tex[MESA_SHADER_COMPUTE], v);
 }
 
 /* emit texture state for mem->gmem restore operation.. eventually it would
@@ -414,6 +724,19 @@ fd3_emit_vertex_bufs(struct fd_ringbuffer *ring, struct fd3_emit *emit)
          bool isint = util_format_is_pure_integer(pfmt);
          uint32_t off = vb->buffer_offset + elem->src_offset;
          uint32_t fs = util_format_get_blocksize(pfmt);
+         /* VFD_INSTANCEID_OFFSET is not applied to this fetch, and an
+          * address past the BO faults.
+          */
+         if (elem->instance_divisor && rsc) {
+            uint64_t add =
+               ((uint64_t)emit->info->start_instance /
+                MAX2(1u, elem->instance_divisor)) *
+               elem->src_stride;
+            uint32_t limit = fd_bo_size(rsc->bo);
+
+            if ((uint64_t)off + add < limit)
+               off += add;
+         }
 
          assert(fmt != VFMT_NONE);
 
@@ -750,8 +1073,10 @@ fd3_emit_state(struct fd_context *ctx, struct fd_ringbuffer *ring,
 
    if (!emit->skip_consts) {
       ir3_emit_vs_consts(vp, ring, ctx, emit->info, emit->indirect, emit->draw);
-      if (!emit->binning_pass)
+      if (!emit->binning_pass) {
          ir3_emit_fs_consts(fp, ring, ctx);
+         fd3_emit_image_dims(fp, ring, ctx);
+      }
    }
 
    if (dirty & (FD_DIRTY_BLEND | FD_DIRTY_FRAMEBUFFER)) {
@@ -821,11 +1146,13 @@ fd3_emit_state(struct fd_context *ctx, struct fd_ringbuffer *ring,
    if (dirty & FD_DIRTY_TEX)
       fd_wfi(ctx->batch, ring);
 
-   if (ctx->dirty_shader[MESA_SHADER_VERTEX] & FD_DIRTY_SHADER_TEX)
-      emit_textures(ctx, ring, SB_VERT_TEX, &ctx->tex[MESA_SHADER_VERTEX]);
+   if ((ctx->dirty_shader[MESA_SHADER_VERTEX] & FD_DIRTY_SHADER_TEX) ||
+       ((dirty & FD_DIRTY_PROG) && vp->tg4.count))
+      emit_textures(ctx, ring, SB_VERT_TEX, &ctx->tex[MESA_SHADER_VERTEX], vp);
 
-   if (ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_TEX)
-      emit_textures(ctx, ring, SB_FRAG_TEX, &ctx->tex[MESA_SHADER_FRAGMENT]);
+   if ((ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_TEX) ||
+       ((dirty & FD_DIRTY_PROG) && fp->tg4.count))
+      emit_textures(ctx, ring, SB_FRAG_TEX, &ctx->tex[MESA_SHADER_FRAGMENT], fp);
 }
 
 /* emit setup at begin of new cmdstream buffer (don't rely on previous

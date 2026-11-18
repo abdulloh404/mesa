@@ -193,9 +193,11 @@ static struct fd3_format formats[PIPE_FORMAT_COUNT] = {
    _T(R9G9B9E5_FLOAT,  9_9_9_E5_FLOAT, NONE,            WZYX),
 
    _T(Z24X8_UNORM,       X8Z24_UNORM, R8G8B8A8_UNORM, WZYX),
+   _T(X24S8_UINT,        8_8_8_8_UINT, NONE,          WZYX),
    _T(Z24_UNORM_S8_UINT, X8Z24_UNORM, R8G8B8A8_UNORM, WZYX),
    _T(Z32_FLOAT,         Z32_FLOAT,   R8G8B8A8_UNORM, WZYX),
    _T(Z32_FLOAT_S8X24_UINT, Z32_FLOAT,R8G8B8A8_UNORM, WZYX),
+   _T(X32_S8X24_UINT,    8_UINT,      NONE,           WZYX),
 
    /* 48-bit */
    V_(R16G16B16_UNORM,   16_16_16_UNORM, NONE, WZYX),
@@ -350,6 +352,12 @@ fd3_tex_swiz(enum pipe_format format, unsigned swizzle_r, unsigned swizzle_g,
              unsigned swizzle_b, unsigned swizzle_a)
 {
    const struct util_format_description *desc = util_format_description(format);
+   /* z24s8 stores stencil in the high byte. */
+   static const unsigned char x24s8_swiz[4] = {
+      PIPE_SWIZZLE_W, PIPE_SWIZZLE_0, PIPE_SWIZZLE_0, PIPE_SWIZZLE_1,
+   };
+   const unsigned char *fswiz =
+      format == PIPE_FORMAT_X24S8_UINT ? x24s8_swiz : desc->swizzle;
    unsigned char swiz[4] = {
       swizzle_r,
       swizzle_g,
@@ -357,7 +365,7 @@ fd3_tex_swiz(enum pipe_format format, unsigned swizzle_r, unsigned swizzle_g,
       swizzle_a,
    }, rswiz[4];
 
-   util_format_compose_swizzles(desc->swizzle, swiz, rswiz);
+   util_format_compose_swizzles(fswiz, swiz, rswiz);
 
    return A3XX_TEX_CONST_0_SWIZ_X(tex_swiz(rswiz[0])) |
           A3XX_TEX_CONST_0_SWIZ_Y(tex_swiz(rswiz[1])) |

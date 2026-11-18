@@ -840,6 +840,8 @@ ir3_setup_used_key(struct ir3_shader *shader)
       key->fastc_srgb = ~0;
       key->fsamples = ~0;
       memset(key->fsampler_swizzles, 0xff, sizeof(key->fsampler_swizzles));
+      if (shader->compiler->gen == 3 && info->uses_texture_gather)
+         key->fgather_border = 0xffff;
 
       if (info->inputs_read & VARYING_BITS_COLOR) {
          key->rasterflat = true;
@@ -865,6 +867,8 @@ ir3_setup_used_key(struct ir3_shader *shader)
       key->fastc_srgb = ~0;
       key->fsamples = ~0;
       memset(key->fsampler_swizzles, 0xff, sizeof(key->fsampler_swizzles));
+      if (shader->compiler->gen == 3 && info->uses_texture_gather)
+         key->fgather_border = 0xffff;
    } else {
       key->tessellation = ~0;
       key->has_gs = true;
@@ -873,6 +877,8 @@ ir3_setup_used_key(struct ir3_shader *shader)
          key->vastc_srgb = ~0;
          key->vsamples = ~0;
          memset(key->vsampler_swizzles, 0xff, sizeof(key->vsampler_swizzles));
+         if (shader->compiler->gen == 3 && info->uses_texture_gather)
+            key->vgather_border = 0xffff;
       }
 
       if (info->stage == MESA_SHADER_TESS_CTRL)
@@ -1096,6 +1102,10 @@ ir3_const_alloc_type_to_string(enum ir3_const_alloc_type type)
       return "primitive_param";
    case IR3_CONST_ALLOC_PRIMITIVE_MAP:
       return "primitive_map";
+   case IR3_CONST_ALLOC_SSBO_SIZES:
+      return "ssbo_sizes";
+   case IR3_CONST_ALLOC_IMAGE_DIMS:
+      return "image_dims";
    default:
       return "unknown";
    }

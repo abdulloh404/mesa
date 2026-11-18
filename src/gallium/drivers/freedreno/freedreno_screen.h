@@ -76,6 +76,7 @@ struct fd_screen {
    bool has_timestamp;
    bool has_robustness;
    bool has_syncobj;
+   bool has_cp_indirect;
 
    struct {
       /* Conservative LRZ (default true) invalidates LRZ on draws with
@@ -295,7 +296,8 @@ is_ir3(struct fd_screen *screen)
 static inline bool
 has_compute(struct fd_screen *screen)
 {
-   return is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen);
+   return is_a3xx(screen) || is_a4xx(screen) || is_a5xx(screen) ||
+          is_a6xx(screen);
 }
 
 #endif /* FREEDRENO_SCREEN_H_ */

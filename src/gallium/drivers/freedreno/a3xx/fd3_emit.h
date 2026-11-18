@@ -78,8 +78,17 @@ void fd3_emit_state(struct fd_context *ctx, struct fd_ringbuffer *ring,
 void fd3_emit_restore(struct fd_batch *batch,
                       struct fd_ringbuffer *ring) assert_dt;
 
+void fd3_emit_cs_textures(struct fd_context *ctx,
+                          struct fd_ringbuffer *ring,
+                          const struct ir3_shader_variant *v) assert_dt;
+
 void fd3_emit_init_screen(struct pipe_screen *pscreen);
 void fd3_emit_init(struct pipe_context *pctx);
+
+void fd3_emit_cs_consts(const struct ir3_shader_variant *v,
+                        struct fd_ringbuffer *ring, struct fd_context *ctx,
+                        const struct pipe_grid_info *info,
+                        struct fd_bo *shared) assert_dt;
 
 static inline void
 fd3_emit_ib(struct fd_ringbuffer *ring, struct fd_ringbuffer *target)

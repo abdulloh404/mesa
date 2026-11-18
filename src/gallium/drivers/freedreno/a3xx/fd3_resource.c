@@ -7,6 +7,8 @@
 #include "fd3_resource.h"
 #include "fd3_format.h"
 
+#include "util/format/u_format.h"
+
 static uint32_t
 setup_slices(struct fd_resource *rsc, uint32_t alignment,
              enum pipe_format format)
@@ -89,6 +91,9 @@ ok_format(enum pipe_format pfmt)
    case PIPE_FORMAT_R8_UINT:
    case PIPE_FORMAT_R8_SINT:
    case PIPE_FORMAT_Z32_FLOAT:
+      return false;
+   case PIPE_FORMAT_Z24_UNORM_S8_UINT:
+      /* A tiled z24s8 cannot be mapped. */
       return false;
    default:
       break;

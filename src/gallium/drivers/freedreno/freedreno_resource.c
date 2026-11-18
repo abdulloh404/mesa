@@ -576,10 +576,8 @@ fd_alloc_staging(struct fd_context *ctx, struct fd_resource *rsc,
    struct pipe_context *pctx = &ctx->base;
    struct pipe_resource tmpl = rsc->b.b;
 
-   /* We cannot currently do stencil export on earlier gens, and
-    * u_blitter cannot do blits involving stencil otherwise:
-    */
-   if ((ctx->screen->gen < 6) && !ctx->blit &&
+   /* a4xx and a5xx cannot map a stencil image. a3xx can. */
+   if (ctx->screen->gen != 3 && ctx->screen->gen < 6 && !ctx->blit &&
        (util_format_get_mask(tmpl.format) & PIPE_MASK_S))
       return NULL;
 

@@ -357,6 +357,12 @@ ir3_optimize_loop(struct ir3_compiler *compiler,
       }
       progress |= OPT(s, nir_opt_fp_math_ctrl);
       progress |= OPT(s, nir_opt_algebraic);
+      /* nir_lower_alu only lowers a 32-bit bitfield_reverse. Algebraic
+       * can produce a narrower one, and the lower_bit_size below runs
+       * too late to feed it back into lower_alu.
+       */
+      if (compiler->gen == 3)
+         progress |= OPT(s, nir_lower_bit_size, ir3_lower_bit_size, NULL);
       progress |= OPT(s, nir_lower_alu);
       progress |= OPT(s, nir_lower_pack);
       progress |= OPT(s, nir_lower_bit_size, ir3_lower_bit_size, NULL);
@@ -748,6 +754,18 @@ ir3_nir_min_lod_workaround(nir_shader *shader)
       nir_metadata_control_flow, NULL);
 }
 
+static bool
+lower_a3xx_helper_invocation(nir_builder *b, nir_intrinsic_instr *intr,
+                             void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_load_helper_invocation)
+      return false;
+
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_def_replace(&intr->def, nir_imm_false(b));
+   return true;
+}
+
 void
 ir3_finalize_nir(struct ir3_compiler *compiler,
                  const struct ir3_shader_nir_options *options,
@@ -832,6 +850,9 @@ ir3_finalize_nir(struct ir3_compiler *compiler,
    }
 
    OPT(s, nir_lower_is_helper_invocation);
+   if (compiler->gen == 3)
+      OPT(s, nir_shader_intrinsics_pass, lower_a3xx_helper_invocation,
+          nir_metadata_control_flow, NULL);
    OPT(s, nir_opt_combine_barriers, NULL, NULL);
 
    struct ir3_optimize_options optimize_options = {};
@@ -1476,6 +1497,13 @@ ir3_nir_set_threadsize(struct ir3_shader_variant *v, const nir_shader *s)
 
    if (mesa_shader_stage_is_compute(v->type)) {
       struct ir3_compiler *compiler = v->compiler;
+
+      /* Two-quad stg on A306 wrote address 0. */
+      if (compiler->gen == 3) {
+         v->shader_options.real_wavesize = IR3_DOUBLE_ONLY;
+         return;
+      }
+
       const shader_info *info = &s->info;
       unsigned threads_per_wg = info->workgroup_size[0] *
                                 info->workgroup_size[1] *
@@ -1527,7 +1555,171 @@ ir3_nir_lower_draw_id(nir_shader *shader)
                                      nir_metadata_control_flow, NULL);
 }
 
+/* a3xx GATHER4 with CLAMP_TO_BORDER returns one channel. Sample the four texels at lod 0. */
+static bool
+lower_a3xx_tg4_border(nir_builder *b, nir_tex_instr *tex, void *data)
+{
+   const struct ir3_shader_variant *so = data;
+   static const int corner[4][2] = {
+      { 0, 1 },
+      { 1, 1 },
+      { 1, 0 },
+      { 0, 0 },
+   };
+
+   if (tex->op != nir_texop_tg4 || tex->is_shadow)
+      return false;
+   if (tex->sampler_dim != GLSL_SAMPLER_DIM_2D || tex->sampler_index >= 16)
+      return false;
+   if (nir_tex_instr_src_index(tex, nir_tex_src_projector) >= 0)
+      return false;
+
+   uint16_t border = so->type == MESA_SHADER_VERTEX ? so->key.vgather_border
+                                                    : so->key.fgather_border;
+   if (!(border & (1u << tex->sampler_index)))
+      return false;
+
+   int coord_idx = nir_tex_instr_src_index(tex, nir_tex_src_coord);
+   if (coord_idx < 0)
+      return false;
+
+   b->cursor = nir_before_instr(&tex->instr);
+   nir_def *coord = tex->src[coord_idx].src.ssa;
+   unsigned bits = coord->bit_size;
+
+   unsigned txs_comps = tex->is_array ? 3 : 2;
+   nir_tex_instr *txs = nir_tex_instr_create(b->shader, 1);
+   txs->op = nir_texop_txs;
+   txs->sampler_dim = tex->sampler_dim;
+   txs->is_array = tex->is_array;
+   txs->texture_index = tex->texture_index;
+   txs->sampler_index = tex->sampler_index;
+   txs->dest_type = nir_type_uint32;
+   /* Sources are linked when the instruction is inserted. */
+   txs->src[0] = nir_tex_src_for_ssa(nir_tex_src_lod, nir_imm_int(b, 0));
+   nir_def_init(&txs->instr, &txs->def, txs_comps, 32);
+   nir_builder_instr_insert(b, &txs->instr);
+
+   nir_def *fsize = nir_u2fN(b, nir_channels(b, &txs->def, 0x3), bits);
+   nir_def *base = nir_ffloor(b, nir_fadd(b, nir_fmul(b, nir_trim_vector(b, coord, 2), fsize),
+                                          nir_imm_floatN_t(b, -0.5f, bits)));
+   int off_idx = nir_tex_instr_src_index(tex, nir_tex_src_offset);
+   nir_def *user_off = off_idx >= 0 ? tex->src[off_idx].src.ssa : NULL;
+   nir_def *comps[4];
+
+   for (unsigned i = 0; i < 4; i++) {
+      nir_def *ij = nir_fadd(b, base,
+                             nir_vec2(b, nir_imm_floatN_t(b, corner[i][0], bits),
+                                      nir_imm_floatN_t(b, corner[i][1], bits)));
+      if (user_off)
+         ij = nir_fadd(b, ij, nir_i2fN(b, user_off, bits));
+      nir_def *center = nir_fdiv(b, nir_fadd(b, ij, nir_imm_floatN_t(b, 0.5f, bits)), fsize);
+      if (tex->is_array) {
+         center = nir_vec3(b, nir_channel(b, center, 0), nir_channel(b, center, 1),
+                           nir_channel(b, coord, tex->coord_components - 1));
+      }
+
+      unsigned nsrc = 2;
+      for (unsigned s = 0; s < tex->num_srcs; s++) {
+         nir_tex_src_type t = tex->src[s].src_type;
+         if (t != nir_tex_src_coord && t != nir_tex_src_offset && t != nir_tex_src_lod)
+            nsrc++;
+      }
+      nir_tex_instr *txl = nir_tex_instr_create(b->shader, nsrc);
+      txl->op = nir_texop_txl;
+      txl->sampler_dim = tex->sampler_dim;
+      txl->dest_type = tex->dest_type;
+      txl->coord_components = center->num_components;
+      txl->is_array = tex->is_array;
+      txl->texture_index = tex->texture_index;
+      txl->sampler_index = tex->sampler_index;
+      txl->can_speculate = tex->can_speculate;
+      unsigned n = 0;
+      for (unsigned s = 0; s < tex->num_srcs; s++) {
+         nir_tex_src_type t = tex->src[s].src_type;
+         if (t == nir_tex_src_coord || t == nir_tex_src_offset || t == nir_tex_src_lod)
+            continue;
+         txl->src[n] = nir_tex_src_for_ssa(t, tex->src[s].src.ssa);
+         n++;
+      }
+      txl->src[n++] = nir_tex_src_for_ssa(nir_tex_src_coord, center);
+      txl->src[n++] = nir_tex_src_for_ssa(nir_tex_src_lod,
+                                          nir_imm_floatN_t(b, 0.0f, 32));
+      nir_def_init(&txl->instr, &txl->def, 4, tex->def.bit_size);
+      nir_builder_instr_insert(b, &txl->instr);
+      comps[i] = nir_channel(b, &txl->def, tex->component);
+   }
+
+   nir_def_rewrite_uses(&tex->def, nir_vec(b, comps, 4));
+   nir_instr_remove(&tex->instr);
+   return true;
+}
+
+static bool
+a3xx_atomic_intrinsic(nir_intrinsic_instr *intr)
+{
+   switch (intr->intrinsic) {
+   case nir_intrinsic_image_atomic:
+   case nir_intrinsic_image_atomic_swap:
+   case nir_intrinsic_image_deref_atomic:
+   case nir_intrinsic_image_deref_atomic_swap:
+   case nir_intrinsic_ssbo_atomic:
+   case nir_intrinsic_ssbo_atomic_swap:
+   case nir_intrinsic_ssbo_atomic_ir3:
+   case nir_intrinsic_ssbo_atomic_swap_ir3:
+   case nir_intrinsic_global_atomic:
+   case nir_intrinsic_global_atomic_swap:
+   case nir_intrinsic_shared_atomic:
+   case nir_intrinsic_shared_atomic_swap:
+      return true;
+   default:
+      return false;
+   }
+}
+
+/* Overlapped atomic addresses of one barrier region do not fit in the
+ * registers an a3xx workgroup can keep resident. Each atomic stays in its
+ * own block so the next address is not live yet.
+ */
 void
+ir3_nir_split_a3xx_atomics(nir_shader *s)
+{
+   nir_function_impl *impl = nir_shader_get_entrypoint(s);
+   unsigned n = 0, cap = 0;
+   nir_intrinsic_instr **atomics = NULL;
+
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr (instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+         if (!a3xx_atomic_intrinsic(intr))
+            continue;
+         if (n == cap) {
+            cap = MAX2(cap * 2, 8);
+            atomics = reralloc(NULL, atomics, nir_intrinsic_instr *, cap);
+         }
+         atomics[n++] = intr;
+      }
+   }
+
+   if (!n) {
+      ralloc_free(atomics);
+      return;
+   }
+
+   nir_builder b = nir_builder_create(impl);
+   for (int i = (int)n - 1; i >= 0; i--) {
+      b.cursor = nir_after_instr(&atomics[i]->instr);
+      nir_if *nif = nir_push_if(&b, nir_imm_true(&b));
+      nir_pop_if(&b, nif);
+   }
+
+   ralloc_free(atomics);
+   nir_progress(true, impl, nir_metadata_none);
+}
+
+bool
 ir3_nir_lower_variant(struct ir3_shader_variant *so,
                       const struct ir3_shader_nir_options *options,
                       nir_shader *s)
@@ -1543,6 +1735,12 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
    ir3_nir_set_threadsize(so, s);
 
    bool progress = false;
+
+   if (so->compiler->gen == 3 &&
+       (so->key.fgather_border || so->key.vgather_border)) {
+      progress |= nir_shader_tex_pass(s, lower_a3xx_tg4_border,
+                                      nir_metadata_control_flow, so);
+   }
 
    progress |= OPT(s, nir_lower_io_to_scalar, nir_var_mem_ssbo,
                    ir3_nir_should_scalarize_mem, so->compiler);
@@ -1807,6 +2005,7 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
    }
 
    nir_sweep(s);
+   return true;
 }
 
 bool
@@ -1909,6 +2108,49 @@ ir3_get_driver_param_info(const nir_shader *shader,
    }
 
    return true;
+}
+
+static void
+ir3_nir_scan_a3xx_image_dims(struct ir3_compiler *compiler, nir_shader *shader,
+                             struct ir3_const_image_dims *image_dims)
+{
+   if (compiler->gen != 3)
+      return;
+
+   nir_foreach_function (function, shader) {
+      if (!function->impl)
+         continue;
+
+      nir_foreach_block (block, function->impl) {
+         nir_foreach_instr (instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            switch (intr->intrinsic) {
+            case nir_intrinsic_image_atomic:
+            case nir_intrinsic_image_atomic_swap:
+            case nir_intrinsic_image_load:
+            case nir_intrinsic_image_store: {
+               /* a3xx has no image descriptor. Eight dwords hold the iova,
+                * pitch, layer stride, cpp, and the size.
+                */
+               if (!nir_src_is_const(intr->src[0]))
+                  break;
+               unsigned idx = nir_src_as_uint(intr->src[0]);
+               if (image_dims->mask & (1u << idx))
+                  break;
+               image_dims->mask |= (1u << idx);
+               image_dims->off[idx] = image_dims->count;
+               image_dims->count += 8;
+               break;
+            }
+            default:
+               break;
+            }
+         }
+      }
+   }
 }
 
 uint32_t
@@ -2058,9 +2300,23 @@ ir3_setup_const_state(nir_shader *nir, struct ir3_shader_variant *v,
    const_state->num_driver_params =
       ir3_nir_scan_driver_consts(compiler, nir, &v->key);
 
+   ir3_nir_scan_a3xx_image_dims(compiler, nir, &const_state->image_dims);
+   if (compiler->gen == 3 && const_state->image_dims.count > 0) {
+      ir3_const_reserve_space(&const_state->allocs, IR3_CONST_ALLOC_IMAGE_DIMS,
+                              align(const_state->image_dims.count, 4) / 4, 1);
+   }
+
    if ((compiler->gen < 5) && (v->stream_output.num_outputs > 0)) {
       const_state->num_driver_params =
          MAX2(const_state->num_driver_params, IR3_DP_VS(vtxcnt_max) + 1);
+   }
+
+   /* Gen 3 compute always owns the driver-param slots, so an unused
+    * workgroup id is a real constant rather than an id past the file.
+    */
+   if (compiler->gen == 3 && mesa_shader_stage_is_compute(v->type)) {
+      const_state->num_driver_params =
+         MAX2(const_state->num_driver_params, IR3_DP_CS(__pad) + 1);
    }
 
    const_state->num_ubos = nir->info.num_ubos;
@@ -2072,6 +2328,19 @@ ir3_setup_const_state(nir_shader *nir, struct ir3_shader_variant *v,
       ir3_alloc_driver_params(&const_state->allocs,
                               &const_state->num_driver_params, compiler,
                               v->type);
+   }
+
+   if (compiler->gen == 3 && mesa_shader_stage_is_compute(v->type) &&
+       nir->info.shared_size) {
+      ir3_const_alloc(&const_state->allocs, IR3_CONST_ALLOC_GLOBAL, 1, 1);
+   }
+
+   if (compiler->gen == 3 && mesa_shader_stage_is_compute(v->type) &&
+       v->num_ssbos > 0) {
+      ir3_const_alloc(&const_state->allocs, IR3_CONST_ALLOC_BINDLESS_BASE_ADDRS,
+                      DIV_ROUND_UP(v->num_ssbos, 4), 1);
+      ir3_const_alloc(&const_state->allocs, IR3_CONST_ALLOC_SSBO_SIZES,
+                      DIV_ROUND_UP(v->num_ssbos, 4), 1);
    }
 
    if ((v->type == MESA_SHADER_VERTEX) && (compiler->gen < 5) &&

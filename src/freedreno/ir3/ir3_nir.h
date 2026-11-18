@@ -76,9 +76,10 @@ void ir3_finalize_nir(struct ir3_compiler *compiler,
                       nir_shader *s);
 void ir3_nir_lower_io(nir_shader *s);
 void ir3_nir_post_finalize(struct ir3_shader *shader);
-void ir3_nir_lower_variant(struct ir3_shader_variant *so,
+bool ir3_nir_lower_variant(struct ir3_shader_variant *so,
                            const struct ir3_shader_nir_options *options,
                            nir_shader *s);
+void ir3_nir_split_a3xx_atomics(nir_shader *s);
 
 void ir3_setup_const_state(nir_shader *nir, struct ir3_shader_variant *v,
                            struct ir3_const_state *const_state);

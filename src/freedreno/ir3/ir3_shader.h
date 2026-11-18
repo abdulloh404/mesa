@@ -230,7 +230,11 @@ enum ir3_const_alloc_type {
    IR3_CONST_ALLOC_PRIMITIVE_MAP = 10,
    /* For SSBO emulation */
    IR3_CONST_ALLOC_BINDLESS_BASE_ADDRS = 11,
-   IR3_CONST_ALLOC_MAX = 12,
+   /* a3xx has no SSBO resinfo. Byte size of each SSBO, one dword. */
+   IR3_CONST_ALLOC_SSBO_SIZES = 12,
+   /* a3xx has no image descriptor. Eight dwords per image. */
+   IR3_CONST_ALLOC_IMAGE_DIMS = 13,
+   IR3_CONST_ALLOC_MAX = 14,
 };
 
 struct ir3_const_allocation {
@@ -278,6 +282,13 @@ struct ir3_imm_const_state {
  *
  * Note UBO size in bytes should be aligned to vec4
  */
+struct ir3_const_image_dims {
+   uint32_t mask;  /* bitmask of images that have image_store */
+   uint32_t count; /* number of consts allocated */
+   /* Eight dwords per a3xx image: iova, pitch, layer stride, cpp, and size. */
+   uint32_t off[IR3_MAX_SHADER_IMAGES];
+};
+
 struct ir3_const_state {
    unsigned num_ubos;
    unsigned num_app_ubos;      /* # of UBOs not including driver UBOs */
@@ -288,6 +299,8 @@ struct ir3_const_state {
    struct ir3_driver_ubo primitive_map_ubo, primitive_param_ubo;
 
    struct ir3_const_allocations allocs;
+
+   struct ir3_const_image_dims image_dims;
 
    /* State of ubo access lowered to push consts: */
    struct ir3_ubo_analysis_state ubo_state;
@@ -436,6 +449,9 @@ struct ir3_shader_key {
    /* per-component (3-bit) swizzles of each sampler (a4xx tg4): */
    uint16_t vsampler_swizzles[16];
    uint16_t fsampler_swizzles[16];
+
+   /* a3xx samplers using CLAMP_TO_BORDER. Gather of those is four samples. */
+   uint16_t vgather_border, fgather_border;
 };
 
 static inline unsigned
@@ -487,6 +503,7 @@ ir3_shader_key_changes_fs(struct ir3_shader_key *key,
    if (last_key->has_per_samp || key->has_per_samp) {
       if ((last_key->fsamples != key->fsamples) ||
           (last_key->fastc_srgb != key->fastc_srgb) ||
+          (last_key->fgather_border != key->fgather_border) ||
           memcmp(last_key->fsampler_swizzles, key->fsampler_swizzles,
                 sizeof(key->fsampler_swizzles)))
          return true;
@@ -512,6 +529,7 @@ ir3_shader_key_changes_vs(struct ir3_shader_key *key,
    if (last_key->has_per_samp || key->has_per_samp) {
       if ((last_key->vsamples != key->vsamples) ||
           (last_key->vastc_srgb != key->vastc_srgb) ||
+          (last_key->vgather_border != key->vgather_border) ||
           memcmp(last_key->vsampler_swizzles, key->vsampler_swizzles,
                 sizeof(key->vsampler_swizzles)))
          return true;

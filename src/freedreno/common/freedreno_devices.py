@@ -41,6 +41,8 @@ add_gpus([
         tile_max_w   = 992, # max_bitfield_val(4, 0, 5)
         tile_max_h   = max_bitfield_val(9, 5, 5),
         num_vsc_pipes = 8,
+        # Shared memory is a global scratch BO. LMSIZE is 4 bits of KiB
+        # and cannot hold the 32 KiB GLES minimum.
         cs_shared_mem_size = 32 * 1024,
         num_sp_cores = 0, # TODO
         wave_granularity = 2,

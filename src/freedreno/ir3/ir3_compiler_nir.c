@@ -1321,6 +1321,20 @@ emit_intrinsic_ssbo_size(struct ir3_context *ctx, nir_intrinsic_instr *intr,
                          struct ir3_instruction **dst)
 {
    struct ir3_builder *b = &ctx->build;
+
+   if (ctx->compiler->gen == 3) {
+      if (!nir_src_is_const(intr->src[0])) {
+         ctx->error = true;
+         dst[0] = create_immed(b, 0);
+         return;
+      }
+      unsigned idx = nir_src_as_uint(intr->src[0]);
+      unsigned cb = ir3_const_reg(ir3_const_state(ctx->so),
+                                  IR3_CONST_ALLOC_SSBO_SIZES, idx);
+      dst[0] = create_uniform_typed(b, cb, TYPE_U32);
+      return;
+   }
+
    struct ir3_instruction *ibo = ir3_ssbo_to_ibo(ctx, intr->src[0]);
    struct ir3_instruction *resinfo = ir3_RESINFO(b, ibo, 0);
    resinfo->cat6.iim_val = 1;
@@ -1702,8 +1716,10 @@ emit_intrinsic_load_image(struct ir3_context *ctx, nir_intrinsic_instr *intr,
 {
    /* If the image can be written, must use LDIB to retrieve data, rather than
     * through ISAM (which uses the texture cache and won't get previous writes).
+    * a3xx image access is a byte load of the resource, including readonly loads.
     */
-   if (!(nir_intrinsic_access(intr) & ACCESS_CAN_REORDER)) {
+   if (ctx->compiler->gen == 3 ||
+       !(nir_intrinsic_access(intr) & ACCESS_CAN_REORDER)) {
       ctx->funcs->emit_intrinsic_load_image(ctx, intr, dst);
       return;
    }
@@ -2084,13 +2100,23 @@ emit_intrinsic_barrier(struct ir3_context *ctx, nir_intrinsic_instr *intr)
          }
       }
 
+      if (ctx->compiler->gen == 3 && (modes & nir_var_mem_shared))
+         barrier->cat7.g = true;
+
       barrier->barrier_class = 0;
       barrier->barrier_conflict = 0;
 
       if (modes & nir_var_mem_shared) {
-         barrier->barrier_class |= IR3_BARRIER_SHARED_W;
-         barrier->barrier_conflict |=
-            IR3_BARRIER_SHARED_R | IR3_BARRIER_SHARED_W;
+         /* a3xx shared memory is ldg/stg of a scratch BO. */
+         if (ctx->compiler->gen == 3) {
+            barrier->barrier_class |= IR3_BARRIER_BUFFER_W;
+            barrier->barrier_conflict |=
+               IR3_BARRIER_BUFFER_R | IR3_BARRIER_BUFFER_W;
+         } else {
+            barrier->barrier_class |= IR3_BARRIER_SHARED_W;
+            barrier->barrier_conflict |=
+               IR3_BARRIER_SHARED_R | IR3_BARRIER_SHARED_W;
+         }
       }
 
       if (modes & (nir_var_mem_ssbo | nir_var_mem_global)) {
@@ -2100,9 +2126,16 @@ emit_intrinsic_barrier(struct ir3_context *ctx, nir_intrinsic_instr *intr)
       }
 
       if (modes & nir_var_image) {
-         barrier->barrier_class |= IR3_BARRIER_IMAGE_W;
-         barrier->barrier_conflict |=
-            IR3_BARRIER_IMAGE_W | IR3_BARRIER_IMAGE_R;
+         /* a3xx image access is ldg/stg/atomic.g, same class as SSBOs. */
+         if (ctx->compiler->gen == 3) {
+            barrier->barrier_class |= IR3_BARRIER_BUFFER_W;
+            barrier->barrier_conflict |=
+               IR3_BARRIER_BUFFER_R | IR3_BARRIER_BUFFER_W;
+         } else {
+            barrier->barrier_class |= IR3_BARRIER_IMAGE_W;
+            barrier->barrier_conflict |=
+               IR3_BARRIER_IMAGE_W | IR3_BARRIER_IMAGE_R;
+         }
       }
 
       /* make sure barrier doesn't get DCE'd */
@@ -2942,14 +2975,23 @@ emit_intrinsic(struct ir3_context *ctx, nir_intrinsic_instr *intr)
       dst[0] = ctx->funcs->emit_intrinsic_atomic_ssbo(ctx, intr);
       break;
    case nir_intrinsic_load_shared:
-      emit_intrinsic_load_shared(ctx, intr, dst);
+      if (ctx->compiler->gen == 3)
+         ir3_a3xx_load_shared(ctx, intr, dst);
+      else
+         emit_intrinsic_load_shared(ctx, intr, dst);
       break;
    case nir_intrinsic_store_shared:
-      emit_intrinsic_store_shared(ctx, intr);
+      if (ctx->compiler->gen == 3)
+         ir3_a3xx_store_shared(ctx, intr);
+      else
+         emit_intrinsic_store_shared(ctx, intr);
       break;
    case nir_intrinsic_shared_atomic:
    case nir_intrinsic_shared_atomic_swap:
-      dst[0] = emit_intrinsic_atomic_shared(ctx, intr);
+      if (ctx->compiler->gen == 3)
+         dst[0] = ir3_a3xx_atomic_shared(ctx, intr);
+      else
+         dst[0] = emit_intrinsic_atomic_shared(ctx, intr);
       break;
    case nir_intrinsic_load_scratch:
       emit_intrinsic_load_scratch(ctx, intr, dst);
@@ -4043,8 +4085,11 @@ emit_tex(struct ir3_context *ctx, nir_tex_instr *tex)
    }
 
    bool tg4_swizzle_fixup = false;
-   if (tex->op == nir_texop_tg4 && ctx->compiler->gen == 4 &&
-         ctx->sampler_swizzles[tex->texture_index] != 0x688 /* rgba */) {
+   /* a3xx returns texels as (i0j0, i0j1, i1j0, i1j1) even for rgba. */
+   bool tg4_reorder = tex->op == nir_texop_tg4 && ctx->compiler->gen == 3;
+   if (tex->op == nir_texop_tg4 &&
+       (ctx->compiler->gen == 3 || ctx->compiler->gen == 4) &&
+       ctx->sampler_swizzles[tex->texture_index] != 0x688 /* rgba */) {
       uint16_t swizzles = ctx->sampler_swizzles[tex->texture_index];
       uint16_t swizzle = (swizzles >> (tex->component * 3)) & 7;
       if (swizzle > 3) {
@@ -4135,6 +4180,14 @@ emit_tex(struct ir3_context *ctx, nir_tex_instr *tex)
             }
          }
       }
+
+      if (ctx->compiler->gen == 3) {
+         struct ir3_instruction *t[4] = { dst[0], dst[1], dst[2], dst[3] };
+         dst[0] = t[1];
+         dst[1] = t[3];
+         dst[2] = t[2];
+         dst[3] = t[0];
+      }
    } else if ((ctx->astc_srgb & (1 << tex->texture_index)) &&
        tex->op != nir_texop_tg4 && /* leave out tg4, unless it's on alpha? */
        !nir_tex_instr_is_query(tex)) {
@@ -4157,6 +4210,13 @@ emit_tex(struct ir3_context *ctx, nir_tex_instr *tex)
    } else {
       /* normal (non-workaround) case: */
       ir3_split_dest(b, dst, sam, 0, ncomp);
+      if (tg4_reorder) {
+         struct ir3_instruction *t[4] = { dst[0], dst[1], dst[2], dst[3] };
+         dst[0] = t[1];
+         dst[1] = t[3];
+         dst[2] = t[2];
+         dst[3] = t[0];
+      }
    }
 
    /* GETLOD returns results in 4.8 fixed point */
@@ -6228,7 +6288,8 @@ ir3_compile_shader_nir(struct ir3_compiler *compiler,
    if (ctx->astc_srgb)
       fixup_astc_srgb(ctx);
 
-   if (ctx->compiler->gen == 4 && ctx->s->info.uses_texture_gather)
+   if ((ctx->compiler->gen == 3 || ctx->compiler->gen == 4) &&
+       ctx->s->info.uses_texture_gather)
       fixup_tg4(ctx);
 
    if (IR3_QUIRK(ctx->compiler, QCTDD13523866_dummy_alu))

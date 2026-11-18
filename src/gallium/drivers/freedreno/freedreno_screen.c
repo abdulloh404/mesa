@@ -351,6 +351,16 @@ fd_init_shader_caps(struct fd_screen *screen)
             caps->max_shader_images = MIN2(24, caps->max_sampler_views);
             caps->max_shader_buffers = 24;
          }
+      } else if (is_a3xx(screen)) {
+         /* Fragment images share the compute byte-address path. SSBO
+          * base and size constants are only allocated and uploaded for
+          * compute, so a fragment SSBO would load its address from an
+          * unallocated constant.
+          */
+         if (i == MESA_SHADER_FRAGMENT || i == MESA_SHADER_COMPUTE)
+            caps->max_shader_images = 24;
+         if (i == MESA_SHADER_COMPUTE)
+            caps->max_shader_buffers = 24;
       }
    }
 }
@@ -562,7 +572,7 @@ fd_init_screen_caps(struct fd_screen *screen)
       caps->essl_feature_level = 320;
    } else if (is_a3xx(screen)) {
       caps->glsl_feature_level = 140;
-      caps->essl_feature_level = 300;
+      caps->essl_feature_level = 310;
    } else { /* a2xx */
       caps->glsl_feature_level = 120;
       caps->essl_feature_level = 100;
@@ -578,7 +588,8 @@ fd_init_screen_caps(struct fd_screen *screen)
       (is_a6xx(screen) && !screen->info->props.is_a702);
 
    caps->shader_buffer_offset_alignment =
-      is_a6xx(screen) ? 64 : (is_a5xx(screen) || is_a4xx(screen) ? 4 : 0);
+      is_a6xx(screen) ? 64 :
+      (is_a5xx(screen) || is_a4xx(screen) || is_a3xx(screen) ? 4 : 0);
 
    if (is_a6xx(screen)) {
       caps->linear_image_pitch_alignment = 64;
@@ -586,7 +597,7 @@ fd_init_screen_caps(struct fd_screen *screen)
    }
 
    caps->max_texture_gather_components =
-      is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen) ? 4 : 0;
+      is_a3xx(screen) || is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen) ? 4 : 0;
 
    /* TODO if we need this, do it in nir/ir3 backend to avoid breaking
     * precompile: */
@@ -603,7 +614,7 @@ fd_init_screen_caps(struct fd_screen *screen)
    caps->draw_indirect = is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen);
 
    caps->framebuffer_no_attachment =
-      is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen);
+      is_a3xx(screen) || is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen);
 
    /* name is confusing, but this turns on std430 packing */
    caps->load_constbuf = is_ir3(screen);
@@ -798,8 +809,13 @@ fd_get_compiler_options(struct pipe_screen *pscreen,
 {
    struct fd_screen *screen = fd_screen(pscreen);
 
-   if (is_ir3(screen))
-      return ir3_get_compiler_options(screen->compiler);
+   if (is_ir3(screen)) {
+      struct ir3_compiler *compiler = screen->compiler;
+
+      if (shader == MESA_SHADER_COMPUTE && screen->gen == 3)
+         return &compiler->nir_options_compute;
+      return ir3_get_compiler_options(compiler);
+   }
 
    return ir2_get_compiler_options();
 }
@@ -1056,6 +1072,7 @@ fd_screen_create(int fd,
    }
    screen->chip_id = val;
    screen->gen = fd_dev_gen(screen->dev_id);
+   screen->has_cp_indirect = screen->gen >= 4;
 
    if (fd_pipe_get_param(screen->pipe, FD_NR_PRIORITIES, &val)) {
       DBG("could not get # of rings");

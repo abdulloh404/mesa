@@ -17,6 +17,58 @@
 
 #include "ir3/ir3_compiler.h"
 
+/* Formats the ldg/stg packer can round-trip. R16 unorm is not a
+ * color target, so EXT_texture_norm16 stays off.
+ */
+static bool
+fd3_shader_image_format(enum pipe_format format)
+{
+   switch (format) {
+   case PIPE_FORMAT_R32G32B32A32_FLOAT:
+   case PIPE_FORMAT_R16G16B16A16_FLOAT:
+   case PIPE_FORMAT_R32G32_FLOAT:
+   case PIPE_FORMAT_R16G16_FLOAT:
+   case PIPE_FORMAT_R16_FLOAT:
+   case PIPE_FORMAT_R32_FLOAT:
+   case PIPE_FORMAT_R11G11B10_FLOAT:
+   case PIPE_FORMAT_R32G32B32A32_UINT:
+   case PIPE_FORMAT_R16G16B16A16_UINT:
+   case PIPE_FORMAT_R32G32_UINT:
+   case PIPE_FORMAT_R16G16_UINT:
+   case PIPE_FORMAT_R16_UINT:
+   case PIPE_FORMAT_R10G10B10A2_UINT:
+   case PIPE_FORMAT_R8G8B8A8_UINT:
+   case PIPE_FORMAT_R8G8_UINT:
+   case PIPE_FORMAT_R8_UINT:
+   case PIPE_FORMAT_R32_UINT:
+   case PIPE_FORMAT_R32G32B32A32_SINT:
+   case PIPE_FORMAT_R16G16B16A16_SINT:
+   case PIPE_FORMAT_R32G32_SINT:
+   case PIPE_FORMAT_R16G16_SINT:
+   case PIPE_FORMAT_R16_SINT:
+   case PIPE_FORMAT_R8G8B8A8_SINT:
+   case PIPE_FORMAT_R8G8_SINT:
+   case PIPE_FORMAT_R8_SINT:
+   case PIPE_FORMAT_R32_SINT:
+   case PIPE_FORMAT_R16G16B16A16_UNORM:
+   case PIPE_FORMAT_R16G16_UNORM:
+   case PIPE_FORMAT_R16_UNORM:
+   case PIPE_FORMAT_R10G10B10A2_UNORM:
+   case PIPE_FORMAT_R8G8B8A8_UNORM:
+   case PIPE_FORMAT_R8G8_UNORM:
+   case PIPE_FORMAT_R8_UNORM:
+   case PIPE_FORMAT_R16G16B16A16_SNORM:
+   case PIPE_FORMAT_R16G16_SNORM:
+   case PIPE_FORMAT_R16_SNORM:
+   case PIPE_FORMAT_R8G8B8A8_SNORM:
+   case PIPE_FORMAT_R8G8_SNORM:
+   case PIPE_FORMAT_R8_SNORM:
+      return true;
+   default:
+      return false;
+   }
+}
+
 static bool
 fd3_screen_is_format_supported(struct pipe_screen *pscreen,
                                enum pipe_format format,
@@ -56,6 +108,11 @@ fd3_screen_is_format_supported(struct pipe_screen *pscreen,
          retval |= usage & PIPE_BIND_BLENDABLE;
    }
 
+   /* For ARB_framebuffer_no_attachments: */
+   if ((usage & PIPE_BIND_RENDER_TARGET) && (format == PIPE_FORMAT_NONE)) {
+      retval |= usage & PIPE_BIND_RENDER_TARGET;
+   }
+
    if ((usage & PIPE_BIND_DEPTH_STENCIL) &&
        (fd_pipe2depth(format) != (enum adreno_rb_depth_format) ~0) &&
        (fd3_pipe2tex(format) != TFMT_NONE)) {
@@ -66,6 +123,9 @@ fd3_screen_is_format_supported(struct pipe_screen *pscreen,
        (fd_pipe2index(format) != (enum pc_di_index_size) ~0)) {
       retval |= PIPE_BIND_INDEX_BUFFER;
    }
+
+   if ((usage & PIPE_BIND_SHADER_IMAGE) && fd3_shader_image_format(format))
+      retval |= PIPE_BIND_SHADER_IMAGE;
 
    if (retval != usage) {
       DBG("not supported: format=%s, target=%d, sample_count=%d, "
