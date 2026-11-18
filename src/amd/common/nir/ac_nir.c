@@ -80,7 +80,7 @@ void ac_nir_set_options(const struct ac_compiler_info *info, bool use_llvm,
    options->lower_mul_2x32_64 = true;
    options->lower_iadd_sat = info->gfx_level <= GFX8;
    options->lower_hadd = true;
-   options->lower_bfloat16_conversions = true;
+   options->lower_bfloat16_conversions = info->gfx_level < GFX13 || use_llvm;
    options->has_ldexp = true;
    options->has_bfe = true;
    options->has_bfm = true;
