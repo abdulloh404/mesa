@@ -8,7 +8,7 @@ import sys
 from mako import exceptions
 from mako.template import Template
 
-from gen_opcodes import OPCODES, Props
+from gen_opcodes import CExpr, Latency, OPCODES, Props
 
 PROP_TO_C = {
     Props.HAS_JIP: 'GEN_OPCODE_PROP_HAS_JIP',
@@ -21,6 +21,42 @@ PROP_TO_C = {
 def c_props(props: Props) -> str:
     bits = [c for prop, c in PROP_TO_C.items() if props & prop]
     return ' | '.join(bits) if bits else '0'
+
+
+def c_value(value: int | CExpr) -> str:
+    return value.expr if isinstance(value, CExpr) else str(value)
+
+
+def c_latency_call(latency: Latency) -> str:
+    values = ', '.join(c_value(v) for v in (
+        latency.df_1, latency.df_sd, latency.df_sc,
+        latency.db_1, latency.db_sx,
+        latency.ls_1, latency.ld_1, latency.la_1, latency.lf_1,
+        latency.l_ss, latency.l_sd,
+    ))
+    return f'gen_perf_calculate_desc(info, {latency.unit}, {values})'
+
+
+def latency_cases(opcode):
+    latency = opcode.latency
+    if latency is None:
+        return []
+
+    if isinstance(latency, Latency):
+        return [('true', latency)]
+
+    assert all(isinstance(k, str) for k in latency.keys())
+    assert 'true' not in latency or list(latency)[-1] == 'true', \
+        f'{opcode.name}: unconditional latency case must be last'
+    return list(latency.items())
+
+
+def latency_groups(opcodes):
+    groups = {}
+    for opcode in opcodes:
+        if opcode.latency is not None:
+            groups.setdefault(id(opcode.latency), []).append(opcode)
+    return [(group, latency_cases(group[0])) for group in groups.values()]
 
 
 PUBLIC_HEADER_TEMPLATE = """/*
@@ -110,6 +146,7 @@ CODE_TEMPLATE = """/*
 
 #include \"gen_private.h\"
 #include \"gen_names.h\"
+#include \"gen_performance.h\"
 
 #include <assert.h>
 #include <stddef.h>
@@ -144,6 +181,39 @@ gen_opcode_from_string(const char *str, int size, bool *valid)
    *valid = false;
    return GEN_OP_ILLEGAL;
 }
+
+const struct gen_perf_desc *
+gen_opcode_perf_desc(const struct gen_perf_info *info,
+                     struct gen_perf_desc *desc)
+{
+   const struct intel_device_info *devinfo = info->devinfo;
+
+   switch (info->opcode) {
+% for group, cases in latency_groups:
+% if cases:
+% for opcode in group:
+   case GEN_OP_${opcode.enum_name}:
+% endfor
+% for predicate, latency in cases:
+      if (${predicate}) {
+% if latency is None:
+         return NULL;
+% else:
+         *desc = ${c_latency_call(latency)};
+         return desc;
+% endif
+      }
+% endfor
+      break;
+
+% endif
+% endfor
+   default:
+      break;
+   }
+
+   return NULL;
+}
 """
 
 
@@ -161,6 +231,8 @@ def main() -> int:
         template_input = {
             'opcodes': OPCODES,
             'c_props': c_props,
+            'c_latency_call': c_latency_call,
+            'latency_groups': latency_groups(OPCODES),
         }
         if args.public_header is not None:
             with open(args.public_header, 'w', encoding='utf-8') as f:

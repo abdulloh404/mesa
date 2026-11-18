@@ -10,6 +10,7 @@
 #include "brw_compiler.h"
 #include "brw_inst.h"
 #include "brw_isa_info.h"
+#include "compiler/gen/gen_helpers.h"
 
 static inline unsigned
 brw_inst_kind_size(brw_inst_kind kind)
@@ -620,28 +621,10 @@ brw_inst::size_read(const struct intel_device_info *devinfo, int arg) const
       break;
 
    case BRW_OPCODE_DPAS: {
-      const unsigned type_size = brw_type_size_bytes(src[arg].type);
       const brw_dpas_inst *dpas = as_dpas();
-
-      switch (arg) {
-      case 0:
-         assert(type_size == 4 || type_size == 2);
-         return dpas->rcount * reg_unit(devinfo) * 8 * type_size;
-      case 1:
-         return dpas->sdepth * reg_unit(devinfo) * REG_SIZE;
-      case 2:
-         /* This is simpler than the formula described in the Bspec, but it
-          * covers all of the cases that we support. Each inner sdepth
-          * iteration of the DPAS consumes a single dword for int8, uint8,
-          * float16, or bfloat16 types. These are the one source types
-          * currently supportable through Vulkan. This is independent of
-          * reg_unit.
-          */
-         return dpas->rcount * dpas->sdepth * 4;
-      default:
-         UNREACHABLE("Invalid source number.");
-      }
-      break;
+      return gen_dpas_src_size_bytes(devinfo->grf_size, exec_size,
+                                     dpas->rcount, dpas->sdepth,
+                                     brw_type_size_bytes(src[0].type), arg);
    }
 
    case SHADER_OPCODE_LOAD_REG:
