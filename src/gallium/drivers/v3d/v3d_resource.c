@@ -922,6 +922,129 @@ v3d_resource_create(struct pipe_screen *pscreen,
         return v3d_resource_create_with_modifiers(pscreen, tmpl, &mod, 1);
 }
 
+struct v3d_memory_object {
+        struct pipe_memory_object b;
+        struct v3d_bo *bo;
+};
+
+static struct pipe_memory_object *
+v3d_memobj_create_from_handle(struct pipe_screen *pscreen,
+                              struct winsys_handle *whandle, bool dedicated)
+{
+        struct v3d_screen *screen = v3d_screen(pscreen);
+        struct v3d_memory_object *memobj = CALLOC_STRUCT(v3d_memory_object);
+        if (!memobj)
+                return NULL;
+
+        switch (whandle->type) {
+        case WINSYS_HANDLE_TYPE_SHARED:
+                memobj->bo = v3d_bo_open_name(screen, whandle->handle);
+                break;
+        case WINSYS_HANDLE_TYPE_FD:
+                memobj->bo = v3d_bo_open_dmabuf(screen, whandle->handle);
+                break;
+        default:
+                mesa_loge("Attempt to import unsupported handle type %d",
+                          whandle->type);
+                break;
+        }
+
+        if (!memobj->bo) {
+                free(memobj);
+                return NULL;
+        }
+
+        memobj->b.dedicated = dedicated;
+
+        return &memobj->b;
+}
+
+static void
+v3d_memobj_destroy(struct pipe_screen *pscreen,
+                   struct pipe_memory_object *pmemobj)
+{
+        struct v3d_memory_object *memobj = (struct v3d_memory_object *)pmemobj;
+
+        v3d_bo_unreference(&memobj->bo);
+        free(pmemobj);
+}
+
+static struct pipe_resource *
+v3d_resource_from_memobj(struct pipe_screen *pscreen,
+                         const struct pipe_resource *tmpl,
+                         struct pipe_memory_object *pmemobj,
+                         uint64_t offset)
+{
+        struct v3d_screen *screen = v3d_screen(pscreen);
+        struct v3d_memory_object *memobj = (struct v3d_memory_object *)pmemobj;
+        struct v3d_resource *rsc = v3d_resource_setup(pscreen, tmpl);
+        struct pipe_resource *prsc;
+
+        if (!rsc)
+                return NULL;
+        prsc = &rsc->base;
+
+        /* We shouldn't get a scanout buffer here. */
+        assert(!(tmpl->bind & PIPE_BIND_SCANOUT));
+
+        /* V3D lays out multisample surfaces in UIF, which we can't infer
+         * from a raw memory object.
+         */
+        if (prsc->nr_samples > 1) {
+                mesa_loge("Attempt to import a multisample memory object");
+                goto fail;
+        }
+
+        /* Imported memory carries no tiling metadata; assume the same
+         * layout we would produce ourselves: UIF, unless a linear
+         * layout is explicitly requested. This matches the OPTIMAL
+         * tiling that v3dv produces by default, as both drivers share
+         * the same layout code. Buffers and 1D/1D_ARRAY textures are
+         * always raster-order, as in resource_create().
+         */
+        rsc->tiled = !(tmpl->bind & PIPE_BIND_LINEAR) &&
+                     tmpl->target != PIPE_BUFFER &&
+                     tmpl->target != PIPE_TEXTURE_1D &&
+                     tmpl->target != PIPE_TEXTURE_1D_ARRAY;
+
+        rsc->bo = v3d_bo_reference(memobj->bo);
+        rsc->from_memobj = true;
+
+        rsc->internal_format = prsc->format;
+
+        v3d_setup_slices(screen, rsc, 0, false);
+        v3d_debug_resource_layout(rsc, "memobj import");
+
+        if (offset != 0) {
+                if (rsc->tiled) {
+                        mesa_loge("Attempt to import unsupported "
+                                  "memobj offset %llu",
+                                  (unsigned long long)offset);
+                        goto fail;
+                }
+
+                for (int i = 0; i <= prsc->last_level; i++)
+                        rsc->slices[i].offset += offset;
+        }
+
+        if (offset + rsc->size > rsc->bo->size) {
+                mesa_loge("Attempt to import with overflowing offset "
+                          "(%llu + %u > %u)",
+                          (unsigned long long)offset,
+                          rsc->size, rsc->bo->size);
+                goto fail;
+        }
+
+        /* Prevent implicit clearing of the imported buffer contents. */
+        rsc->writes = 1;
+
+        return prsc;
+
+fail:
+        v3d_resource_destroy(pscreen, prsc);
+        return NULL;
+}
+
 static struct pipe_resource *
 v3d_resource_from_handle(struct pipe_screen *pscreen,
                          const struct pipe_resource *tmpl,
@@ -1106,6 +1229,14 @@ v3d_flush_resource(struct pipe_context *pctx, struct pipe_resource *prsc)
          * convert it.
          */
         struct v3d_resource *rsc = v3d_resource(prsc);
+
+        /* The layout of an imported memory object is dictated by the
+         * exporter, and replacing its BO would detach it from the shared
+         * memory.
+         */
+        if (rsc->from_memobj)
+                return;
+
         if (rsc->tiled &&
             rsc->slices[0].tiling != V3D_TILING_UIF_XOR &&
             rsc->slices[0].tiling != V3D_TILING_UIF_NO_XOR) {
@@ -1193,6 +1324,11 @@ v3d_resource_screen_init(struct pipe_screen *pscreen)
                 v3d_resource_create_with_modifiers;
         pscreen->resource_create = u_transfer_helper_resource_create;
         pscreen->resource_from_handle = v3d_resource_from_handle;
+
+        /* GL_EXT_memory_object */
+        pscreen->memobj_create_from_handle = v3d_memobj_create_from_handle;
+        pscreen->memobj_destroy = v3d_memobj_destroy;
+        pscreen->resource_from_memobj = v3d_resource_from_memobj;
         pscreen->resource_get_handle = v3d_resource_get_handle;
         pscreen->resource_get_param = v3d_resource_get_param;
         pscreen->resource_destroy = u_transfer_helper_resource_destroy;
