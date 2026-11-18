@@ -30,6 +30,7 @@
 #include "drm-uapi/dma-buf.h"
 
 #include <fcntl.h>
+#include <string.h>
 
 bool
 i915_gem_create_context(int fd, uint32_t *context_id)
@@ -64,6 +65,11 @@ i915_gem_create_context_engines(int fd,
    I915_DEFINE_CONTEXT_PARAM_ENGINES(engines_param, 64);
    engines_param.extensions = 0;
 
+   /* Load balancing extensions of the engines turned into virtual engines.
+    * i915 has at most 8 instances of the classes worth balancing (I915_MAX_VCS).
+    */
+   I915_DEFINE_CONTEXT_ENGINES_LOAD_BALANCE(balance[64], 8);
+
    /* For each type of intel_engine_class of interest, we keep track of
     * the previous engine instance used.
     */
@@ -84,8 +90,42 @@ i915_gem_create_context_engines(int fd,
              engine_class == INTEL_ENGINE_CLASS_COPY ||
              engine_class == INTEL_ENGINE_CLASS_COMPUTE ||
              engine_class == INTEL_ENGINE_CLASS_VIDEO);
-      if (intel_engines_count_matching(info, filter) <= 0)
+      const int count = intel_engines_count_matching(info, filter);
+      if (count <= 0)
          return false;
+
+      /* Let the kernel pick, for each submission, the first idle instance
+       * among all the matching ones. The slot gets an invalid engine, which
+       * the load balancing extension replaces with the virtual engine.
+       */
+      if ((flags & INTEL_GEM_CREATE_CONTEXT_EXT_LOAD_BALANCE_FLAG) &&
+          count > 1 && count <= (int)ARRAY_SIZE(balance[i].engines)) {
+         memset(&balance[i], 0, sizeof(balance[i]));
+         balance[i].engine_index = i;
+         balance[i].num_siblings = count;
+
+         int sibling = 0;
+         for (unsigned e = 0; e < info->num_engines; e++) {
+            if (!intel_engine_matches(&info->engines[e], filter))
+               continue;
+            balance[i].engines[sibling].engine_class =
+               intel_engine_class_to_i915(engine_class);
+            balance[i].engines[sibling].engine_instance =
+               info->engines[e].engine_instance;
+            sibling++;
+         }
+         assert(sibling == count);
+
+         /* The uAPI structures are packed, chain the extensions directly. */
+         balance[i].base.name = I915_CONTEXT_ENGINES_EXT_LOAD_BALANCE;
+         balance[i].base.next_extension = engines_param.extensions;
+         engines_param.extensions = (uintptr_t)&balance[i];
+         engines_param.engines[i].engine_class =
+            (__u16)I915_ENGINE_CLASS_INVALID;
+         engines_param.engines[i].engine_instance =
+            (__u16)I915_ENGINE_CLASS_INVALID_NONE;
+         continue;
+      }
 
       /* Run through the engines reported by the kernel looking for the next
        * matching instance. We loop in case we want to create multiple
