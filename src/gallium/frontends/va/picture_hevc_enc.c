@@ -460,11 +460,8 @@ static void profile_tier(struct vl_rbsp *rbsp, struct pipe_h265_profile_tier *pt
    pt->general_interlaced_source_flag = vl_rbsp_u(rbsp, 1);
    pt->general_non_packed_constraint_flag = vl_rbsp_u(rbsp, 1);
    pt->general_frame_only_constraint_flag = vl_rbsp_u(rbsp, 1);
-
-   /* general_reserved_zero_44bits */
-   vl_rbsp_u(rbsp, 16);
-   vl_rbsp_u(rbsp, 16);
-   vl_rbsp_u(rbsp, 12);
+   pt->general_constraint_flags = (uint64_t)vl_rbsp_u(rbsp, 32) << 12;
+   pt->general_constraint_flags |= vl_rbsp_u(rbsp, 12);
 }
 
 static void profile_tier_level(struct vl_rbsp *rbsp,

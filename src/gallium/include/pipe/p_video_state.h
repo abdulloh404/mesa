@@ -1064,6 +1064,7 @@ struct pipe_h265_profile_tier
    uint8_t general_profile_space;
    uint8_t general_profile_idc;
    uint32_t general_profile_compatibility_flag;
+   uint64_t general_constraint_flags;
 };
 
 struct pipe_h265_profile_tier_level
