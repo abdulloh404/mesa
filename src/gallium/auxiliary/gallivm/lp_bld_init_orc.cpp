@@ -120,14 +120,18 @@ public:
 
 LLVMEnsureMultithreaded lLVMEnsureMultithreaded;
 
-DEFINE_SIMPLE_CONVERSION_FUNCTIONS(llvm::orc::ThreadSafeContext,
-                                   LLVMOrcThreadSafeContextRef)
-DEFINE_SIMPLE_CONVERSION_FUNCTIONS(llvm::orc::IRTransformLayer,
-                                   LLVMOrcIRTransformLayerRef)
-DEFINE_SIMPLE_CONVERSION_FUNCTIONS(llvm::orc::LLJIT, LLVMOrcLLJITRef)
-DEFINE_SIMPLE_CONVERSION_FUNCTIONS(llvm::orc::JITDylib, LLVMOrcJITDylibRef)
-DEFINE_SIMPLE_CONVERSION_FUNCTIONS(llvm::orc::JITTargetMachineBuilder,
-                                   LLVMOrcJITTargetMachineBuilderRef)
+DEFINE_SIMPLE_CONVERSION_FUNCTIONS(llvm::orc::JITDylib,
+                                   LLVMOrcJITDylibRef)
+LLVMOrcLLJITRef wrap(const llvm::orc::LLJIT *P) {
+   return reinterpret_cast<LLVMOrcLLJITRef>(const_cast<llvm::orc::LLJIT *>(P));
+}
+LLVMOrcIRTransformLayerRef wrap(const llvm::orc::IRTransformLayer *P) {
+   return reinterpret_cast<LLVMOrcIRTransformLayerRef>(
+      const_cast<llvm::orc::IRTransformLayer *>(P));
+}
+llvm::orc::ThreadSafeContext *unwrap(LLVMOrcThreadSafeContextRef P) {
+   return reinterpret_cast<llvm::orc::ThreadSafeContext *>(P);
+}
 LLVMTargetMachineRef wrap(const llvm::TargetMachine *P) {
    return reinterpret_cast<LLVMTargetMachineRef>(const_cast<llvm::TargetMachine*>(P));
 }
