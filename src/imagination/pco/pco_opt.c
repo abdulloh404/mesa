@@ -412,6 +412,10 @@ static inline bool try_fwd_prop_fimov(pco_instr *parent_instr, pco_ref *psrc, pc
    if (parent_instr->op != PCO_OP_FMOV && parent_instr->op != PCO_OP_IMOV)
       return false;
 
+   /* Only do this for instructions in the same block. */
+   if (parent_instr->parent_block != instr->parent_block)
+      return false;
+
    /* Can't forward propagate sat. */
    if (parent_instr->op == PCO_OP_FMOV && pco_instr_get_fsat(parent_instr))
       return false;
