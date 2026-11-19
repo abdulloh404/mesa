@@ -838,6 +838,39 @@ etna_ml_lower_add_v8(struct etna_ml_subgraph *subgraph,
       min *= -1.0;
 
    calc_quant_params(min, max, &operation->weight_scale, &operation->weight_zero_point);
+   if (!subtract) {
+      /* ADD uses convolution weights to account for the two input scales.
+       * Choose two integers whose ratio is close to the scale ratio.
+       * Subtraction keeps the quantization chosen above.
+       */
+      double largest = MAX2(poperation->input_tensors[0]->scale,
+                            poperation->input_tensors[1]->scale);
+      /* Put the smaller scale on top so the ratio is at most one. */
+      double ratio = MIN2(poperation->input_tensors[0]->scale,
+                          poperation->input_tensors[1]->scale) / largest;
+      double best_error = INFINITY;
+      unsigned best_denominator = 255;
+      /* Both weights must fit in an unsigned byte. For each denominator,
+       * round to the nearest numerator and compare the resulting ratio.
+       */
+      for (unsigned denominator = 1; denominator <= 255; denominator++) {
+         unsigned numerator = round(ratio * denominator);
+         double error = fabs((double)numerator / denominator - ratio);
+         /* On a tie, keep the larger denominator. */
+         if (error <= best_error) {
+            best_error = error;
+            best_denominator = denominator;
+         }
+      }
+      /* The combined input uses the first input's scale. With this weight
+       * scale, the larger-scale input gets a weight of best_denominator;
+       * the other gets the rounded numerator when weights are built below.
+       */
+      operation->weight_scale = largest /
+         (poperation->input_tensors[0]->scale * best_denominator);
+      operation->weight_zero_point = 0;
+   }
+
 
    unsigned kernel_size = operation->output_channels * operation->weight_width * operation->weight_height * operation->input_channels;
    operation->weight_tensor = calloc(1, kernel_size);
