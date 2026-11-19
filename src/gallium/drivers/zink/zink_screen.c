@@ -816,6 +816,8 @@ zink_init_screen_caps(struct zink_screen *screen)
    caps->map_unsynchronized_thread_safe = true;
    caps->map_unsynchronized_texture_thread_safe = true;
    caps->shareable_shaders = true;
+   caps->subgroup_size_control = screen->info.feats13.subgroupSizeControl &&
+      (screen->info.props13.requiredSubgroupSizeStages & VK_SHADER_STAGE_COMPUTE_BIT);
    caps->device_reset_status_query = true;
    caps->query_memory_info = true;
    caps->npot_textures = true;

@@ -1238,6 +1238,12 @@ struct pipe_caps {
    float conservative_raster_dilate_granularity;
 
    struct pipe_mesh_caps mesh;
+   /* Whether the driver can pin a compute kernel to a specific subgroup
+    * size (VK_EXT_subgroup_size_control or equivalent). Frontends need
+    * this for subgroup emulation, which inflates the dispatch and pins
+    * the physical wave size.
+    */
+   bool subgroup_size_control;
 };
 
 /**

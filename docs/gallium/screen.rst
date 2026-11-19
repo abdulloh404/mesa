@@ -697,6 +697,10 @@ Capability about the features and limits of the driver/GPU.
 * ``pipe_caps.needs_split_planar_samplers``: Whether sampling a natively stored
   planar YUV format needs one sampler view per plane. The state tracker then
   adds the plane views and converts to RGB in the shader.
+* ``pipe_caps.subgroup_size_control``: Whether the driver can pin a compute
+  kernel to a specific subgroup size. Frontends use this to emulate subgroup
+  sizes below the hardware minimum: the dispatch is inflated so that one
+  logical subgroup maps to one physical wave, and the wave size is pinned.
 
 
 .. _pipe_shader_caps:
