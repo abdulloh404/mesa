@@ -4,6 +4,9 @@
  */
 
 #include <algorithm>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
@@ -23,6 +26,27 @@
 
 #define TOLERANCE 6
 
+static unsigned
+get_tolerance(unsigned tolerance)
+{
+   const char *env = os_get_option("TEFLON_TOLERANCE");
+   char *end;
+   unsigned long value;
+
+   if (!env)
+      return tolerance;
+
+   errno = 0;
+   value = strtoul(env, &end, 0);
+   if (errno || end == env || *end != '\0' || value > UINT_MAX) {
+      std::cerr << "Ignoring invalid TEFLON_TOLERANCE value: " << env
+                << "\n";
+      return tolerance;
+   }
+
+   return value;
+}
+
 static void
 test_model(void *buf, size_t buf_size, std::string cache_dir, unsigned tolerance)
 {
@@ -36,6 +60,8 @@ test_model(void *buf, size_t buf_size, std::string cache_dir, unsigned tolerance
 
    TfLiteModel *model = TfLiteModelCreate(buf, buf_size);
    assert(model);
+
+   tolerance = get_tolerance(tolerance);
 
    run_model(model, EXECUTOR_CPU, &input, &num_inputs, &cpu_output, &output_sizes, &output_types, &num_outputs, cache_dir);
    run_model(model, EXECUTOR_NPU, &input, &num_inputs, &npu_output, &output_sizes, &output_types, &num_outputs, cache_dir);
