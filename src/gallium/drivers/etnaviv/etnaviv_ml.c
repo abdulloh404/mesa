@@ -556,6 +556,30 @@ lower_operations(struct etna_ml_subgraph *subgraph,
       }
    }
 
+   /* Internal users still need the NCHW tensor. Give external users a
+    * separate NHWC copy rather than changing the shared buffer.
+    */
+   for (unsigned i = 0; i < count; i++) {
+      for (unsigned j = 0; j < poperations[i].output_count; j++) {
+         struct pipe_tensor *output = poperations[i].output_tensors[j];
+         struct etna_ml_tensor *tensor = etna_ml_get_tensor(subgraph, output->index);
+         if (!output->is_external_output || tensor->external_output ||
+             !etna_ml_find_consumer(poperations, count, output->index) ||
+             !is_3d(output) ||
+             tensor->act_layout != ETNA_ML_LAYOUT_NCHW ||
+             tensor->exp_layout != ETNA_ML_LAYOUT_NHWC)
+            continue;
+
+         struct etna_operation *detranspose = calloc(1, sizeof(*detranspose));
+         etna_ml_lower_detranspose(subgraph, output, detranspose);
+         detranspose->output_tensors[0] = etna_ml_allocate_tensor(subgraph);
+         tensor->external_output = etna_ml_get_tensor(subgraph, detranspose->output_tensors[0]);
+         tensor->external_output->act_layout = ETNA_ML_LAYOUT_NHWC;
+         tensor->external_output->exp_layout = ETNA_ML_LAYOUT_NHWC;
+         list_addtail(&detranspose->link, etna_operations);
+      }
+   }
+
    list_for_each_entry(struct etna_operation, operation, etna_operations, link) {
       if (operation->type == ETNA_JOB_TYPE_CONCAT) {
          etna_ml_create_tensor(subgraph, operation->output_tensors[0], operation->output_tensor_sizes[0]);
@@ -1079,7 +1103,11 @@ etna_ml_subgraph_read_outputs(struct pipe_context *context, struct pipe_ml_subgr
    }
 
    for (int i = 0; i < outputs_count; i++) {
-      struct pipe_resource *res = etna_ml_get_resource(subgraph, output_idxs[i]);
+      struct etna_ml_tensor *tensor = etna_ml_get_tensor(subgraph, output_idxs[i]);
+      /* Read the converted copy when the original is shared internally. */
+      if (tensor->external_output)
+         tensor = tensor->external_output;
+      struct pipe_resource *res = tensor->resource;
       if (is_signed[i]) {
          struct pipe_transfer *src_transfer;
          uint8_t *src_map;
@@ -1089,12 +1117,12 @@ etna_ml_subgraph_read_outputs(struct pipe_context *context, struct pipe_ml_subgr
                                                      PIPE_MAP_READ,
                                                      &src_transfer);
          assert(src_map);
-         for (unsigned k = 0; k < etna_ml_get_size(subgraph, output_idxs[i]); k++) {
+         for (unsigned k = 0; k < tensor->size; k++) {
             ((uint8_t *)(outputs[i]))[k] = src_map[k] - 128;
          }
          pipe_buffer_unmap(context, src_transfer);
       } else {
-         pipe_buffer_read(context, res, 0, etna_ml_get_size(subgraph, output_idxs[i]), outputs[i]);
+         pipe_buffer_read(context, res, 0, tensor->size, outputs[i]);
       }
    }
 }
