@@ -457,8 +457,10 @@ BlockScheduler::maybe_select_tex_or_free_scheduler(SchedulerState& current_sched
        m_current_block->expected_ar_uses() == 0) {
       if (last_scheduler != sched_free && free_ready.size() >= 4)
          current_scheduler = sched_free;
-      else if (tex_ready.size() > (m_chip_class >= ISA_CC_EVERGREEN ? 15 : 7))
+      else if (tex_ready.size() >= (m_chip_class >= ISA_CC_EVERGREEN ? 4 : 2))
          current_scheduler = sched_tex;
+      else if (fetches_ready.size() >= (m_chip_class >= ISA_CC_EVERGREEN ? 4 : 2))
+         current_scheduler = sched_fetch;
    }
 }
 
