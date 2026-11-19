@@ -805,6 +805,7 @@ r600_lower_and_optimize_nir(nir_shader *sh,
       NIR_PASS(_, sh, r600_vectorize_vs_inputs);
 
    if (sh->info.stage == MESA_SHADER_FRAGMENT) {
+      NIR_PASS(_, sh, nir_opt_move_discards_to_top);
       NIR_PASS(_, sh, nir_lower_fragcoord_wtrans);
       NIR_PASS(_, sh, r600_lower_fs_out_to_vector);
       NIR_PASS(_, sh, nir_opt_dce);
