@@ -471,6 +471,24 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             break;
          }
          case PIPE_ML_OPERATION_TYPE_RESHAPE: {
+            struct etna_ml_tensor *input = etna_ml_get_tensor(subgraph, input_tensors[0]);
+
+            /* Reshape reuses the buffer without moving values. Put them in
+             * the order expected by the graph before changing the shape.
+             */
+            if (input->act_layout == ETNA_ML_LAYOUT_NCHW &&
+                input->exp_layout == ETNA_ML_LAYOUT_NHWC) {
+               struct etna_operation *detranspose = calloc(1, sizeof(*detranspose));
+               etna_ml_lower_detranspose(subgraph, poperation->input_tensors[0], detranspose);
+               detranspose->input_tensors[0] = input_tensors[0];
+               detranspose->output_tensors[0] = etna_ml_allocate_tensor(subgraph);
+               input_tensors[0] = detranspose->output_tensors[0];
+               list_addtail(&detranspose->link, etna_operations);
+
+               struct etna_ml_tensor *converted = etna_ml_get_tensor(subgraph, input_tensors[0]);
+               converted->act_layout = ETNA_ML_LAYOUT_NHWC;
+               converted->exp_layout = ETNA_ML_LAYOUT_NHWC;
+            }
             add_bypass(poperation, input_tensors[0], operation, etna_operations);
             break;
          }
