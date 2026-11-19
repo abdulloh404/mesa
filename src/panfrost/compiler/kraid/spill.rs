@@ -253,14 +253,80 @@ impl LocalNextUseIter {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum RematValue {
+    Imm32(u32, Swizzle),
+    FAU(FAURef, Swizzle),
+}
+
+impl RematValue {
+    pub fn from_copy(
+        op: &OpCopy,
+    ) -> impl Iterator<Item = (SSAValue, RematValue)> + use<> {
+        // Data of the final iterator
+        let mut out = [None, None];
+
+        let DstRef::SSA(dst_vec) = &op.dst.dst_ref else {
+            return out.into_iter().flatten();
+        };
+
+        match dst_vec.bytes() {
+            1 => debug_assert!(op.src.swizzle.replicates_byte()),
+            2 => debug_assert!(op.src.swizzle.replicates_half()),
+            _ => debug_assert!(op.src.swizzle.is_none()),
+        }
+
+        match &op.src.src_ref {
+            SrcRef::Zero => {
+                let remat = RematValue::Imm32(0, op.src.swizzle);
+                for (o, ssa) in out.iter_mut().zip(dst_vec) {
+                    *o = Some((*ssa, remat));
+                }
+            }
+            SrcRef::Imm32(u) => {
+                debug_assert_eq!(dst_vec.comps(), 1);
+                let remat = RematValue::Imm32(u.get(), op.src.swizzle);
+                out[0] = Some((dst_vec[0], remat));
+            }
+            SrcRef::Imm64(u) => {
+                debug_assert_eq!(dst_vec.comps(), 2);
+                let remat_low =
+                    RematValue::Imm32(u.get() as u32, Swizzle::NONE);
+                let remat_high =
+                    RematValue::Imm32((u.get() >> 32) as u32, Swizzle::NONE);
+                out[0] = Some((dst_vec[0], remat_low));
+                out[1] = Some((dst_vec[1], remat_high));
+            }
+            SrcRef::FAU(fau) => {
+                for w in 0..dst_vec.comps() {
+                    let ssa = dst_vec[usize::from(w)];
+                    let spill = RematValue::FAU(fau.word(w), op.src.swizzle);
+                    out[usize::from(w)] = Some((ssa, spill));
+                }
+            }
+            _ => {}
+        }
+
+        out.into_iter().flatten()
+    }
+}
+
+impl From<RematValue> for Src {
+    fn from(val: RematValue) -> Src {
+        match val {
+            RematValue::Imm32(u, swz) => Src::from(u).swizzle(swz),
+            RematValue::FAU(fau, swz) => Src::from(fau).swizzle(swz),
+        }
+    }
+}
+
 /// An enum representing a spill value.  A spill value may be a memory location
-/// but it may also be a 32-bit constant or a 32-bit [FAURef].  For the former,
+/// but it may also be a rematerializable value (imm or FAU).  For the former,
 /// we have to emit a fill after the SSA value is first defined.  For the later
 /// two, no spill is needed and fills are effectively free.
 #[derive(Clone, Copy)]
 enum SpillValue {
-    Imm32(u32, Swizzle),
-    FAU(FAURef, Swizzle),
+    Remat(RematValue),
     Mem(SSAValue),
 }
 
@@ -273,15 +339,14 @@ impl SpillValue {
     }
 
     fn is_const(&self) -> bool {
-        matches!(self, SpillValue::Imm32(_, _) | SpillValue::FAU(_, _))
+        matches!(self, SpillValue::Remat(_))
     }
 }
 
 impl From<SpillValue> for Src {
     fn from(spill: SpillValue) -> Src {
         match spill {
-            SpillValue::Imm32(u, swz) => Src::from(u).swizzle(swz),
-            SpillValue::FAU(fau, swz) => Src::from(fau).swizzle(swz),
+            SpillValue::Remat(remat) => remat.into(),
             SpillValue::Mem(mem) => mem.into(),
         }
     }
@@ -326,50 +391,12 @@ impl SpillMap {
     }
 
     fn add_copy_if_const(&mut self, op: &OpCopy) -> bool {
-        let DstRef::SSA(dst_vec) = &op.dst.dst_ref else {
-            return false;
-        };
-
-        match dst_vec.bytes() {
-            1 => debug_assert!(op.src.swizzle.replicates_byte()),
-            2 => debug_assert!(op.src.swizzle.replicates_half()),
-            _ => debug_assert!(op.src.swizzle.is_none()),
+        let mut added = false;
+        for (ssa, remat) in RematValue::from_copy(op) {
+            added = true;
+            self.insert(ssa, SpillValue::Remat(remat));
         }
-
-        match &op.src.src_ref {
-            SrcRef::Zero => {
-                let spill = SpillValue::Imm32(0, op.src.swizzle);
-                for &ssa in dst_vec {
-                    self.insert(ssa, spill);
-                }
-                true
-            }
-            SrcRef::Imm32(u) => {
-                debug_assert_eq!(dst_vec.comps(), 1);
-                let spill = SpillValue::Imm32(u.get(), op.src.swizzle);
-                self.insert(dst_vec[0], spill);
-                true
-            }
-            SrcRef::Imm64(u) => {
-                debug_assert_eq!(dst_vec.comps(), 2);
-                let spill_low =
-                    SpillValue::Imm32(u.get() as u32, Swizzle::NONE);
-                let spill_high =
-                    SpillValue::Imm32((u.get() >> 32) as u32, Swizzle::NONE);
-                self.insert(dst_vec[0], spill_low);
-                self.insert(dst_vec[1], spill_high);
-                true
-            }
-            SrcRef::FAU(fau) => {
-                for w in 0..dst_vec.comps() {
-                    let ssa = dst_vec[usize::from(w)];
-                    let spill = SpillValue::FAU(fau.word(w), op.src.swizzle);
-                    self.insert(ssa, spill);
-                }
-                true
-            }
-            _ => false,
-        }
+        added
     }
 
     fn add_spill(
