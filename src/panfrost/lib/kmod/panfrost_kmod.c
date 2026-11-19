@@ -1445,10 +1445,8 @@ panfrost_virtio_gpu_dev_create(int fd, uint32_t flags,
    }
 
    pan_vdrm_dev->vdrm = pan_kmod_vdrm_virtio_gpu_connect(fd, VIRTGPU_DRM_CONTEXT_PANFROST);
-   if (!pan_vdrm_dev->vdrm) {
-      mesa_logw("failed to connect to vdrm backend");
+   if (!pan_vdrm_dev->vdrm)
       goto vdrm_connect_fail;
-   }
 
    int ret = vdrm_kmod_dev_init(fd, flags, pan_vdrm_dev, allocator,
                                 &panfrost_virtio_gpu_ops,
@@ -1524,10 +1522,8 @@ panfrost_vpipe_dev_create(int fd, uint32_t flags,
    }
 
    pan_vdrm_dev->vdrm = vdrm_device_connect(-1, VIRTGPU_DRM_CONTEXT_PANFROST);
-   if (!pan_vdrm_dev->vdrm) {
-      mesa_loge("failed to connect to vdrm backend");
+   if (!pan_vdrm_dev->vdrm)
       goto vdrm_connect_fail;
-   }
 
    int ret = vdrm_kmod_dev_init(fd, flags, pan_vdrm_dev, allocator,
                                 &panfrost_vpipe_ops,
