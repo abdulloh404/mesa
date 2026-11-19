@@ -2012,10 +2012,10 @@ TWO_TERMINATOR_INEXACT_COUNT_TEST(input_unsigned_limit_j_limit, false, true, fal
 TWO_TERMINATOR_INEXACT_COUNT_TEST(input_unsigned_j_limit2, false, true, true, false, uge, 4, 30, 6, 4)
 
 /* i = 0xfffffffe; while (!(i < 4u)) i++;  wraps to 0 after 2 iterations. */
-UNKNOWN_COUNT_TEST(0xfffffffe, 0x00000004, 0x00000001, ult, iadd)
+KNOWN_COUNT_TEST(0xfffffffe, 0x00000004, 0x00000001, ult, iadd, 2)
 
 /* i = INT_MIN + 1; while (!(i >= 100)) i--;  wraps after 2 iterations. */
-UNKNOWN_COUNT_TEST(0x80000001, 0x00000064, 0xffffffff, ige, iadd)
+KNOWN_COUNT_TEST(0x80000001, 0x00000064, 0xffffffff, ige, iadd, 2)
 
 /* i = 0xfffff000; while (!(i <= 4u)) i++;  wraps after 4096 iterations. */
 UNKNOWN_COUNT_TEST(0xfffff000, 0x00000004, 0x00000001, uge_rev, iadd)

@@ -1015,6 +1015,16 @@ calculate_iterations(nir_scalar basis, nir_scalar limit_basis,
       assert(nir_src_bit_size(alu->src[0].src) ==
              nir_src_bit_size(alu->src[1].src));
 
+      /* If the loop counter wraps within the unroll limit, simulate the
+       * loop.
+       */
+      if (is_ordered_int &&
+          induction_var_wraps(max_unroll_iterations + 1, initial, step,
+                              bit_size, is_signed))
+         return get_iteration_empirical(cond, alu, basis, initial, limit_basis,
+                                        limit, invert_cond, execution_mode,
+                                        max_unroll_iterations);
+
       iter_int = get_iteration(alu_op, initial, step, limit, invert_cond,
                                bit_size, execution_mode);
       break;
