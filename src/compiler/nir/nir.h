@@ -6151,6 +6151,7 @@ nir_src *nir_get_io_uniform_offset_src(nir_intrinsic_instr *instr);
 nir_src *nir_get_io_index_src(nir_intrinsic_instr *instr);
 nir_src *nir_get_io_data_src(nir_intrinsic_instr *instr);
 nir_src *nir_get_io_arrayed_index_src(nir_intrinsic_instr *instr);
+int nir_io_get_varying_space_index(gl_varying_slot location);
 nir_src *nir_get_shader_call_payload_src(nir_intrinsic_instr *call);
 
 static inline unsigned
@@ -7163,7 +7164,36 @@ typedef enum {
 
 bool nir_opt_if(nir_shader *shader, nir_opt_if_options options);
 
-bool nir_opt_intrinsics(nir_shader *shader);
+typedef struct {
+   /* bcsel(c, load_input(x), load_input(y)) -> load_input(bcsel(c, x, y)).
+    *
+    * Applied to all load_input intrinsics. This may create indirect input
+    * indexing.
+    *
+    * The new load will have a random IO base. Don't use this option if
+    * the preservation of IO bases is required.
+    */
+   bool factor_bcsel_load_input;
+
+   /* Allow load_input factoring out of bcsel even if the indirect offset src
+    * ends up being divergent. If false, only convergent indirect offset srcs
+    * can be created.
+    */
+   bool allow_bcsel_load_input_divergent_offset_src;
+
+   /* Allow load_input factoring out of bcsel even if the vertex index is
+    * different between loads, resulting in bcsel being created for the src.
+    * If false, the transformation is applied only if both vertex indices
+    * are equal. (it notably prevents making constant vertex index srcs
+    * non-constant)
+    *
+    * This also affects load_input_vertex.
+    */
+   bool allow_bcsel_load_input_different_vertex_index;
+} nir_opt_intrinsics_options;
+
+bool nir_opt_intrinsics(nir_shader *shader,
+                        const nir_opt_intrinsics_options *options);
 
 bool nir_opt_large_constants(nir_shader *shader,
                              glsl_type_size_align_func size_align,

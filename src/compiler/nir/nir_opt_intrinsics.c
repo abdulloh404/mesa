@@ -30,64 +30,311 @@
  */
 
 static bool
-src_is_single_use_shuffle(nir_src src, nir_def **data, nir_def **index)
+is_single_use_intrinsic(nir_intrinsic_instr *intr)
 {
-   nir_intrinsic_instr *shuffle = nir_src_as_intrinsic(src);
-   if (shuffle == NULL || shuffle->intrinsic != nir_intrinsic_shuffle)
-      return false;
-
-   /* This is only called when src is part of an ALU op so requiring no if
-    * uses is reasonable.  If we ever want to use this from an if statement,
-    * we can change it then.
+   /* This is only called when the intrinsic is src of an ALU op so requiring
+    * no if uses is reasonable.  If we ever want to use this from an if
+    * statement, we can change it then.
     */
-   if (!list_is_singular(&shuffle->def.uses))
+   if (!list_is_singular(&intr->def.uses))
       return false;
 
-   if (nir_def_used_by_if(&shuffle->def))
+   if (nir_def_used_by_if(&intr->def))
       return false;
-
-   *data = shuffle->src[0].ssa;
-   *index = shuffle->src[1].ssa;
 
    return true;
 }
 
+/* Build op(bcsel(c, x1, y1), bcsel(c, x2, y2), ...). */
 static nir_def *
-try_opt_bcsel_of_shuffle(nir_builder *b, nir_alu_instr *alu,
-                         bool block_has_discard)
+build_factored_intr_bcsel(nir_builder *b, nir_alu_instr *bcsel,
+                          unsigned src_equal_mask)
 {
-   assert(alu->op == nir_op_bcsel);
-
-   /* If we've seen a discard in this block, don't do the optimization.  We
-    * could try to do something fancy where we check if the shuffle is on our
-    * side of the discard or not but this is good enough for correctness for
-    * now and subgroup ops in the presence of discard aren't common.
+   /* If the condition is a vector, all its components are guaranteed to be
+    * equal at this point.
     */
-   if (block_has_discard)
+   nir_def *bcsel_cond = nir_channel(b, bcsel->src[0].src.ssa, 0);
+   nir_intrinsic_instr *intr1 = nir_src_as_intrinsic(bcsel->src[1].src);
+   nir_intrinsic_instr *intr2 = nir_src_as_intrinsic(bcsel->src[2].src);
+
+   nir_intrinsic_instr *new_intr =
+      nir_intrinsic_instr_create(b->shader, intr1->intrinsic);
+   nir_def_init(&new_intr->instr, &new_intr->def, intr1->def.num_components,
+                intr1->def.bit_size);
+   nir_intrinsic_copy_const_indices(new_intr, intr1);
+   new_intr->num_components = intr1->num_components;
+
+   if (intr1->name && intr2->name) {
+      new_intr->name = ralloc_asprintf(b->shader, "? %s : %s",
+                                       intr1->name, intr2->name);
+   }
+
+   /* Copy equal srcs or create bcsels. */
+   unsigned num_op_srcs = nir_intrinsic_infos[intr1->intrinsic].num_srcs;
+
+   for (unsigned i = 0; i < num_op_srcs; i++) {
+      assert(intr1->src[i].ssa->num_components ==
+             intr2->src[i].ssa->num_components);
+      assert(intr1->src[i].ssa->bit_size == intr2->src[i].ssa->bit_size);
+
+      /* Create bcsels if srcs are not equal. */
+      if (src_equal_mask & BITFIELD_BIT(i)) {
+         new_intr->src[i] = nir_src_for_ssa(intr1->src[i].ssa);
+      } else {
+         nir_def *new_src =
+            nir_bcsel(b, bcsel_cond, intr1->src[i].ssa, intr2->src[i].ssa);
+         new_intr->src[i] = nir_src_for_ssa(new_src);
+      }
+   }
+
+   /* Merge those intrinsic "indices" that are allowed to differ. */
+   if (nir_intrinsic_has_io_semantics(new_intr)) {
+      nir_io_semantics sem1 = nir_intrinsic_io_semantics(intr1);
+      nir_io_semantics sem2 = nir_intrinsic_io_semantics(intr2);
+      nir_io_semantics new_sem = sem1;
+      unsigned location_diff = abs((int)sem1.location - (int)sem2.location);
+
+      if (sem1.location != sem2.location) {
+         /* The new location is the minimum of the two locations. */
+         new_sem.location = MIN2(sem1.location, sem2.location);
+
+         /* Add the location difference to the corresponding bcsel src
+          * where the load had a greater location, so that the index value
+          * is relative to the new location.
+          */
+         unsigned fix_intr = sem1.location < sem2.location ? 1 : 0;
+         int offset_src = nir_get_io_offset_src_number(new_intr);
+         assert(offset_src >= 0);
+
+         if (src_equal_mask & BITFIELD_BIT(offset_src)) {
+            /* If the srcs are equal, no bcsel was created, so we have
+             * to create one. The location difference is only added to
+             * the bcsel src that needs it given the adjusted location.
+             */
+            nir_def *offset_src_def[2] = {
+               intr1->src[offset_src].ssa,
+               intr2->src[offset_src].ssa,
+            };
+
+            offset_src_def[fix_intr] =
+               nir_iadd_imm(b, offset_src_def[fix_intr], location_diff);
+
+            new_intr->src[offset_src] =
+               nir_src_for_ssa(nir_bcsel(b, bcsel_cond, offset_src_def[0],
+                                         offset_src_def[1]));
+         } else {
+            nir_alu_instr *offset_src_as_bcsel =
+               nir_src_as_alu(new_intr->src[offset_src]);
+            assert(offset_src_as_bcsel);
+
+            /* Fix just the bcsel src. */
+            nir_builder b2 =
+               nir_builder_at(nir_before_instr(&offset_src_as_bcsel->instr));
+            nir_def *new_offset =
+               nir_iadd_imm(&b2, offset_src_as_bcsel->src[fix_intr + 1].src.ssa,
+                            location_diff);
+            nir_src_rewrite(&offset_src_as_bcsel->src[fix_intr + 1].src,
+                            new_offset);
+         }
+      }
+
+      unsigned num_slots =
+         MAX2(sem1.location + sem1.num_slots, sem2.location + sem2.num_slots) -
+         MIN2(sem1.location, sem2.location);
+      assert(num_slots <= 32);
+
+      new_sem.num_slots = num_slots;
+      new_sem.no_validate = sem1.no_validate || sem2.no_validate;
+      new_sem.no_signed_zero = sem1.no_signed_zero && sem2.no_signed_zero;
+
+      nir_intrinsic_set_io_semantics(new_intr, new_sem);
+   }
+
+   nir_builder_instr_insert(b, &new_intr->instr);
+   return &new_intr->def;
+}
+
+/* Factor the op out of bcsel.
+ *
+ * Replace: bcsel(c, op(x1, x2, ...), op(y1, y2, ...))
+ * with:    op(bcsel(c, x1, y1), bcsel(c, x2, y2), ...)
+ */
+static nir_def *
+try_opt_bcsel_of_intr(nir_builder *b, nir_alu_instr *bcsel,
+                      bool block_has_discard,
+                      const nir_opt_intrinsics_options *options)
+{
+   nir_intrinsic_instr *intr1 = nir_src_as_intrinsic(bcsel->src[1].src);
+   nir_intrinsic_instr *intr2 = nir_src_as_intrinsic(bcsel->src[2].src);
+
+   if (!intr1 || !intr2 || intr1->intrinsic != intr2->intrinsic)
       return NULL;
 
-   if (!nir_alu_has_trivial_src(alu, 0))
+   if (nir_intrinsic_infos[intr1->intrinsic].flags & NIR_INTRINSIC_SUBGROUP) {
+      /* If we've seen a discard in this block, don't do the optimization.  We
+       * could try to do something fancy where we check if the subgroup op is on
+       * our side of the discard or not but this is good enough for correctness
+       * for now and subgroup ops in the presence of discard aren't common.
+       */
+      if (block_has_discard)
+         return NULL;
+
+      /* Reject subgroup op selection srcs in different blocks. */
+      for (unsigned i = 1; i < 3; i++) {
+         if (nir_def_block(bcsel->src[i].src.ssa) != bcsel->instr.block)
+            return NULL;
+      }
+   }
+
+   /* The optimization is valuable only if the srcs are eliminated after this. */
+   if (!is_single_use_intrinsic(intr1) || !is_single_use_intrinsic(intr2))
       return NULL;
 
-   nir_def *data1, *index1;
-   if (!nir_alu_has_trivial_src(alu, 1) ||
-       nir_def_block(alu->src[1].src.ssa) != alu->instr.block ||
-       !src_is_single_use_shuffle(alu->src[1].src, &data1, &index1))
-      return NULL;
+   /* Reject bcsel with non-trivial srcs. */
+   for (unsigned i = 0; i < 3; i++) {
+      if (!nir_alu_has_trivial_src(bcsel, i))
+         return NULL;
+   }
 
-   nir_def *data2, *index2;
-   if (!nir_alu_has_trivial_src(alu, 2) ||
-       nir_def_block(alu->src[2].src.ssa) != alu->instr.block ||
-       !src_is_single_use_shuffle(alu->src[2].src, &data2, &index2))
-      return NULL;
+   bool is_input_load = nir_is_input_load(intr1);
 
-   if (data1 != data2)
-      return NULL;
+   /* Reject cases based on options. */
+   if (is_input_load) {
+      nir_def *bcsel_cond = bcsel->src[0].src.ssa;
 
-   nir_def *index = nir_bcsel(b, alu->src[0].src.ssa, index1, index2);
-   nir_def *shuffle = nir_shuffle(b, data1, index);
+      if (!options->factor_bcsel_load_input)
+         return NULL;
 
-   return shuffle;
+      if (!options->allow_bcsel_load_input_divergent_offset_src &&
+          bcsel_cond->divergent)
+         return NULL;
+
+      if (!options->allow_bcsel_load_input_different_vertex_index) {
+         int index_src = nir_get_io_arrayed_index_src_number(intr1);
+
+         /* We want to handle this one too. */
+         if (intr1->intrinsic == nir_intrinsic_load_input_vertex)
+            index_src = 0;
+
+         if (index_src >= 0 &&
+             intr1->src[index_src].ssa != intr2->src[index_src].ssa)
+            return NULL;
+      }
+
+      /* For input loads, only scalar bcsel conditions or vector conditions
+       * where all components are equal are allowed. That's because IO srcs
+       * can have a different number of components than the result.
+       */
+      if (bcsel_cond->num_components > 1) {
+         nir_scalar comp0 = nir_scalar_resolved(bcsel_cond, 0);
+
+         for (unsigned i = 1; i < bcsel_cond->num_components; i++) {
+            if (!nir_scalar_equal(nir_scalar_resolved(bcsel_cond, i), comp0))
+               return NULL;
+         }
+      }
+   }
+
+   unsigned num_index_slots =
+      nir_intrinsic_infos[intr1->intrinsic].num_index_slots;
+   uint8_t base_index =
+      nir_intrinsic_infos[intr1->intrinsic].index_map[NIR_INTRINSIC_BASE];
+   uint8_t io_semantics_index =
+      nir_intrinsic_infos[intr1->intrinsic].index_map[NIR_INTRINSIC_IO_SEMANTICS];
+
+   /* Check whether intrinsic indices are compatible. */
+   for (unsigned i = 0; i < num_index_slots; i++) {
+      if (is_input_load) {
+         /* IO bases are merged for the new load. */
+         if (i == base_index - 1)
+            continue;
+
+         if (i == io_semantics_index - 1) {
+            nir_io_semantics sem1 = nir_intrinsic_io_semantics(intr1);
+            nir_io_semantics sem2 = nir_intrinsic_io_semantics(intr2);
+
+            /* Check whether the locations occupy the same indexable space
+             * since bcsel introduces indirect indexing.
+             */
+            if (b->shader->info.stage != MESA_SHADER_VERTEX) {
+               int space1 = nir_io_get_varying_space_index(sem1.location);
+               int space2 = nir_io_get_varying_space_index(sem2.location);
+
+               if (space1 < 0 || space1 != space2)
+                  return NULL;
+            }
+
+            /* These don't prevent factorization and are merged for
+             * the new load.
+             */
+            sem1.location = sem2.location = 0;
+            sem1.num_slots = sem2.num_slots = 0;
+            sem1.no_validate = sem2.no_validate = 0;
+            sem1.no_signed_zero = sem2.no_signed_zero = 0;
+
+            /* Reject non-mergeable IO semantics. */
+            if (memcmp(&sem1, &sem2, sizeof(sem1)))
+               return NULL;
+
+            i++; /* io_semantics occupy 2 dwords */
+            continue;
+         }
+      }
+
+      if (intr1->const_index[i] != intr2->const_index[i])
+         return NULL;
+   }
+
+   /* Gather which srcs are equal between the intrinsics. */
+   unsigned num_op_srcs = nir_intrinsic_infos[intr1->intrinsic].num_srcs;
+   unsigned src_equal_mask = 0;
+
+   for (unsigned i = 0; i < num_op_srcs; i++) {
+      /* We need to identify non-CSE'd equal load_const instructions,
+       * otherwise if CSE isn't invoked before this, NIR validation fails
+       * if num_slots == 1 and the offset src becomes e.g. bcsel(c, 0, 0)
+       * after bcsel insertion.
+       */
+      nir_instr *src1 = nir_def_instr(intr1->src[i].ssa);
+      nir_instr *src2 = nir_def_instr(intr2->src[i].ssa);
+
+      if (src1 == src2 || (src1->type == nir_instr_type_load_const &&
+                           src2->type == nir_instr_type_load_const &&
+                           nir_instrs_equal(src1, src2)))
+         src_equal_mask |= BITFIELD_BIT(i);
+   }
+
+   /* The list of intrinsics for which we perform:
+    *    bcsel(c, op(x), op(y)) -> op(bcsel(c, x, y))
+    *
+    * The masks indicate which srcs must be equal between the intrinsics.
+    */
+   typedef struct {
+      nir_intrinsic_op op;
+      unsigned require_equal_src_mask;
+   } bcsel_src_op_info;
+
+   static const bcsel_src_op_info bcsel_src_ops[] = {
+      {nir_intrinsic_load_input, 0},
+      {nir_intrinsic_load_input_vertex, 0},
+      {nir_intrinsic_load_interpolated_input, 0},
+      {nir_intrinsic_load_per_primitive_input, 0},
+      {nir_intrinsic_load_per_vertex_input, 0},
+      {nir_intrinsic_shuffle, 0x1},
+   };
+
+   for (unsigned i = 0; i < ARRAY_SIZE(bcsel_src_ops); i++) {
+      if (intr1->intrinsic != bcsel_src_ops[i].op)
+         continue;
+
+      if ((src_equal_mask & bcsel_src_ops[i].require_equal_src_mask) !=
+          bcsel_src_ops[i].require_equal_src_mask)
+         return NULL;
+
+      return build_factored_intr_bcsel(b, bcsel, src_equal_mask);
+   }
+
+   return NULL;
 }
 
 /* load_front_face ? a : -a -> load_front_face_sign * a */
@@ -250,13 +497,14 @@ try_opt_inot_inverse_ballot(nir_builder *b, nir_alu_instr *alu)
 }
 
 static bool
-opt_intrinsics_alu(nir_builder *b, nir_alu_instr *alu, bool block_has_discard)
+opt_intrinsics_alu(nir_builder *b, nir_alu_instr *alu, bool block_has_discard,
+                   const nir_opt_intrinsics_options *options)
 {
    nir_def *replacement = NULL;
 
    switch (alu->op) {
    case nir_op_bcsel:
-      replacement = try_opt_bcsel_of_shuffle(b, alu, block_has_discard);
+      replacement = try_opt_bcsel_of_intr(b, alu, block_has_discard, options);
       if (!replacement && b->shader->options->optimize_load_front_face_fsign)
          replacement = try_opt_front_face_fsign(b, alu);
       break;
@@ -717,10 +965,15 @@ opt_intrinsics_intrin(nir_builder *b, nir_intrinsic_instr *intrin)
 }
 
 static bool
-opt_intrinsics_impl(nir_function_impl *impl)
+opt_intrinsics_impl(nir_function_impl *impl,
+                    const nir_opt_intrinsics_options *options)
 {
    nir_builder b = nir_builder_create(impl);
    bool progress = false;
+
+   if (options->factor_bcsel_load_input &&
+       !options->allow_bcsel_load_input_divergent_offset_src)
+      nir_metadata_require(impl, nir_metadata_divergence);
 
    nir_foreach_block(block, impl) {
       bool block_has_discard = false;
@@ -731,7 +984,7 @@ opt_intrinsics_impl(nir_function_impl *impl)
          switch (instr->type) {
          case nir_instr_type_alu:
             if (opt_intrinsics_alu(&b, nir_instr_as_alu(instr),
-                                   block_has_discard))
+                                   block_has_discard, options))
                progress = true;
             break;
 
@@ -758,12 +1011,13 @@ opt_intrinsics_impl(nir_function_impl *impl)
 }
 
 bool
-nir_opt_intrinsics(nir_shader *shader)
+nir_opt_intrinsics(nir_shader *shader,
+                   const nir_opt_intrinsics_options *options)
 {
    bool progress = false;
 
    nir_foreach_function_impl(impl, shader) {
-      bool impl_progress = opt_intrinsics_impl(impl);
+      bool impl_progress = opt_intrinsics_impl(impl, options);
       progress |= nir_progress(impl_progress, impl,
                                nir_metadata_control_flow);
    }
