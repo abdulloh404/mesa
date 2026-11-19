@@ -155,6 +155,7 @@ static const struct debug_control radv_experimental_options[] = {
    {"bfloat16", RADV_EXPERIMENTAL_BFLOAT16},
    {"msrtss", RADV_EXPERIMENTAL_MSRTSS},
    {"elf", RADV_EXPERIMENTAL_ELF},
+   {"elf_export", RADV_EXPERIMENTAL_ELF_EXPORT},
    {NULL, 0},
 };
 

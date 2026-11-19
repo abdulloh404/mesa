@@ -10,6 +10,7 @@
 #include "util/mesa-blake3.h"
 
 #include "radv_constants.h"
+#include "radv_elf_pipeline_layout.h"
 
 #include "vk_object.h"
 
@@ -27,6 +28,8 @@ struct radv_pipeline_layout {
    uint16_t dynamic_shader_stages;
 
    bool independent_sets;
+
+   struct radv_elf_user_data_layout elf_user_data_layout;
 
    blake3_hash hash;
 };

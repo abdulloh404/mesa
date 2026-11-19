@@ -15,6 +15,7 @@
 #include "util/hash_table.h"
 #include "util/os_time.h"
 #include "util/stack_array.h"
+#include "util/u_dynarray.h"
 #include "util/u_memory.h"
 #include "ac_cmdbuf_cp.h"
 #include "ac_debug.h"
@@ -53,6 +54,17 @@ struct radv_amdgpu_cs_ib_info {
    enum amd_ip_type ip_type;
 };
 
+enum radv_amdgpu_cs_reloc_type {
+   RADV_AMDGPU_CS_RELOC_MESA_TABLE,
+   RADV_AMDGPU_CS_RELOC_ELF_TABLE,
+};
+
+struct radv_amdgpu_cs_reloc {
+   unsigned ib;
+   unsigned dw;
+   enum radv_amdgpu_cs_reloc_type type;
+};
+
 struct radv_amdgpu_cs {
    struct ac_cmdbuf base;
    struct radv_amdgpu_winsys *ws;
@@ -78,6 +90,8 @@ struct radv_amdgpu_cs {
    unsigned hw_ip;
 
    struct hash_table *annotations;
+   struct util_dynarray relocs;
+   unsigned table_reloc_count;
 
    /* The header dword of the last CP DMA packet in the command buffer. */
    uint32_t *last_cp_dma_header;
@@ -188,6 +202,7 @@ radv_amdgpu_cs_destroy(struct ac_cmdbuf *rcs)
    for (unsigned i = 0; i < cs->num_ib_buffers; ++i)
       cs->ws->base.buffer_destroy(&cs->ws->base, cs->ib_buffers[i].bo);
 
+   util_dynarray_fini(&cs->relocs);
    free(cs->ib_buffers);
    free(cs->handles);
    free(cs);
@@ -200,6 +215,7 @@ radv_amdgpu_init_cs(struct radv_amdgpu_cs *cs, enum amd_ip_type ip_type)
       cs->buffer_hash_table[i] = -1;
 
    cs->hw_ip = ip_type;
+   util_dynarray_init(&cs->relocs, NULL);
 }
 
 static enum radeon_bo_domain
@@ -544,6 +560,8 @@ radv_amdgpu_cs_reset(struct ac_cmdbuf *_cs)
    cs->base.reserved_dw = 0;
    cs->status = VK_SUCCESS;
    cs->last_cp_dma_header = NULL;
+   util_dynarray_clear(&cs->relocs);
+   cs->table_reloc_count = 0;
 
    for (unsigned i = 0; i < cs->num_buffers; ++i) {
       unsigned hash = cs->handles[i].bo_handle & (ARRAY_SIZE(cs->buffer_hash_table) - 1);
@@ -722,12 +740,137 @@ radv_amdgpu_cs_emit_secondary_ib2(struct radv_amdgpu_cs *parent, struct radv_amd
 }
 
 static void
+radv_amdgpu_cs_set_shader_table(struct ac_cmdbuf *_cs, unsigned reg, bool elf)
+{
+   struct radv_amdgpu_cs *cs = radv_amdgpu_cs(_cs);
+   const unsigned count = elf ? 1 : 2;
+   if (_cs->cdw + count + 2 > _cs->max_dw)
+      radv_amdgpu_cs_grow(_cs, count + 2);
+   if (cs->status != VK_SUCCESS)
+      return;
+
+   const struct radv_amdgpu_cs_reloc reloc = {
+      .ib = cs->num_ib_buffers,
+      .dw = _cs->cdw + 2,
+      .type = elf ? RADV_AMDGPU_CS_RELOC_ELF_TABLE : RADV_AMDGPU_CS_RELOC_MESA_TABLE,
+   };
+   util_dynarray_append(&cs->relocs, reloc);
+   cs->table_reloc_count++;
+   _cs->reserved_dw = MAX2(_cs->reserved_dw, _cs->cdw + count + 2);
+   radeon_emit_unchecked(_cs,
+                         PKT3(PKT3_SET_SH_REG, count, 0) | PKT3_SHADER_TYPE_S(reg >= R_00B900_COMPUTE_USER_DATA_0));
+   radeon_emit_unchecked(_cs, (reg - SI_SH_REG_OFFSET) / 4);
+   for (unsigned i = 0; i < count; i++)
+      radeon_emit_unchecked(_cs, 0);
+}
+
+static VkResult
+radv_amdgpu_cs_bind_shader_tables(struct ac_cmdbuf *_src, uint64_t mesa_va, uint64_t elf_va,
+                                  struct ac_cmdbuf **bound_cs)
+{
+   struct radv_amdgpu_cs *src = radv_amdgpu_cs(_src);
+   *bound_cs = _src;
+   if (!src->table_reloc_count)
+      return VK_SUCCESS;
+
+   struct radv_amdgpu_cs *dst = calloc(1, sizeof(*dst));
+   if (!dst)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   dst->ws = src->ws;
+   dst->chain_ib = src->chain_ib;
+   radv_amdgpu_init_cs(dst, src->hw_ip);
+   uint32_t **maps = calloc(src->num_ib_buffers, sizeof(*maps));
+   VkResult result = maps ? VK_SUCCESS : VK_ERROR_OUT_OF_HOST_MEMORY;
+   if (!maps)
+      goto fail;
+
+   for (unsigned i = 0; i < src->num_buffers; i++)
+      radv_amdgpu_cs_add_buffer_internal(dst, src->handles[i].bo_handle, src->handles[i].bo_priority);
+
+   if (dst->status != VK_SUCCESS) {
+      result = dst->status;
+      goto fail;
+   }
+
+   for (unsigned i = 0; i < src->num_ib_buffers; i++) {
+      const struct radv_amdgpu_ib *ib = &src->ib_buffers[i];
+      uint32_t size = align((ib->cdw + 4) * 4, src->ws->info.ip[src->hw_ip].ib_alignment);
+      result = radv_amdgpu_cs_bo_create(dst, size);
+      if (result != VK_SUCCESS)
+         goto fail;
+      maps[i] = radv_buffer_map(&src->ws->base, dst->ib_buffer);
+      const void *data = radv_buffer_map(&src->ws->base, ib->bo);
+      if (!maps[i] || !data) {
+         result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+         goto fail;
+      }
+      memcpy(maps[i], data, ib->cdw * 4);
+      radv_amdgpu_cs_add_buffer(&dst->base, dst->ib_buffer);
+      if (dst->status != VK_SUCCESS) {
+         result = dst->status;
+         goto fail;
+      }
+      radv_amdgpu_cs_add_ib_buffer(dst, dst->ib_buffer, dst->ib_buffer->va, ib->cdw);
+      if (dst->status != VK_SUCCESS) {
+         result = dst->status;
+         goto fail;
+      }
+      dst->ib_buffer = NULL;
+      dst->base.max_dw = size / 4 - 4;
+   }
+
+   for (unsigned i = 0; i + 1 < src->num_ib_buffers && src->chain_ib; i++) {
+      uint32_t *tail = maps[i] + src->ib_buffers[i].cdw - 4;
+      uint64_t target = (uint64_t)tail[1] | (uint64_t)tail[2] << 32;
+      if (target == src->ib_buffers[i + 1].va) {
+         tail[1] = dst->ib_buffers[i + 1].va;
+         tail[2] = dst->ib_buffers[i + 1].va >> 32;
+      }
+   }
+
+   util_dynarray_foreach (&src->relocs, struct radv_amdgpu_cs_reloc, reloc) {
+      uint32_t *value = maps[reloc->ib] + reloc->dw;
+      uint64_t va;
+      switch (reloc->type) {
+      case RADV_AMDGPU_CS_RELOC_MESA_TABLE:
+         va = mesa_va;
+         break;
+      case RADV_AMDGPU_CS_RELOC_ELF_TABLE:
+         va = elf_va;
+         assert(va);
+         break;
+      default:
+         UNREACHABLE("invalid command stream relocation");
+      }
+      value[0] = va;
+      if (reloc->type != RADV_AMDGPU_CS_RELOC_ELF_TABLE)
+         value[1] = va >> 32;
+   }
+
+   dst->ib = src->ib;
+   dst->ib.ib_mc_address = dst->ib_buffers[0].va;
+   dst->base.buf = maps[src->num_ib_buffers - 1];
+   dst->base.cdw = src->ib_buffers[src->num_ib_buffers - 1].cdw;
+   dst->base.reserved_dw = dst->base.cdw;
+   if (dst->chain_ib)
+      dst->base.buf[dst->base.cdw - 4] = PKT3(PKT3_NOP, 2, 0);
+   free(maps);
+   *bound_cs = &dst->base;
+   return VK_SUCCESS;
+
+fail:
+   free(maps);
+   radv_amdgpu_cs_destroy(&dst->base);
+   return result;
+}
+
+static void
 radv_amdgpu_cs_execute_secondary(struct ac_cmdbuf *_parent, struct ac_cmdbuf *_child, bool allow_ib2)
 {
    struct radv_amdgpu_cs *parent = radv_amdgpu_cs(_parent);
    struct radv_amdgpu_cs *child = radv_amdgpu_cs(_child);
    struct radv_amdgpu_winsys *ws = parent->ws;
-   const bool use_ib2 = !parent->is_secondary && allow_ib2 && parent->hw_ip == AMD_IP_GFX;
+   const bool use_ib2 = !parent->is_secondary && allow_ib2 && parent->hw_ip == AMD_IP_GFX && !child->table_reloc_count;
 
    if (parent->status != VK_SUCCESS || child->status != VK_SUCCESS)
       return;
@@ -762,6 +905,15 @@ radv_amdgpu_cs_execute_secondary(struct ac_cmdbuf *_parent, struct ac_cmdbuf *_c
             return;
          }
 
+         util_dynarray_foreach (&child->relocs, struct radv_amdgpu_cs_reloc, child_reloc) {
+            if (child_reloc->ib != i)
+               continue;
+            struct radv_amdgpu_cs_reloc reloc = *child_reloc;
+            reloc.ib = parent->num_ib_buffers;
+            reloc.dw += parent->base.cdw;
+            util_dynarray_append(&parent->relocs, reloc);
+            parent->table_reloc_count++;
+         }
          memcpy(parent->base.buf + parent->base.cdw, mapped, 4 * cdw);
          parent->base.cdw += cdw;
       }
@@ -1919,6 +2071,8 @@ radv_amdgpu_cs_init_functions(struct radv_amdgpu_winsys *ws)
    ws->base.ctx_wait_idle = radv_amdgpu_ctx_wait_idle;
    ws->base.ctx_set_pstate = radv_amdgpu_ctx_set_pstate;
    ws->base.cs_domain = radv_amdgpu_cs_domain;
+   ws->base.cs_set_shader_table = radv_amdgpu_cs_set_shader_table;
+   ws->base.cs_bind_shader_tables = radv_amdgpu_cs_bind_shader_tables;
    ws->base.cs_create = radv_amdgpu_cs_create;
    ws->base.cs_destroy = radv_amdgpu_cs_destroy;
    ws->base.cs_grow = radv_amdgpu_cs_grow;

@@ -75,6 +75,7 @@ radv_pipeline_layout_hash(struct radv_pipeline_layout *layout)
       _mesa_blake3_update(&ctx, set_layout->hash, sizeof(set_layout->hash));
    }
    _mesa_blake3_update(&ctx, &layout->independent_sets, sizeof(layout->independent_sets));
+   _mesa_blake3_update(&ctx, &layout->elf_user_data_layout, sizeof(layout->elf_user_data_layout));
    _mesa_blake3_final(&ctx, layout->hash);
 }
 
@@ -89,6 +90,7 @@ radv_pipeline_layout_merge(struct radv_pipeline_layout *dst, const struct radv_p
    }
 
    dst->independent_sets |= src->independent_sets;
+   dst->elf_user_data_layout = src->elf_user_data_layout;
 }
 
 void
@@ -119,6 +121,7 @@ radv_CreatePipelineLayout(VkDevice _device, const VkPipelineLayoutCreateInfo *pC
 
    radv_pipeline_layout_init_from_info(device, layout, pCreateInfo);
 
+   radv_elf_pipeline_layout_init(pCreateInfo, layout);
    radv_pipeline_layout_hash(layout);
 
    *pPipelineLayout = radv_pipeline_layout_to_handle(layout);

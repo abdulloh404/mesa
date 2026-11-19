@@ -19,6 +19,7 @@
 #include "ac_shader_util.h"
 #include "amd_family.h"
 #include "radv_constants.h"
+#include "radv_elf_pipeline_layout.h"
 #include "radv_shader_args.h"
 #include "radv_shader_info.h"
 #include "vk_nir_lower_descriptor_heaps.h"
@@ -275,6 +276,8 @@ struct radv_shader_layout {
 
    bool independent_sets;
 
+   const struct radv_elf_user_data_layout *elf_user_data_layout;
+
    const VkShaderDescriptorSetAndBindingMappingInfoEXT *mapping;
 };
 
@@ -337,7 +340,7 @@ struct radv_vs_prolog_key {
    mesa_shader_stage next_stage;
 };
 
-enum radv_shader_binary_type { RADV_BINARY_TYPE_LEGACY, RADV_BINARY_TYPE_RTLD };
+enum radv_shader_binary_type { RADV_BINARY_TYPE_LEGACY, RADV_BINARY_TYPE_RTLD, RADV_BINARY_TYPE_ELF };
 
 struct radv_shader_binary {
    uint32_t type; /* enum radv_shader_binary_type */
@@ -373,6 +376,19 @@ struct radv_shader_binary_rtld {
    unsigned llvm_ir_size;
    uint8_t data[0];
 };
+
+struct radv_shader_binary_elf {
+   struct radv_shader_binary base;
+   uint32_t exec_size;
+   uint32_t elf_size;
+   uint32_t ir_size;
+   uint32_t disasm_size;
+   uint32_t stats_size;
+   uint32_t debug_info_size;
+   uint8_t data[0];
+};
+static_assert(sizeof(struct radv_shader_binary_elf) == offsetof(struct radv_shader_binary_elf, data),
+              "Unexpected padding");
 
 struct radv_shader_part_binary {
    struct {
@@ -474,6 +490,10 @@ struct radv_shader {
    uint32_t max_waves;
 
    blake3_hash hash;
+
+   /* Exported ELF blob. */
+   void *elf_data;
+   uint32_t elf_size;
 
    struct radv_shader_debug_info dbg;
 
@@ -696,6 +716,10 @@ struct radv_shader_binary *radv_shader_nir_to_asm(const struct radv_compiler_inf
                                                   struct radv_shader_stage *pl_stage, struct nir_shader *const *shaders,
                                                   int shader_count, const struct radv_graphics_state_key *gfx_state);
 
+bool radv_create_combined_elf(const struct radv_compiler_info *compiler_info,
+                              const struct radv_graphics_state_key *gfx_state, struct radv_shader *const *shaders,
+                              unsigned shader_count, void **out_elf, uint32_t *out_size);
+
 void radv_shader_dump_asm(const struct radv_compiler_info *compiler_info, struct radv_shader_debug_info *debug,
                           const struct radv_shader_binary *binary, const struct radv_shader_info *info);
 
@@ -870,6 +894,13 @@ radv_get_user_sgpr_loc(const struct radv_shader *shader, int idx)
 }
 
 uint32_t radv_get_user_sgpr(const struct radv_shader *shader, int idx);
+
+static inline bool
+radv_shader_load_grid_size_from_user_sgpr(const struct radv_shader *shader)
+{
+   const struct radv_userdata_info *loc = radv_get_user_sgpr_info(shader, AC_UD_CS_GRID_SIZE);
+   return loc->num_sgprs >= 3;
+}
 
 static inline bool
 radv_shader_need_indirect_descriptors(const struct radv_shader *shader)

@@ -17,6 +17,7 @@ typedef struct {
    const struct radv_shader_info *info;
    const struct radv_graphics_state_key *gfx_state;
    const struct radv_compiler_info *compiler_info;
+   bool use_elf;
 } lower_vs_inputs_state;
 
 static nir_def *
@@ -270,7 +271,8 @@ lower_load_vs_input(nir_builder *b, nir_intrinsic_instr *intrin, lower_vs_inputs
    const struct ac_vtx_format_info *vtx_info = ac_get_vtx_format_info(
       s->compiler_info->ac->gfx_level, s->compiler_info->ac->has_vtx_format_alpha_adjust_bug, attrib_format);
    const unsigned binding_index = s->info->vs.use_per_attribute_vb_descs ? location : attrib_binding;
-   const unsigned desc_index = util_bitcount(s->info->vs.vb_desc_usage_mask & BITFIELD_MASK(binding_index));
+   const unsigned desc_index =
+      s->use_elf ? binding_index : util_bitcount(s->info->vs.vb_desc_usage_mask & BITFIELD_MASK(binding_index));
 
    nir_def *vertex_buffers_arg = ac_nir_load_arg(b, &s->args->ac, s->args->ac.vertex_buffers);
    nir_def *vertex_buffers =
@@ -444,7 +446,10 @@ radv_nir_lower_vs_inputs(nir_shader *shader, const struct radv_compiler_info *co
       .args = &vs_stage->args,
       .gfx_state = gfx_state,
       .compiler_info = compiler_info,
+      .use_elf = vs_stage->info.elf.enabled,
    };
+
+   assert(!state.use_elf || !vs_stage->info.vs.use_per_attribute_vb_descs);
 
    return nir_shader_intrinsics_pass(shader, lower_vs_input_instr, nir_metadata_control_flow, &state);
 }

@@ -2348,6 +2348,8 @@ static void
 radv_emit_descriptors_per_stage(const struct radv_device *device, struct radv_cmd_stream *cs,
                                 const struct radv_shader *shader, const struct radv_descriptor_state *descriptors_state)
 {
+   if (shader->info.elf.enabled)
+      return;
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const uint32_t indirect_descriptors_offset = radv_get_user_sgpr_loc(shader, AC_UD_INDIRECT_DESCRIPTORS);
 
@@ -3585,15 +3587,21 @@ radv_emit_hw_ngg(struct radv_cmd_buffer *cmd_buffer, const struct radv_shader *e
    radeon_opt_set_uconfig_reg(R_03096C_GE_CNTL, AC_TRACKED_GE_CNTL, ge_cntl);
 
    const uint32_t ngg_lds_layout_offset = radv_get_user_sgpr_loc(shader, AC_UD_NGG_LDS_LAYOUT);
-   assert(ngg_lds_layout_offset);
-   assert(!(shader->info.ngg_info.esgs_ring_size & 0xffff0000));
+   if (shader->info.elf.enabled) {
+      assert(!ngg_lds_layout_offset);
+   } else {
+      assert(ngg_lds_layout_offset);
+      assert(!(shader->info.ngg_info.esgs_ring_size & 0xffff0000));
+   }
 
    if (pdev->info.gfx_level >= GFX12) {
       radeon_opt_set_uconfig_reg(R_030988_VGT_PRIMITIVEID_EN, AC_TRACKED_VGT_PRIMITIVEID_EN_UCONFIG,
                                  shader->regs.ngg.vgt_primitiveid_en);
 
-      gfx12_push_sh_reg(ngg_lds_layout_offset,
-                        SET_SGPR_FIELD(NGG_LDS_LAYOUT_GS_OUT_VERTEX_BASE, shader->info.ngg_info.esgs_ring_size));
+      if (!shader->info.elf.enabled) {
+         gfx12_push_sh_reg(ngg_lds_layout_offset,
+                           SET_SGPR_FIELD(NGG_LDS_LAYOUT_GS_OUT_VERTEX_BASE, shader->info.ngg_info.esgs_ring_size));
+      }
    } else {
       radeon_set_sh_reg(R_00B21C_SPI_SHADER_PGM_RSRC3_GS, shader->regs.spi_shader_pgm_rsrc3_gs);
 
@@ -3602,8 +3610,10 @@ radv_emit_hw_ngg(struct radv_cmd_buffer *cmd_buffer, const struct radv_shader *e
 
       radeon_opt_set_uconfig_reg(R_030980_GE_PC_ALLOC, AC_TRACKED_GE_PC_ALLOC, shader->regs.ge_pc_alloc);
 
-      radeon_set_sh_reg(ngg_lds_layout_offset,
-                        SET_SGPR_FIELD(NGG_LDS_LAYOUT_GS_OUT_VERTEX_BASE, shader->info.ngg_info.esgs_ring_size));
+      if (!shader->info.elf.enabled) {
+         radeon_set_sh_reg(ngg_lds_layout_offset,
+                           SET_SGPR_FIELD(NGG_LDS_LAYOUT_GS_OUT_VERTEX_BASE, shader->info.ngg_info.esgs_ring_size));
+      }
    }
 
    radeon_end();
@@ -6989,6 +6999,11 @@ static void
 radv_emit_push_constants_per_stage(const struct radv_device *device, struct radv_cmd_stream *cs,
                                    const struct radv_shader *shader, uint32_t *values, uint64_t push_constants_va)
 {
+   /* ELF user data is emitted by radv_flush_elf_user_data() after the regular
+    * descriptor and push-constant flushes.
+    */
+   if (shader->info.elf.enabled)
+      return;
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const uint32_t push_constants_offset = radv_get_user_sgpr_loc(shader, AC_UD_PUSH_CONSTANTS);
    const uint64_t inline_push_const_mask = shader->info.inline_push_constant_mask;
@@ -7362,12 +7377,15 @@ radv_write_vertex_descriptors_dynamic(const struct radv_cmd_buffer *cmd_buffer, 
    }
 }
 
+/* ELF VertexBufferTable slots are indexed by the original vertex binding,
+ * so preserve holes between non-contiguous bindings.
+ */
 ALWAYS_INLINE static void
 radv_write_vertex_descriptors(const struct radv_cmd_buffer *cmd_buffer, const struct radv_shader *vs, void *vb_ptr)
 {
    unsigned desc_index = 0;
    u_foreach_bit (i, vs->info.vs.vb_desc_usage_mask) {
-      uint32_t *desc = &((uint32_t *)vb_ptr)[desc_index++ * 4];
+      uint32_t *desc = &((uint32_t *)vb_ptr)[(vs->info.elf.enabled ? i : desc_index++) * 4];
       radv_write_vertex_descriptor(cmd_buffer, vs, i, false, desc, NULL);
    }
 }
@@ -7387,8 +7405,11 @@ radv_flush_vertex_descriptors(struct radv_cmd_buffer *cmd_buffer)
       return;
 
    bool uses_dynamic_inputs = vs->info.vs.dynamic_inputs;
-   unsigned vb_desc_alloc_size =
-      (uses_dynamic_inputs ? vs->info.vs.num_attributes : util_bitcount(vs->info.vs.vb_desc_usage_mask)) * 16;
+   assert(!vs->info.elf.enabled || !uses_dynamic_inputs);
+   const unsigned vb_desc_count = uses_dynamic_inputs    ? vs->info.vs.num_attributes
+                                  : vs->info.elf.enabled ? util_last_bit(vs->info.vs.vb_desc_usage_mask)
+                                                         : util_bitcount(vs->info.vs.vb_desc_usage_mask);
+   unsigned vb_desc_alloc_size = vb_desc_count * 16;
    if (pdev->info.gfx_level >= GFX13 && uses_dynamic_inputs)
       /* Append the size of format dwords (5th dword of descriptor). */
       vb_desc_alloc_size += DIV_ROUND_UP(vs->info.vs.num_attributes, 4) * 16;
@@ -7399,10 +7420,13 @@ radv_flush_vertex_descriptors(struct radv_cmd_buffer *cmd_buffer)
    if (!radv_cmd_buffer_upload_alloc(cmd_buffer, vb_desc_alloc_size, 4, &va, &vb_ptr))
       return;
 
-   if (uses_dynamic_inputs)
+   if (uses_dynamic_inputs) {
       radv_write_vertex_descriptors_dynamic(cmd_buffer, vs, vb_ptr);
-   else
+   } else {
+      if (vs->info.elf.enabled)
+         memset(vb_ptr, 0, vb_desc_alloc_size);
       radv_write_vertex_descriptors(cmd_buffer, vs, vb_ptr);
+   }
 
    radv_emit_userdata_address(device, cs, vs, AC_UD_VS_VERTEX_BUFFERS, va);
 
@@ -7502,12 +7526,17 @@ radv_flush_streamout_descriptors(struct radv_cmd_buffer *cmd_buffer)
       radv_emit_streamout_state(cmd_buffer);
 }
 
+static void radv_flush_elf_user_data(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point,
+                                     uint32_t dirty_sets, bool dirty_dynamic, VkShaderStageFlags dirty_push_constants);
+
 ALWAYS_INLINE static void
 radv_upload_graphics_shader_descriptors(struct radv_cmd_buffer *cmd_buffer)
 {
    struct radv_descriptor_state *descriptors_state =
       radv_get_descriptors_state(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS);
    const VkShaderStageFlags stages = VK_SHADER_STAGE_ALL_GRAPHICS & cmd_buffer->state.active_stages;
+   const uint32_t dirty_sets = descriptors_state->dirty;
+   const bool dirty_dynamic = descriptors_state->dirty_dynamic;
 
    if (cmd_buffer->state.dirty & RADV_CMD_DIRTY_VERTEX_BUFFER) {
       radv_flush_vertex_descriptors(cmd_buffer);
@@ -7538,6 +7567,8 @@ radv_upload_graphics_shader_descriptors(struct radv_cmd_buffer *cmd_buffer)
       radv_must_flush_constants(cmd_buffer, VK_SHADER_STAGE_ALL_GRAPHICS, VK_PIPELINE_BIND_POINT_GRAPHICS);
    if (pc_stages)
       radv_flush_constants(cmd_buffer, pc_stages, VK_PIPELINE_BIND_POINT_GRAPHICS);
+
+   radv_flush_elf_user_data(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, dirty_sets, dirty_dynamic, pc_stages);
 }
 
 struct radv_prim_vertex_count {
@@ -8140,8 +8171,11 @@ radv_dst_access_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 
    image_is_coherent |= can_skip_buffer_l2_flushes(device) && !cmd_buffer->state.rb_noncoherent_dirty;
 
    if (dst_flags & (VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_CONDITIONAL_RENDERING_READ_BIT_EXT)) {
-      /* SMEM loads are used to read compute dispatch size in shaders */
-      if ((dst_flags & VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT) && !pdev->load_grid_size_from_user_sgpr) {
+      /* SMEM loads are used to read compute dispatch size in shaders.
+       * ELF compute passes gl_NumWorkGroups as a 64-bit pointer.
+       */
+      if ((dst_flags & VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT) &&
+          (!pdev->load_grid_size_from_user_sgpr || device->compiler_info.key.use_elf)) {
          flush_bits |= AC_BARRIER_INV_SMEM;
       }
 
@@ -8982,6 +9016,11 @@ radv_EndCommandBuffer(VkCommandBuffer commandBuffer)
 
       /* Execute cache flushes at the end of command buffers. */
       radv_emit_cache_flush(cmd_buffer, false);
+   }
+
+   if (cmd_buffer->qf == RADV_QUEUE_GENERAL && cmd_buffer->queue_state.elf_global_table_needed) {
+      radv_gfx12_emit_buffered_regs(device, cs);
+      device->ws->cs_set_shader_table(cs->b, R_00B030_SPI_SHADER_USER_DATA_PS_0, false);
    }
 
    radv_describe_end_cmd_buffer(cmd_buffer);
@@ -10532,6 +10571,7 @@ radv_merge_queue_state(const struct radv_cmd_buffer_queue_state *src, struct rad
    dst->gds_needed |= src->gds_needed;
    dst->gds_oa_needed |= src->gds_oa_needed;
    dst->sample_positions_needed |= src->sample_positions_needed;
+   dst->elf_global_table_needed |= src->elf_global_table_needed;
    dst->uses_perf_counters |= src->uses_perf_counters;
 }
 
@@ -10666,6 +10706,11 @@ radv_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferCou
 
       struct radv_cmd_stream *primary_cs = primary->cs;
       struct radv_cmd_stream *secondary_cs = secondary->cs;
+
+      if (primary->qf == RADV_QUEUE_GENERAL && primary->queue_state.elf_global_table_needed) {
+         radv_gfx12_emit_buffered_regs(device, primary_cs);
+         device->ws->cs_set_shader_table(primary_cs->b, R_00B030_SPI_SHADER_USER_DATA_PS_0, false);
+      }
 
       device->ws->cs_execute_secondary(primary_cs->b, secondary_cs->b, allow_ib2);
 
@@ -15582,14 +15627,14 @@ radv_emit_userdata_compute(struct radv_cmd_buffer *cmd_buffer, const struct radv
    }
 
    if (info->indirect_va) {
-      if (grid_size_offset && !pdev->load_grid_size_from_user_sgpr) {
+      if (grid_size_offset && !radv_shader_load_grid_size_from_user_sgpr(compute_shader)) {
          radeon_begin(cs);
          radeon_emit_64bit_pointer(grid_size_offset, info->indirect_va);
          radeon_end();
       }
    } else {
       if (grid_size_offset) {
-         if (pdev->load_grid_size_from_user_sgpr) {
+         if (radv_shader_load_grid_size_from_user_sgpr(compute_shader)) {
             radeon_begin(cs);
             if (pdev->info.gfx_level >= GFX12) {
                gfx12_push_sh_reg(grid_size_offset + 0, params->grid_size[0]);
@@ -15604,8 +15649,10 @@ radv_emit_userdata_compute(struct radv_cmd_buffer *cmd_buffer, const struct radv
             radeon_end();
          } else {
             uint64_t va;
-            if (!radv_cmd_buffer_upload_data(cmd_buffer, 12, 4, params->grid_size, &va))
+            if (!radv_cmd_buffer_upload_data(cmd_buffer, 12, compute_shader->info.elf.enabled ? 16 : 4,
+                                             params->grid_size, &va)) {
                return;
+            }
 
             radeon_begin(cs);
             radeon_emit_64bit_pointer(grid_size_offset, va);
@@ -15653,7 +15700,7 @@ radv_emit_dispatch_packets(struct radv_cmd_buffer *cmd_buffer, const struct radv
       if (radv_device_fault_detection_enabled(device))
          radv_save_dispatch_size(cmd_buffer, info->indirect_va);
 
-      if (grid_size_offset && pdev->load_grid_size_from_user_sgpr) {
+      if (grid_size_offset && radv_shader_load_grid_size_from_user_sgpr(compute_shader)) {
          /* Must be emitted after the barrier because it loads from memory. */
          radeon_begin(cs);
          radeon_emit(PKT3(PKT3_LOAD_SH_REG_INDEX, 3, 0));
@@ -15730,10 +15777,232 @@ radv_emit_dispatch_packets(struct radv_cmd_buffer *cmd_buffer, const struct radv
    assert(cs->b->cdw <= cdw_max);
 }
 
+static bool
+radv_build_elf_user_data(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point, const struct radv_shader *shader,
+                         struct radv_elf_user_data_state *elf_state, uint32_t dirty_sets, uint32_t *user_data,
+                         bool *sets_changed)
+{
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_elf_runtime *elf = &shader->info.elf;
+   uint32_t static_set_mask = 0;
+   u_foreach_bit (set, shader->info.desc_set_used_mask) {
+      if (elf->set_ptr_entry[set] != RADV_ELF_USER_DATA_INVALID && elf->set_table_size[set])
+         static_set_mask |= BITFIELD_BIT(set);
+   }
+   *sets_changed = false;
+
+   struct radv_descriptor_state *descriptors = radv_get_descriptors_state(cmd_buffer, bind_point);
+   memset(user_data, 0, RADV_ELF_MAX_SPILL_ENTRIES * sizeof(uint32_t));
+
+   unsigned push_count = MIN2(elf->push_constant_count, RADV_ELF_MAX_SPILL_ENTRIES - elf->push_constant_base);
+   memcpy(user_data + elf->push_constant_base, cmd_buffer->push_constants, push_count * 4);
+
+   uint64_t elf_set_va[MAX_SETS] = {0};
+   for (unsigned set = 0; set < MAX_SETS; set++) {
+      const uint32_t set_bit = BITFIELD_BIT(set);
+      if (!(static_set_mask & set_bit) || elf->set_ptr_entry[set] >= RADV_ELF_MAX_SPILL_ENTRIES)
+         continue;
+      if (!(descriptors->valid & set_bit)) {
+         elf_state->converted_set_mask &= ~set_bit;
+         continue;
+      }
+
+      struct radv_descriptor_set *descriptor_set = descriptors->sets[set];
+      if (descriptor_set && descriptor_set->header.bo)
+         radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, descriptor_set->header.bo);
+      /* Reuse the ELF descriptor table to avoid converting descriptors for every draw. */
+      if (!descriptor_set || !descriptor_set->header.mapped_ptr) {
+         elf_state->converted_set_mask &= ~set_bit;
+         continue;
+      }
+
+      if (descriptor_set->header.elf_mapped_ptr && descriptor_set->header.elf_size >= elf->set_table_size[set]) {
+         elf_state->converted_set_mask &= ~set_bit;
+         elf_set_va[set] = descriptor_set->header.elf_va;
+         user_data[elf->set_ptr_entry[set]] = elf_set_va[set];
+         continue;
+      }
+
+      if (elf_state->valid && !(dirty_sets & set_bit) && (elf_state->converted_set_mask & set_bit)) {
+         elf_set_va[set] = elf_state->set_ptrs[set];
+         user_data[elf->set_ptr_entry[set]] = elf_set_va[set];
+         continue;
+      }
+
+      uint64_t table_va;
+      uint8_t *table;
+      if (!radv_cmd_buffer_upload_alloc(cmd_buffer, elf->set_table_size[set], 32, &table_va,
+                                                (void **)&table))
+         return false;
+      memset(table, 0, elf->set_table_size[set]);
+      for (unsigned i = 0; i < elf->num_static_bindings; i++) {
+         const struct radv_elf_static_binding_runtime *binding = &elf->static_bindings[i];
+         if (binding->set != set)
+            continue;
+         for (unsigned elem = 0; elem < binding->array_size; elem++) {
+            const uint8_t *src =
+               (const uint8_t *)descriptor_set->header.mapped_ptr + binding->offset + elem * binding->size;
+            uint8_t *dst = table + binding->elf_offset + elem * binding->elf_stride;
+            if (binding->has_ycbcr_sampler) {
+               radv_copy_elf_ycbcr_descriptors(dst, src, binding->elf_stride / RADV_STORAGE_IMAGE_DESC_SIZE,
+                                               elf->combined_image_sampler_offset + RADV_SAMPLER_DESC_SIZE);
+            } else if (binding->combined_image_sampler) {
+               memcpy(dst, src, RADV_STORAGE_IMAGE_DESC_SIZE);
+               memcpy(dst + RADV_STORAGE_IMAGE_DESC_SIZE, src + elf->combined_image_sampler_offset,
+                      RADV_SAMPLER_DESC_SIZE);
+            } else {
+               memcpy(dst, src, MIN2(binding->size, binding->elf_stride));
+            }
+         }
+      }
+      elf_set_va[set] = table_va;
+      elf_state->converted_set_mask |= set_bit;
+      user_data[elf->set_ptr_entry[set]] = elf_set_va[set];
+   }
+
+   u_foreach_bit (set, static_set_mask) {
+      if (elf_state->set_ptrs[set] != (uint32_t)elf_set_va[set])
+         *sets_changed = true;
+      elf_state->set_ptrs[set] = elf_set_va[set];
+   }
+
+   for (unsigned i = 0; i < elf->num_dynamic_bindings; i++) {
+      const struct radv_elf_dynamic_runtime *dynamic = &elf->dynamic_bindings[i];
+      if (dynamic->entry + RADV_ELF_DYNAMIC_DESC_DWORDS > RADV_ELF_MAX_SPILL_ENTRIES ||
+          dynamic->dynamic_offset_index >= descriptors->dynamic_offset_count)
+         continue;
+      memcpy(user_data + dynamic->entry, descriptors->dynamic_buffers + dynamic->dynamic_offset_index * 4,
+             RADV_ELF_DYNAMIC_DESC_DWORDS * sizeof(uint32_t));
+   }
+
+   return true;
+}
+
+static void
+radv_flush_elf_shader_user_data(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point,
+                                mesa_shader_stage stage, const struct radv_shader *shader, uint32_t dirty_sets,
+                                bool dirty_dynamic, VkShaderStageFlags dirty_push_constants)
+{
+   struct radv_elf_user_data_state *elf_state = &cmd_buffer->state.elf_user_data[stage];
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   if (!shader || !shader->info.elf.enabled) {
+      if (shader && stage == MESA_SHADER_FRAGMENT && cmd_buffer->queue_state.elf_global_table_needed) {
+         radv_gfx12_emit_buffered_regs(device, cmd_buffer->cs);
+         device->ws->cs_set_shader_table(cmd_buffer->cs->b, shader->info.user_data_0, false);
+      }
+
+      if (elf_state->shader != shader || elf_state->valid) {
+         memset(elf_state, 0, sizeof(*elf_state));
+         elf_state->shader = shader;
+      }
+      return;
+   }
+
+   cmd_buffer->queue_state.elf_global_table_needed = true;
+   radv_gfx12_emit_buffered_regs(device, cmd_buffer->cs);
+   device->ws->cs_set_shader_table(cmd_buffer->cs->b, shader->info.user_data_0, true);
+
+   const struct radv_elf_runtime *elf = &shader->info.elf;
+   const bool reset_state = elf_state->shader != shader || !elf_state->valid;
+   if (reset_state) {
+      memset(elf_state, 0, sizeof(*elf_state));
+      elf_state->shader = shader;
+   }
+
+   const bool dynamic_descriptors_dirty = dirty_dynamic && elf->num_dynamic_bindings;
+   const bool push_constants_dirty =
+      (dirty_push_constants & mesa_to_vk_shader_stage(stage)) && elf->push_constant_count;
+
+   if (!reset_state && !dirty_sets && !dynamic_descriptors_dirty && !push_constants_dirty)
+      return;
+
+   uint32_t static_set_mask = 0;
+   u_foreach_bit (set, shader->info.desc_set_used_mask) {
+      if (elf->set_ptr_entry[set] != RADV_ELF_USER_DATA_INVALID && elf->set_table_size[set])
+         static_set_mask |= BITFIELD_BIT(set);
+   }
+
+   const bool static_descriptors_dirty = dirty_sets & static_set_mask;
+
+   if (!reset_state && !static_descriptors_dirty && !dynamic_descriptors_dirty && !push_constants_dirty)
+      return;
+
+   bool spill_dirty = reset_state || dynamic_descriptors_dirty || push_constants_dirty;
+   uint32_t user_data[RADV_ELF_MAX_SPILL_ENTRIES];
+   bool sets_changed;
+   if (!radv_build_elf_user_data(cmd_buffer, bind_point, shader, elf_state, dirty_sets, user_data, &sets_changed))
+      return;
+   spill_dirty |= sets_changed;
+
+   uint64_t spill_va = 0;
+   if (elf->spill_table_sgpr != UINT8_MAX) {
+      unsigned spill_size = MAX2((unsigned)elf->user_data_limit, 1u) * sizeof(uint32_t);
+      if (!spill_dirty && elf_state->spill_va) {
+         spill_va = elf_state->spill_va;
+      } else {
+         uint32_t *spill;
+         if (!radv_cmd_buffer_upload_alloc(cmd_buffer, spill_size, 32, &spill_va, (void **)&spill))
+            return;
+         memcpy(spill, user_data, spill_size);
+         elf_state->spill_va = spill_va;
+      }
+   } else {
+      elf_state->spill_va = 0;
+   }
+
+   for (unsigned sgpr = 0; sgpr < elf->user_sgprs; sgpr++) {
+      uint32_t mapping = elf->user_data_reg_map[sgpr];
+      uint32_t value;
+      if (mapping == ACO_ELF_USER_DATA_GLOBAL_TABLE) {
+         continue;
+      } else if (mapping == ACO_ELF_USER_DATA_SPILL_TABLE) {
+         value = spill_va;
+      } else if (mapping < RADV_ELF_MAX_SPILL_ENTRIES) {
+         value = user_data[mapping];
+      } else {
+         continue;
+      }
+
+      const uint32_t reg = shader->info.user_data_0 + sgpr * 4;
+      radeon_begin(cmd_buffer->cs);
+      if (pdev->info.gfx_level >= GFX12)
+         gfx12_push_sh_reg(reg, value);
+      else
+         radeon_set_sh_reg(reg, value);
+      radeon_end();
+   }
+
+   elf_state->valid = true;
+}
+
+static void
+radv_flush_elf_user_data(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point, uint32_t dirty_sets,
+                         bool dirty_dynamic, VkShaderStageFlags dirty_push_constants)
+{
+   if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
+      radv_flush_elf_shader_user_data(cmd_buffer, bind_point, MESA_SHADER_COMPUTE,
+                                      cmd_buffer->state.shaders[MESA_SHADER_COMPUTE], dirty_sets, dirty_dynamic,
+                                      dirty_push_constants);
+      return;
+   }
+
+   if (bind_point != VK_PIPELINE_BIND_POINT_GRAPHICS)
+      return;
+
+   radv_foreach_stage (stage, VK_SHADER_STAGE_ALL_GRAPHICS) {
+      radv_flush_elf_shader_user_data(cmd_buffer, bind_point, stage, cmd_buffer->state.shaders[stage], dirty_sets,
+                                      dirty_dynamic, dirty_push_constants);
+   }
+}
+
 static void
 radv_upload_compute_shader_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point)
 {
    struct radv_descriptor_state *descriptors_state = radv_get_descriptors_state(cmd_buffer, bind_point);
+   const uint32_t dirty_sets = descriptors_state->dirty;
+   const bool dirty_dynamic = descriptors_state->dirty_dynamic;
 
    if (descriptors_state->dirty) {
       radv_flush_descriptors(cmd_buffer, VK_SHADER_STAGE_COMPUTE_BIT, bind_point);
@@ -15755,6 +16024,9 @@ radv_upload_compute_shader_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPip
    const VkShaderStageFlags pc_stages = radv_must_flush_constants(cmd_buffer, stages, bind_point);
    if (pc_stages)
       radv_flush_constants(cmd_buffer, pc_stages, bind_point);
+
+   if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE)
+      radv_flush_elf_user_data(cmd_buffer, bind_point, dirty_sets, dirty_dynamic, pc_stages);
 }
 
 static void

@@ -9,6 +9,7 @@
 #include "nir.h"
 #include "nir_builder.h"
 #include "radv_descriptor_set.h"
+#include "radv_elf_pipeline_layout.h"
 #include "radv_nir.h"
 #include "radv_physical_device.h"
 #include "radv_shader.h"
@@ -26,6 +27,8 @@ typedef struct {
    bool has_desc_resource_level;
    bool enable_custom_border_on_compute_queue;
    bool gfx10_descriptor_alias_robust;
+   bool use_elf;
+   uint64_t elf_buffer_bindings[MAX_SETS];
 
    const struct radv_shader_args *args;
    const struct radv_shader_info *info;
@@ -55,6 +58,29 @@ get_indirect_push_constants_addr(nir_builder *b, lower_descriptors_state *state)
    return get_scalar_arg(b, 1, state->args->ac.push_constants);
 }
 
+static const struct radv_elf_dynamic_binding *
+find_elf_dynamic_binding(const lower_descriptors_state *state, unsigned set, unsigned binding, unsigned element)
+{
+   for (unsigned i = 0; i < state->args->num_elf_dynamic_bindings; i++) {
+      const struct radv_elf_dynamic_binding *dynamic = &state->args->elf_dynamic_bindings[i];
+      if (dynamic->set == set && dynamic->binding == binding && dynamic->array_index == element)
+         return dynamic;
+   }
+   return NULL;
+}
+
+static uint32_t
+elf_descriptor_binding_offset(const lower_descriptors_state *state, unsigned set, unsigned binding)
+{
+   return state->layout->elf_user_data_layout->set[set].binding_offset[binding];
+}
+
+static uint32_t
+elf_descriptor_binding_stride(const lower_descriptors_state *state, unsigned set, unsigned binding)
+{
+   return state->layout->elf_user_data_layout->set[set].binding_stride[binding];
+}
+
 static nir_def *
 get_dynamic_descriptors_addr(nir_builder *b, lower_descriptors_state *state)
 {
@@ -67,6 +93,56 @@ static nir_def *
 convert_pointer_to_64_bit(nir_builder *b, lower_descriptors_state *state, nir_def *ptr)
 {
    return nir_pack_64_2x32_split(b, ptr, nir_imm_int(b, state->address32_hi));
+}
+
+static nir_def *
+load_elf_spill_dword(nir_builder *b, lower_descriptors_state *state, uint32_t entry)
+{
+   nir_def *ptr = get_scalar_arg(b, 1, state->args->elf_spill_table);
+   ptr = convert_pointer_to_64_bit(b, state, ptr);
+   return nir_load_global(b, 1, 32, nir_iadd_imm(b, ptr, entry * 4),
+                          .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER, .align_mul = 4);
+}
+
+static nir_def *
+load_elf_dynamic_descriptor_element(nir_builder *b, lower_descriptors_state *state, unsigned set, unsigned binding,
+                                    unsigned element)
+{
+   uint32_t entry =
+      state->layout->elf_user_data_layout->set[set].dynamic_entry[binding] + element * RADV_ELF_DYNAMIC_DESC_DWORDS;
+   const struct radv_elf_dynamic_binding *dynamic = find_elf_dynamic_binding(state, set, binding, element);
+   nir_def *dw[RADV_ELF_DYNAMIC_DESC_DWORDS];
+   for (unsigned i = 0; i < RADV_ELF_DYNAMIC_DESC_DWORDS; i++) {
+      dw[i] = dynamic ? get_scalar_arg(b, 1, dynamic->user_data[i]) : load_elf_spill_dword(b, state, entry + i);
+   }
+   return nir_vec4(b, dw[0], dw[1], dw[2], dw[3]);
+}
+
+static nir_def *
+load_elf_dynamic_descriptor(nir_builder *b, lower_descriptors_state *state, unsigned set, unsigned binding,
+                            nir_def *index)
+{
+   nir_scalar index_scalar = nir_scalar_resolved(index, 0);
+   if (nir_scalar_is_const(index_scalar))
+      return load_elf_dynamic_descriptor_element(b, state, set, binding, nir_scalar_as_uint(index_scalar));
+
+   const struct radv_descriptor_set_binding_layout *binding_layout = &state->layout->set[set].layout->binding[binding];
+
+   if (state->args->elf_user_data_mapping.spilled_dynamic_bindings[set] & BITFIELD64_BIT(binding)) {
+      nir_def *ptr = get_scalar_arg(b, 1, state->args->elf_spill_table);
+      ptr = convert_pointer_to_64_bit(b, state, ptr);
+      uint32_t entry = state->layout->elf_user_data_layout->set[set].dynamic_entry[binding];
+      nir_def *offset = nir_iadd_imm_nuw(b, nir_imul_imm_nuw(b, index, 16), entry * 4);
+      return nir_load_global(b, 4, 32, nir_iadd(b, ptr, nir_u2u64(b, offset)),
+                             .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER, .align_mul = 4);
+   }
+
+   nir_def *desc = load_elf_dynamic_descriptor_element(b, state, set, binding, 0);
+   for (unsigned element = 1; element < binding_layout->array_size; element++) {
+      nir_def *candidate = load_elf_dynamic_descriptor_element(b, state, set, binding, element);
+      desc = nir_bcsel(b, nir_ieq_imm(b, index, element), candidate, desc);
+   }
+   return desc;
 }
 
 static nir_def *
@@ -99,10 +175,79 @@ load_desc_ptr(nir_builder *b, lower_descriptors_state *state, unsigned set)
       return ac_nir_load_smem(b, 1, addr, nir_imm_int(b, set * 4), 4, 0);
    }
 
+   if (state->use_elf && (state->args->elf_user_data_mapping.spilled_set_ptrs & BITFIELD_BIT(set)))
+      return load_elf_spill_dword(b, state, state->layout->elf_user_data_layout->set[set].set_ptr_entry);
+
    assert(state->args->descriptors[set].used);
    nir_def *res = get_scalar_arg(b, 1, state->args->descriptors[set]);
-   nir_intrinsic_set_arg_num_lsb_zero(nir_def_as_intrinsic(res), 2);
+   /* ELF descriptor-set table pointers have a minimum alignment of 8 bytes. */
+   nir_intrinsic_set_arg_num_lsb_zero(nir_def_as_intrinsic(res), state->use_elf ? 3 : 2);
    return res;
+}
+
+static nir_def *
+load_inline_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *rsrc)
+{
+   uint32_t desc[4];
+
+   ac_build_raw_buffer_descriptor(state->gfx_level, state->has_desc_resource_level, (uint64_t)state->address32_hi << 32,
+                                  0xffffffff, desc);
+
+   return nir_vec4(b, rsrc, nir_imm_int(b, desc[1]), nir_imm_int(b, desc[2]), nir_imm_int(b, desc[3]));
+}
+
+static nir_def *
+load_elf_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, unsigned set, unsigned binding,
+                           nir_def *index, unsigned access)
+{
+   const struct radv_descriptor_set_layout *layout = state->layout->set[set].layout;
+   VkDescriptorType type = layout->binding[binding].type;
+   if (vk_descriptor_type_is_dynamic(type))
+      return load_elf_dynamic_descriptor(b, state, set, binding, index);
+
+   nir_def *set_ptr = load_desc_ptr(b, state, set);
+   uint32_t base = elf_descriptor_binding_offset(state, set, binding);
+   uint32_t stride = elf_descriptor_binding_stride(state, set, binding);
+   nir_def *offset = nir_iadd_imm_nuw(b, nir_imul_imm_nuw(b, index, stride), base);
+   if (type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK)
+      return load_inline_buffer_descriptor(b, state, nir_iadd(b, set_ptr, offset));
+
+   nir_def *addr = convert_pointer_to_64_bit(b, state, set_ptr);
+   if (access & ACCESS_NON_UNIFORM)
+      return nir_load_global(b, 4, 32, nir_iadd(b, addr, nir_u2u64(b, offset)),
+                             .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER,
+                             .align_mul = RADV_ELF_DESCRIPTOR_BINDING_ALIGN);
+
+   return ac_nir_load_smem(b, 4, addr, offset, RADV_ELF_DESCRIPTOR_BINDING_ALIGN, 0);
+}
+
+/* Resolve a buffer resource to a complete 4-dword SRD. Dynamic buffer
+ * descriptors come from user data or the spill table, while other buffer
+ * descriptors come from the descriptor-set table.
+ */
+static nir_def *
+load_elf_buffer_from_rsrc(nir_builder *b, lower_descriptors_state *state, nir_def *rsrc, unsigned access)
+{
+   nir_scalar resource = nir_scalar_resolved(rsrc, 0);
+   nir_def *index = nir_channel(b, rsrc, 1);
+   if (nir_scalar_is_const(resource)) {
+      unsigned id = nir_scalar_as_uint(resource);
+      return load_elf_buffer_descriptor(b, state, id / RADV_ELF_MAX_BINDINGS, id % RADV_ELF_MAX_BINDINGS,
+                                       index, access);
+   }
+
+   nir_def *id = nir_channel(b, rsrc, 0);
+   nir_def *desc = nir_undef(b, 4, 32);
+   for (unsigned set = 0; set < state->layout->num_sets; set++) {
+      u_foreach_bit64 (binding, state->elf_buffer_bindings[set]) {
+         nir_if *nif = nir_push_if(b, nir_ieq_imm(b, id, set * RADV_ELF_MAX_BINDINGS + binding));
+         nir_def *candidate = load_elf_buffer_descriptor(b, state, set, binding, index, access);
+         nir_push_else(b, nif);
+         nir_pop_if(b, nif);
+         desc = nir_if_phi(b, candidate, desc);
+      }
+   }
+   return desc;
 }
 
 static nir_def *
@@ -128,6 +273,20 @@ visit_vulkan_resource_index(nir_builder *b, lower_descriptors_state *state, nir_
    struct radv_descriptor_set_layout *layout = state->layout->set[desc_set].layout;
    unsigned stride;
 
+   nir_descriptor_type desc_type = nir_intrinsic_desc_type(intrin);
+   if (state->use_elf &&
+       (desc_type == nir_descriptor_type_uniform_buffer || desc_type == nir_descriptor_type_storage_buffer)) {
+      state->elf_buffer_bindings[desc_set] |= BITFIELD64_BIT(binding);
+      /* ELF dynamic buffer descriptors are stored in user SGPRs or the spill table.
+       * Preserve set/binding identity to resolve resources after non-uniform lowering
+       * or select/phi, instead of interpreting them as descriptor-table addresses.
+       * TODO: Use IDs only for dynamic bindings.
+       */
+      nir_def *id = nir_imm_int(b, desc_set * RADV_ELF_MAX_BINDINGS + binding);
+      nir_def_replace(&intrin->def, nir_vec3(b, id, intrin->src[0].ssa, nir_imm_int(b, 1)));
+      return;
+   }
+
    nir_def *set_ptr, *offset;
    if (vk_descriptor_type_is_dynamic(layout->binding[binding].type)) {
       set_ptr = get_dynamic_descriptors_addr(b, state);
@@ -135,8 +294,13 @@ visit_vulkan_resource_index(nir_builder *b, lower_descriptors_state *state, nir_
       stride = 16;
    } else {
       set_ptr = load_desc_ptr(b, state, desc_set);
-      offset = nir_imm_int(b, layout->binding[binding].offset);
-      stride = layout->binding[binding].size;
+      if (state->use_elf) {
+         offset = nir_imm_int(b, elf_descriptor_binding_offset(state, desc_set, binding));
+         stride = elf_descriptor_binding_stride(state, desc_set, binding);
+      } else {
+         offset = nir_imm_int(b, layout->binding[binding].offset);
+         stride = layout->binding[binding].size;
+      }
    }
 
    nir_def *binding_ptr = nir_imul_imm_nuw(b, intrin->src[0].ssa, stride);
@@ -153,6 +317,12 @@ visit_vulkan_resource_reindex(nir_builder *b, lower_descriptors_state *state, ni
           desc_type == nir_descriptor_type_acceleration_structure);
 
    nir_def *binding_ptr = nir_channel(b, intrin->src[0].ssa, 1);
+   if (state->use_elf && desc_type != nir_descriptor_type_acceleration_structure) {
+      nir_def *index = nir_iadd(b, binding_ptr, intrin->src[1].ssa);
+      nir_def_replace(&intrin->def, nir_vector_insert_imm(b, intrin->src[0].ssa, index, 1));
+      return;
+   }
+
    nir_def *stride = nir_channel(b, intrin->src[0].ssa, 2);
 
    nir_def *index = nir_imul_nuw(b, intrin->src[1].ssa, stride);
@@ -177,19 +347,15 @@ visit_load_vulkan_descriptor(nir_builder *b, lower_descriptors_state *state, nir
 }
 
 static nir_def *
-load_inline_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *rsrc)
-{
-   uint32_t desc[4];
-
-   ac_build_raw_buffer_descriptor(state->gfx_level, state->has_desc_resource_level, (uint64_t)state->address32_hi << 32,
-                                  0xffffffff, desc);
-
-   return nir_vec4(b, rsrc, nir_imm_int(b, desc[1]), nir_imm_int(b, desc[2]), nir_imm_int(b, desc[3]));
-}
-
-static nir_def *
 load_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *rsrc, unsigned access)
 {
+   /* Already a 4-dword SRD (ELF user SGPRs or a previous smem load). */
+   if (state->use_elf && rsrc->num_components >= 4)
+      return rsrc;
+
+   if (state->use_elf)
+      return load_elf_buffer_from_rsrc(b, state, rsrc, access);
+
    if (access & ACCESS_NON_UNIFORM)
       return nir_iadd(b, nir_channel(b, rsrc, 0), nir_channel(b, rsrc, 1));
 
@@ -200,6 +366,9 @@ load_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *
 static nir_def *
 load_ubo_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *rsrc, unsigned access)
 {
+   if (state->use_elf)
+      return load_buffer_descriptor(b, state, rsrc, access);
+
    nir_binding binding = nir_chase_binding(nir_src_for_ssa(rsrc));
 
    /* If binding.success=false, then this is a variable pointer, which we don't support with
@@ -216,11 +385,38 @@ load_ubo_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *rsr
    return load_buffer_descriptor(b, state, rsrc, access);
 }
 
+static bool
+rewrite_ssbo_rsrc(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
+{
+   unsigned src_idx = intrin->intrinsic == nir_intrinsic_store_ssbo ? 1 : 0;
+   if (intrin->src[src_idx].ssa->num_components >= 4)
+      return false;
+   nir_def *rsrc = load_buffer_descriptor(b, state, intrin->src[src_idx].ssa, nir_intrinsic_access(intrin));
+   if (rsrc == intrin->src[src_idx].ssa)
+      return false;
+   nir_src_rewrite(&intrin->src[src_idx], rsrc);
+   return true;
+}
+
 static void
 visit_ssbo_descriptor_amd(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
 {
+   if (state->use_elf && nir_def_is_unused(&intrin->def))
+      return;
+
    nir_def *rsrc = intrin->src[0].ssa;
    nir_def *desc;
+
+   if (state->use_elf && rsrc->num_components >= 4) {
+      nir_def_replace(&intrin->def, rsrc);
+      return;
+   }
+
+   if (state->use_elf) {
+      desc = load_elf_buffer_from_rsrc(b, state, rsrc, nir_intrinsic_access(intrin));
+      nir_def_replace(&intrin->def, desc);
+      return;
+   }
 
    if (nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM) {
       nir_def *ptr = nir_iadd(b, nir_channel(b, rsrc, 0), nir_channel(b, rsrc, 1));
@@ -305,7 +501,10 @@ get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr
       while (deref->deref_type != nir_deref_type_var) {
          assert(deref->deref_type == nir_deref_type_array);
          unsigned array_size = MAX2(glsl_get_aoa_size(deref->type), 1);
-         array_size *= binding->size;
+         if (state->use_elf)
+            array_size *= elf_descriptor_binding_stride(state, desc_set, binding_index);
+         else
+            array_size *= binding->size;
 
          nir_def *tmp = nir_imul_imm_nuw(b, deref->arr.index.ssa, array_size);
 
@@ -319,11 +518,14 @@ get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr
       }
 
       offset = binding->offset;
+      if (state->use_elf)
+         offset = elf_descriptor_binding_offset(state, desc_set, binding_index);
       if (desc_type == AC_DESC_SAMPLER && binding->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
          offset += state->combined_image_sampler_offset;
 
       desc_ptr = load_desc_ptr(b, state, desc_set);
-      plane_offset = state->combined_image_sampler_desc_size;
+      plane_offset = state->use_elf && binding->has_ycbcr_sampler ? RADV_STORAGE_IMAGE_DESC_SIZE
+                                                                  : state->combined_image_sampler_desc_size;
    } else {
       desc_ptr = load_heap_ptr(b, state, desc_type == AC_DESC_SAMPLER ? RADV_HEAP_SAMPLER : RADV_HEAP_RESOURCE);
       plane_offset = state->sampled_image_desc_size;
@@ -357,7 +559,12 @@ get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr
       return nir_iadd(b, desc_ptr, index_offset);
 
    nir_def *addr = convert_pointer_to_64_bit(b, state, desc_ptr);
-   nir_def *desc = ac_nir_load_smem(b, size, addr, index_offset, size * 4u, 0);
+   nir_def *desc;
+   if (state->use_elf) {
+      desc = ac_nir_load_smem(b, size, addr, index_offset, RADV_ELF_DESCRIPTOR_BINDING_ALIGN, 0);
+   } else {
+      desc = ac_nir_load_smem(b, size, addr, index_offset, size * 4u, 0);
+   }
 
    if (desc_type == AC_DESC_IMAGE && state->has_image_load_dcc_bug && !tex && !write) {
       nir_def *rsrc6 = nir_channel(b, desc, 6);
@@ -512,6 +719,13 @@ load_push_constant(nir_builder *b, lower_descriptors_state *state, nir_intrinsic
 
       /* Try to use inline push constants when possible. */
       unsigned inline_idx = const_offset + start;
+      if (state->use_elf && const_offset != -1 &&
+          (state->args->elf_user_data_mapping.spilled_push_constants & BITFIELD64_BIT(inline_idx))) {
+         data[num_loads++] =
+            load_elf_spill_dword(b, state, state->layout->elf_user_data_layout->push_constant_base + inline_idx);
+         start += 1;
+         continue;
+      }
       if (const_offset != -1 && inline_idx < max_push_constant &&
           (state->args->ac.inline_push_const_mask & BITFIELD64_BIT(inline_idx))) {
          inline_idx = util_bitcount64(state->args->ac.inline_push_const_mask & BITFIELD64_MASK(inline_idx));
@@ -595,13 +809,29 @@ lower_descriptors_intrin(nir_builder *b, lower_descriptors_state *state, nir_int
    case nir_intrinsic_load_ssbo:
    case nir_intrinsic_ssbo_atomic:
    case nir_intrinsic_ssbo_atomic_swap:
-      rsrc = load_buffer_descriptor(b, state, intrin->src[0].ssa, nir_intrinsic_access(intrin));
-      nir_src_rewrite(&intrin->src[0], rsrc);
+      if (state->use_elf)
+         rewrite_ssbo_rsrc(b, state, intrin);
+      else {
+         rsrc = load_buffer_descriptor(b, state, intrin->src[0].ssa, nir_intrinsic_access(intrin));
+         nir_src_rewrite(&intrin->src[0], rsrc);
+      }
       break;
    case nir_intrinsic_store_ssbo:
-      rsrc = load_buffer_descriptor(b, state, intrin->src[1].ssa, nir_intrinsic_access(intrin));
-      nir_src_rewrite(&intrin->src[1], rsrc);
+      if (state->use_elf)
+         rewrite_ssbo_rsrc(b, state, intrin);
+      else {
+         rsrc = load_buffer_descriptor(b, state, intrin->src[1].ssa, nir_intrinsic_access(intrin));
+         nir_src_rewrite(&intrin->src[1], rsrc);
+      }
       break;
+
+   case nir_intrinsic_load_ubo: {
+      if (state->use_elf) {
+         rsrc = load_ubo_descriptor(b, state, intrin->src[0].ssa, nir_intrinsic_access(intrin));
+         nir_src_rewrite(&intrin->src[0], rsrc);
+      }
+      break;
+   }
    case nir_intrinsic_ssbo_descriptor_amd:
       visit_ssbo_descriptor_amd(b, state, intrin);
       break;
@@ -641,6 +871,26 @@ lower_descriptors_intrin(nir_builder *b, lower_descriptors_state *state, nir_int
    }
 
    return true;
+}
+
+static bool
+lower_elf_resource_intrin(nir_builder *b, nir_intrinsic_instr *intrin, void *_state)
+{
+   lower_descriptors_state *state = _state;
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_vulkan_resource_index:
+   case nir_intrinsic_vulkan_resource_reindex:
+   case nir_intrinsic_load_vulkan_descriptor:
+      break;
+   default:
+      return false;
+   }
+
+   nir_descriptor_type desc_type = nir_intrinsic_desc_type(intrin);
+   if (desc_type != nir_descriptor_type_uniform_buffer && desc_type != nir_descriptor_type_storage_buffer)
+      return false;
+
+   return lower_descriptors_intrin(b, state, intrin);
 }
 
 static bool
@@ -860,9 +1110,12 @@ radv_nir_lower_descriptors(nir_shader *shader, const struct radv_compiler_info *
    lower_descriptors_state state = {
       .gfx_level = compiler_info->ac->gfx_level,
       .address32_hi = compiler_info->hw.address32_hi,
-      .sampled_image_desc_size = compiler_info->sampled_image_desc_size,
-      .combined_image_sampler_desc_size = compiler_info->combined_image_sampler_desc_size,
-      .combined_image_sampler_offset = compiler_info->combined_image_sampler_offset,
+      .sampled_image_desc_size =
+         stage->info.elf.enabled ? RADV_STORAGE_IMAGE_DESC_SIZE : compiler_info->sampled_image_desc_size,
+      .combined_image_sampler_desc_size = stage->info.elf.enabled ? RADV_ELF_COMBINED_IMAGE_SAMPLER_SIZE
+                                                                  : compiler_info->combined_image_sampler_desc_size,
+      .combined_image_sampler_offset =
+         stage->info.elf.enabled ? RADV_STORAGE_IMAGE_DESC_SIZE : compiler_info->combined_image_sampler_offset,
       .disable_aniso_single_level =
          compiler_info->key.disable_aniso_single_level && compiler_info->ac->gfx_level < GFX8,
       .has_image_load_dcc_bug = compiler_info->ac->has_image_load_dcc_bug,
@@ -870,17 +1123,25 @@ radv_nir_lower_descriptors(nir_shader *shader, const struct radv_compiler_info *
       .has_desc_resource_level = compiler_info->ac->has_desc_resource_level,
       .enable_custom_border_on_compute_queue = compiler_info->key.enable_custom_border_on_compute_queue,
       .gfx10_descriptor_alias_robust = compiler_info->key.gfx10_descriptor_alias_robust,
+      .use_elf = stage->info.elf.enabled,
       .args = &stage->args,
       .info = &stage->info,
       .layout = &stage->layout,
    };
 
-   /* Do an early pass over intrinsics so load_ubo lowering
-    * can look at the vulkan_resource_index to tell if it's
-    * an inline ubo.
-    */
-   progress |= nir_shader_intrinsics_pass(shader, lower_descriptors_early_intrin, nir_metadata_control_flow, &state);
-   progress |= nir_shader_instructions_pass(shader, lower_descriptors_instr, nir_metadata_control_flow, &state);
+   if (state.use_elf) {
+      progress |= nir_shader_intrinsics_pass(shader, lower_elf_resource_intrin, nir_metadata_control_flow, &state);
+      progress |= nir_opt_copy_prop(shader);
+      progress |= nir_opt_constant_folding(shader);
+   } else {
+      /* Do an early pass over intrinsics so load_ubo lowering
+       * can look at the vulkan_resource_index to tell if it's
+       * an inline ubo.
+       */
+      progress |= nir_shader_intrinsics_pass(shader, lower_descriptors_early_intrin, nir_metadata_control_flow, &state);
+   }
+   progress |= nir_shader_instructions_pass(shader, lower_descriptors_instr,
+                                           state.use_elf ? nir_metadata_none : nir_metadata_control_flow, &state);
 
    if (stage->info.ps.reads_msrtss_inputs)
       progress |= nir_shader_tex_pass(shader, lower_msrtss_input_attachment, nir_metadata_none, &state);

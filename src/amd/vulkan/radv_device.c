@@ -1149,6 +1149,30 @@ radv_device_init_msaa(struct radv_device *device)
       radv_get_sample_position(device, 8, i, device->sample_locations_8x[i]);
 }
 
+struct radv_elf_sample_position_palette {
+   float samples[RADV_ELF_SAMPLE_POS_PATTERN_COUNT][RADV_ELF_SAMPLE_POS_MAX_SAMPLES][4];
+};
+
+static void
+radv_fill_elf_sample_pattern(struct radv_elf_sample_position_palette *palette, unsigned pattern,
+                             const float sample_positions[][2], unsigned sample_count)
+{
+   for (unsigned i = 0; i < sample_count; i++) {
+      /* The ELF palette stores sample positions relative to the pixel center. */
+      palette->samples[pattern][i][0] = sample_positions[i][0] - 0.5f;
+      palette->samples[pattern][i][1] = sample_positions[i][1] - 0.5f;
+   }
+}
+
+static void
+radv_fill_elf_sample_position_palette(struct radv_device *device, struct radv_elf_sample_position_palette *palette)
+{
+   radv_fill_elf_sample_pattern(palette, 0, device->sample_locations_1x, 1);
+   radv_fill_elf_sample_pattern(palette, 1, device->sample_locations_2x, 2);
+   radv_fill_elf_sample_pattern(palette, 2, device->sample_locations_4x, 4);
+   radv_fill_elf_sample_pattern(palette, 3, device->sample_locations_8x, 8);
+}
+
 static bool
 radv_device_is_cache_disabled(const struct radv_device *device)
 {
@@ -1466,6 +1490,11 @@ radv_destroy_device(struct radv_device *device, const VkAllocationCallbacks *pAl
    if (device->zero_bo) {
       device->ws->buffer_make_resident(device->ws, device->zero_bo, false);
       radv_bo_destroy(device, NULL, device->zero_bo);
+   }
+
+   if (device->elf_sample_positions_bo) {
+      device->ws->buffer_make_resident(device->ws, device->elf_sample_positions_bo, false);
+      radv_bo_destroy(device, NULL, device->elf_sample_positions_bo);
    }
 
    if (device->gfx_init)
@@ -1805,6 +1834,28 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
          goto fail;
 
       result = device->ws->buffer_make_resident(device->ws, device->zero_bo, true);
+      if (result != VK_SUCCESS)
+         goto fail;
+   }
+
+   if (device->compiler_info.key.use_elf) {
+      result = radv_bo_create(
+         device, NULL, RADV_ELF_SAMPLE_POS_SIZE, 256, RADEON_DOMAIN_VRAM,
+         RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY | RADEON_FLAG_32BIT,
+         RADV_BO_PRIORITY_DESCRIPTOR, 0, true, &device->elf_sample_positions_bo);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      struct radv_elf_sample_position_palette *palette = radv_buffer_map(device->ws, device->elf_sample_positions_bo);
+      if (!palette) {
+         result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+         goto fail;
+      }
+      memset(palette, 0, sizeof(*palette));
+      radv_fill_elf_sample_position_palette(device, palette);
+      device->ws->buffer_unmap(device->ws, device->elf_sample_positions_bo, false);
+
+      result = device->ws->buffer_make_resident(device->ws, device->elf_sample_positions_bo, true);
       if (result != VK_SUCCESS)
          goto fail;
    }

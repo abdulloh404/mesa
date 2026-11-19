@@ -306,6 +306,14 @@ struct radv_cond_render_state {
    uint8_t suspend_count;     /* Suspend/resume can be nested (meta ops inside barriers). */
 };
 
+struct radv_elf_user_data_state {
+   const struct radv_shader *shader;
+   uint64_t spill_va;
+   uint32_t converted_set_mask;
+   uint32_t set_ptrs[MAX_SETS];
+   bool valid;
+};
+
 struct radv_cmd_state {
    uint64_t dirty;
    uint64_t dirty_dynamic;
@@ -313,6 +321,7 @@ struct radv_cmd_state {
    VkShaderStageFlags active_stages;
    struct radv_shader *shaders[MESA_VULKAN_SHADER_STAGES];
    struct radv_shader_object *shader_objs[MESA_VULKAN_SHADER_STAGES];
+   struct radv_elf_user_data_state elf_user_data[MESA_VULKAN_SHADER_STAGES];
 
    uint32_t prefetch_L2_mask;
 
@@ -479,6 +488,7 @@ struct radv_cmd_buffer_queue_state {
    bool gds_needed;    /* Emulated queries on GFX10-GFX10.3 */
    bool gds_oa_needed; /* NGG streamout on GFX11-GFX11.5 */
    bool sample_positions_needed;
+   bool elf_global_table_needed;
    bool uses_perf_counters;
 };
 

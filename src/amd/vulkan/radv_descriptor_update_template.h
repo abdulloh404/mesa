@@ -27,6 +27,10 @@ struct radv_descriptor_update_template_entry {
    /* In dwords. Not valid/used for dynamic descriptors */
    uint32_t dst_stride;
 
+   /* Destination range in the descriptor set layout */
+   uint32_t dst_binding;
+   uint32_t dst_array_element;
+
    /* Only valid for combined image samplers and samplers */
    uint8_t has_sampler;
    uint8_t has_ycbcr_sampler;

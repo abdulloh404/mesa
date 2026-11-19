@@ -9,6 +9,7 @@
 #include "radv_cmd_buffer.h"
 #include "radv_descriptor_pool.h"
 #include "radv_descriptors.h"
+#include "radv_elf_pipeline_layout.h"
 #include "radv_entrypoints.h"
 #include "radv_sampler.h"
 #include "vk_descriptors.h"
@@ -236,6 +237,48 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
 
    set_layout->dynamic_offset_count = dynamic_offset_count;
 
+   /* Precompute the ELF descriptor table layout. ELF support for
+    * descriptor-buffer layouts is not implemented yet.
+    */
+   set_layout->elf_compatible = set_layout->binding_count <= RADV_ELF_MAX_BINDINGS &&
+                                !set_layout->has_variable_descriptors &&
+                                !(set_layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT);
+   for (unsigned b = 0; b < set_layout->binding_count; b++) {
+      struct radv_descriptor_set_binding_layout *binding = &set_layout->binding[b];
+
+      if (binding->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT)
+         set_layout->elf_compatible = false;
+
+      if (vk_descriptor_type_is_dynamic(binding->type) || !binding->size)
+         continue;
+
+      set_layout->elf_size = align(set_layout->elf_size, RADV_ELF_DESCRIPTOR_BINDING_ALIGN);
+      binding->elf_offset = set_layout->elf_size;
+      switch (binding->type) {
+      case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+         binding->elf_stride =
+            binding->has_ycbcr_sampler
+               ? binding->size / radv_get_combined_image_sampler_desc_size(pdev) * RADV_STORAGE_IMAGE_DESC_SIZE
+               : RADV_ELF_COMBINED_IMAGE_SAMPLER_SIZE;
+         break;
+      case VK_DESCRIPTOR_TYPE_SAMPLER:
+         binding->elf_stride = RADV_SAMPLER_DESC_SIZE;
+         break;
+      case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+      case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+      case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+         binding->elf_stride = RADV_STORAGE_IMAGE_DESC_SIZE;
+         break;
+      default:
+         binding->elf_stride = binding->size;
+         break;
+      }
+      set_layout->elf_size += binding->array_size * binding->elf_stride;
+   }
+
+   if (!set_layout->elf_compatible)
+      set_layout->elf_size = 0;
+
    /* Hash the entire set layout except vk_descriptor_set_layout. The rest of the set layout is
     * carefully constructed to not have pointers so a full hash instead of a per-field hash
     * should be ok.
@@ -373,8 +416,8 @@ radv_alloc_descriptor_pool_entry(struct radv_device *device, struct radv_descrip
    uint64_t current_offset = pool->current_offset;
 
    if (!pool->host_memory_base) {
-      if (set->header.size) {
-         uint64_t pool_vma_offset = util_vma_heap_alloc(&pool->bo_heap, set->header.size, 32);
+      if (set->header.allocation_size) {
+         uint64_t pool_vma_offset = util_vma_heap_alloc(&pool->bo_heap, set->header.allocation_size, 32);
          if (!pool_vma_offset)
             return pool->bo_heap.free_size < set->header.size ? VK_ERROR_OUT_OF_POOL_MEMORY : VK_ERROR_FRAGMENTED_POOL;
 
@@ -383,15 +426,20 @@ radv_alloc_descriptor_pool_entry(struct radv_device *device, struct radv_descrip
          current_offset = set->header.offset;
       }
    } else {
-      if (current_offset + set->header.size > pool->size)
+      if (current_offset + set->header.allocation_size > pool->size)
          return VK_ERROR_OUT_OF_POOL_MEMORY;
 
-      pool->current_offset += set->header.size;
+      pool->current_offset += set->header.allocation_size;
    }
 
    set->header.bo = pool->bo;
    set->header.mapped_ptr = (uint32_t *)(pool->mapped_ptr + current_offset);
    set->header.va = pool->bo ? (radv_buffer_get_va(set->header.bo) + current_offset) : 0;
+   if (set->header.elf_size) {
+      set->header.elf_mapped_ptr = (uint32_t *)(pool->mapped_ptr + current_offset + set->header.size);
+      set->header.elf_va = radv_buffer_get_va(set->header.bo) + current_offset + set->header.size;
+      memset(set->header.elf_mapped_ptr, 0, set->header.elf_size);
+   }
 
    list_addtail(&set->link, &pool->sets);
    pool->entry_count++;
@@ -445,6 +493,9 @@ radv_descriptor_set_create(struct radv_device *device, struct radv_descriptor_po
    }
 
    set->header.size = align(layout_size, 32);
+   if (device->compiler_info.key.use_elf && pool->bo && layout->elf_compatible)
+      set->header.elf_size = align(layout->elf_size, 32);
+   set->header.allocation_size = set->header.size + set->header.elf_size;
 
    result = radv_alloc_descriptor_pool_entry(device, pool, set);
    if (result != VK_SUCCESS) {
@@ -470,6 +521,12 @@ radv_descriptor_set_create(struct radv_device *device, struct radv_descriptor_po
             (const uint32_t *)((const char *)layout + layout->binding[i].immutable_samplers_offset);
          for (unsigned j = 0; j < layout->binding[i].array_size; ++j) {
             memcpy(set->header.mapped_ptr + offset, samplers + 4 * j, RADV_SAMPLER_DESC_SIZE);
+            if (set->header.elf_mapped_ptr && !layout->binding[i].has_ycbcr_sampler) {
+               unsigned elf_offset = layout->binding[i].elf_offset + j * layout->binding[i].elf_stride;
+               if (layout->binding[i].type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                  elf_offset += RADV_STORAGE_IMAGE_DESC_SIZE;
+               memcpy((uint8_t *)set->header.elf_mapped_ptr + elf_offset, samplers + 4 * j, RADV_SAMPLER_DESC_SIZE);
+            }
             offset += layout->binding[i].size / 4;
          }
       }
@@ -489,8 +546,9 @@ radv_descriptor_set_destroy(struct radv_device *device, struct radv_descriptor_p
    list_del(&set->link);
    vk_descriptor_set_layout_unref(&device->vk, &set->header.layout->vk);
 
-   if (set->header.size)
-      util_vma_heap_free(&pool->bo_heap, (uint64_t)set->header.offset + RADV_POOL_HEAP_OFFSET, set->header.size);
+   if (set->header.allocation_size)
+      util_vma_heap_free(&pool->bo_heap, (uint64_t)set->header.offset + RADV_POOL_HEAP_OFFSET,
+                         set->header.allocation_size);
    pool->entry_count--;
 
    vk_object_base_finish(&set->header.base);
@@ -554,6 +612,98 @@ radv_FreeDescriptorSets(VkDevice _device, VkDescriptorPool descriptorPool, uint3
    return VK_SUCCESS;
 }
 
+void
+radv_copy_elf_ycbcr_descriptors(uint8_t *dst, const uint8_t *src, unsigned plane_count, unsigned plane_stride)
+{
+   for (unsigned plane = 0; plane < plane_count; plane++) {
+      memcpy(dst, src, RADV_STORAGE_IMAGE_DESC_SIZE);
+      src += plane_stride;
+      dst += RADV_STORAGE_IMAGE_DESC_SIZE;
+   }
+}
+
+static ALWAYS_INLINE void
+radv_descriptor_set_sync_elf_binding_range(struct radv_device *device, struct radv_descriptor_set *set,
+                                           unsigned binding_index, unsigned first_element, unsigned element_count)
+{
+   /* Copy the updated descriptor range to the ELF descriptor table. */
+   if (!set->header.elf_mapped_ptr || binding_index >= set->header.layout->binding_count)
+      return;
+
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   const struct radv_descriptor_set_binding_layout *binding = &set->header.layout->binding[binding_index];
+   if (vk_descriptor_type_is_dynamic(binding->type) || binding->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK ||
+       !binding->size || !element_count)
+      return;
+
+   assert(first_element <= binding->array_size);
+   assert(element_count <= binding->array_size - first_element);
+
+   const uint8_t *src = (const uint8_t *)set->header.mapped_ptr + binding->offset + first_element * binding->size;
+   uint8_t *dst = (uint8_t *)set->header.elf_mapped_ptr + binding->elf_offset + first_element * binding->elf_stride;
+
+   if (binding->type != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && binding->size == binding->elf_stride) {
+      memcpy(dst, src, element_count * binding->size);
+      return;
+   }
+
+   for (unsigned elem = 0; elem < element_count; elem++) {
+      if (binding->has_ycbcr_sampler) {
+         radv_copy_elf_ycbcr_descriptors(dst, src, binding->elf_stride / RADV_STORAGE_IMAGE_DESC_SIZE,
+                                         radv_get_combined_image_sampler_desc_size(pdev));
+      } else if (binding->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) {
+         memcpy(dst, src, RADV_STORAGE_IMAGE_DESC_SIZE);
+         memcpy(dst + RADV_STORAGE_IMAGE_DESC_SIZE, src + radv_get_combined_image_sampler_offset(pdev),
+                RADV_SAMPLER_DESC_SIZE);
+      } else {
+         memcpy(dst, src, MIN2(binding->size, binding->elf_stride));
+      }
+      src += binding->size;
+      dst += binding->elf_stride;
+   }
+}
+
+void
+radv_descriptor_set_sync_elf_range(struct radv_device *device, struct radv_descriptor_set *set, unsigned binding_index,
+                                   unsigned first_element, unsigned element_count)
+{
+   if (!set->header.elf_mapped_ptr)
+      return;
+
+   while (element_count && binding_index < set->header.layout->binding_count) {
+      const struct radv_descriptor_set_binding_layout *binding = &set->header.layout->binding[binding_index];
+      const unsigned available = first_element < binding->array_size ? binding->array_size - first_element : 0;
+      const unsigned count = MIN2(element_count, available);
+
+      radv_descriptor_set_sync_elf_binding_range(device, set, binding_index, first_element, count);
+      element_count -= count;
+      binding_index++;
+      first_element = 0;
+   }
+
+   assert(!element_count);
+}
+
+void
+radv_descriptor_set_sync_elf_inline_range(struct radv_descriptor_set *set, unsigned binding_index, unsigned byte_offset,
+                                          unsigned byte_count)
+{
+   if (!set->header.elf_mapped_ptr || !byte_count || binding_index >= set->header.layout->binding_count)
+      return;
+
+   /* TODO: Implement consecutive binding updates, see:
+    * https://docs.vulkan.org/refpages/latest/refpages/source/VkWriteDescriptorSet.html
+    */
+   const struct radv_descriptor_set_binding_layout *binding = &set->header.layout->binding[binding_index];
+   assert(binding->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK);
+   assert(byte_offset <= binding->size);
+   assert(byte_count <= binding->size - byte_offset);
+
+   const uint8_t *src = (const uint8_t *)set->header.mapped_ptr + binding->offset + byte_offset;
+   uint8_t *dst = (uint8_t *)set->header.elf_mapped_ptr + binding->elf_offset + byte_offset;
+   memcpy(dst, src, byte_count);
+}
+
 static ALWAYS_INLINE void
 radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buffer *cmd_buffer,
                                  VkDescriptorSet dstSetOverride, uint32_t descriptorWriteCount,
@@ -580,6 +730,8 @@ radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buf
 
       if (writeset->descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
          radv_write_block_descriptor((uint8_t *)ptr + writeset->dstArrayElement, writeset);
+         radv_descriptor_set_sync_elf_inline_range(set, writeset->dstBinding, writeset->dstArrayElement,
+                                                   writeset->descriptorCount);
          continue;
       } else if (writeset->descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) {
          accel_structs = vk_find_struct_const(writeset->pNext, WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR);
@@ -651,6 +803,8 @@ radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buf
          }
          ptr += binding_layout->size / 4;
       }
+      radv_descriptor_set_sync_elf_range(device, set, writeset->dstBinding, writeset->dstArrayElement,
+                                         writeset->descriptorCount);
    }
 
    for (i = 0; i < descriptorCopyCount; i++) {
@@ -672,6 +826,8 @@ radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buf
          dst_ptr += copyset->dstArrayElement / 4;
 
          memcpy(dst_ptr, src_ptr, copyset->descriptorCount);
+         radv_descriptor_set_sync_elf_inline_range(dst_set, copyset->dstBinding, copyset->dstArrayElement,
+                                                   copyset->descriptorCount);
          continue;
       }
 
@@ -699,6 +855,8 @@ radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buf
          src_ptr += src_binding_layout->size / 4;
          dst_ptr += dst_binding_layout->size / 4;
       }
+      radv_descriptor_set_sync_elf_range(device, dst_set, copyset->dstBinding, copyset->dstArrayElement,
+                                         copyset->descriptorCount);
    }
 }
 

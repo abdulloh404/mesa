@@ -47,6 +47,9 @@
 #define MSGPACK_INT32_OP 0xd2
 #define MSGPACK_INT64_OP 0xd3
 
+#define MSGPACK_FALSE_OP 0xc2
+#define MSGPACK_TRUE_OP  0xc3
+
 
 void ac_msgpack_init(struct ac_msgpack *msgpack)
 {
@@ -189,4 +192,11 @@ void ac_msgpack_add_uint(struct ac_msgpack *msgpack, uint64_t val)
       *((uint64_t*)&msgpack->mem[msgpack->offset + 1]) = util_bswap64(val);
       msgpack->offset = msgpack->offset + 9;
    }
+}
+
+void ac_msgpack_add_bool(struct ac_msgpack *msgpack, bool val)
+{
+   if (!ac_msgpack_resize_if_required(msgpack, 1))
+      return;
+   msgpack->mem[msgpack->offset++] = val ? MSGPACK_TRUE_OP : MSGPACK_FALSE_OP;
 }

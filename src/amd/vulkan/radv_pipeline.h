@@ -52,6 +52,9 @@ struct radv_pipeline {
    /* Unique pipeline hash identifier. */
    uint64_t pipeline_hash;
 
+   void *elf_data;
+   uint32_t elf_size;
+
    /* Dynamic buffers info. */
    uint32_t dynamic_offset_count;
 };

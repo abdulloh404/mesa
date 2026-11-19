@@ -27,6 +27,8 @@
 #include "aco_interface.h"
 #include "vk_shader_module.h"
 
+#include <stdlib.h>
+
 bool
 radv_pipeline_skip_shaders_cache(const struct radv_device *device, const struct radv_pipeline *pipeline)
 {
@@ -73,6 +75,7 @@ radv_pipeline_destroy(struct radv_device *device, struct radv_pipeline *pipeline
    }
 
    radv_rmv_log_resource_destroy(device, (uint64_t)radv_pipeline_to_handle(pipeline));
+   free(pipeline->elf_data);
    vk_object_base_finish(&pipeline->base);
    vk_free2(&device->vk.alloc, allocator, pipeline);
 }
@@ -242,13 +245,30 @@ radv_shader_layout_init(const struct radv_pipeline_layout *pipeline_layout, mesa
    layout->use_dynamic_descriptors = pipeline_layout->dynamic_offset_count &&
                                      (pipeline_layout->dynamic_shader_stages & mesa_to_vk_shader_stage(stage));
    layout->independent_sets = pipeline_layout->independent_sets;
+   layout->elf_user_data_layout = &pipeline_layout->elf_user_data_layout;
 }
 
 static nir_component_mask_t
-non_uniform_access_callback(const nir_src *src, void *_)
+non_uniform_access_callback(const nir_src *src, void *data)
 {
+   const struct radv_shader_stage *stage = data;
    if (src->ssa->num_components == 1)
       return 0x1;
+
+   nir_instr *instr = nir_src_use_instr(src);
+   if (stage->info.elf.enabled && instr->type == nir_instr_type_intrinsic) {
+      switch (nir_instr_as_intrinsic(instr)->intrinsic) {
+      case nir_intrinsic_load_ubo:
+      case nir_intrinsic_load_ssbo:
+      case nir_intrinsic_store_ssbo:
+      case nir_intrinsic_ssbo_atomic:
+      case nir_intrinsic_ssbo_atomic_swap:
+      case nir_intrinsic_get_ssbo_size:
+         return 0x3;
+      default:
+         break;
+      }
+   }
    return nir_chase_binding(*src).success ? 0x2 : 0x3;
 }
 
@@ -337,7 +357,7 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
          nir_lower_non_uniform_access_options options = {
             .types = lower_non_uniform_access_types,
             .callback = &non_uniform_access_callback,
-            .callback_data = NULL,
+            .callback_data = stage,
          };
          NIR_PASS(_, stage->nir, nir_lower_non_uniform_access, &options);
       }
@@ -504,7 +524,7 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
          .wave_size = stage->info.wave_size,
          .workgroup_size = stage->info.workgroup_size,
          .use_llvm = use_llvm,
-         .load_grid_size_from_user_sgpr = compiler_info->key.load_grid_size_from_user_sgpr,
+         .load_grid_size_from_user_sgpr = compiler_info->key.load_grid_size_from_user_sgpr && !stage->info.elf.enabled,
       });
    NIR_PASS(_, stage->nir, radv_nir_lower_abi, gfx_level, stage, gfx_state, compiler_info->hw.address32_hi);
 

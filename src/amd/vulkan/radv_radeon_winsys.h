@@ -276,6 +276,11 @@ struct radeon_winsys {
 
    void (*cs_reset)(struct ac_cmdbuf *cs);
 
+   void (*cs_set_shader_table)(struct ac_cmdbuf *cs, unsigned reg, bool elf);
+
+   VkResult (*cs_bind_shader_tables)(struct ac_cmdbuf *cs, uint64_t mesa_va, uint64_t elf_va,
+                                     struct ac_cmdbuf **bound_cs);
+
    bool (*cs_chain)(struct ac_cmdbuf *cs, struct ac_cmdbuf *next_cs, bool pre_en);
 
    void (*cs_unchain)(struct ac_cmdbuf *cs);

@@ -1715,6 +1715,9 @@ RADV driver environment variables
       enable experimental video encoding support on GFX6-9
    ``elf``
       Use the ELF format internally for shader binaries. Requires RADV to be compiled with LLVM support.
+      emit ELF shader binaries (GFX11-GFX12). Eligible compute and vertex-fragment
+      graphics pipelines use ELF shader binaries. Unsupported pipelines
+      fall back to the default RADV shader binaries.
 
 .. envvar:: RADV_TEX_ANISO
 
