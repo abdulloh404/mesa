@@ -250,8 +250,6 @@ pb_cache_reclaim_buffer(struct pb_cache *mgr, pb_size size,
 unsigned
 pb_cache_release_all_buffers(struct pb_cache *mgr)
 {
-   struct list_head *curr, *next;
-   struct pb_cache_entry *buf;
    unsigned num_reclaims = 0;
    unsigned i;
 
@@ -259,14 +257,9 @@ pb_cache_release_all_buffers(struct pb_cache *mgr)
    for (i = 0; i < mgr->num_heaps; i++) {
       struct list_head *cache = &mgr->buckets[i];
 
-      curr = cache->next;
-      next = curr->next;
-      while (curr != cache) {
-         buf = list_entry(curr, struct pb_cache_entry, head);
+      list_for_each_entry_safe(struct pb_cache_entry, buf, cache, head) {
          destroy_buffer_locked(mgr, buf);
          num_reclaims++;
-         curr = next;
-         next = curr->next;
       }
    }
    simple_mtx_unlock(&mgr->mutex);
