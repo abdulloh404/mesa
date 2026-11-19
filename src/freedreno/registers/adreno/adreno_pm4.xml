@@ -1246,6 +1246,17 @@ opcode: CP_LOAD_STATE4 (30) (4 dwords)
 		<reg32 offset="3" name="3">
 			<bitfield name="BIN_DATA2_OFFSET" low="0" high="31" type="uint"/>
 		</reg32>
+		<!--
+			Optional, A7XX+. Offsets of the tessellation visibility stream
+			and of its size from the VSC_PIPE_DATA_TESS_BASE and
+			VSC_TESS_SIZE_BASE pseudo-regs.
+		-->
+		<reg32 offset="4" name="4">
+			<bitfield name="BIN_TESS_DATA_OFFSET" low="0" high="31" type="uint"/>
+		</reg32>
+		<reg32 offset="5" name="5">
+			<bitfield name="BIN_TESS_SIZE_OFFSET" low="0" high="31" type="uint"/>
+		</reg32>
 	</stripe>
 	<stripe varset="a7xx_abs_mask_mode" variants="ABS_MASK">
 		<reg32 offset="1" name="ABS_MASK"/>
@@ -1260,6 +1271,17 @@ opcode: CP_LOAD_STATE4 (30) (4 dwords)
 		<!-- BIN_DATA2_ADDR -> VSC_PIPE[p].DATA2_ADDRESS -->
 		<reg32 offset="4" name="4">
 			<bitfield name="BIN_DATA2_OFFSET" low="0" high="31" type="uint"/>
+		</reg32>
+		<!--
+			Optional, A7XX+. Offsets of the tessellation visibility stream
+			and of its size from the VSC_PIPE_DATA_TESS_BASE and
+			VSC_TESS_SIZE_BASE pseudo-regs.
+		-->
+		<reg32 offset="5" name="5">
+			<bitfield name="BIN_TESS_DATA_OFFSET" low="0" high="31" type="uint"/>
+		</reg32>
+		<reg32 offset="6" name="6">
+			<bitfield name="BIN_TESS_SIZE_OFFSET" low="0" high="31" type="uint"/>
 		</reg32>
 	</stripe>
 </domain>
@@ -1939,8 +1961,8 @@ opcode: CP_LOAD_STATE4 (30) (4 dwords)
 		<value value="8" name="VSC_PIPE_DATA_DRAW_BASE"/>
 		<value value="9" name="VSC_SIZE_BASE"/>
 		<value value="10" name="VSC_PIPE_DATA_PRIM_BASE"/>
-		<value value="11" name="UNK_STRM_ADDRESS"/>
-		<value value="12" name="UNK_STRM_SIZE_ADDRESS"/>
+		<value value="11" name="VSC_PIPE_DATA_TESS_BASE"/>
+		<value value="12" name="VSC_TESS_SIZE_BASE"/>
 
 		<value value="16" name="BINDLESS_BASE_0_ADDR"/>
 		<value value="17" name="BINDLESS_BASE_1_ADDR"/>
@@ -2471,4 +2493,3 @@ opcode: CP_LOAD_STATE4 (30) (4 dwords)
 </domain>
 
 </database>
-
