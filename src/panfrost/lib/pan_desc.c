@@ -19,6 +19,7 @@
 #include "pan_util.h"
 
 #define PAN_BIN_LEVEL_COUNT 12
+#define PAN_CRC_TILE_SIZE_PX 16
 
 /* Forward declaration — defined after pan_bytes_per_pixel_tib */
 static unsigned pan_cbuf_bytes_per_pixel(const struct pan_fb_info *fb);
@@ -126,11 +127,59 @@ GENX(pan_image_view_can_crc)(const struct pan_image_view *view,
 }
 
 static bool
-pan_fb_color_attachment_should_crc(const struct pan_fb_color_attachment *rt,
+pan_image_view_is_wide_afbc(const struct pan_image_view *view)
+{
+   uint64_t mod = pan_image_view_get_first_plane(view).image->props.modifier;
+
+   return drm_is_afbc(mod) && pan_afbc_is_wide(mod);
+}
+
+/* Bbox padding makes the GPU write all the attachments up to the CRC tile
+ * boundary so they must be allocated in blocks of that size.
+ */
+static bool
+pan_image_view_has_bbox_padding_area(const struct pan_image_view *view)
+{
+   /* Don't prevent padding for missing FB attachments. */
+   if (!view)
+      return true;
+
+   uint64_t mod = pan_image_view_get_first_plane(view).image->props.modifier;
+
+   /* AFBC and tiled layouts have a padding area. */
+   return drm_is_afbc(mod) ||
+          mod == DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED;
+}
+
+static bool
+pan_fb_can_pad_bbox(const struct pan_fb_info *fb)
+{
+   /* Nothing to pad. */
+   if (!(fb->width % PAN_CRC_TILE_SIZE_PX) &&
+       !(fb->height % PAN_CRC_TILE_SIZE_PX))
+      return true;
+
+   /* We can only pad when the bbox matches the FB size. */
+   if (fb->frame_bounding_box.maxx != fb->width - 1 ||
+       fb->frame_bounding_box.maxy != fb->height - 1)
+      return false;
+
+   for (unsigned i = 0; i < fb->rt_count; i++)
+      if (!pan_image_view_has_bbox_padding_area(fb->rts[i].view))
+         return false;
+
+   return pan_image_view_has_bbox_padding_area(fb->zs.view.zs) &&
+          pan_image_view_has_bbox_padding_area(fb->zs.view.s);
+}
+
+static bool
+pan_fb_color_attachment_should_crc(const struct pan_fb_info *fb,
+                                   const struct pan_fb_color_attachment *rt,
                                    unsigned tile_size)
 {
    return !rt->discard && rt->crc_state &&
-          GENX(pan_image_view_can_crc)(rt->view, tile_size);
+          GENX(pan_image_view_can_crc)(rt->view, tile_size) &&
+          (!pan_image_view_is_wide_afbc(rt->view) || pan_fb_can_pad_bbox(fb));
 }
 
 int
@@ -167,7 +216,7 @@ GENX(pan_select_crc_rt)(const struct pan_fb_info *fb, unsigned tile_size)
 
    for (unsigned i = 0; i < fb->rt_count; i++) {
       /* Skip unusable RTs. */
-      if (!pan_fb_color_attachment_should_crc(&fb->rts[i], tile_size))
+      if (!pan_fb_color_attachment_should_crc(fb, &fb->rts[i], tile_size))
          continue;
 
       /* Select the first RT with a valid CRC buffer. */
@@ -1502,6 +1551,16 @@ GENX(pan_emit_fbd)(const struct pan_fb_info *fb, unsigned layer_idx,
       cfg.bound_min_y = fb->frame_bounding_box.miny;
       cfg.bound_max_x = fb->frame_bounding_box.maxx;
       cfg.bound_max_y = fb->frame_bounding_box.maxy;
+
+      /* Transaction Elimination on a wide AFBC RT needs the bbox to be padded
+       * to the CRC tile size. */
+      if (pan_crc_is_enabled(&crc) &&
+          pan_image_view_is_wide_afbc(fb->rts[crc.index].view)) {
+         assert(pan_fb_can_pad_bbox(fb));
+         cfg.bound_max_x = ALIGN_POT(fb->width, PAN_CRC_TILE_SIZE_PX) - 1;
+         cfg.bound_max_y = ALIGN_POT(fb->height, PAN_CRC_TILE_SIZE_PX) - 1;
+      }
+
       cfg.effective_tile_size = fb->tile_size;
       /* Ensure we cover the samples on the edge for 16x MSAA */
       cfg.tie_break_rule = fb->nr_samples == 16 ?
