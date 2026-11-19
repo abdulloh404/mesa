@@ -38,6 +38,7 @@ get_is_null(nir_builder *b, nir_instr *instr, nir_def **def)
       case nir_intrinsic_bindless_image_size:
       case nir_intrinsic_bindless_image_samples:
       case nir_intrinsic_bindless_image_levels:
+      case nir_intrinsic_bindless_image_fence_kk:
          if (nir_intrinsic_infos[intr->intrinsic].has_dest)
             *def = &intr->def;
 
@@ -62,8 +63,46 @@ get_is_null(nir_builder *b, nir_instr *instr, nir_def **def)
 }
 
 static bool
+try_hoist_fence_into_prev_if(nir_intrinsic_instr *fence_intr)
+{
+   nir_instr *instr = &fence_intr->instr;
+   if (instr != nir_block_first_instr(instr->block))
+      return false;
+
+   nir_cf_node *prev = nir_cf_node_prev(&instr->block->cf_node);
+   if (!prev || prev->type != nir_cf_node_if)
+      return false;
+
+   nir_if *nif = nir_cf_node_as_if(prev);
+   nir_block *then_block = nir_if_last_then_block(nif);
+   nir_instr *last = nir_block_last_instr(then_block);
+   if (!last || last->type != nir_instr_type_intrinsic)
+      return false;
+
+   nir_intrinsic_instr *prev_intr = nir_instr_as_intrinsic(last);
+   switch (prev_intr->intrinsic) {
+   case nir_intrinsic_bindless_image_store:
+   case nir_intrinsic_bindless_image_atomic:
+   case nir_intrinsic_bindless_image_atomic_swap:
+      if (prev_intr->src[0].ssa != fence_intr->src[0].ssa)
+         return false;
+      nir_instr_remove(instr);
+      nir_instr_insert(nir_after_block(then_block), instr);
+      return true;
+   default:
+      return false;
+   }
+}
+
+static bool
 lower(nir_builder *b, nir_instr *instr, UNUSED void *data)
 {
+   if (instr->type == nir_instr_type_intrinsic &&
+       nir_instr_as_intrinsic(instr)->intrinsic ==
+          nir_intrinsic_bindless_image_fence_kk &&
+       try_hoist_fence_into_prev_if(nir_instr_as_intrinsic(instr)))
+      return true;
+
    b->cursor = nir_before_instr(instr);
 
    nir_def *def;
