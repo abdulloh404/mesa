@@ -285,12 +285,6 @@ radv_optimize_nir_algebraic_early(nir_shader *nir)
 void
 radv_optimize_nir_algebraic_late(nir_shader *nir)
 {
-   /* Invariant position doesn't cover generic VS outputs used
-    * to compute position in later stages.
-    */
-   if (nir->info.stage != MESA_SHADER_VERTEX || nir->info.next_stage == MESA_SHADER_FRAGMENT)
-      NIR_PASS(_, nir, nir_opt_reassociate_for_fma);
-
    /* Do late algebraic optimization to turn add(a,
     * neg(b)) back into subs, then the mandatory cleanup
     * after algebraic.  Note that it may produce fnegs,
@@ -313,7 +307,8 @@ radv_optimize_nir_algebraic_late(nir_shader *nir)
 }
 
 void
-radv_optimize_nir_algebraic(nir_shader *nir, bool opt_offsets, bool opt_mqsad, enum amd_gfx_level gfx_level)
+radv_optimize_nir_algebraic(nir_shader *nir, bool opt_offsets, bool opt_mqsad, bool opt_reassoc,
+                            enum amd_gfx_level gfx_level)
 {
    radv_optimize_nir_algebraic_early(nir);
 
@@ -330,6 +325,19 @@ radv_optimize_nir_algebraic(nir_shader *nir, bool opt_offsets, bool opt_mqsad, e
    }
    if (opt_mqsad)
       NIR_PASS(_, nir, nir_opt_mqsad);
+
+   /* Invariant position doesn't cover generic VS outputs used to compute position in later stages. */
+   opt_reassoc &= nir->info.stage != MESA_SHADER_VERTEX || nir->info.next_stage == MESA_SHADER_FRAGMENT;
+
+   if (opt_reassoc) {
+      nir_reassociate_options opts = nir_reassociate_cse_heuristic | nir_reassociate_scalar_int_math;
+      if (gfx_level >= GFX11_5)
+         opts |= nir_reassociate_scalar_float_math;
+      /* TODO: try to closer match nir_opt_reassociate_loop without the compile time cost */
+      NIR_PASS(_, nir, nir_opt_reassociate, opts);
+
+      NIR_PASS(_, nir, nir_opt_reassociate_for_fma);
+   }
 
    radv_optimize_nir_algebraic_late(nir);
 }
