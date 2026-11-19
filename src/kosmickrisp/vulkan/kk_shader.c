@@ -181,7 +181,7 @@ kk_make_feature_key(const struct vk_features *feats,
    enum kk_feature_key key = 0;
    if (feats->customBorderColors)
       key |= KK_FEAT_CUSTOM_BORDER;
-   if (feats->nullDescriptor)
+   if (feats->nullDescriptor || KK_DEBUG(FORCE_NULL_DESCRIPTOR))
       key |= KK_FEAT_NULL_DESCRIPTOR;
    /* Emulated in shader on M5 and below */
    if (feats->minLod && pdev->info.gpu_apple_family < 11)

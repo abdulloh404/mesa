@@ -60,6 +60,9 @@ struct kk_root_descriptor_table {
 
    /* Start index in dynamic_buffers where each set starts */
    uint8_t set_dynamic_buffer_start[KK_MAX_SETS];
+
+   /* Address of the null-descriptor stand-in resource IDs, or 0 */
+   uint64_t null_textures;
 };
 
 struct kk_descriptor_state {

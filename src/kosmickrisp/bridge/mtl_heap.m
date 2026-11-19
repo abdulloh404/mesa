@@ -82,6 +82,19 @@ mtl_new_texture_with_descriptor(mtl_heap *heap,
    }
 }
 
+mtl_texture *
+mtl_new_device_texture(mtl_device *device, const struct kk_image_layout *layout)
+{
+   @autoreleasepool {
+      id<MTLDevice> dev = (id<MTLDevice>)device;
+      MTLTextureDescriptor *descriptor =
+         [mtl_new_texture_descriptor(layout) autorelease];
+      descriptor.resourceOptions =
+         MTLResourceStorageModePrivate | MTLResourceHazardTrackingModeUntracked;
+      return [dev newTextureWithDescriptor:descriptor];
+   }
+}
+
 void
 mtl_heap_set_label(mtl_heap *heap, const char *label)
 {
