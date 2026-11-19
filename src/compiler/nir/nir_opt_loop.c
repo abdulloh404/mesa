@@ -578,11 +578,16 @@ merge_terminators(nir_builder *b, nir_if *dest_if, nir_if *src_if)
    m_state.after_src_if = nir_after_cf_node(&src_if->cf_node);
    m_state.old_break_block = break_blk;
    m_state.continue_block = continue_blk_c.block;
-   /* Use _safe because nir_rematerialize_deref_in_use_blocks might remove dead derefs. */
-   nir_foreach_instr_reverse_safe(instr, m_state.continue_block) {
+   /* Use _safe because nir_rematerialize_deref_in_use_blocks might remove dead
+    * derefs. Walk forwards, as it also removes their (earlier) dead parents.
+    */
+   nir_foreach_instr_safe(instr, m_state.continue_block) {
       if (instr->type == nir_instr_type_deref)
          nir_rematerialize_deref_in_use_blocks(nir_instr_as_deref(instr));
-      else
+   }
+
+   nir_foreach_instr_reverse(instr, m_state.continue_block) {
+      if (instr->type != nir_instr_type_deref)
          nir_foreach_def(instr, insert_phis_after_terminator_merge, &m_state);
    }
 

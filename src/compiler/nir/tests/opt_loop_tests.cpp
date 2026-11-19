@@ -405,6 +405,96 @@ TEST_F(nir_opt_loop_test, opt_loop_merge_terminators_deref_phi_index)
    )"));
 }
 
+TEST_F(nir_opt_loop_test, opt_loop_merge_terminators_deref_chain_used_after_second_if)
+{
+   /* A deref chain between the terminators that is only used after the
+    * second if. Rematerializing it removes both the deref_array and its
+    * parent deref_var, which must not be visited again.
+    */
+   nir_loop *loop = nir_push_loop(b);
+
+   nir_if *nif = nir_push_if(b, nir_ieq_imm(b, in_def, 1));
+   nir_jump(b, nir_jump_break);
+   nir_pop_if(b, nif);
+
+   nir_def *index = nir_imm_int(b, 3);
+   nir_deref_instr *deref =
+      nir_build_deref_array(b, nir_build_deref_var(b, ubo_var_array), index);
+   nir_def *v = nir_load_var(b, ubo_var);
+
+   nir_if *nif2 = nir_push_if(b, nir_ieq_imm(b, v, 2));
+   nir_jump(b, nir_jump_break);
+   nir_pop_if(b, nif2);
+
+   nir_store_var(b, out_var, nir_load_deref(b, deref), 1);
+
+   nir_pop_loop(b, loop);
+
+   ASSERT_TRUE(nir_opt_loop(b->shader));
+
+   nir_validate_shader(b->shader, NULL);
+
+   check_nir_string(NIR_REFERENCE_SHADER(R"(
+      shader: MESA_SHADER_FRAGMENT
+      name: nir_opt_loop_test
+      max_subgroup_size: 128
+      min_subgroup_size: 1
+      decl_var shader_in INTERP_MODE_SMOOTH none int in (VARYING_SLOT_POS.x, 0, 0)
+      decl_var shader_out INTERP_MODE_NONE none int out (FRAG_RESULT_DEPTH.x, 0, 0)
+      decl_var ubo INTERP_MODE_NONE none int ubo1 (0, 0, 0)
+      decl_var ubo INTERP_MODE_NONE none int[4] ubo_array (0, 0, 0)
+      decl_function main () (entrypoint)
+
+      impl main {
+          block b0:   // preds:
+          32     %0 = deref_var &in (shader_in int)
+          32     %1 = @load_deref (%0) (access=none)
+                      // succs: b1
+          loop {
+              block b1:   // preds: b0 b7
+              32     %2 = load_const (0x00000001)
+              1      %3 = ieq %1, %2 (0x1)
+                          // succs: b2 b3
+              if %3 {
+                  block b2:   // preds: b1
+                  1      %4 = undefined
+                  32     %5 = undefined
+                              // succs: b4
+              } else {
+                  block b3:   // preds: b1
+                  32     %6 = load_const (0x00000003 = 0.000000)
+                  32     %7 = deref_var &ubo1 (ubo int)
+                  32     %8 = @load_deref (%7) (access=none)
+                  32     %9 = load_const (0x00000002)
+                  1     %10 = ieq %8, %9 (0x2)
+                              // succs: b4
+              }
+              block b4:   // preds: b2 b3
+              1     %11 = phi b2: %4, b3: %10
+              32    %12 = phi b2: %5, b3: %6 (0x3)
+              1     %13 = ior %11, %3
+                          // succs: b5 b6
+              if %13 {
+                  block b5:// preds: b4
+                  break
+                  // succs: b8
+              } else {
+                  block b6:  // preds: b4, succs: b7
+              }
+              block b7:   // preds: b6
+              32    %14 = deref_var &ubo_array (ubo int[4])
+              32    %15 = deref_array &(*%14)[%12] (ubo int)  // &ubo_array[%12]
+              32    %16 = @load_deref (%15) (access=none)
+              32    %17 = deref_var &out (shader_out int)
+                          @store_deref (%17, %16) (wrmask=x, access=none)
+                          // succs: b1
+          }
+          block b8:  // preds: b5, succs: b9
+          block b9:
+      }
+   )"));
+}
+
 TEST_F(nir_opt_loop_test, opt_loop_merge_terminators_skip_merge_if_phis)
 {
    /* Tests that opt_loop_merge_terminators skips merging the terminators if
