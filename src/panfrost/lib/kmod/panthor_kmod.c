@@ -213,6 +213,10 @@ panthor_dev_query_props(struct panthor_kmod_dev *panthor_dev)
    if (pan_kmod_driver_version_at_least(&panthor_dev->base.driver, 1, 9))
       props->supported_vm_op_flags |= PAN_KMOD_VM_OP_OP_MAP_SPARSE;
 
+   /* Panthor 1.10 sets the DISABLE_CRC_AFBC_COMPRESSED WA bit. */
+   if (pan_kmod_driver_version_at_least(&panthor_dev->base.driver, 1, 10))
+      props->afbc_crc_on_uncompressed_data = true;
+
    static_assert(sizeof(props->texture_features) ==
                     sizeof(panthor_dev->props.gpu.texture_features),
                  "Mismatch in texture_features array size");

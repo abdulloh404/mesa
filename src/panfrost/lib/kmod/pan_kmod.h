@@ -245,6 +245,12 @@ struct pan_kmod_dev_props {
    /* AFBC feature bits. */
    uint32_t afbc_features;
 
+   /* KMD makes the GPU compute the CRC of an AFBC RT on the tile data prior
+    * to compression. This works around CRC collisions otherwise hit with
+    * wide superblocks, whose header isn't covered by the CRC of all the tiles
+    * they span. */
+   bool afbc_crc_on_uncompressed_data;
+
    /* Support cycle count and timestamp propagation as job requirement */
    bool gpu_can_query_timestamp;
 
