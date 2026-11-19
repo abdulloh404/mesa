@@ -439,6 +439,7 @@ static void r600_init_screen_caps(struct r600_screen *rscreen)
 	caps->texture_multisample = true;
 	caps->vs_window_space_position = true;
 	caps->vs_layer_viewport = true;
+	caps->tes_layer_viewport = family >= CHIP_CEDAR;
 	caps->sample_shading = true;
 	caps->memobj = true;
 	caps->clip_halfz = true;
@@ -514,7 +515,7 @@ static void r600_init_screen_caps(struct r600_screen *rscreen)
 	caps->shader_realtime_clock =
 	caps->shader_array_components =
 	caps->query_buffer_object =
-	caps->image_store_formatted =
+	caps->image_load_formatted =
 	caps->image_atomic_inc_wrap = family >= CHIP_CEDAR;
 	caps->max_texture_gather_components = family >= CHIP_CEDAR ? 4 : 0;
 	/* kernel command checker support is also required */
@@ -579,7 +580,16 @@ static void r600_init_screen_caps(struct r600_screen *rscreen)
 	caps->framebuffer_msaa_constraints = 2;
 
 	/* shader buffer objects */
-	caps->max_shader_buffer_size = 1 << 27;
+	/* Return 1/4th of the heap size as the maximum because the max size is not practically
+	 * allocatable. Also, this can only return UINT32_MAX at most.
+	 */
+	unsigned max_ssbo_size = MIN2((rscreen->b.info.max_heap_size_kb * 1024ull) / 4, UINT32_MAX);
+
+	/* Allow max 512 MB to pass CTS with a 32-bit build. */
+	if (sizeof(void*) == 4)
+		max_ssbo_size = MIN2(max_ssbo_size, 512 * 1024 * 1024);
+
+	caps->max_shader_buffer_size = max_ssbo_size;
 	caps->max_combined_shader_buffers = R600_MAX_USABLE_SSBOS;
 	caps->max_combined_shader_output_resources = R600_MAX_SSBOS;
 	assert(caps->max_combined_shader_output_resources >=
