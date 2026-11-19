@@ -254,11 +254,8 @@ public:
       using llvm::orc::ExecutorAddr;
       JITDylib* JD = ::unwrap(jd);
       LPJit* jit = get_instance();
-      auto &ircl = jit->lljit->getIRCompileLayer();
-      auto &irc = ircl.getCompiler();
-      auto &sc = dynamic_cast<llvm::orc::SimpleCompiler &>(irc);
       jit->lookup_mutex.lock();
-      sc.setObjectCache(objcache);
+      jit->simple_compiler->setObjectCache(objcache);
       auto func = ExitOnErr(jit->lljit->lookup(*JD, func_name));
       jit->lookup_mutex.unlock();
 #if LLVM_VERSION_MAJOR >= 15
@@ -297,6 +294,10 @@ private:
 
    std::unique_ptr<llvm::orc::LLJIT> lljit;
    std::unique_ptr<llvm::TargetMachine> tm_unique;
+   llvm::orc::SimpleCompiler *simple_compiler = nullptr;
+#ifdef USE_JITLINK
+   llvm::orc::ObjectLinkingLayer *obj_linking_layer = nullptr;
+#endif
    /* avoid name conflict */
    unsigned jit_dylib_count;
 
@@ -352,13 +353,26 @@ LPJit::LPJit() :jit_dylib_count(0) {
    lljit = ExitOnErr(
       LLJITBuilder()
          .setJITTargetMachineBuilder(std::move(JTMB))
+         .setCompileFunctionCreator(
+            [this](JITTargetMachineBuilder JTMB)
+               -> llvm::Expected<std::unique_ptr<IRCompileLayer::IRCompiler>> {
+               auto TM = JTMB.createTargetMachine();
+               if (!TM)
+                  return TM.takeError();
+               auto sc = std::make_unique<TMOwningSimpleCompiler>(
+                  std::move(*TM));
+               simple_compiler = sc.get();
+               return std::move(sc);
+            })
 #ifdef USE_JITLINK
          .setObjectLinkingLayerCreator(
 #if LLVM_VERSION_MAJOR >= 23
             /* LLVM 23 added a JITLinkMemoryManager argument, use it as our
              * JITLinkMemoryManager. */
             [&](ExecutionSession &ES, llvm::jitlink::JITLinkMemoryManager &MM) {
-               return std::make_unique<ObjectLinkingLayer>(ES, MM);
+               auto layer = std::make_unique<ObjectLinkingLayer>(ES, MM);
+               obj_linking_layer = layer.get();
+               return std::move(layer);
             })
 #else
 #if LLVM_VERSION_MAJOR >= 21
@@ -367,8 +381,10 @@ LPJit::LPJit() :jit_dylib_count(0) {
 #else
             [&](ExecutionSession &ES, const llvm::Triple &TT) {
 #endif
-               return std::make_unique<ObjectLinkingLayer>(
+               auto layer = std::make_unique<ObjectLinkingLayer>(
                   ES, ExitOnErr(llvm::jitlink::InProcessMemoryManager::Create()));
+               obj_linking_layer = layer.get();
+               return std::move(layer);
             })
 #endif
 #else
@@ -382,7 +398,7 @@ LPJit::LPJit() :jit_dylib_count(0) {
 #if defined(USE_JITLINK) && LLVM_VERSION_MAJOR >= 18 && DETECT_OS_LINUX
    if (gallivm_debug & GALLIVM_DEBUG_SYMBOLS) {
       ExecutionSession &ES = lljit->getExecutionSession();
-      ObjectLinkingLayer &OL = dynamic_cast<ObjectLinkingLayer&>(lljit->getObjLinkingLayer());
+      ObjectLinkingLayer &OL = *obj_linking_layer;
       JITDylib &plugin_jd = ES.createBareJITDylib("orc_plugin");
       MangleAndInterner mangle(ES, lljit->getDataLayout());
       llvm::cantFail(plugin_jd.define(absoluteSymbols(SymbolMap({
