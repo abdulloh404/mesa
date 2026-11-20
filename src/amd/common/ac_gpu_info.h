@@ -331,6 +331,7 @@ struct radeon_info {
    bool has_draw_opaque_ge_bug;
    bool has_out_of_order_uncached_l2;
    bool has_cp_dma_unaligned_copy_perf_issue;
+   bool has_dcc_ac01_clear_bug;
 
    /* Display features. */
    /* There are 2 display DCC codepaths, because display expects unaligned DCC. */
