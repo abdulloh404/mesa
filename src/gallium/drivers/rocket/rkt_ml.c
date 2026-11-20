@@ -57,12 +57,25 @@ create_tensor(struct rkt_ml_subgraph *subgraph, unsigned idx,
    tensors[idx] = res;
 }
 
+static struct pipe_resource *
+get_tensor_bo(struct rkt_ml_subgraph *subgraph, unsigned idx)
+{
+   assert(idx < util_dynarray_num_elements(&subgraph->tensors,
+                                           struct pipe_resource *));
+   return *util_dynarray_element(&subgraph->tensors, struct pipe_resource *,
+                                 idx);
+}
+
 struct rkt_resource *
 rkt_get_tensor(struct rkt_ml_subgraph *subgraph,
                unsigned idx)
 {
-   return rkt_resource(
-      *util_dynarray_element(&subgraph->tensors, struct pipe_resource *, idx));
+   struct pipe_resource *res = get_tensor_bo(subgraph, idx);
+   if (res == NULL) {
+      DBG("rocket: tensor %u has no buffer allocated\n", idx);
+      assert(!"tensor without buffer");
+   }
+   return rkt_resource(res);
 }
 
 bool
@@ -225,6 +238,17 @@ find_first_consumer(struct rkt_ml_subgraph *subgraph, unsigned tensor_index)
 }
 
 static struct rkt_operation *
+find_add_consumer(struct rkt_ml_subgraph *subgraph, unsigned tensor_index)
+{
+   util_dynarray_foreach (&subgraph->operations, struct rkt_operation,
+                          operation) {
+      if (operation->add_tensor == (int)tensor_index)
+         return operation;
+   }
+   return NULL;
+}
+
+static struct rkt_operation *
 find_producer(struct rkt_ml_subgraph *subgraph,
               unsigned tensor_index)
 {
@@ -301,10 +325,19 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
 
       break;
    }
-   case PIPE_ML_OPERATION_TYPE_ADD:
-      supported = operation->input_tensors[0]->data == NULL &&
-                  operation->input_tensors[1]->data == NULL;
+   case PIPE_ML_OPERATION_TYPE_ADD: {
+      struct pipe_tensor *a = operation->input_tensors[0];
+      struct pipe_tensor *b = operation->input_tensors[1];
+      struct pipe_tensor *o = operation->output_tensors[0];
+      supported = a->data == NULL && b->data == NULL &&
+                  tensor_quantization_supported(a) &&
+                  tensor_quantization_supported(b) &&
+                  tensor_quantization_supported(o) &&
+                  memcmp(a->dims, o->dims, sizeof(a->dims)) == 0 &&
+                  memcmp(b->dims, o->dims, sizeof(b->dims)) == 0;
+
       break;
+   }
    case PIPE_ML_OPERATION_TYPE_POOLING: {
       struct pipe_tensor *input_tensor = operation->input_tensors[0];
       struct pipe_tensor *output_tensor = operation->output_tensors[0];
@@ -463,7 +496,13 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
       create_tensor(subgraph, operation->input_index,
                     calc_raw_input_size(operation));
 
-      if (rkt_get_tensor(subgraph, operation->output_index) == NULL) {
+      if (operation->add_tensor != -1 &&
+          get_tensor_bo(subgraph, operation->add_tensor) == NULL) {
+         create_tensor(subgraph, operation->add_tensor,
+                       calc_raw_output_size(operation));
+      }
+
+      if (get_tensor_bo(subgraph, operation->output_index) == NULL) {
          create_tensor(subgraph, operation->output_index,
                        calc_raw_output_size(operation));
       }
@@ -494,6 +533,43 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
    for (int i = 0; i < inputs_count; i++) {
       struct rkt_operation *operation =
          find_first_consumer(subgraph, input_idxs[i]);
+
+      if (operation == NULL) {
+         /* Consumed only through the element-wise path: upload in the DPU
+          * output layout (same as rkt_ml_subgraph_read_outputs, inverted). */
+         operation = find_add_consumer(subgraph, input_idxs[i]);
+         if (operation == NULL) {
+            DBG("rocket: input tensor %u has no consumer\n",
+                    input_idxs[i]);
+            assert(!"input tensor without consumer");
+         }
+
+         struct rkt_resource *add_tensor =
+            rkt_get_tensor(subgraph, input_idxs[i]);
+         unsigned zp = 0x80 - operation->addition_offset;
+         struct pipe_transfer *transfer;
+         uint8_t *map = pipe_buffer_map(pcontext, &add_tensor->base,
+                                        PIPE_MAP_WRITE, &transfer);
+
+         memset(map, (uint8_t)(zp - 0x80),
+                pipe_buffer_size(&add_tensor->base));
+
+         uint8_t (*dst)[operation->output_height][operation->output_width]
+                       [FEATURE_ATOMIC_SIZE] = (void *)map;
+         uint8_t (*src)[operation->output_width][operation->output_channels] =
+            inputs[i];
+
+         for (unsigned oc = 0; oc < operation->output_channels; oc++) {
+            unsigned c = oc % FEATURE_ATOMIC_SIZE;
+            unsigned g = oc / FEATURE_ATOMIC_SIZE;
+            for (unsigned x = 0; x < operation->output_width; x++)
+               for (unsigned y = 0; y < operation->output_height; y++)
+                  dst[g][y][x][c] = src[y][x][oc] - 0x80;
+         }
+
+         pipe_buffer_unmap(pcontext, transfer);
+         continue;
+      }
       struct pipe_resource *input =
          &rkt_get_tensor(subgraph, input_idxs[i])->base;
       unsigned input_channels = operation->input_channels;
