@@ -1052,6 +1052,24 @@ pan_kmod_sync_reset(const struct pan_kmod_dev *dev, const uint32_t *handles,
    return sync_ops->reset(sync_ops, handles, handle_count);
 }
 
+static int
+pan_kmod_sync_signal(const struct pan_kmod_dev *dev, const uint32_t *handles,
+                     uint32_t handle_count)
+{
+   struct util_sync_provider *sync_ops = dev->sync_ops;
+
+   return sync_ops->signal(sync_ops, handles, handle_count);
+}
+
+static inline int
+pan_kmod_sync_handle_to_fd(const struct pan_kmod_dev *dev, uint32_t handle,
+                           int *out_obj_fd)
+{
+   struct util_sync_provider *sync_ops = dev->sync_ops;
+
+   return sync_ops->handle_to_fd(sync_ops, handle, out_obj_fd);
+}
+
 static inline int
 pan_kmod_sync_fd_to_handle(const struct pan_kmod_dev *dev, int obj_fd,
                            uint32_t *handle)
