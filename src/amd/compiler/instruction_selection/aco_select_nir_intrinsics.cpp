@@ -2758,12 +2758,10 @@ aco_storage_mode_from_nir_mem_mode(unsigned mem_mode)
 {
    unsigned storage = storage_none;
 
-   if (mem_mode & nir_var_shader_out)
+   if (mem_mode & (nir_var_shader_out | nir_var_mem_task_payload))
       storage |= storage_vmem_output;
    if ((mem_mode & nir_var_mem_ssbo) || (mem_mode & nir_var_mem_global))
       storage |= storage_buffer;
-   if (mem_mode & nir_var_mem_task_payload)
-      storage |= storage_task_payload;
    if (mem_mode & nir_var_mem_shared)
       storage |= storage_shared;
    if (mem_mode & nir_var_image)
@@ -2985,7 +2983,7 @@ visit_barrier(isel_context* ctx, nir_intrinsic_instr* instr)
 
    /* Task payload: Task Shader output, Mesh Shader input */
    if (ctx->stage.has(SWStage::MS) || ctx->stage.has(SWStage::TS))
-      storage_allowed |= storage_task_payload;
+      storage_allowed |= storage_vmem_output;
 
    /* Allow VMEM output for all stages that can have outputs. */
    if ((ctx->stage.hw != AC_HW_COMPUTE_SHADER && ctx->stage.hw != AC_HW_PIXEL_SHADER) ||

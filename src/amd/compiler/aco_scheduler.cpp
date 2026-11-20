@@ -742,7 +742,7 @@ perform_hazard_query_non_valu(hazard_query* query, Instruction* instr, bool upwa
    /* Don't move memory accesses to before control barriers. I don't think
     * this is necessary for the Vulkan memory model, but it might be for GLSL450. */
    unsigned control_classes =
-      storage_buffer | storage_image | storage_shared | storage_task_payload;
+      storage_buffer | storage_image | storage_shared | storage_vmem_output;
    if (first->has_control_barrier &&
        ((second->access_atomic | second->access_relaxed) & control_classes))
       return hazard_fail_barrier;
@@ -1313,7 +1313,7 @@ schedule_barrier_signal(sched_ctx& ctx, Block* block, Instruction* current, int 
    if ((barrier.sync.semantics & semantic_release) && barrier.sync.scope >= scope_workgroup) {
       bool needs_waitcnt = false;
       if (barrier.sync.storage &
-          (storage_buffer | storage_image | storage_vmem_output | storage_task_payload))
+          (storage_buffer | storage_image | storage_vmem_output))
          needs_waitcnt |= barrier.sync.scope >= scope_device || ctx.program->wgp_mode;
       if (barrier.sync.storage & storage_shared)
          needs_waitcnt |= ctx.gfx_level < GFX10 || ctx.program->wgp_mode;
