@@ -2851,6 +2851,18 @@ visit_load_buffer(isel_context* ctx, nir_intrinsic_instr* intrin)
          EmitLoadParameters params = mubuf_load_format_params;
          params.max_const_offset = ctx->program->dev.buf_offset_max;
          emit_load(ctx, bld, info, params);
+      } else if (nir_intrinsic_access(intrin) & ACCESS_SMEM_AMD) {
+         assert(!swizzled);
+         assert(v_offset_zero);
+
+         info.align_mul = align_mul;
+         info.align_offset = align_offset;
+         info.offset = Operand(info.soffset);
+         info.soffset = Temp(0, s1);
+
+         EmitLoadParameters params = smem_buffer_load_params;
+         params.max_const_offset = ctx->program->dev.buf_offset_max;
+         emit_load(ctx, bld, info, params);
       } else {
          const unsigned swizzle_element_size =
             swizzled ? (ctx->program->gfx_level <= GFX8 ? 4 : 16) : 0;
