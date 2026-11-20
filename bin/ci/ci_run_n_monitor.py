@@ -670,7 +670,11 @@ def parse_args() -> argparse.Namespace:
         "--force-manual", action="store_true",
         help="Deprecated argument; manual jobs are always force-enabled"
     )
-
+    flowctrl_group.add_argument(
+        "--stress-graphql",
+        action="store_true",
+        help="Debug argument; meant to stress the GraphQL queries repeating the dag creation, without triggering jobs."
+    )
     flowctrl_group.add_argument(
         "--no-job-log",
         action="store_true",
@@ -981,6 +985,25 @@ def main() -> None:
             ):
                 return False
             return True
+
+        if args.stress_graphql:
+            try:
+                i = 0
+                while True:
+                    print(f"Iteration {i}")
+                    deps = find_dependencies(
+                        server=server_url,
+                        token=token,
+                        job_filter=job_filter,
+                        iid=pipe.iid,
+                        project_path=cur_project
+                    )
+                    time.sleep(1)
+                    print("---")
+                    i += 1
+            except KeyboardInterrupt:
+                print("Iteration stop by the user")
+                sys.exit(1)
 
         deps = find_dependencies(
             server=server_url,
