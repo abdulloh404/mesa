@@ -3220,10 +3220,15 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
                 * then outer[0..3].
                 */
                int patch_row = -1;
-               if (location == VARYING_SLOT_TESS_LEVEL_INNER)
+               if (location == VARYING_SLOT_TESS_LEVEL_INNER) {
                        patch_row = start_comp;
-               else if (location == VARYING_SLOT_TESS_LEVEL_OUTER)
+                       if (nir_src_is_const(instr->src[0]))
+                               patch_row += nir_src_as_uint(instr->src[0]);
+               } else if (location == VARYING_SLOT_TESS_LEVEL_OUTER) {
                        patch_row = 2 + start_comp;
+                       if (nir_src_is_const(instr->src[0]))
+                               patch_row += nir_src_as_uint(instr->src[0]);
+               }
                else if (location >= VARYING_SLOT_PATCH0 &&
                         location < VARYING_SLOT_PATCH0 + 32)
                        patch_row = V3D_TCS_PATCH_USER_ROW +
@@ -4345,10 +4350,15 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                 uint32_t base = nir_intrinsic_base(instr);
                 int patch_row = -1;
 
-                if (location == VARYING_SLOT_TESS_LEVEL_INNER)
+                if (location == VARYING_SLOT_TESS_LEVEL_INNER) {
                         patch_row = start_comp;
-                else if (location == VARYING_SLOT_TESS_LEVEL_OUTER)
+                        if (nir_src_is_const(instr->src[0]))
+                                patch_row += nir_src_as_uint(instr->src[0]);
+                } else if (location == VARYING_SLOT_TESS_LEVEL_OUTER) {
                         patch_row = 2 + start_comp;
+                        if (nir_src_is_const(instr->src[0]))
+                                patch_row += nir_src_as_uint(instr->src[0]);
+                }
                 else if (location >= VARYING_SLOT_PATCH0 &&
                          location < VARYING_SLOT_PATCH0 + 32)
                         patch_row = V3D_TCS_PATCH_USER_ROW +
