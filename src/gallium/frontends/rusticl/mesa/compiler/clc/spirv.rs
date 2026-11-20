@@ -325,6 +325,9 @@ impl SPIRVBin {
             shared_addr_format: offset_addr_format,
             temp_addr_format: offset_addr_format,
             debug: debug.unwrap_or_default(),
+            // A CL runtime must not break into the debugger when a program
+            // fails to translate; report the failure as a build error.
+            skip_os_break_in_debug_build: true,
 
             ..Default::default()
         }
