@@ -2803,6 +2803,11 @@ visit_load_buffer(isel_context* ctx, nir_intrinsic_instr* intrin)
    unsigned num_components = intrin->def.num_components;
 
    nir_variable_mode mem_mode = nir_intrinsic_memory_modes(intrin);
+
+   /* Clear task_payload for mesh shaders to allow reordering them with anything. */
+   if (ctx->stage.has(SWStage::MS))
+      mem_mode &= ~nir_var_mem_task_payload;
+
    memory_sync_info sync = get_memory_sync_info(
       intrin, (storage_class)aco_storage_mode_from_nir_mem_mode(mem_mode), semantic_none);
 
