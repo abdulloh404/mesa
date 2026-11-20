@@ -1845,6 +1845,9 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
 
    radv_device_init_rdp(device);
 
+   if (instance->profile)
+      radv_device_acquire_performance_counters(device, UINT64_MAX);
+
    *pDevice = radv_device_to_handle(device);
 
    return VK_SUCCESS;
@@ -1861,6 +1864,11 @@ radv_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
 
    if (!device)
       return;
+
+   struct radv_physical_device *pdev = radv_device_physical(device);
+   struct radv_instance *instance = radv_physical_device_instance(pdev);
+   if (instance->profile)
+      radv_device_release_performance_counters(device);
 
    radv_destroy_device(device, pAllocator);
 }

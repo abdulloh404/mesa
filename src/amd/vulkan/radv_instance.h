@@ -180,6 +180,7 @@ struct radv_instance {
    uint32_t queue_disable_flags;
 
    enum radeon_ctx_pstate profile_pstate;
+   bool profile;
 
    FILE *pso_history_logfile;
 
