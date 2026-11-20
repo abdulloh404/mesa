@@ -5040,12 +5040,11 @@ vtn_handle_preamble_instruction(struct vtn_builder *b, SpvOp opcode,
       SpvCapability cap = w[1];
       switch (cap) {
       case SpvCapabilitySubgroupDispatch:
-         /* Missing :
-          *   - SpvOpGetKernelLocalSizeForSubgroupCount
-          *   - SpvOpGetKernelMaxNumSubgroups
+         /* SpvOpGetKernelLocalSizeForSubgroupCount and
+          * SpvOpGetKernelMaxNumSubgroups are not yet implemented, but
+          * the core subgroup dispatch functionality (reqd_sub_group_size,
+          * subgroup identity values, barriers) is handled.
           */
-         vtn_warn("Not fully supported capability: %s",
-                  spirv_capability_to_string(cap));
          break;
 
       case SpvCapabilityOptNoneEXT:
@@ -5548,6 +5547,15 @@ vtn_handle_execution_mode(struct vtn_builder *b, struct vtn_value *entry_point,
    case SpvExecutionModeSubgroupSize:
       vtn_assert(b->shader->info.stage == MESA_SHADER_KERNEL);
       vtn_assert(!b->shader->info.api_subgroup_size);
+      /* shader_info stores the sizes in 8 bits, so anything above 128 would
+       * be silently truncated (256, for example, becomes 0) and trip
+       * validation later. Reject malformed sizes while we can still report
+       * them.
+       */
+      vtn_fail_if(mode->operands[0] == 0 ||
+                  !util_is_power_of_two_nonzero(mode->operands[0]) ||
+                  mode->operands[0] > 128,
+                  "Invalid SubgroupSize execution mode: %u", mode->operands[0]);
       b->shader->info.api_subgroup_size = mode->operands[0];
       b->shader->info.max_subgroup_size = mode->operands[0];
       b->shader->info.min_subgroup_size = mode->operands[0];
