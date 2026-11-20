@@ -163,6 +163,28 @@ fill_task(struct rkt_ml_subgraph *subgraph,
       task->surfaces_per_row *= 2;
 }
 
+/*
+ * Whether rkt_split_tasks() can split the input into tasks that fit in the
+ * CBUF. Each task holds whole rows, and needs at least weights_height of them
+ * to produce an output row, so a convolution whose rows are too wide can't be
+ * split.
+ */
+bool
+rkt_task_input_fits(struct rkt_operation *operation)
+{
+   unsigned weights_banks = calc_weights_banks(operation);
+   /* As in rkt_split_tasks() */
+   unsigned input_banks =
+      weights_banks + 1 < CBUF_BANKS ? CBUF_BANKS - weights_banks : 7;
+
+   if (calc_input_banks(operation) <= input_banks)
+      return true;
+
+   return (CBUF_ENTRIES_PER_BANK * input_banks) /
+             calc_entries_per_slice(operation) >=
+          operation->weights_height;
+}
+
 void
 rkt_split_tasks(struct rkt_ml_subgraph *subgraph,
                 struct rkt_operation *operation)

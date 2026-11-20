@@ -266,6 +266,23 @@ count_tensors(const struct pipe_ml_operation *poperations,
    return tensor_count + 1;
 }
 
+/* The dimensions as lower_convolution() sets them */
+static bool
+input_fits(const struct pipe_ml_operation *poperation)
+{
+   struct rkt_operation operation = {
+      .depthwise = rkt_is_depthwise(poperation),
+      .input_width = poperation->input_tensors[0]->dims[1],
+      .input_height = poperation->input_tensors[0]->dims[2],
+      .input_channels = poperation->input_tensors[0]->dims[3],
+      .output_channels = poperation->output_tensors[0]->dims[3],
+      .weights_width = poperation->conv.weight_tensor->dims[1],
+      .weights_height = poperation->conv.weight_tensor->dims[2],
+   };
+
+   return rkt_task_input_fits(&operation);
+}
+
 static bool
 tensor_quantization_supported(struct pipe_tensor *tensor)
 {
@@ -301,7 +318,8 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
           tensor_quantization_supported(output_tensor) &&
           operation->conv.stride_x == operation->conv.stride_y &&
           operation->conv.dilation_width_factor == 1 &&
-          operation->conv.dilation_height_factor == 1)
+          operation->conv.dilation_height_factor == 1 &&
+          input_fits(operation))
          supported = true;
 
       break;
