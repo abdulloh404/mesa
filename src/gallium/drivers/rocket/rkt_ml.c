@@ -293,6 +293,36 @@ tensor_quantization_supported(struct pipe_tensor *tensor)
    return tensor->scales == NULL && tensor->zero_points == NULL;
 }
 
+/*
+ * TODO: Depthwise convolutions with up to 16 channels give wrong results on
+ * larger inputs (e.g. 4 channels on 64x64), for reasons not understood yet.
+ */
+static bool
+depthwise_supported(const struct pipe_tensor *input_tensor)
+{
+   return input_tensor->dims[3] > FEATURE_ATOMIC_SIZE;
+}
+
+/*
+ * The kernel size takes 5 bits in CNA_WEIGHT_SIZE2, and a single input channel
+ * takes an entry per pixel in the 14 bits of CNA_CBUF_CON1.DATA_ENTRIES.
+ */
+static bool
+register_limits_supported(const struct pipe_ml_operation *operation)
+{
+   const struct pipe_tensor *input_tensor = operation->input_tensors[0];
+   const struct pipe_tensor *weight_tensor = operation->conv.weight_tensor;
+
+   if (weight_tensor->dims[1] > 31 || weight_tensor->dims[2] > 31)
+      return false;
+
+   if (input_tensor->dims[3] == 1 &&
+       input_tensor->dims[1] * input_tensor->dims[2] >= (1 << 14))
+      return false;
+
+   return true;
+}
+
 bool
 rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
                            const struct pipe_ml_operation *operation)
@@ -319,6 +349,8 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
           operation->conv.stride_x == operation->conv.stride_y &&
           operation->conv.dilation_width_factor == 1 &&
           operation->conv.dilation_height_factor == 1 &&
+          register_limits_supported(operation) &&
+          (!rkt_is_depthwise(operation) || depthwise_supported(input_tensor)) &&
           input_fits(operation))
          supported = true;
 
@@ -337,6 +369,7 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
       /* Padding is excluded from the average, which a convolution can't do */
       supported = operation->pooling.type == PIPE_ML_POOLING_TYPE_AVG &&
                   input_tensor->dims[3] == output_tensor->dims[3] &&
+                  depthwise_supported(input_tensor) &&
                   tensor_quantization_supported(input_tensor) &&
                   tensor_quantization_supported(output_tensor) &&
                   filter_width == filter_height &&
