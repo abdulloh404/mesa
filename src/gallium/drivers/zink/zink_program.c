@@ -2511,6 +2511,9 @@ uint32_t
 zink_get_subgroup_size_for_block(struct zink_screen *screen, struct zink_compute_program *comp,
                                  const uint32_t block[3])
 {
+   if (comp->shader->info.api_subgroup_size)
+      return comp->shader->info.api_subgroup_size;
+
    if (!screen->info.feats13.subgroupSizeControl)
       return screen->base.compute_caps.subgroup_sizes;
 
