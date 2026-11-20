@@ -379,8 +379,13 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         /* Tessellation (experimental, only with V3D_ENABLE_TESS=1).
          * Unit is vec4 slots: 30 gives the GL minimum of 120 components.
          */
-        if (getenv("V3D_ENABLE_TESS"))
+        if (getenv("V3D_ENABLE_TESS")) {
                 caps->max_shader_patch_varyings = 30;
+                /* The backend handles the tessellation levels as plain
+                 * per-patch inputs and outputs (VPM patch rows).
+                 */
+                caps->glsl_tess_levels_as_inputs = true;
+        }
         caps->max_gs_invocations = 32;
 
         caps->supported_prim_modes =
