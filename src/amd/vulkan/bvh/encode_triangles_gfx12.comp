@@ -414,7 +414,7 @@ main()
    if (first_leaf_child_index == 0x10)
       first_leaf_child_index = 0;
 
-   /* Two batches are always combined into one during the retry pass is there is a second batch. The goal is to merge
+   /* Two batches are always combined into one during the retry pass if there is a second batch. The goal is to merge
     * all primitive nodes with just one triangle (except one if there is an odd number of such nodes). Since the
     * compression loop above can always merge at least two nodes, the following assumptions should hold:
     *
