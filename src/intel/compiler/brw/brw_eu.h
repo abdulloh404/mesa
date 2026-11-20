@@ -28,6 +28,17 @@ bool brw_should_dump_shader_bin(void);
 void brw_dump_shader_bin(void *assembly, int start_offset, int end_offset,
                          const char *identifier);
 
+bool
+brw_try_override_encoded_shader_binary(const struct intel_device_info *devinfo,
+                                       void *mem_ctx,
+                                       uint8_t **output,
+                                       int *output_size,
+                                       int start_offset,
+                                       int old_binary_size,
+                                       const char *read_path,
+                                       const char *identifier,
+                                       int *new_binary_size);
+
 /* In Xe2+ each register is 64bytes/512bits long while older platforms it is
  * 32bytes/256bits long.
  */

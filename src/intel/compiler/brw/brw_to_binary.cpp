@@ -21,6 +21,9 @@
 #include "util/os_file.h"
 #include "gen/gen.h"
 
+DEBUG_GET_ONCE_OPTION(shader_bin_override_path, "INTEL_SHADER_ASM_READ_PATH",
+                      NULL);
+
 namespace {
 
 class brw_generator
@@ -1070,102 +1073,6 @@ brw_generator::generate_math(const brw_reg &dst, const brw_reg &src0, const brw_
          gen->src[1].swizzle = BRW_SWIZZLE_XYZW;
       }
    }
-}
-
-DEBUG_GET_ONCE_OPTION(shader_bin_override_path, "INTEL_SHADER_ASM_READ_PATH",
-                      NULL);
-
-static bool
-brw_try_override_encoded_shader_binary(const struct intel_device_info *devinfo,
-                                       void *mem_ctx,
-                                       uint8_t **output,
-                                       int *output_size,
-                                       int start_offset,
-                                       int old_binary_size,
-                                       const char *read_path,
-                                       const char *identifier,
-                                       int *new_binary_size)
-{
-   assert(read_path != NULL);
-   assert(start_offset >= 0);
-   assert(old_binary_size >= 0);
-   assert(output != NULL && *output != NULL);
-   assert(output_size != NULL);
-   assert(new_binary_size != NULL);
-   assert(old_binary_size <= INT_MAX - start_offset);
-   assert(start_offset + old_binary_size == *output_size);
-
-   if (old_binary_size > INT_MAX - start_offset ||
-       start_offset + old_binary_size != *output_size)
-      return false;
-
-   void *tmp_ctx = ralloc_context(NULL);
-   char *name = ralloc_asprintf(tmp_ctx, "%s/%s.bin", read_path, identifier);
-
-   size_t size = 0;
-   char *override_data = os_read_file(name, &size);
-   if (override_data == NULL) {
-      ralloc_free(tmp_ctx);
-      return false;
-   }
-
-   bool success = false;
-
-   do {
-      if (size == 0 || size > INT_MAX || size % sizeof(uint64_t) != 0)
-         break;
-
-      const int override_binary_size = (int)size;
-
-      gen_scan_raw_layout_params layout = {
-         .raw_bytes = override_data,
-         .raw_bytes_size = override_binary_size,
-         .num_insts = override_binary_size / (int)sizeof(uint64_t),
-      };
-      if (!gen_scan_raw_layout(&layout) ||
-          layout.end_offset != override_binary_size ||
-          layout.num_insts == 0)
-         break;
-
-      gen_decode_params decode_params = {
-         .devinfo = devinfo,
-         .raw_bytes = override_data,
-         .raw_bytes_size = override_binary_size,
-         .mem_ctx = tmp_ctx,
-      };
-      if (!gen_decode(&decode_params) ||
-          decode_params.num_insts != layout.num_insts)
-         break;
-
-      gen_validate_params validate_params = {
-         .devinfo = devinfo,
-         .insts = decode_params.insts,
-         .num_insts = decode_params.num_insts,
-         .mem_ctx = tmp_ctx,
-      };
-      if (!gen_validate(&validate_params))
-         break;
-
-      if (override_binary_size > INT_MAX - start_offset)
-         break;
-
-      const int new_output_size = start_offset + override_binary_size;
-      uint8_t *new_output =
-         (uint8_t *)reralloc_array_size(mem_ctx, *output, 1,
-                                        new_output_size);
-      assert(new_output != NULL);
-
-      memcpy(new_output + start_offset, override_data, override_binary_size);
-
-      *output = new_output;
-      *output_size = new_output_size;
-      *new_binary_size = override_binary_size;
-      success = true;
-   } while (false);
-
-   free(override_data);
-   ralloc_free(tmp_ctx);
-   return success;
 }
 
 /* The A32 messages take a buffer base address in header.5:[31:0] (See

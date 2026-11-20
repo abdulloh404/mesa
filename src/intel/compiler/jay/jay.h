@@ -14,7 +14,9 @@ struct nir_shader_compiler_options;
 
 struct jay_shader_bin {
    const uint32_t *kernel;
+   uint32_t code_size;
    uint32_t size;
+   bool overridden;
    struct genisa_stats stats[3];
 };
 
