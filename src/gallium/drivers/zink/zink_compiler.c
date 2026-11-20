@@ -5871,6 +5871,8 @@ zink_shader_init(struct zink_screen *screen, struct zink_shader *zs)
       subgroup_options.ballot_bit_size = 32;
       subgroup_options.ballot_components = 4;
       subgroup_options.lower_subgroup_masks = true;
+      if (nir->info.stage == MESA_SHADER_KERNEL)
+         subgroup_options.lower_subgroup_size_to_varying = true;
       if (!(screen->info.subgroup.supportedStages & mesa_to_vk_shader_stage(clamp_stage(&nir->info)))) {
          subgroup_options.subgroup_size = 1;
          subgroup_options.lower_vote_trivial = true;

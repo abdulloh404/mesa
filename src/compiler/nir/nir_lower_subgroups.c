@@ -1153,10 +1153,41 @@ lower_subgroups_instr(nir_builder *b, nir_instr *instr, void *_options)
          return lower_vote_eq_to_scalar(b, intrin);
       break;
 
-   case nir_intrinsic_load_subgroup_size:
-      if (options->subgroup_size)
-         return nir_imm_int(b, options->subgroup_size);
+   case nir_intrinsic_load_subgroup_size: {
+      unsigned sg_size = options->subgroup_size;
+
+      if (sg_size && options->lower_subgroup_size_to_varying) {
+         const struct shader_info *info = &b->shader->info;
+         nir_def *total;
+
+         if (info->workgroup_size_variable) {
+            nir_def *wg_sz = nir_load_workgroup_size(b);
+            total = nir_imul(b, nir_channel(b, wg_sz, 0),
+                             nir_imul(b, nir_channel(b, wg_sz, 1),
+                                      nir_channel(b, wg_sz, 2)));
+         } else {
+            unsigned size = (unsigned)info->workgroup_size[0] *
+                            info->workgroup_size[1] *
+                            info->workgroup_size[2];
+
+            /* If the workgroup is a whole number of subgroups, every
+             * subgroup is full and the size is a constant.
+             */
+            if (size % sg_size == 0)
+               return nir_imm_int(b, sg_size);
+
+            total = nir_imm_int(b, size);
+         }
+
+         nir_def *sg_id = nir_load_subgroup_id(b);
+         nir_def *remaining = nir_isub(b, total,
+                                       nir_imul_imm(b, sg_id, sg_size));
+         return nir_umin(b, remaining, nir_imm_int(b, sg_size));
+      }
+      if (sg_size)
+         return nir_imm_int(b, sg_size);
       break;
+   }
 
    case nir_intrinsic_first_invocation:
       if (options->subgroup_size == 1)
