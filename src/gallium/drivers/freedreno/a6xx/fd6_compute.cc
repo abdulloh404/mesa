@@ -347,7 +347,11 @@ fd6_get_compute_state_info(struct pipe_context *pctx, void *cso, struct pipe_com
       cinfo->preferred_simd_size *= 2;
    }
 
-   cinfo->max_threads = cinfo->preferred_simd_size * v->info.max_waves;
+   /* Only a barrier needs every wave of the work-group resident at once. */
+   if (v->has_barrier)
+      cinfo->max_threads = cinfo->preferred_simd_size * v->info.max_waves;
+   else
+      cinfo->max_threads = v->compiler->max_variable_workgroup_size;
 
    cinfo->private_memory = v->pvtmem_size;
 }
