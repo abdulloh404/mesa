@@ -174,6 +174,50 @@ lp_build_const_pack_shuffle(struct gallivm_state *gallivm, unsigned n)
 }
 
 /**
+ * Build shuffle vectors that match XVPICKEV (LASX) instructions.
+ */
+static LLVMValueRef
+lp_build_const_pack_shuffle_native(struct gallivm_state *gallivm,
+                                   unsigned n)
+{
+   LLVMValueRef elems[LP_MAX_VECTOR_LENGTH];
+   unsigned i;
+
+   assert(n >= 4);
+   assert(n <= LP_MAX_VECTOR_LENGTH);
+
+   for(i = 0; i < n / 4; ++i)
+#if UTIL_ARCH_LITTLE_ENDIAN
+      elems[i] = lp_build_const_int32(gallivm, 2*i);
+#else
+      elems[i] = lp_build_const_int32(gallivm, 2*i + 1);
+#endif
+
+   for(i = n / 4; i < n / 2; ++i)
+#if UTIL_ARCH_LITTLE_ENDIAN
+      elems[i] = lp_build_const_int32(gallivm, n/2 + 2*i);
+#else
+      elems[i] = lp_build_const_int32(gallivm, n/2 + 2*i + 1);
+#endif
+
+   for(i = n / 2; i < 3 * n / 4; ++i)
+#if UTIL_ARCH_LITTLE_ENDIAN
+      elems[i] = lp_build_const_int32(gallivm, 2*i - n/2);
+#else
+      elems[i] = lp_build_const_int32(gallivm, 2*i - n/2 + 1);
+#endif
+
+   for(i = 3 * n / 4; i < n; ++i)
+#if UTIL_ARCH_LITTLE_ENDIAN
+      elems[i] = lp_build_const_int32(gallivm, 2*i);
+#else
+      elems[i] = lp_build_const_int32(gallivm, 2*i + 1);
+#endif
+
+   return LLVMConstVector(elems, n);
+}
+
+/**
  * Return a vector with elements src[start:start+size]
  * Most useful for getting half the values out of a 256bit sized vector,
  * otherwise may cause data rearrangement to happen.
@@ -483,8 +527,9 @@ lp_build_unpack2_native(struct gallivm_state *gallivm,
    /* Interleave bits */
 #if UTIL_ARCH_LITTLE_ENDIAN
    if (src_type.length * src_type.width == 256 &&
-       (dst_type.width == 16 || dst_type.width == 32) &&
-       util_get_cpu_caps()->has_avx2) {
+       (((dst_type.width == 16 || dst_type.width == 32) &&
+         util_get_cpu_caps()->has_avx2)
+        || (LLVM_VERSION_MAJOR >= 19 && util_get_cpu_caps()->has_lasx))) {
       /* This has to match the intrinsics in lp_build_pack2_native() */
       *dst_lo = lp_build_interleave2_half(gallivm, src_type, src, msb, 0);
       *dst_hi = lp_build_interleave2_half(gallivm, src_type, src, msb, 1);
@@ -710,8 +755,8 @@ lp_build_pack2(struct gallivm_state *gallivm,
  * Similar to lp_build_pack2, but the ordering of values is not
  * guaranteed, other than it will match lp_build_unpack2_native.
  *
- * In particular, with avx2, the lower and upper 128bits of the vectors will
- * be packed independently, so that (with 32bit->16bit values)
+ * In particular, with avx2 and lasx, the lower and upper 128bits of the
+ * vectors will be packed independently, so that (with 32bit->16bit values)
  *         (LSB)                                       (MSB)
  *   lo =   l0 __ l1 __ l2 __ l3 __ l4 __ l5 __ l6 __ l7 __
  *   hi =   h0 __ h1 __ h2 __ h3 __ h4 __ h5 __ h6 __ h7 __
@@ -739,7 +784,27 @@ lp_build_pack2_native(struct gallivm_state *gallivm,
    assert(src_type.width == dst_type.width * 2);
    assert(src_type.length * 2 == dst_type.length);
 
-   /* At this point only have special case for avx2 */
+   /*
+    * for lasx use the shuffle index corresponding to the native
+    * xvpickev.* instructions; the index is coded here instead of
+    * relying on the llvm.loongarch.lasx.xvpickev.* intrinsics so
+    * it can be generalized to more architectures if possible
+    */
+   if (src_type.length * src_type.width == 256 &&
+       (LLVM_VERSION_MAJOR >= 19 && util_get_cpu_caps()->has_lasx)) {
+      LLVMValueRef shuffle;
+      LLVMTypeRef dst_vec_type = lp_build_vec_type(gallivm, dst_type);
+
+      lo = LLVMBuildBitCast(builder, lo, dst_vec_type, "");
+      hi = LLVMBuildBitCast(builder, hi, dst_vec_type, "");
+
+      shuffle = lp_build_const_pack_shuffle_native(gallivm,
+                                                   dst_type.length);
+
+      return LLVMBuildShuffleVector(builder, lo, hi, shuffle, "");
+   }
+
+   /* A special case for avx2 */
    if (src_type.length * src_type.width == 256 &&
        util_get_cpu_caps()->has_avx2) {
       switch(src_type.width) {
