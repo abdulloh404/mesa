@@ -1819,6 +1819,8 @@ create_compute_program(struct zink_context *ctx, nir_shader *nir)
    simple_mtx_init(&comp->cache_lock, mtx_plain);
    comp->uses_bindless = nir->info.uses_bindless;
    comp->scratch_size = nir->scratch_size;
+   comp->api_subgroup_size = nir->info.api_subgroup_size;
+   comp->api_subgroups_emulated = nir->info.subgroups_emulated;
    comp->nir = nir;
    comp->num_inlinable_uniforms = nir->info.num_inlinable_uniforms;
    comp->use_local_size = !(nir->info.workgroup_size[0] ||
@@ -2511,8 +2513,17 @@ uint32_t
 zink_get_subgroup_size_for_block(struct zink_screen *screen, struct zink_compute_program *comp,
                                  const uint32_t block[3])
 {
-   if (comp->shader->info.api_subgroup_size)
-      return comp->shader->info.api_subgroup_size;
+   if (comp->api_subgroups_emulated) {
+      /* The frontend inflated the dispatch by max / logical, so the wave
+       * size has to be pinned to the highest native size, not the
+       * implementation's preferred size.
+       */
+      if (screen->info.feats13.subgroupSizeControl)
+         return screen->info.props13.maxSubgroupSize;
+      return screen->info.props11.subgroupSize;
+   }
+   if (comp->api_subgroup_size)
+      return comp->api_subgroup_size;
 
    if (!screen->info.feats13.subgroupSizeControl)
       return screen->base.compute_caps.subgroup_sizes;

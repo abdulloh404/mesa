@@ -498,6 +498,7 @@ pub struct NirKernelBuild {
     input_size: u32,
     printf_info: Option<NirPrintfInfo>,
     compiled_args: Vec<CompiledKernelArg>,
+    emulated_subgroup_size: u8,
 }
 
 // SAFETY: `CSOWrapper` is only safe to use if the device supports `pipe_caps.shareable_shaders` and
@@ -510,6 +511,7 @@ impl NirKernelBuild {
         let cb = Self::create_nir_constant_buffer(dev, &out.nir);
         let shared_size = out.nir.shared_size() as u64;
         let printf_info = out.nir.take_printf_info();
+        let emulated_sg = out.nir.emulated_subgroup_size();
 
         let nir_or_cso = if dev.shareable_shaders() {
             // SAFETY: The device supports shareable shaders, upholding the
@@ -528,6 +530,7 @@ impl NirKernelBuild {
             input_size: out.input_size,
             printf_info: printf_info,
             compiled_args: out.compiled_args,
+            emulated_subgroup_size: emulated_sg,
         }
     }
 
@@ -873,6 +876,24 @@ fn compile_nir_variant(
         }
     }
 
+    // Emulate non-native subgroup sizes before lowering system values.
+    // Must run first so load_local_invocation_index is rewritten from
+    // subgroup builtins before nir_lower_compute_system_values derives
+    // local_invocation_id and global_invocation_id from it.
+    //
+    // Only sizes below the lowest natively dispatchable size need
+    // emulation. The dispatch is inflated by max / logical and the driver
+    // pins the highest native wave size, so both bounds matter here.
+    let api_sg = nir.subgroup_size() as u32;
+    let min_sg = dev.min_subgroup_size();
+    let phys_sg = dev.max_subgroup_size();
+    if api_sg > 0 && api_sg < min_sg && phys_sg > 0 && dev.subgroup_size_control() {
+        // The ballot shape must match both what spirv_to_nir produces for
+        // CL kernels (uvec4) and the driver's nir_lower_subgroups options.
+        nir_pass!(nir, nir_emulate_subgroups,
+                  api_sg, phys_sg, 32u32, 4u32, true);
+    }
+
     let mut compute_options = nir_lower_compute_system_values_options::default();
     compute_options.set_has_global_size(true);
     if variant != NirKernelVariant::Optimized {
@@ -1108,6 +1129,17 @@ fn compile_nir_variant(
 
     nir_pass!(nir, nir_opt_dce);
     nir.sweep_mem();
+
+    // A fixed workgroup size is baked into the compiled shader as a
+    // constant. The dispatch is inflated for subgroup emulation, so that
+    // constant has to describe the inflated dispatch; the shader body still
+    // uses the logical size recorded before this point. Variable workgroup
+    // sizes are deflated inside nir_emulate_subgroups instead.
+    if nir.emulated_subgroup_size() > 0 && !nir.workgroup_size_variable() {
+        let ratio = dev.max_subgroup_size() / nir.emulated_subgroup_size() as u32;
+        let wgs = nir.workgroup_size();
+        nir.set_workgroup_size([wgs[0] * ratio as u16, wgs[1], wgs[2]]);
+    }
 }
 
 fn compile_nir_remaining(
@@ -1177,9 +1209,16 @@ impl SPIRVToNirResult {
         // TODO: we _should_ be able to parse them out of the SPIR-V, but clc doesn't handle
         //       indirections yet.
         let nir = &default_build.nir;
-        let wgs = nir.workgroup_size();
         let subgroup_size = nir.subgroup_size();
         let num_subgroups = nir.num_subgroups();
+
+        // The emulation pass clears api_subgroup_size; the logical size
+        // the app sees is the emulated size.
+        let subgroup_size = if nir.emulated_subgroup_size() > 0 {
+            nir.emulated_subgroup_size() as usize
+        } else {
+            subgroup_size as usize
+        };
 
         let default_build = NirKernelBuild::new(dev, default_build);
         let optimized = optimized.map(|opt| NirKernelBuild::new(dev, opt));
@@ -1187,7 +1226,14 @@ impl SPIRVToNirResult {
         let kernel_info = KernelInfo {
             args: args,
             attributes_string: kernel_info.attribute_str(),
-            work_group_size: [wgs[0] as usize, wgs[1] as usize, wgs[2] as usize],
+            // This is the CL-visible (logical) workgroup size. The NIR
+            // carried by the build may have an inflated dimension 0 for
+            // subgroup emulation, which must not be visible to the app.
+            work_group_size: [
+                kernel_info.local_size[0] as usize,
+                kernel_info.local_size[1] as usize,
+                kernel_info.local_size[2] as usize,
+            ],
             work_group_size_hint: kernel_info.local_size_hint,
             subgroup_size: subgroup_size as usize,
             num_subgroups: num_subgroups as usize,
@@ -1242,12 +1288,27 @@ impl SPIRVToNirResult {
     }
 }
 
+pub(super) enum ConvertSpirvError {
+    /// Failure inside the compiler; reported with an "internal compilation
+    /// error" prefix.
+    Internal(&'static CStr),
+    /// The program requests something the device doesn't support; reported
+    /// verbatim as the program build log.
+    Unsupported(CString),
+}
+
+impl From<&'static CStr> for ConvertSpirvError {
+    fn from(msg: &'static CStr) -> Self {
+        Self::Internal(msg)
+    }
+}
+
 pub(super) fn convert_spirv_to_nir(
     build: &DeviceProgramBuild,
     name: &CStr,
     args: &[spirv::SPIRVKernelArg],
     dev: &'static Device,
-) -> Result<SPIRVToNirResult, &'static CStr> {
+) -> Result<SPIRVToNirResult, ConvertSpirvError> {
     let cache = dev.screen().shader_cache();
     let key = build.hash_key(cache.as_ref(), name, &dev.lib_clc);
     let spirv_info = build.kernel_info(name).unwrap();
@@ -1260,6 +1321,51 @@ pub(super) fn convert_spirv_to_nir(
         Some(entry) => Ok(entry),
         None => {
             let nir = build.to_nir(name, dev)?;
+
+            // intel_reqd_sub_group_size can ask for any size; only the ones
+            // the device advertises can be dispatched (natively or through
+            // emulation). Reject the rest here instead of failing in the
+            // lowering or pinning the kernel to an impossible size.
+            let required_subgroup_size = nir.subgroup_size() as usize;
+            if required_subgroup_size != 0
+                && !dev
+                    .subgroup_sizes()
+                    .any(|size| size == required_subgroup_size)
+            {
+                return Err(ConvertSpirvError::Unsupported(
+                    CString::new(format!(
+                        "Required sub-group size {required_subgroup_size} is not supported by this device"
+                    ))
+                    .unwrap(),
+                ));
+            }
+
+            // The dispatch of an emulated sub-group size is inflated by
+            // physical/logical, so a fixed work-group size that is valid at
+            // the CL level can exceed the device limits once inflated.
+            // Reject it at build time rather than failing the dispatch.
+            if required_subgroup_size != 0 && !nir.workgroup_size_variable() {
+                let min_sg = dev.min_subgroup_size() as usize;
+                let phys_sg = dev.max_subgroup_size() as usize;
+                if required_subgroup_size < min_sg && phys_sg > 0 {
+                    let ratio = phys_sg / required_subgroup_size;
+                    let wgs = nir.workgroup_size();
+                    let inflated_x = wgs[0] as usize * ratio;
+                    let inflated_total =
+                        wgs.iter().map(|&d| d as usize).product::<usize>() * ratio;
+                    let max_block = dev.max_block_sizes();
+                    let max_threads = dev.max_threads_per_block() as usize;
+                    if inflated_x > max_block[0] || inflated_total > max_threads {
+                        return Err(ConvertSpirvError::Unsupported(
+                            CString::new(format!(
+                                "Work-group size {}x{}x{} requires sub-group size {required_subgroup_size}, which the device cannot dispatch",
+                                wgs[0], wgs[1], wgs[2]
+                            ))
+                            .unwrap(),
+                        ));
+                    }
+                }
+            }
 
             if Platform::dbg().nir {
                 eprintln!("=== Printing nir for {name:?} after spirv_to_nir");
@@ -1640,8 +1746,19 @@ impl Kernel {
         }
 
         let threads = self.max_threads_per_block(d);
-        let dim_threads = d.max_block_sizes();
+        let mut dim_threads = d.max_block_sizes();
         let subgroups = self.preferred_simd_size(d);
+
+        /* The dispatch is inflated for subgroup emulation: block[0]
+         * grows by the physical/logical ratio. Keep the suggestion
+         * within the device workgroup limits once inflated by scaling
+         * the per-dimension limits down.
+         */
+        let ratio = self.emulation_ratio(d);
+        if ratio > 1 {
+            dim_threads[0] = (dim_threads[0] / ratio).max(1);
+        }
+
         Self::suggest_local_size_impl(work_dim, grid, block, threads, dim_threads, subgroups);
     }
 
@@ -2017,9 +2134,34 @@ impl Kernel {
                         ];
 
                         ctx.update_cb0(exec_builder.input())?;
+
+                        let mut dispatch_block = block;
+                        let esg = nir_kernel_build.emulated_subgroup_size;
+                        if esg > 0 {
+                            let phys = ctx.dev.max_subgroup_size();
+                            dispatch_block[0] *= phys / esg as u32;
+
+                            /* The inflated block is what the hardware
+                             * dispatches and must stay within the device
+                             * workgroup limits. A local size that is
+                             * valid at the CL level can still overflow
+                             * them once inflated (e.g. an explicit 1024
+                             * item workgroup with sg16 emulated on a
+                             * wave-32 device).
+                             */
+                            let max_block = ctx.dev.max_block_sizes();
+                            let max_threads = ctx.dev.max_threads_per_block();
+                            if dispatch_block[0] as usize > max_block[0]
+                                || dispatch_block.iter().product::<u32>() as usize
+                                    > max_threads
+                            {
+                                return Err(CL_INVALID_WORK_GROUP_SIZE);
+                            }
+                        }
+
                         ctx.launch_grid(
                             work_dim,
-                            block,
+                            dispatch_block,
                             this_grid,
                             variable_local_size as u32,
                             &bdas,
@@ -2152,7 +2294,25 @@ impl Kernel {
     }
 
     pub fn max_threads_per_block(&self, dev: &Device) -> usize {
-        self.compute_state_object_info(dev).max_threads as usize
+        let max_threads = self.compute_state_object_info(dev).max_threads as usize;
+        /* An emulated kernel dispatches emulation_ratio times as many work
+         * items per work-group, so the app-visible limit shrinks by the same
+         * factor.
+         */
+        let max_threads = max_threads / self.emulation_ratio(dev);
+
+        /* A kernel with a required sub-group size must also fit the
+         * device's sub-groups-per-work-group limit; the driver picks the
+         * wave size itself for unpinned kernels, so only the pinned case
+         * can violate it here.
+         */
+        let sg = self.kernel_info.subgroup_size;
+        let max_subgroups = dev.max_subgroups() as usize;
+        if sg > 0 && max_subgroups > 0 {
+            max_threads.min(sg * max_subgroups)
+        } else {
+            max_threads
+        }
     }
 
     pub fn preferred_simd_size(&self, dev: &Device) -> usize {
@@ -2183,7 +2343,17 @@ impl Kernel {
     }
 
     pub fn subgroup_sizes(&self, dev: &Device) -> impl ExactSizeIterator<Item = usize> + use<> {
-        SetBitIndices::from_msb(self.compute_state_object_info(dev).simd_sizes).map(|bit| 1 << bit)
+        // A kernel with a required subgroup size (which includes emulated
+        // sizes) always runs at that logical size, so it is the only
+        // dispatchable one; the device's native simd sizes would not
+        // contain it.
+        let simd_sizes = if self.kernel_info.subgroup_size != 0 {
+            1 << self.kernel_info.subgroup_size.trailing_zeros()
+        } else {
+            self.compute_state_object_info(dev).simd_sizes
+        };
+
+        SetBitIndices::from_msb(simd_sizes).map(|bit| 1 << bit)
     }
 
     pub fn subgroups_for_block(&self, dev: &Device, block: &[usize]) -> usize {
@@ -2196,7 +2366,28 @@ impl Kernel {
         threads.div_ceil(subgroup_size)
     }
 
+    /// Ratio by which the dispatch is inflated for subgroup emulation:
+    /// physical wave size / logical subgroup size. 1 when the kernel's
+    /// required subgroup size is natively dispatchable (or unset).
+    fn emulation_ratio(&self, d: &Device) -> usize {
+        let api_sg = self.kernel_info.subgroup_size;
+        let min_sg = d.min_subgroup_size() as usize;
+        let phys = d.max_subgroup_size() as usize;
+        if api_sg > 0 && api_sg < min_sg && phys > 0 && d.subgroup_size_control() {
+            phys / api_sg
+        } else {
+            1
+        }
+    }
+
     pub fn subgroup_size_for_block(&self, dev: &Device, block: &[usize]) -> usize {
+        // if the kernel has a fixed subgroup size (reqd_sub_group_size), return
+        // it directly. this is the logical size the app sees, even when
+        // emulation means the physical wave is wider.
+        if self.kernel_info.subgroup_size != 0 {
+            return self.kernel_info.subgroup_size;
+        }
+
         let mut subgroup_sizes = self.subgroup_sizes(dev);
 
         // Replace with `ExactSizeIterator::is_empty()` when stable.

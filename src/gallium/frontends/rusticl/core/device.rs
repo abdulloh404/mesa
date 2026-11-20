@@ -1253,10 +1253,53 @@ impl DeviceBase {
         }
     }
 
-    pub fn subgroup_sizes(&self) -> impl ExactSizeIterator<Item = usize> + use<> {
-        let subgroup_size = self.screen.compute_caps().subgroup_sizes;
+    /// Lowest subgroup size the driver can dispatch natively.
+    pub fn min_subgroup_size(&self) -> u32 {
+        let sizes = self.screen.compute_caps().subgroup_sizes;
+        if sizes == 0 {
+            0
+        } else {
+            1 << sizes.trailing_zeros()
+        }
+    }
 
-        SetBitIndices::from_msb(subgroup_size).map(|bit| 1 << bit)
+    /// Highest subgroup size the driver can dispatch natively.
+    pub fn max_subgroup_size(&self) -> u32 {
+        let sizes = self.screen.compute_caps().subgroup_sizes;
+        if sizes == 0 {
+            0
+        } else {
+            1 << (31 - sizes.leading_zeros())
+        }
+    }
+
+    pub fn subgroup_size_control(&self) -> bool {
+        self.screen.caps().subgroup_size_control
+    }
+
+    pub fn subgroup_sizes(&self) -> impl ExactSizeIterator<Item = usize> + use<> {
+        let mut subgroup_sizes = self.screen.compute_caps().subgroup_sizes;
+
+        // advertise emulated sizes below the lowest native size, down to
+        // 8. nir_emulate_subgroups supports anything >= 4 (quad
+        // operations need four lanes), but 8 is the floor we advertise
+        // and test. sizes the hardware can dispatch natively are never
+        // emulated.
+        let min_native = self.min_subgroup_size();
+        if self.subgroup_size_control()
+            && subgroup_sizes != 0
+            && self.screen().caps().shader_subgroup_supported_features
+                & PIPE_SHADER_SUBGROUP_FEATURE_BASIC
+                != 0
+        {
+            let mut size = 8u32;
+            while size < min_native {
+                subgroup_sizes |= size;
+                size <<= 1;
+            }
+        }
+
+        SetBitIndices::from_msb(subgroup_sizes).map(|bit| 1 << bit)
     }
 
     pub fn max_subgroups(&self) -> u32 {

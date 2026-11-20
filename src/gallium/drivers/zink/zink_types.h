@@ -1260,6 +1260,12 @@ struct zink_compute_program {
 
    unsigned scratch_size;
 
+   /* Copied from nir->info at creation: subgroup queries and pipeline
+    * creation must not race the async precompile attaching comp->shader.
+    */
+   uint8_t api_subgroup_size;
+   bool api_subgroups_emulated;
+
    unsigned num_inlinable_uniforms;
    nir_shader *nir; //only until precompile finishes
 

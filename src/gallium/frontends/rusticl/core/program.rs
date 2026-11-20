@@ -145,7 +145,12 @@ impl ProgramBuild {
 
                 let build_result = match convert_spirv_to_nir(build, kernel_name, &args, dev) {
                     Ok(build_result) => build_result,
-                    Err(err) => {
+                    Err(ConvertSpirvError::Unsupported(log)) => {
+                        build.status = CL_BUILD_ERROR;
+                        build.log = log;
+                        return;
+                    }
+                    Err(ConvertSpirvError::Internal(err)) => {
                         build.status = CL_BUILD_ERROR;
                         build.log = c"Internal compilation error: ".concat(err);
                         return;

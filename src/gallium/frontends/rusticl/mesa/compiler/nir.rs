@@ -122,6 +122,14 @@ macro_rules! nir_pass {
     ($nir:ident, $func:ident, $a:expr, $b:expr, $c:expr $(,)?) => {
         $crate::nir_pass_impl!($nir, pass3, $func, $a, $b, $c)
     };
+
+    ($nir:ident, $func:ident, $a:expr, $b:expr, $c:expr, $d:expr $(,)?) => {
+        $crate::nir_pass_impl!($nir, pass4, $func, $a, $b, $c, $d)
+    };
+
+    ($nir:ident, $func:ident, $a:expr, $b:expr, $c:expr, $d:expr, $e:expr $(,)?) => {
+        $crate::nir_pass_impl!($nir, pass5, $func, $a, $b, $c, $d, $e)
+    };
 }
 
 pub struct NirPrintfInfo {
@@ -230,6 +238,29 @@ impl NirShader {
         c: C,
     ) -> R {
         unsafe { pass(self.nir.as_ptr(), a, b, c) }
+    }
+
+    pub fn pass4<R, A, B, C, D>(
+        &mut self,
+        pass: unsafe extern "C" fn(*mut nir_shader, a: A, b: B, c: C, d: D) -> R,
+        a: A,
+        b: B,
+        c: C,
+        d: D,
+    ) -> R {
+        unsafe { pass(self.nir.as_ptr(), a, b, c, d) }
+    }
+
+    pub fn pass5<R, A, B, C, D, E>(
+        &mut self,
+        pass: unsafe extern "C" fn(*mut nir_shader, a: A, b: B, c: C, d: D, e: E) -> R,
+        a: A,
+        b: B,
+        c: C,
+        d: D,
+        e: E,
+    ) -> R {
+        unsafe { pass(self.nir.as_ptr(), a, b, c, d, e) }
     }
 
     #[cfg(debug_assertions)]
@@ -380,6 +411,14 @@ impl NirShader {
 
     pub fn num_subgroups(&self) -> u8 {
         unsafe { (*self.nir.as_ptr()).info.num_subgroups }
+    }
+
+    pub fn subgroups_emulated(&self) -> bool {
+        unsafe { (*self.nir.as_ptr()).info.subgroups_emulated() }
+    }
+
+    pub fn emulated_subgroup_size(&self) -> u8 {
+        unsafe { (*self.nir.as_ptr()).info.emulated_subgroup_size }
     }
 
     pub fn set_workgroup_size(&mut self, size: [u16; 3]) {

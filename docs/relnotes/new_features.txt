@@ -1,3 +1,4 @@
+cl_intel_required_subgroup_size on zink and iris, with emulated sub-group sizes below the native minimum on zink
 VK_EXT_vertex_attribute_robustness on panvk
 VK_EXT_host_image_copy on RADV/GFX9 with RADV_EXPERIMENTAL=hic
 VK_KHR_internally_synchronized_queues on pvr
