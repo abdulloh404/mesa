@@ -59,6 +59,24 @@ set_smem_access_flags(nir_builder *b, nir_intrinsic_instr *intrin, void *cb_data
       if (cb_data->use_llvm)
          return false;
       break;
+   case nir_intrinsic_load_buffer_amd:
+      if (cb_data->use_llvm)
+         return false;
+
+      /* Resource must be uniform */
+      assert(!nir_src_is_divergent(&intrin->src[0]));
+      /* Scalar offset must be uniform */
+      assert(!nir_src_is_divergent(&intrin->src[2]));
+
+      /* SMEM doesn't have a divergent vector offset */
+      if (nir_src_is_divergent(&intrin->src[1]))
+         return false;
+
+      /* SMEM doesn't have a vector index */
+      if (!nir_src_is_zero(intrin->src[3]))
+         return false;
+
+      break;
    case nir_intrinsic_load_ubo:
    case nir_intrinsic_load_push_constant:
       break;
@@ -76,7 +94,12 @@ set_smem_access_flags(nir_builder *b, nir_intrinsic_instr *intrin, void *cb_data
    if (!reorder || (glc && cb_data->gfx_level < GFX8))
       return false;
 
-   if (intrin->intrinsic == nir_intrinsic_load_ssbo && (access & ACCESS_ATOMIC) && intrin->def.bit_size == 64)
+   if ((intrin->intrinsic == nir_intrinsic_load_ssbo || intrin->intrinsic == nir_intrinsic_load_buffer_amd) &&
+       (access & ACCESS_ATOMIC) && intrin->def.bit_size == 64)
+      return false;
+
+   /* SMEM doesn't support swizzling or format conversions. */
+   if (access & (ACCESS_IS_SWIZZLED_AMD | ACCESS_USES_FORMAT_AMD))
       return false;
 
    nir_intrinsic_set_access(intrin, access | ACCESS_SMEM_AMD);
@@ -84,6 +107,18 @@ set_smem_access_flags(nir_builder *b, nir_intrinsic_instr *intrin, void *cb_data
    /* Check if this instruction can be executed speculatively. */
    if (nir_def_instr(intrin->src[0].ssa)->pass_flags == 1)
       nir_intrinsic_set_access(intrin, nir_intrinsic_access(intrin) | ACCESS_CAN_SPECULATE);
+
+   /* Fixup SMEM buffer loads to only have a scalar offset. */
+   if (intrin->intrinsic == nir_intrinsic_load_buffer_amd && !nir_src_is_zero(intrin->src[1])) {
+      b->cursor = nir_before_instr(&intrin->instr);
+      nir_def *zero = nir_imm_int(b, 0);
+      nir_def *off = !nir_src_is_zero(intrin->src[2])
+                     ? nir_iadd(b, intrin->src[1].ssa, intrin->src[2].ssa)
+                     : intrin->src[1].ssa;
+
+      nir_src_rewrite(&intrin->src[1], zero);
+      nir_src_rewrite(&intrin->src[2], off);
+   }
 
    return access != nir_intrinsic_access(intrin);
 }
