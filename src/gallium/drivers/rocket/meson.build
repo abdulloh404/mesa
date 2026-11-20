@@ -34,6 +34,6 @@ driver_rocket = declare_dependency(
 shared_library('intercept',
    [files('intercept.c'), rocket_registers],
    include_directories : [inc_include],
-   dependencies : [dep_libdrm],
+   dependencies : [dep_libdrm, dep_dl],
    c_args: ['-Wno-error=missing-prototypes', '-g', '-O0']
 )
