@@ -24,15 +24,17 @@ COPYRIGHT=u"""
 
 import argparse
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
+import re
 import sys
-import typing
 import xml.etree.ElementTree as et
 
 import mako
 from mako.template import Template
-from vk_extensions import Requirements, get_all_required, filter_api
+from vk_extensions import Requirements, get_all_required, filter_api, \
+                          extension_order, get_all_exts_from_xml, \
+                          ExtensionDepExpr, VkComponentVersion
 
 RENAMED_FEATURES = {
     # See https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/17272#note_1446477 for details
@@ -162,13 +164,30 @@ for (feature_structs, features) in KNOWN_ALIASES:
 def get_renamed_feature(c_type, feature):
     return RENAMED_FEATURES.get((c_type.removeprefix('VkPhysicalDevice'), feature), feature)
 
+
+EXTENSION_NAME_RE = re.compile(r'VK_(?P<ext>[A-Z]+)_(?P<name>.*)')
+def ext_name_to_feature_name(ext_name):
+    m = EXTENSION_NAME_RE.match(ext_name)
+    words = m['name'].split('_')
+    for i in range(1, len(words)):
+        words[i] = words[i].capitalize()
+    name = ''.join(words)
+
+    # Don't prefix EXT or KHR extensions
+    if m['ext'] != 'KHR' and m['ext'] != 'EXT':
+        name += m['ext']
+
+    return name
+
+
 @dataclass
 class FeatureStruct:
     reqs: Requirements
     c_type: str
     s_type: str
-    features: typing.List[str]
+    features: list[str]
     guard: str
+    core_ext: str | None = None
 
     def condition(self, physical_dev):
         conds = []
@@ -182,18 +201,67 @@ class FeatureStruct:
             return None
         return '(' + ' || '.join(conds) + ')'
 
+@dataclass
+class FeatureGroup:
+    core_ext: str
+    features: list[(str, str | None)] = field(default_factory=list)
+
+@dataclass
+class ExtensionDeps:
+    ext_deps: VkComponentVersion | ExtensionDepExpr | str | None
+    features: list[str]
+
+    def c_expr(self, c_version, c_inst_exts, c_dev_features, c_dev_exts, all_exts):
+        def c_expr_recur(dep):
+            if dep is None:
+                return 'true'
+            elif isinstance(dep, ExtensionDepExpr):
+                args = [c_expr_recur(a) for a in dep.args]
+                expr = dep.c_op().join(args)
+                return f'({expr})'
+            elif isinstance(dep, VkComponentVersion):
+                # TODO: Components?
+                return f'{c_version} >= ' + dep.version.c_vk_version()
+            else:
+                # Trim the VK_ off the front
+                ext = dep.removeprefix('VK_')
+                if all_exts[dep].type == 'device':
+                    return f'{c_dev_exts}->{ext}'
+                else:
+                    return f'{c_inst_exts}->{ext}'
+
+        exprs = [c_expr_recur(self.ext_deps)]
+        for f in self.features:
+            exprs.append(f'{c_dev_features}->{f}')
+
+        return ' && '.join(exprs)
+
 TEMPLATE_H = Template(COPYRIGHT + """
 /* This file generated from ${filename}, don't edit directly. */
 #ifndef VK_FEATURES_H
 #define VK_FEATURES_H
 
+#include <stdbool.h>
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+struct vk_device_extension_table;
+struct vk_instance_extension_table;
+
 struct vk_features {
-% for flag in all_flags:
+% for group in feature_groups:
+   /* ${group.core_ext} */
+% for flag, promo in group.features:
+% if promo:
+   /* ${flag} was promoted in ${promo} */
+% else:
    bool ${flag};
+% endif
+% endfor
+
 % endfor
 };
 
@@ -204,6 +272,12 @@ vk_set_physical_device_features(struct vk_features *all_features,
 void
 vk_set_physical_device_features_1_0(struct vk_features *all_features,
                                     const VkPhysicalDeviceFeatures *pFeatures);
+
+void
+vk_set_device_extensions_for_features(struct vk_device_extension_table *dev_exts,
+                                      uint32_t vk_version,
+                                      const struct vk_instance_extension_table *inst_exts,
+                                      const struct vk_features *features);
 
 #ifdef __cplusplus
 }
@@ -216,6 +290,7 @@ TEMPLATE_C = Template(COPYRIGHT + """
 /* This file generated from ${filename}, don't edit directly. */
 
 #include "vk_common_entrypoints.h"
+#include "vk_extensions.h"
 #include "vk_log.h"
 #include "vk_physical_device.h"
 #include "vk_physical_device_features.h"
@@ -436,6 +511,20 @@ vk_set_physical_device_features_1_0(struct vk_features *all_features,
       all_features->${flag} = true;
 % endfor
 }
+
+void
+vk_set_device_extensions_for_features(struct vk_device_extension_table *dev_exts,
+                                      uint32_t vk_version,
+                                      const struct vk_instance_extension_table *inst_exts,
+                                      const struct vk_features *features)
+{
+    memset(dev_exts, 0, sizeof(*dev_exts));
+% for ext, deps in dev_ext_deps.items():
+
+    dev_exts->${ext.removeprefix('VK_')} =
+        ${deps.c_expr('vk_version', 'inst_exts', 'features', 'dev_exts', extensions)};
+% endfor
+}
 """)
 
 def get_pdev_features(doc):
@@ -454,6 +543,9 @@ def filter_api(elem, api):
 
     return api in elem.attrib['api'].split(',')
 
+VK_VERSION_RE = re.compile(r'VK_\w*VERSION_(?P<maj>\d+)_(?P<min>\d+)')
+CORE_STRUCT_RE = re.compile(r'VkPhysicalDeviceVulkan\d+Features')
+
 def get_feature_structs(doc, api, beta):
     feature_structs = OrderedDict()
 
@@ -469,7 +561,7 @@ def get_feature_structs(doc, api, beta):
         reqs = required[_type.attrib['name']]
         # Skip extensions with a define that isn't a platform define for now
         guard = reqs.guard
-        if guard is not None and ((guard != "VK_ENABLE_BETA_EXTENSIONS" or beta != "true") and
+        if guard is not None and ((guard != "VK_ENABLE_BETA_EXTENSIONS" or not beta) and
                                  (not guard.startswith("VK_USE_PLATFORM"))):
             continue
 
@@ -497,6 +589,41 @@ def get_feature_structs(doc, api, beta):
         feature_struct = FeatureStruct(reqs=reqs, c_type=_type.attrib.get('name'), s_type=s_type, features=flags, guard=guard)
         feature_structs[feature_struct.c_type] = feature_struct
 
+    for e in doc.findall('./extensions/extension'):
+        for t in e.findall('./require/type'):
+            c_type = t.attrib['name']
+            if c_type not in feature_structs:
+                continue
+
+            # Core features shouldn't be re-defined in extensions
+            assert not CORE_STRUCT_RE.match(c_type)
+
+            assert feature_structs[c_type].core_ext is None
+            feature_structs[c_type].core_ext = e.attrib['name']
+
+    for f in doc.findall('./feature'):
+        m = VK_VERSION_RE.match(f.attrib['name'])
+        if not m:
+            continue
+
+        # Normalize to VK_VERSION_M_m and get rid of vulkan base component
+        core_name = f'VK_VERSION_{m["maj"]}_{m["min"]}'
+
+        for t in f.findall('./require/type'):
+            c_type = t.attrib['name']
+            if c_type not in feature_structs:
+                continue
+
+            if feature_structs[c_type].core_ext is not None:
+                continue
+
+            if c_type == 'VkPhysicalDeviceVulkan11Features':
+                # This one was a special case because it was actually added
+                # in Vulkan 1.2
+                feature_structs[c_type].core_ext = 'VK_VERSION_1_1'
+            elif c_type in feature_structs:
+                feature_structs[c_type].core_ext = core_name
+
     return feature_structs.values()
 
 def get_feature_structs_from_xml(xml_files, beta, api='vulkan'):
@@ -511,52 +638,176 @@ def get_feature_structs_from_xml(xml_files, beta, api='vulkan'):
         if not pdev_features:
             pdev_features = get_pdev_features(doc)
 
+    # Now sort the feature structs.  Core versions go first, followed
+    # immediately by any structs promoted to core just for that core
+    # version.  Then extensions, KHR first then EXT then vendor extensions
+    # sorted by prefix.
+
+    def core_ext_order(fs):
+        m = VK_VERSION_RE.match(fs.core_ext)
+        if m:
+            if CORE_STRUCT_RE.match(fs.c_type):
+                return [0, m['maj'], m['min'], fs.core_ext]
+            else:
+                return [1, m['maj'], m['min'], fs.core_ext]
+        else:
+            return [2, extension_order(fs.core_ext)]
+
+    feature_structs.sort(key=core_ext_order)
+
+    # Now perform some consistency/sanity checks.  In particular, we check
+    # the following:
+    #
+    #   1. If two features have the same name, there is an explicit rename
+    #      entry tying them together
+    #
+    #   2. Every rename entry is used, we don't have any extras
+    #
+    #   3. Every feature structure has a core version or extension name
+    #      assigned to it
+    #
+    #   4. Every feature promoted to core is in VkPhysicalDeviceVulkanNNFeatures
+    #
+    # At the same time, we group features into feature groups based on
+    # which extension they're tied to (if not in core).
+
     unused_renames = {**RENAMED_FEATURES}
 
     features = OrderedDict()
 
+    vk_1_0_group = FeatureGroup(core_ext='VK_VERSION_1_0')
     for flag in pdev_features:
-        features[flag] = 'VkPhysicalDeviceFeatures'
+        features[flag] = None
+        vk_1_0_group.features.append((flag, None))
+
+    feature_groups = [vk_1_0_group]
 
     for f in feature_structs:
+        if f.core_ext is None:
+            diagnostics.append(f'{f.c_type} is not in any core version or extension')
+
+        group = FeatureGroup(core_ext=f.core_ext)
+
         for flag in f.features:
             renamed_flag = get_renamed_feature(f.c_type, flag)
             if renamed_flag not in features:
-                features[renamed_flag] = f.c_type
+                features[renamed_flag] = f
+                group.features.append((renamed_flag, None))
             else:
-                a = features[renamed_flag].removeprefix('VkPhysicalDevice')
+                a = features[renamed_flag].c_type.removeprefix('VkPhysicalDevice')
                 b = f.c_type.removeprefix('VkPhysicalDevice')
                 if (a, flag) not in RENAMED_FEATURES or (b, flag) not in RENAMED_FEATURES:
                     diagnostics.append(f'{a} and {b} both define {flag}')
 
+                group.features.append((renamed_flag, features[renamed_flag].core_ext))
+
             unused_renames.pop((f.c_type.removeprefix('VkPhysicalDevice'), flag), None)
+
+        if f.core_ext.startswith('VK_VERSION') \
+                and not CORE_STRUCT_RE.match(f.c_type):
+            for flag, promo in group.features:
+                if promo is None:
+                    diagnostics.append(f'Some features of {f.c_type} ' +
+                                       f"weren't promoted: {group.features}")
+        else:
+            feature_groups.append(group)
 
     for rename in unused_renames:
         diagnostics.append(f'unused rename {rename}')
 
     assert len(diagnostics) == 0, '\n'.join(diagnostics)
 
-    return pdev_features, feature_structs, features
+    return pdev_features, feature_structs, feature_groups, features
+
+
+def ext_deps_exts(dep):
+    """Return a list of all extensions in the given dependency tree"""
+    if dep is None:
+        return []
+    elif isinstance(dep, ExtensionDepExpr):
+        exts = []
+        for a in dep.args:
+            exts += ext_deps_exts(a)
+        return exts
+    elif isinstance(dep, VkComponentVersion):
+        return []
+    else:
+        return [dep]
+
+
+def get_dev_ext_deps_from_xml(xml_files, beta, feature_groups,
+                              all_features, api='vulkan'):
+    extensions = {}
+    for file in xml_files:
+        for ext in get_all_exts_from_xml(file, beta, api):
+            assert ext.name not in extensions
+            extensions[ext.name] = ext;
+
+    ext_deps = {}
+    def add_ext(ext):
+        # Don't double-add
+        if ext.name in ext_deps:
+            return
+
+        # We only care about device extensions
+        if ext.type != 'device':
+            return
+
+        # Recursively add our dependencies first
+        for dep_ext in ext_deps_exts(ext.deps):
+            assert dep_ext in extensions, f'{dep_ext} is not a Vulkan extension'
+            add_ext(extensions[dep_ext])
+
+        if ext.req_features:
+            req_features = [get_renamed_feature(f.struct, f.name)
+                            for f in ext.req_features]
+        else:
+            f = ext_name_to_feature_name(ext.name)
+            if f not in all_features:
+                feature_groups.append(FeatureGroup(
+                    core_ext=ext.name,
+                    features=[(f, None)]
+                ))
+                all_features[f] = None
+            req_features = [f]
+
+        ext_deps[ext.name] = ExtensionDeps(
+            ext_deps=ext.deps,
+            features=req_features
+        )
+
+    for ext in extensions.values():
+        add_ext(ext)
+
+    return extensions, ext_deps
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out-c', required=True, help='Output C file.')
     parser.add_argument('--out-h', required=True, help='Output H file.')
-    parser.add_argument('--beta', required=True, help='Enable beta extensions.')
+    parser.add_argument('--beta', action='store_true',
+                        help='Enable beta extensions.')
     parser.add_argument('--xml',
                         help='Vulkan API XML file.',
                         required=True, action='append', dest='xml_files')
     args = parser.parse_args()
 
-    pdev_features, feature_structs, all_flags = get_feature_structs_from_xml(args.xml_files, args.beta)
+    pdev_features, feature_structs, feature_groups, all_features = \
+        get_feature_structs_from_xml(args.xml_files, args.beta)
+
+    extensions, dev_ext_deps = \
+        get_dev_ext_deps_from_xml(args.xml_files, args.beta,
+                                  feature_groups, all_features)
 
     environment = {
         'filename': os.path.basename(__file__),
         'pdev_features': pdev_features,
         'feature_structs': feature_structs,
-        'all_flags': all_flags,
+        'feature_groups': feature_groups,
         'get_renamed_feature': get_renamed_feature,
+        'extensions': extensions,
+        'dev_ext_deps': dev_ext_deps,
     }
 
     try:
