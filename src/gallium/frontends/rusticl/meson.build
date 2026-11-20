@@ -366,7 +366,7 @@ rusticl_c = static_library(
   ],
   gnu_symbol_visibility : 'hidden',
   include_directories : [
-    fs.relative_to(meson.project_build_root(), meson.current_source_dir()),
+    inc_root,
     inc_gallium,
     inc_gallium_aux,
     inc_include,

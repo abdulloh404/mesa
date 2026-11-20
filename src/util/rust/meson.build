@@ -1,8 +1,6 @@
 # Copyright © 2026 Collabora, Ltd.
 # SPDX-License-Identifier: MIT
 
-fs = import('fs')
-
 _util_rust_args = [
   rust_global_args,
   rust_2024_lint_args,
@@ -58,7 +56,7 @@ libutil_rust_bindgen_c = static_library(
   _util_rust_bindgen[1],
   include_directories : [
     inc_util,
-    fs.relative_to(meson.project_build_root(), meson.current_source_dir())
+    inc_root,
   ],
   dependencies : [
     idep_mesautil.partial_dependency(compile_args : true, includes : true,

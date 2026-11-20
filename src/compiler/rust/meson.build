@@ -121,7 +121,7 @@ _libcompiler_bindings = static_library(
   ['bindings.h', _compiler_bindings_rs[1]],
   gnu_symbol_visibility : 'hidden',
   include_directories : [
-    fs.relative_to(meson.project_build_root(), meson.current_source_dir()),
+    inc_root,
   ],
   c_args : [
     pre_args,
