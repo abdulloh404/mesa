@@ -158,22 +158,16 @@ panvk_queue_transfer_sync(struct panvk_gpu_queue *queue, uint32_t syncobj)
 {
    struct panvk_device *dev = to_panvk_device(queue->vk.base.device);
    ASSERTED int ret;
+   int fd;
 
-   struct drm_syncobj_handle handle = {
-      .handle = queue->sync,
-      .flags = DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE,
-      .fd = -1,
-   };
-
-   ret = pan_kmod_ioctl(dev->drm_fd, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &handle);
+   ret = pan_kmod_sync_export_file(dev->kmod.dev, queue->sync, &fd);
    assert(!ret);
-   assert(handle.fd >= 0);
+   assert(fd >= 0);
 
-   handle.handle = syncobj;
-   ret = pan_kmod_ioctl(dev->drm_fd, DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE, &handle);
+   ret = pan_kmod_sync_import_file(dev->kmod.dev, syncobj , fd);
    assert(!ret);
 
-   close(handle.fd);
+   close(fd);
 }
 
 static void
@@ -212,12 +206,8 @@ panvk_signal_event_syncobjs(struct panvk_gpu_queue *queue,
       case PANVK_EVENT_OP_RESET: {
          struct panvk_event *event = op->event;
 
-         struct drm_syncobj_array objs = {
-            .handles = (uint64_t)(uintptr_t)&event->syncobj,
-            .count_handles = 1};
-
-         ASSERTED int ret = pan_kmod_ioctl(dev->drm_fd,
-                                  DRM_IOCTL_SYNCOBJ_RESET, &objs);
+         ASSERTED int ret = pan_kmod_sync_reset(dev->kmod.dev,
+                                                &event->syncobj, 1);
          assert(!ret);
          break;
       }
