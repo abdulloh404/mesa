@@ -4629,13 +4629,16 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                 for (int i = 0; i < instr->num_components; i++) {
                         struct qreg row = vir_uniform_ui(c, row_idx++);
 
-                        if (c->s->info.stage == MESA_SHADER_TESS_EVAL) {
+                        /* The TES reads per-vertex data from the TCS output
+                         * area, so it needs LDVPMG_OUT. LDVPMG_IN returned
+                         * wrong data there in testing on V3D 4.2 and 7.1.
+                         */
+                        if (c->s->info.stage == MESA_SHADER_TESS_EVAL)
                                 ntq_store_def(c, &instr->def, i,
                                               vir_LDVPMG_OUT(c, row, col));
-                        } else {
+                        else
                                 ntq_store_def(c, &instr->def, i,
                                               vir_LDVPMG_IN(c, row, col));
-                        }
                 }
                 break;
         }
