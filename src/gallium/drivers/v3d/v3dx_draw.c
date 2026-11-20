@@ -1466,7 +1466,55 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
         }
 
         if (!indirect && (!draws[0].count || !info->instance_count))
-           return;
+                return;
+
+        if (!info->index_size && info->mode == MESA_PRIM_PATCHES) {
+                if (indirect && indirect->buffer) {
+                        util_draw_indirect(pctx, info, drawid_offset, indirect);
+                        return;
+                }
+                struct v3d_context *v3d = v3d_context(pctx);
+                uint32_t vert_count = draws[0].count;
+                vert_count -= vert_count % MAX2(v3d->patch_vertices, 1);
+                if (!vert_count)
+                        return;
+                if (vert_count > v3d->tess_index_buf_count) {
+                        if (vert_count > UINT32_MAX / sizeof(uint32_t))
+                                return;
+                        uint32_t new_count = util_next_power_of_two(MAX2(vert_count, 64));
+                        if (new_count > UINT32_MAX / sizeof(uint32_t))
+                                new_count = vert_count;
+                        uint32_t bytes = new_count * sizeof(uint32_t);
+                        uint32_t *buf = malloc(bytes);
+                        if (!buf)
+                                return;
+                        for (uint32_t i = 0; i < new_count; i++)
+                                *(buf + i) = i;
+                        pipe_resource_reference(&v3d->tess_index_buf, NULL);
+                        v3d->tess_index_buf =
+                                pipe_buffer_create_with_data(pctx, PIPE_BIND_INDEX_BUFFER,
+                                                             PIPE_USAGE_DEFAULT, bytes, buf);
+                        free(buf);
+                        if (!v3d->tess_index_buf) {
+                                v3d->tess_index_buf_count = 0;
+                                return;
+                        }
+                        v3d->tess_index_buf_count = new_count;
+                }
+                struct pipe_draw_info indexed_info = *info;
+                indexed_info.index_size = sizeof(uint32_t);
+                indexed_info.has_user_indices = false;
+                indexed_info.index.resource = v3d->tess_index_buf;
+                indexed_info.index_bounds_valid = true;
+                indexed_info.min_index = 0;
+                indexed_info.max_index = vert_count - 1;
+                struct pipe_draw_start_count_bias indexed_draw = draws[0];
+                indexed_draw.index_bias = draws[0].start;
+                indexed_draw.start = 0;
+                indexed_draw.count = vert_count;
+                v3d_draw_vbo(pctx, &indexed_info, drawid_offset, NULL, &indexed_draw, 1);
+                return;
+        }
 
         struct v3d_context *v3d = v3d_context(pctx);
         const enum mesa_prim eff_mode = v3d_effective_prim(v3d, info->mode);

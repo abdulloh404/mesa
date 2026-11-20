@@ -734,6 +734,8 @@ struct v3d_context {
 
         /* Number of vertices per patch (glPatchParameteri). */
         uint8_t patch_vertices;
+        struct pipe_resource *tess_index_buf;
+        uint32_t tess_index_buf_count;
         struct v3d_vertexbuf_stateobj vertexbuf;
         struct v3d_streamout_stateobj streamout;
         struct v3d_bo *current_oq;
