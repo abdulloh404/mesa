@@ -303,7 +303,8 @@ lower_taskmesh_payload_load(nir_builder *b,
 
    return nir_load_buffer_amd(b, num_components, bit_size, ring, addr, ring_off, zero, .base = base,
                               .memory_modes = nir_var_mem_task_payload,
-                              .access = ACCESS_COHERENT);
+                              .access = ACCESS_COHERENT | ACCESS_NON_WRITEABLE |
+                                        ACCESS_CAN_REORDER | ACCESS_CAN_SPECULATE);
 }
 
 static nir_def *
