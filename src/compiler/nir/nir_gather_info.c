@@ -720,6 +720,7 @@ gather_intrinsic_info(nir_intrinsic_instr *instr, nir_shader *shader)
       break;
 
    case nir_intrinsic_load_subgroup_size:
+   case nir_intrinsic_load_max_subgroup_size:
    case nir_intrinsic_load_subgroup_invocation:
    case nir_intrinsic_load_subgroup_eq_mask:
    case nir_intrinsic_load_subgroup_ge_mask:

@@ -613,6 +613,17 @@ typedef enum
    SYSTEM_VALUE_SUBGROUP_SIZE,
 
    /**
+    * The maximum subgroup size for the shader, from SPIR-V's
+    * SubgroupMaxSize builtin.
+    *
+    * Unlike SYSTEM_VALUE_SUBGROUP_SIZE this is not the size of the
+    * (possibly partial) subgroup the invocation is in. It is lowered to
+    * the size requested for the kernel or, when none was requested, to
+    * the actual subgroup size.
+    */
+   SYSTEM_VALUE_MAX_SUBGROUP_SIZE,
+
+   /**
     * From the GL_ARB_shader_ballot spec:
     *
     *    "The variable <gl_SubGroupInvocationARB> holds the index of the

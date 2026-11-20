@@ -2506,6 +2506,8 @@ nir_intrinsic_from_system_value(gl_system_value val)
       return nir_intrinsic_load_amplification_id_kk;
    case SYSTEM_VALUE_SUBGROUP_SIZE:
       return nir_intrinsic_load_subgroup_size;
+   case SYSTEM_VALUE_MAX_SUBGROUP_SIZE:
+      return nir_intrinsic_load_max_subgroup_size;
    case SYSTEM_VALUE_SUBGROUP_INVOCATION:
       return nir_intrinsic_load_subgroup_invocation;
    case SYSTEM_VALUE_SUBGROUP_EQ_MASK:
@@ -2711,6 +2713,8 @@ nir_system_value_from_intrinsic(nir_intrinsic_op intrin)
       return SYSTEM_VALUE_AMPLIFICATION_ID_KK;
    case nir_intrinsic_load_subgroup_size:
       return SYSTEM_VALUE_SUBGROUP_SIZE;
+   case nir_intrinsic_load_max_subgroup_size:
+      return SYSTEM_VALUE_MAX_SUBGROUP_SIZE;
    case nir_intrinsic_load_subgroup_invocation:
       return SYSTEM_VALUE_SUBGROUP_INVOCATION;
    case nir_intrinsic_load_subgroup_eq_mask:

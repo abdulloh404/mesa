@@ -364,6 +364,7 @@ gl_system_value_name(gl_system_value sysval)
 {
    static const char *names[] = {
      ENUM(SYSTEM_VALUE_SUBGROUP_SIZE),
+     ENUM(SYSTEM_VALUE_MAX_SUBGROUP_SIZE),
      ENUM(SYSTEM_VALUE_SUBGROUP_INVOCATION),
      ENUM(SYSTEM_VALUE_SUBGROUP_EQ_MASK),
      ENUM(SYSTEM_VALUE_SUBGROUP_GE_MASK),
