@@ -216,10 +216,15 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
 
         if (c->s->info.stage == MESA_SHADER_TESS_CTRL) {
                 int patch_row = -1;
-                if (location == VARYING_SLOT_TESS_LEVEL_INNER)
+                if (location == VARYING_SLOT_TESS_LEVEL_INNER) {
                         patch_row = start_comp;
-                else if (location == VARYING_SLOT_TESS_LEVEL_OUTER)
+                        if (nir_src_is_const(*offset_src))
+                                patch_row += nir_src_as_uint(*offset_src);
+                } else if (location == VARYING_SLOT_TESS_LEVEL_OUTER) {
                         patch_row = 2 + start_comp;
+                        if (nir_src_is_const(*offset_src))
+                                patch_row += nir_src_as_uint(*offset_src);
+                }
                 else if (location >= VARYING_SLOT_PATCH0 &&
                          location < VARYING_SLOT_PATCH0 + 32) {
                         patch_row = V3D_TCS_PATCH_USER_ROW +
@@ -240,7 +245,7 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
                          */
                         assert(nir_src_is_const(*offset_src));
                         assert(location >= VARYING_SLOT_PATCH0 ||
-                               nir_src_as_uint(*offset_src) == 0);
+                               nir_src_as_uint(*offset_src) < 4);
                         for (int i = 0; i < intr->num_components; i++) {
                                 if (!(nir_intrinsic_write_mask(intr) & (1 << i)))
                                         continue;
