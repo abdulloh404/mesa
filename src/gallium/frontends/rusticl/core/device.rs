@@ -808,11 +808,20 @@ impl DeviceBase {
                 add_ext(1, 0, 0, "cl_khr_subgroup_shuffle_relative");
             }
 
+            /* Pin a kernel to a requested subgroup size. This needs either
+             * hardware subgroup size control or a device with a single
+             * dispatchable size; otherwise the request can't be honoured.
+             */
+            if self.subgroup_size_control()
+                || self.min_subgroup_size() == self.max_subgroup_size()
+            {
+                add_ext(1, 0, 0, "cl_intel_required_subgroup_size");
+            }
+
             if self.intel_subgroups_supported() {
                 // add_cap(SpvCapability::SpvCapabilitySubgroupBufferBlockIOINTEL);
                 // add_cap(SpvCapability::SpvCapabilitySubgroupImageBlockIOINTEL);
                 add_cap(SpvCapability::SpvCapabilitySubgroupShuffleINTEL);
-                add_ext(1, 0, 0, "cl_intel_required_subgroup_size");
                 add_ext(1, 0, 0, "cl_intel_subgroups");
                 add_spirv(c"SPV_INTEL_subgroups");
             }
