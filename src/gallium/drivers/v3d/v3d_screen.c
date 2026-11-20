@@ -384,6 +384,8 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         }
         caps->max_gs_invocations = 32;
 
+        if (caps->glsl_tess_levels_as_inputs)
+                screen->prim_types |= BITFIELD_BIT(MESA_PRIM_PATCHES);
         caps->supported_prim_modes =
         caps->supported_prim_modes_with_restart = screen->prim_types;
 

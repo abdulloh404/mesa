@@ -335,6 +335,8 @@ v3d_context_destroy(struct pipe_context *pctx)
                 }
         }
 
+        pipe_resource_reference(&v3d->tess_index_buf, NULL);
+
         if (v3d->blitter)
                 util_blitter_destroy(v3d->blitter);
 
