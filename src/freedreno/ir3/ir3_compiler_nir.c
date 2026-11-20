@@ -3656,6 +3656,8 @@ get_tex_samp_tex_src(struct ir3_context *ctx, nir_tex_instr *tex)
          info.flags |= IR3_INSTR_NONUNIF;
    } else {
       info.flags |= IR3_INSTR_S2EN;
+      if (tex->texture_non_uniform || tex->sampler_non_uniform)
+         info.flags |= IR3_INSTR_NONUNIF;
       texture_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_offset);
       sampler_idx = nir_tex_instr_src_index(tex, nir_tex_src_sampler_offset);
       if (texture_idx >= 0) {
