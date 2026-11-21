@@ -367,6 +367,12 @@ TargetNVC0::insnCanLoad(const Instruction *i, int s,
    // indirect loads can only be done by OP_LOAD/VFETCH/INTERP on nvc0
    if (ld->src(0).isIndirect(0))
       return false;
+   // On Fermi, 64-bit ALU instructions (DADD, DMUL, DFMA, DSET, ...) only
+   // get the high 32 bits of a 64-bit c[] operand; the low word reads as 0.
+   // Keep 64-bit constant buffer loads as separate loads there.
+   if (sf == FILE_MEMORY_CONST && typeSizeof(ld->dType) == 8 &&
+       getChipset() < NVISA_GK104_CHIPSET)
+      return false;
    // these are implemented using shf.r and shf.l which can't load consts
    if ((i->op == OP_SHL || i->op == OP_SHR) && typeSizeof(i->sType) == 8 &&
        sf == FILE_MEMORY_CONST)
