@@ -176,8 +176,13 @@ swrast_put_image(struct dri_drawable *driDrawable,
                  char          *data,
                  void          *loaderPrivate)
 {
+   struct gbm_dri_surface *surf = loaderPrivate;
+   int bpp, cpp;
+
+   bpp = gbm_format_get_bpp(surf->base.v0.format);
+   cpp = (bpp + CHAR_BIT - 1) / CHAR_BIT;
    swrast_put_image2(driDrawable, op, x, y, width, height,
-                            width * 4, data, loaderPrivate);
+                     width * cpp, data, loaderPrivate);
 }
 
 static void
