@@ -149,6 +149,9 @@ endif
 if with_gbm
   if get_option('libgbm-external')
     dep_gbm = dependency('gbm')
+    if not cc.has_header_symbol('gbm.h', 'gbm_format_get_bpp')
+      error('External libgbm version is too old')
+    endif
   else
     subdir('gbm')
   endif
