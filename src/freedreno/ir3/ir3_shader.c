@@ -665,6 +665,10 @@ create_variant(struct ir3_shader *shader, const struct ir3_shader_key *key,
       shader->nir_finalized = true;
    }
 
+   v->uint_image_descriptors = shader->uint_image_descriptors;
+   if (v->binning)
+      v->binning->uint_image_descriptors = shader->uint_image_descriptors;
+
    if (ir3_shader_compute(v)) {
       v->cs.force_linear_dispatch = shader->cs.force_linear_dispatch;
       v->cs.round_robin_mode = shader->nir->info.occupancy_bounded_workgroup_fairness;

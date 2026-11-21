@@ -490,8 +490,13 @@ fd_init_screen_caps(struct fd_screen *screen)
    caps->fragment_shader_depth = !is_a2xx(screen);
 
    caps->texture_multisample =
-   caps->image_store_formatted =
-   caps->image_load_formatted = is_a5xx(screen) || is_a6xx(screen);
+   caps->image_store_formatted = is_a5xx(screen) || is_a6xx(screen);
+
+   /* a5xx's ldib can't decode many image formats, so ir3 accesses images of
+    * them through a UINT format and unpacks the texels in the shader, which
+    * needs the image's format at compile time.
+    */
+   caps->image_load_formatted = is_a6xx(screen);
 
    caps->fake_sw_msaa = !caps->texture_multisample;
 

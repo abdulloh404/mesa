@@ -12,6 +12,7 @@
 #include "fd5_image.h"
 #include "fd5_texture.h"
 #include "freedreno_resource.h"
+#include "ir3/ir3_compiler.h"
 
 static enum a4xx_state_block texsb[] = {
    [MESA_SHADER_COMPUTE] = SB4_CS_TEX,
@@ -26,6 +27,11 @@ static enum a4xx_state_block imgsb[] = {
 struct fd5_image {
    enum pipe_format pfmt;
    enum a5xx_tex_fmt fmt;
+   /* The format of the SSBO descriptors, see
+    * ir3_a4xx_image_descriptor_format().
+    */
+   enum pipe_format ssbo_pfmt;
+   enum a5xx_tex_fmt ssbo_fmt;
    enum a5xx_tex_type type;
    bool srgb;
    uint32_t cpp;
@@ -41,7 +47,8 @@ struct fd5_image {
 };
 
 static void
-translate_image(struct fd5_image *img, struct pipe_image_view *pimg)
+translate_image(struct fd5_image *img, struct pipe_image_view *pimg,
+                bool uint_descriptor)
 {
    enum pipe_format format = pimg->format;
    struct pipe_resource *prsc = pimg->resource;
@@ -54,6 +61,13 @@ translate_image(struct fd5_image *img, struct pipe_image_view *pimg)
 
    img->pfmt = format;
    img->fmt = fd5_pipe2tex(format);
+   /* ir3 accesses images of some formats through a UINT format of the same
+    * texel size with ldib/stib, when the shader says so.  isam loads go
+    * through the texture descriptor, which keeps the image's format.
+    */
+   img->ssbo_pfmt =
+      uint_descriptor ? ir3_a4xx_image_descriptor_format(format) : format;
+   img->ssbo_fmt = fd5_pipe2tex(img->ssbo_pfmt);
    img->type = fd5_tex_type(prsc->target);
    img->srgb = util_format_is_srgb(format);
    img->bo = rsc->bo;
@@ -220,8 +234,8 @@ emit_image_ssbo(struct fd_ringbuffer *ring, unsigned slot,
    OUT_RING(ring, CP_LOAD_STATE4_1_STATE_TYPE(ST4_CONSTANTS) |
                      CP_LOAD_STATE4_1_EXT_SRC_ADDR(0));
    OUT_RING(ring, CP_LOAD_STATE4_2_EXT_SRC_ADDR_HI(0));
-   OUT_RING(ring, A5XX_SSBO_1_0_FMT(img->fmt) |
-                     A5XX_SSBO_1_0_SWAP(fd5_pipe2swap(img->pfmt)) |
+   OUT_RING(ring, A5XX_SSBO_1_0_FMT(img->ssbo_fmt) |
+                     A5XX_SSBO_1_0_SWAP(fd5_pipe2swap(img->ssbo_pfmt)) |
                      A5XX_SSBO_1_0_WIDTH(width));
    OUT_RING(ring, A5XX_SSBO_1_1_HEIGHT(height) |
                      A5XX_SSBO_1_1_DEPTH(img->depth));
@@ -262,7 +276,8 @@ fd5_emit_images(struct fd_context *ctx, struct fd_ringbuffer *ring,
    for (unsigned index = 0; index < num_images; index++) {
       struct fd5_image img;
 
-      translate_image(&img, &so->si[index]);
+      translate_image(&img, &so->si[index],
+                      v->uint_image_descriptors & BITFIELD_BIT(index));
 
       if (m->image_to_tex[index] != UAV_INVALID)
          emit_image_tex(ring, m->image_to_tex[index] + m->tex_base, &img, shader);

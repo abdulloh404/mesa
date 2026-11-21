@@ -1700,20 +1700,7 @@ static void
 emit_intrinsic_load_image(struct ir3_context *ctx, nir_intrinsic_instr *intr,
                           struct ir3_instruction **dst)
 {
-   /* If the image can be written, must use LDIB to retrieve data, rather than
-    * through ISAM (which uses the texture cache and won't get previous writes).
-    */
-   if (!(nir_intrinsic_access(intr) & ACCESS_CAN_REORDER)) {
-      ctx->funcs->emit_intrinsic_load_image(ctx, intr, dst);
-      return;
-   }
-
-   /* The sparse set of texture descriptors for non-coherent load_images means we can't do indirection, so
-    * fall back to coherent load.
-    */
-   if (ctx->compiler->gen >= 5 &&
-       !ir3_bindless_resource(intr->src[0]) &&
-       !nir_src_is_const(intr->src[0])) {
+   if (!ir3_image_load_uses_isam(ctx->compiler, intr)) {
       ctx->funcs->emit_intrinsic_load_image(ctx, intr, dst);
       return;
    }

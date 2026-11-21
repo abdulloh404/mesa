@@ -20,6 +20,9 @@ BEGINC;
 bool ir3_nir_apply_trig_workarounds(nir_shader *shader);
 bool ir3_nir_lower_imul(nir_shader *shader);
 bool ir3_nir_lower_dynamic_uav_atomics(nir_shader *shader);
+bool ir3_nir_lower_a4xx_image_format(nir_shader *shader,
+                                     const struct ir3_compiler *compiler,
+                                     uint32_t *uint_image_descriptors);
 bool ir3_nir_lower_io_offsets(nir_shader *shader, struct ir3_compiler *c);
 bool ir3_nir_lower_fb_read_offset(nir_shader *shader);
 bool ir3_nir_lower_load_sample_pos(nir_shader *shader);
@@ -166,6 +169,29 @@ ir3_bindless_resource(nir_src src)
       return NULL;
 
    return intrin;
+}
+
+/* Whether an image load will be emitted as an isam through the image's texture
+ * descriptor, rather than as an ldib through its UAV descriptor.
+ */
+static inline bool
+ir3_image_load_uses_isam(const struct ir3_compiler *compiler,
+                         const nir_intrinsic_instr *intr)
+{
+   /* If the image can be written, must use LDIB to retrieve data, rather than
+    * through ISAM (which uses the texture cache and won't get previous writes).
+    */
+   if (!(nir_intrinsic_access(intr) & ACCESS_CAN_REORDER))
+      return false;
+
+   /* The sparse set of texture descriptors for non-coherent load_images means
+    * we can't do indirection, so fall back to coherent load.
+    */
+   if (compiler->gen >= 5 && !ir3_bindless_resource(intr->src[0]) &&
+       !nir_src_is_const(intr->src[0]))
+      return false;
+
+   return true;
 }
 
 static inline bool

@@ -12,6 +12,11 @@
 #include "ir3_context.h"
 #include "ir3_ldg_stg.h"
 #include "ir3_image.h"
+#include "ir3_nir.h"
+
+#include "nir_builder.h"
+#include "nir_format_convert.h"
+#include "util/format/u_format.h"
 
 /* SSBO data is available at this CB address, addressed like regular consts
  * containing the following data in each vec4:
@@ -345,8 +350,17 @@ emit_intrinsic_load_image(struct ir3_context *ctx, nir_intrinsic_instr *intr,
          break;
       }
    }
-   ldib->dsts[0]->wrmask = MASK(intr->num_components);
-   ldib->cat6.iim_val = ncomp;
+   if (ctx->compiler->gen > 4) {
+      /* a5xx's typed ldib writes don't necessarily respect iim_val's number of
+       * components for what gets written back to registers, see the comment for
+       * lower_a4xx_image_format.
+       */
+      ldib->dsts[0]->wrmask = MASK(4);
+      ldib->cat6.iim_val = 4;
+   } else {
+      ldib->dsts[0]->wrmask = MASK(intr->num_components);
+      ldib->cat6.iim_val = ncomp;
+   }
    ldib->cat6.d = ncoords;
    ldib->cat6.type = ir3_get_type_for_image_intrinsic(intr);
    ldib->cat6.typed = true;
@@ -631,3 +645,339 @@ const struct ir3_context_funcs ir3_a4xx_funcs = {
    .emit_intrinsic_store_global = emit_intrinsic_store_global,
    .emit_intrinsic_atomic_global = emit_intrinsic_atomic_global,
 };
+
+/* On a5xx, typed ldib returns garbage for many formats: the texel's first 4
+ * bytes raw, one per 16-bit half of .x and .y (.x = b0 | b1 << 16, .y = b2 |
+ * b3 << 16).  That includes every 2-component format, and a 32_32 ldib also
+ * fetches 16 bytes, so a load of an image's last texel can fault on the next
+ * page.  Typed loads and stores of the 8, 16 and 32-bit single-channel and
+ * 16_16_16_16 UINT formats are exact, though (see russet's
+ * probe::tests::explore_typed_format_access).  a4xx has no typed loads, and
+ * its untyped ones only handle 32-bit single-channel formats.
+ *
+ * So on a4xx and a5xx, ir3_nir_lower_a4xx_image_format() accesses images of
+ * those formats through the UINT format of their texel size
+ * (ir3_a4xx_image_descriptor_format()), packing and unpacking their texels in
+ * the shader, and records those images in the variant's
+ * uint_image_descriptors for the driver to give their UAV descriptors that
+ * format.  Loads and stores without a format can't be unpacked or packed, so
+ * they're left using the image's own format, which stib handles but ldib
+ * doesn't.  isam loads go through the texture descriptor, which decodes all
+ * of the formats, so they aren't lowered either.
+ */
+
+enum pipe_format
+ir3_a4xx_image_descriptor_format(enum pipe_format format)
+{
+   switch (format) {
+   case PIPE_FORMAT_R8_SNORM:
+   case PIPE_FORMAT_R16_UNORM:
+   case PIPE_FORMAT_R16_SNORM:
+   case PIPE_FORMAT_R8G8_UNORM:
+   case PIPE_FORMAT_R8G8_SNORM:
+   case PIPE_FORMAT_R8G8_UINT:
+   case PIPE_FORMAT_R8G8_SINT:
+   case PIPE_FORMAT_R8G8B8A8_SNORM:
+   case PIPE_FORMAT_R16G16_UNORM:
+   case PIPE_FORMAT_R16G16_SNORM:
+   case PIPE_FORMAT_R16G16_FLOAT:
+   case PIPE_FORMAT_R16G16_UINT:
+   case PIPE_FORMAT_R16G16_SINT:
+   case PIPE_FORMAT_R10G10B10A2_UNORM:
+   case PIPE_FORMAT_R10G10B10A2_UINT:
+   case PIPE_FORMAT_R11G11B10_FLOAT:
+   case PIPE_FORMAT_R16G16B16A16_UNORM:
+   case PIPE_FORMAT_R16G16B16A16_SNORM:
+   case PIPE_FORMAT_R32G32_UINT:
+   case PIPE_FORMAT_R32G32_SINT:
+   case PIPE_FORMAT_R32G32_FLOAT:
+      break;
+   default:
+      /* Accessed with its own format, or not an image format. */
+      return format;
+   }
+
+   switch (util_format_get_blocksize(format)) {
+   case 1:
+      return PIPE_FORMAT_R8_UINT;
+   case 2:
+      return PIPE_FORMAT_R16_UINT;
+   case 4:
+      return PIPE_FORMAT_R32_UINT;
+   case 8:
+      return PIPE_FORMAT_R16G16B16A16_UINT;
+   default:
+      UNREACHABLE("no image descriptor for this texel size");
+   }
+}
+
+/* Clamps the 16-bit float in the low half of h to the non-negative range of
+ * an unsigned 11 or 10-bit float with integer ops, keeping NaNs.
+ * nir_format_pack_11f11f10f()'s fmax(color, 0) gets turned into a 16-bit
+ * fmax of the loaded bits when a texel is copied, which flushes the format's
+ * denormals.
+ */
+static nir_def *
+clamp_half_to_unsigned(nir_builder *b, nir_def *h)
+{
+   nir_def *abs = nir_iand_imm(b, h, 0x7fff);
+   nir_def *negative = nir_i2b(b, nir_iand_imm(b, h, 0x8000));
+   nir_def *nan = nir_ugt_imm(b, abs, 0x7c00);
+   return nir_bcsel(b, negative, nir_bcsel(b, nan, abs, nir_imm_int(b, 0)), h);
+}
+
+static nir_def *
+pack_r11g11b10_float(nir_builder *b, nir_def *rgb)
+{
+   nir_def *r =
+      nir_pack_half_2x16_split(b, nir_channel(b, rgb, 0), nir_imm_float(b, 0));
+   nir_def *g =
+      nir_pack_half_2x16_split(b, nir_channel(b, rgb, 1), nir_imm_float(b, 0));
+   nir_def *bl =
+      nir_pack_half_2x16_split(b, nir_channel(b, rgb, 2), nir_imm_float(b, 0));
+   r = clamp_half_to_unsigned(b, r);
+   g = clamp_half_to_unsigned(b, g);
+   bl = clamp_half_to_unsigned(b, bl);
+
+   /* The 11 and 10-bit floats are 16-bit floats without the sign bit and the
+    * bottom mantissa bits.
+    */
+   nir_def *packed = nir_ushr_imm(b, r, 4);
+   packed = nir_ior(b, packed, nir_ishl_imm(b, nir_ushr_imm(b, g, 4), 11));
+   packed = nir_ior(b, packed, nir_ishl_imm(b, nir_ushr_imm(b, bl, 5), 22));
+   return packed;
+}
+
+/* Packs the dwords of a texel into the components of its descriptor's format,
+ * for stib.
+ */
+static nir_def *
+pack_descriptor_texel(nir_builder *b, nir_def *dwords,
+                      enum pipe_format descriptor)
+{
+   switch (descriptor) {
+   case PIPE_FORMAT_R8_UINT:
+   case PIPE_FORMAT_R16_UINT:
+   case PIPE_FORMAT_R32_UINT:
+      return nir_pad_vector_imm_int(b, nir_channel(b, dwords, 0), 0, 4);
+   case PIPE_FORMAT_R16G16B16A16_UINT: {
+      nir_def *lo = nir_channel(b, dwords, 0);
+      nir_def *hi = nir_channel(b, dwords, 1);
+      return nir_vec4(b, nir_iand_imm(b, lo, 0xffff), nir_ushr_imm(b, lo, 16),
+                      nir_iand_imm(b, hi, 0xffff), nir_ushr_imm(b, hi, 16));
+   }
+   default:
+      UNREACHABLE("not an image descriptor format");
+   }
+}
+
+/* Packs the components loaded from a compatible descriptor format back into the
+ * dwords of the texel.
+ */
+static nir_def *
+unpack_descriptor_texel(nir_builder *b, nir_def *loaded,
+                        enum pipe_format descriptor)
+{
+   switch (descriptor) {
+   case PIPE_FORMAT_R8_UINT:
+   case PIPE_FORMAT_R16_UINT:
+   case PIPE_FORMAT_R32_UINT:
+      return nir_channel(b, loaded, 0);
+   case PIPE_FORMAT_R16G16B16A16_UINT:
+      return nir_vec2(b,
+                      nir_ior(b, nir_channel(b, loaded, 0),
+                              nir_ishl_imm(b, nir_channel(b, loaded, 1), 16)),
+                      nir_ior(b, nir_channel(b, loaded, 2),
+                              nir_ishl_imm(b, nir_channel(b, loaded, 3), 16)));
+   default:
+      UNREACHABLE("not an image descriptor format");
+   }
+}
+
+/**
+ * Lowers image loads of extended formats for a4xx/a5xx (tested on a5xx).
+ *
+ * The typed ldib only does format decode in a few cases, and returns raw bytes
+ * in half-words for others.  When format decode is present (mostly 1 and
+ * 4-component formats), it always writes 4 channels back to registers and fills
+ * missing channels with type-appropriate (x, 0, 0, 1) channels.  When not
+ * decoding (e.g. 2-component formats like TFMT5_32_32_UINT) it loads 4 bytes
+ * and places the bytes in half regs, and won't write beyond the declared number
+ * of components.  Some example acceses on a530:
+ *
+ *     TFMT5_8_UINT: load of bytes f1
+ *       ldib.1 -> 000000f1 00000000 00000000 00000001
+ *       ldib.4 -> 000000f1 00000000 00000000 00000001 (same)
+ *     TFMT5_8_8_UINT: load of bytes f2f3
+ *       ldib.2 -> 00f300f2 00f500f4 - -
+ *       ldib.4 -> 00f300f2 00f500f4 00000000 00000000 (DIFFERS)
+ *     TFMT5_8_8_8_8_UINT: load of bytes f4f5f6f7
+ *       ldib.4 -> 000000f4 000000f5 000000f6 000000f7
+ *       ldib.4 -> 000000f4 000000f5 000000f6 000000f7 (same)
+ *     TFMT5_32_UINT: load of bytes 04050607
+ *       ldib.1 -> 07060504 00000000 00000000 00000001
+ *       ldib.4 -> 07060504 00000000 00000000 00000001 (same)
+ *     TFMT5_32_32_UINT: load of bytes f8f9fafbfcfdfeff
+ *       ldib.2 -> 00f900f8 00fb00fa - -
+ *       ldib.4 -> 00f900f8 00fb00fa 00000000 00000000 (DIFFERS)
+ *     TFMT5_32_32_32_32_UINT: load of bytes 101112131415161718191a1b1c1d1e1f
+ *       ldib.4 -> 13121110 17161514 1b1a1918 1f1e1d1c
+ *       ldib.4 -> 13121110 17161514 1b1a1918 1f1e1d1c (same)
+ *     TFMT5_8_UNORM: load of bytes 01
+ *       ldib.1 -> 3b808081(0.003921569) 00000000(0) 00000000(0) 3f800000(1)
+ *       ldib.4 -> 3b808081(0.003921569) 00000000(0) 00000000(0) 3f800000(1) (same)
+ *     TFMT5_16_UNORM: load of bytes f2f3
+ *       ldib.1 -> 00f300f2 - - -
+ *       ldib.4 -> 00f300f2 00f500f4 00000000 00000000 (DIFFERS)
+ *     TFMT5_16_16_16_16_UNORM: load of bytes 08090a0b0c0d0e0f
+ *       ldib.4 -> 00090008 000b000a 00000000 00000000
+ *       ldib.4 -> 00090008 000b000a 00000000 00000000 (same)
+ *     all-zeros descriptor: ldib.u32.1 -> 00000000 - - -
+ *     all-zeros descriptor: ldib.u32.2 -> 00000000 00000000 - -
+ *     all-zeros descriptor: ldib.u32.3 -> 00000000 00000000 00000000 -
+ *     all-zeros descriptor: ldib.u32.4 -> 00000000 00000000 00000000 00000000
+ */
+struct lower_a4xx_image_format_state {
+   const struct ir3_compiler *compiler;
+   uint32_t *uint_image_descriptors;
+};
+
+/* Records that the image accessed by intrin (before its format is lowered)
+ * needs the UINT descriptor format.
+ */
+static void
+mark_uint_image_descriptor(nir_builder *b, nir_intrinsic_instr *intrin,
+                           struct lower_a4xx_image_format_state *state)
+{
+   if (nir_src_is_const(intrin->src[0])) {
+      unsigned index = nir_src_as_uint(intrin->src[0]);
+      assert(index < IR3_MAX_SHADER_IMAGES);
+      *state->uint_image_descriptors |= BITFIELD_BIT(index);
+      return;
+   }
+
+   /* With a dynamic index, it may access any element of the image array it
+    * came from.  gl_nir_lower_images() turned the deref into an index from the
+    * variable's driver_location, and the format is declared for the whole
+    * variable, so mark every image variable of the access's format.  Images
+    * of other formats (in particular formatless writeonly images, whose stores
+    * stib converts with the image's own format) keep their own format.
+    */
+   enum pipe_format format = nir_intrinsic_format(intrin);
+   ASSERTED bool found = false;
+   nir_foreach_variable_with_modes (var, b->shader,
+                                    nir_var_uniform | nir_var_image) {
+      if (var->data.bindless ||
+          !glsl_type_is_image(glsl_without_array(var->type)) ||
+          var->data.image.format != format)
+         continue;
+
+      /* 0 for a non-array. */
+      unsigned size = MAX2(glsl_get_aoa_size(var->type), 1);
+      assert(var->data.driver_location + size <= IR3_MAX_SHADER_IMAGES);
+      *state->uint_image_descriptors |=
+         BITFIELD_RANGE(var->data.driver_location, size);
+      found = true;
+   }
+   assert(found);
+}
+
+static bool
+lower_a4xx_image_format(nir_builder *b, nir_intrinsic_instr *intrin, void *data)
+{
+   struct lower_a4xx_image_format_state *state = data;
+
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_image_load:
+   case nir_intrinsic_image_store:
+   case nir_intrinsic_image_sparse_load:
+   case nir_intrinsic_image_atomic:
+   case nir_intrinsic_image_atomic_swap:
+      break;
+   default:
+      /* Image size and samples queries are the same for the descriptor, which
+       * has the same texel size and dimensions, and a5xx has no bindless
+       * images.
+       */
+      return false;
+   }
+
+   enum pipe_format format = nir_intrinsic_format(intrin);
+   enum pipe_format descriptor = ir3_a4xx_image_descriptor_format(format);
+   if (descriptor == format)
+      return false;
+
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_image_load: {
+      /* isam goes through the texture descriptor, which keeps the image's
+       * format, and the texture unit can decode all of them.
+       */
+      if (ir3_image_load_uses_isam(state->compiler, intrin))
+         return false;
+
+      mark_uint_image_descriptor(b, intrin, state);
+
+      /* Keep the load from turning into an isam later (if its image index gets
+       * constant folded), which would decode it through the texture descriptor
+       * instead of returning the descriptor format's texels.
+       */
+      nir_intrinsic_set_access(intrin, nir_intrinsic_access(intrin) &
+                                          ~ACCESS_CAN_REORDER);
+
+      /* GL and SPIR-V images have 32-bit texels until
+       * nir_opt_16bit_tex_image, which runs later.
+       */
+      assert(intrin->def.bit_size == 32);
+      nir_intrinsic_set_format(intrin, descriptor);
+      nir_intrinsic_set_dest_type(intrin, nir_type_uint32);
+
+      b->cursor = nir_after_instr(&intrin->instr);
+      nir_def *dwords = unpack_descriptor_texel(b, &intrin->def, descriptor);
+      nir_def *rgba = nir_format_unpack_rgba(b, dwords, format);
+      nir_def_rewrite_uses_after(
+         &intrin->def, nir_trim_vector(b, rgba, intrin->def.num_components));
+      return true;
+   }
+
+   case nir_intrinsic_image_store: {
+      mark_uint_image_descriptor(b, intrin, state);
+
+      nir_def *value = intrin->src[3].ssa;
+      assert(value->bit_size == 32);
+      b->cursor = nir_before_instr(&intrin->instr);
+      nir_def *dwords =
+         format == PIPE_FORMAT_R11G11B10_FLOAT
+            ? pack_r11g11b10_float(b, value)
+            : nir_format_pack_rgba(b, format, nir_pad_vector(b, value, 4));
+      nir_src_rewrite(&intrin->src[3],
+                      pack_descriptor_texel(b, dwords, descriptor));
+      intrin->num_components = 4;
+      nir_intrinsic_set_format(intrin, descriptor);
+      nir_intrinsic_set_src_type(intrin, nir_type_uint32);
+      return true;
+   }
+
+   case nir_intrinsic_image_sparse_load:
+   case nir_intrinsic_image_atomic:
+   case nir_intrinsic_image_atomic_swap:
+      /* No sparse residency, and atomics are only on R32 formats. */
+      UNREACHABLE("unsupported access to a lowered image descriptor format");
+
+   default:
+      UNREACHABLE("filtered out above");
+   }
+}
+
+bool
+ir3_nir_lower_a4xx_image_format(nir_shader *shader,
+                                const struct ir3_compiler *compiler,
+                                uint32_t *uint_image_descriptors)
+{
+   struct lower_a4xx_image_format_state state = {
+      .compiler = compiler,
+      .uint_image_descriptors = uint_image_descriptors,
+   };
+
+   return nir_shader_intrinsics_pass(shader, lower_a4xx_image_format,
+                                     nir_metadata_control_flow, &state);
+}

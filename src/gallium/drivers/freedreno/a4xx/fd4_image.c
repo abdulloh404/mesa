@@ -12,6 +12,7 @@
 #include "fd4_image.h"
 #include "fd4_format.h"
 #include "fd4_texture.h"
+#include "ir3/ir3_compiler.h"
 
 static enum a4xx_state_block texsb[] = {
    [MESA_SHADER_COMPUTE] = SB4_CS_TEX,
@@ -42,7 +43,8 @@ struct fd4_image {
    uint32_t texconst4;
 };
 
-static void translate_image(struct fd4_image *img, struct pipe_image_view *pimg)
+static void translate_image(struct fd4_image *img, struct pipe_image_view *pimg,
+                            bool uint_descriptor)
 {
    enum pipe_format format = pimg->format;
    struct pipe_resource *prsc = pimg->resource;
@@ -54,7 +56,12 @@ static void translate_image(struct fd4_image *img, struct pipe_image_view *pimg)
    }
 
    img->pfmt      = format;
-   img->fmt       = fd4_pipe2color(format);
+   /* ir3 accesses images of some formats through a UINT format of the same
+    * texel size with ldib/stib, when the shader says so.  isam loads go
+    * through the texture descriptor, which keeps the image's format.
+    */
+   img->fmt       = fd4_pipe2color(
+      uint_descriptor ? ir3_a4xx_image_descriptor_format(format) : format);
    img->texfmt    = fd4_pipe2tex(format);
    img->type      = fd4_tex_type(prsc->target);
    img->srgb      = util_format_is_srgb(format);
@@ -262,7 +269,8 @@ fd4_emit_images(struct fd_context *ctx, struct fd_ringbuffer *ring,
    for (unsigned index = 0; index < num_images; index++) {
       struct fd4_image img;
 
-      translate_image(&img, &so->si[index]);
+      translate_image(&img, &so->si[index],
+                      v->uint_image_descriptors & BITFIELD_BIT(index));
 
       if (m->image_to_tex[index] != UAV_INVALID)
          emit_image_tex(ring, m->image_to_tex[index] + m->tex_base, &img, shader);

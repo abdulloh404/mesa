@@ -1169,6 +1169,16 @@ ir3_nir_post_finalize(struct ir3_shader *shader)
    if (compiler->gen == 5)
       OPT(s, ir3_nir_lower_dynamic_uav_atomics);
 
+   /* Images of formats that a4xx/a5xx can't load are accessed through the
+    * UINT format of their texel size, which the driver puts in the UAV
+    * descriptors of the images in uint_image_descriptors instead (see
+    * ir3_a4xx_image_descriptor_format()).
+    */
+   if (compiler->gen == 4 || compiler->gen == 5) {
+      OPT(s, ir3_nir_lower_a4xx_image_format, compiler,
+          &shader->uint_image_descriptors);
+   }
+
    /* The resinfo opcode returns the size in dwords on a4xx and a5xx, which is
     * what the SSBO descriptor's size is (and what loads and stores are
     * bounds-checked against).
