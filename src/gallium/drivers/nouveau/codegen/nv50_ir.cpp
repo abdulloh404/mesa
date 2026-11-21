@@ -227,6 +227,7 @@ LValue::LValue(Function *fn, DataFile file)
    compound = 0;
    ssa = 0;
    noSpill = 0;
+   noSpillHint = 0;
 
    fn->add(this, this->id);
 }
@@ -243,6 +244,7 @@ LValue::LValue(Function *fn, LValue *lval)
    compound = 0;
    ssa = 0;
    noSpill = 0;
+   noSpillHint = 0;
 
    fn->add(this, this->id);
 }
