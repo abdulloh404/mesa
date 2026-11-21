@@ -34,6 +34,14 @@
 #include "vk_debug_utils.h"
 #include "vk_physical_device.h"
 
+#ifdef HAVE_VULKAN_DX
+#include "util/u_dl.h"
+#include "vk_dxcore.h"
+#ifdef _WIN32
+#include "vk_dxgi.h"
+#endif
+#endif
+
 #if !VK_LITE_RUNTIME_INSTANCE
 #include "compiler/glsl_types.h"
 #endif
@@ -228,6 +236,12 @@ destroy_physical_devices(struct vk_instance *instance)
       list_del(&pdevice->link);
       instance->physical_devices.destroy(pdevice);
    }
+#ifdef HAVE_VULKAN_DX
+   if (instance->physical_devices.dxcore) {
+      util_dl_close(instance->physical_devices.dxcore);
+      instance->physical_devices.dxcore = NULL;
+   }
+#endif
 }
 
 void
@@ -441,6 +455,79 @@ enumerate_drm_physical_devices_locked(struct vk_instance *instance)
    return result;
 }
 
+#ifdef HAVE_VULKAN_DX
+struct dx_enumeration {
+   struct vk_instance *instance;
+   bool any_added;
+};
+
+static VkResult
+try_add_dx_physical_device(const struct vk_dx_adapter_info *info,
+                           void *adapter, void *user_data)
+{
+   struct dx_enumeration *enumeration = user_data;
+   struct vk_instance *instance = enumeration->instance;
+   struct vk_physical_device *pdevice;
+   VkResult result;
+
+   result = instance->physical_devices.try_create_for_dx(instance,
+                                                        info,
+                                                        adapter,
+                                                        &pdevice);
+
+   /* Incompatible adapter (e.g. another vendor's GPU), skip. */
+   if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
+      return VK_SUCCESS;
+
+   /* Error creating the physical device, report the error. */
+   if (result != VK_SUCCESS)
+      return result;
+
+   list_addtail(&pdevice->link, &instance->physical_devices.list);
+   enumeration->any_added = true;
+   return VK_SUCCESS;
+}
+
+static VkResult
+enumerate_dx_physical_devices_locked(struct vk_instance *instance)
+{
+   struct dx_enumeration enumeration = { .instance = instance };
+   struct list_head *previous_tail = instance->physical_devices.list.prev;
+   VkResult result = vk_dxcore_adapter_foreach(try_add_dx_physical_device,
+                                               &enumeration,
+                                               &instance->physical_devices.dxcore);
+   if (result != VK_SUCCESS) {
+      while (instance->physical_devices.list.prev != previous_tail) {
+         struct vk_physical_device *pdevice =
+            list_last_entry(&instance->physical_devices.list,
+                            struct vk_physical_device, link);
+         list_del(&pdevice->link);
+         instance->physical_devices.destroy(pdevice);
+      }
+      if (instance->physical_devices.dxcore) {
+         util_dl_close(instance->physical_devices.dxcore);
+         instance->physical_devices.dxcore = NULL;
+      }
+#ifdef _WIN32
+      if (result == VK_ERROR_INCOMPATIBLE_DRIVER ||
+          result == VK_ERROR_INITIALIZATION_FAILED)
+         result = vk_dxgi_adapter_foreach(try_add_dx_physical_device, &enumeration);
+#endif
+   } else if (!enumeration.any_added && instance->physical_devices.dxcore) {
+      util_dl_close(instance->physical_devices.dxcore);
+      instance->physical_devices.dxcore = NULL;
+   }
+
+   return result == VK_ERROR_INCOMPATIBLE_DRIVER ? VK_SUCCESS : result;
+}
+#else
+static VkResult
+enumerate_dx_physical_devices_locked(struct vk_instance *instance)
+{
+   return VK_SUCCESS;
+}
+#endif
+
 static VkResult
 enumerate_physical_devices_locked(struct vk_instance *instance)
 {
@@ -454,6 +541,14 @@ enumerate_physical_devices_locked(struct vk_instance *instance)
 
    if (instance->physical_devices.try_create_for_drm) {
       result = enumerate_drm_physical_devices_locked(instance);
+      if (result != VK_SUCCESS) {
+         destroy_physical_devices(instance);
+         return result;
+      }
+   }
+
+   if (instance->physical_devices.try_create_for_dx) {
+      result = enumerate_dx_physical_devices_locked(instance);
       if (result != VK_SUCCESS) {
          destroy_physical_devices(instance);
          return result;
