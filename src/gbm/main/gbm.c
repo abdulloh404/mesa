@@ -45,6 +45,9 @@
 #include "gbmint.h"
 #include "backend.h"
 
+static uint32_t
+format_canonicalize(uint32_t gbm_format);
+
 /** Returns the file description for the gbm device
  *
  * \return The fd that the struct gbm_device was created with
@@ -222,6 +225,7 @@ gbm_bo_get_format(struct gbm_bo *bo)
 GBM_EXPORT uint32_t
 gbm_format_get_bpp(uint32_t format)
 {
+   format = format_canonicalize(format);
    switch (format) {
       default:
          return 0;
