@@ -56,6 +56,7 @@ vulkan_lite_runtime_deps = [
   idep_nir_headers,
   idep_vulkan_util,
 ]
+vulkan_dx_runtime_deps = []
 
 if dep_libdrm.found()
   vulkan_lite_runtime_files += files('vk_drm_syncobj.c')
@@ -65,6 +66,14 @@ endif
 if with_platform_android
   vulkan_lite_runtime_files += files('vk_android.c')
   vulkan_lite_runtime_deps += [dep_android, idep_u_gralloc]
+endif
+
+if with_vulkan_dx
+  if host_machine.system() == 'windows'
+    vulkan_lite_runtime_files += files('vk_dxgi.cpp')
+  endif
+  vulkan_lite_runtime_files += files('vk_dxcore.cpp')
+  vulkan_dx_runtime_deps += dep_dxheaders
 endif
 
 vk_common_entrypoints = custom_target(
@@ -205,8 +214,9 @@ libvulkan_lite_runtime = static_library(
   'vulkan_lite_runtime',
   vulkan_lite_runtime_files,
   include_directories : [inc_include, inc_src],
-  dependencies : vulkan_lite_runtime_deps,
+  dependencies : [vulkan_lite_runtime_deps, vulkan_dx_runtime_deps],
   c_args : [c_msvc_compat_args, soong_compat_c_args, '-DMESA_VK_LOG=@0@'.format(get_option('debug').to_int())],
+  cpp_args : [cpp_msvc_compat_args, soong_compat_cpp_args],
   gnu_symbol_visibility : 'hidden',
   build_by_default : false,
 )
