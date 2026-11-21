@@ -33,6 +33,7 @@
 #include "etnaviv_resource.h"
 #include "etnaviv_shader.h"
 #include "etnaviv_tiling.h"
+#include "etnaviv_timestamp.h"
 #include "etnaviv_yuv.h"
 #include "pipe/p_context.h"
 #include "pipe/p_defines.h"
@@ -291,6 +292,10 @@ struct etna_context {
 
    unsigned sampler_companion[MESA_SHADER_STAGES][PIPE_MAX_SAMPLERS / 2];
    uint16_t tex_is_128bit[MESA_SHADER_STAGES];
+
+   struct etna_timestamp_ref *timestamp_ref;
+   struct list_head timestamp_pending;
+   struct u_suballocator timestamp_sample_alloc;
 };
 
 static inline struct etna_context *

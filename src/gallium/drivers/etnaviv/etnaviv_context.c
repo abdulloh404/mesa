@@ -127,6 +127,10 @@ etna_context_destroy(struct pipe_context *pctx)
    if (pctx->stream_uploader)
       u_upload_destroy(pctx->stream_uploader);
 
+   etna_timestamp_ref_reference(&ctx->timestamp_ref, NULL);
+   etna_timestamp_pending_release(ctx);
+   u_suballocator_destroy(&ctx->timestamp_sample_alloc);
+
    if (ctx->stream)
       etna_cmd_stream_del(ctx->stream);
 
@@ -749,9 +753,14 @@ etna_flush(struct pipe_context *pctx, struct pipe_fence_handle **fence,
       _mesa_set_clear(ctx->updated_resources, NULL);
    }
 
+   struct etna_timestamp_ref *timestamp_ref = etna_timestamp_flush_begin(ctx);
+
    etna_cmd_stream_flush(ctx->stream, ctx->in_fence_fd,
-                          (flags & PIPE_FLUSH_FENCE_FD) ? &out_fence_fd : NULL,
+                          ((flags & PIPE_FLUSH_FENCE_FD) || timestamp_ref) ?
+                          &out_fence_fd : NULL,
                           ctx->is_noop);
+
+   etna_timestamp_flush_end(ctx, timestamp_ref, &out_fence_fd, flags & PIPE_FLUSH_FENCE_FD);
 
    if (ctx->in_fence_fd >= 0) {
       close(ctx->in_fence_fd);
@@ -824,6 +833,7 @@ etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
    pctx = &ctx->base;
    pctx->priv = ctx;
    pctx->screen = pscreen;
+   list_inithead(&ctx->timestamp_pending);
    pctx->stream_uploader = u_upload_create_default(pctx);
    if (!pctx->stream_uploader)
       goto fail;
@@ -832,6 +842,7 @@ etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
    screen = etna_screen(pscreen);
    pipe = (compute_only && screen->pipe_nn) ? screen->pipe_nn : screen->pipe;
    ctx->stream = etna_cmd_stream_new(pipe, 0x2000,
+                                     ETNA_TIMESTAMP_SAMPLE_SIZE,
                                      &etna_context_force_flush, pctx);
    if (ctx->stream == NULL)
       goto fail;
@@ -896,6 +907,8 @@ etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 
    slab_create_child(&ctx->transfer_pool, &screen->transfer_pool);
    list_inithead(&ctx->active_acc_queries);
+   u_suballocator_init(&ctx->timestamp_sample_alloc, pctx, 4096,
+                       PIPE_BIND_QUERY_BUFFER, PIPE_USAGE_STAGING, 0, false);
 
    if (VIV_FEATURE(ctx->screen, ETNA_FEATURE_HWTFB)) {
       ctx->streamout.context_buffer =

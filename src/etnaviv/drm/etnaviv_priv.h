@@ -140,6 +140,7 @@ struct etna_cmd_stream_priv {
 
 	uint32_t last_timestamp;
 	uint32_t offset_end_of_context_init;
+	uint32_t end_reserve_size;
 
 	/* submit ioctl related tables: */
 	struct {

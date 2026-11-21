@@ -124,6 +124,7 @@ etna_query_feature_db(struct etna_core_info *info)
    ETNA_FEATURE(TX_BORDER_CLAMP_FIX, TX_BORDER_CLAMP_FIX);
    ETNA_FEATURE(PE_ADVANCE_BLEND_PART0, PE_ADVANCE_BLEND_PART0);
    ETNA_FEATURE(MSAA_FLOAT_64BIT, MSAA_FLOAT_64BIT);
+   ETNA_FEATURE(REG_Probe, PROBE);
 
    /* Limits: */
    if (etna_core_has_feature(info, ETNA_FEATURE_CORE_GPU)) {

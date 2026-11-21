@@ -55,6 +55,7 @@
 
 #define ETNA_DRM_VERSION_FENCE_FD      ETNA_DRM_VERSION(1, 1)
 #define ETNA_DRM_VERSION_PERFMON       ETNA_DRM_VERSION(1, 2)
+#define ETNA_DRM_VERSION_CLOCK_HISTORY ETNA_DRM_VERSION(1, 5)
 
 static const struct debug_named_value etna_debug_options[] = {
    {"dbg_msgs",       ETNA_DBG_MSGS, "Print debug messages"},
@@ -128,6 +129,8 @@ etna_screen_destroy(struct pipe_screen *pscreen)
 
    if (screen->dev)
       etna_device_del(screen->dev);
+
+   simple_mtx_destroy(&screen->clock_lock);
 
    FREE(screen);
 }
@@ -346,6 +349,11 @@ etna_init_screen_caps(struct etna_screen *screen)
    caps->occlusion_query =
    caps->conditional_render =
    caps->conditional_render_inverted = VIV_FEATURE(screen, ETNA_FEATURE_HALTI0);
+   caps->timer_resolution = 1;
+   caps->query_timestamp =
+   caps->query_time_elapsed =
+      VIV_FEATURE(screen, ETNA_FEATURE_PROBE) &&
+      screen->drm_version >= ETNA_DRM_VERSION_CLOCK_HISTORY;
 
    /* Preferences */
    caps->texture_transfer_modes = 0;
@@ -1021,6 +1029,8 @@ etna_screen_create(struct etna_device *dev, struct etna_gpu *gpu,
    if (!screen)
       return NULL;
 
+   simple_mtx_init(&screen->clock_lock, mtx_plain);
+
    if (!gpu)
       gpu = npu;
 
@@ -1075,6 +1085,7 @@ etna_screen_create(struct etna_device *dev, struct etna_gpu *gpu,
    pscreen->destroy = etna_screen_destroy;
    pscreen->get_screen_fd = etna_screen_get_fd;
    pscreen->get_disk_shader_cache = etna_get_disk_shader_cache;
+   pscreen->get_timestamp = u_default_get_timestamp;
 
    pscreen->get_name = etna_screen_get_name;
    pscreen->get_vendor = etna_screen_get_vendor;
