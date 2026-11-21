@@ -6292,6 +6292,10 @@ nir_opt_varyings_bulk(nir_shader **shaders, uint32_t num_shaders, bool spirv,
       NIR_PASS(_, nir, nir_lower_io_to_scalar, nir_varying_var_mask(nir),
                NULL, NULL);
 
+      /* Let DCE drop unused inputs from vectors rebuilt by IO scalarization. */
+      if (nir->info.stage == MESA_SHADER_FRAGMENT)
+         NIR_PASS(_, nir, nir_opt_shrink_vectors, false);
+
       /* nir_opt_varyings requires shaders to be optimized. */
       optimize(nir, optimize_data);
    }
