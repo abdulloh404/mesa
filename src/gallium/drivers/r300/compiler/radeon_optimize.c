@@ -1303,71 +1303,6 @@ merge_channels(struct radeon_compiler *c, struct rc_instruction *inst)
 }
 
 /**
- * Searches for duplicate ARLs/ARRs
- *
- * Only a very trivial case is now optimized where if a second one is detected which reads from
- * the same register as the first one and source is the same, just remove the second one.
- */
-static void
-merge_A0_loads(struct radeon_compiler *c, struct rc_instruction *inst, bool is_ARL)
-{
-   unsigned int A0_src_reg = inst->U.I.SrcReg[0].Index;
-   unsigned int A0_src_file = inst->U.I.SrcReg[0].File;
-   unsigned int A0_src_swizzle = inst->U.I.SrcReg[0].Swizzle;
-   int cf_depth = 0;
-
-   struct rc_instruction *cur = inst;
-   while (cur != &c->Program.Instructions) {
-      cur = cur->Next;
-      const struct rc_opcode_info *opcode = rc_get_opcode_info(cur->U.I.Opcode);
-
-      /* Keep it simple for now and stop when encountering any
-       * control flow besides simple ifs.
-       */
-      if (opcode->IsFlowControl) {
-         switch (cur->U.I.Opcode) {
-         case RC_OPCODE_IF: {
-            cf_depth++;
-            break;
-         }
-         case RC_OPCODE_ELSE: {
-            if (cf_depth < 1)
-               return;
-            break;
-         }
-         case RC_OPCODE_ENDIF: {
-            cf_depth--;
-            break;
-         }
-         default:
-            return;
-         }
-      }
-
-      /* Stop when the original source is overwritten */
-      if (A0_src_reg == cur->U.I.DstReg.Index && A0_src_file == cur->U.I.DstReg.File &&
-          cur->U.I.DstReg.WriteMask | rc_swizzle_to_writemask(A0_src_swizzle))
-         return;
-
-      /* Wrong A0 load type. */
-      if ((is_ARL && cur->U.I.Opcode == RC_OPCODE_ARR) ||
-          (!is_ARL && cur->U.I.Opcode == RC_OPCODE_ARL))
-         return;
-
-      if (cur->U.I.Opcode == RC_OPCODE_ARL || cur->U.I.Opcode == RC_OPCODE_ARR) {
-         if (A0_src_reg == cur->U.I.SrcReg[0].Index && A0_src_file == cur->U.I.SrcReg[0].File &&
-             A0_src_swizzle == cur->U.I.SrcReg[0].Swizzle) {
-            struct rc_instruction *next = cur->Next;
-            rc_remove_instruction(cur);
-            cur = next;
-         } else {
-            return;
-         }
-      }
-   }
-}
-
-/**
  * Search for instructions where we could copy propagate the constant swizzle
  * to the reader, for example the following sequence
  *
@@ -1471,22 +1406,57 @@ transform_vertex_ROUND(struct radeon_compiler *c, struct rc_instruction *inst)
 
 /**
  * Apply various optimizations specific to the A0 address register loads.
+ *
+ * Remove duplicate ARLs and ARRs when the first load dominates the
+ * second and neither A0 nor the source has changed in between.
  */
 static void
 optimize_A0_loads(struct radeon_compiler *c)
 {
-   struct rc_instruction *inst = c->Program.Instructions.Next;
+   struct rc_instruction *load = NULL;
+   unsigned if_depth = 0;
 
-   while (inst != &c->Program.Instructions) {
-      struct rc_instruction *cur = inst;
-      inst = inst->Next;
-      if (cur->U.I.Opcode == RC_OPCODE_ARL) {
-         merge_A0_loads(c, cur, true);
-      } else if (cur->U.I.Opcode == RC_OPCODE_ARR) {
-         merge_A0_loads(c, cur, false);
-      } else if (cur->U.I.Opcode == RC_OPCODE_ROUND) {
-         transform_vertex_ROUND(c, cur);
+   rc_foreach_inst_safe (inst, &c->Program) {
+      struct rc_sub_instruction *alu = &inst->U.I;
+
+      if (alu->Opcode == RC_OPCODE_ROUND)
+         transform_vertex_ROUND(c, inst);
+
+      /* A load before an IF is available in both branches. A load inside
+       * one branch can't be reused in the other branch or after the ENDIF.
+       */
+      if (load && rc_get_opcode_info(alu->Opcode)->IsFlowControl) {
+         if (alu->Opcode == RC_OPCODE_IF)
+            if_depth++;
+         else if (if_depth && alu->Opcode == RC_OPCODE_ENDIF)
+            if_depth--;
+         else if (!if_depth || alu->Opcode != RC_OPCODE_ELSE)
+            load = NULL;
+         continue;
       }
+
+      if (load) {
+         struct rc_src_register src = load->U.I.SrcReg[0];
+         if (src.File == alu->DstReg.File && src.Index == alu->DstReg.Index &&
+             (alu->DstReg.WriteMask & rc_swizzle_to_writemask(src.Swizzle)))
+            load = NULL;
+      }
+
+      if (alu->Opcode != RC_OPCODE_ARL && alu->Opcode != RC_OPCODE_ARR)
+         continue;
+
+      /* A relative source can change as a result of the load itself. */
+      struct rc_src_register src = alu->SrcReg[0];
+      if (load && load->U.I.Opcode == alu->Opcode && !src.RelAddr) {
+         struct rc_src_register prev = load->U.I.SrcReg[0];
+         if (src.File == prev.File && src.Index == prev.Index && src.Swizzle == prev.Swizzle &&
+             src.Negate == prev.Negate && src.Abs == prev.Abs) {
+            rc_remove_instruction(inst);
+            continue;
+         }
+      }
+      load = src.RelAddr ? NULL : inst;
+      if_depth = 0;
    }
 }
 
