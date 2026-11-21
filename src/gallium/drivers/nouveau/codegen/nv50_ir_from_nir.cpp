@@ -2774,6 +2774,20 @@ Converter::visit(nir_alu_instr *insn)
       mkOp1(OP_SPLIT, dType, newDefs[0], getSrc(&insn->src[0]))->setDef(1, newDefs[1]);
       break;
    }
+   case nir_op_unpack_32_2x16_split_x: {
+      DEFAULT_CHECKS;
+      LValues &newDefs = convert(&insn->def);
+      mkCvt(OP_CVT, TYPE_U16, newDefs[0], TYPE_U32, getSrc(&insn->src[0]));
+      break;
+   }
+   case nir_op_unpack_32_2x16_split_y: {
+      DEFAULT_CHECKS;
+      LValues &newDefs = convert(&insn->def);
+      Value *tmp = getSSA();
+      mkOp2(OP_SHR, TYPE_U32, tmp, getSrc(&insn->src[0]), loadImm(NULL, 16));
+      mkCvt(OP_CVT, TYPE_U16, newDefs[0], TYPE_U32, tmp);
+      break;
+   }
    case nir_op_unpack_64_2x32_split_x: {
       LValues &newDefs = convert(&insn->def);
       mkOp1(OP_SPLIT, dType, newDefs[0], getSrc(&insn->src[0]))->setDef(1, getSSA());
