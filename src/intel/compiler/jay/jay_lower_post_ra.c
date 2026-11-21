@@ -109,6 +109,29 @@ lower(jay_builder *b, jay_inst *I)
       return false;
    }
 
+   case JAY_OPCODE_SEND:
+      if (jay_debug & JAY_DBG_STRICT) {
+         /* SEND data sources and destinations refer to whole GRF registers.
+          * In cases where there's no conflict within the GRF, hardware
+          * accepts relaxation in SBID dependencies, but the simulator is
+          * more strict.  So in those cases, align the UGPRs to whole GRFs
+          * so scoreboard logic account for those.
+          */
+         jay_def *defs[] = { &I->dst, &I->src[2], &I->src[3] };
+         for (unsigned i = 0; i < ARRAY_SIZE(defs); ++i) {
+            jay_def *def = defs[i];
+            if (def->file == UGPR) {
+               assert(def->size == JAY_SIZE_32);
+               unsigned count = align(jay_num_values(*def),
+                                      jay_ugpr_per_grf(b->shader));
+               if (count != jay_num_values(*def)) {
+                  *def = jay_bare_regs(def->file, 32, def->reg, count);
+               }
+            }
+         }
+      }
+      return false;
+
    case JAY_OPCODE_LOOP_ONCE:
       jay_BREAK(b);
       jay_WHILE(b);
