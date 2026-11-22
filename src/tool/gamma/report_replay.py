@@ -14,7 +14,7 @@ COLOR_RESET = '\033[0m'
 
 def uncertain_number_to_str(x, u):
    if u == 0:
-      return str(x)
+      return f'{x:.1f}'
 
    digits = max(1 - math.floor(math.log10(u)), 0)
    uncertainty_digits = math.floor(u * 10**digits)
@@ -346,7 +346,7 @@ for accel_struct in before.keys():
       results.next_row().vline().add('File name').vline().add('AS Index').vline()
       for stat in before[accel_struct].keys():
          results.add(stat)
-      results.hline()
+      results.vline().hline()
 
    affected = False
    for stat in before[accel_struct].keys():
