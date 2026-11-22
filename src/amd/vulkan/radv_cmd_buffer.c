@@ -16354,8 +16354,10 @@ radv_trace_trace_rays(struct radv_cmd_buffer *cmd_buffer, const VkTraceRaysIndir
 
    struct radv_rra_ray_history_counter counter = {
       .dispatch_size = {width, height, depth},
-      .hit_shader_count = cmd->hitShaderBindingTableSize / cmd->hitShaderBindingTableStride,
-      .miss_shader_count = cmd->missShaderBindingTableSize / cmd->missShaderBindingTableStride,
+      .hit_shader_count =
+         cmd->hitShaderBindingTableStride ? cmd->hitShaderBindingTableSize / cmd->hitShaderBindingTableStride : 0,
+      .miss_shader_count =
+         cmd->missShaderBindingTableStride ? cmd->missShaderBindingTableSize / cmd->missShaderBindingTableStride : 0,
       .shader_count = cmd_buffer->state.rt_pipeline->stage_count,
       .pipeline_api_hash = cmd_buffer->state.rt_pipeline->base.base.pipeline_hash,
       .mode = 1,
