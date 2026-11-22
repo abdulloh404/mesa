@@ -392,6 +392,30 @@ retry:
    return bo;
 }
 
+void *
+v3dv_bo_mmap(struct v3dv_device *device, struct v3dv_bo *bo, uint32_t size)
+{
+   struct drm_v3d_mmap_bo map;
+   memset(&map, 0, sizeof(map));
+   map.handle = bo->handle;
+   int ret = v3d_ioctl(device->fd, DRM_IOCTL_V3D_MMAP_BO, &map);
+   if (ret != 0) {
+      mesa_loge("map ioctl failure\n");
+      return NULL;
+   }
+
+   void *ptr = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED,
+                    device->fd, map.offset);
+
+   if (ptr == MAP_FAILED) {
+      mesa_loge("mmap of bo %d (offset 0x%016llx, size %u) failed",
+                bo->handle, (long long)map.offset, size);
+      return NULL;
+   }
+
+   return ptr;
+}
+
 bool
 v3dv_bo_map_unsynchronized(struct v3dv_device *device,
                            struct v3dv_bo *bo,
@@ -405,24 +429,11 @@ v3dv_bo_map_unsynchronized(struct v3dv_device *device,
       v3dv_bo_unmap(device, bo);
    }
 
-   struct drm_v3d_mmap_bo map;
-   memset(&map, 0, sizeof(map));
-   map.handle = bo->handle;
-   int ret = v3d_ioctl(device->fd, DRM_IOCTL_V3D_MMAP_BO, &map);
-   if (ret != 0) {
-      mesa_loge("map ioctl failure\n");
+   bo->map = v3dv_bo_mmap(device, bo, size);
+   if (!bo->map)
       return false;
-   }
 
-   bo->map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED,
-                  device->fd, map.offset);
-   if (bo->map == MAP_FAILED) {
-      mesa_loge("mmap of bo %d (offset 0x%016llx, size %d) failed\n",
-                bo->handle, (long long)map.offset, (uint32_t)bo->size);
-      return false;
-   }
    VG(VALGRIND_MALLOCLIKE_BLOCK(bo->map, bo->size, 0, false));
-
    bo->map_size = size;
 
    return true;

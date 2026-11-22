@@ -117,6 +117,8 @@ bool v3dv_bo_wait(struct v3dv_device *device, struct v3dv_bo *bo, uint64_t timeo
 VkResult v3dv_queue_bo_map_sync(struct v3dv_device *device, struct v3dv_bo *bo, uint64_t bo_offset, void *cpu_ptr, uint64_t range, enum v3dv_bo_sync_type type);
 VkResult v3dv_flush_bo_map_syncs(struct v3dv_device *device);
 
+void *v3dv_bo_mmap(struct v3dv_device *device, struct v3dv_bo *bo, uint32_t size);
+
 bool v3dv_bo_map_unsynchronized(struct v3dv_device *device, struct v3dv_bo *bo, uint32_t size);
 
 bool v3dv_bo_map(struct v3dv_device *device, struct v3dv_bo *bo, uint32_t size);

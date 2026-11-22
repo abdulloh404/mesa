@@ -409,6 +409,7 @@ struct v3dv_device_memory {
 
    struct v3dv_bo *bo;
    const VkMemoryType *type;
+   void *map;
    VkDeviceSize map_end;
    bool is_for_wsi;
    bool is_for_device_address;

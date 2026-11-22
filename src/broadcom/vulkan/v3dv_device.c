@@ -2416,10 +2416,11 @@ device_free(struct v3dv_device *device, struct v3dv_device_memory *mem)
 }
 
 static void
-device_unmap(struct v3dv_device *device, struct v3dv_device_memory *mem)
+device_unmap(struct v3dv_device_memory *mem)
 {
-   assert(mem && mem->bo->map && mem->bo->map_size > 0);
-   v3dv_bo_unmap(device, mem->bo);
+   assert(mem && mem->map);
+   munmap(mem->map, mem->bo->size);
+   mem->map = NULL;
 }
 
 static VkResult
@@ -2427,25 +2428,10 @@ device_map(struct v3dv_device *device, struct v3dv_device_memory *mem)
 {
    assert(mem && mem->bo);
 
-   /* From the spec:
-    *
-    *   "After a successful call to vkMapMemory the memory object memory is
-    *   considered to be currently host mapped. It is an application error to
-    *   call vkMapMemory on a memory object that is already host mapped."
-    *
-    * We are not concerned with this ourselves (validation layers should
-    * catch these errors and warn users), however, the driver may internally
-    * map things (for example for debug CLIF dumps or some CPU-side operations)
-    * so by the time the user calls here the buffer might already been mapped
-    * internally by the driver.
-    */
-   if (mem->bo->map) {
-      assert(mem->bo->map_size == mem->bo->size);
-      return VK_SUCCESS;
-   }
-
-   bool ok = v3dv_bo_map(device, mem->bo, mem->bo->size);
-   if (!ok)
+   /* The application synchronizes access to the mapped range. */
+   assert(!mem->map);
+   mem->map = v3dv_bo_mmap(device, mem->bo, mem->bo->size);
+   if (!mem->map)
       return VK_ERROR_MEMORY_MAP_FAILED;
 
    return VK_SUCCESS;
@@ -2586,8 +2572,8 @@ free_memory(struct v3dv_device *device,
    if (mem == NULL)
       return;
 
-   if (mem->bo->map)
-      device_unmap(device, mem);
+   if (mem->map)
+      device_unmap(mem);
 
    if (mem->is_for_device_address) {
       mtx_lock(&device->queue_mutex);
@@ -2767,18 +2753,14 @@ v3dv_MapMemory2KHR(VkDevice _device,
 
    assert(offset < mem->bo->size);
 
-   /* Since the driver can map BOs internally as well and the mapped range
-    * required by the user or the driver might not be the same, we always map
-    * the entire BO and then add the requested offset to the start address
-    * of the mapped region.
-    */
+   /* Map the full BO so cache syncs can index it directly by memory offset. */
    VkResult result = device_map(device, mem);
    if (result != VK_SUCCESS)
       return vk_error(device, result);
 
    mem->map_end = offset +
                   vk_device_memory_range(&mem->vk, offset, pMemoryMapInfo->size);
-   *ppData = ((uint8_t *) mem->bo->map) + offset;
+   *ppData = ((uint8_t *) mem->map) + offset;
    return VK_SUCCESS;
 }
 
@@ -2786,13 +2768,12 @@ VKAPI_ATTR VkResult VKAPI_CALL
 v3dv_UnmapMemory2KHR(VkDevice _device,
                      const VkMemoryUnmapInfoKHR *pMemoryUnmapInfo)
 {
-   V3DV_FROM_HANDLE(v3dv_device, device, _device);
    V3DV_FROM_HANDLE(v3dv_device_memory, mem, pMemoryUnmapInfo->memory);
 
    if (mem == NULL)
       return VK_SUCCESS;
 
-   device_unmap(device, mem);
+   device_unmap(mem);
    mem->map_end = 0;
    return VK_SUCCESS;
 }
@@ -2814,7 +2795,7 @@ sync_memory_ranges(struct v3dv_device *device, uint32_t memoryRangeCount,
       VkDeviceSize size = r->size == VK_WHOLE_SIZE ?
                                      memory->map_end - r->offset : r->size;
       VkResult result = v3dv_queue_bo_map_sync(
-         device, memory->bo, r->offset, (char *)memory->bo->map + r->offset,
+         device, memory->bo, r->offset, (char *)memory->map + r->offset,
          size, type);
 
       if (result != VK_SUCCESS)
