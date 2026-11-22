@@ -223,6 +223,9 @@ gamma_trace_rays::load(const char *chunk_data, uint32_t chunk_size)
          sizeof(gamma_trace_rays_invocation_info_header) + invocartion_info->ray_count * sizeof(gamma_trace_ray_info);
    }
 
+   if (!base_index)
+      return;
+
    trace_ray_infos = gamma_create_backed_buffer(
       replayer, base_index * sizeof(gamma_trace_ray_shader_info), gamma_memory_type_device_local,
       VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false);
@@ -839,6 +842,9 @@ gamma_replayer_run(gamma_replayer *replayer, uint32_t permutation_seed, uint32_t
 
             vkCmdBindPipeline(replayer->command_buffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, replayer->pipeline);
             for (uint32_t i = 0; i < replayer->traces.size(); i++) {
+               if (!replayer->traces[i]->trace_ray_infos)
+                  continue;
+
                gamma_trace_rays_push_constants consts = {
                   .base_indices = replayer->traces[i]->base_indices->address,
                   .trace_infos = replayer->traces[i]->trace_ray_infos->address,
