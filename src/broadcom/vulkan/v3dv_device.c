@@ -2457,9 +2457,10 @@ device_import_bo(struct v3dv_device *device,
 
    int ret;
    uint32_t handle;
+   mtx_lock(&device->pdevice->mutex);
    ret = drmPrimeFDToHandle(render_fd, fd, &handle);
    if (ret)
-      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+      goto fail;
 
 #if USE_V3D_SIMULATOR
    /* A handle we haven't imported yet may come from another DRM file, so
@@ -2474,13 +2475,14 @@ device_import_bo(struct v3dv_device *device,
    };
    ret = v3d_ioctl(render_fd, DRM_IOCTL_V3D_GET_BO_OFFSET, &get_offset);
    if (ret)
-      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+      goto fail;
    assert(get_offset.offset != 0);
 
    *bo = v3dv_device_lookup_bo(device, handle);
    assert(*bo);
 
    v3dv_bo_init_import(*bo, handle, size, get_offset.offset, obj_type, obj_handle, false);
+   mtx_unlock(&device->pdevice->mutex);
 
    vk_device_memory_report_emit(&device->vk, VK_SUCCESS,
                                 true, /* is_alloc */
@@ -2489,6 +2491,10 @@ device_import_bo(struct v3dv_device *device,
                                 obj_type, obj_handle,
                                 0 /* heap_index */);
    return VK_SUCCESS;
+
+fail:
+   mtx_unlock(&device->pdevice->mutex);
+   return VK_ERROR_INVALID_EXTERNAL_HANDLE;
 }
 
 static VkResult

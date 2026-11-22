@@ -706,6 +706,17 @@ v3dv_bo_free(struct v3dv_device *device,
                                 bo->report_obj_type, mem_report_obj_handle,
                                 0 /* heap_index */);
 
+   if (!bo->is_private) {
+      struct v3dv_physical_device *pdevice = device->pdevice;
+      mtx_lock(&pdevice->mutex);
+      bool result = true;
+      if (p_atomic_dec_zero(&bo->refcnt))
+         result = bo_free(device, bo);
+
+      mtx_unlock(&pdevice->mutex);
+      return result;
+   }
+
    if (!p_atomic_dec_zero(&bo->refcnt))
       return true;
 
