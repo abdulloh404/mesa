@@ -2118,3 +2118,41 @@ radv_video_get_uvd_dpb_image(struct radv_physical_device *pdev, const struct VkV
 
    image->size = MAX2(image->size, ac_video_dec_dpb_size(&pdev->info, &param));
 }
+
+void
+radv_video_get_dec_dpb_extent(struct radv_physical_device *pdev, const VkVideoProfileListInfoKHR *profile_list,
+                              VkFormat format, struct ac_surf_info *image_info)
+{
+   struct ac_video_dec_session_param param = {
+         .max_width = image_info->width,
+         .max_height = image_info->height,
+         .max_num_ref = image_info->array_size,
+   };
+
+   switch (format) {
+   case VK_FORMAT_G8_B8R8_2PLANE_420_UNORM:
+      param.sub_sample = AC_VIDEO_SUBSAMPLE_420;
+      param.max_bit_depth = 8;
+      break;
+   case VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16:
+      param.sub_sample = AC_VIDEO_SUBSAMPLE_420;
+      param.max_bit_depth = 10;
+      break;
+   case VK_FORMAT_G12X4_B12X4R12X4_2PLANE_420_UNORM_3PACK16:
+      param.sub_sample = AC_VIDEO_SUBSAMPLE_420;
+      param.max_bit_depth = 12;
+      break;
+   default:
+      UNREACHABLE("unsupported DPB format");
+   }
+
+   for (unsigned i = 0; i < profile_list->profileCount; ++i) {
+      bool is_enc;
+      to_ac_video_codec(profile_list->pProfiles[i].videoCodecOperation, &param.codec, &is_enc);
+
+      if (!is_enc)
+         break;
+   }
+
+   ac_video_dec_dpb_extent(&pdev->info, &param, &image_info->width, &image_info->height);
+}
