@@ -363,6 +363,12 @@ static void amdgpu_bo_destroy_or_cache(struct radeon_winsys *rws, struct pb_buff
 
 static void amdgpu_clean_up_buffer_managers(struct amdgpu_winsys *aws)
 {
+   simple_mtx_lock(&aws->clientptr_heaps_lock);
+   list_for_each_entry(struct amdgpu_clientptr_heap, clientptr_heap, &aws->clientptr_heaps, aws_link) {
+      pb_slabs_reclaim(&clientptr_heap->slabs);
+   }
+   simple_mtx_unlock(&aws->clientptr_heaps_lock);
+
    pb_slabs_reclaim(&aws->bo_slabs);
    pb_cache_release_all_buffers(&aws->bo_cache);
 }
@@ -2129,6 +2135,10 @@ static struct radeon_clientptr_heap *amdgpu_clientptr_heap_create(struct radeon_
 
    pipe_reference_init(&obj->ref, 1);
 
+   simple_mtx_lock(&aws->clientptr_heaps_lock);
+   list_addtail(&obj->aws_link, &aws->clientptr_heaps);
+   simple_mtx_unlock(&aws->clientptr_heaps_lock);
+
    return (struct radeon_clientptr_heap *)obj;
 }
 
@@ -2142,12 +2152,17 @@ void amdgpu_clientptr_heap_free(struct amdgpu_clientptr_heap *clientptr_heap)
 static void amdgpu_clientptr_heap_destroy(struct radeon_winsys *rws,
                               struct radeon_clientptr_heap *pclientptr_heap)
 {
+   struct amdgpu_winsys *aws = amdgpu_winsys(rws);
    struct amdgpu_clientptr_heap *clientptr_heap = amdgpu_clientptr_heap(pclientptr_heap);
 
    p_atomic_set(&clientptr_heap->dead, true);
 
    /* start reclaiming slabs */
    pb_slabs_reclaim(&clientptr_heap->slabs);
+
+   simple_mtx_lock(&aws->clientptr_heaps_lock);
+   list_del(&clientptr_heap->aws_link);
+   simple_mtx_unlock(&aws->clientptr_heaps_lock);
 
    /* buffers in the command stream will trigger the final cleanup */
    amdgpu_clientptr_heap_reference(&clientptr_heap, NULL);

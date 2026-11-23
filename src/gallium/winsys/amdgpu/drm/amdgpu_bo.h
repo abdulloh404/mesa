@@ -125,6 +125,7 @@ struct amdgpu_clientptr_heap {
    struct pb_slabs slabs;
 
    bool dead;
+   struct list_head aws_link;
 };
 
 static inline struct amdgpu_clientptr_heap *

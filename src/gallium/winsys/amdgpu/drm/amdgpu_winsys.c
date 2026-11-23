@@ -116,6 +116,7 @@ static void do_winsys_deinit(struct amdgpu_winsys *aws)
    simple_mtx_destroy(&aws->sws_list_lock);
    simple_mtx_destroy(&aws->global_bo_list_lock);
    simple_mtx_destroy(&aws->bo_export_table_lock);
+   simple_mtx_destroy(&aws->clientptr_heaps_lock);
 
    ac_addrlib_destroy(aws->addrlib);
    ac_drm_cs_destroy_syncobj(aws->dev, aws->vm_timeline_syncobj);
@@ -548,12 +549,14 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
       pipe_reference_init(&aws->reference, 1);
       list_inithead(&aws->global_bo_list);
       aws->bo_export_table = util_hash_table_create_ptr_keys();
+      list_inithead(&aws->clientptr_heaps);
 
       (void) simple_mtx_init(&aws->sws_list_lock, mtx_plain);
       (void) simple_mtx_init(&aws->global_bo_list_lock, mtx_plain);
       (void) simple_mtx_init(&aws->bo_fence_lock, mtx_plain);
       (void) simple_mtx_init(&aws->stats_lock, mtx_plain);
       (void) simple_mtx_init(&aws->bo_export_table_lock, mtx_plain);
+      (void) simple_mtx_init(&aws->clientptr_heaps_lock, mtx_plain);
 
       if (!util_queue_init(&aws->cs_queue, "cs", 8, 1,
                            UTIL_QUEUE_INIT_RESIZE_IF_FULL, NULL)) {
