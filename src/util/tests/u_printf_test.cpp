@@ -276,3 +276,15 @@ TEST_F(u_printf_test, util_printf_scalar_l_modifier)
 
    EXPECT_EQ(parse(), "-10000000000 18446744073709551615 123456789 +5000000000");
 }
+
+TEST_F(u_printf_test, util_printf_scalar_z_t_modifier)
+{
+   add_format("%zu %04tx %5td", { 8, 8, 8 });
+
+   use_format(0);
+   add_arg<uint64_t>(10000000000ULL);
+   add_arg<int64_t>(399);
+   add_arg<int64_t>(-10000000000LL);
+
+   EXPECT_EQ(parse(), "10000000000 018f -10000000000");
+}
