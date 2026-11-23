@@ -213,13 +213,6 @@ spec@arb_shader_image_load_store@invalid@imageLoad/address bounds test/image2D/r
 spec@arb_shader_image_load_store@invalid@imageLoad/address bounds test/image2D/rg8,Fail
 spec@arb_shader_image_load_store@invalid@imageLoad/address bounds test/image2D/rg8i,Fail
 spec@arb_shader_image_load_store@invalid@imageLoad/address bounds test/image2D/rg8ui,Fail
-spec@arb_shader_image_load_store@invalid@imageLoad/incompatible format test,Fail
-spec@arb_shader_image_load_store@invalid@imageLoad/incompatible format test/imageBuffer,Fail
-spec@arb_shader_image_load_store@invalid@imageLoad/incomplete image test,Fail
-spec@arb_shader_image_load_store@invalid@imageLoad/invalid format test,Fail
-spec@arb_shader_image_load_store@invalid@imageLoad/layer bounds test,Fail
-spec@arb_shader_image_load_store@invalid@imageLoad/level bounds test,Fail
-spec@arb_shader_image_load_store@invalid@imageLoad/unbound image test,Fail
 spec@!opengl 1.5@gl-1.5-gen-buffers-unique,Crash
 spec@arb_shader_image_load_store@qualifiers,Fail
 spec@arb_shader_image_load_store@qualifiers@r11f_g11f_b10f/permissive layout qualifiers/permissive access qualifiers/permissive binding test,Fail

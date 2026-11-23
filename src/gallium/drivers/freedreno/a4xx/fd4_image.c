@@ -219,7 +219,11 @@ static void emit_image_ssbo(struct fd_ringbuffer *ring, unsigned slot,
       CP_LOAD_STATE4_0_NUM_UNIT(1));
    OUT_RING(ring, CP_LOAD_STATE4_1_STATE_TYPE(ST4_SHADER) |
       CP_LOAD_STATE4_1_EXT_SRC_ADDR(0));
-   OUT_RELOC(ring, img->bo, img->offset, 0, 0);
+   if (img->bo) {
+      OUT_RELOC(ring, img->bo, img->offset, 0, 0);
+   } else {
+      OUT_RING(ring, 0x00000000);
+   }
    OUT_RING(ring, A4XX_SSBO_0_1_PITCH(pitch));
    OUT_RING(ring, A4XX_SSBO_0_2_ARRAY_PITCH(img->array_pitch));
    OUT_RING(ring, A4XX_SSBO_0_3_CPP(img->cpp));
@@ -248,11 +252,14 @@ fd4_emit_images(struct fd_context *ctx, struct fd_ringbuffer *ring,
       const struct ir3_shader_variant *v)
 {
    struct fd_shaderimg_stateobj *so = &ctx->shaderimg[shader];
-   unsigned enabled_mask = so->enabled_mask;
    const struct ir3_ibo_mapping *m = &v->image_mapping;
+   unsigned num_images = v->num_uavs - v->num_ssbos;
 
-   while (enabled_mask) {
-      unsigned index = u_bit_scan(&enabled_mask);
+   /* Emit all of the shader's images, not just the bound ones, so that
+    * unbound images get a null descriptor (translate_image() zeroes the
+    * image for a NULL resource) instead of whatever was left in that slot.
+    */
+   for (unsigned index = 0; index < num_images; index++) {
       struct fd4_image img;
 
       translate_image(&img, &so->si[index]);
