@@ -289,7 +289,7 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
       uint32_t out_scale_bits = fui(out_conv_scale);
       unsigned out_shift = 127 + 31 - 32 - (out_scale_bits >> 23) + 16;
       if (operation->truncate_bits > 0)
-         out_shift--;
+         out_shift -= operation->truncate_bits;
       unsigned out_scale = ((out_scale_bits >> 9) & 0x7fff) + 1;
       if (out_scale < 1 << 14)
          out_scale |= 1 << 14;
@@ -317,7 +317,7 @@ fill_first_regcmd(struct rkt_ml_subgraph *subgraph,
       unsigned shift = 127 + 31 - 32 - (scale_bits >> 23) + 16;
 
       if (operation->truncate_bits > 0)
-         shift--;
+         shift -= operation->truncate_bits;
 
       unsigned scale = ((scale_bits >> 9) & 0x7fff) + 1;
       if (scale < 1 << 14)

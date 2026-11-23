@@ -133,7 +133,9 @@ rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
 {
    struct pipe_context *pcontext = subgraph->context;
    unsigned output_channels = poperation->output_tensors[0]->dims[3];
-   unsigned weights_size = poperation->conv.weight_tensor->dims[1];
+   unsigned kh = poperation->conv.weight_tensor->dims[1];
+   unsigned kw = poperation->conv.weight_tensor->dims[2];
+   unsigned input_channels = poperation->input_tensors[0]->dims[3];
    struct pipe_transfer *transfer_out;
    int32_t *biases_in = (int32_t *)poperation->conv.bias_tensor->data;
    void *weights = poperation->conv.weight_tensor->data;
@@ -184,13 +186,20 @@ rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
       for (int oc = 0; oc < output_channels; oc++) {
          int32_t corr =
             calculate_bias_correction(subgraph, poperation, oc, weights);
-         biases[oc] = (biases_in[oc] - corr) / (1 << *truncate_bits);
+
+         int64_t acc = (int64_t)biases_in[oc] - corr;
+
+         biases[oc] = (uint32_t)(acc / (1 << *truncate_bits));
 
          int64_t max_val =
-            (biases_in[oc] - corr + 255 * 255 * weights_size * weights_size) /
+            (acc + (int64_t)255 * 255 * kh * kw * input_channels) /
             (1 << *truncate_bits);
-         unsigned num_bits = ceil(log(abs((int32_t)max_val)) / log(2)) + 1;
-         max_bias = MAX2(max_bias, biases[oc]);
+
+         int64_t abs_max = max_val < 0 ? -max_val : max_val;
+         unsigned num_bits =
+            abs_max ? (unsigned)ceil(log((double)abs_max) / log(2.0)) + 1 : 1;
+
+         max_bias = MAX2(max_bias, (int32_t)biases[oc]);
          max_corr = MAX2(max_corr, corr);
          max_num_bits = MAX2(max_num_bits, num_bits);
 
