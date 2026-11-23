@@ -300,6 +300,24 @@ tensor_quantization_supported(struct pipe_tensor *tensor)
    return tensor->scales == NULL && tensor->zero_points == NULL;
 }
 
+static bool
+tensor_zero_point_supported(struct pipe_tensor *tensor)
+{
+   /*
+    * The DPU path is only validated for uint8 offset-binary data with
+    * activations quantized around 0 or 0x80.
+    *
+    * Other activation zero points currently leave a small per-channel
+    * error that can grow through residual networks (observed on
+    * MobileNetV2 and DeepLabV3 partitions), so keep those operations on
+    * the CPU until the corresponding requantization path is verified.
+    */
+   if (tensor->is_signed || tensor->type_size != sizeof(uint8_t))
+      return false;
+
+   return tensor->zero_point == 0 || tensor->zero_point == 0x80;
+}
+
 bool
 rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
                            const struct pipe_ml_operation *operation)
@@ -319,6 +337,10 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
           tensor_quantization_supported(weight_tensor) &&
           tensor_quantization_supported(bias_tensor) &&
           tensor_quantization_supported(output_tensor) &&
+          tensor_zero_point_supported(input_tensor) &&
+          !weight_tensor->is_signed &&
+          weight_tensor->type_size == sizeof(uint8_t) &&
+          tensor_zero_point_supported(output_tensor) &&
           operation->conv.dilation_width_factor == 1 &&
           operation->conv.dilation_height_factor == 1)
          supported = true;
@@ -333,6 +355,9 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
                   tensor_quantization_supported(a) &&
                   tensor_quantization_supported(b) &&
                   tensor_quantization_supported(o) &&
+                  tensor_zero_point_supported(a) &&
+                  tensor_zero_point_supported(b) &&
+                  tensor_zero_point_supported(o) &&
                   memcmp(a->dims, o->dims, sizeof(a->dims)) == 0 &&
                   memcmp(b->dims, o->dims, sizeof(b->dims)) == 0;
 
@@ -349,6 +374,8 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
                   input_tensor->dims[3] == output_tensor->dims[3] &&
                   tensor_quantization_supported(input_tensor) &&
                   tensor_quantization_supported(output_tensor) &&
+                  tensor_zero_point_supported(input_tensor) &&
+                  tensor_zero_point_supported(output_tensor) &&
                   filter_width == filter_height &&
                   filter_width <= 31 &&
                   filter_width % 2 == 1 &&
