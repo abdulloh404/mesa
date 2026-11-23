@@ -50,8 +50,7 @@ create_phis(repair_state* state, Temp tmp, uint32_t use_block, uint32_t def_bloc
    assert(program->blocks[use_block].logical_idom != -1);
    assert(use_block > def_block);
 
-   std::fill(state->visit_block.begin() + def_block, state->visit_block.begin() + use_block + 1,
-             false);
+   std::fill(state->visit_block + def_block, state->visit_block + (use_block + 1), false);
 
    for (int32_t i = use_block; i >= (int)def_block; i--) {
       bool block_needs_tmp = (uint32_t)i == use_block;

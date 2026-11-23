@@ -115,6 +115,10 @@ public:
       return const_reverse_iterator(cbegin());
    }
 
+   constexpr iterator operator+(size_t amount) { return after_begin(*this, amount); }
+
+   constexpr const_iterator operator+(size_t amount) const { return after_cbegin(*this, amount); }
+
    constexpr reference operator[](const size_type index) noexcept
    {
       assert(length > index);

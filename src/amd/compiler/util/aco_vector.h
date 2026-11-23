@@ -19,6 +19,13 @@ private:
 
 public:
    using parent::parent;
+
+   typename parent::iterator operator+(size_t amount) { return after_begin(*this, amount); }
+
+   typename parent::const_iterator operator+(size_t amount) const
+   {
+      return after_cbegin(*this, amount);
+   }
 };
 
 } // namespace aco

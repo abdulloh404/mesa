@@ -1035,7 +1035,7 @@ split_store_data(isel_context* ctx, RegType dst_type, unsigned count, Temp* dst,
       if (elem_size_bytes % elem_size)
          goto split;
 
-      temps.insert(temps.end(), it->second.begin(), it->second.begin() + src.bytes() / elem_size);
+      temps.insert(temps.end(), it->second + 0, it->second + src.bytes() / elem_size);
       elem_size_bytes = elem_size;
    }
 

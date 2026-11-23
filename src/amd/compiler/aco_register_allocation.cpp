@@ -2675,7 +2675,7 @@ get_regs_for_phis(ra_ctx& ctx, Block& block, RegisterFile& register_file,
       PhysReg reg = phi->operands[0].physReg();
       auto OpsSame = [=](const Operand& op) -> bool
       { return op.isTemp() && (!op.isFixed() || op.physReg() == reg); };
-      bool all_same = std::all_of(phi->operands.cbegin() + 1, phi->operands.cend(), OpsSame);
+      bool all_same = std::all_of(phi->operands + 1, phi->operands.end(), OpsSame);
       if (!all_same)
          continue;
 

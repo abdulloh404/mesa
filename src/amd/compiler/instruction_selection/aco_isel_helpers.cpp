@@ -850,7 +850,7 @@ finish_program(isel_context* ctx)
       }
 
       vector<aco_ptr<Instruction>>* instrs = &ctx->program->blocks[ctx->wqm_block_idx].instructions;
-      auto it = instrs->begin() + ctx->wqm_instruction_idx;
+      auto it = *instrs + ctx->wqm_instruction_idx;
 
       /* Delay transistion to Exact to help optimizations and scheduling */
       while (it != instrs->end()) {

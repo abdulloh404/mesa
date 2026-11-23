@@ -1506,7 +1506,7 @@ add_interferences(spill_ctx& ctx, vector<bool>& is_assigned, vector<uint32_t>& s
 
       RegClass other_rc = ctx.interferences[other].first;
       unsigned slot = slots[other];
-      std::fill(slots_used.begin() + slot, slots_used.begin() + slot + other_rc.size(), true);
+      std::fill(slots_used + slot, slots_used + (slot + other_rc.size()), true);
    }
 }
 
