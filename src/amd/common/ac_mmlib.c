@@ -6,6 +6,7 @@
 
 #include "ac_mmlib.h"
 #include "util/u_memory.h"
+#include "mmlib_nve.h"
 #include "mmlib_nve_dec.h"
 #include "mmlib_nve_jpeg.h"
 
@@ -92,6 +93,12 @@ ac_mmlib_create(const struct radeon_info *info)
          goto err;
    }
 
+   if (info->video_caps.queue[AMD_IP_NVE_ENC].supported) {
+      status = ac_mmlib_init_ctx(info, AMD_IP_NVE_ENC, &mmlib->nve_enc);
+      if (status != MMLIB_STATUS_OK)
+         goto err;
+   }
+
    return mmlib;
 
 err:
@@ -106,6 +113,8 @@ ac_mmlib_destroy(struct ac_mmlib *mmlib)
       mmlib->nve_dec.destroy_context(mmlib->nve_dec.handle);
    if (mmlib->nve_jpeg.destroy_context)
       mmlib->nve_jpeg.destroy_context(mmlib->nve_jpeg.handle);
+   if (mmlib->nve_enc.destroy_context)
+      mmlib->nve_enc.destroy_context(mmlib->nve_enc.handle);
    FREE(mmlib);
 }
 
@@ -153,6 +162,11 @@ ac_mmlib_init_ctx(const struct radeon_info *info, enum amd_ip_type ip_type, stru
       create_context = mmlib_nve_jpeg_create_engine_context;
       destroy_context = mmlib_nve_jpeg_destroy_engine_context;
       fill_func_table = ac_mmlib_nve_jpeg_fill_func_table;
+   } else if (ip_type == AMD_IP_NVE_ENC) {
+      init_input.info.nve_hw_info.firmware_version = info->nve_ess_fw_version;
+      create_context = mmlib_nve_create_engine_context;
+      destroy_context = mmlib_nve_destroy_engine_context;
+      fill_func_table = mmlib_nve_fill_func_table;
    } else {
       return MMLIB_STATUS_UNSUPPORTED;
    }
@@ -166,6 +180,8 @@ ac_mmlib_init_ctx(const struct radeon_info *info, enum amd_ip_type ip_type, stru
       ctx->supported_queue = init_output.supported_queue;
       if (ctx->supported_queue & MMLIB_QUEUE_TYPE_SUPPORT_VIDEO_DECODE)
          fill_func_table(ctx->handle, MMLIB_QUEUE_TYPE_VIDEO_DECODE, 0, &ctx->dec);
+      if (ctx->supported_queue & MMLIB_QUEUE_TYPE_SUPPORT_VIDEO_ENCODE)
+         fill_func_table(ctx->handle, MMLIB_QUEUE_TYPE_VIDEO_ENCODE, 0, &ctx->enc);
    }
 
    return status;
