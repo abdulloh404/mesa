@@ -8766,9 +8766,8 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
                tess_params->output_lower_left));
    }
 
-   if (((cmd->state.dirty & (TU_CMD_DIRTY_TES | TU_CMD_DIRTY_TCS)) ||
-        BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty,
-                    MESA_VK_DYNAMIC_TS_PATCH_CONTROL_POINTS)) &&
+   if (((cmd->state.dirty & (TU_CMD_DIRTY_TES | TU_CMD_DIRTY_TCS | TU_CMD_DIRTY_DRAW_STATE)) ||
+        BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty, MESA_VK_DYNAMIC_TS_PATCH_CONTROL_POINTS)) &&
        cmd->state.shaders[MESA_SHADER_TESS_CTRL]->variant) {
       const uint32_t subdraw_patches = tu6_tess_subdraw_patches<CHIP>(cmd);
 
