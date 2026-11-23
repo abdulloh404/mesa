@@ -148,6 +148,7 @@ struct _egl_surface {
    EGLint AspectRatio;
 
    EGLint SwapInterval;
+   EGLint SwapTearingHint;
 
    /* EGL_KHR_partial_update
     * True if the damage region is already set

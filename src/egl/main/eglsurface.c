@@ -424,6 +424,7 @@ _eglInitSurface(struct _egl_surface *surf, struct _egl_display *disp, EGLint typ
 
    /* the default swap interval is 1 */
    surf->SwapInterval = 1;
+   surf->SwapTearingHint = EGL_SWAP_TEARING_HINT_DEFAULT_EXT;
 
    surf->HdrMetadata.display_primary_r.x = EGL_DONT_CARE;
    surf->HdrMetadata.display_primary_r.y = EGL_DONT_CARE;
@@ -633,9 +634,6 @@ _eglQuerySurface(struct _egl_display *disp, struct _egl_surface *surface, EGLint
    return EGL_TRUE;
 }
 
-/**
- * Default fallback routine - drivers might override this.
- */
 EGLBoolean
 _eglSurfaceAttrib(struct _egl_display *disp, struct _egl_surface *surface, EGLint attribute,
                   EGLint value)
@@ -644,6 +642,7 @@ _eglSurfaceAttrib(struct _egl_display *disp, struct _egl_surface *surface, EGLin
    EGLint err = EGL_SUCCESS;
    EGLint all_es_bits =
       EGL_OPENGL_ES_BIT | EGL_OPENGL_ES2_BIT | EGL_OPENGL_ES3_BIT_KHR;
+   struct _egl_context *ctx = _eglGetCurrentContext();
 
    switch (attribute) {
    case EGL_MIPMAP_LEVEL:
@@ -748,6 +747,21 @@ _eglSurfaceAttrib(struct _egl_display *disp, struct _egl_surface *surface, EGLin
       break;
    case EGL_CTA861_3_MAX_FRAME_AVERAGE_LEVEL_EXT:
       surface->HdrMetadata.max_fall = value;
+      break;
+   case EGL_SWAP_TEARING_HINT_EXT:
+      if (!disp->Extensions.EXT_swap_tearing_hint) {
+         err = EGL_BAD_ATTRIBUTE;
+         break;
+      }
+
+      if (!ctx || ctx->DrawSurface != surface)
+         err = EGL_BAD_SURFACE;
+
+      surface->SwapTearingHint = value;
+
+      if (Driver.SetSwapTearingHintEXT)
+         Driver.SetSwapTearingHintEXT(disp, surface, value);
+
       break;
    default:
       err = EGL_BAD_ATTRIBUTE;

@@ -249,6 +249,11 @@ struct _egl_driver {
                                                    EGLint *rates,
                                                    EGLint rate_size,
                                                    EGLint *num_rates);
+
+   /* for EGL_EXT_swap_tearing_hint, called from eglSurfaceAttrib */
+   void (*SetSwapTearingHintEXT)(struct _egl_display *disp,
+                                    struct _egl_surface *surface,
+                                    EGLint tearing_hint);
 };
 
 #ifdef __cplusplus
