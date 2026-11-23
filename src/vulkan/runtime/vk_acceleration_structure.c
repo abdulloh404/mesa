@@ -32,8 +32,11 @@
 #include "vk_pipeline.h"
 #include "vk_meta.h"
 #include "vk_shader.h"
+#include "vk_shader_module.h"
 
 #include "bvh/vk_bvh_defines.h"
+
+#include "ctn.h"
 
 #include "util/u_string.h"
 
@@ -361,6 +364,82 @@ vk_get_bvh_build_pipeline_layout(struct vk_device *device, struct vk_meta_device
 
    return vk_meta_get_pipeline_layout(
       device, meta, NULL, &push_constant_range, &key, sizeof(key), layout);
+}
+
+VkResult
+vk_get_bvh_build_pipeline_nir(struct vk_device *device, struct vk_meta_device *meta,
+                              enum vk_meta_object_key_type type, const uint8_t *nir_blob,
+                              uint32_t nir_size, unsigned push_constant_size,
+                              const struct vk_acceleration_structure_build_args *args,
+                              uint32_t flags, VkPipeline *pipeline,
+                              bool unaligned_dispatch)
+{
+   VkPipelineLayout layout;
+   VkResult result = vk_get_bvh_build_pipeline_layout(device, meta, push_constant_size, &layout);
+   if (result != VK_SUCCESS)
+      return result;
+
+   struct vk_bvh_build_pipeline_key key = {
+      .type = type,
+      .flags = flags,
+   };
+
+   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(meta, &key, sizeof(key));
+   if (pipeline_from_cache != VK_NULL_HANDLE) {
+      *pipeline = pipeline_from_cache;
+      return VK_SUCCESS;
+   }
+
+   uint32_t spec_constants[6] = {
+      args->subgroup_size,
+      args->bvh_bounds_offset,
+      flags,
+      args->root_flags_offset,
+      args->morton_sort_workgroup_size,
+      args->morton_sort_kvs_per_thread,
+   };
+
+   unsigned int default_workgroup_size[3] = {
+      args->subgroup_size,
+      1,
+      1,
+   };
+
+   nir_shader *nir = ctn_nir_from_binary(nir_blob, nir_size, default_workgroup_size, spec_constants, sizeof(spec_constants));
+
+   VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT rssci = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO_EXT,
+      .requiredSubgroupSize = args->subgroup_size,
+   };
+
+   VkShaderCreateInfoMESA internal_flags_info = {
+      .sType = VK_STRUCTURE_TYPE_SHADER_CREATE_INFO_MESA,
+      .pNext = &rssci,
+      .flags = VK_SHADER_CREATE_DRIVER_INTERNAL_BIT_MESA |
+               (unaligned_dispatch ? VK_SHADER_CREATE_UNALIGNED_DISPATCH_BIT_MESA : 0),
+   };
+
+   uint32_t shader_flags = VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT_EXT;
+
+   VkPipelineShaderStageCreateInfo shader_stage = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+      .pNext = &internal_flags_info,
+      .flags = shader_flags,
+      .module = vk_shader_module_handle_from_nir(nir),
+      .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+      .pName = "main",
+   };
+
+   VkComputePipelineCreateInfo pipeline_info = {
+      .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+      .stage = shader_stage,
+      .flags = 0,
+      .layout = layout,
+   };
+
+   return vk_meta_create_compute_pipeline(device, meta, &pipeline_info,
+                                          &key, sizeof(key), pipeline);
+   return VK_SUCCESS;
 }
 
 VkResult

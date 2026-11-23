@@ -198,6 +198,13 @@ void vk_bvh_build_barrier_compute_to_host(VkCommandBuffer commandBuffer);
 VkResult vk_get_bvh_build_pipeline_layout(struct vk_device *device, struct vk_meta_device *meta,
                                           unsigned push_constant_size, VkPipelineLayout *layout);
 
+VkResult vk_get_bvh_build_pipeline_nir(struct vk_device *device, struct vk_meta_device *meta,
+                                       enum vk_meta_object_key_type type, const uint8_t *nir_blob,
+                                       uint32_t nir_size, unsigned push_constant_size,
+                                       const struct vk_acceleration_structure_build_args *args,
+                                       uint32_t flags, VkPipeline *pipeline,
+                                       bool unaligned_dispatch);
+
 VkResult vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *meta,
                                        enum vk_meta_object_key_type type, const uint32_t *spv,
                                        uint32_t spv_size, unsigned push_constant_size,

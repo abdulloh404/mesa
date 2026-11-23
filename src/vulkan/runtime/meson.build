@@ -277,6 +277,7 @@ if prog_glslang.found()
     subdir('bvh')
     vulkan_runtime_files += files('vk_acceleration_structure.c')
     vulkan_runtime_files += bvh_spv
+    vulkan_runtime_deps += idep_ctn
   endif
   vulkan_runtime_files += files('vk_texcompress_astc.c')
   vulkan_runtime_files += custom_target(
