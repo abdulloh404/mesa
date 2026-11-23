@@ -590,7 +590,7 @@ driswCreateDrawable(struct glx_screen *base, XID xDrawable,
    /* Create a new drawable */
    pdp->base.dri_drawable = dri_create_drawable(psc->base.frontend_screen, config->driConfig, !(type & GLX_WINDOW_BIT), pdp);
    if (psc->kopper)
-      kopperSetSwapInterval(pdp->base.dri_drawable, pdp->swapInterval);
+      kopperSetSwapInterval(pdp->base.dri_drawable, pdp->swapInterval, PIPE_PRESENT_MODE_DEFAULT);
 
    if (!pdp->base.dri_drawable) {
       XDestroyDrawable(pdp, psc->base.dpy, xDrawable);
@@ -651,7 +651,7 @@ driswKopperSetSwapInterval(__GLXDRIdrawable *pdraw, int interval)
    if (!dri_valid_swap_interval(psc->base.frontend_screen, interval))
       return GLX_BAD_VALUE;
 
-   kopperSetSwapInterval(pdp->base.dri_drawable, interval);
+   kopperSetSwapInterval(pdp->base.dri_drawable, interval, PIPE_PRESENT_MODE_DEFAULT);
    pdp->swapInterval = interval;
 
    return 0;

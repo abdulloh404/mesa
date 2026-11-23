@@ -31,31 +31,30 @@
 #include "zink_kopper.h"
 
 static void
-zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int interval)
+zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt,
+                                          int interval, enum pipe_present_mode present_mode)
 {
+    bool supports_fifo_relaxed = cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_FIFO_RELAXED_KHR);
+    bool supports_immediate = cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR);
+// TODO: is this still needed?
 #if DETECT_OS_WINDOWS
     // not hooked up yet so let's not sabotage benchmarks
     cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
 #else
-   assert(interval >= 0); /* TODO: VK_PRESENT_MODE_FIFO_RELAXED_KHR */
-   if (interval == 0) {
-      /* Many wayland EGL applications will set SwapInterval 0, and then
-       * use frame callbacks to do their own pacing. These applications
-       * don't want tearing artifacts.
-       *
-       * In Vulkan we enable tearing updates with the wayland tearing
-       * control protocol when in IMMEDIATE mode.
-       *
-       * Let's use MAILBOX on wayland to prevent breaking these applications.
-       */
-      if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR) &&
-          cdt->type != KOPPER_WAYLAND)
+   if (interval != 0) {
+      if (supports_fifo_relaxed && present_mode == PIPE_PRESENT_MODE_ASYNC) {
+         cdt->present_mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+      } else {
+         cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
+      }
+   } else /* interval == 0 */ {
+      if (supports_immediate && present_mode != PIPE_PRESENT_MODE_VSYNC) {
          cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
-      else
+      } else {
          cdt->present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
-   } else if (interval > 0) {
-      cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
+      }
    }
+
    assert(cdt->present_modes & BITFIELD_BIT(cdt->present_mode));
 #endif
 }
@@ -145,7 +144,7 @@ kopper_CreateSurface(struct zink_screen *screen, struct kopper_displaytarget *cd
          cdt->present_modes |= BITFIELD_BIT(modes[i]);
    }
 
-   zink_kopper_set_present_mode_for_interval(cdt, cdt->info.initial_swap_interval);
+   zink_kopper_set_present_mode_for_interval(cdt, cdt->info.initial_swap_interval, PIPE_PRESENT_MODE_DEFAULT);
 
    return surface;
 fail:
@@ -1301,7 +1300,8 @@ zink_kopper_check(struct pipe_resource *pres)
 }
 
 void
-zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *pres, int interval)
+zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *pres,
+                               int interval, enum pipe_present_mode present_mode)
 {
    struct zink_resource *res = zink_resource(pres);
    struct zink_screen *screen = zink_screen(pctx->screen);
@@ -1312,7 +1312,7 @@ zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *p
    zink_tc_context_unwrap(pctx);
    zink_kopper_sync_idx(res);
 
-   zink_kopper_set_present_mode_for_interval(cdt, interval);
+   zink_kopper_set_present_mode_for_interval(cdt, interval, present_mode);
 
    if (old_present_mode == cdt->present_mode)
       return;

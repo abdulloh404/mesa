@@ -1511,6 +1511,35 @@ enum pipe_chroma_siting
 #define PIPE_MEMORY_FD
 #endif
 
+/**
+ * WSI might not be able to represent the present modes properly
+ * using something like swap interval; for example, in EGL, a swap
+ * interval of 0 usually means tearing, and depending on the platform
+ * (like Wayland), it doesn't.
+ *
+ * The same goes for swap intervals more than 1: with
+ * EGL_EXT_swap_tearing_hint, one can have a swap interval of 1 or more
+ * and still want to hint tearing separately. One can also use the same
+ * idea to configure tearing for swap intervals of 0 as well (thus
+ * allowing Wayland clients to tear with swap intervals of 0 where they
+ * couldn't before).
+ *
+ * Do note that PIPE_PRESENT_MODE_DEFAULT will depend on what the
+ * currently active swap interval is. It doesn't care about your
+ * platform-specific behavior.
+ */
+enum pipe_present_mode
+{
+   // All swap intervals are vsynced, if possible
+   PIPE_PRESENT_MODE_VSYNC,
+   // All swap intervals can tear, if possible
+   PIPE_PRESENT_MODE_ASYNC,
+   // Swap intervals <= 0 can tear, intervals > 0 are vsynced, if possible
+   PIPE_PRESENT_MODE_DEFAULT,
+};
+
+
+
 #ifdef __cplusplus
 }
 #endif
