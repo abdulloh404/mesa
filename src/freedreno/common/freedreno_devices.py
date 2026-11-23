@@ -74,27 +74,31 @@ add_gpus([
         GPUId(506),
     ], A5xxGPUInfo(num_sp_cores = 1, highest_bank_bit = 14,
                    reg_size_vec4 = 64,
-                   wave_granularity = 1))
+                   wave_granularity = 1,
+                   tile_align_w = 32))
 
 add_gpus([
         GPUId(508),
     ], A5xxGPUInfo(num_sp_cores = 1, highest_bank_bit = 14,
                    reg_size_vec4 = 64,
-                   wave_granularity = 2))
+                   wave_granularity = 2,
+                   tile_align_w = 32))
 
 # FIXME: measure on the hardware
 add_gpus([
         GPUId(510),
     ], A5xxGPUInfo(num_sp_cores = 2, highest_bank_bit = 14,
                    reg_size_vec4 = 64,
-                   wave_granularity = 1))
+                   wave_granularity = 1,
+                   tile_align_w = 32))
 
 add_gpus([
         GPUId(509),
         GPUId(512),
     ], A5xxGPUInfo(num_sp_cores = 2, highest_bank_bit = 14,
                    reg_size_vec4 = 96,
-                   wave_granularity = 1))
+                   wave_granularity = 1,
+                   tile_align_w = 32))
 
 add_gpus([
         GPUId(530),

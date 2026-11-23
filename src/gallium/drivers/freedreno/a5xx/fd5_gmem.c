@@ -24,6 +24,16 @@
 #include "fd5_program.h"
 #include "fd5_zsa.h"
 
+/* GMEM pitches count 64 bytes. In a bin whose width is an odd multiple of
+ * 32 pixels, a one-byte buffer, R8 or separate stencil, has a pitch of 32
+ * bytes more than a multiple of 64; the blob writes it rounded down.
+ */
+static uint32_t
+gmem_pitch(uint32_t pitch)
+{
+   return ROUND_DOWN_TO(pitch, 64);
+}
+
 static void
 emit_mrt(struct fd_ringbuffer *ring, unsigned nr_bufs,
          struct pipe_surface *bufs, const struct fd_gmem_stateobj *gmem)
@@ -65,8 +75,8 @@ emit_mrt(struct fd_ringbuffer *ring, unsigned nr_bufs,
                                      psurf->first_layer);
 
          if (gmem) {
-            stride = gmem->bin_w * gmem->cbuf_cpp[i];
-            size = stride * gmem->bin_h;
+            size = gmem->bin_w * gmem->cbuf_cpp[i] * gmem->bin_h;
+            stride = gmem_pitch(gmem->bin_w * gmem->cbuf_cpp[i]);
             base = gmem->cbuf_base[i];
          } else {
             stride = fd_resource_pitch(rsc, psurf->level);
@@ -172,8 +182,8 @@ emit_zs(struct fd_ringbuffer *ring, struct pipe_surface *zsbuf,
 
       if (rsc->stencil) {
          if (gmem) {
-            stride = 1 * gmem->bin_w;
-            size = stride * gmem->bin_h;
+            size = 1 * gmem->bin_w * gmem->bin_h;
+            stride = gmem_pitch(1 * gmem->bin_w);
          } else {
             stride = fd_resource_pitch(rsc->stencil, zsbuf->level);
             size = fd_resource_layer_stride(rsc, zsbuf->level);
@@ -609,8 +619,8 @@ emit_mem2gmem_surf(struct fd_batch *batch, uint32_t base,
       buf = BLIT_MRT0;
    }
 
-   stride = gmem->bin_w << fdl_cpp_shift(&rsc->layout);
-   size = stride * gmem->bin_h;
+   size = (gmem->bin_w << fdl_cpp_shift(&rsc->layout)) * gmem->bin_h;
+   stride = gmem_pitch(gmem->bin_w << fdl_cpp_shift(&rsc->layout));
 
    OUT_PKT4(ring, REG_A5XX_RB_BLIT_FLAG_DST, 4);
    OUT_RING(ring, 0x00000000); /* RB_BLIT_FLAG_DST */

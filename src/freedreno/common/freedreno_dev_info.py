@@ -150,14 +150,14 @@ class GPUInfo(Struct):
 
 class A5xxGPUInfo(GPUInfo):
     """The a5xx parts differ in how many SP cores they have, in the size
-       of their register file and how waves are allocated from it, and in
-       where their SoC interleaves memory."""
+       of their register file and how waves are allocated from it, in
+       where their SoC interleaves memory, and in their smallest tile."""
     def __init__(self, num_sp_cores, highest_bank_bit, reg_size_vec4,
-                 wave_granularity):
+                 wave_granularity, tile_align_w = 64):
         super().__init__(
             CHIP.A5XX,
             gmem_align_w = 64,  gmem_align_h = 32,
-            tile_align_w = 64,  tile_align_h = 32,
+            tile_align_w = tile_align_w,  tile_align_h = 32,
             tile_max_w   = 1024, # max_bitfield_val(7, 0, 5)
             tile_max_h   = 1024, # bins of 2048 rows and up render wrong with hw binning
             num_vsc_pipes = 16,
