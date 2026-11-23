@@ -63,15 +63,15 @@ trait Profiler: Send + Sync {
         ctx: &mut QueueContextWithState,
         work: Option<EventSig>,
     ) -> CLResult<()>;
-    fn get_time(&self, which: EventTimes) -> cl_ulong;
+    fn get_time(&self, which: EventTimes) -> Option<cl_ulong>;
     fn mark_queued(&self, time: cl_ulong);
 }
 
 struct DisabledProfiler {}
 
 impl Profiler for DisabledProfiler {
-    fn get_time(&self, _which: EventTimes) -> cl_ulong {
-        0
+    fn get_time(&self, _which: EventTimes) -> Option<cl_ulong> {
+        None
     }
 
     fn mark_queued(&self, _time: cl_ulong) {}
@@ -132,13 +132,13 @@ impl Profiler for CPUProfiler {
         Ok(())
     }
 
-    fn get_time(&self, which: EventTimes) -> cl_ulong {
-        match which {
+    fn get_time(&self, which: EventTimes) -> Option<cl_ulong> {
+        Some(match which {
             EventTimes::Queued => self.time_queued.load(PROFILING_ORDERING),
             EventTimes::Submit => self.time_submit.load(PROFILING_ORDERING),
             EventTimes::Start => self.time_start.load(PROFILING_ORDERING),
             EventTimes::End => self.time_end.load(PROFILING_ORDERING),
-        }
+        })
     }
 
     fn mark_queued(&self, time: cl_ulong) {
@@ -224,13 +224,13 @@ impl Profiler for GPUProfiler {
         Ok(())
     }
 
-    fn get_time(&self, which: EventTimes) -> cl_ulong {
-        match which {
+    fn get_time(&self, which: EventTimes) -> Option<cl_ulong> {
+        Some(match which {
             EventTimes::Queued => self.time_queued.load(PROFILING_ORDERING),
             EventTimes::Submit => self.time_submit.load(PROFILING_ORDERING),
             EventTimes::Start => self.read_timestamp_query(0),
             EventTimes::End => self.read_timestamp_query(8),
-        }
+        })
     }
 
     fn mark_queued(&self, time: cl_ulong) {
@@ -246,7 +246,7 @@ pub struct GPUEvent {
 }
 
 impl GPUEvent {
-    pub fn get_time(&self, which: EventTimes) -> cl_ulong {
+    pub fn get_time(&self, which: EventTimes) -> Option<cl_ulong> {
         self.profiling.get_time(which)
     }
 }
