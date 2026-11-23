@@ -7,6 +7,7 @@ use crate::builder::*;
 use crate::ir::*;
 use crate::liveness::*;
 use crate::model::{FAUModel, RegByteSet};
+use crate::ops::{CmpAccumOp, LogicOp, ShiftOp};
 use crate::ra;
 use compiler::smallvec::SmallVec;
 use mesa_util::bitset::{BitSet, ConstBitSet};
@@ -45,6 +46,28 @@ fn legalize_imm_src(b: &mut impl SSABuilder, op: &mut Op, src_idx: usize) {
             move_src_to_tmp(b, &mut op.srcs_mut()[src_idx], bytes);
         }
         _ => {}
+    }
+}
+
+/// Certain instructions are aliased: the encoder emits them as an ISA
+/// alias for more general instructions. For example, AND a, b actually
+/// performs LSHIFT_AND a, k0, b, which is (a << 0) & b, using a hidden
+/// zero source.  In v9-v11, this hidden source contributes to the FAU
+/// budget.  This helper identifies whether the op makes the hardware read
+/// a hidden k0.  Instructions not listed here might still read from the
+/// FAU pages, but can't go over budget.
+fn op_has_hidden_k0(op: &Op) -> bool {
+    match op {
+        // AND/OR/XOR (hidden shift_op), LSHIFT variants (hidden logic_op)
+        // excluding *_IMM, which has a different encoding starting v11+
+        Op::ShiftLop(lop) => {
+            !matches!(lop.src2.src_ref, SrcRef::Imm32(_))
+                && (lop.shift_op == ShiftOp::None
+                    || lop.logic_op == LogicOp::None)
+        }
+        // FCMP/ICMP = FCMP_OR/ICMP_OR with accum = k0
+        Op::Cmp(cmp) => cmp.accum_op == CmpAccumOp::None,
+        _ => false,
     }
 }
 
@@ -284,8 +307,16 @@ impl LegalizeFAU<'_> {
     }
 
     fn extract_srcs(&mut self, model: &dyn Model, op: &Op) {
+        // If the operation is an aliased instruction, it might have a
+        // hidden fake source that reads k0, which might count towards FAU
+        // budget.
+        if op_has_hidden_k0(op) {
+            self.reads_k0 = true;
+        }
+
         for (src_idx, src) in op.srcs().iter().enumerate() {
-            // Fake sources don't count towards FAU bounds
+            // Fake sources are never encoded, so they don't fill actual
+            // hardware slots and don't read k0.  Only exception above.
             if model.op_src_is_fake(op, src) {
                 continue;
             }

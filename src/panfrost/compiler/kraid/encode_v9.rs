@@ -2979,9 +2979,15 @@ impl V9Instr for OpShiftLop {
             };
             V9InstrInfo::from_isa(
                 isa_info,
-                src_map! {
-                    src0: src0,
-                    src2: src2,
+                if self.logic_op.is_none() {
+                    src_map! {
+                        src0: src0,
+                    }
+                } else {
+                    src_map! {
+                        src0: src0,
+                        src2: src2,
+                    }
                 },
             )
         } else if self.logic_op.is_none() {
@@ -4026,6 +4032,11 @@ pub fn v9_op_exec_time(op: &Op, arch: u8) -> Option<u8> {
 
 pub fn v9_op_is_message(op: &Op, arch: u8) -> bool {
     v9_op_info(op, arch).is_some_and(|info| info.isa_info.is_message)
+}
+
+pub fn v9_op_src_is_fake(op: &Op, src: &Src, arch: u8) -> bool {
+    v9_op_info(op, arch)
+        .is_some_and(|info| info.src_map[op.src_idx(src)] == V9InstrSrc::None)
 }
 
 pub fn v9_op_src_is_staging_reg(op: &Op, src: &Src, arch: u8) -> bool {

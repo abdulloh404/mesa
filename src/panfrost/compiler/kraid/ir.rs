@@ -1890,6 +1890,10 @@ pub trait VirtualOpcode {
         false
     }
 
+    fn src_is_fake(&self, _src: &Src) -> bool {
+        false
+    }
+
     fn src_is_64bit(&self, _src: &Src) -> bool {
         false
     }
