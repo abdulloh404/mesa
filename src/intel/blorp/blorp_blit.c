@@ -44,35 +44,11 @@ struct blorp_blit_prog_key
 
    enum isl_aux_usage tex_aux_usage;
 
-   /* Actual number of samples per pixel in the source image. */
-   uint8_t src_samples;
-
-   /* Actual number of samples per pixel in the destination image. */
-   uint8_t dst_samples;
-
-   /* Number of samples per pixel that have been configured in the surface
-    * state for texturing from.
-    */
-   uint8_t tex_samples;
-
-   /* Number of samples per pixel that have been configured in the render
-    * target.
-    */
-   uint8_t rt_samples;
-
-   /* Actual MSAA layout used by the source image. */
-   enum isl_msaa_layout src_layout;
-
-   /* Actual MSAA layout used by the destination image. */
-   enum isl_msaa_layout dst_layout;
-
-   /* MSAA layout that has been configured in the surface state for texturing
-    * from.
-    */
-   enum isl_msaa_layout tex_layout;
-
-   /* MSAA layout that has been configured in the render target. */
-   enum isl_msaa_layout rt_layout;
+   /* Tiling properties of the original image and the surface state. */
+   struct swiz_info {
+      uint8_t samples;
+      enum isl_msaa_layout layout;
+   } src, dst, tex, rt;
 
    /* The swizzle to apply to the source in the shader */
    struct isl_swizzle src_swizzle;
@@ -273,7 +249,7 @@ blorp_blit_get_cs_dst_coords(nir_builder *b, struct blorp_builder *bb)
       coord = nir_isub(b, coord, nir_load_var(b, bb->v_dst_offset));
 
    assert(bb->blorp->isl_dev->info->ver >= 30 || !bb->key->persample_msaa_dispatch);
-   return nir_trim_vector(b, coord, bb->key->dst_samples > 1 ? 3 : 2);
+   return nir_trim_vector(b, coord, bb->key->dst.samples > 1 ? 3 : 2);
 }
 
 /**
@@ -1246,6 +1222,14 @@ convert_color(struct nir_builder *b, nir_def *color,
    return nir_vec(b, out_comps, 4);
 }
 
+static void
+store_swiz_info(struct swiz_info *info,
+                const struct isl_surf *surf)
+{
+   info->samples = surf->samples;
+   info->layout = surf->msaa_layout;
+}
+
 /**
  * Generator for WM programs used in BLORP blits.
  *
@@ -1394,12 +1378,12 @@ blorp_build_nir_shader(struct blorp_context *blorp,
 
    /* Compute MSAA is only available on Gfx30+ */
    if (key->base.shader_pipeline == BLORP_SHADER_PIPELINE_COMPUTE)
-      assert(key->dst_samples == 1 || devinfo->ver >= 30);
+      assert(key->dst.samples == 1 || devinfo->ver >= 30);
 
    nir_def *src_pos, *dst_pos, *color;
 
    /* Sanity checks */
-   if (key->dst_tiled_w && key->rt_samples > 1) {
+   if (key->dst_tiled_w && key->rt.samples > 1) {
       /* If the destination image is W tiled and multisampled, then the thread
        * must be dispatched once per sample, not once per pixel.  This is
        * necessary because after conversion between W and Y tiling, there's no
@@ -1415,18 +1399,18 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        */
       assert(key->base.shader_pipeline == BLORP_SHADER_PIPELINE_RENDER ||
              devinfo->ver >= 30);
-      assert(key->rt_samples > 0);
+      assert(key->rt.samples > 0);
    }
 
    /* Make sure layout is consistent with sample count */
-   assert((key->tex_layout == ISL_MSAA_LAYOUT_NONE) ==
-          (key->tex_samples <= 1));
-   assert((key->rt_layout == ISL_MSAA_LAYOUT_NONE) ==
-          (key->rt_samples <= 1));
-   assert((key->src_layout == ISL_MSAA_LAYOUT_NONE) ==
-          (key->src_samples <= 1));
-   assert((key->dst_layout == ISL_MSAA_LAYOUT_NONE) ==
-          (key->dst_samples <= 1));
+   assert((key->tex.layout == ISL_MSAA_LAYOUT_NONE) ==
+          (key->tex.samples <= 1));
+   assert((key->rt.layout == ISL_MSAA_LAYOUT_NONE) ==
+          (key->rt.samples <= 1));
+   assert((key->src.layout == ISL_MSAA_LAYOUT_NONE) ==
+          (key->src.samples <= 1));
+   assert((key->dst.layout == ISL_MSAA_LAYOUT_NONE) ==
+          (key->dst.samples <= 1));
 
    nir_builder b;
    const bool compute =
@@ -1458,16 +1442,16 @@ blorp_build_nir_shader(struct blorp_context *blorp,
     * difference.
     */
    if (rt_tiled_w != key->dst_tiled_w ||
-       key->rt_samples != key->dst_samples ||
-       key->rt_layout != key->dst_layout) {
-      dst_pos = blorp_nir_encode_msaa(&b, dst_pos, key->rt_samples,
-                                      key->rt_layout);
+       key->rt.samples != key->dst.samples ||
+       key->rt.layout != key->dst.layout) {
+      dst_pos = blorp_nir_encode_msaa(&b, dst_pos, key->rt.samples,
+                                      key->rt.layout);
       /* Now (X, Y, S) = detile(rt_tiling, offset) */
       if (rt_tiled_w != key->dst_tiled_w)
          dst_pos = blorp_nir_retile_y_to_w(&b, dst_pos);
       /* Now (X, Y, S) = detile(rt_tiling, offset) */
-      dst_pos = blorp_nir_decode_msaa(&b, dst_pos, key->dst_samples,
-                                      key->dst_layout);
+      dst_pos = blorp_nir_decode_msaa(&b, dst_pos, key->dst.samples,
+                                      key->dst.layout);
    }
 
    nir_def *comp = NULL;
@@ -1518,7 +1502,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    /* If the source image is not multisampled, then we want to fetch sample
     * number 0, because that's the only sample there is.
     */
-   if (key->src_samples == 1)
+   if (key->src.samples == 1)
       src_pos = nir_trim_vector(&b, src_pos, 2);
 
    /* X, Y, and S are now the coordinates of the pixel in the source image
@@ -1529,7 +1513,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    case BLORP_FILTER_NONE:
    case BLORP_FILTER_NEAREST:
    case BLORP_FILTER_SAMPLE_0:
-      assert(!key->need_src_buffer || key->src_samples == 1);
+      assert(!key->need_src_buffer || key->src.samples == 1);
       /* We're going to use texelFetch, so we need integers */
       if (src_pos->num_components == 2) {
          src_pos = nir_f2i32(&b, src_pos);
@@ -1551,16 +1535,16 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        * adjust the coordinates to compensate for the difference.
        */
       if (tex_tiled_w != key->src_tiled_w ||
-          key->tex_samples != key->src_samples ||
-          key->tex_layout != key->src_layout) {
-         src_pos = blorp_nir_encode_msaa(&b, src_pos, key->src_samples,
-                                         key->src_layout);
+          key->tex.samples != key->src.samples ||
+          key->tex.layout != key->src.layout) {
+         src_pos = blorp_nir_encode_msaa(&b, src_pos, key->src.samples,
+                                         key->src.layout);
          /* Now (X, Y, S) = detile(src_tiling, offset) */
          if (tex_tiled_w != key->src_tiled_w)
             src_pos = blorp_nir_retile_w_to_y(&b, src_pos);
          /* Now (X, Y, S) = detile(tex_tiling, offset) */
-         src_pos = blorp_nir_decode_msaa(&b, src_pos, key->tex_samples,
-                                         key->tex_layout);
+         src_pos = blorp_nir_decode_msaa(&b, src_pos, key->tex.samples,
+                                         key->tex.layout);
       }
 
       if (key->need_src_offset)
@@ -1574,7 +1558,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        */
       if (key->need_src_buffer) {
          color = blorp_nir_txf_buf(&b, &bb, src_pos, key->texture_data_type);
-      } else if (key->src_samples == 1) {
+      } else if (key->src.samples == 1) {
          color = blorp_nir_txf(&b, &bb, src_pos, key->texture_data_type);
       } else {
          color = blorp_nir_txf_ms(&b, &bb, src_pos, key->texture_data_type);
@@ -1584,15 +1568,15 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    case BLORP_FILTER_BILINEAR:
       assert(!key->src_tiled_w);
       assert(!key->need_src_buffer);
-      assert(key->tex_samples == key->src_samples);
-      assert(key->tex_layout == key->src_layout);
+      assert(key->tex.samples == key->src.samples);
+      assert(key->tex.layout == key->src.layout);
 
-      if (key->src_samples == 1) {
+      if (key->src.samples == 1) {
          color = blorp_nir_tex(&b, &bb, src_pos);
       } else {
          assert(!key->use_kill);
          color = blorp_nir_manual_blend_bilinear(
-            &b, src_pos, key->src_samples, &bb);
+            &b, src_pos, key->src.samples, &bb);
       }
       break;
 
@@ -1601,8 +1585,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    case BLORP_FILTER_MAX_SAMPLE:
       assert(!key->src_tiled_w);
       assert(!key->need_src_buffer);
-      assert(key->tex_samples == key->src_samples);
-      assert(key->tex_layout == key->src_layout);
+      assert(key->tex.samples == key->src.samples);
+      assert(key->tex.layout == key->src.layout);
 
       /* Resolves (effecively) use texelFetch, so we need integers and we
        * don't care about the sample index if we got one.
@@ -1625,7 +1609,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
          color = blorp_nir_tex(&b, &bb, src_pos);
       } else {
          /* Gfx7+ hardware doesn't automatically blend. */
-         color = blorp_nir_combine_samples(&b, &bb, src_pos, key->src_samples,
+         color = blorp_nir_combine_samples(&b, &bb, src_pos, key->src.samples,
                                            key->tex_aux_usage,
                                            key->texture_data_type,
                                            key->filter);
@@ -1702,7 +1686,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       /* Load sample index for MSAA image store */
       nir_def *sample_idx = nir_imm_int(&b, 0);
 
-      if (key->dst_samples > 1) {
+      if (key->dst.samples > 1) {
          nir_def *num_layers_data =
             nir_load_inline_data_intel(
                &b, 1, 32, nir_imm_int(&b, 0),
@@ -1722,7 +1706,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
                                   sample_idx,
                                   nir_pad_vector_imm_int(&b, color, 0, 4),
                                   nir_imm_int(&b, 0),
-                                  .image_dim = key->dst_samples > 1 ?
+                                  .image_dim = key->dst.samples > 1 ?
                                                GLSL_SAMPLER_DIM_MS:
                                   GLSL_SAMPLER_DIM_2D,
                                   .image_array = true,
@@ -1733,7 +1717,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
                          sample_idx,
                          nir_pad_vector_imm_int(&b, color, 0, 4),
                          nir_imm_int(&b, 0),
-                         .image_dim = key->dst_samples > 1 ?
+                         .image_dim = key->dst.samples > 1 ?
                                       GLSL_SAMPLER_DIM_MS:
                                       GLSL_SAMPLER_DIM_2D,
                          .image_array = true,
@@ -1787,7 +1771,7 @@ blorp_get_blit_kernel_fs(struct blorp_batch *batch,
    nir->info.name =
       ralloc_strdup(nir, blorp_shader_type_to_name(key->base.shader_type));
 
-   const bool multisample_fbo = key->rt_samples > 1;
+   const bool multisample_fbo = key->rt.samples > 1;
 
    const struct blorp_program p =
       blorp_compile_fs(blorp, mem_ctx, nir, multisample_fbo, false, false,
@@ -1827,7 +1811,7 @@ blorp_get_blit_kernel_cs(struct blorp_batch *batch,
    nir->info.name = ralloc_strdup(nir, "BLORP-gpgpu-blit");
    blorp_set_cs_dims(nir, prog_key->local_y);
 
-   assert(batch->blorp->isl_dev->info->ver >= 30 || prog_key->rt_samples == 1);
+   assert(batch->blorp->isl_dev->info->ver >= 30 || prog_key->rt.samples == 1);
 
    const struct blorp_program p =
       blorp_compile_cs(blorp, mem_ctx, nir, prog_key, sizeof(*prog_key));
@@ -2228,17 +2212,7 @@ try_blorp_blit(struct blorp_batch *batch,
       key->texture_data_type = nir_type_float;
    }
 
-   /* src_samples and dst_samples are the true sample counts */
-   key->src_samples = params->src.surf.samples;
-   key->dst_samples = params->dst.surf.samples;
-
    key->tex_aux_usage = params->src.aux_usage;
-
-   /* src_layout and dst_layout indicate the true MSAA layout used by src and
-    * dst.
-    */
-   key->src_layout = params->src.surf.msaa_layout;
-   key->dst_layout = params->dst.surf.msaa_layout;
 
    /* Round floating point values to nearest integer to avoid "off by one texel"
     * kind of errors when blitting.
@@ -2392,17 +2366,9 @@ try_blorp_blit(struct blorp_batch *batch,
       key->need_src_offset = true;
    }
 
-   /* tex_samples and rt_samples are the sample counts that are set up in
-    * SURFACE_STATE.
-    */
-   key->tex_samples = params->src.surf.samples;
-   key->rt_samples  = params->dst.surf.samples;
-
-   /* tex_layout and rt_layout indicate the MSAA layout the GPU pipeline will
-    * use to access the source and destination surfaces.
-    */
-   key->tex_layout = params->src.surf.msaa_layout;
-   key->rt_layout = params->dst.surf.msaa_layout;
+   /* Store the SURFACE_STATE properties. */
+   store_swiz_info(&key->tex, &params->src.surf);
+   store_swiz_info(&key->rt, &params->dst.surf);
 
    if (params->src.surf.samples > 0 && params->dst.surf.samples > 1) {
       /* We are blitting from a multisample buffer to a multisample buffer, so
@@ -2929,6 +2895,8 @@ blorp_blit(struct blorp_batch *batch,
    key.uint32_to_sint = src_fmtl->channels.r.bits == 32 &&
                      isl_format_has_uint_channel(params.src.view.format) &&
                      isl_format_has_sint_channel(params.dst.view.format);
+   store_swiz_info(&key.src, &params.src.surf);
+   store_swiz_info(&key.dst, &params.dst.surf);
 
    params.shader_type = key.base.shader_type;
    params.shader_pipeline = key.base.shader_pipeline;
@@ -3534,6 +3502,8 @@ blorp_blit_copy(struct blorp_batch *batch,
    key.filter = BLORP_FILTER_NONE;
    key.need_src_offset = src_surf->tile_x_sa || src_surf->tile_y_sa;
    key.need_dst_offset = dst_surf->tile_x_sa || dst_surf->tile_y_sa;
+   store_swiz_info(&key.src, &params.src.surf);
+   store_swiz_info(&key.dst, &params.dst.surf);
 
    params.shader_type = key.base.shader_type;
    params.shader_pipeline = key.base.shader_pipeline;
