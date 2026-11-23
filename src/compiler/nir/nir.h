@@ -7169,6 +7169,7 @@ bool nir_opt_reassociate_matrix_mul(nir_shader *shader);
 bool nir_opt_reassociate_for_fma(nir_shader *shader);
 bool nir_opt_algebraic_sorts(nir_shader *shader);
 bool nir_opt_constant_folding(nir_shader *shader);
+bool nir_opt_constant_folding_unspecialized(nir_shader *shader);
 
 bool nir_opt_fp_math_ctrl(nir_shader *shader);
 
