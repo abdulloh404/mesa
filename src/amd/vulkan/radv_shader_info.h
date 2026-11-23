@@ -232,6 +232,7 @@ struct radv_shader_info {
       bool uses_local_invocation_idx : 1;
 
       bool uses_full_subgroups : 1;
+      bool may_have_spin_loop : 1;
       bool linear_taskmesh_dispatch : 1;
       bool has_query : 1; /* Task shader only */
       bool has_variable_block_size : 1;
