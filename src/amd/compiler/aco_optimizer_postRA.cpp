@@ -7,8 +7,6 @@
 #include "aco_ir.h"
 
 #include <algorithm>
-#include <array>
-#include <vector>
 
 namespace aco {
 namespace {
@@ -36,10 +34,10 @@ Idx overwritten_untrackable{UINT32_MAX, 3};
 Idx overwritten_unknown_instr{UINT32_MAX, 4};
 
 struct reg_writer_state {
-   using reg_table = std::array<Idx, 256>;
+   using reg_table = array<Idx, 256>;
 
    reg_table* current;
-   std::vector<std::unique_ptr<reg_table>> pending;
+   vector<std::unique_ptr<reg_table>> pending;
 
    reg_writer_state(unsigned num_blocks) : pending(num_blocks) {}
 
@@ -83,7 +81,7 @@ struct pr_opt_ctx {
    Program* program;
    Block* current_block;
    uint32_t current_instr_idx;
-   std::vector<uint16_t> uses;
+   vector<uint16_t> uses;
    reg_writer_state linear_writes;
    reg_writer_state logical_writes;
 
@@ -1372,7 +1370,7 @@ optimize_postRA(Program* program)
     * no longer have any uses.
     */
    for (auto& block : program->blocks) {
-      std::vector<aco_ptr<Instruction>> instructions;
+      vector<aco_ptr<Instruction>> instructions;
       instructions.reserve(block.instructions.size());
 
       for (aco_ptr<Instruction>& instr : block.instructions) {

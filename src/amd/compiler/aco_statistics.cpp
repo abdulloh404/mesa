@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <deque>
 #include <set>
-#include <vector>
 
 namespace aco {
 
@@ -286,13 +285,13 @@ BlockCycleEstimator::cycles_until_res_available(aco_ptr<Instruction>& instr)
    return cost;
 }
 
-static std::array<unsigned, wait_type_num>
+static array<unsigned, wait_type_num>
 get_wait_counter_info(Program* program, aco_ptr<Instruction>& instr)
 {
    /* These numbers are all a bit nonsense. LDS/VMEM/SMEM/EXP performance
     * depends a lot on the situation. */
 
-   std::array<unsigned, wait_type_num> info{};
+   array<unsigned, wait_type_num> info{};
 
    if (instr->isEXP()) {
       info[wait_type_exp] = 16;
@@ -352,7 +351,7 @@ get_wait_imm(Program* program, aco_ptr<Instruction>& instr)
          imm.exp = wait_imm::unset_counter;
    } else {
       /* If an instruction increases a counter, it waits for it to be below maximum first. */
-      std::array<unsigned, wait_type_num> wait_info = get_wait_counter_info(program, instr);
+      array<unsigned, wait_type_num> wait_info = get_wait_counter_info(program, instr);
       wait_imm max = wait_imm::max(program->gfx_level);
       for (unsigned i = 0; i < wait_type_num; i++) {
          if (wait_info[i])
@@ -474,7 +473,7 @@ BlockCycleEstimator::add(aco_ptr<Instruction>& instr)
          mem_ops[i].pop_front();
    }
 
-   std::array<unsigned, wait_type_num> wait_info = get_wait_counter_info(program, instr);
+   array<unsigned, wait_type_num> wait_info = get_wait_counter_info(program, instr);
    for (unsigned i = 0; i < wait_type_num; i++) {
       if (wait_info[i])
          mem_ops[i].push_back(cur_cycle + wait_info[i]);
@@ -618,7 +617,7 @@ collect_preasm_stats(Program* program)
 
    double latency = 0;
    double usage[(int)BlockCycleEstimator::resource_count] = {0};
-   std::vector<BlockCycleEstimator> blocks(program->blocks.size(), program);
+   vector<BlockCycleEstimator> blocks(program->blocks.size(), program);
    for (Block& block : program->blocks)
       blocks[block.index].block = &block;
 
@@ -690,7 +689,7 @@ collect_preasm_stats(Program* program)
 }
 
 void
-collect_postasm_stats(Program* program, const std::vector<uint32_t>& code)
+collect_postasm_stats(Program* program, const vector<uint32_t>& code)
 {
    uint32_t code_hash = util_hash_crc32(code.data(), code.size() * 4);
    uint32_t dwords[] = {code_hash, program->config->mem_ordered};

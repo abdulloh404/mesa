@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
-#include <vector>
 
 namespace aco {
 
@@ -33,18 +32,18 @@ struct branch_info {
 struct asm_context {
    Program* program;
    enum amd_gfx_level gfx_level;
-   std::vector<unsigned> block_emit_order;
-   std::vector<branch_info> branches;
+   vector<unsigned> block_emit_order;
+   vector<branch_info> branches;
    std::map<unsigned, constaddr_info> constaddrs;
    std::map<unsigned, constaddr_info> resumeaddrs;
-   std::vector<struct aco_symbol>& symbols;
+   vector<struct aco_symbol>& symbols;
    uint32_t loop_preheader = -1u;
    uint32_t loop_latch = -1u;
    uint32_t loop_exit = -1u;
    const int16_t* opcode;
    // TODO: keep track of branch instructions referring blocks
    // and, when emitting the block, correct the offset in instr
-   asm_context(Program* program_, std::vector<struct aco_symbol>& symbols_)
+   asm_context(Program* program_, vector<struct aco_symbol>& symbols_)
        : program(program_), gfx_level(program->gfx_level), symbols(symbols_)
    {
       if (gfx_level <= GFX7)
@@ -148,7 +147,7 @@ get_gfx12_cpol(const T& instr)
 }
 
 void
-emit_sop2_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_sop2_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
 
@@ -161,7 +160,7 @@ emit_sop2_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_sopk_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_sopk_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const SALU_instruction& sopk = instr->salu();
@@ -194,7 +193,7 @@ emit_sopk_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_sop1_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_sop1_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
 
@@ -206,7 +205,7 @@ emit_sop1_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_sopc_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_sopc_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
 
@@ -218,7 +217,7 @@ emit_sopc_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_sopp_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr,
+emit_sopp_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr,
                       bool force_imm = false)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
@@ -237,7 +236,7 @@ emit_sopp_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_smem_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_smem_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const SMEM_instruction& smem = instr->smem();
@@ -343,7 +342,7 @@ emit_smem_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_vop2_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_vop2_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const VALU_instruction& valu = instr->valu();
@@ -360,7 +359,7 @@ emit_vop2_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_vop1_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_vop1_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const VALU_instruction& valu = instr->valu();
@@ -379,7 +378,7 @@ emit_vop1_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_vopc_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_vopc_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const VALU_instruction& valu = instr->valu();
@@ -394,7 +393,7 @@ emit_vopc_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_vintrp_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_vintrp_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const VINTRP_instruction& interp = instr->vintrp();
@@ -453,8 +452,7 @@ emit_vintrp_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Inst
 }
 
 void
-emit_vinterp_inreg_instruction(asm_context& ctx, std::vector<uint32_t>& out,
-                               const Instruction* instr)
+emit_vinterp_inreg_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const VINTERP_inreg_instruction& interp = instr->vinterp_inreg();
@@ -476,7 +474,7 @@ emit_vinterp_inreg_instruction(asm_context& ctx, std::vector<uint32_t>& out,
 }
 
 void
-emit_vopd_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_vopd_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const VOPD_instruction& vopd = instr->vopd();
@@ -500,7 +498,7 @@ emit_vopd_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_ds_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_ds_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const DS_instruction& ds = instr->ds();
@@ -534,7 +532,7 @@ emit_ds_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruct
 }
 
 void
-emit_ldsdir_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_ldsdir_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const LDSDIR_instruction& dir = instr->ldsdir();
@@ -551,7 +549,7 @@ emit_ldsdir_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Inst
 }
 
 void
-emit_mubuf_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_mubuf_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const MUBUF_instruction& mubuf = instr->mubuf();
@@ -603,7 +601,7 @@ emit_mubuf_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instr
 }
 
 void
-emit_mubuf_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_mubuf_instruction_gfx12(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const MUBUF_instruction& mubuf = instr->mubuf();
@@ -640,7 +638,7 @@ emit_mubuf_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out, const
 }
 
 void
-emit_mtbuf_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_mtbuf_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const MTBUF_instruction& mtbuf = instr->mtbuf();
@@ -696,7 +694,7 @@ emit_mtbuf_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instr
 }
 
 void
-emit_mtbuf_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_mtbuf_instruction_gfx12(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const MTBUF_instruction& mtbuf = instr->mtbuf();
@@ -734,7 +732,7 @@ emit_mtbuf_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out, const
 }
 
 void
-emit_mimg_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_mimg_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const MIMG_instruction& mimg = instr->mimg();
@@ -813,7 +811,7 @@ emit_mimg_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 
    if (nsa_dwords) {
       out.resize(out.size() + nsa_dwords);
-      std::vector<uint32_t>::iterator nsa = std::prev(out.end(), nsa_dwords);
+      vector<uint32_t>::iterator nsa = std::prev(out.end(), nsa_dwords);
       for (unsigned i = 4, k = 0; i < instr->operands.size(); i++) {
          if (instr->operands[i - 1].isVectorAligned())
             continue;
@@ -824,7 +822,7 @@ emit_mimg_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_mimg_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_mimg_instruction_gfx12(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const MIMG_instruction& mimg = instr->mimg();
@@ -880,7 +878,7 @@ emit_mimg_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out, const 
 }
 
 void
-emit_flatlike_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_flatlike_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const FLAT_instruction& flat = instr->flatlike();
@@ -947,8 +945,7 @@ emit_flatlike_instruction(asm_context& ctx, std::vector<uint32_t>& out, const In
 }
 
 void
-emit_flatlike_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out,
-                                const Instruction* instr)
+emit_flatlike_instruction_gfx12(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const FLAT_instruction& flat = instr->flatlike();
@@ -986,7 +983,7 @@ emit_flatlike_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out,
 }
 
 void
-emit_exp_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_exp_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    const Export_instruction& exp = instr->exp();
    uint32_t encoding;
@@ -1022,10 +1019,10 @@ emit_exp_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruc
    out.push_back(encoding);
 }
 
-void emit_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction* instr);
+void emit_instruction(asm_context& ctx, vector<uint32_t>& out, Instruction* instr);
 
 void
-emit_dpp16_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction* instr)
+emit_dpp16_instruction(asm_context& ctx, vector<uint32_t>& out, Instruction* instr)
 {
    assert(ctx.gfx_level >= GFX8);
    DPP16_instruction& dpp = instr->dpp16();
@@ -1053,7 +1050,7 @@ emit_dpp16_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction
 }
 
 void
-emit_dpp8_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction* instr)
+emit_dpp8_instruction(asm_context& ctx, vector<uint32_t>& out, Instruction* instr)
 {
    assert(ctx.gfx_level >= GFX10);
    DPP8_instruction& dpp = instr->dpp8();
@@ -1073,7 +1070,7 @@ emit_dpp8_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction*
 }
 
 void
-emit_vop3_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_vop3_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const VALU_instruction& vop3 = instr->valu();
@@ -1141,7 +1138,7 @@ emit_vop3_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 }
 
 void
-emit_vop3p_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
+emit_vop3p_instruction(asm_context& ctx, vector<uint32_t>& out, const Instruction* instr)
 {
    uint32_t opcode = ctx.opcode[(int)instr->opcode];
    const VALU_instruction& vop3 = instr->valu();
@@ -1178,7 +1175,7 @@ emit_vop3p_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instr
 }
 
 void
-emit_sdwa_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction* instr)
+emit_sdwa_instruction(asm_context& ctx, vector<uint32_t>& out, Instruction* instr)
 {
    assert(ctx.gfx_level >= GFX8 && ctx.gfx_level < GFX11);
    SDWA_instruction& sdwa = instr->sdwa();
@@ -1231,7 +1228,7 @@ emit_sdwa_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction*
 }
 
 void
-emit_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction* instr)
+emit_instruction(asm_context& ctx, vector<uint32_t>& out, Instruction* instr)
 {
    /* lower remaining pseudo-instructions */
    if (instr->opcode == aco_opcode::p_constaddr_getpc) {
@@ -1437,7 +1434,7 @@ emit_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction* inst
 }
 
 void
-emit_block(asm_context& ctx, std::vector<uint32_t>& out, Block& block)
+emit_block(asm_context& ctx, vector<uint32_t>& out, Block& block)
 {
    block.offset = out.size();
    ctx.block_emit_order.push_back(block.index);
@@ -1458,13 +1455,13 @@ emit_block(asm_context& ctx, std::vector<uint32_t>& out, Block& block)
 }
 
 void
-fix_exports(asm_context& ctx, std::vector<uint32_t>& out, Program* program)
+fix_exports(asm_context& ctx, vector<uint32_t>& out, Program* program)
 {
    bool exported = false;
    for (Block& block : program->blocks) {
       if (!(block.kind & block_kind_export_end))
          continue;
-      std::vector<aco_ptr<Instruction>>::reverse_iterator it = block.instructions.rbegin();
+      vector<aco_ptr<Instruction>>::reverse_iterator it = block.instructions.rbegin();
       while (it != block.instructions.rend()) {
          if ((*it)->isEXP()) {
             Export_instruction& exp = (*it)->exp();
@@ -1503,8 +1500,8 @@ fix_exports(asm_context& ctx, std::vector<uint32_t>& out, Program* program)
 }
 
 static void
-insert_code(asm_context& ctx, std::vector<uint32_t>& out, unsigned insert_before,
-            const std::vector<uint32_t>& code)
+insert_code(asm_context& ctx, vector<uint32_t>& out, unsigned insert_before,
+            const vector<uint32_t>& code)
 {
    out.insert(out.begin() + insert_before, code.begin(), code.end());
    unsigned insert_count = code.size();
@@ -1544,7 +1541,7 @@ insert_code(asm_context& ctx, std::vector<uint32_t>& out, unsigned insert_before
 }
 
 static void
-fix_branches_gfx10(asm_context& ctx, std::vector<uint32_t>& out)
+fix_branches_gfx10(asm_context& ctx, vector<uint32_t>& out)
 {
    /* Branches with an offset of 0x3f are buggy on GFX10,
     * we workaround by inserting NOPs if needed.
@@ -1559,21 +1556,21 @@ fix_branches_gfx10(asm_context& ctx, std::vector<uint32_t>& out)
 
       if (gfx10_3f_bug) {
          /* Insert an s_nop after the branch */
-         std::vector<uint32_t> s_nop_0 = {0xbf800000u};
+         vector<uint32_t> s_nop_0 = {0xbf800000u};
          insert_code(ctx, out, buggy_branch_it->pos + 1, s_nop_0);
       }
    } while (gfx10_3f_bug);
 }
 
 void
-chain_branches(asm_context& ctx, std::vector<uint32_t>& out, branch_info& branch)
+chain_branches(asm_context& ctx, vector<uint32_t>& out, branch_info& branch)
 {
    /* Create an empty block in order to remember the offset of the chained branch instruction.
     * The new branch instructions are inserted into the program in source code order.
     */
    Block* new_block = ctx.program->create_and_insert_block();
    Builder bld(ctx.program);
-   std::vector<uint32_t> code;
+   vector<uint32_t> code;
    Instruction* branch_instr;
 
    /* Re-direct original branch to new block (offset). */
@@ -1686,7 +1683,7 @@ chain_branches(asm_context& ctx, std::vector<uint32_t>& out, branch_info& branch
 }
 
 void
-fix_branches(asm_context& ctx, std::vector<uint32_t>& out)
+fix_branches(asm_context& ctx, vector<uint32_t>& out)
 {
    bool repeat = false;
    do {
@@ -1710,7 +1707,7 @@ fix_branches(asm_context& ctx, std::vector<uint32_t>& out)
 }
 
 void
-fix_constaddrs(asm_context& ctx, std::vector<uint32_t>& out)
+fix_constaddrs(asm_context& ctx, vector<uint32_t>& out)
 {
    for (auto& constaddr : ctx.constaddrs) {
       constaddr_info& info = constaddr.second;
@@ -1730,7 +1727,7 @@ fix_constaddrs(asm_context& ctx, std::vector<uint32_t>& out)
 }
 
 void
-align_block(asm_context& ctx, std::vector<uint32_t>& code, Block& block)
+align_block(asm_context& ctx, vector<uint32_t>& code, Block& block)
 {
    /* Align the previous loop. */
    if (ctx.loop_latch != -1u &&
@@ -1742,7 +1739,7 @@ align_block(asm_context& ctx, std::vector<uint32_t>& code, Block& block)
       ctx.loop_preheader = -1u;
       ctx.loop_latch = -1u;
       ctx.loop_exit = -1u;
-      std::vector<uint32_t> nops;
+      vector<uint32_t> nops;
 
       const unsigned loop_num_cl = DIV_ROUND_UP(code.size() - loop_latch.offset, 16);
 
@@ -1837,7 +1834,7 @@ align_block(asm_context& ctx, std::vector<uint32_t>& code, Block& block)
 }
 
 void
-emit_loop_latch(asm_context& ctx, std::vector<uint32_t>& code, Block& block)
+emit_loop_latch(asm_context& ctx, vector<uint32_t>& code, Block& block)
 {
    /* No actual loop. */
    if (block.linear_preds.size() == 1)
@@ -1859,7 +1856,7 @@ emit_loop_latch(asm_context& ctx, std::vector<uint32_t>& code, Block& block)
 }
 
 void
-emit_program(Program* program, std::vector<uint32_t>& code, std::vector<struct aco_symbol>& symbols,
+emit_program(Program* program, vector<uint32_t>& code, vector<struct aco_symbol>& symbols,
              bool append_endpgm, aco_callback_params* params)
 {
    asm_context ctx(program, symbols);

@@ -129,7 +129,7 @@ setup_cs(const char* input_spec, enum amd_gfx_level gfx_level, enum radeon_famil
    create_program(gfx_level, compute_cs, wave_size, family);
 
    if (input_spec) {
-      std::vector<RegClass> input_classes;
+      vector<RegClass> input_classes;
       while (input_spec[0]) {
          RegType type = input_spec[0] == 'v' ? RegType::vgpr : RegType::sgpr;
          unsigned size = input_spec[1] - '0';
@@ -393,8 +393,8 @@ void
 finish_assembler_test()
 {
    finish_program(program.get());
-   std::vector<uint32_t> binary;
-   std::vector<aco_symbol> symbols;
+   vector<uint32_t> binary;
+   vector<aco_symbol> symbols;
    aco_callback_params params = {};
    emit_program(program.get(), binary, symbols, true, &params);
 

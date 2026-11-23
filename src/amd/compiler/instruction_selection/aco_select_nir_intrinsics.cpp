@@ -219,7 +219,7 @@ emit_vector_as_uniform(isel_context* ctx, Temp src, Temp dst,
       Instruction* split_raw = split.get();
       ctx->block->instructions.emplace_back(std::move(split));
 
-      std::array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
+      array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
       aco_ptr<Instruction> vec{
          create_instruction(aco_opcode::p_create_vector, Format::PSEUDO, src.size(), 1)};
       vec->definitions[0] = Definition(dst);
@@ -376,7 +376,7 @@ emit_load(isel_context* ctx, Builder& bld, const LoadEmitInfo& info,
 
    /* create array of components */
    unsigned components_split = 0;
-   std::array<Temp, NIR_MAX_VEC_COMPONENTS> allocated_vec;
+   array<Temp, NIR_MAX_VEC_COMPONENTS> allocated_vec;
    bool has_vgprs = false;
    for (unsigned i = 0; i < num_vals;) {
       Temp* const tmp = (Temp*)alloca(num_vals * sizeof(Temp));
@@ -1019,7 +1019,7 @@ split_store_data(isel_context* ctx, RegType dst_type, unsigned count, Temp* dst,
    for (unsigned i = 0; i < count; i++)
       dst[i] = bld.tmp(RegClass::get(dst_type, bytes[i]));
 
-   std::vector<Temp> temps;
+   vector<Temp> temps;
    /* use allocated_vec if possible */
    auto it = ctx->allocated_vec.find(src.id());
    if (it != ctx->allocated_vec.end()) {
@@ -1616,14 +1616,14 @@ visit_bvh64_intersect_ray_amd(isel_context* ctx, nir_intrinsic_instr* instr)
     * node_pointer, ray_extent, ray_origin, ray_dir, ray_inv_dir.
     * These directly match the NIR intrinsic sources.
     */
-   std::vector<Temp> args = {
+   vector<Temp> args = {
       node, tmax, origin, dir, inv_dir,
    };
 
    /* Use vector-aligned scalar operands in order to avoid unnecessary copies
     * when creating vectors.
     */
-   std::vector<Operand> scalar_args;
+   vector<Operand> scalar_args;
    for (Temp tmp : args) {
       for (unsigned i = 0; i < tmp.size(); i++) {
          scalar_args.push_back(Operand(emit_extract_vector(ctx, tmp, i, v1)));
@@ -1670,12 +1670,12 @@ visit_bvh8_intersect_ray_amd(isel_context* ctx, nir_intrinsic_instr* instr)
    Temp new_origin = bld.tmp(v3);
    Temp new_dir = bld.tmp(v3);
 
-   std::vector<Temp> args = {bvh_base, tmax, cull_mask, origin, dir, node_id};
+   vector<Temp> args = {bvh_base, tmax, cull_mask, origin, dir, node_id};
 
    /* Use vector-aligned scalar operands in order to avoid unnecessary copies
     * when creating vectors.
     */
-   std::vector<Operand> scalar_args;
+   vector<Operand> scalar_args;
    for (unsigned i = 0; i < args.size(); ++i) {
       Temp tmp = args[i];
       for (unsigned j = 0; j < tmp.size(); j++) {
@@ -1717,7 +1717,7 @@ visit_bvh8_intersect_ray_amd(isel_context* ctx, nir_intrinsic_instr* instr)
    create_vec_from_array(ctx, vec, 16, RegType::vgpr, 4, 0, dst);
 }
 
-static std::vector<Temp>
+static vector<Temp>
 get_image_coords(isel_context* ctx, const nir_intrinsic_instr* instr)
 {
 
@@ -1732,7 +1732,7 @@ get_image_coords(isel_context* ctx, const nir_intrinsic_instr* instr)
    bool is_ms = (dim == GLSL_SAMPLER_DIM_MS || dim == GLSL_SAMPLER_DIM_SUBPASS_MS);
    bool gfx9_1d = ctx->options->gfx_level == GFX9 && dim == GLSL_SAMPLER_DIM_1D;
    int count = image_type_to_components_count(dim, is_array);
-   std::vector<Temp> coords;
+   vector<Temp> coords;
    Builder bld(ctx->program, ctx->block);
 
    if (gfx9_1d) {
@@ -1865,7 +1865,7 @@ visit_image_load(isel_context* ctx, nir_intrinsic_instr* instr)
    enum gl_access_qualifier access = nir_intrinsic_access(instr);
    bool disable_wqm = access & ACCESS_SKIP_HELPERS;
 
-   std::vector<Temp> coords = get_image_coords(ctx, instr);
+   vector<Temp> coords = get_image_coords(ctx, instr);
 
    aco_opcode opcode;
    if (instr->intrinsic == nir_intrinsic_bindless_image_fragment_mask_load_amd) {
@@ -2025,7 +2025,7 @@ visit_image_store(isel_context* ctx, nir_intrinsic_instr* instr)
    }
 
    assert(data.type() == RegType::vgpr);
-   std::vector<Temp> coords = get_image_coords(ctx, instr);
+   vector<Temp> coords = get_image_coords(ctx, instr);
    Temp resource = bld.as_uniform(get_ssa_temp(ctx, instr->src[0].ssa));
 
    bool level_zero = nir_src_is_const(instr->src[4]) && nir_src_as_uint(instr->src[4]) == 0;
@@ -2197,9 +2197,9 @@ visit_image_atomic(isel_context* ctx, nir_intrinsic_instr* instr)
       return;
    }
 
-   std::vector<Temp> coords = get_image_coords(ctx, instr);
+   vector<Temp> coords = get_image_coords(ctx, instr);
    Temp resource = bld.as_uniform(get_ssa_temp(ctx, instr->src[0].ssa));
-   std::vector<Temp> tmps;
+   vector<Temp> tmps;
    if (return_previous)
       tmps = {(cmpswap ? bld.tmp(data.regClass()) : dst)};
    MIMG_instruction* mimg =

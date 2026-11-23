@@ -9,9 +9,6 @@
 
 #include "util/bitset.h"
 
-#include <array>
-#include <vector>
-
 namespace aco {
 
 namespace {
@@ -108,7 +105,7 @@ struct alu_delay_info {
 
 struct delay_ctx {
    Program* program;
-   std::array<alu_delay_info, 512> gpr_delay;
+   array<alu_delay_info, 512> gpr_delay;
    bitset<512> active_gprs;
 
    delay_ctx() {}
@@ -269,8 +266,7 @@ gen_alu(Instruction* instr, delay_ctx& ctx)
 }
 
 void
-emit_delay_alu(delay_ctx& ctx, std::vector<aco_ptr<Instruction>>& instructions,
-               alu_delay_info& delay)
+emit_delay_alu(delay_ctx& ctx, vector<aco_ptr<Instruction>>& instructions, alu_delay_info& delay)
 {
    uint32_t imm = 0;
    if (delay.trans_instrs != delay.trans_nop) {
@@ -298,7 +294,7 @@ emit_delay_alu(delay_ctx& ctx, std::vector<aco_ptr<Instruction>>& instructions,
 void
 handle_block(Program* program, Block& block, delay_ctx& ctx)
 {
-   std::vector<aco_ptr<Instruction>> new_instructions;
+   vector<aco_ptr<Instruction>> new_instructions;
    alu_delay_info queued_delay;
 
    for (size_t i = 0; i < block.instructions.size(); i++) {

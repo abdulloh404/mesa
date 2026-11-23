@@ -6,6 +6,8 @@
 
 #include "aco_interface.h"
 
+#include "util/aco_util.h"
+
 #if AMD_LLVM_AVAILABLE
 #include "util/u_dynarray.h"
 #include "util/u_endian.h"
@@ -15,7 +17,6 @@
 #include "ac_gpu_info.h"
 #include "ac_shader_util.h"
 #include <sid.h>
-#include <vector>
 
 using namespace llvm::ELF;
 
@@ -233,7 +234,7 @@ aco_create_elf(const ac_compiler_info* compiler_info, const aco_callback_params*
    add_config(&elf, &params->config, params->wave_size, compiler_info, config_data);
 
    /* Create a copy if we need to adjust the code for constant relocations. */
-   std::vector<uint32_t> code;
+   aco::vector<uint32_t> code;
    if (params->constants_size)
       code.insert(code.end(), params->code, params->code + params->exec_size);
 
@@ -257,7 +258,7 @@ aco_create_elf(const ac_compiler_info* compiler_info, const aco_callback_params*
       rodata = aco_elf_add_section(&elf, const_shdr, 4, params->constants);
    }
 
-   std::vector<Elf64_Sym> symbols;
+   aco::vector<Elf64_Sym> symbols;
    unsigned rodata_sym = 0;
 
    Elf64_Sym undef_sym = {0};
@@ -298,7 +299,7 @@ aco_create_elf(const ac_compiler_info* compiler_info, const aco_callback_params*
       symtab = aco_elf_add_section(&elf, shdr, 8, symbols.data());
    }
 
-   std::vector<Elf64_Rel> relocs;
+   aco::vector<Elf64_Rel> relocs;
    for (size_t i = 0; i < params->num_symbols; i++) {
       const aco_symbol* sym = &params->symbols[i];
       if (sym->id != aco_symbol_const_data_addr || !rodata)

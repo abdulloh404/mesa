@@ -10,7 +10,6 @@
 #include "util/enum_operators.h"
 
 #include <algorithm>
-#include <vector>
 
 namespace aco {
 
@@ -29,9 +28,9 @@ struct ssa_state {
    unsigned loop_nest_depth;
    RegClass rc;
 
-   std::vector<pred_defined> any_pred_defined;
-   std::vector<bool> visited;
-   std::vector<Operand> outputs; /* the output per block */
+   vector<pred_defined> any_pred_defined;
+   vector<bool> visited;
+   vector<Operand> outputs; /* the output per block */
 };
 
 Operand get_output(Program* program, unsigned block_idx, ssa_state* state);

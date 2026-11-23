@@ -10,7 +10,6 @@
 #include "common/amdgfxregs.h"
 
 #include <map>
-#include <vector>
 
 namespace aco {
 
@@ -19,7 +18,7 @@ namespace {
 struct lower_context {
    Program* program;
    Block* block;
-   std::vector<aco_ptr<Instruction>> instructions;
+   vector<aco_ptr<Instruction>> instructions;
 };
 
 /* Class for obtaining where s_sendmsg(MSG_ORDERED_PS_DONE) must be done in a Primitive Ordered

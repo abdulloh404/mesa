@@ -23,7 +23,6 @@
 #include "amd_family.h"
 #include <algorithm>
 #include <memory>
-#include <vector>
 
 typedef struct nir_shader nir_shader;
 typedef struct nir_parameter nir_parameter;
@@ -2031,7 +2030,7 @@ uint16_t is_atomic_or_control_instr(Program* program, const Instruction* instr,
 memory_sync_info get_sync_info(const Instruction* instr);
 
 inline bool
-is_dead(const std::vector<uint16_t>& uses, const Instruction* instr)
+is_dead(const vector<uint16_t>& uses, const Instruction* instr)
 {
    if (instr->definitions.empty() || instr->isBranch() || instr->isCall() ||
        instr->opcode == aco_opcode::p_startpgm || instr->opcode == aco_opcode::p_init_scratch ||
@@ -2168,7 +2167,7 @@ struct Block {
    float_mode fp_mode;
    unsigned index;
    unsigned offset = 0;
-   std::vector<aco_ptr<Instruction>> instructions;
+   vector<aco_ptr<Instruction>> instructions;
    edge_vec logical_preds;
    edge_vec linear_preds;
    edge_vec logical_succs;
@@ -2321,8 +2320,8 @@ enum class CompilationProgress {
 class Program final {
 public:
    aco::monotonic_buffer_resource m{65536};
-   std::vector<Block> blocks;
-   std::vector<RegClass> temp_rc = {s1};
+   vector<Block> blocks;
+   vector<RegClass> temp_rc = {s1};
    RegisterDemand max_reg_demand = RegisterDemand();
    RegisterDemand max_call_spills = RegisterDemand();
    RegisterDemand fixed_reg_demand = RegisterDemand();
@@ -2342,9 +2341,9 @@ public:
    bool is_prolog = false;
    bool is_epilog = false;
 
-   std::vector<ac_shader_debug_info> debug_info;
+   vector<ac_shader_debug_info> debug_info;
 
-   std::vector<uint8_t> constant_data;
+   vector<uint8_t> constant_data;
    /* Private segment buffers and scratch offsets. One entry per start/resume block */
    aco::small_vec<Temp, 2> private_segment_buffers;
    aco::small_vec<Temp, 2> scratch_offsets;
@@ -2368,7 +2367,7 @@ public:
    unsigned next_divergent_if_logical_depth = 0;
    unsigned next_uniform_if_depth = 0;
 
-   std::vector<Definition> args_pending_vmem;
+   vector<Definition> args_pending_vmem;
 
    /* For shader part with previous shader part that has lds access. */
    bool pending_lds_access = false;
@@ -2384,7 +2383,7 @@ public:
    struct {
       monotonic_buffer_resource memory;
       /* live-in temps per block */
-      std::vector<IDSet> live_in;
+      vector<IDSet> live_in;
    } live;
 
    struct {
@@ -2473,7 +2472,7 @@ void lower_subdword(Program* program);
 void calc_min_waves(Program* program);
 void update_vgpr_sgpr_demand(Program* program, const RegisterDemand new_demand);
 void live_var_analysis(Program* program);
-std::vector<uint16_t> dead_code_analysis(Program* program);
+vector<uint16_t> dead_code_analysis(Program* program);
 void dominator_tree(Program* program);
 void insert_exec_mask(Program* program);
 void disable_wqm(Program* program);
@@ -2498,15 +2497,14 @@ void insert_delay_alu(Program* program);
 void combine_delay_alu(Program* program);
 void insert_NOPs(Program* program);
 void form_hard_clauses(Program* program);
-void emit_program(Program* program, std::vector<uint32_t>& code,
-                  std::vector<struct aco_symbol>& symbols, bool append_endpgm,
-                  aco_callback_params* params);
+void emit_program(Program* program, vector<uint32_t>& code, vector<struct aco_symbol>& symbols,
+                  bool append_endpgm, aco_callback_params* params);
 /**
  * Returns true if print_asm can disassemble the given program for the current build/runtime
  * configuration
  */
 bool check_print_asm_support(Program* program, enum radeon_family family);
-bool print_asm(Program* program, enum radeon_family family, std::vector<uint32_t>& binary,
+bool print_asm(Program* program, enum radeon_family family, vector<uint32_t>& binary,
                unsigned exec_size, FILE* output);
 bool validate_ir(Program* program);
 bool validate_cfg(Program* program);
@@ -2515,7 +2513,7 @@ bool validate_live_vars(Program* program);
 
 void collect_presched_stats(Program* program);
 void collect_preasm_stats(Program* program);
-void collect_postasm_stats(Program* program, const std::vector<uint32_t>& code);
+void collect_postasm_stats(Program* program, const vector<uint32_t>& code);
 
 struct Instruction_cycle_info {
    /* Latency until the result is ready (if not needing a waitcnt) */

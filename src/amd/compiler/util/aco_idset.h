@@ -6,9 +6,9 @@
 #ifndef ACO_IDSET_H
 #define ACO_IDSET_H
 
+#include "aco_array.h"
 #include "aco_monotonic_allocator.h"
 
-#include <array>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,14 +19,14 @@ namespace aco {
  * the ability to efficiently iterate over contained elements.
  *
  * Internally implemented as a map of fixed-size bit vectors: If the set contains an ID, the
- * corresponding bit in the appropriate bit vector is set. It doesn't use std::vector<bool> since
+ * corresponding bit in the appropriate bit vector is set. It doesn't use vector<bool> since
  * we then couldn't efficiently iterate over the elements.
  *
  * The interface resembles a subset of std::set/std::unordered_set.
  */
 struct IDSet {
    static const uint32_t block_size = 1024u;
-   using block_t = std::array<uint64_t, block_size / 64>;
+   using block_t = array<uint64_t, block_size / 64>;
 
    struct Iterator {
       const IDSet* set;

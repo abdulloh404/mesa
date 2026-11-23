@@ -10,10 +10,8 @@
 #include "util/enum_operators.h"
 
 #include <algorithm>
-#include <array>
 #include <map>
 #include <optional>
-#include <vector>
 
 namespace aco {
 namespace {
@@ -147,10 +145,10 @@ struct ra_ctx {
    Program* program;
    Block* block = NULL;
    aco::monotonic_buffer_resource memory;
-   std::vector<assignment> assignments;
-   std::vector<aco::unordered_map<uint32_t, Temp>> renames;
-   std::vector<std::pair<uint32_t, PhysReg>> loop_header;
-   std::vector<vector_operand> vector_operands;
+   vector<assignment> assignments;
+   vector<aco::unordered_map<uint32_t, Temp>> renames;
+   vector<std::pair<uint32_t, PhysReg>> loop_header;
+   vector<vector_operand> vector_operands;
    aco::unordered_map<uint32_t, Temp> orig_names;
    aco::unordered_map<uint32_t, vector_info> vectors;
    aco::unordered_map<uint32_t, Instruction*> split_vectors;
@@ -396,8 +394,8 @@ class RegisterFile {
 public:
    RegisterFile() { regs.fill(0); }
 
-   std::array<uint32_t, 512> regs;
-   std::map<uint32_t, std::array<uint32_t, 4>> subdword_regs;
+   array<uint32_t, 512> regs;
+   std::map<uint32_t, array<uint32_t, 4>> subdword_regs;
 
    const uint32_t& operator[](PhysReg index) const { return regs[index]; }
 
@@ -531,12 +529,12 @@ private:
          regs[i] = 0xF0000000;
 
          /* emplace or get */
-         std::array<uint32_t, 4>& sub =
-            subdword_regs.emplace(i, std::array<uint32_t, 4>{0, 0, 0, 0}).first->second;
+         array<uint32_t, 4>& sub =
+            subdword_regs.emplace(i, array<uint32_t, 4>{0, 0, 0, 0}).first->second;
          for (unsigned j = i.byte(); i * 4 + j < start.reg_b + num_bytes && j < 4; j++)
             sub[j] = val;
 
-         if (sub == std::array<uint32_t, 4>{0, 0, 0, 0}) {
+         if (sub == array<uint32_t, 4>{0, 0, 0, 0}) {
             subdword_regs.erase(i);
             regs[i] = 0;
          }
@@ -544,8 +542,8 @@ private:
    }
 };
 
-std::vector<unsigned> find_vars(ra_ctx& ctx, const RegisterFile& reg_file,
-                                const PhysRegInterval reg_interval);
+vector<unsigned> find_vars(ra_ctx& ctx, const RegisterFile& reg_file,
+                           const PhysRegInterval reg_interval);
 
 /* helper function for debugging */
 UNUSED void
@@ -923,7 +921,7 @@ rename_operands_for_copy(RegisterFile& reg_file, const parallelcopy& copy,
 }
 
 void
-update_renames(ra_ctx& ctx, RegisterFile& reg_file, std::vector<parallelcopy>& parallelcopies,
+update_renames(ra_ctx& ctx, RegisterFile& reg_file, vector<parallelcopy>& parallelcopies,
                aco_ptr<Instruction>& instr, bool fill_operands = false, bool clear_operands = true,
                bool never_rename = false)
 {
@@ -1087,8 +1085,7 @@ get_reg_simple(ra_ctx& ctx, const RegisterFile& reg_file, DefInfo info,
     * larger instruction encodings or copies
     * TODO: don't do this in situations where it doesn't benefit */
    if (rc.is_subdword()) {
-      for (const std::pair<const uint32_t, std::array<uint32_t, 4>>& entry :
-           reg_file.subdword_regs) {
+      for (const std::pair<const uint32_t, array<uint32_t, 4>>& entry : reg_file.subdword_regs) {
          assert(reg_file[PhysReg{entry.first}] == 0xF0000000);
          if (!bounds.contains({PhysReg{entry.first}, rc.size()}))
             continue;
@@ -1120,10 +1117,10 @@ get_reg_simple(ra_ctx& ctx, const RegisterFile& reg_file, DefInfo info,
 }
 
 /* collect variables from a register area */
-std::vector<unsigned>
+vector<unsigned>
 find_vars(ra_ctx& ctx, const RegisterFile& reg_file, const PhysRegInterval reg_interval)
 {
-   std::vector<unsigned> vars;
+   vector<unsigned> vars;
    for (PhysReg j : reg_interval) {
       if (reg_file.is_blocked(j))
          continue;
@@ -1143,7 +1140,7 @@ find_vars(ra_ctx& ctx, const RegisterFile& reg_file, const PhysRegInterval reg_i
 }
 
 void
-collect_vars(ra_ctx& ctx, RegisterFile& reg_file, std::vector<unsigned>& ids)
+collect_vars(ra_ctx& ctx, RegisterFile& reg_file, vector<unsigned>& ids)
 {
    std::sort(ids.begin(), ids.end(),
              [&](unsigned a, unsigned b)
@@ -1164,18 +1161,18 @@ collect_vars(ra_ctx& ctx, RegisterFile& reg_file, std::vector<unsigned>& ids)
  * variables are sorted in decreasing size and
  * increasing assigned register
  */
-std::vector<unsigned>
+vector<unsigned>
 collect_vars(ra_ctx& ctx, RegisterFile& reg_file, const PhysRegInterval reg_interval)
 {
-   std::vector<unsigned> ids = find_vars(ctx, reg_file, reg_interval);
+   vector<unsigned> ids = find_vars(ctx, reg_file, reg_interval);
    collect_vars(ctx, reg_file, ids);
    return ids;
 }
 
-std::vector<unsigned>
+vector<unsigned>
 collect_vars_from_bitset(ra_ctx& ctx, RegisterFile& reg_file, const bitset<512>& set)
 {
-   std::vector<unsigned> vars, vars2;
+   vector<unsigned> vars, vars2;
    for (auto range : set.ranges()) {
       PhysRegInterval interval = PhysRegInterval{PhysReg{range.first}, range.second - range.first};
       vars2 = collect_vars(ctx, reg_file, interval);
@@ -1188,9 +1185,8 @@ collect_vars_from_bitset(ra_ctx& ctx, RegisterFile& reg_file, const bitset<512>&
 /* The second value in the pair is always zero (it exists for the caller's convenience). */
 std::optional<std::pair<PhysReg, uint32_t>>
 get_reg_for_create_vector_copy(ra_ctx& ctx, RegisterFile& reg_file,
-                               std::vector<parallelcopy>& parallelcopies,
-                               aco_ptr<Instruction>& instr, const PhysRegInterval def_reg,
-                               DefInfo info, unsigned id)
+                               vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr,
+                               const PhysRegInterval def_reg, DefInfo info, unsigned id)
 {
    PhysReg reg = def_reg.lo();
    /* dead operand: return position in vector */
@@ -1242,8 +1238,8 @@ get_reg_for_create_vector_copy(ra_ctx& ctx, RegisterFile& reg_file,
 }
 
 bool
-get_regs_for_copies(ra_ctx& ctx, RegisterFile& reg_file, std::vector<parallelcopy>& parallelcopies,
-                    const std::vector<unsigned>& vars, aco_ptr<Instruction>& instr,
+get_regs_for_copies(ra_ctx& ctx, RegisterFile& reg_file, vector<parallelcopy>& parallelcopies,
+                    const vector<unsigned>& vars, aco_ptr<Instruction>& instr,
                     const PhysRegInterval def_reg)
 {
    /* Variables are sorted from large to small and with increasing assigned register */
@@ -1369,7 +1365,7 @@ get_regs_for_copies(ra_ctx& ctx, RegisterFile& reg_file, std::vector<parallelcop
       PhysRegInterval reg_win = best->first;
 
       /* collect variables and block reg file */
-      std::vector<unsigned> new_vars = collect_vars(ctx, reg_file, reg_win);
+      vector<unsigned> new_vars = collect_vars(ctx, reg_file, reg_win);
 
       /* mark the area as blocked */
       reg_file.block(reg_win.lo(), var.rc);
@@ -1389,7 +1385,7 @@ get_regs_for_copies(ra_ctx& ctx, RegisterFile& reg_file, std::vector<parallelcop
 }
 
 std::optional<PhysReg>
-get_reg_impl(ra_ctx& ctx, const RegisterFile& reg_file, std::vector<parallelcopy>& parallelcopies,
+get_reg_impl(ra_ctx& ctx, const RegisterFile& reg_file, vector<parallelcopy>& parallelcopies,
              const DefInfo& info, aco_ptr<Instruction>& instr)
 {
    const PhysRegInterval& bounds = info.bounds;
@@ -1509,7 +1505,7 @@ get_reg_impl(ra_ctx& ctx, const RegisterFile& reg_file, std::vector<parallelcopy
    if (instr->opcode == aco_opcode::p_create_vector)
       tmp_file.fill_killed_operands(instr.get());
 
-   std::vector<unsigned> vars = collect_vars(ctx, tmp_file, best_win);
+   vector<unsigned> vars = collect_vars(ctx, tmp_file, best_win);
 
    /* re-enable killed operands */
    if (instr->opcode != aco_opcode::p_create_vector)
@@ -1519,7 +1515,7 @@ get_reg_impl(ra_ctx& ctx, const RegisterFile& reg_file, std::vector<parallelcopy
    if (info.operand_idx != -1)
       tmp_file.block(best_win);
 
-   std::vector<parallelcopy> pc;
+   vector<parallelcopy> pc;
    PhysRegInterval def_reg = info.operand_idx == -1 ? best_win : PhysRegInterval{};
    if (!get_regs_for_copies(ctx, tmp_file, pc, vars, instr, def_reg))
       return {};
@@ -1630,13 +1626,13 @@ add_rename(ra_ctx& ctx, Temp orig_val, Temp new_val)
  * for that variable will be returned.
  */
 PhysReg
-compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
-                      std::vector<parallelcopy>& parallelcopies, PhysReg start)
+compact_relocate_vars(ra_ctx& ctx, const vector<IDAndRegClass>& vars,
+                      vector<parallelcopy>& parallelcopies, PhysReg start)
 {
    /* This function assumes RegisterDemand/live_var_analysis rounds up sub-dword
     * temporary sizes to dwords.
     */
-   std::vector<IDAndInfo> sorted;
+   vector<IDAndInfo> sorted;
    for (IDAndRegClass var : vars) {
       DefInfo info(ctx, ctx.pseudo_dummy, var.rc, -1);
       sorted.emplace_back(var.id, info);
@@ -1795,14 +1791,14 @@ get_reg_vector(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp, aco_ptr<Ins
 
 bool
 compact_linear_vgprs(ra_ctx& ctx, const RegisterFile& reg_file,
-                     std::vector<parallelcopy>& parallelcopies)
+                     vector<parallelcopy>& parallelcopies)
 {
    PhysRegInterval linear_vgpr_bounds = get_reg_bounds(ctx, RegType::vgpr, true);
    int zeros = reg_file.count_zero(linear_vgpr_bounds);
    if (zeros == 0)
       return false;
 
-   std::vector<IDAndRegClass> vars;
+   vector<IDAndRegClass> vars;
    for (unsigned id : find_vars(ctx, reg_file, linear_vgpr_bounds))
       vars.emplace_back(id, ctx.assignments[id].rc);
 
@@ -1821,7 +1817,7 @@ compact_linear_vgprs(ra_ctx& ctx, const RegisterFile& reg_file,
  */
 PhysReg
 alloc_linear_vgpr(ra_ctx& ctx, const RegisterFile& reg_file, aco_ptr<Instruction>& instr,
-                  Definition& def, std::vector<parallelcopy>& parallelcopies)
+                  Definition& def, vector<parallelcopy>& parallelcopies)
 {
    assert(instr->opcode == aco_opcode::p_start_linear_vgpr ||
           instr->opcode == aco_opcode::p_startpgm);
@@ -1849,24 +1845,24 @@ alloc_linear_vgpr(ra_ctx& ctx, const RegisterFile& reg_file, aco_ptr<Instruction
 
    RegisterFile tmp_file(reg_file);
    PhysRegInterval reg_win{reg, rc.size()};
-   std::vector<unsigned> blocking_vars = collect_vars(ctx, tmp_file, new_win);
+   vector<unsigned> blocking_vars = collect_vars(ctx, tmp_file, new_win);
 
    /* Re-enable killed operands */
    tmp_file.fill_killed_operands(instr.get());
 
    /* Find new assignments for blocking vars. */
-   std::vector<parallelcopy> pc;
+   vector<parallelcopy> pc;
    if (!ctx.policy.skip_optimistic_path &&
        get_regs_for_copies(ctx, tmp_file, pc, blocking_vars, instr, reg_win)) {
       parallelcopies.insert(parallelcopies.end(), pc.begin(), pc.end());
    } else {
       /* Fallback algorithm: reallocate all variables at once. */
-      std::vector<IDAndRegClass> vars;
+      vector<IDAndRegClass> vars;
       for (unsigned id : find_vars(ctx, reg_file, old_normal_bounds))
          vars.emplace_back(id, ctx.assignments[id].rc);
       compact_relocate_vars(ctx, vars, parallelcopies, PhysReg(256));
 
-      std::vector<IDAndRegClass> killed_op_vars;
+      vector<IDAndRegClass> killed_op_vars;
       for (Operand& op : instr->operands) {
          if (op.isTemp() && op.isFirstKillBeforeDef() && op.regClass().type() == RegType::vgpr)
             killed_op_vars.emplace_back(op.tempId(), op.regClass());
@@ -1905,7 +1901,7 @@ should_compact_linear_vgprs(ra_ctx& ctx, const RegisterFile& reg_file)
 
 std::optional<PhysReg>
 get_reg_affinity(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
-                 std::vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr,
+                 vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr,
                  int operand_index, assignment& affinity)
 {
    /* check if the target register is blocked */
@@ -1915,7 +1911,7 @@ get_reg_affinity(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
          return {};
 
       const PhysRegInterval def_regs{PhysReg(affinity.reg.reg()), temp.size()};
-      std::vector<unsigned> vars = find_vars(ctx, reg_file, def_regs);
+      vector<unsigned> vars = find_vars(ctx, reg_file, def_regs);
 
       /* Bail if the cost of moving the blocking var is likely more expensive
        * than assigning a different register.
@@ -1931,7 +1927,7 @@ get_reg_affinity(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
       tmp_file.fill_killed_operands(instr.get());
 
       /* create parallelcopy to move blocking vars */
-      std::vector<parallelcopy> pc;
+      vector<parallelcopy> pc;
       if (get_reg_specified(ctx, tmp_file, temp.regClass(), instr, affinity.reg, operand_index) &&
           get_regs_for_copies(ctx, tmp_file, pc, vars, instr, def_regs)) {
          parallelcopies.insert(parallelcopies.end(), pc.begin(), pc.end());
@@ -1946,9 +1942,8 @@ get_reg_affinity(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
 }
 
 PhysReg
-get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
-        std::vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr,
-        int operand_index = -1)
+get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp, vector<parallelcopy>& parallelcopies,
+        aco_ptr<Instruction>& instr, int operand_index = -1)
 {
    /* Note that "temp" might already be filled in the register file if we're making a copy of the
     * temporary.
@@ -2027,7 +2022,7 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
    }
 
    /* try compacting the linear vgprs to make more space */
-   std::vector<parallelcopy> pc;
+   vector<parallelcopy> pc;
    if (info.rc.type() == RegType::vgpr && (ctx.block->kind & block_kind_top_level) &&
        compact_linear_vgprs(ctx, reg_file, pc)) {
       parallelcopies.insert(parallelcopies.end(), pc.begin(), pc.end());
@@ -2054,9 +2049,9 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
       const PhysRegInterval regs = get_reg_bounds(ctx, info.rc);
 
       unsigned def_size = info.rc.size();
-      std::vector<IDAndRegClass> def_vars;
+      vector<IDAndRegClass> def_vars;
       unsigned killed_op_size = 0;
-      std::vector<IDAndRegClass> killed_op_vars;
+      vector<IDAndRegClass> killed_op_vars;
       if (operand_index < 0) {
          for (Definition def : instr->definitions) {
             if (def.isPrecolored()) {
@@ -2083,7 +2078,7 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
       }
 
       /* reallocate passthrough variables and non-killed operands */
-      std::vector<IDAndRegClass> vars;
+      vector<IDAndRegClass> vars;
       for (unsigned id : find_vars(ctx, reg_file, regs))
          vars.emplace_back(id, ctx.assignments[id].rc);
       vars.emplace_back(0xffffffff, RegClass(info.rc.type(), MAX2(def_size, killed_op_size)));
@@ -2103,7 +2098,7 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
 
 PhysReg
 get_reg_create_vector(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
-                      std::vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr)
+                      vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr)
 {
    RegClass rc = temp.regClass();
    /* create_vector instructions have different costs w.r.t. register coalescing */
@@ -2220,10 +2215,10 @@ get_reg_create_vector(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
    }
 
    /* collect variables to be moved */
-   std::vector<unsigned> vars = collect_vars(ctx, tmp_file, PhysRegInterval{best_pos, size});
+   vector<unsigned> vars = collect_vars(ctx, tmp_file, PhysRegInterval{best_pos, size});
 
    bool success = false;
-   std::vector<parallelcopy> pc;
+   vector<parallelcopy> pc;
    success = get_regs_for_copies(ctx, tmp_file, pc, vars, instr, PhysRegInterval{best_pos, size});
 
    if (!success) {
@@ -2328,10 +2323,10 @@ operand_can_use_reg(ra_ctx& ctx, aco_ptr<Instruction>& instr, unsigned idx, Phys
    }
 }
 
-std::vector<Instruction*>
-split_blocking_vectors(ra_ctx& ctx, std::vector<unsigned>& vars, RegisterFile& register_file)
+vector<Instruction*>
+split_blocking_vectors(ra_ctx& ctx, vector<unsigned>& vars, RegisterFile& register_file)
 {
-   std::vector<Instruction*> splits;
+   vector<Instruction*> splits;
 
    for (unsigned id : vars) {
       RegClass rc = ctx.program->temp_rc[id];
@@ -2364,15 +2359,14 @@ split_blocking_vectors(ra_ctx& ctx, std::vector<unsigned>& vars, RegisterFile& r
 }
 
 void
-handle_fixed_operands(ra_ctx& ctx, RegisterFile& register_file,
-                      std::vector<Instruction*>& vector_splits,
-                      std::vector<parallelcopy>& parallelcopy, aco_ptr<Instruction>& instr)
+handle_fixed_operands(ra_ctx& ctx, RegisterFile& register_file, vector<Instruction*>& vector_splits,
+                      vector<parallelcopy>& parallelcopy, aco_ptr<Instruction>& instr)
 {
    assert(instr->operands.size() <= 128);
    assert(parallelcopy.empty());
 
    RegisterFile tmp_file(register_file);
-   std::vector<struct parallelcopy> copies;
+   vector<struct parallelcopy> copies;
 
    bitset<128> live_reg_assigned;
    bitset<128> mask;
@@ -2452,11 +2446,11 @@ handle_fixed_operands(ra_ctx& ctx, RegisterFile& register_file,
    if (mask.is_empty())
       return;
 
-   std::vector<unsigned> blocking_vars;
+   vector<unsigned> blocking_vars;
    for (unsigned i : mask) {
       Operand& op = instr->operands[i];
       PhysRegInterval target{op.physReg(), op.size()};
-      std::vector<unsigned> blocking_vars2 = collect_vars(ctx, tmp_file, target);
+      vector<unsigned> blocking_vars2 = collect_vars(ctx, tmp_file, target);
       blocking_vars.insert(blocking_vars.end(), blocking_vars2.begin(), blocking_vars2.end());
 
       /* prevent get_regs_for_copies() from using these registers */
@@ -2474,9 +2468,8 @@ handle_fixed_operands(ra_ctx& ctx, RegisterFile& register_file,
 }
 
 void
-get_reg_for_operand(ra_ctx& ctx, RegisterFile& register_file,
-                    std::vector<parallelcopy>& parallelcopy, aco_ptr<Instruction>& instr,
-                    Operand& operand, unsigned operand_index)
+get_reg_for_operand(ra_ctx& ctx, RegisterFile& register_file, vector<parallelcopy>& parallelcopy,
+                    aco_ptr<Instruction>& instr, Operand& operand, unsigned operand_index)
 {
    /* clear the operand in case it's only a stride mismatch */
    PhysReg src = ctx.assignments[operand.tempId()].reg;
@@ -2493,7 +2486,7 @@ get_reg_for_operand(ra_ctx& ctx, RegisterFile& register_file,
 
 void
 handle_vector_operands(ra_ctx& ctx, RegisterFile& register_file,
-                       std::vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr,
+                       vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr,
                        unsigned operand_index)
 {
    assert(operand_index == 0 || !instr->operands[operand_index - 1].isVectorAligned());
@@ -2548,7 +2541,7 @@ handle_vector_operands(ra_ctx& ctx, RegisterFile& register_file,
             tmp_file.block(ctx.assignments[instr->operands[i].tempId()].reg,
                            instr->operands[i].regClass());
       }
-      std::vector<unsigned> vars;
+      vector<unsigned> vars;
       for (unsigned i = operand_index; i < operand_index + num_operands; i++) {
          if (!instr->operands[i].isKill())
             vars.push_back(instr->operands[i].tempId());
@@ -2563,8 +2556,8 @@ handle_vector_operands(ra_ctx& ctx, RegisterFile& register_file,
 }
 
 void
-resolve_vector_operands(ra_ctx& ctx, RegisterFile& reg_file,
-                        std::vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr)
+resolve_vector_operands(ra_ctx& ctx, RegisterFile& reg_file, vector<parallelcopy>& parallelcopies,
+                        aco_ptr<Instruction>& instr)
 {
    /* Vector Operands are temporarily stored as a single SSA value in the register file.
     * Replace it again with the individual components and create the necessary parallelcopies.
@@ -2604,9 +2597,9 @@ resolve_vector_operands(ra_ctx& ctx, RegisterFile& reg_file,
 
 PhysReg
 get_reg_phi(ra_ctx& ctx, IDSet& live_in, RegisterFile& register_file,
-            std::vector<aco_ptr<Instruction>>& instructions, Block& block, Temp tmp)
+            vector<aco_ptr<Instruction>>& instructions, Block& block, Temp tmp)
 {
-   std::vector<parallelcopy> parallelcopy;
+   vector<parallelcopy> parallelcopy;
    PhysReg reg = get_reg(ctx, register_file, tmp, parallelcopy, ctx.phi_dummy);
    update_renames(ctx, register_file, parallelcopy, ctx.phi_dummy);
 
@@ -2657,7 +2650,7 @@ get_reg_phi(ra_ctx& ctx, IDSet& live_in, RegisterFile& register_file,
 
 void
 get_regs_for_phis(ra_ctx& ctx, Block& block, RegisterFile& register_file,
-                  std::vector<aco_ptr<Instruction>>& instructions, IDSet& live_in)
+                  vector<aco_ptr<Instruction>>& instructions, IDSet& live_in)
 {
    /* move all phis to instructions */
    bool has_linear_phis = false;
@@ -2948,7 +2941,7 @@ handle_loop_phis(ra_ctx& ctx, const IDSet& live_in, uint32_t loop_header_idx,
  * the SSA is repaired by inserting corresponding phi-nodes.
  */
 RegisterFile
-init_reg_file(ra_ctx& ctx, const std::vector<IDSet>& live_out_per_block, Block& block)
+init_reg_file(ra_ctx& ctx, const vector<IDSet>& live_out_per_block, Block& block)
 {
    if (block.kind & block_kind_loop_exit) {
       uint32_t header = ctx.loop_header.back().first;
@@ -3163,7 +3156,7 @@ sop2_can_use_bitset(ra_ctx& ctx, Instruction* instr)
 
 void
 create_phi_vector_affinities(ra_ctx& ctx, aco_ptr<Instruction>& instr,
-                             std::map<Operand*, std::vector<vector_info>>& vector_phis)
+                             std::map<Operand*, vector<vector_info>>& vector_phis)
 {
    auto it = ctx.vectors.find(instr->definitions[0].tempId());
    if (it == ctx.vectors.end())
@@ -3172,7 +3165,7 @@ create_phi_vector_affinities(ra_ctx& ctx, aco_ptr<Instruction>& instr,
 
    auto pair =
       vector_phis.try_emplace(dest_vector.parts.begin(), instr->operands.size(), dest_vector);
-   std::vector<vector_info>& src_vectors = pair.first->second;
+   vector<vector_info>& src_vectors = pair.first->second;
    if (pair.second) {
       RegType type = instr->definitions[0].regClass().type();
 
@@ -3199,14 +3192,14 @@ create_phi_vector_affinities(ra_ctx& ctx, aco_ptr<Instruction>& instr,
 void
 get_affinities(ra_ctx& ctx)
 {
-   std::vector<std::vector<Temp>> phi_resources;
+   vector<vector<Temp>> phi_resources;
    aco::unordered_map<uint32_t, uint32_t> temp_to_phi_resources(ctx.memory);
 
    for (auto block_rit = ctx.program->blocks.rbegin(); block_rit != ctx.program->blocks.rend();
         block_rit++) {
       Block& block = *block_rit;
 
-      std::vector<aco_ptr<Instruction>>::reverse_iterator rit;
+      vector<aco_ptr<Instruction>>::reverse_iterator rit;
       for (rit = block.instructions.rbegin(); rit != block.instructions.rend(); ++rit) {
          aco_ptr<Instruction>& instr = *rit;
          if (is_phi(instr))
@@ -3332,7 +3325,7 @@ get_affinities(ra_ctx& ctx)
       }
 
       /* collect phi affinities */
-      std::map<Operand*, std::vector<vector_info>> vector_phis;
+      std::map<Operand*, vector<vector_info>> vector_phis;
       for (; rit != block.instructions.rend(); ++rit) {
          aco_ptr<Instruction>& instr = *rit;
          assert(is_phi(instr));
@@ -3344,13 +3337,13 @@ get_affinities(ra_ctx& ctx)
          Temp def = instr->definitions[0].getTemp();
          auto it = temp_to_phi_resources.find(def.id());
          unsigned index = phi_resources.size();
-         std::vector<Temp>* affinity_related;
+         vector<Temp>* affinity_related;
          if (it != temp_to_phi_resources.end()) {
             index = it->second;
             phi_resources[index][0] = def;
             affinity_related = &phi_resources[index];
          } else {
-            phi_resources.emplace_back(std::vector<Temp>{def});
+            phi_resources.emplace_back(vector<Temp>{def});
             affinity_related = &phi_resources.back();
          }
 
@@ -3386,7 +3379,7 @@ get_affinities(ra_ctx& ctx)
             unsigned index = phi_resources.size();
             if (it == temp_to_phi_resources.end()) {
                temp_to_phi_resources[phi->definitions[0].tempId()] = index;
-               phi_resources.emplace_back(std::vector<Temp>{phi->definitions[0].getTemp()});
+               phi_resources.emplace_back(vector<Temp>{phi->definitions[0].getTemp()});
             } else {
                index = it->second;
             }
@@ -3401,7 +3394,7 @@ get_affinities(ra_ctx& ctx)
    }
 
    /* create affinities */
-   for (std::vector<Temp>& vec : phi_resources) {
+   for (vector<Temp>& vec : phi_resources) {
       for (unsigned i = 1; i < vec.size(); i++) {
          if (vec[i].id() == vec[0].id())
             continue;
@@ -3590,7 +3583,7 @@ optimize_encoding(ra_ctx& ctx, RegisterFile& register_file, aco_ptr<Instruction>
 }
 
 void
-undo_renames(ra_ctx& ctx, std::vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr)
+undo_renames(ra_ctx& ctx, vector<parallelcopy>& parallelcopies, aco_ptr<Instruction>& instr)
 {
    /* Undo renaming if possible in order to reduce latency.
     *
@@ -3635,7 +3628,7 @@ undo_renames(ra_ctx& ctx, std::vector<parallelcopy>& parallelcopies, aco_ptr<Ins
 }
 
 void
-handle_operands_tied_to_definitions(ra_ctx& ctx, std::vector<parallelcopy>& parallelcopies,
+handle_operands_tied_to_definitions(ra_ctx& ctx, vector<parallelcopy>& parallelcopies,
                                     aco_ptr<Instruction>& instr, RegisterFile& reg_file,
                                     aco::small_vec<uint32_t, 2> tied_defs)
 {
@@ -3722,10 +3715,9 @@ assign_tied_definitions(ra_ctx& ctx, aco_ptr<Instruction>& instr, RegisterFile& 
 }
 
 void
-emit_parallel_copy_internal(ra_ctx& ctx, std::vector<parallelcopy>& parallelcopy,
-                            aco_ptr<Instruction>& instr,
-                            std::vector<aco_ptr<Instruction>>& instructions, bool temp_in_scc,
-                            RegisterFile& register_file)
+emit_parallel_copy_internal(ra_ctx& ctx, vector<parallelcopy>& parallelcopy,
+                            aco_ptr<Instruction>& instr, vector<aco_ptr<Instruction>>& instructions,
+                            bool temp_in_scc, RegisterFile& register_file)
 {
    if (parallelcopy.empty())
       return;
@@ -3787,14 +3779,14 @@ emit_parallel_copy_internal(ra_ctx& ctx, std::vector<parallelcopy>& parallelcopy
 }
 
 void
-emit_parallel_copy(ra_ctx& ctx, std::vector<parallelcopy>& copies, aco_ptr<Instruction>& instr,
-                   std::vector<aco_ptr<Instruction>>& instructions, bool temp_in_scc,
+emit_parallel_copy(ra_ctx& ctx, vector<parallelcopy>& copies, aco_ptr<Instruction>& instr,
+                   vector<aco_ptr<Instruction>>& instructions, bool temp_in_scc,
                    RegisterFile& register_file)
 {
    if (copies.empty())
       return;
 
-   std::vector<parallelcopy> linear_vgpr;
+   vector<parallelcopy> linear_vgpr;
    if (ctx.num_linear_vgprs) {
       auto next = copies.begin();
       for (auto it = copies.begin(); it != copies.end(); ++it) {
@@ -3817,11 +3809,11 @@ emit_parallel_copy(ra_ctx& ctx, std::vector<parallelcopy>& copies, aco_ptr<Instr
 }
 
 void
-recreate_blocking_vectors(ra_ctx& ctx, const std::vector<Instruction*>& splits,
-                          std::vector<aco_ptr<Instruction>>& instructions, RegisterFile& reg_file)
+recreate_blocking_vectors(ra_ctx& ctx, const vector<Instruction*>& splits,
+                          vector<aco_ptr<Instruction>>& instructions, RegisterFile& reg_file)
 {
    for (const auto& split : splits) {
-      std::vector<parallelcopy> parallelcopies;
+      vector<parallelcopy> parallelcopies;
       RegClass rc = split->operands[0].regClass();
       Temp tmp = ctx.program->allocateTmp(rc);
       ctx.assignments.emplace_back();
@@ -3854,13 +3846,13 @@ recreate_blocking_vectors(ra_ctx& ctx, const std::vector<Instruction*>& splits,
 }
 
 void
-handle_return(ra_ctx& ctx, aco_ptr<Instruction>& instr, std::vector<parallelcopy>& parallelcopy,
+handle_return(ra_ctx& ctx, aco_ptr<Instruction>& instr, vector<parallelcopy>& parallelcopy,
               RegisterFile& register_file)
 {
    bitset<512> preserved_regs;
    ctx.program->callee_abi.preservedRegisters(preserved_regs);
 
-   std::vector<unsigned> vars = collect_vars_from_bitset(ctx, register_file, preserved_regs);
+   vector<unsigned> vars = collect_vars_from_bitset(ctx, register_file, preserved_regs);
 
    for (auto range : preserved_regs.ranges())
       register_file.block(PhysRegInterval{PhysReg{range.first}, range.second - range.first});
@@ -3874,12 +3866,12 @@ handle_return(ra_ctx& ctx, aco_ptr<Instruction>& instr, std::vector<parallelcopy
 
 void
 handle_call(ra_ctx& ctx, aco_ptr<Instruction>& instr, const bitset<512>& call_clobbered_regs,
-            std::vector<Instruction*>& vector_splits, std::vector<parallelcopy>& parallelcopy,
+            vector<Instruction*>& vector_splits, vector<parallelcopy>& parallelcopy,
             RegisterFile& register_file)
 {
    /* create parallelcopy pair to move blocking vars */
    RegisterFile tmp_file = register_file;
-   std::vector<unsigned> vars = collect_vars_from_bitset(ctx, tmp_file, call_clobbered_regs);
+   vector<unsigned> vars = collect_vars_from_bitset(ctx, tmp_file, call_clobbered_regs);
 
    tmp_file.fill_killed_operands(instr.get());
    for (auto range : call_clobbered_regs.ranges()) {
@@ -3887,7 +3879,7 @@ handle_call(ra_ctx& ctx, aco_ptr<Instruction>& instr, const bitset<512>& call_cl
       tmp_file.block(interval);
    }
 
-   std::vector<struct parallelcopy> copies;
+   vector<struct parallelcopy> copies;
    bool success = get_regs_for_copies(ctx, tmp_file, copies, vars, instr, PhysRegInterval{});
    if (success) {
       std::map<unsigned, Definition*> split_defs;
@@ -3963,7 +3955,7 @@ register_allocation(Program* program, ra_test_policy policy)
       ctx.rr_vgpr_it = {PhysReg{256}};
       ctx.rr_sgpr_it = {PhysReg{0}};
 
-      std::vector<aco_ptr<Instruction>> instructions;
+      vector<aco_ptr<Instruction>> instructions;
       instructions.reserve(block.instructions.size());
 
       /* this is a slight adjustment from the paper as we already have phi nodes:
@@ -3976,8 +3968,8 @@ register_allocation(Program* program, ra_test_policy policy)
       auto instr_it = std::find_if(block.instructions.begin(), block.instructions.end(), NonPhi);
       for (; instr_it != block.instructions.end(); ++instr_it) {
          aco_ptr<Instruction>& instr = *instr_it;
-         std::vector<parallelcopy> parallelcopy;
-         std::vector<Instruction*> pre_vector_splits, post_vector_splits;
+         vector<parallelcopy> parallelcopy;
+         vector<Instruction*> pre_vector_splits, post_vector_splits;
          assert(!is_phi(instr));
 
          /* handle operands */
@@ -4098,7 +4090,7 @@ register_allocation(Program* program, ra_test_policy policy)
                const PhysRegInterval def_regs{definition.physReg(), definition.size()};
 
                /* create parallelcopy pair to move blocking vars */
-               std::vector<unsigned> vars = collect_vars(ctx, register_file, def_regs);
+               vector<unsigned> vars = collect_vars(ctx, register_file, def_regs);
 
                RegisterFile tmp_file(register_file);
                /* re-enable the killed operands, so that we don't move the blocking vars there */
@@ -4360,7 +4352,7 @@ register_allocation(Program* program, ra_test_policy policy)
          bool temp_in_scc =
             register_file[scc] || (!br->operands.empty() && br->operands[0].physReg() == scc);
 
-         std::vector<parallelcopy> parallelcopy;
+         vector<parallelcopy> parallelcopy;
          compact_linear_vgprs(ctx, register_file, parallelcopy);
          update_renames(ctx, register_file, parallelcopy, br);
          emit_parallel_copy_internal(ctx, parallelcopy, br, instructions, temp_in_scc,

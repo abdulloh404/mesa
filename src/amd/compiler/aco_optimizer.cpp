@@ -11,7 +11,6 @@
 #include "util/memstream.h"
 
 #include <algorithm>
-#include <vector>
 
 namespace aco {
 
@@ -255,11 +254,11 @@ struct ssa_info {
 struct opt_ctx {
    Program* program;
    float_mode fp_mode;
-   std::vector<aco_ptr<Instruction>> instructions;
-   std::vector<ssa_info> info;
-   std::vector<aco_ptr<Instruction>> pre_combine_instrs;
-   std::vector<uint16_t> uses;
-   std::vector<int32_t> cond_weights;
+   vector<aco_ptr<Instruction>> instructions;
+   vector<ssa_info> info;
+   vector<aco_ptr<Instruction>> pre_combine_instrs;
+   vector<uint16_t> uses;
+   vector<int32_t> cond_weights;
    std::unordered_map<Instruction*, aco_ptr<Instruction>> replacement_instr;
 };
 
@@ -2740,7 +2739,7 @@ label_instruction(opt_ctx& ctx, aco_ptr<Instruction>& instr)
       }
 
       /* expand vector operands */
-      std::vector<Operand> ops;
+      vector<Operand> ops;
       unsigned offset = 0;
       for (const Operand& op : instr->operands) {
          /* ensure that any expanded operands are properly aligned */
@@ -6025,7 +6024,7 @@ validate_opt_ctx(opt_ctx& ctx, bool incorrect_uses_lits)
       }
    }
 
-   std::vector<uint16_t> actual_uses = dead_code_analysis(program);
+   vector<uint16_t> actual_uses = dead_code_analysis(program);
    check(ctx.uses.size() == actual_uses.size(), "ctx.uses has wrong size", nullptr);
    check(ctx.info.size() == actual_uses.size(), "ctx.info has wrong size", nullptr);
 
@@ -6076,7 +6075,7 @@ optimize(Program* program)
 {
    opt_ctx ctx;
    ctx.program = program;
-   ctx.info = std::vector<ssa_info>(program->peekAllocationId());
+   ctx.info = vector<ssa_info>(program->peekAllocationId());
 
    /* 1. Bottom-Up DAG pass (forward) to label all ssa-defs */
    for (Block& block : program->blocks) {
@@ -6114,7 +6113,7 @@ optimize(Program* program)
    validate_opt_ctx(ctx, false);
 
    /* 4. Optimize cndmask operand order (includes DCE). */
-   ctx.cond_weights = std::vector<int32_t>(program->peekAllocationId());
+   ctx.cond_weights = vector<int32_t>(program->peekAllocationId());
    for (auto block_rit = program->blocks.rbegin(); block_rit != program->blocks.rend();
         ++block_rit) {
       Block* block = &(*block_rit);

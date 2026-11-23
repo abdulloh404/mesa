@@ -34,7 +34,7 @@ struct block_dom_info {
 void
 calc_indices(Program* program)
 {
-   std::vector<block_dom_info> info(program->blocks.size());
+   vector<block_dom_info> info(program->blocks.size());
 
    /* Create the linear and logical dominance trees. Calculating logical_descendants and
     * linear_descendants requires no recursion because the immediate dominator of each block has a

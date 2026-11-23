@@ -23,17 +23,17 @@ struct repair_state {
    Program* program;
    Block* block;
 
-   std::vector<bool> block_needs_repair; /* uses in this block might need repair */
-   std::vector<bool> dom_needs_repair;   /* whether a block dominates a block which needs repair */
+   vector<bool> block_needs_repair; /* uses in this block might need repair */
+   vector<bool> dom_needs_repair;   /* whether a block dominates a block which needs repair */
 
-   std::vector<bool> has_def_block;
+   vector<bool> has_def_block;
    std::unique_ptr<uint32_t[]> def_blocks;
    std::unordered_map<uint64_t, Temp> renames;
 
-   std::vector<aco_ptr<Instruction>> new_phis;
+   vector<aco_ptr<Instruction>> new_phis;
 
-   std::vector<bool> visit_block;
-   std::vector<Temp> temps;
+   vector<bool> visit_block;
+   vector<Temp> temps;
 
    bool is_temp_defined_at_pred(uint32_t block_idx, uint32_t def_block) const
    {
@@ -241,7 +241,7 @@ repair_ssa(Program* program)
       }
    }
 
-   std::vector<unsigned> loop_header_indices;
+   vector<unsigned> loop_header_indices;
 
    bool progress = false;
    for (Block& block : program->blocks) {

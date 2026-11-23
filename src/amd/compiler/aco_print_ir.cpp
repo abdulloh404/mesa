@@ -10,15 +10,13 @@
 #include "common/ac_shader_util.h"
 #include "common/amdgfxregs.h"
 
-#include <array>
-
 namespace aco {
 
 namespace {
 
-const std::array<const char*, num_reduce_ops> reduce_ops = []()
+const array<const char*, num_reduce_ops> reduce_ops = []()
 {
-   std::array<const char*, num_reduce_ops> ret{};
+   array<const char*, num_reduce_ops> ret{};
    ret[iadd8] = "iadd8";
    ret[iadd16] = "iadd16";
    ret[iadd32] = "iadd32";
