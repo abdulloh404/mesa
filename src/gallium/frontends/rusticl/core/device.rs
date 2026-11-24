@@ -992,6 +992,34 @@ impl DeviceBase {
         self.memory_sharing_supported() && self.screen.device_uuid().is_some()
     }
 
+    /// The layer stride the driver picks for a linear 2D image array with rows of `row_pitch`
+    /// bytes, and the alignment of the larger ones it takes on import, 0 if none.
+    pub fn linear_image_slice_pitch(
+        &self,
+        format: &cl_image_format,
+        width: usize,
+        height: usize,
+        row_pitch: usize,
+    ) -> Option<(usize, usize)> {
+        let image_type = CL_MEM_OBJECT_IMAGE2D_ARRAY;
+        let flags = *self.formats.get(format)?.get(&image_type)?;
+        let res = self.screen.resource_create_linear_texture_unbacked(
+            width.try_into().ok()?,
+            max(1, height).try_into().ok()?,
+            1,
+            2,
+            cl_mem_type_to_texture_target(image_type),
+            format.to_pipe_format()?,
+            flags & cl_mem_flags::from(CL_MEM_WRITE_ONLY) != 0,
+        )?;
+
+        if res.stride()? != row_pitch {
+            return None;
+        }
+
+        Some((res.layer_stride()?, res.layer_stride_alignment()))
+    }
+
     pub fn is_device_software(&self) -> bool {
         self.screen.device_type() == pipe_loader_device_type::PIPE_LOADER_DEVICE_SOFTWARE
     }
