@@ -1225,7 +1225,7 @@ tu_cs_emit_draw_state(struct tu_cs *cs, uint32_t id, struct tu_draw_state state)
                     CP_SET_DRAW_STATE__0_SYSMEM;
       break;
    case TU_DRAW_STATE_VS_BINNING:
-   case TU_DRAW_STATE_GS_BINNING:
+   case TU_DRAW_STATE_HS_DS_GS_BINNING:
       enable_mask = CP_SET_DRAW_STATE__0_BINNING;
       break;
    case TU_DRAW_STATE_INPUT_ATTACHMENTS_GMEM:
@@ -1298,7 +1298,7 @@ tu_cs_emit_draw_state(struct tu_cs *cs, uint32_t id, struct tu_draw_state state)
        id == TU_DRAW_STATE_HS ||
        id == TU_DRAW_STATE_DS ||
        id == TU_DRAW_STATE_GS ||
-       id == TU_DRAW_STATE_GS_BINNING ||
+       id == TU_DRAW_STATE_HS_DS_GS_BINNING ||
        id == TU_DRAW_STATE_FS ||
        state.writeable)
       enable_mask |= CP_SET_DRAW_STATE__0_DIRTY;
@@ -1446,7 +1446,7 @@ use_sysmem_rendering(struct tu_cmd_buffer *cmd,
       return true;
    }
 
-   if (cmd->state.rp.has_tess) {
+   if (cmd->state.rp.has_tess && cmd->device->physical_device->info->chip < A7XX) {
       cmd->state.rp.force_render_mode_reason = "Uses tessellation shaders";
       return true;
    }
@@ -2795,8 +2795,7 @@ tu6_emit_binning_pass(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
     * PROGRAM_BINNING to PROGRAM, which invalidates const state (XS_CONST states)
     * so make sure these states are re-emitted
     * (eventually these states shouldn't exist at all with shader prologue)
-    * only VS and GS are invalidated, as FS isn't emitted in binning pass,
-    * and we don't use HW binning when tesselation is used
+    * only VS and GS are invalidated, as FS isn't emitted in binning pass
     */
    tu_cs_emit_pkt7(cs, CP_SET_DRAW_STATE, 3);
    tu_cs_emit(cs, CP_SET_DRAW_STATE__0_COUNT(0) |
@@ -5722,7 +5721,7 @@ tu_CmdBindPipeline(VkCommandBuffer commandBuffer,
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS, pipeline->program.hs_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_DS, pipeline->program.ds_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS, pipeline->program.gs_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS_BINNING, pipeline->program.gs_binning_state);
+      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS_DS_GS_BINNING, pipeline->program.hs_ds_gs_binning_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_FS, pipeline->program.fs_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VPC, pipeline->program.vpc_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_PRIM_MODE_GMEM, pipeline->prim_order.state_gmem);
@@ -8896,7 +8895,7 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS, program->hs_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_DS, program->ds_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS, program->gs_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS_BINNING, program->gs_binning_state);
+      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS_DS_GS_BINNING, program->hs_ds_gs_binning_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_FS, program->fs_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VPC, program->vpc_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_PRIM_MODE_GMEM, cmd->state.prim_order_gmem);

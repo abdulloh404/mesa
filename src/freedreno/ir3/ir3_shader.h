@@ -1015,9 +1015,8 @@ ir3_shader_stage(struct ir3_shader_variant *v)
    }
 }
 
-/* Currently we do not do binning for tess.  And for GS there is no
- * cross-stage VS+GS optimization, so the full VS+GS is used in
- * the binning pass.
+/* There is no cross-stage optimization between the VS and the tess or GS
+ * stages, so with tess or GS the full shaders are used in the binning pass.
  */
 static inline bool
 ir3_has_binning_vs(const struct ir3_shader_key *key)

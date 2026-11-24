@@ -21,15 +21,14 @@
 #include "tu_pipeline.h"
 #include "tu_tile_config.h"
 
-enum tu_draw_state_group_id
-{
+enum tu_draw_state_group_id {
    TU_DRAW_STATE_PROGRAM_CONFIG,
    TU_DRAW_STATE_VS,
    TU_DRAW_STATE_VS_BINNING,
    TU_DRAW_STATE_HS,
    TU_DRAW_STATE_DS,
    TU_DRAW_STATE_GS,
-   TU_DRAW_STATE_GS_BINNING,
+   TU_DRAW_STATE_HS_DS_GS_BINNING,
    TU_DRAW_STATE_VPC,
    TU_DRAW_STATE_FS,
    TU_DRAW_STATE_VB,
