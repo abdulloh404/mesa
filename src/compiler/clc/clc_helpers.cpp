@@ -1106,12 +1106,20 @@ clc_compile_to_llvm_module(LLVMContext &llvm_ctx,
                                        clang::frontend::Quoted,
                                        false, false);
 
+      bool needs_librusticl_cl_h = false;
       for (size_t i = 0; i < args->num_headers; i++) {
          auto path_copy = tmp_header_path;
+
+         /* librusticl header is automatically included: */
+         if (!strcmp(args->headers[i].name, "librusticl-cl.h"))
+            needs_librusticl_cl_h = true;
+
          ::llvm::sys::path::append(path_copy, ::llvm::sys::path::convert_to_slash(args->headers[i].name));
          c->getPreprocessorOpts().addRemappedFile(path_copy.str(),
             ::llvm::MemoryBuffer::getMemBufferCopy(args->headers[i].value).release());
       }
+      if (needs_librusticl_cl_h)
+         c->getPreprocessorOpts().Includes.push_back("librusticl-cl.h");
    }
 
    c->getPreprocessorOpts().addRemappedFile(

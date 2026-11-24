@@ -14,6 +14,12 @@ use mesa_rust_gen::*;
 use mesa_rust_util::string::char_arr_to_cstr;
 use rusticl_opencl_gen::*;
 
+use rusticl_kernels::{
+    LIBRUSTICL_CL_SPRV64,
+    LIBRUSTICL_CL_SPRV32,
+};
+use mesa_rust::compiler::clc::spirv;
+
 use std::cmp;
 use std::env;
 use std::ffi::c_void;
@@ -55,6 +61,7 @@ pub struct Platform {
     pub meta: LazyLock<Meta>,
     // Has to be last, given we give Devices a static lifetime guarantee.
     pub devs: Vec<Device>,
+    pub librusticl_spv: Option<spirv::SPIRVBin>,
 }
 
 pub enum PerfDebugLevel {
@@ -167,6 +174,7 @@ impl Platform {
                 util::queue::Queue::new(c"clctxworker", max_job_count, worker_count)
             }),
             meta: LazyLock::new(|| Meta::new(&Platform::get().devs)),
+            librusticl_spv: None,
         }
     }
 
@@ -278,6 +286,12 @@ impl Platform {
                     unsafe { char_arr_to_cstr(&ext.name) }.to_str().unwrap(),
                 );
                 self.extensions.push(*ext);
+            }
+
+            self.librusticl_spv = if first.address_bits() == 64 {
+                Some(spirv::SPIRVBin::library_from_bin(LIBRUSTICL_CL_SPRV64))
+            } else {
+                Some(spirv::SPIRVBin::library_from_bin(LIBRUSTICL_CL_SPRV32))
             }
         }
 

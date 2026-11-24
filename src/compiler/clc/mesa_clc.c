@@ -34,6 +34,11 @@ print_usage(char *exec_name, FILE *f)
       exec_name);
 }
 
+static const char *allowed_spirv_extensions[] = {
+   "SPV_INTEL_inline_assembly",
+   NULL
+};
+
 int
 main(int argc, char **argv)
 {
@@ -151,6 +156,7 @@ main(int argc, char **argv)
             .atomic_scope_device = true,
             .generic_address_space = true,
          },
+         .allowed_spirv_extensions = allowed_spirv_extensions,
       };
 
       /* Enable all features, we don't know the target here and it is the
