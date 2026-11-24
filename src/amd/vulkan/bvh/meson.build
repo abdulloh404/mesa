@@ -8,10 +8,6 @@ bvh_shaders = [
     'copy_addrs',
   ],
   [
-    'copy.comp',
-    'copy',
-  ],
-  [
     'encode_gfx12.comp',
     'encode_gfx12',
   ],[
@@ -69,6 +65,7 @@ endforeach
 
 bvh_c_shaders = [
   'header',
+  'copy',
 ]
 
 bvh_c_bins = []

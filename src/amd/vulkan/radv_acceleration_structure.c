@@ -22,8 +22,8 @@ static const uint32_t copy_addrs_spv[] = {
 #include "bvh/copy_addrs.spv.h"
 };
 
-static const uint32_t copy_spv[] = {
-#include "bvh/copy.spv.h"
+static const uint8_t copy_nir[] = {
+#include "bvh/copy_nir.bin"
 };
 
 static const uint32_t encode_spv[] = {
@@ -1421,8 +1421,8 @@ radv_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopy
    radv_meta_begin(cmd_buffer);
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
-                                sizeof(struct copy_args), radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_nir, sizeof(copy_nir),
+                                    sizeof(struct copy_args), radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
 
    struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
@@ -1477,8 +1477,8 @@ radv_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
    radv_meta_begin(cmd_buffer);
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
-                                sizeof(struct copy_args), 0);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_nir, sizeof(copy_nir),
+                                    sizeof(struct copy_args), radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
 
    const struct copy_args consts = {
       .src_addr = pInfo->src.deviceAddress,
@@ -1517,8 +1517,8 @@ radv_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
    radv_meta_begin(cmd_buffer);
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
-                                sizeof(struct copy_args), 0);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_nir, sizeof(copy_nir),
+                                    sizeof(struct copy_args), radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
 
    const struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
