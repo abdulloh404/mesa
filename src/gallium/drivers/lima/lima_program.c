@@ -241,7 +241,8 @@ lima_program_optimize_fs_nir(struct nir_shader *s,
 
    NIR_PASS(_, s, nir_lower_fragcoord_wtrans);
    NIR_PASS(_, s, nir_lower_io,
-	      nir_var_shader_in | nir_var_shader_out, type_size, 0);
+	         nir_var_shader_in | nir_var_shader_out, type_size, 
+            nir_lower_io_use_interpolated_input_intrinsics);
    NIR_PASS(_, s, nir_lower_tex, tex_options);
    NIR_PASS(_, s, lima_nir_lower_txp);
 
@@ -306,6 +307,7 @@ lima_program_optimize_fs_nir(struct nir_shader *s,
    NIR_PASS(_, s, lima_nir_duplicate_modifiers);
    NIR_PASS(_, s, lima_nir_duplicate_load_uniforms);
    NIR_PASS(_, s, lima_nir_duplicate_load_inputs);
+   NIR_PASS(_, s, lima_nir_duplicate_interpolated_inputs);
    NIR_PASS(_, s, lima_nir_duplicate_load_consts);
 
    NIR_PASS(_, s, nir_trivialize_registers);

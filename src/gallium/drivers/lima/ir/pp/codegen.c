@@ -63,6 +63,11 @@ static void ppir_codegen_encode_varying(ppir_node *node, void *code)
       f->imm.dest = index >> 2;
       f->imm.mask = dest->write_mask << (index & 0x3);
 
+      assert(load->qualifier == ppir_qualifier_smooth ||
+             node->op == ppir_op_load_varying);
+
+      f->imm.flat_shading = load->qualifier == ppir_qualifier_flat;
+
       int alignment = num_components == 3 ? 3 : num_components - 1;
       f->imm.alignment = alignment;
 
@@ -111,6 +116,7 @@ static void ppir_codegen_encode_varying(ppir_node *node, void *code)
       }
    }
    else {  /* node->op == ppir_op_load_coords_reg */
+      assert(load->qualifier == ppir_qualifier_smooth);
       f->reg.dest = index >> 2;
       f->reg.mask = dest->write_mask << (index & 0x3);
 
