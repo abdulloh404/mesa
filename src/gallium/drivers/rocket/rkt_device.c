@@ -67,7 +67,7 @@ rkt_buffer_map(struct pipe_context *pctx,
 
    transfer->level = level;
    transfer->usage = usage;
-   transfer->box = *box;
+   u_box_set_buf(&transfer->box, box);
 
    pipe_resource_reference(&transfer->resource, prsc);
 

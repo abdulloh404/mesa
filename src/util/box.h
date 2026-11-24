@@ -5,20 +5,86 @@
 #include "util/format/u_format.h"
 
 /**
- * Subregion of 1D/2D/3D image resource.
+ * Subregion of a resource that is being accessed.
+ *
+ * Textures use the x/y/z/width/height/depth box. Buffers use the 64-bit byte
+ * range in "buf". The two views overlap, so which one is valid depends on
+ * the resource target: a PIPE_BUFFER pipe_transfer stores "buf", everything
+ * else stores the box.
+ *
+ * "buf" is packed so that the struct only needs 4-byte alignment and stays
+ * 20 bytes, the same size as the plain box.
+ *
+ * Boxes passed as arguments (e.g. to buffer_map) are always the 32-bit box,
+ * where only "x" and "width" are used to represent buffer ranges.
+ */
+#define PIPE_BOX_FIELDS \
+   /* Only "x" and "width" are used to represent buffer ranges. \
+    * The maximum representable texture size is ANY x ANY x 16K. \
+    */ \
+   int32_t x; \
+   int32_t width; \
+   int32_t y; \
+   int32_t height; \
+   int16_t z; \
+   int16_t depth;
+
+#ifdef MESA_BINDGEN
+/* bindgen would only expose the box fields through anonymous members, so it
+ * only sees the box. The layout is the same.
  */
 struct pipe_box
 {
-   /* Only "x" and "width" are used to represent buffer ranges.
-    * The maximum representable texture size is ANY x ANY x 16K.
-    */
-   int32_t x;
-   int32_t width;
-   int32_t y;
-   int32_t height;
-   int16_t z;
-   int16_t depth;
+   PIPE_BOX_FIELDS
 };
+#else
+struct pipe_box
+{
+   union {
+      struct {
+         PIPE_BOX_FIELDS
+      };
+
+      struct PACKED {
+         uint64_t offset;
+         uint64_t size;
+      } buf;
+   };
+};
+#endif
+
+#undef PIPE_BOX_FIELDS
+
+/* A buffer range passed as a pipe_box only uses x and width, as signed
+ * 32-bit values. These read them as unsigned, so that offsets and sizes in
+ * [2 GiB, 4 GiB) are not sign-extended when they are widened.
+ */
+static inline uint32_t
+u_box_buf_offset(const struct pipe_box *box)
+{
+   return (uint32_t)box->x;
+}
+
+static inline uint32_t
+u_box_buf_size(const struct pipe_box *box)
+{
+   return (uint32_t)box->width;
+}
+
+#ifndef MESA_BINDGEN
+/* Set the 64-bit buffer range "dst" from the 32-bit range in "src".
+ * Aliasing permitted.
+ */
+static inline void
+u_box_set_buf(struct pipe_box *dst, const struct pipe_box *src)
+{
+   const uint64_t offset = u_box_buf_offset(src);
+   const uint64_t size = u_box_buf_size(src);
+
+   dst->buf.offset = offset;
+   dst->buf.size = size;
+}
+#endif
 
 static inline void
 u_box_1d(unsigned x, unsigned w, struct pipe_box *box)

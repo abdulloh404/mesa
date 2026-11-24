@@ -1880,7 +1880,9 @@ trace_context_transfer_unmap(struct pipe_context *_context,
 
       struct pipe_resource *resource = transfer->resource;
       unsigned usage = transfer->usage;
-      const struct pipe_box *box = &transfer->box;
+      struct pipe_box box_storage;
+      pipe_transfer_get_box(transfer, &box_storage);
+      const struct pipe_box *box = &box_storage;
       unsigned stride = transfer->stride;
       uintptr_t layer_stride = transfer->layer_stride;
 

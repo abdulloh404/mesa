@@ -1842,7 +1842,10 @@ d3d12_transfer_map(struct pipe_context *pctx,
 
    ptrans->level = level;
    ptrans->usage = (enum pipe_map_flags)usage;
-   ptrans->box = *box;
+   if (pres->target == PIPE_BUFFER)
+      u_box_set_buf(&ptrans->box, box);
+   else
+      ptrans->box = *box;
 
    D3D12_RANGE range;
    range.Begin = 0;
@@ -2091,9 +2094,8 @@ d3d12_transfer_unmap(struct pipe_context *pctx,
       } else {
          struct d3d12_resource *staging_res = d3d12_resource(trans->staging_res);
          if (trans->base.b.usage & PIPE_MAP_WRITE) {
-            assert(ptrans->box.x >= 0);
             range.Begin = res->base.b.target == PIPE_BUFFER ?
-               (unsigned)ptrans->box.x % BUFFER_MAP_ALIGNMENT : 0;
+               (unsigned)(ptrans->box.buf.offset % BUFFER_MAP_ALIGNMENT) : 0;
             range.End = staging_res->base.b.width0 - range.Begin;
          }
          d3d12_bo_unmap(staging_res->bo, &range);
@@ -2101,9 +2103,9 @@ d3d12_transfer_unmap(struct pipe_context *pctx,
          if (trans->base.b.usage & PIPE_MAP_WRITE) {
             struct d3d12_context *ctx = d3d12_context(pctx);
             if (res->base.b.target == PIPE_BUFFER) {
-               uint64_t dst_offset = trans->base.b.box.x;
+               uint64_t dst_offset = trans->base.b.box.buf.offset;
                uint64_t src_offset = dst_offset % BUFFER_MAP_ALIGNMENT;
-               transfer_buf_to_buf(ctx, staging_res, res, src_offset, dst_offset, ptrans->box.width);
+               transfer_buf_to_buf(ctx, staging_res, res, src_offset, dst_offset, ptrans->box.buf.size);
             } else
                transfer_buf_to_image(ctx, res, staging_res, trans, 0);
          }
@@ -2112,8 +2114,13 @@ d3d12_transfer_unmap(struct pipe_context *pctx,
       }
    } else {
       if (trans->base.b.usage & PIPE_MAP_WRITE) {
-         range.Begin = ptrans->box.x;
-         range.End = ptrans->box.x + ptrans->box.width;
+         if (res->base.b.target == PIPE_BUFFER) {
+            range.Begin = ptrans->box.buf.offset;
+            range.End = ptrans->box.buf.offset + ptrans->box.buf.size;
+         } else {
+            range.Begin = ptrans->box.x;
+            range.End = ptrans->box.x + ptrans->box.width;
+         }
       }
       d3d12_bo_unmap(res->bo, &range);
    }

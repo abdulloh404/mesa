@@ -990,7 +990,7 @@ llvmpipe_transfer_map_ms(struct pipe_context *pipe,
       return NULL;
    pt = &lpt->base;
    pipe_resource_reference(&pt->resource, resource);
-   pt->box = *box;
+   pipe_transfer_set_box(pt, box);
    pt->level = level;
    pt->stride = lpr->row_stride[level];
    pt->layer_stride = lpr->img_stride[level];
@@ -1187,9 +1187,11 @@ llvmpipe_transfer_unmap(struct pipe_context *pipe,
       }
    }
 
+   struct pipe_box tbox;
+   pipe_transfer_get_box(transfer, &tbox);
    llvmpipe_resource_unmap(resource,
                            transfer->level,
-                           transfer->box.z);
+                           tbox.z);
 
    pipe_resource_reference(&resource, NULL);
    free(lpt->map);

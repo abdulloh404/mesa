@@ -41,6 +41,19 @@
 #include "util/u_surface.h"
 #include "util/u_tile.h"
 
+/* A buffer transfer stores its 64-bit range in box.buf, which overlaps the
+ * 32-bit box fields that u_clip_tile() reads. Clip against the 32-bit view.
+ */
+static bool
+clip_tile_to_transfer(struct pipe_transfer *pt, unsigned x, unsigned y,
+                      unsigned *w, unsigned *h)
+{
+   struct pipe_box box;
+
+   pipe_transfer_get_box(pt, &box);
+   return u_clip_tile(x, y, w, h, &box);
+}
+
 
 /**
  * Move raw block of pixels from transfer object to user memory.
@@ -55,7 +68,7 @@ pipe_get_tile_raw(struct pipe_transfer *pt,
    if (dst_stride == 0)
       dst_stride = util_format_get_stride(pt->resource->format, w);
 
-   if (u_clip_tile(x, y, &w, &h, &pt->box))
+   if (clip_tile_to_transfer(pt, x, y, &w, &h))
       return;
 
    util_copy_rect(dst, pt->resource->format, dst_stride, 0, 0, w, h, src, pt->stride, x, y);
@@ -77,7 +90,7 @@ pipe_put_tile_raw(struct pipe_transfer *pt,
    if (src_stride == 0)
       src_stride = util_format_get_stride(format, w);
 
-   if (u_clip_tile(x, y, &w, &h, &pt->box))
+   if (clip_tile_to_transfer(pt, x, y, &w, &h))
       return;
 
    util_copy_rect(dst, format, pt->stride, x, y, w, h, src, src_stride, 0, 0);
@@ -364,7 +377,7 @@ pipe_put_tile_rgba(struct pipe_transfer *pt,
 {
    unsigned src_stride = w * 4;
 
-   if (u_clip_tile(x, y, &w, &h, &pt->box))
+   if (clip_tile_to_transfer(pt, x, y, &w, &h))
       return;
 
    /* While we do generate RGBA tiles for z/s for softpipe's texture fetch
@@ -389,7 +402,7 @@ pipe_get_tile_rgba(struct pipe_transfer *pt,
    unsigned dst_stride = w * 4;
    void *packed;
 
-   if (u_clip_tile(x, y, &w, &h, &pt->box)) {
+   if (clip_tile_to_transfer(pt, x, y, &w, &h)) {
       return;
    }
 

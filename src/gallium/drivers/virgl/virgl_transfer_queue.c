@@ -109,9 +109,12 @@ transfer_overlap(const struct virgl_transfer *xfer,
                  bool include_touching)
 {
    const int dim_count = transfer_dim(xfer);
+   struct pipe_box xfer_box;
 
    if (xfer->hw_res != hw_res || xfer->base.level != level)
       return false;
+
+   pipe_transfer_get_box(&xfer->base, &xfer_box);
 
    for (int dim = 0; dim < dim_count; dim++) {
       int xfer_min;
@@ -119,7 +122,7 @@ transfer_overlap(const struct virgl_transfer *xfer,
       int box_min;
       int box_max;
 
-      box_min_max(&xfer->base.box, dim, &xfer_min, &xfer_max);
+      box_min_max(&xfer_box, dim, &xfer_min, &xfer_max);
       box_min_max(box, dim, &box_min, &box_max);
 
       if (include_touching) {
@@ -155,8 +158,12 @@ virgl_transfer_queue_find_overlap(const struct virgl_transfer_queue *queue,
 static bool transfers_intersect(struct virgl_transfer *queued,
                                 struct virgl_transfer *current)
 {
+   struct pipe_box current_box;
+
+   pipe_transfer_get_box(&current->base, &current_box);
+
    return transfer_overlap(queued, current->hw_res, current->base.level,
-         &current->base.box, true);
+         &current_box, true);
 }
 
 static void remove_transfer(struct virgl_transfer_queue *queue,
@@ -172,8 +179,13 @@ static void replace_unmapped_transfer(struct virgl_transfer_queue *queue,
    struct virgl_transfer *current = args->current;
    struct virgl_transfer *queued = args->queued;
 
-   u_box_union_2d(&current->base.box, &current->base.box, &queued->base.box);
-   current->offset = current->base.box.x;
+   struct pipe_box current_box, queued_box;
+
+   pipe_transfer_get_box(&current->base, &current_box);
+   pipe_transfer_get_box(&queued->base, &queued_box);
+   u_box_union_2d(&current_box, &current_box, &queued_box);
+   pipe_transfer_set_box(&current->base, &current_box);
+   current->offset = current_box.x;
 
    remove_transfer(queue, queued);
    queue->num_dwords -= (VIRGL_TRANSFER3D_SIZE + 1);
@@ -183,9 +195,12 @@ static void transfer_put(struct virgl_transfer_queue *queue,
                          struct list_action_args *args)
 {
    struct virgl_transfer *queued = args->queued;
+   struct pipe_box queued_box;
+
+   pipe_transfer_get_box(&queued->base, &queued_box);
 
    queue->vs->vws->transfer_put(queue->vs->vws, queued->hw_res,
-                                &queued->base.box,
+                                &queued_box,
                                 queued->base.stride, queued->l_stride,
                                 queued->offset, queued->base.level);
 
@@ -348,10 +363,14 @@ int virgl_transfer_queue_clear(struct virgl_transfer_queue *queue,
 bool virgl_transfer_queue_is_queued(struct virgl_transfer_queue *queue,
                                     struct virgl_transfer *transfer)
 {
+   struct pipe_box box;
+
+   pipe_transfer_get_box(&transfer->base, &box);
+
    return virgl_transfer_queue_find_overlap(queue,
                                             transfer->hw_res,
                                             transfer->base.level,
-                                            &transfer->base.box,
+                                            &box,
                                             false);
 }
 
@@ -373,8 +392,12 @@ virgl_transfer_queue_extend_buffer(struct virgl_transfer_queue *queue,
    assert(queued->hw_res_map);
 
    memcpy((uint8_t *)queued->hw_res_map + offset, data, size);
-   u_box_union_2d(&queued->base.box, &queued->base.box, &box);
-   queued->offset = queued->base.box.x;
+   struct pipe_box queued_box;
+
+   pipe_transfer_get_box(&queued->base, &queued_box);
+   u_box_union_2d(&queued_box, &queued_box, &box);
+   pipe_transfer_set_box(&queued->base, &queued_box);
+   queued->offset = queued_box.x;
 
    return true;
 }

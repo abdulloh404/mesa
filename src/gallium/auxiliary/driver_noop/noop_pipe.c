@@ -234,7 +234,7 @@ static void *noop_transfer_map(struct pipe_context *pipe,
    pipe_resource_reference(&transfer->resource, resource);
    transfer->level = level;
    transfer->usage = usage;
-   transfer->box = *box;
+   pipe_transfer_set_box(transfer, box);
    transfer->stride = 1;
    transfer->layer_stride = 1;
    *ptransfer = transfer;

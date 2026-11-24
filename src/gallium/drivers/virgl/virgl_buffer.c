@@ -43,9 +43,9 @@ void virgl_buffer_transfer_unmap(struct pipe_context *ctx,
             return;
          }
 
-         transfer->box.x += trans->range.start;
-         transfer->box.width = trans->range.end - trans->range.start;
-         trans->offset = transfer->box.x;
+         transfer->box.buf.offset += trans->range.start;
+         transfer->box.buf.size = trans->range.end - trans->range.start;
+         trans->offset = transfer->box.buf.offset;
       }
 
       if (trans->copy_src_hw_res && trans->direction == VIRGL_TRANSFER_TO_HOST) {

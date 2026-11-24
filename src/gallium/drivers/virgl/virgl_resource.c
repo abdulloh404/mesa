@@ -196,8 +196,10 @@ virgl_resource_transfer_prepare(struct virgl_context *vctx,
     * PIPE_MAP_DISCARD_RANGE are set.
     */
    if (res->b.target == PIPE_BUFFER &&
-       !util_ranges_intersect(&res->valid_buffer_range, xfer->base.box.x,
-                              xfer->base.box.x + xfer->base.box.width) &&
+       !util_ranges_intersect(&res->valid_buffer_range,
+                              xfer->base.box.buf.offset,
+                              xfer->base.box.buf.offset +
+                              xfer->base.box.buf.size) &&
        likely(!(virgl_debug & VIRGL_DEBUG_XFER))) {
       flush = false;
       readback = false;
@@ -288,8 +290,11 @@ virgl_resource_transfer_prepare(struct virgl_context *vctx,
        * PIPE_MAP_UNSYNCHRONIZED is set.
        */
       if (!is_blob) {
+         struct pipe_box xfer_box;
+
+         pipe_transfer_get_box(&xfer->base, &xfer_box);
          vws->resource_wait(vws, res->hw_res);
-         vws->transfer_get(vws, res->hw_res, &xfer->base.box, xfer->base.stride,
+         vws->transfer_get(vws, res->hw_res, &xfer_box, xfer->base.stride,
                            xfer->l_stride, xfer->offset, xfer->base.level);
       }
       /* transfer_get puts the resource into a maybe_busy state, so we will have
@@ -317,13 +322,16 @@ virgl_transfer_map_size(struct virgl_transfer *vtransfer,
                         uintptr_t *out_layer_stride)
 {
    struct pipe_resource *pres = vtransfer->base.resource;
-   struct pipe_box *box = &vtransfer->base.box;
+   struct pipe_box box_storage;
+   struct pipe_box *box = &box_storage;
    unsigned stride;
    uintptr_t layer_stride;
    unsigned size;
 
    assert(out_stride);
    assert(out_layer_stride);
+
+   pipe_transfer_get_box(&vtransfer->base, box);
 
    stride = util_format_get_stride(pres->format, box->width);
    layer_stride = util_format_get_2d_size(pres->format, stride, box->height);
@@ -376,7 +384,7 @@ virgl_staging_map(struct virgl_context *vctx,
     *         |------------|    ==> allocation of size + align_offset
     */
    align_offset = vres->b.target == PIPE_BUFFER ?
-                  vtransfer->base.box.x % VIRGL_MAP_BUFFER_ALIGNMENT :
+                  vtransfer->base.box.buf.offset % VIRGL_MAP_BUFFER_ALIGNMENT :
                   0;
 
    alloc_succeeded =
@@ -1086,7 +1094,7 @@ virgl_resource_create_transfer(struct virgl_context *vctx,
 
    trans->base.level = level;
    trans->base.usage = usage;
-   trans->base.box = *box;
+   pipe_transfer_set_box(&trans->base, box);
    trans->base.stride = metadata->stride[level];
    trans->base.layer_stride = metadata->layer_stride[level];
    trans->offset = offset;

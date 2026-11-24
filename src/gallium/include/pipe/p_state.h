@@ -629,13 +629,42 @@ struct pipe_transfer
    unsigned level:8;               /**< texture mipmap level */
    struct pipe_box box;            /**< region of the resource to access */
    unsigned stride;                /**< row stride in bytes */
-   uintptr_t layer_stride;          /**< image/layer stride in bytes */
+   uintptr_t layer_stride;         /**< image/layer stride in bytes */
 
    /* Offset into a driver-internal staging buffer to make use of unused
     * padding in this structure.
     */
    unsigned offset;
 };
+
+#ifndef MESA_BINDGEN
+/**
+ * Set the region of a transfer from a (32-bit) box: buffers store the 64-bit
+ * range in box.buf, everything else stores the box as is. The resource of the
+ * transfer must be set.
+ */
+static inline void
+pipe_transfer_set_box(struct pipe_transfer *transfer, const struct pipe_box *box)
+{
+   if (transfer->resource->target == PIPE_BUFFER)
+      u_box_set_buf(&transfer->box, box);
+   else
+      transfer->box = *box;
+}
+
+/**
+ * Get the region of a transfer as a (32-bit) box. A buffer is a 1D box.
+ */
+static inline void
+pipe_transfer_get_box(const struct pipe_transfer *transfer, struct pipe_box *box)
+{
+   if (transfer->resource->target == PIPE_BUFFER)
+      u_box_1d((unsigned)transfer->box.buf.offset,
+               (unsigned)transfer->box.buf.size, box);
+   else
+      *box = transfer->box;
+}
+#endif
 
 
 /**

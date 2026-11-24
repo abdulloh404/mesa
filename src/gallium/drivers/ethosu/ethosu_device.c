@@ -69,7 +69,7 @@ ethosu_buffer_map(struct pipe_context *pctx,
    struct pipe_transfer *transfer = rzalloc(NULL, struct pipe_transfer);
    transfer->level = level;
    transfer->usage = usage;
-   transfer->box = *box;
+   u_box_set_buf(&transfer->box, box);
 
    pipe_resource_reference(&transfer->resource, prsc);
 

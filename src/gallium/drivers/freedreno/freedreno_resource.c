@@ -662,8 +662,9 @@ fd_resource_transfer_flush_region(struct pipe_context *pctx,
 
    if (ptrans->resource->target == PIPE_BUFFER)
       util_range_add(&rsc->b.b, &rsc->valid_buffer_range,
-                     ptrans->box.x + box->x,
-                     ptrans->box.x + box->x + box->width);
+                     ptrans->box.buf.offset + u_box_buf_offset(box),
+                     ptrans->box.buf.offset + u_box_buf_offset(box) +
+                        u_box_buf_size(box));
 }
 
 static void
@@ -716,12 +717,15 @@ fd_resource_transfer_unmap(struct pipe_context *pctx,
    }
 
    if (trans->upload_ptr) {
-      fd_bo_upload(rsc->bo, trans->upload_ptr, ptrans->box.x, ptrans->box.width);
+      fd_bo_upload(rsc->bo, trans->upload_ptr, ptrans->box.buf.offset,
+                   ptrans->box.buf.size);
       free(trans->upload_ptr);
    }
 
-   util_range_add(&rsc->b.b, &rsc->valid_buffer_range, ptrans->box.x,
-                  ptrans->box.x + ptrans->box.width);
+   if (ptrans->resource->target == PIPE_BUFFER)
+      util_range_add(&rsc->b.b, &rsc->valid_buffer_range,
+                     ptrans->box.buf.offset,
+                     ptrans->box.buf.offset + ptrans->box.buf.size);
 
    pipe_resource_reference(&ptrans->resource, NULL);
 
@@ -1025,7 +1029,10 @@ fd_resource_transfer_map(struct pipe_context *pctx, struct pipe_resource *prsc,
    pipe_resource_reference(&ptrans->resource, prsc);
    ptrans->level = level;
    ptrans->usage = usage;
-   ptrans->box = *box;
+   if (prsc->target == PIPE_BUFFER)
+      u_box_set_buf(&ptrans->box, box);
+   else
+      ptrans->box = *box;
    ptrans->stride = fd_resource_pitch(rsc, level);
    ptrans->layer_stride = fd_resource_layer_stride(rsc, level);
 

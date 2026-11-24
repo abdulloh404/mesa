@@ -152,11 +152,12 @@ upload_unmap_internal(struct u_upload_mgr *upload, bool destroying)
    if ((!destroying && upload->map_persistent) || !upload->transfer)
       return;
 
-   struct pipe_box *box = &upload->transfer->box;
+   const unsigned transfer_offset = (unsigned)upload->transfer->box.buf.offset;
 
-   if (!upload->map_persistent && (int) upload->offset > box->x) {
+   if (!upload->map_persistent && upload->offset > transfer_offset) {
       pipe_buffer_flush_mapped_range(upload->pipe, upload->transfer,
-                                     box->x, upload->offset - box->x);
+                                     transfer_offset,
+                                     upload->offset - transfer_offset);
    }
 
    pipe_buffer_unmap(upload->pipe, upload->transfer);

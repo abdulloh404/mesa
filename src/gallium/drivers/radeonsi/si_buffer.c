@@ -355,7 +355,7 @@ static void *si_buffer_get_transfer(struct pipe_context *ctx, struct pipe_resour
 
    pipe_resource_reference(&transfer->b.b.resource, resource);
    transfer->b.b.usage = usage;
-   transfer->b.b.box = *box;
+   u_box_set_buf(&transfer->b.b.box, box);
    transfer->b.b.offset = offset;
    transfer->staging = staging;
    *ptransfer = &transfer->b.b;
@@ -369,9 +369,11 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_resource *buf = si_resource(resource);
    uint8_t *data;
+   const uint64_t box_offset = u_box_buf_offset(box);
+   const unsigned box_size = u_box_buf_size(box);
 
    assert(resource->target == PIPE_BUFFER);
-   assert(box->x + box->width <= resource->width0);
+   assert(box_offset + box_size <= resource->width0);
 
    /* From GL_AMD_pinned_memory issues:
     *
@@ -393,12 +395,14 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
     * in which case it can be mapped unsynchronized. */
    if (!(usage & (PIPE_MAP_UNSYNCHRONIZED | TC_TRANSFER_MAP_NO_INFER_UNSYNCHRONIZED)) &&
        usage & PIPE_MAP_WRITE && !buf->b.is_shared &&
-       !util_ranges_intersect(&buf->valid_buffer_range, box->x, box->x + box->width)) {
+       !util_ranges_intersect(&buf->valid_buffer_range, (unsigned)box_offset,
+                              (unsigned)(box_offset + box_size))) {
       usage |= PIPE_MAP_UNSYNCHRONIZED;
    }
 
    /* If discarding the entire range, discard the whole resource instead. */
-   if (usage & PIPE_MAP_DISCARD_RANGE && box->x == 0 && box->width == resource->width0) {
+   if (usage & PIPE_MAP_DISCARD_RANGE && box_offset == 0 &&
+       box_size == resource->width0) {
       usage |= PIPE_MAP_DISCARD_WHOLE_RESOURCE;
    }
 
@@ -451,12 +455,12 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
          else
             uploader = sctx->b.stream_uploader;
 
-         u_upload_alloc_ref(uploader, 0, box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
+         u_upload_alloc_ref(uploader, 0, box_size + (box_offset % SI_MAP_BUFFER_ALIGNMENT),
                         sctx->screen->info.tcc_cache_line_size, &offset,
                         (struct pipe_resource **)&staging, (void **)&data);
 
          if (staging) {
-            data += box->x % SI_MAP_BUFFER_ALIGNMENT;
+            data += box_offset % SI_MAP_BUFFER_ALIGNMENT;
             return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, staging,
                                           offset);
          } else if (buf->flags & RADEON_FLAG_SPARSE) {
@@ -477,12 +481,12 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
       staging = si_aligned_buffer_create(ctx->screen,
                                          SI_RESOURCE_FLAG_GL2_BYPASS | SI_RESOURCE_FLAG_DRIVER_INTERNAL,
                                          PIPE_USAGE_STAGING,
-                                         box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT), 256);
+                                         box_size + (box_offset % SI_MAP_BUFFER_ALIGNMENT), 256);
       if (staging) {
          /* Copy the VRAM buffer to the staging buffer. */
          si_barrier_before_simple_buffer_op(sctx, 0, &staging->b.b, resource);
-         si_copy_buffer(sctx, &staging->b.b, resource, box->x % SI_MAP_BUFFER_ALIGNMENT,
-                        box->x, box->width);
+         si_copy_buffer(sctx, &staging->b.b, resource, box_offset % SI_MAP_BUFFER_ALIGNMENT,
+                        box_offset, box_size);
          /* Since the CPU will wait for the copy to finish, we don't have to insert any GPU barrier
           * after the copy because there is no GPU reader.
           */
@@ -492,7 +496,7 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
             si_resource_reference(&staging, NULL);
             return NULL;
          }
-         data += box->x % SI_MAP_BUFFER_ALIGNMENT;
+         data += box_offset % SI_MAP_BUFFER_ALIGNMENT;
 
          return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, staging, 0);
       } else if (buf->flags & RADEON_FLAG_SPARSE) {
@@ -504,7 +508,7 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
    if (!data) {
       return NULL;
    }
-   data += box->x;
+   data += box_offset;
 
    return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, NULL, 0);
 }
@@ -517,17 +521,19 @@ static void si_buffer_do_flush_region(struct pipe_context *ctx, struct pipe_tran
    struct si_resource *buf = si_resource(transfer->resource);
 
    if (stransfer->staging) {
-      unsigned src_offset =
-         stransfer->b.b.offset + transfer->box.x % SI_MAP_BUFFER_ALIGNMENT + (box->x - transfer->box.x);
+      uint64_t src_offset =
+         stransfer->b.b.offset + transfer->box.buf.offset % SI_MAP_BUFFER_ALIGNMENT +
+         (u_box_buf_offset(box) - transfer->box.buf.offset);
 
       /* Copy the staging buffer into the original one. */
       si_barrier_before_simple_buffer_op(sctx, 0, transfer->resource, &stransfer->staging->b.b);
-      si_copy_buffer(sctx, transfer->resource, &stransfer->staging->b.b, box->x, src_offset,
-                     box->width);
+      si_copy_buffer(sctx, transfer->resource, &stransfer->staging->b.b, u_box_buf_offset(box),
+                     src_offset, u_box_buf_size(box));
       si_barrier_after_simple_buffer_op(sctx, 0, transfer->resource, &stransfer->staging->b.b);
    }
 
-   util_range_add(&buf->b.b, &buf->valid_buffer_range, box->x, box->x + box->width);
+   util_range_add(&buf->b.b, &buf->valid_buffer_range, u_box_buf_offset(box),
+                  u_box_buf_offset(box) + u_box_buf_size(box));
 }
 
 static void si_buffer_flush_region(struct pipe_context *ctx, struct pipe_transfer *transfer,
@@ -538,7 +544,8 @@ static void si_buffer_flush_region(struct pipe_context *ctx, struct pipe_transfe
    if ((transfer->usage & required_usage) == required_usage) {
       struct pipe_box box;
 
-      u_box_1d(transfer->box.x + rel_box->x, rel_box->width, &box);
+      u_box_1d((unsigned)(transfer->box.buf.offset + u_box_buf_offset(rel_box)),
+               u_box_buf_size(rel_box), &box);
       si_buffer_do_flush_region(ctx, transfer, &box);
    }
 }
@@ -548,8 +555,13 @@ static void si_buffer_transfer_unmap(struct pipe_context *ctx, struct pipe_trans
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_transfer *stransfer = (struct si_transfer *)transfer;
 
-   if (transfer->usage & PIPE_MAP_WRITE && !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT))
-      si_buffer_do_flush_region(ctx, transfer, &transfer->box);
+   if (transfer->usage & PIPE_MAP_WRITE && !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT)) {
+      struct pipe_box box;
+
+      u_box_1d((unsigned)transfer->box.buf.offset,
+               (unsigned)transfer->box.buf.size, &box);
+      si_buffer_do_flush_region(ctx, transfer, &box);
+   }
 
    if (transfer->usage & (PIPE_MAP_ONCE | RADEON_MAP_TEMPORARY) &&
        !stransfer->staging)
@@ -766,7 +778,8 @@ static struct pipe_resource *si_resource_create(struct pipe_screen *screen,
 static bool si_buffer_commit(struct si_context *ctx, struct si_resource *res,
                              struct pipe_box *box, bool commit)
 {
-   return ctx->ws->buffer_commit(ctx->ws, res->buf, box->x, box->width, commit);
+   return ctx->ws->buffer_commit(ctx->ws, res->buf, u_box_buf_offset(box),
+                                 u_box_buf_size(box), commit);
 }
 
 static bool si_resource_commit(struct pipe_context *pctx, struct pipe_resource *resource,
@@ -853,7 +866,7 @@ void si_resource_copy_buffer(struct pipe_context *ctx, struct pipe_resource *dst
    }
 
    si_barrier_before_simple_buffer_op(sctx, 0, dst, src);
-   si_copy_buffer(sctx, dst, src, dstx, src_box->x, src_box->width);
+   si_copy_buffer(sctx, dst, src, dstx, u_box_buf_offset(src_box), u_box_buf_size(src_box));
    si_barrier_after_simple_buffer_op(sctx, 0, dst, src);
 }
 

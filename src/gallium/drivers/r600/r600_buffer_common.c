@@ -276,7 +276,7 @@ static void *r600_buffer_get_transfer(struct pipe_context *ctx,
 
 	pipe_resource_reference(&transfer->b.b.resource, resource);
 	transfer->b.b.usage = usage;
-	transfer->b.b.box = *box;
+	u_box_set_buf(&transfer->b.b.box, box);
 	transfer->b.b.offset = offset;
 	transfer->staging = staging;
 	*ptransfer = &transfer->b.b;
@@ -475,7 +475,8 @@ void r600_buffer_flush_region(struct pipe_context *ctx,
 	if ((transfer->usage & required_usage) == required_usage) {
 		struct pipe_box box;
 
-		u_box_1d(transfer->box.x + rel_box->x, rel_box->width, &box);
+		u_box_1d((unsigned)(transfer->box.buf.offset + u_box_buf_offset(rel_box)),
+			 u_box_buf_size(rel_box), &box);
 		r600_buffer_do_flush_region(ctx, transfer, &box);
 	}
 }
@@ -493,8 +494,13 @@ void r600_buffer_transfer_unmap(struct pipe_context *ctx,
 	}
 
 	if (transfer->usage & PIPE_MAP_WRITE &&
-	    !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT))
-		r600_buffer_do_flush_region(ctx, transfer, &transfer->box);
+	    !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT)) {
+		struct pipe_box box;
+
+		u_box_1d((unsigned)transfer->box.buf.offset,
+			 (unsigned)transfer->box.buf.size, &box);
+		r600_buffer_do_flush_region(ctx, transfer, &box);
+	}
 
 	r600_resource_reference(&rtransfer->staging, NULL);
 	assert(rtransfer->b.staging == NULL); /* for threaded context only */

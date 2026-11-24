@@ -306,7 +306,6 @@ v3d_resource_transfer_map(struct pipe_context *pctx,
         pipe_resource_reference(&ptrans->resource, prsc);
         ptrans->level = level;
         ptrans->usage = usage;
-        ptrans->box = *box;
 
         /* Note that the current kernel implementation is synchronous, so no
          * need to do syncing stuff here yet.
@@ -324,7 +323,9 @@ v3d_resource_transfer_map(struct pipe_context *pctx,
         *pptrans = ptrans;
 
         /* Our load/store routines work on entire compressed blocks. */
-        u_box_pixels_to_blocks(&ptrans->box, &ptrans->box, format);
+        struct pipe_box tbox;
+        u_box_pixels_to_blocks(&tbox, box, format);
+        pipe_transfer_set_box(ptrans, &tbox);
 
         struct v3d_resource_slice *slice = &rsc->slices[level];
         if (rsc->tiled) {
@@ -334,26 +335,26 @@ v3d_resource_transfer_map(struct pipe_context *pctx,
                 if (usage & PIPE_MAP_DIRECTLY)
                         return NULL;
 
-                ptrans->stride = ptrans->box.width * rsc->cpp;
-                ptrans->layer_stride = ptrans->stride * ptrans->box.height;
+                ptrans->stride = tbox.width * rsc->cpp;
+                ptrans->layer_stride = ptrans->stride * tbox.height;
 
-                trans->map = malloc(ptrans->layer_stride * ptrans->box.depth);
+                trans->map = malloc(ptrans->layer_stride * tbox.depth);
 
                 if (usage & PIPE_MAP_READ) {
-                        for (int z = 0; z < ptrans->box.depth; z++) {
+                        for (int z = 0; z < tbox.depth; z++) {
                                 void *src = rsc->bo->map +
                                         v3d_layer_offset(&rsc->base,
                                                          ptrans->level,
-                                                         ptrans->box.z + z);
+                                                         tbox.z + z);
                                 v3d_load_tiled_image((trans->map +
                                                       ptrans->stride *
-                                                      ptrans->box.height * z),
+                                                      tbox.height * z),
                                                      ptrans->stride,
                                                      src,
                                                      slice->stride,
                                                      slice->tiling, rsc->cpp,
                                                      slice->padded_height,
-                                             &ptrans->box);
+                                             &tbox);
                         }
                 }
                 return trans->map;
@@ -362,9 +363,9 @@ v3d_resource_transfer_map(struct pipe_context *pctx,
                 ptrans->layer_stride = rsc->cube_map_stride;
 
                 return buf + slice->offset +
-                        ptrans->box.y * ptrans->stride +
-                        ptrans->box.x * rsc->cpp +
-                        ptrans->box.z * rsc->cube_map_stride;
+                        tbox.y * ptrans->stride +
+                        tbox.x * rsc->cpp +
+                        tbox.z * rsc->cube_map_stride;
         }
 
 

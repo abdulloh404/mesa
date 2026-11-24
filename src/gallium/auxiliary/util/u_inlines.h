@@ -565,6 +565,7 @@ pipe_buffer_unmap(struct pipe_context *pipe,
    pipe->buffer_unmap(pipe, transfer);
 }
 
+#ifndef MESA_BINDGEN
 static inline void
 pipe_buffer_flush_mapped_range(struct pipe_context *pipe,
                                struct pipe_transfer *transfer,
@@ -572,22 +573,24 @@ pipe_buffer_flush_mapped_range(struct pipe_context *pipe,
                                unsigned length)
 {
    struct pipe_box box;
-   int transfer_offset;
+   unsigned transfer_offset;
 
    assert(length);
-   assert(transfer->box.x <= (int) offset);
-   assert((int) (offset + length) <= transfer->box.x + transfer->box.width);
+   assert(transfer->box.buf.offset <= offset);
+   assert(offset + (uint64_t)length <=
+          transfer->box.buf.offset + transfer->box.buf.size);
 
    /* Match old screen->buffer_flush_mapped_range() behaviour, where
     * offset parameter is relative to the start of the buffer, not the
     * mapped range.
     */
-   transfer_offset = offset - transfer->box.x;
+   transfer_offset = (unsigned)(offset - transfer->box.buf.offset);
 
    u_box_1d(transfer_offset, length, &box);
 
    pipe->transfer_flush_region(pipe, transfer, &box);
 }
+#endif
 
 static inline void
 pipe_buffer_write(struct pipe_context *pipe,

@@ -3094,7 +3094,10 @@ create_transfer(struct zink_context *ctx, struct pipe_resource *pres, unsigned u
    pipe_resource_reference(&trans->base.b.resource, pres);
 
    trans->base.b.usage = usage;
-   trans->base.b.box = *box;
+   if (pres->target == PIPE_BUFFER)
+      u_box_set_buf(&trans->base.b.box, box);
+   else
+      trans->base.b.box = *box;
    return trans;
 }
 
@@ -3617,9 +3620,12 @@ zink_transfer_flush_region(struct pipe_context *pctx,
                                                      res;
       ASSERTED VkDeviceSize size, src_offset, dst_offset = 0;
       if (m->obj->is_buffer) {
+         const VkDeviceSize base = ptrans->resource->target == PIPE_BUFFER ?
+                                   ptrans->box.buf.offset :
+                                   (VkDeviceSize)ptrans->box.x;
          size = box->width;
-         src_offset = box->x + (trans->staging_res ? trans->offset : ptrans->box.x);
-         dst_offset = box->x + ptrans->box.x;
+         src_offset = box->x + (trans->staging_res ? trans->offset : base);
+         dst_offset = box->x + base;
       } else {
          size = (VkDeviceSize)box->width * box->height * util_format_get_blocksize(m->base.b.format);
          src_offset = trans->offset +
@@ -3892,8 +3898,13 @@ transfer_unmap(struct pipe_context *pctx, struct pipe_transfer *ptrans)
 
    if (!(trans->base.b.usage & (PIPE_MAP_FLUSH_EXPLICIT | PIPE_MAP_COHERENT))) {
       /* flush_region is relative to the mapped region: use only the extents */
-      struct pipe_box box = ptrans->box;
-      box.x = box.y = box.z = 0;
+      struct pipe_box box;
+      if (ptrans->resource->target == PIPE_BUFFER) {
+         u_box_1d(0, (unsigned)ptrans->box.buf.size, &box);
+      } else {
+         box = ptrans->box;
+         box.x = box.y = box.z = 0;
+      }
       /* only subdata calls can potentially trigger an unmap directly from the frontend */
       if (!res->subdata)
          trans->base.b.usage &= ~PIPE_MAP_UNSYNCHRONIZED;
@@ -4250,7 +4261,7 @@ zink_transfer_map_clientptr_range(struct pipe_context *pctx, struct pipe_transfe
        * 1) invalidate once on the inner transfer, to prevent discarding upload data
        * 2) always flush on the outer transfer, to ensure the data can be used */
       if (!res->obj->coherent && !trans->invalidated) {
-         VkDeviceSize size = trans->base.b.box.width;
+         VkDeviceSize size = trans->base.b.box.buf.size;
          VkDeviceSize offset = res->obj->offset + trans->offset;
          VkMappedMemoryRange range = zink_resource_init_mem_range(screen, res->obj, offset, size);
          if (VKSCR(InvalidateMappedMemoryRanges)(screen->dev, 1, &range) != VK_SUCCESS) {

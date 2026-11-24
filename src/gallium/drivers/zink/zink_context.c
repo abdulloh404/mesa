@@ -5816,9 +5816,9 @@ zink_resource_copy_region(struct pipe_context *pctx,
       struct zink_screen *screen = zink_screen(ctx->base.screen);
       if (screen->driver_workarounds.general_layout) {
          struct pipe_box box = {
-            dstx, src_box->width,
-            dsty, src_box->height,
-            dstz, src_box->depth
+            .x = dstx, .width = src_box->width,
+            .y = dsty, .height = src_box->height,
+            .z = dstz, .depth = src_box->depth,
          };
          zink_resource_image_transfer_dst_barrier(ctx, dst, dst_level, &box, false);
          screen->image_barrier(ctx, src,

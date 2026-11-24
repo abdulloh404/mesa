@@ -1124,16 +1124,19 @@ crocus_flush_staging_region(struct pipe_transfer *xfer,
 
    struct crocus_transfer *map = (void *) xfer;
 
+   struct pipe_box xfer_box;
+   pipe_transfer_get_box(xfer, &xfer_box);
+
    struct pipe_box src_box = *flush_box;
 
    /* Account for extra alignment padding in staging buffer */
    if (xfer->resource->target == PIPE_BUFFER)
-      src_box.x += xfer->box.x % CROCUS_MAP_BUFFER_ALIGNMENT;
+      src_box.x += xfer_box.x % CROCUS_MAP_BUFFER_ALIGNMENT;
 
    struct pipe_box dst_box = (struct pipe_box) {
-      .x = xfer->box.x + flush_box->x,
-      .y = xfer->box.y + flush_box->y,
-      .z = xfer->box.z + flush_box->z,
+      .x = xfer_box.x + flush_box->x,
+      .y = xfer_box.y + flush_box->y,
+      .z = xfer_box.z + flush_box->z,
       .width = flush_box->width,
       .height = flush_box->height,
       .depth = flush_box->depth,
@@ -1157,7 +1160,9 @@ crocus_map_copy_region(struct crocus_transfer *map)
 {
    struct pipe_screen *pscreen = &map->batch->screen->base;
    struct pipe_transfer *xfer = &map->base.b;
-   struct pipe_box *box = &xfer->box;
+   struct pipe_box xfer_box;
+   pipe_transfer_get_box(xfer, &xfer_box);
+   struct pipe_box *box = &xfer_box;
    struct crocus_resource *res = (void *) xfer->resource;
 
    unsigned extra = xfer->resource->target == PIPE_BUFFER ?
@@ -1481,7 +1486,9 @@ static void
 crocus_map_direct(struct crocus_transfer *map)
 {
    struct pipe_transfer *xfer = &map->base.b;
-   struct pipe_box *box = &xfer->box;
+   struct pipe_box xfer_box;
+   pipe_transfer_get_box(xfer, &xfer_box);
+   struct pipe_box *box = &xfer_box;
    struct crocus_resource *res = (struct crocus_resource *) xfer->resource;
 
    void *ptr = crocus_bo_map(map->dbg, res->bo, xfer->usage & MAP_FLAGS);
@@ -1588,7 +1595,7 @@ crocus_transfer_map(struct pipe_context *ctx,
    pipe_resource_reference(&xfer->resource, resource);
    xfer->level = level;
    xfer->usage = usage;
-   xfer->box = *box;
+   pipe_transfer_set_box(xfer, box);
    *ptransfer = xfer;
 
    map->dest_had_defined_contents =
@@ -1717,11 +1724,13 @@ crocus_transfer_unmap(struct pipe_context *ctx, struct pipe_transfer *xfer)
 
    if (!(xfer->usage & (PIPE_MAP_FLUSH_EXPLICIT |
                         PIPE_MAP_COHERENT))) {
+      struct pipe_box xfer_box;
+      pipe_transfer_get_box(xfer, &xfer_box);
       struct pipe_box flush_box = {
          .x = 0, .y = 0, .z = 0,
-         .width  = xfer->box.width,
-         .height = xfer->box.height,
-         .depth  = xfer->box.depth,
+         .width  = xfer_box.width,
+         .height = xfer_box.height,
+         .depth  = xfer_box.depth,
       };
       crocus_transfer_flush_region(ctx, xfer, &flush_box);
    }
