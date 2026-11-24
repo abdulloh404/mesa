@@ -2864,16 +2864,27 @@ v3dv_InvalidateMappedMemoryRanges(VkDevice _device,
 }
 
 static void
-get_image_memory_requirements(struct v3dv_image *image,
+get_image_memory_requirements(struct v3dv_device *device,
+                              struct v3dv_image *image,
                               VkImageAspectFlagBits planeAspect,
                               VkMemoryRequirements2 *pMemoryRequirements)
 {
+   uint32_t memory_type_bits =
+      (1u << device->pdevice->memory.memoryTypeCount) - 1;
+
+   if (image->from_wsi ||
+       vk_image_is_android_native_buffer(&image->vk) ||
+       vk_image_is_android_native_buffer_alias(&image->vk) ||
+       vk_image_is_android_hardware_buffer(&image->vk)) {
+      memory_type_bits &= ~BITFIELD_BIT(V3DV_MEMORY_HOST_CACHED);
+   }
+
    /* The TFU unit has a 64-bytes readahead so we need to add a
     * V3D_TFU_READAHEAD padding to avoid invalid reads done by the TFU after
     * the end of the last allocated memory page causing MMU error.
     */
    pMemoryRequirements->memoryRequirements = (VkMemoryRequirements) {
-      .memoryTypeBits = 0x1,
+      .memoryTypeBits = memory_type_bits,
       .alignment = image->planes[0].alignment,
       .size = image->non_disjoint_size ? image->non_disjoint_size + V3D_TFU_READAHEAD_SIZE : 0
    };
@@ -2922,10 +2933,11 @@ get_image_memory_requirements(struct v3dv_image *image,
 }
 
 VKAPI_ATTR void VKAPI_CALL
-v3dv_GetImageMemoryRequirements2(VkDevice device,
+v3dv_GetImageMemoryRequirements2(VkDevice _device,
                                  const VkImageMemoryRequirementsInfo2 *pInfo,
                                  VkMemoryRequirements2 *pMemoryRequirements)
 {
+   V3DV_FROM_HANDLE(v3dv_device, device, _device);
    V3DV_FROM_HANDLE(v3dv_image, image, pInfo->image);
 
    VkImageAspectFlagBits planeAspect = VK_IMAGE_ASPECT_NONE;
@@ -2943,7 +2955,7 @@ v3dv_GetImageMemoryRequirements2(VkDevice device,
       }
    }
 
-   get_image_memory_requirements(image, planeAspect, pMemoryRequirements);
+   get_image_memory_requirements(device, image, planeAspect, pMemoryRequirements);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -2977,7 +2989,7 @@ v3dv_GetDeviceImageMemoryRequirements(
       pInfo->pCreateInfo->flags & VK_IMAGE_CREATE_DISJOINT_BIT ?
       pInfo->planeAspect : 0;
 
-   get_image_memory_requirements(&image, planeAspect, pMemoryRequirements);
+   get_image_memory_requirements(device, &image, planeAspect, pMemoryRequirements);
 }
 
 static void

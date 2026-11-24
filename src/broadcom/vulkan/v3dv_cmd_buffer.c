@@ -3760,10 +3760,11 @@ handle_sample_from_linear_image(struct v3dv_cmd_buffer *cmd_buffer,
             v3dv_GetImageMemoryRequirements2(vk_device, &reqs_info, &reqs);
 
             VkDeviceMemory mem;
+            uint32_t memory_type_bits = reqs.memoryRequirements.memoryTypeBits;
             VkMemoryAllocateInfo alloc_info = {
                .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
                .allocationSize = reqs.memoryRequirements.size,
-               .memoryTypeIndex = 0,
+               .memoryTypeIndex = u_bit_scan(&memory_type_bits),
             };
             result = v3dv_AllocateMemory(vk_device, &alloc_info,
                                          &device->vk.alloc, &mem);
