@@ -6674,7 +6674,7 @@ batch_emit_fast_color_dummy_blit(struct iris_batch *batch)
 #endif
 }
 
-#if GFX_VER >= 12
+#if GFX_VER == 12
 static void
 invalidate_aux_map_state_per_engine(struct iris_batch *batch)
 {

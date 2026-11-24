@@ -2437,4 +2437,186 @@
   <register name="VD0_CCS_AUX_INV" length="1" num="0x4218">
     <field name="Aux Inv" dword="0" bits="0:0" type="bool" />
   </register>
+  <register name="VD0_TRTT_CR" length="1" num="0x4420">
+    <field name="TR-TT Enable" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VD0_TRTT_INVAL" length="1" num="0x4434">
+    <field name="Invalid Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VD0_TRTT_L3_BASE_HIGH" length="1" num="0x442C">
+    <field name="TR-VA L3 Pointer Upper Address" dword="0" bits="15:0" type="uint" />
+  </register>
+  <register name="VD0_TRTT_L3_BASE_LOW" length="1" num="0x4428">
+    <field name="TR-VA L3 Pointer Lower Address" dword="0" bits="31:12" type="uint" />
+  </register>
+  <register name="VD0_TRTT_NULL" length="1" num="0x4430">
+    <field name="Null Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VD0_TRTT_VA_RANGE" length="1" num="0x4424">
+    <field name="TR-VA Data Value" dword="0" bits="3:0" type="uint" />
+    <field name="TR-VA Mask Value" dword="0" bits="7:4" type="uint" />
+  </register>
+  <register name="VD1_AUX_TABLE_BASE_ADDR" length="2" num="0x4220">
+    <field name="Address" dword="0" bits="63:0" type="uint" />
+  </register>
+  <register name="VD1_CCS_AUX_INV" length="1" num="0x4228">
+    <field name="Aux Inv" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VD1_TRTT_CR" length="1" num="0x4440">
+    <field name="TR-TT Enable" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VD1_TRTT_INVAL" length="1" num="0x4454">
+    <field name="Invalid Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VD1_TRTT_L3_BASE_HIGH" length="1" num="0x444C">
+    <field name="TR-VA L3 Pointer Upper Address" dword="0" bits="15:0" type="uint" />
+  </register>
+  <register name="VD1_TRTT_L3_BASE_LOW" length="1" num="0x4448">
+    <field name="TR-VA L3 Pointer Lower Address" dword="0" bits="31:12" type="uint" />
+  </register>
+  <register name="VD1_TRTT_NULL" length="1" num="0x4450">
+    <field name="Null Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VD1_TRTT_VA_RANGE" length="1" num="0x4444">
+    <field name="TR-VA Data Value" dword="0" bits="3:0" type="uint" />
+    <field name="TR-VA Mask Value" dword="0" bits="7:4" type="uint" />
+  </register>
+  <register name="VD2_AUX_TABLE_BASE_ADDR" length="2" num="0x4290">
+    <field name="Address" dword="0" bits="63:0" type="uint" />
+  </register>
+  <register name="VD2_CCS_AUX_INV" length="1" num="0x4298">
+    <field name="Aux Inv" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VD2_TRTT_CR" length="1" num="0x4520">
+    <field name="TR-TT Enable" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VD2_TRTT_INVAL" length="1" num="0x4534">
+    <field name="Invalid Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VD2_TRTT_L3_BASE_HIGH" length="1" num="0x452C">
+    <field name="TR-VA L3 Pointer Upper Address" dword="0" bits="15:0" type="uint" />
+  </register>
+  <register name="VD2_TRTT_L3_BASE_LOW" length="1" num="0x4528">
+    <field name="TR-VA L3 Pointer Lower Address" dword="0" bits="31:12" type="uint" />
+  </register>
+  <register name="VD2_TRTT_NULL" length="1" num="0x4530">
+    <field name="Null Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VD2_TRTT_VA_RANGE" length="1" num="0x4524">
+    <field name="TR-VA Data Value" dword="0" bits="3:0" type="uint" />
+    <field name="TR-VA Mask Value" dword="0" bits="7:4" type="uint" />
+  </register>
+  <register name="VD3_AUX_TABLE_BASE_ADDR" length="2" num="0x42A0">
+    <field name="Address" dword="0" bits="63:0" type="uint" />
+  </register>
+  <register name="VD3_CCS_AUX_INV" length="1" num="0x42A8">
+    <field name="Aux Inv" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VD3_TRTT_CR" length="1" num="0x4540">
+    <field name="TR-TT Enable" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VD3_TRTT_INVAL" length="1" num="0x4554">
+    <field name="Invalid Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VD3_TRTT_L3_BASE_HIGH" length="1" num="0x454C">
+    <field name="TR-VA L3 Pointer Upper Address" dword="0" bits="15:0" type="uint" />
+  </register>
+  <register name="VD3_TRTT_L3_BASE_LOW" length="1" num="0x4548">
+    <field name="TR-VA L3 Pointer Lower Address" dword="0" bits="31:12" type="uint" />
+  </register>
+  <register name="VD3_TRTT_NULL" length="1" num="0x4550">
+    <field name="Null Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VD3_TRTT_VA_RANGE" length="1" num="0x4544">
+    <field name="TR-VA Data Value" dword="0" bits="3:0" type="uint" />
+    <field name="TR-VA Mask Value" dword="0" bits="7:4" type="uint" />
+  </register>
+  <register name="VE0_AUX_TABLE_BASE_ADDR" length="2" num="0x4230">
+    <field name="Address" dword="0" bits="63:0" type="uint" />
+  </register>
+  <register name="VE0_CCS_AUX_INV" length="1" num="0x4238">
+    <field name="Aux Inv" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VE0_TRTT_CR" length="1" num="0x4460">
+    <field name="TR-TT Enable" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VE0_TRTT_INVAL" length="1" num="0x4474">
+    <field name="Invalid Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VE0_TRTT_L3_BASE_HIGH" length="1" num="0x446C">
+    <field name="TR-VA L3 Pointer Upper Address" dword="0" bits="15:0" type="uint" />
+  </register>
+  <register name="VE0_TRTT_L3_BASE_LOW" length="1" num="0x4468">
+    <field name="TR-VA L3 Pointer Lower Address" dword="0" bits="31:12" type="uint" />
+  </register>
+  <register name="VE0_TRTT_NULL" length="1" num="0x4470">
+    <field name="Null Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VE0_TRTT_VA_RANGE" length="1" num="0x4464">
+    <field name="TR-VA Data Value" dword="0" bits="3:0" type="uint" />
+    <field name="TR-VA Mask Value" dword="0" bits="7:4" type="uint" />
+  </register>
+  <register name="VE1_AUX_TABLE_BASE_ADDR" length="2" num="0x42b0">
+    <field name="Address" dword="0" bits="63:0" type="uint" />
+  </register>
+  <register name="VE1_CCS_AUX_INV" length="1" num="0x42b8">
+    <field name="Aux Inv" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VE1_TRTT_CR" length="1" num="0x4560">
+    <field name="TR-TT Enable" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VE1_TRTT_INVAL" length="1" num="0x4574">
+    <field name="Invalid Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VE1_TRTT_L3_BASE_HIGH" length="1" num="0x456C">
+    <field name="TR-VA L3 Pointer Upper Address" dword="0" bits="15:0" type="uint" />
+  </register>
+  <register name="VE1_TRTT_L3_BASE_LOW" length="1" num="0x4568">
+    <field name="TR-VA L3 Pointer Lower Address" dword="0" bits="31:12" type="uint" />
+  </register>
+  <register name="VE1_TRTT_NULL" length="1" num="0x4570">
+    <field name="Null Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VE1_TRTT_VA_RANGE" length="1" num="0x4564">
+    <field name="TR-VA Data Value" dword="0" bits="3:0" type="uint" />
+    <field name="TR-VA Mask Value" dword="0" bits="7:4" type="uint" />
+  </register>
+  <register name="VE2_TRTT_CR" length="1" num="0x4660">
+    <field name="TR-TT Enable" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VE2_TRTT_INVAL" length="1" num="0x4674">
+    <field name="Invalid Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VE2_TRTT_L3_BASE_HIGH" length="1" num="0x466C">
+    <field name="TR-VA L3 Pointer Upper Address" dword="0" bits="15:0" type="uint" />
+  </register>
+  <register name="VE2_TRTT_L3_BASE_LOW" length="1" num="0x4668">
+    <field name="TR-VA L3 Pointer Lower Address" dword="0" bits="31:12" type="uint" />
+  </register>
+  <register name="VE2_TRTT_NULL" length="1" num="0x4670">
+    <field name="Null Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VE2_TRTT_VA_RANGE" length="1" num="0x4664">
+    <field name="TR-VA Data Value" dword="0" bits="3:0" type="uint" />
+    <field name="TR-VA Mask Value" dword="0" bits="7:4" type="uint" />
+  </register>
+  <register name="VE3_TRTT_CR" length="1" num="0x4760">
+    <field name="TR-TT Enable" dword="0" bits="0:0" type="bool" />
+  </register>
+  <register name="VE3_TRTT_INVAL" length="1" num="0x4774">
+    <field name="Invalid Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VE3_TRTT_L3_BASE_HIGH" length="1" num="0x476C">
+    <field name="TR-VA L3 Pointer Upper Address" dword="0" bits="15:0" type="uint" />
+  </register>
+  <register name="VE3_TRTT_L3_BASE_LOW" length="1" num="0x4768">
+    <field name="TR-VA L3 Pointer Lower Address" dword="0" bits="31:12" type="uint" />
+  </register>
+  <register name="VE3_TRTT_NULL" length="1" num="0x4770">
+    <field name="Null Tile Detection Value" dword="0" bits="31:0" type="uint" />
+  </register>
+  <register name="VE3_TRTT_VA_RANGE" length="1" num="0x4764">
+    <field name="TR-VA Data Value" dword="0" bits="3:0" type="uint" />
+    <field name="TR-VA Mask Value" dword="0" bits="7:4" type="uint" />
+  </register>
 </genxml>
