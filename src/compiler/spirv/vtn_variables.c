@@ -1102,7 +1102,9 @@ vtn_get_builtin_location(struct vtn_builder *b,
       set_mode_system_value(b, mode);
       break;
    case SpvBuiltInSubgroupSize:
-   /* TODO once we support non uniform work groups we have to fix this */
+   /* CL leaves get_sub_group_size() of a partial subgroup
+    * implementation-defined, so the maximum size is a valid answer.
+    */
    case SpvBuiltInSubgroupMaxSize:
       *location = SYSTEM_VALUE_SUBGROUP_SIZE;
       set_mode_system_value(b, mode);
