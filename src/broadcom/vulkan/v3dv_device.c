@@ -2891,6 +2891,20 @@ get_image_memory_requirements(struct v3dv_image *image,
       mem_reqs->size = image->planes[plane].size + V3D_TFU_READAHEAD_SIZE;
    }
 
+   /* From the Vulkan spec (Resource Memory Overlap):
+    *
+    *   "Operations between host and device when using non-coherent memory
+    *    are aligned to nonCoherentAtomSize, as defined by
+    *    vkFlushMappedMemoryRanges and vkInvalidateMappedMemoryRanges."
+    *
+    * Align image memory requirements to V3D_NON_COHERENT_ATOM_SIZE so
+    * adjacent resources in the same allocation do not share an atom and
+    * HOST_TRANSFER usage does not change image size or alignment.
+    */
+   VkMemoryRequirements *req = &pMemoryRequirements->memoryRequirements;
+   req->alignment = MAX2(req->alignment, V3D_NON_COHERENT_ATOM_SIZE);
+   req->size = align64(req->size, V3D_NON_COHERENT_ATOM_SIZE);
+
    vk_foreach_struct(sType, ext, pMemoryRequirements->pNext) {
       switch (sType) {
       case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS: {
