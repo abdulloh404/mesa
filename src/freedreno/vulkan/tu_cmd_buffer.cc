@@ -240,6 +240,7 @@ tu6_lazy_init_vsc(struct tu_cmd_buffer *cmd)
 
    uint32_t vsc_draw_overflow = global->vsc_draw_overflow;
    uint32_t vsc_prim_overflow = global->vsc_prim_overflow;
+   uint32_t vsc_tess_overflow = global->vsc_tess_overflow;
 
    if (vsc_draw_overflow >= dev->vsc_draw_strm_pitch) {
       dev->vsc_draw_strm_pitch = (dev->vsc_draw_strm_pitch - VSC_PAD) * 2 + VSC_PAD;
@@ -251,8 +252,14 @@ tu6_lazy_init_vsc(struct tu_cmd_buffer *cmd)
       perf_debug(cmd->device, "VSC prim stream overflow, increasing pitch to %u", dev->vsc_prim_strm_pitch);
    }
 
+   if (vsc_tess_overflow >= dev->vsc_tess_strm_pitch) {
+      dev->vsc_tess_strm_pitch = (dev->vsc_tess_strm_pitch - VSC_PAD) * 2 + VSC_PAD;
+      perf_debug(cmd->device, "VSC tess stream overflow, increasing pitch to %u", dev->vsc_tess_strm_pitch);
+   }
+
    cmd->vsc_prim_strm_pitch = dev->vsc_prim_strm_pitch;
    cmd->vsc_draw_strm_pitch = dev->vsc_draw_strm_pitch;
+   cmd->vsc_tess_strm_pitch = dev->physical_device->info->chip >= A7XX ? dev->vsc_tess_strm_pitch : 0;
 
    mtx_unlock(&dev->mutex);
 
@@ -260,14 +267,18 @@ tu6_lazy_init_vsc(struct tu_cmd_buffer *cmd)
    uint32_t draw_strm_size = cmd->vsc_draw_strm_pitch * num_vsc_pipes;
    uint32_t draw_strm_size_size = 4 * num_vsc_pipes;
    uint32_t state_size = 4 * num_vsc_pipes;
+   uint32_t tess_strm_size = cmd->vsc_tess_strm_pitch * num_vsc_pipes;
+   uint32_t tess_strm_size_size = cmd->vsc_tess_strm_pitch ? 4 * num_vsc_pipes : 0;
 
    cmd->vsc_size =
-      prim_strm_size + draw_strm_size + draw_strm_size_size + state_size;
+      prim_strm_size + draw_strm_size + draw_strm_size_size + state_size + tess_strm_size + tess_strm_size_size;
 
    cmd->vsc_prim_strm_offset = 0;
    cmd->vsc_draw_strm_offset = prim_strm_size;
    cmd->vsc_draw_strm_size_offset = cmd->vsc_draw_strm_offset + draw_strm_size;
    cmd->vsc_state_offset = cmd->vsc_draw_strm_size_offset + draw_strm_size_size;
+   cmd->vsc_tess_strm_offset = cmd->vsc_state_offset + state_size;
+   cmd->vsc_tess_strm_size_offset = cmd->vsc_tess_strm_offset + tess_strm_size;
    cmd->vsc_initialized = true;
 }
 
@@ -298,13 +309,17 @@ tu_emit_vsc(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
       tu_cs_emit_pkt4(cs, REG_A6XX_VSC_PIPE_DATA_DRAW_BASE, 2);
       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_draw_strm_offset);
    } else {
-      tu_cs_emit_pkt7(cs, CP_SET_PSEUDO_REG, 3 * 3);
+      tu_cs_emit_pkt7(cs, CP_SET_PSEUDO_REG, 5 * 3);
       tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_PIPE_DATA_DRAW_BASE));
       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_draw_strm_offset);
       tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_SIZE_BASE));
       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_draw_strm_size_offset);
       tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_PIPE_DATA_PRIM_BASE));
       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_prim_strm_offset);
+      tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_PIPE_DATA_TESS_BASE));
+      tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_tess_strm_offset);
+      tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_TESS_SIZE_BASE));
+      tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_tess_strm_size_offset);
    }
 }
 
@@ -1694,7 +1709,8 @@ tu6_emit_tile_select(struct tu_cmd_buffer *cmd,
       tu_cs_emit_pkt7(cs, CP_SET_MODE, 1);
       tu_cs_emit(cs, 0x0);
 
-      tu_cs_emit_pkt7(cs, CP_SET_BIN_DATA5_OFFSET, abs_mask ? 5 : 4);
+      bool tess = CHIP >= A7XX;
+      tu_cs_emit_pkt7(cs, CP_SET_BIN_DATA5_OFFSET, (abs_mask ? 5 : 4) + (tess ? 2 : 0));
       /* A702 also sets BIT(0) but that hangchecks */
       tu_cs_emit(cs, vsc->pipe_sizes[tile->pipe] |
                      CP_SET_BIN_DATA5_0_VSC_N(slot) |
@@ -1705,6 +1721,10 @@ tu6_emit_tile_select(struct tu_cmd_buffer *cmd,
       tu_cs_emit(cs, tile->pipe * cmd->vsc_draw_strm_pitch);
       tu_cs_emit(cs, tile->pipe * 4);
       tu_cs_emit(cs, tile->pipe * cmd->vsc_prim_strm_pitch);
+      if (tess) {
+         tu_cs_emit(cs, tile->pipe * cmd->vsc_tess_strm_pitch);
+         tu_cs_emit(cs, tile->pipe * 4);
+      }
    }
 
    if (util_is_power_of_two_nonzero(tile->slot_mask))
@@ -2650,8 +2670,11 @@ update_vsc_pipe(struct tu_cmd_buffer *cmd,
                    A6XX_VSC_PIPE_DATA_DRAW_STRIDE(cmd->vsc_draw_strm_pitch),
                    A6XX_VSC_PIPE_DATA_DRAW_LENGTH(cmd->vsc_draw_strm_pitch - VSC_PAD));
 
-   if (CHIP >= A7XX)
+   if (CHIP >= A7XX) {
       tu_cs_emit_regs(cs, VSC_UNKNOWN_0D08(CHIP, 0));
+      tu_cs_emit_regs(cs, VSC_PIPE_DATA_TESS_STRIDE(CHIP, cmd->vsc_tess_strm_pitch),
+                      VSC_PIPE_DATA_TESS_LENGTH(CHIP, cmd->vsc_tess_strm_pitch - VSC_PAD));
+   }
 }
 
 static void
@@ -2676,6 +2699,18 @@ emit_vsc_overflow_test(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
                         .ref = cmd->vsc_prim_strm_pitch - VSC_PAD,
                         .write_data = cmd->vsc_prim_strm_pitch,
                       });
+   }
+
+   /* The tess stream stays empty without tessellation, so the polling can be skipped. */
+   if (cmd->vsc_tess_strm_pitch && cmd->state.rp.has_tess) {
+      for (int i = 0; i < used_pipe_count; i++) {
+         cs->cond_write(tu_gpuva(global_iova(cmd, vsc_tess_overflow)),
+                        VSC_PIPE_DATA_TESS_SIZE_REG(A7XX, i), {
+                           .function = WRITE_GE,
+                           .ref = cmd->vsc_tess_strm_pitch - VSC_PAD,
+                           .write_data = cmd->vsc_tess_strm_pitch,
+                         });
+      }
    }
 
    tu_cs_emit_pkt7(cs, CP_WAIT_MEM_WRITES, 0);

@@ -3106,9 +3106,11 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    if (TU_DEBUG(GMEM_WARMUP)) {
       device->vsc_draw_strm_pitch = 0x4000  + VSC_PAD;
       device->vsc_prim_strm_pitch = 0x80000 + VSC_PAD;
+      device->vsc_tess_strm_pitch = 0x80000 + VSC_PAD;
    } else {
       device->vsc_draw_strm_pitch = 0x1000 + VSC_PAD;
       device->vsc_prim_strm_pitch = 0x4000 + VSC_PAD;
+      device->vsc_tess_strm_pitch = 0x4000 + VSC_PAD;
    }
 
    if (device->vk.enabled_features.customBorderColors)

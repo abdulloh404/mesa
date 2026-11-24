@@ -797,6 +797,8 @@ struct tu_cmd_buffer
    uint32_t vsc_prim_strm_pitch;
    uint32_t vsc_draw_strm_offset, vsc_draw_strm_size_offset;
    uint32_t vsc_prim_strm_offset, vsc_state_offset;
+   uint32_t vsc_tess_strm_pitch;
+   uint32_t vsc_tess_strm_offset, vsc_tess_strm_size_offset;
    uint64_t vsc_size;
    bool vsc_initialized;
 
