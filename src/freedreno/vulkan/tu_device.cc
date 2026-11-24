@@ -265,6 +265,7 @@ get_device_extensions(const struct tu_physical_device *device,
       .KHR_map_memory2 = true,
       .KHR_multiview = true,
       .KHR_performance_query = (TU_DEBUG(PERFC) || TU_DEBUG(PERFCRAW)) && device->is_perf_cntr_selectable,
+      .KHR_pipeline_binary = true,
       .KHR_pipeline_executable_properties = true,
       .KHR_pipeline_library = true,
 #ifdef TU_USE_WSI_PLATFORM
@@ -643,6 +644,9 @@ tu_get_features(struct tu_physical_device *pdevice,
    /* VK_KHR_performance_query */
    features->performanceCounterQueryPools = true;
    features->performanceCounterMultipleQueryPools = false;
+
+   /* VK_KHR_pipeline_binary */
+   features->pipelineBinaries = true;
 
    /* VK_KHR_pipeline_executable_properties */
    features->pipelineExecutableInfo = true;
@@ -1346,6 +1350,11 @@ tu_get_properties(struct tu_physical_device *pdevice,
             pdevice->instance->drirc.debug.force_vk_devicename : pdevice->name);
    memcpy(props->pipelineCacheUUID, pdevice->cache_uuid, VK_UUID_SIZE);
 
+   /* VK_KHR_pipeline_binary: the internal cache properties are set in
+    * tu_physical_device_init() once the on-disk cache has been created.
+    */
+   props->pipelineBinaryCompressedData = false;
+
    tu_get_physical_device_properties_1_1(pdevice, props);
    tu_get_physical_device_properties_1_2(pdevice, props);
    tu_get_physical_device_properties_1_3(pdevice, props);
@@ -1909,6 +1918,16 @@ tu_physical_device_init(struct tu_physical_device *device,
    char buf[VK_UUID_SIZE * 2 + 1];
    mesa_bytes_to_hex(buf, device->cache_uuid, VK_UUID_SIZE);
    device->vk.disk_cache = disk_cache_create(device->name, buf, 0);
+
+   /* VK_KHR_pipeline_binary: the internal cache is backed by the on-disk
+    * cache, which is only created after tu_get_properties() has run.
+    */
+   if (device->vk.disk_cache) {
+      device->vk.properties.pipelineBinaryInternalCache = true;
+      device->vk.properties.pipelineBinaryInternalCacheControl = true;
+      device->vk.properties.pipelineBinaryPrefersInternalCache = true;
+      device->vk.properties.pipelineBinaryPrecompiledInternalCache = true;
+   }
 
    device->vk.pipeline_cache_import_ops = cache_import_ops;
 
@@ -2981,7 +3000,10 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 
    struct tu6_global *global = NULL;
    uint32_t global_size = sizeof(struct tu6_global);
-   struct vk_pipeline_cache_create_info pcc_info = { };
+   struct vk_pipeline_cache_create_info pcc_info = {
+      /* Set by vk_device_init() from VkDevicePipelineBinaryInternalCacheControlKHR. */
+      .skip_disk_cache = device->vk.disable_internal_cache,
+   };
 
    for (unsigned i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
       const VkDeviceQueueCreateInfo *queue_create =
