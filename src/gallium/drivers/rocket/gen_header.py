@@ -61,8 +61,14 @@ git clone https://gitlab.freedesktop.org/mesa/mesa.git
 	print("{")
 
 	print("\tswitch(offset) {")
+	seen = set()
 	for e in p.file:
 		if isinstance(e, Reg):
+			# Two layouts of one register share an offset; list it once.
+			key = (e.domain, e.array.offset if e.array else 0, e.offset)
+			if key in seen:
+				continue
+			seen.add(key)
 			print("\t\tcase REG_%s:" % e.full_name)
 			print("\t\t\treturn %s;" % e.domain)
 	print("\t}")
