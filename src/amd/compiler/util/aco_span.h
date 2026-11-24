@@ -22,6 +22,7 @@ public:
    relative_pointer(const void* ptr)
    {
       ptrdiff_t off = (const uint8_t*)ptr - (const uint8_t*)this;
+      OUT_OF_RANGE(off < std::numeric_limits<T>::min() || off > std::numeric_limits<T>::max());
       offset = off;
    }
    relative_pointer(const relative_pointer&) = delete;
@@ -67,7 +68,9 @@ public:
    template <typename U>
    constexpr span(U& container, size_type start, size_type length_)
        : span(container.data() + start, length_)
-   {}
+   {
+      OUT_OF_RANGE(start > container.size() || container.size() - start < length_);
+   }
 
    /*! \brief                 Returns an iterator to the begin of the span
     *  \return                data
@@ -145,59 +148,59 @@ public:
 
    constexpr const_iterator operator+(size_t amount) const { return after_cbegin(*this, amount); }
 
-   /*! \brief                 Unchecked access operator
+   /*! \brief                 Checked access operator
     *  \param[in] index       Index of the element we want to access
     *  \return                *(std::next(data, index))
     */
-   constexpr reference operator[](const size_type index) noexcept
+   constexpr reference operator[](const size_type index)
    {
-      assert(length > index);
+      OUT_OF_RANGE(index >= length);
       return *(std::next(begin(), index));
    }
 
-   /*! \brief                 Unchecked const access operator
+   /*! \brief                 Checked const access operator
     *  \param[in] index       Index of the element we want to access
     *  \return                *(std::next(data, index))
     */
-   constexpr const_reference operator[](const size_type index) const noexcept
+   constexpr const_reference operator[](const size_type index) const
    {
-      assert(length > index);
+      OUT_OF_RANGE(index >= length);
       return *(std::next(begin(), index));
    }
 
    /*! \brief                 Returns a reference to the last element of the span
     *  \return                *(std::next(data, length - 1))
     */
-   constexpr reference back() noexcept
+   constexpr reference back()
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       return *(std::next(begin(), length - 1));
    }
 
    /*! \brief                 Returns a const_reference to the last element of the span
     *  \return                *(std::next(data, length - 1))
     */
-   constexpr const_reference back() const noexcept
+   constexpr const_reference back() const
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       return *(std::next(begin(), length - 1));
    }
 
    /*! \brief                 Returns a reference to the first element of the span
     *  \return                *begin()
     */
-   constexpr reference front() noexcept
+   constexpr reference front()
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       return *begin();
    }
 
    /*! \brief                 Returns a const_reference to the first element of the span
     *  \return                *cbegin()
     */
-   constexpr const_reference front() const noexcept
+   constexpr const_reference front() const
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       return *cbegin();
    }
 
@@ -213,9 +216,9 @@ public:
 
    /*! \brief                 Decreases the size of the span by 1
     */
-   constexpr void pop_back() noexcept
+   constexpr void pop_back()
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       --length;
    }
 

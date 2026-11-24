@@ -17,7 +17,7 @@ namespace aco {
 
 template <unsigned N> class bitset_ranges;
 
-/* Bitset class with iteration. */
+/* Bitset class with iteration and bounds checking. */
 template <unsigned N> class bitset {
    friend bitset_ranges<N>;
    template <unsigned> friend class bitset;
@@ -139,10 +139,15 @@ public:
 
    bool any() const { return !is_empty(); }
 
-   void set_range(unsigned start, unsigned end) { BITSET_SET_RANGE(storage.data(), start, end); }
+   void set_range(unsigned start, unsigned end)
+   {
+      OUT_OF_RANGE(start >= N || end >= N);
+      BITSET_SET_RANGE(storage.data(), start, end);
+   }
 
    void set_range_inside_word(unsigned start, unsigned end)
    {
+      OUT_OF_RANGE(start >= N || end >= N);
       BITSET_SET_RANGE_INSIDE_WORD(storage.data(), start, end);
    }
 
@@ -154,11 +159,13 @@ public:
 
    void clear_range(unsigned start, unsigned end)
    {
+      OUT_OF_RANGE(start >= N || end >= N);
       BITSET_CLEAR_RANGE(storage.data(), start, end);
    }
 
    void clear_range_inside_word(unsigned start, unsigned end)
    {
+      OUT_OF_RANGE(start >= N || end >= N);
       BITSET_CLEAR_RANGE_INSIDE_WORD(storage.data(), start, end);
    }
 
@@ -170,6 +177,7 @@ public:
 
    bool test_range(unsigned start, unsigned end) const
    {
+      OUT_OF_RANGE(start >= N || end >= N);
       return BITSET_TEST_RANGE(storage.data(), start, end);
    }
 

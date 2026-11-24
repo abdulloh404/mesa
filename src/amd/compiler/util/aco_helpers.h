@@ -9,13 +9,23 @@
 #include "util/macros.h"
 
 #include <cassert>
+#include <stdexcept>
 
 namespace aco {
+
+#define OUT_OF_RANGE(cond)                                                                         \
+   do {                                                                                            \
+      if (unlikely((cond))) {                                                                      \
+         assert(false && #cond);                                                                   \
+         throw std::out_of_range(__func__);                                                        \
+      }                                                                                            \
+   } while (0)
 
 template <typename T>
 typename T::iterator
 after_begin(T& container, size_t amount)
 {
+   OUT_OF_RANGE(amount > container.size());
    return container.begin() + amount;
 }
 
@@ -23,6 +33,7 @@ template <typename T>
 typename T::const_iterator
 after_cbegin(const T& container, size_t amount)
 {
+   OUT_OF_RANGE(amount > container.size());
    return container.cbegin() + amount;
 }
 
