@@ -18,8 +18,8 @@
 
 #include "nir_builder.h"
 
-static const uint32_t copy_addrs_spv[] = {
-#include "bvh/copy_addrs.spv.h"
+static const uint8_t copy_addrs_nir[] = {
+#include "bvh/copy_addrs_nir.bin"
 };
 
 static const uint8_t copy_nir[] = {
@@ -1492,9 +1492,9 @@ radv_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
    /* Wait for the main copy dispatch to finish. */
    vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_spv,
-                                sizeof(copy_addrs_spv), sizeof(struct copy_args),
-                                radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_nir,
+                                    sizeof(copy_addrs_nir), sizeof(struct copy_args),
+                                    radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
 
    radv_CmdDispatchBase(commandBuffer, 0, 0, 0, 256, 1, 1);
 
@@ -1544,9 +1544,9 @@ radv_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
    /* Wait for the main copy dispatch to finish. */
    vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_spv,
-                                sizeof(copy_addrs_spv), sizeof(struct copy_args),
-                                radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_nir,
+                                    sizeof(copy_addrs_nir), sizeof(struct copy_args),
+                                    radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
 
    radv_CmdDispatchBase(commandBuffer, 0, 0, 0, 256, 1, 1);
 

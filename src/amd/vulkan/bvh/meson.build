@@ -4,10 +4,6 @@
 # source file, output name, defines
 bvh_shaders = [
   [
-    'copy_addrs.comp',
-    'copy_addrs',
-  ],
-  [
     'encode_gfx12.comp',
     'encode_gfx12',
   ],[
@@ -66,6 +62,7 @@ endforeach
 bvh_c_shaders = [
   'header',
   'copy',
+  'copy_addrs',
 ]
 
 bvh_c_bins = []

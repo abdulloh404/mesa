@@ -27,6 +27,21 @@ pack_node_id(uint32_t offset, uint32_t type)
    return (offset >> 3) | type;
 }
 
+uint64_t
+node_to_addr(uint64_t node)
+{
+   uint64_t ret = node;
+   ret &= ~7ul;
+   ret <<= 19;
+   return (int64_t)ret >> 16;
+}
+
+uint64_t
+addr_to_node(uint64_t addr)
+{
+   return (addr >> 3) & ((1ul << 45) - 1);
+}
+
 uint32_t
 align(uint32_t value, uint32_t alignment)
 {
