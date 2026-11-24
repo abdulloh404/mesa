@@ -68,6 +68,9 @@ struct pipe_box;
 uint32_t v3d_utile_width(int cpp) ATTRIBUTE_CONST;
 uint32_t v3d_utile_height(int cpp) ATTRIBUTE_CONST;
 bool v3d_size_is_lt(uint32_t width, uint32_t height, int cpp) ATTRIBUTE_CONST;
+uint32_t v3d_tiled_image_pixel_offset(enum v3d_tiling_mode tiling_format,
+                                      uint32_t cpp, uint32_t image_h,
+                                      uint32_t x, uint32_t y);
 void v3d_load_tiled_image(void *dst, uint32_t dst_stride,
                           void *src, uint32_t src_stride,
                           enum v3d_tiling_mode tiling_format, int cpp,

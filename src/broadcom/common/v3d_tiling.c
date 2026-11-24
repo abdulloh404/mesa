@@ -211,6 +211,27 @@ v3d_get_uif_no_xor_pixel_offset(uint32_t cpp, uint32_t image_h,
         return v3d_get_uif_pixel_offset(cpp, image_h, x, y, false);
 }
 
+uint32_t
+v3d_tiled_image_pixel_offset(enum v3d_tiling_mode tiling_format,
+                             uint32_t cpp, uint32_t image_h,
+                             uint32_t x, uint32_t y)
+{
+        switch (tiling_format) {
+        case V3D_TILING_UIF_XOR:
+                return v3d_get_uif_xor_pixel_offset(cpp, image_h, x, y);
+        case V3D_TILING_UIF_NO_XOR:
+                return v3d_get_uif_no_xor_pixel_offset(cpp, image_h, x, y);
+        case V3D_TILING_UBLINEAR_2_COLUMN:
+                return v3d_get_ublinear_2_column_pixel_offset(cpp, image_h, x, y);
+        case V3D_TILING_UBLINEAR_1_COLUMN:
+                return v3d_get_ublinear_1_column_pixel_offset(cpp, image_h, x, y);
+        case V3D_TILING_LINEARTILE:
+                return v3d_get_lt_pixel_offset(cpp, image_h, x, y);
+        default:
+                UNREACHABLE("Unsupported tiling format");
+        }
+}
+
 /* Loads/stores non-utile-aligned boxes by walking over the destination
  * rectangle, computing the address on the GPU, and storing/loading a pixel at
  * a time.
