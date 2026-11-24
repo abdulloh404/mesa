@@ -106,7 +106,7 @@ create_vk_storage_buffer(struct v3dv_device *device,
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    mem->bo = bo;
-   mem->type = &device->pdevice->memory.memoryTypes[0];
+   mem->type = &device->pdevice->memory.memoryTypes[V3DV_MEMORY_HOST_COHERENT];
 
    *vk_mem = v3dv_device_memory_to_handle(mem);
    VkBindBufferMemoryInfo bind_info = {

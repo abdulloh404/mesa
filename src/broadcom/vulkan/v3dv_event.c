@@ -261,7 +261,7 @@ v3dv_event_allocate_resources(struct v3dv_device *device)
    }
 
    mem->bo = bo;
-   mem->type = &device->pdevice->memory.memoryTypes[0];
+   mem->type = &device->pdevice->memory.memoryTypes[V3DV_MEMORY_HOST_COHERENT];
 
    device->events.mem = v3dv_device_memory_to_handle(mem);
    VkBindBufferMemoryInfo bind_info = {

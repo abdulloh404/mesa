@@ -3199,7 +3199,7 @@ copy_buffer_to_image_blit(struct v3dv_cmd_buffer *cmd_buffer,
    VkMemoryAllocateInfo alloc_info = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
       .allocationSize = reqs.size,
-      .memoryTypeIndex = 0,
+      .memoryTypeIndex = V3DV_MEMORY_HOST_COHERENT,
    };
    result = v3dv_AllocateMemory(_device, &alloc_info, &device->vk.alloc, &mem);
    if (result != VK_SUCCESS)

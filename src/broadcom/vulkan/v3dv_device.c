@@ -1631,11 +1631,11 @@ create_physical_device(struct v3dv_instance *instance,
    mem->memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
 
    mem->memoryTypeCount = 1;
-   mem->memoryTypes[0].propertyFlags =
+   mem->memoryTypes[V3DV_MEMORY_HOST_COHERENT].propertyFlags =
       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
       VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-   mem->memoryTypes[0].heapIndex = 0;
+   mem->memoryTypes[V3DV_MEMORY_HOST_COHERENT].heapIndex = 0;
 
    device->merge_jobs = !V3D_DBG(NO_MERGE_JOBS);
 
@@ -3445,7 +3445,11 @@ v3dv_GetMemoryFdPropertiesKHR(VkDevice _device,
 
    switch (handleType) {
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT:
-      pMemoryFdProperties->memoryTypeBits = 0x1;
+      /* Exportable V3D BOs use WC mappings. Keep the same assumption
+       * for BOs from other drivers as before.
+       */
+      pMemoryFdProperties->memoryTypeBits =
+         BITFIELD_BIT(V3DV_MEMORY_HOST_COHERENT);
       return VK_SUCCESS;
    default:
       return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
@@ -3463,6 +3467,9 @@ v3dv_GetMemoryFdKHR(VkDevice _device,
    assert(pGetFdInfo->sType == VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR);
    assert(pGetFdInfo->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
           pGetFdInfo->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
+
+   if (mem->bo->flags & DRM_V3D_BO_WB_MMAP)
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
 
    int fd, ret;
    ret = drmPrimeHandleToFD(device->fd, mem->bo->handle,

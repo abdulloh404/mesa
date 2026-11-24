@@ -51,6 +51,11 @@ struct v3d_compiler;
 struct v3d_perfcntrs;
 struct v3d_simulator_file;
 
+enum v3dv_memory_type {
+   V3DV_MEMORY_HOST_COHERENT,
+   V3DV_MEMORY_HOST_CACHED,
+};
+
 struct v3dv_physical_device {
    struct vk_physical_device vk;
 
