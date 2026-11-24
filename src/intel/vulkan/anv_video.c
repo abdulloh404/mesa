@@ -1343,8 +1343,8 @@ anv_GetVideoSessionMemoryRequirementsKHR(VkDevice _device,
 
    uint32_t memory_types =
       (vid->vk.flags & VK_VIDEO_SESSION_CREATE_PROTECTED_CONTENT_BIT_KHR) ?
-      device->physical->memory.protected_mem_types :
-      device->physical->memory.default_buffer_mem_types;
+      device->physical->memory_types.protected :
+      device->physical->memory_types.buffers;
 
    switch (vid->vk.op) {
    case VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR:

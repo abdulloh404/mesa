@@ -61,15 +61,15 @@ fill_memory_info(const struct anv_physical_device *device,
    switch (index) {
    case VK_RMV_MEMORY_LOCATION_DEVICE:
       out_info->physical_base_address = 0;
-      out_info->size = device->memory.heaps[0].size;
+      out_info->size = device->memory_heaps.heaps[0].size;
       break;
    case VK_RMV_MEMORY_LOCATION_DEVICE_INVISIBLE:
-      out_info->physical_base_address = device->memory.heaps[0].size;
+      out_info->physical_base_address = device->memory_heaps.heaps[0].size;
       out_info->size = device->vram_non_mappable.size;
       break;
    case VK_RMV_MEMORY_LOCATION_HOST:
       out_info->physical_base_address = 0;
-      out_info->size = device->memory.heaps[1].size;
+      out_info->size = device->memory_heaps.heaps[1].size;
       break;
    default:
       UNREACHABLE("invalid memory index");

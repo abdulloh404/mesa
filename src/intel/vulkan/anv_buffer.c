@@ -100,14 +100,14 @@ anv_get_buffer_memory_requirements(struct anv_device *device,
 
    uint32_t memory_types;
    if (flags & VK_BUFFER_CREATE_PROTECTED_BIT)
-      memory_types = device->physical->memory.protected_mem_types;
+      memory_types = device->physical->memory_types.protected;
    else if (need_dynamic_visible_buffer)
-      memory_types = device->physical->memory.dynamic_visible_mem_types;
+      memory_types = device->physical->memory_types.descriptors;
    else if (prefer_uncompressed_buffer)
-      memory_types = device->physical->memory.default_buffer_mem_types;
+      memory_types = device->physical->memory_types.buffers;
    else
-      memory_types = device->physical->memory.default_buffer_mem_types |
-                     device->physical->memory.compressed_mem_types;
+      memory_types = device->physical->memory_types.buffers |
+                     device->physical->memory_types.compressed_buffers;
 
    /* The GPU appears to write back to main memory in cachelines. Writes to a
     * buffers should not clobber with writes to another buffers so make sure

@@ -1462,9 +1462,30 @@ struct anv_memory_type {
    /* Standard bits passed on to the client */
    VkMemoryPropertyFlags   propertyFlags;
    uint32_t                heapIndex;
-   /* Whether this is the dynamic visible memory type */
-   bool                    dynamic_visible;
-   bool                    compressed;
+
+   enum anv_bo_alloc_flags alloc_flags;
+};
+
+struct anv_memory_types {
+   struct anv_memory_type types[VK_MAX_MEMORY_TYPES];
+   uint32_t               count;
+
+   /** Where compressed images can live */
+   uint32_t               compressed_images;
+   /** Where images can live */
+   uint32_t               images;
+   /** Where host accessible images can live */
+   uint32_t               host_images;
+   /** Where buffers can live */
+   uint32_t               buffers;
+   /** Where compressed buffers can live */
+   uint32_t               compressed_buffers;
+   /** Where protected buffer/images can live */
+   uint32_t               protected;
+   /** Where descriptor buffers can live */
+   uint32_t               descriptors;
+
+   bool                   need_flush;
 };
 
 /* Heaps tracking structure shared across multiple VkInstance */
@@ -1640,26 +1661,18 @@ struct anv_physical_device {
     } queue;
 
     struct {
-      uint32_t                                  type_count;
-      struct anv_memory_type                    types[VK_MAX_MEMORY_TYPES];
-      uint32_t                                  heap_count;
+      uint32_t                                  count;
       struct anv_memory_heap                    heaps[VK_MAX_MEMORY_HEAPS];
       struct anv_memory_budget                 *heaps_budget;
-#ifdef SUPPORT_INTEL_INTEGRATED_GPUS
-      bool                                      need_flush;
-#endif
       /** Mask of memory types of normal allocations */
       uint32_t                                  default_buffer_mem_types;
       /** Mask of memory types of data indexable from the dynamic heap */
       uint32_t                                  dynamic_visible_mem_types;
       /** Mask of memory types of protected buffers/images */
       uint32_t                                  protected_mem_types;
-      /**
-       * Mask of memory types of compressed buffers/images. This is generally
-       * a win for images, but a loss for buffers.
-       */
-      uint32_t                                  compressed_mem_types;
-    } memory;
+    } memory_heaps;
+
+    struct anv_memory_types                     memory_types;
 
     struct {
        /**
@@ -1864,6 +1877,8 @@ VkResult anv_physical_device_try_create(struct vk_instance *vk_instance,
                                         struct vk_physical_device **out);
 
 void anv_physical_device_destroy(struct vk_physical_device *vk_device);
+
+void anv_physical_device_init_memory_types(struct anv_physical_device *device);
 
 static inline uint64_t
 anv_physical_device_bindless_heap_size(const struct anv_physical_device *device,

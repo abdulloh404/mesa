@@ -198,7 +198,7 @@ xe_queue_exec_async(struct anv_async_submit *submit,
       intel_bind_timeline_get_syncobj(&device->bind_timeline);
 
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
-   if (device->physical->memory.need_flush &&
+   if (device->physical->memory_types.need_flush &&
        anv_bo_needs_host_cache_flush(device->utrace_bo_pool.bo_alloc_flags)) {
       util_dynarray_foreach(&submit->batch_bos, struct anv_bo *, bo)
          util_flush_range((*bo)->map, (*bo)->size);
@@ -331,7 +331,7 @@ xe_queue_exec_locked(struct anv_queue *queue,
       anv_cmd_buffer_chain_command_buffers(cmd_buffers, cmd_buffer_count);
 
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
-      if (device->physical->memory.need_flush &&
+      if (device->physical->memory_types.need_flush &&
           anv_bo_needs_host_cache_flush(device->batch_bo_pool.bo_alloc_flags))
          anv_cmd_buffer_clflush(cmd_buffers, cmd_buffer_count);
 #endif

@@ -366,8 +366,8 @@ void anv_GetGeneratedCommandsMemoryRequirementsEXT(
       align(layout_obj->data_prolog_size, 64);
    pMemoryRequirements->memoryRequirements.memoryTypeBits =
       devinfo->verx10 <= 120 ?
-      device->physical->memory.dynamic_visible_mem_types :
-      device->physical->memory.default_buffer_mem_types;
+      device->physical->memory_types.descriptors :
+      device->physical->memory_types.buffers;
 
    if (!device->physical->has_scratch_page) {
       pMemoryRequirements->memoryRequirements.size +=

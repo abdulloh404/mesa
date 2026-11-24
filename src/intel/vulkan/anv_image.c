@@ -2755,24 +2755,13 @@ anv_image_get_memory_requirements(struct anv_device *device,
    uint32_t memory_types;
 
    if (image->vk.create_flags & VK_IMAGE_CREATE_2_PROTECTED_BIT_KHR) {
-      memory_types = device->physical->memory.protected_mem_types;
+      memory_types = device->physical->memory_types.protected;
+   } else if (image->vk.usage & VK_IMAGE_USAGE_2_HOST_TRANSFER_BIT_KHR) {
+      memory_types = device->physical->memory_types.host_images;
    } else {
-      memory_types = device->physical->memory.default_buffer_mem_types;
+      memory_types = device->physical->memory_types.images;
       if (anv_image_is_pat_compressible(device, image))
-         memory_types |= device->physical->memory.compressed_mem_types;
-   }
-
-   if (image->vk.usage & VK_IMAGE_USAGE_2_HOST_TRANSFER_BIT_KHR) {
-      /* Remove non host visible heaps from the types for host transfers on
-       * non ReBAR devices
-       */
-      if (device->physical->has_small_bar) {
-         for (uint32_t i = 0; i < device->physical->memory.type_count; i++) {
-            if (!(device->physical->memory.types[i].propertyFlags &
-                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT))
-               memory_types &= ~BITFIELD_BIT(i);
-         }
-      }
+         memory_types |= device->physical->memory_types.compressed_images;
    }
 
    vk_foreach_struct(sType, ext, pMemoryRequirements->pNext) {
