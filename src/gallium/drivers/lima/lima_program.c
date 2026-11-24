@@ -118,6 +118,7 @@ lima_program_optimize_vs_nir(struct nir_shader *s)
    NIR_PASS(_, s, lima_nir_lower_uniform_to_scalar);
    NIR_PASS(_, s, nir_lower_io_to_scalar,
               nir_var_shader_in|nir_var_shader_out, NULL, NULL);
+   NIR_PASS(_, s, nir_opt_reassociate_matrix_mul);
 
    do {
       progress = false;
