@@ -38,8 +38,8 @@ static const uint32_t encode_triangles_gfx12_spv[] = {
 #include "bvh/encode_triangles_gfx12.spv.h"
 };
 
-static const uint32_t header_spv[] = {
-#include "bvh/header.spv.h"
+static const uint8_t header_nir[] = {
+#include "bvh/header_nir.bin"
 };
 
 static const uint32_t update_spv[] = {
@@ -334,6 +334,26 @@ radv_bvh_build_bind_pipeline(VkCommandBuffer commandBuffer, enum radv_meta_objec
    VkResult result = vk_get_bvh_build_pipeline_spv(
       &device->vk, &device->meta_state.device, (enum vk_meta_object_key_type)type, spirv, spirv_size,
       push_constants_size, &device->meta_state.accel_struct_build.build_args, flags, &pipeline, false);
+
+   if (result != VK_SUCCESS) {
+      vk_command_buffer_set_error(&cmd_buffer->vk, result);
+      return;
+   }
+
+   device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+}
+
+static void
+radv_bvh_build_bind_nir_pipeline(VkCommandBuffer commandBuffer, enum radv_meta_object_key_type type, const uint8_t *nir,
+                                 uint32_t nir_size, uint32_t push_constants_size, uint32_t flags)
+{
+   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+
+   VkPipeline pipeline;
+   VkResult result = vk_get_bvh_build_pipeline_nir(
+      &device->vk, &device->meta_state.device, (enum vk_meta_object_key_type)type, nir, nir_size, push_constants_size,
+      &device->meta_state.accel_struct_build.build_args, flags, &pipeline, false);
 
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
@@ -1071,8 +1091,8 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
       invocation_count++;
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_HEADER, header_spv, sizeof(header_spv),
-                                sizeof(struct header_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_HEADER, header_nir, sizeof(header_nir),
+                                    sizeof(struct header_args), build_flags);
 
    struct header_args args = {
       .headers = data_addr,

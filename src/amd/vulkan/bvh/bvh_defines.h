@@ -46,6 +46,8 @@
 typedef uint16_t float16_t;
 typedef struct radv_aabb16 radv_aabb16;
 typedef struct radv_accel_struct_header radv_accel_struct_header;
+typedef struct radv_accel_struct_header_gfx12 radv_accel_struct_header_gfx12;
+typedef struct radv_header_init_data radv_header_init_data;
 #endif
 
 struct radv_accel_struct_serialization_header {
