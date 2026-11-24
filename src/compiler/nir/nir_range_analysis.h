@@ -79,6 +79,8 @@ uint64_t nir_def_bits_used(nir_scalar def);
 
 unsigned nir_def_num_lsb_zero(struct hash_table *numlsb_ht, nir_scalar def);
 
+void nir_invalidate_range_analysis_cache(struct hash_table *table);
+
 void
 nir_gather_type_uses_of_float_def(nir_def *def,
                                   nir_component_mask_t *float_uses,
