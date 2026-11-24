@@ -21,6 +21,18 @@
 # source file, output name, defines
 bvh_shaders = [
   [
+    'bin_init.comp',
+    'bin_init',
+  ],
+  [
+    'bin_primitives.comp',
+    'bin_primitives',
+  ],
+  [
+    'bin_split.comp',
+    'bin_split',
+  ],
+  [
     'id_prefix_sum.comp',
     'id_prefix_sum',
   ],
@@ -63,6 +75,7 @@ spirv_include_dir = dir_source_root + '/src/compiler/spirv'
 vk_bvh_include_dir = dir_source_root + '/src/vulkan/runtime/bvh'
 
 vk_bvh_includes = files(
+  'bin_split.h',
   'leaf.h',
   'pair_triangles.h',
   'vk_bvh_defines.h',

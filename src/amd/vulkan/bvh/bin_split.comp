@@ -1,0 +1,28 @@
+/*
+ * Copyright © 2026 Valve Corporation
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#version 460
+
+#include "bvh_defines.h"
+
+#define VK_USED_BUILD_FLAGS RADV_BIN_SPLIT_BUILD_FLAGS
+#include "bvh_helpers.h"
+
+#include "bin_split.h"
+
+float
+driver_estimate_subtree_traversal_cost(uint32_t primitive_count)
+{
+   uint32_t primitive_ref_count = primitive_count;
+   if (RADV_TEST_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES || RADV_TEST_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
+      primitive_ref_count = primitive_count / 2;
+
+   uint32_t branching_factor_log2 = 2;
+   if (RADV_TEST_BUILD_FLAG_BVH8)
+      branching_factor_log2 = 3;
+
+   return 2.0 + log2(primitive_ref_count) / branching_factor_log2;
+}

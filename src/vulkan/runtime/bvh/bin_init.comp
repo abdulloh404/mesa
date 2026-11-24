@@ -1,0 +1,36 @@
+/*
+ * Copyright © 2026 Valve Corporation
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#version 460
+
+/*
+ * Copyright © 2026 Valve Corporation
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "vk_bvh_defines.h"
+#define VK_USED_BUILD_FLAGS VK_BIN_INIT_BUILD_FLAGS
+#include "vk_bvh_helpers.h"
+
+layout(local_size_x_id = SUBGROUP_SIZE_ID, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform CONSTS {
+   bin_init_args args;
+};
+
+void
+main(void)
+{
+   uint32_t global_id = gl_GlobalInvocationID.x;
+
+   vk_bin bin;
+   bin.bounds.min = vec3(INFINITY);
+   bin.bounds.max = vec3(-INFINITY);
+   bin.primitive_count = 0;
+
+   DEREF(INDEX(vk_bin, args.bins + SIZEOF(vk_bins_header), global_id)) = bin;
+}

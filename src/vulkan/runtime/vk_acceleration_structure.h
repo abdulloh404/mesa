@@ -39,6 +39,9 @@ enum vk_acceleration_structure_build_step {
    VK_ACCELERATION_STRUCTURE_BUILD_STEP_TOP,
    VK_ACCELERATION_STRUCTURE_BUILD_STEP_INIT_SCRATCH,
    VK_ACCELERATION_STRUCTURE_BUILD_STEP_BUILD_LEAVES,
+   VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_INIT,
+   VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_PRIMITIVES,
+   VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_SPLIT,
    VK_ACCELERATION_STRUCTURE_BUILD_STEP_MORTON_SORT,
    VK_ACCELERATION_STRUCTURE_BUILD_STEP_PAIR_TRIANGLES,
    VK_ACCELERATION_STRUCTURE_BUILD_STEP_ID_PREFIX_SUM,
@@ -103,6 +106,7 @@ struct vk_build_config {
    bool updateable;
    bool u64_keys;
    bool late_pair_compression;
+   bool partition_binned;
    uint32_t build_flags;
 };
 
@@ -120,6 +124,8 @@ struct vk_scratch_layout {
    uint32_t prefix_sum_partition_offset;
    uint32_t lbvh_node_offset;
    uint32_t hploc_ranges_offset;
+
+   uint32_t partition_bins_offset;
 
    uint32_t ir_offset;
    uint32_t internal_node_offset;
@@ -177,6 +183,10 @@ struct vk_acceleration_structure_build_ops {
 
    const uint32_t *pair_triangles_spirv_override;
    size_t pair_triangles_spirv_override_size;
+
+   const uint32_t *bin_split_spirv_override;
+   size_t bin_split_spirv_override_size;
+   uint32_t bin_split_used_build_flags;
 };
 
 typedef VkResult (*vk_build_stage_cb)(VkCommandBuffer commandBuffer, struct vk_device *device,
