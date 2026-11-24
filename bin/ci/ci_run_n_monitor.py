@@ -276,6 +276,7 @@ def monitor_pipeline(
         project=project,
         enable_attempts=enable_attempts,
         jobs_waiting=jobs_waiting,
+        no_new_job_after=no_new_job_after,
     )
     jobs_stata = TrackJobStatus()
     while True:
@@ -323,7 +324,10 @@ def monitor_pipeline(
                 name: Counter(info[1] for info in runs.values())
                 for name, runs in execution_times.items()
             }
+            n_inprogress = 0
             for job_name, counter in sorted(status_counters.items()):
+                for inprogress_state in RUNNING_STATUSES:
+                    n_inprogress += counter.get(inprogress_state, 0)
                 n_succeed = counter.get("success", 0)
                 n_failed = counter.get("failed", 0)
                 n_total_completed = n_succeed + n_failed
@@ -335,10 +339,15 @@ def monitor_pipeline(
                 )
                 if stress < 0 or n_total_completed < stress:
                     enough = False
+            if no_new_job_after is not None and datetime.now(UTC) > no_new_job_after:
+                msg = f"No new job after {no_new_job_after:%Y-%m-%d %H:%M} condition reached"
+                if n_inprogress != 0:
+                    print(f"{msg}, enable job inhibited... ({n_inprogress} jobs in progress)")
+                else:
+                    print(f"{msg}, and no more jobs in progress")
+                    return None, None, execution_times
 
             if not enough:
-                if no_new_job_after is not None and datetime.now(UTC) > no_new_job_after:
-                    return None, None, execution_times
                 pretty_wait(polling_period)
                 continue
 
@@ -383,6 +392,7 @@ def enable_job(
     enable_attempts: dict[tuple[int, str], int],
     action_type: Literal["target", "dep", "retry"],
     jobs_waiting: list[str] = list,
+    no_new_job_after: datetime | None = None,
 ) -> bool:
     """
     Enable a job to run.
@@ -391,10 +401,15 @@ def enable_job(
     :param enable_attempts: A dictionary to track the number of attempts made for each job for a give status.
     :param action_type: The type of action to perform.
     :param jobs_waiting:
+    :param no_new_job_after: inhibit the enable after this limit
     :return: True if the job was enabled, False otherwise.
     """
     # We want to run this job, but it is not ready to run yet, so let's try again in the next
     # iteration.
+
+    if no_new_job_after is not None and datetime.now(UTC) > no_new_job_after:
+        return False
+
     if job.status == "created":
         jobs_waiting.append(job.name)
         return False
@@ -800,12 +815,16 @@ def print_monitor_summary(
     execution_collection: Dict[str, Dict[int, Tuple[float, str, str]]],
     t_start: float,
     pipeline: gitlab.v4.objects.ProjectPipeline,
+    no_new_job_after: datetime | None = None,
 ) -> None:
     """Summary of the test execution"""
     t_end = time.perf_counter()
     spend_minutes = (t_end - t_start) / 60
     print(f"===\nRun'n'monitor pipeline {pipeline.web_url} summary:")
-    print(f"⏲ Duration of script execution: {spend_minutes:0.1f} minutes")  # U+23F2 Timer clock
+    duration_message = f"⏲ Duration of script execution: {spend_minutes:0.1f} minutes"  # U+23F2 Timer clock
+    if no_new_job_after is not None and datetime.now(UTC) > no_new_job_after:
+        duration_message = f"{duration_message} [yellow](No new jobs after {no_new_job_after:%Y-%m-%d %H:%M})"
+    print(duration_message)
     if len(execution_collection) == 0:
         return
     print(f"⏲ Jobs execution times:")  # U+23F2 Timer clock
@@ -1001,6 +1020,7 @@ def main() -> None:
             exec_t,
             t_start,
             pipe,
+            args.no_new_job_after,
         )
 
         sys.exit(ret)
