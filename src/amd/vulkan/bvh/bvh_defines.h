@@ -353,4 +353,8 @@ struct update_gfx12_args {
 #define RADV_IR_HEADER_ENCODE_TRIANGLES_RETRY_INVOCATIONS_Y 4
 #define RADV_IR_HEADER_ENCODE_TRIANGLES_RETRY_INVOCATIONS_Z 5
 
+#define RADV_BIN_SPLIT_BUILD_FLAGS                                                                                     \
+   (VK_BIN_SPLIT_BUILD_FLAGS | RADV_BUILD_FLAG_BVH8 | RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES |                        \
+    RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
+
 #endif /* BVH_H */

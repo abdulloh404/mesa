@@ -29,6 +29,7 @@
 #include "vk_device.h"
 #include "vk_command_buffer.h"
 #include "vk_log.h"
+#include "vk_physical_device.h"
 #include "vk_pipeline.h"
 #include "vk_meta.h"
 #include "vk_shader.h"
@@ -39,6 +40,18 @@
 
 static const uint32_t leaf_spv[] = {
 #include "bvh/leaf.spv.h"
+};
+
+static const uint32_t bin_init_spv[] = {
+#include "bvh/bin_init.spv.h"
+};
+
+static const uint32_t bin_primitives_spv[] = {
+#include "bvh/bin_primitives.spv.h"
+};
+
+static const uint32_t bin_split_spv[] = {
+#include "bvh/bin_split.spv.h"
 };
 
 static const uint32_t morton64_spv[] = {
@@ -224,19 +237,26 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
    state->leaf_node_count = leaf_count;
    state->internal_node_count = MAX2(leaf_count, 2) - 1;
 
-   if (leaf_count <= 4)
-      state->config.internal_type = VK_INTERNAL_BUILD_TYPE_LBVH;
-   else if (build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
-      state->config.internal_type = VK_INTERNAL_BUILD_TYPE_PLOC;
-   else if (!(build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR) &&
-            !(build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR))
-      state->config.internal_type = VK_INTERNAL_BUILD_TYPE_PLOC;
-   else
-      state->config.internal_type = VK_INTERNAL_BUILD_TYPE_LBVH;
+   bool partition_binned_supported = device->physical->properties.maxComputeWorkGroupInvocations >= VK_BVH_PARTITION_BINS &&
+                                     device->physical->properties.maxComputeSharedMemorySize >= 32 * 1024;
 
    if (build_info->mode == VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR &&
-       build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR && args->has_update)
+       build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR && args->has_update) {
       state->config.internal_type = VK_INTERNAL_BUILD_TYPE_UPDATE;
+   } else {
+      if (leaf_count <= 4) {
+         state->config.internal_type = VK_INTERNAL_BUILD_TYPE_LBVH;
+      } else if (build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR) {
+         state->config.internal_type = VK_INTERNAL_BUILD_TYPE_HPLOC;
+         state->config.partition_binned = partition_binned_supported;
+      } else if (!(build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR) &&
+               !(build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR)) {
+         state->config.internal_type = VK_INTERNAL_BUILD_TYPE_HPLOC;
+         state->config.partition_binned = partition_binned_supported;
+      } else {
+         state->config.internal_type = VK_INTERNAL_BUILD_TYPE_LBVH;
+      }
+   }
 
    if ((build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR) &&
        build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR && args->has_update)
@@ -253,6 +273,8 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
       state->config.build_flags |= VK_BUILD_FLAG_64BIT_KEYS;
    if (state->config.late_pair_compression)
       state->config.build_flags |= VK_BUILD_FLAG_HAS_QUADS;
+   if (state->config.partition_binned)
+      state->config.build_flags |= VK_BUILD_FLAG_BIN_PRIMITIVES;
 
    uint32_t keyval_size = state->config.u64_keys ? sizeof(struct key64_id_pair) : sizeof(struct key32_id_pair);
    uint32_t morton_keyvals_per_workgroup = args->morton_sort_workgroup_size * args->morton_sort_kvs_per_thread;
@@ -302,10 +324,16 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
     * save space by aliasing them */
    state->scratch.prefix_sum_partition_offset = offset;
    state->scratch.lbvh_node_offset = offset;
+   
    offset += MAX4(morton_sort_internal_size, ploc_scratch_space, lbvh_node_space, late_pair_compression_scratch_space);
 
    state->scratch.hploc_ranges_offset = offset;
    offset += hploc_scratch_space;
+
+   if (state->config.partition_binned) {
+      state->scratch.partition_bins_offset = offset;
+      offset += sizeof(struct vk_bins_header) + VK_BVH_PARTITION_BINS * sizeof(struct vk_bin) + leaf_count * sizeof(uint32_t);
+   }
 
    /* Make sure encode scratch space does not overlap the BVH. */
    offset = MAX2(offset, encode_scratch_end);
@@ -328,6 +356,7 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
 struct bvh_batch_state {
    bool any_updateable;
    bool any_non_updateable;
+   bool any_partition_binned;
    bool any_late_pair_compression;
    bool any_ploc;
    bool any_hploc;
@@ -714,6 +743,210 @@ build_leaves(VkCommandBuffer commandBuffer, struct vk_device *device,
 }
 
 static VkResult
+vk_bin_init(VkCommandBuffer commandBuffer, struct vk_device *device,
+            struct vk_meta_device *meta,
+            const struct vk_acceleration_structure_build_args *args,
+            struct vk_acceleration_structure_build_state *states,
+            uint32_t build_count, uint32_t build_flags)
+{
+   VkPipeline pipeline;
+   VkPipelineLayout layout;
+
+   const uint32_t *spirv = bin_init_spv;
+   size_t spirv_size = sizeof(bin_init_spv);
+
+   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_BIN_INIT,
+                                                   spirv, spirv_size,
+                                                   sizeof(struct bin_init_args), args, build_flags,
+                                                   &pipeline,
+                                                   true /* unaligned_dispatch */);
+   if (result != VK_SUCCESS)
+      return result;
+
+   result = vk_get_bvh_build_pipeline_layout(device, meta, sizeof(struct bin_init_args), &layout);
+   if (result != VK_SUCCESS)
+      return result;
+
+   if (args->emit_markers) {
+      struct vk_acceleration_structure_build_marker marker = {
+         .step = VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_INIT,
+      };
+      device->as_build_ops->begin_debug_marker(commandBuffer, &marker);
+   }
+
+   const struct vk_device_dispatch_table *disp = &device->dispatch_table;
+   disp->CmdBindPipeline(
+      commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+
+   for (uint32_t i = 0; i < build_count; i++) {
+      if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_UPDATE)
+         continue;
+      if ((states[i].config.build_flags & VK_BIN_INIT_BUILD_FLAGS) != build_flags)
+         continue;
+      if (!states[i].config.partition_binned)
+         continue;
+
+      uint64_t scratch_addr = states[i].build_info->scratchData.deviceAddress;
+      const struct bin_init_args consts = {
+         .bins = scratch_addr + states[i].scratch.partition_bins_offset,
+      };
+
+      disp->CmdPushConstants(commandBuffer, layout,
+                             VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
+      device->cmd_dispatch_unaligned(commandBuffer, VK_BVH_PARTITION_BINS, 1, 1);
+   }
+
+   if (args->emit_markers) {
+      struct vk_acceleration_structure_build_marker marker = {
+         .step = VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_INIT,
+      };
+      device->as_build_ops->end_debug_marker(commandBuffer, &marker);
+   }
+
+   return VK_SUCCESS;
+}
+
+static VkResult
+vk_bin_primitives(VkCommandBuffer commandBuffer, struct vk_device *device,
+                  struct vk_meta_device *meta,
+                  const struct vk_acceleration_structure_build_args *args,
+                  struct vk_acceleration_structure_build_state *states,
+                  uint32_t build_count, uint32_t build_flags)
+{
+   VkPipeline pipeline;
+   VkPipelineLayout layout;
+
+   const uint32_t *spirv = bin_primitives_spv;
+   size_t spirv_size = sizeof(bin_primitives_spv);
+
+   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_BIN_PRIMITIVES,
+                                                   spirv, spirv_size,
+                                                   sizeof(struct bin_primitives_args), args, build_flags,
+                                                   &pipeline,
+                                                   true /* unaligned_dispatch */);
+   if (result != VK_SUCCESS)
+      return result;
+
+   result = vk_get_bvh_build_pipeline_layout(device, meta, sizeof(struct bin_primitives_args), &layout);
+   if (result != VK_SUCCESS)
+      return result;
+
+   if (args->emit_markers) {
+      struct vk_acceleration_structure_build_marker marker = {
+         .step = VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_PRIMITIVES,
+      };
+      device->as_build_ops->begin_debug_marker(commandBuffer, &marker);
+   }
+
+   const struct vk_device_dispatch_table *disp = &device->dispatch_table;
+   disp->CmdBindPipeline(
+      commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+
+   for (uint32_t i = 0; i < build_count; i++) {
+      if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_UPDATE)
+         continue;
+      if ((states[i].config.build_flags & VK_BIN_PRIMITIVES_BUILD_FLAGS) != build_flags)
+         continue;
+      if (!states[i].config.partition_binned)
+         continue;
+
+      uint64_t scratch_addr = states[i].build_info->scratchData.deviceAddress;
+      const struct bin_primitives_args consts = {
+         .header = scratch_addr + states[i].scratch.header_offset,
+         .bvh = scratch_addr + states[i].scratch.ir_offset,
+         .ids = scratch_addr + states[i].scratch.sort_buffer_offset[0],
+         .bins = scratch_addr + states[i].scratch.partition_bins_offset,
+         .leaf_node_count = states[i].leaf_node_count,
+      };
+
+      disp->CmdPushConstants(commandBuffer, layout,
+                             VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
+      disp->CmdDispatch(commandBuffer, DIV_ROUND_UP(states[i].leaf_node_count, VK_BVH_PARTITION_BINS), 1, 1);
+   }
+
+   if (args->emit_markers) {
+      struct vk_acceleration_structure_build_marker marker = {
+         .step = VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_PRIMITIVES,
+      };
+      device->as_build_ops->end_debug_marker(commandBuffer, &marker);
+   }
+
+   return VK_SUCCESS;
+}
+
+static VkResult
+vk_bin_split(VkCommandBuffer commandBuffer, struct vk_device *device,
+             struct vk_meta_device *meta,
+             const struct vk_acceleration_structure_build_args *args,
+             struct vk_acceleration_structure_build_state *states,
+             uint32_t build_count, uint32_t build_flags)
+{
+   VkPipeline pipeline;
+   VkPipelineLayout layout;
+
+   const uint32_t *spirv = bin_split_spv;
+   size_t spirv_size = sizeof(bin_split_spv);
+   uint32_t bin_split_used_build_flags = VK_BIN_SPLIT_BUILD_FLAGS;
+
+   if (device->as_build_ops->bin_split_spirv_override) {
+      spirv = device->as_build_ops->bin_split_spirv_override;
+      spirv_size = device->as_build_ops->bin_split_spirv_override_size;
+      bin_split_used_build_flags = device->as_build_ops->bin_split_used_build_flags;
+   }
+
+   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_BIN_SPLIT,
+                                                   spirv, spirv_size,
+                                                   sizeof(struct bin_split_args), args, build_flags,
+                                                   &pipeline,
+                                                   false /* unaligned_dispatch */);
+   if (result != VK_SUCCESS)
+      return result;
+
+   result = vk_get_bvh_build_pipeline_layout(device, meta, sizeof(struct bin_split_args), &layout);
+   if (result != VK_SUCCESS)
+      return result;
+
+   if (args->emit_markers) {
+      struct vk_acceleration_structure_build_marker marker = {
+         .step = VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_SPLIT,
+      };
+      device->as_build_ops->begin_debug_marker(commandBuffer, &marker);
+   }
+
+   const struct vk_device_dispatch_table *disp = &device->dispatch_table;
+   disp->CmdBindPipeline(
+      commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+
+   for (uint32_t i = 0; i < build_count; i++) {
+      if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_UPDATE)
+         continue;
+      if ((states[i].config.build_flags & bin_split_used_build_flags) != build_flags)
+         continue;
+      if (!states[i].config.partition_binned)
+         continue;
+
+      uint64_t scratch_addr = states[i].build_info->scratchData.deviceAddress;
+      const struct bin_split_args consts = {
+         .header = scratch_addr + states[i].scratch.header_offset,
+         .bins = scratch_addr + states[i].scratch.partition_bins_offset,
+      };
+
+      disp->CmdPushConstants(commandBuffer, layout,
+                             VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
+      disp->CmdDispatch(commandBuffer, 1, 1, 1);
+   }
+
+   if (args->emit_markers) {
+      struct vk_acceleration_structure_build_marker marker = {
+         .step = VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_SPLIT,
+      };
+      device->as_build_ops->end_debug_marker(commandBuffer, &marker);
+   }
+
+   return VK_SUCCESS;
+}
+
+static VkResult
 morton_generate(VkCommandBuffer commandBuffer, struct vk_device *device,
                 struct vk_meta_device *meta,
                 const struct vk_acceleration_structure_build_args *args,
@@ -769,6 +1002,7 @@ morton_generate(VkCommandBuffer commandBuffer, struct vk_device *device,
          .ids_even = scratch_addr + states[i].scratch.sort_buffer_offset[0],
          .ids_odd = scratch_addr + states[i].scratch.sort_buffer_offset[1],
          .counts = scratch_addr + states[i].scratch.sort_internal_offset,
+         .bins = scratch_addr + states[i].scratch.partition_bins_offset,
          .leaf_count = states[i].leaf_node_count,
       };
 
@@ -1268,6 +1502,7 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
       else
          batch_state.any_non_updateable = true;
 
+      batch_state.any_partition_binned |= states[i].config.partition_binned;
       batch_state.any_late_pair_compression |= states[i].config.late_pair_compression;
 
       if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_PLOC) {
@@ -1322,7 +1557,43 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
          return;
       }
 
+      if (batch_state.any_partition_binned) {
+         result = vk_build_stage(vk_bin_init, commandBuffer, device, meta, args, states, infoCount,
+                                 VK_BIN_INIT_BUILD_FLAGS, false);
+         if (result != VK_SUCCESS) {
+            free(states);
+            vk_command_buffer_set_error(cmd_buffer, result);
+            return;
+         }
+      }
+
       vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+
+      if (batch_state.any_partition_binned) {
+         result = vk_build_stage(vk_bin_primitives, commandBuffer, device, meta, args, states, infoCount,
+                                 VK_BIN_PRIMITIVES_BUILD_FLAGS, false);
+         if (result != VK_SUCCESS) {
+            free(states);
+            vk_command_buffer_set_error(cmd_buffer, result);
+            return;
+         }
+
+         vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+
+         uint32_t bin_split_used_build_flags = VK_BIN_SPLIT_BUILD_FLAGS;
+         if (device->as_build_ops->bin_split_spirv_override)
+            bin_split_used_build_flags = device->as_build_ops->bin_split_used_build_flags;
+
+         result = vk_build_stage(vk_bin_split, commandBuffer, device, meta, args, states, infoCount,
+                                 bin_split_used_build_flags, false);
+         if (result != VK_SUCCESS) {
+            free(states);
+            vk_command_buffer_set_error(cmd_buffer, result);
+            return;
+         }
+
+         vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+      }
 
       result = vk_build_stage(morton_generate, commandBuffer, device, meta, args, states, infoCount, VK_MORTON_BUILD_FLAGS, false);
       if (result != VK_SUCCESS) {

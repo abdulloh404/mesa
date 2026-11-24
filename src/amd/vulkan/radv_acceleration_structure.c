@@ -18,6 +18,10 @@
 
 #include "nir_builder.h"
 
+static const uint32_t bin_split_spv[] = {
+#include "bvh/bin_split.spv.h"
+};
+
 static const uint32_t copy_addrs_spv[] = {
 #include "bvh/copy_addrs.spv.h"
 };
@@ -282,9 +286,6 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
    struct radv_physical_device *pdev = radv_device_physical(device);
 
    VkGeometryTypeKHR geometry_type = vk_get_as_geometry_type(state->build_info);
-
-   if (state->build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
-      state->config.internal_type = VK_INTERNAL_BUILD_TYPE_HPLOC;
 
    state->config.u64_keys = true;
 
@@ -1268,6 +1269,15 @@ radv_accel_struct_cmd_begin_debug_marker(VkCommandBuffer commandBuffer,
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_BUILD_LEAVES:
       radv_utrace_begin_leaves(cmd_buffer);
       break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_INIT:
+      radv_utrace_begin_bin_init(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_PRIMITIVES:
+      radv_utrace_begin_bin_primitives(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_SPLIT:
+      radv_utrace_begin_bin_split(cmd_buffer);
+      break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_MORTON_SORT:
       radv_utrace_begin_morton_sort(cmd_buffer);
       break;
@@ -1303,6 +1313,15 @@ radv_accel_struct_cmd_end_debug_marker(VkCommandBuffer commandBuffer,
       break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_BUILD_LEAVES:
       radv_utrace_end_leaves(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_INIT:
+      radv_utrace_end_bin_init(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_PRIMITIVES:
+      radv_utrace_end_bin_primitives(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_BIN_SPLIT:
+      radv_utrace_end_bin_split(cmd_buffer);
       break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_MORTON_SORT:
       radv_utrace_end_morton_sort(cmd_buffer);
@@ -1347,6 +1366,10 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
       device->meta_state.accel_struct_build.build_ops.leaf_spirv_override = leaf_spv;
       device->meta_state.accel_struct_build.build_ops.leaf_spirv_override_size = sizeof(leaf_spv);
    }
+
+   device->meta_state.accel_struct_build.build_ops.bin_split_spirv_override = bin_split_spv;
+   device->meta_state.accel_struct_build.build_ops.bin_split_spirv_override_size = sizeof(bin_split_spv);
+   device->meta_state.accel_struct_build.build_ops.bin_split_used_build_flags = RADV_BIN_SPLIT_BUILD_FLAGS;
 
    device->vk.as_build_ops = &device->meta_state.accel_struct_build.build_ops;
    device->vk.cmd_dispatch_unaligned = radv_cmd_dispatch_unaligned;

@@ -4,6 +4,10 @@
 # source file, output name, defines
 bvh_shaders = [
   [
+    'bin_split.comp',
+    'bin_split',
+  ],
+  [
     'copy_addrs.comp',
     'copy_addrs',
   ],

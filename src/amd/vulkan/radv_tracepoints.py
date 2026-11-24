@@ -99,6 +99,9 @@ begin_end_tp('cp_dma_copy_memory', toggle_name='internal', tp_args=[Arg(type='ui
 
 begin_end_tp('init_scratch', toggle_name='internal')
 begin_end_tp('leaves', toggle_name='internal')
+begin_end_tp('bin_init', toggle_name='internal')
+begin_end_tp('bin_primitives', toggle_name='internal')
+begin_end_tp('bin_split', toggle_name='internal')
 begin_end_tp('morton_sort', toggle_name='internal')
 begin_end_tp('lbvh_main', toggle_name='internal')
 begin_end_tp('lbvh_generate_ir', toggle_name='internal')

@@ -11,6 +11,11 @@
 
 layout(local_size_x_id = MORTON_SORT_WORKGROUP_SIZE_ID, local_size_y = 1, local_size_z = 1) in;
 
+layout(push_constant) uniform CONSTS
+{
+   morton_sort_args args;
+};
+
 #define KEYVALS_PER_WG (MORTON_SORT_WORKGROUP_SIZE * MORTON_SORT_KVS_PER_THREAD)
 
 uint32_t
@@ -59,29 +64,56 @@ lbvh_key64(float x01, float y01, float z01)
    return morton_code64(uint64_t(x01 * float(0x1fffff)), uint64_t(y01 * float(0x1fffff)), uint64_t(z01 * float(0x1fffff)));
 }
 
-vec3
-calculate_normalized_center(REF(vk_ir_header) header, VOID_REF bvh, uint32_t id)
+struct vk_bin_info {
+   vk_aabb bounds;
+   uint32_t morton_shift;
+   uint32_t morton_or;
+};
+
+vk_bin_info
+get_bin_info(uint32_t id_index)
 {
-      uint32_t offset = (id == VK_BVH_INVALID_NODE) ? 0 : ir_id_to_offset(id);
-      vk_aabb bounds = DEREF(REF(vk_ir_node)OFFSET(bvh, offset)).aabb;
-      vec3 center = (bounds.min + bounds.max) * 0.5;
+   if (!VK_TEST_BUILD_FLAG_BIN_PRIMITIVES) {
+      vk_bin_info info;
+      info.bounds.min.x = from_emulated_float(DEREF(args.header).min_bounds[0]);
+      info.bounds.min.y = from_emulated_float(DEREF(args.header).min_bounds[1]);
+      info.bounds.min.z = from_emulated_float(DEREF(args.header).min_bounds[2]);
+      info.bounds.max.x = from_emulated_float(DEREF(args.header).max_bounds[0]);
+      info.bounds.max.y = from_emulated_float(DEREF(args.header).max_bounds[1]);
+      info.bounds.max.z = from_emulated_float(DEREF(args.header).max_bounds[2]);
+      info.morton_shift = 0;
+      info.morton_or = 0;
+      return info;
+   }
 
-      vk_aabb bvh_bounds;
-      bvh_bounds.min.x = from_emulated_float(DEREF(header).min_bounds[0]);
-      bvh_bounds.min.y = from_emulated_float(DEREF(header).min_bounds[1]);
-      bvh_bounds.min.z = from_emulated_float(DEREF(header).min_bounds[2]);
-      bvh_bounds.max.x = from_emulated_float(DEREF(header).max_bounds[0]);
-      bvh_bounds.max.y = from_emulated_float(DEREF(header).max_bounds[1]);
-      bvh_bounds.max.z = from_emulated_float(DEREF(header).max_bounds[2]);
+   uint32_t bin_index = DEREF(INDEX(uint32_t, args.bins + SIZEOF(vk_bins_header) + VK_BVH_PARTITION_BINS * SIZEOF(vk_bin), id_index));
+   vk_bin bin = DEREF(INDEX(vk_bin, args.bins + SIZEOF(vk_bins_header), bin_index));
 
-      return (center - bvh_bounds.min) / (bvh_bounds.max - bvh_bounds.min);
+   vk_bin_info info;
+   info.bounds = bin.bounds;
+   info.morton_shift = bin.primitive_count & 0xff;
+   info.morton_or = bin.primitive_count & 0xffffff00;
+   return info;
+}
+
+vec3
+calculate_normalized_center(vk_bin_info bin_info, VOID_REF bvh, uint32_t id)
+{
+   uint32_t offset = (id == VK_BVH_INVALID_NODE) ? 0 : ir_id_to_offset(id);
+   vk_aabb bounds = DEREF(REF(vk_ir_node)OFFSET(bvh, offset)).aabb;
+   vec3 center = (bounds.min + bounds.max) * 0.5;
+
+   return (center - bin_info.bounds.min) / (bin_info.bounds.max - bin_info.bounds.min);
 }
 
 key32_id_pair
-get_key32(REF(vk_ir_header) header, VOID_REF bvh, uint32_t id)
+get_key32(uint32_t id_index)
 {
-   vec3 normalized_center = calculate_normalized_center(header, bvh, id);
-   uint32_t key = lbvh_key(normalized_center.x, normalized_center.y, normalized_center.z);
+   uint32_t id = DEREF(INDEX(uint32_t, args.ids_even, id_index));
+   vk_bin_info bin_info = get_bin_info(id_index);
+
+   vec3 normalized_center = calculate_normalized_center(bin_info, args.bvh, id);
+   uint32_t key = (lbvh_key(normalized_center.x, normalized_center.y, normalized_center.z) >> bin_info.morton_shift) | bin_info.morton_or;
    /* INVALID_NODE ids must have INVALID_KEY as their key. */
    if (id == VK_BVH_INVALID_NODE)
       key = 0xFFFFFFFF;
@@ -89,10 +121,13 @@ get_key32(REF(vk_ir_header) header, VOID_REF bvh, uint32_t id)
 }
 
 key64_id_pair
-get_key64(REF(vk_ir_header) header, VOID_REF bvh, uint32_t id)
+get_key64(uint32_t id_index)
 {
-   vec3 normalized_center = calculate_normalized_center(header, bvh, id);
-   uint64_t key = lbvh_key64(normalized_center.x, normalized_center.y, normalized_center.z);
+   uint32_t id = DEREF(INDEX(uint32_t, args.ids_even, id_index));
+   vk_bin_info bin_info = get_bin_info(id_index);
+
+   vec3 normalized_center = calculate_normalized_center(bin_info, args.bvh, id);
+   uint64_t key = (lbvh_key64(normalized_center.x, normalized_center.y, normalized_center.z) >> bin_info.morton_shift) | (uint64_t(bin_info.morton_or) << 32);
    /* INVALID_NODE ids must have INVALID_KEY as their key. */
    if (id == VK_BVH_INVALID_NODE)
       key = 0xFFFFFFFFFFFFFFFFul;
@@ -157,11 +192,6 @@ shuffle_key32(key32_id_pair val, uint lane)
 #define KEY_COMPARE_GT       compare_key32_gt
 #define KEY_SUBGROUP_SHUFFLE shuffle_key32
 #endif
-
-layout(push_constant) uniform CONSTS
-{
-   morton_sort_args args;
-};
 
 shared kvs_block
 {
@@ -543,17 +573,13 @@ main()
       uint32_t wg_base = cur_wg_id * KEYVALS_PER_WG;
       uint32_t base = wg_base + gl_LocalInvocationID.x * MORTON_SORT_KVS_PER_THREAD;
       if (base + MORTON_SORT_KVS_PER_THREAD <= kv_count) {
-         for (uint32_t i = 0; i < MORTON_SORT_KVS_PER_THREAD; ++i) {
-            uint32_t id_index = base + i;
-            uint32_t id = DEREF(INDEX(uint32_t, args.ids_even, id_index));
-            local_kvs[i] = GET_KEY(args.header, args.bvh, id);
-         }
+         for (uint32_t i = 0; i < MORTON_SORT_KVS_PER_THREAD; ++i)
+            local_kvs[i] = GET_KEY(base + i);
       } else {
          for (uint32_t i = 0; i < MORTON_SORT_KVS_PER_THREAD; ++i) {
             uint32_t id_index = base + i;
             if (id_index < kv_count) {
-               uint32_t id = DEREF(INDEX(uint32_t, args.ids_even, id_index));
-               local_kvs[i] = GET_KEY(args.header, args.bvh, id);
+               local_kvs[i] = GET_KEY(id_index);
             } else {
                local_kvs[i] = INVALID_KEY;
             }

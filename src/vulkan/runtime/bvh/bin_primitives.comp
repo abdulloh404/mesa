@@ -1,0 +1,133 @@
+/*
+ * Copyright © 2026 Valve Corporation
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#version 460
+
+#extension GL_EXT_shader_atomic_float2 : require
+
+#include "vk_bvh_defines.h"
+#define VK_USED_BUILD_FLAGS VK_BIN_PRIMITIVES_BUILD_FLAGS
+#include "vk_bvh_helpers.h"
+
+layout(local_size_x = VK_BVH_PARTITION_BINS, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform CONSTS {
+   bin_primitives_args args;
+};
+
+shared vk_bin shared_bins[VK_BVH_PARTITION_BINS];
+shared uvec3 shared_bin_counts;
+shared vk_aabb shared_bvh_bounds;
+
+void
+main(void)
+{
+   uint32_t global_id = gl_GlobalInvocationID.x;
+
+   if (gl_LocalInvocationID.x == 0) {
+      vk_aabb bvh_bounds;
+      bvh_bounds.min.x = from_emulated_float(DEREF(args.header).min_bounds[0]);
+      bvh_bounds.min.y = from_emulated_float(DEREF(args.header).min_bounds[1]);
+      bvh_bounds.min.z = from_emulated_float(DEREF(args.header).min_bounds[2]);
+      bvh_bounds.max.x = from_emulated_float(DEREF(args.header).max_bounds[0]);
+      bvh_bounds.max.y = from_emulated_float(DEREF(args.header).max_bounds[1]);
+      bvh_bounds.max.z = from_emulated_float(DEREF(args.header).max_bounds[2]);
+
+      vec3 bvh_extent = bvh_bounds.max - bvh_bounds.min;
+
+      /* Estimate how bvh_bounds will be split to compute optimal bin counts. */
+      uvec3 bin_counts = uvec3(1);
+      uint32_t total_bin_count = 1;
+      vec3 subtree_extent = bvh_extent;
+      while (total_bin_count < VK_BVH_PARTITION_BINS) {
+         float max_extent = -INFINITY;
+
+         bvec3 consider_split = bvec3(true);
+         if (VK_BVH_PARTITION_BINS / total_bin_count < VK_BVH_TARGET_SPLIT_BINS) {
+            for (uint32_t c = 0; c < 3; c++) {
+               consider_split[c] = bin_counts[c] > 1;
+            }
+         }
+
+         for (uint32_t c = 0; c < 3; c++) {
+            if (consider_split[c])
+               max_extent = max(max_extent, subtree_extent[c]);
+         }
+
+         for (uint32_t c = 0; c < 3; c++) {
+            if (!consider_split[c] || subtree_extent[c] != max_extent)
+               continue;
+
+            uint32_t count = 2;
+            if (bin_counts[c] == 1)
+               count = VK_BVH_TARGET_SPLIT_BINS;
+
+            uint32_t bin_count = bin_counts[c] * count;
+            bin_counts[c] = bin_count;
+
+            total_bin_count *= count;
+
+            /* Always half the extent since count=VK_BVH_TARGET_SPLIT_BINS is only one split. */
+            float subtree_extent_c = subtree_extent[c] * 0.5;
+            /* Make sure bin_counts[c] is always less than or equal to VK_MAX_COMBINED_BIN_COUNT. */
+            if (bin_count >= VK_MAX_COMBINED_BIN_COUNT)
+               subtree_extent_c = -1;
+            subtree_extent[c] = subtree_extent_c;
+
+            break;
+         }
+      }
+
+      if (global_id == 0)
+         DEREF(REF(vk_bins_header)(args.bins)).counts = bin_counts;
+      
+      shared_bin_counts = bin_counts;
+      shared_bvh_bounds = bvh_bounds;
+   }
+
+   vk_bin null_bin;
+   null_bin.bounds.min = vec3(INFINITY);
+   null_bin.bounds.max = vec3(-INFINITY);
+   null_bin.primitive_count = 0;
+   shared_bins[gl_LocalInvocationID.x] = null_bin;
+
+   barrier();
+
+   if (global_id < args.leaf_node_count) {
+      uint32_t id = DEREF(INDEX(uint32_t, args.ids, global_id));
+      uint32_t bin_index = 0;
+      if (id != VK_BVH_INVALID_NODE) {
+         vk_aabb bounds = DEREF(REF(vk_ir_node)OFFSET(args.bvh, ir_id_to_offset(id))).aabb;
+         vec3 center = 0.5 * (bounds.min + bounds.max);
+
+         vec3 bvh_extent = shared_bvh_bounds.max - shared_bvh_bounds.min;
+         uvec3 bin_indices = min(uvec3((center - shared_bvh_bounds.min) * shared_bin_counts / bvh_extent), shared_bin_counts - 1);
+         bin_index = bin_indices.x + (bin_indices.y + bin_indices.z * shared_bin_counts.y) * shared_bin_counts.x;
+
+         atomicMin(shared_bins[bin_index].bounds.min.x, bounds.min.x);
+         atomicMin(shared_bins[bin_index].bounds.min.y, bounds.min.y);
+         atomicMin(shared_bins[bin_index].bounds.min.z, bounds.min.z);
+         atomicMax(shared_bins[bin_index].bounds.max.x, bounds.max.x);
+         atomicMax(shared_bins[bin_index].bounds.max.y, bounds.max.y);
+         atomicMax(shared_bins[bin_index].bounds.max.z, bounds.max.z);
+         atomicAdd(shared_bins[bin_index].primitive_count, 1);
+      }
+      DEREF(INDEX(uint32_t, args.bins + SIZEOF(vk_bins_header) + VK_BVH_PARTITION_BINS * SIZEOF(vk_bin), global_id)) = bin_index;
+   }
+
+   barrier();
+
+   if (shared_bins[gl_LocalInvocationID.x].primitive_count > 0) {
+      REF(vk_bin) bin = INDEX(vk_bin, args.bins + SIZEOF(vk_bins_header), gl_LocalInvocationID.x);
+      atomicMin(DEREF(bin).bounds.min.x, shared_bins[gl_LocalInvocationID.x].bounds.min.x);
+      atomicMin(DEREF(bin).bounds.min.y, shared_bins[gl_LocalInvocationID.x].bounds.min.y);
+      atomicMin(DEREF(bin).bounds.min.z, shared_bins[gl_LocalInvocationID.x].bounds.min.z);
+      atomicMax(DEREF(bin).bounds.max.x, shared_bins[gl_LocalInvocationID.x].bounds.max.x);
+      atomicMax(DEREF(bin).bounds.max.y, shared_bins[gl_LocalInvocationID.x].bounds.max.y);
+      atomicMax(DEREF(bin).bounds.max.z, shared_bins[gl_LocalInvocationID.x].bounds.max.z);
+      atomicAdd(DEREF(bin).primitive_count, shared_bins[gl_LocalInvocationID.x].primitive_count);
+   }
+}

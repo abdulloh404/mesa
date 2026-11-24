@@ -1,0 +1,15 @@
+/*
+ * Copyright © 2026 Valve Corporation
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#version 460
+
+#include "bin_split.h"
+
+float
+driver_estimate_subtree_traversal_cost(uint32_t primitive_count)
+{
+   return primitive_count;
+}
