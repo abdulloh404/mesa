@@ -38,6 +38,12 @@ pack_rgba(enum pipe_format format, const float *rgba)
 {
    union util_color uc;
    util_pack_color(rgba, format, &uc);
+
+   /* util_pack_color() stores 16bpp formats in uc.us, which is not the low
+    * half of uc.ui[0] on big-endian.
+    */
+   if (util_format_get_blocksize(format) == 2)
+      return uc.us;
    return uc.ui[0];
 }
 
