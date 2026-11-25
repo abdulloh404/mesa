@@ -447,6 +447,19 @@ copy_entry_remove(struct util_dynarray *copies,
       *entry = *src;
 }
 
+/* Deref paths omit trivial casts.  Skip them on the instruction too so that
+ * a cast can't hide a vector component from is_array_deref_of_vector().
+ */
+static nir_deref_and_path
+deref_from_src(nir_src src)
+{
+   nir_deref_instr *deref = nir_src_as_deref(src);
+   while (deref->deref_type == nir_deref_type_cast && nir_deref_cast_is_trivial(deref))
+      deref = nir_deref_instr_parent(deref);
+
+   return (nir_deref_and_path){ deref, NULL };
+}
+
 static bool
 is_array_deref_of_vector(const nir_deref_and_path *deref)
 {
@@ -1162,7 +1175,7 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          if (nir_intrinsic_access(intrin) & ACCESS_VOLATILE)
             break;
 
-         nir_deref_and_path src = { nir_src_as_deref(intrin->src[0]), NULL };
+         nir_deref_and_path src = deref_from_src(intrin->src[0]);
 
          /* If this is a load from a read-only mode, then all this pass would
           * do is combine redundant loads and CSE should be more efficient for
@@ -1171,12 +1184,6 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          nir_variable_mode ignore = nir_var_read_only_modes & ~nir_var_vec_indexable_modes;
          if (nir_deref_mode_must_be(src.instr, ignore))
             break;
-
-         /* Ignore trivial casts. If trivial casts are applied to array derefs of vectors,
-          * not doing this causes is_array_deref_of_vector to (wrongly) return false. */
-         while (src.instr->deref_type == nir_deref_type_cast &&
-                nir_deref_instr_parent(src.instr) && nir_deref_cast_is_trivial(src.instr))
-            src.instr = nir_deref_instr_parent(src.instr);
 
          /* Direct array_derefs of vectors operate on the vectors (the parent
           * deref).  Indirects will be handled like other derefs.
@@ -1266,14 +1273,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          if (debug)
             dump_instr(instr);
 
-         nir_deref_and_path dst = { nir_src_as_deref(intrin->src[0]), NULL };
+         nir_deref_and_path dst = deref_from_src(intrin->src[0]);
          assert(glsl_type_is_vector_or_scalar(dst.instr->type));
-
-         /* Ignore trivial casts. If trivial casts are applied to array derefs of vectors,
-          * not doing this causes is_array_deref_of_vector to (wrongly) return false. */
-         while (dst.instr->deref_type == nir_deref_type_cast &&
-                nir_deref_instr_parent(dst.instr) && nir_deref_cast_is_trivial(dst.instr))
-            dst.instr = nir_deref_instr_parent(dst.instr);
 
          /* Direct array_derefs of vectors operate on the vectors (the parent
           * deref).  Indirects will be handled like other derefs.
@@ -1358,8 +1359,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          if (debug)
             dump_instr(instr);
 
-         nir_deref_and_path dst = { nir_src_as_deref(intrin->src[0]), NULL };
-         nir_deref_and_path src = { nir_src_as_deref(intrin->src[1]), NULL };
+         nir_deref_and_path dst = deref_from_src(intrin->src[0]);
+         nir_deref_and_path src = deref_from_src(intrin->src[1]);
 
          /* The copy_deref intrinsic doesn't keep track of num_components, so
           * get it ourselves.

@@ -426,6 +426,30 @@ TEST_F(nir_copy_prop_vars_test, self_copy)
    ASSERT_EQ(count_intrinsics(nir_intrinsic_copy_deref), 0);
 }
 
+TEST_F(nir_copy_prop_vars_test, copy_deref_trivial_cast_of_vector_component)
+{
+   nir_deref_instr *vec = nir_build_deref_var(b, create_ivec2(nir_var_mem_global, "vec"));
+   nir_deref_instr *src = nir_build_deref_var(b, create_int(nir_var_mem_global, "src"));
+   nir_deref_instr *dst = nir_build_deref_var(b, create_int(nir_var_mem_global, "dst"));
+   nir_deref_instr *y = nir_build_deref_array_imm(b, vec, 1);
+   y = nir_build_deref_cast(b, &y->def, y->modes, y->type, 0);
+   y = nir_build_deref_cast(b, &y->def, y->modes, y->type, 0);
+
+   nir_store_deref(b, vec, nir_imm_ivec2(b, 10, 20), 0x3);
+   nir_copy_deref(b, dst, y);
+   nir_store_deref(b, src, nir_imm_int(b, 30), 1);
+   nir_copy_deref(b, y, src);
+   nir_load_deref(b, vec);
+
+   nir_validate_shader(b->shader, NULL);
+   nir_opt_copy_prop_vars(b->shader);
+   nir_validate_shader(b->shader, NULL);
+
+   EXPECT_EQ(count_intrinsics(nir_intrinsic_copy_deref), 2);
+   /* Writing vec.y invalidates the cached value of vec. */
+   EXPECT_EQ(count_intrinsics(nir_intrinsic_load_deref), 1);
+}
+
 TEST_F(nir_copy_prop_vars_test, simple_store_load)
 {
    nir_variable **v = create_many_ivec2(nir_var_function_temp, "v", 2);
