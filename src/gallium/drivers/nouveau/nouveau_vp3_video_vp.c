@@ -422,8 +422,6 @@ void nouveau_vp3_vp_caps(struct nouveau_vp3_decoder *dec, union pipe_desc desc,
    case PIPE_VIDEO_FORMAT_VC1: {
       *caps = nouveau_vp3_fill_picparm_vc1_vp(dec, desc.vc1, refs, is_ref, vp);
       nouveau_vp3_handle_references(dec, refs, dec->fence_seq, target);
-      if (desc.vc1->frame_coding_mode == 3)
-         debug_printf("Field-Interlaced possibly incorrectly handled\n");
       dec->refs[target->valid_ref].decoded_top = 1;
       dec->refs[target->valid_ref].decoded_bottom = 1;
       return;

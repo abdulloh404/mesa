@@ -114,13 +114,54 @@ struct nouveau_vp3_decoder {
    struct nouveau_vp3_video_buffer *h264_refs[16];
    unsigned fence_seq, fw_sizes, last_frame_num, tmp_stride, ref_stride;
 
+   /* VC-1 has one VP microcode per picture type, vuc-vc1-0 to 2, loaded
+    * NOUVEAU_VP3_VC1_FW_STRIDE apart in fw_bo. 1 and 2 are 0 unless both
+    * were loaded.
+    */
+   unsigned vc1_fw_sizes[3];
+
    unsigned bsp_idx, vp_idx, ppp_idx;
 
    /* End of the bsp bo where new data should be appended between one begin/end
     * frame.
     */
    char *bsp_ptr;
+
+   /* The current picture was refused, see nouveau_vp3_vc1_refused() */
+   bool skip_picture;
 };
+
+#define NOUVEAU_VP3_VC1_FW_STRIDE 0x4000
+
+/* The VC-1 microcode for a picture, as NVIDIA's driver picks it:
+ * vuc-vc1-0 for progressive pictures, vuc-vc1-1 for fields, vuc-vc1-2 for
+ * interlaced frames. frame_coding_mode is 0 progressive, 1 interlaced
+ * frame, 2 field, as the VA frontend passes it.
+ */
+static inline unsigned
+nouveau_vp3_vc1_fw_image(const struct pipe_vc1_picture_desc *d)
+{
+   static const unsigned image[3] = { 0, 2, 1 };
+
+   return d->frame_coding_mode < 3 ? image[d->frame_coding_mode] : 0;
+}
+
+/* Interlaced VC-1 pictures need their own microcode. Without it (VP5 has no
+ * fw_bo, it isn't loaded where untested, or a file is missing) VP decodes
+ * them wrongly and can hang, so they are refused instead and the
+ * application can decode them in software.
+ */
+static inline bool
+nouveau_vp3_vc1_refused(struct nouveau_vp3_decoder *dec,
+                        struct pipe_picture_desc *picture)
+{
+   struct pipe_vc1_picture_desc *d = (struct pipe_vc1_picture_desc *)picture;
+
+   return u_reduce_video_profile(dec->base.profile) == PIPE_VIDEO_FORMAT_VC1 &&
+          d->frame_coding_mode != 0 &&
+          (d->frame_coding_mode > 2 ||
+           !dec->vc1_fw_sizes[nouveau_vp3_vc1_fw_image(d)]);
+}
 
 struct comm {
    uint32_t bsp_cur_index; // 000

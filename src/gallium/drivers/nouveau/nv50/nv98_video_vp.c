@@ -73,7 +73,7 @@ nv98_decoder_vp(struct nouveau_vp3_decoder *dec, union pipe_desc desc,
 {
    struct nouveau_pushbuf *push = dec->pushbuf[1];
    uint32_t bsp_addr, comm_addr, inter_addr, ucode_addr, pic_addr[17], last_addr, null_addr;
-   uint32_t slice_size, bucket_size, ring_size, i;
+   uint32_t slice_size, bucket_size, ring_size, i, fw_sizes;
    enum pipe_video_format codec = u_reduce_video_profile(dec->base.profile);
    struct nouveau_bo *bsp_bo = dec->bsp_bo[comm_seq % NOUVEAU_VP3_VIDEO_QDEPTH];
    struct nouveau_bo *inter_bo = dec->inter_bo[comm_seq & 1];
@@ -127,12 +127,19 @@ nv98_decoder_vp(struct nouveau_vp3_decoder *dec, union pipe_desc desc,
       ucode_addr = dec->fw_bo->offset >> 8;
    else
       ucode_addr = 0;
+   fw_sizes = dec->fw_sizes;
+   if (codec == PIPE_VIDEO_FORMAT_VC1 && dec->fw_bo) {
+      unsigned image = nouveau_vp3_vc1_fw_image(desc.vc1);
+
+      ucode_addr = (dec->fw_bo->offset + image * NOUVEAU_VP3_VC1_FW_STRIDE) >> 8;
+      fw_sizes = dec->vc1_fw_sizes[image];
+   }
 
    BEGIN_NV04(push, SUBC_VP(0x700), 7);
    PUSH_DATA (push, caps); // 700
    PUSH_DATA (push, comm_seq); // 704
    PUSH_DATA (push, 0); // 708 fuc targets, ignored for nv98
-   PUSH_DATA (push, dec->fw_sizes); // 70c
+   PUSH_DATA (push, fw_sizes); // 70c
    PUSH_DATA (push, bsp_addr+(VP_OFFSET>>8)); // 710 picparm_addr
    PUSH_DATA (push, inter_addr); // 714 inter_parm
    PUSH_DATA (push, inter_addr + slice_size + bucket_size); // 718 inter_data_ofs
