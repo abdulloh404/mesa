@@ -114,7 +114,7 @@ nv84_decoder_bsp(struct nv84_decoder *dec,
 
    for (i = 0; i < 16; i++) {
       struct iref *ref = &params.ipicparm.refs[i];
-      struct nv84_video_buffer *frame = (struct nv84_video_buffer *)desc->ref[i];
+      struct nv84_video_buffer *frame = nv84_video_fields(desc->ref[i]);
       if (!frame) break;
       /* The frame index is relative to the last IDR frame. So once the frame
        * num goes back to 0, previous reference frames need to have a negative

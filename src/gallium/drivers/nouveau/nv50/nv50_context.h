@@ -325,6 +325,8 @@ extern void nv50_clear_render_target_internal(struct pipe_context *,
                                               unsigned width, unsigned height,
                                               bool render_condition_enabled);
 extern void nv50_init_surface_functions(struct nv50_context *);
+extern void nv50_blit_weave(struct pipe_context *, struct pipe_resource *dst,
+                            struct pipe_resource *src);
 
 /* nv50_tex.c */
 bool nv50_validate_tic(struct nv50_context *nv50, int s);

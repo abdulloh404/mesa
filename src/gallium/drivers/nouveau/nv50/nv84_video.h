@@ -53,7 +53,21 @@ struct nv84_video_buffer {
    struct nouveau_bo *interlaced, *full;
    int mvidx;
    unsigned frame_num, frame_num_max;
+
+   /* For a progressive buffer: the interlaced one VP decodes into, also
+    * used when the picture is a reference.
+    */
+   struct nv84_video_buffer *fields;
 };
+
+/* The interlaced buffer VP works on for this one */
+static inline struct nv84_video_buffer *
+nv84_video_fields(struct pipe_video_buffer *buffer)
+{
+   struct nv84_video_buffer *buf = (struct nv84_video_buffer *)buffer;
+
+   return buf && buf->fields ? buf->fields : buf;
+}
 
 struct nv84_decoder {
    struct pipe_video_codec base;

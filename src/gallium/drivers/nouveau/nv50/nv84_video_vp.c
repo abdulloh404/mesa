@@ -124,7 +124,7 @@ nv84_decoder_vp_h264(struct nv84_decoder *dec,
    struct nouveau_bo *ref2_default = dest->full;
 
    for (i = 0; i < 16; i++) {
-      struct nv84_video_buffer *buf = (struct nv84_video_buffer *)desc->ref[i];
+      struct nv84_video_buffer *buf = nv84_video_fields(desc->ref[i]);
       struct nouveau_bo *bo1, *bo2;
       if (buf) {
          bo1 = buf->interlaced;
@@ -482,8 +482,8 @@ nv84_decoder_vp_mpeg12(struct nv84_decoder *dec,
                        struct nv84_video_buffer *dest)
 {
    struct nouveau_pushbuf *push = dec->vp_pushbuf;
-   struct nv84_video_buffer *ref1 = (struct nv84_video_buffer *)desc->ref[0];
-   struct nv84_video_buffer *ref2 = (struct nv84_video_buffer *)desc->ref[1];
+   struct nv84_video_buffer *ref1 = nv84_video_fields(desc->ref[0]);
+   struct nv84_video_buffer *ref2 = nv84_video_fields(desc->ref[1]);
    struct nouveau_pushbuf_refn bo_refs[] = {
       { dest->interlaced, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
       { NULL, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },

@@ -122,6 +122,24 @@ nv84_load_vp_firmware_mpeg(struct nouveau_device *dev, struct nv84_decoder *dec)
          dev, dec, "/lib/firmware/nouveau/nv84_vp-mpeg12", NULL);
 }
 
+/* VP has decoded into the interlaced buffer behind a progressive target:
+ * weave it into the target.
+ */
+static void
+nv84_decoder_weave(struct nv84_decoder *dec, struct nv84_video_buffer *target)
+{
+   struct pipe_context *pipe = dec->base.context;
+   unsigned i;
+
+   if (!target->fields)
+      return;
+
+   for (i = 0; i < 2; ++i)
+      nv50_blit_weave(pipe, target->resources[i], target->fields->resources[i]);
+   /* Submit now: VP waits for this before it writes the fields again. */
+   pipe->flush(pipe, NULL, 0);
+}
+
 static void
 nv84_decoder_decode_bitstream_h264(struct pipe_video_codec *decoder,
                                    struct pipe_video_buffer *video_target,
@@ -132,13 +150,15 @@ nv84_decoder_decode_bitstream_h264(struct pipe_video_codec *decoder,
 {
    struct nv84_decoder *dec = (struct nv84_decoder *)decoder;
    struct nv84_video_buffer *target = (struct nv84_video_buffer *)video_target;
+   struct nv84_video_buffer *dest = nv84_video_fields(video_target);
 
    struct pipe_h264_picture_desc *desc = (struct pipe_h264_picture_desc *)picture;
 
    assert(target->base.buffer_format == PIPE_FORMAT_NV12);
 
-   nv84_decoder_bsp(dec, desc, num_buffers, data, num_bytes, target);
-   nv84_decoder_vp_h264(dec, desc, target);
+   nv84_decoder_bsp(dec, desc, num_buffers, data, num_bytes, dest);
+   nv84_decoder_vp_h264(dec, desc, dest);
+   nv84_decoder_weave(dec, target);
 }
 
 static void
@@ -210,10 +230,11 @@ nv84_decoder_end_frame_mpeg12(struct pipe_video_codec *decoder,
                               struct pipe_video_buffer *target,
                               struct pipe_picture_desc *picture)
 {
-   nv84_decoder_vp_mpeg12(
-         (struct nv84_decoder *)decoder,
-         (struct pipe_mpeg12_picture_desc *)picture,
-         (struct nv84_video_buffer *)target);
+   struct nv84_decoder *dec = (struct nv84_decoder *)decoder;
+
+   nv84_decoder_vp_mpeg12(dec, (struct pipe_mpeg12_picture_desc *)picture,
+                          nv84_video_fields(target));
+   nv84_decoder_weave(dec, (struct nv84_video_buffer *)target);
    return 0;
 }
 
@@ -610,6 +631,9 @@ nv84_video_buffer_destroy(struct pipe_video_buffer *buffer)
    nouveau_bo_ref(NULL, &buf->interlaced);
    nouveau_bo_ref(NULL, &buf->full);
 
+   if (buf->fields)
+      buf->fields->base.destroy(&buf->fields->base);
+
    FREE(buffer);
 }
 
@@ -626,14 +650,11 @@ nv84_video_buffer_create(struct pipe_context *pipe,
    struct nouveau_screen *screen = &((struct nv50_context *)pipe)->screen->base;
    union nouveau_bo_config cfg;
    unsigned bo_size;
+   const bool interlaced = template->interlaced;
 
    if (template->buffer_format != PIPE_FORMAT_NV12)
       return vl_video_buffer_create(pipe, template);
 
-   if (!template->interlaced) {
-      debug_printf("Require interlaced video buffers\n");
-      return NULL;
-   }
    if (pipe_format_to_chroma_format(template->buffer_format) != PIPE_VIDEO_CHROMA_FORMAT_420) {
       debug_printf("Must use 4:2:0 format\n");
       return NULL;
@@ -659,17 +680,27 @@ nv84_video_buffer_create(struct pipe_context *pipe,
    buffer->base.get_sampler_view_planes = nv84_video_buffer_sampler_view_planes;
    buffer->base.get_sampler_view_components = nv84_video_buffer_sampler_view_components;
    buffer->base.get_surfaces = nv84_video_buffer_surfaces;
-   buffer->base.interlaced = true;
+   buffer->base.interlaced = interlaced;
 
    memset(&templ, 0, sizeof(templ));
-   templ.target = PIPE_TEXTURE_2D_ARRAY;
+   templ.target = interlaced ? PIPE_TEXTURE_2D_ARRAY : PIPE_TEXTURE_2D;
    templ.depth0 = 1;
    templ.bind = PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET;
    templ.format = PIPE_FORMAT_R8_UNORM;
-   templ.width0 = align(template->width, 2);
-   templ.height0 = align(template->height, 4) / 2;
-   templ.flags = NV50_RESOURCE_FLAG_VIDEO | NV50_RESOURCE_FLAG_NOALLOC;
-   templ.array_size = 2;
+   if (interlaced) {
+      templ.width0 = align(template->width, 2);
+      templ.height0 = align(template->height, 4) / 2;
+      templ.flags = NV50_RESOURCE_FLAG_VIDEO | NV50_RESOURCE_FLAG_NOALLOC;
+      templ.array_size = 2;
+   } else {
+      /* VP decodes into the interlaced buffer in buffer->fields, and the
+       * decoder weaves it into this one, see nv84_decoder_weave().
+       */
+      templ.width0 = align(template->width, 2);
+      templ.height0 = align(template->height, 2);
+      templ.flags = NV50_RESOURCE_FLAG_VIDEO;
+      templ.array_size = 1;
+   }
 
    cfg.nv50.tile_mode = 0x20;
    cfg.nv50.memtype = 0x70;
@@ -685,27 +716,37 @@ nv84_video_buffer_create(struct pipe_context *pipe,
    if (!buffer->resources[1])
       goto error;
 
-   mt0 = nv50_miptree(buffer->resources[0]);
-   mt1 = nv50_miptree(buffer->resources[1]);
+   if (interlaced) {
+      mt0 = nv50_miptree(buffer->resources[0]);
+      mt1 = nv50_miptree(buffer->resources[1]);
 
-   bo_size = mt0->total_size + mt1->total_size;
-   if (nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP, 0,
-                      bo_size, &cfg, &buffer->interlaced))
-      goto error;
-   /* XXX Change reference frame management so that this is only allocated in
-    * the decoder when necessary. */
-   if (nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP, 0,
-                      bo_size, &cfg, &buffer->full))
-      goto error;
+      bo_size = mt0->total_size + mt1->total_size;
+      if (nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP, 0,
+                         bo_size, &cfg, &buffer->interlaced))
+         goto error;
+      /* XXX Change reference frame management so that this is only allocated in
+       * the decoder when necessary. */
+      if (nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP, 0,
+                         bo_size, &cfg, &buffer->full))
+         goto error;
 
-   nouveau_bo_ref(buffer->interlaced, &mt0->base.bo);
-   mt0->base.domain = NOUVEAU_BO_VRAM;
-   mt0->base.address = buffer->interlaced->offset;
+      nouveau_bo_ref(buffer->interlaced, &mt0->base.bo);
+      mt0->base.domain = NOUVEAU_BO_VRAM;
+      mt0->base.address = buffer->interlaced->offset;
 
-   nouveau_bo_ref(buffer->interlaced, &mt1->base.bo);
-   mt1->base.domain = NOUVEAU_BO_VRAM;
-   mt1->base.offset = mt0->total_size;
-   mt1->base.address = buffer->interlaced->offset + mt0->total_size;
+      nouveau_bo_ref(buffer->interlaced, &mt1->base.bo);
+      mt1->base.domain = NOUVEAU_BO_VRAM;
+      mt1->base.offset = mt0->total_size;
+      mt1->base.address = buffer->interlaced->offset + mt0->total_size;
+   } else {
+      struct pipe_video_buffer fields_templ = *template;
+
+      fields_templ.interlaced = true;
+      buffer->fields = (struct nv84_video_buffer *)
+         nv84_video_buffer_create(pipe, &fields_templ);
+      if (!buffer->fields)
+         goto error;
+   }
 
    memset(&sv_templ, 0, sizeof(sv_templ));
    for (component = 0, i = 0; i < 2; ++i ) {
@@ -734,6 +775,10 @@ nv84_video_buffer_create(struct pipe_context *pipe,
    for (j = 0; j < 2; ++j) {
       u_surface_default_template(&surf_templ, buffer->resources[j]);
       surf_templ.first_layer = surf_templ.last_layer = 0;
+      if (!interlaced) {
+         buffer->surfaces[j] = surf_templ;
+         continue;
+      }
       buffer->surfaces[j * 2] = surf_templ;
 
       surf_templ.first_layer = surf_templ.last_layer = 1;
@@ -825,7 +870,7 @@ nv84_screen_get_video_param(struct pipe_screen *pscreen,
    case PIPE_VIDEO_CAP_MAX_HEIGHT:
       return 2048;
    case PIPE_VIDEO_CAP_SUPPORTS_PROGRESSIVE:
-      return false;
+      return true;
    case PIPE_VIDEO_CAP_MAX_MACROBLOCKS:
       return 8192; /* vc-1 actually has 8190, but this is not supported */
    default:
