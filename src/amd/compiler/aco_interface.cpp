@@ -99,6 +99,21 @@ aco_postprocess_shader(const struct aco_compiler_options* options,
 
    /* spilling and scheduling */
    live_var_analysis(program.get());
+   if (!program->wgp_mode && program->allow_wgp_mode && !program->is_callee &&
+       program->num_waves == 0) {
+      const RegisterDemand cu_limit = get_addr_regs_from_waves(program.get(), program->min_waves);
+      const uint16_t old_min_waves = program->min_waves;
+      program->wgp_mode = true;
+      calc_min_waves(program.get());
+      const RegisterDemand wgp_limit = get_addr_regs_from_waves(program.get(), program->min_waves);
+      if ((program->max_reg_demand.vgpr > cu_limit.vgpr && wgp_limit.vgpr > cu_limit.vgpr) ||
+          (program->max_reg_demand.sgpr > cu_limit.sgpr && wgp_limit.sgpr > cu_limit.sgpr)) {
+         update_vgpr_sgpr_demand(program.get(), program->max_reg_demand);
+      } else {
+         program->wgp_mode = false;
+         program->min_waves = old_min_waves;
+      }
+   }
    if (program->collect_statistics)
       collect_presched_stats(program.get());
    spill(program.get());

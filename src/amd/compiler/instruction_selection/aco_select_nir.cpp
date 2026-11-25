@@ -794,6 +794,7 @@ visit_call(isel_context* ctx, nir_call_instr* instr)
 
    ABI abi = nir_abi_to_aco(instr->callee->driver_attributes);
 
+   ctx->program->allow_wgp_mode = false;
    RegisterDemand limit = get_addr_regs_from_waves(ctx->program, ctx->program->min_waves);
 
    struct callee_info info =
@@ -1392,6 +1393,8 @@ void
 select_program_rt(isel_context& ctx, unsigned shader_count, struct nir_shader* const* shaders,
                   const struct ac_shader_args* args)
 {
+   ctx.program->allow_wgp_mode = false;
+
    for (unsigned i = 0; i < shader_count; i++) {
       if (i) {
          ctx.block = ctx.program->create_and_insert_block();
