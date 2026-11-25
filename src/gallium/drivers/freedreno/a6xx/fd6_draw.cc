@@ -436,17 +436,30 @@ draw_vbos(struct fd_context *ctx, const struct pipe_draw_info *info,
       draw0.tess_enable = true;
 
       /* maximum number of patches that can fit in tess factor/param buffers */
-      uint32_t subdraw_size = MIN2(FD6_TESS<CHIP>::FACTOR_SIZE / factor_stride,
-                                   FD6_TESS<CHIP>::PARAM_SIZE / (emit.hs->output_size * 4));
-      /* For gen8 tess_bo is sized for two draws, adjust subdraw size accordingly: */
+      uint32_t subdraw_patches = MIN2(FD6_TESS<CHIP>::FACTOR_SIZE / factor_stride,
+                                      FD6_TESS<CHIP>::PARAM_SIZE / (emit.hs->output_size * 4));
+      /* A8XX uses the tess buffers in two halves, each holding one subdraw. */
       if (CHIP >= A8XX)
-         subdraw_size /= 2;
+         subdraw_patches /= 2;
 
       /* convert from # of patches to draw count */
-      subdraw_size *= ctx->patch_vertices;
-
       fd_pkt7(cs, CP_SET_SUBDRAW_SIZE, 1)
-         .add(subdraw_size);
+         .add(subdraw_patches * ctx->patch_vertices);
+
+      /* The HW doesn't always respect the subdraw size:
+       * - A7XX: for instanced draws (instanceCount > 1) it splits the patches of one instance at the subdraw size,
+       *   but packs patches of several consecutive instances into one batch as long as they fit into
+       *   PC_TF_BUFFER_SIZE.
+       * - A8XX: each half of the buffers takes PC_TF_BUFFER_SIZE / 2 / factor stride patches, regardless of the
+       *   subdraw size, even for non-instanced draws.
+       * PC_TF_BUFFER_SIZE then holds exactly one subdraw (two on A8XX), so both limits give the same number of
+       * patches.
+       */
+      if (CHIP >= A7XX) {
+         const uint32_t factor_halves = CHIP >= A8XX ? 2 : 1;
+         fd_pkt4(cs, 1)
+            .add(PC_TF_BUFFER_SIZE(CHIP, factor_halves * subdraw_patches * factor_stride));
+      }
 
       ctx->batch->tessellation = true;
    }
