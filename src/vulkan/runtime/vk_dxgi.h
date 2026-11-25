@@ -35,6 +35,8 @@ extern "C" {
 #endif
 
 VkResult vk_dxgi_adapter_foreach(vk_dx_adapter_cb func, void *user_data);
+VkResult vk_dxgi_find_adapter(const uint8_t adapter_luid[VK_LUID_SIZE],
+                              vk_dx_adapter_cb func, void *user_data);
 
 struct IDXGIFactory4 *vk_dxgi_get_factory(bool debug);
 

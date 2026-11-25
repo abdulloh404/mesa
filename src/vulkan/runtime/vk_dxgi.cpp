@@ -73,6 +73,58 @@ vk_dxgi_get_factory(bool debug)
 }
 
 
+static VkResult
+visit_dxgi_adapter(IDXGIAdapter1 *adapter, vk_dx_adapter_cb func,
+                   void *user_data)
+{
+   DXGI_ADAPTER_DESC1 dxgi_desc;
+   if (FAILED(adapter->GetDesc1(&dxgi_desc))) {
+      mesa_loge("Failed to retrieve DXGI adapter properties\n");
+      return VK_ERROR_INITIALIZATION_FAILED;
+   }
+
+   struct vk_dx_adapter_info info = {};
+   memcpy(info.adapter_luid, &dxgi_desc.AdapterLuid, sizeof(info.adapter_luid));
+   info.vendor_id = dxgi_desc.VendorId;
+   info.device_id = dxgi_desc.DeviceId;
+   info.subsys_id = dxgi_desc.SubSysId;
+   info.revision = dxgi_desc.Revision;
+   info.shared_system_memory = dxgi_desc.SharedSystemMemory;
+   info.dedicated_system_memory = dxgi_desc.DedicatedSystemMemory;
+   info.dedicated_video_memory = dxgi_desc.DedicatedVideoMemory;
+   info.is_warp = (dxgi_desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+   WideCharToMultiByte(CP_ACP, 0, dxgi_desc.Description,
+                       ARRAYSIZE(dxgi_desc.Description),
+                       info.description, sizeof(info.description), NULL, NULL);
+
+   return func(&info, (void *)adapter, user_data);
+}
+
+VkResult
+vk_dxgi_find_adapter(const uint8_t adapter_luid[VK_LUID_SIZE], vk_dx_adapter_cb func,
+                     void *user_data)
+{
+   IDXGIFactory4 *factory = vk_dxgi_get_factory(false);
+   if (!factory)
+      return VK_ERROR_INCOMPATIBLE_DRIVER;
+
+   LUID luid;
+   memcpy(&luid, adapter_luid, sizeof(luid));
+   IDXGIAdapter1 *adapter;
+   HRESULT hr = factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&adapter));
+   factory->Release();
+   if (hr == DXGI_ERROR_NOT_FOUND)
+      return VK_SUCCESS;
+   if (FAILED(hr)) {
+      mesa_loge("Failed to get DXGI adapter by LUID: %#x\n", (unsigned)hr);
+      return VK_ERROR_INITIALIZATION_FAILED;
+   }
+
+   VkResult result = visit_dxgi_adapter(adapter, func, user_data);
+   adapter->Release();
+   return result;
+}
+
 VkResult
 vk_dxgi_adapter_foreach(vk_dx_adapter_cb func, void *user_data)
 {
@@ -80,33 +132,18 @@ vk_dxgi_adapter_foreach(vk_dx_adapter_cb func, void *user_data)
    if (!factory)
       return VK_ERROR_INCOMPATIBLE_DRIVER;
 
-   IDXGIAdapter1 *adapter = NULL;
    VkResult result = VK_SUCCESS;
-
-   for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, &adapter)); ++i) {
-      DXGI_ADAPTER_DESC1 dxgi_desc;
-      if (FAILED(adapter->GetDesc1(&dxgi_desc))) {
-         adapter->Release();
-         mesa_loge("Failed to retrieve DXGI adapter properties for adapter %u\n", i);
+   for (UINT i = 0;; ++i) {
+      IDXGIAdapter1 *adapter = NULL;
+      HRESULT hr = factory->EnumAdapters1(i, &adapter);
+      if (hr == DXGI_ERROR_NOT_FOUND)
+         break;
+      if (FAILED(hr)) {
+         mesa_loge("Failed to enumerate DXGI adapter: %#x\n", (unsigned)hr);
          result = VK_ERROR_INITIALIZATION_FAILED;
          break;
       }
-
-      struct vk_dx_adapter_info info = {};
-      memcpy(info.adapter_luid, &dxgi_desc.AdapterLuid, sizeof(info.adapter_luid));
-      info.vendor_id = dxgi_desc.VendorId;
-      info.device_id = dxgi_desc.DeviceId;
-      info.subsys_id = dxgi_desc.SubSysId;
-      info.revision = dxgi_desc.Revision;
-      info.shared_system_memory = dxgi_desc.SharedSystemMemory;
-      info.dedicated_system_memory = dxgi_desc.DedicatedSystemMemory;
-      info.dedicated_video_memory = dxgi_desc.DedicatedVideoMemory;
-      info.is_warp = (dxgi_desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
-      WideCharToMultiByte(CP_ACP, 0, dxgi_desc.Description,
-                          ARRAYSIZE(dxgi_desc.Description),
-                          info.description, sizeof(info.description), NULL, NULL);
-
-      result = func(&info, (void *)adapter, user_data);
+      result = visit_dxgi_adapter(adapter, func, user_data);
       adapter->Release();
 
       if (result != VK_SUCCESS)

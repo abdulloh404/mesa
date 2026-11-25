@@ -143,6 +143,10 @@ struct vk_instance {
    */
    struct {
       struct list_head list;
+#ifdef _WIN32
+      /* Adapters already queried, including those without devices. */
+      struct list_head enumerated_adapters;
+#endif
       bool enumerated;
 #ifdef HAVE_VULKAN_DX
       struct util_dl_library *dxcore;
@@ -163,6 +167,23 @@ struct vk_instance {
        * will be used for enumeration.
        */
       VkResult (*enumerate)(struct vk_instance *instance);
+
+#ifdef _WIN32
+      /** Enumerate devices for one adapter
+       *
+       * If neither enumeration callback is set, try_create_for_dx uses the
+       * common DX adapter lookup. Otherwise, a missing callback falls back
+       * to full enumeration.
+       *
+       * This callback takes precedence over enumerate hook for
+       * vk_icdEnumerateAdapterPhysicalDevices. On success, add all devices for
+       * the LUID to list, or none if no devices match. On error, leave list
+       * unchanged. Full enumeration must reuse devices returned by this
+       * callback and preserve them if enumeration fails.
+       */
+      VkResult (*enumerate_for_adapter)(struct vk_instance *instance,
+                                        const uint8_t luid[VK_LUID_SIZE]);
+#endif
 
       /** Try to create a physical device for a drm device
        *

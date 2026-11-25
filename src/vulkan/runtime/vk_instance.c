@@ -58,6 +58,50 @@ static const struct debug_control trace_options[] = {
    {NULL, 0},
 };
 
+#ifdef _WIN32
+struct vk_enumerated_adapter {
+   struct list_head link;
+   uint8_t luid[VK_LUID_SIZE];
+};
+
+static bool
+is_adapter_enumerated(struct vk_instance *instance, const uint8_t luid[VK_LUID_SIZE])
+{
+   list_for_each_entry(struct vk_enumerated_adapter, adapter,
+                       &instance->physical_devices.enumerated_adapters, link) {
+      if (memcmp(adapter->luid, luid, VK_LUID_SIZE) == 0)
+         return true;
+   }
+
+   return false;
+}
+
+static struct vk_enumerated_adapter *
+create_enumerated_adapter(struct vk_instance *instance,
+                          const uint8_t luid[VK_LUID_SIZE])
+{
+   struct vk_enumerated_adapter *adapter =
+      vk_zalloc(&instance->alloc, sizeof(*adapter), 8,
+                VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE);
+   if (!adapter)
+      return NULL;
+
+   memcpy(adapter->luid, luid, VK_LUID_SIZE);
+   list_inithead(&adapter->link);
+   return adapter;
+}
+
+static void
+destroy_enumerated_adapters(struct vk_instance *instance, struct list_head *list)
+{
+   list_for_each_entry_safe(struct vk_enumerated_adapter, adapter,
+                            list, link) {
+      list_del(&adapter->link);
+      vk_free(&instance->alloc, adapter);
+   }
+}
+#endif
+
 VkResult
 vk_instance_init(struct vk_instance *instance,
                  const struct vk_instance_extension_table *supported_extensions,
@@ -203,6 +247,9 @@ vk_instance_init(struct vk_instance *instance,
    list_inithead(&instance->debug_utils.callbacks);
 
    list_inithead(&instance->physical_devices.list);
+#ifdef _WIN32
+   list_inithead(&instance->physical_devices.enumerated_adapters);
+#endif
 
    if (mtx_init(&instance->physical_devices.mutex, mtx_plain) != 0) {
       mtx_destroy(&instance->debug_report.callbacks_mutex);
@@ -229,13 +276,21 @@ vk_instance_init(struct vk_instance *instance,
 }
 
 static void
-destroy_physical_devices(struct vk_instance *instance)
+destroy_physical_device_list(struct vk_instance *instance, struct list_head *list)
 {
-   list_for_each_entry_safe(struct vk_physical_device, pdevice,
-                            &instance->physical_devices.list, link) {
+   list_for_each_entry_safe(struct vk_physical_device, pdevice, list, link) {
       list_del(&pdevice->link);
       instance->physical_devices.destroy(pdevice);
    }
+}
+
+static void
+destroy_physical_devices(struct vk_instance *instance)
+{
+#ifdef _WIN32
+   destroy_enumerated_adapters(instance, &instance->physical_devices.enumerated_adapters);
+#endif
+   destroy_physical_device_list(instance, &instance->physical_devices.list);
 #ifdef HAVE_VULKAN_DX
    if (instance->physical_devices.dxcore) {
       util_dl_close(instance->physical_devices.dxcore);
@@ -458,6 +513,7 @@ enumerate_drm_physical_devices_locked(struct vk_instance *instance)
 #ifdef HAVE_VULKAN_DX
 struct dx_enumeration {
    struct vk_instance *instance;
+   struct list_head devices;
    bool any_added;
 };
 
@@ -469,6 +525,11 @@ try_add_dx_physical_device(const struct vk_dx_adapter_info *info,
    struct vk_instance *instance = enumeration->instance;
    struct vk_physical_device *pdevice;
    VkResult result;
+
+#ifdef _WIN32
+   if (is_adapter_enumerated(instance, info->adapter_luid))
+      return VK_SUCCESS;
+#endif
 
    result = instance->physical_devices.try_create_for_dx(instance,
                                                         info,
@@ -483,43 +544,92 @@ try_add_dx_physical_device(const struct vk_dx_adapter_info *info,
    if (result != VK_SUCCESS)
       return result;
 
-   list_addtail(&pdevice->link, &instance->physical_devices.list);
+   list_addtail(&pdevice->link, &enumeration->devices);
    enumeration->any_added = true;
    return VK_SUCCESS;
+}
+
+static void
+discard_dx_enumeration(struct dx_enumeration *enumeration)
+{
+   destroy_physical_device_list(enumeration->instance, &enumeration->devices);
+   enumeration->any_added = false;
+}
+
+static void
+finish_dxcore_enumeration(struct dx_enumeration *enumeration,
+                          bool already_open, VkResult result)
+{
+   if (result != VK_SUCCESS)
+      discard_dx_enumeration(enumeration);
+
+   struct vk_instance *instance = enumeration->instance;
+   if (!already_open && !enumeration->any_added &&
+       instance->physical_devices.dxcore) {
+      util_dl_close(instance->physical_devices.dxcore);
+      instance->physical_devices.dxcore = NULL;
+   }
+}
+
+static VkResult
+finish_dx_enumeration(struct dx_enumeration *enumeration, VkResult result)
+{
+   struct vk_instance *instance = enumeration->instance;
+
+   if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
+      result = VK_SUCCESS;
+
+   if (result == VK_SUCCESS)
+      list_splicetail(&enumeration->devices, &instance->physical_devices.list);
+   else
+      discard_dx_enumeration(enumeration);
+   return result;
 }
 
 static VkResult
 enumerate_dx_physical_devices_locked(struct vk_instance *instance)
 {
    struct dx_enumeration enumeration = { .instance = instance };
-   struct list_head *previous_tail = instance->physical_devices.list.prev;
+   list_inithead(&enumeration.devices);
+   bool already_open = instance->physical_devices.dxcore != NULL;
    VkResult result = vk_dxcore_adapter_foreach(try_add_dx_physical_device,
                                                &enumeration,
                                                &instance->physical_devices.dxcore);
-   if (result != VK_SUCCESS) {
-      while (instance->physical_devices.list.prev != previous_tail) {
-         struct vk_physical_device *pdevice =
-            list_last_entry(&instance->physical_devices.list,
-                            struct vk_physical_device, link);
-         list_del(&pdevice->link);
-         instance->physical_devices.destroy(pdevice);
-      }
-      if (instance->physical_devices.dxcore) {
-         util_dl_close(instance->physical_devices.dxcore);
-         instance->physical_devices.dxcore = NULL;
-      }
+   finish_dxcore_enumeration(&enumeration, already_open, result);
 #ifdef _WIN32
-      if (result == VK_ERROR_INCOMPATIBLE_DRIVER ||
-          result == VK_ERROR_INITIALIZATION_FAILED)
-         result = vk_dxgi_adapter_foreach(try_add_dx_physical_device, &enumeration);
+   if (result == VK_ERROR_INCOMPATIBLE_DRIVER ||
+       result == VK_ERROR_INITIALIZATION_FAILED) {
+      result = vk_dxgi_adapter_foreach(try_add_dx_physical_device, &enumeration);
+   }
 #endif
-   } else if (!enumeration.any_added && instance->physical_devices.dxcore) {
-      util_dl_close(instance->physical_devices.dxcore);
-      instance->physical_devices.dxcore = NULL;
+
+   return finish_dx_enumeration(&enumeration, result);
+}
+
+#ifdef _WIN32
+static VkResult
+vk_instance_enumerate_dx_adapter(struct vk_instance *instance,
+                                 const uint8_t luid[VK_LUID_SIZE])
+{
+   struct dx_enumeration enumeration = { .instance = instance };
+   list_inithead(&enumeration.devices);
+   bool already_open = instance->physical_devices.dxcore != NULL;
+
+   VkResult result = vk_dxcore_find_adapter(luid, try_add_dx_physical_device,
+                                            &enumeration, &instance->physical_devices.dxcore);
+   finish_dxcore_enumeration(&enumeration, already_open, result);
+   if (result == VK_ERROR_INCOMPATIBLE_DRIVER ||
+       result == VK_ERROR_INITIALIZATION_FAILED) {
+      VkResult dxgi_result = vk_dxgi_find_adapter(luid, try_add_dx_physical_device,
+                                                  &enumeration);
+      if (dxgi_result != VK_ERROR_INCOMPATIBLE_DRIVER ||
+          result == VK_ERROR_INCOMPATIBLE_DRIVER)
+         result = dxgi_result;
    }
 
-   return result == VK_ERROR_INCOMPATIBLE_DRIVER ? VK_SUCCESS : result;
+   return finish_dx_enumeration(&enumeration, result);
 }
+#endif
 #else
 static VkResult
 enumerate_dx_physical_devices_locked(struct vk_instance *instance)
@@ -549,14 +659,53 @@ enumerate_physical_devices_locked(struct vk_instance *instance)
 
    if (instance->physical_devices.try_create_for_dx) {
       result = enumerate_dx_physical_devices_locked(instance);
-      if (result != VK_SUCCESS) {
-         destroy_physical_devices(instance);
+      if (result != VK_SUCCESS)
          return result;
-      }
    }
 
    return result;
 }
+
+#ifdef _WIN32
+static VkResult
+enumerate_adapter_devices_locked(struct vk_instance *instance, LUID adapter_luid)
+{
+   const uint8_t *luid = (const uint8_t *)&adapter_luid;
+   if (instance->physical_devices.enumerated || is_adapter_enumerated(instance, luid))
+      return VK_SUCCESS;
+
+   VkResult (*enumerate_for_adapter)(struct vk_instance *, const uint8_t *) =
+      instance->physical_devices.enumerate_for_adapter;
+#ifdef HAVE_VULKAN_DX
+   if (!enumerate_for_adapter && !instance->physical_devices.enumerate &&
+       instance->physical_devices.try_create_for_dx)
+      enumerate_for_adapter = vk_instance_enumerate_dx_adapter;
+#endif
+
+   if (enumerate_for_adapter) {
+      struct vk_enumerated_adapter *adapter =
+         create_enumerated_adapter(instance, luid);
+      if (!adapter)
+         return vk_error(instance, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+      VkResult result = enumerate_for_adapter(instance, luid);
+      if (result != VK_SUCCESS) {
+         vk_free(&instance->alloc, adapter);
+         return result;
+      }
+
+      list_addtail(&adapter->link, &instance->physical_devices.enumerated_adapters);
+      return VK_SUCCESS;
+   }
+
+   VkResult result = enumerate_physical_devices_locked(instance);
+   if (result != VK_SUCCESS)
+      return result;
+
+   instance->physical_devices.enumerated = true;
+   return VK_SUCCESS;
+}
+#endif
 
 static VkResult
 enumerate_physical_devices(struct vk_instance *instance)
@@ -610,10 +759,14 @@ vk_icdEnumerateAdapterPhysicalDevices(VkInstance _instance, LUID adapterLUID,
    VK_FROM_HANDLE(vk_instance, instance, _instance);
    VK_OUTARRAY_MAKE_TYPED(VkPhysicalDevice, out, pPhysicalDevices, pPhysicalDeviceCount);
 
-   VkResult result = enumerate_physical_devices(instance);
-   if (result != VK_SUCCESS)
+   mtx_lock(&instance->physical_devices.mutex);
+   VkResult result = enumerate_adapter_devices_locked(instance, adapterLUID);
+   if (result != VK_SUCCESS) {
+      mtx_unlock(&instance->physical_devices.mutex);
       return result;
+   }
 
+   /* Mutex guarded: other devices can be added to physical_devices.list for another adapter */
    list_for_each_entry(struct vk_physical_device, pdevice,
                        &instance->physical_devices.list, link) {
       if (pdevice->properties.deviceLUIDValid &&
@@ -623,6 +776,8 @@ vk_icdEnumerateAdapterPhysicalDevices(VkInstance _instance, LUID adapterLUID,
          }
       }
    }
+
+   mtx_unlock(&instance->physical_devices.mutex);
 
    return vk_outarray_status(&out);
 }

@@ -34,6 +34,9 @@ struct util_dl_library;
 /* The caller must close dxcore after releasing any returned adapters. */
 VkResult vk_dxcore_adapter_foreach(vk_dx_adapter_cb func, void *user_data,
                                    struct util_dl_library **dxcore);
+VkResult vk_dxcore_find_adapter(const uint8_t adapter_luid[VK_LUID_SIZE],
+                                vk_dx_adapter_cb func, void *user_data,
+                                struct util_dl_library **dxcore);
 
 #ifdef __cplusplus
 }
