@@ -160,8 +160,11 @@ lp_fence_signal(struct lp_fence *fence)
          debug_printf("%s count=%u rank=%u\n", __func__,
                fence->count, fence->rank);
 
-      /* Wakeup all threads waiting on the mutex:
-      */
+      /* Wake up all threads waiting on the condition variable. Do this before
+       * unlocking the mutex: rasterizer threads hold no reference to the
+       * fence, so once the mutex is unlocked, another thread can see the fence
+       * signalled and free it.
+       */
       cnd_broadcast(&fence->signalled);
 
       mtx_unlock(&fence->mutex);
@@ -176,8 +179,18 @@ lp_fence_signal(struct lp_fence *fence)
 bool
 lp_fence_signalled(struct lp_fence *f)
 {
-   if (f->type == LP_FENCE_TYPE_SW)
-      return f->count == f->rank;
+   if (f->type == LP_FENCE_TYPE_SW) {
+      /* The last rasterizer thread increments count with the mutex held, and
+       * still uses the mutex and the condition variable until it unlocks the
+       * mutex. Reading count with the mutex held orders this check after that
+       * unlock, so that a caller which releases the fence once it is signalled
+       * does not free it while that thread is still in lp_fence_signal().
+       */
+      mtx_lock(&f->mutex);
+      const bool signalled = f->count == f->rank;
+      mtx_unlock(&f->mutex);
+      return signalled;
+   }
 #ifdef HAVE_LIBDRM
    else {
       return sync_wait(f->sync_fd, 0) == 0;
