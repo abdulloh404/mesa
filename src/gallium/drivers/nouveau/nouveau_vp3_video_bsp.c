@@ -220,6 +220,18 @@ nouveau_vp3_bsp_begin(struct nouveau_vp3_decoder *dec)
    memset(dec->bsp_ptr, 0, 0x200);
 #endif
    dec->bsp_ptr += 0x200;
+
+   /* BSP expects a start code in front of each VC-1 picture. Advanced
+    * profile bitstreams come with one, Simple and Main ones don't.
+    */
+   if (u_reduce_video_profile(dec->base.profile) == PIPE_VIDEO_FORMAT_VC1 &&
+       dec->base.profile != PIPE_VIDEO_PROFILE_VC1_ADVANCED) {
+      static const uint8_t start_code[] = { 0x00, 0x00, 0x01, 0x0d };
+
+      memcpy(dec->bsp_ptr, start_code, sizeof(start_code));
+      dec->bsp_ptr += sizeof(start_code);
+      str_bsp->w0[0] += sizeof(start_code);
+   }
 }
 
 void
