@@ -369,8 +369,8 @@ kk_CmdBeginRendering(VkCommandBuffer commandBuffer,
        * Metal does not.
        * The render pass can also overlap with other work if that's outside
        * the render area so we need a barrier for all stages unfortunately. */
-      cmd->barrier.pending.after |= MTL_STAGE_ALL;
-      cmd->barrier.pending.before |= MTL_STAGE_FRAGMENT;
+      kk_cmd_add_pending_barrier(cmd, MTL_STAGE_ALL, MTL_STAGE_FRAGMENT,
+                                 MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
    }
 
    /* renderTargetWidth/Height doesn't seem to guarantee
@@ -661,8 +661,8 @@ kk_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
 
    if (need_meta_resolve ||
        (render->flags & VK_RENDERING_CUSTOM_RESOLVE_BIT_EXT)) {
-      cmd->barrier.pending.after |= MTL_STAGE_FRAGMENT;
-      cmd->barrier.pending.before |= MTL_STAGE_FRAGMENT;
+      kk_cmd_add_pending_barrier(cmd, MTL_STAGE_FRAGMENT, MTL_STAGE_FRAGMENT,
+                                 MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
    }
 
    bool rendering_to_whole_framebuffer = render->rendering_to_whole_framebuffer;
@@ -676,15 +676,15 @@ kk_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
       /* The render pass could overlap with other work as long as the render
        * area doesn't overlap with read/writes from that work.
        * We need a barrier in Metal. */
-      cmd->barrier.pending.after |= MTL_STAGE_FRAGMENT;
-      cmd->barrier.pending.before |= MTL_STAGE_ALL;
+      kk_cmd_add_pending_barrier(cmd, MTL_STAGE_FRAGMENT, MTL_STAGE_ALL,
+                                 MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
    }
 
    struct kk_instance *instance = kk_physical_device_instance(
       (struct kk_physical_device *)dev->vk.physical);
    if (instance->drirc.misc.sync_render_passes) {
-      cmd->barrier.pending.after |= MTL_STAGE_FRAGMENT;
-      cmd->barrier.pending.before |= MTL_STAGE_FRAGMENT;
+      kk_cmd_add_pending_barrier(cmd, MTL_STAGE_FRAGMENT, MTL_STAGE_FRAGMENT,
+                                 MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
    }
 }
 

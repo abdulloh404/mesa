@@ -113,7 +113,8 @@ kk_CmdSetEvent2(VkCommandBuffer commandBuffer, VkEvent _event,
 
    after_stages |=
       kk_cmd_add_chained_barrier_stages(cmd, after_stages, before_stages);
-   kk_cmd_barrier(cmd, after_stages, before_stages);
+   kk_cmd_barrier(cmd, after_stages, before_stages,
+                  MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
 
    libkk_write_u32(cmd, kk_grid_1d(1), true, event->addr, VK_EVENT_SET);
 }
@@ -129,7 +130,8 @@ kk_CmdResetEvent2(VkCommandBuffer commandBuffer, VkEvent _event,
    enum mtl_stages stages = vk_pipeline_stages_to_mtl_stages(
       stageMask, true, dev->vk.enabled_features.conditionalRendering);
    stages |= kk_cmd_add_chained_barrier_stages(cmd, stages, MTL_STAGE_DISPATCH);
-   kk_cmd_barrier(cmd, stages, MTL_STAGE_DISPATCH);
+   kk_cmd_barrier(cmd, stages, MTL_STAGE_DISPATCH,
+                  MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
 
    libkk_write_u32(cmd, kk_grid_1d(1), true, event->addr, VK_EVENT_RESET);
 }
@@ -156,5 +158,6 @@ kk_CmdWaitEvents2(VkCommandBuffer commandBuffer, uint32_t eventCount,
    }
 
    if (before_stages != 0u)
-      kk_cmd_barrier(cmd, MTL_STAGE_DISPATCH, before_stages);
+      kk_cmd_barrier(cmd, MTL_STAGE_DISPATCH, before_stages,
+                     MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
 }

@@ -284,6 +284,7 @@ struct kk_cmd_buffer {
       struct {
          enum mtl_stages before;
          enum mtl_stages after;
+         enum mtl_visibility_options visibility;
       } pending;
       enum mtl_stages needs_consumer_barrier[10];
       enum mtl_stages chained_stages[10];
@@ -336,7 +337,12 @@ void kk_cmd_bind_root_to_argument_table(struct kk_cmd_buffer *cmd,
  * dependency chains.
  */
 void kk_cmd_barrier(struct kk_cmd_buffer *cmd, enum mtl_stages after_stages,
-                    enum mtl_stages before_stages);
+                    enum mtl_stages before_stages,
+                    enum mtl_visibility_options visibility);
+void kk_cmd_add_pending_barrier(struct kk_cmd_buffer *cmd,
+                                enum mtl_stages after_stages,
+                                enum mtl_stages before_stages,
+                                enum mtl_visibility_options visibility);
 
 /**
  * Turns a single MTLStage into an index.
