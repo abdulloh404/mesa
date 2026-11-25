@@ -2232,6 +2232,13 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
       tu_cs_emit_write_reg(cs, magic_reg.reg, value);
    }
 
+   if (CHIP >= A7XX) {
+      tu_cs_emit_regs(cs, VSC_PIPE_DATA_TESS_BASE(CHIP, .qword = 0),
+                      VSC_PIPE_DATA_TESS_STRIDE(CHIP),
+                      VSC_PIPE_DATA_TESS_LENGTH(CHIP));
+      tu_cs_emit_regs(cs, VSC_TESS_SIZE_BASE(CHIP, .qword = 0));
+   }
+
    if (dev->physical_device->info->props.has_attachment_shading_rate) {
       tu_cs_emit_regs(cs, GRAS_LRZ_QUALITY_LOOKUP_TABLE_REG(CHIP, 0,
                            fd_gras_shading_rate_lut(0)));

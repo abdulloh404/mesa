@@ -851,7 +851,7 @@ fd6_emit_static_non_context_regs(struct fd_context *ctx, fd_cs &cs)
 {
    struct fd_screen *screen = ctx->screen;
 
-   fd_ncrb<CHIP> ncrb(cs, 28 + ARRAY_SIZE(screen->info->magic_raw));
+   fd_ncrb<CHIP> ncrb(cs, 34 + ARRAY_SIZE(screen->info->magic_raw));
 
    if (CHIP == A7XX) {
       /* On A7XX, RB_CCU_CNTL was broken into two registers, RB_CCU_CNTL which has
@@ -894,6 +894,13 @@ fd6_emit_static_non_context_regs(struct fd_context *ctx, fd_cs &cs)
       }
 
       ncrb.add({ .reg = magic_reg.reg, .value = value });
+   }
+
+   if (CHIP >= A7XX) {
+      ncrb.add(VSC_PIPE_DATA_TESS_BASE(CHIP, .qword = 0));
+      ncrb.add(VSC_PIPE_DATA_TESS_STRIDE(CHIP));
+      ncrb.add(VSC_PIPE_DATA_TESS_LENGTH(CHIP));
+      ncrb.add(VSC_TESS_SIZE_BASE(CHIP, .qword = 0));
    }
 
    /* gen8 moves magic reg setup to KMD and blocks access from UMD:
