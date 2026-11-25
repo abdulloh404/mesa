@@ -183,7 +183,11 @@ deqp-runner \
 # For external projects running the Mesa CI as a downstream pipeline.
 # For details, see https://gitlab.freedesktop.org/mesa/deqp-runner/-/work_items/82
 if [ "$ALLOW_IMPROVEMENTS_OVER_EXPECTATIONS" = "true" ] && [ $DEQP_EXITCODE -eq 2 ]; then
-  DEQP_EXITCODE=0
+  # Reusing the standard test exit code meaning "warning, this test was
+  # skipped" to mean "this job ran and had some unexpected results that we
+  # skipped when deciding whether to fail the job", which currently means
+  # "the only changes are improvements".
+  DEQP_EXITCODE=77
 fi
 
 section_switch test_post_process "deqp: post-processing test results"
