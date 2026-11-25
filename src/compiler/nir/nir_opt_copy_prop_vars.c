@@ -80,6 +80,7 @@ struct vars_written {
 
 struct value {
    bool is_ssa;
+   enum gl_access_qualifier src_access; /* For deref-valued copies. */
    union {
       struct {
          nir_def *def[NIR_MAX_VEC_COMPONENTS];
@@ -743,6 +744,7 @@ value_set_from_value(struct value *value, const struct value *from,
       /* Non-ssa stores always write everything */
       value->is_ssa = false;
       value->deref = from->deref;
+      value->src_access = from->src_access;
    }
 }
 
@@ -771,12 +773,7 @@ load_element_from_ssa_entry_value(struct copy_prop_var_state *state,
 
    *value = (struct value){
       .is_ssa = true,
-      {
-         .ssa = {
-            .def = { def },
-            .component = { 0 },
-         },
-      }
+      .ssa = { .def = { def }, .component = { 0 } },
    };
 
    return true;
@@ -862,7 +859,8 @@ load_from_ssa_entry_value(struct copy_prop_var_state *state,
           * list.  Just re-use a channel from the load.
           */
          if (load_def == NULL)
-            load_def = nir_load_deref(b, entry->dst.instr);
+            load_def = nir_load_deref_with_access(b, entry->dst.instr,
+                                                  nir_intrinsic_src_access(intrin));
 
          if (nir_def_instr(load_def) == &intrin->instr)
             keep_intrin = true;
@@ -1221,6 +1219,7 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
             } else {
                /* We're turning it into a load of a different variable */
                intrin->src[0] = nir_src_for_ssa(&value.deref.instr->def);
+               nir_intrinsic_set_access(intrin, value.src_access);
 
                /* Put it back in again. */
                nir_builder_instr_insert(b, instr);
@@ -1387,7 +1386,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          if (try_load_from_entry(state, src_entry, b, intrin, &src, &value)) {
             /* If load works, intrin (the copy_deref) is removed. */
             if (value.is_ssa) {
-               nir_store_deref(b, dst.instr, value.ssa.def[0], full_mask);
+               nir_store_deref_with_access(b, dst.instr, value.ssa.def[0], full_mask,
+                                           nir_intrinsic_dst_access(intrin));
             } else {
                /* If this would be a no-op self-copy, don't bother. */
                comp = nir_compare_derefs_and_paths(state->mem_ctx, &value.deref, &dst);
@@ -1396,6 +1396,7 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
 
                /* Just turn it into a copy of a different deref */
                intrin->src[1] = nir_src_for_ssa(&value.deref.instr->def);
+               nir_intrinsic_set_src_access(intrin, value.src_access);
 
                /* Put it back in again. */
                nir_builder_instr_insert(b, instr);
@@ -1405,7 +1406,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          } else {
             value = (struct value){
                .is_ssa = false,
-               { .deref = src },
+               .deref = src,
+               .src_access = nir_intrinsic_src_access(intrin),
             };
             state->has_non_ssa_src_entries = true;
          }

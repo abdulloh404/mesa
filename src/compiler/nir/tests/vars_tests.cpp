@@ -1455,6 +1455,56 @@ TEST_F(nir_copy_prop_vars_test, aliasing_ssbo_bindings)
    ASSERT_EQ(count_intrinsics(nir_intrinsic_store_deref), 3);
 }
 
+TEST_F(nir_copy_prop_vars_test, forwarded_copy_keeps_source_access)
+{
+   glsl_struct_field field = {};
+   field.type = glsl_int_type();
+   field.name = "x";
+   const glsl_type *block = glsl_interface_type(&field, 1, GLSL_INTERFACE_PACKING_STD430, false, "block");
+   nir_variable *buffers = create_var(nir_var_mem_ssbo, glsl_array_type(block, 2, 0), "buffers");
+   nir_def *index = nir_iand_imm(b, nir_load_local_invocation_index(b), 1);
+   nir_deref_instr *buffer = nir_build_deref_array(b, nir_build_deref_var(b, buffers), index);
+   nir_deref_instr *src = nir_build_deref_struct(b, buffer, 0);
+   nir_deref_instr *tmp = nir_build_deref_var(b, create_int(nir_var_function_temp, "tmp"));
+   nir_deref_instr *dst = nir_build_deref_var(b, create_int(nir_var_function_temp, "dst"));
+   const auto access = (gl_access_qualifier)(ACCESS_NON_UNIFORM | ACCESS_COHERENT);
+
+   nir_copy_deref_with_access(b, tmp, src, ACCESS_NON_TEMPORAL, access);
+   nir_copy_deref_with_access(b, dst, tmp, ACCESS_NON_TEMPORAL, ACCESS_CAN_REORDER);
+   nir_use(b, nir_load_deref_with_access(b, dst, ACCESS_CAN_REORDER));
+
+   nir_validate_shader(b->shader, NULL);
+   EXPECT_TRUE(nir_opt_copy_prop_vars(b->shader));
+   nir_validate_shader(b->shader, NULL);
+   nir_intrinsic_instr *copy = get_intrinsic(nir_intrinsic_copy_deref, 1);
+   ASSERT_NE(copy, nullptr);
+   EXPECT_EQ(nir_src_as_deref(copy->src[1]), src);
+   EXPECT_EQ(nir_intrinsic_src_access(copy), access);
+   EXPECT_EQ(nir_intrinsic_dst_access(copy), ACCESS_NON_TEMPORAL);
+   nir_intrinsic_instr *load = get_intrinsic(nir_intrinsic_load_deref, 0);
+   ASSERT_NE(load, nullptr);
+   EXPECT_EQ(nir_src_as_deref(load->src[0]), src);
+   EXPECT_EQ(nir_intrinsic_access(load), access);
+}
+
+TEST_F(nir_copy_prop_vars_test, copy_from_partial_ssa_keeps_access)
+{
+   nir_deref_instr *src = nir_build_deref_var(b, create_ivec2(nir_var_mem_global, "src"));
+   nir_deref_instr *dst = nir_build_deref_var(b, create_ivec2(nir_var_mem_global, "dst"));
+   nir_store_deref(b, src, nir_imm_ivec2(b, 1, 2), 1);
+   nir_copy_deref_with_access(b, dst, src, ACCESS_NON_TEMPORAL, ACCESS_COHERENT);
+
+   nir_validate_shader(b->shader, NULL);
+   EXPECT_TRUE(nir_opt_copy_prop_vars(b->shader));
+   nir_validate_shader(b->shader, NULL);
+   nir_intrinsic_instr *load = get_intrinsic(nir_intrinsic_load_deref, 0);
+   nir_intrinsic_instr *store = get_intrinsic(nir_intrinsic_store_deref, 1);
+   ASSERT_NE(load, nullptr);
+   ASSERT_NE(store, nullptr);
+   EXPECT_EQ(nir_intrinsic_access(load), ACCESS_COHERENT);
+   EXPECT_EQ(nir_intrinsic_access(store), ACCESS_NON_TEMPORAL);
+}
+
 TEST_F(nir_copy_prop_vars_test, ssbo_array_binding_indirect)
 {
    glsl_struct_field field = glsl_struct_field();
