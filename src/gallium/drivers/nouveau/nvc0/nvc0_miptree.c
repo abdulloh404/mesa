@@ -309,7 +309,7 @@ nvc0_miptree_init_layout_tiled(struct nv50_miptree *mt, uint64_t modifier)
    }
 }
 
-static uint64_t
+uint64_t
 nvc0_miptree_get_modifier(struct pipe_screen *pscreen, struct nv50_miptree *mt)
 {
    const union nouveau_bo_config *config = &mt->base.bo->config;

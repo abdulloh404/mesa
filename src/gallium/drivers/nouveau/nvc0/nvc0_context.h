@@ -460,6 +460,12 @@ struct pipe_video_buffer *
 nvc0_video_buffer_create(struct pipe_context *pipe,
                          const struct pipe_video_buffer *templat);
 
+struct pipe_video_buffer *
+nvc0_video_buffer_create_with_modifiers(struct pipe_context *pipe,
+                                        const struct pipe_video_buffer *templat,
+                                        const uint64_t *modifiers,
+                                        unsigned int modifiers_count);
+
 /* nvc0_push.c */
 void nvc0_push_vbo(struct nvc0_context *, const struct pipe_draw_info *,
                    const struct pipe_draw_indirect_info *indirect,
