@@ -1906,10 +1906,10 @@ tu6_emit_sysmem_resolve(struct tu_cmd_buffer *cmd,
    const struct tu_framebuffer *fb = cmd->state.framebuffer;
    const struct tu_image_view *dst = cmd->state.attachments[a];
    const struct tu_image_view *src = cmd->state.attachments[gmem_a];
+   const bool apply_transfer_function = cmd->state.pass->attachments[a].resolve_apply_transfer_function;
 
-   tu_resolve_sysmem<CHIP>(cmd, cs, src, dst, layer_mask, fb->layers,
-                           cmd->state.per_layer_render_area,
-                           cmd->state.render_areas);
+   tu_resolve_sysmem<CHIP>(cmd, cs, src, dst, layer_mask, fb->layers, cmd->state.per_layer_render_area,
+                           cmd->state.render_areas, apply_transfer_function);
 }
 
 template <chip CHIP>
@@ -1973,9 +1973,9 @@ tu6_emit_sysmem_unresolve(struct tu_cmd_buffer *cmd,
    const struct tu_image_view *src = cmd->state.attachments[a];
    const struct tu_image_view *dst = cmd->state.attachments[gmem_a];
 
-   tu_resolve_sysmem<CHIP>(cmd, cs, src, dst, layer_mask, fb->layers,
-                           cmd->state.per_layer_render_area,
-                           cmd->state.render_areas);
+   /* An unresolve is a plain store, so it keeps the image's own format. */
+   tu_resolve_sysmem<CHIP>(cmd, cs, src, dst, layer_mask, fb->layers, cmd->state.per_layer_render_area,
+                           cmd->state.render_areas, true);
 }
 
 template <chip CHIP>
@@ -6919,6 +6919,7 @@ tu_emit_subpass_begin_sysmem(struct tu_cmd_buffer *cmd)
       tu_cond_exec_end(cs); /* sysmem */
 }
 
+template <chip CHIP>
 static void
 tu7_emit_subpass_clear(struct tu_cmd_buffer *cmd, struct tu_resolve_group *resolve_group)
 {
@@ -6948,8 +6949,7 @@ tu7_emit_subpass_clear(struct tu_cmd_buffer *cmd, struct tu_resolve_group *resol
             tu6_emit_blit_scissor(cmd, cs, 0, false);
             emitted_scissor = true;
          }
-         tu7_generic_clear_attachment(cmd, cs, resolve_group,
-                                      cmd->state.per_layer_render_area, i);
+         tu7_generic_clear_attachment<CHIP>(cmd, cs, resolve_group, cmd->state.per_layer_render_area, i);
       }
    }
 
@@ -7102,7 +7102,7 @@ tu_emit_subpass_begin(struct tu_cmd_buffer *cmd)
    tu_emit_subpass_begin_gmem<CHIP>(cmd, &resolve_group);
    tu_emit_subpass_begin_sysmem<CHIP>(cmd);
    if (cmd->device->physical_device->info->props.has_generic_clear) {
-      tu7_emit_subpass_clear(cmd, &resolve_group);
+      tu7_emit_subpass_clear<CHIP>(cmd, &resolve_group);
    }
 
    tu_emit_resolve_group<CHIP>(cmd, &cmd->draw_cs, &resolve_group);
@@ -7241,7 +7241,7 @@ tu_CmdBeginRenderPass2(VkCommandBuffer commandBuffer,
       }
    }
 
-   tu_choose_gmem_layout(cmd);
+   tu_choose_gmem_layout<CHIP>(cmd);
 
    /* Note: because this is external, any flushes will happen before draw_cs
     * gets called. However deferred flushes could have to happen later as part
@@ -7458,7 +7458,7 @@ tu_CmdBeginRendering(VkCommandBuffer commandBuffer,
       return;
    }
 
-   tu_choose_gmem_layout(cmd);
+   tu_choose_gmem_layout<CHIP>(cmd);
 
    cmd->state.renderpass_cache.pending_flush_bits =
       cmd->state.cache.pending_flush_bits;
@@ -7624,6 +7624,8 @@ tu_CmdSetRenderingInputAttachmentIndicesKHR(
       cmd->dynamic_subpasses[1].input_count = input_count;
    }
 
+   cmd->state.dirty |= TU_CMD_DIRTY_DYNAMIC_FEEDBACK;
+
    tu_set_input_attachments<CHIP>(cmd, cmd->state.subpass);
 }
 TU_GENX(tu_CmdSetRenderingInputAttachmentIndicesKHR);
@@ -7741,6 +7743,8 @@ tu_CmdBeginCustomResolveEXT(VkCommandBuffer commandBuffer,
                              &cmd->state.vk_mv,
                              cmd->state.pass, new_subpass);
    tu_emit_subpass_begin<CHIP>(cmd);
+
+   cmd->state.dirty |= TU_CMD_DIRTY_DYNAMIC_FEEDBACK;
 }
 TU_GENX(tu_CmdBeginCustomResolveEXT);
 
@@ -8259,7 +8263,7 @@ tu_fs_reads_dynamic_ds_input_attachment(struct tu_cmd_buffer *cmd,
    if (depth_att == MESA_VK_ATTACHMENT_UNUSED)
       return false;
    unsigned depth_idx = (depth_att == MESA_VK_ATTACHMENT_NO_INDEX) ? 0 : depth_att + TU_DYN_INPUT_ATT_OFFSET;
-   return fs->fs.dynamic_input_attachments_used & (1u << depth_idx);
+   return tu_dynamic_input_attachment_feedback_aspects(cmd, fs, depth_idx) & VK_IMAGE_ASPECT_DEPTH_BIT;
 }
 
 template <chip CHIP>
@@ -8604,6 +8608,29 @@ tu_emit_fs_params(struct tu_cmd_buffer *cmd)
       tu6_emit_fs_params(cmd);
 }
 
+static bool
+tu_dynamic_input_needs_feedback_invalidate(struct tu_cmd_buffer *cmd, unsigned input_idx)
+{
+   const struct tu_subpass *subpass = cmd->state.subpass;
+
+   /* TODO: Track input attachment usage across the secondaries and only invalidate if needed. */
+   if (!subpass->input_attachments)
+      return true;
+
+   uint32_t a = subpass->input_attachments[input_idx].attachment;
+   const struct tu_render_pass_attachment *att = &cmd->state.pass->attachments[a];
+   const bool has_load = att->load || att->load_stencil || att->load_via_unresolve;
+
+   if (att->assume_input_attachment_feedback || att->clear_mask || has_load)
+      return true;
+
+   /* Custom resolve reads the main GMEM attachment written in an earlier subpass, with no intervening barrier. */
+   if (subpass->custom_resolve && att->gmem)
+      return true;
+
+   return false;
+}
+
 template<chip CHIP>
 static void
 tu_flush_dynamic_input_attachments(struct tu_cmd_buffer *cmd)
@@ -8616,14 +8643,27 @@ tu_flush_dynamic_input_attachments(struct tu_cmd_buffer *cmd)
    if (!fs->fs.dynamic_input_attachments_used)
       return;
 
+   if (cmd->state.blit_cache_cleaned)
+      return;
+
    /* Input attachments may read data from a load op, so we have to invalidate
     * UCHE and force pending blits to complete unless we know it's already
     * been invalidated. This is the same as tu_subpass::feedback_invalidate
     * but for dynamic renderpasses.
     */
-   if (!cmd->state.blit_cache_cleaned) {
-      tu_feedback_invalidate<CHIP>(cmd);
+   bool need_invalidate = cmd->state.renderpass_cache.pending_flush_bits & TU_CMD_FLAG_BLIT_CACHE_CLEAN;
+
+   if (!need_invalidate) {
+      u_foreach_bit (idx, fs->fs.dynamic_input_attachments_used) {
+         if (tu_dynamic_input_needs_feedback_invalidate(cmd, idx)) {
+            need_invalidate = true;
+            break;
+         }
+      }
    }
+
+   if (need_invalidate)
+      tu_feedback_invalidate<CHIP>(cmd);
 }
 
 template <chip CHIP>
@@ -8680,7 +8720,7 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
    if (cmd->vk.dynamic_graphics_state.ds.stencil.test_enable)
       rp->drawcall_bandwidth_per_sample_sum += stencil_bandwidth * 2;
 
-   if (cmd->state.dirty & TU_CMD_DIRTY_FS)
+   if (cmd->state.dirty & (TU_CMD_DIRTY_FS | TU_CMD_DIRTY_DYNAMIC_FEEDBACK))
       tu_flush_dynamic_input_attachments<CHIP>(cmd);
 
    tu_emit_cache_flush_renderpass<CHIP>(cmd);
@@ -8768,7 +8808,7 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
    }
 
    bool dirty_lrz =
-      (dirty & (TU_CMD_DIRTY_LRZ | TU_CMD_DIRTY_DISABLE_FS)) ||
+      (dirty & (TU_CMD_DIRTY_LRZ | TU_CMD_DIRTY_DISABLE_FS | TU_CMD_DIRTY_DYNAMIC_FEEDBACK)) ||
       BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty,
                   MESA_VK_DYNAMIC_DS_DEPTH_TEST_ENABLE) ||
       BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty,

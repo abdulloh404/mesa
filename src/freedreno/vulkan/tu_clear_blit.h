@@ -44,7 +44,8 @@ tu_resolve_sysmem(struct tu_cmd_buffer *cmd,
                   uint32_t layer_mask,
                   uint32_t layers,
                   bool per_layer_rect,
-                  const VkRect2D *rect);
+                  const VkRect2D *rect,
+                  bool apply_transfer_function);
 
 struct tu_resolve_group {
    uint32_t color_buffer_id;
@@ -71,6 +72,7 @@ tu_clear_gmem_attachment(struct tu_cmd_buffer *cmd,
                          bool per_layer_render_area,
                          uint32_t a);
 
+template <chip CHIP>
 void
 tu7_generic_clear_attachment(struct tu_cmd_buffer *cmd,
                              struct tu_cs *cs,
@@ -102,6 +104,7 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
                          bool per_layer_render_area,
                          bool cond_exec_allowed);
 
+template <chip CHIP>
 void
 tu_choose_gmem_layout(struct tu_cmd_buffer *cmd);
 
