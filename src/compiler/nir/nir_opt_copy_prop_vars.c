@@ -154,6 +154,16 @@ create_vars_written(struct copy_prop_var_state *state)
    return written;
 }
 
+/* A sized write may extend beyond the element named by its destination. */
+static nir_variable_mode
+sized_write_modes(nir_intrinsic_instr *intrin)
+{
+   nir_variable_mode modes = nir_src_as_deref(intrin->src[0])->modes;
+   if (modes & (nir_var_mem_ssbo | nir_var_mem_global))
+      modes |= nir_var_mem_ssbo | nir_var_mem_global;
+   return modes;
+}
+
 static void
 gather_vars_written(struct copy_prop_var_state *state,
                     struct vars_written *written,
@@ -198,7 +208,7 @@ gather_vars_written(struct copy_prop_var_state *state,
 
          case nir_intrinsic_emit_vertex:
          case nir_intrinsic_emit_vertex_with_counter:
-            written->modes = nir_var_shader_out;
+            written->modes |= nir_var_shader_out;
             break;
 
          case nir_intrinsic_trace_ray:
@@ -236,17 +246,14 @@ gather_vars_written(struct copy_prop_var_state *state,
             break;
 
          case nir_intrinsic_cmat_store:
-            /* Be conservative: src[0] only refers to the base element, but
-             * cmat_store may write beyond it.
-             */
-            written->modes |= nir_src_as_deref(intrin->src[0])->modes;
+         case nir_intrinsic_memcpy_deref:
+            written->modes |= sized_write_modes(intrin);
             break;
 
          case nir_intrinsic_deref_atomic:
          case nir_intrinsic_deref_atomic_swap:
          case nir_intrinsic_store_deref:
-         case nir_intrinsic_copy_deref:
-         case nir_intrinsic_memcpy_deref: {
+         case nir_intrinsic_copy_deref: {
             /* Destination in all of store_deref, copy_deref and the atomics is src[0]. */
             nir_deref_instr *dst = nir_src_as_deref(intrin->src[0]);
 
@@ -1012,26 +1019,8 @@ invalidate_copies_for_cf_node(struct copy_prop_var_state *state,
    assert(ht_entry);
 
    struct vars_written *written = ht_entry->data;
-   if (written->modes) {
-      hash_table_foreach(&copies->ht, ht_entry) {
-         struct copies_dynarray *copies_array =
-            get_copies_array_from_ht_entry(state, copies, ht_entry);
-
-         util_dynarray_foreach_reverse(&copies_array->arr, struct copy_entry, entry) {
-            if (nir_deref_mode_may_be(entry->dst.instr, written->modes))
-               copy_entry_remove(&copies_array->arr, entry, NULL);
-         }
-
-         if (copies_array->arr.size == 0) {
-            _mesa_hash_table_remove(&copies->ht, ht_entry);
-         }
-      }
-
-      util_dynarray_foreach_reverse(&copies->arr, struct copy_entry, entry) {
-         if (nir_deref_mode_may_be(entry->dst.instr, written->modes))
-            copy_entry_remove(&copies->arr, entry, NULL);
-      }
-   }
+   if (written->modes)
+      apply_barrier_for_modes(state, copies, written->modes);
 
    hash_table_foreach(&written->derefs, entry) {
       nir_deref_instr *deref_written = (nir_deref_instr *)entry->key;
@@ -1144,11 +1133,11 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          break;
 
       case nir_intrinsic_cmat_store:
+      case nir_intrinsic_memcpy_deref:
          if (debug)
             dump_instr(instr);
 
-         apply_barrier_for_modes(state, copies,
-                                 nir_src_as_deref(intrin->src[0])->modes);
+         apply_barrier_for_modes(state, copies, sized_write_modes(intrin));
          break;
 
       case nir_intrinsic_emit_vertex:
@@ -1450,7 +1439,6 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          break;
       }
 
-      case nir_intrinsic_memcpy_deref:
       case nir_intrinsic_deref_atomic:
       case nir_intrinsic_deref_atomic_swap:
          if (debug)
