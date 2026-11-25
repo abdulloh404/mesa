@@ -3755,8 +3755,8 @@ nvk_flush_ms_state(struct nvk_cmd_buffer *cmd)
       }
 
       struct nak_sample_location push_sl[NVK_MAX_SAMPLES];
-      for (uint32_t i = 0; i < sl->per_pixel; i++)
-         push_sl[i] = vk_to_nak_sample_location(sl->locations[i]);
+      for (uint32_t i = 0; i < NVK_MAX_SAMPLES; i++)
+         push_sl[i] = vk_to_nak_sample_location(sl->locations[i % sl->per_pixel]);
 
       nvk_descriptor_state_set_root_array(cmd, &cmd->state.gfx.descriptors,
                                           draw.sample_locations,
