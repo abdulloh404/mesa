@@ -487,12 +487,22 @@ lookup_entry_for_deref(struct copy_prop_var_state *state,
       nir_deref_compare_result result =
          nir_compare_derefs_and_paths(state->mem_ctx, &iter->dst, deref);
       if (result & allowed_comparisons) {
-         entry = iter;
          if (result & nir_derefs_equal_bit) {
             if (equal != NULL)
                *equal = true;
-            break;
+            return iter;
          }
+
+         /* Forwarding a component would index the vector at the copy source. */
+         if (!iter->src.is_ssa && is_array_deref_of_vector(deref)) {
+            nir_variable_mode modes = nir_var_vec_indexable_modes & ~nir_var_system_value;
+            if (state->impl->function->shader->info.stage != MESA_SHADER_MESH)
+               modes &= ~nir_var_shader_out;
+            if (!nir_deref_mode_must_be(iter->src.deref.instr, modes))
+               continue;
+         }
+
+         entry = iter;
          /* Keep looking in case we have an equal match later in the array. */
       }
    }

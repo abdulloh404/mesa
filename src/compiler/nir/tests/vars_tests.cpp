@@ -179,7 +179,10 @@ nir_vars_test::get_deref(nir_deref_type deref_type,
 
 /* Allow grouping the tests while still sharing the helpers. */
 class nir_redundant_load_vars_test : public nir_vars_test {};
-class nir_copy_prop_vars_test : public nir_vars_test {};
+class nir_copy_prop_vars_test : public nir_vars_test {
+protected:
+   void check_copied_global_invocation_id(const glsl_type *type);
+};
 class nir_dead_write_vars_test : public nir_vars_test {};
 class nir_combine_stores_test : public nir_vars_test {};
 class nir_split_vars_test : public nir_vars_test {};
@@ -424,6 +427,59 @@ TEST_F(nir_copy_prop_vars_test, self_copy)
    nir_validate_shader(b->shader, NULL);
 
    ASSERT_EQ(count_intrinsics(nir_intrinsic_copy_deref), 0);
+}
+
+TEST_F(nir_copy_prop_vars_test, vector_component_of_copied_shader_input)
+{
+   b->shader->info.stage = MESA_SHADER_VERTEX;
+   nir_variable *input = create_ivec4(nir_var_shader_in, "input");
+   input->data.location = VERT_ATTRIB_GENERIC0;
+   nir_variable *tmp = create_ivec4(nir_var_function_temp, "tmp");
+   nir_variable *dst = create_int(nir_var_function_temp, "dst");
+   nir_deref_instr *vec = nir_build_deref_var(b, tmp);
+   nir_copy_deref(b, vec, nir_build_deref_var(b, input));
+
+   nir_deref_instr *indirect = nir_build_deref_array(b, vec, nir_iand_imm(b, nir_load_vertex_id(b), 3));
+   nir_copy_deref(b, nir_build_deref_var(b, dst), indirect);
+   nir_deref_instr *component = nir_build_deref_array_imm(b, vec, 2);
+   nir_load_deref(b, component);
+
+   nir_validate_shader(b->shader, NULL);
+   nir_opt_copy_prop_vars(b->shader);
+   nir_validate_shader(b->shader, NULL);
+   ASSERT_EQ(count_intrinsics(nir_intrinsic_copy_deref), 2);
+   ASSERT_EQ(count_intrinsics(nir_intrinsic_load_deref), 1);
+   EXPECT_EQ(nir_src_as_deref(get_intrinsic(nir_intrinsic_copy_deref, 1)->src[1]), indirect);
+   EXPECT_EQ(nir_src_as_deref(get_intrinsic(nir_intrinsic_load_deref, 0)->src[0]), component);
+}
+
+void
+nir_copy_prop_vars_test::check_copied_global_invocation_id(const glsl_type *type)
+{
+   nir_variable *id = create_var(nir_var_system_value, type, "id");
+   id->data.location = SYSTEM_VALUE_GLOBAL_INVOCATION_ID;
+   nir_variable *tmp = create_var(nir_var_function_temp, type, "tmp");
+   nir_copy_var(b, tmp, id);
+   nir_use(b, nir_load_array_var_imm(b, tmp, 1));
+
+   nir_validate_shader(b->shader, NULL);
+   nir_opt_copy_prop_vars(b->shader);
+   nir_lower_var_copies(b->shader);
+   nir_lower_system_values(b->shader);
+   nir_validate_shader(b->shader, NULL);
+   EXPECT_EQ(count_intrinsics(nir_intrinsic_load_global_invocation_id), 1);
+}
+
+TEST_F(nir_copy_prop_vars_test, vector_component_of_copied_compute_system_value)
+{
+   check_copied_global_invocation_id(glsl_uvec_type(3));
+}
+
+TEST_F(nir_copy_prop_vars_test, vector_component_of_copied_kernel_system_value)
+{
+   b->shader->info.stage = MESA_SHADER_KERNEL;
+   b->shader->info.cs.ptr_size = 64;
+   check_copied_global_invocation_id(glsl_u64vec_type(3));
 }
 
 TEST_F(nir_copy_prop_vars_test, copy_deref_trivial_cast_of_vector_component)
