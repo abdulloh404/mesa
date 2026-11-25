@@ -452,18 +452,26 @@ emit_bases(struct thames_emitter *emitter,
            const struct thames_subgraph *subgraph,
            const struct thames_operation *operation,
            const struct thames_tensor *input,
-           const struct thames_tensor *output)
+           const struct thames_tensor *output,
+           const struct conv_slice *slice)
 {
    const struct thames_conv *conv = &operation->conv;
    const int store_bias = -(int)((conv->input_banks - 1u) * THAMES_CONV_BANK_ROWS);
    const struct thames_address_range tile_data = thames_conv_get_tile_data(conv);
+   const unsigned bias_row_size = CONV_BIAS_ROW * (unsigned)sizeof(int32_t);
+   const unsigned first_channel = conv_calc_slice_first_channel(slice);
+   const unsigned bias_offset = conv->coefs.bias_offset + slice->first_group * bias_row_size;
+   const unsigned scale_offset = conv->coefs.scale_offset + first_channel;
+   struct thames_address_range store = output->address_range;
+
+   store.offset += first_channel * thames_tensor_get_plane_stride(output);
 
    THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_WEIGHT_BASE, &conv->panel.range);
-   EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, conv->coefs.bias_offset, CONV_REG_BIAS_BASE));
-   EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, conv->coefs.scale_offset, CONV_REG_SCALE_BASE));
+   EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, bias_offset, CONV_REG_BIAS_BASE));
+   EMIT(ADDD_I(D1, THAMES_REG_CONSTANTS_BASE, scale_offset, CONV_REG_SCALE_BASE));
    THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_READ_BASE, &input->address_range);
    THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_TILE_BASE, &tile_data);
-   THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_STORE_BASE, &output->address_range);
+   THAMES_EMIT_ADDRESS_RANGE_BASE(CONV_REG_STORE_BASE, &store);
 
    if (conv->input_banks > 1u)
       EMIT(ADDD_I(D1, CONV_REG_STORE_BASE, store_bias, CONV_REG_STORE_BASE));
@@ -489,6 +497,25 @@ thames_conv_emit_closes(struct thames_emitter *emitter)
    EMIT(HWACLOSE(S1));
 }
 
+static void
+emit_panel_fill(struct thames_emitter *emitter,
+                const struct thames_subgraph *subgraph,
+                const struct thames_operation *operation)
+{
+   const struct thames_conv *conv = &operation->conv;
+
+   thames_transfer_emit_trigger(emitter, subgraph, conv->panel.channel);
+
+   if (conv->panel_slices > 1u) {
+      thames_emit_tile_event_wait(emitter);
+   } else {
+      if (conv->tile.triggered)
+         thames_conv_emit_tile_pulse(emitter, subgraph, operation);
+      thames_transfer_emit_wait(emitter, subgraph, conv->panel.channel,
+                                conv->panel.queued_behind);
+   }
+}
+
 void
 thames_compile_conv(struct thames_subgraph *subgraph,
                     struct thames_operation *operation,
@@ -499,6 +526,7 @@ thames_compile_conv(struct thames_subgraph *subgraph,
    const struct thames_tensor *output;
    struct thames_emitter emitter = {0};
    struct conv_chunk chunks[CONV_CHUNK_KINDS] = {0};
+   const unsigned slice_groups = conv->channel_groups / conv->panel_slices;
 
    input = thames_find_tensor(subgraph, operation->input_idx[0]);
    output = thames_find_tensor(subgraph, operation->output_idx);
@@ -507,37 +535,42 @@ thames_compile_conv(struct thames_subgraph *subgraph,
    assert(thames_tensor_is_host_edge(subgraph, input) == conv->input_is_nhwc);
    assert(!thames_tensor_is_host_edge(subgraph, output));
 
-   thames_conv_build_configs(subgraph, operation, chunks, input, output);
-   operation->constants_slot = chunks[CONV_CHUNK_FULL].configs;
-   operation->constants_size = subgraph->constants_size - operation->constants_slot;
-
    emitter.buf = kernel;
    emitter.copy_cycle_offset = conv->copy_cycle_offset;
 
-   if (conv->panel.transferred) {
-      thames_transfer_add_panel(subgraph, conv, conv->panel_size);
-      thames_transfer_emit_trigger(&emitter, subgraph,
-                                   conv->panel.channel);
-      if (conv->tile.triggered)
-         thames_conv_emit_tile_pulse(&emitter, subgraph, operation);
-      thames_transfer_emit_wait(&emitter, subgraph, conv->panel.channel,
-                                conv->panel.queued_behind);
-   }
+   if (conv->panel.transferred)
+      thames_transfer_add_panel(subgraph, conv, conv->panel.range.size);
 
    if (conv->tile.transferred)
       transfer_tile(subgraph, operation, input);
 
-   emit_bases(&emitter, subgraph, operation, input, output);
+   for (unsigned first_group = 0; first_group < conv->channel_groups; first_group += slice_groups) {
+      const struct conv_slice slice = {
+         .first_group = first_group,
+         .groups = slice_groups,
+      };
 
-   switch (conv->walk) {
-   case CONV_WALK_POINTWISE:
-      thames_conv_emit_pointwise(&emitter, subgraph, operation, chunks);
-      break;
-   case CONV_WALK_WINDOWED:
-      thames_conv_emit_windowed(&emitter, subgraph, operation, chunks);
-      break;
-   case CONV_WALK_STRIDED:
-      thames_conv_emit_strided(&emitter, operation, chunks, input, output);
-      break;
+      thames_conv_build_configs(subgraph, operation, chunks, input, output, &slice);
+      if (first_group == 0)
+         operation->constants_slot = chunks[CONV_CHUNK_FULL].configs;
+
+      if (conv->panel.transferred)
+         emit_panel_fill(&emitter, subgraph, operation);
+
+      emit_bases(&emitter, subgraph, operation, input, output, &slice);
+
+      switch (conv->walk) {
+      case CONV_WALK_POINTWISE:
+         thames_conv_emit_pointwise(&emitter, subgraph, operation, chunks);
+         break;
+      case CONV_WALK_WINDOWED:
+         thames_conv_emit_windowed(&emitter, subgraph, operation, chunks);
+         break;
+      case CONV_WALK_STRIDED:
+         thames_conv_emit_strided(&emitter, operation, chunks, input, output);
+         break;
+      }
    }
+
+   operation->constants_size = subgraph->constants_size - operation->constants_slot;
 }

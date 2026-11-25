@@ -142,6 +142,7 @@ struct thames_conv {
    unsigned panel_pitch;
    unsigned panel_rows;
    unsigned panel_size;
+   unsigned panel_slices;
 
    unsigned chunk_pixels;
    unsigned chunk_rows;
@@ -161,6 +162,22 @@ thames_conv_get_tile_data(const struct thames_conv *conv)
    tile_data.size -= conv->tile_lead_in;
 
    return tile_data;
+}
+
+static inline unsigned
+thames_conv_calc_panel_slice_step(const struct thames_conv *conv,
+                                  unsigned slices)
+{
+   return conv->panel_rows / slices * conv->panel_pitch;
+}
+
+static inline unsigned
+thames_conv_calc_panel_slice_size(const struct thames_conv *conv,
+                                  unsigned slices)
+{
+   const unsigned step = thames_conv_calc_panel_slice_step(conv, slices);
+
+   return conv->panel_size - (slices - 1u) * step;
 }
 
 #define ADD_INPUTS 2u

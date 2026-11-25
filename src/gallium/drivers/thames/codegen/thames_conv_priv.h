@@ -113,6 +113,11 @@ struct conv_chunk {
    unsigned skipped_stores;
 };
 
+struct conv_slice {
+   unsigned first_group;
+   unsigned groups;
+};
+
 struct conv_configs {
    alignas(CONV_CONFIG_SIZE) __SE_TEMPLATE_v2 weights_template;
    __SE_TEMPLATE_v2 activations_template;
@@ -145,6 +150,19 @@ conv_calc_pixel_blocks(unsigned pixels)
 }
 
 static inline unsigned
+conv_calc_slice_first_channel(const struct conv_slice *slice)
+{
+   return slice->first_group * THAMES_CONV_BANK_ROWS;
+}
+
+static inline unsigned
+conv_count_channels_from_slice(const struct thames_operation *operation,
+                               const struct conv_slice *slice)
+{
+   return operation->ofm.channels - conv_calc_slice_first_channel(slice);
+}
+
+static inline unsigned
 conv_calc_chunk_stores(const struct thames_conv *conv, unsigned blocks)
 {
    return THAMES_CONV_BANK_ROWS * conv->input_banks * blocks;
@@ -163,7 +181,8 @@ void thames_conv_build_configs(struct thames_subgraph *subgraph,
                                const struct thames_operation *operation,
                                struct conv_chunk *chunks,
                                const struct thames_tensor *input,
-                               const struct thames_tensor *output);
+                               const struct thames_tensor *output,
+                               const struct conv_slice *slice);
 
 void thames_conv_emit_body(struct thames_emitter *emitter,
                            const struct conv_chunk *chunk);

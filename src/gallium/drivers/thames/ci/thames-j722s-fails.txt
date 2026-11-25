@@ -1,4 +1,3 @@
-teflon/wav2letter.0019,Fail
 teflon/wav2letter.whole,Fail
 teflon/movenet_lightning.whole,Fail
 teflon/movenet_thunder.whole,Fail

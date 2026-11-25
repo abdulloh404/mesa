@@ -406,6 +406,68 @@ place_slot_rounds(struct slot_interval *slots, bool *considered,
    }
 }
 
+static bool
+panel_can_be_sliced(const struct thames_operation *operation)
+{
+   const struct thames_conv *conv = &operation->conv;
+
+   if (operation->type != THAMES_OPERATION_TYPE_CONV || conv->depthwise)
+      return false;
+
+   if (conv->walk != CONV_WALK_POINTWISE || conv->tile.transferred)
+      return false;
+
+   return !thames_address_range_is_in_l2(&conv->panel.range);
+}
+
+static unsigned
+find_panel_slot(const struct slot_interval *slots, unsigned count,
+                const struct thames_conv *conv)
+{
+   for (unsigned i = 0; i < count; i++) {
+      if (slots[i].address_range == &conv->panel.range)
+         return i;
+   }
+
+   UNREACHABLE("a panel without a slot");
+}
+
+static void
+slice_spilled_panels(struct thames_subgraph *subgraph,
+                     struct slot_interval *slots, bool *considered,
+                     unsigned count, unsigned base, unsigned arena_size)
+{
+   if (!thames_transfer_can_carry(thames_subgraph_get_caps(subgraph)))
+      return;
+
+   util_dynarray_foreach (&subgraph->operations, struct thames_operation, operation) {
+      struct thames_conv *conv = &operation->conv;
+      unsigned groups;
+      unsigned slot;
+
+      if (!panel_can_be_sliced(operation))
+         continue;
+
+      groups = conv->channel_groups;
+      slot = find_panel_slot(slots, count, conv);
+
+      for (unsigned slices = 2; slices <= groups; slices++) {
+         if (groups % slices)
+            continue;
+
+         slots[slot].reserved = thames_conv_calc_panel_slice_size(conv, slices);
+         considered[slot] = false;
+         place_slot_rounds(slots, considered, count, base, arena_size);
+
+         if (thames_address_range_is_in_l2(&conv->panel.range)) {
+            conv->panel_slices = slices;
+            conv->panel.range.size = slots[slot].reserved;
+            break;
+         }
+      }
+   }
+}
+
 static void
 init_tensor_address_ranges(struct thames_subgraph *subgraph)
 {
@@ -451,6 +513,7 @@ place_resident_slots(struct thames_subgraph *subgraph)
 
    count = append_block_intervals(subgraph, slots, count, false);
    place_slot_rounds(slots, considered, count, base, arena_size);
+   slice_spilled_panels(subgraph, slots, considered, count, base, arena_size);
 
    count = append_tile_intervals(subgraph, slots, count);
    place_slot_rounds(slots, considered, count, base, arena_size);
@@ -501,6 +564,9 @@ can_walk_tile(const struct thames_subgraph *subgraph,
       return false;
 
    if (!conv->panel.triggered || !thames_conv_can_walk_tiles(conv))
+      return false;
+
+   if (conv->panel_slices > 1u)
       return false;
 
    if (thames_address_range_is_in_l2(&conv->tile.range))

@@ -34,10 +34,11 @@ build_chunk_body(struct conv_chunk *chunk, const struct thames_operation *operat
 
 static void
 build_weights_template(__SE_TEMPLATE_v2 *template, const struct thames_operation *operation,
-                       unsigned pixel_blocks)
+                       const struct conv_slice *slice, unsigned pixel_blocks)
 {
    const struct thames_conv *conv = &operation->conv;
-   const unsigned last_row = (operation->ofm.channels - 1u) * conv->panel_pitch;
+   const unsigned channels = conv_count_channels_from_slice(operation, slice);
+   const unsigned last_row = (channels - 1u) * conv->panel_pitch;
 
    template->ICNT0 = MIN2(conv->taps, THAMES_CONV_MMA_VECTOR);
    template->ICNT1 = THAMES_CONV_BANK_ROWS;
@@ -45,7 +46,7 @@ build_weights_template(__SE_TEMPLATE_v2 *template, const struct thames_operation
    template->ICNT2 = conv->input_banks;
    template->DIM2 = THAMES_CONV_MMA_VECTOR;
    template->ICNT3 = pixel_blocks;
-   template->ICNT4 = conv->channel_groups;
+   template->ICNT4 = slice->groups;
    template->DIM4 = THAMES_CONV_BANK_ROWS * conv->panel_pitch;
    template->ICNT5 = 1;
 
@@ -65,6 +66,7 @@ build_weights_template(__SE_TEMPLATE_v2 *template, const struct thames_operation
 
 static void
 build_pointwise_activations_template(__SE_TEMPLATE_v2 *template, const struct thames_operation *operation,
+                                     const struct conv_slice *slice,
                                      const struct thames_tensor *input, unsigned pixels,
                                      unsigned pixel_blocks)
 {
@@ -82,7 +84,7 @@ build_pointwise_activations_template(__SE_TEMPLATE_v2 *template, const struct th
    template->DIM3 = conv->tile_pitch;
    template->ICNT4 = pixel_blocks;
    template->DIM4 = THAMES_CONV_MMA_VECTOR;
-   template->ICNT5 = conv->channel_groups;
+   template->ICNT5 = slice->groups;
 
    template->DECDIM1 = __SE_DECDIM_DIM4;
    template->DECDIM1SD = __SE_DECDIMSD_DIM2;
@@ -114,6 +116,7 @@ build_pointwise_activations_template(__SE_TEMPLATE_v2 *template, const struct th
 static void
 build_windowed_activations_template(__SE_TEMPLATE_v2 *template,
                                     const struct thames_operation *operation,
+                                    const struct conv_slice *slice,
                                     const struct thames_tensor *input,
                                     unsigned pixels, unsigned pixel_blocks)
 {
@@ -135,7 +138,7 @@ build_windowed_activations_template(__SE_TEMPLATE_v2 *template,
    template->DIM3 = conv->tile_pitch;
    template->ICNT4 = pixel_blocks;
    template->DIM4 = THAMES_CONV_MMA_VECTOR;
-   template->ICNT5 = conv->channel_groups;
+   template->ICNT5 = slice->groups;
 
    template->DECDIM1 = __SE_DECDIM_DIM4;
    template->DECDIM1SD = __SE_DECDIMSD_DIM2;
@@ -168,11 +171,13 @@ build_windowed_activations_template(__SE_TEMPLATE_v2 *template,
 
 static void
 build_store_template(__SA_TEMPLATE_v1 *template, const struct thames_operation *operation,
+                     const struct conv_slice *slice,
                      const struct thames_tensor *output, unsigned pixels,
                      unsigned pixel_blocks)
 {
    const struct thames_conv *conv = &operation->conv;
    const unsigned plane_stride = thames_tensor_get_plane_stride(output);
+   const unsigned channels = conv_count_channels_from_slice(operation, slice);
 
    template->ICNT0 = THAMES_CONV_MMA_VECTOR;
    template->ICNT1 = THAMES_CONV_BANK_ROWS;
@@ -181,7 +186,7 @@ build_store_template(__SA_TEMPLATE_v1 *template, const struct thames_operation *
    template->DIM2 = THAMES_CONV_MMA_VECTOR;
    template->ICNT3 = pixel_blocks;
    template->DIM3 = THAMES_CONV_MMA_VECTOR;
-   template->ICNT4 = conv->channel_groups;
+   template->ICNT4 = slice->groups;
    template->DIM4 = plane_stride * THAMES_CONV_BANK_ROWS;
 
    if (conv->input_banks > 1u) {
@@ -197,7 +202,7 @@ build_store_template(__SA_TEMPLATE_v1 *template, const struct thames_operation *
 
    template->DECDIM3 = __SA_DECDIM_DIM4;
    template->DECDIM3SD = __SA_DECDIMSD_DIM1;
-   template->DECDIM3_WIDTH = plane_stride * operation->ofm.channels;
+   template->DECDIM3_WIDTH = plane_stride * channels;
 
    template->VECLEN = __SA_VECLEN_32ELEMS;
    template->DIMFMT = __SA_DIMFMT_5D;
@@ -555,32 +560,34 @@ build_chunk_configs(struct thames_subgraph *subgraph,
                     const struct thames_operation *operation,
                     struct conv_chunk *chunk,
                     const struct thames_tensor *input,
-                    const struct thames_tensor *output, unsigned pixels)
+                    const struct thames_tensor *output,
+                    const struct conv_slice *slice, unsigned pixels)
 {
    const struct thames_conv *conv = &operation->conv;
    const unsigned pixel_blocks = conv_calc_pixel_blocks(pixels);
    const unsigned row_pitch = thames_tensor_get_row_pitch(input);
+   const unsigned channels = conv_count_channels_from_slice(operation, slice);
    struct conv_configs *configs;
 
-   build_chunk_body(chunk, operation, pixel_blocks, conv->channel_groups);
+   build_chunk_body(chunk, operation, pixel_blocks, slice->groups);
    chunk->tile_vectors = operation->ifm.channels * pixel_blocks;
 
    configs = alloc_conv_configs(subgraph, chunk);
 
-   build_weights_template(&configs->weights_template, operation, pixel_blocks);
+   build_weights_template(&configs->weights_template, operation, slice, pixel_blocks);
 
    if (conv->walk == CONV_WALK_POINTWISE) {
-      build_pointwise_activations_template(&configs->activations_template, operation, input, pixels, pixel_blocks);
+      build_pointwise_activations_template(&configs->activations_template, operation, slice, input, pixels, pixel_blocks);
    } else {
       chunk->fill = (unsigned)(uint8_t)input->zero_point;
       chunk->activations_offset = -(int)conv_calc_window_reach(operation, row_pitch);
-      build_windowed_activations_template(&configs->activations_template, operation, input, pixels, pixel_blocks);
+      build_windowed_activations_template(&configs->activations_template, operation, slice, input, pixels, pixel_blocks);
    }
 
-   build_store_template(&configs->store_template, operation, output, pixels, pixel_blocks);
+   build_store_template(&configs->store_template, operation, slice, output, pixels, pixel_blocks);
 
-   build_table_template(&configs->bias_table_template, conv, conv->channel_groups, operation->ofm.channels, CONV_BIAS_ROW, __SA_VECLEN_8ELEMS);
-   build_table_template(&configs->scale_table_template, conv, conv->channel_groups, operation->ofm.channels, THAMES_CONV_BANK_ROWS, __SA_VECLEN_32ELEMS);
+   build_table_template(&configs->bias_table_template, conv, slice->groups, channels, CONV_BIAS_ROW, __SA_VECLEN_8ELEMS);
+   build_table_template(&configs->scale_table_template, conv, slice->groups, channels, THAMES_CONV_BANK_ROWS, __SA_VECLEN_32ELEMS);
 
    build_mma_config(&configs->mma_config, conv);
 
@@ -592,7 +599,8 @@ thames_conv_build_configs(struct thames_subgraph *subgraph,
                           const struct thames_operation *operation,
                           struct conv_chunk *chunks,
                           const struct thames_tensor *input,
-                          const struct thames_tensor *output)
+                          const struct thames_tensor *output,
+                          const struct conv_slice *slice)
 {
    const struct thames_conv *conv = &operation->conv;
    struct conv_chunk *full = &chunks[CONV_CHUNK_FULL];
@@ -608,9 +616,9 @@ thames_conv_build_configs(struct thames_subgraph *subgraph,
       if (conv->walk == CONV_WALK_POINTWISE)
          assert(plane_pixels <= THAMES_CONV_BLOCK_PIXELS || plane_pixels >= 2u * THAMES_CONV_BLOCK_PIXELS);
 
-      build_chunk_configs(subgraph, operation, full, input, output, conv->chunk_pixels);
+      build_chunk_configs(subgraph, operation, full, input, output, slice, conv->chunk_pixels);
 
       if (conv->remainder_pixels)
-         build_chunk_configs(subgraph, operation, remainder, input, output, conv->remainder_pixels);
+         build_chunk_configs(subgraph, operation, remainder, input, output, slice, conv->remainder_pixels);
    }
 }

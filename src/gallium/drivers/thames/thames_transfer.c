@@ -93,6 +93,12 @@ thames_transfer_add_panel(struct thames_subgraph *subgraph,
       .group_start = conv->panel.group_start,
    };
 
+   if (conv->panel_slices > 1u) {
+      transfer.tiles = conv->panel_slices;
+      transfer.source.tile_step =
+         thames_conv_calc_panel_slice_step(conv, conv->panel_slices);
+   }
+
    util_dynarray_append(&subgraph->transfers, transfer);
 }
 
@@ -124,8 +130,15 @@ thames_transfer_build_record(const struct thames_transfer *transfer,
    if (transfer->tiles <= 1u)
       record->words[TRANSFER_WORD_FLAGS] |= TRANSFER_SUPPRESS_EVENT;
 
-   if (transfer->tiles > 1u) {
-      assert(runs == 1u);
+   if (transfer->tiles > 1u && runs > 1u) {
+      assert(transfer->rows == 1u);
+      record->words[TRANSFER_WORD_ICNT01] = pack_counts(run_size, runs);
+      record->words[TRANSFER_WORD_ICNT23] = pack_counts(transfer->tiles, 1);
+      record->words[TRANSFER_WORD_DIM1] = run_size;
+      record->words[TRANSFER_WORD_DDIM1] = run_size;
+      record->words[TRANSFER_WORD_DIM2] = source->tile_step;
+      record->words[TRANSFER_WORD_DDIM2] = destination->tile_step;
+   } else if (transfer->tiles > 1u) {
       record->words[TRANSFER_WORD_ICNT01] =
          pack_counts(transfer->row_size, transfer->rows);
       record->words[TRANSFER_WORD_ICNT23] = pack_counts(transfer->tiles, 1);
