@@ -1006,6 +1006,42 @@ impl Program {
         Ok((program, status))
     }
 
+    fn do_validate(
+        spirv: Option<SPIRVBin>,
+        log: CString,
+        device_for_validation: Option<&Device>
+    ) -> (Option<SPIRVBin>, CString) {
+        if let Some(device) = device_for_validation {
+            if let Some(spirv) = spirv {
+                let val_options = clc_validator_options(device);
+                let (res, spirv_msgs) = spirv.validate(&val_options);
+                (res.then_some(spirv), [log, spirv_msgs].join(c"\n"))
+            } else {
+                (None, log)
+            }
+        } else {
+            (spirv, log)
+        }
+    }
+
+    fn update_build_status(
+        build: &mut DeviceProgramBuild,
+        spirv: &Option<SPIRVBin>,
+        is_lib: bool,
+    ) {
+        if spirv.is_some() {
+            build.status = CL_BUILD_SUCCESS as cl_build_status;
+            build.bin_type = if is_lib {
+                CL_PROGRAM_BINARY_TYPE_LIBRARY
+            } else {
+                CL_PROGRAM_BINARY_TYPE_EXECUTABLE
+            };
+        } else {
+            build.status = CL_BUILD_ERROR;
+            build.bin_type = CL_PROGRAM_BINARY_TYPE_NONE;
+        };
+    }
+
     /// Performs linking of the provided SPIR-V binaries.
     ///
     /// The resulting SPIR-V binary is placed in the provided device build and
@@ -1017,32 +1053,12 @@ impl Program {
         device_for_validation: Option<&Device>,
     ) {
         let (spirv, log) = spirv::SPIRVBin::link(bins, is_lib);
-        let (spirv, log) = if let Some(device) = device_for_validation {
-            if let Some(spirv) = spirv {
-                let val_options = clc_validator_options(device);
-                let (res, spirv_msgs) = spirv.validate(&val_options);
-                (res.then_some(spirv), [log, spirv_msgs].join(c"\n"))
-            } else {
-                (None, log)
-            }
-        } else {
-            (spirv, log)
-        };
+        let (spirv, log) = Self::do_validate(spirv, log, device_for_validation);
+
+        Self::update_build_status(build, &spirv, is_lib);
 
         build.spirv = spirv;
         build.log.push_cstr(&log);
-
-        if build.spirv.is_some() {
-            build.status = CL_BUILD_SUCCESS as cl_build_status;
-            build.bin_type = if is_lib {
-                CL_PROGRAM_BINARY_TYPE_LIBRARY
-            } else {
-                CL_PROGRAM_BINARY_TYPE_EXECUTABLE
-            };
-        } else {
-            build.status = CL_BUILD_ERROR;
-            build.bin_type = CL_PROGRAM_BINARY_TYPE_NONE;
-        };
     }
 
     /// Sets the status to "in progress" for the device-specific builds for each
