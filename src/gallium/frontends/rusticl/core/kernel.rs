@@ -699,7 +699,6 @@ fn compile_nir_to_args(
     dev: &Device,
     mut nir: NirShader,
     args: &[spirv::SPIRVKernelArg],
-    lib_clc: &NirShader,
 ) -> Result<(Vec<KernelArg>, NirShader), &'static CStr> {
     nir_pass!(nir, nir_scale_fdiv);
     nir.structurize();
@@ -726,7 +725,7 @@ fn compile_nir_to_args(
 
     nir_pass!(nir, rusticl_insert_libclc_config);
     nir_pass!(nir, nir_lower_returns);
-    nir_pass!(nir, nir_link_shader_functions, lib_clc.get_nir());
+    nir_pass!(nir, nir_link_shader_functions, dev.lib_clc.get_nir());
     nir_pass!(nir, rusticl_fix_libclc);
     nir_pass!(nir, nir_inline_functions);
 
@@ -1267,7 +1266,7 @@ pub(super) fn convert_spirv_to_nir(
                 nir.print();
             }
 
-            let (mut args, nir) = compile_nir_to_args(dev, nir, args, &dev.lib_clc)?;
+            let (mut args, nir) = compile_nir_to_args(dev, nir, args)?;
             let (default_build, optimized) = compile_nir_remaining(dev, nir, &args, name);
 
             for build in [Some(&default_build), optimized.as_ref()].into_iter() {
