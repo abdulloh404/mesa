@@ -188,12 +188,7 @@ gather_vars_written(struct copy_prop_var_state *state,
       nir_foreach_instr(instr, block) {
          if (instr->type == nir_instr_type_call ||
              instr->type == nir_instr_type_cmat_call) {
-            written->modes |= nir_var_shader_out |
-                              nir_var_shader_temp |
-                              nir_var_function_temp |
-                              nir_var_mem_ssbo |
-                              nir_var_mem_shared |
-                              nir_var_mem_global;
+            written->modes |= nir_var_all & ~nir_var_read_only_modes;
             continue;
          }
 
@@ -1111,7 +1106,7 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
           instr->type == nir_instr_type_cmat_call) {
          if (debug)
             dump_instr(instr);
-         apply_barrier_for_modes(state, copies, nir_var_shader_out | nir_var_shader_temp | nir_var_function_temp | nir_var_mem_ssbo | nir_var_mem_shared | nir_var_mem_global);
+         apply_barrier_for_modes(state, copies, nir_var_all & ~nir_var_read_only_modes);
          if (debug)
             dump_copy_entries(copies);
          continue;

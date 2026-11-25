@@ -1101,6 +1101,27 @@ TEST_F(nir_copy_prop_vars_test, release_barrier_allows_propagation_from_copy_to_
    ASSERT_EQ(nir_intrinsic_get_var(copy, 1), x[0]);
 }
 
+TEST_F(nir_copy_prop_vars_test, call_invalidates_task_payload)
+{
+   b->shader->info.stage = MESA_SHADER_TASK;
+   nir_variable *payload = create_int(nir_var_mem_task_payload, "payload");
+   nir_function *helper = nir_function_create(b->shader, "helper");
+   nir_builder callee = nir_builder_at(nir_after_impl(nir_function_impl_create(helper)));
+   nir_store_var(&callee, payload, nir_imm_int(&callee, 23), 1);
+
+   nir_store_var(b, payload, nir_imm_int(b, 7), 1);
+   nir_if *nif = nir_push_if(b, nir_imm_true(b));
+   nir_build_call(b, helper, 0, NULL);
+   nir_use(b, nir_load_var(b, payload));
+   nir_pop_if(b, nif);
+   nir_use(b, nir_load_var(b, payload));
+
+   nir_validate_shader(b->shader, NULL);
+   nir_opt_copy_prop_vars(b->shader);
+   nir_validate_shader(b->shader, NULL);
+   EXPECT_EQ(count_intrinsics(nir_intrinsic_load_deref), 2);
+}
+
 TEST_F(nir_copy_prop_vars_test, simple_store_load_in_two_blocks)
 {
    nir_variable **v = create_many_ivec2(nir_var_function_temp, "v", 2);
