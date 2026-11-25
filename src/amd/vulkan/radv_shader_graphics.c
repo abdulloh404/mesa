@@ -2331,7 +2331,7 @@ radv_create_vs_prolog(struct radv_device *device, const struct radv_vs_prolog_ke
    struct aco_compiler_options ac_opts;
    stage_key.keep_executable_info = keep_shader_info;
    radv_aco_convert_shader_info(&ac_info, &stage.info, &stage.args, compiler_info);
-   radv_aco_fill_compiler_options(&ac_opts, compiler_info, &stage_key, &gfx_state, false, dump_shader);
+   radv_aco_fill_compiler_options(&ac_opts, compiler_info, &stage_key, &gfx_state, false, false, dump_shader);
    radv_aco_convert_vs_prolog_key(&ac_prolog_info, key, &stage.args);
    aco_compile_vs_prolog(&ac_opts, &ac_info, &ac_prolog_info, &stage.args.ac, &radv_aco_build_shader_part,
                          (void **)&binary);
@@ -2389,7 +2389,7 @@ radv_create_ps_epilog(struct radv_device *device, const struct radv_ps_epilog_ke
    struct aco_compiler_options ac_opts;
    stage_key.keep_executable_info = keep_shader_info;
    radv_aco_convert_shader_info(&ac_info, &info, &args, compiler_info);
-   radv_aco_fill_compiler_options(&ac_opts, compiler_info, &stage_key, NULL, false, dump_shader);
+   radv_aco_fill_compiler_options(&ac_opts, compiler_info, &stage_key, NULL, false, false, dump_shader);
    radv_aco_convert_ps_epilog_key(&ac_epilog_info, key, &args);
    aco_compile_ps_epilog(&ac_opts, &ac_info, &ac_epilog_info, &args.ac, &radv_aco_build_shader_part, (void **)&binary);
 

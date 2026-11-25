@@ -742,7 +742,7 @@ void radv_aco_fill_compiler_options(struct aco_compiler_options *aco_info,
                                     const struct radv_compiler_info *compiler_info,
                                     const struct radv_shader_stage_key *stage_key,
                                     const struct radv_graphics_state_key *gfx_state, bool should_use_wgp,
-                                    bool can_dump_shader);
+                                    bool allow_wgp_mode, bool can_dump_shader);
 
 void radv_aco_build_shader_part(void **bin, const aco_callback_params *params);
 
