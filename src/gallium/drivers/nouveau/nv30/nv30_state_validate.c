@@ -488,10 +488,26 @@ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
    mask &= nv30->dirty;
 
    if (mask) {
-      while (validate->func) {
-         if (mask & validate->mask)
-            validate->func(nv30);
-         validate++;
+      const unsigned fp_samplers = nv30->fragprog.dirty_samplers;
+      const unsigned vp_samplers = nv30->vertprog.dirty_samplers;
+
+      uint32_t pass_mask = mask;
+
+      /* State emitted before a mid-validation flush went out unrelocated.
+       * The bufctx replays the relocs, but NV3x needs the whole texture
+       * block again, so run the texture validate functions a second time.
+       */
+      for (int tries = 0; tries < 2 && pass_mask; tries++) {
+         nv30->state.flushed = false;
+         for (struct state_validate *v = validate; v->func; v++) {
+            if (pass_mask & v->mask)
+               v->func(nv30);
+         }
+         if (!nv30->state.flushed)
+            break;
+         nv30->fragprog.dirty_samplers |= fp_samplers;
+         nv30->vertprog.dirty_samplers |= vp_samplers;
+         pass_mask &= NV30_NEW_FRAGTEX | NV30_NEW_VERTTEX;
       }
 
       nv30->dirty &= ~mask;

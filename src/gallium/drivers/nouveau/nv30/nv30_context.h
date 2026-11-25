@@ -55,6 +55,7 @@ struct nv30_context {
       unsigned num_vtxelts;
       int index_bias;
       bool prim_restart;
+      bool flushed;
       struct nv30_fragprog *fragprog;
    } state;
 
