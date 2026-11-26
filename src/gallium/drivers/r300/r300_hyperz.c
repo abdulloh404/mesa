@@ -116,7 +116,7 @@ void r300_update_hyperz(struct r300_context* r300)
 
     z->gb_z_peq_config = 0;
     z->zb_bw_cntl = 0;
-    z->sc_hyperz = R300_SC_HYPERZ_ADJ_2;
+    z->sc_hyperz = R300_SC_HYPERZ_ADJ_256;
     z->flush = 0;
 
     if (r300->cbzb_clear) {

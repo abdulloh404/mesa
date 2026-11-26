@@ -568,7 +568,7 @@ void r300_emit_hyperz_end(struct r300_context *r300)
     z.flush = 1;
     z.zb_bw_cntl = 0;
     z.zb_depthclearvalue = 0;
-    z.sc_hyperz = R300_SC_HYPERZ_ADJ_2;
+    z.sc_hyperz = R300_SC_HYPERZ_ADJ_256;
     z.gb_z_peq_config = 0;
 
     r300_emit_hyperz_state(r300, r300->hyperz_state.size, &z);
