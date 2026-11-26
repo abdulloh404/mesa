@@ -23,6 +23,7 @@ use mesa_rust::pipe::fence::FenceFd;
 use mesa_rust_gen::pipe_fd_type;
 use mesa_rust_util::conversion::TryFromWithErr;
 use mesa_rust_util::conversion::TryIntoWithErr;
+use mesa_rust_util::math::gcd;
 use mesa_rust_util::properties::MultiValProperties;
 use mesa_rust_util::properties::Properties;
 use mesa_rust_util::ptr::*;
@@ -1165,14 +1166,50 @@ fn get_supported_image_formats(
     Ok(())
 }
 
+/// The smallest slice pitch and its alignment, as reported by clGetDeviceImageInfoQCOM.
+fn qcom_image_slice_pitch(
+    dev: &Device,
+    format: &cl_image_format,
+    width: usize,
+    height: usize,
+    row_pitch: usize,
+) -> CLResult<(usize, usize)> {
+    if row_pitch == 0 {
+        return Err(CL_INVALID_VALUE);
+    }
+
+    let min_slice_pitch = row_pitch
+        .checked_mul(cmp::max(1, height))
+        .ok_or(CL_INVALID_VALUE)?;
+    let (driver_slice_pitch, import_alignment) =
+        match dev.linear_image_slice_pitch(format, width, height, row_pitch) {
+            Some((slice_pitch, alignment)) => (Some(slice_pitch), alignment),
+            None => (None, 0),
+        };
+    let slice_pitch = cmp::max(driver_slice_pitch.unwrap_or(0), min_slice_pitch);
+
+    if import_alignment != 0 {
+        let alignment = (row_pitch / gcd(row_pitch, import_alignment))
+            .checked_mul(import_alignment)
+            .ok_or(CL_INVALID_VALUE)?;
+        let slice_pitch = slice_pitch
+            .checked_next_multiple_of(alignment)
+            .ok_or(CL_INVALID_VALUE)?;
+        Ok((slice_pitch, alignment))
+    } else if driver_slice_pitch.is_some() && slice_pitch % row_pitch != 0 {
+        Err(CL_INVALID_VALUE)
+    } else {
+        Ok((slice_pitch, row_pitch))
+    }
+}
+
 // clGetDeviceImageInfoQCOM from cl_qcom_ext_host_ptr
 unsafe impl CLInfoObj<cl_image_pitch_info_qcom, (usize, usize, *const cl_image_format)>
     for cl_device_id
 {
     fn query(
         &self,
-        // only the slice pitch depends on the height
-        (image_width, _image_height, image_format): (usize, usize, *const cl_image_format),
+        (image_width, image_height, image_format): (usize, usize, *const cl_image_format),
         q: cl_image_pitch_info_qcom,
         v: CLInfoValue,
     ) -> CLResult<CLInfoRes> {
@@ -1185,10 +1222,14 @@ unsafe impl CLInfoObj<cl_image_pitch_info_qcom, (usize, usize, *const cl_image_f
         let (row_pitch, row_alignment) = dev
             .image_from_buffer_row_pitch(image_width, pixel_size)
             .ok_or(CL_INVALID_VALUE)?;
+        let slice_pitch =
+            || qcom_image_slice_pitch(dev, format, image_width, image_height, row_pitch);
 
         let res = match q {
             CL_IMAGE_ROW_PITCH => row_pitch,
             CL_IMAGE_ROW_ALIGNMENT_QCOM => row_alignment,
+            CL_IMAGE_SLICE_PITCH => slice_pitch()?.0,
+            CL_IMAGE_SLICE_ALIGNMENT_QCOM => slice_pitch()?.1,
             // CL_INVALID_VALUE if param_name is not valid
             _ => return Err(CL_INVALID_VALUE),
         };
