@@ -4993,9 +4993,18 @@ radv_emit_rast_samples_state(struct radv_cmd_buffer *cmd_buffer)
 }
 
 static void
-radv_gfx13_emit_fb_color_state(struct radv_cmd_buffer *cmd_buffer, int index, const struct radv_color_buffer_info *cb)
+radv_gfx13_emit_fb_color_state(struct radv_cmd_buffer *cmd_buffer, int index, const struct radv_color_buffer_info *cb,
+                               struct radv_image_view *iview, VkImageLayout layout)
 {
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
+   uint32_t cb_color_info = cb->ac.cb_color_info;
+   struct radv_image *image = iview->image;
+
+   const enum radv_fmask_compression fmask_comp =
+      radv_layout_fmask_compression(device, image, layout, radv_image_queue_family_mask(image, cmd_buffer->qf));
+   if (fmask_comp == RADV_FMASK_COMPRESSION_NONE)
+      cb_color_info &= C_028F20_COMPRESSION;
 
    radeon_begin(cs);
    gfx12_begin_context_regs();
@@ -5007,7 +5016,7 @@ radv_gfx13_emit_fb_color_state(struct radv_cmd_buffer *cmd_buffer, int index, co
    gfx12_set_context_reg(R_028868_CB_COLOR0_ATTRIB2 + index * 0x18, cb->ac.cb_color_attrib2);
    gfx12_set_context_reg(R_02886C_CB_COLOR0_ATTRIB3 + index * 0x18, cb->ac.cb_color_attrib3);
    gfx12_set_context_reg(R_028E40_CB_COLOR0_BASE_EXT + index * 4, S_028E40_BASE_256B(cb->ac.cb_color_base >> 32));
-   gfx12_set_context_reg(R_028F20_CB_COLOR0_INFO + index * 4, cb->ac.cb_color_info);
+   gfx12_set_context_reg(R_028F20_CB_COLOR0_INFO + index * 4, cb_color_info);
    gfx12_set_context_reg(R_028C84_CB_COLOR0_FMASK + index * 0x3C, cb->ac.cb_color_fmask);
    gfx12_set_context_reg(R_028E80_CB_COLOR0_FMASK_BASE_EXT + index * 4,
                          S_028E80_BASE_256B(cb->ac.cb_color_fmask >> 32));
@@ -6148,7 +6157,7 @@ radv_emit_framebuffer_state(struct radv_cmd_buffer *cmd_buffer)
       }
 
       if (pdev->info.gfx_level >= GFX13) {
-         radv_gfx13_emit_fb_color_state(cmd_buffer, i, &render->color_att[i].cb);
+         radv_gfx13_emit_fb_color_state(cmd_buffer, i, &render->color_att[i].cb, iview, layout);
       } else if (pdev->info.gfx_level >= GFX12) {
          radv_gfx12_emit_fb_color_state(cmd_buffer, i, &render->color_att[i].cb);
       } else if (pdev->info.gfx_level >= GFX11) {

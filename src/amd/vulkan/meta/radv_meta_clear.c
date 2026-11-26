@@ -402,6 +402,13 @@ radv_can_render_fast_clear_color(const struct radv_cmd_buffer *cmd_buffer, uint3
    if (!surf->u.gfx9.color.gfx13_render_fast_clear_allowed)
       return false;
 
+   /* Color render fast clear can zero FMASK even when CB_COLOR0_INFO.COMPRESSION is disabled. */
+   if (radv_image_has_fmask(image)) {
+      const unsigned queue_mask = radv_image_queue_family_mask(image, cmd_buffer->qf);
+      if (radv_layout_fmask_compression(device, image, color_att->layout, queue_mask) == RADV_FMASK_COMPRESSION_NONE)
+         return false;
+   }
+
    /* GFX13 color render fast clear requires 8x8 tile alignment. */
    if (!util_is_aligned(clear_rect->rect.offset.x, 8) || !util_is_aligned(clear_rect->rect.offset.y, 8))
       return false;
