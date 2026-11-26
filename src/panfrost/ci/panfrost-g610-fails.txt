@@ -273,7 +273,6 @@ spec@!opengl 3.1@primitive-restart-xfb written,Fail
 spec@!opengl es 3.0@gles-3.0-transform-feedback-uniform-buffer-object,Fail
 
 # uprev Piglit in Mesa
-afbcp-spec@ext_multisampled_render_to_texture2@mrt,Fail
 glx@glx-front-flush-after-swap,Fail
 glx@glx-read-back-after-swap -rgba,Fail
 glx@glx-read-back-after-swap,Fail
@@ -283,7 +282,6 @@ spec@!opengl 1.5@gl-1.5-gen-buffers-unique,Crash
 spec@arb_framebuffer_object@framebuffer-blit-oblong tall,Fail
 spec@arb_framebuffer_object@framebuffer-blit-oblong wide,Fail
 spec@ext_image_dma_buf_import@ext_image_dma_buf_import-export-tex,Fail
-spec@ext_multisampled_render_to_texture2@mrt,Fail
 spec@ext_transform_feedback2@draw-auto offset,Fail
 spec@arb_shader_image_load_store@invalid,Crash
 spec@arb_shader_image_load_store@invalid@imageLoad/address bounds test/image1D/rgba32f,Fail

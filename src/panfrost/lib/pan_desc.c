@@ -578,6 +578,12 @@ pan_bytes_per_pixel_tib(enum pipe_format format)
 }
 
 static unsigned
+pan_rt_bytes_per_pixel_tib(const struct pan_image_view *rt)
+{
+   return pan_bytes_per_pixel_tib(rt->format) * rt->nr_samples;
+}
+
+static unsigned
 pan_cbuf_bytes_per_pixel(const struct pan_fb_info *fb)
 {
    bool need_dummy = false;
@@ -586,7 +592,7 @@ pan_cbuf_bytes_per_pixel(const struct pan_fb_info *fb)
    for (int cb = 0; cb < MAX2(fb->rt_count, 1); ++cb) {
       const struct pan_image_view *rt = fb->rts[cb].view;
       if (rt)
-         sum += pan_bytes_per_pixel_tib(rt->format) * rt->nr_samples;
+         sum += pan_rt_bytes_per_pixel_tib(rt);
       else
          need_dummy = true;
    }
@@ -1452,9 +1458,8 @@ pan_emit_rts(const struct pan_fb_info *fb, unsigned layer_idx, int crc_rt,
       /* The internal buffer offset must be the same for all RTs when
        * downscaling is enabled. */
       if (!fb->downscale_rts)
-         cbuf_offset += pan_bytes_per_pixel_tib(fb->rts[i].view->format) *
-            fb->tile_size *
-            pan_image_view_get_nr_samples(fb->rts[i].view);
+         cbuf_offset +=
+            pan_rt_bytes_per_pixel_tib(fb->rts[i].view) * fb->tile_size;
 
    }
 }
