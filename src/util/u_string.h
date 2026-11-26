@@ -50,6 +50,12 @@
 extern "C" {
 #endif
 
+/* Return the longest prefix of a NUL-terminated, valid UTF-8 string that
+ * fits in max_bytes. The limit excludes the terminating NUL.
+ */
+size_t
+util_utf8_truncate_length(const char *str, size_t max_bytes);
+
 #if !defined(_GNU_SOURCE) || defined(__APPLE__) || defined(DETECT_OS_WINDOWS)
 
 #define strchrnul util_strchrnul
