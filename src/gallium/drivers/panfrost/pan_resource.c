@@ -1566,11 +1566,11 @@ panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
       return NULL;
 
    struct panfrost_transfer *transfer = rzalloc(pctx, struct panfrost_transfer);
+   pipe_resource_reference(&transfer->base.resource, resource);
    transfer->base.level = level;
    transfer->base.usage = usage;
-   transfer->base.box = *box;
+   pipe_transfer_set_box(&transfer->base, box);
 
-   pipe_resource_reference(&transfer->base.resource, resource);
    *out_transfer = &transfer->base;
 
    if (usage & PIPE_MAP_WRITE)
@@ -1780,7 +1780,7 @@ panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
          BITSET_SET(rsrc->valid.data, level);
          pan_minmax_cache_invalidate(
             rsrc->index_cache, util_format_get_blocksize(rsrc->base.format),
-            transfer->base.box.x, transfer->base.box.width);
+            transfer->base.box.buf.offset, transfer->base.box.buf.size);
       }
 
       return bo->ptr.cpu + rsrc->plane.layout.slices[level].offset_B +
@@ -2418,13 +2418,13 @@ panfrost_ptr_unmap(struct pipe_context *pctx, struct pipe_transfer *transfer)
       }
    }
 
-   util_range_add(&prsrc->base, &prsrc->valid_buffer_range, transfer->box.x,
-                  transfer->box.x + transfer->box.width);
+   util_range_add(&prsrc->base, &prsrc->valid_buffer_range, transfer->box.buf.offset,
+                  transfer->box.buf.offset + transfer->box.buf.size);
 
    if (transfer->usage & PIPE_MAP_WRITE) {
       pan_minmax_cache_invalidate(prsrc->index_cache,
                                   util_format_get_blocksize(prsrc->base.format),
-                                  transfer->box.x, transfer->box.width);
+                                  transfer->box.buf.offset, transfer->box.buf.size);
    }
 
    /* Derefence the resource */
