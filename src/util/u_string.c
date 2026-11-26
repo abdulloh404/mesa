@@ -69,9 +69,20 @@ wstr_to_utf8(const wchar_t *src, char *dst, size_t dst_size)
    return ret;
 }
 
-#if DETECT_OS_WINDOWS
-#include <windows.h>
+size_t
+util_utf8_truncate_length(const char *str, size_t max_bytes)
+{
+   size_t len = strlen(str);
+   if (len <= max_bytes)
+      return len;
 
+   len = max_bytes;
+   while (len > 0 && ((unsigned char)str[len] & 0xc0) == 0x80)
+      len--;
+   return len;
+}
+
+#if DETECT_OS_WINDOWS
 char *
 strdup_wstr_utf8(const wchar_t *wstr)
 {
@@ -95,5 +106,4 @@ strdup_wstr_utf8(const wchar_t *wstr)
 
    return multi_byte;
 }
-
 #endif
