@@ -42,15 +42,6 @@ static enum r300_hiz_func r300_get_hiz_func(struct r300_context *r300)
     }
 }
 
-/* Return what's used for the depth test (either minimum or maximum). */
-static unsigned r300_get_sc_hz_max(struct r300_context *r300)
-{
-    struct r300_dsa_state *dsa = r300->dsa_state.state;
-    unsigned func = dsa->dsa.depth_func;
-
-    return func >= PIPE_FUNC_GREATER ? R300_SC_HYPERZ_MAX : R300_SC_HYPERZ_MIN;
-}
-
 static bool r300_is_hiz_func_valid(struct r300_context *r300)
 {
     struct r300_dsa_state *dsa = r300->dsa_state.state;
@@ -189,12 +180,17 @@ void r300_update_hyperz(struct r300_context* r300)
             r300->hiz_func = r300_get_hiz_func(r300);
         }
 
-        /* Setup the HiZ bits. */
+        /* Setup the HiZ bits. The ZB and SC must agree on the direction, so
+         * both come from the locked hiz_func rather than the current depth
+         * func, which may be one (EQUAL, NEVER) that implies no direction.
+         * HIZ_FUNC_MIN sets bit 1 in both registers, even though they name
+         * it R300_HIZ_MIN and R300_SC_HYPERZ_MAX respectively. */
         z->zb_bw_cntl |= R300_HIZ_ENABLE |
                 (r300->hiz_func == HIZ_FUNC_MIN ? R300_HIZ_MIN : R300_HIZ_MAX);
 
         z->sc_hyperz |= R300_SC_HYPERZ_ENABLE |
-                        r300_get_sc_hz_max(r300);
+                (r300->hiz_func == HIZ_FUNC_MIN ? R300_SC_HYPERZ_MAX :
+                                                  R300_SC_HYPERZ_MIN);
 
         if (r300->screen->caps.is_r500) {
             z->zb_bw_cntl |= R500_HIZ_EQUAL_REJECT_ENABLE;
