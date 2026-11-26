@@ -774,6 +774,8 @@ get_h264_video_mem_size(struct anv_video_session *vid, uint32_t mem_idx)
       return width_in_mb * 64 * 2;
    case ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT:
       return 4096;
+   case ANV_VID_MEM_H264_SLICE_BYTECOUNT:
+      return align(ANV_VIDEO_H264_MAX_NUM_SLICES * sizeof(uint32_t), 4096);
    default:
       UNREACHABLE("unknown memory");
    }

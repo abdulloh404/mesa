@@ -301,6 +301,28 @@ anv_video_emit_mi_flush_dw(struct anv_cmd_buffer *cmd, bool cache_invalidate)
    }
 }
 
+#if GFX_VER < 11
+#define MFC_BITSTREAM_BYTECOUNT_SLICE_REG       0x128D0
+#else
+#define MFC_BITSTREAM_BYTECOUNT_SLICE_REG       0x1C08D0
+#endif
+
+static void
+anv_h264_store_slice_bytecount(struct anv_cmd_buffer *cmd, uint32_t slice_id)
+{
+   struct anv_video_session *vid = cmd->video.vid;
+
+   if (slice_id >= ANV_VIDEO_H264_MAX_NUM_SLICES)
+      return;
+
+   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
+      srm.RegisterAddress = MFC_BITSTREAM_BYTECOUNT_SLICE_REG;
+      srm.MemoryAddress =
+         anv_address_add(ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H264_SLICE_BYTECOUNT),
+                         slice_id * sizeof(uint32_t));
+   }
+}
+
 static void
 anv_vdenc_emit_vd_pipeline_flush(struct anv_cmd_buffer *cmd)
 {
@@ -2188,11 +2210,9 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       anv_h264_emit_vdenc_walker_state(cmd, enc_info, slice_id);
       anv_vdenc_emit_vd_pipeline_flush(cmd);
 
-      if (slice_id != frame_info->naluSliceEntryCount - 1)
-         anv_video_emit_mi_flush_dw(cmd, false);
+      anv_video_emit_mi_flush_dw(cmd, slice_id == frame_info->naluSliceEntryCount - 1);
+      anv_h264_store_slice_bytecount(cmd, slice_id);
    }
-
-   anv_video_emit_mi_flush_dw(cmd, true);
 
 #if GFX_VER >= 12
    if (brc_enabled) {
