@@ -139,6 +139,8 @@ pub trait Model {
     fn max_threads(&self, registers_used: u8) -> u8;
 
     fn max_reg_count(&self) -> u8;
+
+    fn reg_granularity(&self) -> u8;
 }
 
 fn ptr_eq<T>(a: &T, b: &T) -> bool {
@@ -512,12 +514,17 @@ impl Model for ValhallModel {
     }
 
     fn max_threads(&self, registers_used: u8) -> u8 {
-        64 / registers_used.max(32)
+        self.max_reg_count() / registers_used.max(self.reg_granularity())
     }
 
     fn max_reg_count(&self) -> u8 {
         debug_assert!(self.arch() >= 9, "Unknown GPU generation");
         if self.arch() >= 15 { 128 } else { 64 }
+    }
+
+    fn reg_granularity(&self) -> u8 {
+        debug_assert!(self.arch() >= 9, "Unknown GPU generation");
+        if self.arch() >= 15 { 16 } else { 32 }
     }
 }
 

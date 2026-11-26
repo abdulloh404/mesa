@@ -45,7 +45,7 @@ struct Arena {
 impl Arena {
     /// Creates a new register arena
     pub fn new_reg(model: &dyn Model, limit: u16) -> Arena {
-        let granularity = if model.arch() < 15 { 32 * 4 } else { 16 * 4 };
+        let granularity = model.reg_granularity() * 4;
         let limit = limit.next_multiple_of(granularity.into());
 
         let arch = model.arch();
