@@ -114,6 +114,54 @@ nir_nextafter(nir_builder *b, nir_def *x, nir_def *y)
    return nir_nan_check2(b, x, y, nir_bcsel(b, condeq, x, res));
 }
 
+/* Correctly rounded fp16 fma(a, b, c) for hardware without a native fp16
+ * fma, built from fp32 operations only (no fp64 needed).
+ *
+ * The product of two halves is exact in fp32 (11 x 11 significand bits), so
+ * the only rounding before the final f2f16 is the one of product + c in fp32.
+ * Rounding that sum to fp32 and then to fp16 can round twice in the wrong
+ * direction. To avoid it, compute the fp32 sum with round-to-odd: TwoSum
+ * gives the exact rounding error of the fp32 addition, and when that error is
+ * not zero and the rounded sum is even, the sum moves one ulp towards the
+ * exact value (nextafter), which makes it odd. An odd fp32 value never lies
+ * exactly halfway between two halves, so the final round-to-nearest-even
+ * f2f16 gives the correctly rounded result.
+ *
+ * The final conversion is a plain f2f16, so the caller must make sure that
+ * f2f16 rounds to nearest even (for example ROUNDING_MODE_RTE_FP16, or
+ * nir_lower_fp16_casts, which lowers an f2f16 without a mode as RTNE).
+ */
+nir_def *
+nir_ffma16_emulated(nir_builder *b, nir_def *x, nir_def *y, nir_def *z)
+{
+   assert(x->bit_size == 16 && y->bit_size == 16 && z->bit_size == 16);
+
+   const unsigned save_ctrl = b->fp_math_ctrl;
+   b->fp_math_ctrl |= nir_fp_exact;
+   nir_def *a32 = nir_f2f32(b, x);
+   nir_def *b32 = nir_f2f32(b, y);
+   nir_def *c32 = nir_f2f32(b, z);
+   nir_def *product = nir_fmul(b, a32, b32);
+   nir_def *sum = nir_fadd(b, product, c32);
+   /* TwoSum: sum + sum_error == product + c32 exactly */
+   nir_def *c32_part = nir_fsub(b, sum, product);
+   nir_def *product_part = nir_fsub(b, sum, c32_part);
+   nir_def *sum_error = nir_fadd(b, nir_fsub(b, product, product_part),
+                                 nir_fsub(b, c32, c32_part));
+   nir_def *inexact = nir_fneu(b, sum_error, nir_imm_float(b, 0.0));
+   nir_def *even = nir_ieq_imm(b, nir_iand_imm(b, sum, 1), 0);
+   nir_def *make_odd = nir_iand(b, nir_iand(b, inexact, even),
+                                nir_fisfinite(b, sum));
+   /* the exact value lies past sum in the direction of sum_error */
+   nir_def *towards = nir_bcsel(b, nir_flt_imm(b, sum_error, 0.0),
+                                nir_imm_float(b, -INFINITY),
+                                nir_imm_float(b, INFINITY));
+   nir_def *odd = nir_bcsel(b, make_odd, nir_nextafter(b, sum, towards), sum);
+   nir_def *res = nir_f2f16(b, odd);
+   b->fp_math_ctrl = save_ctrl;
+   return res;
+}
+
 nir_def *
 nir_normalize(nir_builder *b, nir_def *vec)
 {
