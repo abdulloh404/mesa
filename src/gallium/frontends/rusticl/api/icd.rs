@@ -586,6 +586,9 @@ pub extern "C" fn clGetExtensionFunctionAddress(
         // cl_arm_import_memory
         "clImportMemoryARM" => cl_ext_func!(clImportMemoryARM: clImportMemoryARM_fn),
 
+        // cl_qcom_ext_host_ptr
+        "clGetDeviceImageInfoQCOM" => cl_ext_func!(clGetDeviceImageInfoQCOM: clGetDeviceImageInfoQCOM_fn),
+
         // cl_arm_shared_virtual_memory
         "clEnqueueSVMFreeARM" => cl_ext_func!(clEnqueueSVMFreeARM: clEnqueueSVMFreeARM_fn),
         "clEnqueueSVMMapARM" => cl_ext_func!(clEnqueueSVMMapARM: clEnqueueSVMMapARM_fn),
@@ -671,6 +674,30 @@ unsafe extern "C" fn clGetKernelSubGroupInfo(
     match unsafe {
         kernel.get_info_obj(
             (device, input_value_size, input_value, param_value_size),
+            param_name,
+            param_value_size,
+            param_value,
+            param_value_size_ret,
+        )
+    } {
+        Ok(_) => CL_SUCCESS as cl_int,
+        Err(e) => e,
+    }
+}
+
+unsafe extern "C" fn clGetDeviceImageInfoQCOM(
+    device: cl_device_id,
+    image_width: usize,
+    image_height: usize,
+    image_format: *const cl_image_format,
+    param_name: cl_image_pitch_info_qcom,
+    param_value_size: usize,
+    param_value: *mut ::std::os::raw::c_void,
+    param_value_size_ret: *mut usize,
+) -> cl_int {
+    match unsafe {
+        device.get_info_obj(
+            (image_width, image_height, image_format),
             param_name,
             param_value_size,
             param_value,

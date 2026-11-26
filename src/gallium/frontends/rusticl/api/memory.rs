@@ -1165,6 +1165,37 @@ fn get_supported_image_formats(
     Ok(())
 }
 
+// clGetDeviceImageInfoQCOM from cl_qcom_ext_host_ptr
+unsafe impl CLInfoObj<cl_image_pitch_info_qcom, (usize, usize, *const cl_image_format)>
+    for cl_device_id
+{
+    fn query(
+        &self,
+        // only the slice pitch depends on the height
+        (image_width, _image_height, image_format): (usize, usize, *const cl_image_format),
+        q: cl_image_pitch_info_qcom,
+        v: CLInfoValue,
+    ) -> CLResult<CLInfoRes> {
+        let dev = Device::ref_from_raw(*self)?;
+
+        // SAFETY: Callers are responsible for passing either null or a valid cl_image_format.
+        let format = unsafe { image_format.as_ref() }.ok_or(CL_INVALID_VALUE)?;
+        let pixel_size = format.pixel_size().ok_or(CL_INVALID_VALUE)? as usize;
+
+        let (row_pitch, row_alignment) = dev
+            .image_from_buffer_row_pitch(image_width, pixel_size)
+            .ok_or(CL_INVALID_VALUE)?;
+
+        let res = match q {
+            CL_IMAGE_ROW_PITCH => row_pitch,
+            CL_IMAGE_ROW_ALIGNMENT_QCOM => row_alignment,
+            // CL_INVALID_VALUE if param_name is not valid
+            _ => return Err(CL_INVALID_VALUE),
+        };
+        v.write::<cl_uint>(res.try_into().map_err(|_| CL_INVALID_VALUE)?)
+    }
+}
+
 #[cl_info_entrypoint(clGetSamplerInfo)]
 unsafe impl CLInfo<cl_sampler_info> for cl_sampler {
     fn query(&self, q: cl_sampler_info, v: CLInfoValue) -> CLResult<CLInfoRes> {
