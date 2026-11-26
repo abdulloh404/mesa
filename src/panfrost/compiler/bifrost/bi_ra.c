@@ -329,10 +329,37 @@ bi_make_affinity(uint64_t clobber, unsigned count, bool split_file,
 
 static void
 bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
+                     uint8_t *seen, uint32_t *candidates,
                      uint64_t preload_live, unsigned node_count, bool is_blend,
                      bool contains_blend, bool split_file, unsigned arch)
 {
    bool aligned_sr = arch >= 9;
+
+   /* A node can only be live somewhere in this block if it is either live
+    * out of the block or read inside it (writes only clear liveness).  The
+    * live set is usually tiny compared to the total number of SSA nodes, so
+    * collect that small superset once instead of scanning every node at
+    * every instruction.  This matters a lot for huge shaders.
+    */
+   unsigned nr_candidates = 0;
+
+   for (unsigned i = 0; i < node_count; ++i) {
+      if (block->live_out[i] && !seen[i]) {
+         seen[i] = 1;
+         candidates[nr_candidates++] = i;
+      }
+   }
+
+   bi_foreach_instr_in_block(block, ins) {
+      bi_foreach_ssa_src(ins, s) {
+         unsigned v = ins->src[s].value;
+         if (!seen[v]) {
+            seen[v] = 1;
+            candidates[nr_candidates++] = v;
+         }
+      }
+   }
+
    bi_foreach_instr_in_block_rev(block, ins) {
       /* Mark all registers live after the instruction as
        * interfering with the destination */
@@ -357,7 +384,8 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
 
          l->affinity[node] &= affinity;
 
-         for (unsigned i = 0; i < node_count; ++i) {
+         for (unsigned c = 0; c < nr_candidates; ++c) {
+            unsigned i = candidates[c];
             uint8_t r = live[i];
 
             /* Nodes only interfere if they occupy
@@ -431,6 +459,9 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
    }
 
    block->reg_live_in = preload_live;
+
+   for (unsigned c = 0; c < nr_candidates; ++c)
+      seen[candidates[c]] = 0;
 }
 
 static void
@@ -440,15 +471,25 @@ bi_compute_interference(bi_context *ctx, struct lcra_state *l, bool full_regs,
    bi_compute_liveness_ra(ctx);
    bi_postra_liveness(ctx);
 
-   bi_foreach_block_rev(ctx, blk) {
-      uint8_t *live = mem_dup(blk->live_out, ctx->ssa_alloc);
+   if (ctx->ssa_alloc == 0)
+      return;
 
-      bi_mark_interference(blk, l, live, blk->reg_live_out, ctx->ssa_alloc,
+   uint32_t *candidates = malloc(ctx->ssa_alloc * sizeof(*candidates));
+   uint8_t *seen = calloc(ctx->ssa_alloc, 1);
+   uint8_t *live = malloc(ctx->ssa_alloc);
+
+   bi_foreach_block_rev(ctx, blk) {
+      memcpy(live, blk->live_out, ctx->ssa_alloc);
+
+      bi_mark_interference(blk, l, live, seen, candidates,
+                           blk->reg_live_out, ctx->ssa_alloc,
                            ctx->inputs->is_blend, contains_blend, !full_regs,
                            ctx->arch);
-
-      free(live);
    }
+
+   free(live);
+   free(seen);
+   free(candidates);
 }
 
 static struct lcra_state *
