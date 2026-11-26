@@ -404,7 +404,6 @@ panvk_physical_device_init(struct panvk_physical_device *device,
 
    switch (arch) {
    case 6:
-   case 7:
    case 11:
    case 14:
       if (!os_get_option("PAN_I_WANT_A_BROKEN_VULKAN_DRIVER")) {
@@ -416,6 +415,7 @@ panvk_physical_device_init(struct panvk_physical_device *device,
       }
       break;
 
+   case 7:
    case 10:
    case 12:
    case 13:
