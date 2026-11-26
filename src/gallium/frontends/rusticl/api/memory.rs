@@ -91,6 +91,11 @@ fn validate_mem_flags(flags: cl_mem_flags, validation: MemFlagValidationType) ->
         );
     }
 
+    // Only valid when creating new memory objects.
+    if validation == MemFlagValidationType::Plain {
+        valid_flags |= cl_bitfield::from(CL_MEM_EXT_HOST_PTR_QCOM);
+    }
+
     if flags & !valid_flags != 0 {
         return Err(CL_INVALID_VALUE);
     }
@@ -256,6 +261,14 @@ fn validate_filter_mode(filter_mode: cl_filter_mode) -> CLResult<()> {
 }
 
 fn validate_host_ptr(host_ptr: *mut ::std::os::raw::c_void, flags: cl_mem_flags) -> CLResult<()> {
+    // CL_INVALID_VALUE if <flags> has CL_MEM_EXT_HOST_PTR_QCOM enabled and yet CL_MEM_USE_HOST_PTR
+    // is not enabled.
+    if flags.are_any_bits_set(CL_MEM_EXT_HOST_PTR_QCOM)
+        && flags.are_no_bits_set(CL_MEM_USE_HOST_PTR)
+    {
+        return Err(CL_INVALID_VALUE);
+    }
+
     // CL_INVALID_HOST_PTR if host_ptr is NULL and CL_MEM_USE_HOST_PTR or CL_MEM_COPY_HOST_PTR are
     // set in flags
     if host_ptr.is_null()
@@ -490,6 +503,12 @@ fn create_buffer_with_properties(
     }
 
     let (props, handle) = parse_mem_properties(properties, &c, host_ptr, flags, false)?;
+
+    if flags.are_any_bits_set(CL_MEM_EXT_HOST_PTR_QCOM) {
+        // No allocation type is supported yet.
+        return Err(CL_INVALID_VALUE);
+    }
+
     Ok(MemBase::new_buffer(c, flags, size, host_ptr, props, handle)?.into_cl())
 }
 
@@ -1009,6 +1028,12 @@ fn create_image_with_properties(
 
     // validate host_ptr before merging flags
     validate_host_ptr(host_ptr, flags)?;
+
+    if flags.are_any_bits_set(CL_MEM_EXT_HOST_PTR_QCOM) {
+        // No allocation type is supported yet.
+        return Err(CL_INVALID_VALUE);
+    }
+
     flags = validate_buffer(&desc, flags, format, host_ptr, elem_size.into())?;
 
     // For all image types except CL_MEM_OBJECT_IMAGE1D_BUFFER, if the value specified for flags is 0, the
