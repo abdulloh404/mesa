@@ -300,7 +300,14 @@ fn validate_ext_host_ptr<'a>(
     let ext_host_ptr =
         unsafe { host_ptr.cast::<cl_mem_ext_host_ptr>().as_ref() }.ok_or(CL_INVALID_HOST_PTR)?;
 
-    Ok(ext_host_ptr)
+    // CL_INVALID_VALUE if any of the fields in the struct pointed at by <host_ptr> are invalid.
+    match ext_host_ptr.host_cache_policy {
+        CL_MEM_HOST_UNCACHED_QCOM
+        | CL_MEM_HOST_WRITEBACK_QCOM
+        | CL_MEM_HOST_WRITETHROUGH_QCOM
+        | CL_MEM_HOST_WRITE_COMBINING_QCOM => Ok(ext_host_ptr),
+        _ => Err(CL_INVALID_VALUE),
+    }
 }
 
 fn validate_matching_buffer_flags(mem: &MemBase, flags: cl_mem_flags) -> CLResult<()> {
