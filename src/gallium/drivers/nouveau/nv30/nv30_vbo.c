@@ -195,7 +195,7 @@ nv30_vbo_validate(struct nv30_context *nv30)
 #if UTIL_ARCH_BIG_ENDIAN
    if (1) { /* Figure out where the buffers are getting messed up */
 #else
-   if (unlikely(vertex->need_conversion)) {
+   if (unlikely(vertex->need_conversion) || nv30->vbo_bias_fifo) {
 #endif
       nv30->vbo_fifo = ~0;
       nv30->vbo_user = 0;
@@ -624,6 +624,16 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    } else {
       nv30->vbo_min_index = 0;
       nv30->vbo_max_index = ~0;
+   }
+
+   /* NV30-class 3D has no index bias method, so let the push path add the
+    * bias to the vertex fetches.
+    */
+   bool bias_fifo = info->index_size && draws[0].index_bias &&
+                    nv30->screen->eng3d->oclass < NV40_3D_CLASS;
+   if (bias_fifo != nv30->vbo_bias_fifo) {
+      nv30->vbo_bias_fifo = bias_fifo;
+      nv30->dirty |= NV30_NEW_ARRAYS;
    }
 
    if (nv30->vbo_push_hint != !!nv30->vbo_fifo)

@@ -120,6 +120,7 @@ struct nv30_context {
    unsigned vbo_min_index;
    unsigned vbo_max_index;
    bool vbo_push_hint;
+   bool vbo_bias_fifo;
 
    struct nouveau_heap  *blit_vp;
    struct pipe_resource *blit_fp;
