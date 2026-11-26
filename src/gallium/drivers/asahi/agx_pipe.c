@@ -946,11 +946,11 @@ agx_transfer_map(struct pipe_context *pctx, struct pipe_resource *resource,
    }
 
    struct agx_transfer *transfer = CALLOC_STRUCT(agx_transfer);
+   pipe_resource_reference(&transfer->base.resource, resource);
    transfer->base.level = level;
    transfer->base.usage = usage;
-   transfer->base.box = *box;
+   pipe_transfer_set_box(&transfer->base, box);
 
-   pipe_resource_reference(&transfer->base.resource, resource);
    *out_transfer = &transfer->base;
 
    if (staging_blit) {
