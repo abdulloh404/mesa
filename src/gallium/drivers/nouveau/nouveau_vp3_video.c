@@ -503,7 +503,7 @@ nouveau_vp3_screen_get_video_param(struct pipe_screen *pscreen,
    case PIPE_VIDEO_CAP_SUPPORTED:
       return entrypoint == PIPE_VIDEO_ENTRYPOINT_BITSTREAM &&
          profile >= PIPE_VIDEO_PROFILE_MPEG1 &&
-         profile < PIPE_VIDEO_PROFILE_HEVC_MAIN &&
+         profile <= PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH &&
          firmware_present(pscreen, profile);
    case PIPE_VIDEO_CAP_MAX_WIDTH:
       switch (codec) {

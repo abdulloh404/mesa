@@ -818,7 +818,8 @@ nv84_screen_get_video_param(struct pipe_screen *pscreen,
    switch (param) {
    case PIPE_VIDEO_CAP_SUPPORTED:
       codec = u_reduce_video_profile(profile);
-      return (codec == PIPE_VIDEO_FORMAT_MPEG4_AVC ||
+      return ((codec == PIPE_VIDEO_FORMAT_MPEG4_AVC &&
+               profile <= PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH) ||
               codec == PIPE_VIDEO_FORMAT_MPEG12) &&
          firmware_present(pscreen, codec);
    case PIPE_VIDEO_CAP_MAX_WIDTH:
