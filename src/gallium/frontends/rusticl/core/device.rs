@@ -1138,6 +1138,19 @@ impl DeviceBase {
         }
     }
 
+    /// The smallest row pitch and row pitch alignment of an image created from a buffer.
+    pub fn image_from_buffer_row_pitch(
+        &self,
+        width: usize,
+        pixel_size: usize,
+    ) -> Option<(usize, usize)> {
+        let row_alignment = self.image_pitch_alignment() as usize * pixel_size;
+        let row_pitch = width
+            .checked_mul(pixel_size)?
+            .checked_next_multiple_of(row_alignment)?;
+        Some((row_pitch, row_alignment))
+    }
+
     pub fn image_base_address_alignment(&self) -> cl_uint {
         if self.caps.has_images {
             self.screen.caps().linear_image_base_address_alignment
