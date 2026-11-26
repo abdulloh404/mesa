@@ -3,6 +3,7 @@
 
 #include <string.h>
 #include "nouveau_winsys.h"
+#include "util/u_split_draw.h"
 #include "nouveau_context.h"
 #include "nouveau_buffer.h"
 #include "nv30_context.h"
@@ -117,6 +118,45 @@ PUSH_RESRC(struct nouveau_pushbuf *push, int subc, int mthd, int bin,
 {
    PUSH_MTHD(push, subc, mthd, bin, r->bo, r->offset + data,
              r->domain | access, vor, tor)->priv = r;
+}
+
+/* Most words reserved for one primitive, a quarter of the 512 KiB context
+ * push buffer.
+ */
+#define NV30_PRIM_MAX_WORDS 32768
+
+/* Make room for a whole VERTEX_BEGIN_END ... STOP sequence up front. A
+ * flush inside one would put the fence and the replayed bufctx methods
+ * between the begin and the end, which the hardware rejects with a
+ * DMA_WIDTH_B error.
+ * Callers split primitives larger than this with nv30_split_prim().
+ */
+static inline void
+nv30_reserve_prim(struct nouveau_pushbuf *push, unsigned words)
+{
+   PUSH_SPACE(push, MIN2(words, NV30_PRIM_MAX_WORDS));
+}
+
+/* Split a draw of more than max elements into several sequences, as
+ * u_split_draw() does. Fans, loops, polygons and anything with primitive
+ * restart are drawn in one piece.
+ */
+static inline void
+nv30_split_prim(const struct pipe_draw_info *info, bool restart,
+                unsigned max, unsigned *count, unsigned *step)
+{
+   switch (info->mode) {
+   case MESA_PRIM_LINE_LOOP:
+   case MESA_PRIM_TRIANGLE_FAN:
+   case MESA_PRIM_POLYGON:
+      *step = *count;
+      return;
+   default:
+      if (restart)
+         *step = *count;
+      else
+         u_split_draw(info, max, count, step);
+   }
 }
 
 /* subchannel assignment
