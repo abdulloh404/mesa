@@ -419,12 +419,109 @@ nv30_screen_fence_emit(struct pipe_context *pcontext, uint32_t *sequence,
    nouveau_pushbuf_refn(push, &ref, 1);
 }
 
+#if UTIL_ARCH_BIG_ENDIAN
+/* On a big-endian host, NV34 stores the 3D engine's fence value with its
+ * bytes in the order 3, 0, 1, 2 rather than 3, 2, 1, 0. Read as a plain
+ * word, the value never matches an emitted sequence number, and since
+ * nouveau_fence_update() signals every pending fence up to the one that
+ * matches, every pending fence would signal as soon as the GPU wrote any
+ * fence.
+ *
+ * Other chipsets may differ, so write a known value at init and record
+ * where each byte lands. The fence notifier is 32 bytes and only the first
+ * word holds the sequence number, so the test write goes to the second half.
+ */
+#define NV30_FENCE_CALIBRATE_OFFSET 16
+
+static volatile uint8_t *
+nv30_screen_fence_calibration_map(struct nv30_screen *screen)
+{
+   struct nv04_notify *fence = screen->fence->data;
+
+   return (uint8_t *)screen->notify->map + fence->offset +
+          NV30_FENCE_CALIBRATE_OFFSET;
+}
+
+static void
+nv30_screen_fence_calibrate(struct nv30_screen *screen)
+{
+   struct nouveau_pushbuf *push = screen->base.pushbuf;
+   volatile uint8_t *map = nv30_screen_fence_calibration_map(screen);
+
+   for (unsigned i = 0; i < 4; i++)
+      map[i] = 0xff;
+
+   BEGIN_NV04(push, NV30_3D(FENCE_OFFSET), 2);
+   PUSH_DATA (push, NV30_FENCE_CALIBRATE_OFFSET);
+   PUSH_DATA (push, 0x03020100);
+   PUSH_KICK (push);
+
+   screen->fence_calibration = NV30_FENCE_CALIBRATING;
+}
+
+/* The test write can sit behind other channels' work for seconds, so it is
+ * not waited for. The GPU writes it before any fence the screen emits, so
+ * until it lands no fence has completed. Fences are also checked during
+ * screen init, before the test write is emitted.
+ */
+static bool
+nv30_screen_fence_calibrated(struct nv30_screen *screen)
+{
+   const uint8_t native[4] = { 3, 2, 1, 0 };
+   volatile uint8_t *map = nv30_screen_fence_calibration_map(screen);
+   uint8_t bytes[4], seen = 0;
+
+   if (screen->fence_calibration == NV30_FENCE_CALIBRATED)
+      return true;
+   if (screen->fence_calibration == NV30_FENCE_UNCALIBRATED)
+      return false;
+
+   for (unsigned i = 0; i < 4; i++) {
+      bytes[i] = map[i];
+      if (bytes[i] == 0xff)
+         return false;
+   }
+
+   screen->fence_calibration = NV30_FENCE_CALIBRATED;
+
+   for (unsigned i = 0; i < 4; i++) {
+      if (bytes[i] > 3 || (seen & (1 << bytes[i]))) {
+         NOUVEAU_ERR("unexpected fence calibration result "
+                     "%02x %02x %02x %02x\n",
+                     bytes[0], bytes[1], bytes[2], bytes[3]);
+         memcpy(screen->fence_byte, native, 4);
+         return true;
+      }
+      seen |= 1 << bytes[i];
+      screen->fence_byte[bytes[i]] = i;
+   }
+   return true;
+}
+#endif
+
 static uint32_t
 nv30_screen_fence_update(struct pipe_screen *pscreen)
 {
    struct nv30_screen *screen = nv30_screen(pscreen);
    struct nv04_notify *fence = screen->fence->data;
-   return *(uint32_t *)((char *)screen->notify->map + fence->offset);
+#if UTIL_ARCH_BIG_ENDIAN
+   if (!nv30_screen_fence_calibrated(screen))
+      return screen->base.fence.sequence_ack;
+#endif
+   uint32_t word = *(volatile uint32_t *)((char *)screen->notify->map +
+                                          fence->offset);
+#if UTIL_ARCH_BIG_ENDIAN
+   /* Rearrange the bytes after a single load, so that a fence write landing
+    * between byte loads can't produce a mix of two sequence numbers.
+    */
+   uint8_t bytes[4];
+   memcpy(bytes, &word, 4);
+   word = bytes[screen->fence_byte[0]] |
+          bytes[screen->fence_byte[1]] << 8 |
+          bytes[screen->fence_byte[2]] << 16 |
+          (uint32_t)bytes[screen->fence_byte[3]] << 24;
+#endif
+   return word;
 }
 
 static void
@@ -741,6 +838,10 @@ nv30_screen_create(struct nouveau_device *dev)
    BEGIN_NV04(push, NV05_SIFM(COLOR_CONVERSION), 1);
    PUSH_DATA (push, NV05_SIFM_COLOR_CONVERSION_TRUNCATE);
    PUSH_KICK (push);
+
+#if UTIL_ARCH_BIG_ENDIAN
+   nv30_screen_fence_calibrate(screen);
+#endif
 
    return &screen->base;
 }

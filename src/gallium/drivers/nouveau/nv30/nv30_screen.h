@@ -23,6 +23,15 @@ struct nv30_screen {
 
    struct nouveau_object *ntfy;
    struct nouveau_object *fence;
+   /* Byte of the fence notifier word that holds each byte of the fence
+    * value, from least to most significant. Only used on big-endian hosts.
+    */
+   uint8_t fence_byte[4];
+   enum {
+      NV30_FENCE_UNCALIBRATED,
+      NV30_FENCE_CALIBRATING,
+      NV30_FENCE_CALIBRATED,
+   } fence_calibration;
 
    struct nouveau_object *query;
    struct nouveau_heap *query_heap;
