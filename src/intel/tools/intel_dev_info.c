@@ -101,6 +101,7 @@ print_base_devinfo(const struct intel_device_info *devinfo)
    fprintf(stdout, "   LLC: %u\n", devinfo->has_llc);
    fprintf(stdout, "   threads per EU: %u\n", devinfo->num_thread_per_eu);
    fprintf(stdout, "   L3 banks: %u\n", devinfo->l3_banks);
+   fprintf(stdout, "   L3 bank size: %ukb\n", devinfo->l3_bank_size_kb);
    fprintf(stdout, "   max VS  threads: %u\n", devinfo->max_vs_threads);
    fprintf(stdout, "   max TCS threads: %u\n", devinfo->max_tcs_threads);
    fprintf(stdout, "   max TES threads: %u\n", devinfo->max_tes_threads);
