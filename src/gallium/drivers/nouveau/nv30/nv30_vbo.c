@@ -334,6 +334,18 @@ nv30_vertex_state_bind(struct pipe_context *pipe, void *hwcso)
    nv30->dirty |= NV30_NEW_VERTEX;
 }
 
+/* Most vertices in one VB_VERTEX_BATCH or VB_INDEX_BATCH packet. */
+#define NV30_BATCH_MAX (2047 * 256)
+
+/* Words needed for a VB_VERTEX_BATCH or VB_INDEX_BATCH primitive, including
+ * VERTEX_BEGIN_END and its STOP.
+ */
+static inline unsigned
+nv30_batch_words(unsigned count)
+{
+   return 4 + DIV_ROUND_UP(count, NV30_BATCH_MAX) + DIV_ROUND_UP(count, 256);
+}
+
 static void
 nv30_draw_arrays(struct nv30_context *nv30,
                  unsigned mode, unsigned start, unsigned count,
@@ -344,11 +356,11 @@ nv30_draw_arrays(struct nv30_context *nv30,
 
    prim = nv30_prim_gl(mode);
 
+   nv30_reserve_prim(push, nv30_batch_words(count));
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, prim);
    while (count) {
-      const unsigned mpush = 2047 * 256;
-      unsigned npush  = (count > mpush) ? mpush : count;
+      unsigned npush  = MIN2(count, NV30_BATCH_MAX);
       unsigned wpush  = ((npush + 255) & ~255) >> 8;
 
       count -= npush;
@@ -500,11 +512,11 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
    }
 
    if (nv30_hw_idxbuf(nv30, info)) {
+      nv30_reserve_prim(push, nv30_batch_words(count));
       BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (push, prim);
       while (count) {
-         const unsigned mpush = 2047 * 256;
-         unsigned npush  = (count > mpush) ? mpush : count;
+         unsigned npush  = MIN2(count, NV30_BATCH_MAX);
          unsigned wpush  = ((npush + 255) & ~255) >> 8;
 
          count -= npush;
@@ -532,27 +544,46 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
       if (!data)
          return;
 
-      BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
-      PUSH_DATA (push, prim);
-      switch (index_size) {
-      case 1:
-         nv30_draw_elements_inline_u08(push, data, start, count);
-         break;
-      case 2:
-         nv30_draw_elements_inline_u16(push, data, start, count);
-         break;
-      case 4:
-         if (shorten)
-            nv30_draw_elements_inline_u32_short(push, data, start, count);
-         else
-            nv30_draw_elements_inline_u32(push, data, start, count);
-         break;
-      default:
-         assert(0);
-         return;
+      /* An odd element, then pairs of 16-bit elements or one 32-bit
+       * element per word, plus a header per packet.
+       */
+      const bool wide = index_size == 4 && !shorten;
+      const unsigned max = (NV30_PRIM_MAX_WORDS - 32) * (wide ? 1 : 2);
+
+      while (count) {
+         unsigned n = count, step;
+
+         nv30_split_prim(info, info->primitive_restart, max, &n, &step);
+
+         unsigned words = wide ?
+            n + DIV_ROUND_UP(n, NV04_PFIFO_MAX_PACKET_LEN) :
+            2 + n / 2 + DIV_ROUND_UP(n / 2, NV04_PFIFO_MAX_PACKET_LEN);
+         nv30_reserve_prim(push, 4 + words);
+         BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
+         PUSH_DATA (push, prim);
+         switch (index_size) {
+         case 1:
+            nv30_draw_elements_inline_u08(push, data, start, n);
+            break;
+         case 2:
+            nv30_draw_elements_inline_u16(push, data, start, n);
+            break;
+         case 4:
+            if (shorten)
+               nv30_draw_elements_inline_u32_short(push, data, start, n);
+            else
+               nv30_draw_elements_inline_u32(push, data, start, n);
+            break;
+         default:
+            assert(0);
+            return;
+         }
+         BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
+         PUSH_DATA (push, NV30_3D_VERTEX_BEGIN_END_STOP);
+
+         start += step;
+         count -= step;
       }
-      BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
-      PUSH_DATA (push, NV30_3D_VERTEX_BEGIN_END_STOP);
    }
 }
 

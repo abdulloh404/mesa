@@ -257,27 +257,47 @@ nv30_push_vbo(struct nv30_context *nv30, const struct pipe_draw_info *info,
    ctx.prim = nv30_prim_gl(info->mode);
 
    PUSH_RESET(ctx.push, BUFCTX_IDXBUF);
-   BEGIN_NV04(ctx.push, NV30_3D(VERTEX_BEGIN_END), 1);
-   PUSH_DATA (ctx.push, ctx.prim);
-   switch (index_size) {
-   case 0:
-      emit_vertices_seq(&ctx, draw->start, draw->count);
-      break;
-   case 1:
-      emit_vertices_i08(&ctx, draw->start, draw->count);
-      break;
-   case 2:
-      emit_vertices_i16(&ctx, draw->start, draw->count);
-      break;
-   case 4:
-      emit_vertices_i32(&ctx, draw->start, draw->count);
-      break;
-   default:
-      assert(0);
-      break;
+
+   /* The vertex data and a header per packet. */
+   const unsigned max = (NV30_PRIM_MAX_WORDS - 32) / (ctx.vertex_words + 1);
+   unsigned start = draw->start, count = draw->count;
+
+   while (count) {
+      unsigned n = count, step;
+
+      nv30_split_prim(info, ctx.primitive_restart, max, &n, &step);
+
+      /* Plus a restart element and a new packet per restart. */
+      unsigned words = 4 + n * ctx.vertex_words +
+                       DIV_ROUND_UP(n, ctx.packet_vertex_limit);
+      if (ctx.primitive_restart)
+         words += n * 3;
+      nv30_reserve_prim(ctx.push, words);
+      BEGIN_NV04(ctx.push, NV30_3D(VERTEX_BEGIN_END), 1);
+      PUSH_DATA (ctx.push, ctx.prim);
+      switch (index_size) {
+      case 0:
+         emit_vertices_seq(&ctx, start, n);
+         break;
+      case 1:
+         emit_vertices_i08(&ctx, start, n);
+         break;
+      case 2:
+         emit_vertices_i16(&ctx, start, n);
+         break;
+      case 4:
+         emit_vertices_i32(&ctx, start, n);
+         break;
+      default:
+         assert(0);
+         break;
+      }
+      BEGIN_NV04(ctx.push, NV30_3D(VERTEX_BEGIN_END), 1);
+      PUSH_DATA (ctx.push, NV30_3D_VERTEX_BEGIN_END_STOP);
+
+      start += step;
+      count -= step;
    }
-   BEGIN_NV04(ctx.push, NV30_3D(VERTEX_BEGIN_END), 1);
-   PUSH_DATA (ctx.push, NV30_3D_VERTEX_BEGIN_END_STOP);
 
    if (info->index_size && !info->has_user_indices)
       nouveau_resource_unmap(nv04_resource(info->index.resource));

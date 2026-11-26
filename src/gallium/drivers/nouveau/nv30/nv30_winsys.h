@@ -118,6 +118,27 @@ PUSH_RESRC(struct nouveau_pushbuf *push, int subc, int mthd, int bin,
              r->domain | access, vor, tor)->priv = r;
 }
 
+/* Size of the 512 KiB context push buffer. */
+#define NV30_PUSH_WORDS (512 * 1024 / 4)
+
+/* Most words in one piece of a split primitive. */
+#define NV30_PRIM_MAX_WORDS (NV30_PUSH_WORDS / 4)
+
+/* Make room for a whole VERTEX_BEGIN_END ... STOP sequence up front. A
+ * flush inside one would put the replayed bufctx methods between the
+ * begin and the end, which the hardware rejects with a DMA_WIDTH_B error.
+ * nv30_push_vbo() and the inline index path split larger primitives with
+ * nv30_split_prim(). Fans, loops, polygons and restart draws are not
+ * split, so reserve up to a whole push buffer, less room for the methods
+ * replayed after the flush; only a primitive larger than that can still
+ * cross a flush.
+ */
+static inline void
+nv30_reserve_prim(struct nouveau_pushbuf *push, unsigned words)
+{
+   PUSH_SPACE(push, MIN2(words, NV30_PUSH_WORDS - 1024));
+}
+
 /* subchannel assignment
  *
  * 0: <1.0.0 - used by kernel for m2mf

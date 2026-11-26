@@ -138,6 +138,11 @@ nv30_render_draw_elements(struct vbuf_render *render,
    if (!nv30_state_validate(nv30, ~0, false))
       return;
 
+   /* An odd element, then pairs, plus a header per packet. max_indices keeps
+    * this well below NV30_PRIM_MAX_WORDS.
+    */
+   nv30_reserve_prim(push, 6 + count / 2 +
+                     DIV_ROUND_UP(count / 2, NV04_PFIFO_MAX_PACKET_LEN));
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, r->prim);
 
@@ -183,6 +188,7 @@ nv30_render_draw_arrays(struct vbuf_render *render, unsigned start, uint nr)
    if (!nv30_state_validate(nv30, ~0, false))
       return;
 
+   nv30_reserve_prim(push, 5 + ps);
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, r->prim);
 

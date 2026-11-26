@@ -4,6 +4,7 @@
 #include "util/format/u_formats.h"
 #include "util/u_blitter.h"
 #include "util/u_framebuffer.h"
+#include "util/u_split_draw.h"
 
 #include "nv30/nv30_screen.h"
 #include "nv30/nv30_state.h"
@@ -240,5 +241,27 @@ nv30_prim_gl(unsigned prim)
    }
 }
 #endif
+
+/* Split a draw of more than max elements into several sequences, as
+ * u_split_draw() does. Fans, loops, polygons and anything with primitive
+ * restart are drawn in one piece.
+ */
+static inline void
+nv30_split_prim(const struct pipe_draw_info *info, bool restart,
+                unsigned max, unsigned *count, unsigned *step)
+{
+   switch (info->mode) {
+   case MESA_PRIM_LINE_LOOP:
+   case MESA_PRIM_TRIANGLE_FAN:
+   case MESA_PRIM_POLYGON:
+      *step = *count;
+      return;
+   default:
+      if (restart)
+         *step = *count;
+      else
+         u_split_draw(info, max, count, step);
+   }
+}
 
 #endif
