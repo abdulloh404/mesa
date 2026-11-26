@@ -288,6 +288,21 @@ fn validate_host_ptr(host_ptr: *mut ::std::os::raw::c_void, flags: cl_mem_flags)
     Ok(())
 }
 
+fn validate_ext_host_ptr<'a>(
+    c: &Context,
+    host_ptr: *mut c_void,
+) -> CLResult<&'a cl_mem_ext_host_ptr> {
+    if !c.devs.iter().all(|dev| dev.ext_host_ptr_supported()) {
+        return Err(CL_INVALID_VALUE);
+    }
+
+    // SAFETY: CL_MEM_EXT_HOST_PTR_QCOM means host_ptr points to a cl_mem_ext_host_ptr.
+    let ext_host_ptr =
+        unsafe { host_ptr.cast::<cl_mem_ext_host_ptr>().as_ref() }.ok_or(CL_INVALID_HOST_PTR)?;
+
+    Ok(ext_host_ptr)
+}
+
 fn validate_matching_buffer_flags(mem: &MemBase, flags: cl_mem_flags) -> CLResult<()> {
     // CL_INVALID_VALUE if an image is being created from another memory object (buffer or image)
     // under one of the following circumstances:
@@ -505,6 +520,7 @@ fn create_buffer_with_properties(
     let (props, handle) = parse_mem_properties(properties, &c, host_ptr, flags, false)?;
 
     if flags.are_any_bits_set(CL_MEM_EXT_HOST_PTR_QCOM) {
+        validate_ext_host_ptr(&c, host_ptr)?;
         // No allocation type is supported yet.
         return Err(CL_INVALID_VALUE);
     }
@@ -1030,6 +1046,7 @@ fn create_image_with_properties(
     validate_host_ptr(host_ptr, flags)?;
 
     if flags.are_any_bits_set(CL_MEM_EXT_HOST_PTR_QCOM) {
+        validate_ext_host_ptr(&c, host_ptr)?;
         // No allocation type is supported yet.
         return Err(CL_INVALID_VALUE);
     }
