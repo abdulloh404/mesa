@@ -114,6 +114,81 @@ nir_nextafter(nir_builder *b, nir_def *x, nir_def *y)
    return nir_nan_check2(b, x, y, nir_bcsel(b, condeq, x, res));
 }
 
+/**
+ * Correctly rounded fp16 fma(x, y, z) for hardware without a native fp16
+ * fma, built from fp32 operations only (no fp64 needed).
+ *
+ * Let v = x * y + z be the exact result. The product of two halves fits in
+ * 22 significand bits, so x * y is exact in fp32, and only the fp32 addition
+ * rounds. Rounding v to fp32 and then the fp32 result to fp16 can give a
+ * wrong result (double rounding), for example 1027 * 1.5 + 2^-14 gives 1540
+ * instead of 1541. The sum is therefore computed with round-to-odd, which
+ * avoids it:
+ *
+ * 1. sum = fl32(product + c32), and TwoSum gives sum_error with
+ *    sum + sum_error == v exactly under fp32 RTNE (under fp32 RTZ the value of
+ *    sum_error can be off, but its sign and whether it is zero are exact).
+ *    No step can overflow: |v| <= 65504^2 + 65504 < 2^33.
+ *
+ * 2. If sum_error == 0, sum == v and f2f16(sum) is correctly rounded.
+ *    Otherwise v lies strictly between two consecutive fp32 values, and sum
+ *    is one of them. round_to_odd(v) is the one of the two whose last
+ *    significand bit is 1: sum itself if it is odd, else the other one,
+ *    nextafter(sum, +/-INFINITY) with the sign of sum_error (the side of sum
+ *    on which v lies).
+ *
+ * 3. Every fp16 value and every midpoint between two consecutive fp16
+ *    values (the points where an fp16 rounding decision changes) needs at
+ *    most 12 significand bits, so as an fp32 value its last significand bit
+ *    is 0. Between two consecutive fp32 values there is no other fp32 value,
+ *    so no such point lies strictly between v and round_to_odd(v), and
+ *    round_to_odd(v) is odd, so it is not such a point either. v and
+ *    round_to_odd(v) are therefore on the same side of every such point, and
+ *    f2f16 gives the same result for both, under RTNE and under RTZ
+ *    (following float_controls_execution_mode).
+ *
+ * Assumes 1-bit bools, fp16 denorms preserved (no FTZ16), and that
+ * nir_opt_algebraic + nir_opt_algebraic_late run afterward (to lower fsub and
+ * fisfinite).
+ */
+nir_def *
+nir_ffma16_emulated(nir_builder *b, nir_def *x, nir_def *y, nir_def *z)
+{
+   assert(x->bit_size == 16 && y->bit_size == 16 && z->bit_size == 16);
+
+   const unsigned save_ctrl = b->fp_math_ctrl;
+   b->fp_math_ctrl = nir_fp_no_fast_math;
+   nir_def *a32 = nir_f2f32(b, x);
+   nir_def *b32 = nir_f2f32(b, y);
+   nir_def *c32 = nir_f2f32(b, z);
+   nir_def *product = nir_fmul(b, a32, b32);
+   nir_def *sum = nir_fadd(b, product, c32);
+   /* TwoSum (step 1): sum_error = (product + c32) - sum, computed exactly
+    * from the parts of product and c32 that are left out of sum.
+    */
+   nir_def *c32_part = nir_fsub(b, sum, product);
+   nir_def *product_part = nir_fsub(b, sum, c32_part);
+   nir_def *sum_error = nir_fadd(b, nir_fsub(b, product, product_part),
+                                 nir_fsub(b, c32, c32_part));
+   nir_def *inexact = nir_fneu_imm(b, sum_error, 0.0);
+   nir_def *even = nir_ieq_imm(b, nir_iand_imm(b, sum, 1), 0);
+   /* Guard against Inf and NaN so nir_nextafter cannot turn -Inf into -FLT_MAX
+    * or alter non-finite results when sum_error is NaN.
+    */
+   nir_def *make_odd = nir_iand(b, nir_iand(b, inexact, even),
+                                nir_fisfinite(b, sum));
+   /* Step 2: move sum one ulp towards the infinity with the sign of
+    * sum_error. When sum_error is 0, towards is NaN, but make_odd is false
+    * and sum is kept.
+    */
+   nir_def *towards = nir_fmul_imm(b, sum_error, INFINITY);
+   nir_def *odd = nir_bcsel(b, make_odd, nir_nextafter(b, sum, towards), sum);
+   /* Step 3: one rounding from round_to_odd(v) to fp16. */
+   nir_def *res = nir_f2f16(b, odd);
+   b->fp_math_ctrl = save_ctrl;
+   return res;
+}
+
 nir_def *
 nir_normalize(nir_builder *b, nir_def *vec)
 {
