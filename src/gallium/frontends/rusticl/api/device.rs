@@ -7,6 +7,7 @@ use crate::api::types::IdpAccelProps;
 use crate::api::util::*;
 use crate::core::device::*;
 use crate::core::platform::*;
+use crate::core::util::host_page_size;
 use crate::core::version::*;
 
 use mesa_rust_gen::*;
@@ -100,6 +101,10 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             }
             CL_DEVICE_EXTERNAL_MEMORY_IMPORT_HANDLE_TYPES_KHR if dev.memory_sharing_supported() => {
                 v.write::<&[cl_external_memory_handle_type_khr]>(SUPPORTED_EXTERNAL_MEMORY_TYPES)
+            }
+            // Imported memory doesn't need any padding.
+            CL_DEVICE_EXT_MEM_PADDING_IN_BYTES_QCOM if dev.ext_host_ptr_supported() => {
+                v.write::<cl_uint>(0)
             }
             CL_DEVICE_GENERIC_ADDRESS_SPACE_SUPPORT => v.write::<bool>(false),
             CL_DEVICE_GLOBAL_MEM_CACHE_TYPE => v.write::<cl_device_mem_cache_type>(CL_NONE),
@@ -251,6 +256,9 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             }
             CL_DEVICE_OPENCL_C_VERSION => {
                 v.write::<&str>(&format!("OpenCL C {} ", dev.clc_version.api_str()))
+            }
+            CL_DEVICE_PAGE_SIZE_QCOM if dev.ext_host_ptr_supported() => {
+                v.write::<cl_uint>(host_page_size().try_into().map_err(|_| CL_INVALID_VALUE)?)
             }
             // TODO subdevice support
             CL_DEVICE_PARENT_DEVICE => v.write::<cl_device_id>(cl_device_id::from_ptr(ptr::null())),

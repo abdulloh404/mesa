@@ -992,6 +992,10 @@ impl DeviceBase {
         self.memory_sharing_supported() && self.screen.device_uuid().is_some()
     }
 
+    pub fn ext_host_ptr_supported(&self) -> bool {
+        self.can_import_memory()
+    }
+
     /// The layer stride the driver picks for a linear 2D image array with rows of `row_pitch`
     /// bytes, and the alignment of the larger ones it takes on import, 0 if none.
     pub fn linear_image_slice_pitch(
