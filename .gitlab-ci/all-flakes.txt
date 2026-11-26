@@ -3,3 +3,12 @@
 # and the kernel throws an error.
 dEQP-VK.wsi.direct.present_timing.basic.retired_swapchain
 dEQP-VK.wsi.direct_drm.present_timing.basic.retired_swapchain
+
+# fail about 30% of the time, across every gpu
+# test_object_interface:1615:pipeline state: Test failed: Test object has 1 references left.
+vkd3d-test_object_interface
+
+# fail about 2% of the time, across most gpus
+# test_pipeline_library:372: Test failed: Refcount 2 != 1.
+# test_pipeline_library:378: Test failed: ID3D12Device has 1 references left.
+vkd3d-test_pipeline_library
