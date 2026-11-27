@@ -296,7 +296,7 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
        */
       if (params->is_3d) {
          if (level == 0) {
-            slice->size0 = align(nblocksy * pitch, 4096);
+            slice->size0 = align(nblocksy * pitch, LAYER_SIZE_ALIGNMENT);
          } else if (min_3d_layer_size) {
             slice->size0 = min_3d_layer_size;
          } else {
@@ -315,8 +315,9 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
                min_3d_layer_size = slice->size0 = nblocksy * pitch;
 
             /* If the size would become un-page-aligned, stay aligned instead. */
-            if (align(slice->size0, 4096) != slice->size0)
-               min_3d_layer_size = slice->size0 = align(slice->size0, 4096);
+            if (align(slice->size0, LAYER_SIZE_ALIGNMENT) != slice->size0)
+               min_3d_layer_size = slice->size0 =
+                  align(slice->size0, LAYER_SIZE_ALIGNMENT);
          }
       } else {
          slice->size0 = nblocksy * pitch;
@@ -340,7 +341,7 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
    }
 
    if (layout->layer_first)
-      layout->layer_size = align64(layout->size, 4096);
+      layout->layer_size = align64(layout->size, LAYER_SIZE_ALIGNMENT);
 
    if (layout->layer_first && !explicit_layout) {
       if (params->sparse) {

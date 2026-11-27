@@ -195,6 +195,7 @@ fdl_pitch(const struct fdl_layout *layout, unsigned level)
 #define RGB_TILE_WIDTH_ALIGNMENT  64
 #define RGB_TILE_HEIGHT_ALIGNMENT 16
 #define UBWC_PLANE_SIZE_ALIGNMENT 4096
+#define LAYER_SIZE_ALIGNMENT      4096
 
 static inline uint32_t
 fdl_ubwc_pitch(const struct fdl_layout *layout, unsigned level)
