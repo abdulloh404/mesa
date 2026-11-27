@@ -79,6 +79,11 @@ static unsigned
 instr_cost(loop_info_state *state, nir_instr *instr,
            const nir_shader_compiler_options *options)
 {
+
+   unsigned cb_cost = 0;
+   if (options->loop_instr_cost_cb && options->loop_instr_cost_cb(instr, &cb_cost))
+      return cb_cost;
+
    if (instr->type == nir_instr_type_intrinsic ||
        instr->type == nir_instr_type_tex)
       return 1;
