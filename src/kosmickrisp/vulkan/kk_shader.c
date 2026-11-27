@@ -485,6 +485,9 @@ kk_lower_fs_blend(nir_shader *nir,
    }
    /* Fold constant offset srcs for IO. */
    NIR_PASS(_, nir, nir_opt_constant_folding);
+   NIR_PASS(_, nir, nir_lower_io_to_scalar, nir_var_shader_out, NULL, NULL);
+   NIR_PASS(_, nir, nir_opt_cse);
+   NIR_PASS(_, nir, nir_opt_vectorize_io, nir_var_shader_out, false);
    NIR_PASS(_, nir, nir_lower_blend, &opts);
 }
 
