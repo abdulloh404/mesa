@@ -36,9 +36,26 @@
 #else
 #include <vulkan/vulkan.h>
 typedef struct vk_ir_node vk_ir_node;
+typedef struct vk_ir_triangle_node vk_ir_triangle_node;
+typedef struct vk_ir_aabb_node vk_ir_aabb_node;
+typedef struct vk_ir_instance_node vk_ir_instance_node;
+typedef struct vk_ir_header vk_ir_header;
+typedef struct morton_ready_count morton_ready_count;
+typedef struct key32_id_pair key32_id_pair;
+typedef struct key64_id_pair key64_id_pair;
+typedef struct vk_prefix_scan_partition vk_prefix_scan_partition;
 typedef struct vk_global_sync_data vk_global_sync_data;
 typedef struct vk_bvh_geometry_data vk_bvh_geometry_data;
+typedef struct triangle_vertices triangle_vertices;
+typedef struct triangle_indices triangle_indices;
 
+#ifdef C_TO_NIR
+typedef float4 mat3x4[3];
+typedef float3 vec3;
+typedef float4 vec4;
+typedef float4 mat4[4];
+typedef float3 mat3[3];
+#else
 typedef struct {
    float values[3][4];
 } mat3x4;
@@ -48,6 +65,7 @@ typedef struct {
    float y;
    float z;
 } vec3;
+#endif
 
 typedef struct vk_aabb vk_aabb;
 #endif
@@ -417,6 +435,16 @@ struct AccelerationStructureInstance {
 TYPE(AccelerationStructureInstance, 8);
 
 TYPE(vk_prefix_scan_partition, 4);
+
+#elif defined(C_TO_NIR)
+
+#define REF(type) nir_global type *
+#define VOID_REF  nir_global void *
+
+#define INFINITY (1.0f / 0.0f)
+#define NAN      (0.0f / 0.0f)
+#define NAN_F16  (0.0h / 0.0h)
+
 
 #else
 
