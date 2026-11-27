@@ -11,10 +11,6 @@ bvh_shaders = [
     'encode_triangles_gfx12',
   ],
   [
-    'encode.comp',
-    'encode',
-  ],
-  [
     'update.comp',
     'update',
   ],
@@ -60,6 +56,7 @@ foreach s : bvh_shaders
 endforeach
 
 bvh_c_shaders = [
+  'encode',
   'header',
   'copy',
   'copy_addrs',

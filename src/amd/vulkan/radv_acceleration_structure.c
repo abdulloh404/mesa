@@ -26,8 +26,8 @@ static const uint8_t copy_nir[] = {
 #include "bvh/copy_nir.bin"
 };
 
-static const uint32_t encode_spv[] = {
-#include "bvh/encode.spv.h"
+static const uint8_t encode_nir[] = {
+#include "bvh/encode_nir.bin"
 };
 
 static const uint32_t encode_gfx12_spv[] = {
@@ -798,8 +798,8 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       radv_utrace_begin_encode_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_spv, sizeof(encode_spv),
-                                sizeof(struct encode_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_nir, sizeof(encode_nir),
+                                    sizeof(struct encode_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];

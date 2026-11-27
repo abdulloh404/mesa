@@ -102,6 +102,15 @@ struct radv_bvh_instance_node {
    mat3x4 otw_matrix;
 };
 
+#ifdef C_TO_NIR
+
+struct radv_aabb16 {
+   half3 min;
+   half3 max;
+};
+
+#else
+
 struct radv_aabb16 {
    float16_t min_x;
    float16_t min_y;
@@ -110,6 +119,8 @@ struct radv_aabb16 {
    float16_t max_y;
    float16_t max_z;
 };
+
+#endif
 
 struct radv_bvh_box16_node {
    uint32_t children[4];
@@ -145,11 +156,58 @@ struct radv_bvh_box32_node {
 
 #define RADV_GFX12_BVH_NODE_SIZE 128
 
+#ifdef C_TO_NIR
+struct radv_gfx12_box_child {
+   uint32_t min_x : 12;
+   uint32_t min_y : 12;
+   uint32_t cull_flags : 4;
+   uint32_t unused : 4;
+
+   uint32_t min_z : 12;
+   uint32_t max_x : 12;
+   uint32_t instance_mask : 8;
+
+   uint32_t max_y : 12;
+   uint32_t max_z : 12;
+   uint32_t node_type : 4;
+   uint32_t node_size : 4;
+};
+
+struct radv_gfx12_primitive_header {
+   uint32_t x_vertex_bits_minus_1 : 5;
+   uint32_t y_vertex_bits_minus_1 : 5;
+   uint32_t z_vertex_bits_minus_1 : 5;
+   uint32_t trailing_zero_bits : 5;
+   uint32_t geom_index_base_bits_div2 : 4;
+   uint32_t geom_index_bits_div2 : 4;
+   uint32_t tri_pair_count_minus_1 : 3;
+   uint32_t vertex_type : 1;
+   uint32_t prim_index_base_bits : 5;
+   uint32_t prim_index_bits : 5;
+};
+
+struct radv_gfx12_tri_pair_desc {
+   uint32_t prim_range_stop : 1;
+   uint32_t tri1_double_sided : 1;
+   uint32_t tri1_opaque : 1;
+   uint32_t tri1_v0_idx : 4;
+   uint32_t tri1_v1_idx : 4;
+   uint32_t tri1_v2_idx : 4;
+   uint32_t tri0_double_sided : 1;
+   uint32_t tri0_opaque : 1;
+   uint32_t tri0_v0_idx : 4;
+   uint32_t tri0_v1_idx : 4;
+   uint32_t tri0_v2_idx : 4;
+};
+
+#else
 struct radv_gfx12_box_child {
    uint32_t dword0;
    uint32_t dword1;
    uint32_t dword2;
 };
+
+#endif
 
 #ifndef VULKAN
 typedef struct radv_gfx12_box_child radv_gfx12_box_child;
