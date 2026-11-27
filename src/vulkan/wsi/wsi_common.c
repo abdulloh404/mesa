@@ -238,6 +238,10 @@ wsi_device_init(struct wsi_device *wsi,
    WSI_GET_CB(UnmapMemory);
    if (wsi->has_present_wait)
       WSI_GET_CB(WaitSemaphores);
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   WSI_GET_CB(GetSemaphoreWin32HandleKHR);
+   WSI_GET_CB(GetMemoryWin32HandlePropertiesKHR);
+#endif
 #undef WSI_GET_CB
 
 #if defined(VK_USE_PLATFORM_XCB_KHR)
@@ -424,12 +428,9 @@ get_blit_type(const struct wsi_device *wsi,
          WSI_SWAPCHAIN_BUFFER_BLIT : WSI_SWAPCHAIN_NO_BLIT;
    }
 #endif
-#ifdef _WIN32
-   case WSI_IMAGE_TYPE_DXGI: {
-      const struct wsi_dxgi_image_params *dxgi_params =
-         container_of(params, const struct wsi_dxgi_image_params, base);
-      return wsi_dxgi_image_needs_blit(wsi, dxgi_params, device);
-   }
+#if defined(VK_USE_PLATFORM_WIN32_KHR)
+   case WSI_IMAGE_TYPE_DXGI:
+      return WSI_SWAPCHAIN_IMAGE_BLIT;
 #endif
 #if defined(VK_USE_PLATFORM_METAL_EXT)
    case WSI_IMAGE_TYPE_METAL: {
@@ -686,6 +687,8 @@ wsi_swapchain_finish(struct wsi_swapchain *chain)
                                 &chain->alloc);
    chain->wsi->DestroySemaphore(chain->device, chain->present_id_timeline,
                                 &chain->alloc);
+
+   chain->wsi->DestroySemaphore(chain->device, chain->dxgi.present_semaphore, &chain->alloc);
 
    if (chain->cmd_pools) {
       int cmd_pools_count = chain->blit.queue != NULL ?
@@ -2261,6 +2264,9 @@ wsi_signal_semaphore_for_image(struct vk_device *device,
                                        &semaphore->temporary);
    if (result != VK_ERROR_FEATURE_NOT_PRESENT)
       return result;
+#elif defined(VK_USE_PLATFORM_WIN32_KHR)
+   if (chain->dxgi.present_semaphore != VK_NULL_HANDLE)
+      return wsi_create_sync_for_dwm_scanout_wait(chain, &semaphore->temporary);
 #endif
 
    return vk_sync_create(device, &vk_sync_dummy_type,
@@ -2291,6 +2297,9 @@ wsi_signal_fence_for_image(struct vk_device *device,
                                        &fence->temporary);
    if (result != VK_ERROR_FEATURE_NOT_PRESENT)
       return result;
+#elif defined(VK_USE_PLATFORM_WIN32_KHR)
+   if (chain->dxgi.present_semaphore != VK_NULL_HANDLE)
+      return wsi_create_sync_for_dwm_scanout_wait(chain, &fence->temporary);
 #endif
 
    return vk_sync_create(device, &vk_sync_dummy_type,
@@ -2670,6 +2679,15 @@ wsi_common_queue_present(const struct wsi_device *wsi,
             .semaphore = swapchain->dma_buf_semaphore,
          };
          wsi_image_signal_info_add_semaphore(&image_signal_infos[i], sem_info);
+      } else if (swapchain->dxgi.present_semaphore != VK_NULL_HANDLE) {
+         const VkSemaphoreSubmitInfo dxgi_semaphore_info = {
+            .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = swapchain->dxgi.present_semaphore,
+            .value     = ++swapchain->dxgi.present_semaphore_value,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+         };
+
+         wsi_image_signal_info_add_semaphore(&image_signal_infos[i], dxgi_semaphore_info);
       }
 
       uint64_t present_id = 0;

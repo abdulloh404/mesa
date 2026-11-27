@@ -33,6 +33,8 @@
 #include "vk_instance.h"
 #include "vk_physical_device.h"
 #include "vk_util.h"
+#include "vk_device.h"
+#include "vk_semaphore.h"
 #include "wsi_common_entrypoints.h"
 #include "wsi_common_private.h"
 
@@ -72,7 +74,9 @@ struct wsi_win32_image {
    enum wsi_win32_image_state state;
    struct wsi_win32_swapchain *chain;
    struct {
-      ID3D12Resource *swapchain_res;
+      ID3D12Resource            *swapchain_res;
+      ID3D12CommandAllocator    *command_allocator;
+      ID3D12GraphicsCommandList *command_list;
    } dxgi;
    struct {
       HDC dc;
@@ -109,7 +113,48 @@ struct wsi_win32_swapchain {
    VkExtent2D                 extent;
    HWND wnd;
    HDC chain_dc;
+   ID3D12Fence                *present_fence;
    struct wsi_win32_image     images[0];
+};
+
+struct wsi_win32_binary_sync {
+   struct vk_sync sync;
+
+   uint64_t next_point;
+   struct vk_sync *timeline;
+};
+
+static VkResult
+wsi_win32_binary_sync_init(struct vk_device *device, struct vk_sync *sync, uint64_t initial_value)
+{
+   return VK_SUCCESS;
+}
+
+static void
+wsi_win32_binary_sync_finish(struct vk_device *device, struct vk_sync *sync)
+{}
+
+static VkResult
+wsi_win32_binary_sync_wait(
+   struct vk_device *device, struct vk_sync *sync, uint64_t wait_value,
+   enum vk_sync_wait_flags wait_flags, uint64_t abs_timeout_ns)
+{
+   struct wsi_win32_binary_sync *binary = (struct wsi_win32_binary_sync *) sync;
+
+   /* The shared present fence is always signaled at acquire time, therefore we may return immediately. */
+   if (wait_flags & VK_SYNC_WAIT_PENDING)
+      return VK_SUCCESS;
+
+   return vk_sync_wait(device, binary->timeline, binary->next_point, wait_flags, abs_timeout_ns);
+}
+
+static const struct vk_sync_type wsi_win32_sync_type = {
+   .size = sizeof(struct wsi_win32_binary_sync),
+   .features =
+      (enum vk_sync_features) (VK_SYNC_FEATURE_BINARY | VK_SYNC_FEATURE_GPU_WAIT | VK_SYNC_FEATURE_CPU_WAIT | VK_SYNC_FEATURE_WAIT_PENDING),
+   .init   = wsi_win32_binary_sync_init,
+   .finish = wsi_win32_binary_sync_finish,
+   .wait   = wsi_win32_binary_sync_wait,
 };
 
 VKAPI_ATTR VkBool32 VKAPI_CALL
@@ -183,9 +228,7 @@ wsi_win32_surface_get_capabilities(VkIcdSurfaceBase *surf,
    if (!GetClientRect(surface->hwnd, &win_rect))
       return VK_ERROR_SURFACE_LOST_KHR;
 
-   caps->surfaceCapabilities.minImageCount = 1;
-
-   if (!wsi_device->sw && wsi_device->win32.get_d3d12_command_queue) {
+   if (!wsi_device->sw) {
       /* DXGI doesn't support random presenting order (images need to
        * be presented in the order they were acquired), so we can't
        * expose more than two image per swapchain.
@@ -417,7 +460,7 @@ wsi_win32_surface_get_present_modes(VkIcdSurfaceBase *surface,
 {
    const VkPresentModeKHR *array;
    size_t array_size;
-   if (wsi_device->sw || !wsi_device->win32.get_d3d12_command_queue) {
+   if (wsi_device->sw) {
       array = present_modes_gdi;
       array_size = ARRAY_SIZE(present_modes_gdi);
    } else {
@@ -458,6 +501,21 @@ wsi_win32_surface_get_present_rectangles(VkIcdSurfaceBase *surface,
    return vk_outarray_status(&out);
 }
 
+VkResult wsi_create_sync_for_dwm_scanout_wait(const struct wsi_swapchain *chain, struct vk_sync **sync_out)
+{
+   VkResult result = vk_sync_create(vk_device_from_handle(chain->device), &wsi_win32_sync_type, (enum vk_sync_flags) 0, 0, sync_out);
+   if (result != VK_SUCCESS)
+      return result;
+
+   struct wsi_win32_binary_sync *binary = (struct wsi_win32_binary_sync *) *sync_out;
+   struct vk_sync *timeline = &vk_semaphore_from_handle(chain->dxgi.present_semaphore)->permanent;
+
+   binary->timeline   = timeline;
+   binary->next_point = chain->dxgi.present_semaphore_value;
+
+   return VK_SUCCESS;
+}
+
 static VkResult
 wsi_create_dxgi_image_mem(const struct wsi_swapchain *drv_chain,
                           const struct wsi_image_info *info,
@@ -477,17 +535,7 @@ wsi_create_dxgi_image_mem(const struct wsi_swapchain *drv_chain,
                                      IID_PPV_ARGS(&win32_image->dxgi.swapchain_res))))
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
-   VkResult result =
-      wsi->win32.create_image_memory(chain->base.device,
-                                     win32_image->dxgi.swapchain_res,
-                                     &chain->base.alloc,
-                                     chain->base.blit.type == WSI_SWAPCHAIN_NO_BLIT ?
-                                     &image->memory : &image->blit.memory);
-   if (result != VK_SUCCESS)
-      return result;
-
-   if (chain->base.blit.type == WSI_SWAPCHAIN_NO_BLIT)
-      return VK_SUCCESS;
+   ID3D12Device *d3d12_device = (ID3D12Device *) wsi->win32.get_d3d12_device(chain->base.device);
 
    struct wsi_image_create_info blit_wsi = {
       VK_STRUCTURE_TYPE_WSI_IMAGE_CREATE_INFO_MESA,
@@ -516,8 +564,54 @@ wsi_create_dxgi_image_mem(const struct wsi_swapchain *drv_chain,
    }
    create.initialLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
-   result = wsi->CreateImage(chain->base.device, &create,
+   VkResult result = wsi->CreateImage(chain->base.device, &create,
                              &chain->base.alloc, &image->blit.image);
+   if (result != VK_SUCCESS)
+      return result;
+
+   VkImportMemoryWin32HandleInfoKHR import_blit_memory_info = {
+      VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR,
+      NULL,
+      VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT,
+      NULL,
+      NULL,
+   };
+
+   HRESULT hr = d3d12_device->CreateSharedHandle(
+      (ID3D12DeviceChild *) win32_image->dxgi.swapchain_res,
+      NULL,
+      GENERIC_ALL,
+      NULL,
+      &import_blit_memory_info.handle
+   );
+   if (FAILED(hr))
+      return VK_ERROR_INITIALIZATION_FAILED;
+
+   VkMemoryWin32HandlePropertiesKHR properties;
+   result =
+      wsi->GetMemoryWin32HandlePropertiesKHR(chain->base.device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT, import_blit_memory_info.handle, &properties);
+   if (result != VK_SUCCESS) {
+      CloseHandle(import_blit_memory_info.handle);
+      return result;
+   }
+
+   VkMemoryDedicatedAllocateInfo blit_memory_dedicated_info = {
+      VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+      NULL,
+      image->blit.image,
+      VK_NULL_HANDLE,
+   };
+
+   VkMemoryAllocateInfo blit_memory_info = {
+      VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+      &blit_memory_dedicated_info,
+      0, /* Pursuant to the VkMemoryAllocateInfo specification, 'allocationSize' is ignored for D3D12 resources. */
+      info->select_blit_dst_memory_type(wsi, properties.memoryTypeBits),
+   };
+   __vk_append_struct(&blit_memory_info, &import_blit_memory_info);
+
+   result = wsi->AllocateMemory(chain->base.device, &blit_memory_info, &chain->base.alloc, &image->blit.memory);
+   CloseHandle(import_blit_memory_info.handle);
    if (result != VK_SUCCESS)
       return result;
 
@@ -546,16 +640,61 @@ wsi_create_dxgi_image_mem(const struct wsi_swapchain *drv_chain,
                               &chain->base.alloc, &image->memory);
 }
 
-enum wsi_swapchain_blit_type
-wsi_dxgi_image_needs_blit(const struct wsi_device *wsi,
-                          const struct wsi_dxgi_image_params *params,
-                          VkDevice device)
+static VkResult
+wsi_finish_dxgi_image_create(const struct wsi_swapchain *chain,
+                             const struct wsi_image_info *info,
+                             struct wsi_image *image)
 {
-   if (wsi->win32.requires_blits && wsi->win32.requires_blits(device))
-      return WSI_SWAPCHAIN_IMAGE_BLIT;
-   else if (params->storage_image)
-      return WSI_SWAPCHAIN_IMAGE_BLIT;
-   return WSI_SWAPCHAIN_NO_BLIT;
+   struct wsi_win32_swapchain *win32_chain = container_of(chain, struct wsi_win32_swapchain, base);
+   struct wsi_win32_image *win32_image = container_of(image, struct wsi_win32_image, base);
+
+   struct wsi_device *wsi_device = win32_chain->wsi->wsi;
+
+   if (wsi_device->win32.needs_explicit_dxgi_sync) {
+      ID3D12Device *d3d12_device = (ID3D12Device *)wsi_device->win32.get_d3d12_device(chain->device);
+      HRESULT hr = d3d12_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&win32_image->dxgi.command_allocator));
+      if (FAILED(hr))
+         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+
+      hr = d3d12_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                           win32_image->dxgi.command_allocator, NULL,
+                                           IID_PPV_ARGS(&win32_image->dxgi.command_list));
+      if (FAILED(hr)) {
+         win32_image->dxgi.command_allocator->Release();
+         win32_image->dxgi.command_allocator = NULL;
+         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+      }
+
+      ID3D12GraphicsCommandList *list = win32_image->dxgi.command_list;
+
+      D3D12_RESOURCE_BARRIER barrier = {};
+      barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+      barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+      barrier.Transition.pResource   = win32_image->dxgi.swapchain_res;
+
+      barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+      barrier.Transition.StateAfter  = D3D12_RESOURCE_STATE_RENDER_TARGET;
+      list->ResourceBarrier(1, &barrier);
+
+      list->DiscardResource(win32_image->dxgi.swapchain_res, NULL);
+
+      barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+      barrier.Transition.StateAfter  = D3D12_RESOURCE_STATE_PRESENT;
+      list->ResourceBarrier(1, &barrier);
+
+      hr = list->Close();
+      if (FAILED(hr)) {
+         win32_image->dxgi.command_allocator->Release();
+         win32_image->dxgi.command_allocator = NULL;
+
+         win32_image->dxgi.command_list->Release();
+         win32_image->dxgi.command_list = NULL;
+
+         return VK_ERROR_INITIALIZATION_FAILED;
+      }
+   }
+
+   return wsi_finish_create_blit_context(chain, info, image);
 }
 
 VkResult
@@ -569,13 +708,11 @@ wsi_dxgi_configure_image(const struct wsi_swapchain *chain,
    if (result != VK_SUCCESS)
       return result;
 
+   wsi_configure_image_blit_image(chain, info);
+   info->select_image_memory_type = wsi_select_device_memory_type;
+   info->select_blit_dst_memory_type = wsi_select_device_memory_type;
    info->create_mem = wsi_create_dxgi_image_mem;
-
-   if (chain->blit.type != WSI_SWAPCHAIN_NO_BLIT) {
-      wsi_configure_image_blit_image(chain, info);
-      info->select_image_memory_type = wsi_select_device_memory_type;
-      info->select_blit_dst_memory_type = wsi_select_device_memory_type;
-   }
+   info->finish_create = wsi_finish_dxgi_image_create;
 
    return VK_SUCCESS;
 }
@@ -632,6 +769,10 @@ wsi_win32_image_finish(struct wsi_win32_swapchain *chain,
 {
    if (image->dxgi.swapchain_res)
       image->dxgi.swapchain_res->Release();
+   if (image->dxgi.command_allocator)
+      image->dxgi.command_allocator->Release();
+   if (image->dxgi.command_list)
+      image->dxgi.command_list->Release();
 
    if (image->sw.dc)
       DeleteDC(image->sw.dc);
@@ -654,6 +795,9 @@ wsi_win32_swapchain_destroy(struct wsi_swapchain *drv_chain,
 
    if (chain->surface->current_swapchain == chain)
       chain->surface->current_swapchain = NULL;
+
+   if (chain->present_fence)
+      chain->present_fence->Release();
 
    if (chain->dxgi)
       chain->dxgi->Release();
@@ -794,6 +938,14 @@ wsi_win32_acquire_next_image(struct wsi_swapchain *drv_chain,
                                       false, info->timeout) != VK_SUCCESS)
       return VK_TIMEOUT;
 
+   if (chain->wsi->wsi->win32.needs_explicit_dxgi_sync) {
+      ID3D12CommandQueue *d3d12_queue = (ID3D12CommandQueue *) chain->wsi->wsi->win32.get_d3d12_command_queue(chain->base.device);
+      d3d12_queue->ExecuteCommandLists(1, (ID3D12CommandList **) &chain->images[index].dxgi.command_list);
+      HRESULT hr = d3d12_queue->Signal(chain->present_fence, ++chain->base.dxgi.present_semaphore_value);
+      if (FAILED(hr))
+         return VK_ERROR_DEVICE_LOST;
+   }
+
    *image_index = index;
    chain->images[index].state = WSI_IMAGE_DRAWING;
    return VK_SUCCESS;
@@ -823,6 +975,13 @@ wsi_win32_queue_present_dxgi(struct wsi_win32_swapchain *chain,
    UINT sync_interval = chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR ? 1 : 0;
    UINT present_flags = chain->base.present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR ?
       DXGI_PRESENT_ALLOW_TEARING : 0;
+
+   ID3D12CommandQueue *d3d12_queue = (ID3D12CommandQueue *) chain->wsi->wsi->win32.get_d3d12_command_queue(chain->base.device);
+   if (chain->wsi->wsi->win32.needs_explicit_dxgi_sync) {
+      HRESULT hr = d3d12_queue->Wait(chain->present_fence, chain->base.dxgi.present_semaphore_value);
+      if (FAILED(hr))
+         return VK_ERROR_DEVICE_LOST;
+   }
 
    HRESULT hres = chain->dxgi->Present1(sync_interval, present_flags, &params);
    switch (hres) {
@@ -877,6 +1036,61 @@ wsi_win32_queue_present(struct wsi_swapchain *drv_chain,
 }
 
 static VkResult
+wsi_win32_create_shared_fence(struct wsi_win32_swapchain *chain)
+{
+   ID3D12Fence *d3d12_fence;
+   VkSemaphore vk_semaphore;
+
+   struct wsi_device *wsi = chain->wsi->wsi;
+   ID3D12Device *d3d12_device = (ID3D12Device *) wsi->win32.get_d3d12_device(chain->base.device);
+
+   const VkSemaphoreTypeCreateInfo type_info = {
+      VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+      NULL,
+      VK_SEMAPHORE_TYPE_TIMELINE,
+   };
+   const VkExportSemaphoreCreateInfo export_info = {
+      VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
+      &type_info,
+      VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT,
+   };
+   const VkSemaphoreCreateInfo semaphore_info = {
+      VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+      &export_info,
+      0,
+   };
+
+   VkResult result = wsi->CreateSemaphore(chain->base.device, &semaphore_info, &chain->base.alloc, &vk_semaphore);
+   if (result != VK_SUCCESS)
+      return result;
+
+   HANDLE handle = NULL;
+   const VkSemaphoreGetWin32HandleInfoKHR get_info = {
+      VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR,
+      NULL,
+      vk_semaphore,
+      VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT,
+   };
+   result = wsi->GetSemaphoreWin32HandleKHR(chain->base.device, &get_info, &handle);
+   if (result != VK_SUCCESS) {
+      wsi->DestroySemaphore(chain->base.device, vk_semaphore, &chain->base.alloc);
+      return VK_ERROR_INITIALIZATION_FAILED;
+   }
+
+   HRESULT hr = d3d12_device->OpenSharedHandle(handle, IID_PPV_ARGS(&d3d12_fence));
+   CloseHandle(handle);
+   if (FAILED(hr)) {
+      wsi->DestroySemaphore(chain->base.device, vk_semaphore, &chain->base.alloc);
+      return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+   }
+
+   chain->present_fence               = d3d12_fence;
+   chain->base.dxgi.present_semaphore = vk_semaphore;
+
+   return VK_SUCCESS;
+}
+
+static VkResult
 wsi_win32_surface_create_swapchain_dxgi(
    wsi_win32_surface *surface,
    VkDevice device,
@@ -913,7 +1127,7 @@ wsi_win32_surface_create_swapchain_dxgi(
       0,                                  // Usage (filled in below)
       create_info->minImageCount,
       DXGI_SCALING_STRETCH,
-      DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+      DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,   // _DISCARD doesn't support present regions.
       alpha_mode,
       chain->base.present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR ?
          DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u
@@ -924,8 +1138,7 @@ wsi_win32_surface_create_swapchain_dxgi(
    if (image_usage & (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT))
       desc.BufferUsage |= DXGI_USAGE_SHADER_INPUT;
 
-   if (image_usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
-      desc.BufferUsage |= DXGI_USAGE_RENDER_TARGET_OUTPUT;
+   desc.BufferUsage |= DXGI_USAGE_RENDER_TARGET_OUTPUT;
 
    IDXGISwapChain1 *swapchain1;
    if (FAILED(factory->CreateSwapChainForComposition(queue, &desc, NULL, &swapchain1)) ||
@@ -933,6 +1146,12 @@ wsi_win32_surface_create_swapchain_dxgi(
       return VK_ERROR_INITIALIZATION_FAILED;
 
    swapchain1->Release();
+
+   if (wsi->wsi->win32.needs_explicit_dxgi_sync) {
+      VkResult result = wsi_win32_create_shared_fence(chain);
+      if (result != VK_SUCCESS)
+         return result;
+   }
 
    if (!surface->target &&
        FAILED(wsi->dxgi.dcomp->CreateTargetForHwnd(surface->base.hwnd, false, &surface->target)))
@@ -965,6 +1184,15 @@ wsi_win32_surface_create_swapchain(
 
    assert(create_info->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR);
 
+   if (!wsi_device->sw) {
+      assert(
+         wsi->wsi->win32.get_d3d12_device &&
+         wsi->wsi->win32.get_d3d12_command_queue &&
+         wsi_device->GetSemaphoreWin32HandleKHR &&
+         wsi_device->GetMemoryWin32HandlePropertiesKHR
+      );
+   }
+
    const unsigned num_images = create_info->minImageCount;
    struct wsi_win32_swapchain *chain;
    size_t size = sizeof(*chain) + num_images * sizeof(chain->images[0]);
@@ -988,21 +1216,15 @@ wsi_win32_surface_create_swapchain(
       return VK_ERROR_OUT_OF_HOST_MEMORY;
    }
 
-   const VkImageUsageFlags2KHR image_usage = vk_swapchain_usage_flags(create_info);
-
    struct wsi_dxgi_image_params dxgi_image_params = {
       { WSI_IMAGE_TYPE_DXGI },
    };
-   dxgi_image_params.storage_image = (image_usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0;
 
    struct wsi_cpu_image_params cpu_image_params = {
       { WSI_IMAGE_TYPE_CPU },
    };
 
-   bool supports_dxgi = wsi->dxgi.factory &&
-                        wsi->dxgi.dcomp &&
-                        wsi->wsi->win32.get_d3d12_command_queue;
-   struct wsi_base_image_params *image_params = supports_dxgi ?
+   struct wsi_base_image_params *image_params = !wsi_device->sw ?
       &dxgi_image_params.base : &cpu_image_params.base;
 
    VkResult result = wsi_swapchain_init(wsi_device, &chain->base, device,
