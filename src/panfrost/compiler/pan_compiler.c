@@ -83,6 +83,16 @@ pan_use_kraid(unsigned arch, mesa_shader_stage stage, bool internal)
 #endif
 }
 
+bool
+pan_kraid_enabled_for_all_stages(void)
+{
+#ifdef WITH_PANFROST_RUST
+   uint64_t use_kraid = debug_get_option_use_kraid();
+   return (use_kraid & USE_KRAID_ALL) == USE_KRAID_ALL;
+#endif
+   return false;
+}
+
 /**
  * Returns a set of flags which may affect the output of the compiler, used
  * to invalidate caches.  This should be passed into disk_cache_create()

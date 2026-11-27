@@ -282,6 +282,12 @@ main(int argc, const char **argv)
       return 1;
    }
 
+   if (target_arch >= 15 && !pan_kraid_enabled_for_all_stages()) {
+      fprintf(
+         stderr,
+         "v15 and later architectures require Kraid, outputting empty shaders\n");
+   }
+
    void *mem_ctx = ralloc_context(NULL);
    if (mem_ctx == NULL) {
       fprintf(stderr, "mem_ctx allocation failed\n");
@@ -460,11 +466,14 @@ main(int argc, const char **argv)
          struct util_dynarray shader_binary;
          shader_binary = UTIL_DYNARRAY_INIT;
 
-         pan_shader_compile(clone, &inputs, &shader_binary, &shader_info);
+         /* Only compile if we can, otherwise output an empty shader */
+         if (target_arch < 15 || pan_kraid_enabled_for_all_stages()) {
+            pan_shader_compile(clone, &inputs, &shader_binary, &shader_info);
 
-         assert(shader_info.fau.count * 4 <=
-                   BIFROST_PRECOMPILED_KERNEL_ARGS_SIZE &&
-                "Too many kernel arguments!");
+            assert(shader_info.fau.count * 4 <=
+                      BIFROST_PRECOMPILED_KERNEL_ARGS_SIZE &&
+                   "Too many kernel arguments!");
+         }
 
          print_shader(fp_c, libfunc->name, "default", v, s, &shader_info,
                       &shader_binary);

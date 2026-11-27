@@ -422,6 +422,12 @@ panvk_physical_device_init(struct panvk_physical_device *device,
       goto fail;
    }
 
+   if (arch >= 15 && !pan_kraid_enabled_for_all_stages()) {
+      result = panvk_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,
+                            "v15 and later architectures require Kraid");
+      goto fail;
+   }
+
    result = get_drm_device_ids(device, instance, drm_device);
    if (result != VK_SUCCESS)
       goto fail;
