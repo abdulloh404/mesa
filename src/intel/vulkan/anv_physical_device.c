@@ -346,12 +346,14 @@ get_device_extensions(const struct anv_physical_device *device,
       .KHR_dynamic_rendering                 = true,
       .KHR_dynamic_rendering_local_read      = true,
       .KHR_extended_flags                    = true,
+#if !DETECT_OS_WINDOWS
       .KHR_external_fence                    = true,
       .KHR_external_fence_fd                 = true,
       .KHR_external_memory                   = true,
       .KHR_external_memory_fd                = true,
       .KHR_external_semaphore                = true,
       .KHR_external_semaphore_fd             = true,
+#endif
       .KHR_format_feature_flags2             = true,
       .KHR_fragment_shader_barycentric       = device->info.ver >= 20,
       .KHR_fragment_shading_rate             = device->info.ver >= 11,
@@ -397,7 +399,7 @@ get_device_extensions(const struct anv_physical_device *device,
       .KHR_pipeline_binary                   = true,
       .KHR_pipeline_executable_properties    = true,
       .KHR_pipeline_library                  = true,
-#ifdef ANV_USE_WSI_PLATFORM
+#if defined(ANV_USE_WSI_PLATFORM) && !defined(VK_USE_PLATFORM_WIN32_KHR)
       .KHR_present_id                        = true,
       .KHR_present_id2                       = true,
       .KHR_present_wait                      = true,
@@ -506,7 +508,9 @@ get_device_extensions(const struct anv_physical_device *device,
       .EXT_extended_dynamic_state2           = true,
       .EXT_extended_dynamic_state3           = true,
       .EXT_external_memory_acquire_unmodified = true,
+#if !DETECT_OS_WINDOWS
       .EXT_external_memory_dma_buf           = true,
+#endif
       .EXT_external_memory_host              = device->info.has_userptr_uapi,
       .EXT_external_semaphore_drm_syncobj    = true,
       .EXT_fragment_shader_interlock         = true,
@@ -543,14 +547,16 @@ get_device_extensions(const struct anv_physical_device *device,
       .EXT_nested_command_buffer             = true,
       .EXT_non_seamless_cube_map             = true,
       .EXT_pci_bus_info                      = true,
+#if !DETECT_OS_WINDOWS
       .EXT_physical_device_drm               = true,
+#endif
       .EXT_pipeline_creation_cache_control   = true,
       .EXT_pipeline_creation_feedback        = true,
       .EXT_pipeline_library_group_handles    = rt_enabled,
       .EXT_pipeline_protected_access         = device->has_protected_contexts,
       .EXT_pipeline_robustness               = true,
       .EXT_post_depth_coverage               = true,
-#ifdef ANV_USE_WSI_PLATFORM
+#if defined(ANV_USE_WSI_PLATFORM) && !defined(VK_USE_PLATFORM_WIN32_KHR)
       .EXT_present_timing                    = device->has_reg_timestamp,
 #endif
       .EXT_primitive_topology_list_restart   = true,
@@ -1053,7 +1059,7 @@ get_features(const struct anv_physical_device *pdevice,
       /* VK_EXT_depth_clip_control */
       .depthClipControl = true,
 
-#ifdef ANV_USE_WSI_PLATFORM
+#if defined(ANV_USE_WSI_PLATFORM) && !defined(VK_USE_PLATFORM_WIN32_KHR)
       /* VK_KHR_present_id */
       .presentId = true,
 
@@ -1196,7 +1202,7 @@ get_features(const struct anv_physical_device *pdevice,
       /* VK_KHR_maintenance9 */
       .maintenance9 = true,
 
-#ifdef ANV_USE_WSI_PLATFORM
+#if defined(ANV_USE_WSI_PLATFORM) && !defined(VK_USE_PLATFORM_WIN32_KHR)
       /* VK_KHR_present_id2 */
       .presentId2 = true,
 
@@ -1223,7 +1229,7 @@ get_features(const struct anv_physical_device *pdevice,
       .indirectMemoryCopy = true,
       .indirectMemoryToImageCopy = pdevice->info.verx10 >= 125,
 
-#ifdef ANV_USE_WSI_PLATFORM
+#if defined(ANV_USE_WSI_PLATFORM) && !defined(VK_USE_PLATFORM_WIN32_KHR)
       /* VK_EXT_present_timing */
       .presentTiming = true,
       .presentAtRelativeTime = true,
