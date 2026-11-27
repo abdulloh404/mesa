@@ -38,6 +38,7 @@
 #include "util/libdrm.h"
 #include "drm-uapi/drm_fourcc.h"
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_wayland.h>
 
@@ -2728,11 +2729,44 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
    return true;
 }
 
+static bool
+dri2_wl_has_explicit_device(struct _egl_display *disp)
+{
+   return _eglHasAttrib(disp, EGL_DEVICE_EXT) && disp->Device;
+}
+
+static bool
+dri2_wl_get_explicit_device(struct _egl_display *disp, drmDevicePtr *dev)
+{
+   drmDevicePtr drm, explicit_dev;
+   struct stat st;
+
+   if (!_eglDeviceSupports(disp->Device, _EGL_DEVICE_DRM)) {
+      _eglError(EGL_BAD_MATCH,
+                "wayland-egl: EGL_DEVICE_EXT is not a DRM device");
+      return false;
+   }
+
+   drm = _eglDeviceDrm(disp->Device);
+   if (!(drm->available_nodes & (1 << DRM_NODE_RENDER)) ||
+       stat(drm->nodes[DRM_NODE_RENDER], &st) != 0 ||
+       drmGetDeviceFromDevId(st.st_rdev, 0, &explicit_dev) != 0) {
+      _eglError(EGL_BAD_MATCH,
+                "wayland-egl: EGL_DEVICE_EXT has no usable render node");
+      return false;
+   }
+
+   drmFreeDevice(dev);
+   *dev = explicit_dev;
+   return true;
+}
+
 static EGLBoolean
 dri2_initialize_wayland_drm(struct _egl_display *disp)
 {
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
    drmDevicePtr render_dev, preferred_dev, tranche_dev;
+   bool use_other_gpu;
 
    if (dri2_wl_formats_init(&dri2_dpy->formats) < 0)
       goto cleanup;
@@ -2776,8 +2810,19 @@ dri2_initialize_wayland_drm(struct _egl_display *disp)
       goto cleanup;
    };
 
-   if (loader_get_user_preferred_device(render_dev, &preferred_dev))
-   {
+   if (dri2_wl_has_explicit_device(disp)) {
+      if (!dri2_wl_get_explicit_device(disp, &preferred_dev)) {
+         drmFreeDevice(&render_dev);
+         drmFreeDevice(&preferred_dev);
+         goto cleanup;
+      }
+      use_other_gpu = !loader_drm_devices_match(render_dev, preferred_dev);
+   } else {
+      use_other_gpu =
+         loader_get_user_preferred_device(render_dev, &preferred_dev);
+   }
+
+   if (use_other_gpu) {
       bool found_matching_tranche = false;
 
       /* check if the compositor can sample from the new device */
@@ -3381,6 +3426,19 @@ cleanup:
 EGLBoolean
 dri2_initialize_wayland(struct _egl_display *disp)
 {
+   if (dri2_wl_has_explicit_device(disp)) {
+      if (_eglDeviceSupports(disp->Device, _EGL_DEVICE_SOFTWARE)) {
+         disp->Options.ForceSoftware = EGL_TRUE;
+         return dri2_initialize_wayland_swrast(disp);
+      }
+
+      if (disp->Options.ForceSoftware) {
+         _eglError(EGL_BAD_MATCH,
+                   "wayland-egl: EGL_DEVICE_EXT is not a software device");
+         return EGL_FALSE;
+      }
+   }
+
    if (disp->Options.ForceSoftware)
       return dri2_initialize_wayland_swrast(disp);
    else
