@@ -200,8 +200,36 @@ kk_CreateQueryPool(VkDevice device, const VkQueryPoolCreateInfo *pCreateInfo,
       if (!pdev->settings.gpu_capture_enabled) {
          /* Timestamps are sampled into a Metal counter heap (one entry per query)
           * and resolved into `bo` after the GPU writes them. */
-         pool->ts.heap = mtl_new_timestamp_counter_heap(dev->mtl_handle,
-                                                        pool->vk.query_count);
+         pool->ts.slot = -1;
+         pool->ts.base = 0;
+         if (pool->vk.query_count <= KK_TS_HEAP_SIZE) {
+            simple_mtx_lock(&dev->ts_heaps.lock);
+            for (unsigned i = 0;
+                 i <= dev->ts_heaps.count && i < KK_MAX_TS_HEAPS; i++) {
+               if (i == dev->ts_heaps.count) {
+                  mtl_counter_heap *heap = mtl_new_timestamp_counter_heap(
+                     dev->mtl_handle, KK_TS_HEAP_SIZE);
+                  if (heap == NULL)
+                     break;
+                  dev->ts_heaps.heaps[i] = heap;
+                  util_vma_heap_init(&dev->ts_heaps.vma[i], 1u,
+                                     KK_TS_HEAP_SIZE);
+                  dev->ts_heaps.count++;
+               }
+               uint64_t offset = util_vma_heap_alloc(&dev->ts_heaps.vma[i],
+                                                     pool->vk.query_count, 1u);
+               if (offset != 0u) {
+                  pool->ts.heap = dev->ts_heaps.heaps[i];
+                  pool->ts.base = (uint32_t)(offset - 1u);
+                  pool->ts.slot = (int32_t)i;
+                  break;
+               }
+            }
+            simple_mtx_unlock(&dev->ts_heaps.lock);
+         }
+         if (pool->ts.heap == NULL)
+            pool->ts.heap = mtl_new_timestamp_counter_heap(
+               dev->mtl_handle, pool->vk.query_count);
          if (pool->ts.heap == NULL) {
             kk_DestroyQueryPool(device, kk_query_pool_to_handle(pool),
                                 pAllocator);
@@ -237,7 +265,12 @@ kk_DestroyQueryPool(VkDevice device, VkQueryPool queryPool,
          kk_query_table_remove(dev, &dev->occlusion_queries, remap_index[i]);
       }
    } else if (kk_pool_is_ts(pool)) {
-      if (pool->ts.heap)
+      if (pool->ts.heap && pool->ts.slot >= 0) {
+         simple_mtx_lock(&dev->ts_heaps.lock);
+         util_vma_heap_free(&dev->ts_heaps.vma[pool->ts.slot],
+                            (uint64_t)pool->ts.base + 1u, pool->vk.query_count);
+         simple_mtx_unlock(&dev->ts_heaps.lock);
+      } else if (pool->ts.heap)
          mtl_release(pool->ts.heap);
    }
 
@@ -382,7 +415,7 @@ kk_CmdWriteTimestamp2(VkCommandBuffer commandBuffer,
    enum mtl_render_stages mtl_stage =
       kk_pipeline_stages_to_mtl_render_stage(stage);
 
-   uint32_t heap_index = query;
+   uint32_t heap_index = pool->ts.base + query;
 
    if (cmd->metal.render) {
       /* If we've already issued a timestamp write for a render stage, reuse it
@@ -401,11 +434,11 @@ kk_CmdWriteTimestamp2(VkCommandBuffer commandBuffer,
       if (!reused) {
          struct kk_ts_stage_entry entry = {.heap = pool->ts.heap,
                                            .stage = mtl_stage,
-                                           .index = query};
+                                           .index = pool->ts.base + query};
          util_dynarray_append(&cmd->ts_stage_map, entry);
 
          mtl_render_write_timestamp(cmd->metal.render, mtl_stage, pool->ts.heap,
-                                    query);
+                                    pool->ts.base + query);
       }
    } else {
       /* compute encoder active or nothing active. If the latter, the write will
@@ -417,7 +450,8 @@ kk_CmdWriteTimestamp2(VkCommandBuffer commandBuffer,
                       kk_query_report_addr(dev, pool, query),
                       (uint32_t)LIBKK_QUERY_UNAVAILABLE);
 
-      mtl_compute_write_timestamp(cmd->metal.compute, pool->ts.heap, query);
+      mtl_compute_write_timestamp(cmd->metal.compute, pool->ts.heap,
+                                  pool->ts.base + query);
    }
 
    /* Resolve the Metal timestamp value to all multiview query indices so that

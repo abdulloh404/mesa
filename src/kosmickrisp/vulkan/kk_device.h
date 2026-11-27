@@ -18,7 +18,9 @@
 #include "kosmickrisp/clc/kk_precompiled_shader.h"
 #include "libkk_shaders.h"
 
+#include "util/simple_mtx.h"
 #include "util/u_dynarray.h"
+#include "util/vma.h"
 
 #include "vk_device.h"
 #include "vk_meta.h"
@@ -77,6 +79,16 @@ struct kk_precompiled_cache {
    struct kk_precompiled_shader shaders[LIBKK_NUM_PROGRAMS];
 };
 
+#define KK_TS_HEAP_SIZE 4096u
+#define KK_MAX_TS_HEAPS 64u
+
+struct kk_ts_heaps {
+   simple_mtx_t lock;
+   unsigned count;
+   mtl_counter_heap *heaps[KK_MAX_TS_HEAPS];
+   struct util_vma_heap vma[KK_MAX_TS_HEAPS];
+};
+
 struct kk_device {
    struct vk_device vk;
 
@@ -89,6 +101,7 @@ struct kk_device {
 
    struct kk_sampler_heap samplers;
    struct kk_query_table occlusion_queries;
+   struct kk_ts_heaps ts_heaps;
 
    /* Track all heaps the user allocated so we can set them all as resident when
     * recording as required by Metal. */
