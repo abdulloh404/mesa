@@ -36,8 +36,8 @@
 #include "util/u_math.h"
 #include <stdlib.h>
 
-ASSERTED static bool
-util_idalloc_exists(struct util_idalloc *buf, unsigned id)
+bool
+util_idalloc_exists(const struct util_idalloc *buf, unsigned id)
 {
    return id / 32 < buf->num_set_elements &&
           buf->data[id / 32] & BITFIELD_BIT(id % 32);
@@ -260,8 +260,15 @@ util_idalloc_sparse_alloc(struct util_idalloc_sparse *buf)
 
    for (unsigned i = 0; i < ARRAY_SIZE(buf->segment); i++) {
       if (buf->segment[i].lowest_free_idx <
-          UTIL_IDALLOC_MAX_ELEMS_PER_SEGMENT(buf))
-         return max_ids * i + util_idalloc_alloc(&buf->segment[i]);
+          UTIL_IDALLOC_MAX_ELEMS_PER_SEGMENT(buf)) {
+         unsigned id = util_idalloc_alloc(&buf->segment[i]);
+
+         if (id < max_ids)
+            return max_ids * i + id;
+
+         /* the segment grew past its size, so the id belongs to the next one */
+         util_idalloc_free(&buf->segment[i], id);
+      }
    }
 
    fprintf(stderr, "mesa: util_idalloc_sparse_alloc: "
@@ -308,4 +315,12 @@ util_idalloc_sparse_reserve(struct util_idalloc_sparse *buf, unsigned id)
 {
    unsigned max_ids = UTIL_IDALLOC_MAX_IDS_PER_SEGMENT(buf);
    util_idalloc_reserve(&buf->segment[id / max_ids], id % max_ids);
+}
+
+bool
+util_idalloc_sparse_is_set(const struct util_idalloc_sparse *buf, unsigned id)
+{
+   unsigned max_ids = UTIL_IDALLOC_MAX_IDS_PER_SEGMENT(buf);
+
+   return util_idalloc_exists(&buf->segment[id / max_ids], id % max_ids);
 }

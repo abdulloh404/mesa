@@ -295,6 +295,15 @@ void _mesa_glthread_enable(struct gl_context *ctx)
        ctx->GLThread.DebugOutputSynchronous)
       return;
 
+   /* Buffers were created and deleted without glthread tracking them. */
+   memset(ctx->GLThread.ReservedBufferNames, 0,
+          sizeof(ctx->GLThread.ReservedBufferNames));
+
+   /* Bindings changed without glthread tracking them. */
+   memset(ctx->GLThread.DsaTextureUnits, 0,
+          sizeof(ctx->GLThread.DsaTextureUnits));
+   ctx->GLThread.DsaTextureAnyBound = false;
+
    ctx->GLThread.enabled = true;
    ctx->GLApi = ctx->MarshalExec;
 
@@ -427,6 +436,9 @@ _mesa_glthread_finish(struct gl_context *ctx)
        */
       synced = true;
    }
+
+   /* Every queued glDeleteBuffers has run. */
+   glthread->NumDeletedBufferNames = 0;
 
    if (synced)
       p_atomic_inc(&glthread->stats.num_syncs);

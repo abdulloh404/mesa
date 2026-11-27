@@ -114,6 +114,21 @@ _mesa_unlock_texture(struct gl_context *ctx, struct gl_texture_object *texObj)
 }
 
 
+/* Whether the unit has the texture bound. External textures are left out like
+ * in bind_texture_object, since rebinding them has to invalidate cached
+ * resources.
+ */
+static inline bool
+_mesa_texture_unit_has_name(const struct gl_texture_unit *texUnit, GLuint name)
+{
+   for (unsigned i = 0; i < NUM_TEXTURE_TARGETS; i++) {
+      if (i != TEXTURE_EXTERNAL_INDEX && texUnit->CurrentTex[i] &&
+          texUnit->CurrentTex[i]->Name == name)
+         return true;
+   }
+   return false;
+}
+
 /** Is the texture "complete" in the given context and sampler state? */
 static inline GLboolean
 _mesa_is_texture_complete(const struct gl_context *ctx,

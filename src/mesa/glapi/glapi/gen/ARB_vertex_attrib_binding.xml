@@ -8,7 +8,8 @@
 <category name="GL_ARB_vertex_attrib_binding" number="125">
 
     <function name="BindVertexBuffer" es2="3.1" no_error="true"
-              marshal_call_after="if (COMPAT) _mesa_glthread_VertexBuffer(ctx, bindingindex, buffer, offset, stride);">
+              marshal_call_after="if (COMPAT) _mesa_glthread_VertexBuffer(ctx, bindingindex, buffer, offset, stride);"
+              marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
         <param name="bindingindex" type="GLuint"/>
         <param name="buffer" type="GLuint"/>
         <param name="offset" type="GLintptr"/>
@@ -53,7 +54,8 @@
     </function>
 
     <function name="VertexArrayBindVertexBufferEXT" deprecated="3.1"
-              marshal_call_after="_mesa_glthread_DSAVertexBuffer(ctx, vaobj, bindingindex, buffer, offset, stride);">
+              marshal_call_after="_mesa_glthread_DSAVertexBuffer(ctx, vaobj, bindingindex, buffer, offset, stride);"
+              marshal_call_before="_mesa_glthread_reserve_buffer_name(ctx, buffer);">
         <param name="vaobj" type="GLuint"/>
         <param name="bindingindex" type="GLuint"/>
         <param name="buffer" type="GLuint"/>

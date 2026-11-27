@@ -23,7 +23,8 @@
         <param name="sizes" type="const GLsizeiptr *" count="count"/>
     </function>
 
-    <function name="BindTextures" no_error="true">
+    <function name="BindTextures" no_error="true"
+              marshal_call_after="_mesa_glthread_TextureBindingsChanged(ctx);">
         <param name="first" type="GLuint"/>
         <param name="count" type="GLsizei"/>
         <param name="textures" type="const GLuint *" count="count"/>

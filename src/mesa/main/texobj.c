@@ -38,6 +38,7 @@
 
 #include "macros.h"
 #include "shaderimage.h"
+#include "shared.h"
 #include "teximage.h"
 #include "texobj.h"
 #include "texstate.h"
@@ -1844,6 +1845,11 @@ bind_texture_unit(struct gl_context *ctx, GLuint unit, GLuint texture,
       unbind_textures_from_unit(ctx, unit);
       return;
    }
+
+   /* a bound texture was looked up before and only this context can delete it */
+   if (_mesa_shared_state_single_context(ctx->Shared) &&
+       _mesa_texture_unit_has_name(&ctx->Texture.Unit[unit], texture))
+      return;
 
    /* Get the non-default texture object */
    texObj = _mesa_lookup_texture(ctx, texture);

@@ -53,6 +53,7 @@ _mesa_InitHashTable(struct _mesa_HashTable *table)
    /* Mark ID = 0 as used, so that we don't return it. */
    util_idalloc_sparse_reserve(&table->id_alloc, 0);
    simple_mtx_init(&table->Mutex, mtx_plain);
+   simple_mtx_init(&table->IdMutex, mtx_plain);
 }
 
 /**
@@ -84,6 +85,7 @@ _mesa_DeinitHashTable(struct _mesa_HashTable *table,
    util_idalloc_sparse_fini(&table->id_alloc);
    util_sparse_array_finish(&table->array);
    simple_mtx_destroy(&table->Mutex);
+   simple_mtx_destroy(&table->IdMutex);
 }
 
 /**
@@ -101,9 +103,16 @@ void
 _mesa_HashInsertLocked(struct _mesa_HashTable *table, GLuint key, void *data)
 {
    assert(key);
-   *(void**)util_sparse_array_get(&table->array, key) = data;
 
+   /* Reserve the id before writing the entry. A concurrent id allocation that
+    * writes a placeholder entry could otherwise take the id in between and
+    * overwrite the new entry.
+    */
+   simple_mtx_lock(&table->IdMutex);
    util_idalloc_sparse_reserve(&table->id_alloc, key);
+   simple_mtx_unlock(&table->IdMutex);
+
+   *(void**)util_sparse_array_get(&table->array, key) = data;
 }
 
 /**
@@ -137,7 +146,9 @@ _mesa_HashRemoveLocked(struct _mesa_HashTable *table, GLuint key)
    assert(key);
    *(void**)util_sparse_array_get(&table->array, key) = NULL;
 
+   simple_mtx_lock(&table->IdMutex);
    util_idalloc_sparse_free(&table->id_alloc, key);
+   simple_mtx_unlock(&table->IdMutex);
 }
 
 void
@@ -162,8 +173,36 @@ _mesa_HashWalkLocked(struct _mesa_HashTable *table,
 {
    assert(callback);
 
-   util_idalloc_sparse_foreach_no_zero_safe(&table->id_alloc, id) {
-      callback(*(void**)util_sparse_array_get(&table->array, id), userData);
+   /* IdMutex can't be held across the callbacks, which may remove entries,
+    * so read the id bitmap one word at a time under it.
+    */
+   struct util_idalloc_sparse *ids = &table->id_alloc;
+   const uint32_t ids_per_segment = UTIL_IDALLOC_MAX_IDS_PER_SEGMENT(ids);
+
+   for (uint32_t s = 0; s < ARRAY_SIZE(ids->segment); s++) {
+      const struct util_idalloc *seg = &ids->segment[s];
+
+      for (uint32_t i = 0;; i++) {
+         simple_mtx_lock(&table->IdMutex);
+         uint32_t mask = 0;
+         bool done = i >= seg->num_set_elements;
+         if (!done)
+            mask = seg->data[i] & (s == 0 && i == 0 ? ~0x1 : ~0);
+         simple_mtx_unlock(&table->IdMutex);
+         if (done)
+            break;
+
+         u_foreach_bit(bit, mask) {
+            uint32_t id = s * ids_per_segment + i * 32 + bit;
+
+            simple_mtx_lock(&table->IdMutex);
+            bool set = util_idalloc_sparse_is_set(ids, id);
+            simple_mtx_unlock(&table->IdMutex);
+            if (set)
+               callback(*(void**)util_sparse_array_get(&table->array, id),
+                        userData);
+         }
+      }
    }
 }
 
@@ -188,14 +227,58 @@ _mesa_HashWalk(struct _mesa_HashTable *table,
 GLuint
 _mesa_HashFindFreeKeyBlock(struct _mesa_HashTable *table, GLuint numKeys)
 {
-   return util_idalloc_sparse_alloc_range(&table->id_alloc, numKeys);
+   simple_mtx_lock(&table->IdMutex);
+   GLuint first = util_idalloc_sparse_alloc_range(&table->id_alloc, numKeys);
+   simple_mtx_unlock(&table->IdMutex);
+
+   return first;
 }
 
 bool
 _mesa_HashFindFreeKeys(struct _mesa_HashTable *table, GLuint* keys, GLuint numKeys)
 {
+   simple_mtx_lock(&table->IdMutex);
    for (int i = 0; i < numKeys; i++)
       keys[i] = util_idalloc_sparse_alloc(&table->id_alloc);
+   simple_mtx_unlock(&table->IdMutex);
 
    return true;
+}
+
+/**
+ * Allocate keys and point their entries at data without taking the hash
+ * table mutex, so it doesn't wait for a thread that holds it for long.
+ */
+void
+_mesa_HashAllocKeysWithData(struct _mesa_HashTable *table, GLuint *keys,
+                            GLuint numKeys, void *data)
+{
+   simple_mtx_lock(&table->IdMutex);
+   for (int i = 0; i < numKeys; i++) {
+      keys[i] = util_idalloc_sparse_alloc(&table->id_alloc);
+      *(void**)util_sparse_array_get(&table->array, keys[i]) = data;
+   }
+   simple_mtx_unlock(&table->IdMutex);
+}
+
+/**
+ * Reserve a key that nobody generated, like a key that is used for the first
+ * time, so that it isn't allocated until it is freed. An entry that is already
+ * set is left alone.
+ */
+void
+_mesa_HashReserveKeyIfFree(struct _mesa_HashTable *table, GLuint key,
+                           void *data)
+{
+   assert(key);
+
+   simple_mtx_lock(&table->IdMutex);
+   if (!util_idalloc_sparse_is_set(&table->id_alloc, key)) {
+      void **entry = util_sparse_array_get(&table->array, key);
+
+      if (!*entry)
+         *entry = data;
+      util_idalloc_sparse_reserve(&table->id_alloc, key);
+   }
+   simple_mtx_unlock(&table->IdMutex);
 }

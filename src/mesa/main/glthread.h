@@ -195,6 +195,11 @@ typedef enum {
    M_NUM_MATRIX_STACKS,
 } gl_matrix_index;
 
+/* Number of texture units for which redundant glBindTextureUnit calls are
+ * dropped.
+ */
+#define GLTHREAD_DSA_TEXTURE_UNITS 32
+
 struct glthread_state
 {
    /** Multithreaded queue. */
@@ -293,10 +298,36 @@ struct glthread_state
    GLuint CurrentReadFramebuffer;
    GLuint CurrentProgram;
 
+   /**
+    * Texture and sequence number of the last glBindTextureUnit call per unit
+    * that nothing has invalidated, 0 if unknown. The call is only dropped
+    * once the GL thread has run a call with that sequence number
+    * successfully, which it records in DsaTextureDone.
+    */
+   GLuint DsaTextureUnits[GLTHREAD_DSA_TEXTURE_UNITS];
+   uint32_t DsaTextureSeq[GLTHREAD_DSA_TEXTURE_UNITS];
+   uint32_t DsaTextureDone[GLTHREAD_DSA_TEXTURE_UNITS]; /* GL thread writes */
+   bool DsaTextureAnyBound; /* some DsaTextureUnits entry is not 0 */
+
    /** The last added call of the given function. */
    struct marshal_cmd_CallList *LastCallList;
    struct marshal_cmd_BindBuffer *LastBindBuffer1;
    struct marshal_cmd_BindBuffer *LastBindBuffer2;
+
+   /**
+    * Buffer names known to be reserved, indexed by name % 32. Valid while
+    * Shared->Joins is ReservedBufferNamesJoins, which means that no other
+    * context has joined the share group since they were reserved and could
+    * have deleted them. Only filled while the context is alone.
+    */
+   GLuint ReservedBufferNames[32];
+   unsigned ReservedBufferNamesJoins;
+
+   /** Names passed to glDeleteBuffers since the last sync, which may or may
+    * not have been deleted by the GL thread yet.
+    */
+   GLuint DeletedBufferNames[16];
+   unsigned NumDeletedBufferNames; /**< ARRAY_SIZE + 1 means too many */
 
    /** Global mutex update info. */
    unsigned GlobalLockUpdateBatchCounter;
@@ -344,6 +375,10 @@ void _mesa_glthread_execute_list(struct gl_context *ctx, GLuint list);
 
 void _mesa_glthread_DeleteBuffers(struct gl_context *ctx, GLsizei n,
                                   const GLuint *buffers);
+void _mesa_glthread_GenBuffers(struct gl_context *ctx, GLsizei n,
+                               const GLuint *buffers);
+void _mesa_glthread_reserve_buffer_name_slow(struct gl_context *ctx,
+                                             GLuint buffer);
 
 void _mesa_glthread_BindVertexArray(struct gl_context *ctx, GLuint id);
 void _mesa_glthread_DeleteVertexArrays(struct gl_context *ctx,

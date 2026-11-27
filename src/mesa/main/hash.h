@@ -48,6 +48,10 @@ struct _mesa_HashTable {
    struct util_sparse_array array;
    struct util_idalloc_sparse id_alloc;
    simple_mtx_t Mutex;
+   /* Protects id_alloc alone, so that ids can be allocated without waiting
+    * for the users of Mutex (glthread holds it for a whole batch).
+    */
+   simple_mtx_t IdMutex;
 };
 
 void
@@ -82,6 +86,14 @@ _mesa_HashWalkLocked(struct _mesa_HashTable *table,
 
 GLuint
 _mesa_HashFindFreeKeyBlock(struct _mesa_HashTable *table, GLuint numKeys);
+
+void
+_mesa_HashAllocKeysWithData(struct _mesa_HashTable *table, GLuint *keys,
+                            GLuint numKeys, void *data);
+
+void
+_mesa_HashReserveKeyIfFree(struct _mesa_HashTable *table, GLuint key,
+                           void *data);
 
 bool
 _mesa_HashFindFreeKeys(struct _mesa_HashTable *table, GLuint* keys,
