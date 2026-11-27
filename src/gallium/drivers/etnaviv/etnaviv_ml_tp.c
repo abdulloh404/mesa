@@ -297,6 +297,10 @@ create_detranspose_config(struct etna_ml_subgraph *subgraph, const struct etna_o
    unsigned input_width = operation->input_width;
    unsigned input_height = operation->input_height;
    unsigned input_channels = operation->input_channels;
+   if (input_width == 1) {
+      input_width = input_height;
+      input_height = 1;
+   }
    struct etna_bo *bo = etna_ml_create_bo(subgraph->screen, sizeof(struct etna_tp_params));
 
    etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
