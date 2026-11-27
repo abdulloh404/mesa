@@ -180,22 +180,6 @@ etna_ml_find_producer(const struct pipe_ml_operation *poperations,
    return NULL;
 }
 
-static const struct pipe_ml_operation *
-etna_ml_find_consumer(const struct pipe_ml_operation *poperations,
-                      unsigned count,
-                      unsigned tensor_idx)
-{
-   for (unsigned i = 0; i < count; i++) {
-      const struct pipe_ml_operation *poperation = &poperations[i];
-
-      for (unsigned j = 0; j < poperation->input_count; j++)
-         if (poperation->input_tensors[j]->index == tensor_idx)
-            return poperation;
-   }
-
-   return NULL;
-}
-
 static void
 reference_tensor_with_offset(struct etna_ml_subgraph *subgraph,
                              unsigned src_tensor,
@@ -334,6 +318,10 @@ lower_operations(struct etna_ml_subgraph *subgraph,
                  unsigned count,
                  struct list_head *etna_operations)
 {
+   struct list_head input_replacements;
+
+   list_inithead(&input_replacements);
+
    for (unsigned i = 0; i < count; i++) {
       const struct pipe_ml_operation *poperation = &poperations[i];
       struct etna_operation *operation = calloc(1, sizeof(*operation));
@@ -373,6 +361,11 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             struct etna_ml_tensor *transposed_tensor = etna_ml_get_tensor(subgraph, input_tensors[i]);
             transposed_tensor->exp_layout = tensor->exp_layout;
             transposed_tensor->act_layout = operation_layout;
+
+            struct etna_idx_replacement *replacement = calloc(1, sizeof(*replacement));
+            replacement->idx_old = transpose->input_tensors[0];
+            replacement->idx_new = transpose->output_tensors[0];
+            list_addtail(&replacement->link, &input_replacements);
          }
 
          struct etna_ml_tensor *tensor2 = etna_ml_get_tensor(subgraph, input_tensors[i]);
@@ -524,7 +517,7 @@ lower_operations(struct etna_ml_subgraph *subgraph,
          }
 
          ML_DBG("type %d i %d tensor %d layout %d == %d\n", poperation->type, i, poperation->output_tensors[i]->index, tensor->exp_layout, tensor->act_layout);
-         if (!etna_ml_find_consumer(poperations, count, poperation->output_tensors[i]->index) &&
+         if (poperation->output_tensors[i]->is_external_output &&
              is_3d(poperation->output_tensors[i]) &&
              tensor->exp_layout != tensor->act_layout) {
             ML_DBG("Adding detranspose.\n");
@@ -534,6 +527,28 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             detranspose->input_tensors[0] = operation->output_tensors[i];
             detranspose->output_tensors[0] = poperation->output_tensors[i]->index;
             list_addtail(&detranspose->link, etna_operations);
+
+            struct etna_idx_replacement *replacement = calloc(1, sizeof(*replacement));
+            replacement->idx_old = poperation->output_tensors[i]->index;
+            replacement->idx_new = operation->output_tensors[i];
+            list_addtail(&replacement->link, &input_replacements);
+         }
+      }
+   }
+
+   /*
+    * This can not be folded into the above loop: if there is an Add operation
+    * and then later a Conv2d operation that use the same input tensor, the
+    * Add's input will have to be replaced as well when a Transpose was inserted
+    * before the Conv2d.
+    */
+   list_for_each_entry(struct etna_operation, operation, etna_operations, link) {
+      list_for_each_entry(struct etna_idx_replacement, replacement, &input_replacements, link) {
+         if (operation->output_tensors[0] != replacement->idx_new) {
+            for (int i = 0; i < operation->input_count; i++) {
+               if (operation->input_tensors[i] == replacement->idx_old)
+                  operation->input_tensors[i] = replacement->idx_new;
+            }
          }
       }
    }
@@ -596,6 +611,9 @@ lower_operations(struct etna_ml_subgraph *subgraph,
 
       etna_ml_create_tensor(subgraph, operation->output_tensors[0], operation->output_tensor_sizes[0]);
    }
+
+   list_for_each_entry_safe(struct etna_idx_replacement, replacement, &input_replacements, link)
+      free(replacement);
 
    if (DBG_ENABLED(ETNA_DBG_ML_MSGS))
       dump_graph(etna_operations);
