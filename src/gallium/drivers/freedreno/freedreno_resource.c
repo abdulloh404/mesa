@@ -1155,6 +1155,19 @@ fd_resource_get_handle(struct pipe_screen *pscreen, struct pipe_context *pctx,
    return ret;
 }
 
+uint32_t
+fd_resource_layer_stride_alignment(struct fd_resource *rsc)
+{
+   struct fdl_layout *layout = &rsc->layout;
+
+   /* UBWC flags and the levels of 3D textures don't follow a single stride. */
+   if (!is_a6xx(fd_screen(rsc->b.b.screen)) || layout->ubwc ||
+       (!layout->layer_first && layout->mip_levels > 1))
+      return 0;
+
+   return LAYER_SIZE_ALIGNMENT;
+}
+
 static bool
 fd_resource_get_param(struct pipe_screen *pscreen,
                        struct pipe_context *pctx, struct pipe_resource *prsc,
@@ -1183,6 +1196,9 @@ fd_resource_get_param(struct pipe_screen *pscreen,
       return true;
    case PIPE_RESOURCE_PARAM_LAYER_STRIDE:
       *value = fdl_layer_stride(&rsc->layout, level);
+      return true;
+   case PIPE_RESOURCE_PARAM_LAYER_STRIDE_ALIGNMENT:
+      *value = fd_resource_layer_stride_alignment(rsc);
       return true;
    default:
       return false;
