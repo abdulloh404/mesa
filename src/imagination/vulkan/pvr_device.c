@@ -38,6 +38,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <vulkan/vulkan.h>
 
 #include "hwdef/pvr_hw_utils.h"
@@ -187,6 +188,38 @@ void pvr_rstate_entry_remove(struct pvr_device *device,
    simple_mtx_unlock(&device->rs_mtx);
 }
 
+VkResult pvr_device_memory_import_fd(struct pvr_device *device,
+                                     struct pvr_device_memory *mem,
+                                     int fd,
+                                     VkDeviceSize aligned_alloc_size)
+{
+   VkResult result =
+      device->ws->ops->buffer_create_from_fd(device->ws, fd, &mem->bo);
+   if (result != VK_SUCCESS)
+      return result;
+
+   /* For security purposes, we reject importing the bo if it's smaller
+    * than the requested allocation size. This prevents a malicious client
+    * from passing a buffer to a trusted client, lying about the size, and
+    * telling the trusted client to try and texture from an image that goes
+    * out-of-bounds. This sort of thing could lead to GPU hangs or worse
+    * in the trusted client. The trusted client can protect itself against
+    * this sort of attack but only if it can trust the buffer size.
+    */
+   if (aligned_alloc_size > mem->bo->size) {
+      result = vk_errorf(device,
+                         VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                         "Aligned requested size too large for the given fd "
+                         "%" PRIu64 "B > %" PRIu64 "B",
+                         mem->vk.size,
+                         mem->bo->size);
+      device->ws->ops->buffer_destroy(mem->bo);
+      return result;
+   }
+
+   return VK_SUCCESS;
+}
+
 VkResult pvr_AllocateMemory(VkDevice _device,
                             const VkMemoryAllocateInfo *pAllocateInfo,
                             const VkAllocationCallbacks *pAllocator,
@@ -249,29 +282,12 @@ VkResult pvr_AllocateMemory(VkDevice _device,
          fd_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
          fd_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
 
-      result = device->ws->ops->buffer_create_from_fd(device->ws,
-                                                      fd_info->fd,
-                                                      &mem->bo);
+      result = pvr_device_memory_import_fd(device,
+                                           mem,
+                                           fd_info->fd,
+                                           aligned_alloc_size);
       if (result != VK_SUCCESS)
          goto err_vk_device_memory_destroy;
-
-      /* For security purposes, we reject importing the bo if it's smaller
-       * than the requested allocation size. This prevents a malicious client
-       * from passing a buffer to a trusted client, lying about the size, and
-       * telling the trusted client to try and texture from an image that goes
-       * out-of-bounds. This sort of thing could lead to GPU hangs or worse
-       * in the trusted client. The trusted client can protect itself against
-       * this sort of attack but only if it can trust the buffer size.
-       */
-      if (aligned_alloc_size > mem->bo->size) {
-         result = vk_errorf(device,
-                            VK_ERROR_INVALID_EXTERNAL_HANDLE,
-                            "Aligned requested size too large for the given fd "
-                            "%" PRIu64 "B > %" PRIu64 "B",
-                            pAllocateInfo->allocationSize,
-                            mem->bo->size);
-         goto err_winsys_buffer_destroy;
-      }
 
       /* From the Vulkan spec:
        *

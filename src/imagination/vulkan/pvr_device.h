@@ -235,6 +235,11 @@ static inline void pvr_device_free_tile_buffer_state(struct pvr_device *device)
       pvr_bo_free(device, device->tile_buffer_state.buffers[i]);
 }
 
+VkResult pvr_device_memory_import_fd(struct pvr_device *device,
+                                     struct pvr_device_memory *mem,
+                                     int fd,
+                                     VkDeviceSize aligned_alloc_size);
+
 VkResult pvr_bind_memory(struct pvr_device *device,
                          struct pvr_device_memory *mem,
                          VkDeviceSize offset,
