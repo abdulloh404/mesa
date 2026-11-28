@@ -84,10 +84,12 @@ nv30_validate_fb(struct nv30_context *nv30)
     * unaligned start address.  For these two important square formats
     * we can hack around this limitation by adjusting the viewport origin
     */
-   if (nv30->state.rt_enable) {
-      int off = nv30_surface(nv30->fb_cbufs[0])->offset & 63;
+   struct pipe_surface *sf = nv30->fb_cbufs[0] ? nv30->fb_cbufs[0]
+                                               : nv30->fb_zsbuf;
+   if (sf) {
+      int off = nv30_surface(sf)->offset & 63;
       if (off) {
-         x += off / (util_format_get_blocksize(nv30->fb_cbufs[0]->format) * 2);
+         x += off / (util_format_get_blocksize(sf->format) * 2);
          w  = 16;
          h  = 2;
       }
