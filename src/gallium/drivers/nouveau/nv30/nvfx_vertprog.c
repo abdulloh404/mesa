@@ -51,6 +51,7 @@ struct nvfx_vpc {
    unsigned r_temps;
    unsigned r_temps_discard;
    unsigned num_requested_tmps;
+   bool out_of_temps;
 
    struct nvfx_reg r_result[PIPE_MAX_SHADER_OUTPUTS];
    struct nvfx_reg *r_address;
@@ -78,7 +79,8 @@ temp(struct nvfx_vpc *vpc)
    vpc->num_requested_tmps++;
 
    if (idx < 0 || (!vpc->is_nv4x && idx >= 16)) {
-      NOUVEAU_ERR("out of temps!!\n");
+      /* Fail the translation, so that draw runs the program instead. */
+      vpc->out_of_temps = true;
       return nvfx_reg(NVFXSR_TEMP, 0);
    }
 
@@ -1107,6 +1109,12 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
          mask = NVFX_VP_MASK_X;
 
       nvfx_vp_emit(vpc, arith(0, VEC, DP4, cdst, mask, htmp, ceqn, none));
+   }
+
+   if (vpc->out_of_temps) {
+      util_debug_message(debug, SHADER_INFO,
+                         "VP needs more than the hardware's temporaries");
+      goto out;
    }
 
    if (vpc->vp->nr_insns)
