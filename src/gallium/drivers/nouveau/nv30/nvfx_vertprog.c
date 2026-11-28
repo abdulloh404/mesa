@@ -580,7 +580,6 @@ nvfx_vertprog_parse_instruction(struct nvfx_vpc *vpc,
            insn = arith(sat, VEC, MOV, dst, mask, tmp, none, none);
            nvfx_vp_emit(vpc, insn);
        } else {
-           tmp = nvfx_src(temp(vpc));
            insn = arith(0, VEC, MOV, none.reg, mask, src[0], none, none);
            insn.cc_update = 1;
            nvfx_vp_emit(vpc, insn);
