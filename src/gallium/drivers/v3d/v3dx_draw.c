@@ -1775,11 +1775,11 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
 
         /* Increment the TF offsets by how many verts we wrote.
          *
-         * If primitive restart is enabled or we have a geometry shader, we
-         * update it later, when we can query the device to know how many
-         * vertices were written.
+         * If primitive restart is enabled or we have a geometry/tessellation
+         * shader, we update it later, when we can query the device to know how
+         * many vertices were written.
          */
-        if (!v3d->prog.gs && !v3d->prim_restart) {
+        if (!v3d->prog.gs && !v3d->prog.bind_tes && !v3d->prim_restart) {
                 for (int i = 0; i < v3d->streamout.num_targets; i++)
                         v3d_stream_output_target(v3d->streamout.targets[i])->offset +=
                                 u_stream_outputs_for_vertices(info->mode, draws[0].count);
