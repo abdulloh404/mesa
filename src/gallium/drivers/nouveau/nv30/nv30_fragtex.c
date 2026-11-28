@@ -23,6 +23,7 @@
  *
  */
 
+#include "util/format/format_utils.h"
 #include "util/u_inlines.h"
 
 #include "nv_object.xml.h"
@@ -30,6 +31,33 @@
 #include "nv30/nv30_context.h"
 #include "nv30/nv30_format.h"
 #include "nv30/nv30_winsys.h"
+
+#define NV30_TEX_SWIZZLE_S1__MASK                                        \
+   (NV30_3D_TEX_SWIZZLE_S1_X__MASK | NV30_3D_TEX_SWIZZLE_S1_Y__MASK |    \
+    NV30_3D_TEX_SWIZZLE_S1_Z__MASK | NV30_3D_TEX_SWIZZLE_S1_W__MASK)
+
+/* Sampled as HILO16, a z24 texel doesn't come out of the TEX_SWIZZLE
+ * source fields one byte per field: each 16-bit result is built from the
+ * bytes picked by two of the fields. On an NV34, selecting Z, W, Z, W
+ * gives the top 16 bits of depth in every component. The components that
+ * select a constant in the high byte still get the constant.
+ */
+static u32
+nv30_fragtex_swizzle_z24(u32 swz)
+{
+   return (swz & ~NV30_TEX_SWIZZLE_S1__MASK) |
+          NV30_3D_TEX_SWIZZLE_S1_X_Z | NV30_3D_TEX_SWIZZLE_S1_Y_W |
+          NV30_3D_TEX_SWIZZLE_S1_Z_Z | NV30_3D_TEX_SWIZZLE_S1_W_W;
+}
+
+/* With that swizzle, the border color is read the same way as a texel,
+ * from its top 16 bits. Put the depth in both halves.
+ */
+static u32
+nv30_fragtex_border_depth(const struct nv30_sampler_state *ss)
+{
+   return _mesa_float_to_unorm(ss->pipe.border_color.f[0], 16) * 0x10001u;
+}
 
 /* Whether a 1D or 2D texture sampled with normalized coordinates is laid
  * out linearly, as NPOT ones are. NV30 can only sample those with the
@@ -72,6 +100,8 @@ nv30_fragtex_validate(struct nv30_context *nv30)
          u32 filter = sv->filt | (ss->filt & sv->filt_mask);
          u32 format = sv->fmt | ss->fmt;
          u32 enable = ss->en;
+         u32 swz = sv->swz;
+         u32 bcol = ss->bcol;
 
          /* handle base_level when not using a mip filter, min/max level
           * is unfortunately ignored by the hardware otherwise
@@ -148,7 +178,8 @@ nv30_fragtex_validate(struct nv30_context *nv30)
          } else {
             /* this is a tad stupid of the hardware, but there's no non-rcomp
              * z16/z24 texture formats to be had, we have to suffer and lose
-             * some precision to handle this case.
+             * some precision to handle this case. HILO16 at least gives 16
+             * bits of z24, see nv30_fragtex_swizzle_z24().
              */
             if (ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE) {
                if (fmt->nv30 == NV30_3D_TEX_FORMAT_FORMAT_Z16) {
@@ -162,6 +193,8 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                      format |= NV30_3D_TEX_FORMAT_FORMAT_HILO16;
                   else
                      format |= NV30_3D_TEX_FORMAT_FORMAT_HILO16_RECT;
+                  swz = nv30_fragtex_swizzle_z24(swz);
+                  bcol = nv30_fragtex_border_depth(ss);
                } else {
                   if (!rect)
                      format |= fmt->nv30;
@@ -188,10 +221,10 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                           NV30_3D_TEX_FORMAT_DMA1);
          PUSH_DATA (push, sv->wrap | (ss->wrap & sv->wrap_mask));
          PUSH_DATA (push, enable);
-         PUSH_DATA (push, sv->swz);
+         PUSH_DATA (push, swz);
          PUSH_DATA (push, filter);
          PUSH_DATA (push, npot_size);
-         PUSH_DATA (push, ss->bcol);
+         PUSH_DATA (push, bcol);
          BEGIN_NV04(push, NV30_3D(TEX_FILTER_OPTIMIZATION(unit)), 1);
          PUSH_DATA (push, nv30->config.filter);
       } else {
