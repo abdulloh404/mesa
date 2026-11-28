@@ -63,7 +63,7 @@ nv30_init_shader_caps(struct nv30_screen *screen)
    caps->max_inputs =
    caps->max_outputs = 16;
    caps->max_const_buffer0_size =
-      ((eng3d->oclass >= NV40_3D_CLASS) ? (468 - 6): (256 - 6)) * sizeof(float[4]);
+      ((eng3d->oclass >= NV40_3D_CLASS) ? (468 - 6): (256 - 6 - 2)) * sizeof(float[4]);
    caps->max_const_buffers = 1;
    caps->max_temps = (eng3d->oclass >= NV40_3D_CLASS) ? 32 : 13;
    caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
@@ -694,12 +694,13 @@ nv30_screen_create(struct nouveau_device *dev)
 
    list_inithead(&screen->queries);
 
-   /* Vertex program resources (code/data), currently 6 of the constant
-    * slots are reserved to implement user clipping planes
+   /* Vertex program constant slots 0-5 hold the user clip planes. NV3x
+    * keeps the viewport in slots 118 and 119, which nv30_vp_const_slot()
+    * skips.
     */
    if (oclass < NV40_3D_CLASS) {
       nouveau_heap_init(&screen->vp_exec_heap, 0, 256);
-      nouveau_heap_init(&screen->vp_data_heap, 6, 256 - 6);
+      nouveau_heap_init(&screen->vp_data_heap, 6, 256 - 6 - 2);
    } else {
       nouveau_heap_init(&screen->vp_exec_heap, 0, 512);
       nouveau_heap_init(&screen->vp_data_heap, 6, 468 - 6);

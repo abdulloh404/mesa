@@ -35,6 +35,19 @@
 #include "nv30/nv30_state.h"
 #include "nv30/nv30_winsys.h"
 
+/* NV3x keeps the viewport scale and translate in constant slots 118 and
+ * 119: after a context switch the hardware takes the viewport from them, so
+ * a program constant stored there moves the viewport and nothing is drawn.
+ * The data heap hands out logical slots, and this skips those two.
+ */
+static unsigned
+nv30_vp_const_slot(struct nv30_context *nv30, unsigned slot)
+{
+   if (nv30->screen->eng3d->oclass < NV40_3D_CLASS && slot >= 118)
+      return slot + 2;
+   return slot;
+}
+
 static void
 nv30_vertprog_destroy(struct nv30_vertprog *vp)
 {
@@ -135,6 +148,19 @@ nv30_vertprog_validate(struct nv30_context *nv30)
       struct nv30_shader_reloc *reloc = vp->const_relocs.data;
       unsigned nr_reloc = vp->const_relocs.size / sizeof(*reloc);
       uint32_t *inst, target;
+      /* NV3x returns 0 for a constant read relative to the address
+       * register when the slot it lands on is below 156, although direct
+       * reads of those slots work. The NVIDIA driver never places program
+       * constants below that slot on NV3x.
+       */
+      const unsigned indirect_min = 156;
+      bool indirect = eng3d->oclass < NV40_3D_CLASS &&
+                      (vp->info.indirect_files & (1 << TGSI_FILE_CONSTANT));
+
+      if (indirect && vp->nr_consts > 256 - indirect_min) {
+         nv30->draw_flags |= NV30_NEW_VERTPROG;
+         return;
+      }
 
       if (nouveau_heap_alloc(heap, vp->nr_consts, vp, &vp->data)) {
          while (heap->next && heap->size < vp->nr_consts) {
@@ -148,10 +174,36 @@ nv30_vertprog_validate(struct nv30_context *nv30)
          }
       }
 
+      if (indirect && nv30_vp_const_slot(nv30, vp->data->start) < indirect_min) {
+         /* The heap allocates from the top of the first free block large
+          * enough, so with everything else evicted the constants land at
+          * the top.
+          */
+         ASSERTED int ret;
+
+         nouveau_heap_free(&vp->data);
+         while (heap->next) {
+            struct nv30_vertprog *evp = heap->next->priv;
+            nouveau_heap_free(&evp->data);
+         }
+
+         ret = nouveau_heap_alloc(heap, vp->nr_consts, vp, &vp->data);
+         assert(!ret &&
+                nv30_vp_const_slot(nv30, vp->data->start) >= indirect_min);
+      }
+
       if (eng3d->oclass < NV40_3D_CLASS) {
          while (nr_reloc--) {
             inst     = vp->insns[reloc->location].data;
-            target   = vp->data->start + reloc->target;
+            /* Indirectly read constants sit above the skipped slots, and
+             * their targets may be negative offsets from the array.
+             */
+            if (indirect)
+               target = nv30_vp_const_slot(nv30, vp->data->start) +
+                        reloc->target;
+            else
+               target = nv30_vp_const_slot(nv30, vp->data->start +
+                                                 reloc->target);
 
             inst[1] &= ~0x0007fc000;
             inst[1] |= (target & 0x1ff) << 14;
@@ -190,7 +242,7 @@ nv30_vertprog_validate(struct nv30_context *nv30)
          }
 
          BEGIN_NV04(push, NV30_3D(VP_UPLOAD_CONST_ID), 5);
-         PUSH_DATA (push, vp->data->start + i);
+         PUSH_DATA (push, nv30_vp_const_slot(nv30, vp->data->start + i));
          PUSH_DATAp(push, data->value, 4);
       }
    }
