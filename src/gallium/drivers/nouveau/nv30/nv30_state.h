@@ -26,7 +26,7 @@ struct nv30_blend_stateobj {
 
 struct nv30_rasterizer_stateobj {
    struct pipe_rasterizer_state pipe;
-   unsigned data[32];
+   unsigned data[36];
    unsigned size;
 };
 

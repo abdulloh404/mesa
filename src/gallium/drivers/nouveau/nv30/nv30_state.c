@@ -183,8 +183,9 @@ nv30_rasterizer_state_create(struct pipe_context *pipe,
    SB_DATA  (so, cso->light_twoside);
    SB_MTHD30(so, POLYGON_STIPPLE_ENABLE, 1);
    SB_DATA  (so, cso->poly_stipple_enable);
-   SB_MTHD30(so, POINT_SIZE, 1);
+   SB_MTHD30(so, POINT_SIZE, 2);
    SB_DATA  (so, fui(cso->point_size));
+   SB_DATA  (so, cso->point_size_per_vertex);
    SB_MTHD30(so, FLATSHADE_FIRST, 1);
    SB_DATA  (so, cso->flatshade_first);
 
