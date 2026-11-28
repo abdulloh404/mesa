@@ -58,6 +58,11 @@ struct nv30_context {
       bool flushed;
       bool no_zeta; /* the zeta buffer had to be left out */
       bool no_stencil; /* the hardware zeta has no stencil, the real one does */
+      /* NV3x facing emulation, see nv30_draw_vbo(): whether back faces
+       * are being drawn, and the CULL_FACE value forced for the pass, or 0.
+       */
+      bool face_back;
+      uint32_t face_cull;
       struct nv30_fragprog *fragprog;
    } state;
 

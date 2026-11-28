@@ -108,6 +108,11 @@ struct nv30_vertprog {
  */
 #define NV30_FP_TEXSCALE_BASE 0x10000
 
+/* The fragment program constant that stands in for the facing input on
+ * NV3x: 1.0 while drawing front faces and -1.0 while drawing back faces.
+ */
+#define NV30_FP_FACE_CONST 0x20000
+
 struct nv30_fragprog_data {
    unsigned offset;
    unsigned index;

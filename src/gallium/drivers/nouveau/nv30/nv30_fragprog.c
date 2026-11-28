@@ -156,7 +156,12 @@ nv30_fragprog_validate(struct nv30_context *nv30)
       union { float f[4]; uint32_t u[4]; } scale;
       const uint32_t *data;
 
-      if (index >= NV30_FP_TEXSCALE_BASE) {
+      if (index == NV30_FP_FACE_CONST) {
+         scale.f[0] = nv30->state.face_back ? -1.0f : 1.0f;
+         scale.f[1] = scale.f[2] = 0.0f;
+         scale.f[3] = 1.0f;
+         data = scale.u;
+      } else if (index >= NV30_FP_TEXSCALE_BASE) {
          nv30_fragprog_texscale(nv30, index - NV30_FP_TEXSCALE_BASE, scale.f);
          data = scale.u;
       } else if (nv30->fragprog.constbuf) {

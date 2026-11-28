@@ -336,8 +336,15 @@ nv30_validate_rasterizer(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
-   PUSH_SPACE(push, nv30->rast->size);
+   PUSH_SPACE(push, nv30->rast->size + 4);
    PUSH_DATAp(push, nv30->rast->data, nv30->rast->size);
+
+   if (nv30->state.face_cull) {
+      BEGIN_NV04(push, NV30_3D(CULL_FACE), 1);
+      PUSH_DATA (push, nv30->state.face_cull);
+      BEGIN_NV04(push, NV30_3D(CULL_FACE_ENABLE), 1);
+      PUSH_DATA (push, 1);
+   }
 
    /* On NV34, POINT and LINE polygon modes rasterize nothing at all, and the
     * vertex program translator drops the edge flag output. Let the draw

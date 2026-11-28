@@ -592,30 +592,14 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
 }
 
 static void
-nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
-              unsigned drawid_offset,
-              const struct pipe_draw_indirect_info *indirect,
-              const struct pipe_draw_start_count_bias *draws,
-              unsigned num_draws)
+nv30_draw_vbo_pass(struct pipe_context *pipe, const struct pipe_draw_info *info,
+                   unsigned drawid_offset,
+                   const struct pipe_draw_indirect_info *indirect,
+                   const struct pipe_draw_start_count_bias *draws)
 {
-   if (num_draws > 1) {
-      util_draw_multi(pipe, info, drawid_offset, indirect, draws, num_draws);
-      return;
-   }
-
-   if (!indirect && (!draws[0].count || !info->instance_count))
-      return;
-
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    int i;
-
-   /* Before anything else, as loading the temporary zeta may use the
-    * blitter, which replaces most of the state.
-    */
-   nv30_shadow_sample(nv30);
-   nv30_cshadow_prepare(nv30, false);
-   nv30_zshadow_prepare(nv30, false);
 
    if (!info->primitive_restart &&
        !u_trim_pipe_prim(info->mode, (unsigned*)&draws[0].count))
@@ -722,6 +706,85 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    PUSH_RESET(push, BUFCTX_IDXBUF);
    nv30_state_release(nv30);
    nv30_release_user_vbufs(nv30);
+}
+
+static void
+nv30_set_face_pass(struct nv30_context *nv30, bool back, uint32_t cull)
+{
+   if (nv30->state.face_back != back) {
+      nv30->state.face_back = back;
+      nv30->dirty |= NV30_NEW_FRAGCONST;
+   }
+   if (nv30->state.face_cull != cull) {
+      nv30->state.face_cull = cull;
+      nv30->dirty |= NV30_NEW_RASTERIZER;
+   }
+}
+
+/* NV3x fragment programs have no facing input, so a program that reads it
+ * takes the facing from a constant instead (see nvfx_fragprog.c). Draw
+ * the front faces with that constant set to 1.0 while the back faces are
+ * culled, then the other way around.
+ */
+static void
+nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
+              unsigned drawid_offset,
+              const struct pipe_draw_indirect_info *indirect,
+              const struct pipe_draw_start_count_bias *draws,
+              unsigned num_draws)
+{
+   struct nv30_context *nv30 = nv30_context(pipe);
+   struct nv30_fragprog *fp = nv30->fragprog.program;
+   const struct pipe_rasterizer_state *rast;
+   bool tris;
+
+   /* one draw at a time, or each pass below would draw both faces */
+   if (num_draws > 1) {
+      util_draw_multi(pipe, info, drawid_offset, indirect, draws, num_draws);
+      return;
+   }
+
+   if (!indirect && (!draws[0].count || !info->instance_count))
+      return;
+
+   /* Before anything else, as loading the temporary color buffer or zeta
+    * may use the blitter, which replaces most of the state, and the face
+    * passes below cull.
+    */
+   nv30_shadow_sample(nv30);
+   nv30_cshadow_prepare(nv30, false);
+   nv30_zshadow_prepare(nv30, false);
+
+   if (nv30->screen->eng3d->oclass >= NV40_3D_CLASS ||
+       !fp || !fp->info.uses_frontface || !nv30->rast) {
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+      return;
+   }
+
+   rast = &nv30->rast->pipe;
+   tris = u_reduced_prim(info->mode) == MESA_PRIM_TRIANGLES;
+
+   /* Points and lines are always front facing. Unfilled polygons go
+    * through the draw module as points and lines, which culling would not
+    * separate, so they are treated as front facing too unless only back
+    * faces are drawn.
+    */
+   if (tris && rast->cull_face == PIPE_FACE_FRONT) {
+      nv30_set_face_pass(nv30, true, 0);
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+   } else if (!tris || rast->cull_face != PIPE_FACE_NONE ||
+              rast->fill_front != PIPE_POLYGON_MODE_FILL ||
+              rast->fill_back != PIPE_POLYGON_MODE_FILL) {
+      nv30_set_face_pass(nv30, false, 0);
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+   } else {
+      nv30_set_face_pass(nv30, false, NV30_3D_CULL_FACE_BACK);
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+      nv30_set_face_pass(nv30, true, NV30_3D_CULL_FACE_FRONT);
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+   }
+
+   nv30_set_face_pass(nv30, false, 0);
 }
 
 void

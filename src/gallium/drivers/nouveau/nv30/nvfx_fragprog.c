@@ -556,6 +556,15 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
             addend.swz[3] = fsrc->Register.SwizzleW;
             src[i] = nvfx_src(temp(fpc));
             nvfx_fp_emit(fpc, arith(0, ADD, src[i].reg, NVFX_FP_MASK_ALL, tgsi_src(fpc, fsrc), addend, none));
+         } else if (fpc->r_input[fsrc->Register.Index].type == NVFXSR_CONST) {
+            /* The NV3x facing constant takes the constant slot, marked -2. */
+            if ((ci == -1 && ii == -1) || ci == -2) {
+               ci = -2;
+               src[i] = tgsi_src(fpc, fsrc);
+            } else {
+               src[i] = nvfx_src(temp(fpc));
+               nvfx_fp_emit(fpc, arith(0, MOV, src[i].reg, NVFX_FP_MASK_ALL, tgsi_src(fpc, fsrc), none, none));
+            }
          } else if (ai == -1 || ai == fsrc->Register.Index) {
             ai = fsrc->Register.Index;
             src[i] = tgsi_src(fpc, fsrc);
@@ -980,6 +989,13 @@ nvfx_fragprog_parse_decl_input(struct nvfx_fpc *fpc,
       hw = NVFX_FP_OP_INPUT_SRC_FOGC;
       break;
    case TGSI_SEMANTIC_FACE:
+      if (!fpc->is_nv4x) {
+         /* NV3x fragment programs have no facing input. nv30_draw_vbo()
+          * draws front and back faces separately and sets this constant.
+          */
+         fpc->r_input[idx] = nvfx_reg(NVFXSR_CONST, NV30_FP_FACE_CONST);
+         return true;
+      }
       hw = NV40_FP_OP_INPUT_SRC_FACING;
       break;
    case TGSI_SEMANTIC_TEXCOORD:
