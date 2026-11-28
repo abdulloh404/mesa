@@ -174,6 +174,7 @@ nv30_context_destroy(struct pipe_context *pipe)
    nouveau_pushbuf_bufctx(nv30->base.pushbuf, NULL);
    PUSH_KICK(nv30->base.pushbuf);
    nouveau_bufctx_del(&nv30->bufctx);
+   nouveau_bo_ref(NULL, &nv30->m2mf_bounce);
 
    if (nv30->screen->cur_ctx == nv30)
       nv30->screen->cur_ctx = NULL;

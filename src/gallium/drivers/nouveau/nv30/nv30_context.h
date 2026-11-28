@@ -124,6 +124,7 @@ struct nv30_context {
 
    struct nouveau_heap  *blit_vp;
    struct pipe_resource *blit_fp;
+   struct nouveau_bo *m2mf_bounce;
 
    struct pipe_query *render_cond_query;
    unsigned render_cond_mode;
