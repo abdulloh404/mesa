@@ -1563,7 +1563,8 @@ check_extra(struct gl_context *ctx, const char *func, const struct value_desc *d
          break;
       case EXTRA_EXT_SHADER_IMAGE_TESS:
          api_check = GL_TRUE;
-         api_found = ctx->Extensions.ARB_shader_image_load_store &&
+         api_found = (ctx->Extensions.ARB_shader_image_load_store ||
+                      _mesa_is_gles31(ctx)) &&
                      _mesa_has_tessellation(ctx);
          break;
       case EXTRA_EXT_SSBO_GS:
