@@ -85,6 +85,39 @@ nv30_fragprog_texscale(struct nv30_context *nv30, unsigned unit, float *scale)
    }
 }
 
+/* The S and T coordinates that the fragment program wraps, see
+ * nvfx_fp_tex_wrap(). The hardware only clamps linear textures.
+ */
+static void
+nv30_fragprog_wrap(struct nv30_context *nv30, uint32_t *repeat,
+                   uint32_t *mirror)
+{
+   unsigned n = MIN2(nv30->fragprog.num_textures, nv30->fragprog.num_samplers);
+
+   /* two bits per unit in each mask */
+   assert(n <= 16);
+
+   *repeat = *mirror = 0;
+   for (unsigned unit = 0; unit < n; unit++) {
+      struct pipe_sampler_view *sv = nv30->fragprog.textures[unit];
+      struct nv30_sampler_state *ss = nv30->fragprog.samplers[unit];
+      unsigned wrap[2], axes;
+
+      if (!sv || !ss || !nv30_fragtex_is_linear(sv, ss))
+         continue;
+
+      wrap[0] = ss->pipe.wrap_s;
+      wrap[1] = ss->pipe.wrap_t;
+      axes = sv->texture->target == PIPE_TEXTURE_1D ? 1 : 2;
+      for (unsigned axis = 0; axis < axes; axis++) {
+         if (wrap[axis] == PIPE_TEX_WRAP_REPEAT)
+            *repeat |= 1u << (unit * 2 + axis);
+         else if (wrap[axis] == PIPE_TEX_WRAP_MIRROR_REPEAT)
+            *mirror |= 1u << (unit * 2 + axis);
+      }
+   }
+}
+
 void
 nv30_fragprog_validate(struct nv30_context *nv30)
 {
@@ -92,7 +125,19 @@ nv30_fragprog_validate(struct nv30_context *nv30)
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    struct nv30_fragprog *fp = nv30->fragprog.program;
    bool upload = false;
+   uint32_t repeat, mirror;
    int i;
+
+   if (eng3d->oclass < NV40_3D_CLASS) {
+      nv30_fragprog_wrap(nv30, &repeat, &mirror);
+      if (repeat != fp->wrap_repeat || mirror != fp->wrap_mirror) {
+         fp->wrap_repeat = repeat;
+         fp->wrap_mirror = mirror;
+         fp->translated = false;
+         /* the size of the program changes */
+         pipe_resource_reference(&fp->buffer, NULL);
+      }
+   }
 
    if (!fp->translated) {
       _nvfx_fragprog_translate(eng3d->oclass, fp, &nv30->base.debug);

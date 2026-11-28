@@ -133,6 +133,12 @@ struct nv30_fragprog {
    uint32_t coord_conventions;
    uint32_t texcoords;
    uint32_t rt_enable;
+
+   /* The coordinates the program wraps itself, for the linear textures
+    * that NV30 can only clamp: bit (2 * unit + axis) for S and T.
+    */
+   uint32_t wrap_repeat;
+   uint32_t wrap_mirror;
 };
 
 struct nv30_vertex_element {

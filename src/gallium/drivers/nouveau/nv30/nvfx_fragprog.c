@@ -477,6 +477,40 @@ nvfx_fp_tex_needs_scale(const struct tgsi_full_instruction *finst)
    }
 }
 
+/* NV30 only clamps linear (NPOT) textures, so wrap the coordinate in coord
+ * for the repeat and mirror masks (NVFX_FP_MASK_X/Y) the way REPEAT and
+ * MIRRORED_REPEAT would: x becomes frc(x) and 1 - |2 * frc(x / 2) - 1|.
+ * A projected coordinate is divided by q first, and q set to 1. The
+ * hardware still clamps, so LINEAR filtering doesn't blend across the
+ * wrap and leaves a seam at the texture edges.
+ */
+static void
+nvfx_fp_tex_wrap(struct nvfx_fpc *fpc, struct nvfx_reg coord, bool project,
+                 unsigned repeat, unsigned mirror)
+{
+   const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
+   struct nvfx_src c = nvfx_src(coord);
+   struct nvfx_src k = nvfx_src(nvfx_fp_imm(fpc, 0.5f, 2.0f, -1.0f, 1.0f));
+   struct nvfx_src t = nvfx_src(temp(fpc));
+
+   if (project) {
+      nvfx_fp_emit(fpc, arith(0, RCP, t.reg, NVFX_FP_MASK_X, swz(c, W, W, W, W), none, none));
+      nvfx_fp_emit(fpc, arith(0, MUL, coord, NVFX_FP_MASK_X | NVFX_FP_MASK_Y | NVFX_FP_MASK_Z,
+                              c, swz(t, X, X, X, X), none));
+      nvfx_fp_emit(fpc, arith(0, MOV, coord, NVFX_FP_MASK_W, swz(k, W, W, W, W), none, none));
+   }
+
+   if (repeat)
+      nvfx_fp_emit(fpc, arith(0, FRC, coord, repeat, c, none, none));
+
+   if (mirror) {
+      nvfx_fp_emit(fpc, arith(0, MUL, t.reg, mirror, c, swz(k, X, X, X, X), none));
+      nvfx_fp_emit(fpc, arith(0, FRC, t.reg, mirror, t, none, none));
+      nvfx_fp_emit(fpc, arith(0, MAD, t.reg, mirror, t, swz(k, Y, Y, Y, Y), swz(k, Z, Z, Z, Z)));
+      nvfx_fp_emit(fpc, arith(0, ADD, coord, mirror, neg(abs(t)), swz(k, W, W, W, W), none));
+   }
+}
+
 static bool
 nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
             const struct tgsi_full_instruction *finst)
@@ -577,11 +611,18 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       struct nvfx_src scale =
          nvfx_src(nvfx_reg(NVFXSR_CONST, NV30_FP_TEXSCALE_BASE + unit));
       struct nvfx_src coord = nvfx_src(temp(fpc));
+      unsigned repeat = (fpc->fp->wrap_repeat >> (unit * 2)) & 3;
+      unsigned mirror = (fpc->fp->wrap_mirror >> (unit * 2)) & 3;
 
-      if (src[0].reg.type == NVFXSR_CONST || src[0].reg.type == NVFXSR_IMM) {
+      if (src[0].reg.type == NVFXSR_CONST || src[0].reg.type == NVFXSR_IMM ||
+          repeat || mirror) {
          nvfx_fp_emit(fpc, arith(0, MOV, coord.reg, NVFX_FP_MASK_ALL, src[0], none, none));
          src[0] = coord;
       }
+      if (repeat || mirror)
+         nvfx_fp_tex_wrap(fpc, coord.reg,
+                          finst->Instruction.Opcode == TGSI_OPCODE_TXP,
+                          repeat, mirror);
       nvfx_fp_emit(fpc, arith(0, MUL, coord.reg, NVFX_FP_MASK_ALL, src[0], scale, none));
       src[0] = coord;
    }
@@ -1134,8 +1175,17 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    struct nvfx_fpc *fpc = NULL;
    struct util_dynarray insns;
 
+   /* nv30_fragprog_validate() translates again when the wrap modes it
+    * emulates change, so start from scratch.
+    */
    fp->translated = false;
+   fp->insn_len = 0;
+   fp->nr_consts = 0;
+   fp->fp_control = 0;
    fp->point_sprite_control = 0;
+   fp->coord_conventions = 0;
+   fp->texcoords = 0;
+   fp->rt_enable = 0;
    fp->vp_or = 0;
 
    fpc = CALLOC_STRUCT(nvfx_fpc);
