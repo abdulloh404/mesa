@@ -73,13 +73,17 @@ nv84_decoder_vp_h264(struct nv84_decoder *dec,
       height = align(dest->base.height, 16);
 
    struct nouveau_pushbuf *push = dec->vp_pushbuf;
+   struct nouveau_bo *vpring = dec->vpring[dec->slot];
+   struct nouveau_bo *vp_params = dec->vp_params[dec->slot];
+   struct nouveau_bo *fence = dec->fence[dec->slot];
+   uint32_t seq = 2 * dec->slot_uses[dec->slot];
    struct nouveau_pushbuf_refn bo_refs[] = {
       { dest->interlaced, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
       { dest->full, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
-      { dec->vpring, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
-      { dec->mbring, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
-      { dec->vp_params, NOUVEAU_BO_RDWR | NOUVEAU_BO_GART },
-      { dec->fence, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
+      { vpring, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
+      { dec->vp_scratch, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
+      { vp_params, NOUVEAU_BO_RDWR | NOUVEAU_BO_GART },
+      { fence, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
    };
    int num_refs = ARRAY_SIZE(bo_refs);
    bool is_ref = desc->is_reference;
@@ -146,17 +150,17 @@ nv84_decoder_vp_h264(struct nv84_decoder *dec,
       PUSH_REFN(push, bo_refs, ARRAY_SIZE(bo_refs));
    }
 
-   memcpy(dec->vp_params->map, &param1, sizeof(param1));
-   memcpy(dec->vp_params->map + 0x400, &param2, sizeof(param2));
+   memcpy(vp_params->map, &param1, sizeof(param1));
+   memcpy(vp_params->map + 0x400, &param2, sizeof(param2));
 
    PUSH_REFN(push, bo_refs, num_refs);
 
    /* Wait for BSP to have completed */
-   BEGIN_NV04(push, SUBC_VP(0x10), 4);
-   PUSH_DATAh(push, dec->fence->offset);
-   PUSH_DATA (push, dec->fence->offset);
-   PUSH_DATA (push, 2);
-   PUSH_DATA (push, 1); /* wait for sem == 2 */
+   BEGIN_NV04(push, SUBC_VP(NV84_SUBCHAN_SEMAPHORE_ADDRESS_HIGH), 4);
+   PUSH_DATAh(push, fence->offset);
+   PUSH_DATA (push, fence->offset);
+   PUSH_DATA (push, seq + 2);
+   PUSH_DATA (push, NV84_SUBCHAN_SEMAPHORE_TRIGGER_ACQUIRE_GEQUAL);
 
    /* VP step 1 */
    BEGIN_NV04(push, SUBC_VP(0x400), 15);
@@ -164,13 +168,13 @@ nv84_decoder_vp_h264(struct nv84_decoder *dec,
    PUSH_DATA (push, param2.mbs);
    PUSH_DATA (push, 0x3987654); /* each nibble probably a dma index */
    PUSH_DATA (push, 0x55001); /* constant */
-   PUSH_DATA (push, dec->vp_params->offset >> 8);
-   PUSH_DATA (push, (dec->vpring->offset + dec->vpring_residual) >> 8);
+   PUSH_DATA (push, vp_params->offset >> 8);
+   PUSH_DATA (push, (vpring->offset + dec->vpring_residual) >> 8);
    PUSH_DATA (push, dec->vpring_ctrl);
-   PUSH_DATA (push, dec->vpring->offset >> 8);
-   PUSH_DATA (push, dec->bitstream->size / 2 - 0x700);
-   PUSH_DATA (push, (dec->mbring->offset + dec->mbring->size - 0x2000) >> 8);
-   PUSH_DATA (push, (dec->vpring->offset + dec->vpring_ctrl +
+   PUSH_DATA (push, vpring->offset >> 8);
+   PUSH_DATA (push, dec->bitstream_size - 0x700);
+   PUSH_DATA (push, dec->vp_scratch->offset >> 8);
+   PUSH_DATA (push, (vpring->offset + dec->vpring_ctrl +
                      dec->vpring_residual + dec->vpring_deblock) >> 8);
    PUSH_DATA (push, 0);
    PUSH_DATA (push, 0x100008);
@@ -187,8 +191,8 @@ nv84_decoder_vp_h264(struct nv84_decoder *dec,
    /* VP step 2 */
    BEGIN_NV04(push, SUBC_VP(0x400), 5);
    PUSH_DATA (push, 0x54530201);
-   PUSH_DATA (push, (dec->vp_params->offset >> 8) + 0x4);
-   PUSH_DATA (push, (dec->vpring->offset + dec->vpring_ctrl +
+   PUSH_DATA (push, (vp_params->offset >> 8) + 0x4);
+   PUSH_DATA (push, (vpring->offset + dec->vpring_ctrl +
                      dec->vpring_residual) >> 8);
    PUSH_DATA (push, dest->interlaced->offset >> 8);
    PUSH_DATA (push, dest->interlaced->offset >> 8);
@@ -205,11 +209,11 @@ nv84_decoder_vp_h264(struct nv84_decoder *dec,
    BEGIN_NV04(push, SUBC_VP(0x300), 1);
    PUSH_DATA (push, 0);
 
-   /* Set the semaphore back to 1 */
+   /* Release the slot */
    BEGIN_NV04(push, SUBC_VP(0x610), 3);
-   PUSH_DATAh(push, dec->fence->offset);
-   PUSH_DATA (push, dec->fence->offset);
-   PUSH_DATA (push, 1);
+   PUSH_DATAh(push, fence->offset);
+   PUSH_DATA (push, fence->offset);
+   PUSH_DATA (push, seq + 3);
 
    /* Write to the semaphore location, intr */
    BEGIN_NV04(push, SUBC_VP(0x304), 1);
