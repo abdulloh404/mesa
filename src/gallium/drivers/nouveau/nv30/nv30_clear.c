@@ -57,6 +57,22 @@ pack_zeta(enum pipe_format format, double depth, unsigned stencil)
 }
 
 static void
+nv30_clear_buffers(struct nv30_context *nv30, uint32_t zeta, uint32_t colr,
+                   uint32_t mode)
+{
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   bool nv3x = nv30->screen->eng3d->oclass < NV40_3D_CLASS;
+
+   /* NV3x sometimes ignores a single clear. */
+   for (int i = 0; i < (nv3x ? 2 : 1); i++) {
+      BEGIN_NV04(push, NV30_3D(CLEAR_DEPTH_VALUE), 3);
+      PUSH_DATA (push, zeta);
+      PUSH_DATA (push, colr);
+      PUSH_DATA (push, mode);
+   }
+}
+
+static void
 nv30_clear(struct pipe_context *pipe, unsigned buffers,
            uint32_t color_clear_mask, uint8_t stencil_clear_mask,
            const struct pipe_scissor_state *scissor_state,
@@ -107,18 +123,7 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
       }
    }
 
-   /*XXX: wtf? fixes clears sometimes not clearing on nv3x... */
-   if (nv30->screen->eng3d->oclass < NV40_3D_CLASS) {
-      BEGIN_NV04(push, NV30_3D(CLEAR_DEPTH_VALUE), 3);
-      PUSH_DATA (push, zeta);
-      PUSH_DATA (push, colr);
-      PUSH_DATA (push, mode);
-   }
-
-   BEGIN_NV04(push, NV30_3D(CLEAR_DEPTH_VALUE), 3);
-   PUSH_DATA (push, zeta);
-   PUSH_DATA (push, colr);
-   PUSH_DATA (push, mode);
+   nv30_clear_buffers(nv30, zeta, colr, mode);
 
    nv30_state_release(nv30);
 
