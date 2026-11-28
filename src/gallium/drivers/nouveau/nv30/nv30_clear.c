@@ -24,6 +24,7 @@
  */
 
 #include "pipe/p_defines.h"
+#include "util/format/u_format.h"
 #include "util/u_pack_color.h"
 
 #include "nouveau_gldefs.h"
@@ -101,7 +102,45 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct pipe_framebuffer_state *fb = &nv30->framebuffer;
+   struct pipe_surface *zs = nv30->fb_zsbuf;
    uint32_t colr = 0, zeta = 0, mode = 0;
+   unsigned lost;
+
+   /* Clear what the hardware zeta can't hold in the real zeta itself, see
+    * nv30_set_framebuffer_state().
+    */
+   lost = nv30->state.no_zeta ? PIPE_CLEAR_DEPTHSTENCIL :
+          nv30->state.no_stencil ? PIPE_CLEAR_STENCIL : 0;
+   lost &= buffers;
+   if (lost && fb->zsbuf.texture) {
+      unsigned x = 0, y = 0, w = fb->width, h = fb->height;
+
+      if (scissor_state) {
+         x = scissor_state->minx;
+         y = scissor_state->miny;
+         w = MIN2(fb->width, scissor_state->maxx) - x;
+         h = MIN2(fb->height, scissor_state->maxy) - y;
+      }
+      pipe->clear_depth_stencil(pipe, &fb->zsbuf, lost, depth, stencil,
+                                x, y, w, h, false);
+      buffers &= ~lost;
+      if (!buffers)
+         return;
+   }
+
+   if (zs && (buffers & PIPE_CLEAR_DEPTHSTENCIL)) {
+      bool all = !scissor_state ||
+                 (scissor_state->minx == 0 && scissor_state->miny == 0 &&
+                  scissor_state->maxx >= zs->texture->width0 &&
+                  scissor_state->maxy >= zs->texture->height0);
+
+      if (!(buffers & PIPE_CLEAR_DEPTH) ||
+          (util_format_has_stencil(util_format_description(zs->format)) &&
+           !(buffers & PIPE_CLEAR_STENCIL)))
+         all = false;
+      nv30_zshadow_prepare(nv30, all);
+      zs = nv30->fb_zsbuf;
+   }
 
    if (!nv30_state_validate(nv30, NV30_NEW_FRAMEBUFFER, true))
       return;
@@ -130,8 +169,8 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
               NV30_3D_CLEAR_BUFFERS_COLOR_A;
    }
 
-   if (fb->zsbuf.texture) {
-      zeta = pack_zeta(fb->zsbuf.format, depth, stencil);
+   if (zs) {
+      zeta = pack_zeta(zs->format, depth, stencil);
       if (buffers & PIPE_CLEAR_DEPTH)
          mode |= NV30_3D_CLEAR_BUFFERS_DEPTH;
       if (buffers & PIPE_CLEAR_STENCIL)
@@ -169,6 +208,7 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format;
 
+   nv30_shadow_access(nv30, ps->texture, true);
    nv30_miptree_surface_init(sf, ps->texture, ps);
 
    rt_format = nv30_format(pipe->screen, ps->format)->hw;
@@ -229,6 +269,7 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format, mode = 0;
 
+   nv30_shadow_access(nv30, ps->texture, true);
    nv30_miptree_surface_init(sf, ps->texture, ps);
 
    rt_format = nv30_format(pipe->screen, ps->format)->hw;

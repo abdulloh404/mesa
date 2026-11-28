@@ -38,6 +38,8 @@ nv30_validate_fb(struct nv30_context *nv30)
 {
    struct pipe_screen *pscreen = &nv30->screen->base.base;
    struct pipe_framebuffer_state *fb = &nv30->framebuffer;
+   /* This may be a temporary zeta rather than fb->zsbuf. */
+   struct pipe_surface *zs = nv30->fb_zsbuf;
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format;
@@ -60,15 +62,15 @@ nv30_validate_fb(struct nv30_context *nv30)
       else
          rt_format |= NV30_3D_RT_FORMAT_TYPE_LINEAR;
    } else {
-      if (fb->zsbuf.texture && util_format_get_blocksize(fb->zsbuf.format) > 2)
+      if (zs && util_format_get_blocksize(zs->format) > 2)
          rt_format |= NV30_3D_RT_FORMAT_COLOR_A8R8G8B8;
       else
          rt_format |= NV30_3D_RT_FORMAT_COLOR_R5G6B5;
    }
 
-   if (fb->zsbuf.texture) {
-      rt_format |= nv30_format(pscreen, fb->zsbuf.format)->hw;
-      if (nv30_miptree(fb->zsbuf.texture)->swizzled)
+   if (zs) {
+      rt_format |= nv30_format(pscreen, zs->format)->hw;
+      if (nv30_miptree(zs->texture)->swizzled)
          rt_format |= NV30_3D_RT_FORMAT_TYPE_SWIZZLED;
       else
          rt_format |= NV30_3D_RT_FORMAT_TYPE_LINEAR;
@@ -116,7 +118,7 @@ nv30_validate_fb(struct nv30_context *nv30)
    PUSH_DATA (push, ((w - 1) << 16) | 0);
    PUSH_DATA (push, ((h - 1) << 16) | 0);
 
-   if ((nv30->state.rt_enable & NV30_3D_RT_ENABLE_COLOR0) || fb->zsbuf.texture) {
+   if ((nv30->state.rt_enable & NV30_3D_RT_ENABLE_COLOR0) || zs) {
       struct nv30_surface *rsf = nv30_surface(nv30->fb_cbufs[0]);
       struct nv30_surface *zsf = nv30_surface(nv30->fb_zsbuf);
       struct nouveau_bo *rbo, *zbo;
@@ -311,8 +313,20 @@ nv30_validate_zsa(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
-   PUSH_SPACE(push, nv30->zsa->size);
+   PUSH_SPACE(push, nv30->zsa->size + 8);
    PUSH_DATAp(push, nv30->zsa->data, nv30->zsa->size);
+
+   if (nv30->state.no_zeta) {
+      BEGIN_NV04(push, NV30_3D(DEPTH_WRITE_ENABLE), 2);
+      PUSH_DATA (push, 0);
+      PUSH_DATA (push, 0);
+   }
+   if (nv30->state.no_stencil) {
+      BEGIN_NV04(push, NV30_3D(STENCIL_ENABLE(0)), 1);
+      PUSH_DATA (push, 0);
+      BEGIN_NV04(push, NV30_3D(STENCIL_ENABLE(1)), 1);
+      PUSH_DATA (push, 0);
+   }
 }
 
 static void

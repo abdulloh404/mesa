@@ -56,6 +56,8 @@ struct nv30_context {
       int index_bias;
       bool prim_restart;
       bool flushed;
+      bool no_zeta; /* the zeta buffer had to be left out */
+      bool no_stencil; /* the hardware zeta has no stencil, the real one does */
       struct nv30_fragprog *fragprog;
    } state;
 
@@ -104,6 +106,20 @@ struct nv30_context {
    struct pipe_surface *fb_cbufs[PIPE_MAX_COLOR_BUFS];
    struct pipe_surface *fb_zsbuf;
    struct pipe_framebuffer_state framebuffer;
+
+   /* The color and zeta buffers share a single layout setting, and swizzled
+    * ones must also agree on bpp (16 or 32). When the bound zeta doesn't
+    * match color buffer 0, the hardware renders to a temporary zeta that
+    * does, and its contents are copied from and back to the real zeta
+    * surface as needed.
+    */
+   struct {
+      struct pipe_resource *res;
+      struct pipe_surface real;
+      bool active; /* fb_zsbuf is res rather than real */
+      bool valid;  /* res holds the contents of real */
+      bool dirty;  /* res may hold rendering that real doesn't */
+   } zshadow;
    struct pipe_blend_color blend_colour;
    struct pipe_stencil_ref stencil_ref;
    struct pipe_poly_stipple stipple;

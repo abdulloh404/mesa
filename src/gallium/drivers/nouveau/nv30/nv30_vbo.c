@@ -610,6 +610,12 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    int i;
 
+   /* Before anything else, as loading the temporary zeta may use the
+    * blitter, which replaces most of the state.
+    */
+   nv30_shadow_sample(nv30);
+   nv30_zshadow_prepare(nv30, false);
+
    if (!info->primitive_restart &&
        !u_trim_pipe_prim(info->mode, (unsigned*)&draws[0].count))
       return;

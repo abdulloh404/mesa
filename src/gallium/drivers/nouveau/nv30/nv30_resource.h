@@ -82,6 +82,26 @@ void
 nv30_blit(struct pipe_context *pipe,
           const struct pipe_blit_info *blit_info);
 
+struct nv30_context;
+
+bool
+nv30_zshadow_update(struct nv30_context *nv30,
+                    const struct pipe_framebuffer_state *fb,
+                    struct pipe_surface *hw_zsbuf);
+
+void
+nv30_zshadow_prepare(struct nv30_context *nv30, bool cleared);
+
+void
+nv30_shadow_access(struct nv30_context *nv30, struct pipe_resource *res,
+                   bool write);
+
+void
+nv30_shadow_sample(struct nv30_context *nv30);
+
+void
+nv30_zshadow_release(struct nv30_context *nv30);
+
 void
 nv30_flush_resource(struct pipe_context *pipe,
                     struct pipe_resource *resource);

@@ -367,8 +367,16 @@ nv30_set_framebuffer_state(struct pipe_context *pipe,
                            const struct pipe_framebuffer_state *fb)
 {
     struct nv30_context *nv30 = nv30_context(pipe);
+    struct pipe_framebuffer_state hw;
+    bool zeta;
 
     nouveau_bufctx_reset(nv30->bufctx, BUFCTX_FB);
+
+    /* This may first copy the temporary zeta of the old framebuffer back,
+     * so do it before the old framebuffer is invalidated below.
+     */
+    hw = *fb;
+    zeta = nv30_zshadow_update(nv30, fb, &hw.zsbuf);
 
     /* Anything rendered to the old framebuffer may still be stale in the
      * texture cache. NV40 invalidates it on every validate.
@@ -378,30 +386,22 @@ nv30_set_framebuffer_state(struct pipe_context *pipe,
                                   PIPE_CLEAR_COLOR | PIPE_CLEAR_DEPTHSTENCIL);
 
     util_copy_framebuffer_state(&nv30->framebuffer, fb);
-    nv30->dirty |= NV30_NEW_FRAMEBUFFER;
+    nv30->dirty |= NV30_NEW_FRAMEBUFFER | NV30_NEW_ZSA;
 
-   /* Hardware can't handle different swizzled-ness or different blocksizes
-    * for zs and cbufs. If both are supplied and something doesn't match,
-    * blank out the zs for now so that at least *some* rendering can occur.
-    */
-    if (fb->nr_cbufs > 0 && fb->zsbuf.texture) {
-       struct nv30_miptree *color_mt = nv30_miptree(fb->cbufs[0].texture);
-       struct nv30_miptree *zeta_mt = nv30_miptree(fb->zsbuf.texture);
-
-       if (color_mt->swizzled != zeta_mt->swizzled ||
-           (color_mt->swizzled &&
-            (util_format_get_blocksize(fb->zsbuf.format) > 2) !=
-            (util_format_get_blocksize(fb->cbufs[0].format) > 2))) {
-          pipe_resource_reference(&nv30->framebuffer.zsbuf.texture, NULL);
-          memset(&nv30->framebuffer.zsbuf, 0, sizeof(nv30->framebuffer.zsbuf));
-          debug_printf("Mismatched color and zeta formats, ignoring zeta.\n");
-       }
-    }
+    /* Without a zeta buffer, the hardware would test and write depth and
+     * stencil against the color buffer, see nv30_validate_zsa. A Z16
+     * temporary zeta for a Z24S8 one has no stencil to test either.
+     */
+    nv30->state.no_zeta = !zeta;
+    nv30->state.no_stencil = !zeta ||
+       (fb->zsbuf.texture &&
+        util_format_has_stencil(util_format_description(fb->zsbuf.format)) &&
+        !util_format_has_stencil(util_format_description(hw.zsbuf.format)));
 
     /* for the draw module's polygon offset stage */
-    draw_set_zs_format(nv30->draw, nv30->framebuffer.zsbuf.format);
+    draw_set_zs_format(nv30->draw, hw.zsbuf.format);
 
-    nv30_framebuffer_init(pipe, &nv30->framebuffer, nv30->fb_cbufs, &nv30->fb_zsbuf);
+    nv30_framebuffer_init(pipe, &hw, nv30->fb_cbufs, &nv30->fb_zsbuf);
 }
 
 static void

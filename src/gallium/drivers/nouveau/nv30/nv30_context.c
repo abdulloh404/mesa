@@ -153,6 +153,9 @@ nv30_context_destroy(struct pipe_context *pipe)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
 
+   /* The real zeta may be shared with other contexts. */
+   nv30_zshadow_release(nv30);
+
    if (nv30->blitter)
       util_blitter_destroy(nv30->blitter);
 

@@ -157,6 +157,9 @@ nv30_resource_copy_region(struct pipe_context *pipe,
       return;
    }
 
+   nv30_shadow_access(nv30, srcres, false);
+   nv30_shadow_access(nv30, dstres, true);
+
    define_rect(srcres, src_level, src_box->z, src_box->x, src_box->y,
                        src_box->width, src_box->height, &src);
    define_rect(dstres, dst_level, dstz, dstx, dsty,
@@ -242,12 +245,227 @@ nv30_blitter_save(struct nv30_context *nv30)
                                       nv30->render_cond_cond, nv30->render_cond_mode);
 }
 
+/* Copy between the real zeta surface and the temporary one, in the
+ * direction given by load.
+ */
+static void
+nv30_zshadow_copy(struct nv30_context *nv30, bool load)
+{
+   struct pipe_surface *real = &nv30->zshadow.real;
+   struct pipe_resource *res = nv30->zshadow.res;
+   unsigned w = MIN2(res->width0, u_minify(real->texture->width0, real->level));
+   unsigned h = MIN2(res->height0, u_minify(real->texture->height0, real->level));
+
+   if (res->format == real->format) {
+      struct nv30_rect rr, sr;
+
+      define_rect(real->texture, real->level, real->first_layer, 0, 0, w, h,
+                  &rr);
+      define_rect(res, 0, 0, 0, 0, w, h, &sr);
+      if (load)
+         nv30_transfer_rect(nv30, NEAREST, &rr, &sr);
+      else
+         nv30_transfer_rect(nv30, NEAREST, &sr, &rr);
+   } else {
+      struct pipe_blit_info info;
+      struct pipe_box rbox, sbox;
+
+      u_box_2d_zslice(0, 0, real->first_layer, w, h, &rbox);
+      u_box_2d(0, 0, w, h, &sbox);
+
+      memset(&info, 0, sizeof(info));
+      info.src.resource = load ? real->texture : res;
+      info.src.level = load ? real->level : 0;
+      info.src.format = load ? real->format : res->format;
+      info.src.box = load ? rbox : sbox;
+      info.dst.resource = load ? res : real->texture;
+      info.dst.level = load ? 0 : real->level;
+      info.dst.format = load ? res->format : real->format;
+      info.dst.box = load ? sbox : rbox;
+      /* One of the two formats is Z16, so there is no stencil to copy.
+       * The real stencil is left alone, see no_stencil.
+       */
+      info.mask = PIPE_MASK_Z;
+      info.filter = PIPE_TEX_FILTER_NEAREST;
+
+      if (!util_blitter_is_blit_supported(nv30->blitter, &info)) {
+         debug_printf("nv30: cannot copy %s zeta to %s\n",
+                      util_format_short_name(info.src.format),
+                      util_format_short_name(info.dst.format));
+         return;
+      }
+      nv30_blitter_save(nv30);
+      util_blitter_blit(nv30->blitter, &info, NULL);
+   }
+}
+
+void
+nv30_zshadow_release(struct nv30_context *nv30)
+{
+   if (!nv30->zshadow.res)
+      return;
+
+   /* Copying with the blitter rebinds the framebuffer, which comes back
+    * here, so clear dirty first.
+    */
+   if (nv30->zshadow.dirty) {
+      nv30->zshadow.dirty = false;
+      nv30_zshadow_copy(nv30, false);
+   }
+
+   pipe_resource_reference(&nv30->zshadow.res, NULL);
+   pipe_resource_reference(&nv30->zshadow.real.texture, NULL);
+   memset(&nv30->zshadow, 0, sizeof(nv30->zshadow));
+}
+
+/* Pick the zeta surface the hardware renders to for fb, creating or
+ * releasing the temporary zeta as needed. Returns false if the zeta has
+ * to be left out entirely.
+ */
+bool
+nv30_zshadow_update(struct nv30_context *nv30,
+                    const struct pipe_framebuffer_state *fb,
+                    struct pipe_surface *hw_zsbuf)
+{
+   struct pipe_resource tmpl, *res = nv30->zshadow.res;
+   bool need = false, drop = false, same;
+
+   *hw_zsbuf = fb->zsbuf;
+
+   if (fb->nr_cbufs && fb->cbufs[0].texture && fb->zsbuf.texture) {
+      const struct pipe_surface *cbuf = &fb->cbufs[0];
+      struct pipe_resource *cres = cbuf->texture;
+      struct pipe_resource *zres = fb->zsbuf.texture;
+      bool cswz = nv30_miptree(cres)->swizzled;
+      bool c32 = util_format_get_blocksize(cbuf->format) > 2;
+      bool z32 = util_format_get_blocksize(fb->zsbuf.format) > 2;
+
+      if (cswz == nv30_miptree(zres)->swizzled && (!cswz || c32 == z32)) {
+         /* fine as is */
+      } else if (cres->nr_samples > 1 || zres->nr_samples > 1) {
+         /* Multisampled surfaces are always linear, so this is a single
+          * sampled swizzled surface paired with a multisampled one.
+          */
+         drop = true;
+      } else {
+         need = true;
+         memset(&tmpl, 0, sizeof(tmpl));
+         tmpl.target = cswz ? PIPE_TEXTURE_2D : PIPE_TEXTURE_RECT;
+         tmpl.format = fb->zsbuf.format;
+         if (cswz && c32 != z32)
+            tmpl.format = c32 ? PIPE_FORMAT_X8Z24_UNORM : PIPE_FORMAT_Z16_UNORM;
+         tmpl.width0 = u_minify(cres->width0, cbuf->level);
+         tmpl.height0 = u_minify(cres->height0, cbuf->level);
+         tmpl.depth0 = 1;
+         tmpl.array_size = 1;
+         tmpl.bind = PIPE_BIND_DEPTH_STENCIL | PIPE_BIND_SAMPLER_VIEW;
+      }
+   }
+
+   same = need && res && pipe_surface_equal(&fb->zsbuf, &nv30->zshadow.real) &&
+          res->format == tmpl.format && res->target == tmpl.target &&
+          res->width0 == tmpl.width0 && res->height0 == tmpl.height0;
+
+   if (!same) {
+      if (nv30->blitter->running) {
+         /* The blitter's own framebuffers never need a temporary zeta, and
+          * the blitter restores the previous framebuffer when it is done,
+          * so keep the temporary zeta around for that.
+          */
+         nv30->zshadow.active = false;
+         if (need || drop)
+            goto drop;
+         return true;
+      }
+
+      nv30_zshadow_release(nv30);
+      if (drop)
+         goto drop;
+      if (!need)
+         return true;
+
+      res = nv30->base.pipe.screen->resource_create(nv30->base.pipe.screen,
+                                                    &tmpl);
+      if (!res)
+         goto drop;
+      nv30->zshadow.res = res;
+      nv30->zshadow.real = fb->zsbuf;
+      nv30->zshadow.real.texture = NULL;
+      pipe_resource_reference(&nv30->zshadow.real.texture, fb->zsbuf.texture);
+   }
+
+   nv30->zshadow.active = true;
+   memset(hw_zsbuf, 0, sizeof(*hw_zsbuf));
+   hw_zsbuf->texture = res;
+   hw_zsbuf->format = res->format;
+   return true;
+
+drop:
+   debug_printf("nv30: mismatched color and zeta, ignoring zeta\n");
+   nv30->zshadow.active = false;
+   memset(hw_zsbuf, 0, sizeof(*hw_zsbuf));
+   return false;
+}
+
+/* Called before rendering to the framebuffer, cleared says whether the
+ * rendering replaces all of the temporary zeta's contents.
+ */
+void
+nv30_zshadow_prepare(struct nv30_context *nv30, bool cleared)
+{
+   if (!nv30->zshadow.active || nv30->blitter->running)
+      return;
+
+   if (!nv30->zshadow.valid && !cleared)
+      nv30_zshadow_copy(nv30, true);
+   nv30->zshadow.valid = true;
+   nv30->zshadow.dirty = true;
+}
+
+/* Called before res is accessed other than by rendering to the framebuffer,
+ * write says whether the access may change its contents.
+ */
+void
+nv30_shadow_access(struct nv30_context *nv30, struct pipe_resource *res,
+                   bool write)
+{
+   if (!res || res != nv30->zshadow.real.texture || nv30->blitter->running)
+      return;
+
+   if (nv30->zshadow.dirty) {
+      nv30->zshadow.dirty = false;
+      nv30_zshadow_copy(nv30, false);
+   }
+   if (write)
+      nv30->zshadow.valid = false;
+}
+
+/* Called before a draw: the bound textures may include the real zeta. */
+void
+nv30_shadow_sample(struct nv30_context *nv30)
+{
+   if (!nv30->zshadow.dirty)
+      return;
+
+   for (unsigned i = 0; i < nv30->fragprog.num_textures; i++) {
+      if (nv30->fragprog.textures[i])
+         nv30_shadow_access(nv30, nv30->fragprog.textures[i]->texture, false);
+   }
+   for (unsigned i = 0; i < nv30->vertprog.num_textures; i++) {
+      if (nv30->vertprog.textures[i])
+         nv30_shadow_access(nv30, nv30->vertprog.textures[i]->texture, false);
+   }
+}
+
 void
 nv30_blit(struct pipe_context *pipe,
           const struct pipe_blit_info *blit_info)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
    struct pipe_blit_info info = *blit_info;
+
+   nv30_shadow_access(nv30, info.src.resource, false);
+   nv30_shadow_access(nv30, info.dst.resource, true);
 
    if (info.src.resource->nr_samples > 1 &&
        info.dst.resource->nr_samples <= 1 &&
@@ -305,6 +523,7 @@ void
 nv30_flush_resource(struct pipe_context *pipe,
                     struct pipe_resource *resource)
 {
+   nv30_shadow_access(nv30_context(pipe), resource, false);
 }
 
 void *
@@ -319,6 +538,8 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
    struct nv30_transfer *tx;
    unsigned access = 0;
    int ret;
+
+   nv30_shadow_access(nv30, pt, usage & PIPE_MAP_WRITE);
 
    tx = CALLOC_STRUCT(nv30_transfer);
    if (!tx)
