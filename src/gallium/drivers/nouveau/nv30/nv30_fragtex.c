@@ -31,6 +31,24 @@
 #include "nv30/nv30_format.h"
 #include "nv30/nv30_winsys.h"
 
+/* Whether a 1D or 2D texture sampled with normalized coordinates is laid
+ * out linearly, as NPOT ones are. NV30 can only sample those with the
+ * linear (rect) formats, which take texel coordinates.
+ */
+bool
+nv30_fragtex_is_linear(const struct pipe_sampler_view *sv,
+                       const struct nv30_sampler_state *ss)
+{
+   if (ss->pipe.unnormalized_coords)
+      return false;
+   if (util_format_is_compressed(sv->format))
+      return false;
+   if (sv->texture->target != PIPE_TEXTURE_1D &&
+       sv->texture->target != PIPE_TEXTURE_2D)
+      return false;
+   return nv30_miptree(sv->texture)->uniform_pitch != 0;
+}
+
 void
 nv30_fragtex_validate(struct nv30_context *nv30)
 {
@@ -68,6 +86,43 @@ nv30_fragtex_validate(struct nv30_context *nv30)
             min_lod = MIN2(ss->min_lod + sv->base_lod, max_lod);
          }
 
+         /* NV30 linear formats take texel coordinates, and the
+          * fragment program scales normalized ones to match.
+          */
+         const bool rect = ss->pipe.unnormalized_coords ||
+                           nv30_fragtex_is_linear(&sv->pipe, ss);
+         unsigned offset = 0;
+         u32 npot_size = sv->npot_size0;
+
+         /* The rect formats can't be mipmapped, and NV30 rejects the
+          * format with INVALID_STATE if the MIPMAP bit is set. Sample
+          * the base level on its own.
+          */
+         if (rect && eng3d->oclass < NV40_3D_CLASS) {
+            unsigned level = sv->pipe.u.tex.first_level;
+
+            offset = mt->level[level].offset;
+            npot_size = (u_minify(pt->width0, level) << 16) |
+                        u_minify(pt->height0, level);
+            format &= ~NV30_3D_TEX_FORMAT_MIPMAP;
+
+            switch (filter & NV30_3D_TEX_FILTER_MIN__MASK) {
+            case NV30_3D_TEX_FILTER_MIN_NEAREST_MIPMAP_NEAREST:
+            case NV30_3D_TEX_FILTER_MIN_NEAREST_MIPMAP_LINEAR:
+               filter &= ~NV30_3D_TEX_FILTER_MIN__MASK;
+               filter |= NV30_3D_TEX_FILTER_MIN_NEAREST;
+               break;
+            case NV30_3D_TEX_FILTER_MIN_LINEAR_MIPMAP_NEAREST:
+            case NV30_3D_TEX_FILTER_MIN_LINEAR_MIPMAP_LINEAR:
+               filter &= ~NV30_3D_TEX_FILTER_MIN__MASK;
+               filter |= NV30_3D_TEX_FILTER_MIN_LINEAR;
+               break;
+            default:
+               break;
+            }
+            min_lod = max_lod = 0;
+         }
+
          if (eng3d->oclass >= NV40_3D_CLASS) {
             /* this is a tad stupid of the hardware, but there's no non-rcomp
              * z16/z24 texture formats to be had, we have to suffer and lose
@@ -97,24 +152,24 @@ nv30_fragtex_validate(struct nv30_context *nv30)
              */
             if (ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE) {
                if (fmt->nv30 == NV30_3D_TEX_FORMAT_FORMAT_Z16) {
-                  if (!ss->pipe.unnormalized_coords)
+                  if (!rect)
                      format |= NV30_3D_TEX_FORMAT_FORMAT_A8L8;
                   else
                      format |= NV30_3D_TEX_FORMAT_FORMAT_A8L8_RECT;
                } else
                if (fmt->nv30 == NV30_3D_TEX_FORMAT_FORMAT_Z24) {
-                  if (!ss->pipe.unnormalized_coords)
+                  if (!rect)
                      format |= NV30_3D_TEX_FORMAT_FORMAT_HILO16;
                   else
                      format |= NV30_3D_TEX_FORMAT_FORMAT_HILO16_RECT;
                } else {
-                  if (!ss->pipe.unnormalized_coords)
+                  if (!rect)
                      format |= fmt->nv30;
                   else
                      format |= fmt->nv30_rect;
                }
             } else {
-               if (!ss->pipe.unnormalized_coords)
+               if (!rect)
                   format |= fmt->nv30;
                else
                   format |= fmt->nv30_rect;
@@ -126,7 +181,7 @@ nv30_fragtex_validate(struct nv30_context *nv30)
 
          BEGIN_NV04(push, NV30_3D(TEX_OFFSET(unit)), 8);
          PUSH_MTHDl(push, NV30_3D(TEX_OFFSET(unit)), BUFCTX_FRAGTEX(unit),
-                          mt->base.bo, 0, NOUVEAU_BO_VRAM | NOUVEAU_BO_RD);
+                          mt->base.bo, offset, NOUVEAU_BO_VRAM | NOUVEAU_BO_RD);
          PUSH_MTHDs(push, NV30_3D(TEX_FORMAT(unit)), BUFCTX_FRAGTEX(unit),
                           mt->base.bo, format, NOUVEAU_BO_VRAM | NOUVEAU_BO_RD,
                           NV30_3D_TEX_FORMAT_DMA0,
@@ -135,7 +190,7 @@ nv30_fragtex_validate(struct nv30_context *nv30)
          PUSH_DATA (push, enable);
          PUSH_DATA (push, sv->swz);
          PUSH_DATA (push, filter);
-         PUSH_DATA (push, sv->npot_size0);
+         PUSH_DATA (push, npot_size);
          PUSH_DATA (push, ss->bcol);
          BEGIN_NV04(push, NV30_3D(TEX_FILTER_OPTIMIZATION(unit)), 1);
          PUSH_DATA (push, nv30->config.filter);

@@ -101,6 +101,12 @@ struct nv30_vertprog {
    void *nvfx;
 };
 
+/* Fragment program constant indices at or above this one are not taken
+ * from the constant buffer; they hold the coordinate scale for the texture
+ * bound to unit (index - NV30_FP_TEXSCALE_BASE). See nv30_fragprog.c.
+ */
+#define NV30_FP_TEXSCALE_BASE 0x10000
+
 struct nv30_fragprog_data {
    unsigned offset;
    unsigned index;

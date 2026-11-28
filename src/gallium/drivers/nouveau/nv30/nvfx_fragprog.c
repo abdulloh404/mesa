@@ -454,6 +454,30 @@ tgsi_mask(uint tgsi)
 }
 
 static bool
+nvfx_fp_tex_needs_scale(const struct tgsi_full_instruction *finst)
+{
+   switch (finst->Instruction.Opcode) {
+   case TGSI_OPCODE_TEX:
+   case TGSI_OPCODE_TXB:
+   case TGSI_OPCODE_TXL:
+   case TGSI_OPCODE_TXP:
+      break;
+   default:
+      return false;
+   }
+
+   switch (finst->Texture.Texture) {
+   case TGSI_TEXTURE_1D:
+   case TGSI_TEXTURE_2D:
+   case TGSI_TEXTURE_SHADOW1D:
+   case TGSI_TEXTURE_SHADOW2D:
+      return true;
+   default:
+      return false;
+   }
+}
+
+static bool
 nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
             const struct tgsi_full_instruction *finst)
 {
@@ -543,6 +567,24 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
    dst  = tgsi_dst(fpc, &finst->Dst[0]);
    mask = tgsi_mask(finst->Dst[0].Register.WriteMask);
    sat  = finst->Instruction.Saturate;
+
+   /* NV30 has no way to sample a linear (NPOT) texture with normalized
+    * coordinates: the linear formats take texel coordinates. Scale the
+    * coordinate by a constant that holds the size of a linear texture and
+    * 1.0 otherwise; nv30_fragprog_validate() fills it in.
+    */
+   if (!fpc->is_nv4x && nvfx_fp_tex_needs_scale(finst)) {
+      struct nvfx_src scale =
+         nvfx_src(nvfx_reg(NVFXSR_CONST, NV30_FP_TEXSCALE_BASE + unit));
+      struct nvfx_src coord = nvfx_src(temp(fpc));
+
+      if (src[0].reg.type == NVFXSR_CONST || src[0].reg.type == NVFXSR_IMM) {
+         nvfx_fp_emit(fpc, arith(0, MOV, coord.reg, NVFX_FP_MASK_ALL, src[0], none, none));
+         src[0] = coord;
+      }
+      nvfx_fp_emit(fpc, arith(0, MUL, coord.reg, NVFX_FP_MASK_ALL, src[0], scale, none));
+      src[0] = coord;
+   }
 
    switch (finst->Instruction.Opcode) {
    case TGSI_OPCODE_ADD:

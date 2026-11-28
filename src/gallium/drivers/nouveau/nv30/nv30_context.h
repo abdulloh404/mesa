@@ -179,6 +179,10 @@ nv30_fragtex_init(struct pipe_context *pipe);
 void
 nv30_fragtex_validate(struct nv30_context *nv30);
 
+bool
+nv30_fragtex_is_linear(const struct pipe_sampler_view *sv,
+                       const struct nv30_sampler_state *ss);
+
 void
 nv40_verttex_init(struct pipe_context *pipe);
 

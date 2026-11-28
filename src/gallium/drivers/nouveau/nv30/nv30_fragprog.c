@@ -64,6 +64,27 @@ nv30_fragprog_upload(struct nv30_context *nv30)
       nouveau_buffer_migrate(nv, nv04_resource(fp->buffer), NOUVEAU_BO_VRAM);
 }
 
+/* The coordinate scale for a texture unit: the texture size when the
+ * texture is linear, so that the fragment program turns the normalized
+ * coordinate into the texel coordinate that the linear formats take, and
+ * 1.0 otherwise. nv30_fragtex_validate() picks the matching format.
+ */
+static void
+nv30_fragprog_texscale(struct nv30_context *nv30, unsigned unit, float *scale)
+{
+   struct pipe_sampler_view *sv = unit < nv30->fragprog.num_textures ?
+                                  nv30->fragprog.textures[unit] : NULL;
+   struct nv30_sampler_state *ss = unit < nv30->fragprog.num_samplers ?
+                                   nv30->fragprog.samplers[unit] : NULL;
+
+   scale[0] = scale[1] = scale[2] = scale[3] = 1.0f;
+   if (sv && ss && nv30_fragtex_is_linear(sv, ss)) {
+      /* nv30_fragtex_validate() samples only the base level */
+      scale[0] = u_minify(sv->texture->width0, sv->u.tex.first_level);
+      scale[1] = u_minify(sv->texture->height0, sv->u.tex.first_level);
+   }
+}
+
 void
 nv30_fragprog_validate(struct nv30_context *nv30)
 {
@@ -84,19 +105,26 @@ nv30_fragprog_validate(struct nv30_context *nv30)
    /* update constants, also needs to be done on every fp switch as we
     * have no idea whether the constbuf changed in the meantime
     */
-   if (nv30->fragprog.constbuf) {
-      struct pipe_resource *constbuf = nv30->fragprog.constbuf;
-      uint32_t *cbuf = (uint32_t *)nv04_resource(constbuf)->data;
+   for (i = 0; i < fp->nr_consts; i++) {
+      unsigned off = fp->consts[i].offset;
+      unsigned index = fp->consts[i].index;
+      union { float f[4]; uint32_t u[4]; } scale;
+      const uint32_t *data;
 
-      for (i = 0; i < fp->nr_consts; i++) {
-         unsigned off = fp->consts[i].offset;
-         unsigned idx = fp->consts[i].index * 4;
-
-         if (!memcmp(&fp->insn[off], &cbuf[idx], 4 * 4))
-            continue;
-         memcpy(&fp->insn[off], &cbuf[idx], 4 * 4);
-         upload = true;
+      if (index >= NV30_FP_TEXSCALE_BASE) {
+         nv30_fragprog_texscale(nv30, index - NV30_FP_TEXSCALE_BASE, scale.f);
+         data = scale.u;
+      } else if (nv30->fragprog.constbuf) {
+         struct pipe_resource *constbuf = nv30->fragprog.constbuf;
+         data = (uint32_t *)nv04_resource(constbuf)->data + index * 4;
+      } else {
+         continue;
       }
+
+      if (!memcmp(&fp->insn[off], data, 4 * 4))
+         continue;
+      memcpy(&fp->insn[off], data, 4 * 4);
+      upload = true;
    }
 
    if (upload)
