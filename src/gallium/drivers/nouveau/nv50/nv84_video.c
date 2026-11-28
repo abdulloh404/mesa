@@ -493,6 +493,9 @@ nv84_create_decoder(struct pipe_context *context,
        * of doing this... perhaps makes sense to just copy the relevant logic
        * here. */
       color.f[0] = color.f[1] = color.f[2] = color.f[3] = 0;
+      memset(&surf, 0, sizeof(surf));
+      memset(&mip, 0, sizeof(mip));
+      mip.base.base.target = PIPE_TEXTURE_2D;
       surf.offset = dec->frame_size;
       surf.width = 64;
       surf.height = (templ->max_references + 1) * dec->frame_mbs / 4;
