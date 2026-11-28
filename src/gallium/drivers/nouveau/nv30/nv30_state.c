@@ -23,6 +23,7 @@
  *
  */
 
+#include "draw/draw_context.h"
 #include "util/format/u_format.h"
 #include "util/u_helpers.h"
 #include "util/u_inlines.h"
@@ -395,6 +396,10 @@ nv30_set_framebuffer_state(struct pipe_context *pipe,
           debug_printf("Mismatched color and zeta formats, ignoring zeta.\n");
        }
     }
+
+    /* for the draw module's polygon offset stage */
+    draw_set_zs_format(nv30->draw, nv30->framebuffer.zsbuf.format);
+
     nv30_framebuffer_init(pipe, &nv30->framebuffer, nv30->fb_cbufs, &nv30->fb_zsbuf);
 }
 
