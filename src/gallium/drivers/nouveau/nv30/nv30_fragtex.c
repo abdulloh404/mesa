@@ -112,12 +112,17 @@ nv30_fragtex_is_linear(const struct pipe_sampler_view *sv,
 {
    if (ss->pipe.unnormalized_coords)
       return false;
-   if (util_format_is_compressed(sv->format))
-      return false;
    if (sv->texture->target != PIPE_TEXTURE_1D &&
        sv->texture->target != PIPE_TEXTURE_2D)
       return false;
    return nv30_miptree(sv->texture)->uniform_pitch != 0;
+}
+
+bool
+nv30_fragtex_is_padded(const struct pipe_sampler_view *sv,
+                       const struct nv30_sampler_state *ss)
+{
+   return nv30_fragtex_is_linear(sv, ss) && nv30_miptree(sv->texture)->padded;
 }
 
 void
@@ -145,6 +150,7 @@ nv30_fragtex_validate(struct nv30_context *nv30)
          u32 enable = ss->en;
          u32 swz = sv->swz;
          u32 bcol = ss->bcol;
+         u32 wrap = sv->wrap | (ss->wrap & sv->wrap_mask);
 
          /* handle base_level when not using a mip filter, min/max level
           * is unfortunately ignored by the hardware otherwise
@@ -194,6 +200,28 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                break;
             }
             min_lod = max_lod = 0;
+
+            if (nv30_fragtex_is_padded(&sv->pipe, ss)) {
+               format &= ~(NV30_3D_TEX_FORMAT_BASE_SIZE_U__MASK |
+                           NV30_3D_TEX_FORMAT_BASE_SIZE_V__MASK);
+               format |= util_logbase2_ceil(u_minify(pt->width0, level)) <<
+                         NV30_3D_TEX_FORMAT_BASE_SIZE_U__SHIFT;
+               format |= util_logbase2_ceil(u_minify(pt->height0, level)) <<
+                         NV30_3D_TEX_FORMAT_BASE_SIZE_V__SHIFT;
+
+               /* The program already wrapped and clamped S and T, see
+                * nv30_fragprog_wrap(). Filtering must not wrap around into
+                * the padding.
+                */
+               if (ss->pipe.wrap_s != PIPE_TEX_WRAP_CLAMP_TO_BORDER) {
+                  wrap &= ~NV30_3D_TEX_WRAP_S__MASK;
+                  wrap |= NV30_3D_TEX_WRAP_S_CLAMP_TO_EDGE;
+               }
+               if (ss->pipe.wrap_t != PIPE_TEX_WRAP_CLAMP_TO_BORDER) {
+                  wrap &= ~NV30_3D_TEX_WRAP_T__MASK;
+                  wrap |= NV30_3D_TEX_WRAP_T_CLAMP_TO_EDGE;
+               }
+            }
          }
 
          if (eng3d->oclass >= NV40_3D_CLASS) {
@@ -267,7 +295,7 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                           mt->base.bo, format, NOUVEAU_BO_VRAM | NOUVEAU_BO_RD,
                           NV30_3D_TEX_FORMAT_DMA0,
                           NV30_3D_TEX_FORMAT_DMA1);
-         PUSH_DATA (push, sv->wrap | (ss->wrap & sv->wrap_mask));
+         PUSH_DATA (push, wrap);
          PUSH_DATA (push, enable);
          PUSH_DATA (push, swz);
          PUSH_DATA (push, filter);

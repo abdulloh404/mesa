@@ -113,6 +113,13 @@ struct nv30_vertprog {
  */
 #define NV30_FP_FACE_CONST 0x20000
 
+/* Fragment program constant indices at or above this one hold the clamp
+ * limits for the padded texture bound to unit (index - NV30_FP_TEXCLAMP_BASE):
+ * the last texel center in .xy and the texture edge in .zw, as scaled
+ * coordinates. See nv30_fragprog.c.
+ */
+#define NV30_FP_TEXCLAMP_BASE 0x30000
+
 struct nv30_fragprog_data {
    unsigned offset;
    unsigned index;
@@ -147,6 +154,11 @@ struct nv30_fragprog {
     */
    uint32_t wrap_repeat;
    uint32_t wrap_mirror;
+   /* The coordinates the program clamps to the edge or the border of a
+    * padded texture, the ones the hardware would clamp at the padding.
+    */
+   uint32_t wrap_clamp;
+   uint32_t wrap_border;
 };
 
 struct nv30_vertex_element {

@@ -622,18 +622,41 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       struct nvfx_src coord = nvfx_src(temp(fpc));
       unsigned repeat = (fpc->fp->wrap_repeat >> (unit * 2)) & 3;
       unsigned mirror = (fpc->fp->wrap_mirror >> (unit * 2)) & 3;
+      unsigned clamp = (fpc->fp->wrap_clamp >> (unit * 2)) & 3;
+      unsigned border = (fpc->fp->wrap_border >> (unit * 2)) & 3;
+      bool wrap = repeat || mirror || clamp || border;
 
       if (src[0].reg.type == NVFXSR_CONST || src[0].reg.type == NVFXSR_IMM ||
-          repeat || mirror) {
+          wrap) {
          nvfx_fp_emit(fpc, arith(0, MOV, coord.reg, NVFX_FP_MASK_ALL, src[0], none, none));
          src[0] = coord;
       }
-      if (repeat || mirror)
+      if (wrap)
          nvfx_fp_tex_wrap(fpc, coord.reg,
                           finst->Instruction.Opcode == TGSI_OPCODE_TXP,
                           repeat, mirror);
       nvfx_fp_emit(fpc, arith(0, MUL, coord.reg, NVFX_FP_MASK_ALL, src[0], scale, none));
       src[0] = coord;
+
+      /* A padded texture is clamped at the padding: clamp to the center of
+       * the last texel instead, and move coordinates past the edge out of
+       * the padding for the border. Linear filtering in the last half texel
+       * before the border still blends in the padding.
+       */
+      if (clamp || border) {
+         struct nvfx_src lim =
+            nvfx_src(nvfx_reg(NVFXSR_CONST, NV30_FP_TEXCLAMP_BASE + unit));
+
+         if (clamp)
+            nvfx_fp_emit(fpc, arith(0, MIN, coord.reg, clamp, coord, lim, none));
+         if (border) {
+            struct nvfx_src t = nvfx_src(temp(fpc));
+            struct nvfx_src k = nvfx_src(nvfx_fp_imm(fpc, 2.0f, 2.0f, 2.0f, 2.0f));
+
+            nvfx_fp_emit(fpc, arith(0, SGE, t.reg, border, coord, swz(lim, Z, W, Z, W), none));
+            nvfx_fp_emit(fpc, arith(0, MAD, coord.reg, border, t, k, coord));
+         }
+      }
    }
 
    switch (finst->Instruction.Opcode) {

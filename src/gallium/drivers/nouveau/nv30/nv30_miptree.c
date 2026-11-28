@@ -886,14 +886,30 @@ nv30_miptree_create(struct pipe_screen *pscreen,
       mt->swizzled = true;
    }
 
+   /* NV3x has no linear DXT formats: the swizzled ones address a tightly
+    * packed texture of 2^log2 size. Pad each level of a linear compressed
+    * 1D/2D texture to the next power of two, so it can be sampled as such a
+    * texture with the coordinates scaled to cover just the real texels.
+    */
+   mt->padded = mt->uniform_pitch &&
+                util_format_is_compressed(pt->format) &&
+                (pt->target == PIPE_TEXTURE_1D ||
+                 pt->target == PIPE_TEXTURE_2D) &&
+                nv30_screen(pscreen)->eng3d->oclass < NV40_3D_CLASS;
+
    size = 0;
    for (l = 0; l <= pt->last_level; l++) {
       struct nv30_miptree_level *lvl = &mt->level[l];
       unsigned nbx = util_format_get_nblocksx(pt->format, w);
       unsigned nby = util_format_get_nblocksy(pt->format, h);
 
+      if (mt->padded) {
+         nbx = util_next_power_of_two(nbx);
+         nby = util_next_power_of_two(nby);
+      }
+
       lvl->offset = size;
-      lvl->pitch  = mt->uniform_pitch;
+      lvl->pitch  = mt->padded ? 0 : mt->uniform_pitch;
       if (!lvl->pitch)
          lvl->pitch = nbx * blocksz;
 

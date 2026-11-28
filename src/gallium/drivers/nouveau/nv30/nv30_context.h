@@ -215,6 +215,10 @@ bool
 nv30_fragtex_is_linear(const struct pipe_sampler_view *sv,
                        const struct nv30_sampler_state *ss);
 
+bool
+nv30_fragtex_is_padded(const struct pipe_sampler_view *sv,
+                       const struct nv30_sampler_state *ss);
+
 void
 nv40_verttex_init(struct pipe_context *pipe);
 

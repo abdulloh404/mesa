@@ -37,6 +37,7 @@ struct nv30_miptree {
    uint32_t uniform_pitch;
    uint32_t layer_size;
    bool swizzled;
+   bool padded; /* levels padded to a power of two, see nv30_miptree_create() */
    unsigned ms_mode;
    unsigned ms_x:1;
    unsigned ms_y:1;

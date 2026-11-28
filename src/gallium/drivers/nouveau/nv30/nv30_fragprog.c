@@ -66,54 +66,92 @@ nv30_fragprog_upload(struct nv30_context *nv30)
 
 /* The coordinate scale for a texture unit: the texture size when the
  * texture is linear, so that the fragment program turns the normalized
- * coordinate into the texel coordinate that the linear formats take, and
+ * coordinate into the texel coordinate that the linear formats take, the
+ * fraction of the padding that the real texels cover when it is padded, and
  * 1.0 otherwise. nv30_fragtex_validate() picks the matching format.
+ *
+ * With lim, the clamp limits for a padded texture instead, see
+ * NV30_FP_TEXCLAMP_BASE.
  */
 static void
-nv30_fragprog_texscale(struct nv30_context *nv30, unsigned unit, float *scale)
+nv30_fragprog_texscale(struct nv30_context *nv30, unsigned unit, bool lim,
+                       float *v)
 {
    struct pipe_sampler_view *sv = unit < nv30->fragprog.num_textures ?
                                   nv30->fragprog.textures[unit] : NULL;
    struct nv30_sampler_state *ss = unit < nv30->fragprog.num_samplers ?
                                    nv30->fragprog.samplers[unit] : NULL;
+   unsigned w, h, pw, ph;
 
-   scale[0] = scale[1] = scale[2] = scale[3] = 1.0f;
-   if (sv && ss && nv30_fragtex_is_linear(sv, ss)) {
-      /* nv30_fragtex_validate() samples only the base level */
-      scale[0] = u_minify(sv->texture->width0, sv->u.tex.first_level);
-      scale[1] = u_minify(sv->texture->height0, sv->u.tex.first_level);
+   v[0] = v[1] = v[2] = v[3] = 1.0f;
+   if (!sv || !ss || !nv30_fragtex_is_linear(sv, ss))
+      return;
+
+   /* nv30_fragtex_validate() samples only the base level */
+   w = u_minify(sv->texture->width0, sv->u.tex.first_level);
+   h = u_minify(sv->texture->height0, sv->u.tex.first_level);
+   if (!nv30_fragtex_is_padded(sv, ss)) {
+      if (!lim) {
+         v[0] = w;
+         v[1] = h;
+      }
+      return;
+   }
+
+   pw = util_next_power_of_two(w);
+   ph = util_next_power_of_two(h);
+   if (lim) {
+      v[0] = (w - 0.5f) / pw;
+      v[1] = (h - 0.5f) / ph;
+      v[2] = (float)w / pw;
+      v[3] = (float)h / ph;
+   } else {
+      v[0] = (float)w / pw;
+      v[1] = (float)h / ph;
    }
 }
 
 /* The S and T coordinates that the fragment program wraps, see
- * nvfx_fp_tex_wrap(). The hardware only clamps linear textures.
+ * nvfx_fp_tex_wrap(). The hardware only clamps linear textures, and it
+ * clamps padded ones at the padding, so the program clamps those too.
  */
 static void
 nv30_fragprog_wrap(struct nv30_context *nv30, uint32_t *repeat,
-                   uint32_t *mirror)
+                   uint32_t *mirror, uint32_t *clamp, uint32_t *border)
 {
    unsigned n = MIN2(nv30->fragprog.num_textures, nv30->fragprog.num_samplers);
 
    /* two bits per unit in each mask */
    assert(n <= 16);
 
-   *repeat = *mirror = 0;
+   *repeat = *mirror = *clamp = *border = 0;
    for (unsigned unit = 0; unit < n; unit++) {
       struct pipe_sampler_view *sv = nv30->fragprog.textures[unit];
       struct nv30_sampler_state *ss = nv30->fragprog.samplers[unit];
       unsigned wrap[2], axes;
+      bool padded;
 
       if (!sv || !ss || !nv30_fragtex_is_linear(sv, ss))
          continue;
+      padded = nv30_fragtex_is_padded(sv, ss);
 
       wrap[0] = ss->pipe.wrap_s;
       wrap[1] = ss->pipe.wrap_t;
       axes = sv->texture->target == PIPE_TEXTURE_1D ? 1 : 2;
       for (unsigned axis = 0; axis < axes; axis++) {
+         uint32_t bit = 1u << (unit * 2 + axis);
+
          if (wrap[axis] == PIPE_TEX_WRAP_REPEAT)
-            *repeat |= 1u << (unit * 2 + axis);
+            *repeat |= bit;
          else if (wrap[axis] == PIPE_TEX_WRAP_MIRROR_REPEAT)
-            *mirror |= 1u << (unit * 2 + axis);
+            *mirror |= bit;
+
+         if (!padded)
+            continue;
+         if (wrap[axis] == PIPE_TEX_WRAP_CLAMP_TO_BORDER)
+            *border |= bit;
+         else
+            *clamp |= bit;
       }
    }
 }
@@ -125,14 +163,17 @@ nv30_fragprog_validate(struct nv30_context *nv30)
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    struct nv30_fragprog *fp = nv30->fragprog.program;
    bool upload = false;
-   uint32_t repeat, mirror;
+   uint32_t repeat, mirror, clamp, border;
    int i;
 
    if (eng3d->oclass < NV40_3D_CLASS) {
-      nv30_fragprog_wrap(nv30, &repeat, &mirror);
-      if (repeat != fp->wrap_repeat || mirror != fp->wrap_mirror) {
+      nv30_fragprog_wrap(nv30, &repeat, &mirror, &clamp, &border);
+      if (repeat != fp->wrap_repeat || mirror != fp->wrap_mirror ||
+          clamp != fp->wrap_clamp || border != fp->wrap_border) {
          fp->wrap_repeat = repeat;
          fp->wrap_mirror = mirror;
+         fp->wrap_clamp = clamp;
+         fp->wrap_border = border;
          fp->translated = false;
          /* the size of the program changes */
          pipe_resource_reference(&fp->buffer, NULL);
@@ -161,8 +202,13 @@ nv30_fragprog_validate(struct nv30_context *nv30)
          scale.f[1] = scale.f[2] = 0.0f;
          scale.f[3] = 1.0f;
          data = scale.u;
+      } else if (index >= NV30_FP_TEXCLAMP_BASE) {
+         nv30_fragprog_texscale(nv30, index - NV30_FP_TEXCLAMP_BASE, true,
+                                scale.f);
+         data = scale.u;
       } else if (index >= NV30_FP_TEXSCALE_BASE) {
-         nv30_fragprog_texscale(nv30, index - NV30_FP_TEXSCALE_BASE, scale.f);
+         nv30_fragprog_texscale(nv30, index - NV30_FP_TEXSCALE_BASE, false,
+                                scale.f);
          data = scale.u;
       } else if (nv30->fragprog.constbuf) {
          struct pipe_resource *constbuf = nv30->fragprog.constbuf;
