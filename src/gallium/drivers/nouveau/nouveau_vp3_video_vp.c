@@ -34,7 +34,7 @@ struct mpeg12_picparm_vp {
    uint32_t inter_ring_data_size; // 28
    uint16_t unk2c; // 2c
    uint16_t alternate_scan; // 2e
-   uint16_t unk30; // 30 not seen set yet
+   uint16_t second_field; // 30 second field picture of a frame
    uint16_t picture_structure; // 32
    uint16_t pad2[3];
    uint16_t unk3a; // 3a set on I frame?
@@ -181,6 +181,7 @@ nouveau_vp3_handle_references(struct nouveau_vp3_decoder *dec, struct nouveau_vp
 static uint32_t
 nouveau_vp3_fill_picparm_mpeg12_vp(struct nouveau_vp3_decoder *dec,
                                    struct pipe_mpeg12_picture_desc *desc,
+                                   struct nouveau_vp3_video_buffer *target,
                                    struct nouveau_vp3_video_buffer *refs[16],
                                    unsigned *is_ref,
                                    char *map)
@@ -209,7 +210,20 @@ nouveau_vp3_fill_picparm_mpeg12_vp(struct nouveau_vp3_decoder *dec,
 
    pic_vp->alternate_scan = desc->alternate_scan;
    pic_vp->pad2[0] = pic_vp->pad2[1] = pic_vp->pad2[2] = 0;
-   pic_vp->unk30 = desc->picture_structure < 3 && (desc->picture_structure == 2 - desc->top_field_first);
+   /* The two fields of a frame are decoded one after the other into the
+    * same target, so the second one follows a field of the other parity;
+    * top_field_first can't tell, it is 0 in field pictures. The field after
+    * a second one starts a new frame, even when the target is reused right
+    * away.
+    */
+   pic_vp->second_field =
+      desc->picture_structure != PIPE_MPEG12_PICTURE_STRUCTURE_FRAME &&
+      dec->mpeg12_last_target == target &&
+      dec->mpeg12_last_structure != PIPE_MPEG12_PICTURE_STRUCTURE_FRAME &&
+      dec->mpeg12_last_structure != desc->picture_structure;
+   dec->mpeg12_last_target = target;
+   dec->mpeg12_last_structure = pic_vp->second_field ?
+      PIPE_MPEG12_PICTURE_STRUCTURE_FRAME : desc->picture_structure;
    pic_vp->unk3a = (desc->picture_coding_type == 1);
    for (i = 0; i < 4; ++i)
       pic_vp->f_code[i] = desc->f_code[i/2][i%2] + 1; // FU
@@ -404,7 +418,7 @@ void nouveau_vp3_vp_caps(struct nouveau_vp3_decoder *dec, union pipe_desc desc,
 
    switch (codec){
    case PIPE_VIDEO_FORMAT_MPEG12:
-      *caps = nouveau_vp3_fill_picparm_mpeg12_vp(dec, desc.mpeg12, refs, is_ref, vp);
+      *caps = nouveau_vp3_fill_picparm_mpeg12_vp(dec, desc.mpeg12, target, refs, is_ref, vp);
       nouveau_vp3_handle_references(dec, refs, dec->fence_seq, target);
       switch (desc.mpeg12->picture_structure) {
       case PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_TOP:

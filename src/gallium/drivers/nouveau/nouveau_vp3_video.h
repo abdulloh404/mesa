@@ -120,6 +120,13 @@ struct nouveau_vp3_decoder {
     */
    unsigned vc1_fw_sizes[3];
 
+   /* MPEG-2: target and structure of the last picture, FRAME after a
+    * second field, to tell the second field of a frame from the first
+    * one.
+    */
+   struct nouveau_vp3_video_buffer *mpeg12_last_target;
+   unsigned mpeg12_last_structure;
+
    unsigned bsp_idx, vp_idx, ppp_idx;
 
    /* End of the bsp bo where new data should be appended between one begin/end
