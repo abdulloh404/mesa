@@ -172,6 +172,35 @@ nv30_fragtex_sampler_states_bind(struct pipe_context *pipe,
 }
 
 
+/* The texture cache is not coherent with rendering. Re-emitting a
+ * sampler's state drops its stale texels.
+ */
+void
+nv30_fragtex_invalidate_fb(struct nv30_context *nv30,
+                           const struct pipe_framebuffer_state *fb,
+                           unsigned buffers)
+{
+   for (unsigned s = 0; s < nv30->fragprog.num_textures; s++) {
+      struct pipe_sampler_view *view = nv30->fragprog.textures[s];
+      bool hit = false;
+
+      if (!view)
+         continue;
+
+      if (buffers & PIPE_CLEAR_COLOR) {
+         for (unsigned i = 0; i < fb->nr_cbufs; i++)
+            hit |= fb->cbufs[i].texture == view->texture;
+      }
+      if (buffers & PIPE_CLEAR_DEPTHSTENCIL)
+         hit |= fb->zsbuf.texture == view->texture;
+
+      if (hit) {
+         nv30->fragprog.dirty_samplers |= (1 << s);
+         nv30->dirty |= NV30_NEW_FRAGTEX;
+      }
+   }
+}
+
 void
 nv30_fragtex_set_sampler_views(struct pipe_context *pipe, unsigned nr,
                                struct pipe_sampler_view **views)

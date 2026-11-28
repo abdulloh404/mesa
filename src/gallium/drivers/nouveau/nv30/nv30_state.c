@@ -368,6 +368,13 @@ nv30_set_framebuffer_state(struct pipe_context *pipe,
 
     nouveau_bufctx_reset(nv30->bufctx, BUFCTX_FB);
 
+    /* Anything rendered to the old framebuffer may still be stale in the
+     * texture cache. NV40 invalidates it on every validate.
+     */
+    if (nv30->screen->eng3d->oclass < NV40_3D_CLASS)
+       nv30_fragtex_invalidate_fb(nv30, &nv30->framebuffer,
+                                  PIPE_CLEAR_COLOR | PIPE_CLEAR_DEPTHSTENCIL);
+
     util_copy_framebuffer_state(&nv30->framebuffer, fb);
     nv30->dirty |= NV30_NEW_FRAMEBUFFER;
 

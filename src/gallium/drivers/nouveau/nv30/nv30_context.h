@@ -198,6 +198,11 @@ nv40_verttex_set_sampler_views(struct pipe_context *pipe, unsigned nr,
                                struct pipe_sampler_view **views);
 
 void
+nv30_fragtex_invalidate_fb(struct nv30_context *nv30,
+                           const struct pipe_framebuffer_state *fb,
+                           unsigned buffers);
+
+void
 nv30_fragtex_set_sampler_views(struct pipe_context *pipe,
                                unsigned nr,
                                struct pipe_sampler_view **views);
