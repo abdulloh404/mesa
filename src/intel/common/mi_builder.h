@@ -106,6 +106,11 @@ enum mi_value_type {
    MI_VALUE_TYPE_MEM64,
    MI_VALUE_TYPE_REG32,
    MI_VALUE_TYPE_REG64,
+   /* Registers addressed relative to the MMIO base of the command streamer
+    * executing the batch, see mi_cs_reg32(). Only Gfx11 and later have them.
+    */
+   MI_VALUE_TYPE_CS_REG32,
+   MI_VALUE_TYPE_CS_REG64,
 };
 
 struct mi_value {
@@ -121,6 +126,14 @@ struct mi_value {
    bool invert;
 #endif
 };
+
+/* Each engine's registers sit in a 16 KiB MMIO window. The video and video
+ * enhancement engines are mapped from 0x1c0000 up to 0x200000, with a window
+ * aligned to 16 KiB each.
+ */
+#define MI_CS_MMIO_WINDOW_MASK 0x3fff
+#define MI_CS_MEDIA_MMIO_START 0x1c0000
+#define MI_CS_MEDIA_MMIO_END   0x200000
 
 struct mi_reg_num {
    uint32_t num;
@@ -141,6 +154,23 @@ mi_adjust_reg_num(uint32_t reg)
 #else
    return (struct mi_reg_num) { .num = reg, };
 #endif
+}
+
+static inline bool
+mi_value_is_cs_reg(struct mi_value val)
+{
+   return val.type == MI_VALUE_TYPE_CS_REG32 ||
+          val.type == MI_VALUE_TYPE_CS_REG64;
+}
+
+static inline struct mi_reg_num
+mi_value_reg_num(struct mi_value val)
+{
+#if GFX_VER >= 11
+   if (mi_value_is_cs_reg(val))
+      return (struct mi_reg_num) { .num = val.reg, .cs = true, };
+#endif
+   return mi_adjust_reg_num(val.reg);
 }
 
 #if GFX_VER >= 9
@@ -436,6 +466,55 @@ mi_reg64(uint32_t reg)
    return val;
 }
 
+#if GFX_VER >= 11
+static inline struct mi_value
+_mi_cs_reg(enum mi_value_type type, uint32_t reg)
+{
+   assert(reg <= MI_CS_MMIO_WINDOW_MASK ||
+          (reg >= MI_CS_MEDIA_MMIO_START && reg < MI_CS_MEDIA_MMIO_END));
+   return (struct mi_value) {
+      .type = type,
+      .reg = reg & MI_CS_MMIO_WINDOW_MASK,
+   };
+}
+#endif
+
+/** Address a 32-bit register relative to the running command streamer
+ *
+ * reg is either an offset in the MMIO window of the engine running the
+ * batch, or the absolute address of a video or video enhancement engine
+ * register, which is masked down to that offset; a video register can then
+ * be named by its VCS0 address and read on whichever VCS runs the batch.
+ * Render, compute and copy engines are not 16 KiB aligned, so their
+ * registers must be given as offsets.
+ *
+ * Before Gfx11 there is no relative addressing and reg is used as an
+ * absolute address.
+ */
+static inline struct mi_value
+mi_cs_reg32(uint32_t reg)
+{
+#if GFX_VER >= 11
+   return _mi_cs_reg(MI_VALUE_TYPE_CS_REG32, reg);
+#else
+   return mi_reg32(reg);
+#endif
+}
+
+/** Address a 64-bit register relative to the running command streamer
+ *
+ * See mi_cs_reg32().
+ */
+static inline struct mi_value
+mi_cs_reg64(uint32_t reg)
+{
+#if GFX_VER >= 11
+   return _mi_cs_reg(MI_VALUE_TYPE_CS_REG64, reg);
+#else
+   return mi_reg64(reg);
+#endif
+}
+
 static inline struct mi_value
 mi_mem32(__gen_address_type addr)
 {
@@ -476,13 +555,16 @@ mi_value_half(struct mi_value value, bool top_32_bits)
       return value;
 
    case MI_VALUE_TYPE_REG32:
+   case MI_VALUE_TYPE_CS_REG32:
       assert(!top_32_bits);
       return value;
 
    case MI_VALUE_TYPE_REG64:
+   case MI_VALUE_TYPE_CS_REG64:
       if (top_32_bits)
          value.reg += 4;
-      value.type = MI_VALUE_TYPE_REG32;
+      value.type = value.type == MI_VALUE_TYPE_CS_REG64 ?
+                   MI_VALUE_TYPE_CS_REG32 : MI_VALUE_TYPE_REG32;
       return value;
    }
 
@@ -511,12 +593,13 @@ _mi_copy_no_unref(struct mi_builder *b,
 
    case MI_VALUE_TYPE_MEM64:
    case MI_VALUE_TYPE_REG64:
+   case MI_VALUE_TYPE_CS_REG64:
       switch (src.type) {
       case MI_VALUE_TYPE_IMM:
-         if (dst.type == MI_VALUE_TYPE_REG64) {
+         if (dst.type != MI_VALUE_TYPE_MEM64) {
             uint32_t *dw = (uint32_t *)__gen_get_batch_dwords(b->user_data,
                                                               GENX(MI_LOAD_REGISTER_IMM_length) + 2);
-            struct mi_reg_num reg = mi_adjust_reg_num(dst.reg);
+            struct mi_reg_num reg = mi_value_reg_num(dst);
             mi_builder_pack(b, GENX(MI_LOAD_REGISTER_IMM), dw, lri) {
                lri.DWordLength = GENX(MI_LOAD_REGISTER_IMM_length) + 2 -
                                  GENX(MI_LOAD_REGISTER_IMM_length_bias);
@@ -553,6 +636,7 @@ _mi_copy_no_unref(struct mi_builder *b,
          }
          break;
       case MI_VALUE_TYPE_REG32:
+      case MI_VALUE_TYPE_CS_REG32:
       case MI_VALUE_TYPE_MEM32:
          _mi_copy_no_unref(b, mi_value_half(dst, false),
                               mi_value_half(src, false));
@@ -560,6 +644,7 @@ _mi_copy_no_unref(struct mi_builder *b,
                               mi_imm(0));
          break;
       case MI_VALUE_TYPE_REG64:
+      case MI_VALUE_TYPE_CS_REG64:
       case MI_VALUE_TYPE_MEM64:
          _mi_copy_no_unref(b, mi_value_half(dst, false),
                               mi_value_half(src, false));
@@ -604,8 +689,10 @@ _mi_copy_no_unref(struct mi_builder *b,
 
       case MI_VALUE_TYPE_REG32:
       case MI_VALUE_TYPE_REG64:
+      case MI_VALUE_TYPE_CS_REG32:
+      case MI_VALUE_TYPE_CS_REG64:
          mi_builder_emit(b, GENX(MI_STORE_REGISTER_MEM), srm) {
-            struct mi_reg_num reg = mi_adjust_reg_num(src.reg);
+            struct mi_reg_num reg = mi_value_reg_num(src);
             srm.RegisterAddress = reg.num;
 #if GFX_VER >= 11
             srm.AddCSMMIOStartOffset = reg.cs;
@@ -620,10 +707,11 @@ _mi_copy_no_unref(struct mi_builder *b,
       break;
 
    case MI_VALUE_TYPE_REG32:
+   case MI_VALUE_TYPE_CS_REG32:
       switch (src.type) {
       case MI_VALUE_TYPE_IMM:
          mi_builder_emit(b, GENX(MI_LOAD_REGISTER_IMM), lri) {
-            struct mi_reg_num reg = mi_adjust_reg_num(dst.reg);
+            struct mi_reg_num reg = mi_value_reg_num(dst);
             lri.RegisterOffset = reg.num;
 #if GFX_VER >= 11
             lri.AddCSMMIOStartOffset = reg.cs;
@@ -636,7 +724,7 @@ _mi_copy_no_unref(struct mi_builder *b,
       case MI_VALUE_TYPE_MEM64:
 #if GFX_VER >= 7
          mi_builder_emit(b, GENX(MI_LOAD_REGISTER_MEM), lrm) {
-            struct mi_reg_num reg = mi_adjust_reg_num(dst.reg);
+            struct mi_reg_num reg = mi_value_reg_num(dst);
             lrm.RegisterAddress = reg.num;
 #if GFX_VER >= 11
             lrm.AddCSMMIOStartOffset = reg.cs;
@@ -650,15 +738,18 @@ _mi_copy_no_unref(struct mi_builder *b,
 
       case MI_VALUE_TYPE_REG32:
       case MI_VALUE_TYPE_REG64:
+      case MI_VALUE_TYPE_CS_REG32:
+      case MI_VALUE_TYPE_CS_REG64:
 #if GFX_VERx10 >= 75
-         if (src.reg != dst.reg) {
+         if (src.reg != dst.reg ||
+             mi_value_is_cs_reg(src) != mi_value_is_cs_reg(dst)) {
             mi_builder_emit(b, GENX(MI_LOAD_REGISTER_REG), lrr) {
-               struct mi_reg_num reg = mi_adjust_reg_num(src.reg);
+               struct mi_reg_num reg = mi_value_reg_num(src);
                lrr.SourceRegisterAddress = reg.num;
 #if GFX_VER >= 11
                lrr.AddCSMMIOStartOffsetSource = reg.cs;
 #endif
-               reg = mi_adjust_reg_num(dst.reg);
+               reg = mi_value_reg_num(dst);
                lrr.DestinationRegisterAddress = reg.num;
 #if GFX_VER >= 11
                lrr.AddCSMMIOStartOffsetDestination = reg.cs;
@@ -799,8 +890,7 @@ mi_store_if(struct mi_builder *b, struct mi_value dst, struct mi_value src)
    assert(dst.type == MI_VALUE_TYPE_MEM64 ||
           dst.type == MI_VALUE_TYPE_MEM32);
 
-   if (src.type != MI_VALUE_TYPE_REG32 &&
-       src.type != MI_VALUE_TYPE_REG64) {
+   if (!mi_value_is_reg(src) && !mi_value_is_cs_reg(src)) {
       struct mi_value tmp = mi_new_gpr(b);
       _mi_copy_no_unref(b, tmp, src);
       src = tmp;
@@ -808,7 +898,7 @@ mi_store_if(struct mi_builder *b, struct mi_value dst, struct mi_value src)
 
    if (dst.type == MI_VALUE_TYPE_MEM64) {
       mi_builder_emit(b, GENX(MI_STORE_REGISTER_MEM), srm) {
-         struct mi_reg_num reg = mi_adjust_reg_num(src.reg);
+         struct mi_reg_num reg = mi_value_reg_num(src);
          srm.RegisterAddress = reg.num;
 #if GFX_VER >= 11
          srm.AddCSMMIOStartOffset = reg.cs;
@@ -817,7 +907,9 @@ mi_store_if(struct mi_builder *b, struct mi_value dst, struct mi_value src)
          srm.PredicateEnable = true;
       }
       mi_builder_emit(b, GENX(MI_STORE_REGISTER_MEM), srm) {
-         struct mi_reg_num reg = mi_adjust_reg_num(src.reg + 4);
+         struct mi_value src_hi = src;
+         src_hi.reg += 4;
+         struct mi_reg_num reg = mi_value_reg_num(src_hi);
          srm.RegisterAddress = reg.num;
 #if GFX_VER >= 11
          srm.AddCSMMIOStartOffset = reg.cs;
@@ -827,7 +919,7 @@ mi_store_if(struct mi_builder *b, struct mi_value dst, struct mi_value src)
       }
    } else {
       mi_builder_emit(b, GENX(MI_STORE_REGISTER_MEM), srm) {
-         struct mi_reg_num reg = mi_adjust_reg_num(src.reg);
+         struct mi_reg_num reg = mi_value_reg_num(src);
          srm.RegisterAddress = reg.num;
 #if GFX_VER >= 11
          srm.AddCSMMIOStartOffset = reg.cs;
@@ -1385,12 +1477,13 @@ mi_store_relocated_imm(struct mi_builder *b, struct mi_value dst)
       break;
 
    case MI_VALUE_TYPE_REG32:
+   case MI_VALUE_TYPE_CS_REG32:
       dw = (uint32_t *)__gen_get_batch_dwords(b->user_data,
                                               GENX(MI_LOAD_REGISTER_IMM_length));
       mi_builder_pack(b, GENX(MI_LOAD_REGISTER_IMM), dw, lri) {
          lri.DWordLength = GENX(MI_LOAD_REGISTER_IMM_length) -
                            GENX(MI_LOAD_REGISTER_IMM_length_bias);
-         struct mi_reg_num reg = mi_adjust_reg_num(dst.reg);
+         struct mi_reg_num reg = mi_value_reg_num(dst);
 #if GFX_VER >= 11
          lri.AddCSMMIOStartOffset = reg.cs;
 #endif
@@ -1399,10 +1492,11 @@ mi_store_relocated_imm(struct mi_builder *b, struct mi_value dst)
       token.ptr[0] = &dw[2];
       break;
 
-   case MI_VALUE_TYPE_REG64: {
+   case MI_VALUE_TYPE_REG64:
+   case MI_VALUE_TYPE_CS_REG64: {
       dw = (uint32_t *)__gen_get_batch_dwords(b->user_data,
                                               GENX(MI_LOAD_REGISTER_IMM_length) + 2);
-      struct mi_reg_num reg = mi_adjust_reg_num(dst.reg);
+      struct mi_reg_num reg = mi_value_reg_num(dst);
       mi_builder_pack(b, GENX(MI_LOAD_REGISTER_IMM), dw, lri) {
          lri.DWordLength = GENX(MI_LOAD_REGISTER_IMM_length) + 2 -
                            GENX(MI_LOAD_REGISTER_IMM_length_bias);
@@ -1431,10 +1525,12 @@ mi_relocate_store_imm(struct mi_reloc_imm_token token, uint64_t value)
    switch (token.dst_type) {
    case MI_VALUE_TYPE_MEM64:
    case MI_VALUE_TYPE_REG64:
+   case MI_VALUE_TYPE_CS_REG64:
       *token.ptr[1] = value >> 32;
       FALLTHROUGH;
    case MI_VALUE_TYPE_MEM32:
    case MI_VALUE_TYPE_REG32:
+   case MI_VALUE_TYPE_CS_REG32:
       *token.ptr[0] = value & 0xffffffff;
       break;
    default:
