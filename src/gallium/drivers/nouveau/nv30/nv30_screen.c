@@ -324,6 +324,15 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
    if (target == PIPE_TEXTURE_3D && (bindings & PIPE_BIND_RENDER_TARGET))
       return false;
 
+   /* NV3x has no rect DXT formats (the rect format codes for DXT are
+    * the 2D ones, which take normalized coordinates) and no 3D layout
+    * for compressed textures.
+    */
+   if (nv30_screen(pscreen)->eng3d->oclass < NV40_3D_CLASS &&
+       (target == PIPE_TEXTURE_RECT || target == PIPE_TEXTURE_3D) &&
+       util_format_is_compressed(format))
+      return false;
+
    /* shared is always supported */
    bindings &= ~PIPE_BIND_SHARED;
 
