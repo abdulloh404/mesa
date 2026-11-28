@@ -69,11 +69,16 @@ anv_i915_create_engine(struct anv_device *device,
           physical->info.supports_low_latency_hint)
 	      flags |= INTEL_GEM_CREATE_CONTEXT_EXT_LOW_LATENCY_FLAG;
 
-      if (!intel_gem_create_context_engines(device->fd, flags,
-                                            physical->engine_info,
-                                            1, engine_classes,
-                                            device->vm_id,
-                                            (uint32_t *)&queue->context_id))
+      /* One context per queue: pick the instance by the queue's index, or
+       * every queue of the family lands on the first instance of its class.
+       */
+      const uint32_t instance = queue->vk.index_in_family;
+      if (!i915_gem_create_context_engines_offset(device->fd, flags,
+                                                  physical->engine_info,
+                                                  1, engine_classes,
+                                                  instance,
+                                                  device->vm_id,
+                                                  (uint32_t *)&queue->context_id))
          return vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,
                           "engine creation failed");
 

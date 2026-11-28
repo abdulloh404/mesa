@@ -50,13 +50,18 @@ i915_gem_destroy_context(int fd, uint32_t context_id)
    return intel_ioctl(fd, DRM_IOCTL_I915_GEM_CONTEXT_DESTROY, &destroy) == 0;
 }
 
+/* Like i915_gem_create_context_engines(), but the first engine of each
+ * class is its instance_offset-th instance (modulo the instance count).
+ */
 bool
-i915_gem_create_context_engines(int fd,
-                                enum intel_gem_create_context_flags flags,
-                                const struct intel_query_engine_info *info,
-                                int num_engines, enum intel_engine_class *engine_classes,
-                                uint32_t vm_id,
-                                uint32_t *context_id)
+i915_gem_create_context_engines_offset(int fd,
+                                       enum intel_gem_create_context_flags flags,
+                                       const struct intel_query_engine_info *info,
+                                       int num_engines,
+                                       enum intel_engine_class *engine_classes,
+                                       uint32_t instance_offset,
+                                       uint32_t vm_id,
+                                       uint32_t *context_id)
 {
    assert(info != NULL);
    assert(num_engines <= 64);
@@ -100,12 +105,14 @@ i915_gem_create_context_engines(int fd,
        * matching instance. We loop in case we want to create multiple
        * contexts on an engine instance.
        */
+      int skip = last_engine_idx[engine_class] < 0 ?
+                 instance_offset % (uint32_t)engine_counts[engine_class] : 0;
       int engine_instance = -1;
       for (int i = 0; i < info->num_engines; i++) {
          int *idx = &last_engine_idx[engine_class];
          if (++(*idx) >= info->num_engines)
             *idx = 0;
-         if (info->engines[*idx].engine_class == engine_class) {
+         if (info->engines[*idx].engine_class == engine_class && skip-- == 0) {
             engine_instance = info->engines[*idx].engine_instance;
             break;
          }
@@ -194,6 +201,19 @@ i915_gem_create_context_engines(int fd,
 
    *context_id = create.ctx_id;
    return true;
+}
+
+bool
+i915_gem_create_context_engines(int fd,
+                                enum intel_gem_create_context_flags flags,
+                                const struct intel_query_engine_info *info,
+                                int num_engines, enum intel_engine_class *engine_classes,
+                                uint32_t vm_id,
+                                uint32_t *context_id)
+{
+   return i915_gem_create_context_engines_offset(fd, flags, info, num_engines,
+                                                 engine_classes, 0, vm_id,
+                                                 context_id);
 }
 
 bool
