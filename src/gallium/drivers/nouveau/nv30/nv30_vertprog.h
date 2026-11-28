@@ -68,11 +68,10 @@
 #define NV30_VP_INST_SRC2_ABS           (1 << 23)
 #define NV30_VP_INST_SRC1_ABS           (1 << 22)
 #define NV30_VP_INST_SRC0_ABS           (1 << 21)
-#define NV30_VP_INST_VEC_RESULT         (1 << 20)
+/* 5 bits; 0x1F means the instruction writes no temp */
 #define NV30_VP_INST_DEST_TEMP_ID_SHIFT        16
-#define NV30_VP_INST_DEST_TEMP_ID_MASK        (0x0F << 16)
+#define NV30_VP_INST_DEST_TEMP_ID_MASK        (0x1F << 16)
 #define NV30_VP_INST_COND_UPDATE_ENABLE        (1<<15)
-#define NV30_VP_INST_VEC_DEST_TEMP_MASK      (0x1F << 16)
 #define NV30_VP_INST_COND_TEST_ENABLE        (1<<14)
 #define NV30_VP_INST_COND_SHIFT          11
 #define NV30_VP_INST_COND_MASK          (0x07 << 11)

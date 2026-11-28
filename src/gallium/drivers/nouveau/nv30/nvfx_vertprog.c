@@ -275,7 +275,7 @@ emit_dst(struct nvfx_vpc *vpc, uint32_t *hw,
 
       if(!vpc->is_nv4x) {
          hw[3] |= (dst.index << NV30_VP_INST_DEST_SHIFT);
-         hw[0] |= NV30_VP_INST_VEC_DEST_TEMP_MASK;
+         hw[0] |= NV30_VP_INST_DEST_TEMP_ID_MASK;
 
          /*XXX: no way this is entirely correct, someone needs to
           *     figure out what exactly it is.
