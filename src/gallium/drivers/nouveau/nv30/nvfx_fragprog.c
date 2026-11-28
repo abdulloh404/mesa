@@ -170,9 +170,13 @@ emit_dst(struct nvfx_fpc *fpc, struct nvfx_reg dst)
 
    switch (dst.type) {
    case NVFXSR_OUTPUT:
-      if (dst.index == 1)
-         fp->fp_control |= 0x0000000e;
-      else {
+      if (dst.index == 1) {
+         /* On NV30 the bits below DEPTH_WRITE are the register count. */
+         if (fpc->is_nv4x)
+            fp->fp_control |= 0x0000000e;
+         else
+            fp->fp_control |= NV30_3D_FP_CONTROL_DEPTH_WRITE;
+      } else {
          hw[0] |= NVFX_FP_OP_OUT_REG_HALF;
          dst.index <<= 1;
       }
@@ -1106,9 +1110,18 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    }
    util_dynarray_fini(&insns);
 
-   if(!fpc->is_nv4x)
-      fp->fp_control |= (fpc->num_regs-1)/2;
-   else
+   if(!fpc->is_nv4x) {
+      /* REG_COUNT indexes the register counts 2, 4, 6, 8, 12, 16, 24 and
+       * 32, as in the NVIDIA driver.
+       */
+      static const uint8_t nv30_reg_count[32] = {
+         0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5,
+         6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7,
+      };
+      assert(fpc->num_regs <= 32);
+      fp->fp_control |= nv30_reg_count[fpc->num_regs - 1] <<
+                        NV30_3D_FP_CONTROL_REG_COUNT__SHIFT;
+   } else
       fp->fp_control |= fpc->num_regs << NV40_3D_FP_CONTROL_TEMP_COUNT__SHIFT;
 
    /* Terminate final instruction */
