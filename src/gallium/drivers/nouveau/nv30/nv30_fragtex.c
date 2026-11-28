@@ -50,8 +50,20 @@ nv30_fragtex_swizzle_z24(u32 swz)
           NV30_3D_TEX_SWIZZLE_S1_Z_Z | NV30_3D_TEX_SWIZZLE_S1_W_W;
 }
 
-/* With that swizzle, the border color is read the same way as a texel,
- * from its top 16 bits. Put the depth in both halves.
+/* Likewise, a z16 texel sampled as A16 gives all 16 bits of depth in every
+ * component when they select X, Y, X, Y.
+ */
+static u32
+nv30_fragtex_swizzle_z16(u32 swz)
+{
+   return (swz & ~NV30_TEX_SWIZZLE_S1__MASK) |
+          NV30_3D_TEX_SWIZZLE_S1_X_X | NV30_3D_TEX_SWIZZLE_S1_Y_Y |
+          NV30_3D_TEX_SWIZZLE_S1_Z_X | NV30_3D_TEX_SWIZZLE_S1_W_Y;
+}
+
+/* With those swizzles, the border color is read the same way as a texel:
+ * z24 takes its top 16 bits and z16 its low 16 bits. Put the depth in
+ * both halves.
  */
 static u32
 nv30_fragtex_border_depth(const struct nv30_sampler_state *ss)
@@ -212,14 +224,17 @@ nv30_fragtex_validate(struct nv30_context *nv30)
             /* this is a tad stupid of the hardware, but there's no non-rcomp
              * z16/z24 texture formats to be had, we have to suffer and lose
              * some precision to handle this case. HILO16 at least gives 16
-             * bits of z24, see nv30_fragtex_swizzle_z24().
+             * bits of z24 and A16 all of z16, see nv30_fragtex_swizzle_z24()
+             * and nv30_fragtex_swizzle_z16().
              */
             if (ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE) {
                if (fmt->nv30 == NV30_3D_TEX_FORMAT_FORMAT_Z16) {
                   if (!rect)
-                     format |= NV30_3D_TEX_FORMAT_FORMAT_A8L8;
+                     format |= NV30_3D_TEX_FORMAT_FORMAT_A16;
                   else
-                     format |= NV30_3D_TEX_FORMAT_FORMAT_A8L8_RECT;
+                     format |= NV30_3D_TEX_FORMAT_FORMAT_A16_RECT;
+                  swz = nv30_fragtex_swizzle_z16(swz);
+                  bcol = nv30_fragtex_border_depth(ss);
                } else
                if (fmt->nv30 == NV30_3D_TEX_FORMAT_FORMAT_Z24) {
                   if (!rect)
