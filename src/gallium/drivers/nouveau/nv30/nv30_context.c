@@ -236,11 +236,12 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
       return NULL;
    }
 
-   /*XXX: make configurable with performance vs quality, these defaults
-    *     match the binary driver's defaults
+   /*XXX: make configurable for performance vs quality. NV40 uses the
+    *     binary driver's defaults. On NV3x it uses
+    *     TRILINEAR_HIGH_QUALITY (4), which skews the mip blend on NV34.
     */
    if (screen->eng3d->oclass < NV40_3D_CLASS)
-      nv30->config.filter = 0x00000004;
+      nv30->config.filter = NV40_3D_TEX_FILTER_OPTIMIZATION_TRILINEAR_OFF;
    else
       nv30->config.filter = 0x00002dc4;
 
