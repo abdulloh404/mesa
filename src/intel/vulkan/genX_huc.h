@@ -401,6 +401,9 @@ genX(h265_huc_s2l)(struct anv_cmd_buffer *cmd_buffer,
    struct anv_address status_addr =
       anv_cmd_buffer_temporary_state_address(cmd_buffer, status_state);
 
+   struct mi_builder b;
+   mi_builder_init(&b, cmd_buffer->device->info, &cmd_buffer->batch);
+
    anv_batch_emit(&cmd_buffer->batch, GENX(HUC_IMEM_STATE), imem) {
       imem.HUCFirmwareDescriptor = ANV_HUC_S2L_KERNEL_DESCRIPTOR;
    }
@@ -471,13 +474,8 @@ genX(h265_huc_s2l)(struct anv_cmd_buffer *cmd_buffer,
             sdi.ImmediateData = ANV_HUC_STATUS2_IMEM_LOADED_BIT;
          }
 
-         anv_batch_emit(&cmd_buffer->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-            srm.RegisterAddress = ANV_HUC_STATUS2_MMIO_OFFSET;
-#if GFX_VER >= 11
-            srm.AddCSMMIOStartOffset = 1;
-#endif
-            srm.MemoryAddress = anv_address_add(status_addr, 4);
-         }
+         mi_store(&b, mi_mem32(anv_address_add(status_addr, 4)),
+                  mi_cs_reg32(ANV_HUC_STATUS2_MMIO_OFFSET));
       }
 
       anv_batch_emit(&cmd_buffer->batch, GENX(HUC_START), start) {
@@ -505,13 +503,8 @@ genX(h265_huc_s2l)(struct anv_cmd_buffer *cmd_buffer,
       sdi.ImmediateData = ANV_HUC_STATUS_S2L_OK_BIT;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_HUC_STATUS_MMIO_OFFSET;
-#if GFX_VER >= 11
-      srm.AddCSMMIOStartOffset = 1;
-#endif
-      srm.MemoryAddress = anv_address_add(status_addr, 12);
-   }
+   mi_store(&b, mi_mem32(anv_address_add(status_addr, 12)),
+            mi_cs_reg32(ANV_HUC_STATUS_MMIO_OFFSET));
 
    anv_batch_emit(&cmd_buffer->batch, GENX(MI_CONDITIONAL_BATCH_BUFFER_END), cbbe) {
       cbbe.CompareSemaphore = 1;

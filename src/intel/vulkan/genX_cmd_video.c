@@ -26,6 +26,9 @@
 #include "genxml/gen_macros.h"
 #include "genxml/genX_video_pack.h"
 
+#define MI_BUILDER_CAN_WRITE_BATCH false
+#include "genX_mi_builder.h"
+
 #include "genX_huc.h"
 
 #include "util/vl_zscan_data.h"
