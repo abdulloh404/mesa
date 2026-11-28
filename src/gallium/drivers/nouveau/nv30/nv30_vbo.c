@@ -192,6 +192,14 @@ nv30_vbo_validate(struct nv30_context *nv30)
    if (!nv30->vertex || nv30->draw_flags)
       return;
 
+   /* Without any enabled vertex array the hardware fetches no vertices and
+    * draws nothing. Let the draw module emit the vertices instead.
+    */
+   if (!vertex->num_elements) {
+      nv30->draw_flags |= NV30_NEW_VERTEX;
+      return;
+   }
+
    if (unlikely(vertex->need_conversion) || nv30->vbo_bias_fifo) {
       nv30->vbo_fifo = ~0;
       nv30->vbo_user = 0;
