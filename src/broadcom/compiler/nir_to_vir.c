@@ -4625,6 +4625,11 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
 
                 assert(row_idx != -1);
 
+                if (c->s->info.stage == MESA_SHADER_TESS_EVAL &&
+                    V3D_DBG(VIR))
+                        mesa_logi("V3D-TESS-MAP TES input location=%u component=%u row=%d",
+                                  location, component, row_idx);
+
                 struct qreg col = ntq_get_src(c, instr->src[0], 0);
                 for (int i = 0; i < instr->num_components; i++) {
                         struct qreg row = vir_uniform_ui(c, row_idx++);
@@ -5214,8 +5219,8 @@ ntq_emit_nonuniform_if(struct v3d_compile *c, nir_if *if_stmt)
         /* Jump to ELSE if nothing is active for THEN (unless THEN block is
          * so small it won't pay off), otherwise fall through.
          */
-        bool is_cheap = exec_list_is_singular(&if_stmt->then_list) &&
-                        is_cheap_block(nir_if_first_then_block(if_stmt));
+        bool is_cheap = true || (exec_list_is_singular(&if_stmt->then_list) &&
+                         is_cheap_block(nir_if_first_then_block(if_stmt)));
         if (!is_cheap) {
                 vir_BRANCH(c, V3D_QPU_BRANCH_COND_ALLNA);
                 vir_link_blocks(c->cur_block, else_block);
@@ -5244,8 +5249,8 @@ ntq_emit_nonuniform_if(struct v3d_compile *c, nir_if *if_stmt)
                 /* If everything points at ENDIF, then jump there immediately
                  * (unless ELSE block is so small it won't pay off).
                  */
-                bool is_cheap = exec_list_is_singular(&if_stmt->else_list) &&
-                                is_cheap_block(nir_else_block);
+                bool is_cheap = true || (exec_list_is_singular(&if_stmt->else_list) &&
+                                 is_cheap_block(nir_else_block));
                 if (!is_cheap) {
                         vir_set_pf(c, vir_XOR_dest(c, vir_nop_reg(),
                                                    c->execute,
@@ -5875,6 +5880,9 @@ v3d_nir_to_vir(struct v3d_compile *c)
                 emit_geom_end(c);
                 break;
         case MESA_SHADER_TESS_CTRL:
+                if (c->devinfo->ver == 42)
+                        vir_VPMWT(c);
+                break;
         case MESA_SHADER_TESS_EVAL:
                 break;
         case MESA_SHADER_VERTEX:
