@@ -2918,8 +2918,10 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
          };
       }
       if (v_count > 0 && (ANV_DEBUG(VIDEO_DECODE) || ANV_DEBUG(VIDEO_ENCODE))) {
-         /* HEVC support on Gfx9 is only available on VCS0. So limit the number of video queues
-          * to the first VCS engine instance.
+         /* HEVC support on Gfx9 is only available on VCS0. Before Gfx11,
+          * registers also cannot be addressed relative to the command
+          * streamer running the batch, so the video code has to read VCS0.
+          * Limit the number of video queues to the first VCS engine instance.
           *
           * We should be able to query HEVC support from the kernel using the engine query uAPI,
           * but this appears to be broken :
@@ -2934,7 +2936,7 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
                            VK_QUEUE_VIDEO_DECODE_BIT_KHR : 0) |
                           (ANV_DEBUG(VIDEO_ENCODE) ?
                            VK_QUEUE_VIDEO_ENCODE_BIT_KHR : 0),
-            .queueCount = pdevice->info.ver == 9 ? MIN2(1, v_count) : v_count,
+            .queueCount = pdevice->info.ver < 11 ? MIN2(1, v_count) : v_count,
             .engine_class = INTEL_ENGINE_CLASS_VIDEO,
          };
       }
