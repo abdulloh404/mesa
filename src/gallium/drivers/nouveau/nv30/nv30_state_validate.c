@@ -322,6 +322,15 @@ nv30_validate_rasterizer(struct nv30_context *nv30)
 
    PUSH_SPACE(push, nv30->rast->size);
    PUSH_DATAp(push, nv30->rast->data, nv30->rast->size);
+
+   /* On NV34, POINT and LINE polygon modes rasterize nothing at all, and the
+    * vertex program translator drops the edge flag output. Let the draw
+    * module's unfilled stage turn such polygons into points and lines.
+    */
+   if (nv30->screen->eng3d->oclass < NV40_3D_CLASS &&
+       (nv30->rast->pipe.fill_front != PIPE_POLYGON_MODE_FILL ||
+        nv30->rast->pipe.fill_back != PIPE_POLYGON_MODE_FILL))
+      nv30->draw_flags |= NV30_NEW_RASTERIZER;
 }
 
 static void
