@@ -520,15 +520,14 @@ nv84_create_decoder(struct pipe_context *context,
       mip.base.bo = dec->mbring;
       mip.base.address = dec->mbring->offset;
       nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 1024, surf.height, false);
-      surf.offset = dec->vpring->size / 2 - 0x1000;
+      /* PVP2 reads parts of the vpring PBSP leaves untouched */
+      surf.offset = 0;
       surf.width = 1024;
-      surf.height = 1;
+      surf.height = dec->vpring->size / 0x1000;
       mip.level[0].pitch = surf.width * 4;
       mip.base.bo = dec->vpring;
       mip.base.address = dec->vpring->offset;
-      nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 1024, 1, false);
-      surf.offset = dec->vpring->size - 0x1000;
-      nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 1024, 1, false);
+      nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 1024, surf.height, false);
 
       PUSH_SPACE(nv50->base.pushbuf, 5);
       PUSH_REF1(nv50->base.pushbuf, dec->fence, NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
