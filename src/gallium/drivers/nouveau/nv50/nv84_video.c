@@ -507,8 +507,9 @@ nv84_create_decoder(struct pipe_context *context,
       memset(&mip, 0, sizeof(mip));
       mip.base.base.target = PIPE_TEXTURE_2D;
       surf.offset = dec->frame_size;
-      surf.width = 64;
-      surf.height = (templ->max_references + 1) * dec->frame_mbs / 4;
+      surf.width = 1024;
+      surf.height = DIV_ROUND_UP((templ->max_references + 1) * dec->frame_mbs * 0x40,
+                                 0x1000);
       surf.depth = 1;
       surf.base.format = PIPE_FORMAT_B8G8R8A8_UNORM;
       surf.base.level = 0;
@@ -518,7 +519,7 @@ nv84_create_decoder(struct pipe_context *context,
       mip.base.domain = NOUVEAU_BO_VRAM;
       mip.base.bo = dec->mbring;
       mip.base.address = dec->mbring->offset;
-      nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 64, 4760, false);
+      nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 1024, surf.height, false);
       surf.offset = dec->vpring->size / 2 - 0x1000;
       surf.width = 1024;
       surf.height = 1;
