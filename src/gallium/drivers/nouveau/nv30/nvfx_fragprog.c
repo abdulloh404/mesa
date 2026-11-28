@@ -597,6 +597,13 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       }
       break;
    case TGSI_OPCODE_DDY:
+      /* st already flips DDY for window-system framebuffers and expects
+       * it to differentiate along increasing rows, but NV3x DDY follows
+       * ORIGIN_INVERTED.
+       */
+      if (!fpc->is_nv4x &&
+          (fpc->fp->coord_conventions & NV30_3D_COORD_CONVENTIONS_ORIGIN_INVERTED))
+         src[0].negate = !src[0].negate;
       if (mask & (NVFX_FP_MASK_Z | NVFX_FP_MASK_W)) {
          tmp = nvfx_src(temp(fpc));
          nvfx_fp_emit(fpc, arith(sat, DDY, tmp.reg, NVFX_FP_MASK_X | NVFX_FP_MASK_Y, swz(src[0], Z, W, Z, W), none, none));
