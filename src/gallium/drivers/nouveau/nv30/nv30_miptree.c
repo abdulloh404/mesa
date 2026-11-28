@@ -215,6 +215,33 @@ nv30_resource_resolve(struct nv30_context *nv30,
    }
 }
 
+static void
+nv30_blitter_save(struct nv30_context *nv30)
+{
+   /* XXX turn off occlusion queries */
+
+   util_blitter_save_vertex_buffers(nv30->blitter, nv30->vtxbuf, nv30->num_vtxbufs);
+   util_blitter_save_vertex_elements(nv30->blitter, nv30->vertex);
+   util_blitter_save_vertex_shader(nv30->blitter, nv30->vertprog.program);
+   util_blitter_save_rasterizer(nv30->blitter, nv30->rast);
+   util_blitter_save_viewport(nv30->blitter, &nv30->viewport);
+   util_blitter_save_scissor(nv30->blitter, &nv30->scissor);
+   util_blitter_save_fragment_shader(nv30->blitter, nv30->fragprog.program);
+   util_blitter_save_blend(nv30->blitter, nv30->blend);
+   util_blitter_save_depth_stencil_alpha(nv30->blitter,
+                                         nv30->zsa);
+   util_blitter_save_stencil_ref(nv30->blitter, &nv30->stencil_ref);
+   util_blitter_save_sample_mask(nv30->blitter, nv30->sample_mask, 0);
+   util_blitter_save_framebuffer(nv30->blitter, &nv30->framebuffer);
+   util_blitter_save_fragment_sampler_states(nv30->blitter,
+                     nv30->fragprog.num_samplers,
+                     (void**)nv30->fragprog.samplers);
+   util_blitter_save_fragment_sampler_views(nv30->blitter,
+                     nv30->fragprog.num_textures, nv30->fragprog.textures);
+   util_blitter_save_render_condition(nv30->blitter, nv30->render_cond_query,
+                                      nv30->render_cond_cond, nv30->render_cond_mode);
+}
+
 void
 nv30_blit(struct pipe_context *pipe,
           const struct pipe_blit_info *blit_info)
@@ -246,28 +273,7 @@ nv30_blit(struct pipe_context *pipe,
       return;
    }
 
-   /* XXX turn off occlusion queries */
-
-   util_blitter_save_vertex_buffers(nv30->blitter, nv30->vtxbuf, nv30->num_vtxbufs);
-   util_blitter_save_vertex_elements(nv30->blitter, nv30->vertex);
-   util_blitter_save_vertex_shader(nv30->blitter, nv30->vertprog.program);
-   util_blitter_save_rasterizer(nv30->blitter, nv30->rast);
-   util_blitter_save_viewport(nv30->blitter, &nv30->viewport);
-   util_blitter_save_scissor(nv30->blitter, &nv30->scissor);
-   util_blitter_save_fragment_shader(nv30->blitter, nv30->fragprog.program);
-   util_blitter_save_blend(nv30->blitter, nv30->blend);
-   util_blitter_save_depth_stencil_alpha(nv30->blitter,
-                                         nv30->zsa);
-   util_blitter_save_stencil_ref(nv30->blitter, &nv30->stencil_ref);
-   util_blitter_save_sample_mask(nv30->blitter, nv30->sample_mask, 0);
-   util_blitter_save_framebuffer(nv30->blitter, &nv30->framebuffer);
-   util_blitter_save_fragment_sampler_states(nv30->blitter,
-                     nv30->fragprog.num_samplers,
-                     (void**)nv30->fragprog.samplers);
-   util_blitter_save_fragment_sampler_views(nv30->blitter,
-                     nv30->fragprog.num_textures, nv30->fragprog.textures);
-   util_blitter_save_render_condition(nv30->blitter, nv30->render_cond_query,
-                                      nv30->render_cond_cond, nv30->render_cond_mode);
+   nv30_blitter_save(nv30);
    util_blitter_blit(nv30->blitter, &info, NULL);
 }
 
