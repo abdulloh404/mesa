@@ -261,10 +261,34 @@ nv30_blit(struct pipe_context *pipe,
       return; /* done */
    }
 
+   /* Stencil sits in the low byte of a Z24S8 texel, which is the blue
+    * channel of the same texel seen as packed BGRA8888, so blit it as
+    * color with only blue written.
+    */
+   if ((info.mask & PIPE_MASK_S) &&
+       info.src.format == PIPE_FORMAT_S8_UINT_Z24_UNORM &&
+       info.dst.format == PIPE_FORMAT_S8_UINT_Z24_UNORM) {
+      struct pipe_blit_info sinfo = info;
+
+      sinfo.src.format = PIPE_FORMAT_BGRA8888_UNORM;
+      sinfo.dst.format = PIPE_FORMAT_BGRA8888_UNORM;
+      sinfo.mask = PIPE_MASK_B;
+      sinfo.filter = PIPE_TEX_FILTER_NEAREST;
+
+      if (util_blitter_is_blit_supported(nv30->blitter, &sinfo)) {
+         nv30_blitter_save(nv30);
+         util_blitter_blit(nv30->blitter, &sinfo, NULL);
+         info.mask &= ~PIPE_MASK_S;
+      }
+   }
+
    if (info.mask & PIPE_MASK_S) {
       debug_printf("nv30: cannot blit stencil, skipping\n");
       info.mask &= ~PIPE_MASK_S;
    }
+
+   if (!info.mask)
+      return;
 
    if (!util_blitter_is_blit_supported(nv30->blitter, &info)) {
       debug_printf("nv30: blit unsupported %s -> %s\n",
