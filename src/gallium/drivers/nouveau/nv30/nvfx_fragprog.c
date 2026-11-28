@@ -1022,7 +1022,7 @@ nvfx_fragprog_assign_generic(struct nvfx_fpc *fpc,
                fpc->fp->vp_or |= (0x00001000 << (hw - 8));
             }
             if (fdec->Semantic.Name == TGSI_SEMANTIC_PCOORD) {
-               fpc->fp->texcoord[hw] = 0xfffe;
+               fpc->fp->texcoord[hw] = NV30_FP_TEXCOORD_PCOORD;
                fpc->fp->point_sprite_control |= (0x00000100 << hw);
             } else {
                fpc->fp->texcoord[hw] = fdec->Semantic.Index + 8;

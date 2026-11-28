@@ -113,6 +113,8 @@ struct nv30_fragprog_data {
    unsigned index;
 };
 
+#define NV30_FP_TEXCOORD_PCOORD 0xfffe
+
 struct nv30_fragprog {
    struct pipe_shader_state pipe;
    struct tgsi_shader_info info;
@@ -123,7 +125,7 @@ struct nv30_fragprog {
    uint32_t *insn;
    unsigned insn_len;
 
-   uint16_t texcoord[10];
+   uint16_t texcoord[10]; /* generic index + 8, or NV30_FP_TEXCOORD_PCOORD */
    struct nv30_fragprog_data *consts;
    unsigned nr_consts;
 
