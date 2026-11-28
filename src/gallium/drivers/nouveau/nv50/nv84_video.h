@@ -95,6 +95,8 @@ struct nv84_decoder {
    size_t vp_fw2_offset;
 
    unsigned frame_mbs, frame_size;
+   /* H.264 references by their place in the engines' reference tables */
+   struct nv84_video_buffer *h264_refs[16];
    /* VPRING layout:
         RESIDUAL
         CTRL

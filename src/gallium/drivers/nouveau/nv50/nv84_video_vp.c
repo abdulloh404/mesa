@@ -123,14 +123,16 @@ nv84_decoder_vp_h264(struct nv84_decoder *dec,
 
    struct nouveau_bo *ref2_default = dest->full;
 
+   if (desc->ref[0])
+      ref2_default = nv84_video_fields(desc->ref[0])->full;
+
+   /* in the places nv84_decoder_bsp() gave the references */
    for (i = 0; i < 16; i++) {
-      struct nv84_video_buffer *buf = nv84_video_fields(desc->ref[i]);
+      struct nv84_video_buffer *buf = dec->h264_refs[i];
       struct nouveau_bo *bo1, *bo2;
       if (buf) {
          bo1 = buf->interlaced;
          bo2 = buf->full;
-         if (i == 0)
-            ref2_default = buf->full;
       } else {
          bo1 = dest->interlaced;
          bo2 = ref2_default;
