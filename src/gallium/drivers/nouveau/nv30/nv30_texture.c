@@ -261,6 +261,10 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
    so->swz |= swizzle(fmt, 0, tmpl->swizzle_r) << 2;
    so->swz |= swizzle(fmt, 1, tmpl->swizzle_g) << 4;
    so->swz |= swizzle(fmt, 2, tmpl->swizzle_b) << 6;
+   so->fmt_swz  = swizzle(fmt, 3, PIPE_SWIZZLE_W);
+   so->fmt_swz |= swizzle(fmt, 0, PIPE_SWIZZLE_X) << 2;
+   so->fmt_swz |= swizzle(fmt, 1, PIPE_SWIZZLE_Y) << 4;
+   so->fmt_swz |= swizzle(fmt, 2, PIPE_SWIZZLE_Z) << 6;
 
    /* apparently, we need to ignore the t coordinate for 1D textures to
     * fix piglit tex1d-2dborder

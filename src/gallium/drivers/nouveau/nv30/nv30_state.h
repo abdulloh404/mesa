@@ -52,6 +52,7 @@ struct nv30_sampler_view {
    struct pipe_sampler_view pipe;
    unsigned fmt;
    unsigned swz;
+   unsigned fmt_swz; /* TEX_SWIZZLE without the view's swizzle */
    unsigned filt;
    unsigned filt_mask;
    unsigned wrap;

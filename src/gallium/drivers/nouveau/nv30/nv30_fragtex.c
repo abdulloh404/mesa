@@ -59,6 +59,37 @@ nv30_fragtex_border_depth(const struct nv30_sampler_state *ss)
    return _mesa_float_to_unorm(ss->pipe.border_color.f[0], 16) * 0x10001u;
 }
 
+/* The hardware swizzles the border color the way it swizzles a texel:
+ * TEX_SWIZZLE has each output component read a texel component, and byte
+ * n of TEX_BORDER_COLOR stands in for texel component n. Place each
+ * component of the border color where the format, without the view's
+ * swizzle, reads it, so that the border color only gets the view's
+ * swizzle, as GL wants. When several components read the same texel
+ * component, as for luminance formats, red wins.
+ */
+static u32
+nv30_fragtex_border_color(const struct nv30_sampler_state *ss, u32 swz)
+{
+   /* TEX_SWIZZLE fields, in the order alpha, red, green, blue */
+   static const unsigned comp[4] = { 3, 0, 1, 2 };
+   u32 bcol = ss->bcol;
+
+   /* alpha, blue, green, red, so that red is written last */
+   for (unsigned n = 0; n < 4; n++) {
+      unsigned i = (4 - n) & 3;
+      unsigned src = (swz >> (8 + i * 2)) & 3;
+      unsigned texel = 3 - ((swz >> (i * 2)) & 3);
+      float c = ss->pipe.border_color.f[comp[i]];
+
+      if (src != (NV30_3D_TEX_SWIZZLE_S0_X_S1 >>
+                  NV30_3D_TEX_SWIZZLE_S0_X__SHIFT))
+         continue;
+      bcol &= ~(0xffu << (texel * 8));
+      bcol |= (u32)float_to_ubyte(c) << (texel * 8);
+   }
+   return bcol;
+}
+
 /* Whether a 1D or 2D texture sampled with normalized coordinates is laid
  * out linearly, as NPOT ones are. NV30 can only sample those with the
  * linear (rect) formats, which take texel coordinates.
@@ -176,6 +207,8 @@ nv30_fragtex_validate(struct nv30_context *nv30)
             BEGIN_NV04(push, NV40_3D(TEX_SIZE1(unit)), 1);
             PUSH_DATA (push, sv->npot_size1);
          } else {
+            bcol = nv30_fragtex_border_color(ss, sv->fmt_swz);
+
             /* this is a tad stupid of the hardware, but there's no non-rcomp
              * z16/z24 texture formats to be had, we have to suffer and lose
              * some precision to handle this case. HILO16 at least gives 16
