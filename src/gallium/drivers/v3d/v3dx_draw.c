@@ -490,31 +490,6 @@ v3d_tess_spacing(uint8_t spacing)
         }
 }
 
-/* Experimental knobs for finding out which tessellation VPM settings work on
- * the hardware. Not meant to stay.
- */
-static uint32_t
-v3d_tess_env(const char *name, uint32_t def)
-{
-        const char *e = getenv(name);
-        return e ? (uint32_t)strtoul(e, NULL, 0) : def;
-}
-
-static void
-v3d_tess_apply_vpm_env(struct vpm_config *cfg)
-{
-        cfg->Tbg_min_tcs_segs =
-                v3d_tess_env("V3D_TESS_TBG_TCS", cfg->Tbg_min_tcs_segs);
-        cfg->Tbg_min_patch_segs =
-                v3d_tess_env("V3D_TESS_TBG_PATCH", cfg->Tbg_min_patch_segs);
-        cfg->Tpg_max_patches =
-                v3d_tess_env("V3D_TESS_TPG_PATCHES", cfg->Tpg_max_patches);
-        cfg->Tpg_max_tcs_segs =
-                v3d_tess_env("V3D_TESS_TPG_TCS", cfg->Tpg_max_tcs_segs);
-        cfg->Tpg_min_tes_segs =
-                v3d_tess_env("V3D_TESS_TPG_TES", cfg->Tpg_min_tes_segs);
-}
-
 static bool
 v3d_tess_uses_pid(struct v3d_context *v3d)
 {
@@ -632,8 +607,7 @@ v3d_emit_tess_shader_params(struct v3d_job *job,
 {
         cl_emit(&job->indirect, TESSELLATION_GEOMETRY_SHADER_PARAMS, shader) {
                 shader.tcs_batch_flush_mode =
-                        v3d_tess_env("V3D_TESS_FLUSH",
-                                     V3D_TCS_FLUSH_MODE_SINGLE_PATCH);
+                        V3D_TCS_FLUSH_MODE_SINGLE_PATCH;
                 shader.per_patch_data_column_depth =
                         tcs->patch_data_column_depth;
                 shader.tcs_output_segment_size_in_sectors =
@@ -650,7 +624,7 @@ v3d_emit_tess_shader_params(struct v3d_job *job,
                         simd_width_to_gs_pack_mode(MAX2(gs_simd, 1));
 
                 shader.tbg_max_patches_per_tcs_batch =
-                        v3d_tess_env("V3D_TESS_BATCH", 1);
+                        1;
                 shader.tbg_max_extra_vertex_segs_for_patches_after_first = 3;
                 shader.tbg_min_tcs_output_segments_required_in_play =
                         vpm_cfg->Tbg_min_tcs_segs;
@@ -1071,11 +1045,6 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
                 mesa_loge_once("v3d: no VPM configuration fits this draw%s", has_tess ? " (tessellation)" : "");
                 goto cleanup;
         }
-        if (has_tess) {
-                v3d_tess_apply_vpm_env(&vpm_cfg_bin);
-                v3d_tess_apply_vpm_env(&vpm_cfg);
-        }
-
         if (has_tess) {
                 v3d_emit_tess_pipeline_state(v3d,
                                              tcs_bin_uniforms, tcs_uniforms,

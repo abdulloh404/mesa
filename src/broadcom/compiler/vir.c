@@ -3388,7 +3388,7 @@ compute_vpm_config_tess(struct v3d_device_info *devinfo,
     * This is a scheduling cap, not storage for the complete tessellated
     * patch: TPG streams its output through the configured TES segments.
     */
-   vpm_cfg[phase].Tpg_max_patches = 2;
+   vpm_cfg[phase].Tpg_max_patches = 1;
    vpm_cfg[phase].Tpg_max_tcs_segs = 2;
    vpm_cfg[phase].Tpg_min_tes_segs = 2;
 
@@ -3509,7 +3509,7 @@ set_default_tess_config(struct vpm_config *cfg)
 {
    cfg->Tbg_min_tcs_segs = 2;
    cfg->Tbg_min_patch_segs = 2;
-   cfg->Tpg_max_patches = 2;
+   cfg->Tpg_max_patches = 1;
    cfg->Tpg_max_tcs_segs = 2;
    cfg->Tpg_min_tes_segs = 2;
 }
