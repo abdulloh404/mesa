@@ -519,40 +519,38 @@ nv30_transfer_m2mf(XFER_ARGS)
    return true;
 }
 
+/* Copy h lines of len bytes each. */
 static void
-nv30_transfer_rect_m2mf(XFER_ARGS)
+nv30_m2mf_lines(struct nouveau_context *nv,
+                struct nouveau_bo *dst, unsigned d_off, unsigned d_dom,
+                unsigned d_pitch,
+                struct nouveau_bo *src, unsigned s_off, unsigned s_dom,
+                unsigned s_pitch, unsigned len, unsigned h)
 {
-   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   struct nv04_fifo *fifo = nv->screen->channel->data;
    struct nouveau_pushbuf_refn refs[] = {
-      { src->bo, src->domain | NOUVEAU_BO_RD },
-      { dst->bo, dst->domain | NOUVEAU_BO_WR },
+      { src, s_dom | NOUVEAU_BO_RD },
+      { dst, d_dom | NOUVEAU_BO_WR },
    };
-   struct nv04_fifo *fifo = push->channel->data;
-   unsigned src_offset = src->offset;
-   unsigned dst_offset = dst->offset;
-   unsigned w = dst->x1 - dst->x0;
-   unsigned h = dst->y1 - dst->y0;
-
-   src_offset += (src->y0 * src->pitch) + (src->x0 * src->cpp);
-   dst_offset += (dst->y0 * dst->pitch) + (dst->x0 * dst->cpp);
+   struct nouveau_pushbuf *push = nv->pushbuf;
 
    BEGIN_NV04(push, NV03_M2MF(DMA_BUFFER_IN), 2);
-   PUSH_DATA (push, (src->domain == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
-   PUSH_DATA (push, (dst->domain == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
+   PUSH_DATA (push, (s_dom == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
+   PUSH_DATA (push, (d_dom == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
 
    while (h) {
-      unsigned lines = (h > 2047) ? 2047 : h;
+      unsigned lines = MIN2(h, 2047);
 
       if (!PUSH_SPACE_EX(push, 32, 2, 0) ||
           PUSH_REFN(push, refs, 2))
          return;
 
       BEGIN_NV04(push, NV03_M2MF(OFFSET_IN), 8);
-      PUSH_RELOC(push, src->bo, src_offset, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_RELOC(push, dst->bo, dst_offset, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_DATA (push, src->pitch);
-      PUSH_DATA (push, dst->pitch);
-      PUSH_DATA (push, w * src->cpp);
+      PUSH_RELOC(push, src, s_off, NOUVEAU_BO_LOW, 0, 0);
+      PUSH_RELOC(push, dst, d_off, NOUVEAU_BO_LOW, 0, 0);
+      PUSH_DATA (push, s_pitch);
+      PUSH_DATA (push, d_pitch);
+      PUSH_DATA (push, len);
       PUSH_DATA (push, lines);
       PUSH_DATA (push, NV03_M2MF_FORMAT_INPUT_INC_1 |
                        NV03_M2MF_FORMAT_OUTPUT_INC_1);
@@ -563,9 +561,22 @@ nv30_transfer_rect_m2mf(XFER_ARGS)
       PUSH_DATA (push, 0x00000000);
 
       h -= lines;
-      src_offset += src->pitch * lines;
-      dst_offset += dst->pitch * lines;
+      s_off += s_pitch * lines;
+      d_off += d_pitch * lines;
    }
+}
+
+static void
+nv30_transfer_rect_m2mf(XFER_ARGS)
+{
+   unsigned src_offset = src->offset + src->y0 * src->pitch +
+                         src->x0 * src->cpp;
+   unsigned dst_offset = dst->offset + dst->y0 * dst->pitch +
+                         dst->x0 * dst->cpp;
+
+   nv30_m2mf_lines(&nv30->base, dst->bo, dst_offset, dst->domain, dst->pitch,
+                   src->bo, src_offset, src->domain, src->pitch,
+                   (dst->x1 - dst->x0) * src->cpp, dst->y1 - dst->y0);
 }
 
 static bool
@@ -716,66 +727,13 @@ nv30_transfer_copy_data(struct nouveau_context *nv,
                         struct nouveau_bo *src, unsigned s_off, unsigned s_dom,
                         unsigned size)
 {
-   struct nv04_fifo *fifo = nv->screen->channel->data;
-   struct nouveau_pushbuf_refn refs[] = {
-      { src, s_dom | NOUVEAU_BO_RD },
-      { dst, d_dom | NOUVEAU_BO_WR },
-   };
-   struct nouveau_pushbuf *push = nv->pushbuf;
-   unsigned pages, lines;
+   unsigned pages = size >> 12;
+   unsigned rest = size & 4095;
 
-   pages = size >> 12;
-   size -= (pages << 12);
-
-   BEGIN_NV04(push, NV03_M2MF(DMA_BUFFER_IN), 2);
-   PUSH_DATA (push, (s_dom == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
-   PUSH_DATA (push, (d_dom == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
-
-   while (pages) {
-      lines  = (pages > 2047) ? 2047 : pages;
-      pages -= lines;
-
-      if (!PUSH_SPACE_EX(push, 32, 2, 0) ||
-          PUSH_REFN(push, refs, 2))
-         return;
-
-      BEGIN_NV04(push, NV03_M2MF(OFFSET_IN), 8);
-      PUSH_RELOC(push, src, s_off, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_RELOC(push, dst, d_off, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_DATA (push, 4096);
-      PUSH_DATA (push, 4096);
-      PUSH_DATA (push, 4096);
-      PUSH_DATA (push, lines);
-      PUSH_DATA (push, NV03_M2MF_FORMAT_INPUT_INC_1 |
-                       NV03_M2MF_FORMAT_OUTPUT_INC_1);
-      PUSH_DATA (push, 0x00000000);
-      BEGIN_NV04(push, NV04_GRAPH(M2MF, NOP), 1);
-      PUSH_DATA (push, 0x00000000);
-      BEGIN_NV04(push, NV03_M2MF(OFFSET_OUT), 1);
-      PUSH_DATA (push, 0x00000000);
-
-      s_off += (lines << 12);
-      d_off += (lines << 12);
-   }
-
-   if (size) {
-      if (!PUSH_SPACE_EX(push, 32, 2, 0) ||
-          PUSH_REFN(push, refs, 2))
-         return;
-
-      BEGIN_NV04(push, NV03_M2MF(OFFSET_IN), 8);
-      PUSH_RELOC(push, src, s_off, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_RELOC(push, dst, d_off, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_DATA (push, size);
-      PUSH_DATA (push, size);
-      PUSH_DATA (push, size);
-      PUSH_DATA (push, 1);
-      PUSH_DATA (push, NV03_M2MF_FORMAT_INPUT_INC_1 |
-                       NV03_M2MF_FORMAT_OUTPUT_INC_1);
-      PUSH_DATA (push, 0x00000000);
-      BEGIN_NV04(push, NV04_GRAPH(M2MF, NOP), 1);
-      PUSH_DATA (push, 0x00000000);
-      BEGIN_NV04(push, NV03_M2MF(OFFSET_OUT), 1);
-      PUSH_DATA (push, 0x00000000);
-   }
+   if (pages)
+      nv30_m2mf_lines(nv, dst, d_off, d_dom, 4096, src, s_off, s_dom, 4096,
+                      4096, pages);
+   if (rest)
+      nv30_m2mf_lines(nv, dst, d_off + (pages << 12), d_dom, rest,
+                      src, s_off + (pages << 12), s_dom, rest, rest, 1);
 }
