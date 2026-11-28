@@ -219,8 +219,10 @@ nv30_validate_stipple(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
+   /* The rows are bottom to top, and like nv50 each row is byte swapped. */
    BEGIN_NV04(push, NV30_3D(POLYGON_STIPPLE_PATTERN(0)), 32);
-   PUSH_DATAp(push, nv30->stipple.stipple, 32);
+   for (unsigned i = 0; i < 32; i++)
+      PUSH_DATA(push, util_bswap32(nv30->stipple.stipple[31 - i]));
 }
 
 static void
