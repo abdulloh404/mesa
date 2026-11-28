@@ -215,9 +215,10 @@ emit_dst(struct nvfx_vpc *vpc, uint32_t *hw,
 
    switch (dst.type) {
    case NVFXSR_NONE:
-      if(!vpc->is_nv4x)
+      if(!vpc->is_nv4x) {
          hw[0] |= NV30_VP_INST_DEST_TEMP_ID_MASK;
-      else {
+         hw[3] |= NV30_VP_INST_DEST_MASK;
+      } else {
          hw[3] |= NV40_VP_INST_DEST_MASK;
          if (slot == 0)
             hw[0] |= NV40_VP_INST_VEC_DEST_TEMP_MASK;
@@ -226,9 +227,10 @@ emit_dst(struct nvfx_vpc *vpc, uint32_t *hw,
       }
       break;
    case NVFXSR_TEMP:
-      if(!vpc->is_nv4x)
+      if(!vpc->is_nv4x) {
          hw[0] |= (dst.index << NV30_VP_INST_DEST_TEMP_ID_SHIFT);
-      else {
+         hw[3] |= NV30_VP_INST_DEST_MASK;
+      } else {
          hw[3] |= NV40_VP_INST_DEST_MASK;
          if (slot == 0)
             hw[0] |= (dst.index << NV40_VP_INST_VEC_DEST_TEMP_SHIFT);
@@ -274,13 +276,9 @@ emit_dst(struct nvfx_vpc *vpc, uint32_t *hw,
       }
 
       if(!vpc->is_nv4x) {
-         hw[3] |= (dst.index << NV30_VP_INST_DEST_SHIFT);
+         hw[3] |= (dst.index | NV30_VP_INST_DEST_OUTPUT) <<
+                  NV30_VP_INST_DEST_SHIFT;
          hw[0] |= NV30_VP_INST_DEST_TEMP_ID_MASK;
-
-         /*XXX: no way this is entirely correct, someone needs to
-          *     figure out what exactly it is.
-          */
-         hw[3] |= 0x800;
       } else {
          hw[3] |= (dst.index << NV40_VP_INST_DEST_SHIFT);
          if (slot == 0) {
