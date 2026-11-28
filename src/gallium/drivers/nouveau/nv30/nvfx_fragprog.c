@@ -736,7 +736,32 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       nvfx_fp_emit(fpc, insn);
       break;
    case TGSI_OPCODE_TXB:
-      nvfx_fp_emit(fpc, tex(sat, TXB, unit, dst, mask, src[0], none, none));
+      if (fpc->is_nv4x) {
+         nvfx_fp_emit(fpc, tex(sat, TXB, unit, dst, mask, src[0], none, none));
+      } else {
+         /* NV30 has no TXB. Biasing the LOD by b scales the derivatives
+          * by 2^b. DDX/DDY write only xy, so take the r derivative from .z
+          * separately.
+          */
+         const bool has_r = finst->Texture.Texture == TGSI_TEXTURE_3D ||
+                        finst->Texture.Texture == TGSI_TEXTURE_CUBE;
+         const unsigned xy = NVFX_FP_MASK_X | NVFX_FP_MASK_Y;
+         const unsigned dmask = has_r ? xy | NVFX_FP_MASK_Z : xy;
+         struct nvfx_src dx = nvfx_src(temp(fpc));
+         struct nvfx_src dy = nvfx_src(temp(fpc));
+         nvfx_fp_emit(fpc, arith(0, EX2, dy.reg, NVFX_FP_MASK_W, swz(src[0], W, W, W, W), none, none));
+         if (has_r) {
+            nvfx_fp_emit(fpc, arith(0, DDX, dx.reg, xy, swz(src[0], Z, Z, Z, Z), none, none));
+            nvfx_fp_emit(fpc, arith(0, MOV, dx.reg, NVFX_FP_MASK_Z, swz(dx, X, X, X, X), none, none));
+            nvfx_fp_emit(fpc, arith(0, DDY, dy.reg, xy, swz(src[0], Z, Z, Z, Z), none, none));
+            nvfx_fp_emit(fpc, arith(0, MOV, dy.reg, NVFX_FP_MASK_Z, swz(dy, X, X, X, X), none, none));
+         }
+         nvfx_fp_emit(fpc, arith(0, DDX, dx.reg, xy, src[0], none, none));
+         nvfx_fp_emit(fpc, arith(0, DDY, dy.reg, xy, src[0], none, none));
+         nvfx_fp_emit(fpc, arith(0, MUL, dx.reg, dmask, dx, swz(dy, W, W, W, W), none));
+         nvfx_fp_emit(fpc, arith(0, MUL, dy.reg, dmask, dy, swz(dy, W, W, W, W), none));
+         nvfx_fp_emit(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXD, unit, dst, mask, src[0], dx, dy));
+      }
       break;
    case TGSI_OPCODE_TXL:
       if(fpc->is_nv4x)
