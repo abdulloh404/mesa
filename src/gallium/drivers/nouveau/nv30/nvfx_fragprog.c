@@ -610,6 +610,10 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
    case TGSI_OPCODE_DP2:
       if(fpc->is_nv4x) {
          nvfx_fp_emit(fpc, arith(sat, DP2_NV40, dst, mask, src[0], src[1], none));
+      } else if (ci == -1 && ii == -1) {
+         /* The zero takes the instruction's only constant slot. */
+         struct nvfx_src zero = nvfx_src(nvfx_fp_imm(fpc, 0, 0, 0, 0));
+         nvfx_fp_emit(fpc, arith(sat, X2D_NV30, dst, mask, zero, src[0], swz(src[1], X, Y, X, Y)));
       } else {
          tmp = nvfx_src(temp(fpc));
          nvfx_fp_emit(fpc, arith(0, MUL, tmp.reg, NVFX_FP_MASK_X | NVFX_FP_MASK_Y, src[0], src[1], none));

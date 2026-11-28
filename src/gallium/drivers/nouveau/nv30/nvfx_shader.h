@@ -258,6 +258,10 @@
 #define NVFX_FP_OP_OPCODE_LRP_NV30 0x1F
 #define NVFX_FP_OP_OPCODE_POW_NV30 0x26
 #define NVFX_FP_OP_OPCODE_RFL_NV30 0x36
+/* X2D: dst = src0.xyxy + (d0, d1, d0, d1), where d0 = dot(src1.xy, src2.xy)
+ * and d1 = dot(src1.xy, src2.zw)
+ */
+#define NVFX_FP_OP_OPCODE_X2D_NV30 0x2B
 
 /* NV40 only fragment program opcodes */
 #define NVFX_FP_OP_OPCODE_TXL_NV40 0x2F
