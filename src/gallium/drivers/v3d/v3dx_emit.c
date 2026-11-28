@@ -212,6 +212,8 @@ get_tf_shader(struct v3d_context *v3d)
 {
         if (v3d->prog.bind_gs)
                 return v3d->prog.bind_gs;
+        else if (v3d->prog.bind_tes)
+                return v3d->prog.bind_tes;
         else
                 return v3d->prog.bind_vs;
 }
