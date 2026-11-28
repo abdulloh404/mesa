@@ -332,6 +332,40 @@ anv_video_encode_brc_supported(const struct anv_physical_device *pdevice)
    return pdevice->info.ver >= 12 && pdevice->has_huc;
 }
 
+/* The video encode quality levels are the VDEnc target usages (TU) the media
+ * driver implements: 1 is the best quality, 7 the best speed. Higher levels
+ * code better and slower, level 1 is the TU anv used before levels existed.
+ * The H.265 and AV1 encoders have no TU 1, the media driver maps it to 2.
+ */
+#define ANV_VIDEO_ENCODE_QUALITY_LEVELS 3
+#define ANV_VIDEO_ENCODE_DEFAULT_TU 4
+
+/* The TU is only an input to the tables of the gfx125 encoders. */
+uint32_t
+anv_video_encode_quality_levels(const struct anv_physical_device *pdevice)
+{
+   return pdevice->info.verx10 == 125 ? ANV_VIDEO_ENCODE_QUALITY_LEVELS : 1;
+}
+
+/* The level a session parameters object is created with is not used: anv
+ * has no level dependent parameter overrides, only the TU of the session.
+ */
+uint32_t
+anv_video_encode_target_usage(const struct anv_physical_device *pdevice,
+                              VkVideoCodecOperationFlagBitsKHR codec,
+                              uint32_t quality_level)
+{
+   static const uint8_t h264_tu[ANV_VIDEO_ENCODE_QUALITY_LEVELS] = { 7, 4, 1 };
+   static const uint8_t h265_av1_tu[ANV_VIDEO_ENCODE_QUALITY_LEVELS] = { 7, 4, 2 };
+
+   if (anv_video_encode_quality_levels(pdevice) == 1)
+      return ANV_VIDEO_ENCODE_DEFAULT_TU;
+
+   const uint8_t *tu = codec == VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR ?
+                       h264_tu : h265_av1_tu;
+   return tu[MIN2(quality_level, ANV_VIDEO_ENCODE_QUALITY_LEVELS - 1)];
+}
+
 static bool
 anv_video_encode_intra_refresh_supported(const struct anv_physical_device *pdev,
                                          VkVideoCodecOperationFlagsKHR codec)
@@ -458,7 +492,7 @@ anv_GetPhysicalDeviceVideoCapabilitiesKHR(VkPhysicalDevice physicalDevice,
       }
 
       enc_caps->maxRateControlLayers = 1;
-      enc_caps->maxQualityLevels = 1;
+      enc_caps->maxQualityLevels = anv_video_encode_quality_levels(pdevice);
       enc_caps->encodeInputPictureGranularity.width = 32;
       enc_caps->encodeInputPictureGranularity.height = 32;
       enc_caps->supportedEncodeFeedbackFlags =

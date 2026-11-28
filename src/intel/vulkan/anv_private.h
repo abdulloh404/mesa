@@ -7229,6 +7229,9 @@ struct anv_video_session {
    VkVideoEncodeRateControlModeFlagBitsKHR rc_mode;
    struct anv_video_rc_state rc;
 
+   /* Current video encode quality level, see anv_video_encode_target_usage() */
+   uint32_t encode_quality_level;
+
    /* the decoder needs some private memory allocations */
    struct anv_vid_mem vid_mem[ANV_VID_MEM_BRC_MAX];
    struct anv_av1_video_refs_info prev_refs[ANV_VIDEO_AV1_MAX_DPB_SLOTS];
@@ -7255,6 +7258,12 @@ struct anv_video_session {
    /* Mask for copying seg probs each frame context */
    BITSET_DECLARE(copy_seg_probs, 4);
 };
+
+uint32_t anv_video_encode_quality_levels(const struct anv_physical_device *pdevice);
+
+uint32_t anv_video_encode_target_usage(const struct anv_physical_device *pdevice,
+                                       VkVideoCodecOperationFlagBitsKHR codec,
+                                       uint32_t quality_level);
 
 int32_t anv_av1_relative_dist(int32_t m, int32_t a, int32_t b);
 
