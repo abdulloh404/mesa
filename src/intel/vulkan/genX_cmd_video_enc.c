@@ -5851,7 +5851,7 @@ anv_av1_store_tile_bitstream_size(struct anv_cmd_buffer *cmd, uint32_t tile_idx)
    struct anv_address tile_bs_accum =
       ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM);
    mi_builder_set_mocs(&ab, anv_mocs_for_address(cmd->device, &tile_bs_accum));
-   struct mi_value cur = mi_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_REG);
+   struct mi_value cur = mi_cs_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_REG);
    if (tile_idx == 0)
       mi_store(&ab, mi_mem32(tile_bs_accum), cur);
    else
@@ -5924,7 +5924,7 @@ anv_av1_patch_tile_group_obu_size(struct anv_cmd_buffer *cmd,
       tile_bytes = mi_isub(&b, mi_mem32(tile_bs_accum), mi_imm(tg_payload_prefix));
    } else {
       tile_bytes =
-         mi_value_to_gpr(&b, mi_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_NOHEADER_REG));
+         mi_value_to_gpr(&b, mi_cs_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_NOHEADER_REG));
    }
 
    mi_store(&b, mi_mem32(tg_leb128_addr), anv_av1_mi_leb128_4bytes(&b, tile_bytes));
@@ -6186,7 +6186,8 @@ handle_inline_query_end(struct anv_cmd_buffer *cmd_buffer,
       UNREACHABLE("Invalid codec operation");
    }
 
-   mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), mi_reg32(reg_addr));
+   mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)),
+            mi_cs_reg32(reg_addr));
    emit_query_mi_availability(&b, query_addr, true);
 }
 

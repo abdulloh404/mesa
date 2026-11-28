@@ -1977,9 +1977,9 @@ void genX(CmdEndQueryIndexedEXT)(
    case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR: {
       struct mi_value val;
       if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
-         val = mi_reg32(MFC_BITSTREAM_BYTECOUNT_FRAME_REG);
+         val = mi_cs_reg32(MFC_BITSTREAM_BYTECOUNT_FRAME_REG);
       } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR) {
-         val = mi_reg32(HCP_BITSTREAM_BYTECOUNT_FRAME_REG);
+         val = mi_cs_reg32(HCP_BITSTREAM_BYTECOUNT_FRAME_REG);
       } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
          /* AV1 BITSTREAM_BYTECOUNT_TILE is per-tile; the frame total (all
           * tiles) is the running sum accumulated into the encode scratch
