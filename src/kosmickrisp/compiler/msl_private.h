@@ -52,6 +52,16 @@ struct hash_table *msl_infer_types(nir_shader *shader);
 
 const char *msl_type_for_def(struct hash_table *types, nir_def *def);
 
+/* True if type inference gave def a float type (AIR emitter value kinds). */
+bool msl_def_is_float(struct hash_table *types, nir_def *def);
+
+/* True if nothing constrained def's type (inference has no phi edges, so a
+ * value used only by phis stays unknown). */
+bool msl_def_type_unknown(struct hash_table *types, nir_def *def);
+
+/* True if the use src was given a float type (AIR emitter phi kinds). */
+bool msl_src_type_is_float(struct hash_table *types, nir_src *src);
+
 const char *msl_uint_type(uint8_t bit_size, uint8_t num_components);
 
 const char *msl_type_for_src(struct hash_table *types, nir_src *src);

@@ -715,6 +715,25 @@ msl_uint_type(uint8_t bit_size, uint8_t num_components)
    return ti_type_to_msl_type(TYPE_UINT, bit_size, num_components);
 }
 
+bool
+msl_def_is_float(struct hash_table *types, nir_def *def)
+{
+   return get_type(types, def) == TYPE_FLOAT;
+}
+
+bool
+msl_def_type_unknown(struct hash_table *types, nir_def *def)
+{
+   const ti_type t = get_type(types, def);
+   return t == TYPE_NONE || t == TYPE_GENERIC_DATA;
+}
+
+bool
+msl_src_type_is_float(struct hash_table *types, nir_src *src)
+{
+   return get_type(types, src) == TYPE_FLOAT;
+}
+
 const char *
 msl_type_for_def(struct hash_table *types, nir_def *def)
 {

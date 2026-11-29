@@ -11,6 +11,9 @@ libmsl_compiler_files = files(
     'msl_nir_lower_common.c',
     'msl_nir_lower_input_attachments.c',
     'msl_nir_lower_subgroups.c',
+    'kk_air_bitcode.c',
+    'kk_air_metallib.c',
+    'air_builder.c',
 )
 
 msl_nir_algebraic_c = custom_target(
