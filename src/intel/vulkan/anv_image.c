@@ -811,6 +811,9 @@ add_aux_surface_if_supported(struct anv_device *device,
                                                  ANV_OFFSET_IMPLICIT);
          if (result != VK_SUCCESS)
             return result;
+
+         image->planes[plane].aux_tt.format_bits =
+            intel_aux_map_format_bits_for_isl_surf(main_surf);
       }
 
       if ((device->info->verx10 == 120 &&
@@ -841,6 +844,9 @@ add_aux_surface_if_supported(struct anv_device *device,
                                                  ANV_OFFSET_IMPLICIT);
          if (result != VK_SUCCESS)
             return result;
+
+         image->planes[plane].aux_tt.format_bits =
+            intel_aux_map_format_bits_for_isl_surf(main_surf);
       }
    } else if (image->vk.samples == 1) {
       assert(aspect & VK_IMAGE_ASPECT_ANY_COLOR_BIT_ANV);
@@ -885,6 +891,9 @@ add_aux_surface_if_supported(struct anv_device *device,
       } else if (device->info->has_aux_map) {
          result = add_compression_control_buffer(device, image, plane,
                                                  binding, offset);
+
+         image->planes[plane].aux_tt.format_bits =
+            intel_aux_map_format_bits_for_isl_surf(main_surf);
       } else {
          result = add_surface(device, image,
                               &image->planes[plane].aux_surface, binding,
@@ -930,6 +939,9 @@ add_aux_surface_if_supported(struct anv_device *device,
                                                  ANV_OFFSET_IMPLICIT);
          if (result != VK_SUCCESS)
             return result;
+
+         image->planes[plane].aux_tt.format_bits =
+            intel_aux_map_format_bits_for_isl_surf(main_surf);
       }
 
       if (device->info->ver <= 12)
@@ -3080,8 +3092,7 @@ anv_image_map_aux_tt(struct anv_device *device,
                                                 start_addr.offset),
       };
       const struct isl_surf *surf = &image->planes[plane].primary_surface.isl;
-      const uint64_t format_bits =
-         intel_aux_map_format_bits_for_isl_surf(surf);
+      const uint64_t format_bits = image->planes[plane].aux_tt.format_bits;
       /* Make sure to have the mapping cover the entire image from the aux
        * aligned start.
        */
@@ -3105,8 +3116,7 @@ anv_image_map_aux_tt(struct anv_device *device,
                               &image->planes[plane].compr_ctrl_memory_range);
          const struct isl_surf *surf =
             &image->planes[plane].primary_surface.isl;
-         const uint64_t format_bits =
-            intel_aux_map_format_bits_for_isl_surf(surf);
+         const uint64_t format_bits = image->planes[plane].aux_tt.format_bits;
          if (intel_aux_map_add_mapping(device->aux_map_ctx,
                                        anv_address_physical(main_addr),
                                        anv_address_physical(aux_addr),
@@ -3343,6 +3353,34 @@ anv_bind_image_memory(struct anv_device *device,
             anv_device_release_bo(device, img_priv_binding->address.bo);
             img_priv_binding->address.bo =
                anv_bo_ref(list_img_priv_binding->address.bo);
+
+            /* Find the plane of the already existing image and use the same
+             * AUX-TT format.
+             */
+            bool aux_format_updated = false;
+            for (uint32_t p1 = 0; p1 < image->n_planes && !aux_format_updated; p1++) {
+               if (image->planes[p1].primary_surface.memory_range.binding !=
+                   ANV_IMAGE_MEMORY_BINDING_MAIN)
+                  continue;
+
+               for (uint32_t p2 = 0; p2 < list_image->n_planes && !aux_format_updated; p2++) {
+                  if (image->planes[p2].primary_surface.memory_range.binding !=
+                      ANV_IMAGE_MEMORY_BINDING_MAIN)
+                     continue;
+
+                  if (anv_address_equals(
+                         anv_address_add(
+                            image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].address,
+                            image->planes[p1].primary_surface.memory_range.offset),
+                         anv_address_add(
+                            list_image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].address,
+                            list_image->planes[p2].primary_surface.memory_range.offset))) {
+                     image->planes[p1].aux_tt.format_bits =
+                        list_image->planes[p2].aux_tt.format_bits;
+                     aux_format_updated = true;
+                  }
+               }
+            }
             break;
          }
       }

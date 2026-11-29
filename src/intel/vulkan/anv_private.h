@@ -6017,6 +6017,9 @@ struct anv_image {
 
          /** Size of the mapping. */
          uint64_t size;
+
+         /** Format bits going into the AUX-TT entries */
+         uint64_t format_bits;
       } aux_tt;
    } planes[3];
 
