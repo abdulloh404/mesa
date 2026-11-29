@@ -376,3 +376,21 @@ mtl_new_command_buffer(mtl_device *device)
       return [dev newCommandBuffer];
    }
 }
+
+mtl_library *
+mtl_new_library_with_data(mtl_device *device, const void *bytes, size_t length)
+{
+   @autoreleasepool {
+      id<MTLDevice> dev = (id<MTLDevice>)device;
+      /* DISPATCH_DATA_DESTRUCTOR_DEFAULT copies the bytes now */
+      dispatch_data_t ddata = dispatch_data_create(
+         bytes, length, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+      NSError *error = nil;
+      id<MTLLibrary> lib = [dev newLibraryWithData:ddata error:&error];
+      dispatch_release(ddata);
+      if (lib == nil)
+         fprintf(stderr, "Failed to create MTLLibrary from AIR binary: %s\n",
+                 [error.localizedDescription UTF8String]);
+      return (mtl_library *)lib;
+   }
+}
