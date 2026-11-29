@@ -3453,6 +3453,37 @@ done:
    return prolog;
 }
 
+bool
+radv_spirv_uses_64bit_indexing(const uint32_t *spirv, size_t word_count)
+{
+   /* Execution modes are declared in the preamble of a SPIR-V module, always before any
+    * annotation, type or function instructions, so this only has to scan a prefix of the module.
+    *
+    * Note that execution modes are per entry point while this scan is per module; a module where
+    * only some entry points opt in conservatively enables 64-bit indexing for all of them.
+    */
+   for (size_t i = 5; i + 1 < word_count;) {
+      const uint16_t opcode = spirv[i] & 0xffffu;
+      const uint16_t count = spirv[i] >> 16;
+
+      if (count == 0 || i + count > word_count)
+         break; /* Malformed module, let spirv_to_nir report it. */
+
+      if ((opcode == SpvOpExecutionMode || opcode == SpvOpExecutionModeId) && count >= 3 &&
+          spirv[i + 2] == SpvExecutionModeShader64BitIndexingEXT)
+         return true;
+
+      /* Stop once we're past the execution mode section. */
+      if (opcode == SpvOpFunction || opcode == SpvOpDecorate || opcode == SpvOpMemberDecorate ||
+          opcode == SpvOpVariable || (opcode >= SpvOpTypeVoid && opcode <= SpvOpTypeForwardPointer))
+         break;
+
+      i += count;
+   }
+
+   return false;
+}
+
 void
 radv_shader_part_destroy(struct radv_device *device, struct radv_shader_part *shader_part)
 {

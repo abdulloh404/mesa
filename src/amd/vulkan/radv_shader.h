@@ -759,6 +759,8 @@ void radv_shader_part_cache_finish(struct radv_device *device, struct radv_shade
 struct radv_shader_part *radv_shader_part_cache_get(struct radv_device *device, struct radv_shader_part_cache *cache,
                                                     struct set *local_entries, const void *key);
 
+bool radv_spirv_uses_64bit_indexing(const uint32_t *spirv, size_t word_count);
+
 uint64_t radv_shader_get_va(const struct radv_shader *shader);
 struct radv_shader *radv_find_shader(struct radv_device *device, uint64_t pc);
 
