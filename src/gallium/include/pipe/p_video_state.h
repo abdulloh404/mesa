@@ -314,6 +314,9 @@ struct pipe_mpeg12_macroblock
    /* see figure 6.10-12 in the spec */
    short *blocks;
 
+   /* quantiser_scale the blocks are multiplied by, see section 7.4.2.2 */
+   unsigned char quantiser_scale;
+
    /* Number of skipped macroblocks after this macroblock */
    unsigned short num_skipped_macroblocks;
 };

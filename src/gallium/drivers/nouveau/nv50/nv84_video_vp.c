@@ -221,8 +221,15 @@ nv84_decoder_vp_h264(struct nv84_decoder *dec,
    PUSH_KICK (push);
 }
 
-static inline int16_t inverse_quantize(int16_t val, uint8_t quant, int mpeg1) {
-   int16_t ret = val * quant / 16;
+/* val is QF * quantiser_scale; non-intra blocks add sign(QF) * quantiser_scale
+ * (ISO/IEC 13818-2 7.4.2.3). */
+static inline int16_t inverse_quantize(int16_t val, uint8_t quant, int mpeg1,
+                                       int intra, int scale) {
+   int ret;
+   if (intra)
+      ret = val * quant / 16;
+   else
+      ret = (2 * val + (val > 0 ? scale : val < 0 ? -scale : 0)) * quant / 32;
    if (mpeg1 && ret) {
       if (ret > 0)
          ret = (ret - 1) | 1;
@@ -340,7 +347,7 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
             i += (shift - 1) / 2;
             bmask0 >>= shift - 1;
             *dec->mpeg12_data++ = dec->zscan[i] * 2;
-            tmp = inverse_quantize(blocks[i], quant_matrix[i], mpeg1);
+            tmp = inverse_quantize(blocks[i], quant_matrix[i], mpeg1, intra, macrob->quantiser_scale);
             *dec->mpeg12_data++ = tmp;
             sum += tmp;
             count++;
@@ -352,7 +359,7 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
             i += (shift - 1) / 2;
             bmask1 >>= shift - 1;
             *dec->mpeg12_data++ = dec->zscan[i] * 2;
-            tmp = inverse_quantize(blocks[i], quant_matrix[i], mpeg1);
+            tmp = inverse_quantize(blocks[i], quant_matrix[i], mpeg1, intra, macrob->quantiser_scale);
             *dec->mpeg12_data++ = tmp;
             sum += tmp;
             count++;
@@ -399,7 +406,7 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
             while (likely(i < 64 && !(tmp = blocks[i]))) i++;
             if (i >= 64) break;
             *dec->mpeg12_data++ = dec->zscan[i] * 2;
-            tmp = inverse_quantize(tmp, quant_matrix[i], mpeg1);
+            tmp = inverse_quantize(tmp, quant_matrix[i], mpeg1, intra, macrob->quantiser_scale);
             *dec->mpeg12_data++ = tmp;
             sum += tmp;
             count++;

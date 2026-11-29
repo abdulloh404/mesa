@@ -948,6 +948,7 @@ decode_slice(struct vl_mpg12_bs *bs, struct pipe_video_buffer *target)
 
       if (mb.macroblock_type & (PIPE_MPEG12_MB_TYPE_INTRA | PIPE_MPEG12_MB_TYPE_PATTERN)) {
          memset(dct_blocks, 0, sizeof(dct_blocks));
+         mb.quantiser_scale = dct_scale;
          decode_dct(bs, &mb, dct_scale);
       } else
          mb.coded_block_pattern = 0;
