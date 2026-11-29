@@ -231,6 +231,16 @@ typedef enum {
    nir_address_format_64bit_bounded_global,
 
    /**
+    * The same as vec2_index_32bit_offset but with a 64-bit offset, stored as a
+    * uint64_t vec3 where .xy is a driver-defined buffer index and .z is the
+    * offset.  Offset arithmetic is done at 64 bits so buffers larger than 4 GiB
+    * can be indexed (SPV_EXT_shader_64bit_indexing).  Drivers have to lower
+    * the resulting SSBO intrinsics, including get_ssbo_size with a 64-bit
+    * result, before anything which assumes 32-bit offsets.
+    */
+   nir_address_format_vec2_index_64bit_offset,
+
+   /**
     * An address format which is comprised of a vec2 where the first
     * component is a buffer index and the second is an offset.
     */
