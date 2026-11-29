@@ -314,6 +314,17 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
        macrob->macroblock_modes.bits.frame_motion_type :
        macrob->macroblock_modes.bits.field_motion_type);
    info.coded_block_pattern = macrob->coded_block_pattern;
+   /* a P macroblock without motion vectors predicts from the same place in
+    * the reference field of the same parity or frame (ISO/IEC 13818-2 7.6.3.5) */
+   if (!intra && !motion &&
+       desc->picture_coding_type == PIPE_MPEG12_PICTURE_CODING_TYPE_P) {
+      info.unk4 |= PIPE_MPEG12_MB_TYPE_MOTION_FORWARD;
+      if (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME)
+         info.unk5 = PIPE_MPEG12_MO_TYPE_FRAME;
+      else
+         info.unk5 = PIPE_MPEG12_MO_TYPE_FIELD |
+            (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_BOTTOM ? 0x10 : 0);
+   }
    if (motion) {
       memcpy(info.PMV, macrob->PMV, sizeof(info.PMV));
       if ((info.unk5 & 3) == PIPE_MPEG12_MO_TYPE_DUAL_PRIME)
@@ -496,6 +507,28 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
       info.coded_block_pattern = 0;
       info.skipped = macrob->num_skipped_macroblocks - 1;
       memset(info.block_counts, 0, sizeof(info.block_counts));
+      /* skipped macroblocks in a P picture predict from the same place in
+       * the reference field or frame (ISO/IEC 13818-2 7.6.6) */
+      if (desc->picture_coding_type == PIPE_MPEG12_PICTURE_CODING_TYPE_P) {
+         info.unk4 = PIPE_MPEG12_MB_TYPE_MOTION_FORWARD;
+         if (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME)
+            info.unk5 = PIPE_MPEG12_MO_TYPE_FRAME;
+         else
+            info.unk5 = PIPE_MPEG12_MO_TYPE_FIELD |
+               (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_BOTTOM ? 0x10 : 0);
+         memset(info.PMV, 0, sizeof(info.PMV));
+      } else {
+         /* in a B picture they keep the direction and vectors of the
+          * macroblock before, with frame prediction in a frame picture and
+          * prediction from the field of the same parity in a field picture */
+         info.unk4 &= PIPE_MPEG12_MB_TYPE_MOTION_FORWARD |
+                      PIPE_MPEG12_MB_TYPE_MOTION_BACKWARD;
+         if (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME)
+            info.unk5 = PIPE_MPEG12_MO_TYPE_FRAME;
+         else
+            info.unk5 = PIPE_MPEG12_MO_TYPE_FIELD |
+               (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_BOTTOM ? 0x30 : 0);
+      }
       memcpy(dec->mpeg12_mb_info, &info, sizeof(info));
       dec->mpeg12_mb_info += sizeof(info);
    }
