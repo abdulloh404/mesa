@@ -32,6 +32,11 @@ char *nir_to_msl(nir_shader *shader, struct nir_to_msl_options *options);
  * at the end */
 bool msl_optimize_nir(struct nir_shader *nir);
 
+/* The two halves of msl_optimize_nir: optimization in pure SSA form (the
+ * input of the AIR emitter), then out of SSA for the MSL printer. */
+bool msl_optimize_nir_ssa(struct nir_shader *nir);
+void msl_finish_nir_for_msl(struct nir_shader *nir);
+
 /* Call this before all API-speicific lowerings, it will */
 void msl_preprocess_nir(struct nir_shader *nir);
 

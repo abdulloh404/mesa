@@ -2315,7 +2315,7 @@ msl_preprocess_nir(struct nir_shader *nir)
 }
 
 bool
-msl_optimize_nir(struct nir_shader *nir)
+msl_optimize_nir_ssa(struct nir_shader *nir)
 {
    bool progress;
    NIR_PASS(_, nir, nir_lower_int64);
@@ -2355,10 +2355,23 @@ msl_optimize_nir(struct nir_shader *nir)
    NIR_PASS(_, nir, nir_opt_shrink_stores, false);
    NIR_PASS(_, nir, nir_lower_load_const_to_scalar);
    NIR_PASS(_, nir, msl_nir_lower_algebraic_late);
+
+   return progress;
+}
+
+void
+msl_finish_nir_for_msl(struct nir_shader *nir)
+{
    NIR_PASS(_, nir, nir_convert_from_ssa, true, false);
    NIR_PASS(_, nir, nir_trivialize_registers);
    NIR_PASS(_, nir, nir_opt_copy_prop);
+}
 
+bool
+msl_optimize_nir(struct nir_shader *nir)
+{
+   bool progress = msl_optimize_nir_ssa(nir);
+   msl_finish_nir_for_msl(nir);
    return progress;
 }
 
