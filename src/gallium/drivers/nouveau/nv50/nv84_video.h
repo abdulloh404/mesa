@@ -98,6 +98,10 @@ struct nv84_decoder {
    const int *zscan;
    uint8_t mpeg12_intra_matrix[64];
    uint8_t mpeg12_non_intra_matrix[64];
+   /* Target and structure of the last MPEG-2 picture, to tell the second
+    * field of a frame from the first one. */
+   struct nv84_video_buffer *mpeg12_last_target;
+   unsigned mpeg12_last_structure;
 };
 
 static inline uint32_t mb(uint32_t coord)
