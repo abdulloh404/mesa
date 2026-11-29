@@ -3307,6 +3307,51 @@ anv_bind_image_memory(struct anv_device *device,
       did_bind = true;
    }
 
+   if (image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE].address.bo != NULL &&
+       !image->device_registered) {
+      simple_mtx_lock(&device->mutex);
+
+      /* For the purpose of enabling compression with
+       * VK_IMAGE_CREATE_ALIAS_BIT, try to replace the image's private BO with
+       * one from a device-registered image. If the app intends the two images
+       * to alias each other, the attempt will succeed.
+       */
+      list_for_each_entry(struct anv_image, list_image,
+                          &device->image_private_objects, link) {
+         assert(!image->disjoint);
+         const struct anv_image_binding *img_main_binding =
+            &image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
+         const struct anv_image_binding *list_img_main_binding =
+            &list_image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
+         const bool main_binding_aliased =
+            img_main_binding->address64 ==
+            list_img_main_binding->address64 &&
+            img_main_binding->memory_range.size ==
+            list_img_main_binding->memory_range.size;
+
+         struct anv_image_binding *img_priv_binding =
+            &image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE];
+         struct anv_image_binding *list_img_priv_binding =
+            &list_image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE];
+         const bool priv_binding_aliased =
+            img_priv_binding->address.bo == list_img_priv_binding->address.bo;
+
+         if (main_binding_aliased && !priv_binding_aliased &&
+             memory_ranges_equal(img_priv_binding->memory_range,
+                                 list_img_priv_binding->memory_range)) {
+            ANV_DMR_BO_FREE(&image->vk.base, img_priv_binding->address.bo);
+            anv_device_release_bo(device, img_priv_binding->address.bo);
+            img_priv_binding->address.bo =
+               anv_bo_ref(list_img_priv_binding->address.bo);
+            break;
+         }
+      }
+
+      list_addtail(&image->link, &device->image_private_objects);
+      simple_mtx_unlock(&device->mutex);
+      image->device_registered = true;
+   }
+
    /* Now that we have the BO, finalize CCS setup. */
    for (int p = 0; p < image->n_planes; ++p) {
       enum anv_image_memory_binding binding =
@@ -3357,51 +3402,6 @@ anv_bind_image_memory(struct anv_device *device,
                 image->planes[p].aux_usage == ISL_AUX_USAGE_STC_CCS);
          image->planes[p].aux_usage = ISL_AUX_USAGE_NONE;
       }
-   }
-
-   if (image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE].address.bo != NULL &&
-       !image->device_registered) {
-      simple_mtx_lock(&device->mutex);
-
-      /* For the purpose of enabling compression with
-       * VK_IMAGE_CREATE_ALIAS_BIT, try to replace the image's private BO with
-       * one from a device-registered image. If the app intends the two images
-       * to alias each other, the attempt will succeed.
-       */
-      list_for_each_entry(struct anv_image, list_image,
-                          &device->image_private_objects, link) {
-         assert(!image->disjoint);
-         const struct anv_image_binding *img_main_binding =
-            &image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
-         const struct anv_image_binding *list_img_main_binding =
-            &list_image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
-         const bool main_binding_aliased =
-            img_main_binding->address64 ==
-            list_img_main_binding->address64 &&
-            img_main_binding->memory_range.size ==
-            list_img_main_binding->memory_range.size;
-
-         struct anv_image_binding *img_priv_binding =
-            &image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE];
-         struct anv_image_binding *list_img_priv_binding =
-            &list_image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE];
-         const bool priv_binding_aliased =
-            img_priv_binding->address.bo == list_img_priv_binding->address.bo;
-
-         if (main_binding_aliased && !priv_binding_aliased &&
-             memory_ranges_equal(img_priv_binding->memory_range,
-                                 list_img_priv_binding->memory_range)) {
-            ANV_DMR_BO_FREE(&image->vk.base, img_priv_binding->address.bo);
-            anv_device_release_bo(device, img_priv_binding->address.bo);
-            img_priv_binding->address.bo =
-               anv_bo_ref(list_img_priv_binding->address.bo);
-            break;
-         }
-      }
-
-      list_addtail(&image->link, &device->image_private_objects);
-      simple_mtx_unlock(&device->mutex);
-      image->device_registered = true;
    }
 
    if (bind_status)
