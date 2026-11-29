@@ -308,6 +308,9 @@ struct pipe_mpeg12_macroblock
    /* see Table 7-7 in the spec */
    short PMV[2][2][2];
 
+   /* dual prime: the differential motion vector, see section 7.6.3.6 */
+   short dmvector[2];
+
    /* see figure 6.10-12 in the spec */
    unsigned short coded_block_pattern;
 

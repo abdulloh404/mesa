@@ -243,6 +243,39 @@ static inline int16_t inverse_quantize(int16_t val, uint8_t quant, int mpeg1,
    return ret;
 }
 
+/* The dual prime vector for the field of the other parity (ISO/IEC 13818-2
+ * 7.6.3.6), in field units. */
+static inline int16_t
+dual_prime(int v, int m, int dmv)
+{
+   return ((v * m + (v > 0)) >> 1) + dmv;
+}
+
+/* VP2 takes the dual prime vectors for the other parity in PMV[.][1]: in a
+ * frame picture the top field's in [0][1] and the bottom field's in [1][1],
+ * vertically in frame units like the vector itself; in a field picture the
+ * one in [0][1]. */
+static void
+nv84_dual_prime(const struct pipe_mpeg12_picture_desc *desc,
+                const struct pipe_mpeg12_macroblock *mb, uint16_t pmv[8])
+{
+   int x = mb->PMV[0][0][0], y = mb->PMV[0][0][1];
+
+   if (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME) {
+      int mt = desc->top_field_first ? 1 : 3, mb_ = 4 - mt;
+      y >>= 1;
+      pmv[2] = dual_prime(x, mt, mb->dmvector[0]);
+      pmv[3] = (dual_prime(y, mt, mb->dmvector[1]) - 1) * 2;
+      pmv[6] = dual_prime(x, mb_, mb->dmvector[0]);
+      pmv[7] = (dual_prime(y, mb_, mb->dmvector[1]) + 1) * 2;
+   } else {
+      int e = desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_TOP ? -1 : 1;
+      pmv[2] = dual_prime(x, 1, mb->dmvector[0]);
+      pmv[3] = dual_prime(y, 1, mb->dmvector[1]) + e;
+      pmv[6] = pmv[7] = 0;
+   }
+}
+
 struct mpeg12_mb_info {
    uint32_t index;
    uint8_t unk4;
@@ -283,6 +316,8 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
    info.coded_block_pattern = macrob->coded_block_pattern;
    if (motion) {
       memcpy(info.PMV, macrob->PMV, sizeof(info.PMV));
+      if ((info.unk5 & 3) == PIPE_MPEG12_MO_TYPE_DUAL_PRIME)
+         nv84_dual_prime(desc, macrob, info.PMV);
    }
    blocks = macrob->blocks;
    for (mask = 0x20, block_index = 0; mask > 0; mask >>= 1, block_index++) {

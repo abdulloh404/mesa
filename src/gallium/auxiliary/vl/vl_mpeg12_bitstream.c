@@ -669,6 +669,14 @@ motion_vector_frame(struct vl_mpg12_bs *bs, int s, struct pipe_mpeg12_macroblock
       mb->PMV[1][s][0] = wrap(mb->PMV[1][s][0] + delta[0], bs->desc->f_code[s][0]);
       mb->PMV[1][s][1] = wrap(DIV2DOWN(mb->PMV[1][s][1]) + delta[1], bs->desc->f_code[s][1]) * 2;
 
+   } else if (dmv) {
+      /* a dual prime vector is a field vector, kept in frame units */
+      motion_vector(bs, 0, s, dmv, delta, dmvector);
+      mb->PMV[0][s][0] = wrap(mb->PMV[0][s][0] + delta[0], bs->desc->f_code[s][0]);
+      mb->PMV[0][s][1] = wrap(DIV2DOWN(mb->PMV[0][s][1]) + delta[1], bs->desc->f_code[s][1]) * 2;
+      mb->dmvector[0] = dmvector[0];
+      mb->dmvector[1] = dmvector[1];
+
    } else {
       motion_vector(bs, 0, s, dmv, delta, dmvector);
       mb->PMV[0][s][0] = wrap(mb->PMV[0][s][0] + delta[0], bs->desc->f_code[s][0]);
@@ -697,6 +705,10 @@ motion_vector_field(struct vl_mpg12_bs *bs, int s, struct pipe_mpeg12_macroblock
       mb->PMV[0][s][1] = wrap(mb->PMV[0][s][1] + delta[1], bs->desc->f_code[s][1]);
       mb->PMV[1][s][0] = mb->PMV[0][s][0];
       mb->PMV[1][s][1] = mb->PMV[0][s][1];
+      if (dmv) {
+         mb->dmvector[0] = dmvector[0];
+         mb->dmvector[1] = dmvector[1];
+      }
    }
 }
 
