@@ -193,7 +193,7 @@ struct vk_multialloc {
     size_t align;
 
     uint32_t ptr_count;
-    void **ptrs[16];
+    void **ptrs[20];
 };
 
 #define VK_MULTIALLOC(_name) \
@@ -256,7 +256,7 @@ vk_multialloc_alloc(struct vk_multialloc *ma,
     * constant, GCC is incapable of figuring this out and unrolling the loop
     * so we have to give it a little help.
     */
-   STATIC_ASSERT(ARRAY_SIZE(ma->ptrs) == 16);
+   STATIC_ASSERT(ARRAY_SIZE(ma->ptrs) == 20);
 #define _VK_MULTIALLOC_UPDATE_POINTER(_i) \
    if ((_i) < ma->ptr_count) \
       *ma->ptrs[_i] = (char *)ptr + (uintptr_t)*ma->ptrs[_i]
@@ -276,6 +276,10 @@ vk_multialloc_alloc(struct vk_multialloc *ma,
    _VK_MULTIALLOC_UPDATE_POINTER(13);
    _VK_MULTIALLOC_UPDATE_POINTER(14);
    _VK_MULTIALLOC_UPDATE_POINTER(15);
+   _VK_MULTIALLOC_UPDATE_POINTER(16);
+   _VK_MULTIALLOC_UPDATE_POINTER(17);
+   _VK_MULTIALLOC_UPDATE_POINTER(18);
+   _VK_MULTIALLOC_UPDATE_POINTER(19);
 #undef _VK_MULTIALLOC_UPDATE_POINTER
 
    return ptr;
