@@ -77,9 +77,15 @@ struct radv_shader_stage_key {
    uint8_t subgroup_require_full : 1;  /* whether full subgroups are required */
    uint8_t subgroup_allow_varying : 1; /* whether subgroup size can differ from the api constant */
 
+   uint8_t storage_robustness1 : 1;
    uint8_t storage_robustness2 : 1;
    uint8_t uniform_robustness2 : 1;
    uint8_t vertex_robustness1 : 1;
+
+   /* Whether the shader uses 64-bit SSBO indexing (VK_EXT_shader_64bit_indexing), either from a
+    * pipeline/shader create flag or the SPIR-V execution mode.
+    */
+   uint8_t shader_64bit_indexing : 1;
 
    uint8_t optimisations_disabled : 1;
    uint8_t keep_statistic_info : 1;
@@ -98,7 +104,7 @@ struct radv_shader_stage_key {
    /* Whether the shader can be bound by an indirect execution set (DGC). */
    uint8_t indirect_bindable : 1;
 
-   uint32_t reserved : 13;
+   uint32_t reserved : 11;
 };
 
 struct radv_ps_epilog_key {

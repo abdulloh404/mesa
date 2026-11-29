@@ -16,6 +16,7 @@
 #include "nir/radv_meta_nir.h"
 #include "nir/radv_nir.h"
 #include "spirv/nir_spirv.h"
+#include "spirv/spirv.h"
 #include "tools/radv_debug_hang.h"
 #include "tools/radv_debug_nir.h"
 #include "util/memstream.h"
@@ -475,6 +476,14 @@ ycbcr_conversion_lookup(const void *data, uint32_t set, uint32_t binding, uint32
    }
 }
 
+static nir_address_format
+radv_ssbo_addr_format(const struct radv_shader_stage_key *key)
+{
+   /* 64-bit SSBO indexing is lowered to global access by radv_nir_lower_64bit_ssbo. */
+   return key->shader_64bit_indexing ? nir_address_format_vec2_index_64bit_offset
+                                     : nir_address_format_vec2_index_32bit_offset;
+}
+
 nir_shader *
 radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage,
                          const struct radv_spirv_to_nir_options *options, bool is_internal)
@@ -516,8 +525,9 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
          .amd_shader_explicit_vertex_parameter = true,
          .amd_trinary_minmax = true,
          .capabilities = &compiler_info->spirv_caps,
+         .shader_64bit_indexing = stage->key.shader_64bit_indexing,
          .ubo_addr_format = nir_address_format_vec2_index_32bit_offset,
-         .ssbo_addr_format = nir_address_format_vec2_index_32bit_offset,
+         .ssbo_addr_format = radv_ssbo_addr_format(&stage->key),
          .phys_ssbo_addr_format = nir_address_format_64bit_global,
          .push_const_addr_format = nir_address_format_logical,
          .shared_addr_format = nir_address_format_32bit_offset,
@@ -847,8 +857,8 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
 
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_push_const, nir_address_format_32bit_offset);
 
-   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ubo | nir_var_mem_ssbo,
-            nir_address_format_vec2_index_32bit_offset);
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ubo, nir_address_format_vec2_index_32bit_offset);
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ssbo, radv_ssbo_addr_format(&stage->key));
 
    NIR_PASS(_, nir, radv_nir_lower_intrinsics_early, options && options->lower_view_index_to_zero);
 
@@ -2919,6 +2929,12 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
          constant_fold_for_push_const = true;
       }
    }
+
+   /* This is after load/store vectorization, so that accesses are as large as possible, and before
+    * ac_nir_lower_mem_access_bit_sizes, so that it only sees the resulting global access.
+    */
+   if (stage->key.shader_64bit_indexing)
+      NIR_PASS(_, stage->nir, radv_nir_lower_64bit_ssbo, stage->key.storage_robustness1);
 
    enum nir_lower_non_uniform_access_type lower_non_uniform_access_types =
       nir_lower_non_uniform_ubo_access | nir_lower_non_uniform_ssbo_access | nir_lower_non_uniform_texture_access |

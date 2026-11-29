@@ -19,6 +19,7 @@
 #include "radv_sampler.h"
 #include "radv_shader.h"
 #include "radv_video.h"
+#include "sid.h"
 
 #include <vulkan/vulkan.h>
 
@@ -64,8 +65,28 @@ radv_write_buffer_descriptor(struct radv_device *device, VkDescriptorType descri
     * we return from vkGetBufferMemoryRequirements) and this allows the shader compiler to create
     * more efficient 8/16-bit buffer accesses.
     */
+   const uint64_t size = align64(range, 4);
+   uint32_t num_records = MIN2(size, UINT32_MAX);
+   uint32_t size_hi = 0;
+
+   if (device->vk.enabled_features.shader64BitIndexing &&
+       (descriptor_type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ||
+        descriptor_type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC)) {
+      /* Shaders using 64-bit indexing read the buffer size as num_records | size_hi << 32, with
+       * size_hi stored in the stride field: raw buffer descriptors don't use a stride, and with
+       * OOB_SELECT_RAW it doesn't affect hardware bounds checking either.  Descriptors of buffers
+       * larger than 4 GiB are only usable by shaders that opted in to 64-bit indexing; hardware
+       * bounds checking for other shaders sees the low 32 bits of the size, which is allowed
+       * because such access is undefined per the extension.
+       */
+      assert(size < (1ull << 46));
+      num_records = size & 0xffffffff;
+      size_hi = size >> 32;
+   }
+
    ac_build_raw_buffer_descriptor(pdev->info.gfx_level, pdev->info.compiler_info.has_desc_resource_level, va,
-                                  align(range, 4), dst);
+                                  num_records, dst);
+   dst[1] |= S_008F04_STRIDE(size_hi);
 }
 
 static ALWAYS_INLINE void
@@ -98,7 +119,7 @@ static ALWAYS_INLINE void
 radv_write_dynamic_buffer_descriptor(struct radv_descriptor_range *range, const VkDescriptorBufferInfo *buffer_info)
 {
    VK_FROM_HANDLE(radv_buffer, buffer, buffer_info->buffer);
-   unsigned size;
+   uint64_t size;
 
    if (!buffer) {
       range->va = 0;
@@ -112,7 +133,7 @@ radv_write_dynamic_buffer_descriptor(struct radv_descriptor_range *range, const 
     * with the alignment/size we return from vkGetBufferMemoryRequirements)
     * and this allows the shader compiler to create more efficient 8/16-bit
     * buffer accesses. */
-   size = align(size, 4);
+   size = align64(size, 4);
 
    range->va = vk_buffer_address(&buffer->vk, buffer_info->offset);
    range->size = size;
