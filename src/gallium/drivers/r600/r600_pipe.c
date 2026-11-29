@@ -422,6 +422,8 @@ static void r600_init_screen_caps(struct r600_screen *rscreen)
 	caps->vertex_element_instance_divisor = true;
 	caps->fs_coord_origin_upper_left = true;
 	caps->fs_coord_pixel_center_half_integer = true;
+	caps->fs_position_is_sysval = true;
+	caps->fs_face_is_integer_sysval = true;
 	caps->fragment_shader_texture_lod = true;
 	caps->fragment_shader_derivatives = true;
 	caps->seamless_cube_map = true;

@@ -564,50 +564,6 @@ r600_lower_shared_io(nir_shader *nir)
    return progress;
 }
 
-static nir_def *
-r600_lower_fs_pos_input_impl(nir_builder *b, nir_instr *instr, void *_options)
-{
-   (void)_options;
-   auto old_ir = nir_instr_as_intrinsic(instr);
-   auto load = nir_intrinsic_instr_create(b->shader, nir_intrinsic_load_input);
-   nir_def_init(&load->instr, &load->def,
-                old_ir->def.num_components, old_ir->def.bit_size);
-   nir_intrinsic_set_io_semantics(load, nir_intrinsic_io_semantics(old_ir));
-
-   nir_intrinsic_set_base(load, nir_intrinsic_base(old_ir));
-   nir_intrinsic_set_component(load, nir_intrinsic_component(old_ir));
-   nir_intrinsic_set_dest_type(load, nir_type_float32);
-   load->num_components = old_ir->num_components;
-   load->src[0] = old_ir->src[1];
-   nir_builder_instr_insert(b, &load->instr);
-   return &load->def;
-}
-
-bool
-r600_lower_fs_pos_input_filter(const nir_instr *instr, const void *_options)
-{
-   (void)_options;
-
-   if (instr->type != nir_instr_type_intrinsic)
-      return false;
-
-   auto ir = nir_instr_as_intrinsic(instr);
-   if (ir->intrinsic != nir_intrinsic_load_interpolated_input)
-      return false;
-
-   return nir_intrinsic_io_semantics(ir).location == VARYING_SLOT_POS;
-}
-
-/* Strip the interpolator specification, it is not needed and irritates */
-bool
-r600_lower_fs_pos_input(nir_shader *shader)
-{
-   return nir_shader_lower_instructions(shader,
-                                        r600_lower_fs_pos_input_filter,
-                                        r600_lower_fs_pos_input_impl,
-                                        nullptr);
-};
-
 bool
 r600_opt_indirect_fbo_loads(nir_shader *shader)
 {
@@ -803,7 +759,6 @@ r600_lower_and_optimize_nir(nir_shader *sh,
       NIR_PASS(_, sh, r600_vectorize_vs_inputs);
 
    if (sh->info.stage == MESA_SHADER_FRAGMENT) {
-      NIR_PASS(_, sh, nir_lower_fragcoord_wtrans);
       NIR_PASS(_, sh, r600_lower_fs_out_to_vector);
       NIR_PASS(_, sh, nir_opt_dce);
       NIR_PASS(_, sh, nir_remove_dead_variables, nir_var_shader_out, 0);
@@ -836,8 +791,6 @@ r600_lower_and_optimize_nir(nir_shader *sh,
       gfx_level < CAYMAN &&
       (sh->options->lower_int64_options || sh->options->lower_doubles_options) &&
       lower_64bit_io_to_vec2;
-   if (sh->info.stage == MESA_SHADER_FRAGMENT)
-      NIR_PASS(_, sh, r600_lower_fs_pos_input);
 
    /**/
    if (lower_64bit)

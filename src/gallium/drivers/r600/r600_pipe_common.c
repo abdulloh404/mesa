@@ -1133,6 +1133,7 @@ bool r600_common_screen_init(struct r600_common_screen *rscreen,
 		.io_options = nir_io_mediump_is_32bit,
 		.vertex_id_zero_based = rscreen->info.gfx_level >= EVERGREEN,
 		.avoid_ternary_with_fabs = 1,
+		.frag_coord_form = nir_frag_coord_xy_z_w_separate | nir_frag_coord_use_w_rcp,
 	};
 
 	rscreen->nir_options = nir_options;

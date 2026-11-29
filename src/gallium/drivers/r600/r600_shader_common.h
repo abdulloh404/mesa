@@ -35,7 +35,11 @@ enum r600_interp_location {
 
 struct r600_shader_io {
 	gl_varying_slot		varying_slot;
-	gl_system_value		system_value; /* Input only */
+	/* Input only.
+	 * `SYSTEM_VALUE_FRAG_COORD_XY/Z/W_RCP` are represented by one `FRAG_COORD` input.
+	 * `SYSTEM_VALUE_FRONT_FACE` expects `FRONT_FACE_ALL_BITS = 1`.
+	 */
+	gl_system_value		system_value;
 	gl_frag_result		frag_result;
 	unsigned		gpr;
 	int			spi_sid;
@@ -73,7 +77,6 @@ struct r600_shader {
 	unsigned		noutput;
 	unsigned                nhwatomic;
 	unsigned		nlds;
-	unsigned		nsys_inputs;
 	unsigned		highest_export_param;
 	struct r600_shader_io	input[R600_SHADER_MAX_INPUTS];
 	struct r600_shader_io	output[R600_SHADER_MAX_OUTPUTS];

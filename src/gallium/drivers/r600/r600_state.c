@@ -2483,7 +2483,7 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 	struct r600_command_buffer *cb = &shader->command_buffer;
 	struct r600_shader *rshader = &shader->shader;
 	unsigned i, exports_ps, num_cout, spi_ps_in_control_0, spi_input_z, spi_ps_in_control_1, db_shader_control;
-	int pos_index = -1, face_index = -1, fixed_pt_position_index = -1;
+	int position_gpr = -1, front_face_gpr = -1, fixed_pt_position_gpr = -1;
 	unsigned tmp, sid, ufi = 0;
 	int need_linear = 0;
 	unsigned z_export = 0, stencil_export = 0, mask_export = 0;
@@ -2506,14 +2506,19 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 	for (i = 0; i < rshader->ninput; i++) {
 		const gl_varying_slot varying_slot = rshader->input[i].varying_slot;
 
-		if (varying_slot == VARYING_SLOT_POS)
-			pos_index = i;
-		else if (varying_slot == VARYING_SLOT_FACE) {
-			if (face_index == -1)
-				face_index = i;
+		switch (rshader->input[i].system_value) {
+		case SYSTEM_VALUE_FRAG_COORD:
+			position_gpr = rshader->input[i].gpr;
+			break;
+		case SYSTEM_VALUE_FRONT_FACE:
+			front_face_gpr = rshader->input[i].gpr;
+			break;
+		case SYSTEM_VALUE_SAMPLE_ID:
+			fixed_pt_position_gpr = rshader->input[i].gpr;
+			break;
+		default:
+			break;
 		}
-		else if (rshader->input[i].system_value == SYSTEM_VALUE_SAMPLE_ID)
-			fixed_pt_position_index = i;
 
 		sid = rshader->input[i].spi_sid;
 
@@ -2526,7 +2531,7 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 		/* INTERP_MODE_NONE is used for default color interpolation too; only
 		 * treat color inputs as flatshade-dependent to match old TGSI_COLOR.
 		 */
-		if (varying_slot == VARYING_SLOT_POS ||
+		if (rshader->input[i].system_value == SYSTEM_VALUE_FRAG_COORD ||
 			rshader->input[i].interpolate == INTERP_MODE_FLAT ||
 			(rshader->input[i].interpolate == INTERP_MODE_NONE && flatshade &&
 			 ((varying_slot >= VARYING_SLOT_COL0 && varying_slot <= VARYING_SLOT_COL1) ||
@@ -2598,24 +2603,22 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 				S_0286CC_PERSP_GRADIENT_ENA(1)|
 				S_0286CC_LINEAR_GRADIENT_ENA(need_linear);
 	spi_input_z = 0;
-	if (pos_index != -1) {
+	if (position_gpr != -1) {
 		spi_ps_in_control_0 |= (S_0286CC_POSITION_ENA(1) |
-					S_0286CC_POSITION_CENTROID(rshader->input[pos_index].interpolate_location == R600_INTERP_LOC_CENTROID) |
-					S_0286CC_POSITION_ADDR(rshader->input[pos_index].gpr) |
-					S_0286CC_BARYC_SAMPLE_CNTL(1)) |
-					S_0286CC_POSITION_SAMPLE(rshader->input[pos_index].interpolate_location == R600_INTERP_LOC_SAMPLE);
+					S_0286CC_POSITION_ADDR(position_gpr) |
+					S_0286CC_BARYC_SAMPLE_CNTL(1));
 		spi_input_z |= S_0286D8_PROVIDE_Z_TO_SPI(1);
 	}
 
 	spi_ps_in_control_1 = 0;
-	if (face_index != -1) {
+	if (front_face_gpr != -1) {
 		spi_ps_in_control_1 |= S_0286D0_FRONT_FACE_ENA(1) |
 			S_0286D0_FRONT_FACE_ALL_BITS(1) |
-			S_0286D0_FRONT_FACE_ADDR(rshader->input[face_index].gpr);
+			S_0286D0_FRONT_FACE_ADDR(front_face_gpr);
 	}
-	if (fixed_pt_position_index != -1) {
+	if (fixed_pt_position_gpr != -1) {
 		spi_ps_in_control_1 |= S_0286D0_FIXED_PT_POSITION_ENA(1) |
-			S_0286D0_FIXED_PT_POSITION_ADDR(rshader->input[fixed_pt_position_index].gpr);
+			S_0286D0_FIXED_PT_POSITION_ADDR(fixed_pt_position_gpr);
 	}
 
 	/* HW bug in original R600 */

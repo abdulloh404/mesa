@@ -46,43 +46,7 @@ FragmentShader::do_get_shader_info(r600_shader *sh_info)
    sh_info->dynamic = get_dynamic_offset();
    sh_info->uses_kill = m_uses_discard;
    sh_info->gs_prim_id_input = m_gs_prim_id_input;
-   sh_info->nsys_inputs = m_nsys_inputs;
    sh_info->uses_helper_invocation = m_helper_invocation != nullptr;
-}
-
-bool
-FragmentShader::load_input(nir_intrinsic_instr *intr)
-{
-   auto& vf = value_factory();
-
-   auto location = nir_intrinsic_io_semantics(intr).location;
-   if (location == VARYING_SLOT_POS) {
-      AluInstr *ir = nullptr;
-      for (unsigned i = 0; i < intr->def.num_components; ++i) {
-         ir = new AluInstr(op1_mov,
-                           vf.dest(intr->def, i, pin_none),
-                           m_pos_input[i],
-                           AluInstr::write);
-         emit_instruction(ir);
-      }
-      ir->set_alu_flag(alu_last_instr);
-      return true;
-   }
-
-   if (location == VARYING_SLOT_FACE) {
-      static_assert(
-         NIR_FALSE == 0u && static_cast<uint32_t>(NIR_TRUE) == UINT32_C(0xFFFFFFFF),
-         "Assuming that the front face value provided by SPI with `FRONT_FACE_ALL_BITS` "
-         "can be used directly as a 32-bit NIR boolean");
-      auto ir = new AluInstr(op1_mov,
-                             vf.dest(intr->def, 0, pin_none),
-                             m_face_input,
-                             AluInstr::write);
-      emit_instruction(ir);
-      return true;
-   }
-
-   return load_input_hw(intr);
 }
 
 bool
@@ -159,6 +123,16 @@ FragmentShader::process_stage_intrinsic(nir_intrinsic_instr *intr)
                                     value_factory().zero(),
                                     AluInstr::empty));
       return true;
+   case nir_intrinsic_load_frag_coord_xy:
+      emit_simple_mov(intr->def, 0, m_pos_input[0]);
+      emit_simple_mov(intr->def, 1, m_pos_input[1]);
+      return true;
+   case nir_intrinsic_load_frag_coord_z:
+      return emit_simple_mov(intr->def, 0, m_pos_input[2]);
+   case nir_intrinsic_load_frag_coord_w_rcp:
+      return emit_simple_mov(intr->def, 0, m_pos_input[3]);
+   case nir_intrinsic_load_front_face:
+      return emit_simple_mov(intr->def, 0, m_face_input);
    case nir_intrinsic_load_sample_mask_in:
       if (m_apply_sample_mask) {
          return emit_load_sample_mask_in(intr);
@@ -175,39 +149,30 @@ FragmentShader::process_stage_intrinsic(nir_intrinsic_instr *intr)
    }
 }
 
-bool
-FragmentShader::load_interpolated_input(nir_intrinsic_instr *intr)
-{
-   auto& vf = value_factory();
-   unsigned loc = nir_intrinsic_io_semantics(intr).location;
-   switch (loc) {
-   case VARYING_SLOT_POS:
-      for (unsigned i = 0; i < intr->def.num_components; ++i)
-         vf.inject_value(intr->def, i, m_pos_input[i]);
-      return true;
-   case VARYING_SLOT_FACE:
-      return false;
-   default:;
-   }
-
-   return load_interpolated_input_hw(intr);
-}
-
 int
 FragmentShader::do_allocate_reserved_registers()
 {
    int next_register = allocate_interpolators_or_inputs();
 
    if (m_sv_values.test(es_pos)) {
-      set_input_gpr(R600_SHADERIO_SLOT_POS_LOCATION, next_register);
-      m_pos_input = value_factory().allocate_pinned_vec4(next_register++, false);
+      int pos_reg = next_register++;
+      m_pos_input = value_factory().allocate_pinned_vec4(pos_reg, false);
+      sfn_log << SfnLog::io << "Set frag coord register to " << m_pos_input << "\n";
+      ShaderInput input(R600_SHADERIO_SLOT_POS_LOCATION);
+      input.set_system_value(SYSTEM_VALUE_FRAG_COORD);
+      input.set_gpr(pos_reg);
+      add_input(input);
    }
 
    int face_reg_index = -1;
    if (m_sv_values.test(es_face)) {
-      set_input_gpr(R600_SHADERIO_FACE_LOCATION, next_register);
       face_reg_index = next_register++;
       m_face_input = value_factory().allocate_pinned_register(face_reg_index, 0);
+      sfn_log << SfnLog::io << "Set face register to " << *m_face_input << "\n";
+      ShaderInput input(R600_SHADERIO_FACE_LOCATION);
+      input.set_system_value(SYSTEM_VALUE_FRONT_FACE);
+      input.set_gpr(face_reg_index);
+      add_input(input);
    }
 
    if (m_sv_values.test(es_sample_mask_in)) {
@@ -216,8 +181,7 @@ FragmentShader::do_allocate_reserved_registers()
       m_sample_mask_reg = value_factory().allocate_pinned_register(face_reg_index, 2);
       sfn_log << SfnLog::io << "Set sample mask in register to " << *m_sample_mask_reg
               << "\n";
-      m_nsys_inputs = 1;
-      ShaderInput input(R600_SHADERIO_FACE_LOCATION);
+      ShaderInput input(R600_SHADERIO_SAMPLE_MASK_IN_LOCATION);
       input.set_system_value(SYSTEM_VALUE_SAMPLE_MASK_IN);
       input.set_gpr(face_reg_index);
       add_input(input);
@@ -228,7 +192,6 @@ FragmentShader::do_allocate_reserved_registers()
       int sample_id_reg = next_register++;
       m_sample_id_reg = value_factory().allocate_pinned_register(sample_id_reg, 3);
       sfn_log << SfnLog::io << "Set sample id register to " << *m_sample_id_reg << "\n";
-      m_nsys_inputs++;
       ShaderInput input(R600_SHADERIO_FIXED_PT_LOCATION);
       input.set_system_value(SYSTEM_VALUE_SAMPLE_ID);
       input.set_gpr(sample_id_reg);
@@ -256,6 +219,11 @@ FragmentShader::do_scan_instruction(nir_instr *instr)
    case nir_intrinsic_load_barycentric_at_offset:
    case nir_intrinsic_load_barycentric_centroid:
       m_interpolators_used.set(barycentric_ij_index(intr));
+      break;
+   case nir_intrinsic_load_frag_coord_xy:
+   case nir_intrinsic_load_frag_coord_z:
+   case nir_intrinsic_load_frag_coord_w_rcp:
+      m_sv_values.set(es_pos);
       break;
    case nir_intrinsic_load_front_face:
       m_sv_values.set(es_face);
@@ -349,23 +317,6 @@ FragmentShader::scan_input(nir_intrinsic_instr *intr, int index_src_id)
    auto location =
       static_cast<gl_varying_slot>(nir_intrinsic_io_semantics(intr).location + index->u32);
    unsigned driver_location = nir_intrinsic_base(intr) + index->u32;
-
-   if (location == VARYING_SLOT_POS) {
-      m_sv_values.set(es_pos);
-      ShaderInput pos_input(R600_SHADERIO_SLOT_POS_LOCATION, location);
-      pos_input.set_interpolator(INTERP_MODE_NOPERSPECTIVE,
-                                 R600_INTERP_LOC_CENTER,
-                                 false);
-      add_input(pos_input);
-      return true;
-   }
-
-   if (location == VARYING_SLOT_FACE) {
-      m_sv_values.set(es_face);
-      ShaderInput face_input(R600_SHADERIO_FACE_LOCATION, location);
-      add_input(face_input);
-      return true;
-   }
 
    glsl_interp_mode interp_mode = INTERP_MODE_FLAT;
    r600_interp_location interp_loc = R600_INTERP_LOC_CENTER;
@@ -658,7 +609,7 @@ FragmentShaderR600::allocate_interpolators_or_inputs()
 }
 
 bool
-FragmentShaderR600::load_input_hw(nir_intrinsic_instr *intr)
+FragmentShaderR600::load_input(nir_intrinsic_instr *intr)
 {
    auto& vf = value_factory();
    for (unsigned i = 0; i < intr->def.num_components; ++i) {
@@ -687,13 +638,13 @@ FragmentShaderR600::process_stage_intrinsic_hw(nir_intrinsic_instr *intr)
 }
 
 bool
-FragmentShaderR600::load_interpolated_input_hw(nir_intrinsic_instr *intr)
+FragmentShaderR600::load_interpolated_input(nir_intrinsic_instr *intr)
 {
-   return load_input_hw(intr);
+   return load_input(intr);
 }
 
 bool
-FragmentShaderEG::load_input_hw(nir_intrinsic_instr *intr)
+FragmentShaderEG::load_input(nir_intrinsic_instr *intr)
 {
    auto& vf = value_factory();
    auto io = input(nir_intrinsic_base(intr));
@@ -774,7 +725,7 @@ FragmentShaderEG::process_stage_intrinsic_hw(nir_intrinsic_instr *intr)
 }
 
 bool
-FragmentShaderEG::load_interpolated_input_hw(nir_intrinsic_instr *intr)
+FragmentShaderEG::load_interpolated_input(nir_intrinsic_instr *intr)
 {
    auto& vf = value_factory();
    ASSERTED auto param = nir_src_as_const_value(intr->src[1]);

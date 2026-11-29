@@ -59,7 +59,6 @@ ShaderIO::spi_sid() const
    case VARYING_SLOT_POS:
    case VARYING_SLOT_PSIZ:
    case VARYING_SLOT_EDGE:
-   case VARYING_SLOT_FACE:
    case VARYING_SLOT_CLIP_VERTEX:
       return 0;
    default:
@@ -147,14 +146,6 @@ Shader::Shader(const char *type_id, struct dynamic_offset dynamic_offset):
    m_instr_factory = new InstrFactory();
    m_chain_instr.this_shader = this;
    start_new_block(0);
-}
-
-void
-Shader::set_input_gpr(int driver_lcation, int gpr)
-{
-   auto i = m_inputs.find(driver_lcation);
-   assert(i != m_inputs.end());
-   i->second.set_gpr(gpr);
 }
 
 bool
