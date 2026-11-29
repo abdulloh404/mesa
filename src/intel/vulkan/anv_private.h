@@ -557,6 +557,26 @@ anv_bo_needs_host_cache_flush(enum anv_bo_alloc_flags alloc_flags)
           ANV_BO_ALLOC_HOST_CACHED;
 }
 
+enum anv_bo_heap {
+   ANV_BO_HEAP_CACHED_COHERENT_CAPTURE, /* main usage is batch buffers but other buffers also matches */
+   ANV_BO_HEAP_DYNAMIC_VISIBLE_POOL,
+   ANV_BO_HEAP_DESCRIPTOR_POOL,
+   ANV_BO_HEAP_SMEM_CACHED_COHERENT,
+   ANV_BO_HEAP_SMEM_CACHED_INCOHERENT,
+   ANV_BO_HEAP_SMEM_COHERENT,
+   ANV_BO_HEAP_COMPRESSED, /* used by integrated and discrete GPUs */
+   ANV_BO_HEAP_LMEM_SMEM,
+   ANV_BO_HEAP_LMEM_ONLY,
+   ANV_BO_HEAP_NOT_SUPPORTED,
+};
+
+enum anv_bo_heap
+anv_bo_alloc_flags_to_bo_heap(struct anv_device *device,
+                              enum anv_bo_alloc_flags alloc_flags);
+
+enum anv_bo_alloc_flags
+anv_bo_heap_to_alloc_flags(enum anv_bo_heap heap);
+
 struct anv_address {
    struct anv_bo *bo;
    int64_t offset;

@@ -4,19 +4,6 @@
 
 #include "anv_slab_bo.h"
 
-enum anv_bo_slab_heap {
-   ANV_BO_SLAB_HEAP_CACHED_COHERENT_CAPTURE, /* main usage is batch buffers but other buffers also matches */
-   ANV_BO_SLAB_HEAP_DYNAMIC_VISIBLE_POOL,
-   ANV_BO_SLAB_HEAP_DESCRIPTOR_POOL,
-   ANV_BO_SLAB_HEAP_SMEM_CACHED_COHERENT,
-   ANV_BO_SLAB_HEAP_SMEM_CACHED_INCOHERENT,
-   ANV_BO_SLAB_HEAP_SMEM_COHERENT,
-   ANV_BO_SLAB_HEAP_COMPRESSED, /* used by integrated and discrete GPUs */
-   ANV_BO_SLAB_HEAP_LMEM_SMEM,
-   ANV_BO_SLAB_HEAP_LMEM_ONLY,
-   ANV_BO_SLAB_NOT_SUPPORTED,
-};
-
 struct anv_slab {
    struct pb_slab base;
 
@@ -26,58 +13,6 @@ struct anv_slab {
    /** Array of anv_bo structs representing BOs allocated out of this slab */
    struct anv_bo *entries;
 };
-
-static enum anv_bo_slab_heap
-anv_bo_alloc_flags_to_slab_heap(struct anv_device *device,
-                                enum anv_bo_alloc_flags alloc_flags)
-{
-   enum anv_bo_alloc_flags not_supported = ANV_BO_ALLOC_32BIT_ADDRESS |
-                                           ANV_BO_ALLOC_EXTERNAL |
-                                           ANV_BO_ALLOC_CAPTURE |
-                                           ANV_BO_ALLOC_FIXED_ADDRESS |
-                                           ANV_BO_ALLOC_CAPTURE_REPLAY |
-                                           ANV_BO_ALLOC_DESCRIPTOR_POOL |
-                                           ANV_BO_ALLOC_SCANOUT |
-                                           ANV_BO_ALLOC_PROTECTED |
-                                           ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL |
-                                           ANV_BO_ALLOC_IMPORTED |
-                                           ANV_BO_ALLOC_SLAB_PARENT;
-
-   if (device->info->kmd_type == INTEL_KMD_TYPE_I915) {
-      not_supported |= (ANV_BO_ALLOC_IMPLICIT_SYNC |
-                        ANV_BO_ALLOC_IMPLICIT_WRITE);
-   }
-
-   if (alloc_flags == ANV_BO_ALLOC_BATCH_BUFFER_FLAGS ||
-       alloc_flags == ANV_BO_ALLOC_BATCH_BUFFER_INTERNAL_FLAGS)
-      return ANV_BO_SLAB_HEAP_CACHED_COHERENT_CAPTURE;
-
-   if (alloc_flags == ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL_FLAGS)
-      return ANV_BO_SLAB_HEAP_DYNAMIC_VISIBLE_POOL;
-
-   if (alloc_flags == ANV_BO_ALLOC_DESCRIPTOR_POOL_FLAGS)
-      return ANV_BO_SLAB_HEAP_DESCRIPTOR_POOL;
-
-   if (alloc_flags & not_supported)
-      return ANV_BO_SLAB_NOT_SUPPORTED;
-
-   if (alloc_flags & ANV_BO_ALLOC_COMPRESSED)
-      return ANV_BO_SLAB_HEAP_COMPRESSED;
-
-   if (anv_physical_device_has_vram(device->physical)) {
-      if (alloc_flags & ANV_BO_ALLOC_NO_LOCAL_MEM)
-         return ANV_BO_SLAB_HEAP_SMEM_CACHED_COHERENT;
-      if (alloc_flags & (ANV_BO_ALLOC_MAPPED | ANV_BO_ALLOC_LOCAL_MEM_CPU_VISIBLE))
-         return ANV_BO_SLAB_HEAP_LMEM_SMEM;
-      return ANV_BO_SLAB_HEAP_LMEM_ONLY;
-   }
-
-   if ((alloc_flags & ANV_BO_ALLOC_HOST_CACHED_COHERENT) == ANV_BO_ALLOC_HOST_CACHED_COHERENT)
-      return ANV_BO_SLAB_HEAP_SMEM_CACHED_COHERENT;
-   if (alloc_flags & ANV_BO_ALLOC_HOST_CACHED)
-      return ANV_BO_SLAB_HEAP_SMEM_CACHED_INCOHERENT;
-   return ANV_BO_SLAB_HEAP_SMEM_COHERENT;
-}
 
 /* Return the power of two size of a slab entry matching the input size. */
 static unsigned
@@ -118,8 +53,8 @@ anv_slab_bo_alloc(struct anv_device *device, const char *name, uint64_t requeste
    if (anv_slab_bo_is_disabled(device))
       return NULL;
 
-   const enum anv_bo_slab_heap slab_heap = anv_bo_alloc_flags_to_slab_heap(device, alloc_flags);
-   if (slab_heap == ANV_BO_SLAB_NOT_SUPPORTED)
+   const enum anv_bo_heap slab_heap = anv_bo_alloc_flags_to_bo_heap(device, alloc_flags);
+   if (slab_heap == ANV_BO_HEAP_NOT_SUPPORTED)
       return NULL;
 
    /* Don't always use slab if AUX_TT_ALIGNED is required and AUX alignment is
@@ -195,10 +130,10 @@ static unsigned heap_max_get(struct anv_device *device)
    unsigned ret;
 
    if (anv_physical_device_has_vram(device->physical))
-      ret = ANV_BO_SLAB_HEAP_LMEM_ONLY;
+      ret = ANV_BO_HEAP_LMEM_ONLY;
    else
-      ret = device->info->verx10 >= 200 ? ANV_BO_SLAB_HEAP_COMPRESSED :
-                                          ANV_BO_SLAB_HEAP_SMEM_COHERENT;
+      ret = device->info->verx10 >= 200 ? ANV_BO_HEAP_COMPRESSED :
+                                          ANV_BO_HEAP_SMEM_COHERENT;
 
    return (ret + 1);
 }
@@ -223,44 +158,9 @@ anv_slab_alloc(void *priv,
    if (!slab)
       return NULL;
 
-   const enum anv_bo_slab_heap bo_slab_heap = heap;
-   enum anv_bo_alloc_flags alloc_flags = ANV_BO_ALLOC_SLAB_PARENT;
-
-   switch (bo_slab_heap) {
-   case ANV_BO_SLAB_HEAP_SMEM_CACHED_COHERENT:
-      alloc_flags |= ANV_BO_ALLOC_HOST_CACHED_COHERENT |
-                     ANV_BO_ALLOC_NO_LOCAL_MEM;
-      break;
-   case ANV_BO_SLAB_HEAP_SMEM_CACHED_INCOHERENT:
-      alloc_flags |= ANV_BO_ALLOC_HOST_CACHED |
-                     ANV_BO_ALLOC_NO_LOCAL_MEM;
-      break;
-   case ANV_BO_SLAB_HEAP_SMEM_COHERENT:
-      alloc_flags |= ANV_BO_ALLOC_HOST_COHERENT |
-                     ANV_BO_ALLOC_NO_LOCAL_MEM;
-      break;
-   case ANV_BO_SLAB_HEAP_COMPRESSED:
-      alloc_flags |= ANV_BO_ALLOC_COMPRESSED;
-      break;
-   case ANV_BO_SLAB_HEAP_LMEM_SMEM:
-      alloc_flags |= ANV_BO_ALLOC_LOCAL_MEM_CPU_VISIBLE |
-                     ANV_BO_ALLOC_HOST_COHERENT;
-      break;
-   case ANV_BO_SLAB_HEAP_LMEM_ONLY:
-      break;
-   case ANV_BO_SLAB_HEAP_CACHED_COHERENT_CAPTURE:
-      alloc_flags |= ANV_BO_ALLOC_BATCH_BUFFER_FLAGS;
-      break;
-   case ANV_BO_SLAB_HEAP_DYNAMIC_VISIBLE_POOL:
-      alloc_flags |= ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL_FLAGS;
-      break;
-   case ANV_BO_SLAB_HEAP_DESCRIPTOR_POOL:
-      alloc_flags |= ANV_BO_ALLOC_DESCRIPTOR_POOL_FLAGS;
-      break;
-   default:
-      UNREACHABLE("Missing");
-      return NULL;
-   }
+   const enum anv_bo_alloc_flags alloc_flags =
+      ANV_BO_ALLOC_SLAB_PARENT |
+      anv_bo_heap_to_alloc_flags(heap);
 
    struct pb_slabs *slabs = get_slabs(device, entry_size);
 
