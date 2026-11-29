@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 libmsl_compiler_files = files(
+    'kk_fp_mode.c',
     'nir_to_msl.c',
     'msl_type_inference.c',
     'msl_iomap.c',
