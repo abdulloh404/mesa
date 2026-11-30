@@ -405,26 +405,38 @@ static bool ppir_lower_fold_dest_mod(ppir_block *block, ppir_node *node, ppir_ou
    ppir_node *pred = ppir_node_first_pred(node);
    assert(pred);
 
-   if (pred->type != ppir_node_type_alu)
+   if (!ppir_node_has_single_succ(pred))
       return false;
 
    ppir_dest *pred_dest = ppir_node_get_dest(pred);
-   if (!ppir_node_has_single_succ(pred) || pred_dest->type != ppir_target_ssa)
-      return false;
-
-   /* may happen for sum3 */
-   if (pred_dest->ssa.num_components != dest->ssa.num_components)
-      return false;
-
    if (pred_dest->modifier != ppir_outmod_none)
       return false;
 
+   if (pred->type == ppir_node_type_alu || pred->type == ppir_node_type_load)
+   {
+      if (pred_dest->type != ppir_target_ssa)
+         return false;
+
+      /* may happen for sum3 */
+      if (pred_dest->ssa.num_components != dest->ssa.num_components)
+         return false;
+
+      pred->is_out |= node->is_out;
+      pred_dest->ssa.out_type = pred_dest->ssa.out_type;
+   }
+   else if (pred->type == ppir_node_type_load_texture)
+   {
+      if (node->is_out) {
+         // steal the mod, but keep a mov
+         pred_dest->modifier = mod;
+         node->op = ppir_op_mov;
+         return true;
+      }
+   }
+   else {
+      return false;
+   }
    pred_dest->modifier = mod;
-
-   if (node->is_out)
-      pred->is_out = true;
-   pred_dest->ssa.out_type = pred_dest->ssa.out_type;
-
    ppir_node_replace_all_succ(pred, node);
 
    /* for all nodes after the mod node */

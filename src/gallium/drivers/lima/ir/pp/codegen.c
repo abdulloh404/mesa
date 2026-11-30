@@ -66,6 +66,10 @@ static void ppir_codegen_encode_varying(ppir_node *node, void *code)
    ppir_codegen_field_varying *f = code;
    ppir_load_node *load = ppir_node_to_load(node);
    ppir_dest *dest = &load->dest;
+   f->dest_modifier = ppir_codegen_get_outmod(dest->modifier);
+   // it seems that we can't have a modifier while outputting to the texture unit
+   assert(dest->type != ppir_target_pipeline || dest->modifier == ppir_outmod_none);
+
    int index = ppir_target_get_dest_reg_index(dest);
    int num_components = load->num_components;
 
@@ -162,6 +166,8 @@ static void ppir_codegen_encode_texld(ppir_node *node, void *code)
 {
    ppir_codegen_field_sampler *f = code;
    ppir_load_texture_node *ldtex = ppir_node_to_load_texture(node);
+   ppir_dest *dest = &ldtex->dest;
+   f->dest_modifier = ppir_codegen_get_outmod(dest->modifier);
 
    f->index = ldtex->sampler;
 
