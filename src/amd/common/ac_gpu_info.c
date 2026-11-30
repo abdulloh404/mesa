@@ -1158,6 +1158,9 @@ void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info
     */
    info->has_trap_handler_support = info->gfx_level == GFX8;
 
+   /* Older kernels reject mappings with flags they don't know. */
+   info->has_vm_page_dump = info->drm_minor >= 67;
+
    /* The mere presence of CLEAR_STATE in the IB causes random GPU hangs on GFX6. CLEAR_STATE
     * causes GPU hangs with the radeon kernel driver, so only enable GFX7 CLEAR_STATE on amdgpu.
     * GFX11+ supports CLEAR_STATE, but we have decided not to use it.
@@ -2175,6 +2178,7 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    fprintf(f, "    has_kernelq_reg_shadowing = %u\n", info->has_kernelq_reg_shadowing);
    fprintf(f, "    has_tmz_support = %u\n", info->has_tmz_support);
    fprintf(f, "    has_trap_handler_support = %u\n", info->has_trap_handler_support);
+   fprintf(f, "    has_vm_page_dump = %u\n", info->has_vm_page_dump);
    for (unsigned i = 0; i < AMD_NUM_IP_TYPES; i++) {
       if (info->max_submitted_ibs[i]) {
          fprintf(f, "    IP %-7s max_submitted_ibs = %u\n", ac_get_ip_type_string(info, i),

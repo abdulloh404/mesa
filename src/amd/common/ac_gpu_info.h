@@ -421,6 +421,8 @@ struct radeon_info {
    bool has_kernelq_reg_shadowing;
    bool has_tmz_support;
    bool has_trap_handler_support;
+   /* AMDGPU_VM_PAGE_DUMP is accepted when mapping a BO */
+   bool has_vm_page_dump;
    bool kernel_has_modifiers;
    uint32_t userq_ip_mask; /* AMD_IP_* bits */
    uint8_t address_prt_wa_control_bit;
