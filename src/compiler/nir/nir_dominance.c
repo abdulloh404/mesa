@@ -121,16 +121,19 @@ calc_dom_frontier(nir_block *block)
  */
 
 static void
-calc_dom_children(nir_function_impl *impl)
+calc_dom_children(nir_function_impl *impl, nir_block **blocks,
+                  unsigned num_blocks)
 {
    void *mem_ctx = ralloc_parent(impl);
 
-   nir_foreach_block_unstructured(block, impl) {
+   for (unsigned i = 0; i < num_blocks; i++) {
+      nir_block *block = blocks[i];
       if (block->imm_dom)
          block->imm_dom->num_dom_children++;
    }
 
-   nir_foreach_block_unstructured(block, impl) {
+   for (unsigned i = 0; i < num_blocks; i++) {
+      nir_block *block = blocks[i];
       if (!block->num_dom_children) {
          block->dom_children = NULL;
          continue;
@@ -145,7 +148,8 @@ calc_dom_children(nir_function_impl *impl)
       block->num_dom_children = 0;
    }
 
-   nir_foreach_block_unstructured(block, impl) {
+   for (unsigned i = 0; i < num_blocks; i++) {
+      nir_block *block = blocks[i];
       if (block->imm_dom) {
          block->imm_dom->dom_children[block->imm_dom->num_dom_children++] = block;
       }
@@ -174,27 +178,36 @@ nir_calc_dominance_impl(nir_function_impl *impl)
 
    nir_metadata_require(impl, nir_metadata_block_index);
 
+   /* Walking the CF tree is relatively expensive, and we need to make several
+    * passes over the blocks, so collect them into an array in index order.
+    */
+   const unsigned num_blocks = impl->num_blocks;
+   nir_block **blocks = malloc(num_blocks * sizeof(*blocks));
+   unsigned n = 0;
    nir_foreach_block_unstructured(block, impl) {
+      assert(block->index == n);
+      blocks[n++] = block;
       init_block(block, impl);
    }
+   assert(n == num_blocks);
 
+   /* blocks[0] is the start block, which dominates itself. */
    bool progress = true;
    while (progress) {
       progress = false;
-      nir_foreach_block_unstructured(block, impl) {
-         if (block != nir_start_block(impl))
-            progress |= calc_dominance(block);
-      }
+      for (unsigned i = 1; i < num_blocks; i++)
+         progress |= calc_dominance(blocks[i]);
    }
 
-   nir_foreach_block_unstructured(block, impl) {
-      calc_dom_frontier(block);
-   }
+   for (unsigned i = 0; i < num_blocks; i++)
+      calc_dom_frontier(blocks[i]);
 
    nir_block *start_block = nir_start_block(impl);
    start_block->imm_dom = NULL;
 
-   calc_dom_children(impl);
+   calc_dom_children(impl, blocks, num_blocks);
+
+   free(blocks);
 
    uint32_t dfs_index = 1;
    calc_dfs_indices(start_block, &dfs_index);
