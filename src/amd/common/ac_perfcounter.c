@@ -974,17 +974,28 @@ ac_pc_emit_select(enum amd_gfx_level gfx_level, enum amd_ip_type hw_ip,
                   struct ac_pc_block *block, unsigned count, unsigned *selectors)
 {
    struct ac_pc_block_base *regs = block->b->b;
+   unsigned num_select = MIN2(count, regs->num_counters);
    unsigned idx;
 
-   assert(count <= regs->num_counters);
-
-   /* Fake counters. */
-   if (!regs->select0)
-      return;
+   assert(count <= regs->num_counters + regs->num_cfg_counters);
 
    ac_cmdbuf_begin(cs);
 
-   for (idx = 0; idx < count; ++idx) {
+   for (idx = num_select; idx < count; ++idx) {
+      unsigned selector = G_REG_SEL(selectors[idx]);
+
+      assert(selector <= G_03680C_PERF_SEL(~0u));
+      ac_cmdbuf_set_ucfg_perfctr_reg(gfx_level, hw_ip, regs->cfg_regs[idx - regs->num_counters],
+                                     S_03680C_PERF_SEL(selector) | S_03680C_ENABLE(1));
+   }
+
+   /* Fake counters. */
+   if (!regs->select0) {
+      ac_cmdbuf_end();
+      return;
+   }
+
+   for (idx = 0; idx < num_select; ++idx) {
       ac_cmdbuf_set_ucfg_perfctr_reg(gfx_level, hw_ip, regs->select0[idx],
                                      G_REG_SEL(selectors[idx]) | regs->select_or);
    }

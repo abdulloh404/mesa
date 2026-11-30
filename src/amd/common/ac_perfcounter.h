@@ -126,7 +126,12 @@ struct ac_pc_block_base {
     */
    unsigned *counters_hi;
 
-   /* Config style */
+   /* Config style counters. These follow the num_counters select style
+    * counters in index order. Each is selected and enabled through its
+    * cfg_regs entry, and they are all read through cfg_counter_lo after
+    * choosing one in cfg_cntl.
+    */
+   unsigned num_cfg_counters;
    unsigned cfg_cntl;
    unsigned *cfg_regs;
    unsigned cfg_counter_lo;

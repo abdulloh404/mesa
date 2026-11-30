@@ -769,6 +769,7 @@ static struct ac_pc_block_base gfx11_GCEA = {
    .select1 = gfx11_GCEA_select1,
    .counter0_lo = R_034980_GCEA_PERFCOUNTER2_LO,
 
+   .num_cfg_counters = 2,
    .cfg_cntl = R_036814_GCEA_PERFCOUNTER_RSLT_CNTL,
    .cfg_regs = gfx11_GCEA_cfg,
    .cfg_counter_lo = R_034988_GCEA_PERFCOUNTER_LO,
@@ -872,6 +873,7 @@ static struct ac_pc_block_base gfx11_MCVML2 = {
    .counters = gfx11_MCVML2_counters,
    .counters_hi = gfx11_MCVML2_counters_hi,
 
+   .num_cfg_counters = 8,
    .cfg_cntl = R_0374E0_GCMC_VM_L2_PERFCOUNTER_RSLT_CNTL,
    .cfg_regs = gfx11_MCVML2_cfg,
    .cfg_counter_lo = R_035390_GCMC_VM_L2_PERFCOUNTER_LO,
@@ -920,6 +922,7 @@ static struct ac_pc_block_base gfx11_GUS = {
    .select1 = gfx11_GUS_select1,
    .counter0_lo = R_035900_GUS_PERFCOUNTER2_LO,
 
+   .num_cfg_counters = 2,
    .cfg_cntl = R_037814_GUS_PERFCOUNTER_RSLT_CNTL,
    .cfg_regs = gfx11_GUS_cfg,
    .cfg_counter_lo = R_035908_GUS_PERFCOUNTER_LO,

@@ -805,6 +805,7 @@ static struct ac_pc_block_base gfx12_MCVML2 = {
    .counters = gfx12_MCVML2_counters,
    .counters_hi = gfx12_MCVML2_counters_hi,
 
+   .num_cfg_counters = 8,
    .cfg_cntl = R_0374E0_GCMC_VM_L2_PERFCOUNTER_RSLT_CNTL,
    .cfg_regs = gfx12_MCVML2_cfg,
    .cfg_counter_lo = R_035390_GCMC_VM_L2_PERFCOUNTER_LO,
