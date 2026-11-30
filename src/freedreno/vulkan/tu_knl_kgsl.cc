@@ -14,7 +14,7 @@
 #define __user
 #include "ion/ion.h"
 #include "ion/ion_4.19.h"
-#include "msm_kgsl.h"
+#include "kgsl/msm_kgsl.h"
 
 #include "util/libsync.h"
 #include "util/os_file.h"
