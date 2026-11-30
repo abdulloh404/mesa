@@ -200,6 +200,7 @@ print_varying(void *code, unsigned offset, FILE *fp)
    ppir_codegen_field_varying *varying = code;
 
    fprintf(fp, "load");
+   print_outmod(varying->dest_modifier, fp);
 
    bool perspective = varying->imm.source_type < 2 && varying->imm.perspective;
    if (perspective)
@@ -281,6 +282,7 @@ print_sampler(void *code, unsigned offset, FILE *fp)
    ppir_codegen_field_sampler *sampler = code;
 
    fprintf(fp, "texld");
+   print_outmod(sampler->dest_modifier, fp);
    if (sampler->lod_bias_en)
       fprintf(fp, ".b");
 

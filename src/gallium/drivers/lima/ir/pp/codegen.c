@@ -185,7 +185,8 @@ static void ppir_codegen_encode_texld(ppir_node *node, void *code)
    }
 
    f->offset_en = 0;
-   f->unknown_2 = 0x39001;
+   f->reset_texture_summation = true;
+   f->dest_swizzle = 0xe4; // output swizzle (identity)
 }
 
 static void ppir_codegen_encode_uniform(ppir_node *node, void *code)
