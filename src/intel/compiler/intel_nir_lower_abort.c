@@ -74,11 +74,14 @@ emit_completed_record(nir_builder *b, nir_deref_instr *buffer,
    /* Publish only a contiguous prefix of complete records.  Try once: an
     * out-of-order writer leaves a permanent gap, dropping optional messages
     * rather than waiting for another invocation to make progress.
+    *
+    * Flush L1 and L3 to system memory before publishing so the host never
+    * observes an updated completed_offset ahead of its record payload.
     */
    nir_deref_instr *completed = abort_uint_deref(b, buffer,
       nir_imm_int64(b, offsetof(struct intel_shader_abort_header, completed_offset)));
-   nir_barrier(b, .memory_scope = SCOPE_DEVICE,
-               .memory_semantics = NIR_MEMORY_RELEASE,
+   nir_barrier(b, .memory_scope = SCOPE_CROSS_DEVICE,
+               .memory_semantics = NIR_MEMORY_ACQ_REL,
                .memory_modes = nir_var_mem_global);
    return nir_deref_atomic_swap(b, 32, &completed->def, offset,
                                 nir_iadd_imm(b, offset, slot_size),
@@ -124,6 +127,13 @@ lower_completed_prefix(nir_builder *b, nir_deref_instr *buffer,
       emit_abort_exit(b);
    }
    nir_pop_if(b, NULL);
+
+   /* Flush the updated completed_offset atomic from L3 to system memory before
+    * the queue faults or times out without executing a command-stream flush.
+    */
+   nir_barrier(b, .memory_scope = SCOPE_CROSS_DEVICE,
+               .memory_semantics = NIR_MEMORY_ACQ_REL,
+               .memory_modes = nir_var_mem_global);
 
    /* The first reservation always extends the initially empty prefix.  Only
     * its writer may stop the queue, and only after publishing its record.
