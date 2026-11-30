@@ -45,6 +45,22 @@ static int get_scl_reg_index(ppir_src *src, int component)
    return ret;
 }
 
+static ppir_codegen_outmod ppir_codegen_get_outmod(ppir_outmod outmod)
+{
+   switch (outmod) {
+      case ppir_outmod_none:
+         return ppir_codegen_outmod_none;
+      case ppir_outmod_sat:
+         return ppir_codegen_outmod_sat;
+      case ppir_outmod_clamp_pos:
+         return ppir_codegen_outmod_clamp_pos;
+      case ppir_outmod_trunc:
+         return ppir_codegen_outmod_trunc;
+      default:
+         UNREACHABLE("invalid ppir_outmod");
+   }
+}
+
 static void ppir_codegen_encode_varying(ppir_node *node, void *code)
 {
    ppir_codegen_field_varying *f = code;
@@ -195,22 +211,6 @@ static void ppir_codegen_encode_uniform(ppir_node *node, void *code)
    if (load->num_src) {
       f->offset_en = 1;
       f->offset_reg = ppir_target_get_src_reg_index(&load->src);
-   }
-}
-
-static ppir_codegen_outmod ppir_codegen_get_outmod(ppir_outmod outmod)
-{
-   switch (outmod) {
-      case ppir_outmod_none:
-         return ppir_codegen_outmod_none;
-      case ppir_outmod_clamp_fraction:
-         return ppir_codegen_outmod_clamp_fraction;
-      case ppir_outmod_clamp_positive:
-         return ppir_codegen_outmod_clamp_positive;
-      case ppir_outmod_round:
-         return ppir_codegen_outmod_round;
-      default:
-         UNREACHABLE("invalid ppir_outmod");
    }
 }
 

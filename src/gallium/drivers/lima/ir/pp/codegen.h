@@ -72,6 +72,13 @@ typedef enum {
    ppir_codegen_vec4_reg_discard    = 15,
 } ppir_codegen_vec4_reg;
 
+typedef enum {
+   ppir_codegen_outmod_none      = 0,
+   ppir_codegen_outmod_sat       = 1,
+   ppir_codegen_outmod_clamp_pos = 2,
+   ppir_codegen_outmod_trunc     = 3,
+} ppir_codegen_outmod;
+
 typedef union __attribute__((__packed__)) {
    struct __attribute__((__packed__)) {
       unsigned              perspective   :  2;
@@ -151,13 +158,6 @@ typedef enum {
    ppir_codegen_vec4_mul_op_max = 0x11, /* Maximum */
    ppir_codegen_vec4_mul_op_mov = 0x1F, /* Passthrough, result = arg1 */
 } ppir_codegen_vec4_mul_op;
-
-typedef enum {
-   ppir_codegen_outmod_none           = 0,
-   ppir_codegen_outmod_clamp_fraction = 1,
-   ppir_codegen_outmod_clamp_positive = 2,
-   ppir_codegen_outmod_round          = 3,
-} ppir_codegen_outmod;
 
 typedef struct __attribute__((__packed__)) {
    ppir_codegen_vec4_reg    arg0_source   : 4;

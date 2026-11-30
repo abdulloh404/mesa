@@ -459,17 +459,17 @@ static bool ppir_lower_with_dest_mod(ppir_block *block, ppir_node *node, ppir_ou
 
 static bool ppir_lower_trunc(ppir_block *block, ppir_node *node)
 {
-   return ppir_lower_with_dest_mod(block, node, ppir_outmod_round);
+   return ppir_lower_with_dest_mod(block, node, ppir_outmod_trunc);
 }
 
 static bool ppir_lower_clamp_pos(ppir_block *block, ppir_node *node)
 {
-   return ppir_lower_with_dest_mod(block, node, ppir_outmod_clamp_positive);
+   return ppir_lower_with_dest_mod(block, node, ppir_outmod_clamp_pos);
 }
 
 static bool ppir_lower_sat(ppir_block *block, ppir_node *node)
 {
-   return ppir_lower_with_dest_mod(block, node, ppir_outmod_clamp_fraction);
+   return ppir_lower_with_dest_mod(block, node, ppir_outmod_sat);
 }
 
 static bool ppir_lower_branch_merge_condition(ppir_block *block, ppir_node *node)

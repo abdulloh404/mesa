@@ -148,14 +148,14 @@ print_outmod(ppir_codegen_outmod modifier, FILE *fp)
 {
    switch (modifier)
    {
-      case ppir_codegen_outmod_clamp_fraction:
+      case ppir_codegen_outmod_sat:
          fprintf(fp, ".sat");
          break;
-      case ppir_codegen_outmod_clamp_positive:
+      case ppir_codegen_outmod_clamp_pos:
          fprintf(fp, ".pos");
          break;
-      case ppir_codegen_outmod_round:
-         fprintf(fp, ".int");
+      case ppir_codegen_outmod_trunc:
+         fprintf(fp, ".trunc");
          break;
       default:
          break;
