@@ -1002,9 +1002,10 @@ radv_update_preamble_cs(struct radv_queue_state *queue, struct radv_device *devi
        add_sample_positions) {
       const uint32_t size = 304;
 
-      result = radv_bo_create(device, NULL, size, 4096, RADEON_DOMAIN_VRAM,
-                              RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY,
-                              RADV_BO_PRIORITY_DESCRIPTOR, 0, true, &descriptor_bo);
+      result = radv_bo_create(
+         device, NULL, size, 4096, RADEON_DOMAIN_VRAM,
+         RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY | RADEON_FLAG_DUMP,
+         RADV_BO_PRIORITY_DESCRIPTOR, 0, true, &descriptor_bo);
       if (result != VK_SUCCESS)
          goto fail;
    }
