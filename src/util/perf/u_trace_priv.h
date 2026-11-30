@@ -88,7 +88,8 @@ struct u_tracepoint {
                     uint16_t tp_idx,
                     const void *flush_data,
                     const void *payload,
-                    const void *indirect);
+                    const void *indirect,
+                    const void *counters);
 #endif
 };
 

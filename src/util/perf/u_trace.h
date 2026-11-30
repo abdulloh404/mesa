@@ -197,6 +197,20 @@ typedef void *(*u_trace_copy_data)(struct u_trace *ut,
 typedef void (*u_trace_delete_flush_data)(struct u_trace_context *utctx,
                                           void *flush_data);
 
+typedef void * (*u_trace_allocate_counters_memory)(struct u_trace *ut,
+                                                   void *alloc_data,
+                                                   uint32_t size_bytes,
+                                                   uint32_t *buffer_offset);
+typedef void (*u_trace_record_counters)(struct u_trace *ut,
+                                        void *cs,
+                                        u_trace_allocate_counters_memory alloc,
+                                        void *alloc_data,
+                                        uint16_t flags);
+
+typedef const void *(*u_trace_read_counters)(struct u_trace_context *utctx,
+                                             void *buffer,
+                                             uint64_t offset_B);
+
 enum u_trace_type {
    U_TRACE_TYPE_PRINT = 1u << 0,
    U_TRACE_TYPE_JSON = 1u << 1,
@@ -251,6 +265,8 @@ struct u_trace_context {
    u_trace_record_ts record_timestamp;
    u_trace_read_ts read_timestamp;
    u_trace_delete_flush_data delete_flush_data;
+   u_trace_record_counters record_counters;
+   u_trace_read_counters read_counters;
 
    uint64_t timestamp_size_bytes;
    uint64_t max_indirect_size_bytes;
@@ -334,7 +350,7 @@ struct u_trace {
 
    struct u_trace_buffer_view last_timestamp;
 
-   struct util_dynarray buffers[2];
+   struct util_dynarray buffers[3];
 };
 
 void u_trace_context_init(struct u_trace_context *utctx,

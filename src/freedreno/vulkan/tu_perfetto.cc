@@ -828,7 +828,7 @@ tu_bin_layout_data_json_serialize(enum u_trace_backend_type backend_type,
    void tu_perfetto_start_##event_name(                                             \
       struct tu_device *dev, uint64_t ts_ns, uint16_t tp_idx,                       \
       const void *flush_data, const struct trace_start_##event_name *payload,       \
-      const void *indirect_data)                                                    \
+      const void *indirect_data, const void *counters_data)                         \
    {                                                                                \
       stage_start(                                                                  \
          dev, ts_ns, stage_id, payload, sizeof(*payload), indirect_data,            \
@@ -838,7 +838,7 @@ tu_bin_layout_data_json_serialize(enum u_trace_backend_type backend_type,
    void tu_perfetto_end_##event_name(                                               \
       struct tu_device *dev, uint64_t ts_ns, uint16_t tp_idx,                       \
       const void *flush_data, const struct trace_end_##event_name *payload,         \
-      const void *indirect_data)                                                    \
+      const void *indirect_data, const void *counters_data)                         \
    {                                                                                \
       stage_end(                                                                    \
          dev, ts_ns, stage_id, NULL, flush_data, payload, indirect_data,            \
@@ -847,7 +847,8 @@ tu_bin_layout_data_json_serialize(enum u_trace_backend_type backend_type,
 
 #define CREATE_STICKY_WARNING_EVENT_CALLBACK(event_name, stage_id)                                                     \
    void tu_perfetto_##event_name(struct tu_device *dev, uint64_t ts_ns, uint16_t tp_idx, const void *flush_data,       \
-                                 const struct trace_##event_name *payload, const void *indirect_data)                  \
+                                 const struct trace_##event_name *payload, const void *indirect_data,                  \
+                                 const void *counters_data)                                                            \
    {                                                                                                                   \
       stage_start(dev, ts_ns, stage_id, payload, sizeof(*payload), indirect_data,                                      \
                   (trace_payload_as_extra_func) & trace_payload_as_extra_##event_name);                                \
@@ -897,7 +898,8 @@ tu_perfetto_start_cmd_buffer_annotation(
    uint16_t tp_idx,
    const void *flush_data,
    const struct trace_start_cmd_buffer_annotation *payload,
-   const void *indirect_data)
+   const void *indirect_data,
+   const void *counters_data)
 {
    /* No extra func necessary, the only arg is in the end payload.*/
    stage_start(dev, ts_ns, CMD_BUFFER_ANNOTATION_STAGE_ID, payload,
@@ -911,7 +913,8 @@ tu_perfetto_end_cmd_buffer_annotation(
    uint16_t tp_idx,
    const void *flush_data,
    const struct trace_end_cmd_buffer_annotation *payload,
-   const void *indirect_data)
+   const void *indirect_data,
+   const void *counters_data)
 {
    /* Pass the payload string as the app_event, which will appear right on the
     * event block, rather than as metadata inside.
@@ -927,7 +930,8 @@ tu_perfetto_start_cmd_buffer_annotation_rp(
    uint16_t tp_idx,
    const void *flush_data,
    const struct trace_start_cmd_buffer_annotation_rp *payload,
-   const void *indirect_data)
+   const void *indirect_data,
+   const void *counters_data)
 {
    /* No extra func necessary, the only arg is in the end payload.*/
    stage_start(dev, ts_ns, CMD_BUFFER_ANNOTATION_RENDER_PASS_STAGE_ID,
@@ -941,7 +945,8 @@ tu_perfetto_end_cmd_buffer_annotation_rp(
    uint16_t tp_idx,
    const void *flush_data,
    const struct trace_end_cmd_buffer_annotation_rp *payload,
-   const void *indirect_data)
+   const void *indirect_data,
+   const void *counters_data)
 {
    /* Pass the payload string as the app_event, which will appear right on the
     * event block, rather than as metadata inside.
