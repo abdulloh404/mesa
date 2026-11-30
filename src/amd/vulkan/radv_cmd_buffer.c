@@ -1559,7 +1559,7 @@ radv_cmd_buffer_resize_linear_suballoc_buf(struct radv_cmd_buffer *cmd_buffer,
 
    case RADV_SUBALLOCATOR_CPU_UPLOAD:
       bo_domain = must_use_vram ? RADEON_DOMAIN_VRAM : device->ws->cs_domain(device->ws);
-      bo_flags |= RADEON_FLAG_CPU_ACCESS | (bo_domain == RADEON_DOMAIN_GTT ? 0 : RADEON_FLAG_GTT_WC);
+      bo_flags |= RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_DUMP | (bo_domain == RADEON_DOMAIN_GTT ? 0 : RADEON_FLAG_GTT_WC);
       bo_priority = RADV_BO_PRIORITY_UPLOAD_BUFFER;
       new_size = MAX2(new_size, 16 * 1024);
       break;
