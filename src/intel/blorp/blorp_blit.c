@@ -142,6 +142,7 @@ struct blorp_builder {
    nir_variable *v_rect_grid;
    nir_variable *v_coord_transform;
    nir_variable *v_src_z;
+   nir_variable *v_dst_z;
    nir_variable *v_src_offset;
    nir_variable *v_dst_offset;
    nir_variable *v_src_inv_size;
@@ -183,6 +184,7 @@ blorp_builder_init(struct blorp_builder *bb,
    LOAD_INPUT(rect_grid, glsl_vec4_type())
    LOAD_INPUT(coord_transform, glsl_vec4_type())
    LOAD_INPUT(src_z, glsl_float_type())
+   LOAD_INPUT(dst_z, glsl_uint_type())
    LOAD_INPUT(src_offset, glsl_vector_type(GLSL_TYPE_UINT, 2))
    LOAD_INPUT(dst_offset, glsl_vector_type(GLSL_TYPE_UINT, 2))
    LOAD_INPUT(src_inv_size, glsl_vector_type(GLSL_TYPE_FLOAT, 2))
@@ -221,6 +223,8 @@ blorp_blit_get_frag_coords(nir_builder *b, struct blorp_builder *bb)
       coord = nir_vector_insert_imm(b, coord, nir_load_sample_id(b), 3);
    }
 
+   coord = nir_vector_insert_imm(b, coord, nir_load_var(b, bb->v_dst_z), 2);
+
    return coord;
 }
 
@@ -244,6 +248,8 @@ blorp_blit_get_cs_dst_coords(nir_builder *b, struct blorp_builder *bb)
    assert(bb->blorp->isl_dev->info->ver >= 30 || !bb->key->persample_msaa_dispatch);
    if (bb->key->dst.samples > 1)
       coord = nir_swizzle(b, coord, (unsigned[4]){0,1,3,2}, 4);
+
+   coord = nir_vector_insert_imm(b, coord, nir_load_var(b, bb->v_dst_z), 2);
 
    return coord;
 }
@@ -1247,8 +1253,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
 {
    const struct intel_device_info *devinfo = blorp->isl_dev->info;
 
-   /* Compute MSAA is only available on Gfx30+ */
-   if (key->base.shader_pipeline == BLORP_SHADER_PIPELINE_COMPUTE)
+   /* MSAA image stores are only available on Gfx30+ */
+   if (key->dst_usage == ISL_SURF_USAGE_STORAGE_BIT)
       assert(key->dst.samples == 1 || devinfo->ver >= 30);
 
    nir_def *src_pos, *dst_pos, *rt_pos, *color;
@@ -1518,7 +1524,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       color = nir_vec4(&b, color_component, u, u, u);
    }
 
-   if (compute) {
+   if (key->dst_usage == ISL_SURF_USAGE_STORAGE_BIT) {
       if (key->base.efficient_64bit) {
          nir_bindless_image_store(&b, bb.surface_states,
                                   rt_pos, nir_channel(&b, rt_pos, 3),
@@ -1996,7 +2002,19 @@ try_blorp_blit(struct blorp_batch *batch,
 {
    const struct intel_device_info *devinfo = batch->blorp->isl_dev->info;
 
-   if (params->dst.surf.usage & ISL_SURF_USAGE_DEPTH_BIT) {
+   if (params->dst.view.usage & ISL_SURF_USAGE_STORAGE_BIT) {
+      key->dst_usage = ISL_SURF_USAGE_STORAGE_BIT;
+
+      /* For some 3D storage images, we seem to have an undocumented dataport
+       * issue, where the RENDER_SURFACE_STATE::MinimumArrayElement is ignored
+       * (on Yf/Ys on some platforms). Set the layer from the shader instead.
+       */
+      if (params->dst.surf.dim == ISL_SURF_DIM_3D) {
+         params->wm_inputs.blit.dst_z = params->dst.view.base_array_layer;
+         params->dst.view.base_array_layer = 0;
+         params->dst.view.array_len = params->dst.surf.logical_level0_px.d;
+      }
+   } else if (params->dst.surf.usage & ISL_SURF_USAGE_DEPTH_BIT) {
       if (devinfo->ver >= 7) {
          /* We can render as depth on Gfx5 but there's no real advantage since
           * it doesn't support MSAA or HiZ.  On Gfx4, we can't always render
@@ -2012,7 +2030,7 @@ try_blorp_blit(struct blorp_batch *batch,
    } else if ((params->dst.surf.usage & ISL_SURF_USAGE_STENCIL_BIT) ||
               params->dst.aux_usage == ISL_AUX_USAGE_STC_CCS) {
       assert(params->dst.surf.format == ISL_FORMAT_R8_UINT);
-      if (devinfo->ver >= 9 && !(batch->flags & BLORP_BATCH_USE_COMPUTE)) {
+      if (devinfo->ver >= 9) {
          key->dst_usage = ISL_SURF_USAGE_STENCIL_BIT;
       } else {
          key->dst_usage = ISL_SURF_USAGE_RENDER_TARGET_BIT;

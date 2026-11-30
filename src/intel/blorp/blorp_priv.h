@@ -203,6 +203,12 @@ struct blorp_wm_inputs_blit
     * for which the setting has no effect. Use the z-coordinate instead.
     */
    float src_z;
+
+   /* Minimum layer setting works for all the storage image types but 3d Yf/Ys
+    * for which the setting has no effect (on some platforms). Use the
+    * z-coordinate instead.
+    */
+   uint32_t dst_z;
 };
 
 /* Parameters used in blorp_clear.c. */
