@@ -4571,7 +4571,11 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
         }
 
         case nir_intrinsic_load_invocation_id:
-                ntq_store_def(c, &instr->def, 0, vir_IID(c));
+                if (c->s->info.stage == MESA_SHADER_TESS_CTRL &&
+                    c->devinfo->ver < 71)
+                        ntq_store_def(c, &instr->def, 0, vir_EIDX(c));
+                else
+                        ntq_store_def(c, &instr->def, 0, vir_IID(c));
                 break;
 
         case nir_intrinsic_load_tess_coord:
