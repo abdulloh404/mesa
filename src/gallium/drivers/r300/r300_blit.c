@@ -189,9 +189,9 @@ static uint32_t r300_depth_clear_value(enum pipe_format format,
     }
 }
 
-static uint32_t r300_hiz_clear_value(double depth)
+static uint32_t r300_hiz_clear_value(enum pipe_format format, double depth)
 {
-    uint32_t r = (uint32_t)(CLAMP(depth, 0, 1) * 255.5);
+    uint32_t r = util_pack_z(format, depth) >> (format == PIPE_FORMAT_Z16_UNORM ? 8 : 24);
     assert(r <= 255);
     return r | (r << 8) | (r << 16) | (r << 24);
 }
@@ -329,7 +329,7 @@ static void r300_clear(struct pipe_context* pipe,
                 }
 
                 if (hiz_clear) {
-                    r300->hiz_clear_value = r300_hiz_clear_value(depth);
+                    r300->hiz_clear_value = r300_hiz_clear_value(fb->zsbuf.format, depth);
                     r300_mark_atom_dirty(r300, &r300->hiz_clear);
                     r300_mark_atom_dirty(r300, &r300->gpu_flush);
                 }
