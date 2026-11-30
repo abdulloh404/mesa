@@ -1,7 +1,7 @@
 drm-shim
 ========
 
-Panfrost implements ``drm-shim``, stubbing out the Panfrost kernel interface.
+Panfrost implements ``drm-shim``, stubbing out the Panfrost/Panthor kernel interface.
 Use cases for this functionality include:
 
 - Future hardware bring up
@@ -20,20 +20,27 @@ building section for a full invocation. The drm-shim binary will be built to
 To use, set the ``LD_PRELOAD`` environment variable to the drm-shim binary.
 
 By default, drm-shim mocks a Mali-G52 system. To select a specific Mali GPU,
-set the ``PAN_GPU_ID`` environment variable to the desired GPU ID:
+set the ``PAN_GPU_ID`` environment variable to the desired GPU ID / Variant combination,
+for example ``PAN_GPU_ID=d830:4``. Missing Variant is implicitly 0 and can be omitted:
 
-=========  ============= =======
-Product    Architecture  GPU ID
-=========  ============= =======
-Mali-T720  Midgard (v4)  720
-Mali-T860  Midgard (v5)  860
-Mali-G72   Bifrost (v6)  6221
-Mali-G52   Bifrost (v7)  7212
-Mali-G57   Valhall (v9)  9093
-Mali-G610  Valhall (v10) a867
-=========  ============= =======
+=========  =============  =======  =======
+Product    Architecture   GPU ID   Variant
+=========  =============  =======  =======
+Mali-T720  Midgard (v4)   720
+Mali-T860  Midgard (v5)   860
+Mali-G72   Bifrost (v6)   6221
+Mali-G52   Bifrost (v7)   7212
+Mali-G57   Valhall (v9)   9093
+Mali-G610  Valhall (v10)  a867
+Mali-G310  Valhall (v10)  ac04     0-4
+Mali-G715  Valhall (v11)  b802     4
+Mali-G720  5th Gen (v12)  c800     4
+Mali-G725  5th Gen (v13)  d830     4
+Mali-G1    5th Gen (v14)  e803     4
+Mali-G2    5th Gen (v15)  f080603  4
+=========  =============  =======  =======
 
-Additional GPU IDs are enumerated in the ``pan_model_list`` list in
+Additional GPU IDs can be derived from the ``pan_model_list`` list in
 ``src/panfrost/model/pan_model.c``.
 
 As an example: assuming Mesa is installed to a local path ``~/lib`` and Mesa's
