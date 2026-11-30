@@ -1519,29 +1519,9 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    }
 
    if (compute) {
-      nir_def *store_pos = nir_load_global_invocation_id(&b, 32);
-
-      /* Load sample index for MSAA image store */
-      nir_def *sample_idx = nir_imm_int(&b, 0);
-
-      if (key->dst.samples > 1) {
-         nir_def *num_layers_data =
-            nir_load_inline_data_intel(
-               &b, 1, 32, nir_imm_int(&b, 0),
-               .base = BLORP_INLINE_PARAM_THREAD_GROUP_ID_Z_DIMENSION,
-               .range = 4);
-
-         nir_def *z_pos = nir_umod(&b, nir_channel(&b, store_pos, 2),
-                                   num_layers_data);
-         sample_idx = nir_idiv(&b, nir_channel(&b, store_pos, 2),
-                               num_layers_data);
-
-         store_pos = nir_vector_insert_imm(&b, store_pos, z_pos, 2);
-      }
       if (key->base.efficient_64bit) {
          nir_bindless_image_store(&b, bb.surface_states,
-                                  nir_pad_vector_imm_int(&b, store_pos, 0, 4),
-                                  sample_idx,
+                                  rt_pos, nir_channel(&b, rt_pos, 3),
                                   nir_pad_vector_imm_int(&b, color, 0, 4),
                                   nir_imm_int(&b, 0),
                                   .image_dim = key->dst.samples > 1 ?
@@ -1551,8 +1531,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
                                   .access = ACCESS_NON_READABLE);
       } else {
          nir_image_store(&b, nir_imm_int(&b, 0),
-                         nir_pad_vector_imm_int(&b, store_pos, 0, 4),
-                         sample_idx,
+                         rt_pos, nir_channel(&b, rt_pos, 3),
                          nir_pad_vector_imm_int(&b, color, 0, 4),
                          nir_imm_int(&b, 0),
                          .image_dim = key->dst.samples > 1 ?

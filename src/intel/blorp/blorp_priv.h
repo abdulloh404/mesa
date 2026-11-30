@@ -39,11 +39,10 @@ extern "C" {
 
 #define BLORP_INLINE_PARAM_PUSH_ADDRESS_LDW            (0)
 #define BLORP_INLINE_PARAM_PUSH_ADDRESS_UDW            (4)
-#define BLORP_INLINE_PARAM_THREAD_GROUP_ID_Z_DIMENSION (8)
-#define BLORP_INLINE_PARAM_SURFACES_LDW                (12)
-#define BLORP_INLINE_PARAM_SURFACES_UDW                (16)
-#define BLORP_INLINE_PARAM_SAMPLER_LDW                 (20)
-#define BLORP_INLINE_PARAM_SAMPLER_UDW                 (24)
+#define BLORP_INLINE_PARAM_SURFACES_LDW                (8)
+#define BLORP_INLINE_PARAM_SURFACES_UDW                (12)
+#define BLORP_INLINE_PARAM_SAMPLER_LDW                 (16)
+#define BLORP_INLINE_PARAM_SAMPLER_UDW                 (20)
 
 void blorp_init(struct blorp_context *blorp, void *driver_ctx,
                 struct isl_device *isl_dev, const struct blorp_config *config);
