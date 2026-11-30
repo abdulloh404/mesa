@@ -1181,6 +1181,9 @@ fd_resource_get_param(struct pipe_screen *pscreen,
    case PIPE_RESOURCE_PARAM_NPLANES:
       *value = util_resource_num(prsc);
       return true;
+   case PIPE_RESOURCE_PARAM_LAYER_STRIDE:
+      *value = fdl_layer_stride(&rsc->layout, level);
+      return true;
    default:
       return false;
    }
