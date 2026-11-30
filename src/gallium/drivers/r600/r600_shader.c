@@ -295,6 +295,8 @@ struct r600_shader_ctx {
 	unsigned				enabled_stream_buffers_mask;
 };
 
+#define R600_LIMIT_VTX_SRC_STRIDE 2048
+
 void *r600_create_vertex_fetch_shader(struct pipe_context *ctx,
 				      unsigned count,
 				      const struct pipe_vertex_element *elements)
@@ -315,6 +317,7 @@ void *r600_create_vertex_fetch_shader(struct pipe_context *ctx,
 		uint16_t swizzle3;
 		uint16_t num_format;
 	} post_fix[VERT_ATTRIB_MAX];
+	unsigned limit_vtx_src_stride_sel = 0;
 
 	assert(count < 32);
 
@@ -362,8 +365,25 @@ void *r600_create_vertex_fetch_shader(struct pipe_context *ctx,
 				if (unlikely(r = r600_bytecode_add_alu(&bc, &alu)))
 					goto fail;
 			}
+		} else if (unlikely(elements[i].src_stride >= R600_LIMIT_VTX_SRC_STRIDE &&
+				   !limit_vtx_src_stride_sel)) {
+			struct r600_bytecode_alu alu;
+			assert(!(elements[i].src_stride & 1));
+			memset(&alu, 0, sizeof(alu));
+			alu.op = ALU_OP2_LSHL_INT;
+			alu.src[1].sel = V_SQ_ALU_SRC_1_INT;
+			alu.dst.sel = i + 1;
+			alu.dst.write = 1;
+			alu.last = 1;
+			if (unlikely(r = r600_bytecode_add_alu(&bc, &alu)))
+				goto fail;
+			limit_vtx_src_stride_sel = i + 1;
+			assert(elements[i].src_stride == R600_LIMIT_VTX_SRC_STRIDE);
 		}
-		shader->strides[elements[i].vertex_buffer_index] = elements[i].src_stride;
+		shader->strides[elements[i].vertex_buffer_index] =
+			unlikely(elements[i].src_stride >= R600_LIMIT_VTX_SRC_STRIDE) ?
+			elements[i].src_stride / 2 :
+			elements[i].src_stride;
 		buffer_mask |= BITFIELD_BIT(elements[i].vertex_buffer_index);
 	}
 
@@ -381,7 +401,9 @@ void *r600_create_vertex_fetch_shader(struct pipe_context *ctx,
 		memset(&vtx, 0, sizeof(vtx));
 		vtx.buffer_id = elements[i].vertex_buffer_index + fetch_resource_start;
 		vtx.fetch_type = elements[i].instance_divisor ? SQ_VTX_FETCH_INSTANCE_DATA : SQ_VTX_FETCH_VERTEX_DATA;
-		vtx.src_gpr = elements[i].instance_divisor > 1 ? i + 1 : 0;
+		vtx.src_gpr = elements[i].instance_divisor > 1 ?
+			i + 1 :	(unlikely(elements[i].src_stride >= R600_LIMIT_VTX_SRC_STRIDE) ?
+				 limit_vtx_src_stride_sel : 0);
 		vtx.src_sel_x = elements[i].instance_divisor ? 3 : 0;
 		vtx.mega_fetch_count = 0x1F;
 		vtx.dst_gpr = i + 1;
