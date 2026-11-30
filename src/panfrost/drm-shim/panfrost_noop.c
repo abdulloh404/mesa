@@ -47,6 +47,26 @@ pan_get_gpu_variant(void)
    return 0;
 }
 
+static unsigned
+pan_arch(uint64_t gpu_id)
+{
+   if (gpu_id > 0xFFFF) {
+      return gpu_id >> 24;
+   }
+   return gpu_id >> 12;
+}
+
+static uint64_t
+pan_full_gpu_id(uint64_t gpu_id)
+{
+   if (pan_arch(gpu_id) >= 15) {
+      /* Add the compat value */
+      return (gpu_id << 32) | (0xF000ull << 16);
+   } else {
+      return gpu_id << 16;
+   }
+}
+
 static int
 pan_ioctl_noop(int fd, unsigned long request, void *arg)
 {
@@ -169,7 +189,13 @@ panthor_ioctl_dev_query(int fd, unsigned long request, void *arg)
       struct drm_panthor_gpu_info *gpu_info =
          (struct drm_panthor_gpu_info *)(uintptr_t)dev_query->pointer;
 
-      gpu_info->gpu_id = pan_get_gpu_id() << 16;
+      uint64_t gpu_id = pan_get_gpu_id();
+      unsigned arch = pan_arch(gpu_id);
+      if (arch >= 15) {
+         gpu_info->gpu_id_wide = pan_full_gpu_id(gpu_id);
+      } else {
+         gpu_info->gpu_id = pan_full_gpu_id(gpu_id);
+      }
       gpu_info->gpu_rev = 0;
 
       /* for some reason the variant is in the bottom 8 bits of
@@ -178,14 +204,20 @@ panthor_ioctl_dev_query(int fd, unsigned long request, void *arg)
 
       /* Dumped from a G610 */
       gpu_info->csf_id = 0x40a0412;
-      gpu_info->l2_features = 0x7120306;
+      if (arch >= 15) {
+         gpu_info->l2_features_wide = 0x307120306;
+         gpu_info->mem_features = 0x1;
+         gpu_info->thread_num_active_granularity = 256;
+      } else {
+         gpu_info->l2_features = 0x7120306;
+         gpu_info->mem_features = 0x301;
+         gpu_info->thread_max_workgroup_size = 1024;
+         gpu_info->thread_max_barrier_size = 1024;
+      }
       gpu_info->tiler_features = 0x809;
-      gpu_info->mem_features = 0x301;
       gpu_info->mmu_features = 0x2830;
       gpu_info->thread_features = 0x4010000;
       gpu_info->max_threads = 2048;
-      gpu_info->thread_max_workgroup_size = 1024;
-      gpu_info->thread_max_barrier_size = 1024;
       gpu_info->coherency_features = 0;
       gpu_info->texture_features[0] = 0xc1ffff9e;
       gpu_info->as_present = 0xff;
@@ -198,7 +230,7 @@ panthor_ioctl_dev_query(int fd, unsigned long request, void *arg)
       struct drm_panthor_csif_info *csif_info =
          (struct drm_panthor_csif_info *)(uintptr_t)dev_query->pointer;
 
-      unsigned arch = pan_get_gpu_id() >> 12;
+      unsigned arch = pan_arch(pan_get_gpu_id());
 
       csif_info->csg_slot_count = 8;
       csif_info->cs_slot_count = 8;
@@ -307,7 +339,7 @@ void
 drm_shim_driver_init(void)
 {
    uint64_t gpu_id = pan_get_gpu_id();
-   bool is_csf_based = (gpu_id >> 12) > 9;
+   bool is_csf_based = pan_arch(gpu_id) > 9;
 
    /* panfrost uses the DRM version to expose features, instead of getparam. */
    shim_device.version_major = 1;
