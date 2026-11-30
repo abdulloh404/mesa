@@ -6008,6 +6008,12 @@ struct anv_image {
       /** Location of the fast clear state.  */
       struct anv_image_memory_range fast_clear_memory_range;
 
+      /** Format used for compression
+       *
+       * Usually same as the primary surface, unless the image is aliased.
+       */
+      enum isl_format aux_format;
+
       struct {
          /** Whether the image has CCS data mapped through AUX-TT. */
          bool mapped;

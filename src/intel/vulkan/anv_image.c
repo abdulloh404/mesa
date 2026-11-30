@@ -1116,6 +1116,8 @@ add_primary_surface(struct anv_device *device,
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
    }
 
+   /* Setup a sensible default AUX format */
+   image->planes[plane].aux_format = plane_format.isl_format;
    image->planes[plane].aux_usage = ISL_AUX_USAGE_NONE;
 
    return add_surface(device, image, anv_surf,
@@ -3375,6 +3377,9 @@ anv_bind_image_memory(struct anv_device *device,
                          anv_address_add(
                             list_image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].address,
                             list_image->planes[p2].primary_surface.memory_range.offset))) {
+
+                     /* Sync AUX format & AUX-TT format bits */
+                     image->planes[p1].aux_format = list_image->planes[p2].aux_format;
                      image->planes[p1].aux_tt.format_bits =
                         list_image->planes[p2].aux_tt.format_bits;
                      aux_format_updated = true;
