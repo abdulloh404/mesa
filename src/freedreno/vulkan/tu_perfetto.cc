@@ -1392,6 +1392,63 @@ tu_perfetto_end_cmd_buffer_annotation_rp(
              payload->str, flush_data, payload, NULL);
 }
 
+void
+tu_perfetto_collect_counters(
+   struct tu_device *dev,
+   uint64_t ts_ns,
+   uint16_t tp_idx,
+   const void *flush_data,
+   const struct trace_collect_counters *payload,
+   const void *indirect_data,
+   const void *counters_data)
+{
+   struct tu_perfetto_state *state = &dev->perfetto;
+   auto *trace_flush_data =
+      static_cast<const struct tu_u_trace_submission_data *>(flush_data);
+   auto *collected_counters = (const TuCounterDataSource::CollectedCounters *)counters_data;
+
+   if (!counters_data)
+      return;
+
+   if (state->has_pending_clocks_sync) {
+      mtx_lock(&state->pending_clocks_sync_mtx);
+      struct tu_perfetto_clocks clocks = state->pending_clocks_sync;
+      state->has_pending_clocks_sync = false;
+      mtx_unlock(&state->pending_clocks_sync_mtx);
+
+      tu_perfetto_emit_clock_sync(&clocks);
+   }
+
+   uint64_t timestamp = ts_ns + trace_flush_data->gpu_ts_offset;
+   state->gpu_max_timestamp = MAX2(state->gpu_max_timestamp, timestamp);
+
+   TuCounterDataSource::Trace([=](TuCounterDataSource::TraceContext tctx) {
+      auto ds = tctx.GetDataSourceLocked();
+      if (!ds)
+         return;
+
+      simple_mtx_lock(&state->gpu_counter_state.mtx);
+
+      if (state->gpu_counter_state.configuration_id != ds->state.configuration_id ||
+          state->gpu_counter_state.configuration_id != collected_counters->configuration_id) {
+         simple_mtx_unlock(&state->gpu_counter_state.mtx);
+         return;
+      }
+
+      assert(collected_counters->num_counters ==
+         util_dynarray_num_elements(&state->gpu_counter_state.perfcntrs, struct tu_perfetto_perfcntr_state));
+
+      if (payload->flags & TU_TRACE_COUNTERS_INIT_SAMPLES) {
+         memcpy(state->gpu_counter_state.samples, collected_counters->data,
+                sizeof(uint64_t) * collected_counters->num_counters);
+      }
+
+      TuCounterDataSource::TraceCounterValues(tctx, *ds, &state->gpu_counter_state, timestamp, *collected_counters);
+
+      simple_mtx_unlock(&state->gpu_counter_state.mtx);
+   });
+}
+
 
 static void
 log_mem(struct tu_device *dev, struct tu_buffer *buffer, struct tu_image *image,

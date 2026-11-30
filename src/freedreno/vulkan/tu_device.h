@@ -712,6 +712,14 @@ tu_u_trace_submission_data_finish(
    struct tu_device *device,
    struct tu_u_trace_submission_data *submission_data);
 
+enum tu_tracepoint_flags {
+   TU_TRACEPOINT_ENABLE_COUNTER_COLLECTION = BITFIELD_BIT(0),
+};
+
+enum tu_trace_counters_flags {
+   TU_TRACE_COUNTERS_INIT_SAMPLES = BITFIELD_BIT(0),
+};
+
 const char *
 tu_debug_bos_add(struct tu_device *dev, uint64_t size, const char *name);
 void
