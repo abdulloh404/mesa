@@ -33,6 +33,10 @@ struct radv_amdgpu_winsys_options {
    bool debug_vm;
    bool dump_ibs;
    bool dump_bo_history;
+   /* Include the BOs created with RADEON_FLAG_DUMP in the devcoredump */
+   bool dump_bos;
+   /* Include every BO in the devcoredump */
+   bool dump_all_bos;
 
    /* Memory placement */
    bool gtt_spill;

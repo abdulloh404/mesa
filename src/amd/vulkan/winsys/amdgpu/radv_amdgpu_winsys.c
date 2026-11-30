@@ -255,6 +255,8 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    ws->debug_all_bos = options->debug_all_bos;
    ws->debug_log_bos = options->debug_log_bos;
    ws->dump_ibs = options->dump_ibs;
+   ws->dump_bos = options->dump_bos && ws->info.has_vm_page_dump;
+   ws->dump_all_bos = options->dump_all_bos;
 
    if (options->dump_bo_history) {
       ws->bo_history_logfile = fopen("/tmp/radv_bo_history.log", "w+");

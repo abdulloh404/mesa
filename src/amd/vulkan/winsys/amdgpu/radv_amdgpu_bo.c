@@ -45,7 +45,7 @@ radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t
       if (!(bo_flags & RADEON_FLAG_READ_ONLY))
          flags |= AMDGPU_VM_PAGE_WRITEABLE;
 
-      if ((bo_flags & RADEON_FLAG_DUMP) && ws->info.has_vm_page_dump)
+      if ((bo_flags & RADEON_FLAG_DUMP) && ws->dump_bos)
          flags |= AMDGPU_VM_PAGE_DUMP;
    }
 
@@ -213,10 +213,14 @@ radv_amdgpu_virtual_bo_map(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_win
 
    /* Flag the binding itself when the memory is flagged: the memory's own mapping is only dumped up to the kernel's
     * per-mapping limit, which a binding from a large allocation can be past. The "LOW" mapping below aliases the same
-    * memory, so don't spend another of the kernel's limited mappings on it.
+    * memory, so don't spend another of the kernel's limited mappings on it. Imported memory doesn't have
+    * RADEON_FLAG_DUMP in its flags, so check dump_all_bos as well.
     */
+   const uint32_t dump_flag = ws->dump_all_bos ? RADEON_FLAG_DUMP : 0;
+
    r = radv_amdgpu_bo_va_op(ws, bo->bo_handle, bo_offset, size, parent->base.va + offset,
-                            bo->flags & (RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_DUMP), 0, AMDGPU_VA_OP_REPLACE);
+                            (bo->flags & (RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_DUMP)) | dump_flag, 0,
+                            AMDGPU_VA_OP_REPLACE);
    if (r)
       return r;
 
@@ -541,6 +545,9 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
    if (flags & RADEON_FLAG_VIRTUAL)
       return radv_amdgpu_winsys_virtual_bo_create(_ws, size, alignment, flags, replay_address, out_bo);
 
+   if (ws->dump_all_bos)
+      flags |= RADEON_FLAG_DUMP;
+
    /* Just be robust for callers that might use NULL-ness for determining if things should be freed.
     */
    *out_bo = NULL;
@@ -849,7 +856,8 @@ radv_amdgpu_winsys_bo_from_ptr(struct radeon_winsys *_ws, void *pointer, uint64_
    ASSERTED int r = ac_drm_bo_export(ws->dev, buf_handle, amdgpu_bo_handle_type_kms, &kms_handle);
    assert(!r);
 
-   if (radv_amdgpu_bo_va_op(ws, kms_handle, 0, size, va, 0, 0, AMDGPU_VA_OP_MAP)) {
+   if (radv_amdgpu_bo_va_op(ws, kms_handle, 0, size, va, ws->dump_all_bos ? RADEON_FLAG_DUMP : 0, 0,
+                            AMDGPU_VA_OP_MAP)) {
       result = VK_ERROR_UNKNOWN;
       goto error_va_map;
    }
@@ -936,7 +944,8 @@ radv_amdgpu_winsys_bo_from_fd(struct radeon_winsys *_ws, int fd, unsigned priori
       goto error_query;
    }
 
-   r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, result.alloc_size, va, 0, 0, AMDGPU_VA_OP_MAP);
+   r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, result.alloc_size, va, ws->dump_all_bos ? RADEON_FLAG_DUMP : 0, 0,
+                            AMDGPU_VA_OP_MAP);
    if (r) {
       vk_result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto error_va_map;

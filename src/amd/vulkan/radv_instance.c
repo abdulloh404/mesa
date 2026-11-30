@@ -104,6 +104,8 @@ static const struct debug_control_bitset radv_debug_options[] = {
    OPT1("fullsync", RADV_DEBUG_FULL_SYNC),
    OPT1("notmz", RADV_DEBUG_NO_TMZ),
    OPT1("noheap", RADV_DEBUG_NO_HEAP),
+   OPT1("nodumpbos", RADV_DEBUG_NO_DUMP_BOS),
+   OPT1("dumpallbos", RADV_DEBUG_DUMP_ALL_BOS),
    {
       NULL,
    }

@@ -1517,6 +1517,15 @@ RADV driver environment variables
       dump the BO history to /tmp/radv_bo_history.log after each BO operations
    ``checkir``
       validate the LLVM IR before LLVM compiles the shader
+   ``dumpallbos``
+      include every buffer in the kernel devcoredump taken when a job hangs,
+      instead of only the shaders, descriptors, command buffers and command
+      buffer uploads that are included by default. The kernel dumps at most
+      64 buffer mappings, lowest GPU address first, and only the first 4 MiB
+      of each and 32 MiB in total, so with many buffers some can be missing,
+      and the end of a large buffer (including a shader arena, which can be
+      8 MiB) is cut off. Command buffers and their uploads are reused after
+      a reset, so the dump can contain data recorded before the reset.
    ``dumpibs``
      dump IBs (command streams)
    ``dump_trap_handler``
@@ -1547,6 +1556,11 @@ RADV driver environment variables
       disable Delta Color Compression (DCC) on images
    ``nodisplaydcc``
       disable Delta Color Compression (DCC) on displayable images
+   ``nodumpbos``
+      don't add any buffers to the kernel devcoredump taken when a job hangs,
+      even with ``dumpallbos``. The kernel still includes the command buffers
+      that were submitted, which contain the data of small
+      ``vkCmdUpdateBuffer`` calls.
    ``noeso``
       disable VK_EXT_shader_object
    ``nofastclears``
