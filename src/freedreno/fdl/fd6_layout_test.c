@@ -677,10 +677,10 @@ static const struct testcase
                      {
                         {.offset = 0, .pitch = 256, .size0 = 8192},
                         {.offset = 262144, .pitch = 256, .size0 = 4096},
-                        {.offset = 327680, .pitch = 256, .size0 = 4096},
-                        {.offset = 360448, .pitch = 256, .size0 = 4096},
-                        {.offset = 376832, .pitch = 256, .size0 = 4096},
-                        {.offset = 385024, .pitch = 256},
+                        {.offset = 327680, .pitch = 128, .size0 = 4096},
+                        {.offset = 360448, .pitch = 128, .size0 = 4096},
+                        {.offset = 376832, .pitch = 128, .size0 = 4096},
+                        {.offset = 385024, .pitch = 128, .size0 = 4096}
                      },
                },
          },
@@ -702,10 +702,10 @@ static const struct testcase
                         {.offset = 2097152, .pitch = 256, .size0 = 16384},
                         {.offset = 2359296, .pitch = 256, .size0 = 8192},
                         {.offset = 2424832, .pitch = 256, .size0 = 8192},
-                        {.offset = 2457600, .pitch = 256, .size0 = 8192},
-                        {.offset = 2473984, .pitch = 256},
-                        {.offset = 2482176, .pitch = 256},
-                        {.offset = 2490368, .pitch = 256},
+                        {.offset = 2457600, .pitch = 128, .size0 = 8192},
+                        {.offset = 2473984, .pitch = 128, .size0 = 8192},
+                        {.offset = 2482176, .pitch = 128, .size0 = 8192},
+                        {.offset = 2490368, .pitch = 128, .size0 = 8192}
                      },
                },
          },
@@ -723,14 +723,14 @@ static const struct testcase
                   .depth0 = 32,
                   .slices =
                      {
-                        {.offset = 0, .pitch = 256, .size0 = 32768},
-                        {.offset = 1048576, .pitch = 256, .size0 = 16384},
-                        {.offset = 1310720, .pitch = 256, .size0 = 16384},
-                        {.offset = 1441792, .pitch = 256, .size0 = 16384},
-                        {.offset = 1507328, .pitch = 256, .size0 = 16384},
-                        {.offset = 1540096, .pitch = 256},
-                        {.offset = 1556480, .pitch = 256},
-                        {.offset = 1572864, .pitch = 256},
+                        {.offset = 0, .pitch = 64, .size0 = 8192},
+                        {.offset = 262144, .pitch = 64, .size0 = 4096},
+                        {.offset = 327680, .pitch = 64, .size0 = 4096},
+                        {.offset = 360448, .pitch = 64, .size0 = 4096},
+                        {.offset = 376832, .pitch = 64, .size0 = 4096},
+                        {.offset = 385024, .pitch = 64, .size0 = 4096},
+                        {.offset = 389120, .pitch = 64, .size0 = 4096},
+                        {.offset = 393216, .pitch = 64, .size0 = 4096}
                      },
                },
          },
@@ -753,12 +753,12 @@ static const struct testcase
                         {.offset = 18874368, .pitch = 1024, .size0 = 32768},
                         {.offset = 19136512, .pitch = 512, .size0 = 8192},
                         {.offset = 19169280, .pitch = 256, .size0 = 4096},
-                        {.offset = 19177472, .pitch = 256},
-                        {.offset = 19181568, .pitch = 256},
-                        {.offset = 19185664, .pitch = 256},
-                        {.offset = 19189760, .pitch = 256},
-                        {.offset = 19193856, .pitch = 256},
-                        {.offset = 19197952, .pitch = 256},
+                        {.offset = 19177472, .pitch = 256, .size0 = 4096},
+                        {.offset = 19181568, .pitch = 256, .size0 = 4096},
+                        {.offset = 19185664, .pitch = 128, .size0 = 4096},
+                        {.offset = 19189760, .pitch = 128, .size0 = 4096},
+                        {.offset = 19193856, .pitch = 128, .size0 = 4096},
+                        {.offset = 19197952, .pitch = 128, .size0 = 4096}
                      },
                },
          },
@@ -781,12 +781,12 @@ static const struct testcase
                      {
                         {.offset = 0, .pitch = 512, .size0 = 73728},
                         {.offset = 1179648, .pitch = 256, .size0 = 20480},
-                        {.offset = 1343488, .pitch = 256, .size0 = 20480},
-                        {.offset = 1425408, .pitch = 256, .size0 = 20480},
-                        {.offset = 1466368, .pitch = 256},
-                        {.offset = 1486848, .pitch = 256},
-                        {.offset = 1507328, .pitch = 256},
-                        {.offset = 1527808, .pitch = 256},
+                        {.offset = 1343488, .pitch = 256, .size0 = 8192},
+                        {.offset = 1376256, .pitch = 256, .size0 = 4096},
+                        {.offset = 1384448, .pitch = 128, .size0 = 4096},
+                        {.offset = 1388544, .pitch = 128, .size0 = 4096},
+                        {.offset = 1392640, .pitch = 128, .size0 = 4096},
+                        {.offset = 1396736, .pitch = 128, .size0 = 4096}
                      },
                },
          },
@@ -806,12 +806,12 @@ static const struct testcase
                      {
                         {.offset = 0, .pitch = 512, .size0 = 73728},
                         {.offset = 1179648, .pitch = 256, .size0 = 20480},
-                        {.offset = 1343488, .pitch = 256, .size0 = 20480},
-                        {.offset = 1425408, .pitch = 256, .size0 = 20480},
-                        {.offset = 1466368, .pitch = 256},
-                        {.offset = 1486848, .pitch = 256},
-                        {.offset = 1507328, .pitch = 256},
-                        {.offset = 1527808, .pitch = 256},
+                        {.offset = 1343488, .pitch = 256, .size0 = 12288},
+                        {.offset = 1392640, .pitch = 256, .size0 = 12288},
+                        {.offset = 1417216, .pitch = 128, .size0 = 12288},
+                        {.offset = 1429504, .pitch = 128, .size0 = 12288},
+                        {.offset = 1441792, .pitch = 128, .size0 = 12288},
+                        {.offset = 1454080, .pitch = 128, .size0 = 12288}
                      },
                },
          },
@@ -838,10 +838,58 @@ static const struct testcase
                         {.offset = 14548992, .pitch = 512, .size0 = 12288},
                         {.offset = 14745600, .pitch = 256, .size0 = 12288},
                         {.offset = 14843904, .pitch = 256, .size0 = 12288},
-                        {.offset = 14893056, .pitch = 256, .size0 = 12288},
-                        {.offset = 14917632, .pitch = 256},
-                        {.offset = 14929920, .pitch = 256},
-                        {.offset = 14942208, .pitch = 256},
+                        {.offset = 14893056, .pitch = 128, .size0 = 12288},
+                        {.offset = 14917632, .pitch = 128, .size0 = 12288},
+                        {.offset = 14929920, .pitch = 128, .size0 = 12288},
+                        {.offset = 14942208, .pitch = 128, .size0 = 12288}
+                     },
+               },
+         },
+
+         /* NPOT 3D mip case where the hardware rounds each derived slice
+          * size up to 4K.
+          */
+         {
+            .format = PIPE_FORMAT_R8G8B8A8_UNORM,
+            .is_3d = true,
+            .layout =
+               {
+                  .tile_mode = TILE6_3,
+                  .ubwc = false,
+                  .width0 = 65,
+                  .height0 = 65,
+                  .depth0 = 9,
+                  .slices =
+                     {
+                        {.offset = 0, .pitch = 512, .size0 = 40960},
+                        {.offset = 368640, .pitch = 256, .size0 = 12288},
+                        {.offset = 417792, .pitch = 256, .size0 = 4096},
+                        {.offset = 425984, .pitch = 128, .size0 = 4096},
+                        {.offset = 430080, .pitch = 128, .size0 = 4096},
+                        {.offset = 434176, .pitch = 128, .size0 = 4096},
+                        {.offset = 438272, .pitch = 128, .size0 = 4096}
+                     },
+               },
+         },
+         {
+            .format = PIPE_FORMAT_R8G8B8A8_UNORM,
+            .is_3d = true,
+            .layout =
+               {
+                  .tile_mode = TILE6_3,
+                  .ubwc = false,
+                  .width0 = 76,
+                  .height0 = 76,
+                  .depth0 = 9,
+                  .slices =
+                     {
+                        {.offset = 0, .pitch = 512, .size0 = 40960},
+                        {.offset = 368640, .pitch = 256, .size0 = 12288},
+                        {.offset = 417792, .pitch = 256, .size0 = 8192},
+                        {.offset = 434176, .pitch = 128, .size0 = 8192},
+                        {.offset = 442368, .pitch = 128, .size0 = 8192},
+                        {.offset = 450560, .pitch = 128, .size0 = 8192},
+                        {.offset = 458752, .pitch = 128, .size0 = 8192}
                      },
                },
          },
@@ -886,14 +934,14 @@ static const struct testcase
                   .depth0 = 8,
                   .slices =
                      {
-                        {.offset = 0, .pitch = 3072, .size0 = 49152},
-                        {.offset = 393216, .pitch = 2048, .size0 = 32768},
-                        {.offset = 524288, .pitch = 1024, .size0 = 32768},
-                        {.offset = 589824, .pitch = 1024},
-                        {.offset = 622592, .pitch = 1024},
-                        {.offset = 655360, .pitch = 1024},
-                        {.offset = 688128, .pitch = 1024},
-                        {.offset = 720896, .pitch = 1024},
+                        {.offset = 0, .pitch = 2304, .size0 = 36864},
+                        {.offset = 294912, .pitch = 1280, .size0 = 20480},
+                        {.offset = 376832, .pitch = 768, .size0 = 20480},
+                        {.offset = 417792, .pitch = 512, .size0 = 20480},
+                        {.offset = 438272, .pitch = 256, .size0 = 20480},
+                        {.offset = 458752, .pitch = 128, .size0 = 20480},
+                        {.offset = 479232, .pitch = 128, .size0 = 20480},
+                        {.offset = 499712, .pitch = 128, .size0 = 20480}
                      },
                },
          },
@@ -980,13 +1028,37 @@ static const struct testcase
                   .depth0 = 1,
                   .slices =
                      {
-                        {.offset = 0, .pitch = 2048, .size0 = 163840},
-                        {.offset = 163840, .pitch = 1024, .size0 = 49152},
-                        {.offset = 212992, .pitch = 1024, .size0 = 49152},
-                        {.offset = 262144, .pitch = 1024},
-                        {.offset = 311296, .pitch = 1024},
-                        {.offset = 360448, .pitch = 1024},
-                        {.offset = 409600, .pitch = 1024},
+                        {.offset = 0, .pitch = 1280, .size0 = 135168},
+                        {.offset = 135168, .pitch = 768, .size0 = 36864},
+                        {.offset = 172032, .pitch = 512, .size0 = 16384},
+                        {.offset = 188416, .pitch = 256, .size0 = 16384},
+                        {.offset = 204800, .pitch = 128, .size0 = 16384},
+                        {.offset = 221184, .pitch = 128, .size0 = 16384},
+                        {.offset = 237568, .pitch = 128, .size0 = 16384}
+                     },
+               },
+         },
+
+         {
+            .format = PIPE_FORMAT_Z32_FLOAT,
+            .is_3d = true,
+            .layout =
+               {
+                  .tile_mode = TILE6_3,
+                  .ubwc = false,
+                  .width0 = 128,
+                  .height0 = 128,
+                  .depth0 = 32,
+                  .slices =
+                     {
+                        {.offset = 0, .pitch = 512, .size0 = 65536},
+                        {.offset = 2097152, .pitch = 256, .size0 = 16384},
+                        {.offset = 2359296, .pitch = 256, .size0 = 8192},
+                        {.offset = 2424832, .pitch = 256, .size0 = 8192},
+                        {.offset = 2457600, .pitch = 256, .size0 = 8192},
+                        {.offset = 2473984, .pitch = 256, .size0 = 8192},
+                        {.offset = 2482176, .pitch = 256, .size0 = 8192},
+                        {.offset = 2490368, .pitch = 256, .size0 = 8192}
                      },
                },
          },

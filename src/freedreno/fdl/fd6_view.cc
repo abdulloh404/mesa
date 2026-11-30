@@ -368,7 +368,7 @@ fdl6_view_init(struct fdl6_view *view, const struct fdl_layout **layouts,
 
       if (args->type == FDL_VIEW_TYPE_3D) {
          view->descriptor[3] |=
-            A6XX_TEX_MEMOBJ_3_MIN_LAYERSZ(layout->slices[layout->mip_levels - 1].size0);
+            A6XX_TEX_MEMOBJ_3_MIN_LAYERSZ(fdl_min_layersz(layout));
       }
    } else if (CHIP >= A8XX) {
       uint32_t *descriptor = view->descriptor;
@@ -440,7 +440,8 @@ fdl6_view_init(struct fdl6_view *view, const struct fdl_layout **layouts,
                              util_logbase2_ceil(args->filter_num_phases) / 2) |
                           A8XX_TEX_MEMOBJ_7_DILATION(1);
       } else if (args->type == FDL_VIEW_TYPE_3D) {
-         descriptor[7] |= A8XX_TEX_MEMOBJ_7_MIN_ARRAY_SLIZE_OFFSET(layout->slices[layout->mip_levels - 1].size0);
+         descriptor[7] |=
+            A8XX_TEX_MEMOBJ_7_MIN_ARRAY_SLIZE_OFFSET(fdl_min_layersz(layout));
       }
 
       if (ubwc_enabled) {
