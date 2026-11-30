@@ -105,6 +105,15 @@ foreach e : perfcntr_files
     capture: true,
     depend_files: [xml_files, adreno_pm4_xml]
   )
+  _name = e[1] + '.kgsl.h'
+  freedreno_xml_header_files += custom_target(
+    _name,
+    input: [gen_header_py, e[0], e[1], freedreno_schema, freedreno_copyright],
+    output: _name,
+    command: [prog_python, '@INPUT0@', '--validate', '--rnn', rnn_src_path, '--xml', '@INPUT1@', 'perfcntrs', '--json', '@INPUT2@', '--kgsl'],
+    capture: true,
+    depend_files: [xml_files, adreno_pm4_xml]
+  )
 endforeach
 
 freedreno_xml_header_files += custom_target(
