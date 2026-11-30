@@ -44,6 +44,9 @@ radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t
 
       if (!(bo_flags & RADEON_FLAG_READ_ONLY))
          flags |= AMDGPU_VM_PAGE_WRITEABLE;
+
+      if ((bo_flags & RADEON_FLAG_DUMP) && ws->info.has_vm_page_dump)
+         flags |= AMDGPU_VM_PAGE_DUMP;
    }
 
    size = align64(size, getpagesize());
@@ -208,8 +211,12 @@ radv_amdgpu_virtual_bo_map(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_win
 {
    int r;
 
+   /* Flag the binding itself when the memory is flagged: the memory's own mapping is only dumped up to the kernel's
+    * per-mapping limit, which a binding from a large allocation can be past. The "LOW" mapping below aliases the same
+    * memory, so don't spend another of the kernel's limited mappings on it.
+    */
    r = radv_amdgpu_bo_va_op(ws, bo->bo_handle, bo_offset, size, parent->base.va + offset,
-                            bo->flags & RADEON_FLAG_GL2_BYPASS, 0, AMDGPU_VA_OP_REPLACE);
+                            bo->flags & (RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_DUMP), 0, AMDGPU_VA_OP_REPLACE);
    if (r)
       return r;
 
@@ -654,9 +661,11 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
    }
 
    if (flags & RADEON_FLAG_VM_PAD_1PAGE) {
-      /* Map the first page of the same BO as read-only after the BO itself. */
-      r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, 4096, va + align64(size, 4096), flags | RADEON_FLAG_READ_ONLY, 0,
-                               AMDGPU_VA_OP_MAP);
+      /* Map the first page of the same BO as read-only after the BO itself. The kernel dumps a limited number of
+       * mappings, so don't spend one on the padding.
+       */
+      r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, 4096, va + align64(size, 4096),
+                               (flags | RADEON_FLAG_READ_ONLY) & ~RADEON_FLAG_DUMP, 0, AMDGPU_VA_OP_MAP);
       if (r) {
          result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
          goto error_va_map;
