@@ -483,9 +483,9 @@ struct tu_device
    struct list_head copy_timestamp_cs_pool;
    mtx_t copy_timestamp_cs_pool_mutex;
 
-   #ifdef HAVE_PERFETTO
+#ifdef HAVE_PERFETTO
    struct tu_perfetto_state perfetto;
-   #endif
+#endif
 
    bool use_z24uint_s8uint;
    bool use_lrz;

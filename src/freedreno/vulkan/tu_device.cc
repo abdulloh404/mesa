@@ -2976,7 +2976,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    mtx_init(&device->copy_timestamp_cs_pool_mutex, mtx_plain);
    mtx_init(&device->softfloat_mutex, mtx_plain);
 #ifdef HAVE_PERFETTO
-   tu_perfetto_init_state(&device->perfetto);
+   tu_perfetto_init_state(device);
 #endif
    for (unsigned i = 0; i < ARRAY_SIZE(device->scratch_bos); i++)
       mtx_init(&device->scratch_bos[i].construct_mtx, mtx_plain);
@@ -3308,6 +3308,9 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
                      tu_trace_capture_data,
                      tu_trace_get_data,
                      tu_trace_delete_flush_data);
+#ifdef HAVE_PERFETTO
+   tu_perfetto_init_gpu_counter_state(device);
+#endif
 
    tu_breadcrumbs_init(device);
 
@@ -3386,7 +3389,7 @@ fail_queues:
    }
 
 #ifdef HAVE_PERFETTO
-   tu_perfetto_destroy_state(&device->perfetto);
+   tu_perfetto_destroy_state(device);
 #endif
    tu_device_destroy_mutexes(device);
    tu_drm_device_finish(device);
@@ -3451,6 +3454,10 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       tu_cs_finish(device->dbg_renderpass_stomp_cs);
       free(device->dbg_renderpass_stomp_cs);
    }
+
+#ifdef HAVE_PERFETTO
+   tu_perfetto_destroy_state(device);
+#endif
 
    delete device->autotune;
 
