@@ -116,10 +116,15 @@ fd_perfcntrs_countable(const struct fd_perfcntr_group *group, const char *name)
    return NULL;
 }
 
+enum fd_perfcntr_state_backend_type {
+   fd_perfcntr_state_backend_msm,
+   fd_perfcntr_state_backend_kgsl,
+};
+
 struct fd_perfcntr_state;
 
 struct fd_perfcntr_state *
-fd_perfcntr_state_alloc(const struct fd_dev_id *id, int fd);
+fd_perfcntr_state_alloc(const struct fd_dev_id *id, int fd, enum fd_perfcntr_state_backend_type);
 void fd_perfcntr_state_free(struct fd_perfcntr_state *perfcntrs);
 
 bool fd_perfcntr_has_reservation(struct fd_perfcntr_state *perfcntrs);

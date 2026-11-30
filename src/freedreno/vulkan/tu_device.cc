@@ -3238,8 +3238,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    }
 
    device->perfcntrs = fd_perfcntr_state_alloc(
-      &physical_device->dev_id,
-      is_kgsl(physical_device->instance) ? -1 : device->fd);
+      &physical_device->dev_id, device->fd,
+      is_kgsl(device->instance) ? fd_perfcntr_state_backend_kgsl : fd_perfcntr_state_backend_msm);
    if (!device->perfcntrs) {
       result = vk_startup_errorf(device->instance, VK_ERROR_OUT_OF_HOST_MEMORY, "failed to allocate perfcounter state");
       goto fail_autotune;

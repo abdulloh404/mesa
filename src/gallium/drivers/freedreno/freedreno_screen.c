@@ -1159,7 +1159,7 @@ fd_screen_create(int fd,
       if (screen->primtypes[i])
          screen->primtypes_mask |= (1 << i);
 
-   screen->perfcntrs = fd_perfcntr_state_alloc(screen->dev_id, fd);
+   screen->perfcntrs = fd_perfcntr_state_alloc(screen->dev_id, fd, fd_perfcntr_state_backend_msm);
 
    if (FD_DBG(PERFC) ||
        (screen->perfcntrs && fd_perfcntr_has_reservation(screen->perfcntrs))) {

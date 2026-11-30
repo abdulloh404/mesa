@@ -13,11 +13,21 @@ libfreedreno_perfcntrs_files = files(
   'freedreno_perfcntr.h',
 )
 
+libfreedreno_perfcntrs_flags = []
+if freedreno_kmds.contains('msm') or freedreno_kmds.contains('virtio')
+   libfreedreno_perfcntrs_files += files('freedreno_perfcntr_msm.c')
+   libfreedreno_perfcntrs_flags += '-DFD_PERFCNTR_MSM'
+endif
+if freedreno_kmds.contains('kgsl')
+   libfreedreno_perfcntrs_files += files('freedreno_perfcntr_kgsl.c')
+   libfreedreno_perfcntrs_flags += '-DFD_PERFCNTR_KGSL'
+endif
+
 libfreedreno_perfcntrs = static_library(
   'freedreno_perfcntrs',
   [libfreedreno_perfcntrs_files, freedreno_xml_header_files],
   include_directories : [inc_freedreno, inc_include, inc_src],
-  c_args : [no_override_init_args, soong_compat_c_args],
+  c_args : [no_override_init_args, soong_compat_c_args, libfreedreno_perfcntrs_flags],
   gnu_symbol_visibility : 'hidden',
   link_with : [libfreedreno_common],
   dependencies : [
