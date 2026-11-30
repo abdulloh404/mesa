@@ -60,6 +60,10 @@ struct v3d_nir_lower_io_state {
                 uint32_t output_vertex_data_size;
         } gs;
 
+        struct {
+                nir_variable *out_vars[V3D_MAX_ANY_STAGE_INPUTS];
+        } tcs;
+
         BITSET_WORD varyings_stored[BITSET_WORDS(V3D_MAX_ANY_STAGE_INPUTS)];
 
         nir_def *pos[4];
@@ -317,6 +321,11 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
          * schedule each VPM write individually.  We can skip any output
          * components not read by the FS.
          */
+        bool tcs_v42 = c->s->info.stage == MESA_SHADER_TESS_CTRL &&
+                       c->devinfo->ver < 71 &&
+                       intr->intrinsic == nir_intrinsic_store_per_vertex_output;
+        nir_src *arr_off = tcs_v42 ? &intr->src[2] : offset_src;
+
         for (int i = 0; i < intr->num_components; i++) {
                 int vpm_offset =
                         v3d_varying_slot_vpm_offset(c, location, start_comp + i);
@@ -327,15 +336,30 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
                 if (vpm_offset == -1)
                         continue;
 
-                if (nir_src_is_const(*offset_src))
-                    vpm_offset += nir_src_as_uint(*offset_src) * 4;
+                if (nir_src_is_const(*arr_off))
+                        vpm_offset += nir_src_as_uint(*arr_off) * 4;
 
-                /* If this fires it means the shader has too many outputs */
                 assert(BITSET_BITWORD(vpm_offset) < ARRAY_SIZE(state->varyings_stored));
                 BITSET_SET(state->varyings_stored, vpm_offset);
 
-                v3d_nir_store_output(b, state->varyings_vpm_offset + vpm_offset,
-                                     offset_reg, nir_channel(b, src, i));
+                int row = state->varyings_vpm_offset + vpm_offset;
+                if (tcs_v42) {
+                        assert(row < V3D_MAX_ANY_STAGE_INPUTS);
+                        if (!state->tcs.out_vars[row]) {
+                                nir_cursor saved = b->cursor;
+                                b->cursor = nir_before_impl(b->impl);
+                                state->tcs.out_vars[row] = nir_local_variable_create(b->impl, glsl_uint_type(), "tcs_out");
+                                nir_store_var(b, state->tcs.out_vars[row], nir_imm_int(b, 0), 0x1);
+                                b->cursor = saved;
+                        }
+                        c->vpm_output_size = MAX2(c->vpm_output_size, row + 1);
+                        nir_def *cond = nir_ieq(b, nir_load_invocation_id(b), intr->src[1].ssa);
+                        nir_def *cur = nir_load_var(b, state->tcs.out_vars[row]);
+                        nir_store_var(b, state->tcs.out_vars[row],
+                                      nir_bcsel(b, cond, nir_channel(b, src, i), cur), 0x1);
+                } else {
+                        v3d_nir_store_output(b, row, offset_reg, nir_channel(b, src, i));
+                }
         }
 
         nir_instr_remove(&intr->instr);
@@ -477,6 +501,14 @@ v3d_nir_lower_io_instr(struct v3d_compile *c, nir_builder *b,
 
         case nir_intrinsic_end_primitive:
                 v3d_nir_lower_end_primitive(c, b, intr, state);
+                break;
+        case nir_intrinsic_barrier:
+                if (c->s->info.stage == MESA_SHADER_TESS_CTRL && c->devinfo->ver < 71) {
+                        b->cursor = nir_before_instr(&intr->instr);
+                        for (int r = 0; r < c->vpm_output_size; r++)
+                                if (state->tcs.out_vars[r])
+                                        v3d_nir_store_output(b, r, NULL, nir_load_var(b, state->tcs.out_vars[r]));
+                }
                 break;
 
         default:
@@ -793,13 +825,19 @@ v3d_nir_lower_io(nir_shader *s, struct v3d_compile *c)
         nir_foreach_function_impl(impl, s) {
                 nir_builder b = nir_builder_create(impl);
 
-                if (c->s->info.stage == MESA_SHADER_GEOMETRY)
+                if (c->s->info.stage == MESA_SHADER_GEOMETRY) {
                         emit_gs_prolog(c, &b, impl, &state);
+                } else if (c->s->info.stage == MESA_SHADER_TESS_CTRL && c->devinfo->ver < 71) {
+                        b.cursor = nir_before_impl(impl);
+                        for (int r = 0; r < c->vpm_output_size; r++) {
+                                state.tcs.out_vars[r] = nir_local_variable_create(impl, glsl_uint_type(), "tcs_out");
+                                nir_store_var(&b, state.tcs.out_vars[r], nir_imm_int(&b, 0), 0x1);
+                        }
+                }
 
                 nir_foreach_block(block, impl) {
                         nir_foreach_instr_safe(instr, block)
-                                v3d_nir_lower_io_instr(c, &b, instr,
-                                                       &state);
+                                v3d_nir_lower_io_instr(c, &b, instr, &state);
                 }
 
                 nir_block *last = nir_impl_last_block(impl);
@@ -809,6 +847,10 @@ v3d_nir_lower_io(nir_shader *s, struct v3d_compile *c)
                         v3d_nir_emit_ff_vpm_outputs(c, &b, &state);
                 } else if (s->info.stage == MESA_SHADER_GEOMETRY) {
                         emit_gs_vpm_output_header_prolog(c, &b, &state);
+                } else if (s->info.stage == MESA_SHADER_TESS_CTRL && c->devinfo->ver < 71) {
+                        for (int r = 0; r < c->vpm_output_size; r++)
+                                if (state.tcs.out_vars[r])
+                                        v3d_nir_store_output(&b, r, NULL, nir_load_var(&b, state.tcs.out_vars[r]));
                 }
 
                 nir_progress(true, impl, nir_metadata_control_flow);
