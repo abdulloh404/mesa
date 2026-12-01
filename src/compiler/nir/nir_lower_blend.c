@@ -793,6 +793,25 @@ static const float blend_xyz[][3] = {
    [PIPE_ADVANCED_BLEND_HARDMIX] = { 1, 1, 1 },
 };
 
+/* Divide RGB by A.
+ *
+ * Division isn't required to be exact, so handle RGB == A separately like
+ * gl_nir_lower_blend_equation_advanced. Otherwise, a non-premultiplied
+ * component of 1.0 could become 0.99999994, and blend equations like
+ * COLORBURN would take another branch.
+ */
+static nir_def *
+unpremultiply_rgb(nir_builder *b, nir_def *rgb, nir_def *a)
+{
+   return nir_bcsel(b,
+                    nir_feq_imm(b, a, 0.0),
+                    imm3(b, 0.0),
+                    nir_bcsel(b,
+                              nir_feq(b, rgb, nir_replicate(b, a, 3)),
+                              imm3(b, 1.0),
+                              nir_fdiv(b, rgb, a)));
+}
+
 static nir_def *
 nir_blend_advanced(
    nir_builder *b,
@@ -822,20 +841,14 @@ nir_blend_advanced(
    /* Unpremultiply */
    nir_def *src_rgb_unpre;
    if (options->rt[rt].src_premultiplied) {
-      src_rgb_unpre = nir_bcsel(b,
-                                nir_feq_imm(b, src_a, 0.0),
-                                imm3(b, 0.0),
-                                nir_fdiv(b, src_rgb, src_a));
+      src_rgb_unpre = unpremultiply_rgb(b, src_rgb, src_a);
    } else {
       src_rgb_unpre = src_rgb;
    }
 
    nir_def *dst_rgb_unpre;
    if (options->rt[rt].dst_premultiplied) {
-      dst_rgb_unpre = nir_bcsel(b,
-                                nir_feq_imm(b, dst_a, 0.0),
-                                imm3(b, 0.0),
-                                nir_fdiv(b, dst_rgb, dst_a));
+      dst_rgb_unpre = unpremultiply_rgb(b, dst_rgb, dst_a);
    } else {
       dst_rgb_unpre = dst_rgb;
    }
