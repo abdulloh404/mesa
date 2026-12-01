@@ -1041,12 +1041,13 @@ vk_color_blend_state_init(struct vk_color_blend_state *cb,
       cb->attachment_count = cb_info->attachmentCount;
    }
 
-   /* Advanced blend state is ignored if CB_BLEND_ADVANCED is dynamic */
-   const VkPipelineColorBlendAdvancedStateCreateInfoEXT *advanced = NULL;
-   if (!IS_DYNAMIC(CB_BLEND_ADVANCED)) {
-      advanced = vk_find_struct_const(cb_info->pNext,
-         PIPELINE_COLOR_BLEND_ADVANCED_STATE_CREATE_INFO_EXT);
-   }
+   /* Without advancedBlendCoherentOperations, CB_BLEND_ADVANCED is in the
+    * dynamic set even if the application didn't ask for it, but the spec
+    * still takes these values from the pipeline in that case.
+    */
+   const VkPipelineColorBlendAdvancedStateCreateInfoEXT *advanced =
+      vk_find_struct_const(cb_info->pNext,
+                           PIPELINE_COLOR_BLEND_ADVANCED_STATE_CREATE_INFO_EXT);
 
    for (uint32_t a = 0; a < cb->attachment_count; a++) {
       const VkPipelineColorBlendAttachmentState *att = &cb_info->pAttachments[a];
