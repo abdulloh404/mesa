@@ -565,6 +565,18 @@ gbm_bo_create_with_modifiers2(struct gbm_device *gbm,
  * The gbm bo shares the underlying pixels but its life-time is
  * independent of the foreign object.
  *
+ * During the import process, the gbm backend creates GEM
+ * handles for the resource pointed to by the foreign object,
+ * and takes ownership over them.
+ *
+ * These GEM handles will be destroyed by gbm_bo_destroy()
+ * and they must not be destroyed while the imported bo is alive.
+ *
+ * Since GEM handles are not refcounted by the kernel, the created
+ * handles can end up being the same as existing handles the caller
+ * had before the import. Care must be taken when destroying these existing
+ * handles, so that the imported bo's handles are not accidentally destroyed.
+ *
  * \param gbm The gbm device returned from gbm_create_device()
  * \param type The type of object we're importing
  * \param buffer Pointer to the external object
