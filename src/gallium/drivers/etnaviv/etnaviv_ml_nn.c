@@ -749,10 +749,16 @@ etna_ml_lower_add_v7(struct etna_ml_subgraph *subgraph,
                                   operation->weight_scale);
 }
 
+/*
+ * Lower additions and subtractions to a convolution over the concatenation
+ * of both inputs. With as_pointwise, the inputs are not reshaped, so the
+ * result is a plain pointwise convolution.
+ */
 static void
 etna_ml_lower_add_v8(struct etna_ml_subgraph *subgraph,
                      const struct pipe_ml_operation *poperation,
-                     struct etna_operation *operation)
+                     struct etna_operation *operation,
+                     bool as_pointwise)
 {
    bool subtract = poperation->type == PIPE_ML_OPERATION_TYPE_SUBTRACT;
    unsigned max_input_dim = (1 << 13) - 1;  /* in_image_x_size is 13 bits long */
@@ -773,7 +779,19 @@ etna_ml_lower_add_v8(struct etna_ml_subgraph *subgraph,
    unsigned input_channels = poperation->input_tensors[0]->dims[3];
 
    operation->input_count = 2;
-   if (input_width % 2 == 0 &&
+   if (as_pointwise) {
+      operation->input_width = input_width;
+      operation->input_height = input_height;
+      operation->input_channels = input_channels * 2;
+
+      operation->output_width = input_width;
+      operation->output_height = input_height;
+      operation->output_channels = input_channels;
+
+      operation->weight_width = 1;
+      operation->weight_height = 1;
+      operation->pointwise = true;
+   } else if (input_width % 2 == 0 &&
        input_height * input_channels <= max_input_dim) {
       operation->input_width = 4;
       operation->input_height = input_height * input_channels;
@@ -878,11 +896,19 @@ etna_ml_lower_add(struct etna_ml_subgraph *subgraph,
                   struct etna_operation *operation)
 {
    unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   const struct etna_core_info *info = etna_gpu_get_core_info(subgraph->screen->npu);
 
-   if (nn_core_version < 8)
+   /*
+    * V7 cores that read their coefficients through the Huffman decoder hang
+    * on the V7 addition kernel, so add as a regular pointwise convolution.
+    */
+   if (nn_core_version < 8 &&
+       etna_core_has_feature(info, ETNA_FEATURE_COEF_COMPRESSION_ENHANCEMENT))
+      etna_ml_lower_add_v8(subgraph, poperation, operation, true);
+   else if (nn_core_version < 8)
       etna_ml_lower_add_v7(subgraph, poperation, operation);
    else
-      etna_ml_lower_add_v8(subgraph, poperation, operation);
+      etna_ml_lower_add_v8(subgraph, poperation, operation, false);
 }
 
 void
