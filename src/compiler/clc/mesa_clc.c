@@ -36,6 +36,7 @@ print_usage(char *exec_name, FILE *f)
 
 static const char *allowed_spirv_extensions[] = {
    "SPV_INTEL_inline_assembly",
+   "SPV_KHR_bit_instructions",
    NULL
 };
 

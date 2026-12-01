@@ -71,6 +71,7 @@ struct clc_optional_features {
    bool integer_dot_product;
    bool intel_subgroups;
    bool kernel_clock;
+   bool qcom_bitreverse;
    /* OpenCL core subgroups */
    bool subgroups;
    /* OpenCL extension cl_khr_subgroups, which requires independent forward

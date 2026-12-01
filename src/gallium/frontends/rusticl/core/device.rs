@@ -869,6 +869,12 @@ impl DeviceBase {
             }
         }
 
+        let nir_options = self.get_nir_options();
+
+        if !nir_options.lower_bitfield_reverse {
+            add_ext(2, 0, 0, "cl_qcom_bitreverse");
+        }
+
         // extra caps for librusticl, which aren't necessarily exposed to
         // users:
         let mut spirv_caps_librusticl = spirv_caps.clone();
@@ -1411,6 +1417,7 @@ impl DeviceBase {
 
     pub fn cl_features(&self) -> clc_optional_features {
         let subgroups_supported = self.subgroups_supported();
+        let nir_options = self.get_nir_options();
         clc_optional_features {
             atomic_fp32_add: self.has_atomic_float_add(),
             atomic_fp32_minmax: self.has_atomic_float_minmax(),
@@ -1425,6 +1432,7 @@ impl DeviceBase {
             images_write_3d: self.caps.has_3d_image_writes,
             integer_dot_product: true,
             intel_subgroups: self.intel_subgroups_supported(),
+            qcom_bitreverse: !nir_options.lower_bitfield_reverse,
             kernel_clock: self.kernel_clock_supported(),
             subgroups: subgroups_supported,
             subgroups_ballot: self.subgroup_ballot_supported(),

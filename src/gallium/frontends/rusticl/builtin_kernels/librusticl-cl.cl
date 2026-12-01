@@ -5,3 +5,8 @@
 
 #include "librusticl-cl.h"
 #include "nir_builder.cl"
+
+uint qcom_bitreverse(uint value)
+{
+   return bit_reverse(value);
+}

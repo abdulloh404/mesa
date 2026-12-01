@@ -3,3 +3,6 @@
  * SPDX-License-Identifier: MIT
  */
 
+#ifdef cl_qcom_bitreverse
+uint qcom_bitreverse(uint value);
+#endif
