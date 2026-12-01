@@ -301,6 +301,7 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
    case nir_intrinsic_load_ring_task_draw_amd:
    case nir_intrinsic_load_ring_task_payload_amd:
    case nir_intrinsic_load_rasterization_samples_amd:
+   case nir_intrinsic_load_shader_blend_amd:
    case nir_intrinsic_load_ring_gsvs_amd:
    case nir_intrinsic_load_ring_gs2vs_offset_amd:
    case nir_intrinsic_load_streamout_config_amd:
