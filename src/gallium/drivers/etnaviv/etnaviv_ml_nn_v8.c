@@ -812,3 +812,65 @@ etna_ml_create_coeffs_v8(struct etna_ml_subgraph *subgraph, const struct etna_op
 
    return bo;
 }
+
+/*
+ * Huffman-code one plain byte stream per NN core behind a V8 coefficient
+ * header. Unlike etna_ml_create_coeffs_v8(), the streams already contain
+ * the whole kernel data (biases included) in whatever layout the caller
+ * needs, so no bias table is appended.
+ */
+struct etna_bo *
+etna_ml_create_coeffs_v8_streams(struct etna_ml_subgraph *subgraph,
+                                 const struct etna_operation *operation,
+                                 uint8_t *const *streams, const unsigned *sizes,
+                                 unsigned stream_count, unsigned *cache_size)
+{
+   struct etna_screen *screen = subgraph->screen;
+   size_t histogram[9] = {0};
+   uint8_t symbol_map[8];
+   struct encoder encoder;
+   size_t bo_size = 64 + 64;
+
+   /* At most 12 bits per byte, and each stream is padded to 64 bytes */
+   for (unsigned i = 0; i < stream_count; i++)
+      bo_size += align(DIV_ROUND_UP(sizes[i] * 12, 8), 64) + 64;
+
+   struct etna_bo *bo = etna_ml_create_bo(screen, bo_size);
+   uint32_t *map = etna_bo_map(bo);
+   struct etna_nn_header_v8 *header = (struct etna_nn_header_v8 *)map;
+
+   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
+
+   for (unsigned i = 0; i < stream_count; i++)
+      histogram_accumulate(histogram, streams[i], sizes[i], false);
+
+   for (int i = 0; i < 8; i++)
+      symbol_map[i] = i;
+   sort_map(symbol_map, histogram);
+
+   header->symbol_map = pack_symbol_map(symbol_map);
+   header->version = 1;
+
+   map += align(sizeof(*header), 64) / 4;
+
+   encoder_init(&encoder, symbol_map, map);
+
+   unsigned max_stream_size = 0;
+   for (unsigned i = 0; i < stream_count; i++) {
+      encoder_reset(subgraph, operation, &encoder);
+      for (unsigned j = 0; j < sizes[i]; j++)
+         encode_byte(&encoder, streams[i][j]);
+      header->stream_size[i] = encoder_flush(subgraph, operation, &encoder);
+      max_stream_size = MAX2(max_stream_size, align(DIV_ROUND_UP(header->stream_size[i], 8), 64));
+   }
+
+   /*
+    * The kernel cache in SRAM gets one slot per core, each as big as the
+    * largest stream.
+    */
+   *cache_size = max_stream_size * stream_count;
+
+   etna_bo_cpu_fini(bo);
+
+   return bo;
+}
