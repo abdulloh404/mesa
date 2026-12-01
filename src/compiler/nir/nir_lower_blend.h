@@ -77,6 +77,15 @@ nir_color_blend(nir_builder *b, nir_def *src0, nir_def *src1, nir_def *dst,
 nir_def *
 nir_color_mask(nir_builder *b, nir_def *src, nir_def *dst, unsigned mask);
 
+nir_def *
+nir_blend_advanced(nir_builder *b, const nir_lower_blend_options *options,
+                   unsigned rt, nir_def *src, nir_def *dst);
+
+nir_def *
+nir_blend_advanced_dynamic(nir_builder *b, nir_def *src, nir_def *dst,
+                           nir_def *blend_mode, nir_def *src_premultiplied,
+                           nir_def *dst_premultiplied, nir_def *overlap);
+
 bool nir_lower_blend(nir_shader *shader,
                      const nir_lower_blend_options *options);
 

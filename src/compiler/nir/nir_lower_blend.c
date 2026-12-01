@@ -812,7 +812,7 @@ unpremultiply_rgb(nir_builder *b, nir_def *rgb, nir_def *a)
                               nir_fdiv(b, rgb, a)));
 }
 
-static nir_def *
+nir_def *
 nir_blend_advanced(
    nir_builder *b,
    const nir_lower_blend_options *options,
@@ -913,6 +913,121 @@ nir_blend_advanced(
 
    nir_def *result = nir_vec4(b, nir_channel(b, rgb, 0), nir_channel(b, rgb, 1),
                               nir_channel(b, rgb, 2), a);
+   return nir_f2fN(b, result, bit_size);
+}
+
+/* Like nir_blend_advanced(), but the blend mode (enum pipe_advanced_blend_mode),
+ * the premultiplied flags (booleans) and the overlap mode
+ * (enum pipe_blend_overlap_mode) are selected at run time.
+ */
+nir_def *
+nir_blend_advanced_dynamic(nir_builder *b, nir_def *src, nir_def *dst,
+                           nir_def *blend_mode, nir_def *src_premultiplied,
+                           nir_def *dst_premultiplied, nir_def *overlap)
+{
+   const unsigned bit_size = src->bit_size;
+   src = nir_f2f32(b, src);
+   dst = nir_f2f32(b, dst);
+
+   nir_def *src_rgb = nir_trim_vector(b, src, 3);
+   nir_def *dst_rgb = nir_trim_vector(b, dst, 3);
+   nir_def *src_a = nir_channel(b, src, 3);
+   nir_def *dst_a = nir_channel(b, dst, 3);
+
+   /* Premultiplied colors, for calc_additional_rgb_blend() */
+   nir_def *src_rgb_pre = nir_bcsel(b, src_premultiplied, src_rgb, nir_fmul(b, src_rgb, src_a));
+   nir_def *dst_rgb_pre = nir_bcsel(b, dst_premultiplied, dst_rgb, nir_fmul(b, dst_rgb, dst_a));
+   nir_def *src_pre = nir_vec4(b, nir_channel(b, src_rgb_pre, 0), nir_channel(b, src_rgb_pre, 1),
+                               nir_channel(b, src_rgb_pre, 2), src_a);
+   nir_def *dst_pre = nir_vec4(b, nir_channel(b, dst_rgb_pre, 0), nir_channel(b, dst_rgb_pre, 1),
+                               nir_channel(b, dst_rgb_pre, 2), dst_a);
+
+   /* Unpremultiplied colors, like nir_blend_advanced() */
+   nir_def *src_rgb_unpre =
+      nir_bcsel(b, src_premultiplied, unpremultiply_rgb(b, src_rgb, src_a), src_rgb);
+   nir_def *dst_rgb_unpre =
+      nir_bcsel(b, dst_premultiplied, unpremultiply_rgb(b, dst_rgb, dst_a), dst_rgb);
+
+   /* Overlap coefficients, like nir_blend_advanced() */
+   nir_def *conjoint = nir_ieq_imm(b, overlap, PIPE_BLEND_OVERLAP_CONJOINT);
+   nir_def *disjoint = nir_ieq_imm(b, overlap, PIPE_BLEND_OVERLAP_DISJOINT);
+   nir_def *p0 =
+      nir_bcsel(b, conjoint, nir_fmin(b, src_a, dst_a),
+                nir_bcsel(b, disjoint,
+                          nir_fmax(b, nir_fadd_imm(b, nir_fadd(b, src_a, dst_a), -1.0),
+                                   nir_imm_float(b, 0.0)),
+                          nir_fmul(b, src_a, dst_a)));
+   nir_def *p1 =
+      nir_bcsel(b, conjoint, nir_fmax(b, nir_fsub(b, src_a, dst_a), nir_imm_float(b, 0.0)),
+                nir_bcsel(b, disjoint, nir_fmin(b, src_a, nir_fsub_imm(b, 1.0, dst_a)),
+                          nir_fmul(b, src_a, nir_fsub_imm(b, 1.0, dst_a))));
+   nir_def *p2 =
+      nir_bcsel(b, conjoint, nir_fmax(b, nir_fsub(b, dst_a, src_a), nir_imm_float(b, 0.0)),
+                nir_bcsel(b, disjoint, nir_fmin(b, dst_a, nir_fsub_imm(b, 1.0, src_a)),
+                          nir_fmul(b, dst_a, nir_fsub_imm(b, 1.0, src_a))));
+
+   /* The blend mode is uniform, so select the equation with branches. The
+    * innermost else is PIPE_ADVANCED_BLEND_NONE, which returns zero.
+    */
+   nir_def *rgb[PIPE_ADVANCED_BLEND_BLUE + 1];
+   nir_def *a[PIPE_ADVANCED_BLEND_BLUE + 1];
+
+   for (unsigned mode = PIPE_ADVANCED_BLEND_MULTIPLY; mode <= PIPE_ADVANCED_BLEND_BLUE; mode++) {
+      nir_push_if(b, nir_ieq_imm(b, blend_mode, mode));
+
+      if (mode >= PIPE_ADVANCED_BLEND_PLUS) {
+         nir_lower_blend_options options = {
+            .rt[0] = {
+               .blend_mode = mode,
+               .src_premultiplied = true,
+               .dst_premultiplied = true,
+            },
+         };
+         nir_def *res = calc_additional_rgb_blend(b, &options, 0, src_pre, dst_pre);
+         rgb[mode] = nir_trim_vector(b, res, 3);
+         a[mode] = nir_channel(b, res, 3);
+      } else {
+         nir_def *factor = calc_blend_factor(b, mode, src_rgb_unpre, dst_rgb_unpre);
+         const float x = blend_xyz[mode][0];
+         const float y = blend_xyz[mode][1];
+         const float z = blend_xyz[mode][2];
+
+         rgb[mode] = imm3(b, 0.0);
+         if (factor)
+            rgb[mode] = nir_fmul(b, factor, nir_fmul_imm(b, p0, x));
+         if (y != 0.0)
+            rgb[mode] = nir_fadd(b, rgb[mode], nir_fmul(b, src_rgb_unpre, nir_fmul_imm(b, p1, y)));
+         if (z != 0.0)
+            rgb[mode] = nir_fadd(b, rgb[mode], nir_fmul(b, dst_rgb_unpre, nir_fmul_imm(b, p2, z)));
+
+         a[mode] = nir_imm_float(b, 0.0);
+         if (x != 0.0)
+            a[mode] = nir_fmul_imm(b, p0, x);
+         if (y != 0.0)
+            a[mode] = nir_fadd(b, a[mode], nir_fmul_imm(b, p1, y));
+         if (z != 0.0)
+            a[mode] = nir_fadd(b, a[mode], nir_fmul_imm(b, p2, z));
+      }
+
+      nir_push_else(b, NULL);
+   }
+
+   nir_def *res_rgb = imm3(b, 0.0);
+   nir_def *res_a = nir_imm_float(b, 0.0);
+
+   for (unsigned mode = PIPE_ADVANCED_BLEND_BLUE; mode >= PIPE_ADVANCED_BLEND_MULTIPLY; mode--) {
+      nir_pop_if(b, NULL);
+      res_rgb = nir_if_phi(b, rgb[mode], res_rgb);
+      res_a = nir_if_phi(b, a[mode], res_a);
+   }
+
+   /* If dst is non-premultiplied, the output should also be non-premultiplied */
+   res_rgb = nir_bcsel(b, dst_premultiplied, res_rgb,
+                       nir_bcsel(b, nir_fgt_imm(b, res_a, 0.0),
+                                 nir_fdiv(b, res_rgb, res_a), imm3(b, 0.0)));
+
+   nir_def *result = nir_vec4(b, nir_channel(b, res_rgb, 0), nir_channel(b, res_rgb, 1),
+                              nir_channel(b, res_rgb, 2), res_a);
    return nir_f2fN(b, result, bit_size);
 }
 
