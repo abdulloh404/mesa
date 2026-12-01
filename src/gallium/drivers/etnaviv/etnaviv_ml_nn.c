@@ -1250,10 +1250,30 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
       }
    }
 
-   /* Partial caching is not supported yet on V8 */
    if (nn_core_version == 8 && map->kernel_caching_mode == SRAM_CACHE_MODE_PARTIAL_CACHE) {
-      map->kernel_caching_mode = SRAM_CACHE_MODE_NO_CACHE;
-      map->image_caching_mode = SRAM_CACHE_MODE_NO_CACHE;
+      /* V8 partial coefficient caching needs a resident input image and a
+       * separate coefficient window in on-chip SRAM. Reserve the lower 8 KiB
+       * of SRAM (lower offsets trigger hangs/corruption on V8) and use the
+       * full 64-bit zero pattern (msb = 0x3f).
+       */
+      const unsigned sram_base = 0x2000;
+      unsigned resident_size = align(input_width * input_height * input_channels, 128);
+      unsigned tile_size = align((tile_x + weight_width - 1) *
+                                 (tile_y + weight_height - 1), 16) * input_channels;
+      resident_size = MAX2(resident_size, align(tile_size, 128));
+      if (oc_sram_size > sram_base && resident_size < oc_sram_size - sram_base) {
+         map->image_caching_mode = SRAM_CACHE_MODE_FULL_CACHE;
+         map->image_cache_start_address = sram_base;
+         map->image_cache_end_address = sram_base + resident_size;
+         map->kernel_cache_start_address = map->image_cache_end_address;
+         map->kernel_cache_end_address = oc_sram_size;
+         map->kernel_pattern_msb = 0x3f;
+         map->kernel_pattern_low = 0;
+         map->kernel_pattern_high = 0;
+      } else {
+         map->kernel_caching_mode = SRAM_CACHE_MODE_NO_CACHE;
+         map->image_caching_mode = SRAM_CACHE_MODE_NO_CACHE;
+      }
    }
 
    float conv_scale = (operation->input_scale * operation->weight_scale) / operation->output_scale;
