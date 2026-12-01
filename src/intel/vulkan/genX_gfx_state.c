@@ -1072,6 +1072,10 @@ update_ps(struct anv_gfx_dynamic_state *hw_state,
    SET(PS, ps.Kernel0MaximumPolysperThread, ps.Kernel0MaximumPolysperThread);
 #endif
 
+#if GFX_VER >= 35
+   SET(PS, ps.RegistersperThreadforKSP1, ps.RegistersperThreadforKSP1);
+#endif
+
    SET(PS, ps.PositionXYOffsetSelect,
            !info->fs.uses_pos_offset ? POSOFFSET_NONE :
            info->fs.persample_dispatch ? POSOFFSET_SAMPLE :
@@ -3548,6 +3552,11 @@ cmd_buffer_repack_gfx_state(struct anv_gfx_dynamic_state *hw_state,
          SET(ps, ps, Kernel0PolyPackingPolicy);
          SET(ps, ps, Kernel0MaximumPolysperThread);
 #endif
+
+#if GFX_VER >= 35
+         SET(ps, ps, RegistersperThreadforKSP1);
+#endif
+
          SET(ps, ps, PositionXYOffsetSelect);
       }
    }
