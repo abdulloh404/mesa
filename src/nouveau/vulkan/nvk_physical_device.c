@@ -1229,7 +1229,8 @@ nvk_get_device_properties(const struct nvk_instance *instance,
 
       /* VK_EXT_descriptor_heap */
       .samplerHeapAlignment = NVK_SAMPLER_HEADER_SIZE,
-      .resourceHeapAlignment = NVK_TEXTURE_HEADER_SIZE,
+      /* The resource heap is bound as cbuf */
+      .resourceHeapAlignment = nvk_min_cbuf_alignment(info),
       .maxSamplerHeapSize = NVK_MAX_HEAP_SAMPLERS * NVK_SAMPLER_HEADER_SIZE,
       .maxResourceHeapSize = NVK_MAX_HEAP_RESOURCES * NVK_TEXTURE_HEADER_SIZE,
       .minSamplerHeapReservedRange = NVK_INTERNAL_SAMPLER_HEAP_SIZE,

@@ -427,6 +427,15 @@ nvk_lower_nir(struct nvk_device *dev, nir_shader *nir,
       /* Large constant support assumes cbufs */
       /* Needs to run before load_const_to_scalar */
       NIR_PASS(_, nir, nir_opt_large_constants, NULL, 32);
+   } else if (shader_flags & VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT) {
+      *cbuf_map_out = (struct nvk_cbuf_map) {
+         .cbuf_count = 3,
+         .cbufs = {
+            { .type = NVK_CBUF_TYPE_ROOT_DESC },
+            { .type = NVK_CBUF_TYPE_SHADER_DATA },
+            { .type = NVK_CBUF_TYPE_RESOURCE_HEAP_DESC },
+         }
+      };
    } else {
       *cbuf_map_out = (struct nvk_cbuf_map) {
          .cbuf_count = 1,
@@ -446,6 +455,9 @@ nvk_lower_nir(struct nvk_device *dev, nir_shader *nir,
    /* On Kepler, we have to lower images to addresses */
    if (pdev->info.cls_eng3d < MAXWELL_A)
       NIR_PASS(_, nir, nak_nir_lower_image_addrs, pdev->nak);
+
+   /* Ensure that constant are simplified before descriptor lowering */
+   NIR_PASS(_, nir, nir_opt_constant_folding);
 
    NIR_PASS(_, nir, nvk_nir_lower_descriptors, dev, shader_flags, rs,
             set_layout_count, set_layouts, cbuf_map);

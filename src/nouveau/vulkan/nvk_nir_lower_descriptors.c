@@ -413,13 +413,23 @@ build_cbuf_map(nir_shader *nir, struct lower_descriptors_ctx *ctx)
    };
 
    /* If we have constant data, put it at cbuf 1 */
-   if (nir->constant_data_size > 0 || nir->info.uses_embedded_samplers) {
+   if (ctx->use_heap || nir->constant_data_size > 0 ||
+       nir->info.uses_embedded_samplers) {
       ctx->cbuf_map->cbufs[ctx->cbuf_map->cbuf_count++] = (struct nvk_cbuf) {
          .type = NVK_CBUF_TYPE_SHADER_DATA,
       };
    }
 
-   if (ctx->indirect_bind || ctx->use_heap)
+   /* If we have heap usage, put resource heap at cbuf 2 */
+   if (!ctx->indirect_bind && ctx->use_heap) {
+      assert(ctx->cbuf_map->cbuf_count == 2);
+      ctx->cbuf_map->cbufs[ctx->cbuf_map->cbuf_count++] = (struct nvk_cbuf){
+         .type = NVK_CBUF_TYPE_RESOURCE_HEAP_DESC,
+      };
+      return;
+   }
+
+   if (ctx->indirect_bind)
       return;
 
    ctx->cbufs = nvk_cbuf_table_create(NULL);
@@ -1160,6 +1170,21 @@ load_resource_heap_data(nir_builder *b, unsigned num_components,
                         const struct lower_descriptors_ctx *ctx,
                         bool load_descriptor_data)
 {
+   if (nir_def_is_const(offset)) {
+      const struct nvk_cbuf cbuf_key = {
+         .type = NVK_CBUF_TYPE_RESOURCE_HEAP_DESC,
+      };
+      int cbuf_idx = get_mapped_cbuf_idx(&cbuf_key, ctx);
+
+      uint64_t start = nir_src_as_uint(nir_src_for_ssa(offset));
+      if (cbuf_idx >= 0 &&
+          start + (num_components * bit_size) <= NVK_MAX_CBUF_SIZE) {
+         return nir_ldc_nv(
+            b, num_components, bit_size, nir_imm_int(b, cbuf_idx), offset,
+            .align_mul = align_mul, .align_offset = align_offset);
+      }
+   }
+
    nir_def *heap_addr = load_root_table(b, 1, 64, resource_heap_addr, ctx);
 
    /* The offset should never be more than 32-bit considering our limits */

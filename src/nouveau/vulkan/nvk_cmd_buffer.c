@@ -1282,6 +1282,35 @@ nvk_cmd_bind_internal_heaps(struct nvk_cmd_buffer *cmd)
 
 #define NVK_VK_GRAPHICS_STAGE_BITS (VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT)
 
+static void
+nvk_cmd_dirty_gfx_cbuf_by_type(struct nvk_cmd_buffer *cmd, enum nvk_cbuf_type cbuf_type)
+{
+   const struct nvk_shader *mesh_shader =
+      cmd->state.gfx.shaders[MESA_SHADER_MESH];
+   const bool has_task_shader =
+      mesh_shader != NULL && mesh_shader->info.mesh.has_task_shader;
+
+   uint32_t groups = 0;
+   u_foreach_bit(i, NVK_VK_GRAPHICS_STAGE_BITS) {
+      mesa_shader_stage stage = vk_to_mesa_shader_stage(1 << i);
+      uint32_t g = nvk_cbuf_binding_for_stage(stage, has_task_shader);
+      groups |= BITFIELD_BIT(g);
+   }
+
+   u_foreach_bit(g, groups) {
+      struct nvk_cbuf_group *group = &cmd->state.gfx.cbuf_groups[g];
+
+      for (uint32_t i = 0; i < ARRAY_SIZE(group->cbufs); i++) {
+         const struct nvk_cbuf *cbuf = &group->cbufs[i];
+
+         if (cbuf->type != cbuf_type)
+            continue;
+
+         group->dirty |= BITFIELD_BIT(i);
+      }
+   }
+}
+
 void
 nvk_cmd_dirty_cbufs_for_descriptors(struct nvk_cmd_buffer *cmd,
                                     VkShaderStageFlags stages,
@@ -1311,6 +1340,7 @@ nvk_cmd_dirty_cbufs_for_descriptors(struct nvk_cmd_buffer *cmd,
          case NVK_CBUF_TYPE_INVALID:
          case NVK_CBUF_TYPE_ROOT_DESC:
          case NVK_CBUF_TYPE_SHADER_DATA:
+         case NVK_CBUF_TYPE_RESOURCE_HEAP_DESC:
             break;
 
          case NVK_CBUF_TYPE_DESC_SET:
@@ -1775,6 +1805,13 @@ nvk_cmd_buffer_get_cbuf_addr(struct nvk_cmd_buffer *cmd,
       return true;
    }
 
+   case NVK_CBUF_TYPE_RESOURCE_HEAP_DESC:
+      *addr_out = (struct nvk_buffer_address) {
+         .base_addr = cmd->state.resource_heap.addr,
+         .size = cmd->state.resource_heap.size,
+      };
+      return true;
+
    default:
       UNREACHABLE("Invalid cbuf type");
    }
@@ -1871,4 +1908,5 @@ nvk_CmdBindResourceHeapEXT(VkCommandBuffer commandBuffer,
 
    cmd->state.bound_image_heap = NVK_CMD_BOUND_HEAP_CLIENT;
    nvk_bind_client_heap(cmd, &cmd->state.resource_heap, pBindInfo);
+   nvk_cmd_dirty_gfx_cbuf_by_type(cmd, NVK_CBUF_TYPE_RESOURCE_HEAP_DESC);
 }
