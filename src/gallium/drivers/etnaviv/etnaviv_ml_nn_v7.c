@@ -593,8 +593,8 @@ create_compressed_coeffs(struct etna_ml_subgraph *subgraph, const struct etna_op
    return bo;
 }
 
-struct etna_bo *
-etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size)
+static struct etna_bo *
+create_coeffs(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size)
 {
    struct etna_screen *screen = subgraph->screen;
    unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
@@ -644,4 +644,31 @@ etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_op
    *cache_size = max_core_size * cores_used;
 
    return compressed;
+}
+
+struct etna_bo *
+etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size)
+{
+   if (!operation->weight_signed)
+      return create_coeffs(subgraph, operation, cache_size);
+
+   /*
+    * The kernel streams hold unsigned weights relative to weight_zero_point,
+    * which etna_tensor_zero_point() already shifted by 128 for signed tensors.
+    * Shift the weights the same way.
+    */
+   struct etna_operation unsigned_operation = *operation;
+   uint8_t *weights = malloc(operation->weight_tensor_size);
+
+   for (unsigned i = 0; i < operation->weight_tensor_size; i++)
+      weights[i] = ((uint8_t *)operation->weight_tensor)[i] + 128;
+
+   unsigned_operation.weight_tensor = weights;
+   unsigned_operation.weight_signed = false;
+
+   struct etna_bo *bo = create_coeffs(subgraph, &unsigned_operation, cache_size);
+
+   free(weights);
+
+   return bo;
 }
