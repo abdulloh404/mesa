@@ -79,6 +79,16 @@ etna_ml_calculate_tiling_v7(struct etna_screen *screen, const struct etna_operat
       etna_ml_calc_addition_sizes(&input_width, &input_height, &input_channels,
                                   &output_width, &output_height, &output_channels);
 
+   /*
+    * create_nn_config() swaps width and height, so that the X size in the
+    * descriptor is the tensor width. Tile the image the same way, or tall
+    * images get tiles wider than the image and hang the NN core.
+    */
+   if (!operation->fully_connected) {
+      SWAP(input_width, input_height);
+      SWAP(output_width, output_height);
+   }
+
    if (operation->pooling_first_pixel) {
       output_width *= 2;
       output_height *= 2;
