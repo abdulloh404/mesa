@@ -1633,6 +1633,7 @@ static VkResult
 radv_queue_submit_normal(struct radv_queue *queue, struct vk_queue_submit *submission)
 {
    struct radv_device *device = radv_queue_device(queue);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radeon_winsys_ctx *ctx = queue->hw_ctx;
    bool use_ace = false;
    bool use_perf_counters = false;
@@ -1795,7 +1796,8 @@ radv_queue_submit_normal(struct radv_queue *queue, struct vk_queue_submit *submi
          }
 
          device->ws->cs_unchain(cs->b);
-         if (!chainable || !device->ws->cs_chain(chainable, cs->b, queue->state.uses_shadow_regs)) {
+         if (!chainable || !device->ws->cs_chain(chainable, cs->b, queue->state.uses_shadow_regs ||
+                                                 (pdev->info.userq_ip_mask & AMD_IP_GFX & submit.ip_type))) {
             /* don't submit empty command buffers to the kernel. */
             if ((radv_queue_ring(queue) != AMD_IP_VCN_ENC && radv_queue_ring(queue) != AMD_IP_UVD) || cs->b->cdw != 0)
                cs_array[num_submitted_cs++] = cs->b;

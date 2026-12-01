@@ -75,7 +75,8 @@ struct cond_exec_skip_count {
 void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_userq *userq,
                           uint64_t num_fences, struct drm_amdgpu_userq_fence_info *fence_info,
                           struct drm_amdgpu_userq_fence_info *follower_fence_info,
-                          uint32_t number_of_ibs, struct ac_cs_ib_info *ib_infos)
+                          bool is_ganged_ibs, uint32_t number_of_ibs,
+                          struct ac_cs_ib_info *ib_infos)
 {
    ac_pkt_begin();
 
@@ -156,7 +157,8 @@ void ac_add_userq_packets(struct radeon_info *info, bool userq_log, struct ac_us
          ac_pkt_add_dw(ib_infos[i].ib_va_address);
          ac_pkt_add_dw(ib_infos[i].ib_va_address >> 32);
          if (userq->ip_type == AMD_IP_GFX)
-            ac_pkt_add_dw(ib_infos[i].size | S_3F3_INHERIT_VMID_PFP(1));
+            ac_pkt_add_dw(ib_infos[i].size | S_3F3_INHERIT_VMID_PFP(1) |
+                          ((!is_ganged_ibs) ? S_3F3_PRE_ENA(1) : 0));
          else
             ac_pkt_add_dw(ib_infos[i].size | S_3F3_VALID(1) | S_3F3_INHERIT_VMID_MEC(1));
       }

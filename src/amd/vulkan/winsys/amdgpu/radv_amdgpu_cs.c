@@ -2042,14 +2042,14 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
       follower_fence_info = alloca(sizeof(struct drm_amdgpu_userq_fence_info));
 
       ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->follower->base, userq_wait_data.num_fences,
-                           fence_info, NULL, request->number_of_ibs, request->ibs);
+                           fence_info, NULL, request->is_ganged_ibs, request->number_of_ibs, request->ibs);
 
       follower_fence_info->va = userq->follower->base.user_fence_va;
       follower_fence_info->value = userq->follower->base.user_fence_seq_num;
    }
 
    ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->base, userq_wait_data.num_fences, fence_info,
-                        follower_fence_info, request->number_of_ibs, request->ibs);
+                        follower_fence_info, request->is_ganged_ibs, request->number_of_ibs, request->ibs);
 
    struct drm_amdgpu_userq_signal userq_signal_data = {
       .queue_id = userq->base.userq_handle,
