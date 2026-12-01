@@ -1379,6 +1379,24 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
    int r = 0;
    struct amdgpu_winsys *aws = acs->aws;
    struct amdgpu_cs_context *csc = amdgpu_csc_get_submitted(acs);
+   bool is_ganged_ibs = (csc->chunk_ib[IB_GANG_MAIN].ib_bytes) ? true : false;
+
+   /* Once two queues are ganged, they are ganged for life */
+   if (is_ganged_ibs && !userq->follower) {
+      struct amdgpu_userq *follower = CALLOC_STRUCT(amdgpu_userq);
+
+      r = amdgpu_userq_init(aws, follower, AMD_IP_COMPUTE, userq->base.priority);
+      if (!r) {
+         free(follower);
+         return -EINVAL;
+      }
+
+      userq->follower = follower;
+
+      r = ac_drm_gang_userqueue(aws->dev, userq->base.userq_handle, userq->follower->base.userq_handle);
+      if (!r)
+         return r;
+   }
 
    /* Syncobj dependencies. +1 for vm timeline. */
    uint16_t num_syncobj_dependencies = csc->syncobj_dependencies.num + 1;
@@ -1461,13 +1479,30 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
 
    simple_mtx_lock(&userq->lock);
 
+   struct drm_amdgpu_userq_fence_info *follower_fence_info = NULL;
+   if (is_ganged_ibs) {
+      follower_fence_info = (struct drm_amdgpu_userq_fence_info*)
+         alloca(sizeof(struct drm_amdgpu_userq_fence_info));
+      struct ac_cs_ib_info ib_info = {
+         .ib_va_address = csc->chunk_ib[IB_GANG_MAIN].va_start,
+         .size = csc->chunk_ib[IB_GANG_MAIN].ib_bytes / 4,
+         .ip_type = AMD_IP_COMPUTE,
+      };
+
+      ac_add_userq_packets(&aws->info, aws->userq_log, &userq->follower->base, userq_wait_data.num_fences,
+                           fence_info, NULL, 1, &ib_info);
+
+      follower_fence_info->va = userq->follower->base.user_fence_va;
+      follower_fence_info->value = userq->follower->base.user_fence_seq_num;
+   }
+
    struct ac_cs_ib_info ib_info = {
       .ib_va_address = csc->chunk_ib[IB_MAIN].va_start,
       .size = csc->chunk_ib[IB_MAIN].ib_bytes / 4,
       .ip_type = userq->base.ip_type,
    };
    ac_add_userq_packets(&aws->info, aws->userq_log, &userq->base, userq_wait_data.num_fences,
-                        fence_info, NULL, 1, &ib_info);
+                        fence_info, follower_fence_info, 1, &ib_info);
 
    struct drm_amdgpu_userq_signal userq_signal_data = {
       .queue_id = userq->base.userq_handle,
@@ -1483,12 +1518,17 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
 #if DETECT_CC_GCC && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64)
    asm volatile ("mfence" : : : "memory");
 #endif
+
    /* Writing to *userq->wptr_bo_map is writing into mqd data. Before writing wptr into mqd
     * data, need to ensure that new packets added to user queue ring buffer are updated to.
     * memory. To ensure memory is updated, mfence is used.
     */
+   if (is_ganged_ibs)
+      *userq->follower->base.wptr_bo_map = userq->follower->base.next_wptr;
+
    uint64_t wptr_value = ac_userq_dw_to_native_unit(&userq->base, userq->base.next_wptr);
    *userq->base.wptr_bo_map = wptr_value;
+
    /* Ringing the doorbell will have gpu execute new packets that were added in user queue
     * ring buffer. Before ringing the doorbell needed to ensure that mqd data is updated to
     * memory. To ensure memory is updated, mfence is used.
@@ -1496,13 +1536,22 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
 #if DETECT_CC_GCC && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64)
    asm volatile ("mfence" : : : "memory");
 #endif
+
+   if (is_ganged_ibs)
+      userq->follower->base.doorbell_bo_map[userq->follower->base.doorbell_index] =
+         userq->follower->base.next_wptr;
+
    userq->base.doorbell_bo_map[userq->base.doorbell_index] = wptr_value;
+
    r = ac_drm_userq_signal(aws->dev, &userq_signal_data);
 
-   if (aws->userq_log) {
+   if (aws->userq_log && is_ganged_ibs)
+      mesa_logi("amdgpu: uq_log: comp_f:  submitted_job=%llx\n",
+                (long long)*userq->follower->base.wptr_bo_map);
+
+   if (aws->userq_log)
       mesa_logi("amdgpu: uq_log: %s:  submitted_job=%llx\n", amdgpu_userq_str[acs->queue_index],
                 (long long)*userq->base.wptr_bo_map);
-   }
 
    *seq_no = userq->base.user_fence_seq_num;
    simple_mtx_unlock(&userq->lock);

@@ -57,6 +57,12 @@ struct amdgpu_userq {
       struct amdgpu_userq_compute_data compute_data;
       struct amdgpu_userq_sdma_data sdma_data;
    };
+
+   /* For gang submission the follower job has to be submittion in its own queue. Both
+    * the queues are tied together using AMDGPU_USERQ_OP_CREATE_GANG operation in Kernel.
+    * The follower's job has to be submitted first and then master's job.
+    */
+   struct amdgpu_userq *follower;
 };
 
 void

@@ -100,6 +100,11 @@ static void do_winsys_deinit(struct amdgpu_winsys *aws)
       for (unsigned j = 0; j < ARRAY_SIZE(aws->queues[i].fences); j++)
          amdgpu_fence_reference(&aws->queues[i].fences[j], NULL);
 
+      if (aws->queues[i].userq.follower) {
+         amdgpu_userq_deinit(aws, aws->queues[i].userq.follower);
+         free(aws->queues[i].userq.follower);
+      }
+
       amdgpu_userq_deinit(aws, &aws->queues[i].userq);
       simple_mtx_destroy(&aws->queues[i].userq.lock);
 
