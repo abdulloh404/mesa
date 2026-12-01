@@ -159,6 +159,28 @@ intel_set_ps_dispatch_state(struct GENX(3DSTATE_PS) *ps,
       ps->Kernel1Enable = true;
       ps->Kernel1SIMDWidth = PS_SIMD16;
    }
+#if GFX_VER >=35
+   /* Bspec 56423 (r74553) HSD 14023730982 */
+   if (ps->Kernel1Enable) {
+      uint32_t grf_used = 0;
+      switch (ps->Kernel1SIMDWidth) {
+      case PS_SIMD32:
+         grf_used = info->fs.grf_used_32;
+         break;
+      case PS_SIMD16:
+         assert(enable_16 && dispatch_multi);
+         grf_used = MAX2(info->fs.grf_used_multi,
+            info->fs.grf_used_16);
+         break;
+      default:
+         UNREACHABLE("Invalid SIMD width of PS Kernel 1");
+      }
+      ps->RegistersperThreadforKSP1 = intel_register_blocks(devinfo, grf_used);
+   } else {
+      ps->RegistersperThreadforKSP1 = 0;
+   }
+#endif /* GFX_VER >=35 */
+
 #else
    ps->_8PixelDispatchEnable = enable_8 || (GFX_VER == 12 && dispatch_multi);
    ps->_16PixelDispatchEnable = enable_16;
