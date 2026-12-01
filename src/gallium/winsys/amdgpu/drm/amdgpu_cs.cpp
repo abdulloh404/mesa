@@ -721,7 +721,9 @@ static void amdgpu_set_ib_size(struct radeon_cmdbuf *rcs, struct amdgpu_ib *ib)
       *ib->ptr_ib_size = rcs->current.cdw | S_3F3_CHAIN(1) | S_3F3_VALID(1);
 
       struct amdgpu_cs *acs = amdgpu_cs(rcs);
-      if (!rcs->gang && acs->preamble_ib_bo)
+      struct amdgpu_winsys *aws = acs->aws;
+      if (!rcs->gang && (acs->preamble_ib_bo ||
+                         (aws->info.userq_ip_mask & AMD_IP_GFX & BITFIELD_BIT(acs->ip_type))))
          *ib->ptr_ib_size |= S_3F3_PRE_ENA(1);
    } else {
       *ib->ptr_ib_size = rcs->current.cdw;
@@ -1490,7 +1492,7 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
       };
 
       ac_add_userq_packets(&aws->info, aws->userq_log, &userq->follower->base, userq_wait_data.num_fences,
-                           fence_info, NULL, 1, &ib_info);
+                           fence_info, NULL, is_ganged_ibs, 1, &ib_info);
 
       follower_fence_info->va = userq->follower->base.user_fence_va;
       follower_fence_info->value = userq->follower->base.user_fence_seq_num;
@@ -1502,7 +1504,7 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
       .ip_type = userq->base.ip_type,
    };
    ac_add_userq_packets(&aws->info, aws->userq_log, &userq->base, userq_wait_data.num_fences,
-                        fence_info, follower_fence_info, 1, &ib_info);
+                        fence_info, follower_fence_info, is_ganged_ibs, 1, &ib_info);
 
    struct drm_amdgpu_userq_signal userq_signal_data = {
       .queue_id = userq->base.userq_handle,
