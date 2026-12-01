@@ -620,13 +620,11 @@ create_pad_config(struct etna_ml_subgraph *subgraph, const struct etna_operation
    map->in_window_x_end = input_width - 1 + pad_after_x;
    map->in_window_y_end = input_height - 1 + pad_after_y;
 
-   if (tp_cores_used > 1) {
-      if (pad_before_z)
-         map->in_window_z_start_overfetch = (tp_core == 0) ? pad_before_z : 0;
+   if (pad_before_z)
+      map->in_window_z_start_overfetch = (tp_core == 0) ? pad_before_z : 0;
 
-      if (pad_after_z)
-         map->in_window_z_end_overfetch = (tp_core == tp_cores_used - 1) ? pad_after_z : 0;
-   }
+   if (pad_after_z)
+      map->in_window_z_end_overfetch = (tp_core == tp_cores_used - 1) ? pad_after_z : 0;
 
    map->in_tile_x_size = out_dims[0];
    map->in_tile_x_inc = out_dims[0];
