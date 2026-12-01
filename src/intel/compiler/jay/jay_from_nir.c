@@ -5213,6 +5213,7 @@ jay_compile_simd(const struct intel_device_info *devinfo,
 
 static void
 jay_merge_shader_info(struct intel_shader_info *dst,
+                      const struct intel_device_info *devinfo,
                       const struct intel_shader_info *src,
                       unsigned offset)
 {
@@ -5225,19 +5226,22 @@ jay_merge_shader_info(struct intel_shader_info *dst,
 
    if (dst->stage == MESA_SHADER_FRAGMENT) {
       dst->fs.uses_fs_config |= src->fs.uses_fs_config;
-
+      uint16_t src_grf = devinfo->ver >= 35 ? src->grf_used : 0;
       if (src->fs.dispatch_8) {
          dst->fs.dispatch_8 = true;
+         dst->fs.grf_used_8 = src_grf;
       } else if (src->fs.dispatch_16) {
          dst->fs.dispatch_16 = true;
          dst->fs.prog_offset_16 = offset;
          dst->fs.dispatch_grf_start_reg_16 =
             src->fs.dispatch_grf_start_reg_16;
+         dst->fs.grf_used_16 = src_grf;
       } else if (src->fs.dispatch_32) {
          dst->fs.dispatch_32 = true;
          dst->fs.prog_offset_32 = offset;
          dst->fs.dispatch_grf_start_reg_32 =
             src->fs.dispatch_grf_start_reg_32;
+         dst->fs.grf_used_32 = src_grf;
       }
    }
 }
@@ -5431,7 +5435,7 @@ jay_compile(const struct intel_device_info *devinfo,
       if (s == 0)
          bin->info = *variant_info;
       else
-         jay_merge_shader_info(&bin->info, variant_info, offset);
+         jay_merge_shader_info(&bin->info, devinfo, variant_info, offset);
 
       bin->stats[s++] = variants[i].bin->stats[0];
 
