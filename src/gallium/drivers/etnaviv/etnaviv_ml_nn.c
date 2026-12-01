@@ -1150,6 +1150,21 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
          map->in_image_y_offset_bit_3 = 0x1;
          map->unused7_2 = nn_core_version == 8;
          map->unused7_3 = nn_core_version == 8;
+      } else if (nn_core_version < 8 && operation->pooling_first_pixel &&
+                 operation->stride == 2) {
+         /*
+          * The core runs the convolution with stride 1 and keeps the first
+          * pixel of each 2x2 block. With SAME padding the stride 2 windows
+          * start pad_x/pad_y pixels before the image, which is not zero for
+          * odd image sizes, so move the input by as much.
+          */
+         int pad_x = MAX2((int)((output_width - 1) * 2 + weight_width) - (int)input_width, 0) / 2;
+         int pad_y = MAX2((int)((output_height - 1) * 2 + weight_height) - (int)input_height, 0) / 2;
+
+         map->in_image_x_offset = -pad_x & 0x7;
+         map->in_image_y_offset = -pad_y & 0x7;
+         map->in_image_x_offset_bit_3 = (-pad_x >> 3) & 0x1;
+         map->in_image_y_offset_bit_3 = (-pad_y >> 3) & 0x1;
       }
    }
 
