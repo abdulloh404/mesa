@@ -18,8 +18,8 @@ import io
 from tabulate import tabulate
 
 import gitlab
-from gitlab_common import read_token
 from rich import print
+from utils.gitlab_common import read_token
 
 
 MARGE_BOT_USER_ID = 9716

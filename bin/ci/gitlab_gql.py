@@ -18,11 +18,14 @@ from typing import Any, Iterable, Optional, TypedDict, Union
 
 import yaml
 from filecache import DAY, filecache
-from gitlab_common import get_token_from_default_dir, is_gitlab_job
 from gql import Client, gql
 from gql.transport.requests import RequestsHTTPTransport
 from graphql import DocumentNode
 from rich.console import Console
+from utils.gitlab_common import (
+    get_token_from_default_dir,
+    is_gitlab_job,
+)
 
 DEFAULT_TERMINAL_SIZE: int = 80  # columns
 

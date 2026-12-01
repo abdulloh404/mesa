@@ -27,7 +27,7 @@ from typing import Callable, Dict, TYPE_CHECKING, Iterable, Literal, Optional, T
 
 import gitlab
 import gitlab.v4.objects
-from gitlab_common import (
+from utils.gitlab_common import (
     GITLAB_URL,
     TOKEN_DIR,
     get_server_and_project_from_url,

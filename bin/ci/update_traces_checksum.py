@@ -21,9 +21,15 @@ from subprocess import check_output
 from tomledit import Document
 
 import gitlab
-from gitlab_common import (get_gitlab_project, read_token, wait_for_pipeline,
-                           get_gitlab_pipeline_from_url, TOKEN_DIR, get_token_from_default_dir)
 from rich import print
+from utils.gitlab_common import (
+    get_gitlab_project,
+    get_gitlab_pipeline_from_url,
+    get_token_from_default_dir,
+    read_token,
+    wait_for_pipeline,
+    TOKEN_DIR,
+)
 
 
 DESCRIPTION_FILE = "export PIGLIT_REPLAY_DESCRIPTION_FILE=.*/install/(.*)$"

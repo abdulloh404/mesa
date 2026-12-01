@@ -21,8 +21,12 @@ from ci_gantt_chart import generate_gantt_chart
 from gitlab import Gitlab
 from gitlab.base import RESTObject
 from gitlab.v4.objects import Project, ProjectPipeline
-from gitlab_common import (GITLAB_URL, get_gitlab_pipeline_from_url,
-                           get_token_from_default_dir, read_token)
+from utils.gitlab_common import (
+    GITLAB_URL,
+    get_gitlab_pipeline_from_url,
+    get_token_from_default_dir,
+    read_token
+)
 
 
 class MockGanttExit(Exception):
