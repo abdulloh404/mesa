@@ -960,6 +960,21 @@ etna_ml_lower_fully_connected(struct etna_ml_subgraph *subgraph,
    operation->weight_scale = poperation->conv.weight_tensor->scale;
    operation->weight_signed = poperation->conv.weight_tensor->is_signed;
 
+   /*
+    * V7 cores that read their coefficients through the Huffman decoder hang
+    * on the V7 fully connected layout. A fully connected layer is a pointwise
+    * convolution of a 1x1 image, so run it as one.
+    */
+   const struct etna_core_info *info = etna_gpu_get_core_info(subgraph->screen->npu);
+   if (subgraph->screen->specs.nn_core_version < 8 &&
+       etna_core_has_feature(info, ETNA_FEATURE_COEF_COMPRESSION_ENHANCEMENT)) {
+      operation->fully_connected = false;
+      operation->pointwise = true;
+      operation->input_channels = operation->input_width;
+      operation->input_width = 1;
+      operation->weight_width = 1;
+   }
+
    if (poperation->conv.bias_tensor) {
       unsigned fc_bias_size = poperation->conv.bias_tensor->dims[0] *
                               poperation->conv.bias_tensor->dims[1] *
