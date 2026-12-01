@@ -826,6 +826,9 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
       p.RCCRHWOOptimizationDisable =
          intel_needs_workaround(device->info, 14024015672);
       p.RCCRHWOOptimizationDisableMask = true;
+#if GFX_VER >= 35
+      p.EnableRegisterperthreadforKSP1 = true;
+#endif
    }
 #endif
 

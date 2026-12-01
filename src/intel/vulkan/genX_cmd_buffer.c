@@ -2450,6 +2450,9 @@ genX(cmd_buffer_apply_pipe_flushes)(struct anv_cmd_buffer *cmd_buffer)
             p.RCCRHWOOptimizationDisable =
                !cmd_buffer->state.pending_rhwo_optimization_enabled;
             p.RCCRHWOOptimizationDisableMask = true;
+#if GFX_VER >= 35
+            p.EnableRegisterperthreadforKSP1 = true;
+#endif
          }
       }
 #endif
