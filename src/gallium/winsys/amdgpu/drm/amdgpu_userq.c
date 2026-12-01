@@ -81,10 +81,34 @@ userq_log_thread(void *data)
       for (unsigned i = 0; i < AMDGPU_MAX_QUEUES; i++) {
          userq = &aws->queues[i].userq;
          if (userq->base.userq_handle) {
-            uint64_t last_submitted_job = *userq->base.wptr_bo_map;
-            uint64_t last_completed_job =
+            uint64_t last_submitted_job;
+            uint64_t last_completed_job;
+            uint64_t last_write_data_pkt_dbg_count;
+
+            if (userq->follower) {
+               last_submitted_job = *userq->follower->base.wptr_bo_map;
+               last_completed_job = *userq->follower->base.user_fence_ptr;
+               last_write_data_pkt_dbg_count = *userq->follower->base.write_data_pkt_dbg_count_ptr;
+
+               if (userq->follower->base.last_submitted_job != last_submitted_job ||
+                   userq->follower->base.last_completed_job != last_completed_job ||
+                   userq->follower->base.last_write_data_pkt_dbg_count !=
+                   last_write_data_pkt_dbg_count) {
+                  mesa_logi("amdgpu: uq_log: %s:  submitted_job=%llx  completed_job=%llx"
+                           " write_data_pkt_dbg_count=%llx\n",
+                            "comp_f", (long long)last_submitted_job, (long long)last_completed_job,
+                            (long long)last_write_data_pkt_dbg_count);
+                  userq->follower->base.last_submitted_job = last_submitted_job;
+                  userq->follower->base.last_completed_job = last_completed_job;
+                  userq->follower->base.last_write_data_pkt_dbg_count =
+                     last_write_data_pkt_dbg_count;
+               }
+            }
+
+            last_submitted_job = *userq->base.wptr_bo_map;
+            last_completed_job =
                ac_userq_dw_to_native_unit(&userq->base, *userq->base.user_fence_ptr);
-            uint64_t last_write_data_pkt_dbg_count = *userq->base.write_data_pkt_dbg_count_ptr;
+            last_write_data_pkt_dbg_count = *userq->base.write_data_pkt_dbg_count_ptr;
 
             if (userq->base.last_submitted_job != last_submitted_job ||
                 userq->base.last_completed_job != last_completed_job ||
