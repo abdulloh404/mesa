@@ -64,7 +64,7 @@ amdgpu_userq_start_log_thread(struct amdgpu_winsys *aws);
 
 bool
 amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum amd_ip_type ip_type,
-                  unsigned queue_index);
+                  unsigned priority);
 void
 amdgpu_userq_deinit(struct amdgpu_winsys *aws, struct amdgpu_userq *userq);
 

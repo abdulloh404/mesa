@@ -141,7 +141,7 @@ amdgpu_userq_deinit(struct amdgpu_winsys *aws, struct amdgpu_userq *userq)
 
 bool
 amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum amd_ip_type ip_type,
-                  unsigned queue_index)
+                  unsigned priority)
 {
    int r = -1;
    uint32_t hw_ip_type;
@@ -241,9 +241,7 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
    }
 
    uint64_t ring_va = amdgpu_bo_get_va(userq->gtt_bo);
-   unsigned priority = queue_index == AMDGPU_QUEUE_GFX_HIGH_PRIO ?
-                          AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_HIGH :
-                          AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_NORMAL_LOW;
+   userq->base.priority = priority;
 
    switch (userq->base.ip_type) {
    case AMD_IP_GFX:
@@ -263,10 +261,10 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
                                   get_real_bo(amdgpu_winsys_bo(userq->doorbell_bo))->kms_handle,
                                   userq->base.doorbell_index, ring_va, AC_USERQ_RING_SIZE,
                                   amdgpu_bo_get_va(userq->wptr_bo), userq->base.rptr_va, mqd,
-                                  priority, &userq->base.userq_handle);
-      if (r == -EACCES && priority == AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_HIGH) {
+                                  userq->base.priority, &userq->base.userq_handle);
+      if (r == -EACCES && userq->base.priority == AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_HIGH) {
          /* Try again with a lower priority. */
-         priority = AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_NORMAL_HIGH;
+         userq->base.priority = AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_NORMAL_HIGH;
          continue;
       }
       break;
