@@ -24,7 +24,7 @@ radv_invocation_cluster_init(struct radv_invocation_cluster *cluster, uint32_t c
 }
 
 #define radv_read_invocation(cluster, index, value)                                                                    \
-   subgroupShuffle(value, (gl_SubgroupInvocationID & (~(cluster.cluster_size - 1))) + index)
+   shuffle(value, ((uint32_t)load_subgroup_invocation() & (~((cluster)->cluster_size - 1))) + index)
 
 uint32_t
 radv_ballot(struct radv_invocation_cluster *cluster, bool value)

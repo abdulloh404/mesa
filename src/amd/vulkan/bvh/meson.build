@@ -4,13 +4,6 @@
 # source file, output name, defines
 bvh_shaders = [
   [
-    'encode_gfx12.comp',
-    'encode_gfx12',
-  ],[
-    'encode_triangles_gfx12.comp',
-    'encode_triangles_gfx12',
-  ],
-  [
     'update.comp',
     'update',
   ],
@@ -57,6 +50,8 @@ endforeach
 
 bvh_c_shaders = [
   'encode',
+  'encode_gfx12',
+  'encode_triangles_gfx12',
   'header',
   'copy',
   'copy_addrs',

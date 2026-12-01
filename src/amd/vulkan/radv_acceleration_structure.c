@@ -30,12 +30,12 @@ static const uint8_t encode_nir[] = {
 #include "bvh/encode_nir.bin"
 };
 
-static const uint32_t encode_gfx12_spv[] = {
-#include "bvh/encode_gfx12.spv.h"
+static const uint8_t encode_gfx12_nir[] = {
+#include "bvh/encode_gfx12_nir.bin"
 };
 
-static const uint32_t encode_triangles_gfx12_spv[] = {
-#include "bvh/encode_triangles_gfx12.spv.h"
+static const uint8_t encode_triangles_gfx12_nir[] = {
+#include "bvh/encode_triangles_gfx12_nir.bin"
 };
 
 static const uint8_t header_nir[] = {
@@ -856,8 +856,8 @@ radv_encode_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
       radv_utrace_begin_encode_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_gfx12_spv,
-                                sizeof(encode_gfx12_spv), sizeof(struct encode_gfx12_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_gfx12_nir,
+                                    sizeof(encode_gfx12_nir), sizeof(struct encode_gfx12_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -916,9 +916,9 @@ radv_encode_triangles_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_
       radv_utrace_begin_encode_triangles(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE_TRIANGLES_GFX12,
-                                encode_triangles_gfx12_spv, sizeof(encode_triangles_gfx12_spv),
-                                sizeof(struct encode_triangles_gfx12_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE_TRIANGLES_GFX12,
+                                    encode_triangles_gfx12_nir, sizeof(encode_triangles_gfx12_nir),
+                                    sizeof(struct encode_triangles_gfx12_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -980,10 +980,10 @@ radv_encode_triangles_retry_gfx12(VkCommandBuffer commandBuffer, struct vk_devic
       radv_utrace_begin_encode_triangles_retry(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE_TRIANGLES_GFX12,
-                                encode_triangles_gfx12_spv, sizeof(encode_triangles_gfx12_spv),
-                                sizeof(struct encode_triangles_gfx12_args),
-                                build_flags | RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE_TRIANGLES_GFX12,
+                                    encode_triangles_gfx12_nir, sizeof(encode_triangles_gfx12_nir),
+                                    sizeof(struct encode_triangles_gfx12_args),
+                                    build_flags | RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];

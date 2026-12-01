@@ -246,7 +246,7 @@ struct radv_gfx12_instance_node_user_data {
 #define RADV_GFX12_PRIMITIVE_NODE_HEADER_SIZE 52
 
 /* Size of a primitive pair description in bits. */
-#define RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE 29
+#define RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE 29u
 
 struct radv_gfx12_primitive_node {
    uint32_t dwords[32];

@@ -125,11 +125,12 @@ radv_gfx12_box_child
 radv_gfx12_box_node_encoder_get_child(struct radv_gfx12_box_node_encoder *encoder, vk_aabb child_aabb, uint32_t type,
                                       uint32_t size, uint32_t flags, uint32_t mask)
 {
-   struct radv_gfx12_box_child box_child;
-   box_child.cull_flags = flags;
-   box_child.instance_mask = mask;
-   box_child.node_type = type;
-   box_child.node_size = size;
+   struct radv_gfx12_box_child box_child = {
+      .cull_flags = flags,
+      .instance_mask = mask,
+      .node_type = type,
+      .node_size = size,
+   };
 
    radv_gfx12_box_node_encoder_set_child_bounds(encoder, &box_child, child_aabb);
 
@@ -250,7 +251,7 @@ radv_encode_triangle_single_gfx12(VOID_REF dst, vk_ir_triangle_node src)
    bit_writer_write(&child_writer, src.geometry_id_and_flags & 0xfffffff, 28);
    bit_writer_write(&child_writer, src.triangle_id, 28);
 
-   bit_writer_skip_to(&child_writer, 32 * 32 - RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE);
+   bit_writer_skip_to(&child_writer, 32u * 32u - RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE);
 
    uint32_t opaque = (src.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0 ? 1 : 0;
 
@@ -315,7 +316,7 @@ radv_encode_triangle_pair_gfx12(VOID_REF dst, vk_ir_triangle_node src0, vk_ir_tr
    bit_writer_write(&child_writer, src0.triangle_id, 28);
    bit_writer_write(&child_writer, src1.triangle_id, 28);
 
-   bit_writer_skip_to(&child_writer, 32 * 32 - RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE);
+   bit_writer_skip_to(&child_writer, 32u * 32u - RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE);
 
    uint32_t opaque0 = (src0.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0 ? 1 : 0;
    uint32_t opaque1 = (src1.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0 ? 1 : 0;
@@ -365,7 +366,7 @@ radv_encode_aabb_gfx12(VOID_REF dst, vk_ir_aabb_node src)
    bit_writer_write(&child_writer, src.geometry_id_and_flags & 0xfffffff, 28);
    bit_writer_write(&child_writer, src.primitive_id, 28);
 
-   bit_writer_skip_to(&child_writer, 32 * 32 - RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE);
+   bit_writer_skip_to(&child_writer, 32u * 32u - RADV_GFX12_PRIMITIVE_NODE_PAIR_DESC_SIZE);
 
    uint32_t opaque = (src.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0 ? 1 : 0;
 
@@ -420,7 +421,6 @@ radv_encode_instance_gfx12(struct radv_gfx12_instance_node *dst, vk_ir_instance_
    dst->wto_matrix = mat4_to_mat3x4(wto_matrix);
 
    uint32_t flags = src.sbt_offset_and_flags >> 24;
-   uint32_t instance_pointer_flags = 0;
 
    uint64_t bvh_addr = addr_to_node(src.base_ptr + blas_header.base.bvh_offset);
    bvh_addr |= radv_encode_blas_pointer_flags(flags, blas_header.base.geometry_type);
