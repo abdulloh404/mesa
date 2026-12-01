@@ -875,6 +875,10 @@ impl DeviceBase {
             add_ext(2, 0, 0, "cl_qcom_bitreverse");
         }
 
+        if self.udot_4x8_sat_supported() && self.sudot_4x8_sat_supported() {
+            add_ext(2, 0, 0, "cl_qcom_dot_product8");
+        }
+
         // extra caps for librusticl, which aren't necessarily exposed to
         // users:
         let mut spirv_caps_librusticl = spirv_caps.clone();
@@ -884,7 +888,6 @@ impl DeviceBase {
                 SpvCapability::SpvCapabilityAsmINTEL,
                 true);
         }
-
         self.extensions = exts;
         self.clc_features = feats;
         self.extension_string = exts_str.join(" ");
@@ -1433,6 +1436,7 @@ impl DeviceBase {
             integer_dot_product: true,
             intel_subgroups: self.intel_subgroups_supported(),
             qcom_bitreverse: !nir_options.lower_bitfield_reverse,
+            qcom_dot_product8: self.udot_4x8_sat_supported() && self.sudot_4x8_sat_supported(),
             kernel_clock: self.kernel_clock_supported(),
             subgroups: subgroups_supported,
             subgroups_ballot: self.subgroup_ballot_supported(),
