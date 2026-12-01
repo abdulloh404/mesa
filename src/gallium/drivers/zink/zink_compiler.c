@@ -1310,8 +1310,10 @@ zink_screen_init_compiler(struct zink_screen *screen)
    if (zink_driverid(screen) == VK_DRIVER_ID_NVIDIA_PROPRIETARY)
       screen->nir_options.max_unroll_iterations = 32;
 
-   if (!screen->info.feats.features.shaderInt64)
+   if (!screen->info.feats.features.shaderInt64) {
       screen->nir_options.lower_int64_options = ~0;
+      screen->nir_options.lower_hadd64 = true;
+   }
 
    if (!screen->info.feats.features.shaderFloat64) {
       screen->nir_options.lower_doubles_options = ~0;
@@ -1406,6 +1408,11 @@ zink_screen_init_compiler(struct zink_screen *screen)
    if (screen->info.have_INTEL_shader_integer_functions2) {
       screen->nir_options.has_imul_32x16 = true;
       screen->nir_options.has_umul_32x16 = true;
+      screen->nir_options.has_uclz = true;
+      screen->nir_options.lower_hadd = false;
+      screen->nir_options.lower_iadd_sat = false;
+      screen->nir_options.lower_uadd_sat = false;
+      screen->nir_options.lower_usub_sat = false;
    }
 }
 
