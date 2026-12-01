@@ -899,16 +899,7 @@ blorp_clear(struct blorp_batch *batch,
    if (color_write_disable)
       use_simd16_replicated_data = false;
 
-   if (!blorp_params_get_clear_kernel(batch, &params, false,
-                                      use_simd16_replicated_data,
-                                      clear_rgb_as_red)) {
-      mesa_loge("%s: failed to get kernel", __func__);
-      return;
-   }
-
-   if (!compute && !blorp_ensure_sf_program(batch, &params))
-      return;
-
+   bool has_kernel = false;
    assert(num_layers > 0);
    while (num_layers > 0) {
       blorp_surface_info_init(batch, &params.dst, surf, level,
@@ -975,6 +966,20 @@ blorp_clear(struct blorp_batch *batch,
        * 512 but a maximum 3D texture size is much larger.
        */
       params.num_layers = MIN2(params.dst.view.array_len, num_layers);
+
+      if (!has_kernel) {
+         if (!blorp_params_get_clear_kernel(batch, &params, false,
+                                            use_simd16_replicated_data,
+                                            clear_rgb_as_red)) {
+            mesa_loge("%s: failed to get kernel", __func__);
+            return;
+         }
+
+         if (!compute && !blorp_ensure_sf_program(batch, &params))
+            return;
+
+         has_kernel = true;
+      }
 
       const unsigned max_image_width = 16 * 1024;
       if (params.dst.surf.logical_level0_px.width > max_image_width) {
