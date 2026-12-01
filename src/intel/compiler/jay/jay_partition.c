@@ -420,11 +420,16 @@ jay_partition_grf(jay_shader *shader)
       uniform_grfs = DIV_ROUND_UP(MAX2(demand[UGPR], min_ugprs), ugpr_per_grf) +
                      spilling_grfs;
 
+      /* A matrix multiply wants room to keep its next loads in flight. */
+      const unsigned min_grfs =
+         mesa_shader_stage_uses_workgroup(shader->stage) &&
+         shader->info.wg.uses_systolic ? 128 : 96;
+
       hw_grfs =
          intel_vrt_register_file_size(shader->devinfo,
                                       shader->info.source_hash,
                                       MAX2(uniform_grfs + estimate_nonunif_grf,
-                                           96));
+                                           min_grfs));
 
       /* We want to determine a good GPR/UGPR split by the demand calculation.
        * At minimum we need to not spill UGPRs, but if GPR pressure is low we
