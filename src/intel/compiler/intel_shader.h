@@ -845,6 +845,22 @@ struct intel_shader_info {
          uint32_t prog_offset_32;
 
          /**
+          * Bspec 56423 (r74553) HSD 14023730982
+          *
+          * GFX35+: Trackers of the used GRF registers per SIMD width in
+          * _compiled_ shader variants.
+          *
+          * Values of these fields are only valid when the corresponding SIMD
+          * dispatch_* are enabled. These are used in addition to the
+          * 'grf_used' which tracks the number of used GRF registers
+          * in a single shader (variant).
+          */
+         uint16_t grf_used_8;
+         uint16_t grf_used_16;
+         uint16_t grf_used_32;
+         uint16_t grf_used_multi;
+
+         /**
           * Number of slots (16B) chunks dedicated to per primitive payload.
           */
          unsigned num_per_primitive_inputs;
@@ -972,7 +988,7 @@ struct intel_shader_info {
          /** Whether the shader was compiled with a preference for SIMD32. */
          bool prefer_simd32;
 
-         uint8_t pad0[170];
+         uint8_t pad0[162];
       } fs;
       struct {
          struct brw_tue_map map;

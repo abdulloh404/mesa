@@ -2643,6 +2643,7 @@ brw_bsr(const struct intel_device_info *devinfo,
 
 static void
 brw_to_binary_merge_fs_info(struct intel_shader_info *dst,
+                            const struct intel_device_info *devinfo,
                             const struct intel_shader_info *src,
                             unsigned prog_offset)
 {
@@ -2655,19 +2656,27 @@ brw_to_binary_merge_fs_info(struct intel_shader_info *dst,
    dst->fs.pulls_bary |= src->fs.pulls_bary;
    dst->fs.has_side_effects |= src->fs.has_side_effects;
 
+   uint16_t src_grf = devinfo->ver >= 35 ? src->grf_used : 0;
+   if (src->fs.dispatch_8) {
+      dst->fs.grf_used_8 = src_grf;
+   }
+
    if (src->fs.dispatch_multi) {
       dst->fs.dispatch_multi = src->fs.dispatch_multi;
       dst->fs.max_polygons = src->fs.max_polygons;
+      dst->fs.grf_used_multi = src_grf;
    }
 
    if (src->fs.dispatch_16) {
       dst->fs.prog_offset_16 = prog_offset;
       dst->fs.dispatch_grf_start_reg_16 = src->fs.dispatch_grf_start_reg_16;
+      dst->fs.grf_used_16 = src_grf;
    }
 
    if (src->fs.dispatch_32) {
       dst->fs.prog_offset_32 = prog_offset;
       dst->fs.dispatch_grf_start_reg_32 = src->fs.dispatch_grf_start_reg_32;
+      dst->fs.grf_used_32 = src_grf;
    }
 }
 
@@ -2780,8 +2789,8 @@ brw_to_binary(const brw_to_binary_params *p)
                                 shader->info.grf_used);
 
       if (bin->info.stage == MESA_SHADER_FRAGMENT) {
-         brw_to_binary_merge_fs_info(&bin->info, &shader->info,
-                                     shader->start_offset);
+         brw_to_binary_merge_fs_info(&bin->info, p->compiler->devinfo,
+                                     &shader->info, shader->start_offset);
       }
 
       if (mesa_shader_stage_uses_workgroup(bin->info.stage)) {
