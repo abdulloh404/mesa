@@ -906,8 +906,10 @@ amdgpu_cs_create(struct radeon_cmdbuf *rcs,
       goto fail;
 
    if (acs->aws->info.userq_ip_mask & BITFIELD_BIT(acs->ip_type)) {
-      if (!amdgpu_userq_init(acs->aws, &acs->aws->queues[acs->queue_index].userq, ip_type,
-                             acs->queue_index))
+      unsigned priority = acs->queue_index == AMDGPU_QUEUE_GFX_HIGH_PRIO ?
+         AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_HIGH :
+         AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_NORMAL_LOW;
+      if (!amdgpu_userq_init(acs->aws, &acs->aws->queues[acs->queue_index].userq, ip_type, priority))
          goto fail;
    }
 
