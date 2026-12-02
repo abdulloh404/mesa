@@ -285,6 +285,16 @@ can_move_instr(nir_instr *instr, opt_preamble_ctx *ctx)
           tex->op != nir_texop_tex) {
          return false;
       }
+
+      /* pan_nir_opt_var_tex() can fold a varying load into the texture. The
+       * varying is still read per pixel, so the result isn't uniform even
+       * though none of the texture's sources are per-pixel.
+       */
+      if (nir_tex_instr_src_index(tex, nir_tex_src_var_handle_pan) >= 0 ||
+          nir_tex_instr_src_index(tex, nir_tex_src_var_buf_offset_pan) >= 0) {
+         return false;
+      }
+
       return can_move_srcs(instr, ctx);
    }
    case nir_instr_type_alu:
