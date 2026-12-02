@@ -1235,7 +1235,8 @@ jay_simd_width_logical(const jay_shader *s, const jay_inst *I)
    }
 
    bool dst_size_from_src =
-      I->op == JAY_OPCODE_MUL_32_PART || I->op == JAY_OPCODE_MULLH;
+      I->op == JAY_OPCODE_MUL_32_PART || I->op == JAY_OPCODE_MULLH ||
+      (I->op == JAY_OPCODE_CMP && jay_is_null(I->dst));
    unsigned type_size_B = jay_type_size_B(type);
    unsigned dst_size_B = dst_size_from_src ? jay_num_regs(I->src[0]) * 2 :
                                              jay_num_regs(I->dst) * 2;

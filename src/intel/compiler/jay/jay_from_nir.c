@@ -368,6 +368,7 @@ jay_nir_is_cvec_tile(const nir_def *def)
    case nir_intrinsic_load_cvec_tile_global_intel:
    case nir_intrinsic_load_cvec_tile_ssbo_intel:
    case nir_intrinsic_load_cvec_tile_block_global_intel:
+   case nir_intrinsic_decode_cvec_tile_fp8_intel:
       return true;
    default:
       return false;
@@ -2012,6 +2013,73 @@ jay_emit_cvec_tile_load(struct nir_to_jay_state *nj,
 }
 
 static void
+emit_e4m3_row(jay_builder *b, jay_def dst, jay_def e4m3_u16)
+{
+   const unsigned words = jay_num_values(dst);
+
+#define ROW_OP(op, type, ...)                                                  \
+   ({                                                                          \
+      jay_def _r = jay_alloc_def(b, UGPR, 32, words);                          \
+      jay_##op(b, JAY_TYPE_##type, _r, __VA_ARGS__);                           \
+      _r;                                                                      \
+   })
+#define ROW_CMP(cond, a, c)                                                    \
+   ({                                                                          \
+      jay_def _f = jay_alloc_def(b, FLAG, jay_flag_bits(b->func), 1);           \
+      jay_CMP(b, JAY_TYPE_U16, GEN_CONDITION_##cond, _f, a, c)->uniform =      \
+         true;                                                                 \
+      _f;                                                                      \
+   })
+
+   jay_def mag = ROW_OP(AND, U16, e4m3_u16, 0x7f);
+   jay_def shifted = ROW_OP(SHL, U16, mag, 7);
+   jay_def normal = ROW_OP(ADD, U16, shifted, 0x2000);
+
+   /* E4M3 subnormals are mag * 2^-9; (2^-6 + mag * 2^-9) - 2^-6 is exact
+    * in FP16 for all mag in 0..7.
+    */
+   jay_def biased = ROW_OP(OR, U16, shifted, 0x2400);
+   jay_def subnormal = ROW_OP(ADD, F16, biased, jay_imm(0xa400) /* -2^-6 */);
+
+   jay_def val = ROW_OP(SEL, U16, subnormal, normal, ROW_CMP(LT, mag, 8));
+
+   /* E4M3 is the finite-only FN variant: S.1111.111 is NaN. */
+   val = ROW_OP(SEL, U16, 0x7e00, val, ROW_CMP(EQ, mag, 0x7f));
+
+   jay_def sign = ROW_OP(SHL, U16, ROW_OP(AND, U16, e4m3_u16, 0x80), 8);
+   jay_OR(b, JAY_TYPE_U16, dst, val, sign);
+
+#undef ROW_CMP
+#undef ROW_OP
+}
+
+/* Decode a packed 128-byte (32-dword) FP8 positional tile into a 256-byte
+ * (64-dword) FP16 positional tile, one 16-element row at a time using
+ * mask-disabled packed 16-bit UGPR ALU.
+ */
+static void
+jay_emit_cvec_tile_fp8_decode(jay_builder *b,
+                              jay_def dst,
+                              jay_def src,
+                              bool e4m3)
+{
+   assert(src.file == UGPR && jay_num_values(src) == 32);
+
+   for (unsigned row = 0; row < 8; ++row) {
+      jay_def raw_row = jay_extract_channels(b, src, row * 4, 4);
+      jay_def dst_row = jay_extract_range(dst, row * 8, 8);
+      jay_def unpacked = jay_alloc_def(b, UGPR, 32, jay_num_values(dst_row));
+
+      jay_CVT(b, JAY_TYPE_U16, unpacked, raw_row, JAY_TYPE_U8, JAY_ROUND, 0);
+
+      if (e4m3)
+         emit_e4m3_row(b, dst_row, unpacked);
+      else
+         jay_SHL(b, JAY_TYPE_U16, dst_row, unpacked, 8);
+   }
+}
+
+static void
 jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 {
    jay_builder *b = &nj->bld;
@@ -3487,6 +3555,12 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    case nir_intrinsic_load_cvec_tile_global_intel:
    case nir_intrinsic_load_cvec_tile_ssbo_intel:
       jay_emit_cvec_tile_load(nj, intr);
+      break;
+
+   case nir_intrinsic_decode_cvec_tile_fp8_intel:
+      jay_emit_cvec_tile_fp8_decode(
+         b, dst, nj_src(b, intr->src[0]),
+         nir_intrinsic_matrix_interpretation(intr) == NIR_CVEC_TYPE_FLOAT_E4M3);
       break;
 
    case nir_intrinsic_dpas_native_intel:
