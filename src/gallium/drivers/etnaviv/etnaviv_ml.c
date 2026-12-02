@@ -349,6 +349,15 @@ lower_operations(struct etna_ml_subgraph *subgraph,
              poperation->type == PIPE_ML_OPERATION_TYPE_CONCATENATION)
             operation_layout = ETNA_ML_LAYOUT_NCHW;
 
+         /*
+          * A channels-last to channels-first transpose is lowered to a bypass,
+          * which is only correct if its input is already in channels-first
+          * order.
+          */
+         if (poperation->type == PIPE_ML_OPERATION_TYPE_TRANSPOSE &&
+             poperation->transpose.perm[1] == 3)
+            operation_layout = ETNA_ML_LAYOUT_NCHW;
+
          if (!etna_ml_find_producer(poperations, count, poperation->input_tensors[i]->index)) {
             /* In TensorFlow Lite, graph inputs are in channel-last */
             tensor->act_layout = ETNA_ML_LAYOUT_NHWC;
