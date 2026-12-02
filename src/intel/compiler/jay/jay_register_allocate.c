@@ -1133,11 +1133,20 @@ assign_regs_for_inst(jay_ra_state *ra, jay_inst *I)
          unsigned lu = jay_source_last_use_bit(saved_srcs, s);
 
          killed = true;
-         for (unsigned i = 0; i < size; ++i) {
-            if (jay_channel(I->src[s], i) == 0 ||
-                !BITSET_TEST(ra->block->last_use, ra->lu + lu + i)) {
-               killed = false;
-               break;
+
+         /* Prevent Dst/Src1 overlaps for DPAS. */
+         if (I->op == JAY_OPCODE_DPAS &&
+             (s == 1 || jay_defs_equivalent(var, I->src[1]))) {
+            killed = false;
+         }
+
+         if (killed) {
+            for (unsigned i = 0; i < size; ++i) {
+               if (jay_channel(I->src[s], i) == 0 ||
+                   !BITSET_TEST(ra->block->last_use, ra->lu + lu + i)) {
+                  killed = false;
+                  break;
+               }
             }
          }
 
