@@ -96,6 +96,7 @@ struct dmabuf_feedback_tranche {
 struct dmabuf_feedback {
    dev_t main_device;
    struct dmabuf_feedback_format_table format_table;
+   struct util_dynarray format_indices;
    struct util_dynarray tranches;
    struct dmabuf_feedback_tranche pending_tranche;
 };
@@ -900,6 +901,7 @@ dmabuf_feedback_fini(struct dmabuf_feedback *dmabuf_feedback)
    util_dynarray_fini(&dmabuf_feedback->tranches);
 
    dmabuf_feedback_format_table_fini(&dmabuf_feedback->format_table);
+   util_dynarray_fini(&dmabuf_feedback->format_indices);
 }
 
 static int
@@ -913,6 +915,7 @@ dmabuf_feedback_init(struct dmabuf_feedback *dmabuf_feedback)
    dmabuf_feedback->tranches = UTIL_DYNARRAY_INIT;
 
    dmabuf_feedback_format_table_init(&dmabuf_feedback->format_table);
+   dmabuf_feedback->format_indices = UTIL_DYNARRAY_INIT;
 
    return 0;
 }
@@ -973,9 +976,6 @@ default_dmabuf_feedback_tranche_formats(void *data,
 {
    struct wsi_wl_display *display = data;
    struct dmabuf_feedback *feedback = &display->dmabuf_feedback;
-   uint32_t format;
-   uint64_t modifier;
-   uint16_t *index;
 
    /* We couldn't map the format table or the compositor didn't advertise it,
     * so we have to ignore the feedback. */
@@ -983,12 +983,10 @@ default_dmabuf_feedback_tranche_formats(void *data,
        feedback->format_table.data == NULL)
       return;
 
-   wl_array_for_each(index, indices) {
-      format = feedback->format_table.data[*index].format;
-      modifier = feedback->format_table.data[*index].modifier;
-      wsi_wl_display_add_drm_format_modifier(display, &display->formats,
-                                             format, modifier);
-   }
+   /* Defer populating display->formats until display->same_gpu is resolved. */
+   const size_t num_indices = indices->size / sizeof(uint16_t);
+   if (num_indices > 0)
+      util_dynarray_append_array(&feedback->format_indices, uint16_t, indices->data, num_indices);
 }
 
 static void
@@ -1775,6 +1773,12 @@ wsi_wl_display_init(struct wsi_wayland *wsi_wl,
                   minor(display->dmabuf_feedback.main_device) == wsi_wl->wsi->drm_info.primaryMinor);
                display->display_device_dev = display->dmabuf_feedback.main_device;
             }
+         }
+
+         util_dynarray_foreach(&display->dmabuf_feedback.format_indices, uint16_t, index) {
+            const uint32_t format = display->dmabuf_feedback.format_table.data[*index].format;
+            const uint64_t modifier = display->dmabuf_feedback.format_table.data[*index].modifier;
+            wsi_wl_display_add_drm_format_modifier(display, &display->formats, format, modifier);
          }
    }
 
