@@ -1638,11 +1638,11 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       srcs[1] = jay_collect_two(b, data, data2);
    }
 
-   jay_def ex_desc = jay_null();
+   jay_def ind_desc0 = jay_null();
    if (scratch) {
       /* TODO: Once we have an address register RA, we should CSE these */
-      ex_desc = jay_alloc_def(b, UGPR, 32, 1);
-      jay_SHR(b, JAY_TYPE_U32, ex_desc, jay_scratch_surface(nj), 4);
+      ind_desc0 = jay_alloc_def(b, UGPR, 32, 1);
+      jay_SHR(b, JAY_TYPE_U32, ind_desc0, jay_scratch_surface(nj), 4);
 
       if (has_dest) {
          b->shader->fills++;
@@ -1673,7 +1673,7 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
        * loops in NIR, but we can sometimes get here with GPR bti_indirect due
        * to application's creative use of Uniform decorations. Uniformize.
        */
-      ex_desc = emit_uniformize(nj, bti_indirect);
+      ind_desc0 = emit_uniformize(nj, bti_indirect);
 
       if (surf_type == LSC_ADDR_SURFTYPE_SS ||
           surf_type == LSC_ADDR_SURFTYPE_BSS) {
@@ -1690,7 +1690,7 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          /* TODO: Move the SHL to NIR for CSE? */
          assert(surf_type == LSC_ADDR_SURFTYPE_BTI);
          assert(base_offset == 0);
-         ex_desc = jay_SHL_u32(b, emit_uniformize(nj, bti_indirect), 24);
+         ind_desc0 = jay_SHL_u32(b, emit_uniformize(nj, bti_indirect), 24);
       }
    }
 
@@ -1701,7 +1701,7 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
             .pure = nir_intrinsic_can_reorder(intr),
             .bindless = surf_type == LSC_ADDR_SURFTYPE_BSS ||
                         surf_type == LSC_ADDR_SURFTYPE_SS,
-            .ex_desc = ex_desc, .skip_helpers = skip_helpers);
+            .ind_desc0 = ind_desc0, .skip_helpers = skip_helpers);
 
    if (has_dest && !jay_defs_equivalent(tmp, dst)) {
       unsigned src_stride = transpose ? 1 : jay_ugpr_per_grf(b->shader);
@@ -1933,7 +1933,7 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 
    enum jay_type data_type = jay_type(JAY_TYPE_U, MAX2(ndata->bit_size, 32));
    jay_SEND(b, .sfid = sfid, .msg_desc = desc, .desc = desc_indirect,
-            .ex_desc = ex_desc_indirect, .srcs = srcs,
+            .ind_desc0 = ex_desc_indirect, .srcs = srcs,
             .nr_srcs = jay_is_null(data) ? 1 : 2, .dst = tmp, .type = data_type,
             .src_type = { offset_type, data_type }, .uniform = uniform,
             .pure = nir_intrinsic_can_reorder(intr),
@@ -3607,7 +3607,7 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    }
 
    uint64_t desc = 0;
-   jay_def desc_src = jay_null(), desc_ex_src = jay_null();
+   jay_def desc_src = jay_null(), ind_desc0_src = jay_null();
 
    unsigned sampler_imm = 0;
    if (jay_is_imm(sampler) && !sampler_bindless) {
@@ -3640,7 +3640,7 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
        * we can use the surface handle directly as the extended descriptor.
        * This will be moved to an address register in jay_lower_pre_ra.
        */
-      desc_ex_src = surface;
+      ind_desc0_src = surface;
    } else {
       /* Immediate portion of the descriptor */
       desc = brw_sampler_desc(nj->devinfo, 0, 0, msg_type, simd_mode, ret_type);
@@ -3689,7 +3689,7 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    enum jay_type src_type = jay_type(JAY_TYPE_U, payload_type_bit_size);
    enum jay_type dst_type = jay_type(JAY_TYPE_U, tex->def.bit_size);
    jay_SEND(b, .sfid = GEN_SFID_SAMPLER, .msg_desc = desc, .desc = desc_src,
-            .ex_desc = desc_ex_src, .header = header, .srcs = payload,
+            .ind_desc0 = ind_desc0_src, .header = header, .srcs = payload,
             .nr_srcs = n_sources, .type = dst_type, .src_type = { src_type },
             .dst = tmp, .uniform = payload_uniform,
             .bindless = surface_bindless, .pure = true,

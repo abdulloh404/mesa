@@ -81,7 +81,7 @@ merge_to_one(jay_function *f, jay_inst **sends, jay_def *srcs, unsigned count)
 
    jay_SEND(&b, .sfid = GEN_SFID_SAMPLER,
             .msg_desc = jay_send_msg_desc_imm(sends[0]),
-            .ex_desc = sends[0]->src[1], .srcs = &src, .nr_srcs = 1,
+            .ind_desc0 = sends[0]->src[1], .srcs = &src, .nr_srcs = 1,
             .type = sends[0]->type, .src_type = { jay_src_type(sends[0], 3) },
             .dst = dst, .bindless = jay_send_bindless(sends[0]), .pure = true,
             .explicit_simd_width = count_roundup, .uniform = true);

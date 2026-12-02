@@ -157,7 +157,7 @@ for n in ['brd', 'illegal', 'goto', 'join', 'if', 'else', 'endif', 'while',
 # Disables all lanes and jumps to the EOT unconditionally
 op('halt', 0, None, Props.NO_DEST, ['bool predicate_all'])
 
-# Sources: MsgDesc, ExMsgDesc, scalar or null, payload 0..n
+# Sources: IndMsgDesc0 or MsgDesc, IndMsgDesc1 or ExMsgDesc, scalar or null, payload 0..n
 op('send', 0, None, Props.SIDE_EFFECTS, [
     'uint64_t msg_desc_imm',
     'gen_sfid sfid',

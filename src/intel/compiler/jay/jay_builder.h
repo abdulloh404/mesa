@@ -494,7 +494,9 @@ struct jayb_send_params {
    jay_def dst;
    jay_def header;
    jay_def *srcs;
-   jay_def desc, ex_desc;
+   jay_def desc;
+   jay_def ind_desc0; /**< ex_desc before Xe3 */
+   jay_def ind_desc1;
    enum jay_type type;
    enum jay_type src_type[2];
    unsigned nr_srcs;
@@ -653,9 +655,13 @@ _jay_SEND(jay_builder *b, const struct jayb_send_params p)
    I->type = p.type;
    I->uniform = p.uniform;
 
+   I->src[0] = p.desc;
+   I->src[1] = p.ind_desc0;
+   assert(jay_is_null(p.ind_desc1) && "TODO");
+
    /* Canonicalize nulls in case the parameters are left zeroed */
-   I->src[0] = jay_is_null(p.desc) ? jay_null() : p.desc;
-   I->src[1] = jay_is_null(p.ex_desc) ? jay_null() : p.ex_desc;
+   I->src[0] = jay_is_null(I->src[0]) ? jay_null() : I->src[0];
+   I->src[1] = jay_is_null(I->src[1]) ? jay_null() : I->src[1];
 
    I->simd_split =
       I->uniform ? 0 : util_logbase2(b->shader->dispatch_width / simd);
