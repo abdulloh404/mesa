@@ -1228,7 +1228,8 @@ nak_nir_lower_load_store(nir_shader *nir, const struct nak_compiler *nak)
 
             switch (intr->intrinsic) {
             case nir_intrinsic_load_global_bounded:
-            case nir_intrinsic_load_global_constant_bounded: {
+            case nir_intrinsic_load_global_constant_bounded:
+            case nir_intrinsic_load_global_constant_offset: {
                addr = &intr->src[0];
                break;
             }
@@ -1253,8 +1254,6 @@ nak_nir_lower_load_store(nir_shader *nir, const struct nak_compiler *nak)
             }
             case nir_intrinsic_load_global_bounded:
             case nir_intrinsic_load_global_constant_bounded: {
-               assert(nak->sm >= 73);
-
                nir_src *base = &intr->src[0];
                nir_src *offset = &intr->src[1];
                nir_src *size = &intr->src[2];
@@ -1287,7 +1286,31 @@ nak_nir_lower_load_store(nir_shader *nir, const struct nak_compiler *nak)
                /* see addr_is_in_bounds in nir_lower_explicit_io.c */
                nir_def *addr = nir_iadd(&b, base->ssa, nir_u2u64(&b, offset->ssa));
                nir_def *cond = nir_ult(&b, offset_bound, size_bound);
+
+               nir_def *zero = NULL;
+               if (nak->sm < 73) {
+                  zero = nir_imm_zero(&b, intr->def.num_components, intr->def.bit_size);
+                  nir_push_if(&b, cond);
+               }
+
                res = nir_load_global_nv(&b, intr->def.num_components, intr->def.bit_size, addr, uaddr, cond);
+               new = nir_def_as_intrinsic(res);
+
+               if (nak->sm < 73) {
+                  nir_pop_if(&b, NULL);
+                  res = nir_if_phi(&b, res, zero);
+               }
+
+               break;
+            }
+            case nir_intrinsic_load_global_constant_offset: {
+               nir_src *base = &intr->src[0];
+               nir_src *offset = &intr->src[1];
+
+               nir_def *address = nir_iadd(&b, base->ssa, nir_u2u64(&b, offset->ssa));
+               nir_def *nir_true = nir_imm_bool(&b, true);
+
+               res = nir_load_global_nv(&b, intr->def.num_components, intr->def.bit_size, address, uaddr, nir_true);
                break;
             }
             case nir_intrinsic_load_scratch:
@@ -1327,7 +1350,8 @@ nak_nir_lower_load_store(nir_shader *nir, const struct nak_compiler *nak)
             if (nir_intrinsic_has_access(intr))
                nir_intrinsic_set_access(new, nir_intrinsic_access(intr));
             if (intr->intrinsic == nir_intrinsic_load_global_constant ||
-                intr->intrinsic == nir_intrinsic_load_global_constant_bounded)
+                intr->intrinsic == nir_intrinsic_load_global_constant_bounded ||
+                intr->intrinsic == nir_intrinsic_load_global_constant_offset)
                nir_intrinsic_set_access(new, nir_intrinsic_access(new) | ACCESS_CAN_REORDER);
 
             if (nir_intrinsic_has_align_mul(intr))
@@ -1793,6 +1817,8 @@ nak_postprocess_nir(nir_shader *nir,
       UNREACHABLE("Unsupported shader stage");
    }
 
+   /* sink memory loads once before we add our own bound checking */
+   OPT(nir, nir_opt_sink, nir_move_load_ssbo | nir_move_load_ubo);
    if (OPT(nir, nak_nir_lower_load_store, nak))
       OPT(nir, nir_opt_constant_folding);
 
@@ -1846,6 +1872,7 @@ nak_postprocess_nir(nir_shader *nir,
    } while (progress);
 
    OPT(nir, nir_opt_move, nir_move_comparisons | nir_move_load_ubo);
+   OPT(nir, nir_opt_sink, nir_move_load_global);
 
    if (nak->sm < 70) {
       const nir_split_conversions_options split_conv_opts = {
