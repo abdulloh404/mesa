@@ -169,6 +169,9 @@ lower_send_desc_mlen(jay_function *func,
          }
       }
 
+      info->mlen_0 = lens[1];
+      info->mlen_1 = lens[2];
+
       /* Combine the message lengths with the other immediate bits */
       info->msg_desc_imm |=
          gen_message_desc_encode(func->shader->devinfo, &(gen_message_desc) {

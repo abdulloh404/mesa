@@ -169,9 +169,11 @@ op('send', 0, None, Props.SIDE_EFFECTS, [
     'bool has_header',
     'enum jay_type type_0',
     'enum jay_type type_1',
+    'uint8_t mlen_0',
+    'uint8_t mlen_1',
     'uint8_t split',
     'uint8_t explicit_simd_width',
-    'bool pad[5]',
+    'bool pad[3]',
 ])
 
 # Used during RA to model the register cost for packing mlen/ex_mlen
