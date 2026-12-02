@@ -183,6 +183,10 @@ lower_send_desc_mlen(jay_function *func,
          (uint64_t) gen_message_ex_desc(func->shader->devinfo, lens[2]) << 32;
 
       for (unsigned i = 0; i < 2; ++i) {
+         if (jay_is_null(I->src[i])) {
+            continue;
+         }
+
          if (i != 0 && jay_send_bindless(I)) {
             /* We have both an address register and an immediate for extended
              * descriptor, the ex_mlen is packed into the immediate and we can
@@ -194,10 +198,7 @@ lower_send_desc_mlen(jay_function *func,
 
          uint32_t bits = (uint32_t) (info->msg_desc_imm >> (i * 32));
 
-         if (jay_is_null(I->src[i])) {
-            /* The whole descriptor is an immediate */
-            I->src[i] = jay_imm(bits);
-         } else if (jay_base_index(I->src[i]) != JAY_SENTINEL) {
+         if (jay_base_index(I->src[i]) != JAY_SENTINEL) {
             /* A portion of the descriptor is dynamic and gets OR'd with the
              * immediate portion by a PACK_MLEN instruction.
              */
