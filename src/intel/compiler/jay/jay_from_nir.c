@@ -274,6 +274,19 @@ emit_uniformize(struct nir_to_jay_state *nj, jay_def x)
    return dst;
 }
 
+static jay_def
+emit_uniformize_pointer(struct nir_to_jay_state *nj, jay_def ptr)
+{
+   if (ptr.file != GPR)
+      return ptr;
+
+   jay_def halves[2] = {
+      emit_uniformize(nj, jay_extract(ptr, 0)),
+      emit_uniformize(nj, jay_extract(ptr, 1)),
+   };
+   return jay_collect_vectors(&nj->bld, halves, 2);
+}
+
 static jay_block *jay_emit_cf_list(struct nir_to_jay_state *nj,
                                    struct exec_list *list);
 
@@ -340,6 +353,26 @@ jay_type_for_glsl_base_type(enum glsl_base_type t)
    /* clang-format on */
 }
 
+/* A cvec tile is positional rather than per-invocation. Represent each native
+ * SIMD16 register as 16 UGPR dwords (64 dwords for u32x4 FP16/INT8 tiles,
+ * 32 dwords for u32x2 raw FP8 tiles), at either SIMD width.
+ */
+bool
+jay_nir_is_cvec_tile(const nir_def *def)
+{
+   const nir_intrinsic_instr *intr = nir_def_as_intrinsic_or_null(def);
+   if (!intr)
+      return false;
+
+   switch (intr->intrinsic) {
+   case nir_intrinsic_load_cvec_tile_global_intel:
+   case nir_intrinsic_load_cvec_tile_ssbo_intel:
+      return true;
+   default:
+      return false;
+   }
+}
+
 static inline jay_def
 nj_def(jay_builder *b, nir_def *def)
 {
@@ -352,7 +385,9 @@ nj_def(jay_builder *b, nir_def *def)
       return jay_contiguous_def(jay_file_for_def(def), 16, def->index,
                                 def->num_components);
    } else {
-      unsigned bits = def->num_components * MAX2(def->bit_size, 32);
+      unsigned nr = jay_nir_is_cvec_tile(def) ? def->num_components * 16 :
+                                               def->num_components;
+      unsigned bits = nr * MAX2(def->bit_size, 32);
       unsigned words = DIV_ROUND_UP(bits, 32);
 
       return jay_contiguous_def(jay_file_for_def(def), 32, def->index, words);
@@ -1715,6 +1750,262 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          unsigned c = ((i / dst_stride) * src_stride) + (i % dst_stride);
          jay_MOV(b, jay_extract(dst, i), jay_extract(tmp, c))->type =
             JAY_TYPE_U | jay_size_to_bits(dst.size);
+      }
+   }
+}
+
+static jay_def
+jay_add_u64_imm(jay_builder *b, jay_def base, uint64_t imm)
+{
+   if (imm == 0)
+      return base;
+   if (imm <= UINT32_MAX)
+      return jay_ADD_u64(b, base, jay_imm((uint32_t) imm));
+   jay_def tmp = jay_alloc_def(b, UGPR, 32, 2);
+   jay_MOV_IMM64(b, tmp, imm);
+   return jay_ADD_u64(b, base, tmp);
+}
+
+struct cvec_tile_addr {
+   bool global;
+   bool column_major;
+   bool const_stride;
+   uint64_t const_stride_val;
+   unsigned mt, kt, k_tile_width, eb;
+   jay_def base;
+   jay_def offset;
+   jay_def stride;
+   jay_def major_bases[32];
+};
+
+static void
+cvec_tile_init_global_bases(jay_builder *b,
+                            jay_def base,
+                            jay_def stride,
+                            unsigned major_start,
+                            unsigned major_count,
+                            jay_def *major_bases)
+{
+   jay_def tile_base = base;
+   if (major_start) {
+      jay_def step = stride;
+      for (unsigned n = major_start; n; n >>= 1) {
+         if (n & 1)
+            tile_base = jay_ADD_u64(b, tile_base, step);
+         if (n >> 1)
+            step = jay_ADD_u64(b, step, step);
+      }
+   }
+
+   major_bases[0] = tile_base;
+   for (unsigned i = 1; i < major_count; i++)
+      major_bases[i] = jay_ADD_u64(b, major_bases[i - 1], stride);
+}
+
+static jay_def
+cvec_tile_elem_addr(jay_builder *b,
+                    const struct cvec_tile_addr *a,
+                    unsigned local_row,
+                    unsigned local_col)
+{
+   unsigned row = a->mt * 8 + local_row;
+   unsigned col = a->kt * a->k_tile_width + local_col;
+   unsigned major = a->column_major ? col : row;
+   unsigned minor = a->column_major ? row : col;
+
+   if (!a->global) {
+      assert(major <= UINT16_MAX);
+      return jay_ADD_u32(
+         b, a->offset,
+         jay_ADD_u32(b, jay_MUL_32X16_u32(b, a->stride, major),
+                     minor * a->eb));
+   }
+
+   if (a->const_stride) {
+      uint64_t off =
+         (uint64_t) major * a->const_stride_val + (uint64_t) minor * a->eb;
+      return jay_add_u64_imm(b, a->base, off);
+   }
+
+   unsigned local_major = a->column_major ? local_col : local_row;
+   return jay_add_u64_imm(b, a->major_bases[local_major],
+                          (uint64_t) minor * a->eb);
+}
+
+/* A matrix tile is a positional register payload. Use UGPR vectors for both
+ * synthesized addresses and gathered data, so the entire load/pack sequence
+ * executes mask-disabled, even when only one invocation is active.
+ */
+static void
+jay_emit_cvec_tile_load(struct nir_to_jay_state *nj,
+                        nir_intrinsic_instr *intr)
+{
+   jay_builder *b = &nj->bld;
+   const struct intel_device_info *devinfo = nj->devinfo;
+
+   /* Tile geometry */
+   const nir_cvec_type interp = nir_intrinsic_matrix_interpretation(intr);
+   const bool column_major =
+      nir_intrinsic_matrix_layout(intr) == GLSL_MATRIX_LAYOUT_COLUMN_MAJOR;
+   const unsigned M = nir_intrinsic_matmul_m(intr);
+   const unsigned K = nir_intrinsic_matmul_k(intr);
+   const unsigned mt = nir_intrinsic_tile_m(intr);
+   const unsigned kt = nir_intrinsic_tile_k(intr);
+   const unsigned eb = interp == NIR_CVEC_TYPE_FLOAT16 ? 2 : 1;
+   const unsigned k_tile_width = interp == NIR_CVEC_TYPE_SINT8 ? 32 : 16;
+   const unsigned dwords_per_row = (k_tile_width * eb) / 4;
+   const unsigned rows_per_gather = 16 / dwords_per_row;
+   const unsigned num_gather_groups = 8 / rows_per_gather;
+   const unsigned raw_pf = 4 / eb;
+   assert(intr->def.num_components == num_gather_groups);
+   assert(mt * 8 < M && kt * k_tile_width < K);
+   const unsigned rows = MIN2(8, M - mt * 8);
+   const unsigned cols = MIN2(k_tile_width, K - kt * k_tile_width);
+
+   /* Surface descriptor */
+   const bool global =
+      intr->intrinsic == nir_intrinsic_load_cvec_tile_global_intel;
+   enum gen_sfid sfid = GEN_SFID_UGM;
+   unsigned bti = 0;
+   bool internal = false, bindless = false;
+   jay_def handle =
+      global ?
+         jay_null() :
+         jay_resource_handle(b, &intr->src[0], &bti, &internal, &bindless);
+   enum lsc_addr_surface_type surface = internal ? LSC_ADDR_SURFTYPE_SS :
+                                        bindless ? LSC_ADDR_SURFTYPE_BSS :
+                                        global   ? LSC_ADDR_SURFTYPE_FLAT :
+                                                   LSC_ADDR_SURFTYPE_BTI;
+   jay_def ex_desc = jay_null();
+   uint64_t desc_hi = 0;
+   if (!jay_is_null(handle)) {
+      handle = emit_uniformize(nj, handle);
+      if (surface == LSC_ADDR_SURFTYPE_BTI) {
+         ex_desc = jay_SHL_u32(b, handle, 24);
+      } else {
+         ex_desc = handle;
+         const gen_lsc_ex_desc ex = { .addr_type = surface };
+         desc_hi =
+            (uint64_t) gen_lsc_ex_desc_imm_encode(devinfo, LSC_OP_LOAD, &ex)
+            << 32;
+      }
+   } else if (surface == LSC_ADDR_SURFTYPE_BTI) {
+      const gen_lsc_ex_desc ex = {
+         .addr_type = surface,
+         .bti = { .index = bti },
+      };
+      desc_hi =
+         (uint64_t) gen_lsc_ex_desc_encode(devinfo, LSC_OP_LOAD, &ex, NULL)
+         << 32;
+   }
+
+   /* Addressing */
+   const nir_src stride_src = global ? intr->src[1] : intr->src[2];
+   const bool const_stride = nir_src_is_const(stride_src);
+   struct cvec_tile_addr addr = {
+      .global = global,
+      .column_major = column_major,
+      .const_stride = const_stride,
+      .const_stride_val = const_stride ? nir_src_as_uint(stride_src) : 0,
+      .mt = mt,
+      .kt = kt,
+      .k_tile_width = k_tile_width,
+      .eb = eb,
+   };
+   if (global) {
+      assert(intr->src[0].ssa->bit_size == 64 &&
+             intr->src[1].ssa->bit_size == 64);
+      addr.base = emit_uniformize_pointer(nj, nj_src(b, intr->src[0]));
+      if (!const_stride) {
+         addr.stride = emit_uniformize_pointer(nj, nj_src(b, intr->src[1]));
+         cvec_tile_init_global_bases(b, addr.base, addr.stride,
+                                     column_major ? kt * k_tile_width : mt * 8,
+                                     column_major ? cols : rows,
+                                     addr.major_bases);
+      }
+   } else {
+      addr.offset = emit_uniformize(nj, nj_src(b, intr->src[1]));
+      addr.stride = emit_uniformize(nj, nj_src(b, intr->src[2]));
+   }
+
+   /* Full row-major dwords need only one gather. Otherwise load individual
+    * elements; this also permits tightly packed, odd-sized edge matrices.
+    */
+   const bool aligned_stride = !const_stride || addr.const_stride_val % 4 == 0;
+   const bool whole =
+      !column_major && (cols * eb) % 4 == 0 && aligned_stride;
+   const unsigned gathers = whole ? 1 : raw_pf;
+   const enum lsc_data_size data_size = whole   ? LSC_DATA_SIZE_D32 :
+                                        eb == 2 ? LSC_DATA_SIZE_D16U32 :
+                                                  LSC_DATA_SIZE_D8U32;
+   uint64_t desc =
+      desc_hi | lsc_msg_desc(devinfo, LSC_OP_LOAD, surface,
+                             global ? LSC_ADDR_SIZE_A64 : LSC_ADDR_SIZE_A32,
+                             data_size, 1, false,
+                             LSC_CACHE(devinfo, LOAD, L1STATE_L3MOCS));
+   jay_def dst = nj_def(b, &intr->def);
+
+   /* Gather and pack 16-dword slices */
+   for (unsigned group = 0; group < num_gather_groups; group++) {
+      jay_def dst_slice = jay_extract_range(dst, group * 16, 16);
+      if (group * rows_per_gather >= rows) {
+         jay_MOV(b, dst_slice, 0);
+         continue;
+      }
+
+      const bool direct_group =
+         whole && cols == k_tile_width &&
+         (group + 1) * rows_per_gather <= rows;
+
+      jay_def gathered[4];
+      for (unsigned g = 0; g < gathers; g++) {
+         jay_def addresses[16];
+         for (unsigned lane = 0; lane < 16; lane++) {
+            /* Clamp edge lanes onto valid elements, then zero them below.
+             * No byte outside the matrix is ever fetched.
+             */
+            unsigned word = group * 16 + lane;
+            unsigned local_row = MIN2(word / dwords_per_row, rows - 1);
+            unsigned col_base = (word % dwords_per_row) * raw_pf;
+            unsigned local_col =
+               whole ? MIN2(col_base, cols - raw_pf) :
+                       MIN2(col_base + g, cols - 1);
+            addresses[lane] = cvec_tile_elem_addr(b, &addr, local_row, local_col);
+         }
+         jay_def payload = jay_collect_vectors(b, addresses, 16);
+         gathered[g] = direct_group ? dst_slice : jay_alloc_def(b, UGPR, 32, 16);
+         jay_SEND(b, .sfid = sfid, .msg_desc = desc, .dst = gathered[g],
+                  .srcs = &payload, .nr_srcs = 1, .type = JAY_TYPE_U32,
+                  .src_type = { global ? JAY_TYPE_U64 : JAY_TYPE_U32 },
+                  .uniform = true, .explicit_simd_width = 16, .pure = true,
+                  .bindless = surface == LSC_ADDR_SURFTYPE_BSS ||
+                              surface == LSC_ADDR_SURFTYPE_SS,
+                  .ex_desc = ex_desc);
+      }
+
+      if (direct_group)
+         continue;
+
+      for (unsigned lane = 0; lane < 16; lane++) {
+         unsigned word = group * 16 + lane;
+         unsigned local_row = word / dwords_per_row;
+         unsigned local_col = (word % dwords_per_row) * raw_pf;
+         unsigned valid_elems =
+            local_row < rows && local_col < cols ?
+               MIN2(raw_pf, cols - local_col) : 0;
+
+         if (!valid_elems) {
+            jay_MOV(b, jay_extract(dst_slice, lane), 0);
+            continue;
+         }
+
+         jay_def value = jay_extract(gathered[0], lane);
+         for (unsigned g = 1; !whole && g < valid_elems; g++) {
+            jay_def element =
+               jay_SHL_u32(b, jay_extract(gathered[g], lane), g * eb * 8);
+            value = jay_OR_u32(b, value, element);
+         }
+         jay_MOV(b, jay_extract(dst_slice, lane), value);
       }
    }
 }
@@ -3175,6 +3466,11 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 
    case nir_intrinsic_load_btd_local_arg_addr_intel:
       jay_MOV(b, dst, jay_collect_vectors(b, &nj->payload.inline_data[2], 2));
+      break;
+
+   case nir_intrinsic_load_cvec_tile_global_intel:
+   case nir_intrinsic_load_cvec_tile_ssbo_intel:
+      jay_emit_cvec_tile_load(nj, intr);
       break;
 
    case nir_intrinsic_dpas_native_intel:

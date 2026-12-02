@@ -28,6 +28,8 @@ struct jay_fs_perprim_data {
    const struct brw_mue_map *mue;
 };
 
+bool jay_nir_is_cvec_tile(const nir_def *def);
+
 bool jay_nir_lower_bool(nir_shader *nir, unsigned flag_width);
 bool jay_nir_lower_algebraic(nir_shader *nir, unsigned verx10);
 bool jay_nir_lower_bfloat_math(nir_shader *nir);
