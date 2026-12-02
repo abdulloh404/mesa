@@ -480,7 +480,32 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             break;
          }
          case PIPE_ML_OPERATION_TYPE_RESHAPE: {
+            /*
+             * Reshapes are lowered to a bypass, which keeps the elements in
+             * the same order in memory. That only matches TensorFlow Lite's
+             * semantics if they are in channels-last order.
+             */
+            struct etna_ml_tensor *tensor = etna_ml_get_tensor(subgraph, input_tensors[0]);
+            bool channels_first = tensor->act_layout == ETNA_ML_LAYOUT_NCHW &&
+                                  tensor->exp_layout == ETNA_ML_LAYOUT_NHWC;
+
+            if (channels_first && layout_matters(poperation->input_tensors[0])) {
+               ML_DBG("Adding detranspose before reshape.\n");
+               struct etna_operation *detranspose = calloc(1, sizeof(*detranspose));
+               etna_ml_lower_detranspose(subgraph, poperation->input_tensors[0], detranspose);
+               detranspose->input_tensors[0] = input_tensors[0];
+               detranspose->output_tensors[0] = etna_ml_allocate_tensor(subgraph);
+               input_tensors[0] = detranspose->output_tensors[0];
+               list_addtail(&detranspose->link, etna_operations);
+            }
+
             add_bypass(poperation, input_tensors[0], operation, etna_operations);
+
+            if (channels_first) {
+               struct etna_ml_tensor *output = etna_ml_get_tensor(subgraph, operation->output_tensors[0]);
+               output->exp_layout = ETNA_ML_LAYOUT_NHWC;
+               output->act_layout = ETNA_ML_LAYOUT_NHWC;
+            }
             break;
          }
          case PIPE_ML_OPERATION_TYPE_RELU: {
