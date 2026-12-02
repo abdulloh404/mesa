@@ -52,11 +52,6 @@
  */
 #define ETNA_MAX_128BIT_RTS (PIPE_MAX_COLOR_BUFS / 2)
 
-/* All RS operations must have width%16 = 0 */
-#define ETNA_RS_WIDTH_MASK (16 - 1)
-/* RS tiled operations must have height%4 = 0 */
-#define ETNA_RS_HEIGHT_MASK (3)
-
 /* These demarcate the margin (fixp16) between the computed sizes and the
   value sent to the chip. These have been set to the numbers used by the
   Vivante driver on gc2000. They used to be -1 for scissor right and bottom. I

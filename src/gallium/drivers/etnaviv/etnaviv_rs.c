@@ -45,6 +45,7 @@
 #include "util/u_memory.h"
 #include "util/u_surface.h"
 
+#include "blit/etna_rs.h"
 #include "layout/eil.h"
 #include "hw/state.xml.h"
 #include "hw/state_3d.xml.h"
@@ -66,147 +67,13 @@ etna_compatible_rs_format(enum pipe_format fmt)
    }
 }
 
-void
-etna_compile_rs_state(struct etna_context *ctx, struct compiled_rs_state *cs,
-                      const struct rs_state *rs)
-{
-   struct etna_screen *screen = ctx->screen;
-
-   memset(cs, 0, sizeof(*cs));
-
-   /* TILED and SUPERTILED layout have their strides multiplied with 4 in RS */
-   unsigned source_stride_shift = COND(rs->source_tiling != ETNA_LAYOUT_LINEAR, 2);
-   unsigned dest_stride_shift = COND(rs->dest_tiling != ETNA_LAYOUT_LINEAR, 2);
-
-   bool src_tiled = rs->source_tiling & ETNA_LAYOUT_BIT_TILE;
-   bool dst_tiled = rs->dest_tiling & ETNA_LAYOUT_BIT_TILE;
-   bool src_super = rs->source_tiling & ETNA_LAYOUT_BIT_SUPER;
-   bool dst_super = rs->dest_tiling & ETNA_LAYOUT_BIT_SUPER;
-   bool src_multi = rs->source_tiling & ETNA_LAYOUT_BIT_MULTI;
-   bool dst_multi = rs->dest_tiling & ETNA_LAYOUT_BIT_MULTI;
-
-   /* Vivante RS needs widths to be a multiple of 16 or bad things
-    * happen, such as scribbing over memory, or the GPU hanging,
-    * even for non-tiled formats.  As this is serious, use abort().
-    */
-   if (rs->width & ETNA_RS_WIDTH_MASK)
-      abort();
-
-   /* TODO could just pre-generate command buffer, would simply submit to one memcpy */
-   cs->RS_CONFIG = VIVS_RS_CONFIG_SOURCE_FORMAT(rs->source_format) |
-                   COND(rs->downsample_x, VIVS_RS_CONFIG_DOWNSAMPLE_X) |
-                   COND(rs->downsample_y, VIVS_RS_CONFIG_DOWNSAMPLE_Y) |
-                   COND(src_tiled, VIVS_RS_CONFIG_SOURCE_TILED) |
-                   VIVS_RS_CONFIG_DEST_FORMAT(rs->dest_format) |
-                   COND(dst_tiled, VIVS_RS_CONFIG_DEST_TILED) |
-                   COND(rs->swap_rb, VIVS_RS_CONFIG_SWAP_RB) |
-                   COND(rs->flip, VIVS_RS_CONFIG_FLIP);
-
-   cs->RS_SOURCE_STRIDE = (rs->source_stride << source_stride_shift) |
-                          COND(src_super, VIVS_RS_SOURCE_STRIDE_TILING) |
-                          COND(src_multi, VIVS_RS_SOURCE_STRIDE_MULTI);
-
-   if (VIV_FEATURE(ctx->screen, ETNA_FEATURE_CACHE128B256BPERLINE))
-      cs->RS_SOURCE_STRIDE |= VIVS_RS_SOURCE_STRIDE_TS_MODE(rs->source_ts_mode) |
-                              COND(src_super, VIVS_RS_SOURCE_STRIDE_SUPER_TILED_NEW);
-   else if ((rs->downsample_x || rs->downsample_y) && VIV_FEATURE(screen, ETNA_FEATURE_SMALL_MSAA))
-      cs->RS_SOURCE_STRIDE |= VIVS_RS_SOURCE_STRIDE_TS_MODE(TS_MODE_256B);
-
-   /* Initially all pipes are set to the base address of the source and
-    * destination buffer respectively. This will be overridden below as
-    * necessary for the multi-pipe, multi-tiled case.
-    */
-   for (unsigned pipe = 0; pipe < screen->specs.pixel_pipes; ++pipe) {
-      cs->source[pipe].bo = rs->source;
-      cs->source[pipe].offset = rs->source_offset;
-      cs->source[pipe].flags = ETNA_RELOC_READ;
-
-      cs->dest[pipe].bo = rs->dest;
-      cs->dest[pipe].offset = rs->dest_offset;
-      cs->dest[pipe].flags = ETNA_RELOC_WRITE;
-
-      cs->RS_PIPE_OFFSET[pipe] = VIVS_RS_PIPE_OFFSET_X(0) | VIVS_RS_PIPE_OFFSET_Y(0);
-   }
-
-   cs->RS_DEST_STRIDE = (rs->dest_stride << dest_stride_shift) |
-                        COND(dst_super, VIVS_RS_DEST_STRIDE_TILING) |
-                        COND(dst_multi, VIVS_RS_DEST_STRIDE_MULTI);
-
-   if (VIV_FEATURE(ctx->screen, ETNA_FEATURE_CACHE128B256BPERLINE))
-      cs->RS_DEST_STRIDE |= COND(dst_super, VIVS_RS_DEST_STRIDE_SUPER_TILED_NEW);
-
-   if (src_multi)
-      cs->source[1].offset = rs->source_offset + rs->source_stride * rs->source_padded_height / 2;
-
-   if (dst_multi)
-      cs->dest[1].offset = rs->dest_offset + rs->dest_stride * rs->dest_padded_height / 2;
-
-   cs->RS_WINDOW_SIZE = VIVS_RS_WINDOW_SIZE_WIDTH(rs->width) |
-                        VIVS_RS_WINDOW_SIZE_HEIGHT(rs->height);
-
-   /* use dual pipe mode when required */
-   if (screen->specs.pe_multitiled &&
-       !(rs->height & (rs->downsample_y ? 0xf : 0x7))) {
-      cs->RS_WINDOW_SIZE = VIVS_RS_WINDOW_SIZE_WIDTH(rs->width) |
-                              VIVS_RS_WINDOW_SIZE_HEIGHT(rs->height / 2);
-      cs->RS_PIPE_OFFSET[1] = VIVS_RS_PIPE_OFFSET_X(0) | VIVS_RS_PIPE_OFFSET_Y(rs->height / 2);
-   }
-
-   cs->RS_DITHER[0] = rs->dither[0];
-   cs->RS_DITHER[1] = rs->dither[1];
-   cs->RS_CLEAR_CONTROL = VIVS_RS_CLEAR_CONTROL_BITS(rs->clear_bits) | rs->clear_mode;
-   cs->RS_FILL_VALUE[0] = rs->clear_value[0];
-   cs->RS_FILL_VALUE[1] = rs->clear_value[1];
-   cs->RS_FILL_VALUE[2] = rs->clear_value[2];
-   cs->RS_FILL_VALUE[3] = rs->clear_value[3];
-   cs->RS_EXTRA_CONFIG = VIVS_RS_EXTRA_CONFIG_AA(rs->aa) |
-                         VIVS_RS_EXTRA_CONFIG_ENDIAN(rs->endian_mode);
-
-   /* If source the same as destination, and the hardware supports this,
-    * do an in-place resolve to fill in unrendered tiles.
-    */
-   if (VIV_FEATURE(screen, ETNA_FEATURE_SINGLE_BUFFER) &&
-         rs->source == rs->dest &&
-         rs->source_offset == rs->dest_offset &&
-         rs->source_format == rs->dest_format &&
-         rs->source_tiling == rs->dest_tiling &&
-         src_super &&
-         rs->source_stride == rs->dest_stride &&
-         !rs->downsample_x && !rs->downsample_y &&
-         !rs->swap_rb && !rs->flip &&
-         !rs->clear_mode && rs->source_padded_width &&
-         !rs->source_ts_compressed) {
-      if (VIV_FEATURE(ctx->screen, ETNA_FEATURE_CACHE128B256BPERLINE))
-         cs->RS_EXTRA_CONFIG |= VIVS_RS_EXTRA_CONFIG_TS_MODE(rs->source_ts_mode);
-      /* Total number of tiles (same as for autodisable) */
-      cs->RS_KICKER_INPLACE = rs->tile_count;
-   }
-   cs->source_ts_valid = rs->source_ts_valid;
-   cs->single_buffer = VIV_FEATURE(screen, ETNA_FEATURE_SINGLE_BUFFER);
-   cs->downsample_one_sample = rs->downsample_one_sample;
-
-   if (cs->single_buffer)
-      assert(!src_multi && !dst_multi);
-}
-
-#define EMIT_STATE(state_name, src_value) \
-   etna_coalsence_emit(stream, &coalesce, VIVS_##state_name, src_value)
-
-#define EMIT_STATE_FIXP(state_name, src_value) \
-   etna_coalsence_emit_fixp(stream, &coalesce, VIVS_##state_name, src_value)
-
-#define EMIT_STATE_RELOC(state_name, src_value) \
-   etna_coalsence_emit_reloc(stream, &coalesce, VIVS_##state_name, src_value)
-
 /* submit RS state, without any processing and no dependence on context
  * except TS if this is a source-to-destination blit. */
 static void
 etna_submit_rs_state(struct etna_context *ctx,
-                     const struct compiled_rs_state *cs)
+                     const struct etna_rs_state *cs)
 {
-   struct etna_screen *screen = etna_screen(ctx->base.screen);
    struct etna_cmd_stream *stream = ctx->stream;
-   struct etna_cs_coalesce coalesce;
 
    if (cs->RS_KICKER_INPLACE && !cs->source_ts_valid)
       /* Inplace resolve is no-op if TS is not configured */
@@ -214,77 +81,10 @@ etna_submit_rs_state(struct etna_context *ctx,
 
    ctx->stats.rs_operations++;
 
-   if (cs->RS_KICKER_INPLACE) {
-      etna_cmd_stream_reserve(stream, 6);
-      ETNA_CONTEXT_ATOMIC_EMIT(ctx);
-      etna_coalesce_start(stream, &coalesce);
-      /* 0/1 */ EMIT_STATE(RS_EXTRA_CONFIG, cs->RS_EXTRA_CONFIG);
-      /* 2/3 */ EMIT_STATE(RS_SOURCE_STRIDE, cs->RS_SOURCE_STRIDE);
-      /* 4/5 */ EMIT_STATE(RS_KICKER_INPLACE, cs->RS_KICKER_INPLACE);
-      etna_coalesce_end(stream, &coalesce);
-   } else if (screen->specs.pixel_pipes > 1 ||
-              VIV_FEATURE(screen, ETNA_FEATURE_RS_NEW_BASEADDR)) {
-      etna_cmd_stream_reserve(stream, 38); /* worst case - both pipes multi=1, RS_SINGLE_BUFFER */
-      ETNA_CONTEXT_ATOMIC_EMIT(ctx);
-      etna_coalesce_start(stream, &coalesce);
-      /* 0/1 */ EMIT_STATE(RS_CONFIG, cs->RS_CONFIG);
-      /* 2/3 */ EMIT_STATE(RS_SOURCE_STRIDE, cs->RS_SOURCE_STRIDE);
-      /* 4/5 */ EMIT_STATE(RS_DEST_STRIDE, cs->RS_DEST_STRIDE);
-      /* 6/7 */ EMIT_STATE_RELOC(RS_PIPE_SOURCE_ADDR(0), &cs->source[0]);
-      if (cs->RS_SOURCE_STRIDE & VIVS_RS_SOURCE_STRIDE_MULTI) {
-         /*8 */ EMIT_STATE_RELOC(RS_PIPE_SOURCE_ADDR(1), &cs->source[1]);
-         /*9 - pad */
-      }
-      /*10/11*/ EMIT_STATE_RELOC(RS_PIPE_DEST_ADDR(0), &cs->dest[0]);
-      if (cs->RS_DEST_STRIDE & VIVS_RS_DEST_STRIDE_MULTI) {
-         /*12*/ EMIT_STATE_RELOC(RS_PIPE_DEST_ADDR(1), &cs->dest[1]);
-         /*13 - pad */
-      }
-      /*14/15*/ EMIT_STATE(RS_PIPE_OFFSET(0), cs->RS_PIPE_OFFSET[0]);
-      /*16   */ EMIT_STATE(RS_PIPE_OFFSET(1), cs->RS_PIPE_OFFSET[1]);
-      /*17 - pad */
-      /*18/19*/ EMIT_STATE(RS_WINDOW_SIZE, cs->RS_WINDOW_SIZE);
-      /*20/21*/ EMIT_STATE(RS_DITHER(0), cs->RS_DITHER[0]);
-      /*22   */ EMIT_STATE(RS_DITHER(1), cs->RS_DITHER[1]);
-      /*23 - pad */
-      /*24/25*/ EMIT_STATE(RS_CLEAR_CONTROL, cs->RS_CLEAR_CONTROL);
-      /*26   */ EMIT_STATE(RS_FILL_VALUE(0), cs->RS_FILL_VALUE[0]);
-      /*27   */ EMIT_STATE(RS_FILL_VALUE(1), cs->RS_FILL_VALUE[1]);
-      /*28   */ EMIT_STATE(RS_FILL_VALUE(2), cs->RS_FILL_VALUE[2]);
-      /*29   */ EMIT_STATE(RS_FILL_VALUE(3), cs->RS_FILL_VALUE[3]);
-      /*30/31*/ EMIT_STATE(RS_EXTRA_CONFIG, cs->RS_EXTRA_CONFIG);
+   etna_cmd_stream_reserve(stream, 38); /* worst case - both pipes multi=1, RS_SINGLE_BUFFER */
+   ETNA_CONTEXT_ATOMIC_EMIT(ctx);
 
-      if (cs->single_buffer || cs->downsample_one_sample)
-         EMIT_STATE(RS_SINGLE_BUFFER,
-                    COND(cs->single_buffer, VIVS_RS_SINGLE_BUFFER_ENABLE) |
-                    COND(cs->downsample_one_sample, VIVS_RS_SINGLE_BUFFER_DOWNSAMPLE_ONE_SAMPLE));
-
-      /*32/33*/ EMIT_STATE(RS_KICKER, 0xbeebbeeb);
-      if (cs->single_buffer || cs->downsample_one_sample)
-         EMIT_STATE(RS_SINGLE_BUFFER, 0x0);
-      etna_coalesce_end(stream, &coalesce);
-   } else {
-      etna_cmd_stream_reserve(stream, 22);
-      ETNA_CONTEXT_ATOMIC_EMIT(ctx);
-      etna_coalesce_start(stream, &coalesce);
-      /* 0/1 */ EMIT_STATE(RS_CONFIG, cs->RS_CONFIG);
-      /* 2   */ EMIT_STATE_RELOC(RS_SOURCE_ADDR, &cs->source[0]);
-      /* 3   */ EMIT_STATE(RS_SOURCE_STRIDE, cs->RS_SOURCE_STRIDE);
-      /* 4   */ EMIT_STATE_RELOC(RS_DEST_ADDR, &cs->dest[0]);
-      /* 5   */ EMIT_STATE(RS_DEST_STRIDE, cs->RS_DEST_STRIDE);
-      /* 6/7 */ EMIT_STATE(RS_WINDOW_SIZE, cs->RS_WINDOW_SIZE);
-      /* 8/9 */ EMIT_STATE(RS_DITHER(0), cs->RS_DITHER[0]);
-      /*10   */ EMIT_STATE(RS_DITHER(1), cs->RS_DITHER[1]);
-      /*11 - pad */
-      /*12/13*/ EMIT_STATE(RS_CLEAR_CONTROL, cs->RS_CLEAR_CONTROL);
-      /*14   */ EMIT_STATE(RS_FILL_VALUE(0), cs->RS_FILL_VALUE[0]);
-      /*15   */ EMIT_STATE(RS_FILL_VALUE(1), cs->RS_FILL_VALUE[1]);
-      /*16   */ EMIT_STATE(RS_FILL_VALUE(2), cs->RS_FILL_VALUE[2]);
-      /*17   */ EMIT_STATE(RS_FILL_VALUE(3), cs->RS_FILL_VALUE[3]);
-      /*18/19*/ EMIT_STATE(RS_EXTRA_CONFIG, cs->RS_EXTRA_CONFIG);
-      /*20/21*/ EMIT_STATE(RS_KICKER, 0xbeebbeeb);
-      etna_coalesce_end(stream, &coalesce);
-   }
+   etna_rs_emit(ctx->screen->info, &ctx->blit_emitter, cs);
 
    if (DBG_ENABLED(ETNA_DBG_DRAW_STALL))
       etna_stall(stream, SYNC_RECIPIENT_FE, SYNC_RECIPIENT_PE);
@@ -295,7 +95,7 @@ static void
 etna_rs_gen_clear_cmd(struct etna_context *ctx,
                       struct pipe_surface *psurf, struct etna_resource *res,
                       unsigned plane_offset, uint64_t clear_value,
-                      uint32_t clear_bits, struct compiled_rs_state *rs_state)
+                      uint32_t clear_bits, struct etna_rs_state *rs_state)
 {
    ASSERTED struct etna_screen *screen = ctx->screen;
    struct etna_resource_level *level = &res->levels[psurf->level];
@@ -326,14 +126,14 @@ etna_rs_gen_clear_cmd(struct etna_context *ctx,
    bool tiled_clear = (level->padded_width & ETNA_RS_WIDTH_MASK) == 0 &&
                       (level->padded_height & ETNA_RS_HEIGHT_MASK) == 0;
 
-   etna_compile_rs_state(ctx, rs_state, &(struct rs_state) {
+   etna_rs_compile(ctx->screen->info, rs_state, &(struct etna_rs_op) {
       .source_format = format,
       .dest_format = format,
       .dest = res->bo,
       .dest_offset = level->offset + psurf->first_layer * level->layer_stride + plane_offset,
       .dest_stride = level->stride,
       .dest_padded_height = level->padded_height,
-      .dest_tiling = tiled_clear ? res->layout : ETNA_LAYOUT_LINEAR,
+      .dest_tiling = tiled_clear ? etna_layout_to_eil_tiling(res->layout) : EIL_TILING_LINEAR,
       .dither = {0xffffffff, 0xffffffff},
       .width = level->padded_width, /* These must be padded to 16x4 if !LINEAR, otherwise RS will hang */
       .height = level->padded_height,
@@ -347,18 +147,18 @@ etna_rs_gen_clear_cmd(struct etna_context *ctx,
 static void
 etna_rs_gen_ts_clear_cmd(struct etna_context *ctx,
                          struct pipe_surface *psurf, struct etna_resource *res,
-                         struct compiled_rs_state *rs_state)
+                         struct etna_rs_state *rs_state)
 {
    ASSERTED struct etna_screen *screen = ctx->screen;
    struct etna_resource_level *level = &res->levels[psurf->level];
 
-   etna_compile_rs_state(ctx, rs_state, &(struct rs_state) {
+   etna_rs_compile(ctx->screen->info, rs_state, &(struct etna_rs_op) {
       .source_format = RS_FORMAT_A8R8G8B8,
       .dest_format = RS_FORMAT_A8R8G8B8,
       .dest = res->ts_bo,
       .dest_offset = level->ts_offset,
       .dest_stride = 0x40,
-      .dest_tiling = ETNA_LAYOUT_TILED,
+      .dest_tiling = EIL_TILING_TILED,
       .dither = {0xffffffff, 0xffffffff},
       .width = 16,
       .height = align(level->ts_layer_stride / 0x40, 4),
@@ -377,7 +177,7 @@ etna_blit_clear_color_rs(struct pipe_context *pctx, unsigned idx,
    struct etna_resource *dst_res = etna_resource_get_render_compatible(pctx, dst->texture);
    struct etna_resource_level *dst_level = &dst_res->levels[dst->level];
    uint64_t new_clear_value = etna_clear_blit_pack_rgba(dst->format, color, ctx->screen);
-   struct compiled_rs_state rs_state;
+   struct etna_rs_state rs_state;
 
    if (use_ts && dst_level->ts_size) {
       if (idx == 0) {
@@ -451,7 +251,7 @@ etna_blit_clear_zs_rs(struct pipe_context *pctx, struct pipe_surface *dst,
    struct etna_resource_level *dst_level = &dst_res->levels[dst->level];
    uint32_t new_clear_value = translate_clear_depth_stencil(dst->format, depth, stencil);
    uint32_t new_clear_bits = 0, clear_bits_depth, clear_bits_stencil;
-   struct compiled_rs_state rs_state;
+   struct etna_rs_state rs_state;
 
    /* Get the channels to clear */
    switch (dst->format) {
@@ -695,7 +495,7 @@ etna_try_rs_blit(struct pipe_context *pctx,
    struct etna_resource *src = etna_resource(blit_info->src.resource);
    struct etna_resource *dst = etna_resource(blit_info->dst.resource);
    struct etna_screen *screen = ctx->screen;
-   struct compiled_rs_state copy_to_screen;
+   struct etna_rs_state copy_to_screen;
    int src_xscale, src_yscale, dst_xscale, dst_yscale;
    bool downsample_x = false, downsample_y = false;
 
@@ -919,9 +719,9 @@ etna_try_rs_blit(struct pipe_context *pctx,
    ctx->dirty |= ETNA_DIRTY_TS;
 
    /* Kick off RS here */
-   etna_compile_rs_state(ctx, &copy_to_screen, &(struct rs_state) {
+   etna_rs_compile(ctx->screen->info, &copy_to_screen, &(struct etna_rs_op) {
       .source_format = format,
-      .source_tiling = src->layout,
+      .source_tiling = etna_layout_to_eil_tiling(src->layout),
       .source = src->bo,
       .source_offset = src_offset,
       .source_stride = src_lev->stride,
@@ -931,7 +731,7 @@ etna_try_rs_blit(struct pipe_context *pctx,
       .source_ts_mode = src_lev->ts_mode,
       .source_ts_compressed = src_lev->ts_compress_fmt >= 0,
       .dest_format = format,
-      .dest_tiling = dst->layout,
+      .dest_tiling = etna_layout_to_eil_tiling(dst->layout),
       .dest = dst->bo,
       .dest_offset = dst_offset,
       .dest_stride = dst_lev->stride,

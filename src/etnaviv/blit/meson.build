@@ -7,6 +7,8 @@ libetnaviv_blit = static_library(
     'etna_blit.h',
     'etna_blt.c',
     'etna_blt.h',
+    'etna_rs.c',
+    'etna_rs.h',
   ),
   include_directories: [
     inc_etnaviv,
