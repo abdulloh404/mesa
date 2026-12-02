@@ -83,7 +83,7 @@ static const struct debug_named_value radeonsi_debug_options[] = {
    {"sqtt", DBG(SQTT), "Enable SQTT"},
    {"export_modifier", DBG(EXPORT_MODIFIER), "Export real modifier instead of DRM_FORMAT_MOD_INVALID"},
 
-   {"userqjoblog", DBG(USERQ_JOB_LOG), "Log more informations when using userq"},
+   {"userqlog", DBG(USERQ_LOG), "Log more informations when using userq"},
 
    {"safe", DBG(SAFE), "Disable basic optimizations"},
    {"safer", DBG(SAFER), "Disable basic and medium optimizations"},
@@ -322,7 +322,7 @@ struct pipe_screen *radeonsi_screen_create(int fd, const struct pipe_screen_conf
       .is_virtio = false,
       .check_vm = debug_flags & DBG(CHECK_VM),
       .reserve_vmid = debug_flags & (DBG(RESERVE_VMID) | DBG(SQTT)),
-      .userq_job_log = debug_flags & DBG(USERQ_JOB_LOG),
+      .userq_log = debug_flags & DBG(USERQ_LOG),
       .noop_cs = debug_get_bool_option("RADEON_NOOP", false),
       .ib_caches_flush = debug_flags & DBG(IB_CACHES_FLUSH),
       .dump_bo_history = debug_flags & DBG(BO_HISTORY),

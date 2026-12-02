@@ -15,6 +15,7 @@
 #include <assert.h>
 #include <stdint.h>
 
+#include "radv_amdgpu_userq.h"
 #include "radv_amdgpu_winsys.h"
 #include "radv_radeon_winsys.h"
 
@@ -33,6 +34,10 @@ struct radv_amdgpu_ctx {
 
    uint32_t queue_syncobj[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
    bool queue_syncobj_wait[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
+
+   struct radv_amdgpu_userq userq[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
+   pthread_t userq_log_thread;
+   bool userq_log;
 };
 
 static inline struct radv_amdgpu_ctx *

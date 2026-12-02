@@ -222,6 +222,7 @@
 #define PKT3_INCREMENT_DE_COUNTER                  0x85
 #define PKT3_WAIT_ON_CE_COUNTER                    0x86
 #define PKT3_FRAME_CONTROL                         0x90
+#define PKT3_WAIT_REG_MEM64                        0x93
 #define   S_FRAME_CONTROL_CMD(x)                      ((x) << 28)
 #define PKT3_HDP_FLUSH                             0x95
 #define PKT3_SET_SH_REG_INDEX                      0x9B

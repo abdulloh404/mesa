@@ -13,6 +13,7 @@
 
 #include "util/detect_os.h"
 #include "util/hash_table.h"
+#include "util/log.h"
 #include "util/os_time.h"
 #include "util/stack_array.h"
 #include "util/u_memory.h"
@@ -46,18 +47,11 @@ struct radv_amdgpu_ib {
    unsigned cdw;
 };
 
-struct radv_amdgpu_cs_ib_info {
-   int64_t flags;
-   uint64_t ib_mc_address;
-   uint32_t size;
-   enum amd_ip_type ip_type;
-};
-
 struct radv_amdgpu_cs {
    struct ac_cmdbuf base;
    struct radv_amdgpu_winsys *ws;
 
-   struct radv_amdgpu_cs_ib_info ib;
+   struct ac_cs_ib_info ib;
 
    struct radeon_winsys_bo *ib_buffer;
    uint8_t *ib_mapped;
@@ -136,12 +130,15 @@ struct radv_amdgpu_cs_request {
    /**
     * IBs to submit. Those IBs will be submitted together as single entity
     */
-   struct radv_amdgpu_cs_ib_info *ibs;
+   struct ac_cs_ib_info *ibs;
 
    /**
     * The returned sequence number for the command submission
     */
    uint64_t seq_no;
+
+   /* For userqueue indicates there is ganged IBs present. */
+   bool is_ganged_ibs;
 };
 
 static VkResult radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *request,
@@ -157,13 +154,13 @@ radv_amdgpu_request_to_fence(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_fen
    fence->fence.fence = req->seq_no;
 }
 
-static struct radv_amdgpu_cs_ib_info
+static struct ac_cs_ib_info
 radv_amdgpu_cs_ib_to_info(struct radv_amdgpu_cs *cs, struct radv_amdgpu_ib ib)
 {
-   struct radv_amdgpu_cs_ib_info info = {
+   struct ac_cs_ib_info info = {
       .flags = 0,
       .ip_type = cs->hw_ip,
-      .ib_mc_address = ib.va,
+      .ib_va_address = ib.va,
       .size = ib.cdw,
    };
    return info;
@@ -259,7 +256,7 @@ radv_amdgpu_cs_get_new_ib(struct ac_cmdbuf *_cs, uint32_t ib_size)
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
    }
 
-   cs->ib.ib_mc_address = radv_amdgpu_winsys_bo(cs->ib_buffer)->base.va;
+   cs->ib.ib_va_address = radv_amdgpu_winsys_bo(cs->ib_buffer)->base.va;
    cs->base.buf = (uint32_t *)cs->ib_mapped;
    cs->base.cdw = 0;
    cs->base.reserved_dw = 0;
@@ -563,7 +560,7 @@ radv_amdgpu_cs_reset(struct ac_cmdbuf *_cs)
       cs->ws->base.buffer_destroy(&cs->ws->base, cs->ib_buffers[i].bo);
 
    cs->num_ib_buffers = 0;
-   cs->ib.ib_mc_address = radv_amdgpu_winsys_bo(cs->ib_buffer)->base.va;
+   cs->ib.ib_va_address = radv_amdgpu_winsys_bo(cs->ib_buffer)->base.va;
 
    cs->ib.size = 0;
 
@@ -612,8 +609,8 @@ radv_amdgpu_cs_chain(struct ac_cmdbuf *cs, struct ac_cmdbuf *next_cs, bool pre_e
    acs->chained_to = next_acs;
 
    cs->buf[cs->cdw - 4] = PKT3(PKT3_INDIRECT_BUFFER, 2, 0);
-   cs->buf[cs->cdw - 3] = next_acs->ib.ib_mc_address;
-   cs->buf[cs->cdw - 2] = next_acs->ib.ib_mc_address >> 32;
+   cs->buf[cs->cdw - 3] = next_acs->ib.ib_va_address;
+   cs->buf[cs->cdw - 2] = next_acs->ib.ib_va_address >> 32;
    cs->buf[cs->cdw - 1] = S_3F3_CHAIN(1) | S_3F3_VALID(1) | S_3F3_PRE_ENA(pre_ena) | next_acs->ib.size;
 
    return true;
@@ -1043,7 +1040,7 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
                                                             continue_preamble_count, postamble_count);
    const unsigned ib_array_size = MIN2(RADV_MAX_IBS_PER_SUBMIT, num_ibs);
 
-   STACK_ARRAY(struct radv_amdgpu_cs_ib_info, ibs, ib_array_size);
+   STACK_ARRAY(struct ac_cs_ib_info, ibs, ib_array_size);
 
    struct drm_amdgpu_bo_list_entry *handles = NULL;
    unsigned num_handles = 0;
@@ -1066,6 +1063,7 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
       .num_handles = num_handles,
       .ibs = ibs,
       .number_of_ibs = 0, /* set below */
+      .is_ganged_ibs = false,
    };
 
    for (unsigned cs_idx = 0, cs_ib_idx = 0; cs_idx < cs_count;) {
@@ -1079,7 +1077,7 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
       for (unsigned i = 0; i < preamble_count; ++i) {
          /* Assume that the full preamble fits into 1 IB. */
          struct radv_amdgpu_cs *cs = radv_amdgpu_cs(preambles[i]);
-         struct radv_amdgpu_cs_ib_info ib;
+         struct ac_cs_ib_info ib;
 
          if (ws->dump_ibs)
             ws->base.cs_dump(&cs->base, stderr, NULL, 0, RADV_CS_DUMP_TYPE_PREAMBLE_IBS);
@@ -1096,7 +1094,7 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
 
       for (unsigned i = 0; i < ib_per_submit && cs_idx < cs_count; ++i) {
          struct radv_amdgpu_cs *cs = radv_amdgpu_cs(cs_array[cs_idx]);
-         struct radv_amdgpu_cs_ib_info ib;
+         struct ac_cs_ib_info ib;
 
          if (ws->dump_ibs)
             ws->base.cs_dump(&cs->base, stderr, NULL, 0, RADV_CS_DUMP_TYPE_MAIN_IBS);
@@ -1148,6 +1146,9 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
          assert(num_submitted_ibs < ib_array_size);
          ibs[num_submitted_ibs++] = ib;
          ibs_per_ip[cs->hw_ip]++;
+
+         if (ib.ip_type != request.ip_type)
+            request.is_ganged_ibs = true;
       }
 
       assert(num_submitted_ibs > preamble_count);
@@ -1156,7 +1157,7 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
       for (unsigned i = 0; i < postamble_count; ++i) {
          /* Assume that the full postamble fits into 1 IB. */
          struct radv_amdgpu_cs *cs = radv_amdgpu_cs(postamble_cs[i]);
-         struct radv_amdgpu_cs_ib_info ib;
+         struct ac_cs_ib_info ib;
 
          if (ws->dump_ibs)
             ws->base.cs_dump(&cs->base, stderr, NULL, 0, RADV_CS_DUMP_TYPE_POSTAMBLE_IBS);
@@ -1436,10 +1437,10 @@ radv_amdgpu_winsys_cs_dump(struct ac_cmdbuf *_cs, FILE *file, const int *trace_i
    const bool dump_ctx_rolls = type == RADV_CS_DUMP_TYPE_CTX_ROLLS;
 
    if (cs->chain_ib) {
-      struct radv_amdgpu_cs_ib_info ib_info = radv_amdgpu_cs_ib_to_info(cs, cs->ib_buffers[0]);
+      struct ac_cs_ib_info ib_info = radv_amdgpu_cs_ib_to_info(cs, cs->ib_buffers[0]);
 
       struct ac_addr_info addr_info;
-      radv_amdgpu_winsys_get_cpu_addr(cs, ib_info.ib_mc_address, &addr_info);
+      radv_amdgpu_winsys_get_cpu_addr(cs, ib_info.ib_va_address, &addr_info);
       assert(addr_info.cpu_addr);
 
       if (dump_ibs) {
@@ -1542,6 +1543,67 @@ radv_amdgpu_winsys_cs_annotate(struct ac_cmdbuf *_cs, const char *annotation)
    }
 }
 
+static void *
+userq_log_thread(void *data)
+{
+   struct radv_amdgpu_ctx *ctx = data;
+   struct radv_amdgpu_userq *userq;
+
+   while (ctx->userq_log) {
+      os_time_sleep(1000 * 700);
+      for (unsigned i = 0; i < AMDGPU_HW_IP_NUM; i++) {
+         for (unsigned j = 0; j < MAX_RINGS_PER_TYPE; j++) {
+            userq = &ctx->userq[i][j];
+            if (userq->base.userq_handle) {
+               uint64_t last_submitted_job = *userq->base.wptr_bo_map;
+               uint64_t last_completed_job = ac_userq_dw_to_native_unit(&userq->base, *userq->base.user_fence_ptr);
+               uint64_t last_write_data_pkt_dbg_count = *userq->base.write_data_pkt_dbg_count_ptr;
+
+               if (userq->base.last_submitted_job != last_submitted_job ||
+                   userq->base.last_completed_job != last_completed_job ||
+                   userq->base.last_write_data_pkt_dbg_count != last_write_data_pkt_dbg_count) {
+                  mesa_logi("radv_amdgpu: uq_log: %s,%d:  submitted_job=%llx  completed_job=%llx"
+                            " write_data_pkt_dbg_count=%llx\n",
+                            userq->name, userq->queue_index, (long long)last_submitted_job,
+                            (long long)last_completed_job, (long long)last_write_data_pkt_dbg_count);
+                  userq->base.last_submitted_job = last_submitted_job;
+                  userq->base.last_completed_job = last_completed_job;
+                  userq->base.last_write_data_pkt_dbg_count = last_write_data_pkt_dbg_count;
+               }
+
+               if (userq->follower) {
+                  last_submitted_job = *userq->follower->base.wptr_bo_map;
+                  last_completed_job = *userq->follower->base.user_fence_ptr;
+                  last_write_data_pkt_dbg_count = *userq->follower->base.write_data_pkt_dbg_count_ptr;
+
+                  if (userq->follower->base.last_submitted_job != last_submitted_job ||
+                      userq->follower->base.last_completed_job != last_completed_job ||
+                      userq->follower->base.last_write_data_pkt_dbg_count != last_write_data_pkt_dbg_count) {
+                     mesa_logi("radv_amdgpu: uq_log: %s,%d:  submitted_job=%llx  completed_job=%llx"
+                               " write_data_pkt_dbg_count=%llx\n",
+                               userq->follower->name, userq->follower->queue_index, (long long)last_submitted_job,
+                               (long long)last_completed_job, (long long)last_write_data_pkt_dbg_count);
+                     userq->follower->base.last_submitted_job = last_submitted_job;
+                     userq->follower->base.last_completed_job = last_completed_job;
+                     userq->follower->base.last_write_data_pkt_dbg_count = last_write_data_pkt_dbg_count;
+                  }
+               }
+            }
+         }
+      }
+   }
+
+   return NULL;
+}
+
+static void
+amdgpu_userq_start_log_thread(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_ctx *ctx)
+{
+   ctx->userq_log = ws->userq_log;
+   if (ctx->userq_log)
+      pthread_create(&ctx->userq_log_thread, NULL, userq_log_thread, ctx);
+}
+
 static VkResult
 radv_amdgpu_ctx_create(struct radeon_winsys *_ws, enum radeon_ctx_priority priority, struct radeon_winsys_ctx **rctx)
 {
@@ -1583,20 +1645,64 @@ fail_create:
    return result;
 }
 
+static VkResult
+radv_amdgpu_ctx_userq_ctx_create(struct radeon_winsys *_ws, struct radeon_winsys_ctx **rctx)
+{
+   struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
+   struct radv_amdgpu_ctx *ctx = CALLOC_STRUCT(radv_amdgpu_ctx);
+   VkResult result;
+
+   if (!ctx)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+
+   ctx->ws = ws;
+
+   assert(AMDGPU_HW_IP_NUM * MAX_RINGS_PER_TYPE * 4 * sizeof(uint64_t) <= 4096);
+   result = ws->base.buffer_create(&ws->base, 4096, 8, RADEON_DOMAIN_GTT,
+                                   RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING, RADV_BO_PRIORITY_CS, 0,
+                                   &ctx->fence_bo);
+   if (result != VK_SUCCESS) {
+      FREE(ctx);
+      return result;
+   }
+
+   *rctx = (struct radeon_winsys_ctx *)ctx;
+   amdgpu_userq_start_log_thread(ws, ctx);
+   return VK_SUCCESS;
+
+   FREE(ctx);
+   return result;
+}
+
 static void
 radv_amdgpu_ctx_destroy(struct radeon_winsys_ctx *rwctx)
 {
    struct radv_amdgpu_ctx *ctx = (struct radv_amdgpu_ctx *)rwctx;
 
+   if (ctx->userq_log) {
+      ctx->userq_log = false;
+      pthread_join(ctx->userq_log_thread, NULL);
+   }
+
    for (unsigned ip = 0; ip <= AMDGPU_HW_IP_NUM; ++ip) {
       for (unsigned ring = 0; ring < MAX_RINGS_PER_TYPE; ++ring) {
          if (ctx->queue_syncobj[ip][ring])
             ac_drm_cs_destroy_syncobj(ctx->ws->dev, ctx->queue_syncobj[ip][ring]);
+
+         if (ctx->userq[ip][ring].base.userq_handle) {
+            radv_amdgpu_userq_deinit(&ctx->ws->base, &ctx->userq[ip][ring]);
+
+            if (ctx->userq[ip][ring].follower) {
+               radv_amdgpu_userq_deinit(&ctx->ws->base, ctx->userq[ip][ring].follower);
+               FREE(ctx->userq[ip][ring].follower);
+            }
+         }
       }
    }
 
    ctx->ws->base.buffer_destroy(&ctx->ws->base, ctx->fence_bo);
-   ac_drm_cs_ctx_free(ctx->ws->dev, ctx->ctx_handle);
+   if (ctx->ctx_handle)
+      ac_drm_cs_ctx_free(ctx->ws->dev, ctx->ctx_handle);
    FREE(ctx);
 }
 
@@ -1611,11 +1717,32 @@ radv_amdgpu_ctx_queue_syncobj(struct radv_amdgpu_ctx *ctx, unsigned ip, unsigned
 }
 
 static bool
+radv_amdgpu_ctx_wait_idle_userq(struct radv_amdgpu_ctx *ctx, enum amd_ip_type ip_type, int ring_index)
+{
+   uint32_t queue_syncobj = radv_amdgpu_ctx_queue_syncobj(ctx, ip_type, ring_index);
+   struct radv_amdgpu_userq *userq = &ctx->userq[ip_type][ring_index];
+   struct radv_amdgpu_fence *fence = &ctx->last_submission[ip_type][ring_index];
+   uint64_t seq_no = fence->fence.fence;
+
+   if (*userq->base.user_fence_ptr >= seq_no)
+      return true;
+
+   if (ac_drm_cs_syncobj_wait(ctx->ws->dev, &queue_syncobj, 1, 1000000000ll, 0, NULL))
+      return false;
+
+   assert(*userq->base.user_fence_ptr >= seq_no);
+   return true;
+}
+
+static bool
 radv_amdgpu_ctx_wait_idle(struct radeon_winsys_ctx *rwctx, enum amd_ip_type ip_type, int ring_index)
 {
    struct radv_amdgpu_ctx *ctx = (struct radv_amdgpu_ctx *)rwctx;
 
    if (ctx->last_submission[ip_type][ring_index].fence.fence) {
+      if (ctx->ws->info.userq_ip_mask & BITFIELD_BIT(ip_type))
+         return radv_amdgpu_ctx_wait_idle_userq(ctx, ip_type, ring_index);
+
       uint32_t expired;
       int ret = ac_drm_cs_query_fence_status(
          ctx->ws->dev, ctx->ctx_handle, ctx->last_submission[ip_type][ring_index].fence.ip_type,
@@ -1676,6 +1803,17 @@ radv_amdgpu_ctx_set_pstate(struct radeon_winsys_ctx *rwctx, enum radeon_ctx_psta
    }
 
    return 0;
+}
+
+static bool
+radv_amdgpu_ctx_userq_create(struct radeon_winsys_ctx *rwctx, enum amd_ip_type ip_type,
+                             enum radeon_ctx_priority priority, int queue_index)
+{
+   struct radv_amdgpu_ctx *ctx = (struct radv_amdgpu_ctx *)rwctx;
+
+   assert(ctx->ws->info.userq_ip_mask & BITFIELD_BIT(ip_type));
+   return radv_amdgpu_userq_init(&ctx->ws->base, &ctx->userq[ip_type][queue_index], ip_type,
+                                 radeon_to_amdgpu_priority(priority), queue_index);
 }
 
 static void *
@@ -1744,15 +1882,235 @@ radv_amdgpu_cs_has_user_fence(struct radv_amdgpu_cs_request *request)
           request->ip_type != AMDGPU_HW_IP_VCN_ENC && request->ip_type != AMDGPU_HW_IP_VCN_JPEG;
 }
 
+static int
+radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *request,
+                            struct radv_winsys_sem_info *sem_info)
+{
+   uint32_t queue_syncobj = radv_amdgpu_ctx_queue_syncobj(ctx, request->ip_type, request->ring);
+   bool *queue_syncobj_wait = &ctx->queue_syncobj_wait[request->ip_type][request->ring];
+   struct radv_amdgpu_userq *userq = &ctx->userq[request->ip_type][request->ring];
+   VkResult result = VK_SUCCESS;
+   int r;
+
+   /* Once two queues are ganged, they are ganged for life */
+   if (request->is_ganged_ibs && !userq->follower) {
+      struct radv_amdgpu_userq *follower = calloc(1, sizeof(struct radv_amdgpu_userq));
+
+      r = radv_amdgpu_userq_init(&ctx->ws->base, follower, AMD_IP_COMPUTE, userq->base.priority, 0xff);
+      if (!r) {
+         FREE(follower);
+         return VK_ERROR_INITIALIZATION_FAILED;
+      }
+
+      userq->follower = follower;
+
+      r = ac_drm_gang_userqueue(ctx->ws->dev, userq->base.userq_handle, userq->follower->base.userq_handle);
+      if (!r)
+         return VK_ERROR_INITIALIZATION_FAILED;
+   }
+
+   /* Syncobj dependencies. */
+   unsigned num_syncobj_dependencies = 0;
+   uint32_t *syncobj_dependencies_list = NULL;
+
+   if (sem_info->cs_emit_wait && (sem_info->wait.syncobj_count || *queue_syncobj_wait)) {
+      num_syncobj_dependencies = sem_info->wait.syncobj_count + (queue_syncobj ? 1 : 0);
+      syncobj_dependencies_list = (uint32_t *)alloca(num_syncobj_dependencies * sizeof(uint32_t));
+
+      for (unsigned i = 0; i < sem_info->wait.syncobj_count; i++)
+         syncobj_dependencies_list[i] = sem_info->wait.syncobj[i];
+
+      if (queue_syncobj)
+         syncobj_dependencies_list[sem_info->wait.syncobj_count] = queue_syncobj;
+
+      *queue_syncobj_wait = false;
+   }
+
+   /* Timeline dependencies. */
+   uint16_t num_syncobj_timeline_dependencies = 0;
+   uint32_t *syncobj_timeline_dependencies_list = NULL;
+   uint64_t *syncobj_timeline_dependency_points_list = NULL;
+
+   if (sem_info->cs_emit_wait) {
+      num_syncobj_timeline_dependencies = sem_info->wait.timeline_syncobj_count + 1;
+      syncobj_timeline_dependencies_list = (uint32_t *)alloca(num_syncobj_timeline_dependencies * sizeof(uint32_t));
+      syncobj_timeline_dependency_points_list =
+         (uint64_t *)alloca(num_syncobj_timeline_dependencies * sizeof(uint64_t));
+
+      for (unsigned i = 0; i < sem_info->wait.timeline_syncobj_count; i++) {
+         syncobj_timeline_dependencies_list[i] = sem_info->wait.syncobj[sem_info->wait.syncobj_count + i];
+         syncobj_timeline_dependency_points_list[i] = sem_info->wait.points[i];
+      }
+
+      syncobj_timeline_dependencies_list[sem_info->wait.timeline_syncobj_count] = ctx->ws->vm_timeline_syncobj;
+      syncobj_timeline_dependency_points_list[sem_info->wait.timeline_syncobj_count] =
+         p_atomic_read(&ctx->ws->vm_timeline_seq_num);
+   }
+
+   sem_info->cs_emit_wait = false;
+
+   /* Syncobj signals. */
+   unsigned num_syncobj_to_signal = 0;
+   uint32_t *syncobj_signal_list = NULL;
+   uint64_t *syncobj_signal_points_list = NULL;
+
+   if (sem_info->cs_emit_signal) {
+      num_syncobj_to_signal = sem_info->signal.syncobj_count + (queue_syncobj ? 1 : 0);
+      if (ctx->ws->info.has_timeline_syncobj)
+         num_syncobj_to_signal += sem_info->signal.timeline_syncobj_count;
+
+      syncobj_signal_list = (uint32_t *)alloca(num_syncobj_to_signal * sizeof(uint32_t));
+      syncobj_signal_points_list = (uint64_t *)alloca(num_syncobj_to_signal * sizeof(uint64_t));
+
+      for (unsigned i = 0; i < sem_info->signal.syncobj_count; i++) {
+         syncobj_signal_list[i] = sem_info->signal.syncobj[i];
+         syncobj_signal_points_list[i] = 0;
+      }
+      if (ctx->ws->info.has_timeline_syncobj) {
+         for (unsigned i = 0; i < sem_info->signal.timeline_syncobj_count; i++) {
+            syncobj_signal_list[sem_info->signal.syncobj_count + i] =
+               sem_info->signal.syncobj[sem_info->signal.syncobj_count + i];
+            syncobj_signal_points_list[sem_info->signal.syncobj_count + i] = sem_info->signal.points[i];
+         }
+      }
+
+      if (queue_syncobj) {
+         if (ctx->ws->info.has_timeline_syncobj) {
+            syncobj_signal_list[sem_info->signal.syncobj_count + sem_info->signal.timeline_syncobj_count] =
+               queue_syncobj;
+            syncobj_signal_points_list[sem_info->signal.syncobj_count + sem_info->signal.timeline_syncobj_count] = 0;
+         } else {
+            syncobj_signal_list[sem_info->signal.syncobj_count] = queue_syncobj;
+            syncobj_signal_points_list[sem_info->signal.syncobj_count] = 0;
+         }
+      }
+   }
+
+   /* BO list. */
+   uint32_t num_bo_handles = request->num_handles;
+   uint32_t *bo_handles = (uint32_t *)alloca(num_bo_handles * sizeof(uint32_t));
+   for (unsigned i = 0; i < request->num_handles; i++)
+      bo_handles[i] = request->handles[i].bo_handle;
+
+   uint16_t num_wait_fences = 256;
+   struct drm_amdgpu_userq_fence_info *fence_info =
+      (struct drm_amdgpu_userq_fence_info *)alloca(num_wait_fences * sizeof(struct drm_amdgpu_userq_fence_info));
+   struct drm_amdgpu_userq_wait userq_wait_data = {
+      .waitq_id = userq->base.userq_handle,
+      .syncobj_handles = (uintptr_t)syncobj_dependencies_list,
+      .syncobj_timeline_handles = (uintptr_t)syncobj_timeline_dependencies_list,
+      .syncobj_timeline_points = (uintptr_t)syncobj_timeline_dependency_points_list,
+      /* Wait for previous reads/writes to complete before writing to these BOs. */
+      .bo_read_handles = num_bo_handles ? (uintptr_t)bo_handles : 0,
+      /* Wait for previous writes to complete before reading from these BOs. */
+      .bo_write_handles = 0,
+      .num_syncobj_timeline_handles = num_syncobj_timeline_dependencies,
+      .num_fences = num_wait_fences,
+      .num_syncobj_handles = num_syncobj_dependencies,
+      .num_bo_read_handles = num_bo_handles,
+      .num_bo_write_handles = 0,
+      .out_fences = (uintptr_t)fence_info,
+   };
+
+   /*
+    * Buffers sharing synchronization follow these rules:
+    *   - read-only buffers wait for all previous writes to complete
+    *   - write-only(also read-write) buffers wait for all previous reads to complete
+    * To implement this strategy, we use amdgpu_userq_wait() before submitting
+    * a job, and amdgpu_userq_signal() after to indicate completion.
+    */
+   r = ac_drm_userq_wait(ctx->ws->dev, &userq_wait_data);
+   if (r) {
+      fprintf(stderr, "radv/amdgpu: getting wait num_fences failed\n");
+      result = VK_ERROR_DEVICE_LOST;
+   }
+
+   if (ctx->ws->userq_log) {
+      for (unsigned i = 0; i < userq_wait_data.num_fences; i++) {
+         /* The uq_va memory is allocated in kernel from a memory chunk. This memory chunk is
+          * mapped to same address for all process/apps. Once uq_va is guess mapped to a
+          * given queue, cross process/queue fence dependency can be analyzed.
+          */
+         mesa_logi("radv_amdgpu: uq_log: %s,%d:  num_wait_fences=%d  uq_va=%llx  job=%llx\n", userq->name,
+                   userq->queue_index, userq_wait_data.num_fences, (long long)fence_info[i].va,
+                   (long long)fence_info[i].value);
+      }
+   }
+
+   struct drm_amdgpu_userq_fence_info *follower_fence_info = NULL;
+   if (request->is_ganged_ibs) {
+      follower_fence_info = alloca(sizeof(struct drm_amdgpu_userq_fence_info));
+
+      ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->follower->base, userq_wait_data.num_fences,
+                           fence_info, NULL, request->is_ganged_ibs, request->number_of_ibs, request->ibs);
+
+      follower_fence_info->va = userq->follower->base.user_fence_va;
+      follower_fence_info->value = userq->follower->base.user_fence_seq_num;
+   }
+
+   ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->base, userq_wait_data.num_fences, fence_info,
+                        follower_fence_info, request->is_ganged_ibs, request->number_of_ibs, request->ibs);
+
+   struct drm_amdgpu_userq_signal userq_signal_data = {
+      .queue_id = userq->base.userq_handle,
+      .syncobj_handles = (uintptr_t)syncobj_signal_list,
+      .num_syncobj_handles = num_syncobj_to_signal,
+      .bo_read_handles = 0,
+      .bo_write_handles = (uintptr_t)bo_handles,
+      .num_bo_read_handles = 0,
+      .num_bo_write_handles = num_bo_handles,
+      .syncobj_points = (uintptr_t)syncobj_signal_points_list,
+   };
+
+#if DETECT_CC_GCC && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64)
+   __asm__ __volatile__("mfence" : : : "memory");
+#endif
+   /* Writing to *userq->wptr_bo_map is writing into mqd data. Before writing wptr into mqd
+    * data, need to ensure that new packets added to user queue ring buffer are updated to.
+    * memory. To ensure memory is updated, mfence is used.
+    */
+   if (request->is_ganged_ibs)
+      *userq->follower->base.wptr_bo_map = userq->follower->base.next_wptr;
+
+   uint64_t wptr_value = ac_userq_dw_to_native_unit(&userq->base, userq->base.next_wptr);
+   *userq->base.wptr_bo_map = wptr_value;
+   /* Ringing the doorbell will have gpu execute new packets that were added in user queue
+    * ring buffer. Before ringing the doorbell needed to ensure that mqd data is updated to
+    * memory. To ensure memory is updated, mfence is used.
+    */
+#if DETECT_CC_GCC && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64)
+   __asm__ __volatile__("mfence" : : : "memory");
+#endif
+   if (request->is_ganged_ibs)
+      userq->follower->base.doorbell_bo_map[userq->follower->base.doorbell_index] = userq->follower->base.next_wptr;
+   userq->base.doorbell_bo_map[userq->base.doorbell_index] = wptr_value;
+
+   r = ac_drm_userq_signal(ctx->ws->dev, &userq_signal_data);
+   if (r) {
+      fprintf(stderr, "radv/amdgpu: userq signal fence ioctl failed\n");
+      result = VK_ERROR_DEVICE_LOST;
+   }
+
+   if (ctx->ws->userq_log && request->is_ganged_ibs)
+      mesa_logi("amdgpu: uq_log: %s,%d:  submitted_job=%llx\n", userq->follower->name, userq->follower->queue_index,
+                (long long)*userq->follower->base.wptr_bo_map);
+   if (ctx->ws->userq_log)
+      mesa_logi("amdgpu: uq_log: %s,%d:  submitted_job=%llx\n", userq->name, userq->queue_index,
+                (long long)*userq->base.wptr_bo_map);
+
+   request->seq_no = userq->base.user_fence_seq_num;
+   return result;
+}
+
 static VkResult
-radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *request,
-                      struct radv_winsys_sem_info *sem_info)
+radv_amdgpu_cs_submit_kernelq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *request,
+                              struct radv_winsys_sem_info *sem_info)
 {
    int r;
    int num_chunks;
    int size;
-   struct drm_amdgpu_cs_chunk *chunks;
-   struct drm_amdgpu_cs_chunk_data *chunk_data;
+   struct drm_amdgpu_cs_chunk *chunks = NULL;
+   struct drm_amdgpu_cs_chunk_data *chunk_data = NULL;
    struct drm_amdgpu_bo_list_in bo_list_in;
    void *wait_syncobj = NULL, *signal_syncobj = NULL;
    int i;
@@ -1780,17 +2138,17 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
 
    num_chunks = request->number_of_ibs;
    for (i = 0; i < request->number_of_ibs; i++) {
-      struct radv_amdgpu_cs_ib_info *ib;
+      struct ac_cs_ib_info *ib;
       chunks[i].chunk_id = AMDGPU_CHUNK_ID_IB;
       chunks[i].length_dw = sizeof(struct drm_amdgpu_cs_chunk_ib) / 4;
       chunks[i].chunk_data = (uint64_t)(uintptr_t)&chunk_data[i];
 
       ib = &request->ibs[i];
-      assert(ib->ib_mc_address && ib->ib_mc_address % ctx->ws->info.ip[ib->ip_type].ib_alignment == 0);
+      assert(ib->ib_va_address && ib->ib_va_address % ctx->ws->info.ip[ib->ip_type].ib_alignment == 0);
       assert(ib->size);
 
       chunk_data[i].ib_data._pad = 0;
-      chunk_data[i].ib_data.va_start = ib->ib_mc_address;
+      chunk_data[i].ib_data.va_start = ib->ib_va_address;
       chunk_data[i].ib_data.ib_bytes = ib->size * 4;
       chunk_data[i].ib_data.ip_type = ib->ip_type;
       chunk_data[i].ib_data.ip_instance = request->ip_instance;
@@ -1911,13 +2269,25 @@ error_out:
    return result;
 }
 
+static VkResult
+radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *request,
+                      struct radv_winsys_sem_info *sem_info)
+{
+   if (ctx->ws->info.userq_ip_mask & BITFIELD_BIT(request->ip_type))
+      return radv_amdgpu_cs_submit_userq(ctx, request, sem_info);
+   else
+      return radv_amdgpu_cs_submit_kernelq(ctx, request, sem_info);
+}
+
 void
 radv_amdgpu_cs_init_functions(struct radv_amdgpu_winsys *ws)
 {
    ws->base.ctx_create = radv_amdgpu_ctx_create;
+   ws->base.ctx_userq_ctx_create = radv_amdgpu_ctx_userq_ctx_create;
    ws->base.ctx_destroy = radv_amdgpu_ctx_destroy;
    ws->base.ctx_wait_idle = radv_amdgpu_ctx_wait_idle;
    ws->base.ctx_set_pstate = radv_amdgpu_ctx_set_pstate;
+   ws->base.ctx_userq_create = radv_amdgpu_ctx_userq_create;
    ws->base.cs_domain = radv_amdgpu_cs_domain;
    ws->base.cs_create = radv_amdgpu_cs_create;
    ws->base.cs_destroy = radv_amdgpu_cs_destroy;

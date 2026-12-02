@@ -1413,6 +1413,7 @@ radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amd
       .debug_vm = RADV_DEBUG(instance, VM),
       .dump_ibs = RADV_DEBUG(instance, DUMP_IBS),
       .dump_bo_history = RADV_DEBUG(instance, DUMP_BO_HISTORY),
+      .userq_log = RADV_DEBUG(instance, USERQ_LOG),
       .gtt_spill = !(instance->perftest_flags & RADV_PERFTEST_NO_GTT_SPILL),
       .always_valid_bos = !!(instance->perftest_flags & RADV_PERFTEST_LOCAL_BOS),
       .cs_domain_mode = radv_get_cs_domain_mode(pdev),
@@ -1500,6 +1501,8 @@ radv_destroy_device(struct radv_device *device, const VkAllocationCallbacks *pAl
    }
    if (device->hw_vcn_enc_ctx)
       device->ws->ctx_destroy(device->hw_vcn_enc_ctx);
+   if (device->hw_userq_ctx)
+      device->ws->ctx_destroy(device->hw_userq_ctx);
 
    mtx_destroy(&device->overallocation_mutex);
    simple_mtx_destroy(&device->ctx_roll_mtx);
@@ -1654,25 +1657,37 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
    bool video_dec_queue = false;
    bool video_enc_queue = false;
 
-   /* Create one context per queue priority. */
+   /* For kernel queue create one context per queue priority.
+    * For userqueue create hw_userq_ctx only. Each userqueue within hw_userq_ctx are created with
+    * its own priority.
+    */
    for (unsigned i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
       const VkDeviceQueueCreateInfo *queue_create = &pCreateInfo->pQueueCreateInfos[i];
       const VkDeviceQueueGlobalPriorityCreateInfo *global_priority =
          vk_find_struct_const(queue_create->pNext, DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO);
       enum radeon_ctx_priority priority = radv_get_queue_global_priority(global_priority);
       enum radv_queue_family qf = vk_queue_to_radv(pdev, queue_create->queueFamilyIndex);
+      const enum amd_ip_type ip = radv_queue_family_to_ring(pdev, qf);
 
       if (qf == RADV_QUEUE_VIDEO_DEC)
          video_dec_queue = true;
       else if (qf == RADV_QUEUE_VIDEO_ENC)
          video_enc_queue = true;
 
-      if (device->hw_ctx[priority])
+      if (pdev->info.userq_ip_mask & BITFIELD_BIT(ip)) {
+         if (!device->hw_userq_ctx) {
+            result = device->ws->ctx_userq_ctx_create(device->ws, &device->hw_userq_ctx);
+            if (result != VK_SUCCESS)
+               goto fail;
+         }
          continue;
+      }
 
-      result = device->ws->ctx_create(device->ws, priority, &device->hw_ctx[priority]);
-      if (result != VK_SUCCESS)
-         goto fail;
+      if (!device->hw_ctx[priority]) {
+         result = device->ws->ctx_create(device->ws, priority, &device->hw_ctx[priority]);
+         if (result != VK_SUCCESS)
+            goto fail;
+      }
    }
 
    /* Use extra context to allow use of both VCN instances for transcoding. */

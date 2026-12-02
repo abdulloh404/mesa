@@ -33,6 +33,7 @@ enum radeon_bo_domain { /* bitfield */
                         RADEON_DOMAIN_VRAM_GTT = RADEON_DOMAIN_VRAM | RADEON_DOMAIN_GTT,
                         RADEON_DOMAIN_GDS = 8,
                         RADEON_DOMAIN_OA = 16,
+                        RADEON_DOMAIN_DOORBELL = 32,
 };
 
 enum radeon_bo_flag { /* bitfield */
@@ -262,11 +263,17 @@ struct radeon_winsys {
    VkResult (*buffer_make_resident)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, bool resident);
 
    VkResult (*ctx_create)(struct radeon_winsys *ws, enum radeon_ctx_priority priority, struct radeon_winsys_ctx **ctx);
+
+   VkResult (*ctx_userq_ctx_create)(struct radeon_winsys *ws, struct radeon_winsys_ctx **ctx);
+
    void (*ctx_destroy)(struct radeon_winsys_ctx *ctx);
 
    bool (*ctx_wait_idle)(struct radeon_winsys_ctx *ctx, enum amd_ip_type amd_ip_type, int ring_index);
 
    int (*ctx_set_pstate)(struct radeon_winsys_ctx *ctx, uint32_t pstate, uint64_t timeout);
+
+   bool (*ctx_userq_create)(struct radeon_winsys_ctx *rwctx, enum amd_ip_type ip_type,
+                            enum radeon_ctx_priority priority, int queue_index);
 
    enum radeon_bo_domain (*cs_domain)(const struct radeon_winsys *ws);
 

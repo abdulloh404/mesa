@@ -501,11 +501,31 @@ bool
 ac_fill_hw_ip_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info,
                    unsigned ip_type, const struct drm_amdgpu_info_hw_ip *ip_info)
 {
+
    if (info->userq_ip_mask & BITFIELD_BIT(ip_type)) {
-      /* info[ip_type].num_queues variable is also used to describe if that ip_type is
-       * supported or not. Setting this variable to 1 for userqueues.
+      /* When a userqueue is created, a MQD is created for firmware. MES scheduler will add these
+       * MQD into HQD slots for hardware QueueMgr. From HQD jobs are submitted to pipe. There is
+       * one Hardware QueueMgr per pipe. Hardware can have number of pipes.
+       *
+       * For userqueue, num_queues is configured based on what was returned for kernel queue and
+       * number of HQD slots and number of pipes.
+       *
+       * TODO: to optimize these follows for gfxip and application needs.
        */
-      info->ip[ip_type].num_queues = 1;
+      switch (ip_type) {
+         case AMD_IP_GFX:
+            info->ip[AMD_IP_GFX].num_queues = 1;
+            break;
+         case AMD_IP_COMPUTE:
+            info->ip[AMD_IP_COMPUTE].num_queues = 8;
+            break;
+         case AMD_IP_SDMA:
+            info->ip[AMD_IP_SDMA].num_queues = 2;
+            break;
+         default:
+            info->ip[ip_type].num_queues = 0;
+            break;
+      }
    } else if (ip_info->available_rings) {
       /* GFX1013 is known to have broken compute queue */
       if (ip_type == AMD_IP_COMPUTE && device_info->family == FAMILY_NV &&

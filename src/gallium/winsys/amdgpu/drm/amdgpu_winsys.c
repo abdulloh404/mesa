@@ -56,7 +56,7 @@ static bool do_winsys_init(struct amdgpu_winsys *aws,
    aws->noop_cs = options->noop_cs;
    aws->debug_all_bos = options->list_all_bo;
    aws->reserve_vmid = options->reserve_vmid;
-   aws->userq_job_log = options->userq_job_log;
+   aws->userq_log = options->userq_log;
    aws->ib_caches_flush = options->ib_caches_flush;
 
    for (unsigned i = 0; i < ARRAY_SIZE(aws->queues); i++)
@@ -66,8 +66,8 @@ static bool do_winsys_init(struct amdgpu_winsys *aws,
    if (!aws->info.userq_ip_mask)
       aws->info.has_vm_always_valid = false;
 
-   if (aws->userq_job_log)
-      amdgpu_userq_start_job_log_thread(aws);
+   if (aws->userq_log)
+      amdgpu_userq_start_log_thread(aws);
 
    if (options->dump_bo_history) {
       char bo_hist_filename[512];
@@ -91,14 +91,19 @@ static void do_winsys_deinit(struct amdgpu_winsys *aws)
    if (aws->reserve_vmid)
       ac_drm_vm_unreserve_vmid(aws->dev, 0);
 
-   if (aws->userq_job_log) {
-      aws->userq_job_log = false;
-      pthread_join(aws->userq_job_log_thread, NULL);
+   if (aws->userq_log) {
+      aws->userq_log = false;
+      pthread_join(aws->userq_log_thread, NULL);
    }
 
    for (unsigned i = 0; i < ARRAY_SIZE(aws->queues); i++) {
       for (unsigned j = 0; j < ARRAY_SIZE(aws->queues[i].fences); j++)
          amdgpu_fence_reference(&aws->queues[i].fences[j], NULL);
+
+      if (aws->queues[i].userq.follower) {
+         amdgpu_userq_deinit(aws, aws->queues[i].userq.follower);
+         free(aws->queues[i].userq.follower);
+      }
 
       amdgpu_userq_deinit(aws, &aws->queues[i].userq);
       simple_mtx_destroy(&aws->queues[i].userq.lock);

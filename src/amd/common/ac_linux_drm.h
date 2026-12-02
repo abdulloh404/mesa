@@ -451,6 +451,8 @@ MESAPROC int ac_drm_create_userqueue(ac_drm_device *dev, uint32_t ip_type, uint3
                                  uint64_t wptr_va, uint64_t rptr_va, void *mqd_in, uint32_t flags,
                                  uint32_t *queue_id) TAIL;
 MESAPROC int ac_drm_free_userqueue(ac_drm_device *dev, uint32_t queue_id) TAIL;
+MESAPROC int ac_drm_gang_userqueue(ac_drm_device *dev, uint32_t leader_queue_id,
+                                   uint32_t follower_queue_id) TAIL;
 MESAPROC int ac_drm_userq_signal(ac_drm_device *dev, struct drm_amdgpu_userq_signal *signal_data) TAIL;
 MESAPROC int ac_drm_userq_wait(ac_drm_device *dev, struct drm_amdgpu_userq_wait *wait_data) TAIL;
 

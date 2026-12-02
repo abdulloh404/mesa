@@ -1633,6 +1633,7 @@ static VkResult
 radv_queue_submit_normal(struct radv_queue *queue, struct vk_queue_submit *submission)
 {
    struct radv_device *device = radv_queue_device(queue);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radeon_winsys_ctx *ctx = queue->hw_ctx;
    bool use_ace = false;
    bool use_perf_counters = false;
@@ -1795,7 +1796,8 @@ radv_queue_submit_normal(struct radv_queue *queue, struct vk_queue_submit *submi
          }
 
          device->ws->cs_unchain(cs->b);
-         if (!chainable || !device->ws->cs_chain(chainable, cs->b, queue->state.uses_shadow_regs)) {
+         if (!chainable || !device->ws->cs_chain(chainable, cs->b, queue->state.uses_shadow_regs ||
+                                                 (pdev->info.userq_ip_mask & AMD_IP_GFX & submit.ip_type))) {
             /* don't submit empty command buffers to the kernel. */
             if ((radv_queue_ring(queue) != AMD_IP_VCN_ENC && radv_queue_ring(queue) != AMD_IP_UVD) || cs->b->cdw != 0)
                cs_array[num_submitted_cs++] = cs->b;
@@ -1962,11 +1964,18 @@ radv_queue_init(struct radv_device *device, struct radv_queue *queue, int idx,
 
    queue->priority = radv_get_queue_global_priority(global_priority);
    queue->state.qf = vk_queue_to_radv(pdev, create_info->queueFamilyIndex);
+   const enum amd_ip_type ip = radv_queue_family_to_ring(pdev, queue->state.qf);
 
-   if (queue->state.qf == RADV_QUEUE_VIDEO_ENC && device->hw_vcn_enc_ctx)
+   if (queue->state.qf == RADV_QUEUE_VIDEO_ENC && device->hw_vcn_enc_ctx) {
       queue->hw_ctx = device->hw_vcn_enc_ctx;
-   else
+   } else if (pdev->info.userq_ip_mask & BITFIELD_BIT(ip)) {
+      queue->hw_ctx = device->hw_userq_ctx;
+      bool success = device->ws->ctx_userq_create(device->hw_userq_ctx, ip, queue->priority, idx);
+      if (!success)
+         return VK_ERROR_INITIALIZATION_FAILED;
+   } else {
       queue->hw_ctx = device->hw_ctx[queue->priority];
+   }
 
    VkResult result = vk_queue_init(&queue->vk, &device->vk, create_info, idx);
    if (result != VK_SUCCESS)
