@@ -560,6 +560,9 @@ struct radv_cmd_buffer {
          uint32_t follower_value;         /* Current value of the follower. */
          uint32_t emitted_follower_value; /* Last value emitted by the follower. */
       } sem;
+
+      /* Used to synchronize GFX and ACE for taskmesh draws on SR-IOV. */
+      uint64_t handshake_va;
    } gang;
 
    /**
