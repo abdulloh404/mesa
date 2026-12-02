@@ -39,6 +39,7 @@
 #include "gallivm/lp_bld_type.h"
 #include "gallivm/lp_bld_nir.h"
 #include "gallivm/lp_bld_init.h"
+#include "gallivm/lp_bld_limits.h"
 #include "util/disk_cache.h"
 #include "util/hex.h"
 #include "util/log.h"
@@ -1097,8 +1098,29 @@ llvmpipe_create_screen(struct sw_winsys *winsys)
                                               screen->num_threads);
    screen->num_threads = MIN2(screen->num_threads, LP_MAX_THREADS);
 
-   for (unsigned i = 0; i < MESA_SHADER_MESH_STAGES; i++)
-      screen->base.nir_options[i] = &gallivm_nir_options;
+   screen->nir_options = gallivm_nir_options;
+   if (lp_has_fma()) {
+      screen->nir_options.float_mul_add32 |= nir_float_muladd_support_has_ffma;
+      screen->nir_options.float_mul_add64 |= nir_float_muladd_support_has_ffma;
+   }
+   if (lp_has_fp16_hw_fma())
+      screen->nir_options.float_mul_add16 |= nir_float_muladd_support_has_ffma;
+
+   const bool draw_use_llvm = draw_get_option_use_llvm();
+   for (unsigned i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
+      switch (i) {
+      case MESA_SHADER_VERTEX:
+      case MESA_SHADER_TESS_CTRL:
+      case MESA_SHADER_TESS_EVAL:
+      case MESA_SHADER_GEOMETRY:
+         screen->base.nir_options[i] =
+            draw_use_llvm ? &screen->nir_options : &gallivm_nir_options;
+         break;
+      default:
+         screen->base.nir_options[i] = &screen->nir_options;
+         break;
+      }
+   }
 
 #if defined(HAVE_LIBDRM) && defined(HAVE_LINUX_UDMABUF_H)
    screen->udmabuf_fd = open("/dev/udmabuf", O_RDWR);
