@@ -138,7 +138,8 @@ get_src_words(struct validate_state *validate, jay_inst *I, unsigned s)
          UNREACHABLE("invalid DPAS source");
       }
 
-      return bytes / (shader->dispatch_width * 2);
+      /* DPAS may mix UGPR payloads with per-lane GPR vectors. */
+      return bytes / (I->src[s].file == UGPR ? 2 : shader->dispatch_width * 2);
    }
 
    if (I->op == JAY_OPCODE_SLICE_REPACK && !jay_slice_repack_unpack(I))
@@ -362,7 +363,11 @@ validate_inst(struct validate_state *validate, jay_inst *I)
          I->op == JAY_OPCODE_DEMOTE || I->op == JAY_OPCODE_IS_HELPER);
 
    if (I->op == JAY_OPCODE_DPAS) {
-      CHECK_EQ(jay_num_regs(I->dst), get_src_words(validate, I, 0));
+      unsigned dst_bytes = jay_num_regs(I->dst) * 2 *
+                           (I->dst.file == UGPR ? 1 : shader->dispatch_width);
+      unsigned acc_bytes = jay_dpas_rcount(I) * 8 * reg_unit(shader->devinfo) *
+                           jay_type_size_B(jay_dpas_acc_type(I));
+      CHECK_EQ(dst_bytes, acc_bytes);
    } else if (I->op == JAY_OPCODE_SEL) {
       CHECK(jay_is_flag(I->src[2]) && "SEL src[2] (selector) must be a flag");
    } else if (I->op == JAY_OPCODE_SEND) {

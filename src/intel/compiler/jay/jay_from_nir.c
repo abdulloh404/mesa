@@ -2218,6 +2218,43 @@ jay_emit_btd_ops(struct nir_to_jay_state *nj, nir_intrinsic_instr *instr)
    }
 }
 
+/* Gather one SIMD group's slice of each component into a contiguous
+ * DPAS operand.  If necessary copy whole dwords to preserve any
+ * existing packing.
+ */
+static jay_def
+gather_dpas_operand(jay_builder *b, jay_def src, unsigned group)
+{
+   const unsigned native_width = 8 * reg_unit(b->shader->devinfo);
+   const unsigned groups = b->shader->dispatch_width / native_width;
+
+   /* This value can be used without any extra copies.  At native
+    * width both varying Acc and B can passthrough even when some
+    * lanes are inactive, because the inactive values don't affect
+    * the result of an active lane.  This is not the case for A.
+    */
+   if (jay_is_null(src) || (groups == 1 && src.file == GPR))
+      return src;
+
+   const unsigned nr = jay_num_values(src);
+   assert(src.file == UGPR || src.file == GPR);
+   assert(nr <= 8);
+
+   jay_def payload = jay_alloc_def(b, UGPR, 32, nr * native_width);
+   jay_foreach_comp(src, c) {
+      unsigned offs = c * native_width;
+      jay_def dst = jay_extract_range(payload, offs, native_width);
+      jay_def comp = jay_extract(src, c);
+
+      if (src.file == UGPR)
+         jay_MOV(b, dst, comp);
+      else
+         jay_UNZIP(b, dst, comp, group);
+   }
+
+   return payload;
+}
+
 static void
 jay_emit_dpas(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 {
@@ -2231,18 +2268,54 @@ jay_emit_dpas(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    }
 
    jay_builder *b = &nj->bld;
-   jay_def dst = nj_def(b, &intr->def);
-   jay_def src[3] = {
-      src0_use_null ? jay_null() : jay_as_gpr(b, nj_src(b, intr->src[0])),
-      jay_as_gpr(b, nj_src(b, intr->src[1])),
-      jay_as_gpr(b, nj_src(b, intr->src[2])),
-   };
+   const unsigned sdepth = nir_intrinsic_systolic_depth(intr);
+   const unsigned rcount = nir_intrinsic_repeat_count(intr);
+   const enum jay_type acc_type =
+      jay_type_for_glsl_base_type(nir_intrinsic_dest_base_type(intr));
+   const enum jay_type src_type =
+      jay_type_for_glsl_base_type(nir_intrinsic_src_base_type(intr));
+   const bool saturate = nir_intrinsic_saturate(intr);
 
-   jay_DPAS(b, dst, src[0], src[1], src[2], nir_intrinsic_systolic_depth(intr),
-            nir_intrinsic_repeat_count(intr),
-            jay_type_for_glsl_base_type(nir_intrinsic_dest_base_type(intr)),
-            jay_type_for_glsl_base_type(nir_intrinsic_src_base_type(intr)))
-      ->saturate = nir_intrinsic_saturate(intr);
+   jay_def dst = nj_def(b, &intr->def);
+   jay_def acc = src0_use_null ? jay_null() : nj_src(b, intr->src[0]);
+   jay_def B = nj_src(b, intr->src[1]);
+   jay_def A = nj_src(b, intr->src[2]);
+
+   if (intr->intrinsic == nir_intrinsic_dpas_native_intel) {
+      acc = jay_as_gpr(b, acc);
+      B = jay_as_gpr(b, B);
+      A = jay_as_gpr(b, A);
+      jay_DPAS(b, dst, acc, B, A, sdepth, rcount, acc_type, src_type)
+         ->saturate = saturate;
+   } else {
+      const unsigned native_width = 8 * reg_unit(nj->devinfo);
+      const unsigned groups = b->shader->dispatch_width / native_width;
+      assert(groups == 1 || groups == 2);
+
+      assert(A.file == UGPR);
+      assert(dst.file == GPR && jay_num_values(dst) == rcount);
+
+      jay_def tmp[2] = {};
+
+      for (unsigned i = 0; i < groups; i++) {
+         tmp[i] = jay_alloc_def(b, UGPR, 32, rcount * native_width);
+
+         jay_def group_acc = gather_dpas_operand(b, acc, i);
+         jay_def group_B = gather_dpas_operand(b, B, i);
+
+         jay_DPAS(b, tmp[i], group_acc, group_B, A, sdepth, rcount,
+                  acc_type, src_type)->saturate = saturate;
+      }
+
+      jay_foreach_comp(dst, c) {
+         unsigned offs = c * native_width;
+         jay_def lo = jay_extract_range(tmp[0], offs, native_width);
+         jay_def hi =
+            groups == 1 ? jay_null() :
+                          jay_extract_range(tmp[1], offs, native_width);
+         jay_ZIP(b, jay_extract(dst, c), lo, hi, jay_null(), jay_null());
+      }
+   }
 
    nj->s->info.wg.uses_systolic = true;
 }

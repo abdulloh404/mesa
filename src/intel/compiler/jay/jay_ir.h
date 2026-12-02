@@ -1209,6 +1209,13 @@ jay_flag_type_shader(const jay_shader *shader)
 static inline unsigned
 jay_simd_width_logical(const jay_shader *s, const jay_inst *I)
 {
+   /* DPAS consumes positional register payloads, not a vector ALU operand.
+    * In particular, a UGPR result has rcount native registers, not rcount
+    * times the execution size.
+    */
+   if (I->op == JAY_OPCODE_DPAS)
+      return 8 * reg_unit(s->devinfo);
+
    /* Handle uniform SENDs with SIMD > 1 (e.g. for txf combining) */
    if (I->op == JAY_OPCODE_SEND && jay_send_explicit_simd_width(I) > 0) {
       return jay_send_explicit_simd_width(I);
