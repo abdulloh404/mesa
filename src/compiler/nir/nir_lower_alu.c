@@ -24,6 +24,7 @@
 
 #include "nir.h"
 #include "nir_builder.h"
+#include "nir_builtin_builder.h"
 
 /** nir_lower_alu.c
  *
@@ -226,6 +227,15 @@ lower_alu_instr(nir_builder *b, nir_alu_instr *instr, UNUSED void *cb_data)
       break;
    }
 
+   case nir_op_ffma:
+      if (instr->def.bit_size == 16 && !nir_has_ffma(b->shader, 16)) {
+         nir_def *src0 = nir_ssa_for_alu_src(b, instr, 0);
+         nir_def *src1 = nir_ssa_for_alu_src(b, instr, 1);
+         nir_def *src2 = nir_ssa_for_alu_src(b, instr, 2);
+         lowered = nir_ffma16_emulated(b, src0, src1, src2);
+      }
+      break;
+
    default:
       break;
    }
@@ -244,7 +254,8 @@ nir_lower_alu(nir_shader *shader)
    if (!shader->options->lower_bitfield_reverse &&
        !shader->options->lower_bit_count &&
        !shader->options->lower_mul_high &&
-       !shader->options->lower_fminmax_signed_zero)
+       !shader->options->lower_fminmax_signed_zero &&
+       nir_has_ffma(shader, 16))
       return false;
 
    return nir_shader_alu_pass(shader, lower_alu_instr,
