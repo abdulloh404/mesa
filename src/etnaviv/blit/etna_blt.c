@@ -247,3 +247,27 @@ etna_blt_emit_genmipmap(const struct etna_blit_emitter *emitter,
 
    assert(cs->offset - start <= ETNA_BLT_GENMIPMAP_WORDS);
 }
+void
+etna_blt_emit_yuv_tile(const struct etna_blit_emitter *emitter,
+                       const struct etna_yuv_tile_op *op)
+{
+   struct etna_cs *cs = emitter->cs;
+
+   etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000001);
+   etna_cs_set_state(cs, VIVS_BLT_YUV_CONFIG,
+                     VIVS_BLT_YUV_CONFIG_SOURCE_FORMAT(op->format) | VIVS_BLT_YUV_CONFIG_ENABLE);
+   etna_cs_set_state(cs, VIVS_BLT_YUV_WINDOW_SIZE,
+                     VIVS_BLT_YUV_WINDOW_SIZE_HEIGHT(op->height) |
+                     VIVS_BLT_YUV_WINDOW_SIZE_WIDTH(op->width));
+
+   etna_blit_emit_yuv_plane(emitter, &op->planes[0], VIVS_BLT_YUV_SRC_YADDR, VIVS_BLT_YUV_SRC_YSTRIDE);
+   etna_blit_emit_yuv_plane(emitter, &op->planes[1], VIVS_BLT_YUV_SRC_UADDR, VIVS_BLT_YUV_SRC_USTRIDE);
+   etna_blit_emit_yuv_plane(emitter, &op->planes[2], VIVS_BLT_YUV_SRC_VADDR, VIVS_BLT_YUV_SRC_VSTRIDE);
+   etna_blit_emit_yuv_plane(emitter, &op->dst, VIVS_BLT_YUV_DEST_ADDR, VIVS_BLT_YUV_DEST_STRIDE);
+
+   /* trigger resolve */
+   etna_cs_set_state(cs, VIVS_BLT_SET_COMMAND, 0x00000003);
+   etna_cs_set_state(cs, VIVS_BLT_COMMAND, VIVS_BLT_COMMAND_COMMAND_YUV_TILE);
+   etna_cs_set_state(cs, VIVS_BLT_SET_COMMAND, 0x00000003);
+   etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000000);
+}

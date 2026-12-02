@@ -232,3 +232,31 @@ etna_rs_emit(const struct etna_core_info *info,
    assert(emitter->cs->offset - start <= ETNA_RS_EMIT_WORDS);
 }
 
+void
+etna_rs_emit_yuv_tile(const struct etna_blit_emitter *emitter,
+                      const struct etna_yuv_tile_op *op)
+{
+   struct etna_cs *cs = emitter->cs;
+
+   etna_cs_set_state(cs, VIVS_YUV_CONFIG,
+                     VIVS_YUV_CONFIG_SOURCE_FORMAT(op->format) | VIVS_YUV_CONFIG_ENABLE);
+   etna_cs_set_state(cs, VIVS_YUV_WINDOW_SIZE,
+                     VIVS_YUV_WINDOW_SIZE_HEIGHT(op->height) |
+                     VIVS_YUV_WINDOW_SIZE_WIDTH(op->width));
+
+   etna_blit_emit_yuv_plane(emitter, &op->planes[0], VIVS_YUV_Y_BASE, VIVS_YUV_Y_STRIDE);
+   etna_blit_emit_yuv_plane(emitter, &op->planes[1], VIVS_YUV_U_BASE, VIVS_YUV_U_STRIDE);
+   etna_blit_emit_yuv_plane(emitter, &op->planes[2], VIVS_YUV_V_BASE, VIVS_YUV_V_STRIDE);
+   etna_blit_emit_yuv_plane(emitter, &op->dst, VIVS_YUV_DEST_BASE, VIVS_YUV_DEST_STRIDE);
+
+   /* configure RS */
+   etna_cs_set_state(cs, VIVS_RS_CONFIG, 0);
+   etna_cs_set_state(cs, VIVS_RS_SOURCE_STRIDE, 0);
+   etna_cs_set_state(cs, VIVS_RS_CLEAR_CONTROL, 0);
+
+   /* trigger resolve */
+   etna_cs_set_state(cs, VIVS_RS_KICKER, 0xbadabeeb);
+
+   /* disable yuv tiller */
+   etna_cs_set_state(cs, VIVS_YUV_CONFIG, 0x0);
+}

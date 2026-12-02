@@ -90,6 +90,10 @@ etna_rs_emit(const struct etna_core_info *info,
              const struct etna_blit_emitter *emitter,
              const struct etna_rs_state *cs);
 
+void
+etna_rs_emit_yuv_tile(const struct etna_blit_emitter *emitter,
+                      const struct etna_yuv_tile_op *op);
+
 #ifdef __cplusplus
 }
 #endif

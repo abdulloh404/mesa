@@ -109,6 +109,10 @@ void
 etna_blt_emit_genmipmap(const struct etna_blit_emitter *emitter,
                         const struct etna_blt_genmipmap_op *op);
 
+void
+etna_blt_emit_yuv_tile(const struct etna_blit_emitter *emitter,
+                       const struct etna_yuv_tile_op *op);
+
 #ifdef __cplusplus
 }
 #endif

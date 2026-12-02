@@ -34,7 +34,6 @@
 #include "etnaviv_shader.h"
 #include "etnaviv_tiling.h"
 #include "blit/etna_blit.h"
-#include "etnaviv_yuv.h"
 #include "pipe/p_context.h"
 #include "pipe/p_defines.h"
 #include "util/format/u_formats.h"
@@ -170,7 +169,7 @@ struct etna_context {
    /* GPU-specific blit implementation */
    bool (*blit)(struct pipe_context *pipe, const struct pipe_blit_info *info);
    /* GPU-specific implementation to emit yuv tiler state */
-   void (*emit_yuv_tiler_state)(struct etna_context *ctx, struct etna_yuv_config *config);
+   void (*emit_yuv_tiler_state)(struct etna_context *ctx, const struct etna_yuv_tile_op *op);
 
    struct etna_screen *screen;
    struct etna_cmd_stream *stream;

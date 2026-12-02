@@ -28,12 +28,37 @@ struct etna_blit_emitter {
    void *data;
 };
 
+struct etna_yuv_plane {
+   struct etna_blit_addr addr;
+   uint32_t stride;
+};
+
+struct etna_yuv_tile_op {
+   struct etna_yuv_plane planes[3];
+   struct etna_yuv_plane dst;
+   uint32_t width;
+   uint32_t height;
+   uint32_t format;
+};
+
 static inline void
 etna_blit_set_state_addr(const struct etna_blit_emitter *emitter,
                          uint32_t state, const struct etna_blit_addr *addr)
 {
    etna_cs_emit_load_state(emitter->cs, state >> 2, 1, false);
    emitter->emit_addr(emitter->data, addr);
+}
+
+static inline void
+etna_blit_emit_yuv_plane(const struct etna_blit_emitter *emitter,
+                         const struct etna_yuv_plane *plane, uint32_t base,
+                         uint32_t stride)
+{
+   if (!plane->addr.bo)
+      return;
+
+   etna_blit_set_state_addr(emitter, base, &plane->addr);
+   etna_cs_set_state(emitter->cs, stride, plane->stride);
 }
 
 #ifdef __cplusplus
