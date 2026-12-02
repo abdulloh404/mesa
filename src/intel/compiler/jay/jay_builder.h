@@ -505,8 +505,6 @@ struct jayb_send_params {
    bool bindless;
    bool pure;
    bool skip_helpers;
-   /* if true, don't include mlen in ex_desc */
-   bool use_raw_ex_desc;
    uint8_t explicit_simd_width;
 };
 
