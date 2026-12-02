@@ -557,6 +557,9 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             etna_ml_copy_layout(subgraph, poperation->output_tensors[i]->index, operation->input_tensors[0]);
          }
 
+         for (unsigned j = 0; j < 3; j++)
+            tensor->dims[j] = poperation->output_tensors[i]->dims[j + 1];
+
          ML_DBG("type %d i %d tensor %d layout %d == %d\n", poperation->type, i, poperation->output_tensors[i]->index, tensor->exp_layout, tensor->act_layout);
          if (!etna_ml_find_consumer(poperations, count, poperation->output_tensors[i]->index) &&
              layout_matters(poperation->output_tensors[i]) &&
@@ -568,6 +571,7 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             detranspose->input_tensors[0] = operation->output_tensors[i];
             detranspose->output_tensors[0] = poperation->output_tensors[i]->index;
             list_addtail(&detranspose->link, etna_operations);
+            tensor->act_layout = tensor->exp_layout;
          }
       }
    }
@@ -1112,22 +1116,46 @@ etna_ml_subgraph_read_outputs(struct pipe_context *context, struct pipe_ml_subgr
 
    for (int i = 0; i < outputs_count; i++) {
       struct pipe_resource *res = etna_ml_get_resource(subgraph, output_idxs[i]);
-      if (is_signed[i]) {
-         struct pipe_transfer *src_transfer;
-         uint8_t *src_map;
-         src_map = (uint8_t *) pipe_buffer_map_range(context,
-                                                     res,
-                                                     0, pipe_buffer_size(res),
-                                                     PIPE_MAP_READ,
-                                                     &src_transfer);
-         assert(src_map);
-         for (unsigned k = 0; k < etna_ml_get_size(subgraph, output_idxs[i]); k++) {
-            ((uint8_t *)(outputs[i]))[k] = src_map[k] - 128;
-         }
-         pipe_buffer_unmap(context, src_transfer);
-      } else {
-         pipe_buffer_read(context, res, 0, etna_ml_get_size(subgraph, output_idxs[i]), outputs[i]);
+      struct etna_ml_tensor *tensor = etna_ml_get_tensor(subgraph, output_idxs[i]);
+      unsigned width = tensor->dims[0];
+      unsigned height = tensor->dims[1];
+      unsigned channels = tensor->dims[2];
+
+      /*
+       * Outputs that are also consumed within the subgraph are left in
+       * channels-first order, as only outputs without consumers get a
+       * detranspose job.
+       */
+      bool detranspose = tensor->exp_layout == ETNA_ML_LAYOUT_NHWC &&
+                         tensor->act_layout == ETNA_ML_LAYOUT_NCHW &&
+                         width * height > 1 && channels > 1;
+
+      unsigned size = etna_ml_get_size(subgraph, output_idxs[i]);
+
+      if (!is_signed[i] && !detranspose) {
+         pipe_buffer_read(context, res, 0, size, outputs[i]);
+         continue;
       }
+
+      /* Read into cached memory first, as the buffer is mapped write-combined */
+      uint8_t *src = malloc(size);
+      uint8_t *dst = outputs[i];
+      uint8_t offset = is_signed[i] ? 128 : 0;
+
+      pipe_buffer_read(context, res, 0, size, src);
+
+      if (detranspose) {
+         for (unsigned x = 0; x < width; x++)
+            for (unsigned y = 0; y < height; y++)
+               for (unsigned z = 0; z < channels; z++)
+                  dst[(x * height + y) * channels + z] =
+                     src[(z * width + x) * height + y] - offset;
+      } else {
+         for (unsigned k = 0; k < size; k++)
+            dst[k] = src[k] - offset;
+      }
+
+      free(src);
    }
 }
 
