@@ -23,6 +23,8 @@ etna_rs_compile(const struct etna_core_info *info, struct etna_rs_state *cs,
 
    memset(cs, 0, sizeof(*cs));
 
+   assert(rs->width <= ETNA_BLIT_MAX_COORD && rs->height <= ETNA_BLIT_MAX_COORD);
+
    /* TILED and SUPERTILED layout have their strides multiplied with 4 in RS */
    unsigned source_stride_shift = COND(rs->source_tiling != EIL_TILING_LINEAR, 2);
    unsigned dest_stride_shift = COND(rs->dest_tiling != EIL_TILING_LINEAR, 2);
@@ -238,6 +240,8 @@ etna_rs_emit_yuv_tile(const struct etna_blit_emitter *emitter,
 {
    struct etna_cs *cs = emitter->cs;
    ASSERTED const uint32_t start = cs->offset;
+
+   assert(op->width <= ETNA_BLIT_MAX_COORD && op->height <= ETNA_BLIT_MAX_COORD);
 
    etna_cs_set_state(cs, VIVS_YUV_CONFIG,
                      VIVS_YUV_CONFIG_SOURCE_FORMAT(op->format) | VIVS_YUV_CONFIG_ENABLE);

@@ -83,8 +83,11 @@ etna_blt_emit_clear(const struct etna_blit_emitter *emitter,
    struct etna_cs *cs = emitter->cs;
    ASSERTED const uint32_t start = cs->offset;
 
-   etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000001);
    assert(op->dest.bpp);
+   assert(etna_blit_range_valid(op->rect_x, op->rect_w));
+   assert(etna_blit_range_valid(op->rect_y, op->rect_h));
+
+   etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000001);
    etna_cs_set_state(cs, VIVS_BLT_CONFIG, VIVS_BLT_CONFIG_CLEAR_BPP(op->dest.bpp-1));
    /* NB: blob sets format to 1 in dest/src config for clear, and the swizzle to RRRR.
     * does this matter? It seems to just be ignored. But if we run into issues with BLT
@@ -129,6 +132,11 @@ etna_blt_emit_copy(const struct etna_blit_emitter *emitter,
 {
    struct etna_cs *cs = emitter->cs;
    ASSERTED const uint32_t start = cs->offset;
+
+   assert(etna_blit_range_valid(op->src_x, op->rect_w));
+   assert(etna_blit_range_valid(op->src_y, op->rect_h));
+   assert(etna_blit_range_valid(op->dest_x, op->rect_w));
+   assert(etna_blit_range_valid(op->dest_y, op->rect_h));
 
    etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000001);
    etna_cs_set_state(cs, VIVS_BLT_CONFIG,
@@ -207,6 +215,7 @@ etna_blt_emit_genmipmap(const struct etna_blit_emitter *emitter,
    ASSERTED const uint32_t start = cs->offset;
 
    assert(op->num_levels <= EIL_MAX_MIP_LEVELS - 1);
+   assert(op->width <= ETNA_BLIT_MAX_COORD && op->height <= ETNA_BLIT_MAX_COORD);
 
    etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000001);
 
@@ -253,6 +262,8 @@ etna_blt_emit_yuv_tile(const struct etna_blit_emitter *emitter,
 {
    struct etna_cs *cs = emitter->cs;
    ASSERTED const uint32_t start = cs->offset;
+
+   assert(op->width <= ETNA_BLIT_MAX_COORD && op->height <= ETNA_BLIT_MAX_COORD);
 
    etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000001);
    etna_cs_set_state(cs, VIVS_BLT_YUV_CONFIG,

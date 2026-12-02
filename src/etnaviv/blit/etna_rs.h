@@ -50,8 +50,8 @@ struct etna_rs_op {
    uint32_t dest_offset;
    uint32_t dest_stride;
    uint32_t dest_padded_height; /* total padded height */
-   uint16_t width; /* source width */
-   uint16_t height; /* source height */
+   uint32_t width; /* source width */
+   uint32_t height; /* source height */
    uint32_t dither[2];
    uint32_t clear_bits;
    uint32_t clear_mode; /* VIVS_RS_CLEAR_CONTROL_MODE_XXX */

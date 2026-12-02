@@ -51,10 +51,10 @@ struct etna_blt_clear_op {
    struct etna_blt_surf dest;
    uint32_t clear_value[2];
    uint32_t clear_bits[2]; /* bit mask of bits to clear */
-   uint16_t rect_x;
-   uint16_t rect_y;
-   uint16_t rect_w;
-   uint16_t rect_h;
+   uint32_t rect_x;
+   uint32_t rect_y;
+   uint32_t rect_w;
+   uint32_t rect_h;
 };
 
 /** Copy image operation.
@@ -64,12 +64,12 @@ struct etna_blt_copy_op {
    unsigned downsample_one_sample : 1;
    struct etna_blt_surf src;
    struct etna_blt_surf dest;
-   uint16_t src_x;
-   uint16_t src_y;
-   uint16_t dest_x;
-   uint16_t dest_y;
-   uint16_t rect_w;
-   uint16_t rect_h;
+   uint32_t src_x;
+   uint32_t src_y;
+   uint32_t dest_x;
+   uint32_t dest_y;
+   uint32_t rect_w;
+   uint32_t rect_h;
 };
 
 /** Resolve-in-place operation.
@@ -86,8 +86,8 @@ struct etna_blt_inplace_op {
 
 struct etna_blt_genmipmap_op {
    struct etna_blt_surf src;
-   uint16_t width;
-   uint16_t height;
+   uint32_t width;
+   uint32_t height;
 
    uint8_t num_levels;
    uint32_t stride[EIL_MAX_MIP_LEVELS - 1];

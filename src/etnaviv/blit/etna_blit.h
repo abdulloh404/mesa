@@ -41,6 +41,17 @@ struct etna_yuv_tile_op {
    uint32_t format;
 };
 
+/* The engines take positions and sizes as 16 bit fields */
+#define ETNA_BLIT_MAX_COORD 0xffff
+
+/* A position and a size fit their fields, and so does the last texel */
+static inline bool
+etna_blit_range_valid(uint32_t pos, uint32_t size)
+{
+   return pos <= ETNA_BLIT_MAX_COORD && size <= ETNA_BLIT_MAX_COORD &&
+          pos + size <= ETNA_BLIT_MAX_COORD + 1;
+}
+
 static inline void
 etna_blit_set_state_addr(const struct etna_blit_emitter *emitter,
                          uint32_t state, const struct etna_blit_addr *addr)
