@@ -246,7 +246,7 @@ typedef enum {
     * Lower load_deref/store_deref to load_input/store_output/etc. intrinsics.
     * This is only affects GLSL compilation and Gallium.
     */
-   nir_io_has_intrinsics = BITFIELD_BIT(16),
+   nir_io_has_intrinsics = BITFIELD_BIT(15),
 } nir_io_options;
 
 typedef enum {
