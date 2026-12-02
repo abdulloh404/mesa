@@ -614,7 +614,7 @@ emit(struct jay_codegen *jc,
       if (ex_desc.file == GEN_IMM) {
          gen->send.ex_desc_imm = ex_desc.imm;
       } else {
-         uint32_t ex_imm = jay_send_ex_desc_imm(I);
+         uint32_t ex_imm = (uint32_t) (jay_send_msg_desc_imm(I) >> 32);
          gen->send.ex_desc_is_reg = true;
          gen->send.ex_desc_subnr = ex_desc.subnr;
          gen->send.ex_desc_imm_extra = ex_imm & INTEL_MASK(31, 12);

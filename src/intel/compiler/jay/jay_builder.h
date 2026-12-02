@@ -661,8 +661,7 @@ _jay_SEND(jay_builder *b, const struct jayb_send_params p)
       I->uniform ? 0 : util_logbase2(b->shader->dispatch_width / simd);
 
    jay_send_info *info = jay_get_send_info(I);
-   info->desc_imm = (uint32_t) p.msg_desc;
-   info->ex_desc_imm = (uint32_t) (p.msg_desc >> 32);
+   info->msg_desc_imm = p.msg_desc;
    info->sfid = p.sfid;
    info->eot = p.eot;
    info->bindless = p.bindless;

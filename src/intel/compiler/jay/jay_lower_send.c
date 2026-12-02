@@ -170,14 +170,14 @@ lower_send_desc_mlen(jay_function *func,
       }
 
       /* Combine the message lengths with the other immediate bits */
-      info->desc_imm |=
+      info->msg_desc_imm |=
          gen_message_desc_encode(func->shader->devinfo, &(gen_message_desc) {
             .response_length = lens[0],
             .msg_length = lens[1],
             .header_present = info->has_header,
          });
-      info->ex_desc_imm |=
-         gen_message_ex_desc(func->shader->devinfo, lens[2]);
+      info->msg_desc_imm |=
+         (uint64_t) gen_message_ex_desc(func->shader->devinfo, lens[2]) << 32;
 
       for (unsigned i = 0; i < 2; ++i) {
          if (i != 0 && jay_send_bindless(I)) {
@@ -189,7 +189,7 @@ lower_send_desc_mlen(jay_function *func,
             continue;
          }
 
-         uint32_t bits = i != 0 ? info->ex_desc_imm : info->desc_imm;
+         uint32_t bits = (uint32_t) (info->msg_desc_imm >> (i * 32));
 
          if (jay_is_null(I->src[i])) {
             /* The whole descriptor is an immediate */

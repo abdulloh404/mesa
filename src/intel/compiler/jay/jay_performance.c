@@ -191,11 +191,13 @@ static unsigned
 jay_send_src_latency(jay_shader *s, jay_inst *I)
 {
    const struct jay_latency_table *lat = jay_get_latency_table(s->devinfo);
+   uint32_t desc_imm = (uint32_t) jay_send_msg_desc_imm(I);
+   uint32_t ex_desc_imm = (uint32_t) (jay_send_msg_desc_imm(I) >> 32);
 
    /* ARB cycle + GRF read lengths */
    return LAT(lat, send_arb) +
-          gen_message_desc_decode(s->devinfo, jay_send_desc_imm(I)).msg_length +
-          gen_message_ex_desc_ex_mlen(s->devinfo, jay_send_ex_desc_imm(I));
+          gen_message_desc_decode(s->devinfo, desc_imm).msg_length +
+          gen_message_ex_desc_ex_mlen(s->devinfo, ex_desc_imm);
 }
 
 static bool
