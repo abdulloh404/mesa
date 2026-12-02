@@ -17,3 +17,21 @@ libetnaviv_blit = static_library(
   gnu_symbol_visibility : 'hidden',
   build_by_default : false,
 )
+
+if with_tests
+  test(
+    'etnaviv_blit_tests',
+    executable(
+      'etnaviv_blit_tests',
+      files('tests/blit-test.cpp'),
+      gnu_symbol_visibility : 'hidden',
+      include_directories: [
+        inc_etnaviv,
+      ],
+      dependencies: [idep_gtest, idep_mesautil, idep_etna_common],
+      link_with : [libetnaviv_blit],
+    ),
+    suite : ['etnaviv'],
+    protocol : 'gtest',
+  )
+endif
