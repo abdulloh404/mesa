@@ -66,25 +66,6 @@ bind_to_eil_usage(unsigned bind)
    return (enum eil_usage)usage;
 }
 
-static enum eil_tiling
-layout_to_eil_tiling(enum etna_surface_layout layout)
-{
-   switch (layout) {
-   case ETNA_LAYOUT_LINEAR:
-      return EIL_TILING_LINEAR;
-   case ETNA_LAYOUT_TILED:
-      return EIL_TILING_TILED;
-   case ETNA_LAYOUT_SUPER_TILED:
-      return EIL_TILING_SUPER_TILED;
-   case ETNA_LAYOUT_MULTI_TILED:
-      return EIL_TILING_MULTI_TILED;
-   case ETNA_LAYOUT_MULTI_SUPERTILED:
-      return EIL_TILING_MULTI_SUPER_TILED;
-   default:
-      UNREACHABLE("Unhandled layout");
-   }
-}
-
 static enum etna_surface_layout
 eil_tiling_to_layout(enum eil_tiling tiling)
 {
@@ -287,7 +268,7 @@ etna_screen_resource_alloc_ts(struct pipe_screen *pscreen,
       ts_compress_fmt = translate_ts_format(prsc->format);
 
    const struct eil_ts_layout_init_info ts_init = {
-      .tiling = layout_to_eil_tiling(rsc->layout),
+      .tiling = etna_layout_to_eil_tiling(rsc->layout),
       .samples = prsc->nr_samples,
       .row_stride_B = lvl->stride,
       .layer_stride_B = lvl->layer_stride,
@@ -509,7 +490,7 @@ etna_resource_alloc_layout(struct pipe_screen *pscreen, unsigned layout,
       .samples = templat->nr_samples,
       .format = templat->format,
       .usage = bind_to_eil_usage(templat->bind),
-      .tiling = layout_to_eil_tiling(layout),
+      .tiling = etna_layout_to_eil_tiling(layout),
    };
    struct eil_layout eil;
 
@@ -867,7 +848,7 @@ etna_resource_from_handle(struct pipe_screen *pscreen,
       .samples = tmpl->nr_samples,
       .format = tmpl->format,
       .usage = bind_to_eil_usage(tmpl->bind),
-      .tiling = layout_to_eil_tiling(rsc->layout),
+      .tiling = etna_layout_to_eil_tiling(rsc->layout),
       .is_import = !is_ts_plane,
       .row_stride_B = handle->stride,
    };

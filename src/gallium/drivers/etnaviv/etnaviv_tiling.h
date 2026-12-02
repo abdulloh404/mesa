@@ -29,6 +29,9 @@
 
 #include <stdint.h>
 
+#include "layout/eil.h"
+#include "util/macros.h"
+
 /* texture or surface layout */
 enum etna_surface_layout {
    ETNA_LAYOUT_BIT_TILE = (1 << 0),
@@ -40,6 +43,25 @@ enum etna_surface_layout {
    ETNA_LAYOUT_MULTI_TILED = ETNA_LAYOUT_BIT_TILE | ETNA_LAYOUT_BIT_MULTI,
    ETNA_LAYOUT_MULTI_SUPERTILED = ETNA_LAYOUT_BIT_TILE | ETNA_LAYOUT_BIT_SUPER | ETNA_LAYOUT_BIT_MULTI,
 };
+
+static inline enum eil_tiling
+etna_layout_to_eil_tiling(enum etna_surface_layout layout)
+{
+   switch (layout) {
+   case ETNA_LAYOUT_LINEAR:
+      return EIL_TILING_LINEAR;
+   case ETNA_LAYOUT_TILED:
+      return EIL_TILING_TILED;
+   case ETNA_LAYOUT_SUPER_TILED:
+      return EIL_TILING_SUPER_TILED;
+   case ETNA_LAYOUT_MULTI_TILED:
+      return EIL_TILING_MULTI_TILED;
+   case ETNA_LAYOUT_MULTI_SUPERTILED:
+      return EIL_TILING_MULTI_SUPER_TILED;
+   default:
+      UNREACHABLE("Unhandled layout");
+   }
+}
 
 void
 etna_texture_tile(void *dest, void *src, unsigned basex, unsigned basey,
