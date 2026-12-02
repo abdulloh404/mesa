@@ -6,6 +6,7 @@ inc_etnaviv = include_directories(['.'])
 subdir('common')
 subdir('hwdb')
 subdir('layout')
+subdir('blit')
 subdir('drm')
 subdir('isa')
 

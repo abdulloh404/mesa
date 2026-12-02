@@ -33,6 +33,7 @@
 #include "etnaviv_resource.h"
 #include "etnaviv_shader.h"
 #include "etnaviv_tiling.h"
+#include "blit/etna_blit.h"
 #include "etnaviv_yuv.h"
 #include "pipe/p_context.h"
 #include "pipe/p_defines.h"
@@ -173,6 +174,7 @@ struct etna_context {
 
    struct etna_screen *screen;
    struct etna_cmd_stream *stream;
+   struct etna_blit_emitter blit_emitter;
 
    /* which state objects need to be re-emit'd: */
    enum {

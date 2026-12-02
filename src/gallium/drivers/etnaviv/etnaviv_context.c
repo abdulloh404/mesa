@@ -809,6 +809,24 @@ etna_set_debug_callback(struct pipe_context *pctx,
    u_default_set_debug_callback(pctx, cb);
 }
 
+static void
+etna_blit_emit_addr(void *data, const struct etna_blit_addr *addr)
+{
+   struct etna_cmd_stream *stream = data;
+   uint32_t flags = 0;
+
+   if (addr->access & ETNA_BLIT_ACCESS_READ)
+      flags |= ETNA_RELOC_READ;
+   if (addr->access & ETNA_BLIT_ACCESS_WRITE)
+      flags |= ETNA_RELOC_WRITE;
+
+   etna_cmd_stream_reloc(stream, &(struct etna_reloc) {
+      .bo = addr->bo,
+      .offset = addr->offset,
+      .flags = flags,
+   });
+}
+
 struct pipe_context *
 etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 {
@@ -835,6 +853,12 @@ etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
                                      &etna_context_force_flush, pctx);
    if (ctx->stream == NULL)
       goto fail;
+
+   ctx->blit_emitter = (struct etna_blit_emitter) {
+      .cs = &ctx->stream->cs,
+      .emit_addr = etna_blit_emit_addr,
+      .data = ctx->stream,
+   };
 
    util_dynarray_init(&ctx->pending_status, NULL);
 
