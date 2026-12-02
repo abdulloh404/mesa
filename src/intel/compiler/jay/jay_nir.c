@@ -1245,6 +1245,11 @@ jay_process_nir_for_simd(const struct intel_device_info *devinfo,
       JAY_NIR_PASS(nir_opt_dce);
    }
 
+   if (nir->info.has_cooperative_vector) {
+      JAY_NIR_PASS(intel_nir_opt_cvec_tile_loads);
+      brw_nir_lower_int64(pt);
+   }
+
    JAY_NIR_PASS(nir_opt_algebraic_late);
    JAY_NIR_PASS(intel_nir_opt_peephole_imul32x16);
 

@@ -367,6 +367,7 @@ jay_nir_is_cvec_tile(const nir_def *def)
    switch (intr->intrinsic) {
    case nir_intrinsic_load_cvec_tile_global_intel:
    case nir_intrinsic_load_cvec_tile_ssbo_intel:
+   case nir_intrinsic_load_cvec_tile_block_global_intel:
       return true;
    default:
       return false;
@@ -3467,6 +3468,21 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    case nir_intrinsic_load_btd_local_arg_addr_intel:
       jay_MOV(b, dst, jay_collect_vectors(b, &nj->payload.inline_data[2], 2));
       break;
+
+   case nir_intrinsic_load_cvec_tile_block_global_intel: {
+      const unsigned words = jay_num_values(dst);
+      jay_def payload = emit_uniformize_pointer(nj, nj_src(b, intr->src[0]));
+      const uint64_t desc =
+         lsc_msg_desc(nj->devinfo, LSC_OP_LOAD, LSC_ADDR_SURFTYPE_FLAT,
+                      LSC_ADDR_SIZE_A64, LSC_DATA_SIZE_D32, words, true,
+                      LSC_CACHE(nj->devinfo, LOAD, L1STATE_L3MOCS));
+
+      jay_SEND(b, .sfid = GEN_SFID_UGM, .msg_desc = desc, .dst = dst,
+               .srcs = &payload, .nr_srcs = 1, .type = JAY_TYPE_U32,
+               .src_type = { JAY_TYPE_U64 },
+               .uniform = true, .pure = nir_intrinsic_can_reorder(intr));
+      break;
+   }
 
    case nir_intrinsic_load_cvec_tile_global_intel:
    case nir_intrinsic_load_cvec_tile_ssbo_intel:
