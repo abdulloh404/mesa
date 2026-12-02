@@ -870,27 +870,27 @@ lvp_CopyMemoryToImageEXT(VkDevice _device, const VkCopyMemoryToImageInfoEXT *pCo
 
       unsigned stride = util_format_get_stride(image->planes[plane].bo->format, copy->memoryRowLength ? copy->memoryRowLength : box.width);
       unsigned layer_stride = util_format_get_2d_size(image->planes[plane].bo->format, stride, copy->memoryImageHeight ? copy->memoryImageHeight : box.height);
-      if (vk_format_is_depth_or_stencil(image->vk.format) && image->vk.aspects != aspects) {
+      enum pipe_format dst_format = image->planes[plane].bo->format;
+      enum pipe_format src_format = lvp_image_aspect_format(dst_format, aspects);
+      if (src_format != dst_format) {
          struct pipe_transfer *xfer;
          const uint8_t *src_data = copy->pHostPointer;
          uint8_t *dst_data = device->queue[0].ctx->texture_map(device->queue[0].ctx,
                                                       image->planes[plane].bo,
                                                       copy->imageSubresource.mipLevel,
-                                                      0,
+                                                      PIPE_MAP_READ | PIPE_MAP_WRITE,
                                                       &box,
                                                       &xfer);
 
-         enum pipe_format dst_format = image->planes[plane].bo->format;
-         enum pipe_format src_format = aspects == VK_IMAGE_ASPECT_DEPTH_BIT ? util_format_get_depth_only(dst_format) : PIPE_FORMAT_S8_UINT;
          const struct vk_image_buffer_layout buffer_layout = vk_memory_to_image_copy_layout(&image->vk, copy);
          lvp_image_copy_depth_box(dst_data, dst_format,
-                        xfer->stride,
-                        xfer->layer_stride,
-                        0, 0, 0,
-                        copy->imageExtent.width,
-                        copy->imageExtent.height,
-                        box.depth,
-                        src_data, src_format, buffer_layout.row_stride_B, buffer_layout.image_stride_B, 0, 0, 0);
+                         xfer->stride,
+                         xfer->layer_stride,
+                         0, 0, 0,
+                         copy->imageExtent.width,
+                         copy->imageExtent.height,
+                         box.depth,
+                         src_data, src_format, buffer_layout.row_stride_B, buffer_layout.image_stride_B, 0, 0, 0);
          pipe_texture_unmap(device->queue[0].ctx, xfer);
       } else {
          device->queue[0].ctx->texture_subdata(device->queue[0].ctx, image->planes[plane].bo, copy->imageSubresource.mipLevel, 0,
@@ -975,11 +975,28 @@ lvp_CopyImageToMemoryEXT(VkDevice _device, const VkCopyImageToMemoryInfoEXT *pCo
       if (!data)
          return VK_ERROR_MEMORY_MAP_FAILED;
 
-      unsigned stride = util_format_get_stride(image->planes[plane].bo->format, copy->memoryRowLength ? copy->memoryRowLength : box.width);
-      unsigned layer_stride = util_format_get_2d_size(image->planes[plane].bo->format, stride, copy->memoryImageHeight ? copy->memoryImageHeight : box.height);
-      util_copy_box(copy->pHostPointer, image->planes[plane].bo->format, stride, layer_stride,
-                    /* offsets are all zero because texture_map handles the offset */
-                    0, 0, 0, box.width, box.height, box.depth, data, xfer->stride, xfer->layer_stride, 0, 0, 0);
+      enum pipe_format plane_format = image->planes[plane].bo->format;
+      enum pipe_format asp_format = lvp_image_aspect_format(plane_format, aspects);
+      if (asp_format != plane_format) {
+         /* copying a single depth/stencil aspect: the host memory is laid
+          * out as the aspect format, extract it from the packed texels */
+         const struct vk_image_buffer_layout layout =
+            vk_image_to_memory_copy_layout(&image->vk, copy);
+         lvp_image_copy_depth_box(copy->pHostPointer, asp_format,
+                                  layout.row_stride_B, layout.image_stride_B,
+                                  0, 0, 0,
+                                  copy->imageExtent.width,
+                                  copy->imageExtent.height,
+                                  box.depth,
+                                  data, plane_format,
+                                  xfer->stride, xfer->layer_stride, 0, 0, 0);
+      } else {
+         unsigned stride = util_format_get_stride(plane_format, copy->memoryRowLength ? copy->memoryRowLength : box.width);
+         unsigned layer_stride = util_format_get_2d_size(plane_format, stride, copy->memoryImageHeight ? copy->memoryImageHeight : box.height);
+         util_copy_box(copy->pHostPointer, plane_format, stride, layer_stride,
+                       /* offsets are all zero because texture_map handles the offset */
+                       0, 0, 0, box.width, box.height, box.depth, data, xfer->stride, xfer->layer_stride, 0, 0, 0);
+      }
       pipe_texture_unmap(device->queue[0].ctx, xfer);
    }
    return VK_SUCCESS;
@@ -1255,14 +1272,28 @@ copy_depth_rect(uint8_t * dst,
          abort();
       }
    } else if (dst_format == PIPE_FORMAT_Z24X8_UNORM) {
-      util_format_z24_unorm_s8_uint_unpack_z24(dst, dst_stride,
-                                               src, src_stride,
-                                               width, height);
+      if (src_format == PIPE_FORMAT_Z24_UNORM_S8_UINT) {
+         util_format_z24_unorm_s8_uint_unpack_z24(dst, dst_stride,
+                                                  src, src_stride,
+                                                  width, height);
+      } else if (src_format == PIPE_FORMAT_Z32_FLOAT) {
+         util_format_z24x8_unorm_pack_z_float(dst, dst_stride,
+                                              (const float *)src, src_stride,
+                                              width, height);
+      } else {
+         abort();
+      }
    } else if (dst_format == PIPE_FORMAT_Z32_FLOAT) {
       if (src_format == PIPE_FORMAT_Z32_FLOAT_S8X24_UINT) {
          util_format_z32_float_s8x24_uint_unpack_z_float((float *)dst, dst_stride,
                                                          src, src_stride,
                                                          width, height);
+      } else if (src_format == PIPE_FORMAT_Z24_UNORM_S8_UINT ||
+                 src_format == PIPE_FORMAT_Z24X8_UNORM) {
+         /* both formats store the depth in the low 24 bits of the texel */
+         util_format_z24_unorm_s8_uint_unpack_z_float((float *)dst, dst_stride,
+                                                      src, src_stride,
+                                                      width, height);
       } else {
          abort();
       }
@@ -1286,8 +1317,23 @@ copy_depth_rect(uint8_t * dst,
          util_format_z24_unorm_s8_uint_pack_z24(dst, dst_stride,
                                                 src, src_stride,
                                                 width, height);
+      else if (src_format == PIPE_FORMAT_Z32_FLOAT) {
+         /* convert float depth to unorm24, preserving the stencil bits */
+         uint32_t *tmp = malloc(width * height * sizeof(uint32_t));
+         if (!tmp)
+            return;
+         util_format_z24x8_unorm_pack_z_float((uint8_t *)tmp, width * sizeof(uint32_t),
+                                              (const float *)src, src_stride,
+                                              width, height);
+         util_format_z24_unorm_s8_uint_pack_z24(dst, dst_stride,
+                                                (const uint8_t *)tmp, width * sizeof(uint32_t),
+                                                width, height);
+         free(tmp);
+      }
       else
          abort();
+   } else {
+      abort();
    }
 }
 
