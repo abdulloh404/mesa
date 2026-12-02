@@ -4540,8 +4540,21 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                 for (int i = 0; i < instr->num_components; i++) {
                         struct qreg row = vir_uniform_ui(c, row_idx++);
 
-                        ntq_store_def(c, &instr->def, i,
-                                      vir_LDVPMG_IN(c, row, col));
+                        /* On V3D 4.2 the TES must read per-vertex data from
+                         * the TCS output area using LDVPMG_OUT: empirically
+                         * (Pi 4, V3D 4.2) LDVPMG_IN returns garbage in the
+                         * TES for both VS-written (gl_in) and TCS-written
+                         * (v[]) rows, while LDVPMG_OUT of the TCS output
+                         * area returns the expected values. V3D 7.1 keeps
+                         * the IN form.
+                         */
+                        if (c->s->info.stage == MESA_SHADER_TESS_EVAL &&
+                            c->devinfo->ver < 71)
+                                ntq_store_def(c, &instr->def, i,
+                                              vir_LDVPMG_OUT(c, row, col));
+                        else
+                                ntq_store_def(c, &instr->def, i,
+                                              vir_LDVPMG_IN(c, row, col));
                 }
                 break;
         }
