@@ -30,6 +30,39 @@
 #include <cmath>
 #include <numeric>
 
+/*
+ * Resolves the MinQP/MaxQP range to program in the D3D12 rate control desc.
+ * Returns true if the QP range must be enabled.
+ *
+ * AMD D3D12 AV1 encode can produce corrupt tiles when MaxQP is left at the
+ * AV1 maximum (255) or when no QP range is set, so for AMD the range is always
+ * enabled and MaxQP is clamped to a safe value.
+ */
+static bool
+d3d12_video_encoder_av1_resolve_qp_range(const struct d3d12_video_encoder *pD3D12Enc,
+                                         const struct pipe_av1_enc_rate_control &rc,
+                                         UINT *min_qp,
+                                         UINT *max_qp)
+{
+   *min_qp = rc.min_qp;
+   *max_qp = rc.max_qp;
+
+   if ((pD3D12Enc->driver_workarounds & d3d12_video_encoder_driver_workaround_av1_max_qp_clamp) == 0)
+      return rc.app_requested_qp_range;
+
+   constexpr UINT av1_max_qp_clamp = 150u;
+   if (!rc.app_requested_qp_range) {
+      *min_qp = 1u;
+      *max_qp = av1_max_qp_clamp;
+   } else {
+      if (*min_qp == 0)
+         *min_qp = 1u;
+      if (*max_qp == 0 || *max_qp > av1_max_qp_clamp)
+         *max_qp = av1_max_qp_clamp;
+   }
+   return true;
+}
+
 void
 d3d12_video_encoder_update_current_rate_control_av1(struct d3d12_video_encoder *pD3D12Enc,
                                                     pipe_av1_enc_picture_desc *picture)
@@ -96,17 +129,18 @@ d3d12_video_encoder_update_current_rate_control_av1(struct d3d12_video_encoder *
                pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Config.m_Configuration_VBR.MaxFrameBitSize);
          }
 
-         if (picture->rc[picture->temporal_id].app_requested_qp_range) {
+         UINT qp_range_min = 0, qp_range_max = 0;
+         if (d3d12_video_encoder_av1_resolve_qp_range(pD3D12Enc, picture->rc[picture->temporal_id],
+                                                      &qp_range_min, &qp_range_max)) {
             debug_printf("[d3d12_video_encoder_av1] d3d12_video_encoder_update_current_rate_control_av1 "
-                         "Upper layer requested explicit MinQP: %d MaxQP: %d\n",
-                         picture->rc[picture->temporal_id].min_qp,
-                         picture->rc[picture->temporal_id].max_qp);
+                         "Enabling explicit MinQP: %u MaxQP: %u\n",
+                         qp_range_min, qp_range_max);
             pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Flags |=
                D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_QP_RANGE;
             pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Config.m_Configuration_VBR.MinQP =
-               picture->rc[picture->temporal_id].min_qp;
+               qp_range_min;
             pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Config.m_Configuration_VBR.MaxQP =
-               picture->rc[picture->temporal_id].max_qp;
+               qp_range_max;
          }
 
          if (picture->quality_modes.level > 0) {
@@ -180,17 +214,18 @@ d3d12_video_encoder_update_current_rate_control_av1(struct d3d12_video_encoder *
                pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Config.m_Configuration_QVBR.MaxFrameBitSize);
          }
 
-         if (picture->rc[picture->temporal_id].app_requested_qp_range) {
+         UINT qp_range_min = 0, qp_range_max = 0;
+         if (d3d12_video_encoder_av1_resolve_qp_range(pD3D12Enc, picture->rc[picture->temporal_id],
+                                                      &qp_range_min, &qp_range_max)) {
             debug_printf("[d3d12_video_encoder_av1] d3d12_video_encoder_update_current_rate_control_av1 "
-                         "Upper layer requested explicit MinQP: %d MaxQP: %d\n",
-                         picture->rc[picture->temporal_id].min_qp,
-                         picture->rc[picture->temporal_id].max_qp);
+                         "Enabling explicit MinQP: %u MaxQP: %u\n",
+                         qp_range_min, qp_range_max);
             pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Flags |=
                D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_QP_RANGE;
             pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Config.m_Configuration_QVBR.MinQP =
-               picture->rc[picture->temporal_id].min_qp;
+               qp_range_min;
             pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Config.m_Configuration_QVBR.MaxQP =
-               picture->rc[picture->temporal_id].max_qp;
+               qp_range_max;
          }
 
          if (picture->quality_modes.level > 0) {
@@ -262,18 +297,19 @@ d3d12_video_encoder_update_current_rate_control_av1(struct d3d12_video_encoder *
                pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Config.m_Configuration_CBR.MaxFrameBitSize);
          }
 
-         if (picture->rc[picture->temporal_id].app_requested_qp_range) {
+         UINT qp_range_min = 0, qp_range_max = 0;
+         if (d3d12_video_encoder_av1_resolve_qp_range(pD3D12Enc, picture->rc[picture->temporal_id],
+                                                      &qp_range_min, &qp_range_max)) {
             debug_printf("[d3d12_video_encoder_av1] d3d12_video_encoder_update_current_rate_control_av1 "
-                         "Upper layer requested explicit MinQP: %d MaxQP: %d\n",
-                         picture->rc[picture->temporal_id].min_qp,
-                         picture->rc[picture->temporal_id].max_qp);
+                         "Enabling explicit MinQP: %u MaxQP: %u\n",
+                         qp_range_min, qp_range_max);
 
             pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Flags |=
                D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_QP_RANGE;
             pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Config.m_Configuration_CBR.MinQP =
-               picture->rc[picture->temporal_id].min_qp;
+               qp_range_min;
             pD3D12Enc->m_currentEncodeConfig.m_encoderRateControlDesc[picture->temporal_id].m_Config.m_Configuration_CBR.MaxQP =
-               picture->rc[picture->temporal_id].max_qp;
+               qp_range_max;
          }
 
          if (picture->quality_modes.level > 0) {

@@ -558,6 +558,9 @@ enum d3d12_video_encoder_driver_workarounds
    // Workaround for drivers supporting rate control reconfiguration but not reporting it
    // and having issues with encoder state/heap objects recreation
    d3d12_video_encoder_driver_workaround_rate_control_reconfig = 0x1,
+   // Workaround for AV1 encoding on drivers producing corrupt tiles when the QP range
+   // is not enabled or MaxQP is left at the AV1 maximum: always enable QP range and clamp MaxQP
+   d3d12_video_encoder_driver_workaround_av1_max_qp_clamp = 0x2,
 };
 DEFINE_ENUM_FLAG_OPERATORS(d3d12_video_encoder_driver_workarounds);
 

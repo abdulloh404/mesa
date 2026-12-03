@@ -2682,6 +2682,11 @@ d3d12_video_encoder_create_encoder(struct pipe_context *context, const struct pi
 
    pD3D12Enc->m_pD3D12Screen       = d3d12_screen(pD3D12Ctx->base.screen);
 
+   // Workaround for AMD AV1 encoding producing corrupt tiles when the QP range is
+   // disabled or MaxQP is left at the AV1 maximum
+   if (pD3D12Enc->m_pD3D12Screen->vendor_id == 0x1002 /* HW_VENDOR_AMD */)
+      pD3D12Enc->driver_workarounds |= d3d12_video_encoder_driver_workaround_av1_max_qp_clamp;
+
    if (FAILED(pD3D12Enc->m_pD3D12Screen->dev->QueryInterface(
           IID_PPV_ARGS(pD3D12Enc->m_spD3D12VideoDevice.GetAddressOf())))) {
       debug_printf(
