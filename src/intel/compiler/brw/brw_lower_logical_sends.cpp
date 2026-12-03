@@ -111,13 +111,6 @@ lower_urb_read_logical_send_xe2(const brw_builder &bld, brw_urb_inst *urb)
    send->src[SEND_SRC_PAYLOAD2] = brw_reg();
 
    if (bld.shader->key->use_efficient_64bit) {
-      /* BSpec 72006:
-       *    "Address offset scaling is not supported for data port URB"
-       *
-       * It's not really explained but it seems we also need to specify an
-       * offset in element count, not bytes.
-       */
-      assert(offset % 4 == 0);
       send->combined_desc = lsc_64bit_msg_desc(devinfo,
                                                (gen_sfid) send->sfid,
                                                LSC_OP_LOAD,
@@ -127,7 +120,7 @@ lower_urb_read_logical_send_xe2(const brw_builder &bld, brw_urb_inst *urb)
                                                false,
                                                cache_control,
                                                0 /* scale_offset */,
-                                               offset / 4,
+                                               offset,
                                                0 /* surface_state_index */);
       send->src[SENDG_SRC_IND_0_DESC] = brw_reg();
       send->src[SENDG_SRC_IND_1_DESC] = brw_reg();
@@ -258,13 +251,6 @@ lower_urb_write_logical_send_xe2(const brw_builder &bld, brw_urb_inst *urb)
    unsigned cache_control = LSC_CACHE(devinfo, STORE, L1UC_L3UC);
 
    if (bld.shader->key->use_efficient_64bit) {
-      /* BSpec 72006:
-       *    "Address offset scaling is not supported for data port URB"
-       *
-       * It's not really explained but it seems we also need to specify an
-       * offset in element count, not bytes.
-       */
-      assert(offset % 4 == 0);
       send->combined_desc = lsc_64bit_msg_desc(devinfo,
                                                (gen_sfid) send->sfid,
                                                op,
@@ -274,7 +260,7 @@ lower_urb_write_logical_send_xe2(const brw_builder &bld, brw_urb_inst *urb)
                                                false,
                                                cache_control,
                                                0 /* scale_offset */,
-                                               offset / 4,
+                                               offset,
                                                0 /* surface_state_index */);
       send->src[SENDG_SRC_IND_0_DESC] = brw_reg();
       send->src[SENDG_SRC_IND_1_DESC] = brw_reg();
@@ -1298,7 +1284,6 @@ lower_lsc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
    const bool non_temporal = mem->flags & MEMORY_FLAG_NON_TEMPORAL;
 
    const uint32_t data_size_B = lsc_data_size_register_bytes(data_size);
-   const uint32_t memory_data_size_B = lsc_data_size_memory_bytes(data_size);
    const enum brw_reg_type data_type =
       brw_type_with_size(data0.type, data_size_B * 8);
 
@@ -1456,12 +1441,6 @@ lower_lsc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
       load_cache_mode;
 
    if (bld.shader->key->use_efficient_64bit) {
-      /* BSpec 71885/72045: Global Offset
-       *    "Specified the signed global offset (in number of data size
-       *     elements) applied to all addresses in the message"
-       */
-      assert(base_offset % memory_data_size_B == 0);
-      const int32_t global_offset = base_offset / (int32_t)memory_data_size_B;
       unsigned num_channels_or_cmask = lsc_opcode_has_cmask(op) ?
                                        (1 << components) - 1 :
                                        components;
@@ -1477,7 +1456,7 @@ lower_lsc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
                                                transpose,
                                                cache_mode,
                                                0 /* scale_offset */,
-                                               global_offset,
+                                               base_offset,
                                                surface_index);
       assert(binding_type == LSC_ADDR_SURFTYPE_FLAT || brw_type_size_bits(binding.type) == 64);
       send->src[SENDG_SRC_IND_0_DESC] = binding_type == LSC_ADDR_SURFTYPE_FLAT ?

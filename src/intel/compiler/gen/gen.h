@@ -305,6 +305,12 @@ uint32_t gen_lsc_ex_desc_imm_encode(const struct intel_device_info *devinfo,
                                     enum lsc_opcode op,
                                     const gen_lsc_ex_desc *ex_desc);
 
+gen_lsc_64bit_desc gen_lsc_64bit_desc_decode(const struct intel_device_info *devinfo,
+                                             uint64_t desc);
+
+uint64_t gen_lsc_64bit_desc_encode(const struct intel_device_info *devinfo,
+                                   const gen_lsc_64bit_desc *desc);
+
 gen_urb_desc gen_urb_desc_decode(const struct intel_device_info *devinfo,
                                  uint32_t desc);
 
@@ -355,6 +361,63 @@ lsc_msg_desc(const struct intel_device_info *devinfo,
    }
 
    return gen_lsc_desc_encode(devinfo, &desc);
+}
+
+static inline uint64_t
+lsc_64bit_msg_desc(const struct intel_device_info *devinfo,
+                   gen_sfid sfid,
+                   enum lsc_opcode opcode,
+                   enum lsc_addr_size addr_sz,
+                   enum lsc_data_size data_sz,
+                   unsigned num_channels_or_cmask,
+                   bool transpose,
+                   unsigned cache_ctrl,
+                   unsigned scale_offset,
+                   int32_t global_offset,
+                   unsigned surface_state_index)
+{
+   assert(devinfo->ver >= 35);
+   assert(!transpose || lsc_opcode_has_transpose(opcode));
+
+   /* Efficient64 removes BTI and SS, we only have FLAT or BSS */
+   enum lsc_addr_surface_type addr_type =
+      (sfid == GEN_SFID_SLM || sfid == GEN_SFID_URB ||
+       (sfid == GEN_SFID_UGM && addr_sz == LSC_ADDR_SIZE_A64)) ?
+         LSC_ADDR_SURFTYPE_FLAT :
+         LSC_ADDR_SURFTYPE_BSS;
+
+   gen_lsc_desc desc = {};
+   desc.op = opcode;
+   desc.addr_type = addr_type;
+   desc.addr_size = addr_sz;
+   desc.data_size = data_sz;
+   desc.cache_ctrl = cache_ctrl;
+
+   if (lsc_opcode_has_cmask(opcode)) {
+      desc.cmask = (enum lsc_cmask)num_channels_or_cmask;
+   } else {
+      desc.vect_size = lsc_vect_size(num_channels_or_cmask);
+      desc.transpose = transpose;
+   }
+
+   gen_lsc_ex_desc ex_desc = {};
+   ex_desc.addr_type = addr_type;
+
+   if (addr_type == LSC_ADDR_SURFTYPE_FLAT) {
+      assert(surface_state_index == 0);
+      ex_desc.flat.base_offset = global_offset;
+   } else {
+      ex_desc.surface_state.surface_state_index = surface_state_index;
+      ex_desc.surface_state.base_offset = global_offset;
+   }
+
+   /* Build the combined descriptor */
+   gen_lsc_64bit_desc desc64 =
+      gen_lsc_desc_to_64bit(devinfo, sfid, &desc, &ex_desc);
+
+   desc64.scale_offset = scale_offset;
+
+   return gen_lsc_64bit_desc_encode(devinfo, &desc64);
 }
 
 /* Returns the encoded shader size in bytes starting at `start`.

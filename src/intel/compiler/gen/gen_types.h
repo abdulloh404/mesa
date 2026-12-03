@@ -56,6 +56,45 @@ typedef struct gen_message_desc {
    bool header_present;
 } gen_message_desc;
 
+/* Xe3p/Efficient64 LSC descriptor */
+typedef struct gen_lsc_64bit_desc {
+   enum lsc_opcode op;
+
+   /* Common for all non-fence ops. */
+   union {
+      enum lsc_addr_type_size addr_type;
+      enum lsc_urb_addr_type_size urb_addr_type;
+      enum lsc_slm_addr_type_size slm_addr_type;
+   };
+   enum lsc_data_size data_size;
+   unsigned cache_ctrl;
+   unsigned scale_offset;
+
+   /* Non-CMask. */
+   enum lsc_vect_size vect_size;
+   bool transpose;
+
+   /* CMask only. */
+   enum lsc_cmask cmask;
+
+   union {
+      struct {
+         int base_offset;
+      } flat;
+
+      struct {
+         unsigned surface_state_index;
+         int base_offset;
+      } surface_state;
+
+      struct {
+         enum lsc_fence_scope scope;
+         enum lsc_flush_type flush_type;
+      } fence;
+   };
+} gen_lsc_64bit_desc;
+
+/* Gfx125-Xe3 LSC descriptor */
 typedef struct gen_lsc_desc {
    enum lsc_opcode op;
    enum lsc_addr_surface_type addr_type;

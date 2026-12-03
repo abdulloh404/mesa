@@ -302,6 +302,10 @@ enum ENUM_PACKED lsc_urb_addr_type_size {
    LSC_URB_ADDR_TYPE_SIZE_A64 = 1
 };
 
+enum ENUM_PACKED lsc_slm_addr_type_size {
+   LSC_SLM_ADDR_TYPE_SIZE_A32_A32_INDEX = 0,
+};
+
 /*
  * Specifies the type of the address payload item in a dataport message. The
  * address type specifies how the dataport message decodes the Extended

@@ -516,43 +516,39 @@ lsc_vect_size(unsigned vect_size)
    }
 }
 
-static inline uint64_t
-lsc_64bit_msg_desc(const struct intel_device_info *devinfo,
-                   gen_sfid sfid,
-                   enum lsc_opcode opcode,
-                   enum lsc_addr_size addr_sz,
-                   enum lsc_data_size data_sz,
-                   unsigned num_channels_or_cmask,
-                   bool transpose,
-                   unsigned cache_ctrl,
-                   unsigned scale_offset,
-                   int32_t global_offset,
-                   unsigned surface_state_index)
+/** Converts an LSC desc/ex_desc pair to the equivelant 64-bit descriptor */
+static inline gen_lsc_64bit_desc
+gen_lsc_desc_to_64bit(const struct intel_device_info *devinfo, 
+                      gen_sfid sfid,
+                      const gen_lsc_desc *old_desc,
+                      const gen_lsc_ex_desc *old_ex_desc)
 {
-   /*
-    * Stateful descriptor format        : BSpec 72045
-    * Stateless descriptor format       : BSpec 71885
-    * Stateful CMASK descriptor format  : BSpec 71882
-    * Stateless CMASK descriptor format : BSpec 71874
-    */
-   const bool is_stateless =
-      sfid == GEN_SFID_SLM || sfid == GEN_SFID_URB ||
-      (sfid == GEN_SFID_UGM && addr_sz == LSC_ADDR_SIZE_A64);
+   assert(!lsc_opcode_is_2d_block(old_desc->op) && "TODO");
 
-   assert(devinfo->has_lsc);
-   assert(!transpose || lsc_opcode_has_transpose(opcode));
+   gen_lsc_64bit_desc desc = {};
 
-   unsigned address_type_size;
+   desc.op = old_desc->op;
+
+   if (desc.op == LSC_OP_FENCE) {
+      desc.fence.flush_type = old_desc->fence.flush_type;
+      desc.fence.scope = old_desc->fence.scope;
+      return desc;
+   }
+
+   assert(old_desc->addr_type == old_ex_desc->addr_type);
+
    switch (sfid) {
    case GEN_SFID_URB:
-      address_type_size =
-         addr_sz == LSC_ADDR_SIZE_A64 ?
-         LSC_URB_ADDR_TYPE_SIZE_A64 :
-         LSC_URB_ADDR_TYPE_SIZE_A32_A32_INDEX;
+      assert(old_desc->addr_type == LSC_ADDR_SURFTYPE_FLAT);
+      desc.urb_addr_type =
+         old_desc->addr_size == LSC_ADDR_SIZE_A64 ?
+            LSC_URB_ADDR_TYPE_SIZE_A64 :
+            LSC_URB_ADDR_TYPE_SIZE_A32_A32_INDEX;
      break;
    case GEN_SFID_SLM:
-      assert(addr_sz == LSC_ADDR_SIZE_A32);
-      address_type_size = 0;
+      assert(old_desc->addr_type == LSC_ADDR_SURFTYPE_FLAT);
+      assert(old_desc->addr_size == LSC_ADDR_SIZE_A32);
+      desc.slm_addr_type = LSC_SLM_ADDR_TYPE_SIZE_A32_A32_INDEX;
       break;
    case GEN_SFID_UGM:
       /* TODO: enable LSC_ADDR_TYPE_SIZE_FLAT_A64_UA32_INDEX, need to figure
@@ -560,76 +556,46 @@ lsc_64bit_msg_desc(const struct intel_device_info *devinfo,
        * register with an additional 32bit offset per lane. This needs backend
        * work.
        */
-      address_type_size =
-         addr_sz == LSC_ADDR_SIZE_A64 ?
-         LSC_ADDR_TYPE_SIZE_FLAT_A64_A64_INDEX :
-         LSC_ADDR_TYPE_SIZE_STATEFUL_A32_INDEX;
+      if (old_desc->addr_type == LSC_ADDR_SURFTYPE_FLAT) {
+         assert(old_desc->addr_size == LSC_ADDR_SIZE_A64);
+         desc.addr_type = LSC_ADDR_TYPE_SIZE_FLAT_A64_A64_INDEX;
+      } else {
+         assert(old_desc->addr_type == LSC_ADDR_SURFTYPE_BSS);
+         assert(old_desc->addr_size == LSC_ADDR_SIZE_A32);
+         desc.addr_type = LSC_ADDR_TYPE_SIZE_STATEFUL_A32_INDEX;
+      }
       break;
    case GEN_SFID_TGM:
-      /* DataPortTypedCMaskDescriptor: address input format(bit 14) needs to
-       * be 32bit for TGM.
-       * DataPortTypedCMaskDescriptor: data return format(bit 15) needs to
-       * be 32bit for TGM.
-       */
-      address_type_size = 0;
+      assert(old_desc->addr_type == LSC_ADDR_SURFTYPE_BSS);
+      assert(old_desc->addr_size == LSC_ADDR_SIZE_A32);
+      desc.addr_type = LSC_ADDR_TYPE_SIZE_FLAT_A64_UA32_INDEX;
       break;
    default:
       UNREACHABLE("invalid sfid");
    }
 
-   uint64_t msg_desc =
-      SET_BITS_64(opcode, 5, 0) |
-      SET_BITS_64(data_sz, 13, 11) |
-      SET_BITS_64(address_type_size, 15, 14) |
-      SET_BITS_64(cache_ctrl, 19, 16) |
-      SET_BITS_64(scale_offset, 45, 44);
+   desc.data_size = old_desc->data_size;
+   desc.cache_ctrl = old_desc->cache_ctrl;
+   desc.scale_offset = 0;
+   desc.cmask = old_desc->cmask;
+   desc.vect_size = old_desc->vect_size;
+   desc.transpose = old_desc->transpose;
 
-   switch (opcode) {
-   case LSC_OP_LOAD:
-   case LSC_OP_STORE:
-   case LSC_OP_ATOMIC_INC:
-   case LSC_OP_ATOMIC_DEC:
-   case LSC_OP_ATOMIC_LOAD:
-   case LSC_OP_ATOMIC_STORE:
-   case LSC_OP_ATOMIC_ADD:
-   case LSC_OP_ATOMIC_SUB:
-   case LSC_OP_ATOMIC_MIN:
-   case LSC_OP_ATOMIC_MAX:
-   case LSC_OP_ATOMIC_UMIN:
-   case LSC_OP_ATOMIC_UMAX:
-   case LSC_OP_ATOMIC_CMPXCHG:
-   case LSC_OP_ATOMIC_FADD:
-   case LSC_OP_ATOMIC_FSUB:
-   case LSC_OP_ATOMIC_FMIN:
-   case LSC_OP_ATOMIC_FMAX:
-   case LSC_OP_ATOMIC_FCMPXCHG:
-   case LSC_OP_ATOMIC_AND:
-   case LSC_OP_ATOMIC_OR:
-   case LSC_OP_ATOMIC_XOR:
-      /* opcode supported */
-      msg_desc |= SET_BITS_64(lsc_vect_size(num_channels_or_cmask), 9, 7) |
-                  SET_BITS_64(transpose, 10, 10);
-      break;
-   case LSC_OP_LOAD_CMASK:
-   case LSC_OP_STORE_CMASK:
-   case LSC_OP_LOAD_CMASK_MSRT:
-   case LSC_OP_STORE_CMASK_MSRT:
-      msg_desc |= SET_BITS_64(num_channels_or_cmask, 10, 7);
-      /* TODO: missing U, V and R offsets for TGM messages */
-      break;
-   default:
-      UNREACHABLE("invalid sfid");
-   }
+   /* Efficient64 global offsets are scaled by the element size */
+   unsigned offset_scale = lsc_data_size_memory_bytes(old_desc->data_size);
 
-   if (is_stateless) {
-      assert(surface_state_index == 0);
-      msg_desc |= util_bitpack_sint(global_offset, 22, 43);
+   if (old_desc->addr_type == LSC_ADDR_SURFTYPE_FLAT) {
+      assert(old_ex_desc->flat.base_offset % offset_scale == 0);
+      desc.flat.base_offset = old_ex_desc->flat.base_offset / offset_scale;
    } else {
-      msg_desc |= SET_BITS_64(surface_state_index, 26, 22);
-      msg_desc |= util_bitpack_sint(global_offset, 27, 43);
+      assert(old_ex_desc->surface_state.base_offset % offset_scale == 0);
+      desc.surface_state.surface_state_index =
+         old_ex_desc->surface_state.surface_state_index;
+      desc.surface_state.base_offset =
+         old_ex_desc->surface_state.base_offset / offset_scale;
    }
 
-   return msg_desc;
+   return desc;
 }
 
 static inline uint8_t

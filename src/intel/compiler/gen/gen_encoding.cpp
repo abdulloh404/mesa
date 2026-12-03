@@ -276,6 +276,101 @@ gen_lsc_desc_encode(const struct intel_device_info *devinfo,
    return raw_desc;
 }
 
+gen_lsc_64bit_desc
+gen_lsc_64bit_desc_decode(const struct intel_device_info *devinfo,
+                          uint64_t raw_desc)
+{
+   assert(devinfo->ver >= 35);
+
+   gen_lsc_64bit_desc desc = {};
+   desc.op = (enum lsc_opcode)GET_BITS_64(raw_desc, 5, 0);
+
+   if (desc.op == LSC_OP_FENCE) {
+      desc.fence.flush_type = (enum lsc_flush_type)GET_BITS_64(raw_desc, 10, 8);
+      desc.fence.scope = (enum lsc_fence_scope)GET_BITS_64(raw_desc, 13, 11);
+      return desc;
+   }
+
+   assert(!lsc_opcode_is_2d_block(desc.op) && "TODO");
+
+   desc.data_size = (enum lsc_data_size)GET_BITS_64(raw_desc, 13, 11);
+   desc.addr_type = (enum lsc_addr_type_size)GET_BITS_64(raw_desc, 15, 14);
+   desc.cache_ctrl = GET_BITS_64(raw_desc, 19, 16);
+   desc.scale_offset = GET_BITS_64(raw_desc, 45, 44);
+
+   if (lsc_opcode_has_cmask(desc.op)) {
+      desc.cmask = (enum lsc_cmask)GET_BITS_64(raw_desc, 10, 7);
+      /* TODO: missing U, V and R offsets for TGM messages */
+   } else {
+      assert(!desc.transpose || lsc_opcode_has_transpose(desc.op));
+      desc.vect_size = (enum lsc_vect_size)GET_BITS_64(raw_desc, 9, 7);
+      desc.transpose = !!GET_BITS_64(raw_desc, 10, 10);
+   }
+
+   /*
+    * Stateful descriptor format        : BSpec 72045
+    * Stateless descriptor format       : BSpec 71885
+    * Stateful CMASK descriptor format  : BSpec 71882
+    * Stateless CMASK descriptor format : BSpec 71874
+    */
+   if (desc.addr_type != LSC_ADDR_TYPE_SIZE_STATEFUL_A32_INDEX) {
+      desc.flat.base_offset =
+         util_sign_extend(GET_BITS_64(raw_desc, 43, 22), 22);
+   } else {
+      desc.surface_state.surface_state_index =
+         GET_BITS_64(raw_desc, 26, 22);
+      desc.surface_state.base_offset =
+         util_sign_extend(GET_BITS_64(raw_desc, 43, 27), 17);
+   }
+
+   return desc;
+}
+
+uint64_t
+gen_lsc_64bit_desc_encode(const struct intel_device_info *devinfo,
+                          const gen_lsc_64bit_desc *desc)
+{
+   assert(devinfo->ver >= 35);
+   assert(!lsc_opcode_is_2d_block(desc->op) && "TODO");
+
+   uint64_t raw_desc = SET_BITS_64(desc->op, 5, 0);
+
+   if (desc->op == LSC_OP_FENCE) {
+      raw_desc |= SET_BITS_64(desc->fence.flush_type, 10, 8) |
+                  SET_BITS_64(desc->fence.scope, 13, 11);
+      return raw_desc;
+   }
+
+   raw_desc |= SET_BITS_64(desc->addr_type, 15, 14) |
+               SET_BITS_64(desc->data_size, 13, 11) |
+               SET_BITS_64(desc->cache_ctrl, 19, 16) |
+               SET_BITS_64(desc->scale_offset, 45, 44);
+
+   if (lsc_opcode_has_cmask(desc->op)) {
+      raw_desc |= SET_BITS_64(desc->cmask, 10, 7);
+      /* TODO: missing U, V and R offsets for TGM messages */
+   } else {
+      assert(!desc->transpose || lsc_opcode_has_transpose(desc->op));
+      raw_desc |= SET_BITS_64(desc->vect_size, 9, 7) |
+                  SET_BITS_64(desc->transpose, 10, 10);
+   }
+
+   /*
+    * Stateful descriptor format        : BSpec 72045
+    * Stateless descriptor format       : BSpec 71885
+    * Stateful CMASK descriptor format  : BSpec 71882
+    * Stateless CMASK descriptor format : BSpec 71874
+    */
+   if (desc->addr_type != LSC_ADDR_TYPE_SIZE_STATEFUL_A32_INDEX) {
+      raw_desc |= util_bitpack_sint(desc->flat.base_offset, 22, 43);
+   } else {
+      raw_desc |= SET_BITS_64(desc->surface_state.surface_state_index, 26, 22);
+      raw_desc |= util_bitpack_sint(desc->surface_state.base_offset, 27, 43);
+   }
+
+   return raw_desc;
+}
+
 gen_urb_desc
 gen_urb_desc_decode(const struct intel_device_info *devinfo, uint32_t raw_desc)
 {
