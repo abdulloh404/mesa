@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <getopt.h>
+
 #include "compiler/spirv/nir_spirv.h"
 #include "util/u_printf.h"
 #include "glsl_types.h"
@@ -12,6 +14,51 @@
 #include "nir_builder_opcodes.h"
 #include "nir_precompiled.h"
 #include "nir_serialize.h"
+
+static int skip_io_lowering;
+static struct hash_table *func_prototypes;
+static struct hash_table *struct_types;
+
+struct func_param_info {
+   bool is_pointer;
+   const glsl_type *type;
+   nir_variable_mode modes;
+   unsigned num_comps;
+   unsigned bit_size;
+};
+
+static struct func_param_info *
+get_func_param_info(nir_function *func, unsigned param_idx)
+{
+   struct hash_entry *he = _mesa_hash_table_search(func_prototypes, func);
+   struct func_param_info *params = he ? he->data : NULL;
+   bool returns = func->pass_flags;
+
+   if (!params)
+      return NULL;
+
+   assert(param_idx < func->num_params);
+
+   /* Adjust the index if lower_bindgen_return() was run. */
+   if (returns)
+      ++param_idx;
+
+   return &params[param_idx];
+}
+
+static const char *
+get_type_name(const glsl_type *type)
+{
+   const char *name = glsl_get_type_name(type);
+
+   if (glsl_type_is_struct(type)) {
+      assert(strlen(name) >= strlen("struct.") &&
+             !strncmp(name, "struct.", strlen("struct.")));
+      name += strlen("struct.");
+   }
+
+   return name;
+}
 
 static const struct spirv_to_nir_options spirv_options = {
    .environment = NIR_SPIRV_OPENCL,
@@ -32,6 +79,65 @@ struct nir_shader_compiler_options generic_opts = {
    .max_unroll_iterations_fp64 = 32,
 };
 
+static nir_function *
+get_func_for_cur_impl(nir_builder *b)
+{
+   nir_foreach_function(f, b->shader) {
+      if (f->impl == b->impl)
+         return f;
+   }
+   return NULL;
+}
+
+static bool
+collect_pointer_param_info(nir_builder *b, nir_deref_instr *deref, void *)
+{
+   if (deref->deref_type != nir_deref_type_cast)
+      return false;
+
+   nir_intrinsic_instr *intr = nir_src_as_intrinsic(deref->parent);
+
+   if (!intr || intr->intrinsic != nir_intrinsic_load_param)
+      return false;
+
+   nir_function *func = get_func_for_cur_impl(b);
+   assert(func);
+
+   unsigned param_idx = nir_intrinsic_param_idx(intr);
+   struct func_param_info *param_info =
+      get_func_param_info(func, param_idx);
+
+   assert(param_info);
+
+   if (!param_info->type) {
+      param_info->is_pointer = true;
+      param_info->type = deref->type;
+      param_info->modes = deref->modes;
+
+      if (glsl_type_is_struct(param_info->type)) {
+         _mesa_hash_table_insert(struct_types, deref->type,
+                                 (void *)deref->type);
+      }
+   } else {
+      assert(param_info->is_pointer);
+      assert(param_info->modes == deref->modes);
+      assert(param_info->type == deref->type);
+   }
+
+   return true;
+}
+
+static void
+init_func_prototypes(nir_shader *nir)
+{
+   nir_foreach_function(func, nir) {
+      struct func_param_info *params =
+         rzalloc_array(func_prototypes, struct func_param_info,
+                       func->num_params);
+
+      _mesa_hash_table_insert(func_prototypes, func, params);
+   }
+}
 static bool
 rewrite_return(nir_builder *b, nir_intrinsic_instr *intr, void *return_deref)
 {
@@ -144,6 +250,10 @@ compile(void *memctx, const uint32_t *spirv, size_t spirv_size)
     */
    nir_remove_entrypoints(nir);
 
+   init_func_prototypes(nir);
+   NIR_PASS(_, nir, nir_shader_deref_pass, collect_pointer_param_info,
+            nir_metadata_all, NULL);
+
    NIR_PASS(_, nir, nir_lower_system_values);
    NIR_PASS(_, nir, nir_lower_calls_to_builtins);
 
@@ -188,24 +298,26 @@ compile(void *memctx, const uint32_t *spirv, size_t spirv_size)
    NIR_PASS(_, nir, nir_split_var_copies);
    NIR_PASS(_, nir, nir_split_struct_vars, nir_var_function_temp);
 
-   /* We assign explicit types early so that the optimizer can take advantage
-    * of that information and hopefully get rid of some of our memcpys.
-    */
-   NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
-            nir_var_shader_temp | nir_var_function_temp |
-               nir_var_mem_shared | nir_var_mem_global,
-            glsl_get_cl_type_size_align);
+   if (!skip_io_lowering) {
+      /* We assign explicit types early so that the optimizer can take advantage
+       * of that information and hopefully get rid of some of our memcpys.
+       */
+      NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
+               nir_var_shader_temp | nir_var_function_temp |
+                  nir_var_mem_shared | nir_var_mem_global,
+               glsl_get_cl_type_size_align);
 
-   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_all, NULL);
+      NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_all, NULL);
 
-   /* Lower again, this time after dead-variables to get more compact variable
-    * layouts.
-    */
-   NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
-            nir_var_shader_temp | nir_var_function_temp | nir_var_mem_shared |
-               nir_var_mem_global | nir_var_mem_constant,
-            glsl_get_cl_type_size_align);
-   assert(nir->constant_data_size == 0);
+      /* Lower again, this time after dead-variables to get more compact variable
+       * layouts.
+       */
+      NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
+               nir_var_shader_temp | nir_var_function_temp | nir_var_mem_shared |
+                  nir_var_mem_global | nir_var_mem_constant,
+               glsl_get_cl_type_size_align);
+      assert(nir->constant_data_size == 0);
+   }
 
    lower_to_bindgen_return(nir);
 
@@ -223,40 +335,49 @@ compile(void *memctx, const uint32_t *spirv, size_t spirv_size)
    NIR_PASS(_, nir, nir_remove_dead_variables,
             nir_var_function_temp | nir_var_shader_temp, NULL);
 
-   /* Reset scratch and shared memory before we call
-    * nir_lower_vars_to_explicit_types().  The previous values were set by our
-    * first call to nir_lower_vars_to_explicit_types() but we're about to
-    * re-assign locations so those no longer matter.  If we don't reset them
-    * first, nir_lower_vars_to_explicit_types() will simply append them on the
-    * end, resulting in using way more scratch and shared memory than needed.
-    */
-   nir->scratch_size = 0;
-   nir->info.shared_size = 0;
+   if (!skip_io_lowering) {
+      /* Reset scratch and shared memory before we call
+       * nir_lower_vars_to_explicit_types().  The previous values were set by our
+       * first call to nir_lower_vars_to_explicit_types() but we're about to
+       * re-assign locations so those no longer matter.  If we don't reset them
+       * first, nir_lower_vars_to_explicit_types() will simply append them on the
+       * end, resulting in using way more scratch and shared memory than needed.
+       */
+      nir->scratch_size = 0;
+      nir->info.shared_size = 0;
 
-   NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
-            nir_var_shader_temp | nir_var_function_temp | nir_var_mem_shared |
-               nir_var_mem_global | nir_var_mem_constant,
-            glsl_get_cl_type_size_align);
+      NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
+               nir_var_shader_temp | nir_var_function_temp | nir_var_mem_shared |
+                  nir_var_mem_global | nir_var_mem_constant,
+               glsl_get_cl_type_size_align);
+   }
 
    NIR_PASS(_, nir, nir_lower_memcpy);
    NIR_PASS(_, nir, nir_lower_var_copies);
 
-   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_constant,
-            nir_address_format_64bit_global);
+   if (!skip_io_lowering) {
+      NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_constant,
+               nir_address_format_64bit_global);
 
-   NIR_PASS(_, nir, nir_lower_explicit_io,
-            nir_var_shader_temp | nir_var_function_temp | nir_var_mem_shared |
-               nir_var_mem_global,
-            nir_address_format_62bit_generic);
+      NIR_PASS(_, nir, nir_lower_explicit_io,
+               nir_var_shader_temp | nir_var_function_temp | nir_var_mem_shared |
+                  nir_var_mem_global,
+               nir_address_format_62bit_generic);
 
-   /* Try to optimize scratch access, since LLVM loooves its scratch. If this
-    * makes progress, we need to lower the results.
-    */
-   bool scratch_lowered = false;
-   NIR_PASS(scratch_lowered, nir, nir_lower_scratch_to_var);
-   if (scratch_lowered) {
-      NIR_PASS(_, nir, nir_lower_indirect_derefs_to_if_else_trees,
-               nir_var_function_temp, ~0);
+      NIR_PASS(_, nir, nir_lower_explicit_io,
+               nir_var_shader_temp | nir_var_function_temp | nir_var_mem_shared |
+                  nir_var_mem_global,
+               nir_address_format_62bit_generic);
+
+      /* Try to optimize scratch access, since LLVM loooves its scratch. If this
+       * makes progress, we need to lower the results.
+       */
+      bool scratch_lowered = false;
+      NIR_PASS(scratch_lowered, nir, nir_lower_scratch_to_var);
+      if (scratch_lowered) {
+         NIR_PASS(_, nir, nir_lower_indirect_derefs_to_if_else_trees,
+                  nir_var_function_temp, ~0);
+      }
    }
 
    /* Prune derefs/variables late, since scratch lowering leaves dead
@@ -291,26 +412,112 @@ print_signature(FILE *fp, nir_function *f)
    fprintf(fp, "%s(nir_builder *b", f->name);
 
    for (unsigned i = 0; i < f->num_params; ++i) {
-      fprintf(fp, ", nir_def *%s", f->params[i].name);
+      const struct func_param_info *func_param_info = get_func_param_info(f, i);
+
+      assert(func_param_info);
+
+      const char *type_str =
+         func_param_info->is_pointer && skip_io_lowering ? "nir_deref_instr"
+                                                         : "nir_def";
+
+      fprintf(fp, ", %s *%s", type_str, f->params[i].name);
    }
 
    fprintf(fp, ")");
 }
 
+static void
+print_type_constructor(FILE *fp, const glsl_type *type)
+{
+   /* All native types are already exposed by glsl_types.h, we only need to
+    * generate helpers to emit struct types. */
+   if (!glsl_type_is_struct(type))
+      return;
+
+   const char *name = get_type_name(type);
+   struct blob blob;
+
+   fprintf(fp, "static inline const glsl_type *glsl_struct_%s_type()\n", name);
+   fprintf(fp, "{\n");
+   blob_init(&blob);
+   encode_type_to_blob(&blob, type);
+   nir_precomp_print_blob(fp, "type", "serialized", 0,
+                          (const uint32_t *)blob.data, blob.size, false);
+   blob_finish(&blob);
+
+   fprintf(fp, "   struct blob_reader blob;\n");
+   fprintf(fp, "   blob_reader_init(&blob, type_0_serialized, sizeof(type_0_serialized));\n");
+   fprintf(fp, "   return decode_type_from_blob(&blob);\n");
+   fprintf(fp, "}\n\n");
+}
+
+static void
+print_params_check(FILE *fp, nir_function *f)
+{
+   for (unsigned i = 0; i < f->num_params; ++i) {
+      const struct func_param_info *func_param_info = get_func_param_info(f, i);
+      const bool is_deref = skip_io_lowering && func_param_info->is_pointer;
+
+      if (is_deref) {
+         fprintf(fp, "   assert(%s->type == glsl_%s%s_type());\n",
+                 f->params[i].name,
+                 glsl_type_is_struct(func_param_info->type) ? "struct_" : "",
+                 get_type_name(func_param_info->type));
+         fprintf(fp, "   assert(!(%s->modes & ~(0x%x)));\n",
+                 f->params[i].name, func_param_info->modes);
+      }
+   }
+}
+
+static void
+print_usage(char *exec_name, FILE *f)
+{
+   fprintf(
+      f,
+      "Usage: %s [options] [input spir-v] [output .c] [output .h]\n"
+      "Options:\n"
+      "  -h  --help                      Print this help.\n"
+      "      --skip-io-lowering          Skip the IO lowering step\n",
+      exec_name);
+}
+
 int
 main(int argc, char **argv)
 {
-   if (argc != 4) {
-      fprintf(stderr, "Usage: %s [input spir-v] [output .c] [output .h]\n",
-              argv[0]);
+   struct option long_options[] = {
+      {"skip-io-lowering", no_argument, &skip_io_lowering, 1},
+      {"help", no_argument, 0, 'h'},
+   };
+   int ch;
+
+   while ((ch = getopt_long(argc, argv, "h", long_options, NULL)) != -1) {
+      switch (ch) {
+      case 'h':
+         print_usage(argv[0], stdout);
+         return 0;
+      default:
+         if (ch == 0 && !optarg)
+            break;
+
+         fprintf(stderr, "Unrecognized option \"%s\".\n", optarg);
+         print_usage(argv[0], stderr);
+         return 1;
+      }
+   }
+
+   if (argc - optind < 3) {
+      print_usage(argv[0], stderr);
       return 1;
    }
 
-   const char *infile = argv[1];
-   const char *outcfile = argv[2];
-   const char *outhfile = argv[3];
+   const char *infile = argv[optind];
+   const char *outcfile = argv[optind + 1];
+   const char *outhfile = argv[optind + 2];
 
    void *mem_ctx = ralloc_context(NULL);
+
+   func_prototypes = _mesa_pointer_hash_table_create(mem_ctx);
+   struct_types = _mesa_pointer_hash_table_create(mem_ctx);
 
    FILE *fin = fopen(infile, "rb");
    if (!fin) {
@@ -380,6 +587,13 @@ main(int argc, char **argv)
 
    nir_shader *nir = compile(mem_ctx, map, len);
 
+   hash_table_foreach(struct_types, he) {
+      const glsl_type *type = he->data;
+
+      if (skip_io_lowering)
+         print_type_constructor(fp_c, type);
+   }
+
    nir_foreach_function(libfunc, nir) {
       bool returns = libfunc->pass_flags;
 
@@ -410,11 +624,19 @@ main(int argc, char **argv)
       if (libfunc->num_params > 0) {
          fprintf(fp_c, "   nir_def *args[%u] = { ", libfunc->num_params);
          for (unsigned a = 0; a < libfunc->num_params; ++a) {
-            fprintf(fp_c, "%s%s", a ? ", " : "", libfunc->params[a].name);
+            const struct func_param_info *func_param_info =
+               get_func_param_info(libfunc, a);
+            bool is_deref = skip_io_lowering && func_param_info->is_pointer;
+
+            fprintf(fp_c, "%s%s%s%s", a ? ", " : "",
+                    is_deref ? "&" : "",
+                    libfunc->params[a].name,
+                    is_deref ? "->def" : "");
          }
          fprintf(fp_c, " };\n");
       }
 
+      print_params_check(fp_c, libfunc);
       fprintf(fp_c, "   ");
       if (returns)
          fprintf(fp_c, "return ");
