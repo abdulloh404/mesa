@@ -16,6 +16,7 @@
 #include "nir_serialize.h"
 
 static int skip_io_lowering;
+static int emit_type_constructors;
 static struct hash_table *func_prototypes;
 static struct hash_table *struct_types;
 
@@ -477,6 +478,7 @@ print_usage(char *exec_name, FILE *f)
       "Usage: %s [options] [input spir-v] [output .c] [output .h]\n"
       "Options:\n"
       "  -h  --help                      Print this help.\n"
+      "      --emit-type-constructors    Emit constructors for complex types\n"
       "      --skip-io-lowering          Skip the IO lowering step\n",
       exec_name);
 }
@@ -486,6 +488,7 @@ main(int argc, char **argv)
 {
    struct option long_options[] = {
       {"skip-io-lowering", no_argument, &skip_io_lowering, 1},
+      {"emit-type-constructors", no_argument, &emit_type_constructors, 1},
       {"help", no_argument, 0, 'h'},
    };
    int ch;
@@ -589,6 +592,9 @@ main(int argc, char **argv)
 
    hash_table_foreach(struct_types, he) {
       const glsl_type *type = he->data;
+
+      if (emit_type_constructors)
+         print_type_constructor(fp_h, type);
 
       if (skip_io_lowering)
          print_type_constructor(fp_c, type);
