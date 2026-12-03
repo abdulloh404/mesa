@@ -561,7 +561,16 @@ void r300_decompress_zmask(struct r300_context *r300)
     if (!r300->zmask_in_use || r300->locked_zbuffer)
         return;
 
+    struct pipe_framebuffer_state saved = {0};
+    struct pipe_framebuffer_state depth = {.zsbuf = fb->zsbuf};
+    pipe_surface_size(&depth.zsbuf, &depth.width, &depth.height);
+
     r300->zmask_decompress = true;
+    if (fb->width != depth.width || fb->height != depth.height) {
+        /* Other attachments can limit the draw to part of the depth image. */
+        util_copy_framebuffer_state(&saved, fb);
+        r300->context.set_framebuffer_state(&r300->context, &depth);
+    }
     r300_mark_atom_dirty(r300, &r300->hyperz_state);
 
     r300_blitter_begin(r300, R300_DECOMPRESS);
@@ -571,6 +580,10 @@ void r300_decompress_zmask(struct r300_context *r300)
 
     r300->zmask_decompress = false;
     r300->zmask_in_use = false;
+    if (saved.zsbuf.texture) {
+        r300->context.set_framebuffer_state(&r300->context, &saved);
+        util_unreference_framebuffer_state(&saved);
+    }
     r300_mark_atom_dirty(r300, &r300->hyperz_state);
 }
 
