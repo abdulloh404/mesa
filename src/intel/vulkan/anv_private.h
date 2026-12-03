@@ -1464,6 +1464,14 @@ struct anv_queue_family {
     */
    uint64_t engine_caps_mask;
    uint64_t engine_caps_value;
+   /* Video queues that get an i915 virtual engine balance over the engines
+    * of engine_class with
+    * (capabilities & balance_caps_mask) == balance_caps_value. Those are
+    * all the engines able to run video_codec_ops, a superset of the engines
+    * above, which the queues are bound to otherwise.
+    */
+   uint64_t balance_caps_mask;
+   uint64_t balance_caps_value;
    VkVideoCodecOperationFlagsKHR video_codec_ops;
    bool supports_perf;
 };
@@ -1475,6 +1483,16 @@ anv_queue_family_engine_filter(const struct anv_queue_family *family)
       .engine_class = family->engine_class,
       .caps_mask = family->engine_caps_mask,
       .caps_value = family->engine_caps_value,
+   };
+}
+
+static inline struct intel_engine_filter
+anv_queue_family_balance_filter(const struct anv_queue_family *family)
+{
+   return (struct intel_engine_filter) {
+      .engine_class = family->engine_class,
+      .caps_mask = family->balance_caps_mask,
+      .caps_value = family->balance_caps_value,
    };
 }
 

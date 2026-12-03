@@ -2879,6 +2879,25 @@ anv_video_engine_codec_ops(const struct anv_physical_device *pdevice,
    return ops;
 }
 
+/* Filter matching every video engine able to run all of ops. */
+static struct intel_engine_filter
+anv_video_engine_filter(const struct anv_physical_device *pdevice,
+                        VkVideoCodecOperationFlagsKHR ops)
+{
+   /* Engines without HCP can run them as well. */
+   if (anv_video_engine_codec_ops(pdevice, ops, 0) == ops) {
+      return (struct intel_engine_filter) {
+         .engine_class = INTEL_ENGINE_CLASS_VIDEO,
+      };
+   }
+
+   return (struct intel_engine_filter) {
+      .engine_class = INTEL_ENGINE_CLASS_VIDEO,
+      .caps_mask = INTEL_ENGINE_CAPABILITY_HEVC,
+      .caps_value = INTEL_ENGINE_CAPABILITY_HEVC,
+   };
+}
+
 static VkQueueFlags
 anv_video_queue_flags(VkVideoCodecOperationFlagsKHR ops)
 {
@@ -2993,6 +3012,9 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
             if (engine_count == 0 || ops == 0)
                continue;
 
+            const struct intel_engine_filter balance_filter =
+               anv_video_engine_filter(pdevice, ops);
+
             /* TODO: enable protected content on video queue */
             video_families[video_family_count++] = (struct anv_queue_family) {
                .queueFlags = anv_video_queue_flags(ops),
@@ -3000,6 +3022,8 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
                .engine_class = filter.engine_class,
                .engine_caps_mask = filter.caps_mask,
                .engine_caps_value = filter.caps_value,
+               .balance_caps_mask = balance_filter.caps_mask,
+               .balance_caps_value = balance_filter.caps_value,
                .video_codec_ops = ops,
             };
          }
@@ -3010,6 +3034,8 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
             video_families[0].queueCount += video_families[1].queueCount;
             video_families[0].engine_caps_mask = 0;
             video_families[0].engine_caps_value = 0;
+            video_families[0].balance_caps_mask = 0;
+            video_families[0].balance_caps_value = 0;
             video_family_count = 1;
          }
 
