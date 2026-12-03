@@ -420,7 +420,7 @@ lp_build_fill_mattrs(std::vector<std::string> &MAttrs)
    MAttrs.push_back("+fp64");
 #endif
 
-#if DETECT_ARCH_RISCV64 == 1
+#if DETECT_ARCH_RISCV == 1
    /* Linux currently requires IMA, so hardcode it */
    MAttrs = {"+m","+a"};
    MAttrs.push_back(util_get_cpu_caps()->has_rv_fd ? "+f" : "-f");
