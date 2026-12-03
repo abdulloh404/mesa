@@ -36,6 +36,75 @@ enum HEVCSEIPayloadType {
    CONTENT_LIGHT_LEVEL_INFO         = 144,
 };
 
+/*
+ * Evicting a DPB entry leaves a hole (id == 0) in the middle of [0, dpb_size).
+ * Pack all the live entries, including the ones not referenced by the current
+ * L0/L1 lists, into a dense [0, dpb_size) range so the drivers get a DPB
+ * snapshot without holes. The L0/L1 lists are generated afterwards by
+ * vlVaHandleVAEncSliceParameterBufferTypeHEVC from the new indices.
+ *
+ * The free entries that still own a buffer are kept right after the live
+ * ones, so they are still reused for the next picture and released on context
+ * destruction.
+ *
+ * This is only done for drivers where each DPB entry owns its buffer
+ * (create_dpb_buffer). Otherwise the DPB index is also the storage slot of the
+ * reconstructed picture in the driver and entries can't be moved.
+ */
+static void
+vlVaCompactHEVCEncDpb(vlVaDriver *drv, vlVaContext *context)
+{
+   struct pipe_h265_enc_picture_desc *enc = &context->desc.h265enc;
+   struct pipe_h265_enc_dpb_entry packed[ARRAY_SIZE(enc->dpb)];
+   unsigned num_live = 0;
+   unsigned num_packed = 0;
+   unsigned i;
+
+   if (!context->decoder->create_dpb_buffer)
+      return;
+
+   for (i = 0; i < enc->dpb_size; i++) {
+      if (!enc->dpb[i].id)
+         break;
+   }
+   /* No holes */
+   if (i == enc->dpb_size)
+      return;
+
+   /* Live entries */
+   for (i = 0; i < ARRAY_SIZE(enc->dpb); i++) {
+      if (enc->dpb[i].id)
+         packed[num_packed++] = enc->dpb[i];
+   }
+   num_live = num_packed;
+
+   /* Free entries that still own a buffer */
+   for (i = 0; i < ARRAY_SIZE(enc->dpb); i++) {
+      if (!enc->dpb[i].id && (enc->dpb[i].buffer || enc->dpb[i].downscaled_buffer))
+         packed[num_packed++] = enc->dpb[i];
+   }
+
+   /* Empty entries */
+   for (i = 0; i < ARRAY_SIZE(enc->dpb); i++) {
+      if (!enc->dpb[i].id && !enc->dpb[i].buffer && !enc->dpb[i].downscaled_buffer)
+         packed[num_packed++] = enc->dpb[i];
+   }
+
+   assert(num_packed == ARRAY_SIZE(enc->dpb));
+   memcpy(enc->dpb, packed, sizeof(packed));
+   enc->dpb_size = num_live;
+
+   /* The surfaces point to their DPB entry, update them with the new location */
+   for (i = 0; i < num_live; i++) {
+      vlVaSurface *surf = vlVaLookupSurface(drv, enc->dpb[i].id);
+      assert(surf);
+      if (!surf)
+         continue;
+      surf->dpb_id = &enc->dpb[i].id;
+      surf->dpb_buffer = &enc->dpb[i].buffer;
+   }
+}
+
 VAStatus
 vlVaHandleVAEncPictureParameterBufferTypeHEVC(vlVaDriver *drv, vlVaContext *context, vlVaBuffer *buf)
 {
@@ -75,6 +144,8 @@ vlVaHandleVAEncPictureParameterBufferTypeHEVC(vlVaDriver *drv, vlVaContext *cont
          dpb->evict = !dpb->evict;
       }
    }
+
+   vlVaCompactHEVCEncDpb(drv, context);
 
    surf = vlVaLookupSurface(drv, h265->decoded_curr_pic.picture_id);
    if (!surf)
