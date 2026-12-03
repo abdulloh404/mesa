@@ -322,7 +322,7 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
       nir_def *row, *col;
       get_load_tr_row_col(b, elem_bits, &row, &col);
       col = nir_u2uN(b, col, idx_bits);
-      row = nir_u2uN(b, nir_imul(b, row, stride), idx_bits);
+      row = nir_imul(b, nir_u2uN(b, row, idx_bits), nir_u2uN(b, stride, idx_bits));
 
       deref = nir_build_deref_ptr_as_array(b, deref, row);
       deref = nir_build_deref_cast(b, &deref->def, deref->modes, glsl_scalar_type(desc.element_type), elem_bits / 8);

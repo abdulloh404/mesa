@@ -127,6 +127,23 @@ radv_shader_stage_init(struct radv_device *device, const VkShaderCreateInfoEXT *
    if (sinfo->flags & VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT)
       out_stage->key.descriptor_heap = 1;
 
+   if (sinfo->flags & VK_SHADER_CREATE_64_BIT_INDEXING_BIT_EXT) {
+      out_stage->key.shader_64bit_indexing = 1;
+   } else if (sinfo->codeType == VK_SHADER_CODE_TYPE_SPIRV_EXT) {
+      out_stage->key.shader_64bit_indexing =
+         radv_spirv_uses_64bit_indexing((const uint32_t *)out_stage->spirv.data, out_stage->spirv.size / 4);
+   }
+
+   if (out_stage->key.shader_64bit_indexing) {
+      /* Robustness can't be delegated to the buffer descriptor with 64-bit indexing, so it needs
+       * to be known at compile time.
+       */
+      struct vk_pipeline_robustness_state rs;
+      vk_pipeline_robustness_state_fill(&device->vk.robustness_state, &rs, NULL, sinfo->pNext);
+      if (rs.storage_buffers != VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED)
+         out_stage->key.storage_robustness1 = 1;
+   }
+
    if (out_stage->stage == MESA_SHADER_MESH) {
       out_stage->key.has_task_shader = !(sinfo->flags & VK_SHADER_CREATE_NO_TASK_SHADER_BIT_EXT);
    }

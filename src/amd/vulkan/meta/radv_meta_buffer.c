@@ -188,9 +188,15 @@ radv_prepare_cs_clear_copy_buffer(const struct radv_cmd_buffer *cmd_buffer,
    return use_compute;
 }
 
+/* The compute shaders and their dispatch sizes use 32-bit offsets, so fills and copies larger than
+ * that (possible with VK_EXT_shader_64bit_indexing) are split.  The chunk size keeps the alignment
+ * of the addresses unchanged.
+ */
+#define RADV_MAX_BUFFER_META_CHUNK (1ull << 31)
+
 static uint32_t
-radv_fill_memory_internal(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image, uint64_t dst_va,
-                          uint64_t size, uint32_t value, VkAddressCopyFlagsKHR dst_copy_flags, bool cp_coherent)
+radv_fill_memory_chunk(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image, uint64_t dst_va,
+                       uint64_t size, uint32_t value, VkAddressCopyFlagsKHR dst_copy_flags, bool cp_coherent)
 {
    assert(!(dst_va & 3));
    assert(!(size & 3));
@@ -223,6 +229,23 @@ radv_fill_memory_internal(struct radv_cmd_buffer *cmd_buffer, const struct radv_
       radv_cp_dma_fill_memory(cmd_buffer, dst_va, size, value, image || cp_coherent);
       flush_bits = AC_BARRIER_SYNC_CP_DMA;
    }
+
+   return flush_bits;
+}
+
+static uint32_t
+radv_fill_memory_internal(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image, uint64_t dst_va,
+                          uint64_t size, uint32_t value, VkAddressCopyFlagsKHR dst_copy_flags, bool cp_coherent)
+{
+   uint32_t flush_bits = 0;
+
+   do {
+      const uint64_t chunk_size = MIN2(size, RADV_MAX_BUFFER_META_CHUNK);
+
+      flush_bits |= radv_fill_memory_chunk(cmd_buffer, image, dst_va, chunk_size, value, dst_copy_flags, cp_coherent);
+      dst_va += chunk_size;
+      size -= chunk_size;
+   } while (size);
 
    return flush_bits;
 }
@@ -300,9 +323,9 @@ radv_CmdFillMemoryKHR(VkCommandBuffer commandBuffer, const VkDeviceAddressRangeK
    radv_resume_conditional_rendering(cmd_buffer);
 }
 
-void
-radv_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va, uint64_t size,
-                 VkAddressCopyFlagsKHR src_copy_flags, VkAddressCopyFlagsKHR dst_copy_flags)
+static void
+radv_copy_memory_chunk(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va, uint64_t size,
+                       VkAddressCopyFlagsKHR src_copy_flags, VkAddressCopyFlagsKHR dst_copy_flags)
 {
    const struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
 
@@ -325,6 +348,20 @@ radv_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t d
       assert(!cmd_buffer->state.cond_render.enabled || cmd_buffer->state.cond_render.suspend_count);
       radv_cp_dma_copy_memory(cmd_buffer, src_va, dst_va, size);
    }
+}
+
+void
+radv_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va, uint64_t size,
+                 VkAddressCopyFlagsKHR src_copy_flags, VkAddressCopyFlagsKHR dst_copy_flags)
+{
+   do {
+      const uint64_t chunk_size = MIN2(size, RADV_MAX_BUFFER_META_CHUNK);
+
+      radv_copy_memory_chunk(cmd_buffer, src_va, dst_va, chunk_size, src_copy_flags, dst_copy_flags);
+      src_va += chunk_size;
+      dst_va += chunk_size;
+      size -= chunk_size;
+   } while (size);
 }
 
 VKAPI_ATTR void VKAPI_CALL

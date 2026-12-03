@@ -733,9 +733,15 @@ ac_nir_mem_vectorize_callback(unsigned align_mul, unsigned align_offset, unsigne
    }
 
    if (!is_store) {
+      /* SSBO loads with a 64-bit offset become global loads, which have no bounds checking to make
+       * overfetching safe.
+       */
+      const bool is_ssbo_64b =
+         low->intrinsic == nir_intrinsic_load_ssbo && low->src[1].ssa->bit_size == 64;
+
       /* Non-descriptor loads. */
-      if (low->intrinsic != nir_intrinsic_load_ubo &&
-          low->intrinsic != nir_intrinsic_load_ssbo) {
+      if ((low->intrinsic != nir_intrinsic_load_ubo &&
+           low->intrinsic != nir_intrinsic_load_ssbo) || is_ssbo_64b) {
          /* Only increase the size of loads if doing so doesn't extend into a new page.
           * Here we set alignment to MAX because we don't know the alignment of global
           * pointers before adding the offset.

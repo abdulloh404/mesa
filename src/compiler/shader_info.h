@@ -217,6 +217,13 @@ typedef struct shader_info {
     */
    bool uses_wide_subgroup_intrinsics:1;
 
+   /**
+    * Whether the shader opted in to 64-bit SSBO indexing, either via the
+    * SPV_EXT_shader_64bit_indexing execution mode or an API create flag
+    * (VK_EXT_shader_64bit_indexing).
+    */
+   bool uses_shader_64bit_indexing:1;
+
    /* Transform feedback buffer strides in dwords, max. 1K - 4. */
    uint8_t xfb_stride[MAX_XFB_BUFFERS];
 

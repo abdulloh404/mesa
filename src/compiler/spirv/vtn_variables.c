@@ -3201,8 +3201,17 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
       };
       struct vtn_pointer *array = vtn_pointer_dereference(b, ptr, &chain);
 
+      struct vtn_type *ret_type = vtn_get_type(b, w[1]);
+      const unsigned bit_size = glsl_get_bit_size(ret_type->type);
+      vtn_fail_if(bit_size != 32 &&
+                  !(bit_size == 64 &&
+                    (b->enabled_capabilities.Shader64BitIndexingEXT ||
+                     b->shader->info.uses_shader_64bit_indexing)),
+                  "OpArrayLength result must be a 32-bit integer unless the "
+                  "shader uses 64-bit indexing");
+
       nir_def *array_length =
-         nir_deref_buffer_array_length(&b->nb, 32,
+         nir_deref_buffer_array_length(&b->nb, bit_size,
                                        vtn_pointer_to_ssa(b, array),
                                        .access=ptr->access | struct_type->access);
 

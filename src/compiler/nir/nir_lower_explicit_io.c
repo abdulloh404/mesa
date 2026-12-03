@@ -286,6 +286,8 @@ nir_address_format_bit_size(nir_address_format addr_format)
       return 64;
    case nir_address_format_vec2_index_32bit_offset:
       return 32;
+   case nir_address_format_vec2_index_64bit_offset:
+      return 64;
    case nir_address_format_62bit_generic:
       return 64;
    case nir_address_format_32bit_offset:
@@ -317,6 +319,7 @@ nir_address_format_num_components(nir_address_format addr_format)
    case nir_address_format_32bit_index_offset_pack64:
       return 1;
    case nir_address_format_vec2_index_32bit_offset:
+   case nir_address_format_vec2_index_64bit_offset:
       return 3;
    case nir_address_format_62bit_generic:
       return 1;
@@ -341,6 +344,7 @@ addr_to_index(nir_builder *b, nir_def *addr,
    case nir_address_format_32bit_index_offset_pack64:
       return nir_unpack_64_2x32_split_y(b, addr);
    case nir_address_format_vec2_index_32bit_offset:
+   case nir_address_format_vec2_index_64bit_offset:
       assert(addr->num_components == 3);
       return nir_trim_vector(b, addr, 2);
    default:
@@ -359,6 +363,7 @@ addr_to_offset(nir_builder *b, nir_def *addr,
    case nir_address_format_32bit_index_offset_pack64:
       return nir_unpack_64_2x32_split_x(b, addr);
    case nir_address_format_vec2_index_32bit_offset:
+   case nir_address_format_vec2_index_64bit_offset:
       assert(addr->num_components == 3);
       return nir_channel(b, addr, 2);
    case nir_address_format_32bit_offset:
@@ -421,6 +426,7 @@ addr_to_global(nir_builder *b, nir_def *addr,
    case nir_address_format_32bit_index_offset:
    case nir_address_format_32bit_index_offset_pack64:
    case nir_address_format_vec2_index_32bit_offset:
+   case nir_address_format_vec2_index_64bit_offset:
    case nir_address_format_32bit_offset:
    case nir_address_format_32bit_offset_as_64bit:
    case nir_address_format_logical:
@@ -1237,13 +1243,25 @@ explicit_io_offset_from_deref(nir_builder *b, nir_deref_instr *deref,
 
       stride >>= stride_shift;
 
+      /* With 64-bit indexing, a runtime-sized array has no type-level bound,
+       * so in_bounds does not imply the offset fits in 32 bits: the buffer
+       * itself may be larger than 4 GiB.  Keep the index multiply at the full
+       * offset bit size for such derefs.
+       */
+      const bool wide_runtime_array =
+         offset_bit_size > 32 &&
+         b->shader->info.uses_shader_64bit_indexing &&
+         deref->deref_type == nir_deref_type_array &&
+         glsl_type_is_unsized_array(nir_deref_instr_parent(deref)->type);
+
       /* If the access chain has been declared in-bounds, then we know it doesn't
        * overflow the type.  For nir_deref_type_array, this implies it cannot be
        * negative. Also, since types in NIR have a maximum 32-bit size, we know the
        * final result will fit in a 32-bit value so we can convert the index to
        * 32-bit before multiplying and save ourselves from a 64-bit multiply.
        */
-      if (deref->arr.in_bounds && deref->deref_type == nir_deref_type_array) {
+      if (deref->arr.in_bounds && deref->deref_type == nir_deref_type_array &&
+          !wide_runtime_array) {
          index = nir_u2u32(b, index);
          offset = nir_u2uN(b, nir_amul_imm(b, index, stride), offset_bit_size);
       } else {
@@ -1762,11 +1780,12 @@ lower_explicit_io_array_length(nir_builder *b, nir_intrinsic_instr *intrin,
 
    case nir_address_format_32bit_index_offset:
    case nir_address_format_32bit_index_offset_pack64:
-   case nir_address_format_vec2_index_32bit_offset: {
+   case nir_address_format_vec2_index_32bit_offset:
+   case nir_address_format_vec2_index_64bit_offset: {
       offset = addr_to_offset(b, addr, addr_format);
       nir_def *index = addr_to_index(b, addr, addr_format);
       unsigned access = nir_intrinsic_access(intrin);
-      size = nir_get_ssbo_size(b, 32, index, .access = access);
+      size = nir_get_ssbo_size(b, offset->bit_size, index, .access = access);
       break;
    }
 
@@ -1776,6 +1795,7 @@ lower_explicit_io_array_length(nir_builder *b, nir_intrinsic_instr *intrin,
 
    nir_def *remaining = nir_usub_sat(b, size, offset);
    nir_def *arr_size = nir_udiv_imm(b, remaining, stride);
+   arr_size = nir_u2uN(b, arr_size, intrin->def.bit_size);
 
    nir_def_replace(&intrin->def, arr_size);
 }
@@ -2320,6 +2340,7 @@ nir_address_format_null_value(nir_address_format addr_format)
       [nir_address_format_32bit_index_offset] = { { .u32 = ~0 }, { .u32 = ~0 } },
       [nir_address_format_32bit_index_offset_pack64] = { { .u64 = ~0ull } },
       [nir_address_format_vec2_index_32bit_offset] = { { .u32 = ~0 }, { .u32 = ~0 }, { .u32 = ~0 } },
+      [nir_address_format_vec2_index_64bit_offset] = { { .u64 = ~0ull }, { .u64 = ~0ull }, { .u64 = ~0ull } },
       [nir_address_format_32bit_offset] = { { .u32 = ~0 } },
       [nir_address_format_32bit_offset_as_64bit] = { { .u64 = ~0ull } },
       [nir_address_format_62bit_generic] = { { .u64 = 0 } },
@@ -2341,6 +2362,7 @@ nir_build_addr_ieq(nir_builder *b, nir_def *addr0, nir_def *addr1,
    case nir_address_format_64bit_bounded_global:
    case nir_address_format_32bit_index_offset:
    case nir_address_format_vec2_index_32bit_offset:
+   case nir_address_format_vec2_index_64bit_offset:
    case nir_address_format_32bit_offset:
    case nir_address_format_62bit_generic:
       return nir_ball_iequal(b, addr0, addr1);
@@ -2399,6 +2421,7 @@ nir_build_addr_isub(nir_builder *b, nir_def *addr0, nir_def *addr1,
       return nir_isub(b, nir_channel(b, addr0, 1), nir_channel(b, addr1, 1));
 
    case nir_address_format_vec2_index_32bit_offset:
+   case nir_address_format_vec2_index_64bit_offset:
       assert(addr0->num_components == 3);
       assert(addr1->num_components == 3);
       /* Assume the same buffer index. */
@@ -2463,6 +2486,11 @@ nir_build_addr_iadd(nir_builder *b, nir_def *addr,
    case nir_address_format_vec2_index_32bit_offset:
       assert(addr->num_components == 3);
       assert(offset->bit_size == 32);
+      return nir_vector_insert_imm(b, addr, nir_iadd(b, nir_channel(b, addr, 2), offset), 2);
+
+   case nir_address_format_vec2_index_64bit_offset:
+      assert(addr->num_components == 3);
+      assert(offset->bit_size == 64);
       return nir_vector_insert_imm(b, addr, nir_iadd(b, nir_channel(b, addr, 2), offset), 2);
 
    case nir_address_format_62bit_generic:

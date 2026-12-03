@@ -8796,10 +8796,20 @@ radv_bind_descriptor_sets(struct radv_cmd_buffer *cmd_buffer, const VkBindDescri
             memset(dst, 0, 4 * 4);
          } else {
             uint64_t va = range->va + pBindDescriptorSetsInfo->pDynamicOffsets[dyn_idx];
-            const uint32_t size = no_dynamic_bounds ? 0xffffffffu : range->size;
+            const uint64_t size = no_dynamic_bounds ? 0xffffffffu : range->size;
+            uint32_t num_records = MIN2(size, UINT32_MAX);
+            uint32_t size_hi = 0;
+
+            if (device->vk.enabled_features.shader64BitIndexing) {
+               /* See radv_write_buffer_descriptor for the size encoding. */
+               assert(size < (1ull << 46));
+               num_records = size & 0xffffffff;
+               size_hi = size >> 32;
+            }
 
             ac_build_raw_buffer_descriptor(pdev->info.gfx_level, pdev->info.compiler_info.has_desc_resource_level, va,
-                                           size, dst);
+                                           num_records, dst);
+            dst[1] |= S_008F04_STRIDE(size_hi);
          }
 
          descriptors_state->dynamic_descriptors_offsets[set_idx] = dynamic_offset_start;
