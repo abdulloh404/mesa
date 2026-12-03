@@ -420,6 +420,10 @@ struct radeon_info {
    /* Whether SR-IOV is enabled or amdgpu.mcbp=1 was set on the kernel command line. */
    bool has_kernelq_reg_shadowing;
    bool has_tmz_support;
+   /* True when running as an SR-IOV virtual function, ie. the GPU is
+    * time-sliced with other VFs and a world switch can preempt us.
+    */
+   bool is_virtual_function;
    bool has_trap_handler_support;
    bool kernel_has_modifiers;
    uint32_t userq_ip_mask; /* AMD_IP_* bits */

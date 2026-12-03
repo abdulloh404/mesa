@@ -1151,6 +1151,8 @@ void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info
    info->has_sparse_unaligned_mip_size = info->gfx_level >= GFX7;
 
    info->has_tmz_support = device_info->ids_flags & AMDGPU_IDS_FLAGS_TMZ;
+   info->is_virtual_function = ((device_info->ids_flags & AMDGPU_IDS_FLAGS_MODE_MASK) >>
+                                AMDGPU_IDS_FLAGS_MODE_SHIFT) == AMDGPU_IDS_FLAGS_MODE_VF;
 
    /* On GFX8, the TBA/TMA registers can be configured from the userspace.
     * On GFX9+, they are privileged registers and they need to be configured
@@ -2174,6 +2176,7 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    fprintf(f, "    has_sparse = %u\n", info->has_sparse);
    fprintf(f, "    has_kernelq_reg_shadowing = %u\n", info->has_kernelq_reg_shadowing);
    fprintf(f, "    has_tmz_support = %u\n", info->has_tmz_support);
+   fprintf(f, "    is_virtual_function = %u\n", info->is_virtual_function);
    fprintf(f, "    has_trap_handler_support = %u\n", info->has_trap_handler_support);
    for (unsigned i = 0; i < AMD_NUM_IP_TYPES; i++) {
       if (info->max_submitted_ibs[i]) {

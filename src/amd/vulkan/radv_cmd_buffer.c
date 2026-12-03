@@ -1501,6 +1501,7 @@ radv_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer, UNUSED VkCommandB
 
    cmd_buffer->push_constant_stages = 0;
    cmd_buffer->gang.flush_bits = 0;
+   cmd_buffer->gang.handshake_va = 0;
    cmd_buffer->gang.sem.leader_value = 0;
    cmd_buffer->gang.sem.emitted_leader_value = 0;
    cmd_buffer->gang.sem.follower_value = 0;
@@ -14894,6 +14895,28 @@ radv_before_taskmesh_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_
 
       if (radv_flush_gang_leader_semaphore(cmd_buffer)) {
          radv_wait_gang_leader(cmd_buffer);
+      }
+
+      /* SR-IOV only: make the ACE wait in a preemptible way until GFX enters
+       * its taskmesh packet.  Waiting inside DISPATCH_TASKMESH_DIRECT_ACE is
+       * not preemptible, so the ACE must not get there first.
+       *
+       * Once per command buffer is enough: the taskmesh IB is submitted with
+       * preemption disabled, so the follower stays mapped for the rest of it.
+       */
+      const struct radv_physical_device *pdev = radv_device_physical(device);
+
+      if (pdev->info.is_virtual_function && !cmd_buffer->gang.handshake_va) {
+         const uint32_t zero = 0, one = 1;
+
+         if (radv_cmd_buffer_upload_data(cmd_buffer, 4, 4, &zero, &cmd_buffer->gang.handshake_va)) {
+            radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, cmd_buffer->gang.handshake_va, 1, &one,
+                               false);
+
+            radeon_check_space(device->ws, cmd_buffer->gang.cs->b, 7);
+            ac_emit_cp_wait_mem(cmd_buffer->gang.cs->b, cmd_buffer->gang.handshake_va, 1, 0xffffffff,
+                                S_3C1_FUNCTION(V_3C1_GREATER_THAN_OR_EQUAL_REFERENCE_VALUE));
+         }
       }
    }
 
