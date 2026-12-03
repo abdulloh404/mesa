@@ -10,6 +10,9 @@
 
 #include "radv_graphics_state.h"
 #include "radv_physical_device.h"
+#include "radv_shader.h"
+#include "radv_shader_args.h"
+#include "vk_blend.h"
 
 static uint32_t
 radv_translate_blend_function(VkBlendOp op)
@@ -174,6 +177,23 @@ radv_get_viewport_xform(const VkViewport *viewport, float scale[3], float transl
    translate[2] = n;
 }
 
+/* Return the advanced blend parameters of a blend operation, the enable bit is set for advanced
+ * blend operations only.
+ */
+uint32_t
+radv_translate_advanced_blend(VkBlendOp op, bool src_premultiplied, bool dst_premultiplied, VkBlendOverlapEXT overlap,
+                              bool clamp_results)
+{
+   if (op < VK_BLEND_OP_ZERO_EXT)
+      return 0;
+
+   return SET_SGPR_FIELD(SHADER_BLEND_ENABLE, 1) | SET_SGPR_FIELD(SHADER_BLEND_SRC_PREMULTIPLIED, src_premultiplied) |
+          SET_SGPR_FIELD(SHADER_BLEND_DST_PREMULTIPLIED, dst_premultiplied) |
+          SET_SGPR_FIELD(SHADER_BLEND_CLAMP_RESULTS, clamp_results) |
+          SET_SGPR_FIELD(SHADER_BLEND_OVERLAP, vk_blend_overlap_to_pipe(overlap)) |
+          SET_SGPR_FIELD(SHADER_BLEND_MODE, vk_advanced_blend_op_to_pipe(op));
+}
+
 void
 radv_translate_blend_equation(const struct radv_physical_device *pdev, VkBlendOp eqRGB, VkBlendFactor srcRGB,
                               VkBlendFactor dstRGB, VkBlendOp eqA, VkBlendFactor srcA, VkBlendFactor dstA,
@@ -181,6 +201,14 @@ radv_translate_blend_equation(const struct radv_physical_device *pdev, VkBlendOp
 {
    unsigned srcRGB_opt, dstRGB_opt, srcA_opt, dstA_opt;
    uint32_t cb_blend_control = 0, sx_mrt_blend_opt = 0;
+
+   /* Advanced blend operations are emulated in the fragment shader. */
+   if (eqRGB >= VK_BLEND_OP_ZERO_EXT) {
+      *cb_blend_control_out = 0;
+      *sx_mrt_blend_opt_out = S_028760_COLOR_COMB_FCN(V_028760_OPT_COMB_BLEND_DISABLED) |
+                              S_028760_ALPHA_COMB_FCN(V_028760_OPT_COMB_BLEND_DISABLED);
+      return;
+   }
 
    radv_normalize_blend_factor(eqRGB, &srcRGB, &dstRGB);
    radv_normalize_blend_factor(eqA, &srcA, &dstA);

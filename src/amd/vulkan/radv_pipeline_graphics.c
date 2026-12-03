@@ -749,6 +749,9 @@ radv_pipeline_init_dynamic_state(const struct radv_device *device, struct radv_g
                                        att->dst_color_blend_factor, att->alpha_blend_op, att->src_alpha_blend_factor,
                                        att->dst_alpha_blend_factor, &dynamic->blend_eq.att[i].cb_blend_control,
                                        &dynamic->blend_eq.att[i].sx_mrt_blend_opt);
+
+         dynamic->blend_eq.att[i].advanced_blend = radv_translate_advanced_blend(
+            att->color_blend_op, att->src_premultiplied, att->dst_premultiplied, att->blend_overlap, false);
       }
 
       dynamic->blend_eq.mrt0_is_dual_src = radv_can_enable_dual_src(&state->cb->attachments[0]);

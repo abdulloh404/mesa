@@ -9574,6 +9574,9 @@ radv_bind_fragment_shader(struct radv_cmd_buffer *cmd_buffer, const struct radv_
    if (ps->info.ps.reads_msrtss_inputs)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(MSRTSS_INPUT_ATT);
 
+   if (ps->info.ps.uses_shader_blend)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(SHADER_BLEND);
+
    if (!previous_ps || previous_ps->info.ps.reads_fully_covered != ps->info.ps.reads_fully_covered)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(MSAA_STATE);
 
@@ -10466,6 +10469,9 @@ radv_CmdSetColorBlendEquationEXT(VkCommandBuffer commandBuffer, uint32_t firstAt
          pColorBlendEquations[i].dstColorBlendFactor, pColorBlendEquations[i].alphaBlendOp,
          pColorBlendEquations[i].srcAlphaBlendFactor, pColorBlendEquations[i].dstAlphaBlendFactor,
          &blend_eq.att[i].cb_blend_control, &blend_eq.att[i].sx_mrt_blend_opt);
+
+      /* VkColorBlendEquationEXT can't use advanced blend operations. */
+      blend_eq.att[i].advanced_blend = 0;
    }
 
    if (firstAttachment == 0) {
@@ -10752,6 +10758,45 @@ radv_invalidate_state(struct radv_cmd_buffer *cmd_buffer)
 
    /* Reset all tracked registers after executing a secondary because it's safer. */
    ac_init_tracked_regs(&cmd_buffer->cs->tracked_regs, &pdev->info, false);
+}
+
+/* Return the color attachments that are blended with an advanced blend operation. */
+static uint32_t
+radv_get_advanced_blend_att_mask(const struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;
+   uint32_t att_mask = 0;
+
+   /* Blending is disabled when logic operations are enabled. */
+   if (!device->vk.enabled_extensions.EXT_blend_operation_advanced || d->vk.cb.logic_op_enable)
+      return 0;
+
+   for (uint32_t i = 0; i < cmd_buffer->state.render.color_att_count; i++) {
+      if ((d->color_blend_enable & BITFIELD_BIT(i)) && d->blend_eq.att[i].advanced_blend)
+         att_mask |= BITFIELD_BIT(i);
+   }
+
+   return att_mask;
+}
+
+static void
+radv_write_shader_blend_image_view(const struct radv_device *device, uint32_t *table, uint32_t location,
+                                   struct radv_image_view *iview)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   uint32_t *desc = &table[(RADV_SHADER_BLEND_DESC_OFFSET + location * RADV_SHADER_BLEND_DESC_SIZE) / 4];
+
+   table[location] |= SET_SGPR_FIELD(SHADER_BLEND_MSAA, iview->image->vk.samples > 1) |
+                      SET_SGPR_FIELD(SHADER_BLEND_COLOR_IS_UNORM, vk_format_is_unorm(iview->vk.format)) |
+                      SET_SGPR_FIELD(SHADER_BLEND_COLOR_IS_SNORM, vk_format_is_snorm(iview->vk.format));
+
+   radv_write_image_descriptor(desc, radv_get_sampled_image_desc_size(pdev), VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+                               &(VkDescriptorImageInfo){.imageView = radv_image_view_to_handle(iview)});
+
+   /* WRITE_COMPRESS_ENABLE must be 0 for all image loads to workaround a hardware bug. */
+   if (pdev->info.compiler_info.has_image_load_dcc_bug)
+      desc[6] &= C_00A018_WRITE_COMPRESS_ENABLE;
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -11645,7 +11690,7 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
                               RADV_CMD_DIRTY(DEPTH_STENCIL_STATE) | RADV_CMD_DIRTY(CB_RENDER_STATE) |
                               RADV_CMD_DIRTY(MSAA_STATE) | RADV_CMD_DIRTY(PS_STATE) | RADV_CMD_DIRTY(PS_EPILOG_SHADER) |
                               RADV_CMD_DIRTY(DB_SHADER_CONTROL) | RADV_CMD_DIRTY(VIEWPORT_STATE) |
-                              RADV_CMD_DIRTY(MSRTSS_INPUT_ATT);
+                              RADV_CMD_DIRTY(MSRTSS_INPUT_ATT) | RADV_CMD_DIRTY(SHADER_BLEND);
 
    if (pdev->info.rbplus_allowed)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(RBPLUS);
@@ -13227,6 +13272,39 @@ radv_emit_msrtss_input_attachments(struct radv_cmd_buffer *cmd_buffer)
 }
 
 static void
+radv_emit_shader_blend_state(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_shader *ps = cmd_buffer->state.shaders[MESA_SHADER_FRAGMENT];
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+   const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;
+   const uint32_t att_mask = radv_get_advanced_blend_att_mask(cmd_buffer);
+   uint32_t *table;
+   uint64_t va;
+
+   if (!ps || !ps->info.ps.uses_shader_blend)
+      return;
+
+   if (!radv_cmd_buffer_upload_alloc(cmd_buffer, RADV_SHADER_BLEND_SIZE, 32, &va, (void **)&table))
+      return;
+
+   memset(table, 0, RADV_SHADER_BLEND_SIZE);
+
+   for (uint32_t i = 0; i < render->color_att_count; i++) {
+      struct radv_image_view *iview = render->color_att[i].iview;
+      const uint8_t location = d->vk.cal.color_map[i];
+
+      if (!iview || location == MESA_VK_ATTACHMENT_UNUSED || !(att_mask & BITFIELD_BIT(i)))
+         continue;
+
+      table[location] = d->blend_eq.att[i].advanced_blend;
+      radv_write_shader_blend_image_view(device, table, location, iview);
+   }
+
+   radv_emit_userdata_address(device, cmd_buffer->cs, ps, AC_UD_PS_SHADER_BLEND, va);
+}
+
+static void
 radv_emit_ps_state(struct radv_cmd_buffer *cmd_buffer)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -13696,6 +13774,11 @@ radv_emit_shaders_state(struct radv_cmd_buffer *cmd_buffer)
    if (cmd_buffer->state.dirty & RADV_CMD_DIRTY(MSRTSS_INPUT_ATT)) {
       radv_emit_msrtss_input_attachments(cmd_buffer);
       cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY(MSRTSS_INPUT_ATT);
+   }
+
+   if (cmd_buffer->state.dirty & RADV_CMD_DIRTY(SHADER_BLEND)) {
+      radv_emit_shader_blend_state(cmd_buffer);
+      cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY(SHADER_BLEND);
    }
 }
 
@@ -14538,6 +14621,10 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
 
    if (dynamic_states & RADV_DYNAMIC(INPUT_ATTACHMENT_MAP))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(MSRTSS_INPUT_ATT);
+
+   if (dynamic_states & (RADV_DYNAMIC(COLOR_BLEND_ENABLE) | RADV_DYNAMIC(COLOR_BLEND_EQUATION) |
+                         RADV_DYNAMIC(LOGIC_OP_ENABLE) | RADV_DYNAMIC(COLOR_ATTACHMENT_MAP)))
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(SHADER_BLEND);
 
    if (dynamic_states &
        (RADV_DYNAMIC(LINE_STIPPLE_ENABLE) | RADV_DYNAMIC(CONSERVATIVE_RAST_MODE) | RADV_DYNAMIC(SAMPLE_LOCATIONS) |

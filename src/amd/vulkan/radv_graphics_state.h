@@ -46,6 +46,7 @@ struct radv_blend_equation_state {
    struct {
       uint32_t cb_blend_control;
       uint32_t sx_mrt_blend_opt;
+      uint32_t advanced_blend; /* SHADER_BLEND_* parameters, 0 if not advanced */
    } att[MAX_RTS];
 
    bool mrt0_is_dual_src;
@@ -246,6 +247,10 @@ radv_can_enable_dual_src(const struct vk_color_blend_attachment_state *att)
    bool eqRGB_minmax = eqRGB == VK_BLEND_OP_MIN || eqRGB == VK_BLEND_OP_MAX;
    bool eqA_minmax = eqA == VK_BLEND_OP_MIN || eqA == VK_BLEND_OP_MAX;
 
+   /* Advanced blend operations don't use blend factors. */
+   if (eqRGB >= VK_BLEND_OP_ZERO_EXT)
+      return false;
+
    if (!eqRGB_minmax && (radv_is_dual_src(srcRGB) || radv_is_dual_src(dstRGB)))
       return true;
    if (!eqA_minmax && (radv_is_dual_src(srcA) || radv_is_dual_src(dstA)))
@@ -265,6 +270,9 @@ radv_normalize_blend_factor(VkBlendOp op, VkBlendFactor *src_factor, VkBlendFact
 void radv_get_viewport_xform(const VkViewport *viewport, float scale[3], float translate[3]);
 
 uint32_t radv_translate_blend_factor(enum amd_gfx_level gfx_level, VkBlendFactor factor);
+
+uint32_t radv_translate_advanced_blend(VkBlendOp op, bool src_premultiplied, bool dst_premultiplied,
+                                       VkBlendOverlapEXT overlap, bool clamp_results);
 
 void radv_translate_blend_equation(const struct radv_physical_device *pdev, VkBlendOp eqRGB, VkBlendFactor srcRGB,
                                    VkBlendFactor dstRGB, VkBlendOp eqA, VkBlendFactor srcA, VkBlendFactor dstA,
