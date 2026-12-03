@@ -270,6 +270,9 @@ gather_intrinsic_info(const nir_shader *nir, const nir_intrinsic_instr *instr, s
    case nir_intrinsic_load_rasterization_primitive_amd:
       info->ps.load_rasterization_prim = true;
       break;
+   case nir_intrinsic_load_shader_blend_amd:
+      info->ps.uses_shader_blend = true;
+      break;
    case nir_intrinsic_load_local_invocation_id:
    case nir_intrinsic_load_workgroup_id: {
       unsigned mask = nir_def_components_read(&instr->def);

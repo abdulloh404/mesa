@@ -928,6 +928,9 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
       if (info->ps.reads_msrtss_inputs)
          RADV_ADD_UD_ARG(state, 1, AC_ARG_CONST_ADDR, ps_msrtss_inputs, AC_UD_PS_MSRTSS_INPUTS);
 
+      if (info->ps.uses_shader_blend)
+         RADV_ADD_UD_ARG(state, 1, AC_ARG_CONST_ADDR, ps_shader_blend, AC_UD_PS_SHADER_BLEND);
+
       if (info->uses_view_index)
          RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.view_index, AC_UD_VIEW_INDEX);
 
