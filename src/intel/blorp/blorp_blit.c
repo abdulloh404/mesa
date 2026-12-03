@@ -252,10 +252,9 @@ blorp_blit_apply_transform(nir_builder *b, nir_def *src_pos,
 {
    nir_def *coord_transform = nir_load_var(b, bb->v_coord_transform);
 
-   nir_def *offset = nir_vec2(b, nir_channel(b, coord_transform, 1),
-                                     nir_channel(b, coord_transform, 3));
-   nir_def *mul = nir_vec2(b, nir_channel(b, coord_transform, 0),
-                                  nir_channel(b, coord_transform, 2));
+   nir_def *offset = nir_channels(b, coord_transform, 0b1010);
+
+   nir_def *mul = nir_channels(b, coord_transform, 0b0101);
 
    return nir_fadd(b, nir_fmul(b, src_pos, mul), offset);
 }
