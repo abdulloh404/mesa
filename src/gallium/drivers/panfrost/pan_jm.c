@@ -1129,9 +1129,9 @@ GENX(jm_init_context)(struct panfrost_context *ctx)
       .priority = prio,
    };
 
-   int ret = pan_kmod_ioctl(panfrost_device_fd(dev),
-                            DRM_IOCTL_PANFROST_JM_CTX_CREATE,
-                            &args);
+   int ret = panfrost_kmod_ioctl(dev->kmod.dev,
+                                 DRM_IOCTL_PANFROST_JM_CTX_CREATE,
+                                 &args);
    if (ret)
       return -1;
 
@@ -1164,9 +1164,9 @@ GENX(jm_cleanup_context)(struct panfrost_context *ctx)
       .handle = ctx->jm.handle,
    };
 
-   ASSERTED int ret = pan_kmod_ioctl(panfrost_device_fd(dev),
-                                     DRM_IOCTL_PANFROST_JM_CTX_DESTROY,
-                                     &args);
+   ASSERTED int ret = panfrost_kmod_ioctl(dev->kmod.dev,
+                                          DRM_IOCTL_PANFROST_JM_CTX_DESTROY,
+                                          &args);
 
    assert(!ret);
 }
