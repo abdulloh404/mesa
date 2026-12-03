@@ -192,7 +192,7 @@ compile(void *memctx, const uint32_t *spirv, size_t spirv_size)
     * of that information and hopefully get rid of some of our memcpys.
     */
    NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
-            nir_var_uniform | nir_var_shader_temp | nir_var_function_temp |
+            nir_var_shader_temp | nir_var_function_temp |
                nir_var_mem_shared | nir_var_mem_global,
             glsl_get_cl_type_size_align);
 
@@ -243,9 +243,6 @@ compile(void *memctx, const uint32_t *spirv, size_t spirv_size)
 
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_constant,
             nir_address_format_64bit_global);
-
-   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_uniform,
-            nir_address_format_32bit_offset_as_64bit);
 
    NIR_PASS(_, nir, nir_lower_explicit_io,
             nir_var_shader_temp | nir_var_function_temp | nir_var_mem_shared |
