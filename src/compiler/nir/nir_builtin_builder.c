@@ -65,16 +65,22 @@ nir_fast_length(nir_builder *b, nir_def *vec)
    return nir_fsqrt(b, nir_fdot(b, vec, vec));
 }
 
+static nir_def *
+flush_denorm(nir_builder *b, nir_def *x, uint64_t min_abs)
+{
+   uint64_t sign_mask = 1ull << (x->bit_size - 1);
+   nir_def *ax = nir_iand_imm(b, x, sign_mask - 1);
+
+   return nir_bcsel(b, nir_ult_imm(b, ax, min_abs),
+                    nir_iand_imm(b, x, sign_mask), x);
+}
+
 nir_def *
 nir_nextafter(nir_builder *b, nir_def *x, nir_def *y)
 {
-   nir_def *zero = nir_imm_intN_t(b, 0, x->bit_size);
-   nir_def *one = nir_imm_intN_t(b, 1, x->bit_size);
-
-   nir_def *condeq = nir_feq(b, x, y);
-   nir_def *conddir = nir_flt(b, x, y);
-   nir_def *condzero = nir_feq(b, x, zero);
-
+   /* Float compares flush denorms in flush-to-zero mode, so compare the
+    * magnitudes as integers. Adding 1 to the bits steps away from zero.
+    */
    uint64_t sign_mask = 1ull << (x->bit_size - 1);
    uint64_t min_abs = 1;
 
@@ -91,27 +97,34 @@ nir_nextafter(nir_builder *b, nir_def *x, nir_def *y)
          break;
       }
 
-      /* Flush denorm to zero to avoid returning a denorm when condeq is true. */
-      x = nir_fmul_imm(b, x, 1.0);
+      /* A denorm source counts as zero. */
+      x = flush_denorm(b, x, min_abs);
+      y = flush_denorm(b, y, min_abs);
    }
 
-   /* beware of: +/-0.0 - 1 == NaN */
-   nir_def *xn =
-      nir_bcsel(b,
-                condzero,
-                nir_imm_intN_t(b, sign_mask | min_abs, x->bit_size),
-                nir_isub(b, x, one));
+   nir_def *ax = nir_iand_imm(b, x, sign_mask - 1);
+   nir_def *x_is_zero = nir_ieq_imm(b, ax, 0);
 
-   /* beware of -0.0 + 1 == -0x1p-149 */
-   nir_def *xp = nir_bcsel(b, condzero,
-                           nir_imm_intN_t(b, min_abs, x->bit_size),
-                           nir_iadd(b, x, one));
+   /* Step from +-0 as if x were the zero with the sign of y. */
+   nir_def *xs = nir_bcsel(b, x_is_zero, nir_iand_imm(b, y, sign_mask), x);
 
-   /* nextafter can be implemented by just +/- 1 on the int value */
-   nir_def *res =
-      nir_bcsel(b, nir_ixor(b, conddir, nir_flt(b, x, zero)), xp, xn);
+   /* Toward zero if |x| > |y| or the signs differ. With equal signs, the
+    * bits of xs and y compare like their magnitudes, so the raw compare is
+    * enough.
+    */
+   nir_def *down = nir_ior(b, nir_ult(b, y, xs),
+                           nir_ilt_imm(b, nir_ixor(b, xs, y), 0));
+   nir_def *up = nir_imm_intN_t(b, 1, x->bit_size);
 
-   return nir_nan_check2(b, x, y, nir_bcsel(b, condeq, x, res));
+   /* The smallest normal comes right after zero in flush-to-zero mode. */
+   if (min_abs != 1)
+      up = nir_bcsel(b, x_is_zero, nir_imm_intN_t(b, min_abs, x->bit_size), up);
+
+   nir_def *step = nir_bcsel(b, down, nir_imm_intN_t(b, -1, x->bit_size), up);
+   nir_def *res = nir_iadd(b, xs, step);
+
+   /* x == y returns y, also for +0 and -0. */
+   return nir_nan_check2(b, x, y, nir_bcsel(b, nir_ieq(b, xs, y), y, res));
 }
 
 nir_def *
