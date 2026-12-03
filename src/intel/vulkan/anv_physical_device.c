@@ -2918,8 +2918,8 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
       int gc_count =
          intel_engines_count(pdevice->engine_info,
                              INTEL_ENGINE_CLASS_RENDER);
-      int v_count =
-         intel_engines_count(pdevice->engine_info, INTEL_ENGINE_CLASS_VIDEO);
+      /* Only set by anv_queue_override, see the video families below. */
+      int v_count = -1;
       int g_count = 0;
       int c_count = 0;
       /* Not only the Kernel needs to have vm_control, but it also needs to
@@ -2990,7 +2990,7 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
       }
       const VkVideoCodecOperationFlagsKHR video_ops =
          anv_physical_device_video_codec_ops(pdevice);
-      if (v_count > 0 && video_ops) {
+      if (v_count != 0 && video_ops) {
          /* The video engines with and without an HCP block. */
          const uint64_t hcp_caps[] = {
             INTEL_ENGINE_CAPABILITY_HEVC,
@@ -3012,13 +3012,20 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
             if (engine_count == 0 || ops == 0)
                continue;
 
+            /* One queue per engine able to run ops, so that an application
+             * can run as many streams in parallel as there are such engines.
+             * The queues get a virtual engine over all of them.
+             */
             const struct intel_engine_filter balance_filter =
                anv_video_engine_filter(pdevice, ops);
+            const int balance_count =
+               intel_engines_count_matching(pdevice->engine_info,
+                                            balance_filter);
 
             /* TODO: enable protected content on video queue */
             video_families[video_family_count++] = (struct anv_queue_family) {
                .queueFlags = anv_video_queue_flags(ops),
-               .queueCount = engine_count,
+               .queueCount = balance_count,
                .engine_class = filter.engine_class,
                .engine_caps_mask = filter.caps_mask,
                .engine_caps_value = filter.caps_value,
@@ -3031,7 +3038,9 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
          if (video_family_count == 2 &&
              video_families[0].video_codec_ops ==
              video_families[1].video_codec_ops) {
-            video_families[0].queueCount += video_families[1].queueCount;
+            video_families[0].queueCount =
+               intel_engines_count(pdevice->engine_info,
+                                   INTEL_ENGINE_CLASS_VIDEO);
             video_families[0].engine_caps_mask = 0;
             video_families[0].engine_caps_value = 0;
             video_families[0].balance_caps_mask = 0;
@@ -3039,12 +3048,16 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
             video_family_count = 1;
          }
 
-         /* v_count is the total number of video queues. With
-          * anv_queue_override it can differ from the number of video engines.
-          * The families get their queues in order, the last one takes the
-          * extra queues. A family left without queues isn't exposed.
+         /* Without anv_queue_override, every family keeps its queue count.
+          * Otherwise v_count is the total number of video queues: the
+          * families get their queues in order, the last one takes the extra
+          * queues. A family left without queues isn't exposed.
           */
-         uint32_t v_remaining = v_count;
+         uint32_t v_remaining = 0;
+         for (uint32_t i = 0; i < video_family_count; i++)
+            v_remaining += video_families[i].queueCount;
+         if (v_count > 0)
+            v_remaining = v_count;
          for (uint32_t i = 0; i < video_family_count && v_remaining > 0; i++) {
             struct anv_queue_family *family = &video_families[i];
 
