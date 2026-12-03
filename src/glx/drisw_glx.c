@@ -563,28 +563,13 @@ driswCreateDrawable(struct glx_screen *base, XID xDrawable,
    pdp->base.psc = &psc->base;
    pdp->config = modes;
    pdp->gc = XCreateGC(dpy, xDrawable, 0, NULL);
-   pdp->xDepth = 0;
 
-   /* Use the visual depth, if this fbconfig corresponds to a visual */
-   if (pdp->config->visualID != 0) {
-      int matches = 0;
-      XVisualInfo *visinfo, template;
-
-      template.visualid = pdp->config->visualID;
-      template.screen = pdp->config->screen;
-      visinfo = XGetVisualInfo(dpy, VisualIDMask | VisualScreenMask,
-                               &template, &matches);
-
-      if (visinfo && matches) {
-         pdp->xDepth = visinfo->depth;
-         XFree(visinfo);
-      }
-   }
-
-   /* Otherwise, or if XGetVisualInfo failed, ask the server */
-   if (pdp->xDepth == 0) {
-      pdp->xDepth = depth;
-   }
+   /* The depth of the XImage used for XPutImage must match the depth of
+    * the actual drawable, which is not necessarily the depth of the
+    * fbconfig's visual: an r8g8b8a8 pbuffer, for example, may be backed
+    * by a 32-bit pixmap while its visual is 24-bit.
+    */
+   pdp->xDepth = depth;
 
    pdp->swapInterval = dri_get_initial_swap_interval(psc->base.frontend_screen);
    /* Create a new drawable */
