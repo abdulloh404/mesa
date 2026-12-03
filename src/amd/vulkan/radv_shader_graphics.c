@@ -2018,6 +2018,11 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
           gfx_state->smooth_lines_may_be_enabled)
          NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, nir_lower_poly_line_smooth, false, RADV_NUM_SMOOTH_AA_SAMPLES);
 
+      /* This must be done after the coverage of smooth lines is applied to the alpha. */
+      if (gfx_state->ps.shader_blend.mask || gfx_state->ps.shader_blend.dynamic)
+         NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, radv_nir_lower_shader_blend, gfx_state,
+                  compiler_info->key.use_fmask);
+
       if (!gfx_state->ps.color_outputs_need_epilog)
          NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, radv_nir_remap_color_attachment, gfx_state);
 

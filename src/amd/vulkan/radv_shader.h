@@ -128,6 +128,22 @@ struct radv_ps_epilog_key {
    uint32_t reserved : 18;
 };
 
+/* Advanced blend state of the color outputs, indexed by location. */
+struct radv_shader_blend_key {
+   /* Whether advanced blend operations are selected at run time for all color outputs, otherwise
+    * they are known for the outputs in mask.
+    */
+   bool dynamic;
+   uint8_t mask;
+   uint8_t src_premultiplied;
+   uint8_t dst_premultiplied;
+   uint8_t dynamic_enable; /* blending can be disabled at draw time */
+   uint8_t color_is_unorm; /* the source color is clamped for fixed-point color attachments */
+   uint8_t color_is_snorm;
+   uint8_t mode[MAX_RTS];    /* enum pipe_advanced_blend_mode */
+   uint8_t overlap[MAX_RTS]; /* enum pipe_blend_overlap_mode */
+};
+
 struct radv_spirv_to_nir_options {
    uint32_t lower_view_index_to_zero : 1;
    uint32_t lower_view_index_to_device_index : 1;
@@ -197,6 +213,8 @@ struct radv_graphics_state_key {
       bool stencil_output_needs_epilog;
       bool sample_mask_output_needs_epilog;
       bool mrt0_alpha_is_dead;
+
+      struct radv_shader_blend_key shader_blend;
    } ps;
 };
 

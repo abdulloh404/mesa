@@ -22,6 +22,7 @@
 #include "radv_pipeline_cache.h"
 #include "radv_shader.h"
 #include "shader_enums.h"
+#include "vk_blend.h"
 #include "vk_pipeline.h"
 #include "vk_util.h"
 
@@ -883,6 +884,50 @@ radv_pipeline_generate_ps_epilog_key(const struct radv_compiler_info *compiler_i
    return radv_generate_ps_epilog_key(compiler_info, &ps_epilog);
 }
 
+static struct radv_shader_blend_key
+radv_pipeline_generate_shader_blend_key(const struct vk_graphics_pipeline_state *state)
+{
+   const struct vk_color_blend_state *cb = state->cb;
+   struct radv_shader_blend_key key = {0};
+
+   /* Advanced blend operations can only be static when blend equations are static. */
+   if (!cb || !state->rp || BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_BLEND_EQUATIONS))
+      return key;
+
+   /* Blending is disabled when logic operations are enabled. */
+   if (!BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_LOGIC_OP_ENABLE) && cb->logic_op_enable)
+      return key;
+
+   for (uint32_t i = 0; i < MIN2(cb->attachment_count, state->rp->color_attachment_count); i++) {
+      const struct vk_color_blend_attachment_state *att = &cb->attachments[i];
+      const VkFormat format = state->rp->color_attachment_formats[i];
+      const uint8_t loc = state->cal ? state->cal->color_map[i] : i;
+
+      if (att->color_blend_op < VK_BLEND_OP_ZERO_EXT || loc == MESA_VK_ATTACHMENT_UNUSED ||
+          format == VK_FORMAT_UNDEFINED || vk_format_is_int(format))
+         continue;
+
+      if (!BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_BLEND_ENABLES) && !att->blend_enable)
+         continue;
+
+      key.mask |= BITFIELD_BIT(loc);
+      if (BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_BLEND_ENABLES) ||
+          BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_LOGIC_OP_ENABLE))
+         key.dynamic_enable |= BITFIELD_BIT(loc);
+      key.mode[loc] = vk_advanced_blend_op_to_pipe(att->color_blend_op);
+      key.overlap[loc] = vk_blend_overlap_to_pipe(att->blend_overlap);
+      if (att->src_premultiplied)
+         key.src_premultiplied |= BITFIELD_BIT(loc);
+      if (att->dst_premultiplied)
+         key.dst_premultiplied |= BITFIELD_BIT(loc);
+      if (vk_format_is_unorm(format))
+         key.color_is_unorm |= BITFIELD_BIT(loc);
+      else if (vk_format_is_snorm(format))
+         key.color_is_snorm |= BITFIELD_BIT(loc);
+   }
+   return key;
+}
+
 static struct radv_graphics_state_key
 radv_generate_graphics_state_key(const struct radv_compiler_info *compiler_info,
                                  const struct vk_graphics_pipeline_state *state,
@@ -1046,6 +1091,8 @@ radv_generate_graphics_state_key(const struct radv_compiler_info *compiler_info,
       key.ps.color_outputs_need_epilog = false;
 
    key.ps.epilog = radv_pipeline_generate_ps_epilog_key(compiler_info, state, &key);
+
+   key.ps.shader_blend = radv_pipeline_generate_shader_blend_key(state);
 
    /* Use the PS epilog if a FS depth/stencil/samplemask output is present and could be eliminated based on dynamic
     * state.

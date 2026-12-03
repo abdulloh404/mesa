@@ -54,6 +54,8 @@ bool radv_nir_lower_fs_intrinsics(nir_shader *nir, const struct radv_shader_stag
 
 bool radv_nir_lower_fs_input_attachment(nir_shader *nir);
 
+bool radv_nir_lower_shader_blend(nir_shader *shader, const struct radv_graphics_state_key *gfx_state, bool use_fmask);
+
 bool radv_nir_lower_fs_barycentric(nir_shader *shader, const struct radv_graphics_state_key *gfx_state,
                                    unsigned num_raster_vertices_per_prim);
 
