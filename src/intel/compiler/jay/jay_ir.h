@@ -745,6 +745,8 @@ jay_src_type(const jay_inst *I, unsigned s)
    }
 
    if (I->op == JAY_OPCODE_SEND) {
+      if (s < 2)
+         return jay_num_regs(I->src[s]) > 2 ? JAY_TYPE_U64 : JAY_TYPE_U32;
       if (s < 3)
          return JAY_TYPE_U32;
       else

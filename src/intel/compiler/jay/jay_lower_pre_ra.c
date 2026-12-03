@@ -295,6 +295,9 @@ lower_repeated_phi_srcs(jay_function *f,
 static void
 lower_send_desc_address_registers(jay_builder *b, jay_inst *I)
 {
+   if (b->shader->use_efficient_64bit)
+      return;
+
    if (I->op != JAY_OPCODE_SEND)
       return;
 
