@@ -247,7 +247,6 @@ struct wsi_device {
    WSI_CB(GetMemoryFdKHR);
    WSI_CB(GetPhysicalDeviceCalibrateableTimeDomainsKHR);
    WSI_CB(GetPhysicalDeviceProperties);
-   WSI_CB(GetPhysicalDeviceFormatProperties);
    WSI_CB(GetPhysicalDeviceFormatProperties2);
    WSI_CB(GetPhysicalDeviceImageFormatProperties2);
    WSI_CB(GetPhysicalDeviceQueueFamilyProperties);
