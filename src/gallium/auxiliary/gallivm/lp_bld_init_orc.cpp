@@ -536,26 +536,7 @@ llvm::orc::JITTargetMachineBuilder LPJit::create_jtdb() {
       MCPU = util_get_cpu_caps()->has_msa ? "mips64r5" : "mips64r2";
 #endif
 
-#if DETECT_ARCH_RISCV64 == 1
-   /**
-    * should be fixed with https://reviews.llvm.org/D121149 in llvm 15,
-    * set it anyway for llvm 14
-    */
-   if (MCPU == "generic")
-      MCPU = "generic-rv64";
-
-   JTMB.setCodeModel(CodeModel::Medium);
-   JTMB.setRelocationModel(Reloc::PIC_);
-#endif
-
-#if DETECT_ARCH_RISCV32 == 1
-   /**
-    * should be fixed with https://reviews.llvm.org/D121149 in llvm 15,
-    * set it anyway for llvm 14
-    */
-   if (MCPU == "generic")
-      MCPU = "generic-rv32";
-
+#if DETECT_ARCH_RISCV == 1
    JTMB.setCodeModel(CodeModel::Medium);
    JTMB.setRelocationModel(Reloc::PIC_);
 #endif
