@@ -153,6 +153,14 @@ static void r300_flush_wrapped(struct pipe_context *pipe,
             r300_decompress_zmask(r300);
     }
 
+    /* Another context can write this image after the flush. Without ZMASK
+     * there is no compressed depth for that context to resolve first.
+     */
+    if (r300->hiz_in_use && !r300->zmask_in_use) {
+        r300->hiz_in_use = false;
+        r300_mark_atom_dirty(r300, &r300->hyperz_state);
+    }
+
     if (flags & PIPE_FLUSH_HINT_FINISH)
         flags &= ~PIPE_FLUSH_ASYNC;
 
