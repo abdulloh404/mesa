@@ -628,12 +628,6 @@ struct pan_kmod_dev {
    void *user_priv;
 };
 
-#define pan_kmod_ioctl(fd, op, arg)                                          \
-   ({                                                                        \
-      PAN_TRACE_SCOPE(PAN_TRACE_LIB_KMOD, "pan_kmod_ioctl op=" #op);         \
-      drmIoctl(fd, op, arg);                                                 \
-   })
-
 struct pan_kmod_dev *
 pan_kmod_dev_create(int fd, uint32_t flags,
                     const struct pan_kmod_allocator *allocator);

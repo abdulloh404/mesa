@@ -74,6 +74,12 @@ pan_kmod_vdrm_virtio_gpu_connect(int fd, uint32_t context_type)
 }
 #endif /* HAVE_PANFROST_VDRM */
 
+#define pan_kmod_ioctl(fd, op, arg)                                          \
+   ({                                                                        \
+      PAN_TRACE_SCOPE(PAN_TRACE_LIB_KMOD, "pan_kmod_ioctl op=" #op);         \
+      ioctl(fd, op, arg);                                                    \
+   })
+
 static inline bool
 pan_kmod_drm_drv_match(int fd, char *drv_name, struct pan_kmod_driver *drv_info)
 {
