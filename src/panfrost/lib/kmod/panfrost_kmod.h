@@ -12,7 +12,13 @@
 struct drm_panfrost_submit;
 
 int
-panfrost_kmod_submit(struct pan_kmod_dev *pan_kdev,
-                     struct drm_panfrost_submit *submit);
+panfrost_kmod_ioctl_notrace(const struct pan_kmod_dev *dev, unsigned long cmd,
+                            void *args);
+
+#define panfrost_kmod_ioctl(dev, op, arg)                                    \
+   ({                                                                        \
+      PAN_TRACE_SCOPE(PAN_TRACE_LIB_KMOD, "panfrost_kmod_ioctl op=" #op);    \
+      panfrost_kmod_ioctl_notrace(dev, op, arg);                             \
+   })
 
 #endif /* PANFROST_KMOD_H_ */

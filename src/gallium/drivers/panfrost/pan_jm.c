@@ -147,7 +147,8 @@ jm_submit_jc(struct panfrost_batch *batch, uint64_t first_job_desc,
    if (ctx->is_noop)
       ret = 0;
    else
-      ret = panfrost_kmod_submit(dev->kmod.dev, &submit);
+      ret = panfrost_kmod_ioctl(dev->kmod.dev, DRM_IOCTL_PANFROST_SUBMIT,
+                                &submit);
    free(bo_handles);
 
    if (ret)

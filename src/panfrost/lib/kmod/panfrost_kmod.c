@@ -33,15 +33,15 @@
 
 const struct pan_kmod_ops panfrost_kmod_ops;
 
+struct panfrost_kmod_dev;
+
 struct panfrost_kmod_vm {
    struct pan_kmod_vm base;
 };
 
 struct panfrost_kmod_ops {
-   int (*get_param)(const struct pan_kmod_dev *dev,
-                    struct drm_panfrost_get_param *get_param);
-   int (*submit_job)(const struct pan_kmod_dev *dev,
-                     struct drm_panfrost_submit *submit_info);
+   int (*ioctl)(const struct panfrost_kmod_dev *dev,
+                unsigned long cmd, void *args);
    struct pan_kmod_bo *(*bo_import)(struct pan_kmod_dev *dev, uint32_t handle,
                                     uint64_t size);
    int (*prime_fd_to_handle)(struct pan_kmod_dev *dev, int fd, uint32_t *handle);
@@ -89,6 +89,27 @@ struct panfrost_kmod_perf_session {
    struct pan_kmod_perf_dumped_sample dumped_sample;
 };
 
+
+/* Public panthor kmod ioctl helper */
+int
+panfrost_kmod_ioctl_notrace(const struct pan_kmod_dev *dev, unsigned long cmd,
+                            void *args)
+{
+   const struct panfrost_kmod_dev *panfrost_dev =
+      container_of(dev, struct panfrost_kmod_dev, base);
+
+   return panfrost_dev->ops.ioctl(panfrost_dev, cmd, args);
+}
+
+
+/* Panthor Native ioctl kmod function */
+static int
+panfrost_kmod_native_ioctl(const struct panfrost_kmod_dev *dev,
+                           unsigned long cmd, void *args)
+{
+    return drmIoctl(dev->base.fd, cmd, args);
+}
+
 /* Abstraction over the raw drm_panfrost_get_param ioctl for fetching
  * information about devices.
  */
@@ -98,27 +119,15 @@ panfrost_query_raw(const struct pan_kmod_dev *dev,
                    unsigned default_value)
 {
    struct drm_panfrost_get_param get_param = { .param = param };
-   struct panfrost_kmod_dev *panfrost_dev =
-      container_of(dev, struct panfrost_kmod_dev, base);
    ASSERTED int ret;
 
-   ret = panfrost_dev->ops.get_param(dev, &get_param);
+   ret = panfrost_kmod_ioctl(dev, DRM_IOCTL_PANFROST_GET_PARAM, &get_param);
    if (ret) {
       assert(!required);
       return default_value;
    }
 
    return get_param.value;
-}
-
-int
-panfrost_kmod_submit(struct pan_kmod_dev *pan_kdev,
-                     struct drm_panfrost_submit *submit)
-{
-   struct panfrost_kmod_dev *panfrost_dev =
-      container_of(pan_kdev, struct panfrost_kmod_dev, base);
-
-   return panfrost_dev->ops.submit_job(pan_kdev, submit);
 }
 
 static struct pan_kmod_bo *
@@ -133,9 +142,8 @@ panfrost_kmod_bo_import_handle(struct pan_kmod_dev *dev, uint32_t handle,
    }
 
    struct drm_panfrost_get_bo_offset get_bo_offset = {.handle = handle, 0};
-   int ret =
-      pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_GET_BO_OFFSET,
-                     &get_bo_offset);
+   int ret = panfrost_kmod_ioctl(dev, DRM_IOCTL_PANFROST_GET_BO_OFFSET,
+                                 &get_bo_offset);
    if (ret) {
       mesa_loge("DRM_IOCTL_PANFROST_GET_BO_OFFSET failed (err=%d)", errno);
       goto err_free_bo;
@@ -337,20 +345,6 @@ panfrost_dev_query_props(struct pan_kmod_dev *dev)
    props->supports_madvise = true;
 }
 
-static int
-panfrost_kmod_get_param(const struct pan_kmod_dev *dev,
-                        struct drm_panfrost_get_param *get_param)
-{
-   return pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_GET_PARAM, get_param);
-}
-
-static int
-panfrost_kmod_submit_job(const struct pan_kmod_dev *dev,
-                         struct drm_panfrost_submit *submit_info)
-{
-   return pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_SUBMIT, submit_info);
-}
-
 static struct pan_kmod_dev *
 panfrost_kmod_dev_create(int fd, uint32_t flags,
                          const struct pan_kmod_allocator *allocator)
@@ -374,8 +368,7 @@ panfrost_kmod_dev_create(int fd, uint32_t flags,
    }
 
    panfrost_dev->ops = (struct panfrost_kmod_ops){
-      .get_param = panfrost_kmod_get_param,
-      .submit_job = panfrost_kmod_submit_job,
+      .ioctl = panfrost_kmod_native_ioctl,
       .bo_import = panfrost_kmod_bo_import_handle,
       .prime_fd_to_handle = panfrost_kmod_prime_fd_to_handle,
    };
@@ -451,7 +444,7 @@ panfrost_kmod_bo_alloc(struct pan_kmod_dev *dev,
       .flags = to_panfrost_bo_flags(dev, flags),
    };
 
-   int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_CREATE_BO, &req);
+   int ret = panfrost_kmod_ioctl(dev, DRM_IOCTL_PANFROST_CREATE_BO, &req);
    if (ret) {
       mesa_loge("DRM_IOCTL_PANFROST_CREATE_BO failed (err=%d)", errno);
       goto err_free_bo;
@@ -536,8 +529,8 @@ panfrost_kmod_bo_get_mmap_offset(struct pan_kmod_bo *bo)
 {
    PAN_TRACE_FUNC(PAN_TRACE_LIB_KMOD);
    struct drm_panfrost_mmap_bo mmap_bo = {.handle = bo->handle};
-   int ret = pan_kmod_ioctl(bo->dev->fd, DRM_IOCTL_PANFROST_MMAP_BO,
-                            &mmap_bo);
+   int ret = panfrost_kmod_ioctl(bo->dev, DRM_IOCTL_PANFROST_MMAP_BO,
+                                 &mmap_bo);
    if (ret) {
       fprintf(stderr, "DRM_IOCTL_PANFROST_MMAP_BO failed: %m\n");
       assert(0);
@@ -571,7 +564,7 @@ panfrost_kmod_bo_wait(struct pan_kmod_bo *bo, int64_t timeout_ns,
    /* The ioctl returns >= 0 value when the BO we are waiting for is ready
     * -1 otherwise.
     */
-   if (pan_kmod_ioctl(bo->dev->fd, DRM_IOCTL_PANFROST_WAIT_BO, &req) != -1)
+   if (panfrost_kmod_ioctl(bo->dev, DRM_IOCTL_PANFROST_WAIT_BO, &req) != -1)
       return true;
 
    assert(errno == ETIMEDOUT || errno == EBUSY);
@@ -602,7 +595,7 @@ panfrost_kmod_flush_bo_map_syncs(struct pan_kmod_dev *dev)
       .ops = (uintptr_t)panfrost_ops,
       .op_count = panfrost_count,
    };
-   int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_SYNC_BO, &req);
+   int ret = panfrost_kmod_ioctl(dev, DRM_IOCTL_PANFROST_SYNC_BO, &req);
    if (ret)
       mesa_loge("DRM_IOCTL_PANFROST_BO_SYNC failed (err=%d)", errno);
 
@@ -619,7 +612,7 @@ panfrost_kmod_bo_make_evictable(struct pan_kmod_bo *bo)
       .madv = PANFROST_MADV_DONTNEED,
    };
 
-   pan_kmod_ioctl(bo->dev->fd, DRM_IOCTL_PANFROST_MADVISE, &req);
+   panfrost_kmod_ioctl(bo->dev, DRM_IOCTL_PANFROST_MADVISE, &req);
 }
 
 static bool
@@ -630,7 +623,7 @@ panfrost_kmod_bo_make_unevictable(struct pan_kmod_bo *bo)
       .madv = PANFROST_MADV_WILLNEED,
    };
 
-   if (pan_kmod_ioctl(bo->dev->fd, DRM_IOCTL_PANFROST_MADVISE, &req) == 0 &&
+   if (panfrost_kmod_ioctl(bo->dev, DRM_IOCTL_PANFROST_MADVISE, &req) == 0 &&
        req.retained == 0)
       return false;
 
@@ -781,9 +774,8 @@ panfrost_kmod_bo_label(struct pan_kmod_dev *dev, struct pan_kmod_bo *bo, const c
       .label = (uint64_t)(uintptr_t)label,
    };
 
-   int ret =
-      pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_SET_LABEL_BO,
-                     &set_label);
+   int ret = panfrost_kmod_ioctl(dev, DRM_IOCTL_PANFROST_SET_LABEL_BO,
+                                 &set_label);
    if (ret)
       mesa_loge("DRM_IOCTL_PANFROST_SET_LABEL_BO failed (err=%d)", errno);
 }
@@ -871,7 +863,7 @@ panfrost_kmod_perf_sample_locked(struct panfrost_kmod_perf_session *session)
       .buf_ptr = (uint64_t)(uintptr_t)hw_sample,
    };
 
-   int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANFROST_PERFCNT_DUMP, &req);
+   int ret = panfrost_kmod_ioctl(dev, DRM_IOCTL_PANFROST_PERFCNT_DUMP, &req);
    if (ret)
       return ret;
 
@@ -1039,8 +1031,8 @@ panfrost_kmod_perf_enable(struct pan_kmod_perf_session *session,
    };
    int ret;
 
-   ret =
-      pan_kmod_ioctl(session->dev->fd, DRM_IOCTL_PANFROST_PERFCNT_ENABLE, &req);
+   ret = panfrost_kmod_ioctl(session->dev, DRM_IOCTL_PANFROST_PERFCNT_ENABLE,
+                             &req);
    if (ret) {
       mesa_loge("DRM_IOCTL_PANFROST_PERFCNT_ENABLE failed (err=%d)", errno);
       if (errno == ENOSYS)
@@ -1084,8 +1076,8 @@ panfrost_kmod_perf_disable(struct pan_kmod_perf_session *session)
    struct itimerspec ts = {0};
 
    timerfd_settime(panfrost_session->timerfd, 0, &ts, NULL);
-   return pan_kmod_ioctl(session->dev->fd, DRM_IOCTL_PANFROST_PERFCNT_ENABLE,
-                         &req);
+   return panfrost_kmod_ioctl(session->dev, DRM_IOCTL_PANFROST_PERFCNT_ENABLE,
+                             &req);
 }
 
 static void
@@ -1401,6 +1393,22 @@ panfrost_vdrm_query_timestamp(const struct pan_kmod_dev *dev)
    return rsp->value;
 }
 
+static int
+panfrost_vdrm_ioctl(const struct panfrost_kmod_dev *dev,
+                    unsigned long cmd, void *args)
+{
+    switch (cmd) {
+    case DRM_IOCTL_PANFROST_SUBMIT:
+       return panfrost_vdrm_submit_job(&dev->base, args);
+    case DRM_IOCTL_PANFROST_GET_PARAM:
+       return panfrost_vdrm_get_param(&dev->base, args);
+    default:
+       mesa_loge("%lX ioctl not valid/supported\n", cmd);
+       return -1;
+    }
+    return 0;
+}
+
 static inline int
 vdrm_kmod_dev_init(int fd, uint32_t flags,
                    struct panfrost_vdrm_device *pan_vdrm_dev,
@@ -1422,8 +1430,7 @@ vdrm_kmod_dev_init(int fd, uint32_t flags,
    }
 
    pan_vdrm_dev->panfrost_dev.ops = (struct panfrost_kmod_ops) {
-      .get_param = panfrost_vdrm_get_param,
-      .submit_job = panfrost_vdrm_submit_job,
+      .ioctl = panfrost_vdrm_ioctl,
       .bo_import = panfrost_vdrm_bo_import,
       .prime_fd_to_handle = panfrost_vdrm_prime_fd_to_handle
    };
