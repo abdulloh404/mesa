@@ -2172,8 +2172,10 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
       }
    }
 
-   if (image->vk.create_flags & VK_IMAGE_CREATE_2_MUTABLE_FORMAT_BIT_KHR) {
-      if (!fmt_list || fmt_list->viewFormatCount == 0) {
+   if ((image->vk.create_flags & VK_IMAGE_CREATE_2_MUTABLE_FORMAT_BIT_KHR) ||
+       (image->vk.create_flags & VK_IMAGE_CREATE_2_ALIAS_BIT_KHR)) {
+      if (!fmt_list || fmt_list->viewFormatCount == 0 ||
+          (image->vk.create_flags & VK_IMAGE_CREATE_2_ALIAS_BIT_KHR)) {
          /* Without a format list provided, we must assume all compatible
           * formats. Instead of adding them all with
           * vk_image_create_get_format_list(), mark our list as incomplete.
