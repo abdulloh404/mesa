@@ -261,7 +261,7 @@ struct vtn_ssa_value {
     */
    struct vtn_ssa_value *transposed;
 
-   const struct glsl_type *type;
+   struct vtn_type *type;
 };
 
 enum vtn_base_type {
@@ -283,6 +283,7 @@ enum vtn_base_type {
    vtn_base_type_tensor_layout,
    vtn_base_type_tensor_view,
    vtn_base_type_buffer,
+   vtn_base_type_long_vector,
 };
 
 struct vtn_type {
@@ -293,9 +294,11 @@ struct vtn_type {
    /* The SPIR-V id of the given type. */
    uint32_t id;
 
-   /* Specifies the length of complex types.
-    *
-    * For Workgroup pointers, this is the size of the referenced type.
+   /* Number of top-level elements represented by this type.  This is the
+    * component count for scalar, vector, pointer, and buffer address
+    * representations; the column count for matrices; and the member count for
+    * aggregates and function types.  Runtime arrays and types with no elements
+    * use zero.
     */
    unsigned length;
 
@@ -719,6 +722,9 @@ struct vtn_builder {
 
    struct hash_table *strings;
 
+   /* Array-backed constant values materialized in the current SPIR-V block. */
+   struct hash_table *long_vector_constant_cache;
+
    /* Current function parameter index */
    unsigned func_param_idx;
 
@@ -747,7 +753,7 @@ vtn_pointer_from_ssa(struct vtn_builder *b, nir_def *ssa,
 
 struct vtn_ssa_value *
 vtn_const_ssa_value(struct vtn_builder *b, nir_constant *constant,
-                    const struct glsl_type *type);
+                    const struct vtn_type *type);
 
 static inline struct vtn_value *
 vtn_untyped_value(struct vtn_builder *b, uint32_t value_id)
@@ -827,7 +833,7 @@ vtn_value_to_pointer(struct vtn_builder *b, struct vtn_value *value)
    if (value->is_null_constant) {
       vtn_assert(glsl_type_is_vector_or_scalar(value->type->type));
       nir_def *const_ssa =
-         vtn_const_ssa_value(b, value->constant, value->type->type)->def;
+         vtn_const_ssa_value(b, value->constant, value->type)->def;
       return vtn_pointer_from_ssa(b, const_ssa, value->type);
    }
    vtn_assert(value->value_type == vtn_value_type_pointer);
@@ -902,6 +908,7 @@ vtn_block(struct vtn_builder *b, uint32_t value_id)
 }
 
 struct vtn_ssa_value *vtn_ssa_value(struct vtn_builder *b, uint32_t value_id);
+void vtn_reset_long_vector_constant_cache(struct vtn_builder *b);
 struct vtn_value *vtn_push_ssa_value(struct vtn_builder *b, uint32_t value_id,
                                      struct vtn_ssa_value *ssa);
 
@@ -929,9 +936,107 @@ void
 vtn_copy_value(struct vtn_builder *b, uint32_t src_value_id,
                uint32_t dst_value_id);
 
+struct vtn_type *vtn_type_from_glsl(struct vtn_builder *b,
+                                    const struct glsl_type *type);
+
+static inline unsigned
+vtn_type_num_elements(const struct vtn_type *type)
+{
+   return type->length;
+}
+
+static inline unsigned
+vtn_type_get_matrix_columns(const struct vtn_type *type)
+{
+   assert(type->base_type == vtn_base_type_matrix);
+   return vtn_type_num_elements(type);
+}
+
+static inline unsigned
+vtn_type_get_matrix_rows(const struct vtn_type *type)
+{
+   assert(type->base_type == vtn_base_type_matrix);
+   return vtn_type_num_elements(type->array_element);
+}
+
 struct vtn_ssa_value *vtn_create_ssa_value(struct vtn_builder *b,
-                                           const struct glsl_type *type);
+                                           const struct vtn_type *type);
 void vtn_set_ssa_value_var(struct vtn_builder *b, struct vtn_ssa_value *ssa, nir_variable *var);
+
+struct vtn_handler_ctx {
+   struct vtn_value *dest_val;
+   const struct vtn_type *dest_type;
+   struct vtn_ssa_value *dest;
+
+   unsigned num_srcs;
+   struct vtn_ssa_value *srcs[4];
+
+   bool mediump_16bit;
+
+   /* Long vector. */
+   struct {
+      unsigned length;
+      struct vtn_ssa_value *dest;
+      struct vtn_ssa_value *srcs[4];
+      nir_loop *loop;
+      nir_variable *idx_var;
+      nir_def *idx;
+   } lv;
+};
+
+void vtn_handler_prepare(struct vtn_builder *b,
+                         struct vtn_handler_ctx *h,
+                         uint32_t result_type_id,
+                         uint32_t result_id,
+                         const uint32_t *src_ids,
+                         unsigned num_srcs);
+void vtn_handler_prepare_type(struct vtn_builder *b,
+                              struct vtn_handler_ctx *h,
+                              const struct vtn_type *dest_type,
+                              struct vtn_ssa_value *const *srcs,
+                              unsigned num_srcs);
+void vtn_handler_start(struct vtn_builder *b,
+                       struct vtn_handler_ctx *h);
+struct vtn_ssa_value *vtn_handler_finish_value(struct vtn_builder *b,
+                                               struct vtn_handler_ctx *h);
+
+struct vtn_reduction_ctx {
+   unsigned num_srcs;
+   struct vtn_ssa_value *inputs[4];
+   struct vtn_ssa_value *srcs[4];
+
+   bool mediump_16bit;
+   bool first_consumed;
+   unsigned length;
+   nir_loop *loop;
+   nir_variable *idx_var;
+   nir_variable *acc_var;
+   nir_def *idx;
+};
+
+void vtn_reduction_prepare(struct vtn_builder *b,
+                           struct vtn_reduction_ctx *r,
+                           struct vtn_ssa_value *const *srcs,
+                           unsigned num_srcs);
+void vtn_reduction_load_first(struct vtn_builder *b,
+                              struct vtn_reduction_ctx *r);
+void vtn_reduction_start(struct vtn_builder *b,
+                         struct vtn_reduction_ctx *r,
+                         const struct glsl_type *acc_type,
+                         nir_def *initial,
+                         const char *acc_name);
+nir_def *vtn_reduction_accumulator(struct vtn_builder *b,
+                                   struct vtn_reduction_ctx *r);
+void vtn_reduction_update(struct vtn_builder *b,
+                          struct vtn_reduction_ctx *r,
+                          nir_def *value);
+nir_def *vtn_reduction_finish(struct vtn_builder *b,
+                              struct vtn_reduction_ctx *r);
+struct vtn_ssa_value *
+vtn_reduction_result(struct vtn_builder *b,
+                     struct vtn_reduction_ctx *r,
+                     const struct vtn_type *type,
+                     nir_def *def);
 
 struct vtn_ssa_value *vtn_ssa_transpose(struct vtn_builder *b,
                                         struct vtn_ssa_value *src);
@@ -953,7 +1058,8 @@ vtn_get_call_payload_for_location(struct vtn_builder *b, uint32_t location_id);
 
 struct vtn_ssa_value *
 vtn_local_load(struct vtn_builder *b, nir_deref_instr *src,
-               enum gl_access_qualifier access);
+               enum gl_access_qualifier access,
+               const struct vtn_type *value_type);
 
 void vtn_local_store(struct vtn_builder *b, struct vtn_ssa_value *src,
                      nir_deref_instr *dest,
@@ -1002,8 +1108,23 @@ nir_op vtn_nir_alu_op_for_spirv_opcode(struct vtn_builder *b,
 void vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
                     const uint32_t *w, unsigned count);
 
+void vtn_handle_alu_vote(struct vtn_builder *b, SpvOp opcode,
+                         const uint32_t *w, unsigned count);
+
+void vtn_handle_derivative(struct vtn_builder *b, SpvOp opcode,
+                           const uint32_t *w, unsigned count);
+
+void vtn_handle_conversion(struct vtn_builder *b, SpvOp opcode,
+                           const uint32_t *w, unsigned count);
+
+void vtn_handle_alu_multi_result(struct vtn_builder *b, SpvOp opcode,
+                                 const uint32_t *w, unsigned count);
+
 void vtn_handle_integer_dot(struct vtn_builder *b, SpvOp opcode,
                             const uint32_t *w, unsigned count);
+
+void vtn_handle_float_dot(struct vtn_builder *b, SpvOp opcode,
+                          const uint32_t *w, unsigned count);
 
 void vtn_handle_bitcast(struct vtn_builder *b, const uint32_t *w,
                         unsigned count);

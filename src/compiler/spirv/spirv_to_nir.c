@@ -132,6 +132,7 @@ static const struct spirv_capabilities implemented_capabilities = {
    .Kernel = true,
    .Linkage = true,
    .LiteralSampler = true,
+   .LongVectorEXT = true,
    .Matrix = true,
    .MeshShadingEXT = true,
    .MeshShadingNV = true,
@@ -460,6 +461,7 @@ vtn_base_type_to_string(enum vtn_base_type t)
    CASE(tensor_layout);
    CASE(tensor_view);
    CASE(buffer);
+   CASE(long_vector);
    }
 #undef CASE
    UNREACHABLE("unknown base type");
@@ -491,31 +493,163 @@ void _vtn_fail_value_not_pointer(struct vtn_builder *b,
             val->is_null_constant ? "null constant" : "not null constant");
 }
 
-static struct vtn_ssa_value *
-vtn_undef_ssa_value(struct vtn_builder *b, const struct glsl_type *type)
+static struct vtn_type **
+vtn_type_get_members(const struct vtn_type *type)
 {
-   struct vtn_ssa_value *val = vtn_zalloc(b, struct vtn_ssa_value);
-   val->type = glsl_get_bare_type(type);
+   switch (type->base_type) {
+   case vtn_base_type_struct:
+      return type->members;
+   case vtn_base_type_tensor_layout:
+      return type->tensor_layout_members;
+   case vtn_base_type_tensor_view:
+      return type->tensor_view_members;
+   default:
+      UNREACHABLE("Not a struct-backed VTN type");
+   }
+}
 
-   if (glsl_type_is_cmat(type)) {
-      nir_deref_instr *mat = vtn_create_cmat_temporary(b, type, "cmat_undef");
+static struct vtn_type *
+vtn_get_bare_type(struct vtn_builder *b, const struct vtn_type *type)
+{
+   vtn_assert(type->type != NULL);
+
+   struct vtn_type *ssa_type = vtn_zalloc(b, struct vtn_type);
+   *ssa_type = *type;
+   ssa_type->type = glsl_get_bare_type(type->type);
+
+   switch (type->base_type) {
+   case vtn_base_type_vector:
+   case vtn_base_type_matrix:
+   case vtn_base_type_array:
+      if (type->array_element)
+         ssa_type->array_element = vtn_get_bare_type(b, type->array_element);
+      break;
+
+   case vtn_base_type_struct:
+   case vtn_base_type_tensor_layout:
+   case vtn_base_type_tensor_view: {
+      struct vtn_type **members = vtn_alloc_array(b, struct vtn_type *, type->length);
+      for (unsigned i = 0; i < type->length; i++)
+         members[i] = vtn_get_bare_type(b, vtn_type_get_members(type)[i]);
+
+      switch (type->base_type) {
+      case vtn_base_type_struct:
+         ssa_type->members = members;
+         break;
+      case vtn_base_type_tensor_layout:
+         ssa_type->tensor_layout_members = members;
+         break;
+      case vtn_base_type_tensor_view:
+         ssa_type->tensor_view_members = members;
+         break;
+      default:
+         UNREACHABLE("Not a struct-backed VTN type");
+      }
+      break;
+   }
+
+   case vtn_base_type_cooperative_matrix:
+      ssa_type->component_type = vtn_get_bare_type(b, type->component_type);
+      break;
+
+   default:
+      break;
+   }
+
+   return ssa_type;
+}
+
+static struct vtn_ssa_value *
+vtn_create_ssa_value_bare(struct vtn_builder *b, struct vtn_type *type);
+
+static struct vtn_ssa_value *
+vtn_undef_ssa_value_bare(struct vtn_builder *b, struct vtn_type *type)
+{
+   if (type->base_type == vtn_base_type_long_vector) {
+      struct vtn_ssa_value *val = vtn_create_ssa_value_bare(b, type);
+      for (unsigned i = 0; i < type->length; i++) {
+         struct vtn_ssa_value *elem = vtn_undef_ssa_value_bare(b, type->array_element);
+         nir_store_array_var(&b->nb, val->var, nir_imm_int(&b->nb, i), elem->def, 1);
+      }
+      return val;
+   }
+
+   struct vtn_ssa_value *val = vtn_zalloc(b, struct vtn_ssa_value);
+   val->type = type;
+
+   const struct glsl_type *glsl_type = val->type->type;
+   if (glsl_type_is_cmat(glsl_type)) {
+      nir_deref_instr *mat = vtn_create_cmat_temporary(b, glsl_type, "cmat_undef");
       vtn_set_ssa_value_var(b, val, mat->var);
-   } else if (glsl_type_is_vector_or_scalar(type)) {
-      unsigned num_components = glsl_get_vector_elements(val->type);
-      unsigned bit_size = glsl_get_bit_size(val->type);
+   } else if (glsl_type_is_vector_or_scalar(glsl_type)) {
+      unsigned num_components = glsl_get_vector_elements(glsl_type);
+      unsigned bit_size = glsl_get_bit_size(glsl_type);
       val->def = nir_undef(&b->nb, num_components, bit_size);
    } else {
-      unsigned elems = glsl_get_length(val->type);
+      unsigned elems = glsl_get_length(glsl_type);
       val->elems = vtn_alloc_array(b, struct vtn_ssa_value *, elems);
-      if (glsl_type_is_array_or_matrix(type)) {
-         const struct glsl_type *elem_type = glsl_get_array_element(type);
+      if (glsl_type_is_array_or_matrix(glsl_type)) {
          for (unsigned i = 0; i < elems; i++)
-            val->elems[i] = vtn_undef_ssa_value(b, elem_type);
+            val->elems[i] = vtn_undef_ssa_value_bare(b, type->array_element);
       } else {
-         vtn_assert(glsl_type_is_struct_or_ifc(type));
+         vtn_assert(glsl_type_is_struct_or_ifc(glsl_type));
+         for (unsigned i = 0; i < elems; i++)
+            val->elems[i] = vtn_undef_ssa_value_bare(b, vtn_type_get_members(type)[i]);
+      }
+   }
+
+   return val;
+}
+
+static struct vtn_ssa_value *
+vtn_undef_ssa_value(struct vtn_builder *b, const struct vtn_type *type)
+{
+   return vtn_undef_ssa_value_bare(b, vtn_get_bare_type(b, type));
+}
+
+static struct vtn_ssa_value *
+vtn_const_ssa_value_bare(struct vtn_builder *b, nir_constant *constant,
+                         struct vtn_type *type)
+{
+   if (type->base_type == vtn_base_type_long_vector) {
+      struct vtn_ssa_value *val = vtn_create_ssa_value_bare(b, type);
+      for (unsigned i = 0; i < type->length; i++) {
+         struct vtn_ssa_value *elem =
+            vtn_const_ssa_value_bare(b, constant->elements[i], type->array_element);
+         nir_store_array_var(&b->nb, val->var, nir_imm_int(&b->nb, i), elem->def, 1);
+      }
+      return val;
+   }
+
+   struct vtn_ssa_value *val = vtn_zalloc(b, struct vtn_ssa_value);
+   val->type = type;
+
+   const struct glsl_type *glsl_type = val->type->type;
+   if (glsl_type_is_cmat(glsl_type)) {
+      const struct glsl_type *element_type = glsl_get_cmat_element(glsl_type);
+
+      nir_deref_instr *mat = vtn_create_cmat_temporary(b, glsl_type, "cmat_constant");
+      nir_cmat_construct(&b->nb, &mat->def,
+                         nir_build_imm(&b->nb, 1, glsl_get_bit_size(element_type),
+                                       constant->values));
+      vtn_set_ssa_value_var(b, val, mat->var);
+   } else if (glsl_type_is_vector_or_scalar(glsl_type)) {
+      val->def = nir_build_imm(&b->nb, glsl_get_vector_elements(glsl_type),
+                               glsl_get_bit_size(glsl_type),
+                               constant->values);
+   } else {
+      unsigned elems = glsl_get_length(glsl_type);
+      val->elems = vtn_alloc_array(b, struct vtn_ssa_value *, elems);
+      if (glsl_type_is_array_or_matrix(glsl_type)) {
          for (unsigned i = 0; i < elems; i++) {
-            const struct glsl_type *elem_type = glsl_get_struct_field(type, i);
-            val->elems[i] = vtn_undef_ssa_value(b, elem_type);
+            val->elems[i] = vtn_const_ssa_value_bare(b, constant->elements[i],
+                                                     type->array_element);
+         }
+      } else {
+         vtn_assert(glsl_type_is_struct_or_ifc(glsl_type));
+         for (unsigned i = 0; i < elems; i++) {
+            val->elems[i] = vtn_const_ssa_value_bare(b, constant->elements[i],
+                                                     vtn_type_get_members(type)[i]);
          }
       }
    }
@@ -523,45 +657,38 @@ vtn_undef_ssa_value(struct vtn_builder *b, const struct glsl_type *type)
    return val;
 }
 
-struct vtn_ssa_value *
-vtn_const_ssa_value(struct vtn_builder *b, nir_constant *constant,
-                    const struct glsl_type *type)
+static bool
+vtn_type_contains_array_backed_long_vector(const struct vtn_type *type)
 {
-   struct vtn_ssa_value *val = vtn_zalloc(b, struct vtn_ssa_value);
-   val->type = glsl_get_bare_type(type);
+   if (type->base_type == vtn_base_type_long_vector)
+      return true;
 
-   if (glsl_type_is_cmat(type)) {
-      const struct glsl_type *element_type = glsl_get_cmat_element(type);
+   if (type->base_type == vtn_base_type_array ||
+       type->base_type == vtn_base_type_matrix)
+      return vtn_type_contains_array_backed_long_vector(type->array_element);
 
-      nir_deref_instr *mat = vtn_create_cmat_temporary(b, type, "cmat_constant");
-      nir_cmat_construct(&b->nb, &mat->def,
-                         nir_build_imm(&b->nb, 1, glsl_get_bit_size(element_type),
-                                       constant->values));
-      vtn_set_ssa_value_var(b, val, mat->var);
-   } else if (glsl_type_is_vector_or_scalar(type)) {
-      val->def = nir_build_imm(&b->nb, glsl_get_vector_elements(val->type),
-                               glsl_get_bit_size(val->type),
-                               constant->values);
-   } else {
-      unsigned elems = glsl_get_length(val->type);
-      val->elems = vtn_alloc_array(b, struct vtn_ssa_value *, elems);
-      if (glsl_type_is_array_or_matrix(type)) {
-         const struct glsl_type *elem_type = glsl_get_array_element(type);
-         for (unsigned i = 0; i < elems; i++) {
-            val->elems[i] = vtn_const_ssa_value(b, constant->elements[i],
-                                                elem_type);
-         }
-      } else {
-         vtn_assert(glsl_type_is_struct_or_ifc(type));
-         for (unsigned i = 0; i < elems; i++) {
-            const struct glsl_type *elem_type = glsl_get_struct_field(type, i);
-            val->elems[i] = vtn_const_ssa_value(b, constant->elements[i],
-                                                elem_type);
-         }
+   if (type->base_type == vtn_base_type_struct) {
+      for (unsigned i = 0; i < type->length; i++) {
+         if (vtn_type_contains_array_backed_long_vector(type->members[i]))
+            return true;
       }
    }
 
-   return val;
+   return false;
+}
+
+void
+vtn_reset_long_vector_constant_cache(struct vtn_builder *b)
+{
+   if (b->long_vector_constant_cache)
+      _mesa_hash_table_clear(b->long_vector_constant_cache, NULL);
+}
+
+struct vtn_ssa_value *
+vtn_const_ssa_value(struct vtn_builder *b, nir_constant *constant,
+                    const struct vtn_type *type)
+{
+   return vtn_const_ssa_value_bare(b, constant, vtn_get_bare_type(b, type));
 }
 
 struct vtn_ssa_value *
@@ -570,10 +697,26 @@ vtn_ssa_value(struct vtn_builder *b, uint32_t value_id)
    struct vtn_value *val = vtn_untyped_value(b, value_id);
    switch (val->value_type) {
    case vtn_value_type_undef:
-      return vtn_undef_ssa_value(b, val->type->type);
+      return vtn_undef_ssa_value(b, val->type);
 
-   case vtn_value_type_constant:
-      return vtn_const_ssa_value(b, val->constant, val->type->type);
+   case vtn_value_type_constant: {
+      if (vtn_type_contains_array_backed_long_vector(val->type)) {
+         if (!b->long_vector_constant_cache)
+            b->long_vector_constant_cache = _mesa_pointer_hash_table_create(b);
+
+         struct hash_entry *entry =
+            _mesa_hash_table_search(b->long_vector_constant_cache, val);
+         if (entry)
+            return entry->data;
+
+         struct vtn_ssa_value *ssa =
+            vtn_const_ssa_value(b, val->constant, val->type);
+         _mesa_hash_table_insert(b->long_vector_constant_cache, val, ssa);
+         return ssa;
+      }
+
+      return vtn_const_ssa_value(b, val->constant, val->type);
+   }
 
    case vtn_value_type_ssa:
       return val->ssa;
@@ -581,7 +724,7 @@ vtn_ssa_value(struct vtn_builder *b, uint32_t value_id)
    case vtn_value_type_pointer:
       vtn_assert(val->pointer->type && val->pointer->type->type);
       struct vtn_ssa_value *ssa =
-         vtn_create_ssa_value(b, val->pointer->type->type);
+         vtn_create_ssa_value(b, val->pointer->type);
       ssa->def = vtn_pointer_to_ssa(b, val->pointer);
       return ssa;
 
@@ -597,7 +740,7 @@ vtn_push_ssa_value(struct vtn_builder *b, uint32_t value_id,
    struct vtn_type *type = vtn_get_value_type(b, value_id);
 
    /* See vtn_create_ssa_value */
-   vtn_fail_if(ssa->type != glsl_get_bare_type(type->type),
+   vtn_fail_if(ssa->type->type != glsl_get_bare_type(type->type),
                "Type mismatch for SPIR-V value %%%u", value_id);
 
    struct vtn_value *val;
@@ -617,7 +760,7 @@ nir_def *
 vtn_get_nir_ssa(struct vtn_builder *b, uint32_t value_id)
 {
    struct vtn_ssa_value *ssa = vtn_ssa_value(b, value_id);
-   vtn_fail_if(!glsl_type_is_vector_or_scalar(ssa->type),
+   vtn_fail_if(!glsl_type_is_vector_or_scalar(ssa->type->type),
                "Expected a vector or scalar type");
    return ssa->def;
 }
@@ -632,7 +775,7 @@ vtn_push_nir_ssa(struct vtn_builder *b, uint32_t value_id, nir_def *def)
    vtn_fail_if(def->num_components != glsl_get_vector_elements(type->type) ||
                def->bit_size != glsl_get_bit_size(type->type),
                "Mismatch between NIR and SPIR-V type.");
-   struct vtn_ssa_value *ssa = vtn_create_ssa_value(b, type->type);
+   struct vtn_ssa_value *ssa = vtn_create_ssa_value(b, type);
    ssa->def = def;
    return vtn_push_ssa_value(b, value_id, ssa);
 }
@@ -653,9 +796,39 @@ vtn_get_deref_for_ssa_value(struct vtn_builder *b, struct vtn_ssa_value *ssa)
 struct vtn_value *
 vtn_push_var_ssa(struct vtn_builder *b, uint32_t value_id, nir_variable *var)
 {
-   struct vtn_ssa_value *ssa = vtn_create_ssa_value(b, var->type);
+   struct vtn_ssa_value *ssa = vtn_zalloc(b, struct vtn_ssa_value);
+   ssa->type = vtn_get_bare_type(
+      b, vtn_get_value_type(b, value_id));
    vtn_set_ssa_value_var(b, ssa, var);
    return vtn_push_ssa_value(b, value_id, ssa);
+}
+
+static nir_def *
+vtn_ssa_value_to_nir_vector(struct vtn_builder *b,
+                            struct vtn_ssa_value *value,
+                            unsigned num_components)
+{
+   assert(num_components <= NIR_MAX_VEC_COMPONENTS);
+
+   if (value->type->base_type == vtn_base_type_long_vector) {
+      nir_scalar comps[NIR_MAX_VEC_COMPONENTS];
+      unsigned i = 0;
+      unsigned bit_size =
+         glsl_get_bit_size(glsl_get_scalar_type(value->type->type));
+
+      for (; i < MIN2(value->type->length, num_components); i++)
+         comps[i] = nir_get_scalar(nir_load_array_var_imm(&b->nb, value->var, i), 0);
+
+      nir_scalar undef = nir_get_scalar(nir_undef(&b->nb, 1, bit_size), 0);
+      for (; i < num_components; i++)
+         comps[i] = undef;
+
+      return nir_vec_scalars(&b->nb, comps, num_components);
+   }
+
+   vtn_fail_if(!glsl_type_is_vector_or_scalar(value->type->type),
+               "Expected a vector or scalar type");
+   return nir_resize_vector(&b->nb, value->def, num_components);
 }
 
 static enum gl_access_qualifier
@@ -860,21 +1033,34 @@ vtn_handle_debug_printf(struct vtn_builder *b, SpvOp ext_opcode,
       for (uint32_t i = 0; i < argc; i++) {
          struct vtn_ssa_value *arg = vtn_ssa_value(b, w[6 + i]);
 
-         if (arg->def->bit_size == 1)
-            fields[i].type = glsl_bool_type();
-         else
-            fields[i].type = glsl_intN_t_type(arg->def->bit_size);
-         if (arg->def->num_components > 1)
-            fields[i].type = glsl_vector_type(fields[i].type->base_type, arg->def->num_components);
+         unsigned bit_size, num_components;
+         if (arg->type->base_type == vtn_base_type_long_vector) {
+            bit_size = glsl_get_bit_size(glsl_get_scalar_type(arg->type->type));
+            num_components = arg->type->length;
+            const struct glsl_type *elem_type =
+               bit_size == 1 ? glsl_bool_type() : glsl_intN_t_type(bit_size);
+            fields[i].type = glsl_array_type(elem_type, num_components, 0);
+         } else {
+            bit_size = arg->def->bit_size;
+            num_components = arg->def->num_components;
+            if (bit_size == 1)
+               fields[i].type = glsl_bool_type();
+            else
+               fields[i].type = glsl_intN_t_type(bit_size);
+            if (num_components > 1)
+               fields[i].type = glsl_vector_type(fields[i].type->base_type, num_components);
+         }
 
          fields[i].name = "";
          fields[i].offset = next_offset;
 
-         unsigned num_components =
-            arg->def->num_components == 3 ? 4 : arg->def->num_components;
+         unsigned size_components = num_components;
+         if (arg->type->base_type != vtn_base_type_long_vector &&
+             size_components == 3)
+            size_components = 4;
 
-         unsigned bit_size = arg->def->bit_size == 1 ? 32 : arg->def->bit_size;
-         int size = (int) bit_size * num_components / 8;
+         unsigned store_bit_size = bit_size == 1 ? 32 : bit_size;
+         int size = (int) store_bit_size * size_components / 8;
          info->arg_sizes[i] = size;
 
          /* Match u_printf_impl, which 4-aligns each argument as it reads. */
@@ -888,7 +1074,17 @@ vtn_handle_debug_printf(struct vtn_builder *b, SpvOp ext_opcode,
       for (uint32_t i = 0; i < argc; i++) {
          struct vtn_ssa_value *arg = vtn_ssa_value(b, w[6 + i]);
          nir_deref_instr *arg_deref = nir_build_deref_struct(&b->nb, var_deref, i);
-         nir_store_deref(&b->nb, arg_deref, arg->def, BITFIELD_MASK(NIR_MAX_VEC_COMPONENTS));
+         if (arg->type->base_type == vtn_base_type_long_vector) {
+            for (unsigned c = 0; c < arg->type->length; c++) {
+               nir_deref_instr *elem_deref =
+                  nir_build_deref_array_imm(&b->nb, arg_deref, c);
+               nir_def *elem = nir_load_array_var_imm(&b->nb, arg->var, c);
+               nir_store_deref(&b->nb, elem_deref, elem, 1);
+            }
+         } else {
+            nir_store_deref(&b->nb, arg_deref, arg->def,
+                            BITFIELD_MASK(NIR_MAX_VEC_COMPONENTS));
+         }
       }
 
       nir_printf(&b->nb, &var_deref->def, .fmt_idx = info_index);
@@ -1301,6 +1497,7 @@ vtn_types_compatible(struct vtn_builder *b,
    case vtn_base_type_buffer:
       return t1->storage_class == t2->storage_class;
 
+   case vtn_base_type_long_vector:
    case vtn_base_type_array:
       return t1->length == t2->length &&
              vtn_types_compatible(b, t1->array_element, t2->array_element);
@@ -1391,6 +1588,7 @@ vtn_type_copy(struct vtn_builder *b, struct vtn_type *src)
    case vtn_base_type_ray_query:
    case vtn_base_type_cooperative_matrix:
    case vtn_base_type_buffer:
+   case vtn_base_type_long_vector:
       /* Nothing more to do */
       break;
 
@@ -2114,21 +2312,59 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
       break;
    }
 
-   case SpvOpTypeVector: {
+   case SpvOpTypeVector:
+   case SpvOpTypeVectorIdEXT: {
+      const bool long_vector_enabled =
+         b->enabled_capabilities.LongVectorEXT;
+
       struct vtn_type *base = vtn_get_type(b, w[2]);
-      unsigned elems = w[3];
+      vtn_fail_if(opcode == SpvOpTypeVectorIdEXT &&
+                  !glsl_type_is_integer_32(vtn_get_value_type(b, w[3])->type),
+                  "Component Count for OpTypeVectorIdEXT must be a "
+                  "32-bit integer constant");
+      unsigned elems =
+         opcode == SpvOpTypeVector ? w[3] : vtn_constant_uint(b, w[3]);
+
+      const uint32_t max_components = b->options->max_vector_components;
+      vtn_fail_if(long_vector_enabled && elems > max_components,
+                  "Vector component count %u exceeds the target maximum %u",
+                  elems, max_components);
+
+      const bool legacy_component_count =
+         elems == 2 || elems == 3 || elems == 4 ||
+         (b->options->environment == NIR_SPIRV_OPENCL &&
+          b->enabled_capabilities.Vector16 &&
+          (elems == 8 || elems == 16));
 
       vtn_fail_if(base->base_type != vtn_base_type_scalar,
-                  "Base type for OpTypeVector must be a scalar");
-      vtn_fail_if((elems < 2 || elems > 4) && (elems != 8) && (elems != 16),
-                  "Invalid component count for OpTypeVector");
+                  "Base type for vector type must be a scalar");
+      vtn_fail_if(elems == 0 ||
+                  (opcode == SpvOpTypeVectorIdEXT && !long_vector_enabled) ||
+                  (!long_vector_enabled && !legacy_component_count),
+                  "Invalid component count for vector type");
 
-      val->type->base_type = vtn_base_type_vector;
-      val->type->type = glsl_vector_type(glsl_get_base_type(base->type), elems);
+      const uint32_t mask = b->options->native_vector_sizes_mask |
+                            BITFIELD_BIT(2) |
+                            BITFIELD_BIT(3) |
+                            BITFIELD_BIT(4);
+      const bool is_native = elems == 1 ||
+                             (elems >= 2 && elems <= NIR_MAX_VEC_COMPONENTS &&
+                              mask & BITFIELD_BIT(elems));
+
+      const unsigned stride = glsl_type_is_boolean(base->type)
+            ? 4 : glsl_get_bit_size(base->type) / 8;
+
+      if (long_vector_enabled && !is_native) {
+         val->type->base_type = vtn_base_type_long_vector;
+         val->type->type = glsl_array_type(base->type, elems, stride);
+      } else {
+         val->type->base_type = vtn_base_type_vector;
+         val->type->type = glsl_vector_type(glsl_get_base_type(base->type), elems);
+      }
       val->type->length = elems;
-      val->type->stride = glsl_type_is_boolean(val->type->type)
-         ? 4 : glsl_get_bit_size(base->type) / 8;
+      val->type->stride = stride;
       val->type->array_element = base;
+
       break;
    }
 
@@ -2564,6 +2800,10 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
       vtn_fail_with_opcode("Unhandled opcode", opcode);
    }
 
+   if (val->type->type != NULL &&
+       glsl_type_is_vector_or_scalar(val->type->type))
+      val->type->length = glsl_get_vector_elements(val->type->type);
+
    vtn_foreach_decoration(b, val, type_decoration_cb, NULL);
 
    if (val->type->base_type == vtn_base_type_struct &&
@@ -2863,8 +3103,93 @@ vtn_emit_memory_barrier(struct vtn_builder *b, SpvScope scope,
                        .memory_modes=modes);
 }
 
+struct vtn_type *
+vtn_type_from_glsl(struct vtn_builder *b, const struct glsl_type *type)
+{
+   struct vtn_type *ret = vtn_zalloc(b, struct vtn_type);
+   ret->type = type;
+
+   switch (glsl_get_base_type(type)) {
+   case GLSL_TYPE_COOPERATIVE_MATRIX:
+      ret->base_type = vtn_base_type_cooperative_matrix;
+      ret->length = 1;
+      ret->desc = *glsl_get_cmat_description(type);
+      ret->component_type =
+         vtn_type_from_glsl(b, glsl_get_cmat_element(type));
+      break;
+
+   case GLSL_TYPE_ARRAY:
+      ret->base_type = vtn_base_type_array;
+      ret->length = glsl_get_length(type);
+      ret->array_element =
+         vtn_type_from_glsl(b, glsl_get_array_element(type));
+      break;
+
+   case GLSL_TYPE_STRUCT:
+   case GLSL_TYPE_INTERFACE:
+      ret->base_type = vtn_base_type_struct;
+      ret->length = glsl_get_length(type);
+      ret->members = vtn_alloc_array(b, struct vtn_type *, ret->length);
+      for (unsigned i = 0; i < ret->length; i++)
+         ret->members[i] =
+            vtn_type_from_glsl(b, glsl_get_struct_field(type, i));
+      break;
+
+   default:
+      if (glsl_type_is_scalar(type)) {
+         ret->base_type = vtn_base_type_scalar;
+         ret->length = 1;
+      } else if (glsl_type_is_vector(type)) {
+         ret->base_type = vtn_base_type_vector;
+         ret->length = glsl_get_vector_elements(type);
+      } else if (glsl_type_is_matrix(type)) {
+         ret->base_type = vtn_base_type_matrix;
+         ret->length = glsl_get_matrix_columns(type);
+         ret->array_element =
+            vtn_type_from_glsl(b, glsl_get_column_type(type));
+      } else {
+         vtn_fail("Unsupported GLSL type for internal VTN type");
+      }
+      break;
+   }
+
+   return ret;
+}
+
+static struct vtn_ssa_value *
+vtn_create_ssa_value_bare(struct vtn_builder *b, struct vtn_type *type)
+{
+   struct vtn_ssa_value *val = vtn_zalloc(b, struct vtn_ssa_value);
+   val->type = type;
+
+   if (type->base_type == vtn_base_type_long_vector) {
+      nir_variable *var = nir_local_variable_create(
+         b->nb.impl, val->type->type, "lv");
+      vtn_set_ssa_value_var(b, val, var);
+      return val;
+   }
+
+   const struct glsl_type *glsl_type = val->type->type;
+
+   if (!glsl_type_is_vector_or_scalar(glsl_type) &&
+       !glsl_type_is_cmat(glsl_type)) {
+      unsigned elems = glsl_get_length(glsl_type);
+      val->elems = vtn_alloc_array(b, struct vtn_ssa_value *, elems);
+      if (glsl_type_is_array_or_matrix(glsl_type)) {
+         for (unsigned i = 0; i < elems; i++)
+            val->elems[i] = vtn_create_ssa_value_bare(b, type->array_element);
+      } else {
+         vtn_assert(glsl_type_is_struct_or_ifc(glsl_type));
+         for (unsigned i = 0; i < elems; i++)
+            val->elems[i] = vtn_create_ssa_value_bare(b, vtn_type_get_members(type)[i]);
+      }
+   }
+
+   return val;
+}
+
 struct vtn_ssa_value *
-vtn_create_ssa_value(struct vtn_builder *b, const struct glsl_type *type)
+vtn_create_ssa_value(struct vtn_builder *b, const struct vtn_type *type)
 {
    /* Always use bare types for SSA values for a couple of reasons:
     *
@@ -2876,37 +3201,250 @@ vtn_create_ssa_value(struct vtn_builder *b, const struct glsl_type *type)
     *     to a SPIR-V value has the right type.  Using bare types everywhere
     *     ensures that we can pointer-compare.
     */
-   struct vtn_ssa_value *val = vtn_zalloc(b, struct vtn_ssa_value);
-   val->type = glsl_get_bare_type(type);
-
-
-   if (!glsl_type_is_vector_or_scalar(type) &&
-       !glsl_type_is_cmat(type)) {
-      unsigned elems = glsl_get_length(val->type);
-      val->elems = vtn_alloc_array(b, struct vtn_ssa_value *, elems);
-      if (glsl_type_is_array_or_matrix(type)) {
-         const struct glsl_type *elem_type = glsl_get_array_element(type);
-         for (unsigned i = 0; i < elems; i++)
-            val->elems[i] = vtn_create_ssa_value(b, elem_type);
-      } else {
-         vtn_assert(glsl_type_is_struct_or_ifc(type));
-         for (unsigned i = 0; i < elems; i++) {
-            const struct glsl_type *elem_type = glsl_get_struct_field(type, i);
-            val->elems[i] = vtn_create_ssa_value(b, elem_type);
-         }
-      }
-   }
-
-   return val;
+   return vtn_create_ssa_value_bare(b, vtn_get_bare_type(b, type));
 }
 
 void
 vtn_set_ssa_value_var(struct vtn_builder *b, struct vtn_ssa_value *ssa, nir_variable *var)
 {
-   vtn_assert(glsl_type_is_cmat(var->type));
-   vtn_assert(var->type == ssa->type);
+   vtn_assert(glsl_type_is_cmat(var->type) ||
+              glsl_type_is_array(var->type));
+   vtn_assert(var->type == ssa->type->type);
    ssa->is_variable = true;
    ssa->var = var;
+}
+
+void
+vtn_handler_prepare_type(struct vtn_builder *b,
+                         struct vtn_handler_ctx *h,
+                         const struct vtn_type *dest_type,
+                         struct vtn_ssa_value *const *srcs,
+                         unsigned num_srcs)
+{
+   h->dest_type = dest_type;
+
+   h->lv.length = h->dest_type->base_type == vtn_base_type_long_vector ?
+                  h->dest_type->length : 0;
+   vtn_fail_if(num_srcs > ARRAY_SIZE(h->srcs),
+               "Handler supports at most %zu source operands",
+               ARRAY_SIZE(h->srcs));
+   h->num_srcs = num_srcs;
+
+   for (unsigned i = 0; i < num_srcs; i++) {
+      struct vtn_ssa_value *src = srcs[i];
+      h->srcs[i] = src;
+      if (src->type->base_type == vtn_base_type_long_vector) {
+         vtn_fail_if(h->lv.length && h->lv.length != src->type->length,
+                     "Long-vector operands have mismatched component counts: "
+                     "%u and %u", h->lv.length, src->type->length);
+         h->lv.length = src->type->length;
+      }
+   }
+
+   h->dest = vtn_create_ssa_value(b, h->dest_type);
+}
+
+void
+vtn_handler_prepare(struct vtn_builder *b,
+                    struct vtn_handler_ctx *h,
+                    uint32_t result_type_id,
+                    uint32_t result_id,
+                    const uint32_t *src_ids,
+                    unsigned num_srcs)
+{
+   h->dest_val = vtn_untyped_value(b, result_id);
+
+   struct vtn_ssa_value *srcs[ARRAY_SIZE(h->srcs)];
+   vtn_fail_if(num_srcs > ARRAY_SIZE(srcs),
+               "Handler supports at most %zu source operands",
+               ARRAY_SIZE(srcs));
+   vtn_collect_ssa_sources(b, src_ids, srcs, num_srcs);
+   vtn_handler_prepare_type(b, h, vtn_get_type(b, result_type_id), srcs,
+                            num_srcs);
+}
+
+void
+vtn_handler_start(struct vtn_builder *b,
+                  struct vtn_handler_ctx *h)
+{
+   if (h->lv.length > 0) {
+      h->lv.idx_var = nir_local_variable_create(
+         b->nb.impl, glsl_uint_type(), "long_vector_idx");
+      nir_store_var(&b->nb, h->lv.idx_var, nir_imm_int(&b->nb, 0), 1);
+
+      /* TODO: Emit long-vector loops with gotos for unstructured NIR. */
+      vtn_fail_if(!b->nb.impl->structured,
+                  "Long-vector loops require structured control flow");
+      h->lv.loop = nir_push_loop(&b->nb);
+      h->lv.idx = nir_load_var(&b->nb, h->lv.idx_var);
+      nir_break_if(&b->nb, nir_uge_imm(&b->nb, h->lv.idx, h->lv.length));
+
+      h->lv.dest = h->dest;
+      if (h->dest->type->base_type == vtn_base_type_long_vector) {
+         vtn_assert(h->dest->is_variable);
+         h->dest = vtn_create_ssa_value(b, h->dest->type->array_element);
+      }
+
+      for (unsigned i = 0; i < h->num_srcs; i++) {
+         const struct vtn_ssa_value *lv_src = h->lv.srcs[i] = h->srcs[i];
+         if (lv_src->type->base_type == vtn_base_type_long_vector) {
+            vtn_assert(lv_src->is_variable);
+            h->srcs[i] = vtn_create_ssa_value(b, lv_src->type->array_element);
+            h->srcs[i]->def = nir_load_array_var(&b->nb, lv_src->var, h->lv.idx);
+         }
+      }
+   }
+
+   if (h->mediump_16bit)
+      vtn_downconvert_ssa_sources(b, h->srcs, h->num_srcs);
+}
+
+struct vtn_ssa_value *
+vtn_handler_finish_value(struct vtn_builder *b,
+                         struct vtn_handler_ctx *h)
+{
+   if (h->mediump_16bit)
+      h->dest = vtn_mediump_upconvert_value(b, h->dest);
+
+   if (h->lv.length > 0) {
+      if (h->dest != h->lv.dest) {
+         nir_store_array_var(&b->nb, h->lv.dest->var, h->lv.idx, h->dest->def, 1);
+      }
+
+      nir_store_var(&b->nb, h->lv.idx_var,
+                    nir_iadd_imm(&b->nb, h->lv.idx, 1), 1);
+      nir_pop_loop(&b->nb, h->lv.loop);
+      return h->lv.dest;
+   }
+
+   return h->dest;
+}
+
+void
+vtn_reduction_prepare(struct vtn_builder *b,
+                      struct vtn_reduction_ctx *r,
+                      struct vtn_ssa_value *const *srcs,
+                      unsigned num_srcs)
+{
+   vtn_fail_if(num_srcs > ARRAY_SIZE(r->srcs),
+               "Reduction supports at most %zu source operands",
+               ARRAY_SIZE(r->srcs));
+   r->num_srcs = num_srcs;
+
+   for (unsigned i = 0; i < num_srcs; i++) {
+      r->inputs[i] = r->srcs[i] = srcs[i];
+      if (srcs[i]->type->base_type == vtn_base_type_long_vector) {
+         vtn_fail_if(r->length && r->length != srcs[i]->type->length,
+                     "Long-vector reduction operands have mismatched "
+                     "component counts: %u and %u",
+                     r->length, srcs[i]->type->length);
+         r->length = srcs[i]->type->length;
+      }
+   }
+
+   vtn_assert(r->length > 0);
+}
+
+static void
+vtn_reduction_load_sources(struct vtn_builder *b,
+                           struct vtn_reduction_ctx *r,
+                           nir_def *idx)
+{
+   for (unsigned i = 0; i < r->num_srcs; i++) {
+      const struct vtn_ssa_value *src = r->inputs[i];
+      r->srcs[i] = r->inputs[i];
+      if (src->type->base_type == vtn_base_type_long_vector) {
+         vtn_assert(src->is_variable);
+         r->srcs[i] = vtn_create_ssa_value(b, src->type->array_element);
+         r->srcs[i]->def = nir_load_array_var(&b->nb, src->var, idx);
+      }
+   }
+
+   if (r->mediump_16bit)
+      vtn_downconvert_ssa_sources(b, r->srcs, r->num_srcs);
+}
+
+void
+vtn_reduction_load_first(struct vtn_builder *b,
+                         struct vtn_reduction_ctx *r)
+{
+   vtn_assert(r->length > 0 && !r->loop && !r->first_consumed);
+
+   r->first_consumed = true;
+   vtn_reduction_load_sources(b, r, nir_imm_int(&b->nb, 0));
+}
+
+void
+vtn_reduction_start(struct vtn_builder *b,
+                    struct vtn_reduction_ctx *r,
+                    const struct glsl_type *acc_type,
+                    nir_def *initial,
+                    const char *acc_name)
+{
+   vtn_assert(r->length > 0 && !r->loop);
+
+   r->acc_var = nir_local_variable_create(b->nb.impl, acc_type, acc_name);
+   nir_store_var(&b->nb, r->acc_var, initial, 1);
+
+   r->idx_var =
+      nir_local_variable_create(b->nb.impl, glsl_uint_type(),
+                                "long_vector_reduction_idx");
+   nir_store_var(&b->nb, r->idx_var,
+                 nir_imm_int(&b->nb, r->first_consumed ? 1 : 0), 1);
+
+   vtn_fail_if(!b->nb.impl->structured,
+               "Long-vector loops require structured control flow");
+   r->loop = nir_push_loop(&b->nb);
+   r->idx = nir_load_var(&b->nb, r->idx_var);
+   nir_break_if(&b->nb, nir_uge_imm(&b->nb, r->idx, r->length));
+
+   vtn_reduction_load_sources(b, r, r->idx);
+}
+
+nir_def *
+vtn_reduction_accumulator(struct vtn_builder *b,
+                          struct vtn_reduction_ctx *r)
+{
+   vtn_assert(r->acc_var);
+   return nir_load_var(&b->nb, r->acc_var);
+}
+
+void
+vtn_reduction_update(struct vtn_builder *b,
+                     struct vtn_reduction_ctx *r,
+                     nir_def *value)
+{
+   vtn_assert(r->acc_var);
+   nir_store_var(&b->nb, r->acc_var, value, 1);
+}
+
+/* Finish the loop and return the accumulator in its computation precision. */
+nir_def *
+vtn_reduction_finish(struct vtn_builder *b,
+                     struct vtn_reduction_ctx *r)
+{
+   vtn_assert(r->loop && r->idx_var && r->acc_var);
+
+   nir_store_var(&b->nb, r->idx_var,
+                 nir_iadd_imm(&b->nb, r->idx, 1), 1);
+   nir_pop_loop(&b->nb, r->loop);
+   return nir_load_var(&b->nb, r->acc_var);
+}
+
+/* Wrap a reduction result and restore its declared precision if needed. */
+struct vtn_ssa_value *
+vtn_reduction_result(struct vtn_builder *b,
+                     struct vtn_reduction_ctx *r,
+                     const struct vtn_type *type,
+                     nir_def *def)
+{
+   struct vtn_ssa_value *result = vtn_create_ssa_value(b, type);
+   result->def = def;
+
+   if (r->mediump_16bit)
+      result = vtn_mediump_upconvert_value(b, result);
+
+   return result;
 }
 
 static nir_tex_src
@@ -3284,7 +3822,7 @@ vtn_handle_texture(struct vtn_builder *b, SpvOp opcode,
          coord_components++;
 
       struct vtn_ssa_value *coord_val = vtn_ssa_value(b, w[idx++]);
-      coord = coord_val->def;
+      unsigned coord_avail = vtn_type_num_elements(coord_val->type);
       /* From the SPIR-V spec verxion 1.5, rev. 5:
        *
        *    "Coordinate must be a scalar or vector of floating-point type. It
@@ -3292,12 +3830,14 @@ vtn_handle_texture(struct vtn_builder *b, SpvOp opcode,
        *    of Sampled Image. It may be a vector larger than needed, but all
        *    unused components appear after all used components."
        */
-      vtn_fail_if(coord->num_components < coord_components,
+      vtn_fail_if(coord_avail < coord_components,
                   "Coordinate value passed has fewer components than sampler dimensionality.");
+      coord = vtn_ssa_value_to_nir_vector(b, coord_val,
+                                          MIN2(coord_avail, coord_components + 1));
       p->src = nir_src_for_ssa(nir_trim_vector(&b->nb, coord, coord_components));
 
       /* OpenCL allows integer sampling coordinates */
-      if (glsl_type_is_integer(coord_val->type) &&
+      if (glsl_type_is_integer(coord_val->type->type) &&
           opcode == SpvOpImageSampleExplicitLod) {
          vtn_fail_if(b->shader->info.stage != MESA_SHADER_KERNEL,
                      "Unless the Kernel capability is being used, the coordinate parameter "
@@ -3637,7 +4177,7 @@ vtn_handle_texture(struct vtn_builder *b, SpvOp opcode,
    }
 
    if (is_sparse) {
-      struct vtn_ssa_value *dest = vtn_create_ssa_value(b, struct_type->type);
+      struct vtn_ssa_value *dest = vtn_create_ssa_value(b, struct_type);
       unsigned result_size = glsl_get_vector_elements(ret_type->type);
       dest->elems[0]->def = nir_channel(&b->nb, def, result_size);
       dest->elems[1]->def = nir_trim_vector(&b->nb, def,
@@ -3726,12 +4266,12 @@ static nir_def *
 get_image_coord(struct vtn_builder *b, uint32_t value,
                 const struct glsl_type *image_type)
 {
-   nir_def *coord = vtn_get_nir_ssa(b, value);
    unsigned num_components =
       glsl_get_sampler_coordinate_components(image_type);
 
    /* Keep only the components used by the image target, then pad to vec4. */
-   coord = nir_trim_vector(&b->nb, coord, num_components);
+   nir_def *coord =
+      vtn_ssa_value_to_nir_vector(b, vtn_ssa_value(b, value), num_components);
    return nir_pad_vec4(&b->nb, coord);
 }
 
@@ -4102,7 +4642,8 @@ vtn_handle_image(struct vtn_builder *b, SpvOp opcode,
       assert(op == nir_intrinsic_image_deref_store ||
              op == nir_intrinsic_image_heap_store);
       intrin->num_components = 4;
-      intrin->src[3] = nir_src_for_ssa(nir_pad_vec4(&b->nb, value->def));
+      intrin->src[3] =
+         nir_src_for_ssa(vtn_ssa_value_to_nir_vector(b, value, 4));
       /* Only OpImageWrite can support a lod parameter if
        * SPV_AMD_shader_image_load_store_lod is used but the current NIR
        * intrinsics definition for atomics requires us to set it for
@@ -4110,8 +4651,9 @@ vtn_handle_image(struct vtn_builder *b, SpvOp opcode,
        */
       intrin->src[4] = nir_src_for_ssa(image.lod);
 
-      nir_alu_type src_type =
-         get_image_type(b, nir_get_nir_type_for_glsl_type(value->type), operands);
+      nir_alu_type src_type = get_image_type(
+         b, nir_get_nir_type_for_glsl_type(
+               glsl_get_scalar_type(value->type->type)), operands);
       nir_intrinsic_set_src_type(intrin, src_type);
       break;
    }
@@ -4195,7 +4737,7 @@ vtn_handle_image(struct vtn_builder *b, SpvOp opcode,
          result = nir_u2uN(&b->nb, result, glsl_get_bit_size(type->type));
 
       if (opcode == SpvOpImageSparseRead) {
-         struct vtn_ssa_value *dest = vtn_create_ssa_value(b, struct_type->type);
+         struct vtn_ssa_value *dest = vtn_create_ssa_value(b, struct_type);
          unsigned res_type_size = glsl_get_vector_elements(type->type);
          dest->elems[0]->def = nir_channel(&b->nb, result, res_type_size);
          if (intrin->def.bit_size != 32)
@@ -4489,14 +5031,15 @@ vtn_ssa_transpose(struct vtn_builder *b, struct vtn_ssa_value *src)
    if (src->transposed)
       return src->transposed;
 
+   const struct glsl_type *glsl_type = src->type->type;
    struct vtn_ssa_value *dest =
-      vtn_create_ssa_value(b, glsl_transposed_type(src->type));
+      vtn_create_ssa_value(b, vtn_type_from_glsl(b, glsl_transposed_type(glsl_type)));
 
-   for (unsigned i = 0; i < glsl_get_matrix_columns(dest->type); i++) {
-      if (glsl_type_is_vector_or_scalar(src->type)) {
+   for (unsigned i = 0; i < vtn_type_get_matrix_columns(dest->type); i++) {
+      if (glsl_type_is_vector_or_scalar(glsl_type)) {
          dest->elems[i]->def = nir_channel(&b->nb, src->def, i);
       } else {
-         unsigned cols = glsl_get_matrix_columns(src->type);
+         unsigned cols = vtn_type_get_matrix_columns(src->type);
          nir_scalar srcs[NIR_MAX_MATRIX_COLUMNS];
          for (unsigned j = 0; j < cols; j++) {
             srcs[j] = nir_get_scalar(src->elems[j]->def, i);
@@ -4511,34 +5054,86 @@ vtn_ssa_transpose(struct vtn_builder *b, struct vtn_ssa_value *src)
 }
 
 static nir_def *
-vtn_vector_shuffle(struct vtn_builder *b, unsigned num_components,
-                   nir_def *src0, nir_def *src1,
-                   const uint32_t *indices)
+vtn_vector_component_imm(struct vtn_builder *b, struct vtn_ssa_value *vec,
+                         unsigned idx)
 {
-   nir_alu_instr *vec = create_vec(b, num_components, src0->bit_size);
+   if (vec->type->base_type == vtn_base_type_long_vector)
+      return nir_load_array_var_imm(&b->nb, vec->var, idx);
 
-   for (unsigned i = 0; i < num_components; i++) {
-      uint32_t index = indices[i];
-      unsigned total_components = src0->num_components + src1->num_components;
-      vtn_fail_if(index != 0xffffffff && index >= total_components,
-                  "OpVectorShuffle: All Component literals must either be "
-                  "FFFFFFFF or in [0, N - 1] (inclusive)");
+   return nir_channel(&b->nb, vec->def, idx);
+}
 
-      if (index == 0xffffffff) {
-         vec->src[i].src =
-            nir_src_for_ssa(nir_undef(&b->nb, 1, src0->bit_size));
-      } else if (index < src0->num_components) {
-         vec->src[i].src = nir_src_for_ssa(src0);
-         vec->src[i].swizzle[0] = index;
-      } else {
-         vec->src[i].src = nir_src_for_ssa(src1);
-         vec->src[i].swizzle[0] = index - src0->num_components;
+static void
+vtn_check_shuffle_index(struct vtn_builder *b, uint32_t index,
+                        unsigned total_components)
+{
+   vtn_fail_if(index != 0xffffffff && index >= total_components,
+               "OpVectorShuffle: All Component literals must "
+               "either be FFFFFFFF or in [0, N - 1] (inclusive)");
+}
+
+static void
+vtn_vector_shuffle(struct vtn_builder *b, struct vtn_ssa_value *dest,
+                   struct vtn_ssa_value *src0, struct vtn_ssa_value *src1,
+                   const uint32_t *indices, UNUSED unsigned num_indices)
+{
+   const unsigned dst_components = vtn_type_num_elements(dest->type);
+   const unsigned src0_components = vtn_type_num_elements(src0->type);
+   const unsigned src1_components = vtn_type_num_elements(src1->type);
+   const unsigned total_components = src0_components + src1_components;
+   const bool dst_is_long_vector = dest->type->base_type == vtn_base_type_long_vector;
+   assert(num_indices == dst_components);
+
+   if (dst_is_long_vector ||
+       src0->type->base_type == vtn_base_type_long_vector ||
+       src1->type->base_type == vtn_base_type_long_vector) {
+      unsigned bit_size =
+         glsl_get_bit_size(glsl_get_scalar_type(src0->type->type));
+
+      nir_def *components[NIR_MAX_VEC_COMPONENTS];
+      for (unsigned i = 0; i < dst_components; i++) {
+         uint32_t index = indices[i];
+         nir_def *comp;
+
+         vtn_check_shuffle_index(b, index, total_components);
+
+         if (index == 0xffffffff)
+            comp = nir_undef(&b->nb, 1, bit_size);
+         else if (index < src0_components)
+            comp = vtn_vector_component_imm(b, src0, index);
+         else
+            comp = vtn_vector_component_imm(b, src1, index - src0_components);
+
+         if (dst_is_long_vector)
+            nir_store_array_var_imm(&b->nb, dest->var, i, comp, 1);
+         else
+            components[i] = comp;
       }
+
+      if (!dst_is_long_vector)
+         dest->def = vtn_vector_construct(b, dst_components, dst_components,
+                                          components);
+   } else {
+      nir_alu_instr *vec = create_vec(b, dst_components, src0->def->bit_size);
+
+      for (unsigned i = 0; i < dst_components; i++) {
+         uint32_t index = indices[i];
+         vtn_check_shuffle_index(b, index, total_components);
+
+         if (index == 0xffffffff) {
+            vec->src[i].src = nir_src_for_ssa(nir_undef(&b->nb, 1, src0->def->bit_size));
+         } else if (index < src0_components) {
+            vec->src[i].src = nir_src_for_ssa(src0->def);
+            vec->src[i].swizzle[0] = index;
+         } else {
+            vec->src[i].src = nir_src_for_ssa(src1->def);
+            vec->src[i].swizzle[0] = index - src0_components;
+         }
+      }
+
+      nir_builder_instr_insert(&b->nb, &vec->instr);
+      dest->def = &vec->def;
    }
-
-   nir_builder_instr_insert(&b->nb, &vec->instr);
-
-   return &vec->def;
 }
 
 /*
@@ -4550,12 +5145,11 @@ vtn_vector_construct(struct vtn_builder *b, unsigned num_components,
 {
    nir_alu_instr *vec = create_vec(b, num_components, srcs[0]->bit_size);
 
-   /* From the SPIR-V 1.1 spec for OpCompositeConstruct:
-    *
-    *    "When constructing a vector, there must be at least two Constituent
-    *    operands."
+   /* SPV_EXT_long_vector removes the requirement that vector construction
+    * has at least two constituents.  This is needed for one-component
+    * vectors, which use a scalar NIR definition.
     */
-   vtn_assert(num_srcs >= 2);
+   vtn_assert(num_srcs >= 2 || b->enabled_capabilities.LongVectorEXT);
 
    unsigned dest_idx = 0;
    for (unsigned i = 0; i < num_srcs; i++) {
@@ -4580,16 +5174,22 @@ vtn_vector_construct(struct vtn_builder *b, unsigned num_components,
    return &vec->def;
 }
 
-/*
- * Creates a copy of `src`, reinterpreting it as `dest_type`.
- */
-struct vtn_ssa_value *
-vtn_composite_copy_logical(struct vtn_builder *b, struct vtn_ssa_value *src, struct vtn_type* dest_type)
+static struct vtn_ssa_value *
+vtn_composite_copy_logical_bare(struct vtn_builder *b, struct vtn_ssa_value *src,
+                                struct vtn_type *dest_type)
 {
-   assert(!src->is_variable);
+   if (src->is_variable) {
+      struct vtn_ssa_value *dest = vtn_create_ssa_value_bare(b, dest_type);
+      vtn_fail_if(!dest->is_variable,
+                  "Cannot copy variable-backed SSA value into non-variable "
+                  "destination");
+      nir_copy_deref(&b->nb, nir_build_deref_var(&b->nb, dest->var),
+                     nir_build_deref_var(&b->nb, src->var));
+      return dest;
+   }
 
    struct vtn_ssa_value *dest = vtn_zalloc(b, struct vtn_ssa_value);
-   dest->type = glsl_get_bare_type(dest_type->type);
+   dest->type = dest_type;
 
    if (glsl_type_is_vector_or_scalar(dest_type->type)) {
       dest->def = src->def;
@@ -4599,14 +5199,23 @@ vtn_composite_copy_logical(struct vtn_builder *b, struct vtn_ssa_value *src, str
 
       if (glsl_type_is_struct(dest_type->type) || glsl_type_is_interface(dest_type->type)) {
          for (unsigned i = 0; i < elems; i++)
-            dest->elems[i] = vtn_composite_copy_logical(b, src->elems[i], dest_type->members[i]);
+            dest->elems[i] = vtn_composite_copy_logical_bare(b, src->elems[i], vtn_type_get_members(dest_type)[i]);
       } else {
          for (unsigned i = 0; i < elems; i++)
-            dest->elems[i] = vtn_composite_copy_logical(b, src->elems[i], dest_type->array_element);
+            dest->elems[i] = vtn_composite_copy_logical_bare(b, src->elems[i], dest_type->array_element);
       }
    }
 
    return dest;
+}
+
+/*
+ * Creates a copy of `src`, reinterpreting it as `dest_type`.
+ */
+struct vtn_ssa_value *
+vtn_composite_copy_logical(struct vtn_builder *b, struct vtn_ssa_value *src, struct vtn_type* dest_type)
+{
+   return vtn_composite_copy_logical_bare(b, src, vtn_get_bare_type(b, dest_type));
 }
 
 struct vtn_ssa_value *
@@ -4614,7 +5223,7 @@ vtn_composite_insert(struct vtn_builder *b, struct vtn_ssa_value *src,
                      struct vtn_type *src_type, struct vtn_ssa_value *insert,
                      const uint32_t *indices, unsigned num_indices)
 {
-   if (glsl_type_is_cmat(src->type))
+   if (glsl_type_is_cmat(src->type->type))
       return vtn_cooperative_matrix_insert(b, src, insert, indices, num_indices);
 
    /* Straight copy, use the source type as the destination type. */
@@ -4623,18 +5232,25 @@ vtn_composite_insert(struct vtn_builder *b, struct vtn_ssa_value *src,
    struct vtn_ssa_value *cur = dest;
    unsigned i;
    for (i = 0; i < num_indices - 1; i++) {
+      if (cur->type->base_type == vtn_base_type_long_vector)
+         vtn_fail("OpCompositeInsert has too many indices.");
+
       /* If we got a vector here, that means the next index will be trying to
        * dereference a scalar.
        */
-      vtn_fail_if(glsl_type_is_vector_or_scalar(cur->type),
+      vtn_fail_if(glsl_type_is_vector_or_scalar(cur->type->type),
                   "OpCompositeInsert has too many indices.");
-      vtn_fail_if(indices[i] >= glsl_get_length(cur->type),
+      vtn_fail_if(indices[i] >= vtn_type_num_elements(cur->type),
                   "All indices in an OpCompositeInsert must be in-bounds");
       cur = cur->elems[indices[i]];
    }
 
-   if (glsl_type_is_vector_or_scalar(cur->type)) {
-      vtn_fail_if(indices[i] >= glsl_get_vector_elements(cur->type),
+   if (cur->type->base_type == vtn_base_type_long_vector) {
+      vtn_fail_if(indices[i] >= vtn_type_num_elements(cur->type),
+                  "All indices in an OpCompositeInsert must be in-bounds");
+      nir_store_array_var_imm(&b->nb, cur->var, indices[i], insert->def, 1);
+   } else if (glsl_type_is_vector_or_scalar(cur->type->type)) {
+      vtn_fail_if(indices[i] >= vtn_type_num_elements(cur->type),
                   "All indices in an OpCompositeInsert must be in-bounds");
 
       /* According to the SPIR-V spec, OpCompositeInsert may work down to
@@ -4644,7 +5260,7 @@ vtn_composite_insert(struct vtn_builder *b, struct vtn_ssa_value *src,
 
       cur->def = nir_vector_insert_imm(&b->nb, cur->def, insert->def, indices[i]);
    } else {
-      vtn_fail_if(indices[i] >= glsl_get_length(cur->type),
+      vtn_fail_if(indices[i] >= vtn_type_num_elements(cur->type),
                   "All indices in an OpCompositeInsert must be in-bounds");
       cur->elems[indices[i]] = insert;
    }
@@ -4656,14 +5272,27 @@ struct vtn_ssa_value *
 vtn_composite_extract(struct vtn_builder *b, struct vtn_ssa_value *src,
                       const uint32_t *indices, unsigned num_indices)
 {
-   if (glsl_type_is_cmat(src->type))
+   if (glsl_type_is_cmat(src->type->type))
       return vtn_cooperative_matrix_extract(b, src, indices, num_indices);
 
    struct vtn_ssa_value *cur = src;
    for (unsigned i = 0; i < num_indices; i++) {
-      if (glsl_type_is_vector_or_scalar(cur->type)) {
+      if (cur->type->base_type == vtn_base_type_long_vector) {
+         vtn_fail_if(i != num_indices - 1,
+                     "OpCompositeExtract has too many indices.");
+         vtn_fail_if(indices[i] >= vtn_type_num_elements(cur->type),
+                     "All indices in an OpCompositeExtract must be "
+                     "in-bounds");
+
+         struct vtn_ssa_value *ret =
+            vtn_create_ssa_value(b, cur->type->array_element);
+         ret->def = nir_load_array_var_imm(&b->nb, cur->var, indices[i]);
+         return ret;
+      }
+
+      if (glsl_type_is_vector_or_scalar(cur->type->type)) {
          vtn_assert(i == num_indices - 1);
-         vtn_fail_if(indices[i] >= glsl_get_vector_elements(cur->type),
+         vtn_fail_if(indices[i] >= vtn_type_num_elements(cur->type),
                      "All indices in an OpCompositeExtract must be in-bounds");
 
          /* According to the SPIR-V spec, OpCompositeExtract may work down to
@@ -4672,12 +5301,13 @@ vtn_composite_extract(struct vtn_builder *b, struct vtn_ssa_value *src,
           */
 
          const struct glsl_type *scalar_type =
-            glsl_scalar_type(glsl_get_base_type(cur->type));
-         struct vtn_ssa_value *ret = vtn_create_ssa_value(b, scalar_type);
+            glsl_scalar_type(glsl_get_base_type(cur->type->type));
+         struct vtn_ssa_value *ret =
+            vtn_create_ssa_value(b, vtn_type_from_glsl(b, scalar_type));
          ret->def = nir_channel(&b->nb, cur->def, indices[i]);
          return ret;
       } else {
-         vtn_fail_if(indices[i] >= glsl_get_length(cur->type),
+         vtn_fail_if(indices[i] >= vtn_type_num_elements(cur->type),
                      "All indices in an OpCompositeExtract must be in-bounds");
          cur = cur->elems[indices[i]];
       }
@@ -4691,52 +5321,132 @@ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
                      const uint32_t *w, unsigned count)
 {
    struct vtn_type *type = vtn_get_type(b, w[1]);
-   struct vtn_ssa_value *ssa = vtn_create_ssa_value(b, type->type);
+   struct vtn_ssa_value *ssa = vtn_create_ssa_value(b, type);
 
    switch (opcode) {
-   case SpvOpVectorExtractDynamic:
-      ssa->def = nir_vector_extract(&b->nb, vtn_get_nir_ssa(b, w[3]),
-                                    vtn_get_nir_ssa(b, w[4]));
-      break;
+   case SpvOpVectorExtractDynamic: {
+      struct vtn_ssa_value *vec = vtn_ssa_value(b, w[3]);
+      nir_def *idx = vtn_get_nir_ssa(b, w[4]);
 
-   case SpvOpVectorInsertDynamic:
-      ssa->def = nir_vector_insert(&b->nb, vtn_get_nir_ssa(b, w[3]),
-                                   vtn_get_nir_ssa(b, w[4]),
-                                   vtn_get_nir_ssa(b, w[5]));
+      if (vec->type->base_type == vtn_base_type_long_vector)
+         ssa->def = nir_load_array_var(&b->nb, vec->var, nir_u2u32(&b->nb, idx));
+      else
+         ssa->def = nir_vector_extract(&b->nb, vec->def, idx);
       break;
+   }
+
+   case SpvOpVectorInsertDynamic: {
+      struct vtn_ssa_value *vec = vtn_ssa_value(b, w[3]);
+      nir_def *insert = vtn_get_nir_ssa(b, w[4]);
+      nir_def *idx = vtn_get_nir_ssa(b, w[5]);
+
+      if (type->base_type == vtn_base_type_long_vector) {
+         ssa = vtn_composite_copy_logical(b, vec, type);
+         nir_store_array_var(&b->nb, ssa->var, nir_u2u32(&b->nb, idx),
+                             insert, 1);
+      } else {
+         ssa->def = nir_vector_insert(&b->nb, vec->def, insert, idx);
+      }
+      break;
+   }
 
    case SpvOpVectorShuffle:
-      ssa->def = vtn_vector_shuffle(b, glsl_get_vector_elements(type->type),
-                                    vtn_get_nir_ssa(b, w[3]),
-                                    vtn_get_nir_ssa(b, w[4]),
-                                    w + 5);
+      vtn_vector_shuffle(b, ssa, vtn_ssa_value(b, w[3]),
+                         vtn_ssa_value(b, w[4]), w + 5, count - 5);
       break;
 
    case SpvOpCompositeConstruct:
    case SpvOpCompositeConstructReplicateEXT: {
       unsigned elems = count - 3;
       assume(elems >= 1);
+      const bool is_vector = type->base_type == vtn_base_type_vector ||
+                             type->base_type == vtn_base_type_long_vector;
       if (type->base_type == vtn_base_type_cooperative_matrix) {
          vtn_assert(elems == 1);
          nir_deref_instr *mat = vtn_create_cmat_temporary(b, type->type, "cmat_construct");
          nir_cmat_construct(&b->nb, &mat->def, vtn_get_nir_ssa(b, w[3]));
          vtn_set_ssa_value_var(b, ssa, mat->var);
-      } else if (glsl_type_is_vector_or_scalar(type->type)) {
-         if (opcode == SpvOpCompositeConstructReplicateEXT) {
-            nir_def *src = vtn_get_nir_ssa(b, w[3]);
-            vtn_assert(glsl_get_bit_size(type->type) == src->bit_size);
-            unsigned swiz[NIR_MAX_VEC_COMPONENTS] = { 0, };
-            ssa->def = nir_swizzle(&b->nb, src, swiz,
-                                   glsl_get_vector_elements(type->type));
-         } else {
-            nir_def *srcs[NIR_MAX_VEC_COMPONENTS];
+      } else if (is_vector && opcode == SpvOpCompositeConstructReplicateEXT) {
+         struct vtn_handler_ctx h = {0};
+         vtn_handler_prepare(b, &h, w[1], w[2], &w[3], 1);
+         vtn_fail_if(!glsl_type_is_scalar(h.srcs[0]->type->type),
+                     "%s of a vector requires a scalar constituent",
+                     spirv_op_to_string(opcode));
+         vtn_handler_start(b, &h);
+
+         vtn_assert(glsl_get_bit_size(h.dest->type->type) ==
+                    h.srcs[0]->def->bit_size);
+         unsigned swiz[NIR_MAX_VEC_COMPONENTS] = {0};
+         h.dest->def = nir_swizzle(&b->nb, h.srcs[0]->def, swiz,
+                                   vtn_type_num_elements(h.dest->type));
+
+         ssa = vtn_handler_finish_value(b, &h);
+      } else if (is_vector) {
+         vtn_assert(opcode == SpvOpCompositeConstruct);
+         const unsigned dst_components = vtn_type_num_elements(type);
+         bool any_long_vector = false;
+         uint64_t total_components = 0;
+         for (unsigned i = 0; i < elems; i++) {
+            const struct vtn_type *src_type = vtn_get_value_type(b, w[3 + i]);
+            any_long_vector |= src_type->base_type == vtn_base_type_long_vector;
+            total_components += vtn_type_num_elements(src_type);
+         }
+         vtn_fail_if(total_components != dst_components,
+                     "%s has %" PRIu64 " components, expected %u",
+                     spirv_op_to_string(opcode), total_components, dst_components);
+
+         if (type->base_type == vtn_base_type_long_vector) {
+            unsigned dst_idx = 0;
+
             for (unsigned i = 0; i < elems; i++) {
-               srcs[i] = vtn_get_nir_ssa(b, w[3 + i]);
-               vtn_assert(glsl_get_bit_size(type->type) == srcs[i]->bit_size);
+               struct vtn_ssa_value *elem = vtn_ssa_value(b, w[3 + i]);
+               const unsigned num_components = vtn_type_num_elements(elem->type);
+
+               if (elem->type->base_type == vtn_base_type_long_vector) {
+                  for (unsigned j = 0; j < num_components; j++) {
+                     nir_store_array_var_imm(&b->nb, ssa->var, dst_idx++,
+                                             nir_load_array_var_imm(&b->nb, elem->var, j), 1);
+                  }
+               } else {
+                  vtn_fail_if(!glsl_type_is_vector_or_scalar(elem->type->type),
+                              "%s long-vector constituent must be a scalar or "
+                              "vector",
+                              spirv_op_to_string(opcode));
+
+                  for (unsigned j = 0; j < num_components; j++) {
+                     nir_def *comp = num_components == 1 ? elem->def :
+                        nir_channel(&b->nb, elem->def, j);
+                     nir_store_array_var_imm(&b->nb, ssa->var, dst_idx++, comp, 1);
+                  }
+               }
             }
-            ssa->def =
-               vtn_vector_construct(b, glsl_get_vector_elements(type->type),
-                                    elems, srcs);
+         } else {
+            if (any_long_vector) {
+               /* A long-vector constituent has no single nir_def, so gather
+                * the components one at a time.
+                */
+               nir_def *comps[NIR_MAX_VEC_COMPONENTS];
+               unsigned dst_idx = 0;
+
+               for (unsigned i = 0; i < elems; i++) {
+                  struct vtn_ssa_value *elem = vtn_ssa_value(b, w[3 + i]);
+                  const unsigned num_components = vtn_type_num_elements(elem->type);
+
+                  for (unsigned j = 0; j < num_components; j++) {
+                     comps[dst_idx++] = vtn_vector_component_imm(b, elem, j);
+                  }
+               }
+
+               ssa->def = dst_components == 1 ? comps[0] :
+                  nir_vec(&b->nb, comps, dst_components);
+            } else {
+               nir_def *srcs[NIR_MAX_VEC_COMPONENTS];
+               for (unsigned i = 0; i < elems; i++) {
+                  srcs[i] = vtn_get_nir_ssa(b, w[3 + i]);
+                  vtn_assert(glsl_get_bit_size(type->type) == srcs[i]->bit_size);
+               }
+               ssa->def = vtn_vector_construct(b, dst_components, elems, srcs);
+            }
          }
       } else {
          ssa->elems = vtn_alloc_array(b, struct vtn_ssa_value *, type->length);
@@ -5046,6 +5756,15 @@ vtn_handle_preamble_instruction(struct vtn_builder *b, SpvOp opcode,
           */
          vtn_warn("Not fully supported capability: %s",
                   spirv_capability_to_string(cap));
+         break;
+
+      case SpvCapabilityLongVectorEXT:
+         vtn_fail_if(b->options->environment != NIR_SPIRV_VULKAN,
+                     "LongVectorEXT is only supported in the Vulkan "
+                     "environment");
+         vtn_fail_if(b->options->max_vector_components < 1024,
+                     "VK_EXT_shader_long_vector requires "
+                     "max_vector_components to be at least 1024");
          break;
 
       case SpvCapabilityOptNoneEXT:
@@ -5767,6 +6486,7 @@ vtn_handle_variable_or_type_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpTypeInt:
    case SpvOpTypeFloat:
    case SpvOpTypeVector:
+   case SpvOpTypeVectorIdEXT:
    case SpvOpTypeMatrix:
    case SpvOpTypeImage:
    case SpvOpTypeSampler:
@@ -5843,33 +6563,48 @@ static struct vtn_ssa_value *
 vtn_nir_select(struct vtn_builder *b, struct vtn_ssa_value *src0,
                struct vtn_ssa_value *src1, struct vtn_ssa_value *src2)
 {
-   struct vtn_ssa_value *dest = vtn_zalloc(b, struct vtn_ssa_value);
-   dest->type = src1->type;
+   struct vtn_ssa_value *dest;
 
-   if (src1->is_variable || src2->is_variable) {
+   if (glsl_type_is_cmat(src1->type->type)) {
       vtn_assert(src1->is_variable && src2->is_variable);
 
-      nir_variable *dest_var =
-         nir_local_variable_create(b->nb.impl, dest->type, "var_select");
+      dest = vtn_zalloc(b, struct vtn_ssa_value);
+      dest->type = src1->type;
+
+      nir_variable *dest_var = nir_local_variable_create(
+         b->nb.impl, dest->type->type, "var_select");
       nir_deref_instr *dest_deref = nir_build_deref_var(&b->nb, dest_var);
 
       nir_push_if(&b->nb, src0->def);
       {
          nir_deref_instr *src1_deref = vtn_get_deref_for_ssa_value(b, src1);
-         vtn_local_store(b, vtn_local_load(b, src1_deref, 0), dest_deref, 0);
+         vtn_local_store(b, vtn_local_load(b, src1_deref, 0, src1->type),
+                         dest_deref, 0);
       }
       nir_push_else(&b->nb, NULL);
       {
          nir_deref_instr *src2_deref = vtn_get_deref_for_ssa_value(b, src2);
-         vtn_local_store(b, vtn_local_load(b, src2_deref, 0), dest_deref, 0);
+         vtn_local_store(b, vtn_local_load(b, src2_deref, 0, src2->type),
+                         dest_deref, 0);
       }
       nir_pop_if(&b->nb, NULL);
 
       vtn_set_ssa_value_var(b, dest, dest_var);
-   } else if (glsl_type_is_vector_or_scalar(src1->type)) {
-      dest->def = nir_bcsel(&b->nb, src0->def, src1->def, src2->def);
+   } else if (src1->type->base_type == vtn_base_type_long_vector ||
+              glsl_type_is_vector_or_scalar(src1->type->type)) {
+      struct vtn_ssa_value *srcs[] = { src0, src1, src2 };
+      struct vtn_handler_ctx h = {0};
+      vtn_handler_prepare_type(b, &h, src1->type, srcs, ARRAY_SIZE(srcs));
+      vtn_handler_start(b, &h);
+
+      h.dest->def = nir_bcsel(&b->nb, h.srcs[0]->def,
+                              h.srcs[1]->def, h.srcs[2]->def);
+      dest = vtn_handler_finish_value(b, &h);
    } else {
-      unsigned elems = glsl_get_length(src1->type);
+      dest = vtn_zalloc(b, struct vtn_ssa_value);
+      dest->type = src1->type;
+
+      unsigned elems = vtn_type_num_elements(src1->type);
 
       dest->elems = vtn_alloc_array(b, struct vtn_ssa_value *, elems);
       for (unsigned i = 0; i < elems; i++) {
@@ -5888,30 +6623,33 @@ vtn_handle_select(struct vtn_builder *b, SpvOp opcode,
    /* Handle OpSelect up-front here because it needs to be able to handle
     * pointers and not just regular vectors and scalars.
     */
-   struct vtn_value *res_val = vtn_untyped_value(b, w[2]);
-   struct vtn_value *cond_val = vtn_untyped_value(b, w[3]);
+   const struct vtn_type *res_type = vtn_get_value_type(b, w[2]);
+   const struct vtn_type *cond_type = vtn_get_value_type(b, w[3]);
    struct vtn_value *obj1_val = vtn_untyped_value(b, w[4]);
    struct vtn_value *obj2_val = vtn_untyped_value(b, w[5]);
 
-   vtn_fail_if(obj1_val->type != res_val->type ||
-               obj2_val->type != res_val->type,
+   vtn_fail_if(obj1_val->type != res_type ||
+               obj2_val->type != res_type,
                "Object types must match the result type in OpSelect (%%%u = %%%u ? %%%u : %%%u)", w[2], w[3], w[4], w[5]);
 
-   vtn_fail_if((cond_val->type->base_type != vtn_base_type_scalar &&
-                cond_val->type->base_type != vtn_base_type_vector) ||
-               !glsl_type_is_boolean(cond_val->type->type),
+   vtn_fail_if((cond_type->base_type != vtn_base_type_scalar &&
+                cond_type->base_type != vtn_base_type_vector &&
+                cond_type->base_type != vtn_base_type_long_vector) ||
+               !glsl_type_is_boolean(glsl_get_scalar_type(cond_type->type)),
                "OpSelect must have either a vector of booleans or "
                "a boolean as Condition type");
 
-   vtn_fail_if(cond_val->type->base_type == vtn_base_type_vector &&
-               (res_val->type->base_type != vtn_base_type_vector ||
-                res_val->type->length != cond_val->type->length),
+   vtn_fail_if((cond_type->base_type == vtn_base_type_vector ||
+                cond_type->base_type == vtn_base_type_long_vector) &&
+               (res_type->base_type != cond_type->base_type ||
+                res_type->length != cond_type->length),
                "When Condition type in OpSelect is a vector, the Result "
                "type must be a vector of the same length");
 
-   switch (res_val->type->base_type) {
+   switch (res_type->base_type) {
    case vtn_base_type_scalar:
    case vtn_base_type_vector:
+   case vtn_base_type_long_vector:
    case vtn_base_type_matrix:
    case vtn_base_type_array:
    case vtn_base_type_struct:
@@ -5919,7 +6657,7 @@ vtn_handle_select(struct vtn_builder *b, SpvOp opcode,
       break;
    case vtn_base_type_pointer:
       /* We need to have actual storage for pointer types. */
-      vtn_fail_if(res_val->type->type == NULL,
+      vtn_fail_if(res_type->type == NULL,
                   "Invalid pointer result type for OpSelect");
       break;
    default:
@@ -6186,10 +6924,15 @@ ray_query_load_intrinsic_create(struct vtn_builder *b, SpvOp opcode,
       spirv_to_nir_type_ray_query_intrinsic(b, opcode);
 
    if (glsl_type_is_array_or_matrix(value.glsl_type)) {
+      const struct vtn_type *type = vtn_get_type(b, w[1]);
+      vtn_fail_if(glsl_get_bare_type(type->type) !=
+                  glsl_get_bare_type(value.glsl_type),
+                  "Type mismatch for SPIR-V value %%%u", w[2]);
+
       const struct glsl_type *elem_type = glsl_get_array_element(value.glsl_type);
       const unsigned elems = glsl_get_length(value.glsl_type);
 
-      struct vtn_ssa_value *ssa = vtn_create_ssa_value(b, value.glsl_type);
+      struct vtn_ssa_value *ssa = vtn_create_ssa_value(b, type);
       for (unsigned i = 0; i < elems; i++) {
          ssa->elems[i]->def =
             nir_rq_load(&b->nb,
@@ -6508,18 +7251,7 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpSNegate:
    case SpvOpFNegate:
    case SpvOpNot:
-   case SpvOpAny:
-   case SpvOpAll:
-   case SpvOpConvertFToU:
-   case SpvOpConvertFToS:
-   case SpvOpConvertSToF:
-   case SpvOpConvertUToF:
-   case SpvOpUConvert:
-   case SpvOpSConvert:
-   case SpvOpFConvert:
    case SpvOpQuantizeToF16:
-   case SpvOpSatConvertSToU:
-   case SpvOpSatConvertUToS:
    case SpvOpPtrCastToGeneric:
    case SpvOpGenericCastToPtr:
    case SpvOpIsNan:
@@ -6546,11 +7278,6 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpFRem:
    case SpvOpFMod:
    case SpvOpVectorTimesScalar:
-   case SpvOpDot:
-   case SpvOpIAddCarry:
-   case SpvOpISubBorrow:
-   case SpvOpUMulExtended:
-   case SpvOpSMulExtended:
    case SpvOpShiftRightLogical:
    case SpvOpShiftRightArithmetic:
    case SpvOpShiftLeftLogical:
@@ -6584,15 +7311,6 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpSGreaterThanEqual:
    case SpvOpFOrdGreaterThanEqual:
    case SpvOpFUnordGreaterThanEqual:
-   case SpvOpDPdx:
-   case SpvOpDPdy:
-   case SpvOpFwidth:
-   case SpvOpDPdxFine:
-   case SpvOpDPdyFine:
-   case SpvOpFwidthFine:
-   case SpvOpDPdxCoarse:
-   case SpvOpDPdyCoarse:
-   case SpvOpFwidthCoarse:
    case SpvOpBitFieldInsert:
    case SpvOpBitFieldSExtract:
    case SpvOpBitFieldUExtract:
@@ -6618,10 +7336,43 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpUSubSatINTEL:
    case SpvOpIMul32x16INTEL:
    case SpvOpUMul32x16INTEL:
-   case SpvOpFDot2MixAcc32VALVE:
-   case SpvOpFDot2MixAcc16VALVE:
-   case SpvOpFDot4MixAcc32VALVE:
       vtn_handle_alu(b, opcode, w, count);
+      break;
+
+   case SpvOpAny:
+   case SpvOpAll:
+      vtn_handle_alu_vote(b, opcode, w, count);
+      break;
+
+   case SpvOpDPdx:
+   case SpvOpDPdy:
+   case SpvOpFwidth:
+   case SpvOpDPdxFine:
+   case SpvOpDPdyFine:
+   case SpvOpFwidthFine:
+   case SpvOpDPdxCoarse:
+   case SpvOpDPdyCoarse:
+   case SpvOpFwidthCoarse:
+      vtn_handle_derivative(b, opcode, w, count);
+      break;
+
+   case SpvOpConvertFToU:
+   case SpvOpConvertFToS:
+   case SpvOpConvertSToF:
+   case SpvOpConvertUToF:
+   case SpvOpUConvert:
+   case SpvOpSConvert:
+   case SpvOpFConvert:
+   case SpvOpSatConvertSToU:
+   case SpvOpSatConvertUToS:
+      vtn_handle_conversion(b, opcode, w, count);
+      break;
+
+   case SpvOpIAddCarry:
+   case SpvOpISubBorrow:
+   case SpvOpUMulExtended:
+   case SpvOpSMulExtended:
+      vtn_handle_alu_multi_result(b, opcode, w, count);
       break;
 
    case SpvOpSDotKHR:
@@ -6631,6 +7382,13 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpUDotAccSatKHR:
    case SpvOpSUDotAccSatKHR:
       vtn_handle_integer_dot(b, opcode, w, count);
+      break;
+
+   case SpvOpDot:
+   case SpvOpFDot2MixAcc32VALVE:
+   case SpvOpFDot2MixAcc16VALVE:
+   case SpvOpFDot4MixAcc32VALVE:
+      vtn_handle_float_dot(b, opcode, w, count);
       break;
 
    case SpvOpBitcast:
@@ -6975,6 +7733,10 @@ vtn_create_builder(const uint32_t *words, size_t word_count,
 
    spirv_capabilities_set(&b->supported_capabilities, SpvCapabilityLinkage,
                           b->options->create_library);
+
+   /* Mesa currently exposes LongVectorEXT only through Vulkan. */
+   if (b->options->environment != NIR_SPIRV_VULKAN)
+      b->supported_capabilities.LongVectorEXT = false;
 
    /* In GLSLang commit 8297936dd6eb3, their handling of barrier() was fixed
     * to provide correct memory semantics on compute shader barrier()
@@ -7643,7 +8405,7 @@ vtn_print_value(struct vtn_builder *b, struct vtn_value *val, FILE *f)
    switch (val->value_type) {
    case vtn_value_type_ssa: {
       struct vtn_ssa_value *ssa = val->ssa;
-      fprintf(f,  " glsl_type=%s", glsl_get_type_name(ssa->type));
+      fprintf(f,  " glsl_type=%s", glsl_get_type_name(ssa->type->type));
       break;
    }
 

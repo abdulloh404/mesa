@@ -5,6 +5,32 @@
 
 #include "vtn_private.h"
 
+static nir_def *
+vtn_build_subgroup_intrinsic(struct vtn_builder *b,
+                             nir_intrinsic_op nir_op,
+                             const struct glsl_type *dest_type,
+                             nir_def *src0,
+                             nir_def *src1,
+                             nir_def *index,
+                             unsigned const_idx0,
+                             unsigned const_idx1)
+{
+   nir_intrinsic_instr *intrin =
+      nir_intrinsic_instr_create(b->nb.shader, nir_op);
+   nir_def_init_for_type(&intrin->instr, &intrin->def, dest_type);
+   intrin->num_components = intrin->def.num_components;
+   intrin->src[0] = nir_src_for_ssa(src0);
+   if (src1)
+      intrin->src[1] = nir_src_for_ssa(src1);
+   if (index)
+      intrin->src[src1 ? 2 : 1] = nir_src_for_ssa(index);
+   intrin->const_index[0] = const_idx0;
+   intrin->const_index[1] = const_idx1;
+   nir_builder_instr_insert(&b->nb, &intrin->instr);
+
+   return &intrin->def;
+}
+
 static struct vtn_ssa_value *
 vtn_build_subgroup_instr(struct vtn_builder *b,
                          nir_intrinsic_op nir_op,
@@ -21,32 +47,213 @@ vtn_build_subgroup_instr(struct vtn_builder *b,
    if (index && index->bit_size != 32)
       index = nir_u2u32(&b->nb, index);
 
+   if (src1)
+      vtn_assert(src1->type->type == src0->type->type);
+
+   const bool has_long_vector =
+      src0->type->base_type == vtn_base_type_long_vector ||
+      (src1 && src1->type->base_type == vtn_base_type_long_vector);
    struct vtn_ssa_value *dst = vtn_create_ssa_value(b, src0->type);
 
-   vtn_assert(dst->type == src0->type);
-   vtn_assert(glsl_type_is_vector_or_scalar(dst->type));
-   if (src1)
-      vtn_assert(src1->type == src0->type);
+   if (has_long_vector) {
+      vtn_fail_if(src0->type->base_type != vtn_base_type_long_vector ||
+                  (src1 && src1->type->base_type != vtn_base_type_long_vector),
+                  "Long-vector subgroup ops currently require all vector "
+                  "operands to be long vectors");
+      vtn_fail_if(src1 && src0->type->length != src1->type->length,
+                  "Long-vector subgroup operands must have matching lengths");
 
-   nir_intrinsic_instr *intrin =
-      nir_intrinsic_instr_create(b->nb.shader, nir_op);
-   nir_def_init_for_type(&intrin->instr, &intrin->def, dst->type);
-   intrin->num_components = intrin->def.num_components;
+      nir_variable *idx_var =
+         nir_local_variable_create(b->nb.impl, glsl_uint_type(),
+                                   "long_vector_subgroup_idx");
+      nir_store_var(&b->nb, idx_var, nir_imm_int(&b->nb, 0), 1);
 
-   intrin->src[0] = nir_src_for_ssa(src0->def);
-   if (src1)
-      intrin->src[1] = nir_src_for_ssa(src1->def);
-   if (index)
-      intrin->src[src1 ? 2 : 1] = nir_src_for_ssa(index);
+      vtn_fail_if(!b->nb.impl->structured,
+                  "Long-vector loops require structured control flow");
+      nir_loop *loop = nir_push_loop(&b->nb);
+      nir_def *idx = nir_load_var(&b->nb, idx_var);
+      nir_break_if(&b->nb, nir_uge_imm(&b->nb, idx, src0->type->length));
 
-   intrin->const_index[0] = const_idx0;
-   intrin->const_index[1] = const_idx1;
+      nir_def *lane0 = nir_load_array_var(&b->nb, src0->var, idx);
+      nir_def *lane1 = src1 ? nir_load_array_var(&b->nb, src1->var, idx) : NULL;
 
-   nir_builder_instr_insert(&b->nb, &intrin->instr);
+      nir_def *lane =
+         vtn_build_subgroup_intrinsic(b, nir_op,
+                                      glsl_get_scalar_type(src0->type->type),
+                                      lane0, lane1, index,
+                                      const_idx0, const_idx1);
 
-   dst->def = &intrin->def;
+      nir_store_array_var(&b->nb, dst->var, idx, lane, 1);
+      nir_store_var(&b->nb, idx_var, nir_iadd_imm(&b->nb, idx, 1), 1);
+      nir_pop_loop(&b->nb, loop);
+   } else {
+      vtn_assert(dst->type->type == src0->type->type);
+      vtn_assert(glsl_type_is_vector_or_scalar(dst->type->type));
+      dst->def =
+         vtn_build_subgroup_intrinsic(b, nir_op, dst->type->type,
+                                      src0->def, src1 ? src1->def : NULL, index,
+                                      const_idx0, const_idx1);
+   }
 
    return dst;
+}
+
+static void
+vtn_handle_subgroup_vote(struct vtn_builder *b, SpvOp opcode,
+                         const uint32_t *w, unsigned count)
+{
+   const unsigned expected_count =
+      opcode == SpvOpSubgroupAllKHR ||
+      opcode == SpvOpSubgroupAnyKHR ||
+      opcode == SpvOpSubgroupAllEqualKHR ||
+      opcode == SpvOpGroupNonUniformQuadAllKHR ||
+      opcode == SpvOpGroupNonUniformQuadAnyKHR ? 4 : 5;
+   vtn_assert(count == expected_count);
+
+   struct vtn_type *dest_type = vtn_get_type(b, w[1]);
+   vtn_fail_if(dest_type->type != glsl_bool_type(),
+               "OpGroupNonUniform(All|Any|AllEqual) must return a bool");
+
+   struct vtn_ssa_value *vtn_src[1] = { NULL, };
+   vtn_collect_ssa_sources(b, &w[count - 1], vtn_src, ARRAY_SIZE(vtn_src));
+
+   if (vtn_src[0]->type->base_type == vtn_base_type_long_vector) {
+      nir_intrinsic_op lane_op;
+      bool accum_all;
+
+      switch (opcode) {
+      case SpvOpGroupNonUniformAll:
+      case SpvOpGroupAll:
+      case SpvOpSubgroupAllKHR:
+         lane_op = nir_intrinsic_vote_all;
+         accum_all = true;
+         break;
+      case SpvOpGroupNonUniformAny:
+      case SpvOpGroupAny:
+      case SpvOpSubgroupAnyKHR:
+         lane_op = nir_intrinsic_vote_any;
+         accum_all = false;
+         break;
+      case SpvOpSubgroupAllEqualKHR:
+         lane_op = nir_intrinsic_vote_ieq;
+         accum_all = true;
+         break;
+      case SpvOpGroupNonUniformAllEqual:
+         switch (glsl_get_base_type(
+                   glsl_get_scalar_type(vtn_src[0]->type->type))) {
+         case GLSL_TYPE_FLOAT:
+         case GLSL_TYPE_FLOAT16:
+         case GLSL_TYPE_DOUBLE:
+            lane_op = nir_intrinsic_vote_feq;
+            break;
+         case GLSL_TYPE_UINT:
+         case GLSL_TYPE_INT:
+         case GLSL_TYPE_UINT8:
+         case GLSL_TYPE_INT8:
+         case GLSL_TYPE_UINT16:
+         case GLSL_TYPE_INT16:
+         case GLSL_TYPE_UINT64:
+         case GLSL_TYPE_INT64:
+         case GLSL_TYPE_BOOL:
+            lane_op = nir_intrinsic_vote_ieq;
+            break;
+         default:
+            UNREACHABLE("Unhandled type");
+         }
+         accum_all = true;
+         break;
+      default:
+         UNREACHABLE("invalid subgroup vote opcode");
+      }
+
+      struct vtn_reduction_ctx r = {0};
+      vtn_reduction_prepare(b, &r, vtn_src, ARRAY_SIZE(vtn_src));
+      vtn_reduction_start(b, &r, glsl_bool_type(),
+                          nir_imm_bool(&b->nb, accum_all),
+                          "long_vector_subgroup_vote_acc");
+
+      nir_intrinsic_instr *intrin =
+         nir_intrinsic_instr_create(b->nb.shader, lane_op);
+      nir_def *lane = r.srcs[0]->def;
+      if (nir_intrinsic_infos[lane_op].src_components[0] == 0)
+         intrin->num_components = lane->num_components;
+      intrin->src[0] = nir_src_for_ssa(lane);
+      nir_def_init_for_type(&intrin->instr, &intrin->def, glsl_bool_type());
+      nir_builder_instr_insert(&b->nb, &intrin->instr);
+
+      nir_def *acc = vtn_reduction_accumulator(b, &r);
+      vtn_reduction_update(b, &r,
+                           accum_all ?
+                              nir_iand(&b->nb, acc, &intrin->def) :
+                              nir_ior(&b->nb, acc, &intrin->def));
+
+      nir_def *def = vtn_reduction_finish(b, &r);
+      vtn_push_ssa_value(b, w[2],
+                         vtn_reduction_result(b, &r, dest_type, def));
+      return;
+   }
+
+   nir_def *src0 = vtn_src[0]->def;
+
+   if (opcode == SpvOpGroupNonUniformQuadAllKHR ||
+       opcode == SpvOpGroupNonUniformQuadAnyKHR) {
+      nir_def *dest = opcode == SpvOpGroupNonUniformQuadAllKHR ?
+         nir_quad_vote_all(&b->nb, 1, src0) :
+         nir_quad_vote_any(&b->nb, 1, src0);
+      vtn_push_nir_ssa(b, w[2], dest);
+      return;
+   }
+
+   nir_intrinsic_op op;
+   switch (opcode) {
+   case SpvOpGroupNonUniformAll:
+   case SpvOpGroupAll:
+   case SpvOpSubgroupAllKHR:
+      op = nir_intrinsic_vote_all;
+      break;
+   case SpvOpGroupNonUniformAny:
+   case SpvOpGroupAny:
+   case SpvOpSubgroupAnyKHR:
+      op = nir_intrinsic_vote_any;
+      break;
+   case SpvOpSubgroupAllEqualKHR:
+      op = nir_intrinsic_vote_ieq;
+      break;
+   case SpvOpGroupNonUniformAllEqual:
+      switch (glsl_get_base_type(vtn_src[0]->type->type)) {
+      case GLSL_TYPE_FLOAT:
+      case GLSL_TYPE_FLOAT16:
+      case GLSL_TYPE_DOUBLE:
+         op = nir_intrinsic_vote_feq;
+         break;
+      case GLSL_TYPE_UINT:
+      case GLSL_TYPE_INT:
+      case GLSL_TYPE_UINT8:
+      case GLSL_TYPE_INT8:
+      case GLSL_TYPE_UINT16:
+      case GLSL_TYPE_INT16:
+      case GLSL_TYPE_UINT64:
+      case GLSL_TYPE_INT64:
+      case GLSL_TYPE_BOOL:
+         op = nir_intrinsic_vote_ieq;
+         break;
+      default:
+         UNREACHABLE("Unhandled type");
+      }
+      break;
+   default:
+      UNREACHABLE("invalid subgroup vote opcode");
+   }
+
+   nir_intrinsic_instr *intrin =
+      nir_intrinsic_instr_create(b->nb.shader, op);
+   if (nir_intrinsic_infos[op].src_components[0] == 0)
+      intrin->num_components = src0->num_components;
+   intrin->src[0] = nir_src_for_ssa(src0);
+   nir_def_init_for_type(&intrin->instr, &intrin->def, dest_type->type);
+   nir_builder_instr_insert(&b->nb, &intrin->instr);
+
+   vtn_push_nir_ssa(b, w[2], &intrin->def);
 }
 
 void
@@ -168,70 +375,9 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
    case SpvOpGroupAny:
    case SpvOpSubgroupAllKHR:
    case SpvOpSubgroupAnyKHR:
-   case SpvOpSubgroupAllEqualKHR: {
-      vtn_fail_if(dest_type->type != glsl_bool_type(),
-                  "OpGroupNonUniform(All|Any|AllEqual) must return a bool");
-      nir_intrinsic_op op;
-      switch (opcode) {
-      case SpvOpGroupNonUniformAll:
-      case SpvOpGroupAll:
-      case SpvOpSubgroupAllKHR:
-         op = nir_intrinsic_vote_all;
-         break;
-      case SpvOpGroupNonUniformAny:
-      case SpvOpGroupAny:
-      case SpvOpSubgroupAnyKHR:
-         op = nir_intrinsic_vote_any;
-         break;
-      case SpvOpSubgroupAllEqualKHR:
-         op = nir_intrinsic_vote_ieq;
-         break;
-      case SpvOpGroupNonUniformAllEqual:
-         switch (glsl_get_base_type(vtn_ssa_value(b, w[4])->type)) {
-         case GLSL_TYPE_FLOAT:
-         case GLSL_TYPE_FLOAT16:
-         case GLSL_TYPE_DOUBLE:
-            op = nir_intrinsic_vote_feq;
-            break;
-         case GLSL_TYPE_UINT:
-         case GLSL_TYPE_INT:
-         case GLSL_TYPE_UINT8:
-         case GLSL_TYPE_INT8:
-         case GLSL_TYPE_UINT16:
-         case GLSL_TYPE_INT16:
-         case GLSL_TYPE_UINT64:
-         case GLSL_TYPE_INT64:
-         case GLSL_TYPE_BOOL:
-            op = nir_intrinsic_vote_ieq;
-            break;
-         default:
-            UNREACHABLE("Unhandled type");
-         }
-         break;
-      default:
-         UNREACHABLE("Unhandled opcode");
-      }
-
-      nir_def *src0;
-      if (opcode == SpvOpGroupNonUniformAll || opcode == SpvOpGroupAll ||
-          opcode == SpvOpGroupNonUniformAny || opcode == SpvOpGroupAny ||
-          opcode == SpvOpGroupNonUniformAllEqual) {
-         src0 = vtn_get_nir_ssa(b, w[4]);
-      } else {
-         src0 = vtn_get_nir_ssa(b, w[3]);
-      }
-      nir_intrinsic_instr *intrin =
-         nir_intrinsic_instr_create(b->nb.shader, op);
-      if (nir_intrinsic_infos[op].src_components[0] == 0)
-         intrin->num_components = src0->num_components;
-      intrin->src[0] = nir_src_for_ssa(src0);
-      nir_def_init_for_type(&intrin->instr, &intrin->def,
-                            dest_type->type);
-      nir_builder_instr_insert(&b->nb, &intrin->instr);
-
-      vtn_push_nir_ssa(b, w[2], &intrin->def);
+   case SpvOpSubgroupAllEqualKHR:
+      vtn_handle_subgroup_vote(b, opcode, w, count);
       break;
-   }
 
    case SpvOpGroupNonUniformShuffle:
    case SpvOpGroupNonUniformShuffleXor:
@@ -292,9 +438,9 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
 
       struct vtn_ssa_value *value = vtn_ssa_value(b, w[4]);
       struct vtn_ssa_value *delta = vtn_ssa_value(b, w[5]);
-      vtn_push_nir_ssa(b, w[2],
+      vtn_push_ssa_value(b, w[2],
          vtn_build_subgroup_instr(b, nir_intrinsic_rotate,
-                                  value, NULL, delta->def, cluster_size, 0)->def);
+                                  value, NULL, delta->def, cluster_size, 0));
       break;
    }
 
@@ -340,16 +486,10 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
       break;
    }
 
-   case SpvOpGroupNonUniformQuadAllKHR: {
-      nir_def *dest = nir_quad_vote_all(&b->nb, 1, vtn_get_nir_ssa(b, w[3]));
-      vtn_push_nir_ssa(b, w[2], dest);
+   case SpvOpGroupNonUniformQuadAllKHR:
+   case SpvOpGroupNonUniformQuadAnyKHR:
+      vtn_handle_subgroup_vote(b, opcode, w, count);
       break;
-   }
-   case SpvOpGroupNonUniformQuadAnyKHR: {
-      nir_def *dest = nir_quad_vote_any(&b->nb, 1, vtn_get_nir_ssa(b, w[3]));
-      vtn_push_nir_ssa(b, w[2], dest);
-      break;
-   }
 
    case SpvOpGroupNonUniformIAdd:
    case SpvOpGroupNonUniformFAdd:

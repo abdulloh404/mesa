@@ -138,12 +138,13 @@ vtn_copy_value(struct vtn_builder *b, uint32_t src_value_id,
                "Result Type must equal Operand type");
 
    if (src->value_type == vtn_value_type_ssa && src->ssa->is_variable) {
-      nir_variable *dst_var =
-         nir_local_variable_create(b->nb.impl, src->ssa->type, "var_copy");
+      nir_variable *dst_var = nir_local_variable_create(
+         b->nb.impl, src->ssa->type->type, "var_copy");
       nir_deref_instr *dst_deref = nir_build_deref_var(&b->nb, dst_var);
       nir_deref_instr *src_deref = vtn_get_deref_for_ssa_value(b, src->ssa);
 
-      vtn_local_store(b, vtn_local_load(b, src_deref, 0), dst_deref, 0);
+      vtn_local_store(b, vtn_local_load(b, src_deref, 0, src->ssa->type),
+                      dst_deref, 0);
 
       vtn_push_var_ssa(b, dst_value_id, dst_var);
       return;
@@ -322,6 +323,7 @@ vtn_create_internal_pointer_type(struct vtn_builder *b,
    t->pointed = pointed;
    t->storage_class = original->storage_class;
    t->type = original->type;
+   t->length = original->length;
    t->stride = original->stride;
    return t;
 }
@@ -493,6 +495,13 @@ vtn_pointer_dereference(struct vtn_builder *b,
          unsigned field = deref_chain->link[idx].id;
          tail = nir_build_deref_struct(&b->nb, tail, field);
          type = type->members[field];
+      } else if (type->base_type == vtn_base_type_vector &&
+                 type->length == 1) {
+         /* One-component vectors retain their SPIR-V vector type in VTN but
+          * use the scalar element type in NIR.  Component zero therefore has
+          * the same address as the vector itself.
+          */
+         type = type->array_element;
       } else {
          nir_def *arr_index =
             vtn_access_link_as_ssa(b, deref_chain->link[idx], 1,
@@ -550,6 +559,13 @@ _vtn_local_load_store(struct vtn_builder *b, bool load, nir_deref_instr *deref,
       } else {
          nir_deref_instr *src_deref = vtn_get_deref_for_ssa_value(b, inout);
          nir_cmat_copy(&b->nb, &deref->def, &src_deref->def);
+      }
+   } else if (glsl_type_is_array(deref->type) && inout->is_variable) {
+      nir_deref_instr *var_deref = vtn_get_deref_for_ssa_value(b, inout);
+      if (load) {
+         nir_copy_deref(&b->nb, var_deref, deref);
+      } else {
+         nir_copy_deref(&b->nb, deref, var_deref);
       }
    } else if (glsl_type_is_vector_or_scalar(deref->type)) {
       if (load) {
@@ -614,27 +630,24 @@ get_deref_tail(nir_deref_instr *deref)
 
 struct vtn_ssa_value *
 vtn_local_load(struct vtn_builder *b, nir_deref_instr *src,
-               enum gl_access_qualifier access)
+               enum gl_access_qualifier access,
+               const struct vtn_type *value_type)
 {
+   assert(value_type);
+   struct vtn_ssa_value *val = vtn_create_ssa_value(b, value_type);
+
    nir_deref_instr *src_tail = get_deref_tail(src);
-   struct vtn_ssa_value *val = vtn_create_ssa_value(b, src_tail->type);
-   _vtn_local_load_store(b, true, src_tail, val, access);
-
-   if (src_tail != src) {
-      val->type = src->type;
-
-      if (glsl_type_is_cmat(src_tail->type)) {
-         assert(val->is_variable);
-         nir_deref_instr *mat = vtn_get_deref_for_ssa_value(b, val);
-
-         /* Reset is_variable because we are repurposing val. */
-         val->is_variable = false;
-         val->def = nir_cmat_extract(&b->nb,
-                                     glsl_get_bit_size(src->type),
-                                     &mat->def, src->arr.index.ssa);
-      } else {
-         val->def = nir_vector_extract(&b->nb, val->def, src->arr.index.ssa);
-      }
+   if (src_tail == src) {
+      _vtn_local_load_store(b, true, src, val, access);
+   } else if (glsl_type_is_cmat(src_tail->type)) {
+      nir_deref_instr *mat =
+         vtn_create_cmat_temporary(b, src_tail->type, "cmat_ssa");
+      nir_cmat_copy(&b->nb, &mat->def, &src_tail->def);
+      val->def = nir_cmat_extract(&b->nb, glsl_get_bit_size(src->type),
+                                 &mat->def, src->arr.index.ssa);
+   } else {
+      nir_def *whole = nir_load_deref_with_access(&b->nb, src_tail, access);
+      val->def = nir_vector_extract(&b->nb, whole, src->arr.index.ssa);
    }
 
    return val;
@@ -647,7 +660,8 @@ vtn_local_store(struct vtn_builder *b, struct vtn_ssa_value *src,
    nir_deref_instr *dest_tail = get_deref_tail(dest);
 
    if (dest_tail != dest) {
-      struct vtn_ssa_value *val = vtn_create_ssa_value(b, dest_tail->type);
+      struct vtn_ssa_value *val = vtn_create_ssa_value(
+         b, vtn_type_from_glsl(b, dest_tail->type));
       _vtn_local_load_store(b, true, dest_tail, val, access);
 
       if (glsl_type_is_cmat(dest_tail->type)) {
@@ -725,6 +739,21 @@ _vtn_variable_load_store(struct vtn_builder *b, bool load,
       return;
    }
 
+   if (ptr->type->pointed->base_type == vtn_base_type_long_vector &&
+       (load || (*inout)->is_variable)) {
+      nir_deref_instr *deref = vtn_pointer_to_deref(b, ptr);
+      nir_deref_instr *var_deref = vtn_get_deref_for_ssa_value(b, *inout);
+
+      if (load) {
+         nir_copy_deref_with_access(&b->nb, var_deref, deref,
+                                    0, ptr->type->pointed->access | access);
+      } else {
+         nir_copy_deref_with_access(&b->nb, deref, var_deref,
+                                    ptr->type->pointed->access | access, 0);
+      }
+      return;
+   }
+
    enum glsl_base_type base_type = glsl_get_base_type(ptr->type->pointed->type);
    switch (base_type) {
    case GLSL_TYPE_UINT:
@@ -765,7 +794,9 @@ _vtn_variable_load_store(struct vtn_builder *b, bool load,
             }
          } else {
             if (load) {
-               *inout = vtn_local_load(b, deref, ptr->type->pointed->access | access);
+               *inout = vtn_local_load(
+                  b, deref, ptr->type->pointed->access | access,
+                  ptr->type->pointed);
             } else {
                vtn_local_store(b, *inout, deref, ptr->type->pointed->access | access);
             }
@@ -802,7 +833,7 @@ struct vtn_ssa_value *
 vtn_variable_load(struct vtn_builder *b, struct vtn_pointer *src,
                   enum gl_access_qualifier access)
 {
-   struct vtn_ssa_value *val = vtn_create_ssa_value(b, src->type->pointed->type);
+   struct vtn_ssa_value *val = vtn_create_ssa_value(b, src->type->pointed);
    _vtn_variable_load_store(b, true, src, src->access | access, &val);
    return val;
 }
@@ -2155,6 +2186,27 @@ vtn_type_is_ray_query(struct vtn_type *type)
    return vtn_type_without_array(type)->base_type == vtn_base_type_ray_query;
 }
 
+static bool
+vtn_type_contains_storage_class_restricted_vector(const struct vtn_type *type)
+{
+   switch (type->base_type) {
+   case vtn_base_type_vector:
+   case vtn_base_type_long_vector:
+      return type->length > 4;
+   case vtn_base_type_array:
+   case vtn_base_type_matrix:
+      return vtn_type_contains_storage_class_restricted_vector(type->array_element);
+   case vtn_base_type_struct:
+      for (unsigned i = 0; i < type->length; i++) {
+         if (vtn_type_contains_storage_class_restricted_vector(type->members[i]))
+            return true;
+      }
+      return false;
+   default:
+      return false;
+   }
+}
+
 static void
 vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
                     struct vtn_type *ptr_type, struct vtn_type *data_type,
@@ -2166,6 +2218,30 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
    enum vtn_variable_mode mode;
    nir_variable_mode nir_mode;
    mode = vtn_storage_class_to_mode(b, storage_class, without_array, &nir_mode);
+
+   switch (mode) {
+   case vtn_variable_mode_function:
+   case vtn_variable_mode_private:
+   case vtn_variable_mode_ubo:
+   case vtn_variable_mode_ssbo:
+   case vtn_variable_mode_phys_ssbo:
+   case vtn_variable_mode_workgroup:
+   case vtn_variable_mode_push_constant:
+   case vtn_variable_mode_shader_record:
+   case vtn_variable_mode_cross_workgroup:
+   case vtn_variable_mode_generic:
+      break;
+   default:
+      vtn_fail_if(b->enabled_capabilities.LongVectorEXT &&
+                  vtn_type_contains_storage_class_restricted_vector(data_type),
+                  "Vector types with more than four components (or types "
+                  "containing them) can only be allocated in the Function, "
+                  "Private, Uniform, Workgroup, StorageBuffer, "
+                  "PhysicalStorageBuffer, PushConstant, "
+                  "ShaderRecordBufferKHR, CrossWorkgroup, and Generic "
+                  "storage classes");
+      break;
+   }
 
    switch (mode) {
    case vtn_variable_mode_ubo:
@@ -2873,6 +2949,7 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
 
       ptr_type->type = nir_address_format_to_glsl_type(
          vtn_mode_to_address_format(b, vtn_variable_mode_function));
+      ptr_type->length = glsl_get_vector_elements(ptr_type->type);
 
       vtn_create_variable(b, val, ptr_type, sampler_type, ptr_type->storage_class, NULL);
 
@@ -3106,6 +3183,7 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
       buffer_type->base_type = vtn_base_type_buffer;
       buffer_type->storage_class = res_type->storage_class;
       buffer_type->type = nir_address_format_to_glsl_type(addr_format);
+      buffer_type->length = glsl_get_vector_elements(buffer_type->type);
 
       /* buffer is always an untyped pointer */
       src = vtn_cast_pointer(b, src, buffer_type);
@@ -3148,7 +3226,7 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
                   "OpTypeBool.  Doing an implicit conversion to work around "
                   "the problem.");
          struct vtn_ssa_value *bool_ssa =
-            vtn_create_ssa_value(b, dest->type->pointed->type);
+            vtn_create_ssa_value(b, dest->type->pointed);
          bool_ssa->def = nir_i2b(&b->nb, vtn_ssa_value(b, w[2])->def);
          vtn_variable_store(b, bool_ssa, dest, 0);
          break;
