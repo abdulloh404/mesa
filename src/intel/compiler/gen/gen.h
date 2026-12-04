@@ -316,6 +316,12 @@ gen_urb_desc gen_urb_desc_decode(const struct intel_device_info *devinfo,
 uint32_t gen_urb_desc_encode(const struct intel_device_info *devinfo,
                              const gen_urb_desc *desc);
 
+gen_sampler_64bit_desc gen_sampler_64bit_desc_decode(const struct intel_device_info *devinfo,
+                                                     uint64_t desc);
+
+uint64_t gen_sampler_64bit_desc_encode(const struct intel_device_info *devinfo,
+                                       const gen_sampler_64bit_desc *desc);
+
 gen_sampler_desc gen_sampler_desc_decode(const struct intel_device_info *devinfo,
                                          uint32_t desc);
 

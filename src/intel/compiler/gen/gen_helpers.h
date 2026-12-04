@@ -794,6 +794,48 @@ lsc_fence_msg_desc_backup_routing(const struct intel_device_info *devinfo,
    return (enum lsc_backup_fence_routing)GET_BITS(desc, 18, 18);
 }
 
+static inline bool
+gen_sampler_message_is_gather4(unsigned msg_type)
+{
+   switch (msg_type) {
+   case GEN_SAMPLER_MESSAGE_SAMPLE_GATHER4:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_B:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_GATHER4_C:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO:
+   case GEN_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_B:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_I:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_I_C:
+   case GEN_XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L_C:
+      return true;
+   default:
+      return false;
+   }
+}
+
+/** Converts a sampler descriptor to the equivelant 64-bit descriptor */
+static inline gen_sampler_64bit_desc
+gen_sampler_desc_to_64bit(const struct intel_device_info *devinfo,
+                          const gen_sampler_desc *old_desc)
+{
+   gen_sampler_64bit_desc desc = {};
+
+   desc.msg_type = old_desc->msg_type;
+   desc.surface_state_index = old_desc->bti;
+   desc.sampler_state_index = old_desc->sampler_index;
+   desc.return_hp = old_desc->return_hp;
+   desc.payload_hp = old_desc->simd_mode == GEN_XE2_SAMPLER_SIMD_MODE_SIMD16H ||
+                     old_desc->simd_mode == GEN_XE2_SAMPLER_SIMD_MODE_SIMD32H;
+   return desc;
+}
+
 /**
  * Construct a scheduling annotation with a single RegDist dependency.  This
  * synchronizes with the completion of the d-th previous in-order instruction.

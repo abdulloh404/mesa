@@ -396,6 +396,60 @@ gen_urb_desc_encode(const struct intel_device_info *devinfo,
           SET_BITS(desc->per_slot_offset, 17, 17);
 }
 
+gen_sampler_64bit_desc
+gen_sampler_64bit_desc_decode(const struct intel_device_info *devinfo,
+                              uint64_t raw_desc)
+{
+   gen_sampler_64bit_desc desc = {};
+
+   desc.msg_type = GET_BITS_64(raw_desc, 5, 0);
+   desc.enable_lsc_backing = GET_BITS_64(raw_desc, 6, 6);
+   desc.payload_hp = GET_BITS_64(raw_desc, 14, 14);
+   desc.return_hp = GET_BITS_64(raw_desc, 15, 15);
+   desc.trtt_null = GET_BITS_64(raw_desc, 20, 20);
+   desc.feedback_message = GET_BITS_64(raw_desc, 21, 21);
+   desc.surface_state_index = GET_BITS_64(raw_desc, 26, 22);
+   desc.sampler_state_index = GET_BITS_64(raw_desc, 29, 27);
+   desc.offsets[0] = util_sign_extend(GET_BITS_64(raw_desc, 41, 38), 4);
+   desc.offsets[1] = util_sign_extend(GET_BITS_64(raw_desc, 37, 34), 4);
+   desc.offsets[2] = util_sign_extend(GET_BITS_64(raw_desc, 33, 30), 4);
+
+   if (gen_sampler_message_is_gather4(desc.msg_type))
+      desc.gather_component = GET_BITS_64(raw_desc, 10, 9);
+   else
+      desc.write_channel_mask = GET_BITS_64(raw_desc, 10, 7);
+
+   return desc;
+}
+
+uint64_t
+gen_sampler_64bit_desc_encode(const struct intel_device_info *devinfo,
+                              const gen_sampler_64bit_desc *desc)
+{
+   /* Sampler doesn't support CacheMode overwrite Field MBZ */
+   unsigned cache_mode_load = 0;
+
+   uint64_t raw_desc = SET_BITS_64(desc->msg_type, 5, 0) |
+                       SET_BITS_64(desc->enable_lsc_backing, 6, 6) |
+                       SET_BITS_64(desc->payload_hp, 14, 14) |
+                       SET_BITS_64(desc->return_hp, 15, 15) |
+                       SET_BITS_64(cache_mode_load, 19, 16) |
+                       SET_BITS_64(desc->trtt_null, 20, 20) |
+                       SET_BITS_64(desc->feedback_message, 21, 21) |
+                       SET_BITS_64(desc->surface_state_index, 26, 22) |
+                       SET_BITS_64(desc->sampler_state_index, 29, 27) |
+                       util_bitpack_sint(desc->offsets[2], 30, 33) |
+                       util_bitpack_sint(desc->offsets[1], 34, 37) |
+                       util_bitpack_sint(desc->offsets[0], 38, 41);
+
+   if (gen_sampler_message_is_gather4(desc->msg_type))
+      raw_desc |= SET_BITS_64(desc->gather_component, 10, 9);
+   else
+      raw_desc |= SET_BITS_64(desc->write_channel_mask, 10, 7);
+
+   return raw_desc;
+}
+
 gen_sampler_desc
 gen_sampler_desc_decode(const struct intel_device_info *devinfo,
                         uint32_t raw_desc)

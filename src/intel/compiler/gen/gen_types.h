@@ -138,6 +138,27 @@ typedef struct gen_urb_desc {
    bool per_slot_offset;
 } gen_urb_desc;
 
+/* Sampler descriptor (Xe3p/Efficient64). */
+typedef struct gen_sampler_64bit_desc {
+   unsigned msg_type;
+   unsigned surface_state_index;
+   unsigned sampler_state_index;
+   signed offsets[3];
+   bool payload_hp;
+   bool return_hp;
+   bool trtt_null;
+   bool feedback_message;
+   bool enable_lsc_backing;
+
+   union {
+      /** Non-TG4 */
+      uint8_t write_channel_mask;
+
+      /** TG4 */
+      uint8_t gather_component;
+   };
+} gen_sampler_64bit_desc;
+
 /* Sampler descriptor (pre-LSC; Xe2+ sampler is not LSC).
  *
  *   desc[7:0]    bti
