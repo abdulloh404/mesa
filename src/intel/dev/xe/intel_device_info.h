@@ -37,3 +37,6 @@ intel_device_info_xe_query_regions(int fd, struct intel_device_info *devinfo,
 
 void *
 intel_device_info_xe_query_hwconfig(int fd, int32_t *len);
+
+void
+intel_device_info_xe_query_workarounds(int fd, struct intel_device_info *devinfo);
