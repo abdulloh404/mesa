@@ -41,6 +41,19 @@ d3d12_video_encoder_references_manager_hevc::get_current_frame_picture_control_d
 
    *codecAllocation.pHEVCPicData = m_curFrameState;
 
+   if ((m_curFrameState.FrameType == D3D12_VIDEO_ENCODER_FRAME_TYPE_HEVC_P_FRAME) ||
+       (m_curFrameState.FrameType == D3D12_VIDEO_ENCODER_FRAME_TYPE_HEVC_B_FRAME)) {
+      // Only the DPB entries the current picture needs are sent to EncodeFrame
+      codecAllocation.pHEVCPicData->ReferenceFramesReconPictureDescriptorsCount =
+         static_cast<UINT>(m_EncodeFrameDpbArgs.descriptors.size());
+      codecAllocation.pHEVCPicData->pReferenceFramesReconPictureDescriptors =
+         m_EncodeFrameDpbArgs.descriptors.data();
+      if (m_curFrameState.List0ReferenceFramesCount > 0)
+         codecAllocation.pHEVCPicData->pList0ReferenceFrames = m_EncodeFrameDpbArgs.list0.data();
+      if (m_curFrameState.List1ReferenceFramesCount > 0)
+         codecAllocation.pHEVCPicData->pList1ReferenceFrames = m_EncodeFrameDpbArgs.list1.data();
+   }
+
    return true;
 }
 
@@ -57,11 +70,16 @@ d3d12_video_encoder_references_manager_hevc::get_current_reference_frames()
    // and return references information for inter frames (eg.P/B) and I frame that doesn't flush DPB
 
    if (m_curFrameState.FrameType != D3D12_VIDEO_ENCODER_FRAME_TYPE_HEVC_IDR_FRAME) {
-      retVal.NumTexture2Ds = static_cast<UINT>(m_CurrentFrameReferencesData.ReferenceTextures.pResources.size());
-      retVal.ppTexture2Ds = m_CurrentFrameReferencesData.ReferenceTextures.pResources.data();
+      const bool bInterFrame = (m_curFrameState.FrameType == D3D12_VIDEO_ENCODER_FRAME_TYPE_HEVC_P_FRAME) ||
+                               (m_curFrameState.FrameType == D3D12_VIDEO_ENCODER_FRAME_TYPE_HEVC_B_FRAME);
+      // For P/B frames only the DPB entries the current picture needs are sent to EncodeFrame
+      d3d12_video_dpb &textures = bInterFrame ? m_EncodeFrameDpbArgs.textures :
+                                                      m_CurrentFrameReferencesData.ReferenceTextures;
+      retVal.NumTexture2Ds = static_cast<UINT>(textures.pResources.size());
+      retVal.ppTexture2Ds = textures.pResources.data();
 
       // D3D12 Encode expects null subresources for AoT
-      retVal.pSubresources = m_fArrayOfTextures ? nullptr : m_CurrentFrameReferencesData.ReferenceTextures.pSubresources.data();
+      retVal.pSubresources = m_fArrayOfTextures ? nullptr : textures.pSubresources.data();
    }
 
    return retVal;
@@ -387,8 +405,81 @@ d3d12_video_encoder_references_manager_hevc::begin_frame(const d3d12_video_encod
       }
    }
 
+   build_encode_frame_dpb_args();
+
 #ifdef MESA_DEBUG
    print_dpb();
    print_l0_l1_lists();
 #endif
+}
+
+//
+// The full DPB state (m_CurrentFrameReferencesData) mirrors the app DPB. The app DPB can hold more pictures than
+// the ones the current picture needs, e.g. the picture before the only reference of a P frame, and D3D12 can
+// reject EncodeFrame when they are all passed down (E_INVALIDARG when closing the command list). So for P/B frames
+// build the arguments for EncodeFrame from the entries the current picture needs: the ones referenced by the
+// L0/L1 lists, the long term references and the current picture reconstruction. The resource indices and the
+// L0/L1 lists are remapped for the new indices.
+//
+// The current picture reconstruction is always the last entry, as the app DPB slot reuse can put it before the
+// pictures it references (e.g. the first P frame after an IDR) and D3D12 rejects such descriptors order.
+//
+void
+d3d12_video_encoder_references_manager_hevc::build_encode_frame_dpb_args()
+{
+   m_EncodeFrameDpbArgs.descriptors.clear();
+   m_EncodeFrameDpbArgs.textures.pResources.clear();
+   m_EncodeFrameDpbArgs.textures.pSubresources.clear();
+   m_EncodeFrameDpbArgs.list0.clear();
+   m_EncodeFrameDpbArgs.list1.clear();
+
+   if ((m_curFrameState.FrameType != D3D12_VIDEO_ENCODER_FRAME_TYPE_HEVC_P_FRAME) &&
+       (m_curFrameState.FrameType != D3D12_VIDEO_ENCODER_FRAME_TYPE_HEVC_B_FRAME))
+      return;
+
+   const std::vector<D3D12_VIDEO_ENCODER_REFERENCE_PICTURE_DESCRIPTOR_HEVC> &dpbDescs =
+      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors;
+   const d3d12_video_dpb &dpbTextures = m_CurrentFrameReferencesData.ReferenceTextures;
+   const UINT dpbSize = static_cast<UINT>(dpbDescs.size());
+
+   std::vector<bool> usedByLists(dpbSize, false);
+   for (UINT i = 0; i < m_curFrameState.List0ReferenceFramesCount; i++) {
+      assert(m_CurrentFrameReferencesData.pList0ReferenceFrames[i] < dpbSize);
+      usedByLists[m_CurrentFrameReferencesData.pList0ReferenceFrames[i]] = true;
+   }
+   for (UINT i = 0; i < m_curFrameState.List1ReferenceFramesCount; i++) {
+      assert(m_CurrentFrameReferencesData.pList1ReferenceFrames[i] < dpbSize);
+      usedByLists[m_CurrentFrameReferencesData.pList1ReferenceFrames[i]] = true;
+   }
+
+   std::vector<UINT> dpbToArgsIdx(dpbSize, 0);
+   std::vector<UINT> keptEntries;
+   int currentPicEntry = -1;
+   for (UINT i = 0; i < dpbSize; i++) {
+      const bool bIsCurrentPic = (currentPicEntry < 0) &&
+         (dpbDescs[i].PictureOrderCountNumber == m_curFrameState.PictureOrderCountNumber) &&
+         (dpbTextures.pResources[i] == m_CurrentFrameReferencesData.ReconstructedPicTexture.pReconstructedPicture);
+      if (bIsCurrentPic)
+         currentPicEntry = static_cast<int>(i);
+      else if (usedByLists[i] || dpbDescs[i].IsLongTermReference)
+         keptEntries.push_back(i);
+   }
+   if (currentPicEntry >= 0)
+      keptEntries.push_back(static_cast<UINT>(currentPicEntry));
+
+   for (UINT k = 0; k < keptEntries.size(); k++) {
+      const UINT i = keptEntries[k];
+      dpbToArgsIdx[i] = k;
+
+      D3D12_VIDEO_ENCODER_REFERENCE_PICTURE_DESCRIPTOR_HEVC desc = dpbDescs[i];
+      desc.ReconstructedPictureResourceIndex = k;
+      m_EncodeFrameDpbArgs.descriptors.push_back(desc);
+      m_EncodeFrameDpbArgs.textures.pResources.push_back(dpbTextures.pResources[i]);
+      m_EncodeFrameDpbArgs.textures.pSubresources.push_back(dpbTextures.pSubresources[i]);
+   }
+
+   for (UINT i = 0; i < m_curFrameState.List0ReferenceFramesCount; i++)
+      m_EncodeFrameDpbArgs.list0.push_back(dpbToArgsIdx[m_CurrentFrameReferencesData.pList0ReferenceFrames[i]]);
+   for (UINT i = 0; i < m_curFrameState.List1ReferenceFramesCount; i++)
+      m_EncodeFrameDpbArgs.list1.push_back(dpbToArgsIdx[m_CurrentFrameReferencesData.pList1ReferenceFrames[i]]);
 }

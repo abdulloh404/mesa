@@ -91,6 +91,19 @@ class d3d12_video_encoder_references_manager_hevc : public d3d12_video_encoder_r
 
    current_frame_references_data m_CurrentFrameReferencesData;
 
+   // Arguments handed over to EncodeFrame for P/B frames: the subset of the full DPB state kept in
+   // m_CurrentFrameReferencesData that the current picture needs (see build_encode_frame_dpb_args)
+   struct encode_frame_dpb_args
+   {
+      std::vector<D3D12_VIDEO_ENCODER_REFERENCE_PICTURE_DESCRIPTOR_HEVC> descriptors;
+      d3d12_video_dpb textures;
+      std::vector<UINT> list0;
+      std::vector<UINT> list1;
+   };
+
+   encode_frame_dpb_args m_EncodeFrameDpbArgs;
+   void build_encode_frame_dpb_args();
+
    bool m_isCurrentFrameUsedAsReference = false;
    D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_HEVC2 m_curFrameState = {};
    bool m_fArrayOfTextures = false;
