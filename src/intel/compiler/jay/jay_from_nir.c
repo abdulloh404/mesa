@@ -3263,7 +3263,8 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    unsigned payload_type_bit_size = 0;
    bool surface_bindless = false;
    bool sampler_bindless = false;
-   jay_def surface, sampler, packed_offsets = jay_null();
+   jay_def surface = jay_null(), sampler = jay_null();
+   jay_def packed_offsets = jay_null();
    jay_def payload[JAY_MAX_SAMPLER_MESSAGE_SIZE];
    int i;
    if ((i = nir_tex_instr_src_index(tex, nir_tex_src_texture_handle)) >= 0) {
@@ -3272,17 +3273,18 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
                                     &surface_bindless, NULL);
       if (jay_is_null(surface))
          surface = jay_imm(x);
-      assert(tex->texture_index == 0);
+      assert(tex->texture_index == 0 || b->shader->use_efficient_64bit);
    } else if ((i = nir_tex_instr_src_index(tex, nir_tex_src_texture_offset)) >=
               0) {
       unsigned x;
       surface = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
                                     &surface_bindless, NULL);
       if (jay_is_null(surface))
-         surface = jay_imm(x + tex->texture_index);
-      else if (tex->texture_index)
-         surface = jay_ADD_u32(b, surface, tex->texture_index);
+         surface = jay_imm(x);
+      assert(tex->texture_index == 0 || b->shader->use_efficient_64bit);
+      assert(surface_bindless || !b->shader->use_efficient_64bit);
    } else {
+      assert(!b->shader->use_efficient_64bit);
       surface = jay_imm(tex->texture_index);
    }
 
@@ -3292,18 +3294,21 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
                                     &sampler_bindless, NULL);
       if (jay_is_null(sampler))
          sampler = jay_imm(x);
-      assert(tex->sampler_index == 0);
+      assert(tex->sampler_index == 0 || b->shader->use_efficient_64bit);
+      assert(sampler_bindless || !b->shader->use_efficient_64bit);
    } else if ((i = nir_tex_instr_src_index(tex, nir_tex_src_sampler_offset)) >=
               0) {
       unsigned x;
       sampler = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
                                     &sampler_bindless, NULL);
       if (jay_is_null(sampler))
-         sampler = jay_imm(x + tex->sampler_index);
-      else if (tex->sampler_index)
-         sampler = jay_ADD_u32(b, sampler, tex->sampler_index);
-   } else {
+         sampler = jay_imm(x);
+      assert(tex->sampler_index == 0 || b->shader->use_efficient_64bit);
+      assert(sampler_bindless || !b->shader->use_efficient_64bit);
+   } else if (!b->shader->use_efficient_64bit) {
       sampler = jay_imm(tex->sampler_index);
+   } else {
+      sampler_bindless = true;
    }
 
    surface = emit_uniformize(nj, surface);
@@ -3504,12 +3509,13 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    bool residency = tex->is_sparse;
    unsigned null_mask_component = 0;
 
-   const bool needs_header = sampler_needs_header(op, tex->op, nj->devinfo) ||
-                             has_const_offsets ||
-                             !jay_is_null(packed_offsets) ||
-                             sampler_bindless ||
-                             is_high_sampler ||
-                             residency;
+   const bool needs_header = !b->shader->use_efficient_64bit &&
+                             (sampler_needs_header(op, tex->op, nj->devinfo) ||
+                              has_const_offsets ||
+                              !jay_is_null(packed_offsets) ||
+                              sampler_bindless ||
+                              is_high_sampler ||
+                              residency);
 
    uint8_t component_mask;
    if (tex->op == nir_texop_tg4) {
@@ -3518,8 +3524,9 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
       /* intel_nir_lower_sparse guarantees that texturing operations only
        * read the data, or the sparse residency code, but not both at once.
        *
-       * We need to use UGPRs for the residency result because the sampler
-       * returns the null pixel mask in lane 0, regardless of lanemasking.
+       * Before Efficient64, we need to use UGPRs for the residency result
+       * because the sampler returns the null pixel mask in lane 0,
+       * regardless of lanemasking.
        *
        * Unfortunately, the sampler doesn't allow us to writemask out all
        * four colour channels, so we have to needlessly return red.  This
@@ -3531,10 +3538,15 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
              tex->op == nir_texop_sparse_residency_txf_intel);
       assert(nir_def_components_read(&tex->def) == WRITEMASK_Y);
       component_mask = WRITEMASK_X;
-      unsigned red_grfs = payload_uniform ? 1 : jay_grf_per_gpr(b->shader);
-      unsigned grfs = red_grfs + 1;
-      tmp = jay_alloc_def(b, UGPR, 32, grfs * jay_ugpr_per_grf(b->shader));
-      null_mask_component = red_grfs * jay_ugpr_per_grf(b->shader);
+
+      if (b->shader->use_efficient_64bit) {
+         null_mask_component = 1;
+      } else {
+         unsigned red_grfs = payload_uniform ? 1 : jay_grf_per_gpr(b->shader);
+         unsigned grfs = red_grfs + 1;
+         tmp = jay_alloc_def(b, UGPR, 32, grfs * jay_ugpr_per_grf(b->shader));
+         null_mask_component = red_grfs * jay_ugpr_per_grf(b->shader);
+      }
    } else {
       component_mask = nir_def_components_read(&tex->def);
 
@@ -3573,7 +3585,21 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    }
 
    jay_def header = jay_null();
-   if (needs_header) {
+   if (b->shader->use_efficient_64bit) {
+      /* From 3D Sampler::Message Header/BSpec 56986(r50439):
+       *
+       *    "Noted that the 64bit efficiency header is use exclusively for
+       *     Feedback Surface, while when not in efficiency send the header is
+       *     picked based on header present bit."
+       * TODO: implement feedback surface support if needed
+       */
+      bool has_feedback_surface = false;
+
+      if (has_feedback_surface || op == BRW_SAMPLER_OPCODE_SAMPLEINFO) {
+         jay_def def = jay_imm(0);
+         header = build_msg_header(nj, &def);
+      }
+   } else if (needs_header) {
       uint32_t header2;
       if (tex->op == nir_texop_tg4) {
          /* Gathers have a component but no write mask */
@@ -3645,7 +3671,12 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    }
 
    assert(payload_type_bit_size == 16 || payload_type_bit_size == 32);
-   unsigned simd_mode = 0;
+
+   gen_sampler_desc desc = {
+      .msg_type = brw_get_sampler_hw_opcode(op),
+      .return_hp = tex->def.bit_size == 16,
+   };
+
    /* use simd4 if we have implicit derivative to calc derivatives properly */
    unsigned simd_width = payload_uniform ? (uses_implicit_derivative ? 4 : 1) :
                                            nj->s->dispatch_width;
@@ -3658,50 +3689,39 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
 
       if (payload_type_bit_size == 16) {
          assert(nj->devinfo->ver >= 11);
-         simd_mode = simd_width <= 8 ? GEN_GFX11_SAMPLER_SIMD_MODE_SIMD8H :
-                                       GEN_GFX11_SAMPLER_SIMD_MODE_SIMD16H;
+         desc.simd_mode =
+            simd_width <= 8 ? GEN_GFX11_SAMPLER_SIMD_MODE_SIMD8H :
+                              GEN_GFX11_SAMPLER_SIMD_MODE_SIMD16H;
       } else {
-         simd_mode = simd_width <= 8 ? GEN_SAMPLER_SIMD_MODE_SIMD8 :
-                                       GEN_SAMPLER_SIMD_MODE_SIMD16;
+         desc.simd_mode =
+            simd_width <= 8 ? GEN_SAMPLER_SIMD_MODE_SIMD8 :
+                              GEN_SAMPLER_SIMD_MODE_SIMD16;
       }
    } else {
       if (payload_type_bit_size == 16) {
-         simd_mode = simd_width <= 16 ? GEN_XE2_SAMPLER_SIMD_MODE_SIMD16H :
-                                        GEN_XE2_SAMPLER_SIMD_MODE_SIMD32H;
+         desc.simd_mode =
+            simd_width <= 16 ? GEN_XE2_SAMPLER_SIMD_MODE_SIMD16H :
+                               GEN_XE2_SAMPLER_SIMD_MODE_SIMD32H;
       } else {
-         simd_mode = simd_width <= 16 ? GEN_XE2_SAMPLER_SIMD_MODE_SIMD16 :
-                                        GEN_XE2_SAMPLER_SIMD_MODE_SIMD32;
+         desc.simd_mode =
+            simd_width <= 16 ? GEN_XE2_SAMPLER_SIMD_MODE_SIMD16 :
+                               GEN_XE2_SAMPLER_SIMD_MODE_SIMD32;
       }
    }
 
-   uint64_t desc = 0;
-   jay_def desc_src = jay_null(), ind_desc0_src = jay_null();
+   jay_def desc_src = jay_null();
+   jay_def ind_desc0_src = jay_null();
+   jay_def ind_desc1_src = jay_null();
 
-   unsigned sampler_imm = 0;
-   if (jay_is_imm(sampler) && !sampler_bindless) {
-      sampler_imm = jay_as_uint(sampler) % 16;
-   }
-
-   const unsigned msg_type = brw_get_sampler_hw_opcode(op);
-   bool is_16 = tex->def.bit_size == 16;
-   unsigned ret_type = is_16 ? GFX8_SAMPLER_RETURN_FORMAT_16BITS :
-                               GFX8_SAMPLER_RETURN_FORMAT_32BITS;
-
-   if (!surface_bindless &&
-       jay_is_imm(surface) &&
-       (jay_is_imm(sampler) || sampler_bindless)) {
-      desc = brw_sampler_desc(nj->devinfo, jay_as_uint(surface), sampler_imm,
-                              msg_type, simd_mode, ret_type);
-   } else if (surface_bindless) {
-      /* Bindless surface */
-      desc = brw_sampler_desc(nj->devinfo, GEN_BTI_BINDLESS, sampler_imm,
-                              msg_type, simd_mode, ret_type);
-
-      /* For bindless samplers, the entire address is included in the message
-       * header so we can leave the portion in the message descriptor 0.
+   if (surface_bindless) {
+      /* With Efficient64, surfaces are always bindless and we can provide an
+       * immediate offset to be added to the surface handle, on older platforms
+       * the bits are wasted by the GEN_BTI_BINDLESS magic value.
        */
-      if (!sampler_bindless && !jay_is_imm(sampler)) {
-         desc_src = jay_SHL_u32(b, sampler, 8);
+      if (b->shader->use_efficient_64bit) {
+         desc.bti = tex->texture_index;
+      } else {
+         desc.bti = GEN_BTI_BINDLESS;
       }
 
       /* We assume that the driver provided the handle in the top 20 bits so
@@ -3709,19 +3729,33 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
        * This will be moved to an address register in jay_lower_pre_ra.
        */
       ind_desc0_src = surface;
+   } else if (!jay_is_imm(surface)) {
+      desc_src = surface;
    } else {
-      /* Immediate portion of the descriptor */
-      desc = brw_sampler_desc(nj->devinfo, 0, 0, msg_type, simd_mode, ret_type);
+      desc.bti = jay_as_uint(surface);
+   }
 
-      if (sampler_bindless) {
-         desc_src = surface;
-      } else if (!sampler_bindless && jay_is_imm(sampler)) {
-         desc_src = jay_OR_u32(b, surface, jay_as_uint(sampler) << 8);
-      } else {
-         desc_src = jay_OR_u32(b, jay_SHL_u32(b, sampler, 8), surface);
+   if (sampler_bindless) {
+      /* With Efficient64, we use the second 64-bit descriptor for the sampler
+       * handle and we can provide an immediate offset to be added to the
+       * sampler handle, on older platforms the sampler handle goes in the
+       * header and we have no immediate offset.
+       */
+      if (b->shader->use_efficient_64bit) {
+         desc.sampler_index = tex->sampler_index;
+         ind_desc1_src = sampler;
       }
+   } else if (!jay_is_imm(sampler)) {
+      jay_def sampler_bits =
+         jay_SHL_u32(b, jay_AND_u32(b, sampler, 15), 8);
 
-      desc_src = jay_AND_u32(b, desc_src, 0xfff);
+      if (!jay_is_null(desc_src)) {
+         desc_src = jay_OR_u32(b, desc_src, sampler_bits);
+      } else {
+         desc_src = sampler_bits;
+      }
+   } else {
+      desc.sampler_index = jay_as_uint(sampler) % 16;
    }
 
    /* Pad out uniform sources to full GRFs as SEND does not support finer
@@ -3754,10 +3788,38 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
       }
    }
 
+   uint64_t msg_desc = 0;
+   if (b->shader->use_efficient_64bit) {
+      gen_sampler_64bit_desc desc64 =
+         gen_sampler_desc_to_64bit(b->shader->devinfo, &desc);
+
+      if (has_const_offsets) {
+         const unsigned num_components = nir_tex_instr_src_size(tex, offs_idx);
+         for (unsigned i = 0; i < num_components; i++) {
+            nir_scalar s = nir_scalar_resolved(tex->src[offs_idx].src.ssa, i);
+            assert(nir_scalar_is_const(s));
+            desc64.offsets[i] = nir_scalar_as_int(s);
+         }
+      }
+
+      desc64.trtt_null = residency;
+
+      if (tex->op == nir_texop_tg4) {
+         desc64.gather_component = tex->component;
+      } else {
+         desc64.write_channel_mask = component_mask;
+      }
+
+      msg_desc |= gen_sampler_64bit_desc_encode(b->shader->devinfo, &desc64);
+   } else {
+      msg_desc |= gen_sampler_desc_encode(b->shader->devinfo, &desc);
+   }
+
    enum jay_type src_type = jay_type(JAY_TYPE_U, payload_type_bit_size);
    enum jay_type dst_type = jay_type(JAY_TYPE_U, tex->def.bit_size);
-   jay_SEND(b, .sfid = GEN_SFID_SAMPLER, .msg_desc = desc, .desc = desc_src,
-            .ind_desc0 = ind_desc0_src, .header = header, .srcs = payload,
+   jay_SEND(b, .sfid = GEN_SFID_SAMPLER, .msg_desc = msg_desc,
+            .desc = desc_src, .ind_desc0 = ind_desc0_src,
+            .ind_desc1 = ind_desc1_src, .header = header, .srcs = payload,
             .nr_srcs = n_sources, .type = dst_type, .src_type = { src_type },
             .dst = tmp, .uniform = payload_uniform,
             .bindless = surface_bindless, .pure = true,
@@ -3768,7 +3830,15 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
 
    /* If we sampled into a temporary, copy out to the final */
    if (residency) {
-      jay_MOV(b, jay_extract(dst, 1), jay_extract(tmp, null_mask_component));
+      if (b->shader->use_efficient_64bit) {
+         /* Efficient64 returns a GPR, flagify with (x != 0) */
+         jay_CMP(b, jay_type(JAY_TYPE_U, desc.return_hp ? 16 : 32),
+                 GEN_CONDITION_NE, jay_extract(dst, 1),
+                 jay_extract(tmp, null_mask_component), 0);
+      } else {
+         jay_MOV(b, jay_extract(dst, 1),
+                 jay_extract(tmp, null_mask_component));
+      }
    } else if (!jay_defs_equivalent(dst, tmp)) {
       unsigned i = 0;
       unsigned tmp_stride =
