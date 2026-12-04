@@ -10605,23 +10605,9 @@ radv_CmdSetRenderingInputAttachmentIndices(VkCommandBuffer commandBuffer,
 }
 
 static void
-radv_handle_color_fbfetch_output(struct radv_cmd_buffer *cmd_buffer, struct radv_attachment *att, uint32_t layer_count,
-                                 uint32_t view_mask)
+radv_decompress_color_fbfetch_output(struct radv_cmd_buffer *cmd_buffer, struct radv_attachment *att,
+                                     uint32_t layer_count, uint32_t view_mask)
 {
-   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-
-   if (!device->vk.enabled_features.dynamicRenderingLocalRead)
-      return;
-
-   const struct radv_image *image = att->iview->image;
-   const uint32_t queue_mask = radv_image_queue_family_mask(att->iview->image, cmd_buffer->qf);
-   const bool is_dcc_compressed =
-      radv_layout_dcc_compressed(device, image, att->iview->vk.base_mip_level, att->layout, queue_mask);
-   const enum radv_fmask_compression fmask_comp = radv_layout_fmask_compression(device, image, att->layout, queue_mask);
-
-   if (!is_dcc_compressed && fmask_comp == RADV_FMASK_COMPRESSION_NONE)
-      return;
-
    const VkImageSubresourceRange range = vk_image_view_subresource_range(&att->iview->vk);
 
    /* Consider previous rendering work for WAW hazards. */
@@ -10643,6 +10629,27 @@ radv_handle_color_fbfetch_output(struct radv_cmd_buffer *cmd_buffer, struct radv
    cmd_buffer->state.flush_bits |= radv_dst_access_flush(
       cmd_buffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
       VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT, 0, att->iview->image, &range);
+}
+
+static void
+radv_handle_color_fbfetch_output(struct radv_cmd_buffer *cmd_buffer, struct radv_attachment *att, uint32_t layer_count,
+                                 uint32_t view_mask)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+
+   if (!device->vk.enabled_features.dynamicRenderingLocalRead)
+      return;
+
+   const struct radv_image *image = att->iview->image;
+   const uint32_t queue_mask = radv_image_queue_family_mask(att->iview->image, cmd_buffer->qf);
+   const bool is_dcc_compressed =
+      radv_layout_dcc_compressed(device, image, att->iview->vk.base_mip_level, att->layout, queue_mask);
+   const enum radv_fmask_compression fmask_comp = radv_layout_fmask_compression(device, image, att->layout, queue_mask);
+
+   if (!is_dcc_compressed && fmask_comp == RADV_FMASK_COMPRESSION_NONE)
+      return;
+
+   radv_decompress_color_fbfetch_output(cmd_buffer, att, layer_count, view_mask);
 }
 
 static void
@@ -15129,6 +15136,81 @@ radv_flush_for_advanced_blend(struct radv_cmd_buffer *cmd_buffer)
    }
 }
 
+static bool
+radv_color_attachment_is_compressed(const struct radv_cmd_buffer *cmd_buffer, const struct radv_attachment *att)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_image *image = att->iview->image;
+   const uint32_t queue_mask = radv_image_queue_family_mask(image, cmd_buffer->qf);
+
+   /* Image loads can't read fast-cleared CMASK, it needs a fast-clear eliminate. */
+   return radv_layout_dcc_compressed(device, image, att->iview->vk.base_mip_level, att->layout, queue_mask) ||
+          radv_layout_fmask_compression(device, image, att->layout, queue_mask) != RADV_FMASK_COMPRESSION_NONE ||
+          (radv_image_has_cmask(image) &&
+           radv_layout_can_fast_clear(device, image, att->iview->vk.base_mip_level, att->layout, queue_mask));
+}
+
+static void
+radv_decompress_color_attachments_in_rendering(struct radv_cmd_buffer *cmd_buffer, uint32_t att_mask)
+{
+   struct radv_rendering_state *render = &cmd_buffer->state.render;
+
+   u_foreach_bit (i, att_mask) {
+      const struct radv_attachment *att = &render->color_att[i];
+
+      if (!att->iview || !radv_color_attachment_is_compressed(cmd_buffer, att))
+         att_mask &= ~BITFIELD_BIT(i);
+   }
+
+   if (!att_mask)
+      return;
+
+   /* Decompressing uses meta operations with their own render pass instance. */
+   struct radv_rendering_state saved_render = *render;
+   render->active = false;
+
+   /* Conditional rendering must not discard the decompression. */
+   radv_suspend_conditional_rendering(cmd_buffer);
+   radv_meta_begin(cmd_buffer);
+
+   u_foreach_bit (i, att_mask) {
+      radv_decompress_color_fbfetch_output(cmd_buffer, &saved_render.color_att[i], saved_render.layer_count,
+                                           saved_render.view_mask);
+   }
+
+   radv_meta_end(cmd_buffer);
+
+   *render = saved_render;
+
+   radv_mark_rendering_state_dirty(cmd_buffer);
+   radv_emit_render_area_and_framebuffer_state(cmd_buffer);
+
+   radv_resume_conditional_rendering(cmd_buffer);
+}
+
+/* Handle changes of the advanced blend state before a draw. */
+static void
+radv_handle_advanced_blend_state(struct radv_cmd_buffer *cmd_buffer)
+{
+   /* Meta operations use their own graphics pipelines. */
+   if (cmd_buffer->state.meta.inside_meta_op)
+      return;
+
+   /* Only check again when the render pass instance or the blend state changed. */
+   if (!(cmd_buffer->state.dirty & RADV_CMD_DIRTY(SHADER_BLEND)) &&
+       !(cmd_buffer->state.dirty_dynamic &
+         (RADV_DYNAMIC(COLOR_BLEND_ENABLE) | RADV_DYNAMIC(COLOR_BLEND_EQUATION) | RADV_DYNAMIC(LOGIC_OP_ENABLE))))
+      return;
+
+   /* Color attachments read by advanced blend operations can't be compressed while they are
+    * written. Whether a render pass instance uses advanced blend operations is unknown when it
+    * begins, so decompress them before the first draw that does and keep them uncompressed until
+    * it ends.
+    */
+   if (cmd_buffer->state.render.has_image_views)
+      radv_decompress_color_attachments_in_rendering(cmd_buffer, radv_get_advanced_blend_att_mask(cmd_buffer));
+}
+
 /* MUST inline this function to avoid massive perf loss in drawoverhead */
 ALWAYS_INLINE static bool
 radv_before_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info *info, uint32_t drawCount,
@@ -15137,6 +15219,9 @@ radv_before_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
+
+   if (unlikely(device->vk.enabled_extensions.EXT_blend_operation_advanced))
+      radv_handle_advanced_blend_state(cmd_buffer);
 
    ASSERTED const unsigned cdw_max = radeon_check_space(device->ws, cs->b, 4096 + 128 * (drawCount - 1));
 
@@ -15232,6 +15317,9 @@ radv_before_taskmesh_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_
     */
    if (unlikely(!info->count))
       return false;
+
+   if (unlikely(device->vk.enabled_extensions.EXT_blend_operation_advanced))
+      radv_handle_advanced_blend_state(cmd_buffer);
 
    if (cmd_buffer->state.dirty & RADV_CMD_DIRTY(GRAPHICS_SHADERS)) {
       radv_bind_graphics_shaders(cmd_buffer);
