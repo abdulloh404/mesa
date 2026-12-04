@@ -8,6 +8,7 @@
 #include "v3dv_image.h"
 
 #include "util/box.h"
+#include "util/cache_ops.h"
 #include "vk_format.h"
 #include "vk_log.h"
 
@@ -58,6 +59,36 @@ map_plane(struct v3dv_device *device, const struct v3dv_image *image,
       return vk_error(device, VK_ERROR_MEMORY_MAP_FAILED);
 
    return VK_SUCCESS;
+}
+
+static VkResult
+finish_image_sync(struct v3dv_device *device, enum v3dv_bo_sync_type type,
+                  VkResult result)
+{
+   if (util_has_cache_ops()) {
+      if (type == V3DV_BO_SYNC_CPU_CACHE_FLUSH)
+         util_post_flush_fence();
+      else
+         util_post_flush_inval_fence();
+      return result;
+   }
+
+   VkResult flush_result = v3dv_flush_bo_map_syncs(device);
+   return result == VK_SUCCESS ? flush_result : result;
+}
+
+/* An Arm fence covers only this thread's cache ops. Finish the range here. */
+static VkResult
+sync_image_range(struct v3dv_device *device, struct v3dv_bo *bo,
+                 uint8_t *base, uint64_t offset, uint64_t size,
+                 enum v3dv_bo_sync_type type)
+{
+   if (!(bo->flags & DRM_V3D_BO_WB_MMAP))
+      return VK_SUCCESS;
+
+   VkResult result = v3dv_queue_bo_map_sync(device, bo, offset,
+                                            base + offset, size, type);
+   return finish_image_sync(device, type, result);
 }
 
 /* "Slices" are depth slices for 3D images and array layers otherwise. */
@@ -227,10 +258,18 @@ memcpy_layers(struct v3dv_device *device, struct v3dv_image *image,
    assert(image->vk.image_type != VK_IMAGE_TYPE_3D ||
           (sub->baseArrayLayer == 0 && layers == 1));
 
+   struct v3dv_bo *bo = image->planes[plane].mem->bo;
    for (uint32_t i = 0; i < layers; i++) {
-      uint8_t *gpu = base + v3dv_layer_offset(image, sub->mipLevel,
-                                              sub->baseArrayLayer + i, plane);
+      uint64_t offset = v3dv_layer_offset(image, sub->mipLevel,
+                                          sub->baseArrayLayer + i, plane);
+      uint8_t *gpu = base + offset;
       uint8_t *cpu = (uint8_t *)host + i * size;
+
+      result = sync_image_range(device, bo, base, offset, size,
+                                V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+      if (result != VK_SUCCESS)
+         return result;
+
       if (image->vk.format == VK_FORMAT_D24_UNORM_S8_UINT) {
          /* Keep the swizzled addresses and copy only the selected bytes. */
          bool stencil = sub->aspectMask == VK_IMAGE_ASPECT_STENCIL_BIT;
@@ -248,6 +287,13 @@ memcpy_layers(struct v3dv_device *device, struct v3dv_image *image,
          memcpy(gpu, cpu, size);
       } else {
          memcpy(cpu, gpu, size);
+      }
+
+      if (to_image) {
+         result = sync_image_range(device, bo, base, offset, size,
+                                   V3DV_BO_SYNC_CPU_CACHE_FLUSH);
+         if (result != VK_SUCCESS)
+            return result;
       }
    }
 
@@ -411,13 +457,29 @@ v3dv_CopyImageToImage(VkDevice _device, const VkCopyImageToImageInfo *pInfo)
           * offset.z / extent.depth need no special handling.
           */
          for (uint32_t s = 0; s < n; s++) {
-            memcpy(dst_base + v3dv_layer_offset(dst, r->dstSubresource.mipLevel,
-                                                is_3d ? 0 : dst_first + s,
-                                                dst_plane),
-                   src_base + v3dv_layer_offset(src, r->srcSubresource.mipLevel,
-                                                is_3d ? 0 : src_first + s,
-                                                src_plane),
-                   size);
+            uint64_t src_offset =
+               v3dv_layer_offset(src, r->srcSubresource.mipLevel,
+                                 is_3d ? 0 : src_first + s, src_plane);
+            uint64_t dst_offset =
+               v3dv_layer_offset(dst, r->dstSubresource.mipLevel,
+                                 is_3d ? 0 : dst_first + s, dst_plane);
+            struct v3dv_bo *src_bo = src->planes[src_plane].mem->bo;
+            struct v3dv_bo *dst_bo = dst->planes[dst_plane].mem->bo;
+
+            res = sync_image_range(device, src_bo, src_base, src_offset, size,
+                                   V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+            if (res == VK_SUCCESS)
+               res = sync_image_range(device, dst_bo, dst_base, dst_offset, size,
+                                      V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+            if (res != VK_SUCCESS)
+               return res;
+
+            memcpy(dst_base + dst_offset, src_base + src_offset, size);
+
+            res = sync_image_range(device, dst_bo, dst_base, dst_offset, size,
+                                   V3DV_BO_SYNC_CPU_CACHE_FLUSH);
+            if (res != VK_SUCCESS)
+               return res;
          }
          continue;
       }
