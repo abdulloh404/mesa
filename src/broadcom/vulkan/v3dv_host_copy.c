@@ -91,6 +91,70 @@ sync_image_range(struct v3dv_device *device, struct v3dv_bo *bo,
    return finish_image_sync(device, type, result);
 }
 
+/* Sync the ranges covering the copy rectangle.
+ *
+ * For raster images, row is the byte offset of the rectangle's top-left
+ * block.
+ *
+ *                 Start            End (exclusive)
+ *   First row     row              row + row_size
+ *   Second row    row + stride     row + stride + row_size
+ *
+ * For tiled images, sync each 64-byte utile that intersects the rectangle.
+ */
+static VkResult
+sync_image_blocks(struct v3dv_device *device, struct v3dv_bo *bo,
+                  uint8_t *base, uint64_t offset,
+                  const struct v3d_resource_slice *slice, uint32_t cpp,
+                  struct blk_rect rect, enum v3dv_bo_sync_type type)
+{
+   if (!(bo->flags & DRM_V3D_BO_WB_MMAP))
+      return VK_SUCCESS;
+
+   uint64_t row_size = (uint64_t)rect.w * cpp;
+   VkResult result = VK_SUCCESS;
+   if (slice->tiling == V3D_TILING_RASTER) {
+      uint64_t row = offset + (uint64_t)rect.y * slice->stride + rect.x * cpp;
+      if (row_size == slice->stride)
+         return sync_image_range(device, bo, base, row, row_size * rect.h, type);
+
+      for (uint32_t y = 0; y < rect.h; y++, row += slice->stride) {
+         result = v3dv_queue_bo_map_sync(device, bo, row, base + row,
+                                         row_size, type);
+         if (result != VK_SUCCESS)
+            break;
+      }
+   } else {
+      bool full_slice = rect.x == 0 && rect.y == 0 &&
+                        row_size == slice->stride &&
+                        rect.h == slice->padded_height;
+      if (full_slice)
+         return sync_image_range(device, bo, base, offset, slice->size, type);
+
+      /* A utile is a contiguous 64-byte block in all V3D tilings. */
+      uint32_t uw = v3d_utile_width(cpp);
+      uint32_t uh = v3d_utile_height(cpp);
+      uint32_t x0 = rect.x & ~(uw - 1);
+      uint32_t x1 = rect.x + rect.w;
+      uint32_t y0 = rect.y & ~(uh - 1);
+      uint32_t y1 = rect.y + rect.h;
+
+      for (uint32_t y = y0; y < y1 && result == VK_SUCCESS; y += uh) {
+         for (uint32_t x = x0; x < x1; x += uw) {
+            uint64_t utile = offset +
+               v3d_tiled_image_pixel_offset(slice->tiling, cpp,
+                                            slice->padded_height, x, y);
+            result = v3dv_queue_bo_map_sync(device, bo, utile,
+                                            base + utile, 64, type);
+            if (result != VK_SUCCESS)
+               break;
+         }
+      }
+   }
+
+   return finish_image_sync(device, type, result);
+}
+
 /* "Slices" are depth slices for 3D images and array layers otherwise. */
 static void
 slice_range(const struct v3dv_image *image, const VkImageSubresourceLayers *sub,
@@ -182,11 +246,18 @@ copy_blocks(struct v3dv_device *device, struct v3dv_image *image,
       .x = r.x, .y = r.y, .width = r.w, .height = r.h,
    };
 
+   struct v3dv_bo *bo = image->planes[plane].mem->bo;
    for (uint32_t i = 0; i < slice_count; i++) {
       /* v3dv_layer_offset() already includes planes[plane].mem_offset */
-      uint8_t *gpu = base + v3dv_layer_offset(image, level,
-                                              first_slice + i, plane);
+      uint64_t offset = v3dv_layer_offset(image, level,
+                                          first_slice + i, plane);
+      uint8_t *gpu = base + offset;
       uint8_t *cpu = (uint8_t *)host + i * host_slice_stride;
+
+      result = sync_image_blocks(device, bo, base, offset, slice, cpp, r,
+                                 V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+      if (result != VK_SUCCESS)
+         return result;
 
       if (aspect) {
          copy_packed_aspect_rect(gpu, cpu, slice, r, host_row_stride, aspect,
@@ -207,6 +278,13 @@ copy_blocks(struct v3dv_device *device, struct v3dv_image *image,
       } else {
          v3d_load_tiled_image(cpu, host_row_stride, gpu, slice->stride,
                               slice->tiling, cpp, slice->padded_height, &box);
+      }
+
+      if (to_image) {
+         result = sync_image_blocks(device, bo, base, offset, slice, cpp, r,
+                                    V3DV_BO_SYNC_CPU_CACHE_FLUSH);
+         if (result != VK_SUCCESS)
+            return result;
       }
    }
 
