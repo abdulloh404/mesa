@@ -11336,12 +11336,90 @@ radv_cmd_buffer_replicate_msrtss_rendering(struct radv_cmd_buffer *cmd_buffer, c
 }
 
 static void
+radv_mark_rendering_state_dirty(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   cmd_buffer->state.dirty |= RADV_CMD_DIRTY(BINNING_STATE) | RADV_CMD_DIRTY(DEPTH_BIAS_STATE) |
+                              RADV_CMD_DIRTY(DEPTH_STENCIL_STATE) | RADV_CMD_DIRTY(CB_RENDER_STATE) |
+                              RADV_CMD_DIRTY(MSAA_STATE) | RADV_CMD_DIRTY(PS_STATE) | RADV_CMD_DIRTY(PS_EPILOG_SHADER) |
+                              RADV_CMD_DIRTY(DB_SHADER_CONTROL) | RADV_CMD_DIRTY(VIEWPORT_STATE) |
+                              RADV_CMD_DIRTY(MSRTSS_INPUT_ATT) | RADV_CMD_DIRTY(SHADER_BLEND);
+
+   /* Load operations and decompressions write color attachments. */
+   cmd_buffer->state.advanced_blend_flushed = false;
+
+   if (pdev->info.rbplus_allowed)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(RBPLUS);
+   if (pdev->info.gfx_level >= GFX10_3)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(FSR_STATE);
+   if (pdev->info.gfx_level >= GFX12)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GFX12_HIZ_WA_STATE) | RADV_CMD_DIRTY(RAST_SAMPLES_STATE);
+}
+
+static void
+radv_emit_render_area_and_framebuffer_state(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+   const VkExtent2D screen_scissor = render->screen_scissor;
+   const bool disable_constant_encode_ac01 = render->disable_constant_encode_ac01;
+   struct radv_cmd_stream *cs = cmd_buffer->cs;
+
+   const uint32_t minx = render->area.offset.x;
+   const uint32_t miny = render->area.offset.y;
+   const uint32_t maxx = minx + render->area.extent.width;
+   const uint32_t maxy = miny + render->area.extent.height;
+
+   radeon_check_space(device->ws, cs->b, 10);
+
+   radeon_begin(cs);
+   if (pdev->info.gfx_level >= GFX12) {
+      gfx12_begin_context_regs();
+      gfx12_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX12(miny));
+      gfx12_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
+                            S_028208_BR_X(maxx - 1) | S_028208_BR_Y(maxy - 1)); /* inclusive */
+      gfx12_set_context_reg(R_028184_PA_SC_SCREEN_SCISSOR_BR,
+                            S_028184_BR_X(screen_scissor.width) | S_028184_BR_Y(screen_scissor.height));
+      gfx12_end_context_regs();
+   } else if (pdev->info.has_set_context_pairs_packed) {
+      gfx11_begin_packed_context_regs();
+      gfx11_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
+      gfx11_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR, S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
+      gfx11_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
+                            S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
+      gfx11_end_packed_context_regs();
+   } else {
+      radeon_set_context_reg_seq(R_028204_PA_SC_WINDOW_SCISSOR_TL, 2);
+      radeon_emit(S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
+      radeon_emit(S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
+      radeon_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
+                             S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
+
+      if (pdev->info.gfx_level >= GFX8 && pdev->info.gfx_level < GFX11) {
+         const bool disable_constant_encode = pdev->info.has_dcc_constant_encode;
+         const uint8_t watermark = pdev->info.gfx_level >= GFX10 ? 6 : 4;
+
+         radeon_opt_set_context_reg(R_028424_CB_DCC_CONTROL, AC_TRACKED_CB_DCC_CONTROL,
+                                    S_028424_OVERWRITE_COMBINER_MRT_SHARING_DISABLE(pdev->info.gfx_level <= GFX9) |
+                                       S_028424_OVERWRITE_COMBINER_WATERMARK(watermark) |
+                                       S_028424_DISABLE_CONSTANT_ENCODE_AC01(disable_constant_encode_ac01) |
+                                       S_028424_DISABLE_CONSTANT_ENCODE_REG(disable_constant_encode));
+      }
+   }
+   radeon_end();
+
+   radv_emit_framebuffer_state(cmd_buffer);
+}
+
+static void
 radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRenderingInfo *pRenderingInfo)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    VkExtent2D screen_scissor = {pdev->image_props.max_dims.width, pdev->image_props.max_dims.height};
-   struct radv_cmd_stream *cs = cmd_buffer->cs;
    bool disable_constant_encode_ac01 = false;
 
    assert(!cmd_buffer->state.render.active);
@@ -11689,29 +11767,12 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
    render->gfx12_has_hiz = gfx12_has_hiz;
    render->vrs_att = vrs_att;
    render->vrs_texel_size = vrs_texel_size;
+   render->screen_scissor = screen_scissor;
+   render->disable_constant_encode_ac01 = disable_constant_encode_ac01;
 
-   cmd_buffer->state.dirty |= RADV_CMD_DIRTY(BINNING_STATE) | RADV_CMD_DIRTY(DEPTH_BIAS_STATE) |
-                              RADV_CMD_DIRTY(DEPTH_STENCIL_STATE) | RADV_CMD_DIRTY(CB_RENDER_STATE) |
-                              RADV_CMD_DIRTY(MSAA_STATE) | RADV_CMD_DIRTY(PS_STATE) | RADV_CMD_DIRTY(PS_EPILOG_SHADER) |
-                              RADV_CMD_DIRTY(DB_SHADER_CONTROL) | RADV_CMD_DIRTY(VIEWPORT_STATE) |
-                              RADV_CMD_DIRTY(MSRTSS_INPUT_ATT) | RADV_CMD_DIRTY(SHADER_BLEND);
-
-   /* Load operations and decompressions write color attachments. */
-   cmd_buffer->state.advanced_blend_flushed = false;
-
-   if (pdev->info.rbplus_allowed)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(RBPLUS);
-   if (pdev->info.gfx_level >= GFX10_3)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(FSR_STATE);
-   if (pdev->info.gfx_level >= GFX12)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GFX12_HIZ_WA_STATE) | RADV_CMD_DIRTY(RAST_SAMPLES_STATE);
+   radv_mark_rendering_state_dirty(cmd_buffer);
 
    radv_emit_fb_mip_change_flush(cmd_buffer);
-
-   const uint32_t minx = render->area.offset.x;
-   const uint32_t miny = render->area.offset.y;
-   const uint32_t maxx = minx + render->area.extent.width;
-   const uint32_t maxy = miny + render->area.extent.height;
 
    bool has_msrtss = ds_att.msrtss;
    for (uint32_t i = 0; i < pRenderingInfo->colorAttachmentCount; i++)
@@ -11721,45 +11782,7 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
    if (resuming && !has_msrtss)
       return;
 
-   radeon_check_space(device->ws, cs->b, 10);
-
-   radeon_begin(cs);
-   if (pdev->info.gfx_level >= GFX12) {
-      gfx12_begin_context_regs();
-      gfx12_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX12(miny));
-      gfx12_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
-                            S_028208_BR_X(maxx - 1) | S_028208_BR_Y(maxy - 1)); /* inclusive */
-      gfx12_set_context_reg(R_028184_PA_SC_SCREEN_SCISSOR_BR,
-                            S_028184_BR_X(screen_scissor.width) | S_028184_BR_Y(screen_scissor.height));
-      gfx12_end_context_regs();
-   } else if (pdev->info.has_set_context_pairs_packed) {
-      gfx11_begin_packed_context_regs();
-      gfx11_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
-      gfx11_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR, S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
-      gfx11_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
-                            S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
-      gfx11_end_packed_context_regs();
-   } else {
-      radeon_set_context_reg_seq(R_028204_PA_SC_WINDOW_SCISSOR_TL, 2);
-      radeon_emit(S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
-      radeon_emit(S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
-      radeon_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
-                             S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
-
-      if (pdev->info.gfx_level >= GFX8 && pdev->info.gfx_level < GFX11) {
-         const bool disable_constant_encode = pdev->info.has_dcc_constant_encode;
-         const uint8_t watermark = pdev->info.gfx_level >= GFX10 ? 6 : 4;
-
-         radeon_opt_set_context_reg(R_028424_CB_DCC_CONTROL, AC_TRACKED_CB_DCC_CONTROL,
-                                    S_028424_OVERWRITE_COMBINER_MRT_SHARING_DISABLE(pdev->info.gfx_level <= GFX9) |
-                                       S_028424_OVERWRITE_COMBINER_WATERMARK(watermark) |
-                                       S_028424_DISABLE_CONSTANT_ENCODE_AC01(disable_constant_encode_ac01) |
-                                       S_028424_DISABLE_CONSTANT_ENCODE_REG(disable_constant_encode));
-      }
-   }
-   radeon_end();
-
-   radv_emit_framebuffer_state(cmd_buffer);
+   radv_emit_render_area_and_framebuffer_state(cmd_buffer);
 
    /* Load operations aren't performed when resuming; just keep the existing logic. */
    if (!resuming)

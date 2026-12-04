@@ -222,6 +222,8 @@ struct radv_rendering_state {
    bool gfx12_has_hiz;
    struct radv_attachment vrs_att;
    VkExtent2D vrs_texel_size;
+   VkExtent2D screen_scissor;
+   bool disable_constant_encode_ac01;
 };
 
 struct radv_push_descriptor_set {
