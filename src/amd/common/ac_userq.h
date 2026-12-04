@@ -20,7 +20,13 @@
 extern "C" {
 #endif
 
-/* ring size should be power of 2 and enough to hold AMDGPU_FENCE_RING_SIZE ibs */
+/* max jobs should be power of 2 */
+#define AC_USERQ_NUM_MAX_JOBS 32
+#define AC_USERQ_NUM_MAX_JOBS_MASK (AC_USERQ_NUM_MAX_JOBS - 1)
+
+/* ring size should be power of 2 and enough to hold AMDGPU_FENCE_RING_SIZE or
+ * AC_USERQ_NUM_MAX_JOBS.
+ */
 #define AC_USERQ_RING_SIZE 0x10000
 #define AC_USERQ_RING_SIZE_DW (AC_USERQ_RING_SIZE >> 2)
 #define AC_USERQ_RING_SIZE_DW_MASK (AC_USERQ_RING_SIZE_DW - 1)

@@ -1918,6 +1918,24 @@ radv_amdgpu_cs_has_user_fence(struct radv_amdgpu_cs_request *request)
           request->ip_type != AMDGPU_HW_IP_VCN_ENC && request->ip_type != AMDGPU_HW_IP_VCN_JPEG;
 }
 
+static int
+radv_amdgpu_cs_userq_wait_oldest_job(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_userq *userq)
+{
+   uint32_t old_idx = userq->job_timeline_i & AC_USERQ_NUM_MAX_JOBS_MASK;
+   uint64_t point = userq->job_timeline_points[old_idx];
+   int r;
+
+   if (!point)
+      return 0;
+
+   if (*userq->base.user_fence_ptr >= point)
+      return 0;
+
+   r = ac_drm_cs_syncobj_timeline_wait(ctx->ws->dev, &userq->job_timeline_syncobj, &point, 1,
+                                       INT64_MAX, 0, NULL);
+   return r;
+}
+
 static VkResult
 radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request *request,
                             struct radv_winsys_sem_info *sem_info)
@@ -1969,14 +1987,13 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
    sem_info->cs_emit_wait = false;
 
    /* Syncobj signals. */
-   unsigned num_syncobj_to_signal = 0;
+   unsigned num_syncobj_to_signal = 1;
    uint32_t *syncobj_signal_list = NULL;
    uint64_t *syncobj_signal_points_list = NULL;
 
    if (sem_info->cs_emit_signal) {
-      num_syncobj_to_signal = sem_info->signal.syncobj_count + (queue_syncobj ? 1 : 0);
-      if (ctx->ws->info.has_timeline_syncobj)
-         num_syncobj_to_signal += sem_info->signal.timeline_syncobj_count;
+      num_syncobj_to_signal +=
+         sem_info->signal.syncobj_count + (queue_syncobj ? 1 : 0) + sem_info->signal.timeline_syncobj_count;
 
       syncobj_signal_list = (uint32_t *)alloca(num_syncobj_to_signal * sizeof(uint32_t));
       syncobj_signal_points_list = (uint64_t *)alloca(num_syncobj_to_signal * sizeof(uint64_t));
@@ -1985,24 +2002,20 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
          syncobj_signal_list[i] = sem_info->signal.syncobj[i];
          syncobj_signal_points_list[i] = 0;
       }
-      if (ctx->ws->info.has_timeline_syncobj) {
-         for (unsigned i = 0; i < sem_info->signal.timeline_syncobj_count; i++) {
-            syncobj_signal_list[sem_info->signal.syncobj_count + i] =
-               sem_info->signal.syncobj[sem_info->signal.syncobj_count + i];
-            syncobj_signal_points_list[sem_info->signal.syncobj_count + i] = sem_info->signal.points[i];
-         }
+
+      for (unsigned i = 0; i < sem_info->signal.timeline_syncobj_count; i++) {
+         syncobj_signal_list[sem_info->signal.syncobj_count + i] =
+            sem_info->signal.syncobj[sem_info->signal.syncobj_count + i];
+         syncobj_signal_points_list[sem_info->signal.syncobj_count + i] = sem_info->signal.points[i];
       }
 
       if (queue_syncobj) {
-         if (ctx->ws->info.has_timeline_syncobj) {
-            syncobj_signal_list[sem_info->signal.syncobj_count + sem_info->signal.timeline_syncobj_count] =
-               queue_syncobj;
-            syncobj_signal_points_list[sem_info->signal.syncobj_count + sem_info->signal.timeline_syncobj_count] = 0;
-         } else {
-            syncobj_signal_list[sem_info->signal.syncobj_count] = queue_syncobj;
-            syncobj_signal_points_list[sem_info->signal.syncobj_count] = 0;
-         }
+         syncobj_signal_list[sem_info->signal.syncobj_count + sem_info->signal.timeline_syncobj_count] = queue_syncobj;
+         syncobj_signal_points_list[sem_info->signal.syncobj_count + sem_info->signal.timeline_syncobj_count] = 0;
       }
+   } else {
+      syncobj_signal_list = (uint32_t *)alloca(sizeof(uint32_t));
+      syncobj_signal_points_list = (uint64_t *)alloca(sizeof(uint64_t));
    }
 
    /* BO list. */
@@ -2063,8 +2076,22 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
    }
 
    simple_mtx_lock(&userq->base.lock);
+
+   r = radv_amdgpu_cs_userq_wait_oldest_job(ctx, userq);
+   if (r) {
+      fprintf(stderr, "radv/amdgpu: userq wait for oldest job failed\n");
+      simple_mtx_unlock(&userq->base.lock);
+      return VK_ERROR_DEVICE_LOST;
+   }
+
    ac_add_userq_packets(&ctx->ws->info, ctx->ws->userq_log, &userq->base, userq_wait_data.num_fences, fence_info,
                         request->number_of_ibs, request->ibs);
+
+   syncobj_signal_list[num_syncobj_to_signal - 1] = userq->job_timeline_syncobj;
+   syncobj_signal_points_list[num_syncobj_to_signal - 1] = userq->base.next_wptr;
+   uint32_t job_idx = userq->job_timeline_i++ & AC_USERQ_NUM_MAX_JOBS_MASK;
+   userq->job_timeline_points[job_idx] = userq->base.next_wptr;
+
    struct drm_amdgpu_userq_signal userq_signal_data = {
       .queue_id = userq->base.userq_handle,
       .syncobj_handles = (uintptr_t)syncobj_signal_list,

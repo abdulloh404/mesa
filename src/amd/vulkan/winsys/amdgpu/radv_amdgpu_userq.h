@@ -51,6 +51,12 @@ struct radv_amdgpu_userq {
    /* Used in userq job log thread to print debug data. */
    int queue_index;
    char name[8];
+
+   /* Track AC_USERQ_NUM_MAX_JOBS so that oldest job can be waited if needed. */
+   uint32_t job_timeline_syncobj;
+   uint64_t job_timeline_points[AC_USERQ_NUM_MAX_JOBS];
+   /* job_timeline_i has to be masked with AC_USERQ_NUM_MAX_JOBS_MASK. */
+   uint32_t job_timeline_i;
 };
 
 bool radv_amdgpu_userq_init(struct radeon_winsys *ws, struct radv_amdgpu_userq *userq, enum amd_ip_type ip_type,
