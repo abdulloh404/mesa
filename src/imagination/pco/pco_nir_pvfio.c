@@ -199,6 +199,16 @@ static nir_def *pack_to_format(nir_builder *b,
          chans_remaining > chans_per_dword ? chans_per_dword : chans_remaining;
       unsigned chans_packed = desc->nr_channels - chans_remaining;
 
+      if (format_dwords > 1) {
+         assert(desc->is_array);
+         format = util_format_get_array(desc->channel[0].type,
+                                        desc->channel[0].size,
+                                        chans_to_pack,
+                                        desc->channel[0].normalized,
+                                        desc->channel[0].pure_integer);
+         assert(format != PIPE_FORMAT_NONE);
+      }
+
       nir_def *input_chans =
          nir_channels(b, input, BITFIELD_RANGE(chans_packed, chans_to_pack));
       packed_comps[u] = nir_pack_pco(b, input_chans, .format = format);
@@ -256,6 +266,16 @@ static nir_def *unpack_from_format(nir_builder *b,
          unsigned chans_to_unpack = chans_remaining > chans_per_dword
                                        ? chans_per_dword
                                        : chans_remaining;
+
+         if (format_dwords > 1) {
+            assert(desc->is_array);
+            format = util_format_get_array(desc->channel[0].type,
+                                           desc->channel[0].size,
+                                           chans_to_unpack,
+                                           desc->channel[0].normalized,
+                                           desc->channel[0].pure_integer);
+            assert(format != PIPE_FORMAT_NONE);
+         }
 
          nir_def *unpacked = nir_unpack_pco(b,
                                             chans_to_unpack,
