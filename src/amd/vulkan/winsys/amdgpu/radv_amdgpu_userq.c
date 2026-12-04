@@ -66,6 +66,9 @@ radv_amdgpu_userq_deinit(struct radeon_winsys *_ws, struct radv_amdgpu_userq *us
 
    simple_mtx_destroy(&userq->base.lock);
 
+   if (userq->job_timeline_syncobj)
+      ac_drm_cs_destroy_syncobj(ws->dev, userq->job_timeline_syncobj);
+
    radv_amdgpu_userq_destroy_buffer(ws, userq->gtt_bo);
    radv_amdgpu_userq_destroy_buffer(ws, userq->wptr_bo);
    radv_amdgpu_userq_destroy_buffer(ws, userq->vram_bo);
@@ -135,8 +138,12 @@ radv_amdgpu_userq_init(struct radeon_winsys *_ws, struct radv_amdgpu_userq *user
    void *mqd;
    uint32_t userq_handle = 0;
 
+   assert(ws->info.has_timeline_syncobj);
+
    userq->base.ip_type = ip_type;
    userq->queue_index = queue_index;
+   if (ac_drm_cs_create_syncobj2(ws->dev, 0, &userq->job_timeline_syncobj))
+      goto fail;
    if (!radv_amdgpu_userq_ring_init(ws, userq))
       goto fail;
 
