@@ -50,10 +50,13 @@ map_plane(struct v3dv_device *device, const struct v3dv_image *image,
    if (!mem || !mem->bo)
       return vk_error(device, VK_ERROR_MEMORY_MAP_FAILED);
 
-   if (!mem->bo->map && !v3dv_bo_map(device, mem->bo, mem->bo->size))
+   mtx_lock(&device->pdevice->mutex);
+   bool mapped = v3dv_bo_map_unsynchronized(device, mem->bo, mem->bo->size);
+   *base = mem->bo->map;
+   mtx_unlock(&device->pdevice->mutex);
+   if (!mapped)
       return vk_error(device, VK_ERROR_MEMORY_MAP_FAILED);
 
-   *base = mem->bo->map;
    return VK_SUCCESS;
 }
 
