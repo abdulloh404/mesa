@@ -378,6 +378,11 @@ struct radv_cmd_state {
    /* Whether any images that are not L2 coherent are dirty from the CB. */
    bool rb_noncoherent_dirty;
 
+   /* Whether color attachments are synchronized with advanced blend operations, see
+    * radv_flush_for_advanced_blend().
+    */
+   bool advanced_blend_flushed;
+
    /* Inheritance info. */
    VkQueryPipelineStatisticFlags inherited_pipeline_statistics;
    bool inherited_occlusion_queries;

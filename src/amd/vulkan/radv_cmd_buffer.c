@@ -8326,8 +8326,9 @@ radv_dst_access_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 
       flush_bits |= AC_BARRIER_INV_VMEM;
    }
 
+   /* Advanced blend operations read color attachments like input attachments. */
    if (dst_flags & (VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT |
-                    VK_ACCESS_2_TRANSFER_READ_BIT)) {
+                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_NONCOHERENT_BIT_EXT)) {
       flush_bits |= AC_BARRIER_INV_VMEM;
 
       if (flush_L2_metadata)
@@ -10897,6 +10898,9 @@ radv_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferCou
       primary->state.uses_draw_indirect |= secondary->state.uses_draw_indirect;
    }
 
+   /* Secondary command buffers might write color attachments. */
+   primary->state.advanced_blend_flushed = false;
+
    /* From the Vulkan spec 1.4.349:
     *
     * "When a command buffer begins recording, all state in that command buffer is undefined. When
@@ -11691,6 +11695,9 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
                               RADV_CMD_DIRTY(MSAA_STATE) | RADV_CMD_DIRTY(PS_STATE) | RADV_CMD_DIRTY(PS_EPILOG_SHADER) |
                               RADV_CMD_DIRTY(DB_SHADER_CONTROL) | RADV_CMD_DIRTY(VIEWPORT_STATE) |
                               RADV_CMD_DIRTY(MSRTSS_INPUT_ATT) | RADV_CMD_DIRTY(SHADER_BLEND);
+
+   /* Load operations and decompressions write color attachments. */
+   cmd_buffer->state.advanced_blend_flushed = false;
 
    if (pdev->info.rbplus_allowed)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(RBPLUS);
@@ -15056,6 +15063,49 @@ radv_bind_graphics_shaders(struct radv_cmd_buffer *cmd_buffer)
    radv_bind_vrs_attachment(cmd_buffer, ps_obj && ps_obj->uses_vrs_attachment);
 }
 
+/* Advanced blend operations read color attachments from the fragment shader. Only advanced blend
+ * operations on the same sample need explicit memory dependencies, so make the writes of other
+ * operations (load operations, clears and other draws) visible like with fixed-function blending.
+ */
+static void
+radv_flush_for_advanced_blend(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_shader *ps = cmd_buffer->state.shaders[MESA_SHADER_FRAGMENT];
+   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+   const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;
+   const uint32_t att_mask = ps && ps->info.ps.uses_shader_blend ? radv_get_advanced_blend_att_mask(cmd_buffer) : 0;
+
+   if (!att_mask) {
+      cmd_buffer->state.advanced_blend_flushed = false;
+      return;
+   }
+
+   if (!cmd_buffer->state.advanced_blend_flushed) {
+      u_foreach_bit (i, att_mask) {
+         const struct radv_image_view *iview = render->color_att[i].iview;
+
+         if (!iview)
+            continue;
+
+         const VkImageSubresourceRange range = vk_image_view_subresource_range(&iview->vk);
+
+         cmd_buffer->state.flush_bits |=
+            radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, 0, iview->image, &range) |
+            radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  VK_ACCESS_2_COLOR_ATTACHMENT_READ_NONCOHERENT_BIT_EXT, 0, iview->image, &range);
+      }
+   }
+
+   /* The color attachments that this draw writes without advanced blending need another flush. */
+   cmd_buffer->state.advanced_blend_flushed = true;
+
+   for (uint32_t i = 0; i < render->color_att_count; i++) {
+      if (!(att_mask & BITFIELD_BIT(i)) && ((d->color_write_enable & d->color_write_mask) & BITFIELD_RANGE(i * 4, 4)))
+         cmd_buffer->state.advanced_blend_flushed = false;
+   }
+}
+
 /* MUST inline this function to avoid massive perf loss in drawoverhead */
 ALWAYS_INLINE static bool
 radv_before_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info *info, uint32_t drawCount,
@@ -15103,6 +15153,8 @@ radv_before_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info
     */
    radv_emit_graphics_states(cmd_buffer, info);
    radv_upload_graphics_shader_descriptors(cmd_buffer);
+   if (unlikely(device->vk.enabled_extensions.EXT_blend_operation_advanced))
+      radv_flush_for_advanced_blend(cmd_buffer);
 
    /* For direct draws, emit the vertex userdata (of the first draw for multi draws) before the
     * barriers.
@@ -15175,6 +15227,8 @@ radv_before_taskmesh_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_
    ASSERTED const unsigned ace_cdw_max = !ace_cs ? 0 : radeon_check_space(device->ws, ace_cs->b, 4096);
 
    radv_emit_graphics_states(cmd_buffer, info);
+   if (unlikely(device->vk.enabled_extensions.EXT_blend_operation_advanced))
+      radv_flush_for_advanced_blend(cmd_buffer);
 
    struct radv_descriptor_state *descriptors_state =
       radv_get_descriptors_state(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS);
