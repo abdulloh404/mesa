@@ -26,6 +26,8 @@
 #include "nir_builder.h"
 #include "nir_constant_expressions.h"
 #include "nir_deref.h"
+#include "util/half_float.h"
+#include "util/rounding.h"
 
 /*
  * Implements SSA-based constant folding.
@@ -260,6 +262,200 @@ is_dual_slot_io(nir_intrinsic_instr *intrin)
           intrin->def.num_components >= 3;
 }
 
+/* Original source generated from: src/imagination/pco/pco_isa.py:F_PCK_FORMAT
+ * Currently unsupported formats have been removed.
+ */
+enum pco_pck_format {
+   PCO_PCK_FORMAT_U8888 = 0,
+   PCO_PCK_FORMAT_S8888 = 1,
+   PCO_PCK_FORMAT_U1616 = 3,
+   PCO_PCK_FORMAT_S1616 = 4,
+   PCO_PCK_FORMAT_U1010102 = 8,
+   PCO_PCK_FORMAT_S1010102 = 9,
+   PCO_PCK_FORMAT_F111110 = 12,
+   PCO_PCK_FORMAT_F16F16 = 14,
+};
+
+static enum pipe_format
+pco_pck_format_to_pipe_format(enum pco_pck_format pck_format, unsigned num_chans)
+{
+   enum util_format_type format_type;
+   unsigned num_bits;
+   bool is_normalized = true;
+
+   switch (pck_format) {
+   case PCO_PCK_FORMAT_U8888:
+      format_type = UTIL_FORMAT_TYPE_UNSIGNED;
+      num_bits = 8;
+      break;
+
+   case PCO_PCK_FORMAT_S8888:
+      format_type = UTIL_FORMAT_TYPE_SIGNED;
+      num_bits = 8;
+      break;
+
+   case PCO_PCK_FORMAT_U1616:
+      format_type = UTIL_FORMAT_TYPE_UNSIGNED;
+      num_bits = 16;
+      break;
+
+   case PCO_PCK_FORMAT_S1616:
+      format_type = UTIL_FORMAT_TYPE_SIGNED;
+      num_bits = 16;
+      break;
+
+   case PCO_PCK_FORMAT_F16F16:
+      format_type = UTIL_FORMAT_TYPE_FLOAT;
+      num_bits = 16;
+      is_normalized = false;
+      break;
+
+   /* These formats cannot be emitted by util_format_get_array. */
+   case PCO_PCK_FORMAT_U1010102:
+      return PIPE_FORMAT_R10G10B10A2_UNORM;
+
+   case PCO_PCK_FORMAT_S1010102:
+      return PIPE_FORMAT_R10G10B10A2_SNORM;
+
+   case PCO_PCK_FORMAT_F111110:
+      return PIPE_FORMAT_R11G11B10_FLOAT;
+
+   default:
+      UNREACHABLE("Unsupported pco_pck_format");
+   }
+
+   return util_format_get_array(format_type,
+                                num_bits,
+                                num_chans,
+                                is_normalized,
+                                false);
+}
+
+static inline bool
+pco_is_format_roundable(enum pipe_format format)
+{
+   const struct util_format_description *desc =
+      util_format_description(format);
+
+   /* No pco_pack/unpack/prog's are emitted with pure integer formats. */
+   return !desc->is_unorm && !desc->is_snorm && format != PIPE_FORMAT_R11G11B10_FLOAT && format != PIPE_FORMAT_R32_FLOAT;
+}
+
+static nir_def *
+try_fold_pco_pack_prog(nir_builder *b, nir_intrinsic_instr *intrin,
+                       struct constant_fold_state *state)
+{
+   nir_src *data_src = &intrin->src[0];
+   nir_src *fmt_src = &intrin->src[1];
+
+   uint8_t bit_size = intrin->def.bit_size;
+   uint8_t num_comps = intrin->num_components;
+
+   if (!nir_src_is_const(*data_src) || !nir_src_is_const(*fmt_src))
+      return NULL;
+
+   enum pco_pck_format pco_format = nir_src_as_uint(*fmt_src);
+   nir_const_value *src_values = nir_src_as_load_const(*data_src)->value;
+
+   enum pipe_format format = pco_pck_format_to_pipe_format(pco_format, num_comps);
+   assert(format != PIPE_FORMAT_NONE);
+
+   bool round_zero = nir_intrinsic_roundzero(intrin);
+
+   float src_chans[4];
+   for (unsigned i = 0; i < num_comps; ++i) {
+      if (pco_is_format_roundable(format)) {
+         /* Round to F16 fraction. */
+         if (format == PIPE_FORMAT_R16_FLOAT || format == PIPE_FORMAT_R16G16_FLOAT) {
+            src_chans[i] = _mesa_half_to_float(round_zero ? _mesa_float_to_float16_rtz(src_values[i].f32)
+                                                          : _mesa_float_to_float16_rtne(src_values[i].f32));
+         } else {
+            src_chans[i] = round_zero ? truncf(src_values[i].f32)
+                                      : _mesa_roundevenf(src_values[i].f32);
+         }
+      } else {
+         src_chans[i] = src_values[i].f32;
+      }
+   }
+
+   uint32_t packed_chans[4];
+   util_format_pack_rgba(format, packed_chans, src_chans, 1);
+
+   nir_const_value const_vals[4];
+   const struct util_format_description *desc =
+      util_format_description(format);
+
+   for (unsigned i = 0; i < desc->nr_channels; ++i) {
+      unsigned shift = desc->channel[i].shift;
+      unsigned size = desc->channel[i].size;
+      unsigned idx = shift / 32;
+      const_vals[i].u64 = ((packed_chans[idx] >> shift) & BITFIELD64_MASK(size));
+   }
+
+   return nir_build_imm(b, num_comps, bit_size, const_vals);
+}
+
+static nir_def *
+try_fold_pco_pack(nir_builder *b, nir_intrinsic_instr *intrin,
+                  struct constant_fold_state *state)
+{
+   nir_src *data_src = &intrin->src[0];
+
+   if (!nir_src_is_const(*data_src))
+      return NULL;
+
+   enum pipe_format format = nir_intrinsic_format(intrin);
+   assert(format != PIPE_FORMAT_NONE);
+
+   nir_const_value *src_values = nir_src_as_load_const(*data_src)->value;
+
+   float src_chans[4];
+   for (unsigned i = 0; i < intrin->num_components; ++i) {
+      /* RTZ field is not yet used in pco_pack's so always round to nearest even. */
+      if (pco_is_format_roundable(format)) {
+         /* Round to F16 fraction. */
+         if (format == PIPE_FORMAT_R16_FLOAT || format == PIPE_FORMAT_R16G16_FLOAT) {
+            src_chans[i] = _mesa_half_to_float(_mesa_float_to_float16_rtne(src_values[i].f32));
+         } else {
+            src_chans[i] = _mesa_roundevenf(src_values[i].f32);
+         }
+      } else {
+         src_chans[i] = src_values[i].f32;
+      }
+   }
+
+   uint32_t packed_chans[4];
+   util_format_pack_rgba(format, packed_chans, src_chans, 1);
+
+   nir_const_value const_val = { .u64 = packed_chans[0] };
+
+   return nir_build_imm(b, 1, intrin->def.bit_size, &const_val);
+}
+
+static nir_def *
+try_fold_pco_unpack(nir_builder *b, nir_intrinsic_instr *intrin,
+                    struct constant_fold_state *state)
+{
+   nir_src *data_src = &intrin->src[0];
+
+   if (!nir_src_is_const(*data_src))
+      return NULL;
+
+   enum pipe_format format = nir_intrinsic_format(intrin);
+   assert(format != PIPE_FORMAT_NONE);
+
+   uint32_t src_chan = nir_src_as_uint(*data_src);
+
+   uint32_t unpacked_chans[4];
+   util_format_unpack_rgba(format, unpacked_chans, &src_chan, 1);
+
+   nir_const_value const_vals[4];
+   for (unsigned i = 0; i < intrin->num_components; i++)
+      const_vals[i].u64 = unpacked_chans[i];
+
+   return nir_build_imm(b, intrin->num_components, intrin->def.bit_size, const_vals);
+}
+
 static nir_def *
 try_fold_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
                    struct constant_fold_state *state)
@@ -476,6 +672,15 @@ try_fold_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
       nir_intrinsic_set_io_semantics(intrin, sem);
       return progress ? NIR_LOWER_INSTR_PROGRESS : NULL;
    }
+
+   case nir_intrinsic_pck_prog_pco:
+      return try_fold_pco_pack_prog(b, intrin, state);
+
+   case nir_intrinsic_pack_pco:
+      return try_fold_pco_pack(b, intrin, state);
+
+   case nir_intrinsic_unpack_pco:
+      return try_fold_pco_unpack(b, intrin, state);
 
    default:
       return NULL;
