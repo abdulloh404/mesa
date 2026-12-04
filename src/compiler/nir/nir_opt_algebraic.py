@@ -2727,6 +2727,7 @@ optimizations.extend([
    (('bitfield_select', ('ineg', ('b2i', 'a@1')), b, c), ('bcsel', a, b, c)),
 
    (('ixor', ('iand', a, ('ixor', b, c)), c), ('bitfield_select', a, b, c), 'options->has_bitfield_select'),
+   (('iand', ('ior', ('inot', a), b), ('ior', a, c)), ('bitfield_select', a, b, c), 'options->has_bitfield_select'),
 
    # Other patterns could create 1bit bitfield_select, but that's really just bcsel.
    (('bitfield_select@1', a, b, c), ('bcsel', a, b, c)),
