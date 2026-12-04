@@ -23,6 +23,36 @@
 /** Shared memory spill threshold (0.0f-1.0f). */
 #define PCO_SHMEM_THRESHOLD (0.75f)
 
+static bool pco_loop_instr_cost_cb(const nir_instr *instr, unsigned *cost)
+{
+   switch (instr->type) {
+   case nir_instr_type_intrinsic: {
+      nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+
+      switch (intrin->intrinsic) {
+      case nir_intrinsic_load_deref: {
+         nir_deref_instr *deref = nir_src_as_deref(intrin->src[0]);
+
+         if (deref->deref_type & nir_deref_type_array) {
+            if (deref->modes & nir_var_function_temp) {
+               *cost = 50;
+               return true;
+            }
+         }
+         break;
+      }
+      default:
+         break;
+      }
+      break;
+   }
+   default:
+      break;
+   }
+
+   return false;
+}
+
 /** SPIR-V to NIR options. */
 static const struct spirv_to_nir_options spirv_options = {
    .environment = NIR_SPIRV_VULKAN,
@@ -78,6 +108,7 @@ static const nir_shader_compiler_options nir_options = {
 
    .max_unroll_iterations = 16,
    .max_samples = 4,
+   .loop_instr_cost_cb = pco_loop_instr_cost_cb,
 
    .io_options = nir_io_vectorizer_ignores_types,
 };
