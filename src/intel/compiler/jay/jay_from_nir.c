@@ -863,14 +863,46 @@ jay_emit_load_const(struct nir_to_jay_state *nj, nir_load_const_instr *lc)
 }
 
 static jay_def
+jay_resource_handle_64bit(jay_builder *b, nir_src *nsrc, unsigned *block)
+{
+   if (!nsrc) {
+      return jay_null();
+   }
+
+   nir_intrinsic_instr *rin = nir_src_as_intrinsic(*nsrc);
+
+   if (!rin || rin->intrinsic != nir_intrinsic_resource_intel) {
+      return nj_src(b, *nsrc);
+   }
+
+   if (block) {
+      *block = nir_intrinsic_resource_block_intel(rin);
+   }
+
+   return nj_src(b, rin->src[1]);
+}
+
+static jay_def
 jay_resource_handle(jay_builder *b,
                     nir_src *nsrc,
                     unsigned *bti_const,
                     bool *internal,
-                    bool *bindless)
+                    bool *bindless,
+                    unsigned *block)
 {
    if (!nsrc) {
       return jay_null();
+   }
+
+   if (b->shader->use_efficient_64bit) {
+      if (internal) {
+         *internal = false;
+      }
+      if (bindless) {
+         *bindless = true;
+      }
+
+      return jay_resource_handle_64bit(b, nsrc, block);
    }
 
    nir_intrinsic_instr *rin = nir_src_as_intrinsic(*nsrc);
@@ -957,12 +989,25 @@ emit_lsc_fence(struct nir_to_jay_state *nj,
       nj->s->info.cs.uses_fence = true;
    }
 
-   jay_def notif = jay_alloc_def(&nj->bld, UGPR, 32, jay_ugpr_per_grf(nj->s));
-   bool legacy = nj->s->devinfo->ver < 20 && sfid == GEN_SFID_URB;
-   uint32_t desc =
-      legacy ? brw_urb_fence_desc(nj->s->devinfo) :
-               lsc_fence_msg_desc(nj->s->devinfo, fence_scope, flush_type,
-                                  false);
+   uint64_t desc;
+   jay_def notif;
+   bool legacy = false;
+
+   /* Bspec 57091 says 'the message signals completion by returning data'
+    * Bspec 63969 says '[dest] specifies the notification status register'
+    * Bspec 71917 says 'dest data payload is null'
+    */
+   if (nj->s->use_efficient_64bit) {
+      desc = lsc_fence_64bit_msg_desc(fence_scope, flush_type);
+      notif = jay_null();
+   } else if (nj->s->devinfo->ver >= 20 || sfid != GEN_SFID_URB) {
+      desc = lsc_fence_msg_desc(nj->s->devinfo, fence_scope, flush_type, false);
+      notif = jay_scalar(J_ARF, 32, GEN_ARF_NOTIFICATION_COUNT);
+   } else {
+      desc = brw_urb_fence_desc(nj->s->devinfo);
+      notif = jay_alloc_def(&nj->bld, UGPR, 32, jay_ugpr_per_grf(nj->s));
+      legacy = true;
+   }
 
    jay_SEND(&nj->bld, .sfid = sfid, .msg_desc = desc, .srcs = &nj->payload.u0,
             .header = legacy ? nj->payload.u0 : jay_null(),
@@ -1438,8 +1483,10 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    unsigned bti_const = 0;
    bool internal = false;
    bool bindless = false;
+   unsigned block = 0;
    jay_def bti_indirect =
-      jay_resource_handle(b, bti ?: ubo, &bti_const, &internal, &bindless);
+      jay_resource_handle(b, bti ?: ubo, &bti_const, &internal, &bindless,
+                          b->shader->use_efficient_64bit ? &block : NULL);
    jay_def offset = nj_src(b, *offset_src);
    nir_def *ndata = data_src ? data_src->ssa : &intr->def;
    jay_def dst = has_dest ? nj_def(b, &intr->def) : jay_null();
@@ -1461,7 +1508,7 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       offset = jay_extract_range(offset, 0, nr);
    }
 
-   internal |= scratch;
+   internal |= scratch && !b->shader->use_efficient_64bit;
    enum lsc_addr_surface_type surf_type = internal     ? LSC_ADDR_SURFTYPE_SS :
                                           bindless     ? LSC_ADDR_SURFTYPE_BSS :
                                           (bti || ubo) ? LSC_ADDR_SURFTYPE_BTI :
@@ -1577,11 +1624,6 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       nr = brw_uniform_block_size(devinfo, nr);
    }
 
-   uint64_t desc =
-      lsc_msg_desc(devinfo, op, surf_type, addr_size,
-                   lsc_bits_to_data_size(ndata->bit_size),
-                   cmask ? BITFIELD_MASK(nr) : nr, transpose, cache);
-
    /* Unlike most SENDs, we may skip the destination of atomics. We do this here
     * instead of DCE so we don't need to fix up message descriptors later.
     */
@@ -1638,7 +1680,27 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       srcs[1] = jay_collect_two(b, data, data2);
    }
 
+   gen_lsc_desc desc = {
+      .op = op,
+      .addr_type = surf_type,
+      .addr_size = addr_size,
+      .data_size = lsc_bits_to_data_size(ndata->bit_size),
+      .cache_ctrl = cache,
+   };
+
+   gen_lsc_ex_desc ex_desc = {
+      .addr_type = surf_type,
+   };
+
+   if (cmask) {
+      desc.cmask = BITFIELD_MASK(nr);
+   } else {
+      desc.vect_size = lsc_vect_size(nr);
+      desc.transpose = transpose;
+   }
+
    jay_def ind_desc0 = jay_null();
+
    if (scratch) {
       /* TODO: Once we have an address register RA, we should CSE these */
       ind_desc0 = jay_alloc_def(b, UGPR, 32, 1);
@@ -1650,25 +1712,12 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          b->shader->spills++;
       }
    } else if (surf_type == LSC_ADDR_SURFTYPE_FLAT) {
-      const gen_lsc_ex_desc gen_ex_desc = {
-         .addr_type = surf_type,
-         .flat.base_offset = base_offset,
-      };
-      desc |=
-         ((uint64_t) gen_lsc_ex_desc_encode(devinfo, op, &gen_ex_desc, NULL)
-          << 32);
+      ex_desc.flat.base_offset = base_offset;
    } else if (jay_is_null(bti_indirect)) {
-      const gen_lsc_ex_desc gen_ex_desc = {
-         .addr_type = LSC_ADDR_SURFTYPE_BTI,
-         .bti = {
-            .index = bti_const,
-            .base_offset = base_offset,
-         },
-      };
-      desc |=
-         ((uint64_t) gen_lsc_ex_desc_encode(devinfo, op, &gen_ex_desc, NULL)
-          << 32);
-   } else if (!jay_is_null(bti_indirect)) {
+      assert(!b->shader->use_efficient_64bit);
+      ex_desc.bti.index = bti_const;
+      ex_desc.bti.base_offset = base_offset;
+   } else {
       /* Non-uniform bindless handles are expected to be lowered to waterfall
        * loops in NIR, but we can sometimes get here with GPR bti_indirect due
        * to application's creative use of Uniform decorations. Uniformize.
@@ -1677,25 +1726,44 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 
       if (surf_type == LSC_ADDR_SURFTYPE_SS ||
           surf_type == LSC_ADDR_SURFTYPE_BSS) {
-         const gen_lsc_ex_desc gen_ex_desc = {
-            .addr_type = surf_type,
-            .surface_state = {
-               .base_offset = base_offset,
-            },
-         };
-         desc |=
-            ((uint64_t) gen_lsc_ex_desc_imm_encode(devinfo, op, &gen_ex_desc)
-            << 32);
+         ex_desc.surface_state.base_offset = base_offset;
+         ex_desc.surface_state.surface_state_index = block;
       } else {
          /* TODO: Move the SHL to NIR for CSE? */
+         assert(!b->shader->use_efficient_64bit);
          assert(surf_type == LSC_ADDR_SURFTYPE_BTI);
          assert(base_offset == 0);
          ind_desc0 = jay_SHL_u32(b, emit_uniformize(nj, bti_indirect), 24);
       }
    }
 
+   uint64_t msg_desc = 0;
+
+   if (b->shader->use_efficient_64bit) {
+      /* With Efficient64, desc and ex_desc are merged into a single value */
+      gen_lsc_64bit_desc desc64 =
+         gen_lsc_desc_to_64bit(devinfo, sfid, &desc, &ex_desc);
+
+      msg_desc |= gen_lsc_64bit_desc_encode(devinfo, &desc64);
+   } else {
+      if (surf_type == LSC_ADDR_SURFTYPE_SS ||
+          surf_type == LSC_ADDR_SURFTYPE_BSS) {
+         /* Bindless, ex_desc uses both an address register and immediate */
+         msg_desc |=
+            ((uint64_t) gen_lsc_ex_desc_imm_encode(devinfo, op, &ex_desc)
+             << 32);
+      } else {
+         /* Non-bindless, ex_desc is a single operand */
+         msg_desc |=
+            ((uint64_t) gen_lsc_ex_desc_encode(devinfo, op, &ex_desc, NULL)
+             << 32);
+      }
+
+      msg_desc |= gen_lsc_desc_encode(devinfo, &desc);
+   }
+
    enum jay_type data_type = jay_type(JAY_TYPE_U, MAX2(ndata->bit_size, 32));
-   jay_SEND(b, .sfid = sfid, .msg_desc = desc, .srcs = srcs,
+   jay_SEND(b, .sfid = sfid, .msg_desc = msg_desc, .srcs = srcs,
             .nr_srcs = jay_is_null(data) ? 1 : 2, .dst = tmp, .type = data_type,
             .src_type = { offset_type, data_type }, .uniform = uniform,
             .pure = nir_intrinsic_can_reorder(intr),
@@ -1762,8 +1830,8 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    unsigned bti_const = 0;
    bool internal = false;
    bool bindless = false;
-   jay_def bti_indirect =
-      jay_resource_handle(b, bti ?: ubo, &bti_const, &internal, &bindless);
+   jay_def bti_indirect = jay_resource_handle(b, bti ?: ubo, &bti_const,
+                                              &internal, &bindless, NULL);
    jay_def offset = nj_src(b, *offset_src);
    nir_def *ndata = data_src ? data_src->ssa : &intr->def;
    jay_def dst = has_dest ? nj_def(b, &intr->def) : jay_null();
@@ -3200,16 +3268,16 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    int i;
    if ((i = nir_tex_instr_src_index(tex, nir_tex_src_texture_handle)) >= 0) {
       unsigned x;
-      surface =
-         jay_resource_handle(b, &tex->src[i].src, &x, NULL, &surface_bindless);
+      surface = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
+                                    &surface_bindless, NULL);
       if (jay_is_null(surface))
          surface = jay_imm(x);
       assert(tex->texture_index == 0);
    } else if ((i = nir_tex_instr_src_index(tex, nir_tex_src_texture_offset)) >=
               0) {
       unsigned x;
-      surface =
-         jay_resource_handle(b, &tex->src[i].src, &x, NULL, &surface_bindless);
+      surface = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
+                                    &surface_bindless, NULL);
       if (jay_is_null(surface))
          surface = jay_imm(x + tex->texture_index);
       else if (tex->texture_index)
@@ -3220,16 +3288,16 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
 
    if ((i = nir_tex_instr_src_index(tex, nir_tex_src_sampler_handle)) >= 0) {
       unsigned x;
-      sampler =
-         jay_resource_handle(b, &tex->src[i].src, &x, NULL, &sampler_bindless);
+      sampler = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
+                                    &sampler_bindless, NULL);
       if (jay_is_null(sampler))
          sampler = jay_imm(x);
       assert(tex->sampler_index == 0);
    } else if ((i = nir_tex_instr_src_index(tex, nir_tex_src_sampler_offset)) >=
               0) {
       unsigned x;
-      sampler =
-         jay_resource_handle(b, &tex->src[i].src, &x, NULL, &sampler_bindless);
+      sampler = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
+                                    &sampler_bindless, NULL);
       if (jay_is_null(sampler))
          sampler = jay_imm(x + tex->sampler_index);
       else if (tex->sampler_index)

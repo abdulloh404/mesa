@@ -283,6 +283,11 @@ typedef struct gen_parse_params {
 
 bool gen_parse(gen_parse_params *params);
 
+gen_lsc_64bit_desc gen_lsc_64bit_desc_decode(const struct intel_device_info *devinfo,
+                                             uint64_t desc);
+
+uint64_t gen_lsc_64bit_desc_encode(const struct intel_device_info *devinfo,
+                                   const gen_lsc_64bit_desc *desc);
 
 gen_lsc_desc gen_lsc_desc_decode(const struct intel_device_info *devinfo,
                                  uint32_t desc);
@@ -304,12 +309,6 @@ uint32_t gen_lsc_ex_desc_encode(const struct intel_device_info *devinfo,
 uint32_t gen_lsc_ex_desc_imm_encode(const struct intel_device_info *devinfo,
                                     enum lsc_opcode op,
                                     const gen_lsc_ex_desc *ex_desc);
-
-gen_lsc_64bit_desc gen_lsc_64bit_desc_decode(const struct intel_device_info *devinfo,
-                                             uint64_t desc);
-
-uint64_t gen_lsc_64bit_desc_encode(const struct intel_device_info *devinfo,
-                                   const gen_lsc_64bit_desc *desc);
 
 gen_urb_desc gen_urb_desc_decode(const struct intel_device_info *devinfo,
                                  uint32_t desc);
