@@ -673,6 +673,16 @@ dri2_initialize_drm(struct _egl_display *disp)
          goto cleanup;
       }
    }
+
+   if (strcmp(gbm_device_get_backend_name(gbm), "drm") != 0) {
+      err = "DRI2: gbm device using incorrect/incompatible backend";
+      if (dri2_dpy->own_device) {
+         gbm_device_destroy(gbm);
+         dri2_dpy->own_device = false;
+      }
+      goto cleanup;
+   }
+
    dri2_dpy->gbm_dri = gbm_dri_device(gbm);
    if (!dri2_dpy->gbm_dri->software) {
       dri2_dpy->fd_render_gpu =
@@ -681,11 +691,6 @@ dri2_initialize_drm(struct _egl_display *disp)
          err = "DRI2: failed to get compatible render device";
          goto cleanup;
       }
-   }
-
-   if (strcmp(gbm_device_get_backend_name(gbm), "drm") != 0) {
-      err = "DRI2: gbm device using incorrect/incompatible backend";
-      goto cleanup;
    }
 
    dri2_dpy->driver_name = strdup(dri2_dpy->gbm_dri->driver_name);
