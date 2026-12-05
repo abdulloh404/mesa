@@ -79,6 +79,16 @@ etna_ml_calculate_tiling_v7(struct etna_screen *screen, const struct etna_operat
       etna_ml_calc_addition_sizes(&input_width, &input_height, &input_channels,
                                   &output_width, &output_height, &output_channels);
 
+   /*
+    * create_nn_config() swaps width and height, so that the X size in the
+    * descriptor is the tensor width. Tile the image the same way, or tall
+    * images get tiles wider than the image and hang the NN core.
+    */
+   if (!operation->fully_connected) {
+      SWAP(input_width, input_height);
+      SWAP(output_width, output_height);
+   }
+
    if (operation->pooling_first_pixel) {
       output_width *= 2;
       output_height *= 2;
@@ -109,9 +119,11 @@ etna_ml_calculate_tiling_v7(struct etna_screen *screen, const struct etna_operat
 static uint32_t
 calculate_bias_correction(uint8_t *weights, const struct etna_operation *operation)
 {
+   /* Additions only have weights for a single input channel, see etna_ml_lower_add() */
+   unsigned input_channels = operation->addition ? 1 : operation->input_channels;
    int32_t correction = 0;
 
-   for (unsigned i = 0; i < operation->weight_width * operation->weight_height * operation->input_channels; i++) {
+   for (unsigned i = 0; i < operation->weight_width * operation->weight_height * input_channels; i++) {
       correction += (weights[i] - operation->weight_zero_point) * operation->input_zero_point;
    }
 
@@ -182,8 +194,35 @@ wb_stream_write(struct wb_stream *wb_stream, unsigned value)
    append_bits(value, 8, wb_stream->bits_in_buffer, wb_stream->buffer, wb_stream->map, wb_stream->do_write);
 }
 
+/*
+ * When the output channels don't divide evenly between the cores, the last
+ * superblock of the last cores would get kernels for channels that don't
+ * exist. Return how many kernels this core really has.
+ */
 static unsigned
-write_core_6(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, const struct etna_operation *operation, unsigned zrl_bits)
+core_kernel_count(unsigned core, unsigned kernels_per_core, unsigned superblocks,
+                  unsigned cores_used, unsigned output_channels)
+{
+   unsigned count = 0;
+
+   for (unsigned superblock = 0; superblock < superblocks; superblock++) {
+      unsigned kernels_in_superblock = DIV_ROUND_UP(kernels_per_core, superblocks);
+      if (superblock == superblocks - 1)
+         kernels_in_superblock = kernels_per_core - kernels_in_superblock * (superblocks - 1);
+
+      for (unsigned kernel = 0; kernel < kernels_in_superblock; kernel++) {
+         unsigned out_channel = core * kernels_in_superblock + kernel + superblock * DIV_ROUND_UP(kernels_per_core, superblocks) * cores_used;
+         if (out_channel < output_channels)
+            count++;
+      }
+   }
+
+   return count;
+}
+
+static unsigned
+write_core_6(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, const struct etna_operation *operation, unsigned zrl_bits,
+              bool compressed)
 {
    struct etna_screen *screen = subgraph->screen;
    unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
@@ -212,8 +251,10 @@ write_core_6(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, co
 
    ML_DBG("%s core %d zrl_bits %d\n", __func__, core, zrl_bits);
 
-   append_bits(zrl_bits, 8, &bits_in_buffer, &buffer, &map, do_write);
-   append_bits(kernels_per_core, 16, &bits_in_buffer, &buffer, &map, do_write);
+   if (!compressed)
+      append_bits(zrl_bits, 8, &bits_in_buffer, &buffer, &map, do_write);
+   append_bits(core_kernel_count(core, kernels_per_core, superblocks, cores_used, output_channels),
+               16, &bits_in_buffer, &buffer, &map, do_write);
 
    for (unsigned superblock = 0; superblock < superblocks; superblock++) {
 
@@ -223,6 +264,8 @@ write_core_6(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, co
 
       for (unsigned kernel = 0; kernel < kernels_in_superblock; kernel++) {
          unsigned out_channel = core * kernels_in_superblock + kernel + superblock * DIV_ROUND_UP(kernels_per_core, superblocks) * cores_used;
+         if (out_channel >= output_channels)
+            break;
          weights_maps[kernel] = input + out_channel * operation->weight_width * operation->weight_height * input_channels;
       }
 
@@ -230,7 +273,16 @@ write_core_6(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, co
          for (unsigned kernel = 0; kernel < kernels_in_superblock; kernel++) {
             unsigned out_channel = core * kernels_in_superblock + kernel + superblock * DIV_ROUND_UP(kernels_per_core, superblocks) * cores_used;
 
-            if (block == 0) {
+            if (out_channel >= output_channels)
+               continue;
+
+            if (block == 0 && compressed) {
+               uint32_t corr = calculate_bias_correction(weights_maps[kernel], operation);
+               append_bits(biases[out_channel] - corr, 32, &bits_in_buffer, &buffer, &map, do_write);
+
+               for (int i = 0; i < stride; i++)
+                  wb_stream_write(&wb_stream, weights_maps[kernel][i]);
+            } else if (block == 0) {
                wb_stream_write(&wb_stream, weights_maps[kernel][0]);
 
                uint32_t corr = calculate_bias_correction(weights_maps[kernel], operation);
@@ -256,14 +308,21 @@ write_core_6(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, co
 
    wb_stream_flush_zeroes(&wb_stream);
 
+   /* Compressed streams must end right after the last kernel */
+   unsigned compressed_size = (uint8_t *)map - (uint8_t *)initial_ptr + bits_in_buffer / 8;
+
    if (bits_in_buffer > 0)
       append_bits(0, 32 - bits_in_buffer, &bits_in_buffer, &buffer, &map, do_write);
+
+   if (compressed)
+      return compressed_size;
 
    return (uint8_t *)map - (uint8_t *)initial_ptr - 1;
 }
 
 static unsigned
-write_core_interleaved(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, const struct etna_operation *operation, unsigned zrl_bits)
+write_core_interleaved(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, const struct etna_operation *operation, unsigned zrl_bits,
+                        bool compressed)
 {
    struct etna_screen *screen = subgraph->screen;
    unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
@@ -291,8 +350,10 @@ write_core_interleaved(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigne
 
    ML_DBG("%s core %d zrl_bits %d map %p\n", __func__, core, zrl_bits, map);
 
-   append_bits(zrl_bits, 8, &bits_in_buffer, &buffer, &map, do_write);
-   append_bits(kernels_per_core, 16, &bits_in_buffer, &buffer, &map, do_write);
+   if (!compressed)
+      append_bits(zrl_bits, 8, &bits_in_buffer, &buffer, &map, do_write);
+   append_bits(core_kernel_count(core, kernels_per_core, superblocks, cores_used, output_channels),
+               16, &bits_in_buffer, &buffer, &map, do_write);
 
    for (unsigned superblock = 0; superblock < superblocks; superblock++) {
 
@@ -304,6 +365,9 @@ write_core_interleaved(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigne
          for (unsigned kernel = 0; kernel < kernels_in_superblock; kernel++) {
             unsigned out_channel = core * kernels_in_superblock + kernel + superblock * DIV_ROUND_UP(kernels_per_core, superblocks) * cores_used;
 
+            if (out_channel >= output_channels)
+               continue;
+
             for (unsigned block = 0; block < DIV_ROUND_UP(operation->weight_width, 2); block++) {
                unsigned stride = operation->weight_height;
                if (operation->weight_height > 3)
@@ -312,8 +376,12 @@ write_core_interleaved(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigne
                   if (x >= operation->weight_width)
                      break;
                   for (unsigned y = 0; y < stride; y++) {
+                     if (compressed && x == 0 && y == 0 && z == 0) {
+                        uint32_t corr = calculate_bias_correction((uint8_t *)weights_map[out_channel], operation);
+                        append_bits(biases[out_channel] - corr, 32, &bits_in_buffer, &buffer, &map, do_write);
+                     }
                      wb_stream_write(&wb_stream, weights_map[out_channel][z][x][y]);
-                     if (x == 0 && y == 0 && z == 0) {
+                     if (!compressed && x == 0 && y == 0 && z == 0) {
                         uint32_t corr = calculate_bias_correction((uint8_t *)weights_map[out_channel], operation);
                         wb_stream_flush_zeroes(&wb_stream);
                         append_bits(biases[out_channel] - corr, 32, &bits_in_buffer, &buffer, &map, do_write);
@@ -343,14 +411,21 @@ write_core_interleaved(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigne
 
    wb_stream_flush_zeroes(&wb_stream);
 
+   /* Compressed streams must end right after the last kernel */
+   unsigned compressed_size = (uint8_t *)map - (uint8_t *)initial_ptr + bits_in_buffer / 8;
+
    if (bits_in_buffer > 0)
       append_bits(0, 32 - bits_in_buffer, &bits_in_buffer, &buffer, &map, do_write);
+
+   if (compressed)
+      return compressed_size;
 
    return (uint8_t *)map - (uint8_t *)initial_ptr;
 }
 
 static unsigned
-write_core_sequential(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, const struct etna_operation *operation, unsigned zrl_bits)
+write_core_sequential(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, const struct etna_operation *operation, unsigned zrl_bits,
+                       bool compressed)
 {
    struct etna_screen *screen = subgraph->screen;
    unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
@@ -376,8 +451,10 @@ write_core_sequential(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned
 
    ML_DBG("%s core %d zrl_bits %d superblocks %d\n", __func__, core, zrl_bits, superblocks);
 
-   append_bits(zrl_bits, 8, &bits_in_buffer, &buffer, &map, do_write);
-   append_bits(kernels_per_core, 16, &bits_in_buffer, &buffer, &map, do_write);
+   if (!compressed)
+      append_bits(zrl_bits, 8, &bits_in_buffer, &buffer, &map, do_write);
+   append_bits(core_kernel_count(core, kernels_per_core, superblocks, cores_used, output_channels),
+               16, &bits_in_buffer, &buffer, &map, do_write);
 
    for (unsigned superblock = 0; superblock < superblocks; superblock++) {
 
@@ -387,6 +464,9 @@ write_core_sequential(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned
 
       for (unsigned kernel = 0; kernel < kernels_in_superblock; kernel++) {
          unsigned out_channel = core * kernels_in_superblock + kernel + superblock * DIV_ROUND_UP(kernels_per_core, superblocks) * cores_used;
+
+         if (out_channel >= output_channels)
+            continue;
 
          uint8_t (*weights_map)[operation->weight_height] = (void*) input + out_channel * operation->weight_width * operation->weight_height;
 
@@ -399,9 +479,12 @@ write_core_sequential(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned
                if (x >= operation->weight_width)
                   break;
                for (unsigned y = 0; y < stride; y++) {
-
+                  if (compressed && x == 0 && y == 0) {
+                     uint32_t corr = calculate_bias_correction((uint8_t *)weights_map, operation);
+                     append_bits(biases[out_channel] - corr, 32, &bits_in_buffer, &buffer, &map, do_write);
+                  }
                   wb_stream_write(&wb_stream, weights_map[x][y]);
-                  if (x == 0 && y == 0) {
+                  if (!compressed && x == 0 && y == 0) {
                      uint32_t corr = calculate_bias_correction((uint8_t *)weights_map, operation);
                      wb_stream_flush_zeroes(&wb_stream);
                      append_bits(biases[out_channel] - corr, 32, &bits_in_buffer, &buffer, &map, do_write);
@@ -429,8 +512,14 @@ write_core_sequential(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned
 
    wb_stream_flush_zeroes(&wb_stream);
 
+   /* Compressed streams must end right after the last kernel */
+   unsigned compressed_size = (uint8_t *)map - (uint8_t *)initial_ptr + bits_in_buffer / 8;
+
    if (bits_in_buffer > 0)
       append_bits(0, 32 - bits_in_buffer, &bits_in_buffer, &buffer, &map, do_write);
+
+   if (compressed)
+      return compressed_size;
 
    return (uint8_t *)map - (uint8_t *)initial_ptr - 1;
 }
@@ -490,11 +579,11 @@ calculate_zrl_bits(struct etna_ml_subgraph *subgraph, const struct etna_operatio
 
          unsigned actual_size;
          if (operation->pointwise && output_channels > 8)
-            actual_size = write_core_6(subgraph, NULL, core, operation, zrl_bits);
+            actual_size = write_core_6(subgraph, NULL, core, operation, zrl_bits, false);
          else if (input_channels > 1)
-            actual_size = write_core_interleaved(subgraph, NULL, core, operation, zrl_bits);
+            actual_size = write_core_interleaved(subgraph, NULL, core, operation, zrl_bits, false);
          else
-            actual_size = write_core_sequential(subgraph, NULL, core, operation, zrl_bits);
+            actual_size = write_core_sequential(subgraph, NULL, core, operation, zrl_bits, false);
 
          compressed_size += actual_size;
       }
@@ -510,8 +599,52 @@ calculate_zrl_bits(struct etna_ml_subgraph *subgraph, const struct etna_operatio
    return best_zrl_bits;
 }
 
-struct etna_bo *
-etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size)
+/*
+ * Cores with COEF_COMPRESSION_ENHANCEMENT read the V7 kernel stream through
+ * the V8 Huffman decoder. The decoded stream is laid out as for V7 without
+ * zero run-length compression, except that:
+ *
+ *  - it doesn't start with the zero run-length size byte,
+ *  - the bias of each kernel comes before its first weight,
+ *  - pointwise convolutions always use 6 input channels per block,
+ *  - it must end right after the last kernel, without any padding.
+ */
+static struct etna_bo *
+create_compressed_coeffs(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size)
+{
+   struct etna_screen *screen = subgraph->screen;
+   unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
+   unsigned input_channels = operation->addition ? 1 : operation->input_channels;
+   unsigned output_channels = operation->addition ? 1 : operation->output_channels;
+   unsigned cores_used = MIN2(output_channels, nn_core_count);
+   unsigned max_stream_size = calculate_weight_bo_size(subgraph, operation);
+   uint8_t *streams[cores_used];
+   unsigned sizes[cores_used];
+
+   for (unsigned core = 0; core < cores_used; core++) {
+      uint32_t *map = calloc(1, max_stream_size);
+
+      if (operation->pointwise)
+         sizes[core] = write_core_6(subgraph, map, core, operation, 0, true);
+      else if (input_channels > 1)
+         sizes[core] = write_core_interleaved(subgraph, map, core, operation, 0, true);
+      else
+         sizes[core] = write_core_sequential(subgraph, map, core, operation, 0, true);
+
+      streams[core] = (uint8_t *)map;
+   }
+
+   struct etna_bo *bo = etna_ml_create_coeffs_v8_streams(subgraph, operation, streams, sizes,
+                                                         cores_used, cache_size);
+
+   for (unsigned core = 0; core < cores_used; core++)
+      free(streams[core]);
+
+   return bo;
+}
+
+static struct etna_bo *
+create_coeffs(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size)
 {
    struct etna_screen *screen = subgraph->screen;
    unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
@@ -522,6 +655,9 @@ etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_op
    unsigned zrl_bits;
    unsigned max_core_size = 0;
    unsigned bo_size;
+
+   if (etna_core_has_feature(etna_gpu_get_core_info(screen->npu), ETNA_FEATURE_COEF_COMPRESSION_ENHANCEMENT))
+      return create_compressed_coeffs(subgraph, operation, cache_size);
 
    bo_size = calculate_weight_bo_size(subgraph, operation);
    zrl_bits = calculate_zrl_bits(subgraph, operation);
@@ -539,11 +675,11 @@ etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_op
 
       unsigned actual_size;
       if (operation->pointwise && output_channels > 8)
-         actual_size = write_core_6(subgraph, map, core, operation, zrl_bits);
+         actual_size = write_core_6(subgraph, map, core, operation, zrl_bits, false);
       else if (input_channels > 1)
-         actual_size = write_core_interleaved(subgraph, map, core, operation, zrl_bits);
+         actual_size = write_core_interleaved(subgraph, map, core, operation, zrl_bits, false);
       else
-         actual_size = write_core_sequential(subgraph, map, core, operation, zrl_bits);
+         actual_size = write_core_sequential(subgraph, map, core, operation, zrl_bits, false);
 
       actual_size = align(actual_size, 64);
       max_core_size = MAX2(actual_size, max_core_size);
@@ -558,4 +694,31 @@ etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_op
    *cache_size = max_core_size * cores_used;
 
    return compressed;
+}
+
+struct etna_bo *
+etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size)
+{
+   if (!operation->weight_signed)
+      return create_coeffs(subgraph, operation, cache_size);
+
+   /*
+    * The kernel streams hold unsigned weights relative to weight_zero_point,
+    * which etna_tensor_zero_point() already shifted by 128 for signed tensors.
+    * Shift the weights the same way.
+    */
+   struct etna_operation unsigned_operation = *operation;
+   uint8_t *weights = malloc(operation->weight_tensor_size);
+
+   for (unsigned i = 0; i < operation->weight_tensor_size; i++)
+      weights[i] = ((uint8_t *)operation->weight_tensor)[i] + 128;
+
+   unsigned_operation.weight_tensor = weights;
+   unsigned_operation.weight_signed = false;
+
+   struct etna_bo *bo = create_coeffs(subgraph, &unsigned_operation, cache_size);
+
+   free(weights);
+
+   return bo;
 }

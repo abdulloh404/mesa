@@ -311,11 +311,11 @@ add_bypass(const struct pipe_ml_operation *poperation, unsigned input_tensor,
    list_addtail(&operation->link, etna_operations);
 }
 
+/* Whether the NHWC and NCHW orders of the tensor differ in memory */
 static bool
-is_3d(struct pipe_tensor *tensor)
+layout_matters(struct pipe_tensor *tensor)
 {
-   return tensor->dims[1] > 1 &&
-          tensor->dims[2] > 1 &&
+   return tensor->dims[1] * tensor->dims[2] > 1 &&
           tensor->dims[3] > 1;
 }
 
@@ -347,6 +347,15 @@ lower_operations(struct etna_ml_subgraph *subgraph,
          if (poperation->type == PIPE_ML_OPERATION_TYPE_CONVOLUTION ||
              poperation->type == PIPE_ML_OPERATION_TYPE_FULLY_CONNECTED ||
              poperation->type == PIPE_ML_OPERATION_TYPE_CONCATENATION)
+            operation_layout = ETNA_ML_LAYOUT_NCHW;
+
+         /*
+          * A channels-last to channels-first transpose is lowered to a bypass,
+          * which is only correct if its input is already in channels-first
+          * order.
+          */
+         if (poperation->type == PIPE_ML_OPERATION_TYPE_TRANSPOSE &&
+             poperation->transpose.perm[1] == 3)
             operation_layout = ETNA_ML_LAYOUT_NCHW;
 
          if (!etna_ml_find_producer(poperations, count, poperation->input_tensors[i]->index)) {
@@ -471,7 +480,32 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             break;
          }
          case PIPE_ML_OPERATION_TYPE_RESHAPE: {
+            /*
+             * Reshapes are lowered to a bypass, which keeps the elements in
+             * the same order in memory. That only matches TensorFlow Lite's
+             * semantics if they are in channels-last order.
+             */
+            struct etna_ml_tensor *tensor = etna_ml_get_tensor(subgraph, input_tensors[0]);
+            bool channels_first = tensor->act_layout == ETNA_ML_LAYOUT_NCHW &&
+                                  tensor->exp_layout == ETNA_ML_LAYOUT_NHWC;
+
+            if (channels_first && layout_matters(poperation->input_tensors[0])) {
+               ML_DBG("Adding detranspose before reshape.\n");
+               struct etna_operation *detranspose = calloc(1, sizeof(*detranspose));
+               etna_ml_lower_detranspose(subgraph, poperation->input_tensors[0], detranspose);
+               detranspose->input_tensors[0] = input_tensors[0];
+               detranspose->output_tensors[0] = etna_ml_allocate_tensor(subgraph);
+               input_tensors[0] = detranspose->output_tensors[0];
+               list_addtail(&detranspose->link, etna_operations);
+            }
+
             add_bypass(poperation, input_tensors[0], operation, etna_operations);
+
+            if (channels_first) {
+               struct etna_ml_tensor *output = etna_ml_get_tensor(subgraph, operation->output_tensors[0]);
+               output->exp_layout = ETNA_ML_LAYOUT_NHWC;
+               output->act_layout = ETNA_ML_LAYOUT_NHWC;
+            }
             break;
          }
          case PIPE_ML_OPERATION_TYPE_RELU: {
@@ -523,9 +557,12 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             etna_ml_copy_layout(subgraph, poperation->output_tensors[i]->index, operation->input_tensors[0]);
          }
 
+         for (unsigned j = 0; j < 3; j++)
+            tensor->dims[j] = poperation->output_tensors[i]->dims[j + 1];
+
          ML_DBG("type %d i %d tensor %d layout %d == %d\n", poperation->type, i, poperation->output_tensors[i]->index, tensor->exp_layout, tensor->act_layout);
          if (!etna_ml_find_consumer(poperations, count, poperation->output_tensors[i]->index) &&
-             is_3d(poperation->output_tensors[i]) &&
+             layout_matters(poperation->output_tensors[i]) &&
              tensor->exp_layout != tensor->act_layout) {
             ML_DBG("Adding detranspose.\n");
             struct etna_operation *detranspose = calloc(1, sizeof(*detranspose));
@@ -534,6 +571,7 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             detranspose->input_tensors[0] = operation->output_tensors[i];
             detranspose->output_tensors[0] = poperation->output_tensors[i]->index;
             list_addtail(&detranspose->link, etna_operations);
+            tensor->act_layout = tensor->exp_layout;
          }
       }
    }
@@ -1078,22 +1116,46 @@ etna_ml_subgraph_read_outputs(struct pipe_context *context, struct pipe_ml_subgr
 
    for (int i = 0; i < outputs_count; i++) {
       struct pipe_resource *res = etna_ml_get_resource(subgraph, output_idxs[i]);
-      if (is_signed[i]) {
-         struct pipe_transfer *src_transfer;
-         uint8_t *src_map;
-         src_map = (uint8_t *) pipe_buffer_map_range(context,
-                                                     res,
-                                                     0, pipe_buffer_size(res),
-                                                     PIPE_MAP_READ,
-                                                     &src_transfer);
-         assert(src_map);
-         for (unsigned k = 0; k < etna_ml_get_size(subgraph, output_idxs[i]); k++) {
-            ((uint8_t *)(outputs[i]))[k] = src_map[k] - 128;
-         }
-         pipe_buffer_unmap(context, src_transfer);
-      } else {
-         pipe_buffer_read(context, res, 0, etna_ml_get_size(subgraph, output_idxs[i]), outputs[i]);
+      struct etna_ml_tensor *tensor = etna_ml_get_tensor(subgraph, output_idxs[i]);
+      unsigned width = tensor->dims[0];
+      unsigned height = tensor->dims[1];
+      unsigned channels = tensor->dims[2];
+
+      /*
+       * Outputs that are also consumed within the subgraph are left in
+       * channels-first order, as only outputs without consumers get a
+       * detranspose job.
+       */
+      bool detranspose = tensor->exp_layout == ETNA_ML_LAYOUT_NHWC &&
+                         tensor->act_layout == ETNA_ML_LAYOUT_NCHW &&
+                         width * height > 1 && channels > 1;
+
+      unsigned size = etna_ml_get_size(subgraph, output_idxs[i]);
+
+      if (!is_signed[i] && !detranspose) {
+         pipe_buffer_read(context, res, 0, size, outputs[i]);
+         continue;
       }
+
+      /* Read into cached memory first, as the buffer is mapped write-combined */
+      uint8_t *src = malloc(size);
+      uint8_t *dst = outputs[i];
+      uint8_t offset = is_signed[i] ? 128 : 0;
+
+      pipe_buffer_read(context, res, 0, size, src);
+
+      if (detranspose) {
+         for (unsigned x = 0; x < width; x++)
+            for (unsigned y = 0; y < height; y++)
+               for (unsigned z = 0; z < channels; z++)
+                  dst[(x * height + y) * channels + z] =
+                     src[(z * width + x) * height + y] - offset;
+      } else {
+         for (unsigned k = 0; k < size; k++)
+            dst[k] = src[k] - offset;
+      }
+
+      free(src);
    }
 }
 

@@ -53,6 +53,7 @@ struct etna_ml_tensor {
    unsigned size;
    enum etna_ml_tensor_layout exp_layout; /* expected */
    enum etna_ml_tensor_layout act_layout; /* actual */
+   unsigned dims[3]; /* width, height and channels, for reading back outputs */
 };
 
 struct etna_ml_subgraph {

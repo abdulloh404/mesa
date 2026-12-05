@@ -22,6 +22,12 @@ etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operat
 struct etna_bo *
 etna_ml_create_coeffs_v8(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size);
 
+struct etna_bo *
+etna_ml_create_coeffs_v8_streams(struct etna_ml_subgraph *subgraph,
+                                 const struct etna_operation *operation,
+                                 uint8_t *const *streams, const unsigned *sizes,
+                                 unsigned stream_count, unsigned *cache_size);
+
 void
 etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
                           const struct pipe_ml_operation *poperation,
