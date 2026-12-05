@@ -502,6 +502,45 @@ v3d_nir_lower_io_instr(struct v3d_compile *c, nir_builder *b,
         case nir_intrinsic_end_primitive:
                 v3d_nir_lower_end_primitive(c, b, intr, state);
                 break;
+        case nir_intrinsic_load_per_vertex_output:
+                if (c->s->info.stage == MESA_SHADER_TESS_CTRL && c->devinfo->ver < 71) {
+                        assert(nir_src_is_const(intr->src[1]));
+                        uint32_t location = nir_intrinsic_io_semantics(intr).location +
+                                            nir_src_as_uint(intr->src[1]);
+                        int start_comp = nir_intrinsic_component(intr);
+                        bool any_staged = false;
+                        for (int i = 0; i < intr->num_components; i++) {
+                                int vpm_offset = v3d_varying_slot_vpm_offset(c, location, start_comp + i);
+                                int row = state->varyings_vpm_offset + vpm_offset;
+                                if (vpm_offset >= 0 && row < V3D_MAX_ANY_STAGE_INPUTS &&
+                                    state->tcs.out_vars[row]) {
+                                        any_staged = true;
+                                        break;
+                                }
+                        }
+                        if (any_staged) {
+                                b->cursor = nir_after_instr(&intr->instr);
+                                nir_def *is_self = nir_ieq(b, nir_load_invocation_id(b),
+                                                           intr->src[0].ssa);
+                                nir_def *chan[4];
+                                for (int i = 0; i < intr->num_components; i++) {
+                                        nir_def *vpm_val = nir_channel(b, &intr->def, i);
+                                        int vpm_offset = v3d_varying_slot_vpm_offset(c, location, start_comp + i);
+                                        int row = state->varyings_vpm_offset + vpm_offset;
+                                        if (vpm_offset >= 0 && row < V3D_MAX_ANY_STAGE_INPUTS &&
+                                            state->tcs.out_vars[row]) {
+                                                nir_def *local_val = nir_load_var(b, state->tcs.out_vars[row]);
+                                                chan[i] = nir_bcsel(b, is_self, local_val, vpm_val);
+                                        } else {
+                                                chan[i] = vpm_val;
+                                        }
+                                }
+                                nir_def *res = nir_vec(b, chan, intr->num_components);
+                                nir_def_rewrite_uses_after(&intr->def, res);
+                        }
+                }
+                break;
+
         case nir_intrinsic_barrier:
                 if (c->s->info.stage == MESA_SHADER_TESS_CTRL && c->devinfo->ver < 71) {
                         b->cursor = nir_before_instr(&intr->instr);

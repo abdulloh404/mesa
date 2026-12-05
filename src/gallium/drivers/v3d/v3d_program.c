@@ -1185,10 +1185,36 @@ v3d_update_compiled_gs(struct v3d_context *v3d, enum mesa_prim prim_mode)
 static void
 v3d_add_tcs_read_back_outputs(struct v3d_tcs_key *key, nir_shader *nir)
 {
-        nir_foreach_variable_with_modes(var, nir, nir_var_shader_out) {
-                if (var->data.patch || var->data.location < VARYING_SLOT_VAR0)
+        uint64_t read_back = 0;
+
+        nir_foreach_function(function, nir) {
+                if (!function->impl)
                         continue;
-                if (!(nir->info.outputs_read &
+                nir_foreach_block(block, function->impl) {
+                        nir_foreach_instr(instr, block) {
+                                if (instr->type != nir_instr_type_intrinsic)
+                                        continue;
+                                nir_intrinsic_instr *intr =
+                                        nir_instr_as_intrinsic(instr);
+                                if (intr->intrinsic != nir_intrinsic_load_deref)
+                                        continue;
+                                nir_deref_instr *deref =
+                                        nir_src_as_deref(intr->src[0]);
+                                if (!deref || !(deref->modes & nir_var_shader_out))
+                                        continue;
+                                nir_variable *out_var =
+                                        nir_deref_instr_get_variable(deref);
+                                if (!out_var || out_var->data.patch)
+                                        continue;
+                                read_back |= BITFIELD64_BIT(out_var->data.location);
+                        }
+                }
+        }
+
+        nir_foreach_variable_with_modes(var, nir, nir_var_shader_out) {
+                if (var->data.patch)
+                        continue;
+                if (!(read_back &
                       BITFIELD64_BIT(var->data.location)))
                         continue;
 
