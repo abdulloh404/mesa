@@ -4,3 +4,7 @@
 # effort" reference of what we expect the results to be.
 
 dEQP-VK.glsl.loops.special.do_while_dynamic_iterations.dowhile_trap_vertex,Crash
+
+# bad descriptor heap tests that write to NonWritable-decorated variables
+dEQP-VK.binding_model.descriptor_heap.spirv.array_variable_pointers,Crash
+dEQP-VK.binding_model.descriptor_heap.spirv.simple_variable_pointers,Crash
