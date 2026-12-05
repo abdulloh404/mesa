@@ -836,6 +836,32 @@ gen_sampler_desc_to_64bit(const struct intel_device_info *devinfo,
    return desc;
 }
 
+/** Converts a render cache desc+ex_desc to the equivelant 64-bit descriptor */
+static inline gen_render_64bit_desc
+gen_render_desc_to_64bit(const struct intel_device_info *devinfo,
+                         const gen_render_desc *old_desc,
+                         const gen_render_ex_desc *old_ex_desc)
+{
+   gen_render_64bit_desc desc = {};
+
+   assert(old_desc->bti == 0 && old_ex_desc->blend_bti == 0);
+   assert(old_desc->msg_type == GEN_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE);
+
+   desc.msg_type =
+      old_desc->msg_ctrl == GEN_XE2_RT_WRITE_SUBTYPE_SIMD16_DUALSRC ?
+         GFX35_RENDER_TARGET_DUAL_SOURCE_WRITE :
+         GFX35_RENDER_TARGET_WRITE;
+
+   desc.last_write = old_desc->write.last;
+   desc.null_rt = old_ex_desc->null_rt;
+   desc.sample_mask = old_ex_desc->sample_mask;
+   desc.src_depth = old_ex_desc->src_depth;
+   desc.src_stencil = old_ex_desc->src_stencil;
+   desc.src0_alpha = old_ex_desc->src0_alpha;
+
+   return desc;
+}
+
 /**
  * Construct a scheduling annotation with a single RegDist dependency.  This
  * synchronizes with the completion of the d-th previous in-order instruction.

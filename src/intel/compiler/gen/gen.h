@@ -334,11 +334,23 @@ gen_hdc_desc gen_hdc_desc_decode(const struct intel_device_info *devinfo,
 uint32_t gen_hdc_desc_encode(const struct intel_device_info *devinfo,
                              const gen_hdc_desc *desc);
 
+gen_render_64bit_desc gen_render_64bit_desc_decode(const struct intel_device_info *devinfo,
+                                                   uint64_t desc);
+
+uint64_t gen_render_64bit_desc_encode(const struct intel_device_info *devinfo,
+                                      const gen_render_64bit_desc *desc);
+
 gen_render_desc gen_render_desc_decode(const struct intel_device_info *devinfo,
                                        uint32_t desc);
 
 uint32_t gen_render_desc_encode(const struct intel_device_info *devinfo,
                                 const gen_render_desc *desc);
+
+gen_render_ex_desc gen_render_ex_desc_decode(const struct intel_device_info *devinfo,
+                                             uint32_t desc);
+
+uint32_t gen_render_ex_desc_encode(const struct intel_device_info *devinfo,
+                                   const gen_render_ex_desc *desc);
 
 static inline uint32_t
 lsc_msg_desc(const struct intel_device_info *devinfo,

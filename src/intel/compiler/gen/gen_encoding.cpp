@@ -501,15 +501,55 @@ gen_hdc_desc_encode(const struct intel_device_info *devinfo,
           SET_BITS(desc->msg_type, 18, 14);
 }
 
+gen_render_64bit_desc
+gen_render_64bit_desc_decode(const struct intel_device_info *devinfo,
+                             uint64_t raw_desc)
+{
+   gen_render_64bit_desc desc = {};
+   desc.msg_type    = GET_BITS_64(raw_desc, 5, 0);
+   desc.components  = GET_BITS_64(raw_desc, 10, 7);
+   desc.last_write  = GET_BITS_64(raw_desc, 14, 14);
+   desc.null_rt     = GET_BITS_64(raw_desc, 21, 21);
+   desc.sample_mask = GET_BITS_64(raw_desc, 34, 34);
+   desc.src_depth   = GET_BITS_64(raw_desc, 35, 35);
+   desc.src_stencil = GET_BITS_64(raw_desc, 36, 36);
+   desc.src0_alpha  = GET_BITS_64(raw_desc, 37, 37);
+   return desc;
+}
+
+uint64_t
+gen_render_64bit_desc_encode(const struct intel_device_info *devinfo,
+                             const gen_render_64bit_desc *desc)
+{
+   /* Bspec 71862 (r74860) HSD 14023691226 */
+   assert(desc->components != 0);
+   return SET_BITS_64(desc->msg_type, 5, 0) |
+          SET_BITS_64(desc->components, 10, 7) |
+          SET_BITS_64(desc->last_write, 14, 14) |
+          SET_BITS_64(desc->null_rt, 21, 21) |
+          SET_BITS_64(desc->sample_mask, 34, 34) |
+          SET_BITS_64(desc->src_depth, 35, 35) |
+          SET_BITS_64(desc->src_stencil, 36, 36) |
+          SET_BITS_64(desc->src0_alpha, 37, 37);
+}
+
 gen_render_desc
 gen_render_desc_decode(const struct intel_device_info *devinfo,
                        uint32_t raw_desc)
 {
    gen_render_desc desc = {};
-   desc.bti          = GET_BITS(raw_desc, 7, 0);
-   desc.msg_ctrl     = GET_BITS(raw_desc, 13, 8);
-   desc.msg_type     = GET_BITS(raw_desc, 17, 14);
-   desc.coarse_write = GET_BITS(raw_desc, 18, 18);
+   desc.bti      = GET_BITS(raw_desc, 7, 0);
+   desc.msg_ctrl = GET_BITS(raw_desc, 11, 8);
+   desc.msg_type = GET_BITS(raw_desc, 17, 14);
+
+   if (desc.msg_type == GEN_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE) {
+      desc.write.last   = GET_BITS(raw_desc, 12, 12);
+      desc.write.coarse = GET_BITS(raw_desc, 18, 18);
+   } else {
+      assert(desc.msg_type == GEN_DATAPORT_RC_RENDER_TARGET_READ);
+      desc.read.per_sample = GET_BITS(raw_desc, 13, 13);
+   }
+
    return desc;
 }
 
@@ -517,10 +557,19 @@ uint32_t
 gen_render_desc_encode(const struct intel_device_info *devinfo,
                        const gen_render_desc *desc)
 {
-   return SET_BITS(desc->bti, 7, 0) |
-          SET_BITS(desc->msg_ctrl, 13, 8) |
-          SET_BITS(desc->msg_type, 17, 14) |
-          SET_BITS(desc->coarse_write, 18, 18);
+   uint32_t raw_desc = SET_BITS(desc->bti, 7, 0) |
+                       SET_BITS(desc->msg_ctrl, 11, 8) |
+                       SET_BITS(desc->msg_type, 17, 14);
+
+   if (desc->msg_type == GEN_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE) {
+      raw_desc |= SET_BITS(desc->write.last, 12, 12) |
+                  SET_BITS(desc->write.coarse, 18, 18);
+   } else {
+      assert(desc->msg_type == GEN_DATAPORT_RC_RENDER_TARGET_READ);
+      raw_desc |= SET_BITS(desc->read.per_sample, 13, 13);
+   }
+
+   return raw_desc;
 }
 
 static uint32_t
@@ -644,6 +693,48 @@ gen_lsc_ex_desc_imm_encode(const struct intel_device_info *devinfo,
    ASSERTED uint32_t addr = gen_lsc_ex_desc_encode(devinfo, op, ex_desc, &imm);
    assert(addr == 0);
    return imm;
+}
+
+gen_render_ex_desc
+gen_render_ex_desc_decode(const struct intel_device_info *devinfo,
+                          uint32_t raw_desc)
+{
+   gen_render_ex_desc desc = {};
+
+   if (devinfo->ver >= 11) {
+      desc.blend_bti   = GET_BITS(raw_desc, 23, 21);
+      desc.null_rt     = GET_BITS(raw_desc, 20, 20);
+      desc.src0_alpha  = GET_BITS(raw_desc, 15, 15);
+   }
+
+   if (devinfo->ver >= 20) {
+      desc.sample_mask = GET_BITS(raw_desc, 12, 12);
+      desc.src_depth   = GET_BITS(raw_desc, 13, 13);
+      desc.src_stencil = GET_BITS(raw_desc, 14, 14);
+   }
+
+   return desc;
+}
+
+uint32_t
+gen_render_ex_desc_encode(const struct intel_device_info *devinfo,
+                          const gen_render_ex_desc *desc)
+{
+   uint32_t raw_desc = 0;
+   
+   if (devinfo->ver >= 11) {
+      raw_desc |= SET_BITS(desc->blend_bti, 23, 21) |
+                  SET_BITS(desc->null_rt, 20, 20) |
+                  SET_BITS(desc->src0_alpha, 15, 15);
+   }
+
+   if (devinfo->ver >= 20) {
+      raw_desc |= SET_BITS(desc->sample_mask, 12, 12) |
+                  SET_BITS(desc->src_depth, 13, 13) |
+                  SET_BITS(desc->src_stencil, 14, 14);
+   }
+
+   return raw_desc;
 }
 
 /**

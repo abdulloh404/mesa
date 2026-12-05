@@ -192,6 +192,18 @@ typedef struct gen_hdc_desc {
    unsigned msg_type;
 } gen_hdc_desc;
 
+/* Render-cache descriptor (Xe3p/Efficient64). */
+typedef struct gen_render_64bit_desc {
+   unsigned msg_type;
+   unsigned components;
+   bool last_write;
+   bool null_rt;
+   bool sample_mask;
+   bool src_depth;
+   bool src_stencil;
+   bool src0_alpha;
+} gen_render_64bit_desc;
+
 /* Render-cache descriptor (pre-LSC).
  *
  *   desc[7:0]    bti
@@ -203,7 +215,17 @@ typedef struct gen_render_desc {
    unsigned bti;
    unsigned msg_ctrl;
    unsigned msg_type;
-   bool coarse_write;
+
+   union {
+      struct {
+         bool last;
+         bool coarse;
+      } write;
+
+      struct {
+         bool per_sample;
+      } read;
+   };
 } gen_render_desc;
 
 /* LSC-specific surface bits of the extended descriptor.  The generic SEND
@@ -243,6 +265,18 @@ typedef struct gen_lsc_ex_desc {
       } block2d;
    };
 } gen_lsc_ex_desc;
+
+/* Render cache write specific bits of the extended descriptor.  The generic
+ * SEND ex_mlen bits are handled separately.
+ */
+typedef struct gen_render_ex_desc {
+   unsigned blend_bti;
+   bool null_rt;
+   bool sample_mask;
+   bool src_depth;
+   bool src_stencil;
+   bool src0_alpha;
+} gen_render_ex_desc;
 
 typedef struct gen_inst {
    gen_opcode opcode;
