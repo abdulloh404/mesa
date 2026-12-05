@@ -243,6 +243,9 @@ PUBLIC int
 dri_query_compatible_render_only_device_fd(int kms_only_fd);
 
 PUBLIC int
+dri_get_screen_fd(struct dri_screen *_screen);
+
+PUBLIC int
 driSWRastQueryBufferAge(struct dri_drawable *drawable);
 
 PUBLIC void

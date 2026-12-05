@@ -1746,4 +1746,18 @@ dri_query_compatible_render_only_device_fd(int kms_only_fd)
    return -1;
 #endif
 }
+
+/**
+ * Try to get a FD for the GPU of a screen.
+ *
+ * Returns a duplication of the screen's GPU FD if supported.
+ */
+int
+dri_get_screen_fd(struct dri_screen *screen)
+{
+   if (screen->base.screen->get_screen_fd)
+      return os_dupfd_cloexec(screen->base.screen->get_screen_fd(screen->base.screen));
+
+   return -1;
+}
 /* vim: set sw=3 ts=8 sts=3 expandtab: */
