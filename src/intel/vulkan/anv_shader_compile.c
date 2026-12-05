@@ -2091,6 +2091,8 @@ anv_shader_compile_jay(const struct intel_device_info *devinfo, void *mem_ctx,
       .push_layout = params->push_layout,
       .fs.mue_map =
          nir->info.stage == MESA_SHADER_FRAGMENT ? params->fs.mue_map : NULL,
+      .fs.rt_write_cb = params->fs.rt_write_cb,
+      .fs.rt_write_data = params->fs.rt_write_data,
       .archiver = shader_data->archiver,
       .error_str = &params->error_str,
    };

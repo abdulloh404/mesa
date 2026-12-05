@@ -78,6 +78,8 @@ brw_or_jay_compile(struct blorp_context *blorp,
          },
          .fs = {
             .mue_map = NULL,
+            .rt_write_cb = brw_params->fs.rt_write_cb,
+            .rt_write_data = brw_params->fs.rt_write_data,
          },
          .archiver = brw_params->archiver,
          .error_str = &error_str,
