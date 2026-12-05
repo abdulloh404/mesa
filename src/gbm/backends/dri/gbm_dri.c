@@ -52,6 +52,7 @@
 #include "dri_util.h"
 #include "pipe/p_screen.h"
 #include "dri_screen.h"
+#include "pipe-loader/pipe_loader.h"
 
 #include "gbm_backend_abi.h"
 
@@ -250,7 +251,7 @@ dri_screen_create_for_driver(struct gbm_dri_device *dri, char *driver_name, bool
          type = DRI_SCREEN_DRI3;
    }
 
-   dri->driver_name = swrast ? strdup("swrast") : driver_name;
+   free(driver_name);
 
    dri->swrast = swrast;
 
@@ -259,15 +260,13 @@ dri_screen_create_for_driver(struct gbm_dri_device *dri, char *driver_name, bool
                                              type,
                                              &dri->driver_configs, driver_name_is_inferred, true, dri);
    if (dri->screen == NULL)
-      goto fail;
+      return -1;
+
+   dri->driver_name = swrast ? strdup("swrast") : strdup(dri->screen->dev->driver_name);
 
    dri->lookup_user_data = NULL;
 
    return 0;
-
-fail:
-   free(dri->driver_name);
-   return -1;
 }
 
 static int
