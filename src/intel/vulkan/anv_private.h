@@ -1305,6 +1305,8 @@ struct anv_shader_workaround {
 
    bool prefer_simd32_fs:1;
    bool force_xe2_simd32_cs:1;
+   bool has_large_grf_override:1;
+   bool allow_large_grf:1;
 };
 
 struct anv_shader {
@@ -1331,6 +1333,8 @@ struct anv_shader {
    struct anv_pipeline_bind_map bind_map;
 
    uint32_t instance_multiplier;
+
+   bool large_grf_enabled;
 
    /* Not saved in the pipeline cache.
     *
@@ -1783,6 +1787,19 @@ struct anv_physical_device {
     struct hash_table_u64                      *shader_workarounds;
     VkResult                                    drirc_status;
 };
+
+static inline bool
+anv_shader_large_grf_enabled(const struct anv_physical_device *pdevice,
+                             const struct anv_shader_workaround *workaround)
+{
+   if (!pdevice->compiler->large_grf)
+      return false;
+
+   if (workaround != NULL && workaround->has_large_grf_override)
+      return workaround->allow_large_grf;
+
+   return pdevice->drirc.perf.allow_large_grf;
+}
 
 static inline const struct anv_va_range *
 anv_physical_device_get_bindless_surface_state_pool_va(const struct anv_physical_device *pdevice)

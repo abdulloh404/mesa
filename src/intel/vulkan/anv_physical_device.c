@@ -79,6 +79,10 @@ anv_drirc_shader_cb(const void *hash_data,
       workaround->prefer_simd32_fs = true;
    else if (strcmp(option->name, "anv_xe2_force_simd32_cs") == 0)
       workaround->force_xe2_simd32_cs = true;
+   else if (strcmp(option->name, "anv_shader_allow_large_grf") == 0) {
+      workaround->has_large_grf_override = true;
+      workaround->allow_large_grf = value->_bool;
+   }
    else
       UNREACHABLE("invalid shader option");
 }
@@ -3227,8 +3231,19 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
 
    device->info.no_jay = device->drirc.perf.disable_jay;
 
+   bool enable_large_grf = device->drirc.perf.allow_large_grf;
+   if (!enable_large_grf && device->shader_workarounds != NULL) {
+      hash_table_u64_foreach(device->shader_workarounds, entry) {
+         const struct anv_shader_workaround *wa = entry.data;
+         if (wa->has_large_grf_override && wa->allow_large_grf) {
+            enable_large_grf = true;
+            break;
+         }
+      }
+   }
+
    const struct brw_compiler_options compiler_options = {
-      .large_grf = device->drirc.perf.allow_large_grf,
+      .large_grf = enable_large_grf,
    };
    device->compiler = brw_compiler_create(NULL, &device->info,
                                           &compiler_options);

@@ -108,6 +108,7 @@ struct anv_shader_data {
 
    bool use_primitive_replication;
    uint32_t instance_multiplier;
+   bool large_grf_enabled;
 
    struct anv_push_descriptor_info push_desc_info;
 

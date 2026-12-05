@@ -2484,8 +2484,11 @@ anv_shader_compile(struct vk_device *vk_device,
       case MESA_SHADER_COMPUTE:
          params.cs.dispatch = shader_data->cs_dispatch;
          params.cs.push = shader_data->cs_push;
+         shader_data->large_grf_enabled =
+            anv_shader_large_grf_enabled(device->physical,
+                                         shader_data->workaround);
          params.cs.allow_large_grf =
-            compiler->large_grf &&
+            shader_data->large_grf_enabled &&
             (shader_data->info->flags & VK_SHADER_CREATE_INDIRECT_BINDABLE_BIT_EXT) == 0;
          params.cs.force_simd32 =
             device->info->ver >= 20 &&
