@@ -344,13 +344,13 @@ public:
    bool assign_regs(bool allow_spilling, bool spill_all);
 
    static unsigned
-   xe3_select_reg(unsigned n, BITSET_WORD *regs, void *data, bool optimistic)
+   select_reg(brw_reg_alloc *alloc, unsigned n, BITSET_WORD *regs,
+              bool optimistic, const unsigned *offsets, unsigned num_regions)
    {
-      brw_reg_alloc *alloc = (brw_reg_alloc *)data;
+      assert(num_regions <= ARRAY_SIZE(alloc->next_regs));
 
-      for (unsigned rgn = 0; rgn < ARRAY_SIZE(alloc->next_regs); rgn++) {
-         const unsigned rgn_size = xe3_grf_region_offsets[rgn + 1]
-                                   - xe3_grf_region_offsets[rgn];
+      for (unsigned rgn = 0; rgn < num_regions; rgn++) {
+         const unsigned rgn_size = offsets[rgn + 1] - offsets[rgn];
 
          for (unsigned i = 0; i < rgn_size; i++) {
             /* Scan the region for free registers, either starting
@@ -358,7 +358,7 @@ public:
              * allocated node depending on whether the node is
              * trivially or optimistically colorable.
              */
-            const unsigned reg = xe3_grf_region_offsets[rgn] +
+            const unsigned reg = offsets[rgn] +
                                  (optimistic ? i : (alloc->next_regs[rgn] + i) % rgn_size);
 
             /* Size of the node if the call is allocating a VGRF node
@@ -378,8 +378,8 @@ public:
              * the register is available.
              */
             if (BITSET_TEST(regs, reg) &&
-                (optimistic || reg + delta <= xe3_grf_region_offsets[rgn + 1])) {
-               alloc->next_regs[rgn] = reg + delta - xe3_grf_region_offsets[rgn];
+                (optimistic || reg + delta <= offsets[rgn + 1])) {
+               alloc->next_regs[rgn] = reg + delta - offsets[rgn];
                if (alloc->next_regs[rgn] >= rgn_size)
                   alloc->next_regs[rgn] = 0;
                return reg;
@@ -389,6 +389,14 @@ public:
 
       /* Normally unreachable, caller guarantees there are enough registers. */
       return ~0u;
+   }
+
+   static unsigned
+   xe3_select_reg(unsigned n, BITSET_WORD *regs, void *data, bool optimistic)
+   {
+      return select_reg((brw_reg_alloc *)data, n, regs, optimistic,
+                        xe3_grf_region_offsets,
+                        ARRAY_SIZE(xe3_grf_region_offsets) - 1);
    }
 
 private:
