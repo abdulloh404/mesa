@@ -97,7 +97,7 @@ v3d_begin_query_pipe(struct v3d_context *v3d, struct v3d_query *query)
                  * is present), then we need to update our counters now
                  * to discard any primitives generated before this.
                  */
-                if (v3d->prog.gs)
+                if (v3d->prog.gs || v3d->prog.bind_tes)
                         v3d_update_primitive_counters(v3d);
                 pquery->start = v3d->prims_generated;
                 v3d->n_primitives_generated_queries_in_flight++;
@@ -175,7 +175,7 @@ v3d_end_query_pipe(struct v3d_context *v3d, struct v3d_query *query)
                  * primitive counts from the GPU (which we need when a GS
                  * is present), then we need to update our counters now.
                  */
-                if (v3d->prog.gs)
+                if (v3d->prog.gs || v3d->prog.bind_tes)
                         v3d_update_primitive_counters(v3d);
                 pquery->end = v3d->prims_generated;
                 v3d->n_primitives_generated_queries_in_flight--;
