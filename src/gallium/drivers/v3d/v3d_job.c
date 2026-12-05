@@ -534,7 +534,7 @@ v3d_read_and_accumulate_primitive_counters(struct v3d_context *v3d)
                  * restart, we determine the primitive count in the CPU so
                  * don't update it here again.
                  */
-                if (v3d->prog.gs || v3d->prim_restart) {
+                if (v3d->prog.gs || v3d->prog.bind_tes || v3d->prim_restart) {
                         v3d->prims_generated += map[V3D_PRIM_COUNTS_WRITTEN];
                         uint8_t prim_mode =
                                 v3d->prog.gs ? v3d->prog.gs->prog_data.gs->out_prim_type
@@ -638,7 +638,7 @@ v3d_job_submit(struct v3d_context *v3d, struct v3d_job *job)
          */
         job->needs_primitives_generated =
                 v3d->n_primitives_generated_queries_in_flight > 0 &&
-                v3d->prog.gs;
+                (v3d->prog.gs || v3d->prog.bind_tes);
 
         if (job->needs_primitives_generated)
                 v3d_ensure_prim_counts_allocated(v3d);
