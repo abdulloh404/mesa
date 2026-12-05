@@ -605,12 +605,13 @@ get_fd_render_gpu_drm(struct gbm_dri_device *gbm_dri, int fd_display_gpu)
    /* This doesn't make sense for the software case. */
    assert(!gbm_dri->software);
 
-   /* Render-capable device, so just return the same fd. */
-   if (loader_is_device_render_capable(fd_display_gpu))
+   /* Render-capable device and non-kmsro driver, so just return the same fd. */
+   if (loader_is_device_render_capable(fd_display_gpu) &&
+       strcmp(gbm_dri->driver_name, "kmsro") != 0)
       return fd_display_gpu;
 
-   /* Display-only device, so return a compatible render-only device. */
-   return dri_query_compatible_render_only_device_fd(fd_display_gpu);
+   /* Display-only device, so get the fd from the screen. */
+   return dri_get_screen_fd(gbm_dri->screen);
 }
 
 EGLBoolean
