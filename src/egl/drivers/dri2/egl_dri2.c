@@ -857,11 +857,13 @@ dri2_setup_device(struct _egl_display *disp, EGLBoolean software)
     * not a render node... */
    if (software) {
       render_fd = -1;
-   } else if (loader_is_device_render_capable(dri2_dpy->fd_render_gpu)) {
-      render_fd = dri2_dpy->fd_render_gpu;
    } else {
-      render_fd = dri_query_compatible_render_only_device_fd(
-         dri2_dpy->fd_render_gpu);
+      render_fd = dri_get_screen_fd(dri2_dpy->dri_screen_render_gpu);
+
+      if (render_fd < 0 &&
+          loader_is_device_render_capable(dri2_dpy->fd_render_gpu))
+         render_fd = dri2_dpy->fd_render_gpu;
+
       if (render_fd < 0)
          return EGL_FALSE;
    }
