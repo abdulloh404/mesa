@@ -41,6 +41,22 @@ PUSH_RESET(struct nouveau_pushbuf *push, int bin)
    nouveau_bufctx_reset(bufctx(push), bin);
 }
 
+/* PUSH_MTHDl(), PUSH_MTHDo(), PUSH_MTHDs(), PUSH_MTHD() and PUSH_RESRC()
+ * write a method's data word inline from the buffer's presumed offset
+ * and domain. That inline copy has no relocation; it is a placeholder.
+ *
+ * They also record the method in a bufctx bin. A validate emits a
+ * relocated copy of the method for each pending record, adds its buffer
+ * to the submission, and moves the record to the current list, where
+ * later validates skip it. A flush moves current records back to
+ * pending, so they are emitted again at the first validate after it.
+ *
+ * Emit these methods before PUSH_VAL(). After it, only the placeholder
+ * precedes the draw; the relocated copy waits for the next validate.
+ *
+ * The bufctx holds no reference to the buffer, so PUSH_RESET() the bin
+ * before freeing the buffer, or a later validate uses a freed pointer.
+ */
 static inline void
 PUSH_MTHDl(struct nouveau_pushbuf *push, int subc, int mthd, int bin,
       struct nouveau_bo *bo, uint32_t offset, uint32_t access)
