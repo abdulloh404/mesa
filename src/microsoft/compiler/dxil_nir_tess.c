@@ -202,6 +202,83 @@ end_tcs_loop(nir_builder *b, struct tcs_patch_loop_state *state)
    *state = (struct tcs_patch_loop_state ){ 0 };
 }
 
+static void
+wrap_tcs_invocation_loops(nir_function_impl *impl)
+{
+   /* Now, the patch constant function needs to be split into blocks and loops.
+    * The series of instructions up to the first block containing a load_invocation_id
+    * will run sequentially. Then a loop is inserted so load_invocation_id will load the
+    * loop counter. This loop continues until a barrier is reached, when the loop
+    * is closed and the process begins again.
+    *
+    * First, sink load_invocation_id so that each use has its own local load.
+    * This ensures the load sits in the same pre/post-barrier region as its
+    * use, which the loop-wrapping pass below relies on -- even for single-use
+    * loads whose use sits across a barrier.
+    */
+   nir_builder b = nir_builder_create(impl);
+   nir_foreach_block(block, impl) {
+      nir_foreach_instr_safe(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+         if (intr->intrinsic != nir_intrinsic_load_invocation_id ||
+             list_is_empty(&intr->def.uses))
+            continue;
+         nir_foreach_use_including_if_safe(src, &intr->def) {
+            b.cursor = nir_before_src(src);
+            nir_src_rewrite(src, nir_load_invocation_id(&b));
+         }
+         nir_instr_remove(instr);
+      }
+   }
+
+   /* Now replace those invocation ID loads with loads of a local variable that's used as a loop counter */
+   nir_variable *loop_var = NULL;
+   nir_deref_instr *loop_var_deref = NULL;
+   struct tcs_patch_loop_state state = { 0 };
+   nir_foreach_block_safe(block, impl) {
+      nir_foreach_instr_safe(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+         if (intr->intrinsic == nir_intrinsic_load_invocation_id ||
+             is_side_effect_with_dest(intr)) {
+            if (!loop_var) {
+               loop_var = nir_local_variable_create(impl, glsl_int_type(), "PatchConstInvocId");
+               b.cursor = nir_before_impl(impl);
+               loop_var_deref = nir_build_deref_var(&b, loop_var);
+            }
+            if (!state.loop) {
+               b.cursor = get_cursor_for_instr_without_cf(instr);
+               start_tcs_loop(&b, &state, loop_var_deref);
+            }
+            if (intr->intrinsic == nir_intrinsic_load_invocation_id)
+               nir_def_rewrite_uses(&intr->def, state.count);
+         } else if (is_memory_barrier_tcs_patch(intr)) {
+            /* The GL tessellation spec says:
+             * The barrier() function may only be called inside the main entry point of the tessellation control shader
+             * and may not be called in potentially divergent flow control.  In particular, barrier() may not be called
+             * inside a switch statement, in either sub-statement of an if statement, inside a do, for, or while loop,
+             * or at any point after a return statement in the function main().
+             *
+             * Therefore, we should be at function-level control flow.
+             */
+            assert(nir_cursors_equal(nir_before_instr(instr), get_cursor_for_instr_without_cf(instr)));
+            state.end_cursor = nir_before_instr(instr);
+            end_tcs_loop(&b, &state);
+            nir_instr_remove(instr);
+         }
+      }
+   }
+   state.end_cursor = nir_after_block_before_jump(nir_impl_last_block(impl));
+   end_tcs_loop(&b, &state);
+
+   /* If we have more than one loop, SSA needs to be repaired for one loop to use defs from another. */
+   if (loop_var)
+      nir_repair_ssa_impl(impl);
+}
+
 /* In HLSL/DXIL, the hull (tesselation control) shader is split into two:
  * 1. The main hull shader, which runs once per output control point.
  * 2. A patch constant function, which runs once overall.
@@ -252,79 +329,7 @@ dxil_nir_split_tess_ctrl(nir_shader *nir, nir_function **patch_const_func)
 
    _mesa_set_destroy(patch_instrs, NULL);
 
-   /* Now, the patch constant function needs to be split into blocks and loops.
-    * The series of instructions up to the first block containing a load_invocation_id
-    * will run sequentially. Then a loop is inserted so load_invocation_id will load the
-    * loop counter. This loop continues until a barrier is reached, when the loop
-    * is closed and the process begins again.
-    *
-    * First, sink load_invocation_id so that each use has its own local load.
-    * This ensures the load sits in the same pre/post-barrier region as its
-    * use, which the loop-wrapping pass below relies on — even for single-use
-    * loads whose use sits across a barrier.
-    */
-   nir_builder b = nir_builder_create(patch_const_func_impl);
-   nir_foreach_block(block, patch_const_func_impl) {
-      nir_foreach_instr_safe(instr, block) {
-         if (instr->type != nir_instr_type_intrinsic)
-            continue;
-         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
-         if (intr->intrinsic != nir_intrinsic_load_invocation_id ||
-             list_is_empty(&intr->def.uses))
-            continue;
-         nir_foreach_use_including_if_safe(src, &intr->def) {
-            b.cursor = nir_before_src(src);
-            nir_src_rewrite(src, nir_load_invocation_id(&b));
-         }
-         nir_instr_remove(instr);
-      }
-   }
-
-   /* Now replace those invocation ID loads with loads of a local variable that's used as a loop counter */
-   nir_variable *loop_var = NULL;
-   nir_deref_instr *loop_var_deref = NULL;
-   struct tcs_patch_loop_state state = { 0 };
-   nir_foreach_block_safe(block, patch_const_func_impl) {
-      nir_foreach_instr_safe(instr, block) {
-         if (instr->type != nir_instr_type_intrinsic)
-            continue;
-         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
-         if (intr->intrinsic == nir_intrinsic_load_invocation_id ||
-             is_side_effect_with_dest(intr)) {
-            if (!loop_var) {
-               loop_var = nir_local_variable_create(patch_const_func_impl, glsl_int_type(), "PatchConstInvocId");
-               b.cursor = nir_before_impl(patch_const_func_impl);
-               loop_var_deref = nir_build_deref_var(&b, loop_var);
-            }
-            if (!state.loop) {
-               b.cursor = get_cursor_for_instr_without_cf(instr);
-               start_tcs_loop(&b, &state, loop_var_deref);
-            }
-            if (intr->intrinsic == nir_intrinsic_load_invocation_id)
-               nir_def_rewrite_uses(&intr->def, state.count);
-         } else if (is_memory_barrier_tcs_patch(intr)) {
-            /* The GL tessellation spec says:
-             * The barrier() function may only be called inside the main entry point of the tessellation control shader
-             * and may not be called in potentially divergent flow control.  In particular, barrier() may not be called
-             * inside a switch statement, in either sub-statement of an if statement, inside a do, for, or while loop,
-             * or at any point after a return statement in the function main().
-             * 
-             * Therefore, we should be at function-level control flow.
-             */
-            assert(nir_cursors_equal(nir_before_instr(instr), get_cursor_for_instr_without_cf(instr)));
-            state.end_cursor = nir_before_instr(instr);
-            end_tcs_loop(&b, &state);
-            nir_instr_remove(instr);
-         }
-      }
-   }
-   state.end_cursor = nir_after_block_before_jump(nir_impl_last_block(patch_const_func_impl));
-   end_tcs_loop(&b, &state);
-
-   //TODO: this isn't correct if the def isn't loop invariant
-   /* If we have more than one loop, SSA needs to be repaired for one loop to use defs from another. */
-   if (loop_var)
-      nir_repair_ssa_impl(patch_const_func_impl);
+   wrap_tcs_invocation_loops(patch_const_func_impl);
 
    nir_progress(true, patch_const_func_impl, nir_metadata_none);
    nir_progress(true, entrypoint, nir_metadata_none);
