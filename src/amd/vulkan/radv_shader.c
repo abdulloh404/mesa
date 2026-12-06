@@ -843,6 +843,9 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
        */
       NIR_PASS(_, nir, nir_opt_find_array_copies);
       NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(_, nir, nir_opt_copy_prop);
+      NIR_PASS(_, nir, nir_opt_dce);
+      NIR_PASS(_, nir, nir_opt_cse);
 
       radv_optimize_nir(nir, false);
 
