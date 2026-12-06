@@ -176,7 +176,6 @@ vlVaRenderPicture(VADriverContextP ctx, VAContextID context_id, VABufferID *buff
       case VAEncSliceParameterBufferType:
       case VAEncPackedHeaderParameterBufferType:
       case VAEncPackedHeaderDataBufferType:
-      case VAStatsStatisticsBufferType:
          vaStatus = vlVaHandleEncBufferType(drv, context, buf);
          break;
 
