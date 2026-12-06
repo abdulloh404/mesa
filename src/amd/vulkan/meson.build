@@ -62,6 +62,8 @@ radv_drirc = custom_target(
   ],
 )
 
+inc_radv_winsys_common = include_directories('winsys/common')
+
 libradv_files = files(
   'bvh/bvh_defines.h',
   'layers/radv_app_workarounds.c',
@@ -220,6 +222,13 @@ libradv_files = files(
   'radv_wsi.h',
 )
 
+libradv_files += files(
+  'winsys/common/radv_winsys_bo.c',
+  'winsys/common/radv_winsys_bo.h',
+  'winsys/common/radv_winsys_cs.c',
+  'winsys/common/radv_winsys_cs.h',
+)
+
 if not with_platform_windows
   libradv_files += files(
     'winsys/amdgpu/radv_amdgpu_bo.c',
@@ -234,6 +243,23 @@ endif
 
 radv_with_llvm_backend = amd_with_llvm and not with_mesa_ndebug
 
+radv_deps = []
+
+if with_platform_windows
+  libradv_files += files(
+    'winsys/wddm2/radv_wddm2_bo.c',
+    'winsys/wddm2/radv_wddm2_bo.h',
+    'winsys/wddm2/radv_wddm2_cs.c',
+    'winsys/wddm2/radv_wddm2_cs.h',
+    'winsys/wddm2/radv_wddm2_winsys.c',
+    'winsys/wddm2/radv_wddm2_winsys.h',
+    'winsys/wddm2/radv_wddm2_winsys_public.h',
+    'winsys/wddm2/radv_wddm2_wsi.c',
+    'winsys/wddm2/radv_wddm2_wsi.h',
+  )
+  radv_deps += dep_dxheaders
+endif
+
 if radv_with_llvm_backend
   libradv_files += files(
     'radv_llvm_helper.cpp',
@@ -247,7 +273,6 @@ subdir('bvh')
 
 subdir('layers')
 
-radv_deps = []
 radv_flags = cc.get_supported_arguments(['-Wimplicit-fallthrough', '-Wshadow'])
 radv_flags += '-DRADV_LLVM_BACKEND=@0@'.format(radv_with_llvm_backend.to_int())
 
@@ -295,7 +320,7 @@ libvulkan_radeon = shared_library(
   [libradv_files, radv_entrypoints, radv_drirc, sha1_h, bvh_spv, radv_annotate_layer],
   vs_module_defs : vulkan_api_def,
   include_directories : [
-    inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm,
+    inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm, inc_radv_winsys_common,
     inc_util, inc_virtio_gpu
   ],
   link_with : [

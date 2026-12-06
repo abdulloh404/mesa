@@ -424,10 +424,13 @@ radv_get_bo_metadata_word1(const struct radv_device *device)
 static bool
 radv_is_valid_opaque_metadata(const struct radv_device *device, const struct radeon_bo_metadata *md)
 {
-   if (md->metadata[0] != 1 || md->metadata[1] != radv_get_bo_metadata_word1(device))
+   if (md->metadata_type != RADEON_METADATA_TYPE_UMD)
       return false;
 
-   if (md->size_metadata < 40)
+   if (md->umd.metadata[0] != 1 || md->umd.metadata[1] != radv_get_bo_metadata_word1(device))
+      return false;
+
+   if (md->umd.size_metadata < 40)
       return false;
 
    return true;
@@ -454,6 +457,10 @@ radv_patch_surface_from_metadata(struct radv_device *device, struct radeon_surf 
          surface->flags |= RADEON_SURF_SET(RADEON_SURF_MODE_LINEAR_ALIGNED, MODE);
 
       surface->u.gfx9.swizzle_mode = md->u.gfx9.swizzle_mode;
+
+      /* Resources imported through WDDM2 must keep the swizzle mode their creator chose. */
+      if (md->metadata_type == RADEON_METADATA_TYPE_KMW)
+         surface->flags |= RADEON_SURF_FORCE_SWIZZLE_MODE;
    } else {
       surface->u.legacy.pipe_config = md->u.legacy.pipe_config;
       surface->u.legacy.bankw = md->u.legacy.bankw;
@@ -490,14 +497,14 @@ radv_patch_image_dimensions(struct radv_device *device, struct radv_image *image
       const struct radeon_bo_metadata *md = create_info->bo_metadata;
 
       if (pdev->info.gfx_level >= GFX13) {
-         width = G_00A008_WIDTH(md->metadata[4]) + 1;
-         height = G_00A008_HEIGHT_GFX13(md->metadata[4]) + 1;
+         width = G_00A008_WIDTH(md->umd.metadata[4]) + 1;
+         height = G_00A008_HEIGHT_GFX13(md->umd.metadata[4]) + 1;
       } else if (pdev->info.gfx_level >= GFX10) {
-         width = G_00A004_WIDTH_LO(md->metadata[3]) + (G_00A008_WIDTH_HI(md->metadata[4]) << 2) + 1;
-         height = G_00A008_HEIGHT_GFX10(md->metadata[4]) + 1;
+         width = G_00A004_WIDTH_LO(md->umd.metadata[3]) + (G_00A008_WIDTH_HI(md->umd.metadata[4]) << 2) + 1;
+         height = G_00A008_HEIGHT_GFX10(md->umd.metadata[4]) + 1;
       } else {
-         width = G_008F18_WIDTH(md->metadata[4]) + 1;
-         height = G_008F18_HEIGHT(md->metadata[4]) + 1;
+         width = G_008F18_WIDTH(md->umd.metadata[4]) + 1;
+         height = G_008F18_HEIGHT(md->umd.metadata[4]) + 1;
       }
    }
 
@@ -810,6 +817,7 @@ radv_image_bo_set_metadata(struct radv_device *device, struct radv_image *image,
    uint32_t desc[8];
 
    memset(&md, 0, sizeof(md));
+   md.metadata_type = RADEON_METADATA_TYPE_UMD;
 
    if (pdev->info.gfx_level >= GFX12) {
       md.u.gfx12.swizzle_mode = surface->u.gfx9.swizzle_mode;
@@ -850,8 +858,8 @@ radv_image_bo_set_metadata(struct radv_device *device, struct radv_image *image,
    radv_set_mutable_tex_desc_fields(device, image, base_level_info, plane_id, 0, 0, surface->blk_w, false, false, false,
                                     false, desc, NULL, 0);
 
-   ac_surface_compute_umd_metadata(&pdev->info, surface, image->vk.mip_levels, desc, &md.size_metadata, md.metadata,
-                                   RADV_DEBUG(instance, EXTRA_MD));
+   ac_surface_compute_umd_metadata(&pdev->info, surface, image->vk.mip_levels, desc, &md.umd.size_metadata,
+                                   md.umd.metadata, RADV_DEBUG(instance, EXTRA_MD));
 
    return device->ws->buffer_set_metadata(device->ws, bo, &md);
 }
@@ -1211,6 +1219,39 @@ radv_image_init_first_mip_pipe_misaligned(const struct radv_device *device, stru
    }
 }
 
+/* Apply the layout described by the non-opaque metadata of a BO imported through WDDM2. The surface was computed
+ * without metadata planes (see radv_alloc_memory()), as the creator of the resource doesn't compress it.
+ */
+static VkResult
+radv_apply_kmw_metadata(const struct radv_physical_device *pdev, const struct radeon_bo_metadata *md,
+                        struct radeon_surf *surf)
+{
+   surf->tile_swizzle = md->kmw.tile_swizzle;
+
+   if (md->kmw.pitch_bytes && pdev->info.gfx_level >= GFX9) {
+      unsigned pitch = md->kmw.pitch_bytes / surf->bpe;
+
+      /* With the same swizzle mode, addrlib computes the same tiled layout as the creator: only
+       * linear surfaces can have another pitch.
+       */
+      if (pitch != surf->u.gfx9.surf_pitch && surf->u.gfx9.swizzle_mode != 0)
+         return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+
+      if (pitch != surf->u.gfx9.surf_pitch) {
+         unsigned slices = surf->surf_size / surf->u.gfx9.surf_slice_size;
+
+         surf->u.gfx9.uses_custom_pitch = true;
+         surf->u.gfx9.surf_pitch = pitch;
+         surf->u.gfx9.epitch = pitch - 1;
+         surf->u.gfx9.pitch[0] = pitch;
+         surf->u.gfx9.surf_slice_size = (uint64_t)pitch * surf->u.gfx9.surf_height * surf->bpe;
+         surf->total_size = surf->surf_size = surf->u.gfx9.surf_slice_size * slices;
+      }
+   }
+
+   return VK_SUCCESS;
+}
+
 VkResult
 radv_image_create_layout(struct radv_device *device, struct radv_image_create_info create_info,
                          const struct VkImageDrmFormatModifierExplicitCreateInfoEXT *mod_info,
@@ -1319,11 +1360,19 @@ radv_image_create_layout(struct radv_device *device, struct radv_image_create_in
          }
       }
 
-      if (create_info.bo_metadata && !mod_info &&
-          !ac_surface_apply_umd_metadata(&pdev->info, &image->planes[plane].surface, image->vk.samples,
-                                         image->vk.mip_levels, create_info.bo_metadata->size_metadata,
-                                         create_info.bo_metadata->metadata))
-         return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+      if (create_info.bo_metadata && !mod_info) {
+         const struct radeon_bo_metadata *md = create_info.bo_metadata;
+
+         if (md->metadata_type == RADEON_METADATA_TYPE_KMW) {
+            const VkResult kmw_result = radv_apply_kmw_metadata(pdev, md, &image->planes[plane].surface);
+            if (kmw_result != VK_SUCCESS)
+               return kmw_result;
+         } else if (md->metadata_type == RADEON_METADATA_TYPE_UMD &&
+                    !ac_surface_apply_umd_metadata(&pdev->info, &image->planes[plane].surface, image->vk.samples,
+                                                   image->vk.mip_levels, md->umd.size_metadata, md->umd.metadata)) {
+            return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+         }
+      }
 
       if (!create_info.no_metadata_planes && !create_info.bo_metadata && plane_count == 1 && !mod_info)
          radv_image_alloc_single_sample_cmask(device, image, &image->planes[plane].surface);

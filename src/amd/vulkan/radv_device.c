@@ -40,6 +40,9 @@
 #include "vk_util.h"
 #ifndef _WIN32
 #include "winsys/amdgpu/radv_amdgpu_winsys_public.h"
+#else
+#include "winsys/wddm2/radv_wddm2_winsys_public.h"
+#include "vk_wddm2_monitored_fence.h"
 #endif
 #include "util/mesa-blake3.h"
 #include "util/u_atomic.h"
@@ -937,6 +940,14 @@ radv_device_check_status(struct vk_device *_device)
    if (radv_shader_abort_occurred(device))
       return vk_device_set_lost(&device->vk, "shader executed OpAbortKHR");
 
+#ifdef _WIN32
+   /* When a GPU reset affects the device, the kernel signals its monitored fences to the maximum value, so waits
+    * succeed: the device's execution state tells whether it was lost.
+    */
+   if (vk_wddm2_check_device_status(&device->vk) == VK_ERROR_DEVICE_LOST)
+      return VK_ERROR_DEVICE_LOST;
+#endif
+
    return VK_SUCCESS;
 }
 
@@ -1264,9 +1275,10 @@ radv_device_init_compiler_info(struct radv_device *device)
             .use_ngg = pdev->use_ngg,
             .use_ngg_culling = pdev->use_ngg_culling,
             .nggc_max_ps_params = nggc_max_ps_params,
-            .no_ngg_gs = pdev->drirc.performance.disable_ngg_gs,
+            .no_ngg_gs = pdev->drirc.performance.disable_ngg_gs || (pdev->use_ngg && !pdev->use_ngg_gs),
             .load_grid_size_from_user_sgpr = pdev->load_grid_size_from_user_sgpr,
             .emulate_ngg_gs_query_pipeline_stat = pdev->emulate_ngg_gs_query_pipeline_stat,
+            .ngg_query_buf = !pdev->use_gds_shader_queries,
             .primitives_generated_query = primitives_generated_query,
             .mesh_shader_queries = mesh_shader_queries && pdev->emulate_mesh_shader_queries,
             .image_2d_view_of_3d = image_2d_view_of_3d && pdev->info.gfx_level == GFX9,
@@ -1420,11 +1432,32 @@ radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amd
 }
 #endif
 
+#ifdef _WIN32
+static void
+radv_get_wddm2_winsys_options(const struct radv_physical_device *pdev, struct radv_wddm2_winsys_options *options)
+{
+   const struct radv_instance *instance = radv_physical_device_instance(pdev);
+
+   *options = (struct radv_wddm2_winsys_options){
+      .debug_all_bos = RADV_DEBUG(instance, ALL_BOS),
+      .debug_log_bos = RADV_DEBUG(instance, HANG),
+      .dump_ibs = RADV_DEBUG(instance, DUMP_IBS),
+      .dump_bo_history = RADV_DEBUG(instance, DUMP_BO_HISTORY),
+   };
+}
+#endif
+
 static VkResult
 radv_create_winsys(struct radv_device *device)
 {
 #ifdef _WIN32
-   return VK_ERROR_INCOMPATIBLE_DRIVER;
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   struct radv_wddm2_winsys_options options;
+
+   assert(pdev->drm_device_type == RADV_DRM_DEVICE_WDDM2);
+   radv_get_wddm2_winsys_options(pdev, &options);
+
+   return radv_wddm2_winsys_create(&pdev->dx_adapter, &pdev->info, &options, &device->ws);
 #else
    const struct radv_physical_device *pdev = radv_device_physical(device);
    drmDevicePtr drm_device;
@@ -1638,6 +1671,9 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
 
    device->vk.sync = device->ws->get_sync_provider(device->ws);
 
+   if (device->ws->get_wddm2_handle)
+      vk_device_set_wddm2_handle(&device->vk, device->ws->get_wddm2_handle(device->ws));
+
    /* Disable unordered submits when SQTT queue events are enabled because queue present events
     * might be missing otherwise.
     */
@@ -1651,8 +1687,11 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
       goto fail;
    }
 
-   /* No-op for AMDGPU, but required for Windows */
-   vk_device_enable_threaded_submit(&device->vk);
+   /* No-op for AMDGPU, but required for Windows. WDDM2 has native timelines and no submit threads:
+    * threaded submit would start a submit thread for every wait the GPU hasn't signaled yet.
+    */
+   if (pdev->drm_device_type != RADV_DRM_DEVICE_WDDM2)
+      vk_device_enable_threaded_submit(&device->vk);
 
    device->overallocation_disallowed = overallocation_disallowed;
    mtx_init(&device->overallocation_mutex, mtx_plain);
@@ -1974,6 +2013,24 @@ radv_gfx11_set_db_render_control(const struct radv_device *device, unsigned num_
    *db_render_control |= S_028000_MAX_ALLOWED_TILES_IN_WAVE(max_allowed_tiles_in_wave);
 }
 
+#ifdef _WIN32
+VKAPI_ATTR VkResult VKAPI_CALL
+radv_GetMemoryWin32HandleKHR(VkDevice _device, const VkMemoryGetWin32HandleInfoKHR *pGetHandleInfo, HANDLE *pHandle)
+{
+   VK_FROM_HANDLE(radv_device, device, _device);
+   VK_FROM_HANDLE(radv_device_memory, memory, pGetHandleInfo->memory);
+
+   assert(pGetHandleInfo->sType == VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR);
+   assert(pGetHandleInfo->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT);
+   assert(memory->win32_handle);
+
+   /* Each call returns a new handle to the same object, which the application owns. */
+   if (!DuplicateHandle(GetCurrentProcess(), memory->win32_handle, GetCurrentProcess(), pHandle, 0,
+                        memory->win32_handle_inherit, DUPLICATE_SAME_ACCESS))
+      return vk_error(device, VK_ERROR_TOO_MANY_OBJECTS);
+   return VK_SUCCESS;
+}
+#else
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_GetMemoryFdKHR(VkDevice _device, const VkMemoryGetFdInfoKHR *pGetFdInfo, int *pFD)
 {
@@ -2001,6 +2058,7 @@ radv_GetMemoryFdKHR(VkDevice _device, const VkMemoryGetFdInfoKHR *pGetFdInfo, in
       return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
    return VK_SUCCESS;
 }
+#endif
 
 static uint32_t
 radv_compute_valid_memory_types_attempt(struct radv_physical_device *pdev, enum radeon_bo_domain domains,
@@ -2046,6 +2104,36 @@ radv_compute_valid_memory_types(struct radv_device *device, enum radeon_bo_domai
    /* Avoid 32-bit memory types for shared memory. */
    return bits & device->memory_types_allowed & ~pdev->memory_types_32bit;
 }
+
+#ifdef _WIN32
+VKAPI_ATTR VkResult VKAPI_CALL
+radv_GetMemoryWin32HandlePropertiesKHR(VkDevice _device, VkExternalMemoryHandleTypeFlagBits handleType, HANDLE handle,
+                                       VkMemoryWin32HandlePropertiesKHR *pProperties)
+{
+   VK_FROM_HANDLE(radv_device, device, _device);
+
+   switch (handleType) {
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT: {
+      enum radeon_bo_domain domains;
+      enum radeon_bo_flag flags;
+      if (!device->ws->buffer_get_flags_from_handle(device->ws, handle, &domains, &flags))
+         return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+      pProperties->memoryTypeBits = radv_compute_valid_memory_types(device, domains, flags);
+      return VK_SUCCESS;
+   }
+   default:
+      /* The valid usage section for this function says:
+       *
+       *    "handleType must not be one of the handle types defined as
+       *    opaque."
+       *
+       * So opaque handle types fall into the default "unsupported" case.
+       */
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+   }
+}
+#else
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_GetMemoryFdPropertiesKHR(VkDevice _device, VkExternalMemoryHandleTypeFlagBits handleType, int fd,
                               VkMemoryFdPropertiesKHR *pMemoryFdProperties)
@@ -2073,6 +2161,7 @@ radv_GetMemoryFdPropertiesKHR(VkDevice _device, VkExternalMemoryHandleTypeFlagBi
       return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
    }
 }
+#endif
 
 VkResult
 radv_device_set_pstate(struct radv_device *device, bool enable, uint64_t timeout)

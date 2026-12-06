@@ -322,15 +322,22 @@ radv_bo_destroy(struct radv_device *device, struct vk_object_base *object, struc
 }
 
 VkResult
-radv_bo_virtual_bind(struct radv_device *device, struct vk_object_base *object, struct radeon_winsys_bo *parent,
+radv_bo_virtual_bind(struct radv_queue *queue, struct vk_object_base *object, struct radeon_winsys_bo *parent,
                      uint64_t offset, uint64_t size, struct radeon_winsys_bo *bo, uint64_t bo_offset)
 {
+   struct radv_device *device = radv_queue_device(queue);
    struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_instance *instance = radv_physical_device_instance(pdev);
    struct radeon_winsys *ws = device->ws;
    VkResult result;
 
-   result = ws->buffer_virtual_bind(ws, parent, offset, size, bo, bo_offset);
+   /* The sparse queue has no ring of its own: order its binds with the GFX ring, which is also where
+    * radv_queue_sparse_submit() waits and signals on WDDM2.
+    */
+   const enum amd_ip_type ip_type = queue->state.qf == RADV_QUEUE_SPARSE ? AMD_IP_GFX : radv_queue_ring(queue);
+
+   result = ws->buffer_virtual_bind(ws, queue->hw_ctx, ip_type, queue->vk.index_in_family, parent, offset, size, bo,
+                                    bo_offset);
    if (result != VK_SUCCESS)
       return result;
 
@@ -355,6 +362,25 @@ radv_bo_from_fd(struct radv_device *device, int fd, enum radeon_bo_flag flags, u
    VkResult result;
 
    result = ws->buffer_from_fd(ws, fd, flags, priority, &mem->bo, alloc_size);
+   if (result != VK_SUCCESS)
+      return result;
+
+   vk_address_binding_report(&instance->vk, &mem->vk.base, radv_buffer_get_va(mem->bo), mem->bo->size,
+                             VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
+
+   return result;
+}
+
+VkResult
+radv_bo_from_handle(struct radv_device *device, void *handle, unsigned priority, struct radv_device_memory *mem,
+                    uint64_t *alloc_size)
+{
+   struct radv_physical_device *pdev = radv_device_physical(device);
+   struct radv_instance *instance = radv_physical_device_instance(pdev);
+   struct radeon_winsys *ws = device->ws;
+   VkResult result;
+
+   result = ws->buffer_from_handle(ws, handle, priority, &mem->bo, alloc_size);
    if (result != VK_SUCCESS)
       return result;
 

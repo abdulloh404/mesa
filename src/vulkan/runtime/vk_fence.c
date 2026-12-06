@@ -26,7 +26,9 @@
 #include "util/os_time.h"
 #include "util/perf/cpu_trace.h"
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -36,6 +38,14 @@
 #include "vk_physical_device.h"
 #include "vk_util.h"
 
+/* VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_WIN32_BIT has reference transference:
+ * the NT handle must refer to the whole binary payload, so that another
+ * importer sees both its signals and its resets.  It is advertised for any
+ * vk_sync type implementing import_win32_handle/export_win32_handle, so
+ * those must share the whole payload.  vk_sync_binary doesn't implement
+ * them: its state is the underlying timeline plus a CPU-side next_point,
+ * which a handle to the timeline alone doesn't carry.
+ */
 static VkExternalFenceHandleTypeFlags
 vk_sync_fence_import_types(const struct vk_sync_type *type)
 {
@@ -46,6 +56,9 @@ vk_sync_fence_import_types(const struct vk_sync_type *type)
 
    if (type->import_sync_file)
       handle_types |= VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT;
+
+   if (type->import_win32_handle)
+      handle_types |= VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
 
    return handle_types;
 }
@@ -60,6 +73,9 @@ vk_sync_fence_export_types(const struct vk_sync_type *type)
 
    if (type->export_sync_file)
       handle_types |= VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT;
+
+   if (type->export_win32_handle)
+      handle_types |= VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
 
    return handle_types;
 }
@@ -139,6 +155,31 @@ vk_fence_create(struct vk_device *device,
       vk_object_free(device, pAllocator, fence);
       return result;
    }
+
+#ifdef _WIN32
+   /* From the Vulkan spec for VkExportFenceWin32HandleInfoKHR:
+    *
+    *    "If VkExportFenceCreateInfo is not included in the same pNext chain,
+    *    this structure is ignored."
+    *
+    * and valid usage only allows chaining it if
+    * VkExportFenceCreateInfo::handleTypes includes OPAQUE_WIN32.
+    */
+   const VkExportFenceWin32HandleInfoKHR *export_win32 =
+      vk_find_struct_const(pCreateInfo->pNext, EXPORT_FENCE_WIN32_HANDLE_INFO_KHR);
+   if (export_win32 &&
+       (handle_types & VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_WIN32_BIT)) {
+      result = vk_sync_set_win32_export_params(device, &fence->permanent,
+                                               export_win32->pAttributes,
+                                               export_win32->dwAccess,
+                                               export_win32->name);
+      if (result != VK_SUCCESS) {
+         vk_sync_finish(device, &fence->permanent);
+         vk_object_free(device, pAllocator, fence);
+         return result;
+      }
+   }
+#endif
 
    *fence_out = fence;
 
@@ -318,17 +359,25 @@ vk_common_GetPhysicalDeviceExternalFenceProperties(
    VkExternalFenceHandleTypeFlagBits export =
       vk_sync_fence_export_types(sync_type);
 
-   if (handle_type != VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_FD_BIT) {
+   const VkExternalFenceHandleTypeFlagBits opaque_types[] = {
+      VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_FD_BIT,
+      VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_WIN32_BIT,
+   };
+   for (uint32_t i = 0; i < ARRAY_SIZE(opaque_types); i++) {
+      if (handle_type == opaque_types[i])
+         continue;
+
       const struct vk_sync_type *opaque_sync_type =
-         get_fence_sync_type(pdevice, VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_FD_BIT);
+         get_fence_sync_type(pdevice, opaque_types[i]);
 
       /* If we're a different vk_sync_type than the one selected when only
-       * OPAQUE_FD is set, then we can't import/export OPAQUE_FD.  Put
-       * differently, there can only be one OPAQUE_FD sync type.
+       * an opaque type is set, then we can't import/export that opaque type.
+       * Put differently, there can only be one sync type per opaque handle
+       * type.
        */
       if (sync_type != opaque_sync_type) {
-         import &= ~VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_FD_BIT;
-         export &= ~VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_FD_BIT;
+         import &= ~opaque_types[i];
+         export &= ~opaque_types[i];
       }
    }
 
@@ -344,7 +393,117 @@ vk_common_GetPhysicalDeviceExternalFenceProperties(
    pExternalFenceProperties->externalFenceFeatures = features;
 }
 
-#ifndef _WIN32
+#ifdef _WIN32
+
+VKAPI_ATTR VkResult VKAPI_CALL
+vk_common_ImportFenceWin32HandleKHR(VkDevice _device,
+                                    const VkImportFenceWin32HandleInfoKHR *pImportFenceWin32HandleInfo)
+{
+   VK_FROM_HANDLE(vk_device, device, _device);
+   VK_FROM_HANDLE(vk_fence, fence, pImportFenceWin32HandleInfo->fence);
+
+   assert(pImportFenceWin32HandleInfo->sType ==
+          VK_STRUCTURE_TYPE_IMPORT_FENCE_WIN32_HANDLE_INFO_KHR);
+
+   const HANDLE handle = pImportFenceWin32HandleInfo->handle;
+   const wchar_t *name = pImportFenceWin32HandleInfo->name;
+   const VkExternalFenceHandleTypeFlagBits handle_type =
+      pImportFenceWin32HandleInfo->handleType;
+
+   struct vk_sync *temporary = NULL, *sync;
+   if (pImportFenceWin32HandleInfo->flags & VK_FENCE_IMPORT_TEMPORARY_BIT) {
+      const struct vk_sync_type *sync_type =
+         get_fence_sync_type(device->physical, handle_type);
+      if (sync_type == NULL)
+         return vk_error(fence, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+      VkResult result = vk_sync_create(device, sync_type, 0 /* flags */,
+                                       0 /* initial_value */, &temporary);
+      if (result != VK_SUCCESS)
+         return result;
+
+      sync = temporary;
+   } else {
+      sync = &fence->permanent;
+   }
+
+   /* A permanent payload created without OPAQUE_WIN32 in
+    * VkExportFenceCreateInfo::handleTypes may use a sync type which can't
+    * import it.
+    */
+   VkResult result;
+   if (unlikely(!(handle_type & vk_sync_fence_import_types(sync->type)))) {
+      result = vk_error(fence, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+   } else {
+      switch (handle_type) {
+      case VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_WIN32_BIT:
+         result = vk_sync_import_win32_handle(device, sync, handle, name);
+         break;
+
+      default:
+         result = vk_error(fence, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+      }
+   }
+
+   if (result != VK_SUCCESS) {
+      if (temporary != NULL)
+         vk_sync_destroy(device, temporary);
+      return result;
+   }
+
+   /* Unlike file descriptors, importing a Win32 handle doesn't transfer its
+    * ownership: the application still has to close it.
+    */
+
+   if (temporary) {
+      vk_fence_reset_temporary(device, fence);
+      fence->temporary = temporary;
+   }
+
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+vk_common_GetFenceWin32HandleKHR(VkDevice _device,
+                                 const VkFenceGetWin32HandleInfoKHR *pGetWin32HandleInfo,
+                                 HANDLE *pHandle)
+{
+   VK_FROM_HANDLE(vk_device, device, _device);
+   VK_FROM_HANDLE(vk_fence, fence, pGetWin32HandleInfo->fence);
+
+   assert(pGetWin32HandleInfo->sType ==
+          VK_STRUCTURE_TYPE_FENCE_GET_WIN32_HANDLE_INFO_KHR);
+
+   struct vk_sync *sync = vk_fence_get_active_sync(fence);
+
+   VkResult result;
+   switch (pGetWin32HandleInfo->handleType) {
+   case VK_EXTERNAL_FENCE_HANDLE_TYPE_OPAQUE_WIN32_BIT:
+      /* Reference transference: unlike exporting a sync file, this doesn't
+       * reset the fence.
+       */
+      result = vk_sync_export_win32_handle(device, sync, pHandle);
+      if (unlikely(result != VK_SUCCESS))
+         return result;
+      break;
+
+   default:
+      UNREACHABLE("Invalid fence export handle type");
+   }
+
+   /* From the Vulkan 1.2.194 spec:
+    *
+    *    "Export operations have the same transference as the specified
+    *    handle type’s import operations. [...]  If the fence was using a
+    *    temporarily imported payload, the fence’s prior permanent payload
+    *    will be restored."
+    */
+   vk_fence_reset_temporary(device, fence);
+
+   return VK_SUCCESS;
+}
+
+#else
 
 VKAPI_ATTR VkResult VKAPI_CALL
 vk_common_ImportFenceFdKHR(VkDevice _device,
@@ -488,4 +647,4 @@ vk_common_GetFenceFdKHR(VkDevice _device,
    return VK_SUCCESS;
 }
 
-#endif /* !defined(_WIN32) */
+#endif /* _WIN32 */

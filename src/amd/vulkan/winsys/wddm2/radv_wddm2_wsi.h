@@ -1,5 +1,5 @@
 /*
- * Copyright © Microsoft Corporation
+ * Copyright © 2026 Valve Corporation
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -14,21 +14,19 @@
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
  * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
 
-#ifndef DZN_DXGI_H
-#define DZN_DXGI_H
+#ifndef RADV_WDDM2_WSI_H
+#define RADV_WDDM2_WSI_H
 
-#include <dxgi1_4.h>
+struct radv_wddm2_winsys;
 
-struct dzn_instance;
+/* Releases the D3D12 objects created for the Win32 WSI. */
+void radv_wddm2_wsi_finish(struct radv_wddm2_winsys *ws);
 
-IDXGIFactory4 *
-dxgi_get_factory(bool debug);
-
-#endif /* DZN_DXGI_H */
+#endif /* RADV_WDDM2_WSI_H */

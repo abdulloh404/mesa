@@ -73,6 +73,11 @@
  */
 #define RADV_MAX_MEMORY_ALLOCATION_SIZE 0xFFFFFFFCull
 
+/* Through WDDM2, AMD's kernel-mode driver takes 32-bit allocation sizes, and VRAM allocations of 256 KiB or more
+ * are 256 KiB aligned, so larger allocations would round up to 4 GiB.
+ */
+#define RADV_WDDM2_MAX_MEMORY_ALLOCATION_SIZE 0xFFFC0000ull
+
 /* Number of invocations in each subgroup. */
 #define RADV_SUBGROUP_SIZE 64
 

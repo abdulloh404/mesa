@@ -47,6 +47,7 @@ extern const struct vk_device_entrypoint_table wsi_device_entrypoints;
 #include <util/list.h>
 
 struct wsi_interface;
+struct wsi_swapchain;
 struct vk_instance;
 struct vk_queue;
 
@@ -143,6 +144,7 @@ struct wsi_device {
    } x11;
 
    struct {
+      void *(*get_d3d12_device)(VkDevice device);
       void *(*get_d3d12_command_queue)(VkDevice device);
       /* Needs to be per VkDevice, not VkPhysicalDevice, depends on queue config */
       bool (*requires_blits)(VkDevice device);
@@ -211,6 +213,16 @@ struct wsi_device {
     */
    struct vk_queue *(*get_blit_queue)(VkDevice device);
 
+   /*
+    * If set, called at present time to blit the image instead of submitting
+    * the Vulkan blit command buffer, e.g. to copy it on a D3D12 queue.  It
+    * must wait for chain->blit.semaphores[image_index] to reach
+    * chain->blit.timeline_values[image_index], then increment that value and
+    * signal the semaphore with it once the blit is done.  The platform must
+    * create these semaphores as timeline semaphores.
+    */
+   VkResult (*blit)(struct wsi_swapchain *chain, uint32_t image_index);
+
 #define WSI_CB(cb) PFN_vk##cb cb
    WSI_CB(AllocateMemory);
    WSI_CB(AllocateCommandBuffers);
@@ -253,6 +265,9 @@ struct wsi_device {
    WSI_CB(GetPhysicalDeviceQueueFamilyProperties);
    WSI_CB(GetQueryPoolResults);
    WSI_CB(GetSemaphoreFdKHR);
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   WSI_CB(GetSemaphoreWin32HandleKHR);
+#endif
    WSI_CB(ResetFences);
    WSI_CB(QueueSubmit2);
    WSI_CB(SetDebugUtilsObjectNameEXT);

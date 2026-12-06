@@ -39,6 +39,12 @@ radv_free_memory(struct radv_device *device, const VkAllocationCallbacks *pAlloc
       mem->bo = NULL;
    }
 
+#ifdef _WIN32
+   /* The duplicates of this handle given to the application keep the memory alive on their own. */
+   if (mem->win32_handle)
+      CloseHandle(mem->win32_handle);
+#endif
+
    radv_rmv_log_resource_destroy(device, (uint64_t)radv_device_memory_to_handle(mem));
    vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
 }
@@ -56,6 +62,13 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
    assert(pAllocateInfo->sType == VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
 
    const VkImportMemoryFdInfoKHR *import_info = vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);
+#ifdef _WIN32
+   const VkImportMemoryWin32HandleInfoKHR *win32_import_info =
+      vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR);
+   /* A zero handleType means that nothing is imported. */
+   if (win32_import_info && !win32_import_info->handleType)
+      win32_import_info = NULL;
+#endif
    const VkMemoryDedicatedAllocateInfo *dedicate_info =
       vk_find_struct_const(pAllocateInfo->pNext, MEMORY_DEDICATED_ALLOCATE_INFO);
    const VkExportMemoryAllocateInfo *export_info =
@@ -151,6 +164,52 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
             goto fail;
          }
       }
+#ifdef _WIN32
+   } else if (win32_import_info) {
+      /* Importing a Win32 handle doesn't transfer its ownership: the application closes it. */
+      assert(win32_import_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT ||
+             win32_import_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT);
+      /* Without a handle, the application names the shared resource instead. The winsys only imports
+       * NT handles and can't open named objects, so fail rather than import a NULL handle.
+       */
+      if (!win32_import_info->handle) {
+         result = vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                            win32_import_info->name ? "Importing Win32 memory by name is not supported"
+                                                    : "No Win32 handle or name to import memory from");
+         goto fail;
+      }
+      result = radv_bo_from_handle(device, win32_import_info->handle, priority, mem, NULL);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      /* The image layout was computed at creation, before the resource existed: redo it with the
+       * layout D3D12 chose, without compression, as D3D12 keeps shared resources decompressed.
+       * Opaque handles come from an identical image of this driver, which has the same layout.
+       */
+      if (mem->image && win32_import_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT) {
+         struct radeon_bo_metadata md;
+         if (!device->ws->buffer_get_metadata(device->ws, mem->bo, &md)) {
+            result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
+            goto fail;
+         }
+
+         if (md.metadata_type == RADEON_METADATA_TYPE_KMW) {
+            result = radv_image_create_layout(device,
+                                              (struct radv_image_create_info){
+                                                 .bo_metadata = &md,
+                                                 .no_metadata_planes = true,
+                                              },
+                                              NULL, NULL, mem->image);
+            if (result == VK_SUCCESS && mem->image->size > mem->bo->size)
+               result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
+         } else {
+            result = vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                               "The layout of the imported D3D12 resource is unknown");
+         }
+         if (result != VK_SUCCESS)
+            goto fail;
+      }
+#endif
    } else if (mem->vk.host_ptr) {
       result = radv_bo_from_ptr(device, mem->vk.host_ptr, pAllocateInfo->allocationSize, priority, mem);
       if (result != VK_SUCCESS)
@@ -266,6 +325,34 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
       if (result != VK_SUCCESS)
          goto fail;
    }
+
+#ifdef _WIN32
+   /* As AMD's Windows driver does, create the shared handle of exportable memory at allocation time,
+    * with the security attributes and access rights the application asks for.
+    * vkGetMemoryWin32HandleKHR returns duplicates of it.
+    */
+   if (mem->vk.export_handle_types & VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT) {
+      const VkExportMemoryWin32HandleInfoKHR *win32_export_info =
+         vk_find_struct_const(pAllocateInfo->pNext, EXPORT_MEMORY_WIN32_HANDLE_INFO_KHR);
+      const SECURITY_ATTRIBUTES *sa = win32_export_info ? win32_export_info->pAttributes : NULL;
+      /* Without VkExportMemoryWin32HandleInfoKHR, the spec requires read and write access:
+       * DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE.
+       */
+      const DWORD access = win32_export_info ? win32_export_info->dwAccess : 0x80000001;
+
+      /* Named handles would need the session's BaseNamedObjects directory. */
+      if (win32_export_info && win32_export_info->name) {
+         result = vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE, "Named Win32 memory handles are not supported");
+         goto fail;
+      }
+
+      if (!device->ws->buffer_get_handle(device->ws, mem->bo, sa, access, &mem->win32_handle)) {
+         result = vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+         goto fail;
+      }
+      mem->win32_handle_inherit = sa && sa->bInheritHandle;
+   }
+#endif
 
    *pMem = radv_device_memory_to_handle(mem);
    radv_rmv_log_heap_create(device, *pMem, is_internal, mem->vk.alloc_flags);

@@ -1711,6 +1711,8 @@ RADV driver environment variables
       enable DCC for MSAA images
    ``dmashaders``
       upload shaders to invisible VRAM (might be useful for non-resizable BAR systems)
+   ``dxgi``
+      present through DXGI swapchains instead of GDI CPU copies (Windows)
    ``gewave32``
       enable wave32 for vertex/tess/geometry shaders (GFX10+)
    ``localbos``

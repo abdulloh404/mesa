@@ -411,9 +411,11 @@ build_node_to_addr(const struct radv_compiler_info *compiler_info, nir_builder *
 {
    nir_def *addr = skip_type_and ? node : nir_iand_imm(b, node, ~7ull);
    addr = nir_ishl_imm(b, addr, 3);
-   /* Assumes everything is in the top half of address space, which is true in
-    * GFX9+ for now. */
-   return compiler_info->ac->gfx_level >= GFX9 ? nir_ior_imm(b, addr, 0xffffull << 48) : addr;
+   /* Node ids only hold the low 48 bits of the address: restore the high bits of a canonical
+    * address in the half of the VA space the driver allocates in (the top half with amdgpu on GFX9+).
+    */
+   const bool top_half = compiler_info->ac->gfx_level >= GFX9 && compiler_info->hw.address32_hi >= 0xffff8000;
+   return top_half ? nir_ior_imm(b, addr, 0xffffull << 48) : addr;
 }
 
 nir_def *

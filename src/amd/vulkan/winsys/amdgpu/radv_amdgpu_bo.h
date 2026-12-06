@@ -14,17 +14,6 @@
 
 #include "radv_amdgpu_winsys.h"
 
-struct radv_amdgpu_winsys_bo_log {
-   struct list_head list;
-   uint64_t va;
-   uint64_t size;
-   uint64_t timestamp; /* CPU timestamp */
-   uint64_t mapped_va;
-   uint8_t is_virtual : 1;
-   uint8_t destroyed : 1;
-   uint8_t virtual_mapping : 1;
-};
-
 struct radv_amdgpu_winsys_bo {
    struct radeon_winsys_bo base;
    amdgpu_va_handle va_handle;

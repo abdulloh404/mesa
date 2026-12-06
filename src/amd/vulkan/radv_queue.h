@@ -87,6 +87,8 @@ struct radv_queue_state {
 struct radv_queue {
    struct vk_queue vk;
    struct radeon_winsys_ctx *hw_ctx;
+   /* hw_ctx belongs to this queue rather than to the device. */
+   bool owns_hw_ctx;
    enum radeon_ctx_priority priority;
    struct radv_queue_state state;
    struct radv_queue_state *follower_state;

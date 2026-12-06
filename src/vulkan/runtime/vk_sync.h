@@ -318,7 +318,12 @@ struct vk_sync_type {
                                    struct vk_sync *sync,
                                    void **handle);
 
-   /** Vulkan puts these as creation params instead of export params */
+   /** Vulkan puts these as creation params instead of export params
+    *
+    * Called on a VK_SYNC_IS_SHAREABLE vk_sync right after init when the
+    * application chains VkExport{Semaphore,Fence}Win32HandleInfoKHR, so it
+    * must be implemented by any type implementing export_win32_handle.
+    */
    VkResult (*set_win32_export_params)(struct vk_device *device,
                                        struct vk_sync *sync,
                                        const void *security_attributes,
