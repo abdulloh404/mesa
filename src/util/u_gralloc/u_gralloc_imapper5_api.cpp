@@ -88,6 +88,12 @@ mapper5_get_buffer_basic_info(struct u_gralloc *gralloc,
 
    std::vector<PlaneLayout> &layouts = *layouts_opt;
 
+   if (layouts.size() > ARRAY_SIZE(out->fds)) {
+      mesa_loge("gralloc reported %zu planes, at most %zu are supported",
+                layouts.size(), ARRAY_SIZE(out->fds));
+      return -EINVAL;
+   }
+
    out->num_planes = layouts.size();
 
    int fd_index = 0;
