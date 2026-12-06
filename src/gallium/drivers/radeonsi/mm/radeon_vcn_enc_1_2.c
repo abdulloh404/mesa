@@ -828,13 +828,13 @@ static void radeon_enc_encode_params_h264(struct radeon_encoder *enc)
 
 static void radeon_enc_encode_statistics(struct radeon_encoder *enc)
 {
-   if (!enc->stats) return;
+   return;
 
    enc->enc_pic.enc_statistics.encode_stats_type = RENCODE_STATISTICS_TYPE_0;
 
    RADEON_ENC_BEGIN(enc->cmd.enc_statistics);
    RADEON_ENC_CS(enc->enc_pic.enc_statistics.encode_stats_type);
-   RADEON_ENC_WRITE(enc->stats, RADEON_DOMAIN_GTT, 0);
+   RADEON_ENC_WRITE(NULL, RADEON_DOMAIN_GTT, 0);
    RADEON_ENC_END();
 }
 
