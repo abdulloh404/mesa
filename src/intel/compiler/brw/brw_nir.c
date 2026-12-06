@@ -4629,8 +4629,10 @@ record_def_size(nir_def *def, void *v_state)
    if (nir_def_is_tex(def))
       num_components = util_last_bit(nir_def_components_read(def));
 
-   /* Assume tightly packed */
-   unsigned size = DIV_ROUND_UP(num_components * def->bit_size, 32);
+   /* 16-bit values sized per component, else assume tightly packed */
+   unsigned size = def->bit_size == 16 ?
+                   num_components :
+                   2 * DIV_ROUND_UP(num_components * def->bit_size, 32);
 
    nir_op alu_op =
       nir_def_is_alu(def) ?
@@ -4772,8 +4774,11 @@ brw_nir_quick_pressure_estimate(nir_shader *nir,
    simd_estimate[0] = 0;
    unsigned base_simd = devinfo->ver >= 20 ? 1 : 0;
 
+   /* Sizes are in words. A divergent word is half a GRF of data at
+    * the base SIMD width.
+    */
    for (unsigned i = base_simd; i < 3; i++) {
-      simd_estimate[i] = DIV_ROUND_UP(convergent_size, 8 << base_simd) +
-                         divergent_size * (1 << (i - base_simd));
+      simd_estimate[i] = DIV_ROUND_UP(convergent_size, 16 << base_simd) +
+                         DIV_ROUND_UP(divergent_size * (1 << (i - base_simd)), 2);
    }
 }
