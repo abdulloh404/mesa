@@ -2048,6 +2048,7 @@ static void radeon_enc_get_feedback(struct pipe_video_codec *encoder, void *feed
       *size = ptr[6] - ptr[8];
    else
       *size = 0;
+   uint32_t avg_qp = ptr[enc->feedback_size / 4 + 1];
    enc->ws->buffer_unmap(enc->ws, fb->res->buf);
 
    metadata->present_metadata = PIPE_VIDEO_FEEDBACK_METADATA_TYPE_CODEC_UNIT_LOCATION |
@@ -2079,6 +2080,11 @@ static void radeon_enc_get_feedback(struct pipe_video_codec *encoder, void *feed
       metadata->codec_unit_metadata[0].offset = 0;
       metadata->codec_unit_metadata[0].size = *size;
       metadata->codec_unit_metadata[0].flags = 0;
+   }
+
+   if (enc->caps->feedback.avg_qp) {
+      metadata->present_metadata |= PIPE_VIDEO_FEEDBACK_METADATA_TYPE_AVERAGE_FRAME_QP;
+      metadata->average_frame_qp = avg_qp;
    }
 
    si_resource_reference(&fb->res, NULL);
@@ -2310,6 +2316,7 @@ struct pipe_video_codec *radeon_create_encoder(struct pipe_context *context,
    }
 
    enc->first_frame = true;
+   enc->feedback_size = 64;
 
    return &enc->base;
 

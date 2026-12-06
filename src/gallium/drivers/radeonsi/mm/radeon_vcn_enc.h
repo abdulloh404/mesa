@@ -256,6 +256,7 @@ struct radeon_encoder {
 
    bool error;
    bool first_frame;
+   uint32_t feedback_size;
 
    struct ac_video_enc_codec_caps *caps;
 
