@@ -3575,13 +3575,18 @@ for op in ['fadd', 'fmul', 'fmulz', 'iadd', 'imul']:
       ((op, ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, (op, b, d), (op, c, d)))
    ]
 
-# Some optimizations for ir3-specific instructions.
+# Some optimizations for ir3/amd-specific instructions.
 optimizations += [
    # 'al * bl': If either 'al' or 'bl' is zero, return zero.
    (('umul_16x16', '#a(is_lower_half_zero)', 'b'), (0)),
    # '(al * bh) << 16 + c': If either 'al' or 'bh' is zero, return 'c'.
    (('imadsh_mix16', '#a@32(is_lower_half_zero)', 'b@32', 'c@32'), ('c')),
    (('imadsh_mix16', 'a@32', '#b@32(is_upper_half_zero)', 'c@32'), ('c')),
+
+   (('imadlo_16x16_amd', '#a(is_lower_half_zero)', b, c), c),
+   (('imadhi_16x16_amd', '#a(is_upper_half_zero)', b, c), c),
+   (('imadlohi_16x16_amd', '#a(is_lower_half_zero)', b, c), c),
+   (('imadlohi_16x16_amd', a, '#b(is_upper_half_zero)', c), c),
 ]
 
 # These kinds of sequences can occur after nir_opt_peephole_select.

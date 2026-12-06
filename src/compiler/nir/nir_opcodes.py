@@ -1582,6 +1582,14 @@ opcode("byte_perm_amd", 0, tuint32, [0, 0, 0], [tuint32, tuint32, tuint32], Fals
    }
 """)
 
+# 16*16+32bit signed integer mad used to accelerate 8bit dot products
+triop("imadlo_16x16_amd", tuint32, _2src_commutative,
+      "util_sign_extend(src0, 16) * util_sign_extend(src1, 16) + src2")
+triop("imadhi_16x16_amd", tuint32, _2src_commutative,
+      "util_sign_extend(src0 >> 16, 16) * util_sign_extend(src1 >> 16, 16) + src2")
+triop("imadlohi_16x16_amd", tuint32, "",
+      "util_sign_extend(src0, 16) * util_sign_extend(src1 >> 16, 16) + src2")
+
 # Midgard specific sin and cos
 # These expect their inputs to be divided by pi.
 unop("fsin_mdg", tfloat, "sinf(3.141592653589793 * src0)")
