@@ -1,0 +1,94 @@
+/*
+ * Copyright © 2026 Igor Bereza
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the "Software"),
+ * to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ * and/or sell copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice (including the next
+ * paragraph) shall be included in all copies or substantial portions of the
+ * Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+ * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
+ */
+
+
+#version 460
+
+#include "vk_bvh_defines.h"
+#define VK_USED_BUILD_FLAGS VK_BUILD_FLAG_INDIRECT
+#include "vk_bvh_helpers.h"
+
+layout(local_size_x_id = SUBGROUP_SIZE_ID, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform CONSTS {
+   indirect_build_args_push args;
+};
+
+void
+store_dispatch(out uint32_t dispatch[3], uint32_t x)
+{
+   dispatch[0] = x;
+   dispatch[1] = 1;
+   dispatch[2] = 1;
+}
+
+void
+main()
+{
+   REF(uint32_t) update_dispatches =
+      REF(uint32_t)(OFFSET(args.indirect_args, SIZEOF(vk_bvh_indirect_build_args)));
+
+   uint32_t leaf_count = 0;
+
+   /* The workgroup consists of exactly one subgroup, so subgroup operations can be used for the prefix sum over the primitive counts of all geometries. */
+   for (uint32_t base = 0; base < args.geometry_count; base += SUBGROUP_SIZE) {
+      uint32_t geometry_index = base + gl_SubgroupInvocationID;
+      uint32_t primitive_count = 0;
+      vk_bvh_geometry_data geometry;
+
+      if (geometry_index < args.geometry_count) {
+         vk_build_range_info range_info =
+            DEREF(REF(vk_build_range_info)(OFFSET(args.indirect_range_infos, uint64_t(geometry_index) * args.indirect_stride)));
+
+         primitive_count = range_info.primitiveCount;
+
+         geometry = DEREF(INDEX(vk_bvh_geometry_data, args.geometries, geometry_index));
+         vk_apply_build_range_info(geometry, range_info);
+
+         DEREF(INDEX(uint32_t, update_dispatches, 3 * geometry_index + 0)) = primitive_count;
+         DEREF(INDEX(uint32_t, update_dispatches, 3 * geometry_index + 1)) = 1;
+         DEREF(INDEX(uint32_t, update_dispatches, 3 * geometry_index + 2)) = 1;
+      }
+
+      uint32_t inclusive_sum = subgroupInclusiveAdd(primitive_count);
+
+      if (geometry_index < args.geometry_count) {
+         geometry.first_id = leaf_count + inclusive_sum - primitive_count;
+         DEREF(INDEX(vk_bvh_geometry_data, args.geometries, geometry_index)) = geometry;
+      }
+
+      leaf_count += subgroupAdd(primitive_count);
+   }
+
+   if (gl_SubgroupInvocationID == 0) {
+      DEREF(args.header).leaf_count = leaf_count;
+
+      REF(vk_bvh_indirect_build_args) indirect_args = args.indirect_args;
+
+      store_dispatch(DEREF(indirect_args).leaf_dispatch,           max(leaf_count, 1));
+      store_dispatch(DEREF(indirect_args).lbvh_dispatch,           max(leaf_count, 2) - 1); /* This version avoids overflow when leaf_count == 0. */
+      store_dispatch(DEREF(indirect_args).pair_triangles_dispatch, DIV_ROUND_UP(leaf_count, PAIR_TRIANGLES_WORKGROUP_SIZE));
+      store_dispatch(DEREF(indirect_args).ploc_dispatch,           max(DIV_ROUND_UP(leaf_count, PLOC_WORKGROUP_SIZE), 1));
+      store_dispatch(DEREF(indirect_args).hploc_dispatch,          max(DIV_ROUND_UP(leaf_count, SUBGROUP_SIZE), 1));
+   }
+}

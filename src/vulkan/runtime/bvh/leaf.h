@@ -214,18 +214,18 @@ build_instance(inout vk_aabb bounds, VOID_REF src_ptr, VOID_REF dst_ptr, uint32_
 }
 
 void
-main(void)
+build_leaf(vk_bvh_geometry_data geom_data)
 {
    uint32_t global_id = gl_GlobalInvocationID.x;
-   uint32_t primitive_id = args.geom_data.first_id + global_id;
+   uint32_t primitive_id = geom_data.first_id + global_id;
 
-   uint32_t src_offset = global_id * args.geom_data.stride;
+   uint32_t src_offset = global_id * geom_data.stride;
 
-   uint32_t dst_stride = vk_ir_node_size(args.geom_data.geometry_type);
+   uint32_t dst_stride = vk_ir_node_size(geom_data.geometry_type);
    uint32_t node_type;
-   if (args.geom_data.geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR)
+   if (geom_data.geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR)
       node_type = vk_ir_node_triangle;
-   else if (args.geom_data.geometry_type == VK_GEOMETRY_TYPE_AABBS_KHR)
+   else if (geom_data.geometry_type == VK_GEOMETRY_TYPE_AABBS_KHR)
       node_type = vk_ir_node_aabb;
    else
       node_type = vk_ir_node_instance;
@@ -235,15 +235,15 @@ main(void)
 
    vk_aabb bounds;
    bool is_active;
-   if (args.geom_data.geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR) {
-      is_active = build_triangle(bounds, dst_ptr, args.geom_data, global_id);
-   } else if (args.geom_data.geometry_type == VK_GEOMETRY_TYPE_AABBS_KHR) {
-      VOID_REF src_ptr = OFFSET(args.geom_data.data, src_offset);
-      is_active = build_aabb(bounds, src_ptr, dst_ptr, args.geom_data.geometry_id, global_id);
+   if (geom_data.geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR) {
+      is_active = build_triangle(bounds, dst_ptr, geom_data, global_id);
+   } else if (geom_data.geometry_type == VK_GEOMETRY_TYPE_AABBS_KHR) {
+      VOID_REF src_ptr = OFFSET(geom_data.data, src_offset);
+      is_active = build_aabb(bounds, src_ptr, dst_ptr, geom_data.geometry_id, global_id);
    } else {
-      VOID_REF src_ptr = OFFSET(args.geom_data.data, src_offset);
+      VOID_REF src_ptr = OFFSET(geom_data.data, src_offset);
       /* arrayOfPointers */
-      if (args.geom_data.stride == 8) {
+      if (geom_data.stride == 8) {
          src_ptr = DEREF(REF(VOID_REF)(src_ptr));
       }
 
@@ -267,5 +267,18 @@ main(void)
       atomicMax(DEREF(args.header).max_bounds[0], to_emulated_float(bounds.max.x));
       atomicMax(DEREF(args.header).max_bounds[1], to_emulated_float(bounds.max.y));
       atomicMax(DEREF(args.header).max_bounds[2], to_emulated_float(bounds.max.z));
+   }
+}
+
+void
+main(void)
+{
+   if (VK_TEST_BUILD_FLAG_INDIRECT) {
+      REF(vk_bvh_geometry_data) geometries = vk_get_indirect_geometry_data(args.header);
+      vk_bvh_geometry_data geometry = DEREF(INDEX(vk_bvh_geometry_data, geometries, args.geom_data.geometry_id));
+
+      build_leaf(geometry);
+   } else {
+      build_leaf(args.geom_data);
    }
 }

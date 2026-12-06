@@ -312,6 +312,34 @@ rra_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t in
 }
 
 VKAPI_ATTR void VKAPI_CALL
+rra_CmdBuildAccelerationStructuresIndirectKHR(VkCommandBuffer commandBuffer, uint32_t infoCount,
+                                              const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+                                              const VkDeviceAddress *pIndirectDeviceAddresses,
+                                              const uint32_t *pIndirectStrides,
+                                              const uint32_t *const *ppMaxPrimitiveCounts)
+{
+   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+
+   device->layer_dispatch.rra.CmdBuildAccelerationStructuresIndirectKHR(
+      commandBuffer, infoCount, pInfos, pIndirectDeviceAddresses, pIndirectStrides, ppMaxPrimitiveCounts);
+
+   simple_mtx_lock(&device->rra_trace.data_mtx);
+
+   for (uint32_t i = 0; i < infoCount; ++i) {
+      VkAccelerationStructureBuildSizesInfoKHR size_info;
+      device->layer_dispatch.rra.GetAccelerationStructureBuildSizesKHR(radv_device_to_handle(device),
+                                                                       VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+                                                                       pInfos + i, ppMaxPrimitiveCounts[i], &size_info);
+
+      handle_accel_struct_write(commandBuffer, pInfos[i].dstAccelerationStructure, size_info.accelerationStructureSize,
+                                pInfos[i].type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR);
+   }
+
+   simple_mtx_unlock(&device->rra_trace.data_mtx);
+}
+
+VKAPI_ATTR void VKAPI_CALL
 rra_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopyAccelerationStructureInfoKHR *pInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);

@@ -159,6 +159,13 @@ struct vk_device {
                                   uint32_t invocations_y,
                                   uint32_t invocations_z);
 
+   /* Dispatches with dimensions read from a given device address. If unaligned
+    * is set, the dimensions are thread counts instead of workgroup counts.
+    */
+   void (*cmd_dispatch_indirect)(VkCommandBuffer cmdbuf,
+                                 VkDeviceAddress indirect_args_addr,
+                                 bool unaligned);
+
    /* vkCmdFillBuffer but with a device address. */
    void (*cmd_fill_buffer_addr)(VkCommandBuffer cmdbuf,
                                 VkDeviceAddress devAddr,

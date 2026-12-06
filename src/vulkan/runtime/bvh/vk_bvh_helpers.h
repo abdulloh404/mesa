@@ -492,4 +492,46 @@ vk_ir_node_size(uint32_t geometry_type)
 }
 #endif
 
+#if ((VK_USED_BUILD_FLAGS & VK_BUILD_FLAG_INDIRECT) != 0)
+#define VK_TEST_BUILD_FLAG_INDIRECT ((BUILD_FLAGS & VK_BUILD_FLAG_INDIRECT) != 0)
+
+/* GLSL copy of VkAccelerationStructureBuildRangeInfoKHR. */
+struct vk_build_range_info {
+   uint32_t primitiveCount;
+   uint32_t primitiveOffset;
+   uint32_t firstVertex;
+   uint32_t transformOffset;
+};
+TYPE(vk_build_range_info, 4);
+
+REF(vk_bvh_geometry_data)
+vk_get_indirect_geometry_data(REF(vk_ir_header) header)
+{
+   return REF(vk_bvh_geometry_data)(OFFSET(header, SIZEOF(vk_ir_header)));
+}
+
+/* Must match vk_fill_geometry_data(). */
+void
+vk_apply_build_range_info(inout vk_bvh_geometry_data geom_data, vk_build_range_info range_info)
+{
+   switch (geom_data.geometry_type) {
+   case VK_GEOMETRY_TYPE_TRIANGLES_KHR:
+      if (geom_data.index_format == VK_INDEX_TYPE_NONE_KHR)
+         geom_data.data += range_info.primitiveOffset;
+      else
+         geom_data.indices += range_info.primitiveOffset;
+
+      geom_data.data += uint64_t(range_info.firstVertex) * geom_data.stride;
+
+      if (geom_data.transform != 0)
+         geom_data.transform += range_info.transformOffset;
+      break;
+   case VK_GEOMETRY_TYPE_AABBS_KHR:
+   case VK_GEOMETRY_TYPE_INSTANCES_KHR:
+      geom_data.data += range_info.primitiveOffset;
+      break;
+   }
+}
+#endif
+
 #endif

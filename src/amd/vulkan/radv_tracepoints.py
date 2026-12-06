@@ -220,6 +220,7 @@ ENTRYPOINT_TRACEPOINTS = {
 
     # accel_struct
     'CmdBuildAccelerationStructuresKHR' : EntrypointTracepoint('accel_struct'),
+    'CmdBuildAccelerationStructuresIndirectKHR' : EntrypointTracepoint('accel_struct'),
     'CmdCopyAccelerationStructureKHR' : EntrypointTracepoint('accel_struct'),
     'CmdCopyMemoryToAccelerationStructureKHR' : EntrypointTracepoint('accel_struct'),
     'CmdCopyAccelerationStructureToMemoryKHR' : EntrypointTracepoint('accel_struct'),

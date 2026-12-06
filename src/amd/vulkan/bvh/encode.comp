@@ -57,8 +57,9 @@ main()
       id_to_offset(RADV_BVH_ROOT_NODE) + SIZEOF(radv_bvh_box32_node);
 
    uint32_t ir_leaf_node_size = vk_ir_node_size(args.geometry_type);
+   uint32_t leaf_node_count = VK_TEST_BUILD_FLAG_INDIRECT ? DEREF(args.header).leaf_count : args.leaf_node_count;
    uint32_t output_leaf_node_size;
-   if (gl_GlobalInvocationID.x < args.leaf_node_count) {
+   if (gl_GlobalInvocationID.x < leaf_node_count) {
       switch (args.geometry_type) {
       case VK_GEOMETRY_TYPE_TRIANGLES_KHR: {
          output_leaf_node_size = SIZEOF(radv_bvh_triangle_node);
@@ -98,8 +99,9 @@ main()
    /* Encode internal nodes. Revert the order so we start at the root */
    uint32_t global_id = DEREF(args.header).ir_internal_node_count - 1 - gl_GlobalInvocationID.x;
 
+   /* Intermediate BVH is always sized for args.leaf_node_count leaf nodes, regardless of how many
+    * leaves an indirect build ended up with. */
    uint32_t intermediate_leaf_nodes_size = args.leaf_node_count * ir_leaf_node_size;
-   uint32_t dst_internal_offset = dst_leaf_offset + args.leaf_node_count * output_leaf_node_size;
 
    REF(vk_ir_box_node) intermediate_internal_nodes =
       REF(vk_ir_box_node)OFFSET(args.intermediate_bvh, intermediate_leaf_nodes_size);

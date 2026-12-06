@@ -34,6 +34,8 @@ main(void)
 
    REF(radv_accel_struct_header) header = REF(radv_accel_struct_header)(copy_src_addr);
    uint64_t size = DEREF(header).compacted_size;
+   if (args.mode == RADV_COPY_MODE_HEADER)
+      size = DEREF(header).bvh_offset + SIZEOF(radv_bvh_box32_node);
 
    if (args.mode == RADV_COPY_MODE_SERIALIZE) {
       uint64_t instance_count = DEREF(header).instance_count;

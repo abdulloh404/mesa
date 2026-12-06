@@ -73,6 +73,31 @@ static const uint32_t hploc_spv[] = {
 #include "bvh/hploc_internal.spv.h"
 };
 
+static const uint32_t indirect_build_args_spv[] = {
+#include "bvh/indirect_build_args.spv.h"
+};
+
+/* Dispatches the given number of workgroups (or threads for unaligned dispatches), or the number stored in
+ * the indirect build args of the acceleration structure for indirect builds.
+ *
+ * indirect_dispatch_offset is the offset of the dispatch dimensions in struct vk_bvh_indirect_build_args.
+ */
+static void
+dispatch_build(VkCommandBuffer commandBuffer, struct vk_device *device,
+               const struct vk_acceleration_structure_build_state *state, uint32_t indirect_dispatch_offset,
+               bool unaligned, uint32_t x)
+{
+   if (state->indirect) {
+      device->cmd_dispatch_indirect(commandBuffer, state->build_info->scratchData.deviceAddress +
+                                    state->scratch.indirect_args_offset + indirect_dispatch_offset,
+                                    unaligned);
+   } else if (unaligned) {
+      device->cmd_dispatch_unaligned(commandBuffer, x, 1, 1);
+   } else {
+      device->dispatch_table.CmdDispatch(commandBuffer, x, 1, 1);
+   }
+}
+
 void
 vk_bvh_build_barrier_compute_to_compute(VkCommandBuffer commandBuffer, bool indirect_dst)
 {
@@ -218,11 +243,15 @@ static void
 vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_build_state *state,
                                            struct vk_device *device, uint32_t leaf_count,
                                            const VkAccelerationStructureBuildGeometryInfoKHR *build_info,
-                                           const struct vk_acceleration_structure_build_args *args)
+                                           const struct vk_acceleration_structure_build_args *args, bool indirect)
 {
+   STATIC_ASSERT(sizeof(struct vk_ir_header) % 8 == 0);
+   STATIC_ASSERT(sizeof(struct vk_bvh_indirect_build_args) % 8 == 0);
+
    state->build_info = build_info;
    state->leaf_node_count = leaf_count;
    state->internal_node_count = MAX2(leaf_count, 2) - 1;
+   state->indirect = indirect;
 
    if (leaf_count <= 4)
       state->config.internal_type = VK_INTERNAL_BUILD_TYPE_LBVH;
@@ -253,6 +282,8 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
       state->config.build_flags |= VK_BUILD_FLAG_64BIT_KEYS;
    if (state->config.late_pair_compression)
       state->config.build_flags |= VK_BUILD_FLAG_HAS_QUADS;
+   if (state->indirect)
+      state->config.build_flags |= VK_BUILD_FLAG_INDIRECT;
 
    uint32_t keyval_size = state->config.u64_keys ? sizeof(struct key64_id_pair) : sizeof(struct key32_id_pair);
    uint32_t morton_keyvals_per_workgroup = args->morton_sort_workgroup_size * args->morton_sort_kvs_per_thread;
@@ -287,6 +318,19 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
 
    state->scratch.header_offset = offset;
    offset += sizeof(struct vk_ir_header);
+
+   if (args->has_indirect_build) {
+      state->scratch.geometry_data_offset = offset;
+      offset += build_info->geometryCount * sizeof(struct vk_bvh_geometry_data);
+
+      state->scratch.indirect_args_offset = offset;
+      state->scratch.indirect_args_size = vk_get_indirect_build_args_size(build_info->geometryCount);
+      offset += state->scratch.indirect_args_size;
+   } else {
+      state->scratch.geometry_data_offset = 0;
+      state->scratch.indirect_args_offset = 0;
+      state->scratch.indirect_args_size = 0;
+   }
 
    /* The encode passes should not need node sorting state. Reuse the space reserved for node sorting. */
    uint32_t encode_scratch_end = offset + encode_scratch_size;
@@ -675,7 +719,8 @@ build_leaves(VkCommandBuffer commandBuffer, struct vk_device *device,
 
       const VkAccelerationStructureBuildGeometryInfoKHR *build_info = states[i].build_info;
 
-      states[i].leaf_node_count = 0;
+      if (!states[i].indirect)
+         states[i].leaf_node_count = 0;
 
       uint64_t scratch_addr = build_info->scratchData.deviceAddress;
       struct leaf_args leaf_consts = {
@@ -685,21 +730,27 @@ build_leaves(VkCommandBuffer commandBuffer, struct vk_device *device,
       };
 
       for (unsigned j = 0; j < build_info->geometryCount; ++j) {
-         const VkAccelerationStructureGeometryKHR *geom =
-            build_info->pGeometries ? &build_info->pGeometries[j] : build_info->ppGeometries[j];
+         if (states[i].indirect) {
+            leaf_consts.geom_data = (struct vk_bvh_geometry_data) { .geometry_id = j };
+            disp->CmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(leaf_consts), &leaf_consts);
+            dispatch_build(commandBuffer, device, &states[i], vk_get_indirect_update_dispatch_offset(j), true, 0);
+         } else {
+            const VkAccelerationStructureGeometryKHR *geom =
+               build_info->pGeometries ? &build_info->pGeometries[j] : build_info->ppGeometries[j];
 
-         const VkAccelerationStructureBuildRangeInfoKHR *build_range_info = &states[i].build_range_infos[j];
+            const VkAccelerationStructureBuildRangeInfoKHR *build_range_info = &states[i].build_range_infos[j];
 
-         if (build_range_info->primitiveCount == 0)
-            continue;
+            if (build_range_info->primitiveCount == 0)
+               continue;
 
-         leaf_consts.geom_data = vk_fill_geometry_data(build_info->type, states[i].leaf_node_count, j, geom, build_range_info);
+            leaf_consts.geom_data = vk_fill_geometry_data(build_info->type, states[i].leaf_node_count, j, geom, build_range_info);
 
-         disp->CmdPushConstants(commandBuffer, layout,
-                                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(leaf_consts), &leaf_consts);
-         device->cmd_dispatch_unaligned(commandBuffer, build_range_info->primitiveCount, 1, 1);
+            disp->CmdPushConstants(commandBuffer, layout,
+                                   VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(leaf_consts), &leaf_consts);
+            device->cmd_dispatch_unaligned(commandBuffer, build_range_info->primitiveCount, 1, 1);
 
-         states[i].leaf_node_count += build_range_info->primitiveCount;
+            states[i].leaf_node_count += build_range_info->primitiveCount;
+         }
       }
    }
 
@@ -850,7 +901,8 @@ pair_triangles(VkCommandBuffer commandBuffer, struct vk_device *device,
 
       disp->CmdPushConstants(commandBuffer, layout,
                              VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
-      disp->CmdDispatch(commandBuffer, DIV_ROUND_UP(states[i].leaf_node_count, PAIR_TRIANGLES_WORKGROUP_SIZE), 1, 1);
+      dispatch_build(commandBuffer, device, &states[i], offsetof(struct vk_bvh_indirect_build_args, pair_triangles_dispatch),
+                     false, DIV_ROUND_UP(states[i].leaf_node_count, PAIR_TRIANGLES_WORKGROUP_SIZE));
    }
 
    if (args->emit_markers) {
@@ -918,7 +970,8 @@ id_prefix_sum(VkCommandBuffer commandBuffer, struct vk_device *device,
 
       disp->CmdPushConstants(commandBuffer, layout,
                              VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
-      disp->CmdDispatch(commandBuffer, DIV_ROUND_UP(states[i].leaf_node_count, PAIR_TRIANGLES_WORKGROUP_SIZE), 1, 1);
+      dispatch_build(commandBuffer, device, &states[i], offsetof(struct vk_bvh_indirect_build_args, pair_triangles_dispatch),
+                     false, DIV_ROUND_UP(states[i].leaf_node_count, PAIR_TRIANGLES_WORKGROUP_SIZE));
    }
 
    if (args->emit_markers) {
@@ -983,7 +1036,8 @@ lbvh_main(VkCommandBuffer commandBuffer, struct vk_device *device,
 
       disp->CmdPushConstants(commandBuffer, layout,
                              VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
-      device->cmd_dispatch_unaligned(commandBuffer, states[i].internal_node_count, 1, 1);
+      dispatch_build(commandBuffer, device, &states[i], offsetof(struct vk_bvh_indirect_build_args, lbvh_dispatch),
+                     true, states[i].internal_node_count);
    }
 
    if (args->emit_markers) {
@@ -1044,7 +1098,8 @@ lbvh_generate_ir(VkCommandBuffer commandBuffer, struct vk_device *device,
 
       disp->CmdPushConstants(commandBuffer, layout,
                              VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
-      device->cmd_dispatch_unaligned(commandBuffer, states[i].internal_node_count, 1, 1);
+      dispatch_build(commandBuffer, device, &states[i], offsetof(struct vk_bvh_indirect_build_args, lbvh_dispatch),
+                     true, states[i].internal_node_count);
    }
 
    if (args->emit_markers) {
@@ -1112,7 +1167,8 @@ ploc_build_internal(VkCommandBuffer commandBuffer, struct vk_device *device,
 
       disp->CmdPushConstants(commandBuffer, layout,
                              VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
-      disp->CmdDispatch(commandBuffer, MAX2(DIV_ROUND_UP(states[i].leaf_node_count, PLOC_WORKGROUP_SIZE), 1), 1, 1);
+      dispatch_build(commandBuffer, device, &states[i], offsetof(struct vk_bvh_indirect_build_args, ploc_dispatch),
+                     false, MAX2(DIV_ROUND_UP(states[i].leaf_node_count, PLOC_WORKGROUP_SIZE), 1));
    }
 
    if (args->emit_markers) {
@@ -1176,7 +1232,8 @@ hploc_build_internal(VkCommandBuffer commandBuffer, struct vk_device *device,
 
       disp->CmdPushConstants(commandBuffer, layout,
                              VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
-      disp->CmdDispatch(commandBuffer, MAX2(DIV_ROUND_UP(states[i].leaf_node_count, args->subgroup_size), 1), 1, 1);
+      dispatch_build(commandBuffer, device, &states[i], offsetof(struct vk_bvh_indirect_build_args, hploc_dispatch),
+                     false, MAX2(DIV_ROUND_UP(states[i].leaf_node_count, args->subgroup_size), 1));
    }
 
    if (args->emit_markers) {
@@ -1217,17 +1274,65 @@ vk_build_stage(vk_build_stage_cb cb, VkCommandBuffer commandBuffer, struct vk_de
    return VK_SUCCESS;
 }
 
-void
-vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
-                                     struct vk_device *device,
-                                     struct vk_meta_device *meta,
-                                     uint32_t infoCount,
-                                     const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
-                                     const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos,
-                                     const struct vk_acceleration_structure_build_args *args)
+/* Reads the build range infos of the indirect builds from device memory and derives the per-geometry
+ * data and the dispatch dimensions of the build passes from them. */
+static VkResult
+build_indirect_args(VkCommandBuffer commandBuffer, struct vk_device *device, struct vk_meta_device *meta,
+                    const struct vk_acceleration_structure_build_args *args,
+                    const struct vk_acceleration_structure_build_state *states, uint32_t build_count)
+{
+   VkPipeline pipeline;
+   VkPipelineLayout layout;
+
+   VkResult result =
+      vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_BVH_INDIRECT_BUILD_ARGS,
+                                    indirect_build_args_spv, sizeof(indirect_build_args_spv),
+                                    sizeof(struct indirect_build_args_push), args, 0, &pipeline,
+                                    false /* unaligned_dispatch */);
+   if (result != VK_SUCCESS)
+      return result;
+
+   result = vk_get_bvh_build_pipeline_layout(device, meta, sizeof(struct indirect_build_args_push), &layout);
+   if (result != VK_SUCCESS)
+      return result;
+
+   const struct vk_device_dispatch_table *disp = &device->dispatch_table;
+   disp->CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+
+   for (uint32_t i = 0; i < build_count; ++i) {
+      uint64_t scratch_addr = states[i].build_info->scratchData.deviceAddress;
+      const struct indirect_build_args_push consts = {
+         .indirect_range_infos = states[i].indirect_range_infos,
+         .header = scratch_addr + states[i].scratch.header_offset,
+         .geometries = scratch_addr + states[i].scratch.geometry_data_offset,
+         .indirect_args = scratch_addr + states[i].scratch.indirect_args_offset,
+         .indirect_stride = states[i].indirect_stride,
+         .geometry_count = states[i].build_info->geometryCount,
+      };
+
+      disp->CmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
+      disp->CmdDispatch(commandBuffer, 1, 1, 1);
+   }
+
+   return VK_SUCCESS;
+}
+
+static void
+vk_cmd_build_acceleration_structures_internal(VkCommandBuffer commandBuffer, struct vk_device *device,
+                                              struct vk_meta_device *meta, uint32_t infoCount,
+                                              const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+                                              const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos,
+                                              const VkDeviceAddress *pIndirectDeviceAddresses,
+                                              const uint32_t *pIndirectStrides,
+                                              const uint32_t *const *ppMaxPrimitiveCounts,
+                                              const struct vk_acceleration_structure_build_args *args)
 {
    VK_FROM_HANDLE(vk_command_buffer, cmd_buffer, commandBuffer);
    const struct vk_acceleration_structure_build_ops *ops = device->as_build_ops;
+   /* Indirect builds read the build range infos from device memory and use indirect dispatches. */
+   const bool indirect = pIndirectDeviceAddresses != NULL;
+
+   assert(!indirect || (args->has_indirect_build && device->cmd_dispatch_indirect));
 
    struct bvh_batch_state batch_state = {0};
 
@@ -1253,15 +1358,22 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
    }
 
    for (uint32_t i = 0; i < infoCount; ++i) {
+      /* Indirect builds are sized for the maximum number of primitives. */
       uint32_t leaf_node_count = 0;
       for (uint32_t j = 0; j < pInfos[i].geometryCount; ++j) {
-         leaf_node_count += ppBuildRangeInfos[i][j].primitiveCount;
+         leaf_node_count += indirect ? ppMaxPrimitiveCounts[i][j] : ppBuildRangeInfos[i][j].primitiveCount;
       }
 
       vk_acceleration_structure_build_state_init(&states[i], cmd_buffer->base.device, leaf_node_count,
-                                                 pInfos + i, args);
+                                                 pInfos + i, args, indirect);
 
-      states[i].build_range_infos = ppBuildRangeInfos[i];
+      if (indirect) {
+         states[i].build_range_infos    = NULL;
+         states[i].indirect_range_infos = pIndirectDeviceAddresses[i];
+         states[i].indirect_stride      = pIndirectStrides[i];
+      } else {
+         states[i].build_range_infos = ppBuildRangeInfos[i];
+      }
 
       if (states[i].config.updateable)
          batch_state.any_updateable = true;
@@ -1311,9 +1423,24 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
       device->as_build_ops->end_debug_marker(commandBuffer, &marker);
    }
 
-   if (batch_state.any_lbvh || batch_state.any_ploc || batch_state.any_hploc) {
+   if (batch_state.any_lbvh || batch_state.any_ploc || batch_state.any_hploc || indirect)
       vk_bvh_build_barrier_transfer_to_compute(commandBuffer);
 
+   if (indirect) {
+      VkResult result = build_indirect_args(commandBuffer, device, meta, args, states, infoCount);
+      if (result != VK_SUCCESS) {
+         free(states);
+         vk_command_buffer_set_error(cmd_buffer, result);
+         return;
+      }
+
+      /* The build passes read the dispatch dimensions and the geometry data written by the build args
+       * pass. */
+      vk_bvh_build_barrier_compute_to_compute(commandBuffer, true);
+      flushed_compute_after_init_scratch = true;
+   }
+
+   if (batch_state.any_lbvh || batch_state.any_ploc || batch_state.any_hploc) {
       VkResult result = vk_build_stage(build_leaves, commandBuffer, device, meta, args, states, infoCount,
                                        VK_LEAF_BUILD_FLAGS, false);
       if (result != VK_SUCCESS) {
@@ -1394,6 +1521,35 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
 }
 
 void
+vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
+                                     struct vk_device *device,
+                                     struct vk_meta_device *meta,
+                                     uint32_t infoCount,
+                                     const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+                                     const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos,
+                                     const struct vk_acceleration_structure_build_args *args)
+{
+   vk_cmd_build_acceleration_structures_internal(commandBuffer, device, meta, infoCount, pInfos, ppBuildRangeInfos,
+                                                 NULL, NULL, NULL, args);
+}
+
+void
+vk_cmd_build_acceleration_structures_indirect(VkCommandBuffer commandBuffer,
+                                              struct vk_device *device,
+                                              struct vk_meta_device *meta,
+                                              uint32_t infoCount,
+                                              const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+                                              const VkDeviceAddress *pIndirectDeviceAddresses,
+                                              const uint32_t *pIndirectStrides,
+                                              const uint32_t *const *ppMaxPrimitiveCounts,
+                                              const struct vk_acceleration_structure_build_args *args)
+{
+   vk_cmd_build_acceleration_structures_internal(commandBuffer, device, meta, infoCount, pInfos, NULL,
+                                                 pIndirectDeviceAddresses, pIndirectStrides, ppMaxPrimitiveCounts,
+                                                 args);
+}
+
+void
 vk_get_as_build_sizes(VkDevice _device, VkAccelerationStructureBuildTypeKHR buildType,
                       const VkAccelerationStructureBuildGeometryInfoKHR *pBuildInfo,
                       const uint32_t *pMaxPrimitiveCounts,
@@ -1407,7 +1563,7 @@ vk_get_as_build_sizes(VkDevice _device, VkAccelerationStructureBuildTypeKHR buil
       leaf_count += pMaxPrimitiveCounts[i];
 
    struct vk_acceleration_structure_build_state state = { 0 };
-   vk_acceleration_structure_build_state_init(&state, device, leaf_count, pBuildInfo, args);
+   vk_acceleration_structure_build_state_init(&state, device, leaf_count, pBuildInfo, args, false);
 
    pSizeInfo->accelerationStructureSize = device->as_build_ops->get_as_size(_device, &state);
    pSizeInfo->updateScratchSize = state.scratch.update_size;
