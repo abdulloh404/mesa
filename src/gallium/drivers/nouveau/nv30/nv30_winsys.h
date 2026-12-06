@@ -41,6 +41,21 @@ PUSH_RESET(struct nouveau_pushbuf *push, int bin)
    nouveau_bufctx_reset(bufctx(push), bin);
 }
 
+/* The PUSH_MTHD*() helpers and PUSH_RESRC() write a method with the
+ * buffer's presumed address (bo->offset) and record it in a bufctx bin.
+ * That write has no relocation and does not add the buffer to the
+ * submission. nouveau_pushbuf_validate() does both by writing each
+ * recorded method again at the next PUSH_VAL(), and once more in each
+ * later submission.
+ *
+ * Emit these methods before PUSH_VAL(). One emitted after it reaches the
+ * draw with only the presumed address, which is wrong if the buffer is
+ * new or has moved. Because a flush can write them again at any time,
+ * use them only for state that is safe to write again; a command that
+ * uses the buffer immediately, such as a copy, needs PUSH_REFN() and
+ * PUSH_RELOC(). The bufctx holds no reference, so PUSH_RESET() the bin
+ * before freeing the buffer.
+ */
 static inline void
 PUSH_MTHDl(struct nouveau_pushbuf *push, int subc, int mthd, int bin,
       struct nouveau_bo *bo, uint32_t offset, uint32_t access)
