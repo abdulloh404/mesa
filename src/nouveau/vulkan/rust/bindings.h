@@ -11,5 +11,4 @@
 #include "nouveau/vulkan/nvk_image_view.h"
 #include "nouveau/vulkan/nvk_image.h"
 #include "nouveau/vulkan/nvk_cmd_buffer.h"
-#include "nouveau/vulkan/nvk_video_session.h"
 #include "nouveau/headers/nvidia/video/nvdec_drv.h"

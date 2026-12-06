@@ -10,13 +10,6 @@ prog_cbindgen = find_program(
   version : '>= 0.25'
 )
 
-dep_paste = dependency(
-  'paste',
-  version: '>= 1.0.14',
-  fallback: ['paste', 'dep_paste'],
-  required: true,
-)
-
 nvk_files = files(
   'nvk_acceleration_structure.c',
   'nvk_buffer.c',
@@ -33,7 +26,6 @@ nvk_files = files(
   'nvk_cmd_meta.c',
   'nvk_cmd_pool.c',
   'nvk_cmd_pool.h',
-  'nvk_cmd_video.c',
   'nvk_cubin.c',
   'nvk_cubin.h',
   'nvk_debug.h',
@@ -86,8 +78,6 @@ nvk_files = files(
   'nvk_shader.h',
   'nvk_upload_queue.c',
   'nvk_upload_queue.h',
-  'nvk_video_session.c',
-  'nvk_video_session.h',
   'nvk_wsi.c',
   'nvk_wsi.h',
   'nvkmd/nouveau/nvkmd_nouveau.h',
@@ -194,7 +184,12 @@ nvk_bindings_rs_gen = rust.bindgen(
     '--allowlist-type', 'Std.*|vk_video.*|.*nv.*|Vk.*|vk.*',
     '--allowlist-function', '.*vk_find.*|.*vk_video.*|nvk.*',
     '--allowlist-function', 'vk_buffer_address',
+    '--allowlist-function', '__vk_command_buffer_set_error',
+    '--allowlist-function', 'vk_zalloc2',
+    '--allowlist-function', 'vk_free2',
     '--allowlist-var', '.*SUBC.*',
+    '--allowlist-var', 'VK_VIDEO_H264_MACROBLOCK_(WIDTH|HEIGHT)',
+    '--allowlist-var', 'VK_STD_VULKAN_VIDEO_CODEC_H264_DECODE_EXTENSION_NAME',
   ],
   include_directories : include_directories('.'),
   dependencies : nvk_deps,
@@ -220,6 +215,27 @@ libnvk_bindings_rs = static_library(
   dependencies: idep_mesa_util_rs,
 )
 
+nvk_video_vk_rs_gen = custom_target(
+  'nvk_video_vk_rs_gen',
+  input : ['rust/video/vk/gen_accessors.py', vk_api_xml, vk_video_xml],
+  output : 'nvk_video_vk.rs',
+  command : [
+    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--xml', '@INPUT2@',
+    '--out', '@OUTPUT@',
+  ],
+)
+
+libnvk_video_vk_rs = static_library(
+  'nvk_video_vk_rs',
+  structured_sources([
+    nvk_video_vk_rs_gen,
+    files('rust/video/vk/common.rs'),
+  ]),
+  link_with: [libnvk_bindings_rs],
+  gnu_symbol_visibility: 'hidden',
+  rust_abi: 'rust',
+)
+
 libnvk_rs = static_library(
   'nvk_rs',
   files('rust/lib.rs'),
@@ -228,9 +244,9 @@ libnvk_rs = static_library(
   rust_args: nouveau_rust_args,
   link_with: [
     libnvk_bindings_rs,
+    libnvk_video_vk_rs,
   ],
   dependencies: [
-    dep_paste,
     dep_rustc_hash,
     idep_nv_push_rs,
     idep_nvidia_headers_rs,
