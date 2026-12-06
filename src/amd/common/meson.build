@@ -176,6 +176,7 @@ if with_gfx_compute
     'nir/ac_nir_lower_esgs_io_to_mem.c',
     'nir/ac_nir_lower_fs_input_loads.c',
     'nir/ac_nir_lower_global_access.c',
+    'nir/ac_nir_lower_idot_cse.c',
     'nir/ac_nir_lower_image_opcodes_cdna.c',
     'nir/ac_nir_lower_image_tex.c',
     'nir/ac_nir_lower_intrinsics_to_args.c',

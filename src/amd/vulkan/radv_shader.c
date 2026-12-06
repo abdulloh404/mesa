@@ -847,6 +847,10 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
       NIR_PASS(_, nir, nir_opt_dce);
       NIR_PASS(_, nir, nir_opt_cse);
 
+      if (!compiler_info->key.use_llvm && !compiler_info->ac->has_accelerated_dot_product &&
+          compiler_info->ac->gfx_level >= GFX9)
+         NIR_PASS(_, nir, ac_nir_lower_idot_cse);
+
       radv_optimize_nir(nir, false);
 
       NIR_PASS(_, nir, nir_opt_scalar_array_vars_to_vec, nir_var_function_temp | nir_var_mem_shared);

@@ -543,6 +543,9 @@ ac_nir_lower_fs_input_loads(nir_shader *nir, const struct ac_shader_args *args);
 bool
 ac_nir_opt_16bit_tex_image(nir_shader *shader, enum amd_gfx_level gfx_level);
 
+bool
+ac_nir_lower_idot_cse(nir_shader *shader);
+
 #ifdef __cplusplus
 }
 #endif
