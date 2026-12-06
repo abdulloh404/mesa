@@ -458,6 +458,30 @@ nv30_draw_elements_inline_u32_short(struct nouveau_pushbuf *push,
    }
 }
 
+static bool
+nv30_hw_idxbuf(struct nv30_context *nv30, const struct pipe_draw_info *info)
+{
+   return nv30->screen->eng3d->oclass == NV40_3D_CLASS &&
+          info->index_size > 1 && !info->has_user_indices;
+}
+
+static void
+nv30_emit_idxbuf(struct nv30_context *nv30, const struct pipe_draw_info *info)
+{
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   struct nv04_resource *res = nv04_resource(info->index.resource);
+
+   assert(nouveau_resource_mapped_by_gpu(&res->base));
+
+   BEGIN_NV04(push, NV30_3D(IDXBUF_OFFSET), 2);
+   PUSH_RESRC(push, NV30_3D(IDXBUF_OFFSET), BUFCTX_IDXBUF, res, 0,
+                    NOUVEAU_BO_LOW | NOUVEAU_BO_RD, 0, 0);
+   PUSH_MTHD (push, NV30_3D(IDXBUF_FORMAT), BUFCTX_IDXBUF, res->bo,
+                    (info->index_size == 2) ? 0x00000010 : 0x00000000,
+                    res->domain | NOUVEAU_BO_RD,
+                    0, NV30_3D_IDXBUF_FORMAT_DMA1);
+}
+
 static void
 nv30_draw_elements(struct nv30_context *nv30, bool shorten,
                    const struct pipe_draw_info *info,
@@ -475,20 +499,7 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
       nv30->state.index_bias = index_bias;
    }
 
-   if (eng3d->oclass == NV40_3D_CLASS && index_size > 1 &&
-       !info->has_user_indices) {
-      struct nv04_resource *res = nv04_resource(info->index.resource);
-      unsigned offset = 0;
-
-      assert(nouveau_resource_mapped_by_gpu(&res->base));
-
-      BEGIN_NV04(push, NV30_3D(IDXBUF_OFFSET), 2);
-      PUSH_RESRC(push, NV30_3D(IDXBUF_OFFSET), BUFCTX_IDXBUF, res, offset,
-                       NOUVEAU_BO_LOW | NOUVEAU_BO_RD, 0, 0);
-      PUSH_MTHD (push, NV30_3D(IDXBUF_FORMAT), BUFCTX_IDXBUF, res->bo,
-                       (index_size == 2) ? 0x00000010 : 0x00000000,
-                       res->domain | NOUVEAU_BO_RD,
-                       0, NV30_3D_IDXBUF_FORMAT_DMA1);
+   if (nv30_hw_idxbuf(nv30, info)) {
       BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (push, prim);
       while (count) {
@@ -510,7 +521,6 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
       }
       BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (push, NV30_3D_VERTEX_BEGIN_END_STOP);
-      PUSH_RESET(push, BUFCTX_IDXBUF);
    } else {
       const void *data;
       if (!info->has_user_indices)
@@ -591,9 +601,14 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    if (nv30->vbo_user && !(nv30->dirty & (NV30_NEW_VERTEX | NV30_NEW_ARRAYS)))
       nv30_update_user_vbufs(nv30);
 
+   /* Must precede nv30_state_validate(); see PUSH_MTHDl(). */
+   if (nv30_hw_idxbuf(nv30, info))
+      nv30_emit_idxbuf(nv30, info);
+
    nv30_state_validate(nv30, ~0, true);
    if (nv30->draw_flags) {
       nv30_render_vbo(pipe, info, drawid_offset, &draws[0]);
+      PUSH_RESET(push, BUFCTX_IDXBUF);
       return;
    } else
    if (nv30->vbo_fifo) {
@@ -652,6 +667,7 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
                          info->instance_count, draws[0].index_bias, info->index_size);
    }
 
+   PUSH_RESET(push, BUFCTX_IDXBUF);
    nv30_state_release(nv30);
    nv30_release_user_vbufs(nv30);
 }
