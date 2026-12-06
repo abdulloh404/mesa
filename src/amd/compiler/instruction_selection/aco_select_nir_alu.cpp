@@ -374,6 +374,10 @@ emit_pk_int16_from_8bit(isel_context* ctx, Temp dst, Temp src, unsigned byte0, u
    } else if ((byte0 & 0x1) != 0 && (byte2 & 0x1) != 0) {
       aco_opcode shift = sext ? aco_opcode::v_pk_ashrrev_i16 : aco_opcode::v_pk_lshrrev_b16;
       bld.vop3p(shift, Definition(dst), Operand::c32(8), src, byte0 & 0x2, byte2 & 0x2);
+   } else if ((byte0 & 0x1) == 0 && (byte2 & 0x1) == 0 && sext) {
+      Temp shift = bld.vop2(aco_opcode::v_lshlrev_b32, bld.def(v1), Operand::c32(8), src);
+      bld.vop3p(aco_opcode::v_pk_ashrrev_i16, Definition(dst), Operand::c32(8), shift, byte0 & 0x2,
+                byte2 & 0x2);
    } else {
       unsigned swizzle[2] = {byte0, byte2};
       uint32_t pk_select = 0;
