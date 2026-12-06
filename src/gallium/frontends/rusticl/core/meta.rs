@@ -51,7 +51,9 @@ impl Meta {
                 }
 
                 let prog = Program::from_spirv_with_devs(devs.clone(), Arc::clone(&ctx), spirv);
-                let options = CompileOptions::new(c"", -1).unwrap();
+
+                // We need to explicitly target CL3.0 to enable non uniform workgroup support.
+                let options = CompileOptions::new(c"-cl-std=CL3.0", -1).unwrap();
                 prog.build(devs, options, None).unwrap();
                 let build = prog.build_info();
 
