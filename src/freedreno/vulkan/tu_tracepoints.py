@@ -56,7 +56,7 @@ command_buffer_struct = Arg(type='VkCommandBuffer', name='command_buffer_handle'
 def begin_end_tp(name, args=[], tp_struct=None, tp_print=None,
                  end_args=[], end_tp_struct=None, end_tp_print=None,
                  tp_default_enabled=True, marker_tp=True,
-                 queue_tp=True, toggle_name=None):
+                 queue_tp=True, toggle_name=None, flags=[]):
     global tu_default_tps
 
     if not toggle_name:
@@ -76,18 +76,20 @@ def begin_end_tp(name, args=[], tp_struct=None, tp_print=None,
                tp_struct=tp_struct,
                tp_perfetto='tu_perfetto_start_{0}'.format(name) if queue_tp else None,
                tp_print=tp_print if queue_tp else None,
-               tp_markers='tu_cs_trace_start' if marker_tp else None)
+               tp_markers='tu_cs_trace_start' if marker_tp else None,
+               tp_flags=flags)
     Tracepoint('end_{0}'.format(name),
                toggle_name=toggle_name,
                args=end_args,
                tp_struct=end_tp_struct,
                tp_perfetto='tu_perfetto_end_{0}'.format(name),
                tp_print=end_tp_print if queue_tp else None,
-               tp_markers='tu_cs_trace_end' if marker_tp else None)
+               tp_markers='tu_cs_trace_end' if marker_tp else None,
+               tp_flags=flags)
 
 def singular_tp(name, args=[], tp_struct=None, tp_print=None,
                 tp_default_enabled=True, marker_tp=True,
-                queue_tp=True, toggle_name=None):
+                queue_tp=True, toggle_name=None, flags=[]):
     global tu_default_tps
 
     if not toggle_name:
@@ -105,7 +107,8 @@ def singular_tp(name, args=[], tp_struct=None, tp_print=None,
                tp_struct=tp_struct,
                tp_perfetto='tu_perfetto_{0}'.format(name) if queue_tp else None,
                tp_print=tp_print if queue_tp else None,
-               tp_markers='tu_cs_trace_singular' if marker_tp else None)
+               tp_markers='tu_cs_trace_singular' if marker_tp else None,
+               tp_flags=flags)
 
 
 begin_end_tp('cmd_buffer',
@@ -308,6 +311,12 @@ for suffix in ["", "_rp"]:
                     end_args=[Arg(type='unsigned', var='len'),
                               Arg(type='str', var='str', c_format='%s', length_arg='len + 1', copy_func='strncpy'),],
                     end_tp_struct=[Arg(type='uint8_t', name='dummy', var='0'),])
+
+# Counters
+
+singular_tp('collect_counters',
+            args=[Arg(type='uint32_t', var='flags', c_format='%u')],
+            flags=['TU_TRACEPOINT_ENABLE_COUNTER_COLLECTION'])
 
 utrace_generate(cpath=args.utrace_src,
                 hpath=args.utrace_hdr,

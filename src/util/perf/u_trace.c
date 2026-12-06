@@ -155,6 +155,7 @@ struct u_trace_event {
    const struct u_tracepoint *tp;
    struct u_trace_buffer_view timestamp;
    struct u_trace_buffer_view indirect;
+   struct u_trace_buffer_view counters;
    uint32_t payload_size;
    alignas(uint64_t) uint8_t payload[];
 };
@@ -831,6 +832,7 @@ u_trace_perfetto_stop(void)
 enum u_trace_buffer_list_index {
    u_trace_buffer_list_timestamps,
    u_trace_buffer_list_indirect,
+   u_trace_buffer_list_counters,
 };
 
 struct u_trace_buffer {
@@ -1027,6 +1029,12 @@ process_flush(void *job, void *gdata, int thread_index)
          indirect_data = utctx->dummy_indirect_data;
       }
 
+      const void *counters_data = NULL;
+      if (event->counters.buffer_index != UINT32_MAX && utctx->read_counters) {
+         void *counters_buffer = u_trace_buffer_view_get_buffer(ut, u_trace_buffer_list_counters, event->counters);
+         counters_data = utctx->read_counters(utctx, counters_buffer, event->counters.offset);
+      }
+
       if (utctx->out) {
          simple_mtx_lock(&shared_out_mtx);
          utctx->out_printer->event(utctx, event, timestamp, delta, indirect_data);
@@ -1037,7 +1045,7 @@ process_flush(void *job, void *gdata, int thread_index)
           (p_atomic_read_relaxed(&utctx->enabled_traces) &
            U_TRACE_TYPE_PERFETTO_ACTIVE)) {
          event->tp->perfetto(utctx->pctx, timestamp, event->tp->tp_idx, flush->flush_data,
-                             event->payload, indirect_data);
+                             event->payload, indirect_data, counters_data);
       }
 #endif
 
@@ -1130,6 +1138,7 @@ u_trace_init(struct u_trace *ut, struct u_trace_context *utctx)
    ut->events = UTIL_DYNARRAY_INIT;
    ut->buffers[0] = UTIL_DYNARRAY_INIT;
    ut->buffers[1] = UTIL_DYNARRAY_INIT;
+   ut->buffers[2] = UTIL_DYNARRAY_INIT;
 }
 
 void
@@ -1191,7 +1200,7 @@ alloc_device_memory(struct u_trace *ut, enum u_trace_buffer_list_index list_inde
    uint32_t min_size = TIMESTAMP_BUF_SIZE;
    if (list_index == u_trace_buffer_list_timestamps)
       min_size *= ut->utctx->timestamp_size_bytes;
-   else
+   else if (list_index == u_trace_buffer_list_indirect)
       min_size *= ut->utctx->max_indirect_size_bytes;
 
    uint32_t alloc_size = MAX2(size, min_size);
@@ -1257,9 +1266,10 @@ u_trace_clone_append(struct u_trace_iterator begin_it,
 
    linear_ctx *linear_alloc = u_trace_get_linear_alloc(into);
 
-   struct u_trace_buffer_view src_timestamp = {0}, dst_timestamp = {0}, src_indirect = {0}, dst_indirect = {0};
+   struct u_trace_buffer_view src_timestamp = {0}, dst_timestamp = {0}, src_indirect = {0}, dst_indirect = {0}, src_counters = {0}, dst_counters = {0};
    src_timestamp.buffer_index = UINT32_MAX;
    src_indirect.buffer_index = UINT32_MAX;
+   src_counters.buffer_index = UINT32_MAX;
    uint32_t range_start_B = 0;
 
    for (uint32_t i = begin_it.event_idx; i < end_it.event_idx; i++) {
@@ -1288,6 +1298,17 @@ u_trace_clone_append(struct u_trace_iterator begin_it,
          copy_buffer(into->utctx, cmdstream, src_buffer->buffer, 0, dst_buffer, dst_indirect.offset, src_buffer->size);
       }
 
+      if (src_event->counters.buffer_index != UINT32_MAX &&
+          src_counters.buffer_index != src_event->counters.buffer_index) {
+         src_counters = src_event->counters;
+         struct u_trace_buffer *src_buffer =
+            util_dynarray_element(&from->buffers[u_trace_buffer_list_counters], struct u_trace_buffer, src_event->counters.buffer_index);
+         dst_counters = alloc_device_memory(into, u_trace_buffer_list_counters, src_buffer->size);
+
+         void *dst_buffer = u_trace_buffer_view_get_buffer(into, u_trace_buffer_list_counters, dst_counters);
+         copy_buffer(into->utctx, cmdstream, src_buffer->buffer, 0, dst_buffer, dst_counters.offset, src_buffer->size);
+      }
+
       struct u_trace_event *dst_event = linear_alloc_child(linear_alloc, sizeof(struct u_trace_event) + src_event->payload_size);
       memcpy(dst_event, src_event, sizeof(struct u_trace_event) + src_event->payload_size);
       dst_event->timestamp.buffer_index = dst_timestamp.buffer_index;
@@ -1295,6 +1316,10 @@ u_trace_clone_append(struct u_trace_iterator begin_it,
       if (src_event->indirect.buffer_index != UINT32_MAX) {
          dst_event->indirect.buffer_index = dst_indirect.buffer_index;
          dst_event->indirect.offset = dst_indirect.offset + src_event->indirect.offset;
+      }
+      if (src_event->counters.buffer_index != UINT32_MAX) {
+         dst_event->counters.buffer_index = dst_counters.buffer_index;
+         dst_event->counters.offset = dst_counters.offset + src_event->counters.offset;
       }
 
       util_dynarray_append(&into->events, dst_event);
@@ -1308,9 +1333,10 @@ u_trace_clone_append_copy_count(struct u_trace_iterator begin_it,
    assert(begin_it.ut == end_it.ut);
    struct u_trace *from = begin_it.ut;
 
-   struct u_trace_buffer_view src_timestamp = {0}, src_indirect = {0};
+   struct u_trace_buffer_view src_timestamp = {0}, src_indirect = {0}, src_counters = {0};
    src_timestamp.buffer_index = UINT32_MAX;
    src_indirect.buffer_index = UINT32_MAX;
+   src_counters.buffer_index = UINT32_MAX;
 
    uint32_t copy_count = 0;
 
@@ -1325,6 +1351,12 @@ u_trace_clone_append_copy_count(struct u_trace_iterator begin_it,
       if (src_event->indirect.buffer_index != UINT32_MAX &&
           src_indirect.buffer_index != src_event->indirect.buffer_index) {
          src_indirect.buffer_index = src_event->indirect.buffer_index;
+         copy_count++;
+      }
+
+      if (src_event->counters.buffer_index != UINT32_MAX &&
+          src_counters.buffer_index != src_event->counters.buffer_index) {
+         src_counters.buffer_index = src_event->counters.buffer_index;
          copy_count++;
       }
    }
@@ -1343,6 +1375,24 @@ u_trace_disable_event_range(struct u_trace_iterator begin_it,
       struct u_trace_event *event = *util_dynarray_element(&ut->events, struct u_trace_event *, i);
       event->tp = NULL;
    }
+}
+
+static void *
+alloc_counter_device_memory(struct u_trace *ut,
+                            void *alloc_data,
+                            uint32_t size_bytes,
+                            uint32_t *buffer_offset)
+{
+   struct u_trace_event *event = alloc_data;
+   struct u_trace_buffer_view dst_counters =
+      alloc_device_memory(ut, u_trace_buffer_list_counters, size_bytes);
+   void *dst_counters_buffer =
+      u_trace_buffer_view_get_buffer(ut, u_trace_buffer_list_counters, dst_counters);
+
+   event->counters = dst_counters;
+
+   *buffer_offset = dst_counters.offset;
+   return dst_counters_buffer;
 }
 
 /**
@@ -1402,8 +1452,11 @@ u_trace_appendv(struct u_trace *ut,
             addresses[i].bo, addresses[i].offset, indirect_sizes_B[i]);
          dst_offset += indirect_sizes_B[i];
       }
-
    }
+
+   event->counters.buffer_index = UINT32_MAX;
+   if (ut->utctx->record_counters)
+      ut->utctx->record_counters(ut, cs, alloc_counter_device_memory, event, tp->flags);
 
    util_dynarray_append(&ut->events, event);
 

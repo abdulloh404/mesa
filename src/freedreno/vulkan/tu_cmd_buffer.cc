@@ -4565,6 +4565,8 @@ tu_cmd_buffer_begin(struct tu_cmd_buffer *cmd_buffer,
                                 cmd_buffer, tu_env_debug_as_string(),
                                 ir3_shader_debug_as_string());
       }
+      trace_collect_counters(&cmd_buffer->trace, &cmd_buffer->cs, cmd_buffer,
+                             TU_TRACE_COUNTERS_INIT_SAMPLES);
    }
 
    tu_cmd_buffer_status_gpu_write(cmd_buffer, TU_CMD_BUFFER_STATUS_ACTIVE);
@@ -5546,6 +5548,7 @@ tu_EndCommandBuffer(VkCommandBuffer commandBuffer)
       struct u_trace_address addr_preempt_latency_rp_hash = {};
       addr_preempt_latency_rp_hash.offset = global_iova(cmd_buffer, max_preemption_latency_rp_hash);
 
+      trace_collect_counters(&cmd_buffer->trace, &cmd_buffer->cs, cmd_buffer, 0);
       trace_end_cmd_buffer(&cmd_buffer->trace, &cmd_buffer->cs, cmd_buffer, addr_preempt_latency, addr_preempt_latency_rp_hash);
 
       cmd_buffer->autotune_ctx.snapshot_preempt_data(&cmd_buffer->cs);

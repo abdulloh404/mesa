@@ -2443,6 +2443,69 @@ tu_trace_get_data(struct u_trace_context *utctx,
    return static_cast<char *>(tu_suballoc_bo_map(bo)) + offset_B;
 }
 
+#ifdef HAVE_PERFETTO
+template <chip CHIP>
+static void
+tu_trace_record_counters(struct u_trace *ut,
+                         void *cmdstream,
+                         u_trace_allocate_counters_memory alloc,
+                         void *alloc_data,
+                         uint16_t flags)
+{
+   struct tu_device *device = container_of(ut->utctx, struct tu_device, trace_context);
+   struct tu_cs *cs = static_cast<struct tu_cs *>(cmdstream);
+
+   if (!(flags & TU_TRACEPOINT_ENABLE_COUNTER_COLLECTION))
+      return;
+
+   simple_mtx_lock(&device->perfetto.gpu_counter_state.mtx);
+
+   uint32_t configuration_id = device->perfetto.gpu_counter_state.configuration_id;
+   uint32_t num_counters = util_dynarray_num_elements(&device->perfetto.gpu_counter_state.perfcntrs, struct tu_perfetto_perfcntr_state);
+   if (!num_counters) {
+      simple_mtx_unlock(&device->perfetto.gpu_counter_state.mtx);
+      return;
+   }
+
+   uint32_t counters_size_bytes = sizeof(uint64_t) * (1 + num_counters);
+   uint32_t offset = 0;
+   struct tu_suballoc_bo *bo =
+      static_cast<struct tu_suballoc_bo *>(alloc(ut, alloc_data, counters_size_bytes, &offset));
+   uint64_t iova = bo->iova + offset;
+   memset((char *)tu_suballoc_bo_map(bo) + offset, 0, counters_size_bytes);
+
+   tu_cs_emit_wfi(cs);
+   if (CHIP >= A8XX) {
+      tu_cs_emit_pkt7(cs, CP_BARRIER, 1);
+      tu_cs_emit(cs, 1);
+   }
+
+   tu_cs_emit_pkt7(cs, CP_MEM_WRITE, 4);
+   tu_cs_emit_qw(cs, iova);
+   tu_cs_emit(cs, configuration_id);
+   tu_cs_emit(cs, num_counters);
+   iova += sizeof(uint64_t);
+
+   util_dynarray_foreach(&device->perfetto.gpu_counter_state.perfcntrs, struct tu_perfetto_perfcntr_state, perfcntr_state) {
+      cs->reg_to_mem(iova,
+         {.reg = perfcntr_state->counter->counter_reg_lo},
+         {.reg = perfcntr_state->counter->counter_reg_hi});
+      iova += sizeof(uint64_t);
+   }
+
+   simple_mtx_unlock(&device->perfetto.gpu_counter_state.mtx);
+}
+
+static const void *
+tu_trace_read_counters(struct u_trace_context *utctx,
+                       void *counters,
+                       uint64_t offset_B)
+{
+   struct tu_suballoc_bo *bo = static_cast<struct tu_suballoc_bo *>(counters);
+   return static_cast<char *>(tu_suballoc_bo_map(bo)) + offset_B;
+}
+#endif
+
 VkResult
 tu_create_copy_timestamp_cs(struct tu_u_trace_submission_data *submission_data,
                             struct tu_cmd_buffer **cmd_buffers,
@@ -2977,7 +3040,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    mtx_init(&device->copy_timestamp_cs_pool_mutex, mtx_plain);
    mtx_init(&device->softfloat_mutex, mtx_plain);
 #ifdef HAVE_PERFETTO
-   tu_perfetto_init_state(&device->perfetto);
+   tu_perfetto_init_state(device);
 #endif
    for (unsigned i = 0; i < ARRAY_SIZE(device->scratch_bos); i++)
       mtx_init(&device->scratch_bos[i].construct_mtx, mtx_plain);
@@ -3239,8 +3302,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    }
 
    device->perfcntrs = fd_perfcntr_state_alloc(
-      &physical_device->dev_id,
-      is_kgsl(physical_device->instance) ? -1 : device->fd);
+      &physical_device->dev_id, device->fd,
+      is_kgsl(device->instance) ? fd_perfcntr_state_backend_kgsl : fd_perfcntr_state_backend_msm);
    if (!device->perfcntrs) {
       result = vk_startup_errorf(device->instance, VK_ERROR_OUT_OF_HOST_MEMORY, "failed to allocate perfcounter state");
       goto fail_autotune;
@@ -3293,6 +3356,12 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
                      tu_trace_capture_data,
                      tu_trace_get_data,
                      tu_trace_delete_flush_data);
+#ifdef HAVE_PERFETTO
+   device->trace_context.record_counters = TU_CALLX(device, tu_trace_record_counters);
+   device->trace_context.read_counters = tu_trace_read_counters;
+
+   tu_perfetto_init_gpu_counter_state(device);
+#endif
 
    tu_breadcrumbs_init(device);
 
@@ -3371,7 +3440,7 @@ fail_queues:
    }
 
 #ifdef HAVE_PERFETTO
-   tu_perfetto_destroy_state(&device->perfetto);
+   tu_perfetto_destroy_state(device);
 #endif
    tu_device_destroy_mutexes(device);
    tu_drm_device_finish(device);
@@ -3436,6 +3505,10 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       tu_cs_finish(device->dbg_renderpass_stomp_cs);
       free(device->dbg_renderpass_stomp_cs);
    }
+
+#ifdef HAVE_PERFETTO
+   tu_perfetto_destroy_state(device);
+#endif
 
    delete device->autotune;
 

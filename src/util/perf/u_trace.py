@@ -404,7 +404,8 @@ void ${trace.tp_perfetto}(
    uint16_t tp_idx,
    const void *flush_data,
    const struct trace_${trace_name} *payload,
-   const void *indirect_data);
+   const void *indirect_data,
+   const void *counters_data);
 #endif
 %    endif
 ${trace_func(trace, trace_name, is_prototype=True)}
@@ -659,7 +660,7 @@ static const struct u_tracepoint __tp_${trace_name} = {
     __print_fuzzy_hash_args_${trace_name},
  % if trace.tp_perfetto is not None:
 #ifdef HAVE_PERFETTO
-    (void (*)(void *pctx, uint64_t, uint16_t, const void *, const void *, const void *))${trace.tp_perfetto},
+    (void (*)(void *pctx, uint64_t, uint16_t, const void *, const void *, const void *, const void *))${trace.tp_perfetto},
 #endif
  % endif
 };

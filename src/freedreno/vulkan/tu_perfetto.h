@@ -117,6 +117,50 @@ struct tu_perfetto_clocks
    uint64_t gpu_ts_offset;
 };
 
+enum tu_perfetto_counter_type {
+   tu_perfetto_counter_type_invalid,
+   tu_perfetto_counter_type_perfcntr,
+   tu_perfetto_counter_type_derived,
+};
+
+struct tu_perfetto_counter_state {
+   enum tu_perfetto_counter_type type;
+   uint32_t counter_id;
+
+   union {
+      struct {
+         const struct fd_perfcntr_group *group;
+         const struct fd_perfcntr_countable *countable;
+      } perfcntr;
+   };
+
+   uint32_t num_perfcntrs;
+   size_t perfcntr_map[8];
+
+   uint64_t (*get_value)(const size_t *perfcntr_map, const uint64_t *perfcntr_values);
+};
+
+struct tu_perfetto_perfcntr_state {
+   const struct fd_perfcntr_counter *counter;
+};
+
+struct tu_perfetto_gpu_counter_state {
+   struct list_head link;
+   void *mem_ctx;
+
+   struct {
+      struct fd_perfcntr_state *state;
+      const struct fd_perfcntr_group *groups;
+      uint32_t num_groups;
+   } perfcntr;
+
+   simple_mtx_t mtx;
+   uint32_t configuration_id;
+   struct util_dynarray counters;
+   struct util_dynarray perfcntrs;
+   uint64_t *samples;
+};
+
 struct tu_perfetto_state {
    struct tu_perfetto_stage_stack annotations_stack;
    struct tu_perfetto_stage_stack render_stack;
@@ -140,11 +184,14 @@ struct tu_perfetto_state {
    uint64_t gpu_timestamp_offset;
 
    struct tu_perfetto_clocks kgsl_clocks;
+
+   struct tu_perfetto_gpu_counter_state gpu_counter_state;
 };
 
 void tu_perfetto_init(void);
-void tu_perfetto_init_state(struct tu_perfetto_state *state);
-void tu_perfetto_destroy_state(struct tu_perfetto_state *state);
+void tu_perfetto_init_state(struct tu_device *dev);
+void tu_perfetto_init_gpu_counter_state(struct tu_device *dev);
+void tu_perfetto_destroy_state(struct tu_device *dev);
 
 void
 tu_perfetto_emit_clock_sync(const struct tu_perfetto_clocks *clocks);

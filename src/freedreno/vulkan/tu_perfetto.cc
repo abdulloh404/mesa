@@ -192,9 +192,227 @@ setup_incremental_state(TuRenderpassDataSource::TraceContext &ctx,
    }
 }
 
+struct TuCounterState {
+   struct CounterSpec {
+      enum class Type {
+         ID,
+         Name,
+      } type;
+
+      uint32_t id;
+      std::string name;
+   };
+
+   struct {
+      simple_mtx_t mtx = SIMPLE_MTX_INITIALIZER;
+      uint32_t id { 0 };
+      std::vector<CounterSpec> counter_specs;
+   } configuration;
+
+   struct {
+      simple_mtx_t mtx = SIMPLE_MTX_INITIALIZER;
+      struct list_head list = { &list, &list };
+   } gpu_counter_states;
+
+   static uint64_t GetPerfcntrCounterValue(const size_t *perfcntr_map, const uint64_t *perfcntr_values)
+   {
+      return perfcntr_values[perfcntr_map[0]];
+   }
+
+   static struct tu_perfetto_counter_state CreateCounterStateForID(struct tu_perfetto_gpu_counter_state *gcs, uint32_t id)
+   {
+      struct tu_perfetto_counter_state counter_state = { .type = tu_perfetto_counter_type_invalid };
+
+      uint32_t group_id = id / 1000;
+      uint32_t countable_id = id % 1000;
+
+      if (group_id >= gcs->perfcntr.num_groups)
+         return counter_state;
+      const struct fd_perfcntr_group *group = &gcs->perfcntr.groups[group_id];
+
+      if (countable_id >= group->num_countables)
+         return counter_state;
+      const struct fd_perfcntr_countable *countable = &group->countables[countable_id];
+
+      counter_state.type = tu_perfetto_counter_type_perfcntr;
+      counter_state.counter_id = id;
+      counter_state.perfcntr = { .group = group, .countable = countable };
+      return counter_state;
+   }
+
+   static struct tu_perfetto_counter_state CreateCounterStateForName(struct tu_perfetto_gpu_counter_state *gcs, const std::string& name)
+   {
+      struct tu_perfetto_counter_state counter_state = { .type = tu_perfetto_counter_type_invalid };
+
+      auto dot_pos = name.find('.');
+      if (dot_pos == std::string_view::npos || !dot_pos || dot_pos >= (name.size() - 1)) {
+         PERFETTO_ELOG("Invalid counter name '%.*s'", int(name.size()), name.data());
+         return counter_state;
+      }
+
+      auto group_name = name.substr(0, dot_pos);
+      auto countable_name = name.substr(dot_pos + 1);
+
+      const struct fd_perfcntr_group *group = NULL;
+      uint32_t group_id = 0;
+      for (; group_id < gcs->perfcntr.num_groups; ++group_id) {
+         if (!strcmp(gcs->perfcntr.groups[group_id].name, group_name.c_str())) {
+            group = &gcs->perfcntr.groups[group_id];
+            break;
+         }
+      }
+      if (!group)
+         return counter_state;
+
+      const struct fd_perfcntr_countable *countable = NULL;
+      uint32_t countable_id = 0;
+      for (; countable_id < group->num_countables; ++countable_id) {
+         if (!strcmp(group->countables[countable_id].name, countable_name.c_str())) {
+            countable = &group->countables[countable_id];
+            break;
+         }
+      }
+      if (!countable)
+         return counter_state;
+
+      counter_state.type = tu_perfetto_counter_type_perfcntr;
+      counter_state.counter_id = group_id * 1000 + countable_id;
+      counter_state.perfcntr = { .group = group, .countable = countable };
+      return counter_state;
+   }
+
+   static void AddPerfcntrCounter(struct tu_perfetto_gpu_counter_state *gcs, struct tu_perfetto_counter_state *counter_state, struct util_dynarray *perfcntrs)
+   {
+      const struct fd_perfcntr_counter *counter = fd_perfcntr_reserve(gcs->perfcntr.state,
+                                                                      counter_state->perfcntr.group,
+                                                                      counter_state->perfcntr.countable);
+      if (!counter) {
+         PERFETTO_ELOG("Unable to reserve perfcntrs for %s::%s",
+            counter_state->perfcntr.group->name,
+            counter_state->perfcntr.countable->name);
+         counter_state->type = tu_perfetto_counter_type_invalid;
+         return;
+      }
+
+      size_t perfcntr_index = 0;
+      util_dynarray_foreach(perfcntrs, struct tu_perfetto_perfcntr_state, perfcntr_state) {
+         if (counter == perfcntr_state->counter)
+            break;
+         ++perfcntr_index;
+      }
+
+      if (perfcntr_index == util_dynarray_num_elements(perfcntrs, struct tu_perfetto_perfcntr_state)) {
+         struct tu_perfetto_perfcntr_state perfcntr_state = {
+            .counter = counter,
+         };
+         util_dynarray_append(perfcntrs, perfcntr_state);
+      } else {
+         fd_perfcntr_release(gcs->perfcntr.state, counter);
+      }
+
+      counter_state->num_perfcntrs = 1;
+      counter_state->perfcntr_map[0] = perfcntr_index;
+      counter_state->get_value = GetPerfcntrCounterValue;
+   }
+
+   void ApplyCounterState(struct tu_perfetto_gpu_counter_state *gcs)
+   {
+      simple_mtx_lock(&gcs->mtx);
+      simple_mtx_lock(&configuration.mtx);
+      if (gcs->configuration_id == configuration.id) {
+         simple_mtx_unlock(&configuration.mtx);
+         simple_mtx_unlock(&gcs->mtx);
+         return;
+      }
+
+      gcs->configuration_id = configuration.id;
+
+      struct Counter {
+         CounterSpec spec;
+         struct tu_perfetto_counter_state state;
+      };
+      std::vector<Counter> counters;
+      for (auto &counter_spec : configuration.counter_specs) {
+         struct tu_perfetto_counter_state counter_state { .type = tu_perfetto_counter_type_invalid };
+         switch (counter_spec.type) {
+         case CounterSpec::Type::ID:
+            counter_state = CreateCounterStateForID(gcs, counter_spec.id);
+            if (counter_state.type == tu_perfetto_counter_type_invalid)
+               PERFETTO_ELOG("Counter ID %u: unable to create counter state", counter_spec.id);
+            break;
+         case CounterSpec::Type::Name:
+            counter_state = CreateCounterStateForName(gcs, counter_spec.name);
+            if (counter_state.type == tu_perfetto_counter_type_invalid)
+               PERFETTO_ELOG("Counter name %s: unable to create counter state", counter_spec.name.c_str());
+            break;
+         }
+
+         if (counter_state.type == tu_perfetto_counter_type_invalid)
+            continue;
+
+         auto it = std::find_if(counters.begin(), counters.end(),
+                                [&](auto& counter) { return counter.state.counter_id == counter_state.counter_id; });
+         if (it == counters.end())
+            counters.push_back({ counter_spec, counter_state });
+      }
+
+      simple_mtx_unlock(&configuration.mtx);
+
+      util_dynarray_fini(&gcs->counters);
+      util_dynarray_foreach(&gcs->perfcntrs, struct tu_perfetto_perfcntr_state, perfcntr_state)
+         fd_perfcntr_release(gcs->perfcntr.state, perfcntr_state->counter);
+      util_dynarray_fini(&gcs->perfcntrs);
+
+      for (auto &counter : counters) {
+         switch (counter.state.type) {
+         case tu_perfetto_counter_type_invalid:
+            continue;
+         case tu_perfetto_counter_type_perfcntr:
+            AddPerfcntrCounter(gcs, &counter.state, &gcs->perfcntrs);
+            break;
+         case tu_perfetto_counter_type_derived:
+            PERFETTO_LOG("Derived counter type: not yet supported");
+            continue;
+         }
+
+         if (counter.state.type == tu_perfetto_counter_type_invalid) {
+            switch (counter.spec.type) {
+            case CounterSpec::Type::ID:
+               PERFETTO_ELOG("Counter ID %u: unable to reserve necessary perfcntrs", counter.spec.id);
+               break;
+            case CounterSpec::Type::Name:
+               PERFETTO_ELOG("Counter name %s: unable to reserve necessary perfcntrs", counter.spec.name.c_str());
+               break;
+            }
+            continue;
+         }
+
+         if (1) {
+            PERFETTO_LOG("Enabled counter ID %u (configured as ID %u, name '%s'):",
+               counter.state.counter_id, counter.spec.id, counter.spec.name.c_str());
+            if (counter.state.type == tu_perfetto_counter_type_perfcntr)
+               PERFETTO_LOG("  perfcntr type, perfcntr_map[0] = %zu", counter.state.perfcntr_map[0]);
+         }
+
+         util_dynarray_append(&gcs->counters, counter.state);
+      }
+
+      size_t num_perfcntrs = util_dynarray_num_elements(&gcs->perfcntrs, struct tu_perfetto_perfcntr_state);
+      gcs->samples = reinterpret_cast<uint64_t *>(
+         reralloc_array_size(gcs->mem_ctx, gcs->samples, sizeof(uint64_t), num_perfcntrs));
+      memset(gcs->samples, 0, sizeof(uint64_t) * num_perfcntrs);
+
+      simple_mtx_unlock(&gcs->mtx);
+   }
+};
+
+static TuCounterState tu_counter_state;
+
 void
-tu_perfetto_init_state(struct tu_perfetto_state *state)
+tu_perfetto_init_state(struct tu_device *dev)
 {
+   struct tu_perfetto_state *state = &dev->perfetto;
+
    mtx_init(&state->pending_clocks_sync_mtx, mtx_plain);
 
    state->context_iid = get_iid();
@@ -203,12 +421,47 @@ tu_perfetto_init_state(struct tu_perfetto_state *state)
       state->queue_iids[i] = get_iid();
    for (unsigned i = 0; i < ARRAY_SIZE(state->stage_iids); i++)
       state->stage_iids[i] = get_iid();
+
+   list_inithead(&state->gpu_counter_state.link);
+
+   state->gpu_counter_state.mem_ctx = ralloc_context(NULL);
+   simple_mtx_init(&state->gpu_counter_state.mtx, mtx_plain);
+   state->gpu_counter_state.configuration_id = 0;
+   util_dynarray_init(&state->gpu_counter_state.counters, state->gpu_counter_state.mem_ctx);
+   util_dynarray_init(&state->gpu_counter_state.perfcntrs, state->gpu_counter_state.mem_ctx);
 }
 
 void
-tu_perfetto_destroy_state(struct tu_perfetto_state *state)
+tu_perfetto_init_gpu_counter_state(struct tu_device *dev)
 {
+   struct tu_perfetto_state *state = &dev->perfetto;
+
+   state->gpu_counter_state.perfcntr.state = dev->perfcntrs;
+   state->gpu_counter_state.perfcntr.groups = fd_perfcntrs(&dev->physical_device->dev_id, &state->gpu_counter_state.perfcntr.num_groups);
+
+   simple_mtx_lock(&tu_counter_state.gpu_counter_states.mtx);
+   list_addtail(&state->gpu_counter_state.link, &tu_counter_state.gpu_counter_states.list);
+   tu_counter_state.ApplyCounterState(&state->gpu_counter_state);
+   simple_mtx_unlock(&tu_counter_state.gpu_counter_states.mtx);
+}
+
+void
+tu_perfetto_destroy_state(struct tu_device *dev)
+{
+   struct tu_perfetto_state *state = &dev->perfetto;
+
    mtx_destroy(&state->pending_clocks_sync_mtx);
+
+   simple_mtx_lock(&tu_counter_state.gpu_counter_states.mtx);
+   list_delinit(&state->gpu_counter_state.link);
+   simple_mtx_unlock(&tu_counter_state.gpu_counter_states.mtx);
+
+   util_dynarray_fini(&state->gpu_counter_state.counters);
+   util_dynarray_foreach(&state->gpu_counter_state.perfcntrs, struct tu_perfetto_perfcntr_state, counter_state)
+      fd_perfcntr_release(state->gpu_counter_state.perfcntr.state, counter_state->counter);
+   util_dynarray_fini(&state->gpu_counter_state.perfcntrs);
+   simple_mtx_destroy(&state->gpu_counter_state.mtx);
+   ralloc_free(state->gpu_counter_state.mem_ctx);
 }
 
 static void
@@ -439,6 +692,167 @@ class TuMemoryDataSource : public perfetto::DataSource<TuMemoryDataSource> {
 PERFETTO_DECLARE_DATA_SOURCE_STATIC_MEMBERS(TuMemoryDataSource);
 PERFETTO_DEFINE_DATA_SOURCE_STATIC_MEMBERS(TuMemoryDataSource);
 
+struct TuCounterIncrementalState {
+   bool was_cleared = true;
+};
+
+struct TuCounterDataSourceTraits : public perfetto::DefaultDataSourceTraits {
+   using IncrementalStateType = TuCounterIncrementalState;
+};
+
+class TuCounterDataSource : public perfetto::DataSource<TuCounterDataSource, TuCounterDataSourceTraits> {
+public:
+   static constexpr bool kSupportsMultipleInstances = false;
+
+   void OnSetup(const SetupArgs &args) override
+   {
+      PERFETTO_LOG("TuCounterDataSource::OnSetup()");
+
+      perfetto::protos::pbzero::GpuCounterConfig::Decoder config(
+         args.config->gpu_counter_config_raw());
+
+      using CounterSpec = TuCounterState::CounterSpec;
+      std::vector<CounterSpec> counter_specs;
+      for (auto it = config.counter_names(); it; ++it)
+         counter_specs.push_back(CounterSpec { .type = CounterSpec::Type::Name, .name = (*it).ToStdString() });
+      for (auto it = config.counter_ids(); it; ++it)
+         counter_specs.push_back(CounterSpec { .type = CounterSpec::Type::ID, .id = *it });
+
+      simple_mtx_lock(&tu_counter_state.configuration.mtx);
+      state.configuration_id = ++tu_counter_state.configuration.id;
+      tu_counter_state.configuration.counter_specs = std::move(counter_specs);
+      simple_mtx_unlock(&tu_counter_state.configuration.mtx);
+   }
+
+   void OnStart(const StartArgs &) override
+   {
+      PERFETTO_LOG("TuCounterDataSource::OnStart()");
+
+      simple_mtx_lock(&tu_counter_state.gpu_counter_states.mtx);
+      list_for_each_entry(struct tu_perfetto_gpu_counter_state, gcs, &tu_counter_state.gpu_counter_states.list, link)
+         tu_counter_state.ApplyCounterState(gcs);
+      simple_mtx_unlock(&tu_counter_state.gpu_counter_states.mtx);
+
+      state.running = true;
+      u_trace_perfetto_start();
+   }
+
+   void OnStop(const StopArgs &) override
+   {
+      PERFETTO_LOG("TuCounterDataSource::OnStop()");
+
+      simple_mtx_lock(&tu_counter_state.configuration.mtx);
+      ++tu_counter_state.configuration.id;
+      tu_counter_state.configuration.counter_specs = {};
+      simple_mtx_unlock(&tu_counter_state.configuration.mtx);
+
+      simple_mtx_lock(&tu_counter_state.gpu_counter_states.mtx);
+      list_for_each_entry(struct tu_perfetto_gpu_counter_state, gcs, &tu_counter_state.gpu_counter_states.list, link)
+         tu_counter_state.ApplyCounterState(gcs);
+      simple_mtx_unlock(&tu_counter_state.gpu_counter_states.mtx);
+
+      if (state.running) {
+         state.running = false;
+         u_trace_perfetto_stop();
+      }
+   }
+
+   static void HandleIncrementalState(TraceContext& tctx, struct tu_perfetto_gpu_counter_state *gcs)
+   {
+      auto state = tctx.GetIncrementalState();
+      if (!state->was_cleared)
+         return;
+
+      state->was_cleared = false;
+
+      {
+         auto packet = tctx.NewTracePacket();
+         packet->set_timestamp_clock_id(perfetto::protos::pbzero::BUILTIN_CLOCK_BOOTTIME);
+         packet->set_timestamp(perfetto::base::GetBootTimeNs().count());
+         packet->set_sequence_flags(perfetto::protos::pbzero::TracePacket::SEQ_INCREMENTAL_STATE_CLEARED);
+      }
+
+      {
+         auto packet = tctx.NewTracePacket();
+         packet->set_timestamp_clock_id(perfetto::protos::pbzero::BUILTIN_CLOCK_BOOTTIME);
+         packet->set_timestamp(perfetto::base::GetBootTimeNs().count());
+         packet->set_sequence_flags(perfetto::protos::pbzero::TracePacket::SEQ_NEEDS_INCREMENTAL_STATE);
+         auto event = packet->set_gpu_counter_event();
+         auto desc = event->set_counter_descriptor();
+
+         for (unsigned i = 0; i < gcs->perfcntr.num_groups; ++i) {
+            auto block = desc->add_blocks();
+            block->set_block_id(i);
+            block->set_block_capacity(gcs->perfcntr.groups[i].num_counters);
+            block->set_name(gcs->perfcntr.groups[i].name);
+
+            auto counter_group = desc->add_counter_groups();
+            counter_group->set_group_id(i);
+            counter_group->set_name(gcs->perfcntr.groups[i].name);
+
+            for (unsigned j = 0; j < gcs->perfcntr.groups[i].num_countables; ++j) {
+               uint32_t counter_id = 1000 * i + j;
+               block->add_counter_ids(counter_id);
+               counter_group->add_counter_ids(counter_id);
+            }
+         }
+
+         util_dynarray_foreach(&gcs->counters, struct tu_perfetto_counter_state, counter_state) {
+            auto specs = desc->add_specs();
+            specs->set_counter_id(counter_state->counter_id);
+            specs->add_numerator_units(perfetto::protos::pbzero::GpuCounterDescriptor::NONE);
+            specs->set_select_by_default(false);
+            specs->set_value_direction(perfetto::protos::pbzero::GpuCounterDescriptor::GpuCounterSpec::VALUE_DIRECTION_BACKWARDS_LOOKING);
+
+            if (counter_state->type == tu_perfetto_counter_type_perfcntr) {
+               specs->set_name(std::string(counter_state->perfcntr.group->name) + '.' +
+                               std::string(counter_state->perfcntr.countable->name));
+            }
+         }
+      }
+   }
+
+   struct CollectedCounters {
+      uint32_t configuration_id;
+      uint32_t num_counters;
+      uint64_t data[0];
+   };
+
+   static void TraceCounterValues(TraceContext& tctx, TuCounterDataSource& ds, struct tu_perfetto_gpu_counter_state *gcs, uint64_t timestamp, const CollectedCounters& collected_counters)
+   {
+      HandleIncrementalState(tctx, gcs);
+
+      ds.state.delta_values.reserve(collected_counters.num_counters);
+      ds.state.delta_values.resize(collected_counters.num_counters);
+      for (unsigned i = 0; i < collected_counters.num_counters; ++i)
+         ds.state.delta_values[i] = collected_counters.data[i] - gcs->samples[i];
+
+      memcpy(gcs->samples, collected_counters.data, sizeof(uint64_t) * collected_counters.num_counters);
+
+      auto packet = tctx.NewTracePacket();
+      packet->set_timestamp_clock_id(gpu_clock_id);
+      packet->set_timestamp(timestamp);
+      packet->set_sequence_flags(perfetto::protos::pbzero::TracePacket::SEQ_NEEDS_INCREMENTAL_STATE);
+      auto event = packet->set_gpu_counter_event();
+
+      util_dynarray_foreach(&gcs->counters, struct tu_perfetto_counter_state, counter_state) {
+         uint64_t value = counter_state->get_value(counter_state->perfcntr_map, ds.state.delta_values.data());
+
+         auto gpu_counter = event->add_counters();
+         gpu_counter->set_counter_id(counter_state->counter_id);
+         gpu_counter->set_int_value(int64_t(value));
+      }
+   }
+
+   struct {
+      bool running { false };
+      uint32_t configuration_id { 0 };
+      std::vector<uint64_t> delta_values;
+   } state;
+};
+
+PERFETTO_DECLARE_DATA_SOURCE_STATIC_MEMBERS(TuCounterDataSource);
+PERFETTO_DEFINE_DATA_SOURCE_STATIC_MEMBERS(TuCounterDataSource);
 
 #ifdef __cplusplus
 extern "C" {
@@ -465,6 +879,12 @@ tu_perfetto_init_once()
       dsd.set_name("gpu.memory.msm");
       TuMemoryDataSource::Register(dsd);
    }
+
+   {
+      perfetto::DataSourceDescriptor dsd;
+      dsd.set_name("gpu.counters.msm");
+      TuCounterDataSource::Register(dsd);
+   }
 }
 
 void
@@ -476,11 +896,28 @@ tu_perfetto_init(void)
 void
 tu_perfetto_emit_clock_sync(const struct tu_perfetto_clocks *clocks)
 {
-   TuRenderpassDataSource::Trace([=](auto tctx) {
-      using Base = MesaRenderpassDataSource<TuRenderpassDataSource, TuRenderpassTraits>;
-      Base::EmitClockSync(tctx, clocks->cpu, clocks->gpu_ts + clocks->gpu_ts_offset,
-                          perfetto::protos::pbzero::BUILTIN_CLOCK_BOOTTIME, gpu_clock_id);
-   });
+   auto emit_clock_sync = [=](auto tctx) {
+      const auto cpu_clock_id = perfetto::protos::pbzero::BUILTIN_CLOCK_BOOTTIME;
+
+      auto packet = tctx.NewTracePacket();
+      packet->set_timestamp_clock_id(cpu_clock_id);
+      packet->set_timestamp(clocks->cpu);
+
+      auto event = packet->set_clock_snapshot();
+      {
+         auto clock = event->add_clocks();
+         clock->set_clock_id(cpu_clock_id);
+         clock->set_timestamp(clocks->cpu);
+      }
+      {
+         auto clock = event->add_clocks();
+         clock->set_clock_id(gpu_clock_id);
+         clock->set_timestamp(clocks->gpu_ts + clocks->gpu_ts_offset);
+      }
+   };
+
+   TuRenderpassDataSource::Trace(emit_clock_sync);
+   TuCounterDataSource::Trace(emit_clock_sync);
 }
 
 uint64_t
@@ -828,7 +1265,7 @@ tu_bin_layout_data_json_serialize(enum u_trace_backend_type backend_type,
    void tu_perfetto_start_##event_name(                                             \
       struct tu_device *dev, uint64_t ts_ns, uint16_t tp_idx,                       \
       const void *flush_data, const struct trace_start_##event_name *payload,       \
-      const void *indirect_data)                                                    \
+      const void *indirect_data, const void *counters_data)                         \
    {                                                                                \
       stage_start(                                                                  \
          dev, ts_ns, stage_id, payload, sizeof(*payload), indirect_data,            \
@@ -838,7 +1275,7 @@ tu_bin_layout_data_json_serialize(enum u_trace_backend_type backend_type,
    void tu_perfetto_end_##event_name(                                               \
       struct tu_device *dev, uint64_t ts_ns, uint16_t tp_idx,                       \
       const void *flush_data, const struct trace_end_##event_name *payload,         \
-      const void *indirect_data)                                                    \
+      const void *indirect_data, const void *counters_data)                         \
    {                                                                                \
       stage_end(                                                                    \
          dev, ts_ns, stage_id, NULL, flush_data, payload, indirect_data,            \
@@ -847,7 +1284,8 @@ tu_bin_layout_data_json_serialize(enum u_trace_backend_type backend_type,
 
 #define CREATE_STICKY_WARNING_EVENT_CALLBACK(event_name, stage_id)                                                     \
    void tu_perfetto_##event_name(struct tu_device *dev, uint64_t ts_ns, uint16_t tp_idx, const void *flush_data,       \
-                                 const struct trace_##event_name *payload, const void *indirect_data)                  \
+                                 const struct trace_##event_name *payload, const void *indirect_data,                  \
+                                 const void *counters_data)                                                            \
    {                                                                                                                   \
       stage_start(dev, ts_ns, stage_id, payload, sizeof(*payload), indirect_data,                                      \
                   (trace_payload_as_extra_func) & trace_payload_as_extra_##event_name);                                \
@@ -897,7 +1335,8 @@ tu_perfetto_start_cmd_buffer_annotation(
    uint16_t tp_idx,
    const void *flush_data,
    const struct trace_start_cmd_buffer_annotation *payload,
-   const void *indirect_data)
+   const void *indirect_data,
+   const void *counters_data)
 {
    /* No extra func necessary, the only arg is in the end payload.*/
    stage_start(dev, ts_ns, CMD_BUFFER_ANNOTATION_STAGE_ID, payload,
@@ -911,7 +1350,8 @@ tu_perfetto_end_cmd_buffer_annotation(
    uint16_t tp_idx,
    const void *flush_data,
    const struct trace_end_cmd_buffer_annotation *payload,
-   const void *indirect_data)
+   const void *indirect_data,
+   const void *counters_data)
 {
    /* Pass the payload string as the app_event, which will appear right on the
     * event block, rather than as metadata inside.
@@ -927,7 +1367,8 @@ tu_perfetto_start_cmd_buffer_annotation_rp(
    uint16_t tp_idx,
    const void *flush_data,
    const struct trace_start_cmd_buffer_annotation_rp *payload,
-   const void *indirect_data)
+   const void *indirect_data,
+   const void *counters_data)
 {
    /* No extra func necessary, the only arg is in the end payload.*/
    stage_start(dev, ts_ns, CMD_BUFFER_ANNOTATION_RENDER_PASS_STAGE_ID,
@@ -941,13 +1382,71 @@ tu_perfetto_end_cmd_buffer_annotation_rp(
    uint16_t tp_idx,
    const void *flush_data,
    const struct trace_end_cmd_buffer_annotation_rp *payload,
-   const void *indirect_data)
+   const void *indirect_data,
+   const void *counters_data)
 {
    /* Pass the payload string as the app_event, which will appear right on the
     * event block, rather than as metadata inside.
     */
    stage_end(dev, ts_ns, CMD_BUFFER_ANNOTATION_RENDER_PASS_STAGE_ID,
              payload->str, flush_data, payload, NULL);
+}
+
+void
+tu_perfetto_collect_counters(
+   struct tu_device *dev,
+   uint64_t ts_ns,
+   uint16_t tp_idx,
+   const void *flush_data,
+   const struct trace_collect_counters *payload,
+   const void *indirect_data,
+   const void *counters_data)
+{
+   struct tu_perfetto_state *state = &dev->perfetto;
+   auto *trace_flush_data =
+      static_cast<const struct tu_u_trace_submission_data *>(flush_data);
+   auto *collected_counters = (const TuCounterDataSource::CollectedCounters *)counters_data;
+
+   if (!counters_data)
+      return;
+
+   if (state->has_pending_clocks_sync) {
+      mtx_lock(&state->pending_clocks_sync_mtx);
+      struct tu_perfetto_clocks clocks = state->pending_clocks_sync;
+      state->has_pending_clocks_sync = false;
+      mtx_unlock(&state->pending_clocks_sync_mtx);
+
+      tu_perfetto_emit_clock_sync(&clocks);
+   }
+
+   uint64_t timestamp = ts_ns + trace_flush_data->gpu_ts_offset;
+   state->gpu_max_timestamp = MAX2(state->gpu_max_timestamp, timestamp);
+
+   TuCounterDataSource::Trace([=](TuCounterDataSource::TraceContext tctx) {
+      auto ds = tctx.GetDataSourceLocked();
+      if (!ds)
+         return;
+
+      simple_mtx_lock(&state->gpu_counter_state.mtx);
+
+      if (state->gpu_counter_state.configuration_id != ds->state.configuration_id ||
+          state->gpu_counter_state.configuration_id != collected_counters->configuration_id) {
+         simple_mtx_unlock(&state->gpu_counter_state.mtx);
+         return;
+      }
+
+      assert(collected_counters->num_counters ==
+         util_dynarray_num_elements(&state->gpu_counter_state.perfcntrs, struct tu_perfetto_perfcntr_state));
+
+      if (payload->flags & TU_TRACE_COUNTERS_INIT_SAMPLES) {
+         memcpy(state->gpu_counter_state.samples, collected_counters->data,
+                sizeof(uint64_t) * collected_counters->num_counters);
+      }
+
+      TuCounterDataSource::TraceCounterValues(tctx, *ds, &state->gpu_counter_state, timestamp, *collected_counters);
+
+      simple_mtx_unlock(&state->gpu_counter_state.mtx);
+   });
 }
 
 
