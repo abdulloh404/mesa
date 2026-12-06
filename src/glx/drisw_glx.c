@@ -561,7 +561,6 @@ driswCreateDrawable(struct glx_screen *base, XID xDrawable,
    pdp->base.xDrawable = xDrawable;
    pdp->base.drawable = drawable;
    pdp->base.psc = &psc->base;
-   pdp->config = modes;
    pdp->gc = XCreateGC(dpy, xDrawable, 0, NULL);
 
    /* The depth of the XImage used for XPutImage must match the depth of

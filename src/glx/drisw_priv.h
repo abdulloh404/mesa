@@ -45,7 +45,6 @@ struct drisw_drawable
    __GLXDRIdrawable base;
 
    GC gc;
-   struct glx_config *config;
    XImage *ximage;
    XShmSegmentInfo shminfo;
    int xDepth;
