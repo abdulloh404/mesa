@@ -16,6 +16,10 @@
 
 #include <system/window.h>
 
+#include <algorithm>
+#include <cinttypes>
+
+#include "drm-uapi/drm_fourcc.h"
 #include "util/log.h"
 #include "u_gralloc_internal.h"
 
@@ -45,6 +49,69 @@ GetPlaneLayouts(const native_handle_t *buffer)
 struct gralloc_mapper {
    struct u_gralloc base;
 };
+
+/* QTI snapalloc reports the UBWC metadata of each plane as an extra plane */
+static bool
+is_qti_ubwc_meta_plane(const PlaneLayout &layout)
+{
+   for (const PlaneLayoutComponent &comp : layout.components) {
+      /* PLANE_LAYOUT_COMPONENT_TYPE_META is 1 << 31, may be sign-extended. */
+      if (comp.type.name == "QTI" &&
+          static_cast<uint32_t>(comp.type.value) == (1u << 31))
+         return true;
+   }
+
+   return false;
+}
+
+static int
+fold_qti_ubwc_meta_planes(std::vector<PlaneLayout> &layouts,
+                          uint64_t *modifier)
+{
+   auto meta_begin =
+      std::stable_partition(layouts.begin(), layouts.end(),
+                            [](const PlaneLayout &layout) {
+                               return !is_qti_ubwc_meta_plane(layout);
+                            });
+   size_t num_data = meta_begin - layouts.begin();
+   size_t num_meta = layouts.end() - meta_begin;
+
+   if (num_meta == 0)
+      return 0;
+
+   if (num_meta != num_data) {
+      mesa_loge("%zu UBWC metadata planes for %zu data planes", num_meta,
+                num_data);
+      return -EINVAL;
+   }
+
+   for (size_t i = 0; i < num_data; i++) {
+      PlaneLayout &data = layouts[i];
+      const PlaneLayout &meta = layouts[num_data + i];
+
+      if (meta.offsetInBytes + meta.totalSizeInBytes != data.offsetInBytes) {
+         mesa_loge("UBWC metadata plane %zu (offset %" PRId64 ", size %" PRId64
+                   ") does not precede its data plane (offset %" PRId64 ")",
+                   i, meta.offsetInBytes, meta.totalSizeInBytes,
+                   data.offsetInBytes);
+         return -EINVAL;
+      }
+
+      data.offsetInBytes = meta.offsetInBytes;
+   }
+
+   layouts.erase(meta_begin, layouts.end());
+
+   /* Snapalloc derives the modifier from the usage flags alone and reports
+    * LINEAR for buffers it implicitly compresses (e.g. COMPOSER_CLIENT_TARGET),
+    * or vendor-less garbage from truncating its composite QCOM modifiers.
+    * None of those can describe a UBWC buffer.
+    */
+   if (fourcc_mod_get_vendor(*modifier) == DRM_FORMAT_MOD_VENDOR_NONE)
+      *modifier = DRM_FORMAT_MOD_QCOM_COMPRESSED;
+
+   return 0;
+}
 
 extern "C" {
 
@@ -76,17 +143,20 @@ mapper5_get_buffer_basic_info(struct u_gralloc *gralloc,
    if (error != OK)
       return -EINVAL;
 
-   out->drm_fourcc = drm_fourcc;
-   out->modifier = modifier;
-   out->alloc_size = alloc_size;
-   out->layer_count = layer_count;
-
    auto layouts_opt = GetPlaneLayouts(hnd->handle);
 
    if (!layouts_opt)
       return  -EINVAL;
 
    std::vector<PlaneLayout> &layouts = *layouts_opt;
+
+   if (fold_qti_ubwc_meta_planes(layouts, &modifier))
+      return -EINVAL;
+
+   out->drm_fourcc = drm_fourcc;
+   out->modifier = modifier;
+   out->alloc_size = alloc_size;
+   out->layer_count = layer_count;
 
    if (layouts.size() > ARRAY_SIZE(out->fds)) {
       mesa_loge("gralloc reported %zu planes, at most %zu are supported",
