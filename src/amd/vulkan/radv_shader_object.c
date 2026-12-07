@@ -443,6 +443,13 @@ radv_shader_object_init(struct radv_shader_object *shader_obj, struct radv_devic
             if (result != VK_SUCCESS)
                return result;
          }
+      } else if (shader_obj->stage == MESA_SHADER_FRAGMENT) {
+         const bool has_advanced_blend_binary = blob_read_uint32(&blob);
+         if (has_advanced_blend_binary) {
+            result = radv_shader_object_init_binary(device, &blob, &shader_obj->advanced_blend.shader);
+            if (result != VK_SUCCESS)
+               return result;
+         }
       }
    } else {
       assert(pCreateInfo->codeType == VK_SHADER_CODE_TYPE_SPIRV_EXT);
@@ -788,6 +795,8 @@ radv_get_shader_object_size(const struct radv_shader_object *shader_obj)
       size += radv_get_shader_binary_size(shader_obj->as_es.shader);
    } else if (shader_obj->stage == MESA_SHADER_GEOMETRY) {
       size += radv_get_shader_binary_size(shader_obj->gs.copy_shader);
+   } else if (shader_obj->stage == MESA_SHADER_FRAGMENT) {
+      size += radv_get_shader_binary_size(shader_obj->advanced_blend.shader);
    }
 
    return size;
@@ -818,6 +827,11 @@ radv_GetShaderBinaryDataEXT(VkDevice _device, VkShaderEXT shader, size_t *pDataS
    VK_FROM_HANDLE(radv_device, device, _device);
    VK_FROM_HANDLE(radv_shader_object, shader_obj, shader);
    const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   /* The advanced blend variant is part of the binary. */
+   if (shader_obj->stage == MESA_SHADER_FRAGMENT)
+      radv_shader_object_get_advanced_blend_fs(shader_obj);
+
    const size_t size = radv_get_shader_object_size(shader_obj);
 
    if (!pData) {
@@ -843,6 +857,8 @@ radv_GetShaderBinaryDataEXT(VkDevice _device, VkShaderEXT shader, size_t *pDataS
       radv_write_shader_binary(&blob, shader_obj->as_es.shader);
    } else if (shader_obj->stage == MESA_SHADER_GEOMETRY) {
       radv_write_shader_binary(&blob, shader_obj->gs.copy_shader);
+   } else if (shader_obj->stage == MESA_SHADER_FRAGMENT) {
+      radv_write_shader_binary(&blob, shader_obj->advanced_blend.shader);
    }
 
    assert(!blob.out_of_memory);
