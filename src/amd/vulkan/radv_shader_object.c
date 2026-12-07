@@ -91,6 +91,56 @@ radv_shader_object_needs_advanced_blend_fs(const struct radv_device *device)
 }
 
 static void
+radv_shader_object_compile_advanced_blend_fs(const void *data)
+{
+   struct radv_shader_object *shader_obj = (struct radv_shader_object *)data;
+   struct radv_device *device = container_of(shader_obj->base.device, struct radv_device, vk);
+   const struct radv_shader_object_retained_shaders *retained_shaders = shader_obj->advanced_blend.retained_shaders;
+   struct radv_shader_stage stages[MESA_VULKAN_SHADER_STAGES];
+   struct radv_graphics_state_key gfx_state;
+
+   radv_graphics_state_key_init(&device->compiler_info, &gfx_state);
+
+   for (unsigned s = 0; s < MESA_VULKAN_SHADER_STAGES; s++) {
+      stages[s].stage = MESA_SHADER_NONE;
+      stages[s].gs_copy_shader = NULL;
+      stages[s].nir = NULL;
+      stages[s].spirv.size = 0;
+      stages[s].next_stage = MESA_SHADER_NONE;
+   }
+
+   for (uint32_t i = 0; i < retained_shaders->stage_count; i++) {
+      const mesa_shader_stage s = retained_shaders->stages[i].stage;
+      struct blob_reader blob_reader;
+
+      blob_reader_init(&blob_reader, retained_shaders->stages[i].serialized_nir,
+                       retained_shaders->stages[i].serialized_nir_size);
+
+      radv_shader_stage_init(mesa_to_vk_shader_stage(s), NULL, NULL, NULL, &retained_shaders->stages[i].key,
+                             &stages[s]);
+      stages[s].nir = nir_deserialize(NULL, &device->compiler_info.nir_options[s], &blob_reader);
+      stages[s].entrypoint = nir_shader_get_entrypoint(stages[s].nir)->function->name;
+      stages[s].next_stage = retained_shaders->stages[i].next_stage;
+      stages[s].layout = retained_shaders->stages[i].layout;
+   }
+
+   shader_obj->advanced_blend.shader =
+      radv_graphics_shaders_create_advanced_blend_fs(device, NULL, stages, &gfx_state, true, false);
+
+   for (unsigned s = 0; s < MESA_VULKAN_SHADER_STAGES; s++)
+      ralloc_free(stages[s].nir);
+}
+
+struct radv_shader *
+radv_shader_object_get_advanced_blend_fs(struct radv_shader_object *shader_obj)
+{
+   if (shader_obj->advanced_blend.retained_shaders)
+      util_call_once_data(&shader_obj->advanced_blend.once, radv_shader_object_compile_advanced_blend_fs, shader_obj);
+
+   return shader_obj->advanced_blend.shader;
+}
+
+static void
 radv_shader_object_destroy(struct radv_device *device, struct radv_shader_object *shader_obj,
                            const VkAllocationCallbacks *pAllocator)
 {
@@ -100,6 +150,8 @@ radv_shader_object_destroy(struct radv_device *device, struct radv_shader_object
       radv_shader_unref(device, shader_obj->as_es.shader);
    if (shader_obj->gs.copy_shader)
       radv_shader_unref(device, shader_obj->gs.copy_shader);
+   if (shader_obj->advanced_blend.shader)
+      radv_shader_unref(device, shader_obj->advanced_blend.shader);
    if (shader_obj->advanced_blend.retained_shaders)
       radv_shader_object_destroy_retained_shaders(device, shader_obj->advanced_blend.retained_shaders);
    if (shader_obj->shader)

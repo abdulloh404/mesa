@@ -15014,6 +15014,18 @@ radv_emit_graphics_states(struct radv_cmd_buffer *cmd_buffer, const struct radv_
                             count_from_stream_output);
 }
 
+/* Select the fragment shader variant of shader objects that matches the blend state. */
+static struct radv_shader *
+radv_select_advanced_blend_fs(const struct radv_cmd_buffer *cmd_buffer, struct radv_shader_object *ps_obj)
+{
+   struct radv_shader *advanced_blend_fs = NULL;
+
+   if (radv_get_advanced_blend_att_mask(cmd_buffer))
+      advanced_blend_fs = radv_shader_object_get_advanced_blend_fs(ps_obj);
+
+   return advanced_blend_fs ? advanced_blend_fs : ps_obj->shader;
+}
+
 static void
 radv_bind_graphics_shaders(struct radv_cmd_buffer *cmd_buffer)
 {
@@ -15021,7 +15033,7 @@ radv_bind_graphics_shaders(struct radv_cmd_buffer *cmd_buffer)
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    for (unsigned s = 0; s <= MESA_SHADER_MESH; s++) {
-      const struct radv_shader_object *shader_obj = cmd_buffer->state.shader_objs[s];
+      struct radv_shader_object *shader_obj = cmd_buffer->state.shader_objs[s];
       struct radv_shader *shader = NULL;
 
       if (s == MESA_SHADER_COMPUTE)
@@ -15042,6 +15054,8 @@ radv_bind_graphics_shaders(struct radv_cmd_buffer *cmd_buffer)
          }
       } else if (s == MESA_SHADER_TESS_EVAL && cmd_buffer->state.shader_objs[MESA_SHADER_GEOMETRY]) {
          shader = shader_obj->as_es.shader;
+      } else if (s == MESA_SHADER_FRAGMENT) {
+         shader = radv_select_advanced_blend_fs(cmd_buffer, shader_obj);
       } else {
          shader = shader_obj->shader;
       }
@@ -15192,6 +15206,8 @@ radv_decompress_color_attachments_in_rendering(struct radv_cmd_buffer *cmd_buffe
 static void
 radv_handle_advanced_blend_state(struct radv_cmd_buffer *cmd_buffer)
 {
+   struct radv_shader_object *ps_obj = cmd_buffer->state.shader_objs[MESA_SHADER_FRAGMENT];
+
    /* Meta operations use their own graphics pipelines. */
    if (cmd_buffer->state.meta.inside_meta_op)
       return;
@@ -15209,6 +15225,12 @@ radv_handle_advanced_blend_state(struct radv_cmd_buffer *cmd_buffer)
     */
    if (cmd_buffer->state.render.has_image_views)
       radv_decompress_color_attachments_in_rendering(cmd_buffer, radv_get_advanced_blend_att_mask(cmd_buffer));
+
+   /* Shader objects are compiled without the blend state, bind the fragment shader variant that
+    * matches it.
+    */
+   if (ps_obj && radv_select_advanced_blend_fs(cmd_buffer, ps_obj) != cmd_buffer->state.shaders[MESA_SHADER_FRAGMENT])
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GRAPHICS_SHADERS);
 }
 
 /* MUST inline this function to avoid massive perf loss in drawoverhead */
