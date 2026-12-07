@@ -5392,6 +5392,8 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
    VkPipelineStageFlags2 src_stages = 0;
    VkPipelineStageFlags2 dst_stages = 0;
 
+   bool flush_indirect_draws = false;
+
    struct anv_device *device = cmd_buffer->device;
 #if GFX_VER < 20
    bool apply_sparse_flushes = false;
@@ -5414,6 +5416,12 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
 
          src_flags |= mem_barrier->srcAccessMask;
          dst_flags |= mem_barrier->dstAccessMask;
+
+         VkAccessFlags2 expanded =
+            vk_expand_dst_access_flags2(mem_barrier->dstStageMask,
+                                        mem_barrier->dstAccessMask);
+         flush_indirect_draws |=
+            expanded & VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
 
          src_stages |= mem_barrier->srcStageMask;
          dst_stages |= mem_barrier->dstStageMask;
@@ -5460,6 +5468,12 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
          src_flags |= buf_barrier->srcAccessMask;
          dst_flags |= buf_barrier->dstAccessMask;
 
+         VkAccessFlags2 expanded =
+            vk_expand_dst_access_flags2(buf_barrier->dstStageMask,
+                                        buf_barrier->dstAccessMask);
+         flush_indirect_draws |=
+            expanded & VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
+
          src_stages |= buf_barrier->srcStageMask;
          dst_stages |= buf_barrier->dstStageMask;
 
@@ -5502,6 +5516,12 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
 
          src_flags |= img_barrier->srcAccessMask;
          dst_flags |= img_barrier->dstAccessMask;
+
+         VkAccessFlags2 expanded =
+            vk_expand_dst_access_flags2(img_barrier->dstStageMask,
+                                        img_barrier->dstAccessMask);
+         flush_indirect_draws |=
+            expanded & VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
 
          src_stages |= img_barrier->srcStageMask;
          dst_stages |= img_barrier->dstStageMask;
@@ -5727,7 +5747,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
                ANV_PIPE_HDC_PIPELINE_FLUSH_BIT : ANV_PIPE_DATA_CACHE_FLUSH_BIT);
    }
 
-   if (dst_flags & VK_ACCESS_INDIRECT_COMMAND_READ_BIT) {
+   if (flush_indirect_draws) {
       genX(cmd_buffer_flush_generated_draws)(cmd_buffer);
 #if GFX_VER >= 20
       cmd_buffer->state.mi_indirect_data_needs_cs_stall = true;
