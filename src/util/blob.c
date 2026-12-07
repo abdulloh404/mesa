@@ -21,9 +21,11 @@
  * IN THE SOFTWARE.
  */
 
+#include <limits.h>
 #include <string.h>
 
 #include "blob.h"
+#include "macros.h"
 #include "u_math.h"
 
 #ifdef HAVE_VALGRIND
@@ -56,11 +58,18 @@ grow_to_fit(struct blob *blob, size_t additional)
       blob->out_of_memory = true;
       return false;
    }
+   if (unlikely(blob->allocated + additional < blob->allocated)) {
+      // Avoid overflow in the wraparound case.
+      blob->out_of_memory = true;
+      return false;
+   }
 
    if (blob->allocated == 0)
       to_allocate = BLOB_INITIAL_SIZE;
-   else
-      to_allocate = blob->allocated * 2;
+   else {
+      // Avoid overflowing size_t
+      to_allocate = 2 * MIN2(SIZE_MAX / 2u, blob->allocated);
+   }
 
    to_allocate = MAX2(to_allocate, blob->allocated + additional);
 

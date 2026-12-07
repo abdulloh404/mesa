@@ -22,6 +22,7 @@
  */
 
 #include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -236,4 +237,26 @@ TEST(BlobTest, BigObjects)
 
    blob_finish(&blob);
    ralloc_free(ctx);
+}
+
+// Test wraparound detection in grow_to_fit, when the allocation request is
+// too large.
+TEST(BlobTest, ReserveWraparound)
+{
+   struct blob blob;
+   blob_init(&blob);
+
+   size_t init_size = 1024;
+   for (size_t i = 0; i < init_size / sizeof(uint32_t); ++i) {
+      EXPECT_TRUE(blob_write_uint32(&blob, static_cast<uint32_t>(i)));
+   }
+   EXPECT_FALSE(blob.out_of_memory);
+
+   // Allocation fails due to overflow.
+   const size_t very_large = SIZE_MAX - init_size;
+   EXPECT_EQ(-1, blob_reserve_bytes(&blob, very_large))
+       << " requested: " << very_large <<  " current size: " << blob.size;
+   EXPECT_TRUE(blob.out_of_memory);
+
+   blob_finish(&blob);
 }
