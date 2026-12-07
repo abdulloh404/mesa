@@ -200,7 +200,8 @@ nv30_vbo_validate(struct nv30_context *nv30)
       return;
    }
 
-   if (unlikely(vertex->need_conversion) || nv30->vbo_bias_fifo) {
+   if (unlikely(vertex->need_conversion || vertex->no_arrays) ||
+       nv30->vbo_bias_fifo) {
       nv30->vbo_fifo = ~0;
       nv30->vbo_user = 0;
    } else {
@@ -272,6 +273,10 @@ nv30_vertex_state_create(struct pipe_context *pipe, unsigned num_elements,
     memcpy(so->pipe, elements, sizeof(*elements) * num_elements);
     so->num_elements = num_elements;
     so->need_conversion = false;
+    /* Without an enabled array the hardware fetches no vertices, so a draw
+     * that uses only constant attributes has to push them inline.
+     */
+    so->no_arrays = true;
 
     transkey.nr_elements = 0;
     transkey.output_stride = 0;
@@ -311,6 +316,8 @@ nv30_vertex_state_create(struct pipe_context *pipe, unsigned num_elements,
             transkey.output_stride += (util_format_get_stride(fmt, 1) + 3) & ~3;
         }
         so->strides[vbi] = ve->src_stride;
+        if (ve->src_stride)
+            so->no_arrays = false;
     }
 
     so->translate = translate_create(&transkey);
