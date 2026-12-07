@@ -31,6 +31,10 @@ struct nv30_rasterizer_stateobj {
    struct pipe_rasterizer_state pipe;
    unsigned data[36];
    unsigned size;
+   /* user clip planes that clip z instead of the hardware, see
+    * nv30_rasterizer_state_create()
+    */
+   unsigned zclip_planes;
 };
 
 struct nv30_zsa_stateobj {
@@ -88,6 +92,7 @@ struct nv30_vertprog {
    struct draw_vertex_shader *draw;
    bool translated;
    unsigned enabled_ucps;
+   unsigned zclip_ucps;
    uint16_t texcoord[10];
 
    struct util_dynarray branch_relocs;

@@ -1021,10 +1021,11 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
     * planes are enabled.  We need to append code to the vtxprog
     * to handle clip planes later.
     */
-   if (vp->enabled_ucps && vpc->cvtx_idx < 0)  {
+   if (vp->enabled_ucps && (vpc->cvtx_idx < 0 || vp->zclip_ucps))  {
       vpc->r_result[vpc->hpos_idx] = temp(vpc);
       vpc->r_temps_discard = 0;
-      vpc->cvtx_idx = vpc->hpos_idx;
+      if (vpc->cvtx_idx < 0)
+         vpc->cvtx_idx = vpc->hpos_idx;
    }
 
    num_tgsi_insns = 0;
@@ -1091,7 +1092,9 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
       int i = ffs(ucps) - 1; ucps &= ~(1 << i);
       struct nvfx_reg cdst = nvfx_reg(NVFXSR_OUTPUT, NV30_VP_INST_DEST_CLP(i));
       struct nvfx_src ceqn = nvfx_src(nvfx_reg(NVFXSR_CONST, 512 + i));
-      struct nvfx_src htmp = nvfx_src(vpc->r_result[vpc->cvtx_idx]);
+      /* the z clip planes apply to the position, not the clip vertex */
+      int idx = (vp->zclip_ucps & (1 << i)) ? vpc->hpos_idx : vpc->cvtx_idx;
+      struct nvfx_src htmp = nvfx_src(vpc->r_result[idx]);
       unsigned mask;
 
       if(vpc->is_nv4x)

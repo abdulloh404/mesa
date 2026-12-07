@@ -72,6 +72,8 @@ struct nv30_context {
       unsigned blend_pass;
       /* write no depth or stencil, for blend_pass */
       bool zs_readonly;
+      /* user clip planes holding the z planes, see nv30_validate_clip() */
+      unsigned zclip_planes;
       struct nv30_fragprog *fragprog;
    } state;
 

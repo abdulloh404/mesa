@@ -85,8 +85,11 @@ nv30_vertprog_validate(struct nv30_context *nv30)
       }
    }
 
-   if (nv30->rast && nv30->rast->pipe.clip_plane_enable != vp->enabled_ucps) {
-      vp->enabled_ucps = nv30->rast->pipe.clip_plane_enable;
+   if (nv30->rast &&
+       (nv30->rast->pipe.clip_plane_enable != (vp->enabled_ucps & ~vp->zclip_ucps) ||
+        nv30->rast->zclip_planes != vp->zclip_ucps)) {
+      vp->zclip_ucps = nv30->rast->zclip_planes;
+      vp->enabled_ucps = nv30->rast->pipe.clip_plane_enable | vp->zclip_ucps;
       if (vp->translated)
          nv30_vertprog_destroy(vp);
    }

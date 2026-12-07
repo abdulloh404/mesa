@@ -138,6 +138,7 @@ static void *
 nv30_rasterizer_state_create(struct pipe_context *pipe,
                              const struct pipe_rasterizer_state *cso)
 {
+   struct nv30_context *nv30 = nv30_context(pipe);
    struct nv30_rasterizer_stateobj *so;
 
    so = CALLOC_STRUCT(nv30_rasterizer_stateobj);
@@ -192,8 +193,25 @@ nv30_rasterizer_state_create(struct pipe_context *pipe,
    SB_MTHD30(so, FLATSHADE_FIRST, 1);
    SB_DATA  (so, cso->flatshade_first);
 
+   /* NV3x adds the polygon offset to the depth of clipped primitives
+    * without clamping, so a result outside [0, 1] wraps around. Clamping
+    * depth turns off z clipping, so clip z with two spare user clip planes
+    * instead.
+    */
+   if (nv30->screen->eng3d->oclass < NV40_3D_CLASS && cso->depth_clip_near &&
+       (cso->offset_point || cso->offset_line || cso->offset_tri)) {
+      unsigned free = ~cso->clip_plane_enable & 0x3f;
+
+      if (util_bitcount(free) >= 2) {
+         unsigned hi = util_last_bit(free) - 1;
+         unsigned lo = util_last_bit(free & ~(1 << hi)) - 1;
+         so->zclip_planes = (1 << hi) | (1 << lo);
+      }
+   }
+
    SB_MTHD30(so, DEPTH_CONTROL, 1);
-   SB_DATA  (so, cso->depth_clip_near ? 0x00000001 : 0x00000010);
+   SB_DATA  (so, cso->depth_clip_near && !so->zclip_planes ? 0x00000001 :
+                                                            0x00000010);
    return so;
 }
 

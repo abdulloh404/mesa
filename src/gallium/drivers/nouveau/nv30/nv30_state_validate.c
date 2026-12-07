@@ -285,18 +285,28 @@ static void
 nv30_validate_clip(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   unsigned zclip = nv30->rast->zclip_planes;
+   unsigned enable = nv30->rast->pipe.clip_plane_enable | zclip;
    unsigned i;
    uint32_t clpd_enable = 0;
 
    for (i = 0; i < 6; i++) {
-      if (nv30->dirty & NV30_NEW_CLIP) {
+      bool z = zclip & (1 << i);
+
+      if ((nv30->dirty & NV30_NEW_CLIP) ||
+          ((zclip ^ nv30->state.zclip_planes) & (1 << i))) {
+         /* -w <= z <= w, see nv30_rasterizer_state_create() */
+         static const float zplanes[2][4] = { { 0, 0, 1, 1 }, { 0, 0, -1, 1 } };
+         bool hi = z && (zclip & ((1 << i) - 1));
+
          BEGIN_NV04(push, NV30_3D(VP_UPLOAD_CONST_ID), 5);
          PUSH_DATA (push, i);
-         PUSH_DATAp(push, nv30->clip.ucp[i], 4);
+         PUSH_DATAp(push, z ? zplanes[hi] : nv30->clip.ucp[i], 4);
       }
-      if (nv30->rast->pipe.clip_plane_enable & (1 << i))
+      if (enable & (1 << i))
          clpd_enable |= 2 << (4*i);
    }
+   nv30->state.zclip_planes = zclip;
 
    BEGIN_NV04(push, NV30_3D(VP_CLIP_PLANES_ENABLE), 1);
    PUSH_DATA (push, clpd_enable);
