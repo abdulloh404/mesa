@@ -101,6 +101,8 @@ nv30_blend_state_create(struct pipe_context *pipe,
       if (eng3d->oclass < NV40_3D_CLASS) {
          SB_MTHD30(so, BLEND_EQUATION, 1);
          SB_DATA  (so, nvgl_blend_eqn(cso->rt[0].rgb_func));
+         so->split = blend[0] &&
+                     cso->rt[0].rgb_func != cso->rt[0].alpha_func;
       } else {
          SB_MTHD40(so, BLEND_EQUATION, 1);
          SB_DATA  (so, (nvgl_blend_eqn(cso->rt[0].alpha_func) << 16) |
@@ -113,6 +115,7 @@ nv30_blend_state_create(struct pipe_context *pipe,
 
    SB_MTHD30(so, COLOR_MASK, 1);
    SB_DATA  (so, cmask[0]);
+   so->cmask = cmask[0];
    return so;
 }
 

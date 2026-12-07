@@ -22,6 +22,9 @@ struct nv30_blend_stateobj {
    struct pipe_blend_state pipe;
    unsigned data[16];
    unsigned size;
+   /* NV3x has one blend equation for color and alpha, see nv30_draw_vbo() */
+   bool split;
+   uint32_t cmask;
 };
 
 struct nv30_rasterizer_stateobj {

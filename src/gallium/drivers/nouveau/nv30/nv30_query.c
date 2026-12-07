@@ -171,6 +171,8 @@ nv30_query_begin(struct pipe_context *pipe, struct pipe_query *pq)
       BEGIN_NV04(push, SUBC_3D(q->enable), 1);
       PUSH_DATA (push, 1);
    }
+   if (q->enable == NV30_3D_QUERY_ENABLE)
+      nv30->occlusion_queries++;
    return true;
 }
 
@@ -192,6 +194,8 @@ nv30_query_end(struct pipe_context *pipe, struct pipe_query *pq)
       BEGIN_NV04(push, SUBC_3D(q->enable), 1);
       PUSH_DATA (push, 0);
    }
+   if (q->enable == NV30_3D_QUERY_ENABLE)
+      nv30->occlusion_queries--;
    PUSH_KICK (push);
    return true;
 }

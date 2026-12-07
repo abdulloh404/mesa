@@ -727,33 +727,16 @@ nv30_set_face_pass(struct nv30_context *nv30, bool back, uint32_t cull)
  * culled, then the other way around.
  */
 static void
-nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
-              unsigned drawid_offset,
-              const struct pipe_draw_indirect_info *indirect,
-              const struct pipe_draw_start_count_bias *draws,
-              unsigned num_draws)
+nv30_draw_vbo_faces(struct pipe_context *pipe,
+                    const struct pipe_draw_info *info,
+                    unsigned drawid_offset,
+                    const struct pipe_draw_indirect_info *indirect,
+                    const struct pipe_draw_start_count_bias *draws)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nv30_fragprog *fp = nv30->fragprog.program;
    const struct pipe_rasterizer_state *rast;
    bool tris;
-
-   /* one draw at a time, or each pass below would draw both faces */
-   if (num_draws > 1) {
-      util_draw_multi(pipe, info, drawid_offset, indirect, draws, num_draws);
-      return;
-   }
-
-   if (!indirect && (!draws[0].count || !info->instance_count))
-      return;
-
-   /* Before anything else, as loading the temporary color buffer or zeta
-    * may use the blitter, which replaces most of the state, and the face
-    * passes below cull.
-    */
-   nv30_shadow_sample(nv30);
-   nv30_cshadow_prepare(nv30, false);
-   nv30_zshadow_prepare(nv30, false);
 
    if (nv30->screen->eng3d->oclass >= NV40_3D_CLASS ||
        !fp || !fp->info.uses_frontface || !nv30->rast) {
@@ -785,6 +768,77 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    }
 
    nv30_set_face_pass(nv30, false, 0);
+}
+
+static void
+nv30_set_blend_pass(struct nv30_context *nv30, unsigned pass)
+{
+   if (nv30->state.blend_pass != pass) {
+      nv30->state.blend_pass = pass;
+      nv30->dirty |= NV30_NEW_BLEND;
+   }
+}
+
+/* NV3x has a single blend equation for color and alpha: draw the color
+ * channels and alpha in separate passes when they differ.
+ */
+static void
+nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
+              unsigned drawid_offset,
+              const struct pipe_draw_indirect_info *indirect,
+              const struct pipe_draw_start_count_bias *draws,
+              unsigned num_draws)
+{
+   struct nv30_context *nv30 = nv30_context(pipe);
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   uint32_t cmask;
+
+   /* one draw at a time, or the passes would draw everything twice */
+   if (num_draws > 1) {
+      util_draw_multi(pipe, info, drawid_offset, indirect, draws, num_draws);
+      return;
+   }
+
+   if (!indirect && (!draws[0].count || !info->instance_count))
+      return;
+
+   /* Before anything else, as loading the temporary color buffer or zeta
+    * may use the blitter, which replaces most of the state, and the passes
+    * below cull and mask.
+    */
+   nv30_shadow_sample(nv30);
+   nv30_cshadow_prepare(nv30, false);
+   nv30_zshadow_prepare(nv30, false);
+
+   if (!nv30->blend || !nv30->blend->split) {
+      nv30_draw_vbo_faces(pipe, info, drawid_offset, indirect, draws);
+      return;
+   }
+
+   cmask = nv30->blend->cmask;
+   if ((cmask & ~NV30_3D_COLOR_MASK_A) && (cmask & NV30_3D_COLOR_MASK_A)) {
+      /* the alpha pass counts the samples */
+      bool count = nv30->occlusion_queries;
+
+      if (count) {
+         BEGIN_NV04(push, NV30_3D(QUERY_ENABLE), 1);
+         PUSH_DATA (push, 0);
+      }
+      nv30->state.zs_readonly = true;
+      nv30->dirty |= NV30_NEW_ZSA;
+      nv30_set_blend_pass(nv30, NV30_BLEND_PASS_RGB);
+      nv30_draw_vbo_faces(pipe, info, drawid_offset, indirect, draws);
+      nv30->state.zs_readonly = false;
+      nv30->dirty |= NV30_NEW_ZSA;
+      if (count) {
+         BEGIN_NV04(push, NV30_3D(QUERY_ENABLE), 1);
+         PUSH_DATA (push, 1);
+      }
+   }
+   nv30_set_blend_pass(nv30, (cmask & NV30_3D_COLOR_MASK_A) ?
+                             NV30_BLEND_PASS_ALPHA : NV30_BLEND_PASS_RGB);
+   nv30_draw_vbo_faces(pipe, info, drawid_offset, indirect, draws);
+   nv30_set_blend_pass(nv30, 0);
 }
 
 void

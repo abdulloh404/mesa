@@ -32,6 +32,7 @@
 #include "nv30/nv30_context.h"
 #include "nv30/nv30_format.h"
 #include "nv30/nv30_winsys.h"
+#include "nouveau_gldefs.h"
 
 static void
 nv30_validate_fb(struct nv30_context *nv30)
@@ -306,8 +307,22 @@ nv30_validate_blend(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
-   PUSH_SPACE(push, nv30->blend->size);
-   PUSH_DATAp(push, nv30->blend->data, nv30->blend->size);
+   struct nv30_blend_stateobj *so = nv30->blend;
+   const struct pipe_blend_state *cso = &so->pipe;
+
+   PUSH_SPACE(push, so->size + 4);
+   PUSH_DATAp(push, so->data, so->size);
+
+   if (so->split && nv30->state.blend_pass) {
+      bool alpha = nv30->state.blend_pass == NV30_BLEND_PASS_ALPHA;
+
+      BEGIN_NV04(push, NV30_3D(BLEND_EQUATION), 1);
+      PUSH_DATA (push, nvgl_blend_eqn(alpha ? cso->rt[0].alpha_func :
+                                              cso->rt[0].rgb_func));
+      BEGIN_NV04(push, NV30_3D(COLOR_MASK), 1);
+      PUSH_DATA (push, so->cmask & (alpha ? NV30_3D_COLOR_MASK_A :
+                                            ~NV30_3D_COLOR_MASK_A));
+   }
 }
 
 static void
@@ -318,6 +333,15 @@ nv30_validate_zsa(struct nv30_context *nv30)
    PUSH_SPACE(push, nv30->zsa->size + 8);
    PUSH_DATAp(push, nv30->zsa->data, nv30->zsa->size);
 
+   if (nv30->state.zs_readonly) {
+      /* first pass of a split blend, see nv30_draw_vbo() */
+      BEGIN_NV04(push, NV30_3D(DEPTH_WRITE_ENABLE), 1);
+      PUSH_DATA (push, 0);
+      BEGIN_NV04(push, NV30_3D(STENCIL_MASK(0)), 1);
+      PUSH_DATA (push, 0);
+      BEGIN_NV04(push, NV30_3D(STENCIL_MASK(1)), 1);
+      PUSH_DATA (push, 0);
+   }
    if (nv30->state.no_zeta) {
       BEGIN_NV04(push, NV30_3D(DEPTH_WRITE_ENABLE), 2);
       PUSH_DATA (push, 0);

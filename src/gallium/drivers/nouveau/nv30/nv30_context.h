@@ -42,6 +42,9 @@
 #define NV30_NEW_SWTNL        (1 << 31)
 #define NV30_NEW_ALL          0x000fffff
 
+#define NV30_BLEND_PASS_RGB   1
+#define NV30_BLEND_PASS_ALPHA 2
+
 struct nv30_context {
    struct nouveau_context base;
    struct nv30_screen *screen;
@@ -63,10 +66,19 @@ struct nv30_context {
        */
       bool face_back;
       uint32_t face_cull;
+      /* NV3x separate blend equation emulation, see nv30_draw_vbo(): 0, or
+       * NV30_BLEND_PASS_RGB or NV30_BLEND_PASS_ALPHA.
+       */
+      unsigned blend_pass;
+      /* write no depth or stencil, for blend_pass */
+      bool zs_readonly;
       struct nv30_fragprog *fragprog;
    } state;
 
    uint32_t dirty;
+
+   /* active occlusion queries */
+   unsigned occlusion_queries;
 
    struct draw_context *draw;
    uint32_t draw_flags;
