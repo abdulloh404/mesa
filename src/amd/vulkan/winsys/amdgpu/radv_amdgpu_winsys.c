@@ -14,7 +14,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "drm-uapi/amdgpu_drm.h"
-#include "util/hash_table.h"
 #include "util/u_memory.h"
 #include "util/u_sync_provider.h"
 #include "ac_linux_drm.h"
@@ -113,61 +112,6 @@ radv_amdgpu_winsys_query_gpuvm_fault(struct radeon_winsys *rws, struct radv_wins
    return true;
 }
 
-static simple_mtx_t tracker_mutex = SIMPLE_MTX_INITIALIZER;
-static struct hash_table *alloc_trackers = NULL;
-
-static struct radv_amdgpu_alloc_tracker *
-radv_amdgpu_alloc_tracker_acquire(uintptr_t cookie)
-{
-   struct radv_amdgpu_alloc_tracker *tracker = NULL;
-
-   simple_mtx_lock(&tracker_mutex);
-
-   if (!alloc_trackers)
-      alloc_trackers = _mesa_pointer_hash_table_create(NULL);
-   if (!alloc_trackers) {
-      simple_mtx_unlock(&tracker_mutex);
-      return NULL;
-   }
-
-   struct hash_entry *entry = _mesa_hash_table_search(alloc_trackers, (void *)cookie);
-   if (entry) {
-      tracker = entry->data;
-      tracker->refcount++;
-   } else {
-      tracker = calloc(1, sizeof(*tracker));
-      if (!tracker) {
-         simple_mtx_unlock(&tracker_mutex);
-         return NULL;
-      }
-
-      tracker->refcount = 1;
-      tracker->cookie = cookie; /* used for release. */
-      _mesa_hash_table_insert(alloc_trackers, (void *)cookie, tracker);
-   }
-
-   simple_mtx_unlock(&tracker_mutex);
-   return tracker;
-}
-
-static void
-radv_amdgpu_alloc_tracker_release(struct radv_amdgpu_alloc_tracker *tracker)
-{
-   simple_mtx_lock(&tracker_mutex);
-
-   if (!--tracker->refcount) {
-      _mesa_hash_table_remove_key(alloc_trackers, (void *)tracker->cookie);
-      free(tracker);
-
-      if (_mesa_hash_table_num_entries(alloc_trackers) == 0) {
-         _mesa_hash_table_destroy(alloc_trackers, NULL);
-         alloc_trackers = NULL;
-      }
-   }
-
-   simple_mtx_unlock(&tracker_mutex);
-}
-
 static void
 radv_amdgpu_winsys_destroy(struct radeon_winsys *rws)
 {
@@ -187,7 +131,7 @@ radv_amdgpu_winsys_destroy(struct radeon_winsys *rws)
    ac_drm_cs_destroy_syncobj(ws->dev, ws->vm_timeline_syncobj);
    simple_mtx_destroy(&ws->vm_ioctl_lock);
 
-   radv_amdgpu_alloc_tracker_release(ws->alloc_tracker);
+   radv_alloc_tracker_release(ws->alloc_tracker);
 
    ac_drm_device_deinitialize(ws->dev);
    FREE(rws);
@@ -248,7 +192,8 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    ws->dev = dev;
    ws->fd = ac_drm_device_get_fd(dev);
 
-   ws->alloc_tracker = radv_amdgpu_alloc_tracker_acquire(ac_drm_device_get_cookie(dev));
+   ws->alloc_tracker = radv_alloc_tracker_acquire(RADV_ALLOC_TRACKER_AMDGPU,
+                                                  ac_drm_device_get_cookie(dev));
    if (!ws->alloc_tracker) {
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
       goto winsys_fail;
@@ -296,7 +241,7 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
 
 winsys_fail:
    if (ws->alloc_tracker)
-      radv_amdgpu_alloc_tracker_release(ws->alloc_tracker);
+      radv_alloc_tracker_release(ws->alloc_tracker);
    free(ws);
 fail:
    ac_drm_device_deinitialize(dev);
@@ -382,12 +327,13 @@ int
 radv_amdgpu_winsys_query_heap_info(ac_drm_device *dev, struct radeon_winsys_heap_info *heap_info)
 {
    struct drm_amdgpu_memory_info memory_info;
-   struct radv_amdgpu_alloc_tracker *alloc_tracker;
+   struct radv_alloc_tracker *alloc_tracker;
    int r;
 
    memset(heap_info, 0, sizeof(*heap_info));
 
-   alloc_tracker = radv_amdgpu_alloc_tracker_acquire(ac_drm_device_get_cookie(dev));
+   alloc_tracker = radv_alloc_tracker_acquire(RADV_ALLOC_TRACKER_AMDGPU,
+                                              ac_drm_device_get_cookie(dev));
    if (!alloc_tracker)
       return -1;
 
@@ -396,7 +342,7 @@ radv_amdgpu_winsys_query_heap_info(ac_drm_device *dev, struct radeon_winsys_heap
    heap_info->allocated_vram_vis = p_atomic_read_relaxed(&alloc_tracker->allocated_vram_vis);
    heap_info->allocated_gtt = p_atomic_read_relaxed(&alloc_tracker->allocated_gtt);
 
-   radv_amdgpu_alloc_tracker_release(alloc_tracker);
+   radv_alloc_tracker_release(alloc_tracker);
 
    r = ac_drm_query_info(dev, AMDGPU_INFO_MEMORY, sizeof(memory_info), &memory_info);
    if (r)
