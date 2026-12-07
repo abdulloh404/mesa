@@ -1071,8 +1071,8 @@ jay_emit_signal_barrier(jay_builder *b, struct nir_to_jay_state *nj)
       jay_def a = jay_AND_u32(b, jay_extract(nj->payload.u0, 2), 0xff000000);
       jay_def shr = jay_SHR_u32(b, a, 8);
 
-      /* Set bit 8 for an active threads only barrier on Xe2 */
-      if (b->shader->devinfo->ver >= 20) {
+      /* Set bit 8 for an active threads only barrier on Xe2 and Xe3 */
+      if (b->shader->devinfo->ver >= 20 && !b->shader->use_efficient_64bit) {
          nj->signal_barrier = jay_ADD3_u32(b, a, shr, BITFIELD_BIT(8));
       } else {
          nj->signal_barrier = jay_ADD_u32(b, a, shr);
@@ -1085,9 +1085,16 @@ jay_emit_signal_barrier(jay_builder *b, struct nir_to_jay_state *nj)
    indices[2] = jay_index(nj->signal_barrier);
    jay_def zipped = jay_collect(b, UGPR, 32, indices, 3);
 
-   jay_SEND(b, .sfid = GEN_SFID_MESSAGE_GATEWAY,
-            .msg_desc = GEN_MESSAGE_GATEWAY_SFID_BARRIER_MSG, .srcs = &zipped,
-            .nr_srcs = 1, .type = JAY_TYPE_U32, .uniform = true);
+   uint64_t msg_desc = GEN_MESSAGE_GATEWAY_SFID_BARRIER_MSG;
+
+   if (b->shader->use_efficient_64bit) {
+      /* Set msg_desc bit for an active threads only barrier on Xe3p */
+      msg_desc |= GEN_GFX35_MESSAGE_GATEWAY_ACTIVE_THREADS_ONLY;
+   }
+
+   jay_SEND(b, .sfid = GEN_SFID_MESSAGE_GATEWAY, .msg_desc = msg_desc,
+            .srcs = &zipped, .nr_srcs = 1, .type = JAY_TYPE_U32,
+            .uniform = true);
 
    if (mesa_shader_stage_uses_workgroup(nj->s->stage)) {
       nj->s->info.wg.uses_barrier = true;
