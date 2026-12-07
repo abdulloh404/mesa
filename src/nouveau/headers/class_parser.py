@@ -84,6 +84,18 @@ METHOD_IS_FLOAT = [
     'SET_POINT_SIZE',
 ]
 
+# Allow these method names even if they're empty
+ALLOWED_EMPTY_METHODS = [
+    'SET_OBJECT',
+    'SEM_PAYLOAD_*',
+]
+
+def empty_method_allowed(mthd):
+    for glob in ALLOWED_EMPTY_METHODS:
+        if glob_match(glob, mthd):
+            return True
+    return False
+
 # generator chokes on these in later files
 SKIP_FIELD = [
     'CURRENT_SCG_TYPE'
@@ -560,6 +572,16 @@ class Method(object):
                 return True
         return False
 
+    def finish(self):
+        if len(self.fields) == 0:
+            if not empty_method_allowed(self.name):
+                return False
+
+            # If we don't have a value, add one
+            self.fields.append(Field('value', 0, 31))
+
+        return True
+
 def parse_define(line):
     if not line.startswith("#define"):
         return None
@@ -597,7 +619,7 @@ def parse_header(nvcl, f):
     for line in f:
         if line.strip() == "":
             state = 0
-            if curmthd is not None and len(curmthd.fields) == 0:
+            if curmthd is not None and not curmthd.finish():
                 del methods[curmthd.name]
             curmthd = None
             continue
@@ -640,14 +662,15 @@ def parse_header(nvcl, f):
                         curfield = f
                         state = 2
                 else:
-                    if len(curmthd.fields) == 0:
+                    if not curmthd.finish():
                         del methods[curmthd.name]
                     curmthd = None
                     state = 0
 
             if state == 0:
-                if curmthd is not None and len(curmthd.fields) == 0:
+                if curmthd is not None and not curmthd.finish():
                     del methods[curmthd.name]
+                curmthd = None
 
                 teststr = nvcl + "_"
                 if (':' in def_value):
