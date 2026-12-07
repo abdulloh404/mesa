@@ -1052,6 +1052,9 @@ clc_compile_to_llvm_module(LLVMContext &llvm_ctx,
    if (args->features.qcom_dot_product8) {
       c->getPreprocessorOpts().addMacroDef("cl_qcom_dot_product8=1");
    }
+   if (args->features.qcom_bfloat16_product) {
+      c->getPreprocessorOpts().addMacroDef("cl_qcom_bfloat16_product=1");
+   }
    if (args->features.kernel_clock && LLVM_VERSION_MAJOR >= 19) {
       c->getPreprocessorOpts().addMacroDef("cl_khr_kernel_clock=1");
       c->getPreprocessorOpts().addMacroDef("__opencl_c_kernel_clock_scope_device=1");
