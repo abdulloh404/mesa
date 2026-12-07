@@ -262,6 +262,9 @@ void draw_delete_vertex_shader(struct draw_context *draw,
 struct draw_fragment_shader *
 draw_create_fragment_shader(struct draw_context *draw,
                             const struct pipe_shader_state *shader);
+struct draw_fragment_shader *
+draw_create_fragment_shader_from_tgsi(struct draw_context *draw,
+                                      const struct tgsi_token *tokens);
 void draw_bind_fragment_shader(struct draw_context *draw,
                                struct draw_fragment_shader *dvs);
 void draw_delete_fragment_shader(struct draw_context *draw,

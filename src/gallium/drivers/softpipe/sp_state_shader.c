@@ -158,8 +158,10 @@ softpipe_create_fs_state(struct pipe_context *pipe,
                                 sp_debug & SP_DBG_FS);
 
    /* draw's fs state */
-   state->draw_shader = draw_create_fragment_shader(softpipe->draw,
-                                                    &state->shader);
+   state->draw_shader =
+      draw_create_fragment_shader_from_tgsi(softpipe->draw,
+                                            state->shader.tokens);
+
    if (!state->draw_shader) {
       tgsi_free_tokens(state->shader.tokens);
       FREE(state);
