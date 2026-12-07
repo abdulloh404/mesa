@@ -164,6 +164,12 @@ void radv_graphics_shaders_create(struct radv_device *device, struct vk_pipeline
                                   bool skip_cache, bool noop_fs, struct radv_shader **shaders,
                                   struct radv_shader **gs_copy_shader);
 
+struct radv_shader *radv_graphics_shaders_create_advanced_blend_fs(struct radv_device *device,
+                                                                   struct vk_pipeline_cache *cache,
+                                                                   const struct radv_shader_stage *stages,
+                                                                   const struct radv_graphics_state_key *gfx_state,
+                                                                   bool skip_cache, bool noop_fs);
+
 struct radv_vgt_shader_key {
    uint8_t tess : 1;
    uint8_t gs : 1;
