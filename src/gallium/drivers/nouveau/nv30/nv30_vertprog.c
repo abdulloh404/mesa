@@ -27,6 +27,7 @@
 #include "util/u_dynarray.h"
 #include "tgsi/tgsi_parse.h"
 #include "nir/nir_to_tgsi.h"
+#include "compiler/nir/nir.h"
 
 #include "nv_object.xml.h"
 #include "nv30/nv30-40_3d.xml.h"
@@ -286,6 +287,10 @@ nv30_vp_state_create(struct pipe_context *pipe,
       return NULL;
 
    if (cso->type == PIPE_SHADER_IR_NIR) {
+      /* the hardware draws points larger than max_point_size */
+      NIR_PASS(_, cso->ir.nir, nir_lower_point_size,
+               pipe->screen->caps.min_point_size,
+               pipe->screen->caps.max_point_size);
       vp->pipe.tokens = nir_to_tgsi(cso->ir.nir, pipe->screen);
    } else {
       assert(cso->type == PIPE_SHADER_IR_TGSI);
