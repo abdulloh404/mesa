@@ -315,9 +315,9 @@ get_passthrough_tcs(struct svga_context *svga)
                                      svga->tcs.passthrough_tcs);
       }
 
-      if (svga->curr.vs->base.type == PIPE_SHADER_IR_NIR &&
+      if (svga->curr.vs->base.use_nir &&
           svga->curr.vs->base.nir &&
-          svga->curr.tes->base.type == PIPE_SHADER_IR_NIR &&
+          svga->curr.tes->base.use_nir &&
           svga->curr.tes->base.nir)
          new_tcs = create_nir_passthrough_tcs(svga);
       else

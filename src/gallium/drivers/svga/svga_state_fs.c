@@ -76,7 +76,7 @@ svga_get_compiled_dummy_fragment_shader(struct svga_context *svga,
    const struct tgsi_token *dummy;
    struct svga_shader_variant *variant;
 
-   if (shader->type == PIPE_SHADER_IR_NIR)
+   if (shader->use_nir)
       return svga_nir_compile_dummy_shader(svga, shader, key);
 
    dummy = get_dummy_fragment_shader();
