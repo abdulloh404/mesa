@@ -61,7 +61,8 @@ extract_8_16_bit_sgpr_element(isel_context* ctx, Temp dst, Temp vec, unsigned sr
 Temp
 get_alu_src(struct isel_context* ctx, nir_alu_src src, unsigned size = 1)
 {
-   if (src.src.ssa->num_components == 1 && size == 1)
+   assert(size > 0 && size <= NIR_MAX_VEC_COMPONENTS);
+   if (src.src.ssa->num_components == size && (size == 1 || nir_alu_src_is_trivial_ssa(&src, size)))
       return get_ssa_temp(ctx, src.src.ssa);
 
    if (nir_src_is_const(src.src) && src.src.ssa->num_components == 1 &&
@@ -76,6 +77,7 @@ get_alu_src(struct isel_context* ctx, nir_alu_src src, unsigned size = 1)
 
    Temp vec = get_ssa_temp(ctx, src.src.ssa);
    unsigned elem_size = src.src.ssa->bit_size / 8u;
+   assert(elem_size > 0 && vec.bytes() % elem_size == 0);
 
    /* Combine continuous and aligned subdword components. */
    while (size % 2 == 0 && elem_size < 4) {
@@ -94,9 +96,6 @@ get_alu_src(struct isel_context* ctx, nir_alu_src src, unsigned size = 1)
          src.swizzle[i] = src.swizzle[i * 2] / 2;
    }
 
-   assert(elem_size > 0);
-   assert(vec.bytes() % elem_size == 0);
-
    if (elem_size < 4 && vec.type() == RegType::sgpr && size == 1) {
       return extract_8_16_bit_sgpr_element(ctx, ctx->program->allocateTmp(s1), vec, elem_size * 8,
                                            src.swizzle[0], sgpr_extract_undef);
@@ -110,7 +109,6 @@ get_alu_src(struct isel_context* ctx, nir_alu_src src, unsigned size = 1)
    if (size == 1) {
       return emit_extract_vector(ctx, vec, src.swizzle[0], elem_rc);
    } else {
-      assert(size <= 4);
       std::array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
       aco_ptr<Instruction> vec_instr{
          create_instruction(aco_opcode::p_create_vector, Format::PSEUDO, size, 1)};
