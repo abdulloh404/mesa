@@ -360,7 +360,7 @@ struct svga_shader_info
 
 struct svga_shader
 {
-   enum pipe_shader_ir type;            /* IR type */
+   bool use_nir;                    /* IR type */
    mesa_shader_stage stage;         /* shader stage */
 
    struct svga_shader_info info;        /* shader info */

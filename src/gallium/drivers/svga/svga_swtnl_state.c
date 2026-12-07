@@ -90,7 +90,7 @@ static bool
 draw_takes_nir(const struct svga_shader *shader)
 {
 #if DRAW_LLVM_AVAILABLE
-   return shader->type == PIPE_SHADER_IR_NIR && shader->nir != NULL;
+   return shader->use_nir && shader->nir != NULL;
 #else
    return false;
 #endif

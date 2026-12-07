@@ -993,7 +993,7 @@ svga_create_shader(struct pipe_context *pipe,
 
          debug_printf("NIR Shader created\n");
          shader->nir = nir;
-         shader->type = PIPE_SHADER_IR_NIR;
+         shader->use_nir = true;
          nir_shader *tmp = nir_shader_clone(NULL, nir);
          shader->tokens = nir_to_tgsi_options(tmp, pipe->screen, &ntt_options);
          svga_nir_scan_shader(shader, shader->nir, &shader->info);
@@ -1006,12 +1006,12 @@ svga_create_shader(struct pipe_context *pipe,
          tgsi_scan_shader(shader->tokens, &shader->tgsi_info);
       } else {
          shader->tokens = nir_to_tgsi_options(nir, pipe->screen, &ntt_options);
-         shader->type = PIPE_SHADER_IR_TGSI;
+         shader->use_nir = false;
          svga_tgsi_scan_shader(shader);
       }
    } else {
       shader->tokens = pipe_shader_state_to_tgsi_tokens(pipe->screen, templ);
-      shader->type = PIPE_SHADER_IR_TGSI;
+      shader->use_nir = false;
       svga_tgsi_scan_shader(shader);
    }
 
@@ -1060,7 +1060,7 @@ svga_compile_shader(struct svga_context *svga,
    struct svga_shader_variant *variant = NULL;
    enum pipe_error ret = PIPE_ERROR;
 
-   if (shader->type == PIPE_SHADER_IR_NIR) {
+   if (shader->use_nir) {
       variant = svga_nir_compile_shader(svga, shader, key);
    } else {
       variant = svga_tgsi_compile_shader(svga, shader, key);

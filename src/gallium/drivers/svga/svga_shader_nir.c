@@ -332,7 +332,7 @@ svga_nir_scan_shader(struct svga_shader *shader,
                      const struct nir_shader *nir,
                      struct svga_shader_info *info)
 {
-   assert(shader->type == PIPE_SHADER_IR_NIR);
+   assert(shader->use_nir);
 
    info->num_inputs = nir->num_inputs;
    info->num_outputs = nir->num_outputs;
