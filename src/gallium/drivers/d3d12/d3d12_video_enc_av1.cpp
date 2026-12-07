@@ -1524,6 +1524,14 @@ d3d12_video_encoder_update_current_frame_pic_params_info_av1(struct d3d12_video_
          pAV1PicData->PrimaryRefFrame = pAV1Pic->primary_ref_frame;
       debug_printf("App requested primary_ref_frame: %" PRIu32 "\n", pAV1Pic->primary_ref_frame);
       pAV1PicData->RefreshFrameFlags = pAV1Pic->refresh_frame_flags;
+
+      if (!FrameIsIntra &&
+          (pD3D12Enc->driver_workarounds & d3d12_video_encoder_driver_workaround_av1_single_ref_slot)) {
+         pAV1PicData->RefreshFrameFlags = 0xFF;
+         pAV1PicData->PrimaryRefFrame = 0;
+         for (uint8_t i = 0; i < ARRAY_SIZE(pAV1PicData->ReferenceIndices); i++)
+            pAV1PicData->ReferenceIndices[i] = 0;
+      }
    }
 
    // D3D12_VIDEO_ENCODER_CODEC_AV1_LOOP_FILTER_CONFIG LoopFilter;

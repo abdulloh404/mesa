@@ -561,6 +561,9 @@ enum d3d12_video_encoder_driver_workarounds
    // Workaround for AV1 encoding on drivers producing corrupt tiles when the QP range
    // is not enabled or MaxQP is left at the AV1 maximum: always enable QP range and clamp MaxQP
    d3d12_video_encoder_driver_workaround_av1_max_qp_clamp = 0x2,
+   // Workaround for AV1 encoding on drivers that only support a single reference slot for
+   // inter frames: refresh all slots and use slot 0 as the only reference
+   d3d12_video_encoder_driver_workaround_av1_single_ref_slot = 0x4,
 };
 DEFINE_ENUM_FLAG_OPERATORS(d3d12_video_encoder_driver_workarounds);
 
