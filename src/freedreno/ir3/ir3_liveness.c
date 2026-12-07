@@ -104,6 +104,13 @@ ir3_calc_liveness_for(void *mem_ctx, struct ir3 *ir, reg_filter_cb filter_src,
 {
    struct ir3_liveness *live = rzalloc(mem_ctx, struct ir3_liveness);
 
+   /* Merge sets order their definitions by instr->ip, numbered in a preorder
+    * walk of the dominance tree. Everything that builds merge sets does so
+    * with freshly-computed liveness, so number the instructions here to make
+    * sure the ips reflect the current program.
+    */
+   ir3_index_instrs_for_merge_sets(ir);
+
    /* Reserve name 0 to mean "doesn't have a name yet" to make the debug
     * output nicer.
     */
