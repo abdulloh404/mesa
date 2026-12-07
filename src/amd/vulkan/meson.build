@@ -136,6 +136,8 @@ libradv_files = files(
   'tools/radv_spm.h',
   'tools/radv_sqtt.c',
   'tools/radv_sqtt.h',
+  'winsys/common/radv_alloc_tracker.c',
+  'winsys/common/radv_alloc_tracker.h',
   'winsys/common/radv_winsys_bo.c',
   'winsys/common/radv_winsys_bo.h',
   'winsys/common/radv_winsys_cs.c',
