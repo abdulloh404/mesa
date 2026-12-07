@@ -1715,6 +1715,8 @@ RADV driver environment variables
 
    a comma-separated list of named flags, which do various things:
 
+   ``advanced_blend``
+      enable experimental implementation of VK_EXT_blend_operation_advanced
    ``bfloat16``
       enable bfloat16 cooperative matrix support on GFX11-11.5
    ``emulate_rt``
