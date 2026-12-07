@@ -179,9 +179,26 @@ drm_shim_override_link(const char *target, const char *path_format, ...)
 static uint32_t inited = 0;
 static simple_mtx_t init_lock = SIMPLE_MTX_INITIALIZER;
 
+static uint32_t function_pointers_resolved = 0;
+
+/* Resolves the real libc entrypoints that we wrap.
+ *
+ * dlsym() takes the loader's dl_load_lock, which is also held across another
+ * thread's dlclose() while it runs the closing library's destructors.  If those
+ * destructors wait on some other thread (such as perfetto's Tracing::Shutdown()
+ * waiting on its muxer thread) and that thread lands in one of our wrappers,
+ * calling dlsym() there would deadlock.  So resolve everything once, early,
+ * from a constructor, and keep later calls to a lock-free flag check.
+ *
+ * Racing or recursive callers (e.g. a wrapper hit by malloc init inside
+ * dlsym() before the constructor runs) just resolve the same values again.
+ */
 static void
 get_function_pointers(void)
 {
+   if (likely(p_atomic_read(&function_pointers_resolved)))
+      return;
+
    GET_FUNCTION_POINTER(access);
    GET_FUNCTION_POINTER(close);
    GET_FUNCTION_POINTER(closedir);
@@ -209,6 +226,14 @@ get_function_pointers(void)
    GET_FUNCTION_POINTER(fstat);
    GET_FUNCTION_POINTER(fstat64);
 #endif
+
+   p_atomic_set(&function_pointers_resolved, 1);
+}
+
+static void __attribute__((constructor))
+drm_shim_resolve_function_pointers(void)
+{
+   get_function_pointers();
 }
 
 bool
