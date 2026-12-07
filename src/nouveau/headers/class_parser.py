@@ -546,6 +546,28 @@ class Method(object):
                 return True
         return False
 
+def parse_define(line):
+    if not line.startswith("#define"):
+        return None
+
+    split = line.split(maxsplit=2)
+    if len(split) < 3:
+        return None
+
+    assert split[0] == "#define"
+    name = split[1]
+    value = split[2]
+
+    # Strip off any comments at the end
+    comment = value.find('//')
+    if comment >= 0:
+        value = value[:comment]
+
+    # And strip unneeded parens
+    value = strip_parens(value)
+
+    return name, value
+
 def parse_header(nvcl, f):
     # Simple state machine
     # state 0 looking for a new method define
@@ -566,38 +588,39 @@ def parse_header(nvcl, f):
             curmthd = None
             continue
 
-        if line.startswith("#define"):
-            list = [strip_parens(e) for e in line.split()]
-            if "_cl_" in list[1]:
+        define = parse_define(line)
+        if define is not None:
+            def_name, def_value = define
+            if "_cl_" in def_name:
                 continue
 
-            if (not list[1].startswith(nvcl)) or list[1].endswith('VIDEO_DECODER'):
-                if len(list) > 2 and list[2].startswith("0x"):
+            if (not def_name.startswith(nvcl)) or def_name.endswith('VIDEO_DECODER'):
+                if def_value.startswith("0x"):
                     assert version is None
-                    version = (list[1], list[2])
+                    version = (def_name, def_value)
                 continue
 
-            if list[1].endswith("TYPEDEF"):
+            if def_name.endswith("TYPEDEF"):
                 continue
 
             if state == 2:
                 teststr = nvcl + "_" + curmthd.name + "_" + curfield.name + "_"
-                if ":" in list[2]:
+                if ":" in def_value:
                     state = 1
-                elif teststr in list[1]:
-                    if not SKIP_FIELD[0] in list[1]:
-                        curfield.add_def(list[1].removeprefix(teststr), list[2])
+                elif teststr in def_name:
+                    if not SKIP_FIELD[0] in def_name:
+                        curfield.add_def(def_name.removeprefix(teststr), def_value)
                 else:
                     state = 1
 
             if state == 1:
                 teststr = nvcl + "_" + curmthd.name + "_"
-                if teststr in list[1]:
-                    if ("0x" in list[2]):
+                if teststr in def_name:
+                    if ("0x" in def_value):
                         state = 1
                     else:
-                        field = list[1].removeprefix(teststr)
-                        bitfield = list[2].split(":")
+                        field = def_name.removeprefix(teststr)
+                        bitfield = def_value.split(":")
                         f = Field(field, bitfield[1], bitfield[0])
                         curmthd.fields.append(f)
                         curfield = f
@@ -614,9 +637,9 @@ def parse_header(nvcl, f):
 
                 teststr = nvcl + "_"
                 is_array = False
-                if (':' in list[2]):
+                if (':' in def_value):
                     continue
-                name = list[1].removeprefix(teststr)
+                name = def_name.removeprefix(teststr)
                 if name.endswith("(i)"):
                     is_array = True
                     name = name.removesuffix("(i)")
@@ -624,7 +647,7 @@ def parse_header(nvcl, f):
                     is_array = True
                     name = name.removesuffix("(j)")
 
-                curmthd = Method(name, list[2], is_array)
+                curmthd = Method(name, def_value, is_array)
                 methods[name] = curmthd
                 state = 1
 
