@@ -1443,20 +1443,40 @@ parse_ior_ixor(struct var_to_shuffle_state *state, nir_scalar *src, struct shuff
 }
 
 static nir_def *
-load_deref_shuffle_index(struct var_to_shuffle_state *state,
-                         nir_deref_instr *deref,
-                         nir_block *shuffle_block)
+get_array_index(nir_deref_instr *deref, int *component)
 {
    if (deref->deref_type != nir_deref_type_array)
       return NULL;
+
+   if (nir_src_as_deref(deref->parent)->deref_type == nir_deref_type_array) {
+      /* Handle constant array deref of vec. */
+      if (!nir_src_is_const(deref->arr.index))
+         return NULL;
+
+      unsigned num_components = glsl_get_components(nir_src_as_deref(deref->parent)->type);
+      *component = nir_src_as_uint(deref->arr.index);
+      if (*component < 0 || *component >= num_components)
+         return NULL;
+
+      deref = nir_src_as_deref(deref->parent);
+   } else {
+      *component = -1;
+   }
 
    nir_deref_instr *deref_var = nir_src_as_deref(deref->parent);
    if (deref_var->deref_type != nir_deref_type_var)
       return NULL;
 
-   nir_shader *shader = state->b.shader;
+   return deref->arr.index.ssa;
+}
 
-   nir_def *shuffle_idx = deref->arr.index.ssa;
+static nir_def *
+get_shuffle_index(struct var_to_shuffle_state *state,
+                  nir_def *shuffle_idx,
+                  nir_variable *var,
+                  nir_block *shuffle_block)
+{
+   nir_shader *shader = state->b.shader;
 
    if (!can_move_to_block(shuffle_idx, shuffle_block, 0))
       return NULL;
@@ -1465,7 +1485,7 @@ load_deref_shuffle_index(struct var_to_shuffle_state *state,
       /* Any index is ok, as long as it can only access written elements. */
       unsigned workgroup_size = nir_static_workgroup_size(shader);
 
-      if (glsl_array_size(deref_var->var->type) > workgroup_size) {
+      if (glsl_array_size(var->type) > workgroup_size) {
 
          nir_scalar src = nir_scalar_resolved(shuffle_idx, 0);
 
@@ -1498,8 +1518,6 @@ load_deref_shuffle_index(struct var_to_shuffle_state *state,
             return NULL;
       }
 
-      state->b.cursor = nir_before_instr(&deref->instr);
-
       /* Reconstruct the shuffle_idx, based on subgroup invocation id,
        * with the upper bits (subgroup_id * subgroup_size) masked out
        * and the ALU-chain re-applied.
@@ -1531,23 +1549,15 @@ load_deref_shuffle_index(struct var_to_shuffle_state *state,
    return shuffle_idx;
 }
 
-
 static bool
-store_deref_can_use_shuffle(struct var_to_shuffle_state *state,
-                            nir_intrinsic_instr *store)
+store_index_can_use_shuffle(struct var_to_shuffle_state *state,
+                            nir_intrinsic_instr *store,
+                            nir_def *array_idx_def)
 {
    /* Only accept stores where all active invocations access the element
     * that's at the index of subgroup_id * subgroup_size + subgroup_invocation.
     */
-   nir_deref_instr *deref = nir_src_as_deref(store->src[0]);
-   if (deref->deref_type != nir_deref_type_array)
-      return false;
-
-   nir_deref_instr *deref_var = nir_src_as_deref(deref->parent);
-   if (deref_var->deref_type != nir_deref_type_var)
-      return false;
-
-   nir_scalar array_idx = nir_scalar_resolved(deref->arr.index.ssa, 0);
+   nir_scalar array_idx = nir_scalar_resolved(array_idx_def, 0);
 
    if (nir_scalar_is_const(array_idx)) {
       /* If the array index is constant, check if only
@@ -1588,9 +1598,25 @@ store_shared_shuffle(struct var_to_shuffle_state *state,
 {
    state->b.cursor = nir_before_instr(&store->instr);
 
+   int component = -1;
+   nir_deref_instr *deref = nir_src_as_deref(store->src[0]);
+   ASSERTED nir_def *array_idx = get_array_index(deref, &component);
+   assert(array_idx);
+
+   nir_def *write_data = store->src[1].ssa;
+   nir_component_mask_t write_mask = nir_intrinsic_write_mask(store);
+
+   if (component >= 0) {
+      nir_intrinsic_instr *decl = nir_reg_get_decl(info->shuffle_data_reg);
+      unsigned num_components = nir_intrinsic_num_components(decl);
+
+      write_data = nir_replicate(&state->b, write_data, num_components);
+      write_mask <<= component;
+   }
+
    nir_intrinsic_instr *reg_store =
-      nir_store_reg(&state->b, store->src[1].ssa, info->shuffle_data_reg);
-   nir_intrinsic_set_write_mask(reg_store, nir_intrinsic_write_mask(store));
+      nir_store_reg(&state->b, write_data, info->shuffle_data_reg);
+   nir_intrinsic_set_write_mask(reg_store, write_mask);
 }
 
 static void
@@ -1669,10 +1695,15 @@ lower_shared_access_shuffle(struct var_to_shuffle_state *state,
       if (!info)
          return false;
 
+      int component = -1;
+      nir_def *shuffle_idx = get_array_index(deref, &component);
+      if (!shuffle_idx)
+         return false;
+
       unsigned components_used = nir_def_components_read(&intrin->def);
 
       u_foreach_bit(i, components_used) {
-         if (!BITSET_TEST(vars_in_reg, info->index + i))
+         if (!BITSET_TEST(vars_in_reg, info->index + MAX2(component, 0) + i))
             return false;
       }
 
@@ -1690,7 +1721,8 @@ lower_shared_access_shuffle(struct var_to_shuffle_state *state,
             return false;
       }
 
-      nir_def *shuffle_idx = load_deref_shuffle_index(state, deref, shuffle_block);
+      state->b.cursor = nir_before_instr(&intrin->instr);
+      shuffle_idx = get_shuffle_index(state, shuffle_idx, var, shuffle_block);
       if (!shuffle_idx)
          return false;
 
@@ -1703,6 +1735,9 @@ lower_shared_access_shuffle(struct var_to_shuffle_state *state,
       }
 
       nir_def *replace = nir_load_reg(&state->b, info->shuffle_data_reg);
+      if (component >= 0)
+         replace = nir_channel(&state->b, replace, component);
+
       replace = nir_shuffle(&state->b, replace, shuffle_idx);
       nir_def_replace(&intrin->def, replace);
 
@@ -1724,20 +1759,17 @@ lower_shared_access_shuffle(struct var_to_shuffle_state *state,
       if (!info)
          return false;
 
-      nir_component_mask_t write_mask = nir_intrinsic_write_mask(intrin);
+      int component = -1;
+      nir_def *array_index = get_array_index(deref, &component);
+      if (!array_index) {
+         mark_not_in_reg(state, var, vars_in_reg);
+         return false;
+      }
 
-      if (!store_deref_can_use_shuffle(state, intrin)) {
-         if (deref->deref_type != nir_deref_type_array) {
-            mark_not_in_reg(state, var, vars_in_reg);
-         } else {
-            nir_deref_instr *deref_var = nir_src_as_deref(deref->parent);
-            if (deref_var->deref_type != nir_deref_type_var) {
-               mark_not_in_reg(state, var, vars_in_reg);
-            } else {
-               u_foreach_bit(i, write_mask)
-                  BITSET_CLEAR(vars_in_reg, info->index + i);
-            }
-         }
+      nir_component_mask_t write_mask = nir_intrinsic_write_mask(intrin);
+      if (!store_index_can_use_shuffle(state, intrin, array_index)) {
+         u_foreach_bit(i, write_mask)
+            BITSET_CLEAR(vars_in_reg, info->index + MAX2(component, 0) + i);
          return false;
       }
 
@@ -1758,7 +1790,7 @@ lower_shared_access_shuffle(struct var_to_shuffle_state *state,
        */
       if (!intrin->instr.block->divergent) {
          u_foreach_bit(i, write_mask)
-            BITSET_SET(vars_in_reg, info->index + i);
+            BITSET_SET(vars_in_reg, info->index + MAX2(component, 0) + i);
       }
 
       return false;
