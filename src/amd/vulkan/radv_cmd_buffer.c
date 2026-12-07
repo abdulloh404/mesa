@@ -10492,6 +10492,34 @@ radv_CmdSetColorBlendEquationEXT(VkCommandBuffer commandBuffer, uint32_t firstAt
 }
 
 VKAPI_ATTR void VKAPI_CALL
+radv_CmdSetColorBlendAdvancedEXT(VkCommandBuffer commandBuffer, uint32_t firstAttachment, uint32_t attachmentCount,
+                                 const VkColorBlendAdvancedEXT *pColorBlendAdvanced)
+{
+   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   struct radv_blend_equation_state blend_eq;
+
+   for (uint32_t i = 0; i < attachmentCount; i++) {
+      const VkColorBlendAdvancedEXT *advanced = &pColorBlendAdvanced[i];
+
+      /* Advanced blend operations don't use blend factors. */
+      radv_translate_blend_equation(pdev, advanced->advancedBlendOp, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO,
+                                    advanced->advancedBlendOp, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO,
+                                    &blend_eq.att[i].cb_blend_control, &blend_eq.att[i].sx_mrt_blend_opt);
+
+      blend_eq.att[i].advanced_blend =
+         radv_translate_advanced_blend(advanced->advancedBlendOp, advanced->srcPremultiplied,
+                                       advanced->dstPremultiplied, advanced->blendOverlap, advanced->clampResults);
+   }
+
+   if (firstAttachment == 0)
+      blend_eq.mrt0_is_dual_src = false;
+
+   radv_cmd_set_color_blend_equation(cmd_buffer, firstAttachment, attachmentCount, &blend_eq);
+}
+
+VKAPI_ATTR void VKAPI_CALL
 radv_CmdSetSampleLocationsEnableEXT(VkCommandBuffer commandBuffer, VkBool32 sampleLocationsEnable)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
