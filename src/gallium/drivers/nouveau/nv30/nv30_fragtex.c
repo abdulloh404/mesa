@@ -160,6 +160,12 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                filter += 0x00020000; /* N/L -> NMN/LMN */
             max_lod = sv->base_lod;
             min_lod = sv->base_lod;
+            /* NV3x picks the min or mag filter from the clamped LOD, so
+             * clamping it to 0 would always magnify. The non-mipmap min
+             * filters only read the base level anyway.
+             */
+            if (!sv->base_lod && eng3d->oclass < NV40_3D_CLASS)
+               max_lod = 15 << 8;
          } else {
             max_lod = MIN2(ss->max_lod + sv->base_lod, sv->high_lod);
             min_lod = MIN2(ss->min_lod + sv->base_lod, max_lod);
@@ -199,7 +205,9 @@ nv30_fragtex_validate(struct nv30_context *nv30)
             default:
                break;
             }
-            min_lod = max_lod = 0;
+            /* Leave the LOD free to choose the filter, as above. */
+            min_lod = 0;
+            max_lod = 15 << 8;
 
             if (nv30_fragtex_is_padded(&sv->pipe, ss)) {
                format &= ~(NV30_3D_TEX_FORMAT_BASE_SIZE_U__MASK |
