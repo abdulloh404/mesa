@@ -136,6 +136,13 @@ struct ir3_liveness {
    DECLARE_ARRAY(struct ir3_register *, definitions);
    DECLARE_ARRAY(BITSET_WORD *, live_out);
    DECLARE_ARRAY(BITSET_WORD *, live_in);
+
+   /* Set up by ir3_liveness_index_uses(): the sorted instr->ip of every use
+    * of def name n are
+    * use_ips[use_ips_start[n]] .. use_ips[use_ips_start[n + 1] - 1].
+    */
+   unsigned *use_ips_start;
+   unsigned *use_ips;
 };
 
 typedef bool (*reg_filter_cb)(const struct ir3_register *);
@@ -149,6 +156,8 @@ ir3_calc_liveness(void *mem_ctx, struct ir3 *ir)
 {
    return ir3_calc_liveness_for(mem_ctx, ir, ra_reg_is_src, ra_reg_is_dst);
 }
+
+void ir3_liveness_index_uses(struct ir3_liveness *live, struct ir3 *ir);
 
 bool ir3_def_live_after(struct ir3_liveness *live, struct ir3_register *def,
                         struct ir3_instruction *instr);

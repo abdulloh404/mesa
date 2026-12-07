@@ -628,6 +628,8 @@ ir3_aggressive_coalesce(struct ir3_liveness *live,
 void
 ir3_merge_regs(struct ir3_liveness *live, struct ir3 *ir)
 {
+   ir3_liveness_index_uses(live, ir);
+
    /* First pass: coalesce phis, which must be together. */
    foreach_block (block, &ir->block_list) {
       foreach_instr (instr, &block->instr_list) {
