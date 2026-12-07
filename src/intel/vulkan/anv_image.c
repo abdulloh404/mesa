@@ -811,6 +811,9 @@ add_aux_surface_if_supported(struct anv_device *device,
                                                  ANV_OFFSET_IMPLICIT);
          if (result != VK_SUCCESS)
             return result;
+
+         image->planes[plane].aux_tt.format_bits =
+            intel_aux_map_format_bits_for_isl_surf(main_surf);
       }
 
       if ((device->info->verx10 == 120 &&
@@ -841,6 +844,9 @@ add_aux_surface_if_supported(struct anv_device *device,
                                                  ANV_OFFSET_IMPLICIT);
          if (result != VK_SUCCESS)
             return result;
+
+         image->planes[plane].aux_tt.format_bits =
+            intel_aux_map_format_bits_for_isl_surf(main_surf);
       }
    } else if (image->vk.samples == 1) {
       assert(aspect & VK_IMAGE_ASPECT_ANY_COLOR_BIT_ANV);
@@ -885,6 +891,9 @@ add_aux_surface_if_supported(struct anv_device *device,
       } else if (device->info->has_aux_map) {
          result = add_compression_control_buffer(device, image, plane,
                                                  binding, offset);
+
+         image->planes[plane].aux_tt.format_bits =
+            intel_aux_map_format_bits_for_isl_surf(main_surf);
       } else {
          result = add_surface(device, image,
                               &image->planes[plane].aux_surface, binding,
@@ -930,6 +939,9 @@ add_aux_surface_if_supported(struct anv_device *device,
                                                  ANV_OFFSET_IMPLICIT);
          if (result != VK_SUCCESS)
             return result;
+
+         image->planes[plane].aux_tt.format_bits =
+            intel_aux_map_format_bits_for_isl_surf(main_surf);
       }
 
       if (device->info->ver <= 12)
@@ -1104,6 +1116,8 @@ add_primary_surface(struct anv_device *device,
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
    }
 
+   /* Setup a sensible default AUX format */
+   image->planes[plane].aux_format = plane_format.isl_format;
    image->planes[plane].aux_usage = ISL_AUX_USAGE_NONE;
 
    return add_surface(device, image, anv_surf,
@@ -2158,8 +2172,10 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
       }
    }
 
-   if (image->vk.create_flags & VK_IMAGE_CREATE_2_MUTABLE_FORMAT_BIT_KHR) {
-      if (!fmt_list || fmt_list->viewFormatCount == 0) {
+   if ((image->vk.create_flags & VK_IMAGE_CREATE_2_MUTABLE_FORMAT_BIT_KHR) ||
+       (image->vk.create_flags & VK_IMAGE_CREATE_2_ALIAS_BIT_KHR)) {
+      if (!fmt_list || fmt_list->viewFormatCount == 0 ||
+          (image->vk.create_flags & VK_IMAGE_CREATE_2_ALIAS_BIT_KHR)) {
          /* Without a format list provided, we must assume all compatible
           * formats. Instead of adding them all with
           * vk_image_create_get_format_list(), mark our list as incomplete.
@@ -3080,8 +3096,7 @@ anv_image_map_aux_tt(struct anv_device *device,
                                                 start_addr.offset),
       };
       const struct isl_surf *surf = &image->planes[plane].primary_surface.isl;
-      const uint64_t format_bits =
-         intel_aux_map_format_bits_for_isl_surf(surf);
+      const uint64_t format_bits = image->planes[plane].aux_tt.format_bits;
       /* Make sure to have the mapping cover the entire image from the aux
        * aligned start.
        */
@@ -3105,8 +3120,7 @@ anv_image_map_aux_tt(struct anv_device *device,
                               &image->planes[plane].compr_ctrl_memory_range);
          const struct isl_surf *surf =
             &image->planes[plane].primary_surface.isl;
-         const uint64_t format_bits =
-            intel_aux_map_format_bits_for_isl_surf(surf);
+         const uint64_t format_bits = image->planes[plane].aux_tt.format_bits;
          if (intel_aux_map_add_mapping(device->aux_map_ctx,
                                        anv_address_physical(main_addr),
                                        anv_address_physical(aux_addr),
@@ -3307,6 +3321,82 @@ anv_bind_image_memory(struct anv_device *device,
       did_bind = true;
    }
 
+   if (image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE].address.bo != NULL &&
+       !image->device_registered) {
+      simple_mtx_lock(&device->mutex);
+
+      /* For the purpose of enabling compression with
+       * VK_IMAGE_CREATE_ALIAS_BIT, try to replace the image's private BO with
+       * one from a device-registered image. If the app intends the two images
+       * to alias each other, the attempt will succeed.
+       */
+      list_for_each_entry(struct anv_image, list_image,
+                          &device->image_private_objects, link) {
+         assert(!image->disjoint);
+         const struct anv_image_binding *img_main_binding =
+            &image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
+         const struct anv_image_binding *list_img_main_binding =
+            &list_image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
+         const bool main_binding_aliased =
+            img_main_binding->address64 ==
+            list_img_main_binding->address64 &&
+            img_main_binding->memory_range.size ==
+            list_img_main_binding->memory_range.size;
+
+         struct anv_image_binding *img_priv_binding =
+            &image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE];
+         struct anv_image_binding *list_img_priv_binding =
+            &list_image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE];
+         const bool priv_binding_aliased =
+            img_priv_binding->address.bo == list_img_priv_binding->address.bo;
+
+         if (main_binding_aliased && !priv_binding_aliased &&
+             memory_ranges_equal(img_priv_binding->memory_range,
+                                 list_img_priv_binding->memory_range)) {
+            ANV_DMR_BO_FREE(&image->vk.base, img_priv_binding->address.bo);
+            anv_device_release_bo(device, img_priv_binding->address.bo);
+            img_priv_binding->address.bo =
+               anv_bo_ref(list_img_priv_binding->address.bo);
+
+            /* Find the plane of the already existing image and use the same
+             * AUX-TT format.
+             */
+            bool aux_format_updated = false;
+            for (uint32_t p1 = 0; p1 < image->n_planes && !aux_format_updated; p1++) {
+               if (image->planes[p1].primary_surface.memory_range.binding !=
+                   ANV_IMAGE_MEMORY_BINDING_MAIN)
+                  continue;
+
+               for (uint32_t p2 = 0; p2 < list_image->n_planes && !aux_format_updated; p2++) {
+                  if (image->planes[p2].primary_surface.memory_range.binding !=
+                      ANV_IMAGE_MEMORY_BINDING_MAIN)
+                     continue;
+
+                  if (anv_address_equals(
+                         anv_address_add(
+                            image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].address,
+                            image->planes[p1].primary_surface.memory_range.offset),
+                         anv_address_add(
+                            list_image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].address,
+                            list_image->planes[p2].primary_surface.memory_range.offset))) {
+
+                     /* Sync AUX format & AUX-TT format bits */
+                     image->planes[p1].aux_format = list_image->planes[p2].aux_format;
+                     image->planes[p1].aux_tt.format_bits =
+                        list_image->planes[p2].aux_tt.format_bits;
+                     aux_format_updated = true;
+                  }
+               }
+            }
+            break;
+         }
+      }
+
+      list_addtail(&image->link, &device->image_private_objects);
+      simple_mtx_unlock(&device->mutex);
+      image->device_registered = true;
+   }
+
    /* Now that we have the BO, finalize CCS setup. */
    for (int p = 0; p < image->n_planes; ++p) {
       enum anv_image_memory_binding binding =
@@ -3357,51 +3447,6 @@ anv_bind_image_memory(struct anv_device *device,
                 image->planes[p].aux_usage == ISL_AUX_USAGE_STC_CCS);
          image->planes[p].aux_usage = ISL_AUX_USAGE_NONE;
       }
-   }
-
-   if (image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE].address.bo != NULL &&
-       !image->device_registered) {
-      simple_mtx_lock(&device->mutex);
-
-      /* For the purpose of enabling compression with
-       * VK_IMAGE_CREATE_ALIAS_BIT, try to replace the image's private BO with
-       * one from a device-registered image. If the app intends the two images
-       * to alias each other, the attempt will succeed.
-       */
-      list_for_each_entry(struct anv_image, list_image,
-                          &device->image_private_objects, link) {
-         assert(!image->disjoint);
-         const struct anv_image_binding *img_main_binding =
-            &image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
-         const struct anv_image_binding *list_img_main_binding =
-            &list_image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
-         const bool main_binding_aliased =
-            img_main_binding->address64 ==
-            list_img_main_binding->address64 &&
-            img_main_binding->memory_range.size ==
-            list_img_main_binding->memory_range.size;
-
-         struct anv_image_binding *img_priv_binding =
-            &image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE];
-         struct anv_image_binding *list_img_priv_binding =
-            &list_image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE];
-         const bool priv_binding_aliased =
-            img_priv_binding->address.bo == list_img_priv_binding->address.bo;
-
-         if (main_binding_aliased && !priv_binding_aliased &&
-             memory_ranges_equal(img_priv_binding->memory_range,
-                                 list_img_priv_binding->memory_range)) {
-            ANV_DMR_BO_FREE(&image->vk.base, img_priv_binding->address.bo);
-            anv_device_release_bo(device, img_priv_binding->address.bo);
-            img_priv_binding->address.bo =
-               anv_bo_ref(list_img_priv_binding->address.bo);
-            break;
-         }
-      }
-
-      list_addtail(&image->link, &device->image_private_objects);
-      simple_mtx_unlock(&device->mutex);
-      image->device_registered = true;
    }
 
    if (bind_status)
