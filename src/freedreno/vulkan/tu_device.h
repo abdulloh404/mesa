@@ -234,6 +234,9 @@ struct tu6_global
       uint32_t pad[7];
    } flush_base[4];
 
+   volatile uint32_t vsc_tess_overflow;
+   uint32_t _pad6;
+
    alignas(16) uint32_t cs_indirect_xyz[12];
 
    uint32_t vsc_state[32];
@@ -385,6 +388,7 @@ struct tu_device
 
    uint32_t vsc_draw_strm_pitch;
    uint32_t vsc_prim_strm_pitch;
+   uint32_t vsc_tess_strm_pitch;
    BITSET_DECLARE(custom_border_color, TU_BORDER_COLOR_COUNT);
    mtx_t mutex;
 

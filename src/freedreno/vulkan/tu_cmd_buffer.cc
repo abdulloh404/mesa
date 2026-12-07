@@ -262,6 +262,7 @@ tu6_lazy_init_vsc(struct tu_cmd_buffer *cmd)
 
    uint32_t vsc_draw_overflow = global->vsc_draw_overflow;
    uint32_t vsc_prim_overflow = global->vsc_prim_overflow;
+   uint32_t vsc_tess_overflow = global->vsc_tess_overflow;
 
    if (vsc_draw_overflow >= dev->vsc_draw_strm_pitch) {
       dev->vsc_draw_strm_pitch = (dev->vsc_draw_strm_pitch - VSC_PAD) * 2 + VSC_PAD;
@@ -273,8 +274,14 @@ tu6_lazy_init_vsc(struct tu_cmd_buffer *cmd)
       perf_debug(cmd->device, "VSC prim stream overflow, increasing pitch to %u", dev->vsc_prim_strm_pitch);
    }
 
+   if (vsc_tess_overflow >= dev->vsc_tess_strm_pitch) {
+      dev->vsc_tess_strm_pitch = (dev->vsc_tess_strm_pitch - VSC_PAD) * 2 + VSC_PAD;
+      perf_debug(cmd->device, "VSC tess stream overflow, increasing pitch to %u", dev->vsc_tess_strm_pitch);
+   }
+
    cmd->vsc_prim_strm_pitch = dev->vsc_prim_strm_pitch;
    cmd->vsc_draw_strm_pitch = dev->vsc_draw_strm_pitch;
+   cmd->vsc_tess_strm_pitch = dev->physical_device->info->chip >= A7XX ? dev->vsc_tess_strm_pitch : 0;
 
    mtx_unlock(&dev->mutex);
 
@@ -282,14 +289,18 @@ tu6_lazy_init_vsc(struct tu_cmd_buffer *cmd)
    uint32_t draw_strm_size = cmd->vsc_draw_strm_pitch * num_vsc_pipes;
    uint32_t draw_strm_size_size = 4 * num_vsc_pipes;
    uint32_t state_size = 4 * num_vsc_pipes;
+   uint32_t tess_strm_size = cmd->vsc_tess_strm_pitch * num_vsc_pipes;
+   uint32_t tess_strm_size_size = cmd->vsc_tess_strm_pitch ? 4 * num_vsc_pipes : 0;
 
    cmd->vsc_size =
-      prim_strm_size + draw_strm_size + draw_strm_size_size + state_size;
+      prim_strm_size + draw_strm_size + draw_strm_size_size + state_size + tess_strm_size + tess_strm_size_size;
 
    cmd->vsc_prim_strm_offset = 0;
    cmd->vsc_draw_strm_offset = prim_strm_size;
    cmd->vsc_draw_strm_size_offset = cmd->vsc_draw_strm_offset + draw_strm_size;
    cmd->vsc_state_offset = cmd->vsc_draw_strm_size_offset + draw_strm_size_size;
+   cmd->vsc_tess_strm_offset = cmd->vsc_state_offset + state_size;
+   cmd->vsc_tess_strm_size_offset = cmd->vsc_tess_strm_offset + tess_strm_size;
    cmd->vsc_initialized = true;
 }
 
@@ -357,13 +368,17 @@ tu_emit_vsc(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
       tu_cs_emit_pkt4(cs, REG_A6XX_VSC_PIPE_DATA_DRAW_BASE, 2);
       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_draw_strm_offset);
    } else {
-      tu_cs_emit_pkt7(cs, CP_SET_PSEUDO_REG, 3 * 3);
+      tu_cs_emit_pkt7(cs, CP_SET_PSEUDO_REG, 5 * 3);
       tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_PIPE_DATA_DRAW_BASE));
       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_draw_strm_offset);
       tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_SIZE_BASE));
       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_draw_strm_size_offset);
       tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_PIPE_DATA_PRIM_BASE));
       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_prim_strm_offset);
+      tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_PIPE_DATA_TESS_BASE));
+      tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_tess_strm_offset);
+      tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_TESS_SIZE_BASE));
+      tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_tess_strm_size_offset);
    }
 }
 
@@ -1284,7 +1299,7 @@ tu_cs_emit_draw_state(struct tu_cs *cs, uint32_t id, struct tu_draw_state state)
                     CP_SET_DRAW_STATE__0_SYSMEM;
       break;
    case TU_DRAW_STATE_VS_BINNING:
-   case TU_DRAW_STATE_GS_BINNING:
+   case TU_DRAW_STATE_HS_DS_GS_BINNING:
       enable_mask = CP_SET_DRAW_STATE__0_BINNING;
       break;
    case TU_DRAW_STATE_INPUT_ATTACHMENTS_GMEM:
@@ -1357,7 +1372,7 @@ tu_cs_emit_draw_state(struct tu_cs *cs, uint32_t id, struct tu_draw_state state)
        id == TU_DRAW_STATE_HS ||
        id == TU_DRAW_STATE_DS ||
        id == TU_DRAW_STATE_GS ||
-       id == TU_DRAW_STATE_GS_BINNING ||
+       id == TU_DRAW_STATE_HS_DS_GS_BINNING ||
        id == TU_DRAW_STATE_FS ||
        state.writeable)
       enable_mask |= CP_SET_DRAW_STATE__0_DIRTY;
@@ -1505,7 +1520,7 @@ use_sysmem_rendering(struct tu_cmd_buffer *cmd,
       return true;
    }
 
-   if (cmd->state.rp.has_tess) {
+   if (cmd->state.rp.has_tess && cmd->device->physical_device->info->chip < A7XX) {
       cmd->state.rp.force_render_mode_reason = "Uses tessellation shaders";
       return true;
    }
@@ -1750,7 +1765,8 @@ tu6_emit_tile_select(struct tu_cmd_buffer *cmd,
       tu_cs_emit_pkt7(cs, CP_SET_MODE, 1);
       tu_cs_emit(cs, 0x0);
 
-      tu_cs_emit_pkt7(cs, CP_SET_BIN_DATA5_OFFSET, abs_mask ? 5 : 4);
+      bool tess = CHIP >= A7XX;
+      tu_cs_emit_pkt7(cs, CP_SET_BIN_DATA5_OFFSET, (abs_mask ? 5 : 4) + (tess ? 2 : 0));
       /* A702 also sets BIT(0) but that hangchecks */
       tu_cs_emit(cs, vsc->pipe_sizes[tile->pipe] |
                      CP_SET_BIN_DATA5_0_VSC_N(slot) |
@@ -1761,6 +1777,10 @@ tu6_emit_tile_select(struct tu_cmd_buffer *cmd,
       tu_cs_emit(cs, tile->pipe * cmd->vsc_draw_strm_pitch);
       tu_cs_emit(cs, tile->pipe * 4);
       tu_cs_emit(cs, tile->pipe * cmd->vsc_prim_strm_pitch);
+      if (tess) {
+         tu_cs_emit(cs, tile->pipe * cmd->vsc_tess_strm_pitch);
+         tu_cs_emit(cs, tile->pipe * 4);
+      }
    }
 
    if (util_is_power_of_two_nonzero(tile->slot_mask))
@@ -2288,6 +2308,13 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
       tu_cs_emit_write_reg(cs, magic_reg.reg, value);
    }
 
+   if (CHIP >= A7XX) {
+      tu_cs_emit_regs(cs, VSC_PIPE_DATA_TESS_BASE(CHIP, .qword = 0),
+                      VSC_PIPE_DATA_TESS_STRIDE(CHIP),
+                      VSC_PIPE_DATA_TESS_LENGTH(CHIP));
+      tu_cs_emit_regs(cs, VSC_TESS_SIZE_BASE(CHIP, .qword = 0));
+   }
+
    if (dev->physical_device->info->props.has_attachment_shading_rate) {
       tu_cs_emit_regs(cs, GRAS_LRZ_QUALITY_LOOKUP_TABLE_REG(CHIP, 0,
                            fd_gras_shading_rate_lut(0)));
@@ -2393,13 +2420,8 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
    }
 
    if (CHIP >= A7XX) {
-      /* Blob sets these two per draw. */
+      /* Blob sets it per draw. */
       tu_cs_emit_regs(cs, PC_HS_BUFFER_SIZE(CHIP, TU_TESS<CHIP>::PARAM_SIZE));
-      /* Blob adds a bit more space ({0x10, 0x20, 0x30, 0x40} bytes)
-       * but the meaning of this additional space is not known,
-       * so we play safe and don't add it.
-       */
-      tu_cs_emit_regs(cs, PC_TF_BUFFER_SIZE(CHIP, TU_TESS<CHIP>::FACTOR_SIZE));
    }
 
    /* There is an optimization to skip executing draw states for draws with no
@@ -2443,6 +2465,9 @@ static void
 tu_emit_bin_preamble(struct tu_device *dev, struct tu_cs *cs, bool bv)
 {
    tu6_init_static_regs<CHIP>(dev, cs);
+
+   if (CHIP >= A7XX && dev->tess_bo)
+      tu_cs_emit_regs(cs, PC_TESS_BASE(CHIP, .qword = dev->tess_bo->iova));
 
    if (!bv)
       emit_rb_ccu_cntl<CHIP>(cs, dev, true);
@@ -2701,8 +2726,11 @@ update_vsc_pipe(struct tu_cmd_buffer *cmd,
                    A6XX_VSC_PIPE_DATA_DRAW_STRIDE(cmd->vsc_draw_strm_pitch),
                    A6XX_VSC_PIPE_DATA_DRAW_LENGTH(cmd->vsc_draw_strm_pitch - VSC_PAD));
 
-   if (CHIP >= A7XX)
+   if (CHIP >= A7XX) {
       tu_cs_emit_regs(cs, VSC_UNKNOWN_0D08(CHIP, 0));
+      tu_cs_emit_regs(cs, VSC_PIPE_DATA_TESS_STRIDE(CHIP, cmd->vsc_tess_strm_pitch),
+                      VSC_PIPE_DATA_TESS_LENGTH(CHIP, cmd->vsc_tess_strm_pitch - VSC_PAD));
+   }
 }
 
 static void
@@ -2727,6 +2755,18 @@ emit_vsc_overflow_test(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
                         .ref = cmd->vsc_prim_strm_pitch - VSC_PAD,
                         .write_data = cmd->vsc_prim_strm_pitch,
                       });
+   }
+
+   /* The tess stream stays empty without tessellation, so the polling can be skipped. */
+   if (cmd->vsc_tess_strm_pitch && cmd->state.rp.has_tess) {
+      for (int i = 0; i < used_pipe_count; i++) {
+         cs->cond_write(tu_gpuva(global_iova(cmd, vsc_tess_overflow)),
+                        VSC_PIPE_DATA_TESS_SIZE_REG(A7XX, i), {
+                           .function = WRITE_GE,
+                           .ref = cmd->vsc_tess_strm_pitch - VSC_PAD,
+                           .write_data = cmd->vsc_tess_strm_pitch,
+                         });
+      }
    }
 
    tu_cs_emit_pkt7(cs, CP_WAIT_MEM_WRITES, 0);
@@ -2846,8 +2886,7 @@ tu6_emit_binning_pass(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
     * PROGRAM_BINNING to PROGRAM, which invalidates const state (XS_CONST states)
     * so make sure these states are re-emitted
     * (eventually these states shouldn't exist at all with shader prologue)
-    * only VS and GS are invalidated, as FS isn't emitted in binning pass,
-    * and we don't use HW binning when tesselation is used
+    * only VS and GS are invalidated, as FS isn't emitted in binning pass
     */
    tu_cs_emit_pkt7(cs, CP_SET_DRAW_STATE, 3);
    tu_cs_emit(cs, CP_SET_DRAW_STATE__0_COUNT(0) |
@@ -5774,7 +5813,7 @@ tu_CmdBindPipeline(VkCommandBuffer commandBuffer,
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS, pipeline->program.hs_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_DS, pipeline->program.ds_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS, pipeline->program.gs_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS_BINNING, pipeline->program.gs_binning_state);
+      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS_DS_GS_BINNING, pipeline->program.hs_ds_gs_binning_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_FS, pipeline->program.fs_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VPC, pipeline->program.vpc_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_PRIM_MODE_GMEM, pipeline->prim_order.state_gmem);
@@ -8690,6 +8729,27 @@ tu_flush_dynamic_input_attachments(struct tu_cmd_buffer *cmd)
    }
 }
 
+/* Maximum number of patches that fit into both tess factor and param buffers. */
+template <chip CHIP>
+static uint32_t
+tu6_tess_subdraw_patches(struct tu_cmd_buffer *cmd)
+{
+   const struct tu_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
+   const struct tu_shader *tcs = cmd->state.shaders[MESA_SHADER_TESS_CTRL];
+
+   if (tcs->variant->output_size == 0)
+      return 0;
+
+   uint32_t patches = MIN2(TU_TESS<CHIP>::FACTOR_SIZE / ir3_tess_factor_stride(tes->variant->key.tessellation),
+                           TU_TESS<CHIP>::PARAM_SIZE / (tcs->variant->output_size * 4));
+
+   /* A8XX uses the tess buffers in two halves, each holding one subdraw. */
+   if (CHIP >= A8XX)
+      patches /= 2;
+
+   return patches;
+}
+
 template <chip CHIP>
 static VkResult
 tu6_draw_common(struct tu_cmd_buffer *cmd,
@@ -8804,31 +8864,33 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
                tess_params->output_lower_left));
    }
 
-   if (((cmd->state.dirty & (TU_CMD_DIRTY_TES | TU_CMD_DIRTY_TCS)) ||
-        BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty,
-                    MESA_VK_DYNAMIC_TS_PATCH_CONTROL_POINTS)) &&
+   if (((cmd->state.dirty & (TU_CMD_DIRTY_TES | TU_CMD_DIRTY_TCS | TU_CMD_DIRTY_DRAW_STATE)) ||
+        BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty, MESA_VK_DYNAMIC_TS_PATCH_CONTROL_POINTS)) &&
        cmd->state.shaders[MESA_SHADER_TESS_CTRL]->variant) {
-      const struct tu_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
-      const struct tu_shader *tcs = cmd->state.shaders[MESA_SHADER_TESS_CTRL];
-
-      /* maximum number of patches that can fit in tess factor/param buffers */
-      uint32_t subdraw_size =
-         tcs->variant->output_size != 0
-            ? MIN2(
-                 TU_TESS<CHIP>::FACTOR_SIZE /
-                    ir3_tess_factor_stride(tes->variant->key.tessellation),
-                 TU_TESS<CHIP>::PARAM_SIZE / (tcs->variant->output_size * 4))
-            : 0;
-
-      /* For gen8 tess_bo is sized for two draws, adjust subdraw size accordingly: */
-      if (CHIP >= A8XX)
-         subdraw_size /= 2;
+      const uint32_t subdraw_patches = tu6_tess_subdraw_patches<CHIP>(cmd);
 
       /* convert from # of patches to draw count */
-      subdraw_size *= cmd->vk.dynamic_graphics_state.ts.patch_control_points;
+      uint32_t subdraw_size = subdraw_patches * cmd->vk.dynamic_graphics_state.ts.patch_control_points;
 
       tu_cs_emit_pkt7(cs, CP_SET_SUBDRAW_SIZE, 1);
       tu_cs_emit(cs, subdraw_size);
+
+      /* The HW doesn't always respect the subdraw size:
+       * - A7XX: for instanced draws it splits the patches of one instance at the subdraw size, but packs patches
+       *   of several consecutive instances into one batch as long as they fit into PC_TF_BUFFER_SIZE.
+       * - A8XX: each half of the buffers takes PC_TF_BUFFER_SIZE / 2 / factor stride patches, regardless of the
+       *   subdraw size, even for non-instanced draws.
+       * PC_TF_BUFFER_SIZE then holds exactly one subdraw (two on A8XX), so both limits give the same number of
+       * patches.
+       */
+      if (CHIP >= A7XX) {
+         const struct tu_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
+         const uint32_t factor_halves = CHIP >= A8XX ? 2 : 1;
+         tu_cs_emit_regs(
+            cs, PC_TF_BUFFER_SIZE(CHIP, subdraw_patches ? factor_halves * subdraw_patches *
+                                                             ir3_tess_factor_stride(tes->variant->key.tessellation)
+                                                        : TU_TESS<CHIP>::FACTOR_SIZE));
+      }
    }
 
    bool dirty_lrz =
@@ -8932,7 +8994,7 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS, program->hs_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_DS, program->ds_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS, program->gs_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS_BINNING, program->gs_binning_state);
+      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS_DS_GS_BINNING, program->hs_ds_gs_binning_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_FS, program->fs_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VPC, program->vpc_state);
       tu_cs_emit_draw_state(cs, TU_DRAW_STATE_PRIM_MODE_GMEM, cmd->state.prim_order_gmem);

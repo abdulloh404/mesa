@@ -859,7 +859,7 @@ fd6_emit_static_non_context_regs(struct fd_context *ctx, fd_cs &cs)
 {
    struct fd_screen *screen = ctx->screen;
 
-   fd_ncrb<CHIP> ncrb(cs, 28 + ARRAY_SIZE(screen->info->magic_raw));
+   fd_ncrb<CHIP> ncrb(cs, 34 + ARRAY_SIZE(screen->info->magic_raw));
 
    if (CHIP == A7XX) {
       /* On A7XX, RB_CCU_CNTL was broken into two registers, RB_CCU_CNTL which has
@@ -902,6 +902,13 @@ fd6_emit_static_non_context_regs(struct fd_context *ctx, fd_cs &cs)
       }
 
       ncrb.add({ .reg = magic_reg.reg, .value = value });
+   }
+
+   if (CHIP >= A7XX) {
+      ncrb.add(VSC_PIPE_DATA_TESS_BASE(CHIP, .qword = 0));
+      ncrb.add(VSC_PIPE_DATA_TESS_STRIDE(CHIP));
+      ncrb.add(VSC_PIPE_DATA_TESS_LENGTH(CHIP));
+      ncrb.add(VSC_TESS_SIZE_BASE(CHIP, .qword = 0));
    }
 
    /* gen8 moves magic reg setup to KMD and blocks access from UMD:
@@ -1042,13 +1049,8 @@ fd6_emit_static_context_regs(struct fd_context *ctx, fd_cs &cs)
    if (CHIP >= A7XX) {
       crb.add(VPC_UNKNOWN_CNTL(CHIP));
 
-      /* Blob sets these two per draw. */
+      /* Blob sets it per draw. */
       crb.add(PC_HS_BUFFER_SIZE(CHIP, FD6_TESS<CHIP>::PARAM_SIZE));
-      /* Blob adds a bit more space ({0x10, 0x20, 0x30, 0x40} bytes)
-       * but the meaning of this additional space is not known,
-       * so we play safe and don't add it.
-       */
-      crb.add(PC_TF_BUFFER_SIZE(CHIP, FD6_TESS<CHIP>::FACTOR_SIZE));
 
       if (screen->info->props.has_attachment_shading_rate) {
          for (int i = 0; i < 2; i++) {

@@ -21,15 +21,14 @@
 #include "tu_pipeline.h"
 #include "tu_tile_config.h"
 
-enum tu_draw_state_group_id
-{
+enum tu_draw_state_group_id {
    TU_DRAW_STATE_PROGRAM_CONFIG,
    TU_DRAW_STATE_VS,
    TU_DRAW_STATE_VS_BINNING,
    TU_DRAW_STATE_HS,
    TU_DRAW_STATE_DS,
    TU_DRAW_STATE_GS,
-   TU_DRAW_STATE_GS_BINNING,
+   TU_DRAW_STATE_HS_DS_GS_BINNING,
    TU_DRAW_STATE_VPC,
    TU_DRAW_STATE_FS,
    TU_DRAW_STATE_VB,
@@ -798,6 +797,8 @@ struct tu_cmd_buffer
    uint32_t vsc_prim_strm_pitch;
    uint32_t vsc_draw_strm_offset, vsc_draw_strm_size_offset;
    uint32_t vsc_prim_strm_offset, vsc_state_offset;
+   uint32_t vsc_tess_strm_pitch;
+   uint32_t vsc_tess_strm_offset, vsc_tess_strm_size_offset;
    uint64_t vsc_size;
    bool vsc_initialized;
 

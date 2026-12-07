@@ -2867,6 +2867,13 @@ tu_device_destroy_mutexes(struct tu_device *device)
    }
 }
 
+template <chip CHIP>
+static VkResult
+tu_init_tess_bo(struct tu_device *dev)
+{
+   return tu_bo_init_new(dev, NULL, &dev->tess_bo, TU_TESS<CHIP>::BO_SIZE, TU_BO_ALLOC_INTERNAL_RESOURCE, "tess");
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL
 tu_CreateDevice(VkPhysicalDevice physicalDevice,
                 const VkDeviceCreateInfo *pCreateInfo,
@@ -3101,9 +3108,11 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    if (TU_DEBUG(GMEM_WARMUP)) {
       device->vsc_draw_strm_pitch = 0x4000  + VSC_PAD;
       device->vsc_prim_strm_pitch = 0x80000 + VSC_PAD;
+      device->vsc_tess_strm_pitch = 0x80000 + VSC_PAD;
    } else {
       device->vsc_draw_strm_pitch = 0x1000 + VSC_PAD;
       device->vsc_prim_strm_pitch = 0x4000 + VSC_PAD;
+      device->vsc_tess_strm_pitch = 0x4000 + VSC_PAD;
    }
 
    if (device->vk.enabled_features.customBorderColors)
@@ -3253,6 +3262,14 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    if (autotune_disable_preempt_optimize)
       device->autotune->disable_preempt_optimize();
 
+   if (device->vk.enabled_features.tessellationShader) {
+      result = TU_CALLX(device, tu_init_tess_bo)(device);
+      if (result != VK_SUCCESS) {
+         vk_startup_errorf(device->instance, result, "tess bo");
+         goto fail_tess_bo;
+      }
+   }
+
    result = tu_init_bin_preamble(device);
    if (result != VK_SUCCESS)
       goto fail_bin_preamble;
@@ -3330,6 +3347,9 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 fail_timeline_cond:
 fail_QCTDD09112208_cmdbuf_start_cs:
 fail_bin_preamble:
+   if (device->tess_bo)
+      tu_bo_finish(device, device->tess_bo);
+fail_tess_bo:
 fail_autotune:
    delete device->autotune;
    fd_perfcntr_state_free(device->perfcntrs);
@@ -3407,6 +3427,9 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
 
    if (device->wave_pvtmem_bo.bo)
       tu_bo_finish(device, device->wave_pvtmem_bo.bo);
+
+   if (device->tess_bo)
+      tu_bo_finish(device, device->tess_bo);
 
    tu_destroy_clear_blit_shaders(device);
 

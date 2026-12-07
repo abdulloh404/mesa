@@ -1186,15 +1186,8 @@ tu_get_tess_iova(struct tu_device *dev,
                  uint64_t *tess_factor_iova,
                  uint64_t *tess_param_iova)
 {
-   /* Create the shared tess factor BO the first time tess is used on the device. */
-   if (!dev->tess_bo) {
-      mtx_lock(&dev->mutex);
-      if (!dev->tess_bo) {
-         tu_bo_init_new(dev, NULL, &dev->tess_bo, TU_TESS<CHIP>::BO_SIZE,
-                        TU_BO_ALLOC_INTERNAL_RESOURCE, "tess");
-      }
-      mtx_unlock(&dev->mutex);
-   }
+   /* Allocated at device creation when tessellation is enabled. */
+   assert(dev->tess_bo);
 
    *tess_factor_iova = dev->tess_bo->iova;
    *tess_param_iova = dev->tess_bo->iova + TU_TESS<CHIP>::FACTOR_SIZE;
@@ -2423,10 +2416,11 @@ tu_emit_program_state(struct tu_cs *sub_cs,
 
    prog->vs_state = draw_states[MESA_SHADER_VERTEX];
 
-  /* Don't use the binning pass variant when GS is present because we don't
-   * support compiling correct binning pass variants with GS.
-   */
-   if (variants[MESA_SHADER_GEOMETRY]) {
+   /* Don't use the binning pass variant when GS or tessellation is present
+    * because we don't support compiling correct binning pass variants for
+    * them, use the full VS instead.
+    */
+   if (variants[MESA_SHADER_GEOMETRY] || variants[MESA_SHADER_TESS_CTRL]) {
       prog->vs_binning_state = prog->vs_state;
    } else {
       prog->vs_binning_state =
@@ -2438,10 +2432,6 @@ tu_emit_program_state(struct tu_cs *sub_cs,
    prog->hs_state = draw_states[MESA_SHADER_TESS_CTRL];
    prog->ds_state = draw_states[MESA_SHADER_TESS_EVAL];
    prog->gs_state = draw_states[MESA_SHADER_GEOMETRY];
-   prog->gs_binning_state =
-      (safe_variants & (1u << MESA_SHADER_GEOMETRY)) ?
-      shaders[MESA_SHADER_GEOMETRY]->safe_const_binning_state :
-      shaders[MESA_SHADER_GEOMETRY]->binning_state;
    prog->fs_state = draw_states[MESA_SHADER_FRAGMENT];
 
    const struct ir3_shader_variant *vs = variants[MESA_SHADER_VERTEX];
@@ -2453,6 +2443,19 @@ tu_emit_program_state(struct tu_cs *sub_cs,
    tu_cs_begin_sub_stream(sub_cs, 512, &prog_cs);
    tu6_emit_vpc<CHIP>(&prog_cs, vs, hs, ds, gs, fs);
    prog->vpc_state = tu_cs_end_draw_state(sub_cs, &prog_cs);
+
+   /* The VPC draw state isn't executed in the binning pass. With tess it
+    * depends on all geometry stages, so emit it here without the FS.
+    */
+   if (hs) {
+      tu_cs_begin_sub_stream(sub_cs, 512, &prog_cs);
+      tu6_emit_vpc<CHIP>(&prog_cs, vs, hs, ds, gs, NULL);
+      prog->hs_ds_gs_binning_state = tu_cs_end_draw_state(sub_cs, &prog_cs);
+   } else {
+      prog->hs_ds_gs_binning_state = (safe_variants & (1u << MESA_SHADER_GEOMETRY))
+                                        ? shaders[MESA_SHADER_GEOMETRY]->safe_const_binning_state
+                                        : shaders[MESA_SHADER_GEOMETRY]->binning_state;
+   }
 
    const struct ir3_shader_variant *last_variant;
    const struct tu_shader *last_shader;

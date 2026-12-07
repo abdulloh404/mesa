@@ -102,8 +102,9 @@ struct tu_program_state
       struct tu_draw_state vs_state, vs_binning_state;
       struct tu_draw_state hs_state;
       struct tu_draw_state ds_state;
-      struct tu_draw_state gs_state, gs_binning_state;
+      struct tu_draw_state gs_state;
       struct tu_draw_state vpc_state;
+      struct tu_draw_state hs_ds_gs_binning_state;
       struct tu_draw_state fs_state;
 
       struct tu_push_constant_range shared_consts;
