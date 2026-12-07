@@ -8,13 +8,13 @@
 
 #include "rkt_ml.h"
 
-struct pipe_resource *
-rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
-                 const struct pipe_ml_operation *poperation);
+uint8_t *
+rkt_fill_weights(const struct pipe_ml_operation *poperation, unsigned *size);
 
-struct pipe_resource *
-rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
-                const struct pipe_ml_operation *poperation,
-                unsigned *truncate_bits);
+float rkt_max_weights_scale(const struct pipe_ml_operation *poperation);
+
+uint8_t *
+rkt_fill_biases(const struct pipe_ml_operation *poperation,
+                unsigned *truncate_bits, unsigned *size);
 
 #endif /* RKT_COEFS_H */

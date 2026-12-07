@@ -8,8 +8,8 @@
 
 #include "rkt_ml.h"
 
-void rkt_fill_regcmd(struct rkt_ml_subgraph *subgraph,
-                     const struct rkt_operation *operation,
-                     struct util_dynarray *regs, unsigned task_num);
+void rkt_fill_regcmd(const struct rkt_operation *operation,
+                     struct util_dynarray *regs, struct util_dynarray *relocs,
+                     unsigned task_num);
 
 #endif /* RKT_REGCMD_H */
