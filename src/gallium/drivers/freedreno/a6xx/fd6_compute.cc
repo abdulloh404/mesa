@@ -335,20 +335,19 @@ fd6_get_compute_state_info(struct pipe_context *pctx, void *cso, struct pipe_com
    const struct fd_dev_info *info = fd_context(pctx)->screen->info;
    uint32_t threadsize_base = info->threadsize_base;
 
-   cinfo->max_threads = threadsize_base * info->max_waves;
    cinfo->simd_sizes = threadsize_base;
    cinfo->preferred_simd_size = threadsize_base;
 
    if (info->props.supports_double_threadsize && v->info.double_threadsize) {
-      cinfo->max_threads *= 2;
       cinfo->simd_sizes *= 2;
       cinfo->preferred_simd_size *= 2;
    }
 
-   unsigned reg_file_size_vec4 = info->props.reg_size_vec4 * threadsize_base * info->wave_granularity;
-   unsigned vec4_regs_per_thread = MAX2(v->info.max_reg + 1, 1);
-
-   cinfo->max_threads = MIN2(cinfo->max_threads, reg_file_size_vec4 / vec4_regs_per_thread);
+   /* Only a barrier needs every wave of the work-group resident at once. */
+   if (v->has_barrier)
+      cinfo->max_threads = cinfo->preferred_simd_size * v->info.max_waves;
+   else
+      cinfo->max_threads = v->compiler->max_variable_workgroup_size;
 
    cinfo->private_memory = v->pvtmem_size;
 }

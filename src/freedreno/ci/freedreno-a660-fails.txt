@@ -61,9 +61,8 @@ SPIRV new,Fail
 SPIRV new@op_neg_half,Fail
 SPIRV new@op_spec_constant_half_simple,Fail
 
-# Test bug, doesn't properly compute wave divergence point with wave128:
+# Test bug, expects get_sub_group_size() to count the work-items of a partial subgroup:
 Subgroups,Fail
-Subgroups@subgroup_functions_clustered_reduce,Fail
 Subgroups@subgroup_functions_ballot,Fail
 
 #

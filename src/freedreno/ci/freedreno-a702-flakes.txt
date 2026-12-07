@@ -8,8 +8,3 @@ dEQP-VK.glsl.shader_clock.*.clockRealtime.*EXT
 
 Device timer
 Device timer@device_and_host_timers
-
-# spurrious CL_OUT_OF_RESOURCES fails (hangcheck?): vstore_local,
-# vstore_private, fp2int, expected
-# deqp-runner does not report these properly
-Basic

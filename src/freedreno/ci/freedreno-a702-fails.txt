@@ -61,16 +61,6 @@ program@execute@vector-conversion,Fail
 ## A702-specific
 #
 
-#   Build options: -D WORKSIZE=256 -cl-std=CL1.2
-# Unexpected CL error: CL_INVALID_WORK_GROUP_SIZE -54
-program@bitcoin: phatk kernel,Fail
-
-#  Global work size and local work size is: {512, 0, 0}
-# Unexpected CL error: CL_INVALID_WORK_GROUP_SIZE -54
-#  Global work size and local work size is: {1, 512, 0}
-# Unexpected CL error: CL_INVALID_WORK_GROUP_SIZE -54
-program@run kernel with max work item sizes,Fail
-
 # Expecting 0.500000 (0x3f000000) with tolerance 0.000000 (0 ulps), but got 1.000000 (0x3f800000)
 program@execute@sampler@read from image using linear filtering and normalized coords,Fail
 # Expecting 0.500000 (0x3f000000) with tolerance 0.000000 (0 ulps), but got 1.000000 (0x3f800000)
@@ -128,10 +118,6 @@ gmem-dEQP-VK.sparse_resources.buffer.ssbo.read_write.sparse_residency_non_reside
 SPIRV new,Fail
 SPIRV new@op_neg_half,Fail
 SPIRV new@op_spec_constant_half_simple,Fail
-
-Atomics,Fail
-Atomics@atomic_and,Fail
-Atomics@atomic_or,Fail
 
 # CTS bug - https://gerrit.khronos.org/c/vk-gl-cts/+/21783
 dEQP-VK.renderpasses.dynamic_rendering.complete_secondary_cmd_buff.fragment_density_map.1_view.render.density_formula.1_sample.static_subsampled_4_4,Fail

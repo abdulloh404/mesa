@@ -1240,9 +1240,13 @@ impl DeviceBase {
     }
 
     pub fn create_context(&self, prio: PipeContextPrio) -> Option<PipeContext> {
+        // Remove any dead context.
+        let mut ctxs = self.reusable_ctx();
+        ctxs.retain(|ctx| ctx.device_reset_status() == pipe_reset_status::PIPE_NO_RESET);
+
         // We only cache for Med prio contexts for now.
         let res = (prio == PipeContextPrio::Med)
-            .then(|| self.reusable_ctx().pop())
+            .then(|| ctxs.pop())
             .flatten()
             .or_else(|| PipeContext::new(prio, &self.screen))?;
 

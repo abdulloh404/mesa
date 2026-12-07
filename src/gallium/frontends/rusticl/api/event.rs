@@ -52,6 +52,12 @@ unsafe impl CLInfo<cl_profiling_info> for cl_event {
             return Err(CL_PROFILING_INFO_NOT_AVAILABLE);
         };
 
+        // CL_PROFILING_INFO_NOT_AVAILABLE [...] if the execution status of the command identified
+        // by event is not CL_COMPLETE
+        if event.status() != CL_COMPLETE as cl_int {
+            return Err(CL_PROFILING_INFO_NOT_AVAILABLE);
+        }
+
         let res = match *q {
             CL_PROFILING_COMMAND_QUEUED => gpu.get_time(EventTimes::Queued),
             CL_PROFILING_COMMAND_SUBMIT => gpu.get_time(EventTimes::Submit),
@@ -62,13 +68,11 @@ unsafe impl CLInfo<cl_profiling_info> for cl_event {
             _ => return Err(CL_INVALID_VALUE),
         };
 
-        // We do not have a strong reference to the queue, so just error when the result is 0.
-        if event.status() != CL_COMPLETE as cl_int || res == 0 {
-            // CL_PROFILING_INFO_NOT_AVAILABLE if the CL_QUEUE_PROFILING_ENABLE flag is not set for
-            // the command-queue, if the execution status of the command identified by event is not
-            // CL_COMPLETE
+        // CL_PROFILING_INFO_NOT_AVAILABLE if the CL_QUEUE_PROFILING_ENABLE flag is not set for
+        // the command-queue
+        let Some(res) = res else {
             return Err(CL_PROFILING_INFO_NOT_AVAILABLE);
-        }
+        };
 
         v.write::<cl_ulong>(res)
     }
