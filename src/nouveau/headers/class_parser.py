@@ -4,6 +4,7 @@
 # probably needs python3.9
 
 import argparse
+import itertools
 import os.path
 import sys
 import re
@@ -27,6 +28,7 @@ METHOD_ARRAY_SIZES = {
     'SET_COLOR_COMPRESSION'                                 : 8,
     'SET_COLOR_CLEAR_VALUE'                                 : 4,
     'SET_CT_WRITE'                                          : 8,
+    'SET_CTX_DMA'                                           : 32,
     # For compute, this is only 8:
     'SET_MME_SHADOW_SCRATCH'                                : 256,
     'SET_MULTI_VIEW_RENDER_TARGET_ARRAY_INDEX_OFFSET'       : 4,
@@ -57,8 +59,8 @@ METHOD_ARRAY_SIZES = {
 def method_array_size(name):
     for (glob, value) in METHOD_ARRAY_SIZES.items():
         if glob_match(glob, name):
-            return value
-    return 0
+            return (value,)
+    return None
 
 # Make array methods even if they aren't technically arrays
 METHOD_GEN_ARRAY = [
@@ -176,7 +178,7 @@ TEMPLATE_C = Template("""\
 
 <%def name="cases(mthd)">
   %if mthd.is_array:
-    %for i in range(mthd.array_size):
+    %for i in mthd.iter_array_indices():
     case ${nvcl}_${mthd.name}(${i}):
     %endfor
   % else:
@@ -220,7 +222,7 @@ P_PARSE_${nvcl}_MTHD(uint16_t idx)
     <% continue %>
   %endif
   %if mthd.is_array:
-    %for i in range(mthd.array_size):
+    %for i in mthd.iter_array_indices():
     case ${nvcl}_${mthd.name}(${i}):
         return "${nvcl}_${mthd.name}(${i})";
     %endfor
@@ -356,16 +358,23 @@ pub struct ${to_camel(mthd.name)} {
 % if not mthd.is_array:
 ## This trait lays out how the conversion to u32 happens
 impl Mthd for ${to_camel(mthd.name)} {
-    const ADDR: u16 = ${mthd.addr_expr(None)};
+    const ADDR: u16 = ${mthd.addr_expr};
     const CLASS: u16 = ${version[1].lower() if version is not None else nvcl.lower().replace("nv", "0x")};
 
-%else:
+%elif len(mthd.array_idx) == 1:
 impl ArrayMthd for ${to_camel(mthd.name)} {
     const CLASS: u16 = ${version[1].lower() if version is not None else nvcl.lower().replace("nv", "0x")};
 
-    fn addr(i: usize) -> u16 {
-        (${mthd.addr_expr('i')}).try_into().unwrap()
+    fn addr(
+% for idx in mthd.array_idx:
+        ${idx}: usize,
+% endfor
+    ) -> u16 {
+        (${mthd.addr_expr}).try_into().unwrap()
     }
+%else:
+// TODO: ${to_camel(mthd.name)} is a ${len(mthd.array_idx)}D array
+  <% continue %>
 %endif
 
     #[inline]
@@ -500,15 +509,23 @@ class Field(object):
             return re.sub(r'_+', '_', name)
 
 class Method(object):
-    def __init__(self, name, addr, is_array=False, array_size=None):
+    def __init__(self, name, addr, array_idx=None):
         self.name = name
         self.addr = addr
-        self.is_array = is_array
-        if array_size is None:
-            self.array_size = method_array_size(self.name)
-        else:
-            self.array_size = array_size
+        self.array_idx = array_idx
         self.fields = []
+
+        if array_idx is None:
+            # Don't pick an array size if we're not an array
+            self.array_size = None
+        else:
+            for i in array_idx:
+                assert i in self.addr
+            self.array_size = method_array_size(self.name)
+
+        if self.array_size is not None:
+            assert isinstance(self.array_size, tuple)
+            assert len(self.array_size) == len(array_idx)
 
     def __eq__(self, other):
         if not isinstance(other, Method):
@@ -516,27 +533,24 @@ class Method(object):
 
         return self.name == other.name and \
                self.addr == other.addr and \
-               self.is_array == other.is_array and \
+               self.array_idx == other.array_idx and \
                self.fields == other.fields
 
-    def addr_expr(self, idx_var):
-        expr = self.addr
-        if self.is_array:
-            # We don't support multiple-indexing but the headers aren't
-            # consistent in choosing i vs. j.
-            assert idx_var is not None
-            assert not ('i' in self.addr and 'j' in self.addr)
-            expr = re.sub(r'[ij]', idx_var, expr)
+    @property
+    def is_array(self):
+        return self.array_idx is not None
 
-            # Rust doesn't like extra parens
-            expr = expr.replace('(' + idx_var + ')', idx_var)
-        else:
-            assert not 'i' in self.addr and not 'j' in self.addr
+    def iter_array_indices(self):
+        assert self.is_array
+        if self.array_size is None:
+            return
+        for idx in itertools.product(*(range(i) for i in self.array_size)):
+            yield ','.join(str(i) for i in idx)
 
+    @property
+    def addr_expr(self):
         # Rust also doesn't like extra parens
-        expr = strip_parens(expr)
-
-        return expr
+        return strip_parens(self.addr)
 
     @property
     def is_float(self):
@@ -636,18 +650,22 @@ def parse_header(nvcl, f):
                     del methods[curmthd.name]
 
                 teststr = nvcl + "_"
-                is_array = False
                 if (':' in def_value):
                     continue
                 name = def_name.removeprefix(teststr)
-                if name.endswith("(i)"):
-                    is_array = True
-                    name = name.removesuffix("(i)")
-                if name.endswith("(j)"):
-                    is_array = True
-                    name = name.removesuffix("(j)")
 
-                curmthd = Method(name, def_value, is_array)
+                array_idx = None
+                if name.endswith("(i,j)"):
+                    array_idx = ('i', 'j')
+                    name = name.removesuffix("(i,j)")
+                else:
+                    for i in ['b', 'i', 'j']:
+                        suffix = f"({i})"
+                        if name.endswith(suffix):
+                            array_idx = (i,)
+                            name = name.removesuffix(suffix)
+
+                curmthd = Method(name, def_value, array_idx)
                 methods[name] = curmthd
                 state = 1
 
@@ -670,7 +688,7 @@ def parse_header(nvcl, f):
                 array_len += 1
 
             addr_calc = '({:#010x} + (i) * {})'.format(addr, stride)
-            mthd = Method(name, addr_calc, True)
+            mthd = Method(name, addr_calc, ('i',))
             mthd.fields = mthd0.fields
             methods[name] = mthd
 
