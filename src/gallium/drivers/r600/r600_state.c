@@ -622,6 +622,10 @@ static void *r600_create_sampler_state(struct pipe_context *ctx,
 	}
 
 	ss->seamless_cube_map = state->seamless_cube_map;
+	ss->pre_eg_is_regular_wrap = !state->seamless_cube_map ||
+		state->wrap_s != PIPE_TEX_WRAP_CLAMP_TO_EDGE ||
+		state->wrap_t != PIPE_TEX_WRAP_CLAMP_TO_EDGE ||
+		state->wrap_r != PIPE_TEX_WRAP_CLAMP_TO_EDGE;
 	ss->border_color_use = sampler_state_needs_border_color(state);
 
 	/* R_03C000_SQ_TEX_SAMPLER_WORD0_0 */
@@ -1847,11 +1851,10 @@ static void r600_emit_sampler_states(struct r600_context *rctx,
 	uint32_t dirty_mask = texinfo->states.dirty_mask;
 
 	while (dirty_mask) {
-		struct r600_pipe_sampler_state *rstate;
 		struct r600_pipe_sampler_view *rview;
 		unsigned i = u_bit_scan(&dirty_mask);
 
-		rstate = texinfo->states.states[i];
+		const struct r600_pipe_sampler_state *const rstate = texinfo->states.states[i];
 		assert(rstate);
 		rview = texinfo->views.views[i];
 
@@ -1862,31 +1865,33 @@ static void r600_emit_sampler_states(struct r600_context *rctx,
 		if (rview)
 			target = rview->base.texture->target;
 
+		uint32_t tex_sampler_words[3];
+		memcpy(tex_sampler_words, rstate->tex_sampler_words, sizeof(tex_sampler_words));
+
                 /* If seamless cube map is set, set the CAMP_(X|Y|Z) to
                  * SQ_TEX_WRAP which seems to trigger properly ignoring the
                  * texture wrap mode */
-                if (target == PIPE_TEXTURE_CUBE ||
-		    target == PIPE_TEXTURE_CUBE_ARRAY) {
-                   if (rstate->seamless_cube_map){
-                      uint32_t mask = ~(S_03C000_CLAMP_X(7) |
-                                        S_03C000_CLAMP_Y(7) |
-                                        S_03C000_CLAMP_Z(7));
-                      rstate->tex_sampler_words[0] &= mask;
-                   }
+                if (unlikely((target == PIPE_TEXTURE_CUBE ||
+			      target == PIPE_TEXTURE_CUBE_ARRAY) &&
+			     !rstate->pre_eg_is_regular_wrap)) {
+			uint32_t mask = ~(S_03C000_CLAMP_X(7) |
+					  S_03C000_CLAMP_Y(7) |
+					  S_03C000_CLAMP_Z(7));
+			tex_sampler_words[0] &= mask;
                 }
 
 		if (target == PIPE_TEXTURE_1D_ARRAY ||
 		    target == PIPE_TEXTURE_2D_ARRAY) {
-			rstate->tex_sampler_words[0] |= S_03C000_TEX_ARRAY_OVERRIDE(1);
+			tex_sampler_words[0] |= S_03C000_TEX_ARRAY_OVERRIDE(1);
 			texinfo->is_array_sampler[i] = true;
 		} else {
-			rstate->tex_sampler_words[0] &= C_03C000_TEX_ARRAY_OVERRIDE;
+			tex_sampler_words[0] &= C_03C000_TEX_ARRAY_OVERRIDE;
 			texinfo->is_array_sampler[i] = false;
 		}
 
 		radeon_emit(cs, PKT3(PKT3_SET_SAMPLER, 3, 0));
 		radeon_emit(cs, (resource_id_base + i) * 3);
-		radeon_emit_array(cs, rstate->tex_sampler_words, 3);
+		radeon_emit_array(cs, tex_sampler_words, 3);
 
 		if (rstate->border_color_use) {
 			union pipe_color_union border_color = {{0,0,0,1}};

@@ -368,6 +368,7 @@ struct r600_pipe_sampler_state {
 	union pipe_color_union		border_color;
 	bool				border_color_use;
 	bool				seamless_cube_map;
+	bool				pre_eg_is_regular_wrap;
 };
 
 /* needed for blitter save */
