@@ -6,6 +6,7 @@
 
 #include "vk_log.h"
 
+#include "nir/nir_serialize.h"
 #include "util/blob.h"
 #include "radv_descriptor_set.h"
 #include "radv_device.h"
@@ -17,6 +18,78 @@
 #include "radv_shader_graphics.h"
 #include "radv_shader_object.h"
 
+static struct radv_shader_object_retained_shaders *
+radv_shader_object_retain_shaders(const struct radv_shader_stage *stages)
+{
+   struct radv_shader_object_retained_shaders *retained_shaders;
+   uint32_t stage_count = 0;
+
+   for (unsigned s = 0; s < MESA_VULKAN_SHADER_STAGES; s++)
+      stage_count += stages[s].stage != MESA_SHADER_NONE;
+
+   retained_shaders = calloc(1, sizeof(*retained_shaders) + stage_count * sizeof(retained_shaders->stages[0]));
+   if (!retained_shaders)
+      return NULL;
+
+   for (unsigned s = 0; s < MESA_VULKAN_SHADER_STAGES; s++) {
+      if (stages[s].stage == MESA_SHADER_NONE)
+         continue;
+
+      const uint32_t i = retained_shaders->stage_count++;
+      struct radv_shader_layout *layout = &retained_shaders->stages[i].layout;
+      struct blob blob;
+
+      blob_init(&blob);
+      nir_serialize(&blob, stages[s].nir, true);
+      blob_finish_get_buffer(&blob, &retained_shaders->stages[i].serialized_nir,
+                             &retained_shaders->stages[i].serialized_nir_size);
+
+      retained_shaders->stages[i].stage = s;
+      retained_shaders->stages[i].next_stage = stages[s].next_stage;
+      retained_shaders->stages[i].key = stages[s].key;
+      *layout = stages[s].layout;
+
+      /* The descriptor mapping is only used by SPIR-V to NIR. */
+      layout->mapping = NULL;
+
+      for (uint32_t j = 0; j < layout->num_sets; j++) {
+         if (layout->set[j].layout)
+            vk_descriptor_set_layout_ref(&layout->set[j].layout->vk);
+      }
+   }
+
+   return retained_shaders;
+}
+
+static void
+radv_shader_object_destroy_retained_shaders(struct radv_device *device,
+                                            struct radv_shader_object_retained_shaders *retained_shaders)
+{
+   for (uint32_t i = 0; i < retained_shaders->stage_count; i++) {
+      const struct radv_shader_layout *layout = &retained_shaders->stages[i].layout;
+
+      for (uint32_t j = 0; j < layout->num_sets; j++) {
+         if (layout->set[j].layout)
+            vk_descriptor_set_layout_unref(&device->vk, &layout->set[j].layout->vk);
+      }
+
+      free(retained_shaders->stages[i].serialized_nir);
+   }
+
+   free(retained_shaders);
+}
+
+/* Shader object binaries are compatible with all logical devices, so whether fragment shaders have
+ * the advanced blend variant can't depend on the extension being enabled.
+ */
+static bool
+radv_shader_object_needs_advanced_blend_fs(const struct radv_device *device)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   return pdev->vk.supported_extensions.EXT_blend_operation_advanced;
+}
+
 static void
 radv_shader_object_destroy(struct radv_device *device, struct radv_shader_object *shader_obj,
                            const VkAllocationCallbacks *pAllocator)
@@ -27,6 +100,8 @@ radv_shader_object_destroy(struct radv_device *device, struct radv_shader_object
       radv_shader_unref(device, shader_obj->as_es.shader);
    if (shader_obj->gs.copy_shader)
       radv_shader_unref(device, shader_obj->gs.copy_shader);
+   if (shader_obj->advanced_blend.retained_shaders)
+      radv_shader_object_destroy_retained_shaders(device, shader_obj->advanced_blend.retained_shaders);
    if (shader_obj->shader)
       radv_shader_unref(device, shader_obj->shader);
 
@@ -150,6 +225,13 @@ radv_shader_object_init_graphics(struct radv_shader_object *shader_obj, struct r
       struct radv_shader *shaders[MESA_VULKAN_SHADER_STAGES] = {NULL};
 
       radv_graphics_shaders_spirv_to_nir(&device->compiler_info, stages, false);
+
+      if (stage == MESA_SHADER_FRAGMENT && radv_shader_object_needs_advanced_blend_fs(device)) {
+         shader_obj->advanced_blend.retained_shaders = radv_shader_object_retain_shaders(stages);
+         if (!shader_obj->advanced_blend.retained_shaders)
+            return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+      }
+
       radv_graphics_shaders_create(device, NULL, stages, &gfx_state, true, false, shaders, &shader_obj->gs.copy_shader);
 
       shader = shaders[stage];
@@ -444,8 +526,16 @@ radv_shader_object_create_linked(VkDevice _device, uint32_t createInfoCount, con
 
    struct radv_shader *shaders[MESA_VULKAN_SHADER_STAGES] = {NULL};
    struct radv_shader *gs_copy_shader = NULL;
+   struct radv_shader_object_retained_shaders *retained_shaders = NULL;
 
    radv_graphics_shaders_spirv_to_nir(&device->compiler_info, stages, false);
+
+   if (stages[MESA_SHADER_FRAGMENT].stage != MESA_SHADER_NONE && radv_shader_object_needs_advanced_blend_fs(device)) {
+      retained_shaders = radv_shader_object_retain_shaders(stages);
+      if (!retained_shaders)
+         return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+   }
+
    radv_graphics_shaders_create(device, NULL, stages, &gfx_state, true, false, shaders, &gs_copy_shader);
 
    for (unsigned i = 0; i < createInfoCount; i++) {
@@ -485,6 +575,8 @@ radv_shader_object_create_linked(VkDevice _device, uint32_t createInfoCount, con
 
       if (s == MESA_SHADER_GEOMETRY) {
          shader_obj->gs.copy_shader = gs_copy_shader;
+      } else if (s == MESA_SHADER_FRAGMENT) {
+         shader_obj->advanced_blend.retained_shaders = retained_shaders;
       }
 
       ralloc_free(stages[s].nir);
