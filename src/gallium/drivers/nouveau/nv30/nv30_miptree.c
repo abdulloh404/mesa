@@ -624,6 +624,61 @@ nv30_shadow_sample(struct nv30_context *nv30)
    }
 }
 
+/* The hardware can't render to a swizzled surface one pixel wide, it
+ * addresses the rows in pairs, and it rounds the render target offset down
+ * to 64 bytes, which the small mipmap levels aren't aligned to. Blit those
+ * to a linear temporary instead and copy that into place. The copy can't
+ * scissor, blend or honor a render condition, so leave such blits to the
+ * blitter.
+ */
+static bool
+nv30_blit_via_linear(struct nv30_context *nv30, const struct pipe_blit_info *info)
+{
+   struct pipe_resource *dst = info->dst.resource;
+   struct pipe_screen *pscreen = nv30->base.pipe.screen;
+   const struct pipe_box *box = &info->dst.box;
+   struct pipe_resource tmpl, *tmp;
+   struct pipe_blit_info tinfo = *info;
+   struct nv30_rect sr, dr;
+   unsigned w = u_minify(dst->width0, info->dst.level);
+   unsigned h = u_minify(dst->height0, info->dst.level);
+
+   if (!nv30_miptree(dst)->swizzled || dst->target == PIPE_TEXTURE_3D ||
+       util_format_is_depth_or_stencil(dst->format) ||
+       info->scissor_enable || info->alpha_blend ||
+       (info->render_condition_enable && nv30->render_cond_query) ||
+       box->width <= 0 || box->height <= 0 || box->depth != 1)
+      return false;
+   if (w > 1 && !(layer_offset(dst, info->dst.level, box->z) & 63))
+      return false;
+
+   memset(&tmpl, 0, sizeof(tmpl));
+   tmpl.target = PIPE_TEXTURE_RECT;
+   tmpl.format = dst->format;
+   tmpl.width0 = w;
+   tmpl.height0 = h;
+   tmpl.depth0 = 1;
+   tmpl.array_size = 1;
+   tmpl.bind = PIPE_BIND_RENDER_TARGET;
+   tmp = pscreen->resource_create(pscreen, &tmpl);
+   if (!tmp)
+      return false;
+
+   tinfo.dst.resource = tmp;
+   tinfo.dst.level = 0;
+   tinfo.dst.box.z = 0;
+   nv30_blitter_save(nv30);
+   util_blitter_blit(nv30->blitter, &tinfo, NULL);
+
+   define_rect(tmp, 0, 0, box->x, box->y, box->width, box->height, &sr);
+   define_rect(dst, info->dst.level, box->z, box->x, box->y,
+               box->width, box->height, &dr);
+   nv30_transfer_rect(nv30, NEAREST, &sr, &dr);
+
+   pipe_resource_reference(&tmp, NULL);
+   return true;
+}
+
 void
 nv30_blit(struct pipe_context *pipe,
           const struct pipe_blit_info *blit_info)
@@ -681,6 +736,9 @@ nv30_blit(struct pipe_context *pipe,
                    util_format_short_name(info.dst.resource->format));
       return;
    }
+
+   if (nv30_blit_via_linear(nv30, &info))
+      return;
 
    nv30_blitter_save(nv30);
    util_blitter_blit(nv30->blitter, &info, NULL);
