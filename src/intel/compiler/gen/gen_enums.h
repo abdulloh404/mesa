@@ -800,6 +800,9 @@ enum {
    GEN_MESSAGE_GATEWAY_SFID_BARRIER_MSG          = 4,
    GEN_MESSAGE_GATEWAY_SFID_UPDATE_GATEWAY_STATE = 5,
    GEN_MESSAGE_GATEWAY_SFID_MMIO_READ_WRITE      = 6,
+
+   /* desc[7] in Efficient64 mode */
+   GEN_GFX35_MESSAGE_GATEWAY_ACTIVE_THREADS_ONLY = 128,
 };
 
 enum gen_gateway_64bit_opcode {
