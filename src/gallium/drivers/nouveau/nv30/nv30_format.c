@@ -85,7 +85,7 @@ nv30_format_info_table[PIPE_FORMAT_COUNT] = {
    _(BGRX8888_SRGB       , S___),
    _(BGRA8888_UNORM      , SD__),
    _(BGRA8888_SRGB       , S___),
-   _(R8G8B8A8_UNORM      , __V_),
+   _(R8G8B8A8_UNORM      , S_V_),
    _(RGBA8888_SNORM      , S___),
    _(DXT1_RGB            , S___),
    _(DXT1_SRGB           , S___),
@@ -230,7 +230,16 @@ nv30_texfmt_table[PIPE_FORMAT_COUNT] = {
    _(BGRX8888_SRGB     , A8R8G8B8, 0, C, C, C, 1, 2, 1, 0, x, SRGB, ____),
    _(BGRA8888_UNORM    , A8R8G8B8, 0, C, C, C, C, 2, 1, 0, 3, NONE, ____),
    _(BGRA8888_SRGB     , A8R8G8B8, 0, C, C, C, C, 2, 1, 0, 3, SRGB, ____),
+   /* R8G8B8A8 is an array format, but the sampler reads A8R8G8B8 texels as
+    * host-endian words, so on big-endian R is the high byte.
+    */
+#if UTIL_ARCH_BIG_ENDIAN
+   _(RGBA8888_SNORM    , A8R8G8B8, 0, C, C, C, C, 3, 2, 1, 0, NONE, SSSS),
+   _(R8G8B8A8_UNORM    , A8R8G8B8, 0, C, C, C, C, 3, 2, 1, 0, NONE, ____),
+#else
    _(RGBA8888_SNORM    , A8R8G8B8, 0, C, C, C, C, 0, 1, 2, 3, NONE, SSSS),
+   _(R8G8B8A8_UNORM    , A8R8G8B8, 0, C, C, C, C, 0, 1, 2, 3, NONE, ____),
+#endif
    _(DXT1_RGB          , DXT1    , 0, C, C, C, 1, 2, 1, 0, x, NONE, ____),
    _(DXT1_SRGB         , DXT1    , 0, C, C, C, 1, 2, 1, 0, x, SRGB, ____),
    _(DXT1_RGBA         , DXT1    , 0, C, C, C, C, 2, 1, 0, 3, NONE, ____),
