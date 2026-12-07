@@ -42,12 +42,12 @@ static const uint8_t header_nir[] = {
 #include "bvh/header_nir.bin"
 };
 
-static const uint32_t update_spv[] = {
-#include "bvh/update.spv.h"
+static const uint8_t update_nir[] = {
+#include "bvh/update_nir.bin"
 };
 
-static const uint32_t update_gfx12_spv[] = {
-#include "bvh/update_gfx12.spv.h"
+static const uint8_t update_gfx12_nir[] = {
+#include "bvh/update_gfx12_nir.bin"
 };
 
 static const uint32_t leaf_spv[] = {
@@ -672,8 +672,8 @@ radv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       radv_utrace_begin_update_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_spv, sizeof(update_spv),
-                                sizeof(struct update_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_nir, sizeof(update_nir),
+                                    sizeof(struct update_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -733,8 +733,8 @@ radv_update_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
       radv_utrace_begin_update_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_gfx12_spv,
-                                sizeof(update_gfx12_spv), sizeof(struct update_gfx12_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_gfx12_nir,
+                                    sizeof(update_gfx12_nir), sizeof(struct update_gfx12_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];

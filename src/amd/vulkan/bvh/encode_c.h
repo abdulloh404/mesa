@@ -94,13 +94,13 @@ radv_gfx12_box_node_encoder_get_exponents_count(struct radv_gfx12_box_node_encod
 uint32_t
 to_12bit_quantized_down(float normalized_val)
 {
-   return (uint32_t)op_umin((uint32_t)(float)op_ffloor(normalized_val * (float)0x1000), 0xfffu);
+   return op_umin((uint32_t)op_ffloor(normalized_val * (float)0x1000), 0xfffu);
 }
 
 uint32_t
 to_12bit_quantized_up(float normalized_val)
 {
-   return (uint32_t)op_umin((uint32_t)(float)op_fceil(normalized_val * (float)0x1000) - 1, 0xfffu);
+   return op_umin((uint32_t)op_fceil(normalized_val * (float)0x1000) - 1, 0xfffu);
 }
 
 void

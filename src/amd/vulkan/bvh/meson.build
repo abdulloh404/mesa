@@ -4,14 +4,6 @@
 # source file, output name, defines
 bvh_shaders = [
   [
-    'update.comp',
-    'update',
-  ],
-  [
-    'update_gfx12.comp',
-    'update_gfx12',
-  ],
-  [
     'leaf.comp',
     'radv_leaf',
   ],
@@ -55,6 +47,8 @@ bvh_c_shaders = [
   'header',
   'copy',
   'copy_addrs',
+  'update',
+  'update_gfx12',
 ]
 
 bvh_c_bins = []

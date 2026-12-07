@@ -243,9 +243,9 @@ main()
             if (RADV_TEST_BUILD_FLAG_NO_INFS) {
                for (uint32_t i = 0; i < 3; ++i) {
                   if (child_aabb.min[i] == INFINITY)
-                     child_aabb.min[i] = op_mov((uint32_t)op_mov(child_aabb.min[i]) - 1);
+                     child_aabb.min[i] = __bitcast_float(__bitcast_uint(child_aabb.min[i]) - 1);
                   if (child_aabb.max[i] == INFINITY)
-                     child_aabb.max[i] = op_mov((uint32_t)op_mov(child_aabb.max[i]) - 1);
+                     child_aabb.max[i] = __bitcast_float(__bitcast_uint(child_aabb.max[i]) - 1);
                }
             }
 
