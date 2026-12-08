@@ -458,6 +458,12 @@ intrinsic("store_reg", src_comp=[0, 1],
 intrinsic("store_reg_indirect", src_comp=[0, 1, 1],
           indices=[BASE, WRITE_MASK, LEGACY_FSAT])
 
+# Specify the number of elements in the array pointed to by a deref in src0.
+# src1 contains the size and must be constant-evaluatable.
+# The C->NIR frontend uses this to declare arrays with sizes depending on
+# constant memory/specialization values.
+intrinsic("decl_array_length", src_comp=[1, 1])
+
 # Interpolation of input.  The interp_deref_at* intrinsics are similar to the
 # load_var intrinsic acting on a shader input except that they interpolate the
 # input differently.  The at_sample, at_offset and at_vertex intrinsics take an
