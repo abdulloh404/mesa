@@ -77,6 +77,12 @@ a5xx_assemble(struct backend *b, FILE *in)
    return &ir3_kernel->base;
 }
 
+static struct ir3_compiler *
+a5xx_get_compiler(struct backend *b)
+{
+   return to_a5xx_backend(b)->compiler;
+}
+
 static void
 a5xx_disassemble(struct kernel *kernel, struct ir3_disasm_options *options)
 {
@@ -569,6 +575,7 @@ a5xx_init(struct fd_device *dev, const struct fd_dev_id *dev_id)
       .emit_grid = a5xx_emit_grid,
       .set_perfcntrs = a5xx_set_perfcntrs,
       .read_perfcntrs = a5xx_read_perfcntrs,
+      .get_compiler = a5xx_get_compiler,
    };
 
    struct ir3_compiler_options compiler_options = {

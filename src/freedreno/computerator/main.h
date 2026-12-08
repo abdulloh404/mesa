@@ -57,6 +57,11 @@ struct backend {
    void (*set_perfcntrs)(struct backend *b, const struct perfcntr *perfcntrs,
                          unsigned num_perfcntrs);
    void (*read_perfcntrs)(struct backend *b, uint64_t *results);
+
+   /* Optional: the compiler, for backends that can run kernels compiled
+    * from NIR (--nir-optest).
+    */
+   struct ir3_compiler *(*get_compiler)(struct backend *b);
 };
 
 #define define_cast(_from, _to)                                                \
@@ -64,6 +69,9 @@ struct backend {
    {                                                                           \
       return (struct _to *)f;                                                  \
    }
+
+int nir_optest_main(struct backend *backend, struct fd_device *dev,
+                    struct fd_pipe *pipe);
 
 struct backend *a4xx_init(struct fd_device *dev, const struct fd_dev_id *dev_id);
 struct backend *a5xx_init(struct fd_device *dev, const struct fd_dev_id *dev_id);

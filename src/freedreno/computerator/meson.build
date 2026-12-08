@@ -7,6 +7,7 @@ computerator_files = [
   'a6xx.cc',
   'ir3_asm.cc',
   'main.cc',
+  'optest.cc',
   freedreno_xml_header_files,
   ir3_parser[1],
 ]
@@ -36,8 +37,8 @@ computerator = executable(
   dependencies : [
     dep_libdrm,
     idep_mesautil,
-    # We don't actually use nir, but ir3 wants some nir headers:
     idep_nir,
+    idep_freedreno_optest,
   ],
   cpp_args : [computerator_cpp_args],
   build_by_default : with_tools.contains('freedreno'),

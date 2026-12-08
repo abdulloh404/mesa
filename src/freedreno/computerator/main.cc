@@ -33,6 +33,8 @@
 #include "ir3/ir3_shader.h"
 #include "perfcntrs/freedreno_perfcntr.h"
 
+#include "nir_optest.h"
+
 #include "main.h"
 
 static void
@@ -99,11 +101,16 @@ dump_hex(void *buf, int sz)
 
 static const char *shortopts = "drf:g:hp:";
 
+enum {
+   OPT_NIR_OPTEST = 0x100,
+};
+
 static const struct option longopts[] = {
    {"disasm", no_argument, 0, 'd'},         {"file", required_argument, 0, 'f'},
    {"groups", required_argument, 0, 'g'},   {"help", no_argument, 0, 'h'},
    {"perfcntr", required_argument, 0, 'p'},
    {"disasm-print-raw", no_argument, 0, 'r'},
+   {"nir-optest", no_argument, 0, OPT_NIR_OPTEST},
    {0, 0, 0, 0}};
 
 static void
@@ -119,7 +126,10 @@ usage(const char *name)
       "    -h, --help               show this message\n"
       "    -p, --perfcntr=LIST      sample specified performance counters "
       "(comma\n"
-      "                             separated list)\n",
+      "                             separated list)\n"
+      "    --nir-optest             instead of running a shader, test NIR ALU\n"
+      "                             opcodes against constant folding, taking\n"
+      "                             gtest options (like --gtest_filter=iadd.*)\n",
       name);
 }
 
@@ -207,10 +217,14 @@ main(int argc, char **argv)
    unsigned num_perfcntrs = 0;
    bool disasm = false;
    bool disasm_print_raw = false;
+   bool nir_optest = false;
    uint32_t grid[3] = {0};
    int opt, ret;
 
    setlocale(LC_NUMERIC, "en_US.UTF-8");
+
+   /* Takes out the --gtest_* options for --nir-optest. */
+   nir_optest_gtest_init(&argc, argv);
 
    while ((opt = getopt_long_only(argc, argv, shortopts, longopts, NULL)) !=
           -1) {
@@ -239,6 +253,9 @@ main(int argc, char **argv)
       case 'p':
          perfcntrstr = optarg;
          break;
+      case OPT_NIR_OPTEST:
+         nir_optest = true;
+         break;
       default:
          printf("unrecognized arg: %c\n", opt);
          usage(argv[0]);
@@ -251,7 +268,9 @@ main(int argc, char **argv)
 
    const struct fd_dev_id *dev_id = fd_pipe_dev_id(pipe);
 
-   printf("got gpu: %s\n", fd_dev_name(dev_id));
+   /* Keep gtest's output (like --gtest_list_tests) parseable. */
+   if (!nir_optest)
+      printf("got gpu: %s\n", fd_dev_name(dev_id));
 
    struct backend *backend;
    switch (fd_dev_gen(dev_id)) {
@@ -272,6 +291,10 @@ main(int argc, char **argv)
       break;
    default:
       err(1, "unsupported gpu generation: a%uxx", fd_dev_gen(dev_id));
+   }
+
+   if (nir_optest) {
+      return nir_optest_main(backend, dev, pipe);
    }
 
    struct kernel *kernel = backend->assemble(backend, in);

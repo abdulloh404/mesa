@@ -53,3 +53,22 @@ Usage
 cat myshader.asm | ./computerator --disasm --groups=4,4,4
 ```
 
+
+NIR opcode tests
+----------------
+
+``--nir-optest`` runs the NIR ALU opcode tests from ``src/compiler/nir/optest``
+instead of an assembly shader: for each opcode and bit size, a compute shader
+applying the opcode to vectors of inputs is compiled with ir3 and run, and
+the results are compared against NIR's constant evaluation.  Each case is a
+gtest test named ``<opcode>.<bit size>bit`` (``<opcode>.fixed`` for opcodes
+without unsized types), and the usual gtest options apply:
+
+```
+./computerator --nir-optest --gtest_filter='ishl.*'
+./computerator --nir-optest --gtest_list_tests
+```
+
+Opcodes that NIR won't emit given ir3's compiler options are skipped (see
+``ir3_unsupported()`` in ``optest.cc``); any other compile failure or result
+mismatch is reported as a failure.
