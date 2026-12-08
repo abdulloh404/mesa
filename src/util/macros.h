@@ -216,7 +216,7 @@ do {                       \
 /* Used to optionally mark structures with misaligned elements or size as
  * packed, to trade off performance for space.
  */
-#ifdef HAVE_FUNC_ATTRIBUTE_PACKED
+#if !defined(C_TO_NIR) && defined(HAVE_FUNC_ATTRIBUTE_PACKED)
 #  if defined(__MINGW32__) || defined(__MINGW64__)
 #    define PACKED __attribute__((gcc_struct,__packed__))
 #  else
@@ -478,7 +478,7 @@ u_uintN_max(unsigned bit_size)
  * https://clang.llvm.org/docs/ThreadSafetyAnalysis.html
  */
 
-#if __has_attribute(capability)
+#if !defined(C_TO_NIR) && __has_attribute(capability)
 typedef int __attribute__((capability("mutex"))) lock_cap_t;
 
 #define guarded_by(l) __attribute__((guarded_by(l)))

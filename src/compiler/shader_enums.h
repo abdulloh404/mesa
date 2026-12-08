@@ -26,7 +26,10 @@
 #ifndef SHADER_ENUMS_H
 #define SHADER_ENUMS_H
 
-#ifndef __OPENCL_VERSION__
+#if defined(C_TO_NIR)
+#include "util/macros.h"
+#define debug_printf(x, ...)
+#elif !defined(__OPENCL_VERSION__)
 #include <stdbool.h>
 #include "util/macros.h"
 #include "util/u_debug.h"

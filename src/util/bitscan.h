@@ -55,7 +55,9 @@ extern "C" {
  * Find first bit set in word.  Least significant bit is 1.
  * Return 0 if no bits set.
  */
-#ifdef HAVE___BUILTIN_FFS
+#ifdef C_TO_NIR
+#define ffs op_find_lsb
+#elif defined(HAVE___BUILTIN_FFS)
 #define ffs __builtin_ffs
 #elif defined(_MSC_VER) && (_M_IX86 || _M_ARM || _M_AMD64 || _M_IA64)
 static inline
@@ -72,7 +74,9 @@ extern
 int ffs(int i);
 #endif
 
-#ifdef HAVE___BUILTIN_FFSLL
+#ifdef C_TO_NIR
+#define ffsll op_find_lsb
+#elif defined(HAVE___BUILTIN_FFSLL)
 #define ffsll __builtin_ffsll
 #elif defined(_MSC_VER) && (_M_AMD64 || _M_ARM64 || _M_IA64)
 static inline int
@@ -254,7 +258,9 @@ u_bit_scan_consecutive_range64(uint64_t *mask, int *start, int *count)
 static inline unsigned
 util_last_bit(unsigned u)
 {
-#if defined(HAVE___BUILTIN_CLZ)
+#ifdef C_TO_NIR
+return u == 0 ? 0 : 32 - op_ufind_msb(u);
+#elif defined(HAVE___BUILTIN_CLZ)
    return u == 0 ? 0 : 32 - __builtin_clz(u);
 #elif defined(_MSC_VER) && (_M_IX86 || _M_ARM || _M_AMD64 || _M_IA64)
    unsigned long index;
@@ -280,7 +286,9 @@ util_last_bit(unsigned u)
 static inline unsigned
 util_last_bit64(uint64_t u)
 {
-#if defined(HAVE___BUILTIN_CLZLL)
+#ifdef C_TO_NIR
+return u == 0 ? 0 : 64 - op_ufind_msb(u);
+#elif defined(HAVE___BUILTIN_CLZLL)
    return u == 0 ? 0 : 64 - __builtin_clzll(u);
 #elif defined(_MSC_VER) && (_M_AMD64 || _M_ARM64 || _M_IA64)
    unsigned long index;
@@ -339,7 +347,9 @@ u_bit_consecutive64(unsigned start, unsigned count)
 static inline unsigned
 util_bitcount(unsigned n)
 {
-#if defined(HAVE___BUILTIN_POPCOUNT)
+#ifdef C_TO_NIR
+   return op_bit_count(n);
+#elif defined(HAVE___BUILTIN_POPCOUNT)
    return __builtin_popcount(n);
 #elif __OPENCL_VERSION__
    return popcount(n);
@@ -368,7 +378,7 @@ util_bitcount(unsigned n)
 static inline unsigned
 util_popcnt_inline_asm(unsigned n)
 {
-#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && DETECT_CC_GCC
+#if !defined(C_TO_NIR) && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && DETECT_CC_GCC
    uint32_t out;
    __asm volatile("popcnt %1, %0" : "=r"(out) : "r"(n));
    return out;
@@ -381,7 +391,9 @@ util_popcnt_inline_asm(unsigned n)
 static inline unsigned
 util_bitcount64(uint64_t n)
 {
-#ifdef HAVE___BUILTIN_POPCOUNTLL
+#ifdef C_TO_NIR
+   return op_bit_count(n);
+#elif defined(HAVE___BUILTIN_POPCOUNTLL)
    return __builtin_popcountll(n);
 #elif __OPENCL_VERSION__
    return popcount(n);

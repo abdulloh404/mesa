@@ -97,7 +97,7 @@ util_get_float32_exponent(float x)
 
    f.f = x;
 
-   return ((f.ui >> 23) & 0xff) - 127;
+   return (signed)(((f.ui >> 23) & 0xff) - 127);
 }
 
 
@@ -292,7 +292,24 @@ util_half_inf_sign(int16_t x)
    return (x < 0) ? -1 : 1;
 }
 
-#ifndef __OPENCL_VERSION__
+#ifdef C_TO_NIR
+
+/**
+ * Return float bits.
+ */
+static inline unsigned
+fui( float f )
+{
+   return __bitcast_uint(f);
+}
+
+static inline float
+uif(uint32_t ui)
+{
+   return __bitcast_float(ui);
+}
+
+#elif !defined(__OPENCL_VERSION__)
 /**
  * Return float bits.
  */
@@ -453,7 +470,7 @@ float_to_byte_tex(float f)
 static inline unsigned
 util_logbase2(unsigned n)
 {
-#if defined(HAVE___BUILTIN_CLZ)
+#if !defined(C_TO_NIR) && defined(HAVE___BUILTIN_CLZ)
    return ((sizeof(unsigned) * 8 - 1) - __builtin_clz(n | 1));
 #else
    unsigned pos = 0;
@@ -469,7 +486,7 @@ util_logbase2(unsigned n)
 static inline uint64_t
 util_logbase2_64(uint64_t n)
 {
-#if defined(HAVE___BUILTIN_CLZLL)
+#if !defined(C_TO_NIR) && defined(HAVE___BUILTIN_CLZLL)
    return ((sizeof(uint64_t) * 8 - 1) - __builtin_clzll(n | 1));
 #else
    uint64_t pos = UINT64_C(0);
@@ -511,7 +528,7 @@ util_logbase2_ceil64(uint64_t n)
 static inline unsigned
 util_next_power_of_two(unsigned x)
 {
-#if defined(HAVE___BUILTIN_CLZ)
+#if !defined(C_TO_NIR) && defined(HAVE___BUILTIN_CLZ)
    if (x <= 1)
        return 1;
 
@@ -539,7 +556,7 @@ util_next_power_of_two(unsigned x)
 static inline uint64_t
 util_next_power_of_two64(uint64_t x)
 {
-#if defined(HAVE___BUILTIN_CLZLL)
+#if !defined(C_TO_NIR) && defined(HAVE___BUILTIN_CLZLL)
    if (x <= 1)
        return 1;
 
@@ -605,7 +622,7 @@ util_bitreverse(unsigned n)
 static inline uint32_t
 util_bswap32(uint32_t n)
 {
-#if defined(HAVE___BUILTIN_BSWAP32)
+#if !defined(C_TO_NIR) && defined(HAVE___BUILTIN_BSWAP32)
    return __builtin_bswap32(n);
 #else
    return (n >> 24) |
@@ -621,7 +638,7 @@ util_bswap32(uint32_t n)
 static inline uint64_t
 util_bswap64(uint64_t n)
 {
-#if defined(HAVE___BUILTIN_BSWAP64)
+#if !defined(C_TO_NIR) && defined(HAVE___BUILTIN_BSWAP64)
    return __builtin_bswap64(n);
 #else
    return ((uint64_t)util_bswap32((uint32_t)n) << 32) |
@@ -681,6 +698,9 @@ util_memcpy_cpu_to_le32(void * restrict dest, const void * restrict src, size_t 
       d[i] = util_bswap32(s[i]);
    }
    return dest;
+#elif defined(C_TO_NIR)
+   printf("util_memcpy_cpu_to_le32 not implemented!\n");
+   return NULL;
 #else
    return memcpy(dest, src, n);
 #endif
@@ -766,7 +786,7 @@ util_round_down_npot(size_t value, size_t alignment)
 static inline unsigned
 u_minify(unsigned value, unsigned levels)
 {
-    return MAX2(1, value >> levels);
+    return MAX2(1u, value >> levels);
 }
 
 #ifndef COPY_4V
@@ -799,13 +819,13 @@ do {                                     \
 static inline uint32_t
 util_unsigned_fixed(float value, unsigned frac_bits)
 {
-   return value < 0 ? 0 : (uint32_t)(value * (1<<frac_bits));
+   return value < 0 ? 0u : (uint32_t)(value * (float)(1<<frac_bits));
 }
 
 static inline int32_t
 util_signed_fixed(float value, unsigned frac_bits)
 {
-   return (int32_t)(value * (1<<frac_bits));
+   return (int32_t)(value * (float)(1<<frac_bits));
 }
 
 unsigned
@@ -847,7 +867,7 @@ bool util_invert_mat4x4(float *out, const float *m);
 static inline float
 util_quantize_lod_bias(float lod)
 {
-   lod = CLAMP(lod, -32, 31);
+   lod = CLAMP(lod, -32.0f, 31.0f);
    return roundf(lod * 256) / 256;
 }
 
@@ -900,7 +920,7 @@ util_is_uint16(int x)
 static inline bool
 util_is_probably_float(uint32_t bits)
 {
-   int exp = ((bits & 0x7f800000U) >> 23) - 127;
+   int exp = (int)((bits & 0x7f800000U) >> 23) - 127;
    uint32_t mant = bits & 0x007fffff;
 
    /* +- 0.0 */
@@ -918,7 +938,7 @@ util_is_probably_float(uint32_t bits)
    return false;
 }
 
-#ifndef __OPENCL_VERSION__
+#if !defined(__OPENCL_VERSION__) && !defined(C_TO_NIR)
 static inline float
 fractf(float x)
 {
