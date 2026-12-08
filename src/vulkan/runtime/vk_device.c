@@ -156,6 +156,19 @@ vk_device_default_robust_image_behavior(const struct vk_device *device)
    }
 }
 
+static uint64_t
+get_max_abs_timeout_ns(void)
+{
+   static int max_timeout_ms = -1;
+   if (max_timeout_ms < 0)
+      max_timeout_ms = debug_get_num_option("MESA_VK_MAX_TIMEOUT", 0);
+
+   if (max_timeout_ms == 0)
+      return UINT64_MAX;
+   else
+      return os_time_get_absolute_timeout(max_timeout_ms * 1000000ull);
+}
+
 VkResult
 vk_device_init(struct vk_device *device,
                struct vk_physical_device *physical_device,
@@ -222,6 +235,7 @@ vk_device_init(struct vk_device *device,
 
    device->mem_cache = NULL;
 
+   device->max_sync_timeout_ns = get_max_abs_timeout_ns();
    device->timeline_mode = get_timeline_mode(physical_device);
 
    switch (device->timeline_mode) {

@@ -195,6 +195,7 @@ struct vk_device {
    bool capture_key_pressed;
    simple_mtx_t trace_mtx;
 
+   uint64_t max_sync_timeout_ns;
    /* For VK_EXT_private_data */
    uint32_t private_data_next_index;
 
