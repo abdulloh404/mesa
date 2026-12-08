@@ -599,7 +599,7 @@ nvc0_sp_state_create(struct pipe_context *pipe,
 
    switch(cso->type) {
    case PIPE_SHADER_IR_TGSI:
-      prog->nir = tgsi_to_nir(cso->tokens, pipe->screen, false);
+      prog->nir = tgsi_to_nir(cso->tokens, pipe->screen, false, false);
       break;
    case PIPE_SHADER_IR_NIR:
       prog->nir = cso->ir.nir;
@@ -731,7 +731,7 @@ nvc0_cp_state_create(struct pipe_context *pipe,
    switch(cso->ir_type) {
    case PIPE_SHADER_IR_TGSI: {
       const struct tgsi_token *tokens = cso->prog;
-      prog->nir = tgsi_to_nir(tokens, pipe->screen, false);
+      prog->nir = tgsi_to_nir(tokens, pipe->screen, false, false);
       break;
    }
    case PIPE_SHADER_IR_NIR:

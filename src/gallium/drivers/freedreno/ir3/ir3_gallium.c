@@ -334,7 +334,7 @@ ir3_shader_compute_state_create(struct pipe_context *pctx,
       assert(cso->ir_type == PIPE_SHADER_IR_TGSI);
       if (ir3_shader_debug & IR3_DBG_DISASM)
          tgsi_dump(cso->prog, 0);
-      nir = tgsi_to_nir(cso->prog, pctx->screen, false);
+      nir = tgsi_to_nir(cso->prog, pctx->screen, false, false);
    }
 
    return ir3_shader_state_create_from_nir(ctx, nir, cso->static_shared_mem);
@@ -354,7 +354,7 @@ ir3_shader_state_create(struct pipe_context *pctx,
       assert(cso->type == PIPE_SHADER_IR_TGSI);
       if (ir3_shader_debug & IR3_DBG_DISASM)
          tgsi_dump(cso->tokens, 0);
-      nir = tgsi_to_nir(cso->tokens, pctx->screen, false);
+      nir = tgsi_to_nir(cso->tokens, pctx->screen, false, false);
    }
 
    return ir3_shader_state_create_from_nir(ctx, nir, 0);

@@ -1319,7 +1319,7 @@ static void* r300_create_fs_state(struct pipe_context* pipe,
     } else {
        assert(fs->state.type == PIPE_SHADER_IR_TGSI);
        /* Convert to NIR. */
-       fs->state.ir.nir = tgsi_to_nir(fs->state.tokens, pipe->screen, false);
+       fs->state.ir.nir = tgsi_to_nir(fs->state.tokens, pipe->screen, false, false);
        fs->state.type = PIPE_SHADER_IR_NIR;
     }
 
@@ -2271,7 +2271,7 @@ static void* r300_create_vs_state(struct pipe_context* pipe,
 
     /* Always convert TGSI input to NIR up front */
     if (vs->state.type == PIPE_SHADER_IR_TGSI) {
-       vs->state.ir.nir = tgsi_to_nir(vs->state.tokens, pipe->screen, false);
+       vs->state.ir.nir = tgsi_to_nir(vs->state.tokens, pipe->screen, false, false);
        vs->state.type = PIPE_SHADER_IR_NIR;
     }
 

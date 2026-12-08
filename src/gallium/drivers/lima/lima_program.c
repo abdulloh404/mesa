@@ -449,7 +449,7 @@ lima_create_fs_state(struct pipe_context *pctx,
    else {
       assert(cso->type == PIPE_SHADER_IR_TGSI);
 
-      nir = tgsi_to_nir(cso->tokens, pctx->screen, false);
+      nir = tgsi_to_nir(cso->tokens, pctx->screen, false, false);
    }
 
    so->base.type = PIPE_SHADER_IR_NIR;
@@ -702,7 +702,7 @@ lima_create_vs_state(struct pipe_context *pctx,
    else {
       assert(cso->type == PIPE_SHADER_IR_TGSI);
 
-      nir = tgsi_to_nir(cso->tokens, pctx->screen, false);
+      nir = tgsi_to_nir(cso->tokens, pctx->screen, false, false);
    }
 
    so->base.type = PIPE_SHADER_IR_NIR;

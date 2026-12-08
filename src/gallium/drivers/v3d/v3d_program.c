@@ -351,7 +351,7 @@ v3d_uncompiled_shader_create(struct pipe_context *pctx,
                         mesa_logd("prog %d TGSI:", so->program_id);
                         tgsi_dump(ir, 0);
                 }
-                s = tgsi_to_nir(ir, pctx->screen, false);
+                s = tgsi_to_nir(ir, pctx->screen, false, false);
         }
 
         if (s->info.stage == MESA_SHADER_KERNEL)

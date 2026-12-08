@@ -2501,7 +2501,7 @@ vc4_shader_state_create(struct pipe_context *pctx,
                         mesa_logd("prog %d TGSI:", so->program_id);
                         tgsi_dump(cso->tokens, 0);
                 }
-                s = tgsi_to_nir(cso->tokens, pctx->screen, false);
+                s = tgsi_to_nir(cso->tokens, pctx->screen, false, false);
         }
 
         if (s->info.stage == MESA_SHADER_VERTEX)

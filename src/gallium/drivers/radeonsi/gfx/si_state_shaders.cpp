@@ -3077,7 +3077,7 @@ void *si_create_shader_selector(struct pipe_context *ctx,
       realloc(NULL, sel->variants_max_count * sizeof(struct si_shader *));
 
    if (state->type == PIPE_SHADER_IR_TGSI) {
-      sel->nir = tgsi_to_nir(state->tokens, ctx->screen, true);
+      sel->nir = tgsi_to_nir(state->tokens, ctx->screen, true, false);
    } else {
       assert(state->type == PIPE_SHADER_IR_NIR);
       sel->nir = state->ir.nir;

@@ -1539,7 +1539,7 @@ d3d12_create_shader(struct d3d12_context *ctx,
       nir = (nir_shader *)shader->ir.nir;
    } else {
       assert(shader->type == PIPE_SHADER_IR_TGSI);
-      nir = tgsi_to_nir(shader->tokens, ctx->base.screen, false);
+      nir = tgsi_to_nir(shader->tokens, ctx->base.screen, false, false);
    }
 
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
@@ -1611,7 +1611,7 @@ d3d12_create_compute_shader(struct d3d12_context *ctx,
       nir = (nir_shader *)shader->prog;
    } else {
       assert(shader->ir_type == PIPE_SHADER_IR_TGSI);
-      nir = tgsi_to_nir(shader->prog, ctx->base.screen, false);
+      nir = tgsi_to_nir(shader->prog, ctx->base.screen, false, false);
    }
 
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));

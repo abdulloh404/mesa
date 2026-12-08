@@ -155,7 +155,7 @@ static void *si_create_compute_state(struct pipe_context *ctx, const struct pipe
    nir_shader *nir;
 
    if (cso->ir_type == PIPE_SHADER_IR_TGSI) {
-      nir = tgsi_to_nir(cso->prog, ctx->screen, true);
+      nir = tgsi_to_nir(cso->prog, ctx->screen, true, false);
    } else {
       assert(cso->ir_type == PIPE_SHADER_IR_NIR);
       nir = (nir_shader *)cso->prog;

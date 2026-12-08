@@ -1009,7 +1009,7 @@ llvmpipe_create_compute_state(struct pipe_context *pipe,
    shader->base.type = PIPE_SHADER_IR_NIR;
 
    if (templ->ir_type == PIPE_SHADER_IR_TGSI) {
-      shader->base.ir.nir = tgsi_to_nir(templ->prog, pipe->screen, false);
+      shader->base.ir.nir = tgsi_to_nir(templ->prog, pipe->screen, false, false);
    } else if (templ->ir_type == PIPE_SHADER_IR_NIR) {
       shader->base.ir.nir = (struct nir_shader *)templ->prog;
    }

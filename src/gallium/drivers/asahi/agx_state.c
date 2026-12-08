@@ -1874,7 +1874,7 @@ agx_create_shader_state(struct pipe_context *pctx,
 
    nir_shader *nir = cso->type == PIPE_SHADER_IR_NIR
                         ? cso->ir.nir
-                        : tgsi_to_nir(cso->tokens, pctx->screen, false);
+                        : tgsi_to_nir(cso->tokens, pctx->screen, false, false);
 
    if (nir->info.stage == MESA_SHADER_VERTEX ||
        nir->info.stage == MESA_SHADER_TESS_EVAL) {

@@ -72,7 +72,7 @@ fd2_shader_state_create(struct pipe_context *pctx,
 
    so->nir = (cso->type == PIPE_SHADER_IR_NIR)
                 ? cso->ir.nir
-                : tgsi_to_nir(cso->tokens, pctx->screen, false);
+                : tgsi_to_nir(cso->tokens, pctx->screen, false, false);
    so->type = so->nir->info.stage;
    so->is_a20x = is_a20x(fd_context(pctx)->screen);
 

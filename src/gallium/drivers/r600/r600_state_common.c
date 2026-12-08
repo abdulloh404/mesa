@@ -33,7 +33,7 @@ static void r600_tgsi_to_nir(struct pipe_context *ctx,
 	const nir_shader_compiler_options *nir_options =
 		ctx->screen->nir_options[mesa_shader_stage];
 
-	sel->nir = tgsi_to_nir(sel->tokens, ctx->screen, true);
+	sel->nir = tgsi_to_nir(sel->tokens, ctx->screen, true, false);
 
 	/* Lower int64 ops because we have some r600 built-in shaders that use it. */
 	if (nir_options->lower_int64_options) {

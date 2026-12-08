@@ -501,7 +501,7 @@ panfrost_create_shader_state(struct pipe_context *pctx,
    PAN_TRACE_FUNC(PAN_TRACE_GL_SHADER);
 
    nir_shader *nir = (cso->type == PIPE_SHADER_IR_TGSI)
-                        ? tgsi_to_nir(cso->tokens, pctx->screen, false)
+                        ? tgsi_to_nir(cso->tokens, pctx->screen, false, false)
                         : cso->ir.nir;
 
    struct panfrost_uncompiled_shader *so = panfrost_alloc_shader(nir);
