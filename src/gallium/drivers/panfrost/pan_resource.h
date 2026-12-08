@@ -189,19 +189,28 @@ void
 panfrost_resource_restore_format(struct panfrost_resource *rsrc,
                                  const struct panfrost_resource *saved);
 
-void pan_resource_afbcp_update(struct panfrost_context *ctx,
-                               struct panfrost_resource *rsrc,
-                               bool write);
+void pan_resource_afbcp_restart(struct panfrost_resource *rsrc);
 
-/* Update the resource on each read or write access. */
+void pan_resource_afbcp_update(struct panfrost_context *ctx,
+                               struct panfrost_resource *rsrc);
+
+/* Update the resource on each read access. */
 static inline void
 pan_resource_update_access(struct panfrost_context *ctx,
-                           struct panfrost_resource *rsrc,
-                           bool write)
+                           struct panfrost_resource *rsrc)
 {
    /* Currently only used to pack AFBC resources. */
    if (rsrc->should_pack_afbc)
-      pan_resource_afbcp_update(ctx, rsrc, write);
+      pan_resource_afbcp_update(ctx, rsrc);
+}
+
+/* Discard the progressive resource update in progress. This must not queue
+ * jobs nor flush batches. */
+static inline void
+pan_resource_invalidate_updates(struct panfrost_resource *rsrc)
+{
+   if (rsrc->should_pack_afbc)
+      pan_resource_afbcp_restart(rsrc);
 }
 
 void pan_resource_modifier_convert(struct panfrost_context *ctx,

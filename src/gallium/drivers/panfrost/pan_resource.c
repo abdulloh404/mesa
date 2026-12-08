@@ -145,7 +145,7 @@ adjust_mtk_tiled_props(struct panfrost_resource *rsc,
    return true;
 }
 
-static void
+void
 pan_resource_afbcp_restart(struct panfrost_resource *prsrc)
 {
    assert(prsrc->should_pack_afbc);
@@ -2257,8 +2257,7 @@ pan_resource_afbcp_commit(struct panfrost_context *ctx,
 /* Progressively pack AFBC resources. */
 void
 pan_resource_afbcp_update(struct panfrost_context *ctx,
-                          struct panfrost_resource *prsrc,
-                          bool write)
+                          struct panfrost_resource *prsrc)
 {
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
 
@@ -2267,11 +2266,6 @@ pan_resource_afbcp_update(struct panfrost_context *ctx,
 
    if (prsrc->afbcp->skip_access_updates)
       return;
-
-   if (write) {
-      pan_resource_afbcp_restart(prsrc);
-      return;
-   }
 
    if (++prsrc->afbcp->nr_consecutive_reads < screen->afbcp_reads_threshold)
       return;
