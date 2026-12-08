@@ -1832,19 +1832,6 @@ nir_def_rewrite_uses_after_instr(nir_def *def, nir_def *new_ssa,
    }
 }
 
-static nir_def *
-get_store_value(nir_intrinsic_instr *intrin)
-{
-   assert(nir_intrinsic_has_write_mask(intrin));
-   /* deref stores have the deref in src[0] and the store value in src[1] */
-   if (intrin->intrinsic == nir_intrinsic_store_deref ||
-       intrin->intrinsic == nir_intrinsic_store_deref_block_intel)
-      return intrin->src[1].ssa;
-
-   /* all other stores have the store value in src[0] */
-   return intrin->src[0].ssa;
-}
-
 nir_component_mask_t
 nir_src_components_read(const nir_src *src)
 {
@@ -1858,7 +1845,11 @@ nir_src_components_read(const nir_src *src)
       return nir_alu_instr_src_read_mask(alu, src_idx);
    } else if (nir_src_use_instr(src)->type == nir_instr_type_intrinsic) {
       nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(nir_src_use_instr(src));
-      if (nir_intrinsic_has_write_mask(intrin) && src->ssa == get_store_value(intrin))
+      /* The write mask applies to the operand sized by num_components.
+       * The same SSA value may also supply an address or offset.
+       */
+      const nir_intrinsic_info *info = &nir_intrinsic_infos[intrin->intrinsic];
+      if (nir_intrinsic_has_write_mask(intrin) && info->src_components[src - intrin->src] == 0)
          return nir_intrinsic_write_mask(intrin);
       else
          return (1 << src->ssa->num_components) - 1;

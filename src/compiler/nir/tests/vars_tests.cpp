@@ -1760,6 +1760,28 @@ TEST_F(nir_copy_prop_vars_test, aliasing_ssbo_array_binding)
    ASSERT_EQ(count_intrinsics(nir_intrinsic_store_deref), 3);
 }
 
+TEST_F(nir_copy_prop_vars_test, masked_store_uses_load_as_data_and_address)
+{
+   nir_variable *src = create_ivec2(nir_var_mem_global, "src");
+   nir_def *value = nir_imm_ivec2(b, 1, 2);
+   nir_store_var(b, src, value, 1);
+   nir_def *load = nir_load_var(b, src);
+   nir_intrinsic_instr *store = nir_store_global_2x32(b, load, load);
+   nir_intrinsic_set_write_mask(store, 1);
+
+   nir_validate_shader(b->shader, NULL);
+   EXPECT_EQ(nir_src_components_read(&store->src[0]), 1);
+   EXPECT_EQ(nir_src_components_read(&store->src[1]), 3);
+   EXPECT_EQ(nir_def_components_read(load), 3);
+
+   EXPECT_TRUE(nir_opt_copy_prop_vars(b->shader));
+   nir_validate_shader(b->shader, NULL);
+   ASSERT_EQ(count_intrinsics(nir_intrinsic_load_deref), 1);
+   nir_scalar high_addr = nir_scalar_resolved(store->src[1].ssa, 1);
+   EXPECT_EQ(high_addr.def, load);
+   EXPECT_EQ(high_addr.comp, 1);
+}
+
 TEST_F(nir_dead_write_vars_test, no_dead_writes_in_block)
 {
    nir_variable **v = create_many_int(nir_var_mem_global, "v", 2);
