@@ -4242,20 +4242,8 @@ jay_emit_eot(struct nir_to_jay_state *nj)
          jay_set_send_eot(I, true);
       } else if (nj->devinfo->ver >= 20) {
          /* There's no SEND to reuse, make a noop write for EOT */
-         const gen_lsc_ex_desc gen_ex_desc = {
-            .addr_type = LSC_ADDR_SURFTYPE_FLAT,
-         };
-         uint64_t ex_desc = gen_lsc_ex_desc_encode(nj->devinfo, LSC_OP_STORE,
-                                                   &gen_ex_desc, NULL);
-
-         uint64_t desc =
-            (ex_desc << 32) |
-            lsc_msg_desc(nj->devinfo, LSC_OP_STORE, LSC_ADDR_SURFTYPE_FLAT,
-                         LSC_ADDR_SIZE_A32, LSC_DATA_SIZE_D32, 1, false,
-                         LSC_CACHE(nj->devinfo, STORE, L1UC_L3UC));
-
          jay_def never = jay_alloc_def(b, FLAG, jay_flag_bits(b->func), 1);
-         jay_MOV(b, never, 0);
+         jay_MOV(b, never, jay_imm(0));
 
          jay_def srcs[2];
          for (unsigned i = 0; i < 2; i++) {
@@ -4263,8 +4251,37 @@ jay_emit_eot(struct nir_to_jay_state *nj)
             jay_UNDEF(b, JAY_TYPE_U32, srcs[i]);
          }
 
-         I = jay_SEND(b, .sfid = GEN_SFID_URB, .msg_desc = desc, .srcs = srcs,
-                      .nr_srcs = 2, .type = JAY_TYPE_U32, .eot = true);
+         const gen_lsc_desc gen_desc = {
+            .op = LSC_OP_STORE,
+            .addr_type = LSC_ADDR_SURFTYPE_FLAT,
+            .addr_size = LSC_ADDR_SIZE_A32,
+            .data_size = LSC_DATA_SIZE_D32,
+            .cache_ctrl = LSC_CACHE(nj->devinfo, STORE, L1UC_L3UC),
+            .vect_size = lsc_vect_size(1),
+            .transpose = false,
+         };
+
+         const gen_lsc_ex_desc gen_ex_desc = {
+            .addr_type = LSC_ADDR_SURFTYPE_FLAT,
+         };
+
+         uint64_t msg_desc = 0;
+
+         if (b->shader->use_efficient_64bit) {
+            gen_lsc_64bit_desc desc64 =
+               gen_lsc_desc_to_64bit(devinfo, GEN_SFID_URB, &gen_desc,
+                                     &gen_ex_desc);
+            msg_desc |= gen_lsc_64bit_desc_encode(devinfo, &desc64);
+         } else {
+            msg_desc |= gen_lsc_desc_encode(nj->devinfo, &gen_desc);
+            msg_desc |=
+               ((uint64_t) gen_lsc_ex_desc_encode(nj->devinfo, gen_desc.op,
+                                                  &gen_ex_desc, NULL) << 32);
+         }
+
+         I = jay_SEND(b, .sfid = GEN_SFID_URB, .msg_desc = msg_desc,
+                      .srcs = srcs, .nr_srcs = 2, .type = JAY_TYPE_U32,
+                      .eot = true);
          I = jay_add_predicate(b, I, never, jay_null());
       } else {
          /* As above but for HDC URB platforms */
