@@ -318,6 +318,31 @@ static inline uint32_t r500_anisotropy(unsigned max_aniso)
            R500_TX_ANISO_HIGH_QUALITY;
 }
 
+#if UTIL_ARCH_BIG_ENDIAN
+/*
+ * The VAP swaps vertex data in 32-bit words (R300_VC_32BIT_SWAP, global,
+ * no per-attribute endian control). An attribute whose channels fill whole
+ * dwords with 8- or 16-bit channels (4x8 in one dword, 2x16 in one, 4x16 in
+ * two) arrives with its channels in a fixed permuted order, which the PSC
+ * swizzle undoes; other layouts cannot be fetched. The attribute offsets and
+ * strides are dword-aligned (PIPE_VERTEX_INPUT_ALIGNMENT_4BYTE: u_vbuf
+ * translates the others). Returns the position of channel c after the
+ * swap, or -1 when the format cannot be fetched swapped.
+ */
+static inline int
+r300_vertex_swapped_channel(const struct util_format_description *desc,
+                            unsigned c)
+{
+    if (desc->nr_channels == 4 && desc->block.bits == 32)
+        return 3 - c;                   /* 4x8: bytes reversed */
+    if (desc->nr_channels == 2 && desc->block.bits == 32)
+        return 1 - c;                   /* 2x16: halves exchanged */
+    if (desc->nr_channels == 4 && desc->block.bits == 64)
+        return c ^ 1;                   /* 4x16: halves of each dword */
+    return -1;
+}
+#endif
+
 /* Translate pipe_formats into PSC vertex types. */
 static inline uint16_t
 r300_translate_vertex_data_type(enum pipe_format format) {
@@ -335,10 +360,12 @@ r300_translate_vertex_data_type(enum pipe_format format) {
     }
 
 #if UTIL_ARCH_BIG_ENDIAN
-    /* On big-endian, the VAP has only a global swap mode, not per-attribute
-     * endian control. Keep TCL vertex attributes at 32-bit.
+    /* On big-endian the VAP swaps every dword and has no per-attribute
+     * endian control. Channels narrower than 32 bits only work if they
+     * fill whole dwords, see r300_vertex_swapped_channel().
      */
-    if (desc->channel[i].size < 32)
+    if (desc->channel[i].size < 32 &&
+        r300_vertex_swapped_channel(desc, 0) < 0)
         return R300_INVALID_FORMAT;
 #endif
 
@@ -414,8 +441,16 @@ r300_translate_vertex_data_swizzle(enum pipe_format format) {
     }
 
     for (i = 0; i < desc->nr_channels; i++) {
-        swizzle |=
-            MIN2(desc->swizzle[i], R300_SWIZZLE_SELECT_FP_ONE) << (3*i);
+        unsigned sel = MIN2(desc->swizzle[i], R300_SWIZZLE_SELECT_FP_ONE);
+
+#if UTIL_ARCH_BIG_ENDIAN
+        /* Undo the VAP's dword swap for 8- and 16-bit channels. */
+        int swapped = sel <= R300_SWIZZLE_SELECT_W ?
+                      r300_vertex_swapped_channel(desc, sel) : -1;
+        if (swapped >= 0)
+            sel = swapped;
+#endif
+        swizzle |= sel << (3*i);
     }
     /* Set (0,0,0,1) in unused components. */
     for (; i < 3; i++) {
