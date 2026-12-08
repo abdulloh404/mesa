@@ -62,6 +62,7 @@ _bindings_rs = rust.bindgen(
     idep_mesautil,
     idep_nir_headers,
     dep_libdrm,
+    dep_valgrind,
   ],
   include_directories : [inc_gallium_aux, inc_gallium, inc_include, inc_src],
   args : _compiler_bindgen_args,
@@ -108,6 +109,7 @@ _libearthqaic_binding_wrappers = static_library(
     idep_mesautilformat,
     idep_nir_headers,
     dep_libdrm,
+    dep_valgrind,
   ],
   include_directories : [inc_gallium_aux, inc_gallium, inc_include, inc_src],
   c_args: ['-Wno-missing-prototypes'],
@@ -186,16 +188,20 @@ _libjit_generated = static_library(
   rust_dependency_map : {'flatbuffers_rust' : 'flatbuffers'},
 )
 
+# If the C compiler isn't clang, prefer the clang matching the LLVM we
+# link against, otherwise fall back to plain clang.
+_llvm_major = dep_llvm.version().split('.')[0]
+
 if 'clang' in cc.get_id()
   prog_clang = cc.cmd_array()
 else
-  prog_clang = find_program('clang')
+  prog_clang = find_program('clang-' + _llvm_major, 'clang')
 endif
 
 if 'clang' in cpp.get_id()
   prog_clangxx = cpp.cmd_array()
 else
-  prog_clangxx = find_program('clang++')
+  prog_clangxx = find_program('clang++-' + _llvm_major, 'clang++')
 endif
 
 prog_ar = find_program('ar', required: true)
@@ -210,6 +216,7 @@ hexagon_args = [
     '-ffreestanding',
     '-fno-builtin',
     '-nostdlib',
+    '-nostdlibinc',
     '-mv68',
     '-mhvx=v68',
     '-mllvm', '--disable-hexagon-amodeopt',
