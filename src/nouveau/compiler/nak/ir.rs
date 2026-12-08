@@ -7341,6 +7341,45 @@ impl DisplayOp for OpExit {
 }
 impl_display_for_op!(OpExit);
 
+// BreakPoint
+#[allow(dead_code)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+pub enum BPtOp {
+    Cal,
+    Drain,
+    DrainIllegal,
+    Int,
+    Pause,
+    Trap,
+}
+impl fmt::Display for BPtOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BPtOp::Cal => write!(f, "cal"),
+            BPtOp::Drain => write!(f, "drain"),
+            BPtOp::DrainIllegal => write!(f, "drain_illegal"),
+            BPtOp::Int => write!(f, "int"),
+            BPtOp::Pause => write!(f, "pause"),
+            BPtOp::Trap => write!(f, "trap"),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, SrcsAsSlice, DstsAsSlice)]
+pub struct OpBPt {
+    pub op: BPtOp,
+    pub payload: u8, // for BPT.TRAP (SM70, appears in warp error status)
+    pub cal_target: u32, // for BPT.CAL (SM20 to SM70)
+}
+
+impl DisplayOp for OpBPt {
+    fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "bpt.{}", self.op)
+    }
+}
+impl_display_for_op!(OpBPt);
+
 #[repr(C)]
 #[derive(SrcsAsSlice, DstsAsSlice)]
 pub struct OpWarpSync {
@@ -8349,6 +8388,7 @@ pub enum Op {
     Cont(OpCont),
     PCnt(OpPCnt),
     Exit(OpExit),
+    BPt(OpBPt),
     WarpSync(Box<OpWarpSync>),
     Bar(Box<OpBar>),
     TexDepBar(Box<OpTexDepBar>),
@@ -8532,6 +8572,7 @@ impl Op {
             | Op::PCnt(_)
             | Op::Bra(_)
             | Op::Exit(_)
+            | Op::BPt(_)
             | Op::WarpSync(_) => false,
 
             // The barrier half is HW scoreboarded by the GPR isn't.  When
@@ -8597,6 +8638,7 @@ impl Op {
                 | Op::Bra(_)
                 | Op::Nanosleep(_)
                 | Op::Exit(_)
+                | Op::BPt(_)
                 | Op::TtuOpen(_)
                 | Op::TtuGo(_)
         )
@@ -8728,6 +8770,7 @@ impl Op {
             | Op::PCnt(_)
             | Op::Bra(_)
             | Op::Exit(_)
+            | Op::BPt(_)
             | Op::WarpSync(_) => false,
 
             // Barrier
@@ -9139,6 +9182,7 @@ impl Instr {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Exit(_)
+            | Op::BPt(_)
             | Op::WarpSync(_)
             | Op::Bar(_)
             | Op::TexDepBar(_)
@@ -9166,7 +9210,10 @@ impl Instr {
     }
 
     pub fn needs_yield(&self) -> bool {
-        matches!(&self.op, Op::Bar(_) | Op::BSync(_) | Op::Nanosleep(_))
+        matches!(
+            &self.op,
+            Op::Bar(_) | Op::BSync(_) | Op::Nanosleep(_) | Op::BPt(_)
+        )
     }
 
     fn fmt_pred(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -9286,6 +9333,7 @@ impl Instr {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Exit(_)
+            | Op::BPt(_)
             | Op::WarpSync(_)
             | Op::Bar(_)
             | Op::TexDepBar(_)

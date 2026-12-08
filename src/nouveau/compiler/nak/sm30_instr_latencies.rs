@@ -42,6 +42,7 @@ pub fn instr_exec_latency(sm: u8, op: &Op) -> u32 {
         Op::MemBar(_) => 16,
         Op::Cont(_) | Op::Brk(_) if is_kepler_a => 5,
         Op::Exit(_) => 15,
+        Op::BPt(_) => 15, // TODO
         _ => 1,
     }
 }

@@ -1056,6 +1056,10 @@ fn calc_delays(f: &mut Function, sm: &ShaderModelInfo) -> u64 {
             let mut nop = Instr::new(OpNop { label: None });
             nop.deps.set_delay(2);
             [instr, nop].into()
+        } else if matches!(instr.op, Op::BPt(_)) {
+            // TODO: not sure this is required but have observed delay 5 on SM89
+            instr.deps.set_delay(max_instr_delay);
+            [instr].into()
         } else {
             [instr].into()
         }

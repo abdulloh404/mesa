@@ -4236,6 +4236,35 @@ impl SM70Op for OpExit {
     }
 }
 
+impl SM70Op for OpBPt {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {
+        // Nothing to do
+    }
+
+    fn encode(&self, e: &mut SM70Encoder<'_>) {
+        assert!(self.cal_target == 0);
+
+        e.set_opcode(0x95c);
+        e.set_field(
+            84..87,
+            match self.op {
+                BPtOp::Pause => {
+                    assert!(e.sm < 89, "BPtOp::Pause is illegal on SM89+");
+                    2_u8
+                }
+                BPtOp::Trap => {
+                    assert!(self.payload >= 1);
+                    3_u8
+                }
+                BPtOp::Int => 4_u8,
+                BPtOp::Drain => 5_u8,
+                other => panic!("Illegal BPtOp: {other}"),
+            },
+        );
+        e.set_field(34..37, self.payload);
+    }
+}
+
 impl SM70Op for OpWarpSync {
     fn legalize(&mut self, _b: &mut LegalizeBuilder) {
         // Nothing to do
@@ -4843,6 +4872,7 @@ macro_rules! sm70_op_match {
             Op::BSync($x) => $y,
             Op::Bra($x) => $y,
             Op::Exit($x) => $y,
+            Op::BPt($x) => $y,
             Op::WarpSync($x) => $y,
             Op::Bar($x) => $y,
             Op::CS2R($x) => $y,

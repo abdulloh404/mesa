@@ -137,6 +137,7 @@ fn op_reg_latency(op: &Op, reader: bool, op_reg_idx: usize) -> RegLatencySM100 {
         Op::BSSy(_) => Decoupled,
         Op::Kill(_) => Decoupled,
         Op::Exit(_) => Decoupled,
+        Op::BPt(_) => Decoupled,
         Op::BSync(_) => Decoupled,
         Op::Tex(_) => Decoupled,
         Op::Tld(_) => Decoupled,
