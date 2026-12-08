@@ -143,15 +143,10 @@ nv30_fp_state_create(struct pipe_context *pipe,
    if (!fp)
       return NULL;
 
-   if (cso->type == PIPE_SHADER_IR_NIR) {
-      fp->pipe.tokens = nir_to_tgsi(cso->ir.nir, pipe->screen);
-   } else {
-      assert(cso->type == PIPE_SHADER_IR_TGSI);
-      /* we need to keep a local copy of the tokens */
-      fp->pipe.tokens = tgsi_dup_tokens(cso->tokens);
-   }
+   assert(cso->type == PIPE_SHADER_IR_NIR);
+   fp->tokens = nir_to_tgsi(cso->ir.nir, pipe->screen);
 
-   tgsi_scan_shader(fp->pipe.tokens, &fp->info);
+   tgsi_scan_shader(fp->tokens, &fp->info);
 
    // unfortunetly currently nv30 is switching between using hwtcl/swtcl during rendering
    // this is hack for being able to use shader-db with drm-shim
@@ -171,7 +166,7 @@ nv30_fp_state_delete(struct pipe_context *pipe, void *hwcso)
    if (fp->draw)
       draw_delete_fragment_shader(nv30_context(pipe)->draw, fp->draw);
 
-   FREE((void *)fp->pipe.tokens);
+   FREE((void *)fp->tokens);
    FREE(fp->insn);
    FREE(fp->consts);
    FREE(fp);

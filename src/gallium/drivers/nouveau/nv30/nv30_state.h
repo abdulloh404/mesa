@@ -78,7 +78,7 @@ struct nv30_vertprog_data {
 };
 
 struct nv30_vertprog {
-   struct pipe_shader_state pipe;
+   const struct tgsi_token *tokens;
    struct tgsi_shader_info info;
 
    struct draw_vertex_shader *draw;
@@ -107,7 +107,7 @@ struct nv30_fragprog_data {
 };
 
 struct nv30_fragprog {
-   struct pipe_shader_state pipe;
+   const struct tgsi_token *tokens;
    struct tgsi_shader_info info;
 
    struct draw_fragment_shader *draw;

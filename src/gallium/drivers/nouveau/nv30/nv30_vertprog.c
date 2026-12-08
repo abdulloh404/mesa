@@ -230,15 +230,13 @@ nv30_vp_state_create(struct pipe_context *pipe,
    if (!vp)
       return NULL;
 
-   if (cso->type == PIPE_SHADER_IR_NIR) {
-      vp->pipe.tokens = nir_to_tgsi(cso->ir.nir, pipe->screen);
-   } else {
-      assert(cso->type == PIPE_SHADER_IR_TGSI);
-      /* we need to keep a local copy of the tokens */
-      vp->pipe.tokens = tgsi_dup_tokens(cso->tokens);
-   }
+   // take a copy so we can pass it to draw later on
+   struct pipe_shader_state draw_state = *cso;
+   assert(cso->type == PIPE_SHADER_IR_NIR);
+   draw_state.ir.nir = nir_shader_clone(NULL, cso->ir.nir);
 
-   tgsi_scan_shader(vp->pipe.tokens, &vp->info);
+   vp->tokens = nir_to_tgsi(cso->ir.nir, pipe->screen);
+   tgsi_scan_shader(vp->tokens, &vp->info);
 
    // unfortunetly currently nv30 is switching between using hwtcl/swtcl during rendering
    // this is hack for being able to use shader-db with drm-shim
@@ -246,7 +244,7 @@ nv30_vp_state_create(struct pipe_context *pipe,
       _nvfx_vertprog_translate(nv30->screen->eng3d->oclass, vp, &nv30->base.debug);
 
    /* just pass-through to draw module */
-   vp->draw = draw_create_vertex_shader(nv30->draw, &vp->pipe);
+   vp->draw = draw_create_vertex_shader(nv30->draw, &draw_state);
 
    return vp;
 }
@@ -262,7 +260,7 @@ nv30_vp_state_delete(struct pipe_context *pipe, void *hwcso)
    /* just pass-through to draw module */
    draw_delete_vertex_shader(nv30_context(pipe)->draw, vp->draw);
 
-   FREE((void *)vp->pipe.tokens);
+   FREE((void *)vp->tokens);
    FREE(vp);
 }
 

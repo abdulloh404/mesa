@@ -28,7 +28,6 @@
 #include "util/format_srgb.h"
 
 #include "compiler/nir/nir.h"
-#include "nir/tgsi_to_nir.h"
 
 #include "nv50/nv50_stateobj.h"
 #include "nv50/nv50_context.h"
@@ -740,19 +739,8 @@ nv50_sp_state_create(struct pipe_context *pipe,
       return NULL;
 
    prog->type = type;
-
-   switch (cso->type) {
-   case PIPE_SHADER_IR_TGSI:
-      prog->nir = tgsi_to_nir(cso->tokens, pipe->screen, false, false);
-      break;
-   case PIPE_SHADER_IR_NIR:
-      prog->nir = cso->ir.nir;
-      break;
-   default:
-      assert(!"unsupported IR!");
-      free(prog);
-      return NULL;
-   }
+   assert(cso->type == PIPE_SHADER_IR_NIR);
+   prog->nir = cso->ir.nir;
 
    if (cso->stream_output.num_outputs)
       prog->stream_output = cso->stream_output;
@@ -837,20 +825,8 @@ nv50_cp_state_create(struct pipe_context *pipe,
       return NULL;
    prog->type = MESA_SHADER_COMPUTE;
 
-   switch(cso->ir_type) {
-   case PIPE_SHADER_IR_TGSI: {
-      const struct tgsi_token *tokens = cso->prog;
-      prog->nir = tgsi_to_nir(tokens, pipe->screen, false, false);
-      break;
-   }
-   case PIPE_SHADER_IR_NIR:
-      prog->nir = (nir_shader *)cso->prog;
-      break;
-   default:
-      assert(!"unsupported IR!");
-      free(prog);
-      return NULL;
-   }
+   assert(cso->ir_type == PIPE_SHADER_IR_NIR);
+   prog->nir = (nir_shader *)cso->prog;
 
    prog->cp.smem_size = cso->static_shared_mem;
 

@@ -42,7 +42,7 @@ struct nvfx_loop_entry {
 };
 
 struct nvfx_vpc {
-   struct pipe_shader_state pipe;
+   const struct tgsi_token *tokens;
    struct nv30_vertprog *vp;
    struct tgsi_shader_info* info;
 
@@ -905,7 +905,7 @@ nvfx_vertprog_prepare(struct nvfx_vpc *vpc)
    struct tgsi_parse_context p;
    int high_const = -1, high_temp = -1, high_addr = -1, nr_imm = 0, i;
 
-   tgsi_parse_init(&p, vpc->pipe.tokens);
+   tgsi_parse_init(&p, vpc->tokens);
    while (!tgsi_parse_end_of_tokens(&p)) {
       const union tgsi_full_token *tok = &p.FullToken;
 
@@ -999,8 +999,8 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
    if (!vpc)
       return false;
    vpc->is_nv4x = (oclass >= NV40_3D_CLASS) ? ~0 : 0;
-   vpc->vp   = vp;
-   vpc->pipe = vp->pipe;
+   vpc->vp     = vp;
+   vpc->tokens = vp->tokens;
    vpc->info = &vp->info;
    vpc->cvtx_idx = -1;
 
@@ -1021,7 +1021,7 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
 
    num_tgsi_insns = 0;
 
-   tgsi_parse_init(&parse, vp->pipe.tokens);
+   tgsi_parse_init(&parse, vp->tokens);
 
    while (!tgsi_parse_end_of_tokens(&parse)) {
       tgsi_parse_token(&parse);
@@ -1109,7 +1109,7 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
    if(debug_get_option_nvfx_dump_vp())
    {
       debug_printf("\n");
-      tgsi_dump(vpc->pipe.tokens, 0);
+      tgsi_dump(vpc->tokens, 0);
 
       debug_printf("\n%s vertex program:\n", vpc->is_nv4x ? "nv4x" : "nv3x");
       for (i = 0; i < vp->nr_insns; i++)
