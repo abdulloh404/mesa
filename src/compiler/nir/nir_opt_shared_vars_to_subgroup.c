@@ -1088,7 +1088,9 @@ struct shuffle_var_info {
     */
    nir_def *shuffle_data_reg;
    struct util_dynarray tracked_writes;
-   nir_block *last_write_block;
+
+   /* For each component, where it was last written. */
+   nir_block **last_write_block;
 };
 
 static struct shuffle_var_info *
@@ -1702,9 +1704,13 @@ lower_shared_access_shuffle(struct var_to_shuffle_state *state,
 
       unsigned components_used = nir_def_components_read(&intrin->def);
 
+      nir_block *last_write_block = nir_start_block(state->impl);
       u_foreach_bit(i, components_used) {
-         if (!BITSET_TEST(vars_in_reg, info->index + MAX2(component, 0) + i))
+         unsigned component_idx = MAX2(component, 0) + i;
+         if (!BITSET_TEST(vars_in_reg, info->index + component_idx))
             return false;
+         if (info->last_write_block[component_idx]->index > last_write_block->index)
+            last_write_block = info->last_write_block[component_idx];
       }
 
       /* Find the first previous uniform block to insert the shuffle in.
@@ -1717,7 +1723,7 @@ lower_shared_access_shuffle(struct var_to_shuffle_state *state,
 
          shuffle_block = nir_cf_node_cf_tree_prev(shuffle_block->cf_node.parent);
 
-         if (shuffle_block->index < info->last_write_block->index)
+         if (shuffle_block->index < last_write_block->index)
             return false;
       }
 
@@ -1782,15 +1788,18 @@ lower_shared_access_shuffle(struct var_to_shuffle_state *state,
          util_dynarray_append(&info->tracked_writes, intrin);
       }
 
-      info->last_write_block = intrin->instr.block;
       /* If the array was written with non invocation id indices before,
        * we need a write in uniform control flow to know that all
        * invocations have the correct data and following reads can
        * be optimized again.
        */
-      if (!intrin->instr.block->divergent) {
-         u_foreach_bit(i, write_mask)
-            BITSET_SET(vars_in_reg, info->index + MAX2(component, 0) + i);
+      u_foreach_bit(i, write_mask) {
+         unsigned component_idx = MAX2(component, 0) + i;
+         info->last_write_block[component_idx] = intrin->instr.block;
+
+         if (!intrin->instr.block->divergent) {
+            BITSET_SET(vars_in_reg, info->index + component_idx);
+         }
       }
 
       return false;
@@ -1826,7 +1835,10 @@ optimize_divergent_access_to_shuffle(nir_shader *shader,
       info->num_components = glsl_get_components(element_type);
       state.num_var_components += info->num_components;
       util_dynarray_init(&info->tracked_writes, state.mem_ctx);
-      info->last_write_block = nir_start_block(state.impl);
+      info->last_write_block = ralloc_array(state.mem_ctx, nir_block *, info->num_components);
+
+      for (unsigned i = 0; i < info->num_components; i++)
+         info->last_write_block[i] = nir_start_block(state.impl);
 
       _mesa_hash_table_insert(state.shuffle_var_infos, var, info);
    }
