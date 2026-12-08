@@ -408,6 +408,10 @@ draw_need_pipeline(const struct draw_context *draw,
 void
 draw_init_shader_caps(struct pipe_shader_caps *caps);
 
+void
+draw_init_nir_options(const nir_shader_compiler_options **opts,
+                      const nir_shader_compiler_options *fallback);
+
 bool
 draw_get_option_use_llvm(void);
 

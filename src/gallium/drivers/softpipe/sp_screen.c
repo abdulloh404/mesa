@@ -206,18 +206,22 @@ softpipe_init_shader_caps(struct softpipe_screen *sp_screen)
    for (unsigned i = 0; i <= MESA_SHADER_COMPUTE; i++) {
       struct pipe_shader_caps *caps =
          (struct pipe_shader_caps *)&sp_screen->base.shader_caps[i];
+      const struct nir_shader_compiler_options **opts =
+         &sp_screen->base.nir_options[i];
 
       switch(i) {
       case MESA_SHADER_VERTEX:
       case MESA_SHADER_GEOMETRY:
          if (sp_screen->use_llvm) {
             draw_init_shader_caps(caps);
+            draw_init_nir_options(opts, &sp_compiler_options);
             break;
          }
          FALLTHROUGH;
       case MESA_SHADER_FRAGMENT:
       case MESA_SHADER_COMPUTE:
          tgsi_exec_init_shader_caps(caps);
+         *opts = &sp_compiler_options;
          break;
       default:
          continue;
@@ -462,9 +466,6 @@ softpipe_create_screen(struct sw_winsys *winsys)
    screen->base.context_create = softpipe_create_context;
    screen->base.flush_frontbuffer = softpipe_flush_frontbuffer;
    screen->use_llvm = sp_debug & SP_DBG_USE_LLVM;
-
-   for (unsigned i = 0; i <= MESA_SHADER_COMPUTE; i++)
-      screen->base.nir_options[i] = &sp_compiler_options;
 
    softpipe_init_screen_texture_funcs(&screen->base);
    softpipe_init_screen_fence_funcs(&screen->base);
