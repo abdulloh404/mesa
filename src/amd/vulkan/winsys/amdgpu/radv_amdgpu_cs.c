@@ -1964,11 +1964,9 @@ radv_amdgpu_cs_submit_userq(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_r
 
    /* There will be one timeline fence per queue returned. There can be one vm_timeline
     * returned. Other than this there can be fences on shared bos returned. It is expected
-    * that the number of returned fences is usually around 4. 256 here is already a large
-    * number of fences to return. Also if Kernel userq_wait ioctl ever exceeds 256 fences,
-    * then userq_wait ioctl will wait for the fences greater than 256.
+    * that the number of returned fences is usually around 4.
     */
-   uint16_t num_wait_fences = 256;
+   uint16_t num_wait_fences = AC_USERQ_NUM_MAX_FENCE_DEPENDENCY;
    struct drm_amdgpu_userq_fence_info *fence_info =
       (struct drm_amdgpu_userq_fence_info *)alloca(num_wait_fences * sizeof(struct drm_amdgpu_userq_fence_info));
    struct drm_amdgpu_userq_wait userq_wait_data = {

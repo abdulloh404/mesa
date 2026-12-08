@@ -1416,7 +1416,7 @@ static int amdgpu_cs_submit_ib_userq(struct amdgpu_userq *userq,
    syncobj_signal_list[num_syncobj_to_signal - 1] = ((struct amdgpu_fence*)csc->fence)->syncobj;
    syncobj_signal_points[num_syncobj_to_signal - 1] = 0;
 
-   uint16_t num_wait_fences = 256;
+   uint16_t num_wait_fences = AC_USERQ_NUM_MAX_FENCE_DEPENDENCY;
    struct drm_amdgpu_userq_fence_info *fence_info = (struct drm_amdgpu_userq_fence_info*)
       alloca(num_wait_fences * sizeof(struct drm_amdgpu_userq_fence_info));
    struct drm_amdgpu_userq_wait userq_wait_data = {
