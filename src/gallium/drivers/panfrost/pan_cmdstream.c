@@ -3724,6 +3724,8 @@ panfrost_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
 
    struct panfrost_context *ctx = pan_context(pipe);
 
+   panfrost_update_pending_resources(ctx);
+
    if (!panfrost_render_condition_check(ctx))
       return;
 
@@ -3888,6 +3890,8 @@ panfrost_launch_grid(struct pipe_context *pipe,
                      const struct pipe_grid_info *info)
 {
    struct panfrost_context *ctx = pan_context(pipe);
+
+   panfrost_update_pending_resources(ctx);
 
    /* XXX - shouldn't be necessary with working memory barriers. Affected
     * test: KHR-GLES31.core.compute_shader.pipeline-post-xfb */

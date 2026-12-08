@@ -29,6 +29,14 @@
 
 typedef uint8_t pan_bo_access;
 
+struct panfrost_rsrc_update {
+   /* Resource to update. */
+   struct panfrost_resource *rsrc;
+
+   /* Whether the batch wrote to the resource. */
+   bool write;
+};
+
 /* Type of batches. */
 enum panfrost_batch_type {
    /* A render batch is for tiling and vertex shading. It's tightly linked to
@@ -92,6 +100,10 @@ struct panfrost_batch {
    /* BOs referenced not in the pool */
    unsigned num_bos;
    struct util_dynarray bos;
+
+   /* Resources to update once the batch is submitted (array of struct
+    * panfrost_rsrc_update) */
+   struct util_dynarray rsrc_updates;
 
    /* Pool owned by this batch (released when the batch is released) used for
     * temporary descriptors */
@@ -251,6 +263,10 @@ void panfrost_flush_batches_accessing_rsrc(struct panfrost_context *ctx,
 
 void panfrost_flush_writer(struct panfrost_context *ctx,
                            struct panfrost_resource *rsrc, const char *reason);
+
+void panfrost_update_resources(struct panfrost_context *ctx);
+
+void panfrost_drop_resource_updates(struct util_dynarray *updates);
 
 void panfrost_batch_adjust_stack_size(struct panfrost_batch *batch);
 

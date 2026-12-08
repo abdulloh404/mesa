@@ -68,6 +68,7 @@ panfrost_batch_init(struct panfrost_context *ctx,
    batch->type = type;
    batch->ctx = ctx;
    batch->bos = UTIL_DYNARRAY_INIT;
+   batch->rsrc_updates = UTIL_DYNARRAY_INIT;
 
    /* Preallocate the main pool, since every batch has at least one job
     * structure so it will be used */
@@ -141,6 +142,9 @@ panfrost_batch_cleanup(struct panfrost_context *ctx,
       util_unreference_framebuffer_state(&batch->key);
 
    util_dynarray_fini(&batch->bos);
+
+   panfrost_drop_resource_updates(&batch->rsrc_updates);
+   util_dynarray_fini(&batch->rsrc_updates);
 
    if (dev->arch >= 10)
       u_trace_fini(&batch->trace);
@@ -340,12 +344,13 @@ panfrost_batch_uses_resource(struct panfrost_batch *batch,
    return !!(*util_dynarray_element(&batch->bos, pan_bo_access, handle));
 }
 
-static void
+/* Returns the access flags the BO had in the batch before the call. */
+static pan_bo_access
 panfrost_batch_add_bo_old(struct panfrost_batch *batch, struct panfrost_bo *bo,
                           uint32_t flags)
 {
    if (!bo)
-      return;
+      return 0;
 
    pan_bo_access *entry =
       panfrost_batch_get_bo_access(batch, panfrost_bo_handle(bo));
@@ -357,10 +362,33 @@ panfrost_batch_add_bo_old(struct panfrost_batch *batch, struct panfrost_bo *bo,
    }
 
    if (old_flags == flags)
-      return;
+      return old_flags;
 
    flags |= old_flags;
    *entry = flags;
+
+   return old_flags;
+}
+
+static void
+panfrost_batch_add_rsrc(struct panfrost_batch *batch,
+                        struct panfrost_resource *rsrc, uint32_t access)
+{
+   pan_bo_access old_flags = panfrost_batch_add_bo_old(
+      batch, rsrc->bo, access | PAN_BO_ACCESS_PER_CTX_TRACKING);
+
+   if (likely(!pan_resource_needs_update(rsrc)))
+      return;
+
+   if ((old_flags & PAN_BO_ACCESS_PER_CTX_TRACKING) ||
+       batch->ctx->updating_resources) {
+      return;
+   }
+
+   struct panfrost_rsrc_update update = {0};
+
+   pipe_resource_reference((struct pipe_resource **)&update.rsrc, &rsrc->base);
+   util_dynarray_append(&batch->rsrc_updates, update);
 }
 
 void
@@ -391,10 +419,7 @@ panfrost_batch_read_rsrc(struct panfrost_batch *batch,
    if (rsrc->shadow_image)
       panfrost_batch_read_rsrc(batch, rsrc->shadow_image);
 
-   uint32_t access = PAN_BO_ACCESS_READ | PAN_BO_ACCESS_PER_CTX_TRACKING;
-
-   pan_resource_update_access(batch->ctx, rsrc);
-   panfrost_batch_add_bo_old(batch, rsrc->bo, access);
+   panfrost_batch_add_rsrc(batch, rsrc, PAN_BO_ACCESS_READ);
    panfrost_batch_update_access(batch, rsrc, false);
 }
 
@@ -414,10 +439,8 @@ panfrost_batch_write_rsrc(struct panfrost_batch *batch,
    if (rsrc->shadow_image)
       panfrost_batch_write_rsrc(batch, rsrc->shadow_image);
 
-   uint32_t access = PAN_BO_ACCESS_WRITE | PAN_BO_ACCESS_PER_CTX_TRACKING;
-
    pan_resource_invalidate_updates(rsrc);
-   panfrost_batch_add_bo_old(batch, rsrc->bo, access);
+   panfrost_batch_add_rsrc(batch, rsrc, PAN_BO_ACCESS_WRITE);
    panfrost_batch_update_access(batch, rsrc, true);
 }
 
@@ -709,6 +732,60 @@ panfrost_emit_tile_map(struct panfrost_batch *batch, struct pan_fb_info *fb)
    }
 }
 
+void
+panfrost_drop_resource_updates(struct util_dynarray *updates)
+{
+   util_dynarray_foreach(updates, struct panfrost_rsrc_update, update)
+      pipe_resource_reference((struct pipe_resource **)&update->rsrc, NULL);
+
+   util_dynarray_clear(updates);
+}
+
+static void
+panfrost_batch_queue_resource_updates(struct panfrost_context *ctx,
+                                      struct panfrost_batch *batch)
+{
+   unsigned nr_bos = util_dynarray_num_elements(&batch->bos, pan_bo_access);
+
+   util_dynarray_foreach(&batch->rsrc_updates, struct panfrost_rsrc_update,
+                         update) {
+      uint32_t handle = panfrost_bo_handle(update->rsrc->bo);
+
+      update->write = handle < nr_bos &&
+         (*util_dynarray_element(&batch->bos, pan_bo_access, handle) &
+          PAN_BO_ACCESS_WRITE);
+   }
+
+   util_dynarray_append_dynarray(&ctx->pending_rsrc_updates,
+                                 &batch->rsrc_updates);
+   util_dynarray_clear(&batch->rsrc_updates);
+}
+
+void
+panfrost_update_resources(struct panfrost_context *ctx)
+{
+   if (ctx->updating_resources || ctx->blitter->running)
+      return;
+
+   PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
+
+   ctx->updating_resources = true;
+
+   for (unsigned i = 0;
+        i < util_dynarray_num_elements(&ctx->pending_rsrc_updates,
+                                       struct panfrost_rsrc_update);
+        i++) {
+      struct panfrost_rsrc_update update = *util_dynarray_element(
+         &ctx->pending_rsrc_updates, struct panfrost_rsrc_update, i);
+
+      pan_resource_update(ctx, update.rsrc, update.write);
+      pipe_resource_reference((struct pipe_resource **)&update.rsrc, NULL);
+   }
+
+   util_dynarray_clear(&ctx->pending_rsrc_updates);
+   ctx->updating_resources = false;
+}
+
 static void
 panfrost_batch_submit(struct panfrost_context *ctx,
                       struct panfrost_batch *batch)
@@ -761,6 +838,8 @@ panfrost_batch_submit(struct panfrost_context *ctx,
        (u_trace_has_points(&batch->trace) ||
         u_trace_should_process(&ctx->trace_context)))
       u_trace_flush(&batch->trace, NULL, U_TRACE_FRAME_UNKNOWN, false);
+
+   panfrost_batch_queue_resource_updates(ctx, batch);
 
    /* We must reset the damage info of our render targets here even
     * though a damage reset normally happens when the DRI layer swaps

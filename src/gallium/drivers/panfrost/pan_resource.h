@@ -37,9 +37,6 @@ struct pan_afbcp {
 
    /* Number of consecutive reads without a write on the resource */
    uint32_t nr_consecutive_reads;
-
-   /* Prevent recursion by skipping resource access updates */
-   bool skip_access_updates;
 };
 
 struct panfrost_resource {
@@ -191,18 +188,14 @@ panfrost_resource_restore_format(struct panfrost_resource *rsrc,
 
 void pan_resource_afbcp_restart(struct panfrost_resource *rsrc);
 
-void pan_resource_afbcp_update(struct panfrost_context *ctx,
-                               struct panfrost_resource *rsrc);
-
-/* Update the resource on each read access. */
-static inline void
-pan_resource_update_access(struct panfrost_context *ctx,
-                           struct panfrost_resource *rsrc)
+static inline bool
+pan_resource_needs_update(const struct panfrost_resource *rsrc)
 {
-   /* Currently only used to pack AFBC resources. */
-   if (rsrc->should_pack_afbc)
-      pan_resource_afbcp_update(ctx, rsrc);
+   return rsrc->should_pack_afbc;
 }
+
+void pan_resource_update(struct panfrost_context *ctx,
+                         struct panfrost_resource *rsrc, bool write);
 
 /* Discard the progressive resource update in progress. This must not queue
  * jobs nor flush batches. */
