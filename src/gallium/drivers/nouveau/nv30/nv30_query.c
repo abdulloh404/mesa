@@ -256,8 +256,7 @@ nv40_query_render_condition(struct pipe_context *pipe,
 
    if (mode == PIPE_RENDER_COND_WAIT ||
        mode == PIPE_RENDER_COND_BY_REGION_WAIT) {
-      BEGIN_NV04(push, SUBC_3D(0x0110), 1);
-      PUSH_DATA (push, 0);
+      nv30_wait_idle(push);
    }
 
    BEGIN_NV04(push, SUBC_3D(0x1e98), 1);

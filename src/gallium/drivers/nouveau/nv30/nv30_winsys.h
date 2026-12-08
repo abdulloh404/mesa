@@ -20,6 +20,7 @@
 #define NV30_3D_R1718 0x1718
 #define NV40_3D_PRIM_RESTART_ENABLE 0x1dac
 #define NV40_3D_PRIM_RESTART_INDEX  0x1db0
+#define NV30_3D_WAIT_FOR_IDLE 0x0110
 
 static inline void
 PUSH_RELOC(struct nouveau_pushbuf *push, struct nouveau_bo *bo, uint32_t offset,
@@ -171,5 +172,12 @@ nv30_reserve_prim(struct nouveau_pushbuf *push, unsigned words)
 #define NV11_SUBC(subc, mthd) SUBC_##subc((NV11_SUBCHAN_##mthd))
 
 #define NV04_GRAPH(subc, mthd) SUBC_##subc((NV04_GRAPH_##mthd))
+
+static inline void
+nv30_wait_idle(struct nouveau_pushbuf *push)
+{
+   BEGIN_NV04(push, SUBC_3D(NV30_3D_WAIT_FOR_IDLE), 1);
+   PUSH_DATA (push, 0);
+}
 
 #endif
