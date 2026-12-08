@@ -42,14 +42,19 @@ static void si_dec_decode_bitstream(struct pipe_video_codec *decoder, struct pip
    if (vid->error)
       return;
 
-   unsigned total_bs_size = vid->bs_size;
+   uint64_t total_bs_size = vid->bs_size;
    for (unsigned i = 0; i < num_buffers; i++)
       total_bs_size += sizes[i];
 
    struct si_resource *buf = vid->bs_buffers[vid->cur_buffer];
 
    if (!buf || total_bs_size > buf->buf->size) {
-      total_bs_size = align(MAX2(64 * 1024, total_bs_size), 128);
+      total_bs_size = align64(MAX2(64 * 1024, total_bs_size), 128);
+
+      if (total_bs_size > UINT32_MAX) {
+         ERROR("Bitstream size too large!");
+         return;
+      }
 
       if (buf) {
          vid->ws->buffer_unmap(vid->ws, buf->buf);
