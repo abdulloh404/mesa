@@ -519,7 +519,7 @@ TEST_F(nir_copy_prop_vars_test, load_component_through_nested_wildcard_copy)
    nir_validate_shader(b->shader, NULL);
    ASSERT_EQ(count_intrinsics(nir_intrinsic_load_deref), 1);
    nir_deref_instr *actual = nir_src_as_deref(get_intrinsic(nir_intrinsic_load_deref, 0)->src[0]);
-   EXPECT_TRUE(nir_compare_derefs(actual, expected) & nir_derefs_equal_bit);
+   EXPECT_EQ(nir_compare_derefs(actual, expected), nir_derefs_equal);
 }
 
 TEST_F(nir_copy_prop_vars_test, vector_component_of_copied_shader_input)
