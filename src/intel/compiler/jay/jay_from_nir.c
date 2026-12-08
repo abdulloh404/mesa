@@ -2143,93 +2143,6 @@ jay_emit_barycentric(struct nir_to_jay_state *nj,
    jay_copy(&nj->bld, nj_def(&nj->bld, &intr->def), nj->payload.fs.bary[mode]);
 }
 
-static uint32_t
-build_rt_header_and_srcs(struct nir_to_jay_state *nj,
-                         nir_intrinsic_instr *instr,
-                         jay_def *srcs,
-                         uint32_t *split_len)
-{
-   jay_shader *s = nj->s;
-   jay_builder *b = &nj->bld;
-   unsigned width = MIN2(s->dispatch_width, 16);
-   uint32_t len = 0;
-   bool synchronous = false;
-
-   /*
-    * TODO: Look into efficient RA implications for moving all zeros
-    */
-   unsigned length = jay_ugpr_per_grf(nj->s);
-   jay_def ugprs[JAY_MAX_DEF_LENGTH] = {};
-   for (unsigned i = 0; i < length; ++i) {
-      ugprs[i] = jay_MOV_u32(b, 0);
-   }
-
-   if (instr->intrinsic == nir_intrinsic_trace_ray_intel ||
-       instr->intrinsic == nir_intrinsic_btd_spawn_intel) {
-      synchronous = instr->intrinsic == nir_intrinsic_trace_ray_intel ?
-                       nir_intrinsic_synchronous(instr) :
-                       false;
-      jay_def globals = nj_src(b, instr->src[0]);
-      assert(globals.file == UGPR);
-      ugprs[0] = jay_extract(globals, 0);
-      ugprs[1] = jay_extract(globals, 1);
-
-      if (synchronous) {
-         ugprs[4] = jay_MOV_u32(b, (unsigned) synchronous);
-      }
-   } else if (instr->intrinsic == nir_intrinsic_btd_retire_intel) {
-      /* The bottom bit is the Stack ID release bit */
-      ugprs[0] = jay_MOV_u32(b, 1);
-      ugprs[1] = jay_MOV_u32(b, 0);
-   }
-
-   /* Header */
-   srcs[len++] = jay_collect_vectors(b, ugprs, length);
-
-   if (instr->intrinsic == nir_intrinsic_trace_ray_intel) {
-      jay_def payload = jay_as_gpr(b, nj_src(b, instr->src[1]));
-      srcs[len++] = payload;
-   } else if (instr->intrinsic == nir_intrinsic_btd_retire_intel ||
-              instr->intrinsic == nir_intrinsic_btd_spawn_intel) {
-      /* Bitgroup 1 - stackIDs, for SIMD16, we need 8 Dwords, each will contain
-       * 16-bit stackID.
-       */
-      jay_def packed_stacks = jay_alloc_def(b, UGPR, 32, width / 2);
-      jay_def stack_id_packed = jay_extract_range(nj->payload.u1, 0, width / 2);
-      jay_MOV(b, packed_stacks, stack_id_packed)->type = JAY_TYPE_U16;
-
-      jay_def stacks[JAY_MAX_DEF_LENGTH] = {};
-      for (unsigned i = 0; i < jay_num_values(packed_stacks); i++) {
-         stacks[i] = jay_extract(packed_stacks, i);
-      }
-
-      jay_def stack_ids =
-         jay_collect_vectors(b, stacks, jay_ugpr_per_grf(nj->s));
-      srcs[len++] = stack_ids;
-
-      if (instr->intrinsic == nir_intrinsic_btd_retire_intel) {
-         jay_def btd_record_ugprs[JAY_MAX_DEF_LENGTH] = {};
-         unsigned length = jay_ugpr_per_grf(nj->s);
-         /* Things complain if we don't provide one for RETIRE. However, it
-          * shouldn't ever actually get used so fill it with zero.
-          */
-         btd_record_ugprs[0] = jay_MOV_u32(b, 0);
-         jay_def btd_record = jay_collect_vectors(b, btd_record_ugprs, length);
-
-         srcs[len++] = btd_record;
-         srcs[len++] = btd_record;
-      } else if (instr->intrinsic == nir_intrinsic_btd_spawn_intel) {
-         assert(split_len != NULL);
-         *split_len = len;
-
-         /* Bitgroup 2-3: shader record identifier, 64-bit per lane. */
-         srcs[len++] = jay_as_gpr(b, nj_src(b, instr->src[1]));
-      }
-   }
-
-   return len;
-}
-
 static bool
 jay_shader_stage_uses_btd(jay_shader *s)
 {
@@ -2239,73 +2152,193 @@ jay_shader_stage_uses_btd(jay_shader *s)
 }
 
 static void
-jay_emit_btd_ops(struct nir_to_jay_state *nj, nir_intrinsic_instr *instr)
+jay_emit_btd_spawn(struct nir_to_jay_state *nj, nir_intrinsic_instr *instr)
 {
    jay_shader *s = nj->s;
-   const bool synchronous = instr->intrinsic == nir_intrinsic_trace_ray_intel ?
-                               nir_intrinsic_synchronous(instr) :
-                               false;
+   jay_builder *b = &nj->bld;
 
-   unsigned width = MIN2(s->dispatch_width, 16);
-   assert(width <= 16 || synchronous);
-
-   uint32_t desc = 0;
-   uint32_t split_len = 0;
+   jay_def globals = jay_null();
+   jay_def ind_desc0 = jay_null();
    jay_def srcs[JAY_MAX_SRCS] = {};
-   uint32_t nr_srcs = build_rt_header_and_srcs(nj, instr, srcs, &split_len);
+   unsigned nr_srcs = 0;
+   unsigned split_nr = 0;
 
-   /* Bspec 57508, 47937: Structure_SIMD16TraceRayMessage:: RayQuery Enable
+   /* TODO: Native SIMD32 support on Xe3p */
+   unsigned width = MIN2(s->dispatch_width, 16);
+
+   /* TODO: Does Efficient64 retire also use the globals pointer? */
+   if (instr->intrinsic != nir_intrinsic_btd_retire_intel) {
+      globals = nj_src(b, instr->src[0]);
+      assert(globals.file == UGPR);
+   }
+
+   if (s->use_efficient_64bit) {
+      ind_desc0 = globals;
+   } else {
+      /*
+       * TODO: Look into efficient RA implementations for moving all zeros
+       */
+      unsigned length = jay_ugpr_per_grf(nj->s);
+      jay_def ugprs[JAY_MAX_DEF_LENGTH] = {};
+      for (unsigned i = 0; i < length; ++i) {
+         ugprs[i] = jay_MOV_u32(b, 0);
+      }
+
+      if (instr->intrinsic != nir_intrinsic_btd_retire_intel) {
+         assert(!jay_is_null(globals));
+         ugprs[0] = jay_extract(globals, 0);
+         ugprs[1] = jay_extract(globals, 1);
+      } else {
+         /* The bottom bit is the Stack ID release bit */
+         ugprs[0] = jay_MOV_u32(b, 1);
+      }
+
+      srcs[nr_srcs++] = jay_collect_vectors(b, ugprs, length);
+   }
+
+   /* Bitgroup 1 - stackIDs, for SIMD16, we need 8 Dwords, each will contain
+    * 16-bit stackID.
+    */
+   assert(jay_shader_stage_uses_btd(s));
+   jay_def packed_stacks = jay_alloc_def(b, UGPR, 32, width / 2);
+   jay_def stack_id_packed = jay_extract_range(nj->payload.u1, 0, width / 2);
+   jay_MOV(b, packed_stacks, stack_id_packed)->type = JAY_TYPE_U16;
+   srcs[nr_srcs++] = packed_stacks;
+
+   if (instr->intrinsic != nir_intrinsic_btd_retire_intel) {
+      /* Bitgroup 2-3 - Shader record identifiers */
+      split_nr = nr_srcs;
+      srcs[nr_srcs++] = jay_as_gpr(b, nj_src(b, instr->src[1]));
+   } else if (!s->use_efficient_64bit) {
+      /* Old hardware hangs unless we feed it a full payload of garbage */
+      split_nr = nr_srcs;
+      srcs[nr_srcs] = jay_alloc_def(b, GPR, 32, 2);
+      jay_UNDEF(b, JAY_TYPE_U32, jay_extract(srcs[nr_srcs], 0));
+      jay_UNDEF(b, JAY_TYPE_U32, jay_extract(srcs[nr_srcs], 1));
+      nr_srcs++;
+   }
+
+   gen_rt_desc desc = {
+      .msg_type = GEN_RT_BTD_SPAWN_MSG,
+      .spawn_type = GEN_RT_BTD_SPAWN_NORMAL,
+      .simd_mode = width,
+   };
+
+   uint64_t msg_desc = 0;
+
+   if (s->use_efficient_64bit) {
+      gen_rt_64bit_desc desc64 =
+         gen_rt_desc_to_64bit(s->devinfo, &desc);
+
+      desc64.msg_type = instr->intrinsic == nir_intrinsic_btd_retire_intel ?
+                           GFX35_BTD_MSG_STACK_ID_RELEASE :
+                           GFX35_BTD_MSG_NORMAL_BTD_SPAWN;
+
+      msg_desc |= gen_rt_64bit_desc_encode(s->devinfo, &desc64);
+   } else {
+      msg_desc |= gen_rt_desc_encode(s->devinfo, &desc);
+   }
+
+   /* Set TYPE_U64 so that last two bitgroups (2-3) are interpreted as
+    * expected, which is lower 8 channels of U64 of shader record identifier
+    * and then next register with upper 8-channels.
+    */
+   jay_SEND(&nj->bld, .sfid = GEN_SFID_BINDLESS_THREAD_DISPATCH,
+            .msg_desc = msg_desc, .type = JAY_TYPE_U64, .ind_desc0 = ind_desc0,
+            .srcs = srcs, .nr_srcs = nr_srcs, .split = split_nr);
+}
+
+static void
+jay_emit_trace_ray(struct nir_to_jay_state *nj, nir_intrinsic_instr *instr)
+{
+   jay_shader *s = nj->s;
+   jay_builder *b = &nj->bld;
+
+   jay_def globals = nj_src(b, instr->src[0]);
+   assert(globals.file == UGPR);
+
+   jay_def ind_desc0 = jay_null();
+   jay_def srcs[JAY_MAX_SRCS] = {};
+   unsigned nr_srcs = 0;
+   unsigned width = MIN2(s->dispatch_width, s->devinfo->ver >= 35 ? 32 : 16);
+   bool synchronous = nir_intrinsic_synchronous(instr);
+
+   if (s->use_efficient_64bit) {
+      ind_desc0 = globals;
+   } else {
+      /*
+       * TODO: Look into efficient RA implementations for moving all zeros
+       */
+      unsigned length = jay_ugpr_per_grf(nj->s);
+      jay_def ugprs[JAY_MAX_DEF_LENGTH] = {};
+      for (unsigned i = 0; i < length; ++i) {
+         ugprs[i] = jay_MOV_u32(b, 0);
+      }
+
+      ugprs[0] = jay_extract(globals, 0);
+      ugprs[1] = jay_extract(globals, 1);
+
+      if (synchronous) {
+         ugprs[4] = jay_MOV_u32(b, 1);
+      }
+
+      srcs[nr_srcs++] = jay_collect_vectors(b, ugprs, length);
+   }
+
+   /* Pre-packed stack ids */
+   srcs[nr_srcs++] = jay_as_gpr(b, nj_src(b, instr->src[1]));
+
+   gen_rt_desc desc = {
+      .msg_type = GEN_RT_TRACE_RAY_MSG,
+      .spawn_type = GEN_RT_BTD_SPAWN_NORMAL,
+      .simd_mode = width,
+   };
+
+   uint64_t msg_desc = 0;
+
+   if (s->use_efficient_64bit) {
+      gen_rt_64bit_desc desc64 =
+         gen_rt_desc_to_64bit(s->devinfo, &desc);
+
+      desc64.msg_type = synchronous ? GFX35_OP_TRACE_RAY_SYNC :
+                                      GFX35_OP_TRACE_RAY_ASYNC;
+
+      msg_desc |= gen_rt_64bit_desc_encode(s->devinfo, &desc64);
+   } else {
+      msg_desc |= gen_rt_desc_encode(s->devinfo, &desc);
+   }
+
+   /* Bspec 57508, 47937: Structure_SIMD16TraceRayMessage::RayQuery Enable
     *
-    *    "When this bit is set in the header, Trace Ray Message behaves like
-    *    a Ray Query. This message requires a write-back message indicating
+    *    "When this bit is set in the header, Trace Ray Message behaves like a
+    *    Ray Query. This message requires a write-back message indicating
     *    RayQuery for all valid Rays (SIMD lanes) have completed."
     *
     * Note that writeback ignores channel masking, so we need a UGPR vector
     * destination for correctness with divergent control flow.
     */
-   jay_def notif = synchronous ?
-                      jay_alloc_def(&nj->bld, UGPR, 32, jay_ugpr_per_gpr(s)) :
-                      jay_null();
+   jay_def dst =
+      synchronous ? jay_alloc_def(&nj->bld, UGPR, 32, jay_ugpr_per_gpr(s)) :
+                    jay_null();
 
-   switch (instr->intrinsic) {
-   case nir_intrinsic_trace_ray_intel: {
-      desc = brw_rt_trace_ray_desc(s->devinfo, width);
+   /* Gfx35 changes message return format from u32 to u16 to enable SIMD32. */
+   enum jay_type type = s->devinfo->ver >= 32 ? JAY_TYPE_U16 : JAY_TYPE_U32;
 
-      /* Gfx35 changes the message return format from u32 to u16 to allow SIMD32 */
-      enum jay_type dst_type = s->devinfo->ver < 35 ? JAY_TYPE_U32 : JAY_TYPE_U16;
-      jay_SEND(&nj->bld, .sfid = GEN_SFID_RAY_TRACE_ACCELERATOR,
-               .msg_desc = desc, .type = dst_type,
-               .src_type = { JAY_TYPE_U32, JAY_TYPE_U32 }, .srcs = srcs,
-               .nr_srcs = nr_srcs, .dst = notif, .simd_width = width);
-      break;
-   }
+   jay_SEND(&nj->bld, .sfid = GEN_SFID_RAY_TRACE_ACCELERATOR,
+            .msg_desc = msg_desc, .ind_desc0 = ind_desc0, .type = type,
+            .srcs = srcs, .nr_srcs = nr_srcs, .dst = dst, .simd_width = width,
+            .src_type = { JAY_TYPE_U32, JAY_TYPE_U32 });
 
-   case nir_intrinsic_btd_retire_intel:
-   case nir_intrinsic_btd_spawn_intel:
-      assert(jay_shader_stage_uses_btd(s));
-      desc = brw_btd_spawn_desc(s->devinfo, width, GEN_RT_BTD_SPAWN_MSG);
-
-      /* Set TYPE_U64 so that last two bitgroups (2-3) are interpreted as
-       * expected, which is lower 8 channels of U64 of shader record identifier
-       * and then next register with upper 8-channels.
-       */
-      jay_SEND(&nj->bld, .sfid = GEN_SFID_BINDLESS_THREAD_DISPATCH,
-               .msg_desc = desc, .type = JAY_TYPE_U64, .srcs = srcs,
-               .nr_srcs = nr_srcs, .dst = notif, .split = split_len);
-      break;
-   default:
-      UNREACHABLE("Unknown intrinsic");
-   }
-
-   /* There is no implicit ordering between messages to the dataport and the
-    * raytracing accelerator. We need to manually wait on the SBIDs of ray
-    * queries first before the shader can load the result using the dataport.
-    */
    if (synchronous) {
-      assert(instr->intrinsic == nir_intrinsic_trace_ray_intel);
+      /* There is no implicit ordering between messages to the dataport and the
+       * raytracing accelerator. We need to manually wait on the SBIDs of ray
+       * queries first before the shader can load the result using the dataport.
+       */
       jay_SCHEDULE_BARRIER(&nj->bld);
+
+      /* Unpack the return payload, if any */
       unsigned bits = instr->def.bit_size;
-      jay_def src = jay_extract_range(notif, 0, s->dispatch_width * bits / 32);
+      jay_def src = jay_extract_range(dst, 0, s->dispatch_width * bits / 32);
       jay_MOV(&nj->bld, nj_def(&nj->bld, &instr->def), src)->type =
          jay_type(JAY_TYPE_U, bits);
    }
@@ -3171,10 +3204,13 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       jay_MOV(b, dst, jay_scalar(J_ARF, 32, GEN_ARF_STATE));
       break;
 
-   case nir_intrinsic_trace_ray_intel:
    case nir_intrinsic_btd_retire_intel:
    case nir_intrinsic_btd_spawn_intel:
-      jay_emit_btd_ops(nj, intr);
+      jay_emit_btd_spawn(nj, intr);
+      break;
+
+   case nir_intrinsic_trace_ray_intel:
+      jay_emit_trace_ray(nj, intr);
       break;
 
    case nir_intrinsic_load_btd_stack_id_intel: {
