@@ -1183,7 +1183,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
       image_cache_size = 0;
    } else {
       unsigned in_image_tile_x_size = map->out_image_tile_x_size + weight_width - 1;
-      unsigned in_image_tile_y_size = map->out_image_tile_y_size + weight_width - 1;
+      unsigned in_image_tile_y_size = map->out_image_tile_y_size + weight_height - 1;
+
       image_cache_size = in_image_tile_x_size * in_image_tile_y_size;
       image_cache_size = align(image_cache_size, 16);
       image_cache_size *= input_channels;
