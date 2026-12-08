@@ -321,6 +321,17 @@ pass(jay_function *func)
    unsigned max_gathers =
       jay_num_gathers(func->shader) / jay_size_regs(JAY_SIZE_32);
 
+   if (func->shader->use_efficient_64bit) {
+      /* For Efficient64 we reserve the last qword of scalar registers for
+       * spilling by ABI. Check jay_lower_spill for more details.
+       *
+       * We could theoretically reload these at any time from the reloc
+       * constants instead of completely reserving the scalar register if
+       * we eventually run into some kind of shortage.
+       */
+      max_gathers -= 2 * jay_size_regs(JAY_SIZE_32);
+   }
+
    jay_foreach_block(func, block) {
       /* Reduce gather register conflicts across blocks by choosing a random
        * starting point for each block.

@@ -11,8 +11,13 @@
 #include "jay_opcodes.h"
 #include "jay_private.h"
 
-/* We reserve an address register for spilling by ABI */
-#define ADDRESS_REG jay_bare_reg(J_ADDRESS, 32, 2)
+/* We reserve an address or scalar register for spilling by ABI */
+static inline jay_def
+spill_fill_ind_desc0(jay_builder *b)
+{
+   return b->shader->use_efficient_64bit ? jay_bare_regs(GATHER, 32, 14, 2) :
+                                           jay_bare_reg(J_ADDRESS, 32, 2);
+}
 
 /* We use 32-bit spill slots per lane */
 #define SPILL_STRIDE (4)
@@ -28,7 +33,9 @@ insert_spill_fill(jay_builder *b,
    assert(mem.file == MEM && gpr.file != MEM);
    const struct intel_device_info *devinfo = b->shader->devinfo;
    const enum lsc_opcode op = load ? LSC_OP_LOAD : LSC_OP_STORE;
-   const enum lsc_addr_surface_type surf_type = LSC_ADDR_SURFTYPE_SS;
+   const enum lsc_addr_surface_type surf_type =
+      b->shader->use_efficient_64bit ? LSC_ADDR_SURFTYPE_BSS :
+                                       LSC_ADDR_SURFTYPE_SS;
    const unsigned max_imm_bits =
       brw_max_immediate_offset_bits(devinfo, surf_type, false, false);
 
@@ -78,23 +85,44 @@ insert_spill_fill(jay_builder *b,
 
    unsigned cache = load ? LSC_CACHE(devinfo, LOAD, L1STATE_L3MOCS) :
                            LSC_CACHE(devinfo, STORE, L1STATE_L3MOCS);
-   uint64_t desc =
-      lsc_msg_desc(devinfo, op, surf_type, LSC_ADDR_SIZE_A32,
-                   nr == 1 ? LSC_DATA_SIZE_D16U32 : LSC_DATA_SIZE_D32, 1, false,
-                   cache);
+
+   gen_lsc_desc desc = {
+      .op = op,
+      .addr_type = surf_type,
+      .addr_size = LSC_ADDR_SIZE_A32,
+      .data_size = nr == 1 ? LSC_DATA_SIZE_D16U32 : LSC_DATA_SIZE_D32,
+      .cache_ctrl = cache,
+      .vect_size = LSC_VECT_SIZE_V1,
+      .transpose = false,
+   };
+
    gen_lsc_ex_desc ex_desc = {
       .addr_type = surf_type,
       .surface_state = {
          .base_offset = sp_adjust_B,
       },
    };
-   desc |= (uint64_t) gen_lsc_ex_desc_imm_encode(devinfo, op, &ex_desc) << 32;
+
+   uint64_t msg_desc = 0;
+
+   if (b->shader->use_efficient_64bit) {
+      gen_lsc_64bit_desc desc64 =
+         gen_lsc_desc_to_64bit(devinfo, GEN_SFID_UGM, &desc, &ex_desc);
+
+      msg_desc |= gen_lsc_64bit_desc_encode(devinfo, &desc64);
+   } else {
+      msg_desc |=
+         gen_lsc_desc_encode(devinfo, &desc);
+      msg_desc |=
+         ((uint64_t) gen_lsc_ex_desc_imm_encode(devinfo, op, &ex_desc) << 32);
+   }
 
    jay_def srcs[] = { sp, gpr };
 
-   jay_SEND(b, .sfid = GEN_SFID_UGM, .msg_desc = desc, .srcs = srcs,
+   jay_SEND(b, .sfid = GEN_SFID_UGM, .msg_desc = msg_desc, .srcs = srcs,
             .nr_srcs = load ? 1 : 2, .dst = load ? gpr : jay_null(),
-            .type = JAY_TYPE_U32, .ind_desc0 = ADDRESS_REG, .bindless = true);
+            .type = JAY_TYPE_U32, .ind_desc0 = spill_fill_ind_desc0(b),
+            .bindless = true);
 }
 
 static unsigned
@@ -185,9 +213,18 @@ jay_lower_spill(jay_function *func)
     * TODO: Need ABI for multi-function.
     */
    assert(func->is_entrypoint);
-   jay_AND(&b, JAY_TYPE_U32, sp_0, jay_bare_reg(UGPR, 32, 10),
-           ~BITFIELD_MASK(10));
-   jay_SHR(&b, JAY_TYPE_U32, ADDRESS_REG, sp_0, 4);
+   if (func->shader->use_efficient_64bit) {
+      /* TODO: Introduce a "split reloc" imm64 mov opcode instead of this? */
+      jay_def ind_desc0 = spill_fill_ind_desc0(&b);
+      jay_RELOC(&b, jay_extract(ind_desc0, 0),
+                BRW_SHADER_RELOC_SCRATCH64_SURFACE_LOW, 0);
+      jay_RELOC(&b, jay_extract(ind_desc0, 1),
+                BRW_SHADER_RELOC_SCRATCH64_SURFACE_HIGH, 0);
+   } else {
+      jay_AND(&b, JAY_TYPE_U32, sp_0, jay_bare_reg(UGPR, 32, 10),
+              ~BITFIELD_MASK(10));
+      jay_SHR(&b, JAY_TYPE_U32, spill_fill_ind_desc0(&b), sp_0, 4);
+   }
 
    /* We use a 32-bit strided stack: SP = scratch + (lane ID * 4) */
    unsigned disp_width = b.shader->dispatch_width;
@@ -240,7 +277,7 @@ jay_lower_spill(jay_function *func)
 
          if (I->op == JAY_OPCODE_MOV && jay_is_send_like(I)) {
             if (!address_valid) {
-               jay_MOV(&b, ADDRESS_REG, sp_0);
+               jay_MOV(&b, spill_fill_ind_desc0(&b), sp_0);
                jay_MOV(&b, sp_0, b.shader->info.total_scratch + sp_delta_B);
                address_valid = true;
             }
@@ -254,9 +291,14 @@ jay_lower_spill(jay_function *func)
             }
 
             jay_remove_instruction(I);
-         } else if (address_valid && jay_clobbers_address_reg(I)) {
-            /* Shuffles implicitly clobber the address register. Spill it. */
-            jay_MOV(&b, sp_0, ADDRESS_REG);
+         } else if (address_valid &&
+                    !b.shader->use_efficient_64bit &&
+                    jay_clobbers_address_reg(I)) {
+            /* Shuffles implicitly clobber the address register. Spill it
+             * unless we're using Efficient64 with a dedicated scalar register
+             * for the indirect descriptor.
+             */
+            jay_MOV(&b, sp_0, spill_fill_ind_desc0(&b));
             address_valid = false;
          }
       }
@@ -266,7 +308,7 @@ jay_lower_spill(jay_function *func)
          b.cursor = jay_after_block_logical(block);
 
          if (!address_valid) {
-            jay_MOV(&b, ADDRESS_REG, sp_0);
+            jay_MOV(&b, spill_fill_ind_desc0(&b), sp_0);
             jay_MOV(&b, sp_0, b.shader->info.total_scratch + sp_delta_B);
          }
 
