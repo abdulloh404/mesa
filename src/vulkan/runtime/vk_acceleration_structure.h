@@ -172,8 +172,8 @@ struct vk_acceleration_structure_build_ops {
                   const struct vk_acceleration_structure_build_args *args, struct vk_acceleration_structure_build_state *states,
                   uint32_t build_count, bool flushed_compute_after_init_scratch);
 
-   const uint32_t *leaf_spirv_override;
-   size_t leaf_spirv_override_size;
+   const uint8_t *leaf_nir_override;
+   size_t leaf_nir_override_size;
 
    const uint32_t *pair_triangles_spirv_override;
    size_t pair_triangles_spirv_override_size;

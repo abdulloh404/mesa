@@ -33,10 +33,6 @@ bvh_shaders = [
     'lbvh_main',
   ],
   [
-    'leaf.comp',
-    'leaf',
-  ],
-  [
     'pair_triangles.comp',
     'pair_triangles',
   ],
@@ -113,6 +109,10 @@ foreach s : bvh_shaders
 endforeach
 
 bvh_c_shaders = [
+  [
+    'leaf.c',
+    'leaf',
+  ],
   [
     'morton_sort.c',
     'morton_sort_32',

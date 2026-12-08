@@ -40,8 +40,8 @@
 
 #include "util/u_string.h"
 
-static const uint32_t leaf_spv[] = {
-#include "bvh/leaf.spv.h"
+static const uint8_t leaf_nir[] = {
+#include "bvh/leaf_nir.bin"
 };
 
 static const uint8_t morton64_nir[] = {
@@ -715,16 +715,16 @@ build_leaves(VkCommandBuffer commandBuffer, struct vk_device *device,
     * nodes as if they were active, with an empty bounding box. It's then the
     * driver or HW's responsibility to filter out inactive nodes.
     */
-   const uint32_t *spirv = leaf_spv;
-   size_t spirv_size = sizeof(leaf_spv);
+   const uint8_t *nir = leaf_nir;
+   size_t nir_size = sizeof(leaf_nir);
 
-   if (device->as_build_ops->leaf_spirv_override) {
-      spirv = device->as_build_ops->leaf_spirv_override;
-      spirv_size = device->as_build_ops->leaf_spirv_override_size;
+   if (device->as_build_ops->leaf_nir_override) {
+      nir = device->as_build_ops->leaf_nir_override;
+      nir_size = device->as_build_ops->leaf_nir_override_size;
    }
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_LEAF,
-                                                   spirv, spirv_size, sizeof(struct leaf_args),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_LEAF,
+                                                   nir, nir_size, sizeof(struct leaf_args),
                                                    args, build_flags,
                                                    &pipeline,
                                                    true /* unaligned_dispatch */);

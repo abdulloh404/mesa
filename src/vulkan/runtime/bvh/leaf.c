@@ -21,8 +21,18 @@
  * IN THE SOFTWARE.
  */
 
-#version 460
+#include "ctn_nir_intrinsics.h"
 
 #include "vk_bvh_defines.h"
+
+nir_constant struct {
+   uint32_t subgroup_size;
+   uint32_t bvh_bounds_offset;
+   uint32_t build_flags;
+   uint32_t root_flags_offset;
+   uint32_t morton_sort_wg_size;
+   uint32_t morton_sort_kvs_per_thread;
+} spec_constants;
+
 #define VK_USED_BUILD_FLAGS VK_LEAF_BUILD_FLAGS
 #include "leaf.h"

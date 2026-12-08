@@ -50,8 +50,8 @@ static const uint8_t update_gfx12_nir[] = {
 #include "bvh/update_gfx12_nir.bin"
 };
 
-static const uint32_t leaf_spv[] = {
-#include "bvh/radv_leaf.spv.h"
+static const uint8_t leaf_nir[] = {
+#include "bvh/leaf_nir.bin"
 };
 
 struct acceleration_structure_layout {
@@ -1364,8 +1364,8 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
    };
 
    if (!radv_use_bvh8(pdev)) {
-      device->meta_state.accel_struct_build.build_ops.leaf_spirv_override = leaf_spv;
-      device->meta_state.accel_struct_build.build_ops.leaf_spirv_override_size = sizeof(leaf_spv);
+      device->meta_state.accel_struct_build.build_ops.leaf_nir_override = leaf_nir;
+      device->meta_state.accel_struct_build.build_ops.leaf_nir_override_size = sizeof(leaf_nir);
    }
 
    device->vk.as_build_ops = &device->meta_state.accel_struct_build.build_ops;
