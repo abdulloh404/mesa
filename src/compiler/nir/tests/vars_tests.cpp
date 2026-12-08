@@ -182,6 +182,7 @@ class nir_redundant_load_vars_test : public nir_vars_test {};
 class nir_copy_prop_vars_test : public nir_vars_test {
 protected:
    void check_copied_global_invocation_id(const glsl_type *type);
+   void check_copy_after_source_write(nir_variable_mode src_mode, nir_variable_mode dst_mode);
 };
 class nir_dead_write_vars_test : public nir_vars_test {};
 class nir_combine_stores_test : public nir_vars_test {};
@@ -722,6 +723,35 @@ TEST_F(nir_copy_prop_vars_test, memcpy_overwrites_adjacent_element)
    nir_opt_copy_prop_vars(b->shader);
    nir_validate_shader(b->shader, NULL);
    EXPECT_EQ(count_intrinsics(nir_intrinsic_load_deref), 2);
+}
+
+void
+nir_copy_prop_vars_test::check_copy_after_source_write(nir_variable_mode src_mode,
+                                                       nir_variable_mode dst_mode)
+{
+   nir_variable *src = create_int(src_mode, "src");
+   nir_variable *dst = create_int(dst_mode, "dst");
+   nir_store_var_volatile(b, src, nir_imm_int(b, 7), 1);
+   nir_copy_var(b, dst, src);
+   nir_store_var(b, src, nir_imm_int(b, 23), 1);
+   nir_use(b, nir_load_var(b, dst));
+
+   nir_validate_shader(b->shader, NULL);
+   nir_opt_copy_prop_vars(b->shader);
+   nir_validate_shader(b->shader, NULL);
+   nir_intrinsic_instr *load = get_intrinsic(nir_intrinsic_load_deref, 0);
+   ASSERT_NE(load, nullptr);
+   EXPECT_EQ(nir_intrinsic_get_var(load, 0), dst);
+}
+
+TEST_F(nir_copy_prop_vars_test, shared_write_invalidates_copy_to_temp)
+{
+   check_copy_after_source_write(nir_var_mem_shared, nir_var_function_temp);
+}
+
+TEST_F(nir_copy_prop_vars_test, temp_write_invalidates_copy_to_shared)
+{
+   check_copy_after_source_write(nir_var_function_temp, nir_var_mem_shared);
 }
 
 TEST_F(nir_copy_prop_vars_test, memory_barrier_in_two_blocks)

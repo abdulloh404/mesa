@@ -123,7 +123,7 @@ struct copy_prop_var_state {
    /* List of copy structures ready for reuse */
    struct list_head unused_copy_structs_list;
 
-   bool has_non_ssa_src_entries;
+   nir_variable_mode deref_copy_dst_modes;
 
    bool progress;
 };
@@ -583,9 +583,8 @@ lookup_entry_and_kill_aliases(struct copy_prop_var_state *state,
 
    nir_get_deref_path(state->mem_ctx, deref);
 
-   /* For any other variable types if the variables are different,
-    * they don't alias. So we only need to compare different vars and loop
-    * over the hash table for ssbos and shared vars.
+   /* Shared variables and SSBOs may alias other named destinations in
+    * the same mode. A copy in another mode may still read from them.
     */
    if (deref->_path->path[0]->deref_type != nir_deref_type_var ||
        deref->_path->path[0]->var->data.mode == nir_var_mem_ssbo ||
@@ -593,17 +592,22 @@ lookup_entry_and_kill_aliases(struct copy_prop_var_state *state,
 
       hash_table_foreach(&copies->ht, ht_entry) {
          nir_variable *var = (nir_variable *)ht_entry->key;
-         if (deref->_path->path[0]->deref_type == nir_deref_type_var &&
-             var->data.mode != deref->_path->path[0]->var->data.mode)
+         bool check_dst = deref->_path->path[0]->deref_type != nir_deref_type_var ||
+                          var->data.mode == deref->_path->path[0]->var->data.mode;
+         if (!check_dst && !(state->deref_copy_dst_modes & var->data.mode))
             continue;
 
          struct copies_dynarray *copies_array =
             get_copies_array_from_ht_entry(state, copies, ht_entry);
 
-         lookup_entry_and_kill_aliases_copy_array(state, &copies_array->arr,
-                                                  deref, write_mask,
-                                                  remove_entry, &entry,
-                                                  &entry_removed);
+         if (check_dst) {
+            lookup_entry_and_kill_aliases_copy_array(state, &copies_array->arr,
+                                                     deref, write_mask,
+                                                     remove_entry, &entry,
+                                                     &entry_removed);
+         } else {
+            kill_source_aliases_copy_array(state, &copies_array->arr, deref);
+         }
 
          if (copies_array->arr.size == 0) {
             _mesa_hash_table_remove(&copies->ht, ht_entry);
@@ -637,14 +641,13 @@ lookup_entry_and_kill_aliases(struct copy_prop_var_state *state,
       }
 
       /*
-       * Other same-mode variable buckets can't have aliasing destinations,
-       * but their sources might alias the write target. Use the cheaper
-       * source-only check rather than the full dst+src check.
+       * Other named destinations cannot alias this variable, but copies
+       * in any destination mode may still read from it.
        */
-      if (state->has_non_ssa_src_entries) {
+      if (state->deref_copy_dst_modes) {
          hash_table_foreach(&copies->ht, ht_entry) {
             nir_variable *var = (nir_variable *)ht_entry->key;
-            if (var == write_var || var->data.mode != write_var->data.mode)
+            if (var == write_var || !(var->data.mode & state->deref_copy_dst_modes))
                continue;
 
             struct copies_dynarray *other_cpda =
@@ -1414,7 +1417,6 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
                .deref = src,
                .src_access = nir_intrinsic_src_access(intrin),
             };
-            state->has_non_ssa_src_entries = true;
          }
 
          nir_variable *src_var = nir_deref_instr_get_variable(src.instr);
@@ -1428,6 +1430,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          struct copy_entry *dst_entry =
             get_entry_and_kill_aliases(state, copies, &dst, full_mask);
          value_set_from_value(&dst_entry->src, &value, 0, full_mask);
+         if (!value.is_ssa)
+            state->deref_copy_dst_modes |= dst._path->path[0]->modes;
          break;
       }
 
@@ -1638,7 +1642,7 @@ nir_copy_prop_vars_impl(nir_function_impl *impl)
       .impl = impl,
       .mem_ctx = mem_ctx,
       .lin_ctx = linear_context(mem_ctx),
-      .has_non_ssa_src_entries = false,
+      .deref_copy_dst_modes = 0,
    };
    _mesa_pointer_hash_table_init(&state.vars_written_map, mem_ctx);
    list_inithead(&state.unused_copy_structs_list);
