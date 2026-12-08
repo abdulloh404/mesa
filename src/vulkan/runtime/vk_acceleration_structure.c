@@ -56,8 +56,8 @@ static const uint32_t pair_triangles_spv[] = {
 #include "bvh/pair_triangles.spv.h"
 };
 
-static const uint32_t id_prefix_sum_spv[] = {
-#include "bvh/id_prefix_sum.spv.h"
+static const uint8_t id_prefix_sum_nir[] = {
+#include "bvh/id_prefix_sum_nir.bin"
 };
 
 static const uint32_t lbvh_main_spv[] = {
@@ -959,8 +959,8 @@ id_prefix_sum(VkCommandBuffer commandBuffer, struct vk_device *device,
       device->as_build_ops->begin_debug_marker(commandBuffer, &marker);
    }
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_ID_PREFIX_SCAN,
-                                                   id_prefix_sum_spv, sizeof(id_prefix_sum_spv),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_ID_PREFIX_SCAN,
+                                                   id_prefix_sum_nir, sizeof(id_prefix_sum_nir),
                                                    sizeof(struct id_prefix_sum_args), args, build_flags,
                                                    &pipeline, false /* unaligned_dispatch */);
    if (result != VK_SUCCESS)

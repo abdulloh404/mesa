@@ -21,10 +21,6 @@
 # source file, output name, defines
 bvh_shaders = [
   [
-    'id_prefix_sum.comp',
-    'id_prefix_sum',
-  ],
-  [
     'lbvh_generate_ir.comp',
     'lbvh_generate_ir',
   ],
@@ -109,6 +105,10 @@ foreach s : bvh_shaders
 endforeach
 
 bvh_c_shaders = [
+  [
+    'id_prefix_sum.c',
+    'id_prefix_sum',
+  ],
   [
     'leaf.c',
     'leaf',

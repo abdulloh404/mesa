@@ -352,7 +352,7 @@ should_execute_phase()
 #endif
 
 #ifdef VK_WORKGROUP_SIZE
-#define VK_SUBGROUPS_PER_WORKGROUPS (DIV_ROUND_UP(VK_WORKGROUP_SIZE, SUBGROUP_SIZE))
+#define VK_SUBGROUPS_PER_WORKGROUPS (DIV_ROUND_UP(VK_WORKGROUP_SIZE, spec_constants.subgroup_size))
 #endif
 
 #ifdef VK_USE_PREFIX_SCAN
@@ -367,7 +367,7 @@ nir_shared uint32_t aggregate_sums2[VK_SUBGROUPS_PER_WORKGROUPS];
  * One partition = one workgroup in this case.
  */
 uint32_t
-vk_prefix_scan(unsigned4 ballot, struct vk_prefix_scan_partition *partitions, uint32_t index)
+vk_prefix_scan(unsigned4 ballot, nir_global struct vk_prefix_scan_partition *partitions, uint32_t index)
 {
    if ((uint32_t)load_local_invocation_index() == 0) {
       exclusive_prefix_sum = 0;
@@ -378,7 +378,7 @@ vk_prefix_scan(unsigned4 ballot, struct vk_prefix_scan_partition *partitions, ui
          while (true) {
             /* See if this previous workgroup already set their inclusive sum */
             barrier(SCOPE_NONE, SCOPE_DEVICE, NIR_MEMORY_ACQUIRE | NIR_MEMORY_MAKE_VISIBLE, nir_var_mem_global);
-            if (previous_partition)->inclusive_sum != 0xFFFFFFFF) {
+            if (previous_partition->inclusive_sum != 0xFFFFFFFF) {
                deref_atomic(&exclusive_prefix_sum, previous_partition->inclusive_sum, 0, nir_atomic_op_iadd);
                break;
             } else {
@@ -392,17 +392,17 @@ vk_prefix_scan(unsigned4 ballot, struct vk_prefix_scan_partition *partitions, ui
       }
    }
 
-   if (subgroupElect())
-      aggregate_sums[load_subgroup_id()] = op_bit_count(ballot);
+   if (elect())
+      aggregate_sums[load_subgroup_id()] = ballot_bit_count_reduce(ballot);
    barrier(SCOPE_WORKGROUP, SCOPE_WORKGROUP, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_VISIBLE | NIR_MEMORY_MAKE_AVAILABLE,
            nir_var_mem_shared);
 
    unsigned3 local_invocation_id = load_local_invocation_id();
 
-   if (VK_SUBGROUPS_PER_WORKGROUPS <= SUBGROUP_SIZE) {
-      if (gl_LocalInvocationID.x < VK_SUBGROUPS_PER_WORKGROUPS) {
+   if (VK_SUBGROUPS_PER_WORKGROUPS <= spec_constants.subgroup_size) {
+      if (local_invocation_id.x < VK_SUBGROUPS_PER_WORKGROUPS) {
          aggregate_sums[local_invocation_id.x] =
-            exclusive_prefix_sum + exclusive_scan(aggregate_sums[local_invocation_id.x], nir_reduction_op_iadd);
+            exclusive_prefix_sum + exclusive_scan(aggregate_sums[local_invocation_id.x], nir_op_iadd);
       }
    } else {
       /* If the length of aggregate_sums[] is larger than SUBGROUP_SIZE,
@@ -437,7 +437,7 @@ vk_prefix_scan(unsigned4 ballot, struct vk_prefix_scan_partition *partitions, ui
    barrier(SCOPE_WORKGROUP, SCOPE_WORKGROUP, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_VISIBLE | NIR_MEMORY_MAKE_AVAILABLE,
            nir_var_mem_shared);
 
-   return aggregate_sums[load_subgroup_id] + ballot_bit_count_exclusive(ballot);
+   return aggregate_sums[load_subgroup_id()] + ballot_bit_count_exclusive(ballot);
 }
 
 #endif
