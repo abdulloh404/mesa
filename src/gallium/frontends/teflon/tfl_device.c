@@ -75,6 +75,30 @@ struct teflon_subgraph {
    unsigned output_count;
 };
 
+struct teflon_tensor_info {
+   int producer_pos;
+   int consumers;
+   bool fusable;
+};
+
+static bool
+producer_is_fusable(TfLiteRegistration *registration, TfLiteNode *node)
+{
+   switch (registration->builtin_code) {
+   case kTfLiteBuiltinConv2d:
+      return ((TfLiteConvParams *)node->builtin_data)->activation ==
+             kTfLiteActNone;
+   case kTfLiteBuiltinDepthwiseConv2d:
+      return ((TfLiteDepthwiseConvParams *)node->builtin_data)->activation ==
+             kTfLiteActNone;
+   case kTfLiteBuiltinAveragePool2d:
+      return ((TfLitePoolParams *)node->builtin_data)->activation ==
+             kTfLiteActNone;
+   default:
+      return false;
+   }
+}
+
 static void
 calc_same_padding(unsigned input_size, unsigned filter_size, unsigned stride,
                   unsigned dilation, unsigned *pad_before, unsigned *pad_after)
@@ -1619,6 +1643,67 @@ check_op_support(TfLiteDelegate *tf_delegate, TfLiteContext *tf_context, TfLiteN
    return supported;
 }
 
+static bool
+add_is_fusable(TfLiteContext *tf_context, TfLiteNode *node,
+               const struct teflon_tensor_info *info, int last_break,
+               const char **why)
+{
+   if (node->inputs->size != 2 || node->outputs->size != 1) {
+      *why = "shape";
+      return false;
+   }
+
+   int a = node->inputs->data[0];
+   int b = node->inputs->data[1];
+   if (a < 0 || b < 0 || a == b) {
+      *why = "self-add";
+      return false;
+   }
+
+   const struct teflon_tensor_info *pa = &info[a];
+   if (pa->producer_pos < 0 || !pa->fusable) {
+      *why = "no-producer";
+      return false;
+   }
+   if (pa->producer_pos <= last_break) {
+      *why = "cross-partition";
+      return false;
+   }
+   if (pa->consumers != 1) {
+      *why = "multi-consumer";
+      return false;
+   }
+
+   /*
+    * The driver fuses ADD into input 0's producer.  Input 1 is uploaded
+    * either as a normal graph input or as the element-wise operand, so it
+    * must have a single consumer.  If it is produced in the same
+    * partition, that producer must be fusable as well.
+    */
+   if (info[b].producer_pos > last_break) {
+      if (!info[b].fusable || info[b].consumers != 1) {
+         *why = "bad-input1";
+         return false;
+      }
+   } else if (info[b].consumers != 1) {
+      *why = "input1-multi-use";
+      return false;
+   }
+
+   if (tf_context->tensors[b].allocation_type == kTfLiteMmapRo) {
+      *why = "const-operand";
+      return false;
+   }
+
+   TfLiteAddParams *params = node->builtin_data;
+   if (params && params->activation != kTfLiteActNone) {
+      *why = "activation";
+      return false;
+   }
+
+   return true;
+}
+
 static TfLiteStatus
 PrepareDelegate(TfLiteContext *tf_context, TfLiteDelegate *tf_delegate)
 {
@@ -1636,10 +1721,41 @@ PrepareDelegate(TfLiteContext *tf_context, TfLiteDelegate *tf_delegate)
    teflon_debug("%3s %-15s %3s %-11s %s\n", "idx", "type", "ver", "support", "inputs");
    teflon_debug("================================================================================================\n");
 
+   struct teflon_tensor_info *info =
+      calloc(tf_context->tensors_size, sizeof(*info));
+   if (!info)
+      return kTfLiteError;
+
+   for (int t = 0; t < tf_context->tensors_size; t++)
+      info[t].producer_pos = -1;
+
+   for (int i = 0; i < plan->size; i++) {
+      TfLiteNode *plan_node;
+      TfLiteRegistration *plan_registration;
+
+      TF_LITE_ENSURE_STATUS(tf_context->GetNodeAndRegistration(
+         tf_context, plan->data[i], &plan_node, &plan_registration));
+
+      for (int j = 0; j < plan_node->inputs->size; j++) {
+         int t = plan_node->inputs->data[j];
+
+         if (t >= 0 && t < tf_context->tensors_size)
+            info[t].consumers++;
+      }
+
+      for (int j = 0; j < plan_node->outputs->size; j++) {
+         int t = plan_node->outputs->data[j];
+
+         if (t >= 0 && t < tf_context->tensors_size)
+            info[t].producer_pos = i;
+      }
+   }
+
    // Get a list of supported nodes.
    TfLiteIntArray *supported_nodes = malloc(plan->size * sizeof(int) + sizeof(*supported_nodes));
    supported_nodes->size = plan->size;
    unsigned node_count = 0;
+   int last_break = -1;
    for (int i = 0; i < plan->size; i++) {
       int node_index = plan->data[i];
       bool supported = false;
@@ -1648,6 +1764,27 @@ PrepareDelegate(TfLiteContext *tf_context, TfLiteDelegate *tf_delegate)
          tf_context, node_index, &node, &registration));
 
       supported = check_op_support(tf_delegate, tf_context, node, registration);
+
+      if (supported && registration->builtin_code == kTfLiteBuiltinAdd) {
+         const char *why = NULL;
+
+         supported = add_is_fusable(tf_context, node, info, last_break, &why);
+         if (!supported)
+            teflon_debug("teflon: ADD %d not fused: %s\n", node_index, why);
+      }
+
+      if (supported) {
+         if (producer_is_fusable(registration, node)) {
+            for (int j = 0; j < node->outputs->size; j++) {
+               int t = node->outputs->data[j];
+
+               if (t >= 0 && t < tf_context->tensors_size)
+                  info[t].fusable = true;
+            }
+         }
+      } else {
+         last_break = i;
+      }
 
       teflon_debug("%3d %-15s v%-2d %-11s in:", node_index,
                    tflite_builtin_op_name(registration->builtin_code),
@@ -1693,6 +1830,7 @@ PrepareDelegate(TfLiteContext *tf_context, TfLiteDelegate *tf_delegate)
       if (supported)
          supported_nodes->data[node_count++] = node_index;
    }
+   free(info);
    supported_nodes->size = node_count;
 
    TfLiteRegistration registration = {};
