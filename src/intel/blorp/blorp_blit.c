@@ -3274,10 +3274,13 @@ format_scale_copy(const struct isl_device *isl_dev,
    assert(ok);
 
    if ((info->view.usage & ISL_SURF_USAGE_RENDER_TARGET_BIT) &&
-       (tile_info[0].logical_extent_el.d !=
-        tile_info[1].logical_extent_el.d)) {
+       ((tile_info[0].logical_extent_el.d !=
+         tile_info[1].logical_extent_el.d) || ISL_GFX_VER(isl_dev) >= 20)) {
       /* If the number of slices in the tile has changed, we need to use image
        * stores to target the right z offset in the shader.
+       *
+       * Also, using the original coordinates along with image stores seems to
+       * be faster on gfx20+.
        */
       info->view.usage &= ~ISL_SURF_USAGE_RENDER_TARGET_BIT;
       info->view.usage |= ISL_SURF_USAGE_STORAGE_BIT;
