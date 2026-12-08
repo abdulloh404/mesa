@@ -2283,7 +2283,7 @@ jay_emit_btd_ops(struct nir_to_jay_state *nj, nir_intrinsic_instr *instr)
    case nir_intrinsic_btd_retire_intel:
    case nir_intrinsic_btd_spawn_intel:
       assert(jay_shader_stage_uses_btd(s));
-      desc = brw_btd_spawn_desc(s->devinfo, width, GEN_RT_BTD_MESSAGE_SPAWN);
+      desc = brw_btd_spawn_desc(s->devinfo, width, GEN_RT_BTD_SPAWN_MSG);
 
       /* Set TYPE_U64 so that last two bitgroups (2-3) are interpreted as
        * expected, which is lower 8 channels of U64 of shader record identifier

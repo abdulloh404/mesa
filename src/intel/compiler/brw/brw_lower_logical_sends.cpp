@@ -2068,7 +2068,7 @@ lower_btd_logical_send(const brw_builder &bld, brw_inst *inst)
    /* Set up SFID and descriptors */
    send->sfid = GEN_SFID_BINDLESS_THREAD_DISPATCH;
    send->desc = brw_btd_spawn_desc(devinfo, send->exec_size,
-                                   GEN_RT_BTD_MESSAGE_SPAWN);
+                                   GEN_RT_BTD_SPAWN_MSG);
 
    send->src[SEND_SRC_DESC]     = brw_imm_ud(0);
    send->src[SEND_SRC_EX_DESC]  = brw_imm_ud(0);

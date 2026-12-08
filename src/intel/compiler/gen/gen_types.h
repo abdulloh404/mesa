@@ -228,6 +228,24 @@ typedef struct gen_render_desc {
    };
 } gen_render_desc;
 
+/* Bindless thread dispatch and raytracing accelerator descriptor
+ * (Gfx125-Xe3)
+ */
+typedef struct gen_rt_desc {
+   unsigned msg_type;
+   unsigned spawn_type;
+   unsigned simd_mode;
+} gen_rt_desc;
+
+/* Bindless thread dispatch and raytracing accelerator descriptor
+ * (Xe3p/Efficient64).
+ */
+typedef struct gen_rt_64bit_desc {
+   unsigned msg_family;
+   unsigned msg_type;
+   unsigned spawn_type;
+} gen_rt_64bit_desc;
+
 /* LSC-specific surface bits of the extended descriptor.  The generic SEND
  * ex_mlen bits are handled separately.
  */

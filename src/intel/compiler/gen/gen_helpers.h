@@ -862,6 +862,26 @@ gen_render_desc_to_64bit(const struct intel_device_info *devinfo,
    return desc;
 }
 
+/** Converts a btd/rt descriptor to the equivelant 64-bit descriptor */
+static inline gen_rt_64bit_desc
+gen_rt_desc_to_64bit(const struct intel_device_info *devinfo,
+                     const gen_rt_desc *old_desc)
+{
+   gen_rt_64bit_desc desc = {};
+
+   assert(old_desc->msg_type == GEN_RT_TRACE_RAY_MSG ||
+          old_desc->msg_type == GEN_RT_BTD_SPAWN_MSG);
+
+   desc.msg_family =
+      old_desc->msg_type == GEN_RT_TRACE_RAY_MSG ?
+         GEN_GFX35_TRACE_RAY_MSG :
+         GEN_GFX35_BTD_SPAWN_MSG;
+
+   desc.spawn_type = old_desc->spawn_type;
+
+   return desc;
+}
+
 /**
  * Construct a scheduling annotation with a single RegDist dependency.  This
  * synchronizes with the completion of the d-th previous in-order instruction.

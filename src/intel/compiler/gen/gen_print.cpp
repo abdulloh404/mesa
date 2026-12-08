@@ -1984,7 +1984,7 @@ private:
 
       const char *op_name = NULL;
       switch (msg_type) {
-      case GEN_RT_BTD_MESSAGE_SPAWN: op_name = "spawn"; break;
+      case GEN_RT_BTD_SPAWN_MSG: op_name = "spawn"; break;
       }
       if (!op_name) {
          unknown();

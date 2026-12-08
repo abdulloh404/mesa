@@ -572,6 +572,47 @@ gen_render_desc_encode(const struct intel_device_info *devinfo,
    return raw_desc;
 }
 
+gen_rt_64bit_desc
+gen_rt_64bit_desc_decode(const struct intel_device_info *devinfo,
+                         uint64_t raw_desc)
+{
+   gen_rt_64bit_desc desc = {};
+   desc.msg_type   = GET_BITS_64(raw_desc, 3, 0);
+   desc.msg_family = GET_BITS_64(raw_desc, 5, 4);
+   desc.spawn_type = GET_BITS_64(raw_desc, 13, 12);
+   return desc;
+}
+
+uint64_t
+gen_rt_64bit_desc_encode(const struct intel_device_info *devinfo,
+                         const gen_rt_64bit_desc *desc)
+{
+   return SET_BITS_64(desc->msg_type, 3, 0) |
+          SET_BITS_64(desc->msg_family, 5, 4) |
+          SET_BITS_64(desc->spawn_type, 13, 12);
+}
+
+gen_rt_desc
+gen_rt_desc_decode(const struct intel_device_info *devinfo,
+                   uint32_t raw_desc)
+{
+   gen_rt_desc desc = {};
+   desc.msg_type   = GET_BITS(raw_desc, 17, 14);
+   desc.spawn_type = GET_BITS(raw_desc, 13, 12);
+   desc.simd_mode  = GET_BITS(raw_desc, 8, 8) ? 16 : 8;
+   return desc;
+}
+
+uint32_t
+gen_rt_desc_encode(const struct intel_device_info *devinfo,
+                   const gen_rt_desc *desc)
+{
+   assert(desc->simd_mode == 8 || desc->simd_mode == 16);
+   return SET_BITS(desc->msg_type, 17, 14) |
+          SET_BITS(desc->spawn_type, 13, 12) |
+          SET_BITS(desc->simd_mode == 16, 8, 8);
+}
+
 static uint32_t
 lsc_ss_base_offset_to_imm_extra(int base_offset)
 {
