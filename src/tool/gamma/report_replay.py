@@ -294,90 +294,118 @@ def student_crit(ν):
         return student_crits[len(student_crits) - 1]
     return student_crits[ν]
 
-def print_change_uncertainty(before_measurements, after_measurements, append):
-    before = compute_mean_stddev(before_measurements)
-    after = compute_mean_stddev(after_measurements)
-
-    # Variance in the measurement results comes from power management/submission timing
-    # inconsistencies, which we can assume to be similar between two runs, so use the
-    # pooled variance of the two runs to determine the uncertainty.
-    dof = len(before_measurements) + len(after_measurements) - 2
-
-    pooled_variance = (len(before_measurements) - 1) * before[1] + (len(after_measurements) - 1) * after[1]
-    if dof > 0:
-        pooled_variance /= dof
-    pooled_variance = math.sqrt(pooled_variance)
-
-    change = (after[0] - before[0])
-    uncertainty = student_crit(dof) * (pooled_variance * math.sqrt(1.0 / len(before_measurements) + 1.0 / len(after_measurements)))
-
-    change_pct = 0
-    if before[0] != 0:
-        change_pct = (after[0] / before[0] - 1) * 100
-    uncertainty_pct = 0
-    if uncertainty != 0:
-        uncertainty_pct = (uncertainty / before[0]) * 100
-    color = ''
-    if abs(change) > uncertainty:
-        if change < 0:
-            color = COLOR_GREEN
-        else:
-            color = COLOR_RED
-
-    if append:
-        if change_pct == 0 and uncertainty_pct == 0:
-            results.add('')
-        else:
-            results.add(('+' if change >= 0 else '') + uncertain_number_to_str(change_pct, uncertainty_pct) + "%", color=color)
-
-    return before[0], after[0]
-
-results = Table()
-
 totals = dict()
 
-any_affected = False
+class AccelStructRow:
+   def __init__(self, filename, id):
+      self.filename = filename
+      self.id = id
+      self.stats = []
 
-print_header = True
+class Stat:
+   def __init__(self, before_avg, before_N, after_avg, after_N):
+      self.before_avg = before_avg
+      self.before_N = before_N
+      self.after_avg = after_avg
+      self.after_N = after_N
+      self.change_pct = 0
+      self.uncertainty_pct = 0
+
+stats = []
+rows = []
+
+gather_header = True
 for accel_struct in before.keys():
-   if print_header:
-      print_header = False
-      results.hline()
-      results.next_row().vline().add('File name').vline().add('AS Index').vline()
+   if gather_header:
+      gather_header = False
       for stat in before[accel_struct].keys():
-         results.add(stat)
-      results.vline().hline()
-
-   affected = False
-   for stat in before[accel_struct].keys():
-      if stat == 'BuildTime':
-         continue
-
-      before_avg = compute_mean_stddev(before[accel_struct][stat])
-      after_avg = compute_mean_stddev(after[accel_struct][stat])
-      if before_avg[0] != after_avg[0]:
-         affected = True
-
-   if affected:
-      any_affected = True
-      results.next_row().vline().add(accel_struct[0]).vline().add(str(accel_struct[1])).vline()
+         stats.append(stat)
 
    if accel_struct[0] not in totals:
       totals[accel_struct[0]] = dict()
-      for stat in before[accel_struct].keys():
+      for stat in stats:
          totals[accel_struct[0]][stat] = [0, 0]
 
-   for stat in before[accel_struct].keys():
-      before_avg, after_avg = print_change_uncertainty(before[accel_struct][stat], after[accel_struct][stat], affected)
-      totals[accel_struct[0]][stat][0] = totals[accel_struct[0]][stat][0] + before_avg
-      totals[accel_struct[0]][stat][1] = totals[accel_struct[0]][stat][1] + after_avg
+   row = AccelStructRow(accel_struct[0], accel_struct[1])
+   affected = False
+   for stat in stats:
+      before_avg = compute_mean_stddev(before[accel_struct][stat])
+      after_avg = compute_mean_stddev(after[accel_struct][stat])
+
+      totals[accel_struct[0]][stat][0] = totals[accel_struct[0]][stat][0] + before_avg[0]
+      totals[accel_struct[0]][stat][1] = totals[accel_struct[0]][stat][1] + after_avg[0]
+
+      row.stats.append(Stat(before_avg, len(before[accel_struct][stat]), after_avg, len(after[accel_struct][stat])))
+
+      if before_avg[0] != after_avg[0]:
+         if stat != 'BuildTime':
+            affected = True
 
    if affected:
-      results.vline()
+      rows.append(row)
+
+for row in rows:
+   for stat in row.stats:
+      # Variance in the measurement results comes from power management/submission timing
+      # inconsistencies, which we can assume to be similar between two runs, so use the
+      # pooled variance of the two runs to determine the uncertainty.
+      dof = stat.before_N + stat.after_N - 2
+   
+      pooled_variance = (stat.before_N - 1) * stat.before_avg[1] + (stat.after_N - 1) * stat.after_avg[1]
+      if dof > 0:
+         pooled_variance /= dof
+      pooled_variance = math.sqrt(pooled_variance)
+   
+      change = (stat.after_avg[0] - stat.before_avg[0])
+      uncertainty = student_crit(dof) * (pooled_variance * math.sqrt(1.0 / stat.before_N + 1.0 / stat.after_N))
+   
+      if stat.before_avg[0] != 0:
+         stat.change_pct = (stat.after_avg[0] / stat.before_avg[0] - 1) * 100
+      if uncertainty != 0:
+         stat.uncertainty_pct = (uncertainty / stat.before_avg[0]) * 100
+
+for i in range(len(stats) - 1, -1, -1):
+   affected = False
+   for row in rows:
+      if row.stats[i].change_pct != 0 or row.stats[i].uncertainty_pct != 0:
+         affected = True
+         break
+
+   if affected:
+      continue
+
+   stats.pop(i)
+   for row in rows:
+      row.stats.pop(i)
+
+results = Table()
+
+results.hline()
+results.next_row().vline().add('File name').vline().add('AS Index').vline()
+for stat in stats:
+   results.add(stat)
+results.vline().hline()
+
+for row in rows:
+   results.next_row().vline().add(row.filename).vline().add(str(row.id)).vline()
+   for stat in row.stats:
+      color = ''
+      if abs(stat.change_pct) > stat.uncertainty_pct:
+         if stat.change_pct < 0:
+            color = COLOR_GREEN
+         else:
+            color = COLOR_RED
+
+      if stat.change_pct == 0 and stat.uncertainty_pct == 0:
+         results.add('')
+      else:
+         results.add(('+' if stat.change_pct >= 0 else '') + uncertain_number_to_str(stat.change_pct, stat.uncertainty_pct) + "%", color=color)
+
+   results.vline()
 
 results.hline()
 
-if any_affected:
+if len(rows) > 0:
    results.print()
 
 total_results = Table()
@@ -388,13 +416,13 @@ for file in totals.keys():
       print_header = False
       total_results.hline()
       total_results.next_row().vline().add('File name').vline()
-      for stat in totals[file].keys():
+      for stat in stats:
          total_results.add(stat)
       total_results.vline().hline()
 
    total_results.next_row().vline().add(file).vline()
 
-   for stat in totals[file].keys():
+   for stat in stats:
       if totals[file][stat][1] == totals[file][stat][0]:
          total_results.add('')
       else:
