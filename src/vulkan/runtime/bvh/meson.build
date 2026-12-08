@@ -37,15 +37,6 @@ bvh_shaders = [
     'leaf',
   ],
   [
-    'morton_sort.comp',
-    'morton_sort_64',
-    [ 'MORTON_SORT_KEY64=1' ]
-  ],
-  [
-    'morton_sort.comp',
-    'morton_sort_32',
-  ],
-  [
     'pair_triangles.comp',
     'pair_triangles',
   ],
@@ -118,5 +109,51 @@ foreach s : bvh_shaders
     output : s[1] + '.spv.h',
     command : command,
     depend_files: vk_bvh_includes
+  )
+endforeach
+
+bvh_c_shaders = [
+  [
+    'morton_sort.c',
+    'morton_sort_32',
+    [ 'MORTON_SORT_WORKGROUP_SIZE=512',
+      'MORTON_SORT_KVS_PER_THREAD=2',
+     ]
+  ],
+  [
+    'morton_sort.c',
+    'morton_sort_64',
+    [ 'MORTON_SORT_WORKGROUP_SIZE=512',
+      'MORTON_SORT_KVS_PER_THREAD=2',
+      'MORTON_SORT_KEY64=1' ]
+  ],
+]
+
+bvh_c_bins = []
+foreach s : bvh_c_shaders
+  _src_name = s[0]
+  _preproc_name = '@0@_preproc.c'.format(s[0])
+  _binary_name = '@0@_nir.bin'.format(s[1])
+
+  extra_flags = []
+  if s.length() > 2
+    foreach def : s[2]
+      extra_flags += [ '-D' + def ]
+    endforeach
+  endif
+
+  shader_preproc = meson.get_compiler('c').preprocess(
+    _src_name,
+    include_directories: [ ctn_includes ],
+    compile_args: ctn_preprocess_flags + extra_flags,
+    output: _preproc_name,
+    depends: prog_ctn
+  )
+
+  bvh_c_bins += custom_target(
+    _binary_name,
+    input : shader_preproc,
+    output : _binary_name,
+    command : [prog_ctn, '-h', '@INPUT@', '-o', '@OUTPUT@'],
   )
 endforeach

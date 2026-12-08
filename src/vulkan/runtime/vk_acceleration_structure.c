@@ -44,12 +44,12 @@ static const uint32_t leaf_spv[] = {
 #include "bvh/leaf.spv.h"
 };
 
-static const uint32_t morton64_spv[] = {
-#include "bvh/morton_sort_64.spv.h"
+static const uint8_t morton64_nir[] = {
+#include "bvh/morton_sort_64_nir.bin"
 };
 
-static const uint32_t morton32_spv[] = {
-#include "bvh/morton_sort_32.spv.h"
+static const uint8_t morton32_nir[] = {
+#include "bvh/morton_sort_32_nir.bin"
 };
 
 static const uint32_t pair_triangles_spv[] = {
@@ -804,14 +804,14 @@ morton_generate(VkCommandBuffer commandBuffer, struct vk_device *device,
 
    VkResult result;
    if (build_flags & VK_BUILD_FLAG_64BIT_KEYS) {
-      result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_MORTON,
-                                             morton64_spv, sizeof(morton64_spv),
+      result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_MORTON,
+                                             morton64_nir, sizeof(morton64_nir),
                                              sizeof(struct morton_sort_args), args,
                                              build_flags, &pipeline,
                                              false /* unaligned_dispatch */);
    } else {
-      result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_MORTON,
-                                             morton32_spv, sizeof(morton32_spv),
+      result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_MORTON,
+                                             morton32_nir, sizeof(morton32_nir),
                                              sizeof(struct morton_sort_args), args,
                                              build_flags, &pipeline,
                                              false /* unaligned_dispatch */);
