@@ -1791,6 +1791,25 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
       }
    }
 
+   /* Refer to ac_userq.h file for ring buffer size, max fence depency and max submitted ibs
+    * calculations.
+    */
+   u_foreach_bit(ip, info->userq_ip_mask) {
+      switch (ip) {
+         case AMD_IP_GFX:
+            info->max_submitted_ibs[AMD_IP_GFX] = 96;
+            break;
+         case AMD_IP_COMPUTE:
+            info->max_submitted_ibs[AMD_IP_COMPUTE] = 96;
+            break;
+         case AMD_IP_SDMA:
+            info->max_submitted_ibs[AMD_IP_SDMA] = 96;
+            break;
+         default:
+            assert(0);
+      }
+   }
+
    if (info->gfx_level >= GFX11) {
       if (info->gfx_level >= GFX12) {
          /* Navi48 results:

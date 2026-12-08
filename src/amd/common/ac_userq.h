@@ -24,10 +24,21 @@ extern "C" {
 #define AC_USERQ_NUM_MAX_JOBS 32
 #define AC_USERQ_NUM_MAX_JOBS_MASK (AC_USERQ_NUM_MAX_JOBS - 1)
 
+#define AC_USERQ_NUM_MAX_FENCE_DEPENDENCY 64
+
 /* ring size should be power of 2 and enough to hold AMDGPU_FENCE_RING_SIZE or
- * AC_USERQ_NUM_MAX_JOBS.
+ * AC_USERQ_NUM_MAX_JOBS. The ring size should also be enough to hold max number
+ * of fence dependency for max number of jobs. Also in case of radv it should be
+ * big enough to hold max number of max_submitted_ibs.
+ *
+ * For max 32 jobs, 64 fence dependency and 96 max ibs,
+ * max ring size = 32 * (64 * 8(sdma) + 96 * 8(sdma IB) + 12(debug counter) +
+ *                       4(gfx11_5) + 16 * 4(gfx11_5)) + 4(gfx11_5) +
+ *                       12(hdp, rel_mem, protected_fence) + 128(extra))
+ *               = 48,128 dwords
+ *
  */
-#define AC_USERQ_RING_SIZE 0x10000
+#define AC_USERQ_RING_SIZE 0x40000
 #define AC_USERQ_RING_SIZE_DW (AC_USERQ_RING_SIZE >> 2)
 #define AC_USERQ_RING_SIZE_DW_MASK (AC_USERQ_RING_SIZE_DW - 1)
 
