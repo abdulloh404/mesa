@@ -372,11 +372,13 @@ nv30_set_framebuffer_state(struct pipe_context *pipe,
 
     nouveau_bufctx_reset(nv30->bufctx, BUFCTX_FB);
 
-    /* This may first copy the temporary zeta of the old framebuffer back,
-     * so do it before the old framebuffer is invalidated below.
+    /* These may first copy the temporary color buffer and zeta of the old
+     * framebuffer back, so do it before the old framebuffer is invalidated
+     * below. The zeta has to match the color buffer the hardware renders to.
      */
     hw = *fb;
-    zeta = nv30_zshadow_update(nv30, fb, &hw.zsbuf);
+    nv30_cshadow_update(nv30, fb, &hw.cbufs[0]);
+    zeta = nv30_zshadow_update(nv30, &hw, &hw.zsbuf);
 
     /* Anything rendered to the old framebuffer may still be stale in the
      * texture cache. NV40 invalidates it on every validate.

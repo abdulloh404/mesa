@@ -142,6 +142,15 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
       zs = nv30->fb_zsbuf;
    }
 
+   if ((buffers & PIPE_CLEAR_COLOR) && fb->nr_cbufs) {
+      bool all = !scissor_state ||
+                 (scissor_state->minx == 0 && scissor_state->miny == 0 &&
+                  scissor_state->maxx >= fb->width &&
+                  scissor_state->maxy >= fb->height);
+
+      nv30_cshadow_prepare(nv30, all);
+   }
+
    if (!nv30_state_validate(nv30, NV30_NEW_FRAMEBUFFER, true))
       return;
 
@@ -162,7 +171,8 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    }
 
    if (buffers & PIPE_CLEAR_COLOR && fb->nr_cbufs) {
-      colr  = pack_rgba(fb->cbufs[0].format, color->f);
+      /* This may be a temporary color buffer rather than fb->cbufs[0]. */
+      colr  = pack_rgba(nv30->fb_cbufs[0]->format, color->f);
       mode |= NV30_3D_CLEAR_BUFFERS_COLOR_R |
               NV30_3D_CLEAR_BUFFERS_COLOR_G |
               NV30_3D_CLEAR_BUFFERS_COLOR_B |

@@ -54,8 +54,10 @@ nv30_validate_fb(struct nv30_context *nv30)
 
    rt_format = 0;
    if (fb->nr_cbufs > 0) {
-      struct nv30_miptree *mt = nv30_miptree(fb->cbufs[0].texture);
-      rt_format |= nv30_format(pscreen, fb->cbufs[0].format)->hw;
+      /* This may be a temporary color buffer rather than fb->cbufs[0]. */
+      struct pipe_surface *cb = nv30->fb_cbufs[0];
+      struct nv30_miptree *mt = nv30_miptree(cb->texture);
+      rt_format |= nv30_format(pscreen, cb->format)->hw;
       rt_format |= mt->ms_mode;
       if (mt->swizzled)
          rt_format |= NV30_3D_RT_FORMAT_TYPE_SWIZZLED;

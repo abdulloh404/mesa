@@ -120,6 +120,17 @@ struct nv30_context {
       bool valid;  /* res holds the contents of real */
       bool dirty;  /* res may hold rendering that real doesn't */
    } zshadow;
+   /* Likewise for color buffer 0 when it is 16bpp and swizzled but the zeta
+    * has stencil: the only 16bpp zeta format is Z16, so the hardware renders
+    * to a 32bpp temporary color buffer instead, see nv30_cshadow_update().
+    */
+   struct {
+      struct pipe_resource *res;
+      struct pipe_surface real;
+      bool active;
+      bool valid;
+      bool dirty;
+   } cshadow;
    struct pipe_blend_color blend_colour;
    struct pipe_stencil_ref stencil_ref;
    struct pipe_poly_stipple stipple;

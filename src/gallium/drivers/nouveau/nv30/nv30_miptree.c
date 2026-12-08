@@ -422,6 +422,160 @@ nv30_zshadow_prepare(struct nv30_context *nv30, bool cleared)
    nv30->zshadow.dirty = true;
 }
 
+/* The 32bpp format a 16bpp color buffer is rendered as, see
+ * nv30_cshadow_update(), or PIPE_FORMAT_NONE if there is none.
+ */
+static enum pipe_format
+nv30_cshadow_format(enum pipe_format format)
+{
+   const struct util_format_description *desc = util_format_description(format);
+
+   if (util_format_get_blocksize(format) != 2 ||
+       desc->colorspace != UTIL_FORMAT_COLORSPACE_RGB ||
+       !util_format_is_unorm(format))
+      return PIPE_FORMAT_NONE;
+
+   /* The packed formats, which on big endian hosts aren't B8G8R8A8. */
+   return util_format_has_alpha(format) ? PIPE_FORMAT_BGRA8888_UNORM :
+                                          PIPE_FORMAT_BGRX8888_UNORM;
+}
+
+/* Copy between the real color surface and the temporary one, in the
+ * direction given by load.
+ */
+static void
+nv30_cshadow_copy(struct nv30_context *nv30, bool load)
+{
+   struct pipe_surface *real = &nv30->cshadow.real;
+   struct pipe_resource *res = nv30->cshadow.res;
+   unsigned w = res->width0, h = res->height0;
+   struct pipe_blit_info info;
+   struct pipe_box rbox, sbox;
+
+   u_box_2d_zslice(0, 0, real->first_layer, w, h, &rbox);
+   u_box_2d(0, 0, w, h, &sbox);
+
+   memset(&info, 0, sizeof(info));
+   info.src.resource = load ? real->texture : res;
+   info.src.level = load ? real->level : 0;
+   info.src.format = load ? real->format : res->format;
+   info.src.box = load ? rbox : sbox;
+   info.dst.resource = load ? res : real->texture;
+   info.dst.level = load ? 0 : real->level;
+   info.dst.format = load ? res->format : real->format;
+   info.dst.box = load ? sbox : rbox;
+   info.mask = PIPE_MASK_RGBA;
+   info.filter = PIPE_TEX_FILTER_NEAREST;
+
+   nv30_blitter_save(nv30);
+   util_blitter_blit(nv30->blitter, &info, NULL);
+}
+
+void
+nv30_cshadow_release(struct nv30_context *nv30)
+{
+   if (!nv30->cshadow.res)
+      return;
+
+   /* Copying with the blitter rebinds the framebuffer, which comes back
+    * here, so clear dirty first.
+    */
+   if (nv30->cshadow.dirty) {
+      nv30->cshadow.dirty = false;
+      nv30_cshadow_copy(nv30, false);
+   }
+
+   pipe_resource_reference(&nv30->cshadow.res, NULL);
+   pipe_resource_reference(&nv30->cshadow.real.texture, NULL);
+   memset(&nv30->cshadow, 0, sizeof(nv30->cshadow));
+}
+
+/* Pick the surface the hardware renders color buffer 0 of fb to. A
+ * swizzled 16bpp color buffer can only be paired with a Z16 zeta, so if
+ * the zeta has stencil, render to a 32bpp temporary color buffer instead
+ * and keep the real zeta. Without this, nv30_zshadow_update() would pick
+ * a Z16 temporary zeta and stencil would be lost.
+ */
+void
+nv30_cshadow_update(struct nv30_context *nv30,
+                    const struct pipe_framebuffer_state *fb,
+                    struct pipe_surface *hw_cbuf)
+{
+   struct pipe_resource tmpl, *res = nv30->cshadow.res;
+   bool need = false, same;
+
+   if (fb->nr_cbufs == 1 && fb->cbufs[0].texture && fb->zsbuf.texture) {
+      const struct pipe_surface *cbuf = &fb->cbufs[0];
+      struct pipe_resource *cres = cbuf->texture;
+      struct pipe_resource *zres = fb->zsbuf.texture;
+      enum pipe_format format = nv30_cshadow_format(cbuf->format);
+
+      if (cres->nr_samples <= 1 &&
+          nv30_miptree(cres)->swizzled && nv30_miptree(zres)->swizzled &&
+          util_format_get_blocksize(fb->zsbuf.format) == 4 &&
+          util_format_has_stencil(util_format_description(fb->zsbuf.format)) &&
+          format != PIPE_FORMAT_NONE) {
+         need = true;
+         memset(&tmpl, 0, sizeof(tmpl));
+         tmpl.target = PIPE_TEXTURE_2D;
+         tmpl.format = format;
+         tmpl.width0 = u_minify(cres->width0, cbuf->level);
+         tmpl.height0 = u_minify(cres->height0, cbuf->level);
+         tmpl.depth0 = 1;
+         tmpl.array_size = 1;
+         tmpl.bind = PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW;
+      }
+   }
+
+   same = need && res && pipe_surface_equal(&fb->cbufs[0], &nv30->cshadow.real) &&
+          res->format == tmpl.format &&
+          res->width0 == tmpl.width0 && res->height0 == tmpl.height0;
+
+   if (!same) {
+      if (nv30->blitter->running) {
+         /* As for the temporary zeta, keep it around for the framebuffer
+          * the blitter restores when it is done. The blitter's own
+          * framebuffers have no zeta, so they never need one.
+          */
+         nv30->cshadow.active = false;
+         return;
+      }
+
+      nv30_cshadow_release(nv30);
+      if (!need)
+         return;
+
+      res = nv30->base.pipe.screen->resource_create(nv30->base.pipe.screen,
+                                                    &tmpl);
+      if (!res)
+         return;
+      nv30->cshadow.res = res;
+      nv30->cshadow.real = fb->cbufs[0];
+      nv30->cshadow.real.texture = NULL;
+      pipe_resource_reference(&nv30->cshadow.real.texture, fb->cbufs[0].texture);
+   }
+
+   nv30->cshadow.active = true;
+   memset(hw_cbuf, 0, sizeof(*hw_cbuf));
+   hw_cbuf->texture = res;
+   hw_cbuf->format = res->format;
+}
+
+/* Called before rendering to the framebuffer, cleared says whether the
+ * rendering replaces all of the temporary color buffer's contents.
+ */
+void
+nv30_cshadow_prepare(struct nv30_context *nv30, bool cleared)
+{
+   if (!nv30->cshadow.active || nv30->blitter->running)
+      return;
+
+   if (!nv30->cshadow.valid && !cleared)
+      nv30_cshadow_copy(nv30, true);
+   nv30->cshadow.valid = true;
+   nv30->cshadow.dirty = true;
+}
+
 /* Called before res is accessed other than by rendering to the framebuffer,
  * write says whether the access may change its contents.
  */
@@ -429,22 +583,35 @@ void
 nv30_shadow_access(struct nv30_context *nv30, struct pipe_resource *res,
                    bool write)
 {
-   if (!res || res != nv30->zshadow.real.texture || nv30->blitter->running)
+   if (!res || nv30->blitter->running)
       return;
 
-   if (nv30->zshadow.dirty) {
-      nv30->zshadow.dirty = false;
-      nv30_zshadow_copy(nv30, false);
+   if (res == nv30->zshadow.real.texture) {
+      if (nv30->zshadow.dirty) {
+         nv30->zshadow.dirty = false;
+         nv30_zshadow_copy(nv30, false);
+      }
+      if (write)
+         nv30->zshadow.valid = false;
    }
-   if (write)
-      nv30->zshadow.valid = false;
+
+   if (res == nv30->cshadow.real.texture) {
+      if (nv30->cshadow.dirty) {
+         nv30->cshadow.dirty = false;
+         nv30_cshadow_copy(nv30, false);
+      }
+      if (write)
+         nv30->cshadow.valid = false;
+   }
 }
 
-/* Called before a draw: the bound textures may include the real zeta. */
+/* Called before a draw: the bound textures may include the real color
+ * buffer or zeta.
+ */
 void
 nv30_shadow_sample(struct nv30_context *nv30)
 {
-   if (!nv30->zshadow.dirty)
+   if (!nv30->zshadow.dirty && !nv30->cshadow.dirty)
       return;
 
    for (unsigned i = 0; i < nv30->fragprog.num_textures; i++) {

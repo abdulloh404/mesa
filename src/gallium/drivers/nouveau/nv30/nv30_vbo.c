@@ -614,6 +614,7 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
     * blitter, which replaces most of the state.
     */
    nv30_shadow_sample(nv30);
+   nv30_cshadow_prepare(nv30, false);
    nv30_zshadow_prepare(nv30, false);
 
    if (!info->primitive_restart &&
