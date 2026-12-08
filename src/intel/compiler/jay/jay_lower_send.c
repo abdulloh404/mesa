@@ -11,7 +11,10 @@
 #include "jay_private.h"
 
 static void
-lower_send_gather_xe3(jay_function *func, jay_inst *I, unsigned *rr)
+lower_send_gather_xe3(jay_function *func,
+                      jay_inst *I,
+                      unsigned *next_gather,
+                      unsigned max_gathers)
 {
    if (I->op != JAY_OPCODE_SEND || jay_is_null(I->src[2]))
       return;
@@ -105,7 +108,7 @@ lower_send_gather_xe3(jay_function *func, jay_inst *I, unsigned *rr)
        */
       jay_builder b = jay_init_builder(func, jay_before_inst(I));
       unsigned num_regs = DIV_ROUND_UP(gather_nr, 4);
-      unsigned first = align(*rr, 2 - num_regs % 2);
+      unsigned first = align(*next_gather, 2 - num_regs % 2);
       unsigned last = num_regs + first;
       unsigned units = jay_size_regs(JAY_SIZE_32);
 
@@ -114,7 +117,7 @@ lower_send_gather_xe3(jay_function *func, jay_inst *I, unsigned *rr)
          last = num_regs;
       }
 
-      assert(last * units <= JAY_MAX_GATHERS);
+      assert(last * units <= max_gathers);
       I->src[2].reg = first * units;
 
       for (unsigned reg = 0; reg < num_regs; ++reg) {
@@ -129,7 +132,7 @@ lower_send_gather_xe3(jay_function *func, jay_inst *I, unsigned *rr)
          }
       }
 
-      *rr = last;
+      *next_gather = last;
    }
 }
 
@@ -244,16 +247,17 @@ pass(jay_function *func)
 {
    struct util_dynarray addr_desc_imm = { 0 };
 
-   unsigned max_gathers = JAY_MAX_GATHERS / jay_size_regs(JAY_SIZE_32);
+   unsigned max_gathers =
+      jay_num_gathers(func->shader) / jay_size_regs(JAY_SIZE_32);
 
    jay_foreach_block(func, block) {
       /* Reduce gather register conflicts across blocks by choosing a random
        * starting point for each block.
        */
-      unsigned gather_reg = hash_block_index(block) % (max_gathers - 1);
+      unsigned next_gather = hash_block_index(block) % (max_gathers - 1);
 
       jay_foreach_inst_in_block_safe(block, I) {
-         lower_send_gather_xe3(func, I, &gather_reg);
+         lower_send_gather_xe3(func, I, &next_gather, max_gathers);
          lower_send_desc_mlen(func, I, &addr_desc_imm);
       }
    }

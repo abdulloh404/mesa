@@ -90,7 +90,7 @@ jay_normalize_uflag(enum jay_file x)
 #define JAY_MAX_PHYS_GRF             (256)
 #define JAY_MAX_ACCUMS               (4)
 #define JAY_NR_POSTRA_LIVE           (JAY_MAX_ACCUMS + (JAY_MAX_PHYS_GRF * 2))
-#define JAY_MAX_GATHERS              (16)
+#define JAY_MAX_GATHERS              (32)
 #define JAY_NUM_UGPR                 (1024)
 #define JAY_REG_BITS                 (16)
 
@@ -1333,6 +1333,12 @@ jay_num_accums(jay_shader *shader)
 {
    unsigned total_grf = shader->devinfo->verx10 < 125 ? 2 : 4;
    return total_grf / jay_grf_per_gpr(shader);
+}
+
+static inline unsigned
+jay_num_gathers(jay_shader *shader)
+{
+   return intel_device_info_max_gathers(shader->devinfo) / 2;
 }
 
 static inline enum jay_stride
