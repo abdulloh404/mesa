@@ -267,7 +267,7 @@ impl VaStatCount {
 fn per_spill_cost(f: &Function, bi: usize) -> u32 {
     // The cost of a spill/fill is 10*depth for now.  This matches the old
     // Bifrost compiler
-    u32::try_from(10 * (f.blocks.loop_depth(bi) + 1)).unwrap_or(u32::MAX)
+    f.blocks[bi].loop_depth.saturating_add(1).saturating_mul(10)
 }
 
 /// Print the shader annotating each instruction with its cost
