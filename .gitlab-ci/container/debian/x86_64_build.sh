@@ -32,6 +32,7 @@ DEPS=(
     libdrm-dev
     "libclang-cpp${LLVM_VERSION}-dev"
     "libclang-rt-${LLVM_VERSION}-dev"
+    "lld-${LLVM_VERSION}"
     libgbm-dev
     libglvnd-dev
     liblua5.3-dev

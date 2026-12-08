@@ -46,6 +46,7 @@ DEPS=(
     "libclang-${LLVM_VERSION}-dev"
     "libclang-cpp${LLVM_VERSION}-dev"
     "libclang-common-${LLVM_VERSION}-dev"
+    "lld-${LLVM_VERSION}"
     libasan8
     libdrm-dev
     libelf-dev
