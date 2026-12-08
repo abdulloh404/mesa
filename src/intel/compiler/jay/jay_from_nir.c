@@ -4230,15 +4230,6 @@ jay_emit_eot(struct nir_to_jay_state *nj)
          const struct intel_shader_info *info = &b->shader->info;
          unsigned width = MIN2(b->shader->dispatch_width,
                                reg_unit(b->shader->devinfo) * 16);
-         unsigned op =
-            width == 32 ?
-               XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD32_SINGLE_SOURCE :
-            width == 16 ?
-               BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE :
-               BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_SINGLE_SOURCE_SUBSPAN01;
-         uint64_t desc = brw_fb_write_desc(b->shader->devinfo, 0, op, true,
-                                           info->fs.coarse_pixel_dispatch);
-         uint64_t ex_desc = (1 << 20) /* null rt */;
          unsigned gprs = 4;
          unsigned ugprs = 0;
 
@@ -4256,13 +4247,6 @@ jay_emit_eot(struct nir_to_jay_state *nj)
          }
 
          ugprs *= jay_ugpr_per_grf(b->shader);
-
-         if (devinfo->ver >= 20) {
-            ex_desc |=
-               (info->fs.computed_stencil    ? (1 << 14) : 0) |
-               (info->fs.computed_depth_mode ? (1 << 13) : 0) |
-               (info->fs.uses_omask          ? (1 << 12) : 0);
-         }
 
          jay_def pred = jay_null();
 
@@ -4292,12 +4276,53 @@ jay_emit_eot(struct nir_to_jay_state *nj)
             jay_UNDEF(b, JAY_TYPE_U32, dummy_pld[i]);
          }
 
+         unsigned op =
+            width == 32 ?
+               XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD32_SINGLE_SOURCE :
+            width == 16 ?
+               BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE :
+               BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_SINGLE_SOURCE_SUBSPAN01;
+
+         gen_render_desc desc = {
+            .bti = 0,
+            .msg_type = GEN_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE,
+            .msg_ctrl = op,
+            .write = {
+               .last = true,
+               .coarse = info->fs.coarse_pixel_dispatch,
+            },
+         };
+
+         gen_render_ex_desc ex_desc = {
+            .blend_bti = 0,
+            .null_rt = true,
+            .sample_mask = info->fs.computed_stencil,
+            .src_depth = info->fs.computed_depth_mode,
+            .src_stencil = info->fs.uses_omask,
+         };
+
+         uint64_t msg_desc = 0;
+
+         if (b->shader->use_efficient_64bit) {
+            gen_render_64bit_desc desc64 =
+               gen_render_desc_to_64bit(devinfo, &desc, &ex_desc);
+
+            /* TODO: Efficient64 component mask support */
+            desc64.components = BITFIELD_MASK(4);
+
+            msg_desc |= gen_render_64bit_desc_encode(devinfo, &desc64);
+         } else {
+            msg_desc |= gen_render_desc_encode(devinfo, &desc);
+            msg_desc |=
+               ((uint64_t) gen_render_ex_desc_encode(devinfo, &ex_desc) << 32);
+         }
+
          jay_CHECK_TDR(b);
          jay_inst *send =
-            jay_SEND(b, .sfid = GEN_SFID_RENDER_CACHE,
-                     .msg_desc = desc | (ex_desc << 32), .nr_srcs = srcs,
-                     .srcs = dummy_pld, .type = JAY_TYPE_U32, .eot = true,
-                     .skip_helpers = jay_is_null(pred), .simd_width = width);
+            jay_SEND(b, .sfid = GEN_SFID_RENDER_CACHE, .msg_desc = msg_desc,
+                     .nr_srcs = srcs, .srcs = dummy_pld, .type = JAY_TYPE_U32,
+                     .eot = true, .skip_helpers = jay_is_null(pred),
+                     .simd_width = width);
 
          if (!jay_is_null(pred)) {
             send = jay_add_predicate(b, send, pred, jay_null());
