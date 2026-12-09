@@ -57,6 +57,7 @@
 #include <loader_wayland_helper.h>
 
 #include "linux-dmabuf-v1-client-protocol.h"
+#include "tearing-control-v1-client-protocol.h"
 #ifdef HAVE_BIND_WL_DISPLAY
 #include "wayland-drm-client-protocol.h"
 #endif
@@ -860,6 +861,11 @@ dri2_wl_create_window_surface(struct _egl_display *disp, struct _egl_config *con
          goto cleanup_dmabuf_feedback;
    }
 
+   if (!dri2_dpy->kopper && dri2_dpy->tearing_control_manager)
+      dri2_surf->tearing_control =
+        wp_tearing_control_manager_v1_get_tearing_control(dri2_dpy->tearing_control_manager,
+                                                          dri2_surf->wayland_surface.wrapper);
+
    dri2_surf->wl_win = window;
    dri2_surf->wl_win->driver_private = dri2_surf;
    dri2_surf->wl_win->destroy_window_callback = destroy_window_callback;
@@ -870,6 +876,11 @@ dri2_wl_create_window_surface(struct _egl_display *disp, struct _egl_config *con
       goto cleanup_dmabuf_feedback;
 
    dri2_surf->base.SwapInterval = dri2_dpy->default_swap_interval;
+
+   // Otherwise we tear by default.
+   kopperSetSwapInterval(dri2_surf->dri_drawable,
+                         dri2_surf->base.SwapInterval,
+                         PIPE_PRESENT_MODE_VSYNC);
 
    return &dri2_surf->base;
 
@@ -890,6 +901,9 @@ cleanup_drm:
 cleanup_queue:
 #endif
    wl_event_queue_destroy(dri2_surf->wl_queue);
+
+   if (dri2_surf->tearing_control)
+      wp_tearing_control_v1_destroy(dri2_surf->tearing_control);
 cleanup_surf:
    free(dri2_surf);
 
@@ -1008,6 +1022,8 @@ dri2_wl_destroy_surface(struct _egl_display *disp, struct _egl_surface *surf)
    if (dri2_surf->wl_drm_wrapper)
       wl_proxy_wrapper_destroy(dri2_surf->wl_drm_wrapper);
 #endif
+   if (dri2_surf->tearing_control)
+      wp_tearing_control_v1_destroy(dri2_surf->tearing_control);
    if (dri2_surf->wl_dmabuf_feedback) {
       zwp_linux_dmabuf_feedback_v1_destroy(dri2_surf->wl_dmabuf_feedback);
       dmabuf_feedback_fini(&dri2_surf->dmabuf_feedback);
@@ -1026,7 +1042,19 @@ dri2_wl_swap_interval(struct _egl_display *disp, struct _egl_surface *surf, EGLi
 {
    struct dri2_egl_surface *dri2_surf = dri2_egl_surface(surf);
 
-   kopperSetSwapInterval(dri2_surf->dri_drawable, interval);
+   if (dri2_surf->tearing_control) {
+      if (surf->SwapTearingHint == EGL_SWAP_TEARING_HINT_ASYNC_EXT)
+         wp_tearing_control_v1_set_presentation_hint(dri2_surf->tearing_control,
+                                                     WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC);
+      else
+         wp_tearing_control_v1_set_presentation_hint(dri2_surf->tearing_control,
+                                                     WP_TEARING_CONTROL_V1_PRESENTATION_HINT_VSYNC);
+   }
+
+   kopperSetSwapInterval(dri2_surf->dri_drawable,
+                         interval,
+                         (surf->SwapTearingHint == EGL_SWAP_TEARING_HINT_ASYNC_EXT)
+                           ? PIPE_PRESENT_MODE_ASYNC : PIPE_PRESENT_MODE_VSYNC);
 
    return EGL_TRUE;
 }
@@ -2365,6 +2393,9 @@ registry_handle_global_drm(void *data, struct wl_registry *registry,
          MIN2(version, ZWP_LINUX_BUFFER_PARAMS_V1_SET_SAMPLING_DEVICE_SINCE_VERSION));
       zwp_linux_dmabuf_v1_add_listener(dri2_dpy->wl_dmabuf, &dmabuf_listener,
                                        dri2_dpy);
+   } else if (strcmp(interface, wp_tearing_control_manager_v1_interface.name) == 0) {
+      dri2_dpy->tearing_control_manager =
+        wl_registry_bind(registry, name, &wp_tearing_control_manager_v1_interface, 1);
    } else if (strcmp(interface, wp_presentation_interface.name) == 0) {
       dri2_dpy->wp_presentation =
          wl_registry_bind(registry, name, &wp_presentation_interface, 1);
@@ -2407,6 +2438,24 @@ dri2_wl_setup_swap_interval(struct _egl_display *disp)
    dri2_setup_swap_interval(disp, 1);
 }
 
+static void
+dri2_wl_set_swap_tearing_hint (struct _egl_display *disp,
+                               struct _egl_surface *surf,
+                               EGLint tearing_hint)
+{
+   struct dri2_egl_surface *dri2_surf = dri2_egl_surface(surf);
+
+   if (!dri2_surf->tearing_control)
+      return;
+
+   if (tearing_hint == EGL_SWAP_TEARING_HINT_ASYNC_EXT)
+      wp_tearing_control_v1_set_presentation_hint (dri2_surf->tearing_control,
+                                                   WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC);
+   else /* VSYNC and DEFAULT */
+      wp_tearing_control_v1_set_presentation_hint (dri2_surf->tearing_control,
+                                                   WP_TEARING_CONTROL_V1_PRESENTATION_HINT_VSYNC);
+}
+
 static const struct dri2_egl_display_vtbl dri2_wl_display_vtbl = {
 #ifdef HAVE_BIND_WL_DISPLAY
    .authenticate = dri2_wl_authenticate,
@@ -2420,6 +2469,7 @@ static const struct dri2_egl_display_vtbl dri2_wl_display_vtbl = {
    .create_image = dri2_create_image_khr,
    .swap_buffers = dri2_wl_swap_buffers,
    .query_buffer_age = dri2_wl_query_buffer_age,
+   .set_swap_tearing_hint = dri2_wl_set_swap_tearing_hint,
 };
 
 static const struct dri_loader_funcs dri2_loader_funcs = {
@@ -2476,6 +2526,18 @@ dri2_wl_kopper_query_buffer_age(struct _egl_display *disp, struct _egl_surface *
    return kopperQueryBufferAge(dri2_surf->dri_drawable);
 }
 
+static void
+dri2_wl_kopper_set_swap_tearing_hint (struct _egl_display *disp,
+                                      struct _egl_surface *surf,
+                                      EGLint tearing_hint)
+{
+   struct dri2_egl_surface *dri2_surf = dri2_egl_surface(surf);
+   enum pipe_present_mode present_mode = (tearing_hint == EGL_SWAP_TEARING_HINT_ASYNC_EXT)
+                                            ? PIPE_PRESENT_MODE_ASYNC : PIPE_PRESENT_MODE_VSYNC;
+
+   kopperSetSwapInterval (dri2_surf->dri_drawable, surf->SwapInterval, present_mode);
+}
+
 static const struct dri2_egl_display_vtbl dri2_wl_kopper_display_vtbl = {
    .authenticate = NULL,
    .create_window_surface = dri2_wl_create_window_surface,
@@ -2484,7 +2546,9 @@ static const struct dri2_egl_display_vtbl dri2_wl_kopper_display_vtbl = {
    .destroy_surface = dri2_wl_destroy_surface,
    .create_image = dri2_create_image_khr,
    .swap_buffers = dri2_wl_kopper_swap_buffers,
+   .swap_interval = dri2_wl_swap_interval,
    .query_buffer_age = dri2_wl_kopper_query_buffer_age,
+   .set_swap_tearing_hint = dri2_wl_kopper_set_swap_tearing_hint,
 };
 
 static_assert(sizeof(struct kopper_vk_surface_create_storage) >=
@@ -2884,6 +2948,7 @@ dri2_initialize_wayland_drm(struct _egl_display *disp)
    disp->Extensions.EXT_buffer_age = EGL_TRUE;
    disp->Extensions.EXT_swap_buffers_with_damage = EGL_TRUE;
    disp->Extensions.EXT_present_opaque = EGL_TRUE;
+   disp->Extensions.EXT_swap_tearing_hint = EGL_TRUE;
 
    /* Fill vtbl last to prevent accidentally calling virtual function during
     * initialization.
@@ -3252,6 +3317,9 @@ registry_handle_global_swrast(void *data, struct wl_registry *registry,
    if (strcmp(interface, wl_shm_interface.name) == 0) {
       dri2_dpy->wl_shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
       wl_shm_add_listener(dri2_dpy->wl_shm, &shm_listener, dri2_dpy);
+   } else if (strcmp(interface, wp_tearing_control_manager_v1_interface.name) == 0) {
+      dri2_dpy->tearing_control_manager =
+        wl_registry_bind(registry, name, &wp_tearing_control_manager_v1_interface, 1);
    } else if (strcmp(interface, wp_presentation_interface.name) == 0) {
       dri2_dpy->wp_presentation =
          wl_registry_bind(registry, name, &wp_presentation_interface, 1);
@@ -3281,6 +3349,7 @@ static const struct dri2_egl_display_vtbl dri2_wl_swrast_display_vtbl = {
    .create_image = dri2_create_image_khr,
    .swap_buffers = dri2_wl_swrast_swap_buffers,
    .query_buffer_age = dri2_wl_swrast_query_buffer_age,
+   .set_swap_tearing_hint = dri2_wl_set_swap_tearing_hint,
 };
 
 static const __DRIswrastLoaderExtension swrast_loader_extension = {
@@ -3402,6 +3471,8 @@ dri2_teardown_wayland(struct dri2_egl_display *dri2_dpy)
       zwp_linux_dmabuf_v1_destroy(dri2_dpy->wl_dmabuf);
    if (dri2_dpy->wl_shm)
       wl_shm_destroy(dri2_dpy->wl_shm);
+   if (dri2_dpy->tearing_control_manager)
+      wp_tearing_control_manager_v1_destroy(dri2_dpy->tearing_control_manager);
    if (dri2_dpy->wl_registry) {
 #ifdef WL_FIXES_INTERFACE
       if (dri2_dpy->wl_fixes)

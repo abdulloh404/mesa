@@ -58,6 +58,8 @@ struct wl_surface;
 struct wl_fixes;
 struct zwp_linux_dmabuf_v1;
 struct zwp_linux_dmabuf_feedback_v1;
+struct wp_tearing_control_manager_v1;
+struct wp_tearing_control_v1;
 #endif
 
 #include <GL/gl.h>
@@ -169,6 +171,13 @@ struct dri2_egl_display_vtbl {
     */
    bool (*set_shared_buffer_mode)(struct _egl_display *disp, struct _egl_surface *surf,
                                   bool mode);
+
+   /* tearing_hint is the value specified in
+    * https://registry.khronos.org/EGL/extensions/EXT/EGL_EXT_swap_tearing_hint.txt
+    * for EGL_SWAP_TEARING_HINT_EXT
+    * optional
+    */
+   void (*set_swap_tearing_hint)(struct _egl_display *disp, struct _egl_surface *surf, EGLint tearing_hint);
 };
 
 #ifdef HAVE_WAYLAND_PLATFORM
@@ -275,6 +284,7 @@ struct dri2_egl_display {
    struct wl_event_queue *wl_queue;
    struct wl_fixes *wl_fixes;
    struct zwp_linux_dmabuf_v1 *wl_dmabuf;
+   struct wp_tearing_control_manager_v1 *tearing_control_manager;
    struct wp_presentation *wp_presentation;
    struct dri2_wl_formats formats;
    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
@@ -322,6 +332,7 @@ struct dri2_egl_surface {
    struct wl_drm *wl_drm_wrapper;
    struct wl_callback *throttle_callback;
    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+   struct wp_tearing_control_v1 *tearing_control;
    struct dmabuf_feedback dmabuf_feedback, pending_dmabuf_feedback;
    struct loader_wayland_presentation wayland_presentation;
    bool compositor_using_another_device;
