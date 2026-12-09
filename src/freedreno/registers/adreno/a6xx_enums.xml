@@ -195,13 +195,14 @@ xsi:schemaLocation="https://gitlab.freedesktop.org/freedreno/ rules-fd.xsd">
 </bitset>
 
 <enum name="a6xx_cluster">
-	<value value="0" name="CLUSTER_NONE"/>
-	<value value="1" name="CLUSTER_FE"/>
-	<value value="2" name="CLUSTER_SP_VS"/>
-	<value value="3" name="CLUSTER_PC_VS"/>
-	<value value="4" name="CLUSTER_GRAS"/>
-	<value value="5" name="CLUSTER_SP_PS"/>
-	<value value="6" name="CLUSTER_PS"/>
+	<value value="0" name="CLUSTER_FE"/>
+	<value value="1" name="CLUSTER_SP_VS"/>
+	<value value="2" name="CLUSTER_PC_VS"/>
+	<value value="3" name="CLUSTER_GRAS"/>
+	<value value="4" name="CLUSTER_SP_PS"/>
+	<value value="5" name="CLUSTER_PS"/>
+	<value value="6" name="CLUSTER_VPC_PS"/>
+	<value value="7" name="CLUSTER_NONE"/>
 </enum>
 
 <enum name="a6xx_shader_id">
