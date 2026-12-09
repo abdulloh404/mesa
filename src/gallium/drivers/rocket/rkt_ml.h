@@ -19,6 +19,19 @@
 #define WEIGHT_ATOMIC_SIZE    32
 #define ATOMIC_K_SIZE         16
 
+static inline unsigned
+rkt_weight_channels_padded(unsigned channels, bool depthwise)
+{
+   unsigned padded = align(MAX2(channels, FEATURE_ATOMIC_SIZE),
+                           FEATURE_ATOMIC_SIZE);
+
+   if (depthwise &&
+       padded % (2 * WEIGHT_ATOMIC_SIZE) == 3 * FEATURE_ATOMIC_SIZE)
+      padded += FEATURE_ATOMIC_SIZE;
+
+   return padded;
+}
+
 struct split_task {
    unsigned num;
 
