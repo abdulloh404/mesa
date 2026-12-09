@@ -754,6 +754,23 @@ TEST_F(nir_copy_prop_vars_test, temp_write_invalidates_copy_to_shared)
    check_copy_after_source_write(nir_var_function_temp, nir_var_mem_shared);
 }
 
+TEST_F(nir_copy_prop_vars_test, temp_write_invalidates_store_through_pointer)
+{
+   nir_variable **tmp = create_many_int(nir_var_function_temp, "tmp", 2);
+   nir_def *first = nir_ieq_imm(b, nir_load_local_invocation_index(b), 0);
+   nir_def *ptr = nir_bcsel(b, first, &nir_build_deref_var(b, tmp[0])->def,
+                            &nir_build_deref_var(b, tmp[1])->def);
+   nir_deref_instr *dst = nir_build_deref_cast(b, ptr, nir_var_function_temp, glsl_int_type(), 0);
+   nir_store_deref(b, dst, nir_imm_int(b, 7), 1);
+   nir_store_var(b, tmp[0], nir_imm_int(b, 23), 1);
+   nir_use(b, nir_load_deref(b, dst));
+
+   nir_validate_shader(b->shader, NULL);
+   nir_opt_copy_prop_vars(b->shader);
+   nir_validate_shader(b->shader, NULL);
+   EXPECT_EQ(count_intrinsics(nir_intrinsic_load_deref), 1);
+}
+
 TEST_F(nir_copy_prop_vars_test, memory_barrier_in_two_blocks)
 {
    nir_variable **v = create_many_int(nir_var_mem_global, "v", 4);

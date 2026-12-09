@@ -660,8 +660,10 @@ lookup_entry_and_kill_aliases(struct copy_prop_var_state *state,
          }
       }
 
-      /* Non-variable entries (copies->arr) may also have stale sources. */
-      kill_source_aliases_copy_array(state, &copies->arr, deref);
+      /* A store through a pointer may also alias this named destination. */
+      lookup_entry_and_kill_aliases_copy_array(state, &copies->arr, deref,
+                                               write_mask, remove_entry,
+                                               &entry, &entry_removed);
    }
 
    return entry;
