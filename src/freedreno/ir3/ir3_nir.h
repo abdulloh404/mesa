@@ -111,6 +111,8 @@ bool ir3_nir_fixup_load_const_ir3(nir_shader *nir);
 bool ir3_nir_opt_preamble(nir_shader *nir, struct ir3_shader_variant *v);
 bool ir3_nir_opt_prefetch_descriptors(nir_shader *nir, struct ir3_shader_variant *v);
 bool ir3_nir_opt_uniform_ssbo_loads(nir_shader *shader);
+bool ir3_nir_balance_ssbo_loads(nir_shader *shader,
+                                const struct ir3_compiler *compiler);
 bool ir3_nir_lower_preamble(nir_shader *nir, struct ir3_shader_variant *v);
 
 nir_def *ir3_nir_try_propagate_bit_shift(nir_builder *b,
@@ -230,6 +232,20 @@ ir3_nir_is_prefetchable(nir_intrinsic_instr *intr)
 }
 
 bool ir3_nir_is_preamble_speculatable(nir_shader *s);
+
+static inline bool
+ir3_nir_is_isam_ssbo_load(const nir_intrinsic_instr *intr,
+                          const struct ir3_compiler *compiler)
+{
+   if (intr->intrinsic != nir_intrinsic_load_ssbo_ir3)
+      return false;
+
+   enum gl_access_qualifier access = nir_intrinsic_access(intr);
+   return compiler->has_isam_ssbo && (access & ACCESS_CAN_REORDER) &&
+          !(access & ACCESS_BYPASS_TP_HINT_IR3) &&
+          (intr->def.num_components == 1 || compiler->info->props.has_isam_v) &&
+          !(compiler->options.storage_8bit && intr->def.bit_size == 8);
+}
 
 /* Return the first block after the preamble. ir3_nir_lower_preamble puts the
  * preamble at the start of the main function, into an if with a

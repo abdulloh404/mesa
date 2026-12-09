@@ -859,6 +859,7 @@ a7xx_gen2 = GPUProps(
         has_fsr_attachment_tile_mode = True,
         has_subpass_fence = True,
         has_mad32_bf16 = True,
+        balance_ssbo_loads = True,
 
         QCTDD08049535 = True,
         QCTDD08901551 = True,
@@ -899,6 +900,7 @@ a7xx_gen3 = GPUProps(
         has_subpass_fence = True,
         subpass_fence_cleans_resolve = True,
         has_mad32_bf16 = True,
+        balance_ssbo_loads = True,
 
         QCTDD08901551 = False,
         QCTDD10497382 = True,

@@ -1812,11 +1812,14 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
 
    OPT(s, nir_opt_sink, nir_move_const_undef);
 
-   /* Run this pass after the last optimization, because optimizations can
-    * create new loads.
+   /* These passes select isam or ldib for read-only SSBO loads. The balance
+    * pass counts buffer loads and texture instructions. Optimizations change
+    * these counts. Thus run them after the last optimization.
     */
    if (so->compiler->info->props.use_ldib_for_uniform_ssbo_loads)
       OPT(s, ir3_nir_opt_uniform_ssbo_loads);
+   if (so->compiler->info->props.balance_ssbo_loads)
+      OPT(s, ir3_nir_balance_ssbo_loads, so->compiler);
 
    if (ir3_shader_debug & IR3_DBG_DISASM) {
       mesa_logi("----------------------");
