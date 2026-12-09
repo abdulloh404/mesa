@@ -247,7 +247,7 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
 #define HEADER_SPV_PATH STRINGIFY(bvh/genX(header).spv.h)
 #define COPY_SPV_PATH STRINGIFY(bvh/genX(copy).spv.h)
 #define UPDATE_SPV_PATH STRINGIFY(bvh/genX(update).spv.h)
-#define PAIR_TRIANGLES_SPV_PATH STRINGIFY(bvh/genX(pair_triangles).spv.h)
+#define PAIR_TRIANGLES_NIR_PATH STRINGIFY(bvh/genX(pair_triangles)_nir.bin)
 
 static const uint32_t encode_spv[] = {
 #include ENCODE_SPV_PATH
@@ -265,8 +265,8 @@ static const uint32_t update_spv[] = {
 #include UPDATE_SPV_PATH
 };
 
-static const uint32_t pair_triangles_spv[] = {
-#include PAIR_TRIANGLES_SPV_PATH
+static const uint8_t pair_triangles_nir[] = {
+#include PAIR_TRIANGLES_NIR_PATH
 };
 
 static void
@@ -949,8 +949,8 @@ static const struct vk_acceleration_structure_build_ops anv_build_ops = {
    .get_update_scratch_size = anv_get_update_scratch_size,
    .init_scratch = anv_init_scratch,
    .encode = anv_encode,
-   .pair_triangles_spirv_override = pair_triangles_spv,
-   .pair_triangles_spirv_override_size = sizeof(pair_triangles_spv),
+   .pair_triangles_nir_override = pair_triangles_nir,
+   .pair_triangles_nir_override_size = sizeof(pair_triangles_nir),
 };
 
 static VkResult

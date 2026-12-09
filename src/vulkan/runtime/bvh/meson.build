@@ -18,14 +18,6 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# source file, output name, defines
-bvh_shaders = [
-  [
-    'pair_triangles.comp',
-    'pair_triangles',
-  ],
-]
-
 spirv_include_dir = dir_source_root + '/src/compiler/spirv'
 vk_bvh_include_dir = dir_source_root + '/src/vulkan/runtime/bvh'
 
@@ -66,29 +58,7 @@ foreach ext : vk_glsl_shader_extensions
   vk_glsl_shader_preamble += ['-P#extension ' + ext + ' : require']
 endforeach
 
-bvh_spv = []
-foreach s : bvh_shaders
-  command = [
-    prog_glslang, '-V', '-I' + vk_bvh_include_dir, '-I' + spirv_include_dir, '--target-env', 'spirv1.5', '-x', '-o', '@OUTPUT@', '@INPUT@'
-  ] + (with_mesa_debug ? ['-g'] : [])
-  command += glslang_quiet
-  command += vk_glsl_shader_preamble
-  if s.length() > 2
-    foreach def : s[2]
-      command += [ '-D' + def ]
-    endforeach
-  endif
-
-  bvh_spv += custom_target(
-    s[1] + '.spv.h',
-    input : s[0],
-    output : s[1] + '.spv.h',
-    command : command,
-    depend_files: vk_bvh_includes
-  )
-endforeach
-
-bvh_c_shaders = [
+bvh_shaders = [
   [
     'hploc_internal.c',
     'hploc_internal',
@@ -124,13 +94,19 @@ bvh_c_shaders = [
       'MORTON_SORT_KEY64=1' ]
   ],
   [
+    'pair_triangles.c',
+    'pair_triangles',
+  ],
+  [
     'ploc_internal.c',
     'ploc_internal',
   ],
 ]
 
-bvh_c_bins = []
-foreach s : bvh_c_shaders
+vk_bvh_include_dirs = include_directories('.')
+
+bvh_bins = []
+foreach s : bvh_shaders
   _src_name = s[0]
   _preproc_name = '@0@_preproc.c'.format(s[0])
   _binary_name = '@0@_nir.bin'.format(s[1])
@@ -150,7 +126,7 @@ foreach s : bvh_c_shaders
     depends: prog_ctn
   )
 
-  bvh_c_bins += custom_target(
+  bvh_bins += custom_target(
     _binary_name,
     input : shader_preproc,
     output : _binary_name,

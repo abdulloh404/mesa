@@ -4,12 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-#version 460
-
 #include "pair_triangles.h"
 
 void
-driver_should_merge_primitives(inout bool should_merge, uint32_t tri0_id,
+driver_should_merge_primitives(bool *should_merge, uint32_t tri0_id,
                                uint32_t tri1_id)
 {
    /* NOOP for common code path. */
