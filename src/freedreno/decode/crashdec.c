@@ -1054,6 +1054,22 @@ decode_indexed_registers(void)
  * Decode shader-blocks:
  */
 
+/* Like indexed registers, the kernel reports the bank and size of an all-zero
+ * shader block but skips its data line, so write it zero-filled:
+ */
+static void
+snapshot_zero_shader_block(const char *type, const char *pipe, int sp,
+                           int usptp, int location, uint32_t sizedwords)
+{
+   if (!snapshot || !sizedwords)
+      return;
+
+   uint32_t *buf = calloc(sizedwords, 4);
+   snapshot_shader_block(statetype_id(type), pipe_id(pipe), sp, usptp,
+                         location, buf, sizedwords);
+   free(buf);
+}
+
 static void
 decode_shader_blocks(void)
 {
@@ -1068,8 +1084,16 @@ decode_shader_blocks(void)
     */
    int location = 3;  /* A7XX_USPTP */
    uint32_t sizedwords = 0;
+   bool pending = false;
 
    foreach_line_in_section (line) {
+      /* Anything other than data after the size starts the next bank: */
+      if (pending && !startswith_nowhitespace(line, "data: !!ascii85 |")) {
+         snapshot_zero_shader_block(type, pipe, sp, usptp, location,
+                                    sizedwords);
+         pending = false;
+      }
+
       if (startswith(line, "  - type:")) {
          free(type);
          parseline(line, "  - type: %ms", &type);
@@ -1088,8 +1112,11 @@ decode_shader_blocks(void)
          parseline_nowhitespace(line, "- usptp: %d", &usptp);
       } else if (startswith_nowhitespace(line, "size:")) {
          parseline_nowhitespace(line, "size: %u", &sizedwords);
+         pending = true;
       } else if (startswith_nowhitespace(line, "data: !!ascii85 |")) {
          uint32_t *buf = popline_ascii85(sizedwords);
+
+         pending = false;
 
          /* some of the sections are pretty large, and are (at least
           * so far) not useful, so skip them if not in verbose mode:
@@ -1123,6 +1150,9 @@ decode_shader_blocks(void)
 
       printf("%s", line);
    }
+
+   if (pending)
+      snapshot_zero_shader_block(type, pipe, sp, usptp, location, sizedwords);
 
    free(type);
    free(pipe);
