@@ -32,10 +32,6 @@ bvh_shaders = [
     'pair_triangles.comp',
     'pair_triangles',
   ],
-  [
-    'hploc_internal.comp',
-    'hploc_internal',
-  ],
 ]
 
 spirv_include_dir = dir_source_root + '/src/compiler/spirv'
@@ -101,6 +97,10 @@ foreach s : bvh_shaders
 endforeach
 
 bvh_c_shaders = [
+  [
+    'hploc_internal.c',
+    'hploc_internal',
+  ],
   [
     'id_prefix_sum.c',
     'id_prefix_sum',

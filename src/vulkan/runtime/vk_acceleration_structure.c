@@ -72,8 +72,8 @@ static const uint8_t ploc_nir[] = {
 #include "bvh/ploc_internal_nir.bin"
 };
 
-static const uint32_t hploc_spv[] = {
-#include "bvh/hploc_internal.spv.h"
+static const uint8_t hploc_nir[] = {
+#include "bvh/hploc_internal_nir.bin"
 };
 
 void
@@ -1214,8 +1214,8 @@ hploc_build_internal(VkCommandBuffer commandBuffer, struct vk_device *device,
    VkPipeline pipeline;
    VkPipelineLayout layout;
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_HPLOC, hploc_spv,
-                                                   sizeof(hploc_spv), sizeof(struct hploc_args),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_HPLOC, hploc_nir,
+                                                   sizeof(hploc_nir), sizeof(struct hploc_args),
                                                    args, build_flags, &pipeline,
                                                    false /* unaligned_dispatch */);
    if (result != VK_SUCCESS)
