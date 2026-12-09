@@ -403,14 +403,8 @@ gbm_dri_is_format_supported(struct gbm_device *gbm,
    /* If there is no query, fall back to the small table which was originally
     * here. */
    if (!dri->has_dmabuf_import) {
-      switch (format) {
-      case GBM_FORMAT_XRGB8888:
-      case GBM_FORMAT_ARGB8888:
-      case GBM_FORMAT_XBGR8888:
-         return 1;
-      default:
-         return 0;
-      }
+      int bpp = gbm_format_get_bpp(format);
+      return bpp && bpp <= 32;
    }
 
    /* This returns false if the format isn't supported */
@@ -855,7 +849,7 @@ create_dumb(struct gbm_device *gbm,
    int bpp;
 
    bpp = gbm_format_get_bpp(format);
-   if (!bpp) {
+   if (!bpp || bpp > 32) {
       errno = EINVAL;
       return NULL;
    }
