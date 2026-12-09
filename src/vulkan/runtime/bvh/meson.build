@@ -21,14 +21,6 @@
 # source file, output name, defines
 bvh_shaders = [
   [
-    'lbvh_generate_ir.comp',
-    'lbvh_generate_ir',
-  ],
-  [
-    'lbvh_main.comp',
-    'lbvh_main',
-  ],
-  [
     'pair_triangles.comp',
     'pair_triangles',
   ],
@@ -104,6 +96,14 @@ bvh_c_shaders = [
   [
     'id_prefix_sum.c',
     'id_prefix_sum',
+  ],
+  [
+    'lbvh_generate_ir.c',
+    'lbvh_generate_ir',
+  ],
+  [
+    'lbvh_main.c',
+    'lbvh_main',
   ],
   [
     'leaf.c',

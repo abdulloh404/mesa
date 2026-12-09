@@ -21,20 +21,23 @@
  * IN THE SOFTWARE.
  */
 
-#version 460
+#include "ctn_nir_intrinsics.h"
+
+nir_constant struct {
+   uint32_t subgroup_size;
+   uint32_t bvh_bounds_offset;
+   uint32_t build_flags;
+   uint32_t root_flags_offset;
+   uint32_t morton_sort_wg_size;
+   uint32_t morton_sort_kvs_per_thread;
+} spec_constants;
 
 #include "vk_bvh_defines.h"
 #define VK_USED_BUILD_FLAGS VK_LBVH_MAIN_BUILD_FLAGS
-#include "vk_bvh_helpers.h"
+#include "vk_bvh_helpers_c.h"
 
-layout(local_size_x_id = SUBGROUP_SIZE_ID, local_size_y = 1, local_size_z = 1) in;
 
-TYPE(lbvh_node_info, 4);
-
-layout(push_constant) uniform CONSTS
-{
-   lbvh_main_args args;
-};
+nir_push_const struct lbvh_main_args args;
 
 int32_t
 longest_common_prefix(int32_t i, uint32_t key_i_lo, uint32_t key_i_hi, int32_t j, uint32_t active_leaf_count)
@@ -43,9 +46,9 @@ longest_common_prefix(int32_t i, uint32_t key_i_lo, uint32_t key_i_hi, int32_t j
       return -1;
 
    if (VK_TEST_BUILD_FLAG_64BIT_KEYS) {
-      uint64_t key_i = packUint2x32(u32vec2(key_i_lo, key_i_hi));
-      key64_id_pair key_id_j = DEREF(INDEX(key64_id_pair, args.src_ids, j));
-      uint64_t key_j = packUint2x32(u32vec2(key_id_j.key_lo, key_id_j.key_hi));
+      uint64_t key_i = op_pack_64_2x32_split(key_i_lo, key_i_hi);
+      struct key64_id_pair key_id_j = ((nir_global struct key64_id_pair *)args.src_ids)[j];
+      uint64_t key_j = op_pack_64_2x32_split(key_id_j.key_lo, key_id_j.key_hi);
 
       uint64_t diff = key_i ^ key_j;
       int32_t ret = 0;
@@ -54,10 +57,10 @@ longest_common_prefix(int32_t i, uint32_t key_i_lo, uint32_t key_i_hi, int32_t j
          diff = i ^ j;
       }
 
-      return ret + 63 - int32_t(findMSB(diff));
+      return ret + 63 - (int32_t)op_ufind_msb(diff);
    } else {
       uint32_t key_i = key_i_lo;
-      uint32_t key_j = DEREF(INDEX(key32_id_pair, args.src_ids, j)).key;
+      uint32_t key_j = ((nir_global struct key32_id_pair *)args.src_ids)[j].key;
 
       uint32_t diff = key_i ^ key_j;
       int32_t ret = 0;
@@ -66,7 +69,7 @@ longest_common_prefix(int32_t i, uint32_t key_i_lo, uint32_t key_i_hi, int32_t j
          diff = i ^ j;
       }
 
-      return ret + 31 - findMSB(diff);
+      return ret + 31 - op_ufind_msb(diff);
    }
 }
 
@@ -93,41 +96,44 @@ longest_common_prefix(int32_t i, uint32_t key_i_lo, uint32_t key_i_hi, int32_t j
  * case that is lcp(101, 100) = 2. Then we have lcp(101, 101) = 3 and lcp(101, 100) = 2, so the first
  * leaf that has a longer lcp is 4. Hence the two children of this node have range [4,4] and [5,5]
  */
-void
+__attribute__((__compute_entry)) void
 main()
 {
-   uint32_t active_leaf_count = DEREF(args.header).active_leaf_count;
+   nir_global struct lbvh_node_info *node_infos = (struct lbvh_node_info *)args.node_info;
+   nir_global struct key64_id_pair *ids64 = (struct key64_id_pair *)args.src_ids;
+   nir_global struct key32_id_pair *ids32 = (struct key32_id_pair *)args.src_ids;
+   uint32_t active_leaf_count = args.header->active_leaf_count;
 
    if (active_leaf_count <= 1) {
-      REF(lbvh_node_info) dst = REF(lbvh_node_info)(args.node_info);
-      DEREF(dst).parent = VK_BVH_INVALID_NODE;
-      DEREF(dst).path_count = 2;
-      uint32_t id = VK_TEST_BUILD_FLAG_64BIT_KEYS ? DEREF(INDEX(key64_id_pair, args.src_ids, 0)).id
-                                                  : DEREF(INDEX(key32_id_pair, args.src_ids, 0)).id;
-      DEREF(dst).children[0] = active_leaf_count == 1 ? id : VK_BVH_INVALID_NODE;
-      DEREF(dst).children[1] = VK_BVH_INVALID_NODE;
+      node_infos->parent = VK_BVH_INVALID_NODE;
+      node_infos->path_count = 2;
+      uint32_t id = VK_TEST_BUILD_FLAG_64BIT_KEYS ? ids64[0].id
+                                                  : ids32[0].id;
+      node_infos->children[0] = active_leaf_count == 1 ? id : VK_BVH_INVALID_NODE;
+      node_infos->children[1] = VK_BVH_INVALID_NODE;
       return;
    }
 
-   int32_t id = int32_t(gl_GlobalInvocationID.x);
-   uint32_t internal_node_count = max(active_leaf_count, 2) - 1;
+   unsigned3 global_invocation_id = load_global_invocation_id();
+   int32_t id = (int32_t)global_invocation_id.x;
+   uint32_t internal_node_count = op_umax(active_leaf_count, 2) - 1;
    if (id >= internal_node_count)
       return;
 
-   uint32_t key_lo;
-   uint32_t key_hi;
+   uint32_t key_lo = 0;
+   uint32_t key_hi = 0;
    if (VK_TEST_BUILD_FLAG_64BIT_KEYS) {
-      key64_id_pair key_id = DEREF(INDEX(key64_id_pair, args.src_ids, id));
+      key64_id_pair key_id = ids64[id];
       key_lo = key_id.key_lo;
       key_hi = key_id.key_hi;
    } else {
-      key_lo = DEREF(INDEX(key32_id_pair, args.src_ids, id)).key;
+      key_lo = ids32[id].key;
    }
 
    int32_t left_lcp = longest_common_prefix(id, key_lo, key_hi, id - 1, active_leaf_count);
    int32_t right_lcp = longest_common_prefix(id, key_lo, key_hi, id + 1, active_leaf_count);
    int32_t dir = right_lcp > left_lcp ? 1 : -1;
-   int32_t lcp_min = min(left_lcp, right_lcp);
+   int32_t lcp_min = op_imin(left_lcp, right_lcp);
 
    /* Determine the bounds for the binary search for the length of the range that
     * this subtree is going to own.
@@ -158,27 +164,27 @@ main()
    int32_t child_split = id + child_range * dir;
 
    /* If dir = -1, right = child_split */
-   int32_t left = child_split + min(dir, 0);
+   int32_t left = child_split + op_imin(dir, 0);
    int32_t right = left + 1;
 
    /* if the number of leaves covered by a child is 1, we can use the leaf directly */
-   bool left_leaf = min(id, other_end) == left;
-   bool right_leaf = max(id, other_end) == right;
+   bool left_leaf = op_imin(id, other_end) == left;
+   bool right_leaf = op_imax(id, other_end) == right;
 
    if (!left_leaf)
-      DEREF(INDEX(lbvh_node_info, args.node_info, left)).parent = id;
+      node_infos[left].parent = id;
    if (!right_leaf)
-      DEREF(INDEX(lbvh_node_info, args.node_info, right)).parent = LBVH_RIGHT_CHILD_BIT | id;
+      node_infos[right].parent = LBVH_RIGHT_CHILD_BIT | id;
 
-   REF(lbvh_node_info) dst = INDEX(lbvh_node_info, args.node_info, id);
-   DEREF(dst).path_count = (left_leaf ? 1 : 0) + (right_leaf ? 1 : 0);
+   nir_global struct lbvh_node_info *dst = &node_infos[id];
+   dst->path_count = (left_leaf ? 1 : 0) + (right_leaf ? 1 : 0);
    if (VK_TEST_BUILD_FLAG_64BIT_KEYS) {
-      DEREF(dst).children[0] = DEREF(INDEX(key64_id_pair, args.src_ids, left)).id;
-      DEREF(dst).children[1] = DEREF(INDEX(key64_id_pair, args.src_ids, right)).id;
+      dst->children[0] = ids64[left].id;
+      dst->children[1] = ids64[right].id;
    } else {
-      DEREF(dst).children[0] = DEREF(INDEX(key32_id_pair, args.src_ids, left)).id;
-      DEREF(dst).children[1] = DEREF(INDEX(key32_id_pair, args.src_ids, right)).id;
+      dst->children[0] = ids32[left].id;
+      dst->children[1] = ids32[right].id;
    }
    if (id == 0)
-      DEREF(dst).parent = VK_BVH_INVALID_NODE;
+      dst->parent = VK_BVH_INVALID_NODE;
 }

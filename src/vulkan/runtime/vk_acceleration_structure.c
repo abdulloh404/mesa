@@ -60,12 +60,12 @@ static const uint8_t id_prefix_sum_nir[] = {
 #include "bvh/id_prefix_sum_nir.bin"
 };
 
-static const uint32_t lbvh_main_spv[] = {
-#include "bvh/lbvh_main.spv.h"
+static const uint8_t lbvh_main_nir[] = {
+#include "bvh/lbvh_main_nir.bin"
 };
 
-static const uint32_t lbvh_generate_ir_spv[] = {
-#include "bvh/lbvh_generate_ir.spv.h"
+static const uint8_t lbvh_generate_ir_nir[] = {
+#include "bvh/lbvh_generate_ir_nir.bin"
 };
 
 static const uint8_t ploc_nir[] = {
@@ -1020,8 +1020,8 @@ lbvh_main(VkCommandBuffer commandBuffer, struct vk_device *device,
    VkPipeline pipeline;
    VkPipelineLayout layout;
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_LBVH_MAIN,
-                                                   lbvh_main_spv, sizeof(lbvh_main_spv),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_LBVH_MAIN,
+                                                   lbvh_main_nir, sizeof(lbvh_main_nir),
                                                    sizeof(struct lbvh_main_args), args, build_flags,
                                                    &pipeline,
                                                    true /* unaligned_dispatch */);
@@ -1092,8 +1092,8 @@ lbvh_generate_ir(VkCommandBuffer commandBuffer, struct vk_device *device,
       device->as_build_ops->begin_debug_marker(commandBuffer, &marker);
    }
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_LBVH_GENERATE_IR,
-                                                   lbvh_generate_ir_spv, sizeof(lbvh_generate_ir_spv),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_LBVH_GENERATE_IR,
+                                                   lbvh_generate_ir_nir, sizeof(lbvh_generate_ir_nir),
                                                    sizeof(struct lbvh_generate_ir_args), args, build_flags,
                                                    &pipeline, true /* unaligned_dispatch */);
    if (result != VK_SUCCESS)
