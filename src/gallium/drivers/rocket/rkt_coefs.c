@@ -1,8 +1,10 @@
 /*
  * Copyright (c) 2024 Tomeu Vizoso <tomeu@tomeuvizoso.net>
+ * Copyright (c) 2026 Jiaxing Hu <gahing@gahingwoo.com>
  * SPDX-License-Identifier: MIT
  */
 
+#include "util/half_float.h"
 #include "util/u_inlines.h"
 
 #include "rkt_coefs.h"
@@ -49,6 +51,16 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
       DIV_ROUND_UP(input_channels, input_channel_groups);
    unsigned input_channels_2 = MIN2(input_channels, input_channel_groups);
 
+   /*
+    * A lane holds w - 0x80, not w - zero_point, and the record's B field
+    * carries the remaining 0x80 - zero_point. The two are the same sum, but
+    * only 0x80 maps every uint8 weight into the signed lane without wrapping,
+    * and a tensor whose zero point is above 0x80 has weights that do not fit.
+    * Packing conv2d-cal's weights as w - zero_point instead, with B zeroed,
+    * agreed on 127 of its 128 output channels. The exception was the one
+    * channel holding the only weight in the tensor below the wrap point, a
+    * raw 1 against a zero point of 133.
+    */
    unsigned n = 0;
    for (int oc1 = 0; oc1 < DIV_ROUND_UP(output_channels, WEIGHT_ATOMIC_SIZE);
         oc1++) {
@@ -68,13 +80,9 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
                         weights_out[n++] = 0x0;
                      else if (ic >= input_channels_real) {
                         if (ic2 < 16 || (input_channels_real % 32) > 16)
-                           weights_out[n++] =
-                              zero_point - 0x80; /* TODO: Why is the blob converting to
-                                                    signed? It should be unsigned. */
+                           weights_out[n++] = zero_point - 0x80;
                      } else
-                        weights_out[n++] = weights_in[oc][x][y][ic] -
-                                           0x80; /* TODO: Why is the blob converting to
-                                                    signed? It should be unsigned. */
+                        weights_out[n++] = weights_in[oc][x][y][ic] - 0x80;
                   }
                }
             }
@@ -88,6 +96,194 @@ rkt_fill_weights(struct rkt_ml_subgraph *subgraph,
    }
 
    pipe_buffer_unmap(pcontext, transfer_out);
+
+   return rsc;
+}
+
+/*
+ * The sum of a channel's weights with the weight zero point removed, which the
+ * addend below needs to cancel the input zero point out of the accumulator.
+ */
+static int32_t
+calculate_weight_sum(const struct pipe_ml_operation *poperation, unsigned oc,
+                     void *map)
+{
+   unsigned input_channels = poperation->input_tensors[0]->dims[3];
+   unsigned weights_width = poperation->conv.weight_tensor->dims[1];
+   unsigned weights_height = poperation->conv.weight_tensor->dims[2];
+   unsigned weight_zero_point = poperation->conv.weight_tensor->zero_point;
+   uint8_t(*weights)[weights_width][weights_height][input_channels] = map;
+   int32_t sum = 0;
+
+   for (unsigned x = 0; x < weights_width; x++)
+      for (unsigned y = 0; y < weights_height; y++)
+         for (unsigned ic = 0; ic < input_channels; ic++)
+            sum += weights[oc][x][y][ic] - weight_zero_point;
+
+   return sum;
+}
+
+/*
+ * RK3576 does not take a flat array of biases. Each output channel gets three
+ * fields in a record shared by eight channels.
+ *
+ *   A, int32   the accumulator addend. The convolution multiplies raw uint8
+ *              operands, so the input zero point has to be taken back out, and
+ *              the hardware sees an input biased by 0x80 rather than by the
+ *              tensor's own zero point. It also carries the lift described
+ *              below.
+ *   B, int16   what the datapath subtracts from each weight, which is the same
+ *              0x80 bias seen from the weight side.
+ *   C, int16   the per channel requantisation multiplier, 16 for a per tensor
+ *              quantised tensor and scaled by the channel's share of the
+ *              largest scale for a per axis one.
+ *
+ * The second SDP operand is read from just past the table, so the buffer is
+ * allocated larger than the table and the remainder left zeroed.
+ */
+static struct pipe_resource *
+rkt_fill_biases_rk3576(struct rkt_ml_subgraph *subgraph,
+                       const struct pipe_ml_operation *poperation,
+                       int32_t *biases_in, void *weights)
+{
+   struct pipe_context *pcontext = subgraph->context;
+   unsigned output_channels = poperation->output_tensors[0]->dims[3];
+   unsigned weight_zero_point = poperation->conv.weight_tensor->zero_point;
+   int32_t input_zero_point = poperation->input_tensors[0]->zero_point;
+   int32_t output_zero_point = poperation->output_tensors[0]->zero_point;
+   const float *scales = poperation->conv.weight_tensor->scales;
+   float weight_scale = poperation->conv.weight_tensor->scale;
+   float input_scale = poperation->input_tensors[0]->scale;
+   float output_scale = poperation->output_tensors[0]->scale;
+   unsigned table_bytes = rkt_coef_table_bytes(output_channels);
+   unsigned weight_elems = poperation->conv.weight_tensor->dims[0] *
+                           poperation->conv.weight_tensor->dims[1] *
+                           poperation->conv.weight_tensor->dims[2] *
+                           poperation->conv.weight_tensor->dims[3];
+   /*
+    * The buffer holds three things. The records, then one fp16 weight scale per
+    * output channel, then a surface the second SDP operand is pointed at. Only
+    * the first word of that surface is written; the rest is zero but has to be
+    * allocated, since nothing tells the hardware how far it may read and the
+    * working driver has always left a float per weight element there.
+    */
+   unsigned scale_entries = align(output_channels,
+                                  RKT_COEF_CHANNELS_PER_RECORD);
+   unsigned buffer_bytes = table_bytes + scale_entries * 2 +
+                           MAX2(weight_elems, 8192) * sizeof(float);
+   struct pipe_transfer *transfer;
+   struct pipe_resource *rsc;
+   float largest_scale = 1.0f;
+   uint8_t *table;
+
+   rsc = pipe_buffer_create(pcontext->screen, 0, PIPE_USAGE_DEFAULT,
+                            buffer_bytes);
+   table = pipe_buffer_map(pcontext, rsc, PIPE_MAP_WRITE, &transfer);
+   memset(table, 0, buffer_bytes);
+
+   if (scales) {
+      largest_scale = scales[0];
+      for (unsigned oc = 1; oc < output_channels; oc++)
+         largest_scale = MAX2(largest_scale, scales[oc]);
+   }
+
+   for (unsigned oc = 0; oc < output_channels; oc++) {
+      unsigned record = oc / RKT_COEF_CHANNELS_PER_RECORD;
+      unsigned slot = oc % RKT_COEF_CHANNELS_PER_RECORD;
+      uint8_t *base = table + record * RKT_COEF_RECORD_SIZE;
+      int32_t weight_sum = calculate_weight_sum(poperation, oc, weights);
+      float relative = scales ? scales[oc] / largest_scale : 1.0f;
+
+      /*
+       * THE LIFT. The output stage is
+       *
+       *    byte = clamp(max(requant + L, 0) + offset, -128, 127) + 128
+       *
+       * with the floor applied BEFORE the offset, so a negative requant is
+       * gone before the offset can do anything about it. A byte of
+       * clamp(requant + out_zp, 0, 255), which is what the operation means,
+       * needs L + offset == out_zp - 128 and needs L >= 128 so the floor never
+       * bites. L = 0 with offset = out_zp - 0x80 satisfies the sum and lets
+       * the floor bite, which pinned every output at or above the output zero
+       * point; L = 128 with the offset 128 lower is the pair that does not.
+       *
+       * The lift used is the output zero point, which is the smallest value
+       * that clears the floor, since a valid uint8 output has its requantised
+       * value in [-out_zp, 255 - out_zp]. With it the whole expression is
+       * clamp(requant + out_zp, 0, 255) and the offset is a constant -128. It
+       * enters A as RKT_OUT_LIFT/mult in the accumulator's own units, where
+       * the per channel multiplier is in_sc * wt_sc[oc] / out_sc, since C
+       * carries the channel's share as 16 * relative.
+       *
+       * ⚠ rkt_fill_regcmd subtracts the same constant from the offset. The two
+       * are one change and RKT_OUT_LIFT is the single place both read.
+       */
+      float mult = input_scale * (scales ? scales[oc] : weight_scale) /
+                   output_scale;
+
+      *(int32_t *)(base + slot * 4) =
+         biases_in[oc] - (input_zero_point - 0x80) * weight_sum +
+         (int32_t)(RKT_OUT_LIFT(output_zero_point) / mult + 0.5f);
+      *(int16_t *)(base + 32 + slot * 2) = 0x80 - (int16_t)weight_zero_point;
+      *(int16_t *)(base + 48 + slot * 2) = (int16_t)(16.0f * relative + 0.5f);
+   }
+
+   /*
+    * A record is shared by eight channels, so a channel count that is not a
+    * multiple of eight leaves slots the hardware still reads. Filling them from
+    * the last real channel keeps them harmless where a zeroed multiplier would
+    * not be. Untested so far, since every shape this series covers has a
+    * channel count that is a multiple of eight.
+    */
+   if (output_channels % RKT_COEF_CHANNELS_PER_RECORD) {
+      unsigned last = output_channels - 1;
+      uint8_t *from = table + (last / RKT_COEF_CHANNELS_PER_RECORD) *
+                                 RKT_COEF_RECORD_SIZE;
+      unsigned from_slot = last % RKT_COEF_CHANNELS_PER_RECORD;
+
+      for (unsigned oc = output_channels;
+           oc < align(output_channels, RKT_COEF_CHANNELS_PER_RECORD); oc++) {
+         uint8_t *to = table + (oc / RKT_COEF_CHANNELS_PER_RECORD) *
+                                  RKT_COEF_RECORD_SIZE;
+         unsigned slot = oc % RKT_COEF_CHANNELS_PER_RECORD;
+
+         *(int32_t *)(to + slot * 4) = *(int32_t *)(from + from_slot * 4);
+         *(int16_t *)(to + 32 + slot * 2) =
+            *(int16_t *)(from + 32 + from_slot * 2);
+         *(int16_t *)(to + 48 + slot * 2) =
+            *(int16_t *)(from + 48 + from_slot * 2);
+      }
+   }
+
+   /*
+    * After the records come the per channel weight scales, one fp16 each, with
+    * a partial tail repeating the last real channel the way the records do.
+    */
+   {
+      uint16_t *fp16 = (uint16_t *)(table + table_bytes);
+
+      for (unsigned i = 0; i < scale_entries; i++) {
+         unsigned oc = MIN2(i, output_channels - 1);
+
+         fp16[i] = _mesa_float_to_half(scales ? scales[oc] : weight_scale);
+      }
+   }
+
+   /*
+    * And the word the SDP's second operand points at, which is what
+    * rkt_fill_regcmd puts in 0x5024. Leaving it zero is not the same as leaving
+    * it unused: the unit reads it and a zero there is not a valid descriptor,
+    * which costs the whole convolution rather than some accuracy.
+    */
+   *(uint32_t *)(table + table_bytes + scale_entries * 2) = 0x1004;
+
+   if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS)) {
+      static int task = 0;
+      rkt_dump_buffer(table, "biases", 0, task++, 0,
+                      table_bytes + scale_entries * 2 + 4);
+   }
+
+   pipe_buffer_unmap(pcontext, transfer);
 
    return rsc;
 }
@@ -139,6 +335,12 @@ rkt_fill_biases(struct rkt_ml_subgraph *subgraph,
    void *weights = poperation->conv.weight_tensor->data;
    struct pipe_resource *rsc;
    uint32_t *biases;
+
+   if (rkt_screen(pcontext->screen)->soc == RKT_SOC_RK3576) {
+      rsc = rkt_fill_biases_rk3576(subgraph, poperation, biases_in, weights);
+      *truncate_bits = 0;
+      return rsc;
+   }
 
    rsc = pipe_buffer_create(pcontext->screen, 0, PIPE_USAGE_DEFAULT,
                             output_channels * sizeof(uint32_t));

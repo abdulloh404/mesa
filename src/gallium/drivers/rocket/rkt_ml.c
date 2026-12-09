@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2024 Tomeu Vizoso <tomeu@tomeuvizoso.net>
+ * Copyright (c) 2026 Jiaxing Hu <gahing@gahingwoo.com>
  * SPDX-License-Identifier: MIT
  */
 
@@ -179,7 +180,13 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
                   const struct pipe_ml_operation *poperation,
                   struct rkt_operation *operation)
 {
+   struct rkt_screen *screen = rkt_screen(subgraph->context->screen);
+
    operation->tasks = UTIL_DYNARRAY_INIT;
+
+   operation->soc = screen->soc;
+   operation->cbuf_banks = screen->cbuf_banks;
+   operation->cbuf_entries_per_bank = screen->cbuf_entries_per_bank;
 
    operation->depthwise = rkt_is_depthwise(poperation);
    operation->padding_top = poperation->conv.padding_top;
@@ -299,6 +306,21 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
           operation->conv.dilation_height_factor == 1)
          supported = true;
 
+      /*
+       * RK3576 has an encoder for a regular convolution only. A depthwise one,
+       * a pointwise one, and one whose input is an image with up to four
+       * channels each take a different datapath and a different weight layout,
+       * and none of them is implemented yet. Declining them here sends those
+       * layers to the CPU, where they are slow but right, rather than through
+       * an encoder that would accept them and return something wrong.
+       */
+      if (supported &&
+          rkt_ml_device_screen(pdevice)->soc == RKT_SOC_RK3576 &&
+          (rkt_is_depthwise(operation) ||
+           input_tensor->dims[3] <= 4 ||
+           (weight_tensor->dims[1] == 1 && weight_tensor->dims[2] == 1)))
+         supported = false;
+
       break;
    }
    case PIPE_ML_OPERATION_TYPE_ADD:
@@ -324,6 +346,10 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
                   operation->pooling.padding_bottom == 0 &&
                   operation->pooling.padding_left == 0 &&
                   operation->pooling.padding_right == 0;
+
+      /* This becomes a depthwise convolution, which RK3576 cannot encode yet. */
+      if (rkt_ml_device_screen(pdevice)->soc == RKT_SOC_RK3576)
+         supported = false;
       break;
    }
    default:

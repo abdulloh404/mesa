@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2024 Tomeu Vizoso <tomeu@tomeuvizoso.net>
+ * Copyright (c) 2026 Jiaxing Hu <gahing@gahingwoo.com>
  * SPDX-License-Identifier: MIT
  */
 
@@ -72,10 +73,36 @@ struct split_task {
    uint32_t regcfg_addr;
 };
 
+/*
+ * How many convolution buffer entries one row of the input surface takes. An
+ * entry holds four feature atoms, and a row that ends in three atoms takes a
+ * whole entry per column rather than three quarters of one.
+ */
+static inline unsigned
+rkt_entries_per_slice(unsigned input_width, unsigned input_channels)
+{
+   const unsigned atomics_per_entry = 4;
+   unsigned total = DIV_ROUND_UP(input_channels, FEATURE_ATOMIC_SIZE);
+   unsigned last = total % atomics_per_entry;
+
+   return (total / atomics_per_entry) * input_width +
+          (last == 3 ? input_width
+                     : DIV_ROUND_UP(last * input_width, atomics_per_entry));
+}
+
 struct rkt_operation {
    struct pipe_resource *regcmd;
    struct pipe_resource *weights;
    struct pipe_resource *biases;
+
+   /*
+    * Copied from the screen so the task split and the register encoders do not
+    * have to reach back through the context for something that cannot change
+    * during a subgraph.
+    */
+   enum rkt_soc soc;
+   unsigned cbuf_banks;
+   unsigned cbuf_entries_per_bank;
 
    bool depthwise;
    bool reuse_weights_cbuf;
@@ -151,5 +178,19 @@ bool rkt_is_depthwise(const struct pipe_ml_operation *poperation);
 
 void rkt_dump_buffer(const uint8_t *ptr, char *name, int operation_nr,
                      int suboperation_nr, int offset, unsigned size);
+
+/*
+ * The lift, in the requant domain, that keeps a two sided result off the output
+ * stage's floor. rkt_fill_biases adds it to A and rkt_fill_regcmd takes the
+ * same amount back out of the output offset; the reasoning is at the former.
+ *
+ * It is the output zero point rather than a constant. A valid uint8 output
+ * means the requantised value lies in [-out_zp, 255 - out_zp], so out_zp is the
+ * smallest lift that clears the floor, and it is zero exactly where the floor
+ * could not have moved a pixel anyway. That matters because the lift costs a
+ * rounding: it enters A as an integer while out_zp/mult is not one, which is
+ * invisible on a single operation and accumulates along a chain.
+ */
+#define RKT_OUT_LIFT(out_zp) ((out_zp) > 0 ? (int32_t)(out_zp) : 0)
 
 #endif /* RKT_ML_H */
