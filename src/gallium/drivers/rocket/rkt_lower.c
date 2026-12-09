@@ -19,6 +19,7 @@ fill_feature_map(struct rkt_feature_map *map, const struct pipe_tensor *tensor)
    map->channels = tensor->dims[3];
    map->zero_point = tensor->zero_point;
    map->scale = tensor->scale;
+   map->is_external_output = tensor->is_external_output;
 }
 
 static void
@@ -176,6 +177,8 @@ lower_add(struct rkt_ml_subgraph *subgraph,
       producer->output.index = poperation->output_tensors[0]->index;
       producer->output.scale = poperation->output_tensors[0]->scale;
       producer->output.zero_point = poperation->output_tensors[0]->zero_point;
+      producer->output.is_external_output =
+         poperation->output_tensors[0]->is_external_output;
 
       return false;
    }
