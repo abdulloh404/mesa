@@ -245,7 +245,7 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
 
 #define ENCODE_SPV_PATH STRINGIFY(bvh/genX(encode).spv.h)
 #define HEADER_NIR_PATH STRINGIFY(bvh/genX(header)_nir.bin)
-#define COPY_SPV_PATH STRINGIFY(bvh/genX(copy).spv.h)
+#define COPY_NIR_PATH STRINGIFY(bvh/genX(copy)_nir.bin)
 #define UPDATE_SPV_PATH STRINGIFY(bvh/genX(update).spv.h)
 #define PAIR_TRIANGLES_NIR_PATH STRINGIFY(bvh/genX(pair_triangles)_nir.bin)
 
@@ -257,8 +257,8 @@ static const uint8_t header_nir[] = {
 #include HEADER_NIR_PATH
 };
 
-static const uint32_t copy_spv[] = {
-#include COPY_SPV_PATH
+static const uint8_t copy_nir[] = {
+#include COPY_NIR_PATH
 };
 
 static const uint32_t update_spv[] = {
@@ -1104,9 +1104,9 @@ genX(CmdCopyAccelerationStructureKHR)(
                              ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
                              ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
 
-   anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_COPY,
-                               copy_spv, sizeof(copy_spv),
-                               sizeof(struct copy_args), 0);
+   anv_bvh_build_bind_nir_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_COPY,
+                                   copy_nir, sizeof(copy_nir),
+                                   sizeof(struct copy_args), 0);
    struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
       .dst_addr = vk_acceleration_structure_get_va(dst),
@@ -1160,9 +1160,9 @@ genX(CmdCopyAccelerationStructureToMemoryKHR)(
                              ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
                              ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
 
-   anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_COPY,
-                               copy_spv, sizeof(copy_spv),
-                               sizeof(struct copy_args), 0);
+   anv_bvh_build_bind_nir_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_COPY,
+                                   copy_nir, sizeof(copy_nir),
+                                   sizeof(struct copy_args), 0);
    struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
       .dst_addr = pInfo->dst.deviceAddress,
@@ -1218,9 +1218,9 @@ genX(CmdCopyMemoryToAccelerationStructureKHR)(
                              ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
                              ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
 
-   anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_COPY,
-                               copy_spv, sizeof(copy_spv),
-                               sizeof(struct copy_args), 0);
+   anv_bvh_build_bind_nir_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_COPY,
+                                   copy_nir, sizeof(copy_nir),
+                                   sizeof(struct copy_args), 0);
 
    const struct copy_args consts = {
       .src_addr = pInfo->src.deviceAddress,

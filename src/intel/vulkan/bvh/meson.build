@@ -5,11 +5,11 @@
 # source file, output name, defines
 bvh_shaders = [
   'encode.comp',
-  'copy.comp',
   'update.comp',
 ]
 
 bvh_c_shaders = [
+  'copy.c',
   'header.c',
   'pair_triangles.c',
 ]
