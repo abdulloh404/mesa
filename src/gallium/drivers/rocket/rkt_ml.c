@@ -6,6 +6,7 @@
 #include "pipe/p_state.h"
 #include "util/macros.h"
 #include "util/u_dynarray.h"
+#include "util/u_endian.h"
 #include "util/u_inlines.h"
 
 #include <xf86drm.h>
@@ -551,6 +552,112 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
    return &subgraph->base;
 }
 
+static void
+convert_input_nhwc_to_nc1hwc0(uint8_t *restrict dst_base,
+                              const uint8_t *restrict src_base,
+                              unsigned width, unsigned height,
+                              unsigned channels, uint8_t zero_point)
+{
+   const uint64_t flip = 0x8080808080808080ULL;
+   size_t pixels = (size_t)width * height;
+   unsigned full_groups = channels / FEATURE_ATOMIC_SIZE;
+   unsigned rem = channels % FEATURE_ATOMIC_SIZE;
+
+   for (unsigned u = 0; u < full_groups; u++) {
+      uint8_t *dst = dst_base + (size_t)u * pixels * FEATURE_ATOMIC_SIZE;
+      const uint8_t *src = src_base + (size_t)u * FEATURE_ATOMIC_SIZE;
+      for (size_t p = 0; p < pixels; p++) {
+         uint64_t v0, v1;
+         memcpy(&v0, src, 8);
+         memcpy(&v1, src + 8, 8);
+         v0 ^= flip;
+         v1 ^= flip;
+         memcpy(dst, &v0, 8);
+         memcpy(dst + 8, &v1, 8);
+         src += channels;
+         dst += FEATURE_ATOMIC_SIZE;
+      }
+   }
+
+   if (rem) {
+      uint8_t pad = (uint8_t)(zero_point ^ 0x80);
+      uint64_t pad8 = (uint64_t)pad * 0x0101010101010101ULL;
+      uint8_t *dst =
+         dst_base + (size_t)full_groups * pixels * FEATURE_ATOMIC_SIZE;
+      const uint8_t *src =
+         src_base + (size_t)full_groups * FEATURE_ATOMIC_SIZE;
+
+      if (rem == 3) {
+#if UTIL_ARCH_LITTLE_ENDIAN
+         uint64_t pad_lo_mask = pad8 & ~0xffffffULL;
+         for (size_t p = 0; p < pixels; p++) {
+            uint64_t v0 = pad_lo_mask |
+                          (uint64_t)(uint8_t)(src[0] ^ 0x80) |
+                          ((uint64_t)(uint8_t)(src[1] ^ 0x80) << 8) |
+                          ((uint64_t)(uint8_t)(src[2] ^ 0x80) << 16);
+            memcpy(dst, &v0, 8);
+            memcpy(dst + 8, &pad8, 8);
+            src += channels;
+            dst += FEATURE_ATOMIC_SIZE;
+         }
+#else
+         for (size_t p = 0; p < pixels; p++) {
+            memcpy(dst, &pad8, 8);
+            memcpy(dst + 8, &pad8, 8);
+            dst[0] = src[0] ^ 0x80;
+            dst[1] = src[1] ^ 0x80;
+            dst[2] = src[2] ^ 0x80;
+            src += channels;
+            dst += FEATURE_ATOMIC_SIZE;
+         }
+#endif
+      } else {
+         for (size_t p = 0; p < pixels; p++) {
+            memcpy(dst, &pad8, 8);
+            memcpy(dst + 8, &pad8, 8);
+            for (unsigned c = 0; c < rem; c++)
+               dst[c] = src[c] ^ 0x80;
+            src += channels;
+            dst += FEATURE_ATOMIC_SIZE;
+         }
+      }
+   }
+}
+
+static void
+convert_output_nc1hwc0_to_nhwc(uint8_t *restrict dst_base,
+                               const uint8_t *restrict src_base,
+                               unsigned width, unsigned height,
+                               unsigned channels)
+{
+   const uint64_t flip = 0x8080808080808080ULL;
+   size_t pixels = (size_t)width * height;
+   unsigned full_groups = channels / FEATURE_ATOMIC_SIZE;
+   unsigned rem = channels % FEATURE_ATOMIC_SIZE;
+
+   for (size_t p = 0; p < pixels; p++) {
+      uint8_t *dst = dst_base + p * channels;
+      for (unsigned g = 0; g < full_groups; g++) {
+         const uint8_t *src =
+            src_base + (g * pixels + p) * FEATURE_ATOMIC_SIZE;
+         uint64_t v0, v1;
+         memcpy(&v0, src, 8);
+         memcpy(&v1, src + 8, 8);
+         v0 ^= flip;
+         v1 ^= flip;
+         memcpy(dst, &v0, 8);
+         memcpy(dst + 8, &v1, 8);
+         dst += FEATURE_ATOMIC_SIZE;
+      }
+      if (rem) {
+         const uint8_t *src =
+            src_base + (full_groups * pixels + p) * FEATURE_ATOMIC_SIZE;
+         for (unsigned c = 0; c < rem; c++)
+            dst[c] = src[c] ^ 0x80;
+      }
+   }
+}
+
 void
 rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
                        struct pipe_ml_subgraph *psubgraph,
@@ -606,21 +713,9 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
                }
             }
          } else {
-            unsigned n = 0;
-            for (int u = 0; u < DIV_ROUND_UP(input_channels, FEATURE_ATOMIC_SIZE);
-                 u++) {
-               for (int x = 0; x < input_width; x++) {
-                  for (int y = 0; y < input_height; y++) {
-                     for (int c = 0; c < FEATURE_ATOMIC_SIZE; c++) {
-                        unsigned input_channel = c + u * FEATURE_ATOMIC_SIZE;
-                        if (input_channel < input_channels)
-                           map[n++] = input_in[x][y][input_channel] - 0x80;
-                        else
-                           map[n++] = zero_point - 0x80;
-                     }
-                  }
-               }
-            }
+            convert_input_nhwc_to_nc1hwc0(map, inputs[i], input_width,
+                                          input_height, input_channels,
+                                          zero_point);
          }
 
          if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS))
@@ -670,9 +765,6 @@ rkt_ml_subgraph_read_outputs(struct pipe_context *pcontext,
          rkt_get_tensor(subgraph, output_idxs[i]);
       struct pipe_transfer *transfer = NULL;
       uint8_t *raw_output;
-      uint8_t(*output_in)[operation->output.height][operation->output.width]
-                         [FEATURE_ATOMIC_SIZE];
-      uint8_t(*output_out)[operation->output.width][operation->output.channels];
 
       DBG("Before pipe_buffer_map\n");
       raw_output = pipe_buffer_map(pcontext, &output_tensor->base, PIPE_MAP_READ,
@@ -681,21 +773,13 @@ rkt_ml_subgraph_read_outputs(struct pipe_context *pcontext,
 
       DBG("Converting data\n");
 
-      output_in = (void *)raw_output;
-      output_out = (void *)outputs[i];
-
       if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS))
          rkt_dump_buffer(raw_output, "output", 0, 0, 0, output_tensor->bo_size);
 
-      for (int oc = 0; oc < operation->output.channels; oc++) {
-         for (int x = 0; x < operation->output.width; x++) {
-            for (int y = 0; y < operation->output.height; y++) {
-               unsigned c = oc % FEATURE_ATOMIC_SIZE;
-               unsigned g = oc / FEATURE_ATOMIC_SIZE;
-               output_out[y][x][oc] = output_in[g][y][x][c] + 0x80;
-            }
-         }
-      }
+      convert_output_nc1hwc0_to_nhwc(outputs[i], raw_output,
+                                     operation->output.width,
+                                     operation->output.height,
+                                     operation->output.channels);
 
       DBG("Converted data\n");
 
