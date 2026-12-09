@@ -5,13 +5,13 @@
 # source file, output name, defines
 bvh_shaders = [
   'encode.comp',
-  'update.comp',
 ]
 
 bvh_c_shaders = [
   'copy.c',
   'header.c',
   'pair_triangles.c',
+  'update.c',
 ]
 
 # A mapping: [filename version, GFX_VERx10 define version]

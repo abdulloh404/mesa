@@ -246,7 +246,7 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
 #define ENCODE_SPV_PATH STRINGIFY(bvh/genX(encode).spv.h)
 #define HEADER_NIR_PATH STRINGIFY(bvh/genX(header)_nir.bin)
 #define COPY_NIR_PATH STRINGIFY(bvh/genX(copy)_nir.bin)
-#define UPDATE_SPV_PATH STRINGIFY(bvh/genX(update).spv.h)
+#define UPDATE_NIR_PATH STRINGIFY(bvh/genX(update)_nir.bin)
 #define PAIR_TRIANGLES_NIR_PATH STRINGIFY(bvh/genX(pair_triangles)_nir.bin)
 
 static const uint32_t encode_spv[] = {
@@ -261,8 +261,8 @@ static const uint8_t copy_nir[] = {
 #include COPY_NIR_PATH
 };
 
-static const uint32_t update_spv[] = {
-#include UPDATE_SPV_PATH
+static const uint8_t update_nir[] = {
+#include UPDATE_NIR_PATH
 };
 
 static const uint8_t pair_triangles_nir[] = {
@@ -824,9 +824,9 @@ anv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
 
    trace_intel_begin_as_update(&cmd_buffer->trace);
 
-   anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_UPDATE,
-                               update_spv, sizeof(update_spv),
-                               sizeof(struct update_args), build_flags);
+   anv_bvh_build_bind_nir_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_UPDATE,
+                                   update_nir, sizeof(update_nir),
+                                   sizeof(struct update_args), build_flags);
 
    bool barrier_needed = false;
    for (uint32_t i = 0; i < build_count; i++) {
