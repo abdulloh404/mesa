@@ -1401,8 +1401,19 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
             } else {
                /* If this would be a no-op self-copy, don't bother. */
                comp = nir_compare_derefs_and_paths(state->mem_ctx, &value.deref, &dst);
-               if (comp & nir_derefs_equal_bit)
+               if (comp & nir_derefs_equal_bit) {
+                  state->progress = true;
                   continue;
+               }
+
+               if (comp != nir_derefs_do_not_alias) {
+                  /* Keep the original copy: forwarding could clobber unread elements. */
+                  nir_builder_instr_insert(b, instr);
+                  if (value.deref.instr != src_entry->src.deref.instr)
+                     nir_instr_free_and_dce(&value.deref.instr->instr);
+                  kill_aliases(state, copies, &dst, full_mask);
+                  break;
+               }
 
                /* Just turn it into a copy of a different deref */
                intrin->src[1] = nir_src_for_ssa(&value.deref.instr->def);
@@ -1414,6 +1425,11 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
 
             state->progress = true;
          } else {
+            /* The copy can overwrite its own source. */
+            if (comp != nir_derefs_do_not_alias) {
+               kill_aliases(state, copies, &dst, full_mask);
+               break;
+            }
             value = (struct value){
                .is_ssa = false,
                .deref = src,

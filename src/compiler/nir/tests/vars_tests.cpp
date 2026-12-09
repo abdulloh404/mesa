@@ -430,6 +430,48 @@ TEST_F(nir_copy_prop_vars_test, self_copy)
    ASSERT_EQ(count_intrinsics(nir_intrinsic_copy_deref), 0);
 }
 
+TEST_F(nir_copy_prop_vars_test, overlapping_copy_through_temporary)
+{
+   const glsl_type *pair = glsl_array_type(glsl_uint_type(), 2, 4);
+   nir_deref_instr *src =
+      nir_build_deref_cast(b, nir_imm_int64(b, 0x1000), nir_var_mem_global, pair, 8);
+   nir_deref_instr *dst =
+      nir_build_deref_cast(b, nir_imm_int64(b, 0x1004), nir_var_mem_global, pair, 8);
+   nir_variable *tmp = create_var(nir_var_function_temp, pair, "tmp");
+   nir_deref_instr *saved = nir_build_deref_var(b, tmp);
+   nir_copy_deref(b, saved, src);
+   nir_copy_deref(b, dst, saved);
+
+   nir_validate_shader(b->shader, NULL);
+   nir_opt_copy_prop_vars(b->shader);
+   nir_validate_shader(b->shader, NULL);
+
+   /* Forwarding src would overwrite src[1] before the wildcard copy reads it. */
+   nir_intrinsic_instr *copy = get_intrinsic(nir_intrinsic_copy_deref, 1);
+   ASSERT_NE(copy, nullptr);
+   EXPECT_EQ(nir_intrinsic_get_var(copy, 1), tmp);
+}
+
+TEST_F(nir_copy_prop_vars_test, load_after_overlapping_vector_copy)
+{
+   const glsl_type *pair = glsl_uvec_type(2);
+   nir_deref_instr *src = nir_build_deref_cast_with_alignment(b, nir_imm_int64(b, 0x1000),
+                                                              nir_var_mem_global, pair, 8, 4, 0);
+   nir_deref_instr *dst = nir_build_deref_cast_with_alignment(b, nir_imm_int64(b, 0x1004),
+                                                              nir_var_mem_global, pair, 8, 4, 0);
+   nir_copy_deref(b, dst, src);
+   nir_use(b, nir_load_deref(b, dst));
+
+   nir_validate_shader(b->shader, NULL);
+   nir_opt_copy_prop_vars(b->shader);
+   nir_validate_shader(b->shader, NULL);
+
+   /* The copy writes dst.x over src.y. Only dst still holds the copied vector. */
+   nir_intrinsic_instr *load = get_intrinsic(nir_intrinsic_load_deref, 0);
+   ASSERT_NE(load, nullptr);
+   EXPECT_EQ(nir_src_as_deref(load->src[0]), dst);
+}
+
 TEST_F(nir_copy_prop_vars_test, vector_component_of_copied_shader_input)
 {
    b->shader->info.stage = MESA_SHADER_VERTEX;
