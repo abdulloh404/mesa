@@ -945,6 +945,16 @@ static void handle_graphics_pipeline(struct lvp_pipeline *pipeline,
       if (!BITSET_TEST(ps->dynamic, MESA_VK_DYNAMIC_RS_RASTERIZATION_STREAM))
          state->rs_state.rasterization_stream = ps->rs->rasterization_stream;
 
+      if (!BITSET_TEST(ps->dynamic, MESA_VK_DYNAMIC_RS_CONSERVATIVE_MODE)) {
+         /* underestimate mode is not supported (primitiveUnderestimation
+          * is false), extraPrimitiveOverestimationSize must be zero
+          * (granularity is zero), so only overestimation is mapped.
+          */
+         state->rs_state.conservative_raster_mode =
+            ps->rs->conservative_mode == VK_CONSERVATIVE_RASTERIZATION_MODE_OVERESTIMATE_EXT ?
+            PIPE_CONSERVATIVE_RASTER_POST_SNAP : PIPE_CONSERVATIVE_RASTER_OFF;
+      }
+
       if (!BITSET_TEST(ps->dynamic, MESA_VK_DYNAMIC_RS_LINE_MODE)) {
          state->rs_state.line_smooth = pipeline->line_smooth;
          state->rs_state.line_rectangular = pipeline->line_rectangular;
