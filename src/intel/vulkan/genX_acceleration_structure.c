@@ -244,7 +244,7 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
 #define STRINGIFY(x) STRINGIFY_HELPER(x)
 
 #define ENCODE_SPV_PATH STRINGIFY(bvh/genX(encode).spv.h)
-#define HEADER_SPV_PATH STRINGIFY(bvh/genX(header).spv.h)
+#define HEADER_NIR_PATH STRINGIFY(bvh/genX(header)_nir.bin)
 #define COPY_SPV_PATH STRINGIFY(bvh/genX(copy).spv.h)
 #define UPDATE_SPV_PATH STRINGIFY(bvh/genX(update).spv.h)
 #define PAIR_TRIANGLES_NIR_PATH STRINGIFY(bvh/genX(pair_triangles)_nir.bin)
@@ -253,8 +253,8 @@ static const uint32_t encode_spv[] = {
 #include ENCODE_SPV_PATH
 };
 
-static const uint32_t header_spv[] = {
-#include HEADER_SPV_PATH
+static const uint8_t header_nir[] = {
+#include HEADER_NIR_PATH
 };
 
 static const uint32_t copy_spv[] = {
@@ -383,6 +383,31 @@ anv_bvh_build_bind_pipeline(VkCommandBuffer commandBuffer,
                                                    &device->meta_device,
                                                    (enum anv_object_key_bvh_type)type,
                                                    spirv, spirv_size, push_constant_size,
+                                                   &device->accel_struct_build.build_args,
+                                                   flags, &pipeline, false);
+   if (result != VK_SUCCESS) {
+      vk_command_buffer_set_error(&cmd_buffer->vk, result);
+      return;
+   }
+
+   device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                             pipeline);
+}
+
+static void
+anv_bvh_build_bind_nir_pipeline(VkCommandBuffer commandBuffer,
+                            enum anv_object_key_bvh_type type,
+                            const uint8_t *nir, uint32_t nir_size,
+                            uint32_t push_constant_size, uint32_t flags)
+{
+   VK_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
+   struct anv_device *device = cmd_buffer->device;
+
+   VkPipeline pipeline;
+   VkResult result = vk_get_bvh_build_pipeline_nir(&device->vk,
+                                                   &device->meta_device,
+                                                   (enum anv_object_key_bvh_type)type,
+                                                   nir, nir_size, push_constant_size,
                                                    &device->accel_struct_build.build_args,
                                                    flags, &pipeline, false);
    if (result != VK_SUCCESS) {
@@ -657,7 +682,7 @@ anv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, stru
 
    trace_intel_begin_as_init_header(&cmd_buffer->trace);
 
-   anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_HEADER, header_spv, sizeof(header_spv),
+   anv_bvh_build_bind_nir_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_HEADER, header_nir, sizeof(header_nir),
                                sizeof(struct header_args), 0);
 
    for (uint32_t i = 0; i < build_count; i++) {
