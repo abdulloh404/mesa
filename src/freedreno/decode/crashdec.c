@@ -962,13 +962,34 @@ const static struct {
    {"CP_BV_MEMPOOL", "CP_BV_MEM_POOL_DBG"},
 };
 
+/* The kernel skips the data line of an all-zero block (print_ascii85() only
+ * emits the non-zero prefix), but still reports its size.  Write those to
+ * the snapshot zero-filled, the same as the trimmed tail of a block with data.
+ */
+static void
+snapshot_zero_indexed_regs(const char *name, uint32_t sizedwords)
+{
+   if (!snapshot || !name || !sizedwords)
+      return;
+
+   uint32_t *buf = calloc(sizedwords, 4);
+   snapshot_indexed_regs(name, buf, sizedwords);
+   free(buf);
+}
+
 static void
 decode_indexed_registers(void)
 {
    char *name = NULL;
    uint32_t sizedwords = 0;
+   bool pending = false;
 
    foreach_line_in_section (line) {
+      if (pending && !startswith(line, "    data: !!ascii85 |")) {
+         snapshot_zero_indexed_regs(name, sizedwords);
+         pending = false;
+      }
+
       if (startswith(line, "  - regs-name:")) {
          free(name);
          parseline(line, "  - regs-name: %ms", &name);
@@ -984,8 +1005,11 @@ decode_indexed_registers(void)
          }
       } else if (startswith(line, "    dwords:")) {
          parseline(line, "    dwords: %u", &sizedwords);
+         pending = true;
       } else if (startswith(line, "    data: !!ascii85 |")) {
          uint32_t *buf = popline_ascii85(sizedwords);
+
+         pending = false;
 
          /* some of the sections are pretty large, and are (at least
           * so far) not useful, so skip them if not in verbose mode:
@@ -1019,6 +1043,11 @@ decode_indexed_registers(void)
 
       printf("%s", line);
    }
+
+   if (pending)
+      snapshot_zero_indexed_regs(name, sizedwords);
+
+   free(name);
 }
 
 /*
