@@ -324,14 +324,19 @@ fetch_task(nir_global struct vk_ir_header *header, bool did_work)
 
    barrier(SCOPE_WORKGROUP, SCOPE_WORKGROUP, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_VISIBLE | NIR_MEMORY_MAKE_AVAILABLE,
            nir_var_mem_shared);
-   if (header->sync_data.phase_index == TASK_INDEX_INVALID)
-      return TASK_INDEX_INVALID;
 
    num_tasks_to_skip = shared_phase_index - phase_index;
 
    unsigned3 local_invocation_id = load_local_invocation_id();
 
    uint32_t local_task_index = global_task_index - header->sync_data.current_phase_start_counter;
+
+   barrier(SCOPE_WORKGROUP, SCOPE_WORKGROUP, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_VISIBLE | NIR_MEMORY_MAKE_AVAILABLE,
+            nir_var_mem_shared);
+
+   if (header->sync_data.phase_index == TASK_INDEX_INVALID)
+      return TASK_INDEX_INVALID;
+
    return local_task_index * work_group_size.x + local_invocation_id.x;
 }
 

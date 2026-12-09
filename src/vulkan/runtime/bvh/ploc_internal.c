@@ -21,41 +21,47 @@
  * IN THE SOFTWARE.
  */
 
-#version 460
+#include "ctn_nir_intrinsics.h"
 
-layout(local_size_x = 1024, local_size_y = 1, local_size_z = 1) in;
+nir_constant struct {
+   unsigned subgroup_size;
+   unsigned bvh_bounds_offset;
+   unsigned build_flags;
+   unsigned root_flags_offset;
+   unsigned morton_sort_wg_size;
+   unsigned morton_sort_kvs_per_thread;
+} spec_constants;
+
+__attribute__((__workgroup_size(1024, 1, 1)));
 
 #include "vk_bvh_defines.h"
 #define VK_USED_BUILD_FLAGS VK_PLOC_BUILD_FLAGS
 #define USE_GLOBAL_SYNC
 #define VK_USE_PREFIX_SCAN
 #define VK_WORKGROUP_SIZE PLOC_WORKGROUP_SIZE
-#include "vk_bvh_helpers.h"
+#include "vk_bvh_helpers_c.h"
 
-layout(push_constant) uniform CONSTS
-{
-   ploc_args args;
-};
+nir_push_const struct ploc_args args;
 
 /* Relative cost of increasing the BVH depth. Deep BVHs will require more backtracking. */
 #define BVH_LEVEL_COST 0.2
 
 uint32_t
-push_node(uint32_t children[2], vk_aabb bounds[2])
+push_node(uint32_t children[2], struct vk_aabb bounds[2])
 {
-   uint32_t internal_node_index = atomicAdd(DEREF(args.header).ir_internal_node_count, 1);
-   uint32_t dst_offset = args.internal_node_offset + internal_node_index * SIZEOF(vk_ir_box_node);
+   uint32_t internal_node_index = deref_atomic(&args.header->ir_internal_node_count, 1, ACCESS_COHERENT, nir_atomic_op_iadd);
+   uint32_t dst_offset = args.internal_node_offset + internal_node_index * sizeof(struct vk_ir_box_node);
    uint32_t dst_id = pack_ir_node_id(dst_offset, vk_ir_node_internal);
 
-   vk_ir_box_node dst_node;
-   dst_node.base.aabb.min = min(bounds[0].min, bounds[1].min);
-   dst_node.base.aabb.max = max(bounds[0].max, bounds[1].max);
+   struct vk_ir_box_node dst_node;
+   dst_node.base.aabb.min = op_fmin(bounds[0].min, bounds[1].min);
+   dst_node.base.aabb.max = op_fmax(bounds[0].max, bounds[1].max);
    dst_node.children = children;
    dst_node.bvh_offset = VK_UNKNOWN_BVH_OFFSET;
    if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
       dst_node.flags = fetch_child_flags(args.bvh, children[0]) & fetch_child_flags(args.bvh, children[1]);
 
-   DEREF(REF(vk_ir_box_node)(OFFSET(args.bvh, dst_offset))) = dst_node;
+   *(nir_global struct vk_ir_box_node *)(args.bvh + dst_offset) = dst_node;
 
    return dst_id;
 }
@@ -66,177 +72,185 @@ push_node(uint32_t children[2], vk_aabb bounds[2])
 uint32_t
 encode_neighbour_offset(float sah, uint32_t i, uint32_t j)
 {
-   int32_t offset = int32_t(j) - int32_t(i);
+   int32_t offset = (int32_t)j - (int32_t)i;
    uint32_t encoded_offset = offset + PLOC_NEIGHBOURHOOD - (offset > 0 ? 1 : 0);
-   return (floatBitsToUint(sah) & (~PLOC_OFFSET_MASK)) | encoded_offset;
+   return (__bitcast_uint(sah) & (~PLOC_OFFSET_MASK)) | encoded_offset;
 }
 
 int32_t
 decode_neighbour_offset(uint32_t encoded_offset)
 {
-   int32_t offset = int32_t(encoded_offset & PLOC_OFFSET_MASK) - PLOC_NEIGHBOURHOOD;
+   int32_t offset = (int32_t)(encoded_offset & PLOC_OFFSET_MASK) - PLOC_NEIGHBOURHOOD;
    return offset + (offset >= 0 ? 1 : 0);
 }
 
 #define NUM_PLOC_LDS_ITEMS PLOC_WORKGROUP_SIZE + 4 * PLOC_NEIGHBOURHOOD
 
-shared vk_aabb shared_bounds[NUM_PLOC_LDS_ITEMS];
-shared uint32_t nearest_neighbour_indices[NUM_PLOC_LDS_ITEMS];
+nir_shared struct vk_aabb shared_bounds[NUM_PLOC_LDS_ITEMS];
+nir_shared uint32_t nearest_neighbour_indices[NUM_PLOC_LDS_ITEMS];
 
 uint32_t
-load_id(VOID_REF ids, uint32_t iter, uint32_t index)
+load_id(nir_global void *ids, uint32_t iter, uint32_t index)
 {
    if (iter == 0) {
       if (VK_TEST_BUILD_FLAG_64BIT_KEYS)
-         return DEREF(REF(key64_id_pair)(INDEX(key64_id_pair, ids, index))).id;
+         return ((nir_global struct key64_id_pair *)ids)[index].id;
       else
-         return DEREF(REF(key32_id_pair)(INDEX(key32_id_pair, ids, index))).id;
+         return ((nir_global struct key32_id_pair *)ids)[index].id;
    } else {
-      return DEREF(REF(uint32_t)(INDEX(uint32_t, ids, index)));
+      return ((nir_global uint32_t *)ids)[index];
    }
 }
 
 void
-load_bounds(VOID_REF ids, uint32_t iter, uint32_t task_index, uint32_t lds_base,
+load_bounds(nir_global void *ids, uint32_t iter, uint32_t task_index, uint32_t lds_base,
             uint32_t neighbourhood_overlap, uint32_t search_bound)
 {
+   unsigned3 workgroup_size = load_workgroup_size();
+
+
    for (uint32_t i = task_index - 2 * neighbourhood_overlap; i < search_bound;
-        i += gl_WorkGroupSize.x) {
+        i += workgroup_size.x) {
       uint32_t id = load_id(ids, iter, i);
       if (id == VK_BVH_INVALID_NODE)
          continue;
 
-      VOID_REF addr = OFFSET(args.bvh, ir_id_to_offset(id));
-      REF(vk_ir_node) node = REF(vk_ir_node)(addr);
+      nir_global struct vk_ir_node *node = (struct vk_ir_node *)(args.bvh + ir_id_to_offset(id));
 
-      shared_bounds[i - lds_base] = DEREF(node).aabb;
+      shared_bounds[i - lds_base] = node->aabb;
    }
 }
 
 float
 combined_node_cost(uint32_t lds_base, uint32_t i, uint32_t j)
 {
-   vk_aabb combined_bounds;
-   combined_bounds.min = min(shared_bounds[i - lds_base].min, shared_bounds[j - lds_base].min);
-   combined_bounds.max = max(shared_bounds[i - lds_base].max, shared_bounds[j - lds_base].max);
+   struct vk_aabb combined_bounds;
+   combined_bounds.min = op_fmin(shared_bounds[i - lds_base].min, shared_bounds[j - lds_base].min);
+   combined_bounds.max = op_fmax(shared_bounds[i - lds_base].max, shared_bounds[j - lds_base].max);
    return aabb_half_surface_area(combined_bounds);
 }
 
-shared uint32_t shared_aggregate_sum;
+nir_shared uint32_t shared_aggregate_sum;
 
-void
-main(void)
+__attribute__((__compute_entry)) void
+main()
 {
-   VOID_REF src_ids = args.ids_0;
-   VOID_REF dst_ids = args.ids_1;
+   nir_global void *src_ids = args.ids_0;
+   nir_global uint32_t *src_ids_u32 = (uint32_t *)src_ids;
+   nir_global void *dst_ids = args.ids_1;
+   nir_global uint32_t *dst_ids_u32 = (uint32_t *)dst_ids;
+
+   unsigned3 global_invocation_id = load_global_invocation_id();
 
    /* We try to use LBVH for BVHs where we know there will be less than 5 leaves,
     * but sometimes all leaves might be inactive */
-   if (DEREF(args.header).active_leaf_count <= 2) {
-      if (gl_GlobalInvocationID.x == 0) {
-         uint32_t internal_node_index = atomicAdd(DEREF(args.header).ir_internal_node_count, 1);
-         uint32_t dst_offset = args.internal_node_offset + internal_node_index * SIZEOF(vk_ir_box_node);
-         REF(vk_ir_box_node) dst_node = REF(vk_ir_box_node)(OFFSET(args.bvh, dst_offset));
+   if (args.header->active_leaf_count <= 2) {
+      if (global_invocation_id.x == 0) {
+         uint32_t internal_node_index = deref_atomic(&args.header->ir_internal_node_count, 1, ACCESS_COHERENT, nir_atomic_op_iadd);
+         uint32_t dst_offset = args.internal_node_offset + internal_node_index * sizeof(struct vk_ir_box_node);
+         nir_global struct vk_ir_box_node *dst_node = (struct vk_ir_box_node *)(args.bvh + dst_offset);
 
          vk_aabb total_bounds;
-         total_bounds.min = vec3(INFINITY);
-         total_bounds.max = vec3(-INFINITY);
+         total_bounds.min = (float3)INFINITY;
+         total_bounds.max = (float3)-INFINITY;
 
          uint32_t i = 0;
-         for (; i < DEREF(args.header).active_leaf_count; i++) {
+         for (; i < args.header->active_leaf_count; i++) {
             uint32_t child_id;
             if (VK_TEST_BUILD_FLAG_64BIT_KEYS)
-               child_id = DEREF(INDEX(key64_id_pair, src_ids, i)).id;
+               child_id = ((nir_global struct key64_id_pair *)src_ids)[i].id;
             else
-               child_id = DEREF(INDEX(key32_id_pair, src_ids, i)).id;
+               child_id = ((nir_global struct key32_id_pair *)src_ids)[i].id;
 
             if (child_id != VK_BVH_INVALID_NODE) {
-               VOID_REF node = OFFSET(args.bvh, ir_id_to_offset(child_id));
-               REF(vk_ir_node) child = REF(vk_ir_node)(node);
-               vk_aabb bounds = DEREF(child).aabb;
+               nir_global void *node = args.bvh + ir_id_to_offset(child_id);
+               nir_global struct vk_ir_node *child = (struct vk_ir_node *)node;
+               vk_aabb bounds = child->aabb;
 
-               total_bounds.min = min(total_bounds.min, bounds.min);
-               total_bounds.max = max(total_bounds.max, bounds.max);
+               total_bounds.min = op_fmin(total_bounds.min, bounds.min);
+               total_bounds.max = op_fmax(total_bounds.max, bounds.max);
             }
 
-            DEREF(dst_node).children[i] = child_id;
+            dst_node->children[i] = child_id;
          }
          for (; i < 2; i++)
-            DEREF(dst_node).children[i] = VK_BVH_INVALID_NODE;
+            dst_node->children[i] = VK_BVH_INVALID_NODE;
 
-         DEREF(dst_node).base.aabb = total_bounds;
-         DEREF(dst_node).bvh_offset = VK_UNKNOWN_BVH_OFFSET;
+         dst_node->base.aabb = total_bounds;
+         dst_node->bvh_offset = VK_UNKNOWN_BVH_OFFSET;
       }
       return;
    }
 
+   unsigned3 local_invocation_id = load_local_invocation_id();
+   unsigned3 workgroup_size = load_workgroup_size();
+
    /* Only initialize sync_data once per workgroup. For intra-workgroup synchronization,
     * fetch_task contains a workgroup-scoped control+memory barrier.
     */
-   if (gl_LocalInvocationIndex == 0) {
-      atomicCompSwap(DEREF(args.header).sync_data.task_counts[0], 0xFFFFFFFF,
-                     DEREF(args.header).active_leaf_count);
-      atomicCompSwap(DEREF(args.header).sync_data.current_phase_end_counter, 0xFFFFFFFF,
-                     DIV_ROUND_UP(DEREF(args.header).active_leaf_count, gl_WorkGroupSize.x));
+   if (load_local_invocation_index() == 0) {
+      deref_atomic_swap(&args.header->sync_data.task_counts[0], 0xFFFFFFFF,
+                     args.header->active_leaf_count, ACCESS_COHERENT, nir_atomic_op_cmpxchg);
+      deref_atomic_swap(&args.header->sync_data.current_phase_end_counter, 0xFFFFFFFF,
+                        DIV_ROUND_UP(args.header->active_leaf_count, workgroup_size.x), ACCESS_COHERENT, nir_atomic_op_cmpxchg);
    }
 
-   REF(vk_prefix_scan_partition)
-   partitions = REF(vk_prefix_scan_partition)(args.prefix_scan_partitions);
+   nir_global struct vk_prefix_scan_partition *partitions = (struct vk_prefix_scan_partition *)(args.prefix_scan_partitions);
 
    uint32_t task_index = fetch_task(args.header, false);
 
-   for (uint iter = 0;; ++iter) {
+   for (uint32_t iter = 0;; ++iter) {
       if (task_index == TASK_INDEX_INVALID)
          break;
 
       /* Find preferred partners and merge them */
       PHASE (args.header) {
          uint32_t current_task_count = task_count(args.header);
-         uint32_t base_index = task_index - gl_LocalInvocationID.x;
-         uint32_t neighbourhood_overlap = min(PLOC_NEIGHBOURHOOD, base_index);
-         uint32_t double_neighbourhood_overlap = min(2 * PLOC_NEIGHBOURHOOD, base_index);
+         uint32_t base_index = task_index - local_invocation_id.x;
+         uint32_t neighbourhood_overlap = op_umin(PLOC_NEIGHBOURHOOD, base_index);
+         uint32_t double_neighbourhood_overlap = op_umin(2 * PLOC_NEIGHBOURHOOD, base_index);
          /* Upper bound to where valid nearest node indices are written. */
          uint32_t write_bound =
-            min(current_task_count, base_index + gl_WorkGroupSize.x + PLOC_NEIGHBOURHOOD);
+            op_umin(current_task_count, base_index + workgroup_size.x + PLOC_NEIGHBOURHOOD);
          /* Upper bound to where valid nearest node indices are searched. */
          uint32_t search_bound =
-            min(current_task_count, base_index + gl_WorkGroupSize.x + 2 * PLOC_NEIGHBOURHOOD);
+            op_umin(current_task_count, base_index + workgroup_size.x + 2 * PLOC_NEIGHBOURHOOD);
          uint32_t lds_base = base_index - double_neighbourhood_overlap;
 
          load_bounds(src_ids, iter, task_index, lds_base, neighbourhood_overlap, search_bound);
 
-         for (uint32_t i = gl_LocalInvocationID.x; i < NUM_PLOC_LDS_ITEMS; i += gl_WorkGroupSize.x)
+         for (uint32_t i = local_invocation_id.x; i < NUM_PLOC_LDS_ITEMS; i += workgroup_size.x)
             nearest_neighbour_indices[i] = 0xFFFFFFFF;
-         barrier();
+         barrier(SCOPE_WORKGROUP, SCOPE_WORKGROUP, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_AVAILABLE | NIR_MEMORY_MAKE_VISIBLE, nir_var_mem_shared);
 
          for (uint32_t i = task_index - double_neighbourhood_overlap; i < write_bound;
-              i += gl_WorkGroupSize.x) {
-            uint32_t right_bound = min(search_bound - 1 - i, PLOC_NEIGHBOURHOOD);
+              i += workgroup_size.x) {
+            uint32_t right_bound = op_umin(search_bound - 1 - i, PLOC_NEIGHBOURHOOD);
 
             uint32_t fallback_pair = i == 0 ? (i + 1) : (i - 1);
             uint32_t min_offset = encode_neighbour_offset(INFINITY, i, fallback_pair);
 
-            for (uint32_t j = max(i + 1, base_index - neighbourhood_overlap); j <= i + right_bound;
+            for (uint32_t j = op_umax(i + 1, base_index - neighbourhood_overlap); j <= i + right_bound;
                  ++j) {
 
                float sah = combined_node_cost(lds_base, i, j);
                uint32_t i_encoded_offset = encode_neighbour_offset(sah, i, j);
                uint32_t j_encoded_offset = encode_neighbour_offset(sah, j, i);
-               min_offset = min(min_offset, i_encoded_offset);
-               atomicMin(nearest_neighbour_indices[j - lds_base], j_encoded_offset);
+               min_offset = op_umin(min_offset, i_encoded_offset);
+               deref_atomic(&nearest_neighbour_indices[j - lds_base], j_encoded_offset, 0, nir_atomic_op_umin);
             }
             if (i >= base_index - neighbourhood_overlap)
-               atomicMin(nearest_neighbour_indices[i - lds_base], min_offset);
+               deref_atomic(&nearest_neighbour_indices[i - lds_base], min_offset, 0, nir_atomic_op_umin);
          }
 
-         if (gl_LocalInvocationID.x == 0)
+         if (local_invocation_id.x == 0)
             shared_aggregate_sum = 0;
-         barrier();
+         barrier(SCOPE_WORKGROUP, SCOPE_WORKGROUP, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_AVAILABLE | NIR_MEMORY_MAKE_VISIBLE, nir_var_mem_shared);
 
          for (uint32_t i = task_index - neighbourhood_overlap; i < write_bound;
-              i += gl_WorkGroupSize.x) {
-            uint32_t left_bound = min(i, PLOC_NEIGHBOURHOOD);
-            uint32_t right_bound = min(search_bound - 1 - i, PLOC_NEIGHBOURHOOD);
+              i += workgroup_size.x) {
+            uint32_t left_bound = op_umin(i, PLOC_NEIGHBOURHOOD);
+            uint32_t right_bound = op_umin(search_bound - 1 - i, PLOC_NEIGHBOURHOOD);
             /*
              * Workaround for a worst-case scenario in PLOC: If the combined area of
              * all nodes (in the neighbourhood) is the same, then the chosen nearest
@@ -248,27 +262,27 @@ main(void)
              */
             uint32_t preferred_pair;
             if ((i & 1) != 0)
-               preferred_pair = i - min(left_bound, 1);
+               preferred_pair = i - op_umin(left_bound, 1);
             else
-               preferred_pair = i + min(right_bound, 1);
+               preferred_pair = i + op_umin(right_bound, 1);
 
             if (preferred_pair != i) {
                uint32_t encoded_min_sah =
                   nearest_neighbour_indices[i - lds_base] & (~PLOC_OFFSET_MASK);
                float sah = combined_node_cost(lds_base, i, preferred_pair);
-               uint32_t encoded_sah = floatBitsToUint(sah) & (~PLOC_OFFSET_MASK);
+               uint32_t encoded_sah = __bitcast_uint(sah) & (~PLOC_OFFSET_MASK);
                uint32_t encoded_offset = encode_neighbour_offset(sah, i, preferred_pair);
                if (encoded_sah <= encoded_min_sah) {
                   nearest_neighbour_indices[i - lds_base] = encoded_offset;
                }
             }
          }
-         barrier();
+         barrier(SCOPE_WORKGROUP, SCOPE_WORKGROUP, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_AVAILABLE | NIR_MEMORY_MAKE_VISIBLE, nir_var_mem_shared);
 
          bool has_valid_node = true;
 
          if (task_index < current_task_count) {
-            uint32_t base_index = task_index - gl_LocalInvocationID.x;
+            uint32_t base_index = task_index - local_invocation_id.x;
 
             uint32_t neighbour_index =
                task_index +
@@ -283,27 +297,26 @@ main(void)
                   uint32_t children[2] = {id, neighbour_id};
                   vk_aabb bounds[2] = {shared_bounds[task_index - lds_base], shared_bounds[neighbour_index - lds_base]};
 
-                  DEREF(REF(uint32_t)(INDEX(uint32_t, dst_ids, task_index))) = push_node(children, bounds);
-                  DEREF(REF(uint32_t)(INDEX(uint32_t, dst_ids, neighbour_index))) =
-                     VK_BVH_INVALID_NODE;
+                  dst_ids_u32[task_index] = push_node(children, bounds);
+                  dst_ids_u32[neighbour_index] = VK_BVH_INVALID_NODE;
                } else {
                   /* We still store in the other case so we don't destroy the node id needed to
                    * create the internal node */
                   has_valid_node = false;
                }
             } else {
-               DEREF(REF(uint32_t)(INDEX(uint32_t, dst_ids, task_index))) = id;
+               dst_ids_u32[task_index] = id;
             }
 
             /* Compact - prepare prefix scan */
-            uvec4 ballot = subgroupBallot(has_valid_node);
+            unsigned4 ballot = ballot(has_valid_node);
 
-            uint32_t aggregate_sum = subgroupBallotBitCount(ballot);
-            if (subgroupElect())
-               atomicAdd(shared_aggregate_sum, aggregate_sum);
+            uint32_t aggregate_sum = ballot_bit_count_reduce(ballot);
+            if (elect())
+               deref_atomic(&shared_aggregate_sum, aggregate_sum, 0, nir_atomic_op_iadd);
          }
 
-         barrier();
+         barrier(SCOPE_WORKGROUP, SCOPE_WORKGROUP, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_AVAILABLE | NIR_MEMORY_MAKE_VISIBLE, nir_var_mem_shared);
          /*
           * The paper proposes initializing all partitions to an invalid state
           * and only computing aggregates afterwards. We skip that step and
@@ -311,16 +324,13 @@ main(void)
           * the look-back, as there will never be any blocking due to invalid
           * partitions.
           */
-         if (gl_LocalInvocationIndex == 0) {
-            REF(vk_prefix_scan_partition)
-            current_partition = REF(vk_prefix_scan_partition)(
-               INDEX(vk_prefix_scan_partition, partitions, task_index / gl_WorkGroupSize.x));
-            DEREF(current_partition).aggregate = shared_aggregate_sum;
-            if (task_index < gl_WorkGroupSize.x) {
-               DEREF(current_partition).inclusive_sum = shared_aggregate_sum;
-            } else {
-               DEREF(current_partition).inclusive_sum = 0xFFFFFFFF;
-            }
+         if (load_local_invocation_index() == 0) {
+            uint32_t inclusive_sum = 0xFFFFFFFFu;
+            if (task_index < workgroup_size.x)
+               inclusive_sum = shared_aggregate_sum;
+
+            partitions[task_index / workgroup_size.x].aggregate = shared_aggregate_sum;
+            partitions[task_index / workgroup_size.x].inclusive_sum = inclusive_sum;
          }
 
          if (task_index == 0)
@@ -332,23 +342,23 @@ main(void)
          uint32_t current_task_count = task_count(args.header);
 
          uint32_t id = task_index < current_task_count
-                          ? DEREF(REF(uint32_t)(INDEX(uint32_t, dst_ids, task_index)))
+                          ? dst_ids_u32[task_index]
                           : VK_BVH_INVALID_NODE;
-         uvec4 ballot = subgroupBallot(id != VK_BVH_INVALID_NODE);
+         unsigned4 ballot = ballot(id != VK_BVH_INVALID_NODE);
 
          uint32_t new_offset = vk_prefix_scan(ballot, partitions, task_index);
          if (task_index >= current_task_count)
             continue;
 
          if (id != VK_BVH_INVALID_NODE) {
-            DEREF(REF(uint32_t)(INDEX(uint32_t, src_ids, new_offset))) = id;
+            src_ids_u32[new_offset] = id;
             ++new_offset;
          }
 
          if (task_index == current_task_count - 1) {
             set_next_task_count(args.header, new_offset);
             if (new_offset == 1)
-               DEREF(args.header).sync_data.next_phase_exit_flag = 1;
+               args.header->sync_data.next_phase_exit_flag = 1;
          }
       }
    }

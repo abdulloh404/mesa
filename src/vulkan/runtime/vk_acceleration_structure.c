@@ -68,8 +68,8 @@ static const uint32_t lbvh_generate_ir_spv[] = {
 #include "bvh/lbvh_generate_ir.spv.h"
 };
 
-static const uint32_t ploc_spv[] = {
-#include "bvh/ploc_internal.spv.h"
+static const uint8_t ploc_nir[] = {
+#include "bvh/ploc_internal_nir.bin"
 };
 
 static const uint32_t hploc_spv[] = {
@@ -1146,8 +1146,8 @@ ploc_build_internal(VkCommandBuffer commandBuffer, struct vk_device *device,
    VkPipeline pipeline;
    VkPipelineLayout layout;
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_PLOC, ploc_spv,
-                                                   sizeof(ploc_spv), sizeof(struct ploc_args),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_PLOC, ploc_nir,
+                                                   sizeof(ploc_nir), sizeof(struct ploc_args),
                                                    args, build_flags, &pipeline,
                                                    false /* unaligned_dispatch */);
    if (result != VK_SUCCESS)

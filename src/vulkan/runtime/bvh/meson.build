@@ -33,10 +33,6 @@ bvh_shaders = [
     'pair_triangles',
   ],
   [
-    'ploc_internal.comp',
-    'ploc_internal',
-  ],
-  [
     'hploc_internal.comp',
     'hploc_internal',
   ],
@@ -126,6 +122,10 @@ bvh_c_shaders = [
     [ 'MORTON_SORT_WORKGROUP_SIZE=512',
       'MORTON_SORT_KVS_PER_THREAD=2',
       'MORTON_SORT_KEY64=1' ]
+  ],
+  [
+    'ploc_internal.c',
+    'ploc_internal',
   ],
 ]
 
