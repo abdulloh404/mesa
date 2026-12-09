@@ -185,7 +185,8 @@ wsi_win32_surface_get_capabilities(VkIcdSurfaceBase *surf,
 
    caps->surfaceCapabilities.minImageCount = 1;
 
-   if (!wsi_device->sw && wsi_device->win32.get_d3d12_command_queue) {
+   const bool dxgi = !wsi_device->sw && wsi_device->win32.get_d3d12_command_queue;
+   if (dxgi) {
       /* DXGI doesn't support random presenting order (images need to
        * be presented in the order they were acquired), so we can't
        * expose more than two image per swapchain.
@@ -213,8 +214,10 @@ wsi_win32_surface_get_capabilities(VkIcdSurfaceBase *surf,
 
    caps->surfaceCapabilities.supportedCompositeAlpha =
       VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR |
-      VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR |
-      VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
+      VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+   /* DXGI swapchains can't have straight alpha (DXGI_ALPHA_MODE_STRAIGHT). */
+   if (!dxgi)
+      caps->surfaceCapabilities.supportedCompositeAlpha |= VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
 
    VkImageUsageFlags image_usage = wsi_caps_get_image_usage();
 
