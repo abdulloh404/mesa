@@ -102,6 +102,13 @@ calc_interleave_mode(unsigned tile_width, unsigned weight_height)
    return 1;
 }
 
+static bool
+is_pointwise(const struct etna_operation *operation)
+{
+   return operation->weight_width == 1 && operation->weight_height == 1 &&
+          !operation->depthwise;
+}
+
 unsigned
 etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
 {
@@ -129,7 +136,13 @@ etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operat
       output_height *= 2;
    }
 
-   tile_width = DIV_ROUND_UP(output_width, DIV_ROUND_UP(output_width, 64));
+   if (output_width > MAX_TILE_WIDTH && is_pointwise(operation)) {
+      unsigned tile_columns = DIV_ROUND_UP(output_width, MAX_TILE_WIDTH);
+
+      tile_width = DIV_ROUND_UP(output_width, tile_columns);
+   } else {
+      tile_width = MIN2(output_width, MAX_TILE_WIDTH);
+   }
    interleave_mode = calc_interleave_mode(tile_width, operation->weight_height);
 
    tile_height = nn_input_buffer_depth * interleave_mode - operation->weight_height + 1;
