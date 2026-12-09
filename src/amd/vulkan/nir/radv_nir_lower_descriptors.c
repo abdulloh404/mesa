@@ -16,7 +16,6 @@
 
 typedef struct {
    enum amd_gfx_level gfx_level;
-   uint32_t address32_hi;
    uint32_t sampled_image_desc_size;
    uint32_t combined_image_sampler_desc_size;
    uint32_t combined_image_sampler_offset;
@@ -67,7 +66,7 @@ get_dynamic_descriptors_addr(nir_builder *b, lower_descriptors_state *state)
 static nir_def *
 convert_pointer_to_64_bit(nir_builder *b, lower_descriptors_state *state, nir_def *ptr)
 {
-   return nir_pack_64_2x32_split(b, ptr, nir_imm_int(b, state->address32_hi));
+   return nir_pack_64_2x32_split(b, ptr, nir_load_address32_hi_amd(b));
 }
 
 static nir_def *
@@ -182,10 +181,13 @@ load_inline_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, ni
 {
    uint32_t desc[4];
 
-   ac_build_raw_buffer_descriptor(state->gfx_level, state->has_desc_resource_level, (uint64_t)state->address32_hi << 32,
-                                  0xffffffff, desc);
+   ac_build_raw_buffer_descriptor(state->gfx_level, state->has_desc_resource_level, 0, 0xffffffff, desc);
 
-   return nir_vec4(b, rsrc, nir_imm_int(b, desc[1]), nir_imm_int(b, desc[2]), nir_imm_int(b, desc[3]));
+   STATIC_ASSERT(~C_008F04_BASE_ADDRESS_HI == 0xffff);
+   nir_def *desc1 = nir_imm_int(b, desc[1]);
+   desc1 = nir_bitfield_select(b, nir_imm_int(b, 0xffff), nir_load_address32_hi_amd(b), desc1);
+
+   return nir_vec4(b, rsrc, desc1, nir_imm_int(b, desc[2]), nir_imm_int(b, desc[3]));
 }
 
 static nir_def *
@@ -875,7 +877,6 @@ radv_nir_lower_descriptors(nir_shader *shader, const struct radv_compiler_info *
 
    lower_descriptors_state state = {
       .gfx_level = compiler_info->ac->gfx_level,
-      .address32_hi = compiler_info->hw.address32_hi,
       .sampled_image_desc_size = compiler_info->sampled_image_desc_size,
       .combined_image_sampler_desc_size = compiler_info->combined_image_sampler_desc_size,
       .combined_image_sampler_offset = compiler_info->combined_image_sampler_offset,

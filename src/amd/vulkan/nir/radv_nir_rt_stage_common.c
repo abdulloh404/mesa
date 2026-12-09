@@ -309,9 +309,8 @@ radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv
    nir_def *sbt_desc = nir_pack_64_2x32(&b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.sbt_descriptors));
    nir_def *launch_size_addr =
       nir_pack_64_2x32(&b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.launch_size_addr));
-   nir_def *traversal_addr =
-      nir_pack_64_2x32_split(&b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.traversal_shader_addr),
-                             nir_imm_int(&b, compiler_info->hw.address32_hi));
+   nir_def *traversal_addr = nir_pack_64_2x32_split(
+      &b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.traversal_shader_addr), nir_load_address32_hi_amd(&b));
    nir_def *is_compute_queue =
       ac_nir_unpack_arg(&b, &stage->args.ac, stage->args.cs_state, CS_STATE_IS_COMPUTE_QUEUE__SHIFT,
                         util_bitcount(CS_STATE_IS_COMPUTE_QUEUE__MASK));
