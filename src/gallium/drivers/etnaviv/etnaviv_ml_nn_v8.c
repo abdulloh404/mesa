@@ -109,11 +109,37 @@ is_pointwise(const struct etna_operation *operation)
           !operation->depthwise;
 }
 
-unsigned
-etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
+static unsigned
+calc_tile_height(struct etna_screen *screen, const struct etna_operation *operation,
+                 unsigned output_height, unsigned interleave_mode)
 {
    unsigned nn_input_buffer_depth = etna_ml_get_core_info(screen)->nn_input_buffer_depth;
    unsigned nn_accum_buffer_depth = etna_ml_get_core_info(screen)->nn_accum_buffer_depth;
+   unsigned weight_height = operation->weight_height;
+   int input_buffer_rows = (int)(nn_input_buffer_depth * interleave_mode) -
+                           (int)weight_height + 1;
+   int max_height = input_buffer_rows;
+   unsigned tile_height;
+
+   max_height = MIN2(max_height, (int)(interleave_mode * nn_accum_buffer_depth));
+   max_height = MIN2(max_height, (int)output_height);
+   max_height = MAX2(max_height, 1);
+
+   tile_height = max_height;
+
+   /* Leave one row of the input buffer free when it is what bounds the
+    * tile at interleave 1.
+    */
+   if (interleave_mode == 1 && max_height == input_buffer_rows && max_height > 1 &&
+       (weight_height == 1 || weight_height == 3 || weight_height == 5))
+      tile_height--;
+
+   return tile_height;
+}
+
+unsigned
+etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
+{
    unsigned input_width = operation->input_width;
    unsigned input_height = operation->input_height;
    unsigned input_channels = operation->input_channels;
@@ -145,18 +171,7 @@ etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operat
    }
    interleave_mode = calc_interleave_mode(tile_width, operation->weight_height);
 
-   tile_height = nn_input_buffer_depth * interleave_mode - operation->weight_height + 1;
-   tile_height = MIN2(tile_height, interleave_mode * nn_accum_buffer_depth);
-   tile_height = MIN2(tile_height, output_height);
-
-   /* This gets us the best performance on MobileDet */
-   /* TODO: Find the optimal value, or at least let the user override it */
-   tile_height = MIN2(tile_height, 4);
-
-   if (operation->stride > 1 && tile_height % 2 > 0)
-      tile_height -= 1;
-
-   tile_height = MAX2(tile_height, 1);
+   tile_height = calc_tile_height(screen, operation, output_height, interleave_mode);
 
    superblocks = calc_superblocks(screen, operation, tile_width, tile_height, interleave_mode);
 
