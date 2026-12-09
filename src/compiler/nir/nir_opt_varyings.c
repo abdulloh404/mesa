@@ -5337,16 +5337,61 @@ gather_fs_input_groups(struct linkage_info *linkage)
    }
 }
 
+/**
+ * Calculate how many vec4 slots we need to reserve for one interpolation
+ * class, assuming ordinary scalar packing.
+ */
+static unsigned
+fs_reserved_vec4s(const BITSET_WORD *mask, const BITSET_WORD *current)
+{
+   if (mask == current)
+      return 0;
+
+   /* COL0 and COL1 are packed separately from the generic inputs. */
+   unsigned col0 = VARYING_SLOT_COL0 * 8;
+   unsigned colors = BITSET_GET_RANGE_INSIDE_WORD(mask, col0, col0 + 15);
+   unsigned count = __bitset_count(mask, BITSET_WORDS(NUM_SCALAR_SLOTS));
+   return DIV_ROUND_UP(count - util_bitcount(colors), 4);
+}
+
+static unsigned
+fs_input_group_limit(struct linkage_info *linkage, const BITSET_WORD *current)
+{
+   /* Both group and scalar packing clear the mask bits when assigning inputs.
+    * Reserve enough vec4s for each remaining class to be packed separately.
+    */
+   unsigned reserved = fs_reserved_vec4s(linkage->flat32_mask, current) +
+                       fs_reserved_vec4s(linkage->interp_explicit32_mask, current) +
+                       fs_reserved_vec4s(linkage->interp_explicit_strict32_mask, current) +
+                       fs_reserved_vec4s(linkage->per_primitive32_mask, current);
+
+   /* With flexible interpolation, we pack interp_fp32_mask first. */
+   if (!linkage->has_flexible_interp) {
+      for (unsigned i = 0; i < NUM_INTERP_QUALIFIERS; i++)
+         reserved += fs_reserved_vec4s(linkage->interp_fp32_qual_masks[i], current);
+   }
+
+   /* Convergent inputs can fill holes in all interpolated groups.
+    * Only reserve space if they can't use holes in flat groups.
+    */
+   if (current == linkage->flat32_mask && linkage->always_interpolate_convergent_fs_inputs)
+      reserved += fs_reserved_vec4s(linkage->convergent32_mask, current);
+
+   unsigned limit = MIN2(linkage->max_fs_inputs, MAX_VARYING);
+   return limit - MIN2(limit, reserved);
+}
+
 static void
 fs_assign_input_groups(struct linkage_info *linkage, BITSET_WORD *assigned_mask,
                        uint8_t *assigned_fs_vec4_type, BITSET_WORD *input_mask,
                        enum fs_vec4_type fs_vec4_type,
                        nir_opt_varyings_progress *progress)
 {
-   if (!linkage->fs_input_groups.size)
+   if (!linkage->fs_input_groups.size ||
+       __bitset_is_empty(input_mask, BITSET_WORDS(NUM_SCALAR_SLOTS)))
       return;
 
-   unsigned max_slot = VARYING_SLOT_VAR0 + MIN2(linkage->max_fs_inputs, MAX_VARYING);
+   unsigned max_slot = VARYING_SLOT_VAR0 + fs_input_group_limit(linkage, input_mask);
 
    util_dynarray_foreach(&linkage->fs_input_groups, struct fs_input_group, group) {
       /* Duplicates are handled here, if input belongs in multiple groups, its only
@@ -5824,9 +5869,12 @@ compact_varyings(struct linkage_info *linkage,
    if (linkage->consumer_stage == MESA_SHADER_FRAGMENT) {
       /* Code motion can change which inputs the FS reads together. Gather
        * the groups now, before relocation changes the IO semantics.
+       * Use scalar packing for indirect arrays because their fixed slots
+       * aren't counted in the input masks.
        */
-      if (linkage->consumer_builder.shader->options->io_options &
-          nir_io_compaction_preserves_fs_input_vectors)
+      if ((linkage->consumer_builder.shader->options->io_options &
+           nir_io_compaction_preserves_fs_input_vectors) &&
+          BITSET_IS_EMPTY(linkage->indirect_mask))
          gather_fs_input_groups(linkage);
 
       /* These arrays are used to track which scalar slots we've already

@@ -195,6 +195,33 @@ TEST_F(nir_opt_varyings_test_compaction, separate_interpolation)
    EXPECT_EQ(util_bitcount64(b2->shader->info.inputs_read), 2);
 }
 
+TEST_F(nir_opt_varyings_test_compaction, reserve_flat_slot)
+{
+   nir_def *coords[4][2];
+   nir_def *flat = input(VARYING_SLOT_VAR2, 0, INTERP_FLAT);
+   nir_def *result = flat;
+   for (unsigned i = 0; i < 4; i++) {
+      for (unsigned c = 0; c < 2; c++)
+         coords[i][c] = input(VARYING_SLOT_VAR0 + i / 2, i % 2 * 2 + c);
+
+      result = nir_fadd(b2, result, texture(nir_vec2(b2, coords[i][0], coords[i][1])));
+   }
+   output(result);
+
+   /* Three pairs can start at x while leaving a slot for the flat input. */
+   check_linkage(4);
+   EXPECT_EQ(util_bitcount64(b2->shader->info.inputs_read), 4);
+
+   unsigned aligned = 0;
+   for (auto &pair : coords) {
+      EXPECT_NE(location(pair[0]), location(flat));
+      EXPECT_EQ(location(pair[0]), location(pair[1]));
+      EXPECT_EQ(component(pair[1]), component(pair[0]) + 1);
+      aligned += component(pair[0]) == 0;
+   }
+   EXPECT_EQ(aligned, 3);
+}
+
 TEST_F(nir_opt_varyings_test_compaction, overlapping_groups)
 {
    nir_def *x = input(VARYING_SLOT_VAR0, 0);

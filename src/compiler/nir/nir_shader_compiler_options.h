@@ -249,7 +249,7 @@ typedef enum {
    /**
     * Prefer keeping 32-bit fragment inputs used together in the same vec4.
     * This requires a nonzero max_fs_inputs in nir_opt_varyings.
-    * Use scalar packing if any inputs are 16-bit.
+    * Use scalar packing if any inputs are 16-bit or indirectly indexed.
     * Color inputs are packed separately.
     */
    nir_io_compaction_preserves_fs_input_vectors = BITFIELD_BIT(16),
