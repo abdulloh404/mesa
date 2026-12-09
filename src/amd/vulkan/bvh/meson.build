@@ -1,7 +1,7 @@
 # Copyright © 2022 Konstantin Seurer
 # SPDX-License-Identifier: MIT
 
-bvh_c_shaders = [
+bvh_shaders = [
   'encode',
   'encode_gfx12',
   'encode_triangles_gfx12',
@@ -13,8 +13,8 @@ bvh_c_shaders = [
   'update_gfx12',
 ]
 
-bvh_c_bins = []
-foreach s : bvh_c_shaders
+bvh_bins = []
+foreach s : bvh_shaders
   _src_name = '@0@.c'.format(s)
   _preproc_name = '@0@_preproc.c'.format(s)
   _binary_name = '@0@_nir.bin'.format(s)
@@ -27,7 +27,7 @@ foreach s : bvh_c_shaders
     depends: prog_ctn
   )
 
-  bvh_c_bins += custom_target(
+  bvh_bins += custom_target(
     _binary_name,
     input : shader_preproc,
     output : _binary_name,
