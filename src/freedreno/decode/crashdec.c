@@ -338,6 +338,9 @@ decode_ringbuffer(void)
             snapshot_contexts[n].timestamp_consumed = ringbuffers[id].retired_fence - 1;
             snapshot_contexts[n].timestamp_retired = ringbuffers[id].retired_fence;
 
+            /* The whole ring is dumped, so the dump spans [0, rbsize): */
+            snapshot_rb[n].start = 0;
+            snapshot_rb[n].end = ringbuffers[id].size / 4;
             snapshot_rb[n].rbsize = ringbuffers[id].size / 4;
             snapshot_rb[n].wptr = ringbuffers[id].wptr;
             snapshot_rb[n].rptr = ringbuffers[id].rptr;
