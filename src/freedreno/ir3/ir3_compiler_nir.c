@@ -1994,6 +1994,7 @@ emit_intrinsic_load_ssbo(struct ir3_context *ctx,
     * Note: isam also can't handle 8-bit loads.
     */
    if (!(nir_intrinsic_access(intr) & ACCESS_CAN_REORDER) ||
+       (nir_intrinsic_access(intr) & ACCESS_BYPASS_TP_HINT_IR3) ||
        (intr->def.num_components > 1 && !ctx->compiler->info->props.has_isam_v) ||
        (ctx->compiler->options.storage_8bit && intr->def.bit_size == 8) ||
        !ctx->compiler->has_isam_ssbo) {

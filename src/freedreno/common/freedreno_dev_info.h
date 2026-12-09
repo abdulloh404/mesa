@@ -334,6 +334,9 @@ struct fd_dev_info {
       /* Whether isam.v is supported to sample multiple components from SSBOs */
       bool has_isam_v;
 
+      /* Prefer ldib for read-only SSBO vector loads with a uniform address. */
+      bool use_ldib_for_uniform_ssbo_loads;
+
       /* Whether isam/stib/ldib have immediate offsets. */
       bool has_ssbo_imm_offsets;
 

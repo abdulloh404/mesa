@@ -1812,6 +1812,12 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
 
    OPT(s, nir_opt_sink, nir_move_const_undef);
 
+   /* Run this pass after the last optimization, because optimizations can
+    * create new loads.
+    */
+   if (so->compiler->info->props.use_ldib_for_uniform_ssbo_loads)
+      OPT(s, ir3_nir_opt_uniform_ssbo_loads);
+
    if (ir3_shader_debug & IR3_DBG_DISASM) {
       mesa_logi("----------------------");
       nir_log_shaderi(s);

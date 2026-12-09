@@ -808,6 +808,7 @@ a7xx_base = GPUProps(
         has_pc_dgen_so_cntl = True,
         has_eolm_eogm = True,
         has_generic_clear = True,
+        use_ldib_for_uniform_ssbo_loads = True,
 
         round_robin_errata = True,
         max_texel_buffer_range_elements = 1 << 27,
