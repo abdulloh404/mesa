@@ -16,8 +16,8 @@ nir_constant struct {
 
 #include "anv_bvh_defines.h"
 #define VK_USED_BUILD_FLAGS (VK_BUILD_FLAG_HAS_QUADS)
-#include "anv_bvh_helpers_c.h"
-#include "encode_c.h"
+#include "anv_bvh_helpers.h"
+#include "encode.h"
 
 /*
  * Update shader is spawned for number of leaves (leaf_node).

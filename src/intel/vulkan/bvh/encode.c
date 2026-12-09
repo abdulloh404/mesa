@@ -1,11 +1,20 @@
-/* Copyright © 2022 Friedrich Vock
+/* Copyright © 2022 Natalie Vock
  * Copyright © 2024 Intel Corporation
  * SPDX-License-Identifier: MIT
  */
 
-#version 460
+#include "ctn_nir_intrinsics.h"
 
-layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+nir_constant struct {
+   unsigned subgroup_size;
+   unsigned bvh_bounds_offset;
+   unsigned build_flags;
+   unsigned root_flags_offset;
+   unsigned morton_sort_wg_size;
+   unsigned morton_sort_kvs_per_thread;
+} spec_constants;
+
+__attribute__((__workgroup_size(32, 1, 1)));
 
 #include "anv_bvh_defines.h"
 #define VK_USED_BUILD_FLAGS ANV_ENCODE_BUILD_FLAGS
@@ -13,8 +22,8 @@ layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
 #include "encode.h"
 
 #define READY_TO_WRITE(offset) ((offset) < VK_NULL_BVH_OFFSET)
-#define ASSIGNED_NODE_TO_ENCODE ((gl_GlobalInvocationID.x + push_args.start_node_offset) \
-                                 < DEREF(args.header).ir_internal_node_count)
+#define ASSIGNED_NODE_TO_ENCODE ((global_invocation_id.x + push_args.start_node_offset) \
+                                 < args.header->ir_internal_node_count)
 
 /* Debugging helper: disable encoding by exiting early. Ensure compiler doesn't
  * dead code eliminate by comparing to value that should never evaluate as true.
@@ -24,19 +33,17 @@ layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
 
 /* IR_NODE refers to memory that holds IR NODEs which are to be encoded. */
 #define IR_NODE uint32_t
-#define NODE_OFFSET(node) (OFFSET(args.intermediate_bvh, ir_id_to_offset(node)))
+#define NODE_OFFSET(node) ((nir_global IR_NODE *)(args.intermediate_bvh + ir_id_to_offset(node)))
 
-layout(push_constant) uniform CONSTS {
-   encode_args push_args;
-};
-anv_batch_args args = DEREF(INDEX(anv_batch_args, push_args.batch_args,
-                                  push_args.batch_offset + gl_GlobalInvocationID.y));
+nir_push_const struct encode_args push_args;
+
+struct anv_batch_args args = push_args.batch_args[push_args.batch_offset + ((unsigned3)load_global_invocation_id()).y];
 
 void
 debug_dump(uint32_t offset, uint32_t value)
 {
-   REF(uint32_t) msg = REF(uint32_t)(OFFSET(args.output_bvh, offset));
-   DEREF(msg) = value;
+   nir_global uint32_t *msg = (uint32_t *)(args.output_bvh + offset);
+   *msg = value;
 }
 
 struct anv_cluster {
@@ -52,53 +59,53 @@ struct anv_cluster {
 
 /* cluster_size has to be a power of two and <32. */
 void
-anv_cluster_init(out anv_cluster cluster, uint32_t size)
+anv_cluster_init(struct anv_cluster *cluster, uint32_t size)
 {
-   cluster.idx = gl_SubgroupInvocationID & (size - 1);
-   cluster.cluster_id = gl_SubgroupInvocationID / size;
-   cluster.size = size;
+   cluster->idx = load_subgroup_invocation() & (size - 1);
+   cluster->cluster_id = load_subgroup_invocation() / size;
+   cluster->size = size;
 }
 
 #define anv_shuffle(cluster, cluster_idx, value) \
-   subgroupShuffle(value, (gl_SubgroupInvocationID & (~(cluster.size - 1))) + cluster_idx)
+   shuffle(value, (load_subgroup_invocation() & (~((cluster)->size - 1))) + cluster_idx)
 
 void
-encode_leaf_node(uint32_t type, IR_NODE child, uint64_t dst_node, REF(anv_accel_struct_header) dst_header)
+encode_leaf_node(uint32_t type, IR_NODE child, uint64_t dst_node, nir_global struct anv_accel_struct_header *dst_header)
 {
-   uint64_t src_node = NODE_OFFSET(child);
+   nir_global IR_NODE *src_node = NODE_OFFSET(child);
 
    if (DEBUG_EXIT_EARLY(type))
       return;
 
    switch (type) {
    case vk_ir_node_triangle: {
-      vk_ir_triangle_node src = DEREF(REF(vk_ir_triangle_node)(src_node));
+      bool encode_tri = true;
+      struct vk_ir_triangle_node src = *(nir_global struct vk_ir_triangle_node *)src_node;
 
       if (VK_TEST_BUILD_FLAG_HAS_QUADS) {
-         vk_ir_triangle_node_quad quad =
-            vk_ir_triangle_node_get_quad(REF(vk_ir_triangle_node)(src_node));
-         if (quad.triangle_id == VK_QUAD_TRIANGLE_ID_UNUSED) {
-            anv_encode_triangle(dst_node, src);
-         } else {
-            anv_encode_quad(dst_node, src, quad);
+         struct vk_ir_triangle_node_quad quad =
+            vk_ir_triangle_node_get_quad((nir_global struct vk_ir_triangle_node *)src_node);
+         if (quad.triangle_id != VK_QUAD_TRIANGLE_ID_UNUSED) {
+            anv_encode_quad((nir_global void *)dst_node, src, quad);
+            encode_tri = false;
          }
-         break;
       }
 
-      anv_encode_triangle(dst_node, src);
+      if (encode_tri)
+         anv_encode_triangle((nir_global void *)dst_node, src);
       break;
    }
    case vk_ir_node_aabb: {
-      vk_ir_aabb_node src = DEREF(REF(vk_ir_aabb_node)(src_node));
-      anv_encode_aabb(dst_node, src);
+      struct vk_ir_aabb_node src = *(nir_global struct vk_ir_aabb_node *)src_node;
+      anv_encode_aabb((nir_global void *)dst_node, src);
       break;
    }
    case vk_ir_node_instance: {
-      vk_ir_instance_node src = DEREF(REF(vk_ir_instance_node)(src_node));
-      anv_encode_instance(dst_node, src);
-      uint64_t instance_leaves_addr_base = args.instance_leaves_addr;
-      uint64_t slot = ir_id_to_offset(child) / SIZEOF(vk_ir_instance_node);
-      DEREF(INDEX(uint64_t, instance_leaves_addr_base, slot)) = dst_node;
+      struct vk_ir_instance_node src = *(nir_global struct vk_ir_instance_node *)src_node;
+      anv_encode_instance((nir_global void *)dst_node, src);
+      nir_global uint64_t *instance_leaves_addr_base = (uint64_t *)args.instance_leaves_addr;
+      uint64_t slot = ir_id_to_offset(child) / sizeof(struct vk_ir_instance_node);
+      instance_leaves_addr_base[slot] = dst_node;
       break;
    }
    }
@@ -109,45 +116,45 @@ encode_leaf_node(uint32_t type, IR_NODE child, uint64_t dst_node, REF(anv_accel_
  * Otherwise, it's a mixed node.
  */
 uint8_t
-determine_internal_node_type(anv_cluster cluster, uint32_t child, uint child_count)
+determine_internal_node_type(struct anv_cluster cluster, uint32_t child, uint32_t child_count)
 {
    if (child_count == 0)
-      return uint8_t(ANV_NODE_TYPE_INVALID);
+      return (uint8_t)ANV_NODE_TYPE_INVALID;
 
    uint32_t type = ir_id_to_type(child);
-   uint32_t first_type_of_child = subgroupClusteredMin(type, 8);
-   uint32_t second_type_of_child = subgroupClusteredMax(type, 8);
+   uint32_t first_type_of_child = reduce(type, nir_op_umin, 8);
+   uint32_t second_type_of_child = reduce(type, nir_op_umax, 8);
 
    if (first_type_of_child != second_type_of_child)
-      return uint8_t(ANV_NODE_TYPE_MIXED);
+      return (uint8_t)ANV_NODE_TYPE_MIXED;
 
    /* All children have same type. Now check what type they are. */
    switch (first_type_of_child){
    case vk_ir_node_triangle:
-      return uint8_t(ANV_NODE_TYPE_QUAD);
+      return (uint8_t)ANV_NODE_TYPE_QUAD;
    case vk_ir_node_aabb:
-      return uint8_t(ANV_NODE_TYPE_PROCEDURAL);
+      return (uint8_t)ANV_NODE_TYPE_PROCEDURAL;
    case vk_ir_node_instance:
-      return uint8_t(ANV_NODE_TYPE_INSTANCE);
+      return (uint8_t)ANV_NODE_TYPE_INSTANCE;
    case vk_ir_node_internal:
-      return uint8_t(ANV_NODE_TYPE_MIXED);
+      return (uint8_t)ANV_NODE_TYPE_MIXED;
    default:
-      return uint8_t(ANV_NODE_TYPE_INVALID);
+      return (uint8_t)ANV_NODE_TYPE_INVALID;
    }
 }
 
 vk_aabb
-quantize_bounds(vk_aabb aabb, vec3 base, i8vec3 exp)
+quantize_bounds(vk_aabb aabb, vec3 base, char3 exp)
 {
    vk_aabb quant_aabb;
    vec3 lower = aabb.min - base;
    vec3 upper = aabb.max - base;
 
-   vec3 qlower = ldexp(lower, -exp + 8);
-   vec3 qupper = ldexp(upper, -exp + 8);
+   vec3 qlower = op_ldexp(lower, (unsigned3)-exp + 8);
+   vec3 qupper = op_ldexp(upper, (unsigned3)-exp + 8);
 
-   qlower = min(max(floor(qlower), vec3(0.0)), vec3(255.0));
-   qupper = min(max(ceil(qupper), vec3(0.0)), vec3(255.0));
+   qlower = fclamp3(op_ffloor(qlower), 0.0f, 255.0f);
+   qupper = fclamp3(op_fceil(qupper), 0.0f, 255.0f);
 
    quant_aabb.min = qlower;
    quant_aabb.max = qupper;
@@ -157,104 +164,104 @@ quantize_bounds(vk_aabb aabb, vec3 base, i8vec3 exp)
 
 void
 encode_internal_node(uint32_t child, uint32_t child_block_offset_from_internal_node,
-                     uint child_count, vk_aabb child_aabb, uint32_t bvh_block_offset,
-                     anv_cluster cluster)
+                     uint32_t child_count, vk_aabb child_aabb, uint32_t bvh_block_offset,
+                     struct anv_cluster cluster)
 {
    if (DEBUG_EXIT_EARLY(child_count))
       return;
-   REF(anv_internal_node) dst_node =
-      REF(anv_internal_node)(OFFSET(args.output_bvh, ANV_RT_BLOCK_SIZE * bvh_block_offset));
+   nir_global struct anv_internal_node *dst_node =
+      (nir_global struct anv_internal_node *)(args.output_bvh + ANV_RT_BLOCK_SIZE * bvh_block_offset);
 
    bool valid_leaf = cluster.idx < child_count;
 
-   uint8_t block_incr_and_start_prim = uint8_t(0);
+   uint8_t block_incr_and_start_prim = (uint8_t)0;
 
    if (valid_leaf) {
       vk_aabb box;
-      box.min = subgroupClusteredMin(child_aabb.min, 8);
-      box.max = subgroupClusteredMax(child_aabb.max, 8);
+      box.min = reduce(child_aabb.min, nir_op_fmin, 8);
+      box.max = reduce(child_aabb.max, nir_op_fmax, 8);
 
       vk_aabb conservative_child_aabb = conservative_aabb(box);
 
-      float up = 1.0 + ULP;
-      ivec3 exp;
+      float up = 1.0f + ULP;
 
-      vec3 len = aabb_size(conservative_child_aabb) * up;
-      vec3 mant = frexp(len, exp);
+      float3 len = aabb_size(conservative_child_aabb) * up;
+      float3 mant = op_frexp_sig(len);
+      int3 exp = op_frexp_exp(len);
 
-      exp.x += int((mant.x > (255.0f / 256.0f)));
-      exp.y += int((mant.y > (255.0f / 256.0f)));
-      exp.z += int((mant.z > (255.0f / 256.0f)));
+      exp[0] += (int)(mant.x > (255.0f / 256.0f));
+      exp[1] += (int)(mant.y > (255.0f / 256.0f));
+      exp[2] += (int)(mant.z > (255.0f / 256.0f));
 
-      i8vec3 exponent_i8 = i8vec3(exp);
-      i8vec3 exp_i8 = {max(int8_t(-128), exponent_i8.x),
-                       max(int8_t(-128), exponent_i8.y),
-                       max(int8_t(-128), exponent_i8.z)};
+      char3 exponent_i8 = (char3)exp;
+      char3 exp_i8 = {op_imax((char)-128, exponent_i8.x),
+                       op_imax((char)-128, exponent_i8.y),
+                       op_imax((char)-128, exponent_i8.z)};
 
       uint8_t node_type = determine_internal_node_type(cluster, child, child_count);
 
       if (cluster.idx == 0) {
-         DEREF(dst_node).child_block_offset = child_block_offset_from_internal_node;
-         DEREF(dst_node).lower[0] = conservative_child_aabb.min.x;
-         DEREF(dst_node).lower[1] = conservative_child_aabb.min.y;
-         DEREF(dst_node).lower[2] = conservative_child_aabb.min.z;
-         DEREF(dst_node).exp_x = exp_i8[0];
-         DEREF(dst_node).exp_y = exp_i8[1];
-         DEREF(dst_node).exp_z = exp_i8[2];
-         DEREF(dst_node).node_mask = uint8_t(0xff);
-         DEREF(dst_node).node_type = node_type;
-         DEREF(dst_node).pad = uint8_t(0);
+         dst_node->child_block_offset = child_block_offset_from_internal_node;
+         dst_node->lower[0] = conservative_child_aabb.min.x;
+         dst_node->lower[1] = conservative_child_aabb.min.y;
+         dst_node->lower[2] = conservative_child_aabb.min.z;
+         dst_node->exp_x = exp_i8[0];
+         dst_node->exp_y = exp_i8[1];
+         dst_node->exp_z = exp_i8[2];
+         dst_node->node_mask = (uint8_t)0xff;
+         dst_node->node_type = node_type;
+         dst_node->pad = (uint8_t)0;
 
          if (ANV_TEST_BUILD_FLAG_WRITE_LOOKUP_MAPS_FOR_UPDATE &&
              args.parent_child_count_map != 0) {
-            DEREF(INDEX(uint8_t, args.parent_child_count_map, bvh_block_offset)) =
-               uint8_t(child_count);
+            ((nir_global uint8_t *)args.parent_child_count_map)[bvh_block_offset] =
+               (uint8_t)child_count;
          }
       }
 
       child_aabb = conservative_aabb(child_aabb);
       vk_aabb quantize_aabb = quantize_bounds(child_aabb, conservative_child_aabb.min, exp_i8);
 
-      DEREF(dst_node).lower_x[cluster.idx] = uint8_t(quantize_aabb.min.x);
-      DEREF(dst_node).lower_y[cluster.idx] = uint8_t(quantize_aabb.min.y);
-      DEREF(dst_node).lower_z[cluster.idx] = uint8_t(quantize_aabb.min.z);
-      DEREF(dst_node).upper_x[cluster.idx] = uint8_t(quantize_aabb.max.x);
-      DEREF(dst_node).upper_y[cluster.idx] = uint8_t(quantize_aabb.max.y);
-      DEREF(dst_node).upper_z[cluster.idx] = uint8_t(quantize_aabb.max.z);
+      dst_node->lower_x[cluster.idx] = (uint8_t)quantize_aabb.min.x;
+      dst_node->lower_y[cluster.idx] = (uint8_t)quantize_aabb.min.y;
+      dst_node->lower_z[cluster.idx] = (uint8_t)quantize_aabb.min.z;
+      dst_node->upper_x[cluster.idx] = (uint8_t)quantize_aabb.max.x;
+      dst_node->upper_y[cluster.idx] = (uint8_t)quantize_aabb.max.y;
+      dst_node->upper_z[cluster.idx] = (uint8_t)quantize_aabb.max.z;
 
       /* blockIncr and child_block_offset are how HW used to find children during traversal.
        * If not set properly, gpu could hang.
        */
       uint32_t type = ir_id_to_type(child);
-      block_incr_and_start_prim = type == vk_ir_node_instance ? uint8_t(2) : uint8_t(1);
+      block_incr_and_start_prim = type == vk_ir_node_instance ? (uint8_t)2 : (uint8_t)1;
       /* for a mixed node, encode type of each children in startPrim in childdata */
-      if (node_type == uint8_t(ANV_NODE_TYPE_MIXED))
+      if (node_type == (uint8_t)ANV_NODE_TYPE_MIXED)
          switch (type) {
          case vk_ir_node_triangle:
-            block_incr_and_start_prim |= uint8_t(ANV_NODE_TYPE_QUAD) << 2;
+            block_incr_and_start_prim |= (uint8_t)ANV_NODE_TYPE_QUAD << 2;
             break;
          case vk_ir_node_aabb:
-            block_incr_and_start_prim |= uint8_t(ANV_NODE_TYPE_PROCEDURAL) << 2;
+            block_incr_and_start_prim |= (uint8_t)ANV_NODE_TYPE_PROCEDURAL << 2;
             break;
          case vk_ir_node_instance:
-            block_incr_and_start_prim |= uint8_t(ANV_NODE_TYPE_INSTANCE) << 2;
+            block_incr_and_start_prim |= (uint8_t)ANV_NODE_TYPE_INSTANCE << 2;
             break;
          case vk_ir_node_internal:
-            block_incr_and_start_prim |= uint8_t(ANV_NODE_TYPE_MIXED) << 2;
+            block_incr_and_start_prim |= (uint8_t)ANV_NODE_TYPE_MIXED << 2;
             break;
          default:
-            block_incr_and_start_prim |= uint8_t(ANV_NODE_TYPE_INVALID) << 2;
+            block_incr_and_start_prim |= (uint8_t)ANV_NODE_TYPE_INVALID << 2;
             break;
       }
    } else {
-      DEREF(dst_node).lower_x[cluster.idx] = uint8_t(0x80);
-      DEREF(dst_node).lower_y[cluster.idx] = uint8_t(0);
-      DEREF(dst_node).lower_z[cluster.idx] = uint8_t(0);
-      DEREF(dst_node).upper_x[cluster.idx] = uint8_t(0);
-      DEREF(dst_node).upper_y[cluster.idx] = uint8_t(0);
-      DEREF(dst_node).upper_z[cluster.idx] = uint8_t(0);
+      dst_node->lower_x[cluster.idx] = (uint8_t)0x80;
+      dst_node->lower_y[cluster.idx] = (uint8_t)0;
+      dst_node->lower_z[cluster.idx] = (uint8_t)0;
+      dst_node->upper_x[cluster.idx] = (uint8_t)0;
+      dst_node->upper_y[cluster.idx] = (uint8_t)0;
+      dst_node->upper_z[cluster.idx] = (uint8_t)0;
    }
-   DEREF(dst_node).data[cluster.idx].block_incr_and_start_prim = block_incr_and_start_prim;
+   dst_node->data[cluster.idx].block_incr_and_start_prim = block_incr_and_start_prim;
 }
 
 /* Collapse nodes until reaching 6 children, which typically can be
@@ -267,12 +274,12 @@ encode_internal_node(uint32_t child, uint32_t child_block_offset_from_internal_n
  * is found to be real (not collapsed node.)
  */
 uint32_t
-find_children(vk_ir_box_node src, inout uint32_t children[6],
-              inout uint32_t collapsed_nodes[6],
-              out uint32_t collapsed_child_count, bool defer_collapse)
+find_children(struct vk_ir_box_node src, uint32_t *children,
+              uint32_t *collapsed_nodes,
+              uint32_t *collapsed_child_count, bool defer_collapse)
 {
    uint32_t found_child_count = 0;
-   collapsed_child_count = 0;
+   *collapsed_child_count = 0;
 
    /* Initial node can have at most two children */
    for (uint32_t i = 0; i < 2; ++i)
@@ -290,7 +297,7 @@ find_children(vk_ir_box_node src, inout uint32_t children[6],
          if (ir_id_to_type(children[i]) != vk_ir_node_internal)
             continue;
 
-         vk_aabb bounds = DEREF(REF(vk_ir_node)NODE_OFFSET(children[i])).aabb;
+         struct vk_aabb bounds = ((nir_global struct vk_ir_node *)NODE_OFFSET(children[i]))->aabb;
 
          float surface_area = aabb_half_surface_area(bounds);
          if (surface_area > largest_surface_area) {
@@ -301,18 +308,18 @@ find_children(vk_ir_box_node src, inout uint32_t children[6],
 
       if (collapsed_child_index != -1) {
          /* If deferred, save nodes to collapse later */
-         if (defer_collapse && collapsed_child_count < 6)
-            collapsed_nodes[collapsed_child_count] =
+         if (defer_collapse && *collapsed_child_count < 6)
+            collapsed_nodes[*collapsed_child_count] =
                ir_id_to_offset(children[collapsed_child_index]);
-         collapsed_child_count++;
+         (*collapsed_child_count)++;
 
          /* Once I found a good vk_ir_node_internal child, try to connect myself
           * to this child's children, i.e. my grandchildren. Grandchildren can be
           * internal nodes or leaves.
           */
-         REF(vk_ir_box_node) child_node =
-            REF(vk_ir_box_node)NODE_OFFSET(children[collapsed_child_index]);
-         IR_NODE grandchildren[2] = DEREF(child_node).children;
+         nir_global struct vk_ir_box_node *child_node =
+            (struct vk_ir_box_node *)NODE_OFFSET(children[collapsed_child_index]);
+         IR_NODE grandchildren[2] = child_node->children;
          uint32_t valid_grandchild_count = 0;
 
          if (grandchildren[1] != VK_BVH_INVALID_NODE)
@@ -340,53 +347,54 @@ find_children(vk_ir_box_node src, inout uint32_t children[6],
             children[collapsed_child_index] = children[found_child_count];
          }
          if (!defer_collapse)
-            DEREF(child_node).bvh_offset = VK_NULL_BVH_OFFSET;
+            child_node->bvh_offset = VK_NULL_BVH_OFFSET;
       } else
          break;
    }
    return found_child_count;
 }
 
-void
+__attribute__((__compute_entry)) void
 main()
 {
+   unsigned3 global_invocation_id = load_global_invocation_id();
    /* Each lane will process one vk_ir_node_internal. The root node is sitting
     * at the end of the IR BVH, and we let the lane with
     * gl_GlobalInvocationID.x == 0 to take care of it.
     */
    uint32_t global_id =
-      clamp(DEREF(args.header).ir_internal_node_count -
-            (gl_GlobalInvocationID.x + push_args.start_node_offset + 1),
-            0, DEREF(args.header).ir_internal_node_count - 1);
+      uclamp1(args.header->ir_internal_node_count -
+            (global_invocation_id.x + push_args.start_node_offset + 1),
+            0, args.header->ir_internal_node_count - 1);
 
    uint32_t intermediate_leaf_node_size = vk_ir_node_size(args.geometry_type);
 
    /* Each invocation cluster encodes one internal node. */
-   anv_cluster cluster;
-   anv_cluster_init(cluster, 8);
+   struct anv_cluster cluster;
+   anv_cluster_init(&cluster, 8);
 
    uint32_t intermediate_leaf_nodes_size =
       args.leaf_node_count * intermediate_leaf_node_size;
 
-   REF(vk_ir_box_node) intermediate_internal_nodes =
-      REF(vk_ir_box_node)OFFSET(args.intermediate_bvh,
+   nir_global struct vk_ir_box_node *intermediate_internal_nodes =
+      (struct vk_ir_box_node *)(args.intermediate_bvh +
                                 intermediate_leaf_nodes_size);
-   REF(vk_ir_box_node) src_node =
-      INDEX(vk_ir_box_node, intermediate_internal_nodes, global_id);
-   vk_ir_box_node src = DEREF(src_node);
+   nir_global struct vk_ir_box_node *src_node =
+      &intermediate_internal_nodes[global_id];
+   struct vk_ir_box_node src = *src_node;
 
-   bool is_root_node = (gl_GlobalInvocationID.x + push_args.start_node_offset) == 0;
+   bool is_root_node = (global_invocation_id.x + push_args.start_node_offset) == 0;
 
-   REF(anv_accel_struct_header) header =
-      REF(anv_accel_struct_header)(args.output_bvh - ANV_RT_BVH_HEADER_SIZE);
+   nir_global struct anv_accel_struct_header *header =
+      (struct anv_accel_struct_header *)(args.output_bvh - ANV_RT_BVH_HEADER_SIZE);
 
    if (is_root_node) {
       /* Tracks BLOCK where the next children should be encoded. */
-      DEREF(args.header).dst_node_offset = 1;
-      DEREF(header).instance_count = 0;
-      DEREF(header).root_flags = src.flags;
+      args.header->dst_node_offset = 1;
+      header->instance_count = 0;
+      header->root_flags = src.flags;
       if (ANV_TEST_BUILD_FLAG_WRITE_LOOKUP_MAPS_FOR_UPDATE && args.parent_child_map != 0) {
-         DEREF(INDEX(uint32_t, args.parent_child_map, 0)) = VK_NULL_BVH_OFFSET;
+         ((nir_global uint32_t *)args.parent_child_map)[0] = VK_NULL_BVH_OFFSET;
       }
    }
 
@@ -408,7 +416,7 @@ main()
     */
    if (ASSIGNED_NODE_TO_ENCODE) {
       found_child_count = find_children(src, children, collapsed_nodes,
-                                        collapsed_child_count, true);
+                                        &collapsed_child_count, true);
 
       /* Count the number of instance children found. For each one found,
        * it contributes to 2 blocks to dst_node_offset
@@ -430,14 +438,13 @@ main()
     */
    for (;;) {
       /* Make changes to the current node's BVH offset value visible. */
-      memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
-                    gl_SemanticsAcquire | gl_SemanticsMakeVisible);
+      barrier(SCOPE_NONE, SCOPE_DEVICE, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_AVAILABLE | NIR_MEMORY_MAKE_VISIBLE, nir_var_mem_global);
 
       /* Indicate where this internal node should be encoded. Offset measured
        * in number of 64B blocks and started from output_bvh.
        */
       if (bvh_block_offset == VK_UNKNOWN_BVH_OFFSET)
-         bvh_block_offset = DEREF(src_node).bvh_offset;
+         bvh_block_offset = src_node->bvh_offset;
 
       /* The invocation that processes this node is spinning, since its parent
        * hasn't told it bvh_offset
@@ -448,7 +455,8 @@ main()
           * so other invocations know where to start encoding
           */
          first_child_block =
-            atomicAdd(DEREF(args.header).dst_node_offset, num_blocks_to_add);
+            deref_atomic(&args.header->dst_node_offset, num_blocks_to_add,
+                         ACCESS_COHERENT, nir_atomic_op_iadd);
 
          /* Yes, we are potentially calling find_children again here. This is to
           * handle an edge case where some bvh trees have nodes with only a single
@@ -458,7 +466,7 @@ main()
           * we find them.
           */
          if (collapsed_child_count > 6)
-            find_children(src, children, collapsed_nodes, collapsed_child_count, false);
+            find_children(src, children, collapsed_nodes, &collapsed_child_count, false);
 
          BLOCK child_offset = first_child_block;
          for (uint32_t i = 0; i < found_child_count; ++i) {
@@ -466,9 +474,9 @@ main()
             uint32_t type = ir_id_to_type(children[i]);
 
             if (type == vk_ir_node_internal) {
-               REF(vk_ir_box_node) child_node =
-                  REF(vk_ir_box_node)NODE_OFFSET(children[i]);
-               DEREF(child_node).bvh_offset = child_offset;
+               nir_global struct vk_ir_box_node *child_node =
+                  (struct vk_ir_box_node *)NODE_OFFSET(children[i]);
+               child_node->bvh_offset = child_offset;
             }
             child_offset += (type == vk_ir_node_instance) ? 2 : 1;
          }
@@ -477,13 +485,12 @@ main()
           * so whichever lane that would have processed it will return.
           */
          for (uint32_t i = 0; i < collapsed_child_count; i++) {
-            REF(vk_ir_box_node) child_node =
-               REF(vk_ir_box_node)OFFSET(args.intermediate_bvh, collapsed_nodes[i]);
-            DEREF(child_node).bvh_offset = VK_NULL_BVH_OFFSET;
+            nir_global struct vk_ir_box_node *child_node =
+               (struct vk_ir_box_node *)(args.intermediate_bvh + collapsed_nodes[i]);
+            child_node->bvh_offset = VK_NULL_BVH_OFFSET;
          }
          /* Make changes to the children's BVH offset value available to child threads. */
-         memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
-                       gl_SemanticsRelease | gl_SemanticsMakeAvailable);
+         barrier(SCOPE_NONE, SCOPE_DEVICE, NIR_MEMORY_ACQ_REL | NIR_MEMORY_MAKE_AVAILABLE | NIR_MEMORY_MAKE_VISIBLE, nir_var_mem_global);
       }
 
       /* While all work prior was performed with each simd lane working on
@@ -491,23 +498,23 @@ main()
        * working together on same internal node. Walk through each ready node
        * and encode in concert.
        */
-      while (READY_TO_WRITE(subgroupClusteredMin(bvh_block_offset, 8))) {
+      while (READY_TO_WRITE(reduce(bvh_block_offset, nir_op_umin, 8))) {
          /* Select next ready simd lane to write */
          uint32_t idx = (READY_TO_WRITE(bvh_block_offset)) ? cluster.idx : -1;
-         idx = subgroupClusteredMin(idx, 8);
+         idx = reduce(idx, nir_op_umin, 8);
 
          /* Propagate src child and dest blocks of next simd lane to other lanes */
          IR_NODE child = VK_BVH_INVALID_NODE;
-         BLOCK child_block = anv_shuffle(cluster, idx, first_child_block);
-         BLOCK internal_node_block = anv_shuffle(cluster, idx, bvh_block_offset);
-         vk_aabb child_aabb = {vec3(INFINITY), vec3(-INFINITY)};
-         bvh_block_offset = (cluster.idx == idx) ? VK_NULL_BVH_OFFSET
+         BLOCK child_block = anv_shuffle(&cluster, idx, first_child_block);
+         BLOCK internal_node_block = anv_shuffle(&cluster, idx, bvh_block_offset);
+         vk_aabb child_aabb = {INFINITY, -INFINITY};
+         bvh_block_offset = (cluster.idx == idx) ? (uint32_t)VK_NULL_BVH_OFFSET
                                                  : bvh_block_offset;
          if (cluster.idx >= 6)
             continue;
-         if (cluster.idx < anv_shuffle(cluster, idx, found_child_count)) {
+         if (cluster.idx < anv_shuffle(&cluster, idx, found_child_count)) {
             for (uint32_t i = 0; ; i++) {
-               child = anv_shuffle(cluster, idx, children[i]);
+               child = anv_shuffle(&cluster, idx, children[i]);
                if (i == cluster.idx)
                   break;
 
@@ -520,7 +527,7 @@ main()
             }
 
             if (child != VK_BVH_INVALID_NODE)
-               child_aabb = DEREF(REF(vk_ir_node)NODE_OFFSET(child)).aabb;
+               child_aabb = ((nir_global struct vk_ir_node *)NODE_OFFSET(child))->aabb;
 
             uint32_t type = ir_id_to_type(child);
             if (ANV_TEST_BUILD_FLAG_WRITE_LOOKUP_MAPS_FOR_UPDATE &&
@@ -533,17 +540,17 @@ main()
                   /* Block offset 0 is assigned to root, so avoid accidental
                    * assignment.
                    */
-                  DEREF(INDEX(uint32_t, args.leaf_block_offset_map, leaf_id)) =
+                  ((nir_global uint32_t *)args.leaf_block_offset_map)[leaf_id] =
                      (child_block != 0) ? child_block : VK_NULL_BVH_OFFSET;
 
                   if (VK_TEST_BUILD_FLAG_HAS_QUADS && type == vk_ir_node_triangle) {
-                     vk_ir_triangle_node src = DEREF(REF(vk_ir_triangle_node)NODE_OFFSET(child));
-                     vk_ir_triangle_node_quad quad =
-                        vk_ir_triangle_node_get_quad(REF(vk_ir_triangle_node)NODE_OFFSET(child));
+                     struct vk_ir_triangle_node src = *(nir_global struct vk_ir_triangle_node *)NODE_OFFSET(child);
+                     struct vk_ir_triangle_node_quad quad =
+                        vk_ir_triangle_node_get_quad((nir_global struct vk_ir_triangle_node *)NODE_OFFSET(child));
                      if (quad.triangle_id != VK_QUAD_TRIANGLE_ID_UNUSED) {
                         uint32_t merge_id = quad.triangle_id & 0x0fffffff;
                         uint32_t merge_leaf_id = leaf_id - src.triangle_id + merge_id;
-                        DEREF(INDEX(uint32_t, args.leaf_block_offset_map, merge_leaf_id)) =
+                        ((nir_global uint32_t *)args.leaf_block_offset_map)[merge_leaf_id] =
                            VK_NULL_BVH_OFFSET;
                      }
                   }
@@ -553,29 +560,29 @@ main()
                if (type != vk_ir_node_instance && child_block != 0) {
                   uint32_t pcm = 0;
                   pcm = internal_node_block | (cluster.idx << 26);
-                  DEREF(INDEX(uint32_t, args.parent_child_map, child_block)) = pcm;
+                  ((nir_global uint32_t *)args.parent_child_map)[child_block] = pcm;
                }
             }
 
             if (child != VK_BVH_INVALID_NODE && type != vk_ir_node_internal) {
-               encode_leaf_node(type, child, BLOCK_OFFSET(child_block),
+               encode_leaf_node(type, child, (uint64_t)BLOCK_OFFSET(child_block),
                                 header);
             }
          }
 
          BLOCK child_block_offset =
-            anv_shuffle(cluster, 0, child_block) - internal_node_block;
+            anv_shuffle(&cluster, 0, child_block) - internal_node_block;
          encode_internal_node(child, child_block_offset,
-                              anv_shuffle(cluster, idx, found_child_count),
+                              anv_shuffle(&cluster, idx, found_child_count),
                               child_aabb, internal_node_block, cluster);
       }
 
       uint32_t is_done = (bvh_block_offset == VK_NULL_BVH_OFFSET) ? 1 : 0;
-      if (subgroupClusteredAdd(is_done, 8) == 8)
+      if (reduce(is_done, nir_op_iadd, 8) == 8)
          break;
    }
 
    if (is_root_node) {
-      DEREF(header).aabb = src.base.aabb;
+      header->aabb = src.base.aabb;
    }
 }

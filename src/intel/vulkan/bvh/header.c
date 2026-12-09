@@ -16,7 +16,7 @@ nir_constant struct {
 
 #include "anv_bvh_defines.h"
 #define VK_USED_BUILD_FLAGS (0)
-#include "anv_bvh_helpers_c.h"
+#include "anv_bvh_helpers.h"
 
 nir_push_const struct header_args args;
 
