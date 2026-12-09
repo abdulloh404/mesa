@@ -110,6 +110,7 @@ struct lp_setup_context
    unsigned multisample:1;
    unsigned rectangular_lines:1;
    unsigned cullmode:2; /**< PIPE_FACE_x */
+   unsigned conservative_raster_mode:2; /**< PIPE_CONSERVATIVE_RASTER_x */
    unsigned bottom_edge_rule:1;
    unsigned sample_locations_enabled:1;
    float pixel_offset;
@@ -300,7 +301,8 @@ lp_setup_bin_triangle(struct lp_setup_context *setup,
                       bool opaque,
                       const struct u_rect *bbox,
                       int nr_planes,
-                      unsigned scissor_index);
+                      unsigned scissor_index,
+                      bool conservative);
 
 bool
 lp_setup_bin_rectangle(struct lp_setup_context *setup,
