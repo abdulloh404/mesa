@@ -18,6 +18,13 @@
 extern "C" {
 #endif
 
+/* Upper limits of the words that one operation takes */
+#define ETNA_BLT_CLEAR_WORDS     48
+#define ETNA_BLT_COPY_WORDS      46
+#define ETNA_BLT_INPLACE_WORDS   22
+#define ETNA_BLT_GENMIPMAP_WORDS (34 + 4 * (EIL_MAX_MIP_LEVELS - 1))
+#define ETNA_BLT_FLUSH_WORDS     (2 * 2)  /* two cache flushes */
+
 /* src/dest info for image operations */
 struct etna_blt_surf {
    unsigned downsample_x : 1; /* Downsample in x direction */

@@ -155,7 +155,7 @@ emit_blt_clearimage(struct etna_context *ctx, const struct etna_blt_clear_op *op
 {
    struct etna_cmd_stream *stream = ctx->stream;
 
-   etna_cmd_stream_reserve(stream, 64*2); /* Make sure BLT op doesn't get broken up */
+   etna_cmd_stream_reserve(stream, ETNA_BLT_CLEAR_WORDS); /* Make sure BLT op doesn't get broken up */
    ETNA_CONTEXT_ATOMIC_EMIT(ctx);
 
    etna_blt_emit_clear(&ctx->blit_emitter, op);
@@ -170,7 +170,7 @@ emit_blt_copyimage(struct etna_context *ctx, const struct etna_blt_copy_op *op)
 {
    struct etna_cmd_stream *stream = ctx->stream;
 
-   etna_cmd_stream_reserve(stream, 64*2); /* Never allow BLT sequences to be broken up */
+   etna_cmd_stream_reserve(stream, ETNA_BLT_COPY_WORDS); /* Never allow BLT sequences to be broken up */
    ETNA_CONTEXT_ATOMIC_EMIT(ctx);
 
    etna_blt_emit_copy(&ctx->blit_emitter, op);
@@ -185,7 +185,7 @@ emit_blt_inplace(struct etna_context *ctx, const struct etna_blt_inplace_op *op)
 {
    struct etna_cmd_stream *stream = ctx->stream;
 
-   etna_cmd_stream_reserve(stream, 64*2); /* Never allow BLT sequences to be broken up */
+   etna_cmd_stream_reserve(stream, ETNA_BLT_INPLACE_WORDS); /* Never allow BLT sequences to be broken up */
    ETNA_CONTEXT_ATOMIC_EMIT(ctx);
 
    etna_blt_emit_inplace(&ctx->blit_emitter, op);
@@ -200,7 +200,7 @@ emit_blt_genmipmap(struct etna_context *ctx, const struct etna_blt_genmipmap_op 
 {
    struct etna_cmd_stream *stream = ctx->stream;
 
-   etna_cmd_stream_reserve(stream, 64*2); /* Never allow BLT sequences to be broken up */
+   etna_cmd_stream_reserve(stream, ETNA_BLT_FLUSH_WORDS + ETNA_BLT_GENMIPMAP_WORDS); /* Never allow BLT sequences to be broken up */
    ETNA_CONTEXT_ATOMIC_EMIT(ctx);
 
    etna_set_state(stream, VIVS_GL_FLUSH_CACHE, 0x00000c23);

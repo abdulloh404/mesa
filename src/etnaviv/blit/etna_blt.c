@@ -81,6 +81,7 @@ etna_blt_emit_clear(const struct etna_blit_emitter *emitter,
                     const struct etna_blt_clear_op *op)
 {
    struct etna_cs *cs = emitter->cs;
+   ASSERTED const uint32_t start = cs->offset;
 
    etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000001);
    assert(op->dest.bpp);
@@ -117,6 +118,8 @@ etna_blt_emit_clear(const struct etna_blit_emitter *emitter,
    etna_cs_set_state(cs, VIVS_BLT_COMMAND, VIVS_BLT_COMMAND_COMMAND_CLEAR_IMAGE);
    etna_cs_set_state(cs, VIVS_BLT_SET_COMMAND, 0x00000003);
    etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000000);
+
+   assert(cs->offset - start <= ETNA_BLT_CLEAR_WORDS);
 }
 
 /* Copy (a subset of) an image to another image. */
@@ -125,6 +128,7 @@ etna_blt_emit_copy(const struct etna_blit_emitter *emitter,
                    const struct etna_blt_copy_op *op)
 {
    struct etna_cs *cs = emitter->cs;
+   ASSERTED const uint32_t start = cs->offset;
 
    etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000001);
    etna_cs_set_state(cs, VIVS_BLT_CONFIG,
@@ -162,6 +166,8 @@ etna_blt_emit_copy(const struct etna_blit_emitter *emitter,
    etna_cs_set_state(cs, VIVS_BLT_COMMAND, VIVS_BLT_COMMAND_COMMAND_COPY_IMAGE);
    etna_cs_set_state(cs, VIVS_BLT_SET_COMMAND, 0x00000003);
    etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000000);
+
+   assert(cs->offset - start <= ETNA_BLT_COPY_WORDS);
 }
 
 /* Emit in-place resolve using BLT. */
@@ -170,6 +176,7 @@ etna_blt_emit_inplace(const struct etna_blit_emitter *emitter,
                       const struct etna_blt_inplace_op *op)
 {
    struct etna_cs *cs = emitter->cs;
+   ASSERTED const uint32_t start = cs->offset;
 
    assert(op->bpp > 0 && util_is_power_of_two_nonzero(op->bpp));
 
@@ -187,6 +194,8 @@ etna_blt_emit_inplace(const struct etna_blit_emitter *emitter,
    etna_cs_set_state(cs, VIVS_BLT_COMMAND, 0x00000004);
    etna_cs_set_state(cs, VIVS_BLT_SET_COMMAND, 0x00000003);
    etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000000);
+
+   assert(cs->offset - start <= ETNA_BLT_INPLACE_WORDS);
 }
 
 /* Emit genmipamp using BLT. */
@@ -195,6 +204,7 @@ etna_blt_emit_genmipmap(const struct etna_blit_emitter *emitter,
                         const struct etna_blt_genmipmap_op *op)
 {
    struct etna_cs *cs = emitter->cs;
+   ASSERTED const uint32_t start = cs->offset;
 
    assert(op->num_levels <= EIL_MAX_MIP_LEVELS - 1);
 
@@ -234,4 +244,6 @@ etna_blt_emit_genmipmap(const struct etna_blit_emitter *emitter,
    etna_cs_set_state(cs, VIVS_BLT_COMMAND, VIVS_BLT_COMMAND_COMMAND_GEN_MIPMAPS);
    etna_cs_set_state(cs, VIVS_BLT_SET_COMMAND, 0x00000003);
    etna_cs_set_state(cs, VIVS_BLT_ENABLE, 0x00000000);
+
+   assert(cs->offset - start <= ETNA_BLT_GENMIPMAP_WORDS);
 }
