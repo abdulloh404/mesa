@@ -67,6 +67,14 @@ if with_platform_android
   vulkan_lite_runtime_deps += [dep_android, idep_u_gralloc]
 endif
 
+if with_vulkan_dx
+  vulkan_lite_runtime_files += files('vk_dxcore.cpp')
+  vulkan_lite_runtime_deps += dep_dxheaders
+  if with_platform_windows
+    vulkan_lite_runtime_files += files('vk_dxgi.cpp')
+  endif
+endif
+
 vk_common_entrypoints = custom_target(
   'vk_common_entrypoints',
   input : [vk_entrypoints_gen, vk_api_xml],

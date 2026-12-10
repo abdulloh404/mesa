@@ -21,14 +21,47 @@
  * IN THE SOFTWARE.
  */
 
-#ifndef DZN_DXGI_H
-#define DZN_DXGI_H
+#ifndef VK_DX_ADAPTER_H
+#define VK_DX_ADAPTER_H
 
-#include <dxgi1_4.h>
+#include <vulkan/vulkan_core.h>
 
-struct dzn_instance;
+#include <wsl/winadapter.h>
 
-IDXGIFactory4 *
-dxgi_get_factory(bool debug);
+#include <stdbool.h>
 
-#endif /* DZN_DXGI_H */
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct vk_dx_adapter_info {
+   uint32_t vendor_id;
+   uint32_t device_id;
+   uint32_t subsys_id;
+   uint32_t revision;
+   uint64_t shared_system_memory;
+   uint64_t dedicated_system_memory;
+   uint64_t dedicated_video_memory;
+   LUID adapter_luid;
+   bool is_warp;
+   char description[128];
+};
+
+typedef VkResult (*vk_dx_adapter_cb)(const struct vk_dx_adapter_info *info,
+                                     IUnknown *adapter, void *user_data);
+
+/* Calls func for each DXCore or DXGI adapter, skipping those for which it
+ * returns VK_ERROR_INCOMPATIBLE_DRIVER and returning any other error.
+ * Returns VK_ERROR_INCOMPATIBLE_DRIVER if DXCore or DXGI is unavailable.
+ */
+VkResult vk_dxcore_adapter_foreach(vk_dx_adapter_cb func, void *user_data);
+
+#ifdef _WIN32
+VkResult vk_dxgi_adapter_foreach(vk_dx_adapter_cb func, void *user_data);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* VK_DX_ADAPTER_H */

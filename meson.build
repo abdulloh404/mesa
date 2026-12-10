@@ -747,6 +747,12 @@ if dep_dxheaders.found()
   endif
 endif
 
+# DirectX adapter enumeration in the Vulkan runtime
+with_vulkan_dx = with_any_vk and dep_dxheaders.found()
+if with_vulkan_dx
+  pre_args += '-DHAVE_VULKAN_DX'
+endif
+
 _with_gallium_d3d12_video = get_option('gallium-d3d12-video')
 with_gallium_d3d12_video = false
 if with_gallium_d3d12 and not _with_gallium_d3d12_video.disabled()
