@@ -7,7 +7,7 @@
 #ifndef BVH_BUILD_HELPERS_H
 #define BVH_BUILD_HELPERS_H
 
-#include "vk_bvh_helpers_c.h"
+#include "vk_bvh_helpers.h"
 
 uint32_t
 id_to_offset(uint32_t id)

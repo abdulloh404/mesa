@@ -39,7 +39,7 @@ __attribute__((__workgroup_size(1024, 1, 1)));
 #define USE_GLOBAL_SYNC
 #define VK_USE_PREFIX_SCAN
 #define VK_WORKGROUP_SIZE PLOC_WORKGROUP_SIZE
-#include "vk_bvh_helpers_c.h"
+#include "vk_bvh_helpers.h"
 
 nir_push_const struct ploc_args args;
 

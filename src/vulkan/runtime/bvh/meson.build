@@ -18,46 +18,6 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-spirv_include_dir = dir_source_root + '/src/compiler/spirv'
-vk_bvh_include_dir = dir_source_root + '/src/vulkan/runtime/bvh'
-
-vk_bvh_includes = files(
-  'leaf.h',
-  'pair_triangles.h',
-  'vk_bvh_defines.h',
-  'vk_bvh_helpers.h',
-  'vk_debug.h',
-  spirv_include_dir + '/spirv_internal_exts.h',
-)
-
-vk_glsl_shader_extensions = [
-  'GL_GOOGLE_include_directive',
-  'GL_EXT_control_flow_attributes',
-  'GL_EXT_shader_explicit_arithmetic_types_int8',
-  'GL_EXT_shader_explicit_arithmetic_types_int16',
-  'GL_EXT_shader_explicit_arithmetic_types_int32',
-  'GL_EXT_shader_explicit_arithmetic_types_int64',
-  'GL_EXT_shader_explicit_arithmetic_types_float16',
-  'GL_EXT_scalar_block_layout',
-  'GL_EXT_buffer_reference',
-  'GL_EXT_buffer_reference2',
-  'GL_KHR_memory_scope_semantics',
-  'GL_KHR_shader_subgroup_arithmetic',
-  'GL_KHR_shader_subgroup_basic',
-  'GL_KHR_shader_subgroup_shuffle',
-  'GL_KHR_shader_subgroup_ballot',
-  'GL_KHR_shader_subgroup_clustered',
-  'GL_KHR_shader_subgroup_vote',
-  'GL_EXT_shader_atomic_int64',
-  'GL_EXT_spirv_intrinsics',
-  'GL_EXT_shared_memory_block',
-]
-
-vk_glsl_shader_preamble = []
-foreach ext : vk_glsl_shader_extensions
-  vk_glsl_shader_preamble += ['-P#extension ' + ext + ' : require']
-endforeach
-
 bvh_shaders = [
   [
     'hploc_internal.c',

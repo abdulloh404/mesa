@@ -19,7 +19,7 @@ nir_constant struct {
 #define VK_USED_BUILD_FLAGS VK_ID_PREFIX_SUM_BUILD_FLAGS
 #define VK_USE_PREFIX_SCAN
 #define VK_WORKGROUP_SIZE PAIR_TRIANGLES_WORKGROUP_SIZE
-#include "vk_bvh_helpers_c.h"
+#include "vk_bvh_helpers.h"
 
 __attribute__((__workgroup_size(PAIR_TRIANGLES_WORKGROUP_SIZE, 1, 1)));
 

@@ -34,7 +34,7 @@ nir_constant struct {
 
 #include "vk_bvh_defines.h"
 #define VK_USED_BUILD_FLAGS VK_LBVH_GENERATE_IR_BUILD_FLAGS
-#include "vk_bvh_helpers_c.h"
+#include "vk_bvh_helpers.h"
 
 nir_push_const struct lbvh_generate_ir_args args;
 

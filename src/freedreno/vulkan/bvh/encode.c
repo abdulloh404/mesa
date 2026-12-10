@@ -36,7 +36,7 @@ __attribute__((__workgroup_size(128, 1, 1)));
 
 #include "tu_bvh_defines.h"
 #define VK_USED_BUILD_FLAGS (VK_BUILD_FLAG_HAS_QUADS)
-#include "vk_bvh_helpers_c.h"
+#include "vk_bvh_helpers.h"
 
 nir_push_const struct encode_args args;
 

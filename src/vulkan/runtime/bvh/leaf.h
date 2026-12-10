@@ -23,7 +23,7 @@
 
 #include "ctn_nir_intrinsics.h"
 
-#include "vk_bvh_helpers_c.h"
+#include "vk_bvh_helpers.h"
 
 __attribute__((__preserve_fp_inf));
 __attribute__((__preserve_fp_nan));

@@ -18,7 +18,7 @@ nir_constant struct {
 #include "vk_bvh_defines.h"
 
 #define VK_USED_BUILD_FLAGS VK_MORTON_BUILD_FLAGS
-#include "vk_bvh_helpers_c.h"
+#include "vk_bvh_helpers.h"
 
 #define KEYVALS_PER_WG (MORTON_SORT_WORKGROUP_SIZE * MORTON_SORT_KVS_PER_THREAD)
 
