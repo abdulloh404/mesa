@@ -37,3 +37,17 @@ shared_library('intercept',
    dependencies : [dep_libdrm],
    c_args: ['-Wno-error=missing-prototypes', '-g', '-O0']
 )
+
+if with_tests
+  test(
+    'rocket_tasks',
+    executable(
+      'rocket_tasks_test',
+      'tests/task_test.c',
+      include_directories : [inc_gallium_aux, inc_gallium, inc_include, inc_src],
+      link_with : librocket,
+      dependencies : [idep_mesautil, dep_libdrm],
+    ),
+    suite : ['rocket'],
+  )
+endif

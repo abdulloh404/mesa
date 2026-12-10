@@ -224,7 +224,8 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
 
    util_dynarray_append(&operation->tasks, task);
 
-   for (unsigned slice = operation->conv.weights_height - pad_top - 1;
+   /* The first window can end above the first real input row. */
+   for (int64_t slice = (int64_t)operation->conv.weights_height - pad_top - 1;
         slice < operation->input.height;) {
       memset(&task, 0, sizeof(task));
 
@@ -239,11 +240,18 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
          slice -= operation->conv.stride;
       }
 
+      int64_t next_top = slice - (operation->conv.weights_height - 1) +
+                         operation->conv.stride;
+      if (next_top >= operation->input.height) {
+         /* Finish padding-only windows without an out-of-range DMA slice. */
+         prev_task->pad_bottom = pad_bottom + operation->input.height - 1 -
+                                 prev_task->bottom_slice;
+         break;
+      }
+
       task.num = util_dynarray_num_elements(&operation->tasks, struct split_task);
       fill_task(subgraph, operation, &task);
-      task.top_slice = MIN2(slice, prev_task->bottom_slice) -
-                       (operation->conv.weights_height - 1) +
-                       operation->conv.stride;
+      task.top_slice = next_top;
       task.bottom_slice = task.top_slice + available_slices - 1;
       task.pad_left = pad_left;
       task.pad_right = pad_right;
@@ -258,14 +266,6 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
 
       slice = task.top_slice + operation->conv.weights_height - 1;
       util_dynarray_append(&operation->tasks, task);
-   }
-
-   struct split_task *last_task = util_dynarray_element(
-      &operation->tasks, struct split_task,
-      util_dynarray_num_elements(&operation->tasks, struct split_task) - 1);
-   if (last_task->top_slice >= operation->input.height ||
-       last_task->bottom_slice >= (operation->input.height + pad_bottom)) {
-      (void)util_dynarray_pop_ptr(&operation->tasks, struct split_task);
    }
 
    // determine overlap slices between 2 split chunks
@@ -294,9 +294,9 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
       struct split_task *cur_task =
          util_dynarray_element(&operation->tasks, struct split_task, i);
 
-      unsigned slice = cur_task->top_slice +
-                       (operation->conv.weights_height - 1) -
-                       cur_task->pad_top;
+      int64_t slice = (int64_t)cur_task->top_slice +
+                      (operation->conv.weights_height - 1) -
+                      cur_task->pad_top;
 
       while (slice <= cur_task->bottom_slice + cur_task->pad_bottom) {
          slice += operation->conv.stride;
