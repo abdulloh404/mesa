@@ -1038,14 +1038,18 @@ panfrost_fence_server_sync(struct pipe_context *pctx,
 {
    struct panfrost_device *dev = pan_device(pctx->screen);
    struct panfrost_context *ctx = pan_context(pctx);
-   ASSERTED int ret;
-   int fd = -1;
+   int fd = -1, ret;
    assert(!value);
 
    ret = pan_kmod_sync_export_file(dev->kmod.dev, f->syncobj, &fd);
-   assert(!ret);
+   if (ret || fd < 0) {
+      mesa_loge("failed to export semaphore fence (ret=%d, fd=%d)\n", ret, fd);
+      return;
+   }
 
-   sync_accumulate("panfrost", &ctx->in_sync_fd, fd);
+   ret = sync_accumulate("panfrost", &ctx->in_sync_fd, fd);
+   if (ret)
+      mesa_loge("failed to accumulate semaphore fence: %d\n", ret);
    close(fd);
 }
 
