@@ -254,8 +254,11 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
       struct pipe_tensor *bias_tensor = operation->conv.bias_tensor;
       struct pipe_tensor *output_tensor = operation->output_tensors[0];
 
-      // Dilation, per-axis quantization and missing biases not yet implemented
+      // TODO: Dilation, per-axis quantization, non-8-bit tensors and missing
+      // biases
       if (bias_tensor &&
+          input_tensor->type_size == 1 && weight_tensor->type_size == 1 &&
+          output_tensor->type_size == 1 &&
           tensor_quantization_supported(input_tensor) &&
           tensor_quantization_supported(weight_tensor) &&
           tensor_quantization_supported(bias_tensor) &&
@@ -292,6 +295,9 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
       /* Padding is excluded from the average, which a convolution can't do */
       supported = operation->pooling.type == PIPE_ML_POOLING_TYPE_AVG &&
                   input_tensor->dims[3] == output_tensor->dims[3] &&
+                  /* TODO: Non-8-bit tensors */
+                  input_tensor->type_size == 1 &&
+                  output_tensor->type_size == 1 &&
                   tensor_quantization_supported(input_tensor) &&
                   tensor_quantization_supported(output_tensor) &&
                   filter_width == filter_height &&
