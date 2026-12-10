@@ -144,7 +144,9 @@ struct etna_nn_params {
 
    /* 20 */
    FIELD(in_image_circular_buf_size, 26) /* >> 6 */
-   FIELD(unused9, 6)
+   FIELD(reserved_word20_bits_26_29, 4)
+   FIELD(depthwise_stride_2, 1)
+   FIELD(reserved_word20_bit_31, 1)
 
    /* 21 */
    FIELD(in_image_circular_buf_end_addr_plus_1, 26) /* >> 6 */
@@ -1063,7 +1065,9 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->unused7_2 = 0x0;
    map->unused7_3 = 0x0;
    map->unused8 = 0x0;
-   map->unused9 = 0x0;
+   map->reserved_word20_bits_26_29 = 0x0;
+   map->depthwise_stride_2 = 0x0;
+   map->reserved_word20_bit_31 = 0x0;
    map->unused10 = 0x0;
    map->unused11 = 0x0;
    map->unused12 = 0x0;
@@ -1144,9 +1148,19 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->out_image_circular_buf_end_addr_plus_1 = 0xFFFFFFFF >> 6;
    map->out_zero_point = operation->output_zero_point;
 
+   const struct etna_core_info *npu_info = etna_gpu_get_core_info(screen->npu);
+
    if (operation->pooling_first_pixel) {
-      map->pooling = ETNA_NN_POOLING_FIRST_PIXEL;
-      map->pooling_xy_size = 0x0;
+      if (etna_core_has_feature(npu_info, ETNA_FEATURE_NN_NATIVE_STRIDE_TWO) &&
+          operation->depthwise) {
+         assert(operation->stride == 2);
+         map->pooling = ETNA_NN_POOLING_NON;
+         map->pooling_xy_size = 0x1;
+         map->depthwise_stride_2 = 0x1;
+      } else {
+         map->pooling = ETNA_NN_POOLING_FIRST_PIXEL;
+         map->pooling_xy_size = 0x0;
+      }
 
       map->out_image_x_size *= 2;
       map->out_image_y_size *= 2;
@@ -1258,7 +1272,6 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
    float conv_scale = (operation->input_scale * operation->weight_scale) / operation->output_scale;
    uint32_t scale_bits = fui(conv_scale);
-   const struct etna_core_info *npu_info = etna_gpu_get_core_info(screen->npu);
    /* Taken from https://github.com/pytorch/QNNPACK/blob/master/src/qnnpack/requantization.h#L130 */
    unsigned shift = 127 + 31 - 32 - (scale_bits >> 23);
    if (etna_core_has_feature(npu_info, ETNA_FEATURE_NN_FLOAT_POST_MULT))
