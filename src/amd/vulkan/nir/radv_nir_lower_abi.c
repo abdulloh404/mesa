@@ -528,17 +528,17 @@ load_gsvs_ring(nir_builder *b, lower_abi_state *s, unsigned stream_id)
 }
 
 bool
-radv_nir_lower_abi(nir_shader *shader, enum amd_gfx_level gfx_level, const struct radv_shader_stage *stage,
-                   const struct radv_graphics_state_key *gfx_state, uint32_t address32_hi)
+radv_nir_lower_abi(nir_shader *shader, const struct radv_shader_stage *stage,
+                   const struct radv_graphics_state_key *gfx_state, const struct radv_compiler_info *info)
 {
    bool progress = false;
 
    lower_abi_state state = {
-      .gfx_level = gfx_level,
+      .gfx_level = info->ac->gfx_level,
       .info = &stage->info,
       .args = &stage->args,
       .gfx_state = gfx_state,
-      .address32_hi = address32_hi,
+      .address32_hi = info->hw.address32_hi,
    };
 
    if (shader->info.stage == MESA_SHADER_GEOMETRY && !stage->info.is_ngg) {
