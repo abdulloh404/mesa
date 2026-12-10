@@ -312,6 +312,7 @@ convert_pointer_to_64_bit(isel_context* ctx, Temp ptr, bool non_uniform)
    Builder bld(ctx->program, ctx->block);
    if (ptr.type() == RegType::vgpr && !non_uniform)
       ptr = bld.as_uniform(ptr);
+   assert(ctx->options->address32_hi_known);
    return bld.pseudo(aco_opcode::p_create_vector, bld.def(RegClass(ptr.type(), 2)), ptr,
                      Operand::c32((unsigned)ctx->options->address32_hi));
 }

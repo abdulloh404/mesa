@@ -359,6 +359,7 @@ select_trap_handler_shader(Program* program, ac_shader_config* config,
 
       bld.sop2(aco_opcode::s_lshl_b32, Definition(ttmp2_reg, s1), Definition(scc, s1),
                Operand(ttmp2_reg, s1), Operand::c32(8u));
+      assert(ctx.options->address32_hi_known);
       bld.copy(Definition(ttmp3_reg, s1), Operand::c32((unsigned)ctx.options->address32_hi));
 
       /* Load the buffer descriptor from TMA. */
