@@ -13,6 +13,7 @@ struct pipe_fence_handle {
    struct pipe_reference reference;
    uint32_t syncobj;
    bool signaled;
+   bool reusable;
 };
 
 void panfrost_fence_reference(struct pipe_screen *pscreen,
@@ -31,3 +32,5 @@ struct pipe_fence_handle *panfrost_fence_from_fd(struct panfrost_context *ctx,
                                                  enum pipe_fd_type type);
 
 struct pipe_fence_handle *panfrost_fence_create(struct panfrost_context *ctx);
+
+struct pipe_fence_handle *panfrost_semaphore_create(struct pipe_screen *pscreen);

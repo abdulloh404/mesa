@@ -130,3 +130,24 @@ panfrost_fence_create(struct panfrost_context *ctx)
 
    return f;
 }
+
+struct pipe_fence_handle *
+panfrost_semaphore_create(struct pipe_screen *pscreen)
+{
+   struct panfrost_device *dev = pan_device(pscreen);
+   struct pipe_fence_handle *f = calloc(1, sizeof(*f));
+   if (!f)
+      return NULL;
+
+   /* Binary semaphore: starts unsignaled, reusable across signal/wait. */
+   int ret = pan_kmod_sync_create(dev->kmod.dev, 0, &f->syncobj);
+   if (ret) {
+      mesa_loge("semaphore syncobj create failed\n");
+      free(f);
+      return NULL;
+   }
+
+   f->reusable = true;
+   pipe_reference_init(&f->reference, 1);
+   return f;
+}
