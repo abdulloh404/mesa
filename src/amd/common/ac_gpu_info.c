@@ -490,6 +490,9 @@ static const uint32_t ac_ip_type_dw_padding_minus_1[AMD_NUM_IP_TYPES] = {
     [AMD_IP_VCN_ENC]  = 0x3f,
     [AMD_IP_VCN_JPEG] = 0xf,
     [AMD_IP_VPE]      = 0xf,
+    [AMD_IP_NVE_DEC]  = 0,
+    [AMD_IP_NVE_JPEG] = 0,
+    [AMD_IP_NVE_ENC]  = 0,
 };
 
 bool
@@ -932,6 +935,27 @@ ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *
       info->vpe_ip_version = VPE_UNKNOWN;
       break;
    }
+
+#define NVE_IP_VERSION(mj, mn, rv) (((mj) << 16) | ((mn) << 8) | (rv))
+   for (unsigned i = AMD_IP_NVE; i <= AMD_IP_NVE_VPP_ML; ++i) {
+      if (!info->ip[i].num_queues)
+         continue;
+
+      switch(NVE_IP_VERSION(info->ip[i].ver_major,
+                            info->ip[i].ver_minor,
+                            info->ip[i].ver_rev)) {
+      case NVE_IP_VERSION(0, 5, 0):
+         info->nve_ip_version = NVE_0_5_0;
+         break;
+      case NVE_IP_VERSION(0, 5, 1):
+         info->nve_ip_version = NVE_0_5_1;
+         break;
+      default:
+         info->nve_ip_version = NVE_UNKNOWN;
+      }
+      break;
+   }
+#undef NVE_IP_VERSION
 
    /* Convert the SDMA version in the current GPU to an enum. */
    info->sdma_ip_version =
@@ -1521,6 +1545,14 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
    STATIC_ASSERT(AMDGPU_HW_IP_VCN_ENC == AMD_IP_VCN_ENC);
    STATIC_ASSERT(AMDGPU_HW_IP_VCN_JPEG == AMD_IP_VCN_JPEG);
    STATIC_ASSERT(AMDGPU_HW_IP_VPE == AMD_IP_VPE);
+   STATIC_ASSERT(AMDGPU_HW_IP_NVE == AMD_IP_NVE);
+   STATIC_ASSERT(AMDGPU_HW_IP_NVE_DEC == AMD_IP_NVE_DEC);
+   STATIC_ASSERT(AMDGPU_HW_IP_NVE_JPEG == AMD_IP_NVE_JPEG);
+   STATIC_ASSERT(AMDGPU_HW_IP_NVE_ENC == AMD_IP_NVE_ENC);
+   STATIC_ASSERT(AMDGPU_HW_IP_NVE_VPP == AMD_IP_NVE_VPP);
+   STATIC_ASSERT(AMDGPU_HW_IP_NVE_AES_0 == AMD_IP_NVE_AES_0);
+   STATIC_ASSERT(AMDGPU_HW_IP_NVE_AES_1 == AMD_IP_NVE_AES_1);
+   STATIC_ASSERT(AMDGPU_HW_IP_NVE_VPP_ML == AMD_IP_NVE_VPP_ML);
 
    if (!handle_env_var_force_family(info))
       return false;
@@ -1605,7 +1637,28 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
       return false;
    }
 
-   if (info->ip[AMD_IP_VCN_DEC].num_queues || info->ip[AMD_IP_VCN_UNIFIED].num_queues) {
+   if (info->ip[AMD_IP_NVE_DEC].num_queues || info->ip[AMD_IP_NVE_ENC].num_queues) {
+      if (info->ip[AMD_IP_NVE_DEC].num_queues) {
+         r = ac_drm_query_firmware_version(dev, AMDGPU_INFO_FW_NVE, 0, AMDGPU_INFO_FW_NVE_INDEX_DSS,
+                                           &vidip_fw_version, &vidip_fw_feature);
+         if (r) {
+            fprintf(stderr, "amdgpu: ac_drm_query_firmware_version(nve_dec) failed.\n");
+            return false;
+         } else {
+            info->nve_dss_fw_version = vidip_fw_version;
+         }
+      }
+      if (info->ip[AMD_IP_NVE_ENC].num_queues) {
+         r = ac_drm_query_firmware_version(dev, AMDGPU_INFO_FW_NVE, 0, AMDGPU_INFO_FW_NVE_INDEX_ESS,
+                                           &vidip_fw_version, &vidip_fw_feature);
+         if (r) {
+            fprintf(stderr, "amdgpu: ac_drm_query_firmware_version(nve_enc) failed.\n");
+            return false;
+         } else {
+            info->nve_ess_fw_version = vidip_fw_version;
+         }
+      }
+   } else if (info->ip[AMD_IP_VCN_DEC].num_queues || info->ip[AMD_IP_VCN_UNIFIED].num_queues) {
       r = ac_drm_query_firmware_version(dev, AMDGPU_INFO_FW_VCN, 0, 0, &vidip_fw_version, &vidip_fw_feature);
       if (r) {
          fprintf(stderr, "amdgpu: ac_drm_query_firmware_version(vcn) failed.\n");
@@ -2159,6 +2212,15 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    }
 
    fprintf(f, "Multimedia info:\n");
+   if (info->ip[AMD_IP_NVE_DEC].num_queues) {
+      fprintf(f, "    nve_decode = %u\n", info->ip[AMD_IP_NVE_DEC].num_instances);
+   }
+   if (info->ip[AMD_IP_NVE_JPEG].num_queues) {
+      fprintf(f, "    nve_jpeg = %u\n", info->ip[AMD_IP_NVE_JPEG].num_instances);
+   }
+   if (info->ip[AMD_IP_NVE_ENC].num_queues) {
+      fprintf(f, "    nve_encode = %u\n", info->ip[AMD_IP_NVE_ENC].num_instances);
+   }
    if (info->ip[AMD_IP_VCN_DEC].num_queues || info->ip[AMD_IP_VCN_UNIFIED].num_queues) {
       if (info->family >= CHIP_NAVI31 || info->family == CHIP_GFX940)
          fprintf(f, "    vcn_unified = %u\n", info->ip[AMD_IP_VCN_UNIFIED].num_instances);
