@@ -81,7 +81,7 @@ etna_submit_rs_state(struct etna_context *ctx,
 
    ctx->stats.rs_operations++;
 
-   etna_cmd_stream_reserve(stream, 38); /* worst case - both pipes multi=1, RS_SINGLE_BUFFER */
+   etna_cmd_stream_reserve(stream, ETNA_RS_EMIT_WORDS);
    ETNA_CONTEXT_ATOMIC_EMIT(ctx);
 
    etna_rs_emit(ctx->screen->info, &ctx->blit_emitter, cs);

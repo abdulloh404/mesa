@@ -161,6 +161,7 @@ etna_rs_emit(const struct etna_core_info *info,
              const struct etna_rs_state *cs)
 {
    struct etna_cs_coalesce coalesce;
+   ASSERTED const uint32_t start = emitter->cs->offset;
 
    if (cs->RS_KICKER_INPLACE) {
       etna_cs_coalesce_start(emitter->cs, &coalesce);
@@ -227,5 +228,7 @@ etna_rs_emit(const struct etna_core_info *info,
       /*20/21*/ EMIT_STATE(RS_KICKER, 0xbeebbeeb);
       etna_cs_coalesce_end(emitter->cs, &coalesce);
    }
+
+   assert(emitter->cs->offset - start <= ETNA_RS_EMIT_WORDS);
 }
 

@@ -23,6 +23,9 @@ extern "C" {
 /* RS tiled operations must have height%4 = 0 */
 #define ETNA_RS_HEIGHT_MASK (3)
 
+/* Upper limit of the words that etna_rs_emit(..) writes */
+#define ETNA_RS_EMIT_WORDS 38
+
 struct etna_rs_op {
    uint8_t downsample_x : 1; /* Downsample in x direction */
    uint8_t downsample_y : 1; /* Downsample in y direction */
