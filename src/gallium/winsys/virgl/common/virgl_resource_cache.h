@@ -62,11 +62,15 @@ typedef bool (*virgl_resource_cache_entry_is_busy_func) (
 typedef void (*virgl_resource_cache_entry_release_func) (
    struct virgl_resource_cache_entry *entry, void *user_data);
 
+typedef void (*virgl_resource_cache_prepare_release_func) (
+   struct list_head *first, const struct list_head *end, void *user_data);
+
 struct virgl_resource_cache {
    struct list_head resources;
    unsigned timeout_usecs;
    virgl_resource_cache_entry_is_busy_func entry_is_busy_func;
    virgl_resource_cache_entry_release_func entry_release_func;
+   virgl_resource_cache_prepare_release_func prepare_release_func;
    void *user_data;
 };
 
