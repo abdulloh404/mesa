@@ -155,12 +155,13 @@ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
    struct pvr_device *const device,
    const VkAllocationCallbacks *const allocator,
    struct pvr_pds_vertex_primary_program_input *const input,
+   bool robust_buffer_access,
    struct pvr_pds_attrib_program *const program_out)
 {
    const size_t const_entries_size_in_bytes =
       pvr_pds_get_max_vertex_program_const_map_size_in_bytes(
          &device->pdevice->dev_info,
-         device->vk.enabled_features.robustBufferAccess);
+         robust_buffer_access);
    struct pvr_pds_upload *const program = &program_out->program;
    struct pvr_pds_info *const info = &program_out->info;
    struct pvr_const_map_entry *new_entries;
@@ -187,7 +188,7 @@ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
       input,
       NULL,
       info,
-      device->vk.enabled_features.robustBufferAccess,
+      robust_buffer_access,
       &device->pdevice->dev_info);
 
    code_size_in_dwords = info->code_size_in_dwords;
@@ -208,7 +209,7 @@ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
       input,
       staging_buffer,
       info,
-      device->vk.enabled_features.robustBufferAccess,
+      robust_buffer_access,
       &device->pdevice->dev_info);
 
    assert(info->code_size_in_dwords <= code_size_in_dwords);
@@ -284,6 +285,7 @@ static VkResult pvr_pds_vertex_attrib_programs_create_and_upload(
    const struct pvr_pds_vertex_dma
       dma_descriptions[static const PVR_MAX_VERTEX_ATTRIB_DMAS],
    uint32_t dma_count,
+   bool robust_buffer_access,
    pvr_pds_attrib_programs_array_ptr programs_out_ptr)
 {
    struct pvr_pds_vertex_primary_program_input input = {
@@ -360,6 +362,7 @@ static VkResult pvr_pds_vertex_attrib_programs_create_and_upload(
          pvr_pds_vertex_attrib_program_create_and_upload(device,
                                                          allocator,
                                                          &input,
+                                                         robust_buffer_access,
                                                          &programs_out[i]);
       if (result != VK_SUCCESS) {
          for (uint32_t j = 0; j < i; j++) {
@@ -2792,6 +2795,7 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
       &gfx_pipeline->vs_data,
       vtx_dma_descriptions,
       vtx_dma_count,
+      device->vk.enabled_features.robustBufferAccess,
       &vertex_state->pds_attrib_programs);
    if (result != VK_SUCCESS)
       goto err_free_fragment_bo;
