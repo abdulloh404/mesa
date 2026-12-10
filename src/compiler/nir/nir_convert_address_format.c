@@ -85,6 +85,8 @@ convert_def(nir_builder *b, nir_def *def, convert_address_format_state *state)
          switch (intrin->intrinsic) {
          case nir_intrinsic_store_deref:
          case nir_intrinsic_store_deref_block_intel:
+         case nir_intrinsic_load_deref_2d_block_intel:
+         case nir_intrinsic_store_deref_2d_block_intel:
          case nir_intrinsic_deref_atomic:
          case nir_intrinsic_deref_atomic_swap:
             /* These all take a deref as the first src, followed by one or
