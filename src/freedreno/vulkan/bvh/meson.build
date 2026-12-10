@@ -41,7 +41,7 @@ tu_bvh_includes = files(
   'tu_bvh_defines.h',
 )
 
-bvh_spv = []
+bvh_bins = []
 foreach s : bvh_shaders
   _src_name = s[0]
   _preproc_name = '@0@_preproc.c'.format(s[1])
@@ -59,7 +59,7 @@ foreach s : bvh_shaders
     command += '-D' + define
   endforeach
 
-  bvh_spv += custom_target(
+  bvh_bins += custom_target(
     _binary_name,
     input : shader_preproc,
     output : _binary_name,
