@@ -1492,6 +1492,10 @@ anv_shader_lower_nir(struct anv_device *device,
       NIR_PASS(split, nir, nir_lower_cooperative_matrix_flexible_dimensions,
                &coopmat_args);
       if (split) {
+         /* Fold the stride and offset math of the split loads and stores, so
+          * the cooperative matrix lowering can see a constant stride.
+          */
+         NIR_PASS(_, nir, nir_opt_constant_folding);
          NIR_PASS(_, nir, nir_opt_deref);
          NIR_PASS(_, nir, nir_opt_dce);
          NIR_PASS(_, nir, nir_remove_dead_variables,
