@@ -7732,6 +7732,8 @@ bool nir_opt_barycentric(nir_shader *shader, bool lower_sample_to_pos);
 
 bool nir_normalize_sin_cos(nir_shader *shader);
 
+bool nir_lower_decl_array_length(nir_shader *shader);
+
 /*
  * Intermediate state for tensor addressing calculations.
  * Drivers call the init for this with the call operation,
