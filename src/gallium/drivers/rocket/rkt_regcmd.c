@@ -289,9 +289,6 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
    else
       pad_con1 = pad_value;
 
-   if (operation->conv.addition_input || operation->input2.index != -1)
-      pad_con1 = 0xffffff80;
-
    EMIT(REG_CNA_PAD_CON1, pad_con1);
 
    uint32_t misc_cfg = CORE_MISC_CFG_QD_EN(1);
