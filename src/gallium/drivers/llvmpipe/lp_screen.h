@@ -34,6 +34,7 @@
 #ifndef LP_SCREEN_H
 #define LP_SCREEN_H
 
+#include "compiler/nir/nir_shader_compiler_options.h"
 #include "pipe/p_screen.h"
 #include "pipe/p_defines.h"
 #include "util/u_thread.h"
@@ -87,6 +88,8 @@ struct llvmpipe_screen
    unsigned char empty_mesh_payload[16384];
 
    struct disk_cache *disk_shader_cache;
+
+   struct nir_shader_compiler_options nir_options;
 
 #if defined(HAVE_LIBDRM) && defined(HAVE_LINUX_UDMABUF_H)
    int udmabuf_fd;

@@ -39,6 +39,7 @@
 #include "lp_bld_coro.h"
 #include "lp_bld_printf.h"
 #include "lp_bld_intr.h"
+#include "lp_bld_limits.h"
 #include "lp_bld_tgsi.h"
 
 #include "util/u_cpu_detect.h"
@@ -3395,6 +3396,13 @@ do_alu_action(struct lp_build_nir_soa_context *bld,
       break;
    case nir_op_ffloor:
       result = lp_build_floor(float_bld, src[0]);
+      break;
+   case nir_op_ffma:
+      /* 16-bit ffma without native AVX-512 FP16 must be lowered in NIR
+       * (nir_lower_alu) to avoid double-rounding through fp32.
+       */
+      assert(src_bit_size[0] != 16 || lp_has_fp16_hw_fma());
+      result = lp_build_fma(builder, src[0], src[1], src[2]);
       break;
    case nir_op_ffma_weak:
       result = lp_build_fmuladd(builder, src[0], src[1], src[2]);

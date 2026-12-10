@@ -440,6 +440,13 @@ lvp_get_features(const struct lvp_physical_device *pdevice,
                  struct vk_features *features)
 {
    bool instance_divisor = pdevice->pscreen->caps.vertex_element_instance_divisor != 0;
+   const struct nir_shader_compiler_options *vs_nir_options =
+      pdevice->drv_options[MESA_SHADER_VERTEX];
+   const struct nir_shader_compiler_options *cs_nir_options =
+      pdevice->drv_options[MESA_SHADER_COMPUTE];
+   const bool has_fma32 = (vs_nir_options->float_mul_add32 &
+                           cs_nir_options->float_mul_add32 &
+                           nir_float_muladd_support_has_ffma) != 0;
 
    *features = (struct vk_features){
       /* Vulkan 1.0 */
@@ -699,6 +706,16 @@ lvp_get_features(const struct lvp_physical_device *pdevice,
       /* VK_KHR_shader_clock */
       .shaderSubgroupClock = true,
       .shaderDeviceClock = true,
+
+      /* VK_KHR_shader_fma */
+      .shaderFmaFloat16 = has_fma32 &&
+                          pdevice->pscreen->shader_caps[MESA_SHADER_FRAGMENT].fp16,
+      .shaderFmaFloat32 = has_fma32,
+      .shaderFmaFloat64 = has_fma32 &&
+                          (pdevice->pscreen->caps.doubles == 1) &&
+                          (vs_nir_options->float_mul_add64 &
+                           cs_nir_options->float_mul_add64 &
+                           nir_float_muladd_support_has_ffma) != 0,
 
       /* VK_EXT_texel_buffer_alignment */
       .texelBufferAlignment = true,
@@ -1555,6 +1572,8 @@ lvp_physical_device_init(struct lvp_physical_device *device,
 #endif
 
    lvp_get_features(device, &device->vk.supported_features);
+   if (device->vk.supported_features.shaderFmaFloat32)
+      device->vk.supported_extensions.KHR_shader_fma = true;
    lvp_get_properties(device, &device->vk.properties);
 
 #ifdef LVP_USE_WSI_PLATFORM

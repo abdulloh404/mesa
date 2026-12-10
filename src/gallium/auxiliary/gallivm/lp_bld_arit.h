@@ -113,6 +113,13 @@ lp_build_fmuladd(LLVMBuilderRef builder,
                  LLVMValueRef b,
                  LLVMValueRef c);
 
+/* llvm.fma.* intrinsic */
+LLVMValueRef
+lp_build_fma(LLVMBuilderRef builder,
+             LLVMValueRef a,
+             LLVMValueRef b,
+             LLVMValueRef c);
+
 /* a * b + c */
 LLVMValueRef
 lp_build_mad(struct lp_build_context *bld,

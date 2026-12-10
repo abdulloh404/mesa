@@ -32,6 +32,8 @@
 
 #include <limits.h>
 
+#include <llvm/Config/llvm-config.h>
+
 #include "pipe/p_state.h"
 #include "pipe/p_defines.h"
 #include "util/u_cpu_detect.h"
@@ -81,6 +83,28 @@ static inline bool
 lp_has_fp16(void)
 {
    return util_get_cpu_caps()->has_f16c || DETECT_ARCH_AARCH64;
+}
+
+static inline bool
+lp_has_fma(void)
+{
+   return util_get_cpu_caps()->has_fma ||
+          (DETECT_ARCH_AARCH64 && util_get_cpu_caps()->has_neon) ||
+          (DETECT_ARCH_PPC_64 && util_get_cpu_caps()->has_altivec &&
+           util_get_cpu_caps()->has_vsx) ||
+          (DETECT_ARCH_RISCV64 && util_get_cpu_caps()->has_rv_fd) ||
+          DETECT_ARCH_LOONGARCH64 ||
+          DETECT_ARCH_S390;
+}
+
+static inline bool
+lp_has_fp16_hw_fma(void)
+{
+   return lp_has_fp16() &&
+          lp_has_fma() &&
+          LLVM_VERSION_MAJOR >= 14 &&
+          util_get_cpu_caps()->has_avx512fp16 &&
+          util_get_cpu_caps()->has_avx512vl;
 }
 
 /**
