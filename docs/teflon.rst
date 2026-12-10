@@ -51,6 +51,14 @@ Mesa contains a TensorFlow Lite delegate that can make use of NPUs to accelerate
      - ~24.4 ms
      - ~48 ms
 
+Experimental Rocket PAD folding
+-------------------------------
+
+Set ``ROCKET_PAD_FUSION=1`` to let Rocket fold constant spatial zero-padding
+into an eligible UINT8 convolution. The padded tensor must have a single
+consumer and must not be a partition output. The path currently requires an
+input zero point of 128 and is disabled by default.
+
 Build
 -----
 

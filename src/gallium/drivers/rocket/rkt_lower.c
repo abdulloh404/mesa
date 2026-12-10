@@ -30,6 +30,7 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
    operation->tasks = UTIL_DYNARRAY_INIT;
 
    operation->conv.depthwise = rkt_is_depthwise(poperation);
+   operation->conv.folded_pad = poperation->conv.folded_pad;
    operation->conv.padding_top = poperation->conv.padding_top;
    operation->conv.padding_bottom = poperation->conv.padding_bottom;
    operation->conv.padding_left = poperation->conv.padding_left;
@@ -99,6 +100,7 @@ lower_pooling(struct rkt_ml_subgraph *subgraph,
    conv.conv.depthwise = true;
    conv.conv.pointwise = fw == 1 && fh == 1;
    conv.conv.relu = false;
+   conv.conv.folded_pad = false;
    conv.conv.dilation_width_factor = 1;
    conv.conv.dilation_height_factor = 1;
 
@@ -138,8 +140,13 @@ can_fuse_add(const struct pipe_ml_operation *poperations, unsigned count,
       other_producer == NULL || other_producer < producer;
    bool other_input_is_own_input =
       other_input->index == producer->input.index;
+   /* ADD fusion changes input packing and the convolution's pad value. */
+   bool other_has_folded_pad = other_producer &&
+      other_producer->type == RKT_OPERATION_TYPE_CONVOLUTION &&
+      other_producer->conv.folded_pad;
 
    return producer->type == RKT_OPERATION_TYPE_CONVOLUTION &&
+          !producer->conv.folded_pad && !other_has_folded_pad &&
           producer->input2.index == -1 &&
           other_input_ready &&
           !other_input_is_own_input &&

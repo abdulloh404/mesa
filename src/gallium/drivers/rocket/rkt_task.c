@@ -9,7 +9,7 @@
 #include "rkt_ml.h"
 
 static unsigned
-calc_entries_per_slice(struct rkt_operation *operation)
+calc_entries_per_slice(const struct rkt_operation *operation)
 {
    unsigned bpe = sizeof(uint8_t);
    unsigned atomics_per_entry = CBUF_ENTRY_SIZE / FEATURE_ATOMIC_SIZE;
@@ -36,7 +36,7 @@ calc_input_banks(struct rkt_operation *operation)
 }
 
 static unsigned
-calc_weights_banks(struct rkt_operation *operation)
+calc_weights_banks(const struct rkt_operation *operation)
 {
    unsigned bpe = sizeof(uint8_t);
    unsigned bytes = operation->conv.weights_width *
@@ -54,6 +54,22 @@ calc_weights_banks(struct rkt_operation *operation)
    banks++;
 
    return banks;
+}
+
+static unsigned
+available_input_banks(unsigned weights_banks)
+{
+   return weights_banks < CBUF_BANKS - 1 ? CBUF_BANKS - weights_banks : 7;
+}
+
+bool
+rkt_cbuf_can_fit_window(const struct rkt_operation *operation)
+{
+   unsigned entries_per_slice = calc_entries_per_slice(operation);
+   unsigned rows = MIN2(operation->input.height, operation->conv.weights_height);
+   unsigned banks = available_input_banks(calc_weights_banks(operation));
+   return rows && entries_per_slice &&
+          rows <= banks * CBUF_ENTRIES_PER_BANK / entries_per_slice;
 }
 
 static unsigned
@@ -162,7 +178,7 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
    unsigned input_banks_required = calc_input_banks(operation);
    unsigned weights_banks_required = calc_weights_banks(operation);
    unsigned available_weights_banks = weights_banks_required;
-   unsigned available_input_banks = CBUF_BANKS - weights_banks_required;
+   unsigned input_bank_limit = available_input_banks(weights_banks_required);
    unsigned pad_top;
    unsigned pad_bottom;
    unsigned pad_left;
@@ -179,11 +195,10 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
    } else {
       /* Partial weights, partial input */
       operation->reuse_weights_cbuf = false;
-      available_input_banks = 7;
-      available_weights_banks = CBUF_BANKS - available_input_banks;
+      available_weights_banks = CBUF_BANKS - input_bank_limit;
    }
 
-   if (input_banks_required <= available_input_banks) {
+   if (input_banks_required <= input_bank_limit) {
       /* Full weights, full input */
 
       struct split_task task = {0};
@@ -208,11 +223,11 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
 
    struct split_task task = {0};
    unsigned available_slices =
-      (CBUF_ENTRIES_PER_BANK * available_input_banks) / entries_per_slice;
+      (CBUF_ENTRIES_PER_BANK * input_bank_limit) / entries_per_slice;
 
    task.num = 0;
    fill_task(subgraph, operation, &task);
-   task.input_banks = available_input_banks;
+   task.input_banks = input_bank_limit;
    task.weights_banks = available_weights_banks;
 
    task.top_slice = 0;
@@ -325,7 +340,7 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
       cur_task->output_offset =
          calc_line_stride(operation->output.width) * output_height_processed;
 
-      cur_task->input_banks = available_input_banks;
+      cur_task->input_banks = input_bank_limit;
       cur_task->weights_banks = available_weights_banks;
 
       output_height_processed += cur_task->output_height;

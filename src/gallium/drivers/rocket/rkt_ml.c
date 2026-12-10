@@ -241,6 +241,43 @@ tensor_quantization_supported(struct pipe_tensor *tensor)
    return tensor->scales == NULL && tensor->zero_points == NULL;
 }
 
+static bool
+folded_pad_supported(const struct pipe_ml_operation *op)
+{
+   const struct pipe_tensor *in = op->input_tensors[0];
+   const struct pipe_tensor *out = op->output_tensors[0];
+   const struct pipe_tensor *weights = op->conv.weight_tensor;
+   unsigned width = in->dims[2], height = in->dims[1];
+   unsigned kw = weights->dims[2], kh = weights->dims[1];
+   unsigned stride = op->conv.stride_x;
+
+   /* Until PAD_CON1 can replicate arbitrary pad bytes, use signed zero. */
+   if (in->is_signed || in->zero_point != 128 || op->conv.depthwise ||
+       op->conv.relu || stride != op->conv.stride_y || !stride || stride > 2 ||
+       !width || width > 1022 || !height || height > 1022 ||
+       in->dims[3] < 2 || in->dims[3] > 512 ||
+       out->dims[0] != 1 || !out->dims[3] || out->dims[3] > 512 ||
+       weights->dims[3] != in->dims[3] || weights->dims[0] != out->dims[3] ||
+       !kw || kw > 15 || !kh || kh > 15 ||
+       op->conv.padding_left > 15 || op->conv.padding_right > 15 ||
+       op->conv.padding_top > 15 || op->conv.padding_bottom > 15)
+      return false;
+
+   unsigned padded_width = width + op->conv.padding_left + op->conv.padding_right;
+   unsigned padded_height = height + op->conv.padding_top + op->conv.padding_bottom;
+   if (padded_width < kw || padded_height < kh ||
+       (padded_width - kw) / stride + 1 != out->dims[2] ||
+       (padded_height - kh) / stride + 1 != out->dims[1])
+      return false;
+
+   struct rkt_operation geometry = {
+      .input = {.width = width, .height = height, .channels = in->dims[3]},
+      .output.channels = out->dims[3],
+      .conv = {.weights_width = kw, .weights_height = kh},
+   };
+   return rkt_cbuf_can_fit_window(&geometry);
+}
+
 bool
 rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
                            const struct pipe_ml_operation *operation)
@@ -262,7 +299,7 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
           tensor_quantization_supported(output_tensor) &&
           operation->conv.dilation_width_factor == 1 &&
           operation->conv.dilation_height_factor == 1)
-         supported = true;
+         supported = !operation->conv.folded_pad || folded_pad_supported(operation);
 
       break;
    }

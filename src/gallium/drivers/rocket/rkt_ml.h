@@ -115,6 +115,7 @@ struct rkt_operation {
          unsigned stride;
 
          bool addition_input;
+         bool folded_pad;
 
          unsigned weights_width;
          unsigned weights_height;

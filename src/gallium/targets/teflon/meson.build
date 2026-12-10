@@ -1,23 +1,35 @@
+teflon_includes = [inc_src, inc_util, inc_include, inc_gallium, inc_gallium_aux, inc_gallium_winsys, inc_gallium_drivers]
+teflon_link_with = [libpipe_loader_static, libws_null, libwsw, libswdri, libswkmsdri, libgallium]
+teflon_deps = [driver_etnaviv, driver_rocket, driver_ethosu, driver_earthqaic, idep_nir, idep_mesautil]
+
 libteflon = shared_library(
   'teflon',
-  [ 'teflon_target.c' ],
-  include_directories : [ inc_src, inc_util, inc_include, inc_gallium, inc_gallium_aux, inc_gallium_winsys, inc_gallium_drivers ],
+  'teflon_target.c',
+  include_directories : teflon_includes,
   link_whole : [ libteflon_st ],
-  link_with : [libpipe_loader_static, libws_null, libwsw, libswdri, libswkmsdri, libgallium ],
+  link_with : teflon_link_with,
   gnu_symbol_visibility : 'hidden',
   link_args : ld_args_build_id,
-  dependencies : [
-    driver_etnaviv,
-    driver_rocket,
-    driver_ethosu,
-    driver_earthqaic,
-    idep_nir,
-    idep_mesautil,
-  ],
+  dependencies : teflon_deps,
   install : true,
 )
 
 if with_tests
+  if with_gallium_rocket
+    test(
+      'teflon_pad_fusion',
+      executable(
+        'teflon_pad_fusion_test',
+        'test_pad_fusion.c',
+        'teflon_target.c',
+        include_directories : teflon_includes,
+        link_with : teflon_link_with,
+        dependencies : teflon_deps,
+      ),
+      suite : ['teflon'],
+    )
+  endif
+
   tensorflow_lite = shared_library(
     'tensorflow-lite-stub',
     [ 'tflite-stub.c' ],
