@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="addon">
+  <id>org.freedesktop.Platform.GL@IS_32_BIT@.@GL_EXTENSION_NAME@</id>
+  <extends>org.freedesktop.Platform</extends>
+  <metadata_license>CC0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Mesa</name>
+  <summary>Mesa - The 3D Graphics Library</summary>
+  <!-- Just need something so flatpak doesn't go crazy. -->
+  <releases>
+    <release version="20230904" date="2023-09-12"/>
+  </releases>
+  <description>
+    <p>
+      Mesa, built for Flatpak.
+    </p>
+  </description>
+  <url type="homepage">https://gitlab.freedesktop.org/mesa/mesa</url>
+  <url type="bugtracker">https://gitlab.freedesktop.org/mesa/mesa/issues</url>
+</component>
