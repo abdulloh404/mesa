@@ -1193,6 +1193,10 @@ system_value("blend_const_color_aaaa8888_unorm", 1)
 # System value for internal compute shaders in radeonsi.
 system_value("user_data_amd", 16)
 
+# High 32 bits of the 32-bit address space. If the SMEM PRT workaround is used,
+# then this is always in the LOW address space.
+system_value("address32_hi_amd", 1)
+
 # Whether to use load_frag_coord_x() or load_pixel_coord() based on dynamic states.
 intrinsic("load_use_float_frag_coord_xy_amd", dest_comp=1, bit_sizes=[1],
           flags=[CAN_ELIMINATE, CAN_REORDER])

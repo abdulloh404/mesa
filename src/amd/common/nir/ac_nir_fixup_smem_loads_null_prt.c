@@ -27,7 +27,8 @@ typedef struct {
    uint8_t control_bit;
 } fixup_smem_loads_null_prt_state;
 
-static uint64_t bits_may_be_1(nir_scalar scalar, unsigned depth)
+static uint64_t bits_may_be_1(nir_scalar scalar, unsigned depth,
+                              fixup_smem_loads_null_prt_state *state)
 {
    assert(scalar.def->bit_size == 64);
 
@@ -42,15 +43,19 @@ static uint64_t bits_may_be_1(nir_scalar scalar, unsigned depth)
       return UINT32_MAX;
    case nir_op_pack_64_2x32_split: {
       nir_scalar src1 = nir_scalar_chase_alu_src(scalar, 1);
-      if (nir_scalar_is_const(src1))
+      if (nir_scalar_is_const(src1)) {
          return nir_scalar_as_uint(src1) << 32 | UINT32_MAX;
+      } else if (nir_scalar_is_intrinsic(src1) &&
+                 nir_scalar_intrinsic_op(src1) == nir_intrinsic_load_address32_hi_amd) {
+         return UINT64_MAX & ~BITFIELD64_BIT(state->control_bit);
+      }
       break;
    }
    case nir_op_iadd: {
       nir_scalar src0 = nir_scalar_chase_alu_src(scalar, 0);
       nir_scalar src1 = nir_scalar_chase_alu_src(scalar, 1);
-      uint64_t src0_bits = bits_may_be_1(src0, depth + 1);
-      uint64_t src1_bits = bits_may_be_1(src1, depth + 1);
+      uint64_t src0_bits = bits_may_be_1(src0, depth + 1, state);
+      uint64_t src1_bits = bits_may_be_1(src1, depth + 1, state);
       uint64_t res = src0_bits | src1_bits;
       bool carry_in = false;
       for (unsigned i = 0; i < 64; i++) {
@@ -94,7 +99,7 @@ fixup_smem_loads_null_prt(nir_builder *b, nir_intrinsic_instr *intrin, void *dat
        * Usually, this check is unnecessary and the mask is later optimized out, but that doesn't
        * happen if the pack is followed by an addition.
        */
-      uint64_t may_be_1 = bits_may_be_1(nir_scalar_resolved(src, 0), 0);
+      uint64_t may_be_1 = bits_may_be_1(nir_scalar_resolved(src, 0), 0, state);
       uint64_t bit = (1ull << state->control_bit);
       if (!(may_be_1 & bit))
          return false;
