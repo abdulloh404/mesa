@@ -904,7 +904,7 @@ etna_emit_yuv_tiler_state_blt(struct etna_context *ctx, const struct etna_yuv_ti
 {
    struct etna_cmd_stream *stream = ctx->stream;
 
-   etna_cmd_stream_reserve(stream, 30);
+   etna_cmd_stream_reserve(stream, ETNA_BLT_YUV_TILE_WORDS);
    etna_blt_emit_yuv_tile(&ctx->blit_emitter, op);
 
    etna_stall(stream, SYNC_RECIPIENT_RA, SYNC_RECIPIENT_BLT);

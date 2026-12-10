@@ -790,7 +790,7 @@ static void
 etna_emit_yuv_tiler_state_rs(struct etna_context *ctx, const struct etna_yuv_tile_op *op)
 {
 
-   etna_cmd_stream_reserve(ctx->stream, 30);
+   etna_cmd_stream_reserve(ctx->stream, ETNA_RS_YUV_TILE_WORDS);
    etna_rs_emit_yuv_tile(&ctx->blit_emitter, op);
 }
 

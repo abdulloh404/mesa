@@ -237,6 +237,7 @@ etna_rs_emit_yuv_tile(const struct etna_blit_emitter *emitter,
                       const struct etna_yuv_tile_op *op)
 {
    struct etna_cs *cs = emitter->cs;
+   ASSERTED const uint32_t start = cs->offset;
 
    etna_cs_set_state(cs, VIVS_YUV_CONFIG,
                      VIVS_YUV_CONFIG_SOURCE_FORMAT(op->format) | VIVS_YUV_CONFIG_ENABLE);
@@ -259,4 +260,6 @@ etna_rs_emit_yuv_tile(const struct etna_blit_emitter *emitter,
 
    /* disable yuv tiller */
    etna_cs_set_state(cs, VIVS_YUV_CONFIG, 0x0);
+
+   assert(cs->offset - start <= ETNA_RS_YUV_TILE_WORDS);
 }

@@ -25,6 +25,7 @@ extern "C" {
 
 /* Upper limit of the words that etna_rs_emit(..) writes */
 #define ETNA_RS_EMIT_WORDS 38
+#define ETNA_RS_YUV_TILE_WORDS 30
 
 struct etna_rs_op {
    uint8_t downsample_x : 1; /* Downsample in x direction */
