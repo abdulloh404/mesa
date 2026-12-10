@@ -135,8 +135,11 @@ struct etna_nn_params {
    FIELD(per_channel_post_mul, 1)
    FIELD(unused7_0, 1)
    FIELD(unused7_1, 1)
-   FIELD(unused7_2, 1)
-   FIELD(unused7_3, 2)
+   /* V8: set to 1 for a negative input offset on the corresponding axis.
+    * Other values of the two-bit Y field have not been established.
+    */
+   FIELD(in_image_x_padding_mode, 1)
+   FIELD(in_image_y_padding_mode, 2)
 
    /* 19 */
    FIELD(out_image_circular_buf_end_addr_plus_1, 26) /* >> 6 */
@@ -1062,8 +1065,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->unused6 = 0x0;
    map->unused7_0 = 0x0;
    map->unused7_1 = 0x0;
-   map->unused7_2 = 0x0;
-   map->unused7_3 = 0x0;
+   map->in_image_x_padding_mode = 0x0;
+   map->in_image_y_padding_mode = 0x0;
    map->unused8 = 0x0;
    map->reserved_word20_bits_26_29 = 0x0;
    map->depthwise_stride_2 = 0x0;
@@ -1109,8 +1112,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
          map->in_image_x_offset_bit_3 = 0x1;
          map->in_image_y_offset_bit_3 = 0x1;
-         map->unused7_2 = nn_core_version == 8;
-         map->unused7_3 = nn_core_version == 8;
+         map->in_image_x_padding_mode = nn_core_version == 8;
+         map->in_image_y_padding_mode = nn_core_version == 8;
 
       } else if (operation->stride == 2 &&
                  weight_width > 2 && weight_width <= input_width &&
@@ -1127,9 +1130,29 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
          map->in_image_x_offset_bit_3 = 0x1;
          map->in_image_y_offset_bit_3 = 0x1;
-         map->unused7_2 = nn_core_version == 8;
-         map->unused7_3 = nn_core_version == 8;
+         map->in_image_x_padding_mode = nn_core_version == 8;
+         map->in_image_y_padding_mode = nn_core_version == 8;
       }
+   }
+
+   if (nn_core_version == 8 && operation->depthwise &&
+       operation->stride == 2 && operation->padding_same) {
+      int padded_width = (output_width - 1) * operation->stride + weight_width;
+      int padded_height = (output_height - 1) * operation->stride + weight_height;
+
+      unsigned pad_left = MAX2(0, padded_width - (int)input_width) / 2;
+      unsigned pad_top = MAX2(0, padded_height - (int)input_height) / 2;
+
+      unsigned offset_x = (-pad_left) & 0xf;
+      unsigned offset_y = (-pad_top) & 0xf;
+
+      map->in_image_x_offset = offset_x & 0x7;
+      map->in_image_y_offset = offset_y & 0x7;
+      map->in_image_x_offset_bit_3 = offset_x >> 3;
+      map->in_image_y_offset_bit_3 = offset_y >> 3;
+
+      map->in_image_x_padding_mode = pad_left != 0;
+      map->in_image_y_padding_mode = pad_top != 0;
    }
 
    struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
