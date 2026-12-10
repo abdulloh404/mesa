@@ -755,14 +755,13 @@ if with_gallium_d3d12 and not _with_gallium_d3d12_video.disabled()
 endif
 
 with_bvh = with_amd_vk or with_intel_vk or with_swrast_vk or with_freedreno_vk
-_glslang_preamble_version = '12.2'
 
 # GLSL has interesting version output and Meson doesn't parse it correctly as of
 # Meson 1.4.0
 prog_glslang = find_program(
   'glslangValidator',
   native : true,
-  required : with_vulkan_overlay_layer or with_aco_tests or with_bvh
+  required : with_vulkan_overlay_layer or with_aco_tests
 )
 
 if prog_glslang.found()
@@ -777,9 +776,6 @@ if prog_glslang.found()
     glslang_depfile = ['--depfile', '@DEPFILE@']
   else
     glslang_depfile = []
-  endif
-  if with_bvh and _glslang_version.version_compare('< ' + _glslang_preamble_version)
-    error('glslang >= ' + _glslang_preamble_version + ' is required.')
   endif
   if run_command(prog_glslang, [ '--quiet', '--version' ], check : false).returncode() == 0
     glslang_quiet = ['--quiet']
