@@ -81,6 +81,10 @@ struct lower_cmat_state {
 
    unsigned subgroup_size;
 
+   const struct intel_device_info *devinfo;
+
+   enum brw_robustness_flags robust_flags;
+
    struct {
       nir_def *tmp[NIR_MAX_VEC_COMPONENTS * BRW_MAX_PACKING_FACTOR];
    } scratch;
@@ -1019,7 +1023,10 @@ create_slice_var(struct lower_cmat_state *state, nir_variable *var,
 }
 
 bool
-brw_nir_lower_cmat(nir_shader *shader, unsigned subgroup_size)
+brw_nir_lower_cmat(nir_shader *shader,
+                   unsigned subgroup_size,
+                   const struct intel_device_info *devinfo,
+                   enum brw_robustness_flags robust_flags)
 {
    void *temp_ctx = ralloc_context(NULL);
 
@@ -1029,6 +1036,8 @@ brw_nir_lower_cmat(nir_shader *shader, unsigned subgroup_size)
       .slice_var_to_slice_info = _mesa_pointer_hash_table_create(temp_ctx),
       .mat_var_to_slice_info = _mesa_pointer_hash_table_create(temp_ctx),
       .subgroup_size = subgroup_size,
+      .devinfo = devinfo,
+      .robust_flags = robust_flags,
    };
 
    /* Create a slice array for each variable and add a map from the original
