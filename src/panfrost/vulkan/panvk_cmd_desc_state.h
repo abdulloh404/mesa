@@ -57,21 +57,37 @@ struct panvk_push_set {
    struct panvk_opaque_desc descs[MAX_PUSH_DESCS];
 };
 
-struct panvk_descriptor_buffer {
+struct panvk_descriptor_table {
    uint64_t dev_addr;
    uint32_t desc_count;
 };
 
+enum panvk_srt_entry_mapping {
+   PANVK_DRIVER_SET = 0,
+   PANVK_USER_SET_0,
+   PANVK_RESOURCE_HEAP = PANVK_USER_SET_0,
+   PANVK_USER_SET_1,
+   PANVK_SAMPLER_HEAP = PANVK_USER_SET_1,
+   PANVK_USER_SET_2,
+   PANVK_EMBEDDED_SAMPLER_HEAP = PANVK_USER_SET_2,
+   PANVK_USER_SET_3,
+   PANVK_USER_SET_4,
+   PANVK_USER_SET_5,
+   PANVK_USER_SET_6,
+};
+
 enum panvk_descriptor_model {
    PANVK_DESCRIPTOR_MODEL_SETS,
-   PANVK_DESCRIPTOR_MODEL_BUFFERS
+   PANVK_DESCRIPTOR_MODEL_BUFFERS,
+   PANVK_DESCRIPTOR_MODEL_HEAPS
 };
 
 struct panvk_descriptor_state {
    const struct panvk_descriptor_set *sets[MAX_SETS];
    struct panvk_descriptor_set *push_sets[MAX_SETS];
    BITSET_DECLARE(dirty_push_sets, MAX_SETS);
-   struct panvk_descriptor_buffer descriptor_buffers[MAX_SETS];
+   /* excludes driver sets */
+   struct panvk_descriptor_table user_descriptor_tables[MAX_SETS];
    enum panvk_descriptor_model active_model;
 
    uint32_t dyn_buf_offsets[MAX_SETS][MAX_DYNAMIC_BUFFERS];

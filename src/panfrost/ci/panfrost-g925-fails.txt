@@ -69,3 +69,6 @@ angle-KHR-GLES3.packed_depth_stencil.verify_partial_attachments.depth32f_stencil
 angle-KHR-GLES3.packed_depth_stencil.verify_read_pixels.depth24_stencil8,Fail
 angle-KHR-GLES3.packed_depth_stencil.verify_read_pixels.depth32f_stencil8,Fail
 
+# bad descriptor heap tests that write to NonWritable-decorated variables
+dEQP-VK.binding_model.descriptor_heap.spirv.array_variable_pointers,Crash
+dEQP-VK.binding_model.descriptor_heap.spirv.simple_variable_pointers,Crash

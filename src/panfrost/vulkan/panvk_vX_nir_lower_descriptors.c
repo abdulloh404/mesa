@@ -10,6 +10,7 @@
  */
 
 #include "panvk_device.h"
+#include "panvk_cmd_desc_state.h"
 #include "panvk_image.h"
 #include "panvk_sampler.h"
 #include "panvk_shader.h"
@@ -199,11 +200,10 @@ shader_desc_idx(uint32_t set, uint32_t binding,
       &set_layout->bindings[binding];
 
    /* On Valhall, all non-dynamic descriptors are accessed directly through
-    * their set. The vertex attribute table always comes first, so we always
-    * offset user sets by one if we're dealing with a vertex shader. */
+    * their set. */
    if (PAN_ARCH >= 9 && !vk_descriptor_type_is_dynamic(bind_layout->type)) {
       uint32_t subdesc_idx = get_subdesc_idx(bind_layout, element, subdesc);
-      return pan_res_handle(set + 1, bind_layout->desc_idx + subdesc_idx);
+      return pan_res_handle(PANVK_USER_SET_0 + set, bind_layout->desc_idx + subdesc_idx);
    }
 
    /* On Bifrost, the SSBO descriptors are read directly from the set. */
@@ -271,7 +271,7 @@ shader_desc_idx(uint32_t set, uint32_t binding,
 #else
    /* Dynamic buffers are pushed directly in the resource tables, after all
     * sets. */
-   idx = pan_res_handle(0, ctx->desc_info.dyn_bufs_start + idx);
+   idx = pan_res_handle(PANVK_DRIVER_SET, ctx->desc_info.dyn_bufs_start + idx);
 #endif
 
    return idx;
@@ -624,10 +624,9 @@ load_resource_deref_desc(nir_builder *b, nir_deref_instr *deref,
                           nir_iadd(b, set_base_addr, nir_u2u64(b, set_offset)),
                           .align_mul = desc_align);
 #else
-   /* note that user sets start from index 1 */
    return nir_load_ubo(
       b, num_components, bit_size,
-      pan_nir_res_handle(b, VALHALL_RESOURCE_TABLE_IDX, set + 1, NULL),
+      pan_nir_res_handle(b, VALHALL_RESOURCE_TABLE_IDX, PANVK_USER_SET_0 + set, NULL),
       set_offset, .range = ~0u, .align_mul = PANVK_DESCRIPTOR_SIZE,
       .align_offset = desc_offset);
 #endif
@@ -1310,7 +1309,7 @@ create_copy_table(nir_shader *nir, struct lower_desc_ctx *ctx)
    default:
       UNREACHABLE("unexpected stage");
    }
-   desc_info->dummy_sampler_handle = pan_res_handle(0, dummy_sampler_idx);
+   desc_info->dummy_sampler_handle = pan_res_handle(PANVK_DRIVER_SET, dummy_sampler_idx);
 
    copy_count = desc_info->dyn_bufs.count;
 #endif
@@ -1538,8 +1537,7 @@ lower_iubs_to_ubo_loads(nir_builder *b, nir_intrinsic_instr *intrin, void *data)
    b->cursor = nir_before_instr(&intrin->instr);
 
    nir_def *iub_table_idx = nir_vec3(
-      /* user sets start from index 1 */
-      b, pan_nir_res_handle(b, VALHALL_RESOURCE_TABLE_IDX, set + 1, NULL),
+      b, pan_nir_res_handle(b, VALHALL_RESOURCE_TABLE_IDX, PANVK_USER_SET_0 + set, NULL),
       nir_imm_int(b, 0),
       nir_imm_int(b, layout->desc_idx * PANVK_DESCRIPTOR_SIZE));
 
@@ -1614,3 +1612,219 @@ out:
       NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_load_constant,
                nir_metadata_control_flow, NULL);
 }
+
+#if PAN_ARCH >= 9
+
+struct lower_heaps_ctx {
+   mesa_shader_stage stage;
+   const struct vk_sampler_state *embedded_samplers;
+   bool ycbcr_samplers;
+   uint32_t dummy_sampler_handle;
+};
+
+static bool
+lower_tex_embedded(nir_builder *b, nir_tex_instr *tex,
+                   const struct lower_heaps_ctx *ctx)
+{
+   /* clang-format off */
+   if (!tex->embedded_sampler ||
+       tex->op == nir_texop_txs ||
+       tex->op == nir_texop_query_levels ||
+       tex->op == nir_texop_texture_samples)
+      return false;
+   /* clang-format on */
+
+   uint32_t plane = 0;
+   int plane_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_plane);
+   if (plane_src_idx >= 0) {
+      plane = nir_src_as_uint(tex->src[plane_src_idx].src);
+      nir_tex_instr_remove_src(tex, plane_src_idx);
+   }
+
+   const struct vk_sampler_state *sampler =
+      &ctx->embedded_samplers[tex->sampler_index];
+
+   b->cursor = nir_before_instr(&tex->instr);
+   const uint32_t sampler_plane = (ctx->ycbcr_samplers && plane > 0) ? 1 : 0;
+   const uint32_t stride = ctx->ycbcr_samplers ? 2 : 1;
+   const uint32_t slot = tex->sampler_index * stride + sampler_plane;
+   nir_def *sampler_handle =
+      pan_nir_res_handle(b, PANVK_EMBEDDED_SAMPLER_HEAP, slot, NULL);
+   nir_tex_instr_add_src(tex, nir_tex_src_sampler_handle, sampler_handle);
+
+   if (sampler->has_ycbcr_conversion) {
+      const struct vk_ycbcr_conversion_state *conversion =
+         &sampler->ycbcr_conversion;
+      if (panvk_image_use_yuv_tex(PAN_ARCH, conversion->format))
+         lower_tex_ycbcr(b, tex, conversion);
+      else {
+         int texture_handle_idx =
+            nir_tex_instr_src_index(tex, nir_tex_src_texture_handle);
+         if (texture_handle_idx >= 0) {
+            nir_def *plane_handle =
+               nir_iadd_imm(b, tex->src[texture_handle_idx].src.ssa, plane);
+            nir_src_rewrite(&tex->src[texture_handle_idx].src, plane_handle);
+         }
+      }
+   }
+   tex->sampler_index = 0;
+
+   return true;
+}
+
+static bool
+rewrite_tex_heap_instr(nir_builder *b, nir_tex_instr *tex,
+                       struct lower_heaps_ctx *ctx)
+{
+   bool modified = false;
+
+   /* Remove index for input attachments, since after this pass the index is
+    * reinterpreted to mean the HW handle.
+    */
+   if (tex->input_attachment_index) {
+      tex->texture_index = 0;
+      int offset_src = nir_tex_instr_src_index(tex, nir_tex_src_texture_offset);
+      if (offset_src >= 0)
+         nir_tex_instr_remove_src(tex, offset_src);
+   }
+
+   b->cursor = nir_before_instr(&tex->instr);
+
+   int sampler_heap_offset =
+      nir_tex_instr_src_index(tex, nir_tex_src_sampler_heap_offset);
+   if (sampler_heap_offset >= 0) {
+      nir_def *handle = nir_iadd_imm(
+         b, nir_ushr_imm(b, tex->src[sampler_heap_offset].src.ssa, 5),
+         pan_res_handle(PANVK_SAMPLER_HEAP, 0));
+      nir_src_rewrite(&tex->src[sampler_heap_offset].src, handle);
+      tex->src[sampler_heap_offset].src_type = nir_tex_src_sampler_handle;
+      modified = true;
+   }
+
+   int tex_heap_offset =
+      nir_tex_instr_src_index(tex, nir_tex_src_texture_heap_offset);
+   if (tex_heap_offset >= 0) {
+      nir_def *handle =
+         nir_iadd_imm(b, nir_ushr_imm(b, tex->src[tex_heap_offset].src.ssa, 5),
+                      pan_res_handle(PANVK_RESOURCE_HEAP, 0));
+      nir_src_rewrite(&tex->src[tex_heap_offset].src, handle);
+      tex->src[tex_heap_offset].src_type = nir_tex_src_texture_handle;
+      modified = true;
+   }
+
+   modified |= lower_tex_embedded(b, tex, ctx);
+
+   /* if we still don't have a sampler handle after all that, use the dummy
+    * sampler. */
+   if (nir_tex_instr_src_index(tex, nir_tex_src_sampler_handle) < 0) {
+      const uint32_t handle = ctx->dummy_sampler_handle;
+      nir_tex_instr_add_src(tex, nir_tex_src_sampler_handle,
+                            nir_imm_int(b, handle));
+      modified = true;
+   }
+
+   return modified;
+}
+
+static bool
+lower_descriptor_heap_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
+                             struct lower_heaps_ctx *ctx)
+{
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_load_resource_heap_data: {
+      /* we use direct SSBO loads on table 62 for loads issued against the heap */
+      b->cursor = nir_before_instr(&intrin->instr);
+      nir_def *res =
+         nir_load_ssbo(b, intrin->def.num_components, intrin->def.bit_size,
+                       pan_nir_res_handle(b, VALHALL_RESOURCE_TABLE_IDX,
+                                          PANVK_RESOURCE_HEAP, NULL),
+                       intrin->src[0].ssa, .access = ACCESS_CAN_REORDER,
+                       .align_mul = nir_intrinsic_align_mul(intrin),
+                       .align_offset = nir_intrinsic_align_offset(intrin));
+      nir_def_replace(&intrin->def, res);
+
+      return true;
+   }
+
+   case nir_intrinsic_load_heap_descriptor: {
+      const uint32_t resource_type = nir_intrinsic_resource_type(intrin);
+      const uint32_t table_idx =
+         resource_type == VK_SPIRV_RESOURCE_TYPE_SAMPLER_BIT_EXT
+            ? PANVK_SAMPLER_HEAP
+            : PANVK_RESOURCE_HEAP;
+      b->cursor = nir_before_instr(&intrin->instr);
+      nir_def *descriptor_index = nir_ushr_imm(b, intrin->src[0].ssa, 5);
+      nir_def *res = nir_vec3(b, nir_imm_int(b, pan_res_handle(table_idx, 0)),
+                              descriptor_index, nir_imm_int(b, 0));
+      nir_def_replace(&intrin->def, res);
+
+      return true;
+   }
+
+   case nir_intrinsic_image_heap_sparse_load:
+   case nir_intrinsic_image_heap_load:
+   case nir_intrinsic_image_heap_store:
+   case nir_intrinsic_image_heap_atomic:
+   case nir_intrinsic_image_heap_atomic_swap:
+   case nir_intrinsic_image_heap_size:
+   case nir_intrinsic_image_heap_samples: {
+      b->cursor = nir_before_instr(&intrin->instr);
+      nir_def *handle = nir_iadd_imm(b, nir_ushr_imm(b, intrin->src[0].ssa, 5),
+                                     pan_res_handle(PANVK_RESOURCE_HEAP, 0));
+      nir_rewrite_image_intrinsic(intrin, handle,
+                                  nir_image_intrinsic_type_default);
+      return true;
+   }
+   default:
+      return false;
+   }
+}
+
+static bool
+lower_descriptor_heap_instr(nir_builder *b, nir_instr *instr, void *data)
+{
+   struct lower_heaps_ctx *ctx = data;
+
+   switch (instr->type) {
+   case nir_instr_type_tex:
+      return rewrite_tex_heap_instr(b, nir_instr_as_tex(instr), ctx);
+   case nir_instr_type_intrinsic:
+      return lower_descriptor_heap_intrin(b, nir_instr_as_intrinsic(instr),
+                                          ctx);
+   default:
+      return false;
+   }
+}
+
+void
+panvk_per_arch(nir_lower_descriptor_heaps)(
+   nir_shader *nir, struct panvk_device *dev,
+   const struct vk_shader_compile_info *compile_info,
+   struct panvk_shader_desc_info *desc_info)
+{
+   struct lower_heaps_ctx ctx = {
+      .stage = nir->info.stage,
+      .ycbcr_samplers = desc_info->has_ycbcr_embedded_samplers,
+      .embedded_samplers = compile_info->embedded_samplers,
+   };
+   uint32_t dummy_sampler_idx = 0;
+   switch (nir->info.stage) {
+   case MESA_SHADER_VERTEX:
+      /* Dummy sampler comes after the vertex attributes. */
+      dummy_sampler_idx = 16;
+      break;
+   case MESA_SHADER_FRAGMENT:
+      /* Dummy sampler comes after the varyings. */
+      dummy_sampler_idx = desc_info->fs_varying_attr_desc_count;
+      break;
+   default:
+      break;
+   }
+   ctx.dummy_sampler_handle =
+      pan_res_handle(PANVK_DRIVER_SET, dummy_sampler_idx);
+
+   NIR_PASS(_, nir, nir_shader_instructions_pass, lower_descriptor_heap_instr,
+            nir_metadata_control_flow, &ctx);
+}
+
+#endif /* PAN_ARCH >= 9 */
