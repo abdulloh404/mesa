@@ -99,16 +99,24 @@ static void
 write_add_object(write_ctx *ctx, const void *obj)
 {
    uint32_t index = ctx->next_idx++;
-   assert(index != MAX_OBJECT_IDS);
-   _mesa_hash_table_insert(&ctx->remap_table, obj, (void *)(uintptr_t)index);
+   /* index must fit in a 20 bit field, so use strict inequality. */
+   if (likely(index < MAX_OBJECT_IDS)) {
+      _mesa_hash_table_insert(&ctx->remap_table, obj, (void *)(uintptr_t)index);
+   } else {
+      /* When IDs overflow, signal out-of-memory and stop adding objects. */
+      ctx->next_idx--;
+      ctx->blob->out_of_memory = true;
+   }
 }
 
 static uint32_t
 write_lookup_object(write_ctx *ctx, const void *obj)
 {
    struct hash_entry *entry = _mesa_hash_table_search(&ctx->remap_table, obj);
-   assert(entry);
-   return (uint32_t)(uintptr_t)entry->data;
+   /* It can be null if the table has overflowed. The serialized output is
+    * broken anyway.
+    */
+   return entry ? (uint32_t)(uintptr_t)entry->data : 0;
 }
 
 static void
@@ -650,6 +658,8 @@ write_def(write_ctx *ctx, const nir_def *def, union packed_instr header,
 
       if (!equal_header) {
          ctx->last_alu_header_offset = blob_reserve_uint32(ctx->blob);
+         if (ctx->blob->out_of_memory)
+            return;
          blob_overwrite_uint32(ctx->blob, ctx->last_alu_header_offset, header.u32);
          ctx->last_alu_header = header.u32;
       }
@@ -1533,6 +1543,10 @@ write_phi(write_ctx *ctx, const nir_phi_instr *phi)
       size_t blob_offset = blob_reserve_uint32(ctx->blob);
       ASSERTED size_t blob_offset2 = blob_reserve_uint32(ctx->blob);
       assert(blob_offset + sizeof(uint32_t) == blob_offset2);
+      if (ctx->blob->out_of_memory) {
+         /* The module is broken anyway. */
+         break;
+      }
       write_phi_fixup fixup = {
          .blob_offset = blob_offset,
          .src = src->src.ssa,

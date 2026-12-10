@@ -195,3 +195,29 @@ TEST_P(nir_serialize_all_but_one_test, single_channel)
 
    ASSERT_SWIZZLE_EQ(vec_alu, vec_alu_dup, 1, 0);
 }
+
+TEST(nir_serialize, object_id_overflow)
+{
+   glsl_type_singleton_init_or_ref();
+   const nir_shader_compiler_options options = {};
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, &options,
+                                                  "serialize overflow test");
+
+   /* MAX_OBJECT_IDS in nir_serialize.c is (1 << 20). Chain more than that many
+    * simple instructions so that write_add_object() overflows and subsequent
+    * instructions exercise write_lookup_object() on unmapped defs.
+    */
+   nir_def *v = nir_undef(&b, 1, 32);
+   for (unsigned i = 0; i < (1u << 20) + 10; i++)
+      v = nir_mov(&b, v);
+
+   struct blob blob;
+   blob_init(&blob);
+   nir_serialize(&blob, b.shader, false);
+
+   EXPECT_TRUE(blob.out_of_memory);
+
+   blob_finish(&blob);
+   ralloc_free(b.shader);
+   glsl_type_singleton_decref();
+}
