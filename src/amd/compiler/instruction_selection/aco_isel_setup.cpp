@@ -478,6 +478,9 @@ init_context(isel_context* ctx, nir_shader* shader)
                case nir_op_e4m3fn_e5m2_dot4_fadd:
                case nir_op_byte_perm_amd:
                case nir_op_alignbyte_amd:
+               case nir_op_imadlo_16x16_amd:
+               case nir_op_imadhi_16x16_amd:
+               case nir_op_imadlohi_16x16_amd:
                case nir_op_f2f16_ru:
                case nir_op_f2f16_rd: type = RegType::vgpr; break;
                case nir_op_fmul:

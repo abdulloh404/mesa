@@ -374,6 +374,10 @@ emit_pk_int16_from_8bit(isel_context* ctx, Temp dst, Temp src, unsigned byte0, u
    } else if ((byte0 & 0x1) != 0 && (byte2 & 0x1) != 0) {
       aco_opcode shift = sext ? aco_opcode::v_pk_ashrrev_i16 : aco_opcode::v_pk_lshrrev_b16;
       bld.vop3p(shift, Definition(dst), Operand::c32(8), src, byte0 & 0x2, byte2 & 0x2);
+   } else if ((byte0 & 0x1) == 0 && (byte2 & 0x1) == 0 && sext) {
+      Temp shift = bld.vop2(aco_opcode::v_lshlrev_b32, bld.def(v1), Operand::c32(8), src);
+      bld.vop3p(aco_opcode::v_pk_ashrrev_i16, Definition(dst), Operand::c32(8), shift, byte0 & 0x2,
+                byte2 & 0x2);
    } else {
       unsigned swizzle[2] = {byte0, byte2};
       uint32_t pk_select = 0;
@@ -1892,6 +1896,29 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
 
          if (dst.regClass() == s1)
             bld.pseudo(aco_opcode::p_as_uniform, Definition(dst), tmp);
+      } else {
+         isel_err(&instr->instr, "Unimplemented NIR instr bit size");
+      }
+      break;
+   }
+   case nir_op_imadlo_16x16_amd:
+   case nir_op_imadhi_16x16_amd:
+   case nir_op_imadlohi_16x16_amd: {
+      if (dst.regClass() == v1) {
+         Temp src0 = get_alu_src(ctx, instr->src[0]);
+         Temp src1 = get_alu_src(ctx, instr->src[1]);
+         Temp src2 = as_vgpr(ctx, get_alu_src(ctx, instr->src[2]));
+
+         if (src0.regClass() == s1 && src1.regClass() == s1)
+            src1 = as_vgpr(ctx, src1);
+
+         Builder::Result mad =
+            bld.vop3(aco_opcode::v_mad_i32_i16, Definition(dst), src0, src1, src2);
+
+         if (instr->op == nir_op_imadhi_16x16_amd)
+            mad->valu().opsel = 0x3;
+         if (instr->op == nir_op_imadlohi_16x16_amd)
+            mad->valu().opsel = 0x2;
       } else {
          isel_err(&instr->instr, "Unimplemented NIR instr bit size");
       }
