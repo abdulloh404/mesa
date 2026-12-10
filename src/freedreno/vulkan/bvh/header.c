@@ -21,36 +21,42 @@
  * IN THE SOFTWARE.
  */
 
-#version 460
+#include "ctn_nir_intrinsics.h"
 
-layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+nir_constant struct {
+   uint32_t subgroup_size;
+   uint32_t bvh_bounds_offset;
+   uint32_t build_flags;
+   uint32_t root_flags_offset;
+   uint32_t morton_sort_wg_size;
+   uint32_t morton_sort_kvs_per_thread;
+} spec_constants;
+
+__attribute__((__workgroup_size(1, 1, 1)));
 
 #include "tu_bvh_defines.h"
 #define VK_USED_BUILD_FLAGS (0)
-#include "vk_bvh_helpers.h"
+#include "vk_bvh_helpers_c.h"
 
-layout(push_constant) uniform CONSTS
+nir_push_const struct header_args args;
+
+__attribute__((__compute_entry)) void
+main()
 {
-   header_args args;
-};
+   uint32_t compacted_size = args.bvh_offset + args.src->dst_node_offset * sizeof(struct tu_internal_node);
 
-void
-main(void)
-{
-   uint32_t compacted_size = args.bvh_offset + DEREF(args.src).dst_node_offset * SIZEOF(tu_internal_node);
+   uint32_t serialization_size = compacted_size + sizeof(uint64_t) * args.instance_count;
 
-   uint32_t serialization_size = compacted_size + SIZEOF(uint64_t) * args.instance_count;
+   uint32_t size = serialization_size - sizeof(struct vk_accel_struct_serialization_header) -
+                   sizeof(uint64_t) * args.instance_count;
 
-   uint32_t size = serialization_size - SIZEOF(vk_accel_struct_serialization_header) -
-                   SIZEOF(uint64_t) * args.instance_count;
+   args.dst->compacted_size = compacted_size;
 
-   DEREF(args.dst).compacted_size = compacted_size;
+   args.dst->copy_dispatch_size[0] = DIV_ROUND_UP(compacted_size, 16 * 128);
+   args.dst->copy_dispatch_size[1] = 1;
+   args.dst->copy_dispatch_size[2] = 1;
 
-   DEREF(args.dst).copy_dispatch_size[0] = DIV_ROUND_UP(compacted_size, 16 * 128);
-   DEREF(args.dst).copy_dispatch_size[1] = 1;
-   DEREF(args.dst).copy_dispatch_size[2] = 1;
+   args.dst->serialization_size = serialization_size;
 
-   DEREF(args.dst).serialization_size = serialization_size;
-
-   DEREF(args.dst).size = size;
+   args.dst->size = size;
 }

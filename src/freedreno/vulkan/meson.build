@@ -216,6 +216,7 @@ libvulkan_freedreno = shared_library(
     dep_m,
     dep_thread,
     dep_valgrind,
+    idep_ctn,
     idep_nir,
     tu_deps,
     idep_vulkan_util,

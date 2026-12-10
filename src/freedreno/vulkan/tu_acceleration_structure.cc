@@ -32,16 +32,19 @@
 #include "tu_cmd_buffer.h"
 #include "tu_device.h"
 
-static const uint32_t encode_spv[] = {
-#include "bvh/encode.spv.h"
+#include "ctn.h"
+#include "vk_shader_module.h"
+
+static const uint8_t encode_nir[] = {
+#include "bvh/encode_nir.bin"
 };
 
-static const uint32_t header_spv[] = {
-#include "bvh/header.spv.h"
+static const uint8_t header_nir[] = {
+#include "bvh/header_nir.bin"
 };
 
-static const uint32_t copy_spv[] = {
-#include "bvh/copy.spv.h"
+static const uint8_t copy_nir[] = {
+#include "bvh/copy_nir.bin"
 };
 
 static_assert(sizeof(struct tu_instance_descriptor) == AS_RECORD_SIZE);
@@ -50,8 +53,8 @@ static_assert(sizeof(struct tu_internal_node) == AS_NODE_SIZE);
 static_assert(sizeof(struct tu_leaf_node) == AS_NODE_SIZE);
 
 static VkResult
-get_pipeline_spv(struct tu_device *device,
-                 const char *name, const uint32_t *spv, uint32_t spv_size,
+get_pipeline_nir(struct tu_device *device,
+                 const char *name, const uint8_t *nir_data, size_t nir_size,
                  unsigned push_constant_size,
                  VkPipeline *pipeline, VkPipelineLayout *layout)
 {
@@ -77,19 +80,13 @@ get_pipeline_spv(struct tu_device *device,
       return VK_SUCCESS;
    }
 
-   VkShaderModuleCreateInfo module_info = {
-      .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-      .pNext = NULL,
-      .flags = 0,
-      .codeSize = spv_size,
-      .pCode = spv,
-   };
+   nir_shader *nir = ctn_nir_from_binary(nir_data, nir_size, NULL, NULL, 0);
 
    VkPipelineShaderStageCreateInfo shader_stage = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-      .pNext = &module_info,
       .flags = 0,
       .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+      .module = vk_shader_module_handle_from_nir(nir),
       .pName = "main",
       .pSpecializationInfo = NULL,
    };
@@ -197,7 +194,7 @@ tu_encode(VkCommandBuffer commandBuffer,
    /* Insert barrier so that build data gets reflected properly for encode pass */
    vk_bvh_build_barrier_compute_to_compute(commandBuffer, true);
 
-   result = get_pipeline_spv(device, "encode", encode_spv, sizeof(encode_spv), sizeof(encode_args), &pipeline, &layout);
+   result = get_pipeline_nir(device, "encode", encode_nir, sizeof(encode_nir), sizeof(encode_args), &pipeline, &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmdbuf->vk, result);
       return;
@@ -237,7 +234,7 @@ tu_encode(VkCommandBuffer commandBuffer,
 
    if (has_compaction) {
       result =
-         get_pipeline_spv(device, "header", header_spv, sizeof(header_spv), sizeof(header_args), &pipeline, &layout);
+         get_pipeline_nir(device, "header", header_nir, sizeof(header_nir), sizeof(header_args), &pipeline, &layout);
       if (result != VK_SUCCESS) {
          vk_command_buffer_set_error(&cmdbuf->vk, result);
          return;
@@ -389,7 +386,7 @@ tu_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopyAc
    VkPipeline pipeline;
    VkPipelineLayout layout;
    VkResult result =
-      get_pipeline_spv(cmd->device, "copy", copy_spv, sizeof(copy_spv),
+      get_pipeline_nir(cmd->device, "copy", copy_nir, sizeof(copy_nir),
                     sizeof(copy_args), &pipeline, &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd->vk, result);
@@ -428,7 +425,7 @@ tu_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
    VkPipeline pipeline;
    VkPipelineLayout layout;
    VkResult result =
-      get_pipeline_spv(cmd->device, "copy", copy_spv, sizeof(copy_spv),
+      get_pipeline_nir(cmd->device, "copy", copy_nir, sizeof(copy_nir),
                     sizeof(copy_args), &pipeline, &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd->vk, result);
@@ -465,7 +462,7 @@ tu_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
    VkPipeline pipeline;
    VkPipelineLayout layout;
    VkResult result =
-      get_pipeline_spv(cmd->device, "copy", copy_spv, sizeof(copy_spv),
+      get_pipeline_nir(cmd->device, "copy", copy_nir, sizeof(copy_nir),
                     sizeof(copy_args), &pipeline, &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd->vk, result);
