@@ -420,10 +420,12 @@ static void pvr_pipeline_finish(struct pvr_device *device,
    vk_object_base_finish(&pipeline->base);
 }
 
-static void pvr_early_init_shader_data(pco_data *data,
-                                       nir_shader *nir,
-                                       const void *pCreateInfo,
-                                       struct pvr_device *const device);
+static void
+pvr_early_init_shader_data(pco_data *data,
+   nir_shader *nir,
+   const struct vk_pipeline_robustness_state *robustness_state,
+   const void *pCreateInfo,
+   struct pvr_device *const device);
 
 static void
 pvr_preprocess_shader_data(pco_data *data,
@@ -515,7 +517,16 @@ static VkResult pvr_compute_pipeline_compile(
    if (result != VK_SUCCESS)
       goto err_free_build_context;
 
-   pvr_early_init_shader_data(&shader_data, nir, pCreateInfo, device);
+   vk_pipeline_robustness_state_fill(&device->vk.robustness_state,
+                                     &compute_pipeline->robustness_state,
+                                     pCreateInfo->pNext,
+                                     pCreateInfo->stage.pNext);
+
+   pvr_early_init_shader_data(&shader_data,
+                              nir,
+                              &compute_pipeline->robustness_state,
+                              pCreateInfo,
+                              device);
    pco_preprocess_nir(pco_ctx, nir, &shader_data);
    pvr_preprocess_shader_data(&shader_data,
                               nir,
@@ -2222,18 +2233,22 @@ static void pvr_postprocess_shader_data(pco_data *data,
    /* TODO: common things, like large constants being put into shareds. */
 }
 
-static void pvr_early_init_shader_data(pco_data *data,
-                                       nir_shader *nir,
-                                       const void *pCreateInfo,
-                                       struct pvr_device *const device)
+static void
+pvr_early_init_shader_data(pco_data *data,
+   nir_shader *nir,
+   const struct vk_pipeline_robustness_state *robustness_state,
+   const void *pCreateInfo,
+   struct pvr_device *const device)
 {
    const VkGraphicsPipelineCreateInfo *pGraphicsCreateInfo = pCreateInfo;
 
    data->common.robust_ubo_access =
-      device->vk.enabled_features.robustBufferAccess;
+      robustness_state->uniform_buffers !=
+      VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED;
 
    data->common.robust_ssbo_access =
-      device->vk.enabled_features.robustBufferAccess;
+      robustness_state->storage_buffers !=
+      VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED;
 
    data->common.null_descriptor = device->vk.enabled_features.nullDescriptor;
 
@@ -2596,10 +2611,13 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
       if (stage_index == ~0)
          continue;
 
+      const struct VkPipelineShaderStageCreateInfo *stage_info =
+         &pCreateInfo->pStages[stage_index];
+
       result =
          vk_pipeline_shader_stage_to_nir(&device->vk,
                                          gfx_pipeline->base.pipeline_flags,
-                                         &pCreateInfo->pStages[stage_index],
+                                         stage_info,
                                          pco_spirv_options(),
                                          pco_nir_options(),
                                          shader_mem_ctx,
@@ -2607,8 +2625,14 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
       if (result != VK_SUCCESS)
          goto err_free_build_context;
 
+      vk_pipeline_robustness_state_fill(&device->vk.robustness_state,
+                                        &gfx_pipeline->robustness_state[stage],
+                                        pCreateInfo->pNext,
+                                        stage_info->pNext);
+
       pvr_early_init_shader_data(&shader_data[stage],
                                  nir_shaders[stage],
+                                 &gfx_pipeline->robustness_state[stage],
                                  pCreateInfo,
                                  device);
       pco_preprocess_nir(pco_ctx, nir_shaders[stage], &shader_data[stage]);
@@ -2795,7 +2819,8 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
       &gfx_pipeline->vs_data,
       vtx_dma_descriptions,
       vtx_dma_count,
-      device->vk.enabled_features.robustBufferAccess,
+      gfx_pipeline->robustness_state[MESA_SHADER_VERTEX].vertex_inputs !=
+         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED,
       &vertex_state->pds_attrib_programs);
    if (result != VK_SUCCESS)
       goto err_free_fragment_bo;

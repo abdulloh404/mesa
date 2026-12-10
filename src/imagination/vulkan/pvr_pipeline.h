@@ -16,6 +16,7 @@
 
 #include "vk_object.h"
 #include "vk_graphics_state.h"
+#include "vk_pipeline.h"
 
 #include "pvr_common.h"
 #include "pvr_csb.h"
@@ -126,6 +127,8 @@ struct pvr_pipeline {
 struct pvr_compute_pipeline {
    struct pvr_pipeline base;
 
+   struct vk_pipeline_robustness_state robustness_state;
+
    pco_data cs_data;
 
    struct pvr_compute_shader_state shader_state;
@@ -143,6 +146,7 @@ struct pvr_graphics_pipeline {
 
    /* Derived and other state */
    size_t stage_indices[MESA_SHADER_STAGES];
+   struct vk_pipeline_robustness_state robustness_state[MESA_SHADER_STAGES];
 
    pco_data vs_data;
    pco_data fs_data;
