@@ -7,8 +7,6 @@
 #include "aco_builder.h"
 #include "aco_ir.h"
 
-#include <vector>
-
 namespace aco {
 namespace {
 
@@ -112,7 +110,7 @@ form_hard_clauses(Program* program)
       aco_ptr<Instruction> current_instrs[63];
       clause_type current_type = clause_other;
 
-      std::vector<aco_ptr<Instruction>> new_instructions;
+      vector<aco_ptr<Instruction>> new_instructions;
       new_instructions.reserve(block.instructions.size());
       Builder bld(program, &new_instructions);
 

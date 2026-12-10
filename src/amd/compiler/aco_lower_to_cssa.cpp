@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <map>
 #include <unordered_map>
-#include <vector>
 
 /*
  * Implements an algorithm to lower to Conventional SSA Form (CSSA).
@@ -26,7 +25,7 @@
 namespace aco {
 namespace {
 
-typedef std::vector<Temp> merge_set;
+typedef vector<Temp> merge_set;
 
 struct copy {
    Definition def;
@@ -48,8 +47,8 @@ struct merge_node {
 
 struct cssa_ctx {
    Program* program;
-   std::vector<std::vector<copy>> parallelcopies; /* copies per block */
-   std::vector<merge_set> merge_sets;             /* each vector is one (ordered) merge set */
+   vector<vector<copy>> parallelcopies; /* copies per block */
+   vector<merge_set> merge_sets;        /* each vector is one (ordered) merge set */
    std::unordered_map<uint32_t, merge_node> merge_node_table; /* tempid -> merge node */
 };
 
@@ -270,7 +269,7 @@ try_merge_merge_set(cssa_ctx& ctx, Temp dst, merge_set& set_b)
    auto def_node_it = ctx.merge_node_table.find(dst.id());
    uint32_t index = def_node_it->second.index;
    merge_set& set_a = ctx.merge_sets[index];
-   std::vector<Temp> dom; /* stack of the traversal */
+   vector<Temp> dom;      /* stack of the traversal */
    merge_set union_set;   /* the new merged merge-set */
    uint32_t i_a = 0;
    uint32_t i_b = 0;

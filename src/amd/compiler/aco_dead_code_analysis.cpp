@@ -6,8 +6,6 @@
 
 #include "aco_ir.h"
 
-#include <vector>
-
 /*
  * Implements an analysis pass to determine the number of uses
  * for each SSA-definition.
@@ -19,7 +17,7 @@ namespace aco {
 namespace {
 
 void
-process_loop_header_phis(std::vector<uint16_t>& uses, Block& block)
+process_loop_header_phis(vector<uint16_t>& uses, Block& block)
 {
    for (aco_ptr<Instruction>& instr : block.instructions) {
       if (!instr.get())
@@ -34,7 +32,7 @@ process_loop_header_phis(std::vector<uint16_t>& uses, Block& block)
 }
 
 void
-process_block(std::vector<uint16_t>& uses, Block& block)
+process_block(vector<uint16_t>& uses, Block& block)
 {
    for (auto it = block.instructions.rbegin(); it != block.instructions.rend(); it++) {
       aco_ptr<Instruction>& instr = *it;
@@ -54,10 +52,10 @@ process_block(std::vector<uint16_t>& uses, Block& block)
 
 } /* end namespace */
 
-std::vector<uint16_t>
+vector<uint16_t>
 dead_code_analysis(Program* program)
 {
-   std::vector<uint16_t> uses(program->peekAllocationId());
+   vector<uint16_t> uses(program->peekAllocationId());
 
    for (Block& block : program->blocks) {
       if (block.kind & block_kind_loop_header)

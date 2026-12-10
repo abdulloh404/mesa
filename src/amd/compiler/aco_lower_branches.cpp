@@ -12,7 +12,7 @@ namespace {
 
 struct branch_ctx {
    Program* program;
-   std::vector<bool> blocks_incoming_exec_used;
+   vector<bool> blocks_incoming_exec_used;
 
    branch_ctx(Program* program_)
        : program(program_), blocks_incoming_exec_used(program_->blocks.size(), true)

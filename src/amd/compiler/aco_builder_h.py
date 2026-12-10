@@ -211,8 +211,8 @@ public:
    bool start; // only when use_iterator == false
    RegClass lm;
 
-   std::vector<aco_ptr<Instruction>> *instructions;
-   std::vector<aco_ptr<Instruction>>::iterator it;
+   vector<aco_ptr<Instruction>> *instructions;
+   vector<aco_ptr<Instruction>>::iterator it;
    bool is_no_contract = false;
    bool is_no_reassoc = false;
    bool is_sz_preserve = false;
@@ -222,7 +222,7 @@ public:
 
    Builder(Program *pgm) : program(pgm), use_iterator(false), start(false), lm(pgm ? pgm->lane_mask : s2), instructions(NULL) {}
    Builder(Program *pgm, Block *block) : program(pgm), use_iterator(false), start(false), lm(pgm ? pgm->lane_mask : s2), instructions(&block->instructions) {}
-   Builder(Program *pgm, std::vector<aco_ptr<Instruction>> *instrs) : program(pgm), use_iterator(false), start(false), lm(pgm ? pgm->lane_mask : s2), instructions(instrs) {}
+   Builder(Program *pgm, vector<aco_ptr<Instruction>> *instrs) : program(pgm), use_iterator(false), start(false), lm(pgm ? pgm->lane_mask : s2), instructions(instrs) {}
 
    Builder precise() const {
       Builder res = *this;
@@ -253,13 +253,13 @@ public:
       instructions = &block->instructions;
    }
 
-   void reset(std::vector<aco_ptr<Instruction>> *instrs) {
+   void reset(vector<aco_ptr<Instruction>> *instrs) {
       use_iterator = false;
       start = false;
       instructions = instrs;
    }
 
-   void reset(std::vector<aco_ptr<Instruction>> *instrs, std::vector<aco_ptr<Instruction>>::iterator instr_it) {
+   void reset(vector<aco_ptr<Instruction>> *instrs, vector<aco_ptr<Instruction>>::iterator instr_it) {
       use_iterator = true;
       start = false;
       instructions = instrs;

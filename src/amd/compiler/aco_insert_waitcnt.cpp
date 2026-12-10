@@ -12,7 +12,6 @@
 #include <map>
 #include <optional>
 #include <stack>
-#include <vector>
 
 namespace aco {
 
@@ -929,14 +928,14 @@ gen(Instruction* instr, wait_ctx& ctx)
 }
 
 void
-emit_waitcnt(wait_ctx& ctx, std::vector<aco_ptr<Instruction>>& instructions, wait_imm& imm)
+emit_waitcnt(wait_ctx& ctx, vector<aco_ptr<Instruction>>& instructions, wait_imm& imm)
 {
    Builder bld(ctx.program, &instructions);
    imm.build_waitcnt(bld);
 }
 
 void
-emit_depctr(wait_ctx& ctx, std::vector<aco_ptr<Instruction>>& instructions, depctr_wait& depctr)
+emit_depctr(wait_ctx& ctx, vector<aco_ptr<Instruction>>& instructions, depctr_wait& depctr)
 {
    Builder bld(ctx.program, &instructions);
    bld.sopp(aco_opcode::s_waitcnt_depctr, depctr.pack());
@@ -944,7 +943,7 @@ emit_depctr(wait_ctx& ctx, std::vector<aco_ptr<Instruction>>& instructions, depc
 }
 
 void
-deallocate_vgprs(wait_ctx& ctx, std::vector<aco_ptr<Instruction>>& instructions)
+deallocate_vgprs(wait_ctx& ctx, vector<aco_ptr<Instruction>>& instructions)
 {
    if (ctx.gfx_level < GFX11)
       return;
@@ -1018,7 +1017,7 @@ check_clause_raw(bitset<512>& regs_written, Instruction* instr)
 void
 handle_block(Program* program, Block& block, wait_ctx& ctx)
 {
-   std::vector<aco_ptr<Instruction>> new_instructions;
+   vector<aco_ptr<Instruction>> new_instructions;
 
    wait_imm queued_imm;
    depctr_wait queued_depctr;
@@ -1103,11 +1102,11 @@ insert_waitcnt(Program* program)
    target_info info(program->gfx_level);
 
    /* per BB ctx */
-   std::vector<bool> done(program->blocks.size());
-   std::vector<wait_ctx> in_ctx(program->blocks.size(), wait_ctx(program, &info));
-   std::vector<wait_ctx> out_ctx(program->blocks.size(), wait_ctx(program, &info));
+   vector<bool> done(program->blocks.size());
+   vector<wait_ctx> in_ctx(program->blocks.size(), wait_ctx(program, &info));
+   vector<wait_ctx> out_ctx(program->blocks.size(), wait_ctx(program, &info));
 
-   std::stack<unsigned, std::vector<unsigned>> loop_header_indices;
+   std::stack<unsigned, vector<unsigned>> loop_header_indices;
    unsigned loop_progress = 0;
 
    if (program->pending_lds_access) {

@@ -702,7 +702,7 @@ BEGIN_TEST(regalloc.pseudo_scalar_trans_vcc.get_reg_impl)
    if (!setup_cs("", GFX12, CHIP_UNKNOWN))
       return;
 
-   std::vector<Temp> tmps;
+   vector<Temp> tmps;
    for (unsigned i = 0; i < 52; i++)
       tmps.push_back(bld.pseudo(aco_opcode::p_unit_test, bld.def(s2)));
    tmps.push_back(bld.pseudo(aco_opcode::p_unit_test, bld.def(s1)));
@@ -729,7 +729,7 @@ BEGIN_TEST(regalloc.pseudo_scalar_trans_vcc.compact_relocate)
       if (!setup_cs("", GFX12, CHIP_UNKNOWN, names[subvariant]))
          continue;
 
-      std::vector<Temp> tmps;
+      vector<Temp> tmps;
       if (subvariant <= 1) {
          for (unsigned i = 0; i < 53; i++)
             tmps.push_back(bld.pseudo(aco_opcode::p_unit_test, bld.def(s2, PhysReg(i * 2))));
@@ -779,7 +779,7 @@ BEGIN_TEST(regalloc.compact_relocate.npot_space)
    if (!setup_cs("", GFX12, CHIP_UNKNOWN))
       return;
 
-   std::vector<Temp> tmps;
+   vector<Temp> tmps;
    for (unsigned i = 0; i < 25; i++)
       tmps.push_back(bld.pseudo(aco_opcode::p_unit_test, bld.def(s4, PhysReg(i * 4))));
    tmps.push_back(bld.pseudo(aco_opcode::p_unit_test, bld.def(s2, PhysReg(100))));
@@ -931,7 +931,7 @@ BEGIN_TEST(regalloc.tied_defs.atomic64.live_through.compact_relocate)
    //>> s4: %_:s[0-3] = p_startpgm
    //! v2: %tmp0:v[1-2] = p_unit_test
    //! v2: %tmp1:v[3-4] = p_unit_test
-   std::vector<Temp> tmps;
+   vector<Temp> tmps;
    tmps.push_back(bld.pseudo(aco_opcode::p_unit_test, bld.def(v2, PhysReg(256 + 1))));
    tmps.push_back(bld.pseudo(aco_opcode::p_unit_test, bld.def(v2, PhysReg(256 + 3))));
 
@@ -1399,8 +1399,8 @@ param(RegClass rc, unsigned reg_idx, unsigned byte = 0)
 }
 
 static void
-create_call(std::vector<Operand> params, std::vector<Definition> defs, uint16_t preserved_vgprs,
-            std::vector<Operand> tmps = {})
+create_call(vector<Operand> params, vector<Definition> defs, uint16_t preserved_vgprs,
+            vector<Operand> tmps = {})
 {
    ABI abi = {
       ABI::RegisterBlock{

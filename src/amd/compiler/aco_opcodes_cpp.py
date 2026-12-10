@@ -81,7 +81,7 @@ extern const aco::Info instr_info = {
          ${int(instructions[name].definitions[0].mods) if len(instructions[name].definitions) > 0 else 0},
          {
             % for operand in instructions[name].operands:
-            {
+            aco_type{
                ${operand.base_type.name},
                ${operand.num_components},
                ${operand.bit_size},
@@ -90,7 +90,7 @@ extern const aco::Info instr_info = {
          },
          {
             % for definition in instructions[name].definitions:
-            {
+            aco_type{
                ${definition.base_type.name},
                ${definition.num_components},
                ${definition.bit_size},

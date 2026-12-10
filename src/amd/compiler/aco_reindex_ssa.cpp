@@ -6,14 +6,12 @@
 
 #include "aco_ir.h"
 
-#include <vector>
-
 namespace aco {
 namespace {
 
 struct idx_ctx {
-   std::vector<RegClass> temp_rc = {s1};
-   std::vector<uint32_t> renames;
+   vector<RegClass> temp_rc = {s1};
+   vector<uint32_t> renames;
 };
 
 inline void

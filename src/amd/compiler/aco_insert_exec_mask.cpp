@@ -7,8 +7,6 @@
 #include "aco_builder.h"
 #include "aco_ir.h"
 
-#include <vector>
-
 namespace aco {
 
 namespace {
@@ -44,13 +42,13 @@ struct exec_info {
 };
 
 struct block_info {
-   std::vector<exec_info> exec;
+   vector<exec_info> exec;
 };
 
 struct exec_ctx {
    Program* program;
-   std::vector<block_info> info;
-   std::vector<loop_info> loop;
+   vector<block_info> info;
+   vector<loop_info> loop;
    bool handle_wqm = false;
    bool had_demote_in_cf = false;
    Temp local_exact_mask;
@@ -110,7 +108,7 @@ transition_to_Exact(exec_ctx& ctx, Builder bld, unsigned idx)
 }
 
 unsigned
-add_coupling_code(exec_ctx& ctx, Block* block, std::vector<aco_ptr<Instruction>>& instructions)
+add_coupling_code(exec_ctx& ctx, Block* block, vector<aco_ptr<Instruction>>& instructions)
 {
    unsigned idx = block->index;
    Builder bld(ctx.program, &instructions);
@@ -361,7 +359,7 @@ remove_disable_wqm(Instruction* instr)
 }
 
 void
-process_instructions(exec_ctx& ctx, Block* block, std::vector<aco_ptr<Instruction>>& instructions,
+process_instructions(exec_ctx& ctx, Block* block, vector<aco_ptr<Instruction>>& instructions,
                      unsigned idx)
 {
    block_info& info = ctx.info[block->index];
@@ -677,7 +675,7 @@ add_branch_code(exec_ctx& ctx, Block* block)
 void
 process_block(exec_ctx& ctx, Block* block)
 {
-   std::vector<aco_ptr<Instruction>> instructions;
+   vector<aco_ptr<Instruction>> instructions;
    instructions.reserve(block->instructions.size());
 
    unsigned idx = add_coupling_code(ctx, block, instructions);
@@ -706,7 +704,7 @@ regs_intersect(const T& a, const U& b)
 void
 disable_wqm_block(Program* program, Block* block)
 {
-   std::vector<aco_ptr<Instruction>> instructions;
+   vector<aco_ptr<Instruction>> instructions;
    instructions.reserve(block->instructions.size());
 
    Builder bld(program, &instructions);

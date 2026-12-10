@@ -62,11 +62,11 @@ struct SchedILPContext {
    InstrInfo nodes[num_nodes];
    struct {
       /* Register accesses which must precede the next write. */
-      mask_t read_mask[512];
+      array<mask_t, 512> read_mask;
       /* Last writer in the DAG, or UINT8_MAX if there is none. */
-      uint8_t direct_dependency[512];
+      array<uint8_t, 512> direct_dependency;
       /* Ready cycles for register writes outside the DAG. */
-      uint32_t ready_cycle[512];
+      array<uint32_t, 512> ready_cycle;
    } regs;
    uint32_t cycle = 0;
    /* Valid ready cycles may remain marked after they expire. */
@@ -315,8 +315,8 @@ get_vopd_info(const SchedILPContext& ctx, const Instruction* instr)
     * https://github.com/llvm/llvm-project/pull/220348
     */
    const bool has_interlock_hazard = ctx.program->gfx_level <= GFX11_5;
-   const unsigned bank_mask[3] = {has_interlock_hazard ? 0x1u : 0x3u,
-                                  has_interlock_hazard ? 0x1u : 0x3u, 0x1u};
+   const array<unsigned, 3> bank_mask = {has_interlock_hazard ? 0x1u : 0x3u,
+                                         has_interlock_hazard ? 0x1u : 0x3u, 0x1u};
 
    bool has_sgpr = false;
    for (unsigned i = 0; i < info.num_operands; i++) {
@@ -945,20 +945,19 @@ select_instruction_vopd(const SchedILPContext& ctx, unsigned* vopd_compat)
    return cur;
 }
 
+template <typename T>
 void
 get_vopd_opcode_operands(const SchedILPContext& ctx, Instruction* instr, const VOPDInfo& info,
-                         bool swap, aco_opcode* op, unsigned* num_operands, Operand* operands)
+                         bool swap, aco_opcode* op, T& operands)
 {
    if (swap && info.op == aco_opcode::v_dual_mov_b32) {
       *op = aco_opcode::v_dual_add_nc_u32;
-      *num_operands += 2;
-      operands[0] = Operand::zero();
-      operands[1] = instr->operands[0];
+      operands.push_back(Operand::zero());
+      operands.push_back(instr->operands[0]);
       return;
    }
 
    *op = info.op;
-   *num_operands += info.num_operands;
 
    unsigned swizzle = info.operand_swizzle;
    if (swap) {
@@ -972,9 +971,9 @@ get_vopd_opcode_operands(const SchedILPContext& ctx, Instruction* instr, const V
    for (unsigned i = 0; i < info.num_operands; i++) {
       unsigned op_idx = (swizzle >> (i * 2)) & 0x3;
       if (op_idx == 3)
-         operands[i] = Operand::literal32(info.literal);
+         operands.push_back(Operand::literal32(info.literal));
       else
-         operands[i] = instr->operands[op_idx];
+         operands.push_back(instr->operands[op_idx]);
    }
 }
 
@@ -1012,16 +1011,15 @@ create_vopd_instruction(const SchedILPContext& ctx, unsigned idx, unsigned compa
    assert(x_info.can_be_opx);
 
    aco_opcode x_op, y_op;
-   unsigned num_operands = 0;
-   Operand operands[6];
-   get_vopd_opcode_operands(ctx, x, x_info, swap_x, &x_op, &num_operands, operands);
-   get_vopd_opcode_operands(ctx, y, y_info, swap_y, &y_op, &num_operands, operands + num_operands);
+   small_vec<Operand, 6> operands;
+   get_vopd_opcode_operands(ctx, x, x_info, swap_x, &x_op, operands);
+   get_vopd_opcode_operands(ctx, y, y_info, swap_y, &y_op, operands);
 
-   Instruction* instr = create_instruction(x_op, Format::VOPD, num_operands, 2);
+   Instruction* instr = create_instruction(x_op, Format::VOPD, operands.size(), 2);
    instr->vopd().opy = y_op;
    instr->definitions[0] = x->definitions[0];
    instr->definitions[1] = y->definitions[0];
-   std::copy(operands, operands + num_operands, instr->operands.begin());
+   std::copy(operands.begin(), operands.end(), instr->operands.begin());
 
    return instr;
 }
@@ -1073,7 +1071,7 @@ void
 schedule_ilp(Program* program)
 {
    SchedILPContext ctx = {program};
-   std::fill_n(ctx.regs.direct_dependency, ARRAY_SIZE(ctx.regs.direct_dependency), UINT8_MAX);
+   std::fill_n(ctx.regs.direct_dependency.begin(), ctx.regs.direct_dependency.size(), UINT8_MAX);
 
    /* Match the pending prolog-load latency used by the statistics estimator. */
    for (const Definition& def : program->args_pending_vmem) {
@@ -1104,7 +1102,7 @@ schedule_vopd(Program* program)
       return;
 
    SchedILPContext ctx = {program};
-   std::fill_n(ctx.regs.direct_dependency, ARRAY_SIZE(ctx.regs.direct_dependency), UINT8_MAX);
+   std::fill_n(ctx.regs.direct_dependency.begin(), ctx.regs.direct_dependency.size(), UINT8_MAX);
    ctx.is_vopd = true;
 
    for (Block& block : program->blocks) {
