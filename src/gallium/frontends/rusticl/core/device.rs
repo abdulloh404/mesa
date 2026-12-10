@@ -831,6 +831,10 @@ impl DeviceBase {
             add_ext(1, 0, 0, "cl_arm_shared_virtual_memory");
         }
 
+        if self.ext_host_ptr_supported() {
+            add_ext(1, 0, 0, "cl_qcom_ext_host_ptr");
+        }
+
         if self.bda_supported() {
             add_ext(1, 0, 2, "cl_ext_buffer_device_address");
         }

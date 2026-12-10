@@ -1263,6 +1263,9 @@ unsafe impl CLInfoObj<cl_image_pitch_info_qcom, (usize, usize, *const cl_image_f
         v: CLInfoValue,
     ) -> CLResult<CLInfoRes> {
         let dev = Device::ref_from_raw(*self)?;
+        if !dev.ext_host_ptr_supported() {
+            return Err(CL_INVALID_DEVICE);
+        }
 
         // SAFETY: Callers are responsible for passing either null or a valid cl_image_format.
         let format = unsafe { image_format.as_ref() }.ok_or(CL_INVALID_VALUE)?;
