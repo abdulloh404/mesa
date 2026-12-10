@@ -2226,7 +2226,10 @@ static void pvr_early_init_shader_data(pco_data *data,
 {
    const VkGraphicsPipelineCreateInfo *pGraphicsCreateInfo = pCreateInfo;
 
-   data->common.robust_buffer_access =
+   data->common.robust_ubo_access =
+      device->vk.enabled_features.robustBufferAccess;
+
+   data->common.robust_ssbo_access =
       device->vk.enabled_features.robustBufferAccess;
 
    data->common.null_descriptor = device->vk.enabled_features.nullDescriptor;
