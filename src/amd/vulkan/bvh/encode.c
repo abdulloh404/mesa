@@ -17,8 +17,8 @@ nir_constant struct {
 
 #include "bvh_defines.h"
 #define VK_USED_BUILD_FLAGS RADV_ENCODE_BUILD_FLAGS
-#include "c_bvh_helpers.h"
-#include "encode_c.h"
+#include "bvh_helpers.h"
+#include "encode.h"
 
 __attribute__((__preserve_fp_inf));
 __attribute__((__preserve_fp_nan));

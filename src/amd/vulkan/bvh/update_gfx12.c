@@ -17,8 +17,8 @@ nir_constant struct {
 
 #include "bvh_defines.h"
 #define VK_USED_BUILD_FLAGS RADV_UPDATE_GFX12_BUILD_FLAGS
-#include "c_bvh_helpers.h"
-#include "invocation_cluster_c.h"
+#include "bvh_helpers.h"
+#include "invocation_cluster.h"
 #include "update.h"
 
 nir_push_const struct update_gfx12_args args;

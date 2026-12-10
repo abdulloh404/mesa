@@ -7,9 +7,7 @@
 #ifndef BVH_BUILD_HELPERS_H
 #define BVH_BUILD_HELPERS_H
 
-#include "bvh_defines.h"
-#include "spirv_internal_exts.h"
-#include "vk_bvh_helpers.h"
+#include "vk_bvh_helpers_c.h"
 
 uint32_t
 id_to_offset(uint32_t id)
@@ -34,7 +32,7 @@ node_to_addr(uint64_t node)
 {
    node &= ~7ul;
    node <<= 19;
-   return int64_t(node) >> 16;
+   return (int64_t)node >> 16;
 }
 
 uint64_t
@@ -98,44 +96,45 @@ radv_encode_blas_pointer_flags(uint32_t flags, uint32_t geometry_type)
    return ptr_flags;
 }
 
-spirv_instruction(set = "MesaInternal", id = SpvOpFConvertRUMesa) float16_t radv_f32_to_f16_pos_inf(float f);
-spirv_instruction(set = "MesaInternal", id = SpvOpFConvertRDMesa) float16_t radv_f32_to_f16_neg_inf(float f);
-
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_BVH8) != 0)
-#define RADV_TEST_BUILD_FLAG_BVH8 ((BUILD_FLAGS & RADV_BUILD_FLAG_BVH8) != 0)
+#define RADV_TEST_BUILD_FLAG_BVH8 ((spec_constants.build_flags & RADV_BUILD_FLAG_BVH8) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_UPDATE_IN_PLACE) != 0)
-#define RADV_TEST_BUILD_FLAG_UPDATE_IN_PLACE ((BUILD_FLAGS & RADV_BUILD_FLAG_UPDATE_IN_PLACE) != 0)
+#define RADV_TEST_BUILD_FLAG_UPDATE_IN_PLACE ((spec_constants.build_flags & RADV_BUILD_FLAG_UPDATE_IN_PLACE) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_NO_INFS) != 0)
-#define RADV_TEST_BUILD_FLAG_NO_INFS ((BUILD_FLAGS & RADV_BUILD_FLAG_NO_INFS) != 0)
+#define RADV_TEST_BUILD_FLAG_NO_INFS ((spec_constants.build_flags & RADV_BUILD_FLAG_NO_INFS) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS) != 0)
-#define RADV_TEST_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS ((BUILD_FLAGS & RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS) != 0)
+#define RADV_TEST_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS                                                                   \
+   ((spec_constants.build_flags & RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY) != 0)
-#define RADV_TEST_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY ((BUILD_FLAGS & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY) != 0)
+#define RADV_TEST_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY                                                                    \
+   ((spec_constants.build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES) != 0)
-#define RADV_TEST_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES ((BUILD_FLAGS & RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES) != 0)
+#define RADV_TEST_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES                                                                   \
+   ((spec_constants.build_flags & RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES) != 0)
-#define RADV_TEST_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES ((BUILD_FLAGS & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES) != 0)
+#define RADV_TEST_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES                                                                  \
+   ((spec_constants.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY) != 0)
 #define RADV_TEST_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY                                                            \
-   ((BUILD_FLAGS & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY) != 0)
+   ((spec_constants.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_USE_BOX16) != 0)
-#define RADV_TEST_BUILD_FLAG_USE_BOX16 ((BUILD_FLAGS & RADV_BUILD_FLAG_USE_BOX16) != 0)
+#define RADV_TEST_BUILD_FLAG_USE_BOX16 ((spec_constants.build_flags & RADV_BUILD_FLAG_USE_BOX16) != 0)
 #endif
 
 #endif /* BUILD_HELPERS_H */

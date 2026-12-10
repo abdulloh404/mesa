@@ -9,7 +9,7 @@
 
 #define VK_USED_BUILD_FLAGS (RADV_BUILD_FLAG_BVH8)
 
-#include "c_bvh_helpers.h"
+#include "bvh_helpers.h"
 
 nir_constant struct {
    uint32_t subgroup_size;

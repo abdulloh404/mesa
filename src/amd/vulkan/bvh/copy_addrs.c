@@ -8,7 +8,7 @@
 #include "ctn_nir_intrinsics.h"
 
 #define VK_USED_BUILD_FLAGS RADV_COPY_ADDRS_BUILD_FLAGS
-#include "c_bvh_helpers.h"
+#include "bvh_helpers.h"
 
 nir_constant struct {
    uint32_t subgroup_size;

@@ -8,7 +8,7 @@
 #ifndef RADV_BVH_UPDATE_H
 #define RADV_BVH_UPDATE_H
 
-#include "encode_c.h"
+#include "encode.h"
 
 void
 radv_get_triangle(struct vk_aabb *bounds, struct vk_ir_triangle_node *node, vk_bvh_geometry_data geom_data,

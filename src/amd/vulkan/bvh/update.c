@@ -17,7 +17,7 @@ nir_constant struct {
 
 #include "bvh_defines.h"
 #define VK_USED_BUILD_FLAGS RADV_UPDATE_BUILD_FLAGS
-#include "c_bvh_helpers.h"
+#include "bvh_helpers.h"
 #include "update.h"
 
 nir_push_const struct update_args args;

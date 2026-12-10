@@ -19,9 +19,9 @@ nir_constant struct {
 
 #include "bvh_defines.h"
 #define VK_USED_BUILD_FLAGS RADV_ENCODE_TRIANGLES_GFX12_BUILD_FLAGS
-#include "c_bvh_helpers.h"
-#include "encode_c.h"
-#include "invocation_cluster_c.h"
+#include "bvh_helpers.h"
+#include "encode.h"
+#include "invocation_cluster.h"
 
 nir_push_const struct encode_triangles_gfx12_args args;
 

@@ -35,7 +35,7 @@ nir_constant struct {
 } spec_constants;
 
 #define VK_USED_BUILD_FLAGS VK_LEAF_BUILD_FLAGS
-#include "c_bvh_helpers.h"
+#include "bvh_helpers.h"
 
 void
 update_instance_aabb(struct vk_aabb *instance_aabb, vk_aabb blas_aabb, mat3x4 transform)
