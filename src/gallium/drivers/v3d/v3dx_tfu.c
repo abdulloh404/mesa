@@ -212,6 +212,9 @@ v3dX(tfu)(struct pipe_context *pctx,
         }
 
         dst->writes++;
+        struct v3d_write_fence *write_fence = v3d_write_fence_create(v3d);
+        v3d_write_fence_track_bo(v3d, write_fence, dst->bo);
+        v3d_write_fence_unref(write_fence);
 
         return true;
 }

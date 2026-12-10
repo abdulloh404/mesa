@@ -1180,23 +1180,9 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
 
         struct v3d_job *job = v3d_get_job_for_fbo(v3d);
 
-        /* If vertex texturing depends on the output of rendering, we need to
-         * ensure that that rendering is complete before we run a coordinate
-         * shader that depends on it.
-         *
-         * Given that doing that is unusual, for now we just block the binner
-         * on the last submitted render, rather than tracking the last
-         * rendering to each texture's BO.
-         */
-        if (v3d->tex[MESA_SHADER_VERTEX].num_textures || (indirect && indirect->buffer)) {
-                static bool warned = false;
-                if (!warned) {
-                        perf_debug("Blocking binner on last render due to "
-                                   "vertex texturing or indirect drawing.\n");
-                        warned = true;
-                }
+        /* Indirect draws retain their existing conservative dependency. */
+        if (indirect && indirect->buffer)
                 job->submit.in_sync_bcl = v3d->out_sync;
-        }
 
         /* We also need to ensure that compute is complete when render depends
          * on resources written by it.
@@ -1206,12 +1192,10 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                 v3d->sync_on_last_compute_job = false;
         }
 
-        /* Mark SSBOs and images as being written.  We don't actually know
-         * which ones are read vs written, so just assume the worst.
-         */
+        /* Mark SSBOs and images as writable. */
         for (int s = 0; s < MESA_SHADER_COMPUTE; s++) {
                 unsigned i;
-                BITSET_FOREACH_SET(i, v3d->ssbo[s].enabled_mask,
+                BITSET_FOREACH_SET(i, v3d->ssbo[s].writable_mask,
                                    PIPE_MAX_SHADER_BUFFERS) {
                         v3d_job_add_write_resource(job,
                                                    v3d->ssbo[s].sb[i].buffer);
@@ -1221,8 +1205,11 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
 
                 BITSET_FOREACH_SET(i, v3d->shaderimg[s].enabled_mask,
                                    PIPE_MAX_SHADER_IMAGES) {
-                        v3d_job_add_write_resource(job,
-                                                   v3d->shaderimg[s].si[i].base.resource);
+                        if (!v3d_image_view_is_written(&v3d->shaderimg[s].si[i]))
+                                continue;
+
+                        v3d_job_add_write_resource(
+                                job, v3d->shaderimg[s].si[i].base.resource);
                         struct v3d_resource *rsc= v3d_resource(v3d->shaderimg[s].si[i].base.resource);
                         rsc->graphics_written = true;
                 }
@@ -1242,6 +1229,19 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
         v3d_update_compiled_shaders(v3d, info->mode);
         if (!v3d_check_compiled_shaders(v3d))
                 return;
+
+        /* Add dependencies only for vertex textures whose last writer is
+         * still in flight. The existing resource flush above submits any
+         * unsubmitted writer; this covers writers that are already submitted.
+         */
+        for (unsigned i = 0; i < v3d->tex[MESA_SHADER_VERTEX].num_textures; i++) {
+                struct pipe_sampler_view *pview =
+                        v3d->tex[MESA_SHADER_VERTEX].textures[i];
+                if (pview) {
+                        struct v3d_sampler_view *view = v3d_sampler_view(pview);
+                        v3d_job_add_vertex_texture_fence(v3d, job, view->texture);
+                }
+        }
         v3d_update_job_ez(v3d, job);
 
         /* If this job was writing to transform feedback buffers before this
@@ -1589,6 +1589,7 @@ v3d_launch_grid(struct pipe_context *pctx, const struct pipe_grid_info *info)
 
         v3d->last_perfmon = v3d->active_perfmon;
 
+        bool compute_submitted = false;
         if (!V3D_DBG(NORAST)) {
                 int ret = v3d_ioctl(screen->fd, DRM_IOCTL_V3D_SUBMIT_CSD,
                                     &submit);
@@ -1596,6 +1597,7 @@ v3d_launch_grid(struct pipe_context *pctx, const struct pipe_grid_info *info)
                         mesa_loge_once("CSD submit call returned %s. Expect corruption.",
                                        strerror(errno));
                 } else {
+                        compute_submitted = true;
                         if (v3d->active_perfmon)
                                 v3d->active_perfmon->job_submitted = true;
                         if (V3D_DBG(SYNC)) {
@@ -1607,24 +1609,32 @@ v3d_launch_grid(struct pipe_context *pctx, const struct pipe_grid_info *info)
 
         v3d_job_free(v3d, job);
 
-        /* Mark SSBOs as being written.. we don't actually know which ones are
-         * read vs written, so just assume the worst
-         */
-        BITSET_FOREACH_SET(i, v3d->ssbo[MESA_SHADER_COMPUTE].enabled_mask,
+        struct v3d_write_fence *write_fence =
+                compute_submitted ? v3d_write_fence_create(v3d) : NULL;
+
+        BITSET_FOREACH_SET(i, v3d->ssbo[MESA_SHADER_COMPUTE].writable_mask,
                            PIPE_MAX_SHADER_BUFFERS) {
                 struct v3d_resource *rsc = v3d_resource(
                         v3d->ssbo[MESA_SHADER_COMPUTE].sb[i].buffer);
                 rsc->writes++;
                 rsc->compute_written = true;
+                if (compute_submitted)
+                        v3d_write_fence_track_bo(v3d, write_fence, rsc->bo);
         }
 
         BITSET_FOREACH_SET(i,
                            v3d->shaderimg[MESA_SHADER_COMPUTE].enabled_mask,
                            PIPE_MAX_SHADER_IMAGES) {
+                if (!v3d_image_view_is_written(
+                            &v3d->shaderimg[MESA_SHADER_COMPUTE].si[i]))
+                        continue;
+
                 struct v3d_resource *rsc = v3d_resource(
                         v3d->shaderimg[MESA_SHADER_COMPUTE].si[i].base.resource);
                 rsc->writes++;
                 rsc->compute_written = true;
+                if (compute_submitted)
+                        v3d_write_fence_track_bo(v3d, write_fence, rsc->bo);
         }
 
         util_dynarray_foreach(&v3d->global_buffers, struct pipe_resource *, res) {
@@ -1633,7 +1643,10 @@ v3d_launch_grid(struct pipe_context *pctx, const struct pipe_grid_info *info)
                         continue;
                 rsc->writes++;
                 rsc->compute_written = true;
+                if (compute_submitted)
+                        v3d_write_fence_track_bo(v3d, write_fence, rsc->bo);
         }
+        v3d_write_fence_unref(write_fence);
 
         v3d_bo_unreference(&uniforms.bo);
         v3d_bo_unreference(&v3d->compute_shared_memory);
