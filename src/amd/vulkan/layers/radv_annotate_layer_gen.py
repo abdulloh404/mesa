@@ -47,7 +47,7 @@ annotate_${c.name}(${c.decl_params()})
 }
 
 % if c.guard is not None:
-#endif // ${c.guard}
+#endif /* ${c.guard} */
 % endif
 % endfor
 """)

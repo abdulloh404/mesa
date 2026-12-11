@@ -166,7 +166,7 @@ static const struct debug_control radv_trap_excp_options[] = {
    {NULL, 0},
 };
 
-// clang-format off
+/* clang-format off */
 static const struct debug_control radv_queue_disable_options[] = {
    {"gfx", RADV_QUEUE_DISABLE_GENERAL},
    {"compute", RADV_QUEUE_DISABLE_COMPUTE},
@@ -175,7 +175,7 @@ static const struct debug_control radv_queue_disable_options[] = {
    {"transfer", RADV_QUEUE_DISABLE_TRANSFER},
    {"sparse", RADV_QUEUE_DISABLE_SPARSE},
 };
-// clang-format on
+/* clang-format on */
 
 const char *
 radv_get_perftest_option_name(int id)
@@ -188,7 +188,7 @@ radv_get_perftest_option_name(int id)
    return NULL;
 }
 
-// clang-format off
+/* clang-format off */
 static const struct debug_control trace_options[] = {
    {"rgp", RADV_TRACE_MODE_RGP},
    {"rra", RADV_TRACE_MODE_RRA},
@@ -200,7 +200,7 @@ static const struct debug_control trace_options[] = {
 #endif
    {NULL, 0},
 };
-// clang-format on
+/* clang-format on */
 
 static const struct vk_instance_extension_table radv_instance_extensions_supported = {
    .KHR_device_group_creation = true,

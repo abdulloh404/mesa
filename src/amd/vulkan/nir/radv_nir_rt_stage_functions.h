@@ -21,4 +21,4 @@ void radv_nir_lower_rt_abi_functions(nir_shader *shader, const struct radv_shade
                                      struct radv_ray_tracing_pipeline *pipeline);
 void radv_nir_lower_rt_io_functions(nir_shader *shader);
 
-#endif // RADV_NIR_RT_STAGE_FUNCTIONS_H
+#endif /* RADV_NIR_RT_STAGE_FUNCTIONS_H */

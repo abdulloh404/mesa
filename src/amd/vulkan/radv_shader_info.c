@@ -982,7 +982,7 @@ gather_shader_info_fs(const struct radv_compiler_info *compiler_info, const nir_
 static void
 gather_shader_info_rt(const nir_shader *nir, struct radv_shader_info *info)
 {
-   // TODO: inline push_constants again
+   /* TODO: inline push_constants again */
    info->loads_dynamic_offsets = true;
    info->loads_dynamic_descriptors_offset_addr = false;
    info->loads_push_constants = true;

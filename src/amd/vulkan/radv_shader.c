@@ -3025,7 +3025,7 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
             &(ac_nir_lower_tex_coords_options){
                .lower_array_layer_round_even = !compiler_info->ac->conformant_trunc_coord,
                .fix_derivs_in_divergent_cf = stage->stage == MESA_SHADER_FRAGMENT && !use_llvm,
-               .max_wqm_vgprs = 64, // TODO: improve spiller and RA support for linear VGPRs
+               .max_wqm_vgprs = 64, /* TODO: improve spiller and RA support for linear VGPRs */
             });
 
    NIR_PASS(_, stage->nir, ac_nir_lower_image_tex,

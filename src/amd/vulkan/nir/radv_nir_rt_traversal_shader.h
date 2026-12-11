@@ -19,4 +19,4 @@ nir_shader *radv_build_traversal_shader(const struct radv_compiler_info *compile
                                         radv_nir_traversal_preprocess_cb preprocess, uint32_t payload_size,
                                         uint32_t hit_attrib_size);
 
-#endif // RADV_NIR_RT_TRAVERSAL_SHADER_H
+#endif /* RADV_NIR_RT_TRAVERSAL_SHADER_H */

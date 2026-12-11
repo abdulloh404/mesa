@@ -162,4 +162,4 @@ struct radv_nir_rt_traversal_result radv_build_traversal(const struct radv_compi
 void radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage,
                           bool uses_descriptor_heap, struct radv_shader_debug_info *debug);
 
-#endif // MESA_RADV_NIR_RT_STAGE_COMMON_H
+#endif /* MESA_RADV_NIR_RT_STAGE_COMMON_H */

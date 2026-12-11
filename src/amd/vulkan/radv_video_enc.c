@@ -597,8 +597,8 @@ radv_enc_layer_control(struct radv_cmd_buffer *cmd_buffer, uint32_t num_temporal
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.layer_control);
-   RADEON_ENC_CS(num_temporal_layers); // max num temporal layesr
-   RADEON_ENC_CS(num_temporal_layers); // num temporal layers
+   RADEON_ENC_CS(num_temporal_layers); /* max num temporal layesr */
+   RADEON_ENC_CS(num_temporal_layers); /* num temporal layers */
    RADEON_ENC_END();
 }
 
@@ -609,7 +609,7 @@ radv_enc_layer_select(struct radv_cmd_buffer *cmd_buffer, int tl_idx)
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.layer_select);
-   RADEON_ENC_CS(tl_idx); // temporal layer index
+   RADEON_ENC_CS(tl_idx); /* temporal layer index */
    RADEON_ENC_END();
 }
 
@@ -649,8 +649,8 @@ radv_enc_slice_control(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
    }
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.slice_control_h264);
-   RADEON_ENC_CS(slice_control_mode); // slice control mode
-   RADEON_ENC_CS(num_mbs_in_slice);   // num mbs per slice
+   RADEON_ENC_CS(slice_control_mode); /* slice control mode */
+   RADEON_ENC_CS(num_mbs_in_slice);   /* num mbs per slice */
    RADEON_ENC_END();
 }
 
@@ -669,19 +669,19 @@ radv_enc_spec_misc_h264(struct radv_cmd_buffer *cmd_buffer, const struct VkVideo
    const VkVideoEncodeH264NaluSliceInfoKHR *slice_info = &h264_picture_info->pNaluSliceEntries[0];
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.spec_misc_h264);
-   RADEON_ENC_CS(pps->flags.constrained_intra_pred_flag); // constrained_intra_pred_flag
-   RADEON_ENC_CS(pps->flags.entropy_coding_mode_flag);    // cabac enable
+   RADEON_ENC_CS(pps->flags.constrained_intra_pred_flag); /* constrained_intra_pred_flag */
+   RADEON_ENC_CS(pps->flags.entropy_coding_mode_flag);    /* cabac enable */
    RADEON_ENC_CS(slice_info->pStdSliceHeader->cabac_init_idc);
    if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_5)
       RADEON_ENC_CS(pps->flags.transform_8x8_mode_flag);
-   RADEON_ENC_CS(1);                                          // half pel enabled
-   RADEON_ENC_CS(1);                                          // quarter pel enabled
-   RADEON_ENC_CS(cmd_buffer->video.vid->vk.h264.profile_idc); // profile_idc
+   RADEON_ENC_CS(1);                                          /* half pel enabled */
+   RADEON_ENC_CS(1);                                          /* quarter pel enabled */
+   RADEON_ENC_CS(cmd_buffer->video.vid->vk.h264.profile_idc); /* profile_idc */
    RADEON_ENC_CS(vk_video_get_h264_level(sps->level_idc));
 
    if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_3) {
-      RADEON_ENC_CS(1);                        // v3 b_picture_enabled
-      RADEON_ENC_CS(pps->weighted_bipred_idc); // v3 weighted bipred idc
+      RADEON_ENC_CS(1);                        /* v3 b_picture_enabled */
+      RADEON_ENC_CS(pps->weighted_bipred_idc); /* v3 weighted bipred idc */
    }
 
    RADEON_ENC_END();
@@ -708,8 +708,8 @@ radv_enc_spec_misc_hevc(struct radv_cmd_buffer *cmd_buffer, const struct VkVideo
    RADEON_ENC_CS(sps->flags.strong_intra_smoothing_enabled_flag);
    RADEON_ENC_CS(pps->flags.constrained_intra_pred_flag);
    RADEON_ENC_CS(slice->flags.cabac_init_flag);
-   RADEON_ENC_CS(1); // enc->enc_pic.hevc_spec_misc.half_pel_enabled
-   RADEON_ENC_CS(1); // enc->enc_pic.hevc_spec_misc.quarter_pel_enabled
+   RADEON_ENC_CS(1); /* enc->enc_pic.hevc_spec_misc.half_pel_enabled */
+   RADEON_ENC_CS(1); /* enc->enc_pic.hevc_spec_misc.quarter_pel_enabled */
    if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_3) {
       RADEON_ENC_CS(!pps->flags.transform_skip_enabled_flag);
       if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_5)
@@ -746,7 +746,7 @@ radv_enc_slice_control_hevc(struct radv_cmd_buffer *cmd_buffer, const struct VkV
          uint32_t slice_size =
             h265_picture_info->pNaluSliceSegmentEntries[i].pStdSliceSegmentHeader->slice_segment_address - last_ctb;
          RADEON_ENC_CS(slice_size);
-         RADEON_ENC_CS(1); // is_independent
+         RADEON_ENC_CS(1); /* is_independent */
          last_ctb = h265_picture_info->pNaluSliceSegmentEntries[i].pStdSliceSegmentHeader->slice_segment_address;
 
          /* Preserve compatibility with apps that simply copy pNaluSliceSegmentEntries */
@@ -754,14 +754,14 @@ radv_enc_slice_control_hevc(struct radv_cmd_buffer *cmd_buffer, const struct VkV
             slice_control_mode = RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS;
       }
       RADEON_ENC_CS(width_in_ctb * height_in_ctb - last_ctb);
-      RADEON_ENC_CS(1); // is_independent
+      RADEON_ENC_CS(1); /* is_independent */
       RADEON_ENC_END();
    }
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.slice_control_hevc);
    RADEON_ENC_CS(slice_control_mode);
-   RADEON_ENC_CS(num_ctbs_in_slice); // num_ctbs_in_slice
-   RADEON_ENC_CS(num_ctbs_in_slice); // num_ctbs_in_slice_segment
+   RADEON_ENC_CS(num_ctbs_in_slice); /* num_ctbs_in_slice */
+   RADEON_ENC_CS(num_ctbs_in_slice); /* num_ctbs_in_slice_segment */
    RADEON_ENC_END();
 }
 
@@ -954,7 +954,7 @@ radv_enc_spec_misc_av1(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
          for (int i = 0; i < (2 + 4 * RENCODE_AV1_CDEF_MAX_NUM); i++)
             RADEON_ENC_CS(0);
       }
-      RADEON_ENC_CS(0); // allow intrabc
+      RADEON_ENC_CS(0); /* allow intrabc */
    }
    RADEON_ENC_CS(pic->flags.disable_cdf_update);
    RADEON_ENC_CS(pic->flags.disable_frame_end_update_cdf);
@@ -968,8 +968,8 @@ radv_enc_spec_misc_av1(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
    } else {
       RADEON_ENC_CS(tile_config->num_tile_cols * tile_config->num_tile_rows);
    }
-   RADEON_ENC_CS(0); // enable screen content auto detection
-   RADEON_ENC_CS(0); // screen content frame percentage threshold
+   RADEON_ENC_CS(0); /* enable screen content auto detection */
+   RADEON_ENC_CS(0); /* screen content frame percentage threshold */
    if (pdev->enc_hw_ver < RADV_VIDEO_ENC_HW_5) {
       RADEON_ENC_CS(0xffffffff);
       RADEON_ENC_CS(0xffffffff);
@@ -1015,14 +1015,14 @@ radv_enc_rc_layer_init(struct radv_cmd_buffer *cmd_buffer, rvcn_enc_rate_ctl_lay
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.rc_layer_init);
-   RADEON_ENC_CS(layer_init->target_bit_rate);                  // target bit rate
-   RADEON_ENC_CS(layer_init->peak_bit_rate);                    // peak bit rate
-   RADEON_ENC_CS(layer_init->frame_rate_num);                   // frame rate num
-   RADEON_ENC_CS(layer_init->frame_rate_den);                   // frame rate dem
-   RADEON_ENC_CS(layer_init->vbv_buffer_size);                  // vbv buffer size
-   RADEON_ENC_CS(layer_init->avg_target_bits_per_picture);      // avg target bits per picture
-   RADEON_ENC_CS(layer_init->peak_bits_per_picture_integer);    // peak bit per picture int
-   RADEON_ENC_CS(layer_init->peak_bits_per_picture_fractional); // peak bit per picture fract
+   RADEON_ENC_CS(layer_init->target_bit_rate);                  /* target bit rate */
+   RADEON_ENC_CS(layer_init->peak_bit_rate);                    /* peak bit rate */
+   RADEON_ENC_CS(layer_init->frame_rate_num);                   /* frame rate num */
+   RADEON_ENC_CS(layer_init->frame_rate_den);                   /* frame rate dem */
+   RADEON_ENC_CS(layer_init->vbv_buffer_size);                  /* vbv buffer size */
+   RADEON_ENC_CS(layer_init->avg_target_bits_per_picture);      /* avg target bits per picture */
+   RADEON_ENC_CS(layer_init->peak_bits_per_picture_integer);    /* peak bit per picture int */
+   RADEON_ENC_CS(layer_init->peak_bits_per_picture_fractional); /* peak bit per picture fract */
    RADEON_ENC_END();
 }
 
@@ -1653,9 +1653,9 @@ radv_enc_ctx(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *inf
    RADEON_ENC_CS(va >> 32);
    RADEON_ENC_CS(va & 0xffffffff);
    RADEON_ENC_CS(swizzle_mode);
-   RADEON_ENC_CS(luma_pitch);           // rec_luma_pitch
-   RADEON_ENC_CS(luma_pitch);           // rec_luma_pitch0); //rec_chromma_pitch
-   RADEON_ENC_CS(max_ref_slot_idx + 1); // num_reconstructed_pictures
+   RADEON_ENC_CS(luma_pitch);           /* rec_luma_pitch */
+   RADEON_ENC_CS(luma_pitch);           /* rec_chroma_pitch */
+   RADEON_ENC_CS(max_ref_slot_idx + 1); /* num_reconstructed_pictures */
 
    int i;
    unsigned offset = 0;
@@ -1703,12 +1703,12 @@ radv_enc_ctx(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *inf
    if (pdev->enc_hw_ver == RADV_VIDEO_ENC_HW_3) {
       RADEON_ENC_CS(colloc_buffer_offset);
    }
-   RADEON_ENC_CS(0); // enc pic pre encode luma pitch
-   RADEON_ENC_CS(0); // enc pic pre encode chroma pitch
+   RADEON_ENC_CS(0); /* enc pic pre encode luma pitch */
+   RADEON_ENC_CS(0); /* enc pic pre encode chroma pitch */
 
    for (i = 0; i < RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES; i++) {
-      RADEON_ENC_CS(0); // pre encode luma offset
-      RADEON_ENC_CS(0); // pre encode chroma offset
+      RADEON_ENC_CS(0); /* pre encode luma offset */
+      RADEON_ENC_CS(0); /* pre encode chroma offset */
       if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_4) {
          RADEON_ENC_CS(0); /* unused offset 1 */
          RADEON_ENC_CS(0); /* unused offset 2 */
@@ -1716,20 +1716,20 @@ radv_enc_ctx(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *inf
    }
 
    if (pdev->enc_hw_ver == RADV_VIDEO_ENC_HW_2) {
-      RADEON_ENC_CS(0); // enc pic yuv luma offset
-      RADEON_ENC_CS(0); // enc pic yuv chroma offset
+      RADEON_ENC_CS(0); /* enc pic yuv luma offset */
+      RADEON_ENC_CS(0); /* enc pic yuv chroma offset */
 
-      RADEON_ENC_CS(0); // two pass search center map offset
+      RADEON_ENC_CS(0); /* two pass search center map offset */
 
-      // rgboffsets
-      RADEON_ENC_CS(0); // red
-      RADEON_ENC_CS(0); // green
-      RADEON_ENC_CS(0); // blue
+      /* rgboffsets */
+      RADEON_ENC_CS(0); /* red */
+      RADEON_ENC_CS(0); /* green */
+      RADEON_ENC_CS(0); /* blue */
    } else if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_3) {
-      RADEON_ENC_CS(0); // red
-      RADEON_ENC_CS(0); // green
-      RADEON_ENC_CS(0); // blue
-      RADEON_ENC_CS(0); // v3 two pass search center map offset
+      RADEON_ENC_CS(0); /* red */
+      RADEON_ENC_CS(0); /* green */
+      RADEON_ENC_CS(0); /* blue */
+      RADEON_ENC_CS(0); /* v3 two pass search center map offset */
       if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_4) {
          if (is_av1) {
             RADEON_ENC_CS(sdb_frame_offset);
@@ -1782,7 +1782,7 @@ radv_enc_ctx2(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *in
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.ctx);
    RADEON_ENC_CS(va >> 32);
    RADEON_ENC_CS(va & 0xffffffff);
-   RADEON_ENC_CS(max_ref_slot_idx + 1); // num_reconstructed_pictures
+   RADEON_ENC_CS(max_ref_slot_idx + 1); /* num_reconstructed_pictures */
 
    for (int i = 0; i < RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES; i++) {
       const VkVideoPictureResourceInfoKHR *res = slots[i];
@@ -1825,13 +1825,13 @@ radv_enc_ctx2(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *in
                                                   : RENCODE_REC_SWIZZLE_MODE_256B_D);
       RADEON_ENC_CS(fcb_va >> 32);
       RADEON_ENC_CS(fcb_va & 0xffffffff);
-      RADEON_ENC_CS(RENCODE_MAX_METADATA_BUFFER_SIZE_PER_FRAME); // colloc/cdf offset
+      RADEON_ENC_CS(RENCODE_MAX_METADATA_BUFFER_SIZE_PER_FRAME); /* colloc/cdf offset */
       RADEON_ENC_CS(RENCODE_MAX_METADATA_BUFFER_SIZE_PER_FRAME +
-                    RENCODE_AV1_FRAME_CONTEXT_CDF_TABLE_SIZE); // cdef offset
-      RADEON_ENC_CS(0);                                        // metadata offset
+                    RENCODE_AV1_FRAME_CONTEXT_CDF_TABLE_SIZE); /* cdef offset */
+      RADEON_ENC_CS(0);                                        /* metadata offset */
    }
 
-   // pre-encode
+   /* pre-encode */
    for (int i = 0; i < RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES * 15; i++)
       RADEON_ENC_CS(0);
 
@@ -1872,8 +1872,8 @@ radv_enc_feedback(struct radv_cmd_buffer *cmd_buffer, uint64_t feedback_query_va
    RADEON_ENC_CS(RENCODE_FEEDBACK_BUFFER_MODE_LINEAR);
    RADEON_ENC_CS(feedback_query_va >> 32);
    RADEON_ENC_CS(feedback_query_va & 0xffffffff);
-   RADEON_ENC_CS(16);                                                  // buffer_size
-   RADEON_ENC_CS(RADV_ENC_FEEDBACK_PARTITION_SIZE * sizeof(uint32_t)); // data_size
+   RADEON_ENC_CS(16);                                                  /* buffer_size */
+   RADEON_ENC_CS(RADV_ENC_FEEDBACK_PARTITION_SIZE * sizeof(uint32_t)); /* data_size */
    RADEON_ENC_END();
 }
 
@@ -2071,9 +2071,9 @@ radv_enc_rc_per_pic(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoK
       pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_5 ? pdev->vcn_enc_cmds.rc_per_pic : pdev->vcn_enc_cmds.rc_per_pic_ex;
 
    RADEON_ENC_BEGIN(cmd);
-   RADEON_ENC_CS(qp); // qp_i
-   RADEON_ENC_CS(qp); // qp_p
-   RADEON_ENC_CS(qp); // qp_b
+   RADEON_ENC_CS(qp); /* qp_i */
+   RADEON_ENC_CS(qp); /* qp_p */
+   RADEON_ENC_CS(qp); /* qp_b */
    RADEON_ENC_CS(per_pic->min_qp_i);
    RADEON_ENC_CS(per_pic->max_qp_i);
    RADEON_ENC_CS(per_pic->min_qp_p);
@@ -2087,7 +2087,7 @@ radv_enc_rc_per_pic(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoK
    RADEON_ENC_CS(per_pic->skip_frame_enable);
    RADEON_ENC_CS(per_pic->enforce_hrd);
    if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_3)
-      RADEON_ENC_CS(0xFFFFFFFF); // qvbr_quality_level
+      RADEON_ENC_CS(0xFFFFFFFF); /* qvbr_quality_level */
    RADEON_ENC_END();
 }
 
@@ -2164,20 +2164,20 @@ radv_enc_params(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *
    }
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.enc_params);
-   RADEON_ENC_CS(pic_type);                 // pic type
-   RADEON_ENC_CS(enc_info->dstBufferRange); // allowed max bitstream size
+   RADEON_ENC_CS(pic_type);                 /* pic type */
+   RADEON_ENC_CS(enc_info->dstBufferRange); /* allowed max bitstream size */
    RADEON_ENC_CS(luma_va >> 32);
    RADEON_ENC_CS(luma_va & 0xffffffff);
    RADEON_ENC_CS(chroma_va >> 32);
    RADEON_ENC_CS(chroma_va & 0xffffffff);
-   RADEON_ENC_CS(src_img->planes[0].surface.u.gfx9.surf_pitch);                                // luma pitch
-   RADEON_ENC_CS(src_img->plane_count > 1 ? src_img->planes[1].surface.u.gfx9.surf_pitch : 0); // chroma pitch
-   RADEON_ENC_CS(src_img->planes[0].surface.u.gfx9.swizzle_mode);                              // swizzle mode
+   RADEON_ENC_CS(src_img->planes[0].surface.u.gfx9.surf_pitch);                                /* luma pitch */
+   RADEON_ENC_CS(src_img->plane_count > 1 ? src_img->planes[1].surface.u.gfx9.surf_pitch : 0); /* chroma pitch */
+   RADEON_ENC_CS(src_img->planes[0].surface.u.gfx9.swizzle_mode);                              /* swizzle mode */
 
    if (pdev->enc_hw_ver < RADV_VIDEO_ENC_HW_5)
-      RADEON_ENC_CS(slot_idx); // ref0_idx
+      RADEON_ENC_CS(slot_idx); /* ref0_idx */
    if (enc_info->pSetupReferenceSlot)
-      RADEON_ENC_CS(enc_info->pSetupReferenceSlot->slotIndex); // reconstructed picture index
+      RADEON_ENC_CS(enc_info->pSetupReferenceSlot->slotIndex); /* reconstructed picture index */
    else
       RADEON_ENC_CS(0);
    RADEON_ENC_END();
@@ -2234,7 +2234,7 @@ radv_enc_params_h264(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfo
       RADEON_ENC_CS(RENCODE_H264_PICTURE_STRUCTURE_FRAME);
       RADEON_ENC_CS(RENCODE_H264_INTERLACING_MODE_PROGRESSIVE);
       RADEON_ENC_CS(RENCODE_H264_PICTURE_STRUCTURE_FRAME);
-      RADEON_ENC_CS(0xffffffff); // reference_picture1_index
+      RADEON_ENC_CS(0xffffffff); /* reference_picture1_index */
    } else if (pdev->enc_hw_ver < RADV_VIDEO_ENC_HW_5) {
       RADEON_ENC_CS(RENCODE_H264_PICTURE_STRUCTURE_FRAME);
       RADEON_ENC_CS(h264_pic->PicOrderCnt);
@@ -2245,56 +2245,56 @@ radv_enc_params_h264(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfo
          RADEON_ENC_CS(RENCODE_H264_PICTURE_STRUCTURE_FRAME);
          RADEON_ENC_CS(slot_info_0[0]->pStdReferenceInfo->PicOrderCnt);
       } else {
-         RADEON_ENC_CS(0); // l0 ref pic0 pic_type
-         RADEON_ENC_CS(0); // l0 ref pic0 is long term
-         RADEON_ENC_CS(0); // l0 ref pic0 picture structure
-         RADEON_ENC_CS(0); // l0 ref pic0 pic order cnt
+         RADEON_ENC_CS(0); /* l0 ref pic0 pic_type */
+         RADEON_ENC_CS(0); /* l0 ref pic0 is long term */
+         RADEON_ENC_CS(0); /* l0 ref pic0 picture structure */
+         RADEON_ENC_CS(0); /* l0 ref pic0 pic order cnt */
       }
-      RADEON_ENC_CS(slot_idx_0[1]); // l0 ref pic1 index
+      RADEON_ENC_CS(slot_idx_0[1]); /* l0 ref pic1 index */
       if (slot_info_0[1]) {
          RADEON_ENC_CS(radv_enc_h264_pic_type(slot_info_0[1]->pStdReferenceInfo->primary_pic_type));
          RADEON_ENC_CS(slot_info_0[1]->pStdReferenceInfo->flags.used_for_long_term_reference);
          RADEON_ENC_CS(RENCODE_H264_PICTURE_STRUCTURE_FRAME);
          RADEON_ENC_CS(slot_info_0[1]->pStdReferenceInfo->PicOrderCnt);
       } else {
-         RADEON_ENC_CS(0); // l0 ref pic1 pic_type
-         RADEON_ENC_CS(0); // l0 ref pic1 is long term
-         RADEON_ENC_CS(0); // l0 ref pic1 picture structure
-         RADEON_ENC_CS(0); // l0 ref pic1 pic order cnt
+         RADEON_ENC_CS(0); /* l0 ref pic1 pic_type */
+         RADEON_ENC_CS(0); /* l0 ref pic1 is long term */
+         RADEON_ENC_CS(0); /* l0 ref pic1 picture structure */
+         RADEON_ENC_CS(0); /* l0 ref pic1 pic order cnt */
       }
-      RADEON_ENC_CS(slot_idx_1); // l1 ref pic0 index
+      RADEON_ENC_CS(slot_idx_1); /* l1 ref pic0 index */
       if (slot_info_1) {
          RADEON_ENC_CS(radv_enc_h264_pic_type(slot_info_1->pStdReferenceInfo->primary_pic_type));
          RADEON_ENC_CS(slot_info_1->pStdReferenceInfo->flags.used_for_long_term_reference);
          RADEON_ENC_CS(RENCODE_H264_PICTURE_STRUCTURE_FRAME);
          RADEON_ENC_CS(slot_info_1->pStdReferenceInfo->PicOrderCnt);
       } else {
-         RADEON_ENC_CS(0); // l1 ref pic0 pic_type
-         RADEON_ENC_CS(0); // l1 ref pic0 is long term
-         RADEON_ENC_CS(0); // l1 ref pic0 picture structure
-         RADEON_ENC_CS(0); // l1 ref pic0 pic order cnt
+         RADEON_ENC_CS(0); /* l1 ref pic0 pic_type */
+         RADEON_ENC_CS(0); /* l1 ref pic0 is long term */
+         RADEON_ENC_CS(0); /* l1 ref pic0 picture structure */
+         RADEON_ENC_CS(0); /* l1 ref pic0 pic order cnt */
       }
-      RADEON_ENC_CS(h264_pic->flags.is_reference); // is reference
+      RADEON_ENC_CS(h264_pic->flags.is_reference); /* is reference */
    } else {
-      // V5
+      /* V5 */
       RADEON_ENC_CS(RENCODE_H264_PICTURE_STRUCTURE_FRAME);
       RADEON_ENC_CS(h264_pic->PicOrderCnt);
       RADEON_ENC_CS(h264_pic->flags.is_reference);
       RADEON_ENC_CS(h264_pic->flags.long_term_reference_flag);
       RADEON_ENC_CS(RENCODE_H264_INTERLACING_MODE_PROGRESSIVE);
-      RADEON_ENC_CS(slot_idx_0[0]); // ref_list0[0]
-      RADEON_ENC_CS(slot_idx_0[1]); // ref_list0[1]
+      RADEON_ENC_CS(slot_idx_0[0]); /* ref_list0[0] */
+      RADEON_ENC_CS(slot_idx_0[1]); /* ref_list0[1] */
       for (int i = 2; i < RENCODE_H264_MAX_REFERENCE_LIST_SIZE; i++)
-         RADEON_ENC_CS(0);               // ref_list0[i]
-      RADEON_ENC_CS(num_active_l0_refs); // num_active_references_l0
-      RADEON_ENC_CS(slot_idx_1);         // ref_list1[0]
+         RADEON_ENC_CS(0);               /* ref_list0[i] */
+      RADEON_ENC_CS(num_active_l0_refs); /* num_active_references_l0 */
+      RADEON_ENC_CS(slot_idx_1);         /* ref_list1[0] */
       for (int i = 1; i < RENCODE_H264_MAX_REFERENCE_LIST_SIZE; i++)
          RADEON_ENC_CS(0);
-      RADEON_ENC_CS(slot_idx_1 != 0xffffffff ? 1 : 0); // num_active_references_l1
-      RADEON_ENC_CS(0);                                // lsm_reference_pictures[0].list
-      RADEON_ENC_CS(0);                                // lsm_reference_pictures[0].list_index
-      RADEON_ENC_CS(num_active_l0_refs > 1 ? 0 : 1);   // lsm_reference_pictures[1].list
-      RADEON_ENC_CS(num_active_l0_refs > 1 ? 1 : 0);   // lsm_reference_pictures[1].list_index
+      RADEON_ENC_CS(slot_idx_1 != 0xffffffff ? 1 : 0); /* num_active_references_l1 */
+      RADEON_ENC_CS(0);                                /* lsm_reference_pictures[0].list */
+      RADEON_ENC_CS(0);                                /* lsm_reference_pictures[0].list_index */
+      RADEON_ENC_CS(num_active_l0_refs > 1 ? 0 : 1);   /* lsm_reference_pictures[1].list */
+      RADEON_ENC_CS(num_active_l0_refs > 1 ? 1 : 0);   /* lsm_reference_pictures[1].list_index */
    }
    RADEON_ENC_END();
 }
@@ -2328,7 +2328,7 @@ radv_enc_params_hevc(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfo
    RADEON_ENC_CS(slot_idx_0);
    for (int i = 1; i < RENCODE_HEVC_MAX_REFERENCE_LIST_SIZE; i++)
       RADEON_ENC_CS(0);
-   RADEON_ENC_CS(slot_idx_0 != 0xffffffff ? 1 : 0); // num_active_references_l0
+   RADEON_ENC_CS(slot_idx_0 != 0xffffffff ? 1 : 0); /* num_active_references_l0 */
    RADEON_ENC_CS(0);
    RADEON_ENC_END();
 }
@@ -2485,19 +2485,19 @@ radv_enc_input_format(struct radv_cmd_buffer *cmd_buffer)
       return;
    }
 
-   // Color volume should match between input and output
+   /* Color volume should match between input and output */
    uint32_t color_volume = RENCODE_COLOR_VOLUME_G22_BT709;
    if (vid->vk.perform_rgb_conversion)
       color_volume = radv_get_encode_color_volume(vid->vk.rgb_conv.rgb_model);
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.input_format);
-   RADEON_ENC_CS(color_volume);         // input color volume
-   RADEON_ENC_CS(color_space);          // input color space
-   RADEON_ENC_CS(0);                    // input color range (ignored)
-   RADEON_ENC_CS(chroma_subsampling);   // input chroma subsampling
-   RADEON_ENC_CS(0);                    // input chroma location (ignored for RGB)
-   RADEON_ENC_CS(color_bit_depth);      // input color bit depth
-   RADEON_ENC_CS(color_packing_format); // input color packing format
+   RADEON_ENC_CS(color_volume);         /* input color volume */
+   RADEON_ENC_CS(color_space);          /* input color space */
+   RADEON_ENC_CS(0);                    /* input color range (ignored) */
+   RADEON_ENC_CS(chroma_subsampling);   /* input chroma subsampling */
+   RADEON_ENC_CS(0);                    /* input chroma location (ignored for RGB) */
+   RADEON_ENC_CS(color_bit_depth);      /* input color bit depth */
+   RADEON_ENC_CS(color_packing_format); /* input color packing format */
    RADEON_ENC_END();
 }
 
@@ -2540,12 +2540,12 @@ radv_enc_output_format(struct radv_cmd_buffer *cmd_buffer)
    }
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.output_format);
-   RADEON_ENC_CS(color_volume); // output color volume
-   RADEON_ENC_CS(color_range);  // output color range
+   RADEON_ENC_CS(color_volume); /* output color volume */
+   RADEON_ENC_CS(color_range);  /* output color range */
    if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_5)
-      RADEON_ENC_CS(0);            // output chroma subsampling
-   RADEON_ENC_CS(chroma_location); // output chroma location
-   RADEON_ENC_CS(color_bit_depth); // output color bit depth
+      RADEON_ENC_CS(0);            /* output chroma subsampling */
+   RADEON_ENC_CS(chroma_location); /* output chroma location */
+   RADEON_ENC_CS(color_bit_depth); /* output color bit depth */
    RADEON_ENC_END();
 }
 
@@ -3057,13 +3057,13 @@ radv_vcn_encode_video(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
    else
       encode_stats_va = 0;
 
-   // before encode
-   // session info
+   /* before encode */
+   /* session info */
    radv_enc_session_info(cmd_buffer);
 
    cmd_buffer->video.enc.total_task_size = 0;
 
-   // task info
+   /* task info */
    radv_enc_task_info(cmd_buffer, feedback_query_va);
 
    radv_enc_session_init(cmd_buffer, enc_info);
@@ -3097,13 +3097,13 @@ radv_vcn_encode_video(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
       radv_enc_ctx2(cmd_buffer, enc_info);
    else
       radv_enc_ctx(cmd_buffer, enc_info);
-   // bitstream
+   /* bitstream */
    radv_enc_bitstream(cmd_buffer, dst_buffer, enc_info->dstBufferOffset);
 
-   // feedback
+   /* feedback */
    radv_enc_feedback(cmd_buffer, feedback_query_va);
 
-   // v2 encode statistics
+   /* v2 encode statistics */
    if (encode_stats_va) {
       RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.enc_statistics);
       RADEON_ENC_CS(RENCODE_STATISTICS_TYPE_0);
@@ -3111,18 +3111,18 @@ radv_vcn_encode_video(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
       RADEON_ENC_CS(encode_stats_va & 0xffffffff);
       RADEON_ENC_END();
    }
-   // intra_refresh
+   /* intra_refresh */
    radv_enc_intra_refresh(cmd_buffer, enc_info);
-   // qp map
+   /* qp map */
    radv_enc_qp_map(cmd_buffer, enc_info);
-   // v2 input format
+   /* v2 input format */
    if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_2) {
       radv_enc_input_format(cmd_buffer);
       radv_enc_output_format(cmd_buffer);
    }
-   // v2 output format
+   /* v2 output format */
 
-   // op_enc
+   /* op_enc */
    radv_enc_op_enc(cmd_buffer);
 
    *enc->p_task_size = enc->total_task_size;
