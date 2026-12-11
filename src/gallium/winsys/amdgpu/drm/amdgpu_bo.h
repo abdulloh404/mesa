@@ -134,6 +134,7 @@ struct amdgpu_clientptr_heap {
 
    struct pb_slabs slabs;
 
+   /* All alive buffers in the heap, including those in the pb_cache. */
    struct list_head bos;
    simple_mtx_t bos_lock;
 

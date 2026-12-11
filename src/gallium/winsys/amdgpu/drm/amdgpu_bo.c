@@ -273,10 +273,15 @@ static void amdgpu_bo_remove_fences(struct amdgpu_winsys_bo *bo)
    amdgpu_fence_reference(&bo->alt_fence, NULL);
 }
 
+static void amdgpu_bo_destroy_clientptr(struct amdgpu_winsys *aws, struct amdgpu_bo_real *bo);
+
 void amdgpu_bo_destroy(struct amdgpu_winsys *aws, struct pb_buffer_lean *_buf)
 {
    struct amdgpu_bo_real *bo = get_real_bo(amdgpu_winsys_bo(_buf));
    struct amdgpu_screen_winsys *sws_iter;
+
+   if (bo->clientptr_heap)
+      amdgpu_bo_destroy_clientptr(aws, bo);
 
    simple_mtx_lock(&aws->bo_export_table_lock);
 
@@ -348,18 +353,14 @@ void amdgpu_bo_destroy(struct amdgpu_winsys *aws, struct pb_buffer_lean *_buf)
    FREE(bo);
 }
 
-static void amdgpu_bo_destroy_clientptr(struct amdgpu_winsys *aws, struct amdgpu_bo_real *bo);
-
 static void amdgpu_bo_destroy_or_cache(struct radeon_winsys *rws, struct pb_buffer_lean *_buf)
 {
    struct amdgpu_winsys *aws = amdgpu_winsys(rws);
    struct amdgpu_winsys_bo *bo = amdgpu_winsys_bo(_buf);
    struct amdgpu_bo_real *real = get_real_bo(bo);
 
-   if (real->clientptr_heap)
-      amdgpu_bo_destroy_clientptr(aws, real);
-
-   if (bo->type >= AMDGPU_BO_REAL_REUSABLE)
+   if (bo->type >= AMDGPU_BO_REAL_REUSABLE &&
+       (!real->clientptr_heap || !p_atomic_read(&real->clientptr_heap->dead)))
       pb_cache_add_buffer(&aws->bo_cache, &((struct amdgpu_bo_real_reusable*)bo)->cache_entry);
    else
       amdgpu_bo_destroy(aws, _buf);
@@ -1597,6 +1598,11 @@ no_slab:
        bo = (struct amdgpu_winsys_bo*)
             pb_cache_reclaim_buffer(&aws->bo_cache, size, alignment, 0, heap);
        if (bo) {
+          struct amdgpu_bo_real *real = get_real_bo(bo);
+
+          if (real->clientptr_heap && real->clientptr_heap != clientptr_heap)
+             amdgpu_bo_destroy_clientptr(aws, real);
+
           /* If the buffer is amdgpu_bo_real_reusable, but we need amdgpu_bo_real_reusable_slab,
            * keep the allocation but make the structure bigger.
            */
@@ -1612,10 +1618,19 @@ no_slab:
              if (aws->debug_all_bos)
                 simple_mtx_lock(&aws->global_bo_list_lock);
 
+             if (real->clientptr_heap)
+                simple_mtx_lock(&real->clientptr_heap->bos_lock);
+
              memcpy(new_bo, bo, sizeof(struct amdgpu_bo_real_reusable));
 
+             if (real->clientptr_heap) {
+                list_replace(&real->clientptr_heap_link, &new_bo->b.b.clientptr_heap_link);
+
+                simple_mtx_unlock(&real->clientptr_heap->bos_lock);
+             }
+
              if (aws->debug_all_bos) {
-                list_replace(&get_real_bo(bo)->global_list_item, &new_bo->b.b.global_list_item);
+                list_replace(&real->global_list_item, &new_bo->b.b.global_list_item);
 
                 simple_mtx_unlock(&aws->global_bo_list_lock);
              }
@@ -1626,8 +1641,8 @@ no_slab:
              bo->type = AMDGPU_BO_REAL_REUSABLE_SLAB;
           }
 
-          if (clientptr_heap) {
-             struct amdgpu_bo_real *real = get_real_bo(bo);
+          real = get_real_bo(bo);
+          if (clientptr_heap && !real->clientptr_heap) {
              amdgpu_clientptr_heap_reference(&real->clientptr_heap, clientptr_heap);
 
              simple_mtx_lock(&clientptr_heap->bos_lock);
@@ -2186,6 +2201,18 @@ void amdgpu_clientptr_heap_free(struct amdgpu_clientptr_heap *clientptr_heap)
    FREE(clientptr_heap);
 }
 
+static void amdgpu_clientptr_release_cache(void *winsys,
+                               struct pb_buffer_lean *_buf,
+                               void *ctx)
+{
+   struct amdgpu_winsys *aws = (struct amdgpu_winsys *) winsys;
+   struct amdgpu_bo_real *bo = get_real_bo(amdgpu_winsys_bo(_buf));
+   struct amdgpu_clientptr_heap *clientptr_heap = (struct amdgpu_clientptr_heap *)ctx;
+
+   if (bo->clientptr_heap == clientptr_heap)
+      amdgpu_bo_destroy_clientptr(aws, bo);
+}
+
 static void amdgpu_clientptr_heap_destroy(struct radeon_winsys *rws,
                               struct radeon_clientptr_heap *pclientptr_heap)
 {
@@ -2196,6 +2223,9 @@ static void amdgpu_clientptr_heap_destroy(struct radeon_winsys *rws,
 
    /* start reclaiming slabs */
    pb_slabs_reclaim(&clientptr_heap->slabs);
+
+   /* detach all buffers in the cache */
+   pb_cache_all_buffers(&aws->bo_cache, amdgpu_clientptr_release_cache, clientptr_heap);
 
    simple_mtx_lock(&aws->clientptr_heaps_lock);
    list_del(&clientptr_heap->aws_link);
