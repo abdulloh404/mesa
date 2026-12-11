@@ -989,6 +989,31 @@ get_texel_3d(const struct sp_sampler_view *sp_sview,
 }
 
 
+/* Copy a texel out of the tile cache.  get_texel_*() return a pointer into the
+ * (direct-mapped) tile cache, so when a filter must hold several texels at once
+ * a later fetch can evict the tile that an earlier returned pointer references.
+ * Copying each texel as it is fetched avoids dereferencing such stale pointers.
+ */
+static inline void
+copy_texel(float dst[TGSI_NUM_CHANNELS], const float *src)
+{
+   int c;
+   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
+      dst[c] = src[c];
+}
+
+
+/* As get_texel_3d(), but copies the texel out of the tile cache. */
+static inline void
+get_texel_3d_copy(const struct sp_sampler_view *sp_sview,
+                  const struct sp_sampler *sp_samp,
+                  union tex_tile_address addr, int x, int y, int z,
+                  float out[TGSI_NUM_CHANNELS])
+{
+   copy_texel(out, get_texel_3d(sp_sview, sp_samp, addr, x, y, z));
+}
+
+
 /* Get texel pointer for 1D array texture */
 static inline const float *
 get_texel_1d_array(const struct sp_sampler_view *sp_sview,
@@ -1749,7 +1774,11 @@ img_filter_cube_linear(const struct sp_sampler_view *sp_sview,
    int x0, y0, x1, y1;
    float xw, yw; /* weights */
    union tex_tile_address addr;
-   const float *tx[4];
+   /* The four texels (and at edges, the four corners) can come from different
+    * cube faces, i.e. different tiles that would evict each other in the cache,
+    * so copy each one out rather than holding pointers into the cache. */
+   float tex[4][TGSI_NUM_CHANNELS];
+   const float *tx[4] = { tex[0], tex[1], tex[2], tex[3] };
    float corner0[TGSI_QUAD_SIZE], corner1[TGSI_QUAD_SIZE],
          corner2[TGSI_QUAD_SIZE], corner3[TGSI_QUAD_SIZE];
    int c;
@@ -1775,15 +1804,15 @@ img_filter_cube_linear(const struct sp_sampler_view *sp_sview,
    }
 
    if (sp_samp->base.seamless_cube_map) {
-      tx[0] = get_texel_cube_seamless(sp_sview, addr, x0, y0, corner0, layer, args->face_id);
-      tx[1] = get_texel_cube_seamless(sp_sview, addr, x1, y0, corner1, layer, args->face_id);
-      tx[2] = get_texel_cube_seamless(sp_sview, addr, x0, y1, corner2, layer, args->face_id);
-      tx[3] = get_texel_cube_seamless(sp_sview, addr, x1, y1, corner3, layer, args->face_id);
+      copy_texel(tex[0], get_texel_cube_seamless(sp_sview, addr, x0, y0, corner0, layer, args->face_id));
+      copy_texel(tex[1], get_texel_cube_seamless(sp_sview, addr, x1, y0, corner1, layer, args->face_id));
+      copy_texel(tex[2], get_texel_cube_seamless(sp_sview, addr, x0, y1, corner2, layer, args->face_id));
+      copy_texel(tex[3], get_texel_cube_seamless(sp_sview, addr, x1, y1, corner3, layer, args->face_id));
    } else {
-      tx[0] = get_texel_cube_array(sp_sview, sp_samp, addr, x0, y0, layer + args->face_id);
-      tx[1] = get_texel_cube_array(sp_sview, sp_samp, addr, x1, y0, layer + args->face_id);
-      tx[2] = get_texel_cube_array(sp_sview, sp_samp, addr, x0, y1, layer + args->face_id);
-      tx[3] = get_texel_cube_array(sp_sview, sp_samp, addr, x1, y1, layer + args->face_id);
+      copy_texel(tex[0], get_texel_cube_array(sp_sview, sp_samp, addr, x0, y0, layer + args->face_id));
+      copy_texel(tex[1], get_texel_cube_array(sp_sview, sp_samp, addr, x1, y0, layer + args->face_id));
+      copy_texel(tex[2], get_texel_cube_array(sp_sview, sp_samp, addr, x0, y1, layer + args->face_id));
+      copy_texel(tex[3], get_texel_cube_array(sp_sview, sp_samp, addr, x1, y1, layer + args->face_id));
    }
 
    if (args->gather_only) {
@@ -1818,7 +1847,11 @@ img_filter_cube_array_linear(const struct sp_sampler_view *sp_sview,
    int x0, y0, x1, y1;
    float xw, yw; /* weights */
    union tex_tile_address addr;
-   const float *tx[4];
+   /* The four texels (and at edges, the four corners) can come from different
+    * cube faces, i.e. different tiles that would evict each other in the cache,
+    * so copy each one out rather than holding pointers into the cache. */
+   float tex[4][TGSI_NUM_CHANNELS];
+   const float *tx[4] = { tex[0], tex[1], tex[2], tex[3] };
    float corner0[TGSI_QUAD_SIZE], corner1[TGSI_QUAD_SIZE],
          corner2[TGSI_QUAD_SIZE], corner3[TGSI_QUAD_SIZE];
    int c;
@@ -1844,15 +1877,15 @@ img_filter_cube_array_linear(const struct sp_sampler_view *sp_sview,
    }
 
    if (sp_samp->base.seamless_cube_map) {
-      tx[0] = get_texel_cube_seamless(sp_sview, addr, x0, y0, corner0, layer, args->face_id);
-      tx[1] = get_texel_cube_seamless(sp_sview, addr, x1, y0, corner1, layer, args->face_id);
-      tx[2] = get_texel_cube_seamless(sp_sview, addr, x0, y1, corner2, layer, args->face_id);
-      tx[3] = get_texel_cube_seamless(sp_sview, addr, x1, y1, corner3, layer, args->face_id);
+      copy_texel(tex[0], get_texel_cube_seamless(sp_sview, addr, x0, y0, corner0, layer, args->face_id));
+      copy_texel(tex[1], get_texel_cube_seamless(sp_sview, addr, x1, y0, corner1, layer, args->face_id));
+      copy_texel(tex[2], get_texel_cube_seamless(sp_sview, addr, x0, y1, corner2, layer, args->face_id));
+      copy_texel(tex[3], get_texel_cube_seamless(sp_sview, addr, x1, y1, corner3, layer, args->face_id));
    } else {
-      tx[0] = get_texel_cube_array(sp_sview, sp_samp, addr, x0, y0, layer + args->face_id);
-      tx[1] = get_texel_cube_array(sp_sview, sp_samp, addr, x1, y0, layer + args->face_id);
-      tx[2] = get_texel_cube_array(sp_sview, sp_samp, addr, x0, y1, layer + args->face_id);
-      tx[3] = get_texel_cube_array(sp_sview, sp_samp, addr, x1, y1, layer + args->face_id);
+      copy_texel(tex[0], get_texel_cube_array(sp_sview, sp_samp, addr, x0, y0, layer + args->face_id));
+      copy_texel(tex[1], get_texel_cube_array(sp_sview, sp_samp, addr, x1, y0, layer + args->face_id));
+      copy_texel(tex[2], get_texel_cube_array(sp_sview, sp_samp, addr, x0, y1, layer + args->face_id));
+      copy_texel(tex[3], get_texel_cube_array(sp_sview, sp_samp, addr, x1, y1, layer + args->face_id));
    }
 
    if (args->gather_only) {
@@ -1882,7 +1915,6 @@ img_filter_3d_linear(const struct sp_sampler_view *sp_sview,
    int x0, x1, y0, y1, z0, z1;
    float xw, yw, zw; /* interpolation weights */
    union tex_tile_address addr;
-   const float *tx00, *tx01, *tx02, *tx03, *tx10, *tx11, *tx12, *tx13;
    int c;
 
    addr.value = 0;
@@ -1896,23 +1928,29 @@ img_filter_3d_linear(const struct sp_sampler_view *sp_sview,
    sp_samp->linear_texcoord_t(args->t, height, args->offset[1], &y0, &y1, &yw);
    sp_samp->linear_texcoord_p(args->p, depth,  args->offset[2], &z0, &z1, &zw);
 
-   tx00 = get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z0);
-   tx01 = get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z0);
-   tx02 = get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z0);
-   tx03 = get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z0);
-      
-   tx10 = get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z1);
-   tx11 = get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z1);
-   tx12 = get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z1);
-   tx13 = get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z1);
-      
+   /* Copy each texel out as it is fetched.  get_texel_3d() returns a pointer
+    * into the (direct-mapped) texture tile cache, and a trilinear fetch needs
+    * up to eight distinct tiles at once; with repeat/mirror wrapping the tile
+    * indices can be arbitrary, so a later fetch may evict a tile whose pointer
+    * we are still holding.  Dereferencing it then returns the wrong texel. */
+   float t[8][TGSI_NUM_CHANNELS];
+   get_texel_3d_copy(sp_sview, sp_samp, addr, x0, y0, z0, t[0]);
+   get_texel_3d_copy(sp_sview, sp_samp, addr, x1, y0, z0, t[1]);
+   get_texel_3d_copy(sp_sview, sp_samp, addr, x0, y1, z0, t[2]);
+   get_texel_3d_copy(sp_sview, sp_samp, addr, x1, y1, z0, t[3]);
+
+   get_texel_3d_copy(sp_sview, sp_samp, addr, x0, y0, z1, t[4]);
+   get_texel_3d_copy(sp_sview, sp_samp, addr, x1, y0, z1, t[5]);
+   get_texel_3d_copy(sp_sview, sp_samp, addr, x0, y1, z1, t[6]);
+   get_texel_3d_copy(sp_sview, sp_samp, addr, x1, y1, z1, t[7]);
+
       /* interpolate R, G, B, A */
    for (c = 0; c < TGSI_NUM_CHANNELS; c++)
       rgba[TGSI_NUM_CHANNELS*c] =  lerp_3d(xw, yw, zw,
-                                           tx00[c], tx01[c],
-                                           tx02[c], tx03[c],
-                                           tx10[c], tx11[c],
-                                           tx12[c], tx13[c]);
+                                           t[0][c], t[1][c],
+                                           t[2][c], t[3][c],
+                                           t[4][c], t[5][c],
+                                           t[6][c], t[7][c]);
 }
 
 
