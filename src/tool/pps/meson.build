@@ -7,6 +7,7 @@ pps_sources = [
   'pps_device.cc',
   'pps_driver.cc',
   'pps_counter.cc',
+  'pps_freq_monitor.cc',
 ]
 
 include_pps = include_directories('../')

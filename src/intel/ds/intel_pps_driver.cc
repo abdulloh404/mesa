@@ -194,6 +194,7 @@ uint64_t IntelDriver::get_min_sampling_period_ns()
 
 IntelDriver::IntelDriver()
 {
+   freq_monitor = std::make_unique<FreqMonitor>();
 }
 
 IntelDriver::~IntelDriver()
@@ -209,12 +210,19 @@ void IntelDriver::enable_counter(uint32_t counter_id)
 
 void IntelDriver::enable_all_counters()
 {
-   // We should only have one group
-   assert(groups.size() == 1);
-   for (uint32_t counter_id : groups[0].counters) {
-      auto &counter = counters[counter_id];
-      enabled_counters.emplace_back(counter);
+   // Enable counters from all available groups (OA + Frequency)
+   PPS_LOG("Enabling all counters from %zu groups", groups.size());
+   
+   for (const auto& group : groups) {
+      PPS_LOG("Enabling %zu counters from group: %s", group.counters.size(), group.name.c_str());
+      for (uint32_t counter_id : group.counters) {
+         auto &counter = counters[counter_id];
+         enabled_counters.emplace_back(counter);
+         PPS_LOG("Enabled counter: %s (ID: %u)", counter.name.c_str(), counter.id);
+      }
    }
+   
+   PPS_LOG("Total enabled counters: %zu", enabled_counters.size());
 }
 
 bool IntelDriver::init_perfcnt()
@@ -320,6 +328,50 @@ bool IntelDriver::init_perfcnt()
    // Store group
    groups.emplace_back(std::move(block));
 
+   // Initialize frequency monitor and add frequency counters
+   if (freq_monitor && freq_monitor->init()) {
+      PPS_LOG("Adding frequency counters to PPS");
+      
+      // Create frequency counter group
+      CounterGroup freq_group = {};
+      freq_group.id = groups.size();
+      freq_group.name = "FrequencyCounters";
+      
+      // Add frequency counters for each GT tile
+      for (size_t i = 0; i < freq_monitor->get_gt_count(); ++i) {
+         int gt_num = freq_monitor->get_gt_number(i);
+         
+         Counter freq_counter = {};
+         freq_counter.id = counters.size();
+         freq_counter.name = "gt" + std::to_string(gt_num) + "-actual-frequency";
+         freq_counter.group = freq_group.id;
+         freq_counter.units = Counter::Units::Hertz;
+         freq_counter.derived = true; // Mark as derived since it's not from OA
+         
+         // Set getter function to read from frequency monitor
+         freq_counter.getter = [this, i](const Counter &c, const Driver &d) -> Counter::Value {
+            std::vector<uint64_t> frequencies;
+            // Reset counters for this interval
+            freq_monitor->reset_counters();
+            if (freq_monitor && freq_monitor->read_frequencies(frequencies) && i < frequencies.size()) {
+               PPS_LOG("Got frequency value: %lu Hz for %s", frequencies[i], c.name.c_str());
+               return (int64_t)frequencies[i];
+            }
+            PPS_LOG_ERROR("Failed to read frequency for counter %s (index %zu)", c.name.c_str(), i);
+            return (int64_t)0;
+         };
+         
+         // Add counter to group
+         freq_group.counters.emplace_back(freq_counter.id);
+         
+         // Store counter
+         counters.emplace_back(std::move(freq_counter));
+      }
+      
+      // Store frequency group
+      groups.emplace_back(std::move(freq_group));
+   }
+
    assert(counters.size() && "Failed to query counters");
 
    // Clear accumulations
@@ -338,10 +390,22 @@ void IntelDriver::enable_perfcnt(uint64_t sampling_period_ns)
    if (!perf->open(sampling_period_ns, selected_query)) {
       PPS_LOG_FATAL("Failed to open intel perf");
    }
+   
+   // Start frequency monitoring if available
+   if (freq_monitor && freq_monitor->is_ready()) {
+      freq_monitor->start_monitoring();
+      PPS_LOG("Started frequency monitoring for PPS");
+   }
 }
 
 void IntelDriver::disable_perfcnt()
 {
+   // Stop frequency monitoring if active
+   if (freq_monitor) {
+      freq_monitor->stop_monitoring();
+      PPS_LOG("Stopped frequency monitoring for PPS");
+   }
+   
    gpu_timestamp_udw = 0;
    perf = nullptr;
    groups.clear();

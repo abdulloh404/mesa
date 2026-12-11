@@ -8,9 +8,20 @@
  */
 
 #include <cstdlib>
+#include <cstring>
+#include <thread>
+#include <signal.h>
+#include <atomic>
 
 #include "util/detect_os.h"
 #include "pps_datasource.h"
+
+static std::atomic<bool> g_shutdown_requested(false);
+
+void signal_handler(int signum) {
+   g_shutdown_requested.store(true);
+   exit(signum);
+}
 
 int init(std::string &driver_name)
 {
@@ -38,6 +49,10 @@ int init(std::string &driver_name)
 int main(int argc, const char **argv)
 {
    using namespace pps;
+
+   signal(SIGINT, signal_handler);
+   signal(SIGTERM, signal_handler);
+
    std::string driver_name =
       (argc > 1) ? Driver::find_driver_name(argv[1]) : Driver::default_driver_name();
    return init(driver_name);

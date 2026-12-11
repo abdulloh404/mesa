@@ -8,6 +8,7 @@
 #pragma once
 
 #include <pps/pps_driver.h>
+#include <pps/pps_freq_monitor.h>
 
 extern "C" {
 struct intel_perf_query_info;
@@ -92,6 +93,9 @@ class IntelDriver : public Driver
 
    // Selected query
    intel_perf_query_info *selected_query = nullptr;
+
+   // Frequency monitor for Intel Xe GPU frequency counters
+   std::unique_ptr<FreqMonitor> freq_monitor;
 };
 
 } // namespace pps
