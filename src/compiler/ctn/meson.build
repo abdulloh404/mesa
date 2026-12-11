@@ -33,6 +33,7 @@ libctn_compiler_files = files(
   'ctn_declarations.cpp',
   'ctn_emit_nir.cpp',
   'ctn_expressions.cpp',
+  'ctn_nir_passes.c',
   'ctn_parser_util.cpp',
   'ctn_types.cpp',
 )

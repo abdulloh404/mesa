@@ -9,6 +9,7 @@
 #include "ctn_emit_nir.h"
 #include "ctn_parse.h"
 #include "ctn_parser_defs.h"
+#include "ctn_nir_passes.h"
 #include "nir_serialize.h"
 
 extern int _ctn_debug;
@@ -96,6 +97,11 @@ main(int argc, char **argv)
       return 1;
 
    ir_prog.shader->constant_data = ralloc_size(ir_prog.shader, ir_prog.shader->constant_data_size);
+
+   ctn_nir_fixup_deref_modes(ir_prog.shader);
+   nir_validate_shader(ir_prog.shader, "after initial parsing");
+
+   ctn_postprocess_nir(ir_prog.shader);
 
    if (!out)
       nir_print_shader(ir_prog.shader, stderr);
