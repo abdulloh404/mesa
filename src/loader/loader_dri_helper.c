@@ -247,26 +247,29 @@ loader_update_screen_resources(struct loader_screen_resources *res)
       xcb_randr_get_crtc_info_reply_t *crtc_info =
          xcb_randr_get_crtc_info_reply(res->conn, crtc_cookies[c], NULL);
 
-      if (!crtc_info || crtc_info->mode == XCB_NONE)
+      if (!crtc_info)
          continue;
 
-      res->crtcs[i].id = new_crtcs[c];
-      res->crtcs[i].timestamp = crtc_info->timestamp;
-      res->crtcs[i].x = crtc_info->x;
-      res->crtcs[i].y = crtc_info->y;
-      res->crtcs[i].width = crtc_info->width;
-      res->crtcs[i].height = crtc_info->height;
+      if (crtc_info->mode != XCB_NONE) {
+         res->crtcs[i].id = new_crtcs[c];
+         res->crtcs[i].timestamp = crtc_info->timestamp;
+         res->crtcs[i].x = crtc_info->x;
+         res->crtcs[i].y = crtc_info->y;
+         res->crtcs[i].width = crtc_info->width;
+         res->crtcs[i].height = crtc_info->height;
 
-      for (int m = 0; m < reply->num_modes; m++) {
-         if (new_modes[m].id == crtc_info->mode) {
-            calculate_refresh_rate(&new_modes[m],
-                                   &res->crtcs[i].refresh_numerator,
-                                   &res->crtcs[i].refresh_denominator);
-            break;
+         for (int m = 0; m < reply->num_modes; m++) {
+            if (new_modes[m].id == crtc_info->mode) {
+               calculate_refresh_rate(&new_modes[m],
+                                      &res->crtcs[i].refresh_numerator,
+                                      &res->crtcs[i].refresh_denominator);
+               break;
+            }
          }
+
+         i++;
       }
 
-      i++;
       free(crtc_info);
    }
 
