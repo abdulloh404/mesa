@@ -583,7 +583,7 @@ vmw_svga_winsys_surface_create(struct svga_winsys_screen *sws,
       }
 
       swc->flush(swc, NULL);
-   } else if (sws->have_gb_objects) {
+   } else {
       struct pb_buffer *pb_buf;
 
       surface->sid = vmw_ioctl_gb_surface_create(vws, flags, format, usage,
@@ -610,17 +610,6 @@ vmw_svga_winsys_surface_create(struct svga_winsys_screen *sws,
          vmw_ioctl_surface_destroy(vws, surface->sid);
          goto no_sid;
       }
-   } else {
-      /* Legacy surface only support 32-bit svga3d flags */
-      surface->sid = vmw_ioctl_surface_create(vws, (SVGA3dSurface1Flags)flags,
-                                              format, usage, size, numLayers,
-                                              numMipLevels, sampleCount);
-      if (surface->sid == SVGA3D_INVALID_ID)
-         goto no_sid;
-
-      /* Best estimate for surface size, used for early flushing. */
-      surface->size = buffer_size;
-      surface->buf = NULL;
    }
 
    return svga_winsys_surface(surface);
@@ -692,12 +681,7 @@ vmw_svga_winsys_destroy(struct svga_winsys_screen *sws)
 static SVGA3dHardwareVersion
 vmw_svga_winsys_get_hw_version(struct svga_winsys_screen *sws)
 {
-   struct vmw_winsys_screen *vws = vmw_winsys_screen(sws);
-
-   if (sws->have_gb_objects)
-      return SVGA3D_HWVERSION_WS8_B1;
-
-   return (SVGA3dHardwareVersion) vws->ioctl.hwversion;
+   return SVGA3D_HWVERSION_WS8_B1;
 }
 
 
