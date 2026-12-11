@@ -239,9 +239,14 @@ check_linear_rasterizer(struct llvmpipe_context *lp)
     * handle if there's just one vp, and only when the linear rasterizer is
     * available, since setup scissors to the viewport only in that case. */
    const bool single_vp = lp->viewport_index_slot < 0;
+   /* conservative rasterization has no linear/rectangle path.  The
+    * rasterizer may not be bound yet (e.g. clears). */
+   const bool conservative_raster = lp->rasterizer &&
+                                    lp->rasterizer->conservative_raster_mode;
    const bool permit_linear = (!lp->framebuffer.zsbuf.texture &&
                                valid_cb_format &&
                                single_vp &&
+                               !conservative_raster &&
                                lp_setup_linear_rasterizer_supported());
 
    /* Tell draw that we're happy doing our own x/y clipping.
@@ -339,6 +344,11 @@ llvmpipe_update_derived(struct llvmpipe_context *llvmpipe)
                           LP_NEW_OCCLUSION_QUERY |
                           LP_NEW_SAMPLE_LOCATIONS))
       llvmpipe_update_fs(llvmpipe);
+
+   if (llvmpipe->dirty & (LP_NEW_FS |
+                          LP_NEW_FRAMEBUFFER |
+                          LP_NEW_RASTERIZER))
+      check_linear_rasterizer(llvmpipe);
 
    if (llvmpipe->dirty & (LP_NEW_FS |
                           LP_NEW_FRAMEBUFFER |

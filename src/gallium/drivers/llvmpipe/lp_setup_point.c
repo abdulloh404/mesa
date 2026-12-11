@@ -544,9 +544,10 @@ try_setup_point(struct lp_setup_context *setup,
 
       int max_szorig = ((bbox.x1 - (bbox.x0 & ~3)) |
                         (bbox.y1 - (bbox.y0 & ~3)));
+      /* Points are never conservatively rasterized. */
       return lp_setup_bin_triangle(setup, point, max_szorig,
                                    setup->fs.current.variant->opaque,
-                                   &bbox, nr_planes, viewport_index);
+                                   &bbox, nr_planes, viewport_index, false);
 
    } else {
       struct lp_rast_rectangle *point =

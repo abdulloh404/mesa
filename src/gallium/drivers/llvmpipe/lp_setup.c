@@ -116,7 +116,16 @@ lp_setup_get_empty_scene(struct lp_setup_context *setup)
 
    /* XXX: doing that here is ugly... */
    setup->scene->fb_max_samples = util_framebuffer_get_num_samples(&setup->fb);
-   if (setup->scene->fb_max_samples == 4) {
+   if (setup->conservative_raster_mode) {
+      /*
+       * Conservative rasterization: coverage is evaluated at the pixel
+       * center against the primitive dilated by half a pixel in x and y.
+       */
+      for (unsigned i = 0; i < LP_MAX_SAMPLES; i++) {
+         setup->scene->fixed_sample_pos[i][0] = FIXED_ONE >> 1;
+         setup->scene->fixed_sample_pos[i][1] = FIXED_ONE >> 1;
+      }
+   } else if (setup->scene->fb_max_samples == 4) {
       if (setup->sample_locations_enabled) {
          for (unsigned i = 0; i < 4; i++) {
             setup->scene->fixed_sample_pos[i][0] = (setup->sample_locations[i] & 0xF) << (FIXED_ORDER - 4);
@@ -624,11 +633,16 @@ lp_setup_bind_rasterizer(struct lp_setup_context *setup,
 {
    LP_DBG(DEBUG_SETUP, "%s\n", __func__);
 
+   if (setup->conservative_raster_mode != rast->conservative_raster_mode) {
+      set_scene_state(setup, SETUP_FLUSHED, __func__);
+   }
+
    setup->ccw_is_frontface = rast->front_ccw;
    setup->cullmode = rast->cull_face;
    setup->triangle = first_triangle;
    setup->rect = first_rectangle;
    setup->multisample = rast->multisample;
+   setup->conservative_raster_mode = rast->conservative_raster_mode;
    setup->pixel_offset = !rast->multisample && rast->half_pixel_center ? 0.5f : 0.0f;
    setup->bottom_edge_rule = rast->bottom_edge_rule;
 

@@ -709,8 +709,10 @@ try_setup_line(struct lp_setup_context *setup,
       lp_setup_add_scissor_planes(scissor, &plane[4], s_planes);
    }
 
+   /* Lines are never conservatively rasterized (the fill conventions
+    * used here expect the non-multisample rasterization ops). */
    return lp_setup_bin_triangle(setup, line, max_szorig, false,
-                                &bboxpos, nr_planes, viewport_index);
+                                &bboxpos, nr_planes, viewport_index, false);
 }
 
 

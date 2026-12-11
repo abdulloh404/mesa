@@ -324,6 +324,14 @@ do_triangle_ccw(struct lp_setup_context *setup,
                       position->y[2]) - 1 + adj) >> FIXED_ORDER;
    }
 
+   if (setup->conservative_raster_mode) {
+      /* Grow a full pixel in each direction */
+      bbox.x0 -= 1;
+      bbox.y0 -= 1;
+      bbox.x1 += 1;
+      bbox.y1 += 1;
+   }
+
    if (!u_rect_test_intersection(&setup->draw_regions[viewport_index], &bbox)) {
       if (0) debug_printf("no intersection\n");
       LP_COUNT(nr_culled_tris);
@@ -476,7 +484,7 @@ do_triangle_ccw(struct lp_setup_context *setup,
    struct lp_rast_plane *plane = GET_PLANES(tri);
 
 #if DETECT_ARCH_SSE
-   if (1) {
+   if (!setup->conservative_raster_mode) {
       __m128i vertx, verty;
       __m128i shufx, shufy;
       __m128i dcdx, dcdy;
@@ -569,7 +577,8 @@ do_triangle_ccw(struct lp_setup_context *setup,
     * XXX this code is effectively disabled for all practical purposes,
     * as the allowed fb size is tiny if FIXED_ORDER is 8.
     */
-   if (setup->fb.width <= MAX_FIXED_LENGTH32_BLOCK &&
+   if (!setup->conservative_raster_mode &&
+       setup->fb.width <= MAX_FIXED_LENGTH32_BLOCK &&
        setup->fb.height <= MAX_FIXED_LENGTH32_BLOCK &&
        pwr8_limit_check) {
       unsigned int bottom_edge;
@@ -673,7 +682,18 @@ do_triangle_ccw(struct lp_setup_context *setup,
 
          /* correct for top-left vs. bottom-left fill convention.
           */
-         if (plane[i].dcdx < 0) {
+         if (setup->conservative_raster_mode) {
+            /* Each pixel is expanded by half in x/y. */
+            int32_t dcdx = plane[i].dcdx;
+            int32_t dcdy = plane[i].dcdy;
+            if (dcdx < 0)
+               dcdx = -dcdx;
+            if (dcdy < 0)
+               dcdy = -dcdy;
+            plane[i].c += IMUL64(FIXED_ONE >> 1, (int64_t)dcdx + dcdy);
+            plane[i].c++;
+         }
+         else if (plane[i].dcdx < 0) {
             /* both fill conventions want this - adjust for left edges */
             plane[i].c++;
          }
@@ -728,7 +748,8 @@ do_triangle_ccw(struct lp_setup_context *setup,
 
    return lp_setup_bin_triangle(setup, tri, max_szorig,
                                 check_opaque(setup, v0, v1, v2),
-                                &bbox, nr_planes, viewport_index);
+                                &bbox, nr_planes, viewport_index,
+                                setup->conservative_raster_mode != 0);
 }
 
 /*
@@ -766,7 +787,8 @@ lp_setup_bin_triangle(struct lp_setup_context *setup,
                       bool opaque,
                       const struct u_rect *bbox,
                       int nr_planes,
-                      unsigned viewport_index)
+                      unsigned viewport_index,
+                      bool conservative)
 {
    struct lp_scene *scene = setup->scene;
    unsigned cmd;
@@ -819,7 +841,7 @@ lp_setup_bin_triangle(struct lp_setup_context *setup,
              */
             assert(px + 4 <= TILE_SIZE);
             assert(py + 4 <= TILE_SIZE);
-            if (setup->multisample)
+            if (setup->multisample || conservative)
                cmd = LP_RAST_OP_MS_TRIANGLE_3_4;
             else
                cmd = use_32bits_block ? LP_RAST_OP_TRIANGLE_32_3_4 : LP_RAST_OP_TRIANGLE_3_4;
@@ -843,7 +865,7 @@ lp_setup_bin_triangle(struct lp_setup_context *setup,
             assert(px + 16 <= TILE_SIZE);
             assert(py + 16 <= TILE_SIZE);
 
-            if (setup->multisample)
+            if (setup->multisample || conservative)
                cmd = LP_RAST_OP_MS_TRIANGLE_3_16;
             else
                cmd = use_32bits_block ? LP_RAST_OP_TRIANGLE_32_3_16 : LP_RAST_OP_TRIANGLE_3_16;
@@ -858,7 +880,7 @@ lp_setup_bin_triangle(struct lp_setup_context *setup,
          assert(px + 16 <= TILE_SIZE);
          assert(py + 16 <= TILE_SIZE);
 
-         if (setup->multisample)
+         if (setup->multisample || conservative)
             cmd = LP_RAST_OP_MS_TRIANGLE_4_16;
          else
             cmd = use_32bits_block ? LP_RAST_OP_TRIANGLE_32_4_16 : LP_RAST_OP_TRIANGLE_4_16;
@@ -869,7 +891,7 @@ lp_setup_bin_triangle(struct lp_setup_context *setup,
 
       /* Triangle is contained in a single tile:
        */
-      if (setup->multisample)
+      if (setup->multisample || conservative)
          cmd = lp_rast_ms_tri_tab[nr_planes];
       else
          cmd = use_32bits_tile ? lp_rast_32_tri_tab[nr_planes] : lp_rast_tri_tab[nr_planes];
@@ -941,7 +963,7 @@ lp_setup_bin_triangle(struct lp_setup_context *setup,
                int count = util_bitcount(partial);
                in = true;
 
-               if (setup->multisample)
+               if (setup->multisample || conservative)
                   cmd = lp_rast_ms_tri_tab[count];
                else
                   cmd = use_32bits_tile ? lp_rast_32_tri_tab[count] : lp_rast_tri_tab[count];
@@ -1025,7 +1047,9 @@ calc_fixed_position(struct lp_setup_context *setup,
                     const float (*v1)[4],
                     const float (*v2)[4])
 {
-   float pixel_offset = setup->pixel_offset;
+   /* conservative raster: coverage via the sample positions, keep the
+    * vertices in the pixel-corner grid */
+   float pixel_offset = setup->conservative_raster_mode ? 0.0f : setup->pixel_offset;
    /*
     * The rounding may not be quite the same with DETECT_ARCH_SSE
     * (util_iround right now only does nearest/even on x87,

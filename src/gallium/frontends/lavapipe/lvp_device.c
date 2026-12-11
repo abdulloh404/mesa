@@ -242,6 +242,7 @@ static const struct vk_device_extension_table lvp_device_extensions_supported = 
    .EXT_calibrated_timestamps             = true,
    .EXT_color_write_enable                = true,
    .EXT_conditional_rendering             = true,
+   .EXT_conservative_rasterization        = true,
    .EXT_cooperative_matrix_maintenance1   = true,
    .EXT_debug_marker                      = true,
    .EXT_depth_bias_control                = true,
@@ -1100,6 +1101,17 @@ lvp_get_properties(const struct lvp_physical_device *device, struct vk_propertie
       .sparseResidencyStandard2DBlockShape      = true,
       .sparseResidencyStandard2DMultisampleBlockShape = true,
       .sparseResidencyStandard3DBlockShape      = true,
+
+      /* VK_EXT_conservative_rasterization */
+      .primitiveOverestimationSize = 0.0f,
+      .maxExtraPrimitiveOverestimationSize = 1.0f,
+      .extraPrimitiveOverestimationSizeGranularity = 0.0f,
+      .primitiveUnderestimation = false,
+      .conservativePointAndLineRasterization = false,
+      .degenerateTrianglesRasterized = false,
+      .degenerateLinesRasterized = false,
+      .fullyCoveredFragmentShaderInputVariable = false,
+      .conservativeRasterizationPostDepthCoverage = false,
 
       /* Vulkan 1.1 */
       /* The LUID is for Windows. */
