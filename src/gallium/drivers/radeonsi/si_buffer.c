@@ -150,7 +150,7 @@ bool si_alloc_resource(struct si_screen *sscreen, struct si_resource *res)
 
    /* Allocate a new resource. */
    new_buf = sscreen->ws->buffer_create(sscreen->ws, res->bo_size, 1 << res->bo_alignment_log2,
-                                        res->domains, res->flags);
+                                        res->domains, res->flags, NULL);
    if (!new_buf) {
       return false;
    }

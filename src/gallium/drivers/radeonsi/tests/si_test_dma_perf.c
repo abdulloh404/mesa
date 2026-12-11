@@ -330,7 +330,7 @@ si_test_mem_perf(struct si_screen *sscreen)
             if (domains[j]) {
                bo = ws->buffer_create(ws, buffer_size, 4096, domains[j],
                                       RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_NO_SUBALLOC |
-                                      flags[k]);
+                                      flags[k], NULL);
                if (!bo)
                   continue;
 

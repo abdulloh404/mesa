@@ -101,7 +101,8 @@ r300_buffer_transfer_map( struct pipe_context *context,
             new_buf = r300->rws->buffer_create(r300->rws, rbuf->b.width0,
                                                R300_BUFFER_ALIGNMENT,
                                                rbuf->domain,
-                                               RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                               RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                                               NULL);
             if (new_buf) {
                 /* Discard the old buffer. */
                 radeon_bo_reference(r300->rws, &rbuf->buf, NULL);
@@ -172,7 +173,8 @@ struct pipe_resource *r300_buffer_create(struct pipe_screen *screen,
         r300screen->rws->buffer_create(r300screen->rws, rbuf->b.width0,
                                        R300_BUFFER_ALIGNMENT,
                                        rbuf->domain,
-                                       RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                       RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                                       NULL);
     if (!rbuf->buf) {
         FREE(rbuf);
         return NULL;

@@ -1175,7 +1175,8 @@ r300_texture_create_object(struct r300_screen *rscreen,
                                       alloc_domain,
                                       RADEON_FLAG_NO_SUBALLOC |
                                       /* Use the reusable pool: */
-                                      RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                      RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                                      NULL);
 
         if (!tex->buf) {
             goto fail;

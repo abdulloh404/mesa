@@ -33,6 +33,7 @@
 #include "pipebuffer/pb_buffer.h"
 
 struct ac_pm4_state;
+struct radeon_clientptr_heap;
 
 /* Tiling flags. */
 enum radeon_bo_layout
@@ -332,11 +333,13 @@ struct radeon_winsys {
     * \param alignment An alignment of the buffer in memory.
     * \param use_reusable_pool Whether the cache buffer manager should be used.
     * \param domain    A bitmask of the RADEON_DOMAIN_* flags.
+    * \param clientptr_heap The buffer can be mapped to client pointer range in this heap.
     * \return          The created buffer object.
     */
    struct pb_buffer_lean *(*buffer_create)(struct radeon_winsys *ws, uint64_t size,
                                            unsigned alignment, enum radeon_bo_domain domain,
-                                           enum radeon_bo_flag flags);
+                                           enum radeon_bo_flag flags,
+                                           struct radeon_clientptr_heap *clientptr_heap);
 
    /**
     * Don't use directly. Use radeon_bo_reference.
@@ -528,6 +531,25 @@ struct radeon_winsys {
     */
    bool (*buffer_assign_vma)(struct radeon_winsys *rws, struct pb_buffer_lean *buf,
                              uint64_t address);
+
+
+   /**
+    * MESA_map_buffer_client_pointer support.
+    *
+    * \note Only implemented by the amdgpu winsys.
+    */
+
+   /**
+    * Create a client pointer heap.
+    */
+   struct radeon_clientptr_heap *(*clientptr_heap_create)(struct radeon_winsys *rws);
+
+   /**
+    * Destroy a client pointer heap.
+    */
+   void (*clientptr_heap_destroy)(struct radeon_winsys *rws,
+                                  struct radeon_clientptr_heap *clientptr_heap);
+
 
    /**************************************************************************
     * Command submission.

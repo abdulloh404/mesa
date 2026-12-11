@@ -26,7 +26,8 @@ radeon_winsys_bo_create(struct radeon_winsys *rws,
                         uint64_t size,
                         unsigned alignment,
                         enum radeon_bo_domain domain,
-                        enum radeon_bo_flag flags);
+                        enum radeon_bo_flag flags,
+                        struct radeon_clientptr_heap *clientptr_heap);
 
 static inline struct radeon_bo *radeon_bo(struct pb_buffer_lean *bo)
 {
@@ -810,7 +811,7 @@ struct pb_slab *radeon_bo_slab_alloc(void *priv, unsigned heap,
 
    slab->buffer = radeon_bo(radeon_winsys_bo_create(&ws->base,
                                                     64 * 1024, 64 * 1024,
-                                                    domains, flags));
+                                                    domains, flags, NULL));
    if (!slab->buffer)
       goto fail;
 
@@ -1033,7 +1034,8 @@ radeon_winsys_bo_create(struct radeon_winsys *rws,
                         uint64_t size,
                         unsigned alignment,
                         enum radeon_bo_domain domain,
-                        enum radeon_bo_flag flags)
+                        enum radeon_bo_flag flags,
+                        struct radeon_clientptr_heap *clientptr_heap)
 {
    struct radeon_drm_winsys *ws = radeon_drm_winsys(rws);
    struct radeon_bo *bo;
@@ -1041,6 +1043,7 @@ radeon_winsys_bo_create(struct radeon_winsys *rws,
    radeon_canonicalize_bo_flags(&domain, &flags);
 
    assert(!(flags & RADEON_FLAG_SPARSE)); /* not supported */
+   assert(!clientptr_heap); /* not supported */
 
    /* Only 32-bit sizes are supported. */
    if (size > UINT_MAX)

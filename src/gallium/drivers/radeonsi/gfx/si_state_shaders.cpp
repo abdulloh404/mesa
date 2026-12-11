@@ -3132,7 +3132,7 @@ static void si_update_streamout_state(struct si_context *sctx)
       simple_mtx_lock(&sctx->screen->gds_mutex);
       if (!sctx->screen->gds_oa) {
          sctx->screen->gds_oa = sctx->ws->buffer_create(sctx->ws, 1, 1, RADEON_DOMAIN_OA,
-                                                        RADEON_FLAG_DRIVER_INTERNAL);
+                                                        RADEON_FLAG_DRIVER_INTERNAL, NULL);
          assert(sctx->screen->gds_oa);
       }
       simple_mtx_unlock(&sctx->screen->gds_mutex);

@@ -1026,7 +1026,8 @@ static bool r300_render_allocate_vertices(struct vbuf_render* render,
                                        MAX2(R300_MAX_DRAW_VBO_SIZE, size),
                                        R300_BUFFER_ALIGNMENT,
                                        RADEON_DOMAIN_GTT,
-                                       RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                       RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                                       NULL);
         if (!r300->vbo) {
             return false;
         }

@@ -786,7 +786,8 @@ static struct pipe_fence_handle *radeon_cs_create_fence(struct radeon_cmdbuf *rc
    fence = cs->ws->base.buffer_create(&cs->ws->base, 1, 1,
                                       RADEON_DOMAIN_GTT,
                                       RADEON_FLAG_NO_SUBALLOC
-                                      | RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                      | RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                                      NULL);
    if (!fence)
       return NULL;
 
