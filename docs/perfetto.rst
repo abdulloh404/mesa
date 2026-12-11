@@ -75,7 +75,8 @@ To capture a trace with Perfetto you need to take the following steps:
    src $ git clone --branch v56.1 --depth 1 https://github.com/google/perfetto.git
    src $ cd perfetto
    perfetto $ ./tools/install-build-deps
-   perfetto $ ./tools/gn gen --args='is_debug=false' out/linux
+   perfetto $ ./tools/gn gen --args='is_debug=false is_hermetic_clang=false' out/linux
+   # Possibly delete -Werror from gn/standalone/BUILD.gn on failure
    perfetto $ ./tools/ninja -C out/linux
 
    # Example arm64 cross compile instead
