@@ -57,6 +57,14 @@ static union pipe_color_union encode_border_color(
    const struct v3dv_device *device,
    const VkSamplerCustomBorderColorCreateInfoEXT *bc_info)
 {
+   union pipe_color_union border;
+#if V3D_VERSION >= 71
+   if (bc_info->format == VK_FORMAT_UNDEFINED) {
+      memcpy(border.ui, &bc_info->customBorderColor.uint32, sizeof(border));
+      return border;
+   }
+#endif
+
    const struct util_format_description *desc =
       vk_format_description(bc_info->format);
 
@@ -107,7 +115,6 @@ static union pipe_color_union encode_border_color(
       memcpy(swizzle, format->planes[0].swizzle, sizeof (swizzle));
    }
 
-   union pipe_color_union border;
    for (int i = 0; i < 4; i++) {
       if (format->planes[0].swizzle[i] <= 3)
          border.ui[i] = bc_info->customBorderColor.uint32[swizzle[i]];

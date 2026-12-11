@@ -488,7 +488,7 @@ get_features(const struct v3dv_physical_device *physical_device,
 
       /* VK_EXT_custom_border_color */
       .customBorderColors = true,
-      .customBorderColorWithoutFormat = false,
+      .customBorderColorWithoutFormat = physical_device->devinfo.ver >= 71,
 
       /* VK_EXT_index_type_uint8 */
       .indexTypeUint8 = true,
