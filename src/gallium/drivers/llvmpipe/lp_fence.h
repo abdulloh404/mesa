@@ -90,7 +90,7 @@ lp_fence_reference(struct lp_fence **ptr,
 {
    struct lp_fence *old = *ptr;
 
-   if (pipe_reference(&old->reference, &f->reference)) {
+   if (pipe_reference(old != NULL ? &old->reference : NULL, f != NULL ? &f->reference : NULL)) {
       lp_fence_destroy(old);
    }
 
