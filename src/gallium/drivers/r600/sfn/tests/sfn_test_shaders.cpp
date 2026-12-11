@@ -3030,11 +3030,10 @@ ALU MOV S1033.y@free : I[0] {WL}
 LOAD_BUF S1034.xyz_ : S1033.y@free RID:16 SRF
 ALU MULADD_UINT24 S1036.x@free : S1034.x@group R0.z@fully S1034.z@group {WL}
 ALU MULADD_UINT24 S1037.x@free : S1034.y@group S1031.x@free S1036.x@free {WL}
-ALU MOV S1039.x : S1037.x@free {W}
 ALU ADD_INT S1039.y : L[0x4] S1037.x@free {W}
 ALU ADD_INT S1039.z : L[0x8] S1037.x@free {W}
 ALU ADD_INT S1039.w : L[0xc] S1037.x@free {WL}
-LDS_READ [ S1040.x@group S1040.y@group S1040.z@group S1040.w@group ] : [ S1039.x S1039.y S1039.z S1039.w ]
+LDS_READ [ S1040.x@group S1040.y@group S1040.z@group S1040.w@group ] : [ S1037.x@free S1039.y S1039.z S1039.w ]
 EXPORT_DONE POS 0 S1040.xyzw
 EXPORT_DONE PARAM 0 R0.____)";
 
