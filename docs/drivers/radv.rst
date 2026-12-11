@@ -60,6 +60,22 @@ LLM-written issues are discouraged: they tend to be verbose and hard to read.
 Please describe the issue in your own words. LLM-generated reproducers are
 fine as long as you have reviewed them and they demonstrate the bug.
 
+Coding style
+~~~~~~~~~~~~
+
+RADV uses ``clang-format`` (see ``src/amd/vulkan/.clang-format``), which
+takes precedence over Mesa's generic :doc:`coding style <../codingstyle>`.
+Please run it before submitting an MR. Note that ``clang-format`` only handles
+formatting and the following conventions also apply:
+
+* Use C-style comments (``/* */``) in C code.
+* Do not declare local pointers or pointer parameters as ``*const``, e.g.
+  ``struct radv_device *const device``. ``const`` on the pointed-to type
+  (``const struct radv_device *device``) and on non-pointer variables is fine.
+
+For anything not covered here, follow the format of existing, neighboring
+code.
+
 Supported hardware
 ~~~~~~~~~~~~~~~~~~
 
