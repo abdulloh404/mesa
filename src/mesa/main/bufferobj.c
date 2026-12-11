@@ -1250,12 +1250,7 @@ unreference_zombie_buffers_for_ctx(struct gl_context *ctx)
       }
    }
 
-   set_foreach(&ctx->Shared->ReleaseResources, entry) {
-      struct pipe_resource *releasebuf = (void*)entry->key;
-      if (_mesa_release_pending_resource(ctx, releasebuf, false))
-         _mesa_set_remove(&ctx->Shared->ReleaseResources, entry);
-   }
-   _mesa_clear_releasebufs(ctx);
+   _mesa_prune_pending_resources(ctx);
 }
 
 /**

@@ -39,4 +39,7 @@ _mesa_alloc_shared_state(struct gl_context *ctx,
 
 bool
 _mesa_release_pending_resource(struct gl_context *ctx, struct pipe_resource *resource, bool frontend_released);
+
+void
+_mesa_prune_pending_resources(struct gl_context *ctx);
 #endif

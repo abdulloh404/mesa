@@ -541,3 +541,49 @@ _mesa_release_pending_resource(struct gl_context *ctx, struct pipe_resource *res
    pipe_resource_release(ctx->pipe, resource);
    return true;
 }
+
+void
+_mesa_prune_pending_resources(struct gl_context *ctx)
+{
+   struct gl_shared_state *shared = ctx->Shared;
+
+   if (!shared)
+      return;
+
+   if (!util_dynarray_num_elements(&ctx->ReleaseResources, struct pipe_resource *) &&
+       !shared->ReleaseResources.entries)
+      return;
+
+   simple_mtx_lock(&shared->Mutex);
+
+   struct util_dynarray release = ctx->ReleaseResources;
+   ctx->ReleaseResources = UTIL_DYNARRAY_INIT;
+
+   bool check_usage = ctx->st->is_threaded_context && shared->RefCount > 1;
+
+   set_foreach(&shared->ReleaseResources, entry) {
+      struct pipe_resource *resource = (void *)entry->key;
+      struct gl_context *only_user = NULL;
+
+      if (check_usage &&
+          _mesa_check_shared_resource_usage(ctx, resource, &only_user)) {
+         if (!only_user)
+            continue;
+
+         if (only_user != ctx) {
+            util_dynarray_append(&only_user->ReleaseResources, resource);
+            _mesa_set_remove(&shared->ReleaseResources, entry);
+            continue;
+         }
+      }
+
+      util_dynarray_append(&release, resource);
+      _mesa_set_remove(&shared->ReleaseResources, entry);
+   }
+
+   simple_mtx_unlock(&shared->Mutex);
+
+   util_dynarray_foreach(&release, struct pipe_resource *, resource)
+      pipe_resource_release(ctx->pipe, *resource);
+   util_dynarray_fini(&release);
+}

@@ -34,6 +34,7 @@
 #include "util/glheader.h"
 #include "main/macros.h"
 #include "main/context.h"
+#include "main/shared.h"
 #include "st_context.h"
 #include "st_cb_bitmap.h"
 #include "st_cb_flush.h"
@@ -58,6 +59,7 @@ st_flush(struct st_context *st,
     * Typically, it has nothing to do so it shouldn't be expensive.
     */
    st_context_free_zombie_objects(st);
+   _mesa_prune_pending_resources(st->ctx);
 
    st_flush_bitmap_cache(st);
    st->pipe->flush(st->pipe, fence, flags);
