@@ -30,6 +30,10 @@ ctn_lexer_cpp = custom_target(
 
 libctn_compiler_files = files(
   'ctn_ast_print.cpp',
+  'ctn_declarations.cpp',
+  'ctn_emit_nir.cpp',
+  'ctn_parser_util.cpp',
+  'ctn_types.cpp',
 )
 
 libctn_compiler = static_library('ctn_compiler',
