@@ -268,7 +268,7 @@ ethosu_alloc_io_block(struct ethosu_io_free_block *free_blocks,
 
 static bool
 ethosu_alloc_sram_block(struct ethosu_io_free_block *free_blocks,
-                        unsigned *free_count, unsigned *high_water,
+                        unsigned *free_count,
                         unsigned limit, unsigned size, unsigned *offset)
 {
    if (size > limit)
@@ -290,12 +290,7 @@ ethosu_alloc_sram_block(struct ethosu_io_free_block *free_blocks,
       }
    }
 
-   if (*high_water > limit || size > limit - *high_water)
-      return false;
-
-   *offset = *high_water;
-   *high_water += size;
-   return true;
+   return false;
 }
 
 static void
@@ -586,13 +581,12 @@ ethosu_allocate_sram_feature_maps(struct ethosu_subgraph *subgraph,
    struct ethosu_sram_interval *intervals;
    struct ethosu_io_free_block *free_blocks;
    unsigned *coefficient_limits;
-   unsigned free_count = 0;
-   unsigned high_water = 0;
+   unsigned free_count = 1;
    unsigned npu_index = 0;
    unsigned npu_count = 0;
    unsigned sram_size = ethosu_ml_device(subgraph->base.device)->sram_size;
 
-   if (!op_count || !tensor_count)
+   if (!op_count || !tensor_count || !sram_size)
       return;
 
    util_dynarray_foreach (&subgraph->operations, struct ethosu_operation,
@@ -608,6 +602,9 @@ ethosu_allocate_sram_feature_maps(struct ethosu_subgraph *subgraph,
    intervals = calloc(tensor_count, sizeof(*intervals));
    free_blocks = calloc(tensor_count + 1, sizeof(*free_blocks));
    assert(intervals && free_blocks);
+
+   /* Let freed allocations coalesce with the unused end of SRAM. */
+   free_blocks[0].size = sram_size;
 
    coefficient_limits = malloc(npu_count * sizeof(*coefficient_limits));
    assert(coefficient_limits);
@@ -725,7 +722,7 @@ ethosu_allocate_sram_feature_maps(struct ethosu_subgraph *subgraph,
              !interval->has_consumer)
             continue;
 
-         if (!ethosu_alloc_sram_block(free_blocks, &free_count, &high_water,
+         if (!ethosu_alloc_sram_block(free_blocks, &free_count,
                                       interval->limit, interval->size,
                                       &offset))
             continue;
