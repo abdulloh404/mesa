@@ -5084,7 +5084,9 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
          .wait_subqueue_mask = BITFIELD_BIT(PANVK_SUBQUEUE_COMPUTE),
       },
    };
-   panvk_per_arch(emit_barrier)(cmdbuf, deps);
+
+   if (PANVK_DEBUG(PILOT))
+      panvk_per_arch(emit_barrier)(cmdbuf, deps);
 
    /* Now initialize the fragment bits. */
    cs_update_frag_ctx(b) {
