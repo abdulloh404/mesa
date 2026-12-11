@@ -288,6 +288,29 @@ fd6_layout_resource(struct fd_resource *rsc, enum fd_layout_type type)
    return rsc->layout.size;
 }
 
+static void
+apply_handle_layer_stride(struct fd_resource *rsc,
+                          const struct winsys_handle *handle)
+{
+   struct pipe_resource *prsc = &rsc->b.b;
+   struct fdl_layout *layout = &rsc->layout;
+   bool is_3d = !layout->layer_first;
+   uint64_t stride = is_3d ? handle->image_stride : handle->array_stride;
+   uint64_t count = is_3d ? prsc->depth0 : prsc->array_size;
+   uint64_t picked = is_3d ? layout->slices[0].size0 : layout->layer_size;
+   uint32_t alignment = fd_resource_layer_stride_alignment(rsc);
+
+   if (!alignment || count <= 1 || stride <= picked || stride % alignment)
+      return;
+
+   if (is_3d)
+      layout->slices[0].size0 = stride;
+   else
+      layout->layer_size = stride;
+
+   layout->size = handle->offset + stride * count;
+}
+
 static bool
 layout_resource_for_handle(struct fd_resource *rsc, struct winsys_handle *handle,
                            bool ubwc, unsigned tile_mode)
@@ -313,6 +336,8 @@ layout_resource_for_handle(struct fd_resource *rsc, struct winsys_handle *handle
          mesa_loge("layout failed for: %" PRSC_FMT, PRSC_ARGS(prsc));
       return false;
    }
+
+   apply_handle_layer_stride(rsc, handle);
 
    return true;
 }

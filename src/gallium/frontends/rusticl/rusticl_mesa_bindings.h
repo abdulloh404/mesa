@@ -25,6 +25,7 @@
 #include "util/blob.h"
 #include "util/disk_cache.h"
 #include "util/hex.h"
+#include "util/os_misc.h"
 #include "util/os_time.h"
 #include "util/perf/u_perfetto_api.h"
 #include "util/u_cpu_detect.h"

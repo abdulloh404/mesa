@@ -9,6 +9,16 @@ use rusticl_opencl_gen::*;
 
 use super::gl::is_cube_map_face;
 
+pub fn host_page_size() -> u64 {
+    let mut size = 0;
+    // SAFETY: `size` is a valid pointer to write to.
+    if unsafe { os_get_page_size(&mut size) } {
+        size
+    } else {
+        4096
+    }
+}
+
 pub fn cl_mem_type_to_texture_target(mem_type: cl_mem_object_type) -> pipe_texture_target {
     match mem_type {
         CL_MEM_OBJECT_BUFFER => pipe_texture_target::PIPE_BUFFER,

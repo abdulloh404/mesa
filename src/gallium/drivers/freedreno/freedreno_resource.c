@@ -1155,6 +1155,19 @@ fd_resource_get_handle(struct pipe_screen *pscreen, struct pipe_context *pctx,
    return ret;
 }
 
+uint32_t
+fd_resource_layer_stride_alignment(struct fd_resource *rsc)
+{
+   struct fdl_layout *layout = &rsc->layout;
+
+   /* UBWC flags and the levels of 3D textures don't follow a single stride. */
+   if (!is_a6xx(fd_screen(rsc->b.b.screen)) || layout->ubwc ||
+       (!layout->layer_first && layout->mip_levels > 1))
+      return 0;
+
+   return LAYER_SIZE_ALIGNMENT;
+}
+
 static bool
 fd_resource_get_param(struct pipe_screen *pscreen,
                        struct pipe_context *pctx, struct pipe_resource *prsc,
@@ -1180,6 +1193,12 @@ fd_resource_get_param(struct pipe_screen *pscreen,
       return true;
    case PIPE_RESOURCE_PARAM_NPLANES:
       *value = util_resource_num(prsc);
+      return true;
+   case PIPE_RESOURCE_PARAM_LAYER_STRIDE:
+      *value = fdl_layer_stride(&rsc->layout, level);
+      return true;
+   case PIPE_RESOURCE_PARAM_LAYER_STRIDE_ALIGNMENT:
+      *value = fd_resource_layer_stride_alignment(rsc);
       return true;
    default:
       return false;
@@ -1566,6 +1585,33 @@ fd_resource_create(struct pipe_screen *pscreen,
    return fd_resource_create_with_modifiers(pscreen, tmpl, &mod, 1);
 }
 
+static struct pipe_resource *
+fd_resource_create_unbacked(struct pipe_screen *pscreen,
+                            const struct pipe_resource *tmpl,
+                            uint64_t *size_required)
+{
+   struct fd_screen *screen = fd_screen(pscreen);
+   const uint64_t mod = DRM_FORMAT_MOD_INVALID;
+   uint32_t size = 0;
+
+   /* Only single-plane layouts are computed here, the planes of a
+    * multi-planar format are laid out with their bo in
+    * fd_resource_create_with_modifiers().  With kmsro, scanout buffers
+    * are allocated by the display device, which picks their layout.
+    */
+   if (util_format_get_num_planes(tmpl->format) > 1 ||
+       (screen->ro && (tmpl->bind & PIPE_BIND_SCANOUT)))
+      return NULL;
+
+   struct pipe_resource *prsc =
+      fd_resource_allocate_and_resolve(pscreen, tmpl, &mod, 1, &size);
+   if (!prsc)
+      return NULL;
+
+   *size_required = size;
+   return prsc;
+}
+
 /**
  * Create a texture from a winsys_handle. The handle is often created in
  * another process by first creating a pipe texture and then calling
@@ -1876,6 +1922,7 @@ fd_resource_screen_init(struct pipe_screen *pscreen)
     * variant:
     */
    pscreen->resource_create_with_modifiers = fd_resource_create_with_modifiers;
+   pscreen->resource_create_unbacked = fd_resource_create_unbacked;
    pscreen->resource_from_handle = fd_resource_from_handle;
    pscreen->resource_get_handle = fd_resource_get_handle;
    pscreen->resource_get_param = fd_resource_get_param;

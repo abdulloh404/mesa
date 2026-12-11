@@ -383,6 +383,7 @@ void fd_resource_screen_init(struct pipe_screen *pscreen);
 void fd_resource_context_init(struct pipe_context *pctx);
 
 uint32_t fd_setup_slices(struct fd_resource *rsc);
+uint32_t fd_resource_layer_stride_alignment(struct fd_resource *rsc);
 void fd_resource_resize(struct pipe_resource *prsc, uint32_t sz);
 void fd_resource_layout_init(struct pipe_resource *prsc);
 void fd_replace_buffer_storage(struct pipe_context *ctx,

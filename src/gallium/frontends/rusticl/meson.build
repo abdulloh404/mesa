@@ -277,6 +277,7 @@ rusticl_mesa_bindings = rust.bindgen(
     '--allowlist-function',     'disk_cache_.*',
     '--allowlist-type',         'float_controls',
     '--allowlist-function',     'mesa_.*',
+    '--allowlist-function',     'os_get_page_size',
     '--allowlist-var',          'OS_.*',
     '--allowlist-function',     'rz?alloc_.*',
     '--allowlist-var',          'BLAKE3_.*',

@@ -1256,6 +1256,10 @@ enum pipe_resource_param
    PIPE_RESOURCE_PARAM_LAYER_STRIDE,
    /* If texture/image has separate plane buffers. */
    PIPE_RESOURCE_PARAM_DISJOINT_PLANES,
+   /* Alignment of the layer stride resource_from_handle takes from the handle
+    * for a resource like this one, 0 if it always uses its own.
+    */
+   PIPE_RESOURCE_PARAM_LAYER_STRIDE_ALIGNMENT,
 };
 
 /**

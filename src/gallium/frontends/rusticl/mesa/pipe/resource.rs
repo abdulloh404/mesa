@@ -153,6 +153,57 @@ impl PipeResourceOwned {
         NonZeroU64::new(unsafe { screen.resource_get_address?(screen_ptr, self.pipe()) })
     }
 
+    pub fn stride(&self) -> Option<usize> {
+        self.resource_get_param(0, 0, pipe_resource_param::PIPE_RESOURCE_PARAM_STRIDE)?
+            .try_into()
+            .ok()
+    }
+
+    pub fn layer_stride(&self) -> Option<usize> {
+        self.resource_get_param(0, 0, pipe_resource_param::PIPE_RESOURCE_PARAM_LAYER_STRIDE)?
+            .try_into()
+            .ok()
+    }
+
+    /// 0 if the driver only uses its own layer stride when importing a resource like this.
+    pub fn layer_stride_alignment(&self) -> usize {
+        self.resource_get_param(
+            0,
+            0,
+            pipe_resource_param::PIPE_RESOURCE_PARAM_LAYER_STRIDE_ALIGNMENT,
+        )
+        .and_then(|alignment| alignment.try_into().ok())
+        .unwrap_or(0)
+    }
+
+    fn resource_get_param(
+        &self,
+        layer: u32,
+        level: u32,
+        param: pipe_resource_param,
+    ) -> Option<u64> {
+        let screen_ptr = self.as_ref().screen;
+        // SAFETY: it's a valid pointer and everything.
+        let screen = unsafe { screen_ptr.as_ref().unwrap_unchecked() };
+        let mut value = 0;
+
+        // SAFETY: the resource is valid and querying parameters doesn't need a context.
+        unsafe {
+            screen.resource_get_param?(
+                screen_ptr,
+                ptr::null_mut(),
+                self.pipe(),
+                0,
+                layer,
+                level,
+                param,
+                0,
+                &mut value,
+            )
+        }
+        .then_some(value)
+    }
+
     pub fn pipe_image_view(&self, read_write: bool) -> PipeImageView {
         debug_assert!(!self.is_buffer());
 

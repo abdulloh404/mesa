@@ -353,6 +353,37 @@ impl PipeScreen {
         self.resource_create_from_user(&tmpl, mem)
     }
 
+    pub fn resource_create_linear_texture_unbacked(
+        &self,
+        width: u32,
+        height: u32,
+        depth: u16,
+        array_size: u16,
+        target: pipe_texture_target,
+        format: pipe_format,
+        support_image: bool,
+    ) -> Option<PipeResourceOwned> {
+        let mut tmpl = pipe_resource::default();
+        let mut size = 0;
+
+        tmpl.set_target(target);
+        tmpl.set_format(format);
+        tmpl.width0 = width;
+        tmpl.height0 = height;
+        tmpl.depth0 = depth;
+        tmpl.array_size = array_size;
+        tmpl.bind = PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_LINEAR;
+
+        if support_image {
+            tmpl.bind |= PIPE_BIND_SHADER_IMAGE;
+        }
+
+        PipeResourceOwned::new(
+            unsafe { self.screen().resource_create_unbacked?(self.pipe(), &tmpl, &mut size) },
+            false,
+        )
+    }
+
     pub fn resource_import_dmabuf(
         &self,
         handle: u32,

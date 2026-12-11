@@ -23,6 +23,7 @@ use mesa_rust::pipe::fence::FenceFd;
 use mesa_rust_gen::pipe_fd_type;
 use mesa_rust_util::conversion::TryFromWithErr;
 use mesa_rust_util::conversion::TryIntoWithErr;
+use mesa_rust_util::math::gcd;
 use mesa_rust_util::properties::MultiValProperties;
 use mesa_rust_util::properties::Properties;
 use mesa_rust_util::ptr::*;
@@ -88,6 +89,11 @@ fn validate_mem_flags(flags: cl_mem_flags, validation: MemFlagValidationType) ->
                 | CL_MEM_HOST_READ_ONLY
                 | CL_MEM_HOST_NO_ACCESS,
         );
+    }
+
+    // Only valid when creating new memory objects.
+    if validation == MemFlagValidationType::Plain {
+        valid_flags |= cl_bitfield::from(CL_MEM_EXT_HOST_PTR_QCOM);
     }
 
     if flags & !valid_flags != 0 {
@@ -255,6 +261,14 @@ fn validate_filter_mode(filter_mode: cl_filter_mode) -> CLResult<()> {
 }
 
 fn validate_host_ptr(host_ptr: *mut ::std::os::raw::c_void, flags: cl_mem_flags) -> CLResult<()> {
+    // CL_INVALID_VALUE if <flags> has CL_MEM_EXT_HOST_PTR_QCOM enabled and yet CL_MEM_USE_HOST_PTR
+    // is not enabled.
+    if flags.are_any_bits_set(CL_MEM_EXT_HOST_PTR_QCOM)
+        && flags.are_no_bits_set(CL_MEM_USE_HOST_PTR)
+    {
+        return Err(CL_INVALID_VALUE);
+    }
+
     // CL_INVALID_HOST_PTR if host_ptr is NULL and CL_MEM_USE_HOST_PTR or CL_MEM_COPY_HOST_PTR are
     // set in flags
     if host_ptr.is_null()
@@ -272,6 +286,28 @@ fn validate_host_ptr(host_ptr: *mut ::std::os::raw::c_void, flags: cl_mem_flags)
     }
 
     Ok(())
+}
+
+fn validate_ext_host_ptr<'a>(
+    c: &Context,
+    host_ptr: *mut c_void,
+) -> CLResult<&'a cl_mem_ext_host_ptr> {
+    if !c.devs.iter().all(|dev| dev.ext_host_ptr_supported()) {
+        return Err(CL_INVALID_VALUE);
+    }
+
+    // SAFETY: CL_MEM_EXT_HOST_PTR_QCOM means host_ptr points to a cl_mem_ext_host_ptr.
+    let ext_host_ptr =
+        unsafe { host_ptr.cast::<cl_mem_ext_host_ptr>().as_ref() }.ok_or(CL_INVALID_HOST_PTR)?;
+
+    // CL_INVALID_VALUE if any of the fields in the struct pointed at by <host_ptr> are invalid.
+    match ext_host_ptr.host_cache_policy {
+        CL_MEM_HOST_UNCACHED_QCOM
+        | CL_MEM_HOST_WRITEBACK_QCOM
+        | CL_MEM_HOST_WRITETHROUGH_QCOM
+        | CL_MEM_HOST_WRITE_COMBINING_QCOM => Ok(ext_host_ptr),
+        _ => Err(CL_INVALID_VALUE),
+    }
 }
 
 fn validate_matching_buffer_flags(mem: &MemBase, flags: cl_mem_flags) -> CLResult<()> {
@@ -489,6 +525,13 @@ fn create_buffer_with_properties(
     }
 
     let (props, handle) = parse_mem_properties(properties, &c, host_ptr, flags, false)?;
+
+    if flags.are_any_bits_set(CL_MEM_EXT_HOST_PTR_QCOM) {
+        validate_ext_host_ptr(&c, host_ptr)?;
+        // No allocation type is supported yet.
+        return Err(CL_INVALID_VALUE);
+    }
+
     Ok(MemBase::new_buffer(c, flags, size, host_ptr, props, handle)?.into_cl())
 }
 
@@ -1008,6 +1051,13 @@ fn create_image_with_properties(
 
     // validate host_ptr before merging flags
     validate_host_ptr(host_ptr, flags)?;
+
+    if flags.are_any_bits_set(CL_MEM_EXT_HOST_PTR_QCOM) {
+        validate_ext_host_ptr(&c, host_ptr)?;
+        // No allocation type is supported yet.
+        return Err(CL_INVALID_VALUE);
+    }
+
     flags = validate_buffer(&desc, flags, format, host_ptr, elem_size.into())?;
 
     // For all image types except CL_MEM_OBJECT_IMAGE1D_BUFFER, if the value specified for flags is 0, the
@@ -1163,6 +1213,80 @@ fn get_supported_image_formats(
     unsafe { image_formats.copy_from_checked(res.as_ptr(), num_entries_to_write) };
 
     Ok(())
+}
+
+/// The smallest slice pitch and its alignment, as reported by clGetDeviceImageInfoQCOM.
+fn qcom_image_slice_pitch(
+    dev: &Device,
+    format: &cl_image_format,
+    width: usize,
+    height: usize,
+    row_pitch: usize,
+) -> CLResult<(usize, usize)> {
+    if row_pitch == 0 {
+        return Err(CL_INVALID_VALUE);
+    }
+
+    let min_slice_pitch = row_pitch
+        .checked_mul(cmp::max(1, height))
+        .ok_or(CL_INVALID_VALUE)?;
+    let (driver_slice_pitch, import_alignment) =
+        match dev.linear_image_slice_pitch(format, width, height, row_pitch) {
+            Some((slice_pitch, alignment)) => (Some(slice_pitch), alignment),
+            None => (None, 0),
+        };
+    let slice_pitch = cmp::max(driver_slice_pitch.unwrap_or(0), min_slice_pitch);
+
+    if import_alignment != 0 {
+        let alignment = (row_pitch / gcd(row_pitch, import_alignment))
+            .checked_mul(import_alignment)
+            .ok_or(CL_INVALID_VALUE)?;
+        let slice_pitch = slice_pitch
+            .checked_next_multiple_of(alignment)
+            .ok_or(CL_INVALID_VALUE)?;
+        Ok((slice_pitch, alignment))
+    } else if driver_slice_pitch.is_some() && slice_pitch % row_pitch != 0 {
+        Err(CL_INVALID_VALUE)
+    } else {
+        Ok((slice_pitch, row_pitch))
+    }
+}
+
+// clGetDeviceImageInfoQCOM from cl_qcom_ext_host_ptr
+unsafe impl CLInfoObj<cl_image_pitch_info_qcom, (usize, usize, *const cl_image_format)>
+    for cl_device_id
+{
+    fn query(
+        &self,
+        (image_width, image_height, image_format): (usize, usize, *const cl_image_format),
+        q: cl_image_pitch_info_qcom,
+        v: CLInfoValue,
+    ) -> CLResult<CLInfoRes> {
+        let dev = Device::ref_from_raw(*self)?;
+        if !dev.ext_host_ptr_supported() {
+            return Err(CL_INVALID_DEVICE);
+        }
+
+        // SAFETY: Callers are responsible for passing either null or a valid cl_image_format.
+        let format = unsafe { image_format.as_ref() }.ok_or(CL_INVALID_VALUE)?;
+        let pixel_size = format.pixel_size().ok_or(CL_INVALID_VALUE)? as usize;
+
+        let (row_pitch, row_alignment) = dev
+            .image_from_buffer_row_pitch(image_width, pixel_size)
+            .ok_or(CL_INVALID_VALUE)?;
+        let slice_pitch =
+            || qcom_image_slice_pitch(dev, format, image_width, image_height, row_pitch);
+
+        let res = match q {
+            CL_IMAGE_ROW_PITCH => row_pitch,
+            CL_IMAGE_ROW_ALIGNMENT_QCOM => row_alignment,
+            CL_IMAGE_SLICE_PITCH => slice_pitch()?.0,
+            CL_IMAGE_SLICE_ALIGNMENT_QCOM => slice_pitch()?.1,
+            // CL_INVALID_VALUE if param_name is not valid
+            _ => return Err(CL_INVALID_VALUE),
+        };
+        v.write::<cl_uint>(res.try_into().map_err(|_| CL_INVALID_VALUE)?)
+    }
 }
 
 #[cl_info_entrypoint(clGetSamplerInfo)]

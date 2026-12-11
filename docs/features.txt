@@ -960,6 +960,7 @@ Rusticl extensions:
   cl_intel_required_subgroup_size                       in progress (available with RUSTICL_FEATURES=intel)
   cl_intel_subgroups                                    in progress (available with RUSTICL_FEATURES=intel)
   cl_intel_unified_shared_memory                        not started
+  cl_qcom_ext_host_ptr                                  DONE
 
 
 The following extensions are not part of any OpenCL version, and we DO NOT WANT
