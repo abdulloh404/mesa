@@ -1584,13 +1584,19 @@ zink_is_format_supported(struct pipe_screen *pscreen,
           !(props->optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
          return false;
 
-      if (bind & PIPE_BIND_SHADER_IMAGE &&
-          !(props->optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
-         return false;
+      if (bind & PIPE_BIND_SHADER_IMAGE) {
+         if (!(props->optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
+            return false;
 
-      /* Can't swizzle storage images. */
-      if (bind & PIPE_BIND_SHADER_IMAGE && util_format_is_intensity(format))
-         return false;
+         /* Can't swizzle storage images. */
+         if (util_format_is_intensity(format))
+            return false;
+
+         enum pipe_format srgb = util_format_is_srgb(format) ? util_format_linear(format) : util_format_srgb(format);
+         /* why do these helpers have different default return values? */
+         if (srgb != format && !zink_is_format_supported(pscreen, srgb, target, sample_count, storage_sample_count, bind))
+            return false;
+      }
    }
 
    return true;
