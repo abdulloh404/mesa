@@ -70,13 +70,10 @@ fn valid_command_queue_properties(properties: cl_command_queue_properties) -> bo
 }
 
 fn supported_command_queue_properties(
-    dev: &Device,
+    _dev: &Device,
     properties: cl_command_queue_properties,
 ) -> bool {
-    let mut valid_flags = CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE;
-    if dev.caps.has_timestamp {
-        valid_flags |= CL_QUEUE_PROFILING_ENABLE;
-    }
+    let valid_flags = CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE | CL_QUEUE_PROFILING_ENABLE;
 
     // add on device queue properties here once supported and called from `clCreateCommandQueueWithProperties`
 
