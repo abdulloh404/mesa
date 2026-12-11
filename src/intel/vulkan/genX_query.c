@@ -52,6 +52,59 @@
 
 #include "vk_util.h"
 
+struct anv_h264_pak_mb_counts {
+   uint16_t intra8x8;
+   uint16_t intra16x16;
+   uint16_t inter16x16;
+   uint16_t intra4x4;
+   uint16_t inter8x16;
+   uint16_t inter16x8;
+   uint16_t skip16x16;
+   uint16_t inter8x8;
+};
+
+struct anv_h265_pak_cu_counts {
+   uint32_t intra_dc;
+   uint32_t intra_planar;
+   uint32_t intra_angular;
+   uint32_t unused[4];
+   uint32_t merge;
+   uint32_t inter_l0;
+   uint32_t inter_l1;
+   uint32_t inter_bi;
+};
+
+struct anv_av1_block_counts {
+   uint32_t intra;
+   uint32_t inter;
+};
+
+#define ANV_H264_PAK_MB_COUNTS_OFFSET  (4 * 4)
+#define ANV_H265_PAK_CU_COUNTS_OFFSET  (20 * 4)
+
+#define ANV_AV1_TILE_STATS_INTRA_OFFSET   (24 * 4)
+#define ANV_AV1_TILE_STATS_INTRA_COUNT    9
+#define ANV_AV1_TILE_STATS_INTER_OFFSET   (48 * 4)
+#define ANV_AV1_TILE_STATS_INTER_COUNT    12
+#define ANV_AV1_PIC_STATE_BASE_Q_IDX_OFFSET  (4 * 4)
+#define ANV_AV1_PIC_STATE_BASE_Q_IDX_SHIFT   16
+#define ANV_AV1_PIC_STATE_BASE_Q_IDX_MASK    0xff
+
+#define ANV_ENC_FB_QP_OFFSET                16
+#define ANV_ENC_FB_PARTITION_COUNT_OFFSET   20
+#define ANV_ENC_FB_STATS_OFFSET             24
+#define ANV_ENC_FB_SLOT_SIZE                                  \
+   (ANV_ENC_FB_STATS_OFFSET +                                 \
+    MAX2(sizeof(struct anv_h264_pak_mb_counts),               \
+         sizeof(struct anv_h265_pak_cu_counts)))
+
+#define ANV_ENC_FB_STATS_FLAGS                                \
+   (VK_VIDEO_ENCODE_FEEDBACK_AVERAGE_QUANTIZATION_BIT_KHR |   \
+    VK_VIDEO_ENCODE_FEEDBACK_INTRA_PIXELS_BIT_KHR |           \
+    VK_VIDEO_ENCODE_FEEDBACK_INTER_PIXELS_BIT_KHR |           \
+    VK_VIDEO_ENCODE_FEEDBACK_SKIPPED_PIXELS_BIT_KHR |         \
+    VK_VIDEO_ENCODE_FEEDBACK_PICTURE_PARTITION_COUNT_BIT_KHR)
+
 static void *
 query_slot(struct anv_query_pool *pool, uint32_t query)
 {
@@ -280,7 +333,7 @@ VkResult genX(CreateQueryPool)(
       uint64s_per_slot = 1;
       break;
    case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR:
-      uint64s_per_slot = 1 + 1; /* availability + length of written bitstream data */
+      uint64s_per_slot = DIV_ROUND_UP(ANV_ENC_FB_SLOT_SIZE, sizeof(uint64_t));
       break;
    default:
       UNREACHABLE("Invalid query type");
@@ -557,6 +610,61 @@ cpu_write_query_result(void *dst_slot, VkQueryResultFlags flags,
       uint32_t *dst32 = dst_slot;
       dst32[value_index] = result;
    }
+}
+
+struct anv_encode_feedback_stats {
+   uint32_t avg_qp;
+   uint32_t intra_px;
+   uint32_t inter_px;
+   uint32_t skipped_px;
+   uint32_t partition_count;
+};
+
+static void
+get_encode_feedback_stats(const struct anv_query_pool *pool,
+                          const uint64_t *slot,
+                          struct anv_encode_feedback_stats *stats)
+{
+   const uint8_t *data = (const uint8_t *)slot;
+   const void *raw_stats = data + ANV_ENC_FB_STATS_OFFSET;
+   uint32_t qp_sum = *(const uint32_t *)(data + ANV_ENC_FB_QP_OFFSET);
+   uint32_t intra = 0, inter = 0, skipped = 0, block_px = 0;
+
+   if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
+      const struct anv_h264_pak_mb_counts *mb = raw_stats;
+
+      qp_sum &= 0xffffff;
+      intra = mb->intra16x16 + mb->intra8x8 + mb->intra4x4;
+      inter = mb->inter16x16 + mb->inter16x8 + mb->inter8x16 +
+              mb->inter8x8 + mb->skip16x16;
+      skipped = mb->skip16x16;
+      block_px = ANV_MB_WIDTH * ANV_MB_HEIGHT;
+   } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR) {
+      const struct anv_h265_pak_cu_counts *cu = raw_stats;
+
+      /* TODO: check whether 10-bit needs a QP offset */
+      intra = cu->intra_dc + cu->intra_planar + cu->intra_angular;
+      inter = cu->merge + cu->inter_l0 + cu->inter_l1 + cu->inter_bi;
+      block_px = 4 * 4;
+   } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
+      const struct anv_av1_block_counts *blk = raw_stats;
+
+      intra = blk->intra;
+      inter = blk->inter;
+      block_px = 4 * 4;
+   }
+
+   if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
+      /* TODO: delta_q_present and segmentation can change the qindex per block */
+      stats->avg_qp = (qp_sum >> ANV_AV1_PIC_STATE_BASE_Q_IDX_SHIFT) &
+                      ANV_AV1_PIC_STATE_BASE_Q_IDX_MASK;
+   } else {
+      stats->avg_qp = (intra + inter) ? qp_sum / (intra + inter) : 0;
+   }
+   stats->intra_px = intra * block_px;
+   stats->inter_px = inter * block_px;
+   stats->skipped_px = skipped * block_px;
+   stats->partition_count = *(const uint32_t *)(data + ANV_ENC_FB_PARTITION_COUNT_OFFSET);
 }
 
 static bool
@@ -1004,6 +1112,9 @@ VkResult genX(GetQueryPoolResults)(
       case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR: {
          const uint64_t *slot = query_slot(pool, firstQuery + i);
          uint32_t feedback = pool->vk.encode_feedback_flags;
+         struct anv_encode_feedback_stats stats = { 0 };
+         if (write_results && (feedback & ANV_ENC_FB_STATS_FLAGS))
+            get_encode_feedback_stats(pool, slot, &stats);
          while (feedback) {
             uint32_t bit = u_bit_scan(&feedback);
             if (write_results) {
@@ -1016,6 +1127,21 @@ VkResult genX(GetQueryPoolResults)(
                case VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BYTES_WRITTEN_BIT_KHR:
                   /* slot[0] is for availability */
                   result = slot[1];
+                  break;
+               case VK_VIDEO_ENCODE_FEEDBACK_AVERAGE_QUANTIZATION_BIT_KHR:
+                  result = stats.avg_qp;
+                  break;
+               case VK_VIDEO_ENCODE_FEEDBACK_INTRA_PIXELS_BIT_KHR:
+                  result = stats.intra_px;
+                  break;
+               case VK_VIDEO_ENCODE_FEEDBACK_INTER_PIXELS_BIT_KHR:
+                  result = stats.inter_px;
+                  break;
+               case VK_VIDEO_ENCODE_FEEDBACK_SKIPPED_PIXELS_BIT_KHR:
+                  result = stats.skipped_px;
+                  break;
+               case VK_VIDEO_ENCODE_FEEDBACK_PICTURE_PARTITION_COUNT_BIT_KHR:
+                  result = stats.partition_count;
                   break;
                default:
                   UNREACHABLE("Invalid encode feedback flag");
@@ -1753,6 +1879,114 @@ void genX(CmdBeginQueryIndexedEXT)(
 #define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C28A0
 #endif
 
+#if GFX_VER < 11
+#define MFC_QP_STATUS_COUNT_REG                 0x128BC
+#define HCP_ENC_QP_STATUS_COUNT_REG             0x1E9C0
+#elif GFX_VER >= 11
+#define MFC_QP_STATUS_COUNT_REG                 0x1C08BC
+#define HCP_ENC_QP_STATUS_COUNT_REG             0x1C28C0
+#endif
+
+static void
+h26x_write_encode_feedback_stats(struct anv_cmd_buffer *cmd_buffer,
+                                 struct mi_builder *b,
+                                 struct anv_query_pool *pool,
+                                 struct anv_address query_addr)
+{
+   struct anv_video_session *vid = cmd_buffer->video.vid;
+   struct anv_address stats;
+   uint32_t qp_reg, stats_size;
+
+   if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
+      qp_reg = MFC_QP_STATUS_COUNT_REG;
+      stats = anv_address_add(ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT),
+                              ANV_H264_PAK_MB_COUNTS_OFFSET);
+      stats_size = sizeof(struct anv_h264_pak_mb_counts);
+   } else {
+      assert(pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR);
+      qp_reg = HCP_ENC_QP_STATUS_COUNT_REG;
+      stats = anv_address_add(ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H265_FRAME_STATS_STREAMOUT),
+                              ANV_H265_PAK_CU_COUNTS_OFFSET);
+      stats_size = sizeof(struct anv_h265_pak_cu_counts);
+   }
+
+   mi_store(b, mi_mem32(anv_address_add(query_addr, ANV_ENC_FB_QP_OFFSET)),
+               mi_reg32(qp_reg));
+   mi_memcpy(b, anv_address_add(query_addr, ANV_ENC_FB_STATS_OFFSET),
+             stats, stats_size);
+}
+
+static struct mi_value
+av1_sum_tile_stats(struct mi_builder *b, struct anv_address tile_stats,
+                   uint32_t num_tiles, uint32_t offset, uint32_t count)
+{
+   struct mi_value sum = mi_imm(0);
+
+   for (uint32_t t = 0; t < num_tiles; t++) {
+      struct anv_address counts =
+         anv_address_add(tile_stats, t * ANV_AV1_TILE_STATS_STRIDE + offset);
+
+      for (uint32_t i = 0; i < count; i++) {
+         sum = mi_iadd(b, sum,
+                       mi_mem32(anv_address_add(counts, i * sizeof(uint32_t))));
+      }
+   }
+
+   return sum;
+}
+
+static void
+av1_write_encode_feedback_stats(struct anv_cmd_buffer *cmd_buffer,
+                                struct mi_builder *b,
+                                struct anv_query_pool *pool,
+                                struct anv_address query_addr)
+{
+   struct anv_video_session *vid = cmd_buffer->video.vid;
+   const uint32_t num_tiles = cmd_buffer->video.partition_count;
+   struct anv_address qp = anv_address_add(query_addr, ANV_ENC_FB_QP_OFFSET);
+   struct anv_address counts = anv_address_add(query_addr, ANV_ENC_FB_STATS_OFFSET);
+   struct anv_address tile_stats =
+      ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_AV1_TILE_STATS_STREAMOUT);
+
+   const bool brc_enabled =
+      vid->rc_mode == VK_VIDEO_ENCODE_RATE_CONTROL_MODE_CBR_BIT_KHR ||
+      vid->rc_mode == VK_VIDEO_ENCODE_RATE_CONTROL_MODE_VBR_BIT_KHR;
+
+   if (brc_enabled) {
+      /* The pass 1 HuC update rewrites the SLB even when the re-encode is
+       * skipped. It was observed to keep the pass 0 base_q_idx in that case,
+       * so the value read here is the one used by the last executed pass.
+       */
+      struct anv_address pic_state =
+         anv_address_add(ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_EXEC_SLB),
+                         ANV_AV1_BRC_SLB_PIC_STATE_OFFSET);
+
+      mi_store(b, mi_mem32(qp),
+                  mi_mem32(anv_address_add(pic_state,
+                                           ANV_AV1_PIC_STATE_BASE_Q_IDX_OFFSET)));
+   } else {
+      mi_store(b, mi_mem32(qp),
+                  mi_imm(cmd_buffer->video.av1_base_q_idx <<
+                         ANV_AV1_PIC_STATE_BASE_Q_IDX_SHIFT));
+   }
+
+   if (!(pool->vk.encode_feedback_flags &
+         (VK_VIDEO_ENCODE_FEEDBACK_INTRA_PIXELS_BIT_KHR |
+          VK_VIDEO_ENCODE_FEEDBACK_INTER_PIXELS_BIT_KHR)))
+      return;
+
+   mi_store(b, mi_mem32(anv_address_add(counts,
+                                        offsetof(struct anv_av1_block_counts, intra))),
+               av1_sum_tile_stats(b, tile_stats, num_tiles,
+                                  ANV_AV1_TILE_STATS_INTRA_OFFSET,
+                                  ANV_AV1_TILE_STATS_INTRA_COUNT));
+   mi_store(b, mi_mem32(anv_address_add(counts,
+                                        offsetof(struct anv_av1_block_counts, inter))),
+               av1_sum_tile_stats(b, tile_stats, num_tiles,
+                                  ANV_AV1_TILE_STATS_INTER_OFFSET,
+                                  ANV_AV1_TILE_STATS_INTER_COUNT));
+}
+
 void
 genX(cmd_buffer_write_encode_feedback_stats)(struct anv_cmd_buffer *cmd_buffer,
                                              struct anv_query_pool *pool,
@@ -1780,6 +2014,21 @@ genX(cmd_buffer_write_encode_feedback_stats)(struct anv_cmd_buffer *cmd_buffer,
    }
 
    mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), val);
+
+   if (!(pool->vk.encode_feedback_flags & ANV_ENC_FB_STATS_FLAGS))
+      return;
+
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush) {
+      flush.VideoPipelineCacheInvalidate = true;
+   }
+
+   mi_store(&b, mi_mem32(anv_address_add(query_addr, ANV_ENC_FB_PARTITION_COUNT_OFFSET)),
+                mi_imm(cmd_buffer->video.partition_count));
+
+   if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR)
+      av1_write_encode_feedback_stats(cmd_buffer, &b, pool, query_addr);
+   else
+      h26x_write_encode_feedback_stats(cmd_buffer, &b, pool, query_addr);
 }
 
 void genX(CmdEndQueryIndexedEXT)(

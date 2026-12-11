@@ -1804,14 +1804,6 @@ anv_h265_brc_emit_huc_update(struct anv_cmd_buffer *cmd,
 #define ANV_HUC_AV1_BRC_FLAG_CBR                 0x10
 #define ANV_HUC_AV1_BRC_FLAG_VBR                 0x20
 
-#define ANV_AV1_BRC_SLB_INLOOP_FILTER_OFFSET 16
-#define ANV_AV1_BRC_SLB_CMD1_OFFSET          80
-#define ANV_AV1_BRC_SLB_CMD2_OFFSET          216
-#define ANV_AV1_BRC_SLB_PIC_STATE_OFFSET     468
-#define ANV_AV1_BRC_SLB_SIZE                 832
-#define ANV_AV1_BRC_SLB_PIC_STATE2_OFFSET    776
-#define ANV_AV1_BRC_SLB_SIZE_MULTI_TILE      1088
-
 struct anv_huc_av1_brc_init_dmem {
    uint32_t BRCFunc;
    uint32_t INIT_ProfileLevelMaxFrame;

@@ -2138,6 +2138,8 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       dpb_idx[slot_idx] = i;
    }
 
+   cmd->video.partition_count = frame_info->naluSliceEntryCount;
+
    bool brc_enabled = false;
    struct anv_video_session *vid = cmd->video.vid;
    brc_enabled =
@@ -4014,6 +4016,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       assert(slot_idx < ANV_VIDEO_H265_MAX_NUM_REF_FRAME);
       dpb_idx[slot_idx] = i;
    }
+
+   cmd->video.partition_count = frame_info->naluSliceSegmentEntryCount;
 
    struct anv_video_session *vid = cmd->video.vid;
    bool brc_enabled =
@@ -5971,6 +5975,9 @@ anv_av1_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *enc
    uint32_t num_passes = brc_enabled ? 2 : 1;
    struct anv_av1_tile_layout layout;
    anv_av1_get_tile_layout(cmd, enc_info, &layout);
+
+   cmd->video.partition_count = layout.num_tiles;
+   cmd->video.av1_base_q_idx = anv_av1_base_q_idx(cmd, enc_info);
 
    struct vk_video_av1_frame_hdr_offsets brc_hdr = { 0 };
    size_t brc_hdr_size = 0;
