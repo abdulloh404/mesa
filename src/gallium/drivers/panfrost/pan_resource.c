@@ -1078,31 +1078,37 @@ panfrost_resource_create_with_modifier(struct pipe_screen *screen,
        * means you're working on WSI and so it's already too late for
        * you. I'm sorry.
        */
-      unsigned stride = pan_image_get_wsi_row_pitch(&so->image, plane_idx, 0);
+      unsigned initial_stride = pan_image_get_wsi_row_pitch(&so->image, plane_idx, 0);
       enum pipe_format plane_format =
          util_format_get_plane_format(template->format, plane_idx);
-      unsigned width = stride / util_format_get_blocksize(plane_format);
-      unsigned size = so->plane.layout.data_size_B;
-      unsigned effective_rows = DIV_ROUND_UP(size, stride);
+      unsigned bpp = util_format_get_blocksize(plane_format);
+      unsigned initial_width = initial_stride / bpp;
+      unsigned initial_size = so->plane.layout.data_size_B;
+      unsigned initial_effective_rows = DIV_ROUND_UP(initial_size, initial_stride);
 
       struct pipe_resource scanout_tmpl = {
          .target = so->base.target,
          .format = template->format,
-         .width0 = width,
-         .height0 = effective_rows,
+         .width0 = initial_width,
+         .height0 = initial_effective_rows,
          .depth0 = 1,
          .array_size = 1,
       };
 
-      so->scanout =
-         renderonly_scanout_for_resource(&scanout_tmpl, dev->ro, &handle);
+      /* Create the dumb buffer - the display controller will enforce its stride */
+      so->scanout = renderonly_scanout_for_resource(&scanout_tmpl, dev->ro, &handle);
 
       if (!so->scanout) {
          mesa_loge("Failed to create scanout resource\n");
          panfrost_resource_destroy(screen, &so->base);
          return NULL;
       }
+
       assert(handle.type == WINSYS_HANDLE_TYPE_FD);
+
+      /* Now we know the actual stride the display controller chose */
+      unsigned actual_stride = handle.stride;
+
       int ret = panfrost_resource_import_bo(so, dev, handle.handle);
       close(handle.handle);
 
@@ -1110,6 +1116,15 @@ panfrost_resource_create_with_modifier(struct pipe_screen *screen,
          panfrost_resource_destroy(screen, &so->base);
          return NULL;
       }
+
+      /* Update the layout to match what was actually allocated */
+      if (drm_is_afbc(so->modifier)) {
+         so->plane.layout.slices[0].afbc.header.row_stride_B = actual_stride;
+      } else {
+         so->plane.layout.slices[0].tiled_or_linear.row_stride_B = actual_stride;
+      }
+      so->plane.layout.data_size_B = (uint64_t)actual_stride * template->height0;
+      so->plane.layout.slices[0].size_B = so->plane.layout.data_size_B;
 
       so->plane.base = so->bo->ptr.gpu;
    } else {
