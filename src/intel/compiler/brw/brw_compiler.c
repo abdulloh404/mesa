@@ -84,12 +84,15 @@ const struct nir_shader_compiler_options brw_scalar_nir_options = {
 };
 
 struct brw_compiler *
-brw_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo)
+brw_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo,
+                    const struct brw_compiler_options *options)
 {
    struct brw_compiler *compiler = rzalloc(mem_ctx, struct brw_compiler);
    assert(devinfo->ver >= 9);
 
    compiler->devinfo = devinfo;
+   compiler->large_grf = options != NULL && options->large_grf &&
+                         devinfo->has_large_grf;
 
    brw_init_isa_info(&compiler->isa, devinfo);
 
@@ -282,6 +285,8 @@ brw_get_compiler_config_value(const struct brw_compiler *compiler)
    insert_u64_bit(&config, compiler->lower_dpas);
    bits++;
    insert_u64_bit(&config, compiler->optimistic_simd_heuristic);
+   bits++;
+   insert_u64_bit(&config, compiler->large_grf);
    bits++;
 
    enum intel_debug_flag debug_bits[] = {

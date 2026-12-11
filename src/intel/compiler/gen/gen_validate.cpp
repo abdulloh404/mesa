@@ -595,22 +595,23 @@ private:
                   "AccWrControl is not present on Gfx20+.");
       }
 
-      /* DG2-Xe2: 256 (Large GRF), Xe3: 256 (VRT) */
-      const unsigned max_grf = devinfo->verx10 >= 125 ? 256 : 128;
+      const bool has_vrt = devinfo->verx10 >= 300;
+      const unsigned max_grfs =
+         (has_vrt || devinfo->has_large_grf) ? 256 : 128;
 
       if (gen_inst_has_dst(inst->opcode)) {
          ERROR_IF(!inst->dst.indirect &&
-                  inst->dst.file == GEN_GRF && inst->dst.nr >= max_grf,
+                  inst->dst.file == GEN_GRF && inst->dst.nr >= max_grfs,
                   "Destination GRF register number %u exceeds maximum %u.",
-                  inst->dst.nr, max_grf - 1);
+                  inst->dst.nr, max_grfs - 1);
       }
 
       for (unsigned i = 0; i < num_sources; i++) {
          const gen_operand &src = inst->src[i];
          ERROR_IF(!src.indirect &&
-                  src.file == GEN_GRF && src.nr >= max_grf,
+                  src.file == GEN_GRF && src.nr >= max_grfs,
                   "Source %u GRF register number %u exceeds maximum %u.",
-                  i, src.nr, max_grf - 1);
+                  i, src.nr, max_grfs - 1);
       }
    }
 

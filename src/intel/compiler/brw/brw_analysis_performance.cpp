@@ -65,10 +65,17 @@ namespace {
 
    unsigned
    num_grf_dependency_ids(const brw_shader *s) {
-      return (!s->info.grf_used ? s->alloc.count :
-              s->devinfo->ver >= 30 ? XE3_MAX_GRF :
-              s->devinfo->ver >= 20 ? XE2_MAX_GRF :
-              BRW_MAX_GRF);
+      if (!s->info.grf_used)
+         return s->alloc.count;
+
+      unsigned grfs = s->devinfo->ver >= 30 ? XE3_MAX_GRF :
+                      s->devinfo->ver >= 20 ? XE2_MAX_GRF :
+                      BRW_MAX_GRF;
+
+      if (s->devinfo->ver < 30 && s->info.grf_used > BRW_MAX_GRF)
+         grfs *= 2;
+
+      return grfs;
    }
 
    /**
@@ -1041,14 +1048,14 @@ namespace {
     * Calculate the number of threads of this program that can run
     * concurrently in an EU based on the estimate of register pressure
     * derived from liveness information (pre-RA) or on the actual
-    * number of GRFs used if available (post-RA).  Platforms prior to
-    * xe3 don't support VRT so we can just return the constant value
-    * from device info.
+    * number of GRFs used if available (post-RA).  Platforms without
+    * variable register allocation or Large GRF support can just return
+    * the constant value from device info.
     */
    unsigned
    calculate_threads_per_eu(const brw_shader *s)
    {
-      if (s->devinfo->ver >= 30) {
+      if (s->devinfo->ver >= 30 || brw_can_use_large_grf(*s)) {
          unsigned grf_used = s->info.grf_used;
 
          if (!grf_used) {
@@ -1057,6 +1064,11 @@ namespace {
                rp.regs_live_at_ip + s->cfg->total_instructions);
             grf_used = DIV_ROUND_UP(max_regs_live, reg_unit(s->devinfo));
          }
+
+         if (s->devinfo->ver < 30)
+            return grf_used > BRW_MAX_GRF ?
+                   s->devinfo->num_thread_per_eu / 2 :
+                   s->devinfo->num_thread_per_eu;
 
          return 32 / MAX2(3, intel_register_blocks(s->devinfo, grf_used) + 1);
       } else {

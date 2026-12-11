@@ -76,14 +76,13 @@ brw_assign_regs_trivial(brw_shader &s)
    ralloc_free(hw_reg_mapping);
 }
 
-extern "C" void
-brw_alloc_reg_sets(struct brw_compiler *compiler, int debug)
+static void
+brw_alloc_reg_set(struct brw_compiler *compiler,
+                  struct brw_reg_set *reg_set,
+                  int base_reg_count,
+                  unsigned p_threshold)
 {
    const struct intel_device_info *devinfo = compiler->devinfo;
-   int base_reg_count = !intel_has_vrt(devinfo) ?
-                        BRW_MAX_GRF :
-                        MIN2(XE3_MAX_GRF / reg_unit(devinfo),
-                             debug_vrt_max_reg_count(compiler, debug));
 
    /* The registers used to make up almost all values handled in the compiler
     * are a scalar value occupying a single register (or 2 registers in the
@@ -106,7 +105,8 @@ brw_alloc_reg_sets(struct brw_compiler *compiler, int debug)
       class_sizes[i] = i + 1;
 
    struct ra_regs *regs = ra_alloc_reg_set(compiler, base_reg_count, false);
-   if (devinfo->ver < 30)
+   /* Pack registers when high GRFs would reduce occupancy. */
+   if (devinfo->ver < 30 && p_threshold == 0)
       ra_set_allocate_round_robin(regs);
    struct ra_class **classes = ralloc_array(compiler, struct ra_class *,
                                             REG_CLASS_COUNT);
@@ -120,20 +120,40 @@ brw_alloc_reg_sets(struct brw_compiler *compiler, int debug)
       for (int reg = 0; reg <= base_reg_count - class_sizes[i]; reg++)
          ra_class_add_reg(classes[i], reg);
 
-      if (intel_has_vrt(devinfo))
-         ra_class_override_p(classes[i], 96 - class_sizes[i] + 1);
+      if (p_threshold > 0)
+         ra_class_override_p(classes[i], p_threshold - class_sizes[i] + 1);
    }
 
    ra_set_finalize(regs, NULL);
 
-   struct brw_reg_set *reg_set = debug ?
-                                 &compiler->reg_set_debug :
-                                 &compiler->reg_set;
    reg_set->regs = regs;
+   reg_set->reg_count = base_reg_count;
    for (unsigned i = 0; i < ARRAY_SIZE(reg_set->classes); i++)
       reg_set->classes[i] = NULL;
    for (int i = 0; i < REG_CLASS_COUNT; i++)
       reg_set->classes[class_sizes[i] - 1] = classes[i];
+}
+
+extern "C" void
+brw_alloc_reg_sets(struct brw_compiler *compiler, int debug)
+{
+   const struct intel_device_info *devinfo = compiler->devinfo;
+   const bool enable_vrt = intel_has_vrt(devinfo);
+   const int reg_count = enable_vrt ?
+                         MIN2(XE3_MAX_GRF / reg_unit(devinfo),
+                              debug_vrt_max_reg_count(compiler, debug)) :
+                         BRW_MAX_GRF;
+   const unsigned reg_p_threshold = enable_vrt ? 96 : 0;
+   struct brw_reg_set *reg_set = debug ?
+                                 &compiler->reg_set_debug :
+                                 &compiler->reg_set;
+   brw_alloc_reg_set(compiler, reg_set, reg_count, reg_p_threshold);
+
+   if (!debug && compiler->large_grf) {
+      /* Gfx12.5 and Xe2 Large GRF both expose 256 native GRFs. */
+      brw_alloc_reg_set(compiler, &compiler->large_reg_set,
+                        2 * BRW_MAX_GRF, BRW_MAX_GRF);
+   }
 }
 
 static int
@@ -251,6 +271,9 @@ void brw_shader::calculate_payload_ranges(bool allow_spilling,
  * XXX - Update for xe3p when 512 GRF mode is enabled.
  */
 static const unsigned xe3_grf_region_offsets[] = { 0, 96, 128, 160, 192, 256 };
+static const unsigned large_grf_region_offsets[] = {
+   0, BRW_MAX_GRF, 2 * BRW_MAX_GRF,
+};
 
 class brw_reg_alloc {
 public:
@@ -307,6 +330,11 @@ public:
          }
       }
 
+      reg_set = debug_limit_registers ?
+                &compiler->reg_set_debug :
+                brw_can_use_large_grf(*fs) ?
+                &compiler->large_reg_set : &compiler->reg_set;
+
       /* Manually managed scratch space (e.g. NIR scratch) is not used for
        * spilling.
        */
@@ -323,13 +351,13 @@ public:
    bool assign_regs(bool allow_spilling, bool spill_all);
 
    static unsigned
-   xe3_select_reg(unsigned n, BITSET_WORD *regs, void *data, bool optimistic)
+   select_reg(brw_reg_alloc *alloc, unsigned n, BITSET_WORD *regs,
+              bool optimistic, const unsigned *offsets, unsigned num_regions)
    {
-      brw_reg_alloc *alloc = (brw_reg_alloc *)data;
+      assert(num_regions <= ARRAY_SIZE(alloc->next_regs));
 
-      for (unsigned rgn = 0; rgn < ARRAY_SIZE(alloc->next_regs); rgn++) {
-         const unsigned rgn_size = xe3_grf_region_offsets[rgn + 1]
-                                   - xe3_grf_region_offsets[rgn];
+      for (unsigned rgn = 0; rgn < num_regions; rgn++) {
+         const unsigned rgn_size = offsets[rgn + 1] - offsets[rgn];
 
          for (unsigned i = 0; i < rgn_size; i++) {
             /* Scan the region for free registers, either starting
@@ -337,7 +365,7 @@ public:
              * allocated node depending on whether the node is
              * trivially or optimistically colorable.
              */
-            const unsigned reg = xe3_grf_region_offsets[rgn] +
+            const unsigned reg = offsets[rgn] +
                                  (optimistic ? i : (alloc->next_regs[rgn] + i) % rgn_size);
 
             /* Size of the node if the call is allocating a VGRF node
@@ -357,8 +385,8 @@ public:
              * the register is available.
              */
             if (BITSET_TEST(regs, reg) &&
-                (optimistic || reg + delta <= xe3_grf_region_offsets[rgn + 1])) {
-               alloc->next_regs[rgn] = reg + delta - xe3_grf_region_offsets[rgn];
+                (optimistic || reg + delta <= offsets[rgn + 1])) {
+               alloc->next_regs[rgn] = reg + delta - offsets[rgn];
                if (alloc->next_regs[rgn] >= rgn_size)
                   alloc->next_regs[rgn] = 0;
                return reg;
@@ -368,6 +396,22 @@ public:
 
       /* Normally unreachable, caller guarantees there are enough registers. */
       return ~0u;
+   }
+
+   static unsigned
+   xe3_select_reg(unsigned n, BITSET_WORD *regs, void *data, bool optimistic)
+   {
+      return select_reg((brw_reg_alloc *)data, n, regs, optimistic,
+                        xe3_grf_region_offsets,
+                        ARRAY_SIZE(xe3_grf_region_offsets) - 1);
+   }
+
+   static unsigned
+   large_grf_select_reg(unsigned n, BITSET_WORD *regs, void *data, bool optimistic)
+   {
+      return select_reg((brw_reg_alloc *)data, n, regs, optimistic,
+                        large_grf_region_offsets,
+                        ARRAY_SIZE(large_grf_region_offsets) - 1);
    }
 
 private:
@@ -419,6 +463,7 @@ private:
    brw_shader *fs;
    const intel_device_info *devinfo;
    const brw_compiler *compiler;
+   const brw_reg_set *reg_set;
    const brw_live_variables &live;
    int live_instr_count;
 
@@ -765,6 +810,8 @@ brw_reg_alloc::setup_inst_interference(const brw_inst *inst)
     *
     * We could just do "something high".  Instead, we just pick the highest
     * register that works.
+    *
+    * TODO: See if this can be adjusted for Large GRF.
     */
    if (inst->eot && devinfo->ver < 30) {
       assert(inst->opcode == SHADER_OPCODE_SEND);
@@ -851,14 +898,13 @@ brw_reg_alloc::build_interference_graph(bool allow_spilling)
                                 payload_last_use_ip);
 
    assert(g == NULL);
-   brw_reg_set const *reg_set = debug_limit_registers ?
-                                &compiler->reg_set_debug :
-                                &compiler->reg_set;
    g = ra_alloc_interference_graph(reg_set->regs, node_count);
    ralloc_steal(mem_ctx, g);
 
    if (devinfo->ver >= 30)
       ra_set_select_reg_callback(g, xe3_select_reg, this);
+   else if (reg_set == &compiler->large_reg_set)
+      ra_set_select_reg_callback(g, large_grf_select_reg, this);
 
    /* Set up the payload nodes */
    for (int i = 0; i < payload_node_count; i++)
@@ -1401,10 +1447,7 @@ brw_reg_alloc::alloc_spill_reg(unsigned size, int ip)
 {
    int vgrf = brw_allocate_vgrf_units(*fs, align(size, reg_unit(devinfo))).nr;
    int class_idx = DIV_ROUND_UP(size, reg_unit(devinfo)) - 1;
-   ra_class *c = debug_limit_registers ?
-                 compiler->reg_set_debug.classes[class_idx] :
-                 compiler->reg_set.classes[class_idx];
-   int n = ra_add_node(g, c);
+   int n = ra_add_node(g, reg_set->classes[class_idx]);
    assert(n == first_vgrf_node + vgrf);
    assert(n == first_spill_node + spill_node_count);
 
@@ -1808,6 +1851,8 @@ brw_reg_alloc::assign_regs(bool allow_spilling, bool spill_all)
 			       hw_reg_mapping[i] + DIV_ROUND_UP(fs->alloc.sizes[i],
                                                            reg_unit(devinfo)));
    }
+
+   assert(fs->info.grf_used <= reg_set->reg_count);
 
    foreach_block_and_inst(block, brw_inst, inst, fs->cfg) {
       assign_reg(devinfo, hw_reg_mapping, &inst->dst);

@@ -4619,7 +4619,7 @@ iris_compiler_init(struct iris_screen *screen)
    if (screen->devinfo->ver >= 9) {
       STATIC_ASSERT(IRIS_MAX_DRAW_BUFFERS == BRW_MAX_DRAW_BUFFERS);
 
-      screen->brw = brw_compiler_create(screen, screen->devinfo);
+      screen->brw = brw_compiler_create(screen, screen->devinfo, NULL);
       screen->brw->shader_debug_log = iris_shader_debug_log;
       screen->brw->shader_perf_log = iris_shader_perf_log;
       screen->brw->limit_trig_input_range =

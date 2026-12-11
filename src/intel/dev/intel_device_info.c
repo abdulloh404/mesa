@@ -1069,6 +1069,7 @@ static const struct intel_device_info intel_device_info_sg1 = {
    .has_mesh_shading = true,                                    \
    .has_bfloat16 = true,                                        \
    .has_systolic = true,                                        \
+   .has_large_grf = true,                                       \
    .has_coarse_pixel_primitive_and_cb = true,                   \
    .needs_null_push_constant_tbimr_workaround = true,           \
    .simulator_id = 29
@@ -1241,7 +1242,8 @@ static const struct intel_device_info intel_device_info_lnl = {
 #define XE3_FEATURES                                            \
    XE2_FEATURES,                                                \
    .ver = 30,                                                   \
-   .verx10 = 300
+   .verx10 = 300,                                               \
+   .has_large_grf = false
 
 #define XE3_URB_MIN_MAX_ENTRIES                                 \
    XE2_URB_MIN_MAX_ENTRIES,                                     \

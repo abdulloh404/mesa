@@ -324,6 +324,12 @@ void brw_schedule_instructions_pre_ra(brw_shader &s, brw_instruction_scheduler *
                                       brw_instruction_scheduler_mode mode);
 void brw_schedule_instructions_post_ra(brw_shader &s);
 
+bool brw_can_use_large_grf(const brw_compiler *compiler,
+                           const brw_compile_params &params,
+                           const nir_shader *nir,
+                           unsigned dispatch_width,
+                           bool uses_barrier);
+bool brw_can_use_large_grf(const brw_shader &s);
 void brw_allocate_registers(brw_shader &s, bool allow_spilling);
 bool brw_assign_regs(brw_shader &s, bool allow_spilling, bool spill_all);
 void brw_assign_regs_trivial(brw_shader &s);

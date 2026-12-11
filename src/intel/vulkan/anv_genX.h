@@ -248,6 +248,9 @@ void genX(cmd_buffer_flush_gfx)(struct anv_cmd_buffer *cmd_buffer);
 void genX(cmd_buffer_flush_compute_state)(struct anv_cmd_buffer *cmd_buffer,
                                           struct anv_indirect_execution_set *indirect_set);
 
+void genX(cmd_buffer_set_dgc_compute_mode)(struct anv_cmd_buffer *cmd_buffer,
+                                            const struct anv_shader *shader);
+
 void genX(cmd_buffer_flush_rt_state)(struct anv_cmd_buffer *cmd_buffer,
                                      unsigned scratch_size);
 
@@ -576,6 +579,32 @@ uint32_t genX(shader_cmd_size)(struct anv_device *device,
                                mesa_shader_stage stage);
 
 void genX(batch_emit_post_dispatch_wa)(struct anv_batch *batch);
+
+void genX(blorp_emit_state_compute_mode)(
+   struct blorp_batch *batch,
+   uint8_t pixel_async_compute_thread_limit,
+   uint8_t z_pass_async_compute_thread_limit,
+   uint8_t np_z_async_throttle_settings);
+
+static inline void
+genX(cmd_buffer_apply_wa_14015782607_before_state_compute_mode)(
+   struct anv_cmd_buffer *cmd_buffer)
+{
+#if GFX_VERx10 >= 125
+   if (!intel_needs_workaround(cmd_buffer->device->info, 14015782607) ||
+       cmd_buffer->queue_family->engine_class != INTEL_ENGINE_CLASS_COMPUTE)
+      return;
+
+   anv_add_pending_pipe_bits(cmd_buffer,
+                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                             ANV_PIPE_CS_STALL_BIT |
+                             ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
+                             ANV_PIPE_HDC_PIPELINE_FLUSH_BIT,
+                             "Wa_14015782607 before STATE_COMPUTE_MODE");
+   genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
+#endif
+}
 
 static inline void
 genX(cmd_buffer_post_dispatch_wa)(struct anv_cmd_buffer *cmd_buffer)

@@ -168,6 +168,8 @@ def declare_options(android_version):
           "model ties it"),
         B("anv_xe2_force_simd32_cs", False,
           "Force this compute shader to dispatch at SIMD32 (Xe2+ only)"),
+        B("anv_shader_allow_large_grf", False,
+          "Allow this compute shader to use Large GRF mode on supported hardware"),
     ]
 
     perf_options = [
@@ -189,6 +191,9 @@ def declare_options(android_version):
         B("anv_disable_jay", False,
           "Disable Jay and fall back to the brw compiler",
           c_name="disable_jay"),
+        B("anv_allow_large_grf", False,
+          "Allow BRW compute shaders to use Large GRF mode on supported hardware",
+          c_name="allow_large_grf"),
         S("anv_queue_override",
           description="Override exposed queue families & counts",
           c_name="queue_override"),

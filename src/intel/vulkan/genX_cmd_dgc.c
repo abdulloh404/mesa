@@ -891,6 +891,17 @@ void genX(CmdPreprocessGeneratedCommandsEXT)(
    cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_DGC;
 }
 
+static void
+invalidate_dgc_compute_mode(struct anv_cmd_buffer *cmd_buffer)
+{
+   /* The zero-sequence branch can skip the compute-mode writes. */
+   struct anv_cmd_compute_state *compute = &cmd_buffer->state.compute;
+   compute->pixel_async_compute_thread_limit = UINT8_MAX;
+   compute->z_pass_async_compute_thread_limit = UINT8_MAX;
+   compute->np_z_async_throttle_settings = UINT8_MAX;
+   compute->large_grf_mode = UINT8_MAX;
+}
+
 void genX(CmdExecuteGeneratedCommandsEXT)(
    VkCommandBuffer                             commandBuffer,
    VkBool32                                    isPreprocessed,
@@ -1179,6 +1190,10 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
       }
 
       genX(cmd_buffer_flush_compute_state)(cmd_buffer, indirect_set);
+#if GFX_VERx10 >= 125
+      genX(cmd_buffer_set_dgc_compute_mode)(cmd_buffer,
+                                            indirect_set ? NULL : comp_state->shader);
+#endif
 
       if (cmd_buffer->state.conditional_render_enabled)
          genX(cmd_emit_conditional_render_predicate)(cmd_buffer);
@@ -1215,8 +1230,10 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
          *return_addr_loc = anv_address_physical(cmd_buffer->device->info, return_addr);
       }
 
-      if (pGeneratedCommandsInfo->sequenceCountAddress != 0)
+      if (pGeneratedCommandsInfo->sequenceCountAddress != 0) {
          mi_goto_target(&b, &t);
+         invalidate_dgc_compute_mode(cmd_buffer);
+      }
 
       /* Dirty the bits affected by the executed commands */
       if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES))
@@ -1303,6 +1320,8 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
                                       layout->cmd_size / 4);
       }
 
+      genX(cmd_buffer_set_dgc_compute_mode)(cmd_buffer, NULL);
+
       if (cmd_buffer->state.conditional_render_enabled)
          genX(cmd_emit_conditional_render_predicate)(cmd_buffer);
 
@@ -1333,8 +1352,10 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
          *return_addr_loc = anv_address_physical(cmd_buffer->device->info, return_addr);
       }
 
-      if (pGeneratedCommandsInfo->sequenceCountAddress != 0)
+      if (pGeneratedCommandsInfo->sequenceCountAddress != 0) {
          mi_goto_target(&b, &t);
+         invalidate_dgc_compute_mode(cmd_buffer);
+      }
 
       cmd_buffer->state.rt.trace_rays_active = true;
 

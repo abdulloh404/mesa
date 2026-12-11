@@ -146,6 +146,45 @@ brw_shader::emit_cs_terminate()
    send->eot = true;
 }
 
+bool
+brw_can_use_large_grf(const brw_compiler *compiler,
+                      const brw_compile_params &params,
+                      const nir_shader *nir,
+                      unsigned dispatch_width,
+                      bool uses_barrier)
+{
+   const struct intel_device_info *devinfo = compiler->devinfo;
+
+   if (nir->info.stage != MESA_SHADER_COMPUTE || nir->info.internal ||
+       !compiler->large_grf || !params.cs.allow_large_grf ||
+       params.cs.uses_btd_stack_ids)
+      return false;
+
+   const bool slm_or_barrier = nir->info.shared_size != 0 || uses_barrier;
+
+   if (!slm_or_barrier)
+      return true;
+
+   assert(devinfo->ver < 30);
+
+   if (nir->info.workgroup_size_variable)
+      return false;
+
+   const unsigned workgroup_size = nir->info.workgroup_size[0] *
+                                   nir->info.workgroup_size[1] *
+                                   nir->info.workgroup_size[2];
+   const unsigned large_grf_threads = devinfo->max_cs_workgroup_threads / 2;
+
+   return DIV_ROUND_UP(workgroup_size, dispatch_width) <= large_grf_threads;
+}
+
+bool
+brw_can_use_large_grf(const brw_shader &s)
+{
+   return brw_can_use_large_grf(s.compiler, *s.compile_params, s.nir,
+                                s.dispatch_width, s.info.wg.uses_barrier);
+}
+
 brw_shader::brw_shader(const brw_shader_params *params)
    : compiler(params->compiler),
      compile_params(params->compile_params),
@@ -733,21 +772,25 @@ brw_allocate_registers(brw_shader &s, bool allow_spilling)
    void *scheduler_ctx = ralloc_context(NULL);
    brw_instruction_scheduler *sched = brw_prepare_scheduler(s, scheduler_ctx);
 
+   const bool grf_count_affects_thread_count =
+      devinfo->ver >= 30 || brw_can_use_large_grf(s);
+
    /* Try each scheduling heuristic to choose the one one with the
     * best trade-off between latency and register pressure, which on
-    * xe3+ is dependent on the thread parallelism that can be achieved
-    * at the GRF register requirement of each ordering of the program
-    * (note that the register requirement of the program can only be
-    * estimated at this point prior to register allocation).
+    * xe3+ or when using Large GRF is dependent on the thread parallelism
+    * that can be achieved at the GRF register requirement of each ordering
+    * of the program (note that the register requirement of the program can
+    * only be estimated at this point prior to register allocation).
     */
    for (unsigned i = 0; i < ARRAY_SIZE(pre_modes); i++) {
       enum brw_instruction_scheduler_mode sched_mode = pre_modes[i];
 
-      /* Only use the PRE heuristic on pre-xe3 platforms during the
-       * first pass, since the trade-off between EU thread count and
-       * GRF use isn't a concern on platforms that don't support VRT.
+      /* Only use the PRE heuristic on pre-xe3 platforms without Large GRF
+       * during the first pass, since the trade-off between EU thread count
+       * and GRF use isn't a concern on platforms that don't support VRT or
+       * Large GRF.
        */
-      if (devinfo->ver < 30 && sched_mode != BRW_SCHEDULE_PRE)
+      if (!grf_count_affects_thread_count && sched_mode != BRW_SCHEDULE_PRE)
          continue;
 
       /* This one doesn't appear to provide much benefit on xe3+.

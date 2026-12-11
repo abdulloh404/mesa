@@ -465,6 +465,80 @@ blorp_exec_on_render(struct blorp_batch *batch,
    cmd_buffer->state.push_constants_dirty |= VK_SHADER_STAGE_ALL_GRAPHICS;
 }
 
+void
+genX(blorp_emit_state_compute_mode)(
+   struct blorp_batch *batch,
+   uint8_t pixel_async_compute_thread_limit,
+   uint8_t z_pass_async_compute_thread_limit,
+   uint8_t np_z_async_throttle_settings)
+{
+#if GFX_VERx10 >= 125
+   struct anv_cmd_buffer *cmd_buffer = batch->driver_batch;
+   const struct intel_device_info *devinfo = cmd_buffer->device->info;
+
+   bool changed =
+      cmd_buffer->state.compute.pixel_async_compute_thread_limit !=
+      pixel_async_compute_thread_limit ||
+      cmd_buffer->state.compute.z_pass_async_compute_thread_limit !=
+      z_pass_async_compute_thread_limit ||
+      cmd_buffer->state.compute.np_z_async_throttle_settings !=
+      np_z_async_throttle_settings;
+
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+   const bool large_grf_enabled =
+      cmd_buffer->device->physical->compiler->large_grf;
+   if (large_grf_enabled)
+      changed |= cmd_buffer->state.compute.large_grf_mode != 0;
+#endif
+
+   if (!changed)
+      return;
+
+   genX(cmd_buffer_apply_wa_14015782607_before_state_compute_mode)(cmd_buffer);
+
+   cmd_buffer->state.compute.pixel_async_compute_thread_limit =
+      pixel_async_compute_thread_limit;
+   cmd_buffer->state.compute.z_pass_async_compute_thread_limit =
+      z_pass_async_compute_thread_limit;
+   cmd_buffer->state.compute.np_z_async_throttle_settings =
+      np_z_async_throttle_settings;
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+   if (large_grf_enabled)
+      cmd_buffer->state.compute.large_grf_mode = 0;
+#endif
+
+   blorp_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+      if (large_grf_enabled) {
+         cm.LargeGRFMode = false;
+         cm.LargeGRFModeMask = true;
+      }
+#endif
+#if GFX_VER >= 20
+      cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
+      cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
+      cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
+      cm.AsyncComputeThreadLimitMask = 0x7;
+      cm.ZPassAsyncComputeThreadLimitMask = 0x7;
+      cm.ZAsyncThrottlesettingsMask = 0x3;
+#else
+      cm.PixelAsyncComputeThreadLimit = pixel_async_compute_thread_limit;
+      cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
+      cm.PixelAsyncComputeThreadLimitMask = 0x7;
+      cm.ZPassAsyncComputeThreadLimitMask = 0x7;
+      if (intel_device_info_is_mtl_or_arl(devinfo)) {
+         cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
+         cm.ZAsyncThrottlesettingsMask = 0x3;
+      }
+#endif
+      if (intel_needs_workaround(devinfo, 14014949591)) {
+         /* Wa_14014949591: emit the complete DW1 instead of a partial update. */
+         cm.Mask1 = 0xffff;
+      }
+   }
+#endif
+}
+
 static void
 blorp_exec_on_compute(struct blorp_batch *batch,
                       const struct blorp_params *params)

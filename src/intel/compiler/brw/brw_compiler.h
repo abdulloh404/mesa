@@ -28,6 +28,7 @@ extern "C" {
 #endif
 
 struct ra_regs;
+struct ra_class;
 struct nir_builder;
 struct nir_def;
 struct nir_shader;
@@ -46,12 +47,17 @@ struct brw_storage_format {
 
 struct brw_reg_set {
    struct ra_regs *regs;
+   unsigned reg_count;
 
    /**
     * Array of the ra classes for the unaligned contiguous register
     * block sizes used, indexed by register size.
     */
    struct ra_class *classes[REG_CLASS_COUNT];
+};
+
+struct brw_compiler_options {
+   bool large_grf;
 };
 
 struct brw_compiler {
@@ -66,6 +72,13 @@ struct brw_compiler {
 
    struct brw_reg_set reg_set;
    struct brw_reg_set reg_set_debug;
+
+   bool large_grf;
+
+   /* Extra register set for Large GRF.  This is only initialized when
+    * Large GRF is enabled.
+    */
+   struct brw_reg_set large_reg_set;
 
    void (*shader_debug_log)(void *, unsigned *id, const char *str, ...) PRINTFLIKE(3, 4);
    void (*shader_perf_log)(void *, unsigned *id, const char *str, ...) PRINTFLIKE(3, 4);
@@ -586,16 +599,31 @@ _intel_shader_info_fs_dispatch_grf_start_reg(const struct intel_shader_info *inf
    _intel_shader_info_fs_dispatch_grf_start_reg(info, \
       brw_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
 
-static inline uint32_t
-intel_shader_info_cs_prog_offset(const struct intel_shader_info *info,
-                                unsigned dispatch_width)
+static inline unsigned
+intel_shader_info_cs_prog_index(unsigned dispatch_width)
 {
    assert(dispatch_width == 8 ||
           dispatch_width == 16 ||
           dispatch_width == 32);
-   const unsigned index = dispatch_width / 16;
+   return dispatch_width / 16;
+}
+
+static inline uint32_t
+intel_shader_info_cs_prog_offset(const struct intel_shader_info *info,
+                                unsigned dispatch_width)
+{
+   const unsigned index = intel_shader_info_cs_prog_index(dispatch_width);
    assert(info->wg.prog_mask & (1 << index));
    return info->wg.prog_offset[index];
+}
+
+static inline bool
+intel_shader_info_cs_uses_large_grf(const struct intel_shader_info *info,
+                                    unsigned dispatch_width)
+{
+   const unsigned index = intel_shader_info_cs_prog_index(dispatch_width);
+   assert(info->wg.prog_mask & (1 << index));
+   return info->wg.prog_large_grf & (1 << index);
 }
 
 #define BRW_VUE_HEADER_VARYING_MASK \
@@ -718,7 +746,8 @@ brw_tess_info_output_topology(struct brw_tess_info info)
 /** @} */
 
 struct brw_compiler *
-brw_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo);
+brw_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo,
+                    const struct brw_compiler_options *options);
 
 /**
  * Returns a compiler configuration for use with disk shader cache
@@ -818,6 +847,7 @@ struct brw_compile_params {
       struct intel_cs_dispatch_params dispatch;
       bool uses_btd_stack_ids;
       bool force_simd32;
+      bool allow_large_grf;
       struct brw_cs_push_const_info push;
    } cs;
 

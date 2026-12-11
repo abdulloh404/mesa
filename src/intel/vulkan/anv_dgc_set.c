@@ -162,6 +162,8 @@ write_cs_set_entry(struct anv_device *device,
                    struct anv_indirect_execution_set *indirect_set,
                    uint32_t entry, struct anv_shader *shader)
 {
+   assert(shader->bin->info.wg.prog_large_grf == 0);
+
    struct anv_dgc_cs_descriptor descriptor;
    anv_genX(device->info, write_cs_descriptor)(&descriptor, device, shader);
 
