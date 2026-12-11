@@ -10,10 +10,10 @@ else
     'panfrost_compile',
     ['pan_compile.c'],
     link_with : [libpanfrost_compiler],
-    include_directories : [inc_include, inc_src],
+    include_directories : [inc_include, inc_src, inc_panfrost],
     c_args : [c_msvc_compat_args, no_override_init_args, soong_compat_c_args],
     link_args : [ld_args_build_id],
-    dependencies : [idep_vtn, idep_nir, idep_mesautil, libpanfrost_dep],
+    dependencies : [idep_vtn, idep_nir, idep_mesautil, idep_pan_packers, libpanfrost_model_dep],
     # If we can run host binaries directly, just build panfrost_compile for the host.
     # Most commonly this happens when doing a cross compile from an x86_64 build
     # machine to an x86 host
