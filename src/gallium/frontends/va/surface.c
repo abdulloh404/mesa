@@ -527,6 +527,7 @@ surface_from_external_memory(VADriverContextP ctx, vlVaSurface *surface,
 
       whandle.stride = memory_attribute->pitches[i];
       whandle.offset = memory_attribute->offsets[i];
+      whandle.plane = i;
       resources[i] = pscreen->resource_from_handle(pscreen, &res_templ, &whandle,
                                                    PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE);
       if (!resources[i]) {
