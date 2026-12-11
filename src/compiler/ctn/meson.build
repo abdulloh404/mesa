@@ -38,6 +38,8 @@ libctn_compiler_files = files(
   'ctn_types.cpp',
 )
 
+subdir('ctn_stdlib')
+
 libctn_compiler = static_library('ctn_compiler',
   [libctn_compiler_files, ctn_parser, ctn_lexer_cpp],
   dependencies: [idep_nir, idep_mesautil],
