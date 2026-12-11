@@ -7145,10 +7145,17 @@ enum anv_vid_mem_av1_types {
    ANV_VID_MEM_AV1_BRC_CDF_TABLES,
    ANV_VID_MEM_AV1_BRC_CDF_ACTIVE,
    ANV_VID_MEM_AV1_BRC_DATA,
+   ANV_VID_MEM_AV1_TILE_STATS_STREAMOUT,
    ANV_VID_MEM_AV1_MAX,
 };
 
 #define ANV_AV1_CDF_TABLE_SIZE 15104
+#define ANV_VIDEO_AV1_ENC_MAX_TILE_COLS 64
+#define ANV_VIDEO_AV1_ENC_MAX_TILE_ROWS 64
+#define ANV_VIDEO_AV1_ENC_MAX_TILES \
+   (ANV_VIDEO_AV1_ENC_MAX_TILE_COLS * ANV_VIDEO_AV1_ENC_MAX_TILE_ROWS)
+#define ANV_AV1_TILE_STATS_CACHELINES 9
+#define ANV_AV1_TILE_STATS_STRIDE (ANV_AV1_TILE_STATS_CACHELINES * 64)
 
 /* HuC BRC session buffers, shared by the encode codecs. Based past every
  * per-codec range so they never collide in vid_mem[].

@@ -577,8 +577,8 @@ anv_GetPhysicalDeviceVideoCapabilitiesKHR(VkPhysicalDevice physicalDevice,
          ext->maxLevel = STD_VIDEO_AV1_LEVEL_5_3;
          ext->codedPictureAlignment.width = 8;
          ext->codedPictureAlignment.height = 8;
-         ext->maxTiles.width = 64;
-         ext->maxTiles.height = 64;
+         ext->maxTiles.width = ANV_VIDEO_AV1_ENC_MAX_TILE_COLS;
+         ext->maxTiles.height = ANV_VIDEO_AV1_ENC_MAX_TILE_ROWS;
          ext->minTileSize.width = 64;
          ext->minTileSize.height = 64;
          ext->maxTileSize.width = 4096;
@@ -1285,6 +1285,9 @@ get_av1_video_session_mem_reqs(struct anv_device *dev,
          break;
       case ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM:
          buffer_size = 1;
+         break;
+      case ANV_VID_MEM_AV1_TILE_STATS_STREAMOUT:
+         buffer_size = ANV_AV1_TILE_STATS_CACHELINES * ANV_VIDEO_AV1_ENC_MAX_TILES;
          break;
       case ANV_VID_MEM_AV1_BRC_PAK_INSERT_OUT:
       case ANV_VID_MEM_AV1_BRC_DATA:

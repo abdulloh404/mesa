@@ -4722,6 +4722,7 @@ anv_av1_emit_avp_pipe_mode_select(struct anv_cmd_buffer *cmd,
    anv_batch_emit(&cmd->batch, GENX(AVP_PIPE_MODE_SELECT), avp_pipe_mode) {
       avp_pipe_mode.CodecSelect = Encode;
       avp_pipe_mode.VDENCMode = true;
+      avp_pipe_mode.TileStatisticsStreamoutEnable = true;
       avp_pipe_mode.FrameReconstructionDisable =
          pic_info->refresh_frame_flags == 0;
       avp_pipe_mode.DownscaledSourcePixelPrefetchLength = 4;
@@ -4989,8 +4990,12 @@ anv_av1_emit_avp_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
       buf.TileSizeStreamoutBufferAddressAttributes =
          ANV_VID_ATTR(cmd->device,
             vid->vid_mem[ANV_VID_MEM_AV1_TILE_SIZE_STREAMOUT].mem->bo);
+      buf.TileStatisticsStreamoutBufferAddress = anv_address_add(
+         ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_AV1_TILE_STATS_STREAMOUT),
+         tile_idx * ANV_AV1_TILE_STATS_STRIDE);
       buf.TileStatisticsStreamoutBufferAddressAttributes =
-         ANV_VID_ATTR(cmd->device, NULL);
+         ANV_VID_ATTR(cmd->device,
+            vid->vid_mem[ANV_VID_MEM_AV1_TILE_STATS_STREAMOUT].mem->bo);
       buf.CUStreamoutBufferAddressAttributes =
          ANV_VID_ATTR(cmd->device, NULL);
       buf.SSELineReadWriteBufferAddressAttributes =
