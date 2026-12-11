@@ -65,8 +65,9 @@ struct ethosu_sram_interval {
    unsigned size;
    unsigned offset;
    unsigned limit;
-   unsigned producers;
-   unsigned consumers;
+   bool has_producer;
+   bool has_consumer;
+   bool is_live_in;
    bool active;
    bool is_external_output;
 };
@@ -547,10 +548,12 @@ ethosu_mark_sram_interval_access(struct ethosu_sram_interval *intervals,
    idx = ethosu_sram_interval_root(intervals, idx);
    intervals[idx].first_use = MIN2(intervals[idx].first_use, op_idx);
    intervals[idx].last_use = MAX2(intervals[idx].last_use, op_idx);
-   if (write)
-      intervals[idx].producers++;
-   else
-      intervals[idx].consumers++;
+   if (write) {
+      intervals[idx].has_producer = true;
+   } else {
+      intervals[idx].has_consumer = true;
+      intervals[idx].is_live_in |= !intervals[idx].has_producer;
+   }
 }
 
 static void
@@ -714,9 +717,12 @@ ethosu_allocate_sram_feature_maps(struct ethosu_subgraph *subgraph,
          struct ethosu_sram_interval *interval = &intervals[i];
          unsigned offset;
 
+         /* All writers and readers of an internal tensor share this
+          * allocation, including disjoint writes from padding or concat. */
          if (ethosu_sram_interval_root(intervals, i) != i ||
              interval->first_use != time || interval->is_external_output ||
-             interval->producers != 1 || !interval->consumers)
+             interval->is_live_in || !interval->has_producer ||
+             !interval->has_consumer)
             continue;
 
          if (!ethosu_alloc_sram_block(free_blocks, &free_count, &high_water,
