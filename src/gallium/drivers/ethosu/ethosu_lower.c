@@ -3057,6 +3057,59 @@ ethosu_lower_concatenation(struct ethosu_subgraph *subgraph,
    }
 }
 
+static bool
+ethosu_fold_concat_copy(struct ethosu_subgraph *subgraph,
+                        const struct pipe_ml_operation *poperations,
+                        unsigned count, const struct pipe_ml_operation *concat,
+                        unsigned input_idx, const struct ethosu_operation *copy)
+{
+   const struct pipe_tensor *input = concat->input_tensors[input_idx];
+   const struct ethosu_feature_map *ifm = &copy->ifm;
+   const struct ethosu_feature_map *ofm = &copy->ofm;
+
+   if (concat->type != PIPE_ML_OPERATION_TYPE_CONCATENATION ||
+       concat->conc.axis != 3 || input->is_external_output ||
+       (ifm->shape.height == 1 && ifm->shape.width == 1) ||
+       !ethosu_is_feature_map_in_io(ifm) ||
+       ifm->tensor->layout != ETHOSU_LAYOUT_NHCWB16 ||
+       ofm->tensor->layout != ETHOSU_LAYOUT_NHCWB16 ||
+       ifm->shape.depth % 16 || ifm->scale != ofm->scale ||
+       ifm->zero_point != ofm->zero_point ||
+       ifm->precision != ofm->precision || ifm->is_signed != ofm->is_signed ||
+       ethosu_find_only_consumer(poperations, count, input->index) != concat)
+      return false;
+
+   struct ethosu_operation *writer = NULL;
+   util_dynarray_foreach (&subgraph->operations, struct ethosu_operation, operation) {
+      if (operation->ifm.tensor == ifm->tensor ||
+          operation->ifm2.tensor == ifm->tensor)
+         return false;
+      if (operation->ofm.tensor != ifm->tensor)
+         continue;
+      if (writer)
+         return false;
+      writer = operation;
+   }
+
+   if (!writer ||
+       (writer->type != ETHOSU_OPERATION_TYPE_CONVOLUTION &&
+        (writer->type != ETHOSU_OPERATION_TYPE_POOLING || !writer->pooling.nop)) ||
+       !ethosu_is_feature_map_in_io(&writer->ofm) ||
+       writer->ofm.tiles.addresses[0] ||
+       writer->ofm.scale != ifm->scale ||
+       writer->ofm.zero_point != ifm->zero_point ||
+       writer->ofm.precision != ifm->precision ||
+       writer->ofm.is_signed != ifm->is_signed ||
+       writer->ofm.shape.height != ifm->shape.height ||
+       writer->ofm.shape.width != ifm->shape.width ||
+       writer->ofm.shape.depth != ifm->shape.depth)
+      return false;
+
+   /* The writer can produce this channel slice directly in the concat. */
+   writer->ofm = *ofm;
+   return true;
+}
+
 static void
 ethosu_lower_unpack(struct ethosu_subgraph *subgraph,
                     const struct pipe_ml_operation *poperation,
@@ -4516,7 +4569,9 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
          for (int j = poperations[i].input_count - 1; j >= 0; j--) {
             operation_set_defaults(&operation);
             ethosu_lower_concatenation(subgraph, &poperations[i], j, &operation);
-            util_dynarray_append(&subgraph->operations, operation);
+            if (!ethosu_fold_concat_copy(subgraph, poperations, count,
+                                         &poperations[i], j, &operation))
+               util_dynarray_append(&subgraph->operations, operation);
          }
          break;
       }
