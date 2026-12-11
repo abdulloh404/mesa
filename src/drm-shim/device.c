@@ -300,6 +300,8 @@ ioctl_fn_t core_ioctls[] = {
    [_IOC_NR(DRM_IOCTL_SYNCOBJ_QUERY)] = drm_shim_ioctl_stub,
 };
 
+int core_ioctl_count = ARRAY_SIZE(core_ioctls);
+
 /**
  * Implements the GEM core ioctls, and calls into driver-specific ioctls.
  */
@@ -319,7 +321,11 @@ drm_shim_ioctl(int fd, unsigned long request, void *arg)
          return shim_device.driver_ioctls[driver_nr](fd, request, arg);
       }
    } else {
-      if (nr < ARRAY_SIZE(core_ioctls) && core_ioctls[nr]) {
+      if (nr < shim_device.override_core_ioctl_count &&
+          shim_device.override_core_ioctls &&
+          shim_device.override_core_ioctls[nr]) {
+         return shim_device.override_core_ioctls[nr](fd, request, arg);
+      } else if (nr < core_ioctl_count && core_ioctls[nr]) {
          return core_ioctls[nr](fd, request, arg);
       }
    }
