@@ -430,6 +430,10 @@ impl Dst {
         matches!(self, Dst::None)
     }
 
+    pub fn is_some(&self) -> bool {
+        !self.is_none()
+    }
+
     pub fn as_reg(&self) -> Option<&RegRef> {
         match self {
             Dst::Reg(r) => Some(r),
@@ -1833,6 +1837,12 @@ impl LogicOp3 {
         }
     }
 
+    pub fn new_copy(src_idx: usize) -> LogicOp3 {
+        LogicOp3 {
+            lut: LogicOp3::SRC_MASKS[src_idx],
+        }
+    }
+
     pub fn new_const(val: bool) -> LogicOp3 {
         LogicOp3 {
             lut: if val { !0 } else { 0 },
@@ -1843,6 +1853,10 @@ impl LogicOp3 {
         let mask = LogicOp3::SRC_MASKS[src_idx];
         let shift = LogicOp3::SRC_MASKS[src_idx].trailing_zeros();
         self.lut & !mask != (self.lut >> shift) & !mask
+    }
+
+    pub fn is_not(&self, src_idx: usize) -> bool {
+        self.lut == !LogicOp3::SRC_MASKS[src_idx]
     }
 
     pub fn fix_src(&mut self, src_idx: usize, val: bool) {
@@ -1899,6 +1913,14 @@ impl LogicOp3 {
             res = res | (x & y & z);
         }
         res
+    }
+}
+
+impl Not for LogicOp3 {
+    type Output = Self;
+
+    fn not(self) -> Self::Output {
+        LogicOp3 { lut: !self.lut }
     }
 }
 
