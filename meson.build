@@ -1084,6 +1084,8 @@ if with_gallium_rusticl or with_microsoft_clc
   endif
 endif
 
+with_ctn = with_amd_vk
+
 with_gfx_compute = [
   with_any_opengl,
   with_any_vk,
