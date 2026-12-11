@@ -388,6 +388,13 @@ nir_load_libclc_shader(unsigned ptr_bit_size,
 
    NIR_PASS(_, nir, libclc_add_generic_variants);
 
+   /* Scale divisions before nir_opt_algebraic lowers them to
+    * reciprocal and multiply. Rusticl scales kernel divisions before
+    * inlining libclc, so that pass does not see these divisions.
+    */
+   if (optimize && nir_options->lower_fdiv)
+      NIR_PASS(_, nir, nir_scale_fdiv);
+
    /* libclc relies on precise floating point behaviour to meet CL precision
     * requirements, but the SPIR-V does not disable contractions etc. Forcing
     * the exact bit across libclc effectively compiles libclc without fast-math,
