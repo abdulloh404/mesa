@@ -95,6 +95,27 @@ ir2_optimize_loop(nir_shader *s)
 /* trig workarounds is the same as ir3.. but we don't want to include ir3 */
 bool ir3_nir_apply_trig_workarounds(nir_shader *shader);
 
+uint16_t
+ir2_shadow_samplers(nir_shader *s)
+{
+   uint16_t mask = 0;
+
+   nir_foreach_function_impl (impl, s) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
+            if (instr->type != nir_instr_type_tex)
+               continue;
+
+            nir_tex_instr *tex = nir_instr_as_tex(instr);
+            if (tex->is_shadow && tex->texture_index < IR2_MAX_SHADOW_SAMPLERS)
+               mask |= 1 << tex->texture_index;
+         }
+      }
+   }
+
+   return mask;
+}
+
 int
 ir2_optimize_nir(nir_shader *s, bool lower)
 {
@@ -825,9 +846,14 @@ setup_input(struct ir2_context *ctx, nir_intrinsic_instr *intr)
    ctx->f->inputs[n].slot = slot;
    ctx->f->inputs[n].ncomp = MAX2(ctx->f->inputs[n].ncomp, ncomp);
 
-   /* nir_intrinsic_io_semantics(intr).interp_mode?
-    * opengl ES 2.0 can't do flat mode, but we still get it from GALLIUM_HUD
-    */
+   if (intr->intrinsic == nir_intrinsic_load_input) {
+      ctx->f->flat_mask |= 1 << n;
+   } else if (slot == VARYING_SLOT_COL0 || slot == VARYING_SLOT_COL1) {
+      nir_intrinsic_instr *baryc = nir_def_as_intrinsic(intr->src[0].ssa);
+
+      if (nir_intrinsic_interp_mode(baryc) == INTERP_MODE_NONE)
+         ctx->f->rasterflat_mask |= 1 << n;
+   }
 }
 
 /* IO is lowered, so the inputs have to be collected from the intrinsics
@@ -962,8 +988,11 @@ emit_block(struct ir2_context *ctx, nir_block *block)
 
    ctx->block_idx = block->index;
 
-   nir_foreach_instr (instr, block)
+   nir_foreach_instr (instr, block) {
       emit_instr(ctx, instr);
+      if (ctx->error)
+         return false;
+   }
 
    if (!succs || !succs->index)
       return false;
@@ -1070,8 +1099,7 @@ loop_last_block(struct exec_list *list)
    case nir_cf_node_loop:
       return loop_last_block(&nir_cf_node_as_loop(node)->body);
    default:
-      compile_error(ctx, "Not supported\n");
-      return 0;
+      UNREACHABLE("a function node inside a loop");
    }
 }
 
@@ -1089,6 +1117,8 @@ emit_cf_list(struct ir2_context *ctx, struct exec_list *list)
 {
    bool ret = false;
    foreach_list_typed (nir_cf_node, node, node, list) {
+      if (ctx->error)
+         break;
       ret = false;
       switch (node->type) {
       case nir_cf_node_block:
@@ -1175,6 +1205,17 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
 
    ctx->nir = nir_shader_clone(NULL, so->nir);
 
+   /* the depth formats here are all fixed point, so clamp the reference */
+   if (ctx->key && ctx->key->shadow_mask) {
+      enum compare_func compare_func[IR2_MAX_SHADOW_SAMPLERS];
+
+      for (unsigned i = 0; i < IR2_MAX_SHADOW_SAMPLERS; i++)
+         compare_func[i] = ctx->key->compare_func[i];
+
+      OPT_V(ctx->nir, nir_lower_tex_shadow, IR2_MAX_SHADOW_SAMPLERS,
+            compare_func, ctx->key->swizzle, true);
+   }
+
    if (ctx->tex_mag_switchover) {
       OPT_V(ctx->nir, nir_lower_tex,
             &(struct nir_lower_tex_options){
@@ -1254,10 +1295,11 @@ ir2_nir_compile(struct ir2_context *ctx, bool binning)
    }
 
    nir_metadata_require(fxn, nir_metadata_block_index);
-   emit_cf_list(ctx, &fxn->body);
+   if (!ctx->error)
+      emit_cf_list(ctx, &fxn->body);
    /* TODO emit_block(ctx, fxn->end_block); */
 
-   if (so->type == MESA_SHADER_VERTEX)
+   if (so->type == MESA_SHADER_VERTEX && !ctx->error)
       extra_position_exports(ctx, binning);
 
    ralloc_free(ctx->nir);

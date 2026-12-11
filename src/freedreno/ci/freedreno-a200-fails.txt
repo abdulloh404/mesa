@@ -41,3 +41,735 @@ dEQP-GLES2.functional.uniform_api.value.assigned.by_pointer.render.struct_in_arr
 dEQP-GLES2.functional.uniform_api.value.assigned.by_pointer.render.struct_in_array.mat4_mat2_fragment,Fail
 dEQP-GLES2.functional.uniform_api.value.initial.render.nested_structs_arrays.mat4_mat2_both,Fail
 dEQP-GLES2.functional.uniform_api.value.initial.render.nested_structs_arrays.mat4_mat2_fragment,Fail
+
+# draws without a colour buffer are dropped to avoid a hang, so readback fails
+spec@arb_clear_texture@arb_clear_texture-depth-stencil,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component16-blit,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component16-copypixels,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component16-drawpixels,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component16-readpixels,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component24-blit,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component24-copypixels,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component24-drawpixels,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component24-readpixels,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component32-blit,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component32-copypixels,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component32-drawpixels,Fail
+spec@arb_depth_texture@fbo-depth-gl_depth_component32-readpixels,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH24_STENCIL8/GL_FLOAT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH24_STENCIL8/GL_UNSIGNED_INT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_COMPONENT/GL_FLOAT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_COMPONENT/GL_UNSIGNED_INT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_COMPONENT16/GL_FLOAT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_COMPONENT16/GL_UNSIGNED_INT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_COMPONENT24/GL_FLOAT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_COMPONENT24/GL_UNSIGNED_INT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_COMPONENT32/GL_FLOAT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_COMPONENT32/GL_UNSIGNED_INT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_STENCIL/GL_FLOAT,Fail
+spec@ext_framebuffer_object@fbo-readpixels-depth-formats@GL_DEPTH_STENCIL/GL_UNSIGNED_INT,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index1-blit,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index1-copypixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index1-drawpixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index1-readpixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index16-blit,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index16-copypixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index16-drawpixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index16-readpixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index4-blit,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index4-copypixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index4-drawpixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index4-readpixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index8-blit,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index8-copypixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index8-drawpixels,Fail
+spec@ext_framebuffer_object@fbo-stencil-gl_stencil_index8-readpixels,Fail
+spec@ext_packed_depth_stencil@fbo-depthstencil-gl_depth24_stencil8-blit,Fail
+spec@ext_packed_depth_stencil@fbo-depthstencil-gl_depth24_stencil8-copypixels,Fail
+spec@ext_packed_depth_stencil@fbo-depthstencil-gl_depth24_stencil8-drawpixels-24_8,Fail
+spec@ext_packed_depth_stencil@fbo-depthstencil-gl_depth24_stencil8-drawpixels-float-and-ushort,Fail
+spec@ext_packed_depth_stencil@fbo-depthstencil-gl_depth24_stencil8-readpixels-24_8,Fail
+spec@ext_packed_depth_stencil@fbo-depthstencil-gl_depth24_stencil8-readpixels-float-and-ushort,Fail
+
+spec@ext_texture_format_bgra8888@api-errors,Fail
+spec@oes_draw_elements_base_vertex@oes_draw_elements_base_vertex-drawelements,Fail
+spec@oes_draw_elements_base_vertex@oes_draw_elements_base_vertex-multidrawelements,Fail
+
+# Baselined from the piglit sweep, which had never been run to completion
+# before.  Everything below is a piglit result; the entries above come from
+# the dEQP and KHR jobs.
+
+glx@glx-make-current,Fail
+glx@glx-multi-context-single-window,Fail
+glx@glx-swap-pixmap-bad,Fail
+glx@glx-visuals-depth,Fail
+glx@glx-visuals-stencil,Fail
+glx@glx_arb_sync_control@waitformsc,Fail
+hiz@hiz-depth-read-fbo-d24-s0,Fail
+hiz@hiz-depth-read-fbo-d24s8,Fail
+hiz@hiz-depth-read-window-stencil0,Fail
+hiz@hiz-depth-read-window-stencil1,Fail
+hiz@hiz-stencil-read-fbo-d0-s8,Fail
+hiz@hiz-stencil-read-fbo-d24s8,Fail
+hiz@hiz-stencil-read-window-depth0,Fail
+hiz@hiz-stencil-read-window-depth1,Fail
+shaders@glsl-bug-22603,Fail
+shaders@glsl-derivs,Fail
+shaders@glsl-fs-fragcoord-zw-ortho,Fail
+shaders@glsl-fs-fragcoord-zw-perspective,Fail
+shaders@glsl-fs-pointcoord,Fail
+shaders@glsl-fs-raytrace-bug27060,Fail
+shaders@glsl-fwidth,Fail
+shaders@glsl-kwin-blur-1,Fail
+shaders@glsl-kwin-blur-2,Fail
+shaders@glsl-lod-bias,Fail
+shaders@glsl-max-varyings,Fail
+shaders@glsl-max-varyings >max_varying_components,Fail
+shaders@glsl-uniform-interstage-limits@subdivide 5,Crash
+shaders@glsl-uniform-interstage-limits@subdivide 5- statechanges,Crash
+spec@!opengl 1.0@depth-clear-precision-check,Fail
+spec@!opengl 1.0@depth-clear-precision-check@depth16,Fail
+spec@!opengl 1.0@depth-clear-precision-check@depth24,Fail
+spec@!opengl 1.0@depth-clear-precision-check@depth24_stencil8,Fail
+spec@!opengl 1.0@depth-clear-precision-check@depth32,Fail
+spec@!opengl 1.0@gl-1.0-blend-func,Fail
+spec@!opengl 1.0@gl-1.0-drawbuffer-modes,Fail
+spec@!opengl 1.0@gl-1.0-drawpixels-stencil-test,Fail
+spec@!opengl 1.0@gl-1.0-edgeflag,Fail
+spec@!opengl 1.0@gl-1.0-edgeflag-quads,Fail
+spec@!opengl 1.0@gl-1.0-logicop,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_AND,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_AND_INVERTED,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_AND_INVERTED_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_AND_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_AND_REVERSE,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_AND_REVERSE_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_COPY_INVERTED_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_COPY_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_EQUIV,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_EQUIV_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_INVERT,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_INVERT_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_NAND,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_NAND_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_NOOP,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_NOOP_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_NOR,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_NOR_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_OR,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_OR_INVERTED,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_OR_INVERTED_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_OR_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_OR_REVERSE,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_OR_REVERSE_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_XOR,Fail
+spec@!opengl 1.0@gl-1.0-logicop@GL_XOR_MSAA,Fail
+spec@!opengl 1.0@gl-1.0-no-op-paths,Fail
+spec@!opengl 1.0@gl-1.0-readpixsanity,Fail
+spec@!opengl 1.0@gl-1.0-user-clip-all-planes,Fail
+spec@!opengl 1.1@clipflat,Fail
+spec@!opengl 1.1@clipflat@glDrawElements(GL_TRIANGLE_STRIP)- glFrontFace(GL_CCW)- glPolygonMode(GL_FILL)- quadrant: left bottom PV: FIRST,Fail
+spec@!opengl 1.1@clipflat@glDrawElements(GL_TRIANGLE_STRIP)- glFrontFace(GL_CCW)- glPolygonMode(GL_FILL)- quadrant: left bottom PV: LAST,Fail
+spec@!opengl 1.1@clipflat@glDrawElements(GL_TRIANGLE_STRIP)- glFrontFace(GL_CCW)- glPolygonMode(GL_LINE)- quadrant: left bottom PV: FIRST,Fail
+spec@!opengl 1.1@clipflat@glDrawElements(GL_TRIANGLE_STRIP)- glFrontFace(GL_CCW)- glPolygonMode(GL_LINE)- quadrant: left bottom PV: LAST,Fail
+spec@!opengl 1.1@copypixels-sync,Fail
+spec@!opengl 1.1@copyteximage 1d,Fail
+spec@!opengl 1.1@copyteximage 2d,Fail
+spec@!opengl 1.1@copyteximage-border,Fail
+spec@!opengl 1.1@copytexsubimage,Fail
+spec@!opengl 1.1@depthstencil-default_fb-blit,Fail
+spec@!opengl 1.1@depthstencil-default_fb-copypixels,Fail
+spec@!opengl 1.1@depthstencil-default_fb-drawpixels-24_8,Fail
+spec@!opengl 1.1@depthstencil-default_fb-drawpixels-float-and-ushort,Fail
+spec@!opengl 1.1@depthstencil-default_fb-readpixels-24_8,Fail
+spec@!opengl 1.1@depthstencil-default_fb-readpixels-float-and-ushort,Fail
+spec@!opengl 1.1@draw-copypixels-sync,Fail
+spec@!opengl 1.1@draw-pixels,Crash
+spec@!opengl 1.1@drawpix-z,Fail
+spec@!opengl 1.1@gl-1.1-drawarrays-vertex-count 100000 varray gl_triangle_fan,Fail
+spec@!opengl 1.1@gl-1.1-drawarrays-vertex-count 100000 vbo gl_triangle_fan,Fail
+spec@!opengl 1.1@gl-1.1-xor,Fail
+spec@!opengl 1.1@gl-1.1-xor-copypixels,Fail
+spec@!opengl 1.1@line-smooth-stipple,Fail
+spec@!opengl 1.1@linestipple,Fail
+spec@!opengl 1.1@linestipple@Factor 2x,Fail
+spec@!opengl 1.1@linestipple@Factor 3x,Fail
+spec@!opengl 1.1@linestipple@Line loop,Fail
+spec@!opengl 1.1@linestipple@Line strip,Fail
+spec@!opengl 1.1@linestipple@Restarting lines within a single Begin-End block,Fail
+spec@!opengl 1.1@masked-clear,Fail
+spec@!opengl 1.1@polygon-mode,Fail
+spec@!opengl 1.1@polygon-mode-offset,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 0: Expected white pixel on bottom edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 0: Expected white pixel on left edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 0: Expected white pixel on right edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 0: Expected white pixel on top edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 1: Expected blue pixel in center,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 2: Expected blue pixel in center,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 3: Expected white pixel on bottom edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 3: Expected white pixel on left edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 3: Expected white pixel on right edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 3: Expected white pixel on top edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 4: Expected white pixel on bottom edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 4: Expected white pixel on left edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 4: Expected white pixel on right edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 4: Expected white pixel on top edge,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 5: Expected blue pixel in center,Fail
+spec@!opengl 1.1@polygon-mode-offset@config 6: Expected blue pixel in center,Fail
+spec@!opengl 1.1@polygon-offset,Fail
+spec@!opengl 1.1@readpix-z,Fail
+spec@!opengl 1.1@stencil-drawpixels,Fail
+spec@!opengl 1.1@tex-upside-down-miptree,Fail
+spec@!opengl 1.1@texsubimage-depth-formats,Fail
+spec@!opengl 1.1@texwrap 2d,Fail
+spec@!opengl 1.1@texwrap 2d proj,Fail
+spec@!opengl 1.1@texwrap 2d proj@GL_RGBA8- NPOT- projected,Fail
+spec@!opengl 1.1@texwrap 2d proj@GL_RGBA8- projected,Fail
+spec@!opengl 1.1@texwrap 2d proj@GL_RGBA8- swizzled- projected,Fail
+spec@!opengl 1.1@texwrap 2d@GL_RGBA8,Fail
+spec@!opengl 1.1@texwrap 2d@GL_RGBA8- NPOT,Fail
+spec@!opengl 1.1@texwrap 2d@GL_RGBA8- swizzled,Fail
+spec@!opengl 1.1@user-clip,Fail
+spec@!opengl 1.2@copyteximage 3d,Fail
+spec@!opengl 1.2@lodclamp,Fail
+spec@!opengl 1.2@lodclamp-between,Fail
+spec@!opengl 1.2@lodclamp-between-max,Fail
+spec@!opengl 1.2@mipmap-setup,Fail
+spec@!opengl 1.2@tex3d,Fail
+spec@!opengl 1.2@texture-packed-formats,Fail
+spec@!opengl 1.2@texwrap 3d,Fail
+spec@!opengl 1.2@texwrap 3d proj,Fail
+spec@!opengl 1.2@texwrap 3d proj@GL_RGBA8- NPOT- projected,Fail
+spec@!opengl 1.2@texwrap 3d proj@GL_RGBA8- projected,Fail
+spec@!opengl 1.2@texwrap 3d proj@GL_RGBA8- swizzled- projected,Fail
+spec@!opengl 1.2@texwrap 3d@GL_RGBA8,Fail
+spec@!opengl 1.2@texwrap 3d@GL_RGBA8- NPOT,Fail
+spec@!opengl 1.2@texwrap 3d@GL_RGBA8- swizzled,Fail
+spec@!opengl 1.3@tex-border-1,Fail
+spec@!opengl 1.3@tex3d-depth1,Fail
+spec@!opengl 1.4@copy-pixels,Fail
+spec@!opengl 1.4@gl-1.4-polygon-offset,Fail
+spec@!opengl 1.4@tex-miplevel-selection,Fail
+spec@!opengl 1.4@tex-miplevel-selection-lod,Fail
+spec@!opengl 1.4@triangle-rasterization-overdraw,Fail
+spec@!opengl 1.5@depth-tex-compare,Fail
+spec@!opengl 2.0@early-z,Fail
+spec@!opengl 2.0@gl-2.0-edgeflag,Fail
+spec@!opengl 2.0@gl-2.0-edgeflag-immediate,Fail
+spec@!opengl 2.0@gl-2.0-two-sided-stencil,Fail
+spec@!opengl 2.0@max-samplers,Fail
+spec@!opengl 2.0@max-samplers border,Fail
+spec@!opengl 2.0@tex3d-npot,Fail
+spec@!opengl 2.1@gl-2.1-point_smooth,Warn
+spec@!opengl 2.1@pbo,Fail
+spec@!opengl 2.1@pbo@test_polygon_stip,Fail
+spec@!opengl es 2.0@glsl-fs-pointcoord,Fail
+spec@!opengl es 2.0@minmax_gles2,Fail
+spec@amd_compressed_atc_texture@miptree,Fail
+spec@apple_sync@fencesync-errors,Fail
+spec@apple_sync@getsynciv-errors,Fail
+spec@apple_sync@repeat-wait,Fail
+spec@apple_sync@sync-initialize,Fail
+spec@apple_sync@timeout-zero,Fail
+spec@arb_clear_texture@arb_clear_texture-depth,Fail
+spec@arb_color_buffer_float@gl_rgba16f-clear,Fail
+spec@arb_color_buffer_float@gl_rgba16f-render,Fail
+spec@arb_color_buffer_float@gl_rgba16f-render-fog,Fail
+spec@arb_color_buffer_float@gl_rgba16f-render-sanity,Fail
+spec@arb_color_buffer_float@gl_rgba16f-render-sanity-fog,Fail
+spec@arb_color_buffer_float@gl_rgba32f-clear,Fail
+spec@arb_color_buffer_float@gl_rgba32f-render,Fail
+spec@arb_color_buffer_float@gl_rgba32f-render-fog,Fail
+spec@arb_color_buffer_float@gl_rgba32f-render-sanity,Fail
+spec@arb_color_buffer_float@gl_rgba32f-render-sanity-fog,Fail
+spec@arb_color_buffer_float@gl_rgba8_snorm-drawpixels,Fail
+spec@arb_color_buffer_float@gl_rgba8_snorm-render,Fail
+spec@arb_color_buffer_float@gl_rgba8_snorm-render-fog,Fail
+spec@arb_color_buffer_float@gl_rgba8_snorm-render-sanity,Fail
+spec@arb_color_buffer_float@gl_rgba8_snorm-render-sanity-fog,Fail
+spec@arb_depth_texture@depth-level-clamp,Fail
+spec@arb_depth_texture@depthstencil-render-miplevels 1024 d=z24,Fail
+spec@arb_depth_texture@depthstencil-render-miplevels 146 d=z24,Fail
+spec@arb_depth_texture@depthstencil-render-miplevels 273 d=z24,Fail
+spec@arb_depth_texture@depthstencil-render-miplevels 292 d=z24,Fail
+spec@arb_depth_texture@depthstencil-render-miplevels 585 d=z24,Fail
+spec@arb_depth_texture@fbo-clear-formats,Fail
+spec@arb_depth_texture@fbo-clear-formats@GL_DEPTH_COMPONENT,Fail
+spec@arb_depth_texture@fbo-clear-formats@GL_DEPTH_COMPONENT16,Fail
+spec@arb_depth_texture@fbo-clear-formats@GL_DEPTH_COMPONENT24,Fail
+spec@arb_depth_texture@fbo-clear-formats@GL_DEPTH_COMPONENT32,Fail
+spec@arb_depth_texture@fbo-generatemipmap-formats,Fail
+spec@arb_depth_texture@fbo-generatemipmap-formats@GL_DEPTH_COMPONENT,Fail
+spec@arb_depth_texture@fbo-generatemipmap-formats@GL_DEPTH_COMPONENT NPOT,Fail
+spec@arb_depth_texture@fbo-generatemipmap-formats@GL_DEPTH_COMPONENT16,Fail
+spec@arb_depth_texture@fbo-generatemipmap-formats@GL_DEPTH_COMPONENT16 NPOT,Fail
+spec@arb_depth_texture@fbo-generatemipmap-formats@GL_DEPTH_COMPONENT24,Fail
+spec@arb_depth_texture@fbo-generatemipmap-formats@GL_DEPTH_COMPONENT24 NPOT,Fail
+spec@arb_depth_texture@fbo-generatemipmap-formats@GL_DEPTH_COMPONENT32,Fail
+spec@arb_depth_texture@fbo-generatemipmap-formats@GL_DEPTH_COMPONENT32 NPOT,Fail
+spec@arb_depth_texture@texdepth,Fail
+spec@arb_depth_texture@texwrap formats,Fail
+spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT16,Fail
+spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT16- NPOT,Fail
+spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT16- swizzled,Fail
+spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT24,Fail
+spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT24- NPOT,Fail
+spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT24- swizzled,Fail
+spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT32,Fail
+spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT32- NPOT,Fail
+spec@arb_depth_texture@texwrap formats@GL_DEPTH_COMPONENT32- swizzled,Fail
+spec@arb_draw_elements_base_vertex@arb_draw_elements_base_vertex-drawelements,Fail
+spec@arb_draw_elements_base_vertex@arb_draw_elements_base_vertex-drawelements-user_varrays,Fail
+spec@arb_draw_elements_base_vertex@arb_draw_elements_base_vertex-negative-index,Fail
+spec@arb_draw_elements_base_vertex@arb_draw_elements_base_vertex-negative-index-user_varrays,Fail
+spec@arb_es2_compatibility@fbo blit from missing attachment (es2 completeness rules),Fail
+spec@arb_es2_compatibility@fbo blit to missing attachment (es2 completeness rules),Fail
+spec@arb_es2_compatibility@fbo-generatemipmap-formats,Fail
+spec@arb_es2_compatibility@fbo-generatemipmap-formats@GL_RGB565,Fail
+spec@arb_es2_compatibility@fbo-generatemipmap-formats@GL_RGB565 NPOT,Fail
+spec@arb_es2_compatibility@fbo-missing-attachment-clear,Fail
+spec@arb_es2_compatibility@texwrap formats,Fail
+spec@arb_es2_compatibility@texwrap formats@GL_RGB565,Fail
+spec@arb_es2_compatibility@texwrap formats@GL_RGB565- NPOT,Fail
+spec@arb_es2_compatibility@texwrap formats@GL_RGB565- swizzled,Fail
+spec@arb_fragment_program@fp-fragment-position,Fail
+spec@arb_fragment_program@fp-indirections2,Fail
+spec@arb_fragment_program@sparse-samplers,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit depth gl_depth24_stencil8,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit depth gl_depth_component16,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit depth gl_depth_component24,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit depth gl_depth_component32,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit depth_stencil gl_depth24_stencil8,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit stencil gl_depth24_stencil8,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit stencil gl_stencil_index1,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit stencil gl_stencil_index16,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit stencil gl_stencil_index4,Fail
+spec@arb_framebuffer_object@arb_framebuffer_object-depth-stencil-blit stencil gl_stencil_index8,Fail
+spec@arb_framebuffer_object@fbo blit from missing attachment,Fail
+spec@arb_framebuffer_object@fbo blit to missing attachment,Fail
+spec@arb_framebuffer_object@fbo-blit-stretch,Fail
+spec@arb_framebuffer_object@fbo-deriv,Fail
+spec@arb_framebuffer_object@fbo-generatemipmap-1d,Fail
+spec@arb_framebuffer_object@fbo-generatemipmap-3d,Fail
+spec@arb_framebuffer_object@fbo-generatemipmap-cubemap,Fail
+spec@arb_framebuffer_object@fbo-generatemipmap-cubemap s3tc_dxt1,Fail
+spec@arb_framebuffer_object@fbo-gl_pointcoord,Fail
+spec@arb_framebuffer_object@fbo-mipmap-copypix,Fail
+spec@arb_framebuffer_object@fbo-scissor-blit fbo,Fail
+spec@arb_framebuffer_object@fbo-scissor-blit window,Fail
+spec@arb_framebuffer_object@framebuffer-blit-levels draw depth,Fail
+spec@arb_framebuffer_object@framebuffer-blit-levels draw rgba,Fail
+spec@arb_framebuffer_object@framebuffer-blit-levels draw stencil,Fail
+spec@arb_framebuffer_object@framebuffer-blit-levels read depth,Fail
+spec@arb_framebuffer_object@framebuffer-blit-levels read rgba,Fail
+spec@arb_framebuffer_object@framebuffer-blit-levels read stencil,Fail
+spec@arb_framebuffer_object@framebuffer-blit-mipmap,Fail
+spec@arb_framebuffer_object@framebuffer-blit-oblong tall,Fail
+spec@arb_framebuffer_object@framebuffer-blit-oblong wide,Fail
+spec@arb_get_texture_sub_image@arb_get_texture_sub_image-get,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_size pname checks,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_size pname checks@GL_INTERNALFORMAT_ALPHA_SIZE,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_size pname checks@GL_INTERNALFORMAT_BLUE_SIZE,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_size pname checks@GL_INTERNALFORMAT_DEPTH_SIZE,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_size pname checks@GL_INTERNALFORMAT_GREEN_SIZE,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_size pname checks@GL_INTERNALFORMAT_RED_SIZE,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_type pname checks,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_type pname checks@GL_INTERNALFORMAT_ALPHA_TYPE,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_type pname checks@GL_INTERNALFORMAT_BLUE_TYPE,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_type pname checks@GL_INTERNALFORMAT_DEPTH_TYPE,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_type pname checks@GL_INTERNALFORMAT_GREEN_TYPE,Fail
+spec@arb_internalformat_query2@all internalformat_<x>_type pname checks@GL_INTERNALFORMAT_RED_TYPE,Fail
+spec@arb_internalformat_query2@api error checks,Fail
+spec@arb_internalformat_query2@individual most generic pname checks,Fail
+spec@arb_internalformat_query2@individual most generic pname checks@GL_GET_TEXTURE_IMAGE_FORMAT,Fail
+spec@arb_internalformat_query2@individual most generic pname checks@GL_SRGB_DECODE_ARB,Fail
+spec@arb_internalformat_query2@individual most generic pname checks@GL_TEXTURE_IMAGE_FORMAT,Fail
+spec@arb_internalformat_query2@max dimensions related pname checks,Fail
+spec@arb_internalformat_query2@max dimensions related pname checks@GL_MAX_COMBINED_DIMENSIONS,Fail
+spec@arb_internalformat_query2@max dimensions related pname checks@GL_MAX_HEIGHT,Fail
+spec@arb_internalformat_query2@max dimensions related pname checks@GL_MAX_WIDTH,Fail
+spec@arb_internalformat_query2@minmax check for samples/num_sample_counts,Fail
+spec@arb_map_buffer_alignment@arb_map_buffer_alignment-map-invalidate-range,Crash
+spec@arb_occlusion_query@occlusion_query_conform,Fail
+spec@arb_occlusion_query@occlusion_query_conform@GetObjivAval_multi2,Fail
+spec@arb_pixel_buffer_object@fbo-pbo-readpixels-small,Fail
+spec@arb_pixel_buffer_object@fbo-pbo-readpixels-small@GL_DEPTH_COMPONENT16-GL_DEPTH_COMPONENT,Fail
+spec@arb_pixel_buffer_object@fbo-pbo-readpixels-small@GL_DEPTH_COMPONENT24-GL_DEPTH_COMPONENT,Fail
+spec@arb_pixel_buffer_object@texsubimage-depth-formats pbo,Fail
+spec@arb_sampler_objects@framebufferblit,Fail
+spec@arb_sampler_objects@sampler-objects,Fail
+spec@arb_seamless_cube_map@arb_seamless_cubemap,Fail
+spec@arb_separate_shader_objects@getprogrampipelineiv,Crash
+spec@arb_shader_objects@getuniformlocation-array-of-struct-of-array,Fail
+spec@arb_texture_compression@fbo-generatemipmap-formats,Fail
+spec@arb_texture_compression@fbo-generatemipmap-formats@GL_COMPRESSED_RGB,Fail
+spec@arb_texture_compression@fbo-generatemipmap-formats@GL_COMPRESSED_RGB NPOT,Fail
+spec@arb_texture_compression@fbo-generatemipmap-formats@GL_COMPRESSED_RGBA,Fail
+spec@arb_texture_compression@fbo-generatemipmap-formats@GL_COMPRESSED_RGBA NPOT,Fail
+spec@arb_texture_cube_map@copyteximage cube,Fail
+spec@arb_texture_cube_map@cubemap-getteximage-pbo,Fail
+spec@arb_texture_float@fbo-alphatest-formats,Fail
+spec@arb_texture_float@fbo-alphatest-formats@GL_RGBA32F,Fail
+spec@arb_texture_float@fbo-clear-formats,Fail
+spec@arb_texture_float@fbo-clear-formats@GL_RGB16F,Fail
+spec@arb_texture_float@fbo-clear-formats@GL_RGB32F,Fail
+spec@arb_texture_float@fbo-clear-formats@GL_RGBA16F,Fail
+spec@arb_texture_float@fbo-clear-formats@GL_RGBA32F,Fail
+spec@arb_texture_float@fbo-colormask-formats,Fail
+# the masked-off channels read back as the 8 bit clear pattern reinterpreted
+# as fp32, so this passes only when the previous pass happened to leave the
+# right value there
+spec@arb_texture_float@fbo-colormask-formats@GL_RGB32F,Fail
+spec@arb_texture_float@fbo-colormask-formats@GL_RGBA16F,Fail
+spec@arb_texture_float@fbo-colormask-formats@GL_RGBA32F,Fail
+spec@arb_texture_float@fbo-generatemipmap-formats,Fail
+spec@arb_texture_float@fbo-generatemipmap-formats@GL_RGB16F,Fail
+spec@arb_texture_float@fbo-generatemipmap-formats@GL_RGB16F NPOT,Fail
+spec@arb_texture_float@fbo-generatemipmap-formats@GL_RGB32F,Fail
+spec@arb_texture_float@fbo-generatemipmap-formats@GL_RGB32F NPOT,Fail
+spec@arb_texture_float@fbo-generatemipmap-formats@GL_RGBA16F,Fail
+spec@arb_texture_float@fbo-generatemipmap-formats@GL_RGBA16F NPOT,Fail
+spec@arb_texture_float@fbo-generatemipmap-formats@GL_RGBA32F,Fail
+spec@arb_texture_float@fbo-generatemipmap-formats@GL_RGBA32F NPOT,Fail
+spec@arb_texture_float@texwrap formats,Fail
+spec@arb_texture_float@texwrap formats@GL_ALPHA16F_ARB,Fail
+spec@arb_texture_float@texwrap formats@GL_ALPHA16F_ARB- NPOT,Fail
+spec@arb_texture_float@texwrap formats@GL_ALPHA16F_ARB- swizzled,Fail
+spec@arb_texture_rectangle@1-1-linear-texture,Fail
+spec@arb_texture_rectangle@copyteximage rect,Fail
+spec@arb_texture_rectangle@fbo-blit rect,Fail
+spec@arb_texture_rectangle@glsl-fs-shadow2drect-02,Fail
+spec@arb_texture_rectangle@glsl-fs-shadow2drect-05,Fail
+spec@arb_texture_rectangle@glsl-fs-shadow2drect-07,Fail
+spec@arb_texture_rectangle@glsl-fs-shadow2drect-08,Fail
+spec@arb_texture_rectangle@tex-miplevel-selection gl2:texture() 2drectshadow,Fail
+spec@arb_texture_rectangle@tex-miplevel-selection gl2:textureproj 2drectshadow,Fail
+spec@arb_texture_rg@execution@fs-shadow2d-red-02,Fail
+spec@arb_texture_rg@fbo-clear-formats,Fail
+spec@arb_texture_rg@fbo-clear-formats-float,Fail
+spec@arb_texture_rg@fbo-clear-formats-float@GL_RG32F,Fail
+spec@arb_texture_rg@fbo-clear-formats@GL_R8,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats-float,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats-float@GL_R16F,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats-float@GL_R16F NPOT,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats-float@GL_R32F,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats-float@GL_R32F NPOT,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats-float@GL_RG16F,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats-float@GL_RG16F NPOT,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats-float@GL_RG32F,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats-float@GL_RG32F NPOT,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats@GL_R8,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats@GL_R8 NPOT,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats@GL_RG,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats@GL_RG NPOT,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats@GL_RG8,Fail
+spec@arb_texture_rg@fbo-generatemipmap-formats@GL_RG8 NPOT,Fail
+spec@arb_texture_rg@texwrap formats,Fail
+spec@arb_texture_rg@texwrap formats-float,Fail
+spec@arb_texture_rg@texwrap formats-float@GL_R16F,Fail
+spec@arb_texture_rg@texwrap formats-float@GL_R16F- NPOT,Fail
+spec@arb_texture_rg@texwrap formats-float@GL_R16F- swizzled,Fail
+spec@arb_texture_rg@texwrap formats-float@GL_RG16F,Fail
+spec@arb_texture_rg@texwrap formats-float@GL_RG16F- NPOT,Fail
+spec@arb_texture_rg@texwrap formats-float@GL_RG16F- swizzled,Fail
+spec@arb_texture_rg@texwrap formats@GL_R16,Fail
+spec@arb_texture_rg@texwrap formats@GL_R16- NPOT,Fail
+spec@arb_texture_rg@texwrap formats@GL_R16- swizzled,Fail
+spec@arb_texture_rg@texwrap formats@GL_R8,Fail
+spec@arb_texture_rg@texwrap formats@GL_R8- NPOT,Fail
+spec@arb_texture_rg@texwrap formats@GL_R8- swizzled,Fail
+spec@arb_texture_rg@texwrap formats@GL_RG16,Fail
+spec@arb_texture_rg@texwrap formats@GL_RG16- NPOT,Fail
+spec@arb_texture_rg@texwrap formats@GL_RG16- swizzled,Fail
+spec@arb_texture_rg@texwrap formats@GL_RG8,Fail
+spec@arb_texture_rg@texwrap formats@GL_RG8- NPOT,Fail
+spec@arb_texture_rg@texwrap formats@GL_RG8- swizzled,Fail
+spec@arb_texture_storage@texture-storage,Fail
+spec@arb_texture_storage@texture-storage@generate mipmap ,Fail
+spec@arb_texture_storage@texture-storage@generate mipmap (EXT_dsa),Fail
+spec@arb_vertex_program@arl,Crash
+spec@arb_vertex_program@big-param,Fail
+spec@arb_vertex_program@clip-plane-transformation arb,Fail
+spec@arb_vertex_program@instructions@arl,Crash
+spec@arb_vertex_program@minmax,Fail
+spec@arb_vertex_program@vp-address-01,Crash
+spec@arb_vertex_program@vp-arl-constant-array,Crash
+spec@arb_vertex_program@vp-arl-constant-array-huge,Crash
+spec@arb_vertex_program@vp-arl-constant-array-huge-offset,Crash
+spec@arb_vertex_program@vp-arl-constant-array-huge-offset-neg,Crash
+spec@arb_vertex_program@vp-arl-constant-array-huge-relative-offset,Crash
+spec@arb_vertex_program@vp-arl-constant-array-huge-varying,Crash
+spec@arb_vertex_program@vp-arl-constant-array-varying,Crash
+spec@arb_vertex_program@vp-arl-env-array,Crash
+spec@arb_vertex_program@vp-arl-local-array,Crash
+spec@arb_vertex_program@vp-arl-neg-array,Crash
+spec@arb_vertex_program@vp-arl-neg-array-2,Crash
+spec@arb_vertex_program@vp-max-array,Fail
+spec@arb_vertex_program@z-write,Fail
+spec@egl 1.4@largest possible eglcreatepbuffersurface and then glclear,Crash
+spec@egl_mesa_configless_context@basic,Fail
+spec@ext_debug_label@object-label_gl,Fail
+spec@ext_debug_label@object-label_gles2,Fail
+spec@ext_debug_label@object-label_gles3,Fail
+spec@ext_framebuffer_blit@fbo-blit,Fail
+spec@ext_framebuffer_blit@fbo-blit-check-limits,Fail
+spec@ext_framebuffer_blit@fbo-copypix,Fail
+spec@ext_framebuffer_multisample@alpha-blending,Fail
+spec@ext_framebuffer_multisample@alpha-blending slow_cc,Fail
+spec@ext_framebuffer_object@fbo-alphatest-nocolor,Fail
+spec@ext_framebuffer_object@fbo-alphatest-nocolor-ff,Fail
+spec@ext_framebuffer_object@fbo-blending-formats,Fail
+spec@ext_framebuffer_object@fbo-blending-formats@3,Fail
+spec@ext_framebuffer_object@fbo-clear-formats,Fail
+spec@ext_framebuffer_object@fbo-clear-formats@GL_R3_G3_B2,Fail
+spec@ext_framebuffer_object@fbo-colormask-formats,Fail
+spec@ext_framebuffer_object@fbo-colormask-formats@GL_R3_G3_B2,Fail
+spec@ext_framebuffer_object@fbo-colormask-formats@GL_RGB5,Fail
+spec@ext_framebuffer_object@fbo-copyteximage,Fail
+spec@ext_framebuffer_object@fbo-copyteximage-simple,Fail
+spec@ext_framebuffer_object@fbo-cubemap,Fail
+spec@ext_framebuffer_object@fbo-depthtex,Fail
+spec@ext_framebuffer_object@fbo-generatemipmap,Fail
+spec@ext_framebuffer_object@fbo-generatemipmap-filtering,Fail
+spec@ext_framebuffer_object@fbo-generatemipmap-nonsquare,Fail
+spec@ext_framebuffer_object@fbo-generatemipmap-npot,Fail
+spec@ext_framebuffer_object@fbo-generatemipmap-scissor,Fail
+spec@ext_framebuffer_object@fbo-generatemipmap-viewport,Fail
+spec@ext_framebuffer_object@getteximage-formats init-by-clear-and-render,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-export,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_p010,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_p012,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_p016,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_uyvy,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_vyuy,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_y210,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_y212,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_y216,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_y412,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_y416,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_yuyv,Fail
+spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_yvyu,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 1024 d=s=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 1024 d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 1024 ds=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 1024 s=d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 1024 s=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 146 d=s=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 146 d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 146 ds=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 146 s=d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 146 s=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 273 d=s=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 273 d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 273 ds=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 273 s=d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 273 s=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 292 d=s=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 292 d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 292 ds=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 292 s=d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 292 s=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 585 d=s=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 585 d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 585 ds=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 585 s=d=z24_s8,Fail
+spec@ext_packed_depth_stencil@depthstencil-render-miplevels 585 s=z24_s8,Fail
+spec@ext_packed_depth_stencil@fbo-blit-d24s8,Fail
+spec@ext_packed_depth_stencil@fbo-clear-formats,Fail
+spec@ext_packed_depth_stencil@fbo-clear-formats stencil,Fail
+spec@ext_packed_depth_stencil@fbo-clear-formats stencil@GL_DEPTH24_STENCIL8,Fail
+spec@ext_packed_depth_stencil@fbo-clear-formats stencil@GL_DEPTH_STENCIL,Fail
+spec@ext_packed_depth_stencil@fbo-clear-formats@GL_DEPTH24_STENCIL8,Fail
+spec@ext_packed_depth_stencil@fbo-clear-formats@GL_DEPTH_STENCIL,Fail
+spec@ext_packed_depth_stencil@fbo-depth-gl_depth24_stencil8-blit,Fail
+spec@ext_packed_depth_stencil@fbo-depth-gl_depth24_stencil8-copypixels,Fail
+spec@ext_packed_depth_stencil@fbo-depth-gl_depth24_stencil8-drawpixels,Fail
+spec@ext_packed_depth_stencil@fbo-depth-gl_depth24_stencil8-readpixels,Fail
+spec@ext_packed_depth_stencil@fbo-stencil-gl_depth24_stencil8-blit,Fail
+spec@ext_packed_depth_stencil@fbo-stencil-gl_depth24_stencil8-copypixels,Fail
+spec@ext_packed_depth_stencil@fbo-stencil-gl_depth24_stencil8-drawpixels,Fail
+spec@ext_packed_depth_stencil@fbo-stencil-gl_depth24_stencil8-readpixels,Fail
+spec@ext_packed_depth_stencil@readpixels-24_8,Fail
+spec@ext_packed_depth_stencil@texwrap formats,Fail
+spec@ext_packed_depth_stencil@texwrap formats@GL_DEPTH24_STENCIL8,Fail
+spec@ext_packed_depth_stencil@texwrap formats@GL_DEPTH24_STENCIL8- NPOT,Fail
+spec@ext_packed_depth_stencil@texwrap formats@GL_DEPTH24_STENCIL8- swizzled,Fail
+spec@ext_texture_compression_rgtc@compressedteximage gl_compressed_red_green_rgtc2_ext,Fail
+spec@ext_texture_compression_rgtc@compressedteximage gl_compressed_red_rgtc1_ext,Fail
+spec@ext_texture_compression_rgtc@fbo-generatemipmap-formats,Fail
+spec@ext_texture_compression_rgtc@fbo-generatemipmap-formats@GL_COMPRESSED_RED,Fail
+spec@ext_texture_compression_rgtc@fbo-generatemipmap-formats@GL_COMPRESSED_RED NPOT,Fail
+spec@ext_texture_compression_rgtc@fbo-generatemipmap-formats@GL_COMPRESSED_RED_RGTC1,Fail
+spec@ext_texture_compression_rgtc@fbo-generatemipmap-formats@GL_COMPRESSED_RED_RGTC1 NPOT,Fail
+spec@ext_texture_compression_rgtc@fbo-generatemipmap-formats@GL_COMPRESSED_RG,Fail
+spec@ext_texture_compression_rgtc@fbo-generatemipmap-formats@GL_COMPRESSED_RG NPOT,Fail
+spec@ext_texture_compression_rgtc@fbo-generatemipmap-formats@GL_COMPRESSED_RG_RGTC2,Fail
+spec@ext_texture_compression_rgtc@fbo-generatemipmap-formats@GL_COMPRESSED_RG_RGTC2 NPOT,Fail
+spec@ext_texture_compression_rgtc@rgtc-teximage-01,Fail
+spec@ext_texture_compression_rgtc@rgtc-teximage-02,Fail
+spec@ext_texture_compression_s3tc@fbo-generatemipmap-formats,Fail
+spec@ext_texture_compression_s3tc@fbo-generatemipmap-formats@GL_COMPRESSED_RGBA_S3TC_DXT1_EXT,Fail
+spec@ext_texture_compression_s3tc@fbo-generatemipmap-formats@GL_COMPRESSED_RGBA_S3TC_DXT1_EXT NPOT,Fail
+spec@ext_texture_compression_s3tc@fbo-generatemipmap-formats@GL_COMPRESSED_RGBA_S3TC_DXT3_EXT,Fail
+spec@ext_texture_compression_s3tc@fbo-generatemipmap-formats@GL_COMPRESSED_RGBA_S3TC_DXT3_EXT NPOT,Fail
+spec@ext_texture_compression_s3tc@fbo-generatemipmap-formats@GL_COMPRESSED_RGBA_S3TC_DXT5_EXT,Fail
+spec@ext_texture_compression_s3tc@fbo-generatemipmap-formats@GL_COMPRESSED_RGBA_S3TC_DXT5_EXT NPOT,Fail
+spec@ext_texture_compression_s3tc@fbo-generatemipmap-formats@GL_COMPRESSED_RGB_S3TC_DXT1_EXT,Fail
+spec@ext_texture_compression_s3tc@fbo-generatemipmap-formats@GL_COMPRESSED_RGB_S3TC_DXT1_EXT NPOT,Fail
+spec@ext_texture_compression_s3tc@getteximage-targets 2d s3tc,Fail
+spec@ext_texture_compression_s3tc@getteximage-targets cube s3tc,Fail
+spec@ext_texture_snorm@fbo-alphatest-formats,Fail
+spec@ext_texture_snorm@fbo-alphatest-formats@GL_RED_SNORM,Fail
+spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGB8_SNORM,Fail
+spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGBA8_SNORM,Fail
+spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGBA_SNORM,Fail
+spec@ext_texture_snorm@fbo-alphatest-formats@GL_RGB_SNORM,Fail
+spec@ext_texture_snorm@fbo-clear-formats,Fail
+spec@ext_texture_snorm@fbo-clear-formats@GL_RED_SNORM,Fail
+spec@ext_texture_snorm@fbo-clear-formats@GL_RGB8_SNORM,Fail
+spec@ext_texture_snorm@fbo-clear-formats@GL_RGBA8_SNORM,Fail
+spec@ext_texture_snorm@fbo-clear-formats@GL_RGBA_SNORM,Fail
+spec@ext_texture_snorm@fbo-clear-formats@GL_RGB_SNORM,Fail
+spec@ext_texture_snorm@fbo-colormask-formats,Fail
+spec@ext_texture_snorm@fbo-colormask-formats@GL_RED_SNORM,Fail
+spec@ext_texture_snorm@fbo-colormask-formats@GL_RGB8_SNORM,Fail
+spec@ext_texture_snorm@fbo-colormask-formats@GL_RGBA8_SNORM,Fail
+spec@ext_texture_snorm@fbo-colormask-formats@GL_RGBA_SNORM,Fail
+spec@ext_texture_snorm@fbo-colormask-formats@GL_RGB_SNORM,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RED_SNORM,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RED_SNORM NPOT,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RGB8_SNORM,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RGB8_SNORM NPOT,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RGBA8_SNORM,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RGBA8_SNORM NPOT,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RGBA_SNORM,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RGBA_SNORM NPOT,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RGB_SNORM,Fail
+spec@ext_texture_snorm@fbo-generatemipmap-formats@GL_RGB_SNORM NPOT,Fail
+spec@ext_texture_snorm@texwrap formats,Fail
+spec@ext_texture_snorm@texwrap formats@GL_R16_SNORM,Fail
+spec@ext_texture_snorm@texwrap formats@GL_R16_SNORM- NPOT,Fail
+spec@ext_texture_snorm@texwrap formats@GL_R16_SNORM- swizzled,Fail
+spec@ext_texture_snorm@texwrap formats@GL_R8_SNORM,Fail
+spec@ext_texture_snorm@texwrap formats@GL_R8_SNORM- NPOT,Fail
+spec@ext_texture_snorm@texwrap formats@GL_R8_SNORM- swizzled,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RG16_SNORM,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RG16_SNORM- NPOT,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RG16_SNORM- swizzled,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RG8_SNORM,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RG8_SNORM- NPOT,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RG8_SNORM- swizzled,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGB16_SNORM,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGB16_SNORM- NPOT,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGB16_SNORM- swizzled,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGB8_SNORM,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGB8_SNORM- NPOT,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGB8_SNORM- swizzled,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGBA16_SNORM,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGBA16_SNORM- NPOT,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGBA16_SNORM- swizzled,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGBA8_SNORM,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGBA8_SNORM- NPOT,Fail
+spec@ext_texture_snorm@texwrap formats@GL_RGBA8_SNORM- swizzled,Fail
+spec@glsl-1.10@built-in constants,Fail
+spec@glsl-1.10@built-in constants@gl_MaxVertexUniformComponents,Fail
+spec@glsl-1.10@execution@clipping@clip-plane-transformation clipvert_pos,Fail
+spec@glsl-1.10@execution@clipping@clip-plane-transformation fixed,Fail
+spec@glsl-1.10@execution@clipping@clip-plane-transformation pos_clipvert,Fail
+spec@glsl-1.10@execution@derivatives@glsl-derivs-abs,Fail
+spec@glsl-1.10@execution@derivatives@glsl-derivs-abs-sign,Fail
+spec@glsl-1.10@execution@derivatives@glsl-derivs-sign,Fail
+spec@glsl-1.10@execution@derivatives@glsl-derivs-swizzle,Fail
+spec@glsl-1.10@execution@derivatives@glsl-derivs-varyings,Fail
+spec@glsl-1.10@execution@fs-dfdx-accuracy,Warn
+spec@glsl-1.10@execution@fs-dfdy-accuracy,Warn
+spec@glsl-1.10@execution@fs-sign-times-abs,Fail
+spec@glsl-1.10@execution@fs-sign-times-neg-abs,Fail
+spec@glsl-1.10@execution@fs-sign-times-sign,Fail
+spec@glsl-1.10@execution@glsl-1.10-fragdepth,Fail
+spec@glsl-1.10@execution@glsl-fs-convolution-1,Fail
+spec@glsl-1.10@execution@glsl-fs-convolution-2,Crash
+spec@glsl-1.10@execution@glsl-fs-if-nested-loop,Fail
+spec@glsl-1.10@execution@glsl-fs-uniform-array-7,Fail
+spec@glsl-1.10@execution@glsl-vs-if-nested-loop,Fail
+spec@glsl-1.10@execution@glsl-vs-large-uniform-array,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_backcolor-flat-fixed,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_backcolor-flat-none,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_backcolor-flat-vertex,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_backcolor-smooth-vertex,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_backsecondarycolor-flat-fixed,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_backsecondarycolor-flat-none,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_backsecondarycolor-flat-vertex,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_backsecondarycolor-smooth-vertex,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_frontcolor-flat-vertex,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_frontcolor-smooth-vertex,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_frontsecondarycolor-flat-vertex,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-gl_frontsecondarycolor-smooth-vertex,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-other-flat-vertex,Fail
+spec@glsl-1.10@execution@interpolation@interpolation-none-other-smooth-vertex,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-shadow1d-02,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-shadow1d-05,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-shadow1d-07,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-shadow1d-08,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-shadow2d-02,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-shadow2d-05,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-shadow2d-07,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-shadow2d-08,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-texture2d-dependent-1,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-texture2d-dependent-4,Fail
+spec@glsl-1.10@execution@samplers@glsl-fs-texture2d-dependent-5,Fail
+spec@glsl-1.10@execution@temp-array-indexing@glsl-fs-vec4-indexing-temp-dst-in-nested-loop-combined,Crash
+spec@glsl-1.10@execution@temp-array-indexing@glsl-vs-vec4-indexing-temp-dst-in-nested-loop-combined,Crash
+spec@glsl-1.10@execution@variable-indexing@vs-output-array-vec2-index-wr-no-unroll,Fail
+spec@glsl-1.10@execution@varying-packing@simple float array,Fail
+spec@glsl-1.10@execution@varying-packing@simple float separate,Fail
+spec@glsl-1.10@execution@varying-packing@simple mat2 array,Fail
+spec@glsl-1.10@execution@varying-packing@simple mat2 separate,Fail
+spec@glsl-1.10@execution@varying-packing@simple mat3 array,Fail
+spec@glsl-1.10@execution@varying-packing@simple mat3 separate,Fail
+spec@glsl-1.10@execution@varying-packing@simple mat4 array,Fail
+spec@glsl-1.10@execution@varying-packing@simple mat4 separate,Fail
+spec@glsl-1.10@execution@varying-packing@simple vec2 array,Fail
+spec@glsl-1.10@execution@varying-packing@simple vec2 separate,Fail
+spec@glsl-1.10@execution@varying-packing@simple vec3 array,Fail
+spec@glsl-1.10@execution@varying-packing@simple vec3 separate,Fail
+spec@glsl-1.10@execution@varying-packing@simple vec4 array,Fail
+spec@glsl-1.10@execution@varying-packing@simple vec4 separate,Fail
+spec@glsl-1.10@execution@vs-nested-return-sibling-loop2,Fail
+spec@glsl-1.20@execution@clipping@fixed-clip-enables,Fail
+spec@glsl-1.20@execution@clipping@vs-clip-vertex-const-reject,Fail
+spec@glsl-1.20@execution@clipping@vs-clip-vertex-different-from-position,Fail
+spec@glsl-1.20@execution@clipping@vs-clip-vertex-enables,Fail
+spec@glsl-1.20@execution@clipping@vs-clip-vertex-equal-to-position,Fail
+spec@glsl-1.20@execution@clipping@vs-clip-vertex-homogeneity,Fail
+spec@glsl-1.20@execution@clipping@vs-clip-vertex-primitives,Fail
+spec@glsl-1.20@execution@fs-nan-builtin-max,Fail
+spec@glsl-1.20@execution@fs-nan-builtin-min,Fail
+spec@glsl-1.20@execution@fs-vec4-const-array-indirect-access-128-elements,Fail
+spec@glsl-1.20@execution@fs-vec4-const-array-indirect-access-256-elements,Crash
+spec@glsl-1.20@execution@uniform-initializer@fs-mat4-array,Fail
+spec@glsl-1.20@linker@invariant-propagation-globals,Crash
+spec@glsl-es-1.00@built-in constants,Fail
+spec@glsl-es-1.00@built-in constants@gl_MaxVertexUniformVectors,Fail
+spec@glsl-es-1.00@linker@glsl-no-glposition,Crash
+spec@intel_performance_query@intel_performance_query-issue_2235,Fail
+spec@khr_debug@object-label_gl,Fail
+spec@khr_debug@object-label_gles3,Fail
+spec@khr_debug@push-pop-group_gl,Fail
+spec@khr_debug@push-pop-group_gles3,Fail
+spec@khr_parallel_shader_compile@basic,Fail
+spec@nv_copy_image@nv_copy_image-simple --rb-to-rb,Fail
+spec@nv_copy_image@nv_copy_image-simple --rb-to-tex,Fail
+spec@nv_copy_image@nv_copy_image-simple --tex-to-tex,Fail
+spec@nv_fog_distance@simple draw - gl_eye_radial_nv,Fail
+spec@nv_texture_barrier@blending-in-shader,Fail
+spec@oes_draw_elements_base_vertex@oes_draw_elements_base_vertex-drawelements-instanced,Fail
+spec@oes_draw_elements_base_vertex@oes_draw_elements_base_vertex-drawrangeelements,Fail
+spec@oes_draw_texture@oes_draw_texture,Fail
+spec@oes_required_internalformat@renderbuffer,Fail
+spec@oes_texture_float@oes_texture_float,Fail
+spec@oes_texture_float@oes_texture_float half linear,Fail
+spec@sgis_generate_mipmap@gen-texsubimage,Fail

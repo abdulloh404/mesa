@@ -394,11 +394,22 @@ fd_blitter_clear_depth_stencil(struct pipe_context *pctx, struct pipe_surface *p
    fd_blitter_pipe_end(ctx);
 }
 
-static void
+static bool
 fd_blit_stencil_fallback(struct fd_context *ctx, const struct pipe_blit_info *info)
    assert_dt
 {
+   enum pipe_format stencil_format = util_format_stencil_only(info->src.format);
+   struct pipe_screen *pscreen = ctx->base.screen;
    struct pipe_surface dst_templ;
+
+   /* the fallback shader samples the stencil and masks one bit out of it */
+   if (stencil_format == PIPE_FORMAT_NONE ||
+       !pscreen->is_format_supported(pscreen, stencil_format,
+                                     info->src.resource->target,
+                                     info->src.resource->nr_samples,
+                                     info->src.resource->nr_storage_samples,
+                                     PIPE_BIND_SAMPLER_VIEW))
+      return false;
 
    util_blitter_default_dst_texture(&dst_templ, info->dst.resource,
                                     info->dst.level, info->dst.box.z);
@@ -415,6 +426,8 @@ fd_blit_stencil_fallback(struct fd_context *ctx, const struct pipe_blit_info *in
       ctx->blitter, info->dst.resource, info->dst.level, &info->dst.box,
       info->src.resource, info->src.level, &info->src.box,
       info->scissor_enable ? &info->scissor : NULL);
+
+   return true;
 }
 
 /**
@@ -434,7 +447,8 @@ fd_blit(struct pipe_context *pctx, const struct pipe_blit_info *blit_info)
       return true;
 
    if (info.mask & PIPE_MASK_S) {
-      fd_blit_stencil_fallback(ctx, &info);
+      if (!fd_blit_stencil_fallback(ctx, &info))
+         DBG("cannot blit stencil, skipping");
       info.mask &= ~PIPE_MASK_S;
       if (!info.mask)
          return true;

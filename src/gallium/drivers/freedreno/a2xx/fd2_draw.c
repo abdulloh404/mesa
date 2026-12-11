@@ -151,6 +151,13 @@ fd2_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *pinfo,
    if (!ctx->prog.fs || !ctx->prog.vs)
       return false;
 
+   /* without a colour buffer the pixel export has nowhere to go and hangs */
+   if (!ctx->batch->framebuffer.cbufs[0].texture)
+      return false;
+
+   if (!fd2_program_ok(ctx))
+      return false;
+
    if (pinfo->mode != MESA_PRIM_COUNT && !indirect && !pinfo->primitive_restart &&
        !u_trim_pipe_prim(pinfo->mode, (unsigned *)&pdraw->count))
       return false;
@@ -449,8 +456,15 @@ fd2_clear_fast(struct fd_context *ctx, unsigned buffers,
    if (!is_a20x(ctx->screen))
       return false;
 
-   if (buffers & PIPE_CLEAR_COLOR)
-      color_size = util_format_get_blocksizebits(format) == 32;
+   if (buffers & PIPE_CLEAR_COLOR) {
+      unsigned bits = util_format_get_blocksizebits(format);
+
+      /* clear_fast() repeats one 32 bit pattern */
+      if (bits != 16 && bits != 32)
+         return false;
+
+      color_size = bits == 32;
+   }
 
    if (buffers & (PIPE_CLEAR_DEPTH | PIPE_CLEAR_STENCIL)) {
       /* no fast clear when clearing only one component of depth+stencil buffer */
@@ -541,6 +555,10 @@ fd2_clear(struct fd_context *ctx, enum fd_buffer_mask buffers,
    struct fd_ringbuffer *ring = ctx->batch->draw;
    struct pipe_framebuffer_state *fb = &ctx->batch->framebuffer;
 
+   /* hangs without a colour buffer, as in fd2_draw_vbo() */
+   if (!fb->cbufs[0].texture)
+      return false;
+
    if (fd2_clear_fast(ctx, buffers, color, depth, stencil))
       goto dirty;
 
@@ -578,7 +596,8 @@ fd2_clear(struct fd_context *ctx, enum fd_buffer_mask buffers,
       if (buffers & FD_BUFFER_COLOR) {
          OUT_PKT3(ring, CP_SET_CONSTANT, 2);
          OUT_RING(ring, CP_REG(REG_A2XX_CLEAR_COLOR));
-         OUT_RING(ring, pack_rgba(PIPE_FORMAT_R8G8B8A8_UNORM, color->f));
+         OUT_RING(ring, pack_rgba(pipe_surface_format(&fb->cbufs[0]),
+                                  color->f));
       }
 
       if (buffers & (FD_BUFFER_DEPTH | FD_BUFFER_STENCIL)) {

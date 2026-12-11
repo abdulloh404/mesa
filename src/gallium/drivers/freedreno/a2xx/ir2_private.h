@@ -12,6 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "util/log.h"
+
 #include "ir2/instr-a2xx.h"
 #include "fd2_program.h"
 #include "ir2.h"
@@ -129,6 +131,7 @@ struct ir2_sched_instr {
 
 struct ir2_context {
    struct fd2_shader_stateobj *so;
+   bool error;
 
    unsigned block_idx, pred_idx;
    uint8_t pred;
@@ -147,6 +150,7 @@ struct ir2_context {
 
    struct ir2_shader_info *info;
    struct ir2_frag_linkage *f;
+   struct ir2_shader_key *key;
    uint16_t tex_mag_switchover;
 
    int prev_export;
@@ -205,8 +209,8 @@ enum {
 
 #define compile_error(ctx, args...)                                            \
    ({                                                                          \
-      printf(args);                                                            \
-      assert(0);                                                               \
+      mesa_loge(args);                                                         \
+      (ctx)->error = true;                                                     \
    })
 
 static inline struct ir2_src
