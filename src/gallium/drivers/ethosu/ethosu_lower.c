@@ -4139,47 +4139,151 @@ ethosu_search_block_configs(struct ethosu_subgraph *subgraph)
    }
 }
 
+static bool
+ethosu_should_stage_weights(const struct ethosu_operation *operation)
+{
+   return operation->type == ETHOSU_OPERATION_TYPE_CONVOLUTION &&
+          operation->conv.weights_in_sram;
+}
+
+static unsigned
+ethosu_weight_slice_depth(const struct ethosu_subgraph *subgraph,
+                          const struct ethosu_operation *operation,
+                          const struct ethosu_operation *next)
+{
+   const struct ethosu_ml_device *device = ethosu_ml_device(subgraph->base.device);
+   const struct ethosu_feature_map *ofm = &operation->ofm;
+
+   if (device->is_u65 || !device->sram_size ||
+       !ethosu_should_stage_weights(operation) ||
+       operation->kernel.depthwise ||
+       operation->conv.depthwise || operation->reuses_coefs ||
+       (next && next->reuses_coefs) || operation->lut.size ||
+       !ethosu_is_feature_map_in_io(ofm) || ofm->tiles.addresses[0] ||
+       ofm->shape.depth != ofm->tensor->shape.depth ||
+       ofm->shape.width != ofm->tensor->shape.width ||
+       ofm->shape.height != ofm->tensor->shape.height)
+      return 0;
+
+   /* Small pointwise convolutions on narrow maps can overlap uploads even
+    * when their weights are smaller than the general slicing threshold. */
+   bool small_pointwise = operation->kernel.width == 1 &&
+                          operation->kernel.height == 1 &&
+                          ofm->shape.width <= 5;
+   unsigned min_weights = (small_pointwise ? 16 : 64) * 1024;
+
+   /* Extra dispatches can outweigh the upload overlap on wider maps. */
+   if (!small_pointwise && ofm->shape.height > 1 && ofm->shape.width > 1 &&
+       (ofm->shape.width > operation->block_config.ofm_block.width ||
+        ofm->shape.width > ofm->shape.height / 2))
+      return 0;
+
+   /* Stage a few channel bricks at a time so the next upload can overlap
+    * compute. Part-kernel convolutions use smaller slices because each
+    * output channel tends to carry more coefficients. */
+   unsigned depth = operation->block_config.is_partkernel ? 32 : 64;
+
+   if (operation->conv.weight_data_size <= min_weights ||
+       ofm->shape.depth <= 2 * depth ||
+       operation->conv.weight_data_size % ofm->shape.depth)
+      return 0;
+
+   unsigned bytes_per_channel = operation->conv.weight_data_size / ofm->shape.depth;
+
+   /* Keep both slices well below the SRAM budget to leave room for feature
+    * maps and encoded coefficient alignment. */
+   if ((uint64_t)bytes_per_channel * depth > device->sram_size / 4)
+      return 0;
+
+   return depth;
+}
+
+static void
+ethosu_encode_weight_slices(struct ethosu_subgraph *subgraph,
+                            struct ethosu_operation *operation,
+                            unsigned slice_depth)
+{
+   const struct ethosu_feature_map *ofm = &operation->ofm;
+   unsigned channel_size = operation->conv.weight_data_size / ofm->shape.depth;
+   bool brick = ofm->tensor->layout == ETHOSU_LAYOUT_NHCWB16;
+
+   for (unsigned first = 0; first < ofm->shape.depth; first += slice_depth) {
+      struct ethosu_operation slice = *operation;
+      unsigned channels = MIN2(ofm->shape.depth - first, slice_depth);
+      unsigned steps = brick ? first / 16 : first;
+
+      slice.ofm.shape.depth = channels;
+      slice.ofm.tiles.addresses[0] = steps * ofm->stride.c;
+      slice.conv.weight_data_size = channels * channel_size;
+      if (operation->kernel.scales)
+         slice.kernel.scales += first;
+      if (operation->kernel.zero_points)
+         slice.kernel.zero_points += first;
+      int32_t *bias = operation->conv.bias_data;
+      fill_coefs(subgraph, &slice, bias ? bias + first : NULL,
+                 operation->conv.weight_data + first * channel_size,
+                 slice.conv.weight_data_size);
+
+      /* The slices borrow pointers only until their coefficients are encoded. */
+      slice.conv.weight_data = NULL;
+      slice.conv.bias_data = NULL;
+      slice.kernel.scales = NULL;
+      slice.kernel.zero_points = NULL;
+      util_dynarray_append(&subgraph->operations, slice);
+   }
+
+   free(operation->conv.weight_data);
+   free(operation->conv.bias_data);
+   free(operation->kernel.scales);
+   free(operation->kernel.zero_points);
+}
+
 static void
 ethosu_encode_weights(struct ethosu_subgraph *subgraph)
 {
+   struct util_dynarray original = subgraph->operations;
+   unsigned count =
+      util_dynarray_num_elements(&original, struct ethosu_operation);
    struct ethosu_operation *owner = NULL;
 
-   util_dynarray_foreach (&subgraph->operations, struct ethosu_operation,
-                          operation) {
-      if (operation->type != ETHOSU_OPERATION_TYPE_CONVOLUTION ||
-          ethosu_operation_is_matmul(operation))
-         continue;
+   subgraph->operations = UTIL_DYNARRAY_INIT;
+   for (unsigned i = 0; i < count; i++) {
+      struct ethosu_operation *operation =
+         util_dynarray_element(&original, struct ethosu_operation, i);
 
-      if (operation->reuses_coefs) {
-         assert(owner);
-         operation->conv.weights = owner->conv.weights;
-         operation->conv.scales = owner->conv.scales;
-         operation->conv.scale = owner->conv.scale;
-         operation->conv.shift = owner->conv.shift;
-         continue;
+      if (operation->type == ETHOSU_OPERATION_TYPE_CONVOLUTION) {
+         if (operation->reuses_coefs) {
+            assert(owner);
+            operation->conv.weights = owner->conv.weights;
+            operation->conv.scales = owner->conv.scales;
+            operation->conv.scale = owner->conv.scale;
+            operation->conv.shift = owner->conv.shift;
+         } else {
+            const struct ethosu_operation *next = i + 1 < count ? util_dynarray_element(&original, struct ethosu_operation, i + 1) : NULL;
+            unsigned depth = ethosu_weight_slice_depth(subgraph, operation, next);
+
+            if (depth) {
+               ethosu_encode_weight_slices(subgraph, operation, depth);
+               owner = NULL;
+               continue;
+            }
+
+            fill_coefs(subgraph, operation, operation->conv.bias_data,
+                       operation->conv.weight_data, operation->conv.weight_data_size);
+            owner = operation;
+         }
       }
 
-      fill_coefs(subgraph, operation, operation->conv.bias_data,
-                 operation->conv.weight_data,
-                 operation->conv.weight_data_size);
-
-      owner = operation;
+      util_dynarray_append(&subgraph->operations, *operation);
    }
-}
 
-static bool
-ethosu_weights_in_sram(struct ethosu_subgraph *subgraph,
-                       const struct ethosu_operation *operation)
-{
-   return operation->type == ETHOSU_OPERATION_TYPE_CONVOLUTION &&
-          operation->conv.weights_in_sram &&
-          ethosu_coefficient_size(operation) <=
-             ethosu_ml_device(subgraph->base.device)->sram_size;
+   util_dynarray_fini(&original);
 }
 
 static void
 ethosu_insert_dma_operations(struct ethosu_subgraph *subgraph)
 {
+   const struct ethosu_ml_device *device = ethosu_ml_device(subgraph->base.device);
    struct util_dynarray lowered = subgraph->operations;
 
    subgraph->operations = UTIL_DYNARRAY_INIT;
@@ -4189,7 +4293,8 @@ ethosu_insert_dma_operations(struct ethosu_subgraph *subgraph)
       struct ethosu_operation operation = *lowered_operation;
       struct ethosu_operation dma_operation;
 
-      if (ethosu_weights_in_sram(subgraph, &operation)) {
+      if (ethosu_should_stage_weights(&operation) &&
+          ethosu_coefficient_size(&operation) <= device->sram_size) {
          operation_set_defaults(&dma_operation);
          ethosu_lower_dma(&operation, &dma_operation);
          if (!operation.reuses_coefs)
