@@ -116,6 +116,16 @@ struct amdgpu_bo_real {
    /* Heap to release client pointer range to on unmap. */
    struct amdgpu_clientptr_heap *clientptr_heap;
    struct list_head clientptr_heap_link;
+
+   /* Client pointer address range the buffer is mapped to, parallel to normal maps. */
+   struct amdgpu_clientptr_range *clientptr_range;
+   simple_mtx_t clientptr_range_lock;
+   int clientptr_map_count;
+};
+
+struct amdgpu_clientptr_range {
+   struct pipe_clientptr_range b;
+   struct list_head free_ranges_link;
 };
 
 struct amdgpu_clientptr_heap {
@@ -123,6 +133,13 @@ struct amdgpu_clientptr_heap {
    struct amdgpu_winsys *aws;
 
    struct pb_slabs slabs;
+
+   struct list_head bos;
+   simple_mtx_t bos_lock;
+
+   /* Once a buffer in bos is destroyed, clientptr_range is moved here. */
+   struct list_head free_ranges;
+   simple_mtx_t free_ranges_lock;
 
    bool dead;
    struct list_head aws_link;

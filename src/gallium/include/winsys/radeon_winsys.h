@@ -33,6 +33,7 @@
 #include "pipebuffer/pb_buffer.h"
 
 struct ac_pm4_state;
+struct pipe_clientptr_range;
 struct radeon_clientptr_heap;
 
 /* Tiling flags. */
@@ -550,6 +551,47 @@ struct radeon_winsys {
    void (*clientptr_heap_destroy)(struct radeon_winsys *rws,
                                   struct radeon_clientptr_heap *clientptr_heap);
 
+   /**
+    * Map a buffer object to a client pointer address range in its heap.
+    *
+    * \param buf                  A winsys buffer object to map.
+    * \param new_clientptr_range  Can point to an unused client pointer range.
+    *                             If consumed, the object is emptied.
+    *
+    * \note \param buf must belong to a clientptr_heap.
+    *
+    * \return true if the bo can be mapped: in this case either
+    *            - \param ptr is set to the mapped address,
+    *         or if a new range is needed
+    *            - \param range_size is set to the needed size of \param new_clientptr_range
+    *
+    * \return false on failure
+    */
+   bool (*buffer_map_clientptr)(struct radeon_winsys *rws, struct pb_buffer_lean *buf,
+                                struct pipe_clientptr_range *new_clientptr_range,
+                                uint8_t **ptr, uint32_t *range_size);
+
+   /**
+    * Unmap a buffer object from a client pointer address range.
+    *
+    * \param buf       A winsys buffer object to unmap.
+    */
+   void (*buffer_unmap_clientptr)(struct radeon_winsys *rws, struct pb_buffer_lean *buf);
+
+   /**
+    * Reclaim an unused client pointer address in a client pointer address range heap.
+    *
+    * \param clientptr_heap Heap potentially holding unused address ranges.
+    * \param release_all    If true, all ranges not currently mapped can be reclaimed.
+    *                       If false, ranges which can be reused for following mappings
+    *                       are excluded.
+    * \param range          The reclaimed range.
+    *
+    * \return true if any range could be reclaimed.
+    */
+   bool (*clientptr_reclaim)(struct radeon_winsys *rws,
+                             struct radeon_clientptr_heap *clientptr_heap,
+                             bool release_all, struct pipe_clientptr_range *range);
 
    /**************************************************************************
     * Command submission.
