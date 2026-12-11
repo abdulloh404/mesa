@@ -152,43 +152,6 @@ v3d_render_condition(struct pipe_context *pipe,
         v3d->cond_mode = mode;
 }
 
-/* helpers for multisync common code */
-static void *
-multisync_zalloc(void *mem_ctx, size_t size)
-{
-        struct v3d_context *v3d = mem_ctx;
-        return rzalloc_size(v3d, size);
-}
-
-static void
-multisync_free(void *mem_ctx, void *ptr)
-{
-        ralloc_free(ptr);
-}
-
-static bool
-multisync_set(struct v3d_context *v3d, struct v3d_multisync *ms,
-              struct v3d_submit_sync_info *sync_info,
-              struct drm_v3d_extension *next, enum v3d_queue wait_stage)
-{
-        assert(ms);
-        ms->ops.zalloc = multisync_zalloc;
-        ms->ops.free = multisync_free;
-        ms->ops.mem_ctx = NULL;
-
-        bool ret = v3d_multisync_init(ms, wait_stage,
-                                      sync_info->waits,
-                                      sync_info->wait_count,
-                                      sync_info->signals,
-                                      sync_info->signal_count,
-                                      next);
-
-        if (!ret)
-                mesa_loge("Multisync Set Failed");
-
-        return ret;
-}
-
 uint64_t
 v3d_get_timestamp(struct pipe_context *pctx)
 {
