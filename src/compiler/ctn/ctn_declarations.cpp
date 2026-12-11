@@ -5,6 +5,7 @@
  */
 
 #include "ctn_declarations.h"
+#include "ctn_expressions.h"
 #include "ctn_emit_nir.h"
 #include "ctn_types.h"
 #include "nir_builder.h"
@@ -168,6 +169,8 @@ ctn_emit_var_declaration(struct ctn_ast_declaration_build_ctx *ctx)
       nir_deref_instr *deref = nir_build_deref_var(var_ctx->init_builder, var->nir);
       nir_decl_array_length(ctx->ir_ctx->global_init_builder, &deref->def, ctx->specialized_size.nir);
    }
+   if (ctx->init_expr)
+      ctn_init_variable(ctx->ir_ctx, var_ctx->init_builder, ctx->cur_impl, var, ctx->init_expr);
 }
 
 static void
@@ -265,11 +268,15 @@ ctn_emit_type_from_specifiers(struct ctn_ast_declaration_build_ctx *ctx, struct 
             break;
          case CTN_AST_ATTRIBUTE_NIR_INTRINSIC:
             ctx->is_intrinsic = true;
-            /* intrinsic index evaluation goes here later */
+            if (!ctn_ast_constant_evaluate_expression(ctx->ir_ctx, spec->specifier.attrib_info.value,
+                                                      &ctx->nir_op_index))
+               ctn_err(spec, "NIR intrinsic attribute is not a constant expression");
             break;
          case CTN_AST_ATTRIBUTE_NIR_ALU:
             ctx->is_alu = true;
-            /* op index evaluation goes here later */
+            if (!ctn_ast_constant_evaluate_expression(ctx->ir_ctx, spec->specifier.attrib_info.value,
+                                                      &ctx->nir_op_index))
+               ctn_err(spec, "NIR ALU attribute is not a constant expression");
             break;
          }
          break;
@@ -341,7 +348,8 @@ ctn_emit_type_from_specifiers(struct ctn_ast_declaration_build_ctx *ctx, struct 
             for (struct ctn_ast_enumerator *enumerator = spec->specifier.enum_info.enumerators; enumerator;
                  enumerator = enumerator->next) {
                if (enumerator->value_expr) {
-                  /* evaluating enum values goes here later */
+                  if (!ctn_ast_constant_evaluate_expression(ctx->ir_ctx, enumerator->value_expr, &value))
+                     ctn_err(spec, "Enum value is not constant");
                }
                uint64_t *val_storage = ctn_alloc<uint64_t>(ctx->ir_ctx->ir);
                *val_storage = value;
@@ -512,8 +520,9 @@ ctn_emit_declarator(struct ctn_ast_declaration_build_ctx *ctx, struct ctn_ast_de
          ctx->init_expr = declarator->initializer_expr;
       }
       if (declarator->bitcount_expr) {
-         uint64_t bitcountval = 0;
-         /* Evaluating bit count goes here later */
+         uint64_t bitcountval;
+         if (!ctn_ast_constant_evaluate_expression(ctx->ir_ctx, declarator->bitcount_expr, &bitcountval))
+            ctn_err(declarator, "Bit Count value is not constant");
          ctx->bitcount = bitcountval;
       }
 
@@ -540,7 +549,21 @@ ctn_emit_declarator(struct ctn_ast_declaration_build_ctx *ctx, struct ctn_ast_de
          bool specialized_size = false;
 
          if (declarator->array.size_expr) {
-            /* Evaluating array size goes here later */
+            if (!ctn_ast_constant_evaluate_expression(ctx->ir_ctx, declarator->array.size_expr, &num_elems)) {
+               struct ctn_ast_statement_build_ctx size_stmt_ctx = {
+                  .ir_ctx = ctx->ir_ctx,
+                  .cur_impl = ctx->cur_impl,
+                  .cur_func = ctx->cur_func,
+                  .nir_b = ctx->ir_ctx->global_init_builder,
+               };
+               struct ctn_value res = ctn_emit_expression(&size_stmt_ctx, declarator->array.size_expr, false);
+               struct ctn_def def = ctn_get_rvalue(&size_stmt_ctx, declarator->array.size_expr, &res);
+               if (!ctn_types_compatible(ctn_long(ctx->ir_ctx->ir, 1, false), def.type))
+                  ctn_err(declarator->array.size_expr, "Array size expression not of integer type");
+
+               array_ctx.specialized_size = def;
+               specialized_size = true;
+            }
          } else {
             num_elems = 0;
          }

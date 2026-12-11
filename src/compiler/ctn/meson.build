@@ -32,6 +32,7 @@ libctn_compiler_files = files(
   'ctn_ast_print.cpp',
   'ctn_declarations.cpp',
   'ctn_emit_nir.cpp',
+  'ctn_expressions.cpp',
   'ctn_parser_util.cpp',
   'ctn_types.cpp',
 )
@@ -47,4 +48,17 @@ prog_ctn = executable(
   'ctn_standalone.cpp',
   link_with: libctn_compiler,
   dependencies: [idep_nir, idep_mesautil],
+)
+
+libctn = static_library('ctn',
+  [
+    'ctn_read_binary.c',
+    'ctn.h'
+  ],
+  dependencies: [idep_nir, idep_mesautil],
+)
+
+idep_ctn = declare_dependency(
+  link_with: [libctn],
+  include_directories: ['.']
 )
