@@ -1123,6 +1123,7 @@ struct RegisterDemand {
       sgpr = std::max(sgpr, other.sgpr);
    }
 };
+static_assert(sizeof(RegisterDemand) == 4, "Unexpected padding");
 
 struct ABI {
    struct GPRRange {
@@ -1134,7 +1135,10 @@ struct ABI {
       GPRRange clobbered_size;
       GPRRange preserved_size;
       bool clobbered_first;
+      uint8_t padding[3];
    };
+   static_assert(sizeof(GPRRange) == 4, "Unexpected padding");
+   static_assert(sizeof(RegisterBlock) == 12, "Unexpected padding");
 
    RegisterBlock block_size;
    /* Maximum number of registers allowed to be used by parameters */
@@ -1183,6 +1187,7 @@ struct ABI {
       return reg_limit - numClobbered(reg_limit);
    }
 };
+static_assert(sizeof(ABI) == 16, "Unexpected padding");
 
 static constexpr ABI rtRaygenABI = {
    ABI::RegisterBlock{
@@ -1946,6 +1951,7 @@ struct Pseudo_call_instruction : public Instruction {
 
    ABI abi;
 };
+static_assert(sizeof(Pseudo_call_instruction) == 40, "Unexpected padding");
 
 inline bool
 Instruction::hasPrecoloredGPRs() const noexcept
