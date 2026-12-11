@@ -231,10 +231,13 @@ gen_byte_offset(const struct intel_device_info *devinfo,
    }
 
    case GEN_ARF: {
-      /* The accumulator is as wide as a GRF; other ARFs are 32 bytes. */
+      /* The accumulator is as wide as a GRF; The scalar gather file is 64
+       * bytes on Xe3p+; other ARFs are 32 bytes.
+       */
       const unsigned reg_size =
          op.nr >= GEN_ARF_ACCUMULATOR && op.nr < GEN_ARF_FLAG
-            ? devinfo->grf_size : 32;
+            ? devinfo->grf_size :
+         op.nr == GEN_ARF_SCALAR ? 64 : 32;
       unsigned subnr = op.subnr + bytes;
       op.nr += subnr / reg_size;
       op.subnr = subnr % reg_size;
