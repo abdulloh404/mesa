@@ -4140,10 +4140,25 @@ ethosu_search_block_configs(struct ethosu_subgraph *subgraph)
 }
 
 static bool
-ethosu_should_stage_weights(const struct ethosu_operation *operation)
+ethosu_should_stage_weights(const struct ethosu_operation *operation,
+                            bool shared_weights)
 {
-   return operation->type == ETHOSU_OPERATION_TYPE_CONVOLUTION &&
-          operation->conv.weights_in_sram;
+   if (operation->type != ETHOSU_OPERATION_TYPE_CONVOLUTION ||
+       !operation->conv.weights_in_sram)
+      return false;
+
+   /* A convolution that fits one spatial block can read its weights
+    * from their original storage and avoid a separate DMA upload. For
+    * spatial kernels, only stream if the output also fits the block's depth,
+    * since larger weights can benefit from overlapping the upload. */
+   bool pointwise = operation->kernel.width == 1 && operation->kernel.height == 1;
+
+   return operation->conv.depthwise ||
+          shared_weights ||
+          (!pointwise &&
+           operation->ofm.shape.depth > operation->block_config.ofm_block.depth) ||
+          operation->ofm.shape.width > operation->block_config.ofm_block.width ||
+          operation->ofm.shape.height > operation->block_config.ofm_block.height;
 }
 
 static unsigned
@@ -4167,7 +4182,7 @@ ethosu_weight_slice_depth(const struct ethosu_subgraph *subgraph,
                         operation->kernel.width == 3 && operation->kernel.height == 3;
 
    if (device->is_u65 || !device->sram_size ||
-       !ethosu_should_stage_weights(operation) ||
+       !ethosu_should_stage_weights(operation, false) ||
        operation->kernel.depthwise ||
        operation->conv.depthwise || operation->reuses_coefs ||
        (next && next->reuses_coefs) || operation->lut.size ||
@@ -4300,20 +4315,23 @@ ethosu_insert_dma_operations(struct ethosu_subgraph *subgraph)
 {
    const struct ethosu_ml_device *device = ethosu_ml_device(subgraph->base.device);
    struct util_dynarray lowered = subgraph->operations;
+   unsigned count = util_dynarray_num_elements(&lowered, struct ethosu_operation);
 
    subgraph->operations = UTIL_DYNARRAY_INIT;
 
-   util_dynarray_foreach (&lowered, struct ethosu_operation,
-                          lowered_operation) {
-      struct ethosu_operation operation = *lowered_operation;
+   for (unsigned i = 0; i < count; i++) {
+      struct ethosu_operation operation =
+         *util_dynarray_element(&lowered, struct ethosu_operation, i);
+      const struct ethosu_operation *next = i + 1 < count ? util_dynarray_element(&lowered, struct ethosu_operation, i + 1) : NULL;
       struct ethosu_operation dma_operation;
 
-      if (ethosu_should_stage_weights(&operation) &&
+      if (!operation.reuses_coefs &&
+          ethosu_should_stage_weights(&operation,
+                                      next && next->reuses_coefs) &&
           ethosu_coefficient_size(&operation) <= device->sram_size) {
          operation_set_defaults(&dma_operation);
          ethosu_lower_dma(&operation, &dma_operation);
-         if (!operation.reuses_coefs)
-            util_dynarray_append(&subgraph->operations, dma_operation);
+         util_dynarray_append(&subgraph->operations, dma_operation);
       }
 
       if (operation.lut.size && !operation.reuses_coefs) {
