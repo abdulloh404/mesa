@@ -906,13 +906,14 @@ anv_h264_emit_mfx_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
          ANV_VID_ATTR(cmd->device,
                       buf.OriginalUncompressedPictureSourceAddress.bo);
 
-#if GFX_VER >= 12
-      /* BRC: the MFX frame statistics stream out into the PAK stats buffer the
-       * HuC BRC Update kernel reads(region 2). */
-      if (brc_enabled)
-         buf.StreamOutDataDestinationAddress =
-            ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_STATS);
-#endif
+      /* For BRC: the MFX frame statistics stream out into the PAK stats buffer the
+       * HuC BRC Update kernel reads(region 2).
+       *
+       * For Encode feedback2: this provides the number of blocks for each MB type such as
+       * Intra16x16/Intra8x8/Intra4x4/Inter16x16/Inter16x8/Inter8x16/Inter8x8/InterSkip16x16.
+       */
+      buf.StreamOutDataDestinationAddress =
+         ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT);
       buf.StreamOutDataDestinationAttributes =
          ANV_VID_ATTR(cmd->device, buf.StreamOutDataDestinationAddress.bo);
 
@@ -957,7 +958,7 @@ anv_h264_emit_mfx_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
        */
       if (brc_enabled)
          buf.MBStatusBufferAddress =
-            ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_STATS);
+            ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT);
 #endif
       buf.MBStatusBufferAttributes =
          ANV_VID_ATTR(cmd->device, buf.MBStatusBufferAddress.bo);

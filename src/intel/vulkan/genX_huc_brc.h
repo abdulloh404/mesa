@@ -865,7 +865,7 @@ anv_h264_brc_emit_huc_update(struct anv_cmd_buffer *cmd,
 
       regions[0] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_HISTORY);
       regions[1] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_VDENC_STATS);
-      regions[2] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_STATS);
+      regions[2] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT);
       regions[3] = anv_cmd_buffer_temporary_state_address(cmd, input_slb_state);
       regions[5] = anv_cmd_buffer_temporary_state_address(cmd, cd_state);
       regions[6] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_EXEC_SLB);

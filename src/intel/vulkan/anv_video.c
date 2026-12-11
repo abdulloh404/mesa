@@ -772,6 +772,8 @@ get_h264_video_mem_size(struct anv_video_session *vid, uint32_t mem_idx)
       return width_in_mb * 64 * 2;
    case ANV_VID_MEM_H264_MPR_ROW_SCRATCH:
       return width_in_mb * 64 * 2;
+   case ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT:
+      return 4096;
    default:
       UNREACHABLE("unknown memory");
    }
@@ -994,8 +996,9 @@ get_h264_video_session_mem_reqs(struct anv_device *dev,
                           pVideoSessionMemoryRequirementsCount);
 
    bool enc = (vid->vk.op & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR);
+   uint32_t mem_cnt = !enc ? ANV_VID_MEM_H264_DEC_MAX : ANV_VID_MEM_H264_MAX;
 
-   for (unsigned i = 0; i < ANV_VID_MEM_H264_MAX; i++) {
+   for (unsigned i = 0; i < mem_cnt; i++) {
       uint32_t bind_index = ANV_VID_MEM_H264_INTRA_ROW_STORE + i;
       uint64_t size = get_h264_video_mem_size(vid, i);
 
