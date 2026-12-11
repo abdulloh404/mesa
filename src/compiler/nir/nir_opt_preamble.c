@@ -949,6 +949,14 @@ nir_opt_preamble(nir_shader *shader, const nir_opt_preamble_options *options,
    if (analyze_speculation_for_cf_list(&ctx, &impl->body))
       analyze_reconstructed(&ctx, impl);
 
+   if (!BITSET_TEST_RANGE(ctx.reconstructed_defs, 0, impl->ssa_alloc)) {
+      free(ctx.states);
+      free(ctx.reconstructed_defs);
+      free(candidates);
+      _mesa_set_destroy(ctx.reconstructed_ifs, NULL);
+      return nir_no_progress(impl);
+   }
+
    /* Step 5: Actually do the replacement. */
    struct hash_table remap_table;
    _mesa_pointer_hash_table_init(&remap_table, NULL);
