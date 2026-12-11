@@ -27,6 +27,7 @@
 #include "v3dv_entrypoints.h"
 #include "v3dv_version_dispatch.h"
 #include "vk_format.h"
+#include "vk_graphics_state.h"
 #include "vk_log.h"
 #include "vk_synchronization.h"
 
@@ -96,8 +97,15 @@ is_tlb_input_self_dependency(const VkSubpassDependency2 *dependency,
 static void
 subpass_setup_tlb_input_attachments(struct v3dv_subpass *subpass)
 {
+   subpass->tlb_input_attachment_count = subpass->input_count;
    memset(subpass->tlb_input_attachment_location, UINT8_MAX,
           sizeof(subpass->tlb_input_attachment_location));
+   memset(subpass->color_attachment_map, UINT8_MAX,
+          sizeof(subpass->color_attachment_map));
+   for (uint32_t rt = 0; rt < subpass->color_count; rt++) {
+      if (subpass->color_attachments[rt] != VK_ATTACHMENT_UNUSED)
+         subpass->color_attachment_map[rt] = rt;
+   }
 
    bool has_input = false;
    bool all_inputs_use_tlb = true;
@@ -132,6 +140,49 @@ subpass_setup_tlb_input_attachments(struct v3dv_subpass *subpass)
     */
    subpass->is_tlb_color_memory_barrier_safe =
       has_input && all_inputs_use_tlb;
+}
+
+/* Dynamic rendering can map shader input indices and output locations to
+ * different attachment slots. Keep both maps on the subpass so local reads
+ * use the same on-chip tile buffer slots as fragment outputs.
+ */
+void
+v3dv_subpass_set_dynamic_mappings(
+   struct v3dv_subpass *subpass,
+   struct vk_render_pass_state *rendering,
+   struct vk_input_attachment_location_state *inputs,
+   struct vk_color_attachment_location_state *outputs)
+{
+   subpass->tlb_input_attachment_count = MAX_INPUT_ATTACHMENTS;
+   memset(subpass->tlb_input_attachment_location, UINT8_MAX,
+          sizeof(subpass->tlb_input_attachment_location));
+   memset(subpass->color_attachment_map, UINT8_MAX,
+          sizeof(subpass->color_attachment_map));
+
+   for (uint32_t rt = 0; rt < rendering->color_attachment_count; rt++) {
+      if (rendering->color_attachment_formats[rt] == VK_FORMAT_UNDEFINED)
+         continue;
+
+      const uint32_t location = outputs ? outputs->color_map[rt] : rt;
+      if (location < V3D_MAX_DRAW_BUFFERS)
+         subpass->color_attachment_map[location] = rt;
+
+      const uint32_t index = inputs ? inputs->color_map[rt] : rt;
+      if (index < MAX_INPUT_ATTACHMENTS)
+         subpass->tlb_input_attachment_location[index] = FRAG_RESULT_DATA0 + rt;
+   }
+
+   uint32_t depth = inputs ? inputs->depth_att : MESA_VK_ATTACHMENT_NO_INDEX;
+   uint32_t stencil = inputs ? inputs->stencil_att : MESA_VK_ATTACHMENT_NO_INDEX;
+   if (rendering->depth_attachment_format != VK_FORMAT_UNDEFINED) {
+      if (depth < MAX_INPUT_ATTACHMENTS)
+         subpass->tlb_input_attachment_location[depth] = FRAG_RESULT_DEPTH;
+   }
+
+   if (rendering->stencil_attachment_format != VK_FORMAT_UNDEFINED) {
+      if (stencil < MAX_INPUT_ATTACHMENTS)
+         subpass->tlb_input_attachment_location[stencil] = FRAG_RESULT_DEPTH;
+   }
 }
 
 static void
