@@ -351,29 +351,29 @@ find_elementwise_config_u85(struct ethosu_operation *operation,
                              &w_limit, MAX2(w_required, common.granule.width));
 
    /* Binary elementwise, potentially broadcast */
-   if (!is_scalar) {
-      /* For now, assume no broadcasting (broadcastMask = 0) */
-      unsigned broadcast_mask = 0; /* TODO: Calculate based on IFM shapes */
+   if (!is_scalar && operation->ifm2.tensor) {
+      const struct ethosu_block ifm = operation->ifm.shape;
+      const struct ethosu_block ifm2 = operation->ifm2.shape;
+      const struct ethosu_block ofm = operation->ofm.shape;
+      bool broadcast_depth = ifm.depth < ofm.depth || ifm2.depth < ofm.depth;
+      bool broadcast_width = ifm.width < ofm.width || ifm2.width < ofm.width;
+      bool broadcast_height = ifm.height < ofm.height || ifm2.height < ofm.height;
 
       /* Broadcast in depth first */
-      if (broadcast_mask & 1) {
+      if (broadcast_depth) {
          c_limit = granular_tile(ofm_shape.depth, common.granule.depth, ofm_block_limit.depth);
          w_limit = cb_width_units;
 
          /* This is only the depth axis */
-         if ((broadcast_mask & 1) == broadcast_mask)
+         if (!broadcast_height && !broadcast_width)
             h_limit = reapportion(common.ublock.height, ofm_block_limit.height, &w_limit,
                                   MAX2(w_required, common.granule.width));
       }
       /* Broadcast in height */
-      else if (broadcast_mask & 4) {
+      else if (broadcast_height) {
          w_limit = cb_width_units;
          c_limit = reapportion(BRICK_ELEMENTS, ofm_block_limit.depth, &w_limit,
                                MAX2(w_required, common.granule.width));
-      }
-      /* Broadcast in width */
-      else if (broadcast_mask & 2) {
-         /* No change */
       }
    }
 
