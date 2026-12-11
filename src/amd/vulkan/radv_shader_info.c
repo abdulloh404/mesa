@@ -1636,7 +1636,7 @@ radv_nir_shader_info_link(const struct radv_compiler_info *compiler_info,
 }
 
 enum ac_hw_stage
-radv_select_hw_stage(const struct radv_shader_info *const info, const enum amd_gfx_level gfx_level)
+radv_select_hw_stage(const struct radv_shader_info *info, const enum amd_gfx_level gfx_level)
 {
    switch (info->stage) {
    case MESA_SHADER_VERTEX:

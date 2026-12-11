@@ -199,7 +199,7 @@ adjust_format(const enum pipe_format attrib_format)
 }
 
 static bool
-location_is_high_64bit(const unsigned loc, const lower_vs_inputs_state *const s)
+location_is_high_64bit(const unsigned loc, const lower_vs_inputs_state *s)
 {
    if (!(s->gfx_state->vi.attributes_valid & (1 << loc)))
       return false;
@@ -209,7 +209,7 @@ location_is_high_64bit(const unsigned loc, const lower_vs_inputs_state *const s)
 }
 
 static unsigned
-location_from_intrinsic(nir_intrinsic_instr *intrin, const lower_vs_inputs_state *const s, unsigned *is_high_dvec2)
+location_from_intrinsic(nir_intrinsic_instr *intrin, const lower_vs_inputs_state *s, unsigned *is_high_dvec2)
 {
    nir_src *offset_src = nir_get_io_offset_src(intrin);
    assert(nir_src_is_const(*offset_src));

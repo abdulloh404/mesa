@@ -959,7 +959,7 @@ radv_gather_shader_args_debug_info(struct radv_shader_args_state *state, struct 
    size_t size = 0;
    struct u_memstream mem;
    if (u_memstream_open(&mem, &data, &size)) {
-      FILE *const memf = u_memstream_get(&mem);
+      FILE *memf = u_memstream_get(&mem);
 
       for (uint32_t i = 0; i < state->args->ac.arg_count; i++) {
          fprintf(memf, "   %u.", i);

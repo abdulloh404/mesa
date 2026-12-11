@@ -26,8 +26,8 @@ struct radv_fill_or_copy_memory_key {
 };
 
 static VkResult
-get_fill_or_copy_memory_pipeline(struct radv_device *device, const ac_cs_clear_copy_buffer_options *const options,
-                                 const ac_cs_clear_copy_buffer_dispatch *const dispatch, VkPipeline *pipeline_out,
+get_fill_or_copy_memory_pipeline(struct radv_device *device, const ac_cs_clear_copy_buffer_options *options,
+                                 const ac_cs_clear_copy_buffer_dispatch *dispatch, VkPipeline *pipeline_out,
                                  VkPipelineLayout *layout_out)
 {
    struct radv_fill_or_copy_memory_key key;
@@ -78,10 +78,10 @@ get_fill_or_copy_memory_pipeline(struct radv_device *device, const ac_cs_clear_c
 }
 
 static ac_cs_clear_copy_buffer_options
-radv_clear_copy_buffer_options(const struct radv_cmd_buffer *const cmd_buffer)
+radv_clear_copy_buffer_options(const struct radv_cmd_buffer *cmd_buffer)
 {
-   const struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const ac_cs_clear_copy_buffer_options options = {
       .info = &pdev->info,
       .nir_options = &device->compiler_info.nir_options[MESA_SHADER_COMPUTE],
@@ -99,12 +99,12 @@ radv_clear_copy_buffer_options(const struct radv_cmd_buffer *const cmd_buffer)
 }
 
 static ac_cs_clear_copy_buffer_info
-radv_clear_copy_buffer_info(const struct radv_cmd_buffer *const cmd_buffer, const uint64_t src_va,
-                            const uint64_t dst_va, const uint64_t size, const VkAddressCopyFlagsKHR src_copy_flags,
+radv_clear_copy_buffer_info(const struct radv_cmd_buffer *cmd_buffer, const uint64_t src_va, const uint64_t dst_va,
+                            const uint64_t size, const VkAddressCopyFlagsKHR src_copy_flags,
                             const VkAddressCopyFlagsKHR dst_copy_flags)
 {
-   const struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const ac_cs_clear_copy_buffer_info info = {
       .dst_offset = dst_va,
       .src_offset = src_va,
@@ -120,8 +120,8 @@ radv_clear_copy_buffer_info(const struct radv_cmd_buffer *const cmd_buffer, cons
 }
 
 static void
-radv_compute_fill_memory(struct radv_cmd_buffer *cmd_buffer, const ac_cs_clear_copy_buffer_options *const options,
-                         const ac_cs_clear_copy_buffer_dispatch *const dispatch)
+radv_compute_fill_memory(struct radv_cmd_buffer *cmd_buffer, const ac_cs_clear_copy_buffer_options *options,
+                         const ac_cs_clear_copy_buffer_dispatch *dispatch)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    VkPipelineLayout layout;
@@ -143,8 +143,8 @@ radv_compute_fill_memory(struct radv_cmd_buffer *cmd_buffer, const ac_cs_clear_c
 }
 
 static void
-radv_compute_copy_memory(struct radv_cmd_buffer *cmd_buffer, const ac_cs_clear_copy_buffer_options *const options,
-                         const ac_cs_clear_copy_buffer_dispatch *const dispatch, const uint64_t size)
+radv_compute_copy_memory(struct radv_cmd_buffer *cmd_buffer, const ac_cs_clear_copy_buffer_options *options,
+                         const ac_cs_clear_copy_buffer_dispatch *dispatch, const uint64_t size)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    VkPipelineLayout layout;
@@ -174,8 +174,8 @@ radv_prepare_cs_clear_copy_buffer(const struct radv_cmd_buffer *cmd_buffer,
                                   const ac_cs_clear_copy_buffer_options *options,
                                   const ac_cs_clear_copy_buffer_info *info, ac_cs_clear_copy_buffer_dispatch *out)
 {
-   const struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const bool use_compute = ac_prepare_cs_clear_copy_buffer(options, info, out);
 
    if (pdev->drirc.performance.buffer_meta_path == RADV_BUFFER_META_PATH_CP_DMA && out->cpdma_supported &&

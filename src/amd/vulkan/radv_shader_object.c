@@ -84,7 +84,7 @@ radv_merge_shader_layout(struct radv_device *device, const VkPipelineLayoutCreat
 static struct radv_shader_stage_key
 radv_shader_object_get_shader_key(const struct radv_compiler_info *compiler_info, const VkShaderCreateInfoEXT *sinfo)
 {
-   const VkShaderRequiredSubgroupSizeCreateInfoEXT *const subgroup_size =
+   const VkShaderRequiredSubgroupSizeCreateInfoEXT *subgroup_size =
       vk_find_struct_const(sinfo->pNext, SHADER_REQUIRED_SUBGROUP_SIZE_CREATE_INFO_EXT);
    struct radv_shader_stage_key key;
 

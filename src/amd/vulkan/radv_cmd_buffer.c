@@ -1915,7 +1915,7 @@ radv_gang_cache_flush(struct radv_cmd_buffer *cmd_buffer)
 
 /** Return true when gang members have a coherent view of VRAM. */
 static bool
-radv_gang_is_coherent(const struct radeon_info *const info, const enum amd_ip_type leader_ip,
+radv_gang_is_coherent(const struct radeon_info *info, const enum amd_ip_type leader_ip,
                       ASSERTED enum amd_ip_type follower_ip)
 {
    assert(follower_ip == AMD_IP_COMPUTE);
@@ -1939,8 +1939,8 @@ radv_gang_sem_should_use_separate_bo(struct radv_cmd_buffer *cmd_buffer)
    if (cmd_buffer->gang.sem.bo)
       return true;
 
-   const struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radeon_winsys_bo *upload_bo = cmd_buffer->linear_suballocators[RADV_SUBALLOCATOR_CPU_UPLOAD].bo;
    const enum radeon_bo_domain upload_bo_dom =
       /* Upload BO exists: its memory domain is known */
@@ -1964,8 +1964,8 @@ radv_gang_sem_should_use_separate_bo(struct radv_cmd_buffer *cmd_buffer)
 static bool
 radv_gang_sem_init_with_separate_bo(struct radv_cmd_buffer *cmd_buffer)
 {
-   struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
 
    if (!cmd_buffer->gang.sem.bo) {
       enum radeon_bo_flag flags = RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING;
@@ -2109,7 +2109,7 @@ radv_wait_gang_semaphore(struct radv_cmd_buffer *cmd_buffer, struct radv_cmd_str
                          const uint32_t value)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const uint64_t va = cmd_buffer->gang.sem.va + va_off;
 
    assert(cmd_buffer->gang.sem.va);
@@ -3194,7 +3194,7 @@ radv_emit_shader_prefetch(struct radv_cmd_buffer *cmd_buffer, struct radv_shader
    if (!shader)
       return;
 
-   struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    struct radv_cmd_stream *cs = radv_get_pm4_cs(cmd_buffer);
    const uint64_t va = radv_shader_get_va(shader);
 

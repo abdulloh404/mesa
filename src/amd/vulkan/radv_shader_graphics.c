@@ -940,7 +940,7 @@ format_ignores_signed_zero(const struct util_format_description *desc)
 }
 
 struct radv_ia_multi_vgt_param_helpers
-radv_compute_ia_multi_vgt_param(const struct radv_device *device, struct radv_shader *const *shaders)
+radv_compute_ia_multi_vgt_param(const struct radv_device *device, struct radv_shader **shaders)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_ia_multi_vgt_param_helpers ia_multi_vgt_param = {0};

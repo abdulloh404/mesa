@@ -112,7 +112,7 @@ radv_pipeline_get_shader_key(const struct radv_compiler_info *compiler_info,
    struct vk_pipeline_robustness_state rs;
    struct radv_shader_stage_key key;
 
-   const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *const subgroup_size =
+   const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *subgroup_size =
       vk_find_struct_const(stage->pNext, PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO);
 
    radv_shader_stage_key_init(compiler_info, subgroup_size ? subgroup_size->requiredSubgroupSize : 0, &key);
