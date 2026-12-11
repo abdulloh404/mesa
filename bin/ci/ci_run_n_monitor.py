@@ -57,7 +57,15 @@ STATUS_COLORS = defaultdict(lambda: "", {
 })
 
 COMPLETED_STATUSES = frozenset({"success", "failed"})
-RUNNING_STATUSES = frozenset({"created", "pending", "running"})
+RUNNING_STATUSES = frozenset({"created", "running"})
+WAITING_STATUSES = frozenset({
+    "created",
+    "pending",
+    "preparing",
+    "scheduled",
+    "waiting_for_callback",
+    "waiting_for_resource",
+})
 
 PROFILES: dict[str, dict] = {
     # a750-vk runs both VKCTS and vkd3d together.
@@ -382,7 +390,7 @@ def enable_job(
     """
     # We want to run this job, but it is not ready to run yet, so let's try again in the next
     # iteration.
-    if job.status == "created":
+    if job.status in WAITING_STATUSES:
         jobs_waiting.append(job.name)
         return False
 
@@ -788,13 +796,14 @@ def find_dependencies(
 
 
 def print_monitor_summary(
+    pipeline_url: str,
     execution_collection: Dict[str, Dict[int, Tuple[float, str, str]]],
     t_start: float,
 ) -> None:
     """Summary of the test execution"""
     t_end = time.perf_counter()
     spend_minutes = (t_end - t_start) / 60
-    print(f"⏲ Duration of script execution: {spend_minutes:0.1f} minutes")  # U+23F2 Timer clock
+    print(f"⏲ Duration of script execution: {spend_minutes:0.1f} minutes on pipeline {pipeline_url}")  # U+23F2 Timer clock
     if len(execution_collection) == 0:
         return
     print(f"⏲ Jobs execution times:")  # U+23F2 Timer clock
@@ -976,7 +985,7 @@ def main() -> None:
         if target_job_id:
             print_log(cur_project, target_job_id)
 
-        print_monitor_summary(exec_t, t_start)
+        print_monitor_summary(pipe.web_url,exec_t, t_start)
 
         sys.exit(ret)
     except gitlab.exceptions.GitlabAuthenticationError as exception:
