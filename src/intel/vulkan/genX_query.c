@@ -1745,6 +1745,43 @@ void genX(CmdBeginQueryIndexedEXT)(
    cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_QUERY;
 }
 
+#if GFX_VER < 11
+#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x128A0
+#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1E9A0
+#elif GFX_VER >= 11
+#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C08A0
+#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C28A0
+#endif
+
+void
+genX(cmd_buffer_write_encode_feedback_stats)(struct anv_cmd_buffer *cmd_buffer,
+                                             struct anv_query_pool *pool,
+                                             struct anv_address query_addr)
+{
+   struct anv_video_session *vid = cmd_buffer->video.vid;
+   struct mi_value val;
+
+   struct mi_builder b;
+   mi_builder_init(&b, cmd_buffer->device->info, &cmd_buffer->batch);
+   const uint32_t mocs = anv_mocs_for_address(cmd_buffer->device, &query_addr);
+   mi_builder_set_mocs(&b, mocs);
+
+   if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
+      val = mi_reg32(MFC_BITSTREAM_BYTECOUNT_FRAME_REG);
+   } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR) {
+      val = mi_reg32(HCP_BITSTREAM_BYTECOUNT_FRAME_REG);
+   } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
+      /* AV1 BITSTREAM_BYTECOUNT_TILE is per-tile; the frame total (all
+       * tiles) is the running sum accumulated into the encode scratch
+       * dword during CmdEncodeVideoKHR. */
+      val = mi_mem32(ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM));
+   } else {
+      UNREACHABLE("Invalid codec operation");
+   }
+
+   mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), val);
+}
+
 void genX(CmdEndQueryIndexedEXT)(
     VkCommandBuffer                             commandBuffer,
     VkQueryPool                                 queryPool,
@@ -1981,38 +2018,10 @@ void genX(CmdEndQueryIndexedEXT)(
       emit_query_mi_flush_availability(cmd_buffer, query_addr, true);
       break;
 
-#if GFX_VER < 11
-#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x128A0
-#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1E9A0
-#elif GFX_VER >= 11
-#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C08A0
-#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C28A0
-#endif
-
-   case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR: {
-      struct mi_value val;
-      if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
-         val = mi_reg32(MFC_BITSTREAM_BYTECOUNT_FRAME_REG);
-      } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR) {
-         val = mi_reg32(HCP_BITSTREAM_BYTECOUNT_FRAME_REG);
-      } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
-         /* AV1 BITSTREAM_BYTECOUNT_TILE is per-tile; the frame total (all
-          * tiles) is the running sum accumulated into the encode scratch
-          * dword during CmdEncodeVideoKHR. */
-         struct anv_video_session *vid = cmd_buffer->video.vid;
-         struct anv_address scratch = {
-            vid->vid_mem[ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM].mem->bo,
-            vid->vid_mem[ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM].offset
-         };
-         val = mi_mem32(scratch);
-      } else {
-         UNREACHABLE("Invalid codec operation");
-      }
-      mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), val);
+   case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR:
+      genX(cmd_buffer_write_encode_feedback_stats)(cmd_buffer, pool, query_addr);
       emit_query_mi_availability(&b, query_addr, true);
-
       break;
-   }
    default:
       UNREACHABLE("");
    }
