@@ -18,7 +18,7 @@ from typing import Any, Iterable, Optional, TypedDict, Union
 
 import yaml
 from filecache import DAY, filecache
-from gitlab_common import get_token_from_default_dir, is_gitlab_job
+from gitlab_common import GITLAB_TIMEOUT, get_token_from_default_dir, is_gitlab_job
 from gql import Client, gql
 from gql.transport.requests import RequestsHTTPTransport
 from graphql import DocumentNode
@@ -71,7 +71,9 @@ class GitlabGQL:
         headers = {}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        self._transport = RequestsHTTPTransport(url=self.url, headers=headers)
+        # queries are read only, so a request that times out can be retried
+        self._transport = RequestsHTTPTransport(url=self.url, headers=headers,
+                                                timeout=GITLAB_TIMEOUT, retries=5)
 
         # Create a GraphQL client using the defined transport
         self.client = Client(transport=self._transport, fetch_schema_from_transport=True)
