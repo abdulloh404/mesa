@@ -229,6 +229,39 @@ anv_GetDeviceFaultInfoEXT(VkDevice _device,
 
    pFaultCounts->vendorBinarySize = 0;
 
+   /* If the report wasn't populated yet (e.g. the device was marked lost by
+    * anv_queue_post_submit before vk_common_QueueWaitIdle could reach
+    * vk_device_check_status), trigger the status check now. We call
+    * check_status directly rather than through vk_device_check_status() to
+    * bypass its vk_device_is_lost() early-return guard. */
+   if (!device->gpu_hang_report && device->vk.check_status)
+      device->vk.check_status(&device->vk);
+
+   if (device->gpu_hang_report) {
+      const struct anv_physical_device *pdev = device->physical;
+      VkDeviceFaultVendorBinaryHeaderVersionOneEXT hdr = {
+         .headerSize    = sizeof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT),
+         .headerVersion = VK_DEVICE_FAULT_VENDOR_BINARY_HEADER_VERSION_ONE_EXT,
+         .vendorID      = pdev->vk.properties.vendorID,
+         .deviceID      = pdev->vk.properties.deviceID,
+         .driverVersion = pdev->vk.properties.driverVersion,
+      };
+      memcpy(hdr.pipelineCacheUUID, pdev->pipeline_cache_uuid, VK_UUID_SIZE);
+      hdr.applicationNameOffset = 0;
+      hdr.applicationVersion    = pdev->instance->vk.app_info.app_version;
+      hdr.engineNameOffset      = 0;
+      hdr.engineVersion         = pdev->instance->vk.app_info.engine_version;
+      hdr.apiVersion            = pdev->instance->vk.app_info.api_version;
+
+      size_t report_len = strlen(device->gpu_hang_report);
+      pFaultCounts->vendorBinarySize = sizeof(hdr) + report_len;
+      if (pFaultInfo && pFaultInfo->pVendorBinaryData) {
+         memcpy(pFaultInfo->pVendorBinaryData, &hdr, sizeof(hdr));
+         memcpy((char *)pFaultInfo->pVendorBinaryData + sizeof(hdr),
+                device->gpu_hang_report, report_len);
+      }
+   }
+
    return (vk_outarray_status(&info.addr_buffer) == VK_INCOMPLETE ||
            vk_outarray_status(&info.vendor_buffer) == VK_INCOMPLETE) ?
              VK_INCOMPLETE : VK_SUCCESS;

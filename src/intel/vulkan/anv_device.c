@@ -215,6 +215,38 @@ decode_get_bo(void *v_batch, bool ppgtt, uint64_t address)
    return (struct intel_batch_decode_bo) { };
 }
 
+/* Non-static version of the pool-walking part of decode_get_bo().
+ * Used by the Xe hang-snapshot decoder, which cannot access cmd_buffer state
+ * but still needs to resolve shader-heap / dynamic-state / surface-state addresses.
+ */
+struct intel_batch_decode_bo
+anv_decode_get_bo_from_pools(struct anv_device *device, uint64_t address)
+{
+   struct intel_batch_decode_bo ret = {};
+
+   if (get_bo_from_pool(&ret, &anv_device_get_dynamic_state_pool(device)->block_pool, address))
+      return ret;
+   if (get_bo_from_shader_heap(&ret, device, address))
+      return ret;
+   if (get_bo_from_pool(&ret, &anv_device_get_binding_table_pool(device)->block_pool, address))
+      return ret;
+   if (get_bo_from_pool(&ret, &anv_device_get_scratch_surface_state_pool(device)->block_pool, address))
+      return ret;
+   if (device->physical->indirect_descriptors &&
+       get_bo_from_pool(&ret, &anv_device_get_bindless_surface_state_pool(device)->block_pool, address))
+      return ret;
+   if (get_bo_from_pool(&ret, &anv_device_get_internal_surface_state_pool(device)->block_pool, address))
+      return ret;
+   if (device->physical->indirect_descriptors &&
+       get_bo_from_pool(&ret, &anv_device_get_indirect_push_descriptor_pool(device)->block_pool, address))
+      return ret;
+   if (device->info->has_aux_map &&
+       get_bo_from_pool(&ret, &anv_device_get_aux_tt_pool(device)->block_pool, address))
+      return ret;
+
+   return (struct intel_batch_decode_bo){};
+}
+
 struct intel_aux_map_buffer {
    struct intel_buffer base;
    struct anv_state state;
@@ -1393,10 +1425,20 @@ VkResult anv_CreateDevice(
    simple_mtx_init(&device->accel_struct_build.mutex, mtx_plain);
    simple_mtx_init(&device->fp64_mutex, mtx_plain);
 
+   if (device->info->kmd_type == INTEL_KMD_TYPE_XE &&
+       device->vk.enabled_features.deviceFaultVendorBinaryEXT) {
+      if (!anv_xe_init_address_binding_tracker(device)) {
+         result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+         goto fail_accel_struct_mutex;
+      }
+   }
+
    *pDevice = anv_device_to_handle(device);
 
    return VK_SUCCESS;
 
+ fail_accel_struct_mutex:
+   simple_mtx_destroy(&device->accel_struct_build.mutex);
  fail_meta_device:
    vk_meta_device_finish(&device->vk, &device->meta_device);
  fail_utrace:
@@ -1639,6 +1681,10 @@ void anv_DestroyDevice(
    simple_mtx_destroy(&device->accel_struct_build.mutex);
    simple_mtx_destroy(&device->fp64_mutex);
 
+   if (device->addr_binding_tracker)
+      anv_xe_finish_address_binding_tracker(device);
+
+   ralloc_free(device->gpu_hang_report);
    ralloc_free(device->fp64_nir);
 
    anv_device_destroy_context_or_vm(device);
