@@ -4326,8 +4326,11 @@ ethosu_insert_dma_operations(struct ethosu_subgraph *subgraph)
       struct ethosu_operation dma_operation;
 
       if (!operation.reuses_coefs &&
-          ethosu_should_stage_weights(&operation,
-                                      next && next->reuses_coefs) &&
+          operation.type == ETHOSU_OPERATION_TYPE_CONVOLUTION &&
+          (ethosu_should_stage_weights(&operation,
+                                       next && next->reuses_coefs) ||
+           (operation.conv.prefetch_weights &&
+            ethosu_coefficient_size(&operation) <= 2048)) &&
           ethosu_coefficient_size(&operation) <= device->sram_size) {
          operation_set_defaults(&dma_operation);
          ethosu_lower_dma(&operation, &dma_operation);
@@ -4485,6 +4488,12 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
                                     poperations[i].output_tensors[0]->index);
 
          ethosu_lower_fully_connected(subgraph, &poperations[i], input_tensor, &operation);
+         /* A short upload can run during the preceding fully connected
+          * layer, keeping the next layer's weights ready at dispatch. */
+         operation.conv.prefetch_weights =
+            i > 0 &&
+            poperations[i - 1].type == PIPE_ML_OPERATION_TYPE_FULLY_CONNECTED &&
+            poperations[i - 1].output_tensors[0]->index == input_tensor->index;
          if (lut)
             ethosu_fuse_lut(subgraph, lut, &operation);
          util_dynarray_append(&subgraph->operations, operation);
