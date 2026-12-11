@@ -1838,6 +1838,7 @@ optimizations.extend([
    (('ior', a, ('inot', a)), -1),
    (('ixor', a, a), 0),
    (('ixor', a, 0), a),
+   (('ixor', a, ('inot', a)), -1),
    (('ixor', a, ('ixor', a, b)), b),
    (('ixor', a, -1), ('inot', a)),
    (('inot', ('inot', a)), a),
