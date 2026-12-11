@@ -4154,13 +4154,26 @@ ethosu_weight_slice_depth(const struct ethosu_subgraph *subgraph,
    const struct ethosu_ml_device *device = ethosu_ml_device(subgraph->base.device);
    const struct ethosu_feature_map *ofm = &operation->ofm;
 
+   /* A 3x3 branch writing half a small blocked concat can use two
+    * channel slices while retaining its offset within the concat. */
+   bool concat_branch = ofm->tensor &&
+                        ofm->tensor->layout == ETHOSU_LAYOUT_NHCWB16 &&
+                        ofm->tensor->shape.depth == 2 * ofm->shape.depth &&
+                        ofm->shape.depth >= 32 && !(ofm->shape.depth % 32) &&
+                        (!ofm->tiles.addresses[0] ||
+                         ofm->tiles.addresses[0] ==
+                            ofm->shape.depth / 16 * ofm->stride.c) &&
+                        ofm->shape.width <= 16 && ofm->shape.height <= 16 &&
+                        operation->kernel.width == 3 && operation->kernel.height == 3;
+
    if (device->is_u65 || !device->sram_size ||
        !ethosu_should_stage_weights(operation) ||
        operation->kernel.depthwise ||
        operation->conv.depthwise || operation->reuses_coefs ||
        (next && next->reuses_coefs) || operation->lut.size ||
-       !ethosu_is_feature_map_in_io(ofm) || ofm->tiles.addresses[0] ||
-       ofm->shape.depth != ofm->tensor->shape.depth ||
+       !ethosu_is_feature_map_in_io(ofm) ||
+       (!concat_branch && (ofm->tiles.addresses[0] ||
+                           ofm->shape.depth != ofm->tensor->shape.depth)) ||
        ofm->shape.width != ofm->tensor->shape.width ||
        ofm->shape.height != ofm->tensor->shape.height)
       return 0;
@@ -4173,7 +4186,8 @@ ethosu_weight_slice_depth(const struct ethosu_subgraph *subgraph,
    unsigned min_weights = (small_pointwise ? 16 : 64) * 1024;
 
    /* Extra dispatches can outweigh the upload overlap on wider maps. */
-   if (!small_pointwise && ofm->shape.height > 1 && ofm->shape.width > 1 &&
+   if (!concat_branch && !small_pointwise &&
+       ofm->shape.height > 1 && ofm->shape.width > 1 &&
        (ofm->shape.width > operation->block_config.ofm_block.width ||
         ofm->shape.width > ofm->shape.height / 2))
       return 0;
@@ -4181,10 +4195,11 @@ ethosu_weight_slice_depth(const struct ethosu_subgraph *subgraph,
    /* Stage a few channel bricks at a time so the next upload can overlap
     * compute. Part-kernel convolutions use smaller slices because each
     * output channel tends to carry more coefficients. */
-   unsigned depth = operation->block_config.is_partkernel ? 32 : 64;
+   unsigned depth = concat_branch ? ofm->shape.depth / 2 : operation->block_config.is_partkernel ? 32
+                                                                                                 : 64;
 
    if (operation->conv.weight_data_size <= min_weights ||
-       ofm->shape.depth <= 2 * depth ||
+       (!concat_branch && ofm->shape.depth <= 2 * depth) ||
        operation->conv.weight_data_size % ofm->shape.depth)
       return 0;
 
@@ -4213,7 +4228,7 @@ ethosu_encode_weight_slices(struct ethosu_subgraph *subgraph,
       unsigned steps = brick ? first / 16 : first;
 
       slice.ofm.shape.depth = channels;
-      slice.ofm.tiles.addresses[0] = steps * ofm->stride.c;
+      slice.ofm.tiles.addresses[0] += steps * ofm->stride.c;
       slice.conv.weight_data_size = channels * channel_size;
       if (operation->kernel.scales)
          slice.kernel.scales += first;
