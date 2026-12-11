@@ -154,7 +154,7 @@ anv_build_aabb(inout vk_aabb bounds, VOID_REF src_ptr, VOID_REF dst_ptr, uint32_
    node.primitive_id = global_id;
    node.geometry_id_and_flags = geometry_id;
 
-   anv_encode_aabb(dst_ptr, node);
+   anv_encode_aabb(dst_ptr, node, 0, true, false);
 }
 
 vk_aabb
