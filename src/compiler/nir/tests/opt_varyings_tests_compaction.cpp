@@ -143,6 +143,21 @@ TEST_F(nir_opt_varyings_test_compaction, projector_in_w)
    EXPECT_EQ(component(a), 2);
 }
 
+TEST_F(nir_opt_varyings_test_compaction, coords_with_flat_projector)
+{
+   nir_def *u = input(VARYING_SLOT_VAR0, 0);
+   nir_def *a = input(VARYING_SLOT_VAR0, 1);
+   nir_def *v = input(VARYING_SLOT_VAR0, 2);
+   nir_def *q = input(VARYING_SLOT_VAR1, 0, INTERP_FLAT);
+   output(nir_fmul(b2, texture(nir_vec2(b2, u, v), q), a));
+
+   check_linkage(2);
+   EXPECT_EQ(location(u), location(v));
+   EXPECT_NE(location(u), location(q));
+   EXPECT_EQ(component(u), 0);
+   EXPECT_EQ(component(v), 1);
+}
+
 TEST_F(nir_opt_varyings_test_compaction, vec3_before_texture_pairs)
 {
    nir_def *u = input(VARYING_SLOT_VAR0, 0);

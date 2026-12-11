@@ -5276,6 +5276,7 @@ gather_fs_input_groups(struct linkage_info *linkage)
                 * used by texture instructions without source swizzles.
                 */
                group.alignment = 4;
+               struct fs_input_group coords = group;
 
                for (unsigned i = 0; i < tex->num_srcs; i++) {
                   unsigned comp;
@@ -5296,6 +5297,10 @@ gather_fs_input_groups(struct linkage_info *linkage)
                   add_fs_input_group_component(&group, comp,
                                                nir_get_scalar(tex->src[i].src.ssa, 0));
                }
+
+               /* Keep the coordinates together if the full group can't be placed. */
+               if (group.mask != coords.mask && util_bitcount(coords.mask) >= 2)
+                  add_fs_input_group(linkage, coords);
             }
 
             add_fs_input_group(linkage, group);
