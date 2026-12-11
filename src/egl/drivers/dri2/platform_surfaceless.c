@@ -339,6 +339,9 @@ surfaceless_probe_device(struct _egl_display *disp, bool swrast, bool zink)
 
             _eglLog(_EGL_DEBUG, "DRI2: Driver %s doesn't support graphics, skipping.", dri2_dpy->driver_name);
 
+            driDestroyConfigs(dri2_dpy->driver_configs);
+            dri2_dpy->driver_configs = NULL;
+
             driDestroyScreen(dri2_dpy->dri_screen_render_gpu);
             dri2_dpy->dri_screen_render_gpu = NULL;
             dri2_dpy->dri_screen_display_gpu = NULL;
