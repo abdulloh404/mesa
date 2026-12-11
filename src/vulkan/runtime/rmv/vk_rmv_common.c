@@ -28,13 +28,18 @@
 void
 vk_memory_trace_init(struct vk_device *device, const struct vk_rmv_device_info *device_info)
 {
+   /* Do the only potentially-failing allocation first so we can bail
+    * out cleanly with zero cleanup if OOM happens. */
+   device->memory_trace_data.handle_table = _mesa_hash_table_u64_create(NULL);
+   if (!device->memory_trace_data.handle_table)
+      return;
+
    device->memory_trace_data.device_info = *device_info;
    device->memory_trace_data.is_enabled = true;
    device->memory_trace_data.tokens = UTIL_DYNARRAY_INIT;
    simple_mtx_init(&device->memory_trace_data.token_mtx, mtx_plain);
 
-   device->memory_trace_data.next_resource_id = 1;
-   device->memory_trace_data.handle_table = _mesa_hash_table_u64_create(NULL);
+   device->memory_trace_data.next_resource_id = 1;   
 }
 
 void
