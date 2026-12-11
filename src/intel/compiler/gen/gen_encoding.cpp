@@ -868,7 +868,7 @@ struct gen_encoder {
          encode_direct_operand(E::SRC1_OPERAND, inst->src[1], skip_subnr);
 
          bool gather = false;
-         if constexpr (E::TYPE >= GEN_ENCODING_XE2 && E::TYPE < GEN_ENCODING_XE3P_64BIT) {
+         if constexpr (E::TYPE >= GEN_ENCODING_XE2) {
             gather = devinfo->ver >= 30 &&
                      inst->src[0].file == GEN_ARF &&
                      inst->src[0].nr == GEN_ARF_SCALAR;
@@ -894,8 +894,10 @@ struct gen_encoder {
             assert(inst->opcode == GEN_OP_SENDG ||
                    inst->opcode == GEN_OP_SENDGC);
             set(E::SENDG_SRC0_LEN, inst->send.src0_len);
-            set(E::SEND_SRC1_LEN, inst->send.src1_len);
             set(E::SENDG_DST_REG_FILE, inst->dst.file == GEN_GRF ? 1 : 0);
+
+            if (!gather)
+               set(E::SEND_SRC1_LEN, inst->send.src1_len);
          } else {
             set(E::SEND_DESC_IS_REG,    inst->send.desc_is_reg);
             set(E::SEND_EX_DESC_IS_REG, inst->send.ex_desc_is_reg);
@@ -1586,7 +1588,7 @@ struct gen_decoder {
          }
 
          bool gather = false;
-         if constexpr (E::TYPE >= GEN_ENCODING_XE2 && E::TYPE < GEN_ENCODING_XE3P_64BIT) {
+         if constexpr (E::TYPE >= GEN_ENCODING_XE2) {
             gather = devinfo->ver >= 30 &&
                      inst->src[0].file == GEN_ARF &&
                      inst->src[0].nr == GEN_ARF_SCALAR;
