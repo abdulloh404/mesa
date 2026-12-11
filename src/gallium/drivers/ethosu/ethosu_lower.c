@@ -3868,6 +3868,33 @@ register_tensors(struct ethosu_subgraph *subgraph,
          }
       }
    }
+
+   if (DBG_ENABLED(ETHOSU_DBG_DISABLE_NHCWB16))
+      return;
+
+   /* A directly fused leaky ReLU aliases the convolution's output. Choose
+    * the layout for both tensors based on the readers of the activated data. */
+   for (unsigned i = 0; i < count; i++) {
+      const struct pipe_ml_operation *conv = &poperations[i];
+      if (conv->type != PIPE_ML_OPERATION_TYPE_CONVOLUTION)
+         continue;
+
+      const struct pipe_tensor *conv_output = conv->output_tensors[0];
+      const struct pipe_ml_operation *lut =
+         ethosu_find_fusible_lut(poperations, count, conv_output->index);
+      if (!lut || lut->type != PIPE_ML_OPERATION_TYPE_LEAKY_RELU ||
+          lut->input_tensors[0]->index != conv_output->index)
+         continue;
+
+      const struct pipe_tensor *lut_output = lut->output_tensors[0];
+      if (lut_output->is_external_output ||
+          !ethosu_tensor_keeps_brick(subgraph, poperations, count, lut,
+                                     lut_output))
+         continue;
+
+      ethosu_find_tensor(subgraph, conv_output->index)->layout = ETHOSU_LAYOUT_NHCWB16;
+      ethosu_find_tensor(subgraph, lut_output->index)->layout = ETHOSU_LAYOUT_NHCWB16;
+   }
 }
 
 static void
