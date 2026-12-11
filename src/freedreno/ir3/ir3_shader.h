@@ -938,6 +938,11 @@ struct ir3_shader_variant {
    /* The total number of SSBOs and images, i.e. the number of hardware UAVs. */
    unsigned num_uavs;
 
+   /* a4xx/a5xx: The images whose UAV descriptors must use the UINT format of
+    * their texel size, see ir3_a4xx_image_descriptor_format().
+    */
+   uint32_t uint_image_descriptors;
+
    union {
       struct {
          enum tess_primitive_mode primitive_mode;
@@ -1050,6 +1055,11 @@ struct ir3_shader {
 
    bool nir_finalized;
    struct nir_shader *nir;
+
+   /* a4xx/a5xx: The images whose accesses ir3_nir_lower_a4xx_image_format()
+    * lowered to the UINT format of their texel size, set at post-finalize.
+    */
+   uint32_t uint_image_descriptors;
    struct ir3_stream_output_info stream_output;
 
    /* per shader stage specific info: */

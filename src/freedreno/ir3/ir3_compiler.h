@@ -270,6 +270,13 @@ struct ir3_compiler *ir3_compiler_create(struct fd_device *dev,
                                          const struct fd_dev_info *dev_info,
                                          const struct ir3_compiler_options *options);
 
+/* a4xx/a5xx: The format to put in the descriptors of an image of this
+ * format: a UINT format of its texel size when ir3 packs and unpacks its
+ * texels (see ir3_nir_lower_a4xx_image_format()), otherwise the format
+ * itself.
+ */
+enum pipe_format ir3_a4xx_image_descriptor_format(enum pipe_format format);
+
 void ir3_disk_cache_init(struct ir3_compiler *compiler);
 void ir3_disk_cache_init_shader_key(struct ir3_compiler *compiler,
                                     struct ir3_shader *shader);

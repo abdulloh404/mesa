@@ -12,6 +12,7 @@
 #include "fd4_image.h"
 #include "fd4_format.h"
 #include "fd4_texture.h"
+#include "ir3/ir3_compiler.h"
 
 static enum a4xx_state_block texsb[] = {
    [MESA_SHADER_COMPUTE] = SB4_CS_TEX,
@@ -42,7 +43,8 @@ struct fd4_image {
    uint32_t texconst4;
 };
 
-static void translate_image(struct fd4_image *img, struct pipe_image_view *pimg)
+static void translate_image(struct fd4_image *img, struct pipe_image_view *pimg,
+                            bool uint_descriptor)
 {
    enum pipe_format format = pimg->format;
    struct pipe_resource *prsc = pimg->resource;
@@ -54,7 +56,12 @@ static void translate_image(struct fd4_image *img, struct pipe_image_view *pimg)
    }
 
    img->pfmt      = format;
-   img->fmt       = fd4_pipe2color(format);
+   /* ir3 accesses images of some formats through a UINT format of the same
+    * texel size with ldib/stib, when the shader says so.  isam loads go
+    * through the texture descriptor, which keeps the image's format.
+    */
+   img->fmt       = fd4_pipe2color(
+      uint_descriptor ? ir3_a4xx_image_descriptor_format(format) : format);
    img->texfmt    = fd4_pipe2tex(format);
    img->type      = fd4_tex_type(prsc->target);
    img->srgb      = util_format_is_srgb(format);
@@ -219,7 +226,11 @@ static void emit_image_ssbo(struct fd_ringbuffer *ring, unsigned slot,
       CP_LOAD_STATE4_0_NUM_UNIT(1));
    OUT_RING(ring, CP_LOAD_STATE4_1_STATE_TYPE(ST4_SHADER) |
       CP_LOAD_STATE4_1_EXT_SRC_ADDR(0));
-   OUT_RELOC(ring, img->bo, img->offset, 0, 0);
+   if (img->bo) {
+      OUT_RELOC(ring, img->bo, img->offset, 0, 0);
+   } else {
+      OUT_RING(ring, 0x00000000);
+   }
    OUT_RING(ring, A4XX_SSBO_0_1_PITCH(pitch));
    OUT_RING(ring, A4XX_SSBO_0_2_ARRAY_PITCH(img->array_pitch));
    OUT_RING(ring, A4XX_SSBO_0_3_CPP(img->cpp));
@@ -248,14 +259,18 @@ fd4_emit_images(struct fd_context *ctx, struct fd_ringbuffer *ring,
       const struct ir3_shader_variant *v)
 {
    struct fd_shaderimg_stateobj *so = &ctx->shaderimg[shader];
-   unsigned enabled_mask = so->enabled_mask;
    const struct ir3_ibo_mapping *m = &v->image_mapping;
+   unsigned num_images = v->num_uavs - v->num_ssbos;
 
-   while (enabled_mask) {
-      unsigned index = u_bit_scan(&enabled_mask);
+   /* Emit all of the shader's images, not just the bound ones, so that
+    * unbound images get a null descriptor (translate_image() zeroes the
+    * image for a NULL resource) instead of whatever was left in that slot.
+    */
+   for (unsigned index = 0; index < num_images; index++) {
       struct fd4_image img;
 
-      translate_image(&img, &so->si[index]);
+      translate_image(&img, &so->si[index],
+                      v->uint_image_descriptors & BITFIELD_BIT(index));
 
       if (m->image_to_tex[index] != UAV_INVALID)
          emit_image_tex(ring, m->image_to_tex[index] + m->tex_base, &img, shader);

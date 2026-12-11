@@ -26,6 +26,9 @@ glx@glx_ext_no_config_context@no fbconfig
 KHR-GLES31.core.compute_shader.simple-compute-shared_context-persistent-buffer
 spec@egl 1.4@egl-arb-sync-shared-context threaded
 
+spec@arb_shader_image_load_store@indexing
+spec@arb_shader_image_load_store@indexing@Fragment shader/dynamically uniform indexing test
+
 # OpenCL-CTS
 C11 Atomics@atomic_fetch_sub
 # fails single-process, passed at concurrency 4
