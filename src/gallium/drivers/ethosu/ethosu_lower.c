@@ -115,6 +115,28 @@ ethosu_pooling_can_normalize_stride(const struct pipe_ml_operation *operation)
           operation->pooling.padding_right == 0;
 }
 
+bool
+ethosu_maxpool_can_split_stride(const struct pipe_ml_operation *operation)
+{
+   const struct pipe_tensor *input = operation->input_tensors[0];
+   const struct pipe_tensor *output = operation->output_tensors[0];
+
+   if (operation->pooling.type != PIPE_ML_POOLING_TYPE_MAX ||
+       !output->dims[1] || !output->dims[2])
+      return false;
+
+   return (operation->pooling.stride_y <= 3 ||
+           (!operation->pooling.padding_top && !operation->pooling.padding_bottom &&
+            (uint64_t)(output->dims[1] - 1) * operation->pooling.stride_y +
+                  operation->pooling.filter_height <=
+               input->dims[1])) &&
+          (operation->pooling.stride_x <= 3 ||
+           (!operation->pooling.padding_left && !operation->pooling.padding_right &&
+            (uint64_t)(output->dims[2] - 1) * operation->pooling.stride_x +
+                  operation->pooling.filter_width <=
+               input->dims[2]));
+}
+
 static const struct pipe_ml_operation *
 ethosu_find_first_producer(const struct pipe_ml_operation *poperations,
                            unsigned count,
@@ -1209,6 +1231,41 @@ ethosu_lower_pooling(struct ethosu_subgraph *subgraph,
    operation->pad.bottom = poperation->pooling.padding_bottom;
    operation->pad.left = poperation->pooling.padding_left;
    operation->pad.right = poperation->pooling.padding_right;
+}
+
+static void
+ethosu_append_pooling(struct ethosu_subgraph *subgraph,
+                      const struct ethosu_operation *operation)
+{
+   bool split_y = operation->kernel.stride_y > 3;
+   bool split_x = operation->kernel.stride_x > 3;
+   unsigned rows = split_y ? operation->ofm.shape.height : 1;
+   unsigned columns = split_x ? operation->ofm.shape.width : 1;
+   struct ethosu_operation slice = *operation;
+
+   /* Use one window along each axis whose stride cannot be encoded. Keep
+    * the parent tensor's strides and move the base addresses per window. */
+   if (split_y) {
+      slice.ifm.shape.height = slice.kernel.height;
+      slice.ofm.shape.height = 1;
+      slice.kernel.stride_y = 1;
+   }
+   if (split_x) {
+      slice.ifm.shape.width = slice.kernel.width;
+      slice.ofm.shape.width = 1;
+      slice.kernel.stride_x = 1;
+   }
+
+   for (unsigned y = 0; y < rows; y++) {
+      for (unsigned x = 0; x < columns; x++) {
+         slice.ifm.tiles.addresses[0] =
+            y * operation->kernel.stride_y * operation->ifm.stride.y +
+            x * operation->kernel.stride_x * operation->ifm.stride.x;
+         slice.ofm.tiles.addresses[0] =
+            y * operation->ofm.stride.y + x * operation->ofm.stride.x;
+         util_dynarray_append(&subgraph->operations, slice);
+      }
+   }
 }
 
 static void
@@ -4347,7 +4404,7 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
 
       case PIPE_ML_OPERATION_TYPE_POOLING: {
          ethosu_lower_pooling(subgraph, &poperations[i], &operation);
-         util_dynarray_append(&subgraph->operations, operation);
+         ethosu_append_pooling(subgraph, &operation);
          break;
       }
 
