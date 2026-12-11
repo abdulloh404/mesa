@@ -722,6 +722,31 @@ mi_store(struct mi_builder *b, struct mi_value dst, struct mi_value src)
    mi_value_unref(b, dst);
 }
 
+/** Store the 32-bit value in src to the value represented by dst
+ *
+ * The store is done with the async bit set, and after flushing
+ * pending math and the write fence.
+ *
+ * Must be followed by a synchronous load before anything reads the register.
+ */
+static inline void
+mi_store_async(struct mi_builder *b, struct mi_value dst, struct mi_value src)
+{
+#if GFX_VERx10 >= 75
+   assert(!dst.invert && !src.invert);
+#endif
+   assert(dst.type == MI_VALUE_TYPE_REG32);
+   assert(src.type == MI_VALUE_TYPE_MEM32);
+
+   mi_builder_flush_math(b);
+   mi_ensure_write_fence(b);
+
+   _mi_lrm(b, dst, src, true);
+
+   mi_value_unref(b, src);
+   mi_value_unref(b, dst);
+}
+
 static inline void
 mi_memset(struct mi_builder *b, __gen_address_type dst,
           uint32_t value, uint32_t size)
