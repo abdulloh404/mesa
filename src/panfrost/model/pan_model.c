@@ -160,6 +160,14 @@ const struct pan_model pan_model_list[] = {
                                               .required_gpu_features = GPU_FEAT_NX),
    FIFTHGEN_MODEL(PAN_PROD_ID(15, 8, 3), 4, "G2-Pro",        "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
                                               MODEL_RATES(4, 8, 128)),
+
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 14, 5), 0, "TMEX", "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 2, 32)),
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 14, 5), 1, "TMEX", "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 4, 64)),
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 14, 5), 4, "TMEX", "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 8, 128)),
+
 };
 /* clang-format on */
 
