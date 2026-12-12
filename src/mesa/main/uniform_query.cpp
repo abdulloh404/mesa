@@ -33,6 +33,7 @@
 #include "main/shaderapi.h"
 #include "main/shaderobj.h"
 #include "main/uniforms.h"
+#include "util/u_atomic.h"
 #include "compiler/glsl/ir.h"
 #include "compiler/glsl/glsl_parser_extras.h"
 #include "util/bitscan.h"
@@ -1264,6 +1265,13 @@ void
 _mesa_flush_vertices_for_uniforms(struct gl_context *ctx,
                                   struct gl_uniform_storage *uni)
 {
+   /* Opaque uniforms are tracked too, as the sampler and image units are
+    * shared but each context derives its own texture and image state from
+    * them.
+    */
+   if (p_atomic_read_relaxed(&uni->last_flushed_by) != ctx->StateCacheId)
+      p_atomic_set(&uni->last_flushed_by, ctx->StateCacheId);
+
    /* Opaque uniforms have no storage unless they are bindless */
    if (!uni->is_bindless && glsl_contains_opaque(uni->type)) {
       /* Samplers flush on demand and ignore redundant updates. */
@@ -1284,16 +1292,14 @@ _mesa_flush_vertices_for_uniforms(struct gl_context *ctx,
 
    FLUSH_VERTICES(ctx, BITSET_IS_EMPTY(new_driver_state) ? _NEW_PROGRAM_CONSTANTS : 0, 0);
    ST_SET_STATES(ctx->NewDriverState, new_driver_state);
+}
 
-   /* If we are updating the uniform from multiple contexts we cant be sure
-    * if a context needs to be flushed so set the unknown_src_ctx flag which
-    * will cause the "redundant uniform update" optimisation to be skipped.
-    */
-   if (uni->first_set_by) {
-      if (uni->first_set_by != ctx)
-         uni->unknown_src_ctx = true;
-   } else
-      uni->first_set_by = ctx;
+/* whether an unchanged value may still be new to this context */
+static bool
+set_by_other_context(const struct gl_context *ctx,
+                     const struct gl_uniform_storage *uni)
+{
+   return p_atomic_read_relaxed(&uni->last_flushed_by) != ctx->StateCacheId;
 }
 
 static bool
@@ -1309,7 +1315,7 @@ copy_uniforms_to_storage(gl_constant_value *storage,
                          (glsl_type_is_sampler(uni->type) || glsl_type_is_image(uni->type));
    bool copy_to_float16 = uni->type->base_type == GLSL_TYPE_FLOAT16;
 
-   if (flush && uni->unknown_src_ctx) {
+   if (flush && set_by_other_context(ctx, uni)) {
       _mesa_flush_vertices_for_uniforms(ctx, uni);
       flush = false;
    }
@@ -1505,6 +1511,11 @@ _mesa_uniform(GLint location, GLsizei count, const GLvoid *values,
       count = MIN2(count, (int) (uni->array_elements - offset));
    }
 
+   /* Checked before the storage is updated, as that records this context
+    * as the last one to flush for the uniform.
+    */
+   const bool other_ctx = set_by_other_context(ctx, uni);
+
    /* Store the data in the "actual type" backing storage for the uniform.
     */
    bool ctx_flushed = false;
@@ -1534,9 +1545,12 @@ _mesa_uniform(GLint location, GLsizei count, const GLvoid *values,
       }
    }
    /* Return early if possible. Bindless samplers need to be processed
-    * because of the !sampler->bound codepath below.
+    * because of the !sampler->bound codepath below. Opaque uniforms last
+    * set by another context need to be processed because that context may
+    * have changed the units this context's state was derived from.
     */
-   if (!ctx_flushed && !(glsl_type_is_sampler(uni->type) && uni->is_bindless))
+   if (!ctx_flushed && !(glsl_type_is_sampler(uni->type) && uni->is_bindless) &&
+       !(other_ctx && glsl_contains_opaque(uni->type)))
       return; /* no change in uniform values */
 
    /* If the uniform is a sampler, do the extra magic necessary to propagate
@@ -1551,6 +1565,14 @@ _mesa_uniform(GLint location, GLsizei count, const GLvoid *values,
       bool samplers_validated = shProg->SamplersValidated;
 
       shProg->SamplersValidated = GL_TRUE;
+
+      /* Another context may have changed the sampler units, so this
+       * context's texture state may be stale even if no unit changes here.
+       */
+      if (other_ctx) {
+         FLUSH_VERTICES(ctx, _NEW_TEXTURE_OBJECT, 0);
+         flushed = true;
+      }
 
       for (int i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
          struct gl_linked_shader *const sh = shProg->_LinkedShaders[i];
@@ -1599,9 +1621,10 @@ _mesa_uniform(GLint location, GLsizei count, const GLvoid *values,
          }
       }
 
-      if (any_changed)
+      if (any_changed || other_ctx)
          _mesa_update_valid_to_render_state(ctx);
-      else
+
+      if (!any_changed)
          shProg->SamplersValidated = samplers_validated;
    }
 
@@ -1654,7 +1677,7 @@ copy_uniform_matrix_to_storage(struct gl_context *ctx,
    const unsigned elements = components * vectors;
    const unsigned size = sizeof(storage[0]) * elements * count * size_mul;
 
-   if (flush && uni->unknown_src_ctx) {
+   if (flush && set_by_other_context(ctx, uni)) {
       _mesa_flush_vertices_for_uniforms(ctx, uni);
       flush = false;
    }
@@ -2107,6 +2130,7 @@ _mesa_uniform_handle(GLint location, GLsizei count, const GLvoid *values,
 
    /* Store the data in the "actual type" backing storage for the uniform.
     */
+   bool other_ctx = set_by_other_context(ctx, uni);
    if (ctx->Const.PackedDriverUniformStorage) {
       bool flushed = false;
 
@@ -2115,7 +2139,7 @@ _mesa_uniform_handle(GLint location, GLsizei count, const GLvoid *values,
             uni->driver_storage[s].data + (size_mul * offset * components);
          unsigned size = sizeof(uni->storage[0]) * components * count * size_mul;
 
-         if (!uni->unknown_src_ctx && !memcmp(storage, values, size))
+         if (!other_ctx && !memcmp(storage, values, size))
             continue;
 
          if (!flushed) {
@@ -2130,7 +2154,7 @@ _mesa_uniform_handle(GLint location, GLsizei count, const GLvoid *values,
       void *storage = &uni->storage[size_mul * components * offset];
       unsigned size = sizeof(uni->storage[0]) * components * count * size_mul;
 
-      if (!uni->unknown_src_ctx && !memcmp(storage, values, size))
+      if (!other_ctx && !memcmp(storage, values, size))
          return;
 
       _mesa_flush_vertices_for_uniforms(ctx, uni);

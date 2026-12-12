@@ -124,6 +124,23 @@ struct gl_program_parameter
 
 
 /**
+ * State var values kept for one context (gl_context::StateCacheId), with
+ * the state serial they were fetched at; see _mesa_upload_state_parameters().
+ */
+struct gl_state_cache
+{
+   uint64_t ContextId;     /**< owner, 0 if unclaimed */
+   uint64_t Serial;
+   gl_constant_value *Values;
+   GLbitfield *Flags;      /**< per state var, 0 if always fetched; stored after Values */
+   GLbitfield AllFlags;    /**< union of Flags */
+   bool FetchAlways;       /**< some state var is always fetched */
+};
+
+#define MAX_STATE_CACHES 4
+
+
+/**
  * List of gl_program_parameter instances.
  */
 struct gl_program_parameter_list
@@ -146,6 +163,14 @@ struct gl_program_parameter_list
    int UniformBytes;
    int FirstStateVarIndex;
    int LastStateVarIndex;
+
+   /**
+    * Per-context state var caches. Not kept in ParameterValues, which any
+    * context may overwrite with its own state.
+    */
+   struct gl_state_cache StateCaches[MAX_STATE_CACHES];
+   uint32_t StateCachesFullAt; /**< context removal count when last found full */
+   uint32_t StateCacheable;    /**< 0 unknown, 1 yes, 2 no */
 };
 
 
@@ -157,6 +182,9 @@ _mesa_new_parameter_list_sized(unsigned size);
 
 extern void
 _mesa_free_parameter_list(struct gl_program_parameter_list *paramList);
+
+extern void
+_mesa_reset_state_cache(struct gl_program_parameter_list *paramList);
 
 extern void
 _mesa_reserve_parameter_storage(struct gl_program_parameter_list *paramList,
