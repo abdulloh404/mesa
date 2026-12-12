@@ -168,8 +168,8 @@ add_object(const char *name, const char *fn, int objmode, int cpu_index)
 {
    struct cpufreq_info *cfi = CALLOC_STRUCT(cpufreq_info);
 
-   strcpy(cfi->name, name);
-   strcpy(cfi->sysfs_filename, fn);
+   snprintf(cfi->name, sizeof(cfi->name), "%s", name);
+   snprintf(cfi->sysfs_filename, sizeof(cfi->sysfs_filename), "%s", fn);
    cfi->mode = objmode;
    cfi->cpu_index = cpu_index;
    list_addtail(&cfi->list, &gcpufreq_list);
