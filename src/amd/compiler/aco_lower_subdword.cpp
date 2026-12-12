@@ -51,7 +51,7 @@ struct op_info {
 };
 
 void
-emit_pack(Builder& bld, Definition def, std::vector<op_info> operands)
+emit_pack(Builder& bld, Definition def, vector<op_info> operands)
 {
    assert(def.regClass().type() == RegType::vgpr);
 
@@ -63,7 +63,7 @@ emit_pack(Builder& bld, Definition def, std::vector<op_info> operands)
 
       unsigned op_idx = 0;
       for (unsigned i = 0; i < def.size(); i++) {
-         std::vector<op_info> sub_operands;
+         vector<op_info> sub_operands;
          Definition sub_def = bld.def(v1);
          vec->operands[i] = Operand(sub_def.getTemp());
          unsigned sub_bytes = 0;
@@ -246,7 +246,7 @@ emit_split_vector(Builder& bld, aco_ptr<Instruction>& instr)
       return;
    }
 
-   std::vector<op_info> operands = {{dword_op(instr->operands[0], true), 0, 0}};
+   vector<op_info> operands = {{dword_op(instr->operands[0], true), 0, 0}};
    for (Definition& def : instr->definitions) {
       operands[0].bytes = def.bytes();
       emit_pack(bld, dword_def(bld.program, def), operands);
@@ -267,7 +267,7 @@ emit_create_vector(Builder& bld, aco_ptr<Instruction>& instr)
       return;
    }
 
-   std::vector<op_info> operands;
+   vector<op_info> operands;
    operands.reserve(instr->operands.size());
    for (const Operand& op : instr->operands)
       operands.push_back({dword_op(op, true), 0, op.bytes()});
@@ -278,7 +278,7 @@ emit_create_vector(Builder& bld, aco_ptr<Instruction>& instr)
 void
 process_block(Program* program, Block* block)
 {
-   std::vector<aco_ptr<Instruction>> instructions;
+   vector<aco_ptr<Instruction>> instructions;
    instructions.reserve(block->instructions.size());
 
    Builder bld(program, &instructions);
@@ -293,8 +293,7 @@ process_block(Program* program, Block* block)
                  instr->definitions[0].regClass().is_subdword()) {
          const Definition& def = instr->definitions[0];
          unsigned offset = def.bytes() * instr->operands[1].constantValue();
-         std::vector<op_info> operands = {
-            {dword_op(instr->operands[0], true), offset, def.bytes()}};
+         vector<op_info> operands = {{dword_op(instr->operands[0], true), offset, def.bytes()}};
          emit_pack(bld, dword_def(program, def), std::move(operands));
       } else {
          for (Definition& def : instr->definitions)

@@ -9,7 +9,6 @@
 #include "util/aco_util.h"
 
 #include <unordered_map>
-#include <vector>
 
 /*
  * Implements the algorithm for dominator-tree value numbering
@@ -241,7 +240,7 @@ struct vn_ctx {
    monotonic_buffer_resource m;
    expr_set expr_values;
    aco::unordered_map<uint32_t, Temp> renames;
-   std::vector<uint16_t> uses;
+   vector<uint16_t> uses;
 
    /* The exec id should be the same on the same level of control flow depth.
     * Together with the check for dominator relations, it is safe to assume
@@ -342,7 +341,7 @@ is_trivial_phi(Block& block, Instruction* instr)
 void
 process_block(vn_ctx& ctx, Block& block)
 {
-   std::vector<aco_ptr<Instruction>> new_instructions;
+   vector<aco_ptr<Instruction>> new_instructions;
    new_instructions.reserve(block.instructions.size());
 
    for (aco_ptr<Instruction>& instr : block.instructions) {
@@ -433,7 +432,7 @@ process_block(vn_ctx& ctx, Block& block)
 void
 dce_instructions(vn_ctx& ctx, Block& block)
 {
-   std::vector<aco_ptr<Instruction>> new_instructions;
+   vector<aco_ptr<Instruction>> new_instructions;
    new_instructions.reserve(block.instructions.size());
 
    for (aco_ptr<Instruction>& instr : block.instructions) {
@@ -467,7 +466,7 @@ void
 value_numbering(Program* program)
 {
    vn_ctx ctx(program);
-   std::vector<unsigned> loop_headers;
+   vector<unsigned> loop_headers;
 
    for (Block& block : program->blocks) {
       assert(ctx.exec_id > 0);

@@ -7,8 +7,6 @@
 
 #include "aco_ir.h"
 
-#include <vector>
-
 /*
  * Insert p_linear_start instructions right before RA to correctly allocate
  * temporaries for reductions that have to disrespect EXEC by executing in
@@ -23,7 +21,7 @@ setup_reduce_temp(Program* program)
    unsigned last_top_level_block_idx = 0;
    unsigned maxSize = 0;
 
-   std::vector<bool> hasReductions(program->blocks.size());
+   vector<bool> hasReductions(program->blocks.size());
    for (Block& block : program->blocks) {
       for (aco_ptr<Instruction>& instr : block.instructions) {
          if (instr->opcode == aco_opcode::p_interp_gfx11 ||
@@ -67,7 +65,7 @@ setup_reduce_temp(Program* program)
                end->operands[1] = Operand(vtmp);
 
             /* insert after the phis of the block */
-            std::vector<aco_ptr<Instruction>>::iterator it = block.instructions.begin();
+            vector<aco_ptr<Instruction>>::iterator it = block.instructions.begin();
             while ((*it)->opcode == aco_opcode::p_linear_phi || (*it)->opcode == aco_opcode::p_phi)
                ++it;
             block.instructions.insert(it, std::move(end));
@@ -78,7 +76,7 @@ setup_reduce_temp(Program* program)
       if (!hasReductions[block.index])
          continue;
 
-      std::vector<aco_ptr<Instruction>>::iterator it;
+      vector<aco_ptr<Instruction>>::iterator it;
       for (it = block.instructions.begin(); it != block.instructions.end(); ++it) {
          Instruction* instr = (*it).get();
          if (instr->format != Format::PSEUDO_REDUCTION &&
@@ -101,7 +99,7 @@ setup_reduce_temp(Program* program)
             } else {
                assert(last_top_level_block_idx < block.index);
                /* insert after p_logical_end of the last top-level block */
-               std::vector<aco_ptr<Instruction>>& instructions =
+               vector<aco_ptr<Instruction>>& instructions =
                   program->blocks[last_top_level_block_idx].instructions;
                auto insert_point =
                   std::find_if(instructions.rbegin(), instructions.rend(), [](const auto& iter)
@@ -144,7 +142,7 @@ setup_reduce_temp(Program* program)
                it++;
             } else {
                assert(last_top_level_block_idx < block.index);
-               std::vector<aco_ptr<Instruction>>& instructions =
+               vector<aco_ptr<Instruction>>& instructions =
                   program->blocks[last_top_level_block_idx].instructions;
                auto insert_point =
                   std::find_if(instructions.rbegin(), instructions.rend(), [](const auto& iter)

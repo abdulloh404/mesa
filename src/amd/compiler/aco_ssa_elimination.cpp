@@ -6,13 +6,11 @@
 
 #include "aco_ir.h"
 
-#include <vector>
-
 namespace aco {
 namespace {
 
 struct phi_info {
-   std::vector<std::pair<Definition, Operand>> copies;
+   vector<std::pair<Definition, Operand>> copies;
    PhysReg scratch_sgpr;
    bool needs_scratch_reg = false;
 };
@@ -21,7 +19,7 @@ struct ssa_elimination_ctx {
    /* The outer vectors should be indexed by block index.
     * The inner vectors store phi information for each block.
     */
-   std::vector<phi_info> phi_infos;
+   vector<phi_info> phi_infos;
    Program* program;
 
    ssa_elimination_ctx(Program* program_) : phi_infos(program_->blocks.size()), program(program_) {}

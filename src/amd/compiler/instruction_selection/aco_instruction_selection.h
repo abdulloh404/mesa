@@ -13,10 +13,8 @@
 #include "nir.h"
 #include "nir_range_analysis.h"
 
-#include <array>
 #include <optional>
 #include <unordered_map>
-#include <vector>
 
 namespace aco {
 
@@ -31,7 +29,7 @@ struct parameter_info {
 };
 
 struct param_assignment_hints {
-   std::vector<std::optional<parameter_info>> param_affinities;
+   vector<std::optional<parameter_info>> param_affinities;
    std::optional<parameter_info> stack_pointer_affinity;
    bitset<512> registers_to_avoid;
 };
@@ -39,12 +37,12 @@ struct param_assignment_hints {
 struct call_info {
    nir_call_instr* nir_instr;
    Instruction* aco_instr;
-   std::vector<parameter_info> return_info;
+   vector<parameter_info> return_info;
    unsigned scratch_param_size;
 };
 
 struct callee_info {
-   std::vector<parameter_info> param_infos;
+   vector<parameter_info> param_infos;
    parameter_info return_address;
    parameter_info stack_ptr;
    unsigned reg_param_count = 0;
@@ -60,13 +58,13 @@ enum aco_color_output_type {
 };
 
 struct shader_io_state {
-   uint8_t mask[VARYING_SLOT_MAX];
-   Temp temps[VARYING_SLOT_MAX * 4u];
+   array<uint8_t, VARYING_SLOT_MAX> mask;
+   array<Temp, VARYING_SLOT_MAX * 4u> temps;
 
    shader_io_state()
    {
-      memset(mask, 0, sizeof(mask));
-      std::fill_n(temps, VARYING_SLOT_MAX * 4u, Temp(0, RegClass::v1));
+      std::fill_n(mask.data(), VARYING_SLOT_MAX, 0);
+      std::fill_n(temps.data(), VARYING_SLOT_MAX * 4u, Temp(0, RegClass::v1));
    }
 };
 
@@ -140,23 +138,23 @@ struct isel_context {
    uint32_t constant_data_offset;
    Block* block;
    uint32_t first_temp_id;
-   std::unordered_map<unsigned, std::array<Temp, NIR_MAX_VEC_COMPONENTS>> allocated_vec;
-   std::vector<Temp> unended_linear_vgprs;
+   std::unordered_map<unsigned, array<Temp, NIR_MAX_VEC_COMPONENTS>> allocated_vec;
+   vector<Temp> unended_linear_vgprs;
    Stage stage;
 
    cf_context cf_info;
    bool skipping_empty_exec = false;
 
-   std::vector<cf_traversal_state> traversal_stack;
-   std::vector<if_context> if_stack;
-   std::vector<loop_context> loop_stack;
+   vector<cf_traversal_state> traversal_stack;
+   vector<if_context> if_stack;
+   vector<loop_context> loop_stack;
 
    /* NIR range analysis. */
    struct hash_table* range_ht;
    nir_signed_range_state* signed_ht;
    nir_fp_analysis_state fp_class_ht;
 
-   Temp arg_temps[AC_MAX_ARGS];
+   array<Temp, AC_MAX_ARGS> arg_temps;
 
    /* tessellation information */
    bool any_tcs_inputs_via_lds = false;
@@ -176,7 +174,7 @@ struct isel_context {
    /* Function information */
    ABI callee_abi;
    struct callee_info callee_info;
-   std::vector<call_info> call_infos;
+   vector<call_info> call_infos;
    Temp next_divergent_pc;
    Temp next_pc;
 };
@@ -284,10 +282,9 @@ void emit_interp_instr(isel_context* ctx, unsigned idx, unsigned component, Temp
                        Temp prim_mask, bool high_16bits);
 void emit_interp_mov_instr(isel_context* ctx, unsigned idx, unsigned component, unsigned vertex_id,
                            Temp dst, Temp prim_mask);
-std::vector<Temp> emit_pack_v1(isel_context* ctx, const std::vector<Temp>& unpacked);
-MIMG_instruction* emit_mimg(Builder& bld, aco_opcode op, std::vector<Temp> dsts, Temp rsrc,
-                            Operand samp, std::vector<Temp> coords, bool disable_wqm,
-                            Operand vdata = Operand(v1));
+vector<Temp> emit_pack_v1(isel_context* ctx, const vector<Temp>& unpacked);
+MIMG_instruction* emit_mimg(Builder& bld, aco_opcode op, vector<Temp> dsts, Temp rsrc, Operand samp,
+                            vector<Temp> coords, bool disable_wqm, Operand vdata = Operand(v1));
 Operand emit_tfe_init(Builder& bld, Temp dst);
 struct aco_export_mrt {
    Operand out[4];
@@ -300,7 +297,7 @@ void create_fs_dual_src_export_gfx11(isel_context* ctx, const struct aco_export_
 Temp lanecount_to_mask(isel_context* ctx, Temp count, unsigned bit_offset);
 void emit_barrier(Builder& bld, memory_sync_info sync, sync_scope exec_scope,
                   aco_opcode op = aco_opcode::p_barrier);
-void build_end_with_regs(isel_context* ctx, std::vector<Operand>& regs);
+void build_end_with_regs(isel_context* ctx, vector<Operand>& regs);
 Instruction* add_startpgm(struct isel_context* ctx, bool is_callee = false);
 void finish_program(isel_context* ctx);
 

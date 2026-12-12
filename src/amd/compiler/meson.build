@@ -42,6 +42,7 @@ libaco_files = files(
   'instruction_selection/aco_select_ps_prolog.cpp',
   'instruction_selection/aco_select_trap_handler.cpp',
   'instruction_selection/aco_select_vs_prolog.cpp',
+  'util/aco_array.h',
   'util/aco_bitfield.h',
   'util/aco_bitset.h',
   'util/aco_helpers.h',
@@ -50,6 +51,7 @@ libaco_files = files(
   'util/aco_smallvec.h',
   'util/aco_span.h',
   'util/aco_util.h',
+  'util/aco_vector.h',
   'aco_dead_code_analysis.cpp',
   'aco_dominance.cpp',
   'aco_elf.cpp',
@@ -88,7 +90,7 @@ libaco_files = files(
   'aco_validate.cpp',
 )
 
-cpp_args_aco = cpp.get_supported_arguments(['-fno-exceptions', '-fno-rtti', '-Wimplicit-fallthrough', '-Wshadow'])
+cpp_args_aco = cpp.get_supported_arguments(['-Wno-terminate', '-fno-rtti', '-Wimplicit-fallthrough', '-Wshadow'])
 
 _libaco = static_library(
   'aco',

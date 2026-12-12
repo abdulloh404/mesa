@@ -11,7 +11,6 @@
 #include "nir_control_flow.h"
 
 #include "ac_nir.h"
-#include <vector>
 
 namespace aco {
 

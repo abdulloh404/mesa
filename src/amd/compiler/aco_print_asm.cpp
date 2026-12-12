@@ -19,9 +19,6 @@
 #include <llvm/MC/MCDisassembler/MCDisassembler.h>
 #endif
 
-#include <array>
-#include <vector>
-
 namespace aco {
 namespace {
 
@@ -30,17 +27,17 @@ struct referenced_block {
    uint32_t offset;
 };
 
-std::vector<referenced_block>
+vector<referenced_block>
 get_referenced_blocks(Program* program)
 {
-   std::vector<bool> referenced_blocks(program->blocks.size());
+   vector<bool> referenced_blocks(program->blocks.size());
    referenced_blocks[0] = true;
    for (Block& block : program->blocks) {
       for (unsigned succ : block.linear_succs)
          referenced_blocks[succ] = true;
    }
 
-   std::vector<referenced_block> block_offsets;
+   vector<referenced_block> block_offsets;
    block_offsets.reserve(program->blocks.size());
    for (unsigned i = 0; i < program->blocks.size(); i++) {
       if (referenced_blocks[i])
@@ -53,9 +50,8 @@ get_referenced_blocks(Program* program)
 }
 
 void
-print_block_markers(FILE* output, Program* program,
-                    const std::vector<referenced_block>& block_offsets, unsigned* next_block,
-                    unsigned pos)
+print_block_markers(FILE* output, Program* program, const vector<referenced_block>& block_offsets,
+                    unsigned* next_block, unsigned pos)
 {
    while (*next_block < block_offsets.size() && pos >= block_offsets[*next_block].offset) {
       uint32_t block_idx = block_offsets[*next_block].index;
@@ -67,8 +63,7 @@ print_block_markers(FILE* output, Program* program,
 }
 
 void
-print_instr(FILE* output, const std::vector<uint32_t>& binary, char* instr, unsigned size,
-            unsigned pos)
+print_instr(FILE* output, const vector<uint32_t>& binary, char* instr, unsigned size, unsigned pos)
 {
    fprintf(output, "%-60s ;", instr);
 
@@ -154,8 +149,7 @@ to_clrx_device_name(amd_gfx_level gfx_level, radeon_family family)
 }
 
 bool
-get_branch_target(char** output, const std::vector<referenced_block>& block_offsets,
-                  char** line_start)
+get_branch_target(char** output, const vector<referenced_block>& block_offsets, char** line_start)
 {
    unsigned pos;
    if (sscanf(*line_start, ".L%d_0", &pos) != 1)
@@ -174,7 +168,7 @@ get_branch_target(char** output, const std::vector<referenced_block>& block_offs
 #endif
 
 bool
-print_asm_clrx(Program* program, enum radeon_family family, std::vector<uint32_t>& binary,
+print_asm_clrx(Program* program, enum radeon_family family, vector<uint32_t>& binary,
                unsigned exec_size, FILE* output)
 {
 #ifdef _WIN32
@@ -211,7 +205,7 @@ print_asm_clrx(Program* program, enum radeon_family family, std::vector<uint32_t
          goto fail;
       }
 
-      std::vector<referenced_block> block_offsets = get_referenced_blocks(program);
+      vector<referenced_block> block_offsets = get_referenced_blocks(program);
       unsigned next_block = 0;
 
       char prev_instr[2048];
@@ -317,16 +311,16 @@ disasm_instr(amd_gfx_level gfx_level, LLVMDisasmContextRef disasm, uint32_t* bin
 }
 
 bool
-print_asm_llvm(Program* program, enum radeon_family family, std::vector<uint32_t>& binary,
+print_asm_llvm(Program* program, enum radeon_family family, vector<uint32_t>& binary,
                unsigned exec_size, FILE* output)
 {
-   std::vector<referenced_block> block_offsets = get_referenced_blocks(program);
+   vector<referenced_block> block_offsets = get_referenced_blocks(program);
 
-   std::vector<llvm::SymbolInfoTy> symbols;
-   std::vector<std::array<char, 16>> block_names;
+   vector<llvm::SymbolInfoTy> symbols;
+   vector<array<char, 16>> block_names;
    block_names.reserve(program->blocks.size());
    for (referenced_block block : block_offsets) {
-      std::array<char, 16> name;
+      array<char, 16> name;
       sprintf(name.data(), "BB%u", block.index);
       block_names.push_back(name);
       symbols.emplace_back(block.offset * 4,
@@ -450,8 +444,8 @@ check_print_asm_support(Program* program, enum radeon_family family)
 
 /* Returns true on failure */
 bool
-print_asm(Program* program, enum radeon_family family, std::vector<uint32_t>& binary,
-          unsigned exec_size, FILE* output)
+print_asm(Program* program, enum radeon_family family, vector<uint32_t>& binary, unsigned exec_size,
+          FILE* output)
 {
 #if AMD_LLVM_AVAILABLE
    if (program->gfx_level >= GFX8) {

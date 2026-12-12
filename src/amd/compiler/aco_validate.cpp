@@ -9,9 +9,7 @@
 #include "util/memstream.h"
 #include "util/ralloc.h"
 
-#include <array>
 #include <map>
-#include <vector>
 
 namespace aco {
 
@@ -1187,12 +1185,12 @@ validate_live_vars(Program* program)
    bool is_valid = true;
    const int prev_num_waves = program->num_waves;
    const monotonic_buffer_resource old_memory = std::move(program->live.memory);
-   const std::vector<IDSet> prev_live_in = std::move(program->live.live_in);
+   const vector<IDSet> prev_live_in = std::move(program->live.live_in);
    const RegisterDemand prev_max_demand = program->max_reg_demand;
-   std::vector<RegisterDemand> block_demands(program->blocks.size());
-   std::vector<RegisterDemand> live_in_demands(program->blocks.size());
-   std::vector<std::vector<RegisterDemand>> register_demands(program->blocks.size());
-   std::vector<RegisterDemand> call_preserved_demands;
+   vector<RegisterDemand> block_demands(program->blocks.size());
+   vector<RegisterDemand> live_in_demands(program->blocks.size());
+   vector<vector<RegisterDemand>> register_demands(program->blocks.size());
+   vector<RegisterDemand> call_preserved_demands;
 
    for (unsigned i = 0; i < program->blocks.size(); i++) {
       Block& b = program->blocks[i];
@@ -1553,8 +1551,8 @@ get_subdword_bytes_written(Program* program, const aco_ptr<Instruction>& instr, 
 }
 
 bool
-validate_instr_defs(Program* program, std::array<unsigned, 2048>& regs,
-                    const std::vector<Assignment>& assignments, const Location& loc,
+validate_instr_defs(Program* program, array<unsigned, 2048>& regs,
+                    const vector<Assignment>& assignments, const Location& loc,
                     aco_ptr<Instruction>& instr)
 {
    bool err = false;
@@ -1598,9 +1596,8 @@ validate_instr_defs(Program* program, std::array<unsigned, 2048>& regs,
 }
 
 bool
-validate_call(Program* program, std::array<unsigned, 2048>& regs,
-              const std::vector<Assignment>& assignments, const Location& loc,
-              aco_ptr<Instruction>& instr)
+validate_call(Program* program, array<unsigned, 2048>& regs, const vector<Assignment>& assignments,
+              const Location& loc, aco_ptr<Instruction>& instr)
 {
    bool err = false;
 
@@ -1646,10 +1643,10 @@ validate_ra(Program* program)
 {
    bool err = false;
    aco::live_var_analysis(program);
-   std::vector<std::vector<Temp>> phi_sgpr_ops(program->blocks.size());
+   vector<vector<Temp>> phi_sgpr_ops(program->blocks.size());
    uint16_t sgpr_limit = get_addr_regs_from_waves(program, program->num_waves).sgpr;
 
-   std::vector<Assignment> assignments(program->peekAllocationId());
+   vector<Assignment> assignments(program->peekAllocationId());
    for (Block& block : program->blocks) {
       Location loc;
       loc.block = &block;
@@ -1745,7 +1742,7 @@ validate_ra(Program* program)
       Location loc;
       loc.block = &block;
 
-      std::array<unsigned, 2048> regs; /* register file in bytes */
+      array<unsigned, 2048> regs; /* register file in bytes */
       regs.fill(0);
 
       /* check live in */

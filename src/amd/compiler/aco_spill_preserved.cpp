@@ -32,7 +32,7 @@ struct spill_preserved_ctx {
    aco::unordered_set<PhysReg> preserved_sgprs;
 
    aco::unordered_map<PhysReg, std::unordered_set<unsigned>> reg_block_uses;
-   std::vector<postdom_info> dom_info;
+   vector<postdom_info> dom_info;
 
    /* The start of the register range dedicated to spilling preserved SGPRs. */
    aco::unordered_set<PhysReg> sgpr_spill_regs;
@@ -142,7 +142,7 @@ add_instr(spill_preserved_ctx& ctx, unsigned block_index, bool seen_reload,
 
 void
 add_preserved_vgpr_spill(spill_preserved_ctx& ctx, PhysReg reg,
-                         std::vector<std::pair<PhysReg, unsigned>>& spills)
+                         vector<std::pair<PhysReg, unsigned>>& spills)
 {
    assert(ctx.preserved_spill_offsets.find(reg) == ctx.preserved_spill_offsets.end());
    unsigned offset = ctx.next_preserved_offset;
@@ -154,7 +154,7 @@ add_preserved_vgpr_spill(spill_preserved_ctx& ctx, PhysReg reg,
 
 void
 add_preserved_sgpr_spill(spill_preserved_ctx& ctx, PhysReg reg,
-                         std::vector<std::pair<PhysReg, unsigned>>& spills)
+                         vector<std::pair<PhysReg, unsigned>>& spills)
 {
    unsigned lane;
 
@@ -173,7 +173,7 @@ add_preserved_sgpr_spill(spill_preserved_ctx& ctx, PhysReg reg,
 
 void
 emit_vgpr_spills_reloads(spill_preserved_ctx& ctx, Builder& bld,
-                         const std::vector<std::pair<PhysReg, unsigned>>& spills, PhysReg stack_reg,
+                         const vector<std::pair<PhysReg, unsigned>>& spills, PhysReg stack_reg,
                          bool reload, bool linear)
 {
    if (spills.empty())
@@ -247,12 +247,11 @@ emit_vgpr_spills_reloads(spill_preserved_ctx& ctx, Builder& bld,
 }
 
 void
-emit_sgpr_spills_reloads(spill_preserved_ctx& ctx, std::vector<aco_ptr<Instruction>>& instructions,
-                         std::vector<aco_ptr<Instruction>>::iterator& insert_point,
-                         PhysReg spill_reg, std::vector<std::pair<PhysReg, unsigned>>& spills,
-                         bool reload)
+emit_sgpr_spills_reloads(spill_preserved_ctx& ctx, vector<aco_ptr<Instruction>>& instructions,
+                         vector<aco_ptr<Instruction>>::iterator& insert_point, PhysReg spill_reg,
+                         vector<std::pair<PhysReg, unsigned>>& spills, bool reload)
 {
-   std::vector<aco_ptr<Instruction>> spill_instructions;
+   vector<aco_ptr<Instruction>> spill_instructions;
    Builder bld(ctx.program, &spill_instructions);
 
    for (auto& spill : spills) {
@@ -273,10 +272,10 @@ emit_sgpr_spills_reloads(spill_preserved_ctx& ctx, std::vector<aco_ptr<Instructi
 }
 
 void
-emit_spills_reloads(spill_preserved_ctx& ctx, std::vector<aco_ptr<Instruction>>& instructions,
-                    std::vector<aco_ptr<Instruction>>::iterator& insert_point,
-                    std::vector<std::pair<PhysReg, unsigned>>& spills,
-                    std::vector<std::pair<PhysReg, unsigned>>& lvgpr_spills, bool reload)
+emit_spills_reloads(spill_preserved_ctx& ctx, vector<aco_ptr<Instruction>>& instructions,
+                    vector<aco_ptr<Instruction>>::iterator& insert_point,
+                    vector<std::pair<PhysReg, unsigned>>& spills,
+                    vector<std::pair<PhysReg, unsigned>>& lvgpr_spills, bool reload)
 {
    auto spill_reload_compare = [](const auto& first, const auto& second)
    { return first.second < second.second; };
@@ -341,7 +340,7 @@ emit_spills_reloads(spill_preserved_ctx& ctx, std::vector<aco_ptr<Instruction>>&
       exec_backup = (*insert_point)->definitions[0].physReg();
    }
 
-   std::vector<aco_ptr<Instruction>> spill_instructions;
+   vector<aco_ptr<Instruction>> spill_instructions;
    Builder bld(ctx.program, &spill_instructions);
 
    emit_vgpr_spills_reloads(ctx, bld, spills, stack_reg, reload, false);
@@ -504,7 +503,7 @@ void
 emit_call_spills(spill_preserved_ctx& ctx)
 {
    std::set<PhysReg> linear_vgprs;
-   std::vector<std::pair<PhysReg, unsigned>> spills;
+   vector<std::pair<PhysReg, unsigned>> spills;
 
    unsigned max_scratch_offset = ctx.next_preserved_offset;
 
@@ -531,7 +530,7 @@ emit_call_spills(spill_preserved_ctx& ctx)
 
             max_scratch_offset = std::max(max_scratch_offset, scratch_offset);
 
-            std::vector<aco_ptr<Instruction>> spill_instructions;
+            vector<aco_ptr<Instruction>> spill_instructions;
             Builder bld(ctx.program, &spill_instructions);
 
             PhysReg stack_reg = instr->operands[0].physReg();
@@ -570,9 +569,9 @@ emit_call_spills(spill_preserved_ctx& ctx)
 void
 emit_preserved_spills(spill_preserved_ctx& ctx)
 {
-   std::vector<std::pair<PhysReg, unsigned>> spills;
-   std::vector<std::pair<PhysReg, unsigned>> lvgpr_spills;
-   std::vector<std::pair<PhysReg, unsigned>> sgpr_spills;
+   vector<std::pair<PhysReg, unsigned>> spills;
+   vector<std::pair<PhysReg, unsigned>> lvgpr_spills;
+   vector<std::pair<PhysReg, unsigned>> sgpr_spills;
 
    if (ctx.program->callee_abi.block_size.preserved_size.sgpr == 0)
       assert(ctx.preserved_sgprs.empty());
@@ -598,12 +597,11 @@ emit_preserved_spills(spill_preserved_ctx& ctx)
    emit_spills_reloads(ctx, ctx.program->blocks.front().instructions, start_instr, spills,
                        lvgpr_spills, false);
 
-   auto block_reloads =
-      std::vector<std::vector<std::pair<PhysReg, unsigned>>>(ctx.program->blocks.size());
+   auto block_reloads = vector<vector<std::pair<PhysReg, unsigned>>>(ctx.program->blocks.size());
    auto lvgpr_block_reloads =
-      std::vector<std::vector<std::pair<PhysReg, unsigned>>>(ctx.program->blocks.size());
+      vector<vector<std::pair<PhysReg, unsigned>>>(ctx.program->blocks.size());
    auto sgpr_block_reloads =
-      std::vector<std::vector<std::pair<PhysReg, unsigned>>>(ctx.program->blocks.size());
+      vector<vector<std::pair<PhysReg, unsigned>>>(ctx.program->blocks.size());
 
    for (auto it = ctx.reg_block_uses.begin(); it != ctx.reg_block_uses.end();) {
       bool is_linear_vgpr =

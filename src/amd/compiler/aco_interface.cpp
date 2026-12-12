@@ -12,7 +12,6 @@
 #include "util/memstream.h"
 
 #include "ac_gpu_info.h"
-#include <vector>
 #include <string>
 
 using namespace aco;
@@ -30,7 +29,7 @@ validate(Program* program)
 }
 
 static std::string
-get_disasm_string(Program* program, enum radeon_family family, std::vector<uint32_t>& code,
+get_disasm_string(Program* program, enum radeon_family family, vector<uint32_t>& code,
                   unsigned exec_size)
 {
    std::string disasm;
@@ -188,8 +187,8 @@ finish_program(Program* program, bool append_endpgm, const std::string& ir,
 {
    aco_callback_params params = {};
 
-   std::vector<uint32_t> code;
-   std::vector<struct aco_symbol> symbols;
+   vector<uint32_t> code;
+   vector<struct aco_symbol> symbols;
    emit_program(program, code, symbols, append_endpgm, &params);
 
    if (program->collect_statistics)
@@ -244,11 +243,26 @@ aco_compile_shader_part(const struct aco_compiler_options* options,
 
 } /* end namespace */
 
+#define TRY_CATCH_BEGIN try {
+#define TRY_CATCH_END                                                                              \
+   }                                                                                               \
+   catch (std::exception & e)                                                                      \
+   {                                                                                               \
+      fprintf(stderr, "ACO: internal compiler error: %s\n", e.what());                             \
+      std::terminate();                                                                            \
+   }                                                                                               \
+   catch (...)                                                                                     \
+   {                                                                                               \
+      fprintf(stderr, "ACO: internal compiler error\n");                                           \
+      std::terminate();                                                                            \
+   }
+
 void
 aco_compile_shader(const struct aco_compiler_options* options, const struct aco_shader_info* info,
                    unsigned shader_count, struct nir_shader* const* shaders,
                    const struct ac_shader_args* args, aco_callback* build_binary, void** binary)
 {
+   TRY_CATCH_BEGIN
    init();
 
    ac_shader_config config = {0};
@@ -267,6 +281,7 @@ aco_compile_shader(const struct aco_compiler_options* options, const struct aco_
     */
    bool append_endpgm = !(options->is_opengl && info->ps.has_epilog);
    finish_program(program.get(), append_endpgm, llvm_ir, options, build_binary, binary);
+   TRY_CATCH_END
 }
 
 void
@@ -274,6 +289,7 @@ aco_compile_vs_prolog(const struct aco_compiler_options* options,
                       const struct aco_shader_info* info, const struct aco_vs_prolog_info* pinfo,
                       const struct ac_shader_args* args, aco_callback* build_prolog, void** binary)
 {
+   TRY_CATCH_BEGIN
    init();
 
    /* create program */
@@ -292,6 +308,7 @@ aco_compile_vs_prolog(const struct aco_compiler_options* options,
       aco_print_program(program.get(), stderr);
 
    finish_program(program.get(), true, "", options, build_prolog, binary);
+   TRY_CATCH_END
 }
 
 void
@@ -299,8 +316,10 @@ aco_compile_ps_epilog(const struct aco_compiler_options* options,
                       const struct aco_shader_info* info, const struct aco_ps_epilog_info* pinfo,
                       const struct ac_shader_args* args, aco_callback* build_epilog, void** binary)
 {
+   TRY_CATCH_BEGIN
    aco_compile_shader_part(options, info, args, select_ps_epilog, (void*)pinfo, build_epilog,
                            binary);
+   TRY_CATCH_END
 }
 
 void
@@ -308,8 +327,10 @@ aco_compile_ps_prolog(const struct aco_compiler_options* options,
                       const struct aco_shader_info* info, const struct aco_ps_prolog_info* pinfo,
                       const struct ac_shader_args* args, aco_callback* build_prolog, void** binary)
 {
+   TRY_CATCH_BEGIN
    aco_compile_shader_part(options, info, args, select_ps_prolog, (void*)pinfo, build_prolog,
                            binary, true);
+   TRY_CATCH_END
 }
 
 void
@@ -317,6 +338,7 @@ aco_compile_trap_handler(const struct aco_compiler_options* options,
                          const struct aco_shader_info* info, const struct ac_shader_args* args,
                          aco_callback* build_binary, void** binary)
 {
+   TRY_CATCH_BEGIN
    init();
 
    ac_shader_config config = {0};
@@ -340,6 +362,7 @@ aco_compile_trap_handler(const struct aco_compiler_options* options,
    insert_NOPs(program.get());
 
    finish_program(program.get(), true, "", options, build_binary, binary);
+   TRY_CATCH_END
 }
 
 uint64_t
@@ -373,7 +396,8 @@ aco_is_gpu_supported(const struct radeon_info* info)
 void
 aco_print_asm(const struct radeon_info* info, unsigned wave_size, uint32_t* binary, unsigned num_dw)
 {
-   std::vector<uint32_t> binarray(binary, binary + num_dw);
+   TRY_CATCH_BEGIN
+   vector<uint32_t> binarray(binary, binary + num_dw);
    aco::Program prog;
 
    prog.gfx_level = info->gfx_level;
@@ -381,4 +405,5 @@ aco_print_asm(const struct radeon_info* info, unsigned wave_size, uint32_t* bina
    prog.blocks.push_back(aco::Block());
 
    aco::print_asm(&prog, info->family, binarray, num_dw, stderr);
+   TRY_CATCH_END
 }

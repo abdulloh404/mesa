@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <stdint.h>
 #include <stdlib.h>
@@ -115,39 +116,43 @@ public:
       return const_reverse_iterator(cbegin());
    }
 
-   constexpr reference operator[](const size_type index) noexcept
+   constexpr iterator operator+(size_t amount) { return after_begin(*this, amount); }
+
+   constexpr const_iterator operator+(size_t amount) const { return after_cbegin(*this, amount); }
+
+   constexpr reference operator[](const size_type index)
    {
-      assert(length > index);
+      OUT_OF_RANGE(index >= length);
       return *(std::next(begin(), index));
    }
 
-   constexpr const_reference operator[](const size_type index) const noexcept
+   constexpr const_reference operator[](const size_type index) const
    {
-      assert(length > index);
+      OUT_OF_RANGE(index >= length);
       return *(std::next(begin(), index));
    }
 
-   constexpr reference back() noexcept
+   constexpr reference back()
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       return *(std::next(begin(), length - 1));
    }
 
-   constexpr const_reference back() const noexcept
+   constexpr const_reference back() const
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       return *(std::next(begin(), length - 1));
    }
 
-   constexpr reference front() noexcept
+   constexpr reference front()
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       return *begin();
    }
 
-   constexpr const_reference front() const noexcept
+   constexpr const_reference front() const
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       return *cbegin();
    }
 
@@ -155,9 +160,9 @@ public:
 
    constexpr size_type size() const noexcept { return length; }
 
-   constexpr void pop_back() noexcept
+   constexpr void pop_back()
    {
-      assert(length > 0);
+      OUT_OF_RANGE(!length);
       --length;
    }
 
@@ -182,27 +187,22 @@ public:
 
    constexpr void push_back(const value_type& val) noexcept
    {
-      if (length == capacity)
-         reserve(2 * capacity);
-
+      grow_capacity();
       new (std::next(begin(), length++)) T(val);
    }
 
    template <typename... Args> constexpr void emplace_back(Args... args) noexcept
    {
-      if (length == capacity)
-         reserve(2 * capacity);
-
+      grow_capacity();
       new (std::next(begin(), length++)) T(args...);
    }
 
-   constexpr void insert(const_iterator it, const value_type& val) noexcept
+   constexpr void insert(const_iterator it, const value_type& val)
    {
       size_t idx = it - begin();
-      assert(idx <= size());
+      OUT_OF_RANGE(idx > length);
 
-      if (length == capacity)
-         reserve(2 * capacity);
+      grow_capacity();
 
       if (idx == length) {
          new (end()) T(val);
@@ -215,8 +215,9 @@ public:
       length++;
    }
 
-   constexpr void erase(const_iterator it) noexcept
+   constexpr void erase(const_iterator it)
    {
+      OUT_OF_RANGE(((size_t)(it - begin())) >= length);
       std::move(iterator(it) + 1, end(), iterator(it));
       length--;
    }
@@ -252,6 +253,14 @@ public:
    }
 
 private:
+   constexpr void grow_capacity()
+   {
+      if (length == capacity) {
+         OUT_OF_RANGE(capacity > std::numeric_limits<size_type>::max() / 2);
+         reserve(2 * capacity);
+      }
+   }
+
    uint32_t length = 0;
    uint32_t capacity = Size;
    union {

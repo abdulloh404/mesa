@@ -284,7 +284,7 @@ convert_unaligned_vs_attrib(Builder& bld, UnalignedVsAttribLoad load)
          bld.vop1(aco_opcode::v_cvt_f32_i32, Definition(chan[i], v1), Operand(chan[i], v1));
    }
 
-   std::array<unsigned, 4> chan_max;
+   array<unsigned, 4> chan_max;
    switch (dfmt) {
    case V_008F0C_BUF_DATA_FORMAT_2_10_10_10: chan_max = {1023, 1023, 1023, 3}; break;
    case V_008F0C_BUF_DATA_FORMAT_8: chan_max = {255, 255, 255, 255}; break;
