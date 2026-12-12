@@ -24,7 +24,7 @@
 #include "util/detect_arch.h"
 #include "util/format/u_format.h"
 
-#if (DETECT_ARCH_AARCH64 || DETECT_ARCH_ARM) && !defined(NO_FORMAT_ASM) && !defined(__SOFTFP__)
+#if (DETECT_ARCH_AARCH64 || (defined(__ARM_NEON) && DETECT_ARCH_ARM)) && !defined(NO_FORMAT_ASM)
 
 /* armhf builds default to vfp, not neon, and refuses to compile neon intrinsics
  * unless you tell it "no really".
