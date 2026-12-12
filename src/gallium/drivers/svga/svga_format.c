@@ -1625,11 +1625,11 @@ svga_devcap_name(SVGA3dDevCapIndex cap)
 
 
 /**
- * Return string for a bitmask of name of SVGA3D_DXFMT_x flags.
+ * Construct string for a bitmask of name of SVGA3D_DXFMT_x flags.
  * For debugging.
  */
-static const char *
-svga_devcap_format_flags(unsigned flags)
+static void
+svga_devcap_format_flags(unsigned flags, char *output, size_t output_size)
 {
    static const struct debug_named_value devcap_flags[] = {
       DEBUG_NAMED_VALUE(SVGA3D_DXFMT_SUPPORTED),
@@ -1645,7 +1645,7 @@ svga_devcap_format_flags(unsigned flags)
       DEBUG_NAMED_VALUE_END
    };
 
-   return debug_dump_flags(devcap_flags, flags);
+   debug_dump_flags(devcap_flags, flags, output, output_size);
 }
 
 
@@ -1724,11 +1724,13 @@ svga_get_dx_format_cap(struct svga_screen *ss,
    }
 
    if (0) {
+      char format_flags[4096];
+      svga_devcap_format_flags(caps->u, format_flags, sizeof (format_flags));
       debug_printf("Format %s, devcap %s = 0x%x (%s)\n",
                    svga_format_name(format),
                    svga_devcap_name(entry->devcap),
                    caps->u,
-                   svga_devcap_format_flags(caps->u));
+                   format_flags);
    }
 }
 
