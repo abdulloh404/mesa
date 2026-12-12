@@ -418,6 +418,9 @@ endif
 if with_gallium_tegra and not with_gallium_nouveau
   error('tegra driver requires nouveau driver')
 endif
+if with_gallium_nouveau and not (with_gallium_zink and with_nouveau_vk)
+  error('Nouveau is only supported with zink and NVK built')
+endif
 if with_aco_tests and not with_amd_vk
   error('ACO tests require Radv')
 endif
