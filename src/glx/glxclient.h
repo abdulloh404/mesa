@@ -694,7 +694,6 @@ extern __THREAD_INITIAL_EXEC void *__glX_tls_Context;
 
 extern void __glXSetCurrentContextNull(void);
 
-
 /*
 ** Global lock for all threads in this address space using the GLX
 ** extension

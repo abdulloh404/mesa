@@ -61,10 +61,65 @@ pthread_mutex_t __glXmutex = PTHREAD_MUTEX_INITIALIZER;
  */
 __THREAD_INITIAL_EXEC void *__glX_tls_Context = &dummyContext;
 
+/**
+ * Thread-exit destructor for the per-thread GLX context.
+ *
+ * When a thread exits while a GLX context is still current (e.g.
+ * because glXDestroyContext was called on a bound context and the
+ * thread then exited without calling glXMakeCurrent(dpy, None, None)),
+ * this destructor ensures the context is properly unbound and freed.
+ *
+ * Without this hook the deferred destruction in MakeContextCurrent
+ * never fires because there is no subsequent glXMakeCurrent call,
+ * and the zombie struct glx_context leaks.
+ *
+ * Contexts orphaned by XCloseDisplay on another thread (in_display_list
+ * is false) are freed here as well if they are zombies. Their driver
+ * resources were already released when the display was closed, so
+ * destroying them only frees the client-side struct.
+ */
+static pthread_key_t __glX_context_key;
+
+static void
+__glX_context_key_destroy(void *arg)
+{
+   struct glx_context *gc = (struct glx_context *) arg;
+
+   if (gc == &dummyContext)
+      return;
+
+   __glXLock();
+   if (!gc->in_display_list || gc->psc == NULL) {
+      /* Display was closed on another thread; driver resources were
+       * already released there. Only free the struct if it is a zombie.
+       */
+      if (gc->xid == None)
+         gc->vtable->destroy(gc);
+      __glXUnlock();
+      return;
+   }
+   gc->currentDpy = NULL;
+   gc->vtable->unbind(gc);
+   if (gc->xid == None)
+      gc->vtable->destroy(gc);
+   __glXUnlock();
+}
+
+static pthread_once_t __glX_context_key_once = PTHREAD_ONCE_INIT;
+
+static void
+__glX_init_context_key(void)
+{
+   pthread_key_create(&__glX_context_key, __glX_context_key_destroy);
+}
+
 void
 __glXSetCurrentContext(struct glx_context * c)
 {
-   __glX_tls_Context = (c != NULL) ? c : &dummyContext;
+   c = (c != NULL) ? c : &dummyContext;
+   __glX_tls_Context = c;
+   pthread_once(&__glX_context_key_once, __glX_init_context_key);
+   pthread_setspecific(__glX_context_key, c);
 }
 
 void
@@ -132,14 +187,22 @@ MakeContextCurrent(Display * dpy, GLXDrawable draw,
    __glXLock();
 
    if (oldGC != &dummyContext) {
-      oldGC->vtable->unbind(oldGC);
-      oldGC->currentDpy = NULL;
+      if (!oldGC->in_display_list || oldGC->psc == NULL) {
+         /* Display was closed on another thread; driver resources were
+          * already released there. Only free the struct if it is a zombie.
+          */
+         if (oldGC->xid == None)
+            oldGC->vtable->destroy(oldGC);
+      } else {
+         oldGC->vtable->unbind(oldGC);
+         oldGC->currentDpy = NULL;
 
-      if (oldGC->xid == None) {
-         /* We are switching away from a context that was
-          * previously destroyed, so we need to free the memory
-          * for the old handle. */
-         oldGC->vtable->destroy(oldGC);
+         if (oldGC->xid == None) {
+            /* We are switching away from a context that was
+             * previously destroyed, so we need to free the memory
+             * for the old handle. */
+            oldGC->vtable->destroy(oldGC);
+         }
       }
    }
 
@@ -163,6 +226,14 @@ MakeContextCurrent(Display * dpy, GLXDrawable draw,
        * blown away our old context.  The caller is responsible for
        * figuring out how to handle setting a valid context.
        */
+      /* Reject contexts orphaned by a display close on another thread;
+       * their psc points at freed screens.
+       */
+      if (!gc->in_display_list || gc->psc == NULL) {
+         __glXUnlock();
+         __glXSendError(dpy, GLXBadContext, None, opcode, False);
+         return False;
+      }
       if (gc->vtable->bind(gc, draw, read) != Success) {
          ret = GL_FALSE;
       } else {
