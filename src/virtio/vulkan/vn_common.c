@@ -27,7 +27,7 @@ static const struct debug_control vn_debug_options[] = {
    { "result", VN_DEBUG_RESULT },
    { "vtest", VN_DEBUG_VTEST },
    { "wsi", VN_DEBUG_WSI },
-   { "no_abort", VN_DEBUG_NO_ABORT },
+   { "abort", VN_DEBUG_ABORT },
    { "log_ctx_info", VN_DEBUG_LOG_CTX_INFO },
    { "cache", VN_DEBUG_CACHE },
    { "no_sparse", VN_DEBUG_NO_SPARSE },
@@ -37,6 +37,7 @@ static const struct debug_control vn_debug_options[] = {
    { "mem_budget", VN_DEBUG_MEM_BUDGET },
    { "no_desc_heap", VN_DEBUG_NO_DESC_HEAP },
    { "no_drm_syncobj", VN_DEBUG_NO_DRM_SYNCOBJ },
+   { "wait_debugger", VN_DEBUG_WAIT_DEBUGGER },
    { NULL, 0 },
    /* clang-format on */
 };
@@ -267,8 +268,13 @@ vn_relax(struct vn_relax_state *state)
       struct vn_ring *ring = instance->ring.ring;
       const uint32_t status = vn_ring_load_status(ring);
       if (status & VK_RING_STATUS_FATAL_BIT_MESA) {
-         vn_log(instance, "aborting on ring fatal error at iter %d", *iter);
-         abort();
+         if (VN_DEBUG(ABORT)) {
+            vn_log(instance, "aborting on ring fatal error at iter %d", *iter);
+            abort();
+         } else {
+            vn_log(instance, "ring fatal error at iter %d", *iter);
+            return;
+         }
       }
 
       struct vn_watchdog *watchdog = &instance->ring.watchdog;
@@ -276,20 +282,49 @@ vn_relax(struct vn_relax_state *state)
       if (vn_watchdog_acquire(watchdog, alive))
          vn_ring_unset_status_bits(ring, VK_RING_STATUS_ALIVE_BIT_MESA);
 
-      if (vn_watchdog_timeout(watchdog) && !VN_DEBUG(NO_ABORT)) {
-         vn_log(instance, "aborting on expired ring alive status at iter %d",
-                *iter);
-         abort();
+      if (vn_watchdog_timeout(watchdog) && !VN_DEBUG(WAIT_DEBUGGER)) {
+         if (VN_DEBUG(ABORT)) {
+            vn_log(instance, "aborting on expired ring alive status at iter %d",
+                  *iter);
+            abort();
+         } else {
+            vn_log(instance, "expired ring alive status at iter %d", *iter);
+            return;
+         }
       }
 
-      if (*iter >= (1 << abort_order) && !VN_DEBUG(NO_ABORT)) {
-         vn_log(instance, "aborting");
-         abort();
+      if (*iter >= (1 << abort_order) && !VN_DEBUG(WAIT_DEBUGGER)) {
+         if (VN_DEBUG(ABORT)) {
+            vn_log(instance, "aborting");
+            abort();
+         } else {
+            vn_log(instance, "aborting order reached at iter %d", *iter);
+            return;
+         }
       }
    }
 
    const uint32_t shift = util_last_bit(*iter) - busy_wait_order - 1;
    os_time_sleep(base_sleep_us << shift);
+}
+
+bool
+vn_relax_expired(struct vn_relax_state *state)
+{
+   const uint32_t warn_order = state->profile.warn_order;
+
+   uint32_t *iter = &state->iter;
+
+   if (unlikely(*iter % (1 << warn_order) == 0)) {
+      struct vn_instance *instance = state->instance;
+      if (VN_DEBUG(ABORT) || VN_DEBUG(WAIT_DEBUGGER))
+         return false;
+      if (*iter >= (1 << (warn_order + 1))) {
+         vn_log(instance, "ring expired at iter %d", *iter);
+         return true;
+      }
+   }
+   return false;
 }
 
 struct vn_ring *

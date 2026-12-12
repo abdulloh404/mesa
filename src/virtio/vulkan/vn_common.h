@@ -120,7 +120,7 @@ enum vn_debug {
    VN_DEBUG_RESULT = 1ull << 1,
    VN_DEBUG_VTEST = 1ull << 2,
    VN_DEBUG_WSI = 1ull << 3,
-   VN_DEBUG_NO_ABORT = 1ull << 4,
+   VN_DEBUG_ABORT = 1ull << 4,
    VN_DEBUG_LOG_CTX_INFO = 1ull << 5,
    VN_DEBUG_CACHE = 1ull << 6,
    VN_DEBUG_NO_SPARSE = 1ull << 7,
@@ -130,6 +130,7 @@ enum vn_debug {
    VN_DEBUG_MEM_BUDGET = 1ull << 11,
    VN_DEBUG_NO_DESC_HEAP = 1ull << 12,
    VN_DEBUG_NO_DRM_SYNCOBJ = 1ull << 13,
+   VN_DEBUG_WAIT_DEBUGGER = 1ull << 14,
 };
 
 enum vn_perf {
@@ -438,6 +439,9 @@ vn_relax_init(struct vn_instance *instance, enum vn_relax_reason reason);
 
 void
 vn_relax(struct vn_relax_state *state);
+
+bool
+vn_relax_expired(struct vn_relax_state *state);
 
 void
 vn_relax_fini(struct vn_relax_state *state);

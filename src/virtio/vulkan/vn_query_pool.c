@@ -337,8 +337,12 @@ vn_get_query_pool_feedback(VkDevice device,
          result = vn_get_query_pool_results(device, queryPool, firstQuery,
                                             queryCount, pData, stride, flags);
          if (result == VK_ERROR_DEVICE_LOST) {
-            vn_log(dev->instance, "aborting on qfb device lost");
-            abort();
+            if (VN_DEBUG(ABORT)) {
+               vn_log(dev->instance, "aborting on qfb device lost");
+               abort();
+            } else {
+               vn_log(dev->instance, "qfb device lost");
+            }
          }
          if (result != VK_SUCCESS)
             return result;
