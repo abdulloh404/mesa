@@ -128,11 +128,11 @@ static struct asm_instruction *asm_instruction_copy_ctor(
    } while(0)
 %}
 
-%define api.pure
+%pure-parser
 %locations
 %lex-param   { struct asm_parser_state *state }
 %parse-param { struct asm_parser_state *state }
-%define parse.error verbose
+%error-verbose
 
 %union {
    struct asm_instruction *inst;

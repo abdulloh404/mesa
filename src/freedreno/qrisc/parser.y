@@ -204,7 +204,7 @@ label(struct qrisc_label_expr label)
 %type <num> peek
 %type <label_expr> label_scale label_expr
 
-%define parse.error verbose
+%error-verbose
 
 %start instrs
 
