@@ -199,6 +199,7 @@ pub fn side_effect_type(op: &Op) -> SideEffect {
         | Op::Cont(_)
         | Op::PCnt(_)
         | Op::Bra(_)
+        | Op::Jmx(_)
         | Op::Exit(_)
         | Op::BPt(_)
         | Op::WarpSync(_) => SideEffect::Barrier,

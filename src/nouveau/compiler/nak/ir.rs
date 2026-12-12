@@ -7252,6 +7252,26 @@ impl DisplayOp for OpBra {
 }
 impl_display_for_op!(OpBra);
 
+// Indirect absolute jump.
+#[repr(C)]
+#[derive(Clone, SrcsAsSlice, DstsAsSlice)]
+pub struct OpJmx {
+    #[src_type(GPR)]
+    pub target: Src,
+
+    #[src_type(Pred)]
+    pub cond: Src,
+
+    pub offset: i64, // must be multiple of 4
+}
+
+impl DisplayOp for OpJmx {
+    fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "jmx {} {}", self.cond, self.target)
+    }
+}
+impl_display_for_op!(OpJmx);
+
 #[repr(C)]
 #[derive(SrcsAsSlice, DstsAsSlice)]
 pub struct OpSSy {
@@ -8381,6 +8401,7 @@ pub enum Op {
     BSSy(Box<OpBSSy>),
     BSync(Box<OpBSync>),
     Bra(Box<OpBra>),
+    Jmx(Box<OpJmx>),
     SSy(OpSSy),
     Sync(OpSync),
     Brk(OpBrk),
@@ -8433,7 +8454,12 @@ impl Op {
     pub fn is_branch(&self) -> bool {
         matches!(
             self,
-            Op::Bra(_) | Op::Sync(_) | Op::Brk(_) | Op::Cont(_) | Op::Exit(_)
+            Op::Bra(_)
+                | Op::Jmx(_)
+                | Op::Sync(_)
+                | Op::Brk(_)
+                | Op::Cont(_)
+                | Op::Exit(_)
         )
     }
 
@@ -8571,6 +8597,7 @@ impl Op {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Bra(_)
+            | Op::Jmx(_)
             | Op::Exit(_)
             | Op::BPt(_)
             | Op::WarpSync(_) => false,
@@ -8636,6 +8663,7 @@ impl Op {
                 | Op::Cont(_)
                 | Op::PCnt(_)
                 | Op::Bra(_)
+                | Op::Jmx(_)
                 | Op::Nanosleep(_)
                 | Op::Exit(_)
                 | Op::BPt(_)
@@ -8769,6 +8797,7 @@ impl Op {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Bra(_)
+            | Op::Jmx(_)
             | Op::Exit(_)
             | Op::BPt(_)
             | Op::WarpSync(_) => false,
@@ -9129,6 +9158,7 @@ impl Instr {
         if self.pred.is_true() {
             match &self.op {
                 Op::Bra(bra) => bra.cond.is_true(),
+                Op::Jmx(jmx) => jmx.cond.is_true(),
                 _ => self.is_branch(),
             }
         } else {
@@ -9175,6 +9205,7 @@ impl Instr {
             | Op::Nop(_)
             | Op::BSync(_)
             | Op::Bra(_)
+            | Op::Jmx(_)
             | Op::SSy(_)
             | Op::Sync(_)
             | Op::Brk(_)
@@ -9326,6 +9357,7 @@ impl Instr {
             | Op::BSSy(_)
             | Op::BSync(_)
             | Op::Bra(_)
+            | Op::Jmx(_)
             | Op::SSy(_)
             | Op::Sync(_)
             | Op::Brk(_)

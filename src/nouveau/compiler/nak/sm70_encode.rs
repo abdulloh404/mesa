@@ -128,6 +128,14 @@ impl SM70Encoder<'_> {
         }
     }
 
+    fn set_reg_addr64(&mut self, range: Range<usize>, src: &Src) {
+        assert!(src.is_unmodified());
+        if let SrcRef::Reg(reg) = &src.src_ref {
+            assert_eq!(reg.comps(), 2);
+        }
+        self.set_reg_src(range, src);
+    }
+
     fn set_ureg_src(&mut self, start: usize, src: &Src) {
         assert!(src.src_mod.is_none());
         match src.src_ref {
@@ -4216,6 +4224,26 @@ impl SM70Op for OpBra {
             e.set_rel_offset2(16..24, 34..82, &self.target);
         } else {
             e.set_rel_offset(34..82, &self.target);
+        }
+    }
+}
+
+impl SM70Op for OpJmx {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {
+        // Nothing to do
+    }
+
+    fn encode(&self, e: &mut SM70Encoder<'_>) {
+        assert!((self.offset & 0x3) == 0);
+
+        e.set_opcode(0x94c);
+        e.set_reg_addr64(24..32, &self.target);
+        e.set_pred_src(87..90, 90, &self.cond);
+
+        if e.sm >= 100 {
+            e.set_field2(16..24, 34..82, self.offset / 4);
+        } else {
+            e.set_field(34..82, self.offset / 4);
         }
     }
 }
