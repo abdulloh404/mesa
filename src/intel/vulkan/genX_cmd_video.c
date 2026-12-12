@@ -98,6 +98,14 @@ genX(CmdControlVideoCodingKHR)(VkCommandBuffer commandBuffer,
       struct anv_video_session *vid = cmd_buffer->video.vid;
       vid->rc_mode = VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DEFAULT_KHR;
       memset(&vid->rc, 0, sizeof(vid->rc));
+      vid->encode_quality_level = 0;
+   }
+
+   if (pCodingControlInfo->flags & VK_VIDEO_CODING_CONTROL_ENCODE_QUALITY_LEVEL_BIT_KHR) {
+      const VkVideoEncodeQualityLevelInfoKHR *quality_level_info =
+         vk_find_struct_const(pCodingControlInfo->pNext, VIDEO_ENCODE_QUALITY_LEVEL_INFO_KHR);
+      assert(quality_level_info);
+      cmd_buffer->video.vid->encode_quality_level = quality_level_info->qualityLevel;
    }
 
    if (pCodingControlInfo->flags &  VK_VIDEO_CODING_CONTROL_ENCODE_RATE_CONTROL_BIT_KHR) {

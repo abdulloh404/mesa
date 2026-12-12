@@ -210,6 +210,15 @@ anv_vdenc_cmd2_intra_refresh(const struct anv_cmd_buffer *cmd,
 #endif
 
 static uint32_t
+anv_video_encode_tu(const struct anv_cmd_buffer *cmd)
+{
+   const struct anv_video_session *vid = cmd->video.vid;
+
+   return anv_video_encode_target_usage(cmd->device->physical, vid->vk.op,
+                                        vid->encode_quality_level);
+}
+
+static uint32_t
 anv_video_encode_quantizer(const struct anv_video_session *vid,
                            uint32_t constant, uint32_t driver_default)
 {
@@ -1200,6 +1209,13 @@ anv_h264_emit_vdenc_const_qpt_state(struct anv_cmd_buffer *cmd,
 }
 #endif
 
+/* The media driver turns trellis quantization on for TU 1 and 2, with CABAC only. */
+static bool
+anv_h264_trellis_enabled(const StdVideoH264PictureParameterSet *pps, uint32_t tu)
+{
+   return tu <= 2 && pps->flags.entropy_coding_mode_flag;
+}
+
 static void
 anv_h264_emit_mfx_avc_img_state(struct anv_cmd_buffer *cmd,
                                 struct anv_batch *batch,
@@ -1247,6 +1263,10 @@ anv_h264_emit_mfx_avc_img_state(struct anv_cmd_buffer *cmd,
       avc_img.FrameBitrateMinReport = true;
       avc_img.ForceIPCMControl = true;
       avc_img.TrellisQuantizationChromaDisable = true;
+      if (anv_h264_trellis_enabled(pps, anv_video_encode_tu(cmd))) {
+         avc_img.TrellisQuantizationEnable = true;
+         avc_img.TrellisQuantizationRounding = 3;
+      }
 
       avc_img.IntraMBConformanceMaxSize = 2700;
       avc_img.InterMBConformanceMaxSize = 4095;
@@ -1325,6 +1345,7 @@ anv_h264_emit_vdenc_avc_img_state(struct anv_cmd_buffer *cmd,
    StdVideoH264PictureType pic_type = frame_info->pStdPictureInfo->primary_pic_type;
    uint32_t slice_qp = anv_h264_frame_qp(cmd, enc_info);
    bool colloc_rd_en = anv_h264_colloc_rd_en(enc_info, dpb_idx);
+   uint32_t tu = anv_video_encode_tu(cmd);
 
    bool is_bframe = pic_type == STD_VIDEO_H264_PICTURE_TYPE_B;
    bool is_inter = is_bframe || pic_type == STD_VIDEO_H264_PICTURE_TYPE_P;
@@ -1347,6 +1368,7 @@ anv_h264_emit_vdenc_avc_img_state(struct anv_cmd_buffer *cmd,
       .MinQp                    = 0x0a,
       .MaxQp                    = 0x33,
       .QpPrimeY                 = slice_qp,
+      .TrellisQuantEn           = anv_h264_trellis_enabled(pps, tu),
       .POCNumberForCurrentPicture = frame_info->pStdPictureInfo->PicOrderCnt & 0xff,
    };
 
@@ -1396,7 +1418,6 @@ anv_h264_emit_vdenc_avc_img_state(struct anv_cmd_buffer *cmd,
    }
 
    /* h264_vdenc_avc_img_state[targetUsage - 1][type][...];
-    * TargetUsage is fixed to 4 (Normal/Balanced; 1 = Quality, 7 = Speed).
     * type 0 = I, 1 = P, 2 = B non-ref, 3 = B ref.
     *
     * TODO: the rest, A-stepping / Wa_18011246551 / stream-in are all 0 for now.
@@ -1404,7 +1425,7 @@ anv_h264_emit_vdenc_avc_img_state(struct anv_cmd_buffer *cmd,
    uint8_t img_type = !is_inter ? 0 : !is_bframe ? 1 :
                       (enc_info->pSetupReferenceSlot ? 3 : 2);
    uint8_t ir_type = !ir.enable ? 0 : ir.column ? 1 : 2;
-   const uint32_t *cost = h264_vdenc_avc_img_state[4 - 1][img_type][ir_type][0][0][0];
+   const uint32_t *cost = h264_vdenc_avc_img_state[tu - 1][img_type][ir_type][0][0][0];
 
    uint32_t *dw = anv_batch_emitn(batch, 20, GENX(VDENC_AVC_IMG_STATE));
    GENX(VDENC_AVC_IMG_STATE_pack)(batch, dw, &img);
@@ -3233,17 +3254,16 @@ anv_h265_emit_vdenc_cmd2(struct anv_cmd_buffer *cmd,
 #endif
 
 #if GFX_VERx10 >= 125
-      /* Target usage is fixed to 4. The last two lookup indices are
+      /* The last two lookup indices are
        * pps_curr_pic_ref_enabled_flag, which is not supported here, and
        * Wa_22011549751, which is in effect and also decides the intra
        * reference indices below.
        *
-       * TODO: Target usage from the quality level;
-       * poc from the ref structure for hierarchical B;
+       * TODO: poc from the ref structure for hierarchical B;
        * port the dw51/dw53 LUTs; derive data[19]/data[23] for inter.
        */
       uint32_t pic_type = anv_vdenc_h265_picture_type(frame_info->pStdPictureInfo->pic_type);
-      uint32_t target_usage = 4;
+      uint32_t target_usage = anv_video_encode_tu(cmd);
       uint32_t low_delay = is_low_delay;
       uint32_t num_l0_is0 = pic_type == 0 ? 1 : (ref_lists->num_ref_idx_l0_active_minus1 == 0);
 
@@ -3318,8 +3338,7 @@ anv_h265_emit_vdenc_cmd2(struct anv_cmd_buffer *cmd,
       }
 #else
       uint32_t pic_type = anv_vdenc_h265_picture_type(frame_info->pStdPictureInfo->pic_type);
-      /* TODO: target usage is fixed to 4 ("Normal mode"). */
-      uint32_t target_usage = 4;
+      uint32_t target_usage = anv_video_encode_tu(cmd);
 
       /* TODO Hierarchy-dependent rounding offsets. */
       uint32_t round_intra = 10;
@@ -5711,7 +5730,7 @@ anv_av1_emit_vdenc_cmd2(struct anv_cmd_buffer *cmd,
       cmd2.Values24 = base_q_idx * 0x01010101u;
       cmd2.Values25 = base_q_idx * 0x01010101u;
 
-      uint32_t tu = 4, frame_type = is_intra ? 0 : pic_info->frame_type;
+      uint32_t tu = anv_video_encode_tu(cmd), frame_type = is_intra ? 0 : pic_info->frame_type;
       uint32_t l0_ref = lists.num_ref_l0, l1_ref = lists.num_ref_l1;
       uint32_t l1_ctrl_not0 = reference_select;
       uint32_t wa_549751 = 1, wa_2209975292 = 0, wa_14010476401 = 0, wa_22011531258 = 0;
