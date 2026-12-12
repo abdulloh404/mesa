@@ -6,6 +6,8 @@ use crate::pipe::{context::PipeContext, screen::*};
 use libc_rust_gen::close;
 use mesa_rust_gen::*;
 use mesa_rust_util::ptr::ThreadSafeCPtr;
+use rusticl_opencl_gen::cl_int;
+use rusticl_opencl_gen::CL_OUT_OF_RESOURCES;
 
 use std::ffi::c_int;
 
@@ -40,15 +42,16 @@ impl PipeFence {
         self.screen.fence_get_fd(self.fence.as_ptr())
     }
 
-    pub fn gpu_signal(&self, ctx: &PipeContext) {
+    pub fn gpu_signal(&self, ctx: &PipeContext) -> Result<(), cl_int> {
         debug_assert!(ctx.has_fence_server());
-        unsafe {
-            ctx.pipe().as_ref().fence_server_signal.unwrap()(
-                ctx.pipe().as_ptr(),
-                self.fence.as_ptr(),
-                0,
-            );
+        let pipe = ctx.pipe();
+        let scheduled = unsafe {
+            pipe.as_ref().fence_server_signal.unwrap()(pipe.as_ptr(), self.fence.as_ptr(), 0)
+        };
+        if !scheduled {
+            return Err(CL_OUT_OF_RESOURCES);
         }
+        Ok(())
     }
 
     pub fn gpu_wait(&self, ctx: &PipeContext) {
