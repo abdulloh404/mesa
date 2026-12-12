@@ -76,7 +76,9 @@ tu6_load_state_size(struct tu_pipeline *pipeline,
          VkShaderStageFlags stages = pipeline->active_stages & binding->shader_stages;
          unsigned stage_count = util_bitcount(stages);
 
-         if (!binding->array_size)
+         if (!binding->array_size ||
+             (j == set_layout->binding_count - 1 &&
+              set_layout->has_variable_descriptors))
             continue;
 
          switch (binding->type) {
@@ -1486,23 +1488,28 @@ tu_pipeline_allocate_cs(struct tu_device *dev,
                         struct tu_pipeline_builder *builder,
                         const struct ir3_shader_variant *compute)
 {
-   uint32_t size = 1024;
+   uint32_t size = 0;
 
    /* graphics case: */
    if (builder) {
+      size = 1024;
       if (builder->state &
           VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT) {
          size += TU6_EMIT_VERTEX_INPUT_MAX_DWORDS;
       }
 
-      if (set_combined_state(builder, pipeline,
+      if (dev->physical_device->info->chip == A6XX &&
+          set_combined_state(builder, pipeline,
                              VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT |
                              VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT)) {
          size += tu6_load_state_size(pipeline, layout);
       }
-   } else {
-      size += tu6_load_state_size(pipeline, layout);
+   } else if (dev->physical_device->info->chip == A6XX) {
+      size = tu6_load_state_size(pipeline, layout);
    }
+
+   if (size == 0)
+      return VK_SUCCESS;
 
    /* Allocate the space for the pipeline out of the device's RO suballocator.
     *
@@ -4533,7 +4540,8 @@ tu_pipeline_finish(struct tu_pipeline *pipeline,
                    const VkAllocationCallbacks *alloc)
 {
    tu_cs_finish(&pipeline->cs);
-   TU_RMV(resource_destroy, dev, &pipeline->bo);
+   if (pipeline->bo.bo)
+      TU_RMV(resource_destroy, dev, &pipeline->bo);
 
    mtx_lock(&dev->pipeline_mutex);
    tu_suballoc_bo_free(&dev->pipeline_suballoc, &pipeline->bo);
