@@ -335,14 +335,18 @@ generate_compute(struct llvmpipe_context *lp,
     * a) setup the coroutine execution environment loop.
     * b) build the compute shader llvm for use inside the coroutine.
     */
-   assert(lp_native_vector_width / 32 >= 4);
+   assert(lp_subgroup_size >= 4);
+
+   unsigned subgroup_size = lp_subgroup_size;
+   if (nir->info.api_subgroup_size)
+      subgroup_size = nir->info.api_subgroup_size;
 
    memset(&cs_type, 0, sizeof cs_type);
    cs_type.floating = true;      /* floating point values */
    cs_type.sign = true;          /* values are signed */
    cs_type.norm = false;         /* values are not limited to [0,1] or [-1,1] */
    cs_type.width = 32;           /* 32-bit float */
-   cs_type.length = MIN2(lp_native_vector_width / 32, 16); /* n*4 elements per vector */
+   cs_type.length = subgroup_size;
    snprintf(func_name, sizeof(func_name), "cs_variant");
 
    snprintf(func_name_coro, sizeof(func_name), "cs_co_variant");
@@ -782,8 +786,6 @@ generate_compute(struct llvmpipe_context *lp,
          coro_hdl = lp_build_coro_begin(gallivm, coro_id, alloced_ptr);
       }
 
-      LLVMValueRef has_partials = LLVMBuildICmp(gallivm->builder, LLVMIntNE, partials, lp_build_const_int32(gallivm, 0), "");
-
       struct lp_build_context bld;
       lp_build_context_init(&bld, gallivm, lp_uint_type(cs_type));
 
@@ -836,24 +838,18 @@ generate_compute(struct llvmpipe_context *lp,
       system_values.block_size[1] = block_y_size_arg;
       system_values.block_size[2] = block_z_size_arg;
 
-      LLVMValueRef last_loop = LLVMBuildICmp(gallivm->builder, LLVMIntEQ, subgroup_id, LLVMBuildSub(gallivm->builder, num_subgroup_loop, lp_build_const_int32(gallivm, 1), ""), "");
-      LLVMValueRef use_partial_mask = LLVMBuildAnd(gallivm->builder, last_loop, has_partials, "");
-      struct lp_build_if_state if_state;
+      /*
+       * Build the execution mask by comparing invocation_index against the
+       * total invocation count.
+       */
       LLVMTypeRef mask_type = LLVMVectorType(int32_type, cs_type.length);
-      LLVMValueRef mask_val = lp_build_alloca(gallivm, mask_type, "mask");
-      LLVMValueRef full_mask_val = lp_build_const_int_vec(gallivm, cs_type, ~0);
-      LLVMBuildStore(gallivm->builder, full_mask_val, mask_val);
+      LLVMValueRef total_invocations = LLVMBuildMul(gallivm->builder, block_x_size_arg, block_y_size_arg, "");
+      total_invocations = LLVMBuildMul(gallivm->builder, total_invocations, block_z_size_arg, "");
+      LLVMValueRef inv_count_vec = lp_build_broadcast_scalar(&bld, total_invocations);
+      LLVMValueRef mask_bool = LLVMBuildICmp(gallivm->builder, LLVMIntULT,
+                                             invocation_index, inv_count_vec, "");
+      LLVMValueRef mask_val = LLVMBuildSExt(gallivm->builder, mask_bool, mask_type, "");
 
-      lp_build_if(&if_state, gallivm, use_partial_mask);
-      struct lp_build_loop_state mask_loop_state;
-      lp_build_loop_begin(&mask_loop_state, gallivm, partials);
-      LLVMValueRef tmask_val = LLVMBuildLoad2(gallivm->builder, mask_type, mask_val, "");
-      tmask_val = LLVMBuildInsertElement(gallivm->builder, tmask_val, lp_build_const_int32(gallivm, 0), mask_loop_state.counter, "");
-      LLVMBuildStore(gallivm->builder, tmask_val, mask_val);
-      lp_build_loop_end_cond(&mask_loop_state, vec_length, NULL, LLVMIntUGE);
-      lp_build_endif(&if_state);
-
-      mask_val = LLVMBuildLoad2(gallivm->builder, mask_type, mask_val, "");
       lp_build_mask_begin(&mask, gallivm, cs_type, mask_val);
 
       struct lp_build_coro_suspend_info coro_info = {0};
@@ -1052,8 +1048,9 @@ llvmpipe_get_compute_state_info(struct pipe_context *pipe, void *cs,
    struct nir_shader* nir = shader->base.ir.nir;
 
    info->max_threads = 1024;
-   info->simd_sizes = lp_native_vector_width / 32;
-   info->preferred_simd_size = info->simd_sizes;
+   for (unsigned sz = 8; sz <= LP_MAX_VECTOR_LENGTH; sz <<= 1)
+      info->simd_sizes |= sz;
+   info->preferred_simd_size = lp_subgroup_size;
    // TODO: this is a bad estimate, but not much we can do without actually compiling the shaders
    info->private_memory = nir->scratch_size;
 }
@@ -1168,6 +1165,8 @@ make_variant_key(struct llvmpipe_context *lp,
     */
    key->nr_samplers = BITSET_LAST_BIT(nir->info.samplers_used);
    key->nr_sampler_views = BITSET_LAST_BIT(nir->info.textures_used);
+   key->subgroup_size = nir->info.api_subgroup_size ? nir->info.api_subgroup_size
+                                                    : lp_subgroup_size;
    struct lp_sampler_static_state *cs_sampler;
 
    cs_sampler = lp_cs_variant_key_samplers(key);
@@ -1840,12 +1839,25 @@ llvmpipe_set_global_binding(struct pipe_context *pipe,
 }
 
 
+static uint32_t
+llvmpipe_get_compute_state_subgroup_size(struct pipe_context *pipe, void *cso,
+                                         const uint32_t block[3])
+{
+   struct lp_compute_shader *shader = (struct lp_compute_shader *)cso;
+   struct nir_shader *nir = (struct nir_shader *)shader->base.ir.nir;
+
+   if (nir->info.api_subgroup_size)
+      return nir->info.api_subgroup_size;
+   return lp_subgroup_size;
+}
+
 void
 llvmpipe_init_compute_funcs(struct llvmpipe_context *llvmpipe)
 {
    llvmpipe->pipe.create_compute_state = llvmpipe_create_compute_state;
    llvmpipe->pipe.bind_compute_state = llvmpipe_bind_compute_state;
    llvmpipe->pipe.get_compute_state_info = llvmpipe_get_compute_state_info;
+   llvmpipe->pipe.get_compute_state_subgroup_size = llvmpipe_get_compute_state_subgroup_size;
    llvmpipe->pipe.delete_compute_state = llvmpipe_delete_compute_state;
    llvmpipe->pipe.set_global_binding = llvmpipe_set_global_binding;
    llvmpipe->pipe.launch_grid = llvmpipe_launch_grid;
