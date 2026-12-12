@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 inc_gbm = include_directories('.', 'main', 'backends/dri')
+inc_gbm = include_directories('.', 'main', 'backends/msm')
 
 files_gbm = files(
   'main/backend.c',
