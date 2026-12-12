@@ -66,13 +66,13 @@ struct amdgpu_cs;
  *     device_handle = 0xffff0250        │ device_handle = 0xffff0250 (fd=5, re-used)
  *          │                            │       │
  *    amdgpu_screen_winsys = 0xffff0120  │amdgpu_winsys = 0xffff0470  ◄─────────────┐
- *          │   ├─ fd = dup(5) = 6       │       │   └─ sws_list = 0xffff0120       │
+ *          │   ├─ fd = 5                │       │   └─ sws_list = 0xffff0120       │
  *          │   └─ aws = 0xffff0470 ◄──┐ │       │                 0xffff0640 ◄───┐ │
  *          │                          │ │amdgpu_screen_winsys = 0xffff0640 ──────┘ │
  *    amdgpu_winsys = 0xffff0470    ───┘ │           └─ fd = dup(9) = 10            │
  *          │   ├─ dev = 0xffff0250      │                                          │
  *          │   ├─ sws_list = 0xffff0120 │                                          │
- *          │   └─ fd = 6                │                                          │
+ *          │   └─ fd = 5                │                                          │
  *    dev_tab(0xffff0250) = 0xffff0470 ──│──────────────────────────────────────────┘
  *
  * 2) Vulkan (fd=5) then OpenGL (same device, != file description):
