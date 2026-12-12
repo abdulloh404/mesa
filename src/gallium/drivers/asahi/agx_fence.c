@@ -209,7 +209,7 @@ agx_fence_server_sync(struct pipe_context *pctx, struct pipe_fence_handle *f,
    }
 }
 
-void
+bool
 agx_fence_server_signal(struct pipe_context *pctx, struct pipe_fence_handle *f,
                         ASSERTED uint64_t value)
 {
@@ -219,7 +219,7 @@ agx_fence_server_signal(struct pipe_context *pctx, struct pipe_fence_handle *f,
    assert(!value);
 
    if (!f->syncobj)
-      return;
+      return false;
 
    /* XX Could also use pctx->flush(pctx, NULL, 0); instead? Unclear if better. */
    agx_flush_all(ctx, "Gallium fence_server_signal");
@@ -234,4 +234,5 @@ agx_fence_server_signal(struct pipe_context *pctx, struct pipe_fence_handle *f,
    }
 
    close(fd);
+   return true;
 }

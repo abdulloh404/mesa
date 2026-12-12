@@ -284,7 +284,7 @@ fd_pipe_fence_server_sync(struct pipe_context *pctx, struct pipe_fence_handle *f
    fence->flushed = false;
 }
 
-void
+bool
 fd_pipe_fence_server_signal(struct pipe_context *pctx,
                             struct pipe_fence_handle *fence,
                             uint64_t value)
@@ -318,6 +318,7 @@ fd_pipe_fence_server_signal(struct pipe_context *pctx,
    }
 
    fence_flush(pctx, fence, 0);
+   return true;
 }
 
 int

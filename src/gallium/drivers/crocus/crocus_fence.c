@@ -532,14 +532,14 @@ crocus_fence_create_fd(struct pipe_context *ctx, struct pipe_fence_handle **out,
    *out = fence;
 }
 
-static void
+static bool
 crocus_fence_signal(struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t value)
 {
    struct crocus_context *ice = (struct crocus_context *)ctx;
    assert(!value);
 
    if (ctx == fence->unflushed_ctx)
-      return;
+      return true;
 
    for (unsigned b = 0; b < ice->batch_count; b++) {
       for (unsigned i = 0; i < ARRAY_SIZE(fence->fine); i++) {
@@ -556,6 +556,7 @@ crocus_fence_signal(struct pipe_context *ctx, struct pipe_fence_handle *fence, u
       if (ice->batches[b].contains_fence_signal)
          crocus_batch_flush(&ice->batches[b]);
    }
+   return true;
 }
 
 void

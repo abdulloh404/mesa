@@ -624,7 +624,7 @@ iris_fence_create_fd(struct pipe_context *ctx,
    *out = fence;
 }
 
-static void
+static bool
 iris_fence_signal(struct pipe_context *ctx,
                   struct pipe_fence_handle *fence,
                   uint64_t value)
@@ -637,7 +637,7 @@ iris_fence_signal(struct pipe_context *ctx,
    assert(!value);
 
    if (ctx == fence->unflushed_ctx)
-      return;
+      return true;
 
    bool needs_signal = false;
    for (unsigned i = 0; i < ARRAY_SIZE(fence->fine); i++) {
@@ -647,7 +647,7 @@ iris_fence_signal(struct pipe_context *ctx,
       }
    }
    if (!needs_signal)
-      return;
+      return true;
 
    /* Signalling the same binary syncobj from multiple engine submissions does
     * not join them.  The syncobj becomes signalled as soon as any submission
@@ -698,6 +698,7 @@ iris_fence_signal(struct pipe_context *ctx,
 
    if (join_batch->contains_fence_signal)
       iris_batch_flush(join_batch);
+   return true;
 }
 
 void
