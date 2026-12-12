@@ -1913,6 +1913,9 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    struct vk_device_dispatch_table *disp =
       &cmd_buffer->base.device->dispatch_table;
 
+   bool need_load_color_attachment_in_current_subpass = false;
+   bool need_load_depth_stencil_attachment_in_current_subpass = false;
+
    /* First, we figure out all our attachments and attempt to handle image
     * layout transitions and load ops as part of vkCmdBeginRendering if we
     * can.  For any we can't handle this way, we'll need explicit barriers
@@ -1991,6 +1994,11 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
           * we need to LOAD_OP_LOAD.
           */
          color_attachment->loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+      }
+
+      if (color_attachment->loadOp == VK_ATTACHMENT_LOAD_OP_LOAD)
+      {
+         need_load_color_attachment_in_current_subpass = true;
       }
 
       if (!(subpass->view_mask & ~sp_att->last_subpass)) {
@@ -2153,6 +2161,11 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          stencil_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
       }
 
+      if ((depth_attachment.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) || (stencil_attachment.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD))
+      {
+         need_load_depth_stencil_attachment_in_current_subpass = true;
+      }
+
       /* From the Vulkan 1.3.212 spec:
        *
        *    "If the current render pass does not use the attachment as a
@@ -2302,13 +2315,32 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             continue;
       }
 
-      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+      mem_barriers[mem_barrier_count] = (VkMemoryBarrier2){
          .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
          .srcStageMask = dep->src_stage_mask,
          .srcAccessMask = dep->src_access_mask,
          .dstStageMask = dep->dst_stage_mask,
          .dstAccessMask = dep->dst_access_mask,
       };
+
+      /*
+       * Since we can get the certain LOAD_OP of attachment before current subpass load_attachment,
+       * so we can extend the dstAccessMask to avoid the write&read race issue caused by
+       * VK_ACCESS_COLOR_ATTACHMENT_READ_BIT miss in subpass_dependency.
+       * Only the second to last subpass can reach here, we can know if preview attachment need to
+       * be load here,so we can extend the access flag bit to guarntee the attachment load correctlly
+       */
+      if (need_load_color_attachment_in_current_subpass)
+      {
+         mem_barriers[mem_barrier_count].dstAccessMask |= VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+      }
+
+      if (need_load_depth_stencil_attachment_in_current_subpass)
+      {
+         mem_barriers[mem_barrier_count].dstAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+      }
+
+      mem_barrier_count++;
       external_dependency |= (dep->src_subpass == VK_SUBPASS_EXTERNAL);
    }
 
