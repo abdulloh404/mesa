@@ -128,9 +128,9 @@ dri2_drm_config_is_compatible(struct dri2_egl_display *dri2_dpy,
       return false;
 
    const struct util_format_description *fmt_c =
-      util_format_description(gl_config->color_format);
+      util_format_description(util_format_linear(gl_config->color_format));
    const struct util_format_description *fmt_s =
-      util_format_description(visual->pipe_format);
+      util_format_description(util_format_linear(visual->pipe_format));
 
    if (util_is_format_compatible(fmt_c, fmt_s) ||
        util_is_format_compatible(fmt_s, fmt_c))
