@@ -2502,7 +2502,6 @@ st_CompressedTexSubImage(struct gl_context *ctx, GLuint dims,
    unsigned bw, bh, level, max_layer;
    int layer;
    intptr_t buf_offset;
-   bool success = false;
 
    /* Check basic pre-conditions for PBO upload */
    if (!st->prefer_blit_based_texture_transfer) {
@@ -2614,9 +2613,7 @@ st_CompressedTexSubImage(struct gl_context *ctx, GLuint dims,
    } else {
       success = st_try_pbo_compressed_texsubimage(ctx, buf, buf_offset, &addr, &templ);
    }
-
-   if (success)
-      return;
+   return;
 
 fallback:
    _mesa_store_compressed_texsubimage(ctx, dims, texImage,
