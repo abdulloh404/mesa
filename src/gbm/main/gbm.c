@@ -463,6 +463,9 @@ gbm_bo_get_user_data(struct gbm_bo *bo)
 GBM_EXPORT void
 gbm_bo_destroy(struct gbm_bo *bo)
 {
+   if (bo == NULL)
+      return;
+
    if (bo->v0.destroy_user_data)
       bo->v0.destroy_user_data(bo, bo->v0.user_data);
 
