@@ -761,6 +761,7 @@ static const _mesa_glsl_extension _mesa_glsl_supported_extensions[] = {
    EXT(ARB_sparse_texture_clamp),
    EXT(ARB_tessellation_shader),
    EXT(ARB_texture_cube_map_array),
+   EXT(ARB_texture_float),
    EXT(ARB_texture_gather),
    EXT(ARB_texture_multisample),
    EXT(ARB_texture_query_levels),
