@@ -3127,6 +3127,8 @@ _mesa_gles_error_check_format_and_type(struct gl_context *ctx,
                                        GLenum format, GLenum type,
                                        GLenum internalFormat)
 {
+   const GLenum userInternalFormat = internalFormat;
+
    /* If internalFormat is an unsized format, then the effective internal
     * format derived from format and type should be used instead. Page 127,
     * section "3.8 Texturing" of the GLES 3.0.4 spec states:
@@ -3190,6 +3192,10 @@ _mesa_gles_error_check_format_and_type(struct gl_context *ctx,
 
    switch (format) {
    case GL_BGRA:
+      if (!_mesa_is_gles3(ctx) &&
+          userInternalFormat != GL_BGRA &&
+          userInternalFormat != GL_BGRA8_EXT)
+         return GL_INVALID_OPERATION;
       if (type != GL_UNSIGNED_BYTE ||
               (internalFormat != GL_BGRA &&
                internalFormat != GL_RGBA8 &&
@@ -3206,6 +3212,10 @@ _mesa_gles_error_check_format_and_type(struct gl_context *ctx,
       break;
 
    case GL_RGBA:
+      if (!_mesa_is_gles3(ctx) &&
+          (userInternalFormat == GL_BGRA ||
+           userInternalFormat == GL_BGRA8_EXT))
+         return GL_INVALID_OPERATION;
       switch (type) {
       case GL_UNSIGNED_BYTE:
          switch (internalFormat) {
