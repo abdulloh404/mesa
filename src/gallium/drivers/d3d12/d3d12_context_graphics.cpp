@@ -2147,11 +2147,13 @@ d3d12_clear_depth_stencil(struct pipe_context *pctx,
 
 static enum pipe_format
 d3d12_get_clear_uint_format(struct d3d12_screen *screen,
-                            const struct pipe_resource *pres,
+                            const struct d3d12_resource *res,
                             DXGI_FORMAT res_dxgi_format)
 {
+   const struct pipe_resource *pres = &res->base.b;
    if (util_format_is_compressed(pres->format) ||
        util_format_is_yuv(pres->format) ||
+       util_format_is_yuv(res->overall_format) ||
        util_format_get_blockwidth(pres->format) != 1 ||
        util_format_get_blockheight(pres->format) != 1)
       return PIPE_FORMAT_NONE;
@@ -2165,6 +2167,7 @@ d3d12_get_clear_uint_format(struct d3d12_screen *screen,
       case 16:  return PIPE_FORMAT_R16_UINT;
       case 32:  return PIPE_FORMAT_R8G8B8A8_UINT;
       case 64:  return PIPE_FORMAT_R16G16B16A16_UINT;
+      case 96:  return PIPE_FORMAT_R32G32B32_UINT;
       case 128: return PIPE_FORMAT_R32G32B32A32_UINT;
       default:  return PIPE_FORMAT_NONE;
       }
@@ -2180,6 +2183,7 @@ d3d12_get_clear_uint_format(struct d3d12_screen *screen,
       PIPE_FORMAT_R32_UINT,
       PIPE_FORMAT_R16G16B16A16_UINT,
       PIPE_FORMAT_R32G32_UINT,
+      PIPE_FORMAT_R32G32B32_UINT,
       PIPE_FORMAT_R32G32B32A32_UINT,
    };
 
@@ -2218,7 +2222,7 @@ d3d12_clear_texture(struct pipe_context *pctx,
       D3D12_RESOURCE_DESC res_desc = GetDesc(d3d12_res);
       if (res_desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) {
          enum pipe_format uint_format =
-            d3d12_get_clear_uint_format(screen, pres, res_desc.Format);
+            d3d12_get_clear_uint_format(screen, res, res_desc.Format);
 
          if (uint_format != PIPE_FORMAT_NONE &&
              pctx->screen->is_format_supported(pctx->screen, uint_format,
