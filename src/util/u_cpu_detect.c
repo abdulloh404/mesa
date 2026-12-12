@@ -152,7 +152,8 @@ check_os_altivec_support(void)
 #elif DETECT_OS_FREEBSD || (DETECT_OS_OPENBSD && defined(HAVE_ELF_AUX_INFO)) /* !__ALTIVEC__ || !__VSX__ */
    unsigned long hwcap = 0;
 #ifdef HAVE_ELF_AUX_INFO
-   elf_aux_info(AT_HWCAP, &hwcap, sizeof(hwcap));
+   if (elf_aux_info(AT_HWCAP, &hwcap, sizeof(hwcap)) != 0)
+      hwcap = 0;
 #elif DETECT_OS_FREEBSD
    size_t len = sizeof(hwcap);
    sysctlbyname("hw.cpu_features", &hwcap, &len, NULL, 0);
