@@ -1318,6 +1318,16 @@ pan_blit_from_staging(struct pipe_context *pctx,
    blit.mask = util_format_get_mask(blit.src.format);
    blit.filter = PIPE_TEX_FILTER_NEAREST;
 
+   /* Limit the blit to the region being updated.
+    */
+   blit.scissor_enable = true;
+   blit.scissor = (struct pipe_scissor_state){
+      .minx = trans->base.box.x,
+      .miny = trans->base.box.y,
+      .maxx = trans->base.box.x + trans->base.box.width,
+      .maxy = trans->base.box.y + trans->base.box.height,
+   };
+
    panfrost_blitter_blit_legalized(pctx, &blit);
 }
 
