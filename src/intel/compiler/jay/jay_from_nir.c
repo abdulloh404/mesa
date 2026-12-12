@@ -3168,18 +3168,6 @@ sampler_needs_header(enum brw_sampler_opcode op,
 static void
 jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
 {
-   /* SKL PRMs: Volume 7: 3D-Media-GPGPU:
-    *
-    *    "The Pixel Null Mask field, when enabled via the Pixel Null Mask
-    *     Enable will be incorect for sample_c when applied to a surface with
-    *     64-bit per texel format such as R16G16BA16_UNORM. Pixel Null mask
-    *     Enable may incorrectly report pixels as referencing a Null surface."
-    *
-    * We'll take care of this in NIR.
-    */
-   assert(!tex->is_sparse ||
-          nir_tex_instr_src_index(tex, nir_tex_src_comparator) == -1);
-
    jay_builder *b = &nj->bld;
    jay_def dst = nj_def(b, &tex->def);
    jay_def tmp = dst;
@@ -3433,7 +3421,7 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    bool has_const_offsets = offs_idx != -1 && !has_offset_in_payload;
 
    bool is_high_sampler = !jay_is_imm(sampler) || jay_as_uint(sampler) >= 16;
-   bool residency = tex->is_sparse;
+   bool sparse = tex->is_sparse;
    unsigned null_mask_component = 0;
 
    const bool needs_header = sampler_needs_header(op, tex->op, nj->devinfo) ||
@@ -3441,32 +3429,36 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
                              !jay_is_null(packed_offsets) ||
                              sampler_bindless ||
                              is_high_sampler ||
-                             residency;
+                             sparse;
 
    uint8_t component_mask;
-   if (tex->op == nir_texop_tg4) {
-      component_mask = WRITEMASK_XYZW;
-   } else if (residency) {
-      /* intel_nir_lower_sparse guarantees that texturing operations only
-       * read the data, or the sparse residency code, but not both at once.
+
+   if (sparse) {
+      /* Sparse operations: the response is the colour channels followed by
+       * the Pixel Null Mask (PNM), in channel-major layout:
+       *  - dst+0..n-1: colour channels (all lanes)
+       *  - dst+n:      Pixel Null Mask (one bit per lane)
        *
-       * We need to use UGPRs for the residency result because the sampler
-       * returns the null pixel mask in lane 0, regardless of lanemasking.
-       *
-       * Unfortunately, the sampler doesn't allow us to writemask out all
-       * four colour channels, so we have to needlessly return red.  This
-       * isn't uniform data, but we store it in an array of UGPRs anyway
-       * in order to have a consistent def file.  The colour data will be
-       * immediately dead anyway.
+       * The NIR destination has the colour channels followed by the
+       * residency code as the last component.
        */
-      assert(tex->op == nir_texop_sparse_residency_intel ||
-             tex->op == nir_texop_sparse_residency_txf_intel);
-      assert(nir_def_components_read(&tex->def) == WRITEMASK_Y);
-      component_mask = WRITEMASK_X;
-      unsigned red_grfs = payload_uniform ? 1 : jay_grf_per_gpr(b->shader);
-      unsigned grfs = red_grfs + 1;
-      tmp = jay_alloc_def(b, UGPR, 32, grfs * jay_ugpr_per_grf(b->shader));
-      null_mask_component = red_grfs * jay_ugpr_per_grf(b->shader);
+      unsigned n_color = tex->def.num_components - 1;
+      component_mask = tex->op == nir_texop_tg4 ? WRITEMASK_XYZW :
+                                                  BITFIELD_MASK(n_color);
+      n_color = util_bitcount(component_mask);
+
+      if (dst.file == UGPR) {
+         unsigned color_grfs =
+            n_color * (payload_uniform ? 1 : jay_grf_per_gpr(b->shader));
+         tmp = jay_alloc_def(b, UGPR, 32,
+                             (color_grfs + 1) * jay_ugpr_per_grf(b->shader));
+         null_mask_component = color_grfs * jay_ugpr_per_grf(b->shader);
+      } else {
+         tmp = jay_alloc_def(b, GPR, 32, n_color + 1);
+         null_mask_component = n_color;
+      }
+   } else if (tex->op == nir_texop_tg4) {
+      component_mask = WRITEMASK_XYZW;
    } else {
       component_mask = nir_def_components_read(&tex->def);
 
@@ -3492,7 +3484,7 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    }
 
    /* SENDs always write entire GRFs so we need to pad out for uniform dests */
-   if (dst.file == UGPR && !residency) {
+   if (dst.file == UGPR && !sparse) {
       unsigned nr = jay_ugpr_per_grf(b->shader) * jay_num_values(tmp);
       tmp = jay_alloc_def(b, UGPR, jay_size_to_bits(dst.size),
                           nr * (dst.size == JAY_SIZE_16 ? 2 : 1));
@@ -3515,7 +3507,7 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
          header2 = (~component_mask & 0xf) << 12;
       }
 
-      if (residency)
+      if (sparse)
          header2 |= 1 << 23; /* g0.2 bit 23: Pixel Null Mask Enable */
 
       if (has_const_offsets) {
@@ -3699,9 +3691,7 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
             .simd_width = simd_width);
 
    /* If we sampled into a temporary, copy out to the final */
-   if (residency) {
-      jay_MOV(b, jay_extract(dst, 1), jay_extract(tmp, null_mask_component));
-   } else if (!jay_defs_equivalent(dst, tmp)) {
+   if (!jay_defs_equivalent(dst, tmp)) {
       unsigned i = 0;
       unsigned tmp_stride =
          dst.file == UGPR ?
@@ -3711,6 +3701,23 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
       u_foreach_bit(c, component_mask) {
          jay_MOV(b, jay_extract(dst, c), jay_extract(tmp, (i++) * tmp_stride))
             ->type = JAY_TYPE_U | jay_size_to_bits(dst.size);
+      }
+   }
+
+   if (sparse) {
+      /* The sampler returns the packed null pixel mask in the first dword of
+       * the PNM register (lane 0), regardless of lane masking.  The residency
+       * code is consumed as a uniform ballot, so for a non-uniform destination
+       * we must explicitly broadcast lane 0 to all lanes rather than copy the
+       * register, which would give lane N whatever garbage is in dword N.
+       */
+      jay_def pnm = jay_extract(tmp, null_mask_component);
+      jay_def pnm_dst = jay_extract(dst, tex->def.num_components - 1);
+
+      if (dst.file == UGPR) {
+         jay_MOV(b, pnm_dst, pnm);
+      } else {
+         jay_BROADCAST_IMM(b, JAY_TYPE_U32, pnm_dst, pnm, 0);
       }
    }
 
