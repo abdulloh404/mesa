@@ -38,6 +38,9 @@
 #include "pipe/p_shader_tokens.h"
 #include "pipe/p_state.h"
 
+#include "nir/nir_defines.h"
+#include "nir/nir_blit_helpers.h"
+
 #include "util/format/u_format.h"
 #include "util/u_memory.h"
 #include "util/u_math.h"
@@ -972,36 +975,43 @@ static void *blitter_get_fs_texfetch_col(struct blitter_context_priv *ctx,
    struct pipe_context *pipe = ctx->base.pipe;
    enum tgsi_texture_type tgsi_tex =
       util_pipe_tex_to_tgsi_tex(target, src_nr_samples);
-   enum tgsi_return_type stype;
-   enum tgsi_return_type dtype;
+   enum tgsi_return_type tgsi_stype, tgsi_dtype;
+   nir_alu_type nir_stype, nir_dtype;
    unsigned type;
 
    assert(target >= 0 && target < PIPE_MAX_TEXTURE_TYPES);
 
    if (util_format_is_pure_uint(src_format)) {
-      stype = TGSI_RETURN_TYPE_UINT;
+      tgsi_stype = TGSI_RETURN_TYPE_UINT;
+      nir_stype = nir_type_uint32;
       if (util_format_is_pure_uint(dst_format)) {
-         dtype = TGSI_RETURN_TYPE_UINT;
+         tgsi_dtype = TGSI_RETURN_TYPE_UINT;
+         nir_dtype = nir_type_uint32;
          type = 0;
       } else {
          assert(util_format_is_pure_sint(dst_format));
-         dtype = TGSI_RETURN_TYPE_SINT;
+         tgsi_dtype = TGSI_RETURN_TYPE_SINT;
+         nir_dtype = nir_type_int32;
          type = 1;
       }
    } else if (util_format_is_pure_sint(src_format)) {
-      stype = TGSI_RETURN_TYPE_SINT;
+      tgsi_stype = TGSI_RETURN_TYPE_SINT;
+      nir_stype = nir_type_int32;
       if (util_format_is_pure_sint(dst_format)) {
-         dtype = TGSI_RETURN_TYPE_SINT;
+         tgsi_dtype = TGSI_RETURN_TYPE_SINT;
+         nir_dtype = nir_type_int32;
          type = 2;
       } else {
          assert(util_format_is_pure_uint(dst_format));
-         dtype = TGSI_RETURN_TYPE_UINT;
+         tgsi_dtype = TGSI_RETURN_TYPE_UINT;
+         nir_dtype = nir_type_uint32;
          type = 3;
       }
    } else {
       assert(!util_format_is_pure_uint(dst_format) &&
              !util_format_is_pure_sint(dst_format));
-      dtype = stype = TGSI_RETURN_TYPE_FLOAT;
+      tgsi_dtype = tgsi_stype = TGSI_RETURN_TYPE_FLOAT;
+      nir_dtype = nir_stype = nir_type_float32;
       type = 4;
    }
 
@@ -1012,8 +1022,8 @@ static void *blitter_get_fs_texfetch_col(struct blitter_context_priv *ctx,
        * of averaging.
        */
       if (dst_nr_samples <= 1 &&
-          stype != TGSI_RETURN_TYPE_UINT &&
-          stype != TGSI_RETURN_TYPE_SINT) {
+          tgsi_stype != TGSI_RETURN_TYPE_UINT &&
+          tgsi_stype != TGSI_RETURN_TYPE_SINT) {
          /* The destination has one sample, so we'll do color resolve. */
          unsigned index = GET_MSAA_RESOLVE_FS_IDX(src_nr_samples);
 
@@ -1046,7 +1056,8 @@ static void *blitter_get_fs_texfetch_col(struct blitter_context_priv *ctx,
          /* Create the fragment shader on-demand. */
          if (!*shader) {
             assert(!ctx->cached_all_shaders);
-            *shader = util_make_fs_blit_msaa_color(pipe, tgsi_tex, stype, dtype,
+            *shader = util_make_fs_blit_msaa_color(pipe, tgsi_tex,
+                                                   tgsi_stype, tgsi_dtype,
                                                    ctx->has_sample_shading,
                                                    ctx->has_txf_txq,
                                                    ctx->use_persp);
@@ -1065,10 +1076,13 @@ static void *blitter_get_fs_texfetch_col(struct blitter_context_priv *ctx,
       /* Create the fragment shader on-demand. */
       if (!*shader) {
          assert(!ctx->cached_all_shaders);
-         *shader = util_make_fragment_tex_shader(pipe, tgsi_tex,
-                                                 stype, dtype,
-                                                 use_txf,
-                                                 ctx->use_persp);
+         enum glsl_interp_mode
+            interpolation = ctx->use_persp ? INTERP_MODE_SMOOTH :
+                                             INTERP_MODE_NOPERSPECTIVE;
+
+         *shader = nir_make_color_blit_frag_shader(pipe, target,
+                                                   nir_stype, nir_dtype,
+                                                   use_txf, interpolation);
       }
 
       return *shader;

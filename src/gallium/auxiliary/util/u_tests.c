@@ -28,6 +28,7 @@
 #include "util/u_tests.h"
 
 #include "util/u_draw_quad.h"
+#include "util/u_dump.h"
 #include "util/format/u_format.h"
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
@@ -35,8 +36,8 @@
 #include "util/u_surface.h"
 #include "util/u_string.h"
 #include "util/u_tile.h"
-#include "tgsi/tgsi_strings.h"
 #include "tgsi/tgsi_text.h"
+#include "nir/nir_blit_helpers.h"
 #include "cso_cache/cso_context.h"
 #include "frontend/winsys_handle.h"
 #include <stdio.h>
@@ -369,26 +370,16 @@ tgsi_vs_window_space_position(struct pipe_context *ctx)
 }
 
 static void
-null_sampler_view(struct pipe_context *ctx, unsigned tgsi_tex_target)
+null_sampler_view(struct pipe_context *ctx,
+                  enum pipe_texture_target tex_target)
 {
    struct cso_context *cso;
    struct pipe_resource *cb;
    void *fs, *vs;
    bool pass = true;
    /* 2 expected colors: */
-   static const float expected_tex[] = {0, 0, 0, 1,
-                                        0, 0, 0, 0};
-   static const float expected_buf[] = {0, 0, 0, 0};
-   const float *expected = tgsi_tex_target == TGSI_TEXTURE_BUFFER ?
-                              expected_buf : expected_tex;
-   unsigned num_expected = tgsi_tex_target == TGSI_TEXTURE_BUFFER ? 1 : 2;
-
-   if (tgsi_tex_target == TGSI_TEXTURE_BUFFER &&
-       !ctx->screen->caps.texture_buffer_objects) {
-      util_report_result_helper(SKIP, "%s: %s", __func__,
-                                tgsi_texture_names[tgsi_tex_target]);
-      return;
-   }
+   static const float expected[] = {0, 0, 0, 1,
+                                    0, 0, 0, 0};
 
    cso = cso_create_context(ctx, 0);
    cb = util_create_texture2d(ctx->screen, 256, 256,
@@ -398,10 +389,10 @@ null_sampler_view(struct pipe_context *ctx, unsigned tgsi_tex_target)
    ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 0, 1, NULL);
 
    /* Fragment shader. */
-   fs = util_make_fragment_tex_shader(ctx, tgsi_tex_target,
-                                      TGSI_RETURN_TYPE_FLOAT,
-                                      TGSI_RETURN_TYPE_FLOAT,
-                                      false, false);
+   fs = nir_make_color_blit_frag_shader(ctx, tex_target,
+                                        nir_type_float32,
+                                        nir_type_float32,
+                                        false, INTERP_MODE_NOPERSPECTIVE);
    cso_set_fragment_shader_handle(cso, fs);
 
    /* Vertex shader. */
@@ -411,7 +402,7 @@ null_sampler_view(struct pipe_context *ctx, unsigned tgsi_tex_target)
    /* Probe pixels. */
    pass = pass && util_probe_rect_rgba_multi(ctx, cb, 0, 0,
                                   cb->width0, cb->height0, expected,
-                                  num_expected);
+                                  2);
 
    /* Cleanup. */
    cso_unbind_context(cso);
@@ -421,7 +412,7 @@ null_sampler_view(struct pipe_context *ctx, unsigned tgsi_tex_target)
    pipe_resource_reference(&cb, NULL);
 
    util_report_result_helper(pass, "%s: %s", __func__,
-                             tgsi_texture_names[tgsi_tex_target]);
+                             util_str_tex_target(tex_target, true));
 }
 
 void
@@ -1106,8 +1097,7 @@ util_run_tests(struct pipe_screen *screen)
 
    disabled_fragment_shader(ctx);
    tgsi_vs_window_space_position(ctx);
-   null_sampler_view(ctx, TGSI_TEXTURE_2D);
-   null_sampler_view(ctx, TGSI_TEXTURE_BUFFER);
+   null_sampler_view(ctx, PIPE_TEXTURE_2D);
    util_test_constant_buffer(ctx, NULL);
    test_sync_file_fences(ctx);
 

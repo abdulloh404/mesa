@@ -155,50 +155,6 @@ void *util_make_layered_clear_helper_vertex_shader(struct pipe_context *pipe)
    return pipe->create_vs_state(pipe, &state);
 }
 
-/**
- * Takes position, color, and target layer, and emits vertices on that target
- * layer, with the specified color.
- */
-void *util_make_layered_clear_geometry_shader(struct pipe_context *pipe)
-{
-   static const char text[] =
-      "GEOM\n"
-      "PROPERTY GS_INPUT_PRIMITIVE TRIANGLES\n"
-      "PROPERTY GS_OUTPUT_PRIMITIVE TRIANGLE_STRIP\n"
-      "PROPERTY GS_MAX_OUTPUT_VERTICES 3\n"
-      "PROPERTY GS_INVOCATIONS 1\n"
-      "DCL IN[][0], POSITION\n" /* position */
-      "DCL IN[][1], GENERIC[0]\n" /* color */
-      "DCL IN[][2], GENERIC[1]\n" /* vs invocation */
-      "DCL OUT[0], POSITION\n"
-      "DCL OUT[1], GENERIC[0]\n"
-      "DCL OUT[2], LAYER\n"
-      "IMM[0] INT32 {0, 0, 0, 0}\n"
-
-      "MOV OUT[0], IN[0][0]\n"
-      "MOV OUT[1], IN[0][1]\n"
-      "MOV OUT[2].x, IN[0][2].xxxx\n"
-      "EMIT IMM[0].xxxx\n"
-      "MOV OUT[0], IN[1][0]\n"
-      "MOV OUT[1], IN[1][1]\n"
-      "MOV OUT[2].x, IN[1][2].xxxx\n"
-      "EMIT IMM[0].xxxx\n"
-      "MOV OUT[0], IN[2][0]\n"
-      "MOV OUT[1], IN[2][1]\n"
-      "MOV OUT[2].x, IN[2][2].xxxx\n"
-      "EMIT IMM[0].xxxx\n"
-      "END\n";
-   struct tgsi_token tokens[1000];
-   struct pipe_shader_state state = {0};
-
-   if (!tgsi_text_translate(text, tokens, ARRAY_SIZE(tokens))) {
-      assert(0);
-      return NULL;
-   }
-   pipe_shader_state_from_tgsi(&state, tokens);
-   return pipe->create_gs_state(pipe, &state);
-}
-
 static void
 ureg_load_tex(struct ureg_program *ureg, struct ureg_dst out,
               struct ureg_src coord, struct ureg_src sampler,
@@ -228,78 +184,6 @@ ureg_load_tex(struct ureg_program *ureg, struct ureg_dst out,
    } else {
       ureg_TEX(ureg, out, tex_target, coord, sampler);
    }
-}
-
-/**
- * Make simple fragment texture shader:
- *  TEX TEMP[0], IN[0], SAMP[0], 2D;
- *   .. optional SINT <-> UINT clamping ..
- *  MOV OUT[0], TEMP[0]
- *  END;
- *
- * \param tex_target  one of TGSI_TEXTURE_x
- */
-void *
-util_make_fragment_tex_shader(struct pipe_context *pipe,
-                              enum tgsi_texture_type tex_target,
-                              enum tgsi_return_type stype,
-                              enum tgsi_return_type dtype,
-                              bool use_txf,
-                              bool use_persp)
-{
-   struct ureg_program *ureg;
-   struct ureg_src sampler;
-   struct ureg_src tex;
-   struct ureg_dst temp;
-   struct ureg_dst out;
-
-   assert((stype == TGSI_RETURN_TYPE_FLOAT) == (dtype == TGSI_RETURN_TYPE_FLOAT));
-
-   ureg = ureg_create( MESA_SHADER_FRAGMENT );
-   if (!ureg)
-      return NULL;
-   
-   sampler = ureg_DECL_sampler( ureg, 0 );
-
-   ureg_DECL_sampler_view(ureg, 0, tex_target, stype, stype, stype, stype);
-
-   tex = ureg_DECL_fs_input( ureg, 
-                             TGSI_SEMANTIC_GENERIC, 0,
-                             use_persp ? TGSI_INTERPOLATE_PERSPECTIVE :
-                                         TGSI_INTERPOLATE_LINEAR );
-
-   out = ureg_DECL_output( ureg, 
-                           TGSI_SEMANTIC_COLOR,
-                           0 );
-
-   temp = ureg_DECL_temporary(ureg);
-
-   if (tex_target == TGSI_TEXTURE_BUFFER)
-      ureg_TXF(ureg,
-               ureg_writemask(temp, TGSI_WRITEMASK_XYZW),
-               tex_target, tex, sampler);
-   else
-      ureg_load_tex(ureg, ureg_writemask(temp, TGSI_WRITEMASK_XYZW), tex, sampler,
-                    tex_target, use_txf);
-
-   if (stype != dtype) {
-      if (stype == TGSI_RETURN_TYPE_SINT) {
-         assert(dtype == TGSI_RETURN_TYPE_UINT);
-
-         ureg_IMAX(ureg, temp, ureg_src(temp), ureg_imm1i(ureg, 0));
-      } else {
-         assert(stype == TGSI_RETURN_TYPE_UINT);
-         assert(dtype == TGSI_RETURN_TYPE_SINT);
-
-         ureg_UMIN(ureg, temp, ureg_src(temp), ureg_imm1u(ureg, (1u << 31) - 1));
-      }
-   }
-
-   ureg_MOV(ureg, out, ureg_src(temp));
-
-   ureg_END( ureg );
-
-   return ureg_create_shader_and_destroy( ureg, pipe );
 }
 
 /**
