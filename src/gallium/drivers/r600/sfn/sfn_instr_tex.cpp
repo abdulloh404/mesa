@@ -1226,8 +1226,12 @@ LowerTexToBackend::get_src_coords(nir_tex_instr *tex,
    }
    if (tex->is_array) {
       unnormalized_mask |= 0x4;
-      if (round_array_index)
+      if (round_array_index) {
+         auto old_fp_math_ctrl = b->fp_math_ctrl;
+         b->fp_math_ctrl |= nir_fp_preserve_inf;
          coord[2] = nir_fround_even(b, coord[2]);
+         b->fp_math_ctrl = old_fp_math_ctrl;
+      }
    }
 
    if (tex->sampler_dim == GLSL_SAMPLER_DIM_RECT) {

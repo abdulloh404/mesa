@@ -264,9 +264,24 @@ r600_nir_lower_cube_to_2darray_impl(nir_builder *b, nir_instr *instr, void *_opt
 
    nir_def *z = nir_channel(b, cubed, 3);
    if (tex->is_array && tex->op != nir_texop_lod) {
-      auto slice = nir_fround_even(b, nir_channel(b, tex->src[coord_idx].src.ssa, 3));
-      z =
-         nir_fmad(b, nir_fmax(b, slice, nir_imm_float(b, 0.0)), nir_imm_float(b, 8.0), z);
+      auto old_fp_math_ctrl = b->fp_math_ctrl;
+      b->fp_math_ctrl |= nir_fp_preserve_inf;
+      /* The hardware clamps the array layer, however, it accepts both the layer and the
+       * face as `(8.0 * layer) + face`. With this encoding, a 32-bit floating-point
+       * number can represent the face index exactly only for layers in the
+       * [-(2^21), 2^21) range.
+       * Clamp to an even more precise upper bound, which is the last cube array layer for
+       * the largest 2D array layer count supported by hardware texture sampling.
+       * Also, the hardware array layer clamping doesn't work correctly for negative layer
+       * indices.
+       */
+      auto slice =
+         nir_fclamp(b,
+                    nir_fround_even(b, nir_channel(b, tex->src[coord_idx].src.ssa, 3)),
+                    nir_imm_float(b, 0.0f),
+                    nir_imm_float(b, (float)(8192 / 6 - 1)));
+      b->fp_math_ctrl = old_fp_math_ctrl;
+      z = nir_fmad(b, slice, nir_imm_float(b, 8.0f), z);
    }
 
    if (tex->op == nir_texop_txd) {
