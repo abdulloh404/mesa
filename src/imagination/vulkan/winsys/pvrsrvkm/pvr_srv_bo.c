@@ -466,6 +466,51 @@ err_out:
    return result;
 }
 
+VkResult pvr_srv_winsys_heap_alloc_addr(struct pvr_winsys_heap *heap,
+                                        uint64_t size,
+                                        uint64_t addr,
+                                        struct pvr_winsys_vma **const vma_out)
+{
+   struct pvr_srv_winsys_heap *const srv_heap = to_pvr_srv_winsys_heap(heap);
+   struct pvr_srv_winsys *const srv_ws = to_pvr_srv_winsys(heap->ws);
+   struct pvr_srv_winsys_vma *srv_vma;
+   VkResult result;
+
+   srv_vma = vk_alloc(srv_ws->base.alloc,
+                      sizeof(*srv_vma),
+                      8,
+                      VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+   if (!srv_vma) {
+      result = vk_error(NULL, VK_ERROR_OUT_OF_HOST_MEMORY);
+      goto err_out;
+   }
+
+   result = pvr_winsys_helper_heap_alloc_addr(heap, size, addr, &srv_vma->base);
+   if (result != VK_SUCCESS)
+      goto err_pvr_srv_free_vma;
+
+   /* Reserve the virtual range in the MMU and create a mapping structure. */
+   result = pvr_srv_int_reserve_addr(srv_ws->base.render_fd,
+                                     srv_heap->server_heap,
+                                     srv_vma->base.dev_addr,
+                                     srv_vma->base.size,
+                                     &srv_vma->reservation);
+   if (result != VK_SUCCESS)
+      goto err_pvr_srv_free_allocation;
+
+   *vma_out = &srv_vma->base;
+
+   return VK_SUCCESS;
+
+err_pvr_srv_free_allocation:
+   pvr_winsys_helper_heap_free(&srv_vma->base);
+err_pvr_srv_free_vma:
+   vk_free(srv_ws->base.alloc, srv_vma);
+
+err_out:
+   return result;
+}
+
 void pvr_srv_winsys_heap_free(struct pvr_winsys_vma *vma)
 {
    struct pvr_srv_winsys *srv_ws = to_pvr_srv_winsys(vma->heap->ws);

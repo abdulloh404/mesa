@@ -320,12 +320,19 @@ void pvr_image_init(struct pvr_device *device,
    pvr_image_init_memlayout(image);
    pvr_image_init_physical_extent(image, pCreateInfo, pbe_stride_align);
    pvr_image_setup_mip_levels(image);
+
+   device->ws->ops->heap_alloc(device->heaps.general_heap,
+                               image->total_size,
+                               image->alignment,
+                               &image->vma);
 }
 
 void pvr_image_fini(struct pvr_device *device, struct pvr_image *image)
 {
-   if (image->vma)
+   if (image->vma->bo)
       pvr_unbind_memory(device, image->vma);
+
+   device->ws->ops->heap_free(image->vma);
 }
 
 /* clang-format off */
@@ -394,7 +401,7 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
                                offset,
                                image->total_size,
                                image->alignment,
-                               &image->vma,
+                               image->vma,
                                &image->dev_addr);
       if (result != VK_SUCCESS) {
          while (i--) {

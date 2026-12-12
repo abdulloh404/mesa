@@ -79,6 +79,10 @@ VkResult pvr_drm_winsys_heap_alloc(struct pvr_winsys_heap *heap,
                                    uint64_t size,
                                    uint64_t alignment,
                                    struct pvr_winsys_vma **vma_out);
+VkResult pvr_drm_winsys_heap_alloc_addr(struct pvr_winsys_heap *heap,
+                                        uint64_t size,
+                                        uint64_t alignment,
+                                        struct pvr_winsys_vma **vma_out);
 void pvr_drm_winsys_heap_free(struct pvr_winsys_vma *vma);
 
 VkResult pvr_drm_winsys_vma_map(struct pvr_winsys_vma *vma,

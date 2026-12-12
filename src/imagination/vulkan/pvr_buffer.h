@@ -29,7 +29,7 @@ struct pvr_buffer {
 
    /* Derived and other state */
    uint32_t alignment;
-   /* vma this buffer is bound to */
+   /* vma of the buffer that memory can be bound to */
    struct pvr_winsys_vma *vma;
    /* Device address the buffer is mapped to in device virtual address space */
    pvr_dev_addr_t dev_addr;

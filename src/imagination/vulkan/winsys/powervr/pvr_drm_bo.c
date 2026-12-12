@@ -432,6 +432,39 @@ err_out:
    return result;
 }
 
+VkResult pvr_drm_winsys_heap_alloc_addr(struct pvr_winsys_heap *heap,
+                                        uint64_t size,
+                                        uint64_t addr,
+                                        struct pvr_winsys_vma **const vma_out)
+{
+   const struct pvr_drm_winsys *const drm_ws = to_pvr_drm_winsys(heap->ws);
+   struct pvr_drm_winsys_vma *drm_vma;
+   VkResult result;
+
+   drm_vma = vk_alloc(drm_ws->base.alloc,
+                      sizeof(*drm_vma),
+                      8,
+                      VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+   if (!drm_vma) {
+      result = vk_error(NULL, VK_ERROR_OUT_OF_HOST_MEMORY);
+      goto err_out;
+   }
+
+   result = pvr_winsys_helper_heap_alloc_addr(heap, size, addr, &drm_vma->base);
+   if (result != VK_SUCCESS)
+      goto err_free_vma;
+
+   *vma_out = &drm_vma->base;
+
+   return VK_SUCCESS;
+
+err_free_vma:
+   vk_free(drm_ws->base.alloc, drm_vma);
+
+err_out:
+   return result;
+}
+
 void pvr_drm_winsys_heap_free(struct pvr_winsys_vma *vma)
 {
    struct pvr_drm_winsys *drm_ws = to_pvr_drm_winsys(vma->heap->ws);
