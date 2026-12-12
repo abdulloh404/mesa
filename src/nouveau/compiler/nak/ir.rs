@@ -104,6 +104,27 @@ pub enum RegFile {
     Mem = 6,
 }
 
+#[repr(u16)]
+#[allow(non_camel_case_types, dead_code)]
+pub enum BarTSSemantic {
+    THREAD_STATE_ENUM_0 = 16,
+    THREAD_STATE_ENUM_1 = 17,
+    THREAD_STATE_ENUM_2 = 18,
+    THREAD_STATE_ENUM_3 = 19,
+    THREAD_STATE_ENUM_4 = 20,
+    TRAP_RETURN_PC_LO = 21,
+    TRAP_RETURN_PC_HI = 22,
+    TRAP_RETURN_MASK = 23,
+    MEXITED = 24,
+    MKILL = 25,
+    MACTIVE = 26,
+    MATEXIT = 27,
+    OPT_STACK = 28,
+    API_CALL_DEPTH = 29,
+    ATEXIT_PC_LO = 30,
+    ATEXIT_PC_HI = 31,
+}
+
 const NUM_REG_FILES: usize = 7;
 
 impl RegFile {
