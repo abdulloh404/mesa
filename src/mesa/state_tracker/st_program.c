@@ -1367,6 +1367,7 @@ st_create_fp_variant(struct st_context *st,
       /* Some lowering passes can leave dead code behind, but dead IO intrinsics
        * are still counted as enabled IO, which breaks things.
        */
+      NIR_PASS(_, state.ir.nir, nir_opt_shrink_vectors, true);
       NIR_PASS(_, state.ir.nir, nir_opt_dce);
       NIR_PASS(_, state.ir.nir, nir_unlower_io_to_vars, false);
       gl_nir_opts(state.ir.nir);
