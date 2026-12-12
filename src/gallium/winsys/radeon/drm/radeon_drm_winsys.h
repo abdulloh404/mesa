@@ -8,7 +8,8 @@
 #define RADEON_DRM_WINSYS_H
 
 #include "winsys/radeon_winsys.h"
-#include "pipebuffer/pb_cache.h"
+#include "pipebuffer/pb_buffer.h"
+#include "util/pb_cache.h"
 #include "util/pb_slab.h"
 #include "util/u_queue.h"
 #include "util/list.h"

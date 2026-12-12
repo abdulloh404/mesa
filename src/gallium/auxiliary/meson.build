@@ -12,8 +12,6 @@ files_libgallium = files(
   'pipebuffer/pb_bufmgr.h',
   'pipebuffer/pb_bufmgr_mm.c',
   'pipebuffer/pb_bufmgr_slab.c',
-  'pipebuffer/pb_cache.c',
-  'pipebuffer/pb_cache.h',
   'pipebuffer/pb_validate.c',
   'pipebuffer/pb_validate.h',
   'util/u_async_debug.h',

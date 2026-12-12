@@ -171,6 +171,8 @@ radv_amdgpu_winsys_destroy(struct radeon_winsys *rws)
          ws->base.buffer_destroy(&ws->base, ws->null_prt_bug.bo);
    }
 
+   radv_amdgpu_cs_finish(ws);
+
    u_rwlock_destroy(&ws->global_bo_list.lock);
    free(ws->global_bo_list.bos);
 

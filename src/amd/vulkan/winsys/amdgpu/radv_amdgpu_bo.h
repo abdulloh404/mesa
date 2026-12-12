@@ -37,6 +37,8 @@ struct radv_amdgpu_winsys_bo {
    void *cpu_map;
 
    bool emulate_sparse_residency;
+
+   struct pb_cache_entry cache_entry;
 };
 
 static inline struct radv_amdgpu_winsys_bo *

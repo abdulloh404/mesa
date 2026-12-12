@@ -81,6 +81,8 @@ files_mesa_util = files(
   'os_misc.h',
   'os_socket.c',
   'os_socket.h',
+  'pb_cache.c',
+  'pb_cache.h',
   'pb_slab.c',
   'pb_slab.h',
   'ptralloc.h',
