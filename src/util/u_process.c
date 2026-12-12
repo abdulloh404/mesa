@@ -52,7 +52,7 @@
 #include <fcntl.h>
 #endif
 
-#include "util/u_call_once.h"
+#include "c11/threads.h"
 
 #undef GET_PROGRAM_NAME_NOT_AVAILABLE
 
@@ -214,8 +214,8 @@ util_get_process_name_callback(void)
 const char *
 util_get_process_name(void)
 {
-   static util_once_flag once_state = UTIL_ONCE_FLAG_INIT;
-   util_call_once(&once_state, util_get_process_name_callback);
+   static once_flag once_state = ONCE_FLAG_INIT;
+   call_once(&once_state, util_get_process_name_callback);
    return program_name;
 }
 
