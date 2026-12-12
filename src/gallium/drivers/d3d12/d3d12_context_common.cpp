@@ -102,6 +102,10 @@ d3d12_context_destroy(struct pipe_context *pctx)
       ctx->cmdlist2->Release();
    if (ctx->cmdlist8)
       ctx->cmdlist8->Release();
+#ifndef _GAMING_XBOX
+   if (ctx->cmdlist12)
+      ctx->cmdlist12->Release();
+#endif
 
    mtx_lock(&screen->submit_mutex);
    list_del(&ctx->context_list_entry);
