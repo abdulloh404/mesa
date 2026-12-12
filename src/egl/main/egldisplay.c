@@ -139,8 +139,15 @@ _eglNativePlatformDetectNativeDisplay(void *nativeDisplay)
 
 #ifdef HAVE_WAYLAND_PLATFORM
       /* wl_display is a wl_proxy, which is a wl_object.
-       * wl_object's first element points to the interfacetype. */
-      if (first_pointer == &wl_display_interface)
+       * wl_object's first element points to the interface struct.
+       * Compare the interface name instead of the address because
+       * wl_display_interface is defined in both libwayland-client
+       * and libwayland-server, and libEGL may link both, making a
+       * pointer comparison unreliable. */
+      const struct wl_interface *interface = first_pointer;
+      if (_eglPointerIsDereferenceable((void *)interface) &&
+          _eglPointerIsDereferenceable((char *)interface->name) &&
+          strncmp(interface->name, "wl_display", 10) == 0)
          return _EGL_PLATFORM_WAYLAND;
 #endif
 
