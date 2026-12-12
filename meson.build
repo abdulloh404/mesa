@@ -1747,6 +1747,8 @@ functions_to_detect = {
   'posix_fallocate': '',
   'secure_getenv': '',
   'sysconf': '#include <unistd.h>',
+  'fopencookie': '',
+  'funopen': '',
 }
 
 foreach f, prefix: functions_to_detect
