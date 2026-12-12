@@ -2227,16 +2227,50 @@ d3d12_clear_texture_subresources(struct d3d12_context *ctx,
        screen->async_commands.Impl != D3D12_ASYNC_COMMANDS_IMPL_NATIVE)
       return false;
 
-   enum pipe_format uint_format =
-      d3d12_get_clear_uint_format(screen, res, res_desc.Format);
-   if (uint_format == PIPE_FORMAT_NONE)
-      return false;
+   unsigned mip_w = u_minify(pres->width0, level);
+   unsigned mip_h = u_minify(pres->height0, level);
+   unsigned mip_d = pres->target == PIPE_TEXTURE_3D ?
+                    u_minify(pres->depth0, level) : 1;
 
-   DXGI_FORMAT clear_format = d3d12_get_format(uint_format);
-   assert(clear_format != DXGI_FORMAT_UNKNOWN);
-
+   DXGI_FORMAT clear_format = DXGI_FORMAT_UNKNOWN;
    D3D12_CLEAR_DATA clear_value = {};
-   util_format_unpack_rgba(uint_format, clear_value.Uints, data, 1);
+
+   if (util_format_is_compressed(pres->format)) {
+      unsigned bw = util_format_get_blockwidth(pres->format);
+      unsigned bh = util_format_get_blockheight(pres->format);
+      if (((unsigned)box->x % bw) != 0 || ((unsigned)box->y % bh) != 0 ||
+          (((unsigned)box->width % bw) != 0 && (box->x != 0 || (unsigned)box->width != mip_w)) ||
+          (((unsigned)box->height % bh) != 0 && (box->y != 0 || (unsigned)box->height != mip_h)))
+         return false;
+
+      clear_format = d3d12_get_format(pres->format);
+      assert(clear_format != DXGI_FORMAT_UNKNOWN);
+
+      if (clear_format != res_desc.Format &&
+          d3d12_get_typeless_format(pres->format) != res_desc.Format)
+         return false;
+
+      unsigned blocksize = util_format_get_blocksize(pres->format);
+      assert(blocksize <= sizeof(clear_value.Bytes));
+      memcpy(clear_value.Bytes, data, blocksize);
+   } else {
+      enum pipe_format uint_format =
+         d3d12_get_clear_uint_format(screen, res, res_desc.Format);
+      if (uint_format == PIPE_FORMAT_NONE)
+         return false;
+
+      clear_format = d3d12_get_format(uint_format);
+      assert(clear_format != DXGI_FORMAT_UNKNOWN);
+
+      util_format_unpack_rgba(uint_format, clear_value.Uints, data, 1);
+   }
+
+   bool full_subresource =
+      box->x == 0 && box->y == 0 &&
+      (unsigned)box->width == mip_w &&
+      (unsigned)box->height == mip_h &&
+      (pres->target != PIPE_TEXTURE_3D ||
+       (box->z == 0 && (unsigned)box->depth == mip_d));
 
    D3D12_BOX region = {
       (UINT)box->x,
@@ -2268,7 +2302,7 @@ d3d12_clear_texture_subresources(struct d3d12_context *ctx,
          level + (first_layer + l) * mip_levels + res->plane_slice * plane_stride;
       clear_descs[l].ClearValue = clear_value;
       clear_descs[l].Format = clear_format;
-      clear_descs[l].pRegion = &region;
+      clear_descs[l].pRegion = full_subresource ? nullptr : &region;
    }
 
    if (ctx->current_predication)
