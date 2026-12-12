@@ -325,7 +325,7 @@ struct dri2_egl_surface {
    struct dmabuf_feedback dmabuf_feedback, pending_dmabuf_feedback;
    struct loader_wayland_presentation wayland_presentation;
    bool compositor_using_another_device;
-   int format;
+   uint32_t format;
    bool resized;
    bool received_dmabuf_feedback;
 #endif
