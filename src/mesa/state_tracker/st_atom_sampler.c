@@ -94,7 +94,10 @@ st_convert_sampler(const struct st_context *st,
       sampler->wrap_r = PIPE_TEX_WRAP_CLAMP_TO_EDGE;
    }
 
-   sampler->lod_bias += tex_unit_lod_bias;
+   sampler->lod_bias =
+      util_quantize_lod_bias(sampler->lod_bias + tex_unit_lod_bias,
+                             st->ctx->Const.MaxTextureLodBias);
+
 
    /* Check that only wrap modes using the border color have the first bit
     * set.

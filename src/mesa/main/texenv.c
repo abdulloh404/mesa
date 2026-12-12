@@ -41,7 +41,7 @@
 #include "api_exec_decl.h"
 
 
-#define TE_ERROR(errCode, msg, value)				\
+#define TE_ERROR(errCode, msg, value) \
    _mesa_error(ctx, errCode, msg, _mesa_enum_to_string(value));
 
 
@@ -412,7 +412,7 @@ _mesa_texenvfv_indexed( struct gl_context* ctx, GLuint texunit, GLenum target,
       case GL_COMBINE_ALPHA:
          if (!set_combiner_mode(ctx, texUnit, pname, (GLenum) iparam0))
             return;
-	 break;
+         break;
       case GL_SOURCE0_RGB:
       case GL_SOURCE1_RGB:
       case GL_SOURCE2_RGB:
@@ -423,7 +423,7 @@ _mesa_texenvfv_indexed( struct gl_context* ctx, GLuint texunit, GLenum target,
       case GL_SOURCE3_ALPHA_NV:
          if (!set_combiner_source(ctx, texUnit, pname, (GLenum) iparam0))
             return;
-	 break;
+         break;
       case GL_OPERAND0_RGB:
       case GL_OPERAND1_RGB:
       case GL_OPERAND2_RGB:
@@ -434,15 +434,15 @@ _mesa_texenvfv_indexed( struct gl_context* ctx, GLuint texunit, GLenum target,
       case GL_OPERAND3_ALPHA_NV:
          if (!set_combiner_operand(ctx, texUnit, pname, (GLenum) iparam0))
             return;
-	 break;
+         break;
       case GL_RGB_SCALE:
       case GL_ALPHA_SCALE:
          if (!set_combiner_scale(ctx, texUnit, pname, param[0]))
             return;
-	 break;
+         break;
       default:
-	 _mesa_error( ctx, GL_INVALID_ENUM, "glTexEnv(pname)" );
-	 return;
+         _mesa_error( ctx, GL_INVALID_ENUM, "glTexEnv(pname)" );
+         return;
       }
    }
    else if (target == GL_TEXTURE_FILTER_CONTROL_EXT) {
@@ -450,15 +450,16 @@ _mesa_texenvfv_indexed( struct gl_context* ctx, GLuint texunit, GLenum target,
          _mesa_get_tex_unit(ctx, texunit);
 
       if (pname == GL_TEXTURE_LOD_BIAS_EXT) {
-	 if (texUnit->LodBias == param[0])
-	    return;
-	 FLUSH_VERTICES(ctx, _NEW_TEXTURE_OBJECT, GL_TEXTURE_BIT);
+         if (texUnit->LodBias == param[0])
+            return;
+         FLUSH_VERTICES(ctx, _NEW_TEXTURE_OBJECT, GL_TEXTURE_BIT);
          texUnit->LodBias = param[0];
-         texUnit->LodBiasQuantized = util_quantize_lod_bias(param[0]);
+         texUnit->LodBiasQuantized =
+            util_quantize_lod_bias(param[0], ctx->Const.MaxTextureLodBias);
       }
       else {
          TE_ERROR(GL_INVALID_ENUM, "glTexEnv(pname=%s)", pname);
-	 return;
+         return;
       }
    }
    else if (target == GL_POINT_SPRITE) {
@@ -729,7 +730,7 @@ _mesa_gettexenvfv_indexed( GLuint texunit, GLenum target, GLenum pname, GLfloat 
       }
       else {
          _mesa_error( ctx, GL_INVALID_ENUM, "glGetTexEnvfv(pname)" );
-	 return;
+         return;
       }
    }
    else if (target == GL_POINT_SPRITE) {
@@ -800,7 +801,7 @@ _mesa_gettexenviv_indexed( GLuint texunit, GLenum target,
       }
       else {
          _mesa_error( ctx, GL_INVALID_ENUM, "glGetTexEnviv(pname)" );
-	 return;
+         return;
       }
    }
    else if (target == GL_POINT_SPRITE) {
