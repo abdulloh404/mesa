@@ -78,7 +78,7 @@ r300_buffer_transfer_map( struct pipe_context *context,
     transfer->resource = resource;
     transfer->level = level;
     transfer->usage = usage;
-    transfer->box = *box;
+    u_box_set_buf(&transfer->box, box);
     transfer->stride = 0;
     transfer->layer_stride = 0;
 

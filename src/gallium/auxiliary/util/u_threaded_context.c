@@ -2884,7 +2884,8 @@ tc_buffer_map(struct pipe_context *_pipe,
    if (usage & PIPE_MAP_THREAD_SAFE && !(usage & PIPE_MAP_SHORT_LIVED))
       tc_buffer_disable_cpu_storage(resource);
 
-   usage = tc_improve_map_buffer_flags(tc, tres, usage, box->x, box->width);
+   usage = tc_improve_map_buffer_flags(tc, tres, usage, u_box_buf_offset(box),
+                                       u_box_buf_size(box));
 
    /* If the CPU storage is enabled, return it directly. */
    if (tres->allow_cpu_storage && !(usage & TC_TRANSFER_MAP_UPLOAD_CPU_STORAGE)) {
@@ -2933,12 +2934,12 @@ tc_buffer_map(struct pipe_context *_pipe,
          struct threaded_transfer *ttrans = slab_zalloc(&tc->pool_transfers);
          ttrans->b.resource = resource;
          ttrans->b.usage = usage;
-         ttrans->b.box = *box;
+         u_box_set_buf(&ttrans->b.box, box);
          ttrans->valid_buffer_range = &tres->valid_buffer_range;
          ttrans->cpu_storage_mapped = true;
          *transfer = &ttrans->b;
 
-         map = (uint8_t*)tres->cpu_storage + box->x;
+         map = (uint8_t*)tres->cpu_storage + u_box_buf_offset(box);
 
          if (usage & PIPE_MAP_CLIENT_POINTER) {
             map = PIPE_TRANSFER_CLIENT_POINTER;
@@ -2971,7 +2972,7 @@ tc_buffer_map(struct pipe_context *_pipe,
             tc->base.clientptr_uploader = u_upload_clone_clientptr(&tc->base, tc->base.stream_uploader, resource->clientptr_heap);
 
          u_upload_alloc_clientptr_ref(tc->base.clientptr_uploader,
-                     box->width + (box->x % tc->map_buffer_alignment),
+                     u_box_buf_size(box) + (u_box_buf_offset(box) % tc->map_buffer_alignment),
                      tc->map_buffer_alignment, &ttrans->b.offset,
                      &ttrans->staging, &ttrans->clientptr_upload);
 
@@ -2983,7 +2984,7 @@ tc_buffer_map(struct pipe_context *_pipe,
          map = PIPE_TRANSFER_CLIENT_POINTER;
       } else {
          u_upload_alloc_ref(tc->base.stream_uploader, 0,
-                        box->width + (box->x % tc->map_buffer_alignment),
+                        u_box_buf_size(box) + (u_box_buf_offset(box) % tc->map_buffer_alignment),
                         tc->map_buffer_alignment, &ttrans->b.offset,
                         &ttrans->staging, (void**)&map);
          if (!map) {
@@ -2995,7 +2996,7 @@ tc_buffer_map(struct pipe_context *_pipe,
       ttrans->b.resource = resource;
       ttrans->b.level = 0;
       ttrans->b.usage = usage;
-      ttrans->b.box = *box;
+      u_box_set_buf(&ttrans->b.box, box);
       ttrans->b.stride = 0;
       ttrans->b.layer_stride = 0;
       ttrans->valid_buffer_range = &tres->valid_buffer_range;
@@ -3004,18 +3005,21 @@ tc_buffer_map(struct pipe_context *_pipe,
 
       p_atomic_inc(&tres->pending_staging_uploads);
       util_range_add(resource, &tres->pending_staging_uploads_range,
-                     box->x, box->x + box->width);
+                     u_box_buf_offset(box),
+                     u_box_buf_offset(box) + u_box_buf_size(box));
 
       if (map == PIPE_TRANSFER_CLIENT_POINTER) {
          assert(usage & PIPE_MAP_CLIENT_POINTER);
          return PIPE_TRANSFER_CLIENT_POINTER;
       }
-      return map + (box->x % tc->map_buffer_alignment);
+      return map + (u_box_buf_offset(box) % tc->map_buffer_alignment);
    }
 
    if (usage & PIPE_MAP_UNSYNCHRONIZED &&
        p_atomic_read(&tres->pending_staging_uploads) &&
-       util_ranges_intersect(&tres->pending_staging_uploads_range, box->x, box->x + box->width)) {
+       util_ranges_intersect(&tres->pending_staging_uploads_range,
+                             u_box_buf_offset(box),
+                             u_box_buf_offset(box) + u_box_buf_size(box))) {
       /* Write conflict detected between a staging transfer and the direct mapping we're
        * going to do. Resolve the conflict by ignoring UNSYNCHRONIZED so the direct mapping
        * will have to wait for the staging transfer completion.
@@ -3033,7 +3037,7 @@ tc_buffer_map(struct pipe_context *_pipe,
       tc_set_driver_thread(tc);
    }
 
-   tc->bytes_mapped_estimate += box->width;
+   tc->bytes_mapped_estimate += u_box_buf_size(box);
 
    void *ret = pipe->buffer_map(pipe, tres->latest ? tres->latest : resource,
                                 level, usage, box, transfer);
@@ -3126,12 +3130,13 @@ tc_buffer_do_flush_region(struct threaded_context *tc,
    if (ttrans->staging) {
       struct pipe_box src_box;
 
-      u_box_1d(ttrans->b.offset + ttrans->b.box.x % tc->map_buffer_alignment +
-               (box->x - ttrans->b.box.x),
-               box->width, &src_box);
+      u_box_1d((unsigned)(ttrans->b.offset +
+                          ttrans->b.box.buf.offset % tc->map_buffer_alignment +
+                          (u_box_buf_offset(box) - ttrans->b.box.buf.offset)),
+               u_box_buf_size(box), &src_box);
 
       /* Copy the staging buffer into the original one. */
-      tc_resource_copy_region(&tc->base, ttrans->b.resource, 0, box->x, 0, 0,
+      tc_resource_copy_region(&tc->base, ttrans->b.resource, 0, u_box_buf_offset(box), 0, 0,
                               ttrans->staging, 0, &src_box);
    }
 
@@ -3140,7 +3145,8 @@ tc_buffer_do_flush_region(struct threaded_context *tc,
     */
    if (!(ttrans->b.usage & TC_TRANSFER_MAP_UPLOAD_CPU_STORAGE)) {
       util_range_add(&tres->b, ttrans->valid_buffer_range,
-                     box->x, box->x + box->width);
+                     u_box_buf_offset(box),
+                     u_box_buf_offset(box) + u_box_buf_size(box));
    }
 }
 
@@ -3159,7 +3165,8 @@ tc_transfer_flush_region(struct pipe_context *_pipe,
       if ((transfer->usage & required_usage) == required_usage) {
          struct pipe_box box;
 
-         u_box_1d(transfer->box.x + rel_box->x, rel_box->width, &box);
+         u_box_1d((unsigned)(transfer->box.buf.offset + u_box_buf_offset(rel_box)),
+                  u_box_buf_size(rel_box), &box);
          tc_buffer_do_flush_region(tc, ttrans, &box);
       }
 
@@ -3224,15 +3231,21 @@ tc_buffer_unmap(struct pipe_context *_pipe, struct pipe_transfer *transfer)
 
       struct pipe_context *pipe = tc->pipe;
       util_range_add(&tres->b, ttrans->valid_buffer_range,
-                      transfer->box.x, transfer->box.x + transfer->box.width);
+                     (unsigned)transfer->box.buf.offset,
+                     (unsigned)(transfer->box.buf.offset + transfer->box.buf.size));
 
       pipe->buffer_unmap(pipe, transfer);
       return;
    }
 
    if (transfer->usage & PIPE_MAP_WRITE &&
-       !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT))
-      tc_buffer_do_flush_region(tc, ttrans, &transfer->box);
+       !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT)) {
+      struct pipe_box box;
+
+      u_box_1d((unsigned)transfer->box.buf.offset,
+               (unsigned)transfer->box.buf.size, &box);
+      tc_buffer_do_flush_region(tc, ttrans, &box);
+   }
 
    if (ttrans->cpu_storage_mapped) {
       /* GL allows simultaneous GPU stores with mapped buffers as long as GPU stores don't
@@ -3502,7 +3515,7 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
             tres->cpu_storage_map_count++;
          }
 
-         ttrans->clientptr = (uint8_t*)tres->cpu_storage + ttrans->b.box.x;
+         ttrans->clientptr = (uint8_t*)tres->cpu_storage + ttrans->b.box.buf.offset;
 
          simple_mtx_unlock(&tres->cpu_storage_lock);
       } else if (ttrans->staging) {
@@ -3514,7 +3527,8 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
             return NULL;
          }
 
-         ttrans->clientptr += ttrans->b.offset + (ttrans->b.box.x % tc->map_buffer_alignment);
+         ttrans->clientptr += ttrans->b.offset +
+                              (ttrans->b.box.buf.offset % tc->map_buffer_alignment);
       } else {
          ttrans->clientptr = pipe->transfer_map_clientptr_range(pipe,
                                                                 transfer,

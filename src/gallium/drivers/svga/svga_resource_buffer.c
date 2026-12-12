@@ -123,7 +123,7 @@ svga_buffer_transfer_map(struct pipe_context *pipe,
    transfer->resource = resource;
    transfer->level = level;
    transfer->usage = usage;
-   transfer->box = *box;
+   u_box_set_buf(&transfer->box, box);
    transfer->stride = 0;
    transfer->layer_stride = 0;
 
@@ -300,7 +300,7 @@ svga_buffer_transfer_map(struct pipe_context *pipe,
 
    if (map) {
       ++sbuf->map.count;
-      map += transfer->box.x;
+      map += transfer->box.buf.offset;
       *ptransfer = transfer;
    } else {
       FREE(transfer);
@@ -322,8 +322,8 @@ svga_buffer_transfer_flush_region(struct pipe_context *pipe,
    struct svga_screen *ss = svga_screen(pipe->screen);
    struct svga_buffer *sbuf = svga_buffer(transfer->resource);
    struct svga_context *svga = svga_context(pipe);
-   unsigned offset = transfer->box.x + box->x;
-   unsigned length = box->width;
+   unsigned offset = (unsigned)(transfer->box.buf.offset + u_box_buf_offset(box));
+   unsigned length = u_box_buf_size(box);
 
    assert(transfer->usage & PIPE_MAP_WRITE);
    assert(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT);

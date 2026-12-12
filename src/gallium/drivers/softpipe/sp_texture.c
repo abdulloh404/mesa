@@ -361,7 +361,7 @@ softpipe_transfer_map(struct pipe_context *pipe,
    pipe_resource_reference(&pt->resource, resource);
    pt->level = level;
    pt->usage = usage;
-   pt->box = *box;
+   pipe_transfer_set_box(pt, box);
    pt->stride = spr->stride[level];
    pt->layer_stride = spr->img_stride[level];
 

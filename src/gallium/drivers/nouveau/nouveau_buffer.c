@@ -153,8 +153,8 @@ static uint8_t *
 nouveau_transfer_staging(struct nouveau_context *nv,
                          struct nouveau_transfer *tx, bool permit_pb)
 {
-   const unsigned adj = tx->base.box.x & NOUVEAU_MIN_BUFFER_MAP_ALIGN_MASK;
-   const unsigned size = align(tx->base.box.width, 4) + adj;
+   const unsigned adj = tx->base.box.buf.offset & NOUVEAU_MIN_BUFFER_MAP_ALIGN_MASK;
+   const unsigned size = align(tx->base.box.buf.size, 4) + adj;
 
    if (!nv->push_data)
       permit_pb = false;
@@ -183,8 +183,8 @@ static bool
 nouveau_transfer_read(struct nouveau_context *nv, struct nouveau_transfer *tx)
 {
    struct nv04_resource *buf = nv04_resource(tx->base.resource);
-   const unsigned base = tx->base.box.x;
-   const unsigned size = tx->base.box.width;
+   const unsigned base = tx->base.box.buf.offset;
+   const unsigned size = tx->base.box.buf.size;
 
    NOUVEAU_DRV_STAT(nv->screen, buf_read_bytes_staging_vid, size);
 
@@ -206,7 +206,7 @@ nouveau_transfer_write(struct nouveau_context *nv, struct nouveau_transfer *tx,
 {
    struct nv04_resource *buf = nv04_resource(tx->base.resource);
    uint8_t *data = tx->map + offset;
-   const unsigned base = tx->base.box.x + offset;
+   const unsigned base = tx->base.box.buf.offset + offset;
    const bool can_cb = !((base | size) & 3);
 
    if (buf->data)
@@ -280,12 +280,7 @@ nouveau_buffer_transfer_init(struct nouveau_transfer *tx,
    tx->base.resource = resource;
    tx->base.level = 0;
    tx->base.usage = usage;
-   tx->base.box.x = box->x;
-   tx->base.box.y = 0;
-   tx->base.box.z = 0;
-   tx->base.box.width = box->width;
-   tx->base.box.height = 1;
-   tx->base.box.depth = 1;
+   pipe_transfer_set_box(&tx->base, box);
    tx->base.stride = 0;
    tx->base.layer_stride = 0;
 
@@ -304,7 +299,7 @@ nouveau_buffer_transfer_del(struct nouveau_context *nv,
             release_allocation(&tx->mm, nv->fence);
       } else {
          align_free(tx->map -
-                    (tx->base.box.x & NOUVEAU_MIN_BUFFER_MAP_ALIGN_MASK));
+                    (tx->base.box.buf.offset & NOUVEAU_MIN_BUFFER_MAP_ALIGN_MASK));
       }
    }
 }
@@ -316,8 +311,8 @@ nouveau_buffer_cache(struct nouveau_context *nv, struct nv04_resource *buf)
    struct nouveau_transfer tx;
    bool ret;
    tx.base.resource = &buf->base;
-   tx.base.box.x = 0;
-   tx.base.box.width = buf->base.width0;
+   tx.base.box.buf.offset = 0;
+   tx.base.box.buf.size = buf->base.width0;
    tx.bo = NULL;
    tx.map = NULL;
 
@@ -533,8 +528,8 @@ nouveau_buffer_transfer_flush_region(struct pipe_context *pipe,
       nouveau_transfer_write(nouveau_context(pipe), tx, box->x, box->width);
 
    util_range_add(&buf->base, &buf->valid_buffer_range,
-                  tx->base.box.x + box->x,
-                  tx->base.box.x + box->x + box->width);
+                  tx->base.box.buf.offset + box->x,
+                  tx->base.box.buf.offset + box->x + box->width);
 }
 
 /* Unmap stage of the transfer. If it was a WRITE transfer and the map that
@@ -558,10 +553,11 @@ nouveau_buffer_transfer_unmap(struct pipe_context *pipe,
    if (tx->base.usage & PIPE_MAP_WRITE) {
       if (!(tx->base.usage & PIPE_MAP_FLUSH_EXPLICIT)) {
          if (tx->map)
-            nouveau_transfer_write(nv, tx, 0, tx->base.box.width);
+            nouveau_transfer_write(nv, tx, 0, tx->base.box.buf.size);
 
          util_range_add(&buf->base, &buf->valid_buffer_range,
-                        tx->base.box.x, tx->base.box.x + tx->base.box.width);
+                        tx->base.box.buf.offset,
+                        tx->base.box.buf.offset + tx->base.box.buf.size);
       }
 
       if (likely(buf->domain)) {
@@ -573,7 +569,7 @@ nouveau_buffer_transfer_unmap(struct pipe_context *pipe,
    }
 
    if (!tx->bo && (tx->base.usage & PIPE_MAP_WRITE))
-      NOUVEAU_DRV_STAT(nv->screen, buf_write_bytes_direct, tx->base.box.width);
+      NOUVEAU_DRV_STAT(nv->screen, buf_write_bytes_direct, tx->base.box.buf.size);
 
    nouveau_buffer_transfer_del(nv, tx);
    FREE(tx);
@@ -854,13 +850,13 @@ nouveau_buffer_migrate(struct nouveau_context *nv,
       if (!nouveau_buffer_allocate(screen, buf, NOUVEAU_BO_VRAM))
          return false;
       tx.base.resource = &buf->base;
-      tx.base.box.x = 0;
-      tx.base.box.width = buf->base.width0;
+      tx.base.box.buf.offset = 0;
+      tx.base.box.buf.size = buf->base.width0;
       tx.bo = NULL;
       tx.map = NULL;
       if (!nouveau_transfer_staging(nv, &tx, false))
          return false;
-      nouveau_transfer_write(nv, &tx, 0, tx.base.box.width);
+      nouveau_transfer_write(nv, &tx, 0, tx.base.box.buf.size);
       nouveau_buffer_transfer_del(nv, &tx);
    } else
       return false;

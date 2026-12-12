@@ -80,10 +80,10 @@ i915_buffer_transfer_map(struct pipe_context *pipe,
    transfer->resource = resource;
    transfer->level = level;
    transfer->usage = usage;
-   transfer->box = *box;
+   u_box_set_buf(&transfer->box, box);
    *ptransfer = transfer;
 
-   return buffer->data + transfer->box.x;
+   return buffer->data + transfer->box.buf.offset;
 }
 
 void

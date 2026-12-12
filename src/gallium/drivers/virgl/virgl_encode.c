@@ -1093,8 +1093,11 @@ static void virgl_encoder_transfer3d_common(struct virgl_screen *vs,
 
 {
    struct pipe_transfer *transfer = &xfer->base;
+   struct pipe_box box;
    unsigned stride;
    uintptr_t layer_stride;
+
+   pipe_transfer_get_box(&xfer->base, &box);
 
    if (encode_stride == virgl_transfer3d_explicit_stride) {
       stride = transfer->stride;
@@ -1115,12 +1118,12 @@ static void virgl_encoder_transfer3d_common(struct virgl_screen *vs,
    virgl_encoder_write_dword(buf, transfer->usage);
    virgl_encoder_write_dword(buf, stride);
    virgl_encoder_write_dword(buf, layer_stride);
-   virgl_encoder_write_dword(buf, transfer->box.x);
-   virgl_encoder_write_dword(buf, transfer->box.y);
-   virgl_encoder_write_dword(buf, transfer->box.z);
-   virgl_encoder_write_dword(buf, transfer->box.width);
-   virgl_encoder_write_dword(buf, transfer->box.height);
-   virgl_encoder_write_dword(buf, transfer->box.depth);
+   virgl_encoder_write_dword(buf, box.x);
+   virgl_encoder_write_dword(buf, box.y);
+   virgl_encoder_write_dword(buf, box.z);
+   virgl_encoder_write_dword(buf, box.width);
+   virgl_encoder_write_dword(buf, box.height);
+   virgl_encoder_write_dword(buf, box.depth);
 }
 
 int virgl_encoder_flush_frontbuffer(struct virgl_context *ctx,
@@ -1698,8 +1701,8 @@ void virgl_encode_transfer(struct virgl_screen *vs, struct virgl_cmd_buf *buf,
    enum virgl_transfer3d_encode_stride stride_type =
         virgl_transfer3d_host_inferred_stride;
 
-   if (trans->base.box.depth == 1 && trans->base.level == 0 &&
-       trans->base.resource->target == PIPE_TEXTURE_2D &&
+   if (trans->base.resource->target == PIPE_TEXTURE_2D &&
+       trans->base.box.depth == 1 && trans->base.level == 0 &&
        vres->blob_mem == VIRGL_BLOB_MEM_HOST3D_GUEST)
       stride_type = virgl_transfer3d_explicit_stride;
 

@@ -388,7 +388,7 @@ u_transfer_helper_transfer_map(struct pipe_context *pctx,
    pipe_resource_reference(&ptrans->resource, prsc);
    ptrans->level = level;
    ptrans->usage = usage;
-   ptrans->box   = *box;
+   ptrans->box = *box;
    ptrans->stride = util_format_get_stride(format, box->width);
    ptrans->layer_stride = (uint64_t)ptrans->stride * box->height;
 

@@ -90,7 +90,7 @@ etna_buffer_map(struct pipe_context *pctx, struct pipe_resource *prsc,
    pipe_resource_reference(&trans->base.resource, prsc);
    trans->base.level = level;
    trans->base.usage = usage;
-   trans->base.box = *box;
+   u_box_set_buf(&trans->base.box, box);
 
    /* map buffer object */
    trans->mapped = etna_bo_map(rsc->bo);
@@ -161,7 +161,8 @@ etna_buffer_unmap(struct pipe_context *pctx, struct pipe_transfer *ptrans)
    if ((ptrans->usage & PIPE_MAP_WRITE) &&
        !(ptrans->usage & PIPE_MAP_FLUSH_EXPLICIT))
       util_range_add(&rsc->base, &rsc->valid_buffer_range,
-                     ptrans->box.x, ptrans->box.x + ptrans->box.width);
+                     ptrans->box.buf.offset,
+                     ptrans->box.buf.offset + ptrans->box.buf.size);
 
    pipe_resource_reference(&ptrans->resource, NULL);
    slab_free(&ctx->transfer_pool, trans);
@@ -177,8 +178,9 @@ etna_transfer_flush_region(struct pipe_context *pctx,
    assert(ptrans->resource->target == PIPE_BUFFER);
 
    util_range_add(&rsc->base, &rsc->valid_buffer_range,
-                  ptrans->box.x + box->x,
-                  ptrans->box.x + box->x + box->width);
+                  ptrans->box.buf.offset + u_box_buf_offset(box),
+                  ptrans->box.buf.offset + u_box_buf_offset(box) +
+                     u_box_buf_size(box));
 }
 
 /* Compute offset into a 1D/2D/3D buffer of a certain box.

@@ -723,14 +723,17 @@ void trace_dump_transfer(const struct pipe_transfer *state)
       return;
    }
 
+   struct pipe_box box;
+   pipe_transfer_get_box(state, &box);
+
    trace_dump_struct_begin("pipe_transfer");
 
-   trace_dump_member(uint, state, box.x);
-   trace_dump_member(uint, state, box.y);
-   trace_dump_member(uint, state, box.z);
-   trace_dump_member(uint, state, box.width);
-   trace_dump_member(uint, state, box.height);
-   trace_dump_member(uint, state, box.depth);
+   trace_dump_member(uint, &box, x);
+   trace_dump_member(uint, &box, y);
+   trace_dump_member(uint, &box, z);
+   trace_dump_member(uint, &box, width);
+   trace_dump_member(uint, &box, height);
+   trace_dump_member(uint, &box, depth);
 
    trace_dump_member(uint, state, stride);
    trace_dump_member(uint, state, layer_stride);

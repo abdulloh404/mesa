@@ -628,15 +628,15 @@ lima_transfer_map(struct pipe_context *pctx,
    pipe_resource_reference(&ptrans->resource, pres);
    ptrans->level = level;
    ptrans->usage = usage;
-   ptrans->box = *box;
+   pipe_transfer_set_box(ptrans, box);
 
    *pptrans = ptrans;
 
    if (res->tiled) {
-      ptrans->stride = util_format_get_stride(pres->format, ptrans->box.width);
-      ptrans->layer_stride = ptrans->stride * ptrans->box.height;
+      ptrans->stride = util_format_get_stride(pres->format, box->width);
+      ptrans->layer_stride = ptrans->stride * box->height;
 
-      trans->staging = malloc(ptrans->stride * ptrans->box.height * ptrans->box.depth);
+      trans->staging = malloc(ptrans->stride * box->height * box->depth);
 
       if (usage & PIPE_MAP_READ) {
          unsigned line_stride = res->levels[level].stride;
@@ -644,12 +644,12 @@ lima_transfer_map(struct pipe_context *pctx,
          unsigned row_stride = line_stride * row_height;
 
          unsigned i;
-         for (i = 0; i < ptrans->box.depth; i++)
+         for (i = 0; i < box->depth; i++)
             pan_load_tiled_image(
-               trans->staging + i * ptrans->stride * ptrans->box.height,
+               trans->staging + i * ptrans->stride * box->height,
                bo->map + res->levels[level].offset + (i + box->z) * res->levels[level].layer_stride,
-               ptrans->box.x, ptrans->box.y,
-               ptrans->box.width, ptrans->box.height,
+               box->x, box->y,
+               box->width, box->height,
                ptrans->stride,
                row_stride,
                pres->format,
@@ -669,7 +669,7 @@ lima_transfer_map(struct pipe_context *pctx,
       if ((usage & PIPE_MAP_WRITE) && (usage & PIPE_MAP_DIRECTLY))
          pan_minmax_cache_invalidate(res->index_cache,
                                      util_format_get_blocksize(pres->format),
-                                     ptrans->box.x, ptrans->box.width);
+                                     box->x, box->width);
 
       return bo->map + res->levels[level].offset +
          box->z * res->levels[level].layer_stride +
@@ -773,14 +773,15 @@ lima_transfer_unmap(struct pipe_context *pctx,
    struct lima_transfer *trans = lima_transfer(ptrans);
    struct lima_resource *res = lima_resource(ptrans->resource);
 
-   struct pipe_box box;
-   u_box_2d(0, 0, ptrans->box.width, ptrans->box.height, &box);
+   struct pipe_box tbox, box;
+   pipe_transfer_get_box(ptrans, &tbox);
+   u_box_2d(0, 0, tbox.width, tbox.height, &box);
    lima_transfer_flush_region(pctx, ptrans, &box);
    free(trans->staging);
    if (ptrans->usage & PIPE_MAP_WRITE) {
       pan_minmax_cache_invalidate(res->index_cache,
                                   util_format_get_blocksize(res->base.format),
-                                  ptrans->box.x, ptrans->box.width);
+                                  tbox.x, tbox.width);
    }
 
    pipe_resource_reference(&ptrans->resource, NULL);
