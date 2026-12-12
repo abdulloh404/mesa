@@ -933,12 +933,21 @@ AllocAndFetchScreenConfigs(Display * dpy, struct glx_display * priv, enum glx_dr
    return GL_TRUE;
 }
 
+static int
+x_noop_error_handler(Display * dpy, XErrorEvent * event)
+{
+    (void)dpy;
+    (void)event;
+    return 0;
+}
+
 /*
 ** Initialize the client side extension code.
 */
 struct glx_display *
 __glXInitialize(Display * dpy)
 {
+   XErrorHandler old_error_handler;
    XExtCodes *codes;
    struct glx_display *dpyPriv, *d;
    int i, majorVersion = 0;
@@ -1081,6 +1090,9 @@ __glXInitialize(Display * dpy)
 #endif
 #endif /* GLX_DIRECT_RENDERING */
 
+   old_error_handler = XSetErrorHandler(x_noop_error_handler);
+
+   /* This can cause an X11 error if not all screens support GLX */
    if (!AllocAndFetchScreenConfigs(dpy, dpyPriv, glx_driver, !env)) {
       Bool fail = True;
 #if defined(GLX_DIRECT_RENDERING)
@@ -1088,9 +1100,12 @@ __glXInitialize(Display * dpy)
          fail = !AllocAndFetchScreenConfigs(dpy, dpyPriv, GLX_DRIVER_SW, true);
       }
 #endif
+
       if (fail)
-         goto init_fail;
+         goto init_fail2;
    }
+
+   XSetErrorHandler(old_error_handler);
 
    glxSendClientInfo(dpyPriv, -1);
 
@@ -1112,6 +1127,8 @@ __glXInitialize(Display * dpy)
    _XUnlockMutex(_Xglobal_lock);
 
    return dpyPriv;
+init_fail2:
+   XSetErrorHandler(old_error_handler);
 init_fail:
    simple_mtx_destroy(&dpyPriv->contexts_lock);
 #if defined(GLX_DIRECT_RENDERING)
