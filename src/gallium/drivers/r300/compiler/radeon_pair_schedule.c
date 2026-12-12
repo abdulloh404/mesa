@@ -135,9 +135,9 @@ struct schedule_state {
    /*@}*/
    struct util_dynarray PendingTEX;
 
-   void (*CalcScore)(struct schedule_instruction *);
    int PresubNopScore;
    int64_t max_tex_group;
+   unsigned PreferPairs : 1;
    unsigned PrevBlockHasTex : 1;
    unsigned PrevBlockHasKil : 1;
    /* Texture lookups and discards in the current block. */
@@ -341,26 +341,26 @@ calc_score_r300(struct schedule_instruction *sinst)
 #define PRESUB_NOP_SCORE_R500 3
 
 static void
-calc_score_readers(struct schedule_instruction *sinst)
+calc_score_r500(struct schedule_instruction *sinst, bool prefer_pairs)
 {
-   if (sinst->Instruction->Type == RC_INSTRUCTION_NORMAL) {
-      sinst->Score = 0;
+   bool waits_for_tex = get_tex_read_count(sinst) != 0;
+
+   /* When we favor pairs, a presubtract NOP cancels the bonus.
+    * Otherwise, give pairs that don't wait for TEX one extra point
+    * so they can tie a single RGB or alpha instruction with one more
+    * temporary read. Issuing the pair can expose more pairs later.
+    */
+   if (prefer_pairs) {
+      sinst->Score = sinst->PairedInst ? PRESUB_NOP_SCORE_R500 : 0;
    } else {
       sinst->Score = sinst->NumReadValues;
-      if (sinst->PairedInst) {
-         sinst->Score += sinst->PairedInst->NumReadValues;
-      }
-      if (get_tex_read_count(sinst) == 0) {
-         sinst->Score |= NO_READ_TEX_SCORE;
-         /* One point here lets a merged pair beat a single RGB or
-          * alpha instruction with one more temporary read. This usually
-          * lead to unlocking more pairing options later.
-          */
-         if (sinst->PairedInst)
-            sinst->Score++;
-      }
-      score_no_output(sinst);
+      if (sinst->PairedInst)
+         sinst->Score += sinst->PairedInst->NumReadValues + !waits_for_tex;
    }
+
+   if (!waits_for_tex)
+      sinst->Score |= NO_READ_TEX_SCORE;
+   score_no_output(sinst);
 }
 
 static unsigned
@@ -1099,7 +1099,11 @@ update_max_score(struct schedule_state *s, struct schedule_instruction **list, i
       struct rc_instruction candidate = *list_ptr->Instruction;
       int score;
 
-      s->CalcScore(list_ptr);
+      if (s->C->is_r500)
+         calc_score_r500(list_ptr, s->PreferPairs);
+      else
+         calc_score_r300(list_ptr);
+
       score = list_ptr->Score;
 
       /* Ready-list candidates are not inserted yet, so test them against
@@ -1347,6 +1351,11 @@ schedule_block(struct schedule_state *s, struct rc_instruction *begin, struct rc
    }
 
    if (s->C->is_r500) {
+      /* Each pair takes two instructions. In large blocks, prefer
+       * consuming temporaries before too many pairs become live.
+       */
+      s->PreferPairs = ip <= 2 * s->C->max_temp_regs;
+
       for (struct schedule_instruction *inst = last; inst; inst = inst->Previous) {
          inst->DependencyDepth++;
          for (unsigned i = 0; i < inst->NumReadValues; i++) {
@@ -1388,13 +1397,8 @@ rc_pair_schedule(struct radeon_compiler *cc)
    s.Opt = !cc->disable_optimizations;
    s.C = &c->Base;
    util_dynarray_init(&s.PendingTEX, s.C->Pool);
-   if (s.C->is_r500) {
-      s.CalcScore = calc_score_readers;
-      s.PresubNopScore = PRESUB_NOP_SCORE_R500;
-   } else {
-      s.CalcScore = calc_score_r300;
-      s.PresubNopScore = PRESUB_NOP_SCORE_R300;
-   }
+   s.PresubNopScore = s.C->is_r500 ? PRESUB_NOP_SCORE_R500 : PRESUB_NOP_SCORE_R300;
+
    /* max_tex_group is mostly R500 optimization, for R300-R400 we want to group as much
     * as we can, otherwise we risk running out of TEX indirections.
     */
