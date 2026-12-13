@@ -154,54 +154,6 @@ remove_duplicate_patch_side_effects(nir_function_impl *impl, const struct set *p
    return nir_progress(progress, impl, nir_metadata_control_flow);
 }
 
-static nir_cursor
-get_cursor_for_instr_without_cf(nir_instr *instr)
-{
-   nir_block *block = instr->block;
-   if (block->cf_node.parent->type == nir_cf_node_function)
-      return nir_before_instr(instr);
-
-   do {
-      block = nir_cf_node_as_block(nir_cf_node_prev(block->cf_node.parent));
-   } while (block->cf_node.parent->type != nir_cf_node_function);
-   return nir_after_block_before_jump(block);
-}
-
-struct tcs_patch_loop_state {
-   nir_def *deref, *count;
-   nir_cursor begin_cursor, end_cursor, insert_cursor;
-   nir_loop *loop;
-};
-
-static void
-start_tcs_loop(nir_builder *b, struct tcs_patch_loop_state *state, nir_deref_instr *loop_var_deref)
-{
-   if (!loop_var_deref)
-      return;
-
-   nir_store_deref(b, loop_var_deref, nir_imm_int(b, 0), 1);
-   state->loop = nir_push_loop(b);
-   state->count = nir_load_deref(b, loop_var_deref);
-   nir_break_if(b, nir_ige_imm(b, state->count, b->impl->function->shader->info.tess.tcs_vertices_out));
-   state->insert_cursor = b->cursor;
-   nir_store_deref(b, loop_var_deref, nir_iadd_imm(b, state->count, 1), 1);
-   nir_pop_loop(b, state->loop);
-   state->begin_cursor = b->cursor;
-}
-
-static void
-end_tcs_loop(nir_builder *b, struct tcs_patch_loop_state *state)
-{
-   if (!state->loop)
-      return;
-
-   nir_cf_list extracted;
-   nir_cf_extract(&extracted, state->begin_cursor, state->end_cursor);
-   nir_cf_reinsert(&extracted, state->insert_cursor);
-
-   *state = (struct tcs_patch_loop_state ){ 0 };
-}
-
 static nir_def *
 encode_to_u32(nir_builder *b, nir_def *val)
 {
@@ -404,6 +356,58 @@ lower_cross_barrier_ssa(nir_function_impl *impl, unsigned vertices_out)
    }
 }
 
+static nir_instr *
+find_next_barrier(nir_block *start_block, nir_instr *start_instr)
+{
+   for (nir_cf_node *node = &start_block->cf_node; node;
+        node = nir_cf_node_next(node)) {
+      if (node->type != nir_cf_node_block)
+         continue;
+      nir_block *block = nir_cf_node_as_block(node);
+      nir_instr *instr = block == start_block ?
+         start_instr : nir_block_first_instr(block);
+      for (; instr; instr = nir_instr_next(instr)) {
+         if (instr->type == nir_instr_type_intrinsic &&
+             is_memory_barrier_tcs_patch(nir_instr_as_intrinsic(instr)))
+            return instr;
+      }
+   }
+   return NULL;
+}
+
+static void
+wrap_region_in_loop(nir_builder *b, nir_variable *loop_var,
+                    nir_cursor begin, nir_cursor end)
+{
+   if (nir_cursors_equal(begin, end))
+      return;
+
+   nir_cf_list extracted;
+   b->cursor = nir_cf_extract(&extracted, begin, end);
+
+   nir_store_deref(b, nir_build_deref_var(b, loop_var), nir_imm_int(b, 0), 1);
+   nir_loop *loop = nir_push_loop(b);
+   nir_def *count = nir_load_deref(b, nir_build_deref_var(b, loop_var));
+   nir_break_if(b, nir_ige_imm(b, count, b->impl->function->shader->info.tess.tcs_vertices_out));
+   nir_cursor body = b->cursor;
+   nir_store_deref(b, nir_build_deref_var(b, loop_var), nir_iadd_imm(b, count, 1), 1);
+   nir_pop_loop(b, loop);
+
+   nir_cf_reinsert(&extracted, body);
+
+   nir_foreach_block_in_cf_node(block, &loop->cf_node) {
+      nir_foreach_instr_safe(instr, block) {
+         if (instr->type == nir_instr_type_intrinsic) {
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            if (intr->intrinsic == nir_intrinsic_load_invocation_id) {
+               nir_def_rewrite_uses(&intr->def, count);
+               nir_instr_remove(instr);
+            }
+         }
+      }
+   }
+}
+
 static void
 wrap_tcs_invocation_loops(nir_shader *nir, nir_function_impl *impl)
 {
@@ -411,51 +415,34 @@ wrap_tcs_invocation_loops(nir_shader *nir, nir_function_impl *impl)
    lower_cross_barrier_ssa(impl, vertices_out);
 
    nir_builder b = nir_builder_create(impl);
+   nir_variable *loop_var =
+      nir_local_variable_create(impl, glsl_int_type(), "PatchConstInvocId");
+   nir_cursor region_begin = nir_before_impl(impl);
+   nir_block *scan_block = nir_start_block(impl);
+   nir_instr *scan_instr = nir_block_first_instr(scan_block);
 
-   /* Now replace those invocation ID loads with loads of a local variable that's used as a loop counter */
-   nir_variable *loop_var = NULL;
-   nir_deref_instr *loop_var_deref = NULL;
-   struct tcs_patch_loop_state state = { 0 };
-   nir_foreach_block_safe(block, impl) {
+   nir_instr *barrier;
+   while ((barrier = find_next_barrier(scan_block, scan_instr))) {
+      wrap_region_in_loop(&b, loop_var, region_begin, nir_before_instr(barrier));
+      scan_block = barrier->block;
+      scan_instr = nir_instr_next(barrier);
+      nir_instr_remove(barrier);
+      region_begin = scan_instr ? nir_before_instr(scan_instr) :
+                                  nir_after_block_before_jump(scan_block);
+   }
+   wrap_region_in_loop(&b, loop_var, region_begin,
+                       nir_after_block_before_jump(nir_impl_last_block(impl)));
+
+   /* Keep constants and undefs in the prologue block outside all loops. */
+   nir_foreach_block(block, impl) {
+      if (block == nir_start_block(impl))
+         continue;
       nir_foreach_instr_safe(instr, block) {
-         if (instr->type != nir_instr_type_intrinsic)
-            continue;
-         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
-         if (intr->intrinsic == nir_intrinsic_load_invocation_id ||
-             is_side_effect_with_dest(intr)) {
-            if (!loop_var) {
-               loop_var = nir_local_variable_create(impl, glsl_int_type(), "PatchConstInvocId");
-               b.cursor = nir_before_impl(impl);
-               loop_var_deref = nir_build_deref_var(&b, loop_var);
-            }
-            if (!state.loop) {
-               b.cursor = get_cursor_for_instr_without_cf(instr);
-               start_tcs_loop(&b, &state, loop_var_deref);
-            }
-            if (intr->intrinsic == nir_intrinsic_load_invocation_id)
-               nir_def_rewrite_uses(&intr->def, state.count);
-         } else if (is_memory_barrier_tcs_patch(intr)) {
-            /* The GL tessellation spec says:
-             * The barrier() function may only be called inside the main entry point of the tessellation control shader
-             * and may not be called in potentially divergent flow control.  In particular, barrier() may not be called
-             * inside a switch statement, in either sub-statement of an if statement, inside a do, for, or while loop,
-             * or at any point after a return statement in the function main().
-             *
-             * Therefore, we should be at function-level control flow.
-             */
-            assert(nir_cursors_equal(nir_before_instr(instr), get_cursor_for_instr_without_cf(instr)));
-            state.end_cursor = nir_before_instr(instr);
-            end_tcs_loop(&b, &state);
-            nir_instr_remove(instr);
-         }
+         if (instr->type == nir_instr_type_load_const ||
+             instr->type == nir_instr_type_undef)
+            nir_instr_move(nir_before_impl(impl), instr);
       }
    }
-   state.end_cursor = nir_after_block_before_jump(nir_impl_last_block(impl));
-   end_tcs_loop(&b, &state);
-
-   /* If we have more than one loop, SSA needs to be repaired for one loop to use defs from another. */
-   if (loop_var)
-      nir_repair_ssa_impl(impl);
 }
 
 /* In HLSL/DXIL, the hull (tesselation control) shader is split into two:
