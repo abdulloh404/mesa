@@ -152,6 +152,11 @@ struct wsi_device {
    } win32;
 
    struct {
+      /* Borrowed Metal objects for asynchronous presentation. */
+      void *(*get_mtl_device)(VkDevice device);
+      void *(*get_image_mtl_texture)(VkImage image);
+      void *(*get_semaphore_mtl_shared_event)(VkSemaphore semaphore);
+
       /* Metal4 requires making CAMetalLayer's residencySet resident for the
        * queue that will render to it. We need a way to query the queue to
        * make it possible. */

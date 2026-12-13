@@ -433,6 +433,11 @@ get_blit_type(const struct wsi_device *wsi,
 #endif
 #if defined(VK_USE_PLATFORM_METAL_EXT)
    case WSI_IMAGE_TYPE_METAL: {
+      const struct wsi_metal_image_params *metal_params =
+         container_of(params, const struct wsi_metal_image_params, base);
+      if (metal_params->decoupled)
+         return WSI_SWAPCHAIN_NO_BLIT;
+
       /* Due to mismatches between WSI and Metal, we require rendering into an
        * intermediate texture and later blit that texture to the display
        * texture. There is not much we can do about this since users can get
@@ -686,6 +691,9 @@ wsi_swapchain_finish(struct wsi_swapchain *chain)
                                 &chain->alloc);
    chain->wsi->DestroySemaphore(chain->device, chain->present_id_timeline,
                                 &chain->alloc);
+   if (chain->present_ready_timeline != VK_NULL_HANDLE)
+      chain->wsi->DestroySemaphore(chain->device, chain->present_ready_timeline,
+                                  &chain->alloc);
 
    if (chain->cmd_pools) {
       int cmd_pools_count = chain->blit.queue != NULL ?
@@ -1583,6 +1591,12 @@ wsi_CreateSwapchainKHR(VkDevice _device,
       }
    }
 
+   if (swapchain->finish_create) {
+      result = swapchain->finish_create(swapchain, &info);
+      if (result != VK_SUCCESS)
+         swapchain->destroy(swapchain, alloc);
+      return result;
+   }
    return VK_SUCCESS;
 }
 
@@ -2386,18 +2400,18 @@ handle_trace(struct vk_queue *queue, struct vk_device *device,
    return result;
 }
 
-/* You can treat this like vkQueueSubmit2() except that it doesn't obey the
- * implicit ordering of submits to queues.  Instead, each submit needs
- * explicit semaphores to ensure ordering.
+/* Unless ordered is set, the caller must ensure ordering with explicit
+ * semaphores because an empty submit may bypass the queue.
  */
 static VkResult
 wsi_queue_submit2_unordered(const struct wsi_device *wsi,
                             struct vk_queue *queue,
                             const VkSubmitInfo2 *info,
+                            bool ordered,
                             uint32_t fence_count,
                             const VkFence *fences)
 {
-   if (!wsi->disable_unordered_submits &&
+   if (!ordered && !wsi->disable_unordered_submits &&
        info->commandBufferInfoCount == 0 &&
        queue->base.device->copy_sync_payloads != NULL) {
       /* This helper is unordered so if there are no command buffers, we can
@@ -2434,7 +2448,7 @@ wsi_queue_submit2_unordered(const struct wsi_device *wsi,
 struct wsi_image_signal_info {
    uint64_t present_id;
    uint32_t semaphore_count;
-   VkSemaphoreSubmitInfo semaphore_infos[2];
+   VkSemaphoreSubmitInfo semaphore_infos[3];
    uint32_t fence_count;
    VkFence fences[2];
 };
@@ -2637,6 +2651,7 @@ wsi_common_queue_present(const struct wsi_device *wsi,
    }
 
    /* Gather up all the semaphores and fences we need to signal per-image */
+   bool needs_ordered_submit = false;
    STACK_ARRAY(struct wsi_image_signal_info, image_signal_infos,
                pPresentInfo->swapchainCount);
    for (uint32_t i = 0; i < pPresentInfo->swapchainCount; i++) {
@@ -2694,6 +2709,20 @@ wsi_common_queue_present(const struct wsi_device *wsi,
          }
       }
 
+      if (swapchain->present_ready_timeline != VK_NULL_HANDLE) {
+         /* Copying wait payloads would miss earlier work on this queue. */
+         needs_ordered_submit = true;
+         image->present_ready_serial = p_atomic_inc_return(&swapchain->present_ready_serial);
+         const VkSemaphoreSubmitInfo sem_info = {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = swapchain->present_ready_timeline,
+            .value = image->present_ready_serial,
+            /* Cover rendering even when the app provided no wait semaphores. */
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+         };
+         wsi_image_signal_info_add_semaphore(&image_signal_infos[i], sem_info);
+      }
+
       /* The present fence guards all client-allocated resources and GPU
        * execution that may be in use by the swapchain.  Since everything tied
        * to the swapchain itself is managed by us, this really just means the
@@ -2738,8 +2767,20 @@ wsi_common_queue_present(const struct wsi_device *wsi,
          if (results[i] == VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT ||
                (!separate_queue_blit && results[i] == VK_SUCCESS)) {
             for (uint32_t j = 0; j < image_signal_infos[i].semaphore_count; j++) {
-               signal_semaphore_infos[signal_semaphore_count++] =
-                     image_signal_infos[i].semaphore_infos[j];
+               const VkSemaphoreSubmitInfo sem = image_signal_infos[i].semaphore_infos[j];
+               /* Images of the same asynchronous swapchain share the ready
+                * and present ID timelines. Signal only their highest values. */
+               uint32_t k = signal_semaphore_count;
+               if (swapchain->present_ready_timeline != VK_NULL_HANDLE && sem.value) {
+                  for (k = 0; k < signal_semaphore_count; k++) {
+                     if (signal_semaphore_infos[k].semaphore == sem.semaphore)
+                        break;
+                  }
+               }
+               if (k == signal_semaphore_count)
+                  signal_semaphore_infos[signal_semaphore_count++] = sem;
+               else if (sem.value > signal_semaphore_infos[k].value)
+                  signal_semaphore_infos[k] = sem;
             }
             for (uint32_t j = 0; j < image_signal_infos[i].fence_count; j++)
                fences[fence_count++] = image_signal_infos[i].fences[j];
@@ -2801,6 +2842,7 @@ wsi_common_queue_present(const struct wsi_device *wsi,
          .pSignalSemaphoreInfos = signal_semaphore_infos,
       };
       VkResult result = wsi_queue_submit2_unordered(wsi, queue, &submit_info,
+                                                    needs_ordered_submit,
                                                     fence_count, fences);
       if (result != VK_SUCCESS) {
          /* If this failed, everything failed */
@@ -2862,7 +2904,7 @@ wsi_common_queue_present(const struct wsi_device *wsi,
          .pSignalSemaphoreInfos = image_signal_infos[i].semaphore_infos,
       };
       results[i] = wsi_queue_submit2_unordered(wsi, swapchain->blit.queue,
-                                               &submit_info,
+                                               &submit_info, needs_ordered_submit,
                                                image_signal_infos[i].fence_count,
                                                image_signal_infos[i].fences);
    }

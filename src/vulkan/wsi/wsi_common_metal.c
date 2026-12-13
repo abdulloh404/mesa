@@ -924,10 +924,10 @@ wsi_metal_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
    struct wsi_cpu_image_params cpu_params = {
       .base.image_type = WSI_IMAGE_TYPE_CPU,
    };
-   struct wsi_base_image_params metal_params = {
-      .image_type = WSI_IMAGE_TYPE_METAL,
+   struct wsi_metal_image_params metal_params = {
+      .base.image_type = WSI_IMAGE_TYPE_METAL,
    };
-   struct wsi_base_image_params *params = is_sw_driver ? &cpu_params.base : &metal_params;
+   struct wsi_base_image_params *params = is_sw_driver ? &cpu_params.base : &metal_params.base;
 
    result = wsi_swapchain_init(wsi_device, &chain->base, device,
                                pCreateInfo, params, pAllocator);

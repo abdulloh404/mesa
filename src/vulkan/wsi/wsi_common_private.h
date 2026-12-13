@@ -177,6 +177,7 @@ struct wsi_image {
     */
    bool acquired;
    uint64_t present_serial;
+   uint64_t present_ready_serial;
 
    struct wsi_image_explicit_sync_timeline explicit_sync[WSI_ES_COUNT];
 
@@ -239,6 +240,10 @@ struct wsi_swapchain {
    VkSemaphore present_id_timeline;
    bool present_wait_enabled;
 
+   /* GPU handoff to an asynchronous presenter, independent of present IDs. */
+   VkSemaphore present_ready_timeline;
+   uint64_t present_ready_serial;
+
    int signal_dma_buf_from_semaphore;
    /**
     * Optional semaphore for implicit-sync swapchains.  It will be signaled by
@@ -300,6 +305,9 @@ struct wsi_swapchain {
    /* Command pools, one per queue family */
    VkCommandPool *cmd_pools;
 
+   /* Commit changes to a shared surface after all common allocations succeed. */
+   VkResult (*finish_create)(struct wsi_swapchain *swapchain,
+                             const VkSwapchainCreateInfoKHR *info);
    VkResult (*destroy)(struct wsi_swapchain *swapchain,
                        const VkAllocationCallbacks *pAllocator);
    struct wsi_image *(*get_wsi_image)(struct wsi_swapchain *swapchain,
@@ -606,6 +614,7 @@ wsi_common_get_time_domain(VkSwapchainKHR _swapchain,
 #if defined(VK_USE_PLATFORM_METAL_EXT)
 struct wsi_metal_image_params {
    struct wsi_base_image_params base;
+   bool decoupled;
    /* Software implementations like lavapipe cannot render to an MTLTexture
     * directly and therefore require a blit
     */
