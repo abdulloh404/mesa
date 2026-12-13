@@ -333,15 +333,28 @@ wsi_win32_surface_get_capabilities2(VkIcdSurfaceBase *surface,
    return result;
 }
 
-
-static const struct {
-   VkFormat     format;
-} available_surface_formats[] = {
-   { VK_FORMAT_B8G8R8A8_UNORM },
-   { VK_FORMAT_R8G8B8A8_UNORM },
-   { VK_FORMAT_B8G8R8A8_SRGB },
+struct wsi_win32_format {
+   VkFormat    format;
+   DXGI_FORMAT swapchain;
 };
 
+static const struct wsi_win32_format available_surface_formats[] = {
+   { VK_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM },
+   { VK_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM },
+
+   /* Flip-model swapchains can't have sRGB formats, but sRGB views of their buffers are allowed */
+   { VK_FORMAT_B8G8R8A8_SRGB,  DXGI_FORMAT_B8G8R8A8_UNORM },
+};
+
+static const struct wsi_win32_format *
+wsi_win32_get_format(VkFormat format)
+{
+   for (unsigned i = 0; i < ARRAY_SIZE(available_surface_formats); i++) {
+      if (available_surface_formats[i].format == format)
+         return &available_surface_formats[i];
+   }
+   return NULL;
+}
 
 static void
 get_sorted_vk_formats(struct wsi_device *wsi_device, VkFormat *sorted_formats)
@@ -866,6 +879,7 @@ wsi_win32_queue_present(struct wsi_swapchain *drv_chain,
 
    char *ptr = (char *)image->base.cpu_map;
    char *dptr = (char *)image->sw.ppvBits;
+   
    /* 32-bit GDI bitmaps are BGRA. */
    const bool swap_rb = chain->base.image_info.create.format == VK_FORMAT_R8G8B8A8_UNORM;
 
@@ -889,23 +903,6 @@ wsi_win32_queue_present(struct wsi_swapchain *drv_chain,
    return chain->status;
 }
 
-/* Flip-model swapchains can't have sRGB formats, but sRGB views of their
- * buffers are allowed.
- */
-static DXGI_FORMAT
-get_dxgi_swapchain_format(VkFormat vk_format)
-{
-   switch (vk_format) {
-   case VK_FORMAT_B8G8R8A8_UNORM:
-   case VK_FORMAT_B8G8R8A8_SRGB:
-      return DXGI_FORMAT_B8G8R8A8_UNORM;
-   case VK_FORMAT_R8G8B8A8_UNORM:
-      return DXGI_FORMAT_R8G8B8A8_UNORM;
-   default:
-      return DXGI_FORMAT_UNKNOWN;
-   }
-}
-
 static VkResult
 wsi_win32_surface_create_swapchain_dxgi(
    wsi_win32_surface *surface,
@@ -914,8 +911,8 @@ wsi_win32_surface_create_swapchain_dxgi(
    const VkSwapchainCreateInfoKHR *create_info,
    struct wsi_win32_swapchain *chain)
 {
-   const DXGI_FORMAT format = get_dxgi_swapchain_format(create_info->imageFormat);
-   if (format == DXGI_FORMAT_UNKNOWN)
+   const struct wsi_win32_format *format = wsi_win32_get_format(create_info->imageFormat);
+   if (!format)
       return VK_ERROR_INITIALIZATION_FAILED;
 
    IDXGIFactory4 *factory = wsi->dxgi.factory;
@@ -938,7 +935,7 @@ wsi_win32_surface_create_swapchain_dxgi(
    DXGI_SWAP_CHAIN_DESC1 desc = {
       create_info->imageExtent.width,
       create_info->imageExtent.height,
-      format,
+      format->swapchain,
       create_info->imageArrayLayers > 1,  // Stereo
       { 1 },                              // SampleDesc
       0,                                  // Usage (filled in below)
