@@ -22,7 +22,6 @@
  * IN THE SOFTWARE.
  */
 
-#include <stdlib.h>
 #include "common/v3d_device_info.h"
 #include "common/v3d_limits.h"
 #include "util/os_misc.h"
@@ -129,9 +128,6 @@ v3d_init_shader_caps(struct v3d_screen *screen)
                         break;
                 case MESA_SHADER_TESS_CTRL:
                 case MESA_SHADER_TESS_EVAL:
-                        /* Experimental: only with V3D_ENABLE_TESS=1. */
-                        if (!debug_get_bool_option("V3D_ENABLE_TESS", false))
-                                continue;
                         break;
                 case MESA_SHADER_COMPUTE:
                         if (!screen->has_csd)
@@ -376,16 +372,6 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         /* MAX_GEOMETRY_TOTAL_OUTPUT_COMPONENTS / 4 */
         caps->max_geometry_output_vertices = 256;
 
-        /* Tessellation (experimental, only with V3D_ENABLE_TESS=1).
-         * Unit is vec4 slots: 30 gives the GL minimum of 120 components.
-         */
-        if (debug_get_bool_option("V3D_ENABLE_TESS", false)) {
-                caps->max_shader_patch_varyings = 30;
-                /* The backend handles the tessellation levels as plain
-                 * per-patch inputs and outputs (VPM patch rows).
-                 */
-                caps->glsl_tess_levels_as_inputs = true;
-        }
         caps->max_gs_invocations = 32;
 
         if (screen->devinfo.ver >= 42) {
