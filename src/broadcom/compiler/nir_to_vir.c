@@ -3230,17 +3230,22 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
                                patch_row += nir_src_as_uint(instr->src[0]);
                }
                else if (location >= VARYING_SLOT_PATCH0 &&
-                        location < VARYING_SLOT_PATCH0 + 32)
+                        location < VARYING_SLOT_PATCH0 + 32) {
                        patch_row = V3D_TCS_PATCH_USER_ROW +
                                    (location - VARYING_SLOT_PATCH0) * 4 +
                                    start_comp;
+                       if (nir_src_is_const(instr->src[0]))
+                               patch_row += nir_src_as_uint(instr->src[0]) * 4;
+               }
 
                if (patch_row >= 0) {
+                       /* Dynamic indexing of per-patch variables is lowered to constant
+                        * offsets before nir_lower_io (v3d_lower_tess_patch_indirect_derefs).
+                        */
+                       assert(nir_src_is_const(instr->src[0]));
                        for (int i = 0; i < instr->num_components; i++) {
-                               struct qreg row =
-                                       vir_uniform_ui(c, patch_row + i);
-                               ntq_store_def(c, &instr->def, i,
-                                             vir_LDVPMP(c, row));
+                               struct qreg row = vir_uniform_ui(c, patch_row + i);
+                               ntq_store_def(c, &instr->def, i, vir_LDVPMP(c, row));
                        }
                        return;
                }
@@ -4360,16 +4365,21 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                                 patch_row += nir_src_as_uint(instr->src[0]);
                 }
                 else if (location >= VARYING_SLOT_PATCH0 &&
-                         location < VARYING_SLOT_PATCH0 + 32)
+                         location < VARYING_SLOT_PATCH0 + 32) {
                         patch_row = V3D_TCS_PATCH_USER_ROW +
                                    (location - VARYING_SLOT_PATCH0) * 4 +
                                     start_comp;
+                        if (nir_src_is_const(instr->src[0]))
+                                patch_row += nir_src_as_uint(instr->src[0]) * 4;
+                }
                 if (patch_row >= 0) {
+                        /* Dynamic indexing of per-patch variables is lowered to constant
+                         * offsets before nir_lower_io (v3d_lower_tess_patch_indirect_derefs).
+                         */
+                        assert(nir_src_is_const(instr->src[0]));
                         for (int i = 0; i < instr->num_components; i++) {
-                                struct qreg row =
-                                        vir_uniform_ui(c, patch_row + i);
-                                ntq_store_def(c, &instr->def, i,
-                                              vir_LDVPMP(c, row));
+                                struct qreg row = vir_uniform_ui(c, patch_row + i);
+                                ntq_store_def(c, &instr->def, i, vir_LDVPMP(c, row));
                         }
                         break;
                 }
@@ -4625,11 +4635,6 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
 
                 assert(row_idx != -1);
 
-                if (c->s->info.stage == MESA_SHADER_TESS_EVAL &&
-                    V3D_DBG(VIR))
-                        mesa_logi("V3D-TESS-MAP TES input location=%u component=%u row=%d",
-                                  location, component, row_idx);
-
                 struct qreg col = ntq_get_src(c, instr->src[0], 0);
                 for (int i = 0; i < instr->num_components; i++) {
                         struct qreg row = vir_uniform_ui(c, row_idx++);
@@ -4654,6 +4659,10 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                 break;
 
         case nir_intrinsic_load_primitive_id: {
+                /* gl_PrimitiveIdIn is written by the GBG in the first word of
+                 * VPM output header. According to docs, we should read this
+                 * using ldvpm(v,d)_in (See Table 71).
+                 */
 
                 assert(c->s->info.stage == MESA_SHADER_GEOMETRY ||
                        c->s->info.stage == MESA_SHADER_TESS_CTRL ||
@@ -5219,8 +5228,8 @@ ntq_emit_nonuniform_if(struct v3d_compile *c, nir_if *if_stmt)
         /* Jump to ELSE if nothing is active for THEN (unless THEN block is
          * so small it won't pay off), otherwise fall through.
          */
-        bool is_cheap = true || (exec_list_is_singular(&if_stmt->then_list) &&
-                         is_cheap_block(nir_if_first_then_block(if_stmt)));
+        bool is_cheap = exec_list_is_singular(&if_stmt->then_list) &&
+                        is_cheap_block(nir_if_first_then_block(if_stmt));
         if (!is_cheap) {
                 vir_BRANCH(c, V3D_QPU_BRANCH_COND_ALLNA);
                 vir_link_blocks(c->cur_block, else_block);
@@ -5249,8 +5258,8 @@ ntq_emit_nonuniform_if(struct v3d_compile *c, nir_if *if_stmt)
                 /* If everything points at ENDIF, then jump there immediately
                  * (unless ELSE block is so small it won't pay off).
                  */
-                bool is_cheap = true || (exec_list_is_singular(&if_stmt->else_list) &&
-                                 is_cheap_block(nir_else_block));
+                bool is_cheap = exec_list_is_singular(&if_stmt->else_list) &&
+                                is_cheap_block(nir_else_block);
                 if (!is_cheap) {
                         vir_set_pf(c, vir_XOR_dest(c, vir_nop_reg(),
                                                    c->execute,

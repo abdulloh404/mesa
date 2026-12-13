@@ -321,14 +321,17 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
          * schedule each VPM write individually.  We can skip any output
          * components not read by the FS.
          */
-        bool tcs_v42 = c->s->info.stage == MESA_SHADER_TESS_CTRL &&
-                       c->devinfo->ver < 71 &&
-                       intr->intrinsic == nir_intrinsic_store_per_vertex_output;
-        nir_src *arr_off = tcs_v42 ? &intr->src[2] : offset_src;
+        bool tcs_per_vert = c->s->info.stage == MESA_SHADER_TESS_CTRL &&
+                            intr->intrinsic == nir_intrinsic_store_per_vertex_output;
+        bool tcs_v42 = tcs_per_vert && c->devinfo->ver < 71;
+        nir_src *arr_off = tcs_per_vert ? &intr->src[2] : offset_src;
+        unsigned eff_location = location;
+        if (tcs_per_vert && nir_src_is_const(*arr_off))
+                eff_location += nir_src_as_uint(*arr_off);
 
         for (int i = 0; i < intr->num_components; i++) {
                 int vpm_offset =
-                        v3d_varying_slot_vpm_offset(c, location, start_comp + i);
+                        v3d_varying_slot_vpm_offset(c, eff_location, start_comp + i);
 
                 if (!(nir_intrinsic_write_mask(intr) & (1 << i)))
                         continue;
@@ -336,9 +339,10 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
                 if (vpm_offset == -1)
                         continue;
 
-                if (nir_src_is_const(*arr_off))
+                if (!tcs_per_vert && nir_src_is_const(*arr_off))
                         vpm_offset += nir_src_as_uint(*arr_off) * 4;
 
+                /* If this fires it means the shader has too many outputs */
                 assert(BITSET_BITWORD(vpm_offset) < ARRAY_SIZE(state->varyings_stored));
                 BITSET_SET(state->varyings_stored, vpm_offset);
 
