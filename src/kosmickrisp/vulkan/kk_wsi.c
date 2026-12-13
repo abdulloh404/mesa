@@ -86,8 +86,9 @@ static void
 kk_encode_drawable_present(VkCommandBuffer vk_cmd, void *drawable)
 {
    VK_FROM_HANDLE(kk_cmd_buffer, cmd, vk_cmd);
-   mtl_retain(drawable);
-   cmd->drawable = drawable;
+   if (cmd->drawable)
+      mtl_release(cmd->drawable);
+   cmd->drawable = drawable ? mtl_retain(drawable) : NULL;
 }
 
 static void *
