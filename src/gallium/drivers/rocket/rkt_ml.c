@@ -49,7 +49,7 @@ create_tensor(struct rkt_ml_subgraph *subgraph, unsigned idx,
    struct pipe_resource *res = tensors[idx];
 
    if (res != NULL) {
-      assert(size == pipe_buffer_size(res));
+      assert(size <= pipe_buffer_size(res));
       return;
    }
 
@@ -350,8 +350,13 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
                        calc_raw_size(&operation->input2));
 
       if (rkt_get_tensor(subgraph, operation->output.index) == NULL) {
-         create_tensor(subgraph, operation->output.index,
-                       calc_raw_size(&operation->output));
+         unsigned size = calc_raw_size(&operation->output);
+         if (operation->type == RKT_OPERATION_TYPE_CONVOLUTION &&
+             operation->conv.depthwise &&
+             operation->output.channels <= FEATURE_ATOMIC_SIZE)
+            size *= 2;
+
+         create_tensor(subgraph, operation->output.index, size);
       }
    }
 
