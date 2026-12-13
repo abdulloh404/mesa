@@ -804,10 +804,13 @@ wsi_win32_acquire_next_image(struct wsi_swapchain *drv_chain,
       index = (index + 1) % chain->base.image_count;
       assert(chain->images[index].state == WSI_IMAGE_QUEUED);
    }
-   if (chain->wsi->wsi->WaitForFences(chain->base.device, 1,
-                                      &chain->base.fences[index],
-                                      false, info->timeout) != VK_SUCCESS)
-      return VK_TIMEOUT;
+   VkResult result = chain->wsi->wsi->WaitForFences(chain->base.device, 1,
+                                                    &chain->base.fences[index],
+                                                    false, info->timeout);
+   if (result == VK_TIMEOUT)
+      return info->timeout == 0 ? VK_NOT_READY : VK_TIMEOUT;
+   if (result != VK_SUCCESS)
+      return result;
 
    *image_index = index;
    chain->images[index].state = WSI_IMAGE_DRAWING;
