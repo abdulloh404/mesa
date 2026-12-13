@@ -642,6 +642,30 @@ ethosu_allocate_sram_feature_maps(struct ethosu_subgraph *subgraph,
                                    operation->ofm.tensor));
    }
 
+   util_dynarray_foreach (&subgraph->operations, struct ethosu_operation, op) {
+      const struct ethosu_feature_map *in = &op->ifm;
+      const struct ethosu_feature_map *out = &op->ofm;
+      unsigned in_producers, in_consumers, out_producers, out_consumers;
+
+      /* Extend IFM reuse to SRAM when neither tensor is already aliased. */
+      if (op->type != ETHOSU_OPERATION_TYPE_ELTWISE ||
+          !ethosu_feature_maps_match(subgraph, required_sizes, in, out) ||
+          in->tensor == out->tensor ||
+          in->tiles.addresses[0] || out->tiles.addresses[0])
+         continue;
+      unsigned a = ethosu_find_sram_interval(intervals, tensor_count, in->tensor);
+      unsigned b = ethosu_find_sram_interval(intervals, tensor_count, out->tensor);
+      if (ethosu_sram_interval_root(intervals, a) != a ||
+          ethosu_sram_interval_root(intervals, b) != b ||
+          intervals[a].is_external_output || intervals[b].is_external_output)
+         continue;
+
+      ethosu_tensor_operation_counts(subgraph, in->tensor, &in_producers, &in_consumers);
+      ethosu_tensor_operation_counts(subgraph, out->tensor, &out_producers, &out_consumers);
+      if (in_producers == 1 && in_consumers == 1 && out_producers == 1)
+         ethosu_union_sram_intervals(intervals, a, b);
+   }
+
    for (unsigned i = 0; i < tensor_count; i++) {
       unsigned root = ethosu_sram_interval_root(intervals, i);
 
