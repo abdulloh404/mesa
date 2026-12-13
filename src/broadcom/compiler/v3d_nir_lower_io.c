@@ -872,9 +872,31 @@ v3d_nir_lower_io(nir_shader *s, struct v3d_compile *c)
                         emit_gs_prolog(c, &b, impl, &state);
                 } else if (c->s->info.stage == MESA_SHADER_TESS_CTRL && c->devinfo->ver < 71) {
                         b.cursor = nir_before_impl(impl);
-                        for (int r = 0; r < c->vpm_output_size; r++) {
-                                state.tcs.out_vars[r] = nir_local_variable_create(impl, glsl_uint_type(), "tcs_out");
-                                nir_store_var(&b, state.tcs.out_vars[r], nir_imm_int(&b, 0), 0x1);
+                        nir_foreach_block(block, impl) {
+                                nir_foreach_instr(instr, block) {
+                                        if (instr->type != nir_instr_type_intrinsic)
+                                                continue;
+                                        nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+                                        if (intr->intrinsic != nir_intrinsic_store_per_vertex_output)
+                                                continue;
+                                        int start_comp = nir_intrinsic_component(intr);
+                                        unsigned loc = nir_intrinsic_io_semantics(intr).location;
+                                        if (nir_src_is_const(intr->src[2]))
+                                                loc += nir_src_as_uint(intr->src[2]);
+                                        for (int i = 0; i < intr->num_components; i++) {
+                                                if (!(nir_intrinsic_write_mask(intr) & (1 << i)))
+                                                        continue;
+                                                int vpm_off = v3d_varying_slot_vpm_offset(c, loc, start_comp + i);
+                                                if (vpm_off < 0)
+                                                        continue;
+                                                int row = state.varyings_vpm_offset + vpm_off;
+                                                assert(row < V3D_MAX_ANY_STAGE_INPUTS);
+                                                if (!state.tcs.out_vars[row]) {
+                                                        state.tcs.out_vars[row] = nir_local_variable_create(impl, glsl_uint_type(), "tcs_out");
+                                                        nir_store_var(&b, state.tcs.out_vars[row], nir_imm_int(&b, 0), 0x1);
+                                                }
+                                        }
+                                }
                         }
                 }
 
