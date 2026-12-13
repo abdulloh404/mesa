@@ -223,6 +223,7 @@ ENTRYPOINT_TRACEPOINTS = {
     'CmdCopyAccelerationStructureKHR' : EntrypointTracepoint('accel_struct'),
     'CmdCopyMemoryToAccelerationStructureKHR' : EntrypointTracepoint('accel_struct'),
     'CmdCopyAccelerationStructureToMemoryKHR' : EntrypointTracepoint('accel_struct'),
+    'CmdWriteAccelerationStructuresPropertiesKHR' : EntrypointTracepoint('accel_struct'),
 
     # dgc
     'CmdExecuteGeneratedCommandsEXT' : EntrypointTracepoint('dgc'),
