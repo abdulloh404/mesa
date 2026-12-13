@@ -3135,6 +3135,25 @@ impl SM50Op for OpBPt {
     }
 }
 
+impl SM50Op for OpRtT {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {
+        // Nothing to do
+    }
+
+    fn encode(&self, e: &mut SM50Encoder<'_>) {
+        e.set_opcode(0xe360);
+        e.set_field(
+            0..2,
+            match self.op {
+                RtTOp::Return => 0_u8,
+                RtTOp::Terminate => 1_u8,
+                RtTOp::Fallthrough => 2_u8,
+                RtTOp::Preempted => 3_u8,
+            },
+        );
+    }
+}
+
 impl SM50Op for OpBar {
     fn legalize(&mut self, _b: &mut LegalizeBuilder) {
         // Nothing to do

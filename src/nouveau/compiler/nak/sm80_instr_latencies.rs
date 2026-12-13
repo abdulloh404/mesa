@@ -222,6 +222,7 @@ impl RegLatencySM80 {
             Op::Kill(_) => Decoupled,
             Op::Exit(_) => Decoupled,
             Op::BPt(_) => Decoupled,
+            Op::RtT(_) => Decoupled, // guess
             Op::BSync(_) => Decoupled,
             Op::Tex(_) => Decoupled,
             Op::Tld(_) => Decoupled,

@@ -7400,6 +7400,43 @@ impl DisplayOp for OpBPt {
 }
 impl_display_for_op!(OpBPt);
 
+// Return from trap
+#[allow(dead_code)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+pub enum RtTOp {
+    Return,
+    Terminate,
+    Fallthrough,
+    Preempted,
+}
+impl fmt::Display for RtTOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RtTOp::Return => write!(f, "return"),
+            RtTOp::Terminate => write!(f, "terminate"),
+            RtTOp::Fallthrough => write!(f, "fallthrough"),
+            RtTOp::Preempted => write!(f, "preempted"),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, SrcsAsSlice, DstsAsSlice)]
+pub struct OpRtT {
+    pub op: RtTOp,
+}
+
+impl DisplayOp for OpRtT {
+    fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "rtt")?;
+        if self.op != RtTOp::Return {
+            write!(f, ".{}", self.op)?;
+        }
+        Ok(())
+    }
+}
+impl_display_for_op!(OpRtT);
+
 #[repr(C)]
 #[derive(SrcsAsSlice, DstsAsSlice)]
 pub struct OpWarpSync {
@@ -8410,6 +8447,7 @@ pub enum Op {
     PCnt(OpPCnt),
     Exit(OpExit),
     BPt(OpBPt),
+    RtT(OpRtT),
     WarpSync(Box<OpWarpSync>),
     Bar(Box<OpBar>),
     TexDepBar(Box<OpTexDepBar>),
@@ -8600,6 +8638,7 @@ impl Op {
             | Op::Jmx(_)
             | Op::Exit(_)
             | Op::BPt(_)
+            | Op::RtT(_)
             | Op::WarpSync(_) => false,
 
             // The barrier half is HW scoreboarded by the GPR isn't.  When
@@ -8667,6 +8706,7 @@ impl Op {
                 | Op::Nanosleep(_)
                 | Op::Exit(_)
                 | Op::BPt(_)
+                | Op::RtT(_)
                 | Op::TtuOpen(_)
                 | Op::TtuGo(_)
         )
@@ -8800,6 +8840,7 @@ impl Op {
             | Op::Jmx(_)
             | Op::Exit(_)
             | Op::BPt(_)
+            | Op::RtT(_)
             | Op::WarpSync(_) => false,
 
             // Barrier
@@ -9214,6 +9255,7 @@ impl Instr {
             | Op::PCnt(_)
             | Op::Exit(_)
             | Op::BPt(_)
+            | Op::RtT(_)
             | Op::WarpSync(_)
             | Op::Bar(_)
             | Op::TexDepBar(_)
@@ -9366,6 +9408,7 @@ impl Instr {
             | Op::PCnt(_)
             | Op::Exit(_)
             | Op::BPt(_)
+            | Op::RtT(_)
             | Op::WarpSync(_)
             | Op::Bar(_)
             | Op::TexDepBar(_)

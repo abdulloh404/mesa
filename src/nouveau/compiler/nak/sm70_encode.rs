@@ -4293,6 +4293,17 @@ impl SM70Op for OpBPt {
     }
 }
 
+impl SM70Op for OpRtT {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {
+        // Nothing to do
+    }
+
+    fn encode(&self, e: &mut SM70Encoder<'_>) {
+        assert!(self.op == RtTOp::Return);
+        e.set_opcode(0x94f);
+    }
+}
+
 impl SM70Op for OpWarpSync {
     fn legalize(&mut self, _b: &mut LegalizeBuilder) {
         // Nothing to do
@@ -4901,6 +4912,7 @@ macro_rules! sm70_op_match {
             Op::Bra($x) => $y,
             Op::Exit($x) => $y,
             Op::BPt($x) => $y,
+            Op::RtT($x) => $y,
             Op::WarpSync($x) => $y,
             Op::Bar($x) => $y,
             Op::CS2R($x) => $y,
