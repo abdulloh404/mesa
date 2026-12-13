@@ -3139,11 +3139,9 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
          * Indirect indexing is lowered by the GLSL compiler based on
          * support_indirect_inputs.
          */
-        unsigned offset =
-                nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
-
         if (c->s->info.stage == MESA_SHADER_VERTEX ||
             c->s->info.stage == MESA_SHADER_GEOMETRY) {
+                unsigned offset = nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
                /* Emit the LDVPM directly now, rather than at the top
                 * of the shader like we did for V3D 3.x (which needs
                 * vpmsetup when not just taking the next offset).
@@ -3216,12 +3214,11 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
                }
 
                if (patch_row >= 0) {
-                       bool dyn_patch = location >= VARYING_SLOT_PATCH0 &&
-                                        !nir_src_is_const(instr->src[0]);
-                       struct qreg dyn_off = dyn_patch ?
-                               vir_SHL(c, ntq_get_src(c, instr->src[0], 0),
-                                       vir_uniform_ui(c, 2)) :
-                               vir_nop_reg();
+                       bool dyn_patch = !nir_src_is_const(instr->src[0]);
+                       struct qreg dyn_off = !dyn_patch ? vir_nop_reg() :
+                               (location >= VARYING_SLOT_PATCH0 ?
+                                vir_SHL(c, ntq_get_src(c, instr->src[0], 0), vir_uniform_ui(c, 2)) :
+                                ntq_get_src(c, instr->src[0], 0));
                        for (int i = 0; i < instr->num_components; i++) {
                                struct qreg row = dyn_patch ?
                                        vir_ADD(c, vir_uniform_ui(c, patch_row + i),
@@ -3234,6 +3231,7 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
                }
 
 
+               unsigned offset = nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
                int index = offset * 4 + start_comp;
                for (int i = 0; i < instr->num_components; i++) {
                       struct qreg vpm_offset = vir_uniform_ui(c, index++);
@@ -3241,6 +3239,7 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
                                     vir_LDVPMV_IN(c, vpm_offset));
                }
         } else {
+                unsigned offset = nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
                 for (int i = 0; i < instr->num_components; i++) {
                         int comp = nir_intrinsic_component(instr) + i;
                         struct qreg input = c->inputs[offset * 4 + comp];
@@ -4285,12 +4284,11 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                                 patch_row += nir_src_as_uint(instr->src[0]) * 4;
                 }
                 if (patch_row >= 0) {
-                        bool dyn_patch = location >= VARYING_SLOT_PATCH0 &&
-                                         !nir_src_is_const(instr->src[0]);
-                        struct qreg dyn_off = dyn_patch ?
-                                vir_SHL(c, ntq_get_src(c, instr->src[0], 0),
-                                        vir_uniform_ui(c, 2)) :
-                                vir_nop_reg();
+                        bool dyn_patch = !nir_src_is_const(instr->src[0]);
+                        struct qreg dyn_off = !dyn_patch ? vir_nop_reg() :
+                                (location >= VARYING_SLOT_PATCH0 ?
+                                 vir_SHL(c, ntq_get_src(c, instr->src[0], 0), vir_uniform_ui(c, 2)) :
+                                 ntq_get_src(c, instr->src[0], 0));
                         for (int i = 0; i < instr->num_components; i++) {
                                 struct qreg row = dyn_patch ?
                                         vir_ADD(c, vir_uniform_ui(c, patch_row + i),
@@ -4582,6 +4580,10 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                 break;
 
         case nir_intrinsic_load_primitive_id: {
+                /* gl_PrimitiveIdIn is written by the GBG in the first word of
+                 * VPM output header. According to docs, we should read this
+                 * using ldvpm(v,d)_in (See Table 71).
+                 */
 
                 assert(c->s->info.stage == MESA_SHADER_GEOMETRY ||
                        c->s->info.stage == MESA_SHADER_TESS_CTRL ||

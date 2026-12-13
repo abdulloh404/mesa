@@ -583,7 +583,7 @@ v3d_emit_tess_common_params(struct v3d_job *job,
                 shader.tessellation_edge_spacing =
                         v3d_tess_spacing(tes->tess_spacing);
                 /* Taken from the Vulkan driver for the lower-left domain
-                 * origin that GL uses. Not tested on V3D 4.2 yet.
+                 * origin that GL uses. Tested on V3D 4.2 and 7.1.
                  */
                 shader.tessellation_clockwise = !tes->tess_ccw;
                 shader.tessellation_invocations = invocations & 0x1F;
@@ -920,7 +920,7 @@ emit_shader_state_record(struct v3d_context *v3d,
         }
 }
 
-static void
+static bool
 v3d_emit_gl_shader_state(struct v3d_context *v3d,
                          const struct pipe_draw_info *info)
 {
@@ -1040,11 +1040,10 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
                                has_tess ? v3d->patch_vertices : 0,
                                &vpm_cfg_bin,
                                &vpm_cfg);
+        bool ok = false;
         if (!vpm_ok) {
-                mesa_loge("v3d: no VPM configuration fits this draw%s",
-                          has_tess ? " (tessellation)" : "");
-                vpm_cfg_bin = (struct vpm_config){ 0 };
-                vpm_cfg = (struct vpm_config){ 0 };
+                mesa_loge_once("v3d: no VPM configuration fits this draw%s", has_tess ? " (tessellation)" : "");
+                goto cleanup;
         }
         if (has_tess) {
                 v3d_emit_tess_pipeline_state(v3d,
@@ -1180,6 +1179,8 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
                 }
         }
 
+        ok = true;
+cleanup:
         v3d_bo_unreference(&cs_uniforms.bo);
         v3d_bo_unreference(&vs_uniforms.bo);
         if (gs_uniforms.bo)
@@ -1195,6 +1196,7 @@ v3d_emit_gl_shader_state(struct v3d_context *v3d,
         if (tes_bin_uniforms.bo)
                 v3d_bo_unreference(&tes_bin_uniforms.bo);
         v3d_bo_unreference(&fs_uniforms.bo);
+        return ok;
 }
 
 /**
@@ -1432,6 +1434,9 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                 return;
         }
 
+        if (!indirect && (!draws[0].count || !info->instance_count))
+                return;
+
         if (!info->index_size && info->mode == MESA_PRIM_PATCHES) {
                 if (indirect && indirect->buffer) {
                         util_draw_indirect(pctx, info, drawid_offset, indirect);
@@ -1443,7 +1448,11 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                 if (!vert_count)
                         return;
                 if (vert_count > v3d->tess_index_buf_count) {
-                        uint32_t new_count = MAX2(vert_count, 64);
+                        if (vert_count > UINT32_MAX / sizeof(uint32_t))
+                                return;
+                        uint32_t new_count = util_next_power_of_two(MAX2(vert_count, 64));
+                        if (new_count > UINT32_MAX / sizeof(uint32_t))
+                                new_count = vert_count;
                         uint32_t bytes = new_count * sizeof(uint32_t);
                         uint32_t *buf = malloc(bytes);
                         if (!buf)
@@ -1475,9 +1484,6 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                 v3d_draw_vbo(pctx, &indexed_info, drawid_offset, NULL, &indexed_draw, 1);
                 return;
         }
-
-        if (!indirect && (!draws[0].count || !info->instance_count))
-           return;
 
         struct v3d_context *v3d = v3d_context(pctx);
         const enum mesa_prim eff_mode = v3d_effective_prim(v3d, info->mode);
@@ -1637,7 +1643,8 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                           (v3d->prog.tes_bin ? v3d->prog.tes_bin->uniform_dirty_bits : 0) |
                           (v3d->prog.tes ? v3d->prog.tes->uniform_dirty_bits : 0) |
                           v3d->prog.fs->uniform_dirty_bits)) {
-                v3d_emit_gl_shader_state(v3d, info);
+                if (!v3d_emit_gl_shader_state(v3d, info))
+                        return;
         }
 
         /* Keep the compute state dirty until the next dispatch. */

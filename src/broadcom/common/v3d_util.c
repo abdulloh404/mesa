@@ -271,6 +271,9 @@ v3d_hw_prim_type_patches(uint32_t patch_control_points)
    return (1u<<5) | (patch_control_points - 1);
 }
 
+/* Translates a pipe primitive type to a hw value we can use in the various
+ * draw packets.
+ */
 uint32_t
 v3d_hw_prim_type(enum mesa_prim prim_type)
 {

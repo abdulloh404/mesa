@@ -368,16 +368,17 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         /* MAX_GEOMETRY_TOTAL_OUTPUT_COMPONENTS / 4 */
         caps->max_geometry_output_vertices = 256;
 
-        /* Unit is vec4 slots: 30 gives the GL minimum of 120 components. */
-        caps->max_shader_patch_varyings = 30;
-        /* The backend handles the tessellation levels as plain
-         * per-patch inputs and outputs (VPM patch rows).
-         */
-        caps->glsl_tess_levels_as_inputs = true;
         caps->max_gs_invocations = 32;
 
-        if (caps->glsl_tess_levels_as_inputs)
+        if (screen->devinfo.ver >= 42) {
+                /* Unit is vec4 slots: 30 gives the GL minimum of 120 components. */
+                caps->max_shader_patch_varyings = 30;
+                /* The backend handles the tessellation levels as plain
+                 * per-patch inputs and outputs (VPM patch rows).
+                 */
+                caps->glsl_tess_levels_as_inputs = true;
                 screen->prim_types |= BITFIELD_BIT(MESA_PRIM_PATCHES);
+        }
         caps->supported_prim_modes =
         caps->supported_prim_modes_with_restart = screen->prim_types;
 

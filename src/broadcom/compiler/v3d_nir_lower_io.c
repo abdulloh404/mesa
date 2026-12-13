@@ -240,26 +240,30 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
                 }
 
                 if (patch_row >= 0) {
-                        /* store_vpm_patch_v3d carries no offset source, so a
-                         * dynamic index would be dropped here. preprocess_nir
-                         * lowers indirect stores on shader_out to if-else
-                         * trees, so by this point the offset is a constant:
-                         * zero for the single-slot tess levels, and already
-                         * folded into patch_row for the user patch slots.
-                         */
-                        assert(nir_src_is_const(*offset_src));
-                        assert(location >= VARYING_SLOT_PATCH0 ||
-                               nir_src_as_uint(*offset_src) < 4);
-                        for (int i = 0; i < intr->num_components; i++) {
-                                if (!(nir_intrinsic_write_mask(intr) & (1 << i)))
-                                        continue;
-
-                                int row = patch_row + i;
-                                c->tcs_patch_output_size =
-                                        MAX2(c->tcs_patch_output_size, row + 1);
-                                nir_store_vpm_patch_v3d(b,
-                                                        nir_channel(b, src, i),
-                                                        .base = row);
+                        if (nir_src_is_const(*offset_src)) {
+                                for (int i = 0; i < intr->num_components; i++) {
+                                        if (!(nir_intrinsic_write_mask(intr) & (1 << i)))
+                                                continue;
+                                        int row = patch_row + i;
+                                        c->tcs_patch_output_size = MAX2(c->tcs_patch_output_size, row + 1);
+                                        nir_store_vpm_patch_v3d(b, nir_channel(b, src, i), .base = row);
+                                }
+                        } else {
+                                int max_idx = location == VARYING_SLOT_TESS_LEVEL_INNER ? 2 :
+                                              location == VARYING_SLOT_TESS_LEVEL_OUTER ? 4 :
+                                              32 - (location - VARYING_SLOT_PATCH0);
+                                int stride = location >= VARYING_SLOT_PATCH0 ? 4 : 1;
+                                for (int k = 0; k < max_idx; k++) {
+                                        nir_push_if(b, nir_ieq_imm(b, offset_src->ssa, k));
+                                        for (int i = 0; i < intr->num_components; i++) {
+                                                if (!(nir_intrinsic_write_mask(intr) & (1 << i)))
+                                                        continue;
+                                                int row = patch_row + k * stride + i;
+                                                c->tcs_patch_output_size = MAX2(c->tcs_patch_output_size, row + 1);
+                                                nir_store_vpm_patch_v3d(b, nir_channel(b, src, i), .base = row);
+                                        }
+                                        nir_pop_if(b, NULL);
+                                }
                         }
                         nir_instr_remove(&intr->instr);
                         return;
@@ -338,6 +342,7 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
                 if (!tcs_per_vert && nir_src_is_const(*arr_off))
                         vpm_offset += nir_src_as_uint(*arr_off) * 4;
 
+                /* If this fires it means the shader has too many outputs */
                 assert(BITSET_BITWORD(vpm_offset) < ARRAY_SIZE(state->varyings_stored));
                 BITSET_SET(state->varyings_stored, vpm_offset);
 
@@ -865,6 +870,34 @@ v3d_nir_lower_io(nir_shader *s, struct v3d_compile *c)
 
                 if (c->s->info.stage == MESA_SHADER_GEOMETRY) {
                         emit_gs_prolog(c, &b, impl, &state);
+                } else if (c->s->info.stage == MESA_SHADER_TESS_CTRL && c->devinfo->ver < 71) {
+                        b.cursor = nir_before_impl(impl);
+                        nir_foreach_block(block, impl) {
+                                nir_foreach_instr(instr, block) {
+                                        if (instr->type != nir_instr_type_intrinsic)
+                                                continue;
+                                        nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+                                        if (intr->intrinsic != nir_intrinsic_store_per_vertex_output)
+                                                continue;
+                                        int start_comp = nir_intrinsic_component(intr);
+                                        unsigned loc = nir_intrinsic_io_semantics(intr).location;
+                                        if (nir_src_is_const(intr->src[2]))
+                                                loc += nir_src_as_uint(intr->src[2]);
+                                        for (int i = 0; i < intr->num_components; i++) {
+                                                if (!(nir_intrinsic_write_mask(intr) & (1 << i)))
+                                                        continue;
+                                                int vpm_off = v3d_varying_slot_vpm_offset(c, loc, start_comp + i);
+                                                if (vpm_off < 0)
+                                                        continue;
+                                                int row = state.varyings_vpm_offset + vpm_off;
+                                                assert(row < V3D_MAX_ANY_STAGE_INPUTS);
+                                                if (!state.tcs.out_vars[row]) {
+                                                        state.tcs.out_vars[row] = nir_local_variable_create(impl, glsl_uint_type(), "tcs_out");
+                                                        nir_store_var(&b, state.tcs.out_vars[row], nir_imm_int(&b, 0), 0x1);
+                                                }
+                                        }
+                                }
+                        }
                 }
 
                 nir_foreach_block(block, impl) {

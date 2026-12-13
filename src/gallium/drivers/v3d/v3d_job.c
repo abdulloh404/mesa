@@ -538,7 +538,7 @@ v3d_read_and_accumulate_primitive_counters(struct v3d_context *v3d)
                         v3d->prims_generated += map[V3D_PRIM_COUNTS_WRITTEN];
                         uint8_t prim_mode =
                                 v3d->prog.gs ? v3d->prog.gs->prog_data.gs->out_prim_type
-                                             : v3d_effective_prim(v3d, v3d->prim_mode);
+                                             : v3d->prim_mode;
                         uint32_t vertices_written =
                                 map[V3D_PRIM_COUNTS_TF_WRITTEN] * mesa_vertices_per_prim(prim_mode);
                         for (int i = 0; i < v3d->streamout.num_targets; i++) {
