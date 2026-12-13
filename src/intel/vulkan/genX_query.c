@@ -2580,7 +2580,13 @@ void genX(CmdCopyQueryPoolResultsToMemoryKHR)(
    struct anv_address dst_addr =
       anv_address_from_strided_range_flags(*pDstRange, dstFlags);
 
-   if (queryCount > pdevice->drirc.perf.query_copy_with_shader_threshold) {
+   /* Always do the copy of the results with a shader if there is no coherency
+    * between CS & L3. This avoid all kind of tracking of shader writes into a
+    * buffer that we then try to update with CS that require a entire L3
+    * flush.
+    */
+   if (!ANV_DEVINFO_HAS_COHERENT_L3_CS(cmd_buffer->device->info) ||
+       queryCount > pdevice->drirc.perf.query_copy_with_shader_threshold) {
       copy_query_results_with_shader(cmd_buffer, pool,
                                      dst_addr,
                                      pDstRange->stride,
