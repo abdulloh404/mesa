@@ -3207,14 +3207,25 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
                                patch_row += nir_src_as_uint(instr->src[0]);
                }
                else if (location >= VARYING_SLOT_PATCH0 &&
-                        location < VARYING_SLOT_PATCH0 + 32)
+                        location < VARYING_SLOT_PATCH0 + 32) {
                        patch_row = V3D_TCS_PATCH_USER_ROW +
                                    (location - VARYING_SLOT_PATCH0) * 4 +
                                    start_comp;
+                       if (nir_src_is_const(instr->src[0]))
+                               patch_row += nir_src_as_uint(instr->src[0]) * 4;
+               }
 
                if (patch_row >= 0) {
+                       bool dyn_patch = location >= VARYING_SLOT_PATCH0 &&
+                                        !nir_src_is_const(instr->src[0]);
+                       struct qreg dyn_off = dyn_patch ?
+                               vir_SHL(c, ntq_get_src(c, instr->src[0], 0),
+                                       vir_uniform_ui(c, 2)) :
+                               vir_nop_reg();
                        for (int i = 0; i < instr->num_components; i++) {
-                               struct qreg row =
+                               struct qreg row = dyn_patch ?
+                                       vir_ADD(c, vir_uniform_ui(c, patch_row + i),
+                                               dyn_off) :
                                        vir_uniform_ui(c, patch_row + i);
                                ntq_store_def(c, &instr->def, i,
                                              vir_LDVPMP(c, row));
@@ -4266,13 +4277,24 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                                 patch_row += nir_src_as_uint(instr->src[0]);
                 }
                 else if (location >= VARYING_SLOT_PATCH0 &&
-                         location < VARYING_SLOT_PATCH0 + 32)
+                         location < VARYING_SLOT_PATCH0 + 32) {
                         patch_row = V3D_TCS_PATCH_USER_ROW +
                                    (location - VARYING_SLOT_PATCH0) * 4 +
                                     start_comp;
+                        if (nir_src_is_const(instr->src[0]))
+                                patch_row += nir_src_as_uint(instr->src[0]) * 4;
+                }
                 if (patch_row >= 0) {
+                        bool dyn_patch = location >= VARYING_SLOT_PATCH0 &&
+                                         !nir_src_is_const(instr->src[0]);
+                        struct qreg dyn_off = dyn_patch ?
+                                vir_SHL(c, ntq_get_src(c, instr->src[0], 0),
+                                        vir_uniform_ui(c, 2)) :
+                                vir_nop_reg();
                         for (int i = 0; i < instr->num_components; i++) {
-                                struct qreg row =
+                                struct qreg row = dyn_patch ?
+                                        vir_ADD(c, vir_uniform_ui(c, patch_row + i),
+                                                dyn_off) :
                                         vir_uniform_ui(c, patch_row + i);
                                 ntq_store_def(c, &instr->def, i,
                                               vir_LDVPMP(c, row));
@@ -4531,11 +4553,6 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
 
                 assert(row_idx != -1);
 
-                if (c->s->info.stage == MESA_SHADER_TESS_EVAL &&
-                    V3D_DBG(VIR))
-                        mesa_logi("V3D-TESS-MAP TES input location=%u component=%u row=%d",
-                                  location, component, row_idx);
-
                 struct qreg col = ntq_get_src(c, instr->src[0], 0);
                 for (int i = 0; i < instr->num_components; i++) {
                         struct qreg row = vir_uniform_ui(c, row_idx++);
@@ -4584,11 +4601,7 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
         }
 
         case nir_intrinsic_load_invocation_id:
-                if (c->s->info.stage == MESA_SHADER_TESS_CTRL &&
-                    c->devinfo->ver < 71)
-                        ntq_store_def(c, &instr->def, 0, vir_IID(c));
-                else
-                        ntq_store_def(c, &instr->def, 0, vir_IID(c));
+                ntq_store_def(c, &instr->def, 0, vir_IID(c));
                 break;
 
         case nir_intrinsic_load_tess_coord:
@@ -5134,7 +5147,7 @@ ntq_emit_nonuniform_if(struct v3d_compile *c, nir_if *if_stmt)
         /* Jump to ELSE if nothing is active for THEN (unless THEN block is
          * so small it won't pay off), otherwise fall through.
          */
-        bool is_cheap = true || exec_list_is_singular(&if_stmt->then_list) &&
+        bool is_cheap = exec_list_is_singular(&if_stmt->then_list) &&
                         is_cheap_block(nir_if_first_then_block(if_stmt));
         if (!is_cheap) {
                 vir_BRANCH(c, V3D_QPU_BRANCH_COND_ALLNA);
@@ -5164,7 +5177,7 @@ ntq_emit_nonuniform_if(struct v3d_compile *c, nir_if *if_stmt)
                 /* If everything points at ENDIF, then jump there immediately
                  * (unless ELSE block is so small it won't pay off).
                  */
-                bool is_cheap = true || exec_list_is_singular(&if_stmt->else_list) &&
+                bool is_cheap = exec_list_is_singular(&if_stmt->else_list) &&
                                 is_cheap_block(nir_else_block);
                 if (!is_cheap) {
                         vir_set_pf(c, vir_XOR_dest(c, vir_nop_reg(),
