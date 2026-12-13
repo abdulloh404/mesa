@@ -202,6 +202,30 @@ end_tcs_loop(nir_builder *b, struct tcs_patch_loop_state *state)
    *state = (struct tcs_patch_loop_state ){ 0 };
 }
 
+static nir_def *
+encode_to_u32(nir_builder *b, nir_def *val)
+{
+   if (val->bit_size == 1)
+      return nir_b2i32(b, val);
+   return val->bit_size < 32 ? nir_u2u32(b, val) : val;
+}
+
+static nir_def *
+decode_from_u32(nir_builder *b, nir_def *val, unsigned bit_size)
+{
+   if (bit_size == 1)
+      return nir_i2b(b, val);
+   return bit_size < 32 ? nir_u2uN(b, val, bit_size) : val;
+}
+
+static nir_deref_instr *
+build_spill_deref(nir_builder *b, nir_variable *var, nir_def *invoc,
+                  unsigned vertices_out)
+{
+   nir_deref_instr *deref = nir_build_deref_var(b, var);
+   return vertices_out > 1 ? nir_build_deref_array(b, deref, invoc) : deref;
+}
+
 static unsigned
 src_region(const nir_src *src)
 {
@@ -300,9 +324,91 @@ prepare_barrier_regions(nir_function_impl *impl)
 }
 
 static void
-wrap_tcs_invocation_loops(nir_function_impl *impl)
+spill_def_to_temp(nir_builder *b, nir_function_impl *impl, nir_instr *instr,
+                  nir_def *def, unsigned def_region,
+                  const struct glsl_type *var_type, unsigned vertices_out)
 {
-   prepare_barrier_regions(impl);
+   unsigned slots = def->bit_size == 64 ? 2 : 1;
+   nir_variable *vars[NIR_MAX_VEC_COMPONENTS * 2];
+   for (unsigned i = 0; i < def->num_components * slots; ++i)
+      vars[i] = nir_local_variable_create(impl, var_type, "tcs_spill");
+
+   /* Reload cross-region uses first so the spill store is never rewritten. */
+   nir_foreach_use_including_if_safe(src, def) {
+      if (src_region(src) == def_region)
+         continue;
+
+      b->cursor = nir_before_src(src);
+      nir_def *invoc = vertices_out > 1 ? nir_load_invocation_id(b) : NULL;
+      nir_def *comps[NIR_MAX_VEC_COMPONENTS];
+      for (unsigned c = 0; c < def->num_components; ++c) {
+         if (def->bit_size == 64) {
+            nir_def *lo = nir_load_deref(b, build_spill_deref(b, vars[c * 2], invoc, vertices_out));
+            nir_def *hi = nir_load_deref(b, build_spill_deref(b, vars[c * 2 + 1], invoc, vertices_out));
+            comps[c] = nir_pack_64_2x32_split(b, lo, hi);
+         } else {
+            nir_def *v = nir_load_deref(b, build_spill_deref(b, vars[c], invoc, vertices_out));
+            comps[c] = decode_from_u32(b, v, def->bit_size);
+         }
+      }
+      nir_src_rewrite(src, nir_vec(b, comps, def->num_components));
+   }
+
+   b->cursor = nir_after_instr_and_phis(instr);
+   nir_def *invoc = vertices_out > 1 ? nir_load_invocation_id(b) : NULL;
+   for (unsigned c = 0; c < def->num_components; ++c) {
+      nir_def *elem = nir_channel(b, def, c);
+      if (def->bit_size == 64) {
+         nir_def *u = nir_unpack_64_2x32(b, elem);
+         for (unsigned k = 0; k < 2; ++k)
+            nir_store_deref(b, build_spill_deref(b, vars[c * 2 + k], invoc, vertices_out),
+                            nir_channel(b, u, k), 1);
+      } else {
+         nir_store_deref(b, build_spill_deref(b, vars[c], invoc, vertices_out),
+                         encode_to_u32(b, elem), 1);
+      }
+   }
+}
+
+/* Lower cross-region SSA live-outs to per-invocation temporaries before
+ * modifying control flow. */
+static void
+lower_cross_barrier_ssa(nir_function_impl *impl, unsigned vertices_out)
+{
+   if (prepare_barrier_regions(impl) == 0)
+      return;
+
+   const struct glsl_type *var_type = vertices_out > 1 ?
+      glsl_array_type(glsl_uint_type(), vertices_out, 0) : glsl_uint_type();
+
+   nir_builder b = nir_builder_create(impl);
+   nir_foreach_block_reverse(block, impl) {
+      nir_foreach_instr_reverse_safe(instr, block) {
+         nir_def *def = nir_instr_def(instr);
+         if (!def || instr->type == nir_instr_type_load_const ||
+             instr->type == nir_instr_type_undef ||
+             instr->type == nir_instr_type_deref)
+            continue;
+
+         unsigned def_region = instr->index;
+         bool has_cross_region_use = false;
+         nir_foreach_use_including_if(src, def) {
+            if (src_region(src) != def_region) {
+               has_cross_region_use = true;
+               break;
+            }
+         }
+         if (has_cross_region_use)
+            spill_def_to_temp(&b, impl, instr, def, def_region, var_type, vertices_out);
+      }
+   }
+}
+
+static void
+wrap_tcs_invocation_loops(nir_shader *nir, nir_function_impl *impl)
+{
+   unsigned vertices_out = MAX2(nir->info.tess.tcs_vertices_out, 1);
+   lower_cross_barrier_ssa(impl, vertices_out);
 
    nir_builder b = nir_builder_create(impl);
 
@@ -402,7 +508,7 @@ dxil_nir_split_tess_ctrl(nir_shader *nir, nir_function **patch_const_func)
 
    _mesa_set_destroy(patch_instrs, NULL);
 
-   wrap_tcs_invocation_loops(patch_const_func_impl);
+   wrap_tcs_invocation_loops(nir, patch_const_func_impl);
 
    nir_progress(true, patch_const_func_impl, nir_metadata_none);
    nir_progress(true, entrypoint, nir_metadata_none);
