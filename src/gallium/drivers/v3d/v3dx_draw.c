@@ -1488,17 +1488,17 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
         struct v3d_context *v3d = v3d_context(pctx);
         const enum mesa_prim eff_mode = v3d_effective_prim(v3d, info->mode);
 
+        struct pipe_draw_start_count_bias draw = draws[0];
         if (!indirect && info->mode == MESA_PRIM_PATCHES) {
                 /* The primitive table has no notion of patch size: drop
                  * the incomplete trailing patch here instead.
                  */
-                unsigned *count = (unsigned *)&draws[0].count;
-                *count -= *count % MAX2(v3d->patch_vertices, 1);
-                if (!*count)
+                draw.count -= draw.count % MAX2(v3d->patch_vertices, 1);
+                if (!draw.count)
                         return;
         } else if (!indirect &&
                    !info->primitive_restart &&
-                   !u_trim_pipe_prim(info->mode, (unsigned*)&draws[0].count)) {
+                   !u_trim_pipe_prim(info->mode, (unsigned*)&draw.count)) {
                 return;
         }
 
@@ -1510,7 +1510,7 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
             info->index_size) {
                 uint32_t mask = util_prim_restart_index_from_size(info->index_size);
                 if (info->restart_index != mask) {
-                        util_draw_vbo_without_prim_restart(pctx, info, drawid_offset, indirect, &draws[0]);
+                        util_draw_vbo_without_prim_restart(pctx, info, drawid_offset, indirect, &draw);
                         return;
                 }
         }
@@ -1665,20 +1665,21 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
         v3d->prim_restart = info->primitive_restart;
 
         if (!v3d->prog.gs && !v3d->prog.bind_tes && !v3d->prim_restart)
-                v3d_update_primitives_generated_counter(v3d, info, &draws[0]);
+                v3d_update_primitives_generated_counter(v3d, info, &draw);
 
-        uint32_t hw_prim_type = v3d->prog.bind_tes ?
+        uint32_t hw_prim_type =
+                (v3d->prog.bind_tes && info->mode == MESA_PRIM_PATCHES) ?
                 v3d_hw_prim_type_patches(v3d->patch_vertices) :
                 v3d_hw_prim_type(info->mode);
         if (info->index_size) {
                 uint32_t index_size = info->index_size;
-                uint32_t offset = draws[0].start * index_size;
+                uint32_t offset = draw.start * index_size;
                 struct pipe_resource *prsc;
                 if (info->has_user_indices) {
-                        unsigned start_offset = draws[0].start * info->index_size;
+                        unsigned start_offset = draw.start * info->index_size;
                         prsc = NULL;
                         u_upload_data_ref(v3d->uploader, start_offset,
-                                      draws[0].count * info->index_size, 4,
+                                      draw.count * info->index_size, 4,
                                       (char*)info->index.user + start_offset,
                                       &offset, &prsc);
                 } else {
@@ -1711,12 +1712,12 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                                 prim.enable_primitive_restarts = info->primitive_restart;
 
                                 prim.number_of_instances = info->instance_count;
-                                prim.instance_length = draws[0].count;
+                                prim.instance_length = draw.count;
                         }
                 } else {
                         cl_emit(&job->bcl, INDEXED_PRIM_LIST, prim) {
                                 prim.index_type = ffs(info->index_size) - 1;
-                                prim.length = draws[0].count;
+                                prim.length = draw.count;
                                 prim.index_offset = offset;
                                 prim.mode = hw_prim_type | prim_tf_enable;
                                 prim.enable_primitive_restarts = info->primitive_restart;
@@ -1741,10 +1742,10 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                                         indirect->count_from_stream_output : NULL;
                         uint32_t vert_count = so ?
                                 v3d_stream_output_target_get_vertex_count(so) :
-                                draws[0].count;
+                                draw.count;
                         cl_emit(&job->bcl, VERTEX_ARRAY_INSTANCED_PRIMS, prim) {
                                 prim.mode = hw_prim_type | prim_tf_enable;
-                                prim.index_of_first_vertex = draws[0].start;
+                                prim.index_of_first_vertex = draw.start;
                                 prim.number_of_instances = info->instance_count;
                                 prim.instance_length = vert_count;
                         }
@@ -1754,11 +1755,11 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
                                         indirect->count_from_stream_output : NULL;
                         uint32_t vert_count = so ?
                                 v3d_stream_output_target_get_vertex_count(so) :
-                                draws[0].count;
+                                draw.count;
                         cl_emit(&job->bcl, VERTEX_ARRAY_PRIMS, prim) {
                                 prim.mode = hw_prim_type | prim_tf_enable;
                                 prim.length = vert_count;
-                                prim.index_of_first_vertex = draws[0].start;
+                                prim.index_of_first_vertex = draw.start;
                         }
                 }
         }
@@ -1782,7 +1783,7 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
         if (!v3d->prog.gs && !v3d->prog.bind_tes && !v3d->prim_restart) {
                 for (int i = 0; i < v3d->streamout.num_targets; i++)
                         v3d_stream_output_target(v3d->streamout.targets[i])->offset +=
-                                u_stream_outputs_for_vertices(info->mode, draws[0].count);
+                                u_stream_outputs_for_vertices(info->mode, draw.count);
         }
 
         v3d_update_job_tlb_load_store(job);
@@ -1790,7 +1791,7 @@ v3d_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
         if (indirect && indirect->buffer)
                 job->can_use_double_buffer = false;
         else
-                update_double_buffer_score(job, draws[0].count * info->instance_count);
+                update_double_buffer_score(job, draw.count * info->instance_count);
 
         if (job->referenced_size > V3D_JOB_MAX_BO_REFERENCED_SIZE ||
             job->submit.bo_handle_count > V3D_JOB_MAX_BO_HANDLE_COUNT ||

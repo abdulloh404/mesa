@@ -130,7 +130,7 @@ v3d_init_shader_caps(struct v3d_screen *screen)
                 case MESA_SHADER_TESS_CTRL:
                 case MESA_SHADER_TESS_EVAL:
                         /* Experimental: only with V3D_ENABLE_TESS=1. */
-                        if (!getenv("V3D_ENABLE_TESS"))
+                        if (!debug_get_bool_option("V3D_ENABLE_TESS", false))
                                 continue;
                         break;
                 case MESA_SHADER_COMPUTE:
@@ -153,7 +153,7 @@ v3d_init_shader_caps(struct v3d_screen *screen)
                         break;
                 case MESA_SHADER_TESS_CTRL:
                 case MESA_SHADER_TESS_EVAL:
-                        caps->max_inputs = V3D_MAX_VS_INPUTS / 4;
+                        caps->max_inputs = V3D_MAX_TS_INPUTS / 4;
                         break;
                 case MESA_SHADER_GEOMETRY:
                         caps->max_inputs = V3D_MAX_GS_INPUTS / 4;
@@ -379,7 +379,7 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         /* Tessellation (experimental, only with V3D_ENABLE_TESS=1).
          * Unit is vec4 slots: 30 gives the GL minimum of 120 components.
          */
-        if (getenv("V3D_ENABLE_TESS")) {
+        if (debug_get_bool_option("V3D_ENABLE_TESS", false)) {
                 caps->max_shader_patch_varyings = 30;
                 /* The backend handles the tessellation levels as plain
                  * per-patch inputs and outputs (VPM patch rows).
