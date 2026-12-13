@@ -3,21 +3,41 @@
  * SPDX-License-Identifier: MIT
  */
 
+#ifdef _WIN32
 #define WIN32_NO_STATUS
 #include <windows.h>
 #include <winnt.h>
 #include <winternl.h>
 #undef WIN32_NO_STATUS
 #include <ntstatus.h>
+#else
+#include <wsl/winadapter.h>
+/* The stub's one-argument static_assert needs C23. */
+#undef C_ASSERT
+#define C_ASSERT(e) _Static_assert(e, #e)
+#endif
 
 #include <d3dkmthk.h>
 #include <d3dukmdt.h>
 
+#ifndef STATUS_PENDING
+#define STATUS_PENDING ((NTSTATUS)0x00000103L)
+#endif
+
+#include <assert.h>
+#include <errno.h>
 #include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
 #include <wchar.h>
+#endif
 
 #include "util/log.h"
+#include "util/macros.h"
+#include "util/u_dl.h"
 #include "util/u_math.h"
+#include "util/u_string.h"
 
 #include "wddm.h"
 
@@ -69,7 +89,7 @@ static_assert(sizeof(D3DKMT_HANDLE) == sizeof(uint32_t), "kmt handle size");
 struct wddm_adapter {
    D3DKMT_HANDLE handle;
    LUID luid;
-   HINSTANCE gdi32;
+   struct util_dl_library *lib;
    struct {
 #define X(type, name, fun) PFND3DKMT_##type name;
       D3DKMT_FUNCTIONS
@@ -83,15 +103,22 @@ struct wddm_device {
    D3DKMT_HANDLE handle;
 };
 
+#ifdef _WIN32
+#define D3DKMT_LIBRARY "gdi32"
+#else
+#define D3DKMT_LIBRARY "dxcore"
+#endif
+
 static bool
 load_d3dkmt(struct wddm_adapter *adapter)
 {
-   adapter->gdi32 = LoadLibraryA("GDI32.dll");
-   if (!adapter->gdi32)
+   adapter->lib = util_dl_open(UTIL_DL_PREFIX D3DKMT_LIBRARY UTIL_DL_EXT);
+   if (!adapter->lib)
       return false;
 
-#define X(type, name, fun) \
-   adapter->cb.name = (PFND3DKMT_##type)GetProcAddress(adapter->gdi32, "D3DKMT" fun);
+#define X(type, name, fun)                                                       \
+   adapter->cb.name =                                                            \
+      (PFND3DKMT_##type)util_dl_get_proc_address(adapter->lib, "D3DKMT" fun);
 
    D3DKMT_FUNCTIONS
 #undef X
@@ -100,7 +127,7 @@ load_d3dkmt(struct wddm_adapter *adapter)
 #define X(type, name, fun)                   \
    if (adapter->cb.name == NULL) {           \
       mesa_logd("D3DKMT" fun " is missing"); \
-      FreeLibrary(adapter->gdi32);           \
+      util_dl_close(adapter->lib);           \
       return false;                          \
    }
 
@@ -220,9 +247,9 @@ wddm_close_adapter(struct wddm_adapter *adapter)
       };
       NTSTATUS status = adapter->cb.close_adapter(&close_adapter);
       if (!NT_SUCCESS(status))
-         mesa_loge("failed to close adapter: %08lx", status);
+         mesa_loge("failed to close adapter: 0x%08x", (unsigned)status);
    }
-   FreeLibrary(adapter->gdi32);
+   util_dl_close(adapter->lib);
 
    free(adapter);
 }
@@ -302,7 +329,7 @@ wddm_close_device(struct wddm_device *device)
    };
    NTSTATUS status = device->adapter->cb.destroy_device(&destroy_device);
    if (!NT_SUCCESS(status))
-      mesa_loge("failed to destroy device: %08lx", status);
+      mesa_loge("failed to destroy device: 0x%08x", (unsigned)status);
 
    if (device->owns_adapter)
       wddm_close_adapter(device->adapter);
@@ -721,7 +748,7 @@ wddm_acquire_keyed_mutex(const struct wddm_device *device,
    D3DKMT_ACQUIREKEYEDMUTEX2 acquire = {
       .hKeyedMutex = bo->keyed_mutex,
       .Key = key,
-      .pTimeout = timeout_ms != INFINITE ? &timeout : NULL,
+      .pTimeout = timeout_ms != WDDM_TIMEOUT_INFINITE ? &timeout : NULL,
    };
    NTSTATUS status = device->adapter->cb.acquire_keyed_mutex2(&acquire);
    if (NT_SUCCESS(status))
@@ -1087,6 +1114,7 @@ wddm_share_objects(const struct wddm_device *device,
                    const uint32_t *handles,
                    uintptr_t *nt_handle)
 {
+#ifdef _WIN32
    UNICODE_STRING object_name;
    OBJECT_ATTRIBUTES attr;
    NTSTATUS status = wddm_init_object_attributes(info->name,
@@ -1095,10 +1123,15 @@ wddm_share_objects(const struct wddm_device *device,
                                                  &object_name, &attr);
    if (!NT_SUCCESS(status))
       return status;
-
+   OBJECT_ATTRIBUTES *pattr = &attr;
+#else
+   /* WSL returns a file descriptor and ignores the attributes. */
+   void *pattr = NULL;
+   NTSTATUS status = STATUS_SUCCESS;
+#endif
    HANDLE out = NULL;
    status = device->adapter->cb.share_objects(
-      num_handles, (D3DKMT_HANDLE *) handles, &attr, info->access, &out);
+      num_handles, (D3DKMT_HANDLE *) handles, pattr, info->access, &out);
    if (NT_SUCCESS(status))
       *nt_handle = (uintptr_t)out;
    return status;
