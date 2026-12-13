@@ -92,6 +92,14 @@ kk_encode_drawable_present(VkCommandBuffer vk_cmd, void *drawable)
 }
 
 static void *
+kk_get_image_mtl_texture(VkImage vk_image)
+{
+   VK_FROM_HANDLE(kk_image, image, vk_image);
+   assert(image->plane_count == 1);
+   return image->planes[0].mtl_handle;
+}
+
+static void *
 kk_get_mtl4_command_queue(VkDevice device)
 {
    VK_FROM_HANDLE(kk_device, dev, device);
@@ -131,6 +139,7 @@ kk_init_wsi(struct kk_physical_device *pdev)
    wsi->metal.encode_drawable_present = kk_encode_drawable_present;
    wsi->metal.cmd_blit_image = kk_wsi_cmd_blit_image;
    wsi->metal.get_mtl4_command_queue = kk_get_mtl4_command_queue;
+   wsi->metal.get_image_mtl_texture = kk_get_image_mtl_texture;
    wsi->get_blit_queue = kk_get_blit_queue;
 
    pdev->vk.wsi_device = wsi;
