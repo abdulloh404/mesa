@@ -253,6 +253,9 @@ uint32_t wddm_wait_syncs_from_gpu(const struct wddm_device *device,
                                   const uint32_t *sync_handles,
                                   const uint64_t *values);
 
+#define WDDM_TIMEOUT_INFINITE UINT32_MAX
+
+/* timeout_ms may be WDDM_TIMEOUT_INFINITE. */
 uint32_t wddm_acquire_keyed_mutex(const struct wddm_device *device,
                                   struct wddm_bo *bo, uint64_t key,
                                   uint32_t timeout_ms);
@@ -300,6 +303,8 @@ uint32_t wddm_unlock(struct wddm_device *device,
 
 struct wddm_share_info {
    uint32_t access;
+
+   /* The following are ignored on WSL. */
 
    /* Full NT object path, or NULL for an unnamed object */
    const wchar_t *name;

@@ -10,10 +10,6 @@ if with_platform_android
 subdir('u_gralloc')
 endif
 
-if with_platform_windows
-subdir('wddm')
-endif
-
 subdir('blake3')
 
 files_mesa_util = files(
@@ -420,6 +416,11 @@ idep_mesautil = declare_dependency(
   include_directories : [inc_util],
   dependencies : deps_for_libmesa_util,
 )
+
+# Needs idep_mesautil. On Linux, only for WSL, which needs DirectX-Headers.
+if with_platform_windows or (host_machine.system() == 'linux' and dep_dxheaders.found())
+  subdir('wddm')
+endif
 
 # Only install the drirc file if we build with support for parsing drirc files
 if use_xmlconfig
