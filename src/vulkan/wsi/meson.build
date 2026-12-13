@@ -35,7 +35,11 @@ else
 endif
 
 if with_platform_macos
-  files_vulkan_wsi += files('wsi_common_metal.c', 'wsi_common_metal_layer.m')
+  files_vulkan_wsi += files(
+    'wsi_common_metal.c',
+    'wsi_common_metal_layer.m',
+    'wsi_common_metal_presenter.m',
+  )
 endif
 
 if with_platform_display

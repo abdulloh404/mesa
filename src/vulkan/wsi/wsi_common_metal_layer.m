@@ -6,6 +6,7 @@
 
 #include "wsi_common_metal_layer.h"
 
+#include "util/macros.h"
 #include "vk_format.h"
 
 #import <QuartzCore/CAMetalLayer.h>
@@ -139,11 +140,13 @@ void
 wsi_metal_layer_set_immediate(const CAMetalLayer *metal_layer,
                               bool enable_immediate)
 {
-   metal_layer.displaySyncEnabled = !enable_immediate;
+   @autoreleasepool {
+      metal_layer.displaySyncEnabled = !enable_immediate;
+   }
 }
 
 VkResult
-wsi_metal_layer_configure(const CAMetalLayer *metal_layer,
+wsi_metal_layer_configure(const CAMetalLayer *metal_layer, void *device,
    uint32_t width, uint32_t height, uint32_t image_count,
    VkFormat format, VkColorSpaceKHR color_space,
    bool enable_opaque, bool enable_immediate, bool framebuffer_only)
@@ -160,7 +163,9 @@ wsi_metal_layer_configure(const CAMetalLayer *metal_layer,
       if (result != VK_SUCCESS)
          return result;
 
-      if (metal_layer.device == nil)
+      if (device && metal_layer.device != (id<MTLDevice>)device)
+         metal_layer.device = (id<MTLDevice>)device;
+      else if (metal_layer.device == nil)
          metal_layer.device = metal_layer.preferredDevice;
 
       /* So acquire timeout works */
@@ -279,7 +284,9 @@ wsi_metal_layer_acquire_drawable(const CAMetalLayer *metal_layer)
 void
 wsi_metal_release_drawable(CAMetalDrawable *drawable_ptr)
 {
-   [(id<CAMetalDrawable>)drawable_ptr release];
+   @autoreleasepool {
+      [(id<CAMetalDrawable>)drawable_ptr release];
+   }
 }
 
 void
@@ -290,7 +297,9 @@ wsi_metal_layer_add_presented_handler(CAMetalDrawable *drawable_ptr,
    @autoreleasepool {
       id<CAMetalDrawable> drawable = (id<CAMetalDrawable>)drawable_ptr;
       [drawable addPresentedHandler: ^(id<MTLDrawable> mtlDrwbl) {
-         presented_handler(present_info_ptr, present_id);
+         @autoreleasepool {
+            presented_handler(present_info_ptr, present_id);
+         }
       }];
    }
 }
@@ -317,11 +326,11 @@ wsi_create_metal_layer_blit_context()
 void
 wsi_destroy_metal_layer_blit_context(struct wsi_metal_layer_blit_context *context)
 {
-   [context->commandQueue release];
-   [context->device release];
-   context->device = nil;
-   context->commandQueue = nil;
-   free(context);
+   @autoreleasepool {
+      [context->commandQueue release];
+      [context->device release];
+      free(context);
+   }
 }
 
 void

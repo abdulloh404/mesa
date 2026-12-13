@@ -393,6 +393,15 @@ Core Mesa environment variables
    ``VkSwapchainCreateInfoKHR::presentMode``. Values can be ``fifo``,
    ``relaxed``, ``mailbox`` or ``immediate``.
 
+.. envvar:: MESA_VK_WSI_METAL_DECOUPLED
+
+   Set to ``true`` to let KosmicKrisp acquire Metal drawables on a separate
+   thread for IMMEDIATE swapchains. While waiting for a drawable, the
+   presenter keeps only the latest completed frame. Applications that
+   query IMMEDIATE surface capabilities with surface maintenance can
+   request up to eight swapchain images. FIFO and software presentation
+   are unchanged. Disabled by default.
+
 .. envvar:: MESA_VK_WSI_HEADLESS_SWAPCHAIN
 
    Forces all swapchains to be headless (no rendering will be display
