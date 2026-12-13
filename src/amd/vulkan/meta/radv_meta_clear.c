@@ -2561,40 +2561,37 @@ radv_CmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    const struct radv_rendering_state *render = &cmd_buffer->state.render;
-   VkClearAttachment z_clear = {0}, s_clear = {0}, combined_zs_clear = {0};
    struct radv_clear_sync_info sync_info = {0};
+   struct radv_clear_attachments info;
 
-   /* This merges separate Z/S clears into a combined Z/S clear if both Z and S clears occur only once.
-    * Combined Z/S clears are more efficient since slow clears get only one draw instead of two and fast
-    * clears get one HTILE clear instead of "HTILE RMW -> barrier -> HTILE RMW".
+   info.is_render_pass_clear = false;
+   info.att_mask = 0;
+   info.zs_aspects = 0;
+   info.view_mask = render->view_mask;
+   /* We need to clear this if it's set partially because the whole value determines the HTILE dword. */
+   info.clear_values[ATT_ZS].depthStencil = (VkClearDepthStencilValue){0};
+
+   /* Prepare attachment clear information.
+    * This also eliminates attachments referenced redundantly in pAttachments.
     */
-   for (unsigned a = 0; a < attachmentCount; a++) {
-      switch (pAttachments[a].aspectMask) {
-      case VK_IMAGE_ASPECT_COLOR_BIT:
-         continue;
-      case VK_IMAGE_ASPECT_DEPTH_BIT:
-         if (!z_clear.aspectMask) {
-            z_clear = pAttachments[a];
-            continue;
-         }
-         break;
-      case VK_IMAGE_ASPECT_STENCIL_BIT:
-         if (!s_clear.aspectMask) {
-            s_clear = pAttachments[a];
-            continue;
-         }
-         break;
+   for (uint32_t a = 0; a < attachmentCount; ++a) {
+      const enum att_id att_id = pAttachments[a].aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+                                    ? ATT_ZS
+                                    : ATT_COLOR0 + pAttachments[a].colorAttachment;
+
+      info.att_mask |= BITFIELD_BIT(att_id);
+
+      if (att_id == ATT_ZS) {
+         info.zs_aspects |= pAttachments[a].aspectMask;
+
+         if (pAttachments[a].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT)
+            info.clear_values[ATT_ZS].depthStencil.depth = pAttachments[a].clearValue.depthStencil.depth;
+
+         if (pAttachments[a].aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT)
+            info.clear_values[ATT_ZS].depthStencil.stencil = pAttachments[a].clearValue.depthStencil.stencil;
+      } else {
+         info.clear_values[att_id].color = pAttachments[a].clearValue.color;
       }
-
-      assert(pAttachments[a].aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT));
-      z_clear.aspectMask = s_clear.aspectMask = 0; /* do nothing */
-      break;
-   }
-
-   if (z_clear.aspectMask && s_clear.aspectMask) {
-      combined_zs_clear.aspectMask = z_clear.aspectMask | s_clear.aspectMask;
-      combined_zs_clear.clearValue.depthStencil.depth = z_clear.clearValue.depthStencil.depth;
-      combined_zs_clear.clearValue.depthStencil.stencil = s_clear.clearValue.depthStencil.stencil;
    }
 
    /* Attachments can have draws in flight. Set that there are pending draw flushes, so that compute/CP DMA
@@ -2614,25 +2611,8 @@ radv_CmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount
 
    radv_meta_begin_rendering(cmd_buffer);
 
-   for (uint32_t r = 0; r < rectCount; ++r) {
-      /* Execute the combined Z/S clear first. */
-      if (combined_zs_clear.aspectMask)
-         emit_clear(cmd_buffer, &combined_zs_clear, &pRects[r], cmd_buffer->state.render.view_mask, &sync_info, ATT_ZS);
-
-      /* Execute the remaining clears. */
-      for (uint32_t a = 0; a < attachmentCount; ++a) {
-         /* Combined Z/S clears have already been done above. */
-         if (combined_zs_clear.aspectMask & pAttachments[a].aspectMask)
-            continue;
-
-         const enum att_id att_id =
-            pAttachments[a].aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
-               ? ATT_ZS
-               : ATT_COLOR0 + pAttachments[a].colorAttachment;
-
-         emit_clear(cmd_buffer, &pAttachments[a], &pRects[r], cmd_buffer->state.render.view_mask, &sync_info, att_id);
-      }
-   }
+   for (uint32_t r = 0; r < rectCount; ++r)
+      clear_attachments(cmd_buffer, &info, &pRects[r], &sync_info);
 
    radv_meta_end_rendering(cmd_buffer);
    apply_pending_compute_dma_sync_flags(cmd_buffer, &sync_info);
