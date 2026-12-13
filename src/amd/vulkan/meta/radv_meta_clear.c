@@ -2376,30 +2376,28 @@ clear_attachments(struct radv_cmd_buffer *cmd_buffer, const struct radv_clear_at
          done_mask |= BITFIELD_BIT(i);
    }
 
-   /* Execute render clears. */
-   u_foreach_bit (i, info->att_mask & ~done_mask) {
+   const unsigned render_att_mask = info->att_mask & ~done_mask;
+
+   if (!render_att_mask)
+      return;
+
+   /* Wait for any previous compute and CP DMA clears accessing the image before the render clear. */
+   u_foreach_bit (i, render_att_mask) {
+      sync_for_clears(cmd_buffer, sync_info, i, true, clear_rect->baseArrayLayer, conservative_layer_count);
+   }
+
+   radv_describe_begin_render_pass_clear_att(cmd_buffer, info, render_att_mask);
+
+   emit_render_clear(cmd_buffer, render_att_mask, info->clear_values, zs_aspects, clear_rect, info->view_mask);
+
+   radv_describe_end_render_pass_clear_att(cmd_buffer, info);
+
+   /* Track pending draws for any future compute/CP DMA clear. This is only needed for vkCmdClearAttachments with
+    * rectCount > 1 because the next rectangle can use compute or CP DMA, otherwise it's a no-op.
+    */
+   u_foreach_bit (i, render_att_mask) {
       const struct radv_attachment *att = i == ATT_ZS ? &render->ds_att : &render->color_att[i - ATT_COLOR0];
 
-      /* Wait for any previous compute and CP DMA clears accessing the image. */
-      sync_for_clears(cmd_buffer, sync_info, i, true, clear_rect->baseArrayLayer, conservative_layer_count);
-
-      radv_describe_begin_render_pass_clear_att(cmd_buffer, info, BITFIELD_BIT(i));
-
-      if (i == ATT_ZS) {
-         emit_render_ds_clear(cmd_buffer, info->clear_values[i].depthStencil, zs_aspects, clear_rect, info->view_mask);
-      } else {
-         const VkClearAttachment clear_att = {
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-            .colorAttachment = i - ATT_COLOR0,
-            .clearValue = info->clear_values[i],
-         };
-
-         emit_render_color_clear(cmd_buffer, &clear_att, clear_rect, info->view_mask);
-      }
-
-      radv_describe_end_render_pass_clear_att(cmd_buffer, info);
-
-      /* Track pending draws for any future compute/CP DMA clear. */
       if (att->iview) {
          set_pending_draw_flush_flags(cmd_buffer, sync_info, att, i, clear_rect->baseArrayLayer,
                                       conservative_layer_count);
