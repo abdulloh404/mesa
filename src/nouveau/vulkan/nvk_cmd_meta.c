@@ -513,6 +513,75 @@ nvk_cmd_copy_image_meta(struct nvk_cmd_buffer *cmd,
    nvk_meta_end_generic(cmd, &save, engine);
 }
 
+static void
+nvk_cmd_copy_memory_meta(struct nvk_cmd_buffer *cmd,
+                         const VkCopyDeviceMemoryInfoKHR *pCopyMemoryInfo)
+{
+   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+
+   struct nvk_meta_save_compute save;
+   nvk_meta_begin_compute(cmd, &save);
+   vk_meta_copy_memory(&cmd->vk, &dev->meta, pCopyMemoryInfo);
+   nvk_meta_end_compute(cmd, &save);
+}
+
+static bool
+nvk_try_copy_packed_zs(struct nvk_cmd_buffer *cmd,
+                       const struct nvk_image *src, const struct nvk_image *dst,
+                       const VkCopyImageInfo2 *info)
+{
+   if (src->vk.format != VK_FORMAT_D32_SFLOAT_S8_UINT ||
+       dst->vk.format != src->vk.format ||
+       src->separate_zs || dst->separate_zs || dst->zcull.nil.size_B ||
+       info->regionCount != 1)
+      return false;
+
+   const VkImageCopy2 *r = info->pRegions;
+   const VkImageAspectFlags zs =
+      VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+   if (r->srcSubresource.aspectMask != zs || r->dstSubresource.aspectMask != zs)
+      return false;
+
+   /* Restrict the copy to two complete planes.  In particular, never
+    * overwrite the other aspect or touch an unrelated mip level.
+    */
+   const struct nvk_image *images[] = { src, dst };
+   for (unsigned i = 0; i < ARRAY_SIZE(images); i++) {
+      const struct vk_image *img = &images[i]->vk;
+      if (img->image_type != VK_IMAGE_TYPE_2D ||
+          img->tiling != VK_IMAGE_TILING_OPTIMAL ||
+          (img->create_flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) ||
+          img->samples != VK_SAMPLE_COUNT_1_BIT ||
+          img->mip_levels != 1 || img->array_layers != 1 ||
+          img->extent.width != r->extent.width ||
+          img->extent.height != r->extent.height)
+         return false;
+   }
+
+   const struct nil_image *a = &src->planes[0].nil;
+   const struct nil_image *b = &dst->planes[0].nil;
+   if (a->tile_mode != b->tile_mode || a->pte_kind != b->pte_kind ||
+       a->levels[0].row_stride_B != b->levels[0].row_stride_B ||
+       a->array_stride_B != b->array_stride_B)
+      return false;
+
+   /* The mapped plane addresses carry the PTE kind. Include whole tiles
+    * on the edges, but exclude any auxiliary planes and allocation slack.
+    */
+   const VkDeviceMemoryCopyKHR region = {
+      .sType = VK_STRUCTURE_TYPE_DEVICE_MEMORY_COPY_KHR,
+      .srcRange = { nvk_image_base_address(src, 0), a->array_stride_B },
+      .dstRange = { nvk_image_base_address(dst, 0), b->array_stride_B },
+   };
+   const VkCopyDeviceMemoryInfoKHR copy = {
+      .sType = VK_STRUCTURE_TYPE_COPY_DEVICE_MEMORY_INFO_KHR,
+      .regionCount = 1,
+      .pRegions = &region,
+   };
+   nvk_cmd_copy_memory_meta(cmd, &copy);
+   return true;
+}
+
 VKAPI_ATTR void VKAPI_CALL
 nvk_CmdCopyImage2(VkCommandBuffer commandBuffer,
                   const VkCopyImageInfo2 *pCopyImageInfo)
@@ -534,21 +603,10 @@ nvk_CmdCopyImage2(VkCommandBuffer commandBuffer,
        nvk_meta_image_copy_compute_supported(dst)) {
       nvk_cmd_copy_image_meta(cmd, pCopyImageInfo,
                               VK_PIPELINE_BIND_POINT_COMPUTE);
-   } else {
+   } else if (!(queue_flags & VK_QUEUE_COMPUTE_BIT) ||
+              !nvk_try_copy_packed_zs(cmd, src, dst, pCopyImageInfo)) {
       nvk_cmd_copy_image_ce(cmd, pCopyImageInfo);
    }
-}
-
-static void
-nvk_cmd_copy_memory_meta(struct nvk_cmd_buffer *cmd,
-                         const VkCopyDeviceMemoryInfoKHR *pCopyMemoryInfo)
-{
-   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
-
-   struct nvk_meta_save_compute save;
-   nvk_meta_begin_compute(cmd, &save);
-   vk_meta_copy_memory(&cmd->vk, &dev->meta, pCopyMemoryInfo);
-   nvk_meta_end_compute(cmd, &save);
 }
 
 VKAPI_ATTR void VKAPI_CALL
