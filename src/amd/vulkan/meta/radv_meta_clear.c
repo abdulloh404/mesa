@@ -2601,24 +2601,24 @@ radv_CmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount
 
    radv_meta_begin_rendering(cmd_buffer);
 
-   /* Execute the combined Z/S clear first. */
-   if (combined_zs_clear.aspectMask) {
-      for (uint32_t r = 0; r < rectCount; ++r)
+   for (uint32_t r = 0; r < rectCount; ++r) {
+      /* Execute the combined Z/S clear first. */
+      if (combined_zs_clear.aspectMask)
          emit_clear(cmd_buffer, &combined_zs_clear, &pRects[r], cmd_buffer->state.render.view_mask, &sync_info, ATT_ZS);
-   }
 
-   /* Execute the remaining clears. */
-   for (uint32_t a = 0; a < attachmentCount; ++a) {
-      /* Combined Z/S clears have already been done above. */
-      if (combined_zs_clear.aspectMask & pAttachments[a].aspectMask)
-         continue;
+      /* Execute the remaining clears. */
+      for (uint32_t a = 0; a < attachmentCount; ++a) {
+         /* Combined Z/S clears have already been done above. */
+         if (combined_zs_clear.aspectMask & pAttachments[a].aspectMask)
+            continue;
 
-      const enum att_id att_id = pAttachments[a].aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
-                                    ? ATT_ZS
-                                    : ATT_COLOR0 + pAttachments[a].colorAttachment;
+         const enum att_id att_id =
+            pAttachments[a].aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+               ? ATT_ZS
+               : ATT_COLOR0 + pAttachments[a].colorAttachment;
 
-      for (uint32_t r = 0; r < rectCount; ++r)
          emit_clear(cmd_buffer, &pAttachments[a], &pRects[r], cmd_buffer->state.render.view_mask, &sync_info, att_id);
+      }
    }
 
    radv_meta_end_rendering(cmd_buffer);
