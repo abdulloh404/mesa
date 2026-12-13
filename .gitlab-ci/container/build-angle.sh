@@ -13,7 +13,7 @@ section_start angle "Building ANGLE"
 # setting up the environment variables locally
 ci_tag_build_time_check "ANGLE_TAG"
 
-ANGLE_REV="169e6e55483cbee6f5eb86dd8ccc6e1fb5eb742a"
+ANGLE_REV="b96aa213020821979fe859d8ac7f5e76e4ab674d"
 DEPOT_REV="6fbb6012d6138844379a2df23eea5e86a2ea6696"
 
 # Set ANGLE_ARCH based on DEBIAN_ARCH if it hasn't been explicitly defined
