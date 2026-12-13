@@ -824,6 +824,340 @@ emit_render_ds_clear(struct radv_cmd_buffer *cmd_buffer, VkClearDepthStencilValu
    }
 }
 
+static VkFormat
+get_push_constant_color_format(VkFormat format)
+{
+   const struct util_format_description *desc = radv_format_description(format);
+   const unsigned num_channels = util_format_is_alpha(desc->format) ? 4 : desc->nr_channels;
+
+   /* This determines the format of the color clear value in push constants.
+    * The format size must be a multiple of 4.
+    */
+   if (desc->channel[0].size == 32 || (desc->channel[0].size == 16 && desc->channel[0].normalized)) {
+      if (num_channels >= 3)
+         return VK_FORMAT_R32G32B32A32_UINT;
+      else if (num_channels == 2)
+         return VK_FORMAT_R32G32_UINT;
+      else
+         return VK_FORMAT_R32_UINT;
+   } else {
+      if (desc->channel[0].pure_integer) {
+         if (desc->channel[0].type == UTIL_FORMAT_TYPE_SIGNED) {
+            if (num_channels >= 3)
+               return VK_FORMAT_R16G16B16A16_SINT;
+            else
+               return VK_FORMAT_R16G16_SINT;
+         } else {
+            if (num_channels >= 3)
+               return VK_FORMAT_R16G16B16A16_UINT;
+            else
+               return VK_FORMAT_R16G16_UINT;
+         }
+      } else {
+         if (num_channels >= 3)
+            return VK_FORMAT_R16G16B16A16_SFLOAT;
+         else
+            return VK_FORMAT_R16G16_SFLOAT;
+      }
+   }
+}
+
+static VkResult
+get_render_color_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_out)
+{
+   enum radv_meta_object_key_type key = RADV_META_OBJECT_KEY_RENDER_CLEAR;
+
+   const VkPushConstantRange pc_range = {
+      .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+      /* a depth clear value + view_mask + color clear values */
+      .size = sizeof(float) + sizeof(uint32_t) + MAX_RTS * sizeof(VkClearColorValue),
+   };
+
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range, &key, sizeof(key),
+                                      layout_out);
+}
+
+struct radv_render_clear_key {
+   enum radv_meta_object_key_type type;
+   unsigned att_mask : 9;
+   unsigned zs_aspects : 3;
+   unsigned log_samples : 2;
+   unsigned multiview : 1;
+   VkFormat color_formats[MAX_RTS];
+};
+
+static VkResult
+get_render_clear_pipeline(struct radv_device *device, unsigned att_mask, VkImageAspectFlags zs_aspects,
+                          VkFormat color_formats[MAX_RTS], VkFormat push_const_formats[MAX_RTS], unsigned samples,
+                          uint32_t view_mask, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+{
+   struct radv_render_clear_key key;
+   VkResult result;
+
+   assert(att_mask & BITFIELD_BIT(ATT_ZS) || !zs_aspects);
+   assert(util_is_power_of_two_nonzero(samples));
+
+   result = get_render_color_pipeline_layout(device, layout_out);
+   if (result != VK_SUCCESS)
+      return result;
+
+   memset(&key, 0, sizeof(key));
+   key.type = RADV_META_OBJECT_KEY_RENDER_CLEAR;
+   key.att_mask = att_mask;
+   key.zs_aspects = zs_aspects;
+   key.log_samples = util_logbase2(samples);
+   key.multiview = view_mask != 0;
+
+   u_foreach_bit (i, att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      key.color_formats[i - ATT_COLOR0] = color_formats[i - ATT_COLOR0];
+   }
+
+   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   if (pipeline_from_cache != VK_NULL_HANDLE) {
+      *pipeline_out = pipeline_from_cache;
+      return VK_SUCCESS;
+   }
+
+   nir_shader *vs_module, *fs_module;
+   radv_meta_nir_build_render_clear_shaders(&vs_module, &fs_module, att_mask >> ATT_COLOR0,
+                                            zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT, push_const_formats, view_mask != 0);
+
+   const unsigned num_color_attachments = util_last_bit(att_mask >> ATT_COLOR0);
+   VkPipelineColorBlendAttachmentState blend_attachment_state[MAX_RTS] = {0};
+
+   u_foreach_bit (i, att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      blend_attachment_state[i - ATT_COLOR0].colorWriteMask =
+         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+   }
+
+   const VkGraphicsPipelineCreateInfo pipeline_create_info = {
+      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+      .stageCount = 2,
+      .pStages =
+         (VkPipelineShaderStageCreateInfo[]){
+            {
+               .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+               .stage = VK_SHADER_STAGE_VERTEX_BIT,
+               .module = vk_shader_module_handle_from_nir(vs_module),
+               .pName = "main",
+            },
+            {
+               .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+               .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+               .module = vk_shader_module_handle_from_nir(fs_module),
+               .pName = "main",
+            },
+         },
+      .pVertexInputState =
+         &(VkPipelineVertexInputStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+         },
+      .pInputAssemblyState =
+         &(VkPipelineInputAssemblyStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+            .topology = VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA,
+         },
+      .pViewportState =
+         &(VkPipelineViewportStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+            .viewportCount = 1,
+            .scissorCount = 1,
+         },
+      .pRasterizationState =
+         &(VkPipelineRasterizationStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            .pNext =
+               &(VkPipelineRasterizationDepthClipStateCreateInfoEXT){
+                  .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_DEPTH_CLIP_STATE_CREATE_INFO_EXT,
+                  .depthClipEnable = !(zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT),
+               },
+            .polygonMode = VK_POLYGON_MODE_FILL,
+            .lineWidth = 1.0f,
+         },
+      .pMultisampleState =
+         &(VkPipelineMultisampleStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+            .rasterizationSamples = samples,
+         },
+      .pDepthStencilState =
+         &(VkPipelineDepthStencilStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+            .depthTestEnable = !!(zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT),
+            .depthCompareOp = VK_COMPARE_OP_ALWAYS,
+            .depthWriteEnable = !!(zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT),
+            .depthBoundsTestEnable = false,
+            .stencilTestEnable = !!(zs_aspects & VK_IMAGE_ASPECT_STENCIL_BIT),
+            .front =
+               {
+                  .passOp = VK_STENCIL_OP_REPLACE,
+                  .compareOp = VK_COMPARE_OP_ALWAYS,
+                  .writeMask = UINT32_MAX,
+                  .reference = 0, /* dynamic */
+               },
+            .back = {0 /* dont care */},
+            .minDepthBounds = 0.0f,
+            .maxDepthBounds = 1.0f,
+         },
+      .pColorBlendState =
+         &(VkPipelineColorBlendStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+            .attachmentCount = num_color_attachments,
+            .pAttachments = blend_attachment_state,
+         },
+      .pDynamicState =
+         &(VkPipelineDynamicStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+            .dynamicStateCount = zs_aspects & VK_IMAGE_ASPECT_STENCIL_BIT ? 3 : 2,
+            .pDynamicStates =
+               (VkDynamicState[]){
+                  VK_DYNAMIC_STATE_VIEWPORT,
+                  VK_DYNAMIC_STATE_SCISSOR,
+                  VK_DYNAMIC_STATE_STENCIL_REFERENCE,
+               },
+         },
+      .layout = *layout_out,
+
+   };
+
+   struct vk_meta_rendering_info render = {
+      .view_mask = view_mask,
+      .color_attachment_count = num_color_attachments,
+   };
+
+   u_foreach_bit (i, att_mask) {
+      if (i == ATT_ZS) {
+         render.depth_attachment_format =
+            zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED;
+         render.stencil_attachment_format =
+            zs_aspects & VK_IMAGE_ASPECT_STENCIL_BIT ? VK_FORMAT_S8_UINT : VK_FORMAT_UNDEFINED;
+      } else {
+         render.color_attachment_formats[i - ATT_COLOR0] = color_formats[i - ATT_COLOR0];
+      }
+   }
+
+   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
+                                             &key, sizeof(key), pipeline_out);
+
+   ralloc_free(vs_module);
+   ralloc_free(fs_module);
+   return result;
+}
+
+static void
+emit_render_clear(struct radv_cmd_buffer *cmd_buffer, unsigned att_mask, const VkClearValue *clear_values,
+                  VkImageAspectFlags zs_aspects, const VkClearRect *clear_rect, uint32_t view_mask)
+{
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+   VkCommandBuffer cmd_buffer_h = radv_cmd_buffer_to_handle(cmd_buffer);
+   VkFormat color_formats[MAX_RTS];
+   VkFormat push_const_formats[MAX_RTS];
+   VkPipelineLayout layout;
+   VkPipeline pipeline;
+   VkResult result;
+
+   if (!(att_mask & BITFIELD_BIT(ATT_ZS)))
+      zs_aspects = 0;
+
+   u_foreach_bit (i, att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      VkFormat format = render->color_att[i - ATT_COLOR0].format;
+
+      switch (format) {
+      case VK_FORMAT_R64_UINT:
+         format = VK_FORMAT_R32G32_UINT;
+         break;
+      case VK_FORMAT_R64_SINT:
+         format = VK_FORMAT_R32G32_SINT;
+         break;
+      case VK_FORMAT_R64_SFLOAT:
+         format = VK_FORMAT_R32G32_SFLOAT;
+         break;
+      default:
+         break;
+      }
+
+      color_formats[i - ATT_COLOR0] = format;
+      push_const_formats[i - ATT_COLOR0] = get_push_constant_color_format(format);
+   }
+
+   result = get_render_clear_pipeline(device, att_mask, zs_aspects, color_formats, push_const_formats,
+                                      render->max_samples, view_mask, &pipeline, &layout);
+   if (result != VK_SUCCESS) {
+      vk_command_buffer_set_error(&cmd_buffer->vk, result);
+      return;
+   }
+
+   /* Set push constants. */
+   uint32_t push_constants[2 + 4 * MAX_RTS];
+   unsigned num_push_constants = 0;
+
+   if (zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT)
+      push_constants[num_push_constants++] = fui(clear_values[ATT_ZS].depthStencil.depth);
+   else
+      push_constants[num_push_constants++] = 0; /* don't upload uninitialized data */
+
+   push_constants[num_push_constants++] = view_mask;
+
+   /* Set color clear values. */
+   if (att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      u_foreach_bit (i, att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+         VkFormat push_const_format = push_const_formats[i - ATT_COLOR0];
+
+         util_format_pack_rgba(radv_format_to_pipe_format(push_const_format), &push_constants[num_push_constants],
+                               &clear_values[i].color, 1);
+
+         assert(vk_format_get_blocksize(push_const_format) % 4 == 0);
+         num_push_constants += vk_format_get_blocksize(push_const_format) / 4;
+      }
+   }
+
+   if (zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT || view_mask || att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               num_push_constants * 4, push_constants);
+   }
+
+   /* Set states. */
+   radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
+
+   if (zs_aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
+      radv_meta_set_stencil_reference(cmd_buffer, VK_STENCIL_FACE_FRONT_BIT, clear_values[ATT_ZS].depthStencil.stencil);
+   }
+
+   radv_meta_set_viewport_and_scissor(cmd_buffer, clear_rect->rect.offset.x, clear_rect->rect.offset.y,
+                                      clear_rect->rect.extent.width, clear_rect->rect.extent.height);
+
+   if (view_mask) {
+      /* The VS works the same as layered clears, but it also culls rectangles that are not set in the view mask,
+       * which is loaded from push constants. Temporarily set view_mask to 0 to prevent unrolling the draw for
+       * multiview.
+       */
+      assert(view_mask == cmd_buffer->state.render.view_mask);
+      cmd_buffer->state.render.view_mask = 0;
+      radv_CmdDraw(cmd_buffer_h, 3, util_last_bit(view_mask), 0, 0);
+      cmd_buffer->state.render.view_mask = view_mask;
+   } else {
+      radv_CmdDraw(cmd_buffer_h, 3, clear_rect->layerCount, 0, clear_rect->baseArrayLayer);
+   }
+
+   /* Enable HiZ after whole subresource clears. */
+   if (zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
+      struct radv_image_view *ds_iview = render->ds_att.iview;
+
+      if (ds_iview && radv_image_has_hiz_metadata(ds_iview->image) &&
+          radv_is_clear_rect_full(ds_iview, clear_rect, view_mask, true)) {
+         const VkImageSubresourceRange range = {
+            .aspectMask = zs_aspects,
+            .baseMipLevel = ds_iview->vk.base_mip_level,
+            .levelCount = ds_iview->vk.level_count,
+            .baseArrayLayer = ds_iview->vk.base_array_layer,
+            .layerCount = ds_iview->vk.layer_count,
+         };
+
+         radv_update_hiz_metadata(cmd_buffer, ds_iview->image, &range, true);
+      }
+   }
+}
+
 struct radv_clear_htile_mask_key {
    enum radv_meta_object_key_type type;
    struct radv_meta_nir_htile_options options;
