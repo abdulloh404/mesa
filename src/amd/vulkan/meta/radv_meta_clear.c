@@ -2589,17 +2589,11 @@ radv_clear_image_layers(struct radv_cmd_buffer *cmd_buffer, struct radv_image *i
 
    radv_CmdBeginRendering(radv_cmd_buffer_to_handle(cmd_buffer), &rendering_info);
 
-   if (range->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) {
-      const VkClearAttachment clear_att = {
-         .aspectMask = range->aspectMask,
-         .colorAttachment = 0,
-         .clearValue = *clear_val,
-      };
+   const unsigned att_mask = BITFIELD_BIT(range->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT ? ATT_COLOR0 : ATT_ZS);
+   const VkImageAspectFlags zs_aspects = range->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT ? 0 : range->aspectMask;
+   const VkClearValue clear_values[2] = {*clear_val, *clear_val}; /* Z/S, Color */
 
-      emit_render_color_clear(cmd_buffer, &clear_att, &clear_rect, 0);
-   } else {
-      emit_render_ds_clear(cmd_buffer, clear_val->depthStencil, range->aspectMask, &clear_rect, 0);
-   }
+   emit_render_clear(cmd_buffer, att_mask, clear_values, zs_aspects, &clear_rect, 0);
 
    const VkRenderingEndInfoKHR end_info = {
       .sType = VK_STRUCTURE_TYPE_RENDERING_END_INFO_KHR,
