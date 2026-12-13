@@ -606,10 +606,8 @@ wsi_common_get_time_domain(VkSwapchainKHR _swapchain,
 #if defined(VK_USE_PLATFORM_METAL_EXT)
 struct wsi_metal_image_params {
    struct wsi_base_image_params base;
-   /* Software implementations like lavapipe cannot render to an MTLTexture
-    * directly and therefore require a blit
-    */
-   bool can_render_to_texture;
+   /* True when the swapchain blits via Vulkan command buffers on acquire */
+   bool use_vk_blit;
 };
 
 VkResult
