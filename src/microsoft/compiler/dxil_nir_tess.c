@@ -356,6 +356,22 @@ lower_cross_barrier_ssa(nir_function_impl *impl, unsigned vertices_out)
    }
 }
 
+static bool
+impl_needs_invocation_loop(nir_function_impl *impl)
+{
+   nir_foreach_block(block, impl) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+         if (intr->intrinsic == nir_intrinsic_load_invocation_id ||
+             is_side_effect_with_dest(intr))
+            return true;
+      }
+   }
+   return false;
+}
+
 static nir_instr *
 find_next_barrier(nir_block *start_block, nir_instr *start_instr)
 {
@@ -411,6 +427,20 @@ wrap_region_in_loop(nir_builder *b, nir_variable *loop_var,
 static void
 wrap_tcs_invocation_loops(nir_shader *nir, nir_function_impl *impl)
 {
+   /* Uniform PatchConstantFunc: drop barriers and run once without loops. */
+   if (!impl_needs_invocation_loop(impl)) {
+      nir_foreach_block(block, impl) {
+         nir_foreach_instr_safe(instr, block) {
+            if (instr->type == nir_instr_type_intrinsic &&
+                is_memory_barrier_tcs_patch(nir_instr_as_intrinsic(instr))) {
+               assert(block->cf_node.parent->type == nir_cf_node_function);
+               nir_instr_remove(instr);
+            }
+         }
+      }
+      return;
+   }
+
    unsigned vertices_out = MAX2(nir->info.tess.tcs_vertices_out, 1);
    lower_cross_barrier_ssa(impl, vertices_out);
 
