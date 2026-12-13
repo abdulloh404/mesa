@@ -1999,6 +1999,35 @@ emit_clear(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachment *clear_at
    }
 }
 
+struct radv_clear_attachments {
+   bool is_render_pass_clear;
+   unsigned att_mask; /* Bits of (1 << enum att_id). Up to 9 bits for Z/S + 8 color attachments. */
+   VkImageAspectFlags zs_aspects;
+   uint32_t view_mask;
+   VkClearValue clear_values[NUM_ATTACHMENTS];
+};
+
+static void
+clear_attachments(struct radv_cmd_buffer *cmd_buffer, const struct radv_clear_attachments *info,
+                  const VkClearRect *clear_rect, struct radv_clear_sync_info *sync_info)
+{
+   u_foreach_bit (i, info->att_mask) {
+      VkClearAttachment clear_att = {
+         .aspectMask = i == ATT_ZS ? info->zs_aspects : VK_IMAGE_ASPECT_COLOR_BIT,
+         .colorAttachment = i >= ATT_COLOR0 ? i - ATT_COLOR0 : 0,
+         .clearValue = info->clear_values[i],
+      };
+
+      if (info->is_render_pass_clear)
+         radv_describe_begin_render_pass_clear(cmd_buffer, clear_att.aspectMask);
+
+      emit_clear(cmd_buffer, &clear_att, clear_rect, info->view_mask, sync_info, i);
+
+      if (info->is_render_pass_clear)
+         radv_describe_end_render_pass_clear(cmd_buffer);
+   }
+}
+
 static bool
 radv_rendering_needs_clear(const VkRenderingInfo *pRenderingInfo)
 {
@@ -2019,25 +2048,6 @@ radv_rendering_needs_clear(const VkRenderingInfo *pRenderingInfo)
    return false;
 }
 
-static void
-radv_subpass_clear_attachment(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachment *clear_att,
-                              struct radv_clear_sync_info *sync_info, enum att_id att_id)
-{
-   const struct radv_rendering_state *render = &cmd_buffer->state.render;
-
-   VkClearRect clear_rect = {
-      .rect = render->area,
-      .baseArrayLayer = 0,
-      .layerCount = render->layer_count,
-   };
-
-   radv_describe_begin_render_pass_clear(cmd_buffer, clear_att->aspectMask);
-
-   emit_clear(cmd_buffer, clear_att, &clear_rect, render->view_mask, sync_info, att_id);
-
-   radv_describe_end_render_pass_clear(cmd_buffer);
-}
-
 /**
  * Emit any pending attachment clears for the current subpass.
  *
@@ -2051,6 +2061,53 @@ radv_cmd_buffer_clear_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
 
    if (!radv_rendering_needs_clear(pRenderingInfo))
       return;
+
+   struct radv_clear_attachments info;
+
+   info.is_render_pass_clear = true;
+   info.att_mask = 0;
+   info.zs_aspects = 0;
+   info.view_mask = render->view_mask;
+
+   const VkClearRect clear_rect = (VkClearRect){
+      .rect = render->area,
+      .baseArrayLayer = 0,
+      .layerCount = render->layer_count,
+   };
+
+   if (render->ds_att.iview != NULL) {
+      /* Don't pass uninitialized values to the HTILE dword construction. */
+      info.clear_values[ATT_ZS].depthStencil = (VkClearDepthStencilValue){0};
+
+      if (pRenderingInfo->pDepthAttachment != NULL && pRenderingInfo->pDepthAttachment->imageView != VK_NULL_HANDLE &&
+          pRenderingInfo->pDepthAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
+         info.zs_aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
+         info.clear_values[ATT_ZS].depthStencil.depth = pRenderingInfo->pDepthAttachment->clearValue.depthStencil.depth;
+      }
+
+      if (pRenderingInfo->pStencilAttachment != NULL &&
+          pRenderingInfo->pStencilAttachment->imageView != VK_NULL_HANDLE &&
+          pRenderingInfo->pStencilAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
+         info.zs_aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
+         info.clear_values[ATT_ZS].depthStencil.stencil =
+            pRenderingInfo->pStencilAttachment->clearValue.depthStencil.stencil;
+      }
+
+      if (info.zs_aspects)
+         info.att_mask |= BITFIELD_BIT(ATT_ZS);
+   }
+
+   assert(render->color_att_count == pRenderingInfo->colorAttachmentCount);
+   for (uint32_t i = 0; i < render->color_att_count; i++) {
+      if (render->color_att[i].iview == NULL ||
+          pRenderingInfo->pColorAttachments[i].loadOp != VK_ATTACHMENT_LOAD_OP_CLEAR)
+         continue;
+
+      info.att_mask |= BITFIELD_BIT(ATT_COLOR0 + i);
+      info.clear_values[ATT_COLOR0 + i] = pRenderingInfo->pColorAttachments[i].clearValue;
+   }
+
+   assert(info.att_mask);
 
    radv_suspend_conditional_rendering(cmd_buffer);
 
@@ -2073,42 +2130,7 @@ radv_cmd_buffer_clear_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
 
    radv_meta_begin_rendering(cmd_buffer);
 
-   if (render->ds_att.iview != NULL) {
-      VkClearAttachment clear_att = {.aspectMask = 0};
-
-      if (pRenderingInfo->pDepthAttachment != NULL && pRenderingInfo->pDepthAttachment->imageView != VK_NULL_HANDLE &&
-          pRenderingInfo->pDepthAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
-         clear_att.aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
-         clear_att.clearValue.depthStencil.depth = pRenderingInfo->pDepthAttachment->clearValue.depthStencil.depth;
-      }
-
-      if (pRenderingInfo->pStencilAttachment != NULL &&
-          pRenderingInfo->pStencilAttachment->imageView != VK_NULL_HANDLE &&
-          pRenderingInfo->pStencilAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
-         clear_att.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
-         clear_att.clearValue.depthStencil.stencil =
-            pRenderingInfo->pStencilAttachment->clearValue.depthStencil.stencil;
-      }
-
-      if (clear_att.aspectMask != 0) {
-         radv_subpass_clear_attachment(cmd_buffer, &clear_att, &sync_info, ATT_ZS);
-      }
-   }
-
-   assert(render->color_att_count == pRenderingInfo->colorAttachmentCount);
-   for (uint32_t i = 0; i < render->color_att_count; i++) {
-      if (render->color_att[i].iview == NULL ||
-          pRenderingInfo->pColorAttachments[i].loadOp != VK_ATTACHMENT_LOAD_OP_CLEAR)
-         continue;
-
-      VkClearAttachment clear_att = {
-         .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-         .colorAttachment = i,
-         .clearValue = pRenderingInfo->pColorAttachments[i].clearValue,
-      };
-
-      radv_subpass_clear_attachment(cmd_buffer, &clear_att, &sync_info, ATT_COLOR0 + i);
-   }
+   clear_attachments(cmd_buffer, &info, &clear_rect, &sync_info);
 
    radv_meta_end_rendering(cmd_buffer);
    apply_pending_compute_dma_sync_flags(cmd_buffer, &sync_info);
