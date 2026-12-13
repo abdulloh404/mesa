@@ -55,3 +55,5 @@ cl_ext_buffer_device_address on asahi
 VK_EXT_shader_early_and_late_fragment_tests on RADV
 VK_EXT_memory_budget on pvr
 Advertise Mali G710 GPU support on Panfrost
+GL_EXT_tessellation_shader on v3d
+GL_OES_tessellation_shader on v3d
