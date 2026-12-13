@@ -1578,7 +1578,7 @@ ethosu_append_pool_nop(struct ethosu_subgraph *subgraph,
 static void
 ethosu_lower_pad(struct ethosu_subgraph *subgraph,
                  const struct pipe_ml_operation *poperation,
-                 struct pipe_tensor *input)
+                 struct pipe_tensor *input, bool fold_copy)
 {
    struct ethosu_feature_map input_fm = {0};
    struct ethosu_feature_map inner_ofm = {0};
@@ -1614,7 +1614,23 @@ ethosu_lower_pad(struct ethosu_subgraph *subgraph,
                poperation->pad.before_y, poperation->pad.before_x,
                poperation->pad.before_z, input->dims[1], input->dims[2],
                input->dims[3], &inner_ofm);
-   ethosu_append_pool_nop(subgraph, &input_fm, &inner_ofm);
+   struct ethosu_operation *writer = fold_copy && subgraph->operations.size ? util_dynarray_top_ptr(&subgraph->operations, struct ethosu_operation) : NULL;
+
+   /* Let the convolution write the interior while the pad fills the border. */
+   if (writer && writer->type == ETHOSU_OPERATION_TYPE_CONVOLUTION &&
+       writer->ofm.tensor == input_fm.tensor &&
+       ethosu_is_feature_map_in_io(&writer->ofm) &&
+       !writer->ofm.tiles.addresses[0] &&
+       writer->ofm.shape.width == input_fm.shape.width &&
+       writer->ofm.shape.height == input_fm.shape.height &&
+       writer->ofm.shape.depth == input_fm.shape.depth &&
+       writer->ofm.scale == inner_ofm.scale &&
+       writer->ofm.zero_point == inner_ofm.zero_point &&
+       writer->ofm.precision == inner_ofm.precision &&
+       writer->ofm.is_signed == inner_ofm.is_signed)
+      writer->ofm = inner_ofm;
+   else
+      ethosu_append_pool_nop(subgraph, &input_fm, &inner_ofm);
 
    if (poperation->pad.before_y) {
       set_pad_ofm(subgraph, poperation, 0, 0, 0,
@@ -4637,8 +4653,14 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
                 poperations, count, poperations[i].output_tensors[0]->index))
             break;
 
-         ethosu_lower_pad(subgraph, &poperations[i],
-                          poperations[i].input_tensors[0]);
+         struct pipe_tensor *input = poperations[i].input_tensors[0];
+         bool fold_copy =
+            i > 0 && poperations[i - 1].type == PIPE_ML_OPERATION_TYPE_CONVOLUTION &&
+            poperations[i - 1].output_tensors[0]->index == input->index &&
+            !input->is_external_output &&
+            !poperations[i].pad.before_z && !poperations[i].pad.after_z &&
+            ethosu_find_only_consumer(poperations, count, input->index) == &poperations[i];
+         ethosu_lower_pad(subgraph, &poperations[i], input, fold_copy);
          break;
       }
 
@@ -4647,7 +4669,7 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
          ASSERTED bool ok = ethosu_scatter_nd_as_pad(&poperations[i], &pad);
 
          assert(ok);
-         ethosu_lower_pad(subgraph, &pad, poperations[i].input_tensors[1]);
+         ethosu_lower_pad(subgraph, &pad, poperations[i].input_tensors[1], false);
          break;
       }
 
