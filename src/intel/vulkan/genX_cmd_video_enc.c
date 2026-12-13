@@ -2073,21 +2073,14 @@ anv_h264_brc_store_pak_stats(struct anv_cmd_buffer *cmd,
     * it can measure the encoded size and drive the bitrate. */
    struct anv_address pak_info =
       ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_INFO);
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_H264_MFC_BITSTREAM_BYTECOUNT_FRAME_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = pak_info;
-   }
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_H264_MFC_IMAGE_STATUS_CTRL_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = anv_address_add(pak_info, 4);
-   }
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_H264_MFC_AVC_NUM_SLICES_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = anv_address_add(pak_info, 8);
-   }
+   struct mi_builder b;
+   mi_builder_init(&b, cmd->device->info, &cmd->batch);
+   mi_store(&b, mi_mem32(pak_info),
+            mi_cs_reg32(ANV_H264_MFC_BITSTREAM_BYTECOUNT_FRAME_OFFSET));
+   mi_store(&b, mi_mem32(anv_address_add(pak_info, 4)),
+            mi_cs_reg32(ANV_H264_MFC_IMAGE_STATUS_CTRL_OFFSET));
+   mi_store(&b, mi_mem32(anv_address_add(pak_info, 8)),
+            mi_cs_reg32(ANV_H264_MFC_AVC_NUM_SLICES_OFFSET));
 
    /* Second BRC pass: after the encode, run the HuC BRC Update again with
     * this frame's actual PAK result (now staged in PAK_INFO) so it folds
@@ -3945,29 +3938,16 @@ anv_h265_brc_store_pak_stats(struct anv_cmd_buffer *cmd)
    struct anv_address pak_stats_addr =
       ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_STATS);
 
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = pak_info_addr;
-   }
-
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = pak_stats_addr;
-   }
-
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_NOHEADER_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = anv_address_add(pak_stats_addr, 4);
-   }
-
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_H265_HCP_IMAGE_STATUS_CONTROL_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = anv_address_add(pak_stats_addr, 8);
-   }
+   struct mi_builder b;
+   mi_builder_init(&b, cmd->device->info, &cmd->batch);
+   mi_store(&b, mi_mem32(pak_info_addr),
+            mi_cs_reg32(ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_OFFSET));
+   mi_store(&b, mi_mem32(pak_stats_addr),
+            mi_cs_reg32(ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_OFFSET));
+   mi_store(&b, mi_mem32(anv_address_add(pak_stats_addr, 4)),
+            mi_cs_reg32(ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_NOHEADER_OFFSET));
+   mi_store(&b, mi_mem32(anv_address_add(pak_stats_addr, 8)),
+            mi_cs_reg32(ANV_H265_HCP_IMAGE_STATUS_CONTROL_OFFSET));
 }
 
 #endif
@@ -4066,17 +4046,13 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
             struct anv_address pak_stats_addr =
                ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_STATS);
 
-            anv_batch_emit(&cmd->batch, GENX(MI_LOAD_REGISTER_MEM), lrm) {
-               lrm.RegisterAddress = ANV_H265_HCP_IMAGE_STATUS_CONTROL_OFFSET;
-               lrm.AddCSMMIOStartOffset = 1;
-               lrm.MemoryAddress = anv_address_add(pak_stats_addr, 8);
-            }
-
-            anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-               srm.RegisterAddress = ANV_H265_HCP_IMAGE_STATUS_CONTROL_OFFSET;
-               srm.AddCSMMIOStartOffset = 1;
-               srm.MemoryAddress = anv_address_add(pak_stats_addr, 12);
-            }
+            struct mi_builder b;
+            mi_builder_init(&b, cmd->device->info, &cmd->batch);
+            mi_store(&b,
+                     mi_cs_reg32(ANV_H265_HCP_IMAGE_STATUS_CONTROL_OFFSET),
+                     mi_mem32(anv_address_add(pak_stats_addr, 8)));
+            mi_store(&b, mi_mem32(anv_address_add(pak_stats_addr, 12)),
+                     mi_cs_reg32(ANV_H265_HCP_IMAGE_STATUS_CONTROL_OFFSET));
 #endif
 
             /* The PAK only pass must only run when the HuC sets the
@@ -5851,7 +5827,7 @@ anv_av1_store_tile_bitstream_size(struct anv_cmd_buffer *cmd, uint32_t tile_idx)
    struct anv_address tile_bs_accum =
       ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM);
    mi_builder_set_mocs(&ab, anv_mocs_for_address(cmd->device, &tile_bs_accum));
-   struct mi_value cur = mi_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_REG);
+   struct mi_value cur = mi_cs_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_REG);
    if (tile_idx == 0)
       mi_store(&ab, mi_mem32(tile_bs_accum), cur);
    else
@@ -5924,7 +5900,7 @@ anv_av1_patch_tile_group_obu_size(struct anv_cmd_buffer *cmd,
       tile_bytes = mi_isub(&b, mi_mem32(tile_bs_accum), mi_imm(tg_payload_prefix));
    } else {
       tile_bytes =
-         mi_value_to_gpr(&b, mi_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_NOHEADER_REG));
+         mi_value_to_gpr(&b, mi_cs_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_NOHEADER_REG));
    }
 
    mi_store(&b, mi_mem32(tg_leb128_addr), anv_av1_mi_leb128_4bytes(&b, tile_bytes));
@@ -6186,7 +6162,8 @@ handle_inline_query_end(struct anv_cmd_buffer *cmd_buffer,
       UNREACHABLE("Invalid codec operation");
    }
 
-   mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), mi_reg32(reg_addr));
+   mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)),
+            mi_cs_reg32(reg_addr));
    emit_query_mi_availability(&b, query_addr, true);
 }
 

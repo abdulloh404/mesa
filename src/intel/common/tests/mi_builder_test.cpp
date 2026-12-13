@@ -742,6 +742,44 @@ TEST_F(mi_builder_test, imm_reg)
    EXPECT_EQ(*(uint32_t *)(output + 12), (uint32_t)canary);
 }
 
+#if GFX_VER >= 11
+TEST_F(mi_builder_test, cs_reg)
+{
+   const uint64_t value = 0x0123456789abcdef;
+   *(uint64_t *)input = value;
+
+   /* The render engine's MMIO window starts at 0x2000 */
+   const uint32_t offset = RSVD_TEMP_REG - 0x2000;
+
+   mi_store(&b, mi_reg64(RSVD_TEMP_REG), mi_imm(canary));
+   mi_store(&b, mi_cs_reg64(offset), mi_imm(value));
+   mi_store(&b, out_mem64(0), mi_reg64(RSVD_TEMP_REG));
+
+   mi_store(&b, mi_reg64(RSVD_TEMP_REG), mi_imm(canary));
+   mi_store(&b, mi_cs_reg64(offset), in_mem64(0));
+   mi_store(&b, out_mem64(8), mi_cs_reg64(offset));
+
+   /* A media engine address is masked down to its offset in the window */
+   mi_store(&b, out_mem64(16), mi_cs_reg64(MI_CS_MEDIA_MMIO_START + offset));
+   mi_store(&b, out_mem32(24), mi_cs_reg32(offset + 4));
+
+   /* Register to register copies, into a GPR and back */
+   mi_store(&b, out_mem64(32), mi_iadd(&b, mi_cs_reg64(offset), mi_imm(1)));
+   mi_store(&b, mi_reg64(RSVD_TEMP_REG), mi_imm(canary));
+   mi_store(&b, mi_cs_reg64(offset), mi_iadd(&b, in_mem64(0), mi_imm(2)));
+   mi_store(&b, out_mem64(40), mi_reg64(RSVD_TEMP_REG));
+
+   submit_batch();
+
+   EXPECT_EQ(*(uint64_t *)(output + 0),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 8),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 16), value);
+   EXPECT_EQ(*(uint32_t *)(output + 24), (uint32_t)(value >> 32));
+   EXPECT_EQ(*(uint64_t *)(output + 32), value + 1);
+   EXPECT_EQ(*(uint64_t *)(output + 40), value + 2);
+}
+#endif
+
 TEST_F(mi_builder_test, mem_reg)
 {
    const uint64_t value = 0x0123456789abcdef;

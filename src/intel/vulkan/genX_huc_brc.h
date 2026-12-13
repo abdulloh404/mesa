@@ -693,6 +693,8 @@ anv_h264_brc_emit_huc_flush_and_status(struct anv_cmd_buffer *cmd)
    struct anv_video_session *vid = cmd->video.vid;
    struct anv_address pak_mmio_addr =
       ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_MMIO_SEM);
+   struct mi_builder b;
+   mi_builder_init(&b, cmd->device->info, &cmd->batch);
 
    anv_batch_emit(&cmd->batch, GENX(VD_PIPELINE_FLUSH), flush) {
       flush.HEVCPipelineDone = true;
@@ -707,11 +709,8 @@ anv_h264_brc_emit_huc_flush_and_status(struct anv_cmd_buffer *cmd)
       sdi.ImmediateData = ANV_HUC_AVC_BRC_REENCODE_MASK;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_HUC_STATUS_MMIO_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = pak_mmio_addr;
-   }
+   mi_store(&b, mi_mem32(pak_mmio_addr),
+            mi_cs_reg32(ANV_HUC_STATUS_MMIO_OFFSET));
 
    struct anv_address huc_err_addr =
       ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_HUC_ERR_SEM);
@@ -721,11 +720,8 @@ anv_h264_brc_emit_huc_flush_and_status(struct anv_cmd_buffer *cmd)
       sdi.ImmediateData = ANV_HUC_AVC_BRC_ERROR_MASK;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_HUC_STATUS_MMIO_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = huc_err_addr;
-   }
+   mi_store(&b, mi_mem32(huc_err_addr),
+            mi_cs_reg32(ANV_HUC_STATUS_MMIO_OFFSET));
 
    anv_batch_emit(&cmd->batch, GENX(MI_CONDITIONAL_BATCH_BUFFER_END), cbbe) {
       cbbe.CompareOperation = MADEqualIDD;
@@ -748,11 +744,10 @@ anv_h264_brc_emit_huc_tail(struct anv_cmd_buffer *cmd)
    struct anv_address status_addr =
       anv_cmd_buffer_temporary_state_address(cmd, status_state);
 
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_HUC_STATUS2_MMIO_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = status_addr;
-   }
+   struct mi_builder b;
+   mi_builder_init(&b, cmd->device->info, &cmd->batch);
+   mi_store(&b, mi_mem32(status_addr),
+            mi_cs_reg32(ANV_HUC_STATUS2_MMIO_OFFSET));
 
    anv_batch_emit(&cmd->batch, GENX(HUC_START), start) {
       start.LastStreamObject = true;
@@ -1617,6 +1612,8 @@ anv_h265_brc_emit_huc_flush_and_status(struct anv_cmd_buffer *cmd)
    struct anv_video_session *vid = cmd->video.vid;
    struct anv_address pak_mmio_addr =
       ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_MMIO_SEM);
+   struct mi_builder b;
+   mi_builder_init(&b, cmd->device->info, &cmd->batch);
 
    anv_batch_emit(&cmd->batch, GENX(VD_PIPELINE_FLUSH), flush) {
       flush.HEVCPipelineDone = true;
@@ -1631,11 +1628,8 @@ anv_h265_brc_emit_huc_flush_and_status(struct anv_cmd_buffer *cmd)
       sdi.ImmediateData = ANV_HUC_HEVC_BRC_REENCODE_MASK;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_HUC_STATUS_MMIO_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = pak_mmio_addr;
-   }
+   mi_store(&b, mi_mem32(pak_mmio_addr),
+            mi_cs_reg32(ANV_HUC_STATUS_MMIO_OFFSET));
 
 #if GFX_VERx10 < 125
    struct anv_address huc_err_addr =
@@ -1646,11 +1640,8 @@ anv_h265_brc_emit_huc_flush_and_status(struct anv_cmd_buffer *cmd)
       sdi.ImmediateData = ANV_HUC_HEVC_BRC_ERROR_MASK;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_HUC_STATUS_MMIO_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = huc_err_addr;
-   }
+   mi_store(&b, mi_mem32(huc_err_addr),
+            mi_cs_reg32(ANV_HUC_STATUS_MMIO_OFFSET));
 
    anv_batch_emit(&cmd->batch, GENX(MI_CONDITIONAL_BATCH_BUFFER_END), cbbe) {
       cbbe.CompareOperation = MADEqualIDD;
@@ -1702,11 +1693,10 @@ anv_h265_brc_emit_huc_tail(struct anv_cmd_buffer *cmd)
    struct anv_address status_addr =
       anv_cmd_buffer_temporary_state_address(cmd, status_state);
 
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_HUC_STATUS2_MMIO_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = status_addr;
-   }
+   struct mi_builder b;
+   mi_builder_init(&b, cmd->device->info, &cmd->batch);
+   mi_store(&b, mi_mem32(status_addr),
+            mi_cs_reg32(ANV_HUC_STATUS2_MMIO_OFFSET));
 
    anv_batch_emit(&cmd->batch, GENX(HUC_START), start) {
       start.LastStreamObject = true;
@@ -2788,11 +2778,13 @@ anv_av1_brc_emit_huc_tail(struct anv_cmd_buffer *cmd)
    if (status_state.map == NULL)
       return;
 
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_HUC_STATUS2_MMIO_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = anv_cmd_buffer_temporary_state_address(cmd, status_state);
-   }
+   struct anv_address status_addr =
+      anv_cmd_buffer_temporary_state_address(cmd, status_state);
+   struct mi_builder b;
+   mi_builder_init(&b, cmd->device->info, &cmd->batch);
+
+   mi_store(&b, mi_mem32(status_addr),
+            mi_cs_reg32(ANV_HUC_STATUS2_MMIO_OFFSET));
 
    anv_batch_emit(&cmd->batch, GENX(HUC_START), start) {
       start.LastStreamObject = true;
@@ -2809,11 +2801,8 @@ anv_av1_brc_emit_huc_tail(struct anv_cmd_buffer *cmd)
       sdi.ImmediateData = ANV_HUC_AV1_BRC_REENCODE_MASK;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-      srm.RegisterAddress = ANV_HUC_STATUS_MMIO_OFFSET;
-      srm.AddCSMMIOStartOffset = 1;
-      srm.MemoryAddress = pak_mmio_addr;
-   }
+   mi_store(&b, mi_mem32(pak_mmio_addr),
+            mi_cs_reg32(ANV_HUC_STATUS_MMIO_OFFSET));
 }
 
 static void
