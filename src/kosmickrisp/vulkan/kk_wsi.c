@@ -12,6 +12,8 @@
 #include "kk_entrypoints.h"
 #include "kk_image.h"
 #include "kk_instance.h"
+#include "kk_sync.h"
+#include "vk_semaphore.h"
 #include "wsi_common.h"
 
 #include "kosmickrisp/bridge/mtl_bridge.h"
@@ -91,6 +93,34 @@ kk_encode_drawable_present(VkCommandBuffer vk_cmd, void *drawable)
 }
 
 static void *
+kk_get_mtl_device(VkDevice device)
+{
+   VK_FROM_HANDLE(kk_device, dev, device);
+   return dev->mtl_handle;
+}
+
+static void *
+kk_get_image_mtl_texture(VkImage vk_image)
+{
+   VK_FROM_HANDLE(kk_image, image, vk_image);
+   assert(image->plane_count == 1);
+   return image->planes[0].mtl_handle;
+}
+
+static void *
+kk_get_semaphore_mtl_shared_event(VkSemaphore semaphore)
+{
+   VK_FROM_HANDLE(vk_semaphore, sem, semaphore);
+   struct vk_sync *sync = vk_semaphore_get_active_sync(sem);
+   if (!sync || sync->type != &kk_sync_type)
+      return NULL;
+
+   struct kk_sync_timeline *timeline =
+      container_of(sync, struct kk_sync_timeline, base);
+   return timeline->mtl_handle;
+}
+
+static void *
 kk_get_mtl4_command_queue(VkDevice device)
 {
    VK_FROM_HANDLE(kk_device, dev, device);
@@ -126,6 +156,9 @@ kk_init_wsi(struct kk_physical_device *pdev)
    if (result != VK_SUCCESS)
       return result;
 
+   wsi->metal.get_mtl_device = kk_get_mtl_device;
+   wsi->metal.get_image_mtl_texture = kk_get_image_mtl_texture;
+   wsi->metal.get_semaphore_mtl_shared_event = kk_get_semaphore_mtl_shared_event;
    wsi->metal.bind_drawable_to_vkimage = kk_bind_drawable_to_vkimage;
    wsi->metal.encode_drawable_present = kk_encode_drawable_present;
    wsi->metal.cmd_blit_image = kk_wsi_cmd_blit_image;
