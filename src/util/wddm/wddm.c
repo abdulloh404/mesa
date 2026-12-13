@@ -3,14 +3,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define WIN32_NO_STATUS
 #include <windows.h>
+#include <winnt.h>
+#include <winternl.h>
+#undef WIN32_NO_STATUS
+#include <ntstatus.h>
 
 #include <winddk_compat.h>
 #include <d3dkmthk.h>
 #include <d3dukmdt.h>
-#include <winnt.h>
-#include <winternl.h>
-#include <ntstatus.h>
 
 #include "util/log.h"
 #include "util/u_math.h"
@@ -107,7 +109,7 @@ load_d3dkmt(struct wddm_device *device)
 struct wddm_device *
 wddm_open_device_by_luid(const struct wddm_luid *luid)
 {
-   struct wddm_device *device = calloc(sizeof(*device), 1);
+   struct wddm_device *device = calloc(1, sizeof(*device));
    if (!device)
       return NULL;
 
@@ -153,7 +155,7 @@ wddm_open_device_by_luid(const struct wddm_luid *luid)
 struct wddm_device *
 wddm_open_device_by_pci_id(uint16_t vendor_id, uint16_t device_id)
 {
-   struct wddm_device *device = calloc(sizeof(*device), 1);
+   struct wddm_device *device = calloc(1, sizeof(*device));
    if (!device)
       return NULL;
 
@@ -169,7 +171,7 @@ wddm_open_device_by_pci_id(uint16_t vendor_id, uint16_t device_id)
       free(device);
       return NULL;
    }
-   adapters.pAdapters = calloc(sizeof(*adapters.pAdapters), adapters.NumAdapters);
+   adapters.pAdapters = calloc(adapters.NumAdapters, sizeof(*adapters.pAdapters));
    status = device->d3dkmt.cb.enum_adapters3(&adapters);
    if (!NT_SUCCESS(status)) {
       FreeLibrary(device->d3dkmt.gdi32);
@@ -178,7 +180,7 @@ wddm_open_device_by_pci_id(uint16_t vendor_id, uint16_t device_id)
       return NULL;
    }
 
-   ssize_t found = -1;
+   int64_t found = -1;
    for (size_t i = 0; i < adapters.NumAdapters; i++) {
       D3DKMT_QUERY_DEVICE_IDS ids = {};
       D3DKMT_QUERYADAPTERINFO query = {
