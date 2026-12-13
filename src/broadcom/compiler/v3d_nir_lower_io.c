@@ -865,12 +865,6 @@ v3d_nir_lower_io(nir_shader *s, struct v3d_compile *c)
 
                 if (c->s->info.stage == MESA_SHADER_GEOMETRY) {
                         emit_gs_prolog(c, &b, impl, &state);
-                } else if (c->s->info.stage == MESA_SHADER_TESS_CTRL && c->devinfo->ver < 71) {
-                        b.cursor = nir_before_impl(impl);
-                        for (int r = 0; r < c->vpm_output_size; r++) {
-                                state.tcs.out_vars[r] = nir_local_variable_create(impl, glsl_uint_type(), "tcs_out");
-                                nir_store_var(&b, state.tcs.out_vars[r], nir_imm_int(&b, 0), 0x1);
-                        }
                 }
 
                 nir_foreach_block(block, impl) {
