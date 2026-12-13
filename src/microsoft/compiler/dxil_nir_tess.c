@@ -202,36 +202,109 @@ end_tcs_loop(nir_builder *b, struct tcs_patch_loop_state *state)
    *state = (struct tcs_patch_loop_state ){ 0 };
 }
 
+static unsigned
+src_region(const nir_src *src)
+{
+   if (nir_src_is_if(src))
+      return nir_cf_node_as_block(nir_cf_node_prev(&nir_src_use_if(src)->cf_node))->index;
+   return nir_src_use_instr(src)->index;
+}
+
+/* Assign a region ID to every instruction and block end, incrementing at each
+ * top-level TCS barrier(). Returns the number of barriers found. */
+static unsigned
+assign_barrier_regions(nir_function_impl *impl)
+{
+   unsigned region = 0;
+   nir_foreach_block(block, impl) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_intrinsic &&
+             is_memory_barrier_tcs_patch(nir_instr_as_intrinsic(instr))) {
+            /* GL tessellation requires barrier() at top-level control flow. */
+            assert(block->cf_node.parent->type == nir_cf_node_function);
+            region++;
+         }
+         instr->index = region;
+      }
+      block->index = region;
+   }
+   return region;
+}
+
+static nir_deref_instr *
+clone_deref_to_region(nir_builder *b, nir_deref_instr *deref, unsigned region)
+{
+   if (deref->instr.index == region)
+      return deref;
+
+   nir_instr *clone = nir_instr_clone(b->shader, &deref->instr);
+   nir_deref_instr *new_deref = nir_instr_as_deref(clone);
+   if (deref->deref_type != nir_deref_type_var) {
+      nir_deref_instr *parent = nir_src_as_deref(deref->parent);
+      if (parent) {
+         parent = clone_deref_to_region(b, parent, region);
+         new_deref->parent = nir_src_for_ssa(&parent->def);
+      }
+   }
+   clone->index = region;
+   nir_builder_instr_insert(b, clone);
+   return new_deref;
+}
+
+/* Before modifying control flow, partition PatchConstantFunc at barriers,
+ * rematerialize cross-region derefs, and localize cross-region
+ * load_invocation_id uses in reverse order. Returns the barrier count. */
+static unsigned
+prepare_barrier_regions(nir_function_impl *impl)
+{
+   nir_rematerialize_derefs_in_use_blocks_impl(impl);
+   unsigned num_barriers = assign_barrier_regions(impl);
+   if (num_barriers == 0)
+      return 0;
+
+   nir_builder b = nir_builder_create(impl);
+   nir_foreach_block_reverse(block, impl) {
+      nir_foreach_instr_reverse_safe(instr, block) {
+         nir_def *def = nir_instr_def(instr);
+         if (!def)
+            continue;
+         unsigned def_region = instr->index;
+
+         if (instr->type == nir_instr_type_deref) {
+            nir_deref_instr *deref = nir_instr_as_deref(instr);
+            nir_foreach_use_including_if_safe(src, def) {
+               unsigned use_region = src_region(src);
+               if (use_region == def_region)
+                  continue;
+               b.cursor = nir_before_src(src);
+               nir_deref_instr *cloned = clone_deref_to_region(&b, deref, use_region);
+               nir_src_rewrite(src, &cloned->def);
+            }
+         } else if (instr->type == nir_instr_type_intrinsic &&
+                    nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_load_invocation_id) {
+            nir_foreach_use_including_if_safe(src, def) {
+               unsigned use_region = src_region(src);
+               if (use_region == def_region)
+                  continue;
+               b.cursor = nir_before_src(src);
+               nir_def *local_id = nir_load_invocation_id(&b);
+               nir_def_instr(local_id)->index = use_region;
+               nir_src_rewrite(src, local_id);
+            }
+            if (list_is_empty(&def->uses))
+               nir_instr_remove(instr);
+         }
+      }
+   }
+   return num_barriers;
+}
+
 static void
 wrap_tcs_invocation_loops(nir_function_impl *impl)
 {
-   /* Now, the patch constant function needs to be split into blocks and loops.
-    * The series of instructions up to the first block containing a load_invocation_id
-    * will run sequentially. Then a loop is inserted so load_invocation_id will load the
-    * loop counter. This loop continues until a barrier is reached, when the loop
-    * is closed and the process begins again.
-    *
-    * First, sink load_invocation_id so that each use has its own local load.
-    * This ensures the load sits in the same pre/post-barrier region as its
-    * use, which the loop-wrapping pass below relies on -- even for single-use
-    * loads whose use sits across a barrier.
-    */
+   prepare_barrier_regions(impl);
+
    nir_builder b = nir_builder_create(impl);
-   nir_foreach_block(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
-         if (instr->type != nir_instr_type_intrinsic)
-            continue;
-         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
-         if (intr->intrinsic != nir_intrinsic_load_invocation_id ||
-             list_is_empty(&intr->def.uses))
-            continue;
-         nir_foreach_use_including_if_safe(src, &intr->def) {
-            b.cursor = nir_before_src(src);
-            nir_src_rewrite(src, nir_load_invocation_id(&b));
-         }
-         nir_instr_remove(instr);
-      }
-   }
 
    /* Now replace those invocation ID loads with loads of a local variable that's used as a loop counter */
    nir_variable *loop_var = NULL;
