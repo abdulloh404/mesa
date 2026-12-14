@@ -96,11 +96,18 @@ fill_task(struct rkt_ml_subgraph *subgraph,
     */
    if (rkt_is_rk356x(subgraph) && !operation->conv.depthwise)
       task->output_channels = align(MAX2(operation->output.channels, 16), 16);
-   if (operation->conv.depthwise) {
+   if (operation->conv.depthwise && !rkt_is_rk356x(subgraph)) {
       if (task->output_channels_real <= 32)
          task->output_channels *= 2;
       task->output_channels = align(task->output_channels, 64);
    }
+   /*
+    * RK356x depthwise: the vendor writes the channel count itself (0x1f
+    * for 32 channels); padding 32 to 64 left the DPU waiting and the job
+    * timed out.
+    */
+   if (operation->conv.depthwise && rkt_is_rk356x(subgraph))
+      task->output_channels = align(MAX2(operation->output.channels, 16), 16);
 
    task->output_zero_point = operation->output.zero_point;
    task->output_scale = operation->output.scale;
