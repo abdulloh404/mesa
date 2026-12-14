@@ -957,7 +957,7 @@ radv_device_init_cache_key(struct radv_device *device)
    _mesa_blake3_final(&ctx, device->cache_hash);
 }
 
-static void
+static VkResult
 radv_create_gfx_preamble(struct radv_device *device)
 {
    struct radv_cmd_stream *cs;
@@ -965,7 +965,7 @@ radv_create_gfx_preamble(struct radv_device *device)
 
    result = radv_create_cmd_stream(device, AMD_IP_GFX, false, &cs);
    if (result != VK_SUCCESS)
-      return;
+      return result;
 
    radeon_check_space(device->ws, cs->b, 512);
 
@@ -983,8 +983,7 @@ radv_create_gfx_preamble(struct radv_device *device)
 
    void *map = radv_buffer_map(device->ws, device->gfx_init);
    if (!map) {
-      radv_bo_destroy(device, NULL, device->gfx_init);
-      device->gfx_init = NULL;
+      result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto fail;
    }
    memcpy(map, cs->b->buf, cs->b->cdw * 4);
@@ -993,6 +992,7 @@ radv_create_gfx_preamble(struct radv_device *device)
    device->gfx_init_size_dw = cs->b->cdw;
 fail:
    radv_destroy_cmd_stream(device, cs);
+   return result;
 }
 
 /* For MSAA sample positions. */
@@ -1407,7 +1407,7 @@ radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amd
    *options = (struct radv_amdgpu_winsys_options){
       .is_virtio =
          pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU_VPIPE || pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO,
-      .chain_ib = !RADV_DEBUG(instance, NO_IB_CHAINING),
+      .vm_pad_1page = radv_use_vm_pad_1page(pdev),
       .debug_all_bos = RADV_DEBUG(instance, ALL_BOS),
       .debug_log_bos = RADV_DEBUG(instance, HANG),
       .debug_vm = RADV_DEBUG(instance, VM),
@@ -1821,8 +1821,11 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
          goto fail;
    }
 
-   if (pdev->info.has_graphics && !RADV_DEBUG(instance, NO_IB_CHAINING))
-      radv_create_gfx_preamble(device);
+   if (pdev->info.has_graphics) {
+      result = radv_create_gfx_preamble(device);
+      if (result != VK_SUCCESS)
+         goto fail;
+   }
 
    if (device->vk.enabled_features.performanceCounterQueryPools) {
       result = radv_device_init_perf_counter(device);
@@ -1987,7 +1990,8 @@ radv_GetMemoryFdKHR(VkDevice _device, const VkMemoryGetFdInfoKHR *pGetFdInfo, in
    if (memory->image) {
       struct radv_image *image = memory->image;
 
-      radv_image_bo_set_metadata(device, image, memory->bo);
+      if (!radv_image_bo_set_metadata(device, image, memory->bo))
+         return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
    }
 
    bool ret = device->ws->buffer_get_fd(device->ws, memory->bo, pFD);
