@@ -213,16 +213,10 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
            task->stride_y + task->weights_height + 1));
    EMIT(REG_CNA_CONV_CON3, CNA_CONV_CON3_CONV_X_STRIDE(task->stride_x) |
                               CNA_CONV_CON3_CONV_Y_STRIDE(task->stride_y));
-   /* CONV_CON4: RGB_BYTELENGTH per TRM (page 418). Required to be non-zero
-    * to start CNA pipeline (verified by experiment on RK3568). For ARGB
-    * mode (3-channel RGB) this is the byte length of the input image.
-    * For non-ARGB modes the value isn't used by the conv path but the
-    * register MUST be non-zero or CNA's OP_ENABLE entry is rejected.
-    * Use input_width * input_height * input_channels as a safe per-task
-    * input byte count. */
-   EMIT(REG_CNA_CONV_CON4,
-        CNA_CONV_CON4_RGB_BYTELENGTH(
-           task->input_width * task->input_height * task->input_channels));
+   /* CONV_CON4 (RGB_BYTELENGTH in the RK3568 TRM): 0 in every vendor
+    * RK356x stream seen. */
+   if (rk356x)
+      emit_raw(regs, CNA | 0x1, 0x1018, 0);
    EMIT(REG_CNA_DATA_SIZE0,
         CNA_DATA_SIZE0_DATAIN_WIDTH(task->input_width) |
            CNA_DATA_SIZE0_DATAIN_HEIGHT(task->input_height));
@@ -308,14 +302,17 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
         rkt_get_tensor(subgraph, operation->input.index)->phys_addr +
            task->input_offset);
    EMIT(REG_CNA_FC_CON2, 0);
-   /* DMA_CON0: FETCH_PIXEL_LEN (bits 15:8) is the per-surface feature fetch
-    * length. Mesa previously omitted this field, leaving it 0 which causes
-    * CNA to fetch zero feature data per surface on RK3568. Set to input
-    * width as a safe default — matches per-row fetch count. */
-   EMIT(REG_CNA_DMA_CON0,
-        CNA_DMA_CON0_WEIGHT_BURST_LEN(15) |
-        CNA_DMA_CON0_FETCH_PIXEL_LEN(task->input_width) |
-        CNA_DMA_CON0_DATA_BURST_LEN(15));
+   if (rk356x) {
+      /*
+       * Burst lengths and bits 8-15 (FETCH_PIXEL_LEN in the RK3568 TRM):
+       * the vendor writes 0x00171c07 for every RK356x convolution seen,
+       * whatever the input width.
+       */
+      EMIT(REG_CNA_DMA_CON0, 0x00171c07);
+   } else {
+      EMIT(REG_CNA_DMA_CON0, CNA_DMA_CON0_WEIGHT_BURST_LEN(15) |
+                                CNA_DMA_CON0_DATA_BURST_LEN(15));
+   }
    EMIT(REG_CNA_DMA_CON1, CNA_DMA_CON1_LINE_STRIDE(task->input_line_stride));
    EMIT(REG_CNA_DMA_CON2, CNA_DMA_CON2_SURF_STRIDE(task->input_surface_stride));
 
@@ -346,6 +343,9 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
          emit_raw(regs, CNA | 0x1, REG_CNA_DCOMP_ADDR0 + 4 * i, 0);
       for (unsigned i = 0; i < 8; i++)
          emit_raw(regs, CNA | 0x1, 0x1130 + 4 * i, 0);
+      /* The vendor also clears 0x1210-0x1230; what they hold is unknown. */
+      for (unsigned i = 0; i < 9; i++)
+         emit_raw(regs, CNA | 0x1, 0x1210 + 4 * i, 0);
    } else {
       EMIT(REG_CNA_DCOMP_AMOUNT0, 0);
       EMIT(REG_CNA_DCOMP_AMOUNT1, 0);
