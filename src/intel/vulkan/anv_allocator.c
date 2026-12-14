@@ -28,6 +28,7 @@
 #include <sys/mman.h>
 
 #include "anv_private.h"
+#include "anv_bo_heap.h"
 #include "anv_bo_stats.h"
 #include "anv_slab_bo.h"
 
@@ -1674,7 +1675,9 @@ anv_device_alloc_bo(struct anv_device *device,
 
    uint32_t alignment = anv_bo_vma_calc_alignment_requirement(device, alloc_flags, size);
    /* calling in here to avoid the 4k size promotion */
-   *bo_out = anv_slab_bo_alloc(device, name, size, alignment, alloc_flags);
+   *bo_out = anv_bo_heap_alloc(device, name, size, alignment, alloc_flags);
+   if (*bo_out == NULL)
+      *bo_out = anv_slab_bo_alloc(device, name, size, alignment, alloc_flags);
    if (*bo_out) {
       if (alloc_flags & ANV_BO_ALLOC_AUX_CCS)
          (*bo_out)->ccs_offset = ccs_offset;
@@ -2183,8 +2186,12 @@ anv_device_release_bo(struct anv_device *device,
       return;
 
    if (bo->parent) {
-      if (p_atomic_dec_zero(&bo->refcount))
-         anv_slab_bo_free(device, bo);
+      if (p_atomic_dec_zero(&bo->refcount)) {
+         if (bo->from_bo_heap)
+            anv_bo_heap_free(device, bo);
+         else
+            anv_slab_bo_free(device, bo);
+      }
       return;
    }
 

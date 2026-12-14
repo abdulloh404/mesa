@@ -519,6 +519,11 @@ struct anv_bo {
    /** Slab entry for the slab allocator */
    struct pb_slab_entry slab_entry;
 
+   /** True if this BO was suballocated from anv_bo_heap (slab_parent is
+    * then the backing block)
+    */
+   bool from_bo_heap:1;
+
    /** True if this BO wraps a host pointer */
    bool from_host_ptr:1;
 
@@ -1926,6 +1931,7 @@ enum anv_debug {
    ANV_DEBUG_GFX_DIRTY                  = BITFIELD_BIT(14),
    ANV_DEBUG_GFX_HW_STATE_DIRTY         = BITFIELD_BIT(15),
    ANV_DEBUG_BO_STATS                   = BITFIELD_BIT(16),
+   ANV_DEBUG_BO_HEAP                    = BITFIELD_BIT(17),
 };
 
 extern enum anv_debug anv_debug;
@@ -2933,6 +2939,9 @@ struct anv_device {
 
    /** BO memory statistics, NULL unless ANV_DEBUG=bo-stats */
    struct anv_bo_stats *bo_stats;
+
+   /** Best fit suballocator (see anv_bo_heap.c), NULL if disabled */
+   struct anv_bo_heaps *bo_heaps;
 
    struct {
       mtx_t mutex;

@@ -33,6 +33,7 @@
 #include "anv_private.h"
 #include "anv_measure.h"
 #include "anv_shader.h"
+#include "anv_bo_heap.h"
 #include "anv_bo_stats.h"
 #include "anv_slab_bo.h"
 #include "util/u_debug.h"
@@ -997,6 +998,9 @@ VkResult anv_CreateDevice(
    if (!anv_slab_bo_init(device))
       goto fail_cache;
 
+   if (!anv_bo_heap_init(device))
+      goto fail_slab;
+
    anv_bo_pool_init(&device->batch_bo_pool, device, "batch",
                     ANV_BO_ALLOC_BATCH_BUFFER_FLAGS);
    if (device->vk.enabled_extensions.KHR_acceleration_structure) {
@@ -1493,6 +1497,8 @@ VkResult anv_CreateDevice(
    if (device->vk.enabled_extensions.KHR_acceleration_structure)
       anv_bo_pool_finish(&device->bvh_bo_pool);
    anv_bo_pool_finish(&device->batch_bo_pool);
+   anv_bo_heap_deinit(device);
+ fail_slab:
    anv_slab_bo_deinit(device);
  fail_cache:
    anv_bo_cache_finish(&device->bo_cache);
@@ -1648,6 +1654,7 @@ void anv_DestroyDevice(
       anv_bo_pool_finish(&device->bvh_bo_pool);
    anv_bo_pool_finish(&device->batch_bo_pool);
 
+   anv_bo_heap_deinit(device);
    anv_slab_bo_deinit(device);
    anv_bo_cache_finish(&device->bo_cache);
    anv_bo_stats_finish(device);

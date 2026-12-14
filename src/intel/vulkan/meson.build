@@ -216,6 +216,8 @@ libanv_files = files(
   'anv_astc_emu.c',
   'anv_batch_chain.c',
   'anv_blorp.c',
+  'anv_bo_heap.c',
+  'anv_bo_heap.h',
   'anv_bo_stats.c',
   'anv_bo_stats.h',
   'anv_buffer.c',
@@ -436,6 +438,31 @@ if with_tests
       [
         'tests/anv_slab_bo_test.c',
         'tests/anv_slab_bo_test.cpp',
+        anv_entrypoints[0]
+      ],
+      c_args : [ sse2_args ],
+      link_with : libvulkan_intel_test,
+      dependencies : [
+        idep_gtest, idep_intel_driver_ds, anv_deps,
+      ],
+      include_directories : [
+        inc_include, inc_src, inc_intel, inc_compiler, inc_nir
+      ],
+      link_args : ['-Wl,--wrap=anv_device_release_bo,--wrap=anv_device_alloc_bo']
+    ),
+    suite : ['intel'],
+    protocol : 'gtest',
+    is_parallel : false,
+    timeout : 60,
+  )
+
+  test(
+    'anv_bo_heap_test',
+    executable(
+      'anv_bo_heap_test',
+      [
+        'tests/anv_bo_heap_test.c',
+        'tests/anv_bo_heap_test.cpp',
         anv_entrypoints[0]
       ],
       c_args : [ sse2_args ],

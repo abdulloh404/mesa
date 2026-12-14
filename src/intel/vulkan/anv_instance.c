@@ -6,6 +6,7 @@
 #include "anv_api_version.h"
 
 static const struct debug_control debug_control[] = {
+   { "bo-heap",                   ANV_DEBUG_BO_HEAP},
    { "bo-stats",                  ANV_DEBUG_BO_STATS},
    { "desc-dirty",                ANV_DEBUG_DESCRIPTOR_DIRTY},
    { "dgc-dump",                  ANV_DEBUG_DGC_DUMP},
