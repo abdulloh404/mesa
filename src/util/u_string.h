@@ -125,6 +125,9 @@ util_asprintf(char **str, const char *fmt, ...)
 char *
 strdup_wstr_utf8(const wchar_t *wstr);
 
+wchar_t *
+strdup_utf8_wstr(const char *str);
+
 #endif /* DETECT_OS_WINDOWS */
 
 #ifdef __cplusplus
