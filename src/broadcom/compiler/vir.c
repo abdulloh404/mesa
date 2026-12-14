@@ -1257,6 +1257,29 @@ v3d_nir_lower_gs_early(struct v3d_compile *c)
 }
 
 
+/* Lowers indirect access to per-patch variables (tess levels and
+ * patch-qualified user varyings) to if-else trees. Per-vertex arrays are
+ * indexed dynamically by design and must keep their load/store_per_vertex_*
+ * form, so only patch variables go into the set.
+ */
+static bool
+v3d_lower_tess_patch_indirect_derefs(nir_shader *s)
+{
+        struct set *vars = _mesa_pointer_set_create(NULL);
+        nir_foreach_variable_with_modes(var, s,
+                                        nir_var_shader_in | nir_var_shader_out) {
+                if (var->data.patch)
+                        _mesa_set_add(vars, var);
+        }
+
+        bool progress = false;
+        if (vars->entries > 0)
+                progress = nir_lower_indirect_var_derefs_to_if_else_trees(s, vars);
+
+        _mesa_set_destroy(vars, NULL);
+        return progress;
+}
+
 static void
 v3d_nir_lower_tcs_early(struct v3d_compile *c)
 {
@@ -1279,6 +1302,7 @@ v3d_nir_lower_tcs_early(struct v3d_compile *c)
         v3d_optimize_nir(c, c->s);
         NIR_PASS(_, c->s, nir_remove_dead_variables, nir_var_shader_in, NULL);
 
+        NIR_PASS(_, c->s, v3d_lower_tess_patch_indirect_derefs);
         NIR_PASS(_, c->s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
                  type_size_vec4,
                  (nir_lower_io_options)0);
@@ -1310,6 +1334,7 @@ v3d_nir_lower_tes_early(struct v3d_compile *c)
         if (c->tes_key->per_vertex_point_size)
                 NIR_PASS(_, c->s, nir_lower_point_size, 1.0f, 0.0f);
 
+        NIR_PASS(_, c->s, v3d_lower_tess_patch_indirect_derefs);
         NIR_PASS(_, c->s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
                  type_size_vec4,
                  (nir_lower_io_options)0);
