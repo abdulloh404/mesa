@@ -324,24 +324,36 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
     * AMOUNT0-7 = 0 (decompression disabled). */
    EMIT(REG_CNA_DCOMP_CTRL, 0);
    EMIT(REG_CNA_DCOMP_REGNUM, 0);
-   {
-      uint32_t weight_pa = rkt_resource(operation->conv.weights)->phys_addr;
-      emit_raw(regs, CNA | 0x1, 0x1110, weight_pa);  /* DCOMP_ADDR0 */
-      emit_raw(regs, CNA | 0x1, 0x1114, 0);          /* DCOMP_ADDR1 */
-      emit_raw(regs, CNA | 0x1, 0x1118, 0);          /* DCOMP_ADDR2 */
-      emit_raw(regs, CNA | 0x1, 0x111c, 0);          /* DCOMP_ADDR3 */
-      emit_raw(regs, CNA | 0x1, 0x1120, 0);          /* DCOMP_ADDR4 */
-      emit_raw(regs, CNA | 0x1, 0x1124, 0);          /* DCOMP_ADDR5 */
-      emit_raw(regs, CNA | 0x1, 0x1128, 0);          /* DCOMP_ADDR6 */
-      emit_raw(regs, CNA | 0x1, 0x112c, 0);          /* DCOMP_ADDR7 */
-      emit_raw(regs, CNA | 0x1, 0x1130, 0);          /* DCOMP_AMOUNT0 */
-      emit_raw(regs, CNA | 0x1, 0x1134, 0);          /* DCOMP_AMOUNT1 */
-      emit_raw(regs, CNA | 0x1, 0x1138, 0);          /* DCOMP_AMOUNT2 */
-      emit_raw(regs, CNA | 0x1, 0x113c, 0);          /* DCOMP_AMOUNT3 */
-      emit_raw(regs, CNA | 0x1, 0x1140, 0);          /* DCOMP_AMOUNT4 */
-      emit_raw(regs, CNA | 0x1, 0x1144, 0);          /* DCOMP_AMOUNT5 */
-      emit_raw(regs, CNA | 0x1, 0x1148, 0);          /* DCOMP_AMOUNT6 */
-      emit_raw(regs, CNA | 0x1, 0x114c, 0);          /* DCOMP_AMOUNT7 */
+   EMIT(REG_CNA_DCOMP_ADDR0, rkt_resource(operation->weights)->phys_addr);
+
+   if (rk356x) {
+      /*
+       * RK356x decompression block: 8 ADDR words at 0x1110-0x112c and 8
+       * AMOUNT words at 0x1130-0x114c, where RK3588 has one ADDR and 16
+       * AMOUNTs from 0x1140. Decompression stays off: ADDR0 is the weight
+       * base, the rest is zero.
+       */
+      for (unsigned i = 1; i < 8; i++)
+         emit_raw(regs, CNA | 0x1, REG_CNA_DCOMP_ADDR0 + 4 * i, 0);
+      for (unsigned i = 0; i < 8; i++)
+         emit_raw(regs, CNA | 0x1, 0x1130 + 4 * i, 0);
+   } else {
+      EMIT(REG_CNA_DCOMP_AMOUNT0, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT1, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT2, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT3, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT4, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT5, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT6, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT7, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT8, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT9, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT10, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT11, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT12, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT13, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT14, 0);
+      EMIT(REG_CNA_DCOMP_AMOUNT15, 0);
    }
 
    /*
