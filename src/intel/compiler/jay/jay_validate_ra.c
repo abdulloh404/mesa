@@ -148,7 +148,7 @@ validate_block(jay_function *func, jay_block *block, struct regfile *blocks)
       }
 
       /* Record destinations */
-      jay_foreach_dst(I, dst) {
+      jay_foreach_ssa_dst(I, dst) {
          ok &= validate_regblock(shader, dst);
 
          if (jay_channel(dst, 0) != JAY_SENTINEL) {

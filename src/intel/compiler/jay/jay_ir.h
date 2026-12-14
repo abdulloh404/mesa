@@ -1647,8 +1647,12 @@ jay_first_predecessor(jay_block *block, enum jay_file file)
       for (jay_def d = (_d ? I->cond_flag : I->dst); !jay_is_null(d);          \
            d = jay_null())
 
-#define jay_foreach_dst_index(I, d, i)                                         \
+#define jay_foreach_ssa_dst(I, d)                                              \
    jay_foreach_dst(I, d)                                                       \
+      if (jay_is_ssa(d))
+
+#define jay_foreach_dst_index(I, d, i)                                         \
+   jay_foreach_ssa_dst(I, d)                                                   \
       jay_foreach_index(d, _c, i)
 
 /*

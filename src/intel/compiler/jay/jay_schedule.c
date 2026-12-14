@@ -314,7 +314,7 @@ adjust_demand_before(struct sched_ctx *ctx, jay_inst *I, signed *demand)
    assert(ctx->phase < POSTRA);
 
    /* Make destinations live */
-   jay_foreach_dst(I, dst) {
+   jay_foreach_ssa_dst(I, dst) {
       demand[dst.file] -= jay_num_regs(dst);
    }
 }
