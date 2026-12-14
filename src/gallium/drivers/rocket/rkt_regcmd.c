@@ -280,8 +280,21 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
 
    EMIT(REG_CNA_FC_CON0, 0);
    EMIT(REG_CNA_FC_CON1, 0);
-   EMIT(REG_CNA_PAD_CON0, CNA_PAD_CON0_PAD_LEFT(task->pad_left) |
-                             CNA_PAD_CON0_PAD_TOP(task->pad_top));
+   uint32_t pad_con0 = CNA_PAD_CON0_PAD_LEFT(task->pad_left) |
+                       CNA_PAD_CON0_PAD_TOP(task->pad_top);
+
+   /*
+    * RK356x has no PAD_CON1 (0x1184): the value padding is filled with, the
+    * input zero point in the NPU's signed representation, sits in the top
+    * half of PAD_CON0. The vendor rk3566 compiler writes 0xff80 there for
+    * a -128 int8 zero point, with 3x3 kernels too, where Mesa's RK3588 path
+    * would use 0x8080; so none of the RK3588 special cases are carried
+    * over (the add and depthwise ones have no vendor stream to check).
+    */
+   if (rk356x)
+      pad_con0 |= (uint32_t)(uint16_t)(task->input_zero_point - 0x80) << 16;
+
+   EMIT(REG_CNA_PAD_CON0, pad_con0);
    EMIT(REG_CNA_FEATURE_DATA_ADDR,
         rkt_get_tensor(subgraph, operation->input.index)->phys_addr +
            task->input_offset);
@@ -331,9 +344,13 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
       emit_raw(regs, CNA | 0x1, 0x114c, 0);          /* DCOMP_AMOUNT7 */
    }
 
+   /*
+    * The vendor rk3566 stream writes neither 0x1180 nor 0x1184. Where the
+    * single-channel CVT_CON5 value goes on RK356x is not known; keep it.
+    */
    if (task->input_channels_real == 1) {
       EMIT(REG_CNA_CVT_CON5, 65535);
-   } else {
+   } else if (!rk356x) {
       EMIT(REG_CNA_CVT_CON5, 0);
    }
 
@@ -349,7 +366,8 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
    if (operation->conv.depthwise && task->input_zero_point == 0x8b)
       pad_con1 = 0x0b0b;
 
-   EMIT(REG_CNA_PAD_CON1, pad_con1);
+   if (!rk356x)
+      EMIT(REG_CNA_PAD_CON1, pad_con1);
 
    /*
     * The vendor rk3566 compiler writes 1 here in every convolution task,
