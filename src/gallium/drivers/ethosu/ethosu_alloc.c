@@ -65,6 +65,7 @@ struct ethosu_sram_interval {
    unsigned size;
    unsigned offset;
    unsigned limit;
+   unsigned accesses;
    bool has_producer;
    bool has_consumer;
    bool is_live_in;
@@ -543,6 +544,7 @@ ethosu_mark_sram_interval_access(struct ethosu_sram_interval *intervals,
    idx = ethosu_sram_interval_root(intervals, idx);
    intervals[idx].first_use = MIN2(intervals[idx].first_use, op_idx);
    intervals[idx].last_use = MAX2(intervals[idx].last_use, op_idx);
+   intervals[idx].accesses++;
    if (write) {
       intervals[idx].has_producer = true;
    } else {
@@ -569,21 +571,12 @@ ethosu_mark_sram_feature_map(struct ethosu_sram_interval *intervals,
    fm->tiles.addresses[0] += intervals[idx].offset;
 }
 
-static uint64_t
-ethosu_place_sram_intervals(struct ethosu_sram_interval *intervals,
+static void
+ethosu_reset_sram_placement(struct ethosu_sram_interval *intervals,
                             unsigned tensor_count, unsigned npu_count,
                             const unsigned *coefficient_limits,
-                            struct ethosu_io_free_block *free_blocks,
-                            unsigned sram_size, unsigned reuse_delay,
-                            unsigned *largest_spill)
+                            unsigned sram_size, unsigned reuse_delay)
 {
-   unsigned free_count = 1;
-   uint64_t spilled_bytes = 0;
-
-   /* Let freed allocations coalesce with the unused end of SRAM. */
-   free_blocks[0] = (struct ethosu_io_free_block){.size = sram_size};
-   *largest_spill = 0;
-
    for (unsigned i = 0; i < tensor_count; i++) {
       struct ethosu_sram_interval *interval = &intervals[i];
       unsigned last_use;
@@ -602,6 +595,25 @@ ethosu_place_sram_intervals(struct ethosu_sram_interval *intervals,
          interval->limit = MIN2(interval->limit,
                                 coefficient_limits[time]);
    }
+}
+
+static uint64_t
+ethosu_place_sram_intervals(struct ethosu_sram_interval *intervals,
+                            unsigned tensor_count, unsigned npu_count,
+                            const unsigned *coefficient_limits,
+                            struct ethosu_io_free_block *free_blocks,
+                            unsigned sram_size, unsigned reuse_delay,
+                            unsigned *largest_spill)
+{
+   unsigned free_count = 1;
+   uint64_t spilled_bytes = 0;
+
+   /* Let freed allocations coalesce with the unused end of SRAM. */
+   free_blocks[0] = (struct ethosu_io_free_block){.size = sram_size};
+   *largest_spill = 0;
+
+   ethosu_reset_sram_placement(intervals, tensor_count, npu_count,
+                               coefficient_limits, sram_size, reuse_delay);
 
    for (unsigned time = 0; time < npu_count; time++) {
       for (unsigned i = 0; i < tensor_count; i++) {
@@ -641,6 +653,102 @@ ethosu_place_sram_intervals(struct ethosu_sram_interval *intervals,
          interval->offset = offset;
          interval->active = true;
       }
+   }
+
+   return spilled_bytes;
+}
+
+static int
+ethosu_compare_sram_interval_size(const void *lhs, const void *rhs)
+{
+   const struct ethosu_sram_interval *a =
+      *(const struct ethosu_sram_interval *const *)lhs;
+   const struct ethosu_sram_interval *b =
+      *(const struct ethosu_sram_interval *const *)rhs;
+
+   if (a->size != b->size)
+      return a->size > b->size ? -1 : 1;
+
+   /* Preserve tensor order for equally sized intervals. */
+   return (a > b) - (a < b);
+}
+
+static uint64_t
+ethosu_sram_spill_traffic(const struct ethosu_sram_interval *intervals,
+                          unsigned tensor_count)
+{
+   uint64_t traffic = 0;
+
+   for (unsigned i = 0; i < tensor_count; i++) {
+      const struct ethosu_sram_interval *interval = &intervals[i];
+
+      if (interval->offset == UINT_MAX)
+         traffic += (uint64_t)interval->size * interval->accesses;
+   }
+
+   return traffic;
+}
+
+static uint64_t
+ethosu_place_largest_sram_intervals_first(
+   struct ethosu_sram_interval *intervals, unsigned tensor_count,
+   unsigned npu_count, const unsigned *coefficient_limits, unsigned sram_size,
+   struct ethosu_sram_interval **candidates, struct ethosu_sram_interval **placed,
+   unsigned *largest_spill)
+{
+   unsigned candidate_count = 0, placed_count = 0;
+   uint64_t spilled_bytes = 0;
+
+   *largest_spill = 0;
+   ethosu_reset_sram_placement(intervals, tensor_count, npu_count,
+                               coefficient_limits, sram_size, 0);
+
+   for (unsigned i = 0; i < tensor_count; i++) {
+      struct ethosu_sram_interval *interval = &intervals[i];
+
+      if (ethosu_sram_interval_root(intervals, i) == i &&
+          interval->first_use != UINT_MAX && !interval->is_external_output &&
+          !interval->is_live_in && interval->has_producer &&
+          interval->has_consumer)
+         candidates[candidate_count++] = interval;
+   }
+
+   qsort(candidates, candidate_count, sizeof(*candidates),
+         ethosu_compare_sram_interval_size);
+
+   for (unsigned i = 0; i < candidate_count; i++) {
+      struct ethosu_sram_interval *interval = candidates[i];
+      unsigned offset = 0;
+
+      /* Only allocations with overlapping lifetimes occupy space for this
+       * interval. Scan them by address to find the first gap that fits. */
+      for (unsigned j = 0; j < placed_count; j++) {
+         const struct ethosu_sram_interval *other = placed[j];
+
+         if (other->last_use < interval->first_use ||
+             interval->last_use < other->first_use)
+            continue;
+         if (other->offset >= offset && other->offset - offset >= interval->size)
+            break;
+
+         offset = MAX2(offset, other->offset + other->size);
+      }
+
+      if (offset > interval->limit || interval->size > interval->limit - offset) {
+         spilled_bytes += interval->size;
+         if (interval->size <= sram_size)
+            *largest_spill = MAX2(*largest_spill, interval->size);
+         continue;
+      }
+
+      interval->offset = offset;
+      unsigned j = placed_count;
+      while (j > 0 && placed[j - 1]->offset > offset) {
+         placed[j] = placed[j - 1];
+         j--;
+      }
+      placed[j] = interval;
+      placed_count++;
    }
 
    return spilled_bytes;
@@ -783,9 +891,8 @@ ethosu_allocate_sram_feature_maps(struct ethosu_subgraph *subgraph,
                                   coefficient_limits, free_blocks, sram_size,
                                   ETHOSU_SRAM_REUSE_DELAY, &largest_spill);
 
-   /* When an activation that could fit in SRAM spills, try reusing SRAM as soon as its old
-    * contents are dead. Command generation still inserts waits for memory
-    * conflicts. Keep the original placement unless the retry spills less. */
+   /* Try alternative placements only when an activation that could fit in
+    * SRAM spills. The command generator accounts for reuse hazards. */
    if (largest_spill) {
       unsigned *offsets = malloc(tensor_count * sizeof(*offsets));
       if (offsets) {
@@ -797,11 +904,43 @@ ethosu_allocate_sram_feature_maps(struct ethosu_subgraph *subgraph,
             ethosu_place_sram_intervals(intervals, tensor_count, npu_count,
                                         coefficient_limits, free_blocks,
                                         sram_size, 0, &retry_largest_spill);
-         if (retry_spilled_bytes >= spilled_bytes ||
-             retry_largest_spill > largest_spill) {
+         if (retry_spilled_bytes < spilled_bytes &&
+             retry_largest_spill <= largest_spill) {
+            spilled_bytes = retry_spilled_bytes;
+            largest_spill = retry_largest_spill;
             for (unsigned i = 0; i < tensor_count; i++)
-               intervals[i].offset = offsets[i];
+               offsets[i] = intervals[i].offset;
          }
+
+         for (unsigned i = 0; i < tensor_count; i++)
+            intervals[i].offset = offsets[i];
+
+         if (largest_spill) {
+            uint64_t traffic = ethosu_sram_spill_traffic(intervals, tensor_count);
+            struct ethosu_sram_interval **order =
+               malloc(2 * sizeof(*order) * tensor_count);
+
+            if (order) {
+               uint64_t ordered_spilled_bytes =
+                  ethosu_place_largest_sram_intervals_first(
+                     intervals, tensor_count, npu_count, coefficient_limits,
+                     sram_size, order, order + tensor_count, &retry_largest_spill);
+
+               /* Equal-sized spills can have different costs, for example
+                * when several reused tensors share one SRAM interval. */
+               if (retry_largest_spill <= largest_spill &&
+                   (ordered_spilled_bytes < spilled_bytes ||
+                    (ordered_spilled_bytes == spilled_bytes &&
+                     ethosu_sram_spill_traffic(intervals, tensor_count) < traffic))) {
+                  for (unsigned i = 0; i < tensor_count; i++)
+                     offsets[i] = intervals[i].offset;
+               }
+               free(order);
+            }
+         }
+
+         for (unsigned i = 0; i < tensor_count; i++)
+            intervals[i].offset = offsets[i];
          free(offsets);
       }
    }
