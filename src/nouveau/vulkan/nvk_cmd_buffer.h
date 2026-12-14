@@ -372,8 +372,6 @@ nvk_cmd_buffer_push_indirect(struct nvk_cmd_buffer *cmd,
 
 void nvk_cmd_buffer_begin_graphics(struct nvk_cmd_buffer *cmd,
                                    const VkCommandBufferBeginInfo *pBeginInfo);
-void nvk_cmd_buffer_begin_compute(struct nvk_cmd_buffer *cmd,
-                                  const VkCommandBufferBeginInfo *pBeginInfo);
 
 void nvk_cmd_invalidate_graphics_state(struct nvk_cmd_buffer *cmd);
 void nvk_cmd_invalidate_compute_state(struct nvk_cmd_buffer *cmd);

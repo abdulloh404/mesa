@@ -17,6 +17,7 @@
 #include "nv_push_cl90b5.h"
 #include "nv_push_cla0c0.h"
 #include "cla1c0.h"
+#include "nv_push_clb1c0.h"
 #include "nv_push_clc3c0.h"
 #include "nv_push_clc397.h"
 
@@ -395,15 +396,87 @@ fail:
 }
 
 static VkResult
+nvk_queue_init_cache_state(struct nvk_queue *queue)
+{
+   struct nvk_device *dev = nvk_queue_device(queue);
+   struct nvk_queue_cache_state *cs = &queue->cache_state;
+
+   if (!(queue->engines & NVKMD_ENGINE_COMPUTE))
+      return VK_SUCCESS;
+
+   assert(queue->engines & NVKMD_ENGINE_3D);
+
+   /* Keep SKED between the two descriptor invalidations so each submit
+    * can select a single contiguous range of this immutable push.
+    */
+   uint32_t data[5];
+   struct nv_push push;
+   nv_push_init(&push, data, ARRAY_SIZE(data),
+                nvk_queue_subchannels_from_engines(queue->engines));
+   struct nv_push *p = &push;
+
+   P_IMMD_WORD(p, NV9097, INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI, {
+      .lines = LINES_ALL,
+   });
+   P_IMMD_WORD(p, NVA0C0, INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI, {
+      .lines = LINES_ALL,
+   });
+   cs->sked_start_B = nv_push_dw_count(p) * 4;
+   if (nvk_device_physical(dev)->info.cls_compute >= MAXWELL_COMPUTE_B)
+      P_IMMD_WORD(p, NVB1C0, INVALIDATE_SKED_CACHES, 0);
+   cs->sked_end_B = nv_push_dw_count(p) * 4;
+   P_IMMD_WORD(p, NVA0C0, INVALIDATE_SAMPLER_CACHE_NO_WFI, {
+      .lines = LINES_ALL,
+   });
+   P_IMMD_WORD(p, NV9097, INVALIDATE_SAMPLER_CACHE_NO_WFI, {
+      .lines = LINES_ALL,
+   });
+
+   /* Use the same upload ordering as shaders.  A separate queue push
+    * would force the kernel submission to split before the first command.
+    */
+   cs->size_B = nv_push_dw_count(p) * 4;
+   return nvk_heap_upload(dev, &dev->shader_heap, data, cs->size_B, 32,
+                          &cs->addr);
+}
+
+static VkResult
+nvk_queue_invalidate_caches(struct nvk_queue *queue,
+                            uint64_t image_seq, uint64_t sampler_seq)
+{
+   struct nvk_queue_cache_state *cs = &queue->cache_state;
+
+   /* Descriptor slots can be reused without rebinding the heap.  Each
+    * queue has to observe updates even if another queue flushed the map.
+    * CPU-written QMDs can change independently of either table.
+    */
+   const uint32_t start_B = image_seq != cs->image_seq ? 0 : cs->sked_start_B;
+   const uint32_t end_B = sampler_seq != cs->sampler_seq ? cs->size_B :
+                                                          cs->sked_end_B;
+   if (start_B == end_B)
+      return VK_SUCCESS;
+
+   cs->image_seq = image_seq;
+   cs->sampler_seq = sampler_seq;
+
+   const struct nvkmd_ctx_exec exec = {
+      .addr = cs->addr + start_B,
+      .size_B = end_B - start_B,
+   };
+   return nvkmd_ctx_exec(queue->exec_ctx, &queue->vk.base, 1, &exec);
+}
+
+static VkResult
 nvk_queue_submit_exec(struct nvk_queue *queue,
                       struct vk_queue_submit *submit)
 {
    struct nvk_device *dev = nvk_queue_device(queue);
    VkResult result;
 
+   uint64_t image_seq = 0, sampler_seq = 0;
    if (submit->command_buffer_count > 0) {
-      nvk_descriptor_table_flush_map(dev, &dev->images);
-      nvk_descriptor_table_flush_map(dev, &dev->samplers);
+      image_seq = nvk_descriptor_table_flush_map(dev, &dev->images);
+      sampler_seq = nvk_descriptor_table_flush_map(dev, &dev->samplers);
       nvk_heap_flush_maps(dev, &dev->shader_heap);
       assert(dev->event_heap.arena.mem_flags & NVKMD_MEM_COHERENT);
 
@@ -432,6 +505,12 @@ nvk_queue_submit_exec(struct nvk_queue *queue,
                            submit->wait_count, submit->waits);
    if (result != VK_SUCCESS)
       return result;
+
+   if (submit->command_buffer_count > 0 && queue->cache_state.size_B) {
+      result = nvk_queue_invalidate_caches(queue, image_seq, sampler_seq);
+      if (result != VK_SUCCESS)
+         return result;
+   }
 
    for (unsigned i = 0; i < submit->command_buffer_count; i++) {
       struct nvk_cmd_buffer *cmd =
@@ -629,6 +708,10 @@ nvk_queue_create(struct nvk_device *dev,
    if (result != VK_SUCCESS)
       goto fail_push_stream;
 
+   result = nvk_queue_init_cache_state(queue);
+   if (result != VK_SUCCESS)
+      goto fail_push_stream;
+
    queue->vk.driver_submit = nvk_queue_submit;
 
    return VK_SUCCESS;
@@ -663,6 +746,10 @@ nvk_queue_destroy(struct nvk_device *dev, struct nvk_queue *queue)
    if (queue->draw_cb0 != NULL) {
       nvk_upload_queue_sync(dev, &dev->upload);
       nvkmd_mem_unref(queue->draw_cb0);
+   }
+   if (queue->cache_state.size_B) {
+      nvk_heap_free(dev, &dev->shader_heap, queue->cache_state.addr,
+                    queue->cache_state.size_B);
    }
    nvk_queue_slm_state_finish(dev, &queue->slm_state);
    nvk_queue_heap_state_finish(dev, &queue->heap_state);

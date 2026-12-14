@@ -75,6 +75,9 @@ struct nvk_mem_arena {
    /* Non-zero if any maps of this arena are dirty */
    uint32_t map_dirty;
 
+   /* Incremented under mutex when dirty mappings are flushed. */
+   uint64_t map_flush_seq;
+
    struct nvk_arena_mem mem[NVK_MEM_ARENA_MAX_MEM_COUNT];
 };
 
@@ -204,8 +207,8 @@ nvk_mem_arena_set_map_dirty(struct nvk_mem_arena *arena)
    return p_atomic_set(&arena->map_dirty, 1);
 }
 
-void nvk_mem_arena_flush_map(struct nvk_device *dev,
-                             struct nvk_mem_arena *arena);
+uint64_t nvk_mem_arena_flush_map(struct nvk_device *dev,
+                                 struct nvk_mem_arena *arena);
 
 void nvk_mem_arena_copy_to_gpu(struct nvk_mem_arena *arena,
                                uint64_t dst_addr,

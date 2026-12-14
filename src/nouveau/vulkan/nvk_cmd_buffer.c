@@ -325,7 +325,7 @@ nvk_cmd_buffer_alloc_qmd(struct nvk_cmd_buffer *cmd,
 
    /* The GPU compute scheduler (SKED) has a cache.  Maxwell B added the
     * INVALIDATE_SKED_CACHES instruction to manage the SKED cache.  We call
-    * that at the top of every command buffer so that we always pick up
+    * that at the start of each queue submission so we always pick up
     * whatever QMDs we've written from the CPU fresh.  On Maxwell A and
     * earlier, the SKED cache still exists in some form but we have no way to
     * invalidate it.  If a compute shader has been dispatched from a QMD at an
@@ -367,9 +367,6 @@ nvk_BeginCommandBuffer(VkCommandBuffer commandBuffer,
    if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY)
       cmd->state.inherited_pipeline_statistics =
          pBeginInfo->pInheritanceInfo->pipelineStatistics;
-
-   if (queue_flags & VK_QUEUE_COMPUTE_BIT)
-      nvk_cmd_buffer_begin_compute(cmd, pBeginInfo);
 
    if (queue_flags & VK_QUEUE_GRAPHICS_BIT)
       nvk_cmd_buffer_begin_graphics(cmd, pBeginInfo);
