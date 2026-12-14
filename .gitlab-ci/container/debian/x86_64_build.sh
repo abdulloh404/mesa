@@ -86,6 +86,8 @@ rm -rf $XORGMACROS_VERSION
 
 . .gitlab-ci/container/build-directx-headers.sh
 
+. .gitlab-ci/container/build-flatbuffers.sh
+
 . .gitlab-ci/container/build-bindgen.sh
 
 ############### Uninstall the build software

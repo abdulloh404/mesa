@@ -120,6 +120,8 @@ arch=armhf
 
 . .gitlab-ci/container/build-bindgen.sh
 
+. .gitlab-ci/container/build-flatbuffers.sh
+
 apt-get purge -y "${EPHEMERAL[@]}"
 
 . .gitlab-ci/container/container_post_build.sh
