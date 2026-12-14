@@ -1750,6 +1750,26 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    }
 }
 
+/* Returns src minus one in a UGPR, which is how the 2D block address payload
+ * encodes the surface width, height and pitch. A constant source is folded
+ * here, so that no ALU instruction is emitted for it.
+ */
+static jay_def
+jay_encode_2d_block_surface_size(struct nir_to_jay_state *nj, nir_src src)
+{
+   jay_builder *b = &nj->bld;
+
+   if (nir_src_is_const(src)) {
+      assert(nir_src_as_uint(src) > 0);
+
+      jay_def x = jay_alloc_def(b, UGPR, 32, 1);
+      jay_MOV(b, x, (uint32_t) nir_src_as_uint(src) - 1);
+      return x;
+   } else {
+      return jay_ADD_u32(b, emit_uniformize(nj, nj_src(b, src)), -1);
+   }
+}
+
 /* Builds the address payload of a 2D block message. The surface address,
  * width, height, pitch and block start are the 5 sources of intr starting
  * at src_base, which follow the data of a store.
@@ -1766,9 +1786,12 @@ jay_emit_2d_block_payload(struct nir_to_jay_state *nj,
    const unsigned block_count = nir_intrinsic_block_count_intel(intr);
 
    jay_def addr = nj_src(b, intr->src[src_base + 0]);
-   jay_def width = emit_uniformize(nj, nj_src(b, intr->src[src_base + 1]));
-   jay_def height = emit_uniformize(nj, nj_src(b, intr->src[src_base + 2]));
-   jay_def pitch = emit_uniformize(nj, nj_src(b, intr->src[src_base + 3]));
+   jay_def width =
+      jay_encode_2d_block_surface_size(nj, intr->src[src_base + 1]);
+   jay_def height =
+      jay_encode_2d_block_surface_size(nj, intr->src[src_base + 2]);
+   jay_def pitch =
+      jay_encode_2d_block_surface_size(nj, intr->src[src_base + 3]);
    jay_def coord = nj_src(b, intr->src[src_base + 4]);
 
    /* Bspec: 2D block address payload. Width and pitch are in bytes minus one,
@@ -1784,9 +1807,9 @@ jay_emit_2d_block_payload(struct nir_to_jay_state *nj,
    jay_def chans[8] = {
       emit_uniformize(nj, jay_extract(addr, 0)),
       emit_uniformize(nj, jay_extract(addr, 1)),
-      jay_ADD_u32(b, width, -1),
-      jay_ADD_u32(b, height, -1),
-      jay_ADD_u32(b, pitch, -1),
+      width,
+      height,
+      pitch,
       emit_uniformize(nj, jay_extract(coord, 0)),
       emit_uniformize(nj, jay_extract(coord, 1)),
       block_size_def,
