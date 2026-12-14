@@ -494,27 +494,23 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
    EMIT(REG_DPU_DATA_CUBE_CHANNEL,
         DPU_DATA_CUBE_CHANNEL_ORIG_CHANNEL(task->output_channels_real - 1) |
            DPU_DATA_CUBE_CHANNEL_CHANNEL(task->output_channels - 1));
-   {
-      /* Match the working vendor conv2d regcmd (BSP capture, RK3568): per-tensor
-       * conv uses BS_CFG=0x158 (BS_ALU_SRC|BS_RELU_BYPASS|BS_MUL_BYPASS|bit3),
-       * BS_ALU_CFG=0, BS_MUL_CFG=0. Per-axis models set ROCKET_PER_CHANNEL=1 to
-       * un-bypass BS_MUL and stream the C multiplier from the A/B/C buffer. */
-      uint32_t bscfg = 0x158;
-      uint32_t bsmul = 0;
-      if (getenv("ROCKET_PER_CHANNEL")) {
-         bscfg = DPU_BS_CFG_BS_ALU_ALGO(2) | DPU_BS_CFG_BS_ALU_SRC(1);
-         if (!getenv("ROCKET_NO_RELU_BYPASS"))
-            bscfg |= DPU_BS_CFG_BS_RELU_BYPASS(1);
-         bsmul = DPU_BS_MUL_CFG_BS_MUL_SRC(1) | DPU_BS_MUL_CFG_BS_TRUNCATE_SRC(1);
-      }
-      EMIT(REG_DPU_BS_CFG, getenv("ROCKET_BS_CFG")
-                              ? (uint32_t)strtoul(getenv("ROCKET_BS_CFG"), NULL, 0)
-                              : bscfg);
-      EMIT(REG_DPU_BS_ALU_CFG, 0);
-      EMIT(REG_DPU_BS_MUL_CFG, getenv("ROCKET_BS_MULCFG")
-                                  ? (uint32_t)strtoul(getenv("ROCKET_BS_MULCFG"), NULL, 0)
-                                  : bsmul);
+   if (rk356x) {
+      /*
+       * RK356x: the bias add is ALU_ALGO 0, and bit 3 is set in every
+       * vendor stream (0x148 with the BS multiplier, 0x158 without it in
+       * the RK3568 BSP capture of a TFLite convolution). ALU_ALGO 2, the
+       * RK3588 add, is not what the vendor uses here.
+       */
+      EMIT(REG_DPU_BS_CFG, DPU_BS_CFG_BS_ALU_SRC(1) |
+                              DPU_BS_CFG_BS_RELU_BYPASS(1) |
+                              DPU_BS_CFG_BS_MUL_BYPASS(1) | (1 << 3));
+   } else {
+      EMIT(REG_DPU_BS_CFG, DPU_BS_CFG_BS_ALU_ALGO(2) | DPU_BS_CFG_BS_ALU_SRC(1) |
+                              DPU_BS_CFG_BS_RELU_BYPASS(1) |
+                              DPU_BS_CFG_BS_MUL_BYPASS(1));
    }
+   EMIT(REG_DPU_BS_ALU_CFG, 0);
+   EMIT(REG_DPU_BS_MUL_CFG, 0);
    EMIT(REG_DPU_BS_RELUX_CMP_VALUE, 0);
 
    if (operation->conv.depthwise) {
