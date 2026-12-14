@@ -255,6 +255,15 @@ nlwgs_cf_node_has_barrier(nir_cf_node *cf_node)
       }
    }
 
+   /* Check if the current loop may contain a spin loop.
+    * In this case, we should treat the current CF node
+    * as a barrier. This should help avoid issues with spin
+    * loops that require independent forward progress.
+    */
+   if (cf_node->type == nir_cf_node_loop &&
+       nir_loop_may_have_spin_loop(nir_cf_node_as_loop(cf_node)))
+      return true;
+
    return false;
 }
 
