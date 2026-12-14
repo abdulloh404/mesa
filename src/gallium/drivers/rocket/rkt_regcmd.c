@@ -347,7 +347,7 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
     * AMOUNT0-7 = 0 (decompression disabled). */
    EMIT(REG_CNA_DCOMP_CTRL, 0);
    EMIT(REG_CNA_DCOMP_REGNUM, 0);
-   EMIT(REG_CNA_DCOMP_ADDR0, rkt_resource(operation->weights)->phys_addr);
+   EMIT(REG_CNA_DCOMP_ADDR0, rkt_resource(operation->conv.weights)->phys_addr);
 
    if (rk356x) {
       /*
@@ -414,7 +414,7 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
     * depthwise mode of the MAC array. Bit 0 is not known.
     */
    if (rk356x)
-      EMIT(REG_CMAC_CFG, operation->depthwise ? 3 : 1);
+      EMIT(REG_CMAC_CFG, operation->conv.depthwise ? 3 : 1);
 
    if (rk356x) {
       /*
@@ -426,7 +426,7 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
        * placed by the same shift and are not checked against the vendor.
        */
       uint32_t misc_cfg = 0;
-      if (operation->depthwise)
+      if (operation->conv.depthwise)
          misc_cfg |= CORE_MISC_CFG_DW_EN(1);
 
       emit_raw(regs, CORE | 0x1, REG_CORE_MISC_CFG - 4, misc_cfg);
@@ -435,13 +435,13 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
                   CORE_DATAOUT_SIZE_0_DATAOUT_WIDTH(task->output_width - 1));
       emit_raw(regs, CORE | 0x1, REG_CORE_DATAOUT_SIZE_1 - 4,
                CORE_DATAOUT_SIZE_1_DATAOUT_CHANNEL(task->output_channels - 1));
-      if (operation->truncate_bits)
+      if (operation->conv.truncate_bits)
          emit_raw(regs, CORE | 0x1, REG_CORE_CLIP_TRUNCATE - 4,
-                  CORE_CLIP_TRUNCATE_CLIP_TRUNCATE(operation->truncate_bits));
+                  CORE_CLIP_TRUNCATE_CLIP_TRUNCATE(operation->conv.truncate_bits));
       emit_raw(regs, CORE | 0x1, 0x302c, 0);
    } else {
       uint32_t misc_cfg = CORE_MISC_CFG_QD_EN(1);
-      if (operation->depthwise)
+      if (operation->conv.depthwise)
          misc_cfg |= CORE_MISC_CFG_DW_EN(1);
 
       EMIT(REG_CORE_MISC_CFG, misc_cfg);
@@ -451,7 +451,7 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
       EMIT(REG_CORE_DATAOUT_SIZE_1,
            CORE_DATAOUT_SIZE_1_DATAOUT_CHANNEL(task->output_channels - 1));
       EMIT(REG_CORE_CLIP_TRUNCATE,
-           CORE_CLIP_TRUNCATE_CLIP_TRUNCATE(operation->truncate_bits));
+           CORE_CLIP_TRUNCATE_CLIP_TRUNCATE(operation->conv.truncate_bits));
       emit_raw(regs, CORE | 0x1, 0x3030, 0);
    }
 
@@ -475,7 +475,7 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
        * 0x108 in every RK356x stream seen.
        */
       feat_mode_cfg = (2 << 7) | (4 << 1);
-      if (operation->depthwise)
+      if (operation->conv.depthwise)
          feat_mode_cfg |= 3 << 4;
    }
 
@@ -632,7 +632,7 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
            ? (uint32_t)strtoul(getenv("ROCKET_BRDMA_CFG"), NULL, 0)
            : DPU_RDMA_RDMA_BRDMA_CFG_BRDMA_DATA_USE(getenv("ROCKET_NO_ABC") ? 1 : 7));
    EMIT(REG_DPU_RDMA_RDMA_BS_BASE_ADDR,
-        rkt_resource(operation->biases)->phys_addr);
+        rkt_resource(operation->conv.biases)->phys_addr);
    /*
     * RK356x 0x5024, next to the BS base (no RK3588 register there), is
     * the BS fetch length in 8-byte units minus one: the vendor
@@ -695,8 +695,8 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
     * from RK3588 (CONV_MODE 3 at bit 1). The add case has no vendor
     * stream to check and keeps the RK3588 value.
     */
-   if (rk356x && operation->add_tensor == -1)
-      rdma_feat_mode_cfg = operation->depthwise ? 0x4006 : 0x4000;
+   if (rk356x && operation->input2.index == -1)
+      rdma_feat_mode_cfg = operation->conv.depthwise ? 0x4006 : 0x4000;
 
    EMIT(REG_DPU_RDMA_RDMA_FEATURE_MODE_CFG, rdma_feat_mode_cfg);
    EMIT(REG_DPU_RDMA_RDMA_SRC_DMA_CFG, 0);
