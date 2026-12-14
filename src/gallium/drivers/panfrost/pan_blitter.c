@@ -216,7 +216,7 @@ panfrost_blitter_blit(struct pipe_context *pipe,
    /* Direct calls from the driver to panfrost_blitter_blit_legalized() are
     * expected to be supported so this check is only done for external blits.
     *
-    * XXX Before v9 this check fails when the dest format is
+    * XXX On v6 and older this check fails when the dest format is
     * PIPE_FORMAT_S8_UINT, because panfrost_is_format_supported() rejects
     * S8_UINT as a depth/stencil binding there. It can be triggered when the
     * check is moved to the legalized blit func with

@@ -210,15 +210,15 @@ panfrost_is_format_supported(struct pipe_screen *screen,
    if (!supported)
       return false;
 
-   /* On v9+, a stencil-only S8_UINT surface takes the same path as the
+   /* From v7 on, a stencil-only S8_UINT surface takes the same path as the
     * separate stencil plane of Z32_FLOAT_S8X24_UINT: it is attached as the
-    * stencil view only and written through the S target, AFBC-compressed
-    * when the resource allows it. Older GPUs keep refusing it as a
-    * depth/stencil binding, so the state tracker falls back to a packed
-    * depth/stencil format there.
+    * stencil view only and written through the S target (u-interleaved or
+    * linear on v7, AFBC too on v9+). v6 and older have no S8 render format,
+    * so keep rejecting it there and let the state tracker fall back to a
+    * packed depth/stencil format.
     */
    if ((bind & PIPE_BIND_DEPTH_STENCIL) && format == PIPE_FORMAT_S8_UINT &&
-       dev->arch < 9)
+       dev->arch < 7)
       fmt_bind_flags &= ~PAN_BIND_DEPTH_STENCIL;
 
    return MALI_EXTRACT_INDEX(fmt.hw) &&
