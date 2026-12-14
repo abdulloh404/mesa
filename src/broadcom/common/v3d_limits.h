@@ -31,9 +31,11 @@
 
 #define V3D_MAX_FS_INPUTS 64
 #define V3D_MAX_GS_INPUTS 64
+#define V3D_MAX_TS_INPUTS 64
 #define V3D_MAX_VS_INPUTS 64
-#define V3D_MAX_ANY_STAGE_INPUTS MAX3(V3D_MAX_VS_INPUTS, \
-                                      V3D_MAX_GS_INPUTS, \
+#define V3D_MAX_ANY_STAGE_INPUTS MAX4(V3D_MAX_VS_INPUTS,  \
+                                      V3D_MAX_TS_INPUTS, \
+                                      V3D_MAX_GS_INPUTS,  \
                                       V3D_MAX_FS_INPUTS)
 
 #define V3D_MAX_TEXTURE_SAMPLERS 24
