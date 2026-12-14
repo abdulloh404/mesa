@@ -100,7 +100,11 @@ def declare_options():
         B("radv_gfx11_full_size_cp_dma", False,
           ("Don't limit CP DMA to 32K sizes per packet on GFX11+. " +
            "Please test this and document which GFX11+ chips have broken CP DMA with sizes > 32K."),
-          c_name="gfx11_full_size_cp_dma")
+          c_name="gfx11_full_size_cp_dma"),
+        I("radv_compute_query_wait", 0, 0, 2,
+          ("Select how query writes are waited for on compute queues. " +
+           "(0 = default; 1 = CS partial flush; 2 = BOTTOM_OF_PIPE EOP event)"),
+          c_name="compute_query_wait")
     ]
 
     performance_options = [

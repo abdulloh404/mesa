@@ -36,9 +36,27 @@ static void radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType qu
                               uint32_t src_stride, uint32_t dst_stride, uint32_t count, uint32_t flags,
                               uint32_t pipeline_stats_mask, uint32_t avail_offset, bool uses_emulated_queries);
 
-static enum ac_barrier_flags
-get_query_flush_bits(VkQueryType query_type)
+static bool
+radv_compute_query_use_cs_partial_flush(const struct radv_physical_device *pdev)
 {
+   switch (pdev->drirc.debug.compute_query_wait) {
+   case 1:
+      return true;
+   case 2:
+      return false;
+   default:
+      return pdev->info.gfx_level >= GFX11;
+   }
+}
+
+static enum ac_barrier_flags
+get_query_flush_bits(const struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(radv_cmd_buffer_device(cmd_buffer));
+
+   if (cmd_buffer->qf == RADV_QUEUE_COMPUTE && radv_compute_query_use_cs_partial_flush(pdev))
+      return AC_BARRIER_SYNC_CS;
+
    /* Use a BOTTOM_OF_PIPE barrier wait for EOP event writes because it's faster than waiting for
     * individual queries with WAIT_REG_MEM.
     */
@@ -1699,7 +1717,7 @@ radv_query_shader(struct radv_cmd_buffer *cmd_buffer, VkQueryType query_type, st
    cmd_buffer->state.flush_bits |= AC_BARRIER_INV_VMEM;
 
    if (flags & VK_QUERY_RESULT_WAIT_BIT)
-      cmd_buffer->state.flush_bits |= get_query_flush_bits(query_type);
+      cmd_buffer->state.flush_bits |= get_query_flush_bits(cmd_buffer, query_type);
 
    /* Make EOP event writes visible to the shader if they arrived. */
    if (pdev->info.gfx_level <= GFX8 || pdev->info.cp_sdma_ge_use_system_memory_scope)
@@ -2592,7 +2610,7 @@ emit_end_query(struct radv_cmd_buffer *cmd_buffer, struct radv_query_pool *pool,
       UNREACHABLE("ending unhandled query type");
    }
 
-   cmd_buffer->state.pending_query_flush_bits |= get_query_flush_bits(query_type);
+   cmd_buffer->state.pending_query_flush_bits |= get_query_flush_bits(cmd_buffer, query_type);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -2718,7 +2736,7 @@ radv_CmdWriteTimestamp2(VkCommandBuffer commandBuffer, VkPipelineStageFlags2 sta
 
    if (stage != VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT) {
       /* Only EOP timestamps need to be waited for, TOP_OF_PIPE ones are written by the CP directly. */
-      const enum ac_barrier_flags flush_bits = get_query_flush_bits(VK_QUERY_TYPE_TIMESTAMP);
+      const enum ac_barrier_flags flush_bits = get_query_flush_bits(cmd_buffer, VK_QUERY_TYPE_TIMESTAMP);
 
       cmd_buffer->state.pending_query_flush_bits |= flush_bits;
       cmd_buffer->state.pending_timestamp_flush_bits |= flush_bits;
