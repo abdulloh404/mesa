@@ -291,6 +291,7 @@ zink_context_destroy(struct pipe_context *pctx)
    for (unsigned i = 0; i < ARRAY_SIZE(ctx->mesh_lock); i++)
       simple_mtx_destroy(&ctx->mesh_lock[i]);
    slab_destroy_child(&ctx->transfer_pool_unsync);
+   simple_mtx_destroy(&ctx->unsync_lock);
 
    zink_descriptors_deinit(ctx);
 
@@ -4347,8 +4348,7 @@ flush_batch(struct zink_context *ctx, bool sync)
       zink_flush_clears(ctx);
    zink_batch_no_rp_safe(ctx);
 
-   util_queue_fence_wait(&ctx->unsync_fence);
-   util_queue_fence_reset(&ctx->flush_fence);
+   simple_mtx_lock(&ctx->unsync_lock);
    zink_end_batch(ctx);
    ctx->deferred_fence = NULL;
 
@@ -4362,7 +4362,7 @@ flush_batch(struct zink_context *ctx, bool sync)
       if (!ctx->bs->is_video)
          reset_graphics_states(ctx);
    }
-   util_queue_fence_signal(&ctx->flush_fence);
+   simple_mtx_unlock(&ctx->unsync_lock);
 }
 
 void
@@ -5434,10 +5434,8 @@ void
 zink_copy_buffer(struct zink_context *ctx, struct zink_resource *dst, struct zink_resource *src,
                  unsigned dst_offset, unsigned src_offset, unsigned size, bool unsync)
 {
-   if (unsync) {
-      util_queue_fence_wait(&ctx->flush_fence);
-      util_queue_fence_reset(&ctx->unsync_fence);
-   }
+   if (unsync)
+      simple_mtx_lock(&ctx->unsync_lock);
 
    VkBufferCopy region;
    region.srcOffset = src_offset;
@@ -5475,10 +5473,9 @@ zink_copy_buffer(struct zink_context *ctx, struct zink_resource *dst, struct zin
    VKCTX(CmdCopyBuffer)(cmdbuf, src->obj->buffer, dst->obj->buffer, 1, &region);
    zink_cmd_debug_marker_end(ctx, cmdbuf, marker);
 
-   if (unsync)
-      util_queue_fence_signal(&ctx->unsync_fence);
-
-   if (cmdbuf == ctx->bs->cmdbuf) {
+   if (unsync) {
+      simple_mtx_unlock(&ctx->unsync_lock);
+   } else if (cmdbuf == ctx->bs->cmdbuf) {
       zink_resource_disable_unordered(dst, true);
       zink_resource_disable_unordered(src, false);
    }
@@ -5500,15 +5497,16 @@ zink_copy_image_buffer(struct zink_context *ctx, struct zink_resource *dst, stru
    bool img_needs_transfer_barrier = !screen->driver_workarounds.general_layout && buf2img && ctx->track_renderpasses;
    bool needs_transfer_sync = false;
    bool unsync = !!(map_flags & PIPE_MAP_UNSYNCHRONIZED);
-   if (unsync) {
-      util_queue_fence_wait(&ctx->flush_fence);
-      util_queue_fence_reset(&ctx->unsync_fence);
-   }
+   if (unsync)
+      simple_mtx_lock(&ctx->unsync_lock);
 
    if (buf2img) {
       if (zink_is_swapchain(img)) {
-         if (!zink_kopper_acquire(ctx, img, UINT64_MAX))
+         if (!zink_kopper_acquire(ctx, img, UINT64_MAX)) {
+            if (unsync)
+               simple_mtx_unlock(&ctx->unsync_lock);
             return;
+         }
       }
       zink_resource_image_transfer_dst_barrier(ctx, img, level, box, unsync);
       if (!unsync)
@@ -5654,8 +5652,6 @@ zink_copy_image_buffer(struct zink_context *ctx, struct zink_resource *dst, stru
       }
       zink_cmd_debug_marker_end(ctx, cmdbuf, marker);
    }
-   if (unsync)
-      util_queue_fence_signal(&ctx->unsync_fence);
    if (needs_present_readback) {
       assert(!unsync);
       if (buf2img) {
@@ -5677,7 +5673,9 @@ zink_copy_image_buffer(struct zink_context *ctx, struct zink_resource *dst, stru
       img->obj->transfer_rp = ctx->rp_counter;
    }
 
-   if (batch_needs_flush(ctx) && !ctx->in_rp && !ctx->unordered_blitting && !unsync)
+   if (unsync)
+      simple_mtx_unlock(&ctx->unsync_lock);
+   else if (batch_needs_flush(ctx) && !ctx->in_rp && !ctx->unordered_blitting)
       flush_batch(ctx, false);
 }
 
@@ -6237,6 +6235,7 @@ zink_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
    if (!ctx)
       goto fail;
 
+   simple_mtx_init(&ctx->unsync_lock, mtx_plain);
    ctx->flags = flags;
    if (screen->driver_workarounds.compact_list_restart && !zink_list_restart_init(ctx))
       goto fail;
@@ -6343,9 +6342,6 @@ zink_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 
    zink_context_resource_init(&ctx->base);
    zink_context_query_init(&ctx->base);
-
-   util_queue_fence_init(&ctx->flush_fence);
-   util_queue_fence_init(&ctx->unsync_fence);
 
    list_inithead(&ctx->query_pools);
    _mesa_set_init(&ctx->update_barriers[0][0], ctx, _mesa_hash_pointer, _mesa_key_pointer_equal);
