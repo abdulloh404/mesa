@@ -782,6 +782,7 @@ lima_pack_wb_cbuf_reg(struct lima_job *job, uint32_t *wb_reg, int wb_idx)
    unsigned layer = cbuf->first_layer;
    uint32_t format = lima_format_get_pixel(cbuf->texture->format);
    bool swap_channels = lima_format_get_pixel_swap_rb(cbuf->texture->format);
+   bool reverse_channels = lima_format_get_pixel_reverse(cbuf->texture->format);
 
    struct lima_pp_wb_reg *wb = (void *)wb_reg;
    wb[wb_idx].type = 0x02; /* 2 for color buffer */
@@ -795,6 +796,7 @@ lima_pack_wb_cbuf_reg(struct lima_job *job, uint32_t *wb_reg, int wb_idx)
       wb[wb_idx].pitch = res->levels[level].stride / 8;
    }
    wb[wb_idx].flags = swap_channels ? 0x4 : 0x0;
+   wb[wb_idx].flags |= reverse_channels ? 0x8 : 0x0;
    unsigned nr_samples = cbuf->nr_samples ?
                          cbuf->nr_samples : MAX2(1, cbuf->texture->nr_samples);
    if (nr_samples > 1) {

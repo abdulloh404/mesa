@@ -1,29 +1,49 @@
 <?xml version="1.0" ?>
 <genxml>
   <enum name="Texel Format">
+    <value name="L1" value="0x00"/>
+    <value name="A1" value="0x01"/>
+    <value name="I1" value="0x02"/>
+    <value name="L1A1" value="0x03"/>
+    <value name="L4" value="0x04"/>
+    <value name="A4" value="0x05"/>
+    <value name="I4" value="0x06"/>
+    <value name="B1G1R1A1" value="0x07"/>
+    <value name="L4A4" value="0x08"/>
     <value name="L8" value="0x09"/>
     <value name="A8" value="0x0a"/>
     <value name="I8" value="0x0b"/>
-    <value name="BGR_565" value="0x0e"/>
-    <value name="BGRA_5551" value="0x0f"/>
-    <value name="BGRA_4444" value="0x10"/>
+    <value name="B2G3R3" value="0x0c"/>
+    <value name="B2G2R2A2" value="0x0d"/>
+    <value name="B5G6R5" value="0x0e"/>
+    <value name="B5G5R5A1" value="0x0f"/>
+    <value name="B4G4R4A4" value="0x10"/>
     <value name="L8A8" value="0x11"/>
     <value name="L16" value="0x12"/>
     <value name="A16" value="0x13"/>
     <value name="I16" value="0x14"/>
-    <value name="RGB_888" value="0x15"/>
-    <value name="RGBA_8888" value="0x16"/>
-    <value name="RGBX_8888" value="0x17"/>
-    <value name="ETC1_RGB8" value="0x20"/>
+    <value name="B8G8R8" value="0x15"/>
+    <value name="B8G8R8A8" value="0x16"/>
+    <value name="B8G8R8X8" value="0x17"/>
+    <value name="B10G10R10A2" value="0x18"/>
+    <value name="B10G11R11" value="0x19"/>
+    <value name="B10G12R10" value="0x1a"/>
+    <value name="L16A16" value="0x1b"/>
+    <value name="B16G16R16A16" value="0x1c"/>
+    <value name="ETC1" value="0x20"/>
     <value name="L16_FLOAT" value="0x22"/>
     <value name="A16_FLOAT" value="0x23"/>
     <value name="I16_FLOAT" value="0x24"/>
     <value name="L16A16_FLOAT" value="0x25"/>
-    <value name="R16G16B16A16_FLOAT" value="0x26"/>
-    <value name="Z24X8" value="0x2c"/>
-    <value name="R16G16B16_FLOAT" value="0x2f"/>
+    <value name="B16G16R16A16_FLOAT" value="0x26"/>
+    <value name="Z24S8" value="0x2c"/>
+    <value name="B16G16R16" value="0x2e"/>
+    <value name="B16G16R16_FLOAT" value="0x2f"/>
     <!-- This format is only used for depth/stencil reload -->
-    <value name="Z24S8_RLD" value="0x32"/>
+    <value name="Verbatim32" value="0x32"/>
+    <value name="Y8U8Y8V8" value="0x34"/>
+    <value name="Y4U4V4" value="0x35"/>
+    <value name="Y8U8V8" value="0x36"/>
   </enum>
   <enum name="Texture Range">
     <value name="UNORM" value="0"/>
@@ -181,10 +201,10 @@
     <field name="Width" start="2:22" size="13" type="uint"/>
     <field name="Height" start="3:3" size="13" type="uint"/>
     <field name="Depth" start="3:16" size="13" type="uint"/>
-    <field name="Border Red" start="3:29" size="16" type="unorm16"/>
-    <field name="Border Green" start="4:13" size="16" type="unorm16"/>
-    <field name="Border Blue" start="4:29" size="16" type="unorm16"/>
-    <field name="Border Alpha" start="5:13" size="16" type="unorm16"/>
+    <field name="Border Red" start="3:29" size="16" type="hex"/>
+    <field name="Border Green" start="4:13" size="16" type="hex"/>
+    <field name="Border Blue" start="4:29" size="16" type="hex"/>
+    <field name="Border Alpha" start="5:13" size="16" type="hex"/>
     <field name="Unknown 4" start="5:29" size="16" type="hex"/>
     <field name="Layout" start="6:13" size="2" type="Texture Layout"/>
     <field name="Unknown 5" start="6:15" size="15" type="hex"/>
