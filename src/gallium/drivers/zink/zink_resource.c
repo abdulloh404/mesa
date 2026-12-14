@@ -54,6 +54,7 @@
 #endif
 
 #if defined(ZINK_USE_DMABUF) && !defined(_WIN32)
+#include <unistd.h>
 #include "drm-uapi/drm_fourcc.h"
 #else
 /* these won't actually be used */
@@ -1014,7 +1015,7 @@ negotiate_image_config(struct zink_screen *screen, VkImageCreateInfo *ici, const
 
    uint64_t mod = DRM_FORMAT_MOD_INVALID;
    bool have_fmtlist = format_list && format_list->viewFormatCount > 0;
-   bool always_mutable = (templ->bind & ZINK_BIND_MUTABLE) != 0;
+   bool always_mutable = (bind & ZINK_BIND_MUTABLE) != 0;
 
    /* modifier path */
    if (modifiers_count) {
@@ -1344,6 +1345,7 @@ struct mem_alloc_info {
    const void *user_mem;
    VkExternalMemoryHandleTypeFlags external;
    VkExternalMemoryHandleTypeFlags export_types;
+   uint64_t size;
 };
 
 static inline bool
@@ -1968,14 +1970,15 @@ bind_image_memory(struct zink_screen *screen, struct zink_resource_object *obj,
 
 static enum pipe_format
 setup_format_list(struct zink_screen *screen, const struct pipe_resource *templ,
-                  const struct mem_alloc_info *alloc_info, VkFormat *formats,
+                  unsigned bind, const struct mem_alloc_info *alloc_info,
+                  VkFormat *formats,
                   VkImageFormatListCreateInfo *format_list, VkImageCreateInfo *ici)
 {
    unsigned num_planes = util_format_get_num_planes(templ->format);
    enum pipe_format srgb = PIPE_FORMAT_NONE;
    bool can_srgb = screen->driver_workarounds.srgb_dmabufs ||
       (!alloc_info->whandle || alloc_info->whandle->type == ZINK_EXTERNAL_MEMORY_HANDLE);
-   if (!(templ->bind & ZINK_BIND_MUTABLE) && can_srgb) {
+   if (!(bind & ZINK_BIND_MUTABLE) && can_srgb) {
       srgb = util_format_is_srgb(templ->format) ? util_format_linear(templ->format) :
                                                    util_format_srgb(templ->format);
       if (srgb == templ->format)
@@ -2001,11 +2004,12 @@ setup_format_list(struct zink_screen *screen, const struct pipe_resource *templ,
    return srgb;
 }
 
-static inline enum resource_object_create_result
-create_image(struct zink_screen *screen, struct zink_resource_object *obj,
-             const struct pipe_resource *templ, bool *linear,
-             uint64_t *modifiers, int modifiers_count,
-             struct mem_alloc_info *alloc_info)
+static enum resource_object_create_result
+create_image_storage(struct zink_screen *screen, struct zink_resource_object *obj,
+                     const struct pipe_resource *templ, unsigned bind,
+                     bool *linear, uint64_t *modifiers, int modifiers_count,
+                     struct mem_alloc_info *alloc_info,
+                     VkImageCreateInfo *ici_out, VkMemoryRequirements *reqs_out)
 {
    VkMemoryRequirements reqs = {0};
    bool winsys_modifier = (alloc_info->export_types & VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT) &&
@@ -2019,8 +2023,8 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
    VkImageFormatListCreateInfo format_list;
    struct zink_video_profile_info vid_profile = { 0 };
    const void *pnext = NULL;
-   enum pipe_format srgb = setup_format_list(screen, templ, alloc_info, formats, &format_list, &ici);
-   if (!init_ici(screen, &ici, templ, templ->bind, ici_modifier_count))
+   enum pipe_format srgb = setup_format_list(screen, templ, bind, alloc_info, formats, &format_list, &ici);
+   if (!init_ici(screen, &ici, templ, bind, ici_modifier_count))
       return roc_fail_and_free_object;
 
    if (templ->bind & ZINK_BIND_VIDEO) {
@@ -2035,10 +2039,10 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
 
    bool success = false;
    VkImageFormatListCreateInfo *fmtlist = (formats[0] && formats[1]) ? &format_list : NULL;
-   uint64_t mod = negotiate_image_config(screen, &ici, templ, templ->bind, ici_modifier_count, ici_modifiers, fmtlist, pnext, &success);
+   uint64_t mod = negotiate_image_config(screen, &ici, templ, bind, ici_modifier_count, ici_modifiers, fmtlist, pnext, &success);
    if (ici.format == VK_FORMAT_A8_UNORM_KHR && !success) {
       ici.format = zink_get_format(screen, zink_format_get_emulated_alpha(templ->format));
-      mod = negotiate_image_config(screen, &ici, templ, templ->bind, ici_modifier_count, ici_modifiers, fmtlist, pnext, &success);
+      mod = negotiate_image_config(screen, &ici, templ, bind, ici_modifier_count, ici_modifiers, fmtlist, pnext, &success);
    }
    /* images with modifiers MUST have a format list if they are mutable */
    if (modifiers_count && ici.flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) {
@@ -2125,7 +2129,46 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
    obj->vkflags = ici.flags;
    obj->vkusage = ici.usage;
 
-   enum resource_object_create_result retval = allocate_bo_and_update_obj(screen, templ, &reqs, obj,  alloc_info);
+   *ici_out = ici;
+   *reqs_out = reqs;
+   return roc_success;
+}
+
+static inline enum resource_object_create_result
+create_image(struct zink_screen *screen, struct zink_resource_object *obj,
+             const struct pipe_resource *templ, bool *linear,
+             uint64_t *modifiers, int modifiers_count,
+             struct mem_alloc_info *alloc_info)
+{
+   const struct mem_alloc_info alloc_info_initial = *alloc_info;
+   const uint64_t import_size = alloc_info->size;
+   VkImageCreateInfo ici;
+   VkMemoryRequirements reqs = {0};
+
+   enum resource_object_create_result ret =
+      create_image_storage(screen, obj, templ, templ->bind, linear,
+                           modifiers, modifiers_count, alloc_info,
+                           &ici, &reqs);
+   if (ret != roc_success)
+      return ret;
+
+   if (!(templ->bind & ZINK_BIND_MUTABLE) && import_size && reqs.size > import_size) {
+      VKSCR(DestroyImage)(screen->dev, obj->image, NULL);
+      obj->image = VK_NULL_HANDLE;
+      *alloc_info = alloc_info_initial;
+      ret = create_image_storage(screen, obj, templ,
+                                 templ->bind | ZINK_BIND_MUTABLE, linear,
+                                 modifiers, modifiers_count, alloc_info,
+                                 &ici, &reqs);
+      if (ret != roc_success)
+         return ret;
+   }
+   if (import_size && reqs.size > import_size)
+      return roc_fail_and_cleanup_object;
+
+   unsigned num_planes = util_format_get_num_planes(templ->format);
+   enum resource_object_create_result retval =
+      allocate_bo_and_update_obj(screen, templ, &reqs, obj, alloc_info);
    assert(retval != roc_success_early_return);
    if (retval != roc_success)
       return retval;
@@ -2166,7 +2209,8 @@ resource_object_create(struct zink_screen *screen, const struct pipe_resource *t
       .need_dedicated = false,
       .export_types = templ->flags & ZINK_RESOURCE_FLAG_INTERNAL_ONLY ? 0 : ZINK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_BIT,
       .shared = templ->bind & PIPE_BIND_SHARED,
-      .user_mem = user_mem
+      .user_mem = user_mem,
+      .size = whandle && whandle->type == ZINK_EXTERNAL_MEMORY_HANDLE ? whandle->size : 0,
    };
 
    /* figure out aux plane count */
@@ -2896,6 +2940,13 @@ zink_memobj_create_from_handle(struct pipe_screen *pscreen, struct winsys_handle
 
 #if !defined(_WIN32)
    memobj->whandle.handle = os_dupfd_cloexec(whandle->handle);
+
+   off_t fd_size = lseek(memobj->whandle.handle, 0, SEEK_END);
+   lseek(memobj->whandle.handle, 0, SEEK_SET);
+   if (fd_size > 0) {
+      if (!memobj->whandle.size || memobj->whandle.size > (uint64_t)fd_size)
+         memobj->whandle.size = fd_size;
+   }
 #else
    HANDLE source_target = GetCurrentProcess();
    HANDLE out_handle;

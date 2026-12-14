@@ -73,6 +73,7 @@ import_memoryobj_fd(struct gl_context *ctx,
 #ifdef HAVE_LIBDRM
       .modifier = DRM_FORMAT_MOD_INVALID,
 #endif
+      .size = size,
    };
 
    obj->memory = screen->memobj_create_from_handle(screen,
@@ -108,6 +109,7 @@ import_memoryobj_win32(struct gl_context *ctx,
       .modifier = DRM_FORMAT_MOD_INVALID,
 #endif
       .name = name,
+      .size = size,
    };
 
    obj->memory = screen->memobj_create_from_handle(screen,
