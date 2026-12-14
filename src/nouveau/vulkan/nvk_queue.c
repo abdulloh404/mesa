@@ -50,17 +50,25 @@ nvk_queue_heap_state_bind_image_heap(struct nvk_queue *queue,
       image_count = 1;
    }
 
-   const bool need_compute_bind = qhs->cs.image_heap_addr != image_heap_addr ||
-                                  qhs->cs.image_count != image_count;
-   const bool need_gfx_bind = qhs->gfx.image_heap_addr != image_heap_addr ||
-                              qhs->gfx.image_count != image_count;
+   /* Compute the effective bind type */
+   if (!(queue->engines & NVKMD_ENGINE_COMPUTE))
+      bind_type &= ~NVK_CMD_PUSH_BIND_COMPUTE;
+   if (!(queue->engines & NVKMD_ENGINE_3D))
+      bind_type &= ~NVK_CMD_PUSH_BIND_GRAPHICS;
+
+   /* Make sure we have something to do */
+   if (!bind_type)
+      return VK_SUCCESS;
+
+   const bool need_compute_bind = (qhs->cs.image_heap_addr != image_heap_addr ||
+                                   qhs->cs.image_count != image_count) &&
+                                  bind_type & NVK_CMD_PUSH_BIND_COMPUTE;
+   const bool need_gfx_bind = (qhs->gfx.image_heap_addr != image_heap_addr ||
+                               qhs->gfx.image_count != image_count) &&
+                              bind_type & NVK_CMD_PUSH_BIND_GRAPHICS;
 
    /* If the heap is already bound, there's nothing to do */
    if (!need_compute_bind && !need_gfx_bind)
-      return VK_SUCCESS;
-
-   /* If we do not have 3D or Compute, there is also nothing to do */
-   if (!(queue->engines & (NVKMD_ENGINE_3D | NVKMD_ENGINE_COMPUTE)))
       return VK_SUCCESS;
 
    uint32_t push_data[16];
@@ -69,8 +77,7 @@ nvk_queue_heap_state_bind_image_heap(struct nvk_queue *queue,
                 nvk_queue_subchannels_from_engines(queue->engines));
    struct nv_push *p = &push;
 
-   if (queue->engines & NVKMD_ENGINE_COMPUTE &&
-       bind_type & NVK_CMD_PUSH_BIND_COMPUTE && need_compute_bind) {
+   if (need_compute_bind) {
       P_MTHD(p, NVA0C0, SET_TEX_HEADER_POOL_A);
       P_NVA0C0_SET_TEX_HEADER_POOL_A(p, image_heap_addr >> 32);
       P_NVA0C0_SET_TEX_HEADER_POOL_B(p, image_heap_addr);
@@ -83,8 +90,7 @@ nvk_queue_heap_state_bind_image_heap(struct nvk_queue *queue,
       qhs->cs.image_count = image_count;
    }
 
-   if (queue->engines & NVKMD_ENGINE_3D &&
-       bind_type & NVK_CMD_PUSH_BIND_GRAPHICS && need_gfx_bind) {
+   if (need_gfx_bind) {
       P_MTHD(p, NV9097, SET_TEX_HEADER_POOL_A);
       P_NV9097_SET_TEX_HEADER_POOL_A(p, image_heap_addr >> 32);
       P_NV9097_SET_TEX_HEADER_POOL_B(p, image_heap_addr);
@@ -113,18 +119,28 @@ nvk_queue_heap_state_bind_sampler_heap(struct nvk_queue *queue,
       sampler_count = 1;
    }
 
-   const bool need_compute_bind = qhs->cs.sampler_heap_addr != sampler_heap_addr ||
-                                  qhs->cs.sampler_count != sampler_count;
+   /* Compute the effective bind type */
+   if (!(queue->engines & NVKMD_ENGINE_COMPUTE))
+      bind_type &= ~NVK_CMD_PUSH_BIND_COMPUTE;
+   if (!(queue->engines & NVKMD_ENGINE_3D))
+      bind_type &= ~NVK_CMD_PUSH_BIND_GRAPHICS;
 
-   const bool need_gfx_bind = qhs->gfx.sampler_heap_addr != sampler_heap_addr ||
-                              qhs->gfx.sampler_count != sampler_count;
+   /* Make sure we have something to do */
+   if (!bind_type)
+      return VK_SUCCESS;
+
+   const bool need_compute_bind =
+      (qhs->cs.sampler_heap_addr != sampler_heap_addr ||
+       qhs->cs.sampler_count != sampler_count) &&
+      bind_type & NVK_CMD_PUSH_BIND_COMPUTE;
+
+   const bool need_gfx_bind =
+      (qhs->gfx.sampler_heap_addr != sampler_heap_addr ||
+       qhs->gfx.sampler_count != sampler_count) &&
+      bind_type & NVK_CMD_PUSH_BIND_GRAPHICS;
 
    /* If the heap is already bound, there's nothing to do */
    if (!need_compute_bind && !need_gfx_bind)
-      return VK_SUCCESS;
-
-   /* If we do not have 3D or Compute, there is also nothing to do */
-   if (!(queue->engines & (NVKMD_ENGINE_3D | NVKMD_ENGINE_COMPUTE)))
       return VK_SUCCESS;
 
    uint32_t push_data[16];
@@ -133,8 +149,7 @@ nvk_queue_heap_state_bind_sampler_heap(struct nvk_queue *queue,
                 nvk_queue_subchannels_from_engines(queue->engines));
    struct nv_push *p = &push;
 
-   if (queue->engines & NVKMD_ENGINE_COMPUTE &&
-       bind_type & NVK_CMD_PUSH_BIND_COMPUTE && need_compute_bind) {
+   if (need_compute_bind) {
       P_MTHD(p, NVA0C0, SET_TEX_SAMPLER_POOL_A);
       P_NVA0C0_SET_TEX_SAMPLER_POOL_A(p, sampler_heap_addr >> 32);
       P_NVA0C0_SET_TEX_SAMPLER_POOL_B(p, sampler_heap_addr);
@@ -147,8 +162,7 @@ nvk_queue_heap_state_bind_sampler_heap(struct nvk_queue *queue,
       qhs->cs.sampler_count = sampler_count;
    }
 
-   if (queue->engines & NVKMD_ENGINE_3D &&
-       bind_type & NVK_CMD_PUSH_BIND_GRAPHICS && need_gfx_bind) {
+   if (need_gfx_bind) {
       P_MTHD(p, NV9097, SET_TEX_SAMPLER_POOL_A);
       P_NV9097_SET_TEX_SAMPLER_POOL_A(p, sampler_heap_addr >> 32);
       P_NV9097_SET_TEX_SAMPLER_POOL_B(p, sampler_heap_addr);
