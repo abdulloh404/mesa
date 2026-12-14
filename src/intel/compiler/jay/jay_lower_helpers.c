@@ -163,8 +163,15 @@ jay_lower_helpers(jay_shader *shader)
    sr0_2.reg = 2;
    jay_def not_src;
    if (shader->devinfo->ver >= 35) {
-      not_src = jay_alloc_def(&b, UGPR, 32, 1);
-      jay_MOV(&b, not_src, sr0_2);
+      not_src = jay_alloc_def(&b, UGPR, 16, jay_flag_bits(entry) / 16);
+
+      /* We can only make a DWORD source from sr0.2 */
+      if (jay_flag_bits(entry) != 32) {
+         jay_CVT(&b, jay_flag_type(entry), not_src, sr0_2, JAY_TYPE_U32,
+                 JAY_ROUND, 0);
+      } else {
+         jay_MOV(&b, not_src, sr0_2)->type = JAY_TYPE_U32;
+      }
    } else {
       not_src = sr0_2;
    }
