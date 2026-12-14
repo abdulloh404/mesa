@@ -24,6 +24,11 @@ struct nvk_queue_engine_heap_state {
    uint64_t sampler_heap_addr;
    uint32_t image_count;
    uint32_t sampler_count;
+
+   uint64_t image_heap_update_count;
+   uint64_t sampler_heap_update_count;
+   bool image_heap_dirty;
+   bool sampler_heap_dirty;
 };
 
 struct nvk_queue_heap_state {

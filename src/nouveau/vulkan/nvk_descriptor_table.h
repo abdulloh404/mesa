@@ -20,6 +20,10 @@ struct nvk_descriptor_table {
    uint32_t next_desc; /**< Next unallocated descriptor */
    uint32_t free_count; /**< Size of free_table */
 
+   /* Indicate the current update count of the descriptor table, always
+    * incremeted when modified */
+   uint64_t update_count;
+
    /* Bitset of all descriptors currently in use.  This is the single source
     * of truth for what is and isn't free.  The free_table and next_desc are
     * simply hints to make finding a free descrptor fast.  Every free
@@ -76,6 +80,12 @@ nvk_descriptor_table_alloc_count(struct nvk_descriptor_table *table)
    simple_mtx_unlock(&table->arena.mutex);
 
    return alloc;
+}
+
+static inline uint64_t
+nvk_descriptor_table_update_count(struct nvk_descriptor_table *table)
+{
+   return p_atomic_read(&table->update_count);
 }
 
 #endif
