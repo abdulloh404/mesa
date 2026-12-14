@@ -60,6 +60,16 @@ The minimum versions to build Rusticl are:
 Afterwards you only need to add ``-Dgallium-rusticl=true -Dllvm=enabled
 -Drust_std=2021`` to your build options.
 
+libclc is located through the ``mesa-libclc`` or ``libclc`` pkg-config
+files. LLVM 23 and newer don't install a pkg-config file for libclc. In that
+case, Mesa searches ``<prefix>/<datadir>/clc``, ``/usr/local/share/clc``
+and ``<clang resource directory>/lib``, as reported by
+``clang -print-resource-dir`` at build time.
+In each directory both the old file layout (``spirv-mesa3d-.spv``,
+``spirv64-mesa3d-.spv``) and the layout used since LLVM 23
+(``spirv32-unknown-unknown/libclc.spv``,
+``spirv64-unknown-unknown/libclc.spv``) are accepted.
+
 Most of the code related to Mesa's C code lives inside ``/mesa``, with
 the occasional use of enums, structs or constants through the code base.
 
