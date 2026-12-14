@@ -21,7 +21,6 @@
 #include "nv_push_cl9097.h"
 #include "nv_push_cla0c0.h"
 #include "nv_push_clb0c0.h"
-#include "nv_push_clb1c0.h"
 #include "nv_push_clc3c0.h"
 #include "nv_push_clc597.h"
 #include "nv_push_clc6c0.h"
@@ -94,24 +93,6 @@ nvk_cmd_buffer_compute_cls(struct nvk_cmd_buffer *cmd)
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
    return pdev->info.cls_compute;
-}
-
-void
-nvk_cmd_buffer_begin_compute(struct nvk_cmd_buffer *cmd,
-                             const VkCommandBufferBeginInfo *pBeginInfo)
-{
-   if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
-      struct nv_push *p = nvk_cmd_buffer_push(cmd, 6);
-      if (nvk_cmd_buffer_compute_cls(cmd) >= MAXWELL_COMPUTE_B) {
-         P_IMMD(p, NVB1C0, INVALIDATE_SKED_CACHES, 0);
-      }
-      P_IMMD(p, NVA0C0, INVALIDATE_SAMPLER_CACHE_NO_WFI, {
-         .lines = LINES_ALL,
-      });
-      P_IMMD(p, NVA0C0, INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI, {
-         .lines = LINES_ALL,
-      });
-   }
 }
 
 void

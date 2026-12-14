@@ -36,6 +36,13 @@ struct nvk_queue_slm_state {
    uint32_t bytes_per_tpc;
 };
 
+struct nvk_queue_cache_state {
+   uint64_t addr;
+   uint32_t size_B;
+   uint32_t sked_start_B, sked_end_B;
+   uint64_t image_seq, sampler_seq;
+};
+
 struct nvk_queue {
    struct vk_queue vk;
 
@@ -49,6 +56,7 @@ struct nvk_queue {
     */
    struct nvk_mem_stream push_stream;
 
+   struct nvk_queue_cache_state cache_state;
    struct nvk_queue_heap_state heap_state;
    struct nvk_queue_slm_state slm_state;
 

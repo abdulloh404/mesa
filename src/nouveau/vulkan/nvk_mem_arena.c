@@ -172,15 +172,20 @@ nvk_mem_arena_flush_map_locked(struct nvk_device *dev,
       const uint64_t mem_size_B = nvk_mem_arena_mem_size_B(mem_idx);
       nvkmd_mem_sync_map_to_gpu(mem->mem, 0, mem_size_B);
    }
+
+   arena->map_flush_seq++;
 }
 
-void
+uint64_t
 nvk_mem_arena_flush_map(struct nvk_device *dev,
                         struct nvk_mem_arena *arena)
 {
    simple_mtx_lock(&arena->mutex);
    nvk_mem_arena_flush_map_locked(dev, arena);
+   uint64_t seq = arena->map_flush_seq;
    simple_mtx_unlock(&arena->mutex);
+
+   return seq;
 }
 
 void
