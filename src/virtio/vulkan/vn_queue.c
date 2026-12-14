@@ -25,6 +25,8 @@ struct vn_queue_submission_pnext {
    /* intercepted structs */
    VkDeviceGroupSubmitInfo group;
    VkTimelineSemaphoreSubmitInfo timeline;
+   VkFrameBoundaryEXT frame_boundary;
+   VkWin32KeyedMutexAcquireReleaseInfoKHR keyed_mutex;
 
    /* forwarded structs */
    VkDeviceGroupBindSparseInfo sparse;
@@ -65,11 +67,12 @@ struct vn_queue_submission {
 
    uint32_t cmd_count;
    uint32_t dev_mask_count;
+   uint32_t wait_sync_count;
    uint32_t wait_index_count;
    uint32_t wait_val_count;
    uint32_t wait_sem_count;
    uint32_t wait_stage_count;
-   uint32_t sync_count;
+   uint32_t sig_sync_count;
    uint32_t sig_index_count;
    uint32_t sig_val_count;
    uint32_t sig_sem_count;
@@ -97,9 +100,9 @@ struct vn_queue_submission {
     *  - fix semaphore handles or infos for dropped wait semaphores
     * wait_stages
     *  - fix stage mask in VkSubmitInfo for dropped wait semaphores
-    * syncs
+    * sig_syncs
     *  - renderer syncs to signal
-    * sync_vals
+    * sig_sync_vals
     *  - renderer sync vals to signal
     * sig_indices
     *  - fix signal dev indices in the pNext chain
@@ -130,8 +133,8 @@ struct vn_queue_submission {
       };
       uint64_t *wait_vals;
       VkPipelineStageFlags *wait_stages;
-      struct vn_renderer_sync **syncs;
-      uint64_t *sync_vals;
+      struct vn_renderer_sync **sig_syncs;
+      uint64_t *sig_sync_vals;
       uint32_t *sig_indices;
       uint64_t *sig_vals;
       union {
@@ -299,6 +302,30 @@ vn_set_temp_cmd(struct vn_queue_submission *submit,
 }
 
 static uint64_t
+vn_get_wait_semaphore_counter(struct vn_queue_submission *submit,
+                              uint32_t index)
+{
+   switch (submit->batch_type) {
+   case VK_STRUCTURE_TYPE_SUBMIT_INFO: {
+      const VkTimelineSemaphoreSubmitInfo *timeline_sem_info =
+         vk_find_struct_const(submit->submit_batch->pNext,
+                              TIMELINE_SEMAPHORE_SUBMIT_INFO);
+      return timeline_sem_info->pWaitSemaphoreValues[index];
+   }
+   case VK_STRUCTURE_TYPE_SUBMIT_INFO_2:
+      return submit->submit2_batch->pWaitSemaphoreInfos[index].value;
+   case VK_STRUCTURE_TYPE_BIND_SPARSE_INFO: {
+      const VkTimelineSemaphoreSubmitInfo *timeline_sem_info =
+         vk_find_struct_const(submit->sparse_batch->pNext,
+                              TIMELINE_SEMAPHORE_SUBMIT_INFO);
+      return timeline_sem_info->pWaitSemaphoreValues[index];
+   }
+   default:
+      UNREACHABLE("unexpected batch type");
+   }
+}
+
+static uint64_t
 vn_get_signal_semaphore_counter(struct vn_queue_submission *submit,
                                 uint32_t index)
 {
@@ -321,6 +348,44 @@ vn_get_signal_semaphore_counter(struct vn_queue_submission *submit,
       UNREACHABLE("unexpected batch type");
    }
 }
+
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+static const VkFrameBoundaryEXT *
+vn_get_frame_boundary(struct vn_queue_submission *submit)
+{
+   switch (submit->batch_type) {
+   case VK_STRUCTURE_TYPE_SUBMIT_INFO: {
+      return vk_find_struct_const(submit->submit_batch, FRAME_BOUNDARY_EXT);
+   }
+   case VK_STRUCTURE_TYPE_SUBMIT_INFO_2:
+      return vk_find_struct_const(submit->submit2_batch, FRAME_BOUNDARY_EXT);
+   case VK_STRUCTURE_TYPE_BIND_SPARSE_INFO: {
+      /* don't expect to see it here */
+      return NULL;
+   }
+   default:
+      UNREACHABLE("unexpected batch type");
+   }
+}
+
+static const VkWin32KeyedMutexAcquireReleaseInfoKHR *
+vn_get_keyed_mutex(struct vn_queue_submission *submit)
+{
+   switch (submit->batch_type) {
+   case VK_STRUCTURE_TYPE_SUBMIT_INFO: {
+      return vk_find_struct_const(submit->submit_batch, WIN32_KEYED_MUTEX_ACQUIRE_RELEASE_INFO_KHR);
+   }
+   case VK_STRUCTURE_TYPE_SUBMIT_INFO_2:
+      return vk_find_struct_const(submit->submit2_batch, WIN32_KEYED_MUTEX_ACQUIRE_RELEASE_INFO_KHR);
+   case VK_STRUCTURE_TYPE_BIND_SPARSE_INFO: {
+      /* don't expect to see it here */
+      return NULL;
+   }
+   default:
+      UNREACHABLE("unexpected batch type");
+   }
+}
+#endif
 
 static bool
 vn_is_batch_empty(struct vn_queue_submission *submit)
@@ -444,8 +509,10 @@ vn_queue_submission_init_pnext(struct vn_queue_submission *submit)
             assert(submit->wait_val_count ==
                    vn_get_wait_semaphore_count(submit));
 
+            const uint32_t wait_val_count =
+               vn_get_wait_semaphore_count(submit);
             uint32_t j = 0;
-            for (uint32_t i = 0; i < submit->wait_val_count; i++) {
+            for (uint32_t i = 0; i < wait_val_count; i++) {
                VkSemaphore sem_handle = vn_get_wait_semaphore(submit, i);
                if (vn_wait_semaphore_is_sync_fd(sem_handle))
                   continue;
@@ -483,6 +550,14 @@ vn_queue_submission_init_pnext(struct vn_queue_submission *submit)
 
          break;
       }
+      case VK_STRUCTURE_TYPE_FRAME_BOUNDARY_EXT:
+         memcpy(&pnext->frame_boundary, src, sizeof(pnext->frame_boundary));
+         /* handled by venus inside guest */
+         break;
+      case VK_STRUCTURE_TYPE_WIN32_KEYED_MUTEX_ACQUIRE_RELEASE_INFO_KHR:
+         memcpy(&pnext->keyed_mutex, src, sizeof(pnext->keyed_mutex));
+         /* handled by venus inside guest */
+         break;
       case VK_STRUCTURE_TYPE_DEVICE_GROUP_BIND_SPARSE_INFO:
          memcpy(&pnext->sparse, src, sizeof(pnext->sparse));
          next = &pnext->sparse;
@@ -494,9 +569,8 @@ vn_queue_submission_init_pnext(struct vn_queue_submission *submit)
       default:
          /* The following structs are not supported by venus so are not
           * handled here. VkAmigoProfilingSubmitInfoSEC,
-          * VkD3D12FenceSubmitInfoKHR, VkFrameBoundaryEXT,
+          * VkD3D12FenceSubmitInfoKHR,
           * VkLatencySubmissionPresentIdNV, VkPerformanceQuerySubmitInfoKHR,
-          * VkWin32KeyedMutexAcquireReleaseInfoKHR,
           * VkWin32KeyedMutexAcquireReleaseInfoNV
           */
          break;
@@ -521,6 +595,9 @@ vn_queue_submission_count_semaphore(struct vn_queue_submission *submit)
       bool sig_timeline;
    } fix = { 0 };
 
+   if (!submit->submit_batch)
+      return;
+
    const uint32_t wait_count = vn_get_wait_semaphore_count(submit);
    for (uint32_t i = 0; i < wait_count; i++) {
       VkSemaphore sem_handle = vn_get_wait_semaphore(submit, i);
@@ -534,7 +611,7 @@ vn_queue_submission_count_semaphore(struct vn_queue_submission *submit)
       if (vn_signal_semaphore_is_sync_fd(sem_handle)) {
          fix.sig_sync_fd = true;
          submit->fix.sync_sem = true;
-         submit->sync_count++;
+         submit->sig_sync_count++;
       }
 
       if (vn_semaphore_is_timeline(sem_handle)) {
@@ -544,7 +621,12 @@ vn_queue_submission_count_semaphore(struct vn_queue_submission *submit)
 
          if (sem->payload->type == VN_SYNC_TYPE_TIMELINE_SYNC) {
             submit->fix.sync_sem = true;
-            submit->sync_count++;
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+            /* Each timeline semaphore is 2 syncs */
+            submit->sig_sync_count += 2;
+#else
+            submit->sig_sync_count++;
+#endif
          }
       }
    }
@@ -652,7 +734,7 @@ vn_queue_submission_count_fence(struct vn_queue_submission *submit)
       return;
 
    submit->fix.sync_fence = true;
-   submit->sync_count++;
+   submit->sig_sync_count++;
 }
 
 static void
@@ -676,8 +758,8 @@ vn_queue_submission_alloc_storage(struct vn_queue_submission *submit)
       size_t wait_vals;
       size_t wait_sems;
       size_t wait_stages;
-      size_t syncs;
-      size_t sync_vals;
+      size_t sig_syncs;
+      size_t sig_sync_vals;
       size_t sig_indices;
       size_t sig_vals;
       size_t sig_sems;
@@ -692,8 +774,8 @@ vn_queue_submission_alloc_storage(struct vn_queue_submission *submit)
    total += size.wait_vals = submit->wait_val_count * sizeof(uint64_t);
    total += size.wait_sems = submit->wait_sem_count * vn_get_sem_size(submit);
    total += size.wait_stages = submit->wait_stage_count * sizeof(VkPipelineStageFlags);
-   total += size.syncs = submit->sync_count * sizeof(void *);
-   total += size.sync_vals = submit->sync_count * sizeof(uint64_t);
+   total += size.sig_syncs = submit->sig_sync_count * sizeof(void *);
+   total += size.sig_sync_vals = submit->sig_sync_count * sizeof(uint64_t);
    total += size.sig_indices = submit->sig_index_count * sizeof(uint32_t);
    total += size.sig_vals = submit->sig_val_count * sizeof(uint64_t);
    total += size.sig_sems = submit->sig_sem_count * vn_get_sem_size(submit);
@@ -712,9 +794,9 @@ vn_queue_submission_alloc_storage(struct vn_queue_submission *submit)
    submit->temp.wait_vals = (void *)(storage += size.wait_indices);
    submit->temp.wait_sems = (void *)(storage += size.wait_vals);
    submit->temp.wait_stages = (void *)(storage += size.wait_sems);
-   submit->temp.syncs = (void *)(storage += size.wait_stages);
-   submit->temp.sync_vals = (void *)(storage += size.syncs);
-   submit->temp.sig_indices = (void *)(storage += size.sync_vals);
+   submit->temp.sig_syncs = (void *)(storage += size.wait_stages);
+   submit->temp.sig_sync_vals = (void *)(storage += size.sig_syncs);
+   submit->temp.sig_indices = (void *)(storage += size.sig_sync_vals);
    submit->temp.sig_vals = (void *)(storage += size.sig_indices);
    submit->temp.sig_sems = (void *)(storage += size.sig_vals);
 
@@ -943,8 +1025,8 @@ vn_queue_submission_init_wait_semaphores(struct vn_queue_submission *submit)
    if (!submit->wait_sem_count)
       return VK_SUCCESS;
 
-   struct vk_queue *queue_vk = vk_queue_from_handle(submit->queue_handle);
-   VkDevice dev_handle = vk_device_to_handle(queue_vk->base.device);
+   struct vn_queue *queue = vn_queue_from_handle(submit->queue_handle);
+   VkDevice dev_handle = vk_device_to_handle(queue->base.vk.base.device);
 
    uint32_t j = 0;
    const uint32_t wait_count = vn_get_wait_semaphore_count(submit);
@@ -1007,6 +1089,12 @@ vn_queue_submission_init_signal_semaphores(struct vn_queue_submission *submit)
          continue;
       }
 
+      if (vn_semaphore_is_timeline(sem_handle)) {
+         struct vn_semaphore *sem = vn_semaphore_from_handle(sem_handle);
+         uint64_t signal_value = vn_get_signal_semaphore_counter(submit, i);
+         sem->last_value = MAX2(signal_value, sem->last_value);
+      }
+
       if (submit->batch_type == VK_STRUCTURE_TYPE_SUBMIT_INFO_2) {
          submit->temp.sig_sem_infos[j++] =
             submit->submit2_batch->pSignalSemaphoreInfos[i];
@@ -1037,10 +1125,13 @@ vn_queue_submission_init_signal_semaphores(struct vn_queue_submission *submit)
 }
 
 static void
-vn_queue_submission_init_syncs(struct vn_queue_submission *submit)
+vn_queue_submission_init_signal_syncs(struct vn_queue_submission *submit)
 {
+
    VK_FROM_HANDLE(vn_queue, queue, submit->queue_handle);
    uint32_t sync_index = 0;
+
+   struct vn_device *dev = vn_device_from_vk(queue->base.vk.base.device);
 
    const uint32_t sig_count = vn_get_signal_semaphore_count(submit);
    for (uint32_t i = 0; i < sig_count; i++) {
@@ -1048,12 +1139,26 @@ vn_queue_submission_init_syncs(struct vn_queue_submission *submit)
       VK_FROM_HANDLE(vn_semaphore, sem, sem_handle);
 
       if (sem->payload->type == VN_SYNC_TYPE_SYNC) {
-         submit->temp.syncs[sync_index] = sem->payload->sync;
-         submit->temp.sync_vals[sync_index++] = 1;
+         submit->temp.sig_syncs[sync_index] = sem->payload->sync;
+         submit->temp.sig_sync_vals[sync_index++] = 1;
       } else if (sem->payload->type == VN_SYNC_TYPE_TIMELINE_SYNC) {
          const uint64_t sync_val = vn_get_signal_semaphore_counter(submit, i);
-         submit->temp.syncs[sync_index] = sem->payload->syncs[queue->index];
-         submit->temp.sync_vals[sync_index++] = sync_val;
+         submit->temp.sig_syncs[sync_index] =
+            sem->payload->syncs[queue->index];
+         submit->temp.sig_sync_vals[sync_index++] = sync_val;
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+         /* vn_GetSemaphoreWin32HandleKHR will export "CPU sync" for WSI
+          * in_fence consumption, that is, for the call to
+          * D3DKMTWaitForSynchronizationObjectFromGpu before D3DKMTPresent,
+          * so it needs to also be signaled here.
+          *
+          * NOTE: Import is not yet handled, only external guest-side
+          * signalling
+          */
+         submit->temp.sig_syncs[sync_index] =
+            sem->payload->syncs[dev->queue_count];
+         submit->temp.sig_sync_vals[sync_index++] = sync_val;
+#endif
       }
    }
 
@@ -1062,8 +1167,8 @@ vn_queue_submission_init_syncs(struct vn_queue_submission *submit)
 
       assert(fence->payload->type == VN_SYNC_TYPE_SYNC);
 
-      submit->temp.syncs[sync_index] = fence->payload->sync;
-      submit->temp.sync_vals[sync_index] = 1;
+      submit->temp.sig_syncs[sync_index] = fence->payload->sync;
+      submit->temp.sig_sync_vals[sync_index] = 1;
 
       /* fence is backed by renderer sync without renderer object */
       submit->fence_handle = VK_NULL_HANDLE;
@@ -1092,7 +1197,7 @@ vn_queue_submission_init(struct vn_queue_submission *submit)
    if (result != VK_SUCCESS)
       return result;
 
-   vn_queue_submission_init_syncs(submit);
+   vn_queue_submission_init_signal_syncs(submit);
 
    /* signal semaphore are initialized after syncs are extracted */
    vn_queue_submission_init_signal_semaphores(submit);
@@ -1170,6 +1275,28 @@ vn_queue_submission_do_submit(struct vn_queue_submission *submit)
 {
    VK_FROM_HANDLE(vn_queue, queue, submit->queue_handle);
    struct vn_device *dev = vn_device_from_vk(queue->base.vk.base.device);
+   VkDevice dev_handle = vn_device_to_handle(dev);
+
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   /* synchronize guest syncobj state with host semaphore */
+   const uint32_t wait_count = vn_get_wait_semaphore_count(submit);
+   for (uint32_t i = 0; i < wait_count; i++) {
+      VkSemaphore sem_handle = vn_get_wait_semaphore(submit, i);
+      if (!vn_semaphore_is_exported(sem_handle))
+         continue;
+      uint64_t wait_value = vn_get_wait_semaphore_counter(submit, i);
+      /* If this wait value is already pending, no need to signal again.
+       * This does not handle weird cases when semaphore is signalled both by
+       * Vulkan and externally, but once again, real apps should be fine.
+       */
+      if (wait_value >= vn_semaphore_get_last_value(sem_handle))
+         continue;
+      VkResult result = vn_submit_external_timeline_signal(
+         dev_handle, sem_handle, wait_value);
+      if (result != VK_SUCCESS)
+         return result;
+   }
+#endif
 
    if (vn_is_batch_empty(submit))
       return VK_SUCCESS;
@@ -1223,13 +1350,13 @@ vn_queue_submission_signal_syncs(struct vn_queue_submission *submit)
    VK_FROM_HANDLE(vn_queue, queue, submit->queue_handle);
    struct vn_device *dev = vn_device_from_vk(queue->base.vk.base.device);
 
-   if (!submit->sync_count)
+   if (!submit->sig_sync_count)
       return VK_SUCCESS;
 
    struct vn_renderer_submit_batch batch = {
-      .syncs = submit->temp.syncs,
-      .sync_values = submit->temp.sync_vals,
-      .sync_count = submit->sync_count,
+      .syncs = submit->temp.sig_syncs,
+      .sync_values = submit->temp.sig_sync_vals,
+      .sync_count = submit->sig_sync_count,
       .ring_idx = queue->ring_idx,
    };
 
@@ -1266,11 +1393,66 @@ vn_queue_submit(struct vn_queue_submission *submit)
    if (result != VK_SUCCESS)
       return vn_error(dev->instance, result);
 
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   bool roundtrip = dev->renderer->info.needs_implicit_queue_sync;
+
+   const VkWin32KeyedMutexAcquireReleaseInfoKHR *keyed_mutex_info = vn_get_keyed_mutex(submit);
+   if (keyed_mutex_info && keyed_mutex_info->acquireCount > 0) {
+      for (uint32_t i = 0; i < keyed_mutex_info->acquireCount; i++) {
+          struct vn_device_memory *mem =
+             vn_device_memory_from_handle(keyed_mutex_info->pAcquireSyncs[i]);
+          result = vn_renderer_bo_acquire(dev->renderer, mem->base_bo,
+                                          keyed_mutex_info->pAcquireKeys[i],
+                                          keyed_mutex_info->pAcquireTimeouts[i]);
+          if (result != VK_SUCCESS)
+             goto out_cleanup;
+      }
+      roundtrip = true;
+   }
+
+   const VkFrameBoundaryEXT *frame_boundary = vn_get_frame_boundary(submit);
+   if (frame_boundary && frame_boundary->imageCount > 0) {
+      uint32_t bo_count = frame_boundary->imageCount;
+      STACK_ARRAY(struct vn_renderer_bo *, bos, bo_count);
+      for (uint32_t i = 0; i < bo_count; i++) {
+         struct vn_image *img =
+            vn_image_from_handle(frame_boundary->pImages[i]);
+         struct vn_device_memory *mem = img ? img->mem : NULL;
+         struct vn_renderer_bo *bo = mem ? mem->base_bo : NULL;
+         bos[i] = bo;
+
+         if (!bo)
+            vn_log(dev->instance,
+                   "WARN: no image %p, mem %p or bo %p", img, mem, bo);
+      }
+
+      vn_ring_roundtrip2(dev->primary_ring, bo_count, bos);
+      STACK_ARRAY_FINISH(bos);
+   } else if (roundtrip)
+      vn_ring_roundtrip(dev->primary_ring);
+#endif
+
    result = vn_queue_submission_do_submit(submit);
    if (result != VK_SUCCESS)
       goto out_cleanup;
 
    result = vn_queue_submission_signal_syncs(submit);
+
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   if (result != VK_SUCCESS)
+      goto out_cleanup;
+
+   if (keyed_mutex_info && keyed_mutex_info->releaseCount > 0) {
+      for (uint32_t i = 0; i < keyed_mutex_info->releaseCount; i++) {
+          struct vn_device_memory *mem =
+             vn_device_memory_from_handle(keyed_mutex_info->pReleaseSyncs[i]);
+          result = vn_renderer_bo_release(dev->renderer, mem->base_bo,
+                                          keyed_mutex_info->pReleaseKeys[i]);
+          if (result != VK_SUCCESS)
+             goto out_cleanup;
+      }
+   }
+#endif
 
 out_cleanup:
    vn_queue_submission_cleanup(submit);
@@ -1334,6 +1516,27 @@ vn_queue_submit_2_to_1(struct vn_device *dev,
    VkProtectedSubmitInfo _protected;
    VkDeviceGroupSubmitInfo _group;
    VkTimelineSemaphoreSubmitInfo _timeline;
+   VkFrameBoundaryEXT _frame_boundary;
+   VkWin32KeyedMutexAcquireReleaseInfoKHR _keyed_mutex;
+
+   const VkFrameBoundaryEXT *frame_boundary =
+      vk_find_struct_const(submit->pNext, FRAME_BOUNDARY_EXT);
+
+   if (frame_boundary) {
+      _frame_boundary = *frame_boundary;
+      _frame_boundary.pNext = pnext;
+      pnext = &_frame_boundary;
+   }
+
+   const VkWin32KeyedMutexAcquireReleaseInfoKHR *keyed_mutex =
+      vk_find_struct_const(submit->pNext,
+                           WIN32_KEYED_MUTEX_ACQUIRE_RELEASE_INFO_KHR);
+
+   if (keyed_mutex) {
+      _keyed_mutex = *keyed_mutex;
+      _keyed_mutex.pNext = pnext;
+      pnext = &_keyed_mutex;
+   }
 
    STACK_ARRAY(VkSemaphore, _wait_sem_handles,
                submit->waitSemaphoreInfoCount);

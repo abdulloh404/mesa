@@ -56,7 +56,9 @@ static const struct vk_instance_extension_table
 #ifdef VK_USE_PLATFORM_XLIB_XRANDR_EXT
       .EXT_acquire_xlib_display = true,
 #endif
-#ifndef VK_USE_PLATFORM_WIN32_KHR
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+      .KHR_win32_surface = true,
+#else
       .EXT_headless_surface = true,
 #endif
 #ifdef VK_USE_PLATFORM_DISPLAY_KHR
@@ -153,11 +155,13 @@ vn_instance_init_ring(struct vn_instance *instance)
 }
 
 static VkResult
-vn_instance_init_renderer(struct vn_instance *instance)
+vn_instance_init_renderer(struct vn_instance *instance,
+                          const VkInstanceCreateInfo *pCreateInfo)
 {
    const VkAllocationCallbacks *alloc = &instance->base.vk.alloc;
 
-   VkResult result = vn_renderer_create(instance, alloc, &instance->renderer);
+   VkResult result =
+      vn_renderer_create(instance, alloc, pCreateInfo, &instance->renderer);
    if (result != VK_SUCCESS)
       return result;
 
@@ -300,7 +304,7 @@ vn_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
       goto out_mtx_destroy;
    }
 
-   result = vn_instance_init_renderer(instance);
+   result = vn_instance_init_renderer(instance, pCreateInfo);
    if (result == VK_ERROR_INITIALIZATION_FAILED) {
       assert(!instance->renderer);
       *pInstance = instance_handle;

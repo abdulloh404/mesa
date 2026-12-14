@@ -449,6 +449,11 @@ vn_physical_device_init_features(struct vn_physical_device *physical_dev)
     */
    feats->deviceMemoryReport = true;
 
+    /* VK_EXT_frame_boundary */
+   if (supported_exts->EXT_frame_boundary) {
+      feats->frameBoundary = true;
+   }
+
    /* VK_EXT_map_memory_placed */
    if (supported_exts->EXT_map_memory_placed) {
       feats->memoryMapPlaced = true;
@@ -1091,9 +1096,13 @@ vn_physical_device_init_external_memory(
       physical_dev->external_memory.renderer_handle_type =
          VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
 
-#ifdef VK_USE_PLATFORM_ANDROID_KHR
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
       physical_dev->external_memory.supported_handle_types |=
          VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
+#elif defined(VK_USE_PLATFORM_WIN32_KHR)
+      physical_dev->external_memory.supported_handle_types =
+         VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT |
+         VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT;
 #else
       physical_dev->external_memory.supported_handle_types =
          VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT |
@@ -1169,6 +1178,11 @@ vn_physical_device_get_native_extensions(
        VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT)
       exts->KHR_external_semaphore_fd = true;
 
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   exts->KHR_external_semaphore_win32 = true;
+   exts->EXT_frame_boundary = true;
+#endif
+
 #ifdef VK_USE_PLATFORM_ANDROID_KHR
    if (physical_dev->external_memory.renderer_handle_type &&
        renderer_exts->EXT_image_drm_format_modifier &&
@@ -1178,10 +1192,13 @@ vn_physical_device_get_native_extensions(
    }
 #else  /* VK_USE_PLATFORM_ANDROID_KHR */
    if (physical_dev->external_memory.renderer_handle_type) {
-#if !DETECT_OS_WINDOWS
+#if DETECT_OS_WINDOWS
+      exts->KHR_external_memory_win32 = true;
+      exts->KHR_win32_keyed_mutex = physical_dev->instance->renderer->info.has_keyed_mutex;
+#else
       exts->KHR_external_memory_fd = true;
       exts->EXT_external_memory_dma_buf = true;
-#endif /* !DETECT_OS_WINDOWS */
+#endif /* DETECT_OS_WINDOWS */
    }
 #endif /* VK_USE_PLATFORM_ANDROID_KHR */
 
@@ -1387,9 +1404,9 @@ vn_physical_device_get_passthrough_extensions(
       .EXT_global_priority_query = true,
       .EXT_graphics_pipeline_library = !VN_DEBUG(NO_GPL),
       .EXT_image_2d_view_of_3d = true,
-#if !DETECT_OS_WINDOWS
+      // #if !DETECT_OS_WINDOWS
       .EXT_image_drm_format_modifier = true,
-#endif
+      // #endif
       .EXT_image_sliced_view_of_3d = true,
       .EXT_image_view_min_lod = true,
       .EXT_index_type_uint8 = true,
@@ -2987,6 +3004,13 @@ vn_GetPhysicalDeviceExternalSemaphoreProperties(
       sem_type == VK_SEMAPHORE_TYPE_BINARY
          ? physical_dev->external_binary_semaphore_handles
          : physical_dev->external_timeline_semaphore_handles;
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   /* As of now, only timeline semaphores can be exported */
+   const VkExternalSemaphoreHandleTypeFlags exportable_handles =
+      sem_type == VK_SEMAPHORE_TYPE_BINARY
+         ? 0
+         : VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D11_FENCE_BIT;
+#endif
    if (pExternalSemaphoreInfo->handleType & valid_handles) {
       pExternalSemaphoreProperties->compatibleHandleTypes = valid_handles;
       pExternalSemaphoreProperties->exportFromImportedHandleTypes =
@@ -2994,6 +3018,14 @@ vn_GetPhysicalDeviceExternalSemaphoreProperties(
       pExternalSemaphoreProperties->externalSemaphoreFeatures =
          VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT |
          VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT;
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   } else if (pExternalSemaphoreInfo->handleType & exportable_handles) {
+      pExternalSemaphoreProperties->compatibleHandleTypes =
+         exportable_handles;
+      pExternalSemaphoreProperties->exportFromImportedHandleTypes = 0;
+      pExternalSemaphoreProperties->externalSemaphoreFeatures =
+         VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT;
+#endif
    } else {
       pExternalSemaphoreProperties->compatibleHandleTypes = 0;
       pExternalSemaphoreProperties->exportFromImportedHandleTypes = 0;

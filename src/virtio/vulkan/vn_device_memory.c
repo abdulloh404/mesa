@@ -22,6 +22,14 @@
 #include "vn_renderer.h"
 #include "vn_renderer_util.h"
 
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+#include "vk_internal_d3dddi_ext.h"
+#endif
+
+#ifndef DRM_FORMAT_MOD_INVALID
+#define DRM_FORMAT_MOD_INVALID 0x00FFFFFFFFFFFFFF
+#endif
+
 /* device memory commands */
 
 static inline VkResult
@@ -74,7 +82,9 @@ vn_device_memory_needs_wait_alloc(struct vn_device *dev,
 }
 
 static inline VkResult
-vn_device_memory_bo_init(struct vn_device *dev, struct vn_device_memory *mem)
+vn_device_memory_bo_init(struct vn_device *dev,
+                         struct vn_device_memory *mem,
+                         const VkMemoryAllocateInfo *alloc_info)
 {
    struct vn_renderer_submit_batch *batch = NULL;
    struct vn_renderer_submit_batch local_batch;
@@ -96,8 +106,9 @@ vn_device_memory_bo_init(struct vn_device *dev, struct vn_device_memory *mem)
    const VkMemoryType *mem_type = &dev->physical_device->memory_properties
                                       .memoryTypes[mem_vk->memory_type_index];
    return vn_renderer_bo_create_from_device_memory(
-      dev->renderer, batch, mem_vk->size, mem->base.id,
-      mem_type->propertyFlags, mem_vk->export_handle_types, &mem->base_bo);
+      dev->renderer, batch, vn_device_to_handle(dev), mem_vk->size,
+      mem->base.id, mem_type->propertyFlags, mem_vk->export_handle_types,
+      alloc_info, &mem->base_bo);
 }
 
 static inline void
@@ -120,6 +131,261 @@ vn_device_memory_bo_fini(struct vn_device *dev, struct vn_device_memory *mem)
    vn_renderer_bo_unref(dev->renderer, mem->base_bo);
 }
 
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+static VkResult
+vn_device_memory_import_handle(struct vn_device *dev,
+                               struct vn_device_memory *mem,
+                               const VkMemoryAllocateInfo *alloc_info,
+                               bool is_kmt,
+                               void *handle)
+{
+   const VkMemoryType *mem_type =
+      &dev->physical_device->memory_properties
+          .memoryTypes[alloc_info->memoryTypeIndex];
+   const VkMemoryDedicatedAllocateInfo *dedicated_info =
+      vk_find_struct_const(alloc_info->pNext, MEMORY_DEDICATED_ALLOCATE_INFO);
+   const bool is_dedicated =
+      dedicated_info && (dedicated_info->image != VK_NULL_HANDLE ||
+                         dedicated_info->buffer != VK_NULL_HANDLE);
+
+   struct vn_renderer_bo *bo;
+   VkResult result = vn_renderer_bo_create_from_handle(
+      dev->renderer, is_dedicated ? alloc_info->allocationSize : 0,
+      mem->base.id, is_kmt, handle, mem_type->propertyFlags, alloc_info, &bo);
+   if (result != VK_SUCCESS)
+      return result;
+
+   vn_ring_roundtrip(dev->primary_ring);
+
+   const VkImportMemoryResourceInfoMESA import_memory_resource_info = {
+      .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_RESOURCE_INFO_MESA,
+      .pNext = alloc_info->pNext,
+      .resourceId = bo->res_id,
+   };
+   const VkMemoryAllocateInfo memory_allocate_info = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+      .pNext = &import_memory_resource_info,
+      .allocationSize = alloc_info->allocationSize,
+      .memoryTypeIndex = alloc_info->memoryTypeIndex,
+   };
+
+   result = vn_device_memory_alloc_simple(dev, mem, &memory_allocate_info);
+   if (result != VK_SUCCESS) {
+      vn_renderer_bo_unref(dev->renderer, bo);
+      return result;
+   }
+
+   if (!is_kmt) {
+      /* need to close import fd on success to avoid fd leak */
+      CloseHandle((HANDLE)handle);
+   }
+   mem->base_bo = bo;
+
+   return VK_SUCCESS;
+}
+
+static VkResult
+vn_get_memory_handle_properties(
+   struct vn_device *dev,
+   bool is_kmt,
+   void *handle,
+   void *alloc_info,
+   VkImageDrmFormatModifierExplicitCreateInfoEXT *out_mod,
+   VkSubresourceLayout out_layouts[VN_MAX_PLANES],
+   uint32_t *out_mem_type_bits)
+{
+   VkDevice device = vn_device_to_handle(dev);
+
+   struct vn_renderer_bo *bo;
+   VkResult result = vn_renderer_bo_create_from_handle(
+      dev->renderer, 0 /* size */, 0 /* id */, is_kmt, handle, 0 /* flags */,
+      alloc_info, &bo);
+   if (result != VK_SUCCESS) {
+      vn_log(dev->instance, "bo_create_from_handle failed");
+      return result;
+   }
+
+   if (out_mod) {
+      result =
+         vn_renderer_bo_query_info(dev->renderer, bo, out_mod, out_layouts);
+      if (result != VK_SUCCESS) {
+         vn_log(dev->instance, "bo_query_info failed");
+         vn_renderer_bo_unref(dev->renderer, bo);
+         return result;
+      }
+   }
+
+   vn_ring_roundtrip(dev->primary_ring);
+
+   VkMemoryResourcePropertiesMESA props = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_RESOURCE_PROPERTIES_MESA,
+   };
+   result = vn_call_vkGetMemoryResourcePropertiesMESA(
+      dev->primary_ring, device, bo->res_id, &props);
+   vn_renderer_bo_unref(dev->renderer, bo);
+   if (result != VK_SUCCESS) {
+      vn_log(dev->instance, "vkGetMemoryResourcePropertiesMESA failed");
+      return result;
+   }
+
+   *out_mem_type_bits = props.memoryTypeBits;
+
+   return VK_SUCCESS;
+}
+
+static VkResult
+vn_device_memory_import_d3d(struct vn_device *dev,
+                            struct vn_device_memory *mem,
+                            const VkMemoryAllocateInfo *alloc_info,
+                            bool is_kmt,
+                            void *handle)
+{
+   /* This all pretty much assumes Linux host */
+   VkImageDrmFormatModifierExplicitCreateInfoEXT mod_info;
+   VkSubresourceLayout layouts[VN_MAX_PLANES];
+   uint32_t mem_type_bits = 0;
+   VkResult result =
+      vn_get_memory_handle_properties(dev, is_kmt, handle, (void *)alloc_info,
+                                      &mod_info, layouts, &mem_type_bits);
+   if (result != VK_SUCCESS)
+      return result;
+
+   const VkMemoryDedicatedAllocateInfo *dedicated_info =
+      vk_find_struct_const(alloc_info->pNext, MEMORY_DEDICATED_ALLOCATE_INFO);
+
+   VkMemoryRequirements mem_reqs;
+   if (dedicated_info && dedicated_info->image != VK_NULL_HANDLE) {
+      struct vn_image *img = vn_image_from_handle(dedicated_info->image);
+      assert(img->base.vk.d3d_deferred_create_info);
+
+      VkImageCreateInfo create_info = *img->base.vk.d3d_deferred_create_info;
+
+      const void *pnext = create_info.pNext;
+      create_info.pNext = NULL;
+
+      const bool has_mod =
+         mod_info.drmFormatModifier != DRM_FORMAT_MOD_INVALID;
+
+      if (has_mod) {
+         create_info.tiling = img->base.vk.tiling =
+            VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
+         __vk_append_struct(&create_info, &mod_info);
+      }
+
+      if (has_mod && mod_info.drmFormatModifierPlaneCount == 0) {
+         VkPhysicalDevice physical_dev =
+            vn_physical_device_to_handle(dev->physical_device);
+
+         VkDrmFormatModifierPropertiesList2EXT mod_properties_list = {
+            .sType =
+               VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_2_EXT,
+            .drmFormatModifierCount = 0,
+            .pDrmFormatModifierProperties = NULL,
+         };
+
+         VkFormatProperties2 format_properties = {
+            .sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2_KHR,
+            .pNext = &mod_properties_list,
+         };
+
+         vn_GetPhysicalDeviceFormatProperties2(
+            physical_dev, img->base.vk.format, &format_properties);
+
+         mod_properties_list.pDrmFormatModifierProperties =
+            calloc(sizeof(VkDrmFormatModifierProperties2EXT),
+                   mod_properties_list.drmFormatModifierCount);
+
+         vn_GetPhysicalDeviceFormatProperties2(
+            physical_dev, img->base.vk.format, &format_properties);
+         for (size_t i = 0; i < mod_properties_list.drmFormatModifierCount;
+              i++) {
+            if (mod_properties_list.pDrmFormatModifierProperties[i]
+                   .drmFormatModifier == mod_info.drmFormatModifier) {
+               mod_info.drmFormatModifierPlaneCount =
+                  mod_properties_list.pDrmFormatModifierProperties[i]
+                     .drmFormatModifierPlaneCount;
+               break;
+            }
+         }
+         free(mod_properties_list.pDrmFormatModifierProperties);
+      }
+
+      VkExternalMemoryImageCreateInfo external_info = {
+         .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
+         .handleTypes =
+            dev->physical_device->external_memory.renderer_handle_type,
+      };
+      __vk_append_struct(&create_info, &external_info);
+      external_info.pNext = pnext;
+
+      result = vn_image_init_deferred(dev, &create_info, img);
+      if (result != VK_SUCCESS)
+         return result;
+
+      mem_reqs = img->requirements[0].memory.memoryRequirements;
+      mem_reqs.memoryTypeBits &= mem_type_bits;
+   } else
+      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+
+   if (!mem_reqs.memoryTypeBits)
+      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+
+   if (!((1 << mem->base.vk.memory_type_index) & mem_reqs.memoryTypeBits))
+      mem->base.vk.memory_type_index = ffs(mem_reqs.memoryTypeBits) - 1;
+
+   mem->base.vk.size = mem_reqs.size;
+
+   const VkMemoryAllocateInfo local_alloc_info = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+      .pNext = alloc_info->pNext,
+      .allocationSize = mem->base.vk.size,
+      .memoryTypeIndex = mem->base.vk.memory_type_index,
+   };
+
+   return vn_device_memory_import_handle(dev, mem, &local_alloc_info, is_kmt,
+                                         handle);
+}
+
+static inline bool
+vn_device_handle_type_supported(VkExternalMemoryHandleTypeFlagBits handleType)
+{
+   switch (handleType) {
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT:
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT:
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT:
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_KMT_BIT:
+      return true;
+   default:
+      /* Handle type is not supported (yet?) */
+      return false;
+   }
+}
+
+static inline bool
+vn_device_handle_type_is_kmt(VkExternalMemoryHandleTypeFlagBits handleType)
+{
+   switch (handleType) {
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT:
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_KMT_BIT:
+      return true;
+   default:
+      return false;
+   }
+}
+
+static inline bool
+vn_device_handle_type_is_d3d(VkExternalMemoryHandleTypeFlagBits handleType)
+{
+   switch (handleType) {
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT:
+   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_KMT_BIT:
+      return true;
+   default:
+      return false;
+   }
+}
+
+#else
 VkResult
 vn_device_memory_import_dma_buf(struct vn_device *dev,
                                 struct vn_device_memory *mem,
@@ -162,6 +428,7 @@ vn_device_memory_import_dma_buf(struct vn_device *dev,
 
    return VK_SUCCESS;
 }
+#endif
 
 static VkResult
 vn_device_memory_alloc_guest_vram(struct vn_device *dev,
@@ -182,8 +449,9 @@ vn_device_memory_alloc_guest_vram(struct vn_device *dev,
       flags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 
    VkResult result = vn_renderer_bo_create_from_device_memory(
-      dev->renderer, NULL, mem_vk->size, mem->base.id, flags,
-      mem_vk->export_handle_types, &mem->base_bo);
+      dev->renderer, NULL, vn_device_to_handle(dev), mem_vk->size,
+      mem->base.id, flags, mem_vk->export_handle_types, alloc_info,
+      &mem->base_bo);
    if (result != VK_SUCCESS) {
       return result;
    }
@@ -221,7 +489,7 @@ vn_device_memory_alloc_export(struct vn_device *dev,
    if (result != VK_SUCCESS)
       return result;
 
-   result = vn_device_memory_bo_init(dev, mem);
+   result = vn_device_memory_bo_init(dev, mem, alloc_info);
    if (result != VK_SUCCESS) {
       vn_device_memory_free_simple(dev, mem);
       return result;
@@ -246,6 +514,10 @@ struct vn_device_memory_alloc_info {
    VkMemoryAllocateFlagsInfo flags;
    VkMemoryDedicatedAllocateInfo dedicated;
    VkMemoryOpaqueCaptureAddressAllocateInfo capture;
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   VkD3DDDICreateResourceMESA d3d_create;
+   VkD3DDDIOpenResourceMESA d3d_open;
+#endif
 };
 
 static const VkMemoryAllocateInfo *
@@ -260,7 +532,10 @@ vn_device_memory_fix_alloc_info(
 
    vk_foreach_struct_const(sType, src, alloc_info->pNext) {
       void *next = NULL;
-      switch (sType) {
+      /* VK_STRUCTURE_TYPE_D3DDDI_*_MESA aren't a real enum values, so use
+       * cast to avoid compiler warn
+       */
+      switch ((uint32_t)sType) {
       case VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO:
          /* guest vram turns export alloc into import, so drop export info */
          if (has_guest_vram)
@@ -281,6 +556,16 @@ vn_device_memory_fix_alloc_info(
          memcpy(&local_info->capture, src, sizeof(local_info->capture));
          next = &local_info->capture;
          break;
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+      case VK_STRUCTURE_TYPE_D3DDDI_CREATE_RESOURCE_MESA:
+         memcpy(&local_info->d3d_create, src, sizeof(local_info->d3d_create));
+         next = &local_info->d3d_create;
+         break;
+      case VK_STRUCTURE_TYPE_D3DDDI_OPEN_RESOURCE_MESA:
+         memcpy(&local_info->d3d_open, src, sizeof(local_info->d3d_open));
+         next = &local_info->d3d_open;
+         break;
+#endif
       default:
          break;
       }
@@ -318,9 +603,23 @@ vn_device_memory_alloc(struct vn_device *dev,
       alloc_info = vn_device_memory_fix_alloc_info(
          alloc_info, renderer_handle_type, has_guest_vram, &local_info);
 
+      /* Windows needs to differentiate between KMT and NT shared handles
+       * And we don't care about cross-device there */
+#ifndef VK_USE_PLATFORM_WIN32_KHR
       /* ensure correct blob flags */
       mem_vk->export_handle_types = renderer_handle_type;
+#endif
    }
+
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   const bool need_bo_now =
+      vk_find_struct_const(alloc_info, D3DDDI_CREATE_RESOURCE_MESA) != NULL ||
+      vk_find_struct_const(alloc_info, D3DDDI_OPEN_RESOURCE_MESA) != NULL;
+
+   if (need_bo_now) {
+      return vn_device_memory_alloc_export(dev, mem, alloc_info);
+   }
+#endif
 
    if (has_guest_vram && (host_visible || export_alloc)) {
       return vn_device_memory_alloc_guest_vram(dev, mem, alloc_info);
@@ -368,12 +667,13 @@ vn_AllocateMemory(VkDevice device,
 
    vn_object_set_id(mem, vn_get_next_obj_id(), VK_OBJECT_TYPE_DEVICE_MEMORY);
 
+   VkResult result;
+#ifndef VK_USE_PLATFORM_WIN32_KHR
    const VkImportMemoryFdInfoKHR *import_fd_info =
       vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);
    if (import_fd_info && !import_fd_info->handleType)
       import_fd_info = NULL;
 
-   VkResult result;
    if (mem->base.vk.ahardware_buffer) {
       result = vn_android_device_import_ahb(dev, mem, pAllocateInfo);
    } else if (import_fd_info) {
@@ -384,6 +684,41 @@ vn_AllocateMemory(VkDevice device,
       if (result == VK_SUCCESS)
          vn_wsi_memory_info_init(mem, pAllocateInfo);
    }
+#else
+   const bool has_guest_vram = dev->renderer->info.has_guest_vram;
+   const VkExternalMemoryHandleTypeFlagBits renderer_handle_type =
+      dev->physical_device->external_memory.renderer_handle_type;
+   const VkImportMemoryWin32HandleInfoKHR *import_win32_info =
+      vk_find_struct_const(pAllocateInfo->pNext,
+                           IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR);
+   if (import_win32_info) {
+      if (!vn_device_handle_type_supported(import_win32_info->handleType)) {
+         vk_device_memory_destroy(&dev->base.vk, pAllocator, &mem->base.vk);
+         return vn_error(dev->instance, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+      }
+      const bool is_kmt =
+         vn_device_handle_type_is_kmt(import_win32_info->handleType);
+      const bool is_d3d =
+         vn_device_handle_type_is_d3d(import_win32_info->handleType);
+
+      void *handle = import_win32_info->handle;
+
+      struct vn_device_memory_alloc_info local_info;
+      /* Host does not support win32 handles */
+      pAllocateInfo = vn_device_memory_fix_alloc_info(
+         pAllocateInfo, renderer_handle_type, has_guest_vram, &local_info);
+
+      if (is_d3d) {
+         result = vn_device_memory_import_d3d(dev, mem, pAllocateInfo, is_kmt,
+                                              handle);
+      } else {
+         result = vn_device_memory_import_handle(dev, mem, pAllocateInfo,
+                                                 is_kmt, handle);
+      }
+   } else {
+      result = vn_device_memory_alloc(dev, mem, pAllocateInfo);
+   }
+#endif
 
    vn_device_memory_emit_report(dev, mem, /* is_alloc */ true, result);
 
@@ -458,7 +793,7 @@ vn_MapMemory2(VkDevice device,
     * the extension.
     */
    if (need_bo) {
-      result = vn_device_memory_bo_init(dev, mem);
+      result = vn_device_memory_bo_init(dev, mem, NULL);
       if (result != VK_SUCCESS)
          return vn_error(dev->instance, result);
    }
@@ -551,6 +886,61 @@ vn_GetDeviceMemoryCommitment(VkDevice device,
                                        pCommittedMemoryInBytes);
 }
 
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+VKAPI_ATTR VkResult VKAPI_CALL
+vn_GetMemoryWin32HandleKHR(
+   VkDevice device,
+   const VkMemoryGetWin32HandleInfoKHR *pGetWin32HandleInfo,
+   HANDLE *pHandle)
+{
+   VN_TRACE_FUNC();
+   struct vn_device *dev = vn_device_from_handle(device);
+   struct vn_device_memory *mem =
+      vn_device_memory_from_handle(pGetWin32HandleInfo->memory);
+
+   /* At the moment, we support only the below handle type. */
+   assert(pGetWin32HandleInfo->handleType &
+          (VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT |
+           VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT));
+   assert(mem->base_bo);
+   const bool is_kmt = !(pGetWin32HandleInfo->handleType &
+                         VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT);
+   *pHandle =
+      vn_renderer_bo_export_handle(dev->renderer, mem->base_bo, is_kmt);
+   if (*pHandle == NULL)
+      return vn_error(dev->instance, VK_ERROR_TOO_MANY_OBJECTS);
+
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+vn_GetMemoryWin32HandlePropertiesKHR(
+   VkDevice device,
+   VkExternalMemoryHandleTypeFlagBits handleType,
+   HANDLE handle,
+   VkMemoryWin32HandlePropertiesKHR *pMemoryWin32HandleProperties)
+{
+   VN_TRACE_FUNC();
+   struct vn_device *dev = vn_device_from_handle(device);
+   uint32_t mem_type_bits = 0;
+   VkResult result = VK_SUCCESS;
+
+   if (!vn_device_handle_type_supported(handleType))
+      return vn_error(dev->instance, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   const bool is_kmt = vn_device_handle_type_is_kmt(handleType);
+
+   result = vn_get_memory_handle_properties(dev, is_kmt, handle,
+                                            pMemoryWin32HandleProperties,
+                                            NULL, NULL, &mem_type_bits);
+   if (result != VK_SUCCESS)
+      return vn_error(dev->instance, result);
+
+   pMemoryWin32HandleProperties->memoryTypeBits = mem_type_bits;
+
+   return VK_SUCCESS;
+}
+#else
 VKAPI_ATTR VkResult VKAPI_CALL
 vn_GetMemoryFdKHR(VkDevice device,
                   const VkMemoryGetFdInfoKHR *pGetFdInfo,
@@ -628,3 +1018,4 @@ vn_GetMemoryFdPropertiesKHR(VkDevice device,
 
    return VK_SUCCESS;
 }
+#endif
