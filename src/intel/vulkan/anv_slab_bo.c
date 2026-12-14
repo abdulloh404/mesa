@@ -3,9 +3,12 @@
  */
 
 #include "anv_slab_bo.h"
+#include "anv_bo_stats.h"
 
 struct anv_slab {
    struct pb_slab base;
+
+   enum anv_bo_heap heap;
 
    /** The BO representing the entire slab */
    struct anv_bo *bo;
@@ -101,6 +104,8 @@ anv_slab_bo_alloc(struct anv_device *device, const char *name, uint64_t requeste
    assert((intel_uncanonical_address(device->info, bo->offset) &
            (alignment - 1)) == 0);
 
+   anv_bo_stats_heap_alloc(device, slab_heap, bo->actual_size);
+
    if (alloc_flags & ANV_BO_ALLOC_MAPPED) {
       if (anv_device_map_bo(device, bo, 0, bo->size, NULL, &bo->map) != VK_SUCCESS) {
          anv_slab_bo_free(device, bo);
@@ -122,6 +127,11 @@ anv_slab_bo_free(struct anv_device *device, struct anv_bo *bo)
    }
 
    bo->refcount = 0;
+
+   anv_bo_stats_heap_free(device,
+                          container_of(bo->slab_entry.slab, struct anv_slab, base)->heap,
+                          bo->actual_size);
+
    pb_slab_free(get_slabs(device, bo->actual_size), &bo->slab_entry);
 }
 
@@ -179,6 +189,7 @@ anv_slab_alloc(void *priv,
       goto error_alloc_bo;
 
    slab_parent_size = slab->bo->size = slab->bo->actual_size;
+   slab->heap = heap;
    slab->base.num_entries = slab_parent_size / entry_size;
    slab->base.num_free = slab->base.num_entries;
    slab->base.group_index = group_index;
@@ -188,6 +199,8 @@ anv_slab_alloc(void *priv,
       goto error_alloc_entries;
 
    list_inithead(&slab->base.free);
+
+   anv_bo_stats_heap_parent_alloc(device, heap, slab_parent_size);
 
    for (unsigned i = 0; i < slab->base.num_entries; i++) {
       struct anv_bo *bo = &slab->entries[i];
@@ -225,6 +238,7 @@ anv_slab_free(void *priv, struct pb_slab *pslab)
    struct anv_device *device = priv;
    struct anv_slab *slab = (void *)pslab;
 
+   anv_bo_stats_heap_parent_free(device, slab->heap, slab->bo->size);
    anv_device_release_bo(device, slab->bo);
 
    free(slab->entries);

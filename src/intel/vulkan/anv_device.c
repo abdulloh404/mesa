@@ -33,6 +33,7 @@
 #include "anv_private.h"
 #include "anv_measure.h"
 #include "anv_shader.h"
+#include "anv_bo_stats.h"
 #include "anv_slab_bo.h"
 #include "util/u_debug.h"
 #include "util/os_file.h"
@@ -984,9 +985,14 @@ VkResult anv_CreateDevice(
    if (physical_device->instance->vk.trace_mode & VK_TRACE_MODE_RMV)
       anv_memory_trace_init(device);
 
+   if (!anv_bo_stats_init(device)) {
+      result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+      goto fail_null_vma_init;
+   }
+
    result = anv_bo_cache_init(&device->bo_cache, device);
    if (result != VK_SUCCESS)
-      goto fail_null_vma_init;
+      goto fail_bo_stats;
 
    if (!anv_slab_bo_init(device))
       goto fail_cache;
@@ -1490,6 +1496,8 @@ VkResult anv_CreateDevice(
    anv_slab_bo_deinit(device);
  fail_cache:
    anv_bo_cache_finish(&device->bo_cache);
+ fail_bo_stats:
+   anv_bo_stats_finish(device);
  fail_null_vma_init:
    anv_device_bind_null_va(device,
                            &device->physical->va.null_initialized_heap,
@@ -1642,6 +1650,7 @@ void anv_DestroyDevice(
 
    anv_slab_bo_deinit(device);
    anv_bo_cache_finish(&device->bo_cache);
+   anv_bo_stats_finish(device);
 
    anv_device_finish_vma_heaps(device);
 

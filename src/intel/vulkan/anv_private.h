@@ -1925,6 +1925,7 @@ enum anv_debug {
    ANV_DEBUG_SKIP_DISK_CACHE            = BITFIELD_BIT(13),
    ANV_DEBUG_GFX_DIRTY                  = BITFIELD_BIT(14),
    ANV_DEBUG_GFX_HW_STATE_DIRTY         = BITFIELD_BIT(15),
+   ANV_DEBUG_BO_STATS                   = BITFIELD_BIT(16),
 };
 
 extern enum anv_debug anv_debug;
@@ -2929,6 +2930,9 @@ struct anv_device {
    struct vk_meta_device meta_device;
 
    struct pb_slabs bo_slabs[3];
+
+   /** BO memory statistics, NULL unless ANV_DEBUG=bo-stats */
+   struct anv_bo_stats *bo_stats;
 
    struct {
       mtx_t mutex;

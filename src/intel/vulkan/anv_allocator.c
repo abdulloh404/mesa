@@ -28,6 +28,7 @@
 #include <sys/mman.h>
 
 #include "anv_private.h"
+#include "anv_bo_stats.h"
 #include "anv_slab_bo.h"
 
 #include "common/intel_aux_map.h"
@@ -1784,6 +1785,7 @@ anv_device_alloc_bo(struct anv_device *device,
    *bo_out = bo;
 
    ANV_RMV(bo_allocate, device, bo);
+   anv_bo_stats_bo_alloc(device, bo);
 
    return VK_SUCCESS;
 }
@@ -2008,6 +2010,7 @@ anv_device_import_bo_from_host_ptr(struct anv_device *device,
       *bo = new_bo;
 
       ANV_RMV(bo_allocate, device, bo);
+      anv_bo_stats_bo_alloc(device, bo);
    }
 
    simple_mtx_unlock(&cache->mutex);
@@ -2099,6 +2102,7 @@ anv_device_import_bo(struct anv_device *device,
       *bo = new_bo;
 
       ANV_RMV(bo_allocate, device, bo);
+      anv_bo_stats_bo_alloc(device, bo);
    }
 
    bo->flags = bo_flags;
@@ -2202,6 +2206,7 @@ anv_device_release_bo(struct anv_device *device,
           anv_device_lookup_bo(device, bo->gem_handle) == bo);
 
    ANV_RMV(bo_destroy, device, bo);
+   anv_bo_stats_bo_free(device, bo);
 
    /* Memset the BO just in case.  The refcount being zero should be enough to
     * prevent someone from assuming the data is valid but it's safer to just
