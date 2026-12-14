@@ -97,7 +97,7 @@ anv_slab_bo_alloc(struct anv_device *device, const char *name, uint64_t requeste
    bo->alloc_flags = alloc_flags;
    bo->flags = device->kmd_backend->bo_alloc_flags_to_bo_flags(device, alloc_flags);
 
-   assert(bo->flags == bo->slab_parent->flags);
+   assert(bo->flags == bo->parent->flags);
    assert((intel_uncanonical_address(device->info, bo->offset) &
            (alignment - 1)) == 0);
 
@@ -114,7 +114,7 @@ anv_slab_bo_alloc(struct anv_device *device, const char *name, uint64_t requeste
 void
 anv_slab_bo_free(struct anv_device *device, struct anv_bo *bo)
 {
-   assert(bo->slab_parent);
+   assert(bo->parent);
 
    if (bo->map) {
       anv_device_unmap_bo(device, bo, bo->map, bo->size, false /* replace */);
@@ -159,7 +159,7 @@ anv_slab_alloc(void *priv,
       return NULL;
 
    const enum anv_bo_alloc_flags alloc_flags =
-      ANV_BO_ALLOC_SLAB_PARENT |
+      ANV_BO_ALLOC_HEAP |
       anv_bo_heap_to_alloc_flags(heap);
 
    struct pb_slabs *slabs = get_slabs(device, entry_size);
@@ -203,7 +203,7 @@ anv_slab_alloc(void *priv,
       bo->actual_size = entry_size;
       bo->alloc_flags = alloc_flags;
       bo->vma_heap = slab->bo->vma_heap;
-      bo->slab_parent = slab->bo;
+      bo->parent = slab->bo;
       bo->slab_entry.slab = &slab->base;
 
       list_addtail(&bo->slab_entry.head, &slab->base.free);

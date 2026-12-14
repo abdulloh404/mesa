@@ -422,8 +422,11 @@ enum anv_bo_alloc_flags {
    /** Compressed buffer, only supported in Xe2+ */
    ANV_BO_ALLOC_COMPRESSED =              (1 << 21),
 
-   /** Specifies that this bo is a slab parent */
-   ANV_BO_ALLOC_SLAB_PARENT =             (1 << 22),
+   /** Specifies that this bo is the backing allocation of a BO
+    * suballocator, smaller BOs are carved out of it and point back to it
+    * through anv_bo::parent.
+    */
+   ANV_BO_ALLOC_HEAP =                    (1 << 22),
 
    /** Specifies that the bo should be allocated from a special heap that maps
     * all unused pages to null, we also reserved extra space at the end of the
@@ -510,8 +513,10 @@ struct anv_bo {
 
    enum anv_bo_alloc_flags alloc_flags;
 
-   /** If slab_parent is set, this bo is a slab */
-   struct anv_bo *slab_parent;
+   /** If parent is set, this bo is suballocated */
+   struct anv_bo *parent;
+
+   /** Slab entry for the slab allocator */
    struct pb_slab_entry slab_entry;
 
    /** True if this BO wraps a host pointer */
@@ -521,11 +526,11 @@ struct anv_bo {
    bool gtt_mapped:1;
 };
 
-/* If bo is a slab, return the real/slab_parent bo */
+/* If bo is a slab, return the real/parent bo */
 static inline struct anv_bo *
 anv_bo_get_real(struct anv_bo *bo)
 {
-   return bo->slab_parent ? bo->slab_parent : bo;
+   return bo->parent ? bo->parent : bo;
 }
 
 static inline bool
@@ -3235,7 +3240,7 @@ void anv_vma_free(struct anv_device *device,
 static inline bool
 anv_bo_is_small_heap(enum anv_bo_alloc_flags alloc_flags)
 {
-   if (alloc_flags & ANV_BO_ALLOC_SLAB_PARENT)
+   if (alloc_flags & ANV_BO_ALLOC_HEAP)
       return false;
    return alloc_flags & (ANV_BO_ALLOC_DESCRIPTOR_POOL |
                          ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL |

@@ -1657,7 +1657,7 @@ anv_device_alloc_bo(struct anv_device *device,
    const enum anv_bo_alloc_flags not_allowed_promotion = ANV_BO_ALLOC_SCANOUT |
                                                          ANV_BO_ALLOC_EXTERNAL |
                                                          ANV_BO_ALLOC_PROTECTED |
-                                                         ANV_BO_ALLOC_SLAB_PARENT;
+                                                         ANV_BO_ALLOC_HEAP;
    if (device->info->has_llc && ((alloc_flags & not_allowed_promotion) == 0))
       alloc_flags |= ANV_BO_ALLOC_HOST_COHERENT;
 
@@ -1750,7 +1750,7 @@ anv_device_alloc_bo(struct anv_device *device,
    };
 
    if ((alloc_flags & ANV_BO_ALLOC_MAPPED) &&
-       ((alloc_flags & ANV_BO_ALLOC_SLAB_PARENT) == 0)) {
+       ((alloc_flags & ANV_BO_ALLOC_HEAP) == 0)) {
       VkResult result = anv_device_map_bo(device, &new_bo, 0, size,
                                           NULL, &new_bo.map);
       if (unlikely(result != VK_SUCCESS)) {
@@ -1789,12 +1789,12 @@ anv_device_alloc_bo(struct anv_device *device,
 }
 
 static VkResult
-map_placed_addr_slab(struct anv_device *device,
-                     struct anv_bo *bo,
-                     uint64_t offset,
-                     size_t size,
-                     void *placed_addr,
-                     void **map_out)
+map_placed_addr_suballocated(struct anv_device *device,
+                             struct anv_bo *bo,
+                             uint64_t offset,
+                             size_t size,
+                             void *placed_addr,
+                             void **map_out)
 {
    int prime_handle = anv_gem_handle_to_fd(device, bo->gem_handle);
    VkResult result = VK_SUCCESS;
@@ -1804,7 +1804,7 @@ map_placed_addr_slab(struct anv_device *device,
                        "anv_gem_handle_to_fd() before mmap failed: %m");
    }
 
-   offset += (bo->offset - bo->slab_parent->offset);
+   offset += (bo->offset - bo->parent->offset);
    void *map = os_mmap(placed_addr,
                        size,
                        PROT_READ | PROT_WRITE,
@@ -1843,7 +1843,7 @@ anv_device_map_bo(struct anv_device *device,
    uint64_t offset_adjustment = 0;
    if (real != bo) {
       if (placed_addr)
-         return map_placed_addr_slab(device, bo, offset, size, placed_addr, map_out);
+         return map_placed_addr_suballocated(device, bo, offset, size, placed_addr, map_out);
 
       offset += (bo->offset - real->offset);
 
@@ -1885,12 +1885,12 @@ anv_device_unmap_bo(struct anv_device *device,
    struct anv_bo *real = anv_bo_get_real(bo);
    if (real != bo) {
       const uint64_t page_size = device->physical->page_size;
-      uint64_t slab_offset = bo->offset - real->offset;
+      uint64_t suballocated_offset = bo->offset - real->offset;
 
-      if (ROUND_DOWN_TO(slab_offset, page_size) != slab_offset) {
-         slab_offset -= ROUND_DOWN_TO(slab_offset, page_size);
-         map -= slab_offset;
-         map_size += slab_offset;
+      if (ROUND_DOWN_TO(suballocated_offset, page_size) != suballocated_offset) {
+         suballocated_offset -= ROUND_DOWN_TO(suballocated_offset, page_size);
+         map -= suballocated_offset;
+         map_size += suballocated_offset;
       }
       assert(((uintptr_t)map & (page_size - 1)) == 0);
    }
@@ -2152,7 +2152,7 @@ anv_device_set_bo_tiling(struct anv_device *device,
                          uint32_t row_pitch_B,
                          enum isl_tiling tiling)
 {
-   assert(bo->slab_parent == NULL);
+   assert(bo->parent == NULL);
    int ret = anv_gem_set_tiling(device, bo->gem_handle, row_pitch_B,
                                 isl_tiling_to_i915_tiling(tiling));
    if (ret) {
@@ -2178,7 +2178,7 @@ anv_device_release_bo(struct anv_device *device,
    if (p_atomic_dec_not_one(&bo->refcount))
       return;
 
-   if (bo->slab_parent) {
+   if (bo->parent) {
       if (p_atomic_dec_zero(&bo->refcount))
          anv_slab_bo_free(device, bo);
       return;
@@ -2241,7 +2241,7 @@ anv_bo_alloc_flags_to_bo_heap(struct anv_device *device,
                                            ANV_BO_ALLOC_PROTECTED |
                                            ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL |
                                            ANV_BO_ALLOC_IMPORTED |
-                                           ANV_BO_ALLOC_SLAB_PARENT;
+                                           ANV_BO_ALLOC_HEAP;
 
    if (device->info->kmd_type == INTEL_KMD_TYPE_I915) {
       not_supported |= (ANV_BO_ALLOC_IMPLICIT_SYNC |
