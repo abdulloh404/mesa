@@ -729,7 +729,7 @@ rkt_ml_subgraph_read_outputs(struct pipe_context *pcontext,
    for (int i = 0; i < outputs_count; i++) {
 
       struct rkt_operation *operation =
-         rkt_rkt_find_producer(subgraph, output_idxs[i]);
+         rkt_find_producer(subgraph, output_idxs[i]);
       struct rkt_resource *output_tensor =
          rkt_get_tensor(subgraph, output_idxs[i]);
       struct pipe_transfer *transfer = NULL;
