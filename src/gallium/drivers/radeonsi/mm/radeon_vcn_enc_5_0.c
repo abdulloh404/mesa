@@ -600,6 +600,8 @@ static void radeon_enc_av1_tile_default(struct radeon_encoder *enc,
 
    p_config->uniform_tile_spacing = !!(uniform_col && uniform_row);
 
+   uint32_t max_groups =
+      RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS * RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS;
    if (enc->enc_pic.av1.desc->enable_frame_obu) {
       p_config->num_tile_groups = 1;
       p_config->tile_groups[0].start = 0;
@@ -609,6 +611,8 @@ static void radeon_enc_av1_tile_default(struct radeon_encoder *enc,
       for (int32_t i = 0; i < *num_tile_rows; i++)
          for (int32_t j = 0; j < *num_tile_cols; j++) {
             int32_t k = *num_tile_cols * i + j;
+            if (k >= max_groups)
+               break;
             p_config->tile_groups[k].start = k;
             p_config->tile_groups[k].end = k;
          }
