@@ -77,8 +77,7 @@ fill_task(struct rkt_ml_subgraph *subgraph,
 
    task->input_height = operation->input.height;
    task->input_channels =
-      align(MAX2(operation->input.channels, FEATURE_ATOMIC_SIZE),
-            FEATURE_ATOMIC_SIZE);
+      rkt_align_input_channels(subgraph, operation->input.channels);
    task->input_channels_real = operation->input.channels;
    task->input_zero_point = operation->input.zero_point;
    task->input_scale = operation->input.scale;
