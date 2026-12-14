@@ -98,6 +98,7 @@ dri_st_framebuffer_validate(struct st_context *st,
    struct pipe_resource **textures =
       drawable->stvis.samples > 1 ? drawable->msaa_textures
                                   : drawable->textures;
+   bool revalidated = false;
 
    statt_mask = 0x0;
    for (i = 0; i < count; i++)
@@ -109,6 +110,7 @@ dri_st_framebuffer_validate(struct st_context *st,
    do {
       lastStamp = drawable->lastStamp;
       new_stamp = (drawable->texture_stamp != lastStamp);
+      revalidated |= new_stamp;
 
       if (new_stamp || new_mask) {
          if (new_stamp)
@@ -130,7 +132,7 @@ dri_st_framebuffer_validate(struct st_context *st,
    /* Flush the pending set_damage_region request. */
    struct pipe_screen *pscreen = screen->base.screen;
 
-   if (new_mask & (1 << ST_ATTACHMENT_BACK_LEFT) &&
+   if ((revalidated || (new_mask & (1 << ST_ATTACHMENT_BACK_LEFT))) &&
        pscreen->set_damage_region) {
       struct pipe_resource *resource = textures[ST_ATTACHMENT_BACK_LEFT];
 

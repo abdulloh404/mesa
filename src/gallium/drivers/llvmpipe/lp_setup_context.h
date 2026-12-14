@@ -125,7 +125,9 @@ struct lp_setup_context
    struct u_rect framebuffer;
    struct u_rect scissors[PIPE_MAX_VIEWPORTS];
    struct u_rect vpwh;
-   struct u_rect draw_regions[PIPE_MAX_VIEWPORTS];   /* intersection of fb & scissor */
+   struct u_rect draw_regions[PIPE_MAX_VIEWPORTS];   /* intersection of fb, scissor & damage */
+   struct u_rect damage;
+   bool use_damage;
    struct lp_jit_viewport viewports[PIPE_MAX_VIEWPORTS];
 
    struct {
