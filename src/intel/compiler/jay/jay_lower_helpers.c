@@ -61,7 +61,8 @@ setup_exit_block(jay_builder *b, struct ctx *ctx)
    jay_block *last_block = jay_last_block(b->func);
    jay_inst *send = jay_last_inst(last_block);
    assert(send && send->op == JAY_OPCODE_SEND && jay_send_eot(send));
-   assert(jay_is_null(send->src[0]) && jay_is_null(send->src[1]));
+   assert((jay_is_null(send->src[0]) && jay_is_null(send->src[1])) ||
+          b->shader->use_efficient_64bit);
 
    b->cursor = jay_before_block(ctx->halt_target);
    jay_remove_instruction(send);
