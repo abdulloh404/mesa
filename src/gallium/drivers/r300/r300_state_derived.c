@@ -1044,7 +1044,7 @@ static void r300_decompress_depth_textures(struct r300_context *r300)
                     last_layer = UINT_MAX;
                 r300_zmask_decompress_range(r300, view->texture, view->u.tex.first_level,
                                             view->u.tex.last_level, view->u.tex.first_layer,
-                                            last_layer);
+                                            last_layer, R300_PRESERVE_HIZ);
             }
         }
         return;

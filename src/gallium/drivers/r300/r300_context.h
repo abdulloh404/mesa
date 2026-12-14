@@ -442,6 +442,11 @@ enum r300_hiz_func {
     HIZ_FUNC_MIN,
 };
 
+enum r300_hiz_action {
+    R300_INVALIDATE_HIZ,
+    R300_PRESERVE_HIZ,
+};
+
 /* For deferred fragment shader state validation. */
 enum r300_fs_validity_status {
     FRAGMENT_SHADER_VALID,      /* No need to change/validate the FS. */
@@ -801,19 +806,22 @@ void r300_zmask_clear_done(struct r300_context *r300);
 void r300_zmask_decompress_done(struct r300_context *r300);
 void r300_zmask_decompress_range(struct r300_context *r300, struct pipe_resource *resource,
                                  unsigned first_level, unsigned last_level,
-                                 unsigned first_layer, unsigned last_layer);
+                                 unsigned first_layer, unsigned last_layer,
+                                 enum r300_hiz_action hiz_action);
 
 static inline void r300_zmask_decompress_resource(struct r300_context *r300,
                                                    struct pipe_resource *resource)
 {
-    r300_zmask_decompress_range(r300, resource, 0, UINT_MAX, 0, UINT_MAX);
+    r300_zmask_decompress_range(r300, resource, 0, UINT_MAX, 0, UINT_MAX,
+                                R300_INVALIDATE_HIZ);
 }
 
 static inline void r300_zmask_decompress_surface(struct r300_context *r300,
                                                   const struct pipe_surface *surface)
 {
     r300_zmask_decompress_range(r300, surface->texture, surface->level, surface->level,
-                               surface->first_layer, surface->last_layer);
+                                surface->first_layer, surface->last_layer,
+                                R300_INVALIDATE_HIZ);
 }
 
 static inline void r300_zmask_decompress_layers(struct r300_context *r300,
@@ -822,7 +830,8 @@ static inline void r300_zmask_decompress_layers(struct r300_context *r300,
 {
     if (depth)
         r300_zmask_decompress_range(r300, resource, level, level,
-                                    MIN2(z, z + depth), MAX2(z, z + depth) - 1);
+                                    MIN2(z, z + depth), MAX2(z, z + depth) - 1,
+                                    R300_INVALIDATE_HIZ);
 }
 
 void r300_zmask_update_mode(struct r300_context *r300,

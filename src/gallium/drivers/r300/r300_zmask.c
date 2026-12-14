@@ -138,22 +138,24 @@ static bool zmask_in_range(const struct pipe_surface *surface,
  */
 void r300_zmask_decompress_range(struct r300_context *r300, struct pipe_resource *resource,
                                  unsigned first_level, unsigned last_level,
-                                 unsigned first_layer, unsigned last_layer)
+                                 unsigned first_layer, unsigned last_layer,
+                                 enum r300_hiz_action hiz_action)
 {
     if (r300->zmask_pool_decompressing ||
         (resource && !util_format_is_depth_or_stencil(resource->format)))
         return;
 
-    /* Callers can write or export this resource after resolving it. HiZ
-     * must be invalidated even when no compressed ZMASK slot exists.
+    /* Sampling leaves depth values unchanged. Invalidate HiZ before a
+     * potential write or export even if no compressed ZMASK slot exists.
      */
     struct pipe_framebuffer_state *current_fb = r300->fb_state.state;
     const struct pipe_surface *hiz_surface = r300->locked_zbuffer ?
         r300->locked_zbuffer : r300->hiz_zbuffer ?
         r300->hiz_zbuffer : &current_fb->zsbuf;
-    if (r300->hiz_in_use && (!resource ||
-        (resource == hiz_surface->texture &&
-         zmask_in_range(hiz_surface, first_level, last_level, first_layer, last_layer)))) {
+    if (hiz_action == R300_INVALIDATE_HIZ && r300->hiz_in_use &&
+        (!resource || (resource == hiz_surface->texture &&
+                       zmask_in_range(hiz_surface, first_level, last_level,
+                                      first_layer, last_layer)))) {
         r300->hiz_in_use = false;
         pipe_surface_reference(&r300->hiz_zbuffer, NULL,
                                &r300->context, r300_surface_destroy);
@@ -225,9 +227,7 @@ void r300_zmask_decompress_range(struct r300_context *r300, struct pipe_resource
         r300_flush(&r300->context, 0, NULL);
         r300->rws->cs_sync_flush(&r300->cs);
         r300->hyperz_enabled = hyperz_enabled;
-        /* A resolve runs with HiZ disabled. Keep the saved HiZ when it
-         * belongs to another resource, which this operation cannot modify.
-         */
+        /* The resolve runs with HiZ disabled and leaves its bounds intact. */
         r300->hiz_in_use = hiz_in_use;
         pipe_surface_reference(&r300->hiz_zbuffer, hiz_zbuffer,
                                &r300->context, r300_surface_destroy);
@@ -268,7 +268,8 @@ void r300_zmask_update_mode(struct r300_context *r300,
         mtx_lock(&screen->zmask_mutex);
         if ((!screen->zmask_owner || screen->zmask_owner == r300) &&
             tex->tex.zcomp8x8[level]) {
-            r300_zmask_decompress_range(r300, &tex->b, level, level, 0, UINT_MAX);
+            r300_zmask_decompress_range(r300, &tex->b, level, level, 0, UINT_MAX,
+                                        R300_INVALIDATE_HIZ);
             r300_texture_set_zmask_mode(screen, tex, level, false);
             zmask_changed(r300);
         }
