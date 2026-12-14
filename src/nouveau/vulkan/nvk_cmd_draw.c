@@ -252,6 +252,50 @@ nvk_push_draw_state_init(struct nvk_queue *queue, struct nv_push *p)
       P_INLINE_DATA(p, reg);
    }
 
+   /* We don't have many details on why this helps, but we were seeing nvidia
+    * emitting this pattern when enough depth clears were submitted to the
+    * driver. A depth_clear of 0.0f with an enabled depth test with GREATER was
+    * used to trigger this.
+    *
+    * It apparently makes ZCULL operate reliably on vertices with a position.z
+    * value below 0.25. Without this, ZCULL will simply not do anything on
+    * those.
+    *
+    * It does seem to cause performance regressions when executed on Ada or
+    * newer and nvidia never emits the sequence there as far as we know.
+    *
+    * Nvidia seems to set it once and never again.
+    *
+    * The registers are touched by nouveau's golden context initialization code
+    * setting the bits that are cleared here on most archs since Fermi.
+    *
+    * TODO: Even though nvidia seems to use heuristics to decider whether to do
+    *       this or not, we do it unconditionally until we find evidence that
+    *       it matters to not do this on affected architectures.
+    */
+   if (pdev->info.has_zcull_info &&
+       pdev->info.cls_eng3d >= MAXWELL_B && pdev->info.cls_eng3d < ADA_A) {
+      P_IMMD(p, NV9097, SET_ZCULL_DIR_FORMAT, {
+         .zdir = ZDIR_GREATER,
+         .zformat = ZFORMAT_ZF32_1,
+      });
+
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_SET_PRIV_REG));
+      P_INLINE_DATA(p, 0);
+      P_INLINE_DATA(p, 0x8);
+      P_INLINE_DATA(p, 0x4188fc);
+
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_SET_PRIV_REG));
+      P_INLINE_DATA(p, 0);
+      P_INLINE_DATA(p, 0x10000000);
+      P_INLINE_DATA(p, 0x418830);
+
+      P_IMMD(p, NV9097, SET_ZCULL_DIR_FORMAT, {
+         .zdir = ZDIR_LESS,
+         .zformat = ZFORMAT_ZF32_1,
+      });
+   }
+
    /* Set CONSERVATIVE_RASTER_STATE to an invalid value, to ensure the
     * hardware reg is always set the first time conservative rasterization
     * is enabled */
@@ -1145,27 +1189,79 @@ static struct nvk_zcull_plane*
 nvk_get_zcull_plane(struct nvk_rendering_state *render) {
    if (render->depth_att.iview) {
       struct nvk_image *img = (struct nvk_image*) render->depth_att.iview->vk.image;
-      if (img->zcull.nil.size_B > 0) {
+      if (img->zcull.nil.size_hw_B > 0) {
          return &img->zcull;
       }
    }
    return NULL;
 }
 
-static uint32_t
-nvk_vk_format_to_zcull_format(VkFormat format) {
-   switch (format) {
-      case VK_FORMAT_D32_SFLOAT:
-      case VK_FORMAT_D32_SFLOAT_S8_UINT:
-         return NV9097_SET_ZCULL_DIR_FORMAT_ZFORMAT_ZF32_1;
-      case VK_FORMAT_D16_UNORM:
-      case VK_FORMAT_D24_UNORM_S8_UINT:
-      case VK_FORMAT_X8_D24_UNORM_PACK32:
-         return NV9097_SET_ZCULL_DIR_FORMAT_ZFORMAT_FP;
-      default:
-         assert(!"Unknown depth format");
-         return NV9097_SET_ZCULL_DIR_FORMAT_ZFORMAT_ZF32_1;
+void nvk_mme_zcull_clear(struct mme_builder *b)
+{
+   uint32_t clear_zcull_region;
+   struct mme_value depth_clear_value = mme_load(b);
+   struct mme_value zcull_dir_format = mme_load(b);
+
+   V_NV9097_CLEAR_ZCULL_REGION(clear_zcull_region, {
+      .z_enable = true,
+      .stencil_enable = false,
+      .use_clear_rect = false,
+      .use_rt_array_index = false,
+      .make_conservative = true,
+   });
+
+   mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
+   mme_emit(b, depth_clear_value);
+   mme_mthd(b, NV9097_SET_ZCULL_DIR_FORMAT);
+   mme_emit(b, zcull_dir_format);
+   mme_mthd(b, NV9097_CLEAR_ZCULL_REGION);
+   mme_emit(b, mme_imm(clear_zcull_region));
+
+   if (b->devinfo->cls_eng3d < TURING_A)
+      return;
+
+   nvk_mme_dwrite(b, Z_CLEAR_DEPTH_VALUE, depth_clear_value);
+   nvk_mme_dwrite(b, ZCULL_DIR_FORMAT, zcull_dir_format);
+}
+
+void nvk_mme_zcull_load(struct mme_builder *b)
+{
+   if (b->devinfo->cls_eng3d < TURING_A) {
+      mme_mthd(b, NV9097_LOAD_ZCULL);
+      mme_emit(b, mme_zero());
+      return;
    }
+
+   mme_mthd(b, NVC597_SET_MME_DATA_RAM_ADDRESS);
+   mme_emit(b, mme_imm(NVK_MME_DMEM_ZCULL_STATE_START));
+
+   struct mme_value64 zcull_end = mme_load_addr64(b);
+   mme_tu104_read(b, zcull_end, mme_imm(NVK_MME_DMEM_ZCULL_STATE_CNT));
+
+   mme_tu104_dma_sync(b, NVK_MME_DMEM_PRIVATE_START);
+
+   /* If we e.g. did a CE copy on the depth buffer, we just invalidate the
+    * zcull state. */
+   struct mme_value zcull_invalid = nvk_mme_dread(b, ZCULL_INVALID);
+   mme_if(b, ine, zcull_invalid, mme_zero()) {
+      mme_mthd(b, NV9097_INVALIDATE_ZCULL);
+      mme_emit(b, mme_zero());
+      mme_mthd(b, NV9097_SET_ACTIVE_ZCULL_REGION);
+      mme_emit(b, mme_imm(0x3f));
+      mme_exit(b);
+   }
+
+   /* We have to restore the Z_CLEAR_VALUE after loading the zcull buffer */
+   struct mme_value depth_clear_value = nvk_mme_dread(b, Z_CLEAR_DEPTH_VALUE);
+   struct mme_value zcull_dir_format = nvk_mme_dread(b, ZCULL_DIR_FORMAT);
+
+   mme_mthd(b, NV9097_LOAD_ZCULL);
+   mme_emit(b, mme_zero());
+
+   mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
+   mme_emit(b, depth_clear_value);
+   mme_mthd(b, NV9097_SET_ZCULL_DIR_FORMAT);
+   mme_emit(b, zcull_dir_format);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -1510,14 +1606,15 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
       if (zcull_plane) {
          zcull_info = zcull_plane->nil;
          addr_begin = zcull_plane->addr;
-         addr_end = zcull_plane->addr + zcull_plane->nil.size_B;
+         addr_end = zcull_plane->addr + zcull_plane->nil.size_hw_B;
       } else {
          zcull_info = nil_zcull_new(
             &pdev->info.zcull_info,
             render->area.offset.x,
             render->area.offset.y,
             render->area.extent.width,
-            render->area.extent.height
+            render->area.extent.height,
+            0
          );
          addr_begin = 0;
          addr_end = 0;
@@ -1561,15 +1658,6 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
          .force_match = false,
          .sref = 0,
          .smask = 0,
-      });
-
-      VkFormat fmt = render->depth_att.iview->vk.format;
-      P_IMMD(p, NV9097, SET_ZCULL_DIR_FORMAT, {
-         /* I've tried a variety of depthCompareOp values and depth clear
-          * values, but the blob seems to always use ZDIR_LESS
-          */
-         .zdir = ZDIR_LESS,
-         .zformat = nvk_vk_format_to_zcull_format(fmt),
       });
 
       P_0INC(p, NV9297, SET_ZCULL_SUBREGION_ALLOCATION);
@@ -1687,24 +1775,34 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
             depth =
                pRenderingInfo->pDepthAttachment->clearValue.depthStencil.depth;
             FALLTHROUGH;
-         case VK_ATTACHMENT_LOAD_OP_DONT_CARE:
-            p = nvk_cmd_buffer_push(cmd, 4);
-            P_IMMD(p, NV9097, SET_Z_CLEAR_VALUE, fui(depth));
+         case VK_ATTACHMENT_LOAD_OP_DONT_CARE: {
+            uint32_t zcull_dir_format;
+            VkFormat fmt = render->depth_att.iview->vk.format;
 
-            P_IMMD(p, NV9097, CLEAR_ZCULL_REGION, {
-               .z_enable = true,
-               .stencil_enable = false,
-               .use_clear_rect = false,
-               .use_rt_array_index = false,
-               .make_conservative = true,
+            p = nvk_cmd_buffer_push(cmd, 3);
+            V_NV9097_SET_ZCULL_DIR_FORMAT(zcull_dir_format, {
+               /* Nvidia uses GREATER when the clear value is below 0.5 and
+                * LESS otherwise. This also makes sense as Zcull only operates
+                * towards a single direction.
+                */
+               .zdir = depth >= 0.5f ? ZDIR_LESS : ZDIR_GREATER,
+               .zformat = nvk_vk_format_to_zcull_format(fmt),
             });
+            P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_ZCULL_CLEAR));
+            P_INLINE_DATA(p, fui(depth));
+            P_INLINE_DATA(p, zcull_dir_format);
             break;
+         }
 
-         case VK_ATTACHMENT_LOAD_OP_LOAD:
+         case VK_ATTACHMENT_LOAD_OP_LOAD: {
             assert(zcull_plane);
-            p = nvk_cmd_buffer_push(cmd, 2);
-            P_IMMD(p, NV9097, LOAD_ZCULL, 0);
+            uint64_t zcull_end = zcull_plane->addr + zcull_plane->nil.size_hw_B;
+            p = nvk_cmd_buffer_push(cmd, 3);
+            P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_ZCULL_LOAD));
+            P_INLINE_DATA(p, zcull_end >> 32);
+            P_INLINE_DATA(p, zcull_end & UINT32_MAX);
             break;
+         }
 
          default:
             assert(!"Unhandled loadOp");
@@ -1785,6 +1883,35 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
    /* TODO: Attachment clears */
 }
 
+void nvk_mme_zcull_store(struct mme_builder *b)
+{
+   if (b->devinfo->cls_eng3d < TURING_A) {
+      mme_mthd(b, NV9097_STORE_ZCULL);
+      mme_emit(b, mme_zero());
+      return;
+   }
+
+   struct mme_value zcull_invalid = nvk_mme_dread(b, ZCULL_INVALID);
+   mme_exit_if(b, ine, zcull_invalid, mme_zero());
+
+   mme_mthd(b, NV9097_STORE_ZCULL);
+   mme_emit(b, mme_zero());
+
+   struct mme_value64 zcull_end = mme_load_addr64(b);
+
+   mme_mthd(b, NVC597_SET_MME_MEM_ADDRESS_A);
+   mme_emit(b, zcull_end.hi);
+   mme_emit(b, zcull_end.lo);
+
+   mme_mthd(b, NVC597_SET_MME_DATA_RAM_ADDRESS);
+   mme_emit(b, mme_imm(NVK_MME_DMEM_ZCULL_STATE_START));
+
+   mme_mthd(b, NVC597_MME_DMA_WRITE);
+   mme_emit(b, mme_imm(NVK_MME_DMEM_ZCULL_STATE_CNT));
+
+   mme_tu104_dma_sync(b, NVK_MME_DMEM_PRIVATE_START);
+}
+
 VKAPI_ATTR void VKAPI_CALL
 nvk_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
                         const VkRenderingEndInfoKHR *pRenderingEndInfo)
@@ -1795,8 +1922,11 @@ nvk_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
    struct nvk_zcull_plane* zcull_plane = nvk_get_zcull_plane(render);
    if (zcull_plane &&
        render->depth_att.store_op == VK_ATTACHMENT_STORE_OP_STORE) {
-      struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
-      P_IMMD(p, NV9097, STORE_ZCULL, 0);
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 3);
+      uint64_t zcull_end = zcull_plane->addr + zcull_plane->nil.size_hw_B;
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_ZCULL_STORE));
+      P_INLINE_DATA(p, zcull_end >> 32);
+      P_INLINE_DATA(p, zcull_end & UINT32_MAX);
    }
 
    if (!(render->flags & VK_RENDERING_SUSPENDING_BIT)) {

@@ -8,6 +8,8 @@
 #include "mme_builder.h"
 #include "nvk_private.h"
 
+#include "clc597.h"
+
 #include "nak.h"
 
 struct nv_device_info;
@@ -44,6 +46,10 @@ enum nvk_mme {
    NVK_MME_DRAW_MESH,
    NVK_MME_DRAW_MESH_INDIRECT,
    NVK_MME_DRAW_MESH_INDIRECT_COUNT,
+   NVK_MME_Z_UPDATE_CLEAR,
+   NVK_MME_ZCULL_CLEAR,
+   NVK_MME_ZCULL_LOAD,
+   NVK_MME_ZCULL_STORE,
 
    NVK_MME_COUNT,
 };
@@ -123,7 +129,33 @@ enum nvk_mme_scratch {
 
 #define NVK_SET_MME_SCRATCH(S) (0x3400 + (NVK_MME_SCRATCH_##S) * 4)
 
-static inline void
+enum nvk_mme_dmem {
+   /* DMEM memory is persistent across invocations, but this area can be used
+    * by invocations for e.g. DMA operations or other ops that operate on DMEM
+    * directly.
+    *
+    * That means, the values can be freely overwritten by other MME
+    * invocations.
+    */
+   NVK_MME_DMEM_PRIVATE_START = 0x0,
+   NVK_MME_DMEM_PRIVATE_END = 0xff,
+   NVK_MME_DMEM_ZCULL_STATE_START   = 0x100,
+   NVK_MME_DMEM_Z_CLEAR_DEPTH_VALUE = NVK_MME_DMEM_ZCULL_STATE_START + 0x0,
+   NVK_MME_DMEM_ZCULL_DIR_FORMAT    = NVK_MME_DMEM_ZCULL_STATE_START + 0x1,
+   NVK_MME_DMEM_ZCULL_INVALID       = NVK_MME_DMEM_ZCULL_STATE_START + 0x2,
+   NVK_MME_DMDM_ZCULL_STATE_END     = NVK_MME_DMEM_ZCULL_INVALID,
+};
+
+#define NVK_MME_DMEM_ZCULL_STATE_CNT (1 + NVK_MME_DMDM_ZCULL_STATE_END - NVK_MME_DMEM_ZCULL_STATE_START)
+#define NVK_ZCULL_DRIVER_SIZE        (NVK_MME_DMEM_ZCULL_STATE_CNT * sizeof(uint32_t))
+
+#define nvk_mme_dread(b, D) \
+   mme_dread(b, mme_imm(NVK_MME_DMEM_##D))
+
+#define nvk_mme_dwrite(b, D, v) \
+   mme_dwrite(b, mme_imm(NVK_MME_DMEM_##D), v)
+
+   static inline void
 _nvk_mme_load_scratch_to(struct mme_builder *b, struct mme_value val,
                          enum nvk_mme_scratch scratch)
 {
@@ -259,6 +291,10 @@ void nvk_mme_set_statistics_counters(struct mme_builder *b);
 void nvk_mme_draw_mesh(struct mme_builder *b);
 void nvk_mme_draw_mesh_indirect(struct mme_builder *b);
 void nvk_mme_draw_mesh_indirect_count(struct mme_builder *b);
+void nvk_mme_z_update_clear(struct mme_builder *b);
+void nvk_mme_zcull_clear(struct mme_builder *b);
+void nvk_mme_zcull_load(struct mme_builder *b);
+void nvk_mme_zcull_store(struct mme_builder *b);
 
 uint32_t nvk_mme_tess_params(mesa_shader_stage stage,
                              enum nak_ts_domain domain,

@@ -9,6 +9,7 @@
 #include "nvk_device_memory.h"
 #include "nvk_entrypoints.h"
 #include "nvk_format.h"
+#include "nvk_mme.h"
 #include "nvk_physical_device.h"
 #include "nvkmd/nvkmd.h"
 
@@ -1115,7 +1116,8 @@ nvk_image_init(struct nvk_device *dev,
     * as anything other than a depth attachment
     */
    const VkImageUsageFlagBits ZCULL_COMPATIBLE_IMAGE_USAGE =
-      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | READ_ONLY_IMAGE_USAGE;
+      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | READ_ONLY_IMAGE_USAGE |
+      VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
    if ((image->vk.aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
        (image->vk.usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) &&
@@ -1126,7 +1128,8 @@ nvk_image_init(struct nvk_device *dev,
        pdev->info.has_zcull_info) {
       image->zcull.nil = nil_zcull_new(&pdev->info.zcull_info, 0, 0,
                                        image->vk.extent.width,
-                                       image->vk.extent.height);
+                                       image->vk.extent.height,
+                                       NVK_ZCULL_DRIVER_SIZE);
    }
 
    const enum pipe_format plane0_format = image->planes[0].nil.format.p_format;

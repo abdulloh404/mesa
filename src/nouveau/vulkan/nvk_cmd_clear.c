@@ -157,7 +157,7 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    const struct vk_dynamic_graphics_state *dyn = &cmd->vk.dynamic_graphics_state;
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 4 + attachmentCount * 4);
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 4 + attachmentCount * 5);
 
    P_IMMD(p, NV9097, SET_CLEAR_SURFACE_CONTROL, {
       .respect_stencil_mask   = RESPECT_STENCIL_MASK_FALSE,
@@ -178,12 +178,32 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
    bool clear_depth = false, clear_stencil = false;
    for (uint32_t i = 0; i < attachmentCount; i++) {
       if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) {
-         P_IMMD(p, NV9097, SET_Z_CLEAR_VALUE,
-                fui(pAttachments[i].clearValue.depthStencil.depth));
+         VkFormat fmt = cmd->state.gfx.render.depth_att.vk_format;
+         if (fmt == VK_FORMAT_UNDEFINED)
+            continue;
+
+         float depth = pAttachments[i].clearValue.depthStencil.depth;
+         uint32_t zcull_dir_format;
+         V_NV9097_SET_ZCULL_DIR_FORMAT(zcull_dir_format, {
+            /* Nvidia uses GREATER when the clear value is below 0.5 and LESS
+             * otherwise. This also makes sense as Zcull only operates towards a
+             * single direction.
+             */
+            .zdir = depth >= 0.5f ? ZDIR_LESS : ZDIR_GREATER,
+            .zformat = nvk_vk_format_to_zcull_format(fmt),
+         });
+
+         P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_Z_UPDATE_CLEAR));
+         P_INLINE_DATA(p, fui(pAttachments[i].clearValue.depthStencil.depth));
+         P_INLINE_DATA(p, zcull_dir_format);
          clear_depth = true;
       }
 
       if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) {
+         VkFormat fmt = cmd->state.gfx.render.depth_att.vk_format;
+         if (fmt == VK_FORMAT_UNDEFINED)
+            continue;
+
          P_IMMD(p, NV9097, SET_STENCIL_CLEAR_VALUE,
                 pAttachments[i].clearValue.depthStencil.stencil & 0xff);
          clear_stencil = true;
@@ -223,6 +243,23 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
       P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_UPDATE_WINDOW_CLIP));
       P_INLINE_DATA(p, 1);
    }
+}
+
+void nvk_mme_z_update_clear(struct mme_builder *b)
+{
+   struct mme_value clear_value = mme_load(b);
+   struct mme_value zdir_format = mme_load(b);
+
+   mme_mthd(b, NV9097_SET_Z_CLEAR_VALUE);
+   mme_emit(b, clear_value);
+   mme_mthd(b, NV9097_SET_ZCULL_DIR_FORMAT);
+   mme_emit(b, zdir_format);
+
+   if (b->devinfo->cls_eng3d < TURING_A)
+      return;
+
+   nvk_mme_dwrite(b, Z_CLEAR_DEPTH_VALUE, clear_value);
+   nvk_mme_dwrite(b, ZCULL_DIR_FORMAT, zdir_format);
 }
 
 static VkImageViewType
