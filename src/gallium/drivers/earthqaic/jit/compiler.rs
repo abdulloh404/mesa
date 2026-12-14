@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-use std::ffi::CString;
+use std::ffi::{c_char, CStr, CString};
 use std::fs;
 use std::os::unix::io::FromRawFd;
 use std::process::Command;
@@ -24,7 +24,7 @@ use crate::jit::error::JitError;
 use crate::jit::nir::*;
 use crate::jit::subgraph_llvm::*;
 
-pub fn link_to_so(objs: &[&str], shared: &str) -> bool {
+pub fn link_to_so(objs: &[&str], shared: &str) -> Result<(), JitError> {
     let mut cmd = Command::new("clang");
 
     cmd.arg("--target=hexagon-unknown-elf")
@@ -46,14 +46,15 @@ pub fn link_to_so(objs: &[&str], shared: &str) -> bool {
     // Add all object files
     cmd.args(objs);
 
-    let output = cmd.output().expect("Failed to run linker");
+    let output = cmd
+        .output()
+        .map_err(|e| JitError::CompileError(format!("Failed to run linker for {shared}: {e}")))?;
     if !output.status.success() {
-        eqaic_eprintln!(
-            "Failed to link {}: {}",
-            shared,
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return false;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        eqaic_eprintln!("Failed to link {shared}: {stderr}");
+        return Err(JitError::CompileError(format!(
+            "Failed to link {shared}: {stderr}"
+        )));
     } else {
         eqaic_debugln!(
             "{} link output:\n{}",
@@ -61,10 +62,22 @@ pub fn link_to_so(objs: &[&str], shared: &str) -> bool {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    true
+    Ok(())
 }
 
-unsafe fn build_llvm_for_hexagon(module: LLVMModuleRef, obj_file: &str) {
+unsafe fn llvm_error_message(error: *mut c_char, fallback: &str) -> String {
+    if error.is_null() {
+        return fallback.to_string();
+    }
+
+    let message = unsafe { CStr::from_ptr(error) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { LLVMDisposeMessage(error) };
+    message
+}
+
+unsafe fn build_llvm_for_hexagon(module: LLVMModuleRef, obj_file: &str) -> Result<(), JitError> {
     LLVMInitializeHexagonTarget();
     LLVMInitializeHexagonTargetInfo();
     LLVMInitializeHexagonTargetMC();
@@ -72,17 +85,22 @@ unsafe fn build_llvm_for_hexagon(module: LLVMModuleRef, obj_file: &str) {
 
     let mut error = std::ptr::null_mut();
 
-    let triple = CString::new("hexagon").unwrap();
+    let triple = CString::new("hexagon")
+        .map_err(|e| JitError::CompileError(format!("Invalid LLVM target triple: {e}")))?;
     LLVMSetTarget(module, triple.as_ptr());
 
     // Create target machine
     let mut target = ptr::null_mut();
     if LLVMGetTargetFromTriple(triple.as_ptr(), &mut target, &mut error) != 0 {
-        panic!("Failed to get hexagon target");
+        return Err(JitError::CompileError(unsafe {
+            llvm_error_message(error, "Failed to get Hexagon LLVM target")
+        }));
     }
 
-    let isa = CString::new("hexagonv68").unwrap();
-    let features = CString::new("+hvxv68,+hvx-ieee-fp").unwrap();
+    let isa = CString::new("hexagonv68")
+        .map_err(|e| JitError::CompileError(format!("Invalid LLVM ISA: {e}")))?;
+    let features = CString::new("+hvxv68,+hvx-ieee-fp")
+        .map_err(|e| JitError::CompileError(format!("Invalid LLVM feature set: {e}")))?;
     let target_machine = LLVMCreateTargetMachine(
         target,
         triple.as_ptr(),
@@ -92,9 +110,15 @@ unsafe fn build_llvm_for_hexagon(module: LLVMModuleRef, obj_file: &str) {
         LLVMRelocMode::LLVMRelocPIC,
         LLVMCodeModel::LLVMCodeModelDefault,
     );
+    if target_machine.is_null() {
+        return Err(JitError::CompileError(
+            "Failed to create Hexagon LLVM target machine".to_string(),
+        ));
+    }
 
     // Emit assembly
-    let output_file = CString::new(obj_file).unwrap();
+    let output_file = CString::new(obj_file)
+        .map_err(|e| JitError::CompileError(format!("Invalid object path: {e}")))?;
     if LLVMTargetMachineEmitToFile(
         target_machine,
         module,
@@ -103,10 +127,13 @@ unsafe fn build_llvm_for_hexagon(module: LLVMModuleRef, obj_file: &str) {
         &mut error,
     ) != 0
     {
-        panic!("Failed to emit earthqaic.o");
+        let message = llvm_error_message(error, "Failed to emit EarthQAIC object");
+        LLVMDisposeTargetMachine(target_machine);
+        return Err(JitError::CompileError(message));
     }
 
     LLVMDisposeTargetMachine(target_machine);
+    Ok(())
 }
 
 struct TempFile {
@@ -135,7 +162,11 @@ fn make_temp_file(suffix: &str) -> Result<TempFile, JitError> {
         std::env::temp_dir().display(),
         suffix
     );
-    let mut template_bytes = CString::new(template).unwrap().into_bytes_with_nul();
+    let mut template_bytes = CString::new(template)
+        .map_err(|e| {
+            JitError::CompileError(format!("Temporary file template contains a NUL byte: {e}"))
+        })?
+        .into_bytes_with_nul();
 
     let fd = unsafe {
         libc::mkstemps(
@@ -150,7 +181,9 @@ fn make_temp_file(suffix: &str) -> Result<TempFile, JitError> {
     }
 
     template_bytes.pop(); // drop the trailing NUL
-    let path = String::from_utf8(template_bytes).unwrap();
+                          // `template_bytes` originated from a Rust `String`; removing the NUL added
+                          // by `CString` restores that valid UTF-8 string.
+    let path = unsafe { String::from_utf8_unchecked(template_bytes) };
     let file = unsafe { fs::File::from_raw_fd(fd) };
     Ok(TempFile { _file: file, path })
 }
@@ -173,45 +206,50 @@ unsafe fn build_and_link(
     module: LLVMModuleRef,
     extra_objs: &[String],
 ) -> Result<(Vec<u8>, String), JitError> {
+    let mut verify_error = ptr::null_mut();
     let verify = LLVMVerifyModule(
         module,
         LLVMVerifierFailureAction::LLVMReturnStatusAction,
-        std::ptr::null_mut(),
+        &mut verify_error,
     );
     if verify != 0 {
+        let message = llvm_error_message(verify_error, "LLVM verification failed");
         LLVMDisposeModule(module);
         LLVMContextDispose(context);
-        return Err(JitError::CompileError(
-            "LLVM verification failed.".to_string(),
-        ));
+        return Err(JitError::CompileError(message));
     }
 
-    let o_file = make_temp_file(".o")?;
-    build_llvm_for_hexagon(module, &o_file.path);
+    let o_file = match make_temp_file(".o") {
+        Ok(file) => file,
+        Err(e) => {
+            LLVMDisposeModule(module);
+            LLVMContextDispose(context);
+            return Err(e);
+        }
+    };
+    let emit_result = build_llvm_for_hexagon(module, &o_file.path);
 
     LLVMDisposeModule(module);
     LLVMContextDispose(context);
+    emit_result?;
 
     let so_file = make_temp_file(".so")?;
     let exe_name = std::path::Path::new(&so_file.path)
         .file_name()
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
+        .ok_or_else(|| JitError::CompileError("Missing temporary output filename".to_string()))?
+        .to_string_lossy()
+        .into_owned();
 
     let mut objs: Vec<&str> = vec![&o_file.path];
     objs.extend(extra_objs.iter().map(|s| s.as_str()));
-    let linked = link_to_so(&objs, &so_file.path);
+    link_to_so(&objs, &so_file.path)?;
 
-    if !linked {
-        return Err(JitError::CompileError(format!(
-            "Failed to link {}",
+    let so_bytes = std::fs::read(&so_file.path).map_err(|e| {
+        JitError::CompileError(format!(
+            "Failed to read linked operator {}: {e}",
             so_file.path
-        )));
-    }
-
-    let so_bytes = std::fs::read(&so_file.path).unwrap();
+        ))
+    })?;
 
     Ok((so_bytes, exe_name))
 }
