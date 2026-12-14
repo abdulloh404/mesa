@@ -146,6 +146,10 @@ device_select_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
    bool zink = !strcmp(engineName, "mesa zink");
    bool xwayland = !strcmp(applicationName, "Xwayland");
    struct instance_info *info = (struct instance_info *)calloc(1, sizeof(struct instance_info));
+   if (!info) {
+      fpDestroyInstance(*pInstance, pAllocator);
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   }
    info->GetInstanceProcAddr = GetInstanceProcAddr;
    info->xserver = !strcmp(applicationName, "Xorg") || !strcmp(applicationName, "Xephyr");
 
@@ -300,6 +304,8 @@ device_select_EnumeratePhysicalDevices(VkInstance instance, uint32_t *pPhysicalD
       info->EnumerateDeviceExtensionProperties(physical_devices[i], NULL, &count, NULL);
       if (count > 0) {
          VkExtensionProperties *extensions = calloc(count, sizeof(VkExtensionProperties));
+         if (!extensions)
+            continue;
          if (info->EnumerateDeviceExtensionProperties(physical_devices[i], NULL, &count,
                                                       extensions) == VK_SUCCESS) {
             for (unsigned j = 0; j < count; j++) {
