@@ -100,11 +100,14 @@ void
 nvk_cmd_buffer_begin_compute(struct nvk_cmd_buffer *cmd,
                              const VkCommandBufferBeginInfo *pBeginInfo)
 {
-   if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
+}
+
+void
+nvk_cmd_buffer_end_compute(struct nvk_cmd_buffer *cmd)
+{
+   if (cmd->used_qmds && nvk_cmd_buffer_compute_cls(cmd) >= MAXWELL_COMPUTE_B) {
       struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
-      if (nvk_cmd_buffer_compute_cls(cmd) >= MAXWELL_COMPUTE_B) {
-         P_IMMD(p, NVB1C0, INVALIDATE_SKED_CACHES, 0);
-      }
+      P_IMMD(p, NVB1C0, INVALIDATE_SKED_CACHES, 0);
    }
 }
 
