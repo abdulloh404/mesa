@@ -124,9 +124,6 @@ fill_task(struct rkt_ml_subgraph *subgraph,
       task->input_surface_stride = 112;
    }
 
-<<<<<<< HEAD
-   int output_line_stride = calc_line_stride(operation->output.width);
-=======
    /*
     * RK356x CNA strides count 16-byte atoms (one pixel of a 16-channel
     * surface): a line is the input width, a surface is width * height.
@@ -137,13 +134,12 @@ fill_task(struct rkt_ml_subgraph *subgraph,
     * vendor stream for it has been checked.
     */
    if (rkt_is_rk356x(subgraph) && task->input_channels_real > 1) {
-      task->input_line_stride = operation->input_width;
+      task->input_line_stride = operation->input.width;
       task->input_surface_stride =
-         operation->input_width * operation->input_height;
+         operation->input.width * operation->input.height;
    }
 
    int output_line_stride = calc_line_stride(operation->output_width);
->>>>>>> 0c0ae2249b2 (rocket: RK3566/RK3568 CNA input strides in 16-byte units)
    task->output_surface_stride = output_line_stride * task->output_height;
    task->output_surface_stride /= FEATURE_ATOMIC_SIZE;
 
