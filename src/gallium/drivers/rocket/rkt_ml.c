@@ -81,7 +81,8 @@ static unsigned
 calc_raw_input_size(struct rkt_ml_subgraph *subgraph,
                     struct rkt_operation *operation)
 {
-   unsigned channels_1 = DIV_ROUND_UP(map->channels, FEATURE_ATOMIC_SIZE) * 2;
+   unsigned channels_1 =
+      DIV_ROUND_UP(operation->input.channels, FEATURE_ATOMIC_SIZE) * 2;
    unsigned channels_2 = FEATURE_ATOMIC_SIZE;
 
    /*
@@ -96,7 +97,7 @@ calc_raw_input_size(struct rkt_ml_subgraph *subgraph,
 
    return rkt_surface_px(subgraph, operation->input.width,
                          operation->input.height) *
-          input_channels_1 * input_channels_2;
+          channels_1 * channels_2;
 }
 
 static unsigned
@@ -439,12 +440,12 @@ submit_chained(struct rkt_ml_subgraph *subgraph, struct rkt_screen *screen)
     * not be on both lists: the kernel locks each reservation once.
     */
    util_dynarray_foreach (&subgraph->operations, struct rkt_operation, op)
-      add_handle(&out, rkt_get_tensor(subgraph, op->output_index)->handle);
+      add_handle(&out, rkt_get_tensor(subgraph, op->output.index)->handle);
 
    util_dynarray_foreach (&subgraph->operations, struct rkt_operation, op) {
-      int reads[2] = { op->input_index, op->add_tensor };
+      int reads[2] = { op->input.index, op->input2.index };
       for (unsigned r = 0; r < 2; r++) {
-         if (reads[r] == -1 || find_producer(subgraph, reads[r]))
+         if (reads[r] == -1 || rkt_find_producer(subgraph, reads[r]))
             continue;
          add_handle(&in, rkt_get_tensor(subgraph, reads[r])->handle);
       }
@@ -728,7 +729,7 @@ rkt_ml_subgraph_read_outputs(struct pipe_context *pcontext,
    for (int i = 0; i < outputs_count; i++) {
 
       struct rkt_operation *operation =
-         rkt_find_producer(subgraph, output_idxs[i]);
+         rkt_rkt_find_producer(subgraph, output_idxs[i]);
       struct rkt_resource *output_tensor =
          rkt_get_tensor(subgraph, output_idxs[i]);
       struct pipe_transfer *transfer = NULL;

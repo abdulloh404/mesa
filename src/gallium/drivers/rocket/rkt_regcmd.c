@@ -728,20 +728,17 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
       EMIT(REG_DPU_RDMA_RDMA_EW_SURF_NOTCH, 0x0);
    }
 
-   emit_pc_tail(regs, num_tasks,
-                PC_OPERATION_ENABLE_RESERVED_0(14) |
-                   PC_OPERATION_ENABLE_OP_EN(1));
-
-   /* Individual sub-unit OP_EN writes. The broadcast target=0x81 is
-    * RK3588-specific and not supported on RK3568. Direct writes work on both. */
-   emit_raw(regs, CNA | 0x1, REG_CNA_OPERATION_ENABLE,
-            CNA_OPERATION_ENABLE_OP_EN(1));
-   emit_raw(regs, CORE | 0x1, REG_CORE_OPERATION_ENABLE,
-            CORE_OPERATION_ENABLE_OP_EN(1));
-   emit_raw(regs, DPU_RDMA | 0x1, REG_DPU_RDMA_RDMA_OPERATION_ENABLE,
-            DPU_RDMA_RDMA_OPERATION_ENABLE_OP_EN(1));
-   emit_raw(regs, DPU | 0x1, REG_DPU_OPERATION_ENABLE,
-            DPU_OPERATION_ENABLE_OP_EN(1));
+   /*
+    * TRM: 64'h0081_0000_007f_0008 sets each block's op_en (CNA, CMAC, CORE,
+    * DPU, DPU_RDMA). The RK3588 has no CMAC; the RK356x one has to be
+    * enabled with the others, as the vendor rk3566 stream does (0x1f).
+    */
+   if (rk356x)
+      emit_pc_tail(regs, num_tasks, 0x1f);
+   else
+      emit_pc_tail(regs, num_tasks,
+                   PC_OPERATION_ENABLE_RESERVED_0(14) |
+                      PC_OPERATION_ENABLE_OP_EN(1));
 }
 
 static void
@@ -749,17 +746,14 @@ scale_to_fixed_point(double ratio, unsigned *scale, unsigned *shift)
 {
    int exponent;
 
-   /* TRM: 64'h0081_0000_007f_0008 will set each block's op_en(CNA, CORE, ...,
-    * PPU_RDMA). One bit per unit: bit 0 CNA, bit 1 CMAC, bit 2 CORE, bit 3
-    * DPU, bit 4 DPU_RDMA. The RK3588 has no CMAC; the RK356x one has to be
-    * enabled with the others, as the vendor rk3566 stream does (0x1f).
-    */
-   if (rk356x)
-      emit_raw(regs, 0x81, REG_PC_OPERATION_ENABLE, 0x1f);
-   else
-      emit_raw(regs, 0x81, REG_PC_OPERATION_ENABLE,
-               PC_OPERATION_ENABLE_RESERVED_0(14) |
-                  PC_OPERATION_ENABLE_OP_EN(1));
+   *scale = round(frexp(ratio, &exponent) * (1 << 15));
+   *shift = 15 - exponent;
+
+   /* The multipliers are signed 16-bit, so 0x8000 would be read as -32768. */
+   if (*scale == (1 << 15)) {
+      *scale >>= 1;
+      (*shift)--;
+   }
 }
 
 void
