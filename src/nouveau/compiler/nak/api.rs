@@ -20,6 +20,8 @@ use std::os::raw::c_void;
 use std::panic;
 use std::sync::OnceLock;
 
+use crate::trap_handler::TrapHandlerBuilder;
+
 #[repr(u8)]
 enum DebugFlags {
     Panic,
@@ -597,4 +599,17 @@ pub extern "C" fn nak_compile_shader(
     } else {
         panic::catch_unwind(compile).unwrap_or(std::ptr::null_mut())
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nak_build_trap_handler(
+    dev: *const nv_device_info,
+    trap_area_addr: u64,
+    always_resume: bool,
+) -> *mut nak_shader_bin {
+    let dev = unsafe { &*dev };
+    let sm = ShaderModelInfo::new(dev.sm, dev.max_warps_per_mp);
+    let b = TrapHandlerBuilder::new(&sm, trap_area_addr, always_resume);
+    let bin = b.build();
+    Box::into_raw(bin) as *mut nak_shader_bin
 }

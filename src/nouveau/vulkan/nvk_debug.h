@@ -45,6 +45,9 @@ enum nvk_debug {
 
    /* Disable image compression */
    NVK_DEBUG_NO_COMPRESSION = 1ull << 9,
+
+   /* Register a shader trap handler that will dump register contents if triggered */
+   NVK_DEBUG_INSTALL_TRAP_HANDLER = 1ull << 10,
 };
 
 enum nvk_experimental {

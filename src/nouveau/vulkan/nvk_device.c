@@ -26,6 +26,79 @@
 #include "clc397.h"
 
 static VkResult
+nvk_shader_trap_ctx_init(struct nvk_device *dev, struct nvk_shader_trap_ctx *ctx)
+{
+   memset(ctx, 0, sizeof(*ctx));
+
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   if (!(pdev->debug_flags & NVK_DEBUG_INSTALL_TRAP_HANDLER))
+      return VK_SUCCESS;
+
+   ctx->num_warps  = pdev->info.max_warps_per_mp;
+   ctx->num_warps *= pdev->info.mp_per_tpc;
+   ctx->num_warps *= pdev->info.tpc_count;
+
+   ctx->size  = sizeof(struct nak_trap_data);
+   ctx->size += ctx->num_warps * sizeof(struct nak_trap_warp_data);
+   ctx->size  = align64(ctx->size, 0x1000);
+
+   const uint64_t align = 0;
+
+   VkResult res;
+   res = nvkmd_dev_alloc_mapped_mem(dev->nvkmd, &dev->vk.base,
+                                    ctx->size, align,
+                                    NVKMD_MEM_GART | NVKMD_MEM_COHERENT,
+                                    NVKMD_MEM_MAP_RDWR,
+                                    &ctx->mem);
+   if (res != VK_SUCCESS)
+      return res;
+
+   res = nvkmd_dev_alloc_va(dev->nvkmd, &dev->vk.base,
+                            0, 0,
+                            ctx->size, align, 0,
+                            &ctx->va);
+   if (res != VK_SUCCESS)
+      return res;
+
+   res = nvkmd_va_bind_mem(ctx->va, &dev->vk.base,
+                           0,
+                           ctx->mem, 0, ctx->size);
+   if (res != VK_SUCCESS)
+      return res;
+
+   struct nak_shader_bin *nak = nak_build_trap_handler(&pdev->info, ctx->va->addr, true);
+   if (!nak)
+      return VK_ERROR_FEATURE_NOT_PRESENT;
+   ctx->handler.size = nak->code_size;
+   ctx->handler.slm_size = nak->info.slm_size;
+   ctx->handler.num_gprs = nak->info.num_gprs;
+
+   res = nvk_heap_upload(dev, &dev->shader_heap,
+                         nak->code, ctx->handler.size, 0x100,
+                         &ctx->handler.addr);
+   nak_shader_bin_destroy(nak);
+   if (res != VK_SUCCESS)
+      return res;
+
+   ctx->map = ctx->mem->map;
+   memset(ctx->map, 0, ctx->size);
+
+   return VK_SUCCESS;
+}
+
+static void
+nvk_shader_trap_ctx_finish(struct nvk_device *dev, struct nvk_shader_trap_ctx *ctx)
+{
+   if (ctx->handler.addr)
+      nvk_heap_free(dev, &dev->shader_heap, ctx->handler.addr, ctx->handler.size);
+   if (ctx->va)
+      nvkmd_va_free(ctx->va);
+   if (ctx->mem)
+      nvkmd_mem_unref(ctx->mem);
+}
+
+static VkResult
 nvk_init_printf(struct nvk_device *dev)
 {
    VkResult result;
@@ -241,6 +314,8 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
             goto fail_event_heap;
       }
 
+      nvk_shader_trap_ctx_init(dev, &dev->trap_ctx);
+
       if (pdev->info.cls_eng3d >= FERMI_A &&
           pdev->info.cls_eng3d < MAXWELL_A) {
          /* max size is 256k */
@@ -295,6 +370,7 @@ fail_queues:
    if (dev->vab_memory)
       nvkmd_mem_unref(dev->vab_memory);
 fail_vab:
+   nvk_shader_trap_ctx_finish(dev, &dev->trap_ctx);
    if (pdev->info.cls_eng3d < MAXWELL_B)
       nvk_heap_finish(dev, &dev->qmd_heap);
 fail_event_heap:
@@ -329,6 +405,10 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       return;
 
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   /* finish early so we receive output in case of a crash */
+   if (dev->nvkmd)
+      nvk_shader_trap_ctx_finish(dev, &dev->trap_ctx);
 
    if (dev->nvkmd && NAK_CAN_PRINTF)
       nvk_destroy_printf(dev);
