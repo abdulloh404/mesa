@@ -3502,11 +3502,10 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
 
             tres->clientptr_storage = new_storage;
             tres->cpu_storage = new_storage->b.start;
-
-            tres->cpu_storage_map_count++;
          }
 
          ttrans->clientptr = (uint8_t*)tres->cpu_storage + ttrans->b.box.x;
+         tres->cpu_storage_map_count++;
 
          simple_mtx_unlock(&tres->cpu_storage_lock);
       } else if (ttrans->staging) {
