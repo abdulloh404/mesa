@@ -1129,11 +1129,16 @@ void st_init_extensions(struct pipe_screen *screen,
 #endif
    EXT_CAP(EXT_mesh_shader,                  mesh_shader);
    EXT_CAP(EXT_multisampled_render_to_texture, surface_sample_count);
-   EXT_CAP(EXT_semaphore,                    fence_signal);
+   /* GL_EXT_semaphore also exposes device and driver UUID queries. */
+   const bool external_semaphore =
+      screen->caps.fence_signal &&
+      screen->get_device_uuid &&
+      screen->get_driver_uuid;
+   extensions->EXT_semaphore |= external_semaphore;
 #ifndef _WIN32
-   EXT_CAP(EXT_semaphore_fd,                 fence_signal);
+   extensions->EXT_semaphore_fd |= external_semaphore;
 #else
-   EXT_CAP(EXT_semaphore_win32,              fence_signal);
+   extensions->EXT_semaphore_win32 |= external_semaphore;
 #endif
    EXT_CAP(EXT_shader_pixel_local_storage,   shader_pixel_local_storage_size);
    EXT_CAP(EXT_shader_realtime_clock,        shader_realtime_clock);
