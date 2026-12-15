@@ -3229,6 +3229,7 @@ zink_buffer_map(struct pipe_context *pctx,
                            screen->info.props.limits.minMemoryMapAlignment, &offset,
                            (struct pipe_resource **)&trans->staging_res, &trans->clientptr_upload);
 
+               trans->clientptr_maps = -1;
                ptr = PIPE_TRANSFER_CLIENT_POINTER;
             } else {
                u_upload_alloc_ref(upload_ctx->stream_uploader, 0, box->width,
@@ -3307,6 +3308,7 @@ overwrite:
 
       if (res->base.b.clientptr_heap) {
          if (usage & PIPE_MAP_CLIENT_POINTER) {
+            trans->clientptr_maps = -1;
             ptr = PIPE_TRANSFER_CLIENT_POINTER;
          } else if (usage & PIPE_MAP_SHORT_LIVED) {
             /* short lived mappings can bypass the client pointer route by
@@ -3629,7 +3631,7 @@ zink_transfer_flush_region(struct pipe_context *pctx,
          /* the source range is relative to whatever the copy reads from */
          assert(m->obj == res->obj || src_offset + size <= m->obj->size);
       }
-      if (!m->obj->coherent && (!m->base.b.clientptr_heap || p_atomic_read(&trans->clientptr_maps) || trans->short_lived)) {
+      if (!m->obj->coherent && (!m->base.b.clientptr_heap || p_atomic_read(&trans->clientptr_maps) > 0 || trans->short_lived)) {
          VkMappedMemoryRange range = zink_resource_init_mem_range(screen, m->obj, m->obj->offset, m->obj->size);
          if (VKSCR(FlushMappedMemoryRanges)(screen->dev, 1, &range) != VK_SUCCESS) {
             mesa_loge("ZINK: vkFlushMappedMemoryRanges failed");
@@ -3888,9 +3890,11 @@ transfer_unmap(struct pipe_context *pctx, struct pipe_transfer *ptrans)
    struct zink_transfer *trans = (struct zink_transfer *)ptrans;
    struct zink_clientptr_heap *clientptr_heap = zink_clientptr_heap(res->base.b.clientptr_heap);
 
-   assert(!trans->clientptr_maps);
+   assert(trans->clientptr_maps <= 0);
 
-   if (!(trans->base.b.usage & (PIPE_MAP_FLUSH_EXPLICIT | PIPE_MAP_COHERENT))) {
+   if (!(trans->base.b.usage & (PIPE_MAP_FLUSH_EXPLICIT | PIPE_MAP_COHERENT)) &&
+       /* only write if the transfer was actually mapped */
+       trans->clientptr_maps != -1) {
       /* flush_region is relative to the mapped region: use only the extents */
       struct pipe_box box = ptrans->box;
       box.x = box.y = box.z = 0;
@@ -3931,7 +3935,7 @@ do_transfer_unmap(struct zink_screen *screen, struct zink_transfer *trans)
 
    if (res->base.b.clientptr_heap) {
       /* unmap_clientptr_range must be called before unmap */
-      assert(!trans->clientptr_maps);
+      assert(trans->clientptr_maps <= 0);
       return;
    }
 
@@ -4232,6 +4236,9 @@ zink_transfer_map_clientptr_range(struct pipe_context *pctx, struct pipe_transfe
       if (!ptr)
          return NULL;
 
+      if (trans->clientptr_maps == -1)
+         trans->clientptr_maps = 0;
+
       p_atomic_inc(&trans->clientptr_maps);
       return ptr + trans->offset;
    } else {
@@ -4269,6 +4276,9 @@ zink_transfer_map_clientptr_range(struct pipe_context *pctx, struct pipe_transfe
          trans->invalidated = true;
       }
 
+      if (trans->clientptr_maps == -1)
+         trans->clientptr_maps = 0;
+
       p_atomic_inc(&trans->clientptr_maps);
       return ptr + trans->offset;
    }
@@ -4290,7 +4300,7 @@ zink_transfer_unmap_clientptr_range(struct pipe_context *pctx, struct pipe_trans
    }
 
    assert(res->base.b.clientptr_heap);
-   assert(trans->clientptr_maps);
+   assert(trans->clientptr_maps > 0);
    p_atomic_dec(&trans->clientptr_maps);
 
    if (trans->clientptr_upload) {
@@ -4299,7 +4309,7 @@ zink_transfer_unmap_clientptr_range(struct pipe_context *pctx, struct pipe_trans
                                   zink_resource(upload->base.b.resource);
 
       assert(res->base.b.clientptr_heap);
-      assert(upload->clientptr_maps);
+      assert(upload->clientptr_maps > 0);
       p_atomic_dec(&upload->clientptr_maps);
    }
 
