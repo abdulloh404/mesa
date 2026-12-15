@@ -89,6 +89,12 @@ impl SM70Encoder<'_> {
         self.set_field(range, reg.base_idx());
     }
 
+    fn is_local_hi(&self, addr: &Src, uaddr: &Src, offset: i32) -> bool {
+        return addr.src_ref == SrcRef::Zero
+            && uaddr.src_ref == SrcRef::Zero
+            && offset < 0;
+    }
+
     fn set_pred_reg(&mut self, range: Range<usize>, reg: RegRef) {
         assert!(range.len() == 3);
         assert!(reg.base_idx() <= 7);
@@ -3449,7 +3455,8 @@ impl SM70Op for OpLd {
     }
 
     fn encode(&self, e: &mut SM70Encoder<'_>) {
-        let has_ugpr = e.sm >= 73;
+        let has_ugpr = e.sm >= 73
+            && !e.is_local_hi(&self.addr, &self.uniform_addr, self.offset);
         match self.access.space {
             MemSpace::Global(_) => {
                 assert_eq!(self.stride, OffsetStride::X1);
@@ -3646,7 +3653,8 @@ impl SM70Op for OpSt {
     }
 
     fn encode(&self, e: &mut SM70Encoder<'_>) {
-        let has_ugpr = e.sm >= 73;
+        let has_ugpr = e.sm >= 73
+            && !e.is_local_hi(&self.addr, &self.uniform_addr, self.offset);
         match self.access.space {
             MemSpace::Global(_) => {
                 assert_eq!(self.stride, OffsetStride::X1);
