@@ -1090,12 +1090,10 @@ last_vue_stage(struct crocus_context *ice)
 }
 
 static GLbitfield64
-crocus_vs_outputs_written(struct crocus_context *ice,
+crocus_vs_outputs_written(const struct intel_device_info *devinfo,
                           const struct elk_vs_prog_key *key,
                           GLbitfield64 user_varyings)
 {
-   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
-   const struct intel_device_info *devinfo = &screen->devinfo;
    GLbitfield64 outputs_written = user_varyings;
 
    if (devinfo->ver < 6) {
@@ -1154,14 +1152,16 @@ crocus_lower_default_edgeflags(struct nir_shader *nir)
 }
 
 /**
- * Compile a vertex shader, and upload the assembly.
+ * Compile a vertex shader.
  */
-static struct crocus_compiled_shader *
-crocus_compile_vs(struct crocus_context *ice,
+static struct crocus_shader_binary *
+crocus_compile_vs(struct crocus_screen *screen,
+                  struct util_debug_callback *dbg,
                   struct crocus_uncompiled_shader *ish,
-                  const struct elk_vs_prog_key *key)
+                  const void *key_in,
+                  UNUSED const struct intel_vue_map *vue_map)
 {
-   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
+   const struct elk_vs_prog_key *key = key_in;
    const struct elk_compiler *compiler = screen->compiler;
    const struct intel_device_info *devinfo = &screen->devinfo;
    void *mem_ctx = ralloc_context(NULL);
@@ -1209,7 +1209,7 @@ crocus_compile_vs(struct crocus_context *ice,
       elk_nir_analyze_ubo_ranges(compiler, nir, prog_data->ubo_ranges);
 
    uint64_t outputs_written =
-      crocus_vs_outputs_written(ice, key, nir->info.outputs_written);
+      crocus_vs_outputs_written(devinfo, key, nir->info.outputs_written);
    elk_compute_vue_map(devinfo,
                        &vue_prog_data->vue_map, outputs_written,
                        nir->info.separate_shader ?
@@ -1228,7 +1228,7 @@ crocus_compile_vs(struct crocus_context *ice,
       .base = {
          .mem_ctx = mem_ctx,
          .nir = nir,
-         .log_data = &ice->dbg,
+         .log_data = dbg,
       },
       .key = &key_no_ucp,
       .prog_data = vs_prog_data,
@@ -1242,30 +1242,100 @@ crocus_compile_vs(struct crocus_context *ice,
       return NULL;
    }
 
-   if (ish->compiled_once) {
-      crocus_debug_recompile(ice, &nir->info, &key->base);
-   } else {
-      ish->compiled_once = true;
-   }
-
    uint32_t *so_decls = NULL;
    if (devinfo->ver > 6)
       so_decls = screen->vtbl.create_so_decl_list(&ish->stream_output,
                                                   &vue_prog_data->vue_map);
 
-   struct crocus_compiled_shader *shader =
-      crocus_upload_shader(ice, CROCUS_CACHE_VS, sizeof(*key), key, program,
-                           prog_data->program_size,
-                           prog_data, sizeof(*vs_prog_data), so_decls,
-                           system_values, num_system_values,
-                           num_cbufs, &bt);
-
-   crocus_disk_cache_store(screen->disk_cache, ish, shader,
-                           ice->shaders.cache_bo_map,
-                           key, sizeof(*key));
+   struct crocus_shader_binary *bin =
+      crocus_shader_binary_create(program, prog_data, sizeof(*vs_prog_data),
+                                  so_decls, system_values,
+                                  num_system_values, num_cbufs, &bt);
 
    ralloc_free(mem_ctx);
-   return shader;
+   return bin;
+}
+
+typedef struct crocus_shader_binary *
+(*crocus_compile_func)(struct crocus_screen *screen,
+                       struct util_debug_callback *dbg,
+                       struct crocus_uncompiled_shader *ish,
+                       const void *key, const struct intel_vue_map *vue_map);
+
+/**
+ * The variant of \p ish for \p key in this context, which has none yet:
+ * adopted from the shader's precompiled binary when the key matches, else
+ * from the disk cache, else compiled.  On this context's thread.  \p ish
+ * is NULL for the passthrough TCS.
+ */
+static struct crocus_compiled_shader *
+crocus_get_variant(struct crocus_context *ice,
+                   struct crocus_uncompiled_shader *ish,
+                   enum crocus_program_cache_id cache_id, uint32_t key_size,
+                   const void *key, crocus_compile_func compile,
+                   const struct intel_vue_map *vue_map)
+{
+   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
+   struct crocus_shader_binary *bin = NULL;
+
+   if (ish && ish->precompiled && ish->precompiled_key_size == key_size &&
+       memcmp(ish->precompiled_key, key, key_size) == 0) {
+      bin = ish->precompiled;
+      pipe_reference(NULL, &bin->ref);
+   }
+
+   if (!bin && ish)
+      bin = crocus_disk_cache_retrieve(screen, ish, key, key_size);
+
+   if (!bin) {
+      bin = compile(screen, &ice->dbg, ish, key, vue_map);
+      if (!bin)
+         return NULL;
+      if (ish) {
+         /* The shader is shared: other contexts may compile it too */
+         if (p_atomic_xchg(&ish->compiled_once, true))
+            crocus_debug_recompile(ice, &ish->nir->info, key);
+         crocus_disk_cache_store(screen->disk_cache, ish, bin, key, key_size);
+      }
+   }
+
+   return crocus_adopt_binary(ice, cache_id, key_size, key, bin);
+}
+
+/**
+ * Compile (or load from the disk cache) the variant for the most likely
+ * key when \p ish is created, into the shader itself: on the application
+ * thread of a threaded context, so no context is touched.  \p ish is not
+ * visible to any other thread yet.
+ */
+static void
+crocus_precompile(struct crocus_screen *screen,
+                  struct crocus_uncompiled_shader *ish,
+                  const void *key, uint32_t key_size,
+                  crocus_compile_func compile,
+                  const struct intel_vue_map *vue_map)
+{
+   struct crocus_shader_binary *bin =
+      crocus_disk_cache_retrieve(screen, ish, key, key_size);
+
+   if (!bin) {
+      bin = compile(screen, NULL, ish, key, vue_map);
+      if (!bin)
+         return;
+      ish->compiled_once = true;
+      crocus_disk_cache_store(screen->disk_cache, ish, bin, key, key_size);
+   }
+
+   void *key_copy = malloc(key_size);
+   if (!key_copy) {
+      /* Without the key nothing can adopt the binary: drop it */
+      crocus_shader_binary_unref(bin);
+      return;
+   }
+   memcpy(key_copy, key, key_size);
+   ish->precompiled = bin;
+   ish->precompiled_key = key_copy;
+   ish->precompiled_key_size = key_size;
 }
 
 /**
@@ -1293,10 +1363,9 @@ crocus_update_compiled_vs(struct crocus_context *ice)
       crocus_find_cached_shader(ice, CROCUS_CACHE_VS, sizeof(key), &key);
 
    if (!shader)
-      shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
-
-   if (!shader)
-      shader = crocus_compile_vs(ice, ish, &key);
+      shader = crocus_get_variant(ice, ish, CROCUS_CACHE_VS,
+                                  sizeof(key), &key, crocus_compile_vs,
+                                  NULL);
 
    if (old != shader) {
       ice->shaders.prog[CROCUS_CACHE_VS] = shader;
@@ -1381,14 +1450,16 @@ get_unified_tess_slots(const struct crocus_context *ice,
 }
 
 /**
- * Compile a tessellation control shader, and upload the assembly.
+ * Compile a tessellation control shader.
  */
-static struct crocus_compiled_shader *
-crocus_compile_tcs(struct crocus_context *ice,
-                   struct crocus_uncompiled_shader *ish,
-                   const struct elk_tcs_prog_key *key)
+static struct crocus_shader_binary *
+crocus_compile_tcs(struct crocus_screen *screen,
+                  struct util_debug_callback *dbg,
+                  struct crocus_uncompiled_shader *ish,
+                  const void *key_in,
+                  UNUSED const struct intel_vue_map *vue_map)
 {
-   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
+   const struct elk_tcs_prog_key *key = key_in;
    const struct elk_compiler *compiler = screen->compiler;
    void *mem_ctx = ralloc_context(NULL);
    struct elk_tcs_prog_data *tcs_prog_data =
@@ -1426,7 +1497,7 @@ crocus_compile_tcs(struct crocus_context *ice,
       .base = {
          .mem_ctx = mem_ctx,
          .nir = nir,
-         .log_data = &ice->dbg,
+         .log_data = dbg,
       },
       .key = &key_clean,
       .prog_data = tcs_prog_data,
@@ -1439,28 +1510,13 @@ crocus_compile_tcs(struct crocus_context *ice,
       return NULL;
    }
 
-   if (ish) {
-      if (ish->compiled_once) {
-         crocus_debug_recompile(ice, &nir->info, &key->base);
-      } else {
-         ish->compiled_once = true;
-      }
-   }
-
-   struct crocus_compiled_shader *shader =
-      crocus_upload_shader(ice, CROCUS_CACHE_TCS, sizeof(*key), key, program,
-                           prog_data->program_size,
-                           prog_data, sizeof(*tcs_prog_data), NULL,
-                           system_values, num_system_values,
-                           num_cbufs, &bt);
-
-   if (ish)
-      crocus_disk_cache_store(screen->disk_cache, ish, shader,
-                              ice->shaders.cache_bo_map,
-                              key, sizeof(*key));
+   struct crocus_shader_binary *bin =
+      crocus_shader_binary_create(program, prog_data, sizeof(*tcs_prog_data),
+                                  NULL, system_values,
+                                  num_system_values, num_cbufs, &bt);
 
    ralloc_free(mem_ctx);
-   return shader;
+   return bin;
 }
 
 /**
@@ -1499,11 +1555,10 @@ crocus_update_compiled_tcs(struct crocus_context *ice)
    struct crocus_compiled_shader *shader =
       crocus_find_cached_shader(ice, CROCUS_CACHE_TCS, sizeof(key), &key);
 
-   if (tcs && !shader)
-      shader = crocus_disk_cache_retrieve(ice, tcs, &key, sizeof(key));
-
    if (!shader)
-      shader = crocus_compile_tcs(ice, tcs, &key);
+      shader = crocus_get_variant(ice, tcs, CROCUS_CACHE_TCS,
+                                  sizeof(key), &key, crocus_compile_tcs,
+                                  NULL);
 
    if (old != shader) {
       ice->shaders.prog[CROCUS_CACHE_TCS] = shader;
@@ -1515,14 +1570,16 @@ crocus_update_compiled_tcs(struct crocus_context *ice)
 }
 
 /**
- * Compile a tessellation evaluation shader, and upload the assembly.
+ * Compile a tessellation evaluation shader.
  */
-static struct crocus_compiled_shader *
-crocus_compile_tes(struct crocus_context *ice,
-                   struct crocus_uncompiled_shader *ish,
-                   const struct elk_tes_prog_key *key)
+static struct crocus_shader_binary *
+crocus_compile_tes(struct crocus_screen *screen,
+                  struct util_debug_callback *dbg,
+                  struct crocus_uncompiled_shader *ish,
+                  const void *key_in,
+                  UNUSED const struct intel_vue_map *vue_map)
 {
-   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
+   const struct elk_tes_prog_key *key = key_in;
    const struct elk_compiler *compiler = screen->compiler;
    void *mem_ctx = ralloc_context(NULL);
    struct elk_tes_prog_data *tes_prog_data =
@@ -1570,7 +1627,7 @@ crocus_compile_tes(struct crocus_context *ice,
       .base = {
          .mem_ctx = mem_ctx,
          .nir = nir,
-         .log_data = &ice->dbg,
+         .log_data = dbg,
       },
       .key = &key_clean,
       .prog_data = tes_prog_data,
@@ -1584,30 +1641,18 @@ crocus_compile_tes(struct crocus_context *ice,
       return NULL;
    }
 
-   if (ish->compiled_once) {
-      crocus_debug_recompile(ice, &nir->info, &key->base);
-   } else {
-      ish->compiled_once = true;
-   }
-
    uint32_t *so_decls = NULL;
    if (devinfo->ver > 6)
       so_decls = screen->vtbl.create_so_decl_list(&ish->stream_output,
                                                   &vue_prog_data->vue_map);
 
-   struct crocus_compiled_shader *shader =
-      crocus_upload_shader(ice, CROCUS_CACHE_TES, sizeof(*key), key, program,
-                           prog_data->program_size,
-                           prog_data, sizeof(*tes_prog_data), so_decls,
-                           system_values, num_system_values,
-                           num_cbufs, &bt);
-
-   crocus_disk_cache_store(screen->disk_cache, ish, shader,
-                           ice->shaders.cache_bo_map,
-                           key, sizeof(*key));
+   struct crocus_shader_binary *bin =
+      crocus_shader_binary_create(program, prog_data, sizeof(*tes_prog_data),
+                                  so_decls, system_values,
+                                  num_system_values, num_cbufs, &bt);
 
    ralloc_free(mem_ctx);
-   return shader;
+   return bin;
 }
 
 /**
@@ -1636,10 +1681,9 @@ crocus_update_compiled_tes(struct crocus_context *ice)
       crocus_find_cached_shader(ice, CROCUS_CACHE_TES, sizeof(key), &key);
 
    if (!shader)
-      shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
-
-   if (!shader)
-      shader = crocus_compile_tes(ice, ish, &key);
+      shader = crocus_get_variant(ice, ish, CROCUS_CACHE_TES,
+                                  sizeof(key), &key, crocus_compile_tes,
+                                  NULL);
 
    if (old != shader) {
       ice->shaders.prog[CROCUS_CACHE_TES] = shader;
@@ -1658,14 +1702,16 @@ crocus_update_compiled_tes(struct crocus_context *ice)
 }
 
 /**
- * Compile a geometry shader, and upload the assembly.
+ * Compile a geometry shader.
  */
-static struct crocus_compiled_shader *
-crocus_compile_gs(struct crocus_context *ice,
+static struct crocus_shader_binary *
+crocus_compile_gs(struct crocus_screen *screen,
+                  struct util_debug_callback *dbg,
                   struct crocus_uncompiled_shader *ish,
-                  const struct elk_gs_prog_key *key)
+                  const void *key_in,
+                  UNUSED const struct intel_vue_map *vue_map)
 {
-   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
+   const struct elk_gs_prog_key *key = key_in;
    const struct elk_compiler *compiler = screen->compiler;
    const struct intel_device_info *devinfo = &screen->devinfo;
    void *mem_ctx = ralloc_context(NULL);
@@ -1717,7 +1763,7 @@ crocus_compile_gs(struct crocus_context *ice,
       .base = {
          .mem_ctx = mem_ctx,
          .nir = nir,
-         .log_data = &ice->dbg,
+         .log_data = dbg,
       },
       .key = &key_clean,
       .prog_data = gs_prog_data,
@@ -1730,30 +1776,18 @@ crocus_compile_gs(struct crocus_context *ice,
       return NULL;
    }
 
-   if (ish->compiled_once) {
-      crocus_debug_recompile(ice, &nir->info, &key->base);
-   } else {
-      ish->compiled_once = true;
-   }
-
    uint32_t *so_decls = NULL;
    if (devinfo->ver > 6)
       so_decls = screen->vtbl.create_so_decl_list(&ish->stream_output,
                                                   &vue_prog_data->vue_map);
 
-   struct crocus_compiled_shader *shader =
-      crocus_upload_shader(ice, CROCUS_CACHE_GS, sizeof(*key), key, program,
-                           prog_data->program_size,
-                           prog_data, sizeof(*gs_prog_data), so_decls,
-                           system_values, num_system_values,
-                           num_cbufs, &bt);
-
-   crocus_disk_cache_store(screen->disk_cache, ish, shader,
-                           ice->shaders.cache_bo_map,
-                           key, sizeof(*key));
+   struct crocus_shader_binary *bin =
+      crocus_shader_binary_create(program, prog_data, sizeof(*gs_prog_data),
+                                  so_decls, system_values,
+                                  num_system_values, num_cbufs, &bt);
 
    ralloc_free(mem_ctx);
-   return shader;
+   return bin;
 }
 
 /**
@@ -1784,10 +1818,9 @@ crocus_update_compiled_gs(struct crocus_context *ice)
          crocus_find_cached_shader(ice, CROCUS_CACHE_GS, sizeof(key), &key);
 
       if (!shader)
-         shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
-
-      if (!shader)
-         shader = crocus_compile_gs(ice, ish, &key);
+         shader = crocus_get_variant(ice, ish, CROCUS_CACHE_GS,
+                                     sizeof(key), &key, crocus_compile_gs,
+                                     NULL);
    }
 
    if (old != shader) {
@@ -1800,15 +1833,16 @@ crocus_update_compiled_gs(struct crocus_context *ice)
 }
 
 /**
- * Compile a fragment (pixel) shader, and upload the assembly.
+ * Compile a fragment (pixel) shader.
  */
-static struct crocus_compiled_shader *
-crocus_compile_fs(struct crocus_context *ice,
+static struct crocus_shader_binary *
+crocus_compile_fs(struct crocus_screen *screen,
+                  struct util_debug_callback *dbg,
                   struct crocus_uncompiled_shader *ish,
-                  const struct elk_fs_prog_key *key,
-                  struct intel_vue_map *vue_map)
+                  const void *key_in,
+                  const struct intel_vue_map *vue_map)
 {
-   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
+   const struct elk_fs_prog_key *key = key_in;
    const struct elk_compiler *compiler = screen->compiler;
    void *mem_ctx = ralloc_context(NULL);
    struct elk_fs_prog_data *fs_prog_data =
@@ -1853,7 +1887,7 @@ crocus_compile_fs(struct crocus_context *ice,
       .base = {
          .mem_ctx = mem_ctx,
          .nir = nir,
-         .log_data = &ice->dbg,
+         .log_data = dbg,
       },
       .key = &key_clean,
       .prog_data = fs_prog_data,
@@ -1870,25 +1904,13 @@ crocus_compile_fs(struct crocus_context *ice,
       return NULL;
    }
 
-   if (ish->compiled_once) {
-      crocus_debug_recompile(ice, &nir->info, &key->base);
-   } else {
-      ish->compiled_once = true;
-   }
-
-   struct crocus_compiled_shader *shader =
-      crocus_upload_shader(ice, CROCUS_CACHE_FS, sizeof(*key), key, program,
-                           prog_data->program_size,
-                           prog_data, sizeof(*fs_prog_data), NULL,
-                           system_values, num_system_values,
-                           num_cbufs, &bt);
-
-   crocus_disk_cache_store(screen->disk_cache, ish, shader,
-                           ice->shaders.cache_bo_map,
-                           key, sizeof(*key));
+   struct crocus_shader_binary *bin =
+      crocus_shader_binary_create(program, prog_data, sizeof(*fs_prog_data),
+                                  NULL, system_values,
+                                  num_system_values, num_cbufs, &bt);
 
    ralloc_free(mem_ctx);
-   return shader;
+   return bin;
 }
 
 /**
@@ -1919,10 +1941,9 @@ crocus_update_compiled_fs(struct crocus_context *ice)
       crocus_find_cached_shader(ice, CROCUS_CACHE_FS, sizeof(key), &key);
 
    if (!shader)
-      shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
-
-   if (!shader)
-      shader = crocus_compile_fs(ice, ish, &key, ice->shaders.last_vue_map);
+      shader = crocus_get_variant(ice, ish, CROCUS_CACHE_FS,
+                                  sizeof(key), &key, crocus_compile_fs,
+                                  ice->shaders.last_vue_map);
 
    if (old != shader) {
       // XXX: only need to flag CLIP if barycentric has NONPERSPECTIVE
@@ -2503,12 +2524,14 @@ crocus_update_compiled_shaders(struct crocus_context *ice)
    return true;
 }
 
-static struct crocus_compiled_shader *
-crocus_compile_cs(struct crocus_context *ice,
+static struct crocus_shader_binary *
+crocus_compile_cs(struct crocus_screen *screen,
+                  struct util_debug_callback *dbg,
                   struct crocus_uncompiled_shader *ish,
-                  const struct elk_cs_prog_key *key)
+                  const void *key_in,
+                  UNUSED const struct intel_vue_map *vue_map)
 {
-   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
+   const struct elk_cs_prog_key *key = key_in;
    const struct elk_compiler *compiler = screen->compiler;
    void *mem_ctx = ralloc_context(NULL);
    struct elk_cs_prog_data *cs_prog_data =
@@ -2534,7 +2557,7 @@ crocus_compile_cs(struct crocus_context *ice,
       .base = {
          .mem_ctx = mem_ctx,
          .nir = nir,
-         .log_data = &ice->dbg,
+         .log_data = dbg,
       },
       .key = key,
       .prog_data = cs_prog_data,
@@ -2548,25 +2571,13 @@ crocus_compile_cs(struct crocus_context *ice,
       return NULL;
    }
 
-   if (ish->compiled_once) {
-      crocus_debug_recompile(ice, &nir->info, &key->base);
-   } else {
-      ish->compiled_once = true;
-   }
-
-   struct crocus_compiled_shader *shader =
-      crocus_upload_shader(ice, CROCUS_CACHE_CS, sizeof(*key), key, program,
-                           prog_data->program_size,
-                           prog_data, sizeof(*cs_prog_data), NULL,
-                           system_values, num_system_values,
-                           num_cbufs, &bt);
-
-   crocus_disk_cache_store(screen->disk_cache, ish, shader,
-                           ice->shaders.cache_bo_map,
-                           key, sizeof(*key));
+   struct crocus_shader_binary *bin =
+      crocus_shader_binary_create(program, prog_data, sizeof(*cs_prog_data),
+                                  NULL, system_values,
+                                  num_system_values, num_cbufs, &bt);
 
    ralloc_free(mem_ctx);
-   return shader;
+   return bin;
 }
 
 static void
@@ -2589,10 +2600,9 @@ crocus_update_compiled_cs(struct crocus_context *ice)
       crocus_find_cached_shader(ice, CROCUS_CACHE_CS, sizeof(key), &key);
 
    if (!shader)
-      shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
-
-   if (!shader)
-      shader = crocus_compile_cs(ice, ish, &key);
+      shader = crocus_get_variant(ice, ish, CROCUS_CACHE_CS,
+                                  sizeof(key), &key, crocus_compile_cs,
+                                  NULL);
 
    if (old != shader) {
       ice->shaders.prog[CROCUS_CACHE_CS] = shader;
@@ -2735,7 +2745,6 @@ static void *
 crocus_create_vs_state(struct pipe_context *ctx,
                        const struct pipe_shader_state *state)
 {
-   struct crocus_context *ice = (void *) ctx;
    struct crocus_screen *screen = (void *) ctx->screen;
    struct crocus_uncompiled_shader *ish = crocus_create_shader_state(ctx, state);
 
@@ -2751,8 +2760,8 @@ crocus_create_vs_state(struct pipe_context *ctx,
    if (screen->precompile) {
       struct elk_vs_prog_key key = { KEY_INIT() };
 
-      if (!crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key)))
-         crocus_compile_vs(ice, ish, &key);
+      crocus_precompile(screen, ish, &key, sizeof(key), crocus_compile_vs,
+                        NULL);
    }
 
    return ish;
@@ -2762,7 +2771,6 @@ static void *
 crocus_create_tcs_state(struct pipe_context *ctx,
                         const struct pipe_shader_state *state)
 {
-   struct crocus_context *ice = (void *) ctx;
    struct crocus_screen *screen = (void *) ctx->screen;
    struct crocus_uncompiled_shader *ish = crocus_create_shader_state(ctx, state);
    struct shader_info *info = &ish->nir->info;
@@ -2781,8 +2789,8 @@ crocus_create_tcs_state(struct pipe_context *ctx,
 
       key.input_vertices = info->tess.tcs_vertices_out;
 
-      if (!crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key)))
-         crocus_compile_tcs(ice, ish, &key);
+      crocus_precompile(screen, ish, &key, sizeof(key), crocus_compile_tcs,
+                        NULL);
    }
 
    return ish;
@@ -2792,7 +2800,6 @@ static void *
 crocus_create_tes_state(struct pipe_context *ctx,
                         const struct pipe_shader_state *state)
 {
-   struct crocus_context *ice = (void *) ctx;
    struct crocus_screen *screen = (void *) ctx->screen;
    struct crocus_uncompiled_shader *ish = crocus_create_shader_state(ctx, state);
    struct shader_info *info = &ish->nir->info;
@@ -2810,8 +2817,8 @@ crocus_create_tes_state(struct pipe_context *ctx,
          .patch_inputs_read = info->patch_inputs_read,
       };
 
-      if (!crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key)))
-         crocus_compile_tes(ice, ish, &key);
+      crocus_precompile(screen, ish, &key, sizeof(key), crocus_compile_tes,
+                        NULL);
    }
 
    return ish;
@@ -2821,7 +2828,6 @@ static void *
 crocus_create_gs_state(struct pipe_context *ctx,
                        const struct pipe_shader_state *state)
 {
-   struct crocus_context *ice = (void *) ctx;
    struct crocus_screen *screen = (void *) ctx->screen;
    struct crocus_uncompiled_shader *ish = crocus_create_shader_state(ctx, state);
 
@@ -2833,8 +2839,8 @@ crocus_create_gs_state(struct pipe_context *ctx,
    if (screen->precompile) {
       struct elk_gs_prog_key key = { KEY_INIT() };
 
-      if (!crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key)))
-         crocus_compile_gs(ice, ish, &key);
+      crocus_precompile(screen, ish, &key, sizeof(key), crocus_compile_gs,
+                        NULL);
    }
 
    return ish;
@@ -2844,7 +2850,6 @@ static void *
 crocus_create_fs_state(struct pipe_context *ctx,
                        const struct pipe_shader_state *state)
 {
-   struct crocus_context *ice = (void *) ctx;
    struct crocus_screen *screen = (void *) ctx->screen;
    struct crocus_uncompiled_shader *ish = crocus_create_shader_state(ctx, state);
    struct shader_info *info = &ish->nir->info;
@@ -2887,8 +2892,8 @@ crocus_create_fs_state(struct pipe_context *ctx,
                              info->inputs_read | VARYING_BIT_POS,
                              INTEL_VUE_LAYOUT_FIXED, /* pos slots */ 1);
       }
-      if (!crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key)))
-         crocus_compile_fs(ice, ish, &key, &vue_map);
+      crocus_precompile(screen, ish, &key, sizeof(key), crocus_compile_fs,
+                        &vue_map);
    }
 
    return ish;
@@ -2900,7 +2905,6 @@ crocus_create_compute_state(struct pipe_context *ctx,
 {
    assert(state->ir_type == PIPE_SHADER_IR_NIR);
 
-   struct crocus_context *ice = (void *) ctx;
    struct crocus_screen *screen = (void *) ctx->screen;
    struct crocus_uncompiled_shader *ish =
       crocus_create_uncompiled_shader(ctx, (void *) state->prog, NULL);
@@ -2911,8 +2915,8 @@ crocus_create_compute_state(struct pipe_context *ctx,
    if (screen->precompile) {
       struct elk_cs_prog_key key = { KEY_INIT() };
 
-      if (!crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key)))
-         crocus_compile_cs(ice, ish, &key);
+      crocus_precompile(screen, ish, &key, sizeof(key), crocus_compile_cs,
+                        NULL);
    }
 
    return ish;
@@ -2938,6 +2942,9 @@ crocus_delete_shader_state(struct pipe_context *ctx, void *state, mesa_shader_st
       pipe_resource_reference(&ish->const_data, NULL);
       pipe_resource_reference(&ish->const_data_state.res, NULL);
    }
+
+   crocus_shader_binary_unref(ish->precompiled);
+   free(ish->precompiled_key);
 
    ralloc_free(ish->nir);
    free(ish);

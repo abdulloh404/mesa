@@ -77,8 +77,7 @@ crocus_disk_cache_compute_key(struct disk_cache *cache,
 void
 crocus_disk_cache_store(struct disk_cache *cache,
                         const struct crocus_uncompiled_shader *ish,
-                        const struct crocus_compiled_shader *shader,
-                        void *map,
+                        const struct crocus_shader_binary *shader,
                         const void *prog_key,
                         uint32_t prog_key_size)
 {
@@ -111,7 +110,7 @@ crocus_disk_cache_store(struct disk_cache *cache,
     * 6. Binding table
     */
    blob_write_bytes(&blob, shader->prog_data, elk_prog_data_size(stage));
-   blob_write_bytes(&blob, map + shader->offset, shader->prog_data->program_size);
+   blob_write_bytes(&blob, shader->assembly, shader->prog_data->program_size);
    blob_write_bytes(&blob, &shader->num_system_values, sizeof(unsigned));
    blob_write_bytes(&blob, shader->system_values,
                     shader->num_system_values * sizeof(enum elk_param_builtin));
@@ -125,17 +124,16 @@ crocus_disk_cache_store(struct disk_cache *cache,
 }
 
 /**
- * Search for a compiled shader in the disk cache.  If found, upload it
- * to the in-memory program cache so we can use it.
+ * Search for a compiled shader in the disk cache.  Returns a binary for
+ * the caller to adopt into a context, or NULL.
  */
-struct crocus_compiled_shader *
-crocus_disk_cache_retrieve(struct crocus_context *ice,
+struct crocus_shader_binary *
+crocus_disk_cache_retrieve(struct crocus_screen *screen,
                            const struct crocus_uncompiled_shader *ish,
                            const void *prog_key,
                            uint32_t key_size)
 {
 #ifdef ENABLE_SHADER_CACHE
-   struct crocus_screen *screen = (void *) ice->ctx.screen;
    struct disk_cache *cache = screen->disk_cache;
    mesa_shader_stage stage = ish->nir->info.stage;
 
@@ -210,18 +208,14 @@ crocus_disk_cache_retrieve(struct crocus_context *ice,
    if (num_system_values)
       num_cbufs++;
 
-   /* Upload our newly read shader to the in-memory program cache and
-    * return it to the caller.
-    */
-   struct crocus_compiled_shader *shader =
-      crocus_upload_shader(ice, stage, key_size, prog_key, assembly,
-                           prog_data->program_size,
-                           prog_data, prog_data_size, so_decls, system_values,
-                           num_system_values, num_cbufs, &bt);
+   struct crocus_shader_binary *bin =
+      crocus_shader_binary_create(assembly, prog_data, prog_data_size,
+                                  so_decls, system_values,
+                                  num_system_values, num_cbufs, &bt);
 
    free(buffer);
 
-   return shader;
+   return bin;
 #else
    return NULL;
 #endif

@@ -511,7 +511,8 @@ crocus_shader_debug_log(void *data, unsigned *id, const char *fmt, ...)
    struct util_debug_callback *dbg = data;
    va_list args;
 
-   if (!dbg->debug_message)
+   /* No callback for a precompile (no context, application thread) */
+   if (!dbg || !dbg->debug_message)
       return;
 
    va_start(args, fmt);
@@ -533,7 +534,7 @@ crocus_shader_perf_log(void *data, unsigned *id, const char *fmt, ...)
       va_end(args_copy);
    }
 
-   if (dbg->debug_message) {
+   if (dbg && dbg->debug_message) {
       dbg->debug_message(dbg->data, id, UTIL_DEBUG_TYPE_PERF_INFO, fmt, args);
    }
 

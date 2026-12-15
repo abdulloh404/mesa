@@ -183,15 +183,14 @@ crocus_alloc_item_data(struct crocus_context *ice, uint32_t size)
    return offset;
 }
 
-struct crocus_compiled_shader *
-crocus_upload_shader(struct crocus_context *ice,
-                     enum crocus_program_cache_id cache_id, uint32_t key_size,
-                     const void *key, const void *assembly, uint32_t asm_size,
-                     struct elk_stage_prog_data *prog_data,
-                     uint32_t prog_data_size, uint32_t *streamout,
-                     enum elk_param_builtin *system_values,
-                     unsigned num_system_values, unsigned num_cbufs,
-                     const struct crocus_binding_table *bt)
+/**
+ * A new variant in this context's cache table, its assembly in the program
+ * cache BO.
+ */
+static struct crocus_compiled_shader *
+crocus_new_variant(struct crocus_context *ice,
+                   enum crocus_program_cache_id cache_id, uint32_t key_size,
+                   const void *key, const void *assembly, uint32_t asm_size)
 {
    struct hash_table *cache = ice->shaders.cache;
    struct crocus_compiled_shader *shader =
@@ -215,6 +214,28 @@ crocus_upload_shader(struct crocus_context *ice,
       memcpy(ice->shaders.cache_bo_map + shader->offset, assembly, asm_size);
    }
 
+   struct keybox *keybox = make_keybox(shader, cache_id, key, key_size);
+   _mesa_hash_table_insert(ice->shaders.cache, keybox, shader);
+   return shader;
+}
+
+/**
+ * A variant owning its data (blorp, clip, sf, ff_gs: compiled on this
+ * context's thread, never precompiled).
+ */
+struct crocus_compiled_shader *
+crocus_upload_shader(struct crocus_context *ice,
+                     enum crocus_program_cache_id cache_id, uint32_t key_size,
+                     const void *key, const void *assembly, uint32_t asm_size,
+                     struct elk_stage_prog_data *prog_data,
+                     uint32_t prog_data_size, uint32_t *streamout,
+                     enum elk_param_builtin *system_values,
+                     unsigned num_system_values, unsigned num_cbufs,
+                     const struct crocus_binding_table *bt)
+{
+   struct crocus_compiled_shader *shader =
+      crocus_new_variant(ice, cache_id, key_size, key, assembly, asm_size);
+
    shader->prog_data = prog_data;
    shader->prog_data_size = prog_data_size;
    shader->streamout = streamout;
@@ -229,9 +250,70 @@ crocus_upload_shader(struct crocus_context *ice,
    ralloc_steal(shader, shader->streamout);
    ralloc_steal(shader, shader->system_values);
 
-   struct keybox *keybox = make_keybox(shader, cache_id, key, key_size);
-   _mesa_hash_table_insert(ice->shaders.cache, keybox, shader);
+   return shader;
+}
 
+/**
+ * Take over a compiled binary: the assembly is copied, prog_data,
+ * streamout and system_values are stolen (ralloc) into the binary.
+ * Thread-safe: touches no context.
+ */
+struct crocus_shader_binary *
+crocus_shader_binary_create(const void *assembly,
+                            struct elk_stage_prog_data *prog_data,
+                            uint32_t prog_data_size, uint32_t *streamout,
+                            enum elk_param_builtin *system_values,
+                            unsigned num_system_values, unsigned num_cbufs,
+                            const struct crocus_binding_table *bt)
+{
+   struct crocus_shader_binary *bin = rzalloc(NULL, struct crocus_shader_binary);
+   pipe_reference_init(&bin->ref, 1);
+   bin->asm_size = prog_data->program_size;
+   bin->assembly = ralloc_memdup(bin, assembly, bin->asm_size);
+   bin->prog_data = prog_data;
+   bin->prog_data_size = prog_data_size;
+   bin->streamout = streamout;
+   bin->system_values = system_values;
+   bin->num_system_values = num_system_values;
+   bin->num_cbufs = num_cbufs;
+   bin->bt = *bt;
+
+   ralloc_steal(bin, prog_data);
+   if (prog_data_size > 16)
+      ralloc_steal(prog_data, prog_data->param);
+   ralloc_steal(bin, streamout);
+   ralloc_steal(bin, system_values);
+   return bin;
+}
+
+void
+crocus_shader_binary_unref(struct crocus_shader_binary *bin)
+{
+   if (bin && pipe_reference(&bin->ref, NULL))
+      ralloc_free(bin);
+}
+
+/**
+ * A variant of this context made from \p bin, taking over the caller's
+ * reference to it.  Called on this context's thread.
+ */
+struct crocus_compiled_shader *
+crocus_adopt_binary(struct crocus_context *ice,
+                    enum crocus_program_cache_id cache_id, uint32_t key_size,
+                    const void *key, struct crocus_shader_binary *bin)
+{
+   struct crocus_compiled_shader *shader =
+      crocus_new_variant(ice, cache_id, key_size, key, bin->assembly,
+                         bin->asm_size);
+
+   shader->binary = bin;
+   shader->prog_data = bin->prog_data;
+   shader->prog_data_size = bin->prog_data_size;
+   shader->streamout = bin->streamout;
+   shader->system_values = bin->system_values;
+   shader->num_system_values = bin->num_system_values;
+   shader->num_cbufs = bin->num_cbufs;
+   shader->bt = bin->bt;
    return shader;
 }
 
@@ -313,6 +395,10 @@ crocus_destroy_program_cache(struct crocus_context *ice)
       ice->shaders.cache_bo = NULL;
    }
 
+   hash_table_foreach(ice->shaders.cache, entry) {
+      struct crocus_compiled_shader *shader = entry->data;
+      crocus_shader_binary_unref(shader->binary);
+   }
    ralloc_free(ice->shaders.cache);
 }
 
