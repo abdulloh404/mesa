@@ -32,11 +32,20 @@ pub struct EarthqaicContext {
 }
 
 #[repr(C)]
-#[derive(Default)]
 pub struct EarthqaicMlDev {
     pub base: pipe_ml_device,
     pub context: *mut EarthqaicContext,
     pub screen: *mut EarthqaicScreen,
+}
+
+impl Default for EarthqaicMlDev {
+    fn default() -> Self {
+        Self {
+            base: Default::default(),
+            context: std::ptr::null_mut(),
+            screen: std::ptr::null_mut(),
+        }
+    }
 }
 
 #[repr(C)]

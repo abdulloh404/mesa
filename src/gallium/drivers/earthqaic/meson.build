@@ -98,8 +98,12 @@ bindgen_args = [
   '-Anon_snake_case',
   '-Anon_upper_case_globals',
   '-Anon_camel_case_types',
-  '-Aunnecessary_transmutes',
 ]
+# Support for -Aunnecesary_transmutes was added in rust 1.88,
+# but Mesa requires compatibility with rust 1.85.
+if rustc.version().version_compare('>= 1.88')
+  bindgen_args += ['-Aunnecessary_transmutes']
+endif
 
 _libearthqaic_binding_wrappers = static_library(
   'earthqaic_binding_wrappers',
@@ -174,16 +178,20 @@ _jit_generated_rs = custom_target(
   ],
 )
 
+_jit_generated_args = [
+  '-Anon_snake_case',
+  '-Aunused_imports',
+]
+if rustc.version().version_compare('>= 1.89')
+  _jit_generated_args += ['-Amismatched_lifetime_syntaxes']
+endif
+
 _libjit_generated = static_library(
   'jit_generated',
   _jit_generated_rs,
   gnu_symbol_visibility : 'hidden',
   rust_abi : 'rust',
-  rust_args : [
-    '-Anon_snake_case',
-    '-Amismatched_lifetime_syntaxes',
-    '-Aunused_imports',
-  ],
+  rust_args : _jit_generated_args,
   dependencies : [dep_flatbuffers_rust],
   rust_dependency_map : {'flatbuffers_rust' : 'flatbuffers'},
 )

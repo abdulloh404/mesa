@@ -12,7 +12,6 @@ use crate::jit::device::ElfData;
 use crate::jit::device::*;
 use earthqaic_rs_bindings::*;
 
-#[derive(Default)]
 #[repr(C)]
 pub struct EarthqaicMLSubgraph {
     base: pipe_ml_subgraph,
@@ -34,6 +33,27 @@ pub struct EarthqaicMLSubgraph {
     pub alloc_base: u64,
 }
 
+impl Default for EarthqaicMLSubgraph {
+    fn default() -> Self {
+        Self {
+            base: Default::default(),
+            context: std::ptr::null_mut(),
+            operations: Default::default(),
+            num_tensors: Default::default(),
+            io_tensors: Default::default(),
+            weights: Default::default(),
+            biases: Default::default(),
+            buf_id: Default::default(),
+            elf_data: Default::default(),
+            exe_name: Default::default(),
+            operator_addr: Default::default(),
+            output_addr: Default::default(),
+            mappings: Default::default(),
+            alloc_base: Default::default(),
+        }
+    }
+}
+
 // Must be 32b compliant as operator library is 32b
 #[derive(Clone, Debug, Default)]
 #[repr(C)]
@@ -52,7 +72,7 @@ pub struct EarthqaicMLOperation {
     pub has_padding: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 #[repr(C)]
 pub struct Tensor {
     // Device ID enumerated by driver
@@ -72,6 +92,23 @@ pub struct Tensor {
     scale: c_double,
 
     data: *mut u8,
+}
+
+impl Default for Tensor {
+    fn default() -> Self {
+        Self {
+            dev_id: Default::default(),
+            is_output: Default::default(),
+            size: Default::default(),
+            width: Default::default(),
+            height: Default::default(),
+            depth: Default::default(),
+            zero_point: Default::default(),
+            padding: Default::default(),
+            scale: Default::default(),
+            data: std::ptr::null_mut(),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
