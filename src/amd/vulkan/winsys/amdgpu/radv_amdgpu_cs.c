@@ -158,9 +158,9 @@ radv_amdgpu_cs_domain(const struct radeon_winsys *_ws)
 {
    const struct radv_amdgpu_winsys *ws = (const struct radv_amdgpu_winsys *)_ws;
 
-   if (ws->cs_domain_mode == RADV_AMDGPU_CS_DOMAIN_VRAM)
+   if (ws->cs_domain_mode == RADV_CS_DOMAIN_VRAM)
       return RADEON_DOMAIN_VRAM;
-   if (ws->cs_domain_mode == RADV_AMDGPU_CS_DOMAIN_GTT)
+   if (ws->cs_domain_mode == RADV_CS_DOMAIN_GTT)
       return RADEON_DOMAIN_GTT;
 
    bool enough_vram = ws->info.all_vram_visible || p_atomic_read_relaxed(&ws->alloc_tracker->allocated_vram_vis) * 2 <=
