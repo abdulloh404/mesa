@@ -1030,6 +1030,10 @@ Anvil(ANV) driver environment variables
   ``no-slab``
     Disables the slab subsystem, which optimizes memory usage by allowing
     application buffers to share GEM buffers.
+  ``shader-set-change-stall``
+    Inserts a CS stall whenever the bound graphics or compute
+    shader set changes and before/after blorp operations that
+    run a shader.
   ``shader-print``
     Allow developer print traces added by `brw_nir_printf` to be
     printed out on the console

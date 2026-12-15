@@ -5888,6 +5888,16 @@ genX(flush_pipeline_select)(struct anv_cmd_buffer *cmd_buffer,
 
    reset_dgc_state(cmd_buffer);
 
+#if GFX_VER >= 20
+   /* On Gfx20+ a dispatch -> draw -> dispatch sequence where the same 
+    * compute shader is reused does not emit a PIPELINE_SELECT (bspec 55860)
+    */
+   if (ANV_DEBUG(SHADER_SET_CHANGE_STALL)) {
+      anv_add_pending_pipe_bits(cmd_buffer, 0, 0, ANV_PIPE_CS_STALL_BIT,
+                                "shader-set-change-stall: pipeline switch");
+   }
+#endif
+
 #if GFX_VER < 20
 #if GFX_VER == 9
    /* From the Broadwell PRM, Volume 2a: Instructions, PIPELINE_SELECT:
