@@ -429,7 +429,7 @@ struct threaded_transfer {
    bool cpu_storage_mapped;
 
    uint8_t *clientptr;
-   int clientptr_refcnt;
+   int clientptr_refcnt; /* -1 if never mapped */
 
    struct u_upload_transfer *clientptr_upload;
 };

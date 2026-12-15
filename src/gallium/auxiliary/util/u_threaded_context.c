@@ -2997,6 +2997,7 @@ tc_buffer_map(struct pipe_context *_pipe,
 
       if (map == PIPE_TRANSFER_CLIENT_POINTER) {
          assert(usage & PIPE_MAP_CLIENT_POINTER);
+         ttrans->clientptr_refcnt = -1;
          return PIPE_TRANSFER_CLIENT_POINTER;
       }
       return map + (box->x % tc->map_buffer_alignment);
@@ -3211,7 +3212,7 @@ tc_buffer_unmap(struct pipe_context *_pipe, struct pipe_transfer *transfer)
        !(ttrans->b.usage & PIPE_MAP_CLIENT_POINTER)) { /* subdata path */
       tc_transfer_unmap_clientptr_range(_pipe, transfer);
    }
-   assert(ttrans->clientptr_refcnt == 0);
+   assert(ttrans->clientptr_refcnt <= 0);
 
    /* PIPE_MAP_THREAD_SAFE is only valid with UNSYNCHRONIZED. It can be
     * called from any thread and bypasses all multithreaded queues.
@@ -3230,7 +3231,9 @@ tc_buffer_unmap(struct pipe_context *_pipe, struct pipe_transfer *transfer)
    }
 
    if (transfer->usage & PIPE_MAP_WRITE &&
-       !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT))
+       !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT) &&
+       /* only write if the transfer was actually mapped */
+       ttrans->clientptr_refcnt != -1)
       tc_buffer_do_flush_region(tc, ttrans, &transfer->box);
 
    if (ttrans->cpu_storage_mapped) {
@@ -3538,6 +3541,10 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
       }
    }
 
+   /* -1 marks that the transfer was never mapped, and thus no write should be performed */
+   if (ttrans->clientptr_refcnt == -1)
+      ttrans->clientptr_refcnt = 0;
+
    ttrans->clientptr_refcnt++;
    return ttrans->clientptr;
 }
@@ -3562,7 +3569,7 @@ tc_transfer_unmap_clientptr_range(struct pipe_context *_pipe, struct pipe_transf
    struct threaded_context *tc = threaded_context(_pipe);
    struct threaded_transfer *ttrans = threaded_transfer(transfer);
 
-   assert(ttrans->clientptr_refcnt);
+   assert(ttrans->clientptr_refcnt > 0);
    if (!(--ttrans->clientptr_refcnt)) {
 
       if (ttrans->cpu_storage_mapped) {
