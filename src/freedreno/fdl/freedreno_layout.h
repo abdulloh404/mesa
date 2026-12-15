@@ -105,8 +105,8 @@ struct fdl_image_params {
    bool is_3d;
    bool is_mutable;
 
-   /* Whether to force extra padding between layers in order to help emulate
-    * standard sparse tiling.
+   /* VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT: the image is tiled at every level
+    * and the small mip levels are placed in the sparse mip tail.
     */
    bool sparse;
 

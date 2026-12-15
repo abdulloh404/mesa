@@ -155,8 +155,11 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
    if (!params->force_ubwc &&
        layout->width0 < layout->linear_fallback_threshold_texels) {
       layout->ubwc = false;
-      /* Linear D/S is not supported by HW. */
-      if (!util_format_is_depth_or_stencil(params->format))
+      /* Linear D/S is not supported by HW, and neither is linear sparse: it
+       * needs one tile mode for the whole image
+       * (VUID-VkImageCreateInfo-tiling-04121).
+       */
+      if (!util_format_is_depth_or_stencil(params->format) && !params->sparse)
          layout->tile_mode = TILE6_LINEAR;
    }
 
@@ -168,7 +171,8 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
       layout->tile_all = true;
 
    if (layout->tile_mode != TILE6_LINEAR &&
-       params->force_disable_linear_fallback) {
+       (params->force_disable_linear_fallback || params->sparse)) {
+      /* Sparse images are tiled at every level. */
       layout->tile_all = true;
    }
 
