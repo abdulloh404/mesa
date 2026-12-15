@@ -243,30 +243,30 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
 #define STRINGIFY_HELPER(x) #x
 #define STRINGIFY(x) STRINGIFY_HELPER(x)
 
-#define ENCODE_SPV_PATH STRINGIFY(bvh/genX(encode).spv.h)
-#define HEADER_SPV_PATH STRINGIFY(bvh/genX(header).spv.h)
-#define COPY_SPV_PATH STRINGIFY(bvh/genX(copy).spv.h)
-#define UPDATE_SPV_PATH STRINGIFY(bvh/genX(update).spv.h)
-#define PAIR_TRIANGLES_SPV_PATH STRINGIFY(bvh/genX(pair_triangles).spv.h)
+#define ENCODE_NIR_PATH STRINGIFY(bvh/genX(encode)_nir.bin)
+#define HEADER_NIR_PATH STRINGIFY(bvh/genX(header)_nir.bin)
+#define COPY_NIR_PATH STRINGIFY(bvh/genX(copy)_nir.bin)
+#define UPDATE_NIR_PATH STRINGIFY(bvh/genX(update)_nir.bin)
+#define PAIR_TRIANGLES_NIR_PATH STRINGIFY(bvh/genX(pair_triangles)_nir.bin)
 
-static const uint32_t encode_spv[] = {
-#include ENCODE_SPV_PATH
+static const uint8_t encode_nir[] = {
+#include ENCODE_NIR_PATH
 };
 
-static const uint32_t header_spv[] = {
-#include HEADER_SPV_PATH
+static const uint8_t header_nir[] = {
+#include HEADER_NIR_PATH
 };
 
-static const uint32_t copy_spv[] = {
-#include COPY_SPV_PATH
+static const uint8_t copy_nir[] = {
+#include COPY_NIR_PATH
 };
 
-static const uint32_t update_spv[] = {
-#include UPDATE_SPV_PATH
+static const uint8_t update_nir[] = {
+#include UPDATE_NIR_PATH
 };
 
-static const uint32_t pair_triangles_spv[] = {
-#include PAIR_TRIANGLES_SPV_PATH
+static const uint8_t pair_triangles_nir[] = {
+#include PAIR_TRIANGLES_NIR_PATH
 };
 
 static void
@@ -372,17 +372,17 @@ anv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_st
 static void
 anv_bvh_build_bind_pipeline(VkCommandBuffer commandBuffer,
                             enum anv_object_key_bvh_type type,
-                            const uint32_t *spirv, uint32_t spirv_size,
+                            const uint8_t *nir, uint32_t nir_size,
                             uint32_t push_constant_size, uint32_t flags)
 {
    VK_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_device *device = cmd_buffer->device;
 
    VkPipeline pipeline;
-   VkResult result = vk_get_bvh_build_pipeline_spv(&device->vk,
+   VkResult result = vk_get_bvh_build_pipeline_nir(&device->vk,
                                                    &device->meta_device,
                                                    (enum anv_object_key_bvh_type)type,
-                                                   spirv, spirv_size, push_constant_size,
+                                                   nir, nir_size, push_constant_size,
                                                    &device->accel_struct_build.build_args,
                                                    flags, &pipeline, false);
    if (result != VK_SUCCESS) {
@@ -629,8 +629,8 @@ anv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct
    }
    vk_bvh_build_barrier_transfer_to_compute(commandBuffer);
 
-   anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_ENCODE, encode_spv,
-                               sizeof(encode_spv), sizeof(struct encode_args), build_flags);
+   anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_ENCODE, encode_nir,
+                               sizeof(encode_nir), sizeof(struct encode_args), build_flags);
 
    /* Encode root nodes first, then direct children of roots, followed by
     * remaining nodes. Ordering thread execution from root -> leaf across all
@@ -657,7 +657,7 @@ anv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, stru
 
    trace_intel_begin_as_init_header(&cmd_buffer->trace);
 
-   anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_HEADER, header_spv, sizeof(header_spv),
+   anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_HEADER, header_nir, sizeof(header_nir),
                                sizeof(struct header_args), 0);
 
    for (uint32_t i = 0; i < build_count; i++) {
@@ -800,7 +800,7 @@ anv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
    trace_intel_begin_as_update(&cmd_buffer->trace);
 
    anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_UPDATE,
-                               update_spv, sizeof(update_spv),
+                               update_nir, sizeof(update_nir),
                                sizeof(struct update_args), build_flags);
 
    bool barrier_needed = false;
@@ -949,8 +949,8 @@ static const struct vk_acceleration_structure_build_ops anv_build_ops = {
    .get_update_scratch_size = anv_get_update_scratch_size,
    .init_scratch = anv_init_scratch,
    .encode = anv_encode,
-   .pair_triangles_spirv_override = pair_triangles_spv,
-   .pair_triangles_spirv_override_size = sizeof(pair_triangles_spv),
+   .pair_triangles_nir_override = pair_triangles_nir,
+   .pair_triangles_nir_override_size = sizeof(pair_triangles_nir),
 };
 
 static VkResult
@@ -1080,7 +1080,7 @@ genX(CmdCopyAccelerationStructureKHR)(
                              ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
 
    anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_COPY,
-                               copy_spv, sizeof(copy_spv),
+                               copy_nir, sizeof(copy_nir),
                                sizeof(struct copy_args), 0);
    struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
@@ -1136,7 +1136,7 @@ genX(CmdCopyAccelerationStructureToMemoryKHR)(
                              ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
 
    anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_COPY,
-                               copy_spv, sizeof(copy_spv),
+                               copy_nir, sizeof(copy_nir),
                                sizeof(struct copy_args), 0);
    struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
@@ -1194,7 +1194,7 @@ genX(CmdCopyMemoryToAccelerationStructureKHR)(
                              ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
 
    anv_bvh_build_bind_pipeline(commandBuffer, ANV_OBJECT_KEY_BVH_COPY,
-                               copy_spv, sizeof(copy_spv),
+                               copy_nir, sizeof(copy_nir),
                                sizeof(struct copy_args), 0);
 
    const struct copy_args consts = {

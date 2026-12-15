@@ -13,6 +13,8 @@ typedef struct anv_prim_leaf_desc anv_prim_leaf_desc;
 typedef struct child_data child_data;
 typedef struct instance_leaf_part0 instance_leaf_part0;
 typedef struct instance_leaf_part1 instance_leaf_part1;
+typedef struct anv_batch_args anv_batch_args;
+typedef struct anv_accel_struct_header anv_accel_struct_header;
 #endif
 
 #include "vk_bvh_defines.h"

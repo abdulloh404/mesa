@@ -288,6 +288,53 @@ typedef enum {
    nir_address_format_logical,
 } nir_address_format;
 
+/**
+ * Atomic intrinsics perform different operations depending on the value of
+ * their atomic_op constant index. nir_atomic_op defines the operations.
+ */
+typedef enum {
+   nir_atomic_op_iadd,
+   nir_atomic_op_isub,
+   nir_atomic_op_imin,
+   nir_atomic_op_umin,
+   nir_atomic_op_imax,
+   nir_atomic_op_umax,
+   nir_atomic_op_iand,
+   nir_atomic_op_ior,
+   nir_atomic_op_ixor,
+   nir_atomic_op_xchg,
+   nir_atomic_op_fadd,
+   nir_atomic_op_fmin,
+   nir_atomic_op_fmax,
+   nir_atomic_op_cmpxchg,
+   nir_atomic_op_fcmpxchg,
+   nir_atomic_op_inc_wrap,
+   nir_atomic_op_dec_wrap,
+   nir_atomic_op_ordered_add_gfx12_amd,
+} nir_atomic_op;
+
+typedef enum {
+   /* Memory ordering. */
+   NIR_MEMORY_ACQUIRE = 1 << 0,
+   NIR_MEMORY_RELEASE = 1 << 1,
+   NIR_MEMORY_ACQ_REL = NIR_MEMORY_ACQUIRE | NIR_MEMORY_RELEASE,
+
+   /* Memory visibility operations. */
+   NIR_MEMORY_MAKE_AVAILABLE = 1 << 2,
+   NIR_MEMORY_MAKE_VISIBLE = 1 << 3,
+
+   /* Control barrier operations. If both of these are set, or neither are set
+    * and the execution scope is not SCOPE_NONE, it's a combined arrive+wait
+    * barrier.
+    *
+    * Because a barrier can be a control one without either of these, the best
+    * way to see if it's a control one is to check the execution scope.
+    */
+   NIR_MEMORY_CONTROL_ARRIVE = 1 << 4,
+   NIR_MEMORY_CONTROL_WAIT = 1 << 5,
+   NIR_MEMORY_CONTROL_ARRIVE_WAIT = NIR_MEMORY_CONTROL_ARRIVE | NIR_MEMORY_CONTROL_WAIT,
+} nir_memory_semantics;
+
 typedef union {
    bool b;
    float f32;

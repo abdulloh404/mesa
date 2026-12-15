@@ -123,6 +123,8 @@ files_mesa_util = files(
   'strndup.h',
   'strtod.c',
   'strtod.h',
+  'symbol_table.c',
+  'symbol_table.h',
   'texcompress_astc_luts.cpp',
   'texcompress_astc_luts.h',
   'texcompress_astc_luts_wrap.cpp',

@@ -118,6 +118,7 @@ Linux, FreeBSD, and other operating systems.
    nir/index
    spirv/index
    isl/index
+   ctn
    isaspec
    rusticl
    android

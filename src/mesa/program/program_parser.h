@@ -51,7 +51,7 @@ struct asm_symbol {
     */
    unsigned param_binding_type;
 
-   /** 
+   /**
     * Offset into the program_parameter_list where the tokens representing our
     * bound state (or constants) start.
     */
@@ -143,7 +143,7 @@ struct asm_parser_state {
     */
    struct gl_program_constants *limits;
 
-   struct _mesa_symbol_table *st;
+   struct u_symbol_table *st;
 
    /**
     * Linked list of symbols

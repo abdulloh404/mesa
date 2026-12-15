@@ -18,105 +18,78 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# source file, output name, defines
 bvh_shaders = [
   [
-    'id_prefix_sum.comp',
+    'hploc_internal.c',
+    'hploc_internal',
+  ],
+  [
+    'id_prefix_sum.c',
     'id_prefix_sum',
   ],
   [
-    'lbvh_generate_ir.comp',
+    'lbvh_generate_ir.c',
     'lbvh_generate_ir',
   ],
   [
-    'lbvh_main.comp',
+    'lbvh_main.c',
     'lbvh_main',
   ],
   [
-    'leaf.comp',
+    'leaf.c',
     'leaf',
   ],
   [
-    'morton_sort.comp',
-    'morton_sort_64',
-    [ 'MORTON_SORT_KEY64=1' ]
-  ],
-  [
-    'morton_sort.comp',
+    'morton_sort.c',
     'morton_sort_32',
+    [ 'MORTON_SORT_WORKGROUP_SIZE=512',
+      'MORTON_SORT_KVS_PER_THREAD=2',
+     ]
   ],
   [
-    'pair_triangles.comp',
+    'morton_sort.c',
+    'morton_sort_64',
+    [ 'MORTON_SORT_WORKGROUP_SIZE=512',
+      'MORTON_SORT_KVS_PER_THREAD=2',
+      'MORTON_SORT_KEY64=1' ]
+  ],
+  [
+    'pair_triangles.c',
     'pair_triangles',
   ],
   [
-    'ploc_internal.comp',
+    'ploc_internal.c',
     'ploc_internal',
   ],
-  [
-    'hploc_internal.comp',
-    'hploc_internal',
-  ],
 ]
 
-spirv_include_dir = dir_source_root + '/src/compiler/spirv'
-vk_bvh_include_dir = dir_source_root + '/src/vulkan/runtime/bvh'
+vk_bvh_include_dirs = include_directories('.')
 
-vk_bvh_includes = files(
-  'leaf.h',
-  'pair_triangles.h',
-  'vk_bvh_defines.h',
-  'vk_bvh_helpers.h',
-  'vk_debug.h',
-  spirv_include_dir + '/spirv_internal_exts.h',
-)
-
-vk_glsl_shader_extensions = [
-  'GL_GOOGLE_include_directive',
-  'GL_EXT_control_flow_attributes',
-  'GL_EXT_shader_explicit_arithmetic_types_int8',
-  'GL_EXT_shader_explicit_arithmetic_types_int16',
-  'GL_EXT_shader_explicit_arithmetic_types_int32',
-  'GL_EXT_shader_explicit_arithmetic_types_int64',
-  'GL_EXT_shader_explicit_arithmetic_types_float16',
-  'GL_EXT_scalar_block_layout',
-  'GL_EXT_buffer_reference',
-  'GL_EXT_buffer_reference2',
-  'GL_KHR_memory_scope_semantics',
-  'GL_KHR_shader_subgroup_arithmetic',
-  'GL_KHR_shader_subgroup_basic',
-  'GL_KHR_shader_subgroup_shuffle',
-  'GL_KHR_shader_subgroup_ballot',
-  'GL_KHR_shader_subgroup_clustered',
-  'GL_KHR_shader_subgroup_vote',
-  'GL_EXT_shader_atomic_int64',
-  'GL_EXT_spirv_intrinsics',
-  'GL_EXT_shared_memory_block',
-]
-
-vk_glsl_shader_preamble = []
-foreach ext : vk_glsl_shader_extensions
-  vk_glsl_shader_preamble += ['-P#extension ' + ext + ' : require']
-endforeach
-
-bvh_spv = []
+bvh_bins = []
 foreach s : bvh_shaders
-  command = [
-    prog_glslang, '-V', '-I' + vk_bvh_include_dir, '-I' + spirv_include_dir, '--target-env', 'spirv1.5', '-x', '-o', '@OUTPUT@', '@INPUT@'
-  ] + (with_mesa_debug ? ['-g'] : [])
-  command += glslang_quiet
-  command += vk_glsl_shader_preamble
+  _src_name = s[0]
+  _preproc_name = '@0@_preproc.c'.format(s[0])
+  _binary_name = '@0@_nir.bin'.format(s[1])
+
+  extra_flags = []
   if s.length() > 2
     foreach def : s[2]
-      command += [ '-D' + def ]
+      extra_flags += [ '-D' + def ]
     endforeach
   endif
 
-  bvh_spv += custom_target(
-    s[1] + '.spv.h',
-    input : s[0],
-    output : s[1] + '.spv.h',
-    command : command,
-    depend_files: vk_bvh_includes
+  shader_preproc = meson.get_compiler('c').preprocess(
+    _src_name,
+    include_directories: [ ctn_includes ],
+    compile_args: ctn_preprocess_flags + extra_flags,
+    output: _preproc_name,
+    depends: prog_ctn
+  )
+
+  bvh_bins += custom_target(
+    _binary_name,
+    input : shader_preproc,
+    output : _binary_name,
+    command : [prog_ctn, '-h', '@INPUT@', '-o', '@OUTPUT@'],
   )
 endforeach

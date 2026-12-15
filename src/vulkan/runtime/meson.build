@@ -272,12 +272,14 @@ vulkan_runtime_deps = [
   idep_vtn,
 ]
 
+if with_bvh
+  subdir('bvh')
+  vulkan_runtime_files += files('vk_acceleration_structure.c')
+  vulkan_runtime_files += bvh_bins
+  vulkan_runtime_deps += idep_ctn
+endif
+
 if prog_glslang.found()
-  if with_bvh
-    subdir('bvh')
-    vulkan_runtime_files += files('vk_acceleration_structure.c')
-    vulkan_runtime_files += bvh_spv
-  endif
   vulkan_runtime_files += files('vk_texcompress_astc.c')
   vulkan_runtime_files += custom_target(
     'astc_spv.h',

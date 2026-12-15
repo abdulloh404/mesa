@@ -201,7 +201,7 @@ endif
 
 libvulkan_freedreno = shared_library(
   'vulkan_freedreno',
-  [libtu_files, tu_drirc, tu_entrypoints, tu_tracepoints, freedreno_xml_header_files, sha1_h, u_format_pack_h, bvh_spv],
+  [libtu_files, tu_drirc, tu_entrypoints, tu_tracepoints, freedreno_xml_header_files, sha1_h, u_format_pack_h, bvh_bins],
   include_directories : libtu_includes,
   link_with : [
     libfreedreno_ir3,
@@ -216,6 +216,7 @@ libvulkan_freedreno = shared_library(
     dep_m,
     dep_thread,
     dep_valgrind,
+    idep_ctn,
     idep_nir,
     tu_deps,
     idep_vulkan_util,

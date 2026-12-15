@@ -38,7 +38,6 @@ inc_vulkan_bvh = include_directories('vulkan/runtime/bvh')
 glsl_util_files = files(
     'mesa/main/extensions_table.c',
     'mesa/program/prog_parameter.c',
-    'mesa/program/symbol_table.c',
     'mesa/program/dummy_errors.c',
 )
 

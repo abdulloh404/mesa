@@ -105,14 +105,14 @@ ir_print_visitor::ir_print_visitor(FILE *f)
 {
    indentation = 0;
    printable_names = _mesa_pointer_hash_table_create(NULL);
-   symbols = _mesa_symbol_table_ctor();
+   symbols = u_symbol_table_ctor();
    mem_ctx = ralloc_context(NULL);
 }
 
 ir_print_visitor::~ir_print_visitor()
 {
    _mesa_hash_table_destroy(printable_names, NULL);
-   _mesa_symbol_table_dtor(symbols);
+   u_symbol_table_dtor(symbols);
    ralloc_free(mem_ctx);
 }
 
@@ -145,14 +145,14 @@ ir_print_visitor::unique_name(ir_variable *var)
 
    /* If there's no conflict, just use the original name */
    const char* name = NULL;
-   if (_mesa_symbol_table_find_symbol(this->symbols, var->name) == NULL) {
+   if (u_symbol_table_find_symbol(this->symbols, var->name) == NULL) {
       name = var->name;
    } else {
       static unsigned i = 1;
       name = ralloc_asprintf(this->mem_ctx, "%s@%u", var->name, ++i);
    }
    _mesa_hash_table_insert(this->printable_names, var, (void *) name);
-   _mesa_symbol_table_add_symbol(this->symbols, name, var);
+   u_symbol_table_add_symbol(this->symbols, name, var);
    return name;
 }
 
@@ -244,7 +244,7 @@ void ir_print_visitor::visit(ir_variable *ir)
 
 void ir_print_visitor::visit(ir_function_signature *ir)
 {
-   _mesa_symbol_table_push_scope(symbols);
+   u_symbol_table_push_scope(symbols);
    fprintf(f, "(signature ");
    indentation++;
 
@@ -279,7 +279,7 @@ void ir_print_visitor::visit(ir_function_signature *ir)
    indent();
    fprintf(f, "))\n");
    indentation--;
-   _mesa_symbol_table_pop_scope(symbols);
+   u_symbol_table_pop_scope(symbols);
 }
 
 

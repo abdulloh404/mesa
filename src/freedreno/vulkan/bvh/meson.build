@@ -21,45 +21,48 @@
 # source file, output name, defines
 bvh_shaders = [
   [
-    'encode.comp',
+    'encode.c',
     'encode',
     [],
   ],
   [
-    'header.comp',
+    'header.c',
     'header',
     [],
   ],
   [
-    'copy.comp',
+    'copy.c',
     'copy',
     []
   ],
 ]
 
-tu_bvh_include_dir = dir_source_root + '/src/freedreno/vulkan/bvh'
-
 tu_bvh_includes = files(
   'tu_bvh_defines.h',
 )
 
-bvh_spv = []
+bvh_bins = []
 foreach s : bvh_shaders
-  command = [
-    prog_glslang, '-V', '-I' + vk_bvh_include_dir, '-I' + tu_bvh_include_dir, '--target-env', 'spirv1.5', '-x', '-o', '@OUTPUT@', '@INPUT@'
-  ]
-  command += glslang_quiet
-  command += vk_glsl_shader_preamble
+  _src_name = s[0]
+  _preproc_name = '@0@_preproc.c'.format(s[1])
+  _binary_name = '@0@_nir.bin'.format(s[1])
+
+  shader_preproc = meson.get_compiler('c').preprocess(
+    _src_name,
+    include_directories: [ ctn_includes, vk_bvh_include_dirs ],
+    compile_args: ctn_preprocess_flags,
+    output: _preproc_name,
+    depends: prog_ctn
+  )
 
   foreach define : s[2]
     command += '-D' + define
   endforeach
 
-  bvh_spv += custom_target(
-    s[1] + '.spv.h',
-    input : s[0],
-    output : s[1] + '.spv.h',
-    command : command,
-    depend_files: [vk_bvh_includes, tu_bvh_includes], 
+  bvh_bins += custom_target(
+    _binary_name,
+    input : shader_preproc,
+    output : _binary_name,
+    command : [prog_ctn, '-h', '@INPUT@', '-o', '@OUTPUT@'],
   )
 endforeach

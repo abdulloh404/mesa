@@ -18,40 +18,40 @@
 
 #include "nir_builder.h"
 
-static const uint32_t copy_addrs_spv[] = {
-#include "bvh/copy_addrs.spv.h"
+static const uint8_t copy_addrs_nir[] = {
+#include "bvh/copy_addrs_nir.bin"
 };
 
-static const uint32_t copy_spv[] = {
-#include "bvh/copy.spv.h"
+static const uint8_t copy_nir[] = {
+#include "bvh/copy_nir.bin"
 };
 
-static const uint32_t encode_spv[] = {
-#include "bvh/encode.spv.h"
+static const uint8_t encode_nir[] = {
+#include "bvh/encode_nir.bin"
 };
 
-static const uint32_t encode_gfx12_spv[] = {
-#include "bvh/encode_gfx12.spv.h"
+static const uint8_t encode_gfx12_nir[] = {
+#include "bvh/encode_gfx12_nir.bin"
 };
 
-static const uint32_t encode_triangles_gfx12_spv[] = {
-#include "bvh/encode_triangles_gfx12.spv.h"
+static const uint8_t encode_triangles_gfx12_nir[] = {
+#include "bvh/encode_triangles_gfx12_nir.bin"
 };
 
-static const uint32_t header_spv[] = {
-#include "bvh/header.spv.h"
+static const uint8_t header_nir[] = {
+#include "bvh/header_nir.bin"
 };
 
-static const uint32_t update_spv[] = {
-#include "bvh/update.spv.h"
+static const uint8_t update_nir[] = {
+#include "bvh/update_nir.bin"
 };
 
-static const uint32_t update_gfx12_spv[] = {
-#include "bvh/update_gfx12.spv.h"
+static const uint8_t update_gfx12_nir[] = {
+#include "bvh/update_gfx12_nir.bin"
 };
 
-static const uint32_t leaf_spv[] = {
-#include "bvh/radv_leaf.spv.h"
+static const uint8_t leaf_nir[] = {
+#include "bvh/leaf_nir.bin"
 };
 
 struct acceleration_structure_layout {
@@ -324,16 +324,16 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
 }
 
 static void
-radv_bvh_build_bind_pipeline(VkCommandBuffer commandBuffer, enum radv_meta_object_key_type type, const uint32_t *spirv,
-                             uint32_t spirv_size, uint32_t push_constants_size, uint32_t flags)
+radv_bvh_build_bind_nir_pipeline(VkCommandBuffer commandBuffer, enum radv_meta_object_key_type type, const uint8_t *nir,
+                                 uint32_t nir_size, uint32_t push_constants_size, uint32_t flags)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    VkPipeline pipeline;
-   VkResult result = vk_get_bvh_build_pipeline_spv(
-      &device->vk, &device->meta_state.device, (enum vk_meta_object_key_type)type, spirv, spirv_size,
-      push_constants_size, &device->meta_state.accel_struct_build.build_args, flags, &pipeline, false);
+   VkResult result = vk_get_bvh_build_pipeline_nir(
+      &device->vk, &device->meta_state.device, (enum vk_meta_object_key_type)type, nir, nir_size, push_constants_size,
+      &device->meta_state.accel_struct_build.build_args, flags, &pipeline, false);
 
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
@@ -652,8 +652,8 @@ radv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       radv_utrace_begin_update_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_spv, sizeof(update_spv),
-                                sizeof(struct update_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_nir, sizeof(update_nir),
+                                    sizeof(struct update_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -713,8 +713,8 @@ radv_update_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
       radv_utrace_begin_update_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_gfx12_spv,
-                                sizeof(update_gfx12_spv), sizeof(struct update_gfx12_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_gfx12_nir,
+                                    sizeof(update_gfx12_nir), sizeof(struct update_gfx12_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -778,8 +778,8 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       radv_utrace_begin_encode_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_spv, sizeof(encode_spv),
-                                sizeof(struct encode_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_nir, sizeof(encode_nir),
+                                    sizeof(struct encode_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -836,8 +836,8 @@ radv_encode_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
       radv_utrace_begin_encode_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_gfx12_spv,
-                                sizeof(encode_gfx12_spv), sizeof(struct encode_gfx12_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_gfx12_nir,
+                                    sizeof(encode_gfx12_nir), sizeof(struct encode_gfx12_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -896,9 +896,9 @@ radv_encode_triangles_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_
       radv_utrace_begin_encode_triangles(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE_TRIANGLES_GFX12,
-                                encode_triangles_gfx12_spv, sizeof(encode_triangles_gfx12_spv),
-                                sizeof(struct encode_triangles_gfx12_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE_TRIANGLES_GFX12,
+                                    encode_triangles_gfx12_nir, sizeof(encode_triangles_gfx12_nir),
+                                    sizeof(struct encode_triangles_gfx12_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -960,10 +960,10 @@ radv_encode_triangles_retry_gfx12(VkCommandBuffer commandBuffer, struct vk_devic
       radv_utrace_begin_encode_triangles_retry(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE_TRIANGLES_GFX12,
-                                encode_triangles_gfx12_spv, sizeof(encode_triangles_gfx12_spv),
-                                sizeof(struct encode_triangles_gfx12_args),
-                                build_flags | RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE_TRIANGLES_GFX12,
+                                    encode_triangles_gfx12_nir, sizeof(encode_triangles_gfx12_nir),
+                                    sizeof(struct encode_triangles_gfx12_args),
+                                    build_flags | RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -1071,8 +1071,8 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
       invocation_count++;
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_HEADER, header_spv, sizeof(header_spv),
-                                sizeof(struct header_args), build_flags);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_HEADER, header_nir, sizeof(header_nir),
+                                    sizeof(struct header_args), build_flags);
 
    struct header_args args = {
       .headers = data_addr,
@@ -1344,8 +1344,8 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
    };
 
    if (!radv_use_bvh8(pdev)) {
-      device->meta_state.accel_struct_build.build_ops.leaf_spirv_override = leaf_spv;
-      device->meta_state.accel_struct_build.build_ops.leaf_spirv_override_size = sizeof(leaf_spv);
+      device->meta_state.accel_struct_build.build_ops.leaf_nir_override = leaf_nir;
+      device->meta_state.accel_struct_build.build_ops.leaf_nir_override_size = sizeof(leaf_nir);
    }
 
    device->vk.as_build_ops = &device->meta_state.accel_struct_build.build_ops;
@@ -1401,8 +1401,8 @@ radv_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopy
    radv_meta_begin(cmd_buffer);
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
-                                sizeof(struct copy_args), radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_nir, sizeof(copy_nir),
+                                    sizeof(struct copy_args), radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
 
    struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
@@ -1457,8 +1457,8 @@ radv_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
    radv_meta_begin(cmd_buffer);
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
-                                sizeof(struct copy_args), 0);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_nir, sizeof(copy_nir),
+                                    sizeof(struct copy_args), radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
 
    const struct copy_args consts = {
       .src_addr = pInfo->src.deviceAddress,
@@ -1472,9 +1472,9 @@ radv_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
    /* Wait for the main copy dispatch to finish. */
    vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_spv,
-                                sizeof(copy_addrs_spv), sizeof(struct copy_args),
-                                radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_nir,
+                                    sizeof(copy_addrs_nir), sizeof(struct copy_args),
+                                    radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
 
    radv_CmdDispatchBase(commandBuffer, 0, 0, 0, 256, 1, 1);
 
@@ -1497,8 +1497,8 @@ radv_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
    radv_meta_begin(cmd_buffer);
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
-                                sizeof(struct copy_args), 0);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_nir, sizeof(copy_nir),
+                                    sizeof(struct copy_args), radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
 
    const struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
@@ -1524,9 +1524,9 @@ radv_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
    /* Wait for the main copy dispatch to finish. */
    vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_spv,
-                                sizeof(copy_addrs_spv), sizeof(struct copy_args),
-                                radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
+   radv_bvh_build_bind_nir_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_nir,
+                                    sizeof(copy_addrs_nir), sizeof(struct copy_args),
+                                    radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
 
    radv_CmdDispatchBase(commandBuffer, 0, 0, 0, 256, 1, 1);
 

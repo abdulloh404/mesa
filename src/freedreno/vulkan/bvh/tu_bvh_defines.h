@@ -29,6 +29,11 @@
 #define VK_UUID_SIZE 16
 #else
 #include <vulkan/vulkan.h>
+typedef struct tu_accel_struct_header tu_accel_struct_header;
+typedef struct tu_leaf_node tu_leaf_node;
+typedef struct tu_internal_node tu_internal_node;
+typedef struct tu_compressed_node tu_compressed_node;
+typedef struct tu_instance_descriptor tu_instance_descriptor;
 #endif
 
 #include "vk_bvh_defines.h"
@@ -129,7 +134,7 @@ struct tu_instance_descriptor {
     * simplified.
     */
    uint32_t reserved[3];
-   
+
    /* Object to world matrix inverted from the initial transform. */
    mat3x4 otw_matrix;
 };
@@ -169,4 +174,3 @@ struct copy_args {
 };
 
 #endif
-

@@ -1758,7 +1758,7 @@ nir_ssa_for_alu_src(nir_builder *build, nir_alu_instr *instr, unsigned srcn);
 static inline unsigned
 nir_get_ptr_bitsize(nir_shader *shader)
 {
-   if (shader->info.stage == MESA_SHADER_KERNEL)
+   if (shader->info.cs.ptr_size)
       return shader->info.cs.ptr_size;
    return 32;
 }

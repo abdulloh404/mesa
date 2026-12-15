@@ -32,6 +32,7 @@
  */
 
 struct constant_fold_state {
+   bool may_fold_load_constant;
    bool has_load_constant;
    bool has_indirect_load_const;
 };
@@ -299,6 +300,9 @@ try_fold_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
    }
 
    case nir_intrinsic_load_constant: {
+      if (!state->may_fold_load_constant)
+         return NULL;
+
       state->has_load_constant = true;
 
       if (!nir_src_is_const(intrin->src[0])) {
@@ -626,6 +630,31 @@ bool
 nir_opt_constant_folding(nir_shader *shader)
 {
    struct constant_fold_state state;
+   state.may_fold_load_constant = true;
+   state.has_load_constant = false;
+   state.has_indirect_load_const = false;
+
+   bool progress = nir_shader_lower_instructions(shader, NULL, try_fold_instr,
+                                                 &state);
+
+   /* This doesn't free the constant data if there are no constant loads because
+    * the data might still be used but the loads have been lowered to load_ubo
+    */
+   if (state.has_load_constant && !state.has_indirect_load_const &&
+       shader->constant_data_size) {
+      ralloc_free(shader->constant_data);
+      shader->constant_data = NULL;
+      shader->constant_data_size = 0;
+   }
+
+   return progress;
+}
+
+bool
+nir_opt_constant_folding_unspecialized(nir_shader *shader)
+{
+   struct constant_fold_state state;
+   state.may_fold_load_constant = false;
    state.has_load_constant = false;
    state.has_indirect_load_const = false;
 

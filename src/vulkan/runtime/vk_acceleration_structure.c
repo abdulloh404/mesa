@@ -32,45 +32,48 @@
 #include "vk_pipeline.h"
 #include "vk_meta.h"
 #include "vk_shader.h"
+#include "vk_shader_module.h"
 
 #include "bvh/vk_bvh_defines.h"
 
+#include "ctn.h"
+
 #include "util/u_string.h"
 
-static const uint32_t leaf_spv[] = {
-#include "bvh/leaf.spv.h"
+static const uint8_t leaf_nir[] = {
+#include "bvh/leaf_nir.bin"
 };
 
-static const uint32_t morton64_spv[] = {
-#include "bvh/morton_sort_64.spv.h"
+static const uint8_t morton64_nir[] = {
+#include "bvh/morton_sort_64_nir.bin"
 };
 
-static const uint32_t morton32_spv[] = {
-#include "bvh/morton_sort_32.spv.h"
+static const uint8_t morton32_nir[] = {
+#include "bvh/morton_sort_32_nir.bin"
 };
 
-static const uint32_t pair_triangles_spv[] = {
-#include "bvh/pair_triangles.spv.h"
+static const uint8_t pair_triangles_nir[] = {
+#include "bvh/pair_triangles_nir.bin"
 };
 
-static const uint32_t id_prefix_sum_spv[] = {
-#include "bvh/id_prefix_sum.spv.h"
+static const uint8_t id_prefix_sum_nir[] = {
+#include "bvh/id_prefix_sum_nir.bin"
 };
 
-static const uint32_t lbvh_main_spv[] = {
-#include "bvh/lbvh_main.spv.h"
+static const uint8_t lbvh_main_nir[] = {
+#include "bvh/lbvh_main_nir.bin"
 };
 
-static const uint32_t lbvh_generate_ir_spv[] = {
-#include "bvh/lbvh_generate_ir.spv.h"
+static const uint8_t lbvh_generate_ir_nir[] = {
+#include "bvh/lbvh_generate_ir_nir.bin"
 };
 
-static const uint32_t ploc_spv[] = {
-#include "bvh/ploc_internal.spv.h"
+static const uint8_t ploc_nir[] = {
+#include "bvh/ploc_internal_nir.bin"
 };
 
-static const uint32_t hploc_spv[] = {
-#include "bvh/hploc_internal.spv.h"
+static const uint8_t hploc_nir[] = {
+#include "bvh/hploc_internal_nir.bin"
 };
 
 void
@@ -364,9 +367,9 @@ vk_get_bvh_build_pipeline_layout(struct vk_device *device, struct vk_meta_device
 }
 
 VkResult
-vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *meta,
-                              enum vk_meta_object_key_type type, const uint32_t *spv,
-                              uint32_t spv_size, unsigned push_constant_size,
+vk_get_bvh_build_pipeline_nir(struct vk_device *device, struct vk_meta_device *meta,
+                              enum vk_meta_object_key_type type, const uint8_t *nir_blob,
+                              uint32_t nir_size, unsigned push_constant_size,
                               const struct vk_acceleration_structure_build_args *args,
                               uint32_t flags, VkPipeline *pipeline,
                               bool unaligned_dispatch)
@@ -387,49 +390,6 @@ vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *m
       return VK_SUCCESS;
    }
 
-   VkShaderModuleCreateInfo module_info = {
-      .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-      .pNext = NULL,
-      .flags = 0,
-      .codeSize = spv_size,
-      .pCode = spv,
-   };
-
-   VkSpecializationMapEntry spec_map[6] = {
-      {
-         .constantID = SUBGROUP_SIZE_ID,
-         .offset = 0,
-         .size = sizeof(args->subgroup_size),
-      },
-      {
-         .constantID = BVH_BOUNDS_OFFSET_ID,
-         .offset = sizeof(args->subgroup_size),
-         .size = sizeof(args->bvh_bounds_offset),
-      },
-      {
-         .constantID = BUILD_FLAGS_ID,
-         .offset = sizeof(args->subgroup_size) + sizeof(args->bvh_bounds_offset),
-         .size = sizeof(flags),
-      },
-      {
-         .constantID = ROOT_FLAGS_OFFSET_ID,
-         .offset = sizeof(args->subgroup_size) + sizeof(args->bvh_bounds_offset) + sizeof(flags),
-         .size = sizeof(args->root_flags_offset),
-      },
-      {
-         .constantID = MORTON_SORT_WORKGROUP_SIZE_ID,
-         .offset = sizeof(args->subgroup_size) + sizeof(args->bvh_bounds_offset) +
-                   sizeof(flags) + sizeof(args->root_flags_offset),
-         .size = sizeof(args->morton_sort_workgroup_size),
-      },
-      {
-         .constantID = MORTON_SORT_KVS_PER_THREAD_ID,
-         .offset = sizeof(args->subgroup_size) + sizeof(args->bvh_bounds_offset) +
-                   sizeof(flags) + sizeof(args->root_flags_offset) + sizeof(args->morton_sort_workgroup_size),
-         .size = sizeof(args->morton_sort_kvs_per_thread),
-      }
-   };
-
    uint32_t spec_constants[6] = {
       args->subgroup_size,
       args->bvh_bounds_offset,
@@ -439,16 +399,16 @@ vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *m
       args->morton_sort_kvs_per_thread,
    };
 
-   VkSpecializationInfo spec_info = {
-      .mapEntryCount = ARRAY_SIZE(spec_map),
-      .pMapEntries = spec_map,
-      .dataSize = sizeof(spec_constants),
-      .pData = spec_constants,
+   unsigned int default_workgroup_size[3] = {
+      args->subgroup_size,
+      1,
+      1,
    };
+
+   nir_shader *nir = ctn_nir_from_binary(nir_blob, nir_size, default_workgroup_size, spec_constants, sizeof(spec_constants));
 
    VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT rssci = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO_EXT,
-      .pNext = &module_info,
       .requiredSubgroupSize = args->subgroup_size,
    };
 
@@ -465,9 +425,9 @@ vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *m
       .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
       .pNext = &internal_flags_info,
       .flags = shader_flags,
+      .module = vk_shader_module_handle_from_nir(nir),
       .stage = VK_SHADER_STAGE_COMPUTE_BIT,
       .pName = "main",
-      .pSpecializationInfo = &spec_info,
    };
 
    VkComputePipelineCreateInfo pipeline_info = {
@@ -479,6 +439,7 @@ vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *m
 
    return vk_meta_create_compute_pipeline(device, meta, &pipeline_info,
                                           &key, sizeof(key), pipeline);
+   return VK_SUCCESS;
 }
 
 static uint32_t
@@ -636,16 +597,16 @@ build_leaves(VkCommandBuffer commandBuffer, struct vk_device *device,
     * nodes as if they were active, with an empty bounding box. It's then the
     * driver or HW's responsibility to filter out inactive nodes.
     */
-   const uint32_t *spirv = leaf_spv;
-   size_t spirv_size = sizeof(leaf_spv);
+   const uint8_t *nir = leaf_nir;
+   size_t nir_size = sizeof(leaf_nir);
 
-   if (device->as_build_ops->leaf_spirv_override) {
-      spirv = device->as_build_ops->leaf_spirv_override;
-      spirv_size = device->as_build_ops->leaf_spirv_override_size;
+   if (device->as_build_ops->leaf_nir_override) {
+      nir = device->as_build_ops->leaf_nir_override;
+      nir_size = device->as_build_ops->leaf_nir_override_size;
    }
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_LEAF,
-                                                   spirv, spirv_size, sizeof(struct leaf_args),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_LEAF,
+                                                   nir, nir_size, sizeof(struct leaf_args),
                                                    args, build_flags,
                                                    &pipeline,
                                                    true /* unaligned_dispatch */);
@@ -725,14 +686,14 @@ morton_generate(VkCommandBuffer commandBuffer, struct vk_device *device,
 
    VkResult result;
    if (build_flags & VK_BUILD_FLAG_64BIT_KEYS) {
-      result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_MORTON,
-                                             morton64_spv, sizeof(morton64_spv),
+      result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_MORTON,
+                                             morton64_nir, sizeof(morton64_nir),
                                              sizeof(struct morton_sort_args), args,
                                              build_flags, &pipeline,
                                              false /* unaligned_dispatch */);
    } else {
-      result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_MORTON,
-                                             morton32_spv, sizeof(morton32_spv),
+      result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_MORTON,
+                                             morton32_nir, sizeof(morton32_nir),
                                              sizeof(struct morton_sort_args), args,
                                              build_flags, &pipeline,
                                              false /* unaligned_dispatch */);
@@ -799,16 +760,16 @@ pair_triangles(VkCommandBuffer commandBuffer, struct vk_device *device,
    VkPipeline pipeline;
    VkPipelineLayout layout;
 
-   const uint32_t *spirv = pair_triangles_spv;
-   size_t spirv_size = sizeof(pair_triangles_spv);
+   const uint8_t *nir = pair_triangles_nir;
+   size_t nir_size = sizeof(pair_triangles_nir);
 
-   if (device->as_build_ops->pair_triangles_spirv_override) {
-      spirv = device->as_build_ops->pair_triangles_spirv_override;
-      spirv_size = device->as_build_ops->pair_triangles_spirv_override_size;
+   if (device->as_build_ops->pair_triangles_nir_override) {
+      nir = device->as_build_ops->pair_triangles_nir_override;
+      nir_size = device->as_build_ops->pair_triangles_nir_override_size;
    }
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_PAIR_TRIANGLES,
-                                                   spirv, spirv_size,
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_PAIR_TRIANGLES,
+                                                   nir, nir_size,
                                                    sizeof(struct pair_triangles_args), args, build_flags,
                                                    &pipeline,
                                                    false /* unaligned_dispatch */);
@@ -880,8 +841,8 @@ id_prefix_sum(VkCommandBuffer commandBuffer, struct vk_device *device,
       device->as_build_ops->begin_debug_marker(commandBuffer, &marker);
    }
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_ID_PREFIX_SCAN,
-                                                   id_prefix_sum_spv, sizeof(id_prefix_sum_spv),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_ID_PREFIX_SCAN,
+                                                   id_prefix_sum_nir, sizeof(id_prefix_sum_nir),
                                                    sizeof(struct id_prefix_sum_args), args, build_flags,
                                                    &pipeline, false /* unaligned_dispatch */);
    if (result != VK_SUCCESS)
@@ -941,8 +902,8 @@ lbvh_main(VkCommandBuffer commandBuffer, struct vk_device *device,
    VkPipeline pipeline;
    VkPipelineLayout layout;
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_LBVH_MAIN,
-                                                   lbvh_main_spv, sizeof(lbvh_main_spv),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_LBVH_MAIN,
+                                                   lbvh_main_nir, sizeof(lbvh_main_nir),
                                                    sizeof(struct lbvh_main_args), args, build_flags,
                                                    &pipeline,
                                                    true /* unaligned_dispatch */);
@@ -1013,8 +974,8 @@ lbvh_generate_ir(VkCommandBuffer commandBuffer, struct vk_device *device,
       device->as_build_ops->begin_debug_marker(commandBuffer, &marker);
    }
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_LBVH_GENERATE_IR,
-                                                   lbvh_generate_ir_spv, sizeof(lbvh_generate_ir_spv),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_LBVH_GENERATE_IR,
+                                                   lbvh_generate_ir_nir, sizeof(lbvh_generate_ir_nir),
                                                    sizeof(struct lbvh_generate_ir_args), args, build_flags,
                                                    &pipeline, true /* unaligned_dispatch */);
    if (result != VK_SUCCESS)
@@ -1067,8 +1028,8 @@ ploc_build_internal(VkCommandBuffer commandBuffer, struct vk_device *device,
    VkPipeline pipeline;
    VkPipelineLayout layout;
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_PLOC, ploc_spv,
-                                                   sizeof(ploc_spv), sizeof(struct ploc_args),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_PLOC, ploc_nir,
+                                                   sizeof(ploc_nir), sizeof(struct ploc_args),
                                                    args, build_flags, &pipeline,
                                                    false /* unaligned_dispatch */);
    if (result != VK_SUCCESS)
@@ -1135,8 +1096,8 @@ hploc_build_internal(VkCommandBuffer commandBuffer, struct vk_device *device,
    VkPipeline pipeline;
    VkPipelineLayout layout;
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_HPLOC, hploc_spv,
-                                                   sizeof(hploc_spv), sizeof(struct hploc_args),
+   VkResult result = vk_get_bvh_build_pipeline_nir(device, meta, VK_META_OBJECT_KEY_HPLOC, hploc_nir,
+                                                   sizeof(hploc_nir), sizeof(struct hploc_args),
                                                    args, build_flags, &pipeline,
                                                    false /* unaligned_dispatch */);
    if (result != VK_SUCCESS)

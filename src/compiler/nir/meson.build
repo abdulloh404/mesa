@@ -162,6 +162,7 @@ else
   'nir_lower_convert_alu_types.c',
   'nir_lower_cooperative_matrix.c',
   'nir_lower_variable_initializers.c',
+  'nir_lower_decl_array_length.c',
   'nir_lower_discard_if.c',
   'nir_lower_double_ops.c',
   'nir_lower_explicit_io.c',

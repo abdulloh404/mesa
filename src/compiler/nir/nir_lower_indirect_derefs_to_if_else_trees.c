@@ -141,7 +141,7 @@ lower_indirect_derefs_block(nir_block *block, nir_builder *b,
       while (base && base->deref_type != nir_deref_type_var) {
          nir_deref_instr *parent = nir_deref_instr_parent(base);
          if (base->deref_type == nir_deref_type_array &&
-             !nir_src_is_const(base->arr.index)) {
+             glsl_get_length(parent->type) && !nir_src_is_const(base->arr.index)) {
             indirect_array_len *= glsl_get_length(parent->type);
             has_indirect = true;
          }

@@ -261,8 +261,6 @@ files_libmesa = files(
   'program/program.h',
   'program/program_parse_extra.c',
   'program/program_parser.h',
-  'program/symbol_table.c',
-  'program/symbol_table.h',
   'state_tracker/st_atifs_to_nir.c',
   'state_tracker/st_atifs_to_nir.h',
   'state_tracker/st_atom_array.cpp',

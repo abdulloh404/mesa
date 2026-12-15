@@ -307,6 +307,11 @@ remove_dead_write_vars_local(nir_shader *shader, nir_block *block,
          progress |= update_unused_writes(unused_writes, intrin, dst, mask);
          break;
       }
+      case nir_intrinsic_printf: {
+         nir_deref_instr *src = nir_src_as_deref(intrin->src[0]);
+         clear_unused_for_read(unused_writes, src);
+         break;
+      }
 
       default:
          break;

@@ -172,11 +172,11 @@ struct vk_acceleration_structure_build_ops {
                   const struct vk_acceleration_structure_build_args *args, struct vk_acceleration_structure_build_state *states,
                   uint32_t build_count, bool flushed_compute_after_init_scratch);
 
-   const uint32_t *leaf_spirv_override;
-   size_t leaf_spirv_override_size;
+   const uint8_t *leaf_nir_override;
+   size_t leaf_nir_override_size;
 
-   const uint32_t *pair_triangles_spirv_override;
-   size_t pair_triangles_spirv_override_size;
+   const uint8_t *pair_triangles_nir_override;
+   size_t pair_triangles_nir_override_size;
 };
 
 typedef VkResult (*vk_build_stage_cb)(VkCommandBuffer commandBuffer, struct vk_device *device,
@@ -198,9 +198,9 @@ void vk_bvh_build_barrier_compute_to_host(VkCommandBuffer commandBuffer);
 VkResult vk_get_bvh_build_pipeline_layout(struct vk_device *device, struct vk_meta_device *meta,
                                           unsigned push_constant_size, VkPipelineLayout *layout);
 
-VkResult vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *meta,
-                                       enum vk_meta_object_key_type type, const uint32_t *spv,
-                                       uint32_t spv_size, unsigned push_constant_size,
+VkResult vk_get_bvh_build_pipeline_nir(struct vk_device *device, struct vk_meta_device *meta,
+                                       enum vk_meta_object_key_type type, const uint8_t *nir_blob,
+                                       uint32_t nir_size, unsigned push_constant_size,
                                        const struct vk_acceleration_structure_build_args *args,
                                        uint32_t flags, VkPipeline *pipeline,
                                        bool unaligned_dispatch);

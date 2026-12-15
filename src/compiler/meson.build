@@ -65,6 +65,10 @@ subdir('nir')
 
 subdir('spirv')
 
+if with_ctn
+subdir('ctn')
+endif
+
 if with_clc
   subdir('clc')
 endif
