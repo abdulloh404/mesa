@@ -413,6 +413,14 @@ struct nak_trap_warp_data {
    uint64_t clock;
    uint32_t virtcfg; /* 0x?SS?WWLL (S: SMs, W: warps, L: lanes) */
    uint32_t virtid;
+   /**
+    * On SM89:
+    * globalerrorstatus: 0x00000080 on MULTIPLE_WARP_ERRORS
+    * globalerrorstatus: 0x00000400 on BPT_TRAP
+    * warperrorstatus 0x00000004 on OUT_OF_RANGE_REGISTER
+    * warperrorstatus 0x00000010 on MMU_FAULT
+    * warperrorstatus 0x07000000 BPT_TRAP payload
+    */
    uint32_t globalerrorstatus;
    uint32_t warperrorstatus;
    uint64_t esr_pc;

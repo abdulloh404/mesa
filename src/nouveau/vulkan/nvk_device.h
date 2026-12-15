@@ -38,6 +38,8 @@ struct nvk_shader_trap_ctx {
       uint8_t slm_size;
       uint8_t num_gprs;
    } handler;
+   thrd_t thread;
+   bool stay_alive;
 };
 
 struct nvk_device {

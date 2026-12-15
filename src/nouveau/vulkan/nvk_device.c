@@ -17,13 +17,71 @@
 #include "vk_drm_syncobj.h"
 #include "vk_pipeline_cache.h"
 #include "vk_debug_utils.h"
+#include "util/os_time.h"
 #include "util/u_printf.h"
+#include "util/u_thread.h"
 #include "vulkan/wsi/wsi_common.h"
 
 #include "cl9097.h"
 #include "clb097.h"
 #include "clb197.h"
 #include "clc397.h"
+
+static int
+nvk_shader_trap_handler(void *priv)
+{
+   struct nvk_shader_trap_ctx *ctx = (struct nvk_shader_trap_ctx *)priv;
+
+   while (ctx->stay_alive) {
+      os_time_sleep(1000); // 1 ms
+      if (!ctx->map->active_counter)
+         continue;
+      for (uint w = 0; w < ctx->num_warps; ++w) {
+         struct nak_trap_warp_data *warp = &ctx->map->warp[w];
+         if (warp->status == NAK_TRAP_STATUS_INACTIVE)
+            continue;
+         if (warp->status != NAK_TRAP_STATUS_ACTIVE_ACKED) {
+            const uint sm_id = (warp->virtid >> 20) & 0xff;
+            const uint warp_id = (warp->virtid >> 8) & 0x3f;
+            _debug_printf("------------------------\n");
+            _debug_printf("TRAP on SM%u/WARP%u/%08x\n", sm_id, warp_id, warp->trap_return_mask);
+            _debug_printf("PC: %016lx\n", warp->trap_return_pc);
+            _debug_printf("WARPERRORSTATUS: %08x\n", warp->warperrorstatus);
+            _debug_printf("GLOBALERRORSTATUS: %08x\n", warp->globalerrorstatus);
+            _debug_printf("------------------------\n");
+            warp->status = NAK_TRAP_STATUS_ACTIVE_ACKED;
+         }
+         if (warp->driver_request == NAK_TRAP_DRIVER_REQUEST_NONE) {
+            _debug_printf("Requesting resume\n");
+            warp->driver_request = NAK_TRAP_DRIVER_REQUEST_RESUME;
+         }
+      }
+   }
+   return thrd_success;
+}
+
+static VkResult
+nvk_start_shader_trap_handler(struct nvk_shader_trap_ctx *ctx)
+{
+   ctx->stay_alive = true;
+   int rv = u_thread_create(&ctx->thread, nvk_shader_trap_handler, (void *)ctx);
+   if (rv != thrd_success) {
+      _debug_printf("failed to start shader trap handler\n");
+      ctx->stay_alive = false;
+      return VK_ERROR_INITIALIZATION_FAILED;
+   }
+   return VK_SUCCESS;
+}
+
+static void
+nvk_stop_shader_trap_handler(struct nvk_shader_trap_ctx *ctx)
+{
+   if (!ctx->stay_alive)
+      return;
+   ctx->stay_alive = false;
+   if (thrd_join(ctx->thread, NULL) != thrd_success)
+      _debug_printf("failed to stop shader trap handler thread\n");
+}
 
 static VkResult
 nvk_shader_trap_ctx_init(struct nvk_device *dev, struct nvk_shader_trap_ctx *ctx)
@@ -67,7 +125,7 @@ nvk_shader_trap_ctx_init(struct nvk_device *dev, struct nvk_shader_trap_ctx *ctx
    if (res != VK_SUCCESS)
       return res;
 
-   struct nak_shader_bin *nak = nak_build_trap_handler(&pdev->info, ctx->va->addr, true);
+   struct nak_shader_bin *nak = nak_build_trap_handler(&pdev->info, ctx->va->addr, false);
    if (!nak)
       return VK_ERROR_FEATURE_NOT_PRESENT;
    ctx->handler.size = nak->code_size;
@@ -84,12 +142,13 @@ nvk_shader_trap_ctx_init(struct nvk_device *dev, struct nvk_shader_trap_ctx *ctx
    ctx->map = ctx->mem->map;
    memset(ctx->map, 0, ctx->size);
 
-   return VK_SUCCESS;
+   return nvk_start_shader_trap_handler(ctx);
 }
 
 static void
 nvk_shader_trap_ctx_finish(struct nvk_device *dev, struct nvk_shader_trap_ctx *ctx)
 {
+   nvk_stop_shader_trap_handler(ctx);
    if (ctx->handler.addr)
       nvk_heap_free(dev, &dev->shader_heap, ctx->handler.addr, ctx->handler.size);
    if (ctx->va)
