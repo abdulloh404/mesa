@@ -508,10 +508,8 @@ pub enum Allocation {
     Svm(SvmAllocation),
 }
 
-// TODO: - Once it's used for more stuff might make sense to split it into an Image and Buffer
-//         variant.
-//       - Instead of doing full migration every time, it could also do it for only parts of the
-//         allocation.
+// TODO: Once it's used for more stuff might make sense to split it into an Image and Buffer
+//       variant.
 impl Allocation {
     /// Creates a new allocation object assuming the initial data is valid on every device.
     pub fn new(
@@ -1271,7 +1269,14 @@ impl MemBase {
         ctx: &QueueContext,
         rw: RWFlags,
     ) -> CLResult<&PipeResourceOwned> {
-        self.alloc.get_res_for_access(ctx, rw)
+        let range = match &self.alloc {
+            Allocation::SubAlloc(sub) if self.is_buffer() => sub.offset..sub.offset + self.size,
+            _ => 0..usize::MAX,
+        };
+
+        self.alloc
+            .get_real_resource()
+            .get_res_for_access(ctx, rw, range)
     }
 
     /// Returns the parent memory object or None if self isn't a sub allocated memory object.
