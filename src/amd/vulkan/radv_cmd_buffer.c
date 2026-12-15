@@ -6894,7 +6894,8 @@ static bool
 radv_is_dual_src_enabled(const struct radv_dynamic_state *dynamic_state)
 {
    /* Dual-source blending must be ignored if blending isn't enabled for MRT0. */
-   return dynamic_state->blend_eq.mrt0_is_dual_src && !!(dynamic_state->color_blend_enable & 1u);
+   return !dynamic_state->vk.cb.logic_op_enable && dynamic_state->blend_eq.mrt0_is_dual_src &&
+          !!(dynamic_state->color_blend_enable & 1u);
 }
 
 static struct radv_shader_part *
@@ -13380,20 +13381,10 @@ radv_get_ngg_state_num_verts_per_prim(struct radv_cmd_buffer *cmd_buffer)
 static uint32_t
 radv_get_ngg_state_provoking_vtx(struct radv_cmd_buffer *cmd_buffer)
 {
-   const struct radv_shader *last_vgt_shader = cmd_buffer->state.last_vgt_shader;
    const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;
-   const unsigned stage = last_vgt_shader->info.stage;
-   unsigned provoking_vtx = 0;
 
-   if (d->vk.rs.provoking_vertex == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT) {
-      if (stage == MESA_SHADER_VERTEX) {
-         provoking_vtx = cmd_buffer->state.vgt_outprim_type;
-      } else if (stage == MESA_SHADER_GEOMETRY) {
-         provoking_vtx = last_vgt_shader->info.gs.vertices_in - 1;
-      }
-   }
-
-   return provoking_vtx;
+   return d->vk.rs.provoking_vertex == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT ? cmd_buffer->state.vgt_outprim_type
+                                                                                : 0;
 }
 
 static uint32_t
@@ -14171,7 +14162,8 @@ radv_emit_cb_render_state(struct radv_cmd_buffer *cmd_buffer)
          continue;
       }
 
-      if (!((d->color_blend_enable >> i) & 0x1u)) {
+      /* Blending of all attachments is treated as disabled if logic op is enabled. */
+      if (d->vk.cb.logic_op_enable || !((d->color_blend_enable >> i) & 0x1u)) {
          sx_mrt_blend_opt[i] |= S_028760_COLOR_COMB_FCN(V_028760_OPT_COMB_BLEND_DISABLED) |
                                 S_028760_ALPHA_COMB_FCN(V_028760_OPT_COMB_BLEND_DISABLED);
          continue;
@@ -14617,7 +14609,8 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
 
    if (dynamic_states &
        (RADV_DYNAMIC(COLOR_WRITE_MASK) | RADV_DYNAMIC(COLOR_BLEND_ENABLE) | RADV_DYNAMIC(ALPHA_TO_COVERAGE_ENABLE) |
-        RADV_DYNAMIC(COLOR_BLEND_EQUATION) | RADV_DYNAMIC(ALPHA_TO_ONE_ENABLE) | RADV_DYNAMIC(COLOR_ATTACHMENT_MAP)))
+        RADV_DYNAMIC(COLOR_BLEND_EQUATION) | RADV_DYNAMIC(ALPHA_TO_ONE_ENABLE) | RADV_DYNAMIC(COLOR_ATTACHMENT_MAP) |
+        RADV_DYNAMIC(LOGIC_OP_ENABLE)))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(PS_EPILOG_SHADER);
 }
 
@@ -14977,6 +14970,11 @@ radv_bind_graphics_shaders(struct radv_cmd_buffer *cmd_buffer)
 
    const struct radv_shader_object *ps_obj = cmd_buffer->state.shader_objs[MESA_SHADER_FRAGMENT];
    radv_bind_vrs_attachment(cmd_buffer, ps_obj && ps_obj->uses_vrs_attachment);
+
+   /* Set the default depth clip enable mode when the feature isn't enabled. */
+   if (!device->vk.enabled_features.depthClipEnable &&
+       cmd_buffer->state.dynamic.vk.rs.depth_clip_enable != VK_MESA_DEPTH_CLIP_ENABLE_NOT_CLAMP)
+      radv_cmd_set_depth_clip_enable(cmd_buffer, VK_MESA_DEPTH_CLIP_ENABLE_NOT_CLAMP);
 }
 
 /* MUST inline this function to avoid massive perf loss in drawoverhead */
