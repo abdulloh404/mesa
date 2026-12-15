@@ -3485,6 +3485,11 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
       if (ttrans->cpu_storage_mapped) {
          struct threaded_resource *tres = threaded_resource(transfer->resource);
 
+         /* cpu storage was disabled */
+         if (!tres->cpu_storage) {
+            return NULL;
+         }
+
          /* clientptr_reclaim can be called from any context/thread sharing the same client pointer heap */
          simple_mtx_lock(&tres->cpu_storage_lock);
 
