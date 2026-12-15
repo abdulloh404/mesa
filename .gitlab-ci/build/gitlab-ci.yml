@@ -237,7 +237,7 @@ debian-build-x86_64:
       -D gallium-va=enabled
       -D gallium-rusticl=true
       -D legacy-wayland=bind-wayland-display
-    GALLIUM_DRIVERS: "i915,iris,nouveau,r300,r600,freedreno,llvmpipe,softpipe,svga,v3d,vc4,virgl,etnaviv,panfrost,lima,zink,d3d12,asahi,crocus,radeonsi"
+    GALLIUM_DRIVERS: "i915,iris,nouveau,r300,r600,freedreno,llvmpipe,softpipe,svga,v3d,vc4,virgl,etnaviv,panfrost,lima,zink,d3d12,asahi,crocus,radeonsi,earthqaic_experimental"
     VULKAN_DRIVERS: "intel_hasvk,imagination,microsoft-experimental,nouveau,swrast"
     BUILDTYPE: "debugoptimized"
     EXTRA_OPTION: >
@@ -515,7 +515,7 @@ debian-arm64:
     - .ci-deqp-artifacts
     - .meson-build-for-tests
   variables:
-    GALLIUM_DRIVERS: "etnaviv,freedreno,lima,panfrost,v3d,vc4,zink"
+    GALLIUM_DRIVERS: "earthqaic_experimental,etnaviv,freedreno,lima,panfrost,v3d,vc4,zink"
     VULKAN_DRIVERS: "broadcom,freedreno,imagination,panfrost"
     DRI_LOADERS:
       -D glvnd=disabled
