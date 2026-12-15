@@ -264,6 +264,82 @@ crocus_shader_slot_upload(struct crocus_context *ice, const void *assembly,
    return slot;
 }
 
+static void
+crocus_delete_shader_variant(struct crocus_context *ice,
+                             struct crocus_compiled_shader *shader)
+{
+   crocus_shader_slot_unref(ice, shader->slot);
+   crocus_shader_binary_unref(shader->binary);
+   ralloc_free(shader);
+}
+
+/** Point *dst at src, taking and dropping references; frees at zero. */
+void
+crocus_shader_variant_reference(struct crocus_context *ice,
+                                struct crocus_compiled_shader **dst,
+                                struct crocus_compiled_shader *src)
+{
+   struct crocus_compiled_shader *old = *dst;
+
+   if (pipe_reference(old ? &old->ref : NULL, src ? &src->ref : NULL))
+      crocus_delete_shader_variant(ice, old);
+   *dst = src;
+}
+
+/**
+ * Bind \p variant (may be NULL) at \p binding.  The reference of the
+ * variant bound before is dropped only by crocus_release_pending_variants(),
+ * at the end of the shader update: until then the update may still read its
+ * prog_data (old URB sizes, the old VUE map).
+ */
+void
+crocus_bind_variant(struct crocus_context *ice,
+                    struct crocus_compiled_shader **binding,
+                    struct crocus_compiled_shader *variant)
+{
+   if (*binding == variant)
+      return;
+   if (variant)
+      pipe_reference(NULL, &variant->ref);
+   if (*binding) {
+      util_dynarray_append(&ice->shaders.pending_release, *binding);
+   }
+   *binding = variant;
+}
+
+void
+crocus_release_pending_variants(struct crocus_context *ice)
+{
+   util_dynarray_foreach(&ice->shaders.pending_release,
+                         struct crocus_compiled_shader *, shader) {
+      struct crocus_compiled_shader *variant = *shader;
+      crocus_shader_variant_reference(ice, &variant, NULL);
+   }
+   util_dynarray_clear(&ice->shaders.pending_release);
+}
+
+/**
+ * Drop the cache table's reference to every variant of the API shader
+ * \p program_id: a bound variant lives on until it is unbound.
+ */
+void
+crocus_remove_program_variants(struct crocus_context *ice, unsigned program_id)
+{
+   hash_table_foreach(ice->shaders.cache, entry) {
+      const struct keybox *keybox = entry->key;
+      if (keybox->cache_id > CROCUS_CACHE_CS)
+         continue;   /* blorp, clip, sf, ff_gs: not from an API shader */
+
+      const struct elk_base_prog_key *key = (const void *)keybox->data;
+      if (key->program_string_id != program_id)
+         continue;
+
+      struct crocus_compiled_shader *shader = entry->data;
+      _mesa_hash_table_remove(ice->shaders.cache, entry);
+      crocus_shader_variant_reference(ice, &shader, NULL);
+   }
+}
+
 /** Drop a reference; at zero the slot's bytes are dead until a compaction. */
 void
 crocus_shader_slot_unref(struct crocus_context *ice,
@@ -280,7 +356,8 @@ crocus_shader_slot_unref(struct crocus_context *ice,
 
 /**
  * A new variant in this context's cache table, its assembly in a slot.
- * NULL when there is no room for the assembly.
+ * The table holds the one reference it starts with.  NULL when there is
+ * no room for the assembly.
  */
 static struct crocus_compiled_shader *
 crocus_new_variant(struct crocus_context *ice,
@@ -294,6 +371,7 @@ crocus_new_variant(struct crocus_context *ice,
 
    struct crocus_compiled_shader *shader =
       rzalloc_size(ice->shaders.cache, sizeof(struct crocus_compiled_shader));
+   pipe_reference_init(&shader->ref, 1);   /* the cache table's */
    shader->slot = slot;
 
    struct keybox *keybox = make_keybox(shader, cache_id, key, key_size);
@@ -471,6 +549,7 @@ crocus_init_program_cache(struct crocus_context *ice)
       _mesa_hash_table_create(ice, keybox_hash, keybox_equals);
    ice->shaders.slots = _mesa_set_create(ice, slot_hash, slot_equals);
    ice->shaders.slots_live = 0;
+   util_dynarray_init(&ice->shaders.pending_release, ice);
 
    ice->shaders.cache_bo =
       crocus_bo_alloc(screen->bufmgr, "program_cache",
@@ -483,8 +562,20 @@ crocus_init_program_cache(struct crocus_context *ice)
 void
 crocus_destroy_program_cache(struct crocus_context *ice)
 {
-   for (int i = 0; i < MESA_SHADER_STAGES; i++) {
-      ice->shaders.prog[i] = NULL;
+   /* Drop every reference, so variants free their slots and binaries */
+   for (int i = 0; i < MESA_SHADER_STAGES; i++)
+      crocus_bind_variant(ice, &ice->shaders.prog[i], NULL);
+   crocus_bind_variant(ice, &ice->shaders.clip_prog, NULL);
+   crocus_bind_variant(ice, &ice->shaders.sf_prog, NULL);
+   crocus_bind_variant(ice, &ice->shaders.ff_gs_prog, NULL);
+   crocus_bind_variant(ice, &ice->shaders.last_vue_shader, NULL);
+   crocus_release_pending_variants(ice);
+   util_dynarray_fini(&ice->shaders.pending_release);
+
+   hash_table_foreach(ice->shaders.cache, entry) {
+      struct crocus_compiled_shader *shader = entry->data;
+      _mesa_hash_table_remove(ice->shaders.cache, entry);
+      crocus_shader_variant_reference(ice, &shader, NULL);
    }
 
    if (ice->shaders.cache_bo) {
@@ -494,10 +585,6 @@ crocus_destroy_program_cache(struct crocus_context *ice)
       ice->shaders.cache_bo = NULL;
    }
 
-   hash_table_foreach(ice->shaders.cache, entry) {
-      struct crocus_compiled_shader *shader = entry->data;
-      crocus_shader_binary_unref(shader->binary);
-   }
    ralloc_free(ice->shaders.cache);
    ralloc_free(ice->shaders.slots);
 }
