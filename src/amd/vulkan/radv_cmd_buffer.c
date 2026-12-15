@@ -16947,7 +16947,7 @@ radv_handle_color_image_transition(struct radv_cmd_buffer *cmd_buffer, struct ra
        */
       const bool needs_dcc_fce = radv_image_has_dcc(image) && radv_image_has_cmask(image) &&
                                  !image->support_comp_to_single &&
-                                 (image->support_image_fast_clear || image->support_attachment_fast_clear);
+                                 image->fast_clear_allowed_mask & RADV_FAST_CLEAR_ALL_GFX_QUEUE_METADATA_FILLS;
 
       if (needs_dcc_fce)
          radv_fast_clear_eliminate(cmd_buffer, image, range);

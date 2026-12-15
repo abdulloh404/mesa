@@ -25,6 +25,31 @@
    (VK_IMAGE_USAGE_2_TRANSFER_DST_BIT_KHR | VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR |                                \
     VK_IMAGE_USAGE_2_DEPTH_STENCIL_ATTACHMENT_BIT_KHR | VK_IMAGE_USAGE_2_STORAGE_BIT_KHR)
 
+/* Flags describing when fast clears can be used.
+ *
+ * Metadata fills use CP DMA or compute to clear DCC/HTILE/CMASK and include comp-to-single clears.
+ */
+enum radv_fast_clear_allow_types {
+   /* Whether gfx queues can use metadata fills for transfer op clears.
+    * If not set, the driver can instead select a compute or render clear.
+    */
+   RADV_FAST_CLEAR_GFX_QUEUE_METADATA_FILL_TRANSFER = BITFIELD_BIT(0),
+
+   /* Whether gfx queues can use metadata fills for attachment clears.
+    * If not set, the driver can instead select a compute or render clear.
+    */
+   RADV_FAST_CLEAR_GFX_QUEUE_METADATA_FILL_ATTACHMENT = BITFIELD_BIT(1),
+
+   /* Whether compute queues can use metadata fills, which can only be transfer op clears. */
+   RADV_FAST_CLEAR_COMPUTE_QUEUE_METADATA_FILL_TRANSFER = BITFIELD_BIT(2),
+
+   /* Compound flags. */
+   RADV_FAST_CLEAR_ALL_GFX_QUEUE_METADATA_FILLS =
+      RADV_FAST_CLEAR_GFX_QUEUE_METADATA_FILL_TRANSFER | RADV_FAST_CLEAR_GFX_QUEUE_METADATA_FILL_ATTACHMENT,
+   RADV_FAST_CLEAR_ALL_METADATA_FILLS =
+      RADV_FAST_CLEAR_ALL_GFX_QUEUE_METADATA_FILLS | RADV_FAST_CLEAR_COMPUTE_QUEUE_METADATA_FILL_TRANSFER,
+};
+
 struct radv_image_plane {
    VkFormat format;
    struct radeon_surf surface;
@@ -51,8 +76,7 @@ struct radv_image {
    bool exclusive;
    bool dcc_sign_reinterpret;
 
-   bool support_image_fast_clear;
-   bool support_attachment_fast_clear;
+   enum radv_fast_clear_allow_types fast_clear_allowed_mask;
    bool support_comp_to_single;
 
    struct radv_image_binding bindings[3];
