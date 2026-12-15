@@ -338,13 +338,17 @@ struct wsi_win32_format {
    DXGI_FORMAT swapchain;
 };
 
-static const struct wsi_win32_format available_surface_formats[] = {
+static constexpr struct wsi_win32_format available_surface_formats[] = {
    { VK_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM },
    { VK_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM },
 
    /* Flip-model swapchains can't have sRGB formats, but sRGB views of their buffers are allowed */
    { VK_FORMAT_B8G8R8A8_SRGB,  DXGI_FORMAT_B8G8R8A8_UNORM },
 };
+
+/* So we don't need to sort when vk_wsi_force_bgra8_unorm_first option is enabled */
+static_assert(available_surface_formats[0].format == VK_FORMAT_B8G8R8A8_UNORM,
+              "VK_FORMAT_B8G8R8A8_UNORM must be the first surface format");
 
 static const struct wsi_win32_format *
 wsi_win32_get_format(VkFormat format)
@@ -381,12 +385,9 @@ wsi_win32_surface_get_formats(VkIcdSurfaceBase *icd_surface,
 {
    VK_OUTARRAY_MAKE_TYPED(VkSurfaceFormatKHR, out, pSurfaceFormats, pSurfaceFormatCount);
 
-   VkFormat sorted_formats[ARRAY_SIZE(available_surface_formats)];
-   get_sorted_vk_formats(wsi_device, sorted_formats);
-
-   for (unsigned i = 0; i < ARRAY_SIZE(sorted_formats); i++) {
+   for (unsigned i = 0; i < ARRAY_SIZE(available_surface_formats); i++) {
       vk_outarray_append_typed(VkSurfaceFormatKHR, &out, f) {
-         f->format = sorted_formats[i];
+         f->format = available_surface_formats[i].format;
          f->colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
       }
    }
@@ -403,13 +404,10 @@ wsi_win32_surface_get_formats2(VkIcdSurfaceBase *icd_surface,
 {
    VK_OUTARRAY_MAKE_TYPED(VkSurfaceFormat2KHR, out, pSurfaceFormats, pSurfaceFormatCount);
 
-   VkFormat sorted_formats[ARRAY_SIZE(available_surface_formats)];
-   get_sorted_vk_formats(wsi_device, sorted_formats);
-
-   for (unsigned i = 0; i < ARRAY_SIZE(sorted_formats); i++) {
+   for (unsigned i = 0; i < ARRAY_SIZE(available_surface_formats); i++) {
       vk_outarray_append_typed(VkSurfaceFormat2KHR, &out, f) {
          assert(f->sType == VK_STRUCTURE_TYPE_SURFACE_FORMAT_2_KHR);
-         f->surfaceFormat.format = sorted_formats[i];
+         f->surfaceFormat.format = available_surface_formats[i].format;
          f->surfaceFormat.colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
       }
    }
