@@ -186,37 +186,23 @@ vtn_nir_alu_op_for_spirv_glsl_opcode(struct vtn_builder *b,
 
 #define NIR_IMM_FP(n, v) (nir_imm_floatN_t(n, v, src[0]->bit_size))
 
-static void
-handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
-                   const uint32_t *w, unsigned count)
+static nir_def *
+build_glsl450_alu_def(struct vtn_builder *b, enum GLSLstd450 entrypoint,
+                      nir_def **src)
 {
    struct nir_builder *nb = &b->nb;
-   const struct glsl_type *dest_type = vtn_get_type(b, w[1])->type;
-
-   const bool mediump_16bit =
-      vtn_value_needs_mediump_16bit(b, vtn_untyped_value(b, w[2]));
-
-   unsigned num_inputs = count - 5;
-   struct vtn_ssa_value *vtn_src[3] = {0};
-   vtn_collect_ssa_sources(b, &w[5], vtn_src, num_inputs);
-   if (mediump_16bit)
-      vtn_downconvert_ssa_sources(b, vtn_src, num_inputs);
-
-   nir_def *src[3] = { NULL, };
-   for (unsigned i = 0; i < num_inputs; i++)
-      src[i] = vtn_src[i]->def;
-
-   struct vtn_ssa_value *dest = vtn_create_ssa_value(b, dest_type);
+   const unsigned save_math_ctrl = nb->fp_math_ctrl;
+   nir_def *def;
 
    switch (entrypoint) {
    case GLSLstd450Radians:
-      dest->def = nir_radians(nb, src[0]);
+      def = nir_radians(nb, src[0]);
       break;
    case GLSLstd450Degrees:
-      dest->def = nir_degrees(nb, src[0]);
+      def = nir_degrees(nb, src[0]);
       break;
    case GLSLstd450Tan:
-      dest->def = nir_ftan(nb, src[0]);
+      def = nir_ftan(nb, src[0]);
       break;
 
    case GLSLstd450Step: {
@@ -232,32 +218,31 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
        * implemented using sge(src1, src0), but that produces incorrect
        * results for NaN.  Instead, we use the identity b2f(!x) = 1 - b2f(x).
        */
-      const unsigned save_math_ctrl = nb->fp_math_ctrl;
       nb->fp_math_ctrl |= nir_fp_preserve_nan | nir_fp_preserve_inf;
 
       nir_def *cmp = nir_slt(nb, src[1], src[0]);
 
       nb->fp_math_ctrl = save_math_ctrl;
-      dest->def = nir_fsub_imm(nb, 1.0f, cmp);
+      def = nir_fsub_imm(nb, 1.0f, cmp);
       break;
    }
 
    case GLSLstd450Length:
-      dest->def = nir_fast_length(nb, src[0]);
+      def = nir_fast_length(nb, src[0]);
       break;
    case GLSLstd450Distance:
-      dest->def = nir_fast_distance(nb, src[0], src[1]);
+      def = nir_fast_distance(nb, src[0], src[1]);
       break;
    case GLSLstd450Normalize:
-      dest->def = nir_fast_normalize(nb, src[0]);
+      def = nir_fast_normalize(nb, src[0]);
       break;
 
    case GLSLstd450Exp:
-      dest->def = nir_fexp(nb, src[0]);
+      def = nir_fexp(nb, src[0]);
       break;
 
    case GLSLstd450Log:
-      dest->def = nir_flog(nb, src[0]);
+      def = nir_flog(nb, src[0]);
       break;
 
    case GLSLstd450FClamp: {
@@ -265,44 +250,34 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
        * but games break without it. Both Unity and Unreal Engine
        * are affected.
        */
-      const unsigned save_math_ctrl = nb->fp_math_ctrl;
       b->nb.fp_math_ctrl = nir_fp_preserve_inf;
       if (b->options->workarounds.force_nan_preserve_min_max)
          b->nb.fp_math_ctrl |= nir_fp_preserve_nan;
 
-      dest->def = nir_fclamp(nb, src[0], src[1], src[2]);
-
-      nb->fp_math_ctrl = save_math_ctrl;
+      def = nir_fclamp(nb, src[0], src[1], src[2]);
       break;
    }
-   case GLSLstd450NClamp: {
-      const unsigned save_math_ctrl = nb->fp_math_ctrl;
+   case GLSLstd450NClamp:
       nb->fp_math_ctrl |= nir_fp_preserve_nan | nir_fp_preserve_inf;
-
-      dest->def = nir_fclamp(nb, src[0], src[1], src[2]);
-
-      nb->fp_math_ctrl = save_math_ctrl;
+      def = nir_fclamp(nb, src[0], src[1], src[2]);
       break;
-   }
    case GLSLstd450UClamp:
-      dest->def = nir_uclamp(nb, src[0], src[1], src[2]);
+      def = nir_uclamp(nb, src[0], src[1], src[2]);
       break;
    case GLSLstd450SClamp:
-      dest->def = nir_iclamp(nb, src[0], src[1], src[2]);
+      def = nir_iclamp(nb, src[0], src[1], src[2]);
       break;
 
-   case GLSLstd450Cross: {
-      dest->def = nir_cross3(nb, src[0], src[1]);
+   case GLSLstd450Cross:
+      def = nir_cross3(nb, src[0], src[1]);
       break;
-   }
 
-   case GLSLstd450SmoothStep: {
-      dest->def = nir_smoothstep(nb, src[0], src[1], src[2]);
+   case GLSLstd450SmoothStep:
+      def = nir_smoothstep(nb, src[0], src[1], src[2]);
       break;
-   }
 
    case GLSLstd450FaceForward:
-      dest->def =
+      def =
          nir_bcsel(nb, nir_flt(nb, nir_fdot(nb, src[2], src[1]),
                                    NIR_IMM_FP(nb, 0.0)),
                        src[0], nir_fneg(nb, src[0]));
@@ -310,7 +285,7 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
 
    case GLSLstd450Reflect:
       /* I - 2 * dot(N, I) * N */
-      dest->def =
+      def =
          nir_a_minus_bc(nb, src[0],
                             src[1],
                             nir_fmul(nb, nir_fdot(nb, src[0], src[1]),
@@ -345,13 +320,13 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
                             nir_ffma_weak(nb, eta, n_dot_i, nir_fsqrt(nb, k)),
                             N);
       /* XXX: bcsel, or if statement? */
-      dest->def = nir_bcsel(nb, nir_flt(nb, k, zero), zero, result);
+      def = nir_bcsel(nb, nir_flt(nb, k, zero), zero, result);
       break;
    }
 
    case GLSLstd450Sinh:
       /* 0.5 * (e^x - e^(-x)) */
-      dest->def =
+      def =
          nir_fmul_imm(nb, nir_fsub(nb, nir_fexp(nb, src[0]),
                                        nir_fexp(nb, nir_fneg(nb, src[0]))),
                           0.5f);
@@ -359,50 +334,48 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
 
    case GLSLstd450Cosh:
       /* 0.5 * (e^x + e^(-x)) */
-      dest->def =
+      def =
          nir_fmul_imm(nb, nir_fadd(nb, nir_fexp(nb, src[0]),
                                        nir_fexp(nb, nir_fneg(nb, src[0]))),
                           0.5f);
       break;
 
-   case GLSLstd450Tanh: {
-      dest->def = b->shader->options->has_tanh ?
-                     nir_ftanh(&b->nb, src[0]) :
-                     nir_tanh_emulated(nb, src[0]);
+   case GLSLstd450Tanh:
+      def = b->shader->options->has_tanh ?
+               nir_ftanh(nb, src[0]) :
+               nir_tanh_emulated(nb, src[0]);
       break;
-   }
 
    case GLSLstd450Asinh:
-      dest->def = nir_fmul(nb, nir_fsign(nb, src[0]),
+      def = nir_fmul(nb, nir_fsign(nb, src[0]),
          nir_flog(nb, nir_fadd(nb, nir_fabs(nb, src[0]),
                       nir_fsqrt(nb, nir_ffma_weak_imm2(nb, src[0], src[0], 1.0f)))));
       break;
    case GLSLstd450Acosh:
-      dest->def = nir_flog(nb, nir_fadd(nb, src[0],
+      def = nir_flog(nb, nir_fadd(nb, src[0],
          nir_fsqrt(nb, nir_ffma_weak_imm2(nb, src[0], src[0], -1.0f))));
       break;
-   case GLSLstd450Atanh: {
-      dest->def =
+   case GLSLstd450Atanh:
+      def =
          nir_fmul_imm(nb, nir_flog(nb, nir_fdiv(nb, nir_fadd_imm(nb, src[0], 1.0),
                                        nir_fsub_imm(nb, 1.0, src[0]))),
                           0.5f);
       break;
-   }
 
    case GLSLstd450Asin:
-      dest->def = nir_asin(nb, src[0]);
+      def = nir_asin(nb, src[0]);
       break;
 
    case GLSLstd450Acos:
-      dest->def = nir_acos(nb, src[0]);
+      def = nir_acos(nb, src[0]);
       break;
 
    case GLSLstd450Atan:
-      dest->def = nir_atan(nb, src[0]);
+      def = nir_atan(nb, src[0]);
       break;
 
    case GLSLstd450Atan2:
-      dest->def = nir_atan2(nb, src[0], src[1]);
+      def = nir_atan2(nb, src[0], src[1]);
       break;
 
    case GLSLstd450Ldexp: {
@@ -413,7 +386,7 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
                                    nir_imm_intN_t(nb, INT32_MAX, 64));
       }
 
-      dest->def = nir_ldexp(nb, src[0], nir_i2i32(nb, exp));
+      def = nir_ldexp(nb, src[0], nir_i2i32(nb, exp));
       break;
    }
 
@@ -423,10 +396,36 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
       unsigned extra_fp_math_ctrl;
       nir_op op = vtn_nir_alu_op_for_spirv_glsl_opcode(b, entrypoint, execution_mode, &extra_fp_math_ctrl);
       b->nb.fp_math_ctrl |= extra_fp_math_ctrl;
-      dest->def = nir_build_alu(&b->nb, op, src[0], src[1], src[2], NULL);
+      def = nir_build_alu(&b->nb, op, src[0], src[1], src[2], NULL);
       break;
    }
    }
+
+   nb->fp_math_ctrl = save_math_ctrl;
+   return def;
+}
+
+static void
+handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
+                   const uint32_t *w, unsigned count)
+{
+   const struct glsl_type *dest_type = vtn_get_type(b, w[1])->type;
+
+   const bool mediump_16bit =
+      vtn_value_needs_mediump_16bit(b, vtn_untyped_value(b, w[2]));
+
+   unsigned num_inputs = count - 5;
+   struct vtn_ssa_value *vtn_src[3] = {0};
+   vtn_collect_ssa_sources(b, &w[5], vtn_src, num_inputs);
+   if (mediump_16bit)
+      vtn_downconvert_ssa_sources(b, vtn_src, num_inputs);
+
+   nir_def *src[3] = { NULL, };
+   for (unsigned i = 0; i < num_inputs; i++)
+      src[i] = vtn_src[i]->def;
+
+   struct vtn_ssa_value *dest = vtn_create_ssa_value(b, dest_type);
+   dest->def = build_glsl450_alu_def(b, entrypoint, src);
 
    if (mediump_16bit)
       dest = vtn_mediump_upconvert_value(b, dest);
