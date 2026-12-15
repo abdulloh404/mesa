@@ -19,6 +19,7 @@ endif
 
 if with_amd_vk or with_gallium_radeonsi
   subdir('addrlib')
+  subdir('mmcore')
   subdir('common')
   if amd_with_llvm
     subdir('llvm')
