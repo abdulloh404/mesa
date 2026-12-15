@@ -56,9 +56,14 @@
 int64_t
 os_time_get_nano(void)
 {
+#if DETECT_OS_QNX
+   /* https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/clock_gettime_ns.html */
+   return clock_gettime_mon_ns();
+#else /* DETECT_OS_QNX */
    struct timespec ts;
    timespec_get(&ts, TIME_MONOTONIC);
    return ts.tv_nsec + ts.tv_sec*INT64_C(1000000000);
+#endif /* DETECT_OS_QNX */
 }
 
 void
