@@ -64,7 +64,6 @@
 #include "util/macros.h"
 #include "util/hash_table.h"
 #include "util/list.h"
-#include "util/pb_slab.h"
 #include "util/perf/u_trace.h"
 #include "util/set.h"
 #include "util/sparse_array.h"
@@ -515,9 +514,6 @@ struct anv_bo {
 
    /** If parent is set, this bo is suballocated */
    struct anv_bo *parent;
-
-   /** Slab entry for the slab allocator */
-   struct pb_slab_entry slab_entry;
 
    /** True if this BO was suballocated from anv_bo_heap (slab_parent is
     * then the backing block)
@@ -1921,7 +1917,7 @@ enum anv_debug {
    ANV_DEBUG_VIDEO_DECODE               = BITFIELD_BIT(4),
    ANV_DEBUG_VIDEO_ENCODE               = BITFIELD_BIT(5),
    ANV_DEBUG_SHADER_HASH                = BITFIELD_BIT(6),
-   ANV_DEBUG_NO_SLAB                    = BITFIELD_BIT(7),
+   ANV_DEBUG_NO_HEAP                    = BITFIELD_BIT(7),
    ANV_DEBUG_DESCRIPTOR_DIRTY           = BITFIELD_BIT(8),
    ANV_DEBUG_SHADER_PRINT               = BITFIELD_BIT(9),
    ANV_DEBUG_SHADER_DUMP                = BITFIELD_BIT(10),
@@ -1931,7 +1927,6 @@ enum anv_debug {
    ANV_DEBUG_GFX_DIRTY                  = BITFIELD_BIT(14),
    ANV_DEBUG_GFX_HW_STATE_DIRTY         = BITFIELD_BIT(15),
    ANV_DEBUG_BO_STATS                   = BITFIELD_BIT(16),
-   ANV_DEBUG_BO_HEAP                    = BITFIELD_BIT(17),
 };
 
 extern enum anv_debug anv_debug;
@@ -2934,8 +2929,6 @@ struct anv_device {
    } shader_dump;
 
    struct vk_meta_device meta_device;
-
-   struct pb_slabs bo_slabs[3];
 
    /** BO memory statistics, NULL unless ANV_DEBUG=bo-stats */
    struct anv_bo_stats *bo_stats;

@@ -96,9 +96,6 @@ test_device_init(struct test_device *t)
    anv_device_set_physical(&t->device, &t->physical_device);
    t->device.kmd_backend = anv_kmd_backend_get(INTEL_KMD_TYPE_STUB);
 
-   /* The heap is only used with ANV_DEBUG=bo-heap */
-   anv_debug |= ANV_DEBUG_BO_HEAP;
-
    ASSERT(anv_bo_heap_init(&t->device));
    ASSERT(t->device.bo_heaps != NULL);
 }

@@ -38,8 +38,6 @@ is_suballocated_parent_memory_mapped_placeable(struct anv_device *device,
 {
    if ((alloc_flags & ANV_BO_ALLOC_HEAP) == false)
       return false;
-   if (ANV_DEBUG(NO_SLAB))
-      return false;
    if (!device->vk.enabled_features.memoryMapPlaced)
       return false;
 

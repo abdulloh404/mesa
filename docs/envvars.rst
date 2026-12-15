@@ -1031,9 +1031,9 @@ Anvil(ANV) driver environment variables
     Emits dummy (MI_STORE_DATA_IMM) instructions containing the shader
     source hash, preceding shader programming instructions (internal
     shaders & ray-tracing shaders are omitted)
-  ``no-slab``
-    Disables the slab subsystem, which optimizes memory usage by allowing
-    application buffers to share GEM buffers.
+  ``no-heap``
+    Disables the suballocation subsystem, which optimizes memory usage
+    by allowing application buffers to share GEM buffers.
   ``bo-stats``
     Writes BO memory statistics as CSV, at most every 10ms while
     allocations change and when the device is destroyed. Columns are a

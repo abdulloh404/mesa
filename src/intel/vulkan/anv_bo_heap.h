@@ -7,12 +7,10 @@
 #include "anv_private.h"
 #include "anv_bo_stats.h"
 
-/* Best fit BO suballocator (ANV_DEBUG=bo-heap).
+/* Best fit BO suballocator.
  *
- * Similar to anv_slab_bo but rather than rounding allocations to a power of
- * two entry size, allocations are carved out of large parent BOs (one set of
- * parent BOs per anv_bo_heap category) using a best fit strategy over the
- * free ranges.
+ * Allocations are carved out of large parent BOs (one set of parent BOs per
+ * anv_bo_heap category) using a best fit strategy over the free ranges.
  */
 
 bool anv_bo_heap_init(struct anv_device *device);

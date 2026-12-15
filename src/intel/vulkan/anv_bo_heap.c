@@ -597,7 +597,7 @@ anv_bo_heap_init(struct anv_device *device)
 {
    device->bo_heaps = NULL;
 
-   if (!ANV_DEBUG(BO_HEAP) || ANV_DEBUG(NO_SLAB))
+   if (ANV_DEBUG(NO_HEAP))
       return true;
 
    /* feature requirement */
