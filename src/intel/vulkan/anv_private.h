@@ -4478,7 +4478,7 @@ anv_gfx8_9_vb_cache_range_needs_workaround(const struct intel_device_info *devin
                                            struct anv_vb_cache_range *bound,
                                            struct anv_vb_cache_range *dirty,
                                            struct anv_address vb_address,
-                                           uint32_t vb_size)
+                                           uint64_t vb_size)
 {
    if (vb_size == 0) {
       bound->start = 0;
@@ -5692,6 +5692,14 @@ anv_cmd_graphic_state_update_has_uint_rt(struct anv_cmd_graphics_state *state)
          break;
       }
    }
+}
+
+static inline const struct intel_shader_info *
+get_gfx_vs_info(const struct anv_cmd_graphics_state *gfx)
+{
+   if (anv_gfx_has_stage(gfx, MESA_SHADER_VERTEX))
+      return &gfx->shaders[MESA_SHADER_VERTEX]->bin->info;
+   return NULL;
 }
 
 static inline const struct intel_shader_info *

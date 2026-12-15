@@ -328,6 +328,10 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
       device,
       device->null_surface_state).offset + bt_offset;
 
+   anv_batch_emit(batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_PS), btp) {
+      btp.PointertoPSBindingTable = state->bt_state.offset;
+   }
+
    anv_cmd_buffer_dirty_descriptors(state->cmd_buffer,
                                     VK_SHADER_STAGE_FRAGMENT_BIT,
                                     "simple shader");
@@ -555,15 +559,6 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
          c.MOCS = anv_mocs(device, NULL, 0);
          c.ConstantBody.ReadLength[3] = DIV_ROUND_UP(push_state.alloc_size, 32);
          c.ConstantBody.Buffer[3] = push_addr;
-      }
-#endif
-
-#if GFX_VER == 9
-      /* Why are the push constants not flushed without a binding table
-       * update??
-       */
-      anv_batch_emit(batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_PS), btp) {
-         btp.PointertoPSBindingTable = state->bt_state.offset;
       }
 #endif
 
@@ -841,17 +836,18 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
          anv_batch_emit(batch, GENX(MEDIA_STATE_FLUSH), msf);
 #endif
       }
-   }
 
-   if (state->cmd_buffer) {
-      genX(cmd_buffer_post_dispatch_wa)(state->cmd_buffer);
-   } else {
-      /* TODO: switch to use INTEL_NEEDS_WA_14025112257 */
-      if (device->info->ver >= 20 &&
-          batch->engine_class == INTEL_ENGINE_CLASS_COMPUTE) {
-         genX(batch_emit_pipe_control)(batch, devinfo, GPGPU,
-                                       ANV_PIPE_STATE_CACHE_INVALIDATE_BIT,
-                                       "Wa_14025112257");
+      if (state->cmd_buffer) {
+         genX(cmd_buffer_post_dispatch_wa)(state->cmd_buffer);
+      } else {
+#if INTEL_NEEDS_WA_14025112257
+         if (device->info->ver >= 20 &&
+             batch->engine_class == INTEL_ENGINE_CLASS_COMPUTE) {
+            genX(batch_emit_pipe_control)(batch, devinfo, GPGPU,
+                                          ANV_PIPE_STATE_CACHE_INVALIDATE_BIT,
+                                          "Wa_14025112257");
+         }
+#endif
       }
    }
 }

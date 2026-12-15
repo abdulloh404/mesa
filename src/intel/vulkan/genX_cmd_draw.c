@@ -966,12 +966,6 @@ cmd_buffer_flush_gfx_state(struct anv_cmd_buffer *cmd_buffer)
                                         dyn->ms.rasterization_samples > 1);
 #endif
 
-   /* Apply any pending pipeline flushes we may have.  We want to apply them
-    * now because, if any of those flushes are for things like push constants,
-    * the GPU will read the state at weird times.
-    */
-   genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
-
    /* Check what vertex buffers have been rebound against the set of bindings
     * being used by the current set of vertex attributes.
     */
@@ -988,6 +982,16 @@ cmd_buffer_flush_gfx_state(struct anv_cmd_buffer *cmd_buffer)
       cmd_buffer->state.gfx.vb_emitted |= vb_emit;
    }
 
+#if GFX_VER == 9
+   if (cmd_buffer->state.gfx.dirty & ANV_CMD_DIRTY_INDEX_BUFFER) {
+      genX(cmd_buffer_set_binding_for_gfx8_vb_flush)(
+         cmd_buffer, -1,
+         anv_address_from_u64(cmd_buffer->device->info,
+                              cmd_buffer->state.gfx.index_addr),
+         cmd_buffer->state.gfx.index_size);
+   }
+#endif
+
    /* If the current shaders are writing XFB outputs, make sure the output
     * buffers are initialized.
     */
@@ -995,6 +999,12 @@ cmd_buffer_flush_gfx_state(struct anv_cmd_buffer *cmd_buffer)
        !cmd_buffer->state.gfx.xfb_bindings_emitted &&
        anv_gfx_uses_streamout(gfx))
       cmd_buffer->state.gfx.dirty |= ANV_CMD_DIRTY_XFB_ENABLE;
+
+   /* Apply any pending pipeline flushes we may have.  We want to apply them
+    * now because, if any of those flushes are for things like push constants,
+    * the GPU will read the state at weird times.
+    */
+   genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
    const bool any_dynamic_state_dirty =
       vk_dynamic_graphics_state_any_dirty(dyn);
@@ -1348,7 +1358,9 @@ cmd_buffer_post_draw_wa(struct anv_cmd_buffer *cmd_buffer,
                       cmd_buffer->state.gfx.dyn_state.vft.PrimitiveTopologyType,
                       vertex_count);
 
+#if GFX_VER == 9
    update_dirty_vbs_for_gfx8_vb_flush(cmd_buffer, access_type);
+#endif
 
    genX(emit_breakpoint)(&cmd_buffer->batch, cmd_buffer->device, false);
 
@@ -1828,14 +1840,10 @@ void genX(CmdDrawIndirectByteCount2EXT)(
    genX(flush_pipeline_select_3d)(cmd_buffer);
 
 #if GFX_VER < 11
-   assert(gfx->shaders[MESA_SHADER_VERTEX] != NULL);
-   const struct intel_shader_info *info =
-      &gfx->shaders[MESA_SHADER_VERTEX]->bin->info;
-   if (info->vs.uses_firstvertex ||
-       info->vs.uses_baseinstance)
-      emit_base_vertex_instance(cmd_buffer, firstVertex, firstInstance);
-   if (info->vs.uses_drawid)
-      emit_draw_index(cmd_buffer, 0);
+   cmd_buffer_emit_vertex_constants_and_flush(cmd_buffer,
+                                              get_gfx_vs_info(gfx),
+                                              firstVertex, firstInstance, 0,
+                                              false /* force_flush */);
 #endif
 
    cmd_buffer_flush_gfx(cmd_buffer);
@@ -2015,7 +2023,7 @@ emit_indirect_draws(struct anv_cmd_buffer *cmd_buffer,
    for (uint32_t i = 0; i < draw_count; i++) {
       struct anv_address draw = anv_address_add(indirect_data_addr, offset);
 
-#if GFX_VER < 11
+#if GFX_VER == 9
       /* TODO: We need to stomp base vertex to 0 somehow */
 
       /* With sequential draws, we're dealing with the VkDrawIndirectCommand
@@ -2033,12 +2041,12 @@ emit_indirect_draws(struct anv_cmd_buffer *cmd_buffer,
       }
       if (info->vs.uses_drawid)
          emit_draw_index(cmd_buffer, i);
-#endif
 
       /* Emitting draw index or vertex index BOs may result in needing
        * additional VF cache flushes.
        */
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
+#endif
 
       load_indirect_parameters(cmd_buffer, draw, indexed, i);
 
