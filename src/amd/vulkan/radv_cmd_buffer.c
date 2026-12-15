@@ -5532,11 +5532,14 @@ static void
 radv_update_bound_fast_clear_ds(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                                 VkClearDepthStencilValue ds_clear_value, VkImageAspectFlags aspects)
 {
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_image *image = iview->image;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
    if (cmd_buffer->state.render.ds_att.iview == NULL || cmd_buffer->state.render.ds_att.iview->image != image)
       return;
+
+   radeon_check_space(device->ws, cs->b, 4 /* set DB_*_CLEAR */ + 3 /* radv_update_zrange_precision: DB_Z_INFO */);
 
    radeon_begin_predicate(cs, cmd_buffer->state.cond_render.enabled);
 
