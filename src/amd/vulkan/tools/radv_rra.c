@@ -306,7 +306,7 @@ rra_dump_acceleration_structure(const struct radv_physical_device *pdev,
    else
       rra_gather_bvh_info_gfx10_3(data + header->bvh_offset, RADV_BVH_ROOT_NODE, &bvh_info);
 
-   leaf_indices = calloc(header->geometry_count, sizeof(struct rra_geometry_info));
+   leaf_indices = calloc(header->geometry_count, sizeof(uint32_t));
    if (!leaf_indices) {
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
       goto exit;
@@ -514,7 +514,7 @@ radv_rra_trace_clear_ray_history(VkDevice _device, struct radv_rra_trace_data *d
 }
 
 void
-radv_radv_rra_accel_struct_buffer_ref(struct radv_rra_accel_struct_buffer *buffer)
+radv_rra_accel_struct_buffer_ref(struct radv_rra_accel_struct_buffer *buffer)
 {
    assert(buffer->ref_cnt >= 1);
    p_atomic_inc(&buffer->ref_cnt);
