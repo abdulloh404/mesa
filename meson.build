@@ -1024,6 +1024,21 @@ if with_any_rust
 
     # Being explicit has value, allow it.
     '-Aclippy::question_mark',
+
+    # While using iter().enumerate() is prefered it shouldn't be linted.
+    '-Aclippy::needless_range_loop',
+
+    # Not important enough to warn about.
+    '-Aclippy::get_first',
+
+    # We know it's bad, no point in complaining.
+    '-Aclippy::too_many_arguments',
+
+    # This is more useful for libraries, we don't care
+    '-Aclippy::new_without_default',
+
+    # This will be a programming bug in 99.9% of all cases
+    '-Dclippy::reversed_empty_ranges',
   ]
 
   rust_2024_lint_args = [
