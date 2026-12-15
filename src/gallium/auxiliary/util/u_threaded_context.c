@@ -3385,11 +3385,15 @@ threaded_resource_detach_clientptr_storage(struct threaded_resource *tres)
       return NULL;
    }
 
-   assert(tres->cpu_storage == clientptr_storage->b.start);
-
    tres->clientptr_storage = NULL;
-   memcpy(clientptr_storage->heap_storage, clientptr_storage->b.start, tres->b.width0);
-   tres->cpu_storage = clientptr_storage->heap_storage;
+   if (tres->allow_cpu_storage) {
+      assert(tres->cpu_storage == clientptr_storage->b.start);
+      memcpy(clientptr_storage->heap_storage, clientptr_storage->b.start, tres->b.width0);
+      tres->cpu_storage = clientptr_storage->heap_storage;
+   } else {
+      align_free(clientptr_storage->heap_storage);
+      tres->cpu_storage = NULL;
+   }
    clientptr_storage->heap_storage = NULL;
 
    simple_mtx_unlock(&tres->cpu_storage_lock);
@@ -3405,7 +3409,12 @@ threaded_resource_free_clientptr_storage(struct threaded_resource *tres)
    if (!clientptr_heap) return;
 
    struct tc_clientptr_storage *clientptr_storage = threaded_resource_detach_clientptr_storage(tres);
+
+   /* application is incompatible with cpu_storage, see tc_buffer_unmap */
    assert(!tres->clientptr_storage);
+   if (tres->clientptr_storage && !tres->allow_cpu_storage) {
+      tres->cpu_storage = NULL;
+   }
 
    if (clientptr_storage) {
       simple_mtx_lock(&clientptr_heap->free_ranges_lock);
@@ -3563,6 +3572,11 @@ tc_transfer_unmap_clientptr_range(struct pipe_context *_pipe, struct pipe_transf
          tres->cpu_storage_map_count--;
          ttrans->clientptr = NULL;
          simple_mtx_unlock(&tres->cpu_storage_lock);
+
+         /* tc_buffer_disable_cpu_storage was called while mapped */
+         if (!tres->allow_cpu_storage) {
+            threaded_resource_free_clientptr_storage(tres);
+         }
 
          return;
       }
