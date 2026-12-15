@@ -347,11 +347,16 @@ emit_attachment_compute_clear(struct radv_cmd_buffer *cmd_buffer, const struct r
    return true;
 }
 
+enum radv_fast_clear_caller {
+   CALLER_METADATA_FILL_TRANSFER,
+   CALLER_METADATA_FILL_ATTACHMENT,
+};
+
 static enum radv_fast_clear_support
 radv_can_fast_clear_depth(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                           VkImageLayout image_layout, VkImageAspectFlags aspects, const VkClearRect *clear_rect,
                           const VkClearDepthStencilValue clear_value, uint32_t view_mask,
-                          VkImageAspectFlags *valid_aspect, unsigned *max_levels, bool is_attachment);
+                          VkImageAspectFlags *valid_aspect, unsigned *max_levels, enum radv_fast_clear_caller caller);
 
 static VkFormat
 get_push_constant_color_format(VkFormat format)
@@ -938,6 +943,28 @@ enum radv_fast_clear_support {
    FAST_CLEAR_INVALID_SPLIT_ZS_ASPECTS,
 };
 
+static bool
+can_fast_clear(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
+               enum radv_fast_clear_caller caller)
+{
+   if (!iview)
+      return false;
+
+   switch (caller) {
+   case CALLER_METADATA_FILL_TRANSFER:
+      if (cmd_buffer->qf == RADV_QUEUE_GENERAL)
+         return iview->fast_clear_allowed_mask & RADV_FAST_CLEAR_GFX_QUEUE_METADATA_FILL_TRANSFER;
+      else
+         return iview->fast_clear_allowed_mask & RADV_FAST_CLEAR_COMPUTE_QUEUE_METADATA_FILL_TRANSFER;
+
+   case CALLER_METADATA_FILL_ATTACHMENT:
+      return iview->fast_clear_allowed_mask & RADV_FAST_CLEAR_GFX_QUEUE_METADATA_FILL_ATTACHMENT;
+
+   default:
+      UNREACHABLE("invalid caller");
+   }
+}
+
 /* If FAST_CLEAR_INVALID_SPLIT_LEVEL_RANGE is returned, only "max_levels" number of levels can be fast-cleared.
  * If FAST_CLEAR_INVALID_SPLIT_ZS_ASPECTS is returned, only "valid_aspect" can be fast-cleared.
  */
@@ -945,11 +972,11 @@ static enum radv_fast_clear_support
 radv_can_fast_clear_depth(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                           VkImageLayout image_layout, VkImageAspectFlags aspects, const VkClearRect *clear_rect,
                           const VkClearDepthStencilValue clear_value, uint32_t view_mask,
-                          VkImageAspectFlags *valid_aspect, unsigned *max_levels, bool is_attachment)
+                          VkImageAspectFlags *valid_aspect, unsigned *max_levels, enum radv_fast_clear_caller caller)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
-   if (!iview || !(is_attachment ? iview->support_attachment_fast_clear : iview->support_image_fast_clear))
+   if (!can_fast_clear(cmd_buffer, iview, caller))
       return FAST_CLEAR_INVALID_OTHER;
 
    if (!radv_layout_is_htile_compressed(device, iview->image, iview->vk.base_mip_level, image_layout,
@@ -1627,13 +1654,13 @@ gfx11_get_fast_clear_parameters(struct radv_device *device, const struct radv_im
 static enum radv_fast_clear_support
 radv_can_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                           VkImageLayout image_layout, const VkClearRect *clear_rect, VkClearColorValue clear_value,
-                          uint32_t view_mask, unsigned *max_levels, bool is_attachment)
+                          uint32_t view_mask, unsigned *max_levels, enum radv_fast_clear_caller caller)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    uint32_t clear_color[2];
 
-   if (!iview || !(is_attachment ? iview->support_attachment_fast_clear : iview->support_image_fast_clear))
+   if (!can_fast_clear(cmd_buffer, iview, caller))
       return FAST_CLEAR_INVALID_OTHER;
 
    if (!radv_layout_can_fast_clear(device, iview->image, iview->vk.base_mip_level, image_layout,
@@ -1814,7 +1841,8 @@ radv_describe_end_render_pass_clear_att(struct radv_cmd_buffer *cmd_buffer, cons
 
 static VkImageAspectFlags
 get_ds_att_fast_clear_aspects(struct radv_cmd_buffer *cmd_buffer, VkImageAspectFlags zs_aspects,
-                              const VkClearRect *clear_rect, unsigned view_mask, VkClearDepthStencilValue clear_value)
+                              const VkClearRect *clear_rect, unsigned view_mask, VkClearDepthStencilValue clear_value,
+                              enum radv_fast_clear_caller caller)
 {
    const struct radv_rendering_state *render = &cmd_buffer->state.render;
    const struct radv_attachment *att = &render->ds_att;
@@ -1822,17 +1850,17 @@ get_ds_att_fast_clear_aspects(struct radv_cmd_buffer *cmd_buffer, VkImageAspectF
 
    if (zs_aspects == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) && att->layout != att->stencil_layout) {
       if (radv_can_fast_clear_depth(cmd_buffer, att->iview, att->layout, zs_aspects, clear_rect, clear_value, view_mask,
-                                    NULL, NULL, true) == FAST_CLEAR_VALID)
+                                    NULL, NULL, caller) == FAST_CLEAR_VALID)
          fast_clear_aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
 
       if (radv_can_fast_clear_depth(cmd_buffer, att->iview, att->stencil_layout, zs_aspects, clear_rect, clear_value,
-                                    view_mask, NULL, NULL, true) == FAST_CLEAR_VALID)
+                                    view_mask, NULL, NULL, caller) == FAST_CLEAR_VALID)
          fast_clear_aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
    } else {
       VkImageLayout layout = zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? att->layout : att->stencil_layout;
 
       if (radv_can_fast_clear_depth(cmd_buffer, att->iview, layout, zs_aspects, clear_rect, clear_value, view_mask,
-                                    NULL, NULL, true) == FAST_CLEAR_VALID)
+                                    NULL, NULL, caller) == FAST_CLEAR_VALID)
          fast_clear_aspects = zs_aspects;
    }
 
@@ -1873,8 +1901,8 @@ clear_attachments(struct radv_cmd_buffer *cmd_buffer, const struct radv_clear_at
       if (i == ATT_ZS) {
          /* Z/S fast clear. */
          const VkClearDepthStencilValue clear_value = info->clear_values[i].depthStencil;
-         VkImageAspectFlags fast_clear_aspects =
-            get_ds_att_fast_clear_aspects(cmd_buffer, zs_aspects, clear_rect, info->view_mask, clear_value);
+         VkImageAspectFlags fast_clear_aspects = get_ds_att_fast_clear_aspects(
+            cmd_buffer, zs_aspects, clear_rect, info->view_mask, clear_value, CALLER_METADATA_FILL_ATTACHMENT);
 
          if (fast_clear_aspects) {
             radv_describe_begin_render_pass_clear_att(cmd_buffer, info, BITFIELD_BIT(i));
@@ -1888,7 +1916,7 @@ clear_attachments(struct radv_cmd_buffer *cmd_buffer, const struct radv_clear_at
       } else {
          /* Color fast clear. */
          if (radv_can_fast_clear_color(cmd_buffer, att->iview, att->layout, clear_rect, info->clear_values[i].color,
-                                       info->view_mask, NULL, true) == FAST_CLEAR_VALID) {
+                                       info->view_mask, NULL, CALLER_METADATA_FILL_ATTACHMENT) == FAST_CLEAR_VALID) {
             const VkClearAttachment clear_att = {
                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
                .colorAttachment = i - ATT_COLOR0,
@@ -2212,17 +2240,18 @@ radv_fast_clear_range(struct radv_cmd_buffer *cmd_buffer, struct radv_image *ima
    /* Check the whole range. */
    enum radv_fast_clear_support support =
       is_color ? radv_can_fast_clear_color(cmd_buffer, &iview, image_layout, &clear_rect, clear_att.clearValue.color, 0,
-                                           &max_fast_clear_levels, false)
+                                           &max_fast_clear_levels, CALLER_METADATA_FILL_TRANSFER)
                : radv_can_fast_clear_depth(cmd_buffer, &iview, image_layout, clear_att.aspectMask, &clear_rect,
                                            clear_att.clearValue.depthStencil, 0, &clear_att.aspectMask,
-                                           &max_fast_clear_levels, false);
+                                           &max_fast_clear_levels, CALLER_METADATA_FILL_TRANSFER);
 
    if (support == FAST_CLEAR_INVALID_SPLIT_ZS_ASPECTS) {
       /* Check only the aspect that can be fast-cleared. This can only return FAST_CLEAR_VALID,
        * FAST_CLEAR_INVALID_SPLIT_LEVEL_RANGE, or FAST_CLEAR_INVALID_OTHER.
        */
       support = radv_can_fast_clear_depth(cmd_buffer, &iview, image_layout, clear_att.aspectMask, &clear_rect,
-                                          clear_att.clearValue.depthStencil, 0, NULL, &max_fast_clear_levels, false);
+                                          clear_att.clearValue.depthStencil, 0, NULL, &max_fast_clear_levels,
+                                          CALLER_METADATA_FILL_TRANSFER);
       assert(support != FAST_CLEAR_INVALID_SPLIT_ZS_ASPECTS);
       /* The image view will lose one aspect. */
       reduce_iview = true;

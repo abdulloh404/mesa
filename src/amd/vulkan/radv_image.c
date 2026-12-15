@@ -132,18 +132,18 @@ radv_surface_has_scanout(struct radv_device *device, const struct radv_image_cre
    return info->scanout;
 }
 
-static bool
-radv_image_get_allowed_fast_clear_for_image_size(const struct radv_device *device, const struct radv_image *image,
-                                                 bool is_attachment)
+static enum radv_fast_clear_allow_types
+radv_image_get_allowed_fast_clear_for_image_size(const struct radv_device *device, const struct radv_image *image)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
+   enum radv_fast_clear_allow_types allowed_mask = RADV_FAST_CLEAR_ALL_METADATA_FILLS;
 
    /* TODO: Don't return for GFX11.x here after microbenchmarking shows that disallowing small metadata fills is
     * faster.
     */
    if (pdev->info.gfx_level >= GFX11 ||
        pdev->drirc.performance.image_meta_path >= RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_AUTO)
-      return true;
+      return allowed_mask;
 
    /* Don't use radeon_surf because this function can be called before radeon_surf is initialized. */
    const uint64_t num_samples = (uint64_t)image->vk.extent.width * image->vk.extent.height * image->vk.extent.depth *
@@ -160,7 +160,7 @@ radv_image_get_allowed_fast_clear_for_image_size(const struct radv_device *devic
       const uint64_t size = num_samples * bpe;
 
       if (size < pdev->info.num_rb * per_rb_threshold)
-         return false;
+         allowed_mask &= ~RADV_FAST_CLEAR_ALL_GFX_QUEUE_METADATA_FILLS;
    } else {
       const unsigned bpe =
          (vk_format_has_depth(image->vk.format) ? vk_format_get_blocksize(vk_format_depth_only(image->vk.format)) : 0) +
@@ -171,11 +171,11 @@ radv_image_get_allowed_fast_clear_for_image_size(const struct radv_device *devic
          128 * 1024 * (!vk_format_has_stencil(image->vk.format) && image->vk.samples >= 4 ? 2 : 1);
 
       /* If the image is small, HTILE fills are slower than render clears if both are followed by draws. */
-      if (is_attachment && size < pdev->info.num_rb * per_rb_threshold)
-         return false;
+      if (size < pdev->info.num_rb * per_rb_threshold)
+         allowed_mask &= ~RADV_FAST_CLEAR_GFX_QUEUE_METADATA_FILL_ATTACHMENT;
    }
 
-   return true;
+   return allowed_mask;
 }
 
 static bool
@@ -1017,15 +1017,9 @@ radv_image_is_l2_coherent(const struct radv_device *device, const struct radv_im
  * Determine if the given image can be fast cleared.
  */
 static bool
-radv_image_can_fast_clear(const struct radv_device *device, const struct radv_image *image, bool is_attachment)
+radv_image_can_fast_clear(const struct radv_device *device, const struct radv_image *image)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
-   const struct radv_instance *instance = radv_physical_device_instance(pdev);
-
-   if (RADV_DEBUG(instance, NO_FAST_CLEARS) ||
-       pdev->drirc.performance.image_meta_path == RADV_IMAGE_META_PATH_FRAGMENT ||
-       pdev->drirc.performance.image_meta_path == RADV_IMAGE_META_PATH_COMPUTE)
-      return false;
 
    if (vk_format_is_color(image->vk.format)) {
       if (!radv_image_has_cmask(image) && !radv_image_has_dcc(image))
@@ -1047,7 +1041,31 @@ radv_image_can_fast_clear(const struct radv_device *device, const struct radv_im
    if (image->vk.image_type == VK_IMAGE_TYPE_3D)
       return false;
 
-   return radv_image_get_allowed_fast_clear_for_image_size(device, image, is_attachment);
+   return true;
+}
+
+/**
+ * This selects when fast clears can be used.
+ */
+static enum radv_fast_clear_allow_types
+radv_image_get_fast_clear_allowed_mask(const struct radv_device *device, const struct radv_image *image)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   const struct radv_instance *instance = radv_physical_device_instance(pdev);
+
+   if (RADV_DEBUG(instance, NO_FAST_CLEARS) ||
+       pdev->drirc.performance.image_meta_path == RADV_IMAGE_META_PATH_FRAGMENT ||
+       pdev->drirc.performance.image_meta_path == RADV_IMAGE_META_PATH_COMPUTE ||
+       !radv_image_can_fast_clear(device, image))
+      return 0;
+
+   enum radv_fast_clear_allow_types allowed_type = radv_image_get_allowed_fast_clear_for_image_size(device, image);
+
+   /* Don't use CMASK fast clears on compute queues. */
+   if (vk_format_is_color(image->vk.format) && radv_image_has_cmask(image) && !radv_image_has_dcc(image))
+      allowed_type &= ~RADV_FAST_CLEAR_COMPUTE_QUEUE_METADATA_FILL_TRANSFER;
+
+   return allowed_type;
 }
 
 /**
@@ -1062,7 +1080,7 @@ radv_image_use_comp_to_single(const struct radv_device *device, const struct rad
       return false;
 
    /* If the image can't be fast cleared, comp-to-single can't be used. */
-   if (!image->support_image_fast_clear && !image->support_attachment_fast_clear)
+   if (!(image->fast_clear_allowed_mask & RADV_FAST_CLEAR_ALL_METADATA_FILLS))
       return false;
 
    /* If the image doesn't have DCC, it can't be fast cleared using comp-to-single */
@@ -1383,8 +1401,7 @@ radv_image_create_layout(struct radv_device *device, struct radv_image_create_in
    if (pdev->info.gfx_level >= GFX10 && pdev->info.gfx_level < GFX12)
       radv_image_init_first_mip_pipe_misaligned(device, image);
 
-   image->support_image_fast_clear = radv_image_can_fast_clear(device, image, false);
-   image->support_attachment_fast_clear = radv_image_can_fast_clear(device, image, true);
+   image->fast_clear_allowed_mask = radv_image_get_fast_clear_allowed_mask(device, image);
    image->support_comp_to_single = radv_image_use_comp_to_single(device, image);
 
    radv_image_alloc_values(device, image);
@@ -1713,7 +1730,15 @@ radv_layout_can_fast_clear(const struct radv_device *device, const struct radv_i
    if (!(image->vk.usage & RADV_IMAGE_USAGE_WRITE_BITS))
       return false;
 
-   if (!image->support_image_fast_clear && !image->support_attachment_fast_clear)
+   enum radv_fast_clear_allow_types allowed_mask = image->fast_clear_allowed_mask;
+
+   if (!(queue_mask & BITFIELD_BIT(RADV_QUEUE_COMPUTE)))
+      allowed_mask &= ~RADV_FAST_CLEAR_COMPUTE_QUEUE_METADATA_FILL_TRANSFER;
+
+   if (!(queue_mask & BITFIELD_BIT(RADV_QUEUE_GENERAL)))
+      allowed_mask &= ~RADV_FAST_CLEAR_ALL_GFX_QUEUE_METADATA_FILLS;
+
+   if (!allowed_mask)
       return false;
 
    /* All images that support comp-to-single can be fast cleared on graphics/compute queues as long
