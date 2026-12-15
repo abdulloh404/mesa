@@ -1810,6 +1810,7 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 
    const bool global_rw =
       intr->intrinsic == nir_intrinsic_load_global ||
+      intr->intrinsic == nir_intrinsic_load_global_constant ||
       intr->intrinsic == nir_intrinsic_store_global;
 
    const bool ssbo_atomic =
