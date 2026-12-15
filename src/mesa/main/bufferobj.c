@@ -3829,13 +3829,15 @@ map_buffer_range(struct gl_context *ctx, struct gl_buffer_object *bufObj,
           length == bufObj->Mappings[MAP_CLIENT_POINTER].Length &&
           access == bufObj->Mappings[MAP_CLIENT_POINTER].AccessFlags) {
          void *map = bufferobj_map_client_pointer(ctx, bufObj);
-         if (!map) {
-            _mesa_error(ctx, GL_OUT_OF_MEMORY, "%s(map failed)", func);
+         if (map) {
+            return map;
+         } else if (bufObj->ClientPointerSize) {
+            _mesa_error(ctx, GL_OUT_OF_MEMORY, "%s(needs client pointer range: not an error)", func);
+            return NULL;
          }
-         return map;
-      } else {
-         _mesa_bufferobj_unmap(ctx, bufObj, MAP_CLIENT_POINTER);
       }
+
+      _mesa_bufferobj_unmap(ctx, bufObj, MAP_CLIENT_POINTER);
    }
 
    gl_map_buffer_index index = access & GL_MAP_CLIENT_POINTER_BIT_MESA ?
