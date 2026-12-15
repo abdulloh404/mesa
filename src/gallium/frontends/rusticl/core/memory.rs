@@ -221,11 +221,50 @@ impl ResourceAllocation {
         }
     }
 
+    /// Splits the entries at the bounds of `range` and returns the ones covering it.
+    fn split_valid_ranges<'a>(
+        valid_ranges: &'a mut Vec<ValidRange>,
+        range: &Range<usize>,
+    ) -> &'a mut [ValidRange] {
+        for pos in [range.start, range.end] {
+            let idx = valid_ranges.partition_point(|vr| vr.range.end <= pos);
+            if let Some(vr) = valid_ranges.get_mut(idx) {
+                if vr.range.start < pos {
+                    let tail = ValidRange {
+                        range: pos..vr.range.end,
+                        valid_on: vr.valid_on.clone(),
+                    };
+                    vr.range.end = pos;
+                    valid_ranges.insert(idx + 1, tail);
+                }
+            }
+        }
+
+        let start = valid_ranges.partition_point(|vr| vr.range.end <= range.start);
+        let end = valid_ranges.partition_point(|vr| vr.range.start < range.end);
+        &mut valid_ranges[start..end]
+    }
+
+    fn merge_valid_ranges(valid_ranges: &mut Vec<ValidRange>) {
+        valid_ranges.dedup_by(|next, prev| {
+            let merge = next.valid_on == prev.valid_on;
+            if merge {
+                prev.range.end = next.range.end;
+            }
+            merge
+        });
+    }
+
     /// Returns the GPU resource for the device `ctx` is associated with. It will transparently
     /// migrate the data to the GPU.
     /// TODO: add a map function to return a mapping to the resource of one device the data is valid
     ///       on instead of migrating if the user would simply map the resource anyway.
-    fn get_res_for_access(&self, ctx: &QueueContext, rw: RWFlags) -> CLResult<&PipeResourceOwned> {
+    fn get_res_for_access(
+        &self,
+        ctx: &QueueContext,
+        rw: RWFlags,
+        range: Range<usize>,
+    ) -> CLResult<&PipeResourceOwned> {
         let dev = ctx.dev;
         let dev_entity = ResourceValidityEntity::Device(dev);
         let to_res = self.res.get(dev).ok_or(CL_OUT_OF_HOST_MEMORY)?;
@@ -239,7 +278,7 @@ impl ResourceAllocation {
             return Err(CL_OUT_OF_HOST_MEMORY);
         };
 
-        for vr in valid_ranges.iter_mut() {
+        for vr in Self::split_valid_ranges(&mut valid_ranges, &range) {
             let offset = vr.range.start;
             let size = vr.range.len();
             let valid_on = &mut vr.valid_on;
@@ -349,6 +388,8 @@ impl ResourceAllocation {
             }
         }
 
+        Self::merge_valid_ranges(&mut valid_ranges);
+
         Ok(to_res)
     }
 
@@ -365,7 +406,7 @@ impl ResourceAllocation {
             return Err(CL_OUT_OF_HOST_MEMORY);
         };
 
-        for vr in valid_ranges.iter_mut() {
+        for vr in Self::split_valid_ranges(&mut valid_ranges, &(0..usize::MAX)) {
             let offset = vr.range.start;
             let size = vr.range.len();
             let valid_on = &mut vr.valid_on;
@@ -434,6 +475,8 @@ impl ResourceAllocation {
                 valid_on.extend_from_slice(&self.hostptr_devs);
             }
         }
+
+        Self::merge_valid_ranges(&mut valid_ranges);
 
         Ok(())
     }
@@ -556,7 +599,8 @@ impl Allocation {
         ctx: &QueueContext,
         rw: RWFlags,
     ) -> CLResult<&PipeResourceOwned> {
-        self.get_real_resource().get_res_for_access(ctx, rw)
+        self.get_real_resource()
+            .get_res_for_access(ctx, rw, 0..usize::MAX)
     }
 
     /// Migrates the content to the host. Fails if there is no host ptr.
