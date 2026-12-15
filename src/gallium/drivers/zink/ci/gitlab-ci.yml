@@ -230,27 +230,42 @@ zink-tu-a750:
     ZINK_DEBUG: validation
 
 ############### Combined testing (GL, GLES, Piglit) on NVK / RADV
-zink-nvk-ga106-valve:
+zink-nvk-ga106-valve-full:
   timeout: 35m
   extends:
-    - .zink-nvk-test-valve
+    - .zink-nvk-test-valve-full
     - .zink-nvk-manual-rules
     - .nvk-ga106-valve
+    - .zink-nvk-test-minimal-warnings  # TODO: To be removed when the `errored - disabling channel` errors are addressed
   variables:
     HWCI_START_WESTON: 1
     GPU_VERSION: zink-nvk-ga106
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 33  # usual run time: 25 min
 
 zink-nvk-ad107-valve:
-  timeout: 35m
+  timeout: 15m
   extends:
     - .zink-nvk-test-valve
     - .zink-nvk-manual-rules
     - .nvk-ad107-valve
+    - .zink-nvk-test-minimal-warnings  # TODO: To be removed when the `errored - disabling channel` errors are addressed
   variables:
     HWCI_START_WESTON: 1
     GPU_VERSION: zink-nvk-ad107
-    CI_TRON_TIMEOUT__OVERALL__MINUTES: 33  # usual run time: 25min
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 13
+
+zink-nvk-ad107-valve-full:
+  timeout: 20m
+  extends:
+    - .zink-nvk-test-valve-full
+    - .zink-nvk-manual-rules
+    - .nvk-ad107-valve
+    - .zink-nvk-test-minimal-warnings  # TODO: To be removed when the `errored - disabling channel` errors are addressed
+  variables:
+    HWCI_START_WESTON: 1
+    GPU_VERSION: zink-nvk-ad107
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 18  # usual run time: 16min
+  parallel: 2
 
 zink-radv-polaris10-valve:
   extends:
