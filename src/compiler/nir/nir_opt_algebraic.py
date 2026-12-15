@@ -1165,6 +1165,12 @@ for s in [8, 16, 32, 64]:
     ])
 
 optimizations.extend([
+   # These comparison only care about the high bit.
+   (('ilt', ('ixor(is_used_once)', a, '#b(is_positive_int)'), 0), ('ilt', a, 0)),
+   (('ilt', ('ior(is_used_once)', a, '#b(is_positive_int)'), 0), ('ilt', a, 0)),
+   (('ige', ('ixor(is_used_once)', a, '#b(is_positive_int)'), 0), ('ige', a, 0)),
+   (('ige', ('ior(is_used_once)', a, '#b(is_positive_int)'), 0), ('ige', a, 0)),
+
    (('fmin', a, ('fneg', a)), ('fneg', ('fabs', a))),
    (('imin', a, ('ineg', a)), ('ineg', ('iabs', a))),
    (('fmin', a, ('fneg', ('fabs', a))), ('fneg', ('fabs', a))),
@@ -1832,6 +1838,7 @@ optimizations.extend([
    (('ior', a, ('inot', a)), -1),
    (('ixor', a, a), 0),
    (('ixor', a, 0), a),
+   (('ixor', a, ('inot', a)), -1),
    (('ixor', a, ('ixor', a, b)), b),
    (('ixor', a, -1), ('inot', a)),
    (('inot', ('inot', a)), a),
@@ -3928,11 +3935,23 @@ late_optimizations = [
 ]
 
 for int_sz in (8, 16, 32):
+    uintmax = (1 << int_sz) - 1
+    intmax = (1 << (int_sz - 1)) - 1
+    intmin = 1 << (int_sz - 1)
+
+    # Encoding a 0 is often cheaper than other immediates
+    (('uge', a, intmin), ('ilt', a, 0)),
+    (('ult', a, intmin), ('ige', a, 0)),
+    (('ige', uintmax, a), ('ilt', a, 0)),
+    (('ilt', uintmax, a), ('ige', a, 0)),
+    (('ult', intmax, a), ('ilt', a, 0)),
+    (('uge', intmax, a), ('ige', a, 0)),
+
     # Note: Python's float is 64-bit, so it should be able to exactly
     # represent these values for upto 32 bits.
-    uintmax = float((1 << int_sz) - 1)
-    intmax = float((1 << (int_sz - 1)) - 1)
-    intmin = float(1 << (int_sz - 1))
+    uintmax = float(uintmax)
+    intmax = float(intmax)
+    intmin = float(intmin)
 
     # Don't generate patterns that try to emit saturating conversion from
     # 64-bit float to 8-bit integer. These are generally not supported by any
