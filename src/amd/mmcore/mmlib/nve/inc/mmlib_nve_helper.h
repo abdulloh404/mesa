@@ -4,6 +4,7 @@
 
 #pragma once
 #include "mmlib.h"
+#include "mmlib_encode.h"
 #include <new> // For placement new
 #include <cstdint>
 
@@ -145,6 +146,24 @@ namespace Nve
             uint32 numBytes)  ///< Byte count to convert.
         {
             return AlignValue(numBytes, static_cast<uint32>(sizeof(uint32))) / sizeof(uint32);
+        }
+
+        static uint32 GetChromaHeightPitch(uint32_t ref_luma_height_pitch, mmlib_video_subsample sampling)
+        {
+            if (sampling == MMLIB_YUV_400)
+            {
+                return 0;
+            }
+            else if (sampling == MMLIB_YUV_420)
+            {
+                return ref_luma_height_pitch >> 1;
+            }
+            else if (sampling == MMLIB_YUV_444)
+            {
+                return ref_luma_height_pitch << 1;
+            }
+
+            return 0;
         }
 
         static bool IsLargerThan4k(uint32 width, uint32 height)
