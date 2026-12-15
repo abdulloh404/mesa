@@ -35,6 +35,7 @@
 #include "pipe/p_context.h"
 #include "pipe/p_screen.h"
 #include "util/u_atomic.h"
+#include "util/set.h"
 #include "util/u_upload_mgr.h"
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_builder.h"
@@ -43,6 +44,7 @@
 #include "intel/compiler/elk/elk_nir.h"
 #include "crocus_context.h"
 #include "crocus_resource.h"
+#include "crocus_program_cache_size.h"
 
 struct keybox {
    uint16_t size;
@@ -112,107 +114,187 @@ crocus_find_previous_compile(const struct crocus_context *ice,
    return NULL;
 }
 
-/**
- * Look for an existing entry in the cache that has identical assembly code.
- *
- * This is useful for programs generating shaders at runtime, where multiple
- * distinct shaders (from an API perspective) may compile to the same assembly
- * in our backend.  This saves space in the program cache buffer.
- */
-static const struct crocus_compiled_shader *
-find_existing_assembly(struct hash_table *cache, void *map,
-                       const void *assembly, unsigned assembly_size)
+static uint32_t
+slot_hash(const void *key)
 {
-   hash_table_foreach (cache, entry) {
-      const struct crocus_compiled_shader *existing = entry->data;
-
-      if (existing->map_size != assembly_size)
-         continue;
-
-      if (memcmp(map + existing->offset, assembly, assembly_size) == 0)
-         return existing;
-   }
-   return NULL;
+   const struct crocus_shader_slot *slot = key;
+   return slot->hash;
 }
 
-static void
-crocus_cache_new_bo(struct crocus_context *ice,
-                    uint32_t new_size)
+static bool
+slot_equals(const void *a, const void *b)
+{
+   const struct crocus_shader_slot *x = a, *y = b;
+   return x->size == y->size && memcmp(x->data, y->data, x->size) == 0;
+}
+
+/**
+ * Copy the live slots into a new BO of \p new_size: at their offsets
+ * (\p keep_offsets, an upload growing a full BO) or packed from offset 0
+ * (a compaction, which moves every offset).  The old BO is released here;
+ * batches that used it hold their own reference until they retire, so
+ * assembly the GPU may still read is never overwritten.  When the new BO
+ * cannot be allocated or mapped, nothing changes and false is returned.
+ */
+static bool
+crocus_program_cache_new_bo(struct crocus_context *ice, uint32_t new_size,
+                            bool keep_offsets)
 {
    struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
-   struct crocus_bo *new_bo;
-   new_bo = crocus_bo_alloc(screen->bufmgr, "program cache", new_size);
-
-   void *map = crocus_bo_map(NULL, new_bo, MAP_READ | MAP_WRITE |
+   struct crocus_bo *bo =
+      crocus_bo_alloc(screen->bufmgr, "program cache", new_size);
+   if (!bo)
+      return false;
+   void *map = crocus_bo_map(NULL, bo, MAP_READ | MAP_WRITE |
                              MAP_ASYNC | MAP_PERSISTENT);
-
-   if (ice->shaders.cache_next_offset != 0) {
-      memcpy(map, ice->shaders.cache_bo_map, ice->shaders.cache_next_offset);
+   if (!map) {
+      crocus_bo_unreference(bo);
+      return false;
    }
+
+   uint32_t offset = 0;
+   set_foreach(ice->shaders.slots, entry) {
+      struct crocus_shader_slot *slot = (void *)entry->key;
+      if (!keep_offsets) {
+         slot->offset = offset;
+         offset += align(slot->size, 64);
+      }
+      memcpy(map + slot->offset, slot->data, slot->size);
+   }
+   if (keep_offsets)
+      offset = ice->shaders.cache_next_offset;
 
    crocus_bo_unmap(ice->shaders.cache_bo);
    crocus_bo_unreference(ice->shaders.cache_bo);
-   ice->shaders.cache_bo = new_bo;
+   ice->shaders.cache_bo = bo;
    ice->shaders.cache_bo_map = map;
+   ice->shaders.cache_next_offset = offset;
 
-   if (screen->devinfo.ver <= 5) {
-      /* reemit all shaders on GEN4 only. */
-      ice->state.dirty |= CROCUS_DIRTY_CLIP | CROCUS_DIRTY_RASTER |
-         CROCUS_DIRTY_WM;
-      ice->state.stage_dirty |= CROCUS_STAGE_DIRTY_VS;
+   if (keep_offsets) {
+      /* As the BO only moved: re-emit what carries its address. */
+      if (screen->devinfo.ver <= 5) {
+         ice->state.dirty |= CROCUS_DIRTY_CLIP | CROCUS_DIRTY_RASTER |
+            CROCUS_DIRTY_WM;
+         ice->state.stage_dirty |= CROCUS_STAGE_DIRTY_VS;
+      }
+   } else {
+      /* Every shader offset changed.  Not the streamout buffers and SVBI:
+       * re-emitting them would reset the write offsets of an active
+       * transform feedback (see DEBUG_REEMIT in crocus_draw.c).
+       */
+      ice->state.dirty |= ~(CROCUS_DIRTY_GEN7_SO_BUFFERS |
+                            CROCUS_DIRTY_GEN6_SVBI);
+      ice->state.stage_dirty = ~0ull;
    }
    ice->batches[CROCUS_BATCH_RENDER].state_base_address_emitted = false;
    ice->batches[CROCUS_BATCH_COMPUTE].state_base_address_emitted = false;
-   /* unset state base address */
-}
-
-static uint32_t
-crocus_alloc_item_data(struct crocus_context *ice, uint32_t size)
-{
-   if (ice->shaders.cache_next_offset + size > ice->shaders.cache_bo->size) {
-      uint32_t new_size = ice->shaders.cache_bo->size * 2;
-      while (ice->shaders.cache_next_offset + size > new_size)
-         new_size *= 2;
-
-      crocus_cache_new_bo(ice, new_size);
-   }
-   uint32_t offset = ice->shaders.cache_next_offset;
-
-   /* Programs are always 64-byte aligned, so set up the next one now */
-   ice->shaders.cache_next_offset = align(offset + size, 64);
-   return offset;
+   return true;
 }
 
 /**
- * A new variant in this context's cache table, its assembly in the program
- * cache BO.
+ * At a safe point - the start of a draw or a dispatch, before any shader
+ * is looked up and while nothing holds an offset - move the live slots
+ * into a BO sized for them when it would shrink or over half of it is
+ * dead.  The only place offsets change.
+ */
+void
+crocus_program_cache_compact(struct crocus_context *ice)
+{
+   const uint32_t size = ice->shaders.cache_bo->size;
+   const uint32_t live = ice->shaders.slots_live;
+
+   if (!crocus_program_cache_should_compact(size, live,
+                                            ice->shaders.cache_next_offset))
+      return;
+
+   const uint32_t new_size = crocus_program_cache_next_size(size, live, 0);
+   if (!crocus_program_cache_new_bo(ice, new_size, false)) {
+      /* Keep the old BO: correct, only less compact */
+      perf_debug(&ice->dbg, "crocus: program cache compaction failed\n");
+      return;
+   }
+   perf_debug(&ice->dbg,
+              "crocus: program cache compaction: live %u B, size %u -> %u B\n",
+              live, size, new_size);
+}
+
+/**
+ * The slot holding \p assembly: an existing one with the same bytes (as
+ * programs generated at runtime often compile to the same thing), or a new
+ * one appended to the BO, growing it when full.  Never moves an offset
+ * (see crocus_program_cache_compact).  Takes a reference.  NULL when the
+ * BO is full and a bigger one cannot be allocated.
+ */
+struct crocus_shader_slot *
+crocus_shader_slot_upload(struct crocus_context *ice, const void *assembly,
+                          uint32_t size)
+{
+   const uint32_t hash = _mesa_hash_data(assembly, size);
+   struct crocus_shader_slot probe = {
+      .size = size, .hash = hash, .data = (void *)assembly,
+   };
+   struct set_entry *entry =
+      _mesa_set_search_pre_hashed(ice->shaders.slots, hash, &probe);
+   if (entry) {
+      struct crocus_shader_slot *slot = (void *)entry->key;
+      slot->refcount++;
+      return slot;
+   }
+
+   const uint32_t need = align(size, 64);
+   const uint32_t used = ice->shaders.cache_next_offset;
+   if (used + need > ice->shaders.cache_bo->size &&
+       !crocus_program_cache_new_bo(ice,
+          crocus_program_cache_grow_size(ice->shaders.cache_bo->size, used,
+                                         need), true))
+      return NULL;   /* no room and no bigger BO: the caller fails */
+
+   struct crocus_shader_slot *slot =
+      rzalloc(ice->shaders.slots, struct crocus_shader_slot);
+   slot->offset = ice->shaders.cache_next_offset;
+   slot->size = size;
+   slot->refcount = 1;
+   slot->hash = hash;
+   slot->data = ralloc_memdup(slot, assembly, size);
+   memcpy(ice->shaders.cache_bo_map + slot->offset, assembly, size);
+
+   ice->shaders.cache_next_offset += need;
+   ice->shaders.slots_live += need;
+   _mesa_set_add_pre_hashed(ice->shaders.slots, hash, slot);
+   return slot;
+}
+
+/** Drop a reference; at zero the slot's bytes are dead until a compaction. */
+void
+crocus_shader_slot_unref(struct crocus_context *ice,
+                         struct crocus_shader_slot *slot)
+{
+   assert(slot->refcount > 0);
+   if (--slot->refcount)
+      return;
+
+   _mesa_set_remove_key(ice->shaders.slots, slot);
+   ice->shaders.slots_live -= align(slot->size, 64);
+   ralloc_free(slot);
+}
+
+/**
+ * A new variant in this context's cache table, its assembly in a slot.
+ * NULL when there is no room for the assembly.
  */
 static struct crocus_compiled_shader *
 crocus_new_variant(struct crocus_context *ice,
                    enum crocus_program_cache_id cache_id, uint32_t key_size,
                    const void *key, const void *assembly, uint32_t asm_size)
 {
-   struct hash_table *cache = ice->shaders.cache;
+   struct crocus_shader_slot *slot =
+      crocus_shader_slot_upload(ice, assembly, asm_size);
+   if (!slot)
+      return NULL;
+
    struct crocus_compiled_shader *shader =
-      rzalloc_size(cache, sizeof(struct crocus_compiled_shader));
-   const struct crocus_compiled_shader *existing = find_existing_assembly(
-      cache, ice->shaders.cache_bo_map, assembly, asm_size);
-
-   /* If we can find a matching prog in the cache already, then reuse the
-    * existing stuff without creating new copy into the underlying buffer
-    * object.  This is notably useful for programs generating shaders at
-    * runtime, where multiple shaders may compile to the same thing in our
-    * backend.
-    */
-   if (existing) {
-      shader->offset = existing->offset;
-      shader->map_size = existing->map_size;
-   } else {
-      shader->offset = crocus_alloc_item_data(ice, asm_size);
-      shader->map_size = asm_size;
-
-      memcpy(ice->shaders.cache_bo_map + shader->offset, assembly, asm_size);
-   }
+      rzalloc_size(ice->shaders.cache, sizeof(struct crocus_compiled_shader));
+   shader->slot = slot;
 
    struct keybox *keybox = make_keybox(shader, cache_id, key, key_size);
    _mesa_hash_table_insert(ice->shaders.cache, keybox, shader);
@@ -235,6 +317,14 @@ crocus_upload_shader(struct crocus_context *ice,
 {
    struct crocus_compiled_shader *shader =
       crocus_new_variant(ice, cache_id, key_size, key, assembly, asm_size);
+   if (!shader) {
+      if (prog_data_size > 16)
+         ralloc_free(prog_data->param);
+      ralloc_free(prog_data);
+      ralloc_free(streamout);
+      ralloc_free(system_values);
+      return NULL;
+   }
 
    shader->prog_data = prog_data;
    shader->prog_data_size = prog_data_size;
@@ -305,6 +395,10 @@ crocus_adopt_binary(struct crocus_context *ice,
    struct crocus_compiled_shader *shader =
       crocus_new_variant(ice, cache_id, key_size, key, bin->assembly,
                          bin->asm_size);
+   if (!shader) {
+      crocus_shader_binary_unref(bin);
+      return NULL;
+   }
 
    shader->binary = bin;
    shader->prog_data = bin->prog_data;
@@ -331,7 +425,7 @@ crocus_blorp_lookup_shader(struct blorp_batch *blorp_batch, const void *key,
    if (!shader)
       return false;
 
-   *kernel_out = shader->offset;
+   *kernel_out = crocus_shader_offset(shader);
    *((void **)prog_data_out) = shader->prog_data;
 
    return true;
@@ -360,8 +454,10 @@ crocus_blorp_upload_shader(struct blorp_batch *blorp_batch, uint32_t stage,
    struct crocus_compiled_shader *shader = crocus_upload_shader(
       ice, CROCUS_CACHE_BLORP, key_size, key, kernel, kernel_size, prog_data,
       prog_data_size, NULL, NULL, 0, 0, &bt);
+   if (!shader)
+      return false;
 
-   *kernel_out = shader->offset;
+   *kernel_out = crocus_shader_offset(shader);
    *((void **)prog_data_out) = shader->prog_data;
 
    return true;
@@ -373,9 +469,12 @@ crocus_init_program_cache(struct crocus_context *ice)
    struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
    ice->shaders.cache =
       _mesa_hash_table_create(ice, keybox_hash, keybox_equals);
+   ice->shaders.slots = _mesa_set_create(ice, slot_hash, slot_equals);
+   ice->shaders.slots_live = 0;
 
    ice->shaders.cache_bo =
-      crocus_bo_alloc(screen->bufmgr, "program_cache", 16384);
+      crocus_bo_alloc(screen->bufmgr, "program_cache",
+                      CROCUS_PROGRAM_CACHE_MIN_SIZE);
    ice->shaders.cache_bo_map =
       crocus_bo_map(NULL, ice->shaders.cache_bo,
                     MAP_READ | MAP_WRITE | MAP_ASYNC | MAP_PERSISTENT);
@@ -400,6 +499,7 @@ crocus_destroy_program_cache(struct crocus_context *ice)
       crocus_shader_binary_unref(shader->binary);
    }
    ralloc_free(ice->shaders.cache);
+   ralloc_free(ice->shaders.slots);
 }
 
 static const char *
@@ -430,7 +530,7 @@ crocus_print_program_cache(struct crocus_context *ice)
       const struct keybox *keybox = entry->key;
       struct crocus_compiled_shader *shader = entry->data;
       fprintf(stderr, "%s:\n", cache_name(keybox->cache_id));
-      elk_disassemble(isa, ice->shaders.cache_bo_map + shader->offset, 0,
+      elk_disassemble(isa, shader->slot->data, 0,
                       shader->prog_data->program_size, NULL, stderr);
    }
 }
