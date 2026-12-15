@@ -626,6 +626,7 @@ impl PushBuilder {
             cbufs: qmd_cbufs,
             dependence_counter,
             hw_dependence_counter,
+            slm_size_hi: 0,
         };
 
         let qmd = qmd_heap.alloc_qmd()?;

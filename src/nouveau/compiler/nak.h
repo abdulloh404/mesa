@@ -312,6 +312,8 @@ struct nak_qmd_info {
    uint16_t dependence_counter;
    uint16_t hw_dependence_counter;
    struct nak_qmd_cbuf cbufs[8];
+
+   uint32_t slm_size_hi; /* Used by trap handler for register save/restore. */
 };
 
 #define NAK_QMD_ALIGN_B 256

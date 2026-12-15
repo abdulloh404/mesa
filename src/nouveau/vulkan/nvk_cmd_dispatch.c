@@ -213,6 +213,7 @@ nvk_cmd_upload_qmd(struct nvk_cmd_buffer *cmd,
          },
          .dependence_counter = 0,
          .hw_dependence_counter = 0,
+         .slm_size_hi = dev->trap_ctx.handler.slm_size,
       };
 
       assert(shader->cbuf_map.cbuf_count <= ARRAY_SIZE(qmd_info.cbufs));

@@ -238,6 +238,9 @@ nvk_queue_slm_state_update(struct nvk_queue *queue,
    struct nvk_device *dev = nvk_queue_device(queue);
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
 
+   if (pdev->debug_flags & NVK_DEBUG_INSTALL_TRAP_HANDLER)
+      bytes_per_warp += dev->trap_ctx.handler.slm_size * 32;
+
    /* The hardware seems to require this alignment for
     * NV9097_SET_SHADER_LOCAL_MEMORY_E_DEFAULT_SIZE_PER_WARP
     */
