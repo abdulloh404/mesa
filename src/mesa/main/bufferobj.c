@@ -211,8 +211,20 @@ storage_flags_to_buffer_flags(GLbitfield storageFlags)
 static inline bool
 buffer_usage_client_pointer(GLenum usage)
 {
+   /* return usage >= GL_CLIENT_POINTER_STREAM_DRAW_MESA &&
+    *       usage <= GL_CLIENT_POINTER_DYNAMIC_COPY_MESA;
+    *
+    * The enum values for the client pointer static and
+    * dynamic frequencies don't match those of the regular
+    * usage enums.
+    *
+    * Until this is merged in
+    * https://github.com/KhronosGroup/OpenGL-Registry/pull/690
+    * manually support the ABI used by Wine.
+    */
    return usage >= GL_CLIENT_POINTER_STREAM_DRAW_MESA &&
-          usage <= GL_CLIENT_POINTER_DYNAMIC_COPY_MESA;
+          usage <= GL_CLIENT_POINTER_STREAM_DRAW_MESA +
+            (GL_DYNAMIC_COPY - GL_STREAM_DRAW);
 }
 
 /* masks out CLIENT_POINTER */
