@@ -57,6 +57,30 @@ enum radeon_bo_flag { /* bitfield */
                       RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE = (1 << 17),
 };
 
+enum radv_cs_domain_mode {
+   RADV_CS_DOMAIN_AUTO,
+   RADV_CS_DOMAIN_VRAM,
+   RADV_CS_DOMAIN_GTT,
+};
+
+/* Options passed to the winsys at creation. Backends ignore the ones that don't apply to them. */
+struct radv_winsys_options {
+   bool is_virtio;
+   bool vm_pad_1page;
+
+   /* Debugging */
+   bool debug_all_bos;
+   bool debug_log_bos;
+   bool debug_vm;
+   bool dump_ibs;
+   bool dump_bo_history;
+
+   /* Memory placement */
+   bool gtt_spill;
+   bool always_valid_bos;
+   enum radv_cs_domain_mode cs_domain_mode;
+};
+
 enum radeon_ctx_priority {
    RADEON_CTX_PRIORITY_INVALID = -1,
    RADEON_CTX_PRIORITY_LOW = 0,

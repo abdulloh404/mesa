@@ -168,7 +168,7 @@ radv_amdgpu_winsys_unreserve_vmid(struct radeon_winsys *rws)
 }
 
 VkResult
-radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct radv_amdgpu_winsys_options *options,
+radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct radv_winsys_options *options,
                           struct radeon_winsys **winsys)
 {
    VkResult result = VK_SUCCESS;
