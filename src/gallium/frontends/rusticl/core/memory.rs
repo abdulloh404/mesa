@@ -44,7 +44,6 @@ use std::os::raw::c_void;
 use std::ptr;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::MutexGuard;
 
 struct Mapping<T> {
     layout: Layout,
@@ -182,7 +181,7 @@ impl ResourceAllocation {
     ///
     /// valid_on needs to be a Vec with at least one element, will panic otherwise.
     fn get_best_valid_entity_for_transfer(
-        valid_on: &MutexGuard<Vec<ResourceValidityEntity>>,
+        valid_on: &[ResourceValidityEntity],
     ) -> ResourceValidityEntity {
         // We want to avoid having to copy over the PCIe bus, so we prefer an entity which is either
         // the host itself or a device using host memory.
