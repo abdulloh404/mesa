@@ -580,6 +580,20 @@ struct crocus_context {
        */
       struct util_dynarray pending_release;
 
+      /** In crocus_screen::contexts */
+      struct list_head screen_link;
+      /**
+       * program_ids, deleted_program_ids and deleted_pending are written by
+       * any driver thread deleting a shader (under deleted_lock); the
+       * cache table only by this context's own thread.
+       */
+      simple_mtx_t deleted_lock;
+      /** API shaders this context has variants of */
+      struct set *program_ids;
+      /** Deleted shaders whose variants this context still has to drop */
+      struct util_dynarray deleted_program_ids;
+      uint32_t deleted_pending;
+
       struct crocus_bo *cache_bo;
       uint32_t cache_next_offset;
       void *cache_bo_map;
@@ -1018,6 +1032,9 @@ void crocus_bind_variant(struct crocus_context *ice,
 void crocus_release_pending_variants(struct crocus_context *ice);
 void crocus_remove_program_variants(struct crocus_context *ice,
                                     unsigned program_id);
+void crocus_notify_program_deleted(struct crocus_screen *screen,
+                                   unsigned program_id);
+void crocus_drain_deleted_programs(struct crocus_context *ice);
 
 static inline uint32_t
 crocus_shader_offset(const struct crocus_compiled_shader *shader)

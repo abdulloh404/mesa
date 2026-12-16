@@ -2946,11 +2946,19 @@ crocus_delete_shader_state(struct pipe_context *ctx, void *state, mesa_shader_st
       pipe_resource_reference(&ish->const_data_state.res, NULL);
    }
 
-   /* This context's variants of the shader; bound ones live until unbound */
-   crocus_remove_program_variants(ice, ish->program_id);
+   /* Every context with variants of the shader drops them at its next draw
+    * or dispatch; bound ones live until unbound.
+    */
+   crocus_notify_program_deleted((struct crocus_screen *)ctx->screen,
+                                 ish->program_id);
 
    crocus_shader_binary_unref(ish->precompiled);
    free(ish->precompiled_key);
+
+   /* This context runs here, on its own thread: drop its variants now
+    * rather than at its next draw (it may not draw again for a while).
+    */
+   crocus_drain_deleted_programs(ice);
 
    ralloc_free(ish->nir);
    free(ish);

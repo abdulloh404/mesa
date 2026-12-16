@@ -35,6 +35,7 @@
 #include "pipe/p_context.h"
 #include "pipe/p_screen.h"
 #include "util/u_atomic.h"
+#include "util/hash_table.h"
 #include "util/set.h"
 #include "util/u_upload_mgr.h"
 #include "compiler/nir/nir.h"
@@ -340,6 +341,56 @@ crocus_remove_program_variants(struct crocus_context *ice, unsigned program_id)
    }
 }
 
+/**
+ * A shader was deleted (in any context's driver thread): queue its
+ * program_id to every context that has variants of it.  Each context
+ * drops them itself, in crocus_drain_deleted_programs().
+ */
+void
+crocus_notify_program_deleted(struct crocus_screen *screen,
+                              unsigned program_id)
+{
+   const void *key = (const void *)(uintptr_t)program_id;
+
+   simple_mtx_lock(&screen->contexts_lock);
+   list_for_each_entry(struct crocus_context, ice, &screen->contexts,
+                       shaders.screen_link) {
+      simple_mtx_lock(&ice->shaders.deleted_lock);
+      struct set_entry *entry = _mesa_set_search(ice->shaders.program_ids, key);
+      if (entry) {
+         _mesa_set_remove(ice->shaders.program_ids, entry);
+         util_dynarray_append(&ice->shaders.deleted_program_ids, program_id);
+         p_atomic_inc(&ice->shaders.deleted_pending);
+      }
+      simple_mtx_unlock(&ice->shaders.deleted_lock);
+   }
+   simple_mtx_unlock(&screen->contexts_lock);
+}
+
+/**
+ * Drop this context's variants of deleted shaders.  Called by the
+ * context's own thread at the start of a draw or a dispatch.
+ */
+void
+crocus_drain_deleted_programs(struct crocus_context *ice)
+{
+   if (!p_atomic_read(&ice->shaders.deleted_pending))
+      return;
+
+   struct util_dynarray ids;
+   util_dynarray_init(&ids, NULL);
+
+   simple_mtx_lock(&ice->shaders.deleted_lock);
+   util_dynarray_append_dynarray(&ids, &ice->shaders.deleted_program_ids);
+   util_dynarray_clear(&ice->shaders.deleted_program_ids);
+   p_atomic_set(&ice->shaders.deleted_pending, 0);
+   simple_mtx_unlock(&ice->shaders.deleted_lock);
+
+   util_dynarray_foreach(&ids, unsigned, id)
+      crocus_remove_program_variants(ice, *id);
+   util_dynarray_fini(&ids);
+}
+
 /** Drop a reference; at zero the slot's bytes are dead until a compaction. */
 void
 crocus_shader_slot_unref(struct crocus_context *ice,
@@ -373,6 +424,18 @@ crocus_new_variant(struct crocus_context *ice,
       rzalloc_size(ice->shaders.cache, sizeof(struct crocus_compiled_shader));
    pipe_reference_init(&shader->ref, 1);   /* the cache table's */
    shader->slot = slot;
+
+   const struct elk_base_prog_key *base = key;
+   if (cache_id <= CROCUS_CACHE_CS && base->program_string_id) {
+      /* A variant of an API shader: a deletion has to reach this context.
+       * The passthrough TCS (id 0) has no API shader to delete; its
+       * variants stay, bounded by its key space like blorp, clip and sf.
+       */
+      simple_mtx_lock(&ice->shaders.deleted_lock);
+      _mesa_set_add(ice->shaders.program_ids,
+                    (void *)(uintptr_t)base->program_string_id);
+      simple_mtx_unlock(&ice->shaders.deleted_lock);
+   }
 
    struct keybox *keybox = make_keybox(shader, cache_id, key, key_size);
    _mesa_hash_table_insert(ice->shaders.cache, keybox, shader);
@@ -551,6 +614,16 @@ crocus_init_program_cache(struct crocus_context *ice)
    ice->shaders.slots_live = 0;
    util_dynarray_init(&ice->shaders.pending_release, ice);
 
+   simple_mtx_init(&ice->shaders.deleted_lock, mtx_plain);
+   ice->shaders.program_ids =
+      _mesa_set_create(ice, _mesa_hash_pointer, _mesa_key_pointer_equal);
+   util_dynarray_init(&ice->shaders.deleted_program_ids, ice);
+   ice->shaders.deleted_pending = 0;
+
+   simple_mtx_lock(&screen->contexts_lock);
+   list_addtail(&ice->shaders.screen_link, &screen->contexts);
+   simple_mtx_unlock(&screen->contexts_lock);
+
    ice->shaders.cache_bo =
       crocus_bo_alloc(screen->bufmgr, "program_cache",
                       CROCUS_PROGRAM_CACHE_MIN_SIZE);
@@ -562,6 +635,15 @@ crocus_init_program_cache(struct crocus_context *ice)
 void
 crocus_destroy_program_cache(struct crocus_context *ice)
 {
+   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
+
+   simple_mtx_lock(&screen->contexts_lock);
+   list_del(&ice->shaders.screen_link);
+   simple_mtx_unlock(&screen->contexts_lock);
+   simple_mtx_destroy(&ice->shaders.deleted_lock);
+   util_dynarray_fini(&ice->shaders.deleted_program_ids);
+   ralloc_free(ice->shaders.program_ids);
+
    /* Drop every reference, so variants free their slots and binaries */
    for (int i = 0; i < MESA_SHADER_STAGES; i++)
       crocus_bind_variant(ice, &ice->shaders.prog[i], NULL);

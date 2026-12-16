@@ -27,6 +27,8 @@
 #include "pipe/p_state.h"
 #include "frontend/drm_driver.h"
 #include "util/disk_cache.h"
+#include "util/list.h"
+#include "util/simple_mtx.h"
 #include "util/slab.h"
 #include "util/u_screen.h"
 #include "intel/dev/intel_device_info.h"
@@ -189,6 +191,13 @@ struct crocus_screen {
 
    /** Global program_string_id counter (see get_program_string_id()) */
    unsigned program_id;
+
+   /**
+    * Every live context (crocus_context::screen_link): a deleted shader
+    * may have variants in any context sharing it.
+    */
+   simple_mtx_t contexts_lock;
+   struct list_head contexts;
 
    /** Precompile shaders at link time?  (Can be disabled for debugging.) */
    bool precompile;

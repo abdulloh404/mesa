@@ -466,6 +466,7 @@ crocus_get_timestamp(struct pipe_screen *pscreen)
 void
 crocus_screen_destroy(struct crocus_screen *screen)
 {
+   simple_mtx_destroy(&screen->contexts_lock);
    intel_perf_free(screen->perf_cfg);
    u_transfer_helper_destroy(screen->base.transfer_helper);
    crocus_bufmgr_unref(screen->bufmgr);
@@ -574,6 +575,8 @@ crocus_screen_create(int fd, const struct pipe_screen_config *config)
    }
 
    p_atomic_set(&screen->refcount, 1);
+   simple_mtx_init(&screen->contexts_lock, mtx_plain);
+   list_inithead(&screen->contexts);
 
    screen->aperture_bytes = get_aperture_size(fd);
    screen->aperture_threshold = screen->aperture_bytes * 3 / 4;
