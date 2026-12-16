@@ -502,6 +502,12 @@ iris_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
       struct iris_resource *dst_res =
          iris_resource_for_aspect(info->dst.resource, aspect);
 
+      /* There might be no such aspect for resource, such as stencil aspect
+       * for depth only format.
+       */
+      if (!src_res || !dst_res)
+         continue;
+
       enum pipe_format src_pfmt =
          pipe_format_for_aspect(info->src.format, aspect);
       enum pipe_format dst_pfmt =
