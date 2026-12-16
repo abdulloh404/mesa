@@ -2444,6 +2444,13 @@ set_feedback_loop_pipeline_state(struct zink_context *ctx, const struct zink_res
    }
 }
 
+static inline bool
+use_general_feedback_loop(const struct zink_screen *screen)
+{
+   return screen->driver_workarounds.general_layout && screen->info.have_KHR_unified_image_layouts &&
+          screen->info.have_EXT_attachment_feedback_loop_layout;
+}
+
 /* a resident bindless texture can be read by any draw, so an attachment that has no other binds
  * is a potential feedback loop whenever it has a resident handle
  */
@@ -2479,8 +2486,9 @@ unbind_samplerview_res(struct zink_context *ctx, mesa_shader_stage stage, unsign
          /* resident bindless handles keep reading the attachment */
          if (bindless_feedback_loop(ctx, res, idx))
             continue;
-         if (!general_layout && ctx->feedback_loops & BITFIELD_BIT(idx)) {
-            ctx->dynamic_fb.attachments[idx].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+         if (ctx->feedback_loops & BITFIELD_BIT(idx)) {
+            if (!general_layout)
+               ctx->dynamic_fb.attachments[idx].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             ctx->rp_layout_changed = true;
             zink_mark_atom_dirty(ctx, ZINK_ATOM_RENDERPASS);
          }
@@ -2600,6 +2608,10 @@ zink_set_sampler_views(struct pipe_context *pctx,
 
                res->seen_sampler_bind_stages |= res->gfx_barrier;
                if (general_layout) {
+                  /* Check for feedback loops at draw time, even without a layout transition. */
+                  if (shader_type != MESA_SHADER_COMPUTE && res->fb_binds &&
+                      use_general_feedback_loop(zink_screen(pctx->screen)))
+                     zink_context_add_barrier(ctx, false, res);
                   if (!ctx->blitting)
                      zink_screen(ctx->base.screen)->image_barrier(ctx, res, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_SHADER_READ_BIT, res->gfx_barrier);
                   if (!ctx->unordered_blitting)
@@ -4407,8 +4419,9 @@ unbind_fb_surface(struct zink_context *ctx, const struct pipe_surface *surf, uns
    if (!res->fb_bind_count && !res->bind_count[0])
       _mesa_set_remove_key(ctx->need_barriers[0], res);
    unsigned feedback_loops = ctx->feedback_loops;
-   if (!general_layout && ctx->feedback_loops & BITFIELD_BIT(idx)) {
-      ctx->dynamic_fb.attachments[idx].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+   if (ctx->feedback_loops & BITFIELD_BIT(idx)) {
+      if (!general_layout)
+         ctx->dynamic_fb.attachments[idx].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
       ctx->rp_layout_changed = true;
       zink_mark_atom_dirty(ctx, ZINK_ATOM_RENDERPASS);
    }
@@ -4636,6 +4649,8 @@ zink_set_framebuffer_state(struct pipe_context *pctx,
          }
          res->fb_bind_count++;
          res->fb_binds |= BITFIELD_BIT(i);
+         if (res->sampler_bind_count[0] && use_general_feedback_loop(screen))
+            zink_context_add_barrier(ctx, false, res);
          if (util_format_has_alpha1(psurf->format)) {
             if (!res->valid && !zink_fb_clear_full_exists(ctx, i))
                ctx->void_clears |= (PIPE_CLEAR_COLOR0 << i);
@@ -4665,6 +4680,8 @@ zink_set_framebuffer_state(struct pipe_context *pctx,
          ctx->fb_layer_mismatch |= BITFIELD_BIT(PIPE_MAX_COLOR_BUFS);
       res->fb_bind_count++;
       res->fb_binds |= BITFIELD_BIT(PIPE_MAX_COLOR_BUFS);
+      if (res->sampler_bind_count[0] && use_general_feedback_loop(screen))
+         zink_context_add_barrier(ctx, false, res);
    }
 
    ctx->fb_state.samples = MAX2(samples, 1);
@@ -6733,6 +6750,8 @@ zink_update_barriers(struct zink_context *ctx, bool is_compute,
          if (res->base.b.target == PIPE_BUFFER) {
             zink_screen(ctx->base.screen)->buffer_barrier(ctx, res, res->barrier_access[is_compute], pipeline);
          } else if (general_layout) {
+            if (!is_compute && use_general_feedback_loop(zink_screen(ctx->base.screen)))
+               add_implicit_feedback_loop(ctx, res);
             /* a bindless-only feedback loop attachment is already synced for shader reads in prep_fb_attachment;
              * otherwise let sync figure this out
              */
