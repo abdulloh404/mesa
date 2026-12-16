@@ -42,7 +42,7 @@ pub mod v9 {
     use super::InvalidInstrError;
     use crate::isa_common::{EncodeError, TryDecode, TryEncode};
 
-    gen_isa_types!(9..=14);
+    gen_isa_types!(9..=15);
 
     trait FauSpecialPageResolver {
         type P0: TryDecode<u8> + std::fmt::Display;
@@ -130,6 +130,7 @@ pub mod v9 {
         },
         Fau {
             idx: u8,
+            arch: u8,
             page: u8,
             fau32: bool,
             zext: bool,
@@ -144,51 +145,111 @@ pub mod v9 {
 
     impl<const IS64: bool> SourceEncodingX<IS64> {
         fn try_decode(
-            v: u8,
+            v: u16,
             arch: u8,
             fau_page_index: u8,
             fau32: bool,
         ) -> std::result::Result<SourceEncodingX<IS64>, EncodeError> {
-            if arch > 14 {
-                return Err("Only supports up to v14 atm".into());
-            }
-            /* V14 onwards, bit 0 sets the .zext flag in 64 bit sources */
-            let bit0_is_zext = IS64 && arch >= 14;
-            let bit0 = (v & 1) != 0;
-            let zext = bit0_is_zext && bit0;
-            let mode = (v >> 6) & 0b11;
-            let mode2 = (v >> 5) & 0b1;
-            match (mode, mode2) {
-                (0b00, _) | (0b01, _) => Ok(SourceEncodingX::Register {
-                    idx: if bit0_is_zext { v & 0x3e } else { v & 0x3f },
-                    last: mode != 0,
-                    zext,
-                }),
-                (0b10, _) => Ok(SourceEncodingX::Fau {
-                    idx: if bit0_is_zext { v & 0x3e } else { v & 0x3f },
-                    page: fau_page_index,
-                    fau32,
-                    zext,
-                }),
-                (0b11, 0b0) => {
-                    let as_enum =
-                        SmallConstantT::try_decode((v & 0x1f) as u8, arch)?;
-                    Ok(SourceEncodingX::SmallConst(as_enum))
-                }
-                (0b11, 0b1) => {
-                    let idx32 = (v & 0x1f) >> 1;
-                    let name = FauSpecialIndexPage::get_name(
-                        fau_page_index,
-                        idx32,
-                        arch,
-                    )?;
-                    Ok(SourceEncodingX::FauSpec {
-                        word_select: !IS64 && bit0,
-                        name,
+            if arch >= 15 {
+                let bit0_is_zext = IS64;
+                let bit0 = (v & 1) != 0;
+                let zext = bit0_is_zext && bit0;
+                let mode1 = (v >> 8) & 0b1;
+                let mode2 = (v >> 7) & 0b1;
+                let mode4 = (v >> 5) & 0b1;
+                match (mode1, mode2, mode4) {
+                    (0b0, _, _) => Ok(SourceEncodingX::Register {
+                        idx: if bit0_is_zext {
+                            (v & 0x7e).try_into().unwrap()
+                        } else {
+                            (v & 0x7f).try_into().unwrap()
+                        },
+                        last: (v >> 7) & 0b1 == 0b1,
                         zext,
-                    })
+                    }),
+                    (0b1, 0b0, _) => Ok(SourceEncodingX::Fau {
+                        idx: if bit0_is_zext {
+                            (v & 0x7e).try_into().unwrap()
+                        } else {
+                            (v & 0x7f).try_into().unwrap()
+                        },
+                        arch,
+                        page: fau_page_index,
+                        fau32,
+                        zext,
+                    }),
+                    (0b1, 0b1, 0b0) => {
+                        let as_enum = SmallConstantT::try_decode(
+                            (v & 0x1f).try_into().unwrap(),
+                            arch,
+                        )?;
+                        Ok(SourceEncodingX::SmallConst(as_enum))
+                    }
+                    (0b1, 0b1, 0b1) => {
+                        let idx32: u8 = ((v & 0x1f) >> 1).try_into().unwrap();
+                        let name = FauSpecialIndexPage::get_name(
+                            fau_page_index,
+                            idx32,
+                            arch,
+                        )?;
+                        Ok(SourceEncodingX::FauSpec {
+                            word_select: !IS64 && bit0,
+                            name,
+                            zext,
+                        })
+                    }
+                    _ => Err("Invalid SourceEncoding".into()),
                 }
-                _ => Err("Invalid SourceEncoding".into()),
+            } else {
+                /* V14 onwards, bit 0 sets the .zext flag in 64 bit sources */
+                let bit0_is_zext = IS64 && arch >= 14;
+                let bit0 = (v & 1) != 0;
+                let zext = bit0_is_zext && bit0;
+                let mode = (v >> 6) & 0b11;
+                let mode2 = (v >> 5) & 0b1;
+                match (mode, mode2) {
+                    (0b00, _) | (0b01, _) => Ok(SourceEncodingX::Register {
+                        idx: if bit0_is_zext {
+                            (v & 0x3e).try_into().unwrap()
+                        } else {
+                            (v & 0x3f).try_into().unwrap()
+                        },
+                        last: mode != 0,
+                        zext,
+                    }),
+                    (0b10, _) => Ok(SourceEncodingX::Fau {
+                        idx: if bit0_is_zext {
+                            (v & 0x3e).try_into().unwrap()
+                        } else {
+                            (v & 0x3f).try_into().unwrap()
+                        },
+                        arch,
+                        page: fau_page_index,
+                        fau32,
+                        zext,
+                    }),
+                    (0b11, 0b0) => {
+                        let as_enum = SmallConstantT::try_decode(
+                            (v & 0x1f).try_into().unwrap(),
+                            arch,
+                        )?;
+                        Ok(SourceEncodingX::SmallConst(as_enum))
+                    }
+                    (0b11, 0b1) => {
+                        let idx32: u8 = ((v & 0x1f) >> 1).try_into().unwrap();
+                        let name = FauSpecialIndexPage::get_name(
+                            fau_page_index,
+                            idx32,
+                            arch,
+                        )?;
+                        Ok(SourceEncodingX::FauSpec {
+                            word_select: !IS64 && bit0,
+                            name,
+                            zext,
+                        })
+                    }
+                    _ => Err("Invalid SourceEncoding".into()),
+                }
             }
         }
     }
@@ -218,13 +279,17 @@ pub mod v9 {
                 }
                 SourceEncodingX::Fau {
                     idx,
+                    arch,
                     page,
                     fau32,
                     zext,
                 } => {
+                    let fau_page_size: u16 = if *arch >= 15 { 128 } else { 64 };
                     let zext_tag = if *zext { ".zext" } else { "" };
                     if *fau32 {
-                        write!(f, "u{}{}", 64 * page + idx, zext_tag)
+                        let entry_idx =
+                            fau_page_size * *page as u16 + *idx as u16;
+                        write!(f, "u{}{}", entry_idx, zext_tag)
                     } else {
                         let hl = if IS64 {
                             ""
@@ -234,7 +299,9 @@ pub mod v9 {
                             ".w0"
                         };
                         let idx32 = idx >> 1;
-                        write!(f, "u{}{}{}", 32 * page + idx32, hl, zext_tag)
+                        let entry_idx =
+                            fau_page_size * *page as u16 + idx32 as u16;
+                        write!(f, "u{}{}{}", entry_idx, hl, zext_tag)
                     }
                 }
                 SourceEncodingX::FauSpec {
@@ -379,7 +446,7 @@ pub mod v9 {
         Ok(())
     }
 
-    gen_isa_decode!(9..=14);
+    gen_isa_decode!(9..=15);
 }
 
 struct CFileWrapper(*mut FILE);

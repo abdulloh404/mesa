@@ -22,6 +22,7 @@
 struct panvk_lower_input_attachment_load_ctx {
    uint32_t ro_color_mask;
    uint32_t input_attachment_read;
+   unsigned gpu_arch;
 };
 
 static bool
@@ -145,18 +146,18 @@ lower_input_attachment_load(nir_builder *b, nir_intrinsic_instr *intr,
             load_ro_color = nir_load_tile_res_pan(
                b, intr->def.num_components, intr->def.bit_size,
                pan_nir_tile_rt_sample(b, target, intr->src[2].ssa),
-               pan_nir_tile_default_coverage(b),
-               conversion, .dest_type = dest_type,
-               .access = nir_intrinsic_access(intr), .io_semantics = iosem);
+               pan_nir_tile_default_coverage(b, ctx->gpu_arch), conversion,
+               .dest_type = dest_type, .access = nir_intrinsic_access(intr),
+               .io_semantics = iosem);
          }
          nir_push_else(b, NULL);
          {
             load_rw_color = nir_load_tile_pan(
                b, intr->def.num_components, intr->def.bit_size,
                pan_nir_tile_rt_sample(b, target, intr->src[2].ssa),
-               pan_nir_tile_default_coverage(b),
-               conversion, .dest_type = dest_type,
-               .access = nir_intrinsic_access(intr), .io_semantics = iosem);
+               pan_nir_tile_default_coverage(b, ctx->gpu_arch), conversion,
+               .dest_type = dest_type, .access = nir_intrinsic_access(intr),
+               .io_semantics = iosem);
          }
          nir_pop_if(b, NULL);
          load_color = nir_if_phi(b, load_ro_color, load_rw_color);
@@ -189,9 +190,9 @@ lower_input_attachment_load(nir_builder *b, nir_intrinsic_instr *intr,
          load_zs = nir_load_tile_pan(
             b, intr->def.num_components, intr->def.bit_size,
             pan_nir_tile_location_sample(b, iosem.location, intr->src[2].ssa),
-            pan_nir_tile_default_coverage(b),
-            conversion, .dest_type = dest_type,
-            .access = nir_intrinsic_access(intr), .io_semantics = iosem);
+            pan_nir_tile_default_coverage(b, ctx->gpu_arch), conversion,
+            .dest_type = dest_type, .access = nir_intrinsic_access(intr),
+            .io_semantics = iosem);
 
          /* If we loaded the stencil value, the upper 24 bits might contain
 	  * garbage, hence the masking done here. */
@@ -217,13 +218,13 @@ lower_input_attachment_load(nir_builder *b, nir_intrinsic_instr *intr,
 
 bool
 panvk_per_arch(nir_lower_input_attachment_loads)(
-   nir_shader *nir,
-   const struct vk_graphics_pipeline_state *state,
-   uint32_t *input_attachment_read_out)
+   nir_shader *nir, const struct vk_graphics_pipeline_state *state,
+   uint32_t *input_attachment_read_out, unsigned gpu_arch)
 {
    bool progress = false;
    struct panvk_lower_input_attachment_load_ctx ia_load_ctx = {
       .ro_color_mask = readonly_color_mask(nir, state),
+      .gpu_arch = gpu_arch,
    };
 
    NIR_PASS(progress, nir, nir_shader_intrinsics_pass,

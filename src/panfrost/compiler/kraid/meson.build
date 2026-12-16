@@ -111,6 +111,7 @@ _libkraid_proc_macros_rs = rust.proc_macro(
 _libkraid_rust_args = [
   panfrost_rust_args,
   '--cfg', 'kraid_isa_xml_path="' + meson.current_source_dir() / 'isa-v9-v14.xml"',
+  '--cfg', 'kraid_isa_xml_path="' + meson.current_source_dir() / 'isa-v15.xml"',
   # Otherwise, rustc trips up on -pthread
   '-Clink-arg=-Wno-unused-command-line-argument',
 ]

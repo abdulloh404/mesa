@@ -83,9 +83,13 @@ TARGETS = {
     "g310v3": ["panfrost", "ac04:2"],
     "g310v4": ["panfrost", "ac04:3"],
     "g310v5": ["panfrost", "ac04:4"],
+    "g715": ["panfrost", "b802:4"],
     "g720": ["panfrost", "c800:4"],
     "g725": ["panfrost", "d800:4"],
     "g925": ["panfrost", "d830:4"],
+    "g1": ["panfrost", "e800:4"],
+    "g2": ["panfrost", "f080603:4"],
+
 
     "rpi4": ["v3d", "42"],
     "rpi5": ["v3d", "71"],

@@ -1,4 +1,5 @@
 // Copyright © 2026 Collabora, Ltd.
+// Copyright © 2026 Arm, Ltd.
 // SPDX-License-Identifier: MIT
 
 use crate::data_type::*;
@@ -68,6 +69,10 @@ trait V9Instr: Opcode {
 
     fn src_supports_imm32(&self, _src: &Src, _arch: u8, _imm: u32) -> bool {
         false
+    }
+
+    fn src_force_align(&self, _src: &Src) -> Option<ForcedAlign> {
+        None
     }
 
     fn encode(&self, encoder: V9Encoder<'_>) -> EncodedInstr;
@@ -143,10 +148,17 @@ impl V9Encoder<'_> {
             .expect("Failed to encode instruction");
 
         let mut b = BitMutView::new(&mut bits);
-        if let Some(page) = instr_fau_page(&self.instr) {
-            b.set_field(57..59, page);
+        if self.arch >= 15 {
+            if let Some(page) = instr_fau_page(&self.instr, self.arch) {
+                b.set_field(62..64, page);
+            }
+            b.set_field(58..62, flow);
+        } else {
+            if let Some(page) = instr_fau_page(&self.instr, self.arch) {
+                b.set_field(57..59, page);
+            }
+            b.set_field(59..63, flow);
         }
-        b.set_field(59..63, flow);
 
         bits
     }
@@ -337,33 +349,74 @@ impl V9Encoder<'_> {
         }
     }
 
-    fn encode_op_src(&self, op: &impl Opcode, src: &Src) -> v9::EncodedSrc {
-        self.encode_typed_src(src, op.src_type(src))
+    fn encode_op_src(&self, op: &impl V9Instr, src: &Src) -> v9::EncodedSrc {
+        let swizzle = if let Some(align) = op.src_force_align(src) {
+            align.validate(src).expect("Invalid force-aligned src");
+            Swizzle::NONE
+        } else {
+            src.swizzle
+        };
+
+        self.encode_typed_src(src, op.src_type(src), swizzle)
     }
 
-    fn encode_src_ref(&self, src: &SrcRef, last_use: bool) -> u8 {
-        match src {
-            SrcRef::Zero => 0b1100_0000,
-            SrcRef::FAU(fau) => match fau.page {
-                FAUPage::User => {
-                    // The top two bits are in the FAU page
-                    let idx = (fau.idx % 64) as u8;
-                    (0b10 << 6) | idx
+    fn encode_op_src_zero(&self) -> v9::EncodedSrc {
+        self.encode_typed_src(&Src::zero(32), DataType::I32, Swizzle::NONE)
+    }
+
+    fn encode_src_ref(&self, src: &SrcRef, last_use: bool) -> u16 {
+        if self.arch >= 15 {
+            match src {
+                SrcRef::Zero => 0b1_1100_0000,
+                SrcRef::FAU(fau) => match fau.page {
+                    FAUPage::User => {
+                        // The top two bits are in the FAU page
+                        let idx = (fau.idx % 128) as u16;
+                        (0b10 << 7) | idx
+                    }
+                    FAUPage::Special0
+                    | FAUPage::Special1
+                    | FAUPage::Special3 => {
+                        assert!(fau.idx < 32);
+                        (0b1111 << 5) | (fau.idx as u16)
+                    }
+                    FAUPage::SmallConst => {
+                        assert!(fau.idx < 32);
+                        (0b111 << 6) | (fau.idx as u16)
+                    }
+                },
+                SrcRef::Reg(reg) => {
+                    assert!(reg.idx < 128);
+                    ((last_use as u16) << 7) | reg.idx as u16
                 }
-                FAUPage::Special0 | FAUPage::Special1 | FAUPage::Special3 => {
-                    assert!(fau.idx < 32);
-                    (0b111 << 5) | (fau.idx as u8)
-                }
-                FAUPage::SmallConst => {
-                    assert!(fau.idx < 32);
-                    (0b110 << 5) | (fau.idx as u8)
-                }
-            },
-            SrcRef::Reg(reg) => {
-                assert!(reg.idx < 64);
-                ((last_use as u8) << 6) | reg.idx
+                _ => panic!("SSAValues and Immediates need to be lowered"),
             }
-            _ => panic!("SSAValues and Immediates need to be lowered"),
+        } else {
+            match src {
+                SrcRef::Zero => 0b1100_0000,
+                SrcRef::FAU(fau) => match fau.page {
+                    FAUPage::User => {
+                        // The top two bits are in the FAU page
+                        let idx = (fau.idx % 64) as u16;
+                        (0b10 << 6) | idx
+                    }
+                    FAUPage::Special0
+                    | FAUPage::Special1
+                    | FAUPage::Special3 => {
+                        assert!(fau.idx < 32);
+                        (0b111 << 5) | (fau.idx as u16)
+                    }
+                    FAUPage::SmallConst => {
+                        assert!(fau.idx < 32);
+                        (0b110 << 5) | (fau.idx as u16)
+                    }
+                },
+                SrcRef::Reg(reg) => {
+                    assert!(reg.idx < 64);
+                    ((last_use as u16) << 6) | reg.idx as u16
+                }
+                _ => panic!("SSAValues and Immediates need to be lowered"),
+            }
         }
     }
 
@@ -371,6 +424,7 @@ impl V9Encoder<'_> {
         &self,
         src: &Src,
         src_type: DataType,
+        src_swizzle: Swizzle,
     ) -> v9::EncodedSrc {
         let encoded = self.encode_src_ref(&src.src_ref, src.last_use);
 
@@ -379,7 +433,7 @@ impl V9Encoder<'_> {
         }
 
         let swizzle_widen =
-            AsmSwizzleWiden::from_swizzle(src_type, src.swizzle)
+            AsmSwizzleWiden::from_swizzle(src_type, src_swizzle)
                 .expect("Invalid swizzle");
 
         // Sanity check our source modifiers first
@@ -405,11 +459,11 @@ impl V9Encoder<'_> {
         }
     }
 
-    fn get_msg_slot_idx(&self) -> Option<MessageSlotIndexM> {
+    fn get_msg_slot_idx(&self) -> Option<MessageSlotIndex> {
         self.instr.flow.get_msg_slot_idx().map(|idx| match idx {
-            0 => MessageSlotIndexM::Slot0,
-            1 => MessageSlotIndexM::Slot1,
-            2 => MessageSlotIndexM::Slot2,
+            0 => MessageSlotIndex::Slot0,
+            1 => MessageSlotIndex::Slot1,
+            2 => MessageSlotIndex::Slot2,
             _ => panic!("Invalid message slot index"),
         })
     }
@@ -437,14 +491,15 @@ fn op_src_as_imm1w(op: &impl Opcode, src: &Src) -> Option<u32> {
     typed_src_as_imm1w(src, op.src_type(src))
 }
 
-fn src_fau_page(src: &Src) -> Option<u8> {
+fn src_fau_page(src: &Src, arch: u8) -> Option<u8> {
     let SrcRef::FAU(fau) = &src.src_ref else {
         return None;
     };
 
     match fau.page {
         FAUPage::User => {
-            let page = fau.idx / 64;
+            let page_size = if arch >= 15 { 128 } else { 64 };
+            let page = fau.idx / page_size;
             assert!(page < 4);
             Some(page as u8)
         }
@@ -455,10 +510,10 @@ fn src_fau_page(src: &Src) -> Option<u8> {
     }
 }
 
-fn instr_fau_page(instr: &Instr) -> Option<u8> {
+fn instr_fau_page(instr: &Instr, arch: u8) -> Option<u8> {
     let mut page = None;
     for src in instr.srcs() {
-        let Some(p) = src_fau_page(src) else {
+        let Some(p) = src_fau_page(src, arch) else {
             continue;
         };
 
@@ -618,10 +673,19 @@ impl V9Instr for OpATest {
         )
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(&self.coverage, src) {
+            Some(ForcedAlign::H0)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
-        assert!(e.get_msg_slot_idx() == Some(MessageSlotIndexM::Slot0));
-        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, 60);
-        assert_eq!(self.dst.dst_ref.as_reg().unwrap().idx, 60);
+        assert!(e.get_msg_slot_idx() == Some(MessageSlotIndex::Slot0));
+        let coverage = if e.arch >= 15 { 0 } else { 60 };
+        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, coverage);
+        assert_eq!(self.dst.dst_ref.as_reg().unwrap().idx, coverage);
         e.encode(Atest {
             sr_dst: e.encode_op_sr_write(self, &self.dst),
             src0: e.encode_op_src(self, &self.coverage),
@@ -771,8 +835,17 @@ impl V9Instr for OpBlend {
         )
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(&self.coverage, src) {
+            Some(ForcedAlign::H0)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
-        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, 60);
+        let coverage = if e.arch >= 15 { 0 } else { 60 };
+        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, coverage);
         e.encode(Blend {
             message_slot_index: e.get_msg_slot_idx().unwrap(),
             sr_src: e.encode_op_sr_read(self, &self.color),
@@ -1529,7 +1602,7 @@ impl V9Instr for OpFmaRScale {
             src1: e.encode_op_src(self, &self.srcs[1]),
             src2: e.encode_op_src(self, &self.srcs[2]),
             src3: e.encode_op_src(self, &self.scale),
-            special: FmaRscaleSpecial32M::None,
+            special: FmaRscaleSpecial::None,
             clamp: self.clamp.into(),
             round: self.round.into(),
         })
@@ -2273,6 +2346,17 @@ impl From<VaryingUpdateMode> for UpdateMode {
     }
 }
 
+// Used for LD_VAR and VAR_TEX to check alignment of sample_position, it should
+// always read .h1, but only for centroid and sample
+fn force_align_var_sample(sample: ops::SamplePosition) -> Option<ForcedAlign> {
+    match sample {
+        ops::SamplePosition::Centroid | ops::SamplePosition::Sample => {
+            Some(ForcedAlign::H1)
+        }
+        _ => None,
+    }
+}
+
 impl V9Instr for OpLdVar {
     fn get_info(&self, arch: u8) -> Option<V9InstrInfo> {
         V9InstrInfo::from_isa(
@@ -2288,6 +2372,14 @@ impl V9Instr for OpLdVar {
         ptr_eq(src, &self.handle) && ResHandle::from_bits(imm).fits_imm_op(6)
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.src) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert_eq!(
             self.update == VaryingUpdateMode::Retrieve,
@@ -2296,6 +2388,7 @@ impl V9Instr for OpLdVar {
         assert!(
             self.update != VaryingUpdateMode::Retrieve || self.src.is_zero()
         );
+
         if let Ok(varying) = ResHandle::try_from(&self.handle) {
             assert!(varying.fits_imm_op(6));
             e.encode(LdVarImm {
@@ -2334,6 +2427,14 @@ impl V9Instr for OpLdVarBuf {
     fn src_supports_imm32(&self, src: &Src, arch: u8, imm: u32) -> bool {
         let max_imm = if arch >= 11 { 2048 } else { 256 };
         ptr_eq(src, &self.offset) && (imm < max_imm)
+    }
+
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.src) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
     }
 
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
@@ -2447,7 +2548,7 @@ impl V9Instr for OpLdVarBufFlat {
                     sr_dst: e.encode_op_sr_write(self, &self.dst),
                     sample_position: v9::SamplePosition::None,
                     update: UpdateMode::None,
-                    src0: e.encode_typed_src(&Src::from(0u32), DataType::I32),
+                    src0: e.encode_op_src_zero(),
                     offset: offset.try_into().unwrap(),
                 })
             } else {
@@ -2458,7 +2559,7 @@ impl V9Instr for OpLdVarBufFlat {
                     sr_dst: e.encode_op_sr_write(self, &self.dst),
                     sample_position: v9::SamplePosition::None,
                     update: UpdateMode::None,
-                    src0: e.encode_typed_src(&Src::from(0u32), DataType::I32),
+                    src0: e.encode_op_src_zero(),
                     src1: e.encode_op_src(self, &self.offset),
                 })
             }
@@ -2522,6 +2623,14 @@ impl V9Instr for OpLdVarSpecial {
         )
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.src) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert_eq!(
             self.update == VaryingUpdateMode::Retrieve,
@@ -2546,6 +2655,7 @@ impl V9Instr for OpLdVarSpecial {
                 assert!(self.update == VaryingUpdateMode::None);
             }
         }
+
         e.encode(LdVarSpecial {
             message_slot_index: e.get_msg_slot_idx().unwrap(),
             sr_dst: e.encode_op_sr_write(self, &self.dst),
@@ -2697,7 +2807,11 @@ impl V9Instr for OpMkVecV2I8I16 {
             // This one is weird.  It's labled i16 in ops.rs because that's
             // really what it is but we need to use v2i8 to get it to encode
             // correctly.
-            src2: Some(e.encode_typed_src(&self.accum, DataType::V2I8)),
+            src2: Some(e.encode_typed_src(
+                &self.accum,
+                DataType::V2I8,
+                self.accum.swizzle,
+            )),
         })
     }
 }
@@ -2765,7 +2879,14 @@ impl V9Instr for OpMMulF16 {
 impl V9Instr for OpMMulF32 {
     fn get_info(&self, arch: u8) -> Option<V9InstrInfo> {
         V9InstrInfo::from_isa(
-            Mmul::get_info(self.src_type, arch),
+            Mmul::get_info(
+                if arch >= 15 {
+                    DataType::F32
+                } else {
+                    self.src_type
+                },
+                arch,
+            ),
             src_map! {
                 src0: a,
                 src1: b,
@@ -2783,7 +2904,11 @@ impl V9Instr for OpMMulF32 {
             assert_ne!(self.b_submat, F16SubMat::None);
         }
         e.encode(Mmul {
-            variant: self.src_type.try_into().unwrap(),
+            variant: if e.arch >= 15 {
+                MmulVariant::F32
+            } else {
+                self.src_type.try_into().unwrap()
+            },
             dst: e.encode_op_dst(self, &self.dst),
             src0: e.encode_op_src(self, &self.a),
             src1: e.encode_op_src(self, &self.b),
@@ -3583,6 +3708,14 @@ impl V9Instr for OpVarTexBufDual {
         )
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.sample) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert_eq!(self.dst_types[0].comps(), self.write_masks[0].comps());
         assert_eq!(self.dst_types[1].comps(), self.write_masks[1].comps());
@@ -3635,6 +3768,14 @@ impl V9Instr for OpVarTexBufGather {
         )
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.sample) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert_eq!(self.dst_type.comps(), self.write_mask.comps());
         assert_eq!(self.dim, TexDim::Tex2D);
@@ -3666,6 +3807,14 @@ impl V9Instr for OpVarTexBufGradient {
                 src2: var_buf_offset,
             },
         )
+    }
+
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.sample) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
     }
 
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
@@ -3700,6 +3849,14 @@ impl V9Instr for OpVarTexBufSingle {
         )
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.sample) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert_eq!(self.dst_type.comps(), self.write_mask.comps());
         e.encode(VarTexBufSingle {
@@ -3731,6 +3888,14 @@ impl V9Instr for OpVarTexDual {
                 src2: var_handle,
             },
         )
+    }
+
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.sample) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
     }
 
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
@@ -3784,6 +3949,14 @@ impl V9Instr for OpVarTexGather {
         )
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.sample) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert_eq!(self.dst_type.comps(), self.write_mask.comps());
         assert_eq!(self.dim, TexDim::Tex2D);
@@ -3816,6 +3989,14 @@ impl V9Instr for OpVarTexGradient {
         )
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.sample) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert_eq!(self.dst_type.comps(), self.write_mask.comps());
         e.encode(VarTexGradient {
@@ -3845,6 +4026,14 @@ impl V9Instr for OpVarTexSingle {
                 src2: var_handle,
             },
         )
+    }
+
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(src, &self.sample) {
+            force_align_var_sample(self.sample_position)
+        } else {
+            None
+        }
     }
 
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
@@ -3899,10 +4088,19 @@ impl V9Instr for OpZSEmit {
         )
     }
 
+    fn src_force_align(&self, src: &Src) -> Option<ForcedAlign> {
+        if ptr_eq(&self.coverage, src) {
+            Some(ForcedAlign::H0)
+        } else {
+            None
+        }
+    }
+
     fn encode(&self, e: V9Encoder) -> EncodedInstr {
         assert!(self.use_depth || self.use_stencil);
-        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, 60);
-        assert_eq!(self.dst.dst_ref.as_reg().unwrap().idx, 60);
+        let coverage = if e.arch >= 15 { 0 } else { 60 };
+        assert_eq!(self.coverage.src_ref.as_reg().unwrap().idx, coverage);
+        assert_eq!(self.dst.dst_ref.as_reg().unwrap().idx, coverage);
         e.encode(ZsEmit {
             sr_dst: e.encode_op_sr_write(self, &self.dst),
             src0: e.encode_op_src(self, &self.depth),
@@ -4062,6 +4260,10 @@ pub fn v9_op_src_supports_imm32(
     v9_op_match!(op, |op| op.src_supports_imm32(src, arch, imm))
 }
 
+pub fn v9_op_src_force_align(op: &Op, src: &Src) -> Option<ForcedAlign> {
+    v9_op_match!(op, |op| op.src_force_align(src))
+}
+
 pub fn v9_op_src_supports_swizzle(
     op: &Op,
     src: &Src,
@@ -4139,7 +4341,8 @@ pub fn v9_op_dst_is_staging_reg(op: &Op, arch: u8) -> bool {
         .is_some_and(|info| info.is_sr)
 }
 
-pub fn v9_op_dst_supported_lanes(op: &Op, arch: u8) -> DstLanesSet {
+pub fn v9_op_dst_supported_lanes(op: &Op, model: &dyn Model) -> DstLanesSet {
+    let arch = model.arch();
     let Some(dst_info) = v9_op_info(op, arch).and_then(|info| info.dst_info())
     else {
         return Default::default();
@@ -4155,6 +4358,21 @@ pub fn v9_op_dst_supported_lanes(op: &Op, arch: u8) -> DstLanesSet {
             DstLanesSet::from_array([ir::DstLanes::All])
         };
         return lanes;
+    }
+
+    // For ops that implicitly write 16 bit coverage (ATest, ZsEmit), we'll
+    // need to claim they write to H0 although the encoding does not.
+    if let Some(fixed_dst) = model.op_fixed_dst_reg(op, &op.dsts()[0]) {
+        match fixed_dst.range {
+            RegRange::Half0 => {
+                return DstLanesSet::from_array([
+                    ir::DstLanes::AnyH,
+                    ir::DstLanes::H0,
+                ]);
+            }
+            RegRange::Regs(_) => {}
+            _ => panic!("Unexpected fixed dst range"),
+        }
     }
 
     let mut lanes = DstLanesSet::new();

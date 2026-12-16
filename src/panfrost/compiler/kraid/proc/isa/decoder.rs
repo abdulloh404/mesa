@@ -331,7 +331,7 @@ impl PrintAs {
                 };
                 let cls_id = Ident::new(n, Span::call_site());
                 ts.extend(quote! { #cls_id::try_decode(
-                #ident as u8, arch, (fau_page_index as u8), ctx.fau32)? });
+                #ident as u16, arch, (fau_page_index as u8), ctx.fau32)? });
             }
             PrintAs::Staging(s) => {
                 let count_id = &s.count_id;
@@ -1011,11 +1011,10 @@ fn gen_decode(
 }
 
 pub fn gen_decoder(
-    xml_file: &str,
+    xml_paths: &[String],
     arch: std::ops::Range<u8>,
 ) -> Result<TokenStream> {
-    let isa = ISA::from_xml_file(std::fs::File::open(xml_file)?, arch)?;
-
+    let isa = ISA::from_xml_paths(xml_paths, arch)?;
     let mut instr_to_idx = Default::default();
     let printer_ts = gen_print(&isa.instrs, &mut instr_to_idx);
 

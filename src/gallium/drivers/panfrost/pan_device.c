@@ -50,6 +50,11 @@ panfrost_open_device(void *memctx, int fd, struct panfrost_device *dev)
    if (!dev->model)
       goto err_free_kmod_dev;
 
+   if (dev->arch >= 15 && !pan_kraid_enabled_for_all_stages()) {
+      mesa_loge("v15 and later architectures require Kraid");
+      goto err_free_kmod_dev;
+   }
+
    /* 48bit address space max, with the lower 32MB reserved. We clamp
     * things so it matches kmod VA range limitations.
     */

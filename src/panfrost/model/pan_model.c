@@ -13,6 +13,7 @@
 #define GPU_REV_R1P1 PAN_REV(1, 1)
 
 #define GPU_FEAT_RAY_INTERSECTION (1u << 2)
+#define GPU_FEAT_NX               (1u << 4)
 
 #define MODEL(gpu_prod_id_, gpu_variant_, shortname, counters, ...)            \
    {                                                                           \
@@ -133,13 +134,31 @@ const struct pan_model pan_model_list[] = {
    FIFTHGEN_MODEL(PAN_PROD_ID(13, 8, 0), 4, "G725",  "G725", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
                                               MODEL_RATES_X(4, 8, 32, 128, 128, 16)),
 
-   FIFTHGEN_MODEL(PAN_PROD_ID(14, 8, 0), 4, "G1-Ultra",  "G1", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+   FIFTHGEN_MODEL(PAN_PROD_ID(14, 8, 0), 4, "G1-Ultra",   "G1", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
                                               MODEL_RATES(4, 8, 128)),
-   FIFTHGEN_MODEL(PAN_PROD_ID(14, 8, 1), 4, "G1-Premium",  "G1", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+   FIFTHGEN_MODEL(PAN_PROD_ID(14, 8, 1), 4, "G1-Premium", "G1", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
                                               MODEL_RATES(4, 8, 128)),
-   FIFTHGEN_MODEL(PAN_PROD_ID(14, 8, 3), 1, "G1-Pro",  "G1", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+   FIFTHGEN_MODEL(PAN_PROD_ID(14, 8, 3), 1, "G1-Pro",     "G1", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
                                               MODEL_RATES(4, 4, 64)),
-   FIFTHGEN_MODEL(PAN_PROD_ID(14, 8, 3), 4, "G1-Pro",  "G1", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+   FIFTHGEN_MODEL(PAN_PROD_ID(14, 8, 3), 4, "G1-Pro",     "G1", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 8, 128)),
+
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 8, 0), 4, "G2-Ultra-NX",   "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 8, 128)),
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 8, 1), 4, "G2-Premium-NX", "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 8, 128),
+                                              .required_gpu_features = GPU_FEAT_NX),
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 8, 1), 4, "G2-Premium",    "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 8, 128)),
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 8, 3), 0, "G2-Pro-NX",     "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 2, 32),
+                                              .required_gpu_features = GPU_FEAT_NX),
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 8, 3), 0, "G2-Pro",        "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 2, 32)),
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 8, 3), 4, "G2-Pro-NX",     "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
+                                              MODEL_RATES(4, 8, 128),
+                                              .required_gpu_features = GPU_FEAT_NX),
+   FIFTHGEN_MODEL(PAN_PROD_ID(15, 8, 3), 4, "G2-Pro",        "G2", MODEL_ANISO(ALL),  MODEL_TB_SIZES(65536, 65536),
                                               MODEL_RATES(4, 8, 128)),
 };
 /* clang-format on */

@@ -161,6 +161,27 @@ fn legalize_fixed_srcs(
     ssa_used.clear();
 }
 
+fn legalize_forced_align(
+    b: &mut impl SSABuilder,
+    instr: &mut Instr,
+    src_idx: usize,
+) {
+    let src = &instr.srcs()[src_idx];
+
+    let Some(align) = b.model().op_src_force_align(&instr.op, src) else {
+        return;
+    };
+
+    if align.validate(src).is_ok() {
+        return;
+    }
+
+    let tmp = b.alloc_ref(16);
+    let old =
+        std::mem::replace(&mut instr.srcs_mut()[src_idx], tmp.clone().into());
+    b.copy_to(tmp.into(), DataType::i(16), old);
+}
+
 /// Legalizes vector sources by ensuring the following
 ///
 ///  1. For any vector source (SSARef::comps() > 1), all the SSAValues
@@ -543,6 +564,7 @@ impl Function {
                 for src_idx in 0..instr.srcs().len() {
                     legalize_fixed_non_ssa(&mut b, &mut instr.op, src_idx);
                     legalize_imm_src(&mut b, &mut instr, src_idx);
+                    legalize_forced_align(&mut b, &mut instr, src_idx);
                 }
                 legalize_fau_srcs(&mut b, fau, &mut instr);
                 b.push_instr(instr);
