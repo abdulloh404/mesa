@@ -51,6 +51,7 @@ pub struct DeviceBase {
     pub extension_string: String,
     pub extensions: Vec<cl_name_version>,
     pub spirv_caps: spirv_capabilities,
+    pub spirv_caps_librusticl: spirv_capabilities,
     pub spirv_caps_vec: Vec<SpvCapability>,
     pub spirv_extensions: Vec<&'static CStr>,
     pub clc_features: Vec<cl_name_version>,
@@ -868,12 +869,24 @@ impl DeviceBase {
             }
         }
 
+        // extra caps for librusticl, which aren't necessarily exposed to
+        // users:
+        let mut spirv_caps_librusticl = spirv_caps.clone();
+        unsafe {
+            spirv_capabilities_set(
+                &mut spirv_caps_librusticl,
+                SpvCapability::SpvCapabilityAsmINTEL,
+                true);
+        }
+
         self.extensions = exts;
         self.clc_features = feats;
         self.extension_string = exts_str.join(" ");
         self.spirv_caps = spirv_caps;
+        self.spirv_caps_librusticl = spirv_caps_librusticl;
         self.spirv_caps_vec = spirv_caps_vec;
         self.spirv_extensions = spirv_exts;
+
     }
 
     fn shader_caps(&self) -> &pipe_shader_caps {
@@ -1451,7 +1464,7 @@ impl DeviceBase {
         self.screen().caps().atomic_float_minmax
     }
 
-    pub fn spirv_to_nir_opts(&self) -> SPIRVToNirOptions {
+    pub fn spirv_to_nir_opts(&self, librusticl_caps : bool) -> SPIRVToNirOptions {
         let mut spirv_float_controls = float_controls::FLOAT_CONTROLS_DENORM_FLUSH_TO_ZERO_FP32
             | float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP16
             | float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP32
@@ -1464,7 +1477,11 @@ impl DeviceBase {
         }
 
         SPIRVToNirOptions {
-            caps: &self.spirv_caps,
+            caps: if librusticl_caps {
+                &self.spirv_caps_librusticl
+            } else {
+                &self.spirv_caps
+            },
             address_bits: self.address_bits(),
             float_controls: spirv_float_controls,
         }
@@ -1558,6 +1575,7 @@ impl Device {
             extension_string: String::from(""),
             extensions: Vec::new(),
             spirv_caps: spirv_capabilities::default(),
+            spirv_caps_librusticl: spirv_capabilities::default(),
             spirv_caps_vec: Vec::new(),
             spirv_extensions: Vec::new(),
             clc_features: Vec::new(),
@@ -1580,7 +1598,7 @@ impl Device {
 
         // Libclc depends on a few caps which must always be enabled. At runtime we should never
         // actually pass relevant functionality down to drivers, so this should be fine.
-        let mut spirv_to_nir_opts = dev_base.spirv_to_nir_opts();
+        let mut spirv_to_nir_opts = dev_base.spirv_to_nir_opts(false);
 
         let mut spirv_caps = *spirv_to_nir_opts.caps;
         spirv_caps.Float64 = true;
