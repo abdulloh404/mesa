@@ -17,7 +17,6 @@
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
-#include <vector>
 
 namespace std {
 template <> struct hash<aco::Temp> {
@@ -68,17 +67,17 @@ struct spill_ctx {
    Program* program;
    aco::monotonic_buffer_resource memory;
 
-   std::vector<aco::map<Temp, Temp>> renames;
-   std::vector<aco::unordered_map<Temp, uint32_t>> spills_entry;
-   std::vector<aco::unordered_map<Temp, uint32_t>> spills_exit;
+   vector<aco::map<Temp, Temp>> renames;
+   vector<aco::unordered_map<Temp, uint32_t>> spills_entry;
+   vector<aco::unordered_map<Temp, uint32_t>> spills_exit;
 
-   std::vector<bool> processed;
-   std::vector<loop_info> loop;
+   vector<bool> processed;
+   vector<loop_info> loop;
 
-   std::vector<use_info> ssa_infos;
-   std::vector<std::pair<RegClass, std::unordered_set<uint32_t>>> interferences;
-   std::vector<std::vector<uint32_t>> affinities;
-   std::vector<bool> is_reloaded;
+   vector<use_info> ssa_infos;
+   vector<std::pair<RegClass, std::unordered_set<uint32_t>>> interferences;
+   vector<vector<uint32_t>> affinities;
+   vector<bool> is_reloaded;
    aco::unordered_map<Temp, remat_info> remat;
    std::set<Instruction*> unused_remats;
    unsigned wave_size;
@@ -111,7 +110,7 @@ struct spill_ctx {
       unsigned found_first = affinities.size();
       unsigned found_second = affinities.size();
       for (unsigned i = 0; i < affinities.size(); i++) {
-         std::vector<uint32_t>& vec = affinities[i];
+         vector<uint32_t>& vec = affinities[i];
          for (uint32_t entry : vec) {
             if (entry == first)
                found_first = i;
@@ -120,7 +119,7 @@ struct spill_ctx {
          }
       }
       if (found_first == affinities.size() && found_second == affinities.size()) {
-         affinities.emplace_back(std::vector<uint32_t>({first, second}));
+         affinities.emplace_back(vector<uint32_t>({first, second}));
       } else if (found_first < affinities.size() && found_second == affinities.size()) {
          affinities[found_first].push_back(second);
       } else if (found_second < affinities.size() && found_first == affinities.size()) {
@@ -609,7 +608,7 @@ add_coupling_code(spill_ctx& ctx, Block* block, IDSet& live_in)
       return;
    }
 
-   std::vector<aco_ptr<Instruction>> instructions;
+   vector<aco_ptr<Instruction>> instructions;
 
    /* loop header and merge blocks: check if all (linear) predecessors have been processed */
    for (ASSERTED unsigned pred : block->linear_preds)
@@ -688,7 +687,7 @@ add_coupling_code(spill_ctx& ctx, Block* block, IDSet& live_in)
             idx--;
          } while (phi->opcode == aco_opcode::p_phi &&
                   pred.instructions[idx]->opcode != aco_opcode::p_logical_end);
-         std::vector<aco_ptr<Instruction>>::iterator it = std::next(pred.instructions.begin(), idx);
+         vector<aco_ptr<Instruction>>::iterator it = std::next(pred.instructions.begin(), idx);
          pred.instructions.insert(it, std::move(spill));
       }
    }
@@ -746,7 +745,7 @@ add_coupling_code(spill_ctx& ctx, Block* block, IDSet& live_in)
             idx--;
          } while (pair.first.type() == RegType::vgpr &&
                   pred.instructions[idx]->opcode != aco_opcode::p_logical_end);
-         std::vector<aco_ptr<Instruction>>::iterator it = std::next(pred.instructions.begin(), idx);
+         vector<aco_ptr<Instruction>>::iterator it = std::next(pred.instructions.begin(), idx);
          pred.instructions.insert(it, std::move(spill));
       }
    }
@@ -795,7 +794,7 @@ add_coupling_code(spill_ctx& ctx, Block* block, IDSet& live_in)
             idx--;
          } while (phi->opcode == aco_opcode::p_phi &&
                   pred.instructions[idx]->opcode != aco_opcode::p_logical_end);
-         std::vector<aco_ptr<Instruction>>::iterator it = std::next(pred.instructions.begin(), idx);
+         vector<aco_ptr<Instruction>>::iterator it = std::next(pred.instructions.begin(), idx);
          aco_ptr<Instruction> reload =
             do_reload(ctx, tmp, new_name, ctx.spills_exit[pred_idx][tmp]);
 
@@ -838,7 +837,7 @@ add_coupling_code(spill_ctx& ctx, Block* block, IDSet& live_in)
             idx--;
          } while (rc.type() == RegType::vgpr &&
                   pred.instructions[idx]->opcode != aco_opcode::p_logical_end);
-         std::vector<aco_ptr<Instruction>>::iterator it = std::next(pred.instructions.begin(), idx);
+         vector<aco_ptr<Instruction>>::iterator it = std::next(pred.instructions.begin(), idx);
 
          aco_ptr<Instruction> reload =
             do_reload(ctx, var, new_name, ctx.spills_exit[pred.index][var]);
@@ -903,7 +902,7 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
 {
    assert(!ctx.processed[block_idx]);
 
-   std::vector<aco_ptr<Instruction>> instructions;
+   vector<aco_ptr<Instruction>> instructions;
    unsigned idx = 0;
 
    /* phis are handled separately */
@@ -917,7 +916,7 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
 
    auto& current_spills = ctx.spills_exit[block_idx];
 
-   std::vector<Temp> call_spills;
+   vector<Temp> call_spills;
 
    while (idx < block->instructions.size()) {
       aco_ptr<Instruction>& instr = block->instructions[idx];
@@ -1220,9 +1219,9 @@ spill_block(spill_ctx& ctx, unsigned block_idx)
 }
 
 void
-setup_vgpr_spill_reload(spill_ctx& ctx, Block& block,
-                        std::vector<aco_ptr<Instruction>>& instructions, uint32_t spill_slot,
-                        unsigned temp_size, Operand* scratch_offset, unsigned* offset)
+setup_vgpr_spill_reload(spill_ctx& ctx, Block& block, vector<aco_ptr<Instruction>>& instructions,
+                        uint32_t spill_slot, unsigned temp_size, Operand* scratch_offset,
+                        unsigned* offset)
 {
    uint32_t scratch_size = ctx.program->config->scratch_bytes_per_wave / ctx.program->wave_size;
 
@@ -1264,7 +1263,7 @@ setup_vgpr_spill_reload(spill_ctx& ctx, Block& block,
 
       if (tl_block) {
          /* find p_logical_end */
-         std::vector<aco_ptr<Instruction>>& prev_instructions = tl_block->instructions;
+         vector<aco_ptr<Instruction>>& prev_instructions = tl_block->instructions;
          unsigned idx = prev_instructions.size() - 1;
          while (prev_instructions[idx]->opcode != aco_opcode::p_logical_end)
             idx--;
@@ -1325,7 +1324,7 @@ setup_vgpr_spill_reload(spill_ctx& ctx, Block& block,
 
 uint32_t
 setup_vgpr_spill_reload_lds(spill_ctx& ctx, Block& block,
-                            std::vector<aco_ptr<Instruction>>& instructions, uint32_t spill_slot)
+                            vector<aco_ptr<Instruction>>& instructions, uint32_t spill_slot)
 {
    uint32_t offset = align(ctx.program->config->lds_size, 4);
    offset += spill_slot * ctx.program->workgroup_size * 4;
@@ -1342,7 +1341,7 @@ setup_vgpr_spill_reload_lds(spill_ctx& ctx, Block& block,
             tl_block = &ctx.program->blocks[tl_block->linear_idom];
 
          /* find p_logical_end */
-         std::vector<aco_ptr<Instruction>>& prev_instructions = tl_block->instructions;
+         vector<aco_ptr<Instruction>>& prev_instructions = tl_block->instructions;
          unsigned idx = prev_instructions.size() - 1;
          while (prev_instructions[idx]->opcode != aco_opcode::p_logical_end)
             idx--;
@@ -1355,8 +1354,8 @@ setup_vgpr_spill_reload_lds(spill_ctx& ctx, Block& block,
 }
 
 void
-spill_vgpr(spill_ctx& ctx, Block& block, std::vector<aco_ptr<Instruction>>& instructions,
-           aco_ptr<Instruction>& spill, std::vector<uint32_t>& slots)
+spill_vgpr(spill_ctx& ctx, Block& block, vector<aco_ptr<Instruction>>& instructions,
+           aco_ptr<Instruction>& spill, vector<uint32_t>& slots)
 {
    ctx.program->config->spilled_vgprs += spill->operands[0].size();
 
@@ -1428,8 +1427,8 @@ spill_vgpr(spill_ctx& ctx, Block& block, std::vector<aco_ptr<Instruction>>& inst
 }
 
 void
-reload_vgpr(spill_ctx& ctx, Block& block, std::vector<aco_ptr<Instruction>>& instructions,
-            aco_ptr<Instruction>& reload, std::vector<uint32_t>& slots)
+reload_vgpr(spill_ctx& ctx, Block& block, vector<aco_ptr<Instruction>>& instructions,
+            aco_ptr<Instruction>& reload, vector<uint32_t>& slots)
 {
    uint32_t spill_id = reload->operands[0].constantValue();
    uint32_t spill_slot = slots[spill_id];
@@ -1498,8 +1497,8 @@ reload_vgpr(spill_ctx& ctx, Block& block, std::vector<aco_ptr<Instruction>>& ins
 }
 
 void
-add_interferences(spill_ctx& ctx, std::vector<bool>& is_assigned, std::vector<uint32_t>& slots,
-                  std::vector<bool>& slots_used, unsigned id)
+add_interferences(spill_ctx& ctx, vector<bool>& is_assigned, vector<uint32_t>& slots,
+                  vector<bool>& slots_used, unsigned id)
 {
    for (unsigned other : ctx.interferences[id].second) {
       if (!is_assigned[other])
@@ -1507,12 +1506,12 @@ add_interferences(spill_ctx& ctx, std::vector<bool>& is_assigned, std::vector<ui
 
       RegClass other_rc = ctx.interferences[other].first;
       unsigned slot = slots[other];
-      std::fill(slots_used.begin() + slot, slots_used.begin() + slot + other_rc.size(), true);
+      std::fill(slots_used + slot, slots_used + (slot + other_rc.size()), true);
    }
 }
 
 unsigned
-find_available_slot(std::vector<bool>& used, unsigned wave_size, unsigned size, bool is_sgpr)
+find_available_slot(vector<bool>& used, unsigned wave_size, unsigned size, bool is_sgpr)
 {
    unsigned wave_size_minus_one = wave_size - 1;
    unsigned slot = 0;
@@ -1545,13 +1544,13 @@ find_available_slot(std::vector<bool>& used, unsigned wave_size, unsigned size, 
 }
 
 void
-assign_spill_slots_helper(spill_ctx& ctx, RegType type, std::vector<bool>& is_assigned,
-                          std::vector<uint32_t>& slots, unsigned* num_slots)
+assign_spill_slots_helper(spill_ctx& ctx, RegType type, vector<bool>& is_assigned,
+                          vector<uint32_t>& slots, unsigned* num_slots)
 {
-   std::vector<bool> slots_used;
+   vector<bool> slots_used;
 
    /* assign slots for ids with affinities first */
-   for (std::vector<uint32_t>& vec : ctx.affinities) {
+   for (vector<uint32_t>& vec : ctx.affinities) {
       if (ctx.interferences[vec[0]].first.type() != type)
          continue;
 
@@ -1593,17 +1592,17 @@ assign_spill_slots_helper(spill_ctx& ctx, RegType type, std::vector<bool>& is_as
 }
 
 void
-end_unused_spill_vgprs(spill_ctx& ctx, Block& block, std::vector<Temp>& vgpr_spill_temps,
-                       const std::vector<uint32_t>& slots,
+end_unused_spill_vgprs(spill_ctx& ctx, Block& block, vector<Temp>& vgpr_spill_temps,
+                       const vector<uint32_t>& slots,
                        const aco::unordered_map<Temp, uint32_t>& spills)
 {
-   std::vector<bool> is_used(vgpr_spill_temps.size());
+   vector<bool> is_used(vgpr_spill_temps.size());
    for (std::pair<Temp, uint32_t> pair : spills) {
       if (pair.first.type() == RegType::sgpr && ctx.is_reloaded[pair.second])
          is_used[slots[pair.second] / ctx.wave_size] = true;
    }
 
-   std::vector<Temp> temps;
+   vector<Temp> temps;
    for (unsigned i = 0; i < vgpr_spill_temps.size(); i++) {
       if (vgpr_spill_temps[i].id() && !is_used[i]) {
          temps.push_back(vgpr_spill_temps[i]);
@@ -1618,7 +1617,7 @@ end_unused_spill_vgprs(spill_ctx& ctx, Block& block, std::vector<Temp>& vgpr_spi
    for (unsigned i = 0; i < temps.size(); i++)
       destr->operands[i] = Operand(temps[i]);
 
-   std::vector<aco_ptr<Instruction>>::iterator it = block.instructions.begin();
+   vector<aco_ptr<Instruction>>::iterator it = block.instructions.begin();
    while (is_phi(*it))
       ++it;
    block.instructions.insert(it, std::move(destr));
@@ -1627,11 +1626,11 @@ end_unused_spill_vgprs(spill_ctx& ctx, Block& block, std::vector<Temp>& vgpr_spi
 void
 assign_spill_slots(spill_ctx& ctx, unsigned spills_to_vgpr)
 {
-   std::vector<uint32_t> slots(ctx.interferences.size());
-   std::vector<bool> is_assigned(ctx.interferences.size());
+   vector<uint32_t> slots(ctx.interferences.size());
+   vector<bool> is_assigned(ctx.interferences.size());
 
    /* first, handle affinities: just merge all interferences into both spill ids */
-   for (std::vector<uint32_t>& vec : ctx.affinities) {
+   for (vector<uint32_t>& vec : ctx.affinities) {
       for (unsigned i = 0; i < vec.size(); i++) {
          for (unsigned j = i + 1; j < vec.size(); j++) {
             assert(vec[i] != vec[j]);
@@ -1652,7 +1651,7 @@ assign_spill_slots(spill_ctx& ctx, unsigned spills_to_vgpr)
    for (unsigned id = 0; id < is_assigned.size(); id++)
       assert(is_assigned[id] || !ctx.is_reloaded[id]);
 
-   for (std::vector<uint32_t>& vec : ctx.affinities) {
+   for (vector<uint32_t>& vec : ctx.affinities) {
       for (unsigned i = 0; i < vec.size(); i++) {
          for (unsigned j = i + 1; j < vec.size(); j++) {
             assert(is_assigned[vec[i]] == is_assigned[vec[j]]);
@@ -1667,7 +1666,7 @@ assign_spill_slots(spill_ctx& ctx, unsigned spills_to_vgpr)
    }
 
    /* hope, we didn't mess up */
-   std::vector<Temp> vgpr_spill_temps((ctx.sgpr_spill_slots + ctx.wave_size - 1) / ctx.wave_size);
+   vector<Temp> vgpr_spill_temps((ctx.sgpr_spill_slots + ctx.wave_size - 1) / ctx.wave_size);
    assert(vgpr_spill_temps.size() <= spills_to_vgpr);
 
    /* replace pseudo instructions with actual hardware instructions */
@@ -1703,8 +1702,8 @@ assign_spill_slots(spill_ctx& ctx, unsigned spills_to_vgpr)
             ++ctx.resume_idx;
       }
 
-      std::vector<aco_ptr<Instruction>>::iterator it;
-      std::vector<aco_ptr<Instruction>> instructions;
+      vector<aco_ptr<Instruction>>::iterator it;
+      vector<aco_ptr<Instruction>> instructions;
       instructions.reserve(block.instructions.size());
       Builder bld(ctx.program, &instructions);
       for (it = block.instructions.begin(); it != block.instructions.end(); ++it) {
@@ -1741,7 +1740,7 @@ assign_spill_slots(spill_ctx& ctx, unsigned spills_to_vgpr)
                   } else {
                      assert(last_top_level_block_idx < block.index);
                      /* insert after p_logical_end of the last top-level block */
-                     std::vector<aco_ptr<Instruction>>& block_instrs =
+                     vector<aco_ptr<Instruction>>& block_instrs =
                         ctx.program->blocks[last_top_level_block_idx].instructions;
                      auto insert_point =
                         std::find_if(block_instrs.rbegin(), block_instrs.rend(),
@@ -1785,7 +1784,7 @@ assign_spill_slots(spill_ctx& ctx, unsigned spills_to_vgpr)
                   } else {
                      assert(last_top_level_block_idx < block.index);
                      /* insert after p_logical_end of the last top-level block */
-                     std::vector<aco_ptr<Instruction>>& block_instrs =
+                     vector<aco_ptr<Instruction>>& block_instrs =
                         ctx.program->blocks[last_top_level_block_idx].instructions;
                      auto insert_point =
                         std::find_if(block_instrs.rbegin(), block_instrs.rend(),

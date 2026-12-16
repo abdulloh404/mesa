@@ -12,7 +12,6 @@
 #include "util/memstream.h"
 
 #include "ac_gpu_info.h"
-#include <vector>
 #include <string>
 
 using namespace aco;
@@ -30,7 +29,7 @@ validate(Program* program)
 }
 
 static std::string
-get_disasm_string(Program* program, enum radeon_family family, std::vector<uint32_t>& code,
+get_disasm_string(Program* program, enum radeon_family family, vector<uint32_t>& code,
                   unsigned exec_size)
 {
    std::string disasm;
@@ -188,8 +187,8 @@ finish_program(Program* program, bool append_endpgm, const std::string& ir,
 {
    aco_callback_params params = {};
 
-   std::vector<uint32_t> code;
-   std::vector<struct aco_symbol> symbols;
+   vector<uint32_t> code;
+   vector<struct aco_symbol> symbols;
    emit_program(program, code, symbols, append_endpgm, &params);
 
    if (program->collect_statistics)
@@ -373,7 +372,7 @@ aco_is_gpu_supported(const struct radeon_info* info)
 void
 aco_print_asm(const struct radeon_info* info, unsigned wave_size, uint32_t* binary, unsigned num_dw)
 {
-   std::vector<uint32_t> binarray(binary, binary + num_dw);
+   vector<uint32_t> binarray(binary, binary + num_dw);
    aco::Program prog;
 
    prog.gfx_level = info->gfx_level;

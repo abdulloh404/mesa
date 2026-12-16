@@ -12,6 +12,20 @@
 
 namespace aco {
 
+template <typename T>
+typename T::iterator
+after_begin(T& container, size_t amount)
+{
+   return container.begin() + amount;
+}
+
+template <typename T>
+typename T::const_iterator
+after_cbegin(const T& container, size_t amount)
+{
+   return container.cbegin() + amount;
+}
+
 /*
  * Reference to a single bit in an integer that can be converted to a bool
  * and supports bool (bitwise) assignment operators.

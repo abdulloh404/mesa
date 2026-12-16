@@ -11,7 +11,6 @@
 #include "util/aco_util.h"
 
 #include <algorithm>
-#include <vector>
 
 #define SMEM_WINDOW_SIZE    (256 - ctx.occupancy_factor * 16)
 #define VMEM_WINDOW_SIZE    (1024 - ctx.occupancy_factor * 64)
@@ -89,10 +88,10 @@ struct MoveState {
    Instruction* current;
    bool improved_rar;
 
-   std::vector<bool> depends_on;
+   vector<bool> depends_on;
    /* temp-id -> index relative to insert_idx, or INT16_MIN if absent */
-   std::vector<int16_t> rar_dependencies;
-   std::vector<uint32_t> rar_dependency_ids;
+   vector<int16_t> rar_dependencies;
+   vector<uint32_t> rar_dependency_ids;
 
    void clear_rar_dependencies()
    {

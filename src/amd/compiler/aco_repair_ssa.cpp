@@ -23,17 +23,17 @@ struct repair_state {
    Program* program;
    Block* block;
 
-   std::vector<bool> block_needs_repair; /* uses in this block might need repair */
-   std::vector<bool> dom_needs_repair;   /* whether a block dominates a block which needs repair */
+   vector<bool> block_needs_repair; /* uses in this block might need repair */
+   vector<bool> dom_needs_repair;   /* whether a block dominates a block which needs repair */
 
-   std::vector<bool> has_def_block;
-   std::unique_ptr<uint32_t[]> def_blocks;
+   vector<bool> has_def_block;
+   vector<uint32_t> def_blocks;
    std::unordered_map<uint64_t, Temp> renames;
 
-   std::vector<aco_ptr<Instruction>> new_phis;
+   vector<aco_ptr<Instruction>> new_phis;
 
-   std::vector<bool> visit_block;
-   std::vector<Temp> temps;
+   vector<bool> visit_block;
+   vector<Temp> temps;
 
    bool is_temp_defined_at_pred(uint32_t block_idx, uint32_t def_block) const
    {
@@ -50,8 +50,7 @@ create_phis(repair_state* state, Temp tmp, uint32_t use_block, uint32_t def_bloc
    assert(program->blocks[use_block].logical_idom != -1);
    assert(use_block > def_block);
 
-   std::fill(state->visit_block.begin() + def_block, state->visit_block.begin() + use_block + 1,
-             false);
+   std::fill(state->visit_block + def_block, state->visit_block + (use_block + 1), false);
 
    for (int32_t i = use_block; i >= (int)def_block; i--) {
       bool block_needs_tmp = (uint32_t)i == use_block;
@@ -219,7 +218,7 @@ repair_ssa(Program* program)
    state.dom_needs_repair.resize(program->blocks.size());
 
    state.has_def_block.resize(program->peekAllocationId());
-   state.def_blocks.reset(new uint32_t[program->peekAllocationId()]);
+   state.def_blocks.resize(program->peekAllocationId());
 
    state.visit_block.resize(program->blocks.size());
    state.temps.resize(program->blocks.size());
@@ -241,7 +240,7 @@ repair_ssa(Program* program)
       }
    }
 
-   std::vector<unsigned> loop_header_indices;
+   vector<unsigned> loop_header_indices;
 
    bool progress = false;
    for (Block& block : program->blocks) {

@@ -10,10 +10,10 @@
 
 using namespace aco;
 
-static std::vector<amd_gfx_level>
-filter_gfx_levels(std::vector<amd_gfx_level> src)
+static vector<amd_gfx_level>
+filter_gfx_levels(vector<amd_gfx_level> src)
 {
-   std::vector<amd_gfx_level> res;
+   vector<amd_gfx_level> res;
    for (amd_gfx_level gfx : src) {
       if (gfx < GFX12 || LLVM_VERSION_MAJOR >= 19)
          res.push_back(gfx);

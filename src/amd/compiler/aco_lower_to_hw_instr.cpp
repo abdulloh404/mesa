@@ -10,7 +10,6 @@
 #include "common/amdgfxregs.h"
 
 #include <map>
-#include <vector>
 
 namespace aco {
 
@@ -19,7 +18,7 @@ namespace {
 struct lower_context {
    Program* program;
    Block* block;
-   std::vector<aco_ptr<Instruction>> instructions;
+   vector<aco_ptr<Instruction>> instructions;
 };
 
 /* Class for obtaining where s_sendmsg(MSG_ORDERED_PS_DONE) must be done in a Primitive Ordered
@@ -633,10 +632,10 @@ emit_reduction(lower_context* ctx, aco_opcode op, ReduceOp reduce_op, unsigned c
 
    Builder bld(ctx->program, &ctx->instructions);
 
-   Operand identity[2];
+   array<Operand, 2> identity;
    identity[0] = Operand::c32(get_reduction_identity(reduce_op, 0));
    identity[1] = Operand::c32(get_reduction_identity(reduce_op, 1));
-   Operand vcndmask_identity[2] = {identity[0], identity[1]};
+   array<Operand, 2> vcndmask_identity = {identity[0], identity[1]};
 
    /* First, copy the source to tmp and set inactive lanes to the identity */
    bld.sop1(Builder::s_or_saveexec, Definition(stmp, bld.lm), Definition(scc, s1),
@@ -918,13 +917,13 @@ emit_reduction(lower_context* ctx, aco_opcode op, ReduceOp reduce_op, unsigned c
       }
 
       emit_dpp_op(ctx, tmp, tmp, tmp, vtmp, reduce_op, src.size(), dpp_row_sr(1), 0xf, 0xf, false,
-                  identity);
+                  identity.data());
       emit_dpp_op(ctx, tmp, tmp, tmp, vtmp, reduce_op, src.size(), dpp_row_sr(2), 0xf, 0xf, false,
-                  identity);
+                  identity.data());
       emit_dpp_op(ctx, tmp, tmp, tmp, vtmp, reduce_op, src.size(), dpp_row_sr(4), 0xf, 0xf, false,
-                  identity);
+                  identity.data());
       emit_dpp_op(ctx, tmp, tmp, tmp, vtmp, reduce_op, src.size(), dpp_row_sr(8), 0xf, 0xf, false,
-                  identity);
+                  identity.data());
       if (ctx->program->gfx_level >= GFX10) {
          copy_constant_sgpr(bld, Definition(exec, bld.lm), 0xffff'0000'ffff'0000ull);
          for (unsigned i = 0; i < src.size(); i++) {
@@ -946,9 +945,9 @@ emit_reduction(lower_context* ctx, aco_opcode op, ReduceOp reduce_op, unsigned c
          }
       } else {
          emit_dpp_op(ctx, tmp, tmp, tmp, vtmp, reduce_op, src.size(), dpp_row_bcast15, 0xa, 0xf,
-                     false, identity);
+                     false, identity.data());
          emit_dpp_op(ctx, tmp, tmp, tmp, vtmp, reduce_op, src.size(), dpp_row_bcast31, 0xc, 0xf,
-                     false, identity);
+                     false, identity.data());
       }
       break;
    default: UNREACHABLE("Invalid reduction mode");
@@ -2208,18 +2207,17 @@ lower_image_sample(lower_context* ctx, aco_ptr<Instruction>& instr)
                  ? nsa_size
                  : 0;
 
-   Operand vaddr[16];
-   unsigned num_vaddr = 0;
+   small_vec<Operand, 16> vaddr;
 
    if (nsa_size) {
       assert(num_copied_vgprs <= nsa_size);
       for (unsigned i = 0; i < num_copied_vgprs; i++)
-         vaddr[num_vaddr++] = instr->operands[4 + i];
+         vaddr.push_back(instr->operands[4 + i]);
       for (unsigned i = num_copied_vgprs; i < std::min(vaddr_size, nsa_size); i++)
-         vaddr[num_vaddr++] = Operand(linear_vgpr.physReg().advance(i * 4), lv1);
+         vaddr.push_back(Operand(linear_vgpr.physReg().advance(i * 4), lv1));
       if (vaddr_size > nsa_size) {
          RegClass rc = lv1.resize((vaddr_size - nsa_size) * 4);
-         vaddr[num_vaddr++] = Operand(PhysReg(linear_vgpr.physReg().advance(nsa_size * 4)), rc);
+         vaddr.push_back(Operand(PhysReg(linear_vgpr.physReg().advance(nsa_size * 4)), rc));
       }
    } else {
       PhysReg reg = linear_vgpr.physReg();
@@ -2230,14 +2228,14 @@ lower_image_sample(lower_context* ctx, aco_ptr<Instruction>& instr)
          copy_operations[def.physReg()] = {arg, def, def.bytes()};
          reg = reg.advance(arg.bytes());
       }
-      vaddr[num_vaddr++] = linear_vgpr;
+      vaddr.push_back(linear_vgpr);
 
       Pseudo_instruction pi = {};
       handle_operands(copy_operations, ctx, ctx->program->gfx_level, &pi);
    }
 
    instr->mimg().strict_wqm = false;
-   unsigned new_op_count = 3 + num_vaddr + (2 * disable_wqm);
+   unsigned new_op_count = 3 + vaddr.size() + (2 * disable_wqm);
 
    if (new_op_count > instr->operands.size()) {
       Instruction* new_instr =
@@ -2254,7 +2252,7 @@ lower_image_sample(lower_context* ctx, aco_ptr<Instruction>& instr)
       while (instr->operands.size() > new_op_count)
          instr->operands.pop_back();
    }
-   std::copy(vaddr, vaddr + num_vaddr, std::next(instr->operands.begin(), 3));
+   std::copy(vaddr.begin(), vaddr.end(), std::next(instr->operands.begin(), 3));
 
    if (disable_wqm) {
       instr_exact_mask(instr.get()) = exact_mask;
@@ -2648,7 +2646,7 @@ lower_to_hw_instr(Program* program)
                      unsigned op_vgpr_byte = op.physReg().byte() + offset / 8;
                      unsigned sign_byte = op_vgpr_byte + bits / 8 - 1;
 
-                     uint8_t swiz[4] = {4, 5, 6, 7};
+                     array<uint8_t, 4> swiz = {4, 5, 6, 7};
                      swiz[dst.physReg().byte()] = op_vgpr_byte;
                      if (bits == 16 && dst.bytes() >= 2)
                         swiz[dst.physReg().byte() + 1] = op_vgpr_byte + 1;
@@ -2664,15 +2662,16 @@ lower_to_hw_instr(Program* program)
                         }
                         swiz[dst.physReg().byte() + i] = ext;
                      }
-                     create_bperm(bld, swiz, dst, op);
+                     create_bperm(bld, swiz.data(), dst, op);
 
                      if (signext && sign_byte != 3 && sign_byte != 1) {
                         assert(bits == 8);
                         assert(dst.regClass() == v2b || dst.regClass() == v1);
-                        uint8_t ext_swiz[4] = {4, 5, 6, 7};
+                        array<uint8_t, 4> ext_swiz = {4, 5, 6, 7};
                         uint8_t ext = dst.physReg().byte() == 2 ? bperm_b7_sign : bperm_b5_sign;
-                        memset(ext_swiz + dst.physReg().byte() + 1, ext, dst.bytes() - 1);
-                        create_bperm(bld, ext_swiz, dst, Operand::zero());
+                        for (unsigned i = 0; i < dst.bytes() - 1; i++)
+                           ext_swiz[dst.physReg().byte() + 1 + i] = ext;
+                        create_bperm(bld, ext_swiz.data(), dst, Operand::zero());
                      }
                   } else {
                      SDWA_instruction& sdwa = bld.vop1_sdwa(aco_opcode::v_mov_b32, dst, op)->sdwa();

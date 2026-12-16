@@ -16,7 +16,6 @@
 #include <string.h>
 #include <string>
 #include <unistd.h>
-#include <vector>
 
 static const char* help_message =
    "Usage: %s [-h] [-l --list] [--no-check] [TEST [TEST ...]]\n"
@@ -234,7 +233,7 @@ main(int argc, char** argv)
       return 99;
    }
 
-   std::vector<std::pair<std::string, std::string>> names;
+   aco::vector<std::pair<std::string, std::string>> names;
    for (int i = optind; i < argc; i++) {
       std::string name = argv[i];
       std::string variant;

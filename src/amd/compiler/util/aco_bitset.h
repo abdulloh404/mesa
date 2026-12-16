@@ -6,11 +6,11 @@
 #ifndef ACO_BITSET_H
 #define ACO_BITSET_H
 
+#include "aco_array.h"
 #include "aco_helpers.h"
 
 #include "util/bitset.h"
 
-#include <array>
 #include <utility>
 
 namespace aco {
@@ -205,7 +205,7 @@ private:
          storage.back() &= BITSET_MASK(N);
    }
 
-   std::array<BITSET_WORD, BITSET_WORDS(N)> storage;
+   array<BITSET_WORD, BITSET_WORDS(N)> storage;
 };
 
 template <unsigned N> class bitset_ranges {

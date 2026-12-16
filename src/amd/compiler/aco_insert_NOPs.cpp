@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <set>
 #include <stack>
-#include <vector>
 
 namespace aco {
 namespace {
@@ -18,7 +17,7 @@ namespace {
 struct State {
    Program* program;
    Block* block;
-   std::vector<aco_ptr<Instruction>> old_instructions;
+   vector<aco_ptr<Instruction>> old_instructions;
 };
 
 struct NOP_ctx_gfx6 {
@@ -485,7 +484,7 @@ handle_smem_clause_hazards(Program* program, NOP_ctx_gfx6& ctx, aco_ptr<Instruct
 /* TODO: we don't handle accessing VCC using the actual SGPR instead of using the alias */
 void
 handle_instruction_gfx6(State& state, NOP_ctx_gfx6& ctx, aco_ptr<Instruction>& instr,
-                        std::vector<aco_ptr<Instruction>>& new_instructions)
+                        vector<aco_ptr<Instruction>>& new_instructions)
 {
    /* check hazards */
    int NOPs = 0;
@@ -717,8 +716,7 @@ handle_wr_hazard(State& state, int* NOPs, int min_states)
 }
 
 void
-resolve_all_gfx6(State& state, NOP_ctx_gfx6& ctx,
-                 std::vector<aco_ptr<Instruction>>& new_instructions)
+resolve_all_gfx6(State& state, NOP_ctx_gfx6& ctx, vector<aco_ptr<Instruction>>& new_instructions)
 {
    int NOPs = 0;
 
@@ -851,7 +849,7 @@ instr_is_branch(const aco_ptr<Instruction>& instr)
 
 void
 handle_instruction_gfx10(State& state, NOP_ctx_gfx10& ctx, aco_ptr<Instruction>& instr,
-                         std::vector<aco_ptr<Instruction>>& new_instructions)
+                         vector<aco_ptr<Instruction>>& new_instructions)
 {
    // TODO: s_dcache_inv needs to be in it's own group on GFX10
 
@@ -1057,8 +1055,7 @@ handle_instruction_gfx10(State& state, NOP_ctx_gfx10& ctx, aco_ptr<Instruction>&
 }
 
 void
-resolve_all_gfx10(State& state, NOP_ctx_gfx10& ctx,
-                  std::vector<aco_ptr<Instruction>>& new_instructions)
+resolve_all_gfx10(State& state, NOP_ctx_gfx10& ctx, vector<aco_ptr<Instruction>>& new_instructions)
 {
    Builder bld(state.program, &new_instructions);
 
@@ -1385,7 +1382,7 @@ handle_valu_partial_forwarding_hazard(State& state, aco_ptr<Instruction>& instr)
 
 void
 handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>& instr,
-                         std::vector<aco_ptr<Instruction>>& new_instructions)
+                         vector<aco_ptr<Instruction>>& new_instructions)
 {
    Builder bld(state.program, &new_instructions);
 
@@ -1776,8 +1773,7 @@ has_vdst0_since_valu_instr(bool& global_state, unsigned& block_state, aco_ptr<In
 }
 
 void
-resolve_all_gfx11(State& state, NOP_ctx_gfx11& ctx,
-                  std::vector<aco_ptr<Instruction>>& new_instructions)
+resolve_all_gfx11(State& state, NOP_ctx_gfx11& ctx, vector<aco_ptr<Instruction>>& new_instructions)
 {
    Builder bld(state.program, &new_instructions);
 
@@ -1870,10 +1866,10 @@ resolve_all_gfx11(State& state, NOP_ctx_gfx11& ctx,
 
 template <typename Ctx>
 using HandleInstr = void (*)(State& state, Ctx&, aco_ptr<Instruction>&,
-                             std::vector<aco_ptr<Instruction>>&);
+                             vector<aco_ptr<Instruction>>&);
 
 template <typename Ctx>
-using ResolveAll = void (*)(State& state, Ctx&, std::vector<aco_ptr<Instruction>>&);
+using ResolveAll = void (*)(State& state, Ctx&, vector<aco_ptr<Instruction>>&);
 
 template <typename Ctx, HandleInstr<Ctx> Handle, ResolveAll<Ctx> Resolve>
 void
@@ -1898,7 +1894,7 @@ handle_block(Program* program, Ctx& ctx, Block& block)
           instr->opcode == aco_opcode::s_call_b64 || instr->opcode == aco_opcode::p_end_with_regs) {
          block.instructions.emplace_back(std::move(instr));
 
-         std::vector<aco_ptr<Instruction>> resolve_instrs;
+         vector<aco_ptr<Instruction>> resolve_instrs;
          Resolve(state, ctx, resolve_instrs);
          block.instructions.insert(std::prev(block.instructions.end()),
                                    std::move_iterator(resolve_instrs.begin()),
@@ -1914,8 +1910,8 @@ template <typename Ctx, HandleInstr<Ctx> Handle, ResolveAll<Ctx> Resolve>
 void
 mitigate_hazards(Program* program, Ctx initial_ctx = Ctx())
 {
-   std::vector<Ctx> all_ctx(program->blocks.size());
-   std::stack<unsigned, std::vector<unsigned>> loop_header_indices;
+   vector<Ctx> all_ctx(program->blocks.size());
+   std::stack<unsigned, vector<unsigned>> loop_header_indices;
 
    for (unsigned i = 0; i < program->blocks.size(); i++) {
       Block& block = program->blocks[i];
@@ -1963,7 +1959,7 @@ required_export_priority(Program* program)
    increase_priority |= program->is_prolog;
 
    for (Block& block : program->blocks) {
-      std::vector<aco_ptr<Instruction>> new_instructions;
+      vector<aco_ptr<Instruction>> new_instructions;
       new_instructions.reserve(block.instructions.size() + 6);
 
       Builder bld(program, &new_instructions);

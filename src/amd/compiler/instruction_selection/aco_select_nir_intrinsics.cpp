@@ -219,7 +219,7 @@ emit_vector_as_uniform(isel_context* ctx, Temp src, Temp dst,
       Instruction* split_raw = split.get();
       ctx->block->instructions.emplace_back(std::move(split));
 
-      std::array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
+      array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
       aco_ptr<Instruction> vec{
          create_instruction(aco_opcode::p_create_vector, Format::PSEUDO, src.size(), 1)};
       vec->definitions[0] = Definition(dst);
@@ -376,7 +376,7 @@ emit_load(isel_context* ctx, Builder& bld, const LoadEmitInfo& info,
 
    /* create array of components */
    unsigned components_split = 0;
-   std::array<Temp, NIR_MAX_VEC_COMPONENTS> allocated_vec;
+   array<Temp, NIR_MAX_VEC_COMPONENTS> allocated_vec;
    bool has_vgprs = false;
    for (unsigned i = 0; i < num_vals;) {
       Temp* const tmp = (Temp*)alloca(num_vals * sizeof(Temp));
@@ -992,8 +992,8 @@ global_load_callback(Builder& bld, const LoadEmitInfo& info, unsigned bytes_need
 const EmitLoadParameters global_load_params{global_load_callback, UINT32_MAX};
 
 void
-split_store_data(isel_context* ctx, RegType dst_type, unsigned count, Temp* dst, unsigned* bytes,
-                 Temp src)
+split_store_data(isel_context* ctx, RegType dst_type, unsigned count, array<Temp, 32>& dst,
+                 const array<unsigned, 16>& bytes, Temp src)
 {
    if (!count)
       return;
@@ -1011,7 +1011,7 @@ split_store_data(isel_context* ctx, RegType dst_type, unsigned count, Temp* dst,
 
    /* elem_size_bytes is the greatest common divisor which is a power of 2 */
    unsigned elem_size_bytes =
-      1u << (ffs(std::accumulate(bytes, bytes + count, 8, std::bit_or<>{})) - 1);
+      1u << (ffs(std::accumulate(bytes + 0, bytes + count, 8, std::bit_or<>{})) - 1);
 
    ASSERTED bool is_subdword = elem_size_bytes < 4;
    assert(!is_subdword || dst_type == RegType::vgpr);
@@ -1019,7 +1019,7 @@ split_store_data(isel_context* ctx, RegType dst_type, unsigned count, Temp* dst,
    for (unsigned i = 0; i < count; i++)
       dst[i] = bld.tmp(RegClass::get(dst_type, bytes[i]));
 
-   std::vector<Temp> temps;
+   vector<Temp> temps;
    /* use allocated_vec if possible */
    auto it = ctx->allocated_vec.find(src.id());
    if (it != ctx->allocated_vec.end()) {
@@ -1035,7 +1035,7 @@ split_store_data(isel_context* ctx, RegType dst_type, unsigned count, Temp* dst,
       if (elem_size_bytes % elem_size)
          goto split;
 
-      temps.insert(temps.end(), it->second.begin(), it->second.begin() + src.bytes() / elem_size);
+      temps.insert(temps.end(), it->second + 0, it->second + src.bytes() / elem_size);
       elem_size_bytes = elem_size;
    }
 
@@ -1122,11 +1122,12 @@ get_buffer_store_op(unsigned bytes)
 void
 split_buffer_store(isel_context* ctx, unsigned align_mul, unsigned align_offset, bool smem,
                    RegType dst_type, Temp data, unsigned writemask, int swizzle_element_size,
-                   unsigned* write_count, Temp* write_datas, unsigned* offsets)
+                   unsigned* write_count, array<Temp, 32>& write_datas,
+                   array<unsigned, 32>& offsets)
 {
    unsigned write_count_with_skips = 0;
-   bool skips[16];
-   unsigned bytes[16];
+   array<bool, 16> skips;
+   array<unsigned, 16> bytes;
 
    /* determine how to split the data */
    unsigned todo = u_bit_consecutive(0, data.bytes());
@@ -1616,14 +1617,14 @@ visit_bvh64_intersect_ray_amd(isel_context* ctx, nir_intrinsic_instr* instr)
     * node_pointer, ray_extent, ray_origin, ray_dir, ray_inv_dir.
     * These directly match the NIR intrinsic sources.
     */
-   std::vector<Temp> args = {
+   vector<Temp> args = {
       node, tmax, origin, dir, inv_dir,
    };
 
    /* Use vector-aligned scalar operands in order to avoid unnecessary copies
     * when creating vectors.
     */
-   std::vector<Operand> scalar_args;
+   vector<Operand> scalar_args;
    for (Temp tmp : args) {
       for (unsigned i = 0; i < tmp.size(); i++) {
          scalar_args.push_back(Operand(emit_extract_vector(ctx, tmp, i, v1)));
@@ -1670,12 +1671,12 @@ visit_bvh8_intersect_ray_amd(isel_context* ctx, nir_intrinsic_instr* instr)
    Temp new_origin = bld.tmp(v3);
    Temp new_dir = bld.tmp(v3);
 
-   std::vector<Temp> args = {bvh_base, tmax, cull_mask, origin, dir, node_id};
+   vector<Temp> args = {bvh_base, tmax, cull_mask, origin, dir, node_id};
 
    /* Use vector-aligned scalar operands in order to avoid unnecessary copies
     * when creating vectors.
     */
-   std::vector<Operand> scalar_args;
+   vector<Operand> scalar_args;
    for (unsigned i = 0; i < args.size(); ++i) {
       Temp tmp = args[i];
       for (unsigned j = 0; j < tmp.size(); j++) {
@@ -1717,7 +1718,7 @@ visit_bvh8_intersect_ray_amd(isel_context* ctx, nir_intrinsic_instr* instr)
    create_vec_from_array(ctx, vec, 16, RegType::vgpr, 4, 0, dst);
 }
 
-static std::vector<Temp>
+static vector<Temp>
 get_image_coords(isel_context* ctx, const nir_intrinsic_instr* instr)
 {
 
@@ -1732,7 +1733,7 @@ get_image_coords(isel_context* ctx, const nir_intrinsic_instr* instr)
    bool is_ms = (dim == GLSL_SAMPLER_DIM_MS || dim == GLSL_SAMPLER_DIM_SUBPASS_MS);
    bool gfx9_1d = ctx->options->gfx_level == GFX9 && dim == GLSL_SAMPLER_DIM_1D;
    int count = image_type_to_components_count(dim, is_array);
-   std::vector<Temp> coords;
+   vector<Temp> coords;
    Builder bld(ctx->program, ctx->block);
 
    if (gfx9_1d) {
@@ -1865,7 +1866,7 @@ visit_image_load(isel_context* ctx, nir_intrinsic_instr* instr)
    enum gl_access_qualifier access = nir_intrinsic_access(instr);
    bool disable_wqm = access & ACCESS_SKIP_HELPERS;
 
-   std::vector<Temp> coords = get_image_coords(ctx, instr);
+   vector<Temp> coords = get_image_coords(ctx, instr);
 
    aco_opcode opcode;
    if (instr->intrinsic == nir_intrinsic_bindless_image_fragment_mask_load_amd) {
@@ -2025,7 +2026,7 @@ visit_image_store(isel_context* ctx, nir_intrinsic_instr* instr)
    }
 
    assert(data.type() == RegType::vgpr);
-   std::vector<Temp> coords = get_image_coords(ctx, instr);
+   vector<Temp> coords = get_image_coords(ctx, instr);
    Temp resource = bld.as_uniform(get_ssa_temp(ctx, instr->src[0].ssa));
 
    bool level_zero = nir_src_is_const(instr->src[4]) && nir_src_as_uint(instr->src[4]) == 0;
@@ -2197,9 +2198,9 @@ visit_image_atomic(isel_context* ctx, nir_intrinsic_instr* instr)
       return;
    }
 
-   std::vector<Temp> coords = get_image_coords(ctx, instr);
+   vector<Temp> coords = get_image_coords(ctx, instr);
    Temp resource = bld.as_uniform(get_ssa_temp(ctx, instr->src[0].ssa));
-   std::vector<Temp> tmps;
+   vector<Temp> tmps;
    if (return_previous)
       tmps = {(cmpswap ? bld.tmp(data.regClass()) : dst)};
    MIMG_instruction* mimg =
@@ -2254,8 +2255,8 @@ visit_store_ssbo(isel_context* ctx, nir_intrinsic_instr* instr)
    unsigned max_size = use_mtbuf ? 8 : 16;
 
    unsigned write_count = 0;
-   Temp write_datas[32];
-   unsigned offsets[32];
+   array<Temp, 32> write_datas;
+   array<unsigned, 32> offsets;
    split_buffer_store(ctx, nir_intrinsic_align_mul(instr), nir_intrinsic_align_offset(instr), false,
                       RegType::vgpr, data, writemask, max_size, &write_count, write_datas, offsets);
 
@@ -2514,8 +2515,8 @@ visit_store_global(isel_context* ctx, nir_intrinsic_instr* instr)
    memory_sync_info sync = get_memory_sync_info(instr, storage_buffer, 0);
 
    unsigned write_count = 0;
-   Temp write_datas[32];
-   unsigned offsets[32];
+   array<Temp, 32> write_datas;
+   array<unsigned, 32> offsets;
    split_buffer_store(ctx, nir_intrinsic_align_mul(instr), nir_intrinsic_align_offset(instr), false,
                       RegType::vgpr, data, writemask, 16, &write_count, write_datas, offsets);
 
@@ -2898,8 +2899,8 @@ visit_store_buffer(isel_context* ctx, nir_intrinsic_instr* intrin)
                            written_once ? semantic_can_reorder : semantic_none);
 
    unsigned write_count = 0;
-   Temp write_datas[32];
-   unsigned offsets[32];
+   array<Temp, 32> write_datas;
+   array<unsigned, 32> offsets;
    split_buffer_store(ctx, nir_intrinsic_align_mul(intrin), nir_intrinsic_align_offset(intrin),
                       false, RegType::vgpr, store_src, write_mask,
                       swizzled && ctx->program->gfx_level <= GFX8 ? 4 : 16, &write_count,
@@ -3336,7 +3337,7 @@ visit_access_shared2_amd(isel_context* ctx, nir_intrinsic_instr* instr)
             lds_potential_non_atomic_split(ctx, nir_intrinsic_access(instr));
 
          emit_split_vector(ctx, ds->definitions[0].getTemp(), dst.size());
-         Temp comp[4];
+         array<Temp, 4> comp;
          /* Use scalar v_readfirstlane_b32 for better 32-bit copy propagation */
          for (unsigned i = 0; i < dst.size(); i++) {
             Temp val = emit_extract_vector(ctx, ds->definitions[0].getTemp(), i, v1);
@@ -3413,8 +3414,8 @@ visit_store_scratch(isel_context* ctx, nir_intrinsic_instr* instr)
    unsigned writemask = util_widen_mask(nir_intrinsic_write_mask(instr), elem_size_bytes);
 
    unsigned write_count = 0;
-   Temp write_datas[32];
-   unsigned offsets[32];
+   array<Temp, 32> write_datas;
+   array<unsigned, 32> offsets;
    unsigned swizzle_component_size = ctx->program->gfx_level <= GFX8 ? 4 : 16;
    split_buffer_store(ctx, nir_intrinsic_align_mul(instr), nir_intrinsic_align_offset(instr), false,
                       RegType::vgpr, data, writemask, swizzle_component_size, &write_count,
@@ -4011,8 +4012,8 @@ store_scratch_param(isel_context* ctx, Builder& bld, const parameter_info& param
    int32_t const_base_offset = param.scratch_offset - scratch_param_size;
    unsigned byte_size = data.bytes();
    unsigned write_count = 0;
-   Temp write_datas[32];
-   unsigned offsets[32];
+   array<Temp, 32> write_datas;
+   array<unsigned, 32> offsets;
    unsigned swizzle_component_size = ctx->program->gfx_level <= GFX8 ? 4 : 16;
    split_buffer_store(ctx, 4, 0, false, RegType::vgpr, as_vgpr(ctx, data),
                       u_bit_consecutive(0, byte_size), swizzle_component_size, &write_count,

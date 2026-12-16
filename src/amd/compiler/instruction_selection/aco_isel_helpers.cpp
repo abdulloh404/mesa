@@ -172,7 +172,7 @@ emit_split_vector(isel_context* ctx, Temp vec_src, unsigned num_components)
    aco_ptr<Instruction> split{
       create_instruction(aco_opcode::p_split_vector, Format::PSEUDO, 1, num_components)};
    split->operands[0] = Operand(vec_src);
-   std::array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
+   array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
    for (unsigned i = 0; i < num_components; i++) {
       elems[i] = ctx->program->allocateTmp(rc);
       split->definitions[i] = Definition(elems[i]);
@@ -217,7 +217,7 @@ expand_vector(isel_context* ctx, Temp vec_src, Temp dst, unsigned num_components
    RegClass src_rc = RegClass::get(RegType::vgpr, component_bytes);
    RegClass dst_rc = RegClass::get(dst.type(), component_bytes);
    assert(dst.type() == RegType::vgpr || !src_rc.is_subdword());
-   std::array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
+   array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
 
    Temp padding = Temp(0, dst_rc);
    if (zero_padding)
@@ -376,7 +376,7 @@ create_vec_from_array(isel_context* ctx, Temp arr[], unsigned cnt, RegType reg_t
    if (!dst.id())
       dst = bld.tmp(RegClass(reg_type, cnt * dword_size));
 
-   std::array<Temp, NIR_MAX_VEC_COMPONENTS> allocated_vec;
+   array<Temp, NIR_MAX_VEC_COMPONENTS> allocated_vec;
    aco_ptr<Instruction> instr{
       create_instruction(aco_opcode::p_create_vector, Format::PSEUDO, cnt, 1)};
    instr->definitions[0] = Definition(dst);
@@ -507,11 +507,11 @@ emit_interp_mov_instr(isel_context* ctx, unsigned idx, unsigned component, unsig
 /* Packs multiple Temps of different sizes in to a vector of v1 Temps.
  * The byte count of each input Temp must be a multiple of 2.
  */
-std::vector<Temp>
-emit_pack_v1(isel_context* ctx, const std::vector<Temp>& unpacked)
+vector<Temp>
+emit_pack_v1(isel_context* ctx, const vector<Temp>& unpacked)
 {
    Builder bld(ctx->program, ctx->block);
-   std::vector<Temp> packed;
+   vector<Temp> packed;
    Temp low = Temp();
    for (Temp tmp : unpacked) {
       assert(tmp.bytes() % 2 == 0);
@@ -540,8 +540,8 @@ emit_pack_v1(isel_context* ctx, const std::vector<Temp>& unpacked)
 }
 
 MIMG_instruction*
-emit_mimg(Builder& bld, aco_opcode op, std::vector<Temp> dsts, Temp rsrc, Operand samp,
-          std::vector<Temp> coords, bool disable_wqm, Operand vdata)
+emit_mimg(Builder& bld, aco_opcode op, vector<Temp> dsts, Temp rsrc, Operand samp,
+          vector<Temp> coords, bool disable_wqm, Operand vdata)
 {
    bool is_vsample = !samp.isUndefined() || op == aco_opcode::image_msaa_load;
 
@@ -711,7 +711,7 @@ emit_barrier(Builder& bld, memory_sync_info sync, sync_scope exec_scope, aco_opc
 }
 
 void
-build_end_with_regs(isel_context* ctx, std::vector<Operand>& regs)
+build_end_with_regs(isel_context* ctx, vector<Operand>& regs)
 {
    aco_ptr<Instruction> end{
       create_instruction(aco_opcode::p_end_with_regs, Format::PSEUDO, 1 + regs.size(), 0)};
@@ -760,12 +760,12 @@ add_startpgm(struct isel_context* ctx, bool is_callee)
       RegClass type = RegClass(file == AC_ARG_SGPR ? RegType::sgpr : RegType::vgpr, size);
 
       if (file == AC_ARG_SGPR && reg % MIN2(4, util_next_power_of_two(size))) {
-         Temp elems[16];
+         array<Temp, 16> elems;
          for (unsigned j = 0; j < size; j++) {
             elems[j] = ctx->program->allocateTmp(s1);
             startpgm->definitions[arg++] = Definition(elems[j], PhysReg{reg + j});
          }
-         ctx->arg_temps[i] = create_vec_from_array(ctx, elems, size, RegType::sgpr, 4);
+         ctx->arg_temps[i] = create_vec_from_array(ctx, elems.data(), size, RegType::sgpr, 4);
       } else {
          Temp dst = ctx->program->allocateTmp(type);
          Definition def(dst);
@@ -849,9 +849,8 @@ finish_program(isel_context* ctx)
          ctx->wqm_instruction_idx = 0;
       }
 
-      std::vector<aco_ptr<Instruction>>* instrs =
-         &ctx->program->blocks[ctx->wqm_block_idx].instructions;
-      auto it = instrs->begin() + ctx->wqm_instruction_idx;
+      vector<aco_ptr<Instruction>>* instrs = &ctx->program->blocks[ctx->wqm_block_idx].instructions;
+      auto it = *instrs + ctx->wqm_instruction_idx;
 
       /* Delay transistion to Exact to help optimizations and scheduling */
       while (it != instrs->end()) {
@@ -993,7 +992,7 @@ get_ahit_isec_param_hints(const struct callee_info& traversal_info, bool uses_de
 
 void
 find_param_regs(Program* program, const ABI& abi, callee_info& info,
-                std::vector<struct param_assignment_info>& params, const bitset<512>& regs_to_avoid,
+                vector<struct param_assignment_info>& params, const bitset<512>& regs_to_avoid,
                 RegisterDemand reg_limit)
 {
    unsigned scratch_param_bytes = 0;
@@ -1141,7 +1140,7 @@ get_callee_info(amd_gfx_level gfx_level, unsigned wave_size, const ABI& abi, uns
    struct callee_info info = {};
    info.param_infos.reserve(param_count);
 
-   std::vector<param_assignment_info> assignment_infos;
+   vector<param_assignment_info> assignment_infos;
    assignment_infos.reserve(param_count + 2);
 
    Temp return_addr = program ? program->allocateTmp(s2) : Temp();

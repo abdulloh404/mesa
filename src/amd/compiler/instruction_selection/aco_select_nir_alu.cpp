@@ -111,7 +111,7 @@ get_alu_src(struct isel_context* ctx, nir_alu_src src, unsigned size = 1)
       return emit_extract_vector(ctx, vec, src.swizzle[0], elem_rc);
    } else {
       assert(size <= 4);
-      std::array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
+      array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
       aco_ptr<Instruction> vec_instr{
          create_instruction(aco_opcode::p_create_vector, Format::PSEUDO, size, 1)};
       for (unsigned i = 0; i < size; ++i) {
@@ -798,7 +798,7 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
    case nir_op_vec5:
    case nir_op_vec8:
    case nir_op_vec16: {
-      std::array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
+      array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
       unsigned num = instr->def.num_components;
       for (unsigned i = 0; i < num; ++i)
          elems[i] = get_alu_src(ctx, instr->src[i]);
@@ -823,7 +823,7 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
          bool use_s_pack = ctx->program->gfx_level >= GFX9;
          Temp mask = bld.copy(bld.def(s1), Operand::c32((1u << instr->def.bit_size) - 1));
 
-         std::array<Temp, NIR_MAX_VEC_COMPONENTS> packed;
+         array<Temp, NIR_MAX_VEC_COMPONENTS> packed;
          uint32_t const_vals[NIR_MAX_VEC_COMPONENTS] = {};
          bitarray32 undef_mask = UINT32_MAX;
          for (unsigned i = 0; i < num; i++) {
@@ -2788,7 +2788,7 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
    case nir_op_f2e4m3fn_satfn:
    case nir_op_f2e5m2:
    case nir_op_f2e5m2_sat: {
-      Operand src[2];
+      array<Operand, 2> src;
       if (instr->def.num_components == 2) {
          Temp pk_src = get_ssa_temp(ctx, instr->src[0].src.ssa);
          RegClass rc = RegClass(pk_src.regClass().type(), 1);

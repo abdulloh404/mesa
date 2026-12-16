@@ -7,8 +7,6 @@
 #include "aco_builder.h"
 #include "aco_ir.h"
 
-#include <vector>
-
 namespace aco {
 
 namespace {
@@ -44,7 +42,7 @@ struct fp_mode_state {
    /* Returns a mask of fields that cannot be joined. */
    mode_mask join(const fp_mode_state& other)
    {
-      const std::array<mode_mask, 3> part_masks = {
+      const array<mode_mask, 3> part_masks = {
          BITFIELD_BIT(mode_round32) | BITFIELD_BIT(mode_round16_64),
          BITFIELD_BIT(mode_denorm32) | BITFIELD_BIT(mode_denorm16_64),
          BITFIELD_BIT(mode_fp16_ovfl),
@@ -86,7 +84,7 @@ struct fp_mode_state {
 };
 
 struct fp_mode_ctx {
-   std::vector<fp_mode_state> block_states;
+   vector<fp_mode_state> block_states;
 
    uint32_t last_set[mode_field_count];
 

@@ -11,9 +11,7 @@
 #include "aco_nir_call_attribs.h"
 
 #include "amdgfxregs.h"
-#include <array>
 #include <utility>
-#include <vector>
 
 namespace aco {
 namespace {
@@ -62,7 +60,7 @@ visit_load_const(isel_context* ctx, nir_load_const_instr* instr)
 Temp merged_wave_info_to_mask(isel_context* ctx, unsigned i);
 
 void
-get_const_vec(nir_def* vec, nir_const_value* cv[4])
+get_const_vec(nir_def* vec, array<nir_const_value*, 4>& cv)
 {
    nir_alu_instr* vec_instr = nir_def_as_alu_or_null(vec);
    if (!vec_instr || vec_instr->op != nir_op_vec(vec->num_components))
@@ -87,9 +85,9 @@ visit_tex(isel_context* ctx, nir_tex_instr* instr)
    Temp resource, sampler, bias = Temp(), compare = Temp(), sample_index = Temp(), lod = Temp(),
                            offset = Temp(), ddx = Temp(), ddy = Temp(), clamped_lod = Temp(),
                            coord = Temp(), wqm_coord = Temp();
-   std::vector<Temp> coords;
-   std::vector<Temp> derivs;
-   nir_const_value* const_offset[4] = {NULL, NULL, NULL, NULL};
+   vector<Temp> coords;
+   vector<Temp> derivs;
+   array<nir_const_value*, 4> const_offset = {NULL, NULL, NULL, NULL};
 
    for (unsigned i = 0; i < instr->num_srcs; i++) {
       switch (instr->src[i].src_type) {
@@ -262,7 +260,7 @@ visit_tex(isel_context* ctx, nir_tex_instr* instr)
          offset = pack;
    }
 
-   std::vector<Temp> unpacked_coord;
+   vector<Temp> unpacked_coord;
    if (coord != Temp())
       unpacked_coord.push_back(coord);
    if (has_sample_index)
@@ -277,11 +275,11 @@ visit_tex(isel_context* ctx, nir_tex_instr* instr)
    /* pack derivatives */
    if (has_ddx || has_ddy) {
       assert(a16 == g16 || ctx->options->gfx_level >= GFX10);
-      std::array<Temp, 2> ddxddy = {ddx, ddy};
+      array<Temp, 2> ddxddy = {ddx, ddy};
       for (Temp tmp : ddxddy) {
          if (tmp == Temp())
             continue;
-         std::vector<Temp> unpacked = {tmp};
+         vector<Temp> unpacked = {tmp};
          for (Temp derv : emit_pack_v1(ctx, unpacked))
             derivs.push_back(derv);
       }
@@ -334,7 +332,7 @@ visit_tex(isel_context* ctx, nir_tex_instr* instr)
          Temp tg4_lod = bld.copy(bld.def(v1), Operand::zero());
          Temp size = bld.tmp(v2);
          MIMG_instruction* tex = emit_mimg(bld, aco_opcode::image_get_resinfo, {size}, resource,
-                                           Operand(s4), std::vector<Temp>{tg4_lod}, disable_wqm);
+                                           Operand(s4), vector<Temp>{tg4_lod}, disable_wqm);
          tex->dim = dim;
          tex->dmask = 0x3;
          tex->da = da;
@@ -427,7 +425,7 @@ visit_tex(isel_context* ctx, nir_tex_instr* instr)
    }
 
    /* gather MIMG address components */
-   std::vector<Temp> args;
+   vector<Temp> args;
    if (has_wqm_coord) {
       args.emplace_back(wqm_coord);
       if (!(ctx->block->kind & block_kind_top_level))
@@ -799,7 +797,7 @@ visit_call(isel_context* ctx, nir_call_instr* instr)
    struct callee_info info =
       get_callee_info(ctx->program->gfx_level, ctx->program->wave_size, abi,
                       instr->callee->num_params, instr->callee->params, nullptr, limit, hints);
-   std::vector<parameter_info> return_infos;
+   vector<parameter_info> return_infos;
 
    /* Before setting up the call itself, set up parameters stored in scratch memory.
     * The stack layout during a call looks something like this:
@@ -1146,7 +1144,7 @@ void
 create_fs_jump_to_epilog(isel_context* ctx)
 {
    Builder bld(ctx->program, ctx->block);
-   std::vector<Operand> exports;
+   vector<Operand> exports;
    unsigned vgpr = 256; /* VGPR 0 */
 
    if (ctx->outputs.mask[FRAG_RESULT_DEPTH])
@@ -1215,7 +1213,7 @@ create_fs_end_for_epilog(isel_context* ctx)
 {
    Builder bld(ctx->program, ctx->block);
 
-   std::vector<Operand> regs;
+   vector<Operand> regs;
 
    regs.emplace_back(get_arg_for_end(ctx, ctx->program->info.ps.alpha_reference));
 
@@ -1466,7 +1464,7 @@ static void
 create_merged_jump_to_epilog(isel_context* ctx)
 {
    Builder bld(ctx->program, ctx->block);
-   std::vector<Operand> regs;
+   vector<Operand> regs;
 
    for (unsigned i = 0; i < ctx->args->arg_count; i++) {
       if (!ctx->args->args[i].preserved)
@@ -1495,7 +1493,7 @@ create_merged_jump_to_epilog(isel_context* ctx)
 void
 create_end_for_merged_shader(isel_context* ctx)
 {
-   std::vector<Operand> regs;
+   vector<Operand> regs;
 
    unsigned max_args;
    if (ctx->stage.sw == SWStage::VS) {

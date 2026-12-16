@@ -141,6 +141,10 @@ public:
       return const_reverse_iterator(cbegin());
    }
 
+   constexpr iterator operator+(size_t amount) { return after_begin(*this, amount); }
+
+   constexpr const_iterator operator+(size_t amount) const { return after_cbegin(*this, amount); }
+
    /*! \brief                 Unchecked access operator
     *  \param[in] index       Index of the element we want to access
     *  \return                *(std::next(data, index))

@@ -707,7 +707,7 @@ emit_denorm_srcdest(aco_opcode op, Temp val)
 
 BEGIN_TEST(optimize.denorm_propagation)
    for (unsigned i = GFX8; i <= GFX9; i++) {
-      std::vector<denorm_config> configs;
+      vector<denorm_config> configs;
       for (bool flush : {false, true}) {
          for (denorm_op op : {denorm_mul1, denorm_fneg, denorm_fabs, denorm_fnegabs})
             configs.push_back({flush, op, aco_opcode::num_opcodes, aco_opcode::num_opcodes});

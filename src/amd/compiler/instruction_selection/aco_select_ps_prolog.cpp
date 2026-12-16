@@ -177,7 +177,7 @@ overwrite_samplemask_arg(isel_context* ctx, const struct aco_ps_prolog_info* fin
 }
 
 void
-passthrough_all_args(isel_context* ctx, std::vector<Operand>& regs)
+passthrough_all_args(isel_context* ctx, vector<Operand>& regs)
 {
    struct ac_arg arg;
    arg.used = true;
@@ -216,7 +216,7 @@ get_interp_color(isel_context* ctx, int interp_arg, unsigned attr_index, unsigne
 
 void
 interpolate_color_args(isel_context* ctx, const struct aco_ps_prolog_info* finfo,
-                       std::vector<Operand>& regs)
+                       vector<Operand>& regs)
 {
    if (!finfo->colors_read)
       return;
@@ -288,7 +288,7 @@ select_ps_prolog(Program* program, void* pinfo, ac_shader_config* config,
    overwrite_interp_args(&ctx, finfo);
    overwrite_samplemask_arg(&ctx, finfo);
 
-   std::vector<Operand> regs;
+   vector<Operand> regs;
    passthrough_all_args(&ctx, regs);
 
    interpolate_color_args(&ctx, finfo, regs);
