@@ -1071,6 +1071,80 @@ update_ps(struct anv_gfx_dynamic_state *hw_state,
    SET(PS, ps.Kernel0PolyPackingPolicy, ps.Kernel0PolyPackingPolicy);
    SET(PS, ps.Kernel0MaximumPolysperThread, ps.Kernel0MaximumPolysperThread);
 #endif
+#if GFX_VER >= 12
+   /* HSD 14025245878 recommends disabling the scoreboard in the following
+    * case:
+    *
+    *  - No Render Targets w/
+    *  - Depth Write Enabled w/
+    *  - Depth Test set to LT, LTE, G, GE w/
+    *  - No Stencil Writes (Write and Test disabled) w/
+    *  - No UAV Writes
+    *  - PS_EXTRA::PS_COMPUTED_DEPTH==ON (happens for other conditions such as
+    *    PS writing SV_Depth)
+    *
+    * We won't check stencil write enable directly as it will always be true
+    * (see vk_optimize_depth_stencil_state()).
+    */
+   const bool disable_scoreboard =
+#if GFX_VERx10 == 120
+      /* From 3DSTATE_PS_BODY:PixelScoreboardDisable:
+       *
+       *   "When SIMD32 is enabled, this bit must not be set. Pixel Scoreboard
+       *   must always be enabled when SIMD32 is enabled."
+       *
+       * Disable this optimization for simplicity. We haven't done any tuning.
+       */
+      !ps._32PixelDispatchEnable &&
+#endif
+      gfx->color_att_count == 0 &&
+      dyn->ds.depth.write_enable &&
+      dyn->ds.depth.test_enable &&
+      (dyn->ds.depth.compare_op == VK_COMPARE_OP_LESS ||
+       dyn->ds.depth.compare_op == VK_COMPARE_OP_LESS_OR_EQUAL ||
+       dyn->ds.depth.compare_op == VK_COMPARE_OP_GREATER ||
+       dyn->ds.depth.compare_op == VK_COMPARE_OP_GREATER_OR_EQUAL) &&
+      !dyn->ds.stencil.test_enable &&
+      !info->fs.has_side_effects &&
+      info->fs.computed_depth_mode != PSCDEPTH_OFF;
+
+   /* For 3DSTATE_PS_BODY:PixelScoreboardDisable, the docs say:
+    *
+    *   "When HW detects the change in this bit, it implicitly performs the PS
+    *   scoreboard stall before allowing the subsequent group of pixel shader
+    *   threads."
+    *
+    * HSD 14026589223 further clarifies that a PSS stall is needed between
+    * back-to-back draws which disable the scoreboard, but ordering is needed
+    * between them. The HSD is specified only for Xe3p, but should apply to
+    * all platforms.
+    *
+    * Note that the DTF changing is cause for needing ordering. It is safe to
+    * check hw_state->wm_ds now because it is updated after this function.
+    *
+    * We make sure to keep ps.PixelScoreboardDisable up to date with BLORP
+    * operations as the depth buffers/render targets used there and here may
+    * overlap. We don't do the same for simple shaders as those make use of
+    * different buffers as destinations (or will at least require significant
+    * flushes by the application when reusing buffers for both purposes).
+    */
+   if (ps.PixelScoreboardDisable && disable_scoreboard &&
+       hw_state->wm_ds.DepthTestFunction !=
+       vk_to_intel_compare_op[dyn->ds.depth.compare_op]) {
+      BITSET_SET(hw_state->pack_dirty, ANV_GFX_STATE_PSS_STALL_REQUIRED);
+   }
+
+   SET(PS, ps.PixelScoreboardDisable, disable_scoreboard);
+
+   /* From 3DSTATE_PS_BODY:OverlappingSubspansEnable:
+    *
+    *  "When 3DSTATE_PS:Pixel Scoreboard Disable is set, this field must be
+    *  set.  The intent of scoreboard disable is to allow overlapping
+    *  primitives in the shader stage and therefore disabling overlapping
+    *  pixels defeats the purpose of this optimization."
+    */
+   SET(PS, ps.OverlappingSubspansEnable, disable_scoreboard);
+#endif /* GFX_VER >= 12 */
 
    SET(PS, ps.PositionXYOffsetSelect,
            !info->fs.uses_pos_offset ? POSOFFSET_NONE :
@@ -2447,6 +2521,25 @@ cmd_buffer_flush_gfx_runtime_state(struct anv_gfx_dynamic_state *hw_state,
 #endif
 
    if ((gfx->dirty & ANV_CMD_DIRTY_PS) ||
+#if GFXVER >= 12
+       /* HSD 14025245878 recomends disabling the scoreboard, via
+        * 3DSTATE_PS:PixelScoreboardDisable, in the following case:
+        *
+        *  - No Render Targets w/
+        *  - Depth Write Enabled w/
+        *  - Depth Test set to LT, LTE, G, GE w/
+        *  - No Stencil Writes (Write and Test disabled) w/
+        *  - No UAV Writes
+        *  - PS_EXTRA::PS_COMPUTED_DEPTH==ON (happens for other conditions
+        *    such as PS writing SV_Depth)
+        */
+       (gfx->dirty & ANV_CMD_DIRTY_RENDER_TARGETS) ||
+       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_WRITE_ENABLE) ||
+       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_TEST_ENABLE) ||
+       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_COMPARE_OP) ||
+       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_WRITE_MASK) ||
+       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_TEST_ENABLE) ||
+#endif
        BITSET_TEST(hw_state->pack_dirty, ANV_GFX_STATE_FS_CONFIG)) {
       update_ps(hw_state, device, dyn, gfx);
       update_ps_extra_wm(hw_state, gfx, device);
@@ -3544,6 +3637,10 @@ cmd_buffer_repack_gfx_state(struct anv_gfx_dynamic_state *hw_state,
          SET(ps, ps, Kernel0PolyPackingPolicy);
          SET(ps, ps, Kernel0MaximumPolysperThread);
 #endif
+#if GFX_VER >= 12
+         SET(ps, ps, PixelScoreboardDisable);
+         SET(ps, ps, OverlappingSubspansEnable);
+#endif
          SET(ps, ps, PositionXYOffsetSelect);
       }
    }
@@ -4212,6 +4309,13 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
                                     "Wa_18019816803");
    }
 #endif
+
+   if (IS_DIRTY(PSS_STALL_REQUIRED)) {
+      genX(batch_emit_pipe_control)(batch, device->info,
+                                    cmd_buffer->state.current_pipeline,
+                                    ANV_PIPE_PSS_STALL_SYNC_BIT,
+                                    "HSD: 14026589223");
+   }
 
 #if INTEL_WA_14018283232_GFX_VER
    if (IS_DIRTY(WA_14018283232))
