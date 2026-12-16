@@ -1131,20 +1131,27 @@ void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info
     * - GFX6-8: sparse is supported through the PRT aperture
     * - GFX9+: sparse is supported through the PRT page table entry flag
     * Tiling support:
-    * - GFX6: no sparse-specific tiling modes (thus unaligned mip size)
-    * - GFX7+: standard block size for 2D images, non-standard for 3D images
+    * - GFX6: no sparse-specific tiling modes, aligned mip size is required
+    * - GFX7+: supports PRT tiling modes and unaligned mip size,
+    *          standard block size for 2D images, non-standard for 3D images
     * - GFX9+: standard block size for 2D and 3D images
     *
-    * TODO: figure out VK CTS test failures on GFX6 and GFX7-8 APUs.
+    * TODO: figure out VK CTS hangs on Stoney CI before enabling sparse on GFX7-8 APUs.
     */
-   info->has_sparse = info->gfx_level >= GFX7 &&
-                      info->family != CHIP_STONEY &&
+   info->has_sparse = info->family != CHIP_STONEY &&
                       info->family != CHIP_CARRIZO &&
                       info->family != CHIP_KABINI &&
                       info->family != CHIP_KAVERI;
    info->has_sparse_image_3d = info->gfx_level >= GFX7;
    info->has_sparse_image_standard_3d = info->gfx_level >= GFX9;
    info->has_sparse_unaligned_mip_size = info->gfx_level >= GFX7;
+
+   /* Fiji triggers VM faults when rendering to unmapped parts of a sparse image.
+    * Observed in the following test:
+    * dEQP-VK.sparse_resources.shader_intrinsics.2d_array_sparse_fetch.r16.503_137_3
+    * (and other tests in the same group)
+    */
+   info->has_sparse_render_vmfault_bug = info->family == CHIP_FIJI;
 
    info->has_tmz_support = device_info->ids_flags & AMDGPU_IDS_FLAGS_TMZ;
 

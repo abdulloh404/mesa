@@ -1800,20 +1800,12 @@ radv_image_queue_family_mask(const struct radv_image *image, enum radv_queue_fam
 }
 
 bool
-radv_image_is_renderable(const struct radv_physical_device *pdev, const struct radv_image *image)
+radv_image_is_renderable(const struct radv_image *image)
 {
    if (vk_format_is_96bit(image->vk.format))
       return false;
 
    if (image->planes[0].surface.flags & RADEON_SURF_NO_RENDER_TARGET)
-      return false;
-
-   /* TODO: investigate Fiji.
-    * GFX copy/clear on sparse images sometimes causes page faults on Fiji.
-    * Note that this issue is not documented or acknowledged by AMD.
-    * Prefer the compute shader code path until this is better investigated.
-    */
-   if (pdev->info.family == CHIP_FIJI && (image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT))
       return false;
 
    return true;
@@ -1822,6 +1814,7 @@ radv_image_is_renderable(const struct radv_physical_device *pdev, const struct r
 static VkResult
 radv_image_create_sparse_bo(struct radv_device *device, const VkImageCreateInfo *pCreateInfo, struct radv_image *image)
 {
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    enum radeon_bo_flag flags = RADEON_FLAG_VIRTUAL;
    uint64_t replay_address = 0;
    VkResult result;
@@ -1843,6 +1836,10 @@ radv_image_create_sparse_bo(struct radv_device *device, const VkImageCreateInfo 
       if (opaque_info && opaque_info->pData)
          replay_address = *((const uint64_t *)opaque_info->pData->address);
    }
+
+   if ((image->vk.create_flags & VK_IMAGE_CREATE_2_SPARSE_RESIDENCY_BIT_KHR) &&
+       pdev->info.has_sparse_render_vmfault_bug)
+      flags |= RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE;
 
    result = radv_bo_create(device, &image->vk.base, image->size, image->alignment, 0, flags, RADV_BO_PRIORITY_VIRTUAL,
                            replay_address, true, &image->bindings[0].bo);
