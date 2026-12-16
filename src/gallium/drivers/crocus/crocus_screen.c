@@ -654,6 +654,7 @@ crocus_screen_create(int fd, const struct pipe_screen_config *config)
    pscreen->get_disk_shader_cache = crocus_get_disk_shader_cache;
    pscreen->is_format_supported = crocus_is_format_supported;
    pscreen->context_create = crocus_create_context;
+   pscreen->shader_state_reference = crocus_shader_state_reference;
    pscreen->get_timestamp = crocus_get_timestamp;
    pscreen->query_memory_info = crocus_query_memory_info;
    pscreen->get_driver_query_group_info = crocus_get_monitor_group_info;

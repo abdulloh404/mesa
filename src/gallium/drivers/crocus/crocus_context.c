@@ -194,6 +194,9 @@ crocus_destroy_context(struct pipe_context *ctx)
       util_blitter_destroy(ice->blitter);
    screen->vtbl.destroy_state(ice);
 
+   for (unsigned i = 0; i < ARRAY_SIZE(ice->shaders.uncompiled); i++)
+      crocus_uncompiled_shader_reference(&ice->shaders.uncompiled[i], NULL);
+
    genX_call(devinfo, crocus_framebuffer_init, ctx, NULL, ice->state.fb_cbufs, &ice->state.fb_zsbuf);
    util_unreference_framebuffer_state(&ice->state.framebuffer);
 

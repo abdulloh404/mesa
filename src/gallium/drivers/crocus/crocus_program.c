@@ -2674,6 +2674,8 @@ crocus_create_uncompiled_shader(struct pipe_context *ctx,
    if (!ish)
       return NULL;
 
+   pipe_reference_init(&ish->ref, 1);
+
    if (devinfo->ver >= 6)
      NIR_PASS(ish->needs_edge_flag, nir, crocus_fix_edge_flags);
    else
@@ -2919,21 +2921,12 @@ crocus_create_compute_state(struct pipe_context *ctx,
 }
 
 /**
- * The pipe->delete_[stage]_state() driver hooks.
- *
- * Frees the crocus_uncompiled_shader.
+ * Frees the crocus_uncompiled_shader.  The last reference may be dropped on
+ * any thread, so this must not need a context.
  */
-static void
-crocus_delete_shader_state(struct pipe_context *ctx, void *state, mesa_shader_stage stage)
+void
+crocus_destroy_shader_state(struct crocus_uncompiled_shader *ish)
 {
-   struct crocus_uncompiled_shader *ish = state;
-   struct crocus_context *ice = (void *) ctx;
-
-   if (ice->shaders.uncompiled[stage] == ish) {
-      ice->shaders.uncompiled[stage] = NULL;
-      ice->state.stage_dirty |= CROCUS_STAGE_DIRTY_UNCOMPILED_VS << stage;
-   }
-
    if (ish->const_data) {
       pipe_resource_reference(&ish->const_data, NULL);
       pipe_resource_reference(&ish->const_data_state.res, NULL);
@@ -2943,40 +2936,65 @@ crocus_delete_shader_state(struct pipe_context *ctx, void *state, mesa_shader_st
    free(ish);
 }
 
+/**
+ * The pipe_screen::shader_state_reference() driver hook.
+ */
+void
+crocus_shader_state_reference(struct pipe_screen *screen,
+                              void **dst, void *src)
+{
+   struct crocus_uncompiled_shader *ish = *dst;
+
+   crocus_uncompiled_shader_reference(&ish, src);
+   *dst = ish;
+}
+
+/**
+ * Drop the creator's reference.  A context that still has the shader bound
+ * keeps it until it binds another one.
+ */
+static void
+crocus_delete_shader_state(struct pipe_context *ctx, void *state)
+{
+   struct crocus_uncompiled_shader *ish = state;
+
+   crocus_uncompiled_shader_reference(&ish, NULL);
+}
+
 static void
 crocus_delete_vs_state(struct pipe_context *ctx, void *state)
 {
-   crocus_delete_shader_state(ctx, state, MESA_SHADER_VERTEX);
+   crocus_delete_shader_state(ctx, state);
 }
 
 static void
 crocus_delete_tcs_state(struct pipe_context *ctx, void *state)
 {
-   crocus_delete_shader_state(ctx, state, MESA_SHADER_TESS_CTRL);
+   crocus_delete_shader_state(ctx, state);
 }
 
 static void
 crocus_delete_tes_state(struct pipe_context *ctx, void *state)
 {
-   crocus_delete_shader_state(ctx, state, MESA_SHADER_TESS_EVAL);
+   crocus_delete_shader_state(ctx, state);
 }
 
 static void
 crocus_delete_gs_state(struct pipe_context *ctx, void *state)
 {
-   crocus_delete_shader_state(ctx, state, MESA_SHADER_GEOMETRY);
+   crocus_delete_shader_state(ctx, state);
 }
 
 static void
 crocus_delete_fs_state(struct pipe_context *ctx, void *state)
 {
-   crocus_delete_shader_state(ctx, state, MESA_SHADER_FRAGMENT);
+   crocus_delete_shader_state(ctx, state);
 }
 
 static void
 crocus_delete_cs_state(struct pipe_context *ctx, void *state)
 {
-   crocus_delete_shader_state(ctx, state, MESA_SHADER_COMPUTE);
+   crocus_delete_shader_state(ctx, state);
 }
 
 /**
@@ -3001,7 +3019,8 @@ bind_shader_state(struct crocus_context *ice,
       ice->state.stage_dirty |= CROCUS_STAGE_DIRTY_SAMPLER_STATES_VS << stage;
    }
 
-   ice->shaders.uncompiled[stage] = ish;
+   /* Only now: old_info may point into the old shader */
+   crocus_uncompiled_shader_reference(&ice->shaders.uncompiled[stage], ish);
    ice->state.stage_dirty |= dirty_bit;
 
    /* Record that CSOs need to mark CROCUS_DIRTY_UNCOMPILED_XS when they change

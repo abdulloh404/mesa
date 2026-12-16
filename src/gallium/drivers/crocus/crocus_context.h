@@ -26,6 +26,7 @@
 #include "pipe/p_context.h"
 #include "pipe/p_state.h"
 #include "util/u_debug.h"
+#include "util/u_inlines.h"
 #include "util/u_threaded_context.h"
 #include "intel/blorp/blorp.h"
 #include "intel/dev/intel_debug.h"
@@ -304,6 +305,13 @@ enum crocus_predicate_state {
  * See crocus_compiled_shader, which represents a compiled shader variant.
  */
 struct crocus_uncompiled_shader {
+   /**
+    * Holders: the creator until delete_*_state, every context that has the
+    * shader bound (shaders.uncompiled[]) and those using
+    * pipe_screen::shader_state_reference.
+    */
+   struct pipe_reference ref;
+
    struct nir_shader *nir;
 
    struct pipe_stream_output_info stream_output;
@@ -841,6 +849,21 @@ void crocus_flush_all_caches(struct crocus_batch *batch);
 void crocus_init_flush_functions(struct pipe_context *ctx);
 
 /* crocus_program.c */
+void crocus_destroy_shader_state(struct crocus_uncompiled_shader *ish);
+void crocus_shader_state_reference(struct pipe_screen *screen,
+                                   void **dst, void *src);
+
+static inline void
+crocus_uncompiled_shader_reference(struct crocus_uncompiled_shader **dst,
+                                   struct crocus_uncompiled_shader *src)
+{
+   struct crocus_uncompiled_shader *old_dst = *dst;
+
+   if (pipe_reference(old_dst ? &old_dst->ref : NULL, src ? &src->ref : NULL))
+      crocus_destroy_shader_state(old_dst);
+   *dst = src;
+}
+
 const struct shader_info *crocus_get_shader_info(const struct crocus_context *ice,
                                                  mesa_shader_stage stage);
 struct crocus_bo *crocus_get_scratch_space(struct crocus_context *ice,
