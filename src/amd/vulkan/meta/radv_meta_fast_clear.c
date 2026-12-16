@@ -340,7 +340,7 @@ radv_process_color_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cond_render_state *cond_render = &cmd_buffer->state.cond_render;
-   bool old_predicating = false;
+   bool old_predicating = cond_render->enabled;
    uint64_t pred_offset;
    VkPipelineLayout layout;
    VkPipeline pipeline;
@@ -376,15 +376,6 @@ radv_process_color_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *
       pred_offset = 0;
    }
 
-   if (pred_offset) {
-      pred_offset += 8 * subresourceRange->baseMipLevel;
-
-      old_predicating = cond_render->enabled;
-
-      radv_emit_set_predication_state_from_image(cmd_buffer, image, pred_offset, true);
-      cond_render->enabled = true;
-   }
-
    radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
 
    for (uint32_t l = 0; l < vk_image_subresource_level_count(&image->vk, subresourceRange); ++l) {
@@ -393,6 +384,13 @@ radv_process_color_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *
       /* Do not decompress levels without DCC. */
       if (op == DCC_DECOMPRESS && !radv_dcc_enabled(image, subresourceRange->baseMipLevel + l))
          continue;
+
+      if (pred_offset) {
+         const uint64_t pred_level_offset = pred_offset + 8 * (subresourceRange->baseMipLevel + l);
+
+         radv_emit_set_predication_state_from_image(cmd_buffer, image, pred_level_offset, true);
+         cond_render->enabled = true;
+      }
 
       width = u_minify(image->vk.extent.width, subresourceRange->baseMipLevel + l);
       height = u_minify(image->vk.extent.height, subresourceRange->baseMipLevel + l);
@@ -405,11 +403,9 @@ radv_process_color_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *
    }
 
    if (pred_offset) {
-      pred_offset += 8 * subresourceRange->baseMipLevel;
-
       cond_render->enabled = old_predicating;
 
-      radv_emit_set_predication_state_from_image(cmd_buffer, image, pred_offset, false);
+      radv_emit_set_predication_state_from_image(cmd_buffer, image, 0, false);
 
       if (cond_render->type != -1) {
          /* Restore previous conditional rendering user state. */
