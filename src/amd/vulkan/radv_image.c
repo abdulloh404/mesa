@@ -178,21 +178,6 @@ radv_image_get_allowed_fast_clear_for_image_size(const struct radv_device *devic
    return allowed_mask;
 }
 
-static bool
-radv_image_use_fast_clear_for_image_early(const struct radv_image *image)
-{
-   if (image->vk.samples <= 1 && image->vk.extent.width * image->vk.extent.height <= 512 * 512) {
-      /* Do not enable CMASK for small surfaces where the cost
-       * of the eliminate pass can be higher than the benefit of fast
-       * clear. RadeonSI does this, but the image threshold is
-       * different.
-       */
-      return false;
-   }
-
-   return !!(image->vk.usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR);
-}
-
 bool
 radv_are_formats_dcc_compatible(const struct radv_physical_device *pdev, const void *pNext, VkFormat format,
                                 VkImageCreateFlags2KHR flags, bool *sign_reinterpret)
@@ -943,10 +928,14 @@ static void
 radv_image_alloc_single_sample_cmask(const struct radv_device *device, const struct radv_image *image,
                                      struct radeon_surf *surf)
 {
-   if (!surf->cmask_size || surf->cmask_offset || surf->bpe > 8 || image->vk.mip_levels > 1 ||
-       image->vk.extent.depth > 1 || radv_image_has_dcc(image) || !radv_image_use_fast_clear_for_image_early(image) ||
-       !image->exclusive || (image->vk.create_flags & VK_IMAGE_CREATE_2_SPARSE_BINDING_BIT_KHR) ||
-       (image->vk.usage & VK_IMAGE_USAGE_2_HOST_TRANSFER_BIT_KHR))
+   if (!surf->cmask_size || surf->cmask_offset || image->vk.mip_levels > 1 || image->vk.extent.depth > 1 ||
+       radv_image_has_dcc(image) || !image->exclusive ||
+       (image->vk.create_flags & VK_IMAGE_CREATE_2_SPARSE_BINDING_BIT_KHR) ||
+       (image->vk.usage & VK_IMAGE_USAGE_2_HOST_TRANSFER_BIT_KHR) ||
+       !(image->vk.usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR) ||
+       !radv_image_cmask_fast_clear_supported(device, image) ||
+       !(radv_image_get_allowed_fast_clear_for_image_size(device, image) &
+         RADV_FAST_CLEAR_ALL_GFX_QUEUE_METADATA_FILLS))
       return;
 
    assert(image->vk.samples == 1);
