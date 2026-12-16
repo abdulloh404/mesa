@@ -100,7 +100,7 @@ struct vdrm_execbuf_params {
    bool has_in_fence_fd : 1;
    bool needs_out_fence_fd : 1;
 
-   int fence_fd;                  /* in/out fence */
+   uintptr_t fence_fd;            /* in/out fence */
 
    uint32_t num_in_syncobjs;
    uint32_t num_out_syncobjs;

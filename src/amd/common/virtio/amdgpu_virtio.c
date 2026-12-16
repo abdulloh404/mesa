@@ -410,7 +410,7 @@ amdvgpu_cs_submit_raw2(amdvgpu_device_handle dev, uint32_t ctx_id,
    }
 
    /* Optional fence out (if we want synchronous submits). */
-   int *fence_fd_ptr = NULL;
+   uintptr_t *fence_fd_ptr = NULL;
 
    struct vdrm_execbuf_params vdrm_execbuf_p = {
       .ring_idx = virtio_ring_idx,
