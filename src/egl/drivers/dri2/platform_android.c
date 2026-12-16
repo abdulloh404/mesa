@@ -1126,6 +1126,12 @@ droid_open_device(struct _egl_display *disp, bool swrast)
          goto next;
       }
 
+      /* Opening a primary node with no DRM master around makes us master,
+       * which would keep the composer from setting a mode.
+       */
+      if (node_type == DRM_NODE_PRIMARY)
+         drmDropMaster(dri2_dpy->fd_render_gpu);
+
       /* If a vendor is explicitly provided, we use only that.
        * Otherwise we fall-back the first device that is supported.
        */
