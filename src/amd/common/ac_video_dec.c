@@ -28,8 +28,6 @@ ac_video_dec_dpb_extent(const struct radeon_info *info,
       uint32_t alignment = ac_vcn_dec_dpb_alignment(info, param);
       *width = align(*width, alignment);
       *height = align(*height, alignment);
-   } else {
-      UNREACHABLE("unknown IP\n");
    }
 }
 
