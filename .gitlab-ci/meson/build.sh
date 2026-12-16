@@ -235,6 +235,13 @@ meson setup _build \
 cd _build
 meson configure --no-pager
 
+# If any rust file is included in the build, the `clippy` target is added
+if ninja -t targets | grep -qE '^clippy:'
+then
+  uncollapsed_section_switch meson-clippy "meson: clippy"
+  ninja clippy
+fi
+
 uncollapsed_section_switch meson-build "meson: build"
 
 ninja
