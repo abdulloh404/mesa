@@ -30,7 +30,7 @@
 
 #include "program/prog_instruction.h"
 #include "program/prog_statevars.h"
-#include "program/symbol_table.h"
+#include "util/symbol_table.h"
 #include "program/program_parser.h"
 #include "program/program_parse.tab.h"
 #include "util/strtod.h"

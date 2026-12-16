@@ -31,7 +31,7 @@
 #include "main/macros.h"
 #include "main/menums.h"
 #include "main/mtypes.h"
-#include "program/symbol_table.h"
+#include "util/symbol_table.h"
 #include "util/hash_table.h"
 #include "util/u_math.h"
 #include "util/perf/cpu_trace.h"

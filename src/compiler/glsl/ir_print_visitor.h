@@ -28,7 +28,7 @@
 #include "ir.h"
 #include "ir_visitor.h"
 
-#include "program/symbol_table.h"
+#include "util/symbol_table.h"
 
 /**
  * Abstract base class of visitors of IR instruction trees

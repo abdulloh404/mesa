@@ -24,7 +24,7 @@
 #include "gl_nir_linker.h"
 #include "linker_util.h"
 #include "util/u_dynarray.h"
-#include "program/symbol_table.h"
+#include "util/symbol_table.h"
 #include "util/hash_table.h"
 #include "main/shader_types.h"
 #include "nir.h"
