@@ -1824,15 +1824,19 @@ jay_emit_load_2d_block(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    jay_builder *b = &nj->bld;
    const struct intel_device_info *devinfo = b->shader->devinfo;
 
+   const bool prefetch =
+      intr->intrinsic == nir_intrinsic_prefetch_global_2d_block_intel;
+
    const unsigned elem_bits = nir_intrinsic_elem_bit_size_intel(intr);
    ASSERTED const unsigned block_width = nir_intrinsic_block_width_intel(intr);
    ASSERTED const unsigned block_height = nir_intrinsic_block_height_intel(intr);
    ASSERTED const unsigned block_count = nir_intrinsic_block_count_intel(intr);
-   const bool transpose = nir_intrinsic_transpose_intel(intr);
-   const bool vnni = nir_intrinsic_vnni_intel(intr);
+   const bool transpose = !prefetch && nir_intrinsic_transpose_intel(intr);
+   const bool vnni = !prefetch && nir_intrinsic_vnni_intel(intr);
 
    assert(devinfo->has_lsc && devinfo->ver >= 20);
-   assert(intr->def.bit_size == 32 && "result is packed into dwords");
+   assert((prefetch || intr->def.bit_size == 32) &&
+          "result is packed into dwords");
 
    /* The block parameters are encoded as immediates, so the caller must only
     * use the message with valid ones. The runtime parameters (surface
@@ -1868,9 +1872,12 @@ jay_emit_load_2d_block(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 
    ASSERTED jay_inst *I =
       jay_SEND(b, .sfid = GEN_SFID_UGM, .msg_desc = desc, .srcs = &payload,
-               .nr_srcs = 1, .dst = nj_def(b, &intr->def), .type = JAY_TYPE_U32,
+               .nr_srcs = 1,
+               .dst = prefetch ? jay_null() : nj_def(b, &intr->def),
+               .type = JAY_TYPE_U32,
                .src_type = { JAY_TYPE_U32 }, .uniform = false,
-               .pure = nir_intrinsic_can_reorder(intr), .block_2d = true);
+               .pure = !prefetch && nir_intrinsic_can_reorder(intr),
+               .block_2d = true);
 
    /* The 2D block message reads the whole block from a single address
     * payload, so it must not be split into multiple sends.
@@ -2701,6 +2708,7 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       break;
 
    case nir_intrinsic_load_global_2d_block_intel:
+   case nir_intrinsic_prefetch_global_2d_block_intel:
       jay_emit_load_2d_block(nj, intr);
       break;
 
