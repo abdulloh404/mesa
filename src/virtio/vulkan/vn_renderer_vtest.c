@@ -12,6 +12,7 @@
 #include <poll.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -728,6 +729,25 @@ vtest_bo_create_from_device_memory(
    assert(res_id > 0 && res_fd >= 0);
    mtx_unlock(&vtest->sock_mutex);
 
+   /* see virtgpu_bo_create_from_device_memory for the rationale */
+   const uint32_t mappable_and_shareable =
+      VCMD_BLOB_FLAG_MAPPABLE | VCMD_BLOB_FLAG_SHAREABLE;
+   if ((blob_flags & mappable_and_shareable) == mappable_and_shareable) {
+      struct stat st;
+      if (fstat(res_fd, &st) < 0)
+         goto fail;
+
+      if (st.st_size <= 0 || st.st_size < size) {
+         vn_log(vtest->instance,
+                "blob mem create failed: invalid st_size(%" PRId64
+                ") for size(%" PRIu64 ")",
+                (int64_t)st.st_size, size);
+         goto fail;
+      }
+
+      size = st.st_size;
+   }
+
    struct vtest_bo *bo = util_sparse_array_get(&vtest->bo_array, res_id);
    *bo = (struct vtest_bo){
       .base = {
@@ -742,6 +762,13 @@ vtest_bo_create_from_device_memory(
    *out_bo = &bo->base;
 
    return VK_SUCCESS;
+
+fail:
+   close(res_fd);
+   mtx_lock(&vtest->sock_mutex);
+   vtest_vcmd_resource_unref(vtest, res_id);
+   mtx_unlock(&vtest->sock_mutex);
+   return VK_ERROR_INVALID_EXTERNAL_HANDLE;
 }
 
 static void
