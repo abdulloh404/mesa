@@ -182,7 +182,7 @@ static bool
 radv_image_use_fast_clear_for_image_early(const struct radv_image *image)
 {
    if (image->vk.samples <= 1 && image->vk.extent.width * image->vk.extent.height <= 512 * 512) {
-      /* Do not enable CMASK or DCC for small surfaces where the cost
+      /* Do not enable CMASK for small surfaces where the cost
        * of the eliminate pass can be higher than the benefit of fast
        * clear. RadeonSI does this, but the image threshold is
        * different.
@@ -303,8 +303,23 @@ radv_use_dcc_for_image_early(struct radv_device *device, struct radv_image *imag
         image->vk.usage & (VK_IMAGE_USAGE_2_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_2_VIDEO_ENCODE_SRC_BIT_KHR)))
       return false;
 
-   if (!radv_image_use_fast_clear_for_image_early(image) && image->vk.tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT)
-      return false;
+   if (image->vk.tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+      /* Disable DCC for very small single-sample images.
+       * This threshold tries to balance bandwidth saving from DCC and DCC fetch latency.
+       */
+      if (image->vk.samples == 1 && (uint64_t)image->vk.extent.width * image->vk.extent.height *
+                                          image->vk.extent.depth * image->vk.array_layers *
+                                          vk_format_get_blocksize(image->vk.format) <
+                                       64 * 1024)
+         return false;
+
+      /* Enable DCC only for:
+       * - color attachment usage
+       * - TODO: add more usages
+       */
+      if (!(image->vk.usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR))
+         return false;
+   }
 
    /* Do not enable DCC for mipmapped arrays because performance is worse. */
    if (image->vk.array_layers > 1 && image->vk.mip_levels > 1)
