@@ -2467,8 +2467,11 @@ genX(cmd_buffer_apply_pipe_flushes)(struct anv_cmd_buffer *cmd_buffer)
                                     ANV_NULL_ADDRESS, ANV_NULL_ADDRESS,
                                     &emitted_bits);
    anv_cmd_buffer_update_pending_query_bits(cmd_buffer, emitted_bits);
-   if (emitted_bits & ANV_PIPE_CS_STALL_BIT)
+   if (emitted_bits & ANV_PIPE_CS_STALL_BIT) {
       cmd_buffer->state.mi_indirect_data_needs_cs_stall = false;
+      cmd_buffer->state.conditional_rendering_needs_cs_stall = false;
+      cmd_buffer->state.xfb_read_needs_cs_stall = false;
+   }
 
 #if INTEL_WA_1508744258_GFX_VER || INTEL_WA_14024015672_GFX_VER
    if (rhwo_opt_change) {
@@ -4488,6 +4491,17 @@ genX(CmdExecuteCommands)(
                                 "query clear flush prior to secondary buffer");
    }
 
+   /* Indirect/conditional/xfb loading in secondary might need a CS stall here */
+   if (container->state.mi_indirect_data_needs_cs_stall ||
+       container->state.conditional_rendering_needs_cs_stall ||
+       container->state.xfb_read_needs_cs_stall) {
+      anv_add_pending_pipe_bits(container,
+                                VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                ANV_PIPE_CS_STALL_BIT,
+                                "MI commands load indirect data prior to secondary buffer");
+   }
+
    /* Ensure we're in a regular drawing cache mode (assumption for all
     * secondary).
     */
@@ -4837,25 +4851,23 @@ anv_pipe_flush_bits_for_access_flags(struct anv_cmd_buffer *cmd_buffer,
           * we are forced to flush those as well.
           */
          pipe_bits |= ANV_PIPE_BARRIER_FLUSH_BITS;
-         pipe_bits |= ANV_PIPE_INVALIDATE_BITS;
+         pipe_bits |= ANV_PIPE_BARRIER_INVALIDATE_BITS;
          break;
       case VK_ACCESS_2_TRANSFORM_FEEDBACK_WRITE_BIT_EXT:
       case VK_ACCESS_2_TRANSFORM_FEEDBACK_COUNTER_WRITE_BIT_EXT:
-         /* We're transitioning a buffer written either from VS stage or from
-          * the command streamer (see CmdEndTransformFeedbackEXT), we just
-          * need to stall the CS.
-          *
-          * Streamout writes apparently bypassing L3, in order to make them
+         /* Streamout writes apparently bypassing L3, in order to make them
           * visible to the destination, we need to invalidate the other
           * caches.
           */
-         pipe_bits |= ANV_PIPE_CS_STALL_BIT | ANV_PIPE_INVALIDATE_BITS;
+         pipe_bits |= ANV_PIPE_BARRIER_INVALIDATE_BITS;
          break;
       case VK_ACCESS_2_COMMAND_PREPROCESS_WRITE_BIT_EXT:
-         /* Preprocess writes are all going through the data cache */
-         pipe_bits |= ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT;
-         pipe_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
-         pipe_bits |= ANV_PIPE_DATA_CACHE_FLUSH_BIT;
+         if (cmd_buffer->device->vk.enabled_features.deviceGeneratedCommands) {
+            /* Preprocess writes are all going through the data cache */
+            pipe_bits |= ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT;
+            pipe_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
+            pipe_bits |= ANV_PIPE_DATA_CACHE_FLUSH_BIT;
+         }
          break;
       default:
          break; /* Nothing to do */
@@ -4876,22 +4888,6 @@ anv_pipe_invalidate_bits_for_access_flags(struct anv_cmd_buffer *cmd_buffer,
    u_foreach_bit64(b, flags) {
       switch ((VkAccessFlags2)BITFIELD64_BIT(b)) {
       case VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT:
-#if GFX_VER < 20
-         /* Indirect draw commands take a buffer as input that we're going to
-          * read from the command streamer to load some of the HW registers
-          * (see genX_cmd_buffer.c:load_indirect_parameters). This requires a
-          * command streamer stall so that all the cache flushes have
-          * completed before the command streamer loads from memory.
-          *
-          * On Xe2+ we have indirect instructions :
-          *    - EXECUTE_INDIRECT_DRAW
-          *    - EXECUTE_INDIRECT_DISPATCH
-          *
-          * Using those means we don't have to stall for the data to be
-          * available for the MI commands.
-          */
-         pipe_bits |= ANV_PIPE_CS_STALL_BIT;
-#endif
 #if GFX_VER == 9
          /* Indirect draw commands on Gfx9 also set gl_BaseVertex &
           * gl_BaseIndex through a vertex buffer, so invalidate that cache.
@@ -4956,7 +4952,7 @@ anv_pipe_invalidate_bits_for_access_flags(struct anv_cmd_buffer *cmd_buffer,
          /* Transitioning a buffer for generic read, invalidate all the
           * caches.
           */
-         pipe_bits |= ANV_PIPE_INVALIDATE_BITS;
+         pipe_bits |= ANV_PIPE_BARRIER_INVALIDATE_BITS;
          break;
       case VK_ACCESS_2_MEMORY_WRITE_BIT:
          /* Generic write, make sure all previously written things land in
@@ -4966,13 +4962,6 @@ anv_pipe_invalidate_bits_for_access_flags(struct anv_cmd_buffer *cmd_buffer,
          break;
       case VK_ACCESS_2_CONDITIONAL_RENDERING_READ_BIT_EXT:
       case VK_ACCESS_2_TRANSFORM_FEEDBACK_COUNTER_READ_BIT_EXT:
-         /* Transitioning a buffer for conditional rendering or transform
-          * feedback. We'll load the content of this buffer into HW registers
-          * using the command streamer, so we need to stall the command
-          * streamer , so we need to stall the command streamer to make sure
-          * any in-flight flush operations have completed.
-          */
-         pipe_bits |= ANV_PIPE_CS_STALL_BIT;
          /* Prior to Gfx20, CS is not L3 coherent, so make the data available
           * for it by flushing L3.
           */
@@ -5020,19 +5009,25 @@ anv_pipe_invalidate_bits_for_access_flags(struct anv_cmd_buffer *cmd_buffer,
          break;
       case VK_ACCESS_2_DESCRIPTOR_BUFFER_READ_BIT_EXT:
       case VK_ACCESS_2_RESOURCE_HEAP_READ_BIT_EXT:
-         /* Invalidate the state cache (when HW reads RENDER_SURFACE_STATE &
-          * SAMPLER_STATE) and the constant cache (when shaders read the
-          * descriptor buffers)
-          */
-         pipe_bits |= ANV_PIPE_STATE_CACHE_INVALIDATE_BIT |
-                      ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT;
+         if (cmd_buffer->device->vk.enabled_features.descriptorBuffer ||
+             cmd_buffer->device->vk.enabled_features.descriptorHeap) {
+            /* Invalidate the state cache (when HW reads RENDER_SURFACE_STATE
+             * & SAMPLER_STATE) and the constant cache (when shaders read the
+             * descriptor buffers)
+             */
+            pipe_bits |= ANV_PIPE_STATE_CACHE_INVALIDATE_BIT |
+                         ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT;
+         }
          break;
       case VK_ACCESS_2_SAMPLER_HEAP_READ_BIT_EXT:
-         pipe_bits |= ANV_PIPE_STATE_CACHE_INVALIDATE_BIT;
+         if (cmd_buffer->device->vk.enabled_features.descriptorHeap)
+            pipe_bits |= ANV_PIPE_STATE_CACHE_INVALIDATE_BIT;
          break;
       case VK_ACCESS_2_COMMAND_PREPROCESS_READ_BIT_EXT:
-         /* Preprocess can generate push constant data */
-         pipe_bits |= ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT;
+         if (cmd_buffer->device->vk.enabled_features.deviceGeneratedCommands) {
+            /* Preprocess can generate push constant data */
+            pipe_bits |= ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT;
+         }
          break;
       default:
          break; /* Nothing to do */
@@ -5423,6 +5418,8 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
     */
    VkAccessFlags2 src_flags = 0;
    VkAccessFlags2 dst_flags = 0;
+   VkAccessFlags2 expanded_src_flags = 0;
+   VkAccessFlags2 expanded_dst_flags = 0;
 
    VkAccessFlags3KHR src_flags3 = 0;
    VkAccessFlags3KHR dst_flags3 = 0;
@@ -5450,8 +5447,18 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
             dst_flags3 |= barrier3->dstAccessMask3;
          }
 
+         VkAccessFlags2 expanded_src_access =
+            vk_expand_src_access_flags2(mem_barrier->srcStageMask,
+                                        mem_barrier->srcAccessMask);
+         VkAccessFlags2 expanded_dst_access =
+            vk_expand_dst_access_flags2(mem_barrier->dstStageMask,
+                                        mem_barrier->dstAccessMask);
+
          src_flags |= mem_barrier->srcAccessMask;
          dst_flags |= mem_barrier->dstAccessMask;
+
+         expanded_src_flags |= expanded_src_access;
+         expanded_dst_flags |= expanded_dst_access;
 
          src_stages |= mem_barrier->srcStageMask;
          dst_stages |= mem_barrier->dstStageMask;
@@ -5460,7 +5467,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
           * command (including queries).
           */
          if (stage_is_shader(mem_barrier->srcStageMask) &&
-             mask_is_shader_write(mem_barrier->srcAccessMask,
+             mask_is_shader_write(expanded_src_access,
                                   barrier3 ? barrier3->srcAccessMask3 : 0) &&
              stage_is_transfer(mem_barrier->dstStageMask)) {
             cmd_buffer->state.queries.buffer_write_bits |=
@@ -5468,7 +5475,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
          }
 
          if (stage_is_transfer(mem_barrier->srcStageMask) &&
-             mask_is_transfer_write(mem_barrier->srcAccessMask) &&
+             mask_is_transfer_write(expanded_src_access) &&
              cmd_buffer_has_pending_copy_query(cmd_buffer))
             flush_query_copies = true;
 
@@ -5476,7 +5483,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
          /* There's no way of knowing if this memory barrier is related to
           * sparse buffers! This is pretty horrible.
           */
-         if (mask_is_write(src_flags,
+         if (mask_is_write(expanded_src_access,
                            barrier3 ? barrier3->srcAccessMask3 : 0) &&
              p_atomic_read(&device->num_sparse_resources) > 0)
             apply_sparse_flushes = true;
@@ -5495,8 +5502,18 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
             dst_flags3 |= barrier3->dstAccessMask3;
          }
 
+         VkAccessFlags2 expanded_src_access =
+            vk_expand_src_access_flags2(buf_barrier->srcStageMask,
+                                        buf_barrier->srcAccessMask);
+         VkAccessFlags2 expanded_dst_access =
+            vk_expand_dst_access_flags2(buf_barrier->dstStageMask,
+                                        buf_barrier->dstAccessMask);
+
          src_flags |= buf_barrier->srcAccessMask;
          dst_flags |= buf_barrier->dstAccessMask;
+
+         expanded_src_flags |= expanded_src_access;
+         expanded_dst_flags |= expanded_dst_access;
 
          src_stages |= buf_barrier->srcStageMask;
          dst_stages |= buf_barrier->dstStageMask;
@@ -5505,7 +5522,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
           * command (including queries).
           */
          if (stage_is_shader(buf_barrier->srcStageMask) &&
-             mask_is_shader_write(buf_barrier->srcAccessMask,
+             mask_is_shader_write(expanded_src_access,
                                   barrier3 ? barrier3->srcAccessMask3 : 0) &&
              stage_is_transfer(buf_barrier->dstStageMask)) {
             cmd_buffer->state.queries.buffer_write_bits |=
@@ -5513,7 +5530,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
          }
 
          if (stage_is_transfer(buf_barrier->srcStageMask) &&
-             mask_is_transfer_write(buf_barrier->srcAccessMask) &&
+             mask_is_transfer_write(expanded_src_access) &&
              cmd_buffer_has_pending_copy_query(cmd_buffer))
             flush_query_copies = true;
 
@@ -5521,7 +5538,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
          ANV_FROM_HANDLE(anv_buffer, buffer, buf_barrier->buffer);
 
          if (anv_buffer_is_sparse(buffer) &&
-             mask_is_write(src_flags, barrier3 ? barrier3->srcAccessMask3 : 0))
+             mask_is_write(expanded_src_access, barrier3 ? barrier3->srcAccessMask3 : 0))
             apply_sparse_flushes = true;
 #endif
       }
@@ -5538,8 +5555,18 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
             dst_flags3 |= barrier3->dstAccessMask3;
          }
 
+         VkAccessFlags2 expanded_src_access =
+            vk_expand_src_access_flags2(img_barrier->srcStageMask,
+                                        img_barrier->srcAccessMask);
+         VkAccessFlags2 expanded_dst_access =
+            vk_expand_dst_access_flags2(img_barrier->dstStageMask,
+                                        img_barrier->dstAccessMask);
+
          src_flags |= img_barrier->srcAccessMask;
          dst_flags |= img_barrier->dstAccessMask;
+
+         expanded_src_flags |= expanded_src_access;
+         expanded_dst_flags |= expanded_dst_access;
 
          src_stages |= img_barrier->srcStageMask;
          dst_stages |= img_barrier->dstStageMask;
@@ -5687,8 +5714,18 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
             dst_flags3 |= barrier3->dstAccessMask3;
          }
 
+         VkAccessFlags2 expanded_src_access =
+            vk_expand_src_access_flags2(mem_barrier->srcStageMask,
+                                        mem_barrier->srcAccessMask);
+         VkAccessFlags2 expanded_dst_access =
+            vk_expand_dst_access_flags2(mem_barrier->dstStageMask,
+                                        mem_barrier->dstAccessMask);
+
          src_flags |= mem_barrier->srcAccessMask;
          dst_flags |= mem_barrier->dstAccessMask;
+
+         expanded_src_flags |= expanded_src_access;
+         expanded_dst_flags |= expanded_dst_access;
 
          src_stages |= mem_barrier->srcStageMask;
          dst_stages |= mem_barrier->dstStageMask;
@@ -5697,7 +5734,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
           * command (including queries).
           */
          if (stage_is_shader(mem_barrier->srcStageMask) &&
-             mask_is_shader_write(mem_barrier->srcAccessMask,
+             mask_is_shader_write(expanded_src_access,
                                   barrier3 ? barrier3->srcAccessMask3 : 0) &&
              stage_is_transfer(mem_barrier->dstStageMask)) {
             cmd_buffer->state.queries.buffer_write_bits |=
@@ -5705,7 +5742,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
          }
 
          if (stage_is_transfer(mem_barrier->srcStageMask) &&
-             mask_is_transfer_write(mem_barrier->srcAccessMask) &&
+             mask_is_transfer_write(expanded_src_access) &&
              cmd_buffer_has_pending_copy_query(cmd_buffer))
             flush_query_copies = true;
 
@@ -5713,7 +5750,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
          /* There's no way of knowing if this memory barrier is related to
           * sparse buffers! This is pretty horrible.
           */
-         if (mask_is_write(src_flags,
+         if (mask_is_write(expanded_src_flags,
                            barrier3 ? barrier3->srcAccessMask3 : 0) &&
              p_atomic_read(&device->num_sparse_resources) > 0)
             apply_sparse_flushes = true;
@@ -5724,9 +5761,21 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
    src_stages = vk_expand_src_stage_flags2(src_stages);
    dst_stages = vk_expand_dst_stage_flags2(dst_stages);
 
+   /* Ignore implicit DGC flags if requested (avoid L3 flush for CS command
+    * reads)
+    */
+   if (cmd_buffer->device->physical->drirc.perf.ignore_implicit_dgc_access_mask) {
+      if (!(src_flags & VK_ACCESS_2_COMMAND_PREPROCESS_WRITE_BIT_EXT) &&
+          (expanded_src_flags & VK_ACCESS_2_COMMAND_PREPROCESS_WRITE_BIT_EXT))
+         expanded_src_flags &= ~VK_ACCESS_2_COMMAND_PREPROCESS_WRITE_BIT_EXT;
+      if (!(dst_flags & VK_ACCESS_2_COMMAND_PREPROCESS_READ_BIT_EXT) &&
+          (expanded_dst_flags & VK_ACCESS_2_COMMAND_PREPROCESS_READ_BIT_EXT))
+         expanded_dst_flags &= ~VK_ACCESS_2_COMMAND_PREPROCESS_READ_BIT_EXT;
+   }
+
    enum anv_pipe_bits bits =
-      anv_pipe_flush_bits_for_access_flags(cmd_buffer, src_flags, src_flags3) |
-      anv_pipe_invalidate_bits_for_access_flags(cmd_buffer, dst_flags, dst_flags3);
+      anv_pipe_flush_bits_for_access_flags(cmd_buffer, expanded_src_flags, src_flags3) |
+      anv_pipe_invalidate_bits_for_access_flags(cmd_buffer, expanded_dst_flags, dst_flags3);
 
    /* Copies from query pools are executed with a shader writing through the
     * dataport.
@@ -5765,12 +5814,16 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
                ANV_PIPE_HDC_PIPELINE_FLUSH_BIT : ANV_PIPE_DATA_CACHE_FLUSH_BIT);
    }
 
-   if (dst_flags & VK_ACCESS_INDIRECT_COMMAND_READ_BIT) {
+   if (expanded_dst_flags & VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT) {
       genX(cmd_buffer_flush_generated_draws)(cmd_buffer);
 #if GFX_VER >= 20
       cmd_buffer->state.mi_indirect_data_needs_cs_stall = true;
 #endif
    }
+   if (dst_flags & VK_ACCESS_2_CONDITIONAL_RENDERING_READ_BIT_EXT)
+      cmd_buffer->state.conditional_rendering_needs_cs_stall = true;
+   if (dst_flags & VK_ACCESS_2_TRANSFORM_FEEDBACK_COUNTER_READ_BIT_EXT)
+      cmd_buffer->state.xfb_read_needs_cs_stall = true;
 
    *out_src_stages = src_stages;
    *out_dst_stages = dst_stages;
@@ -7305,6 +7358,14 @@ void genX(CmdBeginConditionalRendering2EXT)(
                            VK_CONDITIONAL_RENDERING_INVERTED_BIT_EXT;
 
    cmd_state->conditional_render_enabled = true;
+
+   if (cmd_buffer->state.conditional_rendering_needs_cs_stall) {
+      anv_add_pending_pipe_bits(cmd_buffer,
+                                VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                ANV_PIPE_CS_STALL_BIT,
+                                "MI commands load conditional rendering data");
+   }
 
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 

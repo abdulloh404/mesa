@@ -4222,6 +4222,12 @@ enum anv_query_bits {
    ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT | \
    ANV_PIPE_TILE_CACHE_FLUSH_BIT)
 
+#define ANV_PIPE_BARRIER_INVALIDATE_BITS ( \
+   ANV_PIPE_STATE_CACHE_INVALIDATE_BIT | \
+   ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT | \
+   ANV_PIPE_VF_CACHE_INVALIDATE_BIT | \
+   ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT)
+
 #define ANV_PIPE_L1_L2_BARRIER_FLUSH_BITS ( \
    ANV_PIPE_DEPTH_CACHE_FLUSH_BIT | \
    ANV_PIPE_HDC_PIPELINE_FLUSH_BIT | \
@@ -4817,7 +4823,7 @@ struct anv_cmd_state {
 
    /**
     * Tracks whether MI commands accessing indirect data need to emit a CS
-    * stall before being executed (Gfx20+ only).
+    * stall before being executed.
     *
     * We can skip the CS_STALL if the indirect data is not loaded from MI
     * commands but instead using EXECUTE_INDIRECT_(DRAW|DISPATCH).
@@ -4828,6 +4834,18 @@ struct anv_cmd_state {
     * CS_STALL.
     */
    bool                                         mi_indirect_data_needs_cs_stall;
+
+   /**
+    * Tracks whether MI commands accessing conditional rendering data need to
+    * emit a CS stall before being executed.
+    */
+   bool                                         conditional_rendering_needs_cs_stall;
+
+   /**
+    * Tracks whether MI commands accessing transform feedback counters need to
+    * emit a CS stall before being executed.
+    */
+   bool                                         xfb_read_needs_cs_stall;
 
    /** Tracks whether 3DSTATE_BINDING_TABLE_POINTERS_* instructions need
     * emissions
