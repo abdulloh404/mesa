@@ -85,6 +85,12 @@ The following hardware is currently supported:
      - 3.1
      - 1.4
      - 3.0
+   * - G2-Pro, G2-Pro-NX, G2-Premium, G2-Premium-NX, G2-Ultra-NX
+     - 5th Gen (v15)
+     - 3.1
+     - 3.1
+     - 1.4
+     - 3.0
 
 .. [*] `Mali-G52 OpenGL ES 3.1 submission <https://www.khronos.org/conformance/adopters/conformant-products/opengles#submission_949>`__
 .. [*] `Mali-G57 OpenGL ES 3.1 submission <https://www.khronos.org/conformance/adopters/conformant-products/opengles#submission_980>`__

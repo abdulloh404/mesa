@@ -128,19 +128,19 @@ fn cfg_args() -> CfgArgs {
     CfgArgs { args }
 }
 
-fn cfg_isa_xml_path() -> String {
+fn cfg_isa_xml_paths() -> Vec<String> {
     cfg_args()
-        .find(|(key, _value)| key == "kraid_isa_xml_path")
-        .and_then(|(_key, value)| value)
-        .expect("kraid_isa_xml_path not specified")
+        .filter(|(key, _value)| key == "kraid_isa_xml_path")
+        .map(|(_key, value)| value.expect("kraid_isa_xml_path not specified"))
+        .collect()
 }
 
 #[proc_macro]
 pub fn gen_isa_types(item: TokenStream) -> TokenStream {
     let args = parse_macro_input!(item as GenIsaArgs);
-    let xml_path = cfg_isa_xml_path();
+    let xml_paths = cfg_isa_xml_paths();
 
-    isa::encoder::gen_types(&xml_path, args.arch)
+    isa::encoder::gen_types(&xml_paths, args.arch)
         .unwrap()
         .into()
 }
@@ -148,9 +148,9 @@ pub fn gen_isa_types(item: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn gen_isa_encode(item: TokenStream) -> TokenStream {
     let args = parse_macro_input!(item as GenIsaArgs);
-    let xml_path = cfg_isa_xml_path();
+    let xml_paths = cfg_isa_xml_paths();
 
-    isa::encoder::gen_encoder(&xml_path, args.arch)
+    isa::encoder::gen_encoder(&xml_paths, args.arch)
         .unwrap()
         .into()
 }
@@ -158,9 +158,9 @@ pub fn gen_isa_encode(item: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn gen_isa_decode(item: TokenStream) -> TokenStream {
     let args = parse_macro_input!(item as GenIsaArgs);
-    let xml_path = cfg_isa_xml_path();
+    let xml_paths = cfg_isa_xml_paths();
 
-    isa::decoder::gen_decoder(&xml_path, args.arch)
+    isa::decoder::gen_decoder(&xml_paths, args.arch)
         .unwrap()
         .into()
 }

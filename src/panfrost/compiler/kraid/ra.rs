@@ -45,7 +45,7 @@ struct Arena {
 impl Arena {
     /// Creates a new register arena
     pub fn new_reg(model: &dyn Model, limit: u16) -> Arena {
-        let granularity = if model.arch() < 15 { 32 * 4 } else { 16 * 4 };
+        let granularity = model.reg_granularity() * 4;
         let limit = limit.next_multiple_of(granularity.into());
 
         let arch = model.arch();
@@ -86,7 +86,13 @@ impl Arena {
     /// Creates a new register arena for blend shaders
     pub fn new_blend(model: &dyn Model) -> Arena {
         let limit = 16 * 4;
-        Arena::from_reg_ranges(model, 0..limit, 0..0, limit as u8)
+        let reg_range = if model.arch() < 15 {
+            0..limit
+        } else {
+            let start = 2 * 4;
+            start..start + limit
+        };
+        Arena::from_reg_ranges(model, reg_range, 0..0, limit as u8)
     }
 
     /// Creates a new register arena by using bare register ranges
@@ -350,8 +356,11 @@ pub fn instr_clobbered_regs(model: &dyn Model, op: &Op) -> Vec<RegRef> {
     match op {
         Op::BlendCall(_) => {
             let link = model.preload_reg(PreloadReg::BlendReturnAddr).unwrap();
-            let lower16 = RegRef::new(0, RegRange::Regs(16));
-            vec![lower16, link]
+            let blend_arena = Arena::new_blend(model);
+            assert!(blend_arena.high_range.is_empty());
+            let blend_regs =
+                RegRef::from_byte_range(blend_arena.low_range).unwrap();
+            vec![blend_regs, link]
         }
         _ => Vec::new(),
     }
@@ -426,8 +435,13 @@ impl RegAlignConstraint {
             // Staging register writes respect lanes in the sense that that's
             // where they put the data but they may not do partial writes
             // correctly.  We need to request a whole register, regardless of
-            // destination size or alignment.
-            (4, align)
+            // destination size or alignment.  The only exception to this are
+            // ops with fixed dst regs, where the fixed size will potentially
+            // give us partial writes.
+            match model.op_fixed_dst_reg(op, dst) {
+                Some(fixed) => (fixed.bytes(), align),
+                None => (4, align),
+            }
         } else {
             // For ALU ops, 8 and 16-bit destinations might need to be widened
             let mut alloc_lanes = dst.lanes;
@@ -478,6 +492,19 @@ impl RegAlignConstraint {
         } else if src_type == DataType::SR {
             debug_assert!(bytes == 4);
             Self::for_align(4, 0)
+        } else if let Some(align) = model.op_src_force_align(op, src) {
+            debug_assert!(align.validate(src).is_ok());
+            match bytes {
+                4 => {
+                    // legalize must make sure that 32-bit swizzles are aligned
+                    assert_eq!(src.swizzle, align.aligned_swizzle());
+                    Self::for_align(4, 0)
+                }
+                // 16-bit values must be placed correctly, the swizzle will
+                // fall out from that
+                2 => Self::for_align(4, align.reg_byte_offset()),
+                _ => panic!("byte force-aligned not implemented yet"),
+            }
         } else {
             let swizzles: &[(u8, Swizzle)] = match bytes {
                 1 => &[
@@ -500,6 +527,7 @@ impl RegAlignConstraint {
                 let Some(s) = s.swizzle(src.swizzle) else {
                     continue;
                 };
+
                 if model.op_src_supports_swizzle(op, src, s) {
                     align |= Self::for_align(align_mul, b);
                 }
@@ -2868,6 +2896,15 @@ impl Shader<'_> {
                     let src = &mut instr.srcs_mut()[src_idx];
                     src.src_ref = reg.into();
                     src.swizzle = swz;
+
+                    // This should never fail as forced-aligned agree with fixed
+                    // srcs, but let's validate it
+                    let src = &instr.srcs()[src_idx];
+                    if let Some(align) =
+                        self.model.op_src_force_align(&instr.op, src)
+                    {
+                        debug_assert!(align.validate(src).is_ok());
+                    }
                 }
                 [instr].into()
             }

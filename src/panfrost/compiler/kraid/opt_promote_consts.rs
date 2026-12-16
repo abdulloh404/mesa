@@ -373,30 +373,37 @@ impl ConstEntry {
         op: &Op,
         src: &Src,
     ) -> Option<Self> {
-        match &src.src_ref {
+        let imm32 = match &src.src_ref {
             SrcRef::Imm32(v) => {
                 // Already encodable inline, so it needs no FAU slot
                 if model.op_src_supports_imm32(op, src, v.get()) {
-                    None
-                } else {
-                    let t = op.src_type(src);
-                    let read_mask = src.swizzle.bytes_read(t.total_bytes());
-                    let v =
-                        v.get() & src.swizzle.bits_read(t.total_bytes()) as u32;
-                    match u8::BITS - read_mask.leading_zeros() {
-                        1 => {
-                            Some(ConstEntry::I8((v as u8).try_into().unwrap()))
-                        }
-                        2 => Some(ConstEntry::I16(
-                            (v as u16).try_into().unwrap(),
-                        )),
-                        3 | 4 => Some(ConstEntry::I32(v.try_into().unwrap())),
-                        _ => unreachable!("must be Imm64"),
-                    }
+                    return None;
                 }
+                v
             }
-            SrcRef::Imm64(v) => Some(ConstEntry::I64(*v)),
-            _ => None,
+            SrcRef::Imm64(v) => return Some(ConstEntry::I64(*v)),
+            _ => return None,
+        };
+
+        let t = op.src_type(src);
+        let read_mask = src.swizzle.bytes_read(t.total_bytes());
+        let v = imm32.get() & src.swizzle.bits_read(t.total_bytes()) as u32;
+
+        if model.op_src_force_align(op, src).is_some() {
+            // FauAlloc cannot model force-aligned I16, so let's pad them up
+            // TODO: really model force-aligned
+            let v = match read_mask {
+                0b0011 => v | (v << 16),
+                0b1100 => (v >> 16) | v,
+                _ => panic!("Invalid read-mask for swizzle"),
+            };
+            return Some(ConstEntry::I32(v.try_into().unwrap()));
+        }
+        match u8::BITS - read_mask.leading_zeros() {
+            1 => Some(ConstEntry::I8((v as u8).try_into().unwrap())),
+            2 => Some(ConstEntry::I16((v as u16).try_into().unwrap())),
+            3 | 4 => Some(ConstEntry::I32(v.try_into().unwrap())),
+            _ => unreachable!("must be Imm64"),
         }
     }
 
@@ -406,6 +413,31 @@ impl ConstEntry {
             ConstEntry::I16(_) => 2,
             ConstEntry::I32(_) => 4,
             ConstEntry::I64(_) => 8,
+        }
+    }
+
+    fn extract_swizzle(
+        &self,
+        model: &dyn Model,
+        op: &Op,
+        src: &Src,
+        byte_offset: u8,
+    ) -> Swizzle {
+        if let Some(align) = model.op_src_force_align(op, src) {
+            // We duplicated the entry, so we can pick either one, pick the one
+            // that does not get legalized
+            return align.aligned_swizzle();
+        }
+
+        let align = self.bytes();
+        match (align, byte_offset) {
+            (1, offset) => Swizzle::replicate_byte(offset),
+            (2, offset) if offset % 2 == 0 => {
+                Swizzle::replicate_half(offset / 2)
+            }
+            (4, offset) if offset % 4 == 0 => Swizzle::NONE,
+            (8, 0) => Swizzle::NONE,
+            _ => panic!("invalid (align={align}, offset={byte_offset})"),
         }
     }
 }
@@ -586,23 +618,15 @@ fn promote_consts(s: &mut Shader, fau: &mut pan_fau_layout) {
                     continue;
                 };
 
-                let align = entry.bytes();
-                let offset_in_word = (byte_idx as u8) % 4;
-                let extract_swizzle = match (align, offset_in_word) {
-                    (1, offset) => Swizzle::replicate_byte(offset),
-                    (2, offset) if offset % 2 == 0 => {
-                        Swizzle::replicate_half(offset / 2)
-                    }
-                    (4, offset) if offset % 4 == 0 => Swizzle::NONE,
-                    (8, 0) => Swizzle::NONE,
-                    _ => panic!(
-                        "invalid (align={}, offset={})",
-                        align, offset_in_word
-                    ),
-                };
+                let extract_swizzle = entry.extract_swizzle(
+                    model,
+                    &instr.op,
+                    src,
+                    (byte_idx % 4) as u8,
+                );
 
                 let fau_word_idx = first_emitted_idx + (byte_idx / 4) as u16;
-                debug_assert!(align < 8 || fau_word_idx % 2 == 0);
+                debug_assert!(entry.bytes() < 8 || fau_word_idx % 2 == 0);
 
                 let fau_ref = match entry {
                     ConstEntry::I8(_)
