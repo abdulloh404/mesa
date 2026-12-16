@@ -2960,6 +2960,16 @@ store("global_2d_block_intel", [1, 1, 1, 1, 2],
       [ACCESS, ELEM_BIT_SIZE_INTEL, BLOCK_WIDTH_INTEL, BLOCK_HEIGHT_INTEL,
        BLOCK_COUNT_INTEL])
 
+# 2D block prefetch, used for lowering cooperative matrix prefetches.
+#
+# Same sources as load_global_2d_block_intel.  Nothing is returned, so there is
+# no transpose nor VNNI transform.
+#
+# src[] = { address, mem_width, mem_height, mem_pitch, coord }.
+intrinsic("prefetch_global_2d_block_intel", src_comp=[1, 1, 1, 1, 2],
+          indices=[ACCESS, ELEM_BIT_SIZE_INTEL, BLOCK_WIDTH_INTEL,
+                   BLOCK_HEIGHT_INTEL, BLOCK_COUNT_INTEL])
+
 # src[] = { buffer_index, offset }.
 load("ssbo_block_intel", [-1, 1], [ACCESS, ALIGN_MUL, ALIGN_OFFSET], [CAN_ELIMINATE])
 
