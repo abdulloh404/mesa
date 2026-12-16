@@ -153,6 +153,34 @@ vtest_receive_fd(struct vtest *vtest)
 }
 
 static void
+vtest_send_fd(struct vtest *vtest, int fd)
+{
+   char cmsg_buf[CMSG_SPACE(sizeof(int))] = { 0 };
+   char dummy = 0;
+   struct msghdr msg = {
+      .msg_iov =
+         &(struct iovec){
+            .iov_base = &dummy,
+            .iov_len = sizeof(dummy),
+         },
+      .msg_iovlen = 1,
+      .msg_control = cmsg_buf,
+      .msg_controllen = sizeof(cmsg_buf),
+   };
+
+   struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
+   cmsg->cmsg_level = SOL_SOCKET;
+   cmsg->cmsg_type = SCM_RIGHTS;
+   cmsg->cmsg_len = CMSG_LEN(sizeof(int));
+   *((int *)CMSG_DATA(cmsg)) = fd;
+
+   if (sendmsg(vtest->sock_fd, &msg, 0) < 0) {
+      vn_log(vtest->instance, "sendmsg failed: %s", strerror(errno));
+      abort();
+   }
+}
+
+static void
 vtest_write(struct vtest *vtest, const void *buf, size_t size)
 {
    const char *ptr = buf;
@@ -354,6 +382,27 @@ vtest_vcmd_resource_create_blob(struct vtest *vtest,
    vtest_read(vtest, &res_id, sizeof(res_id));
 
    *res_fd = vtest_receive_fd(vtest);
+
+   return res_id;
+}
+
+static uint32_t
+vtest_vcmd_resource_import_fd(struct vtest *vtest, int fd)
+{
+   uint32_t vtest_hdr[VTEST_HDR_SIZE];
+
+   vtest_hdr[VTEST_CMD_LEN] = VCMD_RESOURCE_IMPORT_FD_SIZE;
+   vtest_hdr[VTEST_CMD_ID] = VCMD_RESOURCE_IMPORT_FD;
+
+   vtest_write(vtest, vtest_hdr, sizeof(vtest_hdr));
+   vtest_send_fd(vtest, fd);
+
+   vtest_read(vtest, vtest_hdr, sizeof(vtest_hdr));
+   assert(vtest_hdr[VTEST_CMD_LEN] == 1);
+   assert(vtest_hdr[VTEST_CMD_ID] == VCMD_RESOURCE_IMPORT_FD);
+
+   uint32_t res_id;
+   vtest_read(vtest, &res_id, sizeof(res_id));
 
    return res_id;
 }
