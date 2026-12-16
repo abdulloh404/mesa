@@ -1098,6 +1098,8 @@ radv_clear_cmask(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, c
 {
    uint64_t offset, size;
 
+   assert(radv_image_has_cmask(image));
+
    radv_image_get_cmask_clear_copy_buffer_range(image, range->baseArrayLayer,
                                                 vk_image_subresource_layer_count(&image->vk, range),
                                                 &offset, &size);
@@ -1727,6 +1729,10 @@ radv_can_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, const struct radv_
             }
          }
       }
+   } else {
+      /* CMASK fast clears are only implemented for level 0. */
+      if (!radv_image_has_cmask(iview->image) || iview->vk.base_mip_level > 0)
+         return FAST_CLEAR_INVALID_OTHER;
    }
 
    return FAST_CLEAR_VALID;
