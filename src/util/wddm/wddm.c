@@ -38,6 +38,7 @@
 #include "util/log.h"
 #include "util/macros.h"
 #include "util/u_dl.h"
+#include "util/sparse_array.h"
 #include "util/u_math.h"
 #include "util/u_string.h"
 
@@ -110,6 +111,7 @@ struct wddm_device {
    struct wddm_adapter *adapter;
    bool owns_adapter;
    D3DKMT_HANDLE handle;
+   struct util_sparse_array sync_array;
 };
 
 #ifdef _WIN32
@@ -296,6 +298,8 @@ wddm_create_device(struct wddm_adapter *adapter)
 
    device->adapter = adapter;
    device->handle = create_device.hDevice;
+   util_sparse_array_init(&device->sync_array, sizeof(struct wddm_sync), 1024);
+
    return device;
 }
 
@@ -342,6 +346,8 @@ wddm_close_device(struct wddm_device *device)
 
    if (device->owns_adapter)
       wddm_close_adapter(device->adapter);
+
+   util_sparse_array_finish(&device->sync_array);
 
    free(device);
 }
@@ -728,6 +734,12 @@ wddm_create_sync(const struct wddm_device *device,
    sync->handle = create.hSyncObject;
    sync->value_map = create.Info.MonitoredFence.FenceValueCPUVirtualAddress;
    return STATUS_SUCCESS;
+}
+
+struct wddm_sync *
+wddm_lookup_sync(const struct wddm_device *device, uint32_t handle)
+{
+   return util_sparse_array_get(&device->sync_array, handle);
 }
 
 uint32_t

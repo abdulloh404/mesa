@@ -321,6 +321,9 @@ uint32_t wddm_create_sync(const struct wddm_device *device,
                           const struct wddm_sync_create_info *info,
                           struct wddm_sync *sync);
 
+struct wddm_sync *wddm_lookup_sync(const struct wddm_device *device,
+                                   uint32_t handle);
+
 uint32_t wddm_open_sync_from_nt_handle(const struct wddm_device *device,
                                        uintptr_t nt_handle,
                                        bool shared, bool gpu_access,

@@ -12,7 +12,7 @@ endif
 
 _libmesa_wddm = static_library(
   '_mesa_wddm',
-  files('wddm.c'),
+  files('wddm.c', 'wddm_sync_provider.c'),
   include_directories : [inc_include, inc_util, inc_winddk],
   dependencies : [idep_mesautil],
   build_by_default : false,
