@@ -196,9 +196,11 @@ radv_is_clear_rect_full(const struct radv_image_view *iview, const VkClearRect *
    const struct radv_image *image = iview->image;
 
    if (clear_rect->rect.offset.x || clear_rect->rect.offset.y ||
-       clear_rect->rect.extent.width != image->vk.extent.width ||
-       clear_rect->rect.extent.height != image->vk.extent.height)
+       clear_rect->rect.extent.width != u_minify(image->vk.extent.width, iview->vk.base_mip_level) ||
+       clear_rect->rect.extent.height != u_minify(image->vk.extent.height, iview->vk.base_mip_level))
       return false;
+
+   assert(image->vk.image_type != VK_IMAGE_TYPE_3D);
 
    const unsigned view_mask_layers = util_bitcount(view_mask);
 
