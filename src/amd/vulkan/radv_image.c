@@ -1000,7 +1000,9 @@ radv_image_is_pipe_misaligned(const struct radv_image *image, const VkImageSubre
       const uint32_t first_mip_pipe_misaligned = image->planes[i].first_mip_pipe_misaligned;
 
       if (range) {
-         if (range->baseMipLevel + range->levelCount - 1 >= first_mip_pipe_misaligned)
+         const unsigned level_count = vk_image_subresource_level_count(&image->vk, range);
+
+         if (range->baseMipLevel + level_count - 1 >= first_mip_pipe_misaligned)
             return true;
       } else {
          /* Be conservative when the range is unknown because it's not possible to know which mips
