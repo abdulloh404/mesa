@@ -106,15 +106,6 @@ struct radv_image {
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(radv_image, vk.base, VkImage, VK_OBJECT_TYPE_IMAGE)
 
-static inline bool
-radv_image_extent_compare(const struct radv_image *image, const VkExtent3D *extent)
-{
-   if (extent->width != image->vk.extent.width || extent->height != image->vk.extent.height ||
-       extent->depth != image->vk.extent.depth)
-      return false;
-   return true;
-}
-
 /**
  * Return whether the image has CMASK metadata for color surfaces.
  */
