@@ -60,21 +60,21 @@ enum radv_image_meta_path {
    /* Use the default path. */
    RADV_IMAGE_META_PATH_AUTO,
 
-   /* Use fragment shaders when possible. Don't use fast clears. */
+   /* Use fragment shaders. Don't use fast clears via CP DMA/compute. */
    RADV_IMAGE_META_PATH_FRAGMENT,
 
-   /* Use compute shaders when possible. Don't use fast clears. */
+   /* Use compute shaders when possible, else use the FRAGMENT path. */
    RADV_IMAGE_META_PATH_COMPUTE,
 
-   /* Use fast clears for clears when possible (fast clear might not always be used by default),
+   /* Use fast clears via CP DMA/compute for clears when possible (they are not always used by default),
     * else use the default path.
     */
    RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_AUTO,
 
-   /* Use fast clears for clears when possible, else use fragment shaders. */
+   /* Use fast clears via CP DMA/compute for clears when possible, else use the FRAGMENT path. */
    RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_FRAGMENT,
 
-   /* Use fast clears for clears when possible, else use compute shaders. */
+   /* Use fast clears via CP DMA/compute for clears when possible, else use the COMPUTE path. */
    RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_COMPUTE,
 };
 
