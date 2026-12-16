@@ -784,6 +784,7 @@ public:
    unsigned compound : 1; // used by RA, value involved in split/merge
    unsigned ssa      : 1;
    unsigned noSpill  : 1; // do not spill (e.g. if spill temporary already)
+   unsigned noSpillHint : 1; // avoid spilling unless nothing else can be
 };
 
 class Symbol : public Value

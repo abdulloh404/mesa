@@ -664,6 +664,7 @@ private:
       int32_t reg;
 
       float weight;
+      float hintWeight; // spill weight of a noSpillHint value
 
       // list pointers for simplify() phase
       RIG_Node *next;
@@ -806,6 +807,7 @@ GCRA::RIG_Node::init(const RegisterSet& regs, LValue *lval)
       reg = regs.idToUnits(lval);
 
    weight = std::numeric_limits<float>::infinity();
+   hintWeight = std::numeric_limits<float>::infinity();
    degree = 0;
    maxReg = regs.getFileSize(f);
    // On nv50, we lose a bit of gpr encoding when there's an embedded
@@ -1223,8 +1225,11 @@ GCRA::calculateSpillWeights()
          for (ValueDef *def : mergedDefs(val))
             rc += def->get()->refCount();
 
-         nodes[i].weight =
-            (float)rc * (float)rc / (float)nodes[i].livei.extent();
+         const float w = (float)rc * (float)rc / (float)nodes[i].livei.extent();
+         if (val->noSpillHint)
+            nodes[i].hintWeight = w;
+         else
+            nodes[i].weight = w;
       }
 
       if (nodes[i].degree < nodes[i].degreeLimit) {
@@ -1302,6 +1307,17 @@ GCRA::simplify()
                best = it;
                bestScore = score;
                bestMaxReg = it->maxReg;
+            }
+         }
+         if (isinf(bestScore)) {
+            // Only values we prefer not to spill are left: take the best
+            // of those rather than failing the whole shader.
+            for (RIG_Node *it = hi.next; it != &hi; it = it->next) {
+               float score = it->hintWeight / (float)it->degree;
+               if (score < bestScore) {
+                  best = it;
+                  bestScore = score;
+               }
             }
          }
          if (isinf(bestScore)) {
@@ -2403,7 +2419,7 @@ RegAlloc::InsertConstraintsPass::insertConstraintMove(Instruction *cst, int s)
    cst->setSrc(s, mov->getDef(0));
    cst->bb->insertBefore(cst, mov);
 
-   cst->getDef(0)->asLValue()->noSpill = 1; // doesn't help
+   cst->getDef(0)->asLValue()->noSpillHint = 1;
 }
 
 // Insert extra moves so that, if multiple register constraints on a value are
@@ -2445,7 +2461,7 @@ RegAlloc::InsertConstraintsPass::insertConstraintMoves()
             cst->setDef(d, mov->getSrc(0));
             cst->bb->insertAfter(cst, mov);
 
-            cst->getSrc(0)->asLValue()->noSpill = 1;
+            cst->getSrc(0)->asLValue()->noSpillHint = 1;
          }
       } else
       if (cst->op == OP_MERGE || cst->op == OP_UNION) {
