@@ -328,15 +328,19 @@ get_device_sync_types(struct panvk_physical_device *device,
    if (arch >= 10) {
       assert(device->drm_syncobj_type.features & VK_SYNC_FEATURE_TIMELINE);
    } else {
-      /* We don't support timelines in the uAPI yet and we don't want it getting
-       * suddenly turned on by vk_drm_syncobj_get_type() without us adding panvk
-       * code for it first.
-       */
-      device->drm_syncobj_type.features &= ~VK_SYNC_FEATURE_TIMELINE;
+      if (!pan_kmod_driver_version_at_least(&device->kmod.dev->driver, 1, 8)) {
+         /* Panfrost kernels older than 1.8 lack DRM_IOCTL_PANFROST_SUBMIT2,
+          * so keep timelines emulated even if the kernel exposes
+          * DRM_CAP_SYNCOBJ_TIMELINE.
+          */
+         device->drm_syncobj_type.features &= ~VK_SYNC_FEATURE_TIMELINE;
+      }
 
-      device->sync_timeline_type =
-         vk_sync_timeline_get_type(&device->drm_syncobj_type);
-      device->sync_types[sync_type_count++] = &device->sync_timeline_type.sync;
+      if (!(device->drm_syncobj_type.features & VK_SYNC_FEATURE_TIMELINE)) {
+         device->sync_timeline_type =
+            vk_sync_timeline_get_type(&device->drm_syncobj_type);
+         device->sync_types[sync_type_count++] = &device->sync_timeline_type.sync;
+      }
    }
 
    assert(sync_type_count < ARRAY_SIZE(device->sync_types));
