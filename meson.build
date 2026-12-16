@@ -1080,7 +1080,7 @@ if with_gallium_rusticl or with_microsoft_clc
   endif
 endif
 
-with_ctn = with_amd_vk
+with_ctn = with_amd_vk or with_intel_vk_rt
 
 with_gfx_compute = [
   with_any_opengl,
