@@ -132,7 +132,8 @@ get_image_shm(struct dri_drawable *drawable, int x, int y, int width, int height
    if (!loader->getImageShm)
       return false;
 
-   if (!res->screen->resource_get_handle(res->screen, NULL, res, &whandle, PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE))
+   if (!res->screen->resource_get_handle || !res->screen->resource_get_handle(res->screen,
+      NULL, res, &whandle, PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE))
       return false;
 
    if (loader->getImageShm2)
