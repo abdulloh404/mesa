@@ -116,7 +116,7 @@ void radv_describe_bind_shader_part(struct radv_cmd_buffer *cmd_buffer, const st
 
 void radv_describe_dispatch(struct radv_cmd_buffer *cmd_buffer, const struct radv_dispatch_info *info);
 
-void radv_describe_begin_render_pass_clear(struct radv_cmd_buffer *cmd_buffer, VkImageAspectFlagBits aspects);
+void radv_describe_begin_render_pass_clear(struct radv_cmd_buffer *cmd_buffer, VkImageAspectFlags aspects);
 
 void radv_describe_end_render_pass_clear(struct radv_cmd_buffer *cmd_buffer);
 
