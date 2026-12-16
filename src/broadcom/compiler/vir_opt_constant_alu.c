@@ -63,6 +63,13 @@ static bool
 opt_constant_add(struct v3d_compile *c, struct qinst *inst, union fi *values)
 {
         /* FIXME: handle more add operations */
+        if (inst->qpu.alu.add.a.unpack != V3D_QPU_UNPACK_NONE ||
+            inst->qpu.alu.add.b.unpack != V3D_QPU_UNPACK_NONE ||
+            inst->qpu.flags.apf != V3D_QPU_PF_NONE ||
+            inst->qpu.flags.auf != V3D_QPU_UF_NONE) {
+                return false;
+        }
+
         struct qreg unif = { };
         switch (inst->qpu.alu.add.op) {
         case V3D_QPU_A_ADD:
