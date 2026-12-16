@@ -186,7 +186,8 @@ tc_parse_pending_rp_info(struct threaded_context *tc)
    if (tc->pending_renderpass_fs)
       tc_parse_fs(tc, tc->pending_renderpass_fs);
    tc->pending_renderpass_dsa = NULL;
-   tc->pending_renderpass_fs = NULL;
+   pipe_shader_state_reference(tc->pipe->screen, &tc->pending_renderpass_fs,
+                               NULL);
 }
 
 static void
@@ -1501,14 +1502,49 @@ tc_update_pending_vbs(struct threaded_context *tc, void *pending_vbs)
 #define TC_CSO_BIND(name, ...) TC_FUNC1(bind_##name##_state, , void *, , , ##__VA_ARGS__)
 #define TC_CSO_DELETE(name) TC_FUNC1(delete_##name##_state, , void *, , )
 
+/* A queued bind holds a reference to its shader: another context may delete
+ * the shader before the driver thread gets to the bind.
+ */
+#define TC_SHADER_BIND(name, ...) \
+   struct tc_call_bind_##name##_state { \
+      struct tc_call_base base; \
+      void *state; \
+   }; \
+   \
+   static uint16_t ALWAYS_INLINE \
+   tc_call_bind_##name##_state(struct pipe_context *pipe, void *call, \
+                               struct tc_batch *batch) \
+   { \
+      struct tc_call_bind_##name##_state *p = \
+         to_call(call, tc_call_bind_##name##_state); \
+      pipe->bind_##name##_state(pipe, p->state); \
+      pipe_shader_state_reference(pipe->screen, &p->state, NULL); \
+      return call_size(tc_call_bind_##name##_state); \
+   } \
+   \
+   static void \
+   tc_bind_##name##_state(struct pipe_context *_pipe, void *param) \
+   { \
+      struct threaded_context *tc = threaded_context(_pipe); \
+      struct tc_call_bind_##name##_state *p = \
+         tc_add_call(tc, TC_CALL_bind_##name##_state, \
+                     tc_call_bind_##name##_state); \
+      p->state = NULL; \
+      pipe_shader_state_reference(tc->pipe->screen, &p->state, param); \
+      __VA_ARGS__; \
+   }
+
 #define TC_CSO(name, sname, ...) \
    TC_CSO_CREATE(name, sname) \
    TC_CSO_BIND(name, ##__VA_ARGS__) \
    TC_CSO_DELETE(name)
 
 #define TC_CSO_WHOLE(name) TC_CSO(name, name)
-#define TC_CSO_SHADER(name) TC_CSO(name, shader)
-#define TC_CSO_SHADER_TRACK(name) TC_CSO(name, shader, tc->seen_##name = true;)
+#define TC_CSO_SHADER(name, ...) \
+   TC_CSO_CREATE(name, shader) \
+   TC_SHADER_BIND(name, ##__VA_ARGS__) \
+   TC_CSO_DELETE(name)
+#define TC_CSO_SHADER_TRACK(name) TC_CSO_SHADER(name, tc->seen_##name = true;)
 
 TC_CSO_WHOLE(blend)
 TC_CSO_WHOLE(rasterizer)
@@ -1524,16 +1560,20 @@ TC_CSO_BIND(depth_stencil_alpha,
    }
 )
 TC_CSO_DELETE(depth_stencil_alpha)
-TC_CSO_WHOLE(compute)
+TC_CSO_CREATE(compute, compute)
+TC_SHADER_BIND(compute)
+TC_CSO_DELETE(compute)
 TC_CSO_CREATE(fs, shader)
-TC_CSO_BIND(fs,
+TC_SHADER_BIND(fs,
    if (param && tc->options.parse_renderpass_info) {
       if (tc->renderpass_info_recording->ended)
-         tc->pending_renderpass_fs = param;
+         pipe_shader_state_reference(tc->pipe->screen,
+                                     &tc->pending_renderpass_fs, param);
       else
          tc_parse_fs(tc, param);
    } else {
-      tc->pending_renderpass_fs = NULL;
+      pipe_shader_state_reference(tc->pipe->screen,
+                                  &tc->pending_renderpass_fs, NULL);
    }
 )
 TC_CSO_DELETE(fs)
@@ -5971,6 +6011,7 @@ tc_destroy(struct pipe_context *_pipe)
       u_upload_destroy(tc->base.clientptr_uploader);
 
    tc_sync(tc);
+   pipe_shader_state_reference(pipe->screen, &tc->pending_renderpass_fs, NULL);
 
    if (util_queue_is_initialized(&tc->queue)) {
       util_queue_destroy(&tc->queue);

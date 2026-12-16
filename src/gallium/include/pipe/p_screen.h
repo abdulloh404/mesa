@@ -897,6 +897,22 @@ struct pipe_screen {
     * is used.
     */
    struct pipe_screen* (*get_driver_pipe_screen)(struct pipe_screen *screen);
+
+   /**
+    * Make *dst point to the shader CSO src, like pipe_resource_reference():
+    * take a reference to src, then drop the one to the old *dst.  Both may be
+    * NULL.
+    *
+    * create_*_state returns a shader with one reference, delete_*_state drops
+    * it.  A shader can be deleted in one context while another one still has
+    * it bound, in a saved state or in a queued command; whoever keeps a shader
+    * longer than a call holds a reference.  Use pipe_shader_state_reference().
+    *
+    * Called from any thread; must not use a context or wait for one.  Optional:
+    * without it, shaders are not referenced and only plain pointers are kept.
+    */
+   void (*shader_state_reference)(struct pipe_screen *screen,
+                                  void **dst, void *src);
 };
 
 

@@ -327,7 +327,9 @@ Capability about the features and limits of the driver/GPU.
   assignment in the shader.
 * ``pipe_caps.shareable_shaders``: Whether shader CSOs can be used by any
   pipe_context.  Important for reducing jank at draw time by letting GL shaders
-  linked in one thread be used in another thread without recompiling.
+  linked in one thread be used in another thread without recompiling.  A shader
+  can then be deleted in one context while another one still uses it, see
+  ``shader_state_reference``.
 * ``pipe_caps.copy_between_compressed_and_plain_formats``:
   Whether copying between compressed and plain formats is supported where
   a compressed block is copied to/from a plain pixel of the same size.
@@ -1043,6 +1045,24 @@ resource_get_address
 
 Returns the address of **resource** created with
 ``PIPE_RESOURCE_FLAG_FIXED_ADDRESS``.
+
+shader_state_reference
+^^^^^^^^^^^^^^^^^^^^^^
+
+Make **\*dst** point to the shader CSO **src**: take a reference to **src**,
+then drop the one to the previous **\*dst**. Both may be NULL.
+
+A shader is created with one reference, which ``delete_*_state`` drops. With
+``pipe_caps.shareable_shaders`` a shader can be deleted in one context while
+another one still has it bound, in a saved state or in a queued command.
+Whoever keeps a shader longer than a call must hold a reference: the driver for
+its bindings, the threaded context for queued binds, Gallium helpers for the
+shaders they save and restore. Use ``pipe_shader_state_reference()``.
+
+This can be called from any thread and may free the shader, so a driver must be
+able to free a shader without a context. The callback is optional. Without it
+only plain pointers are kept: nothing keeps a deleted shader alive for the
+contexts that still use it.
 
 get_timestamp
 ^^^^^^^^^^^^^

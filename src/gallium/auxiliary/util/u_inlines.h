@@ -202,6 +202,19 @@ pipe_resource_reference(struct pipe_resource **dst, struct pipe_resource *src)
    *dst = src;
 }
 
+/**
+ * Make *dst point to the shader CSO src, moving the reference if the driver
+ * counts them (see pipe_screen::shader_state_reference).
+ */
+static inline void
+pipe_shader_state_reference(struct pipe_screen *screen, void **dst, void *src)
+{
+   if (screen->shader_state_reference)
+      screen->shader_state_reference(screen, dst, src);
+   else
+      *dst = src;
+}
+
 static inline void
 pipe_resource_release(struct pipe_context *pipe, struct pipe_resource *resource)
 {

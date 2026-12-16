@@ -155,6 +155,13 @@
  *    A buffer which has had its backing storage replaced may have its backing storage
  *    accessed through multiple pipe_resources.
  *
+ * pipe_screen::shader_state_reference:
+ *    A driver with pipe_caps.shareable_shaders should implement it. A bind of
+ *    a shader waits in the queue while another context can delete the shader;
+ *    the threaded context holds a reference from the call until the driver has
+ *    executed the bind. The driver has to hold its own one for as long as the
+ *    shader is bound.
+ *
  *
  * Optional resource busy callbacks for better performance
  * -------------------------------------------------------

@@ -809,6 +809,16 @@ trace_screen_resource_get_param(struct pipe_screen *_screen,
    return result;
 }
 
+static void
+trace_screen_shader_state_reference(struct pipe_screen *_screen,
+                                    void **dst, void *src)
+{
+   struct pipe_screen *screen = trace_screen(_screen)->screen;
+
+   /* Not dumped: called from any thread, and nothing a replay needs */
+   screen->shader_state_reference(screen, dst, src);
+}
+
 static uint64_t
 trace_screen_resource_get_address(struct pipe_screen *_screen,
                                   struct pipe_resource *resource)
@@ -1502,6 +1512,7 @@ trace_screen_create(struct pipe_screen *screen)
    tr_scr->base.resource_get_handle = trace_screen_resource_get_handle;
    SCR_INIT(resource_get_param);
    SCR_INIT(resource_get_address);
+   SCR_INIT(shader_state_reference);
    SCR_INIT(resource_from_memobj);
    SCR_INIT(resource_changed);
    tr_scr->base.resource_destroy = trace_screen_resource_destroy;
