@@ -80,6 +80,12 @@ struct fd_dev_info {
     */
    uint32_t compute_lb_size;
 
+   /* On older kernels without GMEM_BASE_V2, GMEM_BASE is wrong for some GPUs.
+    * If non-zero, this replaces GMEM_BASE. For newer kernels with
+    * GMEM_BASE_V2, we always trust that first.
+    */
+   uint64_t gmem_base;
+
    /* number of CCU is always equal to the number of SP */
    union {
       uint32_t num_sp_cores;
