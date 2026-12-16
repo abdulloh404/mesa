@@ -2425,9 +2425,9 @@ update_feedback_loop_state(struct zink_context *ctx, unsigned idx, unsigned feed
             zink_gfx_mesh_pipeline_state_dirty(ctx);
          ctx->gfx_pipeline_state.feedback_loop = false;
       }
+      ctx->feedback_loops = feedback_loops;
       update_feedback_loop_dynamic_state(ctx);
    }
-   ctx->feedback_loops = feedback_loops;
 }
 
 static void
