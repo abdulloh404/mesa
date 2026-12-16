@@ -170,6 +170,8 @@ gamma_app_init(gamma_app *app)
 
    app->max_multi_draw_count = multi_draw_properties.maxMultiDrawCount;
 
+   app->max_image_size = properties2.properties.limits.maxImageDimension2D;
+
    app->vkCmdDrawMultiEXT = (PFN_vkCmdDrawMultiEXT)vkGetDeviceProcAddr(app->device, "vkCmdDrawMultiEXT");
 
    VkDescriptorPoolSize pool_sizes[] = {
@@ -523,8 +525,11 @@ gamma_open_file_cb(void *userdata, const char *const *filelist, int filter)
             break;
          }
       }
-      if (!already_opened)
-         app->open_files.push_back(gamma_create_file_view(app, filelist[i]));
+      if (!already_opened) {
+         std::unique_ptr<gamma_file_view> view = gamma_create_file_view(app, filelist[i]);
+         if (view)
+            app->open_files.push_back(std::move(view));
+      }
    }
 }
 
@@ -543,7 +548,8 @@ gamma_export_file_cb(void *userdata, const char *const *filelist, int filter)
    struct gamma_header file_header = {
       .version = 0,
       .driver = gamma_driver_radv,
-      .chunk_count = app->selected_file->acceleration_structures.size(),
+      .chunk_count = app->selected_file->acceleration_structures.size() +
+                     app->selected_file->get_additional_build_info_chunk_count(),
    };
    fwrite(&file_header, 1, sizeof(file_header), dst_file);
 
@@ -578,6 +584,9 @@ gamma_export_file_cb(void *userdata, const char *const *filelist, int filter)
 
    fwrite(build_info_data, 1, build_info_size, dst_file);
    free(build_info_data);
+
+   app->selected_file->write_additional_build_info_chunks(dst_file);
+
    fclose(dst_file);
 }
 

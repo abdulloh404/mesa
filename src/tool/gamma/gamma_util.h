@@ -15,6 +15,10 @@
 #include "util/macros.h"
 #include <vulkan/vulkan_core.h>
 
+#define VMA_STATIC_VULKAN_FUNCTIONS 1
+#define VMA_DYNAMIC_VULKAN_FUNCTIONS 0
+#include "vk_mem_alloc.h"
+
 void gamma_check_vk_result_internal(VkResult result, const char *file, uint32_t line);
 
 #define gamma_check_vk_result(result) gamma_check_vk_result_internal(result, __FILE__, __LINE__)
@@ -23,7 +27,7 @@ struct gamma_device;
 
 struct gamma_backed_buffer {
    gamma_device *device;
-   VkDeviceMemory memory = VK_NULL_HANDLE;
+   VmaAllocation allocation = VK_NULL_HANDLE;
    VkBuffer buffer = VK_NULL_HANDLE;
    VkDeviceAddress address = 0;
    void *map = nullptr;

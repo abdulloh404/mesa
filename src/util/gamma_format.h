@@ -24,6 +24,7 @@ struct gamma_header {
 enum gamma_chunk_type {
    gamma_chunk_type_acceleration_structure,
    gamma_chunk_type_build_info,
+   gamma_chunk_type_trace_rays_info,
 };
 
 struct gamma_chunk_header {
@@ -70,4 +71,26 @@ struct gamma_acceleration_structure_build_info_header {
    /* followed by geometry_count instances of
     * gamma_acceleration_structure_geometry_data
     */
+};
+
+struct gamma_trace_ray_info {
+   uint32_t accel_struct;
+   float origin[3];
+   float tmin;
+   float direction[3];
+   float tmax;
+   uint32_t flags : 16;
+   uint32_t cull_mask : 8;
+   uint32_t unused : 8;
+   float t;
+};
+
+struct gamma_trace_rays_invocation_info_header {
+   uint32_t ray_count;
+   /* followed by ray_count instances of gamma_trace_ray_info */
+};
+
+struct gamma_trace_rays_info_header {
+   uint32_t invocation_count;
+   /* followed by invocation_count instances of gamma_trace_rays_invocation_info_header */
 };

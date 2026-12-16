@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define VMA_IMPLEMENTATION
+
 #include "gamma_util.h"
 #include "gamma_device.h"
 
@@ -44,17 +46,10 @@ gamma_find_memory_index(gamma_device *device, VkMemoryPropertyFlags flags)
 
 gamma_backed_buffer::~gamma_backed_buffer()
 {
-   vkDestroyBuffer(device->device, buffer, NULL);
+   if (map)
+      vmaUnmapMemory(device->allocator, allocation);
 
-   if (map) {
-      VkMemoryUnmapInfo unmap_info = {
-         .sType = VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO,
-         .memory = memory,
-      };
-      vkUnmapMemory2(device->device, &unmap_info);
-   }
-
-   vkFreeMemory(device->device, memory, NULL);
+   vmaDestroyBuffer(device->allocator, buffer, allocation);
 }
 
 std::shared_ptr<gamma_backed_buffer>
@@ -85,45 +80,18 @@ gamma_create_backed_buffer(gamma_device *device, uint64_t size, enum gamma_memor
       .size = size,
       .usage = usage,
    };
-   gamma_check_vk_result(vkCreateBuffer(device->device, &buffer_create_info, NULL, &buffer->buffer));
 
-   VkDeviceBufferMemoryRequirements buffer_mem_req_info = {
-      .sType = VK_STRUCTURE_TYPE_DEVICE_BUFFER_MEMORY_REQUIREMENTS,
-      .pCreateInfo = &buffer_create_info,
+   VmaAllocationCreateInfo allocation_create_info = {
+      .usage = VMA_MEMORY_USAGE_UNKNOWN,
+      .requiredFlags = memory_property_flags,
+      .preferredFlags = memory_property_flags,
    };
-   VkMemoryRequirements2 mem_reqs = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
-   };
-   vkGetDeviceBufferMemoryRequirements(device->device, &buffer_mem_req_info, &mem_reqs);
 
-   VkMemoryAllocateFlagsInfo device_address_info = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
-      .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT_KHR,
-   };
-   VkMemoryAllocateInfo alloc_info = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-      .allocationSize = mem_reqs.memoryRequirements.size,
-      .memoryTypeIndex = memory_type_index,
-   };
-   if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)
-      alloc_info.pNext = &device_address_info;
-   gamma_check_vk_result(vkAllocateMemory(device->device, &alloc_info, NULL, &buffer->memory));
+   gamma_check_vk_result(vmaCreateBufferWithAlignment(device->allocator, &buffer_create_info, &allocation_create_info,
+                                                      256, &buffer->buffer, &buffer->allocation, nullptr));
 
-   VkBindBufferMemoryInfo bind_info = {
-      .sType = VK_STRUCTURE_TYPE_BIND_BUFFER_MEMORY_INFO,
-      .buffer = buffer->buffer,
-      .memory = buffer->memory,
-   };
-   gamma_check_vk_result(vkBindBufferMemory2(device->device, 1, &bind_info));
-
-   if (map) {
-      VkMemoryMapInfo mem_map_info = {
-         .sType = VK_STRUCTURE_TYPE_MEMORY_MAP_INFO,
-         .memory = buffer->memory,
-         .size = VK_WHOLE_SIZE,
-      };
-      gamma_check_vk_result(vkMapMemory2(device->device, &mem_map_info, &buffer->map));
-   }
+   if (map)
+      gamma_check_vk_result(vmaMapMemory(device->allocator, buffer->allocation, &buffer->map));
    if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) {
       VkBufferDeviceAddressInfo address_info = {
          .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,

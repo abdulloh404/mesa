@@ -186,6 +186,9 @@ def declare_options():
         I("radv_override_ray_tracing_shader_version", 0, 0, 7,
           "Override the shader version of ray tracing pipelines to force re-compilation. (0 = default)",
           c_name="override_ray_tracing_shader_version"),
+        B("radv_gather_ray_tracing_iteration_counts", False,
+          "Gather traversal iteration counts per acceleration structure",
+          c_name="gather_ray_tracing_iteration_counts"),
     ]
 
     drirc_gen.add_common_vk_options(debug_options, features_options, misc_options,

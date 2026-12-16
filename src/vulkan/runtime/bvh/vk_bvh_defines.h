@@ -49,6 +49,12 @@ typedef struct {
    float z;
 } vec3;
 
+typedef struct {
+   uint32_t x;
+   uint32_t y;
+   uint32_t z;
+} uvec3;
+
 typedef struct vk_aabb vk_aabb;
 #endif
 
@@ -203,6 +209,15 @@ struct vk_prefix_scan_partition {
 struct morton_ready_count {
    uint32_t ready;
    uint32_t done;
+};
+
+struct vk_bins_header {
+   uvec3 counts;
+};
+
+struct vk_bin {
+   vk_aabb bounds;
+   uint32_t primitive_count;
 };
 
 #ifdef VULKAN
@@ -377,6 +392,8 @@ TYPE(uint32_t, 4);
 TYPE(int64_t, 8);
 TYPE(uint64_t, 8);
 
+TYPE(uvec3, 4);
+
 TYPE(float, 4);
 
 TYPE(vec2, 4);
@@ -417,6 +434,8 @@ struct AccelerationStructureInstance {
 TYPE(AccelerationStructureInstance, 8);
 
 TYPE(vk_prefix_scan_partition, 4);
+TYPE(vk_bins_header, 4);
+TYPE(vk_bin, 4);
 
 #else
 
@@ -436,7 +455,8 @@ TYPE(vk_prefix_scan_partition, 4);
 #define VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS (1 << 1)
 #define VK_BUILD_FLAG_64BIT_KEYS (1 << 2)
 #define VK_BUILD_FLAG_HAS_QUADS (1 << 3)
-#define VK_BUILD_FLAG_COUNT 4
+#define VK_BUILD_FLAG_BIN_PRIMITIVES (1 << 4)
+#define VK_BUILD_FLAG_COUNT 5
 
 #define VK_LEAF_BUILD_FLAGS (VK_BUILD_FLAG_ALWAYS_ACTIVE | VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | \
                              VK_BUILD_FLAG_HAS_QUADS)
@@ -449,7 +469,7 @@ struct leaf_args {
    vk_bvh_geometry_data geom_data;
 };
 
-#define VK_MORTON_BUILD_FLAGS (VK_BUILD_FLAG_64BIT_KEYS)
+#define VK_MORTON_BUILD_FLAGS (VK_BUILD_FLAG_64BIT_KEYS | VK_BUILD_FLAG_BIN_PRIMITIVES)
 
 struct morton_sort_args {
    VOID_REF bvh;
@@ -457,6 +477,7 @@ struct morton_sort_args {
    VOID_REF ids_even;
    VOID_REF ids_odd;
    REF(morton_ready_count) counts;
+   VOID_REF bins;
    uint32_t leaf_count;
 };
 
@@ -533,6 +554,36 @@ struct id_prefix_sum_args {
    VOID_REF src_ids;
    VOID_REF dst_ids;
    REF(vk_prefix_scan_partition) prefix_scan_partitions;
+};
+
+#define VK_BIN_INIT_BUILD_FLAGS (0)
+
+struct bin_init_args {
+   VOID_REF bins;
+};
+
+#define VK_BVH_PARTITION_BINS 1024
+
+#define VK_MAX_COMBINED_BIN_COUNT 256
+
+/* Minimum number of bins for a split along a certain axis to be considered */
+#define VK_BVH_TARGET_SPLIT_BINS 8
+
+#define VK_BIN_PRIMITIVES_BUILD_FLAGS (0)
+
+struct bin_primitives_args {
+   REF(vk_ir_header) header;
+   VOID_REF bvh;
+   VOID_REF ids;
+   VOID_REF bins;
+   uint32_t leaf_node_count;
+};
+
+#define VK_BIN_SPLIT_BUILD_FLAGS (0)
+
+struct bin_split_args {
+   REF(vk_ir_header) header;
+   VOID_REF bins;
 };
 
 #endif

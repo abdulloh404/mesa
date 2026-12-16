@@ -42,6 +42,7 @@ struct gamma_app : gamma_device {
 
    uint32_t sample_count;
    uint32_t max_multi_draw_count;
+   uint32_t max_image_size;
 
    std::shared_ptr<gamma_backed_buffer> cube_vertex_buffer;
    std::shared_ptr<gamma_backed_buffer> filled_cube_vertex_buffer;

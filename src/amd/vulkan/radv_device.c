@@ -1301,6 +1301,7 @@ radv_device_init_compiler_info(struct radv_device *device)
                pdev->drirc.debug.gfx10_descriptor_alias_robust && pdev->info.gfx_level == GFX10,
             .nir_debug_info = RADV_DEBUG(instance, NIR_DEBUG_INFO),
             .use_elf = !!(instance->experimental_flags & RADV_EXPERIMENTAL_ELF) && AMD_LLVM_AVAILABLE,
+            .gather_ray_tracing_iteration_counts = pdev->drirc.misc.gather_ray_tracing_iteration_counts,
             .force_aniso = device->force_aniso,
             /* Use CHIP_UNKNOWN for increased compatiblity between caches. */
             .family = pdev->use_llvm ? pdev->info.family : CHIP_UNKNOWN,
@@ -1850,6 +1851,9 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
 
    radv_device_init_rdp(device);
 
+   if (instance->profile)
+      radv_device_acquire_performance_counters(device, UINT64_MAX);
+
    *pDevice = radv_device_to_handle(device);
 
    return VK_SUCCESS;
@@ -1866,6 +1870,11 @@ radv_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
 
    if (!device)
       return;
+
+   struct radv_physical_device *pdev = radv_device_physical(device);
+   struct radv_instance *instance = radv_physical_device_instance(pdev);
+   if (instance->profile)
+      radv_device_release_performance_counters(device);
 
    radv_destroy_device(device, pAllocator);
 }

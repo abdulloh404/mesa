@@ -14,43 +14,41 @@ COLOR_RESET = '\033[0m'
 
 def uncertain_number_to_str(x, u):
    if u == 0:
-      return str(x)
+      return f'{x:.1f}'
 
    digits = max(1 - math.floor(math.log10(u)), 0)
    uncertainty_digits = math.floor(u * 10**digits)
    return '{:.{digits}f}({:.0f})'.format(x, uncertainty_digits, digits=digits)
 
-before_times = dict()
-before_sizes = dict()
-after_times = dict()
-after_sizes = dict()
+before = dict()
+after = dict()
 
-with open(sys.argv[1]) as before_file:
-    reader = csv.DictReader(before_file)
-    for row in reader:
-        selector = (os.path.basename(row['Filename']), int(row['ASIndex']))
-        if selector not in before_times:
-            before_times[selector] = []
-        if selector not in before_sizes:
-            before_sizes[selector] = []
-        before_times[selector].append(float(row['BuildTime']))
-        before_sizes[selector].append(float(row['CompactedSize']))
+for (dst, file) in [(before, sys.argv[1]), (after, sys.argv[2])]:
+   with open(file) as file:
+      reader = csv.reader(file, delimiter=',')
+      col_dict = dict()
+      for row in reader:
+         # We assume that the header always starts with Filename
+         if row[0] == 'Filename':
+            for i in range(len(row)):
+               col_dict[row[i]] = i
 
-with open(sys.argv[2]) as after_file:
-    reader = csv.DictReader(after_file)
-    for row in reader:
-        selector = (os.path.basename(row['Filename']), int(row['ASIndex']))
-        if selector not in after_times:
-            after_times[selector] = []
-        if selector not in after_sizes:
-            after_sizes[selector] = []
-        after_times[selector].append(float(row['BuildTime']))
-        after_sizes[selector].append(float(row['CompactedSize']))
+            continue
 
-if not before_times:
+         selector = (os.path.basename(os.path.splitext(row[col_dict['Filename']])[0]), int(row[col_dict['ASIndex']]))
+         if selector not in dst:
+            dst[selector] = dict()
+            for col_name in col_dict.keys():
+               if col_name not in {'Filename', 'ASIndex', 'Run'}:
+                  dst[selector][col_name] = []
+
+         for stat in dst[selector].keys():
+            dst[selector][stat].append(float(row[col_dict[stat]]))
+
+if not before:
     print("Could not open first measurements file!")
     exit(1)
-if not after_times:
+if not after:
     print("Could not open second measurements file!")
     exit(1)
 
@@ -188,17 +186,6 @@ def compute_mean_stddev(measurements):
    stddev = math.sqrt(sum_sq_deviations / len(measurements))
    return (mean, stddev)
 
-results = Table()
-results.hline()
-results.next_row().vline().add('File name')
-results.add('AS Index')
-results.add('Time change')
-results.add('Size change').vline()
-
-header = dict()
-
-results.hline()
-
 def student_crit(ν):
     student_crits = [
         # val  # ν
@@ -307,50 +294,148 @@ def student_crit(ν):
         return student_crits[len(student_crits) - 1]
     return student_crits[ν]
 
-def print_change_uncertainty(before_measurements, after_measurements):
-    before = compute_mean_stddev(before_measurements)
-    after = compute_mean_stddev(after_measurements)
+totals = dict()
 
-    # Variance in the measurement results comes from power management/submission timing
-    # inconsistencies, which we can assume to be similar between two runs, so use the
-    # pooled variance of the two runs to determine the uncertainty.
-    dof = len(before_measurements) + len(after_measurements) - 2
+class AccelStructRow:
+   def __init__(self, filename, id):
+      self.filename = filename
+      self.id = id
+      self.stats = []
 
-    pooled_variance = (len(before_measurements) - 1) * before[1] + (len(after_measurements) - 1) * after[1];
-    pooled_variance /= dof
-    pooled_variance = math.sqrt(pooled_variance)
+class Stat:
+   def __init__(self, before_avg, before_N, after_avg, after_N):
+      self.before_avg = before_avg
+      self.before_N = before_N
+      self.after_avg = after_avg
+      self.after_N = after_N
+      self.change_pct = 0
+      self.uncertainty_pct = 0
 
-    change = (after[0] - before[0])
-    uncertainty = student_crit(dof) * (pooled_variance * math.sqrt(1.0 / len(before_measurements) + 1.0 / len(after_measurements)))
+stats = []
+rows = []
 
-    change_pct = 0
-    if before[0] != 0:
-        change_pct = (after[0] / before[0] - 1) * 100
-    uncertainty_pct = 0
-    if uncertainty != 0:
-        uncertainty_pct = (uncertainty / before[0]) * 100
-    color = ''
-    if abs(change) > uncertainty:
-        if change < 0:
+gather_header = True
+for accel_struct in before.keys():
+   if gather_header:
+      gather_header = False
+      for stat in before[accel_struct].keys():
+         stats.append(stat)
+
+   if accel_struct[0] not in totals:
+      totals[accel_struct[0]] = dict()
+      for stat in stats:
+         totals[accel_struct[0]][stat] = [0, 0]
+
+   row = AccelStructRow(accel_struct[0], accel_struct[1])
+   affected = False
+   for stat in stats:
+      before_avg = compute_mean_stddev(before[accel_struct][stat])
+      after_avg = compute_mean_stddev(after[accel_struct][stat])
+
+      totals[accel_struct[0]][stat][0] = totals[accel_struct[0]][stat][0] + before_avg[0]
+      totals[accel_struct[0]][stat][1] = totals[accel_struct[0]][stat][1] + after_avg[0]
+
+      row.stats.append(Stat(before_avg, len(before[accel_struct][stat]), after_avg, len(after[accel_struct][stat])))
+
+      if before_avg[0] != after_avg[0]:
+         if stat != 'BuildTime':
+            affected = True
+
+   if affected:
+      rows.append(row)
+
+for row in rows:
+   for stat in row.stats:
+      # Variance in the measurement results comes from power management/submission timing
+      # inconsistencies, which we can assume to be similar between two runs, so use the
+      # pooled variance of the two runs to determine the uncertainty.
+      dof = stat.before_N + stat.after_N - 2
+   
+      pooled_variance = (stat.before_N - 1) * stat.before_avg[1] + (stat.after_N - 1) * stat.after_avg[1]
+      if dof > 0:
+         pooled_variance /= dof
+      pooled_variance = math.sqrt(pooled_variance)
+   
+      change = (stat.after_avg[0] - stat.before_avg[0])
+      uncertainty = student_crit(dof) * (pooled_variance * math.sqrt(1.0 / stat.before_N + 1.0 / stat.after_N))
+   
+      if stat.before_avg[0] != 0:
+         stat.change_pct = (stat.after_avg[0] / stat.before_avg[0] - 1) * 100
+      if uncertainty != 0:
+         stat.uncertainty_pct = (uncertainty / stat.before_avg[0]) * 100
+
+for i in range(len(stats) - 1, -1, -1):
+   affected = False
+   for row in rows:
+      if row.stats[i].change_pct != 0 or row.stats[i].uncertainty_pct != 0:
+         affected = True
+         break
+
+   if affected:
+      continue
+
+   stats.pop(i)
+   for row in rows:
+      row.stats.pop(i)
+
+results = Table()
+
+results.hline()
+results.next_row().vline().add('File name').vline().add('AS Index').vline()
+for stat in stats:
+   results.add(stat)
+results.vline().hline()
+
+for row in rows:
+   results.next_row().vline().add(row.filename).vline().add(str(row.id)).vline()
+   for stat in row.stats:
+      color = ''
+      if abs(stat.change_pct) > stat.uncertainty_pct:
+         if stat.change_pct < 0:
             color = COLOR_GREEN
-        else:
+         else:
             color = COLOR_RED
 
-    results.add(('+' if change >= 0 else '') + uncertain_number_to_str(change_pct, uncertainty_pct) + "%", color=color)
+      if stat.change_pct == 0 and stat.uncertainty_pct == 0:
+         results.add('')
+      else:
+         results.add(('+' if stat.change_pct >= 0 else '') + uncertain_number_to_str(stat.change_pct, stat.uncertainty_pct) + "%", color=color)
 
-for accel_struct in before_times.keys():
-   results.next_row().vline().add(accel_struct[0])
-   results.add(str(accel_struct[1]))
-
-   accel_struct_before_times = before_times[accel_struct]
-   accel_struct_before_sizes = before_sizes[accel_struct]
-   accel_struct_after_times = after_times[accel_struct]
-   accel_struct_after_sizes = after_sizes[accel_struct]
-
-   print_change_uncertainty(accel_struct_before_times, accel_struct_after_times)
-   print_change_uncertainty(accel_struct_before_sizes, accel_struct_after_sizes)
    results.vline()
 
 results.hline()
 
-results.print()
+if len(rows) > 0:
+   results.print()
+
+total_results = Table()
+
+print_header = True
+for file in totals.keys():
+   if print_header:
+      print_header = False
+      total_results.hline()
+      total_results.next_row().vline().add('File name').vline()
+      for stat in stats:
+         total_results.add(stat)
+      total_results.vline().hline()
+
+   total_results.next_row().vline().add(file).vline()
+
+   for stat in stats:
+      if totals[file][stat][1] == totals[file][stat][0]:
+         total_results.add('')
+      else:
+         change = totals[file][stat][1] / totals[file][stat][0] - 1
+         color = ''
+         if change < 0:
+             color = COLOR_GREEN
+         else:
+             color = COLOR_RED
+         total_results.add(f'{'+' if change >= 0 else ''}{change * 100:.1f}%', color=color)
+
+   total_results.vline()
+
+total_results.hline()
+
+total_results.print()

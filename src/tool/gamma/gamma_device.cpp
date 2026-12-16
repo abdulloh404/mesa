@@ -142,6 +142,17 @@ gamma_device_init(gamma_device *device, gamma_pdev_supported_cb pdev_supported, 
    gamma_check_vk_result(
       vkCreateCommandPool(device->device, &command_pool_info, nullptr, &device->staging_command_pool));
 
+   VmaAllocatorCreateInfo allocator_create_info = {
+      .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
+      .physicalDevice = device->pdev,
+      .device = device->device,
+      .preferredLargeHeapBlockSize = 1 * 1024 * 1024 * 1024,
+      .instance = device->instance,
+      .vulkanApiVersion = VK_API_VERSION_1_4,
+   };
+
+   gamma_check_vk_result(vmaCreateAllocator(&allocator_create_info, &device->allocator));
+
    return 0;
 }
 

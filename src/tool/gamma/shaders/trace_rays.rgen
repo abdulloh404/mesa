@@ -1,0 +1,38 @@
+#version 460 core
+
+#extension GL_GOOGLE_include_directive : require
+
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int32 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_ray_tracing : require
+
+#define GAMMA_USA_BDA
+#include "gamma_shader_interface.h"
+
+layout(push_constant, std430) uniform Constants {
+   gamma_trace_rays_push_constants consts;
+};
+
+layout(location = 0) rayPayloadEXT float t;
+
+void
+main()
+{
+   uint32_t base_index = DEREF(INDEX(uint32_t, consts.base_indices, gl_LaunchIDEXT.x * 2 + 0));
+   uint32_t ray_count = DEREF(INDEX(uint32_t, consts.base_indices, gl_LaunchIDEXT.x * 2 + 1));
+
+   for (uint32_t i = 0; i < ray_count; i++) {
+      gamma_trace_ray_shader_info info = DEREF(INDEX(gamma_trace_ray_shader_info, consts.trace_infos, base_index + i));
+
+      t = info.t;
+
+      traceRayEXT(accelerationStructureEXT(info.accel_struct), info.flags_cull_mask & 0xffff, info.flags_cull_mask >> 16,
+                  0, 0, 0, info.origin, info.tmin, info.direction, info.tmax, 0);
+   }
+}

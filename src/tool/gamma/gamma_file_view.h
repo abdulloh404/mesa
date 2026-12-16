@@ -61,6 +61,8 @@ struct gamma_render_list {
 
    ~gamma_render_list();
 
+   void add(const gamma_render_task &task);
+
    void build();
 };
 
@@ -236,6 +238,9 @@ struct gamma_file_view {
    }
 
    virtual void run() = 0;
+
+   virtual uint32_t get_additional_build_info_chunk_count() = 0;
+   virtual void write_additional_build_info_chunks(FILE *out) = 0;
 
    /* Helper functions for updating and drawing the UI */
    void begin();

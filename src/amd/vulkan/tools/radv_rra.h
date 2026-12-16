@@ -123,12 +123,6 @@ struct radv_rra_trace_data {
    uint32_t ray_history_token_mask;
 };
 
-struct radv_ray_history_header {
-   uint32_t offset;
-   uint32_t dispatch_index;
-   uint32_t submit_base_index;
-};
-
 VkResult radv_rra_trace_init(struct radv_device *device);
 
 void radv_rra_trace_clear_ray_history(VkDevice _device, struct radv_rra_trace_data *data);
@@ -280,33 +274,5 @@ void rra_gather_bvh_info_gfx12(const uint8_t *bvh, uint32_t node_id, struct rra_
 
 void rra_transcode_node_gfx12(struct rra_transcoding_context *ctx, uint32_t parent_id, uint32_t src_id,
                               uint32_t dst_offset);
-
-struct radv_bvh_stats_gfx10_3 {
-   uint32_t max_depth;
-   float sah;
-   float instance_sah;
-   uint32_t box16_node_count;
-   uint32_t box32_node_count;
-   uint32_t triangle_node_count;
-   uint32_t instance_node_count;
-   uint32_t procedural_node_count;
-};
-
-struct radv_bvh_stats_gfx12 {
-   uint32_t max_depth;
-   float sah;
-   float instance_sah;
-   uint32_t box_node_count;
-   uint32_t primitive_node_count;
-   uint32_t instance_node_count;
-};
-
-void radv_gather_bvh_stats_gfx10_3(const uint8_t *bvh, uint32_t node_id, uint32_t depth, float p,
-                                   struct hash_table_u64 *blas_sah, struct radv_bvh_stats_gfx10_3 *stats);
-
-void radv_gather_bvh_stats_gfx12(const uint8_t *bvh, uint32_t node_id, uint32_t depth, float p,
-                                 struct hash_table_u64 *blas_sah, struct radv_bvh_stats_gfx12 *stats);
-
-VkResult radv_dump_bvh_stats(VkQueue vk_queue);
 
 #endif /* RADV_RRA_H */

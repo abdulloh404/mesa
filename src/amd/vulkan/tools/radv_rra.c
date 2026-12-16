@@ -468,7 +468,7 @@ radv_rra_trace_init(struct radv_device *device)
    if (!(radv_physical_device_instance(pdev)->vk.trace_mode & (RADV_TRACE_MODE_RRA | RADV_TRACE_MODE_GAMMA)))
       return VK_SUCCESS;
 
-   device->rra_trace.ray_history_buffer_size = debug_get_num_option("RADV_RRA_TRACE_HISTORY_SIZE", 100 * 1024 * 1024);
+   device->rra_trace.ray_history_buffer_size = debug_get_num_option("RADV_RRA_TRACE_HISTORY_SIZE", 1024 * 1024 * 1024);
    if (device->rra_trace.ray_history_buffer_size <
        sizeof(struct radv_ray_history_header) + sizeof(struct radv_packed_trace_ray_token))
       return VK_SUCCESS;
@@ -487,6 +487,7 @@ radv_rra_trace_init(struct radv_device *device)
 
    struct radv_ray_history_header *ray_history_header = device->rra_trace.ray_history_buffer.map;
    memset(ray_history_header, 0, sizeof(struct radv_ray_history_header));
+   /* All tokens are at 4 bytes aligned so bit 0 can be used to disable writing tokens on the shader side. */
    ray_history_header->offset = 1;
 
    if (radv_physical_device_instance(pdev)->vk.trace_mode & RADV_TRACE_MODE_RRA) {
@@ -497,7 +498,9 @@ radv_rra_trace_init(struct radv_device *device)
    if (radv_physical_device_instance(pdev)->vk.trace_mode & RADV_TRACE_MODE_GAMMA) {
       device->rra_trace.ray_history_token_mask |= BITFIELD_BIT(radv_packed_token_trace_ray) |
                                                   BITFIELD_BIT(radv_packed_token_iteration) |
-                                                  BITFIELD_BIT(radv_packed_token_accel_struct);
+                                                  BITFIELD_BIT(radv_packed_token_accel_struct) |
+                                                  BITFIELD_BIT(radv_packed_token_trace_ray_hit_gamma) |
+                                                  BITFIELD_BIT(radv_packed_token_trace_ray_miss_gamma);
    }
 
    return result;
@@ -989,142 +992,148 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
 
       uint32_t history_size = MIN2(history_header->offset, device->rra_trace.ray_history_buffer_size);
 
-      uint32_t token_size;
-      for (uint32_t offset = sizeof(struct radv_ray_history_header);; offset += token_size) {
-         if (offset + sizeof(struct radv_packed_token_header) > history_size)
+      struct radv_ray_history_parser parser;
+      radv_ray_history_parser_init(&parser, history_header);
+
+      for (uint32_t offset = sizeof(struct radv_ray_history_header);
+           offset + sizeof(struct radv_packed_token_header) <= history_size;) {
+         struct radv_packed_token_header *token_header = (void *)(history + offset);
+         uint64_t exec_mask = radv_ray_history_token_get_exec_mask(token_header);
+         uint32_t stride = radv_ray_history_token_get_stride(token_header, exec_mask);
+         if (offset + stride > history_size)
             break;
 
-         struct radv_packed_token_header *token_header = (void *)(history + offset);
-         if (token_header->token_type == radv_packed_token_trace_ray) {
-            struct radv_packed_trace_ray_token *src = (void *)(history + offset);
-            token_size = sizeof(struct radv_packed_trace_ray_token);
+         u_foreach_bit64 (invocation, exec_mask) {
+            uint32_t launch_index = radv_ray_history_token_get_launch_index(&parser, token_header, invocation);
 
-            if (src->dispatch_index != ray_history_index) {
-               if (tokens_chunk_begun) {
-                  ac_rdf_chunk_end(rdf_writer);
-                  tokens_chunk_begun = false;
+            if (token_header->token_type == radv_packed_token_trace_ray) {
+               parser.wave_id_map[token_header->wave_identifier] = token_header;
+
+               struct radv_packed_trace_ray_token src;
+               radv_ray_history_token_get_data(token_header, invocation, &src);
+
+               if (token_header->dispatch_index != ray_history_index) {
+                  if (tokens_chunk_begun) {
+                     ac_rdf_chunk_end(rdf_writer);
+                     tokens_chunk_begun = false;
+                  }
+
+                  ray_history_index = token_header->dispatch_index;
+                  assert(ray_history_index < dispatch_count);
+                  ray_history = *util_dynarray_element(&device->rra_trace.ray_history,
+                                                       struct radv_rra_ray_history_data *, ray_history_index);
+
+                  assert(!ray_history_emitted[ray_history_index]);
+                  ray_history_emitted[ray_history_index] = true;
+
+                  /* HistoryMetadata chunk, immediately followed by this dispatch's
+                   * (streamed) HistoryTokensRaw chunk. */
+                  metadata_chunk.data = &ray_history->metadata;
+                  ac_rdf_chunk_write(rdf_writer, &metadata_chunk);
+                  ac_rdf_chunk_begin(rdf_writer, &tokens_chunk);
+                  tokens_chunk_begun = true;
                }
 
-               ray_history_index = src->dispatch_index;
-               assert(ray_history_index < dispatch_count);
-               ray_history = *util_dynarray_element(&device->rra_trace.ray_history, struct radv_rra_ray_history_data *,
-                                                    ray_history_index);
+               uint32_t *dispatch_size = ray_history->metadata.dispatch_size.size;
 
-               assert(!ray_history_emitted[ray_history_index]);
-               ray_history_emitted[ray_history_index] = true;
+               uint32_t x = launch_index % dispatch_size[0];
+               uint32_t y = (launch_index / dispatch_size[0]) % dispatch_size[1];
+               uint32_t z = launch_index / (dispatch_size[0] * dispatch_size[1]);
 
-               /* HistoryMetadata chunk, immediately followed by this dispatch's
-                * (streamed) HistoryTokensRaw chunk. */
-               metadata_chunk.data = &ray_history->metadata;
-               ac_rdf_chunk_write(rdf_writer, &metadata_chunk);
-               ac_rdf_chunk_begin(rdf_writer, &tokens_chunk);
-               tokens_chunk_begun = true;
-            }
-
-            uint32_t *dispatch_size = ray_history->metadata.dispatch_size.size;
-
-            uint32_t x = src->header.launch_index % dispatch_size[0];
-            uint32_t y = (src->header.launch_index / dispatch_size[0]) % dispatch_size[1];
-            uint32_t z = src->header.launch_index / (dispatch_size[0] * dispatch_size[1]);
-
-            struct rra_ray_history_id_token begin_id = {
-               .id = src->header.launch_index,
-               .has_control = true,
-            };
-            struct rra_ray_history_control_token begin_control = {
-               .type = rra_ray_history_token_begin,
-               .length = sizeof(struct rra_ray_history_begin_token) / 4,
-            };
-            struct rra_ray_history_begin_token begin = {
-               .wave_id = src->header.launch_index / 32,
-               .launch_ids = {x, y, z},
-               .accel_struct_lo = src->accel_struct_lo,
-               .accel_struct_hi = src->accel_struct_hi & 0x1FFFFFF,
-               .ray_flags = src->flags,
-               .cull_mask = src->cull_mask,
-               .stb_offset = src->sbt_offset,
-               .stb_stride = src->sbt_stride,
-               .miss_index = src->miss_index,
-               .origin[0] = src->origin[0],
-               .origin[1] = src->origin[1],
-               .origin[2] = src->origin[2],
-               .tmin = src->tmin,
-               .direction[0] = src->direction[0],
-               .direction[1] = src->direction[1],
-               .direction[2] = src->direction[2],
-               .tmax = src->tmax,
-            };
-            ac_rdf_chunk_append(rdf_writer, &begin_id, sizeof(begin_id));
-            ac_rdf_chunk_append(rdf_writer, &begin_control, sizeof(begin_control));
-            ac_rdf_chunk_append(rdf_writer, &begin, sizeof(begin));
-         } else if (token_header->token_type == radv_packed_token_trace_ray_hit ||
-                    token_header->token_type == radv_packed_token_trace_ray_miss) {
-            struct radv_packed_trace_ray_end_token *src = (void *)(history + offset);
-            if (token_header->token_type == radv_packed_token_trace_ray_hit)
-               token_size = sizeof(struct radv_packed_trace_ray_end_token);
-            else
-               token_size = offsetof(struct radv_packed_trace_ray_end_token, primitive_id);
-
-            for (uint32_t i = 0; i < src->ahit_count; i++) {
-               struct rra_ray_history_id_token ahit_status_id = {
-                  .id = src->header.launch_index,
+               struct rra_ray_history_id_token begin_id = {
+                  .id = launch_index,
                   .has_control = true,
                };
-               struct rra_ray_history_control_token ahit_status_control = {
-                  .type = rra_ray_history_token_ahit_status,
-                  .data = i == src->ahit_count - 1 ? 2 : 0,
+               struct rra_ray_history_control_token begin_control = {
+                  .type = rra_ray_history_token_begin,
+                  .length = sizeof(struct rra_ray_history_begin_token) / 4,
                };
-               ac_rdf_chunk_append(rdf_writer, &ahit_status_id, sizeof(ahit_status_id));
-               ac_rdf_chunk_append(rdf_writer, &ahit_status_control, sizeof(ahit_status_control));
-            }
+               struct rra_ray_history_begin_token begin = {
+                  .wave_id = launch_index / 32,
+                  .launch_ids = {x, y, z},
+                  .accel_struct_lo = src.accel_struct_lo,
+                  .accel_struct_hi = src.accel_struct_hi & 0x1FFFFFF,
+                  .ray_flags = src.flags,
+                  .cull_mask = src.cull_mask,
+                  .stb_offset = src.sbt_offset,
+                  .stb_stride = src.sbt_stride,
+                  .miss_index = src.miss_index,
+                  .origin[0] = src.origin[0],
+                  .origin[1] = src.origin[1],
+                  .origin[2] = src.origin[2],
+                  .tmin = src.tmin,
+                  .direction[0] = src.direction[0],
+                  .direction[1] = src.direction[1],
+                  .direction[2] = src.direction[2],
+                  .tmax = src.tmax,
+               };
+               ac_rdf_chunk_append(rdf_writer, &begin_id, sizeof(begin_id));
+               ac_rdf_chunk_append(rdf_writer, &begin_control, sizeof(begin_control));
+               ac_rdf_chunk_append(rdf_writer, &begin, sizeof(begin));
+            } else if (token_header->token_type == radv_packed_token_trace_ray_hit ||
+                       token_header->token_type == radv_packed_token_trace_ray_miss) {
+               struct radv_packed_trace_ray_end_token src;
+               radv_ray_history_token_get_data(token_header, invocation, &src);
 
-            for (uint32_t i = 0; i < src->isec_count; i++) {
-               struct rra_ray_history_id_token isec_status_id = {
-                  .id = src->header.launch_index,
+               for (uint32_t i = 0; i < src.ahit_count; i++) {
+                  struct rra_ray_history_id_token ahit_status_id = {
+                     .id = launch_index,
+                     .has_control = true,
+                  };
+                  struct rra_ray_history_control_token ahit_status_control = {
+                     .type = rra_ray_history_token_ahit_status,
+                     .data = i == src.ahit_count - 1 ? 2 : 0,
+                  };
+                  ac_rdf_chunk_append(rdf_writer, &ahit_status_id, sizeof(ahit_status_id));
+                  ac_rdf_chunk_append(rdf_writer, &ahit_status_control, sizeof(ahit_status_control));
+               }
+
+               for (uint32_t i = 0; i < src.isec_count; i++) {
+                  struct rra_ray_history_id_token isec_status_id = {
+                     .id = launch_index,
+                     .has_control = true,
+                  };
+                  struct rra_ray_history_control_token isec_status_control = {
+                     .type = rra_ray_history_token_isec_status,
+                     .data = i == src.isec_count - 1 ? 2 : 0,
+                  };
+                  ac_rdf_chunk_append(rdf_writer, &isec_status_id, sizeof(isec_status_id));
+                  ac_rdf_chunk_append(rdf_writer, &isec_status_control, sizeof(isec_status_control));
+               }
+
+               struct rra_ray_history_id_token end_id = {
+                  .id = launch_index,
                   .has_control = true,
                };
-               struct rra_ray_history_control_token isec_status_control = {
-                  .type = rra_ray_history_token_isec_status,
-                  .data = i == src->isec_count - 1 ? 2 : 0,
+               struct rra_ray_history_control_token end_control = {
+                  .type = rra_ray_history_token_end2,
+                  .length = sizeof(struct rra_ray_history_end2_token) / 4,
                };
-               ac_rdf_chunk_append(rdf_writer, &isec_status_id, sizeof(isec_status_id));
-               ac_rdf_chunk_append(rdf_writer, &isec_status_control, sizeof(isec_status_control));
+               struct rra_ray_history_end2_token end = {
+                  .base.primitive_index = 0xFFFFFFFF,
+                  .base.geometry_index = 0xFFFFFFFF,
+                  .iteration_count = src.iteration_count,
+                  .candidate_instance_count = src.instance_count,
+               };
+
+               if (token_header->token_type == radv_packed_token_trace_ray_hit) {
+                  end.base.primitive_index = src.primitive_id;
+                  end.base.geometry_index = src.geometry_id;
+                  end.instance_index = src.instance_id;
+                  end.hit_kind = src.hit_kind;
+                  end.t = src.t;
+               }
+
+               ac_rdf_chunk_append(rdf_writer, &end_id, sizeof(end_id));
+               ac_rdf_chunk_append(rdf_writer, &end_control, sizeof(end_control));
+               ac_rdf_chunk_append(rdf_writer, &end, sizeof(end));
             }
-
-            struct rra_ray_history_id_token end_id = {
-               .id = src->header.launch_index,
-               .has_control = true,
-            };
-            struct rra_ray_history_control_token end_control = {
-               .type = rra_ray_history_token_end2,
-               .length = sizeof(struct rra_ray_history_end2_token) / 4,
-            };
-            struct rra_ray_history_end2_token end = {
-               .base.primitive_index = 0xFFFFFFFF,
-               .base.geometry_index = 0xFFFFFFFF,
-               .iteration_count = src->iteration_count,
-               .candidate_instance_count = src->instance_count,
-            };
-
-            if (token_header->token_type == radv_packed_token_trace_ray_hit) {
-               end.base.primitive_index = src->primitive_id;
-               end.base.geometry_index = src->geometry_id;
-               end.instance_index = src->instance_id;
-               end.hit_kind = src->hit_kind;
-               end.t = src->t;
-            }
-
-            ac_rdf_chunk_append(rdf_writer, &end_id, sizeof(end_id));
-            ac_rdf_chunk_append(rdf_writer, &end_control, sizeof(end_control));
-            ac_rdf_chunk_append(rdf_writer, &end, sizeof(end));
-         } else if (token_header->token_type == radv_packed_token_iteration) {
-            token_size = sizeof(struct radv_packed_iteration_token);
-         } else if (token_header->token_type == radv_packed_token_accel_struct) {
-            token_size = sizeof(struct radv_packed_accel_struct_token);
-         } else {
-            UNREACHABLE("Unimplemented ray histoty token type");
          }
+
+         offset += stride;
       }
+
+      radv_ray_history_parser_finish(&parser);
 
       if (tokens_chunk_begun)
          ac_rdf_chunk_end(rdf_writer);
@@ -1141,7 +1150,9 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
          ac_rdf_chunk_write(rdf_writer, &tokens_chunk); /* It has no data */
       }
 
+      /* All tokens are at 4 bytes aligned so bit 0 can be used to disable writing tokens on the shader side. */
       history_header->offset = 1;
+      history_header->wave_id = 0;
    }
 
    rra_copy_context_finish(&copy_ctx);
@@ -1173,7 +1184,9 @@ gamma_dump_acceleration_structure(const struct radv_physical_device *pdev,
 {
    struct radv_accel_struct_header *radv_header = (struct radv_accel_struct_header *)data;
 
-   const char *name = vk_object_base_name(&accel_struct->base);
+   const char *name = "unknown acceleration structure";
+   if (!accel_struct_data->is_dead)
+      name = vk_object_base_name(&accel_struct->base);
 
    uint64_t bvh_size = radv_header->compacted_size - radv_header->bvh_offset;
    uint64_t geometry_info_size =
@@ -1186,7 +1199,7 @@ gamma_dump_acceleration_structure(const struct radv_physical_device *pdev,
    fwrite(&chunk_header, sizeof(chunk_header), 1, output);
 
    struct gamma_acceleration_structure_header header = {
-      .address = vk_acceleration_structure_get_va(accel_struct),
+      .address = accel_struct_data->va,
       .allocated_size = accel_struct_data->size,
       .compacted_size = radv_header->compacted_size,
       .type = radv_header->type,
@@ -1275,15 +1288,16 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
    struct gamma_header header = {
       .version = 0,
       .driver = gamma_driver_radv,
-      .chunk_count = struct_count + !!dispatch_count + 1,
    };
-   fwrite(&header, sizeof(header), 1, file);
+   long header_position = ftell(file);
+   fseek(file, sizeof(header), SEEK_CUR);
 
    struct gamma_chunk_header trace_info_chunk_header = {
       .type = RADV_GAMMA_CHUNK_TYPE(trace_info),
       .size = sizeof(struct radv_gamma_trace_info),
    };
    fwrite(&trace_info_chunk_header, sizeof(trace_info_chunk_header), 1, file);
+   header.chunk_count++;
 
    struct radv_gamma_trace_info trace_info = {
       .bvh8 = radv_use_bvh8(pdev),
@@ -1296,6 +1310,7 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
       if (!mapped_data)
          continue;
 
+      header.chunk_count++;
       gamma_dump_acceleration_structure(pdev, (void *)hash_entries[i]->key, data, mapped_data,
                                         device->rra_trace.accel_struct_vas, used_blas, device->rra_trace.validate_as,
                                         file);
@@ -1319,8 +1334,7 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
                  history_buffer_size_mb, history_size_mb);
       }
 
-      uint32_t history_size = MIN2(history_header->offset, device->rra_trace.ray_history_buffer_size) -
-                              sizeof(struct radv_ray_history_header);
+      uint32_t history_size = MIN2(history_header->offset, device->rra_trace.ray_history_buffer_size);
 
       struct gamma_chunk_header history_chunk_header = {
          .type = RADV_GAMMA_CHUNK_TYPE(ray_history),
@@ -1328,6 +1342,7 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
                  dispatch_count * sizeof(struct radv_gamma_dispatch_info) + history_size,
       };
       fwrite(&history_chunk_header, sizeof(history_chunk_header), 1, file);
+      header.chunk_count++;
 
       struct radv_gamma_ray_history_header gamma_history_header = {
          .dispatch_count = dispatch_count,
@@ -1349,8 +1364,15 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
          fwrite(&dispatch_info, sizeof(dispatch_info), 1, file);
       }
 
-      fwrite(history_header + 1, history_size, 1, file);
+      fwrite(history_header, history_size, 1, file);
+
+      /* All tokens are at 4 bytes aligned so bit 0 can be used to disable writing tokens on the shader side. */
+      history_header->offset = 1;
+      history_header->wave_id = 0;
    }
+
+   fseek(file, header_position, SEEK_SET);
+   fwrite(&header, sizeof(header), 1, file);
 
    result = VK_SUCCESS;
 cleanup:
@@ -1358,171 +1380,6 @@ cleanup:
       fclose(file);
 
    _mesa_set_destroy(used_blas, NULL);
-   free(hash_entries);
-   return result;
-}
-
-static void
-dump_bvh_stats(struct radv_device *device, struct vk_acceleration_structure *accel_struct,
-               struct radv_rra_accel_struct_data *accel_struct_data, uint8_t *data, struct hash_table_u64 *blas_sah,
-               bool tlas_pass)
-{
-   const struct radv_physical_device *pdev = radv_device_physical(device);
-   const struct radv_instance *instance = radv_physical_device_instance(pdev);
-
-   struct radv_accel_struct_header *header = (struct radv_accel_struct_header *)data;
-
-   bool is_tlas = header->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-   if (is_tlas != tlas_pass)
-      return;
-
-   /* convert root node id to offset */
-   uint32_t src_root_offset = (RADV_BVH_ROOT_NODE & ~7) << 3;
-
-   if (rra_validate_header(accel_struct_data, header)) {
-      return;
-   }
-   if (radv_use_bvh8(pdev)) {
-      if (rra_validate_node_gfx12(device->rra_trace.accel_struct_vas, data + header->bvh_offset,
-                                  data + header->bvh_offset + src_root_offset, header->geometry_count,
-                                  accel_struct_data->size, !is_tlas, 0)) {
-         return;
-      }
-   } else {
-      if (rra_validate_node_gfx10_3(device->rra_trace.accel_struct_vas, data + header->bvh_offset,
-                                    data + header->bvh_offset + src_root_offset, header->geometry_count,
-                                    accel_struct_data->size, !is_tlas, 0)) {
-         return;
-      }
-   }
-
-   if (!device->rra_trace.stats_file) {
-      device->rra_trace.stats_file = fopen(radv_bvh_stats_file(), "w");
-      fprintf(device->rra_trace.stats_file, "app,name,type,allocated_size,compacted_size");
-      if (radv_use_bvh8(pdev)) {
-         fprintf(device->rra_trace.stats_file, ",max_depth,box_node_count,primitive_node_count,instance_node_count");
-      } else {
-         fprintf(device->rra_trace.stats_file, ",max_depth,box16_node_count,box32_node_count,triangle_node_count,"
-                                               "instance_node_count,procedural_node_count");
-      }
-      fprintf(device->rra_trace.stats_file, ",sah,scene_sah\n");
-   }
-
-   fprintf(device->rra_trace.stats_file, "\"%s\",%s,%s,%" PRIu64 ",%" PRIu64, instance->vk.app_info.app_name,
-           vk_object_base_name(&accel_struct->base), is_tlas ? "tlas" : "blas", accel_struct_data->size,
-           header->compacted_size);
-
-   float extent[3] = {
-      header->aabb.max.x - header->aabb.min.x,
-      header->aabb.max.y - header->aabb.min.y,
-      header->aabb.max.z - header->aabb.min.z,
-   };
-   float surface_area = 2 * (extent[0] * extent[1] + extent[0] * extent[2] + extent[1] * extent[2]);
-
-   float sah;
-   float instance_sah;
-   if (radv_use_bvh8(pdev)) {
-      struct radv_bvh_stats_gfx12 stats = {0};
-      radv_gather_bvh_stats_gfx12(data + header->bvh_offset, RADV_BVH_ROOT_NODE, 1, surface_area, blas_sah, &stats);
-      sah = stats.sah;
-      instance_sah = stats.instance_sah;
-      fprintf(device->rra_trace.stats_file, ",%u,%u,%u,%u", stats.max_depth, stats.box_node_count,
-              stats.primitive_node_count, stats.instance_node_count);
-   } else {
-      struct radv_bvh_stats_gfx10_3 stats = {0};
-      radv_gather_bvh_stats_gfx10_3(data + header->bvh_offset, RADV_BVH_ROOT_NODE, 1, surface_area, blas_sah, &stats);
-      sah = stats.sah;
-      instance_sah = stats.instance_sah;
-      fprintf(device->rra_trace.stats_file, ",%u,%u,%u,%u,%u,%u", stats.max_depth, stats.box16_node_count,
-              stats.box32_node_count, stats.triangle_node_count, stats.instance_node_count,
-              stats.procedural_node_count);
-   }
-
-   fprintf(device->rra_trace.stats_file, ",%u", (uint32_t)(sah / surface_area * 1000000));
-
-   if (is_tlas) {
-      fprintf(device->rra_trace.stats_file, ",%u\n", (uint32_t)((sah + instance_sah) / surface_area * 1000000));
-   } else {
-      fprintf(device->rra_trace.stats_file, ",0\n");
-
-      float *sah_ptr = ralloc(blas_sah, float);
-      *sah_ptr = sah / surface_area;
-      _mesa_hash_table_u64_insert(blas_sah, vk_acceleration_structure_get_va(accel_struct), sah_ptr);
-   }
-
-   fflush(device->rra_trace.stats_file);
-}
-
-VkResult
-radv_dump_bvh_stats(VkQueue vk_queue)
-{
-   VK_FROM_HANDLE(radv_queue, queue, vk_queue);
-   struct radv_device *device = radv_queue_device(queue);
-   VkDevice vk_device = radv_device_to_handle(device);
-
-   VkResult result = vk_common_DeviceWaitIdle(vk_device);
-   if (result != VK_SUCCESS)
-      return result;
-
-   struct hash_entry **hash_entries = NULL;
-   struct hash_table_u64 *blas_sah = NULL;
-
-   uint32_t struct_count = _mesa_hash_table_num_entries(device->rra_trace.accel_structs);
-
-   hash_entries = malloc(sizeof(*hash_entries) * struct_count);
-   if (!hash_entries) {
-      result = VK_ERROR_OUT_OF_HOST_MEMORY;
-      goto cleanup;
-   }
-
-   struct hash_entry *last_entry = NULL;
-   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry)); ++i)
-      hash_entries[i] = last_entry;
-
-   qsort(hash_entries, struct_count, sizeof(*hash_entries), accel_struct_entry_cmp);
-
-   struct rra_copy_context copy_ctx = {
-      .device = vk_device,
-      .queue = vk_queue,
-      .entries = hash_entries,
-      .family_index = queue->vk.queue_family_index,
-      .min_size = device->rra_trace.ray_history_buffer_size,
-   };
-
-   result = rra_copy_context_init(&copy_ctx);
-   if (result != VK_SUCCESS)
-      goto cleanup;
-
-   blas_sah = _mesa_hash_table_u64_create(NULL);
-
-   for (unsigned i = 0; i < struct_count; i++) {
-      void *mapped_data = rra_map_accel_struct_data(&copy_ctx, i);
-      if (!mapped_data)
-         continue;
-
-      dump_bvh_stats(device, (void *)hash_entries[i]->key, hash_entries[i]->data, mapped_data, blas_sah, false);
-
-      rra_unmap_accel_struct_data(&copy_ctx, i);
-   }
-
-   for (unsigned i = 0; i < struct_count; i++) {
-      if (_mesa_hash_table_u64_search(blas_sah, vk_acceleration_structure_get_va(hash_entries[i]->key)))
-         continue;
-
-      void *mapped_data = rra_map_accel_struct_data(&copy_ctx, i);
-      if (!mapped_data)
-         continue;
-
-      dump_bvh_stats(device, (void *)hash_entries[i]->key, hash_entries[i]->data, mapped_data, blas_sah, true);
-
-      rra_unmap_accel_struct_data(&copy_ctx, i);
-   }
-
-   rra_copy_context_finish(&copy_ctx);
-
-   result = VK_SUCCESS;
-cleanup:
-   _mesa_hash_table_u64_destroy(blas_sah);
    free(hash_entries);
    return result;
 }

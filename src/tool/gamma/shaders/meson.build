@@ -11,6 +11,26 @@ shaders = [
     'renderer.frag',
     'renderer_frag',
   ],
+  [
+    'trace_rays.rahit',
+    'trace_rays_rahit',
+  ],
+  [
+    'trace_rays.rchit',
+    'trace_rays_rchit',
+  ],
+  [
+    'trace_rays.rgen',
+    'trace_rays_rgen',
+  ],
+  [
+    'trace_rays.rint',
+    'trace_rays_rint',
+  ],
+  [
+    'trace_rays.rmiss',
+    'trace_rays_rmiss',
+  ],
 ]
 
 shader_includes = files(

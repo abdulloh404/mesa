@@ -20,6 +20,8 @@ struct gamma_device {
    uint32_t queue_family_index;
    VkCommandBuffer command_buffer;
 
+   VmaAllocator allocator;
+
    VkCommandPool staging_command_pool;
    VkCommandBuffer staging_command_buffer = VK_NULL_HANDLE;
    std::vector<std::pair<std::shared_ptr<gamma_backed_buffer>, std::shared_ptr<gamma_backed_buffer>>>

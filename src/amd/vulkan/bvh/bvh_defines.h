@@ -209,7 +209,7 @@ struct radv_accel_struct_header {
    uint64_t compacted_size;
    uint64_t serialization_size;
    uint32_t copy_dispatch_size[3];
-   uint32_t padding1;
+   uint32_t bvh8;
    uint64_t size;
    uint32_t geometry_type;
    uint32_t geometry_count;
@@ -219,10 +219,10 @@ struct radv_accel_struct_header {
    uint32_t leaf_node_offsets_offset;
    uint32_t build_flags;
    uint32_t type;
+   uint32_t iteration_count;
    /* Padd the struct to a multiple of 8 bytes so member offsets match between C and GLSL if radv_accel_struct_header is
     * nested.
     */
-   uint32_t padding2;
 };
 
 struct radv_accel_struct_header_gfx12 {
@@ -352,5 +352,9 @@ struct update_gfx12_args {
 #define RADV_IR_HEADER_ENCODE_TRIANGLES_RETRY_INVOCATIONS_X 3
 #define RADV_IR_HEADER_ENCODE_TRIANGLES_RETRY_INVOCATIONS_Y 4
 #define RADV_IR_HEADER_ENCODE_TRIANGLES_RETRY_INVOCATIONS_Z 5
+
+#define RADV_BIN_SPLIT_BUILD_FLAGS                                                                                     \
+   (VK_BIN_SPLIT_BUILD_FLAGS | RADV_BUILD_FLAG_BVH8 | RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES |                        \
+    RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
 
 #endif /* BVH_H */

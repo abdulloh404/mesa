@@ -21,8 +21,11 @@ main(int argc, char **argv)
    if (ret)
       return ret;
 
-   for (int i = 1; i < argc; i++)
-      app.open_files.push_back(gamma_create_file_view(&app, argv[i]));
+   for (int i = 1; i < argc; i++) {
+      std::unique_ptr<gamma_file_view> view = gamma_create_file_view(&app, argv[i]);
+      if (view)
+         app.open_files.push_back(std::move(view));
+   }
 
    VkResult result;
    bool needs_resize = true;

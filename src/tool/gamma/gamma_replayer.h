@@ -5,6 +5,7 @@
  */
 
 #include <filesystem>
+#include <map>
 #include "util/gamma_format.h"
 #include "vulkan/vulkan_core.h"
 #include "gamma_device.h"
@@ -35,34 +36,56 @@ struct gamma_acceleration_structure_build {
    void load(char *chunk_data, uint32_t chunk_size);
 };
 
+struct gamma_trace_rays {
+   gamma_replayer *replayer = nullptr;
+
+   gamma_trace_rays_info_header info_header;
+   std::shared_ptr<gamma_backed_buffer> base_indices;
+   std::shared_ptr<gamma_backed_buffer> trace_ray_infos;
+
+   gamma_trace_rays(gamma_replayer *replayer);
+
+   void load(const char *chunk_data, uint32_t chunk_size);
+};
+
 struct BenchmarkResult {
-   uint64_t build_time;
+   std::vector<uint64_t> build_times;
    uint64_t compacted_size;
+   std::map<std::string, double> driver_stats;
 };
 
 struct gamma_replayer : gamma_device {
    std::filesystem::path path;
    gamma_header header;
    std::vector<std::unique_ptr<gamma_acceleration_structure_build>> builds;
+   std::vector<std::unique_ptr<gamma_trace_rays>> traces;
 
    double timestamp_period;
+   VkDriverId driver;
    VkQueryPool time_query_pool = VK_NULL_HANDLE;
    VkQueryPool size_query_pool = VK_NULL_HANDLE;
    VkCommandPool command_pool = VK_NULL_HANDLE;
    uint32_t time_query_count;
    uint32_t size_query_count;
+   VkPipelineLayout pipeline_layout;
+   VkPipeline pipeline;
+   std::shared_ptr<gamma_backed_buffer> sbt;
+   VkStridedDeviceAddressRegionKHR rgen_sbt;
+   VkStridedDeviceAddressRegionKHR miss_sbt;
+   VkStridedDeviceAddressRegionKHR hit_sbt;
 
    gamma_result_unit result_unit;
    bool export_csv;
    bool print_verbose;
 
+   PFN_vkCmdTraceRaysKHR vkCmdTraceRaysKHR;
    PFN_vkCreateAccelerationStructureKHR vkCreateAccelerationStructureKHR;
    PFN_vkDestroyAccelerationStructureKHR vkDestroyAccelerationStructureKHR;
    PFN_vkGetAccelerationStructureBuildSizesKHR vkGetAccelerationStructureBuildSizesKHR;
    PFN_vkCmdBuildAccelerationStructuresKHR vkCmdBuildAccelerationStructuresKHR;
    PFN_vkCmdWriteAccelerationStructuresPropertiesKHR vkCmdWriteAccelerationStructuresPropertiesKHR;
 
-   std::vector<std::vector<BenchmarkResult>> results;
+   std::vector<BenchmarkResult> results;
 
    void print_results(const char *dst_name, FILE *dst);
 

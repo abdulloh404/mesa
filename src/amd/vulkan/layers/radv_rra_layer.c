@@ -68,6 +68,7 @@ rra_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
 
       struct radv_ray_history_header *header = device->rra_trace.ray_history_buffer.map;
       header->offset = sizeof(struct radv_ray_history_header);
+      header->wave_id = 0;
    }
 
    if (!device->rra_trace.copy_after_build)
@@ -383,12 +384,6 @@ rra_QueueSubmit2KHR(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *p
    VkResult result = device->layer_dispatch.rra.QueueSubmit2KHR(_queue, submitCount, pSubmits, _fence);
    if (result != VK_SUCCESS)
       return result;
-
-   if (radv_bvh_stats_file()) {
-      result = radv_dump_bvh_stats(_queue);
-      if (result != VK_SUCCESS)
-         return result;
-   }
 
    if (!device->rra_trace.triggered)
       return result;
