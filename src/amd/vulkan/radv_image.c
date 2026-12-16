@@ -133,6 +133,52 @@ radv_surface_has_scanout(struct radv_device *device, const struct radv_image_cre
 }
 
 static bool
+radv_image_get_allowed_fast_clear_for_image_size(const struct radv_device *device, const struct radv_image *image,
+                                                 bool is_attachment)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   /* TODO: Don't return for GFX11.x here after microbenchmarking shows that disallowing small metadata fills is
+    * faster.
+    */
+   if (pdev->info.gfx_level >= GFX11 ||
+       pdev->drirc.performance.image_meta_path >= RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_AUTO)
+      return true;
+
+   /* Don't use radeon_surf because this function can be called before radeon_surf is initialized. */
+   const uint64_t num_samples = (uint64_t)image->vk.extent.width * image->vk.extent.height * image->vk.extent.depth *
+                                image->vk.array_layers * image->vk.samples;
+
+   /* Determine whether small metadata fills should be disallowed on gfx queues, which is done when render clears
+    * are known to be faster.
+    *
+    * Tested on Navi23 and Raphael.
+    */
+   if (vk_format_is_color(image->vk.format)) {
+      const unsigned bpe = vk_format_get_blocksize(image->vk.format);
+      const unsigned per_rb_threshold = bpe <= 2 ? 32 * 1024 : bpe <= 8 ? 64 * 1024 : 0;
+      const uint64_t size = num_samples * bpe;
+
+      if (size < pdev->info.num_rb * per_rb_threshold)
+         return false;
+   } else {
+      const unsigned bpe =
+         (vk_format_has_depth(image->vk.format) ? vk_format_get_blocksize(vk_format_depth_only(image->vk.format)) : 0) +
+         (vk_format_has_stencil(image->vk.format) ? vk_format_get_blocksize(vk_format_stencil_only(image->vk.format))
+                                                  : 0);
+      const uint64_t size = num_samples * bpe;
+      const unsigned per_rb_threshold =
+         128 * 1024 * (!vk_format_has_stencil(image->vk.format) && image->vk.samples >= 4 ? 2 : 1);
+
+      /* If the image is small, HTILE fills are slower than render clears if both are followed by draws. */
+      if (is_attachment && size < pdev->info.num_rb * per_rb_threshold)
+         return false;
+   }
+
+   return true;
+}
+
+static bool
 radv_image_use_fast_clear_for_image_early(const struct radv_image *image)
 {
    if (image->vk.samples <= 1 && image->vk.extent.width * image->vk.extent.height <= 512 * 512) {
@@ -982,20 +1028,6 @@ radv_image_can_fast_clear(const struct radv_device *device, const struct radv_im
        pdev->drirc.performance.image_meta_path == RADV_IMAGE_META_PATH_COMPUTE)
       return false;
 
-   /* Don't use radeon_surf::surf_size because it can include a large alignment.
-    * This ignores other planes, but the outcome with those would be similar.
-    */
-   const uint64_t num_samples = (uint64_t)image->vk.extent.width * image->vk.extent.height * image->vk.extent.depth *
-                                image->vk.array_layers * image->vk.samples;
-   const uint64_t size = num_samples * image->planes[0].surface.bpe;
-
-   /* If the image is small, draw-based clears are faster. Tested on Navi23.
-    * TODO: Navi33 is CP-bound and its slow clears would need to be merged into 1 draw to make this worth it.
-    */
-   const bool disallow_small_fast_clears =
-      pdev->info.gfx_level <= GFX10_3 &&
-      pdev->drirc.performance.image_meta_path < RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_AUTO;
-
    if (vk_format_is_color(image->vk.format)) {
       if (!radv_image_has_cmask(image) && !radv_image_has_dcc(image))
          return false;
@@ -1007,24 +1039,8 @@ radv_image_can_fast_clear(const struct radv_device *device, const struct radv_im
       /* Fast-clears with CMASK aren't supported for 128-bit formats. */
       if (radv_image_has_cmask(image) && vk_format_get_blocksizebits(image->vk.format) > 64)
          return false;
-
-      const unsigned per_rb_threshold = image->planes[0].surface.bpe <= 2   ? 32 * 1024
-                                        : image->planes[0].surface.bpe <= 8 ? 64 * 1024
-                                                                            : 0;
-
-      if (disallow_small_fast_clears && size < pdev->info.num_rb * per_rb_threshold)
-         return false;
    } else {
       if (!radv_image_has_htile(image))
-         return false;
-
-      const uint64_t zs_size = (image->planes[0].surface.flags & RADEON_SURF_ZBUFFER ? size : 0) +
-                               (image->planes[0].surface.has_stencil ? num_samples : 0);
-      const unsigned per_rb_threshold =
-         128 * 1024 * (!image->planes[0].surface.has_stencil && image->vk.samples >= 4 ? 2 : 1);
-
-      /* If the image is small, HTILE fills are slower than draw-based clears if both are followed by draws. */
-      if (disallow_small_fast_clears && is_attachment && zs_size < pdev->info.num_rb * per_rb_threshold)
          return false;
    }
 
@@ -1032,7 +1048,7 @@ radv_image_can_fast_clear(const struct radv_device *device, const struct radv_im
    if (image->vk.image_type == VK_IMAGE_TYPE_3D)
       return false;
 
-   return true;
+   return radv_image_get_allowed_fast_clear_for_image_size(device, image, is_attachment);
 }
 
 /**
