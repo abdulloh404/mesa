@@ -178,6 +178,7 @@ enum fd_version {
    FD_VERSION_SUSPENDS = 7,            /* Adds MSM_PARAM_SUSPENDS to detect device suspend */
    FD_VERSION_CACHED_COHERENT = 8,     /* Adds cached-coherent support (a6xx+) */
    FD_VERSION_VA_SIZE = 9,
+   FD_VERSION_GMEM_BASE_FIXED = 14,    /* Fixed GMEM base address */
 };
 enum fd_version fd_device_version(struct fd_device *dev);
 void fd_device_disable_explicit_sync_heuristic(struct fd_device *dev);
