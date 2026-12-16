@@ -373,10 +373,6 @@ radv_image_view_get_fast_clear_allowed_mask(const struct radv_image_view *iview)
    if (!all_slices && !image->support_comp_to_single)
       return 0;
 
-   /* Only fast clear if the view covers the whole image. */
-   if (!radv_image_extent_compare(image, &iview->extent))
-      return 0;
-
    return image->fast_clear_allowed_mask;
 }
 
