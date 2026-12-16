@@ -452,6 +452,7 @@ get_device_extensions(const struct anv_physical_device *device,
       .KHR_video_encode_h265                 = video_ops & VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR,
       .KHR_video_encode_av1                  = video_ops & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR,
       .KHR_video_encode_intra_refresh        = anv_video_encode_intra_refresh_ops(device) != 0,
+      .KHR_video_encode_feedback2            = video_encode_enabled,
       .KHR_video_maintenance1                = video_decode_enabled || video_encode_enabled,
       .KHR_video_maintenance2                = video_decode_enabled || video_encode_enabled,
       .KHR_vulkan_memory_model               = true,
@@ -1142,6 +1143,9 @@ get_features(const struct anv_physical_device *pdevice,
 
       /* VK_KHR_video_encode_intra_refresh */
       .videoEncodeIntraRefresh = true,
+
+      /* VK_KHR_video_encode_feedback2 */
+      .videoEncodeFeedback2 = true,
 
       /* VK_EXT_image_compression_control */
       .imageCompressionControl = pdevice->expose_compression_control,

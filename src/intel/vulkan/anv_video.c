@@ -452,7 +452,41 @@ anv_GetPhysicalDeviceVideoCapabilitiesKHR(VkPhysicalDevice physicalDevice,
       enc_caps->encodeInputPictureGranularity.height = 32;
       enc_caps->supportedEncodeFeedbackFlags =
          VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BUFFER_OFFSET_BIT_KHR |
-         VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BYTES_WRITTEN_BIT_KHR;
+         VK_VIDEO_ENCODE_FEEDBACK_BITSTREAM_BYTES_WRITTEN_BIT_KHR |
+         VK_VIDEO_ENCODE_FEEDBACK_AVERAGE_QUANTIZATION_BIT_KHR |
+         VK_VIDEO_ENCODE_FEEDBACK_INTRA_PIXELS_BIT_KHR |
+         VK_VIDEO_ENCODE_FEEDBACK_INTER_PIXELS_BIT_KHR |
+         VK_VIDEO_ENCODE_FEEDBACK_PICTURE_PARTITION_COUNT_BIT_KHR;
+
+      if (pVideoProfile->videoCodecOperation == VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
+         enc_caps->supportedEncodeFeedbackFlags |=
+            VK_VIDEO_ENCODE_FEEDBACK_SKIPPED_PIXELS_BIT_KHR;
+      }
+   }
+
+   struct VkVideoEncodeFeedback2CapabilitiesKHR *feedback2_caps =
+      vk_find_struct(pCapabilities->pNext, VIDEO_ENCODE_FEEDBACK_2_CAPABILITIES_KHR);
+
+   if (feedback2_caps) {
+      feedback2_caps->maxPerPartitionFeedbackEntries = 0;
+      feedback2_caps->supportedPerPartitionEncodeFeedbackFlags = 0;
+
+      if (pVideoProfile->videoCodecOperation == VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
+         feedback2_caps->maxPerPartitionFeedbackEntries =
+            pdevice->info.platform >= INTEL_PLATFORM_KBL ?
+            ANV_VIDEO_H264_MAX_NUM_SLICES : 1;
+      } else if (pVideoProfile->videoCodecOperation == VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR) {
+         feedback2_caps->maxPerPartitionFeedbackEntries = ANV_HUC_HEVC_BRC_MAX_NUM_SLICES;
+      } else if (pVideoProfile->videoCodecOperation == VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
+         feedback2_caps->maxPerPartitionFeedbackEntries = ANV_VIDEO_AV1_ENC_MAX_TILES;
+      }
+
+      if (feedback2_caps->maxPerPartitionFeedbackEntries) {
+         feedback2_caps->supportedPerPartitionEncodeFeedbackFlags =
+            VK_VIDEO_ENCODE_PER_PARTITION_FEEDBACK_STATUS_BIT_KHR |
+            VK_VIDEO_ENCODE_PER_PARTITION_FEEDBACK_BITSTREAM_BUFFER_OFFSET_BIT_KHR |
+            VK_VIDEO_ENCODE_PER_PARTITION_FEEDBACK_BITSTREAM_BYTES_WRITTEN_BIT_KHR;
+      }
    }
 
    struct VkVideoEncodeIntraRefreshCapabilitiesKHR *ir_caps =
