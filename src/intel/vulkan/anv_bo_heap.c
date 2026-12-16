@@ -5,6 +5,7 @@
 #include "anv_bo_heap.h"
 
 #include "util/rb_tree.h"
+#include "util/perf/cpu_trace.h"
 
 /* Size of the parent BOs we suballocate from. A multiple of 2MB allows the
  * KMD to use THP for the backing storage.
@@ -450,6 +451,7 @@ anv_bo_heap_alloc(struct anv_device *device, const char *name,
                   uint64_t requested_size, uint32_t alignment,
                   enum anv_bo_alloc_flags alloc_flags)
 {
+   MESA_TRACE_FUNC();
    if (anv_bo_heap_is_disabled(device))
       return NULL;
 
@@ -549,6 +551,7 @@ anv_bo_heap_alloc(struct anv_device *device, const char *name,
 void
 anv_bo_heap_free(struct anv_device *device, struct anv_bo *bo)
 {
+   MESA_TRACE_FUNC();
    assert(bo->parent && bo->from_bo_heap);
 
    if (bo->map) {

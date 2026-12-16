@@ -34,6 +34,7 @@
 #include "common/intel_aux_map.h"
 #include "util/anon_file.h"
 #include "util/futex.h"
+#include "util/perf/cpu_trace.h"
 #include "util/os_mman.h"
 
 #ifdef HAVE_VALGRIND
@@ -537,6 +538,8 @@ static uint32_t
 anv_block_pool_grow(struct anv_block_pool *pool, struct anv_block_state *state,
                     uint32_t contiguous_size)
 {
+   MESA_TRACE_FUNC();
+
    VkResult result = VK_SUCCESS;
 
    simple_mtx_lock(&pool->device->mutex);
@@ -1648,6 +1651,8 @@ anv_device_alloc_bo(struct anv_device *device,
                     uint64_t explicit_address,
                     struct anv_bo **bo_out)
 {
+   MESA_TRACE_FUNC();
+
    /* ANV_BO_ALLOC_MAPPED are internal allocated bos that need mmap() but as
     * internally we don't do any cflush() we need to make sure those are also
     * ANV_BO_ALLOC_HOST_COHERENT.
@@ -2171,6 +2176,8 @@ void
 anv_device_release_bo(struct anv_device *device,
                       struct anv_bo *bo)
 {
+   MESA_TRACE_FUNC();
+
    struct anv_bo_cache *cache = &device->bo_cache;
    const bool bo_is_xe_userptr = device->info->kmd_type == INTEL_KMD_TYPE_XE &&
                                  bo->from_host_ptr;
